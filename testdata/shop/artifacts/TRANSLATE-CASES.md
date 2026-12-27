@@ -129,6 +129,8 @@ output of Dataform.** Read with the fixture project `dataform/flowtract`.
 | `dataform/folded-negative-zero.json` | mart.valid_orders outputs a negative zero as a text, which BigQuery writes with or without its sign, depending on the form. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/folded-texts-beside-types.json` | mart.valid_orders outputs a JSON with an address and a date in its texts, and typed constants beside texts that begin like a date or a time. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/folded-values-that-agree.json` | mart.valid_orders outputs constants computed from texts that the model reads as the analyzer does. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/interval-of-nine-digits.json` | mart.valid_orders outputs INTERVAL values finer than a microsecond, as a literal and as a cast of a constant, and a quotient. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `dataform/interval-of-ten-digits.json` | mart.valid_orders outputs an INTERVAL literal with ten digits after the point of a second, which BigQuery refuses. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/cast-format-time-zone.json` | mart.valid_orders outputs an INT64 cast from a TIMESTAMP formatted in a named time zone. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dataform/system-time-as-of.json` | mart.valid_orders reads raw.orders FOR SYSTEM_TIME AS OF the current time; the project declares no such version. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dataform/timestamp-literal-factory-zone.json` | The filter of mart.valid_orders asks whether a TIMESTAMP literal with the zone name Factory is NULL. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
@@ -248,6 +250,10 @@ replacing the compiled SQL of mart.valid_orders (`compile.json` in the directory
 | Case | What the project declares and what the SQL is | Target | Outcome |
 | --- | --- | --- | --- |
 | `combined/unused-columns/` | raw.orders is declared with the columns order_id INT64, is_valid BOOL, created_at TIMESTAMP, payload JSON and location GEOGRAPHY; mart.valid_orders selects the INT64 column under a filter on the BOOL column (`SELECT order_id FROM ... WHERE is_valid = TRUE`). The three other columns are not used; every type has a value semantics, so all five columns are in the model and none is left out. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `combined/finer-timestamp-not-read/` | raw.orders is declared with the columns order_id INT64 and at TIMESTAMP(12); the statement reads order_id only, through a subquery that names every column. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
+| `combined/finer-timestamp-in-the-output/` | raw.orders is declared with the columns order_id INT64 and at TIMESTAMP(12); the output is every column. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `combined/finer-timestamp-in-a-filter/` | raw.orders is declared with the columns order_id INT64 and at TIMESTAMP(12); the filter asks whether the TIMESTAMP(12) is NULL. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
+| `combined/finer-timestamp-in-distinct-rows/` | raw.orders is declared with the columns order_id INT64 and at TIMESTAMP(12); duplicates of whole rows are removed. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 
 ## Projects with contracts and replaced SQL
 

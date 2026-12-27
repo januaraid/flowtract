@@ -288,7 +288,7 @@ def rejectedFeature (text : String) : String :=
   else if refusedColumns text then
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
   else if text.startsWith "Table not found: " then
-    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: then declare the table as a dependency of this node too, and write an external contract for the function, because Flowtract reads no body that reads a table)"
+    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: then declare the table as a dependency of this node too, and write an external contract for the function, because Flowtract reads no body that reads a table; at a CALL or an EXECUTE IMMEDIATE that contracts describe, also a table whose rows a contract says it changes, `gives := .table`, and that is not there: write `.newTable` if the processing makes it (a temporary table cannot be declared so), and `.nothing` if the pipeline does not read it)"
   else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept" ++ (if (text.splitOn "Templated_SQL_Function:").length > 1 then
       "; in the message, Templated_SQL_Function:f is the function f of the script" else "") ++ ")"
 
@@ -379,7 +379,10 @@ def closureDiagnosis (g : Dependency.Graph) (C : List String) : String :=
           | some x =>
             if x == n then some ("the query of node " ++ n ++ " reads its own table")
             else if node.declaredDeps.contains x then none
-            else some ("the SQL of node " ++ n ++ " reads " ++ x ++ ", which is not among its declared dependencies")
+            else some ("the SQL of node " ++ n ++ " reads " ++ x ++
+              if (g.find? x).any (·.kind == .other "assertion") then
+                ", the view of an assertion that is disabled or not among the declared dependencies of the node"
+              else ", which is not among its declared dependencies")
   match C.findSome? perNode with
   | some m => m
   | none => "a declared dependency of the closure is the node itself, or neither a declared source nor an earlier node"
@@ -685,13 +688,13 @@ def closureNodes (content : Content) (closure : List String) : M (List RawNode) 
 
 /-- 意味: ノードの実行が、クエリの結果を自分のテーブルに書くことだけからなるかどうか。更新でもなく、前後に実行する
 SQL も、強制される列の契約も無い。契約があると、列の順序、型への変換、長さや NULL の制限は、クエリではなく、送る文が決める。そうでない
-ノードは、送るジョブを文ごとに読む（`Translate.Scripts`）。 -/
-def queryOnly (n : RawNode) : Bool := n.incremental.isNone && n.runs.onlyMain && n.contract.isEmpty
+ノードと、ほかの要素がキーを宣言するテーブルのノード（`RawNode.late`）は、送るジョブを文ごとに読む（`Translate.Scripts`）。 -/
+def queryOnly (n : RawNode) : Bool := n.incremental.isNone && n.runs.onlyMain && n.contract.isEmpty && n.late.isEmpty
 
 /-- 意味: コンパイル済みのクエリだけから変換するノードには、強制される列の契約が無い。 -/
 theorem queryOnly_contract {n : RawNode} (h : queryOnly n = true) : n.contract = [] := by
   simp only [queryOnly, Bool.and_eq_true, List.isEmpty_iff] at h
-  exact h.2
+  exact h.1.2
 
 /-- 意味: ノードの宣言に、更新も、NULL を許さない列も無いこと。論理ビューとマテリアライズドビューには行を書き込まないので、どちらの宣言も扱わない。 -/
 def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)
@@ -808,8 +811,23 @@ def namesRequests (ds : Descriptors) (sqls : List (RawNode × String)) : M (List
     encodeRequest ds (namesId x.1.name) .extractTableNames
       (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings (namesText x))
 
+/-- 意味: ノードの SQL が読む名前 `names` のうち、実行の順序のためだけの依存（`RawNode.ordering`。Dataform のアサーション）であるもの。無ければ「なし」。 -/
+def assertionRead? (n : RawNode) (names : List String) : Option String := names.find? n.ordering.contains
+
+/-- 意味: アサーションのビューを読むクエリを断る理由。 -/
+def assertionReadText (view : String) : String :=
+  "the SQL reads " ++ view ++ ", the view of a Dataform assertion. The dependency on an assertion is used for the order of the run only: " ++
+    "an assertion is a node without a formal meaning, so nothing is known about the rows of its view"
+
+/-- 意味: ノードの SQL が、アサーションのビューを読まないことの検査。`names` は、読むテーブルの名前。 -/
+def readsNoAssertion (n : RawNode) (names : Option (List String)) : M Unit :=
+  match (names.getD []) |> assertionRead? n with
+  | some r => stopUnsupported n.name "a query that reads the view of an assertion" (assertionReadText r)
+  | none => pure ()
+
 /-- Round A: the answers to the requests for table names; the requests still unanswered
-are asked for. -/
+are asked for. A query that reads the view of an assertion is refused here: the check against the
+declared dependencies would call the view undeclared. -/
 def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode × String))
     (asked : List Request) : M (List Mentioned) := do
   let namesAnswers ← ((sqls.zip asked).mapM fun ((n, sql), r) => do
@@ -821,6 +839,7 @@ def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode 
       | none => stopFailed ("request " ++ r.id ++ ": the answer is not a list of table names"))
   let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
   if !missing.isEmpty then stopNeed responses missing
+  let _ ← namesAnswers.mapM fun (n, _, _, a) => readsNoAssertion n (a.map (·.1))
   pure (namesAnswers.filterMap fun (n, sql, r, a) =>
     a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)
 
@@ -956,6 +975,13 @@ theorem checkKinds_functions {nodes : List RawNode} (h : checkKinds nodes = .ok 
     · rename_i hf
       exact Adapter.functionClash_none hf
 
+theorem mentioned_all : ∀ {answers : List (RawNode × String × Request × Option (List String × ByteArray))}, (∀ y ∈ answers, y.2.2.2.isSome) →
+    (answers.filterMap fun (n, sql, r, a) => a.map fun (names, payload) => (⟨n, sql, r, names, payload⟩ : Mentioned)).map (fun m => (m.node, m.sql)) =
+      answers.map fun y => (y.1, y.2.1)
+  | [], _ => rfl
+  | (_, _, _, none) :: _, h => nomatch h _ List.mem_cons_self
+  | (_, _, _, some _) :: _, h => congrArg _ (mentioned_all fun z hz => h z (List.mem_cons_of_mem _ hz))
+
 theorem roundA_ok {ds : Descriptors} {responses : List Response}
     {sqls : List (RawNode × String)} {asked : List Request} {mentioned : List Mentioned}
     (hlen : asked.length = sqls.length) (h : roundA ds responses sqls asked = .ok mentioned) :
@@ -977,7 +1003,8 @@ theorem roundA_ok {ds : Descriptors} {responses : List Response}
   split at h
   · obtain ⟨_, h, -⟩ := bind_ok h; exact absurd h stopNeed_ne
   · rename_i hm
-    cases h
+    obtain ⟨_, -, h2⟩ := bind_ok h
+    cases h2
     have hall : ∀ y ∈ answers, y.2.2.2.isSome := by
       intro y hy
       cases hs : y.2.2.2 with
@@ -988,16 +1015,6 @@ theorem roundA_ok {ds : Descriptors} {responses : List Response}
         have := List.filterMap_eq_nil_iff.1 hm y hy
         simp [hs] at this
     rw [← hk]
-    clear hk hm ha h
-    induction answers with
-    | nil => rfl
-    | cons y ys ih =>
-      obtain ⟨n, sql, r, a⟩ := y
-      have hy := hall _ List.mem_cons_self
-      cases a with
-      | none => cases hy
-      | some a =>
-        simp only [List.filterMap_cons, Option.map_some, List.map_cons]
-        exact congrArg _ (ih fun z hz => hall z (List.mem_cons_of_mem _ hz))
+    exact mentioned_all hall
 
 end Flowtract.Translate

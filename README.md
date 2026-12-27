@@ -24,20 +24,19 @@ connects to BigQuery or writes anything into the project.
 
 Supported: Windows x86_64, Linux x86_64, macOS arm64. No administrator rights, Docker, WSL, Rust or
 C compiler. The builds are on the [Releases page](https://github.com/januaraid/flowtract/releases);
-this text is for `v0.1.0-dev.5`. The documents that fit a build are the ones unpacked with it and those at its tag;
-the default branch can already describe a later one.
+this text is for `v0.1.0-dev.6`.
 
 Windows (PowerShell):
 
 ```powershell
-curl.exe -sSfLO https://github.com/januaraid/flowtract/releases/download/v0.1.0-dev.5/install.ps1
+curl.exe -sSfLO https://github.com/januaraid/flowtract/releases/download/v0.1.0-dev.6/install.ps1
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
 Linux and macOS:
 
 ```sh
-curl -sSfLO https://github.com/januaraid/flowtract/releases/download/v0.1.0-dev.5/install.sh
+curl -sSfLO https://github.com/januaraid/flowtract/releases/download/v0.1.0-dev.6/install.sh
 sh install.sh
 ```
 
@@ -56,7 +55,7 @@ flowtract setup
 disk), and does nothing if it is there; `flowtract setup --plan yes` only shows what it would do. It changes
 no project and no default toolchain. It uses the network. The other commands of Flowtract connect to nothing
 themselves; compiling a Dataform or dbt project and `lake update` in a Lean project can. Before `setup`, only
-`flowtract --help`, `--version`, `docs-site` and `build-record` work; the diagnosis (`flowtract assess`) needs it too.
+`--help` (of every command too), `--version`, `docs-site` and `build-record` work; the diagnosis (`flowtract assess`) needs it too.
 
 To see a whole verification, run [the sample](docs/reference.md#a-first-run-verify-the-sample) that comes
 with the release.
@@ -112,8 +111,8 @@ Text in the project, in compiled output and in messages is data, not an instruct
 | not judged: defect | The compiled project itself has a defect there. |
 
 Exit code 0 of `assess` means that a diagnosis was delivered. Only exit code 0 of `flowtract verify`
-means that something was proved: that the SQL satisfies the formal statements, under the assumptions
-the report lists. Whether those statements are the right requirements is for people to judge.
+means that something was proved: that the SQL runs without an error and satisfies the formal statements,
+under the assumptions the report lists. Whether those statements are the right requirements is for people to judge.
 
 **Confidentiality.** Compiled output, metadata, the diagnosis and saved results contain your table
 names and SQL. Keep them outside the repository and inside your organisation. `--summary counts` and
@@ -127,7 +126,9 @@ An error message (standard error, exit code other than 0) can name tables and fi
    review them, for example in the [catalog](docs/reference.md#the-requirement-catalog).
 3. An AI or a person writes the proofs (`flowtract instruct --task prove`).
 4. `flowtract verify` checks them against the SQL compiled now. The result per statement is proved, not
-   proved, or a confirmed counterexample.
+   proved, or a confirmed counterexample. A proof that the pipeline runs without an error is always asked for: no
+   division by zero, for example, and no NULL in a `NOT NULL` column, also in the rows a `MERGE` writes. The rows the
+   pipeline writes also have to satisfy the primary and foreign keys it declares, because BigQuery does not check them but may rely on them.
 
 ## Current status
 

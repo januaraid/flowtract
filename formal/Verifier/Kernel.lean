@@ -101,11 +101,12 @@ def Loaded.own (l : Loaded) (n : Name) : Bool :=
 
 /-- Loads the modules named, with the search path of the caller (`LEAN_PATH`, which the
 shell takes from the build tool of the project) followed by the library directory of the
-toolchain `sysroot`. No extension state is built and no initializer is run. -/
+toolchain `sysroot`. No extension state is built and no initializer is run.
+The modules come in the order `loadOwn` gives them (`importDistFirst`), so that both count the same declarations as the distribution's. -/
 def load (sysroot : System.FilePath) (modules : List Name) : IO Loaded := do
   let libDir ← getLibDir sysroot
   initSearchPath sysroot []
-  let env ← importModules (modules.toArray.map fun m => { module := m }) {}
+  let env ← importDistFirst modules.toArray libDir
   return { env, libDir, distRoots := ← distRootsOf env libDir }
 
 /-- **Loads the modules into memory of this process alone.** The Lean runtime maps a compiled

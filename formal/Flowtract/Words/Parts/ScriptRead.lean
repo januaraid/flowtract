@@ -97,9 +97,10 @@ reading_phrase srdScopeFuns (s : Tree.Scope) : "{s}のスクリプトの関数�
 reading_phrase srdScopeJob (s : Tree.Scope) : "{s}のジョブの番号" := s.job
 reading_phrase srdScopeNotes (s : Tree.Scope) : "{s}の外部で確認する事項" note "行も列も変えないので読み飛ばした文が成功することなど。" := s.notes
 reading_phrase srdScopeCopied (s : Tree.Scope) : "{s}の、LIKE、COPY、CLONE の元になった、スクリプトの外のテーブルの名前の一覧" := s.copied
-reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (un : Option (List Tree.Saved)) (fd : List String) (z : Option Tree.ZoneSet) (us : List String) (as : List Tree.Taken) (ks : List (String × String)) (rp : List (String × Option Tree.SplitForm)) (aw : Option Tree.RoundRow) (ps an : List String) (te : List Tree.ScopeTemplate) (kf : List (String × Tree.KeyFact)) :
-    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、ROLLBACK が元に戻すテーブル：{un}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}、次の文が変数に入れる FOR の行：{aw}、これまでに作られた手続きの名前：{ps}、契約の効果で置き換えた処理の名前：{an}、解析器が本体を展開する関数：{te}、主キーと外部キーについて分かっていること：{kf}からなる、文から見える範囲"
-  := Tree.Scope.mk t ts ds vs fs gs j ns es cs w un fd z us as ks rp aw ps an te kf
+reading_phrase srdScopeUnsettled (s : Tree.Scope) : "{s}の、契約の効果で置き換えた処理のうち、いまのジョブの最後の SET @@time_zone の後のものの名前の一覧" := s.unsettled
+reading_phrase srdScopeMk (t : String) (ts : List Tree.ScopeTable) (ds : List String) (vs : List Tree.ScopeVar) (fs : List Tree.ScopeFun) (gs : List String) (j : Nat) (ns es cs : List String) (w : Option (List Tree.NowKind)) (un : Option (List Tree.Saved)) (fd : List String) (z : Option Tree.ZoneSet) (us : List String) (as : List Tree.Taken) (ks : List (String × String)) (rp : List (String × Option Tree.SplitForm)) (aw : Option Tree.RoundRow) (ps an ut : List String) (te : List Tree.ScopeTemplate) (kf : List (String × Tree.KeyFact)) :
+    "対象：{t}、書き込み可能なテーブル：{ts}、消したテーブル：{ds}、変数：{vs}、スクリプトの関数：{fs}、これまでに作られた関数の名前：{gs}、ジョブの番号：{j}、外部で確認する事項：{ns}、前のジョブとともに消えた一時テーブル：{es}、写しの元になった外のテーブル：{cs}、開いているトランザクションで使った時刻の種類：{w}、ROLLBACK が元に戻すテーブル：{un}、文が分割の期限を設定したテーブル：{fd}、スクリプトが決めた既定のタイムゾーン：{z}、UTC で計算した定数の残る関数：{us}、引き継ぐものがスクリプトから分からない写しの元：{as}、GRANT と ALTER の対象と種類：{ks}、始まるときに在るかもしれないまま置き換えるテーブル：{rp}、次の文が変数に入れる FOR の行：{aw}、これまでに作られた手続きの名前：{ps}、契約の効果で置き換えた処理の名前：{an}、そのうち既定のタイムゾーンを変えたかもしれないもの：{ut}、解析器が本体を展開する関数：{te}、主キーと外部キーについて分かっていること：{kf}からなる、文から見える範囲"
+  := Tree.Scope.mk t ts ds vs fs gs j ns es cs w un fd z us as ks rp aw ps an ut te kf
 reading_phrase srdScopeKeys (s : Tree.Scope) : "{s}の、主キーと外部キーについて分かっていることの一覧" := s.keys
 reading_noun srKeyFact : "テーブルのキーについて分かること" := Tree.KeyFact
 reading_phrase srKeyFresh : "新しく作られ、キーは無い" := Tree.KeyFact.fresh
@@ -132,6 +133,10 @@ reading_phrase srRefBreaks (t : String) (cs : List (String × Option Tree.Ty)) (
 reading_phrase srAlters (c : Tree.Command) : "文{c}が作るか、行を変えるテーブル（無ければ値なし）" := c.alters
 reading_phrase srColumnsSeen (s : Tree.Scope) (n : String) : "{s}から見えるテーブル{n}の列（見えなければ値なし）" := s.columns? n
 reading_phrase srScopeSeen (s : Tree.Scope) : "{s}の、宣言された依存先のテーブルとその列" := s.seen
+reading_phrase srScopeGiven (s : Tree.Scope) : "{s}の、契約の述べる処理が書き、代わりの文をまだ読んでいないテーブル" := s.given
+reading_phrase srScopeWrote (s : Tree.Scope) : "{s}の、契約の述べる同じ処理が書き、代わりの文をもう読んだテーブル" := s.wrote
+reading_phrase srHasColumns (t : Tree.ScopeTable) (ks : List String) : "テーブル{t}に、名前が{ks}の列がすべて在るかどうか" := t.hasColumns ks
+reading_phrase srLastChecks (s : Tree.Scope) (l : List (String × TableKey)) : "{s}で、ほかの要素が宣言するキー{l}を最後に確かめる文の一覧" := s.lastChecks l
 reading_phrase srScopeOwed (s : Tree.Scope) : "{s}の、ツールが設定から対象に書く外部キー" := s.owed
 reading_noun srSurroundings : "文が、対象のほかのテーブルについて見るもの" := Tree.Surroundings
 reading_phrase srSurroundingsMk (w : List Tree.ScopeTable) (s : List (String × List (String × Option Tree.Ty))) (o : List (List String × Tree.KeyFact)) (k : List (String × TableKey)) :

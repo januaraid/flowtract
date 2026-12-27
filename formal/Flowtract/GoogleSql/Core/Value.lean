@@ -37,6 +37,8 @@ def timestampMax : Int := (dateMax + 1) * 86400000000 - 1
 
 /-- One day in microseconds. -/
 def dayMicros : Int := 86400000000
+/-- 意味: 1 日のナノ秒の数。INTERVAL の時刻の部分は、ナノ秒で数える。 -/
+def dayNanos : Int := 86400000000000
 
 /-- The largest NUMERIC, in units of 10⁻⁹: 38 digits, 9 of them after the point. The smallest is its negative. -/
 def numericMax : Int := 99999999999999999999999999999999999999
@@ -162,12 +164,13 @@ of a struct are optional.
 * `numeric`, `bignumeric`: the number times 10⁹, and times 10³⁸: both types are exact;
 * `bytes`: the bytes; `time`: microseconds since midnight; `datetime`: microseconds from 1970-01-01 00:00:00 to the
   date and time, on the calendar and in no time zone;
-* `interval`: months, days and microseconds, which are three numbers of their own (a month has no fixed number of days);
+* `interval`: months, days and nanoseconds, which are three numbers of their own (a month has no fixed number of days). BigQuery keeps nine digits after the point of a
+  second (observed; its reference names six and says nothing of a stored value; the GoogleSQL reference says nanoseconds);
 * `geography`: a text that stands for the value. Nothing is known about it: two texts may stand for the same points;
 * `range`: the first point in it and the first point after it; none where it has no bound.
 
 意味: NULL でない SQL の値1つ。配列の要素と STRUCT の欄は NULL でありうる。JSON と GEOGRAPHY は、値を表す文字の並びとして
-持つだけである。NUMERIC と BIGNUMERIC は、10⁹ 倍、10³⁸ 倍した整数で正確に持つ。INTERVAL は、月、日、マイクロ秒の 3 つの数。
+持つだけである。NUMERIC と BIGNUMERIC は、10⁹ 倍、10³⁸ 倍した整数で正確に持つ。INTERVAL は、月、日、ナノ秒の 3 つの数。
 RANGE は、始まり（含む）と終わり（含まない）で、端が無ければ「なし」。
 
 例: 整数 `120`、`["a", NULL]` という配列、1970-01-02 を表す日付（1 日目）。 -/
@@ -184,7 +187,7 @@ inductive Datum where
   | bytes (bs : List UInt8)
   | time (us : Int)
   | datetime (us : Int)
-  | interval (months days us : Int)
+  | interval (months days ns : Int)
   | geography (text : String)
   | range (start stop : Option Int)
   | arr (xs : List (Option Datum))
@@ -307,7 +310,7 @@ def Datum.HasType : Datum → SqlType → Prop
   | .time t, .time => 0 ≤ t ∧ t < dayMicros
   | .datetime t, .datetime => timestampMin ≤ t ∧ t ≤ timestampMax
   | .interval m d u, .interval => (-120000 ≤ m ∧ m ≤ 120000) ∧ (-3660000 ≤ d ∧ d ≤ 3660000) ∧
-      -316224000000000000 ≤ u ∧ u ≤ 316224000000000000
+      -316224000000000000000 ≤ u ∧ u ≤ 316224000000000000000
   | .geography _, .geography => True
   | .range a b, .range r => r.Holds a b
   | .arr xs, .array t => InInt64 xs.length ∧ Datum.AllHaveType xs t

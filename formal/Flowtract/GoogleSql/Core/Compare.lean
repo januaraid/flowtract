@@ -78,6 +78,15 @@ private theorem two_true {env : Env} {o c : Cells} {f : Fn} {a b : Expr} (h : ((
   rw [h] at this
   exact ⟨this.1, this.2 a List.mem_cons_self⟩
 
+/-- 題名: `NOT e` が TRUE なら、`e` は FALSE である -/
+theorem Expr.not_true {env : Env} {o c : Cells} {e : Expr} (h : ((Expr.call .not [e]).eval env o c).val = some (.bool true)) : (e.eval env o c).val = some (.bool false) := by
+  have := (Expr.call_ok (call_true h)).1
+  rw [h, List.map_cons, List.map_nil] at this
+  revert this
+  generalize (e.eval env o c).val = v
+  intro this
+  rcases v with _ | ⟨b⟩ | _ <;> first | (cases this; done) | (cases b <;> first | rfl | cases this)
+
 /-- 題名: `e = 定数` が TRUE なら、`e` の値はその定数である
 
 変数:
@@ -301,18 +310,18 @@ theorem Value.le_int {a b : Int} : Value.le (some (.int a)) (some (.int b)) = tr
   grind
 
 /-- The value a GROUP BY with one aggregate of one argument puts into its rows, for the aggregates whose value is `extreme`. -/
-private theorem agg_extreme {w : World} {db : Database} {ch : Choice} {s : Site} {keys : List Expr} {aggs : List AggCall} {q : Rel} {f : AggFn}
+private theorem agg_extreme {w : World} {db : Database} {ch : Choice} {s : Site} {keys : List Expr} {aggs : List AggCall} {q : Rel} {o : Row} {f : AggFn}
     {le : Value → Value → Bool} (hf : ∀ s ord rows, (f.run w s ord rows).val = extreme le (firstCol (ord.run rows)))
-    (h : ((Rel.agg keys aggs q).den w db ch s (Row.full [])).errs = []) {m : Nat} {e : Expr} (ha : aggs[m]? = some ⟨f, [e]⟩) {row : Row}
-    (hr : row ∈ ((Rel.agg keys aggs q).den w db ch s (Row.full [])).rows) :
+    (h : ((Rel.agg keys aggs q).den w db ch s o.full).errs = []) {m : Nat} {e : Expr} (ha : aggs[m]? = some ⟨f, [e]⟩) {row : Row}
+    (hr : row ∈ ((Rel.agg keys aggs q).den w db ch s o.full).rows) :
     ∃ vs : List Value, row[keys.length + m]? = some (extreme le vs) ∧ ∀ v, v ∈ vs ↔
-      ∃ x ∈ (q.den w db (ch.kid 0) (s.at 0) (Row.full [])).rows,
-        rowOf (exprsOf w.env (Row.full []) keys) x = row.take keys.length ∧ (e.eval w.env (Row.full []) x.full).val = v := by
-  obtain ⟨-, -, h2⟩ := Rel.agg_rows (o := []) h
+      ∃ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows,
+        rowOf (exprsOf w.env o.full keys) x = row.take keys.length ∧ (e.eval w.env o.full x.full).val = v := by
+  obtain ⟨-, -, h2⟩ := Rel.agg_rows (o := o) h
   rw [h2] at hr
   obtain ⟨⟨⟨k, g⟩, i⟩, hx, rfl⟩ := List.mem_map.1 hr
   have hg := List.fst_mem_of_mem_zipIdx hx
-  have hk : k.length = keys.length ∧ ∀ x, x ∈ g ↔ x ∈ (q.den w db (ch.kid 0) (s.at 0) (Row.full [])).rows ∧ rowOf (exprsOf w.env (Row.full []) keys) x = k := by
+  have hk : k.length = keys.length ∧ ∀ x, x ∈ g ↔ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows ∧ rowOf (exprsOf w.env o.full keys) x = k := by
     unfold Den.keptGroups at hg
     split at hg
     · rename_i he
@@ -324,7 +333,7 @@ private theorem agg_extreme {w : World} {db : Database} {ch : Choice} {s : Site}
       dsimp only at e e'
       exact ⟨by rw [← e]; simp [rowOf, exprsOf], fun x => by rw [e']; exact Den.mem_groupOf⟩
   obtain ⟨hl, hm⟩ := hk
-  refine ⟨firstCol (((ch.here.order (i * aggs.length + m))).run (g.map (rowOf (exprsOf w.env (Row.full []) [e])))), ?_, ?_⟩
+  refine ⟨firstCol (((ch.here.order (i * aggs.length + m))).run (g.map (rowOf (exprsOf w.env o.full [e])))), ?_, ?_⟩
   · dsimp only
     rw [List.getElem?_append_right (by omega), hl, Nat.add_sub_cancel_left]
     simp only [aggSpec, Den.AggSpec.kept, List.getElem?_map, List.getElem?_zipIdx, ha, Option.map_some, hf, Nat.zero_add]
@@ -346,15 +355,16 @@ private theorem agg_extreme {w : World} {db : Database} {ch : Choice} {s : Site}
 変数:
 * `m`、`e` — MAX は何番目の集計か（0 から）と、その引数
 * `row` — 集計の結果の行。先頭の `keys.length` 個がキー、その後に集計の値が並ぶ
+* `o` — サブクエリの中の集計なら、外側の行
 * `x` — 集計が読む行。グループの行とは、キーの値が `row` と同じ行である -/
-theorem Rel.agg_max {w : World} {db : Database} {ch : Choice} {s : Site} {keys : List Expr} {aggs : List AggCall} {q : Rel}
-    (h : ((Rel.agg keys aggs q).den w db ch s (Row.full [])).errs = []) {m : Nat} {e : Expr} (ha : aggs[m]? = some ⟨.max, [e]⟩) {row : Row}
-    (hr : row ∈ ((Rel.agg keys aggs q).den w db ch s (Row.full [])).rows) :
+theorem Rel.agg_max {w : World} {db : Database} {ch : Choice} {s : Site} {keys : List Expr} {aggs : List AggCall} {q : Rel} {o : Row}
+    (h : ((Rel.agg keys aggs q).den w db ch s o.full).errs = []) {m : Nat} {e : Expr} (ha : aggs[m]? = some ⟨.max, [e]⟩) {row : Row}
+    (hr : row ∈ ((Rel.agg keys aggs q).den w db ch s o.full).rows) :
     ∃ v : Value, row[keys.length + m]? = some v ∧
-      (v = none ∨ ∃ x ∈ (q.den w db (ch.kid 0) (s.at 0) (Row.full [])).rows,
-        rowOf (exprsOf w.env (Row.full []) keys) x = row.take keys.length ∧ (e.eval w.env (Row.full []) x.full).val = v) ∧
-      ∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) (Row.full [])).rows, rowOf (exprsOf w.env (Row.full []) keys) x = row.take keys.length →
-        (e.eval w.env (Row.full []) x.full).val ≠ none → (e.eval w.env (Row.full []) x.full).val.le v = true := by
+      (v = none ∨ ∃ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows,
+        rowOf (exprsOf w.env o.full keys) x = row.take keys.length ∧ (e.eval w.env o.full x.full).val = v) ∧
+      ∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows, rowOf (exprsOf w.env o.full keys) x = row.take keys.length →
+        (e.eval w.env o.full x.full).val ≠ none → (e.eval w.env o.full x.full).val.le v = true := by
   obtain ⟨vs, hv, hm⟩ := agg_extreme (f := .max) (le := fun a b => b.le a) (fun _ _ _ => rfl) h ha hr
   exact ⟨_, hv, Decidable.or_iff_not_imp_left.2 fun hn => (hm _).1 (extreme_mem hn),
     fun x hx hk hn => le_extreme ((hm _).2 ⟨x, hx, hk, rfl⟩) (Option.isSome_iff_ne_none.2 hn)⟩
@@ -362,16 +372,80 @@ theorem Rel.agg_max {w : World} {db : Database} {ch : Choice} {s : Site} {keys :
 /-- 題名: `MIN(e)` の値は、NULL でなければグループの行の `e` の値の 1 つで、グループのどの値以下でもある
 
 変数は `Rel.agg_max` と同じ。 -/
-theorem Rel.agg_min {w : World} {db : Database} {ch : Choice} {s : Site} {keys : List Expr} {aggs : List AggCall} {q : Rel}
-    (h : ((Rel.agg keys aggs q).den w db ch s (Row.full [])).errs = []) {m : Nat} {e : Expr} (ha : aggs[m]? = some ⟨.min, [e]⟩) {row : Row}
-    (hr : row ∈ ((Rel.agg keys aggs q).den w db ch s (Row.full [])).rows) :
+theorem Rel.agg_min {w : World} {db : Database} {ch : Choice} {s : Site} {keys : List Expr} {aggs : List AggCall} {q : Rel} {o : Row}
+    (h : ((Rel.agg keys aggs q).den w db ch s o.full).errs = []) {m : Nat} {e : Expr} (ha : aggs[m]? = some ⟨.min, [e]⟩) {row : Row}
+    (hr : row ∈ ((Rel.agg keys aggs q).den w db ch s o.full).rows) :
     ∃ v : Value, row[keys.length + m]? = some v ∧
-      (v = none ∨ ∃ x ∈ (q.den w db (ch.kid 0) (s.at 0) (Row.full [])).rows,
-        rowOf (exprsOf w.env (Row.full []) keys) x = row.take keys.length ∧ (e.eval w.env (Row.full []) x.full).val = v) ∧
-      ∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) (Row.full [])).rows, rowOf (exprsOf w.env (Row.full []) keys) x = row.take keys.length →
-        (e.eval w.env (Row.full []) x.full).val ≠ none → v.le (e.eval w.env (Row.full []) x.full).val = true := by
+      (v = none ∨ ∃ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows,
+        rowOf (exprsOf w.env o.full keys) x = row.take keys.length ∧ (e.eval w.env o.full x.full).val = v) ∧
+      ∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows, rowOf (exprsOf w.env o.full keys) x = row.take keys.length →
+        (e.eval w.env o.full x.full).val ≠ none → v.le (e.eval w.env o.full x.full).val = true := by
   obtain ⟨vs, hv, hm⟩ := agg_extreme (f := .min) (le := fun a b => a.le b) (fun _ _ _ => rfl) h ha hr
   exact ⟨_, hv, Decidable.or_iff_not_imp_left.2 fun hn => (hm _).1 (extreme_mem hn),
     fun x hx hk hn => extreme_le ((hm _).2 ⟨x, hx, hk, rfl⟩) (Option.isSome_iff_ne_none.2 hn)⟩
+
+/-- 題名: INT64 の 2 つの値の `GREATEST` は、大きい方である
+
+変数: `F` は、値を定めきっていない関数の値（`w.env.fns`）。 -/
+theorem Fns.greatest_int (F : Fns) (a b : Int) : F.value (.number .greatest) [Value.int a, Value.int b] = .ok (Value.int (max a b)) := by
+  rcases Int.lt_trichotomy a b with h | rfl | h
+  · simp [Fns.value, BuiltinFn.entry, Partly.entry, NumberFact.spec, Spec.entry, NumberFact.val, NumberFact.extreme, NumberFact.bestOf,
+      NumberFact.best, NumberFact.isGreater, Datum.isNaN, Value.int, ltD, eqD, h, Decidable.em, Int.max_eq_right (Int.le_of_lt h)]
+  · simp [Fns.value, BuiltinFn.entry, Partly.entry, NumberFact.spec, Spec.entry, NumberFact.val, NumberFact.extreme, NumberFact.bestOf,
+      NumberFact.best, NumberFact.isGreater, Datum.isNaN, Value.int, ltD, eqD]
+  · simp [Fns.value, BuiltinFn.entry, Partly.entry, NumberFact.spec, Spec.entry, NumberFact.val, NumberFact.extreme, NumberFact.bestOf,
+      NumberFact.best, NumberFact.isGreater, Datum.isNaN, Value.int, ltD, eqD, Int.not_lt.2 (Int.le_of_lt h), Decidable.em, Int.max_eq_left (Int.le_of_lt h)]
+
+/-- 題名: INT64 の 2 つの値の `LEAST` は、小さい方である
+
+変数: `F` は、値を定めきっていない関数の値（`w.env.fns`）。 -/
+theorem Fns.least_int (F : Fns) (a b : Int) : F.value (.number .least) [Value.int a, Value.int b] = .ok (Value.int (min a b)) := by
+  rcases Int.lt_trichotomy a b with h | rfl | h
+  · simp [Fns.value, BuiltinFn.entry, Partly.entry, NumberFact.spec, Spec.entry, NumberFact.val, NumberFact.extreme, NumberFact.bestOf,
+      NumberFact.best, NumberFact.isLess, Datum.isNaN, Value.int, ltD, eqD, Int.not_lt.2 (Int.le_of_lt h), Decidable.em, Int.min_eq_left (Int.le_of_lt h)]
+  · simp [Fns.value, BuiltinFn.entry, Partly.entry, NumberFact.spec, Spec.entry, NumberFact.val, NumberFact.extreme, NumberFact.bestOf,
+      NumberFact.best, NumberFact.isLess, Datum.isNaN, Value.int, ltD, eqD]
+  · simp [Fns.value, BuiltinFn.entry, Partly.entry, NumberFact.spec, Spec.entry, NumberFact.val, NumberFact.extreme, NumberFact.bestOf,
+      NumberFact.best, NumberFact.isLess, Datum.isNaN, Value.int, ltD, eqD, h, Decidable.em, Int.min_eq_right (Int.le_of_lt h)]
+
+/-- 題名: 2 つの引数の関数の呼び出しは、引数の値と関数の値が分かれば、その値になる
+
+変数:
+* `he`、`hd` — 引数の値（起こりうるエラーは無い）。列なら `rfl`、内側の呼び出しなら、その補題
+* `h` — 関数の値。例: `Fns.greatest_int _ _ _` -/
+theorem Expr.call_builtin₂ {env : Env} {o c : Cells} {f : BuiltinFn} {e d : Expr} {u v x : Value} (he : e.eval env o c = .pure u)
+    (hd : d.eval env o c = .pure v) (h : env.fns.value f [u, v] = .ok x) : (Expr.call (.builtin f) [e, d]).eval env o c = .pure x := by
+  simp only [Expr.eval, Expr.evalList, he, hd, EDen.call, EDen.ofRes, EDen.pure, List.map_cons, List.map_nil, List.all_cons, List.all_nil,
+      Bool.and_self, ↓reduceIte, List.flatMap_cons, List.flatMap_nil, List.append_nil, Fn.app, h]
+
+/-- 題名: 1 つの引数の関数に `SAFE.` を付けた呼び出し（`SAFE_CAST` も）は、失敗せず、NULL か、関数の結果の型の値になる
+
+述べていないこと: いつ NULL になるか。
+
+変数:
+* `he`、`hv` — 引数の値と、その型
+* `hs` — 関数の結果の型。`rfl` で決まる。例: `SAFE_CAST(x AS INT64)` は `f := .cast .stringToInt` で、`u` は INT64 -/
+theorem Expr.safe_builtin {env : Env} {o c : Cells} {f : BuiltinFn} {e : Expr} {v : Value} {t u : SqlType}
+    (he : e.eval env o c = .pure v) (hv : v.HasType t) (hs : (Fn.builtin f).sig [t] = some u) :
+    ∃ x : Value, x.HasType u ∧ (Expr.safe (.builtin f) [e]).eval env o c = .pure x := by
+  simp only [Expr.eval, Expr.evalList, he, EDen.safeCall, EDen.call, EDen.ofRes, EDen.pure, List.map_cons, List.map_nil, List.all_cons, List.all_nil,
+      Bool.and_self, ↓reduceIte, List.flatMap_cons, List.flatMap_nil, List.append_nil, Fn.app]
+  cases h : env.fns.value f [v] with
+  | error x => cases env.fns.value_error h; exact ⟨none, nofun, rfl⟩
+  | ok x => exact ⟨x, Fn.app_typed env (.builtin f) (vs := [v]) hs ⟨Datum.optHasType_iff.2 hv, trivial⟩ h, rfl⟩
+
+/-- 題名: INT64 の `IFNULL(e, d)`（2 つの引数の `COALESCE` も）は、`d` が NULL でなければ、NULL でない整数になる
+
+変数:
+* `he`、`hv` — `e` の値と、その型。`SAFE_CAST` なら、`Expr.safe_builtin` から分かる
+* `hd` — `d` の値。定数なら `rfl` -/
+theorem Expr.ifNull_int {env : Env} {o c : Cells} {e d : Expr} {v : Value} {k : Int} (he : e.eval env o c = .pure v) (hv : v.HasType .int64)
+    (hd : d.eval env o c = .pure (Value.int k)) : ∃ x : Int, (Expr.ifNull e d).eval env o c = .pure (Value.int x) ∧ (v = none → x = k) := by
+  simp only [Expr.eval, he, hd]
+  rcases v with _ | d
+  · exact ⟨k, rfl, fun _ => rfl⟩
+  · have := hv d rfl
+    cases d <;> simp only [Datum.HasType] at this
+    exact ⟨_, rfl, nofun⟩
 
 end Flowtract.GoogleSql.Core

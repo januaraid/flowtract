@@ -52,6 +52,10 @@ nothing and prints no steps; the ones here hold all the same.
   `DEFAULT` values, columns with a precision and a scale (`NUMERIC(10, 2)`: values are rounded, and too large ones are an error).
   A statement in a branch that is not taken is not run: nothing of it is computed, and it cannot fail. The report of a counterexample says which
   branches its run took, by the number of the condition in the script.
+- **INTERVAL values** with up to nine digits after the point of a second, as BigQuery keeps them. Adding one that is finer than a microsecond to a DATE, DATETIME or
+  TIMESTAMP is an error a proof has to exclude; where the result of `/` or AVG is not a whole number of microseconds, both the cut value and the one with
+  nanoseconds are possible, and a proof has to hold for both. The documentation of BigQuery does not say these things; every report names what rests on observation
+  (`docs/implementation-notes.md`, "INTERVAL").
 - **Tables that SQL around a query writes beside the table of the node**, such as a log. Declare their columns. Several nodes may write the same log with INSERT,
   UPDATE, DELETE and MERGE; a proof then has to hold for any rows somebody else may have written there. Refused (4) where another node reads such a table, or where one
   of several writers makes it anew.
@@ -76,7 +80,7 @@ nothing and prints no steps; the ones here hold all the same.
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
 - **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
   (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it; in the script of a view
-  it is refused where the query of the view depends on the zone, because a view is computed by the statement that reads it. That the default is UTC is
+  it is refused where the query of the view depends on the zone, because a view is computed by the statement that reads it. After a `SET`, refused too are a statement that uses a `DEFAULT` that may depend on the zone, and one that writes a `DEFAULT` with a constant converted by way of a TIMESTAMP, such as `CAST(TIMESTAMP '…' AS STRING)`; `DEFAULT CURRENT_DATETIME()` may be written. That the default is UTC is
   an outside premise only where neither the SQL nor the script says a time zone (`PARTITION BY` of a new table always goes by UTC and needs none), and for a view that is the target a second premise says
   the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
 - **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
@@ -100,7 +104,10 @@ nothing and prints no steps; the ones here hold all the same.
 - Examples of the last three, with proofs: `testdata/shop/storage/`.
 - **Contracts for every function Flowtract gives no meaning**, not only for `ML.` and `AI.`: BigQuery functions such as `SEARCH`, your own
   functions, table functions of several tables or of none (`tables`), named arguments (`inputs`, `options`), several
-  contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.
+  contracts for one function (`variant`), and the effect of a procedure (`effect`), which says whether
+  the procedure changes only the rows of a table (`.table`) or makes the table (`.newTable`). `docs/external-contracts.md`.
+  The premise of a contract for a function called in an expression names the parameter types the function has to declare: a function with `ANY TYPE` gets the value
+  unconverted. List every column a table function returns, also those you do not use: the premise says that there is no other. Where two contracts of such a function differ in the type of one parameter, a call whose argument may have been converted is refused (4).
 - **Several targets in one project:** `target` in `Spec.Evidence` (optional, the last field) says which target a proof is for.
 - **`flowtract assess`** says for every call that needs a contract what is known of it and what you have to look up (`forms` in the JSON).
   `--summary counts` has the counts at the top of the diagnosis too (`overview`: every table in exactly one of them).
@@ -111,8 +118,8 @@ nothing and prints no steps; the ones here hold all the same.
 - **Tables with a STRING inside a STRUCT:** get their metadata with `bq show --format=json`. The rows of `INFORMATION_SCHEMA.COLUMNS` do for a
   diagnosis, but `flowtract import-bq-schema` refuses them, because they do not say the collation of such a STRING.
 - `docs/settings.md`: what Flowtract does with each setting of Dataform and dbt.
-- **More lemmas for proofs** in `Flowtract.Verify.Toolbox`: the MERGE on one key of Dataform and of dbt without a premise about the rows before the run
-  (`Merge.unique_key`; for a table with a FLOAT64 column `Merge.unique_key_stored` and `Closure.StoredSteps.floats`, with an ARRAY column `Merge.unique_key_arrays`; where the UPDATE sets only some of the columns `Merge.unique_key_columns`, `Merge.unique_key_columns_stored`, `Merge.unique_key_columns_arrays`), the values of a typed row, what a condition that is TRUE says about the values, `UPPER` and `LOWER`, `MAX` and `MIN` of a group. If `by same_run` fails in a
+- **More lemmas for proofs** in `Flowtract.Verify.Toolbox`: the MERGE of Dataform and of dbt on a key of one or several columns without a premise about the rows before the run
+  (`Merge.unique_key`, with `0 0` for one column and `[0, 1] [0, 1]` for two; for a table with a FLOAT64 column `Merge.unique_key_stored` and `Closure.StoredSteps.floats`, with an ARRAY column `Merge.unique_key_arrays`; where the UPDATE sets only some of the columns `Merge.unique_key_columns`, `Merge.unique_key_columns_stored`, `Merge.unique_key_columns_arrays`; where the ON has a condition such as a date beside the key `Merge.unique_key_fixed`), the values of a typed row, what a condition that is TRUE says about the values, `UPPER` and `LOWER`, `MAX` and `MIN` of a group. If `by same_run` fails in a
   counterexample, the message says why.
 
 ### Changed
@@ -145,11 +152,16 @@ nothing and prints no steps; the ones here hold all the same.
   dataset only where none is written. A table whose output has no column for its `PARTITION BY` or `CLUSTER BY`, or one of a type these
   do not take, is refused (4), also for dbt. New to confirm: a dataset in which the pipeline creates a table with STRING columns has no
   default collation.
+- **Branches in scripts:** every run compares the statements Flowtract writes for IF, CASE, loops and RAISE with the script. A script for which this fails is refused (4).
+  Refused now is also `SET @@time_zone` under a condition; write one SET outside the branches, with the choice in its value.
+  A name may be declared in several branches with different types, such as two `FOR r`; the variable of the second type is shown as `r~1`.
 - **`CREATE OR REPLACE TABLE`** over a table the script made with other partitioning or clustering is refused (4). For a table that can be there before the run, with
   `CREATE TABLE IF NOT EXISTS` too, you are asked to confirm that both are the same.
 - **`requirePartitionFilter`:** a node whose SQL compares the partitioning column with a constant is no longer listed among what you
   have to confirm. Of an input table you are asked to confirm that it does not demand such a filter, unless every statement that reads or changes it has one that
   is known to count (`docs/translate-guide.md` chapter 5; also which sources of a `MERGE` do).
+- **A `MERGE` without the demanded partition filter** is refused (4): where the table demands one and no condition has to do with the partitioning column, for example
+  `updatePartitionFilter: "k > 1"`. So far this was a premise.
 - **Constants made from a text or a number** are refused (4) where the value the analyzer computed is not the one Flowtract computes, or cannot be compared: a time with seven or more
   digits after the point of the second, `NUMERIC '5e-10'`, a number with blanks around it. Write the value in another way, `NUMERIC '0.000000001'` for example.
 - **Primary and foreign keys** a statement or an enforced dbt contract declares are accepted, and conclude nothing by themselves. BigQuery does not check them but may rely on them,
@@ -258,6 +270,11 @@ Flowtract.GoogleSql.Core`; goals and proofs are written again (below).
   `LIMIT` and the number of turns of a loop, and checks each of them in a node whose name ends with `#guess`. Where such a check fails, the script itself need not
   fail: the counterexample is never confirmed as `.written`, and the report says that the reading of the script does not hold for its input
   (first line, `counterexamples[].reason`, `ownCheck`).
+- **A failing MERGE is shown as one.** Where several rows of the source of a MERGE match one row of the table, the report names the MERGE and its
+  table, the values matched, that row and the rows of the source, instead of a subquery inside an expression (`outcome.cause.merge`; the code of
+  the error is `mergeSourceRows` there, not `scalarSubqueryRows`). The data still say `.early`. The kernel confirms that the MERGE can fail; the
+  rows are computed by Flowtract.
+- **A failing run "has no successful result"**, where the report said that it writes no result: what earlier statements of the run wrote may stay.
 - **A counterexample with the reference `.written`** is confirmed only if the error it shows, and the
   cause it states, are among the reasons why the SQL evaluated as written has no result. Evidence written
   with a source build between `v0.1.0-dev.4` and this one may have to be written again; the reasons are

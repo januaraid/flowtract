@@ -29,10 +29,8 @@ open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
 
 reading_noun floatModel : "浮動小数点数" note "64 ビットの IEEE 754 の値。Lean の形式モデルで計算する。" := Float.Model
 reading_phrase floatLe (a b : Float.Model) : "{a}が{b}以下かどうか（どちらかが NaN なら偽）" := Float.Model.le a b
-reading_phrase datumDate (d : Int) : "1970-01-01 から{d}日目の日付" := Datum.date d
 reading_phrase datumFloat (x : Float.Model) : "FLOAT64 の値{x}"
   note "0.0 と -0.0 は、ここでは違う値。SQL では等しく、テーブルには 0.0 しか入らない。" := Datum.float x
-reading_phrase datumStr (s : String) : "NULL でない文字列{s}" := Datum.str s
 reading_phrase structType (fs : List (String × SqlType)) : "項目：{fs}の STRUCT" := SqlType.struct fs
 reading_phrase typeComparable (t : SqlType) : "{t}が比較できる型かどうか" note "= や < で比べられる型。配列、STRUCT、JSON は含まない。" := t.comparable
 reading_phrase typeStoredAsIs (t : SqlType) : "{t}が、書き込んでも値の変わらない型かどうか" note "配列も FLOAT64 も含まない型。書き込むと、NULL の配列は空の配列になり、FLOAT64 の -0 は 0 になる。" := t.storedAsIs
@@ -243,6 +241,8 @@ reading_phrase closureFailures (E : RunWorld) (c : Closure) (t : String) (st : N
   note "結果を持つ実行では空。条件が除く行の上で、早い評価でだけ起こりうるエラーは、入らない。" := Closure.failures E c t st db
 reading_phrase closureNodeFailures (E : RunWorld) (vs : Views) (c : Closure) (st : Nat → Step) (db : Database) :
     "{E}、ビュー{vs}、選択{st}のもとで、{db}から{c}のノードを書かれたとおり順に実行するときの、初めて結果を持たないノードでの原因の一覧" := Closure.nodeFailures E vs c st db
+reading_phrase closureFaults (E : RunWorld) (c : Closure) (t : String) (st : Nat → Step) (db : Database) :
+    "{E}と選択{st}のもとで、入力{db}に対して{c}の対象{t}を計算する実行が失敗するときの、値を持たない式のエラーの一覧" := Closure.faults E c t st db
 reading_phrase closureWrittenPlan (c : Closure) (n : String) : "{c}のノード{n}の、読むビューを埋め込み、条件を書かれた位置に置いた実行計画" := Closure.writtenPlan c n
 reading_phrase relInputRows (w : World) (db : Database) (ch : Choice) (s : Site) (o : Cells) (q : Rel) :
     "{w}、入力{db}、選択{ch}、位置{s}、外側の行{o}で、書かれたとおりに計算するとき、{q}のいちばん外側の演算が読む行" note "入力が結果を持たなければ、値なし。" := Rel.inputRows w db ch s o q

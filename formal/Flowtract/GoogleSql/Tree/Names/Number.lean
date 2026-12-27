@@ -15,7 +15,7 @@ def numberOps : List ((String × List Int) × Op) :=
   [(("GoogleSQL:$add", []), timeOr 2 .plus .add),
    (("GoogleSQL:$subtract", []), timeOr 2 .minus .sub),
    (("GoogleSQL:$multiply", []), timeOr 2 .times .mul),
-   (("GoogleSQL:$divide", []), timeOr 2 .over .divide),
+   (("GoogleSQL:$divide", []), .byForm false [⟨some .interval, 2, false, .builtin (.twofold .intervalOver)⟩, ⟨none, 2, false, .lib (.number .divide)⟩]),
    (("GoogleSQL:div", []), .fn (.lib (.number .div))),
    (("GoogleSQL:mod", []), .fn (.lib (.number .mod))),
    (("GoogleSQL:$unary_minus", []), timeOr 1 .negate .neg),

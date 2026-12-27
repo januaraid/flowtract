@@ -198,11 +198,14 @@ def DeclareRefusal.beyond : DeclareRefusal → Bool
   | .builtin _ | .syntax _ | .sharedModel .. | .outputs _ => true
   | _ => false
 
+/-- 意味: 名前空間と同じ名前のデータセットには、プロジェクトの名前が要ることを述べた文。 -/
+def namespaceNote : String := ". A dataset with the name of a namespace of BigQuery (" ++ ", ".intercalate namespaces ++ "; letter case ignored) has to be written with its project, in the contract and in the SQL"
+
 def DeclareRefusal.describe : DeclareRefusal → String
-  | .name f => "the contract of " ++ f ++ ": the name is neither that of a function of BigQuery in capital letters (SEARCH, ML.NAME, AI.NAME) nor project.dataset.name nor dataset.name, nor node:project.dataset.table for the program that makes a table, nor temp:project.dataset.table:name for the temporary JavaScript function name in the SQL of that table"
+  | .name f => "the contract of " ++ f ++ ": the name is neither that of a function of BigQuery in capital letters (SEARCH, ML.NAME, AI.NAME) nor project.dataset.name nor dataset.name, nor node:project.dataset.table for the program that makes a table, nor temp:project.dataset.table:name for the temporary JavaScript function name in the SQL of that table" ++ namespaceNote
   | .builtin f => "the contract of " ++ f ++ ": Flowtract gives this function of GoogleSQL a meaning itself, and a contract cannot replace it; a call the conversion refuses uses it with arguments or options outside the supported range"
   | .syntax f => "the contract of " ++ f ++ ": this is a part of the syntax of GoogleSQL, or it changes more than the value of its result, so that a contract cannot describe it"
-  | .model f m => "the contract of " ++ f ++ ": the name of the model, " ++ m ++ ", is not of the form project.dataset.name or dataset.name"
+  | .model f m => "the contract of " ++ f ++ ": the name of the model, " ++ m ++ ", is not of the form project.dataset.name or dataset.name" ++ namespaceNote
   | .modelOfScalar f => "the contract of " ++ f ++ ": only a table function has a model"
   | .constsOfScalar f => "the contract of " ++ f ++ ": constant arguments are declared for table functions only; they are ordinary parameters of any other function"
   | .inputNames f => "the contract of " ++ f ++ ": the columns of the input table need one name each, all different (inputs)"

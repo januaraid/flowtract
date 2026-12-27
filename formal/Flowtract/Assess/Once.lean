@@ -72,10 +72,14 @@ structure Written (cs : List ContractDecl) (s : Stmt) where
   turned : Turned cs
   same : turned.stmt = (s.lossy fades).loseRows own
 
+/-- 意味: 文 `sql` の答え `m` を `translate` が読むときに、答えが挙げているテーブルの名前。 -/
+def answerNames (sql : String) (m : Proto.Msg) : List String :=
+  GoogleSql.Tree.scannedNames (GoogleSql.Tree.mapUnless (fun _ => false) (GoogleSql.Tree.statedMsg sql false) (GoogleSql.Tree.createdQuery m))
+
 /-- What the statement of one node became in this run.
 
 意味: この実行で、ノード 1 つの文が何になったか。解析器の答え、その木、変換の結果（列と計画）と、変換が読んだテーブルの列。`cs` は契約、
-`ds` は記述子集合、`sql` は文、`written` は、期限で消えうる行を書き加えた文の変換（あれば）。`noted`、`decoded`、`understood` は、`translate` の関数が同じ結果を返すことの証明。 -/
+`ds` は記述子集合、`sql` は文、`written` は、期限で消えうる行を書き加えた文の変換（あれば）。`listed` は、答えの挙げるどのテーブルの列も `layouts` に在ることの証明。`noted`、`decoded`、`understood` は、`translate` の関数が同じ結果を返すことの証明。 -/
 structure Once (ds : Proto.Descriptors) (cs : List ContractDecl) extends Turned cs where
   sql : String
   payload : ByteArray
@@ -83,6 +87,7 @@ structure Once (ds : Proto.Descriptors) (cs : List ContractDecl) extends Turned 
   notes : List String
   noted : notes = notesOf cs sql tree
   decoded : Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok tree
+  listed : ∀ n ∈ answerNames sql tree, (tableOf layouts n).isSome = true
   understood : ∀ node, Translate.understood (declared cs (tableOf layouts) plan.callees.contains) node sql tree = .ok (stmt, columns, plan)
   written : Option (Written cs stmt) := none
 
@@ -132,13 +137,13 @@ end Turned
 namespace Once
 variable {ds : Proto.Descriptors} {cs : List ContractDecl}
 
-/-- `Translate.understood` reads the declarations in the conversion only. -/
+/-- `Translate.understood` reads the declarations in the conversion, and for the columns without values. -/
 theorem understood_of {D D' : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {x : Stmt × List (String × SqlType) × Rel}
-    (he : D'.env = D.env) (h : Translate.understood D node sql m = .ok x) (hc : x.1.conv D' = .ok x.2) :
+    (he : D'.env = D.env) (hb : ∀ n ∈ answerNames sql m, D'.blind n = D.blind n) (h : Translate.understood D node sql m = .ok x) (hc : x.1.conv D' = .ok x.2) :
     ∀ node', Translate.understood D' node' sql m = .ok x := by
   intro node'
   unfold Translate.understood at h ⊢
-  rw [he]
+  rw [he, GoogleSql.Tree.stated_congr hb]
   dsimp only at h ⊢
   split at h
   · unfold Translate.stopReasons at h; dsimp only at h; split at h <;> cases h
@@ -156,9 +161,17 @@ theorem understood_of {D D' : GoogleSql.Tree.Decls} {node sql : String} {m : Pro
           rw [hc]; dsimp only; rw [hf]
         · unfold Translate.stopReasons at h; dsimp only at h; split at h <;> cases h
 
+theorem blind_eq {o : Once ds cs} {tables : String → Option Layout} {uses : Callee → Bool} (h : o.fits tables uses = true) :
+    ∀ n ∈ answerNames o.sql o.tree, (declared cs tables uses).blind n = (declared cs (tableOf o.layouts) o.plan.callees.contains).blind n := by
+  intro n hn
+  obtain ⟨l, hl⟩ := Option.isSome_iff_exists.1 (o.listed n hn)
+  have h2 : tables n = some l := (Turned.within h).1 n l hl
+  show ((tables n).map Layout.blind).getD [] = ((tableOf o.layouts n).map Layout.blind).getD []
+  rw [h2, hl]
+
 theorem understood_eq {o : Once ds cs} {tables : String → Option Layout} {uses : Callee → Bool} (h : o.fits tables uses = true) (node : String) :
     Translate.understood (declared cs tables uses) node o.sql o.tree = .ok (o.stmt, o.columns, o.plan) :=
-  understood_of (D := declared cs (tableOf o.layouts) o.plan.callees.contains) (D' := declared cs tables uses) rfl (o.understood "") (Turned.conv_eq h) node
+  understood_of (D := declared cs (tableOf o.layouts) o.plan.callees.contains) (D' := declared cs tables uses) rfl (blind_eq h) (o.understood "") (Turned.conv_eq h) node
 
 theorem converted_of {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {x : Stmt × List (String × SqlType) × Rel}
     (h : Translate.understood D node sql m = .ok x) : x.1.conv D = .ok x.2 := by
@@ -194,11 +207,13 @@ def of (ds : Proto.Descriptors) (cs : List ContractDecl) (sql : String) (payload
           have := GoogleSql.Tree.Stmt.conv_within (Turned.within_of (fun _ _ h => h) fun _ _ => rfl) s x hc
           rw [converted_of hu] at this
           cases this; rfl
+        if hl : (answerNames sql m).all (fun n => (tableOf tables n).isSome) = true then
         some { sql, payload, tree := m, stmt := s, columns := cols, plan := q, layouts := tables
                notes := notesOf cs sql m
-               noted := rfl, decoded := hd
-               understood := understood_of (D := declared cs (tableOf tables) fun _ => true) rfl hu (hx ▸ hc), converted := hx ▸ hc
+               noted := rfl, decoded := hd, listed := List.all_eq_true.1 hl
+               understood := understood_of (D := declared cs (tableOf tables) fun _ => true) rfl (fun _ _ => rfl) hu (hx ▸ hc), converted := hx ▸ hc
                written := (fading s q).bind fun (fades, own) => (Turned.of cs ((s.lossy fades).loseRows own) tables).map fun t => ⟨fades, own, t.1, t.2⟩ }
+        else none
 
 end Once
 
@@ -636,7 +651,7 @@ def nodeStep {sha : ByteArray → String} (once : String → Option (Once ds cs)
   else
     let tables := deps.filterMap (Translate.foundTable p.tables)
     if Translate.queryOnly x.node then (queryStep once keep look responses p tables x).map p.next
-    else (scriptStep steps look responses f p tables x).map fun l => p.next (.of l)
+    else (Translate.namingLate x.node (scriptStep steps look responses f p tables x)).map fun l => p.next (.of l)
 
 theorem nodeStep_eq {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs))
     (steps : String → Option (OnceStep sha ds cs)) {look : String → Option Response}

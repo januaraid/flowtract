@@ -1,4 +1,5 @@
 import Flowtract.Assess.Standing
+import Flowtract.Verify.Topics
 
 /-!
 # Flowtract.Assess.Summary — the summary without anything of the user's
@@ -18,6 +19,7 @@ Flowtract's; the output says so. `--summary presence` leaves the numbers out.
 namespace Flowtract.Assess
 
 open Flowtract.Adapter (Json)
+open Flowtract.Verify.ModelConditions (Topic topicOf)
 
 /-! ## What is counted -/
 
@@ -66,6 +68,8 @@ structure Summary where
   /-- Where the obstacles of the tables stand: of all tables, and of the final ones. -/
   origins : Origins
   finalOrigins : Origins
+  /-- The facts to be confirmed outside for some tables only (`tablePremises`), by their place in `Topic.all`, with the number of final tables. -/
+  premises : List (Fin Topic.all.length × Nat)
   /-- Every table in one count, as at the top of the diagnosis: of the final tables, and of all. -/
   finalCounts : Counts
   allCounts : Counts
@@ -164,6 +168,79 @@ def inputTables {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
   let named := Lookup.setOf (contractedInputs b r)
   (externalInputs b).filter fun s => !named.contains s
 
+/-! ## What has to be confirmed for some tables only
+
+`translate` states the outside premises of a target in one list (`Delivered.readingPremises`). The diagnosis tells of all of them, and takes
+them from that list: those of the reading once for all tables (`premisesOf`), those a mark stands for by the mark (`Mark.premises`), every
+other one here, with its text. A premise added to `translate` therefore cannot be missing in the diagnosis. -/
+
+/-- 意味: 診断した表のどれかに当たる、外部で確認する前提の一覧。`translate` と同じ規則で、診断した表の依存閉包の何にも当たらない全件更新の指定についての文は
+挙げない。SQL が BigQuery で有効であることも、`translate` と同じ文で挙げる。期限についての文は、いつも、宣言した期限に頼る事項を含めて挙げる。操作の文が設定する期限を、診断の結果は持たないので、期限の宣言が無いとは言えない。 -/
+def premisesOf {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let closures : Std.HashSet String := r.targets.foldl (fun s t => s.insertMany t.closure) ∅
+  Adapter.closurePremises b.reading (b.content.nodes.filter fun n => closures.contains n.name) true ++ [Translate.sqlValidityStatement]
+
+/-- `translate` takes the short form for a target no node of which the long one concerns; the long one says more.
+
+意味: 前提の文 `p` の、当たるノードも期限の宣言も無い対象について `translate` が代わりに述べる、短い形。形が 1 つの文では、`p` のまま。 -/
+def shortForm (p : String) : Option String := Adapter.premiseFor [] false p
+
+/-- 意味: 診断が、表に共通の一覧（`premisesOf`）か印で述べる前提の文の全体。一覧の文の、短い形も含める。 -/
+def toldElsewhere {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  premisesOf b r ++ (premisesOf b r).filterMap shortForm ++ Mark.all.flatMap Mark.premises
+
+/-- 意味: 変換された対象について、`translate` が外で確かめることとして述べる前提の文。変換されなかった対象では空。 -/
+def TargetReport.stated (t : TargetReport) : List String := (t.rests.map (·.stated)).getD []
+
+/-- 意味: そのうち、`told` に無いもの。 -/
+def TargetReport.others (told : List String) (t : TargetReport) : List String := t.stated.filter (!told.contains ·)
+
+/-- 意味: 一部のテーブルについてだけ外で確かめる前提。文と、それが当たるテーブル。 -/
+structure TablePremise where
+  text : String
+  tables : List String
+
+/-- 意味: 前提の文が述べる事実。報告と同じ決め方による。 -/
+def premiseTopic (p : String) : Topic := topicOf ⟨"statement", p, []⟩
+
+/-- 意味: 一部のテーブルについてだけ外で確かめる前提の一覧。同じ文は 1 度だけ挙げ、当たるテーブルを並べる。 -/
+def tablePremises {sha : ByteArray → String} (b : Base sha) (r : Result) : List TablePremise :=
+  let told := toldElsewhere b r
+  let ts := r.targets.map fun t => (t.name, t.others told)
+  (ts.flatMap (·.2)).eraseDups.map fun p => ⟨p, (ts.filter (·.2.contains p)).map (·.1)⟩
+
+/-- 題名: 「範囲内」のテーブルについて translate が外で確かめることとして述べる前提は、印か、すべてのテーブルに共通の一覧か、テーブルの名前を添えた一覧のどれかが、必ず述べる
+
+**No outside premise of a translation is missing in the diagnosis.** The list of the translation is the only source: a premise that neither a
+mark nor the common list (`premisesOf`, which is what is shown) stands for is listed with its text and its tables.
+
+変数:
+* `cs` — プロジェクトの契約
+* `t` — 結果の中の、変換された対象
+* `T` — その対象についての translate の変換
+* `p` — 前提の文。例: テーブルを作るデータセットに既定の照合順序が無いこと -/
+theorem premise_told {sha : ByteArray → String} (b : Base sha) (r : Result) (cs : List Translate.ContractDecl) (t : TargetReport)
+    (ht : t ∈ r.targets) (T : Translate.Delivered) (hT : t.rests = some (Rests.of cs T)) (p : String) (hp : p ∈ T.readingPremises) :
+    p ∈ premisesOf b r ∨ (∃ q ∈ premisesOf b r, shortForm q = some p) ∨ (∃ m ∈ t.marks, p ∈ m.premises) ∨ ∃ x ∈ tablePremises b r, x.text = p ∧ t.name ∈ x.tables := by
+  by_cases h : p ∈ toldElsewhere b r
+  · rcases List.mem_append.1 h with h | h
+    · rcases List.mem_append.1 h with h | h
+      · exact .inl h
+      · exact .inr (.inl (List.mem_filterMap.1 h))
+    · obtain ⟨m, -, hm⟩ := List.mem_flatMap.1 h
+      refine .inr (.inr (.inl ⟨m, ?_, hm⟩))
+      simp only [TargetReport.marks, hT, Option.map_some, Option.getD_some]
+      exact Rests.premise_marked hm hp
+  · have ho : p ∈ t.others (toldElsewhere b r) :=
+      List.mem_filter.2 ⟨by simpa [TargetReport.stated, hT, Rests.of] using hp, by simpa using h⟩
+    have hx := List.mem_map_of_mem (f := fun t : TargetReport => (t.name, t.others (toldElsewhere b r))) ht
+    refine .inr (.inr (.inr ⟨_, List.mem_map_of_mem (List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨_, hx, ho⟩)), rfl, ?_⟩))
+    exact List.mem_map.2 ⟨_, List.mem_filter.2 ⟨hx, List.contains_iff_mem.2 ho⟩, rfl⟩
+
+/-- 意味: 事実の一覧の `i` 番目の事実について、一部のテーブルだけの前提を持つ対象の数。 -/
+def premiseCount (told : List String) (ts : List TargetReport) (i : Fin Topic.all.length) : Nat :=
+  (ts.filter fun t => (t.others told).any fun p => (premiseTopic p).nameEn == Topic.all[i].nameEn).length
+
 /-- 意味: 診断の結果を集計する。テストとアサーションは、テーブルを作らないので、成果物の欠陥のほかは、妨げの件数に
 入れない。 -/
 def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary :=
@@ -206,6 +283,10 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
       counted.mergeSort fun x y => y.2 ≤ x.2
     origins := originsOf r.targets
     finalOrigins := originsOf finals
+    premises := (List.finRange Topic.all.length).filterMap fun i =>
+      match premiseCount (toldElsewhere b r) finals i with
+      | 0 => none
+      | n => some (i, n)
     finalCounts := .of finals
     allCounts := .of r.targets }
 
@@ -221,6 +302,7 @@ inductive Label where
   | blockingSets | present | blocking
   | restsOn | premise | contracts | contractCounts | usesContract | nodesUsingUnderContract | explanation
   | origins | ownOnly | upstreamOnly | ownAndUpstream | noObstacle
+  | tablePremises | about
   | counted | countedText | defectiveNodes | defects | defectsText
   | overview | allTables | restingOnContract | standing (s : Standing)
   deriving DecidableEq
@@ -232,7 +314,7 @@ def Label.all : List Label :=
     .nodesUsing, .nodesUsingSyntaxOnly, .nodesBlocked, .finalTablesBlocked, .blockingSets, .present, .blocking,
     .restsOn, .premise, .contracts, .contractCounts, .usesContract, .nodesUsingUnderContract, .explanation,
     .origins, .ownOnly, .upstreamOnly, .ownAndUpstream, .noObstacle,
-    .counted, .countedText, .defectiveNodes, .defects, .defectsText,
+    .tablePremises, .about, .counted, .countedText, .defectiveNodes, .defects, .defectsText,
     .overview, .allTables, .restingOnContract] ++ Standing.all.map .standing
 
 theorem Label.mem_all (l : Label) : l ∈ Label.all := by
@@ -289,9 +371,11 @@ def Label.text : Label → String
   | .upstreamOnly => "upstreamNodesOnly"
   | .ownAndUpstream => "ownAndUpstreamNodes"
   | .noObstacle => "noObstacle"
+  | .tablePremises => "finalTablesWithPremisesAbout"
+  | .about => "about"
   | .counted => "counted"
   | .countedText =>
-    "overview: every table in exactly one count, by where it stands, as at the top of the diagnosis; withinRestingOnContract is a part of within. tables, finalTables by classes: the classes of a table can be several, so a count there is that of one combination of classes. nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. nodesBlocked: of the nodes a final table is or depends on, and every node with a defect; an obstacle of a node on which no final table depends blocks none, and only the full diagnosis lists it. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure."
+    "overview: every table in exactly one count, by where it stands, as at the top of the diagnosis; withinRestingOnContract is a part of within. tables, finalTables by classes: the classes of a table can be several, so a count there is that of one combination of classes. nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. nodesBlocked: of the nodes a final table is or depends on, and every node with a defect; an obstacle of a node on which no final table depends blocks none, and only the full diagnosis lists it. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure. finalTablesWithPremisesAbout: the final tables within the range for which something else has to be confirmed outside Flowtract, by what it is about; what holds for every table is not counted."
   | .overview => "overview"
   | .allTables => "allTables"
   | .restingOnContract => "withinRestingOnContract"
@@ -313,6 +397,8 @@ inductive Atom where
   | cls (c : Class)
   | mark (m : Mark)
   | markText (m : Mark)
+  /-- The name of a fact to confirm outside, by its place in the fixed list. -/
+  | topic (i : Fin Topic.all.length)
 
 def Atom.text : Atom → String
   | .label l => l.text
@@ -322,6 +408,7 @@ def Atom.text : Atom → String
   | .cls c => c.name
   | .mark m => m.name
   | .markText m => m.text
+  | .topic i => Topic.all[i].nameEn
 
 /-- The whole output of a summary, before it is written as JSON or as text.
 
@@ -358,7 +445,8 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
   | .presence =>
     .obj (head ++ [(.features, .arr (s.features.map fun c =>
       .obj (feature c.feature ++ cls c ++ contracted c ++ [(.blocking, .flag (0 < c.blocked + c.finals))]))),
-      (.restsOn, .arr (s.marks.map fun x => .obj (mark x.1)))])
+      (.restsOn, .arr (s.marks.map fun x => .obj (mark x.1))),
+      (.tablePremises, .arr (s.premises.map fun x => .obj [(.about, .text (.topic x.1))]))])
   | .counts =>
     let classes (xs : List (List Class × Nat)) : Doc := .arr (xs.map fun x =>
       .obj [(.classes, .arr (x.1.map fun c => .text (.cls c))), (.count, .count x.2)])
@@ -374,6 +462,7 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
         (.tables, classes s.targets), (.finalTables, classes s.finals),
         (.origins, .obj [(.tables, origins s.origins), (.finalTables, origins s.finalOrigins)]),
         (.restsOn, .arr (s.marks.map fun x => .obj (mark x.1 ++ [(.finalTables, .count x.2)]))),
+        (.tablePremises, .arr (s.premises.map fun x => .obj [(.about, .text (.topic x.1)), (.finalTables, .count x.2)])),
         (.contractCounts, .arr (s.byContracts.map fun x => .obj [(.contracts, .count x.1), (.finalTables, .count x.2)])),
         (.features, .arr (s.features.map fun c => .obj (feature c.feature ++ cls c ++
           [(.nodesUsing, .count c.using_), (.nodesUsingSyntaxOnly, .count c.syntaxOnly),
@@ -438,7 +527,7 @@ end
 def fixedTexts : List String :=
   Label.all.map Label.text ++ Feature.all.map Feature.name ++
     Feature.all.map (fun f => f.words.getD "") ++ NodeSort.all.map NodeSort.name ++ Class.all.map Class.name ++
-    Mark.all.map Mark.name ++ Mark.all.map Mark.text
+    Mark.all.map Mark.name ++ Mark.all.map Mark.text ++ Topic.all.map Topic.nameEn
 
 /-- Every text of a JSON value — keys and strings — is one of the fixed texts, and every number
 is a natural number.
@@ -467,6 +556,9 @@ theorem Atom.text_fixed (a : Atom) : a.text ∈ fixedTexts := by
   | cls c => simp only [fixedTexts, List.mem_append]; simp [Atom.text, List.mem_map_of_mem (f := Class.name) c.mem_all]
   | mark m => simp only [fixedTexts, List.mem_append]; simp [Atom.text, List.mem_map_of_mem (f := Mark.name) m.mem_all]
   | markText m => simp only [fixedTexts, List.mem_append]; simp [Atom.text, List.mem_map_of_mem (f := Mark.text) m.mem_all]
+  | topic i =>
+    have h : Topic.all[i].nameEn ∈ Topic.all.map Topic.nameEn := List.mem_map_of_mem (List.getElem_mem i.2)
+    simp only [fixedTexts, List.mem_append, Atom.text]; exact .inr h
 
 theorem keys_fixed : ∀ (fs : List (Label × Doc)), ∀ f ∈ Doc.fieldsJson fs, f.1 ∈ fixedTexts
   | [], _, h => by cases h
@@ -669,7 +761,7 @@ theorem presence_countFree (s : Summary) : (s.doc .presence).countFree = true :=
   cases hd : s.sound <;>
     simp only [↓reduceIte, Bool.false_eq_true, List.cons_append, List.nil_append, Doc.countFree, Doc.fieldsFree, Bool.true_and,
       Bool.and_true, Bool.and_eq_true] <;>
-    refine ⟨free _ (fun c => ?_) _, free _ (fun x => rfl) _⟩ <;>
+    refine ⟨free _ (fun c => ?_) _, free _ (fun x => rfl) _, free _ (fun x => rfl) _⟩ <;>
     cases hw : c.feature.words <;> by_cases hb : 0 < c.blocked + c.finals <;> by_cases hc : 0 < c.underContract <;> simp [hb, hc] <;> rfl
 
 /-- 題名: どれか 1 つの最終テーブルが外部契約などに頼っていれば、集計のどの形にも、そのことが必ず書かれる
@@ -699,6 +791,40 @@ theorem marks_summarised {sha : ByteArray → String} (b : Base sha) (r : Result
       List.mem_append_right _ (by simp [List.mem_cons]), List.mem_map_of_mem (f := fun x : Mark × Nat => Doc.obj [(Label.premise, .text (.mark x.1)), (.explanation, .text (.markText x.1)), (.finalTables, .count x.2)]) hn, List.mem_cons_self⟩
   · exact ⟨_, (summarise b r).marks.map fun x => .obj [(Label.premise, .text (.mark x.1)), (.explanation, .text (.markText x.1))], _, rfl,
       List.mem_append_right _ (by simp [List.mem_cons]), List.mem_map_of_mem (f := fun x : Mark × Nat => Doc.obj [(Label.premise, .text (.mark x.1)), (.explanation, .text (.markText x.1))]) hn, List.mem_cons_self⟩
+
+/-- 題名: 一部のテーブルについてだけ外で確かめる前提が、最終テーブルのどれか 1 つにでもあれば、集計のどの形にも、それが何についてのものかが必ず書かれる
+
+**The summary never hides that something has to be confirmed for some of the final tables.** It names the fact by a fixed word, not the text.
+
+変数:
+* `b`、`r` — 診断の始まりで決まったものと、結果
+* `form` — 集計の形
+* `t` — 集計する対象の 1 つ
+* `p` — その対象についての、印にも共通の一覧にも無い前提の文 -/
+theorem premises_summarised {sha : ByteArray → String} (b : Base sha) (r : Result) (form : Cli.SummaryForm) (t : TargetReport)
+    (ht : t ∈ summarised b r) (p : String) (hp : p ∈ t.others (toldElsewhere b r)) :
+    ∃ fields entries entry i, (summarise b r).doc form = .obj fields ∧ (.tablePremises, .arr entries) ∈ fields ∧ .obj entry ∈ entries ∧
+      (.about, .text (.topic i)) ∈ entry ∧ Topic.all[i].nameEn = (premiseTopic p).nameEn := by
+  obtain ⟨x, hx, he⟩ := List.mem_map.1 (premiseTopic p).nameEn_listed
+  obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hx
+  let i : Fin Topic.all.length := ⟨k, hk⟩
+  have hn : ∃ n, (i, n) ∈ (summarise b r).premises := by
+    have h0 : 0 < premiseCount (toldElsewhere b r) (summarised b r) i :=
+      List.length_pos_of_mem (List.mem_filter.2 ⟨ht, List.any_eq_true.2 ⟨p, hp, beq_iff_eq.2 he.symm⟩⟩)
+    refine ⟨premiseCount (toldElsewhere b r) (summarised b r) i, List.mem_filterMap.2 ⟨i, List.mem_finRange i, ?_⟩⟩
+    split
+    · rename_i h; rw [h] at h0; cases h0
+    · rfl
+  obtain ⟨n, hn⟩ := hn
+  unfold Summary.doc
+  cases form
+  · exact ⟨_, (summarise b r).premises.map fun x => .obj [(Label.about, .text (.topic x.1)), (.finalTables, .count x.2)], _, i, rfl,
+      List.mem_append_right _ (by simp [List.mem_cons]),
+      List.mem_map_of_mem (f := fun x : Fin Topic.all.length × Nat => Doc.obj [(Label.about, .text (.topic x.1)), (.finalTables, .count x.2)]) hn,
+      List.mem_cons_self, he⟩
+  · exact ⟨_, (summarise b r).premises.map fun x => .obj [(Label.about, .text (.topic x.1))], _, i, rfl,
+      List.mem_append_right _ (by simp [List.mem_cons]),
+      List.mem_map_of_mem (f := fun x : Fin Topic.all.length × Nat => Doc.obj [(Label.about, .text (.topic x.1))]) hn, List.mem_cons_self, he⟩
 
 /-- 題名: 成果物のどこかに欠陥があれば、どの集計にも、成果物の全体が断られることが必ず書かれる
 

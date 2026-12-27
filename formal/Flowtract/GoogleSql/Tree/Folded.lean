@@ -157,7 +157,7 @@ def longNumber (q : Bool) (n : List Char) : List Char → Bool
 * 数と BOOL — モデルでの読み方が決まっている。NUMERIC と BIGNUMERIC では、さらに、指数が負なら、丸めずに書ける
 * 日付と時刻 — モデルでの読み方が決まっていて、小数点の後が 6 桁までか、日付や時刻の始まり方をしていない
 * 範囲 — その端の型でのモデルでの読み方が決まっていて、小数点の後が 6 桁までか、範囲の書き方をしていない
-* INTERVAL — 数字が無いか、どの書き方の INTERVAL にも現れない文字があるか、数字、符号、`:`、`.`、空白だけから成り、小数点の後が 6 桁まで
+* INTERVAL — 数字が無いか、どの書き方の INTERVAL にも現れない文字があるか、数字、符号、`:`、`.`、空白だけから成る（小数点の後は、どちらも 9 桁まで受け入れて保ち、10 桁からは断る）
 * JSON — 数はどれも、18 桁までの整数か、15 桁までの小数で、指数が無い -/
 def readAlike (t : SqlType) (s : List Char) : Bool := match t with
   | .int64 | .float64 | .bool => isSettled (textAs t s)
@@ -166,7 +166,7 @@ def readAlike (t : SqlType) (s : List Char) : Bool := match t with
   | .date | .datetime | .timestamp => !startsDated false s || isSettled (textAs t s) && !longFraction s
   | .time => !startsDated true s || isSettled (textAs t s) && !longFraction s
   | .range r => !looksRange s || !longFraction s && isSettled (Core.readRange r s)
-  | .interval => !s.any Char.isDigit || s.any (fun c => !plain c && !"PTYMWDHS,".toList.contains c.toUpper && !Core.isBlank c) || s.all plain && !longFraction s
+  | .interval => !s.any Char.isDigit || s.any (fun c => !plain c && !"PTYMWDHS,".toList.contains c.toUpper && !Core.isBlank c) || s.all plain
   | .json => !longNumber false [] s
   | _ => true
 where

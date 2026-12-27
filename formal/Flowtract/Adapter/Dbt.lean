@@ -2262,17 +2262,17 @@ def unorderedProblems (ctx : Context) (e : Json) : List (String × String) :=
     ctx.names.any fun n => ["model.", "seed.", "snapshot."].any (fun p => n.1.startsWith p) && bareName n.2 == bareName k.to).map fun k =>
       ("a foreign key to a table that the project makes, on which the model does not depend, so that nothing fixes which is made first; write to: ref('model') in the constraint", k.to)
 
-/-- dbt-bigquery 1.12.5 writes the rows to delete as `datetime_trunc(column, day) in unnest(…)` for a DATETIME column and as `(column - MOD(column - start, interval)) in unnest(…)`
-for a range of integers (`PartitionConfig.render_wrapped`). BigQuery was seen to refuse both on a table that requires a filter (2026-12-26, one statement each). Other forms were
-accepted or not tried, and stay with the premise (`filterPremise`).
+/-- dbt-bigquery 1.12.5 writes the rows to delete as `datetime_trunc(column, unit) in unnest(…)` for a DATETIME column and as `(column - MOD(column - start, interval)) in unnest(…)`
+for a range of integers (`PartitionConfig.render_wrapped`). BigQuery was seen to refuse them on a table that requires a filter: by day and the range on 2026-12-26, by hour, month and
+year on 2026-12-27, one statement each. Other forms were accepted or not tried, and stay with the premise (`filterPremise`).
 
 意味: 絞り込みが必須の増分更新のモデルが、分割の置き換え（`insert_overwrite` か `microbatch`）で送る MERGE を、BigQuery が絞り込みの無い文として拒むこと。`partitions` も `copy_partitions` も無く、
-分割が、DATETIME の列の日ごとのものか、幅が 1 でない整数の範囲であるとき。 -/
+分割が、DATETIME の列によるもの（時、日、月、年のどれでも）か、幅が 1 でない整数の範囲であるとき。 -/
 def overwriteProblems (e : Json) : List (String × String) :=
   if kindOf e == .incremental && ["insert_overwrite", "microbatch"].contains ((strategyOf e).getD "") && (listOf "partitions" e).isEmpty && !copiesPartitions e &&
       ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then
-    ((partitionOf e).toList.filter fun p => p.dataType == "datetime" && p.granularity == "day" || p.dataType == "int64" && p.range.any (·.2.2 != "1")).map fun p =>
-      ("config.require_partition_filter with a replacement of partitions: BigQuery was seen to refuse the MERGE dbt sends for a DATETIME column partitioned by day and for a range of integers, "
+    ((partitionOf e).toList.filter fun p => p.dataType == "datetime" || p.dataType == "int64" && p.range.any (·.2.2 != "1")).map fun p =>
+      ("config.require_partition_filter with a replacement of partitions: BigQuery was seen to refuse the MERGE dbt sends for a DATETIME column and for a range of integers with an interval other than 1, "
         ++ "because its condition on the partitioning column is no partition filter. Partition by a DATE or TIMESTAMP column, use the strategy merge, or leave require_partition_filter out",
         p.wrapped "" ++ " in unnest(dbt_partitions_for_replacement)")
   else []
@@ -3143,16 +3143,28 @@ def reservedWords : List String :=
     "STRUCT", "TABLESAMPLE", "THEN", "TO", "TREAT", "TRUE", "UNBOUNDED", "UNION", "UNNEST", "USING", "WHEN", "WHERE",
     "WINDOW", "WITH", "WITHIN"]
 
-/-- dbt writes the names of `check_cols` without quotation marks into a query of its own, of which it takes the names of the
-columns. A name that has to be quoted, or a name written twice, makes that query fail, and with it the run.
+/-- dbt writes a name of `check_cols` as it is into a query of its own, of which it takes the names of the columns. BigQuery names
+the column of `` `a` `` `a`, and blanks around a name are no part of it.
 
-意味: `check_cols` に並べた名前を、dbt がそのまま使えること。どれも引用符なしで書ける名前で、予約語でなく、大文字と小文字を区別しないで
-重複が無い。
+意味: `check_cols` に書いた文字列 `s` が指す列の名前。前後の空白と、逆引用符を除く。引用符なしの予約語と、英字・数字・下線のほかの文字を含む
+名前は、「なし」。
 
-例: `order` と `customer-id` は使えない。 -/
-def checkable (cols : List String) : Bool :=
-  cols.all (fun c => plainName c && !reservedWords.contains c.toUpper) &&
-    (cols.map String.toLower).eraseDups.length == cols.length
+例: `` `order` `` は `order`、` status ` は `status`。引用符の無い `order` と、`customer-id` は「なし」。 -/
+def checkedName? (s : String) : Option String :=
+  match (s.toList.dropWhile Char.isWhitespace).reverse.dropWhile Char.isWhitespace with
+  | '`' :: r =>
+    match r.reverse with
+    | '`' :: name => if plainName (String.ofList name) then some (String.ofList name) else none
+    | _ => none
+  | r =>
+    let name := String.ofList r.reverse
+    if plainName name && !reservedWords.contains name.toUpper then some name else none
+
+/-- A name written twice makes the query of dbt fail, and with it the run.
+
+意味: `check_cols` に並べた文字列が指す列の名前の一覧。読めないものか、大文字と小文字を区別しない重複があれば「なし」。 -/
+def checkedNames? (cols : List String) : Option (List String) :=
+  (cols.mapM checkedName?).filter fun names => (names.map String.toLower).eraseDups.length == names.length
 
 /-- 意味: `snapshot` の方法の設定を読んだもの。dbt が誤りとする組み合わせと、`timestamp` と `check` のほかの方法は、読めない。 -/
 def snapshotStrategyOf (e : Json) : Except (String × String) SnapshotStrategy := do
@@ -3169,8 +3181,9 @@ def snapshotStrategyOf (e : Json) : Except (String × String) SnapshotStrategy :
     | .str "all" => .ok (.check none at_)
     | v => match v.strs? with
       | some (c :: cs) =>
-        if checkable (c :: cs) then .ok (.check (some (c :: cs)) at_)
-        else .error ("config.check_cols has a name that must be quoted or a name written twice: dbt writes the names without quotation marks into a query, which then fails", v.render)
+        match checkedNames? (c :: cs) with
+        | some names => .ok (.check (some names) at_)
+        | none => .error ("config.check_cols has a name written twice, a reserved word without backquotes, or a text that is not read as the name of a column (letters, digits and _, with or without backquotes around it)", v.render)
       | _ => .error ("config.check_cols is neither all nor a list with at least one column", v.render)
   | _ => .error ("a snapshot strategy other than timestamp and check", (configValue "strategy" e).render)
 
@@ -4261,11 +4274,17 @@ def writerOf (ctx : Context) (e : Json) : Writer :=
   let code := (e.getStr? "compiled_code").filter (!blankText ·)
   let run := e.getStr? "resource_type" == some "operation"
   let turn (t : String) : Bool := run && match e.get? "tags" with | some (.arr ts) => ts.any fun x => x.same (.str t) | _ => false
+  let made := (configOf e).getStr? "materialized"
+  let unseen := (if runsWhileRendered e then ["run SQL while their code is rendered (run_query, statement, adapter)"] else []) ++
+    (if run && code.isNone && (e.getStr? "raw_code").isNone then ["have no text in the artifact"] else []) ++
+    if (e.getStr? "resource_type" == some "model" && !supportedNodeKind (kindOf e) && made != some "ephemeral") || (kindOf e == .incremental &&
+      match dbtUpdate (strategyOf e) (DeclaredKey.ofJson ((configOf e).get? "unique_key")) with | .other _ => true | _ => false) then
+      [if e.getStr? "language" == some "python" then "are programs in Python" else if made.any (!builtinMaterializations.contains ·) then "have a materialization of the project" else "have a kind or an update that Flowtract does not read"]
+    else []
   { first := turn "on-run-start", last := turn "on-run-end", name := nameOf "alias" e
     texts := hooks.map (fun h => h.2.getD h.1) ++ (headerOf e).toList ++ if run then (code.or (e.getStr? "raw_code")).toList else []
-    hidden := runsWhileRendered e || hooks.any (·.2.isNone) || (run && code.isNone) || (e.getStr? "resource_type" == some "model" && !supportedNodeKind (kindOf e) &&
-      (configOf e).getStr? "materialized" != some "ephemeral") || (kindOf e == .incremental &&
-      match dbtUpdate (strategyOf e) (DeclaredKey.ofJson ((configOf e).get? "unique_key")) with | .other _ => true | _ => false) }
+    hidden := !unseen.isEmpty || hooks.any (·.2.isNone) || (run && code.isNone)
+    unseen }
 
 /-- 意味: 渡されたコンパイル結果のマニフェストのどれかにある、要素のそれぞれが送る SQL。シードも含む。テスト、関数、知らない種類の要素は、書き出すときに SQL を実行しうるか、種類が分からないときだけ、実行するものの分からない要素として含む。分析は実行されず、
 テストと関数の文は、自分のもののほかに何も書かない。 -/
@@ -4277,7 +4296,8 @@ def writers (ms : List Json) (r : Option Json := none) : List Writer :=
       | some "test" | some "function" => runsWhileRendered kv.2
       | _ => true).map fun kv =>
         let w := writerOf ctx kv.2
-        { w with hidden := w.hidden || !(kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains }
+        let known := (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains
+        { w with hidden := w.hidden || !known, unseen := if known then w.unseen else w.unseen ++ ["have a kind or an update that Flowtract does not read"] }
 
 /-- The reading of the compile results of dbt.
 

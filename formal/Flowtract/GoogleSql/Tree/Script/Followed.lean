@@ -21,33 +21,44 @@ open Control (Flow World Flags Out opened marked Reach follow)
 
 /-! ## The script -/
 
-/-- 意味: 分岐のあるスクリプトの、文と条件の、読んだもの。`meaning` は、使う関数の意味、`vars` は、読める変数、`stmt` は文、`cond` は、条件の式。 -/
+/-- 意味: 分岐のあるスクリプトの、文と条件の、読んだもの。`meaning` は、使う関数の意味、`vars` は、読める変数、`stmt` は文、`cond` は、条件の式。`read` は、読んだものであること。
+必ず RAISE に行き着く分岐の中の文は、並びに書かないので、読まない。 -/
 structure Parts (α : Type) where
+  read : α → Prop
   meaning : α → Meaning
   vars : α → VarTypes
   stmt : α → Original
   cond : α → Expr
 
-/-- 意味: 文と条件が `W` のとおりにすることは、読んだ文と式の結果であること。`E` は、テーブルが前からあるか、`S` は、前の内容。 -/
+/-- 意味: 読んだ文と条件が `W` のとおりにすることは、読んだ文と式の結果であること。`E` は、テーブルが前からあるか、`S` は、前の内容。 -/
 structure Parts.Does {α : Type} (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) (W : World α State) : Prop where
-  on : ∀ a s t, W.step a s (.on t) → Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.ok t)
-  fail : ∀ a s t, W.step a s (.fail t) → ∃ e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.error e)
-  test : ∀ c s b, W.test c s b → ∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b
+  on : ∀ a s t, R.read a → W.step a s (.on t) → Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.ok t)
+  fail : ∀ a s t, R.read a → W.step a s (.fail t) → ∃ e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.error e)
+  test : ∀ c s b, R.read c → W.test c s b → ∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b
 
 /-! ## What is known between two statements -/
 
+/-- 意味: 並びの途中で、テーブルについて分かっていること。`fits` は、あることと、行の型が合うことが分かっているテーブル、`absent` は、無いことが分かっているテーブルの名前。 -/
+structure KnownTables where
+  fits : List Target := []
+  absent : List String := []
+
 /-- 意味: 並びの途中で分かっていること。`flags` は、値の入った条件の変数の番号、`vars` は、値を持つ変数、`made` は、条件の下で宣言する変数のうち、もう値が入っているか
-もしれないもの、`tables` は、あることと、行の型が合うことが分かっているテーブル。 -/
+もしれないもの、`tables` は、テーブルについて分かっていること。 -/
 structure Place where
   flags : List Nat
   vars : VarTypes
   made : List String
-  tables : List Target
+  tables : KnownTables
 
 /-- 意味: テーブル `t` があり、中の行が、もう一度書き込んでも変わらないこと。 -/
 def Target.Ready (E : String → Option Bool) (S : Meaning → Tables) (st : State) (t : Target) : Prop := t.Sound ∧ ∃ K : List (List Value),
   (st.lookup t.name = some (some K) ∨ (st.lookup t.name = none ∧ E t.name = some true ∧ ∀ M r, S M t.name r ↔ r = .ok (K.map store))) ∧
   ∀ r ∈ K, r.length = t.cols.length ∧ Row.write r t.types = some r
+
+/-- 意味: 状態 `st` で、`k` の言うとおりであること。`k.fits` のテーブルがあり、行の型が合う。`k.absent` のテーブルは、スクリプトが消したか、スクリプトの前に無く、まだ作っていない。 -/
+def KnownTables.Hold (E : String → Option Bool) (S : Meaning → Tables) (st : State) (k : KnownTables) : Prop :=
+  (∀ t ∈ k.fits, t.Ready E S st) ∧ ∀ n ∈ k.absent, st.lookup n = some none ∨ (st.lookup n = none ∧ E n = some false)
 
 /-- 意味: 状態 `st` で、変数 `n` が 1 つの値を持ち、それが TRUE かどうかが `b` であること。TRUE でなければ、FALSE か NULL である。NULL は、条件を計算しない道で残る。 -/
 def Marks (st : State) (n : String) (b : Bool) : Prop := st.lookup n = some (some [[some (.bool b)]]) ∨ (b = false ∧ st.lookup n = some (some [[none]]))
@@ -59,7 +70,7 @@ structure Place.Now (name : Nat → String) (P : String → Bool) (E : String �
   fresh : ∀ n, P n = true → n ∉ p.made → s.lookup n = none
   flag : ∀ i ∈ p.flags, Marks s' (name i) (f i)
   settled : s'.Settled p.vars
-  ready : ∀ t ∈ p.tables, t.Ready E S s'
+  ready : p.tables.Hold E S s'
 
 /-- 意味: 行を変える文が書く値の式の数が、列の数と同じであること。 -/
 def Dml.Whole (t : Target) : Dml → Prop
@@ -76,18 +87,30 @@ def Command.Writes (t : Target) : Command → Prop
   | .gated _ c => c.Writes t
   | _ => False
 
-/-- 意味: 文 `w` の後に、テーブル `t` があり、行の型が合うと分かること。 -/
-def Original.Readies (before : List Target) (w : Original) (t : Target) : Prop := t.Sound ∧ match w with
-  | .set a | .setIf _ a => t ∈ before ∧ t.name ∉ a.tables
-  | .other c => (t ∈ before ∧ t.name ∉ c.writes ∧ t.name ∉ c.dropped) ∨ c.Writes t
+/-- 意味: 文が、テーブル `t` の列で作る `CREATE TABLE IF NOT EXISTS` であること。前からあれば、何もしない。 -/
+def Command.Keeps (t : Target) : Command → Prop
+  | .create n .keep _ q => n = t.name ∧ q.types = t.types ∧ q.output.length = t.cols.length
+  | .empty n .keep _ _ => n = t.name
+  | _ => False
+
+/-- 意味: 文が、条件無しに消すテーブルの名前。 -/
+def Original.drops : Original → List String
+  | .other (.drop n _) => [n]
+  | _ => []
+
+/-- 意味: 文 `w` の後に、テーブル `t` があり、行の型が合うと分かること。`CREATE TABLE IF NOT EXISTS` の後では、`t` が前からあって行の型が合うか、前に無いことが、分かっている。 -/
+def Original.Readies (before : KnownTables) (w : Original) (t : Target) : Prop := t.Sound ∧ match w with
+  | .set a | .setIf _ a => t ∈ before.fits ∧ t.name ∉ a.tables
+  | .other c => (t ∈ before.fits ∧ t.name ∉ c.writes ∧ t.name ∉ c.dropped) ∨ c.Writes t ∨ (c.Keeps t ∧ (t ∈ before.fits ∨ t.name ∈ before.absent))
 
 /-- 意味: 文 `w` の前に分かっていることが `p` のとき、後に `vars` と `tables` が分かること。`τ` は、文が読める変数。 -/
-structure Original.Goes (p : Place) (τ : VarTypes) (w : Original) (vars : VarTypes) (tables : List Target) : Prop where
+structure Original.Goes (p : Place) (τ : VarTypes) (w : Original) (vars : VarTypes) (tables : KnownTables) : Prop where
   sees : τ.Within p.vars
   holds : w.Holds
   known : w.Known p.vars
   leaves : w.Leaves p.vars vars
-  readies : ∀ t ∈ tables, w.Readies p.tables t
+  readies : ∀ t ∈ tables.fits, w.Readies p.tables t
+  absent : ∀ n ∈ tables.absent, n ∈ w.drops ∨ (n ∈ p.tables.absent ∧ n ∉ w.touches)
 
 /-- 意味: NULL の定数であること。 -/
 def Expr.isNull : Expr → Bool
@@ -121,10 +144,10 @@ def Guards (p : Place) (g : Option Nat) : Prop := ∀ i, g = some i → i ∈ p.
 /-- 意味: 代入 `b` が、条件の下で宣言する変数だけに、まだ値の無いうちに、NULL を入れること。`P` は、そのような変数と条件の変数の名前。 -/
 def Fresh (P : String → Bool) (p : Place) (b : Assign) : Prop := b.Blank ∧ ∀ n ∈ b.tables, P n = true ∧ n ∉ p.made
 
-/-- 意味: 文 `w` を行わないとき、`p` に分かっていることから、`w` が変えるはずのものが、いまのまま残ると分かること。行を変える文では、テーブルが `p.tables` にある。 -/
+/-- 意味: 文 `w` を行わないとき、`p` に分かっていることから、`w` が変えるはずのものが、いまのまま残ると分かること。行を変える文では、テーブルが `p.tables.fits` にある。 -/
 def Original.Stays (p : Place) : Original → Prop
   | .set a => a.tables.length = a.cols.length
-  | .other (.dml t _) => t ∈ p.tables
+  | .other (.dml t _) => t ∈ p.tables.fits
   | .other (.assert _) | .other (.query ..) => True
   | _ => False
 
@@ -149,27 +172,27 @@ structure Original.Apart (name : Nat → String) (P : String → Bool) (p q : Pl
 * `flagIf` — 条件の下の条件。2 つの変数に、先に NULL を入れておく -/
 inductive Control.Op.For {α : Type} (R : Parts α) (name : Nat → String) (P : String → Bool) : Place → Control.Op α → List (Meaning × VarTypes × Original) → Place → Prop
   | skip {p a} : Control.Op.For R name P p (.skip a) [] p
-  | plain {p a τ q} : (R.vars a).More τ → (R.stmt a).Goes p τ q.vars q.tables → (R.stmt a).Apart name P p q →
+  | plain {p a τ q} : R.read a → (R.vars a).More τ → (R.stmt a).Goes p τ q.vars q.tables → (R.stmt a).Apart name P p q →
       Control.Op.For R name P p (.run none a) [(R.meaning a, τ, R.stmt a)] q
   | blank {p op ws M τ b m q} : Fresh P p b → (∀ n ∈ b.tables, ∀ i, n ≠ name i) → (Original.set b).Goes p τ m.vars m.tables → (∀ i ∈ m.flags, i ∈ p.flags) →
       (∀ n ∈ p.made, n ∈ m.made) → Control.Op.For R name P m op ws q → Control.Op.For R name P p op ((M, τ, .set b) :: ws) q
-  | null {p g a τ b q} : R.stmt a = .set b → Fresh P p b → (R.vars a).More τ → (Original.set b).Goes p τ q.vars q.tables → (R.stmt a).Apart name P p q →
+  | null {p g a τ b q} : R.read a → R.stmt a = .set b → Fresh P p b → (R.vars a).More τ → (Original.set b).Goes p τ q.vars q.tables → (R.stmt a).Apart name P p q →
       Control.Op.For R name P p (.run (some g) a) [(R.meaning a, τ, .set b)] q
-  | gated {p g a τ q} : (R.stmt a).Stays p → g ∈ p.flags → (R.vars a).More τ →
+  | gated {p g a τ q} : R.read a → (R.stmt a).Stays p → g ∈ p.flags → (R.vars a).More τ →
       ((R.stmt a).under (name g)).Goes p τ q.vars q.tables → (R.stmt a).Apart name P p q →
       Control.Op.For R name P p (.run (some g) a) [(R.meaning a, τ, (R.stmt a).under (name g))] q
-  | ask {p g c want τ q} {w : Original} : w.aimed (.ask want) = some (R.cond c) → Truths (R.meaning c) → Guards p g → (R.vars c).More τ →
+  | ask {p g c want τ q} {w : Original} : R.read c → w.aimed (.ask want) = some (R.cond c) → Truths (R.meaning c) → Guards p g → (R.vars c).More τ →
       (w.when (g.map name)).Goes p τ q.vars q.tables → (∀ i ∈ q.flags, i ∈ p.flags) → (∀ n ∈ p.made, n ∈ q.made) →
       Control.Op.For R name P p (.ask g c want) [(R.meaning c, τ, w.when (g.map name))] q
   | raise {p g a M τ e q} {w : Original} : w.aimed .raise = some e → Truths M → Guards p g →
       (w.when (g.map name)).Goes p τ q.vars q.tables → (∀ i ∈ q.flags, i ∈ p.flags) → (∀ n ∈ p.made, n ∈ q.made) →
       Control.Op.For R name P p (.raise g a) [(M, τ, w.when (g.map name))] q
-  | flag {p k c τ a M τ' b e m q} : (Original.set a).aimed .flag = some (R.cond c) → a.tables = [name k] → Truths (R.meaning c) → (R.vars c).More τ →
+  | flag {p k c τ a M τ' b e m q} : R.read c → (Original.set a).aimed .flag = some (R.cond c) → a.tables = [name k] → Truths (R.meaning c) → (R.vars c).More τ →
       (Original.set a).Goes p τ m.vars m.tables →
       (Original.set b).aimed (.otherwise (name k)) = some e → b.tables = [name (k + 1)] → Truths M → τ' (name k) = some boolTy → (Original.set b).Goes m τ' q.vars q.tables →
       k ∉ p.flags → k + 1 ∉ p.flags → (∀ i ∈ q.flags, i ∈ p.flags ∨ i = k ∨ i = k + 1) → (∀ n ∈ p.made, n ∈ q.made) →
       Control.Op.For R name P p (.flag none k c) [(R.meaning c, τ, .set a), (M, τ', .set b)] q
-  | flagIf {p g k c M1 τ1 d1 τ a M2 τ2 d2 M τ' b e m1 m2 m3 q} : g ∈ p.flags → d1.Blank → d1.tables = [name k] → (Original.set d1).Goes p τ1 m1.vars m1.tables →
+  | flagIf {p g k c M1 τ1 d1 τ a M2 τ2 d2 M τ' b e m1 m2 m3 q} : R.read c → g ∈ p.flags → d1.Blank → d1.tables = [name k] → (Original.set d1).Goes p τ1 m1.vars m1.tables →
       (Original.set a).aimed .flag = some (R.cond c) → a.tables = [name k] → Truths (R.meaning c) → (R.vars c).More τ → (Original.setIf (name g) a).Goes m1 τ m2.vars m2.tables →
       d2.Blank → d2.tables = [name (k + 1)] → (Original.set d2).Goes m2 τ2 m3.vars m3.tables →
       (Original.set b).aimed (.otherwise (name k)) = some e → b.tables = [name (k + 1)] → Truths M → τ' (name k) = some boolTy →
@@ -292,6 +315,17 @@ theorem command_fits {M : Meaning} {T : Tables} {c : Command} {rs : List (List (
       | _ => cases hr
   | _ => cases hr
 
+/-- What a CREATE TABLE IF NOT EXISTS writes where it makes the table. -/
+theorem command_keeps {M : Meaning} {T : Tables} {c : Command} {rs : List (List (List Value))} (h : Command.Ev M T c (.ok rs)) {t : Target} (hr : c.Keeps t) :
+    c.writes = [t.name] ∧ ∃ K, rs = [K] ∧ ∀ r ∈ K, r.length = t.cols.length ∧ Row.write r t.types = some r := by
+  unfold Command.Keeps at hr
+  split at hr
+  · obtain ⟨rfl, ht, hq⟩ := hr
+    cases h with
+    | create h => exact ⟨rfl, _, rfl, by rw [← ht, ← hq]; exact put_fits h fun _ => stmt_len⟩
+  · cases h; exact ⟨congrArg (· :: []) hr, _, rfl, by simp⟩
+  · exact hr.elim
+
 /-! ### What stays known -/
 
 theorem Command.Writes.names {t : Target} : ∀ {c : Command}, c.Writes t → c.writes = [t.name] ∧ ∀ n p, c.creates ≠ some (n, .keep, p)
@@ -304,24 +338,58 @@ theorem Command.Writes.names {t : Target} : ∀ {c : Command}, c.Writes t → c.
 theorem Target.Ready.same {st st' : State} {t : Target} (h : t.Ready E S st) (e : st'.lookup t.name = st.lookup t.name) : t.Ready E S st' := by
   obtain ⟨h1, K, h2, h3⟩ := h; exact ⟨h1, K, by rw [e]; exact h2, h3⟩
 
-theorem Original.Goes.keeps {p : Place} {M : Meaning} {τ vars : VarTypes} {tables : List Target} {w : Original} {st st' : State} (h : w.Goes p τ vars tables)
-    (hs : st.Settled p.vars) (hr : ∀ t ∈ p.tables, t.Ready E S st) (he : Original.Step M τ E (S M) st w (.ok st')) :
-    st'.Settled vars ∧ ∀ t ∈ tables, t.Ready E S st' := by
-  refine ⟨Original.Step.settled hs h.holds h.known he h.leaves, fun t ht => ?_⟩
+/-- A table that was dropped is not there. -/
+theorem gone_after {M : Meaning} {τ : VarTypes} {w : Original} {st st' : State} (he : Original.Step M τ E (S M) st w (.ok st')) {n : String} (hn : n ∈ w.drops) :
+    st'.lookup n = some none ∨ (st'.lookup n = none ∧ E n = some false) := by
+  unfold Original.drops at hn
+  split at hn
+  · cases List.mem_singleton.1 hn
+    cases he with
+    | other he =>
+      cases he with
+      | run h => exact h.elim
+      | keep h => cases h
+      | drop => exact .inl (by simp)
+  · cases hn
+
+theorem Original.Goes.keeps {p : Place} {M : Meaning} {τ vars : VarTypes} {tables : KnownTables} {w : Original} {st st' : State} (h : w.Goes p τ vars tables)
+    (hs : st.Settled p.vars) (hr : p.tables.Hold E S st) (he : Original.Step M τ E (S M) st w (.ok st')) :
+    st'.Settled vars ∧ tables.Hold E S st' := by
+  refine ⟨Original.Step.settled hs h.holds h.known he h.leaves, fun t ht => ?_, fun n hn => (h.absent n hn).elim (gone_after he) fun h1 => ?_⟩
+  rotate_left
+  · rw [step_untouched he h1.2]; exact hr.2 n h1.1
   obtain ⟨h1, h2⟩ := h.readies t ht
   cases he with
-  | set | setShut => exact (hr t h2.1).same (by rw [lookup_app, lookup_miss h2.2]; rfl)
-  | setOpen _ _ he => cases he with | set => exact (hr t h2.1).same (by rw [lookup_app, lookup_miss h2.2]; rfl)
+  | set | setShut => exact (hr.1 t h2.1).same (by rw [lookup_app, lookup_miss h2.2]; rfl)
+  | setOpen _ _ he => cases he with | set => exact (hr.1 t h2.1).same (by rw [lookup_app, lookup_miss h2.2]; rfl)
   | @other c _ he =>
-    have stays : (t ∈ p.tables ∧ t.name ∉ c.writes ∧ t.name ∉ c.dropped) → t.Ready E S st' := by
+    have stays : (t ∈ p.tables.fits ∧ t.name ∉ c.writes ∧ t.name ∉ c.dropped) → t.Ready E S st' := by
       rintro ⟨h3, h4, h5⟩
-      refine (hr t h3).same ?_
+      refine (hr.1 t h3).same ?_
       cases he with
       | run => rw [lookup_app, lookup_miss h4]; rfl
       | keep => rfl
       | drop => simp only [Command.dropped, List.mem_singleton] at h5; rw [List.lookup_cons, beq_eq_false_iff_ne.2 h5]
-    rcases h2 with h2 | h2
+    rcases h2 with h2 | h2 | ⟨h2, h3⟩
     · exact stays h2
+    rotate_left
+    · cases he with
+      | run _ h5 =>
+        obtain ⟨h4, K, rfl, h6⟩ := command_keeps h5 h2
+        exact ⟨h1, K, .inl (by rw [h4]; simp), h6⟩
+      | @keep _ n q hc hb =>
+        have hn : n = t.name := by
+          unfold Command.Keeps at h2
+          split at h2 <;> first | exact h2.elim | (cases hc; first | exact h2.1 | exact h2)
+        subst hn
+        rcases h3 with h3 | h3
+        · exact hr.1 t h3
+        · refine absurd ?_ hb
+          unfold State.has
+          rcases hr.2 _ h3 with h4 | ⟨h4, h5⟩
+          · rw [h4]; rfl
+          · rw [h4, h5]; rfl
+      | drop => cases h2
     · obtain ⟨h3, h4⟩ := h2.names
       cases he with
       | run _ h5 =>
@@ -554,7 +622,7 @@ variable (hP : ∀ M n r, P n = true → ¬ S M n r) (hF : ∀ i, P (name i) = t
 include hP
 
 /-- A statement that is run. `w`: the statement with its condition. -/
-theorem run_ok (hR : R.Does E S W) {a : α} {τ : VarTypes} {w : Original} (hi : p.Now name P E S s s' f) (ht : (R.vars a).More τ)
+theorem run_ok (hR : R.Does E S W) {a : α} {τ : VarTypes} {w : Original} (hd : R.read a) (hi : p.Now name P E S s s' f) (ht : (R.vars a).More τ)
     (hw : ∀ res, Original.Step (R.meaning a) τ E (S (R.meaning a)) s' (R.stmt a) res → Original.Step (R.meaning a) τ E (S (R.meaning a)) s' w res)
     (hg : w.Goes p τ q.vars q.tables) (ha : (R.stmt a).Apart name P p q) (hF : ∀ i, P (name i) = true) {o : Option State} (he : Reach (W.step a s) o) :
     Matches name P E S q s' [(R.meaning a, τ, w)] (o.map fun s => (s, f)) := by
@@ -564,10 +632,10 @@ theorem run_ok (hR : R.Does E S W) {a : α} {τ : VarTypes} {w : Original} (hi :
   obtain ⟨x, hx, rfl⟩ := he
   cases x with
   | fail u =>
-    obtain ⟨e, h1⟩ := hR.fail a s u hx
+    obtain ⟨e, h1⟩ := hR.fail a s u hd hx
     exact ⟨s', e, .stop (hw _ (key.2 e h1))⟩
   | on u =>
-    obtain ⟨l, rfl, h1, h2, h3⟩ := key.1 u (hR.on a s u hx)
+    obtain ⟨l, rfl, h1, h2, h3⟩ := key.1 u (hR.on a s u hd hx)
     have h4 := hw _ h1
     obtain ⟨h5, h6⟩ := hg.keeps hi.settled hi.ready h4
     -- which names the statement gives a content
@@ -610,14 +678,14 @@ theorem rest_ok {M : Meaning} {τ : VarTypes} {w : Original} {t : State} (hi : p
   · exact (hi.flag i (hq i hi')).same e
   · exact absurd rfl (e i)
 
-theorem test_more (hR : R.Does E S W) {c : α} {τ : VarTypes} (hi : s.More P E S s') (ht : (R.vars c).More τ) {b : Option Bool} (h : W.test c s b) :
+theorem test_more (hR : R.Does E S W) {c : α} {τ : VarTypes} (hd : R.read c) (hi : s.More P E S s') (ht : (R.vars c).More τ) {b : Option Bool} (h : W.test c s b) :
     ∃ r, Expr.Ev ((R.meaning c).reading (s'.values τ)) (.mk (s'.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b := by
-  obtain ⟨r, h1, h2⟩ := hR.test c s b h
+  obtain ⟨r, h1, h2⟩ := hR.test c s b hd h
   exact ⟨r, h1.wider (hi.reading ht _) (.mk (fun _ => .mk (s'.tables (S (R.meaning c))) []) (fun _ _ => hi.tables hP _) nofun nofun), h2⟩
 
-theorem test_ok (hR : R.Does E S W) {c : α} {τ : VarTypes} (hi : p.Now name P E S s s' f) (ht : (R.vars c).More τ) {b : Option Bool} (h : W.test c s b) :
+theorem test_ok (hR : R.Does E S W) {c : α} {τ : VarTypes} (hd : R.read c) (hi : p.Now name P E S s s' f) (ht : (R.vars c).More τ) {b : Option Bool} (h : W.test c s b) :
     ∃ r, Expr.Ev ((R.meaning c).reading (s'.values τ)) (.mk (s'.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b :=
-  test_more hP hR hi.more ht h
+  test_more hP hR hd hi.more ht h
 
 omit hP in
 /-- A variable of a branch gets NULL before the branch is reached. -/
@@ -662,7 +730,7 @@ theorem shut_ok {M : Meaning} {τ : VarTypes} {w : Original} {g : Nat} (hi : p.N
       exact ⟨_, h4⟩
     exact ⟨_, .setShut h1 h2 h3, fun n => .inl (kept_lookup h3 n)⟩
   · rename_i t d
-    obtain ⟨h7, K, h8, h9⟩ := hi.ready t hw
+    obtain ⟨h7, K, h8, h9⟩ := hi.ready.1 t hw
     have h10 : ∀ r, s'.tables (S M) t.name r ↔ r = .ok (K.map store) := by
       intro r; unfold State.tables
       rcases h8 with h8 | ⟨h8, _, h11⟩
@@ -735,7 +803,7 @@ theorem Control.Op.For.ok (hR : R.Does E S W) (hN : ∀ i j, name i = name j →
     cases e1; rw [h2] at e2; cases e2; exact h
   have finish : ∀ {p q : Place} {s' t : State} {k : Nat} {v w : Bool}, p.Now name P E S s s' f → k ∉ p.flags → k + 1 ∉ p.flags → (∀ i ∈ q.flags, i ∈ p.flags ∨ i = k ∨ i = k + 1) →
       (∀ n ∈ p.made, n ∈ q.made) → Marks t (name k) v → Marks t (name (k + 1)) w → (∀ n, n ≠ name k → n ≠ name (k + 1) → t.lookup n = s'.lookup n) → t.Settled q.vars →
-      (∀ x ∈ q.tables, x.Ready E S t) → q.Now name P E S s t (marked f k v w) := by
+      q.tables.Hold E S t → q.Now name P E S s t (marked f k v w) := by
     intro p q s' t k v w hi h1 h2 h3 h4 h5 h6 h7 h8 h9
     refine ⟨hi.more.put fun n => ?_, hi.own, fun n hn h => hi.fresh n hn fun h1 => h (h4 n h1), fun i hq => ?_, h8, h9⟩
     · by_cases e1 : n = name k
@@ -753,11 +821,11 @@ theorem Control.Op.For.ok (hR : R.Does E S W) (hN : ∀ i j, name i = name j →
       (s.lookup n = none ∧ E n = some true ∧ ∃ rows, s'.lookup n = some (some rows) ∧ ∀ M r, S M n r ↔ r = .ok (rows.map store)))) := fun _ => .inl rfl
   induction h with
   | skip => intro s' hi o he; cases he; exact ⟨s', .done, hi⟩
-  | plain h1 h2 h3 =>
+  | plain hd h1 h2 h3 =>
     intro s' hi o he
     simp only [Control.Op.Ends, opened] at he
     obtain ⟨t, he, rfl⟩ := he
-    exact run_ok hP hR hi h1 (fun _ h => h) h2 h3 hF he
+    exact run_ok hP hR hd hi h1 (fun _ h => h) h2 h3 hF he
   | blank h1 h2 h3 h4 h5 _ ih =>
     intro s' hi o he
     obtain ⟨t, h6, h7⟩ := blanked_ok hi h1 h2 h3 h4 h5
@@ -765,20 +833,20 @@ theorem Control.Op.For.ok (hR : R.Does E S W) (hN : ∀ i j, name i = name j →
     cases o with
     | none => obtain ⟨u, e, h8⟩ := this; exact ⟨u, e, ev_app h6 h8⟩
     | some => obtain ⟨u, h8, h9⟩ := this; exact ⟨u, ev_app h6 h8, h9⟩
-  | @null p g a τ b _ h1 h2 h3 h4 h5 =>
+  | @null p g a τ b _ hd h1 h2 h3 h4 h5 =>
     intro s' hi o he
     simp only [Control.Op.Ends, opened] at he
     cases ho : f g with
     | true =>
       rw [ho] at he
       obtain ⟨t, he, rfl⟩ := he
-      exact run_ok hP hR hi h3 (fun _ h => h1 ▸ h) h4 h5 hF he
+      exact run_ok hP hR hd hi h3 (fun _ h => h1 ▸ h) h4 h5 hF he
     | false =>
       rw [ho] at he; subst he
       have h6 := h5.own
       rw [h1] at h6
       exact blanked_ok hi h2 (fun n hn => (h6 n hn).1) h4 h5.flags h5.made
-  | @gated p g a τ _ h1 h2 h3 h4 h5 =>
+  | @gated p g a τ _ hd h1 h2 h3 h4 h5 =>
     intro s' hi o he
     simp only [Control.Op.Ends, opened] at he
     cases ho : f g with
@@ -786,12 +854,12 @@ theorem Control.Op.For.ok (hR : R.Does E S W) (hN : ∀ i j, name i = name j →
       rw [ho] at he
       obtain ⟨t, he, rfl⟩ := he
       obtain ⟨l, h6, h7⟩ := (hi.flag g h2).rows (S (R.meaning a))
-      exact run_ok hP hR hi h3 (fun _ h => when_open h1.gates h6 (h7.2 ho) h) h4 h5 hF he
+      exact run_ok hP hR hd hi h3 (fun _ h => when_open h1.gates h6 (h7.2 ho) h) h4 h5 hF he
     | false =>
       rw [ho] at he; subst he
       obtain ⟨t, h6, h7⟩ := shut_ok (M := R.meaning a) (τ := τ) hi h1 ho h2 h4.known h5 hF
       exact rest_ok hi h6 h4 h5.flags h5.made h7
-  | @ask p g c want τ w _ h1 h2 h3 h4 h5 h6 h7 =>
+  | @ask p g c want τ w _ hd h1 h2 h3 h4 h5 h6 h7 =>
     intro s' hi o he
     obtain ⟨x, rfl⟩ := looks h1 (by rintro y rfl; cases h1)
     have key := fun out => Aim.permits (M := R.meaning c) (E := E) (T := S (R.meaning c)) (st := s') (τ := τ) h2 h1 (f := s'.isTrue) (out := out) nofun
@@ -804,9 +872,9 @@ theorem Control.Op.For.ok (hR : R.Does E S W) (hN : ∀ i j, name i = name j →
     | true =>
       rw [ho] at he
       rcases he with ⟨he, rfl⟩ | ⟨⟨b, hb, he⟩, rfl⟩
-      · obtain ⟨r, h8, h9⟩ := test_ok hP hR hi h4 he
+      · obtain ⟨r, h8, h9⟩ := test_ok hP hR hd hi h4 he
         exact rest_ok hi (opens hi rfl h3 ho (key (some none) ⟨r, h8, by simp [h9]⟩)) h5 h6 h7 same
-      · obtain ⟨r, h8, h9⟩ := test_ok hP hR hi h4 he
+      · obtain ⟨r, h8, h9⟩ := test_ok hP hR hd hi h4 he
         obtain ⟨d, h10⟩ := key none ⟨r, h8, by simp [h9, hb]⟩
         exact ⟨s', d, .stop (opens hi rfl h3 ho h10)⟩
   | @raise p g a M τ w e _ h1 h2 h3 h5 h6 h7 =>
@@ -821,21 +889,21 @@ theorem Control.Op.For.ok (hR : R.Does E S W) (hN : ∀ i j, name i = name j →
       rw [ho] at he; subst he
       obtain ⟨d, h10⟩ := Aim.permits (M := M) (E := E) (T := S M) (st := s') (τ := τ) h2 h1 (f := s'.isTrue) (out := none) nofun rfl
       exact ⟨s', d, .stop (opens hi rfl h3 ho h10)⟩
-  | @flag p k c τ a M τ' b e m q h1 h2 h3 h5 h6 h7 h8 h9 h11 h12 h13 h14 h15 h16 =>
+  | @flag p k c τ a M τ' b e m q hd h1 h2 h3 h5 h6 h7 h8 h9 h11 h12 h13 h14 h15 h16 =>
     intro s' hi o he
     simp only [Control.Op.Ends, opened] at he
     rcases he with ⟨he, rfl⟩ | ⟨v, he, rfl⟩
-    · obtain ⟨r, h17, h18⟩ := test_ok hP hR hi h5 he
+    · obtain ⟨r, h17, h18⟩ := test_ok hP hR hd hi h5 he
       obtain ⟨d, h19⟩ := Aim.permits (E := E) (T := S (R.meaning c)) h3 h1 (f := s'.isTrue) (out := none) nofun ⟨r, h17, by simp [h18]⟩
       exact ⟨s', d, .stop h19⟩
-    · obtain ⟨r, h17, h18⟩ := test_ok hP hR hi h5 he
+    · obtain ⟨r, h17, h18⟩ := test_ok hP hR hd hi h5 he
       have h19 := first h1 h2 h3 h17 h18
       have h20 := second (T := S M) (st := (name k, some [[some (.bool v)]]) :: s') h7 h8 h9 h11 (v := v) (by simp)
       obtain ⟨h21, h22⟩ := h6.keeps hi.settled hi.ready h19
       obtain ⟨h23, h24⟩ := h12.keeps h21 h22 h20
       exact ⟨_, .next h19 (one_step h20), finish hi h13 h14 h15 h16 (.inl (by simp [List.lookup_cons, apart])) (.inl (by simp))
         (fun n e1 e2 => by simp [List.lookup_cons, beq_eq_false_iff_ne.2 e1, beq_eq_false_iff_ne.2 e2]) h23 h24⟩
-  | @flagIf p g k c M1 τ1 d1 τ a M2 τ2 d2 M τ' b e m1 m2 m3 q hg b1 b2 b3 h1 h2 h3 h5 h6 c1 c2 c3 h7 h8 h9 h11 h12 h13 h14 h15 h16 =>
+  | @flagIf p g k c M1 τ1 d1 τ a M2 τ2 d2 M τ' b e m1 m2 m3 q hd hg b1 b2 b3 h1 h2 h3 h5 h6 c1 c2 c3 h7 h8 h9 h11 h12 h13 h14 h15 h16 =>
     intro s' hi o he
     have ng : name g ≠ name k := fun e => h13 (hN _ _ e ▸ hg)
     have ng' : name g ≠ name (k + 1) := fun e => h14 (hN _ _ e ▸ hg)
@@ -883,10 +951,10 @@ theorem Control.Op.For.ok (hR : R.Does E S W) (hN : ∀ i j, name i = name j →
         · subst e; exact .inr (.inl ⟨hi.own _, hF _⟩)
         · exact .inl (by rw [List.lookup_cons, beq_eq_false_iff_ne.2 e])
       rcases he with ⟨he, rfl⟩ | ⟨v, he, rfl⟩
-      · obtain ⟨r, h17, h18⟩ := test_more hP hR more h5 he
+      · obtain ⟨r, h17, h18⟩ := test_more hP hR hd more h5 he
         obtain ⟨d, h19⟩ := Aim.permits (E := E) (T := S (R.meaning c)) h3 h1 (f := s'.isTrue) (out := none) nofun ⟨r, h17, by simp [h18]⟩
         exact ⟨_, d, .next w1 (.stop (when_open (f := name g) rfl o1 (o2.2 ho) h19))⟩
-      · obtain ⟨r, h17, h18⟩ := test_more hP hR more h5 he
+      · obtain ⟨r, h17, h18⟩ := test_more hP hR hd more h5 he
         exact rest (when_open (f := name g) rfl o1 (o2.2 ho) (first h1 h2 h3 h17 h18)) (.inl (by simp)) (fun _ => ⟨rfl, rfl⟩) fun h => by rw [ho] at h; cases h
 
 /-! ### The whole list -/
@@ -927,7 +995,7 @@ theorem Control.Op.All.ok (hR : R.Does E S W) (hN : ∀ i j, name i = name j →
 * `s` — 始まりの状態 -/
 theorem written_permits (hR : R.Does E S W) (hF : ∀ i, P (name i) = true) (hN : ∀ i j, name i = name j → i = j) {r : Flow α} {ops : List (Control.Op α)} {k : Nat}
     (hr : r.flat none 0 = .ok (ops, k)) {ws : List (Meaning × VarTypes × Original)} (h : Control.Op.All R name P p ops ws q) (hp : p.flags = [])
-    (hs : ∀ n, P n = true → s.lookup n = none) (hv : s.Settled p.vars) (ht : ∀ t ∈ p.tables, t.Ready E S s) :
+    (hs : ∀ n, P n = true → s.lookup n = none) (hv : s.Settled p.vars) (ht : p.tables.Hold E S s) :
     (∀ t, r.Ends W s (.on t) → ∃ t', Original.Ev E S s ws (t', none) ∧ t.More P E S t') ∧
       ∀ t, r.Ends W s (.fail t) → ∃ t' e, Original.Ev E S s ws (t', some e) := by
   obtain ⟨h1, h2⟩ := Control.flat_ok (W := W) hr s fun _ => false

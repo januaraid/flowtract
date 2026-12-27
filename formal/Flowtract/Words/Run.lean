@@ -168,6 +168,8 @@ reading_phrase vrDependenciesReached (sha : ByteArray → String) (i : Translate
 reading_phrase vrNamesReached (sha : ByteArray → String) (i : Translate.StepInput) (n : String) (r : Translate.Request) :
     "{i}の変換は、それより前の判定を通り、ノード{n}のテーブル名を尋ねた要求{r}への答えを見るところに至った（SHA-256 は{sha}で求める）"
   note "依存の順でそれより前のノードへの答えも、すべて受け付けられている。" := Translate.NamesReached sha i n r
+reading_phrase vrNamesAnswered (sha : ByteArray → String) (i : Translate.StepInput) (n : Adapter.RawNode) (names : List String) :
+    "{i}の変換は、それより前の判定を通り、テーブル名についての解析器の答えがすべてそろい、ノード{n}の SQL が挙げるテーブルの名前は{names}である（SHA-256 は{sha}で求める）" := Translate.NamesAnswered sha i n names
 reading_phrase vrAnalysisReached (sha : ByteArray → String) (i : Translate.StepInput) (n : String) (r : Translate.Request) :
     "{i}の変換は、それより前の判定を通り、ノード{n}の SQL の解析を求めた要求{r}への答えを見るところに至った（SHA-256 は{sha}で求める）"
   note "宣言された依存との照合も通り、依存の順でそれより前のノードの変換も誤りなく済んでいる。" := Translate.AnalysisReached sha i n r
@@ -178,6 +180,7 @@ reading_names Flowtract.Translate.step_analyzer_refused : "sha" => "SHA-256の�
 reading_names Flowtract.Translate.step_schema_missing_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言"
 reading_names Flowtract.Translate.step_view_statements_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言", "m" => "閉包のノード名", "raw" => "成果物のノード", "n" => "論理ビューのノード"
 reading_names Flowtract.Translate.step_dependencies_refused : "sha" => "SHA-256の計算", "target" => "対象名", "closure" => "依存閉包"
+reading_names Flowtract.Translate.step_assertion_refused : "sha" => "SHA-256の計算", "n" => "ノード", "names" => "名前の一覧", "view" => "ビュー名"
 reading_names Flowtract.Translate.step_rejection_refused : "sha" => "SHA-256の計算", "node" => "ノード名", "r" => "要求", "a" => "答え", "payload" => "答えの内容", "x" => "前の段の答え"
 reading_names Flowtract.Translate.step_stopped_exit : "sha" => "SHA-256の計算", "c" => "断りの結果", "t" => "理由の文"
 reading_names Flowtract.Verify.reports_same_items : "g" => "出どころの記録", "k" => "種別", "x" => "項目", "l" => "行", "before" => "前の行", "after" => "後の行"

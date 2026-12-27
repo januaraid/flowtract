@@ -127,6 +127,8 @@ reading_phrase castDecimalChars (k : Nat) (x : Int) : "10 の{k}乗分の{x}と�
   note "小数の末尾の 0 は書かず、小数の部分が無ければ小数点も書かない。" := decimalChars k x
 reading_phrase castSubsecondChars (us : Nat) : "1 秒に満たない{us}マイクロ秒を、小数点から書いた文字の並び"
   note "0 なら何も書かない。ミリ秒で割り切れれば 3 桁、そうでなければ 6 桁。" := subsecondChars us
+reading_phrase castSubsecondNanoChars (ns : Nat) : "1 秒に満たない{ns}ナノ秒を、小数点から書いた文字の並び"
+  note "0 なら何も書かない。割り切れる桁に応じて、3 桁、6 桁、9 桁のどれか。" := subsecondNanoChars ns
 reading_phrase castDateChars (d : Int) : "1970-01-01 から{d}日目の日付を、YYYY-MM-DD の形で書いた文字の並び" := dateChars d
 reading_phrase castDateCharsFn : "日付を YYYY-MM-DD の形で書く関数" := dateChars
 reading_phrase castTimeChars (us : Nat) : "真夜中から{us}マイクロ秒の時刻を、HH:MM:SS の形で書いた文字の並び" note "秒に満たない部分があれば、3 桁か 6 桁の小数を続ける。" := timeChars us
@@ -134,7 +136,7 @@ reading_phrase castDatetimeChars (us : Int) : "1970-01-01 00:00:00 から{us}マ
 reading_phrase castDatetimeCharsFn : "日付と時刻を、間に空白を置いて書く関数" := datetimeChars
 reading_phrase castTimestampChars (us : Int) : "1970-01-01 00:00:00 UTC から{us}マイクロ秒の時点を、UTC の日付と時刻に +00 を付けて書いた文字の並び" := timestampChars us
 reading_phrase castTimestampCharsFn : "時点を、UTC の日付と時刻に +00 を付けて書く関数" := timestampChars
-reading_phrase castIntervalChars (m d us : Int) : "{m}か月、{d}日、{us}マイクロ秒の期間を、年-月 日 時:分:秒の形で書いた文字の並び"
+reading_phrase castIntervalChars (m d us : Int) : "{m}か月、{d}日、{us}ナノ秒の期間を、年-月 日 時:分:秒の形で書いた文字の並び"
   note "桁は 0 で埋めない。月、日、時刻のうち負のものには、それぞれの前に - を付ける。" := intervalChars m d us
 reading_phrase castRangeChars (write : Int → List Char) (a b : Option Int) : "始まり{a}、終わり{b}の範囲を、端の値を{write}で書いて表した文字の並び"
   note "[始まり, 終わり) の形。端が無いところは UNBOUNDED と書く。" := rangeChars write a b

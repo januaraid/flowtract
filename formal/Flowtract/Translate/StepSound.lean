@@ -225,11 +225,12 @@ theorem prepared_ok {ds : Descriptors} {rs : List Response} {f : Fixed} {mg : Li
 /-! ## Where a tree comes from -/
 
 /-- 意味: 解析木 `stmt` の出どころ。渡された答えの中に、ノードの SQL と、`tables` と、プロジェクトの契約とから作った要求への答えが
-あり、それを復号して読んだものが `stmt` である。答えの中のどのテーブルの名前も、SQL に書かれたとおりである。 -/
+あり、それを復号して読んだものが `stmt` である。`blind` は、読む前に、値の意味を持たない列として型を書き直した列である（`Tree.blinded`）。
+どの列を書き直したかは、この命題は述べない。変換が使うのは、宣言から決まる列（`Decls.blind`）である（`understood_ok`）。答えの中のどのテーブルの名前も、SQL に書かれたとおりである。 -/
 def Answers (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table)
     (node sql : String) (stmt : GoogleSql.Tree.Stmt) : Prop :=
-  ∃ r resp payload m, request ds tables cs node sql = .ok r ∧ rs.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
-    Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok m ∧ GoogleSql.Tree.read env sql (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)) = .ok stmt ∧
+  ∃ r resp payload m blind, request ds tables cs node sql = .ok r ∧ rs.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
+    Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok m ∧ GoogleSql.Tree.read env sql (GoogleSql.Tree.stated blind sql false (GoogleSql.Tree.createdQuery m)) = .ok stmt ∧
     ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed sql c
 
 theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List ContractDecl} {node sql : String} {r : Request}
@@ -245,7 +246,7 @@ theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List
 
 theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {s : GoogleSql.Tree.Stmt}
     {cols : List (String × GoogleSql.Core.SqlType)} {q : GoogleSql.Core.Rel} (h : understood D node sql m = .ok (s, cols, q)) :
-    GoogleSql.Tree.read D.env sql (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)) = .ok s ∧ s.conv D = .ok (cols, q) ∧ columnFault? cols = none ∧
+    GoogleSql.Tree.read D.env sql (GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery m)) = .ok s ∧ s.conv D = .ok (cols, q) ∧ columnFault? cols = none ∧
       ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed sql c := by
   unfold understood at h
   dsimp only at h
@@ -337,6 +338,7 @@ theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .vie
   在る。`own` は、作成のスクリプトが残すテーブル。更新も全件更新も、その列の制限を変えない（`Script.Ends`）。
 * `operation` — 操作。文の並びは、操作の SQL から来る。後に残るのは、宣言した自分のテーブルと、`ws` のうちで、文が書いた最後の版が残って
   いるものである（`GoogleSql.Tree.Names.kept`）。期限で行が消えることは、ここでも書き加える（`operationCommands`）。
+  ほかの要素が、そのテーブルに宣言するキーの確認が、終わりに続く。
 * `keeps` — 自分のテーブルの前の内容を持ち越す操作。テーブルが無いときの文の並びも、在るときの文の並びも、操作の同じ SQL から来る。`own` は、
   テーブルが無いときの文が残すテーブルで、在るときの文は、そのテーブルが在るものとして読む。全件更新は無い。`fading` は、文が分割の期限を設定したテーブルを
   すべて含み、自分のテーブルがそこにあれば、どの行も消えうるものとする（`fadingNode`）。 -/
@@ -358,7 +360,7 @@ inductive Origin (snap : Bool) (desk : String → Desk) (ages tables : List Sche
       (inc.fullRefresh = .allowed → refresh.isSome) → Origin snap desk ages tables moved n sql (.update c u refresh)
   | operation {texts cs s ws ns ms t} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
-      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading cs) = .ok (ns, ms, t) →
+      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
       (t.kept (operationOuts n ws)).lookup n.name = ownName? n → Origin snap desk ages tables moved n sql (.script ns (t.kept (operationOuts n ws)))
   | keeps {texts fading c s own u s'} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       (createScript (fadingNode fading n) (startOf n moved tables) texts).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true →
@@ -413,7 +415,7 @@ theorem Origin.own {snap : Bool} {desk : String → Desk} {ages tables : List Sc
 
 /-- 意味: ノードの読み取りに渡すもの。 -/
 def deskOf (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table) (n : RawNode) : String → Desk :=
-  fun path => ⟨ds, rs, tables, cs, env, n.name, path, jobPlaces n path, n.creations, authored n⟩
+  fun path => ⟨ds, rs, tables, cs, env, n.name, path, jobPlaces n path, n.creations, authored n, n.ordering⟩
 
 /-- 意味: 読み終えたノード `d` と、そのもとになった、SQL の挙げるテーブル名つきの閉包のノード `x` の関係。 -/
 structure NodeFacts (snap : Bool) (ds : Descriptors) (rs : List Response) (f : Fixed) (env : GoogleSql.Tree.Env) (g : Graph) (x : Mentioned) (d : Done) : Prop where
@@ -468,7 +470,7 @@ theorem queryStep_done {ds : Descriptors} {rs : List Response} {f : Fixed} {D : 
           cases h
           obtain ⟨-, he⟩ := request_entry hr
           obtain ⟨resp, hf, hrep, hd⟩ := answerOf_some hans
-          refine ⟨rfl, rfl, rfl, .query hq ⟨r, resp, payload, m, hr, hf, hrep, he ▸ hd, h1, h2⟩, fun t ht => ?_⟩
+          refine ⟨rfl, rfl, rfl, .query hq ⟨r, resp, payload, m, _, hr, hf, hrep, he ▸ hd, h1, h2⟩, fun t ht => ?_⟩
           simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hreads
           simpa using hreads t ht
 
@@ -523,6 +525,9 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
   · cases h
   · split at h
     · cases h
+    rename_i hf
+    split at h
+    · cases h
     rename_i hr
     split at h
     · cases h
@@ -542,7 +547,7 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
             split at h
             · exact absurd h stopReasons_ne
             · rename_i h2; cases h
-              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu, by simpa using hr, by simpa using hy⟩
+              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu, by simpa using hr, by simpa using hy, by simpa using hf⟩
 
 theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Gives desk ns :=
   ⟨s, Script.read_ends h⟩
@@ -629,7 +634,7 @@ theorem Script.Ends.read {w : Script} {desk : String → Desk} {ns s own k} (h :
 theorem Script.Ends.copied {w : Script} {desk : String → Desk} {ns s k source own} (h : w.Ends desk ns s) (hk : w.asked = some k) (hs : w.source = some source) (ho : w.own = some own) :
     ∃ cs m t f, Jobs (desk w.path) 0 w.before (w.texts.take (k + 1)) cs m ∧ m.table? w.before.target = some t ∧ m.table? source = some f ∧
       t.cols = f.cols ∧ t.limited = f.limited ∧ t.form = own.form := by
-  obtain ⟨-, -, -, -, -, -, -, -, -, h⟩ := h
+  obtain ⟨-, -, -, -, -, -, -, -, -, h, -⟩ := h
   simp only [Script.copiesAlike, hk, hs, ho, Option.all_some, Option.getD_some] at h
   split at h
   · rename_i cs m ex hj
@@ -808,6 +813,8 @@ theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
     · cases h
     · split at h
       · cases h
+      split at h
+      · cases h
       · split at h
         · split at h
           · split at h
@@ -923,7 +930,7 @@ theorem nodeStep_facts {ds : Descriptors} {rs : List Response} {f : Fixed} {g : 
         ∀ t ∈ d.reads, t ∈ ts.map (·.table) := by
       cases hq : queryOnly x.node with
       | true => rw [hq, ite_eq_left rfl] at hl; exact queryStep_done hq hl
-      | false => rw [hq, ite_eq_right (by decide)] at hl; exact scriptStep_done hq hl
+      | false => rw [hq, ite_eq_right (by decide), namingLate_ok] at hl; exact scriptStep_done hq hl
     obtain ⟨e1, e2, e3, e4, e5⟩ := key
     exact ⟨d, hd, e1, e2, e3 ▸ ht, ⟨p.moved, by rw [e1, e2, e3]; exact e4⟩, e3 ▸ e5, e3 ▸ ha⟩
 
@@ -2096,64 +2103,9 @@ theorem step_collation : ∀ n ∈ d.nodes, n.kind ≠ Adapter.kindName .view �
   have hv : ¬(p.done[k]'(by omega)).raw.kind = .view := fun e => hk (by simp only [coreNode, e])
   have ho : (p.done[k]'(by omega)).source.storesText = true :=
     storesText_nodes hx (List.any_eq_true.2 ⟨c, hc, by rw [ht]; exact hs⟩)
-  refine List.mem_append_right _ (List.mem_append_left _ ?_)
+  refine List.mem_append_right _ ?_
   rw [ite_eq_left (List.any_eq_true.2 ⟨p.done[k]'(by omega), List.getElem_mem _, by simpa [hv] using ho⟩)]
   exact List.mem_singleton.2 rfl
-
-/-- 題名: INTERVAL の値が外から入りうる変換では、その値がマイクロ秒の整数倍であることが、外部で確認する前提に必ず挙がる
-
-形式モデルの INTERVAL はマイクロ秒の整数を持ち、BigQuery の INTERVAL はそれより細かい値を持てる。外から入りうるのは、入力テーブルの列、実行の前からあるテーブルの列、
-契約のある外部の処理の結果、文字列からの変換である。STRUCT と配列の中のものも数える。
-
-変数:
-* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
-* `i` — シェルが渡したもの全体
-* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
-* `d` — 渡された変換
-* `t` — 入力テーブル。例: `p.raw.tasks`
-* `c` — テーブルの列か、契約
-* `n` — 変換したノード
-* `ty` — 契約のある処理の結果の型
-* `q` — ノードの問い合わせ -/
-theorem step_intervals :
-    (∀ t ∈ d.inputs, ∀ c ∈ modelColumns t, c.2.hasInterval = true → intervalPremise ∈ d.readingPremises) ∧
-    (∀ c ∈ d.contracts, ∀ ty ∈ c.form.output, ty.hasInterval = true → intervalPremise ∈ d.readingPremises) ∧
-    (∀ n ∈ d.nodes, n.hasState = true → ∀ c ∈ n.columns, c.2.hasInterval = true → intervalPremise ∈ d.readingPremises) ∧
-    (∀ n ∈ d.nodes, ∀ q ∈ Delivered.plansOf n.stage, q.uses GoogleSql.Core.Fn.readsInterval = true → intervalPremise ∈ d.readingPremises) := by
-  obtain ⟨f, p, cl, -, ⟨_, _, rfl⟩, -, -, -, -⟩ := run_assembled (step_done h)
-  have key : intervalsEnter (usedInputs f p.done) (usedContracts f.contracts p.done) cl = true → intervalPremise ∈ (assembled sha i f p cl).readingPremises := fun e => by
-    refine List.mem_append_right _ (List.mem_append_right _ ?_)
-    rw [ite_eq_left e]
-    exact List.mem_singleton.2 rfl
-  have node : ∀ n ∈ (assembled sha i f p cl).nodes, ∃ x ∈ cl, n.stage = x.stage ∧ n.columns = x.cols := by
-    intro n hn
-    simp only [assembled] at hn
-    obtain ⟨k, hl, rfl⟩ := List.mem_iff_getElem.1 hn
-    simp only [List.length_zipWith] at hl
-    rw [List.getElem_zipWith]
-    exact ⟨cl[k]'(by omega), List.getElem_mem _, rfl, rfl⟩
-  refine ⟨fun t ht c hc hi => key ?_, fun c hc ty ht hi => key ?_, fun n hn hs c hc hi => key ?_, fun n hn q hq hu => key ?_⟩
-  · unfold intervalsEnter
-    rw [Bool.or_eq_true, Bool.or_eq_true]
-    exact .inl (.inl (List.any_eq_true.2 ⟨t, ht, List.any_eq_true.2 ⟨c, hc, hi⟩⟩))
-  · unfold intervalsEnter
-    rw [Bool.or_eq_true, Bool.or_eq_true]
-    exact .inl (.inr (List.any_eq_true.2 ⟨c, hc, List.any_eq_true.2 ⟨ty, ht, hi⟩⟩))
-  · obtain ⟨x, hx, h1, h2⟩ := node n hn
-    unfold intervalsEnter
-    rw [Bool.or_eq_true]
-    refine .inr (List.any_eq_true.2 ⟨x, hx, ?_⟩)
-    rw [Bool.or_eq_true, Bool.and_eq_true]
-    refine .inl ⟨?_, List.any_eq_true.2 ⟨c, h2 ▸ hc, hi⟩⟩
-    unfold CoreNode.hasState at hs
-    rw [h1] at hs
-    exact hs
-  · obtain ⟨x, hx, h1, -⟩ := node n hn
-    unfold intervalsEnter
-    rw [Bool.or_eq_true]
-    refine .inr (List.any_eq_true.2 ⟨x, hx, ?_⟩)
-    rw [Bool.or_eq_true]
-    exact .inr (List.any_eq_true.2 ⟨q, h1 ▸ hq, hu⟩)
 
 /-- An external input, a node before the node `n`, or a table that an operation leaves: one before `n`, or `n` itself. -/
 private def isPlaced (d : Delivered) (n t : String) : Prop :=
@@ -2825,7 +2777,7 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
   generalize n.source = source at a5 ⊢
   cases a5 with
   | query hq ha =>
-    obtain ⟨r, resp, payload, m, b1, b2, b3, b4, -, b5⟩ := ha
+    obtain ⟨r, resp, payload, m, _, b1, b2, b3, b4, -, b5⟩ := ha
     refine ⟨raw, a1, a2, sql, tables, [], hsql, fun _ => ⟨r, m, b1, ⟨resp, payload, b2, b3, ?_⟩, b5⟩, fun e => absurd (hq.symm.trans e) (by decide),
       fun _ c u r e => by rcases stageOf_forms snap raw.kind _ with e' | e' | e' | e' <;> rw [e'] at e <;> cases e⟩
     rw [(request_entry b1).2]; exact b4

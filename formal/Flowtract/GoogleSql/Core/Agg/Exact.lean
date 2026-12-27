@@ -29,7 +29,7 @@ theorem datums_perm {rows rows' : List Row} (h : rows'.Perm rows) : (datums rows
 
 /-! ## SUM and AVG of the exact types -/
 
-/-- 意味: 値を作る数。NUMERIC と BIGNUMERIC では 1 つ（単位の数）、INTERVAL では、月、日、マイクロ秒の 3 つ。 -/
+/-- 意味: 値を作る数。NUMERIC と BIGNUMERIC では 1 つ（単位の数）、INTERVAL では、月、日、ナノ秒の 3 つ。 -/
 def Datum.parts : Datum → Int × Int × Int
   | .numeric n | .bignumeric n => (n, 0, 0)
   | .interval m d u => (m, d, u)
@@ -67,7 +67,7 @@ theorem inType_judged {t : SqlType} {d : Datum} : Judged (inType t d) t := by
   · exact hasType_some.2 ‹_›
   · rfl
 
-/-- 意味: NUMERIC、BIGNUMERIC、INTERVAL の合計。正確な合計で、INTERVAL では、月、日、マイクロ秒をそれぞれ足す。 -/
+/-- 意味: NUMERIC、BIGNUMERIC、INTERVAL の合計。正確な合計で、INTERVAL では、月、日、ナノ秒をそれぞれ足す。 -/
 def sumValue (t : SqlType) (rows : List Row) : Except Err Value :=
   if (datums rows).isEmpty then .ok none else inType t (t.build (sumParts id (datums rows)))
 
@@ -208,6 +208,8 @@ theorem sumEntry_ok (t : SqlType) : (sumEntry t).Ok := by
 /-- The average fits (`avg_typed`), but the documentation lists numeric overflow as an error of AVG for every type and does not say that the
 total is formed in a wider type. The source (`SumAggregator`) forms it so, and BigQuery gave the average of two greatest values; neither is a
 promise, so the error is permitted under the condition of SUM.
+
+The mean of INTERVAL is `avgInterval`.
 
 意味: AVG。NUMERIC と BIGNUMERIC の平均。平均は型の範囲を出ないが、合計が途中で範囲を出うるなら、失敗しうる。 -/
 def avgEntry (t : SqlType) : AggEntry where

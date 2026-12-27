@@ -100,13 +100,13 @@ reading_phrase agfOpenSampleAt (o : OpenAgg) (rows : List Row) : "引数の行{r
 
 reading_phrase agfDatums (rows : List Row) : "引数の行{rows}の先頭の列にある、NULL でない値の一覧" := datums rows
 reading_phrase agfSumParts (f : Int → Int) (ds : List Datum) : "値{ds}の成分にそれぞれ{f}を適用し、成分ごとに足した合計"
-  note "成分は、値を作る数。NUMERIC と BIGNUMERIC では、最小の桁を単位とする数 1 つ、INTERVAL では、月、日、マイクロ秒の 3 つ。いつも 3 つの数の組で表し、使わない成分は 0。" := sumParts f ds
+  note "成分は、値を作る数。NUMERIC と BIGNUMERIC では、最小の桁を単位とする数 1 つ、INTERVAL では、月、日、ナノ秒の 3 つ。いつも 3 つの数の組で表し、使わない成分は 0。" := sumParts f ds
 reading_phrase agfSummed (t : SqlType) : "{t}が NUMERIC、BIGNUMERIC、INTERVAL のどれかであるかどうか" := t.summed
 reading_phrase agfTotalFits (t : SqlType) (rows : List Row) : "引数の行{rows}の値は、どの順に足しても、途中で型{t}の範囲を出ない"
   note "正の数だけの合計と、負の数だけの合計が、どちらも型の範囲にあること。" := TotalFits t rows
 reading_phrase agfInType (t : SqlType) (d : Datum) : "値{d}（型{t}の範囲を出ていれば桁あふれのエラー）" := inType t d
 reading_phrase agfSumValue (t : SqlType) (rows : List Row) : "引数の行{rows}の値を型{t}で正確に足した合計"
-  note "NULL でない値が無ければ NULL。合計が型の範囲を出ていれば桁あふれのエラー。INTERVAL では、月、日、マイクロ秒をそれぞれ足す。" := sumValue t rows
+  note "NULL でない値が無ければ NULL。合計が型の範囲を出ていれば桁あふれのエラー。INTERVAL では、月、日、ナノ秒をそれぞれ足す。" := sumValue t rows
 reading_phrase agfAvgValue (t : SqlType) (rows : List Row) : "引数の行{rows}の値の平均（型{t}の最後の桁に四捨五入する）"
   note "正確な合計を、NULL でない値の数で割る。NULL でない値が無ければ NULL。" := avgValue t rows
 reading_phrase agfSumMore (t : SqlType) (rows : List Row) : "引数の行{rows}の値を型{t}で足す途中に起こりうるエラーの一覧"
@@ -152,8 +152,8 @@ reading_phrase agfModsAccepts (m : AggMods) (ts : List SqlType) : "引数の行�
 
 reading_phrase agfDatumFinite (d : Datum) : "{d}が有限の値かどうか" note "FLOAT64 の NaN と無限大だけが有限でない。" := d.finite
 reading_noun agfFloatZero : "FLOAT64 の値 0" := floatZero
-reading_phrase agfDatumNonNeg (d : Datum) : "{d}が 0 以上の数かどうか" note "NaN と、数でない値は偽。INTERVAL では、月、日、マイクロ秒がどれも 0 以上であること。" := d.nonNeg
-reading_phrase agfDatumNonPos (d : Datum) : "{d}が 0 以下の数かどうか" note "NaN と、数でない値は偽。INTERVAL では、月、日、マイクロ秒がどれも 0 以下であること。" := d.nonPos
+reading_phrase agfDatumNonNeg (d : Datum) : "{d}が 0 以上の数かどうか" note "NaN と、数でない値は偽。INTERVAL では、月、日、ナノ秒がどれも 0 以上であること。" := d.nonNeg
+reading_phrase agfDatumNonPos (d : Datum) : "{d}が 0 以下の数かどうか" note "NaN と、数でない値は偽。INTERVAL では、月、日、ナノ秒がどれも 0 以下であること。" := d.nonPos
 reading_phrase agfSumFact (ds : List Datum) (d : Datum) : "浮動小数点数の値{ds}の合計や平均について分かっていることに、値{d}が合うかどうか"
   note "足す順序によらず成り立つことだけを調べる。値に NaN があれば NaN であること。NaN が無く無限大があれば、有限でないこと。どれも有限なら、有限で、値がどれも 0 以上なら 0 以上、どれも 0 以下なら 0 以下であること。" := sumFact ds d
 reading_noun agfFloatNaN : "FLOAT64 の NaN" := floatNaN
@@ -171,7 +171,9 @@ reading_phrase agfErrUnless (b : Bool) (e : Err) : "条件{b}が偽なら{e}だ�
 reading_phrase agfNoValue (rows : List Row) : "引数の行{rows}の先頭の列が、NULL だけかどうか" note "行が無いときも真。" := noValue rows
 reading_noun agfSumFloat : "浮動小数点数の合計（SUM）の定義" note "FLOAT64 の合計。値は、足す順序によって変わりうる。" := sumFloat
 reading_noun agfAvgFloat : "浮動小数点数の平均（AVG）の定義" note "引数は INT64 か FLOAT64、結果は FLOAT64。値は、足す順序によって変わりうる。INT64 では、合計が途中で INT64 の範囲を出うるなら、失敗しうる。" := avgFloat
-reading_noun agfAvgInterval : "期間の平均（AVG）の定義" note "NULL でない値が無ければ NULL。そのほかの値については、型のほかに何も定めていない。" := avgInterval
+reading_noun agfAvgInterval : "期間の平均（AVG）の定義" note "値は、マイクロ秒に切り捨てた平均か、ナノ秒までの平均。NULL でない値が無ければ NULL。合計が途中で INTERVAL の範囲を出うるなら、失敗しうる。" := avgInterval
+reading_phrase agfIntervalMeans (rows : List Row) : "引数の行{rows}の INTERVAL の平均としてありうる 2 つの値の組"
+  note "1 つ目は、マイクロ秒に切り捨てた値、2 つ目は、ナノ秒までの値。" := intervalMeans rows
 reading_noun agfStatWord : "一変数の統計の種類" note "母分散、標本分散、母標準偏差、標本標準偏差のどれか。" := Stat
 reading_phrase agfStatAgg (s : Stat) : "統計の集計の定義：{s}"
   note "NULL でない値の数が足りなければ NULL（母集団についての値では 1 つ、標本からの推定値では 2 つ要る）。NaN か無限大があれば NaN（値が 1 つだけなら、母集団についての値は 0 でもよく、標本からの推定値は NULL でもよい）。ほかでは、桁あふれしないと言える範囲なら 0 以上であること、値が 1 つなら 0 であることだけが分かっている。" := statAgg s

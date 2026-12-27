@@ -231,6 +231,21 @@ structure BesideWriters where
   unseen : List String := []
   deriving DecidableEq, Repr
 
+/-- 意味: プロジェクトの要素の文 1 つのうち、キーか行の期限について、読み切れないか、ここで読まないもの。
+
+* `entry` — 要素の名前
+* `always` — どのモデルよりも先か後に動く要素で、いつも名前を挙げること
+* `kind` — 種類
+* `statement` — 1 行に書いた文の全体。`kind` が `hidden` なら、成果物に無い理由（`Writer.unseen`）
+* `tables` — 関わるテーブル。分からなければ、空 -/
+structure UnreadStatement where
+  entry : String
+  always : Bool := false
+  kind : GoogleSql.Unread
+  statement : String := ""
+  tables : List String := []
+  deriving DecidableEq, Repr
+
 /-- What the reading extracts about one node.
 
 意味: フレームワーク（Dataform または dbt）の公式のコンパイル結果から、ノード一つについて
@@ -346,7 +361,24 @@ structure RawNode where
   known : List (String × GoogleSql.TableKey) := []
   /-- 意味: このノードの外部キーの指すテーブルのうち、このノードの依存先で、それを作るノードがどの実行でも作り直すもの。このノードの始まりには、そのテーブルへの外部キーはもう無い（`GoogleSql.endedText`）。 -/
   renewed : List String := []
+  /-- 意味: プロジェクトの宣言する外部キーのどれかの指すテーブルのうち、このノードの依存先で、プロジェクトのノードが作るもの。前から在る行の外部キーを、最初の文の前に確かめるのに使う（`GoogleSql.Tree.Scope.firstChecks`）。 -/
+  refilled : List String := []
+  /-- 意味: プロジェクトの要素の文か契約が、テーブルに宣言するか引き継がせるキー（`declaredKeys`）。要素の名前、テーブル、キーの組。 -/
+  keyedBy : List (String × String × GoogleSql.TableKey) := []
+  /-- 意味: プロジェクトの要素の文のうち、キーか行の期限について、読み切れないか、ここで読まないもの（`Writer.keysUnread`）。 -/
+  keysUnread : List UnreadStatement := []
   deriving DecidableEq, Repr
+
+/-- 意味: `known` のうち、最初の文の前にもう無いと分かるもの（`renewed`）を除いたもの。 -/
+def RawNode.knownFirst (n : RawNode) : List (String × GoogleSql.TableKey) := n.known.filter fun x => !(x.1 == n.name && x.2.refers.any (n.renewed.contains ·.1))
+
+/-- 意味: プロジェクトのほかの要素が、このノードの文が書くテーブルに宣言するキーと、そのテーブル。ノードの文が作り直しても、その要素が、後でまた加えうる。`others` は、自分のテーブルのほかに、文が書くもの。ビューと、プログラムが作るテーブルでは、空とする。 -/
+def RawNode.lateOn (n : RawNode) (others : List String) : List (String × GoogleSql.TableKey) :=
+  if n.kind.computed || n.external.isSome then [] else
+    ((n.keyedBy.filter fun x => x.1 != n.sentFor.getD n.name && (x.2.1 == n.name || others.contains x.2.1)).map (·.2)).eraseDups
+
+/-- 意味: `RawNode.lateOn` を、前後の文が書くほかのテーブルについて求めたもの。操作では、書くテーブルが、文を読んで分かる（`Translate.operationStep`）。 -/
+def RawNode.late (n : RawNode) : List (String × GoogleSql.TableKey) := n.lateOn n.beside
 
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.
 
@@ -362,6 +394,8 @@ structure Writer where
   first : Bool := false
   /-- 意味: どのモデルよりも後に動く要素（dbt の `on-run-end` のフック）であること。 -/
   last : Bool := false
+  /-- 意味: `hidden` の理由のうち、実行するものが `texts` に無いもの。`GoogleSql.unreadListText` の「what those run that」の後に続く英語。書き出されていない文が `texts` に在るだけなら、空。 -/
+  unseen : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: ノードを読み取った要素の名前。ビューの前後の文だけを持つノードでは、そのビューの名前。ほかでは、ノードの名前。 -/
@@ -428,6 +462,20 @@ meaning.
 def RawNode.unsupported (n : RawNode) : List (String × String) :=
   (if supportedNodeKind n.kind then [] else [("node kind", kindName n.kind)]) ++
     n.declaredUnsupported ++ n.updateUnsupported
+
+/-- A snapshot that could not be read has the kind `snapshot`, which alone would say that no snapshot is supported.
+
+意味: 対応範囲の外にある理由（`unsupported`）を、示す順に並べたもの。種別は、ほかの理由の後に置く。
+
+例: `hard_deletes` を読めない `snapshot` では、その設定が先で、（`node kind`、`snapshot`）が後。 -/
+def RawNode.reasons (n : RawNode) : List (String × String) :=
+  n.unsupported.filter (·.1 != "node kind") ++ n.unsupported.filter (·.1 == "node kind")
+
+/-- 補助定理: 並べ替えても、理由は増えも減りもしない。 -/
+theorem RawNode.mem_reasons (n : RawNode) (x : String × String) : x ∈ n.reasons ↔ x ∈ n.unsupported := by
+  unfold RawNode.reasons
+  rw [List.mem_append, List.mem_filter, List.mem_filter, ← and_or_left]
+  cases h : x.1 == "node kind" <;> simp [bne, h]
 
 /-- 意味: 順序だけの依存を分けても、対応範囲の外にある理由は変わらない。 -/
 theorem RawNode.orderedBy_unsupported (names stops : List String) (n : RawNode) :
@@ -1193,7 +1241,7 @@ def closureSources (e : Content) (C : List String) : List String :=
 def closureUnsupported (e : Content) (C : List String) : List (String × String × String) :=
   C.flatMap fun name =>
     match e.nodes.find? (·.name == name) with
-    | some n => n.unsupported.map fun f => (name, f.1, f.2)
+    | some n => n.reasons.map fun f => (name, f.1, f.2)
     | none => []
 
 /-- What a node outside a closure may do besides writing its own table from its query.
@@ -1367,7 +1415,7 @@ theorem closureUnsupported_complete (e : Content) (hu : e.names.Nodup) (C : List
   unfold closureUnsupported
   refine List.mem_flatMap.2 ⟨n.name, hC, ?_⟩
   rw [find_by_name e.nodes hu n hn]
-  exact List.mem_map.2 ⟨f, hf, rfl⟩
+  exact List.mem_map.2 ⟨f, (n.mem_reasons f).2 hf, rfl⟩
 
 /-- 題名: 整合した読み取り結果では、ノードが対応している種類であるのは、そのノードに対応範囲外の理由が無いとき、かつそのときに限る
 

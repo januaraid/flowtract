@@ -50,11 +50,7 @@ reading_phrase knHasText (t : Core.SqlType) : "型{t}が、STRING か、STRING �
 reading_phrase knAnyText (fs : List (String × Core.SqlType)) : "項目{fs}のどれかの型が、STRING を持つかどうか" := Translate.anyText fs
 reading_phrase knTextColumn (s : Tree.Stmt) : "文{s}の出力に、文字列を持つ列があるかどうか" := Translate.hasTextColumn s
 reading_phrase knStoresText (s : Tree.Stage) : "処理{s}のどれかの文の結果に、文字列を持つ列があるかどうか" note "途中のテーブル、後で消すテーブル、テンポラリテーブル、変数を作る文も数える。" := s.storesText
-reading_phrase knHasInterval (t : Core.SqlType) : "型{t}が、INTERVAL か、INTERVAL を要素か項目に持つ型かどうか" := t.hasInterval
-reading_phrase knReadsInterval (f : Core.Fn) : "{f}が、文字列から INTERVAL への変換かどうか" := f.readsInterval
-reading_noun knIntervalPremise : "外から入る INTERVAL の値がマイクロ秒の整数倍であるという前提の文" := Translate.intervalPremise
 reading_phrase knPlansOf (s : Core.Stage) : "処理{s}の問い合わせの計画の並び" := Translate.Delivered.plansOf s
-reading_names Flowtract.Translate.step_intervals : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "ty" => "結果の型"
 reading_noun knCollationPremise : "テーブルを作るデータセットに既定の照合順序が無いという前提の文" := Translate.defaultCollationPremise
 reading_phrase knToEven (t : Tree.Ty) (e : Tree.Expr) (s : Int) : "{e}の値を、型{t}のまま、小数点以下 {s} 桁に、ちょうど中間なら偶数の側へ丸める式" := Tree.roundedToEven t e s
 reading_phrase knRoundingWritten (m : Proto.Msg) : "設定の値{m}に定数で書かれた丸め方が、ROUND_HALF_EVEN かどうか" note "公式文書が挙げる 2 つのどちらでもなければ値なし。" := Tree.roundingWritten m
@@ -105,6 +101,9 @@ reading_phrase knScanOpen (t : String) (k : Option String) (ws : List (String ×
     "走査{s}がテーブル{t}を読むところのうち、列{k}についての絞り込みの無いもの（WITH の名前：{ws}）" := Tree.Scan.openReads t k ws s
 reading_phrase knStageOpen (t : String) (k : Option String) (o : Bool) (s : Tree.Stage) :
     "処理{s}のどの実行でも送られる文が、テーブル{t}を、列{k}についての条件なしで読むと分かるかどうか（ノード自身のテーブルかどうか：{o}）" := Tree.Stage.readsOpen t k o s
+reading_phrase knUnfiltering (cs : List Tree.ColId) (e : Tree.Expr) : "条件{e}が、分割の列{cs}についての絞り込みを持たないと分かるかどうか" := e.unfiltering cs
+reading_phrase knCommandUnfiltered (n : String) (k : Option String) (c : Tree.Command) :
+    "文{c}が、列{k}での絞り込みを要求するテーブル{n}を、絞り込みの無い MERGE で変えると分かるかどうか" := c.unfiltered n k
 reading_phrase knOpenFault (ds : List Translate.Done) : "ノード{ds}のうち、絞り込みを要求するテーブルを、分割の列についての条件なしで読むものと、断る理由（無ければ値なし）" := Translate.openFault? ds
 reading_phrase knCompared (n : Adapter.RawNode) : "{n}を作る前に、ツールがクエリの列と比べる契約の列" := n.compared
 reading_phrase knFilterReader (a t : String) : "ノード{a}が、絞り込みを要求するテーブル{t}を読むことについての警告" := Adapter.filterReader a t

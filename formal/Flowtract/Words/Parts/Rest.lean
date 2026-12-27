@@ -21,6 +21,8 @@ reading_noun rsTimeParts : "時、分、秒から作る時刻（TIME）"
   note "32 ビットに収まらない数や、60 秒では、作った時刻も、エラーも、ありうる結果とする。" := TwofoldFact.timeOfParts
 reading_phrase rsBucket (t : SqlType) : "型{t}の値が入る区間の番号（RANGE_BUCKET）"
   note "値が NULL か NaN で、配列が昇順に並んでいないときの結果は、決めない。" := TwofoldFact.rangeBucket t
+reading_noun rsIntervalOver : "INTERVAL の整数での除算（/）"
+  note "商がマイクロ秒の整数倍でないときは、マイクロ秒に切り捨てた値も、ナノ秒までの値も、ありうる結果とする。" := TwofoldFact.intervalOver
 reading_phrase rsMonthsFrom (a b n : Int) (k i : Nat) : "日{a}から、{n}か月の{i}倍、その次の倍、と始まりの日から数えた日のうち、日{b}を越える前までの、多くて{k}個の並び" :=
   monthsFrom a b n k i
 reading_phrase rsFirst (f : TwofoldFact) (vs : List Value) : "引数{vs}での{f}の、一つ目の読み方による結果" := f.first vs

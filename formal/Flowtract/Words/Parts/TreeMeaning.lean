@@ -23,7 +23,7 @@ reading_phrase tgEncodedMk (f : String) (v : Proto.Val) : "項目{f}に中身{v}
 reading_phrase tgEncodedField (e : Tree.Encoded) : "{e}の書かれた項目" := e.field
 reading_phrase tgEncodedValue (e : Tree.Encoded) : "{e}の書かれたとおりの中身" := e.value
 reading_phrase tgEncodedDatum (e : Tree.Encoded) : "{e}が表す SQL の値（書き方に合わなければ値なし）"
-  note "GEOGRAPHY は、中身の決まりを定めていないので、いつも値なしになる。1 マイクロ秒より細かい時刻も値なしになる。" := e.datum?
+  note "GEOGRAPHY は、中身の決まりを定めていないので、いつも値なしになる。1 マイクロ秒より細かい時刻も値なしになる。INTERVAL は、ナノ秒まで読む。" := e.datum?
 reading_phrase tgLittleEndian (bs : List UInt8) : "バイト列{bs}を、下の桁から順に並んだ 0 以上の整数として読んだ値" := Tree.littleEndian bs
 reading_phrase tgSignedLittleEndian (bs : List UInt8) : "バイト列{bs}を、下の桁から順に並んだ、2 の補数による符号付きの整数として読んだ値" := Tree.signedLittleEndian bs
 reading_phrase tgPackedSeconds (n : Nat) : "数{n}に詰められた時・分・秒が表す、0 時からの秒数（時刻として正しくなければ値なし）"
@@ -162,7 +162,7 @@ reading_phrase tgDeliveredEv {U : Type} (d : Translate.Delivered) (cs : List Tra
 
 reading_phrase tgRequestLimit : "1 回の変換が解析器に求める答えの数の上限" note "100 万。" := Translate.requestLimit
 reading_phrase tgQueryOnly (n : Adapter.RawNode) : "{n}の実行が、クエリの結果を作ることだけからなるかどうか"
-  note "増分更新でなく、前後に実行する SQL も、強制される列の契約も無いこと。" := Translate.queryOnly n
+  note "増分更新でなく、前後に実行する SQL も、強制される列の契約も、ほかの要素がそのテーブルに宣言するキーも無いこと。" := Translate.queryOnly n
 
 /-! ## Reading the statements of a script (`Translate.Scripts`) -/
 

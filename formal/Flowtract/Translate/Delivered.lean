@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.Check
 import Flowtract.GoogleSql.Core.ViewReads
 import Flowtract.Adapter
 import Flowtract.Schema.Json
@@ -92,13 +93,17 @@ end
 def hasStruct (t : Schema.Table) : Bool :=
   t.columns.any fun c => match c.type with | .struct _ => true | _ => false
 
-/-- 意味: どの入力テーブルについても確認すること。列の一覧と、列の照合順序。 -/
+/-- 意味: どの入力テーブルについても確認すること。列の一覧と、列の照合順序と、キー。 -/
 def columnsAsks : List Ask :=
   [
-    { en := "The table has exactly the columns listed here, in this order, with these types and modes."
-      ja := "表は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。" },
+    { en := "The table has exactly the columns listed here, in this order, with these types and modes. A column listed as TIMESTAMP is a plain TIMESTAMP, not TIMESTAMP(12)."
+      ja := "表は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。TIMESTAMP と挙げた列は、ただの TIMESTAMP で、TIMESTAMP(12) ではない。" },
     { en := "A column listed without a collation has none, also not through a default collation of its table or dataset."
-      ja := "照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" } ]
+      ja := "照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" },
+    { en := "If the table has a primary key, its values are unique and not NULL; if it has a foreign key, its values occur in the table it refers to; whenever the table is read."
+      ja := "表に主キーが在るなら、その値には重複も NULL も無い。外部キーが在るなら、その値は、指すテーブルに在る。表が読まれるときには、いつもそうである。"
+      more := "BigQuery does not check a key, but may rely on it and then return other rows. Keys that the SQL of the project declares on the table where Flowtract can read them are listed apart."
+      moreJa := "BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。プロジェクトの SQL がこの表に宣言していて、Flowtract が読めるキーは、別に挙げる。" } ]
 
 /-- 意味: STRUCT の列があるときに確認すること。 -/
 def structAsk : Ask :=
@@ -223,7 +228,11 @@ def existingAsks : List Ask :=
     { en := "No column of it, and no field inside a STRUCT, has a collation."
       ja := "その列にも、STRUCT の中の項目にも、照合順序（collation）を持つものは無い。"
       more := "A table keeps the one it was made with, also when its dataset has no default collation any more."
-      moreJa := "表は、データセットの既定の照合順序が後で外されても、作られたときの照合順序を持ち続ける。" } ]
+      moreJa := "表は、データセットの既定の照合順序が後で外されても、作られたときの照合順序を持ち続ける。" },
+    { en := GoogleSql.unseenKeysFact
+      ja := "表に、プロジェクトの SQL と設定からは見えない主キーか外部キーが在るなら、その行は、読まれるときにはいつも、そのキーを守っている。"
+      more := GoogleSql.unseenKeysMore
+      moreJa := "そのようなキーは、コードの前の版か、プロジェクトの外の文か、実行のときに計算される文が残したものでありうる。Flowtract は、プロジェクトの SQL と設定に見つけたキーを、行を加えるか変える文の後に確かめる。BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。" } ]
 
 /-- 意味: 前からあるテーブルの前提の文の、書き出し。`columns` は、期待する列の一覧。 -/
 def existingLead (table columns : String) : String := "The table " ++ table ++ ", with the columns " ++ columns ++ ": "
@@ -464,48 +473,20 @@ Nothing in an artifact says that a dataset has one.
 既定の照合順序がありうるかは、公式文書に書かれていないので、除かない。 -/
 def defaultCollationPremise : String := Ask.full defaultCollationAsks
 
-mutual
-/-- 意味: 型が INTERVAL か、要素か項目に INTERVAL を持つこと。 -/
-def _root_.Flowtract.GoogleSql.Core.SqlType.hasInterval : GoogleSql.Core.SqlType → Bool
-  | .interval => true
-  | .array a => a.hasInterval
-  | .struct fs => anyInterval fs
-  | _ => false
-/-- 意味: STRUCT の項目 `fs` のどれかの型が、INTERVAL を持つこと。 -/
-def anyInterval : List (String × GoogleSql.Core.SqlType) → Bool
-  | [] => false
-  | f :: fs => f.2.hasInterval || anyInterval fs
-end
-
-/-- 意味: 関数が、文字列から INTERVAL を作る型の変換であること。 -/
-def _root_.Flowtract.GoogleSql.Core.Fn.readsInterval (f : GoogleSql.Core.Fn) : Bool := f == .builtin (.cast .stringToInterval)
-
-/-- 意味: `intervalPremise` が、外部で確認するよう求めること。 -/
-def intervalAsks : List Ask :=
-  [
-    { en := "Every INTERVAL value that comes in from outside is a whole number of microseconds: in the input tables, in the tables as they were before the run, in the results of external functions and models, and in the texts that the SQL converts to INTERVAL, also inside a STRUCT or an ARRAY."
-      ja := "外から入る INTERVAL の値は、どれも、マイクロ秒の整数倍である。入力テーブル、実行の前からあるテーブル、外部の関数やモデルの結果、SQL が INTERVAL に変換する文字列の、どれでも、また STRUCT と配列の中でも、そうである。"
-      more := "BigQuery keeps up to nine digits after the point of a second in an INTERVAL (observed, also in a stored table), although its documentation names six. The formal model holds whole microseconds, so nothing is proved for a finer value."
-      moreJa := "BigQuery は、INTERVAL の秒の小数点の後を 9 桁まで保つ（テーブルに書いた値でも観察した）。公式文書が述べるのは 6 桁までである。形式モデルはマイクロ秒の整数を持つので、それより細かい値については、何も証明されない。" } ]
-
-/-- **The model has no INTERVAL finer than a microsecond, and BigQuery has.** A constant with a finer value is refused (`GoogleSql.Tree.microsOfNanos`); what comes in during a run cannot be.
-
-意味: 外から入る INTERVAL の値の細かさについて、外部で確認する前提の文。 -/
-def intervalPremise : String := Ask.full intervalAsks
-
 /-- The premise stated for the table of a node that keeps its content between the runs.
 
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
 def stateSchemaStatement (t : Schema.Table) : String :=
   "If the table " ++ t.table ++
-    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them, and no field or element inside one, a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more." ++
-    " " ++ existingRowsText ++ " Flowtract read no real table: the schema is derived from the SQL."
+    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. A column listed as TIMESTAMP is a plain TIMESTAMP, not TIMESTAMP(12). It gives none of them, and no field or element inside one, a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more." ++
+    " " ++ existingRowsText ++ " " ++ GoogleSql.unseenKeysFact ++ " " ++ GoogleSql.unseenKeysMore ++ " Flowtract read no real table: the schema is derived from the SQL."
 
 /-- Why a declared column is not part of the model table.
 
 意味: 宣言された列が、値のモデルのテーブルに入らない理由。 -/
 def droppedReason (c : Schema.Column) : String :=
   if c.collation.isSome then "a column with a collation has no value semantics"
+  else if c.tooFine then "a TIMESTAMP with more than 6 digits after the point of a second has no value semantics"
   else "the type " ++ c.type.name ++ " has no value semantics"
 
 /-! ## Contracts -/

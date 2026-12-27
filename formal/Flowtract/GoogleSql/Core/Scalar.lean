@@ -74,8 +74,25 @@ def size? (k : SizeKind) (n : Nat) : Except Err Value :=
 def float? (a b r : Float.Model) : Except Err Value :=
   if r.isInf && !a.isInf && !b.isInf then .error .overflow else .ok (some (.float r))
 
-/-- An INTERVAL in microseconds, a month taken as 30 days and a day as 24 hours: how two of them are compared. -/
-def intervalMicros (months days us : Int) : Int := (months * 30 + days) * dayMicros + us
+/-- An INTERVAL in nanoseconds, a month taken as 30 days and a day as 24 hours: how two of them are compared. -/
+def intervalNanos (months days ns : Int) : Int := (months * 30 + days) * dayNanos + ns
+
+/-- The rest of the months goes to the days, the rest of the days to the hours; every quotient is cut toward zero (`IntervalValue::Divide` of the source, and
+what BigQuery gave). The reference of BigQuery says nothing about it.
+
+意味: INTERVAL（`m` か月、`d` 日、`ns` ナノ秒）を `n` で割ったもの。割り切れない月は 30 日、割り切れない日は 24 時間として、小さい部分に送る。最後の部分は、
+0 に近い方へ、ナノ秒に切り捨てる。`n` は 0 でないものとする。 -/
+def intervalQuotient (m d ns n : Int) : Int × Int × Int :=
+  let days := d + 30 * m.tmod n
+  (m.tdiv n, days.tdiv n, (ns + days.tmod n * dayNanos).tdiv n)
+
+/-- What BigQuery gave (December 2026). The source cuts so in one of its modes (`round_to_micros`) and keeps the nanoseconds in the other; which mode BigQuery
+has is documented nowhere. So the conversion permits both results (`TwofoldFact.intervalOver`, `avgInterval`).
+
+意味: `intervalQuotient` の最後の部分を、さらに、0 に近い方へ、マイクロ秒の整数倍に切り捨てたもの。 -/
+def dividedInterval (m d ns n : Int) : Int × Int × Int :=
+  let q := intervalQuotient m d ns n
+  (q.1, q.2.1, q.2.2.tdiv 1000 * 1000)
 
 /-- `a` comes before `b`; the beginning of a range without one is before everything. -/
 def startLt : Option Int → Option Int → Bool
@@ -104,7 +121,7 @@ def ltD : Datum → Datum → Option Bool
   | .int a, .int b | .date a, .date b | .timestamp a, .timestamp b | .numeric a, .numeric b | .bignumeric a, .bignumeric b
   | .time a, .time b | .datetime a, .datetime b => some (decide (a < b))
   | .bytes a, .bytes b => some (bytesLt a b)
-  | .interval m d u, .interval m' d' u' => some (decide (intervalMicros m d u < intervalMicros m' d' u'))
+  | .interval m d u, .interval m' d' u' => some (decide (intervalNanos m d u < intervalNanos m' d' u'))
   | .range a b, .range a' b' => some (rangeLt a b a' b')
   | .float a, .float b => some (a.lt b)
   | .bool a, .bool b => some (!a && b)
@@ -115,7 +132,7 @@ def leD : Datum → Datum → Option Bool
   | .int a, .int b | .date a, .date b | .timestamp a, .timestamp b | .numeric a, .numeric b | .bignumeric a, .bignumeric b
   | .time a, .time b | .datetime a, .datetime b => some (decide (a ≤ b))
   | .bytes a, .bytes b => some (!bytesLt b a)
-  | .interval m d u, .interval m' d' u' => some (decide (intervalMicros m d u ≤ intervalMicros m' d' u'))
+  | .interval m d u, .interval m' d' u' => some (decide (intervalNanos m d u ≤ intervalNanos m' d' u'))
   | .range a b, .range a' b' => some (!rangeLt a' b' a b)
   | .float a, .float b => some (a.le b)
   | .bool a, .bool b => some (!a || b)
@@ -129,7 +146,7 @@ def eqD : Datum → Datum → Option Bool
   | .int a, .int b | .date a, .date b | .timestamp a, .timestamp b | .numeric a, .numeric b | .bignumeric a, .bignumeric b
   | .time a, .time b | .datetime a, .datetime b => some (decide (a = b))
   | .bytes a, .bytes b => some (decide (a = b))
-  | .interval m d u, .interval m' d' u' => some (decide (intervalMicros m d u = intervalMicros m' d' u'))
+  | .interval m d u, .interval m' d' u' => some (decide (intervalNanos m d u = intervalNanos m' d' u'))
   | .range a b, .range a' b' => some (decide (a = a' ∧ b = b'))
   | .float a, .float b => some (a.beq b)
   | .bool a, .bool b => some (a == b)

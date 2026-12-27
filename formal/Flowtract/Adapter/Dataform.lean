@@ -735,10 +735,11 @@ def unpartitionedOptions (t : Json) : List (String × String) :=
     (expirationDays t).map fun v => ("a partition expiration (bigquery.partitionExpirationDays, or partition_expiration_days of bigquery.additionalOptions) for a table that bigquery.partitionBy does not partition by a date or a time: BigQuery refuses the statement that creates the table", v.render)
 
 /-- The `MERGE` of the tool compares the keys only; unlike dbt it adds no condition on the partitions.
-On a table that requires a filter the author has to give one.
+On a table that requires a filter the author has to give one. With `INSERT_OVERWRITE` the condition is `<partitionBy> IN UNNEST(…)`. BigQuery was seen to refuse it for `DATETIME_TRUNC`
+(by day on 2026-12-26, by hour, month and year on 2026-12-27) and for `RANGE_BUCKET` (2026-12-27), one statement each. The other forms of `partitionBy` stay with the premise (`filterPremise`).
 
-意味: 絞り込みが必須の増分テーブルを、パーティションの条件を書かずに `MERGE` で更新する宣言についての報告。ツールの文は
-既存のテーブルを絞らずに読むので、既存のテーブルの更新は失敗する。 -/
+意味: 絞り込みが必須の増分テーブルを、パーティションの条件を書かずに `MERGE` で更新する宣言と、`DATETIME_TRUNC` か `RANGE_BUCKET` で分割したテーブルを、ほかの条件を書かずに
+`INSERT_OVERWRITE` で更新する宣言についての報告。BigQuery は、ツールの文を、絞り込みの無い文として拒むので、既存のテーブルの更新は失敗する。 -/
 def filterProblems (t : Json) : List (String × String) :=
   if kindOf t = .incremental then
     match statementOf t with
@@ -746,6 +747,13 @@ def filterProblems (t : Json) : List (String × String) :=
       if requiresFilter t && predicates.all blankText then
         [("a partition filter is required, and the MERGE of the tool has none: set bigquery.updatePartitionFilter or bigquery.incrementalPredicates",
           ", ".intercalate keys)]
+      else []
+    | .dataform { method := .overwrite text, partitionFilter := none, predicates, .. } =>
+      if requiresFilter t && predicates.all blankText &&
+          ["datetime_trunc", "range_bucket"].contains ((((clauseWords false [] text.toList).getD []).headD "").toLower) then
+        [("a partition filter is required, and BigQuery was seen to refuse the MERGE of the tool for INSERT_OVERWRITE with a partition by DATETIME_TRUNC or RANGE_BUCKET, because its condition on the partitioning column is no partition filter: "
+            ++ "set bigquery.updatePartitionFilter (the column comes first, because the tool writes the table before this text, as in: d >= DATETIME '2026-01-01') or bigquery.incrementalPredicates (as in: DATE(d) >= DATE '2026-01-01'), or leave the required filter out. Such a condition narrows the rows that are deleted, not those that are inserted: it has to hold for every row of the partitions the query gives, otherwise old rows stay beside the new ones",
+          text ++ " IN UNNEST(dataform_partitions_for_replacement)")]
       else []
     | _ => []
   else []
@@ -1533,6 +1541,9 @@ def unseenIn (fields : List Field) (texts : List String) (a : Json) : Bool :=
 def assertionKeys : List String :=
   ["target", "canonicalTarget", "query", "dependencyTargets", "disabled", "hermeticity", "fileName", "tags", "actionDescriptor", "parentAction"]
 
+/-- 意味: 要素 `a` の実行するものが SQL の文字列からすべては分からないとき、その理由（`Writer.unseen`）。 -/
+def unseenWhy (a : Json) : String := if isJit a then "are compiled at run time" else "have no statements in the artifact, or a key that Flowtract does not know"
+
 /-- **Every action that can run statements is searched, or is named as one whose statements are not all seen, or is of a kind that changes nothing but what it makes itself.**
 The last are a table, a view and an assertion with a query and no unknown key (their query is a SELECT that the tool puts into its own statement), and a property graph.
 
@@ -1541,11 +1552,12 @@ The last are a table, a view and an assertion with a query and no unknown key (t
 def writers (j : Json) : List Writer :=
   (running (entries j "tables")).map (fun t =>
       { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t)
-        hidden := !supportedNodeKind (kindOf t) || unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t }) ++
-    (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries", hidden := unseenIn operationFields (textsOf a "queries") a }) ++
-    ((running (entries j "assertions")).filter fun a => !((a.getStr? "query").any (!blankText ·)) || isJit a || a.fields.any fun kv => !assertionKeys.contains kv.1).map (fun a => { name := nameOf a, texts := [], hidden := true }) ++
+        hidden := !supportedNodeKind (kindOf t) || unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t
+        unseen := if unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t then [unseenWhy t] else if supportedNodeKind (kindOf t) then [] else ["have a kind that Flowtract does not read"] }) ++
+    (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries", hidden := unseenIn operationFields (textsOf a "queries") a, unseen := if unseenIn operationFields (textsOf a "queries") a then [unseenWhy a] else [] }) ++
+    ((running (entries j "assertions")).filter fun a => !((a.getStr? "query").any (!blankText ·)) || isJit a || a.fields.any fun kv => !assertionKeys.contains kv.1).map (fun a => { name := nameOf a, texts := [], hidden := true, unseen := [unseenWhy a] }) ++
     [("notebooks", "notebook"), ("dataPreparations", "data preparation")].flatMap fun s => (running (entries j s.1)).flatMap fun a =>
-      (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true }
+      (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true, unseen := ["are notebooks or data preparations"] }
 
 /-- An assertion with a query runs nothing else; with a key that is not known, it is named. -/
 example : (writers (.obj [("assertions", .arr ([[("query", .str "select 1")], [("query", .str "select 1"), ("preOps", .arr [.str "x"])]].map .obj))])).map (·.hidden) = [true] := by decide +kernel

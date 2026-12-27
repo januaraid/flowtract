@@ -397,6 +397,8 @@ theorem setOf_beside {s : Scope} {declared : Bool} {names : List String} {q : St
   split at h
   · cases h
   obtain ⟨_, h⟩ := refuse_passed h
+  split at h
+  · cases h
   cases h
   dsimp only
   split <;> exact ⟨⟨fun _ h => h, rfl, rfl, rfl⟩, rfl⟩
@@ -471,6 +473,13 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     split at h
     · exact .inr (set h)
     · cases h
+  · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, h1, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, _, hn, e⟩ := refilled_from h1
+    cases h
+    dsimp only
+    rw [e]
+    exact .inr ⟨⟨hn, rfl, rfl, rfl⟩, fun _ => rfl⟩
 
 theorem steps_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : Retains s.notes (it.steps env s m read) := fun _ h => by
   obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, _⟩ := steps_from h
@@ -805,8 +814,8 @@ theorem item_unturned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : 
   exact h2 (List.mem_append_right _ (List.mem_cons_self ..))
 
 /-- What a statement without an answer of its own asks to confirm is said. -/
-theorem item_note {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} {n : String} {ps as : List String} (h : it.read env s m = .ok r)
-    (hk : it.kind = .noted n ps as) : n ∈ r.2.notes := by
+theorem item_note {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} {n : String} {ps as ts : List String} (h : it.read env s m = .ok r)
+    (hk : it.kind = .noted n ps as ts) : n ∈ r.2.notes := by
   obtain ⟨x, h1, -, h2⟩ := item_steps h
   unfold Script.Item.steps at h1
   simp only [hk] at h1

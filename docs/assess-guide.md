@@ -157,7 +157,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `defective input` | コンパイル成果物の、そのノードに欠陥がある（SQL が空、宣言に無い依存先、名前の重複、依存の循環など）か、そのようなノードに依存している。または、宣言された入力テーブルを、プロジェクトの操作が、宣言と違う列で作る | プロジェクトを直し、コンパイルし直す。宣言が違うときは、操作の詳細に並ぶ 2 つの列の一覧を見て、宣言を直す。対応範囲の問題ではない |
 | `cannot be determined` | 情報が足りないか、解析できなかった | 足りないもの（スキーマ、コンパイル結果）を補い、もう一度診断する |
 
-**何に頼るか。** 「範囲内」の対象には、証明が何に頼ることになるかが印として付く。文字の出力では、対象の行に `not unconditional: see below` と書かれ、続く行に中身が並ぶ（最終テーブルは初めの一覧、途中のテーブルはノードの一覧 `Nodes`）。JSON では `restsOn` である（変換されなかった対象では `null`）。どれも、その対象についての変換の結果から取り出したものである。どの対象にも当てはまる前提（外部入力テーブルが宣言のとおりであること、読み取りの前提。JSON の `outsidePremises` と `warnings`）には、印が付かない。前提の文の全体は、`translate` と `verify` が述べる。
+**何に頼るか。** 「範囲内」の対象には、証明が何に頼ることになるかが印として付く。文字の出力では、対象の行に `not unconditional: see below` と書かれ、続く行に中身が並ぶ（最終テーブルは初めの一覧、途中のテーブルはノードの一覧 `Nodes`）。JSON では `restsOn` である（変換されなかった対象では `null`）。どれも、その対象についての変換の結果から取り出したものである。どの対象にも当てはまる前提（外部入力テーブルが宣言のとおりであること、SQL が BigQuery で有効であること、読み取りの前提。JSON の `outsidePremises` と `warnings`）には、印が付かない。印の無い前提のうち、一部のテーブルにだけ当たるもの（既定の照合順序が設定されていないことなど）は、文字の出力では終わり近くの `for some of the tables within the range` の見出しの下に、何についてのものか、テーブルの数、文の初めの一文が並ぶ。JSON の `premisesOfTables` には、文の全体とテーブルの名前がある。`translate` が述べる前提は、このどれかに必ず現れる。`verify` だけが求める前提（行と値を隠す設定、実行中の入力の変化）は、診断には出ない。前提の文の全体は、`translate` と `verify` が述べる。
 
 | 印 | 意味 |
 |---|---|
@@ -172,7 +172,8 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `a result depends on who runs the statement (SESSION_USER)` | `SESSION_USER` は、文を実行した利用者である。モデルは、ノードごとにも、ビューを後で読むときにも、違う利用者を許す。結果が引数のほかに依るもののうち、印が付くのは、実行の時点、利用者、既定の時間帯だけである。印が無くても、名前で書いた時間帯の規則、鍵、BigQuery の版に依る関数があるかもしれない |
 | `the default time zone is UTC` | 時間帯を書かずに TIMESTAMP や現在の日付・時刻を使う（使うかもしれない）文がある。同じスクリプトの前の方に `SET @@time_zone` も無い。モデルは、公式文書の既定である UTC で計算する。プロジェクト、組織、ジョブが別の既定を設定していないことは、外で確かめる。対象がビューなら、ビューを読む側の既定も UTC であること。JSON では `defaultTimeZoneUtc` |
 | `a DATETIME written as text does not follow the option default_time_zone` | DATETIME を文字列で書いた文がある。公式文書は、プロジェクトか組織のオプション `default_time_zone` の影響を受けると述べ、どう受けるかは述べない。`SET @@time_zone` が影響を消すとも述べないので、`SET` の後の文にも出る。このオプションを設定していないか、設定していても値が変わらないことを、外で確かめる。JSON では `writesDatetimeAsText` |
-| `something to confirm outside about single statements` | 読み飛ばした `GRANT` が成功することなど、個々の文について外で確かめることがある。ノードの名前も並ぶ。文は、`translate` の `outsidePremises` にある |
+| `no input table demands a partition filter that is not recognised in the SQL` | 対象か、その上流のどこかが、パイプラインの作らないテーブルを、分割の列についての条件があると分からない形で読むか変える。そのテーブルが絞り込みを要求する（`require_partition_filter`）なら、BigQuery は文を断る。スキーマの宣言には、要求するかどうかを書く所が無い。要求しないことか、条件があることを、外で確かめる。ノードの名前も並ぶ。テーブルの名前は、`translate` の `outsidePremises` にある。JSON では `inputsReadWithoutPartitionFilter` |
+| `something to confirm outside about single statements` | 上のほかに、読み飛ばした `GRANT` が成功することなど、個々の文について外で確かめることがある。ノードの名前も並ぶ。文は、`translate` の `outsidePremises` にある |
 | `a table read at an earlier point in time` | 対象か、その上流のどこかが、テーブルを過去の時点の内容で読む（`FOR SYSTEM_TIME AS OF`）。過去の版は、Lean プロジェクトで別の入力テーブルとして宣言する（`docs/translate-guide.md` の 3 章）。時点がタイムトラベルの期間の中にあり、その時点のテーブルが宣言した列を持っていたことは、外で確かめる。宣言が無ければ印ではなく `unsupported feature` になり、足す名前が示される |
 
 **ノードの一覧（`Nodes`）の読み方。** 1 行に 2 つのことを分けて書く。初めは、そのノード自身のこと（`no obstacle of its own` か、自身の妨げの区分）、`with its closure:` のあとは、上流のすべてを含めた、テーブルとしての区分である。検証できるかどうかは、後のほうで決まる。上流に妨げがあれば、そのノードの名前が並ぶ。自身の妨げのほかに述べることが無ければ、後のほうは省く。JSON では、前者が `nodes` の `classes`、後者が `tables` の `classes` である。`nodes` の `queries` には、クエリごとの項目のほかに、更新の文とクエリの前後の文をまとめた `statements` の項目が並ぶことがある。前後の文を変換できなかったときは、その字面だけから使っている機能を挙げ（`syntaxOnly`）、宣言された依存先のすべてを読むとみなす。
@@ -246,7 +247,7 @@ SQL、テーブルの名前、`diagnosis.txt` の写し、画面の写真は、�
 `--summary` の出力は、詳しい診断から名前を消して作るのではない。出力の値の型に、文字を入れる場所が無い。現れうる文字は、固定の一覧（`Flowtract.Assess.fixedTexts`）と、件数と、決まった区切りだけであることを、JSON の形（`toJson_fixed`）と文字の形（`lines_fixed`）の両方について証明している。
 
 - 数え方: ノードの種類ごとの数だけは、テストとアサーションを含む。機能ごとのノードの数は、成果物の欠陥についてのほかは含まない。同じ名前のノードが 2 つ以上あるときは、機能ごとの数と欠陥のあるノードの数では 1 つと数える。`withoutSchema` は、クエリが読むか、ノードが依存先として宣言しているのに、スキーマの分からない入力テーブルの数である（変換は、読まれない依存先にもスキーマを求める）。契約が名前を挙げるモデルとルーチンは、入力テーブルに数えない。出力の `counted` に同じことが書いてある。
-- 入るもの: フレームワークの種類、どのテーブルも 1 か所だけに数えた件数（`overview`。詳しい診断の `overview` と同じ語と数で、最終テーブルとすべてのテーブルについて。意味は 3 章の表）、ノードの種類ごとの数、欠陥のあるノードの数、外部入力テーブルの数とスキーマの無い数、区分ごとのテーブルの数、妨げがテーブル自身のノードにだけあるもの・上流にだけあるもの・両方にあるもの・妨げの無いものの数（`obstaclesFrom`）、「範囲内」の最終テーブルが何に頼るか（`finalTablesRestOn`。印とテーブルの数）と、外部契約に頼るものの、呼び出す相手の数ごとのテーブルの数（`finalTablesByNumberOfContracts`）、一覧にある機能の名前（公開されている GoogleSQL の関数・構文・型と、妨げの種類）と、使っているノードの数・妨げられているノードと最終テーブルの数。外部契約が意味を与えている機能は、組み込みの意味で使うものと分けて数える（`nodesUsingUnderExternalContract`、`presence` では `underExternalContract`）。契約の相手の名前とモデルの名前は入らない（公開されている関数の名前は、機能の名前として入る）。
+- 入るもの: フレームワークの種類、どのテーブルも 1 か所だけに数えた件数（`overview`。詳しい診断の `overview` と同じ語と数で、最終テーブルとすべてのテーブルについて。意味は 3 章の表）、ノードの種類ごとの数、欠陥のあるノードの数、外部入力テーブルの数とスキーマの無い数、区分ごとのテーブルの数、妨げがテーブル自身のノードにだけあるもの・上流にだけあるもの・両方にあるもの・妨げの無いものの数（`obstaclesFrom`）、「範囲内」の最終テーブルが何に頼るか（`finalTablesRestOn`。印とテーブルの数）と、外部契約に頼るものの、呼び出す相手の数ごとのテーブルの数（`finalTablesByNumberOfContracts`）、印のほかに外で確かめることのある「範囲内」の最終テーブルの数（`finalTablesWithPremisesAbout`。`default collation` のような決まった呼び名ごとで、文は入らない）、一覧にある機能の名前（公開されている GoogleSQL の関数・構文・型と、妨げの種類）と、使っているノードの数・妨げられているノードと最終テーブルの数。外部契約が意味を与えている機能は、組み込みの意味で使うものと分けて数える（`nodesUsingUnderExternalContract`、`presence` では `underExternalContract`）。契約の相手の名前とモデルの名前は入らない（公開されている関数の名前は、機能の名前として入る）。
 - 入らないもの: SQL、プロジェクト・データセット・テーブル・列・利用者の関数・モデルの名前、リテラル、コメント、ファイルのパス、解析器のメッセージ、ツールの版。解析器が知る関数の名前は、すべて一覧にある。一覧に無い関数は、名前を出さずに、利用者が定義した関数（`function defined by a user`）、解析器も公開の一覧も知らない関数、のどちらかとして数える。
 - 区分ごとの数（`tables` と `finalTables`）は、区分の組み合わせごとに数える。1 つのテーブルに区分がいくつも付くことがあるので、「いま使えるもの」「情報が足りないもの」などの割合には `overview` を使う。
 - `presence` には、件数も入らない（`overview` も載らない）。
@@ -258,7 +259,7 @@ SQL、テーブルの名前、`diagnosis.txt` の写し、画面の写真は、�
 - `function neither the analyzer nor the public names know` の区分は、`additional definition needed` から `unsupported feature` に変わった。
 - 出力を宣言した Dataform の操作（`hasOutput: true`）を、テーブルに数える。`tables` の合計が増え、最終テーブルも入れ替わりうる。
 - `nodesUsingFromSyntaxOnly` は、同じノードの別のクエリの解析で見つかった機能を数えない。
-- 「何に頼るか」の印が増えた。新しい印は、前の版が述べていなかったことを述べる。印が増えただけでは、保証が弱くなったことを意味しない。
+- 「何に頼るか」の印が増えた。新しい印は、前の版が述べていなかったことを述べる。印が増えただけでは、保証が弱くなったことを意味しない。`finalTablesWithPremisesAbout` は新しい項目で、同じことが言える。
 - `nodesBlocked` は、最終テーブルか、その依存閉包のノードだけを数える（成果物の欠陥は、どのノードのものも数える）。どの最終テーブルも依存しないノードの妨げは、詳しい診断だけに載る。
 - 機能の一覧から `logical view over a table` が無くなり、前後の文についての項目が加わった。
 - `overview` は、`v0.1.0-dev.6` で加わった。前の版の集計には無い。

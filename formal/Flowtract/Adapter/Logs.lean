@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Library
+import Flowtract.GoogleSql.Roles
 import Std.Data.HashMap
 import Std.Data.HashSet
 
@@ -79,7 +80,8 @@ def Word.mayEnd (t : List Char) (w : Word) : Bool :=
 /-! ### Keys that some entry of the project declares
 
 A key stays on a table from one run to the next, and one entry can declare it on a table that another one writes. So the keys are collected over the whole project. They are found in the
-text here; a key in a form that is not found (in the text of an EXECUTE IMMEDIATE, or beside a column) leads to a premise once the statements were read (`Translate.keyPremises`). -/
+text here, statement by statement: in ALTER TABLE and CREATE TABLE, as a list or beside a column, also in a text for EXECUTE IMMEDIATE that is made of constants, and through LIKE, COPY and CLONE of a table of the
+project. A statement with a key in another form is named (`Writer.keysUnread`), and leads to a premise (`Translate.strayKeys`). -/
 
 /-- 意味: 語の並びの先頭の `(` から `)` までに、`,` で分けて書かれた名前と、その後。名前だけの一覧でなければ「なし」。 -/
 def nameList : List Word → Option (List String × List Word)
@@ -91,49 +93,384 @@ where
     | .word s :: .sign ',' :: r | .name s :: .sign ',' :: r => (go r).map fun x => (s :: x.1, x.2)
     | _ => none
 
+/-- 意味: 文の初めの語の並びが、テーブル（一時テーブルとスナップショットも）を作る文なら、`TABLE` と `IF NOT EXISTS` の後。`kinds` は、`TABLE` の前にあってよい語。 -/
+def createdAt? (ws : List Word) (kinds : List String := ["temp", "temporary", "snapshot"]) : Option (List Word) := do
+  let r ← afterWords ["create"] ws
+  let r := (afterWords ["or", "replace"] r).getD r
+  let r ← afterWords ["table"] ((kinds.findSome? fun k => afterWords [k] r).getD r)
+  some ((afterWords ["if", "not", "exists"] r).getD r)
+
 /-- 意味: 文の初めの語の並びが、テーブルを作るか変える文なら、そのテーブルの名前。 -/
 def shapedAt? (ws : List Word) : Option String :=
-  [["alter", "table", "if", "exists"], ["alter", "table"], ["create", "or", "replace", "table"], ["create", "table", "if", "not", "exists"], ["create", "table"]].findSome? fun k =>
-    ((afterWords k ws).bind pathAt).map (·.1)
+  (([["alter", "table", "if", "exists"], ["alter", "table"]].findSome? (afterWords · ws)).or (createdAt? ws)).bind fun r => (pathAt r).map (·.1)
 
-/-- 意味: 語の並びの中の文が宣言するキーと、そのテーブル。`table` は、いまの文のテーブル、`start` は、文の初めにいるか、`named` は、`CONSTRAINT` の後で、キーの前にいること、`last` は、直前の語。 -/
-def keysIn (table : Option String) (start named : Bool) (last : Word) : List Word → List (String × GoogleSql.TableKey)
+/-- 意味: 語が書く名前。名前でなければ「なし」。 -/
+def Word.text? : Word → Option String
+  | .word s | .name s => some s
+  | _ => none
+
+/-- 意味: 文の途中で、キーを読むのに要ること。
+
+* `table` — いまの文のテーブル
+* `start` — 文の初めにいること
+* `named` — `CONSTRAINT` の後で、キーの前にいること
+* `foreign` — `FOREIGN KEY` の後で、`REFERENCES` の前にいること
+* `last` — 直前の語
+* `column` — 定義の途中の列の名前
+* `begins` — 次の語が、列の名前でありうること
+* `inside` — 開いている括弧。`<` は、型のもの -/
+structure KeyPlace where
+  table : Option String := none
+  start : Bool := true
+  named : Bool := false
+  foreign : Bool := false
+  last : Word := .sign ';'
+  column : Option String := none
+  begins : Bool := false
+  inside : List Char := []
+
+/-- 意味: 語 `w` の後の `KeyPlace`。`ws` は、`w` の後の語。 -/
+def KeyPlace.after (s : KeyPlace) (w : Word) (ws : List Word) : KeyPlace :=
+  let ends := w == .sign ';' || (s.inside.isEmpty && w.opens)
+  if ends then { table := s.table, last := w } else
+  let typed := ["struct", "array", "range"].any (s.last.is ·)
+  let inside := match w with
+    | .sign '(' => '(' :: s.inside
+    | .sign ')' => (s.inside.dropWhile (· != '(')).drop 1
+    | .sign '<' => if typed then '<' :: s.inside else s.inside
+    | .sign '>' => if s.inside.head? == some '<' then s.inside.drop 1 else s.inside
+    | _ => s.inside
+  let key := w.is "primary" || w.is "foreign" || w.is "references"
+  { table := s.table, start := false, named := w.is "constraint" || (s.named && !key), foreign := w.is "foreign" || (s.foreign && !w.is "references"), last := w, inside
+    column := if s.begins then w.text? else if w.is "column" && s.last.is "add" then (((afterWords ["if", "not", "exists"] ws).getD ws).head?.bind (·.text?)) else s.column
+    begins := inside == ['('] && (w == .sign '(' || w == .sign ',') }
+
+/-- 意味: 語の並びの中の文が宣言するキーと、そのテーブル。表の定義の中の一覧の形のものと、列の横に書かれたもの。 -/
+def keysIn (s : KeyPlace) : List Word → List (String × GoogleSql.TableKey)
   | [] => []
   | w :: ws =>
-    let table := if start then shapedAt? (w :: ws) else table
+    let s := { s with table := if s.start then shapedAt? (w :: ws) else s.table }
+    let beside := if s.inside.length ≤ 1 then s.column else none
+    let name := some (match s.named, s.last with
+      | true, .word n | true, .name n => String.ofList (LetterCase.letterKey n)
+      | _, _ => "")
     let key : Option GoogleSql.TableKey :=
-      if w.is "primary" then ((afterWords ["key"] ws).bind nameList).map fun x => ⟨none, x.1, none⟩
+      if w.is "primary" then (afterWords ["key"] ws).bind fun r => match nameList r with
+        | some x => some ⟨none, x.1, none⟩
+        | none => beside.map fun c => ⟨none, [c], none⟩
       else if w.is "foreign" then do
         let x ← (afterWords ["key"] ws).bind nameList
         let y ← (afterWords ["references"] x.2).bind pathAt
         let z ← nameList y.2
-        some ⟨some (match named, last with
-          | true, .word n | true, .name n => String.ofList (LetterCase.letterKey n)
-          | _, _ => ""), x.1, some (y.1, z.1)⟩
+        some ⟨name, x.1, some (y.1, z.1)⟩
+      else if w.is "references" && !s.foreign then do
+        let c ← beside
+        let y ← pathAt ws
+        let z ← nameList y.2
+        some ⟨name, [c], some (y.1, z.1)⟩
       else none
-    (table.bind fun t => key.map (t, ·)).toList ++ keysIn table w.opens (w.is "constraint" || (named && !w.is "primary" && !w.is "foreign" && !w.opens)) w ws
+    (s.table.bind fun t => key.map (t, ·)).toList ++ keysIn (s.after w ws) ws
 
-/-- 意味: 文字列 `s` の文が宣言するキーと、そのテーブル。 -/
-def keysOfText (table : Option String) (s : String) : List (String × GoogleSql.TableKey) :=
-  if (s.toLower.splitOn "key").length < 2 then [] else keysIn table table.isNone false (.sign ';') (wordsOf s)
+/-- 意味: 契約の、テーブル `table` についての制約の文字列 `s` が宣言するキーと、そのテーブル。 -/
+def keysOfText (table : String) (s : String) : List (String × GoogleSql.TableKey) :=
+  if (s.toLower.splitOn "key").length < 2 then [] else keysIn { table := some table, start := false } (wordsOf s)
 
-#guard keysOfText none "INSERT INTO p.l.a SELECT 1; ALTER TABLE `p.m.t` ADD CONSTRAINT IF NOT EXISTS Fk FOREIGN KEY (a, `b`) REFERENCES p.m.u (x, y) NOT ENFORCED, ADD PRIMARY KEY (a) NOT ENFORCED" =
-    [("p.m.t", ⟨some "fk", ["a", "b"], some ("p.m.u", ["x", "y"])⟩), ("p.m.t", ⟨none, ["a"], none⟩)]
+#guard (["INSERT INTO p.l.a SELECT 1; ALTER TABLE `p.m.t` ADD CONSTRAINT IF NOT EXISTS Fk FOREIGN KEY (a, `b`) REFERENCES p.m.u (x, y) NOT ENFORCED, ADD PRIMARY KEY (a) NOT ENFORCED",
+      "CREATE TABLE IF NOT EXISTS p.m.t (a STRUCT<x INT64, y ARRAY<STRUCT<z INT64, w INT64>>> NOT NULL, b INT64 DEFAULT (CASE WHEN 1 < 2 THEN 3 ELSE 4 END), c INT64 PRIMARY KEY NOT ENFORCED, d NUMERIC(5, 2) CONSTRAINT Fk REFERENCES p.m.u (x) NOT ENFORCED)",
+      "ALTER TABLE p.m.t ADD COLUMN IF NOT EXISTS e INT64 REFERENCES p.m.u(x) NOT ENFORCED"].map fun s => (keysIn {} (wordsOf s)).map (·.2)) =
+    [[⟨some "fk", ["a", "b"], some ("p.m.u", ["x", "y"])⟩, ⟨none, ["a"], none⟩], [⟨none, ["c"], none⟩, ⟨some "fk", ["d"], some ("p.m.u", ["x"])⟩], [⟨some "", ["e"], some ("p.m.u", ["x"])⟩]]
 
-/-- 意味: `writers` のどれかの文か、`nodes` のどれかの契約が宣言するキーと、そのテーブル。 -/
-def declaredKeys (writers : List Writer) (nodes : List RawNode) : List (String × GoogleSql.TableKey) :=
-  ((writers.flatMap (·.texts)).eraseDups.flatMap (keysOfText none) ++ nodes.flatMap fun n =>
-    n.keys.flatMap (keysOfText (some n.name)) ++ n.foreign.map fun k => (n.name, ⟨some "", k.columns, some (k.to, k.refers)⟩)).eraseDups
+/-- 意味: 文の初めの語の並びが、`LIKE`、`COPY`、`CLONE` でテーブルを作る文なら、作るテーブルと、元のテーブル。 -/
+def copiedAt? (ws : List Word) : Option (String × String) := do
+  let x ← (createdAt? ws).bind pathAt
+  let y ← (["like", "copy", "clone"].findSome? fun k => afterWords [k] x.2).bind pathAt
+  some (x.1, y.1)
+
+/-- 意味: 語の並びの中の文が、`LIKE`、`COPY`、`CLONE` で作るテーブルと、元のテーブル。`start` は、文の初めにいるか。 -/
+def copiesIn : (start : Bool) → List Word → List (String × String)
+  | _, [] => []
+  | start, w :: ws => (if start then (copiedAt? (w :: ws)).toList else []) ++ copiesIn w.opens ws
+
+/-- 意味: `c` で分けた部分の並びが、どれも 1 つの文字列の定数なら、その値の並び。 -/
+def textsApart (c : Char) (ps : List GoogleSql.Lex.Piece) : Option (List (List Char)) :=
+  ((ps.splitOnP (·.is c)).filter (!·.isEmpty)).mapM fun
+    | [p] => if p.kind == .text && !(p.before.map Char.toUpper).contains 'B' then p.value? else none
+    | _ => none
+
+/-- 意味: `FORMAT` の結果。形の文字列は `%s` と `%%` だけを含み、`%s` は `args` と同じ数である。ほかなら「なし」。 -/
+def formatted : (format : List Char) → (args : List (List Char)) → Option (List Char)
+  | '%' :: 's' :: r, a :: args => (formatted r args).map (a ++ ·)
+  | '%' :: '%' :: r, args => (formatted r args).map ('%' :: ·)
+  | '%' :: _, _ => none
+  | c :: r, args => (formatted r args).map (c :: ·)
+  | [], args => if args.isEmpty then some [] else none
+
+/-- 意味: 文字列の定数だけから、`||`、`CONCAT`、`FORMAT` のどれか 1 種類で作る式の値。1 つの定数も含む。ほかの式なら「なし」。 -/
+def constantText (ps : List GoogleSql.Lex.Piece) : Option String :=
+  let args := if (ps.drop 1).head?.any (·.is '(') && ps.getLast?.any (·.is ')') then textsApart ',' (ps.drop 2).dropLast else none
+  (match ps.head?.map GoogleSql.Lex.Piece.upper, args with
+    | some "CONCAT", some ts => some ts.flatten
+    | some "FORMAT", some (t :: ts) => formatted t ts
+    | _, _ => (textsApart '|' ps).map List.flatten).map String.ofList
+
+/-- 意味: 語の並びの先頭の文が、消したテーブルを戻す `UNDROP TABLE` なら、そのテーブルの名前。 -/
+def undroppedAt? (ws : List Word) : Option String := do
+  let r ← afterWords ["undrop", "table"] ws
+  (pathAt ((afterWords ["if", "not", "exists"] r).getD r)).map (·.1)
+
+/-- 意味: 文の、空白と注釈を除いた部分の並びにある、`EXECUTE IMMEDIATE` のそれぞれが実行する文の値。定数だけから分からなければ「なし」（`constantText`）。 -/
+def immediateTexts : List GoogleSql.Lex.Piece → List (Option String)
+  | a :: b :: r => (if a.upper == "EXECUTE" && b.upper == "IMMEDIATE" then [constantText (r.takeWhile fun p => !["INTO", "USING"].contains p.upper)] else []) ++ immediateTexts (b :: r)
+  | _ => []
+
+/-- 意味: 文字列 `s` の文。注釈は除き、`;` で分ける。`depth` は、`EXECUTE IMMEDIATE` の定数の文の中の文も加える深さ。文と、その文の中に書かれた文の組。 -/
+def keyStatements : (depth : Nat) → String → List (List GoogleSql.Lex.Piece × List (List Word))
+  | depth, s => (((GoogleSql.Lex.lex s.toList).filter (·.kind != .comment)).splitOnP (·.is ';')).map fun ps =>
+    let solid := GoogleSql.Lex.solid ps
+    (ps, solid.filterMap wordOf :: match depth with
+      | 0 => []
+      | d + 1 => ((immediateTexts solid).filterMap id).flatMap fun t => (keyStatements d t).flatMap (·.2))
+
+/-- 意味: 文を 1 行に書いたもの。空白の続きは 1 つにする。 -/
+def shownStatement (ps : List GoogleSql.Lex.Piece) : String :=
+  " ".intercalate (((String.ofList (ps.flatMap (·.chars))).splitToList Char.isWhitespace).filter (· != ""))
+
+/-- A name `dataset.table` stands for the table of the default project; where several projects have one, all of them count.
+
+意味: 文に書かれた名前 `t` が表しうるテーブル。プロジェクトまで書かれていれば、それだけ。`dataset.table` なら、`names`（プロジェクトの作るか書くか読むテーブル）のうち、その名前で終わるもの。 -/
+def fullNames (names : List String) (t : String) : List String :=
+  if threeParts t then [t] else
+    let ps := (Word.name t).parts
+    if ps.length = 2 then names.filter fun n => threeParts n && (Word.name n).parts.drop 1 == ps else []
+
+/-- No tool sets a default dataset for the statements it sends, and BigQuery refuses a name without one. So only `SET @@dataset_id` gives such a name a table.
+
+意味: 要素の文の中の名前を読むのに要ること。
+
+* `names` — プロジェクトの作るか書くか読むテーブル
+* `defaults` — `SET @@dataset_id` が定数で決めるデータセット。定数でないものか、`@@dataset_project_id` を決める文があれば、空
+* `temps` — 文の作る一時テーブルの名前。小文字
+* `loose` — データセットかプロジェクトを決める文があり、その値が分からないこと -/
+structure KeyNames where
+  names : List String
+  defaults : List String := []
+  temps : List String := []
+  loose : Bool := false
+
+/-- 意味: 文の部分の並びが `SET @@dataset_id = …` で始まる所のそれぞれの、定数の値。1 つの文字列の定数でなければ「なし」。 -/
+def datasetsSet : List GoogleSql.Lex.Piece → List (Option String)
+  | [] => []
+  | p :: ps => (match p :: ps with
+      | a :: b :: c :: d :: e :: r => if a.upper == "SET" && b.is '@' && c.is '@' && d.upper == "DATASET_ID" && e.is '=' then
+          [match r with | [v] => if v.kind == .text then v.value?.map String.ofList else none | _ => none] else []
+      | _ => []) ++ datasetsSet ps
+
+/-- 意味: 文の初めの語の並びが、一時テーブルを作る文なら、その名前。 -/
+def tempAt? (ws : List Word) : Option String :=
+  if (createdAt? ws ["snapshot"]).isSome then none else ((createdAt? ws).bind pathAt).map (·.1.toLower)
+
+/-- 意味: 要素の文が、キーか、キーを引き継ぐテーブルの作り方か、行の期限を書いているか、ここでは読めない文を含みうるなら、その文のすべて。 -/
+def Writer.statements (w : Writer) : List (List GoogleSql.Lex.Piece × List (List Word)) :=
+  if w.texts.any fun t => let s := t.toLower; ["enforced", "like", "copy", "clone", "immediate", "undrop", "expiration", "call", "procedure", "{{", "{%", "{#"].any fun k => (s.splitOn k).length > 1 then w.texts.flatMap (keyStatements 2) else []
+
+/-- 意味: 文の並び `ss` の中の名前を読むのに要ること。 -/
+def keyNames (names : List String) (ss : List (List GoogleSql.Lex.Piece × List (List Word))) : KeyNames :=
+  let sets := ss.flatMap fun s => datasetsSet (GoogleSql.Lex.solid s.1)
+  let loose := sets.contains none || ss.any fun s => s.1.any (·.upper == "DATASET_PROJECT_ID")
+  { names
+    loose, defaults := if loose then [] else (sets.filterMap id).eraseDups
+    temps := ss.flatMap fun s => s.2.flatMap fun ws => (suffixes ws).filterMap tempAt? }
+
+/-- 意味: 名前 `t` が、一時テーブルのものであること。 -/
+def KeyNames.isTemp (k : KeyNames) (t : String) : Bool := k.temps.contains t.toLower || (Word.name t).parts.head? == some "_session".toList
+
+/-- 意味: 名前 `t` が表しうるテーブル。分からないか、一時テーブルなら、空。 -/
+def KeyNames.tables (k : KeyNames) (t : String) : List String :=
+  if k.isTemp t then [] else if (Word.name t).parts.length = 1 then (k.defaults.flatMap fun d => fullNames k.names (d ++ "." ++ t)).eraseDups else fullNames k.names t
+
+/-- Before the temporary table is made, and after it is dropped, its name stands for a table of the default dataset (observed 2026-12-26).
+
+意味: 一時テーブルの名前 `t` が、`SET @@dataset_id` のデータセットのテーブルも表しうるなら、そのテーブル。どれか分からなければ、空。 -/
+def KeyNames.shadowed? (k : KeyNames) (t : String) : Option (List String) :=
+  if !k.temps.contains t.toLower || (Word.name t).parts.length != 1 then none else if k.loose then some [] else
+    match (k.defaults.flatMap fun d => fullNames k.names (d ++ "." ++ t)).eraseDups with
+    | [] => none
+    | ts => some ts
+
+/-- BigQuery has no foreign key to a table of another project.
+
+意味: テーブル `child` の外部キーが指すと書かれた名前 `r` の、表しうるテーブル。プロジェクトが書かれていなければ、`child` のプロジェクトのもの。 -/
+def KeyNames.parentsOf (k : KeyNames) (child r : String) : List String :=
+  if threeParts r then [r] else
+    let project := String.ofList (child.toList.takeWhile (· != '.'))
+    match (k.tables r).filter fun p => p.startsWith (project ++ ".") with
+    | [] => [if (Word.name r).parts.length = 2 then project ++ "." ++ r else r]
+    | ps => ps
+
+/-- 意味: 要素の文 `ss` に書かれたキーと、そのテーブルの、書かれたとおりの名前。`LIKE`、`COPY`、`CLONE` が一時テーブルから引き継ぐものも含む。 -/
+def KeyNames.keysIn (k : KeyNames) (ss : List (List GoogleSql.Lex.Piece × List (List Word))) : List (String × GoogleSql.TableKey) :=
+  let own := ss.flatMap fun s => s.2.flatMap (Adapter.keysIn {})
+  own ++ (ss.flatMap fun s => s.2.flatMap (copiesIn true)).flatMap fun c =>
+    if k.isTemp c.2 then (own.filter fun x => (Word.name x.1).parts.getLast? == (Word.name c.2).parts.getLast?).map fun x => (c.1, x.2) else []
+
+/-- 意味: 要素の文が宣言するキーのうち、テーブルが分かるもの。`names` は、`KeyNames` のもの。 -/
+def Writer.keysFound (names : List String) (w : Writer) : List (String × GoogleSql.TableKey) :=
+  let ss := w.statements
+  let k := keyNames names ss
+  (k.keysIn ss).flatMap fun x => (k.tables x.1).flatMap fun t =>
+    match x.2.refers with
+    | none => [(t, x.2)]
+    | some r => (k.parentsOf t r.1).map fun p => (t, { x.2 with refers := some (p, r.2) })
+
+/-- 意味: 要素の文が、`LIKE`、`COPY`、`CLONE` で作るテーブルと、元のテーブル。どちらも分かるもの。 -/
+def Writer.copies (names : List String) (w : Writer) : List (String × String) :=
+  let ss := w.statements
+  let k := keyNames names ss
+  ss.flatMap fun s => (s.2.flatMap (copiesIn true)).flatMap fun x => (k.tables x.1).flatMap fun t => (k.tables x.2).map (t, ·)
+
+/-- 意味: 文の部分の並びに、文字列の定数だけからは分からない文を実行する `EXECUTE IMMEDIATE` があること。`depth` は、`keyStatements` のもの。 -/
+def computesText : (depth : Nat) → List GoogleSql.Lex.Piece → Bool
+  | depth, ps => (immediateTexts (GoogleSql.Lex.solid (ps.filter (·.kind != .comment)))).any fun
+    | none => true
+    | some t => match depth with
+      | 0 => true
+      | d + 1 => computesText d (GoogleSql.Lex.lex t.toList)
+
+/-- 意味: 語の並びの先頭の文が、`opts` のどれかに NULL でない値を決めること。 -/
+def setsOption (opts : List String) (ws : List Word) : Bool :=
+  (suffixes (ws.takeWhile (· != .sign ';'))).any fun
+    | w :: .sign '=' :: v :: _ => opts.any (w.is ·) && !v.is "null"
+    | _ => false
+
+/-- 意味: 語の並びの先頭の文が、テーブルの行の期限を決める `ALTER TABLE … SET OPTIONS` なら、そのテーブルの名前。 -/
+def expiresAt? (ws : List Word) : Option String := do
+  let x ← ([["alter", "table", "if", "exists"], ["alter", "table"]].findSome? (afterWords · ws)).bind pathAt
+  let r ← afterWords ["set", "options"] x.2
+  if setsOption ["partition_expiration_days", "expiration_timestamp"] r then some x.1 else none
+
+/-- A default expiration holds for every table made in the dataset afterwards.
+
+意味: 語の並びの先頭の文が、データセットに、テーブルの期限の既定の値を決めるか、消したデータセットを戻すなら、そのデータセットの名前。 -/
+def schemaAt? (ws : List Word) : Option String :=
+  ([["create", "schema", "if", "not", "exists"], ["create", "schema"], ["alter", "schema", "if", "exists"], ["alter", "schema"], ["undrop", "schema"]].findSome? (afterWords · ws)).bind fun r =>
+    if ws.head?.any (·.is "undrop") || setsOption ["default_partition_expiration_days", "default_table_expiration_days"] r then (pathAt r).map (·.1) else none
+
+/-- 意味: BigQuery の文書にある、システムの手続き。どれも、キーと期限を変えない。 -/
+def systemProcedures : List String := ["bq.abort_session", "bq.jobs.cancel", "bq.cancel_index_alteration", "bq.refresh_external_metadata_cache", "bq.refresh_materialized_view", "bq.show_graph_expand_schema"]
+
+/-- 意味: 語の並びの先頭の文が呼ぶ手続きの名前。`systemProcedures` は除く。 -/
+def callAt? (ws : List Word) : Option String :=
+  match (afterWords ["call"] ws).bind pathAt with
+  | some (p, .sign '(' :: _) => if systemProcedures.contains p.toLower then none else some p
+  | _ => none
+
+/-- 意味: 要素の文が作る手続きの名前と、本体が SQL かどうか。 -/
+def Writer.procedures (w : Writer) : List (String × Bool) :=
+  w.statements.flatMap fun s => s.2.flatMap fun ws => (suffixes ws).filterMap fun r =>
+    ([["create", "procedure"], ["create", "or", "replace", "procedure"]].findSome? (afterWords · r)).bind fun r =>
+      (pathAt ((afterWords ["if", "not", "exists"] r).getD r)).map fun x => (x.1, !ws.any (·.is "language"))
+
+/-- 意味: 手続きの名前 `p` が、`procs`（名前と、本体を読み切れるか）のどれかを表し、表しうるもののすべてを読み切れること。どちらの名前にもデータセットが書かれているときだけ、同じものとみなす。 -/
+def seenProcedure (procs : List (String × Bool)) (p : String) : Bool :=
+  let xs := procs.filter fun x =>
+    let (a, b) := ((x.1.splitOn ".").reverse, (p.splitOn ".").reverse)
+    2 ≤ a.length && 2 ≤ b.length && (a.isPrefixOf b || b.isPrefixOf a)
+  !xs.isEmpty && xs.all (·.2)
+
+/-- 意味: 2 つの名前が、後ろの部分から比べて、同じものを表しうること。 -/
+def namesAlike (a b : String) : Bool :=
+  let (x, y) := ((Word.name a).parts.reverse, (Word.name b).parts.reverse)
+  x.isPrefixOf y || y.isPrefixOf x
+
+/-- **What is not read is named.** For the keys this rests on a count for each statement: a key read twice would hide one that is not read. No statement is known where that happens.
+
+意味: 要素の文のうち、キーか行の期限について、読み切れないか、ここで読まないもの。`procs` は、プロジェクトの文が作る手続きと、その本体を読み切れるか（`knownProcedures`）。
+
+* 要素の実行するものが、成果物に無い（`Writer.unseen`）
+* 文が、定数だけからは分からない（`computesText`）か、書き出す前の Jinja を含むか、`procs` から読み切れると分からない手続き（`seenProcedure`）を呼ぶ
+* `NOT ENFORCED` が、テーブルの分かるキーより多く書かれている
+* 一時テーブルの名前に書かれているが、`SET @@dataset_id` のデータセットのテーブルでもありうる
+* `LIKE`、`COPY`、`CLONE` の元が、`made`（プロジェクトの作るか書くテーブル）のどれとも分からない。または、消したテーブルを `UNDROP` で戻す。作るテーブルを挙げる
+* テーブルの行の期限を決める（`expiresAt?`）。または、`made` のテーブルのあるデータセットに、期限の既定の値を決めるか、そのデータセットを `UNDROP` で戻す（`schemaAt?`） -/
+def Writer.keysUnread (names made : List String) (w : Writer) (procs : List (String × Bool) := []) : List UnreadStatement :=
+  let ss := w.statements
+  let k := keyNames names ss
+  let named (u : GoogleSql.Unread) (n : String) : Option (GoogleSql.Unread × List String) :=
+    let ts := k.tables n
+    if k.isTemp n || (ts.isEmpty && (Word.name n).parts.length != 1) then none else some (if ts.isEmpty then .text else u, ts)
+  let entry (u : GoogleSql.Unread) : UnreadStatement := { entry := w.name, always := w.first || w.last, kind := u }
+  (w.unseen.map fun x => { entry .hidden with statement := x }) ++ ss.flatMap fun s =>
+    let keys := s.2.flatMap (keysIn {})
+    let copies := s.2.flatMap (copiesIn true)
+    let read := keys.filter fun x => k.isTemp x.1 || !(k.tables x.1).isEmpty
+    let text := String.ofList (s.1.flatMap (·.chars))
+    let jinja := ["{{", "{%", "{#"].any fun x => (text.splitOn x).length > 1
+    -- BigQuery takes no key without NOT ENFORCED, so that these words count the keys
+    let written := (s.2.flatMap suffixes).filter fun ws => (afterWords ["not", "enforced"] ws).isSome
+    let calls := s.2.any fun ws => (suffixes ws).any fun r => (callAt? r).any fun p => !seenProcedure procs p
+    ((if read.length < written.length || jinja || calls || computesText 2 s.1 then [(GoogleSql.Unread.text, [])] else []) ++
+      ((keys.map (·.1) ++ copies.map (·.1)).filterMap fun n => (k.shadowed? n).map fun ts => (if ts.isEmpty then GoogleSql.Unread.text else .key, ts)) ++
+      (copies.filterMap fun x =>
+        let from? := k.tables x.2
+        let seen := k.isTemp x.2 && !(ss.any fun s => s.2.any fun ws => (copiesIn true ws).any fun c => (Word.name c.1).parts.getLast? == (Word.name x.2).parts.getLast?)
+        if seen || (!from?.isEmpty && from?.all made.contains && !(k.tables x.1).isEmpty) then none else named .taken x.1) ++
+      (s.2.flatMap suffixes).flatMap fun ws => ((undroppedAt? ws).bind (named .taken)).toList ++ ((expiresAt? ws).bind (named .expiry)).toList ++
+        ((schemaAt? ws).toList.filterMap fun d => match made.filter fun t => namesAlike d (".".intercalate ((t.splitOn ".").dropLast)) with | [] => none | ts => some (.text, ts))).eraseDups.map fun x => { entry x.1 with statement := shownStatement s.1, tables := x.2 }
+
+/-- A statement in the body can belong to an entry of the closure, which the premises do not name. So a call of such a procedure is named itself.
+
+意味: `writers` の文が作る手続きの名前と、本体を読み切れるか。同じ要素のどれかの文が読み切れないか（`Writer.keysUnread`）、ほかの手続きを呼ぶなら、読み切れないとする。 -/
+def knownProcedures (names made : List String) (writers : List Writer) : List (String × Bool) :=
+  writers.flatMap fun w => match w.procedures with
+    | [] => []
+    | ps => let read := (w.keysUnread names made).isEmpty; ps.map fun x => (x.1, x.2 && read)
+
+#guard ["CREATE TABLE p.m.t (a INT64 PRIMARY KEY NOT ENFORCED)", "EXECUTE IMMEDIATE 'ALTER TABLE p.m.t ADD PRIMARY KEY (a) NOT\\n ENFORCED'", "SET @@dataset_id = 'm'; ALTER TABLE t ADD PRIMARY KEY (a) NOT ENFORCED",
+    "ALTER TABLE `M.t` ADD PRIMARY KEY (a) NOT ENFORCED", "EXECUTE IMMEDIATE FORMAT('ALTER TABLE `%s` ADD PRIMARY KEY (a) NOT %s', 'p.m.t', \"\"\"ENFORCED\"\"\")", "EXECUTE IMMEDIATE CONCAT('ALTER TABLE p.m.t ', 'ADD PRIMARY KEY (a) NOT \\x45NFORCED')",
+    "EXECUTE IMMEDIATE 'ALTER TABLE p.m.t ADD PRIMARY KEY (a) NOT EN' || 'FORCED'"].all fun t => let w := { name := "x", texts := [t] : Writer }; w.keysFound ["p.m.t"] == [("p.m.t", ⟨none, ["a"], none⟩)] && w.keysUnread ["p.m.t"] [] == []
+
+#guard { name := "x", texts := ["ALTER TABLE m.t ADD FOREIGN KEY (a) REFERENCES m.u (b) NOT ENFORCED"] : Writer }.keysFound ["p.m.t", "p.m.u", "q.m.t", "q.m.u"] ==
+  ["p", "q"].map fun p => (p ++ ".m.t", ⟨some "", ["a"], some (p ++ ".m.u", ["b"])⟩)
+
+#guard ["EXECUTE  IMMEDIATE 'ALTER TABLE p.m.' || x || ' ADD PRIMARY KEY (a) NOT ENFORCED'", "EXECUTE IMMEDIATE (SELECT s FROM p.m.x)", "EXECUTE IMMEDIATE 'EXECUTE IMMEDIATE v'", "ALTER TABLE x.t ADD PRIMARY KEY (a) NOT ENFORCED", "ALTER TABLE t ADD PRIMARY KEY (a) NOT ENFORCED",
+    "{{ add_primary_key(ref('t'), ['id']) }}", "SET @@dataset_id = 'm'; ALTER TABLE t ADD PRIMARY KEY (a) NOT ENFORCED; CREATE TEMP TABLE t (a INT64)", "CREATE TABLE m.t LIKE p.raw.u", "UNDROP TABLE p.m.t", "SET @@dataset_id = CONCAT('m', ''); CREATE TABLE t COPY p.m.t",
+    "ALTER TABLE p.m.t SET OPTIONS (partition_expiration_days = 1)", "CREATE TEMP TABLE t (a INT64); ALTER TABLE t ADD PRIMARY KEY (a) NOT ENFORCED", "SELECT 1 -- NOT ENFORCED", "CREATE TEMP TABLE t (a INT64 PRIMARY KEY NOT ENFORCED)", "EXECUTE IMMEDIATE 'SELECT 1' INTO x"].map
+      (fun t => ({ name := "x", texts := [t] : Writer }.keysUnread ["p.m.t"] ["p.m.t"]).map fun x => (x.kind, x.tables)) =
+  [[(.text, [])], [(.text, [])], [(.text, [])], [(.text, [])], [(.text, [])], [(.text, [])], [(.key, ["p.m.t"])], [(.taken, ["p.m.t"])], [(.taken, ["p.m.t"])], [(.text, [])], [(.expiry, ["p.m.t"])], [], [], [], []]
+
+#guard ["CALL p.m.f(1)", "CALL m.g()", "CALL BQ.JOBS.CANCEL('x')", "CALL bq.f()", "CALL x.h()", "CALL m.k()", "CREATE SCHEMA IF NOT EXISTS m OPTIONS (default_partition_expiration_days = 3)", "ALTER SCHEMA `p.m` SET OPTIONS (default_table_expiration_days = NULL)", "ALTER SCHEMA p.n SET OPTIONS (default_table_expiration_days = 3)",
+    "UNDROP SCHEMA p.m", "ALTER TABLE p.m.t SET OPTIONS (partition_expiration_days = NULL)"].map (fun t => ({ name := "x", texts := [t] : Writer }.keysUnread ["p.m.t"] ["p.m.t"]
+      (knownProcedures ["p.m.t"] ["p.m.t"] (["CREATE OR REPLACE PROCEDURE `p.m.f`(a INT64) BEGIN SELECT 1; END; CREATE PROCEDURE p.m.g() LANGUAGE PYTHON AS 'x'; CREATE PROCEDURE h() BEGIN SELECT 1; END",
+        "CREATE PROCEDURE p.m.k(v STRING) BEGIN EXECUTE IMMEDIATE v; END"].map fun s => { name := "y", texts := [s] }))).map fun x => (x.kind, x.tables)) =
+  [[], [(.text, [])], [], [(.text, [])], [(.text, [])], [(.text, [])], [(.text, ["p.m.t"])], [], [], [(.text, ["p.m.t"])], []]
+
+/-- 意味: `keys`（要素、テーブル、キーの組）に、`copies`（要素、作るテーブル、元のテーブルの組）が引き継ぐキーを加えたもの。`n` 回まで続けてたどる。 -/
+def handedOn (copies : List (String × String × String)) : (n : Nat) → List (String × String × GoogleSql.TableKey) → List (String × String × GoogleSql.TableKey)
+  | 0, keys => keys
+  | n + 1, keys =>
+    let next := (keys ++ copies.flatMap fun c => (keys.filter (·.2.1 == c.2.2)).map fun k => (c.1, c.2.1, k.2.2)).eraseDups
+    if next.length = keys.length then keys else handedOn copies n next
+
+/-- 意味: `writers` のどれかの文か、`nodes` のどれかの契約が宣言するキー。要素の名前、テーブル、キーの組。`LIKE`、`COPY`、`CLONE` が引き継ぐものも含む。`names` は、`KeyNames` のもの。 -/
+def declaredKeys (names : List String) (writers : List Writer) (nodes : List RawNode) : List (String × String × GoogleSql.TableKey) :=
+  let copies := (writers.flatMap fun w => (w.copies names).map (w.name, ·)).eraseDups
+  handedOn copies copies.length ((writers.flatMap fun w => (w.keysFound names).map (w.name, ·)) ++ nodes.flatMap fun n =>
+    (n.keys.flatMap (keysOfText n.name) ++ n.foreign.map fun k => (n.name, (⟨some "", k.columns, some (k.to, k.refers)⟩ : GoogleSql.TableKey))).map (n.name, ·)).eraseDups
+
+#guard ["CREATE TEMP TABLE u (a INT64); ALTER TABLE u ADD PRIMARY KEY (a) NOT ENFORCED; CREATE OR REPLACE TABLE p.m.t LIKE u", "CREATE SNAPSHOT TABLE IF NOT EXISTS p.m.t CLONE p.m.u; ALTER TABLE p.m.u ADD PRIMARY KEY (a) NOT ENFORCED"].map
+    (fun s => let w := { name := "x", texts := [s] : Writer }; (declaredKeys ["p.m.t", "p.m.u"] [w] []).contains ("x", "p.m.t", ⟨none, ["a"], none⟩) && w.keysUnread ["p.m.t", "p.m.u"] ["p.m.t", "p.m.u"] == []) = [true, true]
 
 /-- An incremental node can keep the table of the node it refers to, and what an operation does is not looked at here: the key is taken as still there then, and the rows are checked.
 
 意味: ノード `m` が、どの実行でも、自分のテーブルを作り直すこと。 -/
 def RawNode.remakes (m : RawNode) : Bool := m.kind == .table && m.external.isNone && m.sentFor.isNone
 
-/-- 意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）のうち、`n` の文が見うるテーブルのものと、そのうち、もう無い外部キーの指すテーブル（`RawNode.renewed`）を加えたもの。`nodes` は、プロジェクトのノード。 -/
-def RawNode.withKeys (keys : List (String × GoogleSql.TableKey)) (nodes : List RawNode) (n : RawNode) : RawNode :=
+/-- 意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、外部キーの指すテーブルのうち、もう無いキーのもの（`RawNode.renewed`）とノードが作るもの（`RawNode.refilled`）を加えたもの。
+`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`nodes` は、プロジェクトのノード。 -/
+def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (unread : List UnreadStatement) (keys : List (String × GoogleSql.TableKey)) (nodes : List RawNode) (n : RawNode) : RawNode :=
   { n with
-    known := keys
+    known := keys, keyedBy := byEntry, keysUnread := unread
+    refilled := (keys.filterMap fun k => k.2.refers.map (·.1)).eraseDups.filter fun p => n.declaredDeps.contains p && nodes.any (·.name == p)
     renewed := (keys.filterMap fun k => if k.1 == n.name then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
       n.declaredDeps.contains p && nodes.any fun m => m.name == p && m.remakes }
 
@@ -580,8 +917,8 @@ example :
     let create := "create table if not exists p.l.runs (a int64)"
     let insert := "insert into p.l.runs (a) values (1)"
     let node (n hook : String) : RawNode := { name := n, aliases := [], kind := .table, compiledSql := "", declaredDeps := [], runs := .always [[.main, .sql .after hook]] }
-    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false⟩, ⟨"p.m.b", [insert], false, false, false⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
-      (besideNodes [] [] [⟨"start", [create], false, true, false⟩, ⟨"p.m.b", [insert], false, false, false⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
+    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false, []⟩, ⟨"p.m.b", [insert], false, false, false, []⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
+      (besideNodes [] [] [⟨"start", [create], false, true, false, []⟩, ⟨"p.m.b", [insert], false, false, false, []⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
   decide +kernel
 
 /-- 意味: `besideNodes` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/

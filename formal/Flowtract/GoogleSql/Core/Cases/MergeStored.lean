@@ -11,7 +11,7 @@ import Flowtract.GoogleSql.Core.Merge.UniqueStored
 The three queries are those of the goals module of the fixture `Shop.IncrementalTest`, with shorter names of the tables, the type of `amount` (`t`) and the value a matched row
 gets in `customer_id` (`c`) left open. Shown is that the arguments the lemmas prove themselves (`rfl`, `decide`) go through for a FLOAT64 (`Merge.unique_key_stored`), for an
 ARRAY (`Merge.unique_key_arrays`), and for an UPDATE that leaves `customer_id` as it is (`Merge.unique_key_columns`, `Merge.unique_key_columns_stored`,
-`Merge.unique_key_columns_arrays`); and the INSERT of the same rows
+`Merge.unique_key_columns_arrays`); for a key of two columns (`two_columns`, `two_columns_float`); and the INSERT of the same rows
 (`Merge.append_stored`, `Merge.append_arrays`).
 -/
 
@@ -23,14 +23,15 @@ abbrev cols (t : SqlType) : List SqlType := [.int64, .int64, t, .bool, .timestam
 def oldQ : Rel := .window [] [] .rowNumber []
     (.scan "orders")
 
-def actsQ (t : SqlType) (c : Expr) : Rel := .project [(.col 5), (.col 13),
+/-- `on` is the ON condition; that of the statement above, unless another is given. -/
+def actsQ (t : SqlType) (c : Expr) (on : Expr := .call .eq [.col 0, .col 7]) : Rel := .project [(.col 5), (.col 13),
     (.ite (.call .eq [(.col 13), (.lit .int64 (some (.int (1))))]) (.col 7) (.ite (.call .eq [(.col 13), (.lit .int64 (some (.int (2))))]) (.col 7) (.lit .int64 none))),
     (.ite (.call .eq [(.col 13), (.lit .int64 (some (.int (1))))]) c (.ite (.call .eq [(.col 13), (.lit .int64 (some (.int (2))))]) (.col 8) (.lit .int64 none))),
     (.ite (.call .eq [(.col 13), (.lit .int64 (some (.int (1))))]) (.col 9) (.ite (.call .eq [(.col 13), (.lit .int64 (some (.int (2))))]) (.col 9) (.lit t none))),
     (.ite (.call .eq [(.col 13), (.lit .int64 (some (.int (1))))]) (.col 10) (.ite (.call .eq [(.col 13), (.lit .int64 (some (.int (2))))]) (.col 10) (.lit .bool none))),
     (.ite (.call .eq [(.col 13), (.lit .int64 (some (.int (1))))]) (.col 11) (.ite (.call .eq [(.col 13), (.lit .int64 (some (.int (2))))]) (.col 11) (.lit .timestamp none)))]
     (.project [(.col 0), (.col 1), (.col 2), (.col 3), (.col 4), (.col 5), (.col 6), (.col 7), (.col 8), (.col 9), (.col 10), (.col 11), (.col 12), (.ite (.col 6) (.ite (.col 12) (.ite (.lit .bool (some (.bool true))) (.lit .int64 (some (.int (1)))) (.lit .int64 (some (.int (0))))) (.lit .int64 (some (.int (0))))) (.ite (.lit .bool (some (.bool true))) (.lit .int64 (some (.int (2)))) (.lit .int64 (some (.int (0))))))]
-      (.join .full 7 6 (.call .eq [(.col 0), (.col 7)])
+      (.join .full 7 6 on
         (.project [(.col 0), (.col 1), (.col 2), (.col 3), (.col 4), (.col 5), (.lit .bool (some (.bool true)))]
           (.scan "orders@after#old"))
         (.project [(.col 0), (.col 1), (.col 2), (.col 3), (.col 4), (.lit .bool (some (.bool true)))]
@@ -68,8 +69,8 @@ def afterQ : Rel := .union
                 (.scan "orders@after#acts")))))))
 
 /-- The nodes of the MERGE. -/
-def merge (t : SqlType) (c : Expr) : Closure :=
-  [("orders@after#old", .table oldQ (cols t ++ [.int64])), ("orders@after#acts", .table (actsQ t c) (.int64 :: .int64 :: cols t)),
+def merge (t : SqlType) (c : Expr) (on : Expr := .call .eq [.col 0, .col 7]) : Closure :=
+  [("orders@after#old", .table oldQ (cols t ++ [.int64])), ("orders@after#acts", .table (actsQ t c on) (.int64 :: .int64 :: cols t)),
     ("orders@after", .table afterQ (cols t))]
 
 /-- What the SQL selects from an order. -/
@@ -179,6 +180,44 @@ theorem columns_array (hT : db "orders" = some old) (typed : ∀ a ∈ old, a.St
     | [_, _, _, _, _], [_, _, _, _, _], _, _ => exact (Row.write_cons_iff rfl).2 ((Row.write_cons_iff rfl).2 ((Row.write_cons_iff rfl).1 ((Row.write_cons_iff rfl).1 hw)))
   · exact Merge.each (n := 5) fun _ _ _ _ _ => Option.some_ne_none _
   · exact Merge.each (n := 5) fun _ _ _ _ _ => ⟨rfl, Merge.each (n := 5) fun _ _ _ _ _ => rfl⟩
+  · exact Merge.each (n := 5) fun _ _ _ _ _ => rfl
+
+/-- 意味: `ON S.order_id = T.order_id AND S.customer_id = T.customer_id`。`unique_key` に 2 つの列を書いた dbt のモデルの ON。 -/
+def onTwo : Expr := .conn false [.call .eq [.col 7, .col 0], .call .eq [.col 8, .col 1]]
+
+/-- 意味: 上の ON の前に、dbt が `require_partition_filter` のあるテーブルについて加える `T.updated_at IS NULL OR T.updated_at IS NOT NULL` を置いたもの。 -/
+def onFilter : Expr :=
+  .conn false [.conn true [.call .isNull [.col 4], .call .not [.call .isNull [.col 4]]], .call .eq [.col 7, .col 0], .call .eq [.col 8, .col 1]]
+
+/-- 題名: 2 つの列をキーとする MERGE は、キーの列の位置を一覧で渡せば、1 つの列のときと同じように進む -/
+theorem two_columns (hT : db "orders" = some old) (typed : ∀ a ∈ old, a.Typed (cols .int64)) (ko : KeyHolds [0, 1] old)
+    (hs : ∀ ch s, (∀ b ∈ (source.den (E.at "orders@after#acts") db ch s (Row.full [])).rows, b.length = 5) ∧
+      KeyHolds [0, 1] (source.den (E.at "orders@after#acts") db ch s (Row.full [])).rows) :
+    Closure.Steps E (fun db => ∃ t, db "orders@after" = some t ∧ KeyHolds [0, 1] t) D [] (merge .int64 (.col 8) onTwo) db := by
+  refine Merge.unique_key (SRC := source) rfl [0, 1] [0, 1] id (KeyHolds [0, 1]) (cols .int64) hT typed
+    (fun db' same ch s => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun _ => ?_⟩) (fun _ h => h) ?_ ?_
+    fun src t _ _ hS h => ⟨t, rfl, fun r hr => ?_, h.keyed ko.2⟩
+  · have e : source.den (E.at "orders@after#acts") db' ch s (Row.full []) = source.den (E.at "orders@after#acts") db ch s (Row.full []) := by
+      simp only [Rel.den, same "raw" (by decide), same "orders" (by decide)]
+    exact e ▸ hs ch s
+  · exact Merge.each (n := 5) fun _ _ _ _ _ => ⟨rfl, rfl, Merge.each (n := 5) fun _ _ _ _ _ _ => rfl⟩
+  · exact Merge.each (n := 5) fun _ _ _ _ _ => rfl
+  · rcases h.mem r hr with hr | ⟨_, hb, rfl⟩
+    · exact ko.1 r hr
+    · exact hS.1 _ hb
+
+/-- 題名: 2 つの列のキーで、FLOAT64 の列があり、dbt がパーティションの条件を加えていても、同じように進む -/
+theorem two_columns_float (hT : db "orders" = some old) (typed : ∀ a ∈ old, a.Stored (cols .float64))
+    (hs : ∀ ch s, (∀ b ∈ (source.den (E.at "orders@after#acts") db ch s (Row.full [])).rows, b.length = 5) ∧
+      KeyHolds [0, 1] (source.den (E.at "orders@after#acts") db ch s (Row.full [])).rows) :
+    Closure.StoredSteps E (fun db => ∃ src t, db "orders@after" = some t ∧ Merge.Upserted [0, 1] [0, 1] (Row.kept (cols .float64)) old src t) D []
+      (merge .float64 (.col 8) onFilter) db := by
+  refine Merge.unique_key_stored (SRC := source) rfl [0, 1] [0, 1] id (KeyHolds [0, 1]) (cols .float64) hT typed
+    (fun db' same ch s => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun _ => ?_⟩) (fun _ h => h) ?_ ?_ fun src t _ _ _ h => ⟨src, t, rfl, h⟩
+  · have e : source.den (E.at "orders@after#acts") db' ch s (Row.full []) = source.den (E.at "orders@after#acts") db ch s (Row.full []) := by
+      simp only [Rel.den, same "raw" (by decide), same "orders" (by decide)]
+    exact e ▸ hs ch s
+  · exact Merge.each (n := 5) fun _ _ _ _ _ => ⟨rfl, rfl, Merge.each (n := 5) fun _ _ _ _ _ _ => rfl⟩
   · exact Merge.each (n := 5) fun _ _ _ _ _ => rfl
 
 /-- 題名: FLOAT64 の列を持つテーブルへの INSERT -/
