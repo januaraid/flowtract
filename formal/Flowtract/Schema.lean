@@ -454,7 +454,9 @@ def reservedPrefixes : List String :=
 /-- 意味: BigQuery が予約している名前であること。英字の大文字と小文字は区別しない。
 
 例: `_PARTITIONTIME` と `_table_suffix`。`_id` はそうでない。 -/
-def reservedName (n : String) : Bool := reservedPrefixes.any fun p => p.toList.isPrefixOf (nameKey n)
+def reservedName (n : String) : Bool :=
+  let k := nameKey n
+  reservedPrefixes.any fun p => p.toList.isPrefixOf k
 
 /-- 意味: 宣言できる疑似列の名前と型。 -/
 def pseudoTypes : List (String × ColType) :=

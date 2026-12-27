@@ -578,7 +578,7 @@ TIMESTAMP の値は 1 つの瞬間であり、それが何日かは、時間帯�
 | SQL の書き方 | 時間帯 | 加わる前提 |
 |---|---|---|
 | `DATE(ts, 'Asia/Tokyo')`、`CURRENT_DATE('Asia/Tokyo')`、`TIMESTAMP '2026-01-01 00:00:00+09:00'` | 書いた時間帯 | 無し |
-| 同じスクリプトの前の方に `SET @@time_zone = 'Asia/Tokyo'` があり、文には書いていない | `SET` の時間帯 | 無し。ただし、`SET` より前に `@@time_zone` を読む文があれば、次の行の前提が加わる（`IF` や `WHILE` の中の `SET` も、読むものとして扱う） |
+| 同じスクリプトの前の方に `SET @@time_zone = 'Asia/Tokyo'` があり、文には書いていない | `SET` の時間帯 | 無し。ただし、`SET` より前に `@@time_zone` を読む文があれば、次の行の前提が加わる（`IF` などの条件の下の `SET @@time_zone` は断る） |
 | どちらも無い `DATE(ts)`、`CURRENT_DATE()`、`CAST(ts AS STRING)` | BigQuery の既定の UTC | プロジェクト、組織、ジョブが、別の既定を設定していないこと。対象がビューなら、ビューを読む側もそうであること |
 | DATETIME を文字列で書くか、文字列から変換する（`DATETIME '2026-01-01 09:00:00'`、`PARSE_DATETIME`） | 書いた日時のまま | プロジェクトと組織が、別の既定を設定していないこと。公式文書が、既定の設定に影響される書き方として挙げているため。前に `SET @@time_zone` があっても加わる |
 | 時間帯の要らない計算（TIMESTAMP の比較、`TIMESTAMP_ADD`、`TIMESTAMP_DIFF` など） | ― | 無し |
@@ -747,6 +747,20 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
 この種の反例（5.1 節の `.early`）は、実際の BigQuery で起こるとは限らない。
 形式仕様の例: `Flowtract/Examples/Counterexamples.lean` の `overflow_refutes` と `overflow_only_early`。
 
+**外側の行を読む副問い合わせは、外側の行ごとに計算されるとは限らない。** エンジンは、これを JOIN に直して、外側のどの行も求めない行まで先に計算することがある。
+一意なキーで 1 行を引く `(SELECT u.x FROM u WHERE u.id = t.id)` は、失敗の種を足さない（2 行以上が当たる行が無いことは、キーの一意性の前提から示す）。計算を含むときは、次の 2 つの形に注意する。
+
+- **副問い合わせの中の失敗。** `SELECT (SELECT DIV(1, s.y) FROM s WHERE s.k = a.k) FROM a` は、`y` が 0 の行の `k` が `a` に無くても、0 による割り算で失敗しうる。`SELECT (SELECT SUM(s.y) FROM s WHERE s.k = a.k) FROM a` も、
+  `a` に無い `k` の合計が桁あふれすれば失敗しうる。どちらも、BigQuery が実際に失敗することを観測した（有限回）。
+  直し方は 3 つ: 失敗しうる式そのものを守る（`DIV(1, NULLIF(s.y, 0))`、`IF(s.y <> 0, DIV(1, s.y), NULL)`、`SAFE_DIVIDE(1, s.y)`、`SUM(CAST(s.y AS NUMERIC))`、`SUM(IF(s.y BETWEEN 0 AND 1000, s.y, 0))`）か、
+  `s` の**すべての行**についての前提（`y` は 0 でない、など）を明示するか、上流の SQL から示す。
+  **副問い合わせの WHERE に `AND s.y <> 0` と足すだけでは足りない。** モデルは、WHERE が落とす行の上の失敗も許すからである。
+- **0 行のときの値。** `SELECT o.id FROM o WHERE DIV(10, (SELECT COUNT(*) FROM o AS p WHERE p.k = o.k)) > 0` の件数は、`k` が NULL でない行では必ず 1 以上なのに、モデルの上では 0 による割り算で失敗しうる。
+  副問い合わせの値を使う条件が、その値と同じ問い合わせか外側の問い合わせの WHERE にあると、相手の行を先に落とした後の値（COUNT なら 0、ほかは NULL）でも式が計算されうるとするからである
+  （`SELECT … FROM (SELECT DIV(o.x, (SELECT COUNT(*) …)) AS a FROM o) WHERE id > 0` も同じ）。これは BigQuery で観測したことではなく、公式の文書が除いていないので残してある。**この失敗は、入力についての前提では除けない。**
+  直し方: `NULLIF(…, 0)`、`GREATEST(1, …)`、`SAFE_DIVIDE` で値を守る。外側の WHERE を、件数を求める問い合わせの中に移す。`COUNT(*) OVER (PARTITION BY k)` か、`k` ごとに数えたテーブルとの JOIN で書く。
+  `IF((SELECT COUNT(*) …) > 0, DIV(x, (SELECT COUNT(*) …)), NULL)` は、2 つの副問い合わせの値がそろうとは限らないので、直しにならない。
+
 **正常実行の命題は、明示された前提のすべてを合わせたもののもとで述べる。** その証明には、それらの前提が同時に成り立ちうることの
 定理（`normalExecution.sat`）が要る。したがって、**互いに両立しない前提を、別々の命題に付けた要件体系は、検証が成立しない**（正常実行が証明済みにならない。1）。
 理由: 正常実行は要件体系の全体についての 1 つの命題で、命題ごとに別の前提のもとで述べると、どの入力について実行が成功するのかが定まらない。両立しない前提のもとでの
@@ -828,6 +842,9 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
   **例外: `TO_JSON_STRING` の `-0.0`。** `.written` が述べるのは、評価の順序だけである。`-0.0` を `0` と書くか `-0` と書くかは、モデルでは呼び出しごとに決まらず、`.written` の実行も、どちらの書き方も取りうる。
   BigQuery がその呼び出しをその書き方にするとは言えない（`IF(TO_JSON_STRING(x) = TO_JSON_STRING(x), 1, ERROR('differs'))` の失敗は `.written` で確認されうるが、BigQuery で試すと、2 つの書き方は同じだった）。
 - `.early`: 早い評価が許されることに依る。BigQuery で起こるとは限らない。ただし、MERGE でテーブルの 1 行にソースの複数の行が対応する失敗（`.manyRows`）は、モデルが副問い合わせの失敗として計算するので、書かれた順の実行で起こるものでも `.early` で書く。
+  報告は、この失敗を MERGE の失敗として示し、早い評価についての注意は付けない。示すのは、MERGE が書くテーブル、ON が比べる列の値、MERGE の前のテーブルの行、それに対応するソースの行である（JSON では `outcome` の `cause` の `merge`。エラーの `code` は `mergeSourceRows`）。
+  カーネルが確認するのは、その MERGE がこのように失敗しうることである。**行は、エンジンが何も選ばない実行について Flowtract がデータから計算したもので、カーネルは確認していない**（`confirmedByKernel` が `false`）。計算できなければ、行は示さない。
+  句の当てはまるソースの行が 2 行以上あり、どれかの句がテーブルの行を書くなら、示した行については、失敗は確かである（`certain` が `true`）。カーネルが確認するのは失敗しうることだけなので、画面は、このときも「このエラーになり得ます」と述べる。ソースにどの行があるかがエンジンの選び方によるとき（並びの決まりきらない `LIMIT` など）は、選び方が違えば、失敗しないこともある。句の当てはまる行が 1 行だけのときと、当てはまる句がどれも削除のときは、公式の文書からは決まらない（`false`）。
   書く値が列の制限に合わない失敗（NOT NULL の列への NULL、長さの上限を超える値）は、これに当たらない。`ERROR` の呼び出しの失敗として、エラーは `.argument`、評価は `.written` で書ける。INSERT が書かない列に NULL が入るときも、列を宣言して `CREATE TABLE … AS SELECT` で作るときも同じである。
   `NOT NULL` の列に `DEFAULT NULL` を書いた文では、行を書く前に、テーブルを作る文が失敗する。原因のノードは、その値を計算する途中の状態（`x@1` など）である。
   検査するのは文が書く行だけなので、示せるのは、書く行が制限に合わない実行だけである。`WHERE` などが落とす行の NULL では、この失敗は起こらない。報告のエラーの説明は、列に合わない値と、SQL に書かれた `ERROR` を分けて書く（`a value that does not fit the column it is written to …`、`an ERROR the SQL calls`）。
@@ -1034,15 +1051,31 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 **2. 更新の文を、行についての文に変える。** MERGE は、モデルでは 3 つのテーブル（`<テーブル>@after#old`、`<テーブル>@after#acts`、`<テーブル>@after`）になる。1 つずつは扱わず、次の補題で一度に進む。
 行の番号や副問い合わせは、残る証明に現れない。
 
+MERGE では、上から順に見て、最初に合うものを使う。
+
 | 更新の文 | 補題 | 後の内容 |
 |---|---|---|
-| キーで更新・追加する MERGE | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
 | 1 つの列のキーで更新・追加する MERGE（`unique_key` が文字列 1 つの dbt のモデルを含む）で、前からの行のキーについて何も仮定しないとき | `Merge.unique_key`。dbt の ON は NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）だが、ソースのキーが NULL でなければ、結果は変わらない | `Merge.Upserted`: どの行も、前からの行かソースの行。ソースの行はすべて在る。ソースにキーが無い前からの行は残る。前からの行でキーが重複しないなら、後でも重複しない |
 | 同じ MERGE で、更新が一部の列だけを書くとき（dbt の `merge_update_columns`、`merge_exclude_columns`） | `Merge.unique_key_columns`。`upd a b` が、前からの行 `a` に、ソースの行 `b` から一部の列を書いた行 | `Merge.Patched`: テーブルの行の、ちょうどすべて。`Patched.mem`（どの行も、残った行、更新した行、追加した行のどれか）と `Patched.keyed`（前からの行でキーが重複しないなら、後でも重複しない。UPDATE がキーを変えず、INSERT がソースのキーを書くことも要る） |
-| INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
-| ほかの MERGE | `Merge.steps` と、`Merge.Rules` の `insertOnly_rows`・`updateOnly_rows` | 補題の結論のとおり |
+| ほかの、式が失敗しない MERGE（複数の列のキーなど） | `Merge.steps` と、`Merge.Rules` の補題（`insertOnly_rows`、`updateOnly_rows` など） | 補題の結論のとおり |
+| 同じく、更新と追加の MERGE で、前からの行のキーも NULL でなく重複しないと前提で述べるとき | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
+| 列を読まない、失敗しうる式を含む MERGE（`DATE_SUB(CURRENT_DATE(), …)` を使う `updatePartitionFilter` や `incremental_predicates`） | `Merge.steps_fixed` | `Merge.steps` と同じ |
+| INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
+
+**列による形の違い。** 上の補題には、テーブルの列に応じた形がある。「制約」は、書く行について計画が検査する NOT NULL、長さ、精度である（dbt の強制する契約など）。
+
+| 補題 | 制約なし | 制約あり | FLOAT64 か配列の列 | 制約と、FLOAT64 か配列の列 |
+|---|---|---|---|---|
+| 1 つの列のキー | `Merge.unique_key` | `Merge.unique_key_checked` | `Merge.unique_key_stored`（配列なし）、`Merge.unique_key_arrays` | `Merge.unique_key_checked_arrays` |
+| 一部の列だけの更新 | `Merge.unique_key_columns` | `Merge.steps_checked` | `Merge.unique_key_columns_stored`（配列なし）、`Merge.unique_key_columns_arrays` | `Merge.steps_checked_stored` |
+| `Merge.replace`、`Merge.steps` など、式が失敗しない MERGE | 上の表のとおり | `Merge.steps_checked` | `Merge.steps_stored` | `Merge.steps_checked_stored` |
+| 列を読まない、失敗しうる式 | `Merge.steps_fixed` | `Merge.steps_fixed_checked` | `Merge.steps_fixed_stored` | `Merge.steps_fixed_checked_stored` |
+
+「制約あり」の形では、加えて、書く行がどれも制約に反しないことを示す。空のテーブルを作ってから検査した行を入れる作成は、`Closure.Steps.checked`（右の 2 列なら `Closure.StoredSteps.checked`）で 1 度に進む。
+検査のある INSERT と、条件の下にあるノードは、`Rel.checked_risks` と `Rel.checked_rows` で 1 つずつ進める。
+宣言されたキーの確認（`#keyed`）は、MERGE の後に来る。MERGE の補題の `next` の中で、`Closure.Steps.primaryKey` か `Closure.Steps.foreignKey` を使う（この章の初めの、キーを宣言するときの項）。
 
 ON FALSE の MERGE になるのは、パーティションを入れ替える `insert_overwrite` と、`unique_key` の無い dbt の増分更新（行を足すだけで、DELETE は無い）である。
 `insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。変数に一覧を入れる文は、Dataform なら `Rel.setTo_rows`、STRUCT から取り出す dbt なら `Rel.setToField_rows` で進む（`Flowtract.GoogleSql.Core.Merge.Variable`）。`copy_partitions` では、分割の値が NULL か 1000 年より前の行が無いことを確かめる ASSERT が、その前に加わる。この ASSERT は、条件の値のノードと、それを確かめるノードの 2 つになる。条件のノードは `Rel.askedNone_risks` と、中間テーブルにそのような行が無いことを使う `Rel.askedNone_rows`（値が TRUE になる）で、確かめるノードは `Rel.holds_risks` で進む（`Flowtract.GoogleSql.Core.Merge.Asserts`）。
@@ -1053,10 +1086,11 @@ BigQuery は NULL の要素を持つ配列を書き込めないので、一覧�
 FLOAT64 の列があるときは、上の `Merge.unique_key` の代わりに `Merge.unique_key_stored`、`Merge.append_step` の代わりに `Merge.append_stored`、ふつうのテーブルには `Closure.StoredSteps.floats` を使う。ほかの列の値が変わらないことは `Row.kept_get` で分かる。`Row.kept` の行が、テーブルに在りうる行（`Row.Stored`）であることは、`Row.Stored.of_write` と `Row.write_kept` で分かる。
 配列の列があるとき（配列か FLOAT64 を中に持つ STRUCT の列も同じ）は、`Merge.unique_key_arrays` と `Merge.append_arrays` を使う。NULL の要素を持つ配列は保存できないので、書く行が保存できることを、加えて示す。NULL の配列は、空の配列になる。書く行が保存できるかは、配列などの列だけで決まる（ほかの列は `Row.write_cons_iff` で飛ばせる）。更新が一部の列だけを書く MERGE には、同じように `Merge.unique_key_columns_stored`（FLOAT64）と `Merge.unique_key_columns_arrays`（配列）を使う。どの補題にも、生成される形の計画での例が、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeStored.lean` にある。
 残りの文がこれらの型の列に書かないなら、`Closure.Steps.stored` で `Closure.Steps` に変えれば、上の補題をそのまま使える（変数だけに配列が入る `insert_overwrite` など）。
-MERGE のほかの補題には、この形のものが無い。3 つのテーブルを `Closure.StoredSteps.table` で 1 つずつ進める。
+`Merge.steps_stored` などで書く行は、`Merge.Rules.storing` が述べる。
 
 これらの補題は、句や ON の条件に、失敗しうる式がある MERGE（`Shape.calm` が偽）には使えない。その式が列を読まないなら、`Merge.steps_fixed` を使う。Dataform の `updatePartitionFilter: "d >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)"` や、
-dbt の `incremental_predicates` がこの形である。残るのは、その式（`x.fixed` の 1 つずつ）が失敗しないことだけで、キーの比較など、ほかの部分が失敗しないことは、行の型から分かる。実行の時点についての前提は、目標の仮定にある。
+dbt の `incremental_predicates` がこの形である。失敗しうる式については、列を読まないもの（`x.fixed` の 1 つずつ）が失敗しないことを示せばよい。キーの比較など、MERGE の計算のほかの部分が失敗しないことは、行の型から分かる。実行の時点についての前提は、目標の仮定にある。
+そのほかに、`Merge.steps` と同じく、ソースが失敗しないこと、前からの 1 行に対応するソースの行が高々 1 つであること、残りのノードを示す。ソースも、ふつうは WHERE で同じ日付を読む。その条件が失敗しないことは、`exprsSafe_fixed` で示す。
 例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeFiltered.lean` にある。フィルターの外にある前からの行は、同じキーのソースの行と対応しない。そのソースの行は追加されるので、キーが重複しないことを言うには、「同じキーの行の日付は後から変わらない」のような、データについての前提が要る（例の `once`）。
 列を読む式が失敗しうる MERGE（`T.a / S.b` など）では、3 つのテーブルを `Closure.Steps.table` で 1 つずつ進める。
 増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub`（日付なら `.subDays`）で示す。

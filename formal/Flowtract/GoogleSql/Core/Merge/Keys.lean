@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Core.Paths
 /-!
 # Flowtract.GoogleSql.Core.Merge.Keys — a declared key as a check
 
-BigQuery does not check a declared key and may rely on it, so that Flowtract asks it of the rows after every statement that can break it (`Tree.Scope.keyChecks`). The check is a query
+BigQuery does not check a declared key and may rely on it, so that Flowtract asks it of the rows after the statements that add or change rows (`Tree.Scope.keyChecks`). The check is a query
 for the rows that break the key, asked with NOT EXISTS. Here is what an author shows to pass it (`KeyHolds` with `Closure.Steps.primaryKey`, `RefHolds` with `Closure.Steps.foreignKey`), and that GROUP BY makes its keys unique
 (`Rel.agg_nodup`).
 

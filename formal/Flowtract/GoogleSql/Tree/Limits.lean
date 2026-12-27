@@ -282,15 +282,15 @@ def Stage.dataLimits (D : Decls) (s : Stage) : List DataLimit := DataLimit.all.f
 
 /-- 意味: パイプラインの、データによる上限の種類と、それに当たるノードの名前。当たるノードの無い種類は入らない。 -/
 def DataLimit.nodes (D : Decls) (es : Stages) : List (DataLimit × List String) :=
-  (DataLimit.all.map fun k => (k, (es.filter fun n => (n.2.dataLimits D).contains k).map (·.1))).filter (!·.2.isEmpty)
+  (DataLimit.all.map fun k => (k, (es.filter fun n => n.2.anyScan D (·.anyCall k.met)).map (·.1))).filter (!·.2.isEmpty)
 
 /-- A node with such a call is never left out. -/
 theorem DataLimit.mem_nodes {D : Decls} {es : Stages} {n : String × Stage} (hn : n ∈ es) {k : DataLimit} (h : k ∈ n.2.dataLimits D) :
     ∃ ns, (k, ns) ∈ DataLimit.nodes D es := by
-  have hf : n.1 ∈ (es.filter fun n => (n.2.dataLimits D).contains k).map (·.1) :=
-    List.mem_map_of_mem (List.mem_filter.2 ⟨hn, List.contains_iff_mem.2 h⟩)
+  have hf : n.1 ∈ (es.filter fun n => n.2.anyScan D (·.anyCall k.met)).map (·.1) :=
+    List.mem_map_of_mem (List.mem_filter.2 ⟨hn, (List.mem_filter.1 h).2⟩)
   refine ⟨_, List.mem_filter.2 ⟨List.mem_map.2 ⟨k, by cases k <;> decide, rfl⟩, ?_⟩⟩
-  cases hc : (es.filter fun n => (n.2.dataLimits D).contains k).map (·.1) with
+  cases hc : (es.filter fun n => n.2.anyScan D (·.anyCall k.met)).map (·.1) with
   | nil => rw [hc] at hf; cases hf
   | cons => simp only; rfl
 

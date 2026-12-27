@@ -8,3 +8,14 @@ import ShopKeys.Dbt.Goals
 import ShopKeys.Dbt.Proofs
 import ShopKeys.DbtUngrouped.Goals
 import ShopKeys.DbtUngrouped.Proofs
+import ShopKeys.LastOrders
+import ShopKeys.Rows
+import ShopKeys.LastRows
+import ShopKeys.LastDataform.Goals
+import ShopKeys.LastDataform.Proofs
+import ShopKeys.LastDbt.Goals
+import ShopKeys.LastDbt.Proofs
+import ShopKeys.LastUngrouped.Goals
+import ShopKeys.LastUngrouped.Proofs
+import ShopKeys.LastUngroupedDbt.Goals
+import ShopKeys.LastUngroupedDbt.Proofs

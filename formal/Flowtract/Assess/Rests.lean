@@ -46,7 +46,8 @@ open Flowtract.GoogleSql.Tree (DataLimit)
 * `limits` — データによっては BigQuery の上限を超えて失敗する呼び出しの種類と、それを持つノード。
 * `laterRead` — 対象が、パイプラインのテーブルを読む論理ビューかマテリアライズドビューで、テーブルができた後に読むことを前提とするか（`Translate.readingTexts`）。
 * `states` — 実行の前の内容を持ち越すテーブル。在るなら期待する列を持つことが、目標の前提になる（`Translate.Delivered.states`）。
-* `statements` — 文について外で確かめることのあるノード（`Translate.Delivered.statementPremises`）。
+* `openInputs` — 絞り込みの要求を満たすと分からない形で、パイプラインの作らないテーブルを読むか変えるノード（`Tree.openInputNote`）。
+* `statements` — 文について、それ以外に外で確かめることのあるノード（`Translate.Delivered.statementPremises`）。
 * `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`）。
 * `datetime` — 文字列で書いた DATETIME が、オプション `default_time_zone` の影響を受けないことを前提とするか（`Tree.datetimePremise`）。`SET @@time_zone` の後でもありうる。
 * `keys` — 行が宣言されたキーを守ることを、正常実行の証明が示さなければならないノード（`Translate.Delivered.keyed`）。
@@ -61,6 +62,7 @@ structure Rests where
   limits : List (DataLimit × List String)
   laterRead : Bool
   states : List String
+  openInputs : List String
   statements : List String
   zone : Bool
   datetime : Bool
@@ -80,7 +82,8 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     limits := DataLimit.nodes (Translate.treeDecls [] cs) T.trees
     laterRead := Translate.readingTexts.any T.readingPremises.contains
     states := T.states.map (·.table)
-    statements := (T.statementPremises.map (·.1)).eraseDups
+    openInputs := ((T.statementPremises.filter fun p => GoogleSql.Tree.isOpenInput p.2).map (·.1)).eraseDups
+    statements := ((T.statementPremises.filter fun p => !GoogleSql.Tree.isOpenInput p.2).map (·.1)).eraseDups
     zone := T.readingPremises.contains GoogleSql.Tree.zonePremise
     datetime := T.readingPremises.contains GoogleSql.Tree.datetimePremise
     keys := T.keyed
@@ -97,6 +100,7 @@ def Rests.shown (r : Rests) : Rests :=
     unprotected := Adapter.shownNames r.unprotected
     limits := r.limits.map fun p => (p.1, Adapter.shownNames p.2)
     keys := Adapter.shownNames r.keys
+    openInputs := Adapter.shownNames r.openInputs
     statements := Adapter.shownNames r.statements }
 
 theorem Rests.mem_contracts {cs : List Translate.ContractDecl} {T : Translate.Delivered} {f : Callee} :
@@ -119,6 +123,7 @@ inductive Mark where
   | state
   | zone
   | datetime
+  | openInput
   | statements
   | keys
   | earlier
@@ -126,7 +131,7 @@ inductive Mark where
 
 namespace Mark
 
-def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .clock, .moment, .session, .unprotected, .limit .jsonText, .limit .jsonValue, .limit .pattern, .laterRead, .state, .zone, .datetime, .statements, .keys, .earlier]
+def all : List Mark := [.contract, .size .count, .size .rowNumber, .size .length, .clock, .moment, .session, .unprotected, .limit .jsonText, .limit .jsonValue, .limit .pattern, .laterRead, .state, .zone, .datetime, .openInput, .statements, .keys, .earlier]
 
 theorem mem_all (m : Mark) : m ∈ all := by
   cases m with
@@ -153,6 +158,7 @@ def name : Mark → String
   | .zone => "the default time zone is UTC"
   | .datetime => "a DATETIME written as text does not follow the option default_time_zone"
   | .keys => "the rows have to satisfy the declared keys"
+  | .openInput => "no input table demands a partition filter that is not recognised in the SQL"
   | .statements => "something to confirm outside about single statements"
 
 /-- 意味: 印の説明。どの診断にも同じ文を使う。 -/
@@ -180,8 +186,10 @@ def text : Mark → String
     "A statement of the closure writes a DATETIME as text. The documentation of the option default_time_zone of a project or an organization names such queries as affected and does not say how; nor does it say that SET @@time_zone ends the effect. The model takes the DATETIME as it is written. That the option is not set where the statements run, and where a view that is the table is read, or that it does not change these values, is confirmed outside Flowtract."
   | .keys =>
     "A statement or an enforced contract declares a primary key or a foreign key. BigQuery does not check it, but may rely on it and then return other rows. Therefore the proof of normal execution has to show that the rows which the pipeline writes satisfy the key; where that follows from the input only, state the assumption on the input. It is no obstacle to the conversion."
+  | .openInput =>
+    "A statement of the closure reads or changes a table the pipeline does not make, at a place where Flowtract does not recognise a condition on its partitioning column. BigQuery refuses such a statement if the table demands one (require_partition_filter), and the declaration of the table cannot say whether it does. That it does not, or that the condition is there, is confirmed outside Flowtract. flowtract translate lists the tables of each node (outsidePremises)."
   | .statements =>
-    "The conversion states something about single statements that is confirmed outside Flowtract, for example that a GRANT it passes over succeeds, or that a table that is there before the run has no stricter limits than the statements creating it write. flowtract translate lists the sentences (outsidePremises, kind statementSuccess)."
+    "The conversion states something else about single statements that is confirmed outside Flowtract, for example that a GRANT it passes over succeeds, or that a table that is there before the run has no stricter limits than the statements creating it write. flowtract translate lists the sentences (outsidePremises, kind statementSuccess)."
 
 end Mark
 
@@ -201,6 +209,7 @@ def Rests.marks (r : Rests) : List Mark :=
     | .zone => r.zone
     | .datetime => r.datetime
     | .keys => !r.keys.isEmpty
+    | .openInput => !r.openInputs.isEmpty
     | .statements => !r.statements.isEmpty
 
 theorem Rests.contract_marked {r : Rests} {f : Callee} (h : f ∈ r.contracts) : .contract ∈ r.marks :=
@@ -303,13 +312,22 @@ theorem Rests.state_marked {cs : List Translate.ContractDecl} {T : Translate.Del
   | nil => rw [hc] at hm; cases hm
   | cons => rfl
 
-theorem Rests.statements_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {x : String × String}
-    (h : x ∈ T.statementPremises) : .statements ∈ (Rests.of cs T).marks := by
-  refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
-  show (!((T.statementPremises.map (·.1)).eraseDups).isEmpty) = true
-  have hm : x.1 ∈ (T.statementPremises.map (·.1)).eraseDups := List.mem_eraseDups.2 (List.mem_map.2 ⟨x, h, rfl⟩)
-  cases hc : (T.statementPremises.map (·.1)).eraseDups with
+private theorem premises_nonempty {l : List (String × String)} {x : String × String} {p : String × String → Bool} (h : x ∈ l) (hp : p x = true) :
+    (!((l.filter p).map (·.1)).eraseDups.isEmpty) = true := by
+  have hm : x.1 ∈ ((l.filter p).map (·.1)).eraseDups := List.mem_eraseDups.2 (List.mem_map.2 ⟨x, List.mem_filter.2 ⟨h, hp⟩, rfl⟩)
+  cases hc : ((l.filter p).map (·.1)).eraseDups with
   | nil => rw [hc] at hm; cases hm
   | cons => rfl
+
+/-- 題名: 文について外で確かめることがあれば、診断はその印を付ける。入力テーブルが絞り込みを要求しないことには、別の印を付ける
+
+変数:
+* `cs`、`T` — プロジェクトの契約と、変換の結果
+* `x` — ノードの名前と、確かめることを述べた文 -/
+theorem Rests.statements_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered} {x : String × String}
+    (h : x ∈ T.statementPremises) : (if GoogleSql.Tree.isOpenInput x.2 then .openInput else .statements) ∈ (Rests.of cs T).marks := by
+  split
+  · rename_i ho; exact List.mem_filter.2 ⟨Mark.mem_all _, premises_nonempty h ho⟩
+  · rename_i ho; exact List.mem_filter.2 ⟨Mark.mem_all _, premises_nonempty (p := fun p => !GoogleSql.Tree.isOpenInput p.2) h (by simpa using ho)⟩
 
 end Flowtract.Assess

@@ -311,14 +311,17 @@ class Facts:
                     for m, rows in enumerate([a["input"]] + ([a["answer"]["rows"]] if a["answer"]["kind"] == "rows" else [])) if rows]
         if ct.get("days"):
             out.append(fact(at + ["仮定した実行日"], [[d["node"], d["day"]] for d in ct["days"]], "li", count=True))
-        out.append(fact(at, [["書かれた位置より早く評価する"]], '[data-role="early"]', count=True) if (ct.get("evaluation") or {}).get("reference") == "earlyEvaluation" else
+        # the failure of a MERGE claims the early evaluation in its data, but does not rest on one; its rows are shown instead
+        merge = (cause or {}).get("merge")
+        early = (ct.get("evaluation") or {}).get("reference") == "earlyEvaluation"
+        out.append(fact(at, [["書かれた位置より早く評価する"]], '[data-role="early"]', count=True) if early and not merge else
                    {"at": at + ['@[data-role="early"]|0'], "none": True})
         if end["kind"] == "success":
             out += [fact(at + ["出力データ"], [[end["table"]]], "div.meta > code"), *table("出力データ", 0, end["columns"], end["rows"]), {"at": at + ["実行時エラー"], "none": True}]
         else:
-            out.append(fact(at + ["実行時エラー"], [[ja.get(cause["error"]["text"], cause["error"]["text"]) if cause and cause.get("error") else "許される実行の 1 つが失敗し、その実行の結果は書かれません。" if end["kind"] == "failure" else ""]], "p", count=True))
+            out.append(fact(at + ["実行時エラー"], [[ja.get(cause["error"]["text"], cause["error"]["text"]) if cause and cause.get("error") else "許される実行の 1 つが失敗し、その実行に成功した結果はありません。失敗した文より前の文が書いたものは、残ることがあります（取り消されるトランザクションの中を除く）。" if end["kind"] == "failure" else ""]], "p", count=True))
         marked = cause and any(x["table"] == source and any([value(v) for v in r] == cells for r in x["rows"]) for x in ct["inputs"])
-        may = "このエラーになり得ます" if (ct.get("evaluation") or {}).get("reference") == "earlyEvaluation" or (ct.get("assumedAnswers") or {}).get("answers") or ct.get("days") else "このエラーになります"
+        may = "このエラーになり得ます" if early and not (merge and merge["certain"]) or (ct.get("assumedAnswers") or {}).get("answers") or ct.get("days") else "このエラーになります"
         assumed = cause and (cause.get("error") or {}).get("code") == "externalFailure"
         if assumed:
             # an answer the counterexample assumes is no confirmed cause
@@ -327,12 +330,17 @@ class Facts:
             out.append(fact(at + ["確認された原因"], [[("印（◀）の行から" if marked else "処理の途中の次の行から" if cells else "処理の途中で")] + ([cause["place"]["callText"]] + [o["text"] + " = " + value(o["value"]) for o in cause.get("operands") or [] if value(o["value"]) != o["text"]] if cause["place"].get("callText") else []) + [may]], "p") if cause else
                        fact(at + ["確認された違反"], [["この入力に対して", "条件を満たしません" if end["kind"] == "success" else "実行が失敗し得ます"]], "p", count=True))
         # an error in the order of the analyzed query: BigQuery may not compute the select list for what a condition drops
-        ordered = cause and not assumed and (ct.get("evaluation") or {}).get("reference") != "earlyEvaluation"
+        ordered = cause and not assumed and not early
         out.append(fact(at + ["確認された原因"], [["HAVING、QUALIFY、LIMIT などが除く行やグループ", "エラーにならないことがあります"]], '[data-role="order"]', count=True) if ordered else
                    {"at": at + ['@[data-role="order"]|0'], "none": True})
-        if cause:
+        if merge:
+            out.append(fact(at + ["確認された原因"], [["ソースの複数の行が対応します。"]], '[data-role="merge"]', count=True))
+            if merge["row"] is not None:
+                out += [f for n, rows in enumerate([[merge["row"]], merge["sourceRows"]]) for f in table("確認された原因", n, merge["columns"] if n == 0 else merge["sourceColumns"], rows)]
+        elif cause:
             place = at + ["契約が許す失敗" if assumed else "確認された原因", "@table.cx|0"]
             out.append(fact(place, [["1"] + cells], "tr:has(td)", count=True, eq=True) if cells else {"at": place, "none": True})
+        if cause:
             if cause.get("namesText"):
                 out.append(fact(at + ["値と処理の詳細"], [[ja.get(cause["namesText"], cause["namesText"])]]))
         held = [x if isinstance(x, str) else x["name"] for x in (c.get("premisesThatHold") or {}).get("statedAssumptions") or []]
