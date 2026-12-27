@@ -1,17 +1,52 @@
 import Flowtract.GoogleSql.Core.Merge.Variable
 
 /-!
-# Flowtract.GoogleSql.Core.Merge.UniqueKey — MERGE on one key, whatever the keys of the table are
+# Flowtract.GoogleSql.Core.Merge.UniqueKey — MERGE on a key, whatever the keys of the table are
 
 `Merge.upsert` asks for a table whose keys are there and unique. Normal execution does not need that, and a requirement about single rows
 does not either. `Merge.unique_key` asks for the types of the table only and hands over what holds in any case (`Merge.Upserted`), with what the
 unique keys add as implications.
+
+The key is one column (`0`) or a list of columns (`[0, 2]`): `KeyCols`.
 
 It also takes the ON that is written for a dbt model whose `unique_key` is a string: `(flowtract_nulls_match AND both keys are NULL) OR the keys
 are equal`. Where the keys of the source are not NULL, the first part is never TRUE, so the variable decides nothing.
 -/
 
 namespace Flowtract.GoogleSql.Core
+
+/-- 意味: キーの列の指定。1 つの列なら位置（例: `0`）、複数の列なら位置の一覧（例: `[0, 2]`）を書く。
+
+* `cols` — 列の位置の一覧。
+* `key` — 行 `r` のキーの値。1 つの列なら `r[i]?`、一覧なら、その並び。
+* `Here` — 行のキーの列のどれにも値があり、NULL でないこと。
+* `Unique` — テーブルのどの行も `Here` で、キーが重複しないこと。1 つの列なら `KeyedAt`、一覧なら `KeyHolds`。 -/
+class KeyCols (ι : Type) (κ : outParam Type) where
+  cols : ι → List Nat
+  key : ι → Row → κ
+  Here : ι → Row → Prop
+  Unique : ι → Table → Prop
+  key_eq {i j : ι} {r s : Row} : key i r = key j s ↔ (cols i).map (r[·]?) = (cols j).map (s[·]?)
+  here_iff {i : ι} {r : Row} : Here i r ↔ ∀ c ∈ cols i, ∃ v, r[c]? = some v ∧ v.plain = true
+  unique_iff {i : ι} {t : Table} : Unique i t ↔ (∀ r ∈ t, Here i r) ∧ (t.map (key i)).Nodup
+
+@[reducible] instance KeyCols.one : KeyCols Nat (Option Value) where
+  cols i := [i]
+  key i r := r[i]?
+  Here i r := ∃ v, r[i]? = some v ∧ v.plain = true
+  Unique := KeyedAt
+  key_eq := by simp
+  here_iff := by simp
+  unique_iff := .rfl
+
+@[reducible] instance KeyCols.many : KeyCols (List Nat) (List (Option Value)) where
+  cols is := is
+  key is r := is.map (r[·]?)
+  Here is r := ∀ c ∈ is, ∃ v, r[c]? = some v ∧ v.plain = true
+  Unique := KeyHolds
+  key_eq := .rfl
+  here_iff := .rfl
+  unique_iff := .rfl
 
 /-- 意味: NULL でないどの値も `Value.plain` である型。`=` が TRUE になることと、同じ値であることが一致する。 -/
 def SqlType.plain : SqlType → Bool
@@ -68,15 +103,35 @@ def isEq (a b : Nat) : Expr → Bool
   | .call .eq [.col c, .col d] => (c == a && d == b) || (c == b && d == a)
   | _ => false
 
-/-- 意味: ON の条件が、テーブルの列 `i` とソースの列 `j` の等しさであるか、それと「ソースの列 `j` が NULL であることを条件の 1 つとする AND」
-とを OR で結んだものであること。後のほうは、`unique_key` を文字列で書いた dbt のモデルの形で、NULL どうしのキーを等しいとみなすかどうかを表す。 -/
-def Shape.onUnique (x : Shape) (i j : Nat) : Bool :=
-  isEq i (x.n + 2 + j) x.on ||
-    match x.on with
-    | .conn true [.conn false ps, e] => isEq i (x.n + 2 + j) e && ps.any fun p => match p with
-      | .call .isNull [.col c] => c == x.n + 2 + j
+/-- 意味: 式が、組の列 `a` と `b` の等しさであるか、それと「列 `b` が NULL であることを条件の 1 つとする AND」とを OR で結んだものであること。
+後のほうは、`unique_key` を文字列で書いた dbt のモデルの形で、NULL どうしのキーを等しいとみなすかどうかを表す。 -/
+def joins (a b : Nat) (e : Expr) : Bool :=
+  isEq a b e ||
+    match e with
+    | .conn true [.conn false ps, e] => isEq a b e && ps.any fun p => match p with
+      | .call .isNull [.col c] => c == b
       | _ => false
     | _ => false
+
+/-- 意味: 式が、テーブルの列（位置が `n` より前）についての `c IS NULL OR c IS NOT NULL` であること。いつも TRUE である。`require_partition_filter` のある表で、dbt が ON に加える。 -/
+def idle (n : Nat) : Expr → Bool
+  | .conn true [.call .isNull [.col c], .call .not [.call .isNull [.col d]]] => c == d && decide (c < n)
+  | _ => false
+
+/-- 意味: AND で結ばれた条件の一覧。AND でなければ、その式だけ。 -/
+def parts : Expr → List Expr
+  | .conn false ps => ps
+  | e => [e]
+
+/-- 意味: ON の条件が、キーのどの列についても、テーブルの列 `i` とソースの列 `j` が等しいこと（`joins`）を AND で結んだものであること。いつも TRUE の条件
+（`idle`）が加わっていてもよい。順は問わない。 -/
+def Shape.onUnique {ι κ : Type} [KeyCols ι κ] (x : Shape) (i j : ι) : Bool :=
+  let ks := (KeyCols.cols i).zip (KeyCols.cols j)
+  (KeyCols.cols i).length == (KeyCols.cols j).length && ks.all (fun k => (parts x.on).any (joins k.1 (x.n + 2 + k.2))) &&
+    (parts x.on).all fun p => idle x.n p || ks.any fun k => joins k.1 (x.n + 2 + k.2) p
+
+/-- 意味: キーの列がどれも、`=` が TRUE になることと同じ値であることが一致する型（`SqlType.plain`）を持つこと。 -/
+def plainKey {ι κ : Type} [KeyCols ι κ] (ts : List SqlType) (i : ι) : Bool := (KeyCols.cols i).all fun c => (ts[c]?).any SqlType.plain
 
 private theorem isEq_iff {env : Env} {out : Cells} {e : Expr} {i j : Nat} (h : isEq i j e = true) {r : Row} {u v : Value} (hi : r[i]? = some u)
     (hj : r[j]? = some v) (hu : u = none ∨ u.plain = true) (hv : v.plain = true) :
@@ -95,57 +150,181 @@ private theorem isEq_iff {env : Env} {out : Cells} {e : Expr} {i j : Nat} (h : i
       · simp [Value.isTrue]
   · cases h
 
-/-- **Which rows belong together**, where the key of the source is not NULL: those with the same key. -/
-theorem on_unique {x : Shape} {env : Env} {vs : Row} {i j : Nat} (hx : x.onUnique i j = true) {a b : Row} (ha : a.length = x.n)
-    (ka : ∃ v, a[i]? = some v ∧ (v = none ∨ v.plain = true)) (kb : ∃ v, b[j]? = some v ∧ v.plain = true) :
-    (x.rules env vs).on a b = true ↔ a[i]? = b[j]? := by
-  obtain ⟨u, hu, pu⟩ := ka
-  obtain ⟨v, hv, pv⟩ := kb
-  have h1 : (pair a b)[i]? = some u := by rw [pair_left (List.getElem?_eq_some_iff.1 hu).1, hu]
-  have h2 : (pair a b)[x.n + 2 + j]? = some v := by rw [← ha, pair_right (List.getElem?_eq_some_iff.1 hv).1, hv]
-  rw [hu, hv, Option.some.injEq]
-  show (x.on.eval env [] (pair a b).full).val.isTrue = true ↔ _
-  unfold Shape.onUnique at hx
-  rcases Bool.or_eq_true _ _ ▸ hx with hx | hx
-  · exact (isEq_iff hx h1 h2 pu pv).1
-  · split at hx
-    · rename_i ps e he
-      rw [Bool.and_eq_true] at hx
-      obtain ⟨p, hp, hn⟩ := List.any_eq_true.1 hx.2
-      have hs := isEq_iff (env := env) (out := []) hx.1 h1 h2 pu pv
-      have hf : p.eval env [] (pair a b).full = .pure (some (.bool false)) := by
+/-- An AND or OR whose value is TRUE has been evaluated. -/
+theorem conn_ok {b : Bool} {ds : List EDen} (h : (EDen.conn b ds).val.isTrue = true) : (EDen.conn b ds).ok = true := by
+  unfold EDen.conn at h ⊢
+  dsimp only at h ⊢
+  split at h <;> rename_i h1
+  · simp [h1]
+  split at h <;> rename_i h2
+  · simp [Value.isTrue] at h
+  split at h <;> rename_i h3
+  · simp [Value.isTrue] at h
+  split at h <;> rename_i h4
+  · simp [h1, h2, h3, h4]
+  · simp [Value.isTrue] at h
+
+/-- An AND is TRUE exactly when every operand is. -/
+theorem and_true {ds : List EDen} : (EDen.conn false ds).val.isTrue = true ↔ ∀ d ∈ ds, d.is (some (.bool true)) = true := by
+  constructor
+  · intro h
+    unfold EDen.conn at h
+    dsimp only at h
+    split at h
+    · simp [Value.isTrue] at h
+    split at h
+    · simp [Value.isTrue] at h
+    split at h
+    · simp [Value.isTrue] at h
+    split at h <;> rename_i h4
+    · exact List.all_eq_true.1 h4
+    · simp [Value.isTrue] at h
+  · intro h
+    have val : ∀ d ∈ ds, d.ok = true ∧ d.val = some (.bool true) := fun d hd => by simpa [EDen.is] using h d hd
+    have h1 : ds.any (·.is (some (.bool false))) = false := List.any_eq_false.2 fun d hd => by simp [EDen.is, val d hd]
+    have h2 : ds.any (fun d => !d.ok && d.errs.isEmpty) = false := List.any_eq_false.2 fun d hd => by simp [val d hd]
+    have h3 : ds.any (·.is none) = false := List.any_eq_false.2 fun d hd => by simp [EDen.is, val d hd]
+    have h4 : ds.all (·.is (some (.bool !false))) = true := List.all_eq_true.2 h
+    unfold EDen.conn
+    dsimp only; rw [h1, h2, h3, h4]; rfl
+
+theorem is_true {d : EDen} (h : d.val.isTrue = true → d.ok = true) : d.is (some (.bool true)) = true ↔ d.val.isTrue = true := by
+  obtain ⟨v, ok, errs⟩ := d
+  rcases v with _ | v
+  · simp [EDen.is, Value.isTrue]
+  · cases v <;> simp [EDen.is, Value.isTrue] at h ⊢
+    rename_i b; cases b <;> simp_all
+
+/-- One column of the key, where that of the source is not NULL. -/
+theorem joins_iff {env : Env} {e : Expr} {i j : Nat} (h : joins i j e = true) {r : Row} {u v : Value} (hi : r[i]? = some u) (hj : r[j]? = some v)
+    (hu : u = none ∨ u.plain = true) (hv : v.plain = true) : (e.eval env [] r.full).is (some (.bool true)) = true ↔ u = v := by
+  unfold joins at h
+  rcases Bool.or_eq_true _ _ ▸ h with h | h
+  · have := isEq_iff (env := env) (out := []) h hi hj hu hv
+    exact (is_true this.2).trans this.1
+  · split at h
+    · rename_i ps e
+      rw [Bool.and_eq_true] at h
+      obtain ⟨p, hp, hn⟩ := List.any_eq_true.1 h.2
+      have hs := isEq_iff (env := env) (out := []) h.1 hi hj hu hv
+      have hf : p.eval env [] r.full = .pure (some (.bool false)) := by
         split at hn
         · obtain rfl := beq_iff_eq.1 hn
           rcases v with _ | d
-          · simp [Value.plain] at pv
-          · simp [Expr.eval, Expr.evalList, cellAt_full h2, EDen.pure, EDen.call, EDen.ofRes, Fn.app]
+          · simp [Value.plain] at hv
+          · simp [Expr.eval, Expr.evalList, cellAt_full hj, EDen.pure, EDen.call, EDen.ofRes, Fn.app]
         · cases hn
-      rw [he, or_false_left hp hf hs.2]
-      exact hs.1
-    · cases hx
+      refine (is_true fun ht => ?_).trans (or_false_left hp hf hs.2 ▸ hs.1)
+      rw [Expr.eval] at ht ⊢; exact conn_ok ht
+    · cases h
+
+theorem idle_true {env : Env} {e : Expr} {n : Nat} (h : idle n e = true) {r : Row} (hr : n ≤ r.length) : (e.eval env [] r.full).is (some (.bool true)) = true := by
+  unfold idle at h
+  split at h
+  · rename_i c d
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+    obtain ⟨rfl, h⟩ := h
+    have hc : r[c]? = some r[c] := List.getElem?_eq_getElem (by omega)
+    generalize r[c] = v at hc
+    cases v <;> simp [Expr.eval, Expr.evalList, cellAt_full hc, EDen.pure, EDen.call, EDen.ofRes, Fn.app, EDen.conn, EDen.is, Value.isBoolish, strict1]
+  · cases h
+
+theorem joins_ok {env : Env} {e : Expr} {i j : Nat} (h : joins i j e = true) {c : Cells} (ht : (e.eval env [] c).val.isTrue = true) : (e.eval env [] c).ok = true := by
+  cases e with
+  | conn b ds => simp only [Expr.eval] at ht ⊢; exact conn_ok ht
+  | call f as =>
+    simp only [Expr.eval, EDen.call, EDen.ofRes] at ht ⊢
+    split at ht <;> rename_i all
+    · split at ht
+      · simp only [all, ↓reduceIte]
+      · simp [Value.isTrue] at ht
+    · simp [Value.isTrue] at ht
+  | _ => simp [joins, isEq] at h
+
+theorem parts_true {env : Env} {e : Expr} {r : Row} (h : ∀ p ∈ parts e, (p.eval env [] r.full).val.isTrue = true → (p.eval env [] r.full).ok = true) :
+    (e.eval env [] r.full).val.isTrue = true ↔ ∀ p ∈ parts e, (p.eval env [] r.full).is (some (.bool true)) = true := by
+  revert h
+  unfold parts
+  split
+  · intro _; rw [Expr.eval, and_true, Expr.evalList_eq]; simp
+  · intro h; simp only [List.mem_singleton, forall_eq] at h ⊢; exact (is_true h).symm
+
+/-- **Which rows belong together**, where the key of the source is not NULL: those with the same key. -/
+theorem on_unique {ι κ : Type} [KeyCols ι κ] {x : Shape} {env : Env} {vs : Row} {i j : ι} {ts : List SqlType} (hx : x.onUnique i j = true) (plain : plainKey ts i = true)
+    {a b : Row} (ha : a.length = x.n) (ta : a.Typed ts) (kb : KeyCols.Here j b) : (x.rules env vs).on a b = true ↔ KeyCols.key i a = KeyCols.key j b := by
+  rw [KeyCols.key_eq]
+  replace kb := KeyCols.here_iff.1 kb
+  unfold Shape.onUnique at hx
+  unfold plainKey at plain
+  generalize KeyCols.cols i = is at hx plain ⊢
+  generalize KeyCols.cols j = js at hx kb ⊢
+  simp only [Bool.and_eq_true, beq_iff_eq] at hx
+  obtain ⟨⟨len, all⟩, only⟩ := hx
+  have col : ∀ k ∈ is.zip js, ∀ p, joins k.1 (x.n + 2 + k.2) p = true → ((p.eval env [] (pair a b).full).is (some (.bool true)) = true ↔ a[k.1]? = b[k.2]?) := by
+    intro k hk p hp
+    obtain ⟨t, ht, pt⟩ : ∃ t, ts[k.1]? = some t ∧ t.plain = true := by
+      have := List.all_eq_true.1 plain k.1 (List.of_mem_zip hk).1
+      cases e : ts[k.1]? with
+      | none => simp [e] at this
+      | some t => exact ⟨t, rfl, by simpa [e] using this⟩
+    obtain ⟨u, hu, tu⟩ := ta.get ht
+    obtain ⟨v, hv, pv⟩ := kb k.2 (List.of_mem_zip hk).2
+    have h1 : (pair a b)[k.1]? = some u := by rw [pair_left (List.getElem?_eq_some_iff.1 hu).1, hu]
+    have h2 : (pair a b)[x.n + 2 + k.2]? = some v := by rw [← ha, pair_right (List.getElem?_eq_some_iff.1 hv).1, hv]
+    rw [hu, hv, Option.some.injEq]
+    exact joins_iff hp h1 h2 (Value.plain_of_type pt tu) pv
+  have on := parts_true (env := env) (e := x.on) (r := pair a b) fun p hp => by
+    rcases Bool.or_eq_true _ _ ▸ List.all_eq_true.1 only p hp with hi | hi
+    · have := idle_true (env := env) hi (r := pair a b) (by simp [pair]; omega)
+      simp only [EDen.is, Bool.and_eq_true] at this; exact fun _ => this.1
+    · obtain ⟨k, -, hj⟩ := List.any_eq_true.1 hi
+      exact joins_ok hj
+  show (x.on.eval env [] (pair a b).full).val.isTrue = true ↔ _
+  rw [on]
+  have same : is.map (a[·]?) = js.map (b[·]?) ↔ ∀ k ∈ is.zip js, a[k.1]? = b[k.2]? := by
+    clear col on only all kb plain
+    induction is generalizing js with
+    | nil => cases js <;> simp_all
+    | cons i is ih =>
+      cases js with
+      | nil => simp at len
+      | cons j js => simp only [List.map_cons, List.cons.injEq, List.zip_cons_cons, List.forall_mem_cons, ih js (by simpa using len)]
+  rw [same]
+  constructor
+  · intro h k hk
+    obtain ⟨p, hp, hj⟩ := List.any_eq_true.1 (List.all_eq_true.1 all k hk)
+    exact (col k hk p hj).1 (h p hp)
+  · intro h p hp
+    rcases Bool.or_eq_true _ _ ▸ List.all_eq_true.1 only p hp with hi | hi
+    · exact idle_true hi (by simp [pair]; omega)
+    · obtain ⟨k, hk, hj⟩ := List.any_eq_true.1 hi
+      exact (col k hk p hj).2 (h k hk)
+
+section
+variable {ι κ : Type} [KeyCols ι κ] [DecidableEq κ]
 
 /-- 意味: キーで対応づける、更新と追加の MERGE の後のテーブル `t` について、テーブルの前からのキーが何であっても言えること。`old` は前からの行、
-`src` はソースの行、`i` と `j` はテーブルとソースのキーの列の位置、`sel` はソースの行から書く行を作る関数。
+`src` はソースの行、`i` と `j` はテーブルとソースのキーの列の位置（1 つの列なら位置、複数の列なら位置の一覧）、`sel` はソースの行から書く行を作る関数。
 
 * `mem` — どの行も、前から在った行であるか、ソースの行から書いた行である。
 * `here` — ソースの行から書いた行は、どれも在る。
 * `stays` — ソースに同じキーの行が無い、前からの行は、残る。
 * `keyed` — 前からの行でキーが重複しないなら、できるテーブルでも重複しない。NULL のキーは、NULL という 1 つの値として数える。
 * `rows` — 前からの行でキーが重複しないなら、できるテーブルは、ソースに同じキーの行が無い前からの行と、ソースから書いた行の、ちょうどすべてからなる。 -/
-structure Upserted (i j : Nat) (sel : Row → Row) (old src t : Table) : Prop where
+structure Upserted (i j : ι) (sel : Row → Row) (old src t : Table) : Prop where
   mem : ∀ r ∈ t, r ∈ old ∨ ∃ b ∈ src, r = sel b
   here : ∀ b ∈ src, sel b ∈ t
-  stays : ∀ a ∈ old, (∀ b ∈ src, a[i]? ≠ b[j]?) → a ∈ t
-  keyed : (old.map (·[i]?)).Nodup → (t.map (·[i]?)).Nodup
-  rows : (old.map (·[i]?)).Nodup → t.Perm ((old.filter fun a => !src.any fun b => decide (a[i]? = b[j]?)) ++ src.map sel)
+  stays : ∀ a ∈ old, (∀ b ∈ src, KeyCols.key i a ≠ KeyCols.key j b) → a ∈ t
+  keyed : (old.map (KeyCols.key i)).Nodup → (t.map (KeyCols.key i)).Nodup
+  rows : (old.map (KeyCols.key i)).Nodup → t.Perm ((old.filter fun a => !src.any fun b => decide (KeyCols.key i a = KeyCols.key j b)) ++ src.map sel)
 
-theorem Rules.upserted {M : Rules} {i j : Nat} {sel : Row → Row} {old src t : Table} (hon : ∀ a ∈ old, ∀ b ∈ src, M.on a b = true ↔ a[i]? = b[j]?)
-    (hs : (src.map (·[j]?)).Nodup) (both : ∀ a ∈ old, ∀ b ∈ src, a[i]? = b[j]? → M.both a b = (1, sel b)) (free : ∀ a ∈ old, (M.target a).1 = 0)
-    (new : ∀ b ∈ src, M.source b = (2, sel b)) (key : ∀ b ∈ src, (sel b)[i]? = b[j]?) (w0 : M.writes 0 = false) (w1 : M.writes 1 = true)
+theorem Rules.upserted {M : Rules} {i j : ι} {sel : Row → Row} {old src t : Table} (hon : ∀ a ∈ old, ∀ b ∈ src, M.on a b = true ↔ KeyCols.key i a = KeyCols.key j b)
+    (hs : (src.map (KeyCols.key j)).Nodup) (both : ∀ a ∈ old, ∀ b ∈ src, KeyCols.key i a = KeyCols.key j b → M.both a b = (1, sel b)) (free : ∀ a ∈ old, (M.target a).1 = 0)
+    (new : ∀ b ∈ src, M.source b = (2, sel b)) (key : ∀ b ∈ src, KeyCols.key i (sel b) = KeyCols.key j b) (w0 : M.writes 0 = false) (w1 : M.writes 1 = true)
     (w2 : M.writes 2 = true) (ht : t.Perm (M.result old src)) : Upserted i j sel old src t := by
-  have one := Rules.one_of_key (M := M) (old := old) (k := (·[i]?)) (k' := (·[j]?)) hs fun a ha b hb h => (hon a ha b hb).1 h
+  have one := Rules.one_of_key (M := M) (old := old) (k := (KeyCols.key i)) (k' := (KeyCols.key j)) hs fun a ha b hb h => (hon a ha b hb).1 h
   have born : ∀ b ∈ src, M.born b = [sel b] := fun b hb => by simp [Rules.born, Rules.written, new b hb, w2]
-  have fate : ∀ a ∈ old, (M.fate src a = [a] ∧ ∀ b ∈ src, a[i]? ≠ b[j]?) ∨ ∃ b ∈ src, a[i]? = b[j]? ∧ M.fate src a = [sel b] := fun a ha => by
+  have fate : ∀ a ∈ old, (M.fate src a = [a] ∧ ∀ b ∈ src, KeyCols.key i a ≠ KeyCols.key j b) ∨ ∃ b ∈ src, KeyCols.key i a = KeyCols.key j b ∧ M.fate src a = [sel b] := fun a ha => by
     match e : src.filter (M.on a), one a ha with
     | [], _ =>
       exact .inl ⟨fate_free e (free a ha) w0, fun b hb h => by
@@ -155,7 +334,7 @@ theorem Rules.upserted {M : Rules} {i j : Nat} {sel : Row → Row} {old src t : 
       have h := (hon a ha b h1).1 h2
       exact .inr ⟨b, h1, h, by rw [fate_one e (by rw [both a ha b h1 h]; exact Int.one_ne_zero) (by rw [both a ha b h1 h]; exact w1), both a ha b h1 h]⟩
     | _ :: _ :: _, h => exact absurd h (by simp)
-  have same : (old.filter fun a => !src.any (M.on a)) = old.filter fun a => !src.any fun b => decide (a[i]? = b[j]?) := by
+  have same : (old.filter fun a => !src.any (M.on a)) = old.filter fun a => !src.any fun b => decide (KeyCols.key i a = KeyCols.key j b) := by
     refine List.filter_congr fun a ha => congrArg _ ?_
     rw [Bool.eq_iff_iff, List.any_eq_true, List.any_eq_true]
     exact exists_congr fun b => and_congr_right fun hb => by rw [hon a ha b hb, decide_eq_true_eq]
@@ -173,7 +352,7 @@ theorem Rules.upserted {M : Rules} {i j : Nat} {sel : Row → Row} {old src t : 
     | true => exact List.mem_append_right _ (List.mem_flatMap.2 ⟨b, List.mem_filter.2 ⟨hb, e⟩, by rw [born b hb]; exact List.mem_singleton.2 rfl⟩)
     | false =>
       obtain ⟨a, ha, h⟩ := List.all_eq_false.1 e
-      have h : a[i]? = b[j]? := (hon a ha b hb).1 (by simpa using h)
+      have h : KeyCols.key i a = KeyCols.key j b := (hon a ha b hb).1 (by simpa using h)
       refine List.mem_append_left _ (List.mem_flatMap.2 ⟨a, ha, ?_⟩)
       rcases fate a ha with ⟨-, no⟩ | ⟨b', hb', h', e⟩
       · exact absurd h (no b hb)
@@ -182,27 +361,29 @@ theorem Rules.upserted {M : Rules} {i j : Nat} {sel : Row → Row} {old src t : 
     rcases fate a ha with ⟨e, -⟩ | ⟨b, hb, h', -⟩
     · rw [e]; exact List.mem_singleton.2 rfl
     · exact absurd h' (h b hb)
-  · refine (ht.map _).nodup_iff.2 (Rules.result_keyed (k' := (·[j]?)) ho hs (fun a ha => ?_) (fun b hb => ?_) fun a ha b hb h => .inl ((hon a ha b hb).2 h))
+  · refine (ht.map _).nodup_iff.2 (Rules.result_keyed (k' := (KeyCols.key j)) ho hs (fun a ha => ?_) (fun b hb => ?_) fun a ha b hb h => .inl ((hon a ha b hb).2 h))
     · rcases fate a ha with ⟨e, -⟩ | ⟨b, hb, h, e⟩ <;> rw [e]
       · exact .refl _
       · simp [key b hb, h]
     · simp [born b hb, key b hb]
   · rw [← same]
     exact ht.trans (Rules.upsert_rows (fun a ha b hb h => both a ha b hb ((hon a ha b hb).1 h)) free new w0 w1 w2 one
-      (Rules.once_of_key (k := (·[i]?)) (k' := (·[j]?)) ho fun a ha b hb h => (hon a ha b hb).1 h))
+      (Rules.once_of_key (k := (KeyCols.key i)) (k' := (KeyCols.key j)) ho fun a ha b hb h => (hon a ha b hb).1 h))
 
-/-- 題名: 1 つの列のキーで対応づける、更新と追加の MERGE は、ソースのキーが NULL でなく重複しなければ、テーブルの前からのキーが何であっても失敗しない
+/-- 題名: キーで対応づける、更新と追加の MERGE は、ソースのキーが NULL でなく重複しなければ、テーブルの前からのキーが何であっても失敗しない
 
-**MERGE on one key, UPDATE and INSERT, without a premise about the rows before.** Dataform と、dbt の `unique_key` の MERGE のどちらにも使える。`unique_key` を
+**MERGE on a key, UPDATE and INSERT, without a premise about the rows before.** Dataform と、dbt の `unique_key` の MERGE のどちらにも使える。キーは、1 つの列でも
+複数の列でもよい（`i`、`j`）。`unique_key` を
 文字列で書いた dbt のモデルの ON は `(flowtract_nulls_match AND 両方のキーが NULL) OR キーが等しい` となるが、ソースのキーが NULL でないので、変数
 `flowtract_nulls_match` の値は結果を変えない。
 
-述べていないこと: キーが複数の列からなる MERGE、ON に別の条件のある MERGE、キーが `SqlType.plain` でない型（FLOAT64 など）の MERGE。これらには
+述べていないこと: ON に別の条件のある MERGE、キーが `SqlType.plain` でない型（FLOAT64 など）の MERGE。これらには
 `Merge.steps` を使う。
 
 変数:
 * `_hx` — 生成された計画から、MERGE の条件と書く値（`x`）と、ソースの問い合わせ（`SRC`）を読んだ結果。具体的な計画では `rfl`
-* `i`、`j` — キーの列の位置。`i` はテーブル、`j` はソースの列。例: 0 と 0
+* `i`、`j` — キーの列の位置。`i` はテーブル、`j` はソースの列。1 つの列なら `0` と `0` のように、複数の列なら `[0, 1]` と `[0, 1]` のように、対応する順に一覧で書く。
+  キーを述べる `KeyCols` の式は、1 つの列なら `KeyedAt j src` と `a[i]?`、一覧なら `KeyHolds j src` と `i.map (a[·]?)` と同じである
 * `sel` — ソースの行から、テーブルに書く行を作る関数。例: 3 列のテーブルで、ソースの末尾に変数があるなら `(·.take 3)`
 * `S` — ソースの行について示すこと
 * `hT` — テーブルに在る行。テーブルの名前 `T` は、`(T := "p.mart.t")` と文字列で渡す
@@ -212,19 +393,19 @@ theorem Rules.upserted {M : Rules} {i j : Nat} {sel : Row → Row} {old src t : 
 * `next` — 残りのノードについて示すこと。`t` は MERGE の後のテーブルの行で、`Merge.Upserted` が成り立つ -/
 theorem unique_key {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
     {rest : Closure} {db : Database} {T O A N : String} {old : Table} {x : Shape} {SRC : Rel}
-    (_hx : Shape.read ((views.plan q₂).push []) ((views.plan q₃).push []) = (x, SRC)) (i j : Nat) (sel : Row → Row) (S : Table → Prop)
+    (_hx : Shape.read ((views.plan q₂).push []) ((views.plan q₃).push []) = (x, SRC)) (i j : ι) (sel : Row → Row) (S : Table → Prop)
     (ts : List SqlType) (hT : db T = some old) (typed : ∀ a ∈ old, a.Typed ts)
     (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s, SRC.Risks (D.set O c₁) (E.at A) db' ch s (Row.full []) ∧
       ((SRC.den (E.at A) db' ch s (Row.full [])).errs = [] →
         (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) db' ch s (Row.full [])).rows))
-    (ks : ∀ src, S src → KeyedAt j src)
-    (cells : ∀ b : Row, b.length = x.m → (x.rules (E.at A).env).source b = (2, sel b) ∧ (sel b)[i]? = b[j]? ∧
-      ∀ a : Row, a.length = x.n → a[i]? = b[j]? → (x.rules (E.at A).env).both a b = (1, sel b))
+    (ks : ∀ src, S src → KeyCols.Unique j src)
+    (cells : ∀ b : Row, b.length = x.m → (x.rules (E.at A).env).source b = (2, sel b) ∧ KeyCols.key i (sel b) = KeyCols.key j b ∧
+      ∀ a : Row, a.length = x.n → KeyCols.key i a = KeyCols.key j b → (x.rules (E.at A).env).both a b = (1, sel b))
     (free : ∀ a : Row, a.length = x.n → ((x.rules (E.at A).env).target a).1 = 0)
     (next : ∀ src t t₁ t₂, S src → Upserted i j sel old src t →
       Closure.Steps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N t))
     (ok : (x.formed && x.calm && x.onUnique i j && x.vars.isEmpty && x.ws.contains 1 && x.ws.contains 2 && ts.length == x.n &&
-      (ts[i]?).any SqlType.plain) = true := by decide)
+      plainKey ts i) = true := by decide)
     (hAO : O ≠ A := by decide)
     (h₁ : (views.plan q₁).push [] = oldPlan T := by rfl)
     (h₂ : (views.plan q₂).push [] = x.actsPlan O SRC := by rfl)
@@ -236,19 +417,15 @@ theorem unique_key {E : RunWorld} {inv : Database → Prop} {D : Decls} {views :
     simp only [Shape.formed, Bool.and_eq_true] at ok1
     simpa using ok1.1.1.1.1.2
   have wid : ∀ a ∈ old, a.length = x.n := fun a ha => (typed a ha).length.trans hn
-  obtain ⟨k, hk, hp⟩ : ∃ k, ts[i]? = some k ∧ k.plain = true := by
-    cases hk : ts[i]? with
-    | none => simp [hk] at hp
-    | some k => exact ⟨k, rfl, by simpa [hk] using hp⟩
-  have hon : ∀ src, S src → ∀ a ∈ old, ∀ b ∈ src, (x.rules (E.at A).env).on a b = true ↔ a[i]? = b[j]? := fun src hS a ha b hb =>
-    on_unique ok3 (wid a ha) (let ⟨v, hv, ht⟩ := (typed a ha).get hk; ⟨v, hv, Value.plain_of_type hp ht⟩) ((ks src hS).1 b hb)
+  have hon : ∀ src, S src → ∀ a ∈ old, ∀ b ∈ src, (x.rules (E.at A).env).on a b = true ↔ KeyCols.key i a = KeyCols.key j b := fun src hS a ha b hb =>
+    on_unique ok3 hp (wid a ha) (typed a ha) ((KeyCols.unique_iff.1 (ks src hS)).1 b hb)
   refine steps x SRC [] (fun src => (∀ b ∈ src, b.length = x.m) ∧ S src) hT wid (fun _ _ => by simp [List.isEmpty_iff.1 ok4])
     (fun db' h ch s => ⟨(hsrc db' h ch s).1, fun he => ⟨((hsrc db' h ch s).2 he).1, (hsrc db' h ch s).2 he⟩⟩)
-    (fun src hS a ha => .inl (Rules.one_of_key (k := (·[i]?)) (k' := (·[j]?)) (ks src hS.2).2
+    (fun src hS a ha => .inl (Rules.one_of_key (k := (KeyCols.key i)) (k' := (KeyCols.key j)) (KeyCols.unique_iff.1 (ks src hS.2)).2
       (fun a ha b hb h => (hon src hS.2 a ha b hb).1 h) a ha))
     (fun src t t₁ t₂ hS ht => ?_) (by simp [ok1, ok2]) hAO h₁ h₂ h₃
   obtain ⟨hl, hS⟩ := hS
-  exact next src t t₁ t₂ hS (Rules.upserted (hon src hS) (ks src hS).2 (fun a ha b hb h => (cells b (hl b hb)).2.2 a (wid a ha) h)
+  exact next src t t₁ t₂ hS (Rules.upserted (hon src hS) (KeyCols.unique_iff.1 (ks src hS)).2 (fun a ha b hb h => (cells b (hl b hb)).2.2 a (wid a ha) h)
     (fun a ha => free a (wid a ha)) (fun b hb => (cells b (hl b hb)).1) (fun b hb => (cells b (hl b hb)).2.1) w0 w1 w2 ht)
 
 /-! ## An UPDATE that sets some of the columns -/
@@ -259,18 +436,18 @@ theorem unique_key {E : RunWorld} {inv : Database → Prop} {D : Decls} {views :
 * ソースに同じキーの行 `b` が在る、前からの行 `a` は、`upd a b` になる。
 * ソースに同じキーの行が無い、前からの行は、そのまま残る。
 * 前からの行に同じキーの行が無い、ソースの行 `b` からは、`sel b` が加わる。 -/
-def Patched (i j : Nat) (upd : Row → Row → Row) (sel : Row → Row) (old src t : Table) : Prop :=
-  t.Perm ((old.map fun a => ((src.find? fun b => decide (a[i]? = b[j]?)).map (upd a)).getD a) ++
-    (src.filter fun b => old.all fun a => !decide (a[i]? = b[j]?)).map sel)
+def Patched (i j : ι) (upd : Row → Row → Row) (sel : Row → Row) (old src t : Table) : Prop :=
+  t.Perm ((old.map fun a => ((src.find? fun b => decide (KeyCols.key i a = KeyCols.key j b)).map (upd a)).getD a) ++
+    (src.filter fun b => old.all fun a => !decide (KeyCols.key i a = KeyCols.key j b)).map sel)
 
 /-- 題名: 一部の列を更新する MERGE の後のどの行も、残った行、更新した行、追加した行のどれかである -/
-theorem Patched.mem {i j : Nat} {upd : Row → Row → Row} {sel : Row → Row} {old src t : Table} (h : Patched i j upd sel old src t) :
-    ∀ r ∈ t, (r ∈ old ∧ ∀ b ∈ src, r[i]? ≠ b[j]?) ∨ (∃ a ∈ old, ∃ b ∈ src, a[i]? = b[j]? ∧ r = upd a b) ∨
-      ∃ b ∈ src, (∀ a ∈ old, a[i]? ≠ b[j]?) ∧ r = sel b := by
+theorem Patched.mem {i j : ι} {upd : Row → Row → Row} {sel : Row → Row} {old src t : Table} (h : Patched i j upd sel old src t) :
+    ∀ r ∈ t, (r ∈ old ∧ ∀ b ∈ src, KeyCols.key i r ≠ KeyCols.key j b) ∨ (∃ a ∈ old, ∃ b ∈ src, KeyCols.key i a = KeyCols.key j b ∧ r = upd a b) ∨
+      ∃ b ∈ src, (∀ a ∈ old, KeyCols.key i a ≠ KeyCols.key j b) ∧ r = sel b := by
   intro r hr
   rcases List.mem_append.1 (h.mem_iff.1 hr) with hr | hr
   · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hr
-    cases e : src.find? fun b => decide (a[i]? = b[j]?) with
+    cases e : src.find? fun b => decide (KeyCols.key i a = KeyCols.key j b) with
     | none => exact .inl ⟨ha, fun b hb => by simpa using List.find?_eq_none.1 e b hb⟩
     | some b => exact .inr (.inl ⟨a, ha, b, List.mem_of_find?_eq_some e, by simpa using List.find?_some e, rfl⟩)
   · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hr
@@ -278,18 +455,18 @@ theorem Patched.mem {i j : Nat} {upd : Row → Row → Row} {sel : Row → Row} 
     exact .inr (.inr ⟨b, hb, fun a ha => by simpa using List.all_eq_true.1 no a ha, rfl⟩)
 
 /-- 題名: 一部の列を更新する MERGE は、前からの行でキーが重複しないなら、キーを重複させない -/
-theorem Patched.keyed {i j : Nat} {upd : Row → Row → Row} {sel : Row → Row} {old src t : Table} (h : Patched i j upd sel old src t)
-    (hu : ∀ a ∈ old, ∀ b ∈ src, a[i]? = b[j]? → (upd a b)[i]? = a[i]?) (hs : ∀ b ∈ src, (sel b)[i]? = b[j]?)
-    (ks : (src.map (·[j]?)).Nodup) (ko : (old.map (·[i]?)).Nodup) : (t.map (·[i]?)).Nodup := by
-  have e₁ : (old.map fun a => ((src.find? fun b => decide (a[i]? = b[j]?)).map (upd a)).getD a).map (·[i]?) = old.map (·[i]?) := by
+theorem Patched.keyed {i j : ι} {upd : Row → Row → Row} {sel : Row → Row} {old src t : Table} (h : Patched i j upd sel old src t)
+    (hu : ∀ a ∈ old, ∀ b ∈ src, KeyCols.key i a = KeyCols.key j b → KeyCols.key i (upd a b) = KeyCols.key i a) (hs : ∀ b ∈ src, KeyCols.key i (sel b) = KeyCols.key j b)
+    (ks : (src.map (KeyCols.key j)).Nodup) (ko : (old.map (KeyCols.key i)).Nodup) : (t.map (KeyCols.key i)).Nodup := by
+  have e₁ : (old.map fun a => ((src.find? fun b => decide (KeyCols.key i a = KeyCols.key j b)).map (upd a)).getD a).map (KeyCols.key i) = old.map (KeyCols.key i) := by
     rw [List.map_map]
     refine List.map_congr_left fun a ha => ?_
-    show (((src.find? fun b => decide (a[i]? = b[j]?)).map (upd a)).getD a)[i]? = a[i]?
-    cases e : src.find? fun b => decide (a[i]? = b[j]?) with
+    show KeyCols.key i (((src.find? fun b => decide (KeyCols.key i a = KeyCols.key j b)).map (upd a)).getD a) = KeyCols.key i a
+    cases e : src.find? fun b => decide (KeyCols.key i a = KeyCols.key j b) with
     | none => rfl
     | some b => exact hu a ha b (List.mem_of_find?_eq_some e) (by simpa using List.find?_some e)
-  have e₂ : ((src.filter fun b => old.all fun a => !decide (a[i]? = b[j]?)).map sel).map (·[i]?) =
-      (src.filter fun b => old.all fun a => !decide (a[i]? = b[j]?)).map (·[j]?) := by
+  have e₂ : ((src.filter fun b => old.all fun a => !decide (KeyCols.key i a = KeyCols.key j b)).map sel).map (KeyCols.key i) =
+      (src.filter fun b => old.all fun a => !decide (KeyCols.key i a = KeyCols.key j b)).map (KeyCols.key j) := by
     rw [List.map_map]
     exact List.map_congr_left fun b hb => hs b (List.mem_filter.1 hb).1
   refine (h.map _).nodup_iff.2 ?_
@@ -305,13 +482,13 @@ private theorem flatMap_single {f : Row → List Row} {g : Row → Row} : ∀ {l
   | a :: l, h => by
     rw [List.flatMap_cons, h a List.mem_cons_self, flatMap_single fun x hx => h x (List.mem_cons_of_mem _ hx)]; rfl
 
-/-- What the rules of a MERGE on one key make of the rows, where the UPDATE writes `upd a b` and the INSERT `sel b`. -/
-theorem Rules.patched {M : Rules} {i j : Nat} {upd : Row → Row → Row} {sel : Row → Row} {old src t : Table}
-    (hon : ∀ a ∈ old, ∀ b ∈ src, M.on a b = true ↔ a[i]? = b[j]?) (hs : (src.map (·[j]?)).Nodup)
+/-- What the rules of a MERGE on a key make of the rows, where the UPDATE writes `upd a b` and the INSERT `sel b`. -/
+theorem Rules.patched {M : Rules} {i j : ι} {upd : Row → Row → Row} {sel : Row → Row} {old src t : Table}
+    (hon : ∀ a ∈ old, ∀ b ∈ src, M.on a b = true ↔ KeyCols.key i a = KeyCols.key j b) (hs : (src.map (KeyCols.key j)).Nodup)
     (both : ∀ a ∈ old, ∀ b ∈ src, M.both a b = (1, upd a b)) (free : ∀ a ∈ old, (M.target a).1 = 0) (new : ∀ b ∈ src, M.source b = (2, sel b))
     (w0 : M.writes 0 = false) (w1 : M.writes 1 = true) (w2 : M.writes 2 = true) (ht : t.Perm (M.result old src)) : Patched i j upd sel old src t := by
-  have one := Rules.one_of_key (M := M) (old := old) (k := (·[i]?)) (k' := (·[j]?)) hs fun a ha b hb h => (hon a ha b hb).1 h
-  have same : ∀ a ∈ old, src.filter (M.on a) = src.filter fun b => decide (a[i]? = b[j]?) := fun a ha =>
+  have one := Rules.one_of_key (M := M) (old := old) (k := (KeyCols.key i)) (k' := (KeyCols.key j)) hs fun a ha b hb h => (hon a ha b hb).1 h
+  have same : ∀ a ∈ old, src.filter (M.on a) = src.filter fun b => decide (KeyCols.key i a = KeyCols.key j b) := fun a ha =>
     List.filter_congr fun b hb => by rw [Bool.eq_iff_iff, hon a ha b hb, decide_eq_true_eq]
   refine ht.trans (.of_eq ?_)
   unfold Rules.result
@@ -325,14 +502,14 @@ theorem Rules.patched {M : Rules} {i j : Nat} {upd : Row → Row → Row} {sel :
       have h2 := both a ha b (List.mem_filter.1 (e ▸ List.mem_singleton.2 rfl : b ∈ src.filter (M.on a))).1
       rw [Rules.fate_one e (by rw [h2]; exact Int.one_ne_zero) (by rw [h2]; exact w1), h2]; rfl
     | _ :: _ :: _, h => exact absurd h (by simp)
-  · have e : M.unmatched old src = src.filter fun b => old.all fun a => !decide (a[i]? = b[j]?) := by
+  · have e : M.unmatched old src = src.filter fun b => old.all fun a => !decide (KeyCols.key i a = KeyCols.key j b) := by
       refine List.filter_congr fun b hb => ?_
       rw [Bool.eq_iff_iff, List.all_eq_true, List.all_eq_true]
       exact forall₂_congr fun a ha => by rw [Bool.not_eq_true', Bool.not_eq_true', Bool.eq_false_iff, Bool.eq_false_iff, Ne, Ne, hon a ha b hb, decide_eq_true_eq]
     rw [e]
     exact flatMap_single fun b hb => by simp [Rules.born, Rules.written, new b (List.mem_filter.1 hb).1, w2]
 
-/-- 題名: 一部の列だけを更新する、1 つの列のキーの MERGE も、ソースのキーが NULL でなく重複しなければ失敗しない
+/-- 題名: 一部の列だけを更新する、キーで対応づける MERGE も、ソースのキーが NULL でなく重複しなければ失敗しない
 
 **`Merge.unique_key` for an UPDATE that leaves columns as they are**: dbt with `merge_update_columns` or `merge_exclude_columns`. The row that is written over a row
 `a` of the table is `upd a b`; `Merge.Patched` says exactly which rows the table then has, `Patched.mem` and `Patched.keyed` what is asked most.
@@ -346,19 +523,19 @@ lemma itself does not ask for it.
 * `next` — `t` は MERGE の後のテーブルの行で、`Merge.Patched` が成り立つ -/
 theorem unique_key_columns {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
     {rest : Closure} {db : Database} {T O A N : String} {old : Table} {x : Shape} {SRC : Rel}
-    (_hx : Shape.read ((views.plan q₂).push []) ((views.plan q₃).push []) = (x, SRC)) (i j : Nat) (upd : Row → Row → Row) (sel : Row → Row)
+    (_hx : Shape.read ((views.plan q₂).push []) ((views.plan q₃).push []) = (x, SRC)) (i j : ι) (upd : Row → Row → Row) (sel : Row → Row)
     (S : Table → Prop) (ts : List SqlType) (hT : db T = some old) (typed : ∀ a ∈ old, a.Typed ts)
     (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s, SRC.Risks (D.set O c₁) (E.at A) db' ch s (Row.full []) ∧
       ((SRC.den (E.at A) db' ch s (Row.full [])).errs = [] →
         (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) db' ch s (Row.full [])).rows))
-    (ks : ∀ src, S src → KeyedAt j src)
+    (ks : ∀ src, S src → KeyCols.Unique j src)
     (cells : ∀ b : Row, b.length = x.m → (x.rules (E.at A).env).source b = (2, sel b) ∧
       ∀ a : Row, a.length = x.n → (x.rules (E.at A).env).both a b = (1, upd a b))
     (free : ∀ a : Row, a.length = x.n → ((x.rules (E.at A).env).target a).1 = 0)
     (next : ∀ src t t₁ t₂, S src → Patched i j upd sel old src t →
       Closure.Steps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N t))
     (ok : (x.formed && x.calm && x.onUnique i j && x.vars.isEmpty && x.ws.contains 1 && x.ws.contains 2 && ts.length == x.n &&
-      (ts[i]?).any SqlType.plain) = true := by decide)
+      plainKey ts i) = true := by decide)
     (hAO : O ≠ A := by decide)
     (h₁ : (views.plan q₁).push [] = oldPlan T := by rfl)
     (h₂ : (views.plan q₂).push [] = x.actsPlan O SRC := by rfl)
@@ -370,21 +547,19 @@ theorem unique_key_columns {E : RunWorld} {inv : Database → Prop} {D : Decls} 
     simp only [Shape.formed, Bool.and_eq_true] at ok1
     simpa using ok1.1.1.1.1.2
   have wid : ∀ a ∈ old, a.length = x.n := fun a ha => (typed a ha).length.trans hn
-  obtain ⟨k, hk, hp⟩ : ∃ k, ts[i]? = some k ∧ k.plain = true := by
-    cases hk : ts[i]? with
-    | none => simp [hk] at hp
-    | some k => exact ⟨k, rfl, by simpa [hk] using hp⟩
-  have hon : ∀ src, S src → ∀ a ∈ old, ∀ b ∈ src, (x.rules (E.at A).env).on a b = true ↔ a[i]? = b[j]? := fun src hS a ha b hb =>
-    on_unique ok3 (wid a ha) (let ⟨v, hv, ht⟩ := (typed a ha).get hk; ⟨v, hv, Value.plain_of_type hp ht⟩) ((ks src hS).1 b hb)
-  have one := fun src (hS : S src) => Rules.one_of_key (M := x.rules (E.at A).env) (old := old) (k := (·[i]?)) (k' := (·[j]?)) (ks src hS).2
+  have hon : ∀ src, S src → ∀ a ∈ old, ∀ b ∈ src, (x.rules (E.at A).env).on a b = true ↔ KeyCols.key i a = KeyCols.key j b := fun src hS a ha b hb =>
+    on_unique ok3 hp (wid a ha) (typed a ha) ((KeyCols.unique_iff.1 (ks src hS)).1 b hb)
+  have one := fun src (hS : S src) => Rules.one_of_key (M := x.rules (E.at A).env) (old := old) (k := (KeyCols.key i)) (k' := (KeyCols.key j)) (KeyCols.unique_iff.1 (ks src hS)).2
     fun a ha b hb h => (hon src hS a ha b hb).1 h
   refine steps x SRC [] (fun src => (∀ b ∈ src, b.length = x.m) ∧ S src) hT wid (fun _ _ => by simp [List.isEmpty_iff.1 ok4])
     (fun db' h ch s => ⟨(hsrc db' h ch s).1, fun he => ⟨((hsrc db' h ch s).2 he).1, (hsrc db' h ch s).2 he⟩⟩)
     (fun src hS a ha => .inl (one src hS.2 a ha))
     (fun src t t₁ t₂ hS ht => ?_) (by simp [ok1, ok2]) hAO h₁ h₂ h₃
   obtain ⟨hl, hS⟩ := hS
-  exact next src t t₁ t₂ hS (Rules.patched (hon src hS) (ks src hS).2 (fun a ha b hb => (cells b (hl b hb)).2 a (wid a ha)) (fun a ha => free a (wid a ha))
+  exact next src t t₁ t₂ hS (Rules.patched (hon src hS) (KeyCols.unique_iff.1 (ks src hS)).2 (fun a ha b hb => (cells b (hl b hb)).2 a (wid a ha)) (fun a ha => free a (wid a ha))
     (fun b hb => (cells b (hl b hb)).1) w0 w1 w2 ht)
+
+end
 
 end Merge
 

@@ -15,10 +15,6 @@ for the rows that break the key, asked with NOT EXISTS. Here is what an author s
 
 namespace Flowtract.GoogleSql.Core
 
-/-- 意味: テーブル `t` の列 `ks` が、主キーになること。どの行でも値があって NULL でなく、並びとして重ならない。 -/
-def KeyHolds (ks : List Nat) (t : Table) : Prop :=
-  (∀ r ∈ t, ∀ k ∈ ks, ∃ v, r[k]? = some v ∧ v.plain = true) ∧ (t.map fun r => ks.map (r[·]?)).Nodup
-
 /-- 意味: テーブル `t` の列 `ks` が、テーブル `p` の列 `ps` を指す外部キーになること。`ks` の値がどれも NULL でないどの行にも、`p` の列 `ps` に同じ値を持つ行がある。 -/
 def RefHolds (ks ps : List Nat) (t p : Table) : Prop :=
   (∀ r ∈ t, ∀ k ∈ ks, ∃ v, r[k]? = some v ∧ (v = none ∨ v.plain = true)) ∧

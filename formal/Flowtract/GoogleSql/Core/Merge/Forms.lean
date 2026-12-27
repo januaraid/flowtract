@@ -38,6 +38,10 @@ theorem equal?_plain {u v : Value} (hu : u.plain = true) (hv : v.plain = true) :
 /-- 意味: どの行の列 `i` にも、比べられる値があり、同じ値の行が 2 つ無いこと。 -/
 def KeyedAt (i : Nat) (t : Table) : Prop := (∀ r ∈ t, ∃ v, r[i]? = some v ∧ v.plain = true) ∧ (t.map (·[i]?)).Nodup
 
+/-- 意味: テーブル `t` の列 `ks` が、主キーになること。どの行でも値があって NULL でなく、並びとして重ならない。 -/
+def KeyHolds (ks : List Nat) (t : Table) : Prop :=
+  (∀ r ∈ t, ∀ k ∈ ks, ∃ v, r[k]? = some v ∧ v.plain = true) ∧ (t.map fun r => ks.map (r[·]?)).Nodup
+
 theorem KeyedAt.perm {i : Nat} {t t' : Table} (h : KeyedAt i t) (p : t'.Perm t) : KeyedAt i t' :=
   ⟨fun r hr => h.1 r (p.mem_iff.1 hr), (p.map _).nodup_iff.2 h.2⟩
 

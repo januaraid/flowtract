@@ -5,7 +5,7 @@ import Flowtract.GoogleSql.Core.Nodes
 # Flowtract.GoogleSql.Core.Merge.StepsStored — `Merge.steps` for tables whose rows storing changes
 
 Storing a FLOAT64 changes -0.0 to 0.0, storing a NULL array makes it empty, and an array with a NULL element cannot be stored. `Merge.steps_stored` and
-`Merge.steps_fixed_stored` are `Merge.steps` and `Merge.steps_fixed` for a table with such a column; the lemmas on one key (`Merge.unique_key_arrays`, …) rest on the first.
+`Merge.steps_fixed_stored` are `Merge.steps` and `Merge.steps_fixed` for a table with such a column; the lemmas on a key (`Merge.unique_key_arrays`, …) rest on the first.
 -/
 
 namespace Flowtract.GoogleSql.Core
