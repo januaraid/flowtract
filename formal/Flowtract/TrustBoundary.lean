@@ -160,8 +160,9 @@ External obligations (not established by Lean):
   together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
   MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
   of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
-  NULL although it has a partner; an expression the engine derives from an equality between columns, and a join or a subquery it moves by a derived equality (so with
-  `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by `b.k = d.k`: head of `GoogleSql.Core.Early`); a provisional TRUE of EXISTS
+  NULL although it has a partner; an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
+  equality, and a join or a subquery it moves by a derived equality (so with `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by
+  `b.k = d.k`: head of `GoogleSql.Core.Early`); EXISTS computed before a column is there that only its select list reads; a provisional TRUE of EXISTS
   or IN, before the condition or the comparison that decides it is applied; an expression over an input without rows;
   more than one row of a scalar subquery in the two cases the head of `GoogleSql.Core.Early` names; NULL in the place of the value of a variable of a script, which
   the model reads from a table with one row, while the SQL has no subquery there (`GoogleSql.Core.Rel.ofVariable`). Not counted either: an error of the branch a conditional expression does
@@ -806,7 +807,14 @@ formal model. What it rests on and does not establish:
   the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`).
   A statement in a branch is read as it is written and gets its condition afterwards: where the condition is met it permits what it permits without it (`GoogleSql.Tree.when_open`), where it is
   not met no part of it is computed and nothing is changed (`GoogleSql.Tree.set_shut`, `GoogleSql.Tree.gated_shut`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
-  Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that the list `GoogleSql.Tree.Script.items` makes is one of which `written_permits` speaks.
+  Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that BigQuery means by the script what it means with its loops written out and its calls and computed texts
+  replaced by what they run: this is the script that is compared, and it contains the checks Flowtract adds for declared keys. Every run computes whether the list `GoogleSql.Tree.Script.items` makes is one of
+  which `written_permits` speaks, and refuses the script otherwise (`Translate.followed`). So the list permits what the script permits along its branches, each statement and
+  condition of the script being what was read for it (`Translate.step_branches`, `GoogleSql.Tree.jobsRead_unique`), and the nodes made of the script permit every table that such a run leaves,
+  provided that they permit no error (the proof of normal execution shows it), that the script reaches no statement without any result, and that the rows of a table that is changed fit its columns (`Translate.Jobs.branches`; the premises on the
+  input tables and on the tables that are there before the run say this of their rows, `Verify.InputRow`, `Verify.statePremise`, and no theorem joins the two; that no table has the name of a variable
+  is checked, `Translate.readers?`). A run along the branches can still fail then with an error that only a statement as it is
+  written permits (`GoogleSql.Tree.Original.Idle`).
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
   (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Trusted of these two: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
   read (no theorem joins the statements), that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does where its type is coerced to that type or it is a constant that takes that type (any other value is refused, `GoogleSql.Tree.Stmt.measured`), and that the tree of the

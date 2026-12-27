@@ -223,11 +223,11 @@ def constructNames : List String :=
     "window_frame", "window_ordering", "window_partitioning", "with_entry", "with_expr", "with_partition_columns",
     "with_ref_scan", "with_scan", "within_bound_expr", "within_bounds" ]
 
-/-- 意味: SQL の型の名前。値の意味論がある型の一覧ではない。`ENUM` は、`DATE_TRUNC(d, MONTH)` の
+/-- 意味: SQL の型の名前。値の意味論がある型の一覧ではない。`TIMESTAMP(12)` は、マイクロ秒より細かい TIMESTAMP（`Tree.fineKind`）。`ENUM` は、`DATE_TRUNC(d, MONTH)` の
 `MONTH` のような、引数に書く決まった語の型。 -/
 def typeNames : List String :=
   ["BOOL", "INT64", "FLOAT64", "NUMERIC", "BIGNUMERIC", "STRING", "BYTES", "DATE", "TIME", "DATETIME",
-    "TIMESTAMP", "INTERVAL", "JSON", "GEOGRAPHY", "ARRAY", "STRUCT", "RANGE", "UUID", "ENUM"]
+    "TIMESTAMP", "TIMESTAMP(12)", "INTERVAL", "JSON", "GEOGRAPHY", "ARRAY", "STRUCT", "RANGE", "UUID", "ENUM"]
 
 /-- 意味: `constructNames` に加えて数える構文の名前（解析器のノードの種類ではなく、項目や、字面から
 見分けるもの）。例: `for_system_time_expr` は `FOR SYSTEM_TIME AS OF`、`script` は複数の文からなる

@@ -3525,7 +3525,7 @@ def Scope.leftOpen? (s : Scope) (sql : String) (m p : Msg) : Option String :=
   else none
 
 /-- `placed` writes the value 'UTC' where the statement reads `@@time_zone` before any `SET`, and a call where it has some constants. What was written is asked
-of the answer `m` itself, or the premise would go with it. A `SET` that only some paths reach reads `@@time_zone` for the others (`Script.zoneItem`).
+of the answer `m` itself, or the premise would go with it.
 
 意味: 文と、解析器の答え `m` について、実行環境に確かめること。既定が UTC であることは、`SET @@time_zone` の後の文には無い。関数を作る文では、UTC で計算した定数が残るときだけある。関数の呼び出しでは、本体も見る。
 文字列で書いた DATETIME についての前提は、`SET` があっても残る。`SET` がオプションの影響を消すとは、文書が述べていない。 -/
@@ -3850,11 +3850,20 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
 /-- 意味: 代入 `a` の変数のどれにも NULL を入れる代入。 -/
 def Assign.blank (a : Assign) : Assign := ⟨a.tables, a.cols, a.cols.map (nullOf ·.type), .singleRow ⟨[], false, []⟩⟩
 
+/-- 意味: 代入 `a` の変数が、どれも、同じ型の変数として、もう宣言してあること。繰り返しの中の DECLARE の 2 回目から後が、これに当たる。 -/
+def Scope.holdsAll (s : Scope) (a : Assign) : Bool :=
+  decide (a.tables.length = a.cols.length) && (a.tables.zip a.cols).all fun x => s.vars.any fun v => decide (v.table = x.1) && decide (v.type = x.2.type)
+
+/-- 意味: 条件の変数 `f` の下の DECLARE がする代入 `a`。`valued` は、書かれた値があること。初めて宣言する変数は、条件が TRUE でなくても値が要るので、まず NULL になる。もう宣言してある
+変数（`Scope.holdsAll`）は値を持つので、条件が TRUE のときだけ変える。 -/
+def Scope.declaresUnder (s : Scope) (f : String) (valued : Bool) (a : Assign) : List Original :=
+  if s.holdsAll a then [.setIf f a] else if valued then [.set a.blank, .setIf f a] else [.set a]
+
 /-- **What a statement in a branch does.** Its condition stands in a variable. Where the variable is not TRUE, no part of the statement is computed and nothing is changed, so a
 subquery reads no row there and nothing can fail.
 
-意味: 文 `it` を読んだ、条件の付いていない並び `os` に、条件を付けたもの。条件の変数が TRUE でない実行では、どの部分も計算しない。条件の下で宣言する変数は、まず NULL になり、条件が
-TRUE のときだけ、書かれた値になる。行わないことにできない文は断る。 -/
+意味: 文 `it` を読んだ、条件の付いていない並び `os` に、条件を付けたもの。条件の変数が TRUE でない実行では、どの部分も計算しない。DECLARE は、
+`Scope.declaresUnder` のとおり。行わないことにできない文は断る。 -/
 def Script.Item.behind (s : Scope) (it : Script.Item) (os : List Original) : V (List Original) :=
   match it.gate with
   | none => .ok os
@@ -3865,9 +3874,8 @@ def Script.Item.behind (s : Scope) (it : Script.Item) (os : List Original) : V (
       else if os.all (·.gates) = false then
         refuse (.value "script" "IF or CASE" "a statement that is run on some paths only and does more than change rows, set variables or check a condition" statementsBehind)
       else match it.kind with
-        | .declare _ false => .ok os
-        | .declare _ true => .ok (os.flatMap fun
-          | .set a => [.set a.blank, .setIf v.table a]
+        | .declare _ valued => .ok (os.flatMap fun
+          | .set a => s.declaresUnder v.table valued a
           | o => [o.under v.table])
         | _ => .ok (os.map (·.under v.table))
 
@@ -4228,13 +4236,19 @@ theorem behind_nil {s : Scope} {it : Script.Item} {os : List Original} (h : it.b
   split at h
   · cases h
   split at h
-  · cases h; rfl
   · cases os with
     | nil => rfl
     | cons o os =>
       have h := Except.ok.inj h
       rw [List.flatMap_cons, List.append_eq_nil_iff] at h
-      cases o <;> cases h.1
+      cases o with
+      | set a =>
+        have h := h.1
+        dsimp only [Scope.declaresUnder] at h
+        split at h
+        · cases h
+        · split at h <;> cases h
+      | _ => cases h.1
   · exact List.map_eq_nil_iff.1 (Except.ok.inj h)
 
 theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : List Command × Scope} (h : it.effect env s m = .ok y) :

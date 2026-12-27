@@ -70,16 +70,20 @@ theorem behind_from {s : Scope} {it : Script.Item} {os gs : List Original} (h : 
   split at h
   · cases h
   split at h
-  · cases h; exact fun g hg => ⟨g, hg, rfl⟩
   · cases h
     intro g hg
     obtain ⟨o, ho, h⟩ := List.mem_flatMap.1 hg
     refine ⟨o, ho, ?_⟩
     cases o with
     | set a =>
-      rcases List.mem_cons.1 h with rfl | h
-      · rfl
+      dsimp only [Scope.declaresUnder] at h
+      split at h
       · cases List.mem_singleton.1 h; rfl
+      · split at h
+        · rcases List.mem_cons.1 h with rfl | h
+          · rfl
+          · cases List.mem_singleton.1 h; rfl
+        · cases List.mem_singleton.1 h; rfl
     | _ => cases List.mem_singleton.1 h; exact same
   · cases h
     intro g hg
