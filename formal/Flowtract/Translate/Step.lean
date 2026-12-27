@@ -1465,7 +1465,7 @@ def keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
 or not (`GoogleSql.Tree.Script.outside`): a table of another node, a table that a node of the closure reads without waiting, and a name that cannot be told are
 refused. Later nodes read its own table under its name and the other ones under the names that a declaration of the project has for them. An operation that keeps
 the content of its own table is read by `keptStep`; it may write no other table. Rows that an expiration takes away, of a table it reads or of one it makes, are
-written into the statements (`operationCommands`). -/
+written into the statements (`operationCommands`), after the checks of the keys that other entries declare on the tables it writes. -/
 def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (a : Around)
     (tables : List Schema.Table) (x : Mentioned) (start : Start) (texts : List String) : M Looked :=
   let n := x.node
@@ -1489,7 +1489,7 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
           else keptStep sha desk D moved tables x start texts s.fading
         | w :: _ => stopUnsupported n.name "operation" ("it keeps the content of its table " ++ n.name ++ " between the runs (CREATE TABLE IF NOT EXISTS) and writes " ++ w ++
             " too; write this table in an operation of its own, or create it with CREATE TEMP TABLE")
-      else match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start.names n.name (operationCommands a.ages n tables s.fading cs) with
+      else match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start.names n.name (operationCommands a.ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) with
       | .error r => stopReasons n.name r
       | .ok (ns, _, t) =>
         match leftFault? a n ws (t.kept (operationOuts n ws)) with
@@ -2063,7 +2063,7 @@ def Done.sees (d : Done) (t : String) : Bool := d.tables.any (·.table == t) || 
 
 /-- 意味: ノード `e` が、どの実行でも、残すテーブル `t` の行がキー `k` を守ることを確かめること。文の後に確かめるか、最後に確かめる（`GoogleSql.Tree.Scope.lastChecks`）。 -/
 def Done.asks (e : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
-  let last := (e.raw.kind != .operation || e.source.isUpdate) && e.raw.late.contains (t, k) && k.refers.all (e.sees ·.1) &&
+  let last := (if e.raw.kind == .operation then e.raw.lateOn [t] else e.raw.late).contains (t, k) && k.refers.all (e.sees ·.1) &&
     (e.leaves.filter (·.name == t)).all (·.hasColumns k.columns)
   !e.keys.isEmpty && e.keys.all fun ks => last || (GoogleSql.Tree.keysOf e.raw.knownFirst true t [] [] ks).contains k
 

@@ -338,6 +338,7 @@ theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .vie
   在る。`own` は、作成のスクリプトが残すテーブル。更新も全件更新も、その列の制限を変えない（`Script.Ends`）。
 * `operation` — 操作。文の並びは、操作の SQL から来る。後に残るのは、宣言した自分のテーブルと、`ws` のうちで、文が書いた最後の版が残って
   いるものである（`GoogleSql.Tree.Names.kept`）。期限で行が消えることは、ここでも書き加える（`operationCommands`）。
+  ほかの要素が、そのテーブルに宣言するキーの確認が、終わりに続く。
 * `keeps` — 自分のテーブルの前の内容を持ち越す操作。テーブルが無いときの文の並びも、在るときの文の並びも、操作の同じ SQL から来る。`own` は、
   テーブルが無いときの文が残すテーブルで、在るときの文は、そのテーブルが在るものとして読む。全件更新は無い。`fading` は、文が分割の期限を設定したテーブルを
   すべて含み、自分のテーブルがそこにあれば、どの行も消えうるものとする（`fadingNode`）。 -/
@@ -359,7 +360,7 @@ inductive Origin (snap : Bool) (desk : String → Desk) (ages tables : List Sche
       (inc.fullRefresh = .allowed → refresh.isSome) → Origin snap desk ages tables moved n sql (.update c u refresh)
   | operation {texts cs s ws ns ms t} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
-      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading cs) = .ok (ns, ms, t) →
+      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
       (t.kept (operationOuts n ws)).lookup n.name = ownName? n → Origin snap desk ages tables moved n sql (.script ns (t.kept (operationOuts n ws)))
   | keeps {texts fading c s own u s'} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       (createScript (fadingNode fading n) (startOf n moved tables) texts).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true →

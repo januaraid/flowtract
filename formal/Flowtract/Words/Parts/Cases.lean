@@ -32,6 +32,7 @@ reading_phrase pcScriptHelpers (w : Translate.Script) : "{w}の書いてよい�
 reading_phrase pcScriptFirst (w : Translate.Script) : "{w}の最初の文の前に置く、外部キーの確認" := w.first
 reading_phrase pcScriptLate (w : Translate.Script) : "{w}の最後の文の後に行を確かめる、ほかの要素が宣言するキー" := w.late
 reading_phrase pcRawLate (n : Adapter.RawNode) : "プロジェクトのほかの要素が、{n}の文の書くテーブルに宣言するキー" := n.late
+reading_phrase pcRawLateOn (n : Adapter.RawNode) (ws : List String) : "{n}と、ほかに書く{ws}のテーブルに、プロジェクトのほかの要素が宣言するキー" := n.lateOn ws
 reading_phrase pcRawKnownFirst (n : Adapter.RawNode) : "{n}の最初の文の前から在るかもしれないキー" := n.knownFirst
 reading_phrase pcScriptFinal (w : Translate.Script) : "{w}の対象の最後の内容の名前" := w.final
 reading_phrase pcScriptDynamic (w : Translate.Script) : "{w}の更新の文が EXECUTE IMMEDIATE で実行されるときに読む、途中のテーブル（そうでなければ値なし）" := w.dynamic
