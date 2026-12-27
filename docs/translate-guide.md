@@ -620,7 +620,7 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
   ビューのノード自身の文（Dataform の `pre_operations` など）が `SET @@time_zone` を実行し、ビューの SQL が時間帯を書いていないこと（ビューは読む側の文の中で計算されるので、作るときの `SET` は及ばない。ビューの SQL に時間帯を書けばよい）、
   `SET @@time_zone` の後の、時間帯の無い TIMESTAMP を中に持つ配列や STRUCT の変換と定数、
   `SET @@time_zone` の後の `INSERT` などが、既定の時間帯によりうる列の `DEFAULT` を使うこと（テーブルを `SET` の前に作ったときも同じ。列に値を書けばよい）、
-  `SET @@time_zone` の後の `CREATE TABLE` や `ALTER TABLE` が、`DEFAULT CAST(TIMESTAMP '…' AS STRING)` のように、TIMESTAMP を通って変換した定数を `DEFAULT` に書くこと（変換した結果の文字列や日付を、そのまま書けばよい）。
+  `SET @@time_zone` の後の `CREATE TABLE` や `ALTER TABLE` が、`DEFAULT CAST(TIMESTAMP '…' AS STRING)` のように、TIMESTAMP を通って変換した定数を `DEFAULT` に書くこと（変換した結果の文字列や日付を、そのまま書けばよい）、時間帯を書かない TIMESTAMP の定数を `DEFAULT` に書くこと（BigQuery は受け付け、セッションの時間帯で読む。`'2024-01-15 03:00:00+09'` のように、時間帯を定数の中に書けば、`CREATE TABLE` は読める。その既定の値を `SET` の後の `INSERT` が使うことは、時間帯を書いても断るので、列に値を書く）。
 
 **深い JSON と長いパターンについて。** BigQuery には、データの深さや長さによって失敗する処理がある。モデルは、次の失敗を許される結果に含める。
 

@@ -3562,6 +3562,8 @@ def Scope.leftOpen? (s : Scope) (sql : String) (m p : Msg) : Option String :=
   else if !s.folded.isEmpty then some ("the function " ++ ", ".intercalate s.folded ++ ", whose body has a TIMESTAMP constant that names no time zone and stands inside an array, a STRUCT or a RANGE, so that the zone cannot be written into it")
   else if (literals (withoutOptions p)).any (literalDepends sql) then some "a TIMESTAMP constant without a time zone inside an array, a STRUCT or a RANGE, or written in several parts, or a constant that is converted by way of a TIMESTAMP"
   else if structDepends sql m then some "a constant inside STRUCT(…), in a statement that names a type STRUCT<…> and TIMESTAMP, so that the constant can have been converted by way of a TIMESTAMP"
+  else if tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedColumnDefaultValueProto" && (literals x).any (literalDepends sql)) m != 0 then
+    some "a TIMESTAMP constant without a time zone in the default value of a column, which BigQuery reads in the time zone of the session: write the zone in it, as in '2024-01-15 03:00:00+09', and give the column a value in every INSERT after the SET, where Flowtract uses no default value of the type TIMESTAMP"
   else if !makesFunction p && leftOpen (s.zoned (unplaced p)) then
     some "a conversion of an array or a STRUCT with a TIMESTAMP in it, or a function for which it is not known how it uses the time zone"
   else none
@@ -4211,6 +4213,30 @@ def Dml.filters (vs : List (String × Option (List String))) (t : Target) (key :
       | .source => never || (s.tableColumns vs []).any fun is => keys.all is.contains && on.joined.any fun p => meets p.1 p.2 || meets p.2 p.1
       | .target => by_ c.cond
 
+/-- BigQuery refused a MERGE whose condition on the target was `k > 1`, for another column than the partitioning one (2026-12-27, once), and conditions by `DATETIME_TRUNC` and
+`RANGE_BUCKET` with `IN UNNEST`. Any other condition that has to do with the partitioning column is not judged here.
+
+意味: 条件が、分割の列 `cs` についての絞り込みを持たないと分かること。`AND` でつないだどの条件も、`cs` に関わらない（`Expr.idle`）か、`DATETIME_TRUNC(列, …)` か `RANGE_BUCKET(列, …)` を
+`IN UNNEST` で比べるもの。 -/
+def Expr.unfiltering (cs : List ColId) : Expr → Bool
+  | .call f ty as => if f.name = "GoogleSQL:$and" then every as else (Expr.call f ty as).idle cs || refused f.name as
+  | e => e.idle cs
+where
+  every : List Expr → Bool
+    | [] => true
+    | a :: as => a.unfiltering cs && every as
+  refused (n : String) : List Expr → Bool
+    | .call g _ _ :: rest => n == "GoogleSQL:$in_array" && ["GoogleSQL:datetime_trunc", "GoogleSQL:range_bucket"].contains g.name && (Expr.readsAll rest).all (!cs.contains ·)
+    | _ => false
+
+/-- 意味: 文が、名前 `n` の、列 `key` での絞り込みを要求するテーブルを変える MERGE で、BigQuery が、絞り込みが無いとして断ると分かること。`WHEN MATCHED` があるときの `ON` か、
+`WHEN NOT MATCHED BY SOURCE` の句の条件が、絞り込みを持たない（`Expr.unfiltering`）ときである。一部の道でだけ実行する文は、見ない。 -/
+def Command.unfiltered (n : String) (key : Option String) : Command → Bool
+  | .dml t (.merge _ on cs) =>
+    let ks := (t.cols.filter fun c => some c.name.toLower == key.map (·.toLower)).map (·.id)
+    t.name == n && !ks.isEmpty && ((on.unfiltering ks && cs.any fun c => c.side matches .both) || cs.any fun c => c.side matches .target && c.cond.unfiltering ks)
+  | _ => false
+
 /-- 意味: 行を変える文が、式とソースの行の中で、名前で挙げるテーブル。変えるテーブルは、式が読むときだけ入る。 -/
 def Dml.mentions : Dml → List String
   | .truncate => []
@@ -4620,6 +4646,8 @@ theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : Z
             split at hl
             · cases hl
             rename_i hst
+            split at hl
+            · cases hl
             split at hl
             · cases hl
             · rename_i ho
