@@ -188,9 +188,8 @@ structure Settings where
 
 /-- The language features that are enabled, by their names in `googlesql.LanguageFeature`.
 The list is the one the investigation of the analyzer and its self-test used
-(`analyzer/selftest/selftest.json`, there as enum numbers), written out, without one: 260 features. Left out is
-`FEATURE_ENFORCE_MICROS_MODE_IN_INTERVAL_TYPE`, with which the analyzer refuses more than six digits after the point of a second where it reads an INTERVAL, as a
-literal (`resolver_expr.cc`) or by a CAST (`cast.cc`), its only two uses; BigQuery reads and keeps seven to nine digits (observed December 2026). It is
+(`analyzer/selftest/selftest.json`, there as enum numbers), written out: 261 features. `FEATURE_ENFORCE_MICROS_MODE_IN_INTERVAL_TYPE` refuses more than six digits
+after the point of a second of an INTERVAL only where `FEATURE_TIMESTAMP_NANOS` is off (`cast.cc` and `resolver_expr.cc`, `allow_nanos`), which is on here. The list is
 a setting of the analyzer, not a statement about BigQuery: which features BigQuery has
 enabled is not published as such a list, and the agreement of this setting with BigQuery is
 part of the trust boundary. A feature being enabled never makes a construct verifiable:
@@ -233,7 +232,7 @@ def languageFeatures : List String :=
     "FEATURE_PIPE_STATIC_DESCRIBE", "FEATURE_PIPE_ASSERT", "FEATURE_PIPE_IF", "FEATURE_PIPE_FORK",
     "FEATURE_PIPE_TEE", "FEATURE_PIPE_WITH", "FEATURE_PIPE_EXPORT_DATA",
     "FEATURE_PIPE_CREATE_TABLE", "FEATURE_PIPE_INSERT", "FEATURE_PIPE_FINISH",
-    "FEATURE_GENERATED_BY_DEFAULT",
+    "FEATURE_GENERATED_BY_DEFAULT", "FEATURE_ENFORCE_MICROS_MODE_IN_INTERVAL_TYPE",
     "FEATURE_ALTER_COLUMN_DROP_GENERATED", "FEATURE_ALTER_COLUMN_SET_GENERATED_AS_IDENTITY",
     "FEATURE_IDENTITY_COLUMNS", "FEATURE_EXTERNAL_SCHEMA_DDL",
     "FEATURE_TEMPLATED_SQL_FUNCTION_RESOLVE_WITH_TYPED_ARGS", "FEATURE_JSON_SUBFIELDS_WITH_SET",

@@ -216,7 +216,7 @@ def avgOf : SqlType → Option AggFn
   | .float64 => some (.lib .openAvg)
   | .numeric => some (.lib (.exactAvg .numeric))
   | .bignumeric => some (.lib (.exactAvg .bignumeric))
-  | .interval => some (.lib (.exactAvg .interval))
+  | .interval => some (.lib .openAvgInterval)
   | _ => none
 
 def extremeOf (max : Bool) (t : SqlType) : Option AggFn :=

@@ -37,7 +37,8 @@ def sameSign (k a b : Int) (after : Int := 0) : Int × Int :=
   else (a, b)
 
 /-- Months first, then days, then the rest; each step has to stay in the range. That a rest which is no whole number of microseconds fails is known from
-observation only, and no specification says it.
+observation only, and no specification says it: the source cuts the rest to microseconds in one of its modes and adds it exactly in the other. The failure is the safe side:
+an established verification shows that no such rest reaches the operation, so it holds under either mode.
 
 意味: 日付と時刻 `t` に INTERVAL（`m` か月、`d` 日、`ns` ナノ秒）を足した値。マイクロ秒より細かい INTERVAL を足すと失敗する。この失敗は、BigQuery での観察だけによる。 -/
 def addInterval (t m d ns : Int) : Except Fault Int :=
@@ -318,7 +319,7 @@ example : of .justify [.interval 1 0 (-100)] = .ok (some (.interval 0 29 8639999
 example : of .bucket [.timestamp 0, .interval 0 0 1000000900] = .error .argument ∧ of .bucket [.date 19723, .interval 0 2 (-900)] = .error .argument ∧
     of .bucket [.date 19723, .interval 0 2 (-1000)] = .ok (some (.date 19723)) := ⟨rfl, rfl, rfl⟩
 
-/-! ### Two rules a proof needs -/
+/-! ### A rule a proof needs -/
 
 /-- 題名: DATE、DATETIME、TIMESTAMP に、マイクロ秒より細かい INTERVAL を足すか引く計算は、失敗する
 
@@ -360,26 +361,40 @@ theorem finer_fails {x : Datum} {m d ns : Int} (hx : x.kind = some .date ∨ x.k
     · obtain ⟨e, he⟩ := dur t m d ns h; exact ⟨e, by rw [he]; rfl⟩
     · obtain ⟨e, he⟩ := dur t (-m) (-d) (-ns) hn; exact ⟨e, by rw [he]; rfl⟩
 
-/-- 題名: INTERVAL を整数で割った結果は、マイクロ秒の整数倍である
-
-割られる値がそれより細かくても、そうである。AVG も、合計を同じに割る（`avgValue`）。
-
-変数:
-* `m`、`d`、`ns` — 割られる INTERVAL の月、日、ナノ秒
-* `n` — 割る数
-* `m'`、`d'`、`ns'` — 結果の月、日、ナノ秒 -/
-theorem over_micros {m d ns n m' d' ns' : Int} (h : of .over [.interval m d ns, .int n] = .ok (some (.interval m' d' ns'))) : ns' % 1000 = 0 := by
-  have h : Checked.on IntervalFn.over [.interval m d ns, .int n] = .ok (some (.interval m' d' ns')) := h
-  unfold Checked.on at h
-  split at h
-  · cases h
-  · by_cases hn : n = 0
-    · simp only [Checked.raw, raw, hn, ite_true] at h; cases h
-    · simp only [Checked.raw, raw, hn, ite_false] at h
-      split at h
-      · cases h
-        exact Int.mul_emod_left _ _
-      · cases h
-
 end IntervalFn
+
+/-! ### A divided INTERVAL is one -/
+
+theorem natAbs_tdiv_bound {a b : Int} {k : Nat} (h : a.natAbs ≤ k * b.natAbs) : (a.tdiv b).natAbs ≤ k := by
+  rw [Int.natAbs_tdiv]
+  exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm]; exact h)
+
+/-- 題名: INTERVAL を 0 でない整数で割ったものは、INTERVAL の範囲にある -/
+theorem intervalQuotient_typed {m d ns n : Int} (hn : n ≠ 0) (h : (Datum.interval m d ns).HasType .interval) :
+    (Datum.interval (intervalQuotient m d ns n).1 (intervalQuotient m d ns n).2.1 (intervalQuotient m d ns n).2.2).HasType .interval := by
+  simp only [Datum.HasType] at h
+  have r (a : Int) : (a.tmod n).natAbs < n.natAbs := by
+    rw [Int.natAbs_tmod]; exact Nat.mod_lt _ (by omega)
+  have h1 := natAbs_tdiv_bound (a := m) (b := n) (k := 120000) (by omega)
+  have r1 := r m
+  have h2 := natAbs_tdiv_bound (a := d + 30 * m.tmod n) (b := n) (k := 3660000) (by omega)
+  have r2 := r (d + 30 * m.tmod n)
+  have h3 := natAbs_tdiv_bound (a := ns + (d + 30 * m.tmod n).tmod n * dayNanos) (b := n) (k := 316224000000000000000)
+    (by simp only [dayNanos]; omega)
+  simp only [intervalQuotient, Datum.HasType]
+  omega
+
+/-- 題名: INTERVAL を 0 でない整数で割り、マイクロ秒に切り捨てたものも、INTERVAL の範囲にある -/
+theorem dividedInterval_typed {m d ns n : Int} (hn : n ≠ 0) (h : (Datum.interval m d ns).HasType .interval) :
+    (Datum.interval (dividedInterval m d ns n).1 (dividedInterval m d ns n).2.1 (dividedInterval m d ns n).2.2).HasType .interval := by
+  have q := intervalQuotient_typed hn h
+  simp only [Datum.HasType] at q
+  have h4 := natAbs_tdiv_bound (a := (intervalQuotient m d ns n).2.2) (b := 1000) (k := 316224000000000000) (by omega)
+  simp only [dividedInterval, Datum.HasType]
+  omega
+
+/-- 題名: 商がマイクロ秒の整数倍なら、マイクロ秒に切り捨てても変わらない -/
+theorem dividedInterval_whole {m d ns n : Int} (h : (intervalQuotient m d ns n).2.2 % 1000 = 0) : dividedInterval m d ns n = intervalQuotient m d ns n := by
+  simp only [dividedInterval, Int.tdiv_mul_cancel (Int.dvd_of_emod_eq_zero h)]
+
 end Flowtract.GoogleSql.Core
