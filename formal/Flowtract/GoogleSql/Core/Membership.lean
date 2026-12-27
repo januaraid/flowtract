@@ -6,7 +6,8 @@ import Flowtract.GoogleSql.Core.Merge.Forms
 * `Rel.apply_exists` — the value of `EXISTS (…)` beside each row, as in `WHERE NOT EXISTS (SELECT 1 FROM t WHERE t.id = s.id)`;
 * `Rel.apply_in` — the value of `x IN (SELECT …)` beside each row, as in `WHERE id NOT IN (SELECT id FROM t)`.
 
-Both are what an INSERT needs that adds only the rows whose key the table does not have yet (`keyed_append`).
+Both are what an INSERT needs that adds only the rows whose key the table does not have yet (`keyed_append`). Neither form excludes a NULL key by itself, and neither makes the
+added keys differ among themselves.
 
 意味: `NOT IN` と `NOT EXISTS` の条件が残す行について述べる補題。
 -/
@@ -18,7 +19,7 @@ variable {w : World} {db : Database} {ch : Choice} {s : Site} {o : Row}
 
 /-- 題名: `EXISTS (…)` の列は、行ごとに計算したサブクエリに、行があるかどうかである
 
-`WHERE NOT EXISTS (…)` が残す行では、サブクエリに行が無い。
+`WHERE NOT EXISTS (…)` が残す行では、サブクエリに行が無い。条件が `t.id = s.id` なら、`s.id` が NULL の行もいつも残る。
 
 変数:
 * `q` — 行を持つ問い合わせ
@@ -72,12 +73,12 @@ abbrev Rel.asksIn (m : Nat) (q : Rel) : Rel :=
 
 /-- 題名: `x IN (SELECT …)` の列が TRUE でない行の `x` は、サブクエリのどの行の値とも違う
 
-`WHERE x NOT IN (SELECT …)` が残す行について使う。
+`WHERE x NOT IN (SELECT …)` が残す行について使う。`x` が NULL の行については何も言わない。
 
 変数:
 * `q` — 行を持つ問い合わせ
 * `sub` — `IN` の中の問い合わせ
-* `m` — `x` の列の位置
+* `m` — `r` の中の `x` の位置。変換は、`x` の写しを元の行の末尾に足してから `IN` を計算するので、ソースの列 `id` の位置ではなく、足した写しの位置である
 * `h` — 計算が失敗しないこと
 * `z` — 結果の行。`q` の行 `r` の末尾に、`IN` の値 `v` を足したもの
 * `u` — `x` の値。`=` が値の一致と同じ意味になるもの（`Value.plain`）に限る -/

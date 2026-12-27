@@ -1150,12 +1150,17 @@ END IF;
 「条件が付いている」ことだけでは、何も証明されない。条件が、失敗を実際に除いていることを示す。
 
 **分岐の中の MERGE、INSERT、宣言されたキーの確認。** `Merge.unique_key`、`Merge.append_step`、`Closure.Steps.primaryKey` などは、条件の無い文についての補題である。条件のテーブルが TRUE の 1 行だと分かれば、
-`Closure.Steps.opened k flag` で、次の `k` 個のテーブルから条件を除いてから使う（MERGE は 3、INSERT は 1、キーの確認は 2。配列か FLOAT64 の列があれば `Closure.StoredSteps.opened`）。条件が成り立たない側は、`Closure.Steps.skipped` で、前の行のまま進む。
+`Closure.Steps.opened k flag` で、次の `k` 個のテーブルから条件を除いてから使う（MERGE は 3、INSERT は 1、キーの確認は 2。配列か FLOAT64 の列があれば `Closure.StoredSteps.opened`）。条件が成り立たない側は、`Closure.Steps.skipped` で、前の行のまま進む（1 回に 1 つのテーブル。MERGE なら 3 回使う）。
+配列か FLOAT64 の列があるパイプラインには、`skipped`、`created`、`constant` に当たる補題は無い。条件の付いた文には `Closure.StoredSteps.gated` を、ほかの文には、条件の無いテーブルの補題（5.3 節）を使う。
 そのために、`cases` で、条件の値が TRUE の場合とそうでない場合に分けておく。
 
 - `IF EXISTS (…)` の条件の値: `Rel.exists_rows`。`ELSE` の側の条件は、その否定で、`Rel.reads_variable` と `Rel.variable_select` が使える。
 - 列だけを書いた `CREATE TABLE`: `Closure.Steps.created`。`FOR` の 1 回分の変数や、定数を入れる `SET`: `Closure.Steps.constant`。
-- 追加する行を `WHERE id NOT IN (SELECT …)` か `WHERE NOT EXISTS (…)` で選ぶ INSERT: 残る行のキーがテーブルのどのキーとも違うことを、`Rel.apply_in` か `Rel.apply_exists` で示し、`keyed_append` に渡す。
+- 追加する行を `WHERE id NOT IN (SELECT …)` か `WHERE NOT EXISTS (… t.id = s.id)` で選ぶ INSERT: `Rel.apply_in` か `Rel.apply_exists` で、残る行のキーがテーブルのどのキーとも違うことを示し、`keyed_append` に渡す。このほかに、次の 2 つが要る。どちらの書き方も、それを保証しない。
+  - **ソースのキーが NULL でないこと。** `NOT EXISTS` は、キーが NULL の行をいつも残すので、実行のたびに、その行がもう一度追加される。`NOT IN` が残すのは、`SELECT` が行を返さないときだけである。NULL でないことが、REQUIRED の宣言か SQL の条件から分からなければ、反例を書く（5.1 節）。
+  - **追加する行どうしのキーが違うこと。** ソースに同じキーの行が 2 つあれば、2 つとも残る。`GROUP BY` などで 1 行にしてあれば、`Rel.agg_nodup` で示せる。
+
+  `NOT IN (SELECT …)` の値に NULL が 1 つでもあると、1 行も追加されない。`SELECT` に `WHERE id IS NOT NULL` を付ければ、これは起こらない。
 - いくつもの文が同じ入力を読むスクリプト: 要件が入力の名前をそのまま使うと、それは、どの読み取りの内容か決まらない。スクリプトの間に入力が変わらないことが要るなら、共通の前提 `Flowtract.Verify.unchanged` を書く（外部で確認する前提になる）。
 
 ## 6. 検証する（手順 7・8）と、報告の読み方
