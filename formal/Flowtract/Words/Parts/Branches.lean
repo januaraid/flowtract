@@ -24,7 +24,7 @@ reading_phrase brFollowed (s : Tree.Scope) (js : List (Tree.ReadJob Tree.Part)) 
     "読んだスクリプト{js}に分岐が無いか、分岐のために書いた文の並びが検査を通るかどうか（初めに見えるもの：{s}）"
   note "条件の値を入れる文、条件の付いた文、条件の下で宣言する変数に先に NULL を入れる文、ASSERT のそれぞれが、その場所で要る形をしていることを確かめる。" := Translate.followed s js
 reading_phrase brAdded (js : List (Tree.ReadJob Tree.Part)) (n : String) : "{n}が、{js}のために加えた変数の名前であるかどうか" note "条件の変数か、条件の下で宣言する変数。" := Translate.addedIn js n
-reading_phrase brStart (s : Tree.Scope) (js : List (Tree.ReadJob Tree.Part)) : "{js}が行を変えるテーブルのうち、{s}に見えるもの" := Translate.startTables s js
+reading_phrase brStart (s : Tree.Scope) (js : List (Tree.ReadJob Tree.Part)) : "{js}の前のテーブルについて、仮定として使うこと（初めに見えるもの：{s}）" note "行を変えるテーブルのうち見えるものは、在って行の型が合う。見えない対象のテーブルは、最初に書くか消す文が CREATE TABLE IF NOT EXISTS なら、無い。" := Translate.startTables s js
 reading_phrase brFromTexts (t : Translate.Desk) (j : Nat) (texts : List String) (ps : List (Tree.Control.Flow Tree.Part)) (js : List (Tree.ReadJob Tree.Part)) :
     "{ps}は、ジョブの文字列{texts}のそれぞれから読んだスクリプトで、{js}は、その分岐の無い並びである（環境：{t}、初めのジョブの番号：{j}）"
   note "繰り返しは、計算した回数だけ書き並べてある。" := Translate.FromTexts t j texts ps js
