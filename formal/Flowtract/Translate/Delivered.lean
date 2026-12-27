@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.Intervals
 import Flowtract.GoogleSql.Core.ViewReads
 import Flowtract.Adapter
 import Flowtract.Schema.Json
@@ -464,22 +465,6 @@ Nothing in an artifact says that a dataset has one.
 既定の照合順序がありうるかは、公式文書に書かれていないので、除かない。 -/
 def defaultCollationPremise : String := Ask.full defaultCollationAsks
 
-mutual
-/-- 意味: 型が INTERVAL か、要素か項目に INTERVAL を持つこと。 -/
-def _root_.Flowtract.GoogleSql.Core.SqlType.hasInterval : GoogleSql.Core.SqlType → Bool
-  | .interval => true
-  | .array a => a.hasInterval
-  | .struct fs => anyInterval fs
-  | _ => false
-/-- 意味: STRUCT の項目 `fs` のどれかの型が、INTERVAL を持つこと。 -/
-def anyInterval : List (String × GoogleSql.Core.SqlType) → Bool
-  | [] => false
-  | f :: fs => f.2.hasInterval || anyInterval fs
-end
-
-/-- 意味: 関数が、文字列から INTERVAL を作る型の変換であること。 -/
-def _root_.Flowtract.GoogleSql.Core.Fn.readsInterval (f : GoogleSql.Core.Fn) : Bool := f == .builtin (.cast .stringToInterval)
-
 /-- 意味: `intervalPremise` が、外部で確認するよう求めること。 -/
 def intervalAsks : List Ask :=
   [
@@ -506,6 +491,7 @@ def stateSchemaStatement (t : Schema.Table) : String :=
 意味: 宣言された列が、値のモデルのテーブルに入らない理由。 -/
 def droppedReason (c : Schema.Column) : String :=
   if c.collation.isSome then "a column with a collation has no value semantics"
+  else if c.tooFine then "a TIMESTAMP with more than 6 digits after the point of a second has no value semantics"
   else "the type " ++ c.type.name ++ " has no value semantics"
 
 /-! ## Contracts -/

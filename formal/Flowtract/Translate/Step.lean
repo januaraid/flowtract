@@ -1563,7 +1563,7 @@ def besideFree (tables : List Schema.Table) (n : RawNode) : M Unit :=
 def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked := do
   let n := x.node
-  let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path, jobPlaces n path, n.creations, authored n⟩
+  let desk (path : String) : Desk := ⟨ds, responses, tables, cs, D.env, n.name, path, jobPlaces n path, n.creations, authored n, n.ordering⟩
   namesFree a.names (tables.flatMap fun t => t.columns.map (·.name)) n
   besideFree tables n
   let start := startOf n moved tables

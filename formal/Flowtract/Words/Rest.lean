@@ -48,7 +48,7 @@ reading_phrase usedAssumptionMkWords (a : String × Digest) (b : Option Assumpti
 reading_phrase originOfWords (c : Checkers) (a : String × Digest) : "{c}で調べた前提{a}の出どころ（定義が無ければ値なし）" := originOf c a
 reading_phrase checkersContracts (c : Checkers) : "{c}の外部の処理の契約の一覧" := c.contracts
 reading_phrase elabLib (e : Elab) : "{e}が信頼する、要件の文と前提の定義集" := e.lib
-reading_phrase rawNodeOrdering (n : Adapter.RawNode) : "{n}の順序だけの依存先の一覧" note "Dataform のアサーション。SQL はその結果を読まない。前提にも結論にも使わない。" := n.ordering
+reading_phrase rawNodeOrdering (n : Adapter.RawNode) : "{n}の順序だけの依存先の一覧" note "Dataform のアサーション。その結果を読む SQL は断る。前提にも結論にも使わない。" := n.ordering
 reading_phrase dataformOrderingNames (j : Adapter.Json) : "成果物{j}のアサーションと単体テストの名前の一覧" := Adapter.Dataform.orderingNames j
 reading_phrase dataformStoppingNames (j : Adapter.Json) : "成果物{j}のアサーションのうち、無効にされていないものの名前の一覧" := Adapter.Dataform.stoppingNames j
 reading_phrase dataformIsStep (j a : Adapter.Json) : "成果物{j}の操作{a}を、ノードにせずに、その依存先だけを引き継ぐかどうか"
@@ -67,6 +67,7 @@ reading_phrase hasMeaningWords (n : String) : "解析器が{n}と呼ぶ関数に
 
 /-! ## Declared input columns and contracts as data -/
 
+reading_phrase columnTooFine (c : Schema.Column) : "{c}が、マイクロ秒より細かい値を持てる TIMESTAMP の列かどうか" := c.tooFine
 reading_phrase columnTypeWords (c : Schema.Column) : "{c}の値の意味の型（意味を扱わない列なら値なし）" := Translate.columnType? c
 reading_phrase modelColumnsWords (t : Schema.Table) : "{t}の列のうち、値の意味を扱う列と型の並び" := Translate.modelColumns t
 reading_phrase requiredColumnsWords (t : Schema.Table) : "{t}の列のうち、NULL にならないと宣言された列の、モデルの行での位置" := Translate.requiredColumns t

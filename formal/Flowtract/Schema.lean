@@ -210,6 +210,11 @@ structure Column where
   pseudo : Bool := false
   deriving DecidableEq
 
+/-- BigQuery has `TIMESTAMP(12)`, whose values have 12 digits after the point of a second; the model holds whole microseconds.
+
+意味: 列が、マイクロ秒より細かい値を持てる TIMESTAMP の列であること。 -/
+def Column.tooFine (c : Column) : Bool := c.type == .timestamp && c.params.any (6 < ·)
+
 /-- 意味: テーブルを、時刻で分割する単位。時、日、月、年。 -/
 inductive PartitionUnit where
   | hour

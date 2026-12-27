@@ -605,9 +605,32 @@ instance {E : RunWorld} : Decidable (m.ClockFits E) := inferInstanceAs (Decidabl
 
 instance {base : RunWorld} {st : Nat → Step} : Decidable (cx.Checks m base st) := inferInstanceAs (Decidable (_ ∧ _))
 
+/-- Whether an error is possible in a run is asked of the reasons of its failure first: all the errors of the run
+include those on every row an engine may meet early, which are many beside several subqueries.
+
+意味: 実行がデータの示すとおりであることの計算。エラーなら、まず、実行が失敗する原因（`Closure.faults`）の中を探し、無いときだけ、
+起こりうるエラーのすべてを計算する。 -/
+def Counterexample.shownB (m : Model) (cx : Counterexample) (st : Nat → Step) (E : RunWorld) : Bool :=
+  (match cx.shown with
+    | .success _ => false
+    | .failure e => (Closure.faults E m.nodes m.target st cx.db).any (decide <| · = e)) ||
+  decide (cx.shown.Of (m.run E cx.db st))
+
+theorem Counterexample.shownB_of {st : Nat → Step} {E : RunWorld} (h : cx.shownB m st E = true) : cx.shown.Of (m.run E cx.db st) := by
+  unfold shownB at h
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · split at h
+    · cases h
+    · rename_i e he
+      obtain ⟨x, hx, h⟩ := List.any_eq_true.1 h
+      cases of_decide_eq_true h
+      rw [he]
+      exact Closure.faults_err _ _ _ _ _ hx
+  · exact of_decide_eq_true h
+
 /-- What the run shows, as a computation. -/
 def Counterexample.showsB (m : Model) (cx : Counterexample) (st : Nat → Step) (E : RunWorld) : Bool :=
-  decide (cx.shown.Of (m.run (cx.world E) cx.db st)) && decide (cx.CauseHolds m (cx.world E) st) &&
+  cx.shownB m st (cx.world E) && decide (cx.CauseHolds m (cx.world E) st) &&
     match cx.reference with
     | .written => decide (cx.WrittenShows m (cx.world E) st)
     | .early => true
@@ -617,7 +640,7 @@ theorem Counterexample.presents_of {base : RunWorld} {st : Nat → Step} (h : cx
     (hw : (cx.world base).Conforms (m.contractsOf all)) (ha : ∀ a ∈ as, @a.holds (m.moment (cx.world base)) cx.db)
     (hc : ∀ other, cx.showsB m st other = true) (hn : cx.NamesHappen m (cx.world base) st := by names_happen) : cx.Presents m all as base st :=
   ⟨h.1, ⟨hw, ⟨inputsConform_iff.2 h.2.1, ha⟩, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩,
-    fun o => by have := hc o; simp only [showsB, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.1,
+    fun o => by have := hc o; simp only [showsB, Bool.and_eq_true, decide_eq_true_eq] at this; exact ⟨shownB_of this.1.1, this.1.2⟩,
     fun hr => ⟨st, fun o => by have := hc o; simp only [showsB, hr, Bool.and_eq_true, decide_eq_true_eq] at this; exact this.2⟩, hn⟩
 
 /-- 題名: 計算で確かめた成功の結果が要件の文の条件を破るなら、事後条件への反例が成り立つ
