@@ -12,8 +12,12 @@ Human names for the definitions in the propositions of `Translate.Branches`, wri
 open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
 namespace Flowtract.Words
 
-reading_phrase brKept (d : Translate.Delivered) : "分岐のために書いた文の並びが検査を通るか、通らないことが{d}の前提に載っていて、通るなら、分岐のあるスクリプトに許される結果は、読んだ文の並びにも許されるという性質"
-  note "分岐は、解析器の答えから読んだもの。文と条件のそれぞれは、その部分のために読んだ文から決まる。" := Translate.BranchesKept d
+reading_phrase brKept (t : Translate.Desk) (before : Tree.Scope) (texts : List String) :
+    "分岐のために書いた文の並びが検査を通り、ジョブの文字列{texts}の、分岐のあるスクリプトに許される結果が、読んだ文の並びにも許されること（環境：{t}、初めに見えるもの：{before}）"
+  note "分岐は、解析器の答えから読んだもの。文と条件のそれぞれは、その部分のために読んだ文から決まる。" := Translate.BranchesKept t before texts
+reading_noun brKeeps : "分岐のために書いた文の並びが検査を通り、分岐のあるスクリプトに許される結果が、読んだ文の並びにも許されるという性質" := Translate.BranchesKept
+reading_phrase brFollows (t : Translate.Desk) (before : Tree.Scope) (texts : List String) :
+    "ジョブの文字列{texts}のスクリプトに分岐が無いか、分岐のために書いた文の並びが検査を通るかどうか（環境：{t}、初めに見えるもの：{before}）" := t.follows before texts
 reading_phrase brReadJobs (t : Translate.Desk) (j : Nat) (s : Tree.Scope) (texts : List String) :
     "ジョブの文字列{texts}を順に読んだ、ジョブごとの、分岐の無い並びと、その要素ごとの、変数を残したまま読んだ文（環境：{t}、初めのジョブの番号：{j}、初めに見えるもの：{s}、読めなければ値なし）" := t.readJobs j s texts
 reading_phrase brFollowed (s : Tree.Scope) (js : List (Tree.ReadJob Tree.Part)) :
