@@ -96,8 +96,8 @@ def hasStruct (t : Schema.Table) : Bool :=
 /-- 意味: どの入力テーブルについても確認すること。列の一覧と、列の照合順序。 -/
 def columnsAsks : List Ask :=
   [
-    { en := "The table has exactly the columns listed here, in this order, with these types and modes."
-      ja := "表は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。" },
+    { en := "The table has exactly the columns listed here, in this order, with these types and modes. A column listed as TIMESTAMP is a plain TIMESTAMP, not TIMESTAMP(12)."
+      ja := "表は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。TIMESTAMP と挙げた列は、ただの TIMESTAMP で、TIMESTAMP(12) ではない。" },
     { en := "A column listed without a collation has none, also not through a default collation of its table or dataset."
       ja := "照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" } ]
 
@@ -487,7 +487,7 @@ def intervalPremise : String := Ask.full intervalAsks
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
 def stateSchemaStatement (t : Schema.Table) : String :=
   "If the table " ++ t.table ++
-    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them, and no field or element inside one, a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more." ++
+    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. A column listed as TIMESTAMP is a plain TIMESTAMP, not TIMESTAMP(12). It gives none of them, and no field or element inside one, a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more." ++
     " " ++ existingRowsText ++ " " ++ GoogleSql.unseenKeysFact ++ " " ++ GoogleSql.unseenKeysMore ++ " Flowtract read no real table: the schema is derived from the SQL."
 
 /-- Why a declared column is not part of the model table.

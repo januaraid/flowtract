@@ -225,7 +225,8 @@ theorem prepared_ok {ds : Descriptors} {rs : List Response} {f : Fixed} {mg : Li
 /-! ## Where a tree comes from -/
 
 /-- 意味: 解析木 `stmt` の出どころ。渡された答えの中に、ノードの SQL と、`tables` と、プロジェクトの契約とから作った要求への答えが
-あり、それを復号して読んだものが `stmt` である。`blind` は、読む前に、値の意味を持たない列として型を書き直した列である（`Tree.blinded`）。答えの中のどのテーブルの名前も、SQL に書かれたとおりである。 -/
+あり、それを復号して読んだものが `stmt` である。`blind` は、読む前に、値の意味を持たない列として型を書き直した列である（`Tree.blinded`）。
+どの列を書き直したかは、この命題は述べない。変換が使うのは、宣言から決まる列（`Decls.blind`）である（`understood_ok`）。答えの中のどのテーブルの名前も、SQL に書かれたとおりである。 -/
 def Answers (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table)
     (node sql : String) (stmt : GoogleSql.Tree.Stmt) : Prop :=
   ∃ r resp payload m blind, request ds tables cs node sql = .ok r ∧ rs.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
