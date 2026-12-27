@@ -338,7 +338,7 @@ reading_phrase nwTypeRequired (t : Schema.ColType) : "型{t}の中の、REQUIRED
 
 /-! ## Diagnosis -/
 
-reading_phrase nwStatementTrees (ds : Proto.Descriptors) (p : Assess.Pool) (n : String) : "ノード{n}が送る文についての、解析器の答え{p}の木の一覧（型の表は{ds}）" := Assess.statementTrees ds p n
+reading_phrase nwStatementTrees (ds : Proto.Descriptors) (p : Assess.Pool) (n : String) (a : String → Nat → List Nat) : "ノード{n}が送る文についての、解析器の答え{p}の木の一覧（型の表は{ds}、除く文の番号は{a}）" := Assess.statementTrees ds p n a
 reading_phrase nwUnreadStatements (n : Adapter.RawNode) : "{n}のクエリの前後に書かれた SQL を変換できなかったときの報告（そのような SQL が無ければ空）" := Assess.unreadStatements n
 reading_phrase nwLeavesCollationOpen (j : Adapter.Json) (t : String) : "型{t}の列のメタデータの行{j}が、文字の照合順序を述べていないかどうか" := Assess.Metadata.leavesCollationOpen j t
 reading_phrase nwRowCollation (r : Assess.Metadata.Row) : "{r}から、文字の照合順序が分からないかどうか" := r.collationUnknown
@@ -393,6 +393,9 @@ reading_phrase nwDrawsAnew (n : String) : "組み込み関数{n}が、計算の�
 reading_phrase nwSqlName (n : String) : "解析器での名前{n}の、SQL での名前" := Tree.sqlName n
 reading_phrase nwAnewNames (m : Proto.Msg) : "解析器の答え{m}が呼ぶ、計算のたびに新しい値を作る組み込み関数の名前の一覧" := Tree.onceNames m
 reading_phrase nwAnewNote (ns : List String) : "関数{ns}の値が、1 つの行の中では 1 つであるという前提の文" := Tree.onceNote ns
+reading_phrase nwWithoutAdded (q : String) : "送る SQL {q}から、Flowtract が加えた宣言を除いたもの" := Adapter.withoutAdded q
+reading_phrase nwAddedItems (t : Translate.Desk) (j : Nat) (q : String) : "{t}で、番号{j}のジョブ{q}の文のうち、Flowtract が加えた宣言の番号の一覧" := Assess.addedItems t j q
+reading_phrase nwItemAdded (it : Tree.Script.Item) : "文{it}が、Flowtract が加えた宣言そのものであるかどうか" note "値の分からないもの（dbt の実行の番号など）を表す変数の宣言で、dbt が送る文には無い。" := it.added
 reading_phrase nwAnewNotes (m : Proto.Msg) : "解析器の答え{m}について、計算のたびに新しい値を作る組み込み関数の扱いを述べる前提の文の一覧" := Tree.onceNotes m
 reading_phrase nwSizeAsk (k : SizeKind) : "{k}について確認すること" := Translate.sizeAsk k
 reading_phrase nwAsksOf (t : String) : "前提の文{t}が確認するよう求めること" := Verify.asksOf t
