@@ -807,13 +807,14 @@ formal model. What it rests on and does not establish:
   the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`).
   A statement in a branch is read as it is written and gets its condition afterwards: where the condition is met it permits what it permits without it (`GoogleSql.Tree.when_open`), where it is
   not met no part of it is computed and nothing is changed (`GoogleSql.Tree.set_shut`, `GoogleSql.Tree.gated_shut`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
-  Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and, for the scripts described next, that the list `GoogleSql.Tree.Script.items` makes is one of
-  which `written_permits` speaks. Every run computes whether it is one (`Translate.followed`). Where it is, the list permits what the script permits along its branches, each statement and
+  Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that BigQuery means by the script what it means with its loops written out and its calls and computed texts
+  replaced by what they run: this is the script that is compared, and it contains the checks Flowtract adds for declared keys. Every run computes whether the list `GoogleSql.Tree.Script.items` makes is one of
+  which `written_permits` speaks, and refuses the script otherwise (`Translate.followed`). So the list permits what the script permits along its branches, each statement and
   condition of the script being what was read for it (`Translate.step_branches`, `GoogleSql.Tree.jobsRead_unique`), and the nodes made of the script permit every table that such a run leaves,
-  provided that they permit no error (the proof of normal execution shows it), that the script reaches no statement without any result, that no table before the script has the name of a
-  variable, and that the rows of a table that is changed fit its columns (`Translate.Jobs.branches`). A run along the branches can still fail then with an error that only a statement as it is
-  written permits (`GoogleSql.Tree.Original.Idle`). Where the check fails, the node has the outside premise `Translate.branchesNote`: known are `SET @@time_zone` under a condition, and a
-  variable that is declared more than once under conditions, as by FOR inside IF and by DECLARE inside a loop.
+  provided that they permit no error (the proof of normal execution shows it), that the script reaches no statement without any result, and that the rows of a table that is changed fit its columns (`Translate.Jobs.branches`; the premises on the
+  input tables and on the tables that are there before the run say this of their rows, `Verify.InputRow`, `Verify.statePremise`, and no theorem joins the two; that no table has the name of a variable
+  is checked, `Translate.readers?`). A run along the branches can still fail then with an error that only a statement as it is
+  written permits (`GoogleSql.Tree.Original.Idle`).
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
   (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Trusted of these two: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
   read (no theorem joins the statements), that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does where its type is coerced to that type or it is a constant that takes that type (any other value is refused, `GoogleSql.Tree.Stmt.measured`), and that the tree of the

@@ -8,8 +8,8 @@ import Flowtract.Translate.Variables
 
 `Tree.jobs_permit` says that a list of statements permits what the script with its branches permits, where a check of the list succeeds (`followed`, `Translate.BranchCheck`). Here the
 list is the one the translation was made from: `Written.readJobs` says that the statements `Desk.readJobs` reads are those `Written` speaks about. `Jobs.branches` puts this together with
-`Jobs.nodes`: the nodes made of a script permit what the script permits with its branches as they are written. `step_branches` takes the check to every script of a delivered translation: it
-succeeded, or the premises of the node say that it did not.
+`Jobs.nodes`: the nodes made of a script permit what the script permits with its branches as they are written. `step_branches` says it of every script of a delivered translation: one for
+which the check fails is refused (`Script.read`, `operationStep`).
 -/
 
 namespace Flowtract.Translate
@@ -114,23 +114,90 @@ theorem addedNames_chars (declared : List String) (j i : Nat) :
   rw [show (toString i).toList = Nat.toDigits 10 i from by simp [toString, Nat.repr], d]
   simp [flagMark]
 
+/-- The name of a flag is the name of a table that holds a variable. -/
+theorem isVariable_added (declared : List String) (j i : Nat) : GoogleSql.Core.isVariable ((addedNames declared j).name i) = true := by
+  have digits : ∀ {k : Nat}, ∀ c ∈ Nat.toDigits 10 k, c.isDigit = true := fun c hc => Nat.isDigit_of_mem_toDigits (by decide) (by decide) hc
+  have key : (GoogleSql.Tree.variableKey (GoogleSql.Tree.openName i)).toList = "flowtract_if_".toList ++ Nat.toDigits 10 i := by
+    have h := addedNames_chars declared j i
+    simp only [addedNames, String.toList_append] at h
+    exact List.append_cancel_left (as := "@".toList ++ (toString j).toList ++ ":".toList) (by rw [h]; simp [flagMark])
+  have none : ∀ {c : Char}, c.isDigit = false → c ∉ "flowtract_if_".toList → c ∉ (GoogleSql.Tree.variableKey (GoogleSql.Tree.openName i)).toList := fun h1 h2 h => by
+    rw [key] at h
+    rcases List.mem_append.1 h with h | h
+    · exact h2 h
+    · rw [digits _ h] at h1; cases h1
+  have h := Scope.varTable_isVariable { target := "", job := j } (none (c := '/') (by decide) (by decide)) (none (c := '#') (by decide) (by decide)) ""
+  have hs : ∀ c ∈ ((addedNames declared j).name i).toList.reverse, (c != '/') = true := by
+    intro c hc
+    rw [List.mem_reverse, addedNames_chars] at hc
+    simp only [bne_iff_ne]
+    rintro rfl
+    simp only [List.mem_cons, List.mem_append] at hc
+    rcases hc with h | h | h | h
+    · cases h
+    · exact absurd (digits (k := j) _ (by simpa [toString, Nat.repr] using h)) (by decide)
+    · exact absurd h (by decide)
+    · exact absurd (digits _ h) (by decide)
+  unfold GoogleSql.Core.isVariable at h ⊢
+  rw [show ("" ++ "/" ++ Scope.varTable { target := "", job := j } (GoogleSql.Tree.openName i)).toList.reverse = ((addedNames declared j).name i).toList.reverse ++ ['/'] from by
+    simp [Scope.varTable, addedNames, String.toList_append], List.takeWhile_append_of_pos hs] at h
+  rw [show List.takeWhile (· != '/') ['/'] = [] from by decide, List.append_nil] at h
+  rwa [show List.takeWhile (· != '/') ((addedNames declared j).name i).toList.reverse = ((addedNames declared j).name i).toList.reverse from by simpa using List.takeWhile_append_of_pos (l₂ := []) hs]
+
 theorem addedNames_fine (declared : List String) (j : Nat) : (addedNames declared j).Fine := by
   refine ⟨fun i => ?_, fun a b h => ?_⟩
   · show isFlag _ = true
-    rw [isFlag, addedNames_chars, List.head?_cons, ← List.cons_append, holdsChars_app]; rfl
+    rw [isFlag, isVariable_added, addedNames_chars, ← List.cons_append, holdsChars_app]; rfl
   · have h := congrArg String.toList h
     rw [addedNames_chars, addedNames_chars] at h
     have h := List.append_cancel_left (List.append_cancel_left (List.cons.inj h).2)
     rw [← Nat.ofDigitChars_ten_toDigits (n := a), h, Nat.ofDigitChars_ten_toDigits]
 
+theorem blanked_straight {js : List (ReadJob Part)} (h : (js.all fun x => GoogleSql.Tree.straight x.1 x.2) = true) : blanked js = [] := by
+  refine List.flatMap_eq_nil_iff.2 fun x hx => List.flatMap_eq_nil_iff.2 fun y hy => ?_
+  have plain : ∀ {ops : List (Control.Op Part)} {gs : List (List ReadStmt)}, GoogleSql.Tree.straight ops gs = true → ∀ y ∈ ops.zip gs, ∀ g a, y.1 ≠ .run (some g) a := by
+    intro ops
+    induction ops with
+    | nil => exact fun _ y hy => nomatch hy
+    | cons op ops ih =>
+      intro gs h y hy
+      cases gs with
+      | nil => cases hy
+      | cons g gs =>
+        rcases List.mem_cons.1 hy with rfl | hy1
+        · cases op with
+          | run c _ => cases c with
+            | none => exact fun _ _ h => nomatch h
+            | some _ => cases h
+          | _ => exact fun _ _ h => nomatch h
+        · cases op with
+          | run c _ => cases c with
+            | none => exact ih (gs := gs) h y hy1
+            | some _ => cases h
+          | skip _ => exact ih (Bool.and_eq_true_iff.1 h).2 y hy1
+          | _ => cases h
+  split
+  · rename_i g a e
+    exact absurd e (plain (List.all_eq_true.1 h x hx) y hy g a)
+  · rfl
+
+/-- 補助定理: 検査を通るスクリプトでは、並びのために加えた変数の名前は、どれも、変数の値を持つテーブルの名前である。 -/
+theorem addedIn_variable {before : Scope} {js : List (ReadJob Part)} (hf : followed before js = true) {n : String} (hn : addedIn js n = true) :
+    GoogleSql.Core.isVariable n = true := by
+  rcases Bool.or_eq_true_iff.1 hn with h | h
+  · exact (Bool.and_eq_true_iff.1 h).1
+  · rcases Bool.or_eq_true_iff.1 hf with h1 | h1
+    · rw [blanked_straight h1] at h; cases h
+    · exact List.all_eq_true.1 (Bool.and_eq_true_iff.1 h1).1 n (List.contains_iff_mem.1 h)
+
 /-- **What the branches of a script permit, the statements written for them permit.**
 
-意味: ジョブの並び `texts` のそれぞれが、解析器の答えから、分岐のあるスクリプト `ps` に読んであり、その文を、文ごとの、変数を残したままの読み `js` に切ってあること。`js` は検査を通るか、
-そうでなければ、渡された変換 `d` の、外部で確認する前提に、このノードについての `branchesNote` があること。通るなら、文がどの意味 `Ms` を持っても、`ps` の文と条件を、そのために `js` に読んだものに置き換えたスクリプト（`JobsRead`）に許される結果は、`js` の文を順に実行する並びにも許されること（`JobsPermit`）。 -/
-def BranchesKept (d : Delivered) (t : Desk) (before : Scope) (texts : List String) : Prop :=
+意味: ジョブの並び `texts` のそれぞれが、解析器の答えから、分岐のあるスクリプト `ps` に読んであり、その文を、文ごとの、変数を残したままの読み `js` に切ってあること。`js` は検査を通る。
+文がどの意味 `Ms` を持っても、`ps` の文と条件を、そのために `js` に読んだものに置き換えたスクリプト（`JobsRead`）に許される結果は、`js` の文を順に実行する並びにも許されること（`JobsPermit`）。 -/
+def BranchesKept (t : Desk) (before : Scope) (texts : List String) : Prop :=
   ∃ js ps, t.readJobs 0 before texts = some js ∧ FromTexts t 0 texts ps js ∧ Written t 0 before texts ((stmtsOf js).map fun e => (e.vars, e.stmt)) ∧
-    (followed before js = true ∨ (t.node, branchesNote) ∈ d.statementPremises) ∧
-    (followed before js = true → ∀ (M0 : Meaning) (Ms : List Meaning), Ms.length = (stmtsOf js).length → (∀ M ∈ Ms, GoogleSql.Tree.Truths M) →
+    followed before js = true ∧ (∀ n, addedIn js n = true → GoogleSql.Core.isVariable n = true) ∧
+    (∀ (M0 : Meaning) (Ms : List Meaning), Ms.length = (stmtsOf js).length → (∀ M ∈ Ms, GoogleSql.Tree.Truths M) →
       ∃ rs, GoogleSql.Tree.JobsRead M0 Ms ps js rs ∧ GoogleSql.Tree.JobsPermit (addedIn js) (startTables before js) rs (entries Ms (stmtsOf js)))
 
 /-- 意味: `followed` が真なら、分岐のあるスクリプトに許される結果は、読んだ文の並びにも許される。 -/
@@ -138,13 +205,13 @@ theorem followed_permit {before : Scope} {js : List (ReadJob Part)} {ps : List (
     (hp : GoogleSql.Core.Each (fun p x => ∃ n, p.flat none 0 = .ok (x.1, n)) ps js) (M0 : Meaning) {Ms : List Meaning} (hl : Ms.length = (stmtsOf js).length)
     (hT : ∀ M ∈ Ms, GoogleSql.Tree.Truths M) :
     ∃ rs, GoogleSql.Tree.JobsRead M0 Ms ps js rs ∧ GoogleSql.Tree.JobsPermit (addedIn js) (startTables before js) rs (entries Ms (stmtsOf js)) :=
-  GoogleSql.Tree.jobs_permit (names := addedNames (blanked js)) (addedNames_fine _) (fun _ => rfl) M0 (by simpa [followed] using h) hp hl hT
+  GoogleSql.Tree.jobs_permit (names := addedNames (blanked js)) (addedNames_fine _) (fun _ => rfl) M0 ((Bool.or_eq_true_iff.1 h).imp_right fun h => (Bool.and_eq_true_iff.1 h).2) hp hl hT
 
-theorem Written.branches {d : Delivered} {t : Desk} {before : Scope} {texts : List String} {ws : List (VarTypes × Original)} (h : Written t 0 before texts ws)
-    (hn : branchesNote ∈ t.unlike before texts → (t.node, branchesNote) ∈ d.statementPremises) : BranchesKept d t before texts := by
+theorem Written.branches {t : Desk} {before : Scope} {texts : List String} {ws : List (VarTypes × Original)} (h : Written t 0 before texts ws)
+    (hf : t.follows before texts = true) : BranchesKept t before texts := by
   obtain ⟨js, ps, a1, a2, rfl⟩ := h.readJobs
-  refine ⟨js, ps, a1, a2, h, (Desk.unlike_none a1).imp_right hn, ?_⟩
-  intro hf M0 Ms hl hT
+  rw [Desk.follows_of a1] at hf
+  refine ⟨js, ps, a1, a2, h, hf, fun _ => addedIn_variable hf, fun M0 Ms hl hT => ?_⟩
   exact followed_permit hf a2.flat M0 hl hT
 
 /-- Every script that was read is written in the sense of `Written`. -/
@@ -198,7 +265,7 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
     (hn : GoogleSql.Tree.Script.nodes helpers start target final cs = .ok (ns, names)) (hr : start.Right T its)
     (safe : ∀ e, ¬ GoogleSql.Tree.Nodes.Ev T M its ns (.error e))
     (free : ¬ GoogleSql.Tree.Script.Stuck (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] (GoogleSql.Tree.withMeaning M names cs))
-    (own : ∀ M n r, addedIn js n = true → ¬ GoogleSql.Tree.before T its start M n r)
+    (own : ∀ M n r, GoogleSql.Core.isVariable n = true → ¬ GoogleSql.Tree.before T its start M n r)
     (fits : ∀ x ∈ startTables s js, x.Ready (start.has.lookup ·) (GoogleSql.Tree.before T its start) []) :
     ∃ ps rs, ∃ ms : List Meaning, FromTexts t 0 texts ps js ∧ (ms.length = (stmtsOf js).length ∧ ∀ N ∈ ms, ∃ n ∈ names, N = M n) ∧ GoogleSql.Tree.JobsRead M0 ms ps js rs ∧
       ∀ W : World (GoogleSql.Tree.Reading Part) State, (GoogleSql.Tree.readings Part).Does (start.has.lookup ·) (GoogleSql.Tree.before T its start) W →
@@ -215,7 +282,7 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
   rw [entries_of a3] at b2
   refine ⟨ps, rs, ws.map (·.1), a2, ⟨by simpa using (congrArg List.length a3).symm, fun N hN => ?_⟩, b1, fun W hW => ?_⟩
   · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hN; exact h2 x hx
-  obtain ⟨c1, c2⟩ := b2 _ _ W [] hW own (fun _ _ => rfl) fits
+  obtain ⟨c1, c2⟩ := b2 _ _ W [] hW (fun M n r ha => own M n r (addedIn_variable hf ha)) (fun _ _ => rfl) fits
   refine ⟨fun st rows hst ht => ?_, fun st hst => ?_⟩
   · obtain ⟨st', d1, d2⟩ := c1 st hst
     refine h3 st' rows d1 ?_
@@ -227,17 +294,19 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
     obtain ⟨M', τ, w, -, d2⟩ := h4 st' e d1
     exact ⟨M', τ, w, st', e, d2⟩
 
-/-- 題名: 渡された変換のどのスクリプトでも、分岐のために書いた文の並びは検査を通るか、通らないことがノードの前提に載っている。通るなら、分岐のあるスクリプトに許される結果は、その並びにも許される
+/-- 題名: 渡された変換のどのスクリプトでも、分岐のために書いた文の並びは検査を通っていて、分岐のあるスクリプトに許される結果は、その並びにも許される
 
 分岐は、解析器の答えから読んだものである。検査（`followed`）は、条件の値を入れる文、条件の付いた文、条件の下で宣言する変数に NULL を入れる文、ASSERT のそれぞれが、並びの中のその場所で、要る形をしていることを、文ごとに確かめる。
 分岐の無いスクリプトには、確かめるものが無い。比べるスクリプトの、文と条件のそれぞれは、その部分のために読んだ文から決まる（`Tree.JobsRead`、`Tree.jobsRead_unique`）。分岐の中の文は、読んだ文から、並びのために付けた条件を
 除いたもの、条件は、そのために読んだ文の中の条件の式である。
 
-検査は、変換のたびに計算する。通らないスクリプトも断らず、外部で確認する前提（`branchesNote`）を挙げる。
+検査は、変換のたびに計算し、通らないスクリプトは断る。比べるのは、繰り返しを回数だけ並べて書き、手続きの呼び出しと EXECUTE IMMEDIATE を、それが実行する文に置き換えた後のスクリプトである。宣言されたキーを確かめるために
+Flowtract が加えた ASSERT（`keyMark`）も、その文の 1 つとして入る。送られる SQL には、その文は無い。
 
-述べていないこと: 検査を通るスクリプトに、前提が載らないこと。部分のために読んだ文の並びが、書かれた文のすることを表していること（トランザクションの取り消し、手続きの呼び出し、
-EXECUTE IMMEDIATE を書き直した文も、ここでは読んだ文である）。スクリプトの前に、加えた変数の名前のテーブルが無いことと、スクリプトが条件の下で行を変えるテーブルの行が、列の型に合うことは、
-結論の側の仮定である（`JobsPermit`）。
+述べていないこと: 繰り返しを並べて書いたスクリプトが、書かれたスクリプトと同じことをすること（`Control.loops_ok`）。部分のために読んだ文の並びが、書かれた文のすることを表していること（トランザクションの取り消し、手続きの呼び出し、
+EXECUTE IMMEDIATE を書き直した文も、ここでは読んだ文である）。次の 2 つは、結論の側の仮定である（`JobsPermit`）。スクリプトの前に、加えた変数の名前のテーブルが無いこと：加えた名前がどれも変数の名前であることを、この定理が述べ、
+変換は、その名前のテーブルを断る（`readers?`）。スクリプトが条件の下で行を変えるテーブルの行が、列の型に合うこと：検証の命題は、入力のテーブルと実行前からあるテーブルについて、これを前提に置くが
+（`Verify.InputRow`、`Verify.statePremise`）、2 つをつなぐ定理は無い。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -245,7 +314,7 @@ EXECUTE IMMEDIATE を書き直した文も、ここでは読んだ文である�
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
 theorem step_branches {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d (OfScripts i d (BranchesKept d)) :=
+    EveryNode sha i d (OfScripts i d BranchesKept) :=
   step_every_branched (fun _ _ _ _ _ hj _ hn => (let ⟨_, h1⟩ := hj.written; h1.branches hn)) h
 
 end Flowtract.Translate

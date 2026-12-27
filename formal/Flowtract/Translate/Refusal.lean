@@ -732,6 +732,8 @@ theorem refuses_operationStep (sha : ByteArray → String) (desk : String → De
     · exact refuses_ok _
     · split
       · exact refuses_unsupported _ _ _
+      split
+      · exact refuses_unsupported _ _ _
       · split
         · split
           · split

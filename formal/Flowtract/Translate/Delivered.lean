@@ -417,19 +417,6 @@ def operationAsks : List Ask :=
 意味: 閉包の中の操作について、外部で確認する前提の文。 -/
 def operationPremise : String := Ask.full operationAsks
 
-/-- 意味: `branchesNote` が、外部で確認するよう求めること。 -/
-def branchesAsks : List Ask :=
-  [
-    { en := "The statements that Flowtract wrote for the branches of this script (IF, CASE, loops, RAISE) do what the branches do: each runs exactly where the conditions of the script lead."
-      ja := "Flowtract がこのスクリプトの分岐（IF、CASE、繰り返し、RAISE）のために書いた文が、分岐のとおりに動く。どの文も、スクリプトの条件が導くところでだけ実行される。"
-      more := "Flowtract compares these statements with the script, and for this script the comparison did not succeed. That alone is no fault of the script or of the translation: the comparison does not cover SET @@time_zone under a condition, nor a variable that is declared more than once under conditions, as by a FOR inside an IF or by a DECLARE inside a loop. With SET @@time_zone and every DECLARE before the conditions and the loops, this premise is not needed for these reasons."
-      moreJa := "Flowtract は、これらの文をスクリプトと比べて確かめるが、このスクリプトでは確かめられなかった。それだけでは、スクリプトや変換の誤りを意味しない。条件の下の SET @@time_zone と、条件の下で 2 回以上宣言される変数（IF の中の FOR、繰り返しの中の DECLARE など）は、この確かめの対象に入っていない。SET @@time_zone と DECLARE をどれも条件と繰り返しの前に書けば、これらの理由では、この前提は要らない。" } ]
-
-/-- The premise stated for a script whose branches the check does not cover (`Desk.unlike`).
-
-意味: 分岐のために書いた文の並びが検査を通らないスクリプトを送るノードについて、外部で確認する前提の文。 -/
-def branchesNote : String := Ask.full branchesAsks
-
 /-- 意味: `versionPremise` が、外部で確認するよう求めること。 -/
 def versionAsks : List Ask :=
   [

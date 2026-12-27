@@ -116,37 +116,6 @@ theorem copiesAlike_more {w : Script} {t : Desk} (h : More t.responses rs') (he 
       exact he
     · cases he
 
-theorem read_more {w : Script} {z} (he : w.read desk sha = .ok (.inr z)) (h : Desks desk desk' rs') : w.read desk' sha = .ok (.inr z) := by
-  unfold Script.read at he ⊢
-  rw [h.same]
-  obtain ⟨a, h1, he⟩ := bind_ok he
-  split at he
-  · cases he
-  · split at he
-    · cases he
-    · rename_i hr
-      split at he
-      · cases he
-      · rename_i hy
-        refine bind_ok_iff.2 ⟨_, jobs_more (h.more _) h1, ?_⟩
-        have h2 := readsSame_more (h.more _) (by simpa using hr)
-        have h3 := copiesAlike_more (h.more _) (by simpa using hy)
-        simp only [h2, h3, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-        exact he
-
-theorem reads_more (h : Desks desk desk' rs') : ∀ {ws : List Script} {read}, ws.mapM (·.read desk sha) = .ok read →
-    (∀ z ∈ read, ∃ y, z = .inr y) → ws.mapM (·.read desk' sha) = .ok read
-  | [], _, he, _ => by simpa only [List.mapM_nil] using he
-  | w :: ws, read, he, hz => by
-    rw [List.mapM_cons] at he ⊢
-    obtain ⟨a, h1, he⟩ := bind_ok he
-    obtain ⟨l, h2, he⟩ := bind_ok he
-    cases he
-    obtain ⟨y, rfl⟩ := hz a List.mem_cons_self
-    exact bind_ok_iff.2 ⟨_, read_more h1 h, bind_ok_iff.2 ⟨_, reads_more h h2 fun z hm => hz z (List.mem_cons_of_mem _ hm), rfl⟩⟩
-
-/-! ## The check of the branches -/
-
 theorem entries_more {t : Desk} (h : More t.responses rs') {j : Nat} : ∀ {its : List GoogleSql.Tree.Script.Item} {k : Nat} {s : Scope} {y},
     t.entries j k s its = some y → Desk.entries { t with responses := rs' } j k s its = some y
   | [], _, _, _, he => he
@@ -202,30 +171,51 @@ theorem readJobs_more {t : Desk} (h : More t.responses rs') : ∀ {texts : List 
             rw [readJobs_more h h2]; rfl
       · cases he
 
-/-- What a run says of the branches of a script that was read does not change with more answers. -/
-theorem unlike_more {w : Script} {z} (he : w.read desk sha = .ok (.inr z)) (h : Desks desk desk' rs') : w.unlike desk = w.unlike desk' := by
-  obtain ⟨_, _, _⟩ := z
-  obtain ⟨_, hj⟩ := Script.read_jobs he
+/-- 補助定理: 分岐のために書いた文の検査は、答えが増えても変わらない。 -/
+theorem follows_more {t : Desk} (h : More t.responses rs') {before : Scope} {texts : List String} {cs s'} (hj : Jobs t 0 before texts cs s') (he : t.follows before texts = true) :
+    Desk.follows { t with responses := rs' } before texts = true := by
   obtain ⟨_, hw⟩ := hj.written
   obtain ⟨_, _, h1, -⟩ := hw.readJobs
-  have h2 : (desk' w.path).readJobs 0 w.before w.texts = some _ := h.same w.path ▸ readJobs_more (h.more _) h1
-  exact (Desk.unlike_of h1).trans (Desk.unlike_of h2).symm
+  rw [Desk.follows_of (readJobs_more h h1)]
+  rwa [Desk.follows_of h1] at he
 
-theorem unlikes_more (h : Desks desk desk' rs') {ws : List Script} : ∀ {read}, ws.mapM (·.read desk sha) = .ok read →
-    (∀ z ∈ read, ∃ y, z = .inr y) → ws.flatMap (·.unlike desk) = ws.flatMap (·.unlike desk') := by
-  induction ws with
-  | nil => exact fun _ _ => List.flatMap_nil.trans List.flatMap_nil.symm
-  | cons w ws ih =>
-    intro read he hz
-    rw [List.mapM_cons] at he
-    obtain ⟨a, h1, he⟩ := bind_ok he
-    obtain ⟨l, h2, he⟩ := bind_ok he
-    have e : a :: l = read := Except.ok.inj he
-    obtain ⟨y, hy⟩ := hz a (e ▸ List.mem_cons_self)
-    have h3 := ih h2 fun z hm => hz z (e ▸ List.mem_cons_of_mem _ hm)
-    have h4 := unlike_more (hy ▸ h1) h
-    simp only [List.flatMap_cons]
-    exact congr (congrArg _ h4) h3
+theorem read_more {w : Script} {z} (he : w.read desk sha = .ok (.inr z)) (h : Desks desk desk' rs') : w.read desk' sha = .ok (.inr z) := by
+  unfold Script.read at he ⊢
+  rw [h.same]
+  obtain ⟨a, h1, he⟩ := bind_ok he
+  split at he
+  · cases he
+  · split at he
+    · cases he
+    rename_i hf
+    split at he
+    · cases he
+    · rename_i hr
+      split at he
+      · cases he
+      · rename_i hy
+        refine bind_ok_iff.2 ⟨_, jobs_more (h.more _) h1, ?_⟩
+        have h4 := follows_more (h.more _) (Desk.jobs_ok h1) (by simpa using hf)
+        have h2 := readsSame_more (h.more _) (by simpa using hr)
+        have h3 := copiesAlike_more (h.more _) (by simpa using hy)
+        simp only [h2, h3, h4, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        exact he
+
+theorem mapM_more {α β γ : Type} {f g : α → M (β ⊕ γ)} (h : ∀ a y, f a = .ok (.inr y) → g a = .ok (.inr y)) : ∀ {l : List α} {read}, l.mapM f = .ok read →
+    (∀ z ∈ read, ∃ y, z = .inr y) → l.mapM g = .ok read
+  | [], _, he, _ => by simpa only [List.mapM_nil] using he
+  | a :: l, read, he, hz => by
+    rw [List.mapM_cons] at he ⊢
+    obtain ⟨b, h1, he⟩ := bind_ok he
+    obtain ⟨bs, h2, he⟩ := bind_ok he
+    cases he
+    obtain ⟨y, rfl⟩ := hz b List.mem_cons_self
+    exact bind_ok_iff.2 ⟨_, h _ _ h1, bind_ok_iff.2 ⟨_, mapM_more h h2 fun z hm => hz z (List.mem_cons_of_mem _ hm), rfl⟩⟩
+
+-- a script is not unfolded here: its messages are long texts
+theorem reads_more (h : Desks desk desk' rs') {ws : List Script} {read} (he : ws.mapM (·.read desk sha) = .ok read)
+    (hz : ∀ z ∈ read, ∃ y, z = .inr y) : ws.mapM (·.read desk' sha) = .ok read :=
+  mapM_more (fun _ _ h1 => read_more h1 h) he hz
 
 /-! ## The conversion of the statements -/
 
@@ -355,8 +345,6 @@ theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
           dsimp only
           refine bind_ok_iff.2 ⟨_, h5, ?_⟩
           rw [ite_eq_right hn]
-          rw [unlike_more h1 hk] at h
-          rw [unlike_more (first_read h4) hk] at h
           exact scripted_within [(D, D', _), (_, _, _)] (by
             intro p hp
             simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
@@ -367,7 +355,6 @@ theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
           dsimp only
           refine bind_ok_iff.2 ⟨_, h5, ?_⟩
           rw [ite_eq_right hn]
-          rw [unlike_more h1 hk, unlikes_more hk h4 (by simp)] at h
           exact scripted_within [(D, D', _), (_, _, _), (D, D', _)] (by
             intro p hp
             simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
@@ -414,7 +401,6 @@ theorem viewStep_keeps (h : viewStep sha desk D moved tables x start = .ok (.don
       split at h
       · cases h
       · rename_i hf
-        rw [unlike_more h2 hk] at h
         split at h
         · refine bind_ok_iff.2 ⟨texts, h1, bind_ok_iff.2 ⟨_, read_more h2 hk, ?_⟩⟩
           simp only
@@ -466,8 +452,7 @@ theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a'
       obtain ⟨a, h2, h⟩ := bind_ok h
       split at h
       · cases h
-      · rw [unlike_more h2 hk] at h
-        obtain ⟨_, h3, h⟩ := bind_ok h
+      · obtain ⟨_, h3, h⟩ := bind_ok h
         exact bind_ok_iff.2 ⟨_, read_more h2 hk, bind_ok_iff.2 ⟨_, h3, scripted_within [(D, D', _)] (one_part hw _) hm _ h⟩⟩
 
 end

@@ -36,7 +36,7 @@ written that computes the value.
   (`Control.flat_ok`). A condition is written as `ASSERT NOT ((c) IS TRUE)` before a branch that ends with RAISE, and otherwise as two variables,
   `flowtract_if_<n>` for THEN and `flowtract_if_<n+1>` for ELSE. Under such a variable g every statement keeps its text and becomes a command
   under g (`Script.Item.gate`, `Script.Item.behind`, `Command.gated`): where g is not TRUE, no part of it is computed, a subquery in it included. A DECLARE with a value and the `x` of `CASE x`
-  give NULL first (nothing that is run there reads it). CREATE, DROP, ALTER, an EXECUTE IMMEDIATE whose text is
+  give NULL first (nothing that is run there reads it), unless the variable is there already, as in the second round of a loop. CREATE, DROP, ALTER, `SET @@time_zone`, an EXECUTE IMMEDIATE whose text is
   one of these or cannot be computed, a CALL that contracts describe and transactions are refused there. A
   column named like such a variable would hide it in a value; `Script.Item.read` refuses that (`hidesFlag`). The message of RAISE is not computed: the script
   fails with it or without it.
@@ -967,6 +967,8 @@ def Cut.allowed (c : Cut) : V Unit :=
   | .plain (.statement true), some _ => needsChoice "CREATE, DROP or ALTER"
   | .plain (.outside ..), some _ => needsChoice "CALL of a procedure that the script does not make"
   | .plain (.transaction ..), some _ => needsChoice "BEGIN TRANSACTION, COMMIT or ROLLBACK"
+  | .plain (.zone _), some _ => refuse (.value "script" "IF or CASE" "SET @@time_zone that is run on some paths only"
+      "one SET @@time_zone outside the branches, with the choice in its value, such as IF(condition, 'Asia/Tokyo', @@time_zone)")
   | _, _ => .ok ()
 
 /-! ## Cutting the text -/
@@ -1160,7 +1162,7 @@ def Cell.written (sql : String) : Cell → V String
   | .number i => .ok (toString i)
   | .null t => .ok ("CAST(NULL AS " ++ t ++ ")")
 
-/-- 意味: `CASE x` の `x` か、条件の下の `SET @@time_zone = x` の `x` の、値を持つ変数の名前。`n` は、`x` の始まりのバイト。 -/
+/-- 意味: `CASE x` の `x` の、値を持つ変数の名前。`n` は、`x` の始まりのバイト。 -/
 def caseName (n : Nat) : String := "flowtract_case_" ++ toString n
 
 /-- 意味: 場所 `v` の条件の文字列。`subject` があれば、その変数の値と `v` の式を `=` で比べる。 -/
@@ -1505,7 +1507,7 @@ def Cutting.after (st : Cutting) (sql : String) (gate : Option Nat) : Shape → 
 def Cutting.again (st : Cutting) (d : Duty) : Cutting :=
   let begins (p n : String) : Bool := p.toList.isPrefixOf n.toList
   let old (n : String) : Bool := match d with
-    | .plain (.subject v) | .plain (.zone v) => n == caseName v.1
+    | .plain (.subject v) => n == caseName v.1
     | .plain (.execute x) => begins ("flowtract_using_" ++ toString x.start ++ "_") n || begins ("flowtract_arg_" ++ toString x.start ++ "_") n
     | .plain (.outside _ _ start) => begins ("flowtract_arg_" ++ toString start ++ "_") n
     | _ => false
@@ -1962,18 +1964,11 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
       .ok (y.1, y.2.1, after.note c.gate (p.gives sql st.texts))
     | .plain (.defined name) => .ok (⟨.noted (procedureNote name) [name] [], "SELECT 1", []⟩, [], st)
     | .plain (.transaction begins undone) => .ok (⟨.transaction begins undone, "SELECT 1", []⟩, [], st)
-    | .plain (.zone v) => do
+    | .plain (.zone _) => do
       if c.away || !st.frames.isEmpty then
         refuse (.value "script" "SET" "@@time_zone in a procedure" "SET @@time_zone in the script itself; the documents do not say which time zone holds after the CALL")
       let y ← c.item sql whole st.known
-      match c.gate with
-      | none => .ok (⟨y.1, y.2.1, st.hides⟩, [], { st with zoned := true })
-      | some k =>
-        -- the zone has a value on every path, and the expression is computed only behind the condition
-        let name := caseName v.1
-        .ok (⟨.declare [name] true, "SELECT (" ++ (← spanText sql v) ++ ")", st.hides⟩,
-          [⟨.zone none, "SELECT IFNULL(IF(" ++ openName k ++ ", " ++ name ++ ", @@time_zone), ERROR('@@time_zone is set to NULL'))", st.hides⟩],
-          { st with zoned := true, known := ← st.known.withOwn name none })
+      .ok (⟨y.1, y.2.1, st.hides⟩, [], { st with zoned := true })
     | .plain (.row name fields q k n) => do
       let y ← c.item sql whole st.known
       .ok (⟨.listed k n, ← spanText sql q, st.hides⟩, [⟨y.1, y.2.1, st.hides⟩], (st.after sql c.gate (.row name fields q k n)).typed y.2.2)
@@ -2051,10 +2046,10 @@ def Cut.guesses (c : Cut) (k : ItemKind) : Bool :=
   | .plain (.execute _), .statement false => true
   | _, _ => false
 
-/-- 意味: 書いた文 `p` 1 つを、スクリプトの文にしたもの。もとの文が条件の下にあれば、同じ条件が付く。既定のタイムゾーンを変える文には付かず、文の中に条件が書いてある。
-呼び出し側の変数の値を取っておく文と、戻す文にも付かない（`Cut.always`）。その値は、呼び出しが行われない経路でも要る。 -/
+/-- 意味: 書いた文 `p` 1 つを、スクリプトの文にしたもの。もとの文が条件の下にあれば、同じ条件が付く。
+呼び出し側の変数の値を取っておく文と、戻す文には付かない（`Cut.always`）。その値は、呼び出しが行われない経路でも要る。 -/
 def Cut.itemFor (c : Cut) (whole : String) (place : Option Spot) (p : Piece) : Script.Item :=
-  ⟨p.kind, whole, p.sql, p.hides, if p.kind.setsZone || c.always p.kind then none else c.gate.map openName, c.aim?, place, c.guesses p.kind⟩
+  ⟨p.kind, whole, p.sql, p.hides, if c.always p.kind then none else c.gate.map openName, c.aim?, place, c.guesses p.kind⟩
 
 /-- 意味: 作った文を、スクリプトの文にしたもの。書かれたままの文 `whole` は、最初の文が持つ。どの文の場所も、書かれた文の場所 `place`。 -/
 def Cut.items (c : Cut) (whole : String) (place : Option Spot) (p : Piece) (ps : List Piece) : List Script.Item :=

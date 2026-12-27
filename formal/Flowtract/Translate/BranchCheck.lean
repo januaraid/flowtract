@@ -6,8 +6,8 @@ import Flowtract.Translate.Scripts
 # Flowtract.Translate.BranchCheck — the check of the statements written for the branches of a script
 
 `Tree.jobs_permit` says that a list of statements permits what the script with its branches permits, where a check of the list succeeds. `followed` is this check for the statements a
-translation was made from: `Desk.readJobs` reads the statements of a script once more, with the element of the list each belongs to. A run computes it (`Desk.unlike`): a script that does not
-pass is translated as before, and its node gets the outside premise `branchesNote`.
+translation was made from: `Desk.readJobs` reads the statements of a script once more, with the element of the list each belongs to. A run computes it (`Desk.follows`) and refuses a script that
+does not pass (`Script.read`, `operationStep`).
 -/
 
 namespace Flowtract.Translate
@@ -57,7 +57,7 @@ def holdsChars (x : List Char) : List Char → Bool
 def flagMark : List Char := ":flowtract_if_".toList
 
 /-- 意味: テーブルの名前 `n` が、条件の変数の名前の形であること。どのジョブの変数でもよい。 -/
-def isFlag (n : String) : Bool := n.toList.head? == some '@' && holdsChars flagMark n.toList
+def isFlag (n : String) : Bool := GoogleSql.Core.isVariable n && holdsChars flagMark n.toList
 
 /-- 意味: ジョブ `j` の、並びのために加えた変数の名前。`declared` は、条件の下で宣言する変数。 -/
 def addedNames (declared : List String) (j : Nat) : GoogleSql.Tree.Added.Names where
@@ -89,7 +89,7 @@ def addedIn (js : List (ReadJob Part)) (n : String) : Bool := isFlag n || (blank
 
 /-- 意味: 読んだスクリプト `js` に分岐が無いか、分岐のために書いた文の並びが、検査を通ること。 -/
 def followed (before : Scope) (js : List (ReadJob Part)) : Bool :=
-  (js.all fun x => GoogleSql.Tree.straight x.1 x.2) ||
+  (js.all fun x => GoogleSql.Tree.straight x.1 x.2) || (blanked js).all GoogleSql.Core.isVariable &&
     GoogleSql.Tree.checkJobs (addedNames (blanked js)) (changedTables js) 0 { tables := startTables before js } js
 
 /-! ## The check in a run -/
@@ -106,11 +106,12 @@ def Desk.plain (t : Desk) : Nat → List String → Bool
         | .ok (ops, gs) => GoogleSql.Tree.straight ops (gs.map List.flatten) && t.plain (j + 1) texts
       | _ => false
 
-/-- **What a run says of a script whose branches it could not compare**, once for a node.
+/-- 意味: ジョブ `texts` に分岐が無いか、分岐のために書いた文の並びが、読めて、検査（`followed`）を通ること。 -/
+def Desk.follows (t : Desk) (before : Scope) (texts : List String) : Bool := t.plain 0 texts || (t.readJobs 0 before texts).any (followed before)
 
-意味: ジョブ `texts` の分岐のために書いた文の並びが、検査（`followed`）を通らないなら、そのことについての前提 `branchesNote`。分岐が無いか、検査を通れば、空。 -/
-def Desk.unlike (t : Desk) (before : Scope) (texts : List String) : List String :=
-  if t.plain 0 texts || (t.readJobs 0 before texts).any (followed before) then [] else [branchesNote]
+/-- The message for a script whose branches the check does not cover. -/
+def branchesText : String :=
+  "a script with IF, CASE, a loop or RAISE, where Flowtract could not confirm that the statements it writes for the branches do what the script does. This is a limit of its own check and no error of the script. Write the condition into the statements themselves (a WHERE, or IF in an expression)"
 
 theorem straight_chunks {β : Type} (ops : List (GoogleSql.Tree.Control.Op Part)) : ∀ {its : List (List GoogleSql.Tree.Script.Item)} {es : List (List β)},
     GoogleSql.Tree.straight ops its = true → GoogleSql.Tree.straight ops ((GoogleSql.Tree.chunks (its.map (·.length)) es).map List.flatten) = true := by
@@ -163,21 +164,13 @@ theorem Desk.plain_straight {t : Desk} : ∀ {texts : List String} {j : Nat} {s 
             rw [List.all_cons, straight_chunks _ h1, plain_straight h2 h3]; rfl
       · cases h
 
-/-- Where the script can be read, the line is there exactly if the check fails. -/
-theorem Desk.unlike_of {t : Desk} {before : Scope} {texts : List String} {js : List (ReadJob Part)} (hj : t.readJobs 0 before texts = some js) :
-    t.unlike before texts = if followed before js then [] else [branchesNote] := by
-  unfold Desk.unlike
+/-- Where the script can be read, the answer is that of the check. -/
+theorem Desk.follows_of {t : Desk} {before : Scope} {texts : List String} {js : List (ReadJob Part)} (hj : t.readJobs 0 before texts = some js) :
+    t.follows before texts = followed before js := by
+  unfold Desk.follows
   rw [hj, Option.any_some]
   by_cases h : t.plain 0 texts = true
   · rw [show followed before js = true from by rw [followed, Desk.plain_straight h hj, Bool.true_or], h]; rfl
   · rw [Bool.eq_false_iff.2 h, Bool.false_or]
-
-/-- **Silence means that the check succeeded.** -/
-theorem Desk.unlike_none {t : Desk} {before : Scope} {texts : List String} {js : List (ReadJob Part)} (hj : t.readJobs 0 before texts = some js) :
-    followed before js = true ∨ branchesNote ∈ t.unlike before texts := by
-  rw [Desk.unlike_of hj]
-  cases followed before js with
-  | true => exact .inl rfl
-  | false => exact .inr (List.mem_singleton.2 rfl)
 
 end Flowtract.Translate

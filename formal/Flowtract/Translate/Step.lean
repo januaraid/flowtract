@@ -879,16 +879,14 @@ theorem operationCommands_same {n : RawNode} {tables : List Schema.Table} (h1 : 
     (cs : List GoogleSql.Tree.Command) : operationCommands [] n tables [] cs = cs := by
   rw [operationCommands, h1, h2, GoogleSql.Tree.withLoss_same, List.filter_eq_nil_iff.2 fun _ _ => by simp [declaredExpiry, Schema.Expiry.loses]]; rfl
 
-/-- 意味: スクリプト `w` の分岐のために書いた文が、検査を通らないなら、そのことについての前提（`Desk.unlike`）。 -/
-def Script.unlike (w : Script) (desk : String → Desk) : List String := (desk w.path).unlike w.before w.texts
-
 /-- 意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/
 def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → String) :
     M (List Request ⊕ (List GoogleSql.Tree.Node × GoogleSql.Tree.Scope × List Exchange)) := do
   match ← (desk w.path).jobs 0 w.before w.texts with
   | .wait rs => .ok (.inl rs)
   | .read cs s ex =>
-    if !w.readsSame (desk w.path) s then stopUnsupported (desk w.path).node "update" (w.readText (desk w.path) s)
+    if !(desk w.path).follows w.before w.texts then stopUnsupported (desk w.path).node "script" branchesText
+    else if !w.readsSame (desk w.path) s then stopUnsupported (desk w.path).node "update" (w.readText (desk w.path) s)
     else if !w.copiesAlike (desk w.path) then stopUnsupported (desk w.path).node "update" (w.copiesText (desk w.path))
     else if cs.any w.leaks then
       stopUnsupported (desk w.path).node "update" "with onSchemaChange other than IGNORE Dataform sends the update through EXECUTE IMMEDIATE, where the variables of the script are not visible, and a condition of the update reads one"
@@ -904,10 +902,12 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
 /-- 意味: 文の並び `ns` が、スクリプトのジョブの文字列を、文に切り、文ごとの答えを読み、期限で行が消えることを書き加えて（`Script.commands`）直したもので、`s` が、最後の文の後に見えるもので
 あること。`EXECUTE IMMEDIATE` で実行される文は、そこから見えない変数を読まない。作成の後のテーブルが分かっているときは、列の制限と既定の丸め方が変わらず、
 ツールが列を比べるなら、列も変わらない。対象を作るどの文も、分割とクラスタ化の句が挙げる列を、句の受け付ける型で作る。ツールが対象の列を途中で読んで文を書くなら、そのときの列は、文を書くのに使ったものである
-（`Script.readsSame`）。複製のジョブで分割を置き換えるなら、複製の元は、対象と同じ列を持ち、対象の分割は、作成の後と同じである（`Script.copiesAlike`）。 -/
+（`Script.readsSame`）。複製のジョブで分割を置き換えるなら、複製の元は、対象と同じ列を持ち、対象の分割は、作成の後と同じである（`Script.copiesAlike`）。
+分岐のために書いた文の並びは、検査を通る（`Desk.follows`）。 -/
 def Script.Ends (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) (s : GoogleSql.Tree.Scope) : Prop :=
   ∃ cs ms, Jobs (desk w.path) 0 w.before w.texts cs s ∧ GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) cs) = .ok (ns, ms) ∧
-    cs.any w.leaks = false ∧ w.keepsColumns cs = true ∧ w.keepsLimits s = true ∧ w.unlaid? cs = none ∧ w.readsSame (desk w.path) s = true ∧ w.copiesAlike (desk w.path) = true
+    cs.any w.leaks = false ∧ w.keepsColumns cs = true ∧ w.keepsLimits s = true ∧ w.unlaid? cs = none ∧ w.readsSame (desk w.path) s = true ∧ w.copiesAlike (desk w.path) = true ∧
+    (desk w.path).follows w.before w.texts = true
 
 /-- 意味: 文の並び `ns` が、スクリプトを読んで直したものであること（`Script.Ends`）。 -/
 def Script.Gives (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) : Prop := ∃ s, w.Ends desk ns s
@@ -1211,9 +1211,9 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
       else
         let seen := D.add n.name columns (own.cols.filterMap (·.2.sql?))
         match read with
-        | [.inr (u, s1, ex1)] => scripted sha moved tables x (.update c u none) [(D, c), (seen, u)] (own.limitNotes ++ s.notes ++ s1.notes ++ (createScript n start creation).unlike desk ++ update.unlike desk) (ex ++ ex1) none [] [s, s1]
+        | [.inr (u, s1, ex1)] => scripted sha moved tables x (.update c u none) [(D, c), (seen, u)] (own.limitNotes ++ s.notes ++ s1.notes) (ex ++ ex1) none [] [s, s1]
         | [.inr (u, s1, ex1), .inr (r, s2, ex2)] =>
-          scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (own.limitNotes ++ s.notes ++ s1.notes ++ s2.notes ++ (createScript n start creation).unlike desk ++ (update :: refresh).flatMap (·.unlike desk)) (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
+          scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (own.limitNotes ++ s.notes ++ s1.notes ++ s2.notes) (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
             none [] [s, s1, s2]
         | _ => stopFailed ("node " ++ n.name ++ ": a script was not read")
 
@@ -1402,7 +1402,7 @@ def keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
             stopUnsupported n.name "partition expiration" "a statement sets partition_expiration_days of a temporary table; its rows are gone with the job, so leave the option out"
           else
             scripted sha moved tables x (.update c u none) [(D, c), (D.add n.name (own.cols.map (·.1)) (own.cols.filterMap (·.2.sql?)), u)]
-              (operationPremise :: keptNote n.name :: own.limitNotes ++ s.notes ++ s1.notes ++ (createScript n start texts).unlike desk ++ (updateScript n start own texts).unlike desk) (ex ++ ex1) none fading [s, s1]
+              (operationPremise :: keptNote n.name :: own.limitNotes ++ s.notes ++ s1.notes) (ex ++ ex1) none fading [s, s1]
       else stopFailed ("node " ++ n.name ++ ": its creation does not make the columns that are known of it")
 
 /-- **An operation**: SQL the author wrote, sent as one job. Every table it creates that is no temporary one is looked at, whether it is declared
@@ -1419,6 +1419,7 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
   match ← (desk "create").jobs 0 (.start n.name none start.there) texts with
   | .wait rs => .ok (.wait rs)
   | .read cs s ex =>
+    if !(desk "create").follows (.start n.name none start.there) texts then stopUnsupported n.name "script" branchesText else
     let ws := (GoogleSql.Tree.Script.outside [] cs).filter fun w => some w != ownName? n
     match ws.findSome? (writeFault? a moved n ws) with
     | some t => stopUnsupported n.name "operation" t
@@ -1439,7 +1440,7 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
         | some t => stopUnsupported n.name "operation" t
         | none => do
           checkScopes n (tables ++ copiedAges a.ages s) none [s]
-          operated sha D moved tables x ns (t.kept (operationOuts n ws)) (s.notes ++ (desk "create").unlike (.start n.name none start.there) texts) (ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }) s.fading [s]
+          operated sha D moved tables x ns (t.kept (operationOuts n ws)) s.notes (ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }) s.fading [s]
 
 /-- 意味: ほかの SQL も送るビューの、期限で行が消えることを書き加える前の、問い合わせの計画（`Done.plain`）。同じ文を、どのテーブルにも期限が無いものとして
 読む。答えが足りなければ、まだ要る要求。 -/
@@ -1474,8 +1475,8 @@ def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
       if rewrites x.node tables c.stmt then
         match ← lastingPlan sha desk D tables x.node start texts with
         | .inl rs => .ok (.wait rs)
-        | .inr q => scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] (s.notes ++ (tableScript x.node start texts).unlike desk) ex (some q) [] [s]
-      else scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] (s.notes ++ (tableScript x.node start texts).unlike desk) ex none [] [s]
+        | .inr q => scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] s.notes ex (some q) [] [s]
+      else scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] s.notes ex none [] [s]
     | _ =>
       stopUnsupported x.node.name "statements around a view"
         "what a view shows is computed when it is read, and the SQL sent before and after its query is run when it is created; beside the query of a view only statements that change neither rows nor columns are supported (GRANT, ALTER … SET OPTIONS of descriptions and labels), and statements that write a table project.dataset.table which no node makes, such as a log, if they do not name the view and have no function, call, computed text, transaction or @@variable"
@@ -1536,7 +1537,7 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
       | .inl rs => .ok (.wait rs)
       | .inr (ns, s, ex) =>
         checkScopes n tables none [s]
-        scripted sha moved tables x (tableStage n tables ns) [(D, ns)] (s.notes ++ (tableScript n start creation).unlike desk) ex none [] [s]
+        scripted sha moved tables x (tableStage n tables ns) [(D, ns)] s.notes ex none [] [s]
 
 /-- Steps 7 and 8 for one node: skipped while a node it depends on is not done, whether the SQL mentions it or not, because an operation may write what the
 node reads under another name; asked for when an answer is missing; otherwise read. -/

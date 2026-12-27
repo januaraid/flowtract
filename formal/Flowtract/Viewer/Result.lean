@@ -216,16 +216,16 @@ def orderNote : String := "これは、SQL を解析した結果の順に計算�
 def isMerge (cause : Json) : Bool := J.has cause "merge"
 
 /-- Whether a counterexample may rest on an evaluation that is earlier than the SQL has it, or on what the documentation leaves open. The data of a
-failing MERGE always claim the first; the failure is certain where the rows say so. -/
+failing MERGE always claim the first. The kernel confirms that a statement can fail, also where the rows that were computed leave no choice. -/
 def mayFail (ct : Json) : Bool :=
-  J.s (J.get ct "evaluation") "reference" == "earlyEvaluation" && !J.has (J.get (J.get (J.get ct "outcome") "cause") "merge") "certain"
+  J.s (J.get ct "evaluation") "reference" == "earlyEvaluation"
 
 /-- The rows that make a MERGE fail: a row of the table and the rows of the source that match it. Computed, not confirmed by the kernel. -/
 def mergeView (cause : Json) : H :=
   let x := J.get cause "merge"
   let keys := J.l x "keys"
   when (isMerge cause) ([el .p ["テーブルの 1 行に、ソースの複数の行が対応します。",
-      if J.null? x "certain" then "失敗が確かなものかどうかは分かりません。" else if J.has x "certain" then "次の行については、句の当てはまる行が 2 行以上あり、テーブルの行を書くので、MERGE は失敗します。"
+      if J.null? x "certain" then "失敗が確かなものかどうかは分かりません。" else if J.has x "certain" then "次の行については、句の当てはまる行が 2 行以上あり、テーブルの行を書きます。公式の文書では、このとき MERGE は失敗します。"
         else "この場合に BigQuery が失敗するかどうかは、公式の文書からは決まりません。"] "" [.mark .role "merge"]]
     ++ if J.null? x "row" then [el .p ["どの行が失敗させるかは分かりません。"]] else
       [el .p ["次の行は、Flowtract がデータから計算したもので、カーネルが確認した事実ではありません。"] "meta"]

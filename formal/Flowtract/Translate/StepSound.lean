@@ -523,6 +523,9 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
   · cases h
   · split at h
     · cases h
+    rename_i hf
+    split at h
+    · cases h
     rename_i hr
     split at h
     · cases h
@@ -542,7 +545,7 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
             split at h
             · exact absurd h stopReasons_ne
             · rename_i h2; cases h
-              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu, by simpa using hr, by simpa using hy⟩
+              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu, by simpa using hr, by simpa using hy, by simpa using hf⟩
 
 theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Gives desk ns :=
   ⟨s, Script.read_ends h⟩
@@ -629,7 +632,7 @@ theorem Script.Ends.read {w : Script} {desk : String → Desk} {ns s own k} (h :
 theorem Script.Ends.copied {w : Script} {desk : String → Desk} {ns s k source own} (h : w.Ends desk ns s) (hk : w.asked = some k) (hs : w.source = some source) (ho : w.own = some own) :
     ∃ cs m t f, Jobs (desk w.path) 0 w.before (w.texts.take (k + 1)) cs m ∧ m.table? w.before.target = some t ∧ m.table? source = some f ∧
       t.cols = f.cols ∧ t.limited = f.limited ∧ t.form = own.form := by
-  obtain ⟨-, -, -, -, -, -, -, -, -, h⟩ := h
+  obtain ⟨-, -, -, -, -, -, -, -, -, h, -⟩ := h
   simp only [Script.copiesAlike, hk, hs, ho, Option.all_some, Option.getD_some] at h
   split at h
   · rename_i cs m ex hj
@@ -807,6 +810,8 @@ theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
     split at h
     · cases h
     · split at h
+      · cases h
+      split at h
       · cases h
       · split at h
         · split at h

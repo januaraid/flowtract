@@ -471,21 +471,10 @@ theorem pieces_stay {served : List Served} {sql whole : String} {st : Cutting} {
   · cases h; exact ⟨by simp [ItemKind.idle], .inr hg⟩
   · cases h; exact ⟨by simp [ItemKind.idle], .inr hg⟩
   · split at h
-    · split at h
-      · cases h
-      · obtain ⟨x, h1, h⟩ := bind_ok.1 h
-        cases h
-        exact ⟨by simp [hh], .inr ⟨hg.ended, hg.unknown⟩⟩
-    · split at h
-      · cases h
-      · obtain ⟨x, h1, h⟩ := bind_ok.1 h
-        obtain ⟨_, -, h⟩ := bind_ok.1 h
-        obtain ⟨k', h2, h⟩ := bind_ok.1 h
-        cases h
-        refine ⟨by simp [hh], ?_⟩
-        rcases withOwn_known h2 hg.unknown with h3 | h3
-        · exact .inr ⟨hg.ended, h3⟩
-        · exact .inl ⟨_, List.mem_cons_self .., by simp [ItemKind.declares, h3]⟩
+    · cases h
+    · obtain ⟨x, h1, h⟩ := bind_ok.1 h
+      cases h
+      exact ⟨by simp [hh], .inr ⟨hg.ended, hg.unknown⟩⟩
   · obtain ⟨x, h1, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     cases h

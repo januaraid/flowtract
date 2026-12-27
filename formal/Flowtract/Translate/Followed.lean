@@ -47,11 +47,6 @@ def OfQuery (i : StepInput) (Q : RawNode → String → Msg → Prop) (ds : Desc
 
 /-! ## The way from a run to its texts -/
 
--- a long text is one term per character
-set_option maxRecDepth 4000 in
-theorem branchesNote_toConfirm : GoogleSql.Tree.toConfirm branchesNote = true :=
-  GoogleSql.Tree.letter_toConfirm (c := 'T') Ask.full_head rfl
-
 theorem Jobs.text {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : ∀ k text, texts[k]? = some text → ∃ r m its, t.parse (j + k) text = .ok r ∧
     Answered t.ds t.responses r m ∧ GoogleSql.Tree.Script.items t.served (t.joined (j + k)) text m = .ok its := by
   induction h with
@@ -65,20 +60,20 @@ theorem Jobs.text {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s
       obtain ⟨r, m, its, h⟩ := ih k text ht
       exact ⟨r, m, its, by rw [show j + (k + 1) = j + 1 + k by omega]; exact h⟩
 
-/-- `step_every_script` with what the node says of the branches of the script (`Desk.unlike`). -/
+/-- `step_every_script` with the check of the branches (`Desk.follows`). -/
 theorem step_every_branched {format : Cli.Format} {toFile : Bool} {d : Delivered} {P : Desk → Scope → List String → Prop}
     (hP : ∀ t before texts commands s, Jobs t 0 before texts commands s → (∀ x ∈ s.notes, x ∈ GoogleSql.Tree.environmentPremises → x ∈ d.readingPremises) →
-      (branchesNote ∈ t.unlike before texts → (t.node, branchesNote) ∈ d.statementPremises) → P t before texts)
+      t.follows before texts = true → P t before texts)
     (h : step sha i = .done format toFile d) : EveryNode sha i d (OfScripts i d P) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn => ?_⟩
   obtain ⟨e, hed, he⟩ := hd.named n hn
-  obtain ⟨sql, hm, hq, h1, h2⟩ := hd.read e hed
+  obtain ⟨sql, hm, hq, -, h2⟩ := hd.read e hed
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun h => ?_⟩
   obtain ⟨tables, hs, ha⟩ := hq.2 h
   refine ⟨tables, hs, fun path before texts hp => ?_⟩
   obtain ⟨cs, s, hj, hk, hb⟩ := ha path before texts hp
-  exact hP _ _ _ cs s hj (fun x hx => h2 x (hk.notes hx)) fun hx => h1 _ (hb hx) branchesNote_toConfirm
+  exact hP _ _ _ cs s hj (fun x hx => h2 x (hk.notes hx)) hb
 
 theorem step_every_script {format : Cli.Format} {toFile : Bool} {d : Delivered} {P : Desk → Scope → List String → Prop}
     (hP : ∀ t before texts commands s, Jobs t 0 before texts commands s → (∀ x ∈ s.notes, x ∈ GoogleSql.Tree.environmentPremises → x ∈ d.readingPremises) →
