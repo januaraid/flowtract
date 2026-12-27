@@ -290,7 +290,7 @@ theorem changed_part_names_its_need {c : Bool} {f : Facts} (h : judge rules c f 
   rw [ha, both_false, no_false] at hs
   exact hs.resolve_left (by simp [Cond.eval, hp])
 
-/-- 題名: 製品の部分を足すか変える選択は、処理が計算量を保証する対象に当たらないと分かっているか、保証・入力が限られている根拠・まだ置かない理由と決める工程のどれかがあると答えていなければ、実装者の判断にならない
+/-- 題名: 製品の部分を足すか変える選択は、処理が計算量を保証する対象に当たらないと分かっているか、保証・入力が限られている根拠・手間が見合わないと判断した理由・まだ判断していない理由と決める工程のどれかがあると答えていなければ、実装者の判断にならない
 
 対象に当たるかどうかに答えていないだけでは、当たらないとは扱わない。 -/
 theorem selected_process_states_its_cost {c : Bool} {f : Facts}

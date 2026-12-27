@@ -263,7 +263,7 @@ def rows : List Row := [
     rules := [
       { key := "cost-statement", effect := .investigate
         applies := .both (.is .changesPart) (.both (.is .costMatters) (.no .costStated))
-        why := "計算量を保証する対象に当たる処理に、保証も、入力が限られている根拠も、まだ置かない理由と決める工程も無い。" }] },
+        why := "計算量を保証する対象に当たる処理に、保証も、入力が限られている根拠も、手間が見合わないと判断した理由も、まだ判断していない理由と決める工程も無い。" }] },
   { principle := "F-3", number := 2, start := "形式証明で保証した計算量を、恒久", use := .byFacts,
     rules := [
       { key := "cost-test", effect := .forbid
@@ -402,7 +402,7 @@ def rows : List Row := [
     rules := [
       { key := "logic-to-trust", effect := .forbid
         applies := .is .trustsOwnLogic
-        why := "自前の判断は、証明するか、未完了の作業として残す。信頼境界に移して検査を減らさない。" }] },
+        why := "自前の判断は、証明するか、未完了の作業として残し、検証の成立の根拠にしない。信頼境界に移して検査を減らさない。" }] },
   { principle := "G-7", number := 4, start := "不具合の再現や調査のための実", use := .judged
     why := "実験か恒久的なテストかは、残した後の使い方による。残すなら、条件 1 の規則が問う。" },
   { principle := "G-7", number := 5, start := "検査の件数を、品質の代わりの", use := .judged
