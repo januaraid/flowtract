@@ -16,3 +16,8 @@
 ```
 bash trial/dbt-six/run.sh <flowtract の実行ファイル>
 ```
+
+## 最後の実行（2026-12-27、Linux x86_64）
+
+`wip/d19-int` の `6298bf0a` で、6 つとも動かした。`instruct` も `verify` も終了コード 0。どのモデルも、2 つの命題（`R-01.good` と、Flowtract が加える正常実行）が証明済みで、反例と未証明は無い。
+`instruct` が作り直した `Goals.lean` は、`a54978fa` で作ったものとバイト単位で同じで、証明は変えていない。
