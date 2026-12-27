@@ -776,7 +776,7 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   obtain ⟨cs'', e2', h0'⟩ := told_commands e2'
   cases e2.symm.trans e2'
   obtain ⟨_, -, h1⟩ := bind_ok.1 h1
-  have e : cs = [] := h0' (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1)))).2
+  have e : cs = [] := h0' (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1)))).1).2
   subst e
   have hs := commands_silent e2
   rw [(coded_notes env s.target st s it.place).2] at hs
@@ -879,10 +879,6 @@ theorem optionNotes_toConfirm {gone : Bool} {place : Option String} {kind name :
   rcases ht with ((ht | ht) | ht) | ht | ht
   case inr.inr =>
     unfold constraintNotes at ht
-    rcases List.mem_append.1 ht with ht | ht
-    · split at ht
-      · cases List.mem_singleton.1 ht; simp only [String.append_assoc]; exact on_toConfirm _
-      · cases ht
     · obtain ⟨a, -, ht⟩ := List.mem_filterMap.1 ht
       split at ht
       · cases ht; refine letter_toConfirm (c := 'A') ?_ rfl; simp only [String.toList_append, List.append_assoc]; rfl

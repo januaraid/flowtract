@@ -25,17 +25,20 @@ def scriptText (texts : List String) : String :=
 
 /-- A table under a contract is made from a query that selects the columns of the contract, so that its columns are never too many. dbt compares the query as it was before.
 
-意味: ノード `n` を作るクエリ `q` の列を、契約の列と比べるために、解析する文に書き足す設定（`contractOptions`）。 -/
+意味: ノード `n` を作るクエリ `q` の列を、契約の列と比べるために、解析する文に書き足す設定（`contractOptions`）。-/
 def RawNode.comparison (n : RawNode) (q : String) : List (String × String) :=
-  contractOptions n.compared (if n.contract.isEmpty then none else some (contractInner n.contract q))
+  contractOptions n.compared (contractInner n.contract q)
 
-/-- 意味: ツールが、クエリ `q` から、ノード `n` のテーブルかビューを作る文。契約の列と主キー、分割とクラスタ化の句、`OPTIONS` を、設定から書く。ビューとマテリアライズドビューも、テーブルを
+/-- 意味: ツールが、クエリ `q` から、ノード `n` のテーブルかビューを作る文に、設定 `added` を書き足したもの。ツールが送る文には、`added` は無い。契約の列と主キー、分割とクラスタ化の句、`OPTIONS` を、設定から書く。ビューとマテリアライズドビューも、テーブルを
 作る文として書く。クエリは、dbt のテーブルでは括弧で囲む。クエリを 1 行目から始めるので、解析器の述べる行の番号は、クエリの中の行の番号である。成果物に無い名前のノードでは、`q` のまま。
 
 例: ``create or replace table `p.mart.t` partition by day as select …``。 -/
-def RawNode.wholeText (n : RawNode) (q : String) : String :=
+def RawNode.textWith (n : RawNode) (added : List (String × String)) (q : String) : String :=
   if n.relation == "" then q
-  else "create or replace table " ++ n.relation ++ contractColumns n.contract n.keys ++ n.clauses ++ optionsText (n.options ++ n.comparison q) ++ " as" ++ if n.wrapped then " (" ++ q ++ "\n)" else " " ++ q
+  else "create or replace table " ++ n.relation ++ contractColumns n.contract n.keys ++ n.clauses ++ optionsText (n.options ++ added) ++ " as" ++ if n.wrapped then " (" ++ q ++ "\n)" else " " ++ q
+
+/-- 意味: クエリ `q` から、ノード `n` のテーブルかビューを作る文の、解析する形。契約の列と比べるための設定（`RawNode.comparison`）を持つ。 -/
+def RawNode.wholeText (n : RawNode) (q : String) : String := n.textWith (n.comparison q) q
 
 /-- 意味: 文 `s` から、終わりにある空白、注釈、`;` を除いたもの。引用符の中は、そのまま。 -/
 def bareStatement (s : String) : String :=
@@ -108,11 +111,11 @@ def RawNode.intermediate (n : RawNode) : String × Option String :=
   | some (.dbt _) | some (.snapshot _) => (suffixed n.relation "__dbt_tmp", some (n.name ++ "__dbt_tmp"))
   | _ => (backquoted dataformStaging, none)
 
-/-- 意味: 前後の文を持つノードで、ツールが、作成と全件更新のために設定から書く、テーブルを作る文と、dbt の増分更新のモデルの、途中のテーブルを作る文。終わりの `;` は除く。 -/
-def RawNode.creations (n : RawNode) : List String :=
-  (((n.compiledSql.toList ++ (n.incremental.bind (·.refresh)).toList).map fun q => bareStatement (n.wholeText q)) ++
+/-- 意味: 前後の文を持つノードで、ツールが、作成と全件更新のために設定から書く、テーブルを作る文と、dbt の増分更新のモデルの、途中のテーブルを作る文。解析する形と、ツールが送る形の組で、終わりの `;` は除く。送る形は、人に見せるためだけに使う。 -/
+def RawNode.creations (n : RawNode) : List (String × String) :=
+  (((n.compiledSql.toList ++ (n.incremental.bind (·.refresh)).toList).map fun q => (bareStatement (n.wholeText q), bareStatement (n.textWith [] q))) ++
     match n.incremental.bind fun i => i.query.map (i.statement, ·) with
-    | some (.dbt d, q) => [bareStatement (d.temporary n.intermediate.1 q)]
+    | some (.dbt d, q) => [(bareStatement (d.temporary n.intermediate.1 q), bareStatement (d.temporaryWith [] n.intermediate.1 q))]
     | _ => []).eraseDups
 
 /-- 意味: 更新の文を書くのに要る名前。`columns` は、既存のテーブルの列。 -/

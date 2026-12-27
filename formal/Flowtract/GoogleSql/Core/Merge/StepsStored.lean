@@ -60,13 +60,16 @@ private theorem lines_storing {ts : List SqlType} {M : Rules} {L : List (Row × 
   simp only [acts, List.map_append, List.map_flatMap, List.map_map]
   rfl
 
-/-- The common part of the lemmas below: `risk` says that the query that makes the pairs does not fail on the numbered rows. -/
-private theorem stored_of {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
+/-- The common part of the lemmas below and of `steps_checked_stored`; `pairs` as in `steps_of`. -/
+theorem stored_of {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
     {rest : Closure} {db : Database} {T O A N : String} {old : Table} (x : Shape) (SRC : Rel) (vs : Row) (S : Table → Prop)
     (ts : List SqlType) (hT : db T = some old) (typed : ∀ a ∈ old, a.Stored ts)
     (hv : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → x.vars.map db' = vs.map fun v => some [[v]])
-    (risk : ∀ t ch, (∃ ch s, t.Perm ((oldPlan T).den (E.at O) db ch s (Row.full [])).rows) → (x.actsPlan O SRC).Risks (D.set O c₁) (E.at A) (db.set O t) ch (.top A) (Row.full []))
-    (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s, SRC.Risks (D.set O c₁) (E.at A) db' ch s (Row.full []) ∧
+    {P : Rel} (pairs : ∀ t ch, (∃ ch s, ((oldPlan T).den (E.at O) db ch s (Row.full [])).errs = [] ∧ t.Perm ((oldPlan T).den (E.at O) db ch s (Row.full [])).rows) →
+      P.Risks (D.set O c₁) (E.at A) (db.set O t) ch (.top A) (Row.full []) ∧
+      ((P.den (E.at A) (db.set O t) ch (.top A) (Row.full [])).errs = [] → ∃ ch' s', ((x.actsPlan O SRC).den (E.at A) (db.set O t) ch' s' (Row.full [])).errs = [] ∧
+        (P.den (E.at A) (db.set O t) ch (.top A) (Row.full [])).rows = ((x.actsPlan O SRC).den (E.at A) (db.set O t) ch' s' (Row.full [])).rows))
+    (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s,
       ((SRC.den (E.at A) db' ch s (Row.full [])).errs = [] →
         (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) db' ch s (Row.full [])).rows))
     (one : ∀ src, S src → (x.rules (E.at A).env vs).Single old src)
@@ -78,7 +81,7 @@ private theorem stored_of {E : RunWorld} {inv : Database → Prop} {D : Decls} {
     (formed : x.formed = true) (len : ts.length = x.n) (hAO : O ≠ A)
     (e₁ : c₁ = ts ++ [.int64]) (e₂ : c₂ = .int64 :: .int64 :: ts) (e₃ : c₃ = ts)
     (h₁ : (views.plan q₁).push [] = oldPlan T)
-    (h₂ : (views.plan q₂).push [] = x.actsPlan O SRC)
+    (h₂ : (views.plan q₂).push [] = P)
     (h₃ : (views.plan q₃).push [] = x.afterPlan O A) :
     Closure.StoredSteps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
   have wid : ∀ a ∈ old, a.length = x.n := fun a ha => (typed a ha).typed.length.trans len
@@ -91,7 +94,7 @@ private theorem stored_of {E : RunWorld} {inv : Database → Prop} {D : Decls} {
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hr
     have hm := typed y.1 (pL.subset (List.mem_map_of_mem hy))
     exact Row.write_snoc _ hm.typed.length hm.asIs
-  have own : ∀ t₁, (L.map numbered).Perm t₁ → ∃ ch s, t₁.Perm ((oldPlan T).den (E.at O) db ch s (Row.full [])).rows := fun t₁ p => ⟨_, _, rL ▸ p.symm⟩
+  have own : ∀ t₁, (L.map numbered).Perm t₁ → ∃ ch s, ((oldPlan T).den (E.at O) db ch s (Row.full [])).errs = [] ∧ t₁.Perm ((oldPlan T).den (E.at O) db ch s (Row.full [])).rows := fun t₁ p => ⟨_, _, he, rL ▸ p.symm⟩
   rw [rL]
   refine ⟨fun r hr => by rw [wL r hr]; exact Option.some_ne_none _, fun t₁ p₁ => ?_⟩
   rw [filterMap_same wL] at p₁
@@ -102,9 +105,12 @@ private theorem stored_of {E : RunWorld} {inv : Database → Prop} {D : Decls} {
   have wL₁ : ∀ y ∈ L₁, y.1.length = x.n := fun y hy => wid _ (oL₁.subset (List.mem_map_of_mem hy))
   have other : ∀ m, m ≠ O → (db.set O (L₁.map numbered)) m = db m := fun m hm => by simp [Database.set, hm]
   -- the pairs
-  refine Closure.StoredSteps.table (x.actsPlan O SRC) (fun ch₂ => ⟨risk _ ch₂ own, fun he₂ => ?_⟩) h₂
-  obtain ⟨ch', s', L₂, pL₂, heS, rA⟩ := acts_rows formed (by simp [Database.set]) (hv _ other) wL₁ he₂ fun ch s he => ((hsrc _ other ch s).2 he).1
-  obtain ⟨widS, hS⟩ := (hsrc _ other ch' s').2 heS
+  refine Closure.StoredSteps.table P (fun ch₂ => ⟨(pairs _ ch₂ own).1, fun he₂ => ?_⟩) h₂
+  obtain ⟨ch₀, s₀, he₀, r₀⟩ := (pairs _ ch₂ own).2 he₂
+  rw [r₀]
+  obtain ⟨ch', s', L₂, pL₂, heS, rA⟩ := acts_rows (ch := ch₀) (s := s₀) formed (by simp [Database.set]) (hv _ other) wL₁ (Rel.den_good _ _ _ _ _ [] he₀)
+  obtain ⟨widS, hS⟩ := hsrc _ other ch' s' (heS he₀)
+  replace rA := rA widS
   generalize (SRC.den (E.at A) (db.set O (L₁.map numbered)) ch' s' (Row.full [])).rows = src at widS hS rA
   let M := x.rules (E.at A).env vs
   -- every row of the pairs can be stored
@@ -200,7 +206,8 @@ theorem steps_stored {E : RunWorld} {inv : Database → Prop} {D : Decls} {views
     Closure.StoredSteps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
   simp only [Bool.and_eq_true, beq_iff_eq] at ok
   have same : ∀ (t : Table) m, m ≠ O → db.set O t m = db m := fun t m hm => by simp [Database.set, hm]
-  exact stored_of x SRC vs S ts hT typed hv (fun t ch _ => acts_risks ok.1.2 (hv _ (same t)) fun ch s => (hsrc _ (same t) ch s).1) hsrc one fits rest₀ next
+  exact stored_of x SRC vs S ts hT typed hv (fun t ch _ => ⟨acts_risks ok.1.2 (hv _ (same t)) fun ch s => (hsrc _ (same t) ch s).1, fun he => ⟨ch, _, he, rfl⟩⟩)
+    (fun db' h ch s => (hsrc db' h ch s).2) one fits rest₀ next
     ok.1.1 ok.2 hAO e₁ e₂ e₃ h₁ h₂ h₃
 
 /-- 題名: 失敗しうる式が列を読まない MERGE も、その式が失敗しなければ、`Merge.steps_stored` と同じように進める
@@ -234,8 +241,8 @@ theorem steps_fixed_stored {E : RunWorld} {inv : Database → Prop} {D : Decls} 
     Closure.StoredSteps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
   simp only [Bool.and_eq_true, beq_iff_eq] at ok
   have same : ∀ (t : Table) m, m ≠ O → db.set O t m = db m := fun t m hm => by simp [Database.set, hm]
-  exact stored_of x SRC vs S ts hT typed hv (fun t ch own => acts_risks_typed x SRC vs hE hg fixed ok.1.2 g₁ g₂ (hv _ (same t)) (fun ch s => (hsrc _ (same t) ch s).1) own)
-    hsrc one fits rest₀ next ok.1.1 ok.2 hAO e₁ e₂ e₃ h₁ h₂ h₃
+  exact stored_of x SRC vs S ts hT typed hv (fun t ch own => ⟨acts_risks_typed x SRC vs hE hg fixed ok.1.2 g₁ g₂ (hv _ (same t)) (fun ch s => (hsrc _ (same t) ch s).1) own,
+    fun he => ⟨ch, _, he, rfl⟩⟩) (fun db' h ch s => (hsrc db' h ch s).2) one fits rest₀ next ok.1.1 ok.2 hAO e₁ e₂ e₃ h₁ h₂ h₃
 
 end Merge
 

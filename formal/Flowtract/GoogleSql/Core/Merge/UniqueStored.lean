@@ -14,11 +14,16 @@ namespace Flowtract.GoogleSql.Core
 
 namespace Merge
 
-/-- **The rows of a MERGE on one key, where every row it writes can be stored**, whatever the clauses write: the common part of the lemmas below. -/
-private theorem key_steps {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
+/-- **The rows of a MERGE on one key, where every row it writes can be stored**, whatever the clauses write: the common part of the lemmas below; `pairs` as in
+`steps_of`. -/
+theorem key_steps {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
     {rest : Closure} {db : Database} {T O A N : String} {old : Table} {x : Shape} {SRC : Rel}
     (i j : Nat) (S : Table → Prop) (ts : List SqlType) (hT : db T = some old) (typed : ∀ a ∈ old, a.Stored ts)
-    (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s, SRC.Risks (D.set O c₁) (E.at A) db' ch s (Row.full []) ∧
+    {P : Rel} (pairs : ∀ t ch, (∃ ch s, ((oldPlan T).den (E.at O) db ch s (Row.full [])).errs = [] ∧ t.Perm ((oldPlan T).den (E.at O) db ch s (Row.full [])).rows) →
+      P.Risks (D.set O c₁) (E.at A) (db.set O t) ch (.top A) (Row.full []) ∧
+      ((P.den (E.at A) (db.set O t) ch (.top A) (Row.full [])).errs = [] → ∃ ch' s', ((x.actsPlan O SRC).den (E.at A) (db.set O t) ch' s' (Row.full [])).errs = [] ∧
+        (P.den (E.at A) (db.set O t) ch (.top A) (Row.full [])).rows = ((x.actsPlan O SRC).den (E.at A) (db.set O t) ch' s' (Row.full [])).rows))
+    (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s,
       ((SRC.den (E.at A) db' ch s (Row.full [])).errs = [] →
         (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) db' ch s (Row.full [])).rows))
     (ks : ∀ src, S src → KeyedAt j src)
@@ -29,15 +34,15 @@ private theorem key_steps {E : RunWorld} {inv : Database → Prop} {D : Decls} {
       (∀ a ∈ old, ∀ b ∈ src, (x.rules (E.at A).env).on a b = true ↔ a[i]? = b[j]?) → (x.rules (E.at A).env).writes 0 = false →
       t.Perm (((x.rules (E.at A).env).storing ts).result old src) →
       Closure.StoredSteps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N t))
-    (ok : (x.formed && x.calm && x.onUnique i j && x.vars.isEmpty && ts.length == x.n && (ts[i]?).any SqlType.plain) = true)
+    (ok : (x.formed && x.onUnique i j && x.vars.isEmpty && ts.length == x.n && (ts[i]?).any SqlType.plain) = true)
     (hAO : O ≠ A)
     (e₁ : c₁ = ts ++ [.int64]) (e₂ : c₂ = .int64 :: .int64 :: ts) (e₃ : c₃ = ts)
     (h₁ : (views.plan q₁).push [] = oldPlan T)
-    (h₂ : (views.plan q₂).push [] = x.actsPlan O SRC)
+    (h₂ : (views.plan q₂).push [] = P)
     (h₃ : (views.plan q₃).push [] = x.afterPlan O A) :
     Closure.StoredSteps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
   simp only [Bool.and_eq_true, beq_iff_eq] at ok
-  obtain ⟨⟨⟨⟨⟨formed, calm⟩, uniq⟩, novars⟩, len⟩, key⟩ := ok
+  obtain ⟨⟨⟨⟨formed, uniq⟩, novars⟩, len⟩, key⟩ := ok
   obtain ⟨k, hk, plain⟩ : ∃ k, ts[i]? = some k ∧ k.plain = true := by
     cases hk : ts[i]? with
     | none => simp [hk] at key
@@ -48,10 +53,54 @@ private theorem key_steps {E : RunWorld} {inv : Database → Prop} {D : Decls} {
   have w0 : x.ws.contains 0 = false := by
     simp only [Shape.formed, Bool.and_eq_true] at formed
     simpa using formed.1.1.1.1.2
-  exact steps_stored x SRC [] S ts hT typed (fun _ _ => by simp [List.isEmpty_iff.1 novars]) hsrc
+  exact stored_of x SRC [] S ts hT typed (fun _ _ => by simp [List.isEmpty_iff.1 novars]) pairs hsrc
     (fun src hS a ha => .inl (Rules.one_of_key (k := (·[i]?)) (k' := (·[j]?)) (ks src hS).2 (fun a ha b hb h => (on src hS a ha b hb).1 h) a ha))
     (fun src hS b hb hl => ⟨(fits src hS b hb hl).1, fun a ha wa h => (fits src hS b hb hl).2 a ha wa ((on src hS a ha b hb).1 h)⟩) rest₀
-    (fun src t t₁ t₂ hS widS wid ht => next src t t₁ t₂ hS widS wid (on src hS) w0 ht) (by simp [formed, calm, len]) hAO e₁ e₂ e₃ h₁ h₂ h₃
+    (fun src t t₁ t₂ hS widS wid ht => next src t t₁ t₂ hS widS wid (on src hS) w0 ht) formed len hAO e₁ e₂ e₃ h₁ h₂ h₃
+
+/-- `unique_key_arrays` for any plan `P` of the pairs (`pairs` as in `steps_of`); `unique_key_checked_arrays` rests on it too. -/
+theorem key_arrays {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
+    {rest : Closure} {db : Database} {T O A N : String} {old : Table} {x : Shape} {SRC : Rel}
+    (i j : Nat) (sel : Row → Row) (S : Table → Prop)
+    (ts : List SqlType) (hT : db T = some old) (typed : ∀ a ∈ old, a.Stored ts)
+    {P : Rel} (pairs : ∀ t ch, (∃ ch s, ((oldPlan T).den (E.at O) db ch s (Row.full [])).errs = [] ∧ t.Perm ((oldPlan T).den (E.at O) db ch s (Row.full [])).rows) →
+      P.Risks (D.set O c₁) (E.at A) (db.set O t) ch (.top A) (Row.full []) ∧
+      ((P.den (E.at A) (db.set O t) ch (.top A) (Row.full [])).errs = [] → ∃ ch' s', ((x.actsPlan O SRC).den (E.at A) (db.set O t) ch' s' (Row.full [])).errs = [] ∧
+        (P.den (E.at A) (db.set O t) ch (.top A) (Row.full [])).rows = ((x.actsPlan O SRC).den (E.at A) (db.set O t) ch' s' (Row.full [])).rows))
+    (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s,
+      ((SRC.den (E.at A) db' ch s (Row.full [])).errs = [] →
+        (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m) ∧ S (SRC.den (E.at A) db' ch s (Row.full [])).rows))
+    (ks : ∀ src, S src → KeyedAt j src) (fits : ∀ src, S src → ∀ b ∈ src, (sel b).write ts ≠ none)
+    (rest₀ : ∀ a : Row, a.length = x.n → ((x.rules (E.at A).env).target a).2.write ts ≠ none)
+    (cells : ∀ b : Row, b.length = x.m → (x.rules (E.at A).env).source b = (2, sel b) ∧ (sel b)[i]? = b[j]? ∧
+      ∀ a : Row, a.length = x.n → a[i]? = b[j]? → (x.rules (E.at A).env).both a b = (1, sel b))
+    (free : ∀ a : Row, a.length = x.n → ((x.rules (E.at A).env).target a).1 = 0)
+    (next : ∀ src t t₁ t₂, S src → Upserted i j (fun b => (sel b).kept ts) old src t →
+      Closure.StoredSteps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N t))
+    (ok : (x.formed && x.onUnique i j && x.vars.isEmpty && x.ws.contains 1 && x.ws.contains 2 && ts.length == x.n &&
+      (ts[i]?).any SqlType.plain) = true)
+    (hAO : O ≠ A)
+    (e₁ : c₁ = ts ++ [.int64]) (e₂ : c₂ = .int64 :: .int64 :: ts) (e₃ : c₃ = ts)
+    (h₁ : (views.plan q₁).push [] = oldPlan T)
+    (h₂ : (views.plan q₂).push [] = P)
+    (h₃ : (views.plan q₃).push [] = x.afterPlan O A) :
+    Closure.StoredSteps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
+  simp only [Bool.and_eq_true, beq_iff_eq] at ok
+  obtain ⟨⟨⟨⟨⟨⟨formed, uniq⟩, novars⟩, w1⟩, w2⟩, len⟩, key⟩ := ok
+  obtain ⟨k, hk, plain⟩ : ∃ k, ts[i]? = some k ∧ k.storedAsIs = true := by
+    cases hk : ts[i]? with
+    | none => simp [hk] at key
+    | some k => exact ⟨k, rfl, by rw [hk] at key; cases k <;> first | rfl | cases key⟩
+  refine key_steps i j S ts hT typed pairs hsrc ks (fun src hS b hb hl => ⟨?_, fun a _ wa h => ?_⟩) rest₀ (fun src t t₁ t₂ hS widS wid on w0 ht => ?_)
+    (by simp only [formed, uniq, novars, len, key, beq_self_eq_true, Bool.and_self]) hAO e₁ e₂ e₃ h₁ h₂ h₃
+  · rw [(cells b hl).1]; exact fits src hS b hb
+  · rw [(cells b hl).2.2 a wa h]; exact fits src hS b hb
+  · refine next src t t₁ t₂ hS (Rules.upserted (M := (x.rules (E.at A).env).storing ts) on (ks src hS).2 (fun a ha b hb h => ?_) (fun a ha => free a (wid a ha))
+      (fun b hb => ?_) (fun b hb => (Row.write_get hk plain (Row.write_kept_of (fits src hS b hb))).trans (cells b (widS b hb)).2.1) w0 w1 w2 ht)
+    · show (((x.rules (E.at A).env).both a b).1, ((x.rules (E.at A).env).both a b).2.kept ts) = _
+      rw [(cells b (widS b hb)).2.2 a (wid a ha) h]
+    · show (((x.rules (E.at A).env).source b).1, ((x.rules (E.at A).env).source b).2.kept ts) = _
+      rw [(cells b (widS b hb)).1]
 
 /-- 題名: 配列の列を持つテーブルでも、書く行が保存できれば、1 つの列のキーで対応づける、更新と追加の MERGE は、ソースのキーが NULL でなく重複しなければ失敗しない
 
@@ -86,22 +135,10 @@ theorem unique_key_arrays {E : RunWorld} {inv : Database → Prop} {D : Decls} {
     (h₂ : (views.plan q₂).push [] = x.actsPlan O SRC := by rfl)
     (h₃ : (views.plan q₃).push [] = x.afterPlan O A := by rfl) :
     Closure.StoredSteps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
-  simp only [Bool.and_eq_true, beq_iff_eq] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨formed, calm⟩, uniq⟩, novars⟩, w1⟩, w2⟩, len⟩, key⟩ := ok
-  obtain ⟨k, hk, plain⟩ : ∃ k, ts[i]? = some k ∧ k.storedAsIs = true := by
-    cases hk : ts[i]? with
-    | none => simp [hk] at key
-    | some k => exact ⟨k, rfl, by rw [hk] at key; cases k <;> first | rfl | cases key⟩
-  refine key_steps i j S ts hT typed hsrc ks (fun src hS b hb hl => ⟨?_, fun a _ wa h => ?_⟩) rest₀ (fun src t t₁ t₂ hS widS wid on w0 ht => ?_)
-    (by simp only [formed, calm, uniq, novars, len, key, beq_self_eq_true, Bool.and_self]) hAO e₁ e₂ e₃ h₁ h₂ h₃
-  · rw [(cells b hl).1]; exact fits src hS b hb
-  · rw [(cells b hl).2.2 a wa h]; exact fits src hS b hb
-  · refine next src t t₁ t₂ hS (Rules.upserted (M := (x.rules (E.at A).env).storing ts) on (ks src hS).2 (fun a ha b hb h => ?_) (fun a ha => free a (wid a ha))
-      (fun b hb => ?_) (fun b hb => (Row.write_get hk plain (Row.write_kept_of (fits src hS b hb))).trans (cells b (widS b hb)).2.1) w0 w1 w2 ht)
-    · show (((x.rules (E.at A).env).both a b).1, ((x.rules (E.at A).env).both a b).2.kept ts) = _
-      rw [(cells b (widS b hb)).2.2 a (wid a ha) h]
-    · show (((x.rules (E.at A).env).source b).1, ((x.rules (E.at A).env).source b).2.kept ts) = _
-      rw [(cells b (widS b hb)).1]
+  have novars : x.vars.isEmpty = true := by simp only [Bool.and_eq_true] at ok; exact ok.1.1.1.1.2
+  exact key_arrays i j sel S ts hT typed (fun t ch _ => ⟨acts_risks (vs := []) (by simp only [Bool.and_eq_true] at ok; exact ok.1.1.1.1.1.1.2) (by simp [List.isEmpty_iff.1 novars])
+      fun ch s => (hsrc _ (fun m hm => by simp [Database.set, hm]) ch s).1, fun he => ⟨ch, _, he, rfl⟩⟩) (fun db' h ch s => (hsrc db' h ch s).2) ks fits rest₀ cells free next
+    (by simp only [Bool.and_eq_true] at ok ⊢; exact ⟨⟨⟨⟨⟨⟨ok.1.1.1.1.1.1.1, ok.1.1.1.1.1.2⟩, ok.1.1.1.1.2⟩, ok.1.1.1.2⟩, ok.1.1.2⟩, ok.1.2⟩, ok.2⟩) hAO e₁ e₂ e₃ h₁ h₂ h₃
 
 /-- 題名: FLOAT64 の列を持つテーブルでも、1 つの列のキーで対応づける、更新と追加の MERGE は、ソースのキーが NULL でなく重複しなければ失敗しない
 
@@ -171,8 +208,9 @@ theorem unique_key_columns_arrays {E : RunWorld} {inv : Database → Prop} {D : 
     Closure.StoredSteps E inv D views ((O, .table q₁ c₁) :: (A, .table q₂ c₂) :: (N, .table q₃ c₃) :: rest) db := by
   simp only [Bool.and_eq_true, beq_iff_eq] at ok
   obtain ⟨⟨⟨⟨⟨⟨⟨formed, calm⟩, uniq⟩, novars⟩, w1⟩, w2⟩, len⟩, key⟩ := ok
-  refine key_steps i j S ts hT typed hsrc ks (fun src hS b hb hl => ⟨?_, fun a ha wa h => ?_⟩) rest₀ (fun src t t₁ t₂ hS widS wid on w0 ht => ?_)
-    (by simp only [formed, calm, uniq, novars, len, key, beq_self_eq_true, Bool.and_self]) hAO e₁ e₂ e₃ h₁ h₂ h₃
+  refine key_steps i j S ts hT typed (fun t ch _ => ⟨acts_risks (vs := []) calm (by simp [List.isEmpty_iff.1 novars])
+      fun ch s => (hsrc _ (fun m hm => by simp [Database.set, hm]) ch s).1, fun he => ⟨ch, _, he, rfl⟩⟩) (fun db' h ch s => (hsrc db' h ch s).2) ks (fun src hS b hb hl => ⟨?_, fun a ha wa h => ?_⟩) rest₀ (fun src t t₁ t₂ hS widS wid on w0 ht => ?_)
+    (by simp only [formed, uniq, novars, len, key, beq_self_eq_true, Bool.and_self]) hAO e₁ e₂ e₃ h₁ h₂ h₃
   · rw [(cells b hl).1]; exact (fits src hS b hb).1
   · rw [(cells b hl).2 a wa]; exact (fits src hS b hb).2 a ha h
   · refine next src t t₁ t₂ hS (Rules.patched (M := (x.rules (E.at A).env).storing ts) on (ks src hS).2 (fun a ha b hb => ?_) (fun a ha => free a (wid a ha))

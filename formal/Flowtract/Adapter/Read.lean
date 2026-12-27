@@ -163,12 +163,13 @@ def Reading.made (r : Reading) : List (String × String) :=
 /-- 意味: `Reading.linked` のノード。 -/
 def Reading.linkedNodes (r : Reading) : List RawNode :=
   let ws := unsureTables r.made
+  let keys := declaredKeys r.writers r.extraction.content.nodes
   (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map fun n =>
-    n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
+    (n.withKeys keys r.extraction.content.nodes).withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
 警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
-読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。 -/
+読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。 -/
 def Reading.linked (r : Reading) : Reading :=
   { r with extraction := { r.extraction with content := { r.extraction.content with nodes := r.linkedNodes, sources := besideSources r.extraction.content.sources r.linkedNodes } }
            warnings := r.warnings ++ strayWarnings r.extraction.content.nodes ++
@@ -260,7 +261,7 @@ def AdapterError.describe : AdapterError → String
   | .missingIncrementalDeclaration n =>
     "incremental node " ++ n ++ " has no declaration of its update"
   | .missingIncrementalQuery n =>
-    "incremental node " ++ n ++ " has no compiled incremental query (for dbt: the compile result given with --compiled-incremental has no compiled code for this node)"
+    "incremental node " ++ n ++ " has no compiled incremental query (for dbt: the compile result given with --compiled-incremental has no compiled code for this node; for Dataform: the table has no incrementalQuery, and Dataform would send query in its place, which Flowtract does not supply)"
   | .incrementalOnOtherKind n =>
     "node " ++ n ++ " is not incremental but has a declaration of an incremental update"
   | .noDependencyOrder stuck =>

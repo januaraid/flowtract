@@ -1,0 +1,6 @@
+# Fictional online shop. No real project, data or credentials.
+defaultProject: flowtract-fixture
+defaultLocation: US
+defaultDataset: staging
+defaultAssertionDataset: assertions
+dataformCoreVersion: 3.2.1

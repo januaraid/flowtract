@@ -350,12 +350,12 @@ columns of the two answers. The answers are not used otherwise. The analyzer say
 are taken out before the statement is read (`Tree.undecorated`). What is compared is `Tree.contractReasons`.
 
 意味: 強制される契約の列 `columns` を、クエリの列と比べるために、解析する文の `OPTIONS` に書き足す設定の、名前と値。`dbt_contract` は、契約の列を持つ STRUCT。`dbt_query` は、クエリ `query` の列を持つ
-STRUCT で、契約の列を選ぶ形にクエリを包むテーブルにだけ書く。どちらも、dbt が作る文には無い。契約の列が無ければ空。
+STRUCT。dbt と同じくクエリを括弧で囲むので、終わりに `;` のあるクエリは、ビューでも構文の誤りになる。どちらも、dbt が作る文には無い。契約の列が無ければ空。
 
 例: `dbt_contract = struct(cast(null as int64) as id)`、`dbt_query = (select as struct * from (select 1 as id))`。 -/
-def contractOptions (columns : List ContractColumn) (query : Option String) : List (String × String) :=
+def contractOptions (columns : List ContractColumn) (query : String) : List (String × String) :=
   if columns.isEmpty then [] else
-    ("dbt_contract", contractTypes columns) :: (query.map fun q => ("dbt_query", "(select as struct * from (" ++ q ++ "\n))")).toList
+    [("dbt_contract", contractTypes columns), ("dbt_query", "(select as struct * from (" ++ query ++ "\n))")]
 
 /-- A foreign key is not written: the analyzer would need the other table. What it says is checked in the settings (`Dbt.constraintOk`).
 
@@ -689,12 +689,15 @@ def copyable (p : PartitionSpec) (temp : String) : String :=
   let first := if p.dataType == "timestamp" then "timestamp '1000-01-01 00:00:00+00'" else p.dataType ++ " '1000-01-01'"
   "assert not exists (\n  select 1 from " ++ temp ++ " where " ++ p.field ++ " is null or " ++ p.field ++ " < " ++ first ++ "\n)"
 
-/-- 意味: 途中のテーブル `temp` を作る文。契約を強制するとき、dbt はここでも列を比べる（`contractOptions`）。 -/
-def DbtUpdate.temporary (d : DbtUpdate) (temp query : String) : String :=
+/-- 意味: 途中のテーブル `temp` を作る文に、設定 `added` を書き足したもの。dbt が送る文には、`added` は無い。 -/
+def DbtUpdate.temporaryWith (d : DbtUpdate) (added : List (String × String)) (temp query : String) : String :=
   "create or replace table " ++ temp ++ contractColumns d.contract d.keys ++
     ((d.partition.map fun p => "\n" ++ p.clause).getD "") ++
-    (if d.clusterBy.isEmpty then "" else "\ncluster by " ++ ", ".intercalate d.clusterBy) ++ optionsText (contractOptions d.contract (some query)) ++
+    (if d.clusterBy.isEmpty then "" else "\ncluster by " ++ ", ".intercalate d.clusterBy) ++ optionsText added ++
     "\nas (\n" ++ contractQuery d.contract query ++ "\n)"
+
+/-- 意味: 途中のテーブル `temp` を作る文の、解析する形。契約を強制するとき、dbt はここでも列を比べるので、そのための設定（`contractOptions`）を持つ。 -/
+def DbtUpdate.temporary (d : DbtUpdate) (temp query : String) : String := d.temporaryWith (contractOptions d.contract query) temp query
 
 /-- 意味: 途中のテーブルを作るジョブの文の並び。変数の宣言と `sql_header` が、前に付く。 -/
 def DbtUpdate.createTemp (d : DbtUpdate) (t : Destination) (query : String) : List String :=

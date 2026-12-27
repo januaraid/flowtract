@@ -25,7 +25,7 @@ with, and are part of the executable:
   declarations by line. A theorem is never followed into its proof.
 * **Lemmas** (`group = "lemma"`): every theorem and definition of the module
   `Flowtract.GoogleSql.Core.Lemmas` (supporting lemmas about the evaluation of SQL, written for
-  authors of proofs), then the fixed lists `goalLemmas`, `stateLemmas` for tables that keep their content and `clockLemmas` for the current date and time. A theorem is shown by its
+  authors of proofs), then the fixed lists `goalLemmas`, `stateLemmas` for tables that keep their content, `keyLemmas` for a declared key and `clockLemmas` for the current date and time. A theorem is shown by its
   documentation comment and its statement as Lean prints it from the checked type (with
   the namespaces `Flowtract`, `Flowtract.Verify` and `Flowtract.GoogleSql.Core` open) — not as
   written, and never with a part of its proof.
@@ -108,7 +108,7 @@ def goalLemmas : List Name :=
     -- recursions
     ``Rel.recur_all, ``Rel.recur_mem, ``Rel.recur_base, ``Rel.recur_step, ``Rel.recur_level, ``Rel.recur_ends, ``Rel.recur_risks,
     -- the check of what a statement writes
-    ``Rel.settled_den, ``Rel.settled_risks, ``Rel.checked_risks, ``Rel.checked_rows,
+    ``Rel.settled_den, ``Rel.settled_risks, ``Rel.checked_risks, ``Rel.checked_rows, ``Closure.Steps.checked, ``Closure.StoredSteps.checked,
 -- no failure, and what a query keeps of the rows it reads
     ``Rel.quiet_risks, ``Den.Keeps.scan, ``Den.Keeps.filter, ``Den.Keeps.project, ``Den.Keeps.apply, ``Den.Keeps.window, ``Den.Keeps.join,
     ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key, ``Den.mem_join, ``Den.matched_one,
@@ -120,7 +120,8 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
 def stateLemmas : List Name :=
   [``Program.goals_by_branch, ``Program.goals_of_one, ``Closure.Steps.kept, ``Program.goals_by_node, ``Program.NodeShown, ``Program.Given, ``Stages.NodeSteps, ``Stages.Before, ``Closure.Steps.stored,
-    ``restrictTo_eq, ``Merge.unique_key, ``Merge.unique_key_stored, ``Merge.unique_key_arrays, ``Merge.unique_key_columns, ``Merge.unique_key_columns_stored, ``Merge.unique_key_columns_arrays, ``Merge.Patched, ``Merge.Patched.mem, ``Merge.Patched.keyed, ``Merge.append_arrays, ``Merge.Upserted, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.append_stored, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_fixed, ``Merge.steps_stored, ``Merge.Rules.storing, ``Merge.steps_fixed_stored, ``exprsSafe_fixed,
+    ``restrictTo_eq, ``Merge.unique_key, ``Merge.unique_key_stored, ``Merge.unique_key_arrays, ``Merge.unique_key_columns, ``Merge.unique_key_columns_stored, ``Merge.unique_key_columns_arrays, ``Merge.Patched, ``Merge.Patched.mem, ``Merge.Patched.keyed, ``Merge.append_arrays, ``Merge.Upserted, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.append_stored, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_fixed, ``Merge.steps_stored, ``Merge.Rules.storing, ``Merge.steps_fixed_stored,
+    ``Merge.unique_key_checked, ``Merge.unique_key_checked_arrays, ``Merge.steps_checked, ``Merge.steps_checked_stored, ``Merge.steps_fixed_checked, ``Merge.steps_fixed_checked_stored, ``Merge.Rules.Writes, ``exprsSafe_fixed,
     ``Merge.Rules.upsert_rows, ``Merge.Rules.one_of_key,
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.Shape.result_length, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows,
@@ -136,12 +137,20 @@ def stateLemmas : List Name :=
     ``Snapshot.one_open, ``Merge.part_sublist, ``eq_alike]
 
 open Flowtract.GoogleSql.Core in
+/-- The lemmas about the check of a declared key, shown where the pipeline declares one. -/
+def keyLemmas : List Name :=
+  [``KeyHolds, ``Closure.Steps.primaryKey, ``KeyedAt.holds, ``Rel.agg_nodup, ``nodup_range, ``Rel.agg_source, ``RefHolds, ``Closure.Steps.foreignKey, ``Closure.Steps.asked]
+
+open Flowtract.GoogleSql.Core in
 /-- The lemmas about the current date and time, shown where a statement uses them. -/
 def clockLemmas : List Name :=
   [``Clock.InService.today, ``Clock.InService.near, ``Clock.InService.sub, ``Clock.InService.add, ``Clock.InService.subDays, ``Clock.InService.addDays, ``Clock.InService.dateAt, ``MomentsFit.before]
 
 /-- Said of statements that use the current date or time only. -/
 def Item.isClock (x : Item) : Bool := clockLemmas.any (·.toString == x.name)
+
+/-- Said of a declared key only. -/
+def Item.isKey (x : Item) : Bool := keyLemmas.any (·.toString == x.name)
 
 /-- Said of every pipeline with cases, also of one in which no table keeps its content. -/
 def Item.isCase (x : Item) : Bool := ["Flowtract.Verify.Program.goals_of_one", "Flowtract.Verify.Closure.Steps.kept"].contains x.name
@@ -153,7 +162,7 @@ def Item.isScript (x : Item) : Bool :=
 
 /-- Said of tables that keep their content only. -/
 def Item.isState (x : Item) : Bool :=
-  !x.isCase && !x.isScript &&
+  !x.isCase && !x.isScript && !x.isKey && x.name != "Flowtract.GoogleSql.Core.Closure.StoredSteps.checked" &&
     (x.modul.startsWith "Flowtract.GoogleSql.Core.Merge." && x.modul != "Flowtract.GoogleSql.Core.Merge.Rows" ||
       (x.modul == "Flowtract.Verify.Branches" && !["Flowtract.Verify.satShown_empty", "Flowtract.Verify.satShown_computed"].contains x.name) ||
       stateLemmas.any (·.toString == x.name))
@@ -222,8 +231,8 @@ def collect (roots : List Name) (withLemmas : Bool) : TermElabM (List Item) := d
   let mut lemmas : Array (Name × Nat) := #[]
   for n in env.header.moduleData[lemmasIdx]!.constNames do
     if let some (_, a, _) ← written n then lemmas := lemmas.push (n, a)
-  let lemmaNames := if withLemmas then (lemmas.qsort fun x y => x.2 < y.2).toList.map (·.1) ++ goalLemmas ++ stateLemmas ++ clockLemmas else []
-  for n in goalLemmas ++ stateLemmas ++ clockLemmas do
+  let lemmaNames := if withLemmas then (lemmas.qsort fun x y => x.2 < y.2).toList.map (·.1) ++ goalLemmas ++ stateLemmas ++ keyLemmas ++ clockLemmas else []
+  for n in goalLemmas ++ stateLemmas ++ keyLemmas ++ clockLemmas do
     unless env.contains n do throwError "library: no declaration {n}"
   for n in roots do
     unless env.contains n do throwError "library: no declaration {n}"

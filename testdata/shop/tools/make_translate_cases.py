@@ -461,6 +461,8 @@ DBT_CASES = [
      "The query drops its fourth column with a pipe operator.", DELIVERED),
     ("contract-pipe-more-columns", model(code=f"FROM {ORDERS} |> SELECT order_id, customer_id, amount_cents, order_id AS other"), VALID_ORDERS, "The same without the DROP.", UNSUPPORTED),
     ("view-contract-name-in-other-letters", model(code=STG_SELECTED % "order_id AS Order_Id", name="stg_orders"), STG, "A column of the view has the name of the contract in other letters.", UNSUPPORTED),
+    ("view-contract-semicolon", model(code=STG_SELECTED % "order_id" + ";", name="stg_orders"), STG,
+     "The query of a view under a contract ends with a semicolon; dbt puts it into parentheses to compare the columns.", UNSUPPORTED),
     ("view-contract-array", model(("array<int64>",), STG_SELECTED % "[order_id] AS order_id", name="stg_orders"), STG, "A column of the view and of its contract is an ARRAY<INT64>.", DELIVERED),
     ("view-contract-array-of-another-type", model(("array<float64>",), STG_SELECTED % "[order_id] AS order_id", name="stg_orders"), STG, "The contract says ARRAY<FLOAT64>, the view has ARRAY<INT64>.", UNSUPPORTED),
     ("view-contract-struct", model(("struct<b int64, a string(3)>",), STG_SELECTED % "STRUCT('x' AS a, order_id AS b) AS order_id", name="stg_orders"), STG,

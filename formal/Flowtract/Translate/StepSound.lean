@@ -357,7 +357,7 @@ inductive Origin (snap : Bool) (desk : String → Desk) (ages tables : List Sche
         (refreshScript n (startOf n moved tables) own creation ts).Gives desk r) →
       (inc.fullRefresh = .allowed → refresh.isSome) → Origin snap desk ages tables moved n sql (.update c u refresh)
   | operation {texts cs s ws ns ms t} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
-      Jobs (desk "create") 0 (.start n.name none (besideTables n tables)) texts cs s →
+      Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
       GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading cs) = .ok (ns, ms, t) →
       (t.kept (operationOuts n ws)).lookup n.name = ownName? n → Origin snap desk ages tables moved n sql (.script ns (t.kept (operationOuts n ws)))
   | keeps {texts fading c s own u s'} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
@@ -2096,9 +2096,64 @@ theorem step_collation : ∀ n ∈ d.nodes, n.kind ≠ Adapter.kindName .view �
   have hv : ¬(p.done[k]'(by omega)).raw.kind = .view := fun e => hk (by simp only [coreNode, e])
   have ho : (p.done[k]'(by omega)).source.storesText = true :=
     storesText_nodes hx (List.any_eq_true.2 ⟨c, hc, by rw [ht]; exact hs⟩)
-  refine List.mem_append_right _ ?_
+  refine List.mem_append_right _ (List.mem_append_left _ ?_)
   rw [ite_eq_left (List.any_eq_true.2 ⟨p.done[k]'(by omega), List.getElem_mem _, by simpa [hv] using ho⟩)]
   exact List.mem_singleton.2 rfl
+
+/-- 題名: INTERVAL の値が外から入りうる変換では、その値がマイクロ秒の整数倍であることが、外部で確認する前提に必ず挙がる
+
+形式モデルの INTERVAL はマイクロ秒の整数を持ち、BigQuery の INTERVAL はそれより細かい値を持てる。外から入りうるのは、入力テーブルの列、実行の前からあるテーブルの列、
+契約のある外部の処理の結果、文字列からの変換である。STRUCT と配列の中のものも数える。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `t` — 入力テーブル。例: `p.raw.tasks`
+* `c` — テーブルの列か、契約
+* `n` — 変換したノード
+* `ty` — 契約のある処理の結果の型
+* `q` — ノードの問い合わせ -/
+theorem step_intervals :
+    (∀ t ∈ d.inputs, ∀ c ∈ modelColumns t, c.2.hasInterval = true → intervalPremise ∈ d.readingPremises) ∧
+    (∀ c ∈ d.contracts, ∀ ty ∈ c.form.output, ty.hasInterval = true → intervalPremise ∈ d.readingPremises) ∧
+    (∀ n ∈ d.nodes, n.hasState = true → ∀ c ∈ n.columns, c.2.hasInterval = true → intervalPremise ∈ d.readingPremises) ∧
+    (∀ n ∈ d.nodes, ∀ q ∈ Delivered.plansOf n.stage, q.uses GoogleSql.Core.Fn.readsInterval = true → intervalPremise ∈ d.readingPremises) := by
+  obtain ⟨f, p, cl, -, ⟨_, _, rfl⟩, -, -, -, -⟩ := run_assembled (step_done h)
+  have key : intervalsEnter (usedInputs f p.done) (usedContracts f.contracts p.done) cl = true → intervalPremise ∈ (assembled sha i f p cl).readingPremises := fun e => by
+    refine List.mem_append_right _ (List.mem_append_right _ ?_)
+    rw [ite_eq_left e]
+    exact List.mem_singleton.2 rfl
+  have node : ∀ n ∈ (assembled sha i f p cl).nodes, ∃ x ∈ cl, n.stage = x.stage ∧ n.columns = x.cols := by
+    intro n hn
+    simp only [assembled] at hn
+    obtain ⟨k, hl, rfl⟩ := List.mem_iff_getElem.1 hn
+    simp only [List.length_zipWith] at hl
+    rw [List.getElem_zipWith]
+    exact ⟨cl[k]'(by omega), List.getElem_mem _, rfl, rfl⟩
+  refine ⟨fun t ht c hc hi => key ?_, fun c hc ty ht hi => key ?_, fun n hn hs c hc hi => key ?_, fun n hn q hq hu => key ?_⟩
+  · unfold intervalsEnter
+    rw [Bool.or_eq_true, Bool.or_eq_true]
+    exact .inl (.inl (List.any_eq_true.2 ⟨t, ht, List.any_eq_true.2 ⟨c, hc, hi⟩⟩))
+  · unfold intervalsEnter
+    rw [Bool.or_eq_true, Bool.or_eq_true]
+    exact .inl (.inr (List.any_eq_true.2 ⟨c, hc, List.any_eq_true.2 ⟨ty, ht, hi⟩⟩))
+  · obtain ⟨x, hx, h1, h2⟩ := node n hn
+    unfold intervalsEnter
+    rw [Bool.or_eq_true]
+    refine .inr (List.any_eq_true.2 ⟨x, hx, ?_⟩)
+    rw [Bool.or_eq_true, Bool.and_eq_true]
+    refine .inl ⟨?_, List.any_eq_true.2 ⟨c, h2 ▸ hc, hi⟩⟩
+    unfold CoreNode.hasState at hs
+    rw [h1] at hs
+    exact hs
+  · obtain ⟨x, hx, h1, -⟩ := node n hn
+    unfold intervalsEnter
+    rw [Bool.or_eq_true]
+    refine .inr (List.any_eq_true.2 ⟨x, hx, ?_⟩)
+    rw [Bool.or_eq_true]
+    exact .inr (List.any_eq_true.2 ⟨q, h1 ▸ hq, hu⟩)
 
 /-- An external input, a node before the node `n`, or a table that an operation leaves: one before `n`, or `n` itself. -/
 private def isPlaced (d : Delivered) (n t : String) : Prop :=
@@ -2585,13 +2640,13 @@ theorem step_columns_read : ∃ rep ds cs, i.reading.report = some rep ∧
     Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ c u refresh k, n.source = .update c u refresh → raw.asked .incremental = some k →
       ∃ tables own creation texts, jobsOf raw [] .create = .ok creation ∧ jobsOf raw (own.cols.map (·.1)) .incremental = .ok texts ∧
-        (∃ before seen t, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own) (besideTables raw tables)) (texts.take k) before seen ∧
+        (∃ before seen t, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own) (aroundTables raw tables)) (texts.take k) before seen ∧
           seen.table? raw.name = some t ∧ GoogleSql.Tree.sameColumns false own.cols t.cols = true) ∧
         (∀ source, raw.copySource = some source → ∃ before seen t f,
-          Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own) (besideTables raw tables)) (texts.take (k + 1)) before seen ∧
+          Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 (.start raw.name (some own) (aroundTables raw tables)) (texts.take (k + 1)) before seen ∧
           seen.table? raw.name = some t ∧ seen.table? source = some f ∧ t.cols = f.cols ∧ t.limited = f.limited ∧ t.form = own.form) ∧
         ∀ j, raw.asked .create = some j → ∃ before seen t,
-          Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0 (.start raw.name none (besideTables raw tables)) (creation.take j) before seen ∧
+          Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0 (.start raw.name none (aroundTables raw tables)) (creation.take j) before seen ∧
           seen.table? raw.name = some t ∧ GoogleSql.Tree.sameColumns false own.cols t.cols = true := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩

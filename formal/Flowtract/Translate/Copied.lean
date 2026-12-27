@@ -99,8 +99,8 @@ theorem difference_none {own after : GoogleSql.Tree.ScopeTable} (h : own.differe
 
 /-- The scripts of a node with what `checkScopes` was given. -/
 theorem step_passes {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
-      AllPass (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw tables := by
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+      AllPass (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw tables := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn => ?_⟩
   obtain ⟨e, hed, he⟩ := hd.named n hn
@@ -133,8 +133,8 @@ theorem step_passes {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
 * `joined` — ソースの行に値を足す変数のテーブル
 * `source` — 元のテーブルの名前。例: `p.d.s` -/
 theorem step_copied {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
-      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts →
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
         ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z → ∀ ddl c joined source, z.item.kind = .statement ddl →
           z.item.raw (d.treeDecls cs).env z.before z.answer = .ok (.create c, joined) → c.source? = some source → HandsOverNothing raw tables source := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_passes h
@@ -169,10 +169,10 @@ INSERT が値を与えない列には、既定の値が入る。更新の文は�
 * `after` — スクリプトの後の、ノードのテーブル
 * `k` — 列の番号 -/
 theorem step_defaults {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
-      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts →
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
         ∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s ∧ (raw.kind ≠ .operation → s.fading = []) ∧
-          ∀ own again, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw "incremental" (.start raw.name (some own) (besideTables raw tables)) again →
+          ∀ own again, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw "incremental" (.start raw.name (some own) (aroundTables raw tables)) again →
             ∀ after, s.table? raw.name = some after → own.cols = after.cols → ∀ k < own.cols.length, (own.initial k).keptBy (after.initial k) = true := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_passes h
   refine ⟨rep, ds, cs, h1, h2, h3, fun n hn' => ?_⟩
@@ -240,8 +240,8 @@ dbt は copy_partitions で、中間テーブルの分割を、対象のテー�
 * `x` — 置き換えたテーブルの名前と、文が書いた分割とクラスタ化 -/
 theorem step_copy_split {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d fun ds cs raw => queryOnly raw = false → raw.copySource.isSome = true →
-      ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
-        ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts →
+      ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+        ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
           ∃ commands s after, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s ∧ s.table? raw.name = some after ∧
             after.steady = true ∧ after.laid.1.1 ≠ [] ∧ ∀ x ∈ s.replaced, x.1 = raw.name → x.2 = some after.laid := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_passes h

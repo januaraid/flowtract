@@ -212,6 +212,7 @@ need no other compile result.
 | `dbt/contract-pipe-drop/` | The query drops its fourth column with a pipe operator. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dbt/contract-pipe-more-columns/` | The same without the DROP. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dbt/view-contract-name-in-other-letters/` | A column of the view has the name of the contract in other letters. | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
+| `dbt/view-contract-semicolon/` | The query of a view under a contract ends with a semicolon; dbt puts it into parentheses to compare the columns. | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
 | `dbt/view-contract-array/` | A column of the view and of its contract is an ARRAY<INT64>. | `flowtract-fixture.staging.stg_orders` | delivered (0) |
 | `dbt/view-contract-array-of-another-type/` | The contract says ARRAY<FLOAT64>, the view has ARRAY<INT64>. | `flowtract-fixture.staging.stg_orders` | unsupported (4) |
 | `dbt/view-contract-struct/` | The contract has the fields of a STRUCT in another order, one with a length; dbt compares the fields by name. | `flowtract-fixture.staging.stg_orders` | delivered (0) |

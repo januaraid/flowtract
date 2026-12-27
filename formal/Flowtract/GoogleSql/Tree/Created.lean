@@ -38,7 +38,7 @@ def createOptions (m : Msg) : List Msg := (createdPath ++ ["parent", "option_lis
 /-- 意味: 解析した文に、設定 `name` が書かれていること。 -/
 def hasOption (name : String) (m : Msg) : Bool := (createOptions m).any (·.get? "name" == some [.str name])
 
-/-- The query of a table under a contract stands twice in the analysed statement, once in the option `dbt_query` (`Adapter.contractOptions`).
+/-- The query of a table or a view under a contract stands twice in the analysed statement, once in the option `dbt_query` (`Adapter.contractOptions`).
 
 意味: 答え `m` が、契約と比べるための設定 `dbt_query` を持つ文のものなら、`OPTIONS` を除いたもの。ほかは `m` のまま。 -/
 def uncompared (m : Msg) : Msg := if hasOption "dbt_query" m then undecorated m else m
@@ -204,10 +204,10 @@ def dbtDifferences (query contract : List (String × Ty)) : List String :=
 
 /-- Where one of the two lists cannot be read, nothing is known of the comparison, and the statement is refused.
 
-意味: 解析した文に契約の列（設定 `dbt_contract`）があるとき、クエリの列との違いのために断る理由。クエリの列は、設定 `dbt_query` があればそのフィールド、無ければ、文の問い合わせの出力の列。 -/
+意味: 解析した文に契約の列（設定 `dbt_contract`）があるとき、クエリの列との違いのために断る理由。クエリの列は、設定 `dbt_query` のフィールド。 -/
 def contractReasons (m : Msg) : List ReadRefusal :=
   if !hasOption "dbt_contract" m then [] else
-  match optionFields? "dbt_contract" m, if hasOption "dbt_query" m then optionFields? "dbt_query" m else outputColumns? (createdQuery m) with
+  match optionFields? "dbt_contract" m, optionFields? "dbt_query" m with
   | some c, some q => (dbtDifferences q c).map .enforced
   | _, _ => [.enforced "Flowtract cannot read the columns of the query or of the enforced contract from the analyzer's answer, so that it is not known whether they agree"]
 
