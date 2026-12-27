@@ -197,7 +197,7 @@ def namedIn (fs : List ScopeTemplate) (sql : String) : List ScopeTemplate :=
 
 /-- 意味: 解析器が本体を展開する関数 `name` に契約があるときに、前提として述べること。 -/
 def contractedNote (name : String) : String :=
-  "The function " ++ name ++ " has a parameter of ANY TYPE or a query in its body, and an external contract is about it. Flowtract uses the contract and does not read the body that the script defines. Confirm outside that the body keeps the contract and that CREATE FUNCTION succeeds. Without the contract Flowtract reads the body, where it can."
+  "The function " ++ name ++ " has a parameter of ANY TYPE or a query in its body, and an external contract is about it. Flowtract uses the contract and does not read the body that the script defines. Confirm outside that the body keeps the contract, that every call passes exactly the types of the contract to the parameters of ANY TYPE, and that CREATE FUNCTION succeeds. Without the contract Flowtract reads the body, where it can."
 
 /-- 意味: 解析器が、`ScopeTemplate` の関数を呼ぶ名前の始まり。展開した答えの中には残らない。 -/
 def templateGroup : String := "Templated_SQL_Function"

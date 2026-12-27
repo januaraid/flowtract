@@ -393,16 +393,17 @@ def readingAsk (run : Bool) : Ask :=
     more := if run then "The contract promises equal results for equal arguments in a whole run. The goals use this promise within the run and within that reading, not between them: the view may show another result than the one a table of the run holds." else ""
     moreJa := if run then "契約は、1 回の実行の全体で、同じ引数に同じ結果を返すと約束している。証明目標は、この約束を、実行の中と、読むときの中とで別々に使い、両者の間では使わない。ビューが、実行の作ったテーブルにある結果と違う結果を示すこともありうる。" else "" }
 
-/-- 意味: 契約の相手が、引数の型を宣言した関数であること。解析器が初めから持つ関数では、解析器の持つ宣言で決まる。表を受け取る形の列は、変換されない。 -/
+/-- 意味: 契約の相手が、引数の型を宣言した関数であること。解析器が初めから持つ関数では、解析器の持つ宣言で決まる。スクリプトの
+作る JavaScript の関数では、書かれている宣言の型を、変換が契約と比べる（`Tree.Decls.codeCall`）。表を受け取る形の列は、変換されない。 -/
 def ContractDecl.takesTyped (c : ContractDecl) : Bool :=
-  (match c.form with | .scalar .. | .aggregate .. | .window .. => true | _ => false) && !c.form.input.isEmpty && !isOwn c.callee.fn
+  c.form.inExpression && !c.form.input.isEmpty && !isOwn c.callee.fn && !isTempFunction c.callee.fn
 
-/-- 意味: 式の中で呼ぶ関数の契約について、加えて確認すること。引数の型 `types` が、関数の宣言そのものであること。型の違う値を渡す呼び出しでは、変換した値を渡すとみなす。 -/
+/-- 意味: 式の中で呼ぶ関数の契約について、加えて確認すること。引数の型 `types` が、関数の宣言した型か、渡される型そのものであること。宣言した型なら、型の違う値は、変換してから渡される。 -/
 def typesAsk (types : String) : Ask :=
-  { en := "The function declares its parameters with exactly these types, the names of the fields of a STRUCT included: [" ++ types ++ "]. Where the SQL passes a value of another type, for example an INT64 for a FLOAT64, the function gets the converted value."
-    ja := "関数は、引数を、ちょうど次の型で宣言している（STRUCT の項目の名前も含む）：[" ++ types ++ "]。SQL が別の型の値を渡す所では（例えば FLOAT64 に INT64）、関数は、変換した値を受け取る。"
-    more := "A parameter of ANY TYPE gets the value as the SQL passes it, and the function can answer otherwise than for the converted value. For such a function, confirm instead that every call passes exactly these types; a CAST around the argument makes sure of it."
-    moreJa := "ANY TYPE の引数は、SQL が渡したままの値を受け取るので、関数は、変換した値についてと違う結果を返しうる。そのような関数では、代わりに、どの呼び出しもちょうどこれらの型の値を渡すことを確認する。引数を CAST で囲めば、そうなる。" }
+  { en := "For each argument of the calls that this contract is about, the function declares exactly this type, or, where the parameter is of ANY TYPE, every such call passes exactly this type, the names of the fields of a STRUCT included: [" ++ types ++ "]."
+    ja := "この契約が述べる呼び出しの引数のそれぞれについて、関数がちょうどこの型を宣言しているか、ANY TYPE の引数なら、どの呼び出しもちょうどこの型の値を渡している（STRUCT の項目の名前も含む）：[" ++ types ++ "]。"
+    more := "Where the SQL passes a value of another type, for example an INT64 for a FLOAT64, the model hands over the converted value, as BigQuery does for a declared type. A parameter of ANY TYPE gets the value as the SQL passes it, and the function can answer otherwise."
+    moreJa := "SQL が別の型の値を渡す所では（例えば FLOAT64 に INT64）、モデルは、変換した値を渡す。宣言した型についての BigQuery と同じである。ANY TYPE の引数は、SQL が渡したままの値を受け取るので、関数は違う結果を返しうる。" }
 
 /-- 意味: 契約の書く名前に、プロジェクトの無いものがあるとき、加えて確認すること。 -/
 def projectAsk : Ask :=
