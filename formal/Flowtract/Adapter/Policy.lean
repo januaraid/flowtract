@@ -832,9 +832,15 @@ def Warning.about (w : Warning) : String :=
 def historyPremise : String :=
   "No rows were streamed into the table shortly before the run changes it: with enable_change_history, BigQuery refuses UPDATE, DELETE and MERGE over rows that were streamed recently."
 
+/-- Observed with single statements on 2026-12-26 and 2026-12-27 (`GoogleSql.Tree.Pruned`).
+
+意味: 分割の列だけに関わる条件でも、BigQuery が絞り込みと認めなかった形を述べる文。 -/
+def refusedFilters : String :=
+  "Not every such condition is a partition filter. BigQuery was seen to refuse DATETIME_TRUNC(c, …) and CAST(c AS DATE) of a DATETIME column (DATE(c) was accepted), SAFE_CAST(c AS DATE) of a TIMESTAMP column (CAST was accepted) and RANGE_BUCKET(c, …)."
+
 /-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
 def filterPremise : String :=
-  "Every query that reads this table has a condition that refers to the partitioning column only, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."
+  "Every query that reads this table has a condition that refers to the partitioning column only, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails. " ++ refusedFilters
 
 /-- 意味: 絞り込みを要求するテーブルについて、検証するノードがどれも絞っていると分かったときに、残る事実。 -/
 def filterOutside : String :=
@@ -843,7 +849,7 @@ def filterOutside : String :=
 /-- 意味: ノード `a` が、絞り込みを要求するテーブル `d` を読むことについての警告。 -/
 def filterReader (a d : String) : Warning :=
   { code := "setting_premise", subject := a ++ ": reads " ++ d
-    confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it has a condition that refers to the partitioning column only; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
+    confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it has a condition that refers to the partitioning column only; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view. " ++ refusedFilters
     node := a }
 
 /-- What no artifact says of a model that is run in batches, and what the verification of one batch needs in order to say something

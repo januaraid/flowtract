@@ -252,13 +252,14 @@ reading_phrase nwItemEffect (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.
 
 reading_phrase nwDependingOn (ds : List String) (n : Adapter.RawNode) : "{n}の、宣言された依存先を{ds}にしたもの" := n.dependingOn ds
 reading_phrase nwNoProject (t : Adapter.Json) : "Dataform の対象{t}がプロジェクトだけを欠くときの、残りの名前（ほかは値なし）" := Adapter.Dataform.nameWithoutProject t
+reading_noun nwRefusedFilters : "分割の列だけに関わる条件でも、BigQuery が絞り込みと認めなかった形を述べる文" := Adapter.refusedFilters
 reading_noun nwFilterPremise : "パーティションの列での絞り込みを必須にする設定が伴う、外部で確認する事実" := Adapter.filterPremise
 reading_phrase nwSignedWords (ws : List String) : "語の並び{ws}の、負の数の符号を後の数につないだもの" := Adapter.Dataform.signedWords ws
 reading_phrase nwIsInteger (w : String) : "語{w}が整数かどうか" := Adapter.Dataform.isInteger w
 reading_phrase nwIsRange (ws : List String) : "GENERATE_ARRAY の開き括弧の後の語{ws}が、2 つか 3 つの整数と閉じ括弧だけかどうか" := Adapter.Dataform.isRange ws
 reading_phrase nwDfClause (t : Adapter.Json) : "Dataform のテーブル{t}の、分割と並び替えの指定のうち、決まった形で読めないものの一覧" := Adapter.Dataform.clauseProblems t
 reading_phrase nwDfUnpartitioned (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みの必須化か分割の期限を、それと合わない分割の設定とともに書いていることの報告（そうでなければ空）" := Adapter.Dataform.unpartitionedOptions t
-reading_phrase nwDfFilter (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みが必須なのに、条件を書かずに MERGE で更新する宣言であることの報告（そうでなければ空）" := Adapter.Dataform.filterProblems t
+reading_phrase nwDfFilter (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みが必須なのに、条件を書かずに MERGE で更新するか、絞り込みと認められない分割の条件だけで INSERT_OVERWRITE で更新する宣言であることの報告（そうでなければ空）" := Adapter.Dataform.filterProblems t
 reading_noun nwJobLabelLimit : "1 つのジョブに付けられるラベルの数の上限" := Adapter.Dataform.jobLabelLimit
 reading_phrase nwDfLabels (a : Adapter.Json) : "Dataform のアクション{a}のラベルについての報告" note "ジョブに付く数が上限を超えることと、BigQuery が許さないキーか値。無ければ空。" := Adapter.Dataform.labelProblems a
 reading_phrase nwDfValues (t : Adapter.Json) : "Dataform のテーブル{t}に書かれた値から、送られる文かジョブが、宣言と違うことをするか失敗すると分かるものの一覧" := Adapter.Dataform.valueProblems t

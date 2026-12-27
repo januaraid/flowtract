@@ -735,10 +735,11 @@ def unpartitionedOptions (t : Json) : List (String × String) :=
     (expirationDays t).map fun v => ("a partition expiration (bigquery.partitionExpirationDays, or partition_expiration_days of bigquery.additionalOptions) for a table that bigquery.partitionBy does not partition by a date or a time: BigQuery refuses the statement that creates the table", v.render)
 
 /-- The `MERGE` of the tool compares the keys only; unlike dbt it adds no condition on the partitions.
-On a table that requires a filter the author has to give one.
+On a table that requires a filter the author has to give one. With `INSERT_OVERWRITE` the condition is `<partitionBy> IN UNNEST(…)`. BigQuery was seen to refuse it for `DATETIME_TRUNC`
+(by day on 2026-12-26, by hour, month and year on 2026-12-27) and for `RANGE_BUCKET` (2026-12-27), one statement each. The other forms of `partitionBy` stay with the premise (`filterPremise`).
 
-意味: 絞り込みが必須の増分テーブルを、パーティションの条件を書かずに `MERGE` で更新する宣言についての報告。ツールの文は
-既存のテーブルを絞らずに読むので、既存のテーブルの更新は失敗する。 -/
+意味: 絞り込みが必須の増分テーブルを、パーティションの条件を書かずに `MERGE` で更新する宣言と、`DATETIME_TRUNC` か `RANGE_BUCKET` で分割したテーブルを、ほかの条件を書かずに
+`INSERT_OVERWRITE` で更新する宣言についての報告。BigQuery は、ツールの文を、絞り込みの無い文として拒むので、既存のテーブルの更新は失敗する。 -/
 def filterProblems (t : Json) : List (String × String) :=
   if kindOf t = .incremental then
     match statementOf t with
@@ -746,6 +747,13 @@ def filterProblems (t : Json) : List (String × String) :=
       if requiresFilter t && predicates.all blankText then
         [("a partition filter is required, and the MERGE of the tool has none: set bigquery.updatePartitionFilter or bigquery.incrementalPredicates",
           ", ".intercalate keys)]
+      else []
+    | .dataform { method := .overwrite text, partitionFilter := none, predicates, .. } =>
+      if requiresFilter t && predicates.all blankText &&
+          ["datetime_trunc", "range_bucket"].contains ((((clauseWords false [] text.toList).getD []).headD "").toLower) then
+        [("a partition filter is required, and BigQuery was seen to refuse the MERGE of the tool for INSERT_OVERWRITE with a partition by DATETIME_TRUNC or RANGE_BUCKET, because its condition on the partitioning column is no partition filter: "
+            ++ "set bigquery.updatePartitionFilter or bigquery.incrementalPredicates to a condition on the partitioning column (for a DATETIME column, DATE(column) compared with a constant), or leave the required filter out",
+          text ++ " IN UNNEST(dataform_partitions_for_replacement)")]
       else []
     | _ => []
   else []

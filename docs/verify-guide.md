@@ -1081,7 +1081,7 @@ MERGE では、上から順に見て、最初に合うものを使う。
 | 同じ MERGE で、更新が一部の列だけを書くとき（dbt の `merge_update_columns`、`merge_exclude_columns`） | `Merge.unique_key_columns`。`upd a b` が、前からの行 `a` に、ソースの行 `b` から一部の列を書いた行 | `Merge.Patched`: テーブルの行の、ちょうどすべて。`Patched.mem`（どの行も、残った行、更新した行、追加した行のどれか）と `Patched.keyed`（前からの行でキーが重複しないなら、後でも重複しない。UPDATE がキーを変えず、INSERT がソースのキーを書くことも要る） |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
-| `unique_key` が 1 つの dbt の snapshot | `Snapshot.merge_steps`（使える範囲は 3.3 節の snapshot の項） | 記録のリスト。在るはずの記録はすべて在り、1 つの鍵の有効な記録は多くても 1 つ |
+| `unique_key` が 1 つの dbt の snapshot | `Snapshot.merge_steps`（使える範囲は 3.3 節の snapshot の項） | 記録のリスト。在るはずの記録はすべて在り、1 つの鍵の有効な記録は多くても 1 つ。例外: 前からの記録と識別子が同じ新しい行は、追加されない |
 | ほかの snapshot と、1 つの列のキーで対応づけ、句はどのようなものでもよい MERGE | `Merge.by_key`。前からの行のキーが NULL でないことと、ソースのキーが重複しないことを示す | `Merge.Rules.result` |
 | ほかの、式が失敗しない MERGE | `Merge.steps` と、`Merge.Rules` の補題（`insertOnly_rows`、`updateOnly_rows` など） | 補題の結論のとおり |
 | 同じく、更新と追加の MERGE で、前からの行のキーも NULL でなく重複しないと前提で述べるとき | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |

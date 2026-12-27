@@ -9,7 +9,7 @@ import Flowtract.GoogleSql.Core.Keeps
 
 * `Snapshot.staged` — the staging query: which rows are staged (exactly those), and that no identifier and no new key is staged twice;
 * `Snapshot.merge_steps` — the MERGE: it does not fail, and afterwards the table is a list of records again, at most one of them open for a key; every record is one from
-  before, one ended or one staged (`from'`), and none of these is missing (`Snapshot.Kept`).
+  before, one ended or one staged (`from'`), and none of these is missing (`Snapshot.Kept`), except a new row whose identifier a record from before has: the MERGE does not add it.
 
 An author describes the records and the rows of the snapshot's query by types of their own (`δ` and `γ`: a structure or a tuple of the values) and by functions that
 write a row (`rec` and `row`). `Table.parsed` turns the rows of a table into such a list. What is left to show about the columns is then a computation (`rfl`).
@@ -659,7 +659,8 @@ theorem merged {t : Table} (W : Written n i rec fresh ended isOpen k kc idr idc 
 /-- 題名: snapshot の MERGE は失敗せず、その後のテーブルは記録のリストで、1 つの鍵の開いた記録は多くても 1 つである
 
 **The MERGE of a snapshot, as a whole**, for either strategy. After it the table is `after.map rec`: every record is one from before (`old`), one from before with an end
-(`close`), or a new one (`born`), and none of these is missing (`Kept`). An open record is alone with its key; identifiers stay unique if they were.
+(`close`), or a new one (`born`), and none of these is missing (`Kept`), except a new row whose identifier a record from before has,
+which the MERGE does not add. An open record is alone with its key; identifiers stay unique if they were.
 
 The three plans are compared by `rfl` within the usual limits of Lean, and so are the facts of `W`: `Cases/SnapshotMerge.lean`.
 
