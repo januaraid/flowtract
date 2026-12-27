@@ -93,13 +93,17 @@ end
 def hasStruct (t : Schema.Table) : Bool :=
   t.columns.any fun c => match c.type with | .struct _ => true | _ => false
 
-/-- 意味: どの入力テーブルについても確認すること。列の一覧と、列の照合順序。 -/
+/-- 意味: どの入力テーブルについても確認すること。列の一覧と、列の照合順序と、キー。 -/
 def columnsAsks : List Ask :=
   [
     { en := "The table has exactly the columns listed here, in this order, with these types and modes. A column listed as TIMESTAMP is a plain TIMESTAMP, not TIMESTAMP(12)."
       ja := "表は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。TIMESTAMP と挙げた列は、ただの TIMESTAMP で、TIMESTAMP(12) ではない。" },
     { en := "A column listed without a collation has none, also not through a default collation of its table or dataset."
-      ja := "照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" } ]
+      ja := "照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" },
+    { en := "If the table has a primary key or a foreign key, its rows satisfy it whenever they are read."
+      ja := "表に主キーか外部キーが在るなら、その行は、読まれるときにはいつも、そのキーを守っている。"
+      more := "BigQuery does not check a key, but may rely on it and then return other rows. Keys that the SQL of the project declares on the table where Flowtract can read them are listed apart."
+      moreJa := "BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。プロジェクトの SQL がこの表に宣言していて、Flowtract が読めるキーは、別に挙げる。" } ]
 
 /-- 意味: STRUCT の列があるときに確認すること。 -/
 def structAsk : Ask :=
