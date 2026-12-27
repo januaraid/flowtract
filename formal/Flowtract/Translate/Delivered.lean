@@ -89,19 +89,6 @@ def anyViewDiffers : List (String × SqlType) → Bool
   | f :: fs => f.2.viewDiffers || anyViewDiffers fs
 end
 
-mutual
-/-- 意味: 型が STRING か、どの深さかの要素か項目に STRING を持つこと。照合順序が付きうる型である。 -/
-def _root_.Flowtract.GoogleSql.Core.SqlType.holdsText : SqlType → Bool
-  | .string => true
-  | .array t => t.holdsText
-  | .struct fs => anyHoldsText fs
-  | _ => false
-/-- 意味: STRUCT の項目 `fs` のどれかの型が、`holdsText` であること。 -/
-def anyHoldsText : List (String × SqlType) → Bool
-  | [] => false
-  | f :: fs => f.2.holdsText || anyHoldsText fs
-end
-
 /-- 意味: 宣言に、STRUCT の列（STRUCT の配列を含む）があるか。 -/
 def hasStruct (t : Schema.Table) : Bool :=
   t.columns.any fun c => match c.type with | .struct _ => true | _ => false

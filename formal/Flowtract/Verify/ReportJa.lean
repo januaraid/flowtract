@@ -584,13 +584,13 @@ def unnamedTemplate : Template where
 /-- 意味: 計算のたびに変わりうる値が、1 つの行の中では 1 つであるという前提（`GoogleSql.Tree.onceNote`）。入るのは、そのような値を返す関数の一覧。 -/
 def onceTemplate : Template where
   en := ["These functions can give another value at every evaluation: [", GoogleSql.Tree.onceEnding]
-  ja := ["次の関数の値は、計算のたびに変わりうる：[", "]。FROM の 1 つの項目が作る 1 つの行は、その問い合わせがどこで読んでも（例えば WHERE と SELECT の一覧とで）、どの列にも同じ値を持つ。このとおりに述べる BigQuery の文書は無い。RAND と GENERATE_UUID について、有限回の実行で見た。WITH の名前やビューを参照する所は、それぞれ別に計算するので、値は違いうる。"]
+  ja := ["次の関数の値は、計算のたびに変わりうる：[", "]。" ++ Translate.onceRuleJa ++ Translate.onceGroundJa]
 
 /-- 意味: 外部の処理の契約についての前提の文のすべて（`Translate.contractAsks`）。 -/
 def contractTemplates : List Template :=
-  (choices [[[Translate.contractAsk hole hole hole]],
+  (choices [[[Translate.contractAsk hole hole hole]], [[], [Translate.typesAsk hole]],
     [] :: [Translate.resultColumnsAsk] :: [some .before, some .after, none].map (fun p => [Translate.rowwiseAsk p]),
-    [[], [Translate.collationAsk]], [[], [Translate.sameAsk false], [Translate.sameAsk true]],
+    [[], [Translate.collationAsk]], [] :: [Translate.onceAsk] :: [false, true].flatMap (fun run => [none, some hole].map fun ns => [Translate.sameAsk run ns]),
     [[], [Translate.projectAsk]],
     [[], [Translate.readingAsk false], [Translate.readingAsk true]]]).map (ofAsks "" "")
 

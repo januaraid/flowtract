@@ -33,10 +33,12 @@ structure Spelling where
   placed : Bool := true
   deriving DecidableEq, Repr
 
-/-- 意味: 答えの中の名前と番号から、宣言した名前を得る対応。関数についてと、モデルについて。 -/
+/-- 意味: 答えの中の名前と番号から、宣言した名前を得る対応。関数についてと、モデルについて。`several` は、関数の、0 から数えたその位置の引数の型が、契約によって違うこと。そのような関数は、
+引数の型を 1 つには宣言していない。 -/
 structure Spellings where
   fn : String → Int → Option Spelling := fun _ _ => none
   model : String → Int → Option String := fun _ _ => none
+  several : String → Nat → Bool := fun _ _ => false
 
 /-- The group, in the catalog, of the functions that a script makes. It is part of the name in the answer, so no other function has such a name. -/
 def scriptGroup : String := "FlowtractScript"
@@ -111,8 +113,33 @@ def orderReasons (spelling : Spellings) (sql : String) (m : Msg) : List ReadRefu
   let cs := unplacedCalls spelling m
   if byName (cs.map (·.1)) cs.length sql && !cs.any (fun c => wholeRow m c.2) || cs.isEmpty then [] else (cs.map (·.1)).eraseDups.map .ordered
 
+/-- **An argument the analyzer did not convert.** To the type of a contract the analyzer converts an argument by a cast around it, by writing a constant with the other type, or
+inside a `STRUCT(…)`. A constant of type INT64, STRING or BOOL is always written as one; every other constant may have been converted. A cast of the author looks like one of the analyzer.
+
+意味: 呼び出しの引数 `a` が、書かれたままの型で渡されると、答えから分かること。型の変換、`STRUCT(…)`、解析のときのパラメーター、INT64 と STRING と BOOL のほかの定数、NULL では、分からない。 -/
+def passedAsWritten (a : Msg) : Bool := match a.fields with
+  | [(arm, [.msg x])] =>
+    if arm = "resolved_literal_node" then
+      !nullLiteral x && (match ((oneMsg x "value").bind (oneMsg · "type")).bind (·.get? "type_kind") with
+        | some [.enum k] => decide (k ∈ ["TYPE_INT64", "TYPE_STRING", "TYPE_BOOL"])
+        | _ => false)
+    else decide (arm ∉ ["resolved_cast_node", "resolved_make_struct_node", "resolved_parameter_node"])
+  | _ => false
+
+/-- 意味: 呼び出し `c` の、契約によって型の違う位置の引数のうち、書かれたままの型で渡されると分からないものの位置。 -/
+def convertedAt (spelling : Spellings) (c : Msg) : List Nat := match calledName c with
+  | none => []
+  | some (n, _) => (((c.get? "argument_list").getD []).zipIdx.filter fun x => spelling.several n x.2 && !(match x.1 with | .msg a => passedAsWritten a | _ => false)).map (·.2)
+
+/-- 意味: 文を、型の違う契約が 2 つ以上ある関数に、変換したかもしれない引数を渡すために断る理由。そのような関数は、変換する前の値を受け取る。 -/
+def convertedReasons (spelling : Spellings) (m : Msg) : List ReadRefusal := (callsOf m).flatMap fun c =>
+  (convertedAt spelling c).map fun i => .arguments (((calledName c).bind fun x => (spelling.fn x.1 x.2).map (·.name)).getD "") <|
+    "the contracts of this function give different types for argument " ++ toString (i + 1) ++ ", so the function declares none, and BigQuery passes the value with the type the SQL gives it. " ++
+    "Here the analyzer may have converted the value to the type of a contract. Add a contract for the type the call passes; if there is one, or the SQL itself writes the conversion, give the value " ++
+    "a column of its own in a subquery and pass that column"
+
 def nameReasons (spelling : Spellings) (sql : String) (m : Msg) : List ReadRefusal :=
-  (callsOf m).flatMap (nameReason spelling sql) ++ orderReasons spelling sql m
+  (callsOf m).flatMap (nameReason spelling sql) ++ (orderReasons spelling sql m ++ convertedReasons spelling m)
 
 /-- 題名: 断る理由が無ければ、宣言した関数のどの呼び出しも、宣言したとおりの名前で書かれている
 
@@ -145,7 +172,7 @@ theorem order_ok {spelling : Spellings} {sql : String} {m : Msg} (h : nameReason
     ∀ c ∈ unplacedCalls spelling m,
       byName ((unplacedCalls spelling m).map (·.1)) (unplacedCalls spelling m).length sql = true ∧ wholeRow m c.2 = false := by
   intro c hc
-  have h := (List.append_eq_nil_iff.1 h).2
+  have h := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 h).2).1
   unfold orderReasons at h
   have hn : (unplacedCalls spelling m).isEmpty = false := List.isEmpty_eq_false_iff_exists_mem.2 ⟨c, hc⟩
   simp only [hn, Bool.or_false] at h
@@ -156,6 +183,29 @@ theorem order_ok {spelling : Spellings} {sql : String} {m : Msg} (h : nameReason
   · have h1 := List.map_eq_nil_iff.1 h
     have h2 : (c.1 : String) ∈ ((unplacedCalls spelling m).map (·.1)).eraseDups := List.mem_eraseDups.2 (List.mem_map_of_mem hc)
     rw [h1] at h2; cases h2
+
+/-- 題名: 断る理由が無ければ、契約によって型の違う位置の引数は、どの呼び出しでも、書かれたままの型で渡されている
+
+変数:
+* `spelling` — 答えの中の名前と番号から、宣言した名前を得る対応と、契約によって型の違う位置
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `c` — その中の、どの深さかにある呼び出し
+* `n` — 呼び出された関数の名前
+* `k` — シグネチャの番号
+* `i` — 引数の位置
+* `v` — その引数 -/
+theorem unconverted_ok {spelling : Spellings} {sql : String} {m : Msg} (h : nameReasons spelling sql m = []) {c : Msg} (hc : c ∈ callsOf m)
+    {n : String} {k : Int} (hn : calledName c = some (n, k)) {i : Nat} (hs : spelling.several n i = true) {v : Val} (hv : ((c.get? "argument_list").getD [])[i]? = some v) :
+    ∃ a, v = .msg a ∧ passedAsWritten a = true := by
+  have h := List.flatMap_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 h).2).2 c hc
+  have h := List.map_eq_nil_iff.1 h
+  unfold convertedAt at h
+  simp only [hn] at h
+  have h := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 h) (v, i) (List.mk_mem_zipIdx_iff_getElem?.2 hv)
+  cases v with
+  | msg a => exact ⟨a, rfl, by simpa [hs] using h⟩
+  | _ => simp [hs] at h
 
 /-! ## Tables -/
 
