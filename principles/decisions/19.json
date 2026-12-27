@@ -148,7 +148,6 @@
     "scripts/*"
    ],
    "covers": [
-    "text removed or changed: REQ-07: SQL が読むテーブルが、宣言された依存先に無いか、ノード自身であれば、変換は終了コード 3 で断る",
     "file added (guarantee): formal/*",
     "file added (trust): formal/*",
     "file added (trust): testdata/*",
@@ -514,6 +513,7 @@
    ],
    "paths": [],
    "covers": [
+    "text removed or changed: REQ-07: SQL が読むテーブルが、宣言された依存先に無いか、ノード自身であれば、変換は終了コード 3 で断る",
     "statement changed: REQ-11: Flowtract.Viewer.early_said",
     "statement changed: REQ-11: Flowtract.Viewer.unconfirmed_said",
     "statement changed: REQ-03: Flowtract.Catalog.declView_references",
@@ -696,7 +696,7 @@
    ],
    "compared": {
     "who": "実装を担当した AI（書いた AI とは別の作業者だが、独立したレビューではない）",
-    "how": "基準と 9a554027 の文を機械で並べ、変わった文を読んで比べた。同じ文の下で定義の意味が変わったものは、この比べ方では分からない。そのあと、書いた AI と別の AI が反証を試み、見つかった誤りを報告の別紙で直した。直した行は、別の AI がもう一度見た。例の 30 件は、名前と条件だけを見た。runRefutes_written は、基準と 0d2f907f の文を比べ、結論に項が 1 つ加わっただけである。FullTables.ok、understood_listed、unexamined_undetermined は、67c94489 と 73e705e6 の文も比べた。後の 2 つは、作る文の中の問い合わせを読む形に変わった。FullTables.ok の文は同じで、機械の取り出しが、同じ名前の別の定義を拾った。early_said と unconfirmed_said は、基準と b23820dd の文を、この記録を書いた AI が比べた。early_said は、原因が MERGE の行の重なりでないという仮定が増えた（その原因には、別の文が示される）。unconfirmed_said は、画面の文が、失敗した文より前の書き込みが残りうることを述べる文に変わった"
+    "how": "基準と 9a554027 の文を機械で並べ、変わった文を読んで比べた。同じ文の下で定義の意味が変わったものは、この比べ方では分からない。そのあと、書いた AI と別の AI が反証を試み、見つかった誤りを報告の別紙で直した。直した行は、別の AI がもう一度見た。例の 30 件は、名前と条件だけを見た。runRefutes_written は、基準と 0d2f907f の文を比べ、結論に項が 1 つ加わっただけである。FullTables.ok、understood_listed、unexamined_undetermined は、67c94489 と 73e705e6 の文も比べた。後の 2 つは、作る文の中の問い合わせを読む形に変わった。FullTables.ok の文は同じで、機械の取り出しが、同じ名前の別の定義を拾った。early_said と unconfirmed_said は、基準と b23820dd の文を、この記録を書いた AI が比べた。early_said は、原因が MERGE の行の重なりでないという仮定が増えた（その原因には、別の文が示される）。unconfirmed_said は、画面の文が、失敗した文より前の書き込みが残りうることを述べる文に変わった。REQ-07 の条件の題名は、前の文をそのまま残し、アサーションのビューを読むクエリを断る（4）ことを加えた"
    }
   },
   {
