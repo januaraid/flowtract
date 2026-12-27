@@ -617,7 +617,8 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
   `SET @@time_zone` の後の文が、時間帯を書いていないビュー（論理ビューとマテリアライズドビュー）を読むこと（どの時間帯で計算されるかを公式文書が述べていない。時刻のある定数には、どちらのビューでも時間帯を書けばよい。変換には、論理ビューでは時間帯を書けばよい。マテリアライズドビューの中では、時間帯を書いた変換も、保存した値と計算した値が違いうるので断る。TIMESTAMP の列のまま残して、読む側の文で変換するか、論理ビューにする）、
   ビューのノード自身の文（Dataform の `pre_operations` など）が `SET @@time_zone` を実行し、ビューの SQL が時間帯を書いていないこと（ビューは読む側の文の中で計算されるので、作るときの `SET` は及ばない。ビューの SQL に時間帯を書けばよい）、
   `SET @@time_zone` の後の、時間帯の無い TIMESTAMP を中に持つ配列や STRUCT の変換と定数、
-  `SET @@time_zone` の後の `INSERT` などが、既定の時間帯によりうる列の `DEFAULT` を使うこと（テーブルを `SET` の前に作ったときも同じ。列に値を書けばよい）。
+  `SET @@time_zone` の後の `INSERT` などが、既定の時間帯によりうる列の `DEFAULT` を使うこと（テーブルを `SET` の前に作ったときも同じ。列に値を書けばよい）、
+  `SET @@time_zone` の後の `CREATE TABLE` や `ALTER TABLE` が、`DEFAULT CAST(TIMESTAMP '…' AS STRING)` のように、TIMESTAMP を通って変換した定数を `DEFAULT` に書くこと（変換した結果の文字列や日付を、そのまま書けばよい）。
 
 **深い JSON と長いパターンについて。** BigQuery には、データの深さや長さによって失敗する処理がある。モデルは、次の失敗を許される結果に含める。
 
