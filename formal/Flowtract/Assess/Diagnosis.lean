@@ -1141,13 +1141,13 @@ def unread (p : Project) (n : RawNode) (parts : List PartReport) : List String :
   let written := n.beside ++ (n.declaredDeps.filter Adapter.isSentName).flatMap fun d => ((p.look d).map (·.beside)).getD []
   if listed parts && n.external.isNone then n.declaredDeps.eraseDups.filter fun d => d != n.name && !reads.contains d && !external.contains d && !written.contains d && !Adapter.isSentName d else []
 
-/-- 意味: ノードの前後の文が書き、前の内容が要るテーブルのうち、どのクエリも読まないもの。読むテーブルが分からないときは空。 -/
-def unreadBeside (n : RawNode) (parts : List PartReport) : List String :=
-  if listed parts then n.beside.filter fun d => n.declaredDeps.contains d && !(parts.flatMap (·.reads)).contains d else []
+/-- 意味: ノードの前後の文が書き、前の内容が要るテーブルのうち、どのクエリも読まないもの。契約が名前を挙げるモデルとルーチンは含めない（`unread` と同じ）。読むテーブルが分からないときは空。 -/
+def unreadBeside (p : Project) (n : RawNode) (parts : List PartReport) : List String :=
+  if listed parts then n.beside.filter fun d => n.declaredDeps.contains d && !(parts.flatMap (·.reads)).contains d && !(p.externalsOf n).contains d else []
 
 /-- 意味: どのクエリも読まないのに、変換がスキーマの宣言を求め、その宣言もメタデータも無い外部の入力テーブル。ビューの前後の文だけのノードでは、文が書くテーブルだけ。 -/
 def schemaAsked (p : Project) (n : RawNode) (parts : List PartReport) : List String :=
-  (if n.sentFor.isSome then unreadBeside n parts else unread p n parts ++ unreadBeside n parts).filter fun d =>
+  (if n.sentFor.isSome then unreadBeside p n parts else unread p n parts ++ unreadBeside p n parts).filter fun d =>
     (p.look d).isNone && (p.schemas[d]?).isNone && p.content.sources.contains d
 
 /-- 意味: 宣言された依存についての妨げ。クエリが読まない外部の入力テーブルにも、変換はスキーマの宣言を求めるので、無ければ挙げる。ビューの前後の文だけのノードでは、文が書くテーブルについてだけ挙げる。ほかはビューが挙げる。
@@ -1180,7 +1180,7 @@ def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements :
   let parts := if n.external.isSome then parts.map fun q => { q with used := q.underContract } else parts
   let found := artifactObstacles n ++ externalObstacles p n ++ dependencyObstacles p n (parts.filter (·.part != .statements)) ++ statements
   let derived := ((parts.find? (·.part == .create)).bind (·.columns)).or ((parts.find? (·.part == .statements)).bind (·.columns))
-  { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, beside := unreadBeside n (parts.filter (·.part != .statements)), parts
+  { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, beside := unreadBeside p n (parts.filter (·.part != .statements)), parts
     own := found
     table := match derived.filter fun t => Schema.wellFormed [t] with
       | some t => some t
@@ -1198,7 +1198,7 @@ could not be examined.
 theorem schemaAsked_needed (p : Project) (n : RawNode) (parts : List PartReport) (statements : List Obstacle) {d : String}
     (h : d ∈ schemaAsked p n ((assemble p n parts statements).parts.filter (·.part != .statements))) :
     d ∈ (assemble p n parts statements).needsColumns := by
-  have hb : (assemble p n parts statements).beside = unreadBeside n ((assemble p n parts statements).parts.filter (·.part != .statements)) := rfl
+  have hb : (assemble p n parts statements).beside = unreadBeside p n ((assemble p n parts statements).parts.filter (·.part != .statements)) := rfl
   have hu : (assemble p n parts statements).unread = unread p n (assemble p n parts statements).parts := rfl
   have hd : (assemble p n parts statements).deps = n.declaredDeps := rfl
   generalize assemble p n parts statements = r at *
@@ -1206,7 +1206,7 @@ theorem schemaAsked_needed (p : Project) (n : RawNode) (parts : List PartReport)
   replace h := (List.mem_filter.1 h).1
   unfold NodeReport.needsColumns
   rw [List.mem_append, List.mem_append]
-  have beside : d ∈ unreadBeside n (r.parts.filter (·.part != .statements)) → d ∈ r.beside := fun h => hb ▸ h
+  have beside : d ∈ unreadBeside p n (r.parts.filter (·.part != .statements)) → d ∈ r.beside := fun h => hb ▸ h
   split at h
   · exact .inr (beside h)
   rcases List.mem_append.1 h with h | h
@@ -1233,6 +1233,42 @@ theorem schemaAsked_needed (p : Project) (n : RawNode) (parts : List PartReport)
         exact List.mem_eraseDups.1 hm
     · cases h
   · exact .inr (beside h)
+
+/-- What a node asks a schema of has none, and no contract names it. -/
+theorem schemaAsked_plain {p : Project} {n : RawNode} {parts : List PartReport} {d : String} (h : d ∈ schemaAsked p n parts) :
+    (p.schemas[d]?).isNone = true ∧ Translate.isExternal p.contracts d = false := by
+  unfold schemaAsked at h
+  obtain ⟨h, hk⟩ := List.mem_filter.1 h
+  simp only [Bool.and_eq_true] at hk
+  obtain ⟨⟨hl, hs⟩, -⟩ := hk
+  refine ⟨hs, ?_⟩
+  have key : d ∈ n.declaredDeps → (p.externalsOf n).contains d = false → Translate.isExternal p.contracts d = false := by
+    intro hd hn
+    cases he : Translate.isExternal p.contracts d with
+    | false => rfl
+    | true =>
+      have : d ∈ p.externalsOf n := List.mem_filter.2 ⟨List.mem_eraseDups.2 hd, by simp [he, hl, hs]⟩
+      rw [List.contains_iff_mem.2 this] at hn
+      cases hn
+  have beside : d ∈ unreadBeside p n parts → Translate.isExternal p.contracts d = false := by
+    intro h
+    unfold unreadBeside at h
+    split at h
+    · have := (List.mem_filter.1 h).2
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at this
+      exact key (List.contains_iff_mem.1 this.1.1) this.2
+    · cases h
+  split at h
+  · exact beside h
+  rcases List.mem_append.1 h with h | h
+  · unfold unread at h
+    dsimp only at h
+    split at h
+    · obtain ⟨hd, hk⟩ := List.mem_filter.1 h
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at hk
+      exact key (List.mem_eraseDups.1 hd) hk.1.1.2
+    · cases h
+  · exact beside h
 
 /-- 意味: ノードのクエリのうち、書かれたままのものを解析器に聞くもの。文で送られるノードについて、変換が聞くのは文だけなので、答えを集めるだけの
 実行（`Project.collecting`）では聞かない。 -/
