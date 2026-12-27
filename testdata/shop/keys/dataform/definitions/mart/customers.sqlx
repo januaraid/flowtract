@@ -1,0 +1,13 @@
+config {
+  type: "table",
+  schema: "mart",
+  description: "One row per customer, with the largest amount of an order. The declared primary key holds."
+}
+
+SELECT customer_id, MAX(amount_cents) AS largest_cents
+FROM ${ref("raw", "orders")}
+GROUP BY customer_id
+
+post_operations {
+  ALTER TABLE ${self()} ADD PRIMARY KEY (customer_id) NOT ENFORCED
+}

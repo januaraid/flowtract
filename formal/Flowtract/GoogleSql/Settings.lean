@@ -6,6 +6,13 @@ One rule for the settings of a tool (`Flowtract.Adapter`) and for the statements
 
 namespace Flowtract.GoogleSql
 
+/-- 意味: テーブルに宣言されたキー。`name` は、主キーなら「なし」、外部キーならその名前（小文字にそろえる。無ければ空の文字列）。`columns` はキーの列、`refers` は、外部キーの指すテーブルと、その列の名前。 -/
+structure TableKey where
+  name : Option String
+  columns : List String
+  refers : Option (String × List String) := none
+  deriving DecidableEq, Repr
+
 /-- The requirements for labels in the documentation of BigQuery (docs/labels-intro, read 2026-12-26): at most 63 characters; lowercase letters, digits, `_`,
 `-` and international characters; a key is not empty and begins with a lowercase or an international letter. Which characters outside ASCII are no letters
 the page does not say, so all of them are accepted here. Tried on BigQuery with 14 statements `CREATE TABLE … OPTIONS (labels = …)` on that day: all agreed.
@@ -61,7 +68,20 @@ def keysText : String :=
 def foreignText (key to : String) (columns : List String) : String :=
   "The foreign key " ++ key ++ " refers to the table " ++ to ++ ". Confirm outside that this table is there whenever the key is declared, and has " ++
     (if columns.isEmpty then "a primary key on exactly the columns the foreign key names" else "the primary key (" ++ ", ".intercalate columns ++ ")") ++
-    ", of the same types; otherwise BigQuery refuses the statement, and the run fails."
+    ", of the same types; otherwise BigQuery refuses the statement, and the run fails. Confirm too that the rows of " ++ to ++ " satisfy that primary key, unique and not NULL: BigQuery may rely on both keys together when a query joins the tables."
+
+/-- 意味: 実行の前の行を持ち越すテーブル `t` に、どれかの文がキーを宣言するとき、その行についての、外部で確認する前提の文。 -/
+def earlierText (t : String) : String :=
+  "The table " ++ t ++ " can have rows from before the run, and a statement or a contract of the project declares a key on it. Flowtract checks the key after every statement of this run that can break it, over all rows of the table, and does not take it that the earlier rows satisfy it: what a proof needs of them is an assumption that the specification states. \
+      Confirm outside that the rows the table has before the run were left by runs of these statements, with these keys declared, and that nothing else wrote it; this is about rows from before the key was declared too. Confirm too, for a foreign key, that the earlier rows still have their value in the table it refers to when another node has changed that table in this run: Flowtract checks this only after the next statement that changes " ++ t ++ ". Otherwise a statement that reads the table before the first check may find other rows than Flowtract computes, because BigQuery may rely on the key."
+
+/-- BigQuery was seen (2026-12-26) to have no foreign key any more after CREATE OR REPLACE TABLE or DROP TABLE of the table it refers to, and after DROP PRIMARY KEY there, also where the
+key was declared again. The documentation says only that a foreign key refers to a primary key.
+
+意味: テーブル `t` の外部キーが指すテーブル `p` を、文が作り直すか消すか、その主キーを消すとき、外部キーもなくなるという、外部で確認する前提の文。 -/
+def endedText (t p : String) : String :=
+  "The table " ++ t ++ " has a foreign key to " ++ p ++ ", and a statement of the run replaces or drops " ++ p ++ ", or drops its primary key. Flowtract takes it that the foreign key ends there: until a statement declares it again, the rows of " ++ t ++ " are not checked against the new " ++ p ++ ". \
+      BigQuery was seen to remove the foreign key then, but its documentation says only that a foreign key refers to a primary key. Confirm outside that " ++ t ++ " has no foreign key to " ++ p ++ " at that point, or that every value of the key occurs in the new " ++ p ++ "."
 
 /-- BigQuery gives the new table the primary key and the foreign keys of the source, for LIKE, COPY and CLONE (observed 2026-12-26).
 

@@ -92,7 +92,7 @@ def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
     ("datePartsFromTheMomentOfTheRun", strs r.moment), ("dependsOnWhoRuns", strs r.session),
     ("notProtectedByCondition", strs r.unprotected),
     ("failsForSomeData", .arr (r.limits.map fun p => .obj [("kind", .str (Mark.limit p.1).name), ("nodes", strs p.2)])), ("readAfterItsTablesWereBuilt", .bool r.laterRead),
-    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("writesDatetimeAsText", .bool r.datetime), ("statementsToConfirm", strs r.statements),
+    ("tablesThereBeforeTheRun", strs r.states), ("defaultTimeZoneUtc", .bool r.zone), ("writesDatetimeAsText", .bool r.datetime), ("statementsToConfirm", strs r.statements), ("nodesWithDeclaredKeys", strs r.keys),
     ("readsAnEarlierPointInTime", .bool r.earlier)]
 
 def targetJson (t : TargetReport) : Json :=
@@ -173,6 +173,7 @@ def restsText (t : TargetReport) : List String :=
     | some r, .unprotected => ": " ++ oneLine (", ".intercalate r.unprotected)
     | some r, .limit k => ": " ++ oneLine (", ".intercalate ((r.limits.filter (·.1 == k)).flatMap (·.2)))
     | some r, .state => ": " ++ oneLine (", ".intercalate r.states)
+    | some r, .keys => ": " ++ oneLine (", ".intercalate r.keys)
     | some r, .statements => ": " ++ oneLine (", ".intercalate r.statements)
     | some _, .laterRead | some _, .zone | some _, .datetime | some _, .earlier => ""
     | none, _ => "")

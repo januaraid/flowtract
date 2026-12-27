@@ -160,7 +160,9 @@ External obligations (not established by Lean):
   together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
   MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
   of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
-  NULL although it has a partner; an expression the engine derives from an equality between columns; an expression over an input without rows;
+  NULL although it has a partner; an expression the engine derives from an equality between columns, and a join or a subquery it moves by a derived equality (so with
+  `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by `b.k = d.k`: head of `GoogleSql.Core.Early`); a provisional TRUE of EXISTS
+  or IN, before the condition or the comparison that decides it is applied; an expression over an input without rows;
   more than one row of a scalar subquery in the two cases the head of `GoogleSql.Core.Early` names; NULL in the place of the value of a variable of a script, which
   the model reads from a table with one row, while the SQL has no subquery there (`GoogleSql.Core.Rel.ofVariable`). Not counted either: an error of the branch a conditional expression does
   not choose, as documented — unless it comes from a subquery or an external call inside that branch, which is counted. This reading rests on the documentation and on a finite number of observations; it is
@@ -922,14 +924,19 @@ formal model. What it rests on and does not establish:
   judges redundant because of a declared key); the formal model has no such optimisation
   and does not read declared constraints, so on data that violate a declared constraint
   the real result may lie outside what the model permits. For a key that a statement of the
-  verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY), that the rows do not violate it is
-  listed beside the success of the statement (`Tree.constraintNotes`), and so it is for the foreign keys of an enforced dbt contract
-  and for the keys that a table made with LIKE, COPY or CLONE takes over (`Translate.keyPremises`). Which types and how many columns a key
+  verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY or FOREIGN KEY, an enforced dbt contract), that the rows the run writes satisfy it is
+  part of normal execution: it is checked after every statement that can break it (`Tree.Scope.keyChecks`). No circle: a run is one of the model
+  up to the first write that breaks a key, because until then every declared key was checked, or its rows are listed for confirmation, and an optimizer that relies on them changes nothing; that write itself is computed
+  from tables whose keys hold, so what the check says of its rows is so. That the optimizer relies on nothing but the declared keys is trusted.
+  A key that some entry of the project declares on a table is taken as possibly there when a script begins (`Adapter.RawNode.known`, found in the texts of the statements and in the contracts; where a
+  statement leaves a key that was not found there, its rows are listed). Listed for confirmation (`Translate.keyPremises`): that the rows a table has before the run were left by runs of these statements, and that they
+  still satisfy a foreign key when another node has changed the table it refers to; the rows of a foreign key to a table that is no declared dependency of the node; the keys that a table made
+  with LIKE, COPY or CLONE takes over from a table whose keys are not known. A foreign key is taken to end when the table it refers to is replaced or dropped, or loses its primary key: BigQuery was seen to
+  do so (a finite observation), its documentation does not say it, and it is listed where it matters (`GoogleSql.endedText`). Which types and how many columns a key
   may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. Nothing is concluded from a declared
   constraint: a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
-  as needing outside confirmation (owner decision of the thirteenth directive). That the rows do not violate a declared key is shown as a premise of the
-  guarantee, because the key can change the results; for data the pipeline makes itself, satisfying the key is to be a proof obligation, told apart from what
-  comes from external inputs (owner decision of 2026-12-26). There is no such obligation yet: today these keys, too, are listed as premises. That such data change the results was
+  as needing outside confirmation (owner decision of the thirteenth directive). For data the pipeline makes itself, satisfying the key is a proof
+  obligation, told apart from what comes from external inputs (owner decision of 2026-12-26), because a broken key can change the results. That such data change the results was
   observed on a BigQuery development project (a finite comparison, research/googlesql-full/bigquery-d18): over tables whose
   data violate a declared primary or foreign key, BigQuery left out joins of whose key table no column is used
   outside the join condition, and the rows, counts and sums it returned differed from those over the same data without the
@@ -989,6 +996,10 @@ formal model. What it rests on and does not establish:
   only may read it too, under the outside premise that the contract holds for contents that all it reads had together at one moment while the processing ran (`Translate.externalTexts`, `GoogleSql.Tree.effectNote`). What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its
   arguments alone are its own and not those of the run (`GoogleSql.Core.RunWorld.own_free`); the promise of a contract about a whole run (`Scope.run`) does not reach this reading (`GoogleSql.Core.RunWorld.reading_free`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes.
+* **INTERVAL values finer than a microsecond.** BigQuery keeps nine digits after the point of a second, also in a stored table (observed), where the documentation names six; the model holds
+  whole microseconds (`GoogleSql.Core.Datum.interval`). A constant with a finer value is refused. That none comes in from an input table, from a table as it was before the run, from
+  external processing or from a text converted to INTERVAL is an outside premise, listed when one can (`Translate.intervalPremise`, `Translate.step_intervals`). Trusted: that from whole
+  microseconds the operations of the supported range compute whole microseconds (observed for the division and for AVG, which cut finer digits off; each a few times).
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
   Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
   and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`).

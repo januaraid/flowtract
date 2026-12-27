@@ -90,7 +90,7 @@ reading_phrase asLabelRestsOn : "最終テーブルが何に頼るかを集計�
 reading_phrase asLabelPremise : "頼るものの名前を書く項目の名前" := Label.premise
 reading_phrase asDocArr (xs : List Doc) : "出力の配列（要素は{xs}）" := Doc.arr xs
 reading_noun asMark : "何に頼るかの印"
-  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、テーブルを過去の時点の内容で読むこと、文について外で確かめること、のどれか。" := Mark
+  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、テーブルを過去の時点の内容で読むこと、文について外で確かめること、行が宣言されたキーを守ることの証明が要ること、のどれか。" := Mark
 reading_phrase asMarkContract : "外部契約に頼ることを示す印" := Mark.contract
 reading_phrase asMarkSize (k : GoogleSql.Core.SizeKind) : "{k}についての前提に頼ることを示す印" := Mark.size k
 reading_phrase asMarkMoment : "書式を指定した CAST の結果が実行の時点に依りうることを示す印" := Mark.moment
@@ -101,7 +101,9 @@ reading_phrase asMarkLaterRead : "テーブルができた後に読む論理ビ�
 reading_phrase asMarkState : "実行の前からあるテーブルの列に頼ることを示す印" := Mark.state
 reading_phrase asMarkZone : "既定のタイムゾーンが UTC であることに頼ることを示す印" := Mark.zone
 reading_phrase asMarkDatetime : "文字列で書いた DATETIME が、オプション default_time_zone の影響を受けないことに頼ることを示す印" := Mark.datetime
+reading_phrase asMarkKeys : "行が宣言されたキーを守ることの証明が要ることを示す印" := Mark.keys
 reading_phrase asMarkStatements : "文について外で確かめることがあると示す印" := Mark.statements
+reading_phrase asDeliveredKeyed (d : Translate.Delivered) : "{d}の、行が宣言されたキーを守ることを文の後で確かめるノードの一覧" := d.keyed
 reading_phrase asDeliveredStates (d : Translate.Delivered) : "{d}の、実行の前の内容を持ち越すテーブルの、期待するスキーマの一覧" := d.states
 reading_phrase asViewReadingPremise : "テーブルを読む論理ビューを、テーブルができた後に読むという前提の文" := Translate.viewReadingPremise
 reading_phrase asMarkEarlier : "テーブルを過去の時点の内容で読むことを示す印" := Mark.earlier

@@ -166,7 +166,7 @@ def creationOf (n : RawNode) : M (List String) :=
 
 /-- 意味: ノード `n` が、実行の種類 `path` で、`before` が見えるところから、ジョブの文字列 `texts` を送ること。作成、更新、全件更新の 3 つの場合がある。更新は、作成が残すテーブル
 `own` が在るところから始まる。自分のテーブルの内容を持ち越す操作では、更新でも作成と同じ文字列を送る。 -/
-inductive Sent (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable) (n : RawNode) : String → Scope → List String → Prop
+inductive Sent (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (n : RawNode) : String → Scope → List String → Prop
   | create {texts} : creationOf n = .ok texts → Sent desk there n "create" (.start n.name none there) texts
   | update {creation cs s own texts} : creationOf n = .ok creation → Jobs (desk "create") 0 (.start n.name none there) creation cs s → s.table? n.name = some own →
       (n.incremental.isSome = true ∧ jobsOf n (own.cols.map (·.1)) .incremental = .ok texts ∨ n.incremental = none ∧ n.kind = .operation ∧ keepsOwn n cs = true ∧ texts = creation) →
@@ -176,7 +176,7 @@ inductive Sent (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable)
       Sent desk there n (if texts = creation then "create" else "refresh") (.start n.name none there) texts
 
 /-- 意味: ノード `n` が作成のスクリプトを送り、増分更新のノードなら、更新のスクリプトも送ること。全件更新のスクリプトを送るかどうかは、述べない。 -/
-def Sending (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable) (n : RawNode) : Prop :=
+def Sending (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (n : RawNode) : Prop :=
   (∃ before texts, Sent desk there n "create" before texts) ∧ (n.incremental.isSome = true → ∃ before texts, Sent desk there n "incremental" before texts)
 
 /-- 意味: 読み終えたノード `d` が、スクリプトの最後に見えるもの `s` の、記録と、LIKE、COPY、CLONE の見えない元と、テーブルと、始まるときに在るかもしれないまま置き換えるテーブルと、GRANT と ALTER の対象の種類を、すべて持つこと。 -/
@@ -189,7 +189,7 @@ structure Kept (s : Scope) (d : Done) : Prop where
   visits : s.visits ⊆ d.visits
 
 /-- 意味: ノード `n` がスクリプトを送り、送るどのスクリプトも読み終えてあり、その最後に見えるものを、読み終えたノード `d` が持つこと。 -/
-def AllNoted (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable) (n : RawNode) (d : Done) : Prop :=
+def AllNoted (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (n : RawNode) (d : Done) : Prop :=
   Sending desk there n ∧ ∀ path before texts, Sent desk there n path before texts → ∃ cs s, Jobs (desk path) 0 before texts cs s ∧ Kept s d
 
 /-- 意味: 読み終えたノード `d` が、記録 `notes` と、スクリプトの最後に見えるもの `scopes` の、見えない元と、テーブルと、置き換えるテーブルと、読み飛ばした文の対象の種類を持つこと。 -/
@@ -260,7 +260,7 @@ theorem Script.read_jobs {w : Script} {desk : String → Desk} {ns s ex} (h : w.
   ⟨cs, h⟩
 
 /-- For a node that is made in one way only. -/
-theorem allNoted_once {desk : String → Desk} {there : List GoogleSql.Tree.ScopeTable} {n : RawNode} {d : Done} {texts : List String} {cs s} (hi : n.incremental = none)
+theorem allNoted_once {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} {n : RawNode} {d : Done} {texts : List String} {cs s} (hi : n.incremental = none)
     (hc : creationOf n = .ok texts) (hj : Jobs (desk "create") 0 (.start n.name none there) texts cs s) (hk : keepsOwn n cs = false ∨ n.kind ≠ .operation)
     (hn : Kept s d) : AllNoted desk there n d := by
   refine ⟨⟨⟨_, _, .create hc⟩, fun h => by rw [hi] at h; cases h⟩, ?_⟩
@@ -444,7 +444,7 @@ theorem viewStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {move
 
 theorem scriptStep_noted {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) :
-    AllNoted (deskOf ds rs cs D.env tables x.node) (besideTables x.node tables) x.node d := by
+    AllNoted (deskOf ds rs cs D.env tables x.node) (aroundTables x.node tables) x.node d := by
   unfold scriptStep at h
   dsimp only at h
   obtain ⟨_, -, h⟩ := bind_ok h
@@ -542,7 +542,7 @@ def Passes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleSql.Tr
 
 /-- 意味: ノード `n` が送るどのスクリプトも、読み終えてあり、`checkScopes` を通っていること（`Passes`）。更新が、作成の後のテーブルから始まるなら、比べた相手は、それと
 同じ列と既定の値を持つ。 -/
-def AllPass (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable) (n : RawNode) (tables : List Schema.Table) : Prop :=
+def AllPass (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (n : RawNode) (tables : List Schema.Table) : Prop :=
   ∀ path before texts, Sent desk there n path before texts → ∃ cs s own, Jobs (desk path) 0 before texts cs s ∧ Passes n tables own s ∧
     ∀ o ts, Sent desk there n "incremental" (.start n.name (some o) there) ts → ∃ o', own = some o' ∧ o'.cols = o.cols ∧ o'.defaults = o.defaults
 
@@ -551,7 +551,7 @@ theorem Passes.plain {n : RawNode} {tables : List Schema.Table} {own : Option Go
   ⟨n.expires, [], scopes, id, hs, by rw [List.append_nil]; exact h⟩
 
 /-- The table from which the update starts has the columns and the default values that the creation leaves. -/
-theorem Sent.own {desk : String → Desk} {there : List GoogleSql.Tree.ScopeTable} {n : RawNode} {creation : List String} {cs s own o ts} (hc : creationOf n = .ok creation)
+theorem Sent.own {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} {n : RawNode} {creation : List String} {cs s own o ts} (hc : creationOf n = .ok creation)
     (hj : Jobs (desk "create") 0 (.start n.name none there) creation cs s) (ho : s.table? n.name = some own)
     (h : Sent desk there n "incremental" (.start n.name (some o) there) ts) :
     ∃ o', some own = some o' ∧ o'.cols = o.cols ∧ o'.defaults = o.defaults := by
@@ -568,7 +568,7 @@ theorem Sent.own {desk : String → Desk} {there : List GoogleSql.Tree.ScopeTabl
     exact ⟨own, rfl, e.1.symm, e.2.2.1.symm⟩
   | refresh => split at hp <;> exact absurd hp (by decide)
 
-theorem allPass_once {desk : String → Desk} {there : List GoogleSql.Tree.ScopeTable} {n : RawNode} {tables : List Schema.Table} {own : Option GoogleSql.Tree.ScopeTable} {texts : List String} {cs s}
+theorem allPass_once {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} {n : RawNode} {tables : List Schema.Table} {own : Option GoogleSql.Tree.ScopeTable} {texts : List String} {cs s}
     (hi : n.incremental = none) (hc : creationOf n = .ok texts) (hj : Jobs (desk "create") 0 (.start n.name none there) texts cs s)
     (hk : keepsOwn n cs = false ∨ n.kind ≠ .operation) (hp : Passes n tables own s) : AllPass desk there n tables := by
   have none {before ts} (h : Sent desk there n "incremental" before ts) : False := by
@@ -751,7 +751,7 @@ theorem viewStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved
 
 theorem scriptStep_pass {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) :
-    AllPass (deskOf ds rs cs D.env tables x.node) (besideTables x.node tables) x.node tables := by
+    AllPass (deskOf ds rs cs D.env tables x.node) (aroundTables x.node tables) x.node tables := by
   unfold scriptStep at h
   dsimp only at h
   obtain ⟨_, -, h⟩ := bind_ok h
@@ -791,13 +791,13 @@ theorem scriptStep_free {ds : Descriptors} {rs : List Response} {cs : List Contr
 * ほかのノードでは、送るどのスクリプトも読み終えてあり、その最後に見えるものを持つ（`AllNoted`） -/
 def ReadAs (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (raw : RawNode) (sql : String) (d : Done) : Prop :=
   (queryOnly raw = true → ∃ tables r m, request ds tables cs raw.name (raw.wholeText sql) = .ok r ∧ Answered ds rs r m ∧ GoogleSql.Tree.environmentNotes (raw.wholeText sql) (GoogleSql.Tree.createdQuery m) ⊆ d.notes ∧ externalNotes raw ⊆ d.notes) ∧
-    (queryOnly raw = false → ∃ tables, AllNoted (deskOf ds rs cs env tables raw) (besideTables raw tables) raw d)
+    (queryOnly raw = false → ∃ tables, AllNoted (deskOf ds rs cs env tables raw) (aroundTables raw tables) raw d)
 
 /-- 意味: スクリプトを送るノード `raw` では、読んだテーブル `tables` と、プロジェクトのテーブルの名前 `names` が、ツールと Flowtract の使う名前と重ならず（`namesFree`）、送るどのスクリプトも、
 最後の確認を通っていること（`AllPass`）。 -/
 def Free (names : List String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (raw : RawNode) (d : Done) : Prop :=
-  queryOnly raw = false → ∃ tables, AllNoted (deskOf ds rs cs env tables raw) (besideTables raw tables) raw d ∧
-    namesFree names (tables.flatMap fun t => t.columns.map (·.name)) raw = .ok () ∧ AllPass (deskOf ds rs cs env tables raw) (besideTables raw tables) raw tables
+  queryOnly raw = false → ∃ tables, AllNoted (deskOf ds rs cs env tables raw) (aroundTables raw tables) raw d ∧
+    namesFree names (tables.flatMap fun t => t.columns.map (·.name)) raw = .ok () ∧ AllPass (deskOf ds rs cs env tables raw) (aroundTables raw tables) raw tables
 
 /-- 意味: 読み終えたノード `d` が、`x` を読んだものであること。`names` は、プロジェクトのテーブルの名前。 -/
 def Carried (names : List String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (x : Mentioned) (d : Done) : Prop :=
@@ -1040,8 +1040,8 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
 theorem step_passed {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
-          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts →
+        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
           (∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s) ∧
             ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z →
               ∀ t ∈ z.does.2.notes, GoogleSql.Tree.toConfirm t = true → (n.name, t) ∈ d.statementPremises) := by
@@ -1066,7 +1066,7 @@ theorem JobIn.does {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s t
   | later _ _ _ _ _ ih => exact ih
 
 theorem Finished.scripts {ds : Descriptors} {rs : List Response} {f : Fixed} {d : Delivered} {done : List Done} (h : Finished ds rs f d done) {e : Done} (he : e ∈ done)
-    (hq : queryOnly e.raw = false) : ∃ tables, AllNoted (deskOf ds rs f.contracts (d.treeDecls f.contracts).env tables e.raw) (besideTables e.raw tables) e.raw e :=
+    (hq : queryOnly e.raw = false) : ∃ tables, AllNoted (deskOf ds rs f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw e :=
   let ⟨_, _, h1, _⟩ := h.read e he
   h1.2 hq
 
@@ -1114,8 +1114,8 @@ def Spoken (env : GoogleSql.Tree.Env) (z : ReadItem) (told : String → Prop) : 
 theorem step_silent {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
-          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts →
+        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
             ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z →
               Spoken (d.treeDecls cs).env z fun t => (n.name, t) ∈ d.statementPremises) := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_passed h

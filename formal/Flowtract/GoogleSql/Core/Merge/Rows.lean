@@ -49,6 +49,44 @@ theorem Rel.project_clean {es : List Expr} {q : Rel} (h : ((Rel.project es q).de
   simp only [Rel.den, Den.project, List.append_eq_nil_iff] at h
   exact fun r hr e he => errsOn_nil.1 h.2 r.full (Den.rows_reach hr) _ (List.mem_map_of_mem (f := fun e c => e.eval w.env o.full c) he)
 
+/-! ### The rows as soon as they can be computed
+
+A query can have an error on a row that a condition drops and still give its rows. What is said here of `rows` asks only that they are there (`ok`); the check of
+what a MERGE writes reads them before anything is known about errors. -/
+
+theorem Rel.project_ok {es : List Expr} {q : Rel} (h : ((Rel.project es q).den w db ch s o.full).ok = true) :
+    (q.den w db (ch.kid 0) (s.at 0) o.full).ok = true ∧ ((Rel.project es q).den w db ch s o.full).rows =
+      (q.den w db (ch.kid 0) (s.at 0) o.full).rows.map (rowOf (exprsOf w.env o.full es)) ∧
+      ∀ r ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows, ∀ e ∈ es, (e.eval w.env o.full r.full).ok = true := by
+  simp only [Rel.den, Den.project, Den.settle_ok] at h ⊢
+  have hr : Den.ready (exprsOf w.env o.full es) (q.den w db (ch.kid 0) (s.at 0) o.full) = true := by
+    cases e : Den.ready (exprsOf w.env o.full es) (q.den w db (ch.kid 0) (s.at 0) o.full) <;> simp_all
+  simp only [Den.settle_rows, hr, ↓reduceIte, true_and]
+  simp only [Den.ready, Bool.and_eq_true, List.all_eq_true, rowOk] at hr
+  exact ⟨hr.1, fun r h e he => hr.2 r h _ (List.mem_map_of_mem (f := fun e c => e.eval w.env o.full c) he)⟩
+
+/-- A projection that gives a row could be computed on every row. -/
+theorem Rel.project_mem_ok {es : List Expr} {q : Rel} {r : Row} (h : r ∈ ((Rel.project es q).den w db ch s o.full).rows) :
+    ((Rel.project es q).den w db ch s o.full).ok = true := by
+  simp only [Rel.den, Den.project, Den.settle_ok, Den.settle_rows] at h ⊢
+  generalize q.den w db (ch.kid 0) (s.at 0) o.full = d at h ⊢
+  cases e : Den.ready (exprsOf w.env o.full es) d with
+  | false => rw [e] at h; simp at h
+  | true => simp only [Den.ready, Bool.and_eq_true] at e; simp [e.1]
+
+theorem Rel.full_ok {wl wr : Nat} {on : Expr} {l r : Rel} (h : ((Rel.join .full wl wr on l r).den w db ch s o.full).ok = true) :
+    (l.den w db (ch.kid 0) (s.left .full) o.full).ok = true ∧ (r.den w db (ch.kid 1) (s.right .full) o.full).ok = true ∧
+      ((Rel.join .full wl wr on l r).den w db ch s o.full).rows =
+        ((l.den w db (ch.kid 0) (s.left .full) o.full).rows.flatMap fun a =>
+          Den.leftRows true wr a (Den.matched (on.eval w.env o.full) a (r.den w db (ch.kid 1) (s.right .full) o.full).rows)) ++
+        ((r.den w db (ch.kid 1) (s.right .full) o.full).rows.filter fun b => (l.den w db (ch.kid 0) (s.left .full) o.full).rows.all fun a =>
+          !(on.eval w.env o.full (Row.full (a ++ b))).val.isTrue).map (nulls wl ++ ·) := by
+  simp only [Rel.den, Den.join] at h ⊢
+  have h' := h
+  simp only [Bool.and_eq_true] at h'
+  refine ⟨h'.1.1, h'.1.2, ?_⟩
+  simp only [Den.settle_rows, h, ↓reduceIte, JoinKind.outerLeft, JoinKind.outerRight]
+
 /-- For any outer cells, missing ones too, a filter keeps only rows on which the condition is TRUE. -/
 theorem Rel.filter_sub {p : Expr} {q : Rel} {out : Cells} : ((Rel.filter p q).den w db ch s out).rows.Sublist
     ((q.den w db (ch.kid 0) (s.under p.drops) out).rows.filter fun r => (p.eval w.env out r.full).val.isTrue) := by
@@ -64,17 +102,11 @@ theorem Rel.project_sub {es : List Expr} {q : Rel} {out : Cells} : ((Rel.project
   · exact .refl _
   · exact List.nil_sublist _
 
-/-- An IF without a possible error is one of its branches. -/
-theorem EDen.ite_clean {c a b : EDen} (hc : c.Good) (h : (EDen.ite c a b).errs = []) :
-    ((EDen.ite c a b).val = a.val ∧ a.errs = []) ∨ ((EDen.ite c a b).val = b.val ∧ b.errs = []) := by
-  have h2 : c.ok = true := by
-    cases ho : c.ok with
-    | true => rfl
-    | false => exact absurd (hc (by simpa only [EDen.ite, ho, Bool.not_false, ↓reduceIte] using h)) (by simp [ho])
+/-- An IF that has a value is one of its branches. -/
+theorem EDen.ite_ok {c a b : EDen} (h : (EDen.ite c a b).ok = true) :
+    ((EDen.ite c a b).val = a.val ∧ a.ok = true) ∨ ((EDen.ite c a b).val = b.val ∧ b.ok = true) := by
   unfold EDen.ite at h ⊢
-  cases h3 : c.val.isBoolish with
-  | false => simp [h2, h3] at h
-  | true => cases h4 : c.val.isTrue <;> simp_all
+  cases h2 : c.ok <;> cases h3 : c.val.isBoolish <;> cases h4 : c.val.isTrue <;> simp_all
 
 mutual
 /-- An expression that does not read the column `i` has the same value on rows that differ only there. -/
@@ -109,6 +141,18 @@ theorem Rel.var_val {v : String} {x : Value} (h : db v = some [[x]]) {out : Cell
 
 theorem zipIdx_map_fst' {α β : Type} (f : α → β) (l : List α) : (l.zipIdx.map fun x => f x.1) = l.map f := by
   rw [show (fun x : α × Nat => f x.1) = f ∘ Prod.fst from rfl, ← List.map_map, List.zipIdx_map_fst]
+
+theorem Rel.apply_ok {k : SubKind} {n : Nat} {sub q : Rel} (h : ((Rel.apply k n sub q).den w db ch s o.full).ok = true) :
+    (q.den w db (ch.kid 0) (s.at 0) o.full).ok = true ∧ ((Rel.apply k n sub q).den w db ch s o.full).rows =
+      (q.den w db (ch.kid 0) (s.at 0) o.full).rows.zipIdx.map fun x =>
+        x.1 ++ [(Den.subVal k (sub.den w db (ch.kid (x.2 + 1 + 1)) ((s.at 1).at (x.2 + 1)) x.1.full)).val] := by
+  simp only [Rel.den, Den.apply, Den.append] at h ⊢
+  generalize q.den w db (ch.kid 0) (s.at 0) o.full = d at h ⊢
+  simp only [Den.settle_ok, Bool.and_eq_true, List.all_eq_true] at h
+  have hb : (d.ok && d.rows.zipIdx.all fun x => (Den.subVal k (sub.den w db (ch.kid (x.2 + 1 + 1)) ((s.at 1).at (x.2 + 1)) x.1.full)).ok) = true := by
+    simp only [Bool.and_eq_true, List.all_eq_true]; exact h.1
+  simp only [hb, Den.settle_true]
+  exact ⟨h.1.1, trivial⟩
 
 /-! ## The numbers of the rows -/
 
@@ -194,26 +238,27 @@ theorem rowOf_cols_take {k : Nat} {r : Row} (h : k ≤ r.length) : rowOf (exprsO
   have : i < r.length := by simp at h2; omega
   simp [rowOf, exprsOf, cols, Expr.eval, cellAt, Row.full, this, EDen.pure]
 
-theorem picks_int : ∀ {e : Expr}, picksInt e = true → ∀ {o r : Row}, (e.eval env o.full r.full).errs = [] →
+theorem picks_int : ∀ {e : Expr}, picksInt e = true → ∀ {o r : Row}, (e.eval env o.full r.full).ok = true →
     (e.eval env o.full r.full).val = some (.int (intOf (e.eval env o.full r.full).val))
   | .lit _ (some (.int _)), _, _, _, _ => rfl
   | .ite c a b, h, o, r, he => by
     simp only [picksInt, Bool.and_eq_true] at h
     unfold Expr.eval at he ⊢
-    rcases EDen.ite_clean (c.eval_good env o r) he with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1]
+    rcases EDen.ite_ok he with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1]
     · exact picks_int h.1 h2
     · exact picks_int h.2 h2
 
 /-- The variables of a script are the last columns of every row. -/
 theorem vars_rows : ∀ {vars : List String} {vs : Row} {k : Nat} {q : Rel} {ch : Choice} {s : Site},
-    vars.map db = (vs.map fun v => some [[v]]) → ((varsOver vars k q).den w db ch s o.full).errs = [] →
-    ∃ ch' s', (q.den w db ch' s' o.full).errs = [] ∧ ((varsOver vars k q).den w db ch s o.full).rows = (q.den w db ch' s' o.full).rows.map (· ++ vs)
-  | [], [], _, _, ch, s, _, h => ⟨ch, s, h, by simp [varsOver]⟩
+    vars.map db = (vs.map fun v => some [[v]]) → ((varsOver vars k q).den w db ch s o.full).ok = true →
+    ∃ ch' s', (((varsOver vars k q).den w db ch s o.full).errs = [] → (q.den w db ch' s' o.full).errs = []) ∧ (q.den w db ch' s' o.full).ok = true ∧
+      ((varsOver vars k q).den w db ch s o.full).rows = (q.den w db ch' s' o.full).rows.map (· ++ vs)
+  | [], [], _, _, ch, s, _, h => ⟨ch, s, id, h, by simp [varsOver]⟩
   | v :: vars, x :: vs, k, q, ch, s, hv, h => by
     simp only [List.map_cons, List.cons.injEq] at hv
-    obtain ⟨ch', s', h1, h2⟩ := vars_rows (vars := vars) (vs := vs) hv.2 h
-    obtain ⟨h3, -, h4⟩ := Rel.apply_rows h1
-    refine ⟨_, _, h3, ?_⟩
+    obtain ⟨ch', s', h0, h1, h2⟩ := vars_rows (vars := vars) (vs := vs) hv.2 h
+    obtain ⟨h3, h4⟩ := Rel.apply_ok h1
+    refine ⟨_, _, fun he => (Rel.apply_rows (h0 he)).1, h3, ?_⟩
     rw [show ((varsOver (v :: vars) k q).den w db ch s o.full).rows = _ from h2, h4]
     simp only [Rel.var_val hv.1, List.map_map]
     rw [show ((· ++ vs) ∘ fun x_1 : Row × Nat => x_1.1 ++ [x]) = fun y : Row × Nat => y.1 ++ x :: vs from by
@@ -223,7 +268,7 @@ theorem vars_rows : ∀ {vars : List String} {vs : Row} {k : Nat} {q : Rel} {ch 
 
 theorem Shape.cell_eq {x : Shape} (ok : x.formed = true) {vs r r' : Row} (hl : r.length = x.n + x.m + 3)
     (hr : ∀ k, k ≠ x.n → r[k]? = r'[k]?) (hl' : r'.length = x.n + x.m + 3)
-    (h1 : ∀ e ∈ cols (x.n + x.m + 3) ++ [x.act], (e.eval env (Row.full []) (r ++ vs).full).errs = []) :
+    (h1 : ∀ e ∈ cols (x.n + x.m + 3) ++ [x.act], (e.eval env (Row.full []) (r ++ vs).full).ok = true) :
     rowOf (exprsOf env [] (.col x.n :: .col (x.n + x.m + 3) :: x.vals))
         (rowOf (exprsOf env [] (cols (x.n + x.m + 3) ++ [x.act])) (r ++ vs)) =
       (r[x.n]?.getD none) :: some (.int (x.cell env vs r').1) :: (x.cell env vs r').2 := by
@@ -278,30 +323,31 @@ theorem half_get (m : Nat) (a : Row) (i j : Value) : ∀ k, k ≠ a.length → (
   rw [half, half, List.append_assoc, List.append_assoc]
   exact get_except k hk
 
-/-- **The second query**: every row of the table with the clauses for it, and the rows of the source without a partner. -/
+/-- **The second query**: every row of the table with the clauses for it, and the rows of the source without a partner. Its rows are these as soon as
+it has any (`ok`), also where the source has an error on a row it drops. -/
 theorem acts_rows {x : Shape} {O : String} {SRC : Rel} {L : List (Row × Int)} {vs : Row} (ok : x.formed = true)
     (hO : db O = some (L.map numbered)) (hv : x.vars.map db = vs.map fun v => some [[v]]) (wid : ∀ y ∈ L, y.1.length = x.n)
-    (h : ((x.actsPlan O SRC).den w db ch s (Row.full [])).errs = [])
-    (hS : ∀ ch s, (SRC.den w db ch s (Row.full [])).errs = [] → ∀ b ∈ (SRC.den w db ch s (Row.full [])).rows, b.length = x.m) :
-    ∃ ch' s' L', L'.Perm L ∧ (SRC.den w db ch' s' (Row.full [])).errs = [] ∧
-      ((x.actsPlan O SRC).den w db ch s (Row.full [])).rows =
-        (lines (x.rules w.env vs) L' (SRC.den w db ch' s' (Row.full [])).rows).map line := by
-  obtain ⟨h1, r1⟩ := Rel.project_rows (o := []) h
-  obtain ⟨h2, r2⟩ := Rel.project_rows (o := []) h1
-  have c2 := Rel.project_clean (o := []) h1
-  obtain ⟨ch₂, s₂, h3, r3⟩ := vars_rows (o := []) hv h2
-  obtain ⟨h4, h5, r4⟩ := Rel.full_rows (o := []) h3
-  obtain ⟨-, r5⟩ := Rel.project_rows (o := []) h4
-  obtain ⟨h6, r6⟩ := Rel.project_rows (o := []) h5
-  have hS := hS _ _ h6
+    (h : ((x.actsPlan O SRC).den w db ch s (Row.full [])).ok = true) :
+    ∃ ch' s' L', L'.Perm L ∧ (((x.actsPlan O SRC).den w db ch s (Row.full [])).errs = [] → (SRC.den w db ch' s' (Row.full [])).errs = []) ∧
+      ((∀ b ∈ (SRC.den w db ch' s' (Row.full [])).rows, b.length = x.m) → ((x.actsPlan O SRC).den w db ch s (Row.full [])).rows =
+        (lines (x.rules w.env vs) L' (SRC.den w db ch' s' (Row.full [])).rows).map line) := by
+  obtain ⟨h1, r1, -⟩ := Rel.project_ok (o := []) h
+  obtain ⟨h2, r2, c2⟩ := Rel.project_ok (o := []) h1
+  obtain ⟨ch₂, s₂, e3, h3, r3⟩ := vars_rows (o := []) hv h2
+  obtain ⟨h4, h5, r4⟩ := Rel.full_ok (o := []) h3
+  obtain ⟨-, r5, -⟩ := Rel.project_ok (o := []) h4
+  obtain ⟨-, r6, -⟩ := Rel.project_ok (o := []) h5
   have hp := Rel.scan_rows (w := w) (ch := (ch₂.kid 0).kid 0) (s := (s₂.left .full).at 0) (out := Row.full []) hO
   obtain ⟨L', hL', e⟩ := perm_map_inv hp.symm L rfl
-  refine ⟨_, _, L', hL', h6, ?_⟩
+  refine ⟨(ch₂.kid 1).kid 0, (s₂.right .full).at 0, L', hL', fun he => ?_, fun hS => ?_⟩
+  · obtain ⟨he, -⟩ := Rel.project_rows (o := []) he
+    obtain ⟨he, -⟩ := Rel.project_rows (o := []) he
+    exact (Rel.project_rows (o := []) (Rel.full_rows (o := []) (e3 he)).2.1).1
   have wid : ∀ y ∈ L', y.1.length = x.n := fun y hy => wid y (hL'.mem_iff.1 hy)
   rw [show ((x.actsPlan O SRC).den w db ch s (Row.full [])).rows = _ from r1, r2]
   rw [r3] at c2 ⊢
   rw [r4, r5, r6, ← e] at c2 ⊢
-  clear r1 r2 r3 r4 r5 r6 h1 h2 h3 h4 h5 h6 hp h e hL' hO
+  clear r1 r2 r3 r4 r5 r6 e3 h1 h2 h3 h4 h5 hp h e hL' hO
   generalize (SRC.den w db _ _ (Row.full [])).rows = S at c2 hS ⊢
   have hl : (L'.map numbered).map (rowOf (exprsOf w.env (Row.full []) (cols (x.n + 1) ++ [yes]))) =
       L'.map fun y : Row × Int => y.1 ++ [some (.int y.2), tt] := by
@@ -342,7 +388,7 @@ theorem acts_rows {x : Shape} {O : String} {SRC : Rel} {L : List (Row × Int)} {
     have hw := wid y hy
     have mem : ∀ r ∈ Den.leftRows true (x.m + 1) (y.1 ++ [some (.int y.2), tt])
         (Den.matched (x.on.eval w.env (Row.full [])) (y.1 ++ [some (.int y.2), tt]) (S.map (· ++ [tt]))),
-        ∀ e ∈ cols (x.n + x.m + 3) ++ [x.act], (e.eval w.env (Row.full []) (r ++ vs).full).errs = [] := fun r hr =>
+        ∀ e ∈ cols (x.n + x.m + 3) ++ [x.act], (e.eval w.env (Row.full []) (r ++ vs).full).ok = true := fun r hr =>
       c2 (r ++ vs) (List.mem_append_left _ (List.mem_flatMap.2 ⟨y, hy, List.mem_map_of_mem (f := (· ++ vs)) hr⟩))
     rw [hm y hy] at mem ⊢
     unfold Den.leftRows Rules.acts at *

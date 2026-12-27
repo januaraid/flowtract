@@ -2,6 +2,7 @@ import Flowtract.Cli
 import Flowtract.Rejections
 import Flowtract.Schema
 import Flowtract.Adapter.Update
+import Flowtract.GoogleSql.Settings
 
 /-!
 # Flowtract.Adapter — from the compiled artifact of a framework to the common graph
@@ -341,6 +342,10 @@ structure RawNode where
   sharedBy : List (String × List String) := []
   /-- 意味: このノードが、ビューの前後に送る文だけを持つもの（`besideNodes`）なら、そのビューの名前。ほかのノードでは「なし」。例: `p.mart.v`。 -/
   sentFor : Option String := none
+  /-- 意味: プロジェクトのどれかの要素の文か、強制される契約が、テーブルに宣言するキー（`declaredKeys`）。そのテーブルとの組。実行の前から在るかもしれないものとして、変換が、文の後に行を確かめる。 -/
+  known : List (String × GoogleSql.TableKey) := []
+  /-- 意味: このノードの外部キーの指すテーブルのうち、このノードの依存先で、それを作るノードがどの実行でも作り直すもの。このノードの始まりには、そのテーブルへの外部キーはもう無い（`GoogleSql.endedText`）。 -/
+  renewed : List String := []
   deriving DecidableEq, Repr
 
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.

@@ -9,6 +9,7 @@
 - 要件、証明、Lean のプロジェクトは要らない。コンパイル成果物だけで始められる。
 - BigQuery に接続せず、SQL を実行せず、どこにも送信しない。ファイルも書かない（`--project` を指定したときだけ、そのプロジェクトの `.flowtract` でスキーマの宣言をビルドする）。
 - 出力は 2 種類ある。**詳しい診断には、テーブルや列の名前と、SQL についてのメッセージが入る。** `--summary` の集計には、決まった語彙と件数しか入らない（5 章）。
+- **終了コードが 0 でないときに標準エラーに出るメッセージには、テーブルやファイルの名前が入りうる。** `--summary` を付けていても同じである。集計のファイルだけを外に出し、メッセージは写さない。
 
 ## 1. 用意するもの
 
@@ -166,6 +167,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `fails for some data: …` | データによっては BigQuery の上限を超えて失敗する呼び出しがある。STRING に書いた JSON を読むこと（入れ子が 1,000 段を超える文字列）、JSON を含みうる値から JSON を作ることや定数でない場所を書き換えること（500 段を超える結果）、定数でないパターンの `LIKE`（非常に長いパターン）の 3 種類である。正常実行の証明では、列についての前提などで除く必要がある。ノードの名前も並ぶ。例は `docs/translate-guide.md` の 5 章「深い JSON と長いパターンについて」 |
 | `a logical or materialized view that is read after its tables were built` | 対象が、プロジェクトのテーブルを読む論理ビューか、マテリアライズドビューである。証明は、1 回の実行でテーブルができた後、ビューが直接読む外部の入力も変わらないうちに読んだときのことを述べる。それ以外の時点に何が見えるかは、述べない |
 | `a table that is there before the run has the columns its SQL makes` | 閉包に、実行の前の内容を持ち越すテーブル（増分更新のテーブルか、自分のテーブルを `CREATE TABLE IF NOT EXISTS` で作ってから書く操作）がある。在るなら、その SQL が作る列と型をちょうど持つことが、目標の前提になる。実際のテーブルがそうであることは、外で確かめる。テーブルの名前も並ぶ |
+| `the rows have to satisfy the declared keys` | 閉包のどこかの文か、強制される dbt の契約が、主キーか外部キーを宣言している。BigQuery はキーを確かめないが、頼って違う行を返すことがあるので、書く行がキーを守ることを、正常実行の証明で示す必要がある。変換の妨げではない。入力の性質だけで決まるなら、入力についての前提を書く。ノードの名前も並ぶ（JSON では `nodesWithDeclaredKeys`） |
 | `a cast with FORMAT may take the year or the month from the moment of the run` | 書式を指定した `CAST` に、文字列に無い年（の上の桁）や月を、実行した時点から補うものがある（`CAST('03' AS DATE FORMAT 'DD')` など）。モデルは、ノードごとにも、後の読み取りでも、違う値を許すので、同じ値であることを使う要件は証明できない |
 | `a result depends on who runs the statement (SESSION_USER)` | `SESSION_USER` は、文を実行した利用者である。モデルは、ノードごとにも、ビューを後で読むときにも、違う利用者を許す。結果が引数のほかに依るもののうち、印が付くのは、実行の時点、利用者、既定の時間帯だけである。印が無くても、名前で書いた時間帯の規則、鍵、BigQuery の版に依る関数があるかもしれない |
 | `the default time zone is UTC` | 時間帯を書かずに TIMESTAMP や現在の日付・時刻を使う（使うかもしれない）文がある。同じスクリプトの前の方に `SET @@time_zone` も無い。モデルは、公式文書の既定である UTC で計算する。プロジェクト、組織、ジョブが別の既定を設定していないことは、外で確かめる。対象がビューなら、ビューを読む側の既定も UTC であること。JSON では `defaultTimeZoneUtc` |
@@ -244,9 +246,10 @@ SQL、テーブルの名前、`diagnosis.txt` の写し、画面の写真は、�
 `--summary` の出力は、詳しい診断から名前を消して作るのではない。出力の値の型に、文字を入れる場所が無い。現れうる文字は、固定の一覧（`Flowtract.Assess.fixedTexts`）と、件数と、決まった区切りだけであることを、JSON の形（`toJson_fixed`）と文字の形（`lines_fixed`）の両方について証明している。
 
 - 数え方: ノードの種類ごとの数だけは、テストとアサーションを含む。機能ごとのノードの数は、成果物の欠陥についてのほかは含まない。同じ名前のノードが 2 つ以上あるときは、機能ごとの数と欠陥のあるノードの数では 1 つと数える。`withoutSchema` は、クエリが読むか、ノードが依存先として宣言しているのに、スキーマの分からない入力テーブルの数である（変換は、読まれない依存先にもスキーマを求める）。契約が名前を挙げるモデルとルーチンは、入力テーブルに数えない。出力の `counted` に同じことが書いてある。
-- 入るもの: フレームワークの種類、ノードの種類ごとの数、欠陥のあるノードの数、外部入力テーブルの数とスキーマの無い数、区分ごとのテーブルの数、妨げがテーブル自身のノードにだけあるもの・上流にだけあるもの・両方にあるもの・妨げの無いものの数（`obstaclesFrom`）、「範囲内」の最終テーブルが何に頼るか（`finalTablesRestOn`。印とテーブルの数）と、外部契約に頼るものの、呼び出す相手の数ごとのテーブルの数（`finalTablesByNumberOfContracts`）、一覧にある機能の名前（公開されている GoogleSQL の関数・構文・型と、妨げの種類）と、使っているノードの数・妨げられているノードと最終テーブルの数。外部契約が意味を与えている機能は、組み込みの意味で使うものと分けて数える（`nodesUsingUnderExternalContract`、`presence` では `underExternalContract`）。契約の相手の名前とモデルの名前は入らない（公開されている関数の名前は、機能の名前として入る）。
+- 入るもの: フレームワークの種類、どのテーブルも 1 か所だけに数えた件数（`overview`。詳しい診断の `overview` と同じ語と数で、最終テーブルとすべてのテーブルについて。意味は 3 章の表）、ノードの種類ごとの数、欠陥のあるノードの数、外部入力テーブルの数とスキーマの無い数、区分ごとのテーブルの数、妨げがテーブル自身のノードにだけあるもの・上流にだけあるもの・両方にあるもの・妨げの無いものの数（`obstaclesFrom`）、「範囲内」の最終テーブルが何に頼るか（`finalTablesRestOn`。印とテーブルの数）と、外部契約に頼るものの、呼び出す相手の数ごとのテーブルの数（`finalTablesByNumberOfContracts`）、一覧にある機能の名前（公開されている GoogleSQL の関数・構文・型と、妨げの種類）と、使っているノードの数・妨げられているノードと最終テーブルの数。外部契約が意味を与えている機能は、組み込みの意味で使うものと分けて数える（`nodesUsingUnderExternalContract`、`presence` では `underExternalContract`）。契約の相手の名前とモデルの名前は入らない（公開されている関数の名前は、機能の名前として入る）。
 - 入らないもの: SQL、プロジェクト・データセット・テーブル・列・利用者の関数・モデルの名前、リテラル、コメント、ファイルのパス、解析器のメッセージ、ツールの版。解析器が知る関数の名前は、すべて一覧にある。一覧に無い関数は、名前を出さずに、利用者が定義した関数（`function defined by a user`）、解析器も公開の一覧も知らない関数、のどちらかとして数える。
-- `presence` には、件数も入らない。
+- 区分ごとの数（`tables` と `finalTables`）は、区分の組み合わせごとに数える。1 つのテーブルに区分がいくつも付くことがあるので、「いま使えるもの」「情報が足りないもの」などの割合には `overview` を使う。
+- `presence` には、件数も入らない（`overview` も載らない）。
 
 **`v0.1.0-dev.5` の集計と比べるとき。** 形式の名前（`flowtract-assess-summary/1`）、区分の語、`tables` と `finalTables` の形は同じである。同じ成果物とメタデータで両方の版を動かせば、区分ごとの数を並べて比べられる。次の違いは、対応範囲が広がったこととは別の理由で、数を変える。
 
@@ -258,8 +261,9 @@ SQL、テーブルの名前、`diagnosis.txt` の写し、画面の写真は、�
 - 「何に頼るか」の印が増えた。新しい印は、前の版が述べていなかったことを述べる。印が増えただけでは、保証が弱くなったことを意味しない。
 - `nodesBlocked` は、最終テーブルか、その依存閉包のノードだけを数える（成果物の欠陥は、どのノードのものも数える）。どの最終テーブルも依存しないノードの妨げは、詳しい診断だけに載る。
 - 機能の一覧から `logical view over a table` が無くなり、前後の文についての項目が加わった。
+- `overview` は、`v0.1.0-dev.6` で加わった。前の版の集計には無い。
 
-情報か契約が足りない最終テーブルの数は、どちらの版の `--summary counts` からも、`blockingSets` で数えられる。`features` に `schema of an external input table not given`、`table that is neither a node nor a declared source`、`compile result not given` のどれかを含む組の `finalTables` を足すと、情報の足りないものの数になる。`features` に契約の要る機能（`function defined by a user`、`ML.PREDICT` などの関数、`model or program without an external contract`（`v0.1.0-dev.5` では `model without an external contract`）、`call that differs from its external contract` など、`features` の一覧で区分が `additional definition needed` のもの）を含む組についても、同じである。
+前の版と比べるときは、情報か契約が足りない最終テーブルの数を、どちらの版の `--summary counts` からも、`blockingSets` で数える。`features` に `schema of an external input table not given`、`table that is neither a node nor a declared source`、`compile result not given` のどれかを含む組の `finalTables` を足すと、情報の足りないものの数になる。`features` に契約の要る機能（`function defined by a user`、`ML.PREDICT` などの関数、`model or program without an external contract`（`v0.1.0-dev.5` では `model without an external contract`）、`call that differs from its external contract` など、`features` の一覧で区分が `additional definition needed` のもの）を含む組についても、同じである。
 
 詳しい診断の `overview` は、数え方そのものが変わったので、前の版の数とは比べない。前の版の `undetermined` は、`missingInformation`、`needsDefinition`（契約が無いために解析できなかっただけのもの）、`undetermined` に分かれ、解析器も公開の一覧も知らない 1 語の名前の関数を使うものは `outside` に移った。
 
