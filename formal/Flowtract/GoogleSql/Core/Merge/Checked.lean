@@ -178,17 +178,18 @@ theorem writes_sel {x : Shape} {env : Env} {i j : ι} {sel : Row → Row} {old s
 
 variable [DecidableEq κ]
 
-/-- 題名: 列に制約のあるテーブルへの、キーで対応づける更新と追加の MERGE は、ソースのキーが NULL でなく重複せず、書く行が制約に反しなければ失敗しない
+/-- 題名: 列に制約のあるテーブルへの、キーで対応づける更新と追加の MERGE は、ソースのキーのどの列も NULL でなく、キーが重複せず、書く行が制約に反しなければ失敗しない
 
 **`Merge.unique_key` for a table with NOT NULL or another limit on its columns**: a dbt incremental model with `unique_key` and an enforced contract. Nothing is asked about
 the rows before the MERGE.
 
-述べていないこと: ON に別の条件のある MERGE、一部の列だけを更新する MERGE。これらには `Merge.steps_checked` を使う。
+述べていないこと: 別の条件が ON にある MERGE（dbt が `require_partition_filter` のあるテーブルについて ON に加える、いつも TRUE の `c IS NULL OR c IS NOT NULL` は除く。これがあっても使える）と、
+一部の列だけを更新する MERGE。これらには `Merge.steps_checked` を使う。
 失敗しうる式を含む MERGE には `Merge.steps_fixed_checked` を、FLOAT64 や配列の列を持つテーブルには `Merge.unique_key_checked_arrays` を使う。
 
 変数: `Merge.unique_key` と同じ。違うのは次のとおり。
 * `_hx` — 計画から読み取った、MERGE の条件と書く値、ソースの問い合わせ、検査（`Shape.readChecked`）。具体的な計画では `rfl`
-* `hsrc` — 順に、ソースの問い合わせに残る危険が無いこと。ソースの行が `m` 列で、キーが NULL でなく、その行から書く行 `sel b` について検査の式 `bad` が FALSE であること。
+* `hsrc` — 順に、ソースの問い合わせに残る危険が無いこと。ソースの行が `m` 列で、キーのどの列も NULL でなく、その行から書く行 `sel b` について検査の式 `bad` が FALSE であること。
   エラーが無ければ `S` が成り立つこと。2 つ目は、エラーが無いことを仮定せずに示す。`bad` が読む列の位置は、0 が行番号 `p`、1 が句の番号 `k`、2 からがテーブルの列である。
   NOT NULL だけなら、`b` を列に分けて `rfl` で済む -/
 theorem unique_key_checked {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
