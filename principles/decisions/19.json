@@ -161,7 +161,7 @@
     "file changed (guarantee, trust): formal/*",
     "file changed (guarantee, users): formal/*",
     "file changed (operation): scripts/*",
-    "file changed (trust): crates/*",
+    "file changed (trust): crates/*", "file changed (users): crates/*", "file changed (trust): viewer/*",
     "file changed (trust): formal/*",
     "file changed (users): skills/*",
     "other text changed: REQ-03",
