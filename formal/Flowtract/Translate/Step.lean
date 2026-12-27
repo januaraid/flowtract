@@ -1598,8 +1598,8 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
 /-- 意味: ノードの文を 1 つずつ読む理由が、ほかの要素の宣言するキー（`RawNode.late`）だけのとき、断る文に添える、その要素の名前。ほかでは空。 -/
 def lateText (n : RawNode) : String :=
   if n.late.isEmpty || n.incremental.isSome || !n.runs.onlyMain || !n.contract.isEmpty then "" else
-    " The statements of " ++ n.name ++ " are read one by one, which has narrower limits, only because a key is declared on its table by " ++
-      ", ".intercalate (n.keyedBy.filterMap fun x => if n.late.contains x.2 && x.1 != n.sentFor.getD n.name then some x.1 else none).eraseDups ++ "."
+    " (the statements of " ++ n.name ++ " are read one by one, which has narrower limits, only because a key is declared on its table by " ++
+      ", ".intercalate (n.keyedBy.filterMap fun x => if n.late.contains x.2 && x.1 != n.sentFor.getD n.name then some x.1 else none).eraseDups ++ ")"
 
 /-- 意味: 文を 1 つずつ読んだ結果 `m`。範囲の外として断るなら、理由に、そう読むことになった要素の名前（`lateText`）を添える。 -/
 def namingLate {α : Type} (n : RawNode) (m : M α) : M α := m.mapError fun e =>
