@@ -109,9 +109,37 @@ def Desk.plain (t : Desk) : Nat → List String → Bool
 /-- 意味: ジョブ `texts` に分岐が無いか、分岐のために書いた文の並びが、読めて、検査（`followed`）を通ること。 -/
 def Desk.follows (t : Desk) (before : Scope) (texts : List String) : Bool := t.plain 0 texts || (t.readJobs 0 before texts).any (followed before)
 
+/-- 意味: 並び `ops` のうち、検査が通らない最初の要素の番号（`k` から数える）。どれも通れば、最後の後の番号。断る理由に書くためだけに使う。 -/
+def firstUnlike (N : GoogleSql.Tree.Added.Names) (tables : List Target) : Nat → GoogleSql.Tree.Stand → List (GoogleSql.Tree.Control.Op Part) → List (List ReadStmt) → Nat
+  | k, p, op :: ops, es :: gs => match GoogleSql.Tree.checkOp N tables p es op with
+    | some q => firstUnlike N tables (k + 1) q ops gs
+    | none => k
+  | k, _, _, _ => k
+
+/-- 意味: ジョブの文字列 `texts` のうち、分岐のために書いた文の検査が止まる文。書かれたままの文と、分かれば、その場所。分からなければ「なし」。 -/
+def Desk.stopsAt (t : Desk) (before : Scope) (texts : List String) : Option GoogleSql.Tree.Script.Item := do
+  let js ← t.readJobs 0 before texts
+  let names := addedNames (blanked js)
+  let rec go (j : Nat) (p : GoogleSql.Tree.Stand) : List (String × ReadJob Part) → Option GoogleSql.Tree.Script.Item
+    | [] => none
+    | (text, x) :: l => match GoogleSql.Tree.checkOps (names j) (changedTables js) { p with flags := [], vars := [] } x.1 x.2 with
+      | some q => go (j + 1) q l
+      | none => match t.parse j text with
+        | .error _ => none
+        | .ok r => match answerOf t.ds t.responses t.node r with
+          | .ok (some (m, _)) => match GoogleSql.Tree.Script.grouped t.served (t.joined j) text m with
+            | .error _ => none
+            | .ok (_, gs) => gs[firstUnlike (names j) (changedTables js) 0 { p with flags := [], vars := [] } x.1 x.2]?.bind fun g => g.flatten.head?
+          | _ => none
+  go 0 { tables := startTables before js } (texts.zip js)
+
 /-- The message for a script whose branches the check does not cover. -/
-def branchesText : String :=
-  "a script with IF, CASE, a loop or RAISE, where Flowtract could not confirm that the statements it writes for the branches do what the script does. This is a limit of its own check and no error of the script. Write the condition into the statements themselves (a WHERE, or IF in an expression)"
+def Desk.branchesText (t : Desk) (before : Scope) (texts : List String) : String :=
+  "a script with IF, CASE, a loop or RAISE, where Flowtract could not confirm that the statements it writes for the branches do what the script does. This is a limit of its own check and no error of the script. " ++
+    (match t.stopsAt before texts with
+    | some it => "The check stopped at the statement or condition " ++ GoogleSql.Tree.clipped false 200 it.whole ++ (it.place.map (" (" ++ · ++ ")")).getD ""
+    | none => "Which statement stops the check is not known") ++
+    ". Ways out: another name for a variable that is declared in several places; the statement outside the branch, with the condition in it (a WHERE, or IF in an expression)"
 
 theorem straight_chunks {β : Type} (ops : List (GoogleSql.Tree.Control.Op Part)) : ∀ {its : List (List GoogleSql.Tree.Script.Item)} {es : List (List β)},
     GoogleSql.Tree.straight ops its = true → GoogleSql.Tree.straight ops ((GoogleSql.Tree.chunks (its.map (·.length)) es).map List.flatten) = true := by
