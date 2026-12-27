@@ -752,7 +752,7 @@ def filterProblems (t : Json) : List (String × String) :=
       if requiresFilter t && predicates.all blankText &&
           ["datetime_trunc", "range_bucket"].contains ((((clauseWords false [] text.toList).getD []).headD "").toLower) then
         [("a partition filter is required, and BigQuery was seen to refuse the MERGE of the tool for INSERT_OVERWRITE with a partition by DATETIME_TRUNC or RANGE_BUCKET, because its condition on the partitioning column is no partition filter: "
-            ++ "set bigquery.updatePartitionFilter or bigquery.incrementalPredicates to a condition on the partitioning column (for a DATETIME column, DATE(column) compared with a constant), or leave the required filter out",
+            ++ "set bigquery.updatePartitionFilter (the column comes first, because the tool writes the table before this text, as in: d >= DATETIME '2026-01-01') or bigquery.incrementalPredicates (as in: DATE(d) >= DATE '2026-01-01'), or leave the required filter out. Such a condition narrows the rows that are deleted, not those that are inserted: it has to hold for every row of the partitions the query gives, otherwise old rows stay beside the new ones",
           text ++ " IN UNNEST(dataform_partitions_for_replacement)")]
       else []
     | _ => []

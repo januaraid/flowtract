@@ -21,7 +21,7 @@ which means that it is not known. What the list rests on:
   of `CURRENT_DATE()`, `LAST_DAY`, `PARSE_DATE`, `CAST(FORMAT_DATE(…) AS DATE)`, `IF`, `COALESCE`, `GREATEST`, `TIMESTAMP_SECONDS`, `DATE_FROM_UNIX_DATE(DIV(…))` and `STRUCT(… AS x).x`.
   Refused were `CAST(c AS DATE)` and `DATETIME_TRUNC(c, …)` of a DATETIME (by hour, day, month and year), `SAFE_CAST(c AS DATE)` and `SAFE.DATE(c)` of a TIMESTAMP, `RANGE_BUCKET(c, …)` of an INT64, and a
   comparison with `RAND()` or a scalar subquery.
-* **Neither**, only concluded from these: that the other functions of `beforehandFns`, on the side of the value, and the other units of a truncation do as the ones that were seen.
+* **Neither**, only concluded from these: that the other functions of `beforehandFns`, on the side of the value, and the units `WEEK(…)` with a day, ISOYEAR and, for a TIMESTAMP, QUARTER do as the ones that were seen.
 
 So `CAST(c AS DATE)` and `DATE(c)` differ for a DATETIME, and the resolved tree tells them apart. A function or a cast of the column with `SAFE` does not count. No other argument counts: a truncation with a time zone, `DATE` of a DATE or of a number.
 -/
