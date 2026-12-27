@@ -3416,7 +3416,15 @@ def Scope.tableOf (s : Scope) (n : String) (t : Ty) : String :=
   | some v => v.table
   | none => s.varTable (if same.isEmpty then n else n ++ "~" ++ toString same.length)
 
-/-- 意味: 変数に値を入れる文。宣言なら、変数を加える。すでにある変数では、値の型を変数の型にする。暗黙の変換が無い型は断る。 -/
+/-- 意味: `vars` を宣言した後の変数。同じ名前と同じテーブルを持つ前の変数は、除く。 -/
+def Scope.declaring (s : Scope) (vars : List ScopeVar) : List ScopeVar :=
+  vars ++ s.vars.filter fun v => !vars.any fun w => w.table == v.table && variableKey w.name == variableKey v.name
+
+/-- 意味: 2 つの変数が、同じテーブルを持つか。 -/
+def sharesTable (vars : List ScopeVar) : Bool := !decide (vars.map fun v => v.table).Nodup
+
+/-- 意味: 変数に値を入れる文。宣言なら、変数を加える。すでにある変数では、値の型を変数の型にする。暗黙の変換が無い型は断る。
+2 つの変数が同じテーブルを持つことになる宣言と、1 つの変数に 2 度値を入れる文も断る。 -/
 def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) : V (List Original × Scope) := do
   if q.output.length ≠ names.length then notCovered "SET" (toString names.length ++ " variables from " ++ toString q.output.length ++ " values") "one value for each"
   let types ← (if declared then .ok (q.output.map (·.2.type)) else mapV (fun (x : String × String × Col) => match s.var? x.1 with
@@ -3429,10 +3437,10 @@ def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) :
   | none =>
   if types.any arrayInside then notCovered "a variable" "a FLOAT64, or an array inside a STRUCT" "other types, such as NUMERIC; the sign of a zero, or a NULL array there, would be lost"
   let vars := (names.zip types).map fun (n, t) => (⟨n, t, s.tableOf n t⟩ : ScopeVar)
-  if vars.any fun v => s.vars.any fun w => decide (w.table = v.table) && variableKey w.name != variableKey v.name then
-    notCovered "DECLARE" "a variable with the name that Flowtract gives to another one, which is declared twice with different types" "another name for the variable" else
+  if sharesTable vars || (declared && sharesTable (s.declaring vars)) then
+    notCovered (if declared then "DECLARE" else "SET") "two variables with one name, or a variable with the name that Flowtract gives to another one, which is declared twice with different types" "another name for the variable" else
   let set := Original.set (assignOf (vars.map (·.table)) names types q)
-  .ok ([set], if declared then { s with vars := vars ++ s.vars.filter fun v => !vars.any fun w => w.table == v.table } else s)
+  .ok ([set], if declared then { s with vars := s.declaring vars } else s)
 
 /-- 意味: 問い合わせの答えだけを受け入れる。 -/
 def RawStmt.asQuery : RawStmt → V Stmt
