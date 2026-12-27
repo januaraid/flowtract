@@ -411,6 +411,7 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `awaited` — すぐ前の文が FOR の問い合わせ（`ItemKind.listed`）なら、次の文が変数に入れなければならない行
 * `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前
 * `answered` — ここまでのすべてのジョブで、契約の述べる効果で置き換えた処理の、契約を引いたときの名前
+* `unsettled` — `answered` のうち、いまのジョブの、最後の `SET @@time_zone` の後のもの。既定のタイムゾーンを変えたかもしれない
 * `keys` — テーブルの主キーと外部キーについて分かっていること。新しいものが先（`KeyFact`）
 * `given` — 契約の述べる処理が書くテーブルのうち、その代わりの文をまだ読んでいないもの。処理がテーブルを作り直すとは限らないので、前からのキーが残っていてもよい
 * `wrote` — 同じ処理が書くテーブルのうち、代わりの文をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の文の後に確かめる（`Scope.keyChecks`）
@@ -438,6 +439,7 @@ structure Scope where
   awaited : Option RoundRow := none
   procedures : List String := []
   answered : List String := []
+  unsettled : List String := []
   templates : List ScopeTemplate := []
   keys : List (String × KeyFact) := []
   given : List String := []
@@ -463,7 +465,7 @@ def Scope.unread (s : Scope) : List String := s.functions.filter fun f => (lasti
 1 つだけのテーブルである（`Scope.createOf`）。 -/
 def Scope.nextJob (s : Scope) : Scope :=
   let stays (t : ScopeTable) : Bool := t.name == s.target || (Analyzer.nameParts? t.name).isSome
-  { s with vars := [], funs := s.funs.filter (fun f => (lastingParts? f.name).isSome), templates := s.templates.filter (fun f => (lastingParts? f.name).isSome), zone := none, undoing := none,
+  { s with vars := [], funs := s.funs.filter (fun f => (lastingParts? f.name).isSome), templates := s.templates.filter (fun f => (lastingParts? f.name).isSome), zone := none, unsettled := [], undoing := none,
              folded := s.folded.filter fun f => (lastingParts? f).isSome, job := s.job + 1, tables := s.tables.filter stays,
            ended := s.ended ++ (s.tables.filter fun t => !stays t).map (·.name) }
 
@@ -3527,8 +3529,8 @@ def Scope.unzoned (s : Scope) : Scope :=
 
 theorem Scope.unzoned_vars (s : Scope) : s.unzoned.vars = s.vars := by unfold Scope.unzoned; split <;> rfl
 
-/-- The answer keeps the value of a constant and not the types it went through: `DEFAULT CAST(TIMESTAMP '2020-01-01' AS STRING)` is a constant of the type STRING. A table
-that is made behind the `SET` needs nothing here, because the statement that makes it is read with that zone (`Scope.leftOpen?`).
+/-- The answer keeps the value of a constant and not the types it went through: `DEFAULT CAST(TIMESTAMP '2020-01-01' AS STRING)` is a constant of the type STRING. Behind the
+`SET` a statement that writes such a default is refused (`Scope.leftOpen?`).
 
 意味: 列の既定の値のうち、`SET @@time_zone` より前に作られ、型の書かれた定数を持つものを、分からないものにする。途中で TIMESTAMP を通って、前のタイムゾーンで計算されたかもしれないからである。 -/
 def Default.beforeZone : Default → Default
@@ -3538,7 +3540,7 @@ def Default.beforeZone : Default → Default
 
 /-- 意味: 既定のタイムゾーンが `z` に変わった後に見えるもの。 -/
 def Scope.inZone (s : Scope) (z : ZoneSet) : Scope :=
-  Scope.unzoned { s with zone := some z, tables := s.tables.map fun t => { t with defaults := t.defaults.map Default.beforeZone } }
+  Scope.unzoned { s with zone := some z, unsettled := [], tables := s.tables.map fun t => { t with defaults := t.defaults.map Default.beforeZone } }
 
 /-- 意味: 計算した値 `q` を既定のタイムゾーンにする文。名前でない文字列では失敗する（`TimeFact.zoneName`）。値は、変数 `zoneVariable` のテーブルに持つ。 -/
 def Scope.holdZone (s : Scope) (q : Stmt) : V (List Original × Scope) :=
@@ -3558,7 +3560,7 @@ def Scope.holdZone (s : Scope) (q : Stmt) : V (List Original × Scope) :=
 def Scope.leftOpen? (s : Scope) (sql : String) (m p : Msg) : Option String :=
   if s.zone.isNone then none
   else if !s.folded.isEmpty then some ("the function " ++ ", ".intercalate s.folded ++ ", whose body has a TIMESTAMP constant that names no time zone and stands inside an array, a STRUCT or a RANGE, so that the zone cannot be written into it")
-  else if (literals (nowOnly p)).any (literalDepends sql) then some "a TIMESTAMP constant without a time zone inside an array, a STRUCT or a RANGE, or written in several parts"
+  else if (literals (withoutOptions p)).any (literalDepends sql) then some "a TIMESTAMP constant without a time zone inside an array, a STRUCT or a RANGE, or written in several parts, or a constant that is converted by way of a TIMESTAMP"
   else if structDepends sql m then some "a constant inside STRUCT(…), in a statement that names a type STRUCT<…> and TIMESTAMP, so that the constant can have been converted by way of a TIMESTAMP"
   else if !makesFunction p && leftOpen (s.zoned (unplaced p)) then
     some "a conversion of an array or a STRUCT with a TIMESTAMP in it, or a function for which it is not known how it uses the time zone"
@@ -3602,16 +3604,43 @@ DECLARE であることで、そのとき値は NULL であり、タイムゾー
 def Scope.underZones (s : Scope) (blank : Bool) (sql : String) (m : Msg) : List String :=
   if s.zone.isSome then ((tablesOf m).filterMap tableNamed).map underZone ++ (if !blank && s.asksZone sql m then [zoneAsked] else []) else []
 
+/-- What the view depends on is not seen where the script is read, so the premise is written where the whole closure is known (`Translate.viewPremises`).
+
+意味: テーブルかビュー `t` を読む文が、既定のタイムゾーンを変えたかもしれない処理の後で動くことの記録。`underZone` の形なので、前提には挙がらない。 -/
+def behindOutside (t : String) : String := underZone ("(outside processing) " ++ t)
+
 /-- 意味: 契約の述べる処理 `whats` の後の文について、処理が既定のタイムゾーンを変えないことの前提。`place` は、文の場所。 -/
 def zoneKeptNote (place : Option String) (whats : List String) : String :=
   "This outside processing runs before a statement whose value can depend on the default time zone: [" ++ ", ".intercalate whats ++ "]. Confirm outside that none of it sets @@time_zone. " ++
     place.elim "Flowtract wrote the statement." fun p => "The statement is at " ++ p ++ "."
 
-/-- An unknown text of EXECUTE IMMEDIATE can set `@@time_zone` for the statements after it (observed 2026-12-26). The contracts say nothing of it.
+/-- 意味: 既定の値が、`SET @@time_zone` があれば分からないものになること（`Default.unzoned`、`Default.beforeZone`）。 -/
+def Default.mayMove (d : Default) : Bool := match d with
+  | .expr .. => match d.beforeZone.unzoned with
+    | .unknown _ => true
+    | _ => false
+  | _ => false
 
-意味: 契約の述べる処理の後の文 `m` の値が、既定のタイムゾーンによりうるとき、`zoneKeptNote`。 -/
-def Scope.zoneKept (s : Scope) (blank : Bool) (place : Option String) (sql : String) (m : Msg) : List String :=
-  if !blank && !s.answered.isEmpty && ({ s with zone := none }.environment sql m).contains zonePremise then [zoneKeptNote place s.answered.eraseDups] else []
+/-- 意味: 文が使う、列の既定の値。INSERT が値を与えない列と、DEFAULT と書かれた列のもの。 -/
+def RawStmt.takes (s : Scope) (r : RawStmt) : List Default :=
+  let of' (t : RawTarget) (cols : Target → List String) : List Default := match s.targetOf t with
+    | .ok (t, x) => (((x.cols.map (·.1)).zip x.defaults).filter fun c => (cols t).contains c.1).map (·.2)
+    | .error _ => []
+  match r with
+  | .insert t _ cols _ _ rows _ => of' t fun t => leftToDefault t cols rows
+  | .update t _ _ items _ => of' t fun _ => assignedDefault items
+  | .merge t _ _ _ clauses => of' t fun t => clauses.flatMap fun (_, _, action, cols, row, items) => if action = "INSERT" then leftToDefault t cols row.toList else assignedDefault items
+  | _ => []
+
+/-- An unknown text of EXECUTE IMMEDIATE can set `@@time_zone` for the statements after it (observed 2026-12-26). The contracts say nothing of it. The default value of a column is
+computed by the statement that uses it, in the zone that holds there, though nothing of it is written in that statement.
+
+意味: 契約の述べる処理（`Scope.unsettled`）の後の文 `m` の値が、既定のタイムゾーンによりうるとき、`zoneKeptNote`。値には、文が使う列の既定の値（`uses`）も入る。処理の後の文が読むか書く
+テーブルには、`behindOutside` の記録を残す。 -/
+def Scope.zoneKept (s : Scope) (blank : Bool) (place : Option String) (sql : String) (m : Msg) (uses : List Default) : List String :=
+  if s.unsettled.isEmpty then [] else
+    (if !blank && (({ s with zone := none }.environment sql m).contains zonePremise || uses.any Default.mayMove) then [zoneKeptNote place s.unsettled.eraseDups] else []) ++
+      ((tablesOf m).filterMap tableNamed).map behindOutside
 
 /-- 意味: `ROLLBACK` で元に戻すテーブル `ts` の、いまの列と、行を控えるテーブル。どれも、文が書いてよいテーブルとして見えなければならない。 -/
 def Scope.toUndo (s : Scope) (ts : List String) : V (List Saved) := do
@@ -3878,7 +3907,7 @@ def Scope.refilled (s : Scope) (columns : List String) (r : RawStmt) (cs : V (Li
   match r with
   | .insert t .. =>
     if (s.table? t.2.1).isNone then
-      notCovered "outside processing" ("a contract that says of " ++ t.2.1 ++ " that only its rows change (gives := .table), where the script does not see such a table") "gives := .newTable, if the processing makes the table; a declared schema, if the table is there before the run and no node makes it"
+      notCovered "outside processing" ("a contract that says of " ++ t.2.1 ++ " that only its rows change (gives := .table), where the script does not see such a table") "gives := .newTable, if the processing makes the table and it is not a temporary one; a declared schema together with a statement of this node that changes the rows of the table too (INSERT and the like), if the table is there before the run and no node makes it"
     else cs.bind fun x => match x.1 with
       | [.dml t (.insert ss)] =>
         match (t.cols.map (·.name)).filter fun c => !columns.any (sameColumn c) with
@@ -3898,7 +3927,7 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
       s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩), false⟩
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
-  | .noted note made answered gives => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made, answered := s.answered ++ answered, given := s.given ++ gives, wrote := [] })
+  | .noted note made answered gives => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made, answered := s.answered ++ answered, unsettled := s.unsettled ++ answered, given := s.given ++ gives, wrote := [] })
   | .listed k n => do .ok ([], ← s.await k n (← (← read m).1.asQuery))
   | .transaction begins undone => do
     let os : List Original ← match begins, undone, s.undoing with
@@ -4065,7 +4094,7 @@ theorem ScopeTable.sameB_eq (a b : ScopeTable) (h : a.sameB b = true) : a = b :=
 change with it: a later statement would be read as if it had run on every path. Only what is added to what has to be confirmed, the variables, and the notes on passed-over statements can differ.
 
 意味: 文の前に見えるもの `s` と、後に見えるもの `s'` で、テーブル（列、制限、既定の値、分割）、消したテーブル、関数、手続き、既定のタイムゾーンなど、後の文の読み方を決めるものが同じであること。
-違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`）、読むテーブル（`visits`）、FOR の次の行（`awaited`）だけである。 -/
+違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`、`unsettled`）、読むテーブル（`visits`）、FOR の次の行（`awaited`）だけである。 -/
 structure Scope.Holds (s s' : Scope) : Prop where
   target : s'.target = s.target
   tables : s'.tables = s.tables
@@ -4244,6 +4273,11 @@ def partitionReasons (m : Msg) : List ReadRefusal :=
     [.value "script" "PARTITION BY" "none of the partition expressions of BigQuery, or a column of another type"
       "a DATE column, DATE of a TIMESTAMP or DATETIME column, DATE_TRUNC, DATETIME_TRUNC or TIMESTAMP_TRUNC of a column of that type by a documented unit, RANGE_BUCKET of an INT64 column; without a time zone"]
 
+/-- 意味: 文が使う、列の既定の値（`RawStmt.takes`）。読めない文では、無い。 -/
+def Script.Item.takes (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : List Default := match it.raw env s m with
+  | .ok r => r.1.takes s
+  | .error _ => []
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
@@ -4259,7 +4293,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
     refuse (.value "script" "BEGIN TRANSACTION" "statements that use the current time in different ways: in a transaction CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME give the time at which the transaction began, CURRENT_DATETIME the time at which the statement begins, and for a CAST with FORMAT the documents do not say it"
       "one of these ways in a transaction, for example DATETIME(CURRENT_TIMESTAMP()) in place of CURRENT_DATETIME()")
   else match if it.kind.blank then none else s.leftOpen? it.sql m p with
-    | some what => refuse (.value "script" "SET @@time_zone" what "a time zone written in the constant or the call itself (of a function: in its body), or no SET @@time_zone in this script")
+    | some what => refuse (.value "script" "SET @@time_zone" what "a time zone written in the constant or the call itself (of a function: in its body; in the default value of a column: the text or the date itself, not converted from a TIMESTAMP), or no SET @@time_zone in this script")
     | none => do
       let x ← it.effect env s m
       match firstOnlyCase? (x.2.tables.map (·.name) ++ x.2.dropped ++ x.2.ended) with
@@ -4272,7 +4306,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
           visits := s.visits ++ x.1.flatMap s.visitsOf
-          notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ env.claims m ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m) ++
+          notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ env.claims m ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m)) ++
             (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
               | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
               | made => (made.filter contracted).map (contractedNote ·.name))
@@ -4561,7 +4595,7 @@ theorem raw_written {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Ra
 * `r` — 読んだ結果 -/
 theorem read_settled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {z : ZoneSet} {r : List Command × Scope} (h : it.read env s m = .ok r)
     (hz : s.zone = some z) (hb : it.kind.blank = false) (hf : makesFunction (s.placed it.sql m) = false) :
-    (∀ l ∈ literals (nowOnly (s.placed it.sql m)), literalDepends it.sql l = false) ∧
+    (∀ l ∈ literals (withoutOptions (s.placed it.sql m)), literalDepends it.sql l = false) ∧
       (∀ c ∈ callsOf (nowOnly (s.zoned (unplaced (s.placed it.sql m)))), isBuiltIn c = true → callDepends c = false) ∧
       (∀ c ∈ castsOf (nowOnly (s.zoned (unplaced (s.placed it.sql m)))), castStamped c = true → (oneMsg c "time_zone").isSome = true) ∧
       structDepends it.sql m = false ∧ s.environment it.sql m = datetimeNotes it.sql m := by
@@ -4676,6 +4710,87 @@ theorem item_environment {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r
     refine ⟨fun hb t ht => ?_, fun t ht => ?_⟩ <;> simp only [List.mem_append]
     · exact .inl (.inl (.inl (.inl (.inr (by simpa only [hb, Bool.false_eq_true, ite_false] using ht)))))
     · exact .inl (.inr (.inl ht))
+
+theorem Default.unzoned_twice (d : Default) : d.unzoned.unzoned = d.unzoned := by
+  cases d with
+  | expr k v =>
+    by_cases h : (Default.expr k v).unzoned = .expr k v
+    · rw [h, h]
+    · unfold Default.unzoned at h ⊢
+      dsimp only at h ⊢
+      split at h
+      · rename_i hc; rw [ite_eq_left hc]
+      · exact absurd rfl h
+  | _ => rfl
+
+/-- 題名: `SET @@time_zone` の後では、文が書いてよいテーブルの列の既定の値に、既定のタイムゾーンによりうる関数、型の変換、TIMESTAMP の定数は残っていない
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `r` — 読んだ結果
+* `t` — 文の後に見えるテーブル
+* `d` — その列の既定の値 -/
+theorem read_unzoned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (hz : r.2.zone.isSome = true)
+    {t : ScopeTable} (ht : t ∈ r.2.tables) {d : Default} (hd : d ∈ t.defaults) : d.unzoned = d := by
+  unfold Script.Item.read at h
+  replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+  split at h2
+  · cases h2
+  · cases h2
+    dsimp only at hz ht
+    unfold Scope.unzoned at hz ht
+    split at hz
+    · rename_i hn; rw [Option.isNone_iff_eq_none] at hn; rw [hn] at hz; cases hz
+    · rename_i hn
+      rw [ite_eq_right hn] at ht
+      obtain ⟨t', -, rfl⟩ := List.mem_map.1 ht
+      obtain ⟨d', -, rfl⟩ := List.mem_map.1 hd
+      exact d'.unzoned_twice
+
+/-- 題名: 既定のタイムゾーンを変えたかもしれない処理が記録されていて、読めた文の値か、文が使う列の既定の値が、既定のタイムゾーンによりうるなら、その処理がタイムゾーンを変えないという前提が挙がる
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `r` — 読んだ結果 -/
+theorem read_kept {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (hb : it.kind.blank = false)
+    (ha : s.unsettled ≠ []) (hd : zonePremise ∈ ({ s with zone := none } : Scope).environment it.sql m ∨ ∃ d ∈ it.takes env s m, d.mayMove = true) :
+    zoneKeptNote it.place s.unsettled.eraseDups ∈ r.2.notes := by
+  have hk : zoneKeptNote it.place s.unsettled.eraseDups ∈ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m) := by
+    have e : (({ s with zone := none } : Scope).environment it.sql m).contains zonePremise || (it.takes env s m).any Default.mayMove := by
+      rw [Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true]; exact hd
+    have ha : s.unsettled.isEmpty = false := by cases hs : s.unsettled with
+      | nil => exact absurd hs ha
+      | cons _ _ => rfl
+    unfold Scope.zoneKept
+    rw [hb, ha, e]
+    exact List.mem_append_left _ (List.mem_singleton.2 rfl)
+  unfold Script.Item.read at h
+  replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+  split at h2
+  · cases h2
+  · cases h2
+    simp only [List.mem_append]
+    exact .inl (.inr (.inr hk))
 
 /-- 題名: `SET @@time_zone` の後の文として読めたなら、文が読むどのテーブルやビューにも、そのタイムゾーンの下で読むという記録が残る
 

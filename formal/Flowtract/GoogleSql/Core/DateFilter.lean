@@ -13,7 +13,8 @@ way also from a part of the rows. In the first form `DATE_SUB` stands in the sub
 * `dateSub_days`, `dateAdd_days` — `DATE_SUB`, `DATE_ADD` with days, of any date in a range;
 * `dateOf_timestamp` — the value of `DATE(ts)`;
 * `Rel.agg_max_reach` — every value of `SELECT MAX(c) FROM t` that may be computed; `Rel.above_max_reach` — the same above the subquery;
-* `Rel.daysBack_safe` — `DATE_SUB` in the subquery does not fail; `Rel.daysBack_above_safe` — nor does a filter with `DATE_SUB` of the subquery.
+* `Rel.daysBack_safe` — `DATE_SUB` in the subquery does not fail; `Rel.daysBack_above_safe` — nor does a filter with `DATE_SUB` of the subquery; `Rel.daysBack_mem` —
+  which rows it keeps.
 
 `Core/Cases/DateWindow.lean` has both on converted plans.
 -/
@@ -266,5 +267,117 @@ theorem Rel.daysBack_above_safe {D : Decls} {T : String} {k m : Nat} {n : Int} {
   obtain ⟨y, x, -, hx, rfl⟩ := Rel.above_max_reach hT hk hc
   have : y.length = m := by simpa [hm] using len
   exact daysBack_errs (by rw [← this]; simp) hx h h0 hn
+
+/-! ### The rows from there on -/
+
+private theorem date_reads {us : List SqlType} {k : Nat} (hk : us[k]? = some .date) {r : Row} (h : r.Typed us) :
+    r[k]? = some none ∨ ∃ d, r[k]? = some (some (.date d)) ∧ dateMin ≤ d ∧ d ≤ dateMax := by
+  obtain ⟨u, hu, tu⟩ := h.get hk
+  rcases Value.date_cases tu with rfl | ⟨d, rfl⟩
+  · exact .inl hu
+  · exact .inr ⟨d, hu, by simpa [Value.HasType, Datum.HasType] using tu⟩
+
+/-- The value beside a row, where nothing fails: NULL if the table has no date, otherwise the newest date. -/
+private theorem newest_beside {T : String} {us : List SqlType} {k m : Nat} {q : Rel} (hT : db T = some old) (typed : ∀ r ∈ old, r.Typed us)
+    (hk : us[k]? = some .date) (h : ((Rel.apply .scalar m (.agg [] [⟨.max, [.col k]⟩] (.scan T)) q).den w db ch s (Row.full [])).errs = []) :
+    let one := fun x : Row × Nat => (Den.subVal .scalar ((Rel.agg [] [⟨.max, [.col k]⟩] (.scan T)).den w db (ch.kid (x.2 + 1 + 1)) ((s.at 1).at (x.2 + 1)) x.1.full)).val
+    ((Rel.apply .scalar m (.agg [] [⟨.max, [.col k]⟩] (.scan T)) q).den w db ch s (Row.full [])).rows =
+        (q.den w db (ch.kid 0) (s.at 0) (Row.full [])).rows.zipIdx.map (fun x => x.1 ++ [one x]) ∧
+      ∀ x ∈ (q.den w db (ch.kid 0) (s.at 0) (Row.full [])).rows.zipIdx,
+        (one x = none ∧ ∀ r ∈ old, ∀ d, r[k]? ≠ some (some (.date d))) ∨
+        ∃ d, one x = some (.date d) ∧ (∃ r ∈ old, r[k]? = some (some (.date d))) ∧ ∀ r ∈ old, ∀ d', r[k]? = some (some (.date d')) → d' ≤ d := by
+  intro one
+  obtain ⟨-, sub, rows⟩ := Rel.apply_rows (o := []) h
+  refine ⟨rows, fun x hx => ?_⟩
+  have wide : ∀ r ∈ old, k < r.length := fun r hr => by
+    obtain ⟨u, hu, -⟩ := (typed r hr).get hk; exact (List.getElem?_eq_some_iff.1 hu).1
+  have big := fun v => Rel.newest_val (v := v) hT (sub x hx)
+  have here : x.1 ++ [one x] ∈ _ := rows ▸ List.mem_map_of_mem (f := fun x : Row × Nat => x.1 ++ [one x]) hx
+  obtain ⟨y, c, -, new, e⟩ := Rel.above_max_reach hT wide (Den.rows_reach here)
+  have e : some (one x) = c := by simpa [Row.full] using congrArg List.getLast? e
+  subst e
+  change ∀ v : Value, _ → _ → Value.le v (one x) = true at big
+  generalize one x = v at big new
+  have none_of : v = none → ∀ r ∈ old, ∀ d, r[k]? ≠ some (some (.date d)) := fun e r hr d hd => by
+    have := big _ ⟨r, hr, hd⟩ rfl
+    rw [e] at this
+    simp [Value.le, Value.key] at this
+  rcases new with h | h | ⟨r, hr, u, hu, h⟩
+  · cases h
+  · cases h; exact .inl ⟨rfl, none_of rfl⟩
+  · cases h
+    rcases date_reads hk (typed r hr) with e | ⟨d, e, -, -⟩ <;> cases hu.symm.trans e
+    · exact .inl ⟨rfl, none_of rfl⟩
+    · refine .inr ⟨d, rfl, ⟨r, hr, e⟩, fun r' hr' d' h' => ?_⟩
+      have := big _ ⟨r', hr', h'⟩ rfl
+      simp only [Value.le, Value.key, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at this
+      have h : ("" : String) ≤ "" := Std.le_refl _
+      grind
+
+/-- 題名: `WHERE d >= DATE_SUB((SELECT MAX(d) FROM t), INTERVAL n DAY)` に残るのは、`t` に日付があり、そのどれからも `n` 日より前でない日付の行である
+
+**Which rows an incremental model reads**: without a date in `t`, none, so that a table that is there and empty stays empty. The rows below the filter have the newest
+date beside them; `Rel.project_rows` takes it away again where the plan has the select list above.
+
+**Not stated**: a row whose date is NULL (`hd` asks for a date; the comparison is NULL and the filter drops the row), and a filter with further conditions, joined by AND or by OR
+(`hp` asks for this one alone).
+
+変数:
+* `T`、`old`、`us`、`k` — 最も新しい日付を読むテーブルと、その行、列の型、日付の列の番号
+* `q`、`m`、`c` — 絞る前の行を持つ問い合わせと、その列の数、比べる日付の列の番号
+* `low` — 前からの日付が、どれも `n` 日戻せること。型からは出ない。作成者が前提として書く
+* `hp` — 条件の形。AND の中に 1 つだけ在る形で書かれることもある
+* `h` — フィルタが失敗しないこと
+* `r`、`d` — 絞る前の行と、その日付 -/
+theorem Rel.daysBack_mem {T : String} {us : List SqlType} {k c m : Nat} {n : Int} {q : Rel} {p : Expr} (hT : db T = some old)
+    (typed : ∀ r ∈ old, r.Typed us) (hk : us[k]? = some .date) (low : ∀ r ∈ old, ∀ d, r[k]? = some (some (.date d)) → dateMin + n ≤ d)
+    (h : ((Rel.filter p (.apply .scalar m (.agg [] [⟨.max, [.col k]⟩] (.scan T)) q)).den w db ch s (Row.full [])).errs = [])
+    {r : Row} (hr : r ∈ (q.den w db ((ch.kid 0).kid 0) ((s.under p.drops).at 0) (Row.full [])).rows)
+    (hm : r.length = m) {d : Int} (hd : r[c]? = some (some (.date d))) (hp : p = .call .le [daysBack m n, .col c] ∨ p = .conn false [.call .le [daysBack m n, .col c]] := by first | exact .inl rfl | exact .inr rfl)
+    (h0 : 0 ≤ n := by decide) (hn : InInt64 n := by decide) :
+    (∃ v, r ++ [v] ∈ ((Rel.filter p (.apply .scalar m (.agg [] [⟨.max, [.col k]⟩] (.scan T)) q)).den w db ch s (Row.full [])).rows) ↔
+      (∃ a ∈ old, ∃ e, a[k]? = some (some (.date e))) ∧ ∀ a ∈ old, ∀ e, a[k]? = some (some (.date e)) → e - n ≤ d := by
+  obtain ⟨h1, r1⟩ := Rel.filter_rows (o := []) h
+  obtain ⟨r2, val⟩ := newest_beside hT typed hk h1
+  let e : Value → EDen := fun v => EDen.call (cmp leD) [EDen.call (Fn.app w.env (.lib (.time (.unshift .day)))) [.pure v, .pure (some (.int n))], .pure (some (.date d))]
+  have test : ∀ v : Value, p.eval w.env (Row.full []) (r ++ [v]).full = e v ∨ p.eval w.env (Row.full []) (r ++ [v]).full = EDen.conn false [e v] := by
+    intro v
+    have e1 : (r ++ [v])[m]? = some v := by simp [← hm]
+    have e2 : (r ++ [v])[c]? = some (some (.date d)) := by rw [List.getElem?_append_left (List.getElem?_eq_some_iff.1 hd).1, hd]
+    rcases hp with rfl | rfl
+    · exact .inl (by simp only [Expr.eval, Expr.evalList, cellAt_full e1, cellAt_full e2]; rfl)
+    · exact .inr (by simp only [Expr.eval, Expr.evalList, cellAt_full e1, cellAt_full e2]; rfl)
+  have date : ∀ e' : Int, (∃ a ∈ old, a[k]? = some (some (.date e'))) →
+      (p.eval w.env (Row.full []) (r ++ [some (Datum.date e')]).full).val.isTrue = decide (e' - n ≤ d) := by
+    rintro e' ⟨a, ha, he⟩
+    have up : e' ≤ dateMax := by
+      rcases date_reads hk (typed a ha) with x | ⟨d', x, -, h2⟩ <;> cases he.symm.trans x
+      exact h2
+    have lo := low a ha e' he
+    rcases test (some (.date e')) with t | t <;> rw [t] <;> by_cases x : e' - n ≤ d <;>
+      simp [e, EDen.call, EDen.pure, EDen.ofRes, dateSub_days (env := w.env) (d := e') (n := n) ⟨by omega, up⟩ hn ⟨by omega, by omega⟩, cmp, strict2, leD, EDen.conn, EDen.is,
+        Value.isTrue, x]
+  rw [r1, r2]
+  constructor
+  · rintro ⟨v, hv⟩
+    obtain ⟨hv, ht⟩ := List.mem_filter.1 hv
+    obtain ⟨x, hx, e⟩ := List.mem_map.1 hv
+    obtain ⟨-, e⟩ := List.append_inj' e rfl
+    obtain rfl := List.singleton_inj.1 e
+    rcases val x hx with ⟨e, -⟩ | ⟨e, e', hin, all⟩
+    · rw [e] at ht; rcases test none with t | t <;> rw [t] at ht <;> cases ht
+    · rw [e', date e hin] at ht
+      have ht := of_decide_eq_true ht
+      exact ⟨hin.imp fun a h => ⟨h.1, e, h.2⟩, fun a ha e2 h2 => by have := all a ha e2 h2; omega⟩
+  · rintro ⟨⟨a, ha, e, he⟩, all⟩
+    obtain ⟨i, hi⟩ := List.getElem?_of_mem hr
+    have hx := List.mk_mem_zipIdx_iff_getElem?.2 hi
+    refine ⟨_, List.mem_filter.2 ⟨List.mem_map_of_mem hx, ?_⟩⟩
+    rcases val _ hx with ⟨-, no⟩ | ⟨e, e', hin, -⟩
+    · exact absurd he (no a ha e)
+    · obtain ⟨a, ha, he⟩ := hin
+      show Value.isTrue (EDen.val (Expr.eval _ _ (r ++ [_]).full _)) = true
+      rw [e', date e ⟨a, ha, he⟩]
+      exact decide_eq_true (all a ha e he)
 
 end Flowtract.GoogleSql.Core

@@ -318,7 +318,7 @@ def tableNotFound? (message : String) : Option String :=
 def ownAbsent (name : String) : String :=
   "a statement that reads or changes " ++ name ++ ", the table of this node itself, where the statements before it do not say that the table is there. An operation that changes its own table in every run has to begin with CREATE TABLE IF NOT EXISTS, the columns, and the PARTITION BY and CLUSTER BY that the existing table has: " ++
     "Flowtract then reads the statements for a run without the table and for a run with it. A statement sent before the query of a node (a dbt pre-hook, pre_operations of Dataform) finds no table in the first run: write it after the query, or into the query. " ++
-    "If the statement is a CALL or an EXECUTE IMMEDIATE that itself makes the table, write `gives := .newTable` in its contract, not `.table`. To declare the table as an input or a dependency does not help"
+    "If the statement is a CALL or an EXECUTE IMMEDIATE that itself makes the table, write `gives := .newTable` in its contract, not `.table`; a temporary table cannot be declared so. To declare the table as an input or a dependency does not help"
 
 /-- The text of `SET s = e` for a variable without a written type begins with an IF of Flowtract (`givenText`), so the message of the analyzer speaks of an IF the script does not have.
 
@@ -360,8 +360,14 @@ theorem Desk.answer_ok {t : Desk} {it : GoogleSql.Tree.Script.Item} {r : Request
     simp [answerOf, h1, h2, stopUnsupported]
   · exact answerOf_say
 
-/-- 意味: 人に見せるための、文 `it` の最初の行（`firstLine`）。ツールが設定から書いた文では、ツールが送る形のもの。 -/
-def Desk.shown (t : Desk) (it : GoogleSql.Tree.Script.Item) : String := firstLine ((t.own.lookup it.whole).getD it.whole)
+/-- 意味: 人に見せるための、文 `it` の最初の行（`firstLine`）。ツールが設定から書いた文では、ツールが送る形のもの。繰り返しの 2 回目からの文は、書かれた文字列を持たないので（`whole` が空）、解析器に渡すものを使う。 -/
+def Desk.shown (t : Desk) (it : GoogleSql.Tree.Script.Item) : String := firstLine ((t.own.lookup it.whole).getD (if it.whole.isEmpty then it.sql else it.whole))
+
+/-- 意味: 命令 `c` が、行を作る問い合わせとして書くテーブル。すでに在るテーブルについての `CREATE TABLE IF NOT EXISTS` は、問い合わせにならないので、数えない。`s` は、文の前に見えるもの。 -/
+def queriedWrites (s : Scope) (c : Command) : List String :=
+  match c.creates with
+  | some (n, .keep, _) => if (s.table? n).isSome then [] else c.writes
+  | _ => c.writes
 
 /-- 意味: ジョブの文を、順に読む。答えの無い文があれば、要求を集める。その文が、後の文に見えるものを変えるなら、そこで止まる。 -/
 def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List Request → M Replay
@@ -376,7 +382,7 @@ def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Scri
       | .ok (cs, s') =>
         match ← t.items j (k + 1) s' its needed with
         | .wait rs => .ok (.wait rs)
-        | .read cs' s'' ex => .ok (.read (cs ++ cs') s'' ((r, payload, cs.flatMap fun c => c.writes.map (·, t.shown it)) :: ex))
+        | .read cs' s'' ex => .ok (.read (cs ++ cs') s'' ((r, payload, cs.flatMap fun c => (queriedWrites s c).map (·, t.shown it)) :: ex))
 
 /-- 意味: ジョブを、順に読む。 -/
 def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay

@@ -15,11 +15,15 @@ which means that it is not known. What the list rests on:
 
 * **The page**, as it was read on 2026-12-25: the column alone, `DATE_TRUNC` of a DATE and `TIMESTAMP_TRUNC` of a TIMESTAMP, `DATE` of a TIMESTAMP.
 * **Observation only** (BigQuery with `require_partition_filter`, 2026-12-26 and 2026-12-27, single statements, no proof): accepted were `DATE(c)` of a DATETIME, `DATE(c, zone)` and
-  `CAST(c AS DATE)` of a TIMESTAMP, and as the value `CAST(NULL AS TIMESTAMP)` and `SAFE_CAST('x' AS DATE)`; `TIMESTAMP_TRUNC(c, HOUR)` as the condition of `WHEN NOT MATCHED BY SOURCE`.
-  Refused were `CAST(c AS DATE)` and `DATETIME_TRUNC(c, …)` of a DATETIME (by day and by hour), and a comparison with `RAND()` or a scalar subquery.
-* **Neither**, only concluded from these: that every function of `beforehandFns`, every comparison and every unit of a truncation does as the ones that were seen.
+  `CAST(c AS DATE)` of a TIMESTAMP, and as the value `CAST(NULL AS TIMESTAMP)` and `SAFE_CAST('x' AS DATE)`; `TIMESTAMP_TRUNC(c, HOUR)` and
+  `DATE_TRUNC(c, MONTH)` with `IN UNNEST([…])` as the condition of `WHEN NOT MATCHED BY SOURCE`;
+  `BETWEEN`, a list with `IN` and the constant on the left; `DATE_TRUNC` by WEEK, ISOWEEK, QUARTER and YEAR, `TIMESTAMP_TRUNC` by WEEK, MONTH and YEAR; as the value `DATE_SUB` and `DATE_TRUNC`
+  of `CURRENT_DATE()`, `LAST_DAY`, `PARSE_DATE`, `CAST(FORMAT_DATE(…) AS DATE)`, `IF`, `COALESCE`, `GREATEST`, `TIMESTAMP_SECONDS`, `DATE_FROM_UNIX_DATE(DIV(…))` and `STRUCT(… AS x).x`.
+  Refused were `CAST(c AS DATE)` and `DATETIME_TRUNC(c, …)` of a DATETIME (by hour, day, month and year), `SAFE_CAST(c AS DATE)` and `SAFE.DATE(c)` of a TIMESTAMP, `RANGE_BUCKET(c, …)` of an INT64, and a
+  comparison with `RAND()` or a scalar subquery.
+* **Neither**, only concluded from these: that the other functions of `beforehandFns`, on the side of the value, and the units `WEEK(…)` with a day, ISOYEAR and, for a TIMESTAMP, QUARTER do as the ones that were seen.
 
-So `CAST(c AS DATE)` and `DATE(c)` differ for a DATETIME, and the resolved tree tells them apart. No other argument counts: a truncation with a time zone, `DATE` of a DATE or of a number.
+So `CAST(c AS DATE)` and `DATE(c)` differ for a DATETIME, and the resolved tree tells them apart. A function or a cast of the column with `SAFE` does not count. No other argument counts: a truncation with a time zone, `DATE` of a DATE or of a number.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -53,13 +57,13 @@ def Expr.allBeforehand : List Expr → Bool
 end
 
 /-- 意味: 列だけの式か、DATE か TIMESTAMP の列をその型の関数で切り捨てるか、TIMESTAMP の列を `DATE`（時間帯があってもよい）か `CAST` で、DATETIME の列を `DATE` で、日付に変えるだけの
-式なら、その列の識別番号。DATETIME の列の `CAST` は、BigQuery が絞り込みと認めないので、入らない。それぞれの形の根拠は、ファイルの先頭にある。 -/
+式なら、その列の識別番号。DATETIME の列の `CAST` と、`SAFE_CAST` は、BigQuery が絞り込みと認めないので、入らない。`SAFE.` の付いた関数も同じである。それぞれの形の根拠は、ファイルの先頭にある。 -/
 def Expr.onlyColumn? : Expr → Option ColId
   | .col c false => some c.id
-  | .cast (.simple "DATE") (.col c false) _ => if c.type == .simple "TIMESTAMP" then some c.id else none
-  | .call f _ [.col c false] => if f.name == "GoogleSQL:date" && (c.type == .simple "TIMESTAMP" || c.type == .simple "DATETIME") then some c.id else none
+  | .cast (.simple "DATE") (.col c false) false => if c.type == .simple "TIMESTAMP" then some c.id else none
+  | .call f _ [.col c false] => if !f.safe && f.name == "GoogleSQL:date" && (c.type == .simple "TIMESTAMP" || c.type == .simple "DATETIME") then some c.id else none
   | .call f _ [.col c false, a] =>
-    if (f.name == "GoogleSQL:date" && c.type == .simple "TIMESTAMP" || f.name == "GoogleSQL:date_trunc" && c.type == .simple "DATE" ||
+    if !f.safe && (f.name == "GoogleSQL:date" && c.type == .simple "TIMESTAMP" || f.name == "GoogleSQL:date_trunc" && c.type == .simple "DATE" ||
         f.name == "GoogleSQL:timestamp_trunc" && c.type == .simple "TIMESTAMP") && a.beforehand then some c.id else none
   | _ => none
 
@@ -434,9 +438,9 @@ theorem Scan.pruned_filter {t p : String} {h g : Head} {a : String} {is : List N
 theorem Scan.pruned_table (t a : String) (key : Option String) (h : Head) (is : List Nat) : (Scan.table h t a is).pruned t key [] = false := by
   simp [Scan.pruned]
 
-/-- 意味: 型の変換が、列だけの式に数えられるのは、TIMESTAMP の列を DATE に変えるときだけである。 -/
+/-- 意味: 型の変換が、列だけの式に数えられるのは、TIMESTAMP の列を、`SAFE_CAST` でなく `CAST` で、DATE に変えるときだけである。 -/
 theorem Expr.onlyColumn?_cast {ty : Ty} {c : Col} {s : Bool} {i : ColId} (h : (Expr.cast ty (.col c false) s).onlyColumn? = some i) :
-    ty = .simple "DATE" ∧ c.type = .simple "TIMESTAMP" := by
+    ty = .simple "DATE" ∧ c.type = .simple "TIMESTAMP" ∧ s = false := by
   unfold Expr.onlyColumn? at h
   split at h <;> simp_all
 

@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Core.Builtin.CastLaws
 
 A snapshot of the customers (`strategy='timestamp'`, one `unique_key`, no `hard_deletes`), with the plans the conversion makes: the query that fills the temporary table,
 and the MERGE. `history` says that afterwards the table is a list of records again, that a customer has at most one open record, that no record is lost, and
-that every customer has an open record, no older than the row of the query. A record and a row of the query are
+that every customer has an open record, no older than the row of the query. The last needs a premise (`again`): a row whose identifier an ended record has is not added. A record and a row of the query are
 structures (`Rec`, `Cust`), so that what is asked about columns is a computation; no limit of Lean is raised.
 -/
 

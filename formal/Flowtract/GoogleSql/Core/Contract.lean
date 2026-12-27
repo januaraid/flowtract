@@ -128,6 +128,11 @@ def oneRow : Form → Bool
   | scalar .. | rowwise .. => true
   | _ => false
 
+/-- 意味: 式の中で呼ぶ形（`scalar`、`aggregate`、`window`）であること。`input` は、呼び出しの引数の型である。表を受け取る形では、`input` は表の列の型である。 -/
+def inExpression : Form → Bool
+  | scalar .. | aggregate .. | window .. => true
+  | _ => false
+
 /-- The order of the argument rows matters. -/
 def ordered : Form → Bool
   | window .. => true
