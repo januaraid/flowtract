@@ -2076,11 +2076,13 @@ def strayKeys (checked : Bool) (done : List Done) : List (String × String × St
     if inside.contains entry || asked t k != checked || (checked && all.any fun x => x.2 == (t, k) && inside.contains x.1) then none
     else (done.find? fun d => d.makes t || d.tables.any (·.table == t)).map fun d => (d.raw.name, entry, t, k)
 
-/-- 意味: 依存閉包の外の要素の、キーについて読み切れない文（`RawNode.keysUnread`）のうち、パイプラインの読むか作るテーブルに関わりうるもの。前提を挙げるノードと、前提の文の組。 -/
+/-- 意味: 依存閉包の外の要素の文のうち、キーか行の期限について読み切れないか、ここで読まないもの（`RawNode.keysUnread`）で、パイプラインの読むか作るテーブルに関わりうるもの。前提を挙げるノードと、前提の文の組。
+同じ文を持つ要素は、1 つの前提にまとめる。 -/
 def unreadKeys (done : List Done) : List (String × String) :=
   let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
-  done.getLast?.toList.flatMap fun d => (d.raw.keysUnread.filter fun x => !inside.contains x.1 && (x.2.2.isEmpty || x.2.2.any fun t => done.any fun e => e.makes t || e.tables.any (·.table == t))).map fun x =>
-    (d.raw.name, GoogleSql.unreadText x.1 x.2.1 x.2.2)
+  done.getLast?.toList.flatMap fun d =>
+    let open? := d.raw.keysUnread.filter fun x => !inside.contains x.1 && (x.2.2.2.isEmpty || x.2.2.2.any fun t => done.any fun e => e.makes t || e.tables.any (·.table == t))
+    (open?.map (·.2)).eraseDups.map fun u => (d.raw.name, GoogleSql.unreadText ((open?.filter (·.2 == u)).map (·.1)).eraseDups u.1 u.2.1 u.2.2)
 
 /-- That the rows satisfy a key is checked in the model after the statements that add or change rows (`GoogleSql.Tree.Scope.keyChecks`), also for a key that some entry of the project declares and
 that can be there before the first statement (`Adapter.RawNode.known`). What cannot be checked there is told here.
@@ -2113,7 +2115,7 @@ def keyPremises (done : List Done) : List (String × String) :=
     ((((if !hidden.isEmpty || d.references.any (fun r => !d.sees r.1) then [d.raw.name] else []) ++ blind).eraseDups.map fun t => "On " ++ t ++ ": " ++ GoogleSql.keysText).filterMap fun x =>
       if d.notes.contains x then none else some (d.raw.name, x)) ++
     ((there.filter fun t => !(known t).isEmpty || !(left t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t
-      (((known t ++ left t).filterMap fun k => k.refers.map (·.1)).eraseDups.filter fun p => d.sees p && !done.any (·.makes p)))) ++
+      (((known t ++ left t).filterMap fun k => k.refers.map (·.1)).eraseDups.filter fun p => d.sees p && !done.any (·.makes p)) ((left t).eraseDups.filter (!(known t).contains ·)))) ++
     (ended.map fun x => (d.raw.name, GoogleSql.endedText x.1 x.2)) ++
     ((hidden.filter fun k => !keyKept done k.to).map fun k => (d.raw.name, GoogleSql.foreignText ("(" ++ ", ".intercalate k.columns ++ ")") k.to k.refers)) ++
     (((d.keys.flatMap (GoogleSql.Tree.tookKeys true)).eraseDups.filter fun x => !keyless done x.2 && !(keysSure done x.2 && found x.2)).map fun x =>
