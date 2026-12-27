@@ -109,6 +109,7 @@ import Flowtract.GoogleSql.Core.Established
 import Flowtract.GoogleSql.Core.Rounds
 import Flowtract.GoogleSql.Core.Recur
 import Flowtract.GoogleSql.Core.Settled
+import Flowtract.GoogleSql.Core.Checked
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.AggRows
@@ -116,6 +117,9 @@ import Flowtract.GoogleSql.Core.Nodes
 import Flowtract.GoogleSql.Core.Keeps
 import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Asserts
+import Flowtract.GoogleSql.Core.Merge.Checked
+import Flowtract.GoogleSql.Core.Merge.Keys
+import Flowtract.GoogleSql.Core.Merge.KeysChecked
 import Flowtract.GoogleSql.Core.Merge.Loop
 import Flowtract.GoogleSql.Core.Merge.Variable
 import Flowtract.GoogleSql.Core.Merge.Partitions
@@ -299,6 +303,7 @@ import Flowtract.Table
 import Flowtract.Reading.Examples
 import Flowtract.Reading.Quality
 import Flowtract.Reading.Term
+import Flowtract.Assess.Standing
 import Flowtract.Assess.Overview
 import Flowtract.Assess.Render
 import Flowtract.Assess.Collect

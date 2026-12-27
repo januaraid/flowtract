@@ -111,8 +111,9 @@ private theorem key_steps {E : RunWorld} {inv : Database → Prop} {D : Decls} {
   have other : ∀ m, m ≠ O → (db.set O (L₁.map numbered)) m = db m := fun m hm => by simp [Database.set, hm]
   -- the pairs
   refine Closure.StoredSteps.table (x.actsPlan O SRC) (fun ch₂ => ⟨acts_risks calm (vars _) fun ch s => (hsrc _ other ch s).1, fun he₂ => ?_⟩) h₂
-  obtain ⟨ch', s', L₂, pL₂, heS, rA⟩ := acts_rows formed (by simp [Database.set]) (vars _) wL₁ he₂ fun ch s he => ((hsrc _ other ch s).2 he).1
-  obtain ⟨widS, hS⟩ := (hsrc _ other ch' s').2 heS
+  obtain ⟨ch', s', L₂, pL₂, heS, rA⟩ := acts_rows formed (by simp [Database.set]) (vars _) wL₁ (Rel.den_good _ _ _ _ _ [] he₂)
+  obtain ⟨widS, hS⟩ := (hsrc _ other ch' s').2 (heS he₂)
+  replace rA := rA widS
   generalize (SRC.den (E.at A) (db.set O (L₁.map numbered)) ch' s' (Row.full [])).rows = src at widS hS rA
   let M := x.rules (E.at A).env
   have keyed := ks src hS

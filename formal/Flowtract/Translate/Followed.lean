@@ -27,8 +27,8 @@ def EveryNode (sha : ByteArray → String) (i : StepInput) (d : Delivered) (P : 
 /-- 意味: ノード `raw` がクエリのほかにも SQL を送るなら、作成のスクリプト（増分更新のノードでは更新のスクリプトも）を送り、作成、更新、全件更新で送るどのスクリプトについても `P` が成り立つこと。
 `P` には、読み取りに渡すもの、最初の文の前に見えるもの、ジョブの文字列の並びが渡される。 -/
 def OfScripts (i : StepInput) (d : Delivered) (P : Desk → Scope → List String → Prop) (ds : Descriptors) (cs : List ContractDecl) (raw : RawNode) : Prop :=
-  queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
-    ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts →
+  queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+    ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
       P (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) before texts
 
 /-- 意味: 送るどのジョブの文字列も、解析器の答えから文の並びに切ってあり、それについて `Q` が成り立つこと。`Q` には、契約が宣言した効果、ジョブの文字列のもと、文字列、その構文木、切った文の並びが渡される。 -/
@@ -182,11 +182,11 @@ theorem creationOf_sent {n : RawNode} {texts : List String} (h : creationOf n = 
 
 /-- 意味: 名前が `path` の実行で送る文字列 `texts` が、ノード `n` に書かれた SQL を、書かれた所に置いたものであること（`SentAs`）。増分更新のノードの更新では、増分更新のジョブによる。増分更新のノードでなければ、
 どの実行でも、作成のジョブによる。増分更新のジョブの、テーブルに書く文は、最初の文の前に見えるもの `before` にある、自分のテーブル `own` の列の名前で書いてある。 -/
-def SentAround (there : List GoogleSql.Tree.ScopeTable) (n : RawNode) (path : String) (before : Scope) (texts : List String) : Prop :=
+def SentAround (there : GoogleSql.Tree.Surroundings) (n : RawNode) (path : String) (before : Scope) (texts : List String) : Prop :=
   (∃ p columns, path = pathNamed p ∧ (p = .incremental → ∃ own, before = .start n.name (some own) there ∧ columns = own.cols.map (·.1)) ∧ SentAs n columns p texts) ∨
     n.incremental = none ∧ SentAs n [] .create texts
 
-theorem Sent.around {desk : String → Desk} {there : List GoogleSql.Tree.ScopeTable} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk there n path before texts) : SentAround there n path before texts := by
+theorem Sent.around {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk there n path before texts) : SentAround there n path before texts := by
   cases h with
   | create h => exact .inl ⟨.create, [], rfl, nofun, creationOf_sent h⟩
   | update h1 _ _ h4 =>
@@ -208,8 +208,8 @@ theorem Sent.around {desk : String → Desk} {there : List GoogleSql.Tree.ScopeT
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
 theorem step_around {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
-      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts → SentAround (besideTables raw tables) raw path before texts ∧
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts → SentAround (aroundTables raw tables) raw path before texts ∧
         ∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s := by
   obtain ⟨rep, ds, cs, h1, h2, h3, h4⟩ := step_passed h
   refine ⟨rep, ds, cs, h1, h2, h3, fun n hn => ?_⟩
@@ -255,7 +255,7 @@ theorem JobIn.functions {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t 
     · exact (h4.functions g (GoogleSql.Tree.nextJob_functions _ h)).imp id fun ⟨z', hz, hm⟩ => ⟨z', .here h1 h2 h3 hz, hm⟩
     · exact .inr ⟨z, .later h1 h2 h3 h4 hz, hm⟩
 
-theorem Sent.functions {desk : String → Desk} {there : List GoogleSql.Tree.ScopeTable} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk there n path before texts) :
+theorem Sent.functions {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk there n path before texts) :
     before.readables = [] := by cases h <;> rfl
 
 /-- 題名: 渡された変換のどのスクリプトの、どの文でも、そこから呼べる、スクリプトの関数は、どれも、同じスクリプトの CREATE FUNCTION の文が作ったもので、名前、引数の名前、結果の型、本体は、その文にあるものである
@@ -331,12 +331,12 @@ theorem Jobs.forms {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j 
 /-- 意味: ノード `n` の、`before` から始まるスクリプト `texts` のどこかで見える、テーブルの名前と、分割とクラスタ化 `x` が、文の言うものであること。そのスクリプトの CREATE TABLE の文が作るテーブルのものか、
 更新なら、始まるときに在る自分のテーブルについて、作成のスクリプトの CREATE TABLE の文が作るものである。前後の文が書く、前から在るほかのテーブルについては、宣言は分割とクラスタ化を言わないので、
 分かっていることは無い。 -/
-def FormStated (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable) (n : RawNode) (path : String) (before : Scope) (texts : List String) (x : String × Option GoogleSql.Tree.SplitForm) : Prop :=
+def FormStated (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (n : RawNode) (path : String) (before : Scope) (texts : List String) (x : String × Option GoogleSql.Tree.SplitForm) : Prop :=
   (∃ z, JobIn (desk path) 0 before texts z ∧ MadeForm (desk path) z x) ∨ (x.1 ∈ n.beside ∧ x.2 = none) ∨
     path = "incremental" ∧ x.1 = n.name ∧ ∃ creation z, creationOf n = .ok creation ∧ JobIn (desk "create") 0 (.start n.name none there) creation z ∧ MadeForm (desk "create") z x
 
-theorem Sent.forms {desk : String → Desk} {there : List GoogleSql.Tree.ScopeTable} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk there n path before texts)
-    (ht : ∀ t ∈ there, t.name ∈ n.beside ∧ t.form = none) : ∀ y ∈ before.forms, FormStated desk there n path before texts y := by
+theorem Sent.forms {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk there n path before texts)
+    (ht : ∀ t ∈ there.writes, t.name ∈ n.beside ∧ t.form = none) : ∀ y ∈ before.forms, FormStated desk there n path before texts y := by
   have left : ∀ y ∈ (GoogleSql.Tree.Scope.start n.name none there).forms, y.1 ∈ n.beside ∧ y.2 = none := fun y hy => by
     obtain ⟨t, h, rfl⟩ := List.mem_map.1 hy
     exact ht t h
@@ -369,12 +369,12 @@ settings (`Adapter.creation_stored`), so that what is known of the table is what
 * `d` — 渡された変換
 -/
 theorem step_forms {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
-      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts →
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+      ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
         (∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z →
-          ∀ y ∈ z.before.forms, FormStated (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts y) ∧
+          ∀ y ∈ z.before.forms, FormStated (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts y) ∧
         ∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s ∧
-          ∀ y ∈ s.forms, FormStated (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts y := by
+          ∀ y ∈ s.forms, FormStated (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts y := by
   obtain ⟨rep, ds, cs, h1, h2, h3, h4⟩ := step_passed h
   refine ⟨rep, ds, cs, h1, h2, h3, fun n hn => ?_⟩
   obtain ⟨raw, a, b, c⟩ := h4 n hn
@@ -649,8 +649,8 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
         (∃ ts, GoogleSql.Tree.current t.table ∈ ts ∧ (x.raw.name, GoogleSql.Tree.openInputNote ts) ∈ d.statementPremises) ∨ (x.isView = true ∧ ∃ y ∈ done, y.names x.raw.name = true) ∨
           (∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure (viewColumns done) a.1 none = true) ∨
           ∃ c ∈ splitColumns t, ∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), a.2.sure (viewColumns done) a.1 none = true ∨ a.2.sure (viewColumns done) a.1 (some c) = true) ∧
-      (queryOnly x.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw) (besideTables x.raw tables) x.raw ∧
-        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw) (besideTables x.raw tables) x.raw path before texts →
+      (queryOnly x.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw) (aroundTables x.raw tables) x.raw ∧
+        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw) (aroundTables x.raw tables) x.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables x.raw path) 0 before texts z →
             ∀ c ∈ z.does.1, c.isBeside = false → ∀ n ∈ c.mentions, (∀ u, z.before.table? n = some u → u.made = false) → (n, c) ∈ x.visits) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
@@ -743,7 +743,7 @@ theorem step_needs {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `t` — 文の後の、そのテーブル -/
 theorem step_asked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, queryOnly e.raw = false → ∃ tables, ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (besideTables e.raw tables) e.raw path before texts →
+      ∀ e ∈ done, queryOnly e.raw = false → ∃ tables, ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw path before texts →
         ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw path) 0 before texts z → ∀ ddl c joined, z.item.kind = .statement ddl →
           z.item.raw (d.treeDecls f.contracts).env z.before z.answer = .ok (.create c, joined) → z.before.Meets c →
           ∃ t, z.does.2.table? c.name = some t ∧ (c.name, t.form) ∈ e.replaced := by
@@ -783,8 +783,8 @@ def NamesKind (env : GoogleSql.Tree.Env) (kindOf : String → Option String) (z 
 * `z` — 読んだ文の 1 つ。例: `GRANT …` -/
 theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, queryOnly e.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (besideTables e.raw tables) e.raw ∧
-        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (besideTables e.raw tables) e.raw path before texts →
+      ∀ e ∈ done, queryOnly e.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw ∧
+        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw path) 0 before texts z →
             NamesKind (d.treeDecls f.contracts).env (kindOf? f.static.content.nodes done) z := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
@@ -994,9 +994,9 @@ that it is there, with its columns, whatever the statements do with it: also whe
 theorem step_there {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧
+        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
           (∀ t ∈ besideTables raw tables, ∀ x ∈ t.thereNotes, (n.name, x) ∈ d.statementPremises) ∧
-          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw path before texts →
+          ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
             ∀ t ∈ before.tables, t ∈ besideTables raw tables ∨ (path = "incremental" ∧ t.name = raw.name)) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn' => ?_⟩
@@ -1019,7 +1019,7 @@ theorem step_there {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
       · cases List.mem_singleton.1 ht
         exact .inr ⟨rfl, rfl⟩
       · exact .inl ht
-    | _ => exact .inl (by simpa [GoogleSql.Tree.Scope.start] using ht)
+    | _ => exact .inl (by simpa [GoogleSql.Tree.Scope.start, aroundTables] using ht)
 
 /-- **Where all statements of a run are taken to find one content of a table that a node writes, the report says what that rests on.**
 
