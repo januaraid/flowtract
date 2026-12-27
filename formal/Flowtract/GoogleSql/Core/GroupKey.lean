@@ -14,7 +14,7 @@ mutual
 /-- 意味: NULL でない値についての、`Value.standard` と同じもの。 -/
 def Datum.standard : Datum → Datum
   | .float x => .float (if x.isNaN then .nan else if x.beq (.ofInt 0) then .ofInt 0 else x)
-  | .interval m d u => .interval 0 0 (intervalMicros m d u)
+  | .interval m d u => .interval 0 0 (intervalNanos m d u)
   | .arr xs => .arr (Datum.standardAll xs)
   | .struct xs => .struct (Datum.standardAll xs)
   | d => d
@@ -62,7 +62,7 @@ field in one group; otherwise equal values.
 意味: NULL でない 2 つの値が、`GROUP BY` で同じ組に入ること。 -/
 def Datum.sameGroup : Datum → Datum → Bool
   | .float a, .float b => (a.isNaN && b.isNaN) || a.beq b
-  | .interval m d u, .interval m' d' u' => decide (intervalMicros m d u = intervalMicros m' d' u')
+  | .interval m d u, .interval m' d' u' => decide (intervalNanos m d u = intervalNanos m' d' u')
   | .arr as, .arr bs | .struct as, .struct bs => Datum.sameGroups as bs
   | a, b => decide (a = b)
 /-- 意味: 2 つの値が、`GROUP BY` で同じ組に入ること。NULL どうしは同じ組である。 -/

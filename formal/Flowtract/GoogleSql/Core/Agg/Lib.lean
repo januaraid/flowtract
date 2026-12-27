@@ -22,7 +22,6 @@ inductive AggLib where
   | join (bytes : Bool)
   | openSum
   | openAvg
-  | openAvgInterval
   | stat (s : Stat)
   | pairStat (s : PairStat)
   | approxCount
@@ -42,7 +41,6 @@ def AggLib.entry : AggLib → AggEntry
   | .join b => joinEntry b
   | .openSum => sumFloat.entry
   | .openAvg => avgFloat.entry
-  | .openAvgInterval => avgInterval.entry
   | .stat s => (statAgg s).entry
   | .pairStat s => (pairAgg s).entry
   | .approxCount => Core.approxCount.entry
@@ -61,7 +59,6 @@ theorem AggLib.ok : ∀ f : AggLib, f.entry.Ok
   | .join b => joinEntry_ok b
   | .openSum => sumFloat_ok.entry
   | .openAvg => avgFloat_ok.entry
-  | .openAvgInterval => avgInterval_ok.entry
   | .stat s => (statAgg_ok s).entry
   | .pairStat s => (pairAgg_ok s).entry
   | .approxCount => approxCount_ok.entry
@@ -80,7 +77,6 @@ def AggLib.code : AggLib → List Nat × List SqlType
   | .join b => ([5, b.toNat], [])
   | .openSum => ([6], [])
   | .openAvg => ([7], [])
-  | .openAvgInterval => ([8], [])
   | .stat s => ([9, s.ctorIdx], [])
   | .pairStat s => ([10, s.ctorIdx], [])
   | .approxCount => ([11], [])

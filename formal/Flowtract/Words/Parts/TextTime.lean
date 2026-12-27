@@ -216,8 +216,8 @@ reading_phrase tmIsDate (p : TimePart) : "{p}が一日以上の単位かどう�
   note "DAYOFWEEK と DAYOFYEAR は、単位ではなく取り出す部分なので、含まない。" := p.isDate
 reading_phrase tmOfInterval (p : TimePart) : "{p}が INTERVAL から取り出せる部分かどうか"
   note "年、月、日と、時からマイクロ秒までの部分。" := p.ofInterval
-reading_phrase tmIntervalField (p : TimePart) (m d u : Int) : "月数{m}、日数{d}、マイクロ秒数{u}からなる INTERVAL の、{p}に当たる部分"
-  note "月数は年と月に、マイクロ秒数は時とそれより短い部分に分ける。ミリ秒とマイクロ秒は、1 秒に満たない部分の全体を、それぞれの単位で数えたもの。どの部分も、元の数の符号を持つ。INTERVAL から取り出せない単位では、日数になる。" := intervalField p m d u
+reading_phrase tmIntervalField (p : TimePart) (m d u : Int) : "月数{m}、日数{d}、ナノ秒数{u}からなる INTERVAL の、{p}に当たる部分"
+  note "月数は年と月に、ナノ秒数は時とそれより短い部分に分ける。ミリ秒とマイクロ秒は、1 秒に満たない部分の全体を、それぞれの単位で数えたもので、割り切れないところは切り捨てる。どの部分も、元の数の符号を持つ。INTERVAL から取り出せない単位では、日数になる。" := intervalField p m d u
 reading_phrase tmIsClock (h m s : Int) : "{h}時{m}分{s}秒は、時刻として受け付ける範囲にある"
   note "0 時から 23 時、0 分から 59 分、0 秒から 60 秒（60 はうるう秒）。" := isClock h m s
 reading_phrase tmClockMicros (h m s : Int) : "0 時から{h}時{m}分{s}秒までのマイクロ秒数" := clockMicros h m s

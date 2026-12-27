@@ -320,7 +320,8 @@ def readTimestamp (cs : List Char) : TextRead :=
 
 /-! ## Intervals and ranges -/
 
-/-- 意味: 文字列を INTERVAL として読むこと。`年-月 日 時:分:秒` の形（月は 12 未満、分と秒は 60 未満）だけを定め、省いた形や ISO 8601 の形など、
+/-- 意味: 文字列を INTERVAL として読むこと。`年-月 日 時:分:秒` の形（月は 12 未満、分と秒は 60 未満、秒の小数点の後は
+9 桁まで）だけを定め、省いた形や ISO 8601 の形など、
 ほかの文字列は決まっていないものとする。 -/
 def readInterval (cs : List Char) : TextRead :=
   match splitChars ' ' cs with
@@ -331,14 +332,14 @@ def readInterval (cs : List Char) : TextRead :=
     let hms := match splitChars ':' clock with
       | [h, m, s] => match splitChars '.' s with
         | [s] => some (h, m, s, 0)
-        | [s, f] => (natIn? 1 6 f).map fun n => (h, m, s, n * 10 ^ (6 - f.length))
+        | [s, f] => (natIn? 1 9 f).map fun n => (h, m, s, n * 10 ^ (9 - f.length))
         | _ => none
       | _ => none
     match splitChars '-' ym, hms with
     | [y, m], some (h, mi, s, f) => match natIn? 1 5 y, natIn? 1 2 m, natIn? 1 7 d, natIn? 1 8 h, natIn? 1 2 mi, natIn? 1 2 s with
       | some y, some m, some d, some h, some mi, some s =>
         let v := Datum.interval (applySign negMonths (y * 12 + m)) (applySign negDays d)
-          (applySign negClock (((h * 60 + mi) * 60 + s) * 1000000 + f))
+          (applySign negClock (((h * 60 + mi) * 60 + s) * 1000000000 + f))
         if m < 12 ∧ mi < 60 ∧ s < 60 ∧ v.HasType .interval then .value v else .unsettled
       | _, _, _, _, _, _ => .unsettled
     | _, _ => .unsettled
@@ -433,8 +434,11 @@ example : ["2020-01-01 UTC", "2020-01-01 Asia/Tokyo", "2020-01-01 00:00 UTC", "2
 example : ["2020-01-01 UTC", "2020-01-01 +09", "2020-01-01 00:00:00+0900", "2020-01-01 00:00:00 UTC", "2020-01-01 "].all
     (fun s => shows (readDatetime s.toList) none && (dateOf? s.toList).isNone) ∧
     opens (readRange .timestamp "[2020-01-01 UTC, 2020-01-02 UTC)".toList) := by decide +kernel
-example : shows (readInterval "1-2 3 10:20:30.456".toList) (some (.interval 14 3 37230456000)) ∧
-    shows (readInterval "-1-0 -3 -4:5:6".toList) (some (.interval (-12) (-3) (-14706000000))) ∧ opens (readInterval "P1Y".toList) := by decide +kernel
+example : shows (readInterval "1-2 3 10:20:30.456".toList) (some (.interval 14 3 37230456000000)) ∧
+    shows (readInterval "-1-0 -3 -4:5:6".toList) (some (.interval (-12) (-3) (-14706000000000))) ∧ opens (readInterval "P1Y".toList) := by decide +kernel
+example : shows (readInterval "0-0 0 -0:0:0.0000009".toList) (some (.interval 0 0 (-900))) ∧
+    shows (readInterval "0-0 0 87840000:0:0".toList) (some (.interval 0 0 316224000000000000000)) ∧
+    opens (readInterval "0-0 0 87840000:0:0.000000001".toList) ∧ opens (readInterval "0-0 0 0:0:0.1234567890".toList) := by decide +kernel
 example : shows (readRange .date "[2020-01-01, 2020-01-02)".toList) (some (.range (some 18262) (some 18263))) ∧
     shows (readRange .date "[2020-01-01, NULL)".toList) (some (.range (some 18262) none)) ∧
     shows (readRange .date "[2020-01-02, 2020-01-01)".toList) none := by decide +kernel
