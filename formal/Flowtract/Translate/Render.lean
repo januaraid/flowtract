@@ -320,13 +320,13 @@ def contractAsk (callee index constant : String) : Ask :=
 
 /-- 意味: 行ごとの表関数の契約について、加えて確認すること。結果にほかの列が無いこと、列の順序、入力の列の写し、1 行あたりの行数。 -/
 def rowwiseAsk (p : Option GoogleSql.Core.Placement) : Ask :=
-  { en := "This processing is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns that the contract lists, with these names, and no other column, " ++
+  { en := "This processing is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns that the contract lists, with exactly these names, upper and lower case included, and no other column, " ++
       (match p with
         | some .before => "the new ones before the columns of the table"
         | some .after => "the new ones after the columns of the table"
         | none => "in an order that the contract leaves open (Flowtract accepts only statements that read these columns by their names)") ++
       ". It gives as many rows for one row of the table as the contract states."
-    ja := "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約が挙げた名前の新しい列とからなり、ほかの列は無い。" ++
+    ja := "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約が挙げた新しい列とからなり、新しい列の名前は、大文字と小文字の別も含めて、挙げたとおりである。ほかの列は無い。" ++
       (match p with
         | some .before => "新しい列は、表の列の前に来る。"
         | some .after => "新しい列は、表の列の後に来る。"
@@ -337,8 +337,8 @@ def rowwiseAsk (p : Option GoogleSql.Core.Placement) : Ask :=
 
 /-- 意味: 表全体を渡す表関数と、表を受け取らない表関数の契約について、加えて確認すること。結果の列の名前と順序。`SELECT *` は、宣言した列をその順序で読むものとして変換する。 -/
 def resultColumnsAsk : Ask :=
-  { en := "Its result has exactly the columns that the contract lists, with these names and in this order. A SELECT * reads them so."
-    ja := "その結果の列は、契約が挙げた列とちょうど同じで、名前も順序も挙げたとおりである。SELECT * は、列をそのように読む。" }
+  { en := "Its result has exactly the columns that the contract lists, with exactly these names, upper and lower case included, and in this order. A SELECT * reads them so."
+    ja := "その結果の列は、契約が挙げた列とちょうど同じで、名前（大文字と小文字の別も含む）も順序も挙げたとおりである。SELECT * は、列をそのように読む。" }
 
 /-- 意味: 結果に STRING がある契約について、加えて確認すること。結果の文字列に照合順序が無いこと。 -/
 def collationAsk : Ask :=

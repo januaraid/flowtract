@@ -378,13 +378,15 @@ reading_phrase nwTypesAsk (ts : String) : "関数の宣言した型か、呼び�
 reading_phrase nwRowwiseAsk (p : Option GoogleSql.Core.Placement) : "行ごとの表関数の結果の列が、入力の列と契約の新しい列だけであることの確認（置き場所：{p}）" := Translate.rowwiseAsk p
 reading_phrase nwConstantsAsk (cs : String) : "定数の引数{cs}について、契約が値を見ないことの確認" := Translate.constantsAsk cs
 reading_phrase nwConstantTexts (c : Translate.ContractDecl) : "{c}の定数の引数の名前と型" := c.constantTexts
-reading_phrase nwMayConvert (t u : Option GoogleSql.Core.SqlType) : "型{t}と型{u}が違い、間で変換がありうるかどうか" := Tree.mayConvert t u
+reading_phrase nwMayConvert (b : Bool) (t u : Option GoogleSql.Core.SqlType) : "型{t}と型{u}が違い、間で変換がありうるかどうか（渡す値が型の書かれていない NULL でありうるか：{b}）" := Tree.mayConvert b t u
+reading_phrase nwNamespaceNote : "名前空間と同じ名前のデータセットの書き方の説明" := Translate.namespaceNote
+reading_phrase nwGivesNull (v : Proto.Val) : "引数{v}が、定数の NULL か、その型を変えたものかどうか" := Tree.givesNull v
 reading_phrase nwPassedAsWritten (a : Proto.Msg) : "引数{a}が、書かれたままの型で渡されると分かるかどうか" := Tree.passedAsWritten a
 reading_phrase nwConvertedAt (p : Tree.Spellings) (c : Proto.Msg) : "呼び出し{c}の、{p}で契約によって型の違う位置の引数のうち、変換したかもしれないものの位置" := Tree.convertedAt p c
 reading_phrase nwConvertedReasons (p : Tree.Spellings) (m : Proto.Msg) : "{p}のもとで、{m}を、変換したかもしれない引数のために断る理由" := Tree.convertedReasons p m
 reading_phrase nwInExpression (f : Form) : "{f}が、式の中で呼ぶ形かどうか" := f.inExpression
 reading_phrase nwSameParameter (a b : GoogleSql.Core.Contract) (i j : Nat) : "{a}の位置{i}の引数と{b}の位置{j}の引数が、1 つの引数かどうか" := Tree.sameParameter a b i j
-reading_phrase nwSeveralTypes (es : List Tree.Extern) (n : String) (i : Nat) : "{es}の、関数{n}の契約が、位置{i}の引数に、間で変換がありうる別々の型を書いているかどうか" := Tree.severalTypes es n i
+reading_phrase nwSeveralTypes (es : List Tree.Extern) (n : String) (i : Nat) (b : Bool) : "{es}の、関数{n}の契約が、位置{i}の引数に、間で変換がありうる別々の型を書いているかどうか（渡す値が型の書かれていない NULL でありうるか：{b}）" := Tree.severalTypes es n i b
 reading_noun nwOnceAsk : "同じ結果を約束しない契約の、1 つの行の値の扱い" := Translate.onceAsk
 reading_phrase nwColumnNames (c : Translate.ContractDecl) (is : List Nat) : "{c}の、位置{is}の列の名前" := c.columnNames is
 reading_phrase nwDrawsAnew (n : String) : "組み込み関数{n}が、計算のたびに新しい値を作るかどうか" := Tree.drawsAnew n
