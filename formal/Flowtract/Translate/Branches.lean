@@ -1,55 +1,21 @@
 import Flowtract.GoogleSql.Core.GroupKey
-import Flowtract.GoogleSql.Tree.Script.Checked
+import Flowtract.Translate.BranchCheck
 import Flowtract.Translate.Followed
 import Flowtract.Translate.Variables
 
 /-!
 # Flowtract.Translate.Branches — the statements written for the branches of a script, in the scripts that were read
 
-`Tree.jobs_permit` says that a list of statements permits what the script with its branches permits, where a check of the list succeeds. Here the list is the one the
-translation was made from: `Desk.readJobs` reads the statements of a script once more, with the element of the list each belongs to, and `Written.readJobs` says that these are the
-statements `Written` speaks about. `Desk.follows` is the check of them. `Jobs.branches` puts this together with `Jobs.nodes`: the nodes made of a script permit what the
-script permits with its branches as they are written. `step_branches` takes the check to every script of a delivered translation.
-
-The check is no part of the translation: a script for which it fails is translated as before, and nothing here speaks about its branches.
+`Tree.jobs_permit` says that a list of statements permits what the script with its branches permits, where a check of the list succeeds (`followed`, `Translate.BranchCheck`). Here the
+list is the one the translation was made from: `Written.readJobs` says that the statements `Desk.readJobs` reads are those `Written` speaks about. `Jobs.branches` puts this together with
+`Jobs.nodes`: the nodes made of a script permit what the script permits with its branches as they are written. `step_branches` takes the check to every script of a delivered translation: it
+succeeded, or the premises of the node say that it did not.
 -/
 
 namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Tree (Scope Original ReadStmt ReadJob Stand Part VarTypes Meaning Target Control.Op Tables State Helpers entries stmtsOf typesOf)
 open Flowtract.GoogleSql.Tree.Control (Flow World)
-
-/-! ## Reading once more -/
-
-/-- 意味: ジョブの文 `its` を順に、変数と関数の呼び出しを残したまま読んだもの。文ごとの並びと、最後の文の後に見えるもの。答えが無いか、読めなければ「なし」。 -/
-def Desk.entries (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → Option (List (List ReadStmt) × Scope)
-  | _, s, [] => some ([], s)
-  | k, s, it :: its =>
-    match t.statement j k s it with
-    | .error _ => none
-    | .ok r => match answerOf t.ds t.responses t.node r with
-      | .ok (some (m, _)) => match t.reads s it m, (widened s it).original t.env s (t.view it m) with
-        | .ok (_, s'), .ok (os, ds) => match (widened s it).behind s os with
-          | .ok gs => (t.entries j (k + 1) s' its).map fun y => (gs.map (⟨(s.hiding it.hides).types, ds, ·⟩) :: y.1, y.2)
-          | .error _ => none
-        | _, _ => none
-      | _ => none
-
-/-- 意味: スクリプトを順に読み、ジョブごとに、分岐の無い並びと、その要素ごとの、読んだ文を返す。読めなければ「なし」。 -/
-def Desk.readJobs (t : Desk) : Nat → Scope → List String → Option (List (ReadJob Part))
-  | _, _, [] => some []
-  | j, s, text :: texts =>
-    match t.parse j text with
-    | .error _ => none
-    | .ok r => match answerOf t.ds t.responses t.node r with
-      | .ok (some (m, _)) => match GoogleSql.Tree.Script.grouped t.served (t.joined j) text m with
-        | .error _ => none
-        | .ok (ops, gs) =>
-          let its := gs.map List.flatten
-          match t.entries j 0 s its.flatten with
-          | none => none
-          | some (es, s') => (t.readJobs (j + 1) s'.nextJob texts).map fun js => (ops, (GoogleSql.Tree.chunks (its.map (·.length)) es).map List.flatten) :: js
-      | _ => none
 
 theorem Desk.entries_length {t : Desk} {j : Nat} : ∀ {its : List GoogleSql.Tree.Script.Item} {k : Nat} {s : Scope} {y}, t.entries j k s its = some y → y.1.length = its.length
   | [], _, _, _, h => by cases h; rfl
@@ -122,11 +88,6 @@ theorem Written.readJobs {t : Desk} {j : Nat} {s : Scope} {texts : List String} 
 
 /-! ## The names of the variables -/
 
-/-- 意味: 文字の並び `l` の中に、並び `x` が続けて現れること。 -/
-def holdsChars (x : List Char) : List Char → Bool
-  | [] => x.isPrefixOf []
-  | c :: l => x.isPrefixOf (c :: l) || holdsChars x l
-
 theorem holdsChars_app (x : List Char) (b : List Char) : ∀ a : List Char, holdsChars x (a ++ (x ++ b)) = true
   | [] => by
     have h : x.isPrefixOf (x ++ b) = true := List.isPrefixOf_iff_prefix.2 (List.prefix_append x b)
@@ -136,18 +97,6 @@ theorem holdsChars_app (x : List Char) (b : List Char) : ∀ a : List Char, hold
     | nil => exact h
     | cons c l => rw [holdsChars, h]; rfl
   | c :: a => by rw [List.cons_append, holdsChars, holdsChars_app x b a, Bool.or_true]
-
-/-- 意味: 条件の変数の名前に入っている文字の並び。 -/
-def flagMark : List Char := ":flowtract_if_".toList
-
-/-- 意味: テーブルの名前 `n` が、条件の変数の名前の形であること。どのジョブの変数でもよい。 -/
-def isFlag (n : String) : Bool := n.toList.head? == some '@' && holdsChars flagMark n.toList
-
-/-- 意味: ジョブ `j` の、並びのために加えた変数の名前。`declared` は、条件の下で宣言する変数。 -/
-def addedNames (declared : List String) (j : Nat) : GoogleSql.Tree.Added.Names where
-  name i := "@" ++ toString j ++ ":" ++ GoogleSql.Tree.variableKey (GoogleSql.Tree.openName i)
-  flag := isFlag
-  declared := declared
 
 theorem addedNames_chars (declared : List String) (j i : Nat) :
     ((addedNames declared j).name i).toList = '@' :: ((toString j).toList ++ (flagMark ++ Nat.toDigits 10 i)) := by
@@ -174,53 +123,38 @@ theorem addedNames_fine (declared : List String) (j : Nat) : (addedNames declare
     have h := List.append_cancel_left (List.append_cancel_left (List.cons.inj h).2)
     rw [← Nat.ofDigitChars_ten_toDigits (n := a), h, Nat.ofDigitChars_ten_toDigits]
 
-/-! ## The check of a script -/
-
-/-- 意味: 条件の下で宣言する変数。条件の付いた部分のために書いた、条件の無い SET が書く変数である。 -/
-def blanked (js : List (ReadJob Part)) : List String :=
-  js.flatMap fun x => (x.1.zip x.2).flatMap fun y => match y.1 with
-    | .run (some _) _ => y.2.flatMap fun e => match e.stmt with
-      | .set a => a.tables
-      | _ => []
-    | _ => []
-
-/-- 意味: 行を変える文の対象のテーブル。 -/
-def changedTables (js : List (ReadJob Part)) : List Target :=
-  ((stmtsOf js).filterMap fun e => match e.stmt with
-    | .other (.dml t _) | .other (.gated _ (.dml t _)) => some t
-    | _ => none).eraseDups
-
-/-- 意味: スクリプトの前に在って、行が列の型に合うことを、仮定として使うテーブル。スクリプトが行を変えるもののうち、`before` に見えるものである。 -/
-def startTables (before : Scope) (js : List (ReadJob Part)) : List Target := (changedTables js).filter fun t => (before.table? t.name).isSome
-
-/-- 意味: 並びのために加えた変数の名前であること。条件の変数か、条件の下で宣言する変数である。 -/
-def addedIn (js : List (ReadJob Part)) (n : String) : Bool := isFlag n || (blanked js).contains n
-
-/-- 意味: 読んだスクリプト `js` に分岐が無いか、分岐のために書いた文の並びが、検査を通ること。 -/
-def followed (before : Scope) (js : List (ReadJob Part)) : Bool :=
-  (js.all fun x => GoogleSql.Tree.straight x.1 x.2) ||
-    GoogleSql.Tree.checkJobs (addedNames (blanked js)) (changedTables js) 0 { tables := startTables before js } js
-
 /-- **What the branches of a script permit, the statements written for them permit.**
 
-意味: ジョブの並び `texts` のそれぞれが、解析器の答えから、分岐のあるスクリプト `ps` に読んであり、その文を、文ごとの、変数を残したままの読み `js` に切ってあること。`js` の検査が
-通るなら、文がどの意味 `Ms` を持っても、`ps` に許される結果は、`js` の文を順に実行する並びにも許されること（`JobsPermit`）。 -/
-def BranchesKept (t : Desk) (before : Scope) (texts : List String) : Prop :=
+意味: ジョブの並び `texts` のそれぞれが、解析器の答えから、分岐のあるスクリプト `ps` に読んであり、その文を、文ごとの、変数を残したままの読み `js` に切ってあること。`js` は検査を通るか、
+そうでなければ、渡された変換 `d` の、外部で確認する前提に、このノードについての `branchesNote` があること。通るなら、文がどの意味 `Ms` を持っても、`ps` の文と条件を、そのために `js` に読んだものに置き換えたスクリプト（`JobsRead`）に許される結果は、`js` の文を順に実行する並びにも許されること（`JobsPermit`）。 -/
+def BranchesKept (d : Delivered) (t : Desk) (before : Scope) (texts : List String) : Prop :=
   ∃ js ps, t.readJobs 0 before texts = some js ∧ FromTexts t 0 texts ps js ∧ Written t 0 before texts ((stmtsOf js).map fun e => (e.vars, e.stmt)) ∧
+    (followed before js = true ∨ (t.node, branchesNote) ∈ d.statementPremises) ∧
     (followed before js = true → ∀ (M0 : Meaning) (Ms : List Meaning), Ms.length = (stmtsOf js).length → (∀ M ∈ Ms, GoogleSql.Tree.Truths M) →
-      ∃ rs, GoogleSql.Core.Each (Flow.Fills M0) ps rs ∧ GoogleSql.Tree.JobsPermit (addedIn js) (startTables before js) rs (entries Ms (stmtsOf js)))
+      ∃ rs, GoogleSql.Tree.JobsRead M0 Ms ps js rs ∧ GoogleSql.Tree.JobsPermit (addedIn js) (startTables before js) rs (entries Ms (stmtsOf js)))
 
+/-- 意味: `followed` が真なら、分岐のあるスクリプトに許される結果は、読んだ文の並びにも許される。 -/
 theorem followed_permit {before : Scope} {js : List (ReadJob Part)} {ps : List (Flow Part)} (h : followed before js = true)
     (hp : GoogleSql.Core.Each (fun p x => ∃ n, p.flat none 0 = .ok (x.1, n)) ps js) (M0 : Meaning) {Ms : List Meaning} (hl : Ms.length = (stmtsOf js).length)
     (hT : ∀ M ∈ Ms, GoogleSql.Tree.Truths M) :
-    ∃ rs, GoogleSql.Core.Each (Flow.Fills M0) ps rs ∧ GoogleSql.Tree.JobsPermit (addedIn js) (startTables before js) rs (entries Ms (stmtsOf js)) :=
+    ∃ rs, GoogleSql.Tree.JobsRead M0 Ms ps js rs ∧ GoogleSql.Tree.JobsPermit (addedIn js) (startTables before js) rs (entries Ms (stmtsOf js)) :=
   GoogleSql.Tree.jobs_permit (names := addedNames (blanked js)) (addedNames_fine _) (fun _ => rfl) M0 (by simpa [followed] using h) hp hl hT
 
-theorem Written.branches {t : Desk} {before : Scope} {texts : List String} {ws : List (VarTypes × Original)} (h : Written t 0 before texts ws) : BranchesKept t before texts := by
+theorem Written.branches {d : Delivered} {t : Desk} {before : Scope} {texts : List String} {ws : List (VarTypes × Original)} (h : Written t 0 before texts ws)
+    (hn : branchesNote ∈ t.unlike before texts → (t.node, branchesNote) ∈ d.statementPremises) : BranchesKept d t before texts := by
   obtain ⟨js, ps, a1, a2, rfl⟩ := h.readJobs
-  refine ⟨js, ps, a1, a2, h, ?_⟩
+  refine ⟨js, ps, a1, a2, h, (Desk.unlike_none a1).imp_right hn, ?_⟩
   intro hf M0 Ms hl hT
   exact followed_permit hf a2.flat M0 hl hT
+
+/-- Every script that was read is written in the sense of `Written`. -/
+theorem Jobs.written {t : Desk} {before : Scope} {texts : List String} {commands s} (hj : Jobs t 0 before texts commands s) : ∃ ws, Written t 0 before texts ws := by
+  let E : GoogleSql.Core.RunWorld := ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
+  let M := GoogleSql.Tree.meaning { tables := fun _ => none } (E.at "") ""
+  have hM : Helpers M := GoogleSql.Tree.helpers_meaning fun _ he => absurd he List.not_mem_nil
+  obtain ⟨ws, h1, -, -⟩ := hj.original (ms := commands.map fun _ => M) (by simp) fun x hx => by
+    obtain ⟨_, -, rfl⟩ := List.mem_map.1 hx; exact hM
+  exact ⟨_, h1⟩
 
 theorem entries_of : ∀ {es : List ReadStmt} {ws : List (Meaning × VarTypes × Original)}, es.map (fun e => (e.vars, e.stmt)) = ws.map (·.2) → entries (ws.map (·.1)) es = ws
   | [], [], _ => rfl
@@ -231,7 +165,8 @@ theorem entries_of : ∀ {es : List ReadStmt} {ws : List (Meaning × VarTypes ×
     show ReadStmt.entry M e :: entries (ws.map (·.1)) es = _
     rw [entries_of h]; rfl
 
-/-- **The nodes made of a script permit what the script permits with its branches.**
+/-- **The nodes made of a script permit what the script permits with its branches**, where the nodes permit no error (`safe`; the proof of normal execution shows it) and the script comes
+to no statement without any result (`free`). A run along the branches can still fail with an error that only the statement as it is written permits (`Original.Idle`).
 
 題名: 分岐のために書いた文が検査を通るスクリプトでは、そこから作ったノードがエラーを許さなければ、書かれたとおりの分岐をたどって成功した後の対象のテーブルを、ノードも許し、分岐をたどって失敗することは、
 元の文でだけ起きる失敗を除いて、無い
@@ -252,7 +187,10 @@ theorem entries_of : ∀ {es : List ReadStmt} {ws : List (Meaning × VarTypes ×
 * `target` — 対象のテーブル
 * `final` — 対象の最後の版の名前
 * `ns` — 直したノード
-* `names` — 文ごとの、式を計算するノードの名前 -/
+* `names` — 文ごとの、式を計算するノードの名前
+* `ps` — ジョブごとの、書かれたスクリプト
+* `ms` — 読んだ文ごとの、関数の意味。どれもノードのもので、どの文がどのノードのものを持つかは述べない
+* `rs` — `ps` の文と条件を、そのために読んだものに置き換えたスクリプト -/
 theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List GoogleSql.Tree.Command} {s' : Scope} (h : Jobs t 0 s texts cs s') (hs : s.vars = [])
     {js : List (ReadJob Part)} (hj : t.readJobs 0 s texts = some js) (hf : followed s js = true)
     {M : String → Meaning} (hP : ∀ n, Helpers (M n)) (hT : ∀ n, GoogleSql.Tree.Truths (M n)) (M0 : Meaning) {T : Tables} {its : List (String × GoogleSql.Tree.Item)}
@@ -262,7 +200,7 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
     (free : ¬ GoogleSql.Tree.Script.Stuck (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] (GoogleSql.Tree.withMeaning M names cs))
     (own : ∀ M n r, addedIn js n = true → ¬ GoogleSql.Tree.before T its start M n r)
     (fits : ∀ x ∈ startTables s js, x.Ready (start.has.lookup ·) (GoogleSql.Tree.before T its start) []) :
-    ∃ ps rs, FromTexts t 0 texts ps js ∧ GoogleSql.Core.Each (Flow.Fills M0) ps rs ∧
+    ∃ ps rs, ∃ ms : List Meaning, FromTexts t 0 texts ps js ∧ (ms.length = (stmtsOf js).length ∧ ∀ N ∈ ms, ∃ n ∈ names, N = M n) ∧ GoogleSql.Tree.JobsRead M0 ms ps js rs ∧
       ∀ W : World (GoogleSql.Tree.Reading Part) State, (GoogleSql.Tree.readings Part).Does (start.has.lookup ·) (GoogleSql.Tree.before T its start) W →
         (∀ st rows, GoogleSql.Tree.endsAll W rs [] (.on st) → st.lookup target = some (some rows) →
           ∃ its', GoogleSql.Tree.Nodes.Ev T M its ns (.ok its') ∧ its'.lookup final = some (.table rows)) ∧
@@ -275,7 +213,8 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
     obtain ⟨n, -, h5⟩ := h2 x hx
     rw [h5]; exact hT n
   rw [entries_of a3] at b2
-  refine ⟨ps, rs, a2, b1, fun W hW => ?_⟩
+  refine ⟨ps, rs, ws.map (·.1), a2, ⟨by simpa using (congrArg List.length a3).symm, fun N hN => ?_⟩, b1, fun W hW => ?_⟩
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hN; exact h2 x hx
   obtain ⟨c1, c2⟩ := b2 _ _ W [] hW own (fun _ _ => rfl) fits
   refine ⟨fun st rows hst ht => ?_, fun st hst => ?_⟩
   · obtain ⟨st', d1, d2⟩ := c1 st hst
@@ -288,12 +227,15 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
     obtain ⟨M', τ, w, -, d2⟩ := h4 st' e d1
     exact ⟨M', τ, w, st', e, d2⟩
 
-/-- 題名: 渡された変換のどのスクリプトでも、分岐は、解析器の答えから読んだものであり、分岐のために書いた文の並びが検査を通るなら、分岐のあるスクリプトに許される結果は、その並びにも許される
+/-- 題名: 渡された変換のどのスクリプトでも、分岐のために書いた文の並びは検査を通るか、通らないことがノードの前提に載っている。通るなら、分岐のあるスクリプトに許される結果は、その並びにも許される
 
-検査（`followed`）は、条件の値を入れる文、条件の付いた文、条件の下で宣言する変数に NULL を入れる文、ASSERT のそれぞれが、並びの中のその場所で、要る形をしていることを、文ごとに確かめる。
-分岐の無いスクリプトには、確かめるものが無い。スクリプトの部分のそれぞれには、その部分のために読んだ文の並びを当てる（`Flow.Fills`）。
+分岐は、解析器の答えから読んだものである。検査（`followed`）は、条件の値を入れる文、条件の付いた文、条件の下で宣言する変数に NULL を入れる文、ASSERT のそれぞれが、並びの中のその場所で、要る形をしていることを、文ごとに確かめる。
+分岐の無いスクリプトには、確かめるものが無い。比べるスクリプトの、文と条件のそれぞれは、その部分のために読んだ文から決まる（`Tree.JobsRead`、`Tree.jobsRead_unique`）。分岐の中の文は、読んだ文から、並びのために付けた条件を
+除いたもの、条件は、そのために読んだ文の中の条件の式である。
 
-述べていないこと: 検査が通ること。通らないスクリプトも、変換は渡す。部分のために読んだ文の並びが、書かれた文のすることを表していること（トランザクションの取り消し、手続きの呼び出し、
+検査は、変換のたびに計算する。通らないスクリプトも断らず、外部で確認する前提（`branchesNote`）を挙げる。
+
+述べていないこと: 検査を通るスクリプトに、前提が載らないこと。部分のために読んだ文の並びが、書かれた文のすることを表していること（トランザクションの取り消し、手続きの呼び出し、
 EXECUTE IMMEDIATE を書き直した文も、ここでは読んだ文である）。スクリプトの前に、加えた変数の名前のテーブルが無いことと、スクリプトが条件の下で行を変えるテーブルの行が、列の型に合うことは、
 結論の側の仮定である（`JobsPermit`）。
 
@@ -303,13 +245,7 @@ EXECUTE IMMEDIATE を書き直した文も、ここでは読んだ文である�
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
 theorem step_branches {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d (OfScripts i d BranchesKept) :=
-  step_every_script (fun t before texts commands s hj _ => by
-    let E : GoogleSql.Core.RunWorld := ⟨fun _ => .sample, .plain, fun _ _ _ => .error .external, fun _ => .plain⟩
-    let M := GoogleSql.Tree.meaning { tables := fun _ => none } (E.at "") ""
-    have hM : Helpers M := GoogleSql.Tree.helpers_meaning fun _ he => absurd he List.not_mem_nil
-    obtain ⟨ws, h1, -, -⟩ := hj.original (ms := commands.map fun _ => M) (by simp) fun x hx => by
-      obtain ⟨_, -, rfl⟩ := List.mem_map.1 hx; exact hM
-    exact h1.branches) h
+    EveryNode sha i d (OfScripts i d (BranchesKept d)) :=
+  step_every_branched (fun _ _ _ _ _ hj _ hn => (let ⟨_, h1⟩ := hj.written; h1.branches hn)) h
 
 end Flowtract.Translate

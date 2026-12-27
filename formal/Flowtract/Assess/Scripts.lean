@@ -145,6 +145,88 @@ theorem reads_more (h : Desks desk desk' rs') : ∀ {ws : List Script} {read}, w
     obtain ⟨y, rfl⟩ := hz a List.mem_cons_self
     exact bind_ok_iff.2 ⟨_, read_more h1 h, bind_ok_iff.2 ⟨_, reads_more h h2 fun z hm => hz z (List.mem_cons_of_mem _ hm), rfl⟩⟩
 
+/-! ## The check of the branches -/
+
+theorem entries_more {t : Desk} (h : More t.responses rs') {j : Nat} : ∀ {its : List GoogleSql.Tree.Script.Item} {k : Nat} {s : Scope} {y},
+    t.entries j k s its = some y → Desk.entries { t with responses := rs' } j k s its = some y
+  | [], _, _, _, he => he
+  | it :: its, k, s, y, he => by
+    have hs : Desk.statement { t with responses := rs' } j k s it = t.statement j k s it := rfl
+    have hr : ∀ m, Desk.reads { t with responses := rs' } s it m = t.reads s it m := fun _ => rfl
+    have hv : ∀ m, Desk.view { t with responses := rs' } it m = t.view it m := fun _ => rfl
+    unfold Desk.entries at he ⊢
+    rw [hs]
+    split at he
+    · cases he
+    · rename_i r _
+      dsimp only
+      split at he
+      · rename_i m b hm
+        rw [answerOf_more h hm]
+        dsimp only
+        rw [hr, hv]
+        split at he
+        · split at he
+          · obtain ⟨y', h1, rfl⟩ := Option.map_eq_some_iff.1 he
+            rw [entries_more h h1]; rfl
+          · cases he
+        · cases he
+      · cases he
+
+theorem readJobs_more {t : Desk} (h : More t.responses rs') : ∀ {texts : List String} {j : Nat} {s : Scope} {js},
+    t.readJobs j s texts = some js → Desk.readJobs { t with responses := rs' } j s texts = some js
+  | [], _, _, _, he => he
+  | text :: texts, j, s, js, he => by
+    have hp : Desk.parse { t with responses := rs' } j text = t.parse j text := rfl
+    have hg : Desk.served { t with responses := rs' } = t.served := rfl
+    have hd : Desk.joined { t with responses := rs' } j = t.joined j := rfl
+    unfold Desk.readJobs at he ⊢
+    rw [hp]
+    split at he
+    · cases he
+    · dsimp only
+      split at he
+      · rename_i m b hm
+        rw [answerOf_more h hm]
+        dsimp only
+        rw [hg, hd]
+        split at he
+        · cases he
+        · dsimp only at he ⊢
+          split at he
+          · cases he
+          · rename_i h1
+            obtain ⟨js', h2, rfl⟩ := Option.map_eq_some_iff.1 he
+            rw [entries_more h h1]
+            dsimp only
+            rw [readJobs_more h h2]; rfl
+      · cases he
+
+/-- What a run says of the branches of a script that was read does not change with more answers. -/
+theorem unlike_more {w : Script} {z} (he : w.read desk sha = .ok (.inr z)) (h : Desks desk desk' rs') : w.unlike desk = w.unlike desk' := by
+  obtain ⟨_, _, _⟩ := z
+  obtain ⟨_, hj⟩ := Script.read_jobs he
+  obtain ⟨_, hw⟩ := hj.written
+  obtain ⟨_, _, h1, -⟩ := hw.readJobs
+  have h2 : (desk' w.path).readJobs 0 w.before w.texts = some _ := h.same w.path ▸ readJobs_more (h.more _) h1
+  exact (Desk.unlike_of h1).trans (Desk.unlike_of h2).symm
+
+theorem unlikes_more (h : Desks desk desk' rs') {ws : List Script} : ∀ {read}, ws.mapM (·.read desk sha) = .ok read →
+    (∀ z ∈ read, ∃ y, z = .inr y) → ws.flatMap (·.unlike desk) = ws.flatMap (·.unlike desk') := by
+  induction ws with
+  | nil => exact fun _ _ => List.flatMap_nil.trans List.flatMap_nil.symm
+  | cons w ws ih =>
+    intro read he hz
+    rw [List.mapM_cons] at he
+    obtain ⟨a, h1, he⟩ := bind_ok he
+    obtain ⟨l, h2, he⟩ := bind_ok he
+    have e : a :: l = read := Except.ok.inj he
+    obtain ⟨y, hy⟩ := hz a (e ▸ List.mem_cons_self)
+    have h3 := ih h2 fun z hm => hz z (e ▸ List.mem_cons_of_mem _ hm)
+    have h4 := unlike_more (hy ▸ h1) h
+    simp only [List.flatMap_cons]
+    exact congr (congrArg _ h4) h3
+
 /-! ## The conversion of the statements -/
 
 theorem convertedAll_within {node : String} : ∀ (ns : List Node) {D D' : Decls}, D.Within D' → Keeps (convertedAll node D ns) (convertedAll node D' ns)
@@ -211,6 +293,14 @@ theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {
 
 /-! ## The step -/
 
+theorem first_read {w : Script} {ws : List Script} {a l} (h : (w :: ws).mapM (·.read desk sha) = .ok (a :: l)) : w.read desk sha = .ok a := by
+  rw [List.mapM_cons] at h
+  obtain ⟨_, h1, h⟩ := bind_ok h
+  obtain ⟨_, _, h⟩ := bind_ok h
+  cases h
+  exact h1
+
+
 /-- 意味: 途中のテーブルの名前のうち、プロジェクトのテーブルが使っているか、ワイルドカードテーブルが合うもの。 -/
 def clash (names : List String) (n : Adapter.RawNode) : Option String :=
   n.helpers.find? fun x => names.any fun s => s == x || Schema.Table.covers { table := s, columns := [] } x
@@ -265,6 +355,8 @@ theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
           dsimp only
           refine bind_ok_iff.2 ⟨_, h5, ?_⟩
           rw [ite_eq_right hn]
+          rw [unlike_more h1 hk] at h
+          rw [unlike_more (first_read h4) hk] at h
           exact scripted_within [(D, D', _), (_, _, _)] (by
             intro p hp
             simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
@@ -275,6 +367,7 @@ theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
           dsimp only
           refine bind_ok_iff.2 ⟨_, h5, ?_⟩
           rw [ite_eq_right hn]
+          rw [unlike_more h1 hk, unlikes_more hk h4 (by simp)] at h
           exact scripted_within [(D, D', _), (_, _, _), (D, D', _)] (by
             intro p hp
             simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
@@ -321,6 +414,7 @@ theorem viewStep_keeps (h : viewStep sha desk D moved tables x start = .ok (.don
       split at h
       · cases h
       · rename_i hf
+        rw [unlike_more h2 hk] at h
         split at h
         · refine bind_ok_iff.2 ⟨texts, h1, bind_ok_iff.2 ⟨_, read_more h2 hk, ?_⟩⟩
           simp only
@@ -372,7 +466,8 @@ theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a'
       obtain ⟨a, h2, h⟩ := bind_ok h
       split at h
       · cases h
-      · obtain ⟨_, h3, h⟩ := bind_ok h
+      · rw [unlike_more h2 hk] at h
+        obtain ⟨_, h3, h⟩ := bind_ok h
         exact bind_ok_iff.2 ⟨_, read_more h2 hk, bind_ok_iff.2 ⟨_, h3, scripted_within [(D, D', _)] (one_part hw _) hm _ h⟩⟩
 
 end

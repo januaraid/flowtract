@@ -1,6 +1,7 @@
 import Flowtract.Translate.StandIn
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
+import Flowtract.Translate.BranchCheck
 import Flowtract.Translate.Readings
 import Flowtract.GoogleSql.Tree.PipelineSim
 import Flowtract.GoogleSql.Core.Exact
@@ -878,6 +879,9 @@ theorem operationCommands_same {n : RawNode} {tables : List Schema.Table} (h1 : 
     (cs : List GoogleSql.Tree.Command) : operationCommands [] n tables [] cs = cs := by
   rw [operationCommands, h1, h2, GoogleSql.Tree.withLoss_same, List.filter_eq_nil_iff.2 fun _ _ => by simp [declaredExpiry, Schema.Expiry.loses]]; rfl
 
+/-- 意味: スクリプト `w` の分岐のために書いた文が、検査を通らないなら、そのことについての前提（`Desk.unlike`）。 -/
+def Script.unlike (w : Script) (desk : String → Desk) : List String := (desk w.path).unlike w.before w.texts
+
 /-- 意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/
 def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → String) :
     M (List Request ⊕ (List GoogleSql.Tree.Node × GoogleSql.Tree.Scope × List Exchange)) := do
@@ -1194,9 +1198,9 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
       else
         let seen := D.add n.name columns (own.cols.filterMap (·.2.sql?))
         match read with
-        | [.inr (u, s1, ex1)] => scripted sha moved tables x (.update c u none) [(D, c), (seen, u)] (own.limitNotes ++ s.notes ++ s1.notes) (ex ++ ex1) none [] [s, s1]
+        | [.inr (u, s1, ex1)] => scripted sha moved tables x (.update c u none) [(D, c), (seen, u)] (own.limitNotes ++ s.notes ++ s1.notes ++ (createScript n start creation).unlike desk ++ update.unlike desk) (ex ++ ex1) none [] [s, s1]
         | [.inr (u, s1, ex1), .inr (r, s2, ex2)] =>
-          scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (own.limitNotes ++ s.notes ++ s1.notes ++ s2.notes) (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
+          scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (own.limitNotes ++ s.notes ++ s1.notes ++ s2.notes ++ (createScript n start creation).unlike desk ++ (update :: refresh).flatMap (·.unlike desk)) (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
             none [] [s, s1, s2]
         | _ => stopFailed ("node " ++ n.name ++ ": a script was not read")
 
@@ -1385,7 +1389,7 @@ def keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
             stopUnsupported n.name "partition expiration" "a statement sets partition_expiration_days of a temporary table; its rows are gone with the job, so leave the option out"
           else
             scripted sha moved tables x (.update c u none) [(D, c), (D.add n.name (own.cols.map (·.1)) (own.cols.filterMap (·.2.sql?)), u)]
-              (operationPremise :: keptNote n.name :: own.limitNotes ++ s.notes ++ s1.notes) (ex ++ ex1) none fading [s, s1]
+              (operationPremise :: keptNote n.name :: own.limitNotes ++ s.notes ++ s1.notes ++ (createScript n start texts).unlike desk ++ (updateScript n start own texts).unlike desk) (ex ++ ex1) none fading [s, s1]
       else stopFailed ("node " ++ n.name ++ ": its creation does not make the columns that are known of it")
 
 /-- **An operation**: SQL the author wrote, sent as one job. Every table it creates that is no temporary one is looked at, whether it is declared
@@ -1422,7 +1426,7 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
         | some t => stopUnsupported n.name "operation" t
         | none => do
           checkScopes n (tables ++ copiedAges a.ages s) none [s]
-          operated sha D moved tables x ns (t.kept (operationOuts n ws)) s.notes (ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }) s.fading [s]
+          operated sha D moved tables x ns (t.kept (operationOuts n ws)) (s.notes ++ (desk "create").unlike (.start n.name none start.there) texts) (ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }) s.fading [s]
 
 /-- 意味: ほかの SQL も送るビューの、期限で行が消えることを書き加える前の、問い合わせの計画（`Done.plain`）。同じ文を、どのテーブルにも期限が無いものとして
 読む。答えが足りなければ、まだ要る要求。 -/
@@ -1457,8 +1461,8 @@ def viewStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
       if rewrites x.node tables c.stmt then
         match ← lastingPlan sha desk D tables x.node start texts with
         | .inl rs => .ok (.wait rs)
-        | .inr q => scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] s.notes ex (some q) [] [s]
-      else scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] s.notes ex none [] [s]
+        | .inr q => scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] (s.notes ++ (tableScript x.node start texts).unlike desk) ex (some q) [] [s]
+      else scripted sha moved tables x (queryStage x.node.kind c.stmt) [(D, [c])] (s.notes ++ (tableScript x.node start texts).unlike desk) ex none [] [s]
     | _ =>
       stopUnsupported x.node.name "statements around a view"
         "what a view shows is computed when it is read, and the SQL sent before and after its query is run when it is created; beside the query of a view only statements that change neither rows nor columns are supported (GRANT, ALTER … SET OPTIONS of descriptions and labels), and statements that write a table project.dataset.table which no node makes, such as a log, if they do not name the view and have no function, call, computed text, transaction or @@variable"
@@ -1519,7 +1523,7 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
       | .inl rs => .ok (.wait rs)
       | .inr (ns, s, ex) =>
         checkScopes n tables none [s]
-        scripted sha moved tables x (tableStage n tables ns) [(D, ns)] s.notes ex none [] [s]
+        scripted sha moved tables x (tableStage n tables ns) [(D, ns)] (s.notes ++ (tableScript n start creation).unlike desk) ex none [] [s]
 
 /-- Steps 7 and 8 for one node: skipped while a node it depends on is not done, whether the SQL mentions it or not, because an operation may write what the
 node reads under another name; asked for when an answer is missing; otherwise read. -/
@@ -2270,6 +2274,12 @@ def readInZone (target : String) (done : List Done) : Bool :=
   done.any fun d => d.raw.name == target && (d.raw.kind == .view || d.raw.kind == .materializedView) &&
     (GoogleSql.Tree.environmentPremises.any d.notes.contains || d.reads.any (viewsNoting GoogleSql.Tree.environmentPremises done).contains)
 
+/-- 意味: INTERVAL の値が外から入りうること。入力テーブル `inputs` の、モデルに入る列か、契約 `contracts` の結果か、ノード `cs` の実行の前からあるテーブルの列に INTERVAL があるか、どれかの問い合わせが
+文字列を INTERVAL に変換するときである。文が読まない列も数える。要件と前提は、その列についても述べられるからである。 -/
+def intervalsEnter (inputs : List Schema.Table) (contracts : List ContractDecl) (cs : List GoogleSql.Tree.Converted) : Bool :=
+  inputs.any (fun t => (modelColumns t).any (·.2.hasInterval)) || contracts.any (fun c => c.form.output.any (·.hasInterval)) ||
+    cs.any fun x => x.hasState && x.cols.any (·.2.hasInterval) || (Delivered.plansOf x.stage).any (·.uses GoogleSql.Core.Fn.readsInterval)
+
 /-- The translation of a finished run, from the converted nodes `cs`. -/
 def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (cs : List GoogleSql.Tree.Converted) : Delivered :=
   { framework := i.framework
@@ -2303,7 +2313,8 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
-      if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []
+      ((if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []) ++
+        if intervalsEnter (usedInputs f p.done) (usedContracts f.contracts p.done) cs then [intervalPremise] else [])
     premiseNodes := Adapter.concernedNodes f.static.report.reading (p.done.map (·.raw)) ++
       match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
       | [] => []

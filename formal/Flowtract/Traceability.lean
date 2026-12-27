@@ -1461,6 +1461,17 @@ def requirements : List Entry := [
             "時計の進み方を表に持たない時間帯の名前を書いた DATE や DATETIME の定数は、BigQuery と同じ値になるものも断る。"]]
           trust := "解析器の答えが述べる、定数の文の中での場所。定数の値の作られ方のうち、その場所の文字列に現れないのは、STRUCT の型の変換だけであり、その途中の型は STRUCT<…> として文に書かれていること。数字、符号、括弧、空白のどれでも始まらない文字列が、日付や時刻としては読まれないこと。数字で始まる文字列が時間帯の名前を持つ時刻として読まれるのは、4 桁か 5 桁の数字に `-` が続くときだけであること。時計の進み方の表が、解析器と BigQuery の時間帯のデータと合っていること。ここで断るもののほかは、解析器が定数の変換を正しく計算すること。値を比べるのは、1 つの文字列か数と、それを包む型の変換だけから成る定数である。" },
         statements := [``Flowtract.GoogleSql.Tree.read_constants, ``Flowtract.GoogleSql.Tree.read_struct_constants, ``Flowtract.GoogleSql.Tree.read_folded] },
+      { title := "INTERVAL の値が外から入りうるパイプラインでは、その値がマイクロ秒の整数倍であることが、外部で確認する前提に必ず挙がる",
+        description := {
+          summary := "BigQuery の INTERVAL は、秒の小数点の後を 9 桁まで持てる。モデルが持つのは 6 桁までなので、それより細かい値が入りうるところでは、入らないことを確かめるよう求める。"
+          scene := some {
+            who := "作業時間を INTERVAL の列に持つテーブルを集計するデータ開発者"
+            situation := "上流のシステムが、ナノ秒までの文字列から、その列を作っている"
+            wants := "証明が、その細かい値には当てはまらないことを知る" }
+          technical := "外から入りうるのは、入力テーブルの列、実行の前からあるテーブルの列、契約のある外部の処理の結果、文字列からの変換である（intervalsEnter）。STRUCT と配列の中のものも数える。定数は、解析器の答えにある値で分かるので、細かければ断り、前提にしない（microsOfNanos）。"
+          limits := "文が読まない列に INTERVAL があるときにも、前提が挙がる。"
+          trust := "モデルの演算が、マイクロ秒の整数倍の値から、それより細かい値を作らないと見なしていることが、BigQuery でも正しいこと。" },
+        statements := [``Flowtract.Translate.step_intervals] },
       { title := "既定のタイムゾーンが UTC であることを確かめる前提が挙がらない文では、TIMESTAMP を扱う関数の呼び出しはどれも、タイムゾーンを書いているか、既定によらない理由が述べてある",
         description := {
           summary := "SQL の外の設定に頼るのは、既定のタイムゾーンを使う文だけであり、そのときは必ず、確かめることとして示す。SQL がタイムゾーンを書いているところには、前提を挙げない。"
@@ -1927,9 +1938,9 @@ def requirements : List Entry := [
             "分岐のあるスクリプトの全体については、書かれたとおりの道筋で成功して終わる結果が、書いた文の並びでも許され、失敗しうるなら、並びも失敗しうる（written_permits）。違うのは、条件の変数、通らない分岐で宣言した変数（NULL を持つ）、通らない分岐が書くテーブルの、前と同じ行だけである。"]]
           limits := [.list [
             "向きは、求められた結果が許されることだけである。書いた文が、それより多くの結果を許すことはありうる。IF の値を選ぶ前に、選ばれない側の式がエラーになることを、解析木の意味が許すからである。",
-            "渡された変換のスクリプトについては、読んだ文の並びが written_permits の仮定のとおりであることを、計算で確かめる検査（followed）があり、検査が通れば、その並びについて同じことが言える（step_branches）。そこから作ったノードがエラーを許さなければ、分岐をたどって成功した後の対象のテーブルを、ノードも許す（Jobs.branches）。",
-            "検査が通ることは、定理ではない。変換は検査を実行せず、通らないスクリプトも断らず、出力でも知らせない。試した範囲で通らないのは、条件の下に SET @@time_zone があるスクリプトと、条件の下で同じ変数を 2 回宣言するスクリプト（IF の中の FOR と、中で DECLARE する繰り返しを含む）である。そこでは、並びが分岐のとおりであることを信頼する。",
-            "スクリプトの部分のそれぞれに、その部分のために読んだ文を当てて述べる。読んだ文が、書かれた文のすることを表していることは、ここでは述べない。",
+            "渡された変換のスクリプトについては、読んだ文の並びが written_permits の仮定のとおりであることを、計算で確かめる検査（followed）があり、検査が通れば、その並びについて同じことが言える（step_branches）。そこから作ったノードがどのエラーも許さず（正常実行の証明が示す）、結果が 1 つも無い文にスクリプトが行き着かなければ、分岐をたどって成功した後の対象のテーブルを、ノードも許す（Jobs.branches）。そのときも、書かれたままの文だけが許すエラーで、分岐をたどる実行が失敗することはありうる。",
+            "どのスクリプトも検査を通るという定理は無い。検査は変換のたびに計算し、通らないスクリプトも断らず、そのノードについて、外部で確認する前提を挙げる。試した範囲で通らないのは、条件の下に SET @@time_zone があるスクリプトと、条件の下で同じ変数を 2 回宣言するスクリプト（IF の中の FOR と、中で DECLARE する繰り返しを含む）である。",
+            "スクリプトの部分のそれぞれには、その部分のために読んだ文が当たる。どれが当たるかは、読んだものから 1 通りに決まる（jobsRead_unique）。読んだ文が、書かれた文のすることを表していることは、ここでは述べない。",
             "仮定として残るもの：条件を付けて書いた INSERT、UPDATE、MERGE などの対象のうち、スクリプトの前から在るテーブルの行が、列の型に合うこと。スクリプトの前に、加えた変数の名前（@ で始まる）のテーブルが無いこと。"]]
           trust := "条件の式の木が、書かれた条件を BigQuery が読む意味であること。変数の名前と、変数のテーブルの対応。"
           scene := some {
@@ -1937,7 +1948,7 @@ def requirements : List Entry := [
             situation := "条件が NULL になる入力で、どちらの分岐に進むと扱われるのかが気になる"
             wants := "NULL の条件を、BigQuery と同じように TRUE でないとして扱い、進む分岐を取り違えていないと分かる" } },
         statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.Translate.truths_declared, ``Flowtract.GoogleSql.Tree.when_open, ``Flowtract.GoogleSql.Tree.gated_holds, ``Flowtract.GoogleSql.Tree.set_shut,
-          ``Flowtract.GoogleSql.Tree.written_permits, ``Flowtract.Translate.step_branches, ``Flowtract.Translate.Jobs.branches] },
+          ``Flowtract.GoogleSql.Tree.written_permits, ``Flowtract.Translate.step_branches, ``Flowtract.GoogleSql.Tree.jobsRead_unique, ``Flowtract.Translate.Jobs.branches] },
       { title := "1 つの値か 1 回の問い合わせから複数の変数に値を入れる文は、書き直しても、どの変数にも、その場所の値を許す",
         description := {
           summary := "SET (a, b) = 式 と、EXECUTE IMMEDIATE … INTO a, b は、変数ごとの列や文に書き直して検証する。"

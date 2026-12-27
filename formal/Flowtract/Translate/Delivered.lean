@@ -416,6 +416,19 @@ def operationAsks : List Ask :=
 意味: 閉包の中の操作について、外部で確認する前提の文。 -/
 def operationPremise : String := Ask.full operationAsks
 
+/-- 意味: `branchesNote` が、外部で確認するよう求めること。 -/
+def branchesAsks : List Ask :=
+  [
+    { en := "The statements that Flowtract wrote for the branches of this script (IF, CASE, loops, RAISE) do what the branches do: each runs exactly where the conditions of the script lead."
+      ja := "Flowtract がこのスクリプトの分岐（IF、CASE、繰り返し、RAISE）のために書いた文が、分岐のとおりに動く。どの文も、スクリプトの条件が導くところでだけ実行される。"
+      more := "Flowtract compares these statements with the script, and for this script the comparison did not succeed. That alone is no fault of the script or of the translation: the comparison does not cover SET @@time_zone under a condition, nor a variable that is declared more than once under conditions, as by a FOR inside an IF or by a DECLARE inside a loop. With SET @@time_zone and every DECLARE before the conditions and the loops, this premise is not needed for these reasons."
+      moreJa := "Flowtract は、これらの文をスクリプトと比べて確かめるが、このスクリプトでは確かめられなかった。それだけでは、スクリプトや変換の誤りを意味しない。条件の下の SET @@time_zone と、条件の下で 2 回以上宣言される変数（IF の中の FOR、繰り返しの中の DECLARE など）は、この確かめの対象に入っていない。SET @@time_zone と DECLARE をどれも条件と繰り返しの前に書けば、これらの理由では、この前提は要らない。" } ]
+
+/-- The premise stated for a script whose branches the check does not cover (`Desk.unlike`).
+
+意味: 分岐のために書いた文の並びが検査を通らないスクリプトを送るノードについて、外部で確認する前提の文。 -/
+def branchesNote : String := Ask.full branchesAsks
+
 /-- 意味: `versionPremise` が、外部で確認するよう求めること。 -/
 def versionAsks : List Ask :=
   [
@@ -463,6 +476,35 @@ Nothing in an artifact says that a dataset has one.
 意味: パイプラインが、文字列の列を持つテーブルを作るときに、外部で確認する前提の文。後で消すテーブルについても述べる。テンポラリテーブルが作られるデータセットに
 既定の照合順序がありうるかは、公式文書に書かれていないので、除かない。 -/
 def defaultCollationPremise : String := Ask.full defaultCollationAsks
+
+mutual
+/-- 意味: 型が INTERVAL か、要素か項目に INTERVAL を持つこと。 -/
+def _root_.Flowtract.GoogleSql.Core.SqlType.hasInterval : GoogleSql.Core.SqlType → Bool
+  | .interval => true
+  | .array a => a.hasInterval
+  | .struct fs => anyInterval fs
+  | _ => false
+/-- 意味: STRUCT の項目 `fs` のどれかの型が、INTERVAL を持つこと。 -/
+def anyInterval : List (String × GoogleSql.Core.SqlType) → Bool
+  | [] => false
+  | f :: fs => f.2.hasInterval || anyInterval fs
+end
+
+/-- 意味: 関数が、文字列から INTERVAL を作る型の変換であること。 -/
+def _root_.Flowtract.GoogleSql.Core.Fn.readsInterval (f : GoogleSql.Core.Fn) : Bool := f == .builtin (.cast .stringToInterval)
+
+/-- 意味: `intervalPremise` が、外部で確認するよう求めること。 -/
+def intervalAsks : List Ask :=
+  [
+    { en := "Every INTERVAL value that comes in from outside is a whole number of microseconds: in the input tables, in the tables as they were before the run, in the results of external functions and models, and in the texts that the SQL converts to INTERVAL, also inside a STRUCT or an ARRAY."
+      ja := "外から入る INTERVAL の値は、どれも、マイクロ秒の整数倍である。入力テーブル、実行の前からあるテーブル、外部の関数やモデルの結果、SQL が INTERVAL に変換する文字列の、どれでも、また STRUCT と配列の中でも、そうである。"
+      more := "BigQuery keeps up to nine digits after the point of a second in an INTERVAL (observed, also in a stored table), although its documentation names six. The formal model holds whole microseconds, so nothing is proved for a finer value."
+      moreJa := "BigQuery は、INTERVAL の秒の小数点の後を 9 桁まで保つ（テーブルに書いた値でも観察した）。公式文書が述べるのは 6 桁までである。形式モデルはマイクロ秒の整数を持つので、それより細かい値については、何も証明されない。" } ]
+
+/-- **The model has no INTERVAL finer than a microsecond, and BigQuery has.** A constant with a finer value is refused (`GoogleSql.Tree.microsOfNanos`); what comes in during a run cannot be.
+
+意味: 外から入る INTERVAL の値の細かさについて、外部で確認する前提の文。 -/
+def intervalPremise : String := Ask.full intervalAsks
 
 /-- The premise stated for the table of a node that keeps its content between the runs.
 

@@ -188,9 +188,9 @@ structure Kept (s : Scope) (d : Done) : Prop where
   kinds : s.kinds ⊆ d.kinds
   visits : s.visits ⊆ d.visits
 
-/-- 意味: ノード `n` がスクリプトを送り、送るどのスクリプトも読み終えてあり、その最後に見えるものを、読み終えたノード `d` が持つこと。 -/
+/-- 意味: ノード `n` がスクリプトを送り、送るどのスクリプトも読み終えてあり、その最後に見えるものと、分岐を比べられなかったこと（`Desk.unlike`）を、読み終えたノード `d` が持つこと。 -/
 def AllNoted (desk : String → Desk) (there : List GoogleSql.Tree.ScopeTable) (n : RawNode) (d : Done) : Prop :=
-  Sending desk there n ∧ ∀ path before texts, Sent desk there n path before texts → ∃ cs s, Jobs (desk path) 0 before texts cs s ∧ Kept s d
+  Sending desk there n ∧ ∀ path before texts, Sent desk there n path before texts → ∃ cs s, Jobs (desk path) 0 before texts cs s ∧ Kept s d ∧ (desk path).unlike before texts ⊆ d.notes
 
 /-- 意味: 読み終えたノード `d` が、記録 `notes` と、スクリプトの最後に見えるもの `scopes` の、見えない元と、テーブルと、置き換えるテーブルと、読み飛ばした文の対象の種類を持つこと。 -/
 structure Holds (notes : List String) (scopes : List Scope) (d : Done) : Prop where
@@ -262,11 +262,11 @@ theorem Script.read_jobs {w : Script} {desk : String → Desk} {ns s ex} (h : w.
 /-- For a node that is made in one way only. -/
 theorem allNoted_once {desk : String → Desk} {there : List GoogleSql.Tree.ScopeTable} {n : RawNode} {d : Done} {texts : List String} {cs s} (hi : n.incremental = none)
     (hc : creationOf n = .ok texts) (hj : Jobs (desk "create") 0 (.start n.name none there) texts cs s) (hk : keepsOwn n cs = false ∨ n.kind ≠ .operation)
-    (hn : Kept s d) : AllNoted desk there n d := by
+    (hn : Kept s d) (hb : (desk "create").unlike (.start n.name none there) texts ⊆ d.notes) : AllNoted desk there n d := by
   refine ⟨⟨⟨_, _, .create hc⟩, fun h => by rw [hi] at h; cases h⟩, ?_⟩
   intro path before ts h
   cases h with
-  | create h => cases hc.symm.trans h; exact ⟨_, _, hj, hn⟩
+  | create h => cases hc.symm.trans h; exact ⟨_, _, hj, hn, hb⟩
   | update h1 h2 h3 h4 =>
     cases hc.symm.trans h1
     rcases h4 with ⟨h4, -⟩ | ⟨-, h4, h5, -⟩
@@ -319,11 +319,11 @@ theorem updateStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mo
             obtain ⟨cs2, j2⟩ := Script.read_jobs h5
             intro path before ts hs
             cases hs with
-            | create e => cases hc'.symm.trans e; exact ⟨_, _, j1, hn.scope (by simp) fun t ht => by simp [ht]⟩
+            | create e => cases hc'.symm.trans e; exact ⟨_, _, j1, hn.scope (by simp) fun t ht => by simp [ht], fun _ ht => hn.notes (List.mem_append_left _ (List.mem_append_right _ ht))⟩
             | update e1 e2 e3 e4 =>
               cases hc'.symm.trans e1; cases (j1.unique e2).2; cases ho.symm.trans e3
               rcases e4 with ⟨-, e4⟩ | ⟨e4, -⟩
-              · cases h2.symm.trans e4; exact ⟨_, _, j2, hn.scope (by simp) fun t ht => by simp [ht]⟩
+              · cases h2.symm.trans e4; exact ⟨_, _, j2, hn.scope (by simp) fun t ht => by simp [ht], fun _ ht => hn.notes (List.mem_append_right _ ht)⟩
               · rw [hi] at e4; cases e4
             | refresh _ _ _ e4 e5 => cases hi.symm.trans e4; exact absurd e5 ha
         · rename_i u s1 ex1 r s2 ex2 _
@@ -339,15 +339,15 @@ theorem updateStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mo
             obtain ⟨cs3, j3⟩ := Script.read_jobs h9
             intro path before ts hs
             cases hs with
-            | create e => cases hc'.symm.trans e; exact ⟨_, _, j1, hn.scope (by simp) fun t ht => by simp [ht]⟩
+            | create e => cases hc'.symm.trans e; exact ⟨_, _, j1, hn.scope (by simp) fun t ht => by simp [ht], fun _ ht => hn.notes (List.mem_append_left _ (List.mem_append_right _ ht))⟩
             | update e1 e2 e3 e4 =>
               cases hc'.symm.trans e1; cases (j1.unique e2).2; cases ho.symm.trans e3
               rcases e4 with ⟨-, e4⟩ | ⟨e4, -⟩
-              · cases h2.symm.trans e4; exact ⟨_, _, j2, hn.scope (by simp) fun t ht => by simp [ht]⟩
+              · cases h2.symm.trans e4; exact ⟨_, _, j2, hn.scope (by simp) fun t ht => by simp [ht], fun _ ht => hn.notes (List.mem_append_right _ (List.mem_flatMap.2 ⟨_, List.mem_cons_self, ht⟩))⟩
               · rw [hi] at e4; cases e4
             | refresh e1 e2 e3 _ _ e6 =>
               cases hc'.symm.trans e1; cases (j1.unique e2).2; cases ho.symm.trans e3; cases h8.symm.trans e6
-              exact ⟨_, _, j3, hn.scope (by simp) fun t ht => by simp [ht]⟩
+              exact ⟨_, _, j3, hn.scope (by simp) fun t ht => by simp [ht], fun _ ht => hn.notes (List.mem_append_right _ (List.mem_flatMap.2 ⟨_, List.mem_cons_of_mem _ List.mem_cons_self, ht⟩))⟩
           · cases h3
             simp only [List.mapM_cons, List.mapM_nil, bind_ok_iff] at h4
             obtain ⟨_, -, _, h6, h7⟩ := h4
@@ -381,13 +381,13 @@ theorem keptStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {move
               refine ⟨⟨⟨_, _, .create hc⟩, fun h => by rw [hi] at h; cases h⟩, ?_⟩
               intro path before ts hs
               cases hs with
-              | create e => cases hc.symm.trans e; exact ⟨_, _, j1, hn.scope (by simp) fun t ht => by simp [ht]⟩
+              | create e => cases hc.symm.trans e; exact ⟨_, _, j1, hn.scope (by simp) fun t ht => by simp [ht], fun _ ht => hn.notes (List.mem_append_left _ (List.mem_append_right _ ht))⟩
               | update e1 e2 e3 e4 =>
                 cases hc.symm.trans e1
                 cases (Jobs.unique j1 e2).2; cases ho.symm.trans e3
                 rcases e4 with ⟨e4, -⟩ | ⟨-, -, -, rfl⟩
                 · rw [hi] at e4; cases e4
-                · exact ⟨_, _, j2, hn.scope (by simp) fun t ht => by simp [ht]⟩
+                · exact ⟨_, _, j2, hn.scope (by simp) fun t ht => by simp [ht], fun _ ht => hn.notes (List.mem_append_right _ ht)⟩
               | refresh _ _ _ e4 => rw [hi] at e4; cases e4
       · cases h
 
@@ -416,7 +416,8 @@ theorem operationStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} 
           · split at h
             · cases h
             · obtain ⟨_, -, h⟩ := bind_ok h
-              exact allNoted_once hi hc hj (.inl (by simpa using hk)) ((operated_holds h).scope (by simp) fun _ ht => ht)
+              exact allNoted_once hi hc hj (.inl (by simpa using hk)) ((operated_holds h).scope (by simp) fun _ ht => List.mem_append_left _ ht)
+                fun _ ht => (operated_holds h).notes (List.mem_append_right _ ht)
 
 theorem viewStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {tables : List Schema.Table} {start : Start}
     {d : Done} {cols ex} (hi : x.node.incremental = none) (hv : x.node.kind.computed = true)
@@ -433,13 +434,14 @@ theorem viewStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {move
       · cases h
       · split at h
         · obtain ⟨_, -, h⟩ := bind_ok h
-          refine allNoted_once hi (by unfold creationOf; rw [ite_eq_left (by rw [hi, hv]; rfl)]; exact hc) hj (.inr fun e => by rw [e] at hv; cases hv) ?_
+          have made : creationOf x.node = .ok texts := by unfold creationOf; rw [ite_eq_left (by rw [hi, hv]; rfl)]; exact hc
+          have other : x.node.kind ≠ .operation := fun e => by rw [e] at hv; cases hv
           split at h
           · obtain ⟨_, -, h⟩ := bind_ok h
             split at h
             · cases h
-            · exact (scripted_holds h).scope (by simp) fun _ ht => ht
-          · exact (scripted_holds h).scope (by simp) fun _ ht => ht
+            · exact allNoted_once hi made hj (.inr other) ((scripted_holds h).scope (by simp) fun _ ht => List.mem_append_left _ ht) fun _ ht => (scripted_holds h).notes (List.mem_append_right _ ht)
+          · exact allNoted_once hi made hj (.inr other) ((scripted_holds h).scope (by simp) fun _ ht => List.mem_append_left _ ht) fun _ ht => (scripted_holds h).notes (List.mem_append_right _ ht)
         · cases h
 
 theorem scriptStep_noted {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
@@ -468,7 +470,8 @@ theorem scriptStep_noted {ds : Descriptors} {rs : List Response} {cs : List Cont
         · cases h
         · obtain ⟨_, -, h⟩ := bind_ok h
           obtain ⟨cs, hj⟩ := Script.read_jobs h1
-          exact allNoted_once hi (by unfold creationOf; rw [hi, Bool.eq_false_iff.2 hv]; exact hc) hj (.inr (by simpa using hk)) ((scripted_holds h).scope (by simp) fun _ ht => ht)
+          exact allNoted_once hi (by unfold creationOf; rw [hi, Bool.eq_false_iff.2 hv]; exact hc) hj (.inr (by simpa using hk)) ((scripted_holds h).scope (by simp) fun _ ht => List.mem_append_left _ ht)
+            fun _ ht => (scripted_holds h).notes (List.mem_append_right _ ht)
 
 theorem updateStep_said {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {creation : List String} {start : Start}
     {inc : Adapter.RawIncremental} {d : Done} {cols ex} (h : updateStep sha desk D moved x start creation inc = .ok (.done d cols ex)) : d.Said := by
@@ -885,16 +888,16 @@ theorem ReadAs.same {ds : Descriptors} {rs : List Response} {cs : List ContractD
   refine ⟨fun hq => h1 ▸ h.1 hq, fun hq => ?_⟩
   obtain ⟨tables, hs, ha⟩ := h.2 hq
   refine ⟨tables, hs, fun path before texts hp => ?_⟩
-  obtain ⟨cs, s, hj, hk⟩ := ha path before texts hp
-  exact ⟨cs, s, hj, h1 ▸ hk.notes, h2 ▸ hk.assumed, h3 ▸ hk.tables, h4 ▸ hk.replaced, h5 ▸ hk.kinds, h6 ▸ hk.visits⟩
+  obtain ⟨cs, s, hj, hk, hb⟩ := ha path before texts hp
+  exact ⟨cs, s, hj, ⟨h1 ▸ hk.notes, h2 ▸ hk.assumed, h3 ▸ hk.tables, h4 ▸ hk.replaced, h5 ▸ hk.kinds, h6 ▸ hk.visits⟩, h1 ▸ hb⟩
 
 theorem Free.same {names : List String} {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {env : GoogleSql.Tree.Env} {raw : RawNode} {d e : Done}
     (h : Free names ds rs cs env raw d) (h1 : e.notes = d.notes) (h2 : e.assumed = d.assumed) (h3 : e.leaves = d.leaves) (h4 : e.replaced = d.replaced)
     (h5 : e.kinds = d.kinds) (h6 : e.visits = d.visits) : Free names ds rs cs env raw e := fun hq => by
   obtain ⟨tables, ⟨hs, ha⟩, hf⟩ := h hq
   refine ⟨tables, ⟨hs, fun path before texts hp => ?_⟩, hf⟩
-  obtain ⟨cs, s, hj, hk⟩ := ha path before texts hp
-  exact ⟨cs, s, hj, h1 ▸ hk.notes, h2 ▸ hk.assumed, h3 ▸ hk.tables, h4 ▸ hk.replaced, h5 ▸ hk.kinds, h6 ▸ hk.visits⟩
+  obtain ⟨cs, s, hj, hk, hb⟩ := ha path before texts hp
+  exact ⟨cs, s, hj, ⟨h1 ▸ hk.notes, h2 ▸ hk.assumed, h3 ▸ hk.tables, h4 ▸ hk.replaced, h5 ▸ hk.kinds, h6 ▸ hk.visits⟩, h1 ▸ hb⟩
 
 /-- 意味: `done` が、変換 `d` を渡した実行の、読み終えたノードの並びであること。閉包のノードのどれもが、成果物のノードの SQL を読んだもので、その記録は渡された前提に載っている。
 
@@ -1052,7 +1055,7 @@ theorem step_passed {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun h => ?_⟩
   obtain ⟨tables, h1, h3⟩ := hq.2 h
   refine ⟨tables, h1, fun path before texts hs => ?_⟩
-  obtain ⟨cs, s, hj, hk⟩ := h3 path before texts hs
+  obtain ⟨cs, s, hj, hk, -⟩ := h3 path before texts hs
   exact ⟨⟨cs, s, hj⟩, fun z hz t ht hp => he ▸ h2 t (hk.notes ((hj.noted hz).1 t ht)) hp⟩
 
 theorem ItemIn.does {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : z.item.read t.env z.before z.answer = .ok z.does := by

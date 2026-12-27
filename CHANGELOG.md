@@ -144,6 +144,8 @@ nothing and prints no steps; the ones here hold all the same.
   dataset only where none is written. A table whose output has no column for its `PARTITION BY` or `CLUSTER BY`, or one of a type these
   do not take, is refused (4), also for dbt. New to confirm: a dataset in which the pipeline creates a table with STRING columns has no
   default collation.
+- **Branches in scripts:** every run compares the statements Flowtract writes for IF, CASE, loops and RAISE with the script. Where it cannot (known: `SET @@time_zone`
+  under a condition, a variable declared more than once under conditions), the script is still accepted and the node has one more fact to confirm.
 - **`CREATE OR REPLACE TABLE`** over a table the script made with other partitioning or clustering is refused (4). For a table that can be there before the run, with
   `CREATE TABLE IF NOT EXISTS` too, you are asked to confirm that both are the same.
 - **`requirePartitionFilter`:** a node whose SQL compares the partitioning column with a constant is no longer listed among what you
