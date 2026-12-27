@@ -914,6 +914,8 @@ private theorem window_firsts {w : World} {db : Database} {ch : Choice} {s : Sit
 **`QUALIFY ROW_NUMBER() OVER (PARTITION BY … ORDER BY …) = 1` は、区画ごとに 1 行だけを残す。残る行は、その区画の行の
 うち、並べる順で他のどの行にも後れない行である。同順位の行が複数あるとき、どれが残るかは決まらない。**
 
+It asks that no error is possible (`h`) and that the condition is the comparison of the number with 1 and nothing else.
+
 `one` is the number 1 as the plan writes it. -/
 theorem Rel.first_rows {w : World} {db : Database} {ch : Choice} {s : Site} {o : Row} {part : List Expr}
     {order : List (Expr × Dir)} {q : Rel} {n : Nat} {one : Value}
@@ -937,6 +939,8 @@ theorem Rel.first_rows {w : World} {db : Database} {ch : Choice} {s : Site} {o :
 /-- 題名: `WITH x AS (SELECT …, ROW_NUMBER() OVER (…) AS rn …) … WHERE rn = 1` は、区画ごとに 1 行だけを残す
 
 **`Rel.first_rows` where a SELECT list stands between the condition and the window**, which is how a WITH query with a named row number is written.
+
+エラーが起こりえないこと（`h`）と、条件が「番号の列 = 1」だけであることを求める。
 
 残る行は、その区画の行のうち、並べる順で他のどの行にも後れない行である。同順位の行が複数あるとき、どれが残るかは決まらない。
 
