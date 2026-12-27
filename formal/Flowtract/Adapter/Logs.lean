@@ -265,6 +265,16 @@ def KeyNames.isTemp (k : KeyNames) (t : String) : Bool := k.temps.contains t.toL
 def KeyNames.tables (k : KeyNames) (t : String) : List String :=
   if k.isTemp t then [] else if (Word.name t).parts.length = 1 then (k.defaults.flatMap fun d => fullNames k.names (d ++ "." ++ t)).eraseDups else fullNames k.names t
 
+/-- BigQuery has no foreign key to a table of another project.
+
+意味: テーブル `child` の外部キーが指すと書かれた名前 `r` の、表しうるテーブル。プロジェクトが書かれていなければ、`child` のプロジェクトのもの。 -/
+def KeyNames.parentsOf (k : KeyNames) (child r : String) : List String :=
+  if threeParts r then [r] else
+    let project := String.ofList (child.toList.takeWhile (· != '.'))
+    match (k.tables r).filter fun p => p.startsWith (project ++ ".") with
+    | [] => [if (Word.name r).parts.length = 2 then project ++ "." ++ r else r]
+    | ps => ps
+
 /-- 意味: 要素の文が宣言するキーのうち、テーブルが分かるもの。`names` は、`KeyNames` のもの。 -/
 def Writer.keysFound (names : List String) (w : Writer) : List (String × GoogleSql.TableKey) :=
   let ss := w.statements
@@ -272,7 +282,7 @@ def Writer.keysFound (names : List String) (w : Writer) : List (String × Google
   ss.flatMap fun s => (s.2.flatMap (keysIn {})).flatMap fun x => (k.tables x.1).flatMap fun t =>
     match x.2.refers with
     | none => [(t, x.2)]
-    | some r => (match k.tables r.1 with | [] => [r.1] | ps => ps).map fun p => (t, { x.2 with refers := some (p, r.2) })
+    | some r => (k.parentsOf t r.1).map fun p => (t, { x.2 with refers := some (p, r.2) })
 
 /-- 意味: 要素の文が、`LIKE`、`COPY`、`CLONE` で作るテーブルと、元のテーブル。どちらも分かるもの。 -/
 def Writer.copies (names : List String) (w : Writer) : List (String × String) :=
@@ -299,6 +309,9 @@ def Writer.keysUnread (names made : List String) (w : Writer) : List (String × 
 
 #guard ["CREATE TABLE p.m.t (a INT64 PRIMARY KEY NOT ENFORCED)", "EXECUTE IMMEDIATE 'ALTER TABLE p.m.t ADD PRIMARY KEY (a) NOT\\n ENFORCED'", "SET @@dataset_id = 'm'; ALTER TABLE t ADD PRIMARY KEY (a) NOT ENFORCED",
     "ALTER TABLE `M.t` ADD PRIMARY KEY (a) NOT ENFORCED"].all fun t => let w := { name := "x", texts := [t] : Writer }; w.keysFound ["p.m.t"] == [("p.m.t", ⟨none, ["a"], none⟩)] && w.keysUnread ["p.m.t"] [] == []
+
+#guard { name := "x", texts := ["ALTER TABLE m.t ADD FOREIGN KEY (a) REFERENCES m.u (b) NOT ENFORCED"] : Writer }.keysFound ["p.m.t", "p.m.u", "q.m.t", "q.m.u"] ==
+  ["p", "q"].map fun p => (p ++ ".m.t", ⟨some "", ["a"], some (p ++ ".m.u", ["b"])⟩)
 
 #guard ["EXECUTE  IMMEDIATE 'ALTER TABLE p.m.' || x || ' ADD PRIMARY KEY (a) NOT ENFORCED'", "ALTER TABLE x.t ADD PRIMARY KEY (a) NOT ENFORCED", "ALTER TABLE t ADD PRIMARY KEY (a) NOT ENFORCED", "CREATE TABLE m.t LIKE p.raw.u",
     "CREATE TEMP TABLE t (a INT64); ALTER TABLE t ADD PRIMARY KEY (a) NOT ENFORCED", "SELECT 1 -- NOT ENFORCED"].map (fun t => { name := "x", texts := [t] : Writer }.keysUnread ["p.m.t"] ["p.m.t"]) =

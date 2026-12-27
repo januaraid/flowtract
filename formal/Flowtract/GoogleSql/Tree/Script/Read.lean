@@ -413,6 +413,7 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `answered` — ここまでのすべてのジョブで、契約の述べる効果で置き換えた処理の、契約を引いたときの名前
 * `keys` — テーブルの主キーと外部キーについて分かっていること。新しいものが先（`KeyFact`）
 * `given` — 契約の述べる処理が書くテーブルのうち、その代わりの CREATE をまだ読んでいないもの。処理がテーブルを作り直すとは限らないので、前からのキーが残っていてもよい
+* `wrote` — 同じ処理が書くテーブルのうち、代わりの CREATE をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の CREATE の後に確かめる（`Scope.keyChecks`）
 * `seen`、`owed`、`known` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキー（`Surroundings`）
 * `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの、文に書かれた名前と、その文（`Scope.visitsOf`） -/
 structure Scope where
@@ -440,6 +441,7 @@ structure Scope where
   templates : List ScopeTemplate := []
   keys : List (String × KeyFact) := []
   given : List String := []
+  wrote : List String := []
   seen : List (String × List (String × Option Ty)) := []
   owed : List (List String × KeyFact) := []
   known : List (String × TableKey) := []
@@ -3145,7 +3147,8 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .create c => (s.createOf c).map fun x => (x.1, { x.2 with
       notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++ declaredNotes (s.madeKeys c) c ++ x.1.flatMap s.unlikeNotes
       keys := s.madeKeys c
-      given := s.given.filter (· != pathName c.1.1.2.1) })
+      given := s.given.filter (· != pathName c.1.1.2.1)
+      wrote := if s.given.contains (pathName c.1.1.2.1) then pathName c.1.1.2.1 :: s.wrote else [] })
   | .function f => s.functionOf f
   | .drop object quiet path _ =>
     let name := pathName path
@@ -3795,22 +3798,28 @@ def Scope.firstChecks (s : Scope) (changed : List String) : List Command :=
 
 意味: 文の後に主キーが在ると分かっているテーブルのうち、文がその行を加えるか変えたもの（`Command.brings`）と、文が主キーを加えたものについて、行が主キーを守ることを確かめる ASSERT。
 外部キーについても同じで、指すテーブルを文が作るか変えたとき（行を消したときも）にも確かめる。指すテーブルが見えなければ、確かめない（`Translate.keyPremises` が前提として挙げる）。最初の文の前から在るかもしれないキー（`Scope.known`）も、文が宣言したものと同じに扱う。
-`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。 -/
+`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを書くなら、その代わりの CREATE の最後のものの後に、まとめて確かめる。 -/
 def Scope.keyChecks (s s' : Scope) (cs : List Command) : List Command :=
+  if s'.given.length < s.given.length && !s'.given.isEmpty then [] else
+  let wrote := if s.given.isEmpty then [] else s'.wrote
   s'.tables.flatMap fun t =>
-    let brought := (cs.filterMap (·.brings)).contains t.name
+    let brought := (wrote ++ cs.filterMap (·.brings)).contains t.name
     let before := keysOf [] true t.name [] [] s.keys
     let told := keysOf [] true t.name [] [] s'.keys
     (keysOf s'.known true t.name [] [] s'.keys).eraseDups.filterMap fun k =>
       let due := brought || (told.contains k && !before.contains k)
-      if due || k.refers.any ((cs.filterMap (·.alters)).contains ·.1) then s'.keyCheck t k else none
+      if due || k.refers.any ((wrote ++ cs.filterMap (·.alters)).contains ·.1) then s'.keyCheck t k else none
+
+/-- 意味: テーブル `t` に、名前が `ks` の列がすべて在ること。 -/
+def ScopeTable.hasColumns (t : ScopeTable) (ks : List String) : Bool := ks.all fun k => t.cols.any fun c => sameColumn c.1 k
 
 /-- A key that another entry of the project declares on a table that this script makes anew ends with the old table and is there again once that entry has run. The rows are those the script leaves, so
 they are asked at its end.
 
-意味: 最後の文の後に、ほかの要素が宣言するキー `late`（テーブルとの組）を、行が守ることを確かめる ASSERT。文のそれぞれの後に確かめたキーは除く。`s` は、最後の文の後に見えるもの。 -/
+意味: 最後の文の後に、ほかの要素が宣言するキー `late`（テーブルとの組）を、行が守ることを確かめる ASSERT。文のそれぞれの後に確かめたキーと、キーの列がテーブルに無いもの（宣言する文が失敗するので、キーは在りえない。`Translate.strayKeys` が挙げる）は除く。`s` は、最後の文の後に見えるもの。 -/
 def Scope.lastChecks (s : Scope) (late : List (String × TableKey)) : List Command :=
-  late.filterMap fun x => if (keysOf s.known true x.1 [] [] s.keys).contains x.2 then none else (s.table? x.1).bind (s.keyCheck · x.2)
+  late.filterMap fun x => if (keysOf s.known true x.1 [] [] s.keys).contains x.2 then none else
+    ((s.table? x.1).filter (·.hasColumns x.2.columns)).bind (s.keyCheck · x.2)
 
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。文に付く条件（`Script.Item.gate`）は、まだ付いていない（`Script.Item.behind`）。 -/
@@ -3823,7 +3832,7 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
       s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩), false⟩
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
-  | .noted note made answered gives => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made, answered := s.answered ++ answered, given := s.given ++ gives })
+  | .noted note made answered gives => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made, answered := s.answered ++ answered, given := s.given ++ gives, wrote := [] })
   | .listed k n => do .ok ([], ← s.await k n (← (← read m).1.asQuery))
   | .transaction begins undone => do
     let os : List Original ← match begins, undone, s.undoing with

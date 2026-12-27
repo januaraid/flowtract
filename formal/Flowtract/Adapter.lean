@@ -354,9 +354,12 @@ structure RawNode where
   keysUnread : List (String × String × List String) := []
   deriving DecidableEq, Repr
 
-/-- 意味: プロジェクトのほかの要素が、このノードの文が書くテーブルに宣言するキーと、そのテーブル。ノードの文が作り直しても、その要素が、後でまた加えうる。ビューと操作では、空とする。 -/
+/-- 意味: `known` のうち、最初の文の前にもう無いと分かるもの（`renewed`）を除いたもの。 -/
+def RawNode.knownFirst (n : RawNode) : List (String × GoogleSql.TableKey) := n.known.filter fun x => !(x.1 == n.name && x.2.refers.any (n.renewed.contains ·.1))
+
+/-- 意味: プロジェクトのほかの要素が、このノードの文が書くテーブルに宣言するキーと、そのテーブル。ノードの文が作り直しても、その要素が、後でまた加えうる。ビューと、プログラムが作るテーブルでは、空とする。操作では、前の内容を持ち越すもの（`Translate.keptStep`）だけが使う。 -/
 def RawNode.late (n : RawNode) : List (String × GoogleSql.TableKey) :=
-  if n.kind.computed || n.kind == .operation || n.external.isSome then [] else
+  if n.kind.computed || n.external.isSome then [] else
     ((n.keyedBy.filter fun x => x.1 != n.sentFor.getD n.name && (x.2.1 == n.name || n.beside.contains x.2.1)).map (·.2)).eraseDups
 
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.

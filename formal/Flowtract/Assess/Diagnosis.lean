@@ -1099,7 +1099,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
         nodes := p.content.nodes.map (·.name), helpers := p.content.nodes.flatMap (·.helpers), sources := p.content.sources
         ages := if n.kind == .operation then Translate.agesOf p.schemas.values else [] }
       let x : Translate.Mentioned := ⟨n, "", ⟨"", .analyze, ByteArray.empty⟩, [], ByteArray.empty⟩
-      match Translate.scriptStep (fun _ => "") p.descriptors responses p.contracts around D moved tables x with
+      match Translate.namingLate n (Translate.scriptStep (fun _ => "") p.descriptors responses p.contracts around D moved tables x) with
       | .ok (.wait rs) => .need rs
       | .ok (.done d cols _) =>
         let stated := ((statementTrees p.descriptors pool n.name).flatMap (Walk.features D)).eraseDups
