@@ -643,8 +643,9 @@ theorem agg_forms {D : Core.Decls} {a : AggFn} (ha : plainAgg a = true) {r : Sql
       · split at h
         · exact forms_one hm ‹_›
         · cases h
-    | countIf | exactSum | exactAvg | extreme | openSum =>
-      dsimp only [Core.AggLib.entry, Core.OpenAgg.entry, Core.countIfEntry, Core.sumEntry, Core.avgEntry, Core.extremeEntry, Core.sumFloat] at h
+    | countIf | exactSum | exactAvg | extreme | openSum | openAvgInterval =>
+      dsimp only [Core.AggLib.entry, Core.OpenAgg.entry, Core.countIfEntry, Core.sumEntry, Core.avgEntry, Core.extremeEntry, Core.sumFloat,
+        Core.avgInterval] at h
       split at h
       · rename_i q; first | exact forms_one hm q | exact forms_one hm q.1
       · cases h

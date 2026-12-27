@@ -71,20 +71,14 @@ theorem inType_judged {t : SqlType} {d : Datum} : Judged (inType t d) t := by
 def sumValue (t : SqlType) (rows : List Row) : Except Err Value :=
   if (datums rows).isEmpty then .ok none else inType t (t.build (sumParts id (datums rows)))
 
-/-- 意味: 成分ごとの合計 `x` を、行数 `n` で割った値。INTERVAL は `/` と同じに割り、数は最後の桁に丸める。 -/
-def SqlType.mean (t : SqlType) (x : Int × Int × Int) (n : Nat) : Datum :=
-  if t = .interval then t.build (dividedInterval x.1 x.2.1 x.2.2 n) else t.build (roundDiv x.1 n, 0, 0)
-
 /-- The source adds in a wider integer and checks the average only (`SumAggregator::GetAverage`, public/numeric_value.cc). The documentation does not say how the
 last digit comes about. That it is rounded half away from zero is read from the source (`DivAndRoundAwayFromZero`, the same place), and three averages of BigQuery
 agreed with it (December 2026).
 
-An INTERVAL is divided as by `/` (`dividedInterval`): so does the source (`IntervalValue::SumAggregator::GetAverage`), and the averages of BigQuery agreed.
-
-意味: NUMERIC、BIGNUMERIC、INTERVAL の平均。正確な合計を行数で割る。数は型の最後の桁に丸め、INTERVAL はマイクロ秒に切り捨てる。 -/
+意味: NUMERIC と BIGNUMERIC の平均。正確な合計を行数で割り、型の最後の桁に丸める。 -/
 def avgValue (t : SqlType) (rows : List Row) : Except Err Value :=
   if (datums rows).isEmpty then .ok none else
-    inType t (t.mean (sumParts id (datums rows)) (datums rows).length)
+    inType t (t.build (roundDiv (sumParts id (datums rows)).1 (datums rows).length, 0, 0))
 
 /-- **A rounded average lies between the bounds of the values**: `lo` and `hi` are whole numbers around zero. -/
 theorem roundDiv_between {lo hi n : Int} {d : Nat} (hd : 0 < d) (h0 : lo ≤ 0) (h1 : 0 ≤ hi) (hl : lo * d ≤ n) (hh : n ≤ hi * d) :
@@ -166,26 +160,6 @@ theorem avg_typed {t : SqlType} {rows : List Row} (ht : t = .numeric ∨ t = .bi
     have hs := sum_bounds _ hb
     exact roundDiv_between hl (by decide) (by decide) hs.1 hs.2
 
-theorem natAbs_tdiv_bound {a b : Int} {k : Nat} (h : a.natAbs ≤ k * b.natAbs) : (a.tdiv b).natAbs ≤ k := by
-  rw [Int.natAbs_tdiv]
-  exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm]; exact h)
-
-/-- 題名: INTERVAL を 1 以上の整数で割ったものは、INTERVAL の範囲にある -/
-theorem dividedInterval_typed {m d ns : Int} {n : Nat} (hn : 0 < n) (h : (Datum.interval m d ns).HasType .interval) :
-    (SqlType.interval.build (dividedInterval m d ns n)).HasType .interval := by
-  simp only [Datum.HasType] at h
-  have r (a : Int) : (a.tmod n).natAbs < n := by
-    rw [Int.natAbs_tmod]; exact Nat.mod_lt _ (by omega)
-  have h1 := natAbs_tdiv_bound (a := m) (b := n) (k := 120000) (by omega)
-  have r1 := r m
-  have h2 := natAbs_tdiv_bound (a := d + 30 * m.tmod n) (b := n) (k := 3660000) (by omega)
-  have r2 := r (d + 30 * m.tmod n)
-  have h3 := natAbs_tdiv_bound (a := ns + (d + 30 * m.tmod n).tmod n * dayNanos) (b := n) (k := 316224000000000000000)
-    (by simp only [dayNanos]; omega)
-  have h4 := natAbs_tdiv_bound (a := (ns + (d + 30 * m.tmod n).tmod n * dayNanos).tdiv n) (b := 1000) (k := 316224000000000000) (by omega)
-  simp only [SqlType.build, dividedInterval, Datum.HasType]
-  omega
-
 theorem sum_perm' {l l' : List Int} (h : l.Perm l') : l.sum = l'.sum := by
   induction h with
   | nil => rfl
@@ -235,10 +209,12 @@ theorem sumEntry_ok (t : SqlType) : (sumEntry t).Ok := by
 total is formed in a wider type. The source (`SumAggregator`) forms it so, and BigQuery gave the average of two greatest values; neither is a
 promise, so the error is permitted under the condition of SUM.
 
-意味: AVG。NUMERIC、BIGNUMERIC、INTERVAL の平均。平均は型の範囲を出ないが、合計が途中で範囲を出うるなら、失敗しうる。 -/
+The mean of INTERVAL is `avgInterval`.
+
+意味: AVG。NUMERIC と BIGNUMERIC の平均。平均は型の範囲を出ないが、合計が途中で範囲を出うるなら、失敗しうる。 -/
 def avgEntry (t : SqlType) : AggEntry where
   text := "AVG"
-  sig ts := if ts = [t] ∧ t.summed = true then some t else none
+  sig ts := if ts = [t] ∧ (t = .numeric ∨ t = .bignumeric) then some t else none
   run _ rows := settled (avgValue t rows) (sumMore t rows)
   safe := TotalFits t
 
@@ -256,24 +232,12 @@ theorem avgEntry_ok (t : SqlType) : (avgEntry t).Ok := by
     split at he
     · cases he
     · rename_i hn
-      have hty : (t.mean (sumParts id (datums rows')) (datums rows').length).HasType t := by
-        unfold SqlType.mean
-        split
-        · subst t
-          exact dividedInterval_typed (List.length_pos_iff.2 (by intro e; simp [e] at hn)) ((hsafe.perm hp).sum rfl)
-        · refine avg_typed ?_ (fun r hr => ht r (hp.mem_iff.1 hr)) (by simpa using hn)
-          cases t <;> simp_all [SqlType.summed]
-      rw [ite_eq_left hty] at he; cases he
+      rw [ite_eq_left (avg_typed hq (fun r hr => ht r (hp.mem_iff.1 hr)) (by simpa using hn))] at he; cases he
 
 example : (sumEntry .numeric).run none [[some (.numeric 1500000000)], [none], [some (.numeric 2250000000)]] = .pure (some (.numeric 3750000000)) := by
   decide
 example : (avgEntry .numeric).run none [[some (.numeric 1000000000)], [some (.numeric 1000000000)], [some (.numeric 0)]] =
     .pure (some (.numeric 666666667)) := by decide
--- what BigQuery gave: 1 month and 2 months 1 day; 1.9 µs below 0; three values of different signs, and a NULL
-example : (avgEntry .interval).run none [[some (.interval 1 0 0)], [some (.interval 2 1 0)]] = .pure (some (.interval 1 15 43200000000000)) := by decide
-example : (avgEntry .interval).run none [[some (.interval 0 0 (-1900))]] = .pure (some (.interval 0 0 (-1000))) := by decide
-example : (avgEntry .interval).run none [[some (.interval 1 0 0)], [some (.interval (-2) 1 18000000000000)], [some (.interval 3 (-2) 500000000)], [none]] =
-    .pure (some (.interval 0 19 63600166666000)) := by decide
 /-- The total is outside NUMERIC, the average is not: the average or an error. -/
 example : (avgEntry .numeric).run none [[some (.numeric numericMax)], [some (.numeric numericMax)]] =
     ⟨some (.numeric numericMax), true, [.overflow]⟩ := by decide

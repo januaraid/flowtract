@@ -77,14 +77,22 @@ def float? (a b r : Float.Model) : Except Err Value :=
 /-- An INTERVAL in nanoseconds, a month taken as 30 days and a day as 24 hours: how two of them are compared. -/
 def intervalNanos (months days ns : Int) : Int := (months * 30 + days) * dayNanos + ns
 
-/-- The rest of the months goes to the days, the rest of the days to the hours; every quotient is cut toward zero. The reference of BigQuery does not say
-that the last one is cut to a whole microsecond: the source does it (`IntervalValue::Divide`, `round_to_micros`), and so did BigQuery (December 2026).
+/-- The rest of the months goes to the days, the rest of the days to the hours; every quotient is cut toward zero (`IntervalValue::Divide` of the source, and
+what BigQuery gave). The reference of BigQuery says nothing about it.
 
 意味: INTERVAL（`m` か月、`d` 日、`ns` ナノ秒）を `n` で割ったもの。割り切れない月は 30 日、割り切れない日は 24 時間として、小さい部分に送る。最後の部分は、
-0 に近い方へ、マイクロ秒の整数倍に切り捨てる。`n` は 0 でないものとする。 -/
-def dividedInterval (m d ns n : Int) : Int × Int × Int :=
+0 に近い方へ、ナノ秒に切り捨てる。`n` は 0 でないものとする。 -/
+def intervalQuotient (m d ns n : Int) : Int × Int × Int :=
   let days := d + 30 * m.tmod n
-  (m.tdiv n, days.tdiv n, ((ns + days.tmod n * dayNanos).tdiv n).tdiv 1000 * 1000)
+  (m.tdiv n, days.tdiv n, (ns + days.tmod n * dayNanos).tdiv n)
+
+/-- What BigQuery gave (December 2026). The source cuts so in one of its modes (`round_to_micros`) and keeps the nanoseconds in the other; which mode BigQuery
+has is documented nowhere. So the conversion permits both results (`TwofoldFact.intervalOver`, `avgInterval`).
+
+意味: `intervalQuotient` の最後の部分を、さらに、0 に近い方へ、マイクロ秒の整数倍に切り捨てたもの。 -/
+def dividedInterval (m d ns n : Int) : Int × Int × Int :=
+  let q := intervalQuotient m d ns n
+  (q.1, q.2.1, q.2.2.tdiv 1000 * 1000)
 
 /-- `a` comes before `b`; the beginning of a range without one is before everything. -/
 def startLt : Option Int → Option Int → Bool

@@ -198,7 +198,7 @@ def modsSyn (m : AggMods) : Syn :=
 
 def aggLibSyn : AggLib → Syn
   | .countIf => .node "countIf" [] | .concat => .node "concat" [] | .openSum => .node "openSum" [] | .openAvg => .node "openAvg" []
-  | .approxCount => .node "approxCount" []
+  | .openAvgInterval => .node "openAvgInterval" [] | .approxCount => .node "approxCount" []
   | .exactSum t => .node "exactSum" [("type", typeSyn t)]
   | .exactAvg t => .node "exactAvg" [("type", typeSyn t)]
   | .bits o => .node "bits" [("operation", .node (match o with | .and => "and" | .or => "or" | .xor => "xor") [])]

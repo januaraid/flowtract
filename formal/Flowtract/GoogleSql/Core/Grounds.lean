@@ -429,7 +429,7 @@ def SketchFact.nonNullGrounds : SketchFact → List Ground
 /-- 意味: 文書だけでは結果が決まらない引数が一部にある関数が、NULL の引数に NULL を返すとみなす根拠。 -/
 def TwofoldFact.strictGrounds : TwofoldFact → List Ground
   | .rangeBucket _ => []
-  | .slice _ | .dates _ | .dateOfParts | .datetimeOfParts | .timeOfParts => [callRule]
+  | .slice _ | .dates _ | .dateOfParts | .datetimeOfParts | .timeOfParts | .intervalOver => [callRule]
 
 /-- 意味: 文書だけでは結果が決まらない引数が一部にある関数が、NULL でない引数に NULL を返さないとみなす根拠。 -/
 def TwofoldFact.nonNullGrounds : TwofoldFact → List Ground
@@ -437,6 +437,7 @@ def TwofoldFact.nonNullGrounds : TwofoldFact → List Ground
   | .slice _ => [.source "common/builtin_function_array.cc"]
   | .dates _ => [.source "public/functions/generate_array.h"]
   | .dateOfParts | .datetimeOfParts | .timeOfParts => [timeSource]
+  | .intervalOver => [.source "public/interval_value.cc"]
 
 /-- 意味: 値を定めきっていない関数が、NULL の引数に NULL を返すとみなす根拠。空なら、根拠が無い。 -/
 def BuiltinFn.strictGrounds : BuiltinFn → List Ground
@@ -487,7 +488,7 @@ def Sketch.grounds : Sketch → List Ground
 
 /-- 意味: 集約関数を、失敗しうるとした行のほかでは失敗しないとみなす根拠。 -/
 def AggLib.grounds : AggLib → List Ground
-  | .exactSum _ | .exactAvg _ | .openSum | .openAvg => [.named "aggregate_functions", engine]
+  | .exactSum _ | .exactAvg _ | .openSum | .openAvg | .openAvgInterval => [.named "aggregate_functions", engine]
   | .countIf | .bits _ | .extreme _ _ | .concat | .join _ | .stat _ | .pairStat _ => [engine]
   -- the page names an error of APPROX_TOP_SUM alone, and does not say that the others have none, so for these it is no ground
   | .approxCount => [.seen "no rows, NULL, INT64, BOOL, BYTES, NaN and -inf, the largest BIGNUMERIC, the first and the last DATE and TIMESTAMP, texts of 1,000,000 characters"]
