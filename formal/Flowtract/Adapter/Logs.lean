@@ -120,9 +120,36 @@ def keysOfText (table : Option String) (s : String) : List (String × GoogleSql.
 #guard keysOfText none "INSERT INTO p.l.a SELECT 1; ALTER TABLE `p.m.t` ADD CONSTRAINT IF NOT EXISTS Fk FOREIGN KEY (a, `b`) REFERENCES p.m.u (x, y) NOT ENFORCED, ADD PRIMARY KEY (a) NOT ENFORCED" =
     [("p.m.t", ⟨some "fk", ["a", "b"], some ("p.m.u", ["x", "y"])⟩), ("p.m.t", ⟨none, ["a"], none⟩)]
 
-/-- 意味: `writers` のどれかの文か、`nodes` のどれかの契約が宣言するキーと、そのテーブル。 -/
-def declaredKeys (writers : List Writer) (nodes : List RawNode) : List (String × GoogleSql.TableKey) :=
-  ((writers.flatMap (·.texts)).eraseDups.flatMap (keysOfText none) ++ nodes.flatMap fun n =>
+/-- A name `dataset.table` stands for the table of the default project; where several projects have one, all of them count.
+
+意味: 文に書かれた名前 `t` が表しうるテーブル。プロジェクトまで書かれていれば、それだけ。`dataset.table` なら、`names`（プロジェクトの作るか書くテーブル）のうち、その名前で終わるもの。 -/
+def fullNames (names : List String) (t : String) : List String :=
+  if threeParts t then [t] else
+    let ps := (Word.name t).parts
+    if ps.length = 2 then names.filter fun n => threeParts n && (Word.name n).parts.drop 1 == ps else []
+
+/-- 意味: 文字列 `s` の文が宣言するキーのうち、テーブルが分かるもの（`fullNames`）。 -/
+def keysNamed (names : List String) (s : String) : List (String × GoogleSql.TableKey) :=
+  (keysOfText none s).flatMap fun x => (fullNames names x.1).map (·, { x.2 with refers := x.2.refers.map fun r => ((fullNames names r.1).headD r.1, r.2) })
+
+/-- 意味: `writers` のどれかの文が宣言するキーと、その要素の名前とテーブル。`names` は、`fullNames` のもの。 -/
+def keysByEntry (names : List String) (writers : List Writer) : List (String × String × GoogleSql.TableKey) :=
+  (writers.flatMap fun w => w.texts.flatMap fun t => (keysNamed names t).map (w.name, ·)).eraseDups
+
+/-- BigQuery takes no key without NOT ENFORCED, so that these words count the keys, also those in a text for EXECUTE IMMEDIATE.
+
+意味: 要素の文のどれかに、`NOT ENFORCED` が、テーブルの分かるキー（`fullNames`）より多く書かれていること。列の横に書かれたキーなどがある。 -/
+def Writer.keysUnread (names : List String) (w : Writer) : Bool := w.texts.any fun t =>
+  let s := t.toLower
+  (s.splitOn "enforced").length > 1 &&
+    decide (((keysOfText none t).filter fun x => !(fullNames names x.1).isEmpty).length < ((" ".intercalate ((s.splitToList Char.isWhitespace).filter (· != ""))).splitOn "not enforced").length - 1)
+
+#guard ["CREATE TABLE p.m.t (a INT64 PRIMARY KEY NOT ENFORCED)", "EXECUTE IMMEDIATE 'ALTER TABLE p.m.t ADD PRIMARY KEY (a) NOT\n ENFORCED'", "ALTER TABLE x.t ADD PRIMARY KEY (a) NOT ENFORCED", "ALTER TABLE `M.t` ADD PRIMARY KEY (a) NOT ENFORCED",
+    "ALTER TABLE p.m.t ADD PRIMARY KEY (a) NOT ENFORCED"].map (fun t => { name := "x", texts := [t] : Writer }.keysUnread ["p.m.t"]) = [true, true, true, false, false]
+
+/-- 意味: 要素の文か、`nodes` のどれかの契約が宣言するキーと、そのテーブル。`byEntry` は、`keysByEntry`。 -/
+def declaredKeys (byEntry : List (String × String × GoogleSql.TableKey)) (nodes : List RawNode) : List (String × GoogleSql.TableKey) :=
+  (byEntry.map (·.2) ++ nodes.flatMap fun n =>
     n.keys.flatMap (keysOfText (some n.name)) ++ n.foreign.map fun k => (n.name, ⟨some "", k.columns, some (k.to, k.refers)⟩)).eraseDups
 
 /-- An incremental node can keep the table of the node it refers to, and what an operation does is not looked at here: the key is taken as still there then, and the rows are checked.
@@ -130,10 +157,12 @@ def declaredKeys (writers : List Writer) (nodes : List RawNode) : List (String �
 意味: ノード `m` が、どの実行でも、自分のテーブルを作り直すこと。 -/
 def RawNode.remakes (m : RawNode) : Bool := m.kind == .table && m.external.isNone && m.sentFor.isNone
 
-/-- 意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）のうち、`n` の文が見うるテーブルのものと、そのうち、もう無い外部キーの指すテーブル（`RawNode.renewed`）を加えたもの。`nodes` は、プロジェクトのノード。 -/
-def RawNode.withKeys (keys : List (String × GoogleSql.TableKey)) (nodes : List RawNode) (n : RawNode) : RawNode :=
+/-- 意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、外部キーの指すテーブルのうち、もう無いキーのもの（`RawNode.renewed`）とノードが作るもの（`RawNode.refilled`）を加えたもの。
+`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`nodes` は、プロジェクトのノード。 -/
+def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (unread : List String) (keys : List (String × GoogleSql.TableKey)) (nodes : List RawNode) (n : RawNode) : RawNode :=
   { n with
-    known := keys
+    known := keys, keyedBy := byEntry, keysUnread := unread
+    refilled := (keys.filterMap fun k => k.2.refers.map (·.1)).eraseDups.filter fun p => n.declaredDeps.contains p && nodes.any (·.name == p)
     renewed := (keys.filterMap fun k => if k.1 == n.name then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
       n.declaredDeps.contains p && nodes.any fun m => m.name == p && m.remakes }
 

@@ -163,9 +163,12 @@ def Reading.made (r : Reading) : List (String × String) :=
 /-- 意味: `Reading.linked` のノード。 -/
 def Reading.linkedNodes (r : Reading) : List RawNode :=
   let ws := unsureTables r.made
-  let keys := declaredKeys r.writers r.extraction.content.nodes
+  let names := (r.extraction.content.nodes.flatMap fun n => n.name :: n.writesBeside.map (·.1)).eraseDups
+  let byEntry := keysByEntry names r.writers
+  let unread := ((r.writers.filter (·.keysUnread names)).map (·.name)).eraseDups
+  let keys := declaredKeys byEntry r.extraction.content.nodes
   (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map fun n =>
-    (n.withKeys keys r.extraction.content.nodes).withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
+    (n.withKeys byEntry unread keys r.extraction.content.nodes).withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
 警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを

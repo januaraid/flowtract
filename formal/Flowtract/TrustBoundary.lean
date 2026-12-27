@@ -925,13 +925,14 @@ formal model. What it rests on and does not establish:
   and does not read declared constraints, so on data that violate a declared constraint
   the real result may lie outside what the model permits. For a key that a statement of the
   verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY or FOREIGN KEY, an enforced dbt contract), that the rows the run writes satisfy it is
-  part of normal execution: it is checked after every statement that can break it (`Tree.Scope.keyChecks`). No circle: a run is one of the model
+  asked in normal execution: the conversion puts a check after the statements that add or change rows, or change the table a foreign key refers to, and before the first statement where another node has changed that table, and after the last one where another entry declares the key (`Tree.Scope.keyChecks`, `Tree.Scope.firstChecks`, `Tree.Scope.lastChecks`). That
+  a check stands wherever a key can be broken is trusted, not proved (see the list of the checks of the conversion). No circle: a run is one of the model
   up to the first write that breaks a key, because until then every declared key was checked, or its rows are listed for confirmation, and an optimizer that relies on them changes nothing; that write itself is computed
   from tables whose keys hold, so what the check says of its rows is so. That the optimizer relies on nothing but the declared keys is trusted.
   A key that some entry of the project declares on a table is taken as possibly there when a script begins (`Adapter.RawNode.known`, found in the texts of the statements and in the contracts; where a
-  statement leaves a key that was not found there, its rows are listed). Listed for confirmation (`Translate.keyPremises`): that the rows a table has before the run were left by runs of these statements, and that they
-  still satisfy a foreign key when another node has changed the table it refers to; the rows of a foreign key to a table that is no declared dependency of the node; the keys that a table made
-  with LIKE, COPY or CLONE takes over from a table whose keys are not known. A foreign key is taken to end when the table it refers to is replaced or dropped, or loses its primary key: BigQuery was seen to
+  statement leaves a key that was not found there, its rows are listed). Listed for confirmation (`Translate.keyPremises`): that the rows a table has before the run were left by runs of these statements; the rows of a foreign key to a table that is no declared dependency of the node; the keys that a table made
+  with LIKE, COPY or CLONE takes over from a table whose keys are not known; the keys that an entry outside the closure declares on a table of the closure, and the entries there that declare one in a form that is not read (`Translate.strayKeys`). An entry whose statements the artifacts do not show can declare
+  a key of which nothing is told. A foreign key is taken to end when the table it refers to is replaced or dropped, or loses its primary key: BigQuery was seen to
   do so (a finite observation), its documentation does not say it, and it is listed where it matters (`GoogleSql.endedText`). Which types and how many columns a key
   may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. Nothing is concluded from a declared
   constraint: a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
@@ -976,7 +977,8 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.mayName`, `Schema.mayStandFor`);
   that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
   not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that a statement around a query which makes partitions expire is
-  noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); and that the query written for a table that a program makes hands on exactly the rows of its dependencies
+  noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); that every key a table can have is found (`Adapter.declaredKeys`) and asked for at every point where its rows, or those of the table it refers to, can have come to break it, by a query that means the key
+  (`GoogleSql.Tree.Scope.keyChecks`, `GoogleSql.Tree.Scope.firstChecks`, `GoogleSql.Tree.Scope.lastChecks`; proved is what the queries `Rel.keyAsked` and `Rel.refAsked` say when they answer TRUE); and that the query written for a table that a program makes hands on exactly the rows of its dependencies
   (`Translate.standIn`).
 * **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a
   query that reads it is run as one statement with the query of the view in its place (`GoogleSql.Core.Closure`). So an

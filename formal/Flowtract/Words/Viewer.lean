@@ -281,6 +281,7 @@ reading_phrase vwNoneListed (x : Adapter.Json) : "違いのある要件が無い
 reading_phrase vwSubstanceOf (D : Delta) (k : String) : "{D}の、索引名{k}の要件の、保証に関わる変更の種類の並び" := substanceOf D k
 reading_phrase vwMarkedRow (r : Adapter.Json) (n : Nat) : "位置{n}（先頭が位置 0）の行{r}を、行番号の横に印を付けて示した表の行" := markedRow r n
 reading_phrase vwRowMarked (x y : Adapter.Json) : "反例の内容{x}の入力に、原因{y}の行として印の付く行があることの印" := rowMarked x y
+reading_phrase vwBrokenKeyCode : "宣言されたキーを破ることをデータに書く名前" := Verify.brokenKeyCode
 reading_phrase vwErrorCode (e : GoogleSql.Core.Err) : "エラー{e}をデータに書く名前" := Verify.errorCode e
 reading_phrase vwProvedAny (r : Adapter.Json) : "検証結果{r}に、証明済みの命題か正常実行があることの印" := provedAny r
 reading_phrase vwPropCondition (q : PropOf) : "{q}の属する条件の文" := q.condition
@@ -549,6 +550,7 @@ reading_names Flowtract.Viewer.contracts_said : chosen => "指した条件", n =
 reading_names Flowtract.Viewer.own_title : chosen => "指した条件"
 reading_names Flowtract.Viewer.early_said : sr => "検証結果", v => "条件の文"
 reading_names Flowtract.Viewer.cause_said : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"
+reading_names Flowtract.Viewer.broken_key_said : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"
 reading_names Flowtract.Viewer.confirmed_heading : ct => "反例の内容", early => "早い評価の指定", cause => "原因の記録"
 reading_names Flowtract.Viewer.violated_condition : chosen => "指した条件", x => "条件のデータ", dg => "宣言識別子", s => "命題項目", d => "宣言のデータ", p => "命題記録", st => "状況記録", e => "命題の結果", y => "反例のデータ", m => "反例の番号"
 reading_names Flowtract.Viewer.contracts_declared : x => "宣言した契約", t => "検証対象の項目"

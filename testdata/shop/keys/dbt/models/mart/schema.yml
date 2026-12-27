@@ -27,3 +27,29 @@ models:
           - type: not_null
       - name: largest_cents
         data_type: int64
+  - name: last_orders
+    config:
+      contract: {enforced: true}
+    constraints:
+      - type: primary_key
+        columns: [customer_id]
+    columns:
+      - name: customer_id
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: last_order_id
+        data_type: int64
+  - name: last_orders_ungrouped
+    config:
+      contract: {enforced: true}
+    constraints:
+      - type: primary_key
+        columns: [customer_id]
+    columns:
+      - name: customer_id
+        data_type: int64
+        constraints:
+          - type: not_null
+      - name: last_order_id
+        data_type: int64
