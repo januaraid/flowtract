@@ -1223,25 +1223,39 @@ theorem onceNotes_told {m c : Proto.Msg} {n : String} {k : Int} (hc : c ∈ call
   · rename_i he; rw [he] at h; cases h
   · rfl
 
-/-- 意味: 名前 `n` の関数について、同じ数の引数を取る契約が 2 つ以上あり、位置 `i` の引数の型が違うこと。解析器が初めから持つ関数は、解析器が型を決めるので、含まない。 -/
+/-- 意味: 契約 `a` の位置 `i` の引数と、契約 `b` の位置 `j` の引数が、1 つの引数であること。どちらにも名前があれば、名前で比べる（大文字と小文字を区別しない）。名前の無いものは、位置で比べる。
+先頭の引数は、名前を書かずに渡せるので、名前が違っても位置で比べる。 -/
+def sameParameter (a b : Contract) (i j : Nat) : Bool :=
+  let x := (a.inputs.getD i "").toLower
+  let y := (b.inputs.getD j "").toLower
+  decide (i = j ∧ (i = 0 ∨ x = "" ∨ y = "") ∨ x ≠ "" ∧ x = y)
+
+/-- 意味: 式の中で呼ぶ関数 `n` について、同じ数の引数を取る契約が 2 つ以上あり、位置 `i` の引数の型が、別の契約の同じ引数の型と違うこと。解析器が初めから持つ関数は、解析器が型を決めるので、含まない。
+表関数の契約が挙げるのは、引数ではなく表の列の型なので、含まない。 -/
 def severalTypes (E : List Extern) (n : String) (i : Nat) : Bool := E.any fun a => E.any fun b =>
-  decide (a.name = n ∧ b.name = n) && a.context.isSome && b.context.isSome && decide (a.contract.form.input.length = b.contract.form.input.length) &&
-    decide (a.contract.form.input[i]? ≠ b.contract.form.input[i]?)
+  decide (a.name = n ∧ b.name = n) && a.context.isSome && b.context.isSome && a.contract.form.inExpression && b.contract.form.inExpression &&
+    decide (a.contract.form.input.length = b.contract.form.input.length) &&
+    (List.range b.contract.form.input.length).any fun j => sameParameter a.contract b.contract i j && decide (a.contract.form.input[i]? ≠ b.contract.form.input[j]?)
 
 /-- 意味: 契約の相手の、文での名前。スクリプトの作る関数と、宣言した外部の関数とモデル。 -/
 def Decls.spellings (D : Decls) : Spellings :=
   ⟨fun n k => (scriptSpelling n).or ((D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling)), D.model?, severalTypes D.externs⟩
 
-/-- 題名: 同じ数の引数を取る 2 つの契約が、1 つの関数の、ある位置の引数の型を別々に書いていれば、その位置は、型の違う位置として扱われる
+/-- 題名: 式の中で呼ぶ 1 つの関数について、同じ数の引数を取る 2 つの契約が、1 つの引数の型を別々に書いていれば、その引数は、型の違うものとして扱われる
 
 変数:
 * `D` — 宣言の一覧
 * `a`、`b` — 1 つの関数の、2 つの契約の対応
-* `i` — 引数の位置 -/
+* `i`、`j` — その引数の、それぞれの契約での位置 -/
 theorem several_told {D : Decls} {a b : Extern} (ha : a ∈ D.externs) (hb : b ∈ D.externs) (hn : b.name = a.name) (ka : a.context.isSome = true) (kb : b.context.isSome = true)
-    (hl : a.contract.form.input.length = b.contract.form.input.length) {i : Nat} (hi : a.contract.form.input[i]? ≠ b.contract.form.input[i]?) :
-    D.spellings.several a.name i = true :=
-  List.any_eq_true.2 ⟨a, ha, List.any_eq_true.2 ⟨b, hb, by simp [hn, ka, kb, hl, hi]⟩⟩
+    (fa : a.contract.form.inExpression = true) (fb : b.contract.form.inExpression = true) (hl : a.contract.form.input.length = b.contract.form.input.length)
+    {i j : Nat} (hj : j < b.contract.form.input.length) (hs : sameParameter a.contract b.contract i j = true) (hi : a.contract.form.input[i]? ≠ b.contract.form.input[j]?) :
+    D.spellings.several a.name i = true := by
+  have h : ((List.range b.contract.form.input.length).any fun j => sameParameter a.contract b.contract i j && decide (a.contract.form.input[i]? ≠ b.contract.form.input[j]?)) = true :=
+    List.any_eq_true.2 ⟨j, List.mem_range.2 hj, by rw [hs, decide_eq_true hi]; rfl⟩
+  refine List.any_eq_true.2 ⟨a, ha, List.any_eq_true.2 ⟨b, hb, ?_⟩⟩
+  rw [h, hn, ka, kb, fa, fb, hl]
+  simp
 
 def Decls.env (D : Decls) : Env where
   call := D.callReasons

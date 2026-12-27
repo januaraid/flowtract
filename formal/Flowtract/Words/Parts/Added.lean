@@ -378,6 +378,8 @@ reading_phrase nwTypesAsk (ts : String) : "関数の宣言した引数の型が{
 reading_phrase nwPassedAsWritten (a : Proto.Msg) : "引数{a}が、書かれたままの型で渡されると分かるかどうか" := Tree.passedAsWritten a
 reading_phrase nwConvertedAt (p : Tree.Spellings) (c : Proto.Msg) : "呼び出し{c}の、{p}で契約によって型の違う位置の引数のうち、変換したかもしれないものの位置" := Tree.convertedAt p c
 reading_phrase nwConvertedReasons (p : Tree.Spellings) (m : Proto.Msg) : "{p}のもとで、{m}を、変換したかもしれない引数のために断る理由" := Tree.convertedReasons p m
+reading_phrase nwInExpression (f : Form) : "{f}が、式の中で呼ぶ形かどうか" := f.inExpression
+reading_phrase nwSameParameter (a b : GoogleSql.Core.Contract) (i j : Nat) : "{a}の位置{i}の引数と{b}の位置{j}の引数が、1 つの引数かどうか" := Tree.sameParameter a b i j
 reading_phrase nwSeveralTypes (es : List Tree.Extern) (n : String) (i : Nat) : "{es}の、関数{n}の契約が、位置{i}の引数の型を別々に書いているかどうか" := Tree.severalTypes es n i
 reading_noun nwOnceAsk : "同じ結果を約束しない契約の、1 つの行の値の扱い" := Translate.onceAsk
 reading_phrase nwColumnNames (c : Translate.ContractDecl) (is : List Nat) : "{c}の、位置{is}の列の名前" := c.columnNames is
