@@ -391,6 +391,18 @@ theorem stateSatisfies_holds {_ : RunMoment} {n : String} {inv : Table → Prop}
     forall_eq, restrictTo, ↓reduceIte]
   exact ⟨fun h t ht => h (by simp [ht]) t ht, fun h _ => h⟩
 
+/-- 題名: 1 つのテーブルの行についての前提は、そのテーブルの行について、書かれたとおりのことを言う
+
+**An assumption about the rows of one table, applied**: `(ha.1.2 _ (by simp)).rows hd`, without `restrictTo`.
+
+変数:
+* `h` — 前提。`ha.1.2 _ (by simp)` が渡す
+* `ht` — テーブルの行
+* `e` — 前提が、1 つのテーブルを宣言し、`pred := fun db => ∀ t, db "<テーブル>" = some t → P t` の形であること。この形か `stateSatisfies` で書いた前提なら、`rfl` で決まる -/
+theorem _root_.Flowtract.AssumptionDef.holds.rows {_ : RunMoment} {a : AssumptionDef} {n : String} {P : Table → Prop} {db : Database} {t : Table}
+    (h : a.holds db) (ht : db n = some t) (e : a = stateSatisfies n P := by rfl) : P t := by
+  subst e; exact stateSatisfies_holds.1 h t ht
+
 /-- 題名: 初回の作成で成り立ち、更新で保たれる性質は、何回実行した後にも成り立つ
 
 **What the creation establishes and every run preserves holds after every sequence of runs.** One theorem covers both: the postcondition
