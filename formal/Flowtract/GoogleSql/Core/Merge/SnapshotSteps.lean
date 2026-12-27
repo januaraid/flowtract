@@ -7,8 +7,9 @@ import Flowtract.GoogleSql.Core.Keeps
 
 `Merge.Snapshot` says what the conditions of a snapshot mean. Here are the two statements as a whole:
 
-* `Snapshot.staged` — the staging query: which rows are staged, and that no identifier and no new key is staged twice;
-* `Snapshot.merge_steps` — the MERGE: it does not fail, and afterwards the table is a list of records again, at most one of them open for a key.
+* `Snapshot.staged` — the staging query: which rows are staged (exactly those), and that no identifier and no new key is staged twice;
+* `Snapshot.merge_steps` — the MERGE: it does not fail, and afterwards the table is a list of records again, at most one of them open for a key; every record is one from
+  before, one ended or one staged (`from'`), and none of these is missing (`Snapshot.Kept`).
 
 An author describes the records and the rows of the snapshot's query by types of their own (`δ` and `γ`: a structure or a tuple of the values) and by functions that
 write a row (`rec` and `row`). `Table.parsed` turns the rows of a table into such a list. What is left to show about the columns is then a computation (`rfl`).
@@ -40,6 +41,18 @@ structure Staged {β γ δ : Type} (old : List δ) (isOpen : δ → Bool) (k : �
   closed : ∀ c ∈ ns, ∀ a ∈ old, isOpen a = true → k a = kc c → ∃ c', (a, c') ∈ es
   ids : (ns.map idc ++ es.map fun x => idr x.1).Nodup
   own : ∀ a ∈ old, ∀ a' ∈ old, isOpen a = true → isOpen a' = true → idr a = idr a' → a = a'
+
+/-- 意味: MERGE の後の記録 `after` に、在るはずの記録がすべて在ること。記録は、書かれた行（`rec`）として述べる。
+
+* `rest` — 終わらせなかった、前からの記録は、そのまま在る。
+* `ended` — 終わらせる記録は、終わりの時刻の付いた形で在る。
+* `born` — 新しい記録は在る。ただし、前からの記録のどれかと識別子が同じ行は、MERGE が追加しない。識別子は鍵と時刻から作るので、これが起こりうるのは、終わった
+  記録と同じ鍵と時刻の行が、もう 1 度来たときである（`apart` が述べるのは、開いた記録についてだけである）。 -/
+structure Kept {γ δ : Type} (rec : δ → Row) (idr : δ → String) (idc : γ → String) (close : δ → γ → δ) (born : γ → δ) (old : List δ) (ns : List γ) (es : List (δ × γ))
+    (after : List δ) : Prop where
+  rest : ∀ d ∈ old, (∀ x ∈ es, x.1 ≠ d) → rec d ∈ after.map rec
+  ended : ∀ x ∈ es, rec (close x.1 x.2) ∈ after.map rec
+  born : ∀ c ∈ ns, (∀ d ∈ old, idr d ≠ idc c) → rec (born c) ∈ after.map rec
 
 /-- 意味: dbt の一時テーブルの問い合わせの、片側。結合の行から、3 段の SELECT で行を作る。 -/
 abbrev select (p₁ p₂ p₃ : List Expr) (q : Rel) : Rel := .project p₁ (.project p₂ (.project p₃ q))
@@ -112,7 +125,11 @@ private theorem met {X : List Row} {r : δ → Row} {on : Row → Bool} {c : β}
 the open records twice. Of a row a new record is staged where its key has no open record or `late` holds of the two; of an open record its end where `late` holds of the
 row with its key. `late` is what the strategy calls a change: another value (`check`), an earlier time (`timestamp`).
 
-述べていないこと: `hard_deletes` で、問い合わせに無くなった鍵の記録も終わらせる snapshot（3 つめの部分を UNION する）。
+結論は、一時テーブルの行の一覧、`Staged`、そして `ns` と `es` が何から成るかである。`ns` の行と `es` の組は、どれも変わった行であり（3 つめと 4 つめ）、逆に、
+変わった行はどれも `ns` に、終わるべき開いた記録はどれも `es` に在る（5 つめと 6 つめ）。5 つめの、開いた記録の無い行を選ぶ条件が成り立つことは、`Snapshot.insertIf_absent` で示せる。
+
+述べていないこと: `hard_deletes` が `ignore`（既定）でない snapshot。問い合わせに無くなった鍵の記録も終わらせるので、3 つめの部分を UNION し、問い合わせの形が違う。`dbt_valid_to_current` か、
+一覧の `unique_key` のある snapshot の問い合わせがこの形になるかは、確かめていない。
 
 変数:
 * `row`、`rec` — 問い合わせの行と、テーブルの記録を書く関数。`kc`、`k` は、その鍵
@@ -140,7 +157,9 @@ theorem staged {wl wr wl' wr' : Nat} {late : δ → γ → Bool} {l₁ l₂ fres
     (apart : ∀ c ∈ cs, ∀ a ∈ old, isOpen a = true → idc c = idr a → k a = kc c ∧ late a c = false) :
     ∃ (ns : List γ) (es : List (δ × γ)), ((Rel.union (select p₁ p₂ p₃ (.filter cond (.join .left wl wr on₁ (.project es₁ Q) (.project os (.filter op (.scan T))))))
       (select q₁ q₂ q₃ (.join .inner wl' wr' on₂ (.project es₂ Q) (.project os (.filter op (.scan T)))))).den w db ch s (Row.full [])).rows.Perm
-        (ns.map fresh ++ es.map fun x => ended x.1 x.2) ∧ Staged old isOpen k kc idr idc ns es ∧ (∀ c ∈ ns, c ∈ cs) ∧ ∀ x ∈ es, x.2 ∈ cs ∧ late x.1 x.2 = true := by
+        (ns.map fresh ++ es.map fun x => ended x.1 x.2) ∧ Staged old isOpen k kc idr idc ns es ∧ (∀ c ∈ ns, c ∈ cs) ∧ (∀ x ∈ es, x.2 ∈ cs ∧ late x.1 x.2 = true) ∧
+        (∀ c ∈ cs, (cond.eval w.env (Row.full []) (l₁ c ++ nulls wr).full).val.isTrue = true → (∀ a ∈ old, isOpen a = true → k a = kc c → late a c = true) → c ∈ ns) ∧
+        ∀ c ∈ cs, ∀ a ∈ old, isOpen a = true → k a = kc c → late a c = true → (a, c) ∈ es := by
   -- the sides of the joins
   have R : ∀ ch s, ((Rel.project os (.filter op (.scan T))).den w db ch s (Row.full [])).errs = [] →
       ((Rel.project os (.filter op (.scan T))).den w db ch s (Row.full [])).rows.Perm ((old.filter isOpen).map r) := fun ch s h => by
@@ -172,7 +191,7 @@ theorem staged {wl wr wl' wr' : Nat} {late : δ → γ → Bool} {l₁ l₂ fres
       (selected w.env p₁ p₂ p₃) = [selected w.env p₁ p₂ p₃ x] := fun x h => by simp only [List.filter_cons, h, ↓reduceIte, List.filter_nil]; rfl
   have neg : ∀ x : Row, ¬ (cond.eval w.env (Row.full []) x.full).val.isTrue = true → ([x].filter fun r => (cond.eval w.env (Row.full []) r.full).val.isTrue).map
       (selected w.env p₁ p₂ p₃) = [] := fun x h => by simp only [List.filter_cons, h, List.filter_nil]; rfl
-  obtain ⟨ns, en, n1, n2, -⟩ := parsed_keyed (f := fresh) (g' := kc) (P := fun c z => z = c ∧ ∀ a ∈ old, isOpen a = true → k a = kc c → late a c = true)
+  obtain ⟨ns, en, n1, n2, n3⟩ := parsed_keyed (f := fresh) (g' := kc) (P := fun c z => z = c ∧ ∀ a ∈ old, isOpen a = true → k a = kc c → late a c = true)
       (F := fun c => ((Den.leftRows true wr (l₁ c) (Den.matched (on₁.eval w.env (Row.full [])) (l₁ c) _)).filter fun r =>
         (cond.eval w.env (Row.full []) r.full).val.isTrue).map (selected w.env p₁ p₂ p₃)) keys fun c hc => by
     have o := out₁ c hc
@@ -203,7 +222,7 @@ theorem staged {wl wr wl' wr' : Nat} {late : δ → γ → Bool} {l₁ l₂ fres
     obtain ⟨c', h', ⟨rfl, h⟩, -⟩ := m1 x hx; exact ⟨h', h⟩
   refine ⟨ns, es, ?_, ⟨n2, fun x hx => ⟨(he x hx).2.1, (he x hx).2.2.1, (he x hx).2.2.2.1⟩, fun c hc a ha ho ka => ?_, ?_,
     fun a ha a' ha' ho ho' e => eq_of_key opens (List.mem_filter.2 ⟨ha, ho⟩) (List.mem_filter.2 ⟨ha', ho'⟩) (idr_inj a ha a' ha' ho ho' e)⟩,
-    fun c hc => (hn c hc).1, fun x hx => ⟨(he x hx).1, (he x hx).2.2.2.2⟩⟩
+    fun c hc => (hn c hc).1, fun x hx => ⟨(he x hx).1, (he x hx).2.2.2.2⟩, fun c hc absent all => ?_, fun c hc a ha ho ka t => ?_⟩
   · rw [e, e1, e2, e3, e4, e5, ← en, ← ee]
     refine List.Perm.append ?_ ?_
     · refine (((Lᵢ.flatMap_right _).filter _).map _).trans (.of_eq ?_)
@@ -228,6 +247,22 @@ theorem staged {wl wr wl' wr' : Nat} {late : δ → γ → Bool} {l₁ l₂ fres
       rw [(hn c hc).2 _ hz.1 hz.2.1 h1] at h2; cases h2
     · have ha := (he a ha).2; have hb := (he b hb).2
       exact ha.2.2.1.symm.trans ((idr_inj _ ha.1 _ hb.1 ha.2.1 hb.2.1 e).trans hb.2.2.1)
+  · -- every new or changed row is staged
+    obtain ⟨_, h', rfl, -⟩ := n3 c hc (by
+      have o := out₁ c hc
+      rcases met (on := fun b => (on₁.eval w.env (Row.full []) (l₁ c ++ b).full).val.isTrue) Rᵢ opens (fun a ha ho => (on₁' c hc a ha ho).1) with
+        ⟨e, -⟩ | ⟨a, ha, ho, e, yes⟩ <;> rw [Den.matched, e]
+      · exact fun e => List.cons_ne_nil _ _ ((pos _ absent).symm.trans e)
+      · have ka := (on₁' c hc a ha ho).1 yes
+        exact fun e => List.cons_ne_nil _ _ ((pos _ ((new₁ c hc a ha ho ka).trans (all a ha ho ka))).symm.trans e))
+    exact h'
+  · -- every open record of a changed row is ended
+    have yes := (on₂' c hc a ha ho).2 ⟨ka, t⟩
+    obtain ⟨x, hx, rfl, h3, h4, h5, -⟩ := m3 c hc fun e => by
+      simp only [List.map_eq_nil_iff] at e
+      exact List.filter_eq_nil_iff.1 e (r a) (Rₑ.mem_iff.2 (List.mem_map_of_mem (List.mem_filter.2 ⟨ha, ho⟩))) yes
+    rw [eq_of_key opens (List.mem_filter.2 ⟨ha, ho⟩) (List.mem_filter.2 ⟨h3, h4⟩) (ka.trans h5.symm)]
+    exact hx
 
 end
 
@@ -444,7 +479,7 @@ theorem merged {t : Table} (W : Written n i rec fresh ended isOpen k kc idr idc 
     (hon : ∀ a ∈ old.map rec, ∀ b ∈ src, ((shape n ts).rules env).on a b = true ↔ a[n]? = b[n + 5]?)
     (ht : t.Perm (((shape n ts).rules env).result (old.map rec) src)) :
     ∃ after : List δ, t = after.map rec ∧ (∀ d ∈ after, d ∈ old ∨ (∃ x ∈ es, d = close x.1 x.2) ∨ ∃ c ∈ ns, d = born c) ∧
-      ((after.filter isOpen).map k).Nodup ∧ ((old.map idr).Nodup → (after.map idr).Nodup) := by
+      ((after.filter isOpen).map k).Nodup ∧ ((old.map idr).Nodup → (after.map idr).Nodup) ∧ Kept rec idr idc close born old ns es after := by
   have kinds : ∀ b ∈ src, (∃ c ∈ ns, b = fresh c) ∨ ∃ x ∈ es, b = ended x.1 x.2 := fun b hb => by
     rcases List.mem_append.1 (hsrc.mem_iff.1 hb) with h | h <;> obtain ⟨c, hc, rfl⟩ := List.mem_map.1 h
     · exact .inl ⟨c, hc, rfl⟩
@@ -527,7 +562,7 @@ theorem merged {t : Table} (W : Written n i rec fresh ended isOpen k kc idr idc 
     obtain ⟨t, h, hu⟩ := (W.stop x.1 x.2).2.2.1
     rw [h]; rcases hu with rfl | rfl <;> simp
   have insT : ∀ c, decide ((fresh c)[0]? = some (some (.str "insert"))) = true := fun c => by rw [(W.start c).2.2.2.1]; simp
-  refine ⟨after, rfl, from', ?_, fun h => ?_⟩
+  refine ⟨after, rfl, from', ?_, fun h => ?_, ⟨fun d hd no => ht.mem_iff.2 ?_, fun x hx => ht.mem_iff.2 ?_, fun c hc no => ht.mem_iff.2 ?_⟩⟩
   · have key := Snapshot.one_open (M := (shape n ts).rules env) (old := old.map rec) (src := src) (isOpen := fun r => decide (r[n + 3]? = some none))
       (ins := fun b => decide (b[0]? = some (some (.str "insert")))) (k := (·[i]?)) (k' := (·[i + 1]?)) ⟨?_, ?_, ?_, ?_, ?_, rfl, rfl⟩ one ?_ ?_ ?_
     · have := ((ht.filter _).map _).nodup_iff.2 key
@@ -591,15 +626,46 @@ theorem merged {t : Table} (W : Written n i rec fresh ended isOpen k kc idr idc 
     · rcases made b hb with ⟨c, hc, rfl, e⟩ | ⟨x, hx, rfl, e⟩ <;> rw [e]
       · rw [List.map_singleton, (W.record _).2.2.1, (W.start c).2.2.1, (W.start c).2.2.2.2.2.2]; exact .refl _
       · exact List.nil_sublist _
+  · -- a record that is not ended stays
+    refine List.mem_append_left _ (List.mem_flatMap.2 ⟨_, List.mem_map_of_mem hd, ?_⟩)
+    rcases fate d hd with e | ⟨x, hx, h, -⟩
+    · rw [e]; exact List.mem_singleton.2 rfl
+    · exact absurd h (no x hx)
+  · -- a record to end is ended
+    obtain ⟨h1, h2, -⟩ := S.ends x hx
+    have hr := List.mem_map_of_mem (f := rec) h1
+    have m : ended x.1 x.2 ∈ src := hsrc.mem_iff.2 (List.mem_append_right _ (List.mem_map.2 ⟨_, hx, rfl⟩))
+    have m' := List.mem_filter.2 ⟨m, (hon _ hr _ m).2 ((W.record _).2.2.1.trans (W.stop _ _).2.1.symm)⟩
+    have e : src.filter (((shape n ts).rules env).on (rec x.1)) = [ended x.1 x.2] := by
+      match e : src.filter (((shape n ts).rules env).on (rec x.1)), one _ hr with
+      | [], _ => rw [e] at m'; cases m'
+      | [b], _ => rw [e] at m'; rw [List.mem_singleton.1 m']
+      | _ :: _ :: _, h => simp at h
+    have q := stops x.1 x.1 x.2 h2
+    refine List.mem_append_left _ (List.mem_flatMap.2 ⟨_, hr, ?_⟩)
+    rw [Merge.Rules.fate_one e (by rw [q]; exact Int.one_ne_zero) (by rw [q]; rfl), q, ← (W.stop _ _).2.2.2.1]
+    exact List.mem_singleton.2 rfl
+  · -- a new record is there, unless its identifier is that of a record from before
+    have m : fresh c ∈ src := hsrc.mem_iff.2 (List.mem_append_left _ (List.mem_map_of_mem hc))
+    refine List.mem_append_right _ (List.mem_flatMap.2 ⟨fresh c, List.mem_filter.2 ⟨m, ?_⟩, ?_⟩)
+    · refine List.all_eq_true.2 fun a ha => Bool.not_eq_true' _ ▸ Bool.eq_false_iff.2 fun h => ?_
+      obtain ⟨d, hd, rfl⟩ := List.mem_map.1 ha
+      have i := (hon _ ha _ m).1 h
+      rw [(W.record d).2.2.1, (W.start c).2.2.1] at i
+      exact no d hd (by simpa using i)
+    · have q := source_row (env := env) hts (W.start c).1 (W.start c).2.2.2.1
+      simp only [Merge.Rules.born, Merge.Rules.written, q, (W.start c).2.2.2.2.1]; exact List.mem_singleton.2 rfl
 
 /-- 題名: snapshot の MERGE は失敗せず、その後のテーブルは記録のリストで、1 つの鍵の開いた記録は多くても 1 つである
 
 **The MERGE of a snapshot, as a whole**, for either strategy. After it the table is `after.map rec`: every record is one from before (`old`), one from before with an end
-(`close`), or a new one (`born`). An open record is alone with its key; identifiers stay unique if they were.
+(`close`), or a new one (`born`), and none of these is missing (`Kept`). An open record is alone with its key; identifiers stay unique if they were.
 
 The three plans are compared by `rfl` within the usual limits of Lean, and so are the facts of `W`: `Cases/SnapshotMerge.lean`.
 
-述べていないこと: `dbt_valid_to_current` か `hard_deletes: new_record` のある snapshot（MERGE の式が違うので、`h₂` が成り立たない）。`unique_key` が一覧の snapshot（一時テーブルの列が違う）。
+述べていないこと: `dbt_valid_to_current` か `hard_deletes: new_record` のある snapshot（MERGE の式が違うので、`h₂` が成り立たない）。`unique_key` が一覧か、問い合わせの列でない式の
+snapshot（一時テーブルの列が違うか、鍵がテーブルの列に無い）。FLOAT64 か配列の列のある snapshot（目標が `Closure.StoredSteps` になる。`Merge.steps_stored` を使う）。
+`hard_deletes: invalidate` の snapshot にも使えるが、`Snapshot.staged` は使えないので、`hsrc` と `S` は別に示す。
 
 変数:
 * `n`、`ts` — snapshot の問い合わせの列の数と型
@@ -612,7 +678,7 @@ theorem merge_steps {E : RunWorld} {inv : Database → Prop} {D : Decls} {views 
     (hT : db T = some (old.map rec)) (hS : db U = some src) (hsrc : src.Perm (ns.map fresh ++ es.map fun x => ended x.1 x.2))
     (S : Staged old isOpen k kc idr idc ns es) (opens : ((old.filter isOpen).map k).Nodup)
     (next : ∀ (after : List δ) t₁ t₂, (∀ d ∈ after, d ∈ old ∨ (∃ x ∈ es, d = close x.1 x.2) ∨ ∃ c ∈ ns, d = born c) → ((after.filter isOpen).map k).Nodup →
-      ((old.map idr).Nodup → (after.map idr).Nodup) →
+      ((old.map idr).Nodup → (after.map idr).Nodup) → Kept rec idr idc close born old ns es after →
       Closure.Steps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N (after.map rec)))
     (ok : (decide (ts.length = n) && ((shape n ts).formed && (shape n ts).calm && (shape n ts).onKey n (n + 5) && (shape n ts).vars.isEmpty)) = true := by decide)
     (hAO : O ≠ A := by decide) (hUO : U ≠ O := by decide)
@@ -637,8 +703,8 @@ theorem merge_steps {E : RunWorld} {inv : Database → Prop} {D : Decls} {views 
     (fun s t t₁ t₂ hs ht => ?_) (by simp only [ok1, ok2, Bool.and_self]) hAO h₁ h₂ h₃
   · have p := Rel.scan_rows (w := E.at A) (ch := ch) (s := s) (out := Row.full []) ((same U hUO).trans hS)
     exact ⟨fun b hb => (form b (p.mem_iff.1 hb)).1, p⟩
-  · obtain ⟨after, rfl, h1, h2, h3⟩ := merged W S hts opens (hs.trans hsrc) (hon s hs) ht
-    exact next after t₁ t₂ h1 h2 h3
+  · obtain ⟨after, rfl, h1, h2, h3, h4⟩ := merged W S hts opens (hs.trans hsrc) (hon s hs) ht
+    exact next after t₁ t₂ h1 h2 h3 h4
 
 end
 end Snapshot

@@ -97,7 +97,7 @@ def goalLemmas : List Name :=
     -- the premises can hold together
     ``satShown_of_input, ``satShown_empty, ``satShown_computed, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- the parts of a query that `Lemmas` does not have
-    ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.limit_rows, ``Rel.agg_mem, ``Rel.agg_nodup, ``nodup_range, ``Rel.agg_source, ``Rel.agg_max, ``Rel.agg_min, ``Rel.agg_max_reach, ``Rel.agg_min_reach, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.col_cell,
+    ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.limit_rows, ``Rel.agg_mem, ``Rel.agg_nodup, ``nodup_range, ``Rel.agg_source, ``Rel.agg_max, ``Rel.agg_min, ``Rel.agg_max_reach, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.col_cell,
     -- what a condition that is TRUE says about the values, and values of functions
     ``Expr.each_true, ``Expr.any_true, ``Expr.eq_true, ``Expr.not_true, ``Rel.apply_exists, ``Rel.asksIn, ``Rel.apply_in, ``Expr.col_true, ``Expr.notNull_true, ``Expr.int_true, ``Expr.int_cols, ``Expr.call_ok, ``Fns.case_ascii, ``Fns.greatest_int, ``Fns.least_int, ``Expr.call_builtin₂, ``Expr.safe_builtin, ``Expr.ifNull_int, ``AssumptionDef.holds.rows, ``Fns.case_null,
     ``Fns.value_null, ``extreme_mem, ``Value.le_int, ``Rel.den_typed,
@@ -148,13 +148,16 @@ def clockLemmas : List Name :=
 
 open Flowtract.GoogleSql.Core in
 /-- The lemmas about dates taken from the data, shown to everyone. -/
-def dateLemmas : List Name := [``dateSub_days, ``dateAdd_days, ``dateOf_timestamp, ``day_mono, ``Rel.daysBack_safe]
+def dateLemmas : List Name := [``dateSub_days, ``dateAdd_days, ``dateOf_timestamp, ``Rel.daysBack_safe, ``Rel.daysBack_above_safe]
 
 /-- Said of statements that use the current date or time only. -/
 def Item.isClock (x : Item) : Bool := clockLemmas.any (·.toString == x.name)
 
 /-- Said of a declared key only. -/
 def Item.isKey (x : Item) : Bool := keyLemmas.any (·.toString == x.name)
+
+/-- Of the lemmas about a declared key, those a MERGE on a key of several columns needs too. -/
+def Item.isMergeKey (x : Item) : Bool := [".KeyHolds", ".KeyHolds.of_key"].any (x.name.endsWith ·)
 
 /-- Said of every pipeline with cases, also of one in which no table keeps its content. -/
 def Item.isCase (x : Item) : Bool := ["Flowtract.Verify.Program.goals_of_one", "Flowtract.Verify.Closure.Steps.kept"].contains x.name
