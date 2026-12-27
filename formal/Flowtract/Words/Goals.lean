@@ -43,12 +43,13 @@ reading_noun placementWord : "新しい列の置き場所" note "行ごとの表
 reading_phrase contractEffect (c : Core.Contract) : "{c}がスクリプトの文について述べる効果（述べていなければ値なし）" := c.effect
 reading_noun outsideEffectWord : "外部の処理の効果"
   note "スクリプトが呼び出す、中身の分からない処理がすること 1 つ。処理の名前か文、読むテーブル、結果の行き先からなる。" := Core.OutsideEffect
-reading_noun givesWord : "結果の行き先" note "処理の後の内容が決まるテーブルか、値を受け取る変数の順番。" := Gives
+reading_noun givesWord : "結果の行き先" note "処理が行だけを変えるテーブルか、処理が作るか作り直すテーブルか、値を受け取る変数の順番。" := Gives
 reading_phrase effectStatementWords (e : Core.OutsideEffect) : "{e}の処理の名前か文" := e.statement
 reading_phrase effectReadsWords (e : Core.OutsideEffect) : "{e}の読むテーブル" := e.reads
 reading_phrase effectGivesWords (e : Core.OutsideEffect) : "{e}の結果の行き先" := e.gives
 reading_phrase effectMkWords (s : String) (r : List String) (g : Gives) : "処理：{s}、読むテーブル：{r}、結果の行き先：{g}からなる効果" := Core.OutsideEffect.mk s r g
-reading_phrase givesTableWords (t : String) : "テーブル{t}" := Gives.table t
+reading_phrase givesTableWords (t : String) : "処理が行だけを変えるテーブル{t}" := Gives.table t
+reading_phrase givesNewTableWords (t : String) : "処理が作るか作り直すテーブル{t}" := Gives.newTable t
 reading_phrase givesNothingWords : "テーブルも変数も変えないこと" := Gives.nothing
 reading_phrase givesResultWords (i : Nat) : "{i}番目（先頭が 0 番目）の変数" := Gives.result i
 reading_phrase contractRows (c : Core.Contract) : "{c}の結果の行数の範囲" := c.rows

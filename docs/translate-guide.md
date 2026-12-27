@@ -478,7 +478,7 @@ FLOAT64 の値を持つ変数（STRUCT のフィールドや配列の要素に�
   本体の `RETURN` は、その手続きだけを終わらせ、本体で最後に実行される文なら書ける。本体の中で作る一時関数も断る。
 - `BEGIN TRANSACTION` と、`COMMIT TRANSACTION` か `ROLLBACK TRANSACTION`。`ROLLBACK` は、`BEGIN` からそこまでの文が書いたテーブルの行を、`BEGIN` の時のものに戻す。その間に、テーブルを作るか消す文か、変数の値を変える文があれば断る。`OUT` か `INOUT` の引数がある手続きの呼び出しも、その間にあれば断る。書いたテーブルに、値を扱えない型の列があるときも断る。間に書けるのは、問い合わせ、行を変える文、変数の文、一時テーブルの作成と削除だけ。
   トランザクションの中では、`CURRENT_TIMESTAMP`・`CURRENT_DATE`・`CURRENT_TIME` は `BEGIN` の時点、`CURRENT_DATETIME` は文の始まりの時点を使う。1 つのトランザクションで両方を使うと断る。
-- それ以外の手続きの `CALL` と、計算できない文字列の `EXECUTE IMMEDIATE` は、その**効果のすべて**を契約で宣言したときだけ扱う（`docs/external-contracts.md` 2.1 節）。
+- それ以外の手続きの `CALL` と、計算できない文字列の `EXECUTE IMMEDIATE` は、その**効果のすべて**を契約で宣言したときだけ扱う（`docs/external-contracts.md` 2.1 節）。テーブルの行だけを変えるなら `gives := .table`、テーブルを作るか作り直すなら `gives := .newTable` と書く。前者では、テーブルの列、`NOT NULL`、長さ、既定の値、分割などは、前のまま残る。
   宣言が無ければ、欠けている契約として断る（4）。
 
 **スクリプトの `IF` と `CASE`。** 条件しだいで実行されたりされなかったりする分岐には、`SET`（`SET (a, b) = …` も）、`INSERT`、`UPDATE`、`MERGE`、`DELETE`、`TRUNCATE`、`ASSERT`、`RAISE`、結果を使わない `SELECT`、`GRANT` のように行も列も変えない文、分岐の中の `BEGIN … END` の始めの `DECLARE`、入れ子の `IF` と `CASE` を書ける。
@@ -518,7 +518,7 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 
 **スクリプトの繰り返し。** 回数がスクリプトに書かれている繰り返しを扱う。1 回ごとに文を並べて書くので、中にはどの文も書ける。
 
-- `FOR x IN (SELECT … FROM UNNEST([…]) AS a) DO`。要素は、同じ種類の定数（文字列、整数、小数、真偽値、日付と時刻）と NULL か、それを項目に持つ、名前の付いた STRUCT（`ARRAY<STRUCT<a INT64, b STRING>>[(1, 'x'), …]` のように、名前を型に書いてもよい）。`[0.5]` の要素は FLOAT64 になり、FLOAT64 の変数は断る（4）。NUMERIC なら、`ARRAY<NUMERIC>[0.5, 1.5]` のように、配列に型を書く。`[NUMERIC '0.5']` とも書ける。要素の全体が NULL の STRUCT は断る（4）。`UNNEST(GENERATE_ARRAY(1, 12)) AS a` も書ける。引数は整数の定数だけで、変数と小数は使えない（小数の刻みは、`ARRAY<NUMERIC>[0, 0.5, 1]` のように並べて書く）。`SELECT` には `*` か列の名前だけを書く。`WITH OFFSET AS o` は、`ORDER BY o`（昇順）と一緒に書く。このとき `o` そのものは選べず、`SELECT *` も書けない。`WHERE`、ほかの `ORDER BY`、`TABLESAMPLE`、`PIVOT` などは書けない。
+- `FOR x IN (SELECT … FROM UNNEST([…]) AS a) DO`。要素は、同じ種類の定数（文字列、整数、小数、真偽値、日付と時刻）と NULL か、それを項目に持つ、名前の付いた STRUCT（`ARRAY<STRUCT<a INT64, b STRING>>[(1, 'x'), …]` のように、名前を型に書いてもよい）。`[0.5]` の要素は FLOAT64 になり、FLOAT64 の変数は断る（4）。NUMERIC なら、`ARRAY<NUMERIC>[0.5, 1.5]` のように、配列に型を書く。`[NUMERIC '0.5']` とも書ける。要素の全体が NULL の STRUCT は断る（4）。`UNNEST(GENERATE_ARRAY(1, 12)) AS a` も書ける。引数は整数の定数だけで、変数と小数は使えない（小数の刻みは、`ARRAY<NUMERIC>[0, 0.5, 1]` のように並べて書く）。`GENERATE_DATE_ARRAY` は断る（4）。日付は、`[DATE '2026-12-01', DATE '2026-12-02']` のように並べて書く。`SELECT` には `*` か列の名前だけを書く。`WITH OFFSET AS o` は、`ORDER BY o`（昇順）と一緒に書く。このとき `o` そのものは選べず、`SELECT *` も書けない。`WHERE`、ほかの `ORDER BY`、`TABLESAMPLE`、`PIVOT` などは書けない。
   配列に要素が無ければ（`GENERATE_ARRAY(3, 1)`、`ARRAY<INT64>[]`）、1 回も繰り返さない。中の文は実行されないので、読まない（そのことを、答えの前提に挙げる）。`WHILE` と、条件が先に成り立つ `LOOP` が 1 回も実行しない文を持つときは断る（4）。
 - `WHILE`、`REPEAT`、それに、直下に `IF 条件 THEN BREAK; END IF;` が 1 つだけある `LOOP`。条件は整数の比較で、回数が、`DECLARE` と `SET` の書く整数から計算できるもの。どの値も、数か変数、その符号を変えたもの、その 2 つの和か差で書く（`k * 2`、`a + b + 1`、括弧、サブクエリ、`LENGTH(x)` などの関数と、日付や小数の比較は断る）。`SET (a, b) = (a + b, b + 1)` のように、いくつかの変数を 1 度に変えてもよい。
   条件は毎回確かめるので、検証の成立は計算した回数に依らない。回数が違えば、正常な実行を証明できない。
