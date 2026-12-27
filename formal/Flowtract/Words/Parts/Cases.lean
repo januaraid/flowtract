@@ -364,7 +364,7 @@ reading_phrase pcTimeText (u : Int) : "0 時から{u}マイクロ秒の時刻を
 reading_phrase pcDatetimeText (u : Int) : "1970-01-01 の 0 時から{u}マイクロ秒の日時を、報告に年月日と時分秒で書いた文字列" note "タイムゾーンは書かない。" := Verify.datetimeText u
 reading_phrase pcFixedText (k : Nat) (n : Int) : "10 の{k}乗倍した整数{n}で表した数を、報告に 10 進の小数で書いた文字列" note "小数部の終わりの 0 は書かない。" := Verify.fixedText k n
 reading_phrase pcBytesText (bs : List UInt8) : "バイトの並び{bs}を、報告に 16 進の数字で書いた文字列" := Verify.bytesText bs
-reading_phrase pcIntervalText (m d u : Int) : "{m}か月、{d}日、{u}マイクロ秒の INTERVAL を、報告に単位を付けて書いた文字列" := Verify.intervalText m d u
+reading_phrase pcIntervalText (m d u : Int) : "{m}か月、{d}日、{u}ナノ秒の INTERVAL を、報告に、年-月 日 時:分:秒の形で書いた文字列" := Verify.intervalText m d u
 reading_phrase pcRangeText (a b : Option Int) : "始まりが{a}、終わりが{b}の RANGE を、報告に書いた文字列"
   note "端は、日数かマイクロ秒の数のまま書く。端が無ければ UNBOUNDED と書く。終わりは範囲に含まれないので、[始まり, 終わり) の形で書く。" := Verify.rangeText a b
 

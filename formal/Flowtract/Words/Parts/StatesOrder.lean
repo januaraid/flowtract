@@ -71,16 +71,16 @@ reading_phrase ivMakesInterval (p : TimePart) : "{p}が、INTERVAL を作れる�
   note "年、四半期、月、週（WEEK）、日と、1 日より短い単位。曜日を指定した週と ISO 8601 の週は含まない。" := p.makesInterval
 reading_phrase ivSameSign (k a b after : Int) : "大きい単位 1 つを小さい単位{k}個として、大きい単位の数{a}と小さい単位の数{b}の符号をそろえた組（さらに下の端数は{after}）"
   note "表す長さは変わらない。小さい単位の数が 0 のときは、さらに下の端数の符号と比べる。" := sameSign k a b after
-reading_phrase ivAddInterval (t m d u : Int) : "マイクロ秒の値{t}に、{m}か月、{d}日、{u}マイクロ秒の順に足した値"
-  note "月を足した値か日を足した値が日付と時刻の範囲を出れば、失敗。マイクロ秒まで足した値が範囲にあるかどうかは、ここでは見ない。" := addInterval t m d u
-reading_phrase ivAddDuration (t m d u : Int) : "TIMESTAMP のマイクロ秒の値{t}に、{m}か月、{d}日、{u}マイクロ秒の INTERVAL を足した値"
-  note "TIMESTAMP には、月を含む INTERVAL は足せず、失敗になる。日を足した値が日付と時刻の範囲を出たときも、失敗。1 日は 24 時間とする。" := addDuration t m d u
+reading_phrase ivAddInterval (t m d u : Int) : "マイクロ秒の値{t}に、{m}か月、{d}日、{u}ナノ秒の順に足した値"
+  note "マイクロ秒より細かい部分があれば、失敗。この失敗は、BigQuery での観察だけによる。月を足した値か日を足した値が日付と時刻の範囲を出れば、失敗。最後の部分まで足した値が範囲にあるかどうかは、ここでは見ない。" := addInterval t m d u
+reading_phrase ivAddDuration (t m d u : Int) : "TIMESTAMP のマイクロ秒の値{t}に、{m}か月、{d}日、{u}ナノ秒の INTERVAL を足した値"
+  note "TIMESTAMP には、月を含む INTERVAL も、マイクロ秒より細かい INTERVAL も足せず、失敗になる。日を足した値が日付と時刻の範囲を出たときも、失敗。1 日は 24 時間とする。" := addDuration t m d u
 reading_phrase ivBucketStart (x o w : Int) : "{x}を含む区間の始まり（{o}を起点に、幅{w}ごとに区切る）" := bucketStart x o w
 reading_phrase ivIsLastDay (d : Int) : "日番号{d}の日が、月の末日かどうか" := isLastDay d
 reading_phrase ivMonthBucket (x o w : Int) : "マイクロ秒の値{x}を含む区間の始まり（{o}を起点に、{w}か月ごとに区切る）"
   note "区間は、起点と同じ日と時刻に始まる。その日の無い月では、末日に始まる。" := monthBucket x o w
-reading_phrase ivCivilBucket (x o m d u : Int) : "マイクロ秒の値{x}を含む区間の始まり（{o}を起点に、{m}か月、{d}日、{u}マイクロ秒の幅で区切る）"
-  note "幅は、月、日、マイクロ秒のうち 1 つだけが正で、ほかの 2 つは 0 のもの。そうでなければ失敗。" := civilBucket x o m d u
+reading_phrase ivCivilBucket (x o m d u : Int) : "マイクロ秒の値{x}を含む区間の始まり（{o}を起点に、{m}か月、{d}日、{u}ナノ秒の幅で区切る）"
+  note "幅は、月、日、ナノ秒のうち 1 つだけが正で、ほかの 2 つは 0 で、マイクロ秒より細かくないもの。そうでなければ失敗。" := civilBucket x o m d u
 reading_phrase ivBucketOrigin : "起点を指定しないときの、区切りの起点の日番号（1950-01-01）" := bucketOrigin
 reading_phrase ivPartOf (f : IntervalFn) : "INTERVAL の{f}が、1 つの数から INTERVAL を作るときの単位（そのような作成でなければ値なし）" := f.part?
 reading_phrase ivCtorOf (f : IntervalFn) : "INTERVAL の{f}の、Lean での表記" := f.ctor
@@ -97,14 +97,14 @@ reading_phrase rgStartWithin (a c : Option Int) : "外側の始まり{a}より�
   note "始まりの「値なし」は、限りが無いことを表す。" := startWithin a c
 reading_phrase rgStopWithin (b d : Option Int) : "外側の終わり{b}より、内側の終わり{d}が後にならないかどうか"
   note "終わりの「値なし」は、限りが無いことを表す。" := stopWithin b d
-reading_phrase rgStepped (r : RangeOf) (a m d u : Int) (k : Nat) : "{r}の始まりの値{a}から、{m}か月、{d}日、{u}マイクロ秒の幅を{k}回進めた値"
+reading_phrase rgStepped (r : RangeOf) (a m d u : Int) (k : Nat) : "{r}の始まりの値{a}から、{m}か月、{d}日、{u}ナノ秒の幅を{k}回進めた値"
   note "いつも始まりから数えるので、短い月で末日に寄せたずれは、次の月に残らない。DATE では、日より細かい幅は使わない。" := stepped r a m d u k
-reading_phrase rgStepOk (r : RangeOf) (m d u : Int) : "{r}の範囲を区切る幅として、{m}か月、{d}日、{u}マイクロ秒を受け付けるかどうか"
-  note "負の部分が無く、全体が 0 でなく、月とほかの部分を混ぜないもの。DATE では日より細かい部分を、TIMESTAMP では月を、含まないもの。" := stepOk r m d u
+reading_phrase rgStepOk (r : RangeOf) (m d u : Int) : "{r}の範囲を区切る幅として、{m}か月、{d}日、{u}ナノ秒を受け付けるかどうか"
+  note "負の部分が無く、全体が 0 でなく、月とほかの部分を混ぜず、マイクロ秒より細かくないもの。DATE では日より細かい部分を、TIMESTAMP では月を、含まないもの。" := stepOk r m d u
 reading_phrase rgOfs : "RANGE の端になれる型の一覧（DATE、DATETIME、TIMESTAMP）" := RangeFn.ofs
 reading_phrase rgForms (f : RangeFn) : "RANGE の{f}が取る、引数の型の並びの一覧" := f.forms
 reading_phrase rgSplitOf (r : RangeOf) (a b m d u : Int) (last : Bool) :
-    "{r}の{a}から{b}の前までの範囲を、{m}か月、{d}日、{u}マイクロ秒の幅で区切った RANGE の配列（最後の半端な部分を含めるか：{last}）"
+    "{r}の{a}から{b}の前までの範囲を、{m}か月、{d}日、{u}ナノ秒の幅で区切った RANGE の配列（最後の半端な部分を含めるか：{last}）"
   note "幅が受け付けられないものか、配列が長すぎれば、エラー。" := RangeFn.splitOf r a b m d u last
 reading_phrase rgFnOf (f : RangeFn) : "RANGE の{f}に指定された、端の型の別（指定の無い関数なら値なし）"
   note "始まりの取り出し、終わりの取り出し、幅ごとの分割だけが、端の型の指定を持つ。" := f.of?
@@ -177,8 +177,10 @@ reading_phrase shTagged {α : Type} (o : Nat → Shuffle α) : "行の番号ご�
 
 reading_phrase scDaysFromCivil (y m d : Int) : "西暦{y}年{m}月{d}日の日番号"
   note "日番号は、1970-01-01 を 0 として数えた日数。実際には無い月や日を渡すと、別の日の番号になる。" := daysFromCivil y m d
-reading_phrase scIntervalMicros (m d u : Int) : "比べるために 1 つの数にした、{m}か月、{d}日、{u}マイクロ秒の長さ（マイクロ秒）"
-  note "1 か月を 30 日、1 日を 24 時間とする。したがって、1 か月と 30 日は等しい。" := intervalMicros m d u
+reading_phrase scIntervalNanos (m d u : Int) : "比べるために 1 つの数にした、{m}か月、{d}日、{u}ナノ秒の長さ（ナノ秒）"
+  note "1 か月を 30 日、1 日を 24 時間とする。したがって、1 か月と 30 日は等しい。" := intervalNanos m d u
+reading_phrase scDividedInterval (m d u n : Int) : "{m}か月、{d}日、{u}ナノ秒の INTERVAL を{n}で割ったもの"
+  note "割り切れない月は 30 日、割り切れない日は 24 時間として、小さい部分に送る。どの割り算も 0 に近い方へ切り捨て、最後の部分はマイクロ秒の整数倍にする。" := dividedInterval m d u n
 reading_phrase scStartLt (a b : Option Int) : "RANGE の始まり{a}が、始まり{b}より前かどうか" note "始まりの「値なし」は限りが無いことを表し、どの始まりよりも前。" := startLt a b
 reading_phrase scStopLt (a b : Option Int) : "RANGE の終わり{a}が、終わり{b}より前かどうか" note "終わりの「値なし」は限りが無いことを表し、どの終わりよりも後。" := stopLt a b
 reading_phrase scRangeLt (a b c d : Option Int) : "{a}から{b}までの RANGE が、{c}から{d}までの RANGE より、順序で前かどうか"

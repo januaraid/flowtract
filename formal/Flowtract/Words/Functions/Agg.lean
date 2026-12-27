@@ -23,7 +23,6 @@ reading_noun fnAggConcat : "配列の連結（ARRAY_CONCAT_AGG）" := AggLib.con
 reading_phrase fnAggJoin (b : Bool) : "区切りを挟んだ連結（STRING_AGG、BYTES か：{b}）" := AggLib.join b
 reading_noun fnAggOpenSum : "浮動小数点数の合計（SUM）" := AggLib.openSum
 reading_noun fnAggOpenAvg : "浮動小数点数の平均（AVG）" := AggLib.openAvg
-reading_noun fnAggOpenAvgInterval : "期間の平均（AVG）" := AggLib.openAvgInterval
 reading_phrase fnAggStat (s : Stat) : "統計の集計：{s}" := AggLib.stat s
 reading_noun fnAggVarPop : "母分散（VAR_POP）" := Stat.varPop
 reading_noun fnAggVarSamp : "標本分散（VAR_SAMP）" := Stat.varSamp

@@ -52,8 +52,8 @@ def fixedText (places : Nat) (n : Int) : String :=
 def bytesText (bs : List UInt8) : String :=
   String.ofList (bs.flatMap fun b => [Nat.digitChar (b.toNat / 16), Nat.digitChar (b.toNat % 16)])
 
-/-- 意味: INTERVAL の 3 つの部分を、単位を付けて並べたもの。 -/
-def intervalText (m d u : Int) : String := toString m ++ " months " ++ toString d ++ " days " ++ toString u ++ " microseconds"
+/-- 意味: INTERVAL を、BigQuery が文字列に変換するときと同じ形（年-月 日 時:分:秒）で書いたもの。 -/
+def intervalText (m d ns : Int) : String := String.ofList (GoogleSql.Core.intervalChars m d ns)
 
 /-- 意味: RANGE の両端。値には、端の型（DATE か、そうでないか）が書かれていないので、数のまま書く。 -/
 def rangeText (a b : Option Int) : String :=
@@ -149,7 +149,7 @@ def datumJson : Datum → Json
   | .time t => .obj [("type", .str "TIME"), ("value", .str (timeText t)), ("microseconds", .str (toString t))]
   | .datetime t => .obj [("type", .str "DATETIME"), ("value", .str (datetimeText t)), ("microseconds", .str (toString t))]
   | .interval m d u => .obj [("type", .str "INTERVAL"), ("value", .str (intervalText m d u)), ("months", .str (toString m)),
-      ("days", .str (toString d)), ("microseconds", .str (toString u))]
+      ("days", .str (toString d)), ("nanoseconds", .str (toString u))]
   | .geography s => .obj [("type", .str "GEOGRAPHY"), ("value", .str s)]
   | .range a b => .obj [("type", .str "RANGE"), ("value", .str (rangeText a b)),
       ("start", (a.map fun x => Json.str (toString x)).getD .null), ("stop", (b.map fun x => Json.str (toString x)).getD .null)]

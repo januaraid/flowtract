@@ -4201,20 +4201,20 @@
   },
   {
    "id": "D19-44",
-   "title": "外から入る INTERVAL の値が、マイクロ秒の整数倍であることを前提とする",
-   "choice": "INTERVAL の値が、入力のテーブル、実行の前からあるテーブル、契約のある処理の結果、文字列からの変換のどれかで入りうるときだけ、それがマイクロ秒の整数倍であることを、外で確認する前提として報告に挙げる。モデルは、秒の小数点の後を 6 桁まで持つ。細かい値の定数は断る。",
+   "title": "INTERVAL の値を、ナノ秒まで持つ",
+   "choice": "モデルの INTERVAL は、秒の小数点の後を 9 桁まで持つ。マイクロ秒の整数倍であることの前提は無くす。公式仕様が定めない規則は、公開ソースと有限回の観察によるものとして、仕様が保証する規則と分けて示す。DATE、DATETIME、TIMESTAMP に細かい INTERVAL を足すか引く計算では、公開ソースは切り捨てるが、観察した BigQuery は失敗した。モデルは失敗とし、観察だけによることを、信頼境界と報告に書く。",
    "answers": {
     "losesGuarantee": {
      "is": false,
      "why": "該当しない"
     },
     "narrowsRange": {
-     "is": true,
-     "why": "前提が 1 つ増える。それより細かい値については、何も保証しない"
+     "is": false,
+     "why": "前提が 1 つ減り、細かい値にも保証が及ぶ"
     },
     "hidesFault": {
      "is": false,
-     "why": "細かい値には証明が当てはまらないことを、前提の文が述べる"
+     "why": "細かい値で起こる失敗が、正常実行の証明義務に現れる"
     },
     "madeOutside": {
      "is": false,
@@ -4234,7 +4234,7 @@
     },
     "asksKnowable": {
      "is": false,
-     "why": "外から来る値の細かさは、成果物からは分からない。ただし、この前提が要るのは、モデルが 9 桁を持たないからである"
+     "why": "前提を無くす"
     },
     "removesFeature": {
      "is": false,
@@ -4250,19 +4250,19 @@
     },
     "overclaims": {
      "is": false,
-     "why": "BigQuery が 9 桁まで保つことは観察だと、信頼境界の文に書いた"
+     "why": "観察だけによる規則を、仕様が保証する規則と分けて、信頼境界と報告に書く"
     },
     "againstDecision": {
      "is": false,
      "why": "該当しない"
     },
     "covered": {
-     "is": false,
-     "why": "該当しない"
+     "is": true,
+     "why": "オーナーの決定（2026-12-27）: ナノ秒まで扱う意味論に変え、dev.6 に含める。観察から一般にした規則は、仕様が保証する規則と区別し、根拠の足りないところは保守的に扱う"
     },
     "determined": {
      "is": false,
-     "why": "該当しない"
+     "why": "根拠の足りない規則をどう扱うかは、原則だけでは 1 通りに決まらない"
     },
     "methodOnly": {
      "is": false,
@@ -4270,7 +4270,7 @@
     },
     "differs": {
      "is": true,
-     "why": "9 桁まで持つモデルにする案では、前提は要らない。INTERVAL の関数と演算の意味を作り直すことになる"
+     "why": "前の選択は、マイクロ秒までのモデルと、外で確認する前提だった"
     },
     "userRisk": {
      "is": false,
@@ -4279,26 +4279,6 @@
     "costly": {
      "is": false,
      "why": "該当しない"
-    },
-    "sharedEnvironment": {
-     "is": false,
-     "why": "入力の値についてのものである"
-    },
-    "premiseGrounded": {
-     "is": true,
-     "why": "公式文書が述べるのは 6 桁までである。BigQuery は 9 桁まで保った（観察）"
-    },
-    "premiseWeakest": {
-     "is": true,
-     "why": "値の細かさだけを述べる"
-    },
-    "premiseWhereUsed": {
-     "is": true,
-     "why": "INTERVAL が外から入りうる場合だけ挙げる。文が読まない列でも挙げる"
-    },
-    "premiseShown": {
-     "is": false,
-     "why": "報告に外で確認する事項として挙げるが、証明目標の仮定としては現れない"
     }
    },
    "untouched": [
@@ -4311,7 +4291,7 @@
     "progress"
    ],
    "paths": [
-    "formal/Flowtract/Translate/Delivered.lean"
+    "formal/Flowtract/GoogleSql/Core/*"
    ],
    "records": []
   }

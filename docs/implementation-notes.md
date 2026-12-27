@@ -160,6 +160,31 @@ A declared expiration of partitions (`Schema.Expiry`; of an input in its declara
 - **Two permitted results.** Where the documentation is silent or says two things for a few arguments, both outcomes are permitted there (`TwofoldFact`, `Core/Builtin/Twofold.lean`).
 - **Values on their way into a table.** Writing a result makes a NULL array empty, a FLOAT64 -0.0 to 0.0, and is an error for an array with a NULL element, at every depth (`Row.write`, `Core/Stored.lean`). The rule for -0.0 rests on observations; the known values and facts of a function hold for a zero of either sign.
 
+### INTERVAL
+
+An INTERVAL is three numbers: months, days, nanoseconds (`Core.Datum.interval`). The reference of BigQuery names six digits after the point of a second, for the written form and for SECOND in the
+construction; it says nothing about a finer value. The rules for finer values therefore rest on the published source of GoogleSQL and on observation of BigQuery (December 2026, one or a few constant
+queries per row; a finite number proves nothing). "Exact" means that no digit is lost.
+
+| Operation | Rule in the model | Reference | Published source | Observed |
+|---|---|---|---|---|
+| Text to INTERVAL (literal, CAST) | up to 9 digits kept, 10 refused, zeros at the end counted; a text in a short form or in ISO 8601: a value or an error | the forms, 6 digits | agrees | agrees |
+| Stored in a table; NULL, `=`, `<`, `IS DISTINCT FROM`, GROUP BY, join, ORDER BY | exact; compared as one length with 30 days a month and 24 hours a day | the lengths, no precision | agrees | agrees |
+| `+`, `-` of two, unary `-`, `* n`, SUM | exact; an error outside the range | silent | agrees | agrees |
+| `/ n`, AVG | the rest of the months to days, of the days to hours; cut to microseconds toward zero | silent | agrees | agrees |
+| DATE, DATETIME, TIMESTAMP `+` or `-` a finer value | **an error** | silent | **differs**: the INTERVAL is cut to microseconds | an error, each time |
+| the same with a sum that is whole microseconds again | the value | the operation | agrees | agrees |
+| Difference of two dates or times; construction from numbers, MAKE_INTERVAL | whole microseconds | the operation | agrees | agrees |
+| EXTRACT | cut toward zero | the parts, no rounding | agrees | agrees |
+| JUSTIFY_HOURS, JUSTIFY_DAYS, JUSTIFY_INTERVAL | exact; signs made equal | the operation, no precision | agrees | agrees |
+| Width of DATE_BUCKET, DATETIME_BUCKET, TIMESTAMP_BUCKET; step of GENERATE_RANGE_ARRAY | a finer one is an error | silent | agrees | agrees |
+| CAST to STRING | 0, 3, 6 or 9 digits | shows 3 digits only | agrees | agrees |
+| TO_JSON, TO_JSON_STRING, FORMAT | no digits stated: any text the facts of the function allow | silent on the digits | ISO 8601 without zeros at the end in JSON, as CAST in FORMAT | agrees |
+
+The row in which source and observation differ takes what BigQuery did. For a proof this is the safe side: the error has to be excluded, and then both agree. A counterexample that rests on it shows what
+was observed; every report says so among the trust statements. The analyzer runs without `FEATURE_ENFORCE_MICROS_MODE_IN_INTERVAL_TYPE`: that option is read where a literal and where a CAST is resolved
+or computed, and refuses 7 to 9 digits, which BigQuery accepts.
+
 ## Declared contracts of external functions and models
 
 `[catalog] contracts` in `flowtract.toml` names a constant of type `List Flowtract.GoogleSql.Core.Contract` (docs/external-contracts.md says what a contract is). `flowtract-model` reads its data part (callee with model and variant, form, types, names of inputs and options, placement, rows, `same`, effect) as a literal, each contract being a named constant, and hands over the name of the constant and its digest (`flowtract-contracts/2`; the members are in the head of formal/Flowtract/Translate/Contracts.lean); the propositions `allows` and `fails` are not read, and the generated goal refers to the constant itself (`ContractDecl.seen`; where the target is a view that is read after the run, a promise of equal results in a whole run is replaced by `Scope.apart`: it does not hold between the run and that reading). A contract can also state an effect of a procedure that no script here creates, or of a text for EXECUTE IMMEDIATE that cannot be computed (`Contract.effect`): what a table holds, or an argument, afterwards. Without a declared effect such a statement is refused, and that all effects were declared is a premise (`effectNote`). The six forms, the clauses and the effects: docs/external-contracts.md. The request to the analyzer is built from the declarations by one definition (formal/Flowtract/Translate/Declare.lean): a routine is registered under its full name, a BigQuery function under its own (`ML.` and `AI.` as namespaces), a model with its input and output columns. A function the analyzer has itself needs no registration: its calls are matched by the types of the arguments and of the result. Proved: the registered contexts are distinct (`context_unique`), a registered name is one the declarations give (`registered`, `extern_registered`), none is a function Flowtract gives a meaning (`externs_not_builtin`), and no call the conversion gives a meaning without a contract is answered by one (`meant_no_contract`; the names are those of `Tree.hasMeaning`, and `Tree.Fn.Meant.known` shows that no way to a meaning is left out). A call matches a contract by name, model, context number and resolved signature together, never by name alone, and the text of the statement must write the declared name (`Tree.read_names`, for a node that is one query; the statements of a script pass the same check, `nameReasons`, without a theorem of their own). A call that leaves out a declared argument, or gives one the contract does not state, is refused; nothing is filled in. For `AI.IF` the signatures of the analyzer are taken out of its catalog and the declared ones put in (`Translate.excluded`).
