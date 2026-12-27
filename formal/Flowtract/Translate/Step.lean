@@ -2076,11 +2076,21 @@ def strayKeys (checked : Bool) (done : List Done) : List (String × String × St
     if inside.contains entry || asked t k != checked || (checked && all.any fun x => x.2 == (t, k) && inside.contains x.1) then none
     else (done.find? fun d => d.makes t || d.tables.any (·.table == t)).map fun d => (d.raw.name, entry, t, k)
 
-/-- 意味: 依存閉包の外の要素の、キーについて読み切れない文（`RawNode.keysUnread`）のうち、パイプラインの読むか作るテーブルに関わりうるもの。前提を挙げるノードと、前提の文の組。 -/
+/-- 意味: 依存閉包の外の要素の文のうち、キーか行の期限について読み切れないか、ここで読まないもの（`RawNode.keysUnread`）で、パイプラインの読むか作るテーブルに関わりうるもの。前提を挙げるノードと、前提の文の組。
+すること全体が分からないものは、1 つの前提にまとめる。ほかは、文ごとに 1 つ。 -/
 def unreadKeys (done : List Done) : List (String × String) :=
   let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
-  done.getLast?.toList.flatMap fun d => (d.raw.keysUnread.filter fun x => !inside.contains x.1 && (x.2.2.isEmpty || x.2.2.any fun t => done.any fun e => e.makes t || e.tables.any (·.table == t))).map fun x =>
-    (d.raw.name, GoogleSql.unreadText x.1 x.2.1 x.2.2)
+  done.getLast?.toList.flatMap fun d =>
+    let open? := d.raw.keysUnread.filter fun x => !inside.contains x.entry && (x.tables.isEmpty || x.tables.any fun t => done.any fun e => e.makes t || e.tables.any (·.table == t))
+    let cut := GoogleSql.Tree.clipped false 160
+    let shown (t : String) (p : Adapter.UnreadStatement → Bool) :=
+      let xs := open?.filter fun x => x.statement == t && p x
+      GoogleSql.entriesShown (cut t != t) (xs.map (·.entry)).eraseDups ((xs.filter (·.always)).map (·.entry)).eraseDups
+    let these (k : GoogleSql.Unread) := ((open?.filter (·.kind == k)).map (·.statement)).eraseDups
+    let hidden := (these .hidden).map fun t => (t, ((open?.filter fun x => x.kind == .hidden && x.statement == t).map (·.entry)).eraseDups)
+    let rest := ((open?.filter fun x => x.kind != .text && x.kind != .hidden).map fun x => (x.kind, x.statement, x.tables)).eraseDups
+    ((if hidden.isEmpty && (these .text).isEmpty then [] else [GoogleSql.unreadListText ((these .text).map fun t => (cut t, shown t (·.kind == .text))) hidden]) ++
+      rest.map fun u => GoogleSql.unreadText (shown u.2.1 fun x => (x.kind, x.tables) == (u.1, u.2.2)) u.1 (cut u.2.1) u.2.2).map (d.raw.name, ·)
 
 /-- That the rows satisfy a key is checked in the model after the statements that add or change rows (`GoogleSql.Tree.Scope.keyChecks`), also for a key that some entry of the project declares and
 that can be there before the first statement (`Adapter.RawNode.known`). What cannot be checked there is told here.
@@ -2113,7 +2123,7 @@ def keyPremises (done : List Done) : List (String × String) :=
     ((((if !hidden.isEmpty || d.references.any (fun r => !d.sees r.1) then [d.raw.name] else []) ++ blind).eraseDups.map fun t => "On " ++ t ++ ": " ++ GoogleSql.keysText).filterMap fun x =>
       if d.notes.contains x then none else some (d.raw.name, x)) ++
     ((there.filter fun t => !(known t).isEmpty || !(left t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t
-      (((known t ++ left t).filterMap fun k => k.refers.map (·.1)).eraseDups.filter fun p => d.sees p && !done.any (·.makes p)))) ++
+      (((known t ++ left t).filterMap fun k => k.refers.map (·.1)).eraseDups.filter fun p => d.sees p && !done.any (·.makes p)) ((left t).eraseDups.filter (!(known t).contains ·)))) ++
     (ended.map fun x => (d.raw.name, GoogleSql.endedText x.1 x.2)) ++
     ((hidden.filter fun k => !keyKept done k.to).map fun k => (d.raw.name, GoogleSql.foreignText ("(" ++ ", ".intercalate k.columns ++ ")") k.to k.refers)) ++
     (((d.keys.flatMap (GoogleSql.Tree.tookKeys true)).eraseDups.filter fun x => !keyless done x.2 && !(keysSure done x.2 && found x.2)).map fun x =>
@@ -2408,6 +2418,18 @@ theorem needs_sound {files : List String} {done : List Done} (h : takenFault? fi
 def viewsNoting (ps : List String) (done : List Done) : List String := done.foldl (fun vs d =>
   if (d.raw.kind == .view || d.raw.kind == .materializedView) && (ps.any d.notes.contains || d.reads.any vs.contains) then vs ++ [d.raw.name] else vs) []
 
+/-- 意味: 契約の述べる処理 `whats` の後の文が、値が既定のタイムゾーンによりうるビュー `view` を読むときの、外部で確認する前提の文。 -/
+def viewKeptNote (view : String) (whats : List String) : String :=
+  "A statement reads the view " ++ view ++ ", whose value can depend on the default time zone, after outside processing, which is among [" ++ ", ".intercalate whats ++
+    "]. Confirm outside that none of it sets @@time_zone."
+
+/-- After a `SET` in the script itself the same reading is refused (`zoneFault?`); what outside processing sets is not known.
+
+意味: 契約の述べる処理の後で、値が既定のタイムゾーンによりうるビューを読むノードについての前提（`viewKeptNote`）。 -/
+def viewPremises (done : List Done) : List (String × String) :=
+  let vs := viewsNoting [GoogleSql.Tree.zonePremise] done
+  done.flatMap fun d => (vs.filter fun v => d.notes.contains (GoogleSql.Tree.behindOutside v)).map fun v => (d.raw.name, viewKeptNote v d.answered.eraseDups)
+
 /-- 意味: 名前で指定した対象が、論理ビューかマテリアライズドビューで、値が既定のタイムゾーンの設定によりうるか。そのようなビューを読むときも、そうである。 -/
 def readInZone (target : String) (done : List Done) : Bool :=
   done.any fun d => d.raw.name == target && (d.raw.kind == .view || d.raw.kind == .materializedView) &&
@@ -2440,7 +2462,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change" } : Adapter.Warning)
-    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (keyPremises p.done ++ openPremises f.static.files p.done)))
+    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (keyPremises p.done ++ (viewPremises p.done ++ openPremises f.static.files p.done))))
     readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++

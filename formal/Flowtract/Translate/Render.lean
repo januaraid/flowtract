@@ -318,22 +318,75 @@ def contractAsk (callee index constant : String) : Ask :=
     more := "The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed."
     moreJa := "契約はプロジェクトの宣言である。実際の処理については何も調べておらず、契約が述べていないことは何も仮定していない。" }
 
-/-- 意味: 行ごとの表関数の契約について、加えて確認すること。結果の列の順序、入力の列の写し、1 行あたりの行数。 -/
+/-- 意味: 行ごとの表関数の契約について、加えて確認すること。結果にほかの列が無いこと、列の順序、入力の列の写し、1 行あたりの行数。 -/
 def rowwiseAsk (p : Option GoogleSql.Core.Placement) : Ask :=
-  { en := "This processing is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns of the contract, " ++
+  { en := "This processing is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns that the contract lists, with exactly these names, upper and lower case included, and no other column, " ++
       (match p with
-        | some .before => "which come before the columns of the table"
-        | some .after => "which come after the columns of the table"
-        | none => "in an order the contract leaves open (the SQL reads them by their names, so that no result depends on it)") ++
+        | some .before => "the new ones before the columns of the table"
+        | some .after => "the new ones after the columns of the table"
+        | none => "in an order that the contract leaves open (Flowtract accepts only statements that read these columns by their names)") ++
       ". It gives as many rows for one row of the table as the contract states."
-    ja := "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約の新しい列とからなる。" ++
+    ja := "この処理は、表の行ごとに別々に呼ばれる。結果のどの行も、すべての列が変わらないその行と、契約が挙げた新しい列とからなり、新しい列の名前は、大文字と小文字の別も含めて、挙げたとおりである。ほかの列は無い。" ++
       (match p with
         | some .before => "新しい列は、表の列の前に来る。"
         | some .after => "新しい列は、表の列の後に来る。"
-        | none => "新しい列と表の列の順序は、契約が述べていない。SQL は列を名前で読むので、結果は順序に依らない。") ++
+        | none => "新しい列と表の列の順序は、契約が述べていない（Flowtract は、これらの列を名前で読む文だけを受け付ける）。") ++
       "表の 1 行に返る行の数は、契約が述べるとおりである。"
-    more := "The documentation of BigQuery states no order of the columns, and one result row per input row for ML.PREDICT only. The clauses of the contract speak only about the columns it names."
-    moreJa := "BigQuery の文書は、列の順序を述べておらず、入力の 1 行に 1 行が返ると述べているのは ML.PREDICT についてだけである。契約の条項は、契約が名指した列についてだけ述べる。" }
+    more := "The documentation of BigQuery states no order of the columns, and one result row per input row for ML.PREDICT only. A column that the function returns and the contract does not list can change a result although the SQL never names it, for example under PIVOT or SELECT *, or where a name would otherwise mean a column of an outer query. So the contract has to list every column that the function returns."
+    moreJa := "BigQuery の文書は、列の順序を述べておらず、入力の 1 行に 1 行が返ると述べているのは ML.PREDICT についてだけである。関数が返すのに契約に無い列は、SQL がその名前を書いていなくても、結果を変えうる。PIVOT や SELECT * の下にあるときや、その列が無ければ外側の問い合わせの列を指す名前があるときである。そのため、関数が返すすべての列を契約に挙げる必要がある。" }
+
+/-- 意味: 表全体を渡す表関数と、表を受け取らない表関数の契約について、加えて確認すること。結果の列の名前と順序。`SELECT *` は、宣言した列をその順序で読むものとして変換する。 -/
+def resultColumnsAsk : Ask :=
+  { en := "Its result has exactly the columns that the contract lists, with exactly these names, upper and lower case included, and in this order. A SELECT * reads them so."
+    ja := "その結果の列は、契約が挙げた列とちょうど同じで、名前（大文字と小文字の別も含む）も順序も挙げたとおりである。SELECT * は、列をそのように読む。" }
+
+/-- 意味: 結果に STRING がある契約について、加えて確認すること。結果の文字列に照合順序が無いこと。 -/
+def collationAsk : Ask :=
+  { en := "No text in its results has a collation: neither a value or a column of type STRING, nor a field of a STRUCT or an element of an array at any depth."
+    ja := "その結果の文字列は、どれも照合順序（collation）を持たない。STRING の値や列も、どの深さの STRUCT の項目や配列の要素も、そうである。"
+    more := "A contract has no place to state a collation, and the model compares texts by their characters. With the collation und:ci, a condition s = 'a' also keeps 'A'."
+    moreJa := "契約には照合順序を書く場所が無く、モデルは文字列を文字のとおりに比べる。照合順序が und:ci なら、条件 s = 'a' は 'A' も残す。" }
+
+/-- 意味: 同じ引数に同じ結果を約束する契約（`same`）について、加えて確認すること。`run` は、約束が、1 つの文の中だけでなく、1 回の実行の全体についてのものか。`names` は、約束が
+結果を決める列を選んでいる（`Same.columns`）なら、その名前。 -/
+def sameAsk (run : Bool) (names : Option String) : Ask :=
+  { en := "The contract promises equal results " ++
+      (match names with
+        | none => "for equal arguments"
+        | some ns => "when the constant arguments and these columns are equal, whatever the other columns hold (# and a number is a position, counted from 0): [" ++ ns ++ "],") ++
+      (if run then " in a whole run (same). So the processing makes no random choice, does not depend on the current time or on the default time zone (@@time_zone), and reads no table, model or service that changes during the run, also none that the pipeline itself writes, except what the SQL hands over to it."
+        else " within one statement (same). So the processing makes no random choice, and it reads nothing that changes while the statement runs, except what the SQL hands over to it.") ++
+      " The rows of a group, or of a table that the SQL hands over, count as equal in whatever order they come; those of a window only in the same order."
+    ja := "契約は、" ++ (match names with
+        | none => "同じ引数に"
+        | some ns => "定数の引数と、次の列が同じなら、ほかの列が何であっても（# と数は、0 から数えた位置）：[" ++ ns ++ "]、") ++
+      (if run then "同じ結果を返すと、1 回の実行の全体について約束している（same）。したがって、この処理は、偶然で決まる値を使わず、現在の時刻にも既定のタイムゾーン（@@time_zone）にも依らず、SQL が渡すもののほかには、実行の間に変わるテーブル、モデル、サービスを読まない。パイプライン自身が書くテーブルも読まない。"
+        else "同じ結果を返すと、1 つの文の中について約束している（same）。したがって、この処理は、偶然で決まる値を使わず、SQL が渡すもののほかには、文の実行の間に変わるものを読まない。") ++
+      "グループの行と、SQL が渡す表の行は、どの順序で来ても同じとみなす。ウィンドウの行は、順序も同じときだけ、同じとみなす。"
+    more := "The proofs may use this wherever a call is evaluated again, for example at two references to a WITH name or to a view."
+    moreJa := "証明は、呼び出しがもう一度計算される所（WITH の名前やビューを 2 回参照する所など）で、この約束を使うことができる。" }
+
+/-- 意味: `GoogleSql.Tree.onceRule` の日本語。 -/
+def onceRuleJa : String :=
+  "FROM の項目、MERGE の元の表、SELECT の一覧の別名のどれかで、1 つの行について一度計算した値は、文のどこで読んでも同じである。NULLIF、CASE、IN、BETWEEN が 2 回以上使う値も、1 つである。WITH の名前やビューを参照する所は、それぞれ別に計算するので、値は違いうる。"
+
+/-- 意味: `GoogleSql.Tree.onceGround` の日本語。 -/
+def onceGroundJa : String := "一度計算した値が同じであることを、このとおりに述べる BigQuery の文書は無い。RAND と GENERATE_UUID について、有限回の実行で見た。"
+
+/-- 意味: 同じ引数に同じ結果を約束せず、効果も述べない契約について、加えて確認すること。効果を述べる契約の結果は、テーブルか変数に残り、計算し直されない。 -/
+def onceAsk : Ask :=
+  { en := "The contract does not promise equal results for equal arguments, so every evaluation can give another result. " ++ GoogleSql.Tree.onceRule
+    ja := "契約は、同じ引数に同じ結果を返すとは約束していないので、計算のたびに違う結果になりうる。" ++ onceRuleJa
+    more := GoogleSql.Tree.onceGround
+    moreJa := onceGroundJa }
+
+/-- 意味: 契約 `c` の、結果を決める列 `is` の名前。名前が無ければ、位置（0 から）。2 つ以上の表を渡す形では、位置 0 は表の番号である。 -/
+def ContractDecl.columnNames (c : ContractDecl) (is : List Nat) : String :=
+  ", ".intercalate (is.map fun i =>
+    ((match c.form, i with
+      | .tables .., 0 => none
+      | .tables .., i + 1 => c.inputs[i]?
+      | _, i => c.inputs[i]?).getD ("#" ++ toString i)))
 
 /-- 意味: 対象が、実行の後に読むビューであるときに、契約について加えて確認すること。`run` は、契約が、1 回の実行の全体で、同じ引数に同じ結果を約束しているか。 -/
 def readingAsk (run : Bool) : Ask :=
@@ -341,6 +394,27 @@ def readingAsk (run : Bool) : Ask :=
     ja := "対象は、実行の後に読むビューであり、それを読むときの呼び出しも、同じように振る舞う。"
     more := if run then "The contract promises equal results for equal arguments in a whole run. The goals use this promise within the run and within that reading, not between them: the view may show another result than the one a table of the run holds." else ""
     moreJa := if run then "契約は、1 回の実行の全体で、同じ引数に同じ結果を返すと約束している。証明目標は、この約束を、実行の中と、読むときの中とで別々に使い、両者の間では使わない。ビューが、実行の作ったテーブルにある結果と違う結果を示すこともありうる。" else "" }
+
+/-- 意味: 契約の相手が、引数の型を宣言した関数であること。解析器が初めから持つ関数では、解析器の持つ宣言で決まる。スクリプトの
+作る一時的な JavaScript の関数では、書かれている宣言の型を、変換が契約と比べる（`Tree.Decls.codeCall`）。表を受け取る形の列は、変換されない。 -/
+def ContractDecl.takesTyped (c : ContractDecl) : Bool :=
+  c.form.inExpression && !c.form.input.isEmpty && !isOwn c.callee.fn && !isTempFunction c.callee.fn
+
+/-- 意味: 式の中で呼ぶ関数の契約について、加えて確認すること。引数の型 `types` が、関数の宣言した型か、渡される型そのものであること。宣言した型なら、型の違う値は、変換してから渡される。 -/
+def typesAsk (types : String) : Ask :=
+  { en := "For each argument, the function declares exactly this type, or, where the parameter is of ANY TYPE, every call in the SQL to which Flowtract applies this contract, also one that passes a value of another type, has to pass exactly this type, the names of the fields of a STRUCT included: [" ++ types ++ "]."
+    ja := "引数のそれぞれについて、関数がちょうどこの型を宣言している。ANY TYPE の引数なら、SQL の中の、Flowtract がこの契約を使うどの呼び出しも（別の型の値を渡しているものも含めて）、ちょうどこの型の値を渡していなければならない（STRUCT の項目の名前も含む）：[" ++ types ++ "]。"
+    more := "Where the SQL passes a value of another type, for example an INT64 for a FLOAT64, the model hands over the converted value, as BigQuery does for a declared type. A parameter of ANY TYPE gets the value as the SQL passes it, and the function can answer otherwise. If this is the only contract for the function, a CAST around the argument makes sure of the type."
+    moreJa := "SQL が別の型の値を渡す所では（例えば FLOAT64 に INT64）、モデルは、変換した値を渡す。宣言した型についての BigQuery と同じである。ANY TYPE の引数は、SQL が渡したままの値を受け取るので、関数は違う結果を返しうる。関数の契約がこの 1 つだけなら、引数を CAST で囲めば、型は確かになる。" }
+
+/-- 意味: 契約の定数の引数を書いたもの。名前があれば `名前 => 型`、無ければ型。 -/
+def ContractDecl.constantTexts (c : ContractDecl) : String :=
+  ", ".intercalate (c.consts.zipIdx.map fun (t, i) => (match c.options.getD i "" with | "" => "" | n => n ++ " => ") ++ t.text)
+
+/-- 意味: 定数の引数のある表関数の契約について、加えて確認すること。契約 `constants` は、定数の型だけを述べ、値は見ないこと。 -/
+def constantsAsk (constants : String) : Ask :=
+  { en := "The contract fixes only the types of the constant arguments, not their values: [" ++ constants ++ "]. What it says has to hold for the values that the SQL gives: with another value, the function can return other rows, columns or types."
+    ja := "契約が決めているのは、定数の引数の型だけで、値ではない：[" ++ constants ++ "]。契約が述べることは、SQL が書いた値について成り立たなければならない。値が違えば、関数の返す行、列、型は違いうる。" }
 
 /-- 意味: 契約の書く名前に、プロジェクトの無いものがあるとき、加えて確認すること。 -/
 def projectAsk : Ask :=
@@ -355,8 +429,39 @@ def ContractDecl.shortNamed (c : ContractDecl) : Bool :=
 def contractAsks (constant : String) (reader : Option String) (c : ContractDecl) : List Ask :=
   contractAsk (c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
       (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")")) (toString c.index) constant ::
-    ((match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++ (if c.shortNamed then [projectAsk] else []) ++
+    ((if c.takesTyped then [typesAsk (", ".intercalate (c.form.input.map (·.text)))] else []) ++ (if c.consts = [] then [] else [constantsAsk c.constantTexts]) ++
+      (match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++
+      (if c.form.whole?.isSome && c.effect.isNone then [resultColumnsAsk] else []) ++
+      (if c.form.output.any (·.hasText) then [collationAsk] else []) ++
+      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.shortNamed then [projectAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
+
+/-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば値を見ないことを、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを述べる
+
+変数:
+* `h` — 契約の一覧の定数。例: Shop.contracts
+* `r` — 対象が、実行の後に読むビューであるときの、その名前
+* `c` — 契約 1 件
+* `t` — 結果の列の型
+* `s` — 同じ引数に同じ結果を返すという約束
+* `i`、`o` — 行ごとの表関数の、入力の列の型と、結果の新しい列 -/
+theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
+    (c.takesTyped = true → typesAsk (", ".intercalate (c.form.input.map (·.text))) ∈ contractAsks h r c) ∧
+    ((∃ t ∈ c.form.output, t.hasText = true) → collationAsk ∈ contractAsks h r c) ∧
+    (c.form.whole?.isSome = true → c.effect = none → resultColumnsAsk ∈ contractAsks h r c) ∧
+    (∀ s, c.same = some s → sameAsk (s.scope != .statement) (s.columns.map c.columnNames) ∈ contractAsks h r c) ∧
+    (c.same = none → c.effect = none → onceAsk ∈ contractAsks h r c) ∧
+    (∀ i o, c.form = .rowwise i o → rowwiseAsk c.placement ∈ contractAsks h r c) ∧
+    (c.consts ≠ [] → constantsAsk c.constantTexts ∈ contractAsks h r c) := by
+  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_⟩
+  · simp [contractAsks, ht]
+  · have hc := List.any_eq_true.2 hc
+    simp [contractAsks, hc]
+  · simp [contractAsks, hw, he]
+  · simp [contractAsks, hs]
+  · simp [contractAsks, hs, he]
+  · simp [contractAsks, hf]
+  · simp [contractAsks, hc]
 
 /-- 意味: 契約 1 つについての、外部で確認する前提の文。 -/
 def contractStatement (constant : String) (reader : Option String) (c : ContractDecl) : String := Ask.full (contractAsks constant reader c)

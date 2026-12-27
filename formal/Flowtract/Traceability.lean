@@ -1084,7 +1084,7 @@ def requirements : List Entry := [
             who := "証明の結果に付いた前提を、実際の環境で確かめる人"
             situation := "列には丸め方を書いてあり、分割の列も SQL を読めば分かる"
             wants := "SQL から決まることを確かめさせられずに、自分にしか分からないことだけを確かめる" }
-          limits := "ここに挙げた 4 つの設定について述べる。ほかの設定の前提は、設定の分類の表に、キーごとに書いてある。型の一覧と、分割の列で絞っているとする条件の形が、公式文書のとおりであることは、信頼する。絞っていると分からない形では、確認を求める。" },
+          limits := "ここに挙げた 4 つの設定について述べる。ほかの設定の前提は、設定の分類の表に、キーごとに書いてある。型の一覧が公式文書のとおりであることと、分割の列で絞っているとする条件の形を BigQuery が受け付けることは、信頼する。その形の一部は、文書に例が無く、有限回の観察だけによる。比べる値を計算する関数の一部と、切り捨ての単位の一部は、確かめた形からの推定だけによる。絞っていると分からない形では、確認を求める。" },
         statements := [``Flowtract.GoogleSql.Tree.roundingNotes_iff, ``Flowtract.GoogleSql.Tree.rounded_once, ``Flowtract.GoogleSql.Tree.altered_rounds, ``Flowtract.Translate.step_layout, ``Flowtract.Translate.Script.Ends.laid, ``Flowtract.Translate.step_filter, ``Flowtract.Translate.step_open_inputs, ``Flowtract.Translate.open_through_view, ``Flowtract.Translate.step_flag_warned, ``Flowtract.GoogleSql.Tree.Scan.pruned_filter,
           ``Flowtract.GoogleSql.Tree.Expr.prunes_or, ``Flowtract.Translate.step_collation, ``Flowtract.Translate.step_premises_kept] },
       { title := "LIKE、COPY、CLONE の元のテーブルをパイプラインのノードが作るなら、新しいテーブルが引き継ぐものを持たないことは変換が確かめ、外部で確認する前提にするのは、パイプラインの外のテーブルについてだけである",
@@ -1477,30 +1477,31 @@ def requirements : List Entry := [
         statements := [``Flowtract.GoogleSql.Core.IntervalFn.finer_fails, ``Flowtract.GoogleSql.Core.TwofoldFact.over_two, ``Flowtract.GoogleSql.Core.avgInterval_two] },
       { title := "既定のタイムゾーンが UTC であることを確かめる前提が挙がらない文では、TIMESTAMP を扱う関数の呼び出しはどれも、タイムゾーンを書いているか、既定によらない理由が述べてある",
         description := {
-          summary := "SQL の外の設定に頼るのは、既定のタイムゾーンを使う文だけであり、そのときは必ず、確かめることとして示す。SQL がタイムゾーンを書いているところには、前提を挙げない。"
+          summary := "SQL の外の設定に頼るのは、既定のタイムゾーンを使う文だけであり、そのときは必ず、確かめることとして示す。そのような文より前に、契約の述べる外部の処理があれば、処理が既定を変えないことも、もう 1 つの前提として示す。SQL がタイムゾーンを書いているところには、前提を挙げない。"
           scene := some {
             who := "日本時間で日次の集計を作るデータ開発者"
             situation := "日付への変換に、どこも 'Asia/Tokyo' と書いてある"
             wants := "関係の無い UTC の設定を、確かめることとして求められない。書き忘れたところがあれば、前提として知る" }
-          technical := "前提が挙がらなければ、どのタイムゾーンを書き入れても答えは変わらず（inZone はそのまま）、既定のタイムゾーンで読まれる定数も無い（literalDepends。STRUCT(…) の中の定数は、型の変換を欄ごとに受けていることがあるので、文の全体を見る structDepends）。関数の名前だけでは決めない。TIMESTAMP_BUCKET は、起点を書いた呼び出しだけがよらない（zoneGrounds）。理由の無い関数は、よりうるものとして数える。CREATE TABLE の PARTITION BY の式は、いつも UTC で分けるので（公式文書「Introduction to partitioned tables」）、UTC を書き入れて読み、前提を挙げない（partitionZone）。スクリプトの文についても同じで、SET @@time_zone より前に @@time_zone の値を読む文には、関数を作る文を除いて、必ず前提が挙がる（read_unnoted）。DEFAULT の無い DECLARE は、NULL を入れるだけで、解析器の答えからは型しか使わないので（steps_blank）、前提を挙げない。DEFAULT NULL は、ほかの式と同じに扱う。作った関数の本体は、呼び出す文のところで、本体を入れた形で見る。UTC で計算した定数が本体にあれば、関数を作る文のところで前提を挙げる。一部の経路だけが通る SET は、ほかの経路のためにその値を読む文である。渡された変換にこの前提が無ければ、クエリだけを送るノードの SQL（step_unnoted）も、スクリプトの文（step_unnoted_scripts）も、既定のタイムゾーンによりうるものを含まない。"
+          technical := "前提が挙がらなければ、どのタイムゾーンを書き入れても答えは変わらず（inZone はそのまま）、既定のタイムゾーンで読まれる定数も無い（literalDepends。STRUCT(…) の中の定数は、型の変換を欄ごとに受けていることがあるので、文の全体を見る structDepends）。関数の名前だけでは決めない。TIMESTAMP_BUCKET は、起点を書いた呼び出しだけがよらない（zoneGrounds）。理由の無い関数は、よりうるものとして数える。CREATE TABLE の PARTITION BY の式は、いつも UTC で分けるので（公式文書「Introduction to partitioned tables」）、UTC を書き入れて読み、前提を挙げない（partitionZone）。スクリプトの文についても同じで、SET @@time_zone より前に @@time_zone の値を読む文には、関数を作る文を除いて、必ず前提が挙がる（read_unnoted）。DEFAULT の無い DECLARE は、NULL を入れるだけで、解析器の答えからは型しか使わないので（steps_blank）、前提を挙げない。DEFAULT NULL は、ほかの式と同じに扱う。作った関数の本体は、呼び出す文のところで、本体を入れた形で見る。UTC で計算した定数が本体にあれば、関数を作る文のところで前提を挙げる。一部の経路だけが通る SET は、ほかの経路のためにその値を読む文である。渡された変換にこの前提が無ければ、クエリだけを送るノードの SQL（step_unnoted）も、スクリプトの文（step_unnoted_scripts）も、既定のタイムゾーンによりうるものを含まない。列の既定の値の中のものは、それを書く文（CREATE TABLE など）のところで前提を挙げる。契約の述べる処理（分からない文字列の EXECUTE IMMEDIATE など）は、既定のタイムゾーンを変えうるので、その後の文がタイムゾーンによりうるときは、処理が変えないことも前提に挙げる。文に書かれた式だけでなく、INSERT などが値を与えずに使う、列の既定の値も数える（read_kept）。処理の後の文が、よりうるビューを読むときにも、前提を挙げる（viewPremises）。処理の後でスクリプト自身が SET を実行すれば、その後の文には要らない。"
           trust := "TIMESTAMP を扱う関数のうち、既定のタイムゾーンによらないものと、その理由（GoogleSql.Tree.zoneGrounds）が正しいこと。"
-          limits := "逆は求めない。結果が実際には変わらないときにも、前提が挙がることがある。" },
-        statements := [``Flowtract.GoogleSql.Tree.unnoted, ``Flowtract.GoogleSql.Tree.inZone_unnoted, ``Flowtract.GoogleSql.Tree.read_unnoted, ``Flowtract.GoogleSql.Tree.steps_blank, ``Flowtract.Translate.step_unnoted, ``Flowtract.Translate.step_unnoted_scripts] },
+          limits := "逆は求めない。結果が実際には変わらないときにも、前提が挙がることがある。ビューを読むときに前提が挙がること（viewPremises）と、契約の述べる処理が記録され、同じジョブの SET か次のジョブまで残ること（unsettled）は、定義であり、命題では述べない。" },
+        statements := [``Flowtract.GoogleSql.Tree.unnoted, ``Flowtract.GoogleSql.Tree.inZone_unnoted, ``Flowtract.GoogleSql.Tree.read_unnoted, ``Flowtract.GoogleSql.Tree.steps_blank, ``Flowtract.GoogleSql.Tree.read_kept, ``Flowtract.Translate.step_unnoted, ``Flowtract.Translate.step_unnoted_scripts] },
       { title := "`SET @@time_zone` の後の文は、スクリプトが決めたタイムゾーンで読み、UTC で計算したものを残さない",
         description := {
-          summary := "スクリプトが既定のタイムゾーンを決めると、その後の文の、タイムゾーンを書いていない関数、型の変換、定数に、それを書き入れて読む。既定が UTC であるという前提は挙げない。書き入れられない形が残れば、断る。文字列で書いた DATETIME についての前提だけは、残る。"
+          summary := "スクリプトが既定のタイムゾーンを決めると、その後の文の、タイムゾーンを書いていない関数、型の変換、定数に、それを書き入れて読む。既定が UTC であるという前提は挙げない。書き入れられない形が残れば、断る。文字列で書いた DATETIME についての前提だけは、残る。列の既定の値は、行を書く文のところのタイムゾーンで計算されるので、よりうる既定の値を SET の後で使う文も断る。"
           scene := some {
             who := "先頭に SET @@time_zone = 'Asia/Tokyo' を置いたスクリプトを持つデータ開発者"
             situation := "その後の文が、DATE(created_at) と書いている"
             wants := "UTC の日付についての証明が、日本の日付の集計に使われることを防ぐ" }
-          technical := "書き入れたタイムゾーンは、関数の最後の引数になり、ほかの引数は変わらない。起点を省いた TIMESTAMP_BUCKET には、そのタイムゾーンでの 1950-01-01 の始まりを加える（callIn_last）。読めた文には、既定のタイムゾーンによりうる定数も、組み込みの関数も、型の変換も残っていない（read_settled）。渡された変換の、どのスクリプトのどの文についても同じである（step_settled）。"
+          technical := "書き入れたタイムゾーンは、関数の最後の引数になり、ほかの引数は変わらない。起点を省いた TIMESTAMP_BUCKET には、そのタイムゾーンでの 1950-01-01 の始まりを加える（callIn_last）。読めた文には、既定のタイムゾーンによりうる定数も、組み込みの関数も、型の変換も残っていない（read_settled）。渡された変換の、どのスクリプトのどの文についても同じである（step_settled）。型の変換で TIMESTAMP を通った定数（CAST(TIMESTAMP '…' AS STRING) など）は、解析器が UTC で計算してしまうので、列の既定の値に書いてあっても断る。SET の後に見えるテーブルの既定の値には、よりうる関数、型の変換、TIMESTAMP の定数が残らない（read_unzoned）。よりうるものは分からない値として扱い、使う文を断る。"
           limits := [.list [
             "関数を作る文は、呼び出すときのタイムゾーンで読むので、この定理の対象に含まれない。",
             "DEFAULT の無い DECLARE は、値が NULL なので、除いて述べる。",
-            "列の既定の値と設定（OPTIONS）の中の式は、文が実行されるときには計算されないので、除いて述べる。",
+            "列の既定の値の中の関数と型の変換は、除いて述べる。文が実行されるときではなく、行を書くときに計算されるからである。定数は、解析のときに計算されるので、既定の値の中のものも述べる。設定（OPTIONS）の値は、どれも除く。",
+            "SET より前に、TIMESTAMP を通って文字列や日付になった既定の値を、SET のところで分からない値にすること（beforeZone）と、分からない既定の値を使う文を断ることは、定義であり、命題では述べない。",
             "CREATE TABLE の PARTITION BY の式には、スクリプトが決めたタイムゾーンではなく、UTC を書き入れる（partitionZone）。"]]
           trust := "書き入れた呼び出しが、既定のタイムゾーンをそれにしたときの、元の呼び出しと同じ意味を持つこと。PARTITION BY の式が、SET @@time_zone の後でも UTC に従うこと（観測した 2 つの形のほかは、確かめていない）。" },
-        statements := [``Flowtract.GoogleSql.Tree.read_settled, ``Flowtract.Translate.step_settled, ``Flowtract.GoogleSql.Tree.callIn_last] },
+        statements := [``Flowtract.GoogleSql.Tree.read_settled, ``Flowtract.Translate.step_settled, ``Flowtract.GoogleSql.Tree.read_unzoned, ``Flowtract.GoogleSql.Tree.callIn_last] },
       { title := "既定のタイムゾーンによりうるビューは、`SET @@time_zone` の後の文からは読まれず、ビュー自身のスクリプトがタイムゾーンを決めることも無い",
         description := {
           summary := "ビューの問い合わせは、読む側の文の一部として動く。読む側のスクリプトが決めたタイムゾーンがビューの中に及ぶかを、公式の文書は述べていないので、及んでも及ばなくても値の変わらないビューだけを受け付ける。ビューを作るスクリプトの `SET` は、読む側の文には及ばないので、値がそれによりうるビューは断る。"
@@ -5590,7 +5591,27 @@ def requirements : List Entry := [
             situation := "AI の関数を使うパイプラインの要件と契約が書かれ、証明はまだ無い"
             wants := "証明に取りかかる前に、どの外部の処理に何を仮定しているのかを見る" }
           limits := "どの検証対象が、どの契約に頼るかは、検証結果があるときだけ示す。" },
-        statements := [``Flowtract.Viewer.contracts_declared] }],
+        statements := [``Flowtract.Viewer.contracts_declared] },
+      { title := "契約についての前提は、契約に書く場所の無い照合順序と、表関数の結果に、契約の挙げた列（行ごとなら入力の列も）のほかの列が無いことと、定数の引数の値を見ないことと、同じ結果の約束が求めることを述べる。計算のたびに新しい値を作る組み込み関数と、同じ結果を約束しない契約については、値の扱いを述べる",
+        description := {
+          summary := "結果に文字列がある契約では、その文字列に照合順序が無いことを、表の全体を渡すか、表を受け取らない表関数の契約では、列が挙げたとおりの名前と順序であることを、行ごとの表関数の契約では、結果の列が入力の列と契約の新しい列だけであることを、確認する事項に挙げる。定数の引数のある契約では、契約が型だけを述べ、SQL が書いた値について成り立たなければならないことも挙げる。同じ結果を約束するなら、結果を決める列と、処理が、実行の間に変わるものを、渡されたもののほかに読まないことも挙げる。この約束の無い契約と、RAND、GENERATE_UUID、鍵や暗号文を作る関数などを呼ぶ文では、1 つの行について一度計算した値は、文のどこで読んでも同じであり、WITH の名前やビューの参照は、それぞれ別の計算であることを挙げる。"
+          scene := some {
+            who := "契約を実際の関数と照らし合わせる担当者"
+            situation := "表関数の返す文字列の列に、大文字と小文字を区別しない照合順序が付いていて、証明が、WHERE の条件からその列の値を決めている"
+            wants := "証明が何に頼っているかを報告から知り、契約と違う関数を見つける" }
+          limits := "命題が述べるのは、前提の文が作られることで、実際の関数がそのとおりであることではない。効果を述べる契約の列については、効果についての前提が述べる。定数の値そのものは、前提に書かない。集計やウィンドウ関数の、入力の行だけでは決まらない値（FLOAT64 の合計、同じ順位の行の番号など）を使うことは、挙げない。"
+          trust := "1 つの行の値が 1 つであることは、句の説明の読み方と、有限回の観察による。このとおりに述べる BigQuery の文書は無い。" },
+        statements := [``Flowtract.Translate.contractAsks_told, ``Flowtract.GoogleSql.Tree.onceNotes_told] },
+      { title := "式の中で呼ぶ関数について、引数を契約の型に変換して渡すことは、関数がその型を宣言しているという前提として示す。1 つの引数に、間で変換がありうる別々の型を書いた契約が 2 つ以上ある関数に、変換したかもしれない引数を渡す文は、断る",
+        description := {
+          summary := "FLOAT64 を取る契約の関数に INT64 の値を渡すと、解析器は値を FLOAT64 に変換する。関数が引数を FLOAT64 と宣言していれば BigQuery も同じだが、ANY TYPE なら、関数は INT64 のまま受け取り、違う結果を返しうる。どちらであるかは SQL から分からないので、確認する事項に挙げる。引数の型の違う契約が 2 つあれば、関数は型を 1 つには宣言していないので、変換したかもしれない引数を受け付けない。"
+          scene := some {
+            who := "共有の関数に契約を書いた開発者"
+            situation := "関数の引数は ANY TYPE で、契約は FLOAT64 について書いたが、SQL は INT64 の列を渡している"
+            wants := "契約が述べていない値についての結果が、証明済みとされるのを防ぐ" }
+          limits := "関数の宣言そのものは調べない。契約が 1 つの関数では、変換する呼び出しがあるかどうかによらず、前提を示す。2 つ以上の契約があるときは、SQL に書いた CAST も、解析器の変換と見分けられないので断る。値を副問い合わせの列にすれば渡せる。型のある値は、STRUCT とほかの型との間で変換されないので、STRUCT の契約とほかの型の契約があるだけなら、NULL と書いた引数のほかは断らない。引数の数の違う契約どうしは、比べない。比べるのは契約どうしで、呼び出しに合う契約だけを見るのではないので、契約が 3 つ以上あると、要らないのに断ることがある。名前の違う引数どうしも、先頭のものを除いて比べない。前提を示さないのは、解析器が初めから持つ関数（型は解析器の宣言で決まる）、スクリプトの作る一時的な JavaScript の関数（書かれている型を契約と比べる）、表関数（表の列は変換されない）である。"
+          trust := "解析器が引数を変換するときに、CAST で囲むか、定数を書き換えるか、STRUCT(…) の中を変えるかのどれかであること。" },
+        statements := [``Flowtract.Translate.contractAsks_told, ``Flowtract.GoogleSql.Tree.several_told, ``Flowtract.GoogleSql.Tree.unconverted_ok] }],
     theorems := [``Flowtract.GoogleSql.Core.World.exists_conforming, ``Flowtract.GoogleSql.Core.Contract.realizable_of_fails, ``Flowtract.GoogleSql.Core.Contract.realizable_of_output, ``Flowtract.GoogleSql.Core.Contract.realizable_of_row, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.every_customer_scored, ``Flowtract.GoogleSql.Core.Cases.ChurnScore.raw_refuted] },
   { id := "REQ-54",
     title := "Lean が入っていない計算機でも、Flowtract を展開した後の 1 つの操作で、必要な Lean のツールチェーンがそろい、既にあるものは変わらない",

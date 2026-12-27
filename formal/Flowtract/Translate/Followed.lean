@@ -547,7 +547,7 @@ theorem step_unnoted_scripts {format : Cli.Format} {toFile : Bool} {d : Delivere
 
 加わる前提は、文字列で書いた DATETIME についてのものだけである。
 
-述べていないこと: 列の既定の値と OPTIONS の中の式のこと（`Tree.nowOnly` が除く）。
+述べていないこと: 列の既定の値の中の関数と型の変換（`Tree.nowOnly` が除く）と、OPTIONS の値のこと。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -557,7 +557,7 @@ theorem step_unnoted_scripts {format : Cli.Format} {toFile : Bool} {d : Delivere
 theorem step_settled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d (OfScripts i d (OfStatements fun _ z => z.before.zone.isSome = true → z.item.kind.blank = false →
       GoogleSql.Tree.makesFunction (z.before.placed z.item.sql z.answer) = false →
-      (∀ l ∈ GoogleSql.Tree.literals (GoogleSql.Tree.nowOnly (z.before.placed z.item.sql z.answer)), GoogleSql.Tree.literalDepends z.item.sql l = false) ∧
+      (∀ l ∈ GoogleSql.Tree.literals (GoogleSql.Tree.withoutOptions (z.before.placed z.item.sql z.answer)), GoogleSql.Tree.literalDepends z.item.sql l = false) ∧
         (∀ c ∈ GoogleSql.Tree.callsOf (GoogleSql.Tree.nowOnly (z.before.zoned (GoogleSql.Tree.unplaced (z.before.placed z.item.sql z.answer)))),
           GoogleSql.Tree.isBuiltIn c = true → GoogleSql.Tree.callDepends c = false) ∧
         (∀ c ∈ GoogleSql.Tree.castsOf (GoogleSql.Tree.nowOnly (z.before.zoned (GoogleSql.Tree.unplaced (z.before.placed z.item.sql z.answer)))),

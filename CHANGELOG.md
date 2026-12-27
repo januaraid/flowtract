@@ -80,7 +80,7 @@ nothing and prints no steps; the ones here hold all the same.
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
 - **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
   (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it; in the script of a view
-  it is refused where the query of the view depends on the zone, because a view is computed by the statement that reads it. That the default is UTC is
+  it is refused where the query of the view depends on the zone, because a view is computed by the statement that reads it. After a `SET`, refused too are a statement that uses a `DEFAULT` that may depend on the zone, and one that writes a `DEFAULT` with a constant converted by way of a TIMESTAMP, such as `CAST(TIMESTAMP '…' AS STRING)`; `DEFAULT CURRENT_DATETIME()` may be written. That the default is UTC is
   an outside premise only where neither the SQL nor the script says a time zone (`PARTITION BY` of a new table always goes by UTC and needs none), and for a view that is the target a second premise says
   the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
 - **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
@@ -106,6 +106,8 @@ nothing and prints no steps; the ones here hold all the same.
   functions, table functions of several tables or of none (`tables`), named arguments (`inputs`, `options`), several
   contracts for one function (`variant`), and the effect of a procedure (`effect`), which says whether
   the procedure changes only the rows of a table (`.table`) or makes the table (`.newTable`). `docs/external-contracts.md`.
+  The premise of a contract for a function called in an expression names the parameter types the function has to declare: a function with `ANY TYPE` gets the value
+  unconverted. List every column a table function returns, also those you do not use: the premise says that there is no other. Where two contracts of such a function differ in the type of one parameter, a call whose argument may have been converted is refused (4).
 - **Several targets in one project:** `target` in `Spec.Evidence` (optional, the last field) says which target a proof is for.
 - **`flowtract assess`** says for every call that needs a contract what is known of it and what you have to look up (`forms` in the JSON).
   `--summary counts` has the counts at the top of the diagnosis too (`overview`: every table in exactly one of them).

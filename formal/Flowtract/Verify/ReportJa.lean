@@ -497,8 +497,8 @@ def computedOptionTemplate : Template where
 
 /-- 意味: 行が期限で消えるテーブルがあるときの、反例の実行時の文脈（`Verify.Input.contextText`）。入る名前は、テーブルの一覧。 -/
 def expiredRowsTemplate : Template where
-  en := ["Execution context: the result shown depends on no day of the run and on no answer of external processing other than those listed with the data; this is part of what the kernel confirmed. The choices of the engine that lead to it (the order in which rows are seen, the rows computed before a condition drops them) are choices the formal model permits; they are in the proof and are not printed here. Rows that an expiration removes: in this run, the rows that can have reached their expiration may be gone separately at every place that reads the table, also at two places of one statement; which rows are gone at which place is part of the proof and is not printed here. Whether one query of BigQuery can show such a difference within itself is not confirmed. The tables with an expiration are: ", "."]
-  ja := [executionContextJa ++ "期限で消える行：この実行では、期限に達しうる行が、その表を読む場所ごとに別々に、1 つの文の中の 2 つの場所でも別々に、消えていてよい。どの場所でどの行が消えているかは、証明の中にあり、ここには印刷しない。BigQuery の 1 つの問い合わせが、その中でこのような違いを見せうるかは、確認していない。期限のある表：", "。"]
+  en := ["Execution context: the result shown depends on no day of the run and on no answer of external processing other than those listed with the data; this is part of what the kernel confirmed. The choices of the engine that lead to it (the order in which rows are seen, the rows computed before a condition drops them) are choices the formal model permits; they are in the proof and are not printed here. Rows that an expiration removes: in this run, the rows that can have reached their expiration may be gone separately at every place that reads the table, also at two places of one statement; which rows are gone at which place is part of the proof and is not printed here. A row that is gone for one statement can be there again for a later one; once BigQuery has deleted a row, a later statement that reads the present table does not find it again, unless a statement writes it. This report does not show whether the counterexample rests on that; its evidence in Lean does. Whether one query of BigQuery can show such a difference within itself is not confirmed. The tables with an expiration are: ", "."]
+  ja := [executionContextJa ++ "期限で消える行：この実行では、期限に達しうる行が、その表を読む場所ごとに別々に、1 つの文の中の 2 つの場所でも別々に、消えていてよい。どの場所でどの行が消えているかは、証明の中にあり、ここには印刷しない。ある文で消えていた行が、後の文では在ることもある。BigQuery では、行が削除された後、いまのテーブルを読む文は、文がその行を書かない限り、それを見つけない。反例がこれに基づくかは、この報告には示さない。Lean の証拠から分かる。BigQuery の 1 つの問い合わせが、その中でこのような違いを見せうるかは、確認していない。期限のある表：", "。"]
 
 /-- 意味: 前からあるテーブルの列の制限についての前提。入る名前は、テーブルと、制限の一覧。 -/
 def limitTemplate : Template where
@@ -540,7 +540,7 @@ def templateFunctionTemplate : Template where
 /-- 意味: 解析器が本体を展開する関数に契約があるときの前提（`GoogleSql.Tree.contractedNote`）。入る名前は、関数。 -/
 def contractedFunctionTemplate : Template where
   en := (GoogleSql.Tree.contractedNote hole).splitOn hole
-  ja := ["関数 ", " には、ANY TYPE の引数か、本体の中の問い合わせがあり、契約もある。Flowtract は、スクリプトが定義する本体を読まずに、契約を使う。本体が契約を守ることと、CREATE FUNCTION が成功することを、外部で確認する。契約が無ければ、Flowtract は、読める限り本体を読む。"]
+  ja := ["関数 ", " には、ANY TYPE の引数か、本体の中の問い合わせがあり、契約もある。Flowtract は、スクリプトが定義する本体を読まずに、契約を使う。本体が契約を守ることと、ANY TYPE の引数に、どの呼び出しもちょうど契約の型の値を渡すことと、CREATE FUNCTION が成功することを、外部で確認する。契約が無ければ、Flowtract は、読める限り本体を読む。"]
 
 /-- 意味: スクリプトの作る手続きについての前提（`GoogleSql.Tree.procedureNote`）。入る名前は、手続き。 -/
 def procedureTemplate : Template where
@@ -574,6 +574,11 @@ def zoneKeptWrittenTemplate : Template where
   en := ["This outside processing runs before a statement whose value can depend on the default time zone: [", "]. Confirm outside that none of it sets @@time_zone. Flowtract wrote the statement."]
   ja := ["次の外部の処理の後に、値が既定のタイムゾーンによりうる文がある：[", "]。このどれも @@time_zone を設定しないことを、外部で確認する。文は Flowtract が書いたものである。"]
 
+/-- 意味: 契約の述べる処理の後で、既定のタイムゾーンによりうるビューを読むことについての前提（`Translate.viewKeptNote`）。入るのは、ビューと、処理の一覧。 -/
+def viewKeptTemplate : Template where
+  en := ["A statement reads the view ", ", whose value can depend on the default time zone, after outside processing, which is among [", "]. Confirm outside that none of it sets @@time_zone."]
+  ja := ["値が既定のタイムゾーンによりうるビュー ", " を、外部の処理の後の文が読む。その処理は、次のどれかである：[", "]。このどれも @@time_zone を設定しないことを、外部で確認する。"]
+
 /-- 意味: 同じ引数に同じ結果を約束する契約が、渡される列の一部を名指ししていないことについての前提（`GoogleSql.Tree.unnamedNote`）。入るのは、相手と、列の一覧。 -/
 def unnamedTemplate : Template where
   en := ["The contract of the project for ", " promises equal results for equal arguments (same), and the SQL also hands over columns that the contract does not name: [",
@@ -581,10 +586,16 @@ def unnamedTemplate : Template where
   ja := ["プロジェクトの契約（相手は ", "）は、同じ引数には同じ結果を返すと約束している（same）。SQL は、契約が名指ししていない列も渡している：[",
     "]。そのため、この約束は、結果がこれらの列に依らないことも述べている。そのことを外部で確認する。どれかの列に依るなら、契約の inputs にその列を書くか、約束を外す。"]
 
+/-- 意味: 計算のたびに変わりうる値が、1 つの行の中では 1 つであるという前提（`GoogleSql.Tree.onceNote`）。入るのは、そのような値を返す関数の一覧。 -/
+def onceTemplate : Template where
+  en := ["These functions can give another value at every evaluation: [", GoogleSql.Tree.onceEnding]
+  ja := ["次の関数の値は、計算のたびに変わりうる：[", "]。" ++ Translate.onceRuleJa ++ Translate.onceGroundJa]
+
 /-- 意味: 外部の処理の契約についての前提の文のすべて（`Translate.contractAsks`）。 -/
 def contractTemplates : List Template :=
-  (choices [[[Translate.contractAsk hole hole hole]],
-    [] :: [some .before, some .after, none].map (fun p => [Translate.rowwiseAsk p]),
+  (choices [[[Translate.contractAsk hole hole hole]], [Translate.typesAsk hole] ::
+      ([] :: [Translate.resultColumnsAsk] :: [some .before, some .after, none].map (fun p => [Translate.rowwiseAsk p])).flatMap fun x => [x, Translate.constantsAsk hole :: x],
+    [[], [Translate.collationAsk]], [] :: [Translate.onceAsk] :: [false, true].flatMap (fun run => [none, some hole].map fun ns => [Translate.sameAsk run ns]),
     [[], [Translate.projectAsk]],
     [[], [Translate.readingAsk false], [Translate.readingAsk true]]]).map (ofAsks "" "")
 
@@ -732,7 +743,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates ++
   [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
-    historyTemplate, filterTemplate, openInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, textCallsTemplate, unnamedTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
+    historyTemplate, filterTemplate, openInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.

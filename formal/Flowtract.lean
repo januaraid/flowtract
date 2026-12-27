@@ -154,6 +154,7 @@ import Flowtract.GoogleSql.Core.Cases.Together
 import Flowtract.GoogleSql.Core.Cases.MergeStored
 import Flowtract.GoogleSql.Core.Cases.MergeFiltered
 import Flowtract.GoogleSql.Core.Cases.SnapshotMerge
+import Flowtract.GoogleSql.Core.Cases.DateWindow
 import Flowtract.GoogleSql.Core.Cases.Functions
 import Flowtract.GoogleSql.Core.Cases.Subqueries
 import Flowtract.GoogleSql.Core.Cases.Premises

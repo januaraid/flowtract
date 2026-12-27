@@ -713,7 +713,7 @@ def expiringTables (i : Input) : List String :=
 
 /-- 意味: 行が期限で消えるテーブルがあるとき、反例の実行時の文脈に加える文の前半。後に、テーブルの名前が続く。 -/
 def expiredRowsText : String :=
-  " Rows that an expiration removes: in this run, the rows that can have reached their expiration may be gone separately at every place that reads the table, also at two places of one statement; which rows are gone at which place is part of the proof and is not printed here. Whether one query of BigQuery can show such a difference within itself is not confirmed. The tables with an expiration are: "
+  " Rows that an expiration removes: in this run, the rows that can have reached their expiration may be gone separately at every place that reads the table, also at two places of one statement; which rows are gone at which place is part of the proof and is not printed here. A row that is gone for one statement can be there again for a later one; once BigQuery has deleted a row, a later statement that reads the present table does not find it again, unless a statement writes it. This report does not show whether the counterexample rests on that; its evidence in Lean does. Whether one query of BigQuery can show such a difference within itself is not confirmed. The tables with an expiration are: "
 
 /-- 意味: この反例の、実行時の文脈の文。行が期限で消えるテーブルがあれば、消え方と、そのテーブルを加える。 -/
 def Input.contextText (i : Input) : String :=
