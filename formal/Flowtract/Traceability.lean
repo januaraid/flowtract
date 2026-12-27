@@ -1804,15 +1804,15 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_materialized, ``Flowtract.GoogleSql.Core.Stages.kept_never_fails,
           ``Flowtract.Translate.cachedFault?_sound, ``Flowtract.Translate.cachedFault?_stale, ``Flowtract.Translate.cachedFault?_reading, ``Flowtract.Translate.step_cached, ``Flowtract.GoogleSql.Tree.Stmt.answered_ev, ``Flowtract.Translate.answers_free,
           ``Flowtract.Adapter.Dbt.kept_over_replaced_unsupported] },
-      { title := "SQL が読むテーブルが、宣言された依存先に無いか、ノード自身であれば、変換は終了コード 3 で断る",
+      { title := "SQL が読むテーブルが、宣言された依存先に無いか、ノード自身であれば、変換は終了コード 3 で断る。依存先に挙げた Dataform のアサーションのビューを読むクエリがあれば、終了コード 4 で断る",
         description := {
-          summary := "それより前の判定（成果物、解析器、スキーマの宣言、ノードの種類）を通ったときのことである。どちらが正しいかを推測せず、食い違いとして断る。宣言された依存先を SQL が読まないことは、食い違いとしない。"
-          limits := "ここで言う SQL は、ノードのテーブルを作る問い合わせである。増分更新の文は、更新前の自分のテーブルを読んでよい。増分更新の文と、前後に実行する文だけが読むテーブルが宣言に無いときに、終了コードが 3 であることは述べない。文をいくつも実行するノードの問い合わせにある、`.` の無い名前は、前の文が作る一時テーブルなので、この照合に入れない。作る文が無ければ、解析器が拒否した文として断る。"
+          summary := "それより前の判定（成果物、解析器、スキーマの宣言、ノードの種類）を通ったときのことである。どちらが正しいかを推測せず、食い違いとして断る。宣言された依存先を SQL が読まないことは、食い違いとしない。アサーションへの依存は実行の順序だけに使い、そのビューの行については何も分からないので、読むクエリは対応範囲の外である。"
+          limits := "アサーションのビューを読むクエリが依存閉包に 1 つでもあれば、宣言されていないテーブルを読むクエリがほかにあっても、終了コードは 4 である。アサーションの検査を、宣言との照合より先に、すべてのノードについて行うためである。ここで言う SQL は、ノードのテーブルを作る問い合わせである。増分更新の文は、更新前の自分のテーブルを読んでよい。増分更新の文と、前後に実行する文だけが読むテーブルが宣言に無いときに、終了コードが 3 であることは述べない。文をいくつも実行するノードの問い合わせにある、`.` の無い名前は、前の文が作る一時テーブルなので、この照合に入れない。作る文が無ければ、解析器が拒否した文として断る。"
           scene := some {
             who := "依存を手で宣言しているデータ開発者"
             situation := "SQL に加えたテーブルを、依存の宣言に書き忘れた"
             wants := "直すのが、成果物の依存の宣言か SQL のどちらかだと分かる" } },
-        statements := [``Flowtract.Translate.step_dependencies_refused] },
+        statements := [``Flowtract.Translate.step_dependencies_refused, ``Flowtract.Translate.step_assertion_refused] },
       { title := "解析器が拒否した文があれば、変換は終了コード 4 で断る",
         description := {
           summary := "それより前の判定を通ったときのことである。拒否された文を、読めたところまでで変換しない。"
