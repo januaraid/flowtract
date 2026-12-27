@@ -231,9 +231,9 @@ def keyStatements : (depth : Nat) → String → List (List GoogleSql.Lex.Piece 
       | 0 => []
       | d + 1 => ((immediateTexts solid).filterMap id).flatMap fun t => (keyStatements d t).flatMap (·.2))
 
-/-- 意味: 文を 1 行に書いたもの。空白の続きは 1 つにし、長ければ縮める。 -/
+/-- 意味: 文を 1 行に書いたもの。空白の続きは 1 つにする。 -/
 def shownStatement (ps : List GoogleSql.Lex.Piece) : String :=
-  GoogleSql.Tree.clipped false 160 (" ".intercalate (((String.ofList (ps.flatMap (·.chars))).splitToList Char.isWhitespace).filter (· != "")))
+  " ".intercalate (((String.ofList (ps.flatMap (·.chars))).splitToList Char.isWhitespace).filter (· != ""))
 
 /-- A name `dataset.table` stands for the table of the default project; where several projects have one, all of them count.
 
@@ -355,16 +355,27 @@ def schemaAt? (ws : List Word) : Option String :=
   ([["create", "schema", "if", "not", "exists"], ["create", "schema"], ["alter", "schema", "if", "exists"], ["alter", "schema"], ["undrop", "schema"]].findSome? (afterWords · ws)).bind fun r =>
     if ws.head?.any (·.is "undrop") || setsOption ["default_partition_expiration_days", "default_table_expiration_days"] r then (pathAt r).map (·.1) else none
 
-/-- 意味: 語の並びの先頭の文が呼ぶ手続きの名前。BigQuery の手続き（`BQ.…`）は除く。 -/
+/-- 意味: BigQuery の文書にある、システムの手続き。どれも、キーと期限を変えない。 -/
+def systemProcedures : List String := ["bq.abort_session", "bq.jobs.cancel", "bq.cancel_index_alteration", "bq.refresh_external_metadata_cache", "bq.refresh_materialized_view", "bq.show_graph_expand_schema"]
+
+/-- 意味: 語の並びの先頭の文が呼ぶ手続きの名前。`systemProcedures` は除く。 -/
 def callAt? (ws : List Word) : Option String :=
   match (afterWords ["call"] ws).bind pathAt with
-  | some (p, .sign '(' :: _) => if p.toLower.startsWith "bq." then none else some p
+  | some (p, .sign '(' :: _) => if systemProcedures.contains p.toLower then none else some p
   | _ => none
 
-/-- 意味: 要素の文が作る手続きのうち、本体が SQL のものの名前。 -/
-def Writer.procedures (w : Writer) : List String :=
-  w.statements.flatMap fun s => s.2.flatMap fun ws => if ws.any (·.is "language") then [] else (suffixes ws).filterMap fun r =>
-    ([["create", "procedure"], ["create", "or", "replace", "procedure"]].findSome? (afterWords · r)).bind fun r => (pathAt ((afterWords ["if", "not", "exists"] r).getD r)).map (·.1)
+/-- 意味: 要素の文が作る手続きの名前と、本体が SQL かどうか。 -/
+def Writer.procedures (w : Writer) : List (String × Bool) :=
+  w.statements.flatMap fun s => s.2.flatMap fun ws => (suffixes ws).filterMap fun r =>
+    ([["create", "procedure"], ["create", "or", "replace", "procedure"]].findSome? (afterWords · r)).bind fun r =>
+      (pathAt ((afterWords ["if", "not", "exists"] r).getD r)).map fun x => (x.1, !ws.any (·.is "language"))
+
+/-- 意味: 手続きの名前 `p` が、`procs`（名前と、本体を読み切れるか）のどれかを表し、表しうるもののすべてを読み切れること。どちらの名前にもデータセットが書かれているときだけ、同じものとみなす。 -/
+def seenProcedure (procs : List (String × Bool)) (p : String) : Bool :=
+  let xs := procs.filter fun x =>
+    let (a, b) := ((x.1.splitOn ".").reverse, (p.splitOn ".").reverse)
+    2 ≤ a.length && 2 ≤ b.length && (a.isPrefixOf b || b.isPrefixOf a)
+  !xs.isEmpty && xs.all (·.2)
 
 /-- 意味: 2 つの名前が、後ろの部分から比べて、同じものを表しうること。 -/
 def namesAlike (a b : String) : Bool :=
@@ -373,22 +384,22 @@ def namesAlike (a b : String) : Bool :=
 
 /-- **What is not read is named.** For the keys this rests on a count for each statement: a key read twice would hide one that is not read. No statement is known where that happens.
 
-意味: 要素の文のうち、キーか行の期限について、読み切れないか、ここで読まないもの。`procs` は、プロジェクトの文が作る手続き（`Writer.procedures`）。
+意味: 要素の文のうち、キーか行の期限について、読み切れないか、ここで読まないもの。`procs` は、プロジェクトの文が作る手続きと、その本体を読み切れるか（`knownProcedures`）。
 
-* 要素の実行するものが、成果物に無い（`Writer.hidden`）
-* 文が、定数だけからは分からない（`computesText`）か、書き出す前の Jinja を含むか、`procs` に無い手続きを呼ぶ
+* 要素の実行するものが、成果物に無い（`Writer.unseen`）
+* 文が、定数だけからは分からない（`computesText`）か、書き出す前の Jinja を含むか、`procs` から読み切れると分からない手続き（`seenProcedure`）を呼ぶ
 * `NOT ENFORCED` が、テーブルの分かるキーより多く書かれている
 * 一時テーブルの名前に書かれているが、`SET @@dataset_id` のデータセットのテーブルでもありうる
 * `LIKE`、`COPY`、`CLONE` の元が、`made`（プロジェクトの作るか書くテーブル）のどれとも分からない。または、消したテーブルを `UNDROP` で戻す。作るテーブルを挙げる
 * テーブルの行の期限を決める（`expiresAt?`）。または、`made` のテーブルのあるデータセットに、期限の既定の値を決めるか、そのデータセットを `UNDROP` で戻す（`schemaAt?`） -/
-def Writer.keysUnread (names made : List String) (w : Writer) (procs : List String := []) : List UnreadStatement :=
+def Writer.keysUnread (names made : List String) (w : Writer) (procs : List (String × Bool) := []) : List UnreadStatement :=
   let ss := w.statements
   let k := keyNames names ss
   let named (u : GoogleSql.Unread) (n : String) : Option (GoogleSql.Unread × List String) :=
     let ts := k.tables n
     if k.isTemp n || (ts.isEmpty && (Word.name n).parts.length != 1) then none else some (if ts.isEmpty then .text else u, ts)
   let entry (u : GoogleSql.Unread) : UnreadStatement := { entry := w.name, always := w.first || w.last, kind := u }
-  (if w.hidden && !w.raw then [entry .hidden] else []) ++ ss.flatMap fun s =>
+  (w.unseen.map fun x => { entry .hidden with statement := x }) ++ ss.flatMap fun s =>
     let keys := s.2.flatMap (keysIn {})
     let copies := s.2.flatMap (copiesIn true)
     let read := keys.filter fun x => k.isTemp x.1 || !(k.tables x.1).isEmpty
@@ -396,7 +407,7 @@ def Writer.keysUnread (names made : List String) (w : Writer) (procs : List Stri
     let jinja := ["{{", "{%", "{#"].any fun x => (text.splitOn x).length > 1
     -- BigQuery takes no key without NOT ENFORCED, so that these words count the keys
     let written := (s.2.flatMap suffixes).filter fun ws => (afterWords ["not", "enforced"] ws).isSome
-    let calls := s.2.any fun ws => (suffixes ws).any fun r => (callAt? r).any fun p => !procs.any (namesAlike p)
+    let calls := s.2.any fun ws => (suffixes ws).any fun r => (callAt? r).any fun p => !seenProcedure procs p
     ((if read.length < written.length || jinja || calls || computesText 2 s.1 then [(GoogleSql.Unread.text, [])] else []) ++
       ((keys.map (·.1) ++ copies.map (·.1)).filterMap fun n => (k.shadowed? n).map fun ts => (if ts.isEmpty then GoogleSql.Unread.text else .key, ts)) ++
       (copies.filterMap fun x =>
@@ -405,6 +416,14 @@ def Writer.keysUnread (names made : List String) (w : Writer) (procs : List Stri
         if seen || (!from?.isEmpty && from?.all made.contains && !(k.tables x.1).isEmpty) then none else named .taken x.1) ++
       (s.2.flatMap suffixes).flatMap fun ws => ((undroppedAt? ws).bind (named .taken)).toList ++ ((expiresAt? ws).bind (named .expiry)).toList ++
         ((schemaAt? ws).toList.filterMap fun d => match made.filter fun t => namesAlike d (".".intercalate ((t.splitOn ".").dropLast)) with | [] => none | ts => some (.text, ts))).eraseDups.map fun x => { entry x.1 with statement := shownStatement s.1, tables := x.2 }
+
+/-- A statement in the body can belong to an entry of the closure, which the premises do not name. So a call of such a procedure is named itself.
+
+意味: `writers` の文が作る手続きの名前と、本体を読み切れるか。同じ要素のどれかの文が読み切れないか（`Writer.keysUnread`）、ほかの手続きを呼ぶなら、読み切れないとする。 -/
+def knownProcedures (names made : List String) (writers : List Writer) : List (String × Bool) :=
+  writers.flatMap fun w => match w.procedures with
+    | [] => []
+    | ps => let read := (w.keysUnread names made).isEmpty; ps.map fun x => (x.1, x.2 && read)
 
 #guard ["CREATE TABLE p.m.t (a INT64 PRIMARY KEY NOT ENFORCED)", "EXECUTE IMMEDIATE 'ALTER TABLE p.m.t ADD PRIMARY KEY (a) NOT\\n ENFORCED'", "SET @@dataset_id = 'm'; ALTER TABLE t ADD PRIMARY KEY (a) NOT ENFORCED",
     "ALTER TABLE `M.t` ADD PRIMARY KEY (a) NOT ENFORCED", "EXECUTE IMMEDIATE FORMAT('ALTER TABLE `%s` ADD PRIMARY KEY (a) NOT %s', 'p.m.t', \"\"\"ENFORCED\"\"\")", "EXECUTE IMMEDIATE CONCAT('ALTER TABLE p.m.t ', 'ADD PRIMARY KEY (a) NOT \\x45NFORCED')",
@@ -419,10 +438,11 @@ def Writer.keysUnread (names made : List String) (w : Writer) (procs : List Stri
       (fun t => ({ name := "x", texts := [t] : Writer }.keysUnread ["p.m.t"] ["p.m.t"]).map fun x => (x.kind, x.tables)) =
   [[(.text, [])], [(.text, [])], [(.text, [])], [(.text, [])], [(.text, [])], [(.text, [])], [(.key, ["p.m.t"])], [(.taken, ["p.m.t"])], [(.taken, ["p.m.t"])], [(.text, [])], [(.expiry, ["p.m.t"])], [], [], [], []]
 
-#guard ["CALL p.m.f(1)", "CALL m.g()", "CALL BQ.JOBS.CANCEL('x')", "CREATE SCHEMA IF NOT EXISTS m OPTIONS (default_partition_expiration_days = 3)", "ALTER SCHEMA `p.m` SET OPTIONS (default_table_expiration_days = NULL)", "ALTER SCHEMA p.n SET OPTIONS (default_table_expiration_days = 3)",
+#guard ["CALL p.m.f(1)", "CALL m.g()", "CALL BQ.JOBS.CANCEL('x')", "CALL bq.f()", "CALL x.h()", "CALL m.k()", "CREATE SCHEMA IF NOT EXISTS m OPTIONS (default_partition_expiration_days = 3)", "ALTER SCHEMA `p.m` SET OPTIONS (default_table_expiration_days = NULL)", "ALTER SCHEMA p.n SET OPTIONS (default_table_expiration_days = 3)",
     "UNDROP SCHEMA p.m", "ALTER TABLE p.m.t SET OPTIONS (partition_expiration_days = NULL)"].map (fun t => ({ name := "x", texts := [t] : Writer }.keysUnread ["p.m.t"] ["p.m.t"]
-      { name := "y", texts := ["CREATE OR REPLACE PROCEDURE `p.m.f`(a INT64) BEGIN SELECT 1; END; CREATE PROCEDURE p.m.g() LANGUAGE PYTHON AS 'x'"] : Writer }.procedures).map fun x => (x.kind, x.tables)) =
-  [[], [(.text, [])], [], [(.text, ["p.m.t"])], [], [], [(.text, ["p.m.t"])], []]
+      (knownProcedures ["p.m.t"] ["p.m.t"] (["CREATE OR REPLACE PROCEDURE `p.m.f`(a INT64) BEGIN SELECT 1; END; CREATE PROCEDURE p.m.g() LANGUAGE PYTHON AS 'x'; CREATE PROCEDURE h() BEGIN SELECT 1; END",
+        "CREATE PROCEDURE p.m.k(v STRING) BEGIN EXECUTE IMMEDIATE v; END"].map fun s => { name := "y", texts := [s] }))).map fun x => (x.kind, x.tables)) =
+  [[], [(.text, [])], [], [(.text, [])], [(.text, [])], [(.text, [])], [(.text, ["p.m.t"])], [], [], [(.text, ["p.m.t"])], []]
 
 /-- 意味: `keys`（要素、テーブル、キーの組）に、`copies`（要素、作るテーブル、元のテーブルの組）が引き継ぐキーを加えたもの。`n` 回まで続けてたどる。 -/
 def handedOn (copies : List (String × String × String)) : (n : Nat) → List (String × String × GoogleSql.TableKey) → List (String × String × GoogleSql.TableKey)
@@ -897,8 +917,8 @@ example :
     let create := "create table if not exists p.l.runs (a int64)"
     let insert := "insert into p.l.runs (a) values (1)"
     let node (n hook : String) : RawNode := { name := n, aliases := [], kind := .table, compiledSql := "", declaredDeps := [], runs := .always [[.main, .sql .after hook]] }
-    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false, false⟩, ⟨"p.m.b", [insert], false, false, false, false⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
-      (besideNodes [] [] [⟨"start", [create], false, true, false, false⟩, ⟨"p.m.b", [insert], false, false, false, false⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
+    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false, []⟩, ⟨"p.m.b", [insert], false, false, false, []⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
+      (besideNodes [] [] [⟨"start", [create], false, true, false, []⟩, ⟨"p.m.b", [insert], false, false, false, []⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
   decide +kernel
 
 /-- 意味: `besideNodes` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/

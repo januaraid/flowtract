@@ -1541,6 +1541,9 @@ def unseenIn (fields : List Field) (texts : List String) (a : Json) : Bool :=
 def assertionKeys : List String :=
   ["target", "canonicalTarget", "query", "dependencyTargets", "disabled", "hermeticity", "fileName", "tags", "actionDescriptor", "parentAction"]
 
+/-- 意味: 要素 `a` の実行するものが SQL の文字列からすべては分からないとき、その理由（`Writer.unseen`）。 -/
+def unseenWhy (a : Json) : String := if isJit a then "are compiled at run time" else "have no statements in the artifact, or a key that Flowtract does not know"
+
 /-- **Every action that can run statements is searched, or is named as one whose statements are not all seen, or is of a kind that changes nothing but what it makes itself.**
 The last are a table, a view and an assertion with a query and no unknown key (their query is a SELECT that the tool puts into its own statement), and a property graph.
 
@@ -1549,11 +1552,12 @@ The last are a table, a view and an assertion with a query and no unknown key (t
 def writers (j : Json) : List Writer :=
   (running (entries j "tables")).map (fun t =>
       { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t)
-        hidden := !supportedNodeKind (kindOf t) || unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t }) ++
-    (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries", hidden := unseenIn operationFields (textsOf a "queries") a }) ++
-    ((running (entries j "assertions")).filter fun a => !((a.getStr? "query").any (!blankText ·)) || isJit a || a.fields.any fun kv => !assertionKeys.contains kv.1).map (fun a => { name := nameOf a, texts := [], hidden := true }) ++
+        hidden := !supportedNodeKind (kindOf t) || unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t
+        unseen := if unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t then [unseenWhy t] else if supportedNodeKind (kindOf t) then [] else ["have a kind that Flowtract does not read"] }) ++
+    (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries", hidden := unseenIn operationFields (textsOf a "queries") a, unseen := if unseenIn operationFields (textsOf a "queries") a then [unseenWhy a] else [] }) ++
+    ((running (entries j "assertions")).filter fun a => !((a.getStr? "query").any (!blankText ·)) || isJit a || a.fields.any fun kv => !assertionKeys.contains kv.1).map (fun a => { name := nameOf a, texts := [], hidden := true, unseen := [unseenWhy a] }) ++
     [("notebooks", "notebook"), ("dataPreparations", "data preparation")].flatMap fun s => (running (entries j s.1)).flatMap fun a =>
-      (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true }
+      (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true, unseen := ["are notebooks or data preparations"] }
 
 /-- An assertion with a query runs nothing else; with a key that is not known, it is named. -/
 example : (writers (.obj [("assertions", .arr ([[("query", .str "select 1")], [("query", .str "select 1"), ("preOps", .arr [.str "x"])]].map .obj))])).map (·.hidden) = [true] := by decide +kernel
