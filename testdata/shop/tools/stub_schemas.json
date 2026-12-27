@@ -35,6 +35,14 @@
     {"name": "customer_id", "type": "INTEGER", "mode": "NULLABLE"},
     {"name": "amount_cents", "type": "INTEGER", "mode": "NULLABLE"}
   ],
+  "mart.last_orders": [
+    {"name": "customer_id", "type": "INTEGER", "mode": "REQUIRED"},
+    {"name": "last_order_id", "type": "INTEGER", "mode": "NULLABLE"}
+  ],
+  "mart.last_orders_ungrouped": [
+    {"name": "customer_id", "type": "INTEGER", "mode": "REQUIRED"},
+    {"name": "last_order_id", "type": "INTEGER", "mode": "NULLABLE"}
+  ],
   "mart.events_insert_overwrite": [
     {"name": "event_id", "type": "INTEGER", "mode": "NULLABLE"},
     {"name": "order_id", "type": "INTEGER", "mode": "NULLABLE"},

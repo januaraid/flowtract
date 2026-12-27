@@ -1029,10 +1029,10 @@ theorem confirmed_heading (ct : Json) (early : Bool) :
     rw [ite_eq_right hb, ite_eq_right hk]
     by_cases hq : J.s (J.get ct "outcome") "kind" = "success" <;> simp [hk, h5, el, hq]
 
-/-- 題名: 確認した原因の文は、早い評価か、仮定した答えや実行日に頼る反例では「なり得ます」とし、「印の行から」は印の付いた行があるときだけ述べる
+/-- 題名: 宣言されたキーの確認を除き、確認した原因の文は、早い評価か、仮定した答えや実行日に頼る反例では「なり得ます」とし、「印の行から」は印の付いた行があるときだけ述べる
 
 意味: 早い評価に頼る反例では、実際の BigQuery が同じエラーになるとは限らない。外部の処理の答えや実行日を仮定した反例では、仮定と違う実行がエラーになるとは限らない。
-どちらも、エラーになると言い切らない。宣言されたキーを破る行が原因である反例（`Verify.brokenKeyCode`）は除く。それについては、エラーという言葉を使わず、そのような行が見つかると述べる。ほかの反例では、複数の行が対応する MERGE の失敗を除いて、除かれる行やグループについて BigQuery が計算しないことがあると
+どちらも、エラーになると言い切らない。宣言されたキーを破る行が原因である反例（`Verify.brokenKeyCode`）は除く。それについては、`broken_key_said` が述べる。ほかの反例では、複数の行が対応する MERGE の失敗を除いて、除かれる行やグループについて BigQuery が計算しないことがあると
 添える（畳まれていないことは、この命題は述べない）。入力の行に印が無いときは、
 途中の行からか、行の無い処理の途中でと述べる。
 
@@ -1099,6 +1099,43 @@ theorem cause_said (ct : Json) (early : Bool) :
       rw [ite_eq_right hm', ite_eq_left hr]; exact has_text _
     · refine .inr (has_el (.head _) (has_el (.head _) ?_))
       rw [ite_eq_right hm', ite_eq_right hr]; exact has_text _
+
+set_option maxRecDepth 2000 in
+/-- 題名: 宣言されたキーを破ることが確認された原因の文は、文のエラーではないと述べ、早い評価か、仮定した答えや実行日に頼る反例では「見つかり得ます」とする
+
+意味: 早い評価か仮定に頼る反例では、そのような行が必ず見つかるとは言い切らない。どちらでも、文のエラーではないと述べる。
+
+変数:
+* `ct` — 反例の内容の記録
+* `early` — 早い評価に頼るか -/
+theorem broken_key_said (ct : Json) (early : Bool) :
+    let cause := J.get (J.get ct "outcome") "cause"
+    J.has cause "confirmedByKernel" = true → J.s (J.get cause "error") "code" = Verify.brokenKeyCode → ∃ n ∈ causeView ct early,
+      (early = true ∨ assumesRun ct = true →
+        Says n " で、宣言されたキーを破る行が見つかり得ます。文のエラーではありません。" ∨ Says n " を計算するときに、宣言されたキーを破る行が見つかり得ます。文のエラーではありません。") ∧
+      (early = false → assumesRun ct = false →
+        Says n " で、宣言されたキーを破る行が見つかります。文のエラーではありません。" ∨ Says n " を計算するときに、宣言されたキーを破る行が見つかります。文のエラーではありません。") := by
+  intro cause hk hq
+  have hq : J.s (J.get (J.get (J.get ct "outcome") "cause") "error") "code" = "declaredKeyBroken" := hq
+  have hb : ¬ (J.has cause "confirmedByKernel" && assumedFailure cause) = true := by simp [assumedFailure, cause, hq]
+  unfold causeView; dsimp only
+  change ∃ n ∈ (if (J.has cause "confirmedByKernel" && assumedFailure cause) = true then _ else _), _
+  rw [ite_eq_right hb, ite_eq_left hk]
+  refine ⟨_, List.mem_append_left _ (.tail _ (.head _)), fun h => ?_, fun h h' => ?_⟩
+  · have hm : (early || assumesRun ct) = true := by simpa using h
+    simp only [hm, hq, beq_self_eq_true, ite_true]
+    by_cases hp : J.has (J.get cause "place") "callText" = true
+    · refine .inl (has_el (.head _) (has_el (.tail _ (List.mem_append_right _ ?_)) (has_text _)))
+      rw [ite_eq_left hp]; exact .tail _ (.tail _ (List.mem_append_right _ (.head _)))
+    · refine .inr (has_el (.head _) (has_el (.tail _ (List.mem_append_right _ ?_)) (has_text _)))
+      rw [ite_eq_right hp]; exact .head _
+  · have hm : (early || assumesRun ct) = false := by simp [h, h']
+    simp only [hm, hq, beq_self_eq_true, ite_true, Bool.false_eq_true, ite_false]
+    by_cases hp : J.has (J.get cause "place") "callText" = true
+    · refine .inl (has_el (.head _) (has_el (.tail _ (List.mem_append_right _ ?_)) (has_text _)))
+      rw [ite_eq_left hp]; exact .tail _ (.tail _ (List.mem_append_right _ (.head _)))
+    · refine .inr (has_el (.head _) (has_el (.tail _ (List.mem_append_right _ ?_)) (has_text _)))
+      rw [ite_eq_right hp]; exact .head _
 
 /-- 題名: 原因が確認されていない反例は、失敗する実行については、許される実行の 1 つであることと、失敗する箇所を特定していないことを述べ、出力については、違反した行と原因を特定できないことを述べる
 

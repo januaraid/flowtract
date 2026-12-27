@@ -357,7 +357,7 @@ theorem effectPieces_gone {served : List Served} {st : Cutting} {what statement 
       cases h
       refine ⟨rfl, fun p hp => ?_, h3.imp (fun ⟨p, hp, h⟩ => ⟨p, by simp [hp], h⟩) fun h => ⟨hg.ended, h⟩⟩
       simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp
-      rcases hp with (((hp | hp) | hp) | hp) | rfl
+      rcases hp with (((hp | hp) | hp) | rfl) | hp
       · exact .inr (h2 p hp)
       · obtain ⟨_, _, h⟩ := mapV_from h5 p hp
         obtain ⟨_, _, rfl⟩ := map_ok.1 h
@@ -365,8 +365,8 @@ theorem effectPieces_gone {served : List Served} {st : Cutting} {what statement 
       · obtain ⟨_, _, h⟩ := mapV_from h4 p hp
         obtain ⟨_, _, rfl⟩ := map_ok.1 h
         exact .inr (List.mem_append_right _ hh)
-      · rw [written_hides h6 p hp]; exact .inr (List.mem_append_right _ hh)
       · exact .inl rfl
+      · rw [written_hides h6 p hp]; exact .inr (List.mem_append_right _ hh)
 
 theorem callPieces_gone {sql : String} {st : Cutting} {c : ProcCall} {y} (h : callPieces sql st c = .ok y) (hg : st.Gone n)
     (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by

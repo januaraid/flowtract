@@ -199,7 +199,7 @@
 | REQ-08 の 18 | 検証が成立したなら、作成者の前提はどれも定義されていて、検証対象の正当な入力だけを宣言している | 12 | 覆っている | 利用シーンを書いた | 証明済み |  | `verify_assumptions_scoped`、`verify_assumptions_inputs_only` |
 | REQ-08 の 19 | 正当な入力でないテーブルを宣言した前提を持つ仕様の検証は成立せず、ほかに先に終わる事情が無ければ、入力が使えない（終了コード 3）として終わる | 13 | 覆っている（限界あり） | 文を、命題が述べる範囲に合わせた | 証明済み | どの前提のどのテーブルかを挙げる診断の一覧（assumptionScopeViolations）は定義にあるだけで、その内容を述べる命題は挙げていない。 | `assumption_outside_inputs_rejected`、`assumption_scope_unusable` |
 | REQ-08 の 20 | 検証が成立したなら、証明目標が置いた外部入力テーブルの宣言は、期限のほかは、プロジェクトがそのテーブルについて書いた宣言と同じである | 無し | ― | 新しい条件。独立レビューが見つけた、宣言の読み取りへの信頼を無くした | 証明済み |  | ＋`Verify.verified_schemas`、＋`Translate.aged_lost`、＋`Verify.deliverable_of_step`、＋`Verify.schemasTree_injective`、＋`Verify.uncertified_exit` |
-| REQ-08 の 21 | パイプラインが書く行が、宣言された主キーと外部キーを守ることも、正常実行に含まれ、確認が通れば、行はキーを守る | 無し | ― | 新しい条件。キーを守ることを、外で確認する前提から証明する義務に改めた | 証明済み | 確認が、キーを破りうるどの文の後にも在ることは、命題では述べない。 | ＋`GoogleSql.Core.key_checked`、＋`GoogleSql.Core.reference_checked` |
+| REQ-08 の 21 | 宣言された主キーと外部キーの確認が通れば、テーブルの行は、そのキーを守る | 無し | ― | 新しい条件。キーを守ることを、外で確認する前提から証明する義務に改めた | 証明済み | 命題が述べるのは、確認の問い合わせ（Rel.keyAsked と Rel.refAsked）が TRUE を返すことの意味である。 | ＋`GoogleSql.Core.key_checked`、＋`GoogleSql.Core.reference_checked` |
 
 ### REQ-11
 
@@ -224,7 +224,7 @@
 | REQ-11 の 17 | 実行時エラーの反例が原因を述べるとき、確認される内容は、その原因（ノード、クエリの箇所、行、エラーの種類）を含む | 14 | 覆っている | 利用シーンを書いた | 証明済み | 場所は、ノード、実行計画の中の位置、式の番号、式の中でエラーを起こす呼び出しの位置、行で表す。 | `Verify.runRefutes_cause`、＋`Verify.callOf_fact`、＋`Verify.sourceOf_fact`、＋`Verify.mergeClash_fact`、＋`GoogleSql.Core.Closure.causes_err`、＋`Verify.counterexample_error_placed`、＋`GoogleSql.Core.Closure.causes_all`、`Verify.postRefutes_no_cause`、`Verify.Counterexample.toTree_injective` |
 | REQ-11 の 18 | 反例の実行が使う外部の処理の答えと実行の時刻は、結果を左右するかぎり、すべて反例のデータに書かれていて、答えは宣言された契約が許すものである | 無し | ― | 新しい基礎モデルに合わせて、加えたか書き直した（17 回目の指示の作業）。19 回目の指示の作業で、条件の文を書き直した | 証明済み | 仮定した時刻と関数の値は、検証の報告には書くが、カタログの画面の反例には書かない（日だけで書いた実行日は、画面にも書く）。 | ＋`Verify.Counterexample.Presents.answers` |
 | REQ-11 の 19 | 具体的な行の上で計算した実行結果は、形式モデルが許す結果である | 15 | 覆っている | 利用シーンを書いた | 証明済み |  | ＋`Verify.Counterexample.presents_of`、＋`Verify.postRefutes_of`、＋`Verify.runRefutes_of`、＋`Verify.Counterexample.world_conforms`、＋`Verify.Counterexample.world_conforms_of_base` |
-| REQ-11 の 20 | 検査に通った反例は、仮想の入力テーブル・出力テーブル（または実行時エラー）・成り立たなかった条件として示す | 16 | 不足（小） | 表示を述べていなかった命題を外し、確かめ方を書いた | 実装に依存（機械の検査） | 命題が述べるのは、カタログの画面に、検証結果の挙げる反例と、その入力のすべての行と値と、確認された原因で失敗した呼び出しのオペランドの値があることである。 | ＋`Viewer.counterexample_there`、＋`Viewer.counterexample_input`、＋`Viewer.rows_there`、＋`Viewer.operand_said`、＋`Viewer.assumed_said`、＋`Viewer.early_said`、＋`Viewer.violated_condition`、＋`Viewer.confirmed_heading`、＋`Viewer.cause_said`、＋`Viewer.unconfirmed_said`、＋`Viewer.marked_there`、＋`Viewer.past_condition` |
+| REQ-11 の 20 | 検査に通った反例は、仮想の入力テーブル・出力テーブル（または実行時エラー）・成り立たなかった条件として示す | 16 | 不足（小） | 表示を述べていなかった命題を外し、確かめ方を書いた | 実装に依存（機械の検査） | 命題が述べるのは、カタログの画面に、検証結果の挙げる反例と、その入力のすべての行と値と、確認された原因で失敗した呼び出しのオペランドの値があることである。 | ＋`Viewer.counterexample_there`、＋`Viewer.counterexample_input`、＋`Viewer.rows_there`、＋`Viewer.operand_said`、＋`Viewer.assumed_said`、＋`Viewer.early_said`、＋`Viewer.violated_condition`、＋`Viewer.confirmed_heading`、＋`Viewer.cause_said`、＋`Viewer.broken_key_said`、＋`Viewer.unconfirmed_said`、＋`Viewer.marked_there`、＋`Viewer.past_condition` |
 
 ### REQ-12
 

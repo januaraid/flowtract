@@ -807,8 +807,8 @@ theorem item_unturned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : 
   exact h2 (List.mem_append_right _ (List.mem_cons_self ..))
 
 /-- What a statement without an answer of its own asks to confirm is said. -/
-theorem item_note {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} {n : String} {ps as : List String} (h : it.read env s m = .ok r)
-    (hk : it.kind = .noted n ps as) : n ∈ r.2.notes := by
+theorem item_note {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} {n : String} {ps as ts : List String} (h : it.read env s m = .ok r)
+    (hk : it.kind = .noted n ps as ts) : n ∈ r.2.notes := by
   obtain ⟨x, h1, -, h2⟩ := item_steps h
   unfold Script.Item.steps at h1
   simp only [hk] at h1

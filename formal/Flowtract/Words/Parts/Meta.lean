@@ -126,8 +126,8 @@ reading_phrase sxCoin : "評価するたびに TRUE か FALSE のどちらにも
 
 reading_phrase pcScriptExpires (w : Translate.Script) : "{w}の対象の、期限で消えうる行" := w.expires
 reading_phrase pcScriptThere (w : Translate.Script) : "{w}の最初の文の前の対象とその列（前に在ると分かっていなければ値なし）" := w.there
-reading_phrase pcScriptCommands (w : Translate.Script) (t : Translate.Desk) (cs : List Tree.Command) : "文の並び{cs}に、{w}の対象と、{t}の依存先のテーブルの行が期限で消えることを書き加えたもの"
-  note "プロジェクトのほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよい。対象に期限があれば、文のそれぞれの後に、消えうる行のどれを消してもよい DELETE も挟む。期限が無ければ、文の並びのまま。" := w.commands t cs
+reading_phrase pcScriptCommands (w : Translate.Script) (t : Translate.Desk) (s : Tree.Scope) (cs : List Tree.Command) : "{w}の文の並び{cs}に、初めと終わり（見える範囲：{s}）のキーの確認と、対象と{t}の依存先のテーブルの行が期限で消えることを書き加えたもの"
+  note "プロジェクトのほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよい。対象に期限があれば、文のそれぞれの後に、消えうる行のどれを消してもよい DELETE も挟む。期限も確認も無ければ、文の並びのまま。" := w.commands t s cs
 reading_phrase pcTableOf (n : Adapter.RawNode) (cs : List (String × Tree.Ty)) : "{n}のテーブル（列：{cs}）" := Translate.tableOf n cs
 reading_phrase pcExpiring (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行" := Translate.expiring ts
 reading_phrase pcLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}が作るテーブルか、{ts}のどれかの行が期限で消えるかどうか" := Translate.loses n ts
@@ -172,7 +172,7 @@ reading_names Flowtract.GoogleSql.Tree.Scan.loseRows_ok : "D" => "解析木の�
 reading_names Flowtract.GoogleSql.Tree.withLoss_same : "n" => "テーブル名", "cs" => "文の並び", "now" => "文の前のテーブル"
 reading_names Flowtract.Translate.ages_free : "D" => "解析木の宣言", "cs" => "契約の一覧"
 reading_names Flowtract.Translate.expiring_full : "t" => "期限付きテーブル", "f" => "消えうる行の規則", "rows" => "テーブルの行"
-reading_names Flowtract.Translate.Script.commands_same : "w" => "スクリプト", "t" => "依存先", "cs" => "文の並び"
+reading_names Flowtract.Translate.Script.commands_same : "w" => "スクリプト", "t" => "依存先", "s" => "末尾の見える範囲", "cs" => "文の並び"
 reading_names Flowtract.Translate.losing_same : "n" => "ノード", "tables" => "依存先テーブル", "s" => "問い合わせ文"
 reading_names Flowtract.GoogleSql.Tree.Target.lose_some : "D" => "解析木の宣言", "w" => "実行の世界", "node" => "ノード名", "x" => "評価の場所", "f" => "消えうる行の規則", "t" => "期限付きテーブル", "ts" => "文の前の行", "ks" => "残る行", "kept" => "残る行の値", "rows" => "文の後の行"
 

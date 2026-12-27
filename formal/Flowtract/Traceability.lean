@@ -1570,7 +1570,7 @@ def requirements : List Entry := [
           technical := [.list [
             "テーブルを読む走査に許される行が、もとの行から、消えていてよい行のいくつかを除いたものとちょうど一致することは Fading.scan_ok が述べる。文の中の走査のそれぞれが、違う行を失った実行も、書き換えた文に許されることは、問い合わせ文では Stmt.losses_ev が、行を変える文では Dml.losses_ev が述べる。早い時点で消えうる行が、遅い時点でも消えうることは Aging.stays_mono が、対偶の形で述べる。",
             "これらの定理の前提は、変換が使う宣言で満たされる。条件に使う関数の名前を契約が取らないことは ages_free が、宣言のとおりの行を持つテーブルが、規則の前提とする形をしていることは expiring_full が述べる。",
-            "期限の無いときに文が変わらないことは、問い合わせ 1 つのノードでは losing_same が、ほかの要素も書くテーブルの行を変えない文の並びでは Script.commands_same が述べる。",
+            "期限の無いときに文が変わらないことは、問い合わせ 1 つのノードでは losing_same が、ほかの要素も書くテーブルの行を変えず、初めと終わりに確かめるキーも無い文の並びでは Script.commands_same が述べる。",
             "ノードが作るテーブルから行が消えることは、問い合わせ 1 つのノードでは、結果から行を除いてよい走査（Scan.loseRows_ok）として、前後に文を実行するノードと増分更新のノードでは、文のそれぞれの後に挟む DELETE（Target.lose_some）として書き加える。",
             "CREATE TABLE の LIKE、COPY、CLONE は、元のテーブルの期限も引き継ぐ。期限のある依存先のテーブルか、期限つきで宣言されていて同じ操作が作ったテーブルを元にする文は断る（checkScopes）。",
             "操作の文が設定する分割の期限は、どの行も消えうるものとして、文に書き加える（operationCommands）。操作のほかのノードの、前後の文が設定する分割の期限は断る（checkScopes）。",
@@ -2258,17 +2258,17 @@ def requirements : List Entry := [
             "flowtract.toml が名前を挙げた定数を、その名前で指すこと。"]]
           outOfScope := "実環境のテーブルが、宣言のとおりであること。人が確かめる。" },
         statements := [``Flowtract.Verify.verified_schemas, ``Flowtract.Translate.aged_lost, ``Flowtract.Verify.deliverable_of_step, ``Flowtract.Verify.schemasTree_injective, ``Flowtract.Verify.uncertified_exit] },
-      { title := "パイプラインが書く行が、宣言された主キーと外部キーを守ることも、正常実行に含まれ、確認が通れば、行はキーを守る",
+      { title := "宣言された主キーと外部キーの確認が通れば、テーブルの行は、そのキーを守る",
         description := {
-          summary := "BigQuery は、宣言されたキーを確かめないが、キーに頼って、違う行を返しうる。そこで、キーを破りうる文のそれぞれの後に、キーを破る行が無いかを尋ねる確認を置く。確認が TRUE を返すなら、主キーの列に NULL は無く、同じ主キーの行は 2 つ無く、外部キーの値は、指すテーブルに在る。確認が通らない入力は、正常実行への反例になる。宣言だけからは、一意性も何も結論しない。"
+          summary := "BigQuery は、宣言されたキーを確かめないが、キーに頼って、違う行を返しうる。そこで、パイプラインの文の間に、キーを破る行が無いかを尋ねる確認を置き、正常実行の一部とする。確認が TRUE を返すなら、主キーの列に NULL は無く、同じ主キーの行は 2 つ無く、外部キーの値は、指すテーブルに在る。確認が通らない入力は、正常実行への反例になる。宣言だけからは、一意性も何も結論しない。"
           scene := some {
             who := "テーブルに主キーを宣言しているデータ開発者"
             situation := "取り込みの失敗で同じ注文が 2 度届き、宣言した主キーに反する行を書くかもしれない"
             wants := "BigQuery が気付かないまま違う集計を返す前に、自分の SQL がキーを守ることを確かめる" }
           technical := [.list [
-            "確認は、テーブルに行を加えるか変える文、参照先のテーブルを変える文、キーを宣言する文の後に置く（Scope.keyChecks）。プロジェクトのどれかの文か、強制される契約が宣言するキーは、前の実行から在るものとして扱う（RawNode.known）。",
+            "確認は、テーブルに行を加えるか行を変える文、参照先のテーブルを変える文、キーを宣言する文の後に置く（Scope.keyChecks）。前から在るテーブルの外部キーの参照先を、ほかのノードがこの実行で作るか変えたなら、最初の文の前にも置く（Scope.firstChecks）。ほかの要素の文が宣言するキーは、最後の文の後にも確かめる（Scope.lastChecks）。契約の述べる処理が書いたテーブルでは、前のキーが残りうるものとする（Scope.given）。プロジェクトのどれかの文か、強制される契約が宣言するキーは、前の実行から在るものとして扱う（RawNode.known）。",
             "行がキーを守るなら確認が通ることは、証明を書くための補題（Closure.Steps.primaryKey と foreignKey）が述べる。"]]
-          limits := "確認が、キーを破りうるどの文の後にも在ることは、命題では述べない。前の実行から残る行がキーを守ることは確かめず、証明に要るなら作成者が前提として書く。指すテーブルが作り直されると外部キーは無くなるものとし、宣言し直すまで確かめない。文から見つからないキーと、依存先でないテーブルを指す外部キーは、外部で確認する前提に挙げる。"
+          limits := "命題が述べるのは、確認の問い合わせ（Rel.keyAsked と Rel.refAsked）が TRUE を返すことの意味である。パイプラインの文の間に置いた確認が、この問い合わせに変わることと、キーを破りうるどの文の後にも在ることは、命題では述べない。命題は、キーの列の値が、等しさが値の同一を表す型のものであること（KeyCells）を仮定する。キーの列の型は、変換が限る。前の実行から残る行も確認の対象であり、守っているとは仮定しない。証明に要るなら、作成者が前提として書く。指すテーブルが作り直されると外部キーは無くなるものとし、宣言し直すまで確かめない。依存閉包の外の要素が宣言するキーは、読めれば、確かめないものをテーブルとともに、外部で確認する前提に挙げる。読めない形のキーと、依存先でないテーブルを指す外部キーも、前提に挙げる。成果物に文が見えない要素の宣言するキーは、分からない。"
           trust := "BigQuery の最適化が頼るのが、宣言されたキーだけであること。" },
         statements := [``Flowtract.GoogleSql.Core.key_checked, ``Flowtract.GoogleSql.Core.reference_checked] }],
     theorems := [``Flowtract.Verify.unaccepted_not_established, ``Flowtract.Verify.no_proposition_not_established, ``Flowtract.Verify.established_denotes, ``Flowtract.Verify.established_deliverable, ``Flowtract.Verify.goal_post_iff, ``Flowtract.Verify.goal_success_iff, ``Flowtract.Verify.sat_iff, ``Flowtract.Verify.goals_iff, ``Flowtract.Verify.established, ``Flowtract.GoogleSql.Core.Closure.Goal.tables, ``Flowtract.Verify.outcome_lib_irrelevant, ``Flowtract.Verify.satGoal_nil, ``Flowtract.verify_isSound, ``Flowtract.classify_conditional_iff, ``Flowtract.type_mismatch_rejected, ``Flowtract.denote_weaken, ``Flowtract.correct_of_stronger_assumptions, ``Flowtract.observeWith_proved, ``Flowtract.Examples.EndToEnd.pipeline_goal, ``Flowtract.Examples.EndToEnd.pipeline_correct, ``Flowtract.Examples.EndToEnd.c_sound, ``Flowtract.Examples.EndToEnd.real_run_correct, ``Flowtract.Examples.EndToEnd.assumption_needed, ``Flowtract.legitimateInput_iff, ``Flowtract.assumptionsScopedOk_iff, ``Flowtract.typesOk_iff, ``Flowtract.verify_sound] },
@@ -2493,9 +2493,9 @@ def requirements : List Entry := [
             { what := "報告と画面の反例に、入力、出力または実行時エラー、成り立たなかった条件が並び、実データで見つかった不具合と読めないこと"
               how := "scripts/check_counterexample.py で、反例の出る場面を製品で動かし、報告に並ぶ内容を確かめる。画面は、反例のあるサンプルのページを開いて読む" }]
           technical := "反例を作るのは外部の AI か人で、Flowtract は検査する。報告は、反した要件と条件、形式命題、最終成果物のテーブル、上流のテーブル、具体的な入力データ、成り立っている前提、期待される性質、形式モデルでの実際の結果、理由、形式モデルの上で確認した反例であることを書く。報告に書くデータは、カーネルが定理を受理したデータである（上の条件）。作成者の覚え書きは、確認していないものとして分けて書く。原因の分析や解釈は行わない（確認した原因の示し方は、原因の条件が扱う）。報告の文面そのものについての形式命題は無い。"
-          limits := "命題が述べるのは、カタログの画面に、検証結果の挙げる反例と、その入力のすべての行と値と、確認された原因で失敗した呼び出しのオペランドの値があることである。「違反した条件」として示す文が、反例の挙げる命題を今持っている条件の文であること（検証結果を保存した後に条件が増えても、記録された位置で別の条件を指さない）と、契約が許すために仮定した外部の処理の失敗が「確認された原因」の見出しのもとに無いことも、命題が述べる。原因が確認されていないときは、失敗する箇所や原因を特定していないと述べること、一致しない検証結果の記録では、現在の条件ではなく、記録された条件の文を示すことも、命題が述べる。画面の出力の表、実行時エラーの文、報告の文面は、命題に無く、検査スクリプトで確かめる。SQL に書かれた位置より早い評価に頼る反例には、実際の BigQuery がそう評価するとは限らないことが書かれていることも、命題が述べる。ほかの反例の原因の文に、条件が除く行やグループについては BigQuery が計算しないことがあると添えることも、命題が述べる。並ぶ反例が確認されたものであることと、内容がカーネルの確かめたデータであることは、条件 3 と条件 5 の命題が述べる。表や文が人に正しく伝わるかどうかは、命題では述べられない。" },
+          limits := "命題が述べるのは、カタログの画面に、検証結果の挙げる反例と、その入力のすべての行と値と、確認された原因で失敗した呼び出しのオペランドの値があることである。「違反した条件」として示す文が、反例の挙げる命題を今持っている条件の文であること（検証結果を保存した後に条件が増えても、記録された位置で別の条件を指さない）と、契約が許すために仮定した外部の処理の失敗が「確認された原因」の見出しのもとに無いことも、命題が述べる。原因が確認されていないときは、失敗する箇所や原因を特定していないと述べること、一致しない検証結果の記録では、現在の条件ではなく、記録された条件の文を示すことも、命題が述べる。画面の出力の表、実行時エラーの文、報告の文面は、命題に無く、検査スクリプトで確かめる。SQL に書かれた位置より早い評価に頼る反例には、実際の BigQuery がそう評価するとは限らないことが書かれていることも、命題が述べる。宣言されたキーの確認を除くほかの反例の原因の文に、条件が除く行やグループについては BigQuery が計算しないことがあると添えることも、命題が述べる。並ぶ反例が確認されたものであることと、内容がカーネルの確かめたデータであることは、条件 3 と条件 5 の命題が述べる。表や文が人に正しく伝わるかどうかは、命題では述べられない。" },
         statements := [``Flowtract.Viewer.counterexample_there, ``Flowtract.Viewer.counterexample_input, ``Flowtract.Viewer.rows_there, ``Flowtract.Viewer.operand_said, ``Flowtract.Viewer.assumed_said, ``Flowtract.Viewer.early_said, ``Flowtract.Viewer.violated_condition, ``Flowtract.Viewer.confirmed_heading,
-          ``Flowtract.Viewer.cause_said, ``Flowtract.Viewer.unconfirmed_said, ``Flowtract.Viewer.marked_there, ``Flowtract.Viewer.past_condition] }],
+          ``Flowtract.Viewer.cause_said, ``Flowtract.Viewer.broken_key_said, ``Flowtract.Viewer.unconfirmed_said, ``Flowtract.Viewer.marked_there, ``Flowtract.Viewer.past_condition] }],
     theorems := [``Flowtract.conflict_implies_unsound, ``Flowtract.Review.requirementVerdict_refuted, ``Flowtract.observeWith_refuted, ``Flowtract.verify_sound] },
   { id := "REQ-12",
     title := "形式化された条件ごとの結果を、証明済み・未証明・反例ありのいずれかとして示し、未証明の理由と処理の失敗を、反例と取り違えない形で別に示す",

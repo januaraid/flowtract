@@ -245,10 +245,11 @@ def causeView (ct : Json) (early : Bool) : H :=
       ++ [.text " の契約は失敗を許しているため、この入力に対して実行が失敗し得ます。実際の処理が失敗したことを観測したものではありません。"]) :: row)]
   else if J.has cause "confirmedByKernel" then
     let keyed := J.s (J.get cause "error") "code" == "declaredKeyBroken"
-    let end' := if keyed then "宣言されたキーを破る行が見つかります。文のエラーではありません。" else if early || assumesRun ct then "このエラーになり得ます。" else "このエラーになります。"
+    let may := early || assumesRun ct
+    let end' := if keyed then (if may then "宣言されたキーを破る行が見つかり得ます。文のエラーではありません。" else "宣言されたキーを破る行が見つかります。文のエラーではありません。") else if may then "このエラーになり得ます。" else "このエラーになります。"
     [h5 "確認された原因", el .div ([el .p (Node.text (if rowMarked ct cause then "印（◀）の行から " else if (J.l cause "row").isEmpty then "処理の途中で、" else "処理の途中の次の行から ")
             :: stepText cause ++ (if J.has place "callText" then
-          .text " を計算するとき、" :: code (J.s place "callText") "cxval" :: operandsText cause ++ [.text (" が" ++ end')] else [.text (" を計算するときに、" ++ end')] : H))]
+          .text " を計算するとき、" :: code (J.s place "callText") "cxval" :: operandsText cause ++ [.text ((if keyed then " で、" else " が") ++ end')] else [.text (" を計算するときに、" ++ end')] : H))]
         ++ row)] ++ when (!early && !keyed && !isMerge cause) [el .p [orderNote] "" [.mark .role "order"]] ++ mergeView cause
   else [h5 "確認された違反",
     if J.s out "kind" == "success" then el .p ["この入力に対して、上の出力は許される結果で、条件を満たしません。どの行が違反したか、SQL のどの処理が原因かは、この検証では特定できません。"]
