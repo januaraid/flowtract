@@ -1178,6 +1178,48 @@ def unnamedNotes (E : List Extern) (spelling : Spellings) (m : Proto.Msg) : List
         else none
       | _ => none).eraseDups
 
+/-- 意味: `onceNote` の文の、関数の一覧の後の部分。 -/
+def onceEnding : String :=
+  "]. A row that an item of FROM gives has one value in each column wherever the query reads it, for example in WHERE and in the SELECT list. No page of BigQuery says this in these words; it was seen with RAND and GENERATE_UUID, in a finite number of runs. Every reference to a WITH name or to a view is an evaluation of its own, whose values can differ."
+
+/-- 意味: 文が、計算のたびに値が変わりうる関数 `names` を呼ぶときに、1 つの行の値について述べる、外部の前提の文。 -/
+def onceNote (names : List String) : String := "These functions can give another value at every evaluation: [" ++ ", ".intercalate names ++ onceEnding
+
+/-- 意味: 答え `m` の中の呼び出しのうち、計算のたびに値が変わりうるものの名前。`RAND` と `GENERATE_UUID` と、`same` の無い契約の相手である。効果を述べる契約は、
+結果がテーブルか変数に残り、計算し直されないので、入らない。 -/
+def onceNames (E : List Extern) (m : Proto.Msg) : List String :=
+  ((callsOf m).flatMap fun c => match calledName c with
+    | none => []
+    | some (n, k) => (match freshOf n with | some .rand => ["RAND"] | some .uuid => ["GENERATE_UUID"] | _ => []) ++
+      E.filterMap fun e => if e.name = n ∧ e.context = some k ∧ e.repeats = false ∧ e.contract.effect = none then some e.contract.callee.fn else none).eraseDups
+
+/-- 意味: 答え `m` の中に、計算のたびに値が変わりうる呼び出しがあるときの、前提の文。 -/
+def onceNotes (E : List Extern) (m : Proto.Msg) : List String := match onceNames E m with
+  | [] => []
+  | ns => [onceNote ns]
+
+/-- 題名: 文が、RAND、GENERATE_UUID、または同じ引数に同じ結果を約束しない契約の関数を呼ぶなら、1 つの行の値を 1 つとみなすことが、その関数の名前とともに、外部の前提に載る
+
+変数:
+* `E` — 契約を宣言した外部の処理の一覧
+* `m` — 解析器の答え
+* `c` — 答えの中の呼び出し
+* `n` — 呼び出された関数の名前
+* `k` — シグネチャの番号 -/
+theorem onceNotes_told {E : List Extern} {m c : Proto.Msg} {n : String} {k : Int} (hc : c ∈ callsOf m) (hn : calledName c = some (n, k)) :
+    ((freshOf n = some .rand → "RAND" ∈ onceNames E m) ∧ (freshOf n = some .uuid → "GENERATE_UUID" ∈ onceNames E m) ∧
+      ∀ e ∈ E, e.name = n → e.context = some k → e.repeats = false → e.contract.effect = none → e.contract.callee.fn ∈ onceNames E m) ∧
+    (onceNames E m ≠ [] → onceNotes E m = [onceNote (onceNames E m)]) := by
+  refine ⟨⟨fun h => ?_, fun h => ?_, fun e he h1 h2 h3 h4 => ?_⟩, fun h => ?_⟩
+  · exact List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨c, hc, by simp [hn, h]⟩)
+  · exact List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨c, hc, by simp [hn, h]⟩)
+  · exact List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨c, hc, by
+      simp only [hn]
+      exact List.mem_append_right _ (List.mem_filterMap.2 ⟨e, he, by simp [h1, h2, h3, h4]⟩)⟩)
+  · unfold onceNotes; split
+    · exact absurd ‹_› h
+    · rfl
+
 /-- 意味: 契約の相手の、文での名前。スクリプトの作る関数と、宣言した外部の関数とモデル。 -/
 def Decls.spellings (D : Decls) : Spellings :=
   ⟨fun n k => (scriptSpelling n).or ((D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling)), D.model?⟩
@@ -1189,7 +1231,7 @@ def Decls.env (D : Decls) : Env where
     | _ => false
   outside n g := (D.extern? n g).isSome
   spelling := D.spellings
-  claims := unnamedNotes D.externs D.spellings
+  claims m := unnamedNotes D.externs D.spellings m ++ onceNotes D.externs m
   codes := D.codeCall
   contracted n := D.externs.any fun e => GoogleSql.mayName e.contract.callee.fn n
 

@@ -255,6 +255,7 @@ def contracts : List Flowtract.GoogleSql.Core.Contract := [churnPrediction]
   持ち主が順序を確かめたときだけ、`placement := some .before`（入力の表の列の前。`.after` なら後）と書けば、そのような文も扱う。書いた順序は、外部で確かめる前提になる。
 - スクリプトが呼び出す手続きと、計算できない `EXECUTE IMMEDIATE` は、`effect` を書いた契約で宣言する（`docs/external-contracts.md` 2.1 節）。
 - 入力の列が変わらずに写ることと、入力の 1 行に返る行の数も、外部で確かめる。参照文書が 1 行と述べているのは、`ML.PREDICT`・`ML.GENERATE_TEXT`・`ML.GENERATE_EMBEDDING` の中では `ML.PREDICT` だけである。
+- 結果の文字列に照合順序が無いこと、表関数の列の名前と順序、`same` の約束が求めることは、報告が、契約の前提として示す（`docs/external-contracts.md` 2 章）。
 - **契約は、できるだけ弱く書く。** その処理の文書が約束していることを書き、証明に要るからという理由では足さない。最終テーブルの要件を契約に書いてはならない。
   外部の AI への規則は `contractSaysWhatIsKnown`（`flowtract describe` が表示する）。
 - 矛盾した契約（どんな結果も許さない契約）からは、何も成立しない。充足可能性の定理が、宣言した契約をすべて守れることも求めるからである。

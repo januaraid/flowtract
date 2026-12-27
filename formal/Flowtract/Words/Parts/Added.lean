@@ -369,6 +369,13 @@ reading_phrase nwHasStruct (t : Schema.Table) : "{t}に、STRUCT かその配列
 reading_phrase nwViewDiffers (t : SqlType) : "{t}が、配列か FLOAT64 を含むかどうか" := t.viewDiffers
 reading_noun nwExistingRowsText : "実行の前からある行についてモデルが何を許すかを述べる文" := Translate.existingRowsText
 reading_phrase nwContractAsks (h : String) (r : Option String) (c : Translate.ContractDecl) : "{c}について外部で確認すること（一覧の定数は{h}、実行の後に読むビューは{r}）" := Translate.contractAsks h r c
+reading_noun nwCollationAsk : "結果の文字列に照合順序が無いこと" := Translate.collationAsk
+reading_noun nwResultColumnsAsk : "結果の列の名前と順序が、契約の挙げたとおりであること" := Translate.resultColumnsAsk
+reading_phrase nwSameAsk (b : Bool) : "同じ引数に同じ結果を返すという約束の求めること（実行の全体についての約束か：{b}）" := Translate.sameAsk b
+reading_phrase nwHoldsText (t : SqlType) : "{t}が、どの深さかに STRING を含むかどうか" := t.holdsText
+reading_phrase nwAnewNames (es : List Tree.Extern) (m : Proto.Msg) : "解析器の答え{m}が呼ぶ、計算のたびに値が変わりうる関数の名前の一覧（契約を宣言した外部の処理は{es}）" := Tree.onceNames es m
+reading_phrase nwAnewNote (ns : List String) : "関数{ns}の値が、1 つの行の中では 1 つであるという前提の文" := Tree.onceNote ns
+reading_phrase nwAnewNotes (es : List Tree.Extern) (m : Proto.Msg) : "解析器の答え{m}について、計算のたびに変わりうる値の扱いを述べる前提の文の一覧（契約を宣言した外部の処理は{es}）" := Tree.onceNotes es m
 reading_phrase nwSizeAsk (k : SizeKind) : "{k}について確認すること" := Translate.sizeAsk k
 reading_phrase nwAsksOf (t : String) : "前提の文{t}が確認するよう求めること" := Verify.asksOf t
 reading_noun nwKnownAsks : "名前の入らない前提の文のそれぞれについて、確認することの一覧" := Verify.knownAsks
