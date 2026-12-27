@@ -127,6 +127,33 @@ def withoutSchema {sha : ByteArray → String} (b : Base sha) (r : Result) : Lis
   (externalInputs b).filter fun s => needed.contains s && !b.project.schemas.contains s &&
     (named.contains s || !Translate.isExternal b.project.contracts s)
 
+/-- 題名: どのクエリも読まないテーブルのスキーマが無いことを妨げに挙げるとき、そのテーブルは、スキーマの分からない外部の入力テーブルの一覧に入る
+
+**What a node counts as a missing schema is in the list of missing schemas.** With `missing_schema_asked` it is asked for by name.
+The theorem ends at two hypotheses: `hk` holds by definition for the report of the node itself, and for the node with the
+statements around a view because the report of the view keeps `beside` (`NodeReport.withSent`); that the run puts one of these
+reports into `r.nodes`, and that a source of the artifact is an external input of the diagnosis, is not proved here.
+
+変数:
+* `b`、`r` — 診断の始まりで決まったものと、結果
+* `n`、`parts`、`statements` — ノードと、そのクエリの診断と、前後の文の妨げ
+* `x` — そのノードを載せた診断。ビューの前後の文だけのノードでは、そのビューの診断
+* `d` — テーブルの完全な名前 -/
+theorem schemaAsked_missing {sha : ByteArray → String} (b : Base sha) (r : Result) (n : Adapter.RawNode) (parts : List PartReport)
+    (statements : List Obstacle) {x : NodeReport} (hx : x ∈ r.nodes) (ht : x.sort ≠ .test)
+    (hk : ∀ t ∈ (assemble b.project n parts statements).needsColumns, t ∈ x.needsColumns) {d : String} (hd : d ∈ externalInputs b)
+    (h : d ∈ schemaAsked b.project n ((assemble b.project n parts statements).parts.filter (·.part != .statements))) :
+    d ∈ withoutSchema b r := by
+  obtain ⟨hs, he⟩ := schemaAsked_plain h
+  have hc : b.project.schemas.contains d = false := by
+    rw [Std.HashMap.contains_eq_isSome_getElem?, ← Option.not_isNone, hs]; rfl
+  have hn : (Lookup.setOf ((r.nodes.filter (·.sort != .test)).flatMap (·.needsColumns))).contains d = true := by
+    rw [Lookup.setOf_contains, List.contains_iff_mem]
+    exact List.mem_flatMap.2 ⟨x, List.mem_filter.2 ⟨hx, by simpa using ht⟩, hk d (schemaAsked_needed _ n parts statements h)⟩
+  refine List.mem_filter.2 ⟨hd, ?_⟩
+  rw [hn, hc, he]
+  simp
+
 /-- 意味: 外部の入力として宣言されたもののうち、テーブルではなく、契約が名前を挙げるモデルかルーチンであるもの。 -/
 def contractedInputs {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   let missing := Lookup.setOf (withoutSchema b r)

@@ -245,7 +245,7 @@ theorem Rel.kept_none {w : World} {db : Database} {ch : Choice} {s : Site} {es :
   rw [e, h _ _ h1]; rfl
 
 /-- **A check of a declared key**: the two nodes of it, passed where the rows satisfy the key. -/
-theorem Closure.Steps.checked {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : Views} {H N : String} {q₁ q₂ q : Rel} {c₁ c₂ : List SqlType}
+theorem Closure.Steps.asked {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : Views} {H N : String} {q₁ q₂ q : Rel} {c₁ c₂ : List SqlType}
     {rest : Closure} {db : Database} (risks : ∀ ch s c, q.Risks D (E.at H) db ch s c)
     (none : ∀ ch s, (q.den (E.at H) db ch s (Row.full [])).errs = [] → (q.den (E.at H) db ch s (Row.full [])).rows = [])
     (next : ∀ t, Closure.Steps E inv ((D.set H c₁).set N c₂) vs rest ((db.set H [[some (.bool true)]]).set N t))
@@ -263,7 +263,7 @@ theorem Closure.Steps.primaryKey {E : RunWorld} {inv : Database → Prop} {D : D
     (still : (Expr.conn false [.conn true (ks.map (fun k => .call .isNull [.col k]) ++ [.col n])]).static = true := by decide)
     (h₁ : (vs.plan q₁).push [] = .askedNone (.project ((List.range n).map .col) (.keyBroken n ks T)) := by rfl) (h₂ : (vs.plan q₂).push [] = .holds H := by rfl) :
     Closure.Steps E inv D vs ((H, .table q₁ c₁) :: (N, .table q₂ c₂) :: rest) db :=
-  .checked (q := .project ((List.range n).map .col) (.keyBroken n ks T)) (fun _ _ _ => ⟨Rel.keyBroken_risks quiet still, exprsSafe_static (List.all_eq_true.2 (cols_still n))⟩) (fun _ _ => Rel.kept_none (o := []) fun _ _ => Rel.keyBroken_rows hT hn h) next h₁ h₂
+  .asked (q := .project ((List.range n).map .col) (.keyBroken n ks T)) (fun _ _ _ => ⟨Rel.keyBroken_risks quiet still, exprsSafe_static (List.all_eq_true.2 (cols_still n))⟩) (fun _ _ => Rel.kept_none (o := []) fun _ _ => Rel.keyBroken_rows hT hn h) next h₁ h₂
 
 
 variable {w : World} {db : Database} {ch : Choice} {s : Site} {o : Row}
@@ -276,7 +276,7 @@ theorem Closure.Steps.foreignKey {E : RunWorld} {inv : Database → Prop} {D : D
     (hl : ps.length = ks.length := by rfl) (quiet : (Rel.refBroken n ks ps T P).quiet = true := by decide)
     (h₁ : (vs.plan q₁).push [] = .askedNone (.project ((List.range n).map .col) (.refBroken n ks ps T P)) := by rfl) (h₂ : (vs.plan q₂).push [] = .holds H := by rfl) :
     Closure.Steps E inv D vs ((H, .table q₁ c₁) :: (N, .table q₂ c₂) :: rest) db :=
-  .checked (q := .project ((List.range n).map .col) (.refBroken n ks ps T P)) (fun _ _ _ => ⟨Rel.quiet_risks _ quiet _ _ _, exprsSafe_static (List.all_eq_true.2 (cols_still n))⟩) (fun _ _ => Rel.kept_none (o := []) fun _ _ => Rel.refBroken_rows hT hP hn hl hp h) next h₁ h₂
+  .asked (q := .project ((List.range n).map .col) (.refBroken n ks ps T P)) (fun _ _ _ => ⟨Rel.quiet_risks _ quiet _ _ _, exprsSafe_static (List.all_eq_true.2 (cols_still n))⟩) (fun _ _ => Rel.kept_none (o := []) fun _ _ => Rel.refBroken_rows hT hP hn hl hp h) next h₁ h₂
 
 /-- **GROUP BY makes its keys unique.** -/
 theorem Rel.agg_nodup {keys : List Expr} {aggs : List AggCall} {q : Rel} (hne : keys ≠ [])
