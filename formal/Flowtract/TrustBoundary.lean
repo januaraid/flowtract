@@ -933,7 +933,7 @@ formal model. What it rests on and does not establish:
   the schema of every input table. The reason, and a trust boundary: BigQuery's query
   optimizer may rely on such declared constraints (for example to leave out a join it
   judges redundant because of a declared key); the formal model has no such optimisation
-  and does not read declared constraints, so on data that violate a declared constraint
+  and takes no declared constraint as a fact, so on data that violate a declared constraint
   the real result may lie outside what the model permits. For a key that a statement of the
   verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY or FOREIGN KEY, an enforced dbt contract), that the rows the run writes satisfy it is
   asked in normal execution: the conversion puts a check after the statements that add or change rows, or change the table a foreign key refers to, and before the first statement where another node has changed that table, and after the last one where another entry declares the key; the tables that one contract writes are checked after the last of them (`Tree.Scope.keyChecks`, `Tree.Scope.firstChecks`, `Tree.Scope.lastChecks`). That
@@ -944,7 +944,7 @@ formal model. What it rests on and does not establish:
   statement leaves a key that was not found there, its rows are listed). Listed for confirmation (`Translate.keyPremises`): that the rows a table has before the run were left by runs of these statements; the rows of a foreign key to a table that is no declared dependency of the node; the keys that a table made
   with LIKE, COPY or CLONE takes over from a table whose keys are not known; the keys that an entry outside the closure declares on a table of the closure, and the entries there that declare one in a form that is not read, with the statement (`Translate.strayKeys`, `Translate.unreadKeys`); where a foreign key refers to a table
   that no node of the pipeline makes, that the values of the earlier rows still occur there when the run begins. An entry whose statements the artifacts do not show can declare
-  a key of which nothing is told. A foreign key is taken to end when the table it refers to is replaced or dropped, or loses its primary key: BigQuery was seen to
+  a key of which nothing is told; so can one that computes the text of the statement, where the words of the key are split over the parts of the text, on a table that the closure rebuilds. A foreign key is taken to end when the table it refers to is replaced or dropped, or loses its primary key: BigQuery was seen to
   do so (a finite observation), its documentation does not say it, and it is listed where it matters (`GoogleSql.endedText`). Which types and how many columns a key
   may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. Nothing is concluded from a declared
   constraint: a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
