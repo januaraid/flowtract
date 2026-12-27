@@ -72,7 +72,7 @@ def closureSources (C : List String) : List String :=
 def closureUnsupported (C : List String) : List (String × String × String) :=
   C.flatMap fun name =>
     match t.look name with
-    | some n => n.unsupported.map fun f => (name, f.1, f.2)
+    | some n => n.reasons.map fun f => (name, f.1, f.2)
     | none => []
 
 def closureMissing (C : List String) : List (String × String) :=

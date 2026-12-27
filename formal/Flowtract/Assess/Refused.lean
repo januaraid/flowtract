@@ -59,7 +59,7 @@ theorem refused_marked (n : Adapter.RawNode) (r : Never) (value : String) (hr : 
     ∃ o ∈ artifactObstacles n, o.detail = r.reason ++ ": " ++ value ∧ (refusal? (Adapter.kindName n.kind) o).isSome = true := by
   refine ⟨⟨Feature.ofSetting r.reason, none, .artifact, r.reason ++ ": " ++ value⟩, List.mem_append_left _ (List.mem_append_left _ ?_), rfl, ?_⟩
   · rw [hm]
-    exact List.mem_map.2 ⟨_, h, rfl⟩
+    exact List.mem_map.2 ⟨_, (n.mem_reasons _).2 h, rfl⟩
   · simp only [refusal?, Option.isSome_map, List.find?_isSome]
     refine ⟨r, hr, ?_⟩
     rw [Never.says, Bool.and_eq_true]

@@ -368,6 +368,7 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
           ((f.static.sqls.zip asked).mapM (namesAnswer ds i.responses) >>= fun namesAnswers => do
             let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
             if !missing.isEmpty then stopNeed i.responses missing
+            let _ ← namesAnswers.mapM fun (n, _, _, a) => readsNoAssertion n (a.map (·.1))
             pure (namesAnswers.filterMap fun (n, sql, r, a) =>
               a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)) := rfl
       rw [this, h5, hm]; rfl
@@ -529,10 +530,20 @@ theorem refuses_prepared (sha : ByteArray → String) (ds : Descriptors) (rs : L
   · exact refuses_mapM (fun _ => refuses_encode _ _ _ _) _
   · unfold roundA
     refine refuses_bind (refuses_mapM (fun _ => refuses_bind (refuses_answerOf _ _ _ _ _) fun _ => by refuses) _) fun _ => ?_
+    have rest : ∀ (l : List (RawNode × String × Request × Option (List String × ByteArray))), Refuses rs.length (do
+        let _ ← l.mapM fun (n, _, _, a) => readsNoAssertion n (a.map (·.1))
+        pure (l.filterMap fun (n, sql, r, a) => a.map fun (names, payload) => (⟨n, sql, r, names, payload⟩ : Mentioned))) := fun l =>
+      refuses_bind (refuses_mapM (fun x => by
+        obtain ⟨n, _, _, a⟩ := x
+        show Refuses _ (readsNoAssertion n (a.map (·.1)))
+        unfold readsNoAssertion
+        split
+        · exact refuses_unsupported _ _ _
+        · exact refuses_ok _) _) fun _ => refuses_ok _
     dsimp only
     split
-    · exact refuses_bind (refuses_need _ _) fun _ => refuses_ok _
-    · exact refuses_ok _
+    · exact refuses_bind (refuses_need _ _) fun _ => rest _
+    · exact rest _
   · dsimp only
     split
     · exact refuses_bind (refuses_input _) fun _ => refuses_ok _
