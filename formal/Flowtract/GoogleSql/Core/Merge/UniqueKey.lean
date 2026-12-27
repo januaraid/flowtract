@@ -123,12 +123,19 @@ def parts : Expr → List Expr
   | .conn false ps => ps
   | e => [e]
 
-/-- 意味: ON の条件が、キーのどの列についても、テーブルの列 `i` とソースの列 `j` が等しいこと（`joins`）を AND で結んだものであること。いつも TRUE の条件
-（`idle`）が加わっていてもよい。順は問わない。 -/
-def Shape.onUnique {ι κ : Type} [KeyCols ι κ] (x : Shape) (i j : ι) : Bool :=
-  let ks := (KeyCols.cols i).zip (KeyCols.cols j)
-  (KeyCols.cols i).length == (KeyCols.cols j).length && ks.all (fun k => (parts x.on).any (joins k.1 (x.n + 2 + k.2))) &&
-    (parts x.on).all fun p => idle x.n p || ks.any fun k => joins k.1 (x.n + 2 + k.2) p
+/-- 意味: ON の AND で結ばれた条件のうち、キーの列の等しさ（`joins`）でも、いつも TRUE の条件（`idle`）でもないもの。例: 日付の条件。 -/
+def Shape.others {ι κ : Type} [KeyCols ι κ] (x : Shape) (i j : ι) : List Expr :=
+  (parts x.on).filter fun p => !(idle x.n p || ((KeyCols.cols i).zip (KeyCols.cols j)).any fun k => joins k.1 (x.n + 2 + k.2) p)
+
+/-- 意味: ON の条件が、キーのどの列についても、テーブルの列 `i` とソースの列 `j` が等しいこと（`joins`）を AND で結んだものであること。順は問わない。
+別の条件（`Shape.others`）が加わっていてもよい。 -/
+def Shape.onWith {ι κ : Type} [KeyCols ι κ] (x : Shape) (i j : ι) : Bool :=
+  (KeyCols.cols i).length == (KeyCols.cols j).length &&
+    (((KeyCols.cols i).zip (KeyCols.cols j)).all fun k => (parts x.on).any (joins k.1 (x.n + 2 + k.2))) &&
+    ((x.others i j).isEmpty || match x.on with | .conn false _ => true | _ => false)
+
+/-- 意味: ON の条件が、キーの等しさと、いつも TRUE の条件だけからなること。 -/
+def Shape.onUnique {ι κ : Type} [KeyCols ι κ] (x : Shape) (i j : ι) : Bool := x.onWith i j && (x.others i j).isEmpty
 
 /-- 意味: キーの列がどれも、`=` が TRUE になることと同じ値であることが一致する型（`SqlType.plain`）を持つこと。 -/
 def plainKey {ι κ : Type} [KeyCols ι κ] (ts : List SqlType) (i : ι) : Bool := (KeyCols.cols i).all fun c => (ts[c]?).any SqlType.plain
@@ -241,25 +248,37 @@ theorem joins_ok {env : Env} {e : Expr} {i j : Nat} (h : joins i j e = true) {c 
     · simp [Value.isTrue] at ht
   | _ => simp [joins, isEq] at h
 
-theorem parts_true {env : Env} {e : Expr} {r : Row} (h : ∀ p ∈ parts e, (p.eval env [] r.full).val.isTrue = true → (p.eval env [] r.full).ok = true) :
+theorem parts_true {env : Env} {e : Expr} {r : Row}
+    (h : (∃ ps, e = .conn false ps) ∨ ∀ p ∈ parts e, (p.eval env [] r.full).val.isTrue = true → (p.eval env [] r.full).ok = true) :
     (e.eval env [] r.full).val.isTrue = true ↔ ∀ p ∈ parts e, (p.eval env [] r.full).is (some (.bool true)) = true := by
   revert h
   unfold parts
   split
   · intro _; rw [Expr.eval, and_true, Expr.evalList_eq]; simp
-  · intro h; simp only [List.mem_singleton, forall_eq] at h ⊢; exact (is_true h).symm
+  · rename_i ne
+    intro h
+    rcases h with ⟨ps, rfl⟩ | h
+    · exact absurd rfl (ne ps)
+    · simp only [List.mem_singleton, forall_eq] at h ⊢; exact (is_true h).symm
 
-/-- **Which rows belong together**, where the key of the source is not NULL: those with the same key. -/
-theorem on_unique {ι κ : Type} [KeyCols ι κ] {x : Shape} {env : Env} {vs : Row} {i j : ι} {ts : List SqlType} (hx : x.onUnique i j = true) (plain : plainKey ts i = true)
-    {a b : Row} (ha : a.length = x.n) (ta : a.Typed ts) (kb : KeyCols.Here j b) : (x.rules env vs).on a b = true ↔ KeyCols.key i a = KeyCols.key j b := by
+/-- **Which rows belong together**, where the key of the source is not NULL: those with the same key for which the other conditions are TRUE. -/
+theorem on_with {ι κ : Type} [KeyCols ι κ] {x : Shape} {env : Env} {vs : Row} {i j : ι} {ts : List SqlType} (hx : x.onWith i j = true) (plain : plainKey ts i = true)
+    {a b : Row} (ha : a.length = x.n) (ta : a.Typed ts) (kb : KeyCols.Here j b) : (x.rules env vs).on a b = true ↔
+      KeyCols.key i a = KeyCols.key j b ∧ ∀ p ∈ x.others i j, (p.eval env [] (pair a b).full).is (some (.bool true)) = true := by
   rw [KeyCols.key_eq]
   replace kb := KeyCols.here_iff.1 kb
-  unfold Shape.onUnique at hx
+  unfold Shape.onWith at hx
+  unfold Shape.others at hx ⊢
   unfold plainKey at plain
   generalize KeyCols.cols i = is at hx plain ⊢
   generalize KeyCols.cols j = js at hx kb ⊢
   simp only [Bool.and_eq_true, beq_iff_eq] at hx
   obtain ⟨⟨len, all⟩, only⟩ := hx
+  have sort : ∀ p ∈ parts x.on, (idle x.n p || (is.zip js).any fun k => joins k.1 (x.n + 2 + k.2) p) = true ∨
+      p ∈ (parts x.on).filter fun p => !(idle x.n p || (is.zip js).any fun k => joins k.1 (x.n + 2 + k.2) p) := fun p hp => by
+    cases h : idle x.n p || (is.zip js).any fun k => joins k.1 (x.n + 2 + k.2) p with
+    | true => exact .inl rfl
+    | false => exact .inr (List.mem_filter.2 ⟨hp, by rw [h]; rfl⟩)
   have col : ∀ k ∈ is.zip js, ∀ p, joins k.1 (x.n + 2 + k.2) p = true → ((p.eval env [] (pair a b).full).is (some (.bool true)) = true ↔ a[k.1]? = b[k.2]?) := by
     intro k hk p hp
     obtain ⟨t, ht, pt⟩ : ∃ t, ts[k.1]? = some t ∧ t.plain = true := by
@@ -273,16 +292,23 @@ theorem on_unique {ι κ : Type} [KeyCols ι κ] {x : Shape} {env : Env} {vs : R
     have h2 : (pair a b)[x.n + 2 + k.2]? = some v := by rw [← ha, pair_right (List.getElem?_eq_some_iff.1 hv).1, hv]
     rw [hu, hv, Option.some.injEq]
     exact joins_iff hp h1 h2 (Value.plain_of_type pt tu) pv
-  have on := parts_true (env := env) (e := x.on) (r := pair a b) fun p hp => by
-    rcases Bool.or_eq_true _ _ ▸ List.all_eq_true.1 only p hp with hi | hi
-    · have := idle_true (env := env) hi (r := pair a b) (by simp [pair]; omega)
-      simp only [EDen.is, Bool.and_eq_true] at this; exact fun _ => this.1
-    · obtain ⟨k, -, hj⟩ := List.any_eq_true.1 hi
-      exact joins_ok hj
+  have on := parts_true (env := env) (e := x.on) (r := pair a b) (by
+    rcases Bool.or_eq_true _ _ ▸ only with none | conn
+    · refine .inr fun p hp => ?_
+      rcases sort p hp with h | h
+      · rcases Bool.or_eq_true _ _ ▸ h with hi | hi
+        · have := idle_true (env := env) hi (r := pair a b) (by simp [pair]; omega)
+          simp only [EDen.is, Bool.and_eq_true] at this; exact fun _ => this.1
+        · obtain ⟨k, -, hj⟩ := List.any_eq_true.1 hi
+          exact joins_ok hj
+      · rw [List.isEmpty_iff.1 none] at h; cases h
+    · left; split at conn
+      · rename_i e; exact ⟨_, e⟩
+      · cases conn)
   show (x.on.eval env [] (pair a b).full).val.isTrue = true ↔ _
   rw [on]
   have same : is.map (a[·]?) = js.map (b[·]?) ↔ ∀ k ∈ is.zip js, a[k.1]? = b[k.2]? := by
-    clear col on only all kb plain
+    clear col on only all kb plain sort
     induction is generalizing js with
     | nil => cases js <;> simp_all
     | cons i is ih =>
@@ -291,14 +317,24 @@ theorem on_unique {ι κ : Type} [KeyCols ι κ] {x : Shape} {env : Env} {vs : R
       | cons j js => simp only [List.map_cons, List.cons.injEq, List.zip_cons_cons, List.forall_mem_cons, ih js (by simpa using len)]
   rw [same]
   constructor
-  · intro h k hk
+  · intro h
+    refine ⟨fun k hk => ?_, fun p hp => h p (List.mem_filter.1 hp).1⟩
     obtain ⟨p, hp, hj⟩ := List.any_eq_true.1 (List.all_eq_true.1 all k hk)
     exact (col k hk p hj).1 (h p hp)
-  · intro h p hp
-    rcases Bool.or_eq_true _ _ ▸ List.all_eq_true.1 only p hp with hi | hi
-    · exact idle_true hi (by simp [pair]; omega)
-    · obtain ⟨k, hk, hj⟩ := List.any_eq_true.1 hi
-      exact (col k hk p hj).2 (h k hk)
+  · rintro ⟨h, h'⟩ p hp
+    rcases sort p hp with hs | hs
+    · rcases Bool.or_eq_true _ _ ▸ hs with hi | hi
+      · exact idle_true hi (by simp [pair]; omega)
+      · obtain ⟨k, hk, hj⟩ := List.any_eq_true.1 hi
+        exact (col k hk p hj).2 (h k hk)
+    · exact h' p hs
+
+/-- `on_with` without another condition. -/
+theorem on_unique {ι κ : Type} [KeyCols ι κ] {x : Shape} {env : Env} {vs : Row} {i j : ι} {ts : List SqlType} (hx : x.onUnique i j = true) (plain : plainKey ts i = true)
+    {a b : Row} (ha : a.length = x.n) (ta : a.Typed ts) (kb : KeyCols.Here j b) : (x.rules env vs).on a b = true ↔ KeyCols.key i a = KeyCols.key j b := by
+  obtain ⟨h, none⟩ := (Bool.and_eq_true ..).mp hx
+  refine (on_with h plain ha ta kb).trans (and_iff_left fun p hp => ?_)
+  rw [List.isEmpty_iff.1 none] at hp; cases hp
 
 section
 variable {ι κ : Type} [KeyCols ι κ] [DecidableEq κ]

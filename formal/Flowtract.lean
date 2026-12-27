@@ -118,6 +118,7 @@ import Flowtract.GoogleSql.Core.Nodes
 import Flowtract.GoogleSql.Core.Keeps
 import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Asserts
+import Flowtract.GoogleSql.Core.Merge.UniqueFixed
 import Flowtract.GoogleSql.Core.Merge.Checked
 import Flowtract.GoogleSql.Core.Merge.CheckedStored
 import Flowtract.GoogleSql.Core.Merge.Keys
