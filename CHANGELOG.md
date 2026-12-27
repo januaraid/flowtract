@@ -8,7 +8,7 @@ correctness or about an approval.
 
 ## v0.1.0-dev.6
 
-Not published yet. Compared with `v0.1.0-dev.5`. Flowtract now verifies incremental tables and the scripts
+Compared with `v0.1.0-dev.5`. Flowtract now verifies incremental tables and the scripts
 around a query, knows every type of BigQuery and most of its functions, and takes a contract for the rest. **Goals and
 proofs have to be made again; most statements stay as they are.**
 
