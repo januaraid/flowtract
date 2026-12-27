@@ -29,6 +29,7 @@ reading_phrase pcScriptTexts (w : Translate.Script) : "{w}のジョブの文字�
 reading_phrase pcScriptBefore (w : Translate.Script) : "{w}の最初の文から見える範囲" := w.before
 reading_phrase pcScriptStart (w : Translate.Script) : "{w}の前もって分かっていること" := w.start
 reading_phrase pcScriptHelpers (w : Translate.Script) : "{w}の書いてよいほかのテーブル" note "ツールが途中で使う作業用のテーブル。" := w.helpers
+reading_phrase pcScriptFirst (w : Translate.Script) : "{w}の最初の文の前に置く、外部キーの確認" := w.first
 reading_phrase pcScriptFinal (w : Translate.Script) : "{w}の対象の最後の内容の名前" := w.final
 reading_phrase pcScriptDynamic (w : Translate.Script) : "{w}の更新の文が EXECUTE IMMEDIATE で実行されるときに読む、途中のテーブル（そうでなければ値なし）" := w.dynamic
 reading_phrase pcScriptOwn (w : Translate.Script) : "{w}の、作成の後のテーブル（作成そのもののスクリプトなら値なし）" := w.own

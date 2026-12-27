@@ -3700,12 +3700,12 @@ def noneBreaks (q : Scan) : Command :=
 def columnsFrom (b : Nat) (cols : List (String × Option Ty)) : List (Nat × Col) :=
   cols.zipIdx.filterMap fun k => (k.1.2.filter (·.sql?.isSome)).map fun t => (k.2, Build.new (b + k.2) k.1.1 t)
 
-/-- 意味: 列が `cols` のテーブル `t` の、`ks` 番目の列が、主キーでないことを示す行。 -/
-def keyBreaks (t : String) (cols : List (String × Option Ty)) (ks : List Nat) : Scan :=
+/-- 意味: 列が `cols` のテーブル `t` の、`ks` 番目の列が、主キーでないことを示す行。キーの列のどれかが無いか、値の意味を持たなければ「なし」。 -/
+def keyBreaks (t : String) (cols : List (String × Option Ty)) (ks : List Nat) : Option Scan := do
   let xs := columnsFrom 1 cols; let ys := columnsFrom (1 + cols.length) cols
   let cs := xs.map (·.2); let ds := ys.map (·.2)
-  let kc := ks.filterMap (xs.lookup ·); let kd := ks.filterMap (ys.lookup ·)
-  .filter ⟨cs, false, []⟩ (.table ⟨cs, false, []⟩ t "" (xs.map (·.1)))
+  let kc ← ks.mapM (xs.lookup ·); let kd ← ks.mapM (ys.lookup ·)
+  some <| .filter ⟨cs, false, []⟩ (.table ⟨cs, false, []⟩ t "" (xs.map (·.1)))
     (.call (Build.fn "GoogleSQL:$or") Build.boolT (kc.map (fun c => .call (Build.fn "GoogleSQL:$is_null") Build.boolT [Build.at_ c]) ++
       [.subquery Build.boolT "EXISTS" (kc.map (·, false)) none
         (.limit ⟨ds, false, []⟩ (.filter ⟨ds, false, []⟩ (.table ⟨ds, false, []⟩ t "" (ys.map (·.1))) (sameKeys kd kc))
@@ -3715,14 +3715,17 @@ where sameKeys (ds cs : List Col) : Expr :=
   | [e] => e
   | es => .call (Build.fn "GoogleSQL:$and") Build.boolT es
 
-/-- 意味: 列が `cols` のテーブル `t` の行のうち、`ks` 番目の列がどれも NULL でなく、その値の組が、列が `pcols` のテーブル `p` のどの行の `ps` 番目の列にも無いもの。 -/
-def refBreaks (t : String) (cols : List (String × Option Ty)) (ks : List Nat) (p : String) (pcols : List (String × Option Ty)) (ps : List Nat) : Scan :=
+/-- 意味: 列が `cols` のテーブル `t` の行のうち、`ks` 番目の列がどれも NULL でなく、その値の組が、列が `pcols` のテーブル `p` のどの行の `ps` 番目の列にも無いもの。
+2 つの列の数が違うか、列のどれかが無いか、値の意味を持たなければ「なし」。 -/
+def refBreaks (t : String) (cols : List (String × Option Ty)) (ks : List Nat) (p : String) (pcols : List (String × Option Ty)) (ps : List Nat) : Option Scan := do
+  guard (ks.length = ps.length)
   let xs := columnsFrom 1 cols; let ys := columnsFrom (1 + cols.length) pcols
-  let cs := xs.map (·.2); let ds := ys.map (·.2); let kc := ks.filterMap (xs.lookup ·)
-  .filter ⟨cs, false, []⟩ (.table ⟨cs, false, []⟩ t "" (xs.map (·.1)))
+  let cs := xs.map (·.2); let ds := ys.map (·.2)
+  let kc ← ks.mapM (xs.lookup ·); let kd ← ps.mapM (ys.lookup ·)
+  some <| .filter ⟨cs, false, []⟩ (.table ⟨cs, false, []⟩ t "" (xs.map (·.1)))
     (.call (Build.fn "GoogleSQL:$and") Build.boolT (kc.map (fun c => .call (Build.fn "GoogleSQL:$not") Build.boolT [.call (Build.fn "GoogleSQL:$is_null") Build.boolT [Build.at_ c]]) ++
       [.call (Build.fn "GoogleSQL:$not") Build.boolT [.subquery Build.boolT "EXISTS" (kc.map (·, false)) none
-        (.filter ⟨ds, false, []⟩ (.table ⟨ds, false, []⟩ p "" (ys.map (·.1))) (keyBreaks.sameKeys (ps.filterMap (ys.lookup ·)) kc))]]))
+        (.filter ⟨ds, false, []⟩ (.table ⟨ds, false, []⟩ p "" (ys.map (·.1))) (keyBreaks.sameKeys kd kc))]]))
 
 /-- 意味: 列が `cols` のテーブル `t` のどの行も。 -/
 def anyRow (t : String) (cols : List (String × Option Ty)) : Scan :=
@@ -3747,27 +3750,39 @@ def Scope.columns? (s : Scope) (n : String) : Option (List (String × Option Ty)
   ((s.table? n).map fun t => t.cols.map fun c => (c.1, some c.2)).or (s.seen.lookup n)
 
 /-- **A declared key is an obligation for the rows that the pipeline writes itself.** BigQuery does not check the key and may rely on it from the statement on that declares it: for a later
-statement of the script, and for others who read the table meanwhile. So it is asked after every statement that can break it, not only where a later statement reads the table.
+statement of the script, and for others who read the table meanwhile. So it is asked after the statements that add or change rows, not only where a later statement reads the table.
+Where a column of the key cannot be compared the check asks more, never less: no row at all.
+
+意味: いま見えるテーブル `t` のどの行も、キー `k` を破らないことを確かめる ASSERT。キーの列がテーブルに見つからないか、比べられなければ、行が 1 つも無いことを確かめる。外部キーの指すテーブルが見えなければ「なし」。 -/
+def Scope.keyCheck (s : Scope) (t : ScopeTable) (k : TableKey) : Option Command :=
+  let cols := t.cols.map fun c => (c.1, some c.2)
+  let places (cols : List (String × Option Ty)) (ks : List String) := ks.mapM fun c => cols.findIdx? fun x => sameColumn x.1 c
+  match k.refers with
+  | none => some (noneBreaks (((places cols k.columns).bind (keyBreaks t.name cols)).getD (anyRow t.name cols)))
+  | some (p, ps) => (s.columns? p).map fun pcols =>
+    noneBreaks (((places cols k.columns).bind fun ks => (places pcols ps).bind (refBreaks t.name cols ks p pcols)).getD (anyRow t.name cols))
+
+/-- **Before the first statement.** Another node of the closure may have changed the table a foreign key refers to, for example removed a row, since the rows with the key were written. What the pipeline
+makes itself is an obligation, so the key is asked before a statement of this node reads the two tables. No node reads them in between: one that reads the table with the key waits for this node.
+
+意味: 最初の文の前に在るテーブルの、在るかもしれない外部キーのうち、指すテーブルが `changed` にあるものを、行が守ることを確かめる ASSERT。 -/
+def Scope.firstChecks (s : Scope) (changed : List String) : List Command :=
+  s.tables.flatMap fun t => (keysOf s.known true t.name [] [] s.keys).eraseDups.filterMap fun k =>
+    if k.refers.any (changed.contains ·.1) then s.keyCheck t k else none
+
+/-- The keys that a statement adds or can break are asked after it.
 
 意味: 文の後に主キーが在ると分かっているテーブルのうち、文がその行を加えるか変えたもの（`Command.brings`）と、文が主キーを加えたものについて、行が主キーを守ることを確かめる ASSERT。
 外部キーについても同じで、指すテーブルを文が作るか変えたとき（行を消したときも）にも確かめる。指すテーブルが見えなければ、確かめない（`Translate.keyPremises` が前提として挙げる）。最初の文の前から在るかもしれないキー（`Scope.known`）も、文が宣言したものと同じに扱う。
-キーの列がテーブルに見つからなければ、行が 1 つも無いことを確かめる。`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。 -/
+`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。 -/
 def Scope.keyChecks (s s' : Scope) (cs : List Command) : List Command :=
   s'.tables.flatMap fun t =>
-    let cols := t.cols.map fun c => (c.1, some c.2)
-    let places (cols : List (String × Option Ty)) (ks : List String) := ks.mapM fun c => cols.findIdx? fun x => sameColumn x.1 c
     let brought := (cs.filterMap (·.brings)).contains t.name
     let before := keysOf [] true t.name [] [] s.keys
     let told := keysOf [] true t.name [] [] s'.keys
     (keysOf s'.known true t.name [] [] s'.keys).eraseDups.filterMap fun k =>
       let due := brought || (told.contains k && !before.contains k)
-      match k.refers with
-      | none => if due then some (noneBreaks ((places cols k.columns).elim (anyRow t.name cols) (keyBreaks t.name cols))) else none
-      | some (p, ps) => if due || (cs.filterMap (·.alters)).contains p then (s'.columns? p).map fun pcols =>
-          noneBreaks (match places cols k.columns, places pcols ps with
-            | some ks, some qs => refBreaks t.name cols ks p pcols qs
-            | _, _ => anyRow t.name cols)
-        else none
+      if due || k.refers.any ((cs.filterMap (·.alters)).contains ·.1) then s'.keyCheck t k else none
 
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。文に付く条件（`Script.Item.gate`）は、まだ付いていない（`Script.Item.behind`）。 -/
