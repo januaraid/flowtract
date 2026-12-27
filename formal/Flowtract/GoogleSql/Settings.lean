@@ -70,10 +70,11 @@ def foreignText (key to : String) (columns : List String) : String :=
     (if columns.isEmpty then "a primary key on exactly the columns the foreign key names" else "the primary key (" ++ ", ".intercalate columns ++ ")") ++
     ", of the same types; otherwise BigQuery refuses the statement, and the run fails. Confirm too that the rows of " ++ to ++ " satisfy that primary key, unique and not NULL: BigQuery may rely on both keys together when a query joins the tables."
 
-/-- 意味: 実行の前の行を持ち越すテーブル `t` に、どれかの文がキーを宣言するとき、その行についての、外部で確認する前提の文。 -/
-def earlierText (t : String) : String :=
+/-- 意味: 実行の前の行を持ち越すテーブル `t` に、どれかの文がキーを宣言するとき、その行についての、外部で確認する前提の文。`outside` は、`t` の外部キーの指すテーブルのうち、パイプラインの作らないもの。 -/
+def earlierText (t : String) (outside : List String) : String :=
   "The table " ++ t ++ " can have rows from before the run, and a statement or a contract of the project declares a key on it. Flowtract checks the key after the statements of this run that add rows to it or change them, over all rows of the table, a foreign key also before the first statement where another node has changed the table it refers to, and does not take it that the earlier rows satisfy it: what a proof needs of them is an assumption that the specification states. \
-      Confirm outside that the rows the table has before the run were left by runs of these statements, with these keys declared, and that nothing else wrote it; this is about rows from before the key was declared too. Otherwise a statement that reads the table before the first check may find other rows than Flowtract computes, because BigQuery may rely on the key."
+      Confirm outside that the rows the table has before the run were left by runs of these statements, with these keys declared, and that nothing else wrote it; this is about rows from before the key was declared too. Otherwise a statement that reads the table before the first check may find other rows than Flowtract computes, because BigQuery may rely on the key." ++
+    if outside.isEmpty then "" else " A foreign key of the table refers to " ++ ", ".intercalate outside ++ ", which no node of the pipeline makes. Confirm outside too that no row that the earlier rows refer to was removed or changed there since they were written, so that the values of the key still occur there when the run begins."
 
 /-- BigQuery was seen (2026-12-26) to have no foreign key any more after CREATE OR REPLACE TABLE or DROP TABLE of the table it refers to, and after DROP PRIMARY KEY there, also where the
 key was declared again. The documentation says only that a foreign key refers to a primary key.
@@ -88,17 +89,22 @@ def unseenKeysFact : String := "If the table has a primary key or a foreign key 
 
 /-- 意味: `unseenKeysFact` の、続きの説明。 -/
 def unseenKeysMore : String :=
-  "Such a key can be left by an earlier version of the code, or by a statement outside the project, or be declared in a text for EXECUTE IMMEDIATE. Flowtract checks the keys that it finds in the SQL and the settings of the project, after the statements that add or change rows. BigQuery does not check a key, but may rely on it and then return other rows."
+  "Such a key can be left by an earlier version of the code, by a statement outside the project, or by one whose text is computed in the run. Flowtract checks the keys that it finds in the SQL and the settings of the project, after the statements that add or change rows. BigQuery does not check a key, but may rely on it and then return other rows."
 
-/-- 意味: 依存閉包の外の要素 `entry` が、テーブルにキーを宣言し、Flowtract がそれを確かめないことについての、外部で確認する前提の文。`key` は、テーブル、キーの列、外部キーなら指すテーブルと列。
-宣言を読めなければ「なし」。 -/
-def strayText (entry : String) (key : Option (String × List String × Option (String × List String))) : String :=
-  "The entry " ++ entry ++ " of the project, which is outside the dependency closure, declares " ++ (match key with
-    | some (t, ks, refers) => "on the table " ++ t ++ (match refers with
-        | none => " the primary key (" ++ ", ".intercalate ks ++ ")"
-        | some (p, ps) => " the foreign key (" ++ ", ".intercalate ks ++ ") to " ++ p ++ " (" ++ ", ".intercalate ps ++ ")") ++
-      ", and Flowtract does not check the rows of the table against it. Confirm outside that they satisfy it whenever a statement of the closure or a later reader reads the table, or that the table does not have the key then."
-    | none => "a key in a form that Flowtract does not read there: beside a column, in a text for EXECUTE IMMEDIATE, or on a table whose name has no dataset or is none of the project. Confirm outside that it is on no table that the closure reads or writes, or that the rows of this table satisfy it whenever they are read.") ++
+/-- 意味: 依存閉包の外の要素 `entry` が、テーブル `t` にキー `k` を宣言し、Flowtract がそれを確かめないことについての、外部で確認する前提の文。 -/
+def strayText (entry t : String) (k : TableKey) : String :=
+  "The entry " ++ entry ++ " of the project, which is outside the dependency closure, declares on the table " ++ t ++ (match k.refers with
+    | none => " the primary key (" ++ ", ".intercalate k.columns ++ ")"
+    | some (p, ps) => " the foreign key (" ++ ", ".intercalate k.columns ++ ") to " ++ p ++ " (" ++ ", ".intercalate ps ++ ")") ++
+    ", and Flowtract does not check the rows of the table against it. Confirm outside that they satisfy it whenever a statement of the closure or a later reader reads the table, or that the table does not have the key then." ++
+    " BigQuery does not check a declared key, but may rely on it and then return other rows."
+
+/-- 意味: 依存閉包の外の要素 `entry` の文 `statement` を、キーについて読み切れないことについての、外部で確認する前提の文。`tables` は、キーが見えないテーブルから `LIKE`、`COPY`、`CLONE` で作るテーブル。
+キーを宣言する文なら、空。 -/
+def unreadText (entry statement : String) (tables : List String) : String :=
+  "The entry " ++ entry ++ " of the project, which is outside the dependency closure, contains the statement `" ++ statement ++ "`, " ++ (if tables.isEmpty then
+      "which declares a key in a form that Flowtract does not read there. Confirm outside that the key is on no table that the closure reads or writes, or that the rows of this table satisfy it whenever they are read."
+    else "which makes " ++ ", ".intercalate tables ++ " from a table whose keys the SQL of the project does not show, and hands these keys on. Confirm outside that the rows of " ++ ", ".intercalate tables ++ " satisfy them whenever they are read, or that there are none.") ++
     " BigQuery does not check a declared key, but may rely on it and then return other rows."
 
 /-- BigQuery gives the new table the primary key and the foreign keys of the source, for LIKE, COPY and CLONE (observed 2026-12-26).

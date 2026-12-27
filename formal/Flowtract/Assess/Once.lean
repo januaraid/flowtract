@@ -651,7 +651,7 @@ def nodeStep {sha : ByteArray → String} (once : String → Option (Once ds cs)
   else
     let tables := deps.filterMap (Translate.foundTable p.tables)
     if Translate.queryOnly x.node then (queryStep once keep look responses p tables x).map p.next
-    else (scriptStep steps look responses f p tables x).map fun l => p.next (.of l)
+    else (Translate.namingLate x.node (scriptStep steps look responses f p tables x)).map fun l => p.next (.of l)
 
 theorem nodeStep_eq {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs))
     (steps : String → Option (OnceStep sha ds cs)) {look : String → Option Response}

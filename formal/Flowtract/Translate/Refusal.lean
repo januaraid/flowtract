@@ -850,6 +850,16 @@ theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs :
           · exact refuses_ok _
           · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_scripted _ _ _ _ _ _ _ _ _ _ _
 
+theorem refuses_namingLate {α : Type} (n : RawNode) {m : M α} (h : Refuses k m) : Refuses k (namingLate n m) := by
+  cases m with
+  | ok a => exact refuses_ok _
+  | error e =>
+    intro e' h'
+    cases h'
+    have := h e rfl
+    dsimp only
+    split <;> exact this
+
 theorem refuses_nodeStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (f : Fixed) (g : Dependency.Graph)
     (p : Progress) (x : Mentioned) : Refuses rs.length (nodeStep sha ds rs f g p x) := by
   unfold nodeStep; dsimp only
@@ -857,7 +867,7 @@ theorem refuses_nodeStep (sha : ByteArray → String) (ds : Descriptors) (rs : L
   all_goals first
     | exact refuses_ok _
     | exact refuses_map (refuses_queryStep _ _ _ _ _ _ _ _)
-    | exact refuses_map (refuses_scriptStep _ _ _ _ _ _ _ _ _)
+    | exact refuses_map (refuses_namingLate _ (refuses_scriptStep _ _ _ _ _ _ _ _ _))
 
 theorem refuses_separated (cs : List ContractDecl) (d : Delivered) : Refuses k (separated cs d) := by
   unfold separated; dsimp only; refuses
