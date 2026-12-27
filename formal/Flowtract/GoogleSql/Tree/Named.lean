@@ -33,12 +33,12 @@ structure Spelling where
   placed : Bool := true
   deriving DecidableEq, Repr
 
-/-- 意味: 答えの中の名前と番号から、宣言した名前を得る対応。関数についてと、モデルについて。`several` は、関数の、0 から数えたその位置の引数の型が、契約によって違うこと。そのような関数は、
+/-- 意味: 答えの中の名前と番号から、宣言した名前を得る対応。関数についてと、モデルについて。`several` は、関数の、0 から数えたその位置の引数に、間で変換がありうる別々の型を、契約が書いていること。最後の引数は、渡す値が、型の書かれていない NULL でありうるか。そのような関数は、
 引数の型を 1 つには宣言していない。 -/
 structure Spellings where
   fn : String → Int → Option Spelling := fun _ _ => none
   model : String → Int → Option String := fun _ _ => none
-  several : String → Nat → Bool := fun _ _ => false
+  several : String → Nat → Bool → Bool := fun _ _ _ => false
 
 /-- The group, in the catalog, of the functions that a script makes. It is part of the name in the answer, so no other function has such a name. -/
 def scriptGroup : String := "FlowtractScript"
@@ -126,10 +126,21 @@ def passedAsWritten (a : Msg) : Bool := match a.fields with
     else decide (arm ∉ ["resolved_cast_node", "resolved_make_struct_node", "resolved_parameter_node"])
   | _ => false
 
+/-- 意味: 呼び出しの引数が、定数の NULL か、定数の NULL の型を変えたものであること。型の書かれていない NULL は、どの型にも変換される。 -/
+def givesNull : Val → Bool
+  | .msg a =>
+    let null : Msg → Bool := fun e => match e.fields with
+      | [("resolved_literal_node", [.msg x])] => nullLiteral x
+      | _ => false
+    null a || match a.fields with
+      | [("resolved_cast_node", [.msg x])] => (oneMsg x "expr").any null
+      | _ => false
+  | _ => false
+
 /-- 意味: 呼び出し `c` の、契約によって型の違う位置の引数のうち、書かれたままの型で渡されると分からないものの位置。 -/
 def convertedAt (spelling : Spellings) (c : Msg) : List Nat := match calledName c with
   | none => []
-  | some (n, _) => (((c.get? "argument_list").getD []).zipIdx.filter fun x => spelling.several n x.2 && !(match x.1 with | .msg a => passedAsWritten a | _ => false)).map (·.2)
+  | some (n, _) => (((c.get? "argument_list").getD []).zipIdx.filter fun x => spelling.several n x.2 (givesNull x.1) && !(match x.1 with | .msg a => passedAsWritten a | _ => false)).map (·.2)
 
 /-- 意味: 文を、型の違う契約が 2 つ以上ある関数に、変換したかもしれない引数を渡すために断る理由。そのような関数は、変換する前の値を受け取る。 -/
 def convertedReasons (spelling : Spellings) (m : Msg) : List ReadRefusal := (callsOf m).flatMap fun c =>
@@ -196,7 +207,7 @@ theorem order_ok {spelling : Spellings} {sql : String} {m : Msg} (h : nameReason
 * `i` — 引数の位置
 * `v` — その引数 -/
 theorem unconverted_ok {spelling : Spellings} {sql : String} {m : Msg} (h : nameReasons spelling sql m = []) {c : Msg} (hc : c ∈ callsOf m)
-    {n : String} {k : Int} (hn : calledName c = some (n, k)) {i : Nat} (hs : spelling.several n i = true) {v : Val} (hv : ((c.get? "argument_list").getD [])[i]? = some v) :
+    {n : String} {k : Int} (hn : calledName c = some (n, k)) {i : Nat} {v : Val} (hs : spelling.several n i (givesNull v) = true) (hv : ((c.get? "argument_list").getD [])[i]? = some v) :
     ∃ a, v = .msg a ∧ passedAsWritten a = true := by
   have h := List.flatMap_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 h).2).2 c hc
   have h := List.map_eq_nil_iff.1 h
