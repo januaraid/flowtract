@@ -397,6 +397,8 @@ theorem setOf_beside {s : Scope} {declared : Bool} {names : List String} {q : St
   split at h
   · cases h
   obtain ⟨_, h⟩ := refuse_passed h
+  split at h
+  · cases h
   cases h
   dsimp only
   split <;> exact ⟨⟨fun _ h => h, rfl, rfl, rfl⟩, rfl⟩
