@@ -137,7 +137,7 @@ def ofWords (declared : List String) (sql : String) : List Wanted :=
       form := if !isTable then "a function in an expression (scalar, aggregate or window), or a table function without a table (tables [])"
         else if tables = 1 then "a table function with one table: rowwise if the documentation says that it works row by row and hands the columns of the table on, table otherwise"
         else "a table function with " ++ toString tables ++ " tables (tables)"
-      unknown := ["the types of the arguments whose type is not given", if isTable then "the names and types of the columns of the tables and of the result" else "the type of the result"] ++
+      unknown := ["the types of the arguments whose type is not given", if isTable then "the names and types of the columns of the tables and of every column of the result, also those the SQL does not read" else "the type of the result"] ++
         (if tables = 1 then ["for a function that works row by row, the place of the new columns among those of its table (placement); without it the SQL has to read the result by column names"] else []) ++
         [clauses] }).eraseDups
 

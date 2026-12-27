@@ -1077,7 +1077,9 @@ formal model. What it rests on and does not establish:
   that a call has no effect on the tables of the closure; and that a failure the contract excludes does not happen.
   The analyzer knows a function called in an expression by the types of its contract and converts the arguments to them, the names of the fields of a STRUCT included. BigQuery does the same for the
   types a function declares, and passes the value unchanged to a parameter of ANY TYPE (observed, one run each: a function that writes its argument as text gives `1` for the INT64 1 and
-  `1.0` for the FLOAT64 1, and names the fields as the call does; declared with FLOAT64 it gives `1.0` for both). So the premise of each such contract names the declared types (`Translate.typesAsk`). Where
+  `1.0` for the FLOAT64 1, and names the fields as the call does; declared with FLOAT64 it gives `1.0` for both). So the premise of each such contract names the declared types (`Translate.typesAsk`). Trusted: that GoogleSQL converts nothing between a STRUCT and a type that is none (`GoogleSql.Tree.mayConvert`).
+  The analyzer and the model give the result of a table function the columns of its contract, and nothing else, so that a column the function returns and the contract leaves out is seen by nobody;
+  the premise asks for it (`Translate.rowwiseAsk`, `Translate.resultColumnsAsk`), and for the values of the constant arguments, of which a contract states the types (`Translate.constantsAsk`). Where
   contracts of one function differ in the type of an argument, an argument that may have been converted is refused (`GoogleSql.Tree.convertedReasons`); trusted there: that the analyzer converts
   an argument only by a cast around it, in a constant, or inside `STRUCT(…)`, and never makes a constant of type INT64, STRING or BOOL from another one.
   `GoogleSql.Core.World.exists_conforming` shows that realizable contracts have a conforming world; whether a contract is weaker or
