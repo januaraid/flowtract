@@ -4723,7 +4723,7 @@ theorem Default.unzoned_twice (d : Default) : d.unzoned.unzoned = d.unzoned := b
       · exact absurd rfl h
   | _ => rfl
 
-/-- 題名: `SET @@time_zone` の後では、文が書いてよいテーブルの列の既定の値に、既定のタイムゾーンによりうる式として残っているものは無い
+/-- 題名: `SET @@time_zone` の後では、文が書いてよいテーブルの列の既定の値に、既定のタイムゾーンによりうる関数、型の変換、TIMESTAMP の定数は残っていない
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -4757,7 +4757,7 @@ theorem read_unzoned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : L
       obtain ⟨d', -, rfl⟩ := List.mem_map.1 hd
       exact d'.unzoned_twice
 
-/-- 題名: 同じジョブに契約の述べる処理があり、その後に `SET @@time_zone` が無いまま読めた文の値が、既定のタイムゾーンによりうるか、文が使う列の既定の値がそれによりうるなら、処理がタイムゾーンを変えないという前提が挙がる
+/-- 題名: 既定のタイムゾーンを変えたかもしれない処理が記録されていて、読めた文の値か、文が使う列の既定の値が、既定のタイムゾーンによりうるなら、その処理がタイムゾーンを変えないという前提が挙がる
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
