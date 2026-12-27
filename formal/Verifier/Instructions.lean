@@ -344,7 +344,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
     | .result q _ | .view q _ => occurs p q
   let keeps := !i.model.states.isEmpty
   -- a table that keeps its content, and the MERGE that writes it, are said only where there is one; likewise the variables of a script
-  let printed := Library.items.filter fun it => !it.isFunction && !(i.model.clocks.isEmpty && it.isClock) &&
+  let printed := Library.items.filter fun it => !it.isFunction && !(i.model.clocks.isEmpty && it.isClock) && !(it.isKey && !i.model.nodes.any (GoogleSql.Tree.isKeyed ·.1)) &&
     (if it.isScript then !variables.isEmpty || gates else if it.isState then keeps else !(i.plain && it.isCase))
   -- what is not printed, by the modules it stands in
   let functionModules := ((Library.items.filter (·.isFunction)).map (·.modul)).eraseDups
@@ -530,6 +530,8 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       | some b => "the rows of `" ++ b ++ "`"
       | none => "no row")) ++
     [""]
+  let keysText : List String := if !shape.nodes.any (GoogleSql.Tree.isKeyed ·.1) then [] else
+    ["**A declared key.** A node whose name ends with `#keyed`, with the condition before it, checks that the rows of a table satisfy a key declared for it. Take the statement that writes the table first, with the lemma for it, and then these two nodes. Their lemmas have a `Closure.Steps` goal; from a `Closure.StoredSteps` goal `Closure.Steps.stored` leads there, if no statement that is left writes a FLOAT64 or ARRAY column (otherwise `Closure.StoredSteps.plain`, node by node, with `Rel.askedNone_risks` and `Rel.holds_risks`). No statement of the script fails there: BigQuery does not notice a broken key, but may rely on it. For a primary key take the two nodes together with `Closure.Steps.primaryKey \"<table>\" n ks hT hn h fun _ => …`: `n` is the number of columns, `ks` the positions of the columns of the key, `hT : db \"<table>\" = some t` (`by simp [Database.set]`), `hn : ∀ r ∈ t, r.length = n`, and `h : KeyHolds ks t`, that the key columns are not NULL and the keys are distinct. So keep, from the step that writes the table, what its rows are. For `KeyHolds`: `Rel.agg_nodup` (GROUP BY makes its keys distinct) with `nodup_range` for keys at the first positions, `KeyedAt.holds` from the lemmas on MERGE for a key of one column. For a foreign key take them with `Closure.Steps.foreignKey \"<table>\" \"<table it refers to>\" n ks ps hT hP hn hp h fun _ => …`: `ps` are the positions of the columns it refers to, in the order of `ks`; `hP : db \"<table it refers to>\" = some p`; `hp`, that every cell of `p` in these columns is NULL or `plain` (`Value.plain_of_type`, from the type of the column); and `h : RefHolds ks ps t p`, that every row of `t` with a value in all columns `ks` has the same values in the columns `ps` of a row of `p`. Where the table referred to is an input, nothing in the SQL gives this: it is an assumption of the requirement system about both tables, confirmed outside. A property of the input that the key rests on is an assumption of the requirement system. If the key does not hold after an INSERT and a later DELETE removes the repeated rows, no proof exists: the script has to declare the key after the DELETE, or clean the rows before it writes them. A counterexample shows `.failure .argument`, with the cause `⟨\"<node>#keyed\", ⟨[0], some 1, [2], [some (Value.bool false)], .argument⟩⟩`, so that the report says that a key is broken and not a statement fails.", ""]
   -- a variable that is set again: a script that counts, or a loop
   let setAgain := variables.any fun v => shape.nodes.countP (variableOf ·.1 == some v) ≥ 2
   let variablesText : List String := if variables.isEmpty && !gates then [] else
@@ -609,6 +611,9 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
           "",
           "The two columns on the left have the goal `Closure.Steps`, the two on the right `Closure.StoredSteps`. If no lemma fits (an expression that can fail and reads a column), take the three tables one by one, with `Rel.checked_risks` and `Rel.checked_rows` for a check.",
           ""] ++
+        (if i.model.nodes.any (GoogleSql.Tree.isKeyed ·.1) then
+          ["**The check of a declared key** (`#keyed`) comes after the three tables of the MERGE: first the lemma of the MERGE, and in its `next` `Closure.Steps.primaryKey`, or `Closure.Steps.foreignKey`; see \"A declared key\" below. That the keys of the final table do not repeat follows from what the lemma says of its rows, and needs that they did not repeat before the run, which an assumption has to say.",
+            ""] else []) ++
         (if asIs then [] else
           ["**The goal here is a `Closure.StoredSteps`, because a table or a variable has an ARRAY or FLOAT64 column.** Where no statement that is left writes such a column, `Closure.Steps.stored` makes a `Closure.Steps` of it, and the two columns on the left apply. The forms on the right ask besides that the written rows can be stored: no array with a NULL element (`Row.write_cons_iff` passes over the other columns); without an ARRAY column `Row.write_always (by decide) _` shows it. A FLOAT64 inside a STRUCT with an ARRAY counts as an ARRAY column. `Merge.Rules.storing` says what is then written. `Flowtract/GoogleSql/Core/Cases/MergeStored.lean` in the formal package has examples on a plan like those above. `Row.Stored.of_write` with `Row.write_kept` (with an ARRAY: `Row.write_kept_of`) says that a row `Row.kept` is one the table can have, which the next statement about the table asks for.",
             ""]) ++
@@ -620,7 +625,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
         "",
         "**One theorem per path.** `Program.postGoal_parts \"<table>\"` and `Program.runGoal_parts \"<table>\"` take the goal apart into creation, update and full refresh of one table; `Program.after_every_run_parts` does it for the property. Where the full refresh has the result of the creation, `Program.goals_without_refresh` (in `Flowtract.Verify.CaseParts`) saves its proof. If several statements read an input and the statements of the full refresh are not those of the creation, it also asks (`hn`) that the plain name of the input stands for a reading of the creation: `.inr (.inr (Program.refresh_named \"<table>\"))` proves it where the refresh and the creation of this table read the input under the same names; other tables that keep their content do not matter.",
         ""] else []) ++
-    gatesText ++ variablesText ++ whereText ++
+    gatesText ++ keysText ++ variablesText ++ whereText ++
      largeNote ++
      ["The frame of the theorems, for the first proposition:",
       ""] ++

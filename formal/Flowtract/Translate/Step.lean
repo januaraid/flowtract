@@ -981,10 +981,23 @@ theorem besideTables_form {n : RawNode} {tables : List Schema.Table} {t : Google
     exact ⟨List.contains_iff_mem.1 (List.mem_filter.1 hu).2, rfl⟩
   · cases hw
 
-/-- 意味: スクリプトの前に分かっていること。`names` は、依存先の名前と、`there` の名前。`there` は、文が書いてよい、対象のほかの、前からあるテーブル。 -/
+/-- 意味: ノード `n` の文が、対象のほかのテーブルについて見るもの。書いてよいもの（`besideTables`）、宣言された依存先 `tables` の列、強制される契約の外部キーのうち、指すテーブルとその列が `tables` に在るもの、最初の文の前から在るかもしれないキー。 -/
+def aroundTables (n : RawNode) (tables : List Schema.Table) : GoogleSql.Tree.Surroundings where
+  writes := besideTables n tables
+  seen := tables.map seenColumns
+  owed := n.foreign.filterMap fun k => (tables.find? (·.table == k.to)).bind fun t =>
+    let cols := (seenColumns t).2
+    (k.refers.mapM fun c => cols.findIdx? fun x => GoogleSql.Tree.sameColumn x.1 c).map fun places =>
+      let types := cols.map fun c => (c.1, c.2.bind (·.sql?))
+      (k.columns, .refers k.to (places.map Int.ofNat) (places.map fun i => (types[i]?).bind (·.2)) (some types))
+  known := n.known.filter fun x => !(x.1 == n.name && x.2.refers.any (n.renewed.contains ·.1))
+where
+  seenColumns (t : Schema.Table) : String × List (String × Option GoogleSql.Tree.Ty) := (t.table, t.columns.map fun c => (c.name, (columnType? c).map GoogleSql.Tree.plainTy))
+
+/-- 意味: スクリプトの前に分かっていること。`names` は、依存先の名前と、文が書いてよい、前からあるテーブルの名前。`there` は、文が、対象のほかのテーブルについて見るもの。 -/
 structure Start where
   names : GoogleSql.Tree.Names
-  there : List GoogleSql.Tree.ScopeTable := []
+  there : GoogleSql.Tree.Surroundings := {}
 
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
 def tableScript (n : RawNode) (start : Start) (texts : List String) : Script :=
@@ -1019,7 +1032,7 @@ def besideNames (there : List GoogleSql.Tree.ScopeTable) (s : GoogleSql.Tree.Nam
 
 /-- 意味: ノード `n` のスクリプトの前に分かっていること。`moved` は、更新した後の内容を読むノード、`tables` は、宣言された依存先。 -/
 def startOf (n : RawNode) (moved : List String) (tables : List Schema.Table) : Start :=
-  ⟨besideNames (besideTables n tables) (startNames moved (tables.map (·.table))), besideTables n tables⟩
+  ⟨besideNames (besideTables n tables) (startNames moved (tables.map (·.table))), aroundTables n tables⟩
 
 /-- 意味: ノードが自分の書いたほかのテーブル `w` を後で読むとき、実行の間にほかの誰もそれを書かず、書いた行と値が実行するアカウントから隠されていないという、
 外部で確認する前提の文。`unseen` は、プロジェクトのほかの要素のうち、実行するもののすべては成果物から分からないものの名前。 -/
@@ -1910,7 +1923,10 @@ def contractKey? (done : List Done) (d : Done) (k : Adapter.ForeignKey) : Option
   let bare := "a foreign key to " ++ k.to ++ ", which has no primary key then"
   (GoogleSql.Tree.foreignFault? d.raw.name k.to).or ((GoogleSql.Tree.keyColumnFault? cols k.columns).or
     (if k.columns.length ≠ k.refers.length then some ("a foreign key with another number of columns than those of " ++ k.to ++ " it refers to")
-    else (done.filter (·.makes k.to)).findSome? fun e => match e.keyColumns? k.to with
+    else ((d.tables.find? (·.table == k.to)).bind fun t =>
+      let tcols := referable t
+      GoogleSql.Tree.referenceFault? k.to tcols (k.refers.map fun c => ((tcols.findIdx? fun x => GoogleSql.Tree.sameColumn x.1 c).map Int.ofNat).getD (-1)) types none).or <|
+      (done.filter (·.makes k.to)).findSome? fun e => match e.keyColumns? k.to with
       | none => if (e.primaries k.to).contains (some none) then some bare else none
       | some tcols =>
         let places := k.refers.map fun c => match tcols.findIdx? (fun x => GoogleSql.Tree.sameColumn x.1 c) with
@@ -1942,7 +1958,7 @@ def otherProject (a b : String) : Bool := match GoogleSql.Analyzer.nameParts? a,
 /-- 意味: ノードの文が、外部キーの在ると分かるテーブルから、別のプロジェクトに LIKE、COPY、CLONE でテーブルを作るために、変換を断る理由（ノード、見出し、文）。外部キーは、同じプロジェクトのテーブルしか指せない。無ければ「なし」。 -/
 def strandedKey? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => ((d.keys.flatMap GoogleSql.Tree.tookForeign) ++
-      (d.keys.flatMap GoogleSql.Tree.tookKeys).filter fun x => (done.filter (·.makes x.2)).any fun e => (e.bound x.2).any (·.any (·.1.isSome))).findSome? fun x =>
+      (d.keys.flatMap (GoogleSql.Tree.tookKeys false)).filter fun x => (done.filter (·.makes x.2)).any fun e => (e.bound x.2).any (·.any (·.1.isSome))).findSome? fun x =>
     if otherProject x.1 x.2 then
       some (d.raw.name, "CREATE TABLE LIKE, COPY or CLONE", x.1 ++ " takes over a foreign key of " ++ x.2 ++ ", which is in another project; BigQuery has no foreign key to a table of another project. Write CREATE TABLE with a query instead")
     else none
@@ -1965,16 +1981,42 @@ def keysSure (done : List Done) (t : String) : Bool :=
 /-- 意味: パイプラインのノードが作るテーブル `t` に、どの実行でも、主キーも外部キーも無いと分かること。 -/
 def keyless (done : List Done) (t : String) : Bool := keysSure done t && (done.filter (·.makes t)).all fun e => (e.bound t).all (·.isEmpty)
 
-/-- The primary key of a contract stands in the analysed statement, which has the premise about the rows itself (`GoogleSql.Tree.declaredNotes`).
+/-- 意味: ノード `d` の文から、テーブル `t` の列が見えること。宣言された依存先か、スクリプトが残すテーブルである。 -/
+def Done.sees (d : Done) (t : String) : Bool := d.tables.any (·.table == t) || d.leaves.any (·.name == t)
 
-意味: キーについての前提。ノードの名前との組。外部キーの指すテーブルについては、パイプラインのノードが、どの実行でもその主キーを残すと分かるなら無い。強制される契約の外部キーについては、行についての前提も挙げる。
-LIKE、COPY、CLONE で作ったテーブルについては、元に主キーも外部キーも無いと分かるときのほかは、引き継いだキーの前提を挙げる。 -/
+/-- That the rows satisfy a key is checked in the model after every statement that can break it (`GoogleSql.Tree.Scope.keyChecks`), also for a key that some entry of the project declares and
+that can be there before the first statement (`Adapter.RawNode.known`). What cannot be checked there is told here.
+
+意味: キーについての前提。ノードの名前との組。
+
+* 外部キーの指すテーブルに主キーが在ること。パイプラインのノードが、どの実行でもその主キーを残すと分かるなら無い
+* 行がキーを守ること。外部キーの指すテーブルがノードから見えないときと、プロジェクトの文字列に見つけなかったキーを、どれかのノードが残すとき
+* 実行の前の行を持ち越すテーブルにキーが在りうるとき、その行がだれの書いたものか（`GoogleSql.earlierText`）
+* 指すテーブルが作り直されると外部キーがなくなること（`GoogleSql.endedText`）
+* LIKE、COPY、CLONE で引き継いだキー。元に主キーも外部キーも無いと分かるときと、元のキーがどれも分かっていて、モデルの中で確かめるときは無い -/
 def keyPremises (done : List Done) : List (String × String) :=
-  done.flatMap fun d => (d.references.filterMap fun (to, places, _, cols) =>
+  done.flatMap fun d =>
+    -- the foreign keys of a contract that the scripts do not carry (`aroundTables`)
+    let hidden := d.raw.foreign.filter fun k => !d.tables.any (·.table == k.to)
+    let known (t : String) := d.raw.known.filterMap fun x => if x.1 = t then some x.2 else none
+    -- the keys that the statements of some node really leave, also those not found in the texts
+    let left (t : String) := done.flatMap fun e => e.keys.flatMap (GoogleSql.Tree.keysOf e.raw.known true t [] [])
+    let found (t : String) := (left t).all (known t).contains
+    let there := (if d.source.isUpdate then [d.raw.name] else []) ++ d.raw.beside.filter fun t => d.tables.any (·.table == t)
+    let blind := ((d.keys.flatMap fun ks => (ks.map (·.1)).eraseDups.filter fun t => (GoogleSql.Tree.keysOf d.raw.known true t [] [] ks).any fun k => k.refers.any (!d.sees ·.1)) ++
+      there.filter fun t => !found t || (known t).any fun k => k.refers.any (!d.sees ·.1)).eraseDups
+    let ended := ((d.keys.flatMap fun ks => (ks.map (·.1)).eraseDups.flatMap fun t =>
+        let now := GoogleSql.Tree.keysOf d.raw.known true t [] [] ks
+        ((GoogleSql.Tree.keysOf d.raw.known false t [] [] ks).filter (!now.contains ·)).filterMap fun k => k.refers.map (t, ·.1)) ++
+      if d.source.isUpdate then d.raw.renewed.map (d.raw.name, ·) else []).eraseDups
+    (d.references.filterMap fun (to, places, _, cols) =>
     if keyKept done to then none else some (d.raw.name, GoogleSql.foreignText ("that a statement of " ++ d.raw.name ++ " declares") to (((cols.bind fun cs => GoogleSql.Tree.columnsAt? cs places).getD []).map (·.1)))) ++
-    (if d.raw.foreign.isEmpty || !d.raw.keys.isEmpty then [] else [(d.raw.name, "On " ++ d.raw.name ++ ": " ++ GoogleSql.keysText)]) ++
-    ((d.raw.foreign.filter fun k => !keyKept done k.to).map fun k => (d.raw.name, GoogleSql.foreignText ("(" ++ ", ".intercalate k.columns ++ ")") k.to k.refers)) ++
-    (((d.keys.flatMap GoogleSql.Tree.tookKeys).eraseDups.filter fun x => !keyless done x.2).map fun x =>
+    ((((if !hidden.isEmpty || d.references.any (fun r => !d.sees r.1) then [d.raw.name] else []) ++ blind).eraseDups.map fun t => "On " ++ t ++ ": " ++ GoogleSql.keysText).filterMap fun x =>
+      if d.notes.contains x then none else some (d.raw.name, x)) ++
+    ((there.filter fun t => !(known t).isEmpty || !(left t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t)) ++
+    (ended.map fun x => (d.raw.name, GoogleSql.endedText x.1 x.2)) ++
+    ((hidden.filter fun k => !keyKept done k.to).map fun k => (d.raw.name, GoogleSql.foreignText ("(" ++ ", ".intercalate k.columns ++ ")") k.to k.refers)) ++
+    (((d.keys.flatMap (GoogleSql.Tree.tookKeys true)).eraseDups.filter fun x => !keyless done x.2 && !(keysSure done x.2 && found x.2)).map fun x =>
       (d.raw.name, GoogleSql.tookText x.1 x.2 (otherProject x.1 x.2) (if keysSure done x.2 then [] else (d.keys.flatMap GoogleSql.Tree.movedTaken).filterMap fun m => if m.1 = x.1 then some m.2.1 else none).eraseDups))
 
 /-- 題名: 渡せるノードの並びでは、外部キーの指すテーブルの列は分かっていて、キーの列と数も型も同じであり、それを作るほかのノードのどれについても、その列の主キーが無いとは分かっていない
@@ -2997,6 +3039,9 @@ def Delivered.treeDecls (d : Delivered) (cs : List ContractDecl) : GoogleSql.Tre
 
 /-- 意味: 渡された変換の、読み取りの名前。 -/
 def Delivered.readers (d : Delivered) : GoogleSql.Tree.Readers := (readers? d.steady (d.inputs.map (·.table)) d.trees d.target).getD []
+
+/-- 意味: 行が宣言されたキーを守ることを、文の後で確かめる（`GoogleSql.Tree.isKeyed`）パイプラインのノードの名前。 -/
+def Delivered.keyed (d : Delivered) : List String := (d.trees.filter fun x => (x.2.every x.1).any (GoogleSql.Tree.isKeyed ·.name)).map (·.1)
 
 /-- 意味: 証明目標に置くノード。`rs` の名前で書き直したパイプラインと、その変換 `L` から作る。ビューの写しは、もとのビューの記録を持つ。 -/
 def Delivered.goalNodes (d : Delivered) (rs : GoogleSql.Tree.Readers) (L : List GoogleSql.Tree.Converted) : List CoreNode :=

@@ -716,6 +716,9 @@ theorem run_proof : Shop.Goals.normalExecution := by
 結合の結果に届く行は `Rel.join_reach`、`LEFT JOIN` のどの行にも相手があることは `Rel.left_join_paired` が述べる。
 実行計画を書き出した骨組みは、`instruct` が作る説明の文章にある。証明の例は `testdata/shop/dataform/flowtract/Shop/Proofs.lean` と、形式パッケージの `Flowtract/Examples/TwoTables.lean` である。
 
+- **パイプラインが主キーか外部キーを宣言するとき。** 正常実行は、書く行がキーを守ることも含む（`docs/translate-guide.md` の、キーの宣言の項）。モデルには、名前が `#keyed` で終わるノードとその前のノードの 2 つが、確認ごとに並ぶ。
+  主キーは `Closure.Steps.primaryKey <テーブル> <列の数> <キーの列の位置>`、外部キーは `Closure.Steps.foreignKey <テーブル> <参照先> <列の数> <列> <参照先の列>` が、この 2 つを 1 度に進める。示すのは、行がキーを守ること（`KeyHolds`、`RefHolds`）である。
+  `GROUP BY` の列が重ならないことは `Rel.agg_nodup` が述べる。エラーの有無を問わず、結果の行のキーが入力の行のものであることは `Rel.agg_source`。契約の NOT NULL の検査は `Rel.checked_risks` と `Rel.checked_rows` で通す。入力から行をそのまま写す SQL では、入力についての前提（重複と NULL が無い）が要る。増分更新では、実行の前から残る行についての前提も要る。キーを使わないなら、宣言を外せば義務は無くなる。例は `testdata/shop/keys/` にある（Dataform の文と、dbt の契約。キーを破る SQL と、その反例も）。
 - **モジュールに `program` があるとき**（場合のある証明）。目標は、すべての場合 `p` についての命題で、`program.at p` がその場合のモデルである。
   `intro p` のあと、増分更新のテーブルごとに `p "<テーブル>"` で場合を分けると、それぞれが、場合の無いモデルについての目標になる。テーブル 1 つの作成、更新、全件更新を別々の定理にするには、`Program.postGoal_parts`・`Program.runGoal_parts`（`Flowtract.Verify.CaseParts`）を使う。
   増分更新のテーブルの結果は、モデルの中では `<テーブル>@after` という名前を持つ。もとの名前は、実行の前の内容を指す。
@@ -814,6 +817,8 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
 呼び出しの引数の値と、行の列を渡したテーブルは、Lean の定義がその原因から計算して示す（正しさは定理 `callOf_fact` と `sourceOf_fact`）。
 ただし、**形式モデルの上に在る原因の 1 つ**であり、唯一の原因とは述べない。書かなければ、確認されるのはエラーの種類だけで、報告は、箇所は確認されていないと述べる。
 **書けるときは、原因を書く。** 事後条件の命題の反例のデータには、原因を書かない。
+
+**宣言されたキーを破る反例。** 原因は、いつも `some ⟨"<テーブル>@<番号>#keyed", ⟨[0], some 1, [2], [some (.bool false)], .argument⟩⟩` の形である（ノードの名前はモデルから引く。`.written` で書ける）。キーを破る入力を、入力のテーブルに書く。
 
 **どの評価で起こるか（`reference`）。** BigQuery の文書は、式を評価する順序を約束していない。そのため形式モデルは、WHERE が落とす行の上で SELECT の式が先に計算される、といった実行も許す。
 反例は、次の 2 つを分けて述べる。
@@ -948,6 +953,7 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
   呼び出した関数（`function`。`callText` は、呼び出しを列名で書いたもの。例: `+(orders.amount_cents, 1)`）、引数とその値（`operands`: `[{"text": <式>, "value": <型と値>}, …]`。値が 1 つに決まらなければ `null`）、行、エラーの種類を持つ。`text` は、原因の 1 つであって唯一の原因ではないことを述べる。
   列は、いつも、値を読んだテーブルの列として `orders.order_id` のように書く。SQL の中での名前ではない。SQL はその場所で、この値を別の名前で呼んでいるかもしれず、同じ名前で別の値を呼んでいるかもしれない
   （FROM の副問い合わせ、ビュー、WITH、SELECT の並び、パイプ演算子は、列に別の名前を付けられる）。`orders.amount_cents (column 8)` のような添え書きは、自己結合などで同じ列が行に 2 つ以上あるときの、その列の位置（先頭が 0）である。テーブルの名前は、モデルのほかのテーブルと見分けられる、終わりの部分だけを書く。名前は表示であり、カーネルが確認した内容には入らない（`namesText`）。
+  `#keyed` で終わるノードが原因なら、`error` は `declaredKeyBroken` で、`text` は、宣言されたキーを行が破ることを述べる。文は失敗しない。
   データが原因を述べていなければ `cause` は `null` で、`causeText` が、箇所は確認されていないと述べる。確認されなかった候補の `cause` は、`confirmedByKernel` が `false` である（作成者が述べただけ）。
 - **どの評価で起こるか**（`evaluation`）。`reference` が `asWritten` なら、SQL を書かれたとおりに（解析器の答えの問い合わせの順序で）評価した実行で起こる。HAVING、QUALIFY、LIMIT が除くグループや行の上の、SELECT の並びの失敗と、どこからも読まれない列や、効かない `ORDER BY` の式の失敗も含み、それらと、`TO_JSON_STRING` の `-0.0` の書き方に頼る反例では、BigQuery で起こるとは限らない（5.1 節）。`earlyEvaluation` なら、早い評価が許されることに依り、BigQuery で起こるとは限らない。
 - **どの場合の実行か**（`content.case`）。`tablesThatKeepTheirContent` に、増分更新のテーブルごとに、実行の前に在るか（`beforeTheRun`: `present` か `absent`）と、全件更新か（`fullRefresh`）が並ぶ。増分更新のテーブルが無ければ `null`。
@@ -1028,15 +1034,31 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 **2. 更新の文を、行についての文に変える。** MERGE は、モデルでは 3 つのテーブル（`<テーブル>@after#old`、`<テーブル>@after#acts`、`<テーブル>@after`）になる。1 つずつは扱わず、次の補題で一度に進む。
 行の番号や副問い合わせは、残る証明に現れない。
 
+MERGE では、上から順に見て、最初に合うものを使う。
+
 | 更新の文 | 補題 | 後の内容 |
 |---|---|---|
-| キーで更新・追加する MERGE | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
 | 1 つの列のキーで更新・追加する MERGE（`unique_key` が文字列 1 つの dbt のモデルを含む）で、前からの行のキーについて何も仮定しないとき | `Merge.unique_key`。dbt の ON は NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）だが、ソースのキーが NULL でなければ、結果は変わらない | `Merge.Upserted`: どの行も、前からの行かソースの行。ソースの行はすべて在る。ソースにキーが無い前からの行は残る。前からの行でキーが重複しないなら、後でも重複しない |
 | 同じ MERGE で、更新が一部の列だけを書くとき（dbt の `merge_update_columns`、`merge_exclude_columns`） | `Merge.unique_key_columns`。`upd a b` が、前からの行 `a` に、ソースの行 `b` から一部の列を書いた行 | `Merge.Patched`: テーブルの行の、ちょうどすべて。`Patched.mem`（どの行も、残った行、更新した行、追加した行のどれか）と `Patched.keyed`（前からの行でキーが重複しないなら、後でも重複しない。UPDATE がキーを変えず、INSERT がソースのキーを書くことも要る） |
-| INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
-| ほかの MERGE | `Merge.steps` と、`Merge.Rules` の `insertOnly_rows`・`updateOnly_rows` | 補題の結論のとおり |
+| ほかの、式が失敗しない MERGE（複数の列のキーなど） | `Merge.steps` と、`Merge.Rules` の補題（`insertOnly_rows`、`updateOnly_rows` など） | 補題の結論のとおり |
+| 同じく、更新と追加の MERGE で、前からの行のキーも NULL でなく重複しないと前提で述べるとき | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
+| 列を読まない、失敗しうる式を含む MERGE（`DATE_SUB(CURRENT_DATE(), …)` を使う `updatePartitionFilter` や `incremental_predicates`） | `Merge.steps_fixed` | `Merge.steps` と同じ |
+| INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
+
+**列による形の違い。** 上の補題には、テーブルの列に応じた形がある。「制約」は、書く行について計画が検査する NOT NULL、長さ、精度である（dbt の強制する契約など）。
+
+| 補題 | 制約なし | 制約あり | FLOAT64 か配列の列 | 制約と、FLOAT64 か配列の列 |
+|---|---|---|---|---|
+| 1 つの列のキー | `Merge.unique_key` | `Merge.unique_key_checked` | `Merge.unique_key_stored`（配列なし）、`Merge.unique_key_arrays` | `Merge.unique_key_checked_arrays` |
+| 一部の列だけの更新 | `Merge.unique_key_columns` | `Merge.steps_checked` | `Merge.unique_key_columns_stored`（配列なし）、`Merge.unique_key_columns_arrays` | `Merge.steps_checked_stored` |
+| `Merge.replace`、`Merge.steps` など、式が失敗しない MERGE | 上の表のとおり | `Merge.steps_checked` | `Merge.steps_stored` | `Merge.steps_checked_stored` |
+| 列を読まない、失敗しうる式 | `Merge.steps_fixed` | `Merge.steps_fixed_checked` | `Merge.steps_fixed_stored` | `Merge.steps_fixed_checked_stored` |
+
+「制約あり」の形では、加えて、書く行がどれも制約に反しないことを示す。空のテーブルを作ってから検査した行を入れる作成は、`Closure.Steps.checked`（右の 2 列なら `Closure.StoredSteps.checked`）で 1 度に進む。
+検査のある INSERT と、条件の下にあるノードは、`Rel.checked_risks` と `Rel.checked_rows` で 1 つずつ進める。
+宣言されたキーの確認（`#keyed`）は、MERGE の後に来る。MERGE の補題の `next` の中で、`Closure.Steps.primaryKey` か `Closure.Steps.foreignKey` を使う（この章の初めの、キーを宣言するときの項）。
 
 ON FALSE の MERGE になるのは、パーティションを入れ替える `insert_overwrite` と、`unique_key` の無い dbt の増分更新（行を足すだけで、DELETE は無い）である。
 `insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。変数に一覧を入れる文は、Dataform なら `Rel.setTo_rows`、STRUCT から取り出す dbt なら `Rel.setToField_rows` で進む（`Flowtract.GoogleSql.Core.Merge.Variable`）。`copy_partitions` では、分割の値が NULL か 1000 年より前の行が無いことを確かめる ASSERT が、その前に加わる。この ASSERT は、条件の値のノードと、それを確かめるノードの 2 つになる。条件のノードは `Rel.askedNone_risks` と、中間テーブルにそのような行が無いことを使う `Rel.askedNone_rows`（値が TRUE になる）で、確かめるノードは `Rel.holds_risks` で進む（`Flowtract.GoogleSql.Core.Merge.Asserts`）。
@@ -1047,7 +1069,7 @@ BigQuery は NULL の要素を持つ配列を書き込めないので、一覧�
 FLOAT64 の列があるときは、上の `Merge.unique_key` の代わりに `Merge.unique_key_stored`、`Merge.append_step` の代わりに `Merge.append_stored`、ふつうのテーブルには `Closure.StoredSteps.floats` を使う。ほかの列の値が変わらないことは `Row.kept_get` で分かる。`Row.kept` の行が、テーブルに在りうる行（`Row.Stored`）であることは、`Row.Stored.of_write` と `Row.write_kept` で分かる。
 配列の列があるとき（配列か FLOAT64 を中に持つ STRUCT の列も同じ）は、`Merge.unique_key_arrays` と `Merge.append_arrays` を使う。NULL の要素を持つ配列は保存できないので、書く行が保存できることを、加えて示す。NULL の配列は、空の配列になる。書く行が保存できるかは、配列などの列だけで決まる（ほかの列は `Row.write_cons_iff` で飛ばせる）。更新が一部の列だけを書く MERGE には、同じように `Merge.unique_key_columns_stored`（FLOAT64）と `Merge.unique_key_columns_arrays`（配列）を使う。どの補題にも、生成される形の計画での例が、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeStored.lean` にある。
 残りの文がこれらの型の列に書かないなら、`Closure.Steps.stored` で `Closure.Steps` に変えれば、上の補題をそのまま使える（変数だけに配列が入る `insert_overwrite` など）。
-`Merge.steps` と `Merge.steps_fixed` の代わりは `Merge.steps_stored` と `Merge.steps_fixed_stored` で、書く行は `Merge.Rules.storing` が述べる。MERGE のほかの補題には、この形のものが無いので、`Merge.steps_stored` を使う。
+`Merge.steps_stored` などで書く行は、`Merge.Rules.storing` が述べる。
 
 これらの補題は、句や ON の条件に、失敗しうる式がある MERGE（`Shape.calm` が偽）には使えない。その式が列を読まないなら、`Merge.steps_fixed` を使う。Dataform の `updatePartitionFilter: "d >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)"` や、
 dbt の `incremental_predicates` がこの形である。失敗しうる式については、列を読まないもの（`x.fixed` の 1 つずつ）が失敗しないことを示せばよい。キーの比較など、MERGE の計算のほかの部分が失敗しないことは、行の型から分かる。実行の時点についての前提は、目標の仮定にある。

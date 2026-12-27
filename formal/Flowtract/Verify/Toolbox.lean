@@ -15,6 +15,7 @@ import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Asserts
 import Flowtract.GoogleSql.Core.Merge.Checked
 import Flowtract.GoogleSql.Core.Merge.CheckedStored
+import Flowtract.GoogleSql.Core.Merge.Keys
 import Flowtract.GoogleSql.Core.Merge.Loop
 import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Core.Merge.Snapshot

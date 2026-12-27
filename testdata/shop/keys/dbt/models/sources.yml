@@ -1,0 +1,16 @@
+version: 2
+
+sources:
+  - name: raw
+    database: flowtract-fixture
+    schema: raw
+    description: "External input of the fictional shop. Every order has a customer."
+    tables:
+      - name: orders
+        columns:
+          - name: order_id
+            data_type: int64
+          - name: customer_id
+            data_type: int64
+          - name: amount_cents
+            data_type: int64

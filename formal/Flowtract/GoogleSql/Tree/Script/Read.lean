@@ -206,7 +206,7 @@ abbrev Taken := String × (Bool × Option String) × List Need
 
 /-- 意味: テーブルの主キーと外部キーについて、文から分かること。
 
-* `fresh` — 文が、テーブルを新しく作った。キーはまだ無い
+* `fresh` — 文が、テーブルを新しく作ったか、消した。キーは無い
 * `unsure` — 前から在ったかもしれないので、キーがあるかは分からない
 * `took` — 文が、テーブル `source` を元に LIKE、COPY、CLONE で作った。主キーも外部キーも、元のものを引き継ぐ
 * `key` — 主キー（名前が「なし」）か、その名前の外部キーが、`columns` に在るか、無いか（`columns` が「なし」）。名前の無い外部キーでは、名前は空の文字列
@@ -290,11 +290,11 @@ def keyedBy (t : String) (seen : List (Option String)) : List (String × KeyFact
 def absentKeys (t : String) (ks : List (String × KeyFact)) : List (Option String) :=
   (ks.filterMap fun | (n, .key k none) => if n = t then some k else none | _ => none).filter fun k => hasKey? t k ks = some false
 
-/-- 意味: LIKE、COPY、CLONE で作ったテーブルと、その元のうち、元にキーが一つも無いとは、スクリプトの文から分からないもの。 -/
-def tookKeys : List (String × KeyFact) → List (String × String)
+/-- 意味: LIKE、COPY、CLONE で作ったテーブルと、その元のうち、元にキーが一つも無いとは、スクリプトの文から分からないもの。`sure` が真なら、元のキーがすべて分かるものも除く。行がそのキーを守ることは、モデルの中で確かめる（`Scope.keyChecks`）。 -/
+def tookKeys (sure : Bool) : List (String × KeyFact) → List (String × String)
   | [] => []
-  | (n, .took s) :: l => (if knowsTaken s l && (keyedBy s [] l).isEmpty then [] else [(n, (tookFrom? true s l).getD s)]) ++ tookKeys l
-  | _ :: l => tookKeys l
+  | (n, .took s) :: l => (if knowsTaken s l && (sure || (keyedBy s [] l).isEmpty) then [] else [(n, (tookFrom? true s l).getD s)]) ++ tookKeys sure l
+  | _ :: l => tookKeys sure l
 
 /-- 意味: LIKE、COPY、CLONE で作ったテーブルと、その元のうち、文を送る時に、元に外部キーが在ると、スクリプトの文から分かるもの。元を後で消しても、含む。 -/
 def tookForeign : List (String × KeyFact) → List (String × String)
@@ -326,6 +326,36 @@ def keyColumnFault? (cols : List (String × Option Core.SqlType)) (cs : List Str
 /-- 意味: 番号が `places` の列の、名前と型。番号の列が無ければ「なし」。 -/
 def columnsAt? (cols : List (String × Option Core.SqlType)) (places : List Int) : Option (List (String × Option Core.SqlType)) :=
   places.mapM fun i => if i < 0 then none else cols[i.toNat]?
+
+/-- BigQuery was seen (2026-12-26) to remove the foreign keys to a table that is replaced or dropped, or loses its primary key (`GoogleSql.endedText`).
+
+意味: テーブルについてのこの事実の後に、そのテーブルを指す外部キーがどれもなくなっていること。テーブルが作り直されたか、主キーが消された。 -/
+def KeyFact.ends : KeyFact → Bool
+  | .fresh | .took _ | .key none none => true
+  | _ => false
+
+/-- **The keys that a table can have, and that its rows are asked to satisfy.** They come from the statements and, for a table that is there before the first statement, from what any
+entry of the project declares on it.
+
+意味: 事実の並びの時点で、テーブル `t` に在るかもしれないキー。`known` は、最初の文の前から在るかもしれないキーと、そのテーブル。`gone` は、後の文が消したキーの名前、`over` は、後に作り直されたか主キーを失ったテーブルで、それを指す外部キーは挙げない。
+`ends` が偽なら、それも挙げる。LIKE、COPY、CLONE で作ったテーブルでは、元のもの。指すテーブルの列が分からない外部キーは、挙げない。 -/
+def keysOf (known : List (String × TableKey)) (ends : Bool) (t : String) (gone : List (Option String)) (over : List String) : List (String × KeyFact) → List TableKey
+  | [] => known.filterMap fun x => if x.1 = t && !gone.contains x.2.name && !x.2.refers.any (over.contains ·.1) then some x.2 else none
+  | (n, f) :: l =>
+    let over' := if ends && f.ends then n :: over else over
+    if n ≠ t then keysOf known ends t gone over' l else match f with
+    | .fresh => []
+    | .took s => keysOf known ends s gone over' l
+    | .key k none => keysOf known ends t (k :: gone) over' l
+    | .key none (some cs) => (if gone.contains none then [] else [⟨none, cs, none⟩]) ++ keysOf known ends t gone over' l
+    | .refers to places _ cols => (match l, cols.bind (columnsAt? · places) with
+      | (m, .key (some k) (some cs)) :: _, some ps => if m = t && !gone.contains (some k) && !over.contains to then [⟨some k, cs, some (to, ps.map (·.1))⟩] else []
+      | _, _ => []) ++ keysOf known ends t gone over' l
+    | .unsure | .key (some _) (some _) | .touched .. => keysOf known ends t gone over' l
+
+/-- 意味: `n` の列 `c` を、文が宣言した、まだ在る外部キーが指すこと。 -/
+def referredTo (n c : String) (ks : List (String × KeyFact)) : Bool :=
+  ((ks.map (·.1)).eraseDups.flatMap fun t => keysOf [] true t [] [] ks).any fun k => k.refers.any fun r => r.1 = n && r.2.any (sameColumn c)
 
 /-- BigQuery refuses a key to the table itself and one to a table of another project (documentation, and observed 2026-12-26 for the first, also with CREATE OR REPLACE).
 
@@ -382,6 +412,7 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前
 * `answered` — ここまでのすべてのジョブで、契約の述べる効果で置き換えた処理の、契約を引いたときの名前
 * `keys` — テーブルの主キーと外部キーについて分かっていること。新しいものが先（`KeyFact`）
+* `seen`、`owed`、`known` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキー（`Surroundings`）
 * `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの、文に書かれた名前と、その文（`Scope.visitsOf`） -/
 structure Scope where
   target : String
@@ -407,6 +438,9 @@ structure Scope where
   answered : List String := []
   templates : List ScopeTemplate := []
   keys : List (String × KeyFact) := []
+  seen : List (String × List (String × Option Ty)) := []
+  owed : List (List String × KeyFact) := []
+  known : List (String × TableKey) := []
   visits : List (String × Command) := []
 
 /-- 意味: いま使える、本体を読む関数の名前。 -/
@@ -507,10 +541,24 @@ def ScopeTable.thereNotes (t : ScopeTable) : List String :=
       else "; the columns and the fields and elements inside them have exactly these limits: " ++ ", ".intercalate t.limitTexts ++ ".")) ::
     roundingNotes t.name ((t.cols.map (·.1)).zip t.limits)
 
-/-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。`others` は、文が書いてよい、対象のほかの、
-前からあるテーブル。それが宣言のとおりに在ることは、外で確かめる。 -/
-def Scope.start (target : String) (existing : Option ScopeTable) (others : List ScopeTable := []) : Scope :=
-  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList ++ others, notes := others.flatMap (·.thereNotes) }
+/-- **What the statements of a node see of the tables around it.**
+
+意味: 最初の文の前に分かっている、対象のほかのテーブル。
+
+* `writes` — 文が書いてよい、前からあるテーブル
+* `seen` — 宣言された依存先のテーブルと、その列の名前と型。値の意味を持たない型なら、型は「なし」
+* `owed` — ツールが対象を作る文に、設定から書く外部キー。キーの列と、指す先（`KeyFact.refers`）
+* `known` — 最初の文の前から在るかもしれないキーと、そのテーブル。プロジェクトのどれかの文か契約が宣言するもの -/
+structure Surroundings where
+  writes : List ScopeTable := []
+  seen : List (String × List (String × Option Ty)) := []
+  owed : List (List String × KeyFact) := []
+  known : List (String × TableKey) := []
+
+/-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。`others` は、対象のほかのテーブルについて分かっていること。そのうち、文が
+書いてよいものが宣言のとおりに在ることは、外で確かめる。 -/
+def Scope.start (target : String) (existing : Option ScopeTable) (others : Surroundings := {}) : Scope :=
+  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList ++ others.writes, notes := others.writes.flatMap (·.thereNotes), seen := others.seen, owed := others.owed, known := others.known }
 
 def Scope.table? (s : Scope) (n : String) : Option ScopeTable := s.tables.find? (·.name == n)
 
@@ -2651,20 +2699,19 @@ def limitsNote (place : Option String) (name : String) (actions : List RawAction
 def Scope.idleNote (s : Scope) (place : Option String) (name : String) (actions : List RawAction) : String :=
   if (s.table? name).isNone then absentNote (alterText place actions) name else limitsNote place name actions
 
-/-- **A declared key proves nothing.** BigQuery does not enforce it and may rely on it when it plans a query, so the data have to satisfy it.
+/-- **A declared key proves nothing.** BigQuery does not enforce it and may rely on it when it plans a query, so the data have to satisfy it. That the rows satisfy it is
+checked in the model (`Scope.keyChecks`).
 
-意味: 主キーか外部キーの宣言を加える文についての、もう 1 つの前提の文。加えなければ、無い。 -/
+意味: 外部キーの宣言を IF NOT EXISTS で加える文についての、前から在るキーについての前提の文。ほかの操作には、無い。 -/
 def constraintNotes (name : String) (actions : List RawAction) : List String :=
-  (if actions.any (fun | .addKey .. => true | _ => false) then ["On " ++ name ++ ": " ++ keysText] else []) ++
-    actions.filterMap fun
+  actions.filterMap fun
       | .addKey (some true) (.foreign (some n) ..) _ => some ("ADD CONSTRAINT IF NOT EXISTS on " ++ name ++ " leaves a key with the name " ++ n ++ " that is there already as it is, also where its columns or the table it refers to are others than those written now. Confirm outside that such an older key, if there is one, is the one written.")
       | _ => none
 
-/-- 意味: CREATE TABLE の文が主キーを宣言するとき、ALTER TABLE と同じ前提の文（`constraintNotes`）。 -/
-def declaredNotes (c : RawTable) : List String :=
-  match c.1.2.2.2.1 with
-  | none => []
-  | some (p, o, u, n, cs) => constraintNotes (pathName c.1.1.2.1) [.addKey none (.primary p o u n cs) none]
+/-- 意味: CREATE TABLE の文が主キーを宣言し、`ks`（文の後にキーについて分かっていること）からは、その主キーが在るかどうかが分からないとき、行が主キーを守ることを外で確かめる前提の文。分かれば、
+モデルの中で確かめる（`Scope.keyChecks`）ので、無い。 -/
+def declaredNotes (ks : List (String × KeyFact)) (c : RawTable) : List String :=
+  if c.1.2.2.2.1.isSome && (primaryOf? (pathName c.1.1.2.1) ks).isNone then ["On " ++ pathName c.1.1.2.1 ++ ": " ++ keysText] else []
 
 /-- The documentation: setting a value to NULL clears the value of that option.
 
@@ -2721,8 +2768,8 @@ def keptKeys (name : String) (ks : List (String × KeyFact)) (a : RawAction) : V
   match a.moved? with
   | none => .ok ks
   | some n =>
-    if (keyedBy name [] ks).any fun k => k.2.any (sameColumn n) then
-      notCovered "ALTER TABLE" ("drops, renames or converts the column " ++ n ++ " of a key of " ++ name) "a column of no key, or DROP PRIMARY KEY or DROP CONSTRAINT before"
+    if ((keyedBy name [] ks).any fun k => k.2.any (sameColumn n)) || referredTo name n ks then
+      notCovered "ALTER TABLE" ("drops, renames or converts the column " ++ n ++ " of a key of " ++ name ++ ", or one that a foreign key refers to") "a column of no key, or DROP PRIMARY KEY or DROP CONSTRAINT before"
     else .ok (if knowsKeys name ks then ks else (name, .touched n (absentKeys name ks)) :: ks)
 
 /-- 意味: スクリプト `scopes` のどれかが、前の実行のキーが残っているかもしれないときに変えた列（テーブルと列）で、どれかのスクリプトが残すキーの列であるもの。次の実行では、そのキーが在るので、文が失敗する。 -/
@@ -2826,7 +2873,7 @@ def Scope.rekeyed (s : Scope) (view gone : Bool) (name : String) (actions : List
   | none => outside
   | some t =>
     if (Analyzer.nameParts? name).isNone then outside
-    else actions.foldlM (keyStep name (typed t) fun n => (s.table? n).map typed) s.keys
+    else actions.foldlM (keyStep name (typed t) fun n => ((s.table? n).map typed).or (s.seen.lookup n |>.map fun cs => cs.map fun c => (c.1, c.2.bind (·.sql?)))) s.keys
 where
   typed (t : ScopeTable) : List (String × Option Core.SqlType) := t.cols.map fun c => (c.1, c.2.sql?)
   outside : V (List (String × KeyFact)) := notCovered "ALTER TABLE" ("a key of " ++ name) "a key of the table of the node, or of a table project.dataset.table that its statements write"
@@ -2843,13 +2890,13 @@ def RawTable.source? (c : RawTable) : Option String :=
   | some _ => none
   | none => likeWritten c.1.2.2.2.2.2.1
 
-/-- 意味: CREATE TABLE の文 `c` の後で、キーについて分かっていること。新しく作ったテーブルには、文に書かれた主キーのほかに、キーが無い。LIKE、COPY、CLONE が作ったものは、元のキーを引き継ぐ。前から在ったかもしれないものでは、分からない。 -/
+/-- 意味: CREATE TABLE の文 `c` の後で、キーについて分かっていること。新しく作ったテーブルには、文に書かれた主キーと、対象なら、ツールが設定から書く外部キー（`Surroundings.owed`）のほかに、キーが無い。LIKE、COPY、CLONE が作ったものは、元のキーを引き継ぐ。前から在ったかもしれないものでは、分からない。 -/
 def Scope.madeKeys (s : Scope) (c : RawTable) : List (String × KeyFact) :=
   let name := pathName c.1.1.2.1
   let keep := c.1.1.2.2.2 == "CREATE_IF_NOT_EXISTS"
   if keep && (s.table? name).isSome then s.keys
   else if keep && !s.lacks name then (name, .unsure) :: s.keys
-  else (c.1.2.2.2.1.toList.map fun p => (name, .key none (some p.2.2.2.2))) ++
+  else (if name = s.target then s.owed.flatMap fun k => [(name, k.2), (name, .key (some "") (some k.1))] else []) ++ (c.1.2.2.2.1.toList.map fun p => (name, .key none (some p.2.2.2.2))) ++
     (name, if c.2.1.1.isNone && c.2.1.2.isNone && (c.1.2.2.2.2.2.1.bind (·.1)).isNone then .fresh else (c.source?.map KeyFact.took).getD .unsure) :: s.keys
 
 /-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
@@ -3081,7 +3128,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
   | .create c => (s.createOf c).map fun x => (x.1, { x.2 with
-      notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++ declaredNotes c ++ x.1.flatMap s.unlikeNotes
+      notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++ declaredNotes (s.madeKeys c) c ++ x.1.flatMap s.unlikeNotes
       keys := s.madeKeys c })
   | .function f => s.functionOf f
   | .drop object quiet path _ =>
@@ -3092,7 +3139,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
     else
       -- a table of this name that ended with an earlier job is not there any more
       let before : List Command := if s.ended.contains name then [.drop name true] else []
-      .ok (before ++ [.drop name (quiet.getD false)], { s.without name with ended := s.ended.filter (· != name) })
+      .ok (before ++ [.drop name (quiet.getD false)], { s.without name with ended := s.ended.filter (· != name), keys := (name, .fresh) :: s.keys })
   | .assert e d =>
     let n := if d = some guessNote then guessColumn else holdsColumn
     let c : Col := ⟨0, "$query", n, e.type⟩
@@ -3644,6 +3691,84 @@ def RawStmt.checks (before : Scope) (r : RawStmt) : V (List Command) := do
   let css ← mapV (fun x => checkDefault x.1 x.2.1 x.2.2.1 x.2.2.2) (← r.defaults before)
   .ok css.flatten
 
+/-- 意味: 「行を持つ問い合わせ `q` が無い」ことを、Flowtract が確かめる ASSERT。`q` は、宣言されたキーを破る行。 -/
+def noneBreaks (q : Scan) : Command :=
+  let c := Build.new 0 keyColumn Build.boolT
+  .assert ⟨[(keyColumn, c)], .project ⟨[c], false, []⟩ [(c, .call (Build.fn "GoogleSQL:$not") Build.boolT [.subquery Build.boolT "EXISTS" [] none q])] (.singleRow ⟨[], false, []⟩), false⟩
+
+/-- 意味: 列が `cols` のテーブルの列のうち、値の意味を持つものの、番号と、番号に `b` を足した識別子の列。 -/
+def columnsFrom (b : Nat) (cols : List (String × Option Ty)) : List (Nat × Col) :=
+  cols.zipIdx.filterMap fun k => (k.1.2.filter (·.sql?.isSome)).map fun t => (k.2, Build.new (b + k.2) k.1.1 t)
+
+/-- 意味: 列が `cols` のテーブル `t` の、`ks` 番目の列が、主キーでないことを示す行。 -/
+def keyBreaks (t : String) (cols : List (String × Option Ty)) (ks : List Nat) : Scan :=
+  let xs := columnsFrom 1 cols; let ys := columnsFrom (1 + cols.length) cols
+  let cs := xs.map (·.2); let ds := ys.map (·.2)
+  let kc := ks.filterMap (xs.lookup ·); let kd := ks.filterMap (ys.lookup ·)
+  .filter ⟨cs, false, []⟩ (.table ⟨cs, false, []⟩ t "" (xs.map (·.1)))
+    (.call (Build.fn "GoogleSQL:$or") Build.boolT (kc.map (fun c => .call (Build.fn "GoogleSQL:$is_null") Build.boolT [Build.at_ c]) ++
+      [.subquery Build.boolT "EXISTS" (kc.map (·, false)) none
+        (.limit ⟨ds, false, []⟩ (.filter ⟨ds, false, []⟩ (.table ⟨ds, false, []⟩ t "" (ys.map (·.1))) (sameKeys kd kc))
+          (some (Build.num 1)) (some (Build.num 1)))]))
+where sameKeys (ds cs : List Col) : Expr :=
+  match (ds.zip cs).map fun x => Expr.call (Build.fn "GoogleSQL:$equal") Build.boolT [Build.at_ x.1, Build.out x.2] with
+  | [e] => e
+  | es => .call (Build.fn "GoogleSQL:$and") Build.boolT es
+
+/-- 意味: 列が `cols` のテーブル `t` の行のうち、`ks` 番目の列がどれも NULL でなく、その値の組が、列が `pcols` のテーブル `p` のどの行の `ps` 番目の列にも無いもの。 -/
+def refBreaks (t : String) (cols : List (String × Option Ty)) (ks : List Nat) (p : String) (pcols : List (String × Option Ty)) (ps : List Nat) : Scan :=
+  let xs := columnsFrom 1 cols; let ys := columnsFrom (1 + cols.length) pcols
+  let cs := xs.map (·.2); let ds := ys.map (·.2); let kc := ks.filterMap (xs.lookup ·)
+  .filter ⟨cs, false, []⟩ (.table ⟨cs, false, []⟩ t "" (xs.map (·.1)))
+    (.call (Build.fn "GoogleSQL:$and") Build.boolT (kc.map (fun c => .call (Build.fn "GoogleSQL:$not") Build.boolT [.call (Build.fn "GoogleSQL:$is_null") Build.boolT [Build.at_ c]]) ++
+      [.call (Build.fn "GoogleSQL:$not") Build.boolT [.subquery Build.boolT "EXISTS" (kc.map (·, false)) none
+        (.filter ⟨ds, false, []⟩ (.table ⟨ds, false, []⟩ p "" (ys.map (·.1))) (keyBreaks.sameKeys (ps.filterMap (ys.lookup ·)) kc))]]))
+
+/-- 意味: 列が `cols` のテーブル `t` のどの行も。 -/
+def anyRow (t : String) (cols : List (String × Option Ty)) : Scan :=
+  let xs := columnsFrom 1 cols; let cs := xs.map (·.2)
+  .table ⟨cs, false, []⟩ t "" (xs.map (·.1))
+
+/-- 意味: 文 `c` が、行を加えるか、行の値を変えうるテーブル。行を消すだけの文と、空のテーブルを作る文には無い。主キーを守る行からいくつか消しても、残る行は主キーを守る。 -/
+def Command.brings : Command → Option String
+  | .create n .. => some n
+  | .dml _ (.delete _) | .dml _ .truncate => none
+  | .dml t _ => some t.name
+  | _ => none
+
+/-- 意味: 文 `c` が、作るか、行を変えるテーブル。行を消すだけの文と、空のテーブルを作る文も入る。 -/
+def Command.alters : Command → Option String
+  | .create n .. | .empty n .. => some n
+  | .dml t _ => some t.name
+  | _ => none
+
+/-- 意味: いま見えるテーブル `n` の、列の名前と型。スクリプトから見えないものは、宣言された依存先から来る。どちらでもなければ「なし」。 -/
+def Scope.columns? (s : Scope) (n : String) : Option (List (String × Option Ty)) :=
+  ((s.table? n).map fun t => t.cols.map fun c => (c.1, some c.2)).or (s.seen.lookup n)
+
+/-- **A declared key is an obligation for the rows that the pipeline writes itself.** BigQuery does not check the key and may rely on it from the statement on that declares it: for a later
+statement of the script, and for others who read the table meanwhile. So it is asked after every statement that can break it, not only where a later statement reads the table.
+
+意味: 文の後に主キーが在ると分かっているテーブルのうち、文がその行を加えるか変えたもの（`Command.brings`）と、文が主キーを加えたものについて、行が主キーを守ることを確かめる ASSERT。
+外部キーについても同じで、指すテーブルを文が作るか変えたとき（行を消したときも）にも確かめる。指すテーブルが見えなければ、確かめない（`Translate.keyPremises` が前提として挙げる）。最初の文の前から在るかもしれないキー（`Scope.known`）も、文が宣言したものと同じに扱う。
+キーの列がテーブルに見つからなければ、行が 1 つも無いことを確かめる。`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。 -/
+def Scope.keyChecks (s s' : Scope) (cs : List Command) : List Command :=
+  s'.tables.flatMap fun t =>
+    let cols := t.cols.map fun c => (c.1, some c.2)
+    let places (cols : List (String × Option Ty)) (ks : List String) := ks.mapM fun c => cols.findIdx? fun x => sameColumn x.1 c
+    let brought := (cs.filterMap (·.brings)).contains t.name
+    let before := keysOf [] true t.name [] [] s.keys
+    let told := keysOf [] true t.name [] [] s'.keys
+    (keysOf s'.known true t.name [] [] s'.keys).eraseDups.filterMap fun k =>
+      let due := brought || (told.contains k && !before.contains k)
+      match k.refers with
+      | none => if due then some (noneBreaks ((places cols k.columns).elim (anyRow t.name cols) (keyBreaks t.name cols))) else none
+      | some (p, ps) => if due || (cs.filterMap (·.alters)).contains p then (s'.columns? p).map fun pcols =>
+          noneBreaks (match places cols k.columns, places pcols ps with
+            | some ks, some qs => refBreaks t.name cols ks p pcols qs
+            | _, _ => anyRow t.name cols)
+        else none
+
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。文に付く条件（`Script.Item.gate`）は、まだ付いていない（`Script.Item.behind`）。 -/
 def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read : Msg → V (RawStmt × List (Col × String))) : V (List Original × Scope) :=
@@ -3670,7 +3795,7 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
     let (r, joined) ← read m
     let x ← ((r.coded env s.target).told it.guesses).commands s it.place joined
     let cs ← (r.coded env s.target).checks s
-    .ok ((cs ++ x.1).map .other, x.2)
+    .ok ((cs ++ x.1 ++ s.keyChecks x.2 x.1).map .other, x.2)
   | .declare names true => do s.setOf true names (← (← (← read m).1.asQuery).measured names.length)
   | .set name => do s.setOf false [name] (← (← (← read m).1.asQuery).measured 1)
   | .fields names => do s.setOf false names (← s.fieldsQuery (← (← (← read m).1.asQuery).measured 1))

@@ -75,6 +75,7 @@ reading_phrase pcStartNamesOf (s : Translate.Start) : "{s}のうちの名前" :=
 reading_phrase pcStartThere (s : Translate.Start) : "{s}のうちの、文が書いてよい、前からあるほかのテーブル" := s.there
 reading_phrase pcStartOf (n : Adapter.RawNode) (moved : List String) (ts : List Schema.Table) :
     "{n}のスクリプトの前に分かっていること（増分更新で内容の変わったノード：{moved}、依存先のテーブル：{ts}）" := Translate.startOf n moved ts
+reading_phrase pcAroundTables (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}の文が、宣言{ts}から、対象のほかのテーブルについて見るもの" := Translate.aroundTables n ts
 reading_phrase pcBesideTables (n : Adapter.RawNode) (ts : List Schema.Table) :
     "{n}の前後の文が書くほかのテーブルのうち、宣言{ts}にあって、前からあるもの" := Translate.besideTables n ts
 reading_phrase pcBesideNames (o : List Tree.ScopeTable) (s : Tree.Names) : "{s}に、文が書いてよい、前からあるテーブル{o}を加えたもの" := Translate.besideNames o s
