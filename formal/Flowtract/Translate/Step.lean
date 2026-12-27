@@ -1465,7 +1465,7 @@ def keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
 or not (`GoogleSql.Tree.Script.outside`): a table of another node, a table that a node of the closure reads without waiting, and a name that cannot be told are
 refused. Later nodes read its own table under its name and the other ones under the names that a declaration of the project has for them. An operation that keeps
 the content of its own table is read by `keptStep`; it may write no other table. Rows that an expiration takes away, of a table it reads or of one it makes, are
-written into the statements (`operationCommands`). -/
+written into the statements (`operationCommands`), after the checks of the keys that other entries declare on the tables it writes. -/
 def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (a : Around)
     (tables : List Schema.Table) (x : Mentioned) (start : Start) (texts : List String) : M Looked :=
   let n := x.node
@@ -1489,7 +1489,7 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
           else keptStep sha desk D moved tables x start texts s.fading
         | w :: _ => stopUnsupported n.name "operation" ("it keeps the content of its table " ++ n.name ++ " between the runs (CREATE TABLE IF NOT EXISTS) and writes " ++ w ++
             " too; write this table in an operation of its own, or create it with CREATE TEMP TABLE")
-      else match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start.names n.name (operationCommands a.ages n tables s.fading cs) with
+      else match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start.names n.name (operationCommands a.ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) with
       | .error r => stopReasons n.name r
       | .ok (ns, _, t) =>
         match leftFault? a n ws (t.kept (operationOuts n ws)) with
@@ -2063,16 +2063,17 @@ def Done.sees (d : Done) (t : String) : Bool := d.tables.any (·.table == t) || 
 
 /-- 意味: ノード `e` が、どの実行でも、残すテーブル `t` の行がキー `k` を守ることを確かめること。文の後に確かめるか、最後に確かめる（`GoogleSql.Tree.Scope.lastChecks`）。 -/
 def Done.asks (e : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
-  let last := (e.raw.kind != .operation || e.source.isUpdate) && e.raw.late.contains (t, k) && k.refers.all (e.sees ·.1) &&
+  let last := (if e.raw.kind == .operation then e.raw.lateOn [t] else e.raw.late).contains (t, k) && k.refers.all (e.sees ·.1) &&
     (e.leaves.filter (·.name == t)).all (·.hasColumns k.columns)
   !e.keys.isEmpty && e.keys.all fun ks => last || (GoogleSql.Tree.keysOf e.raw.knownFirst true t [] [] ks).contains k
 
-/-- 意味: パイプラインの読むか作るテーブルに、依存閉包の外の要素が宣言するキーのうち、そのテーブルを作るノードが確かめないもの。前提を挙げるノード、要素、テーブル、キーの組。 -/
-def strayKeys (done : List Done) : List (String × String × String × GoogleSql.TableKey) :=
+/-- 意味: パイプラインの読むか作るテーブルに、依存閉包の外の要素が宣言するキーのうち、そのテーブルを作るノードが確かめるもの（`checked`）か、確かめないもの。依存閉包の中の要素も宣言するキーは、確かめるものから除く。前提を挙げるノード、要素、テーブル、キーの組。 -/
+def strayKeys (checked : Bool) (done : List Done) : List (String × String × String × GoogleSql.TableKey) :=
   let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
   let asked (t : String) (k : GoogleSql.TableKey) := let es := done.filter (·.makes t); !es.isEmpty && es.all (·.asks t k)
-  ((done.head?.map (·.raw.keyedBy)).getD []).filterMap fun (entry, t, k) =>
-    if inside.contains entry || asked t k then none
+  let all := (done.head?.map (·.raw.keyedBy)).getD []
+  all.filterMap fun (entry, t, k) =>
+    if inside.contains entry || asked t k != checked || (checked && all.any fun x => x.2 == (t, k) && inside.contains x.1) then none
     else (done.find? fun d => d.makes t || d.tables.any (·.table == t)).map fun d => (d.raw.name, entry, t, k)
 
 /-- 意味: 依存閉包の外の要素の、キーについて読み切れない文（`RawNode.keysUnread`）のうち、パイプラインの読むか作るテーブルに関わりうるもの。前提を挙げるノードと、前提の文の組。 -/
@@ -2090,10 +2091,10 @@ that can be there before the first statement (`Adapter.RawNode.known`). What can
 * 行がキーを守ること。外部キーの指すテーブルがノードから見えないときと、プロジェクトの文字列に見つけなかったキーを、どれかのノードが残すとき
 * 実行の前の行を持ち越すテーブルにキーが在りうるとき、その行がだれの書いたものか（`GoogleSql.earlierText`）
 * 指すテーブルが作り直されると外部キーがなくなること（`GoogleSql.endedText`）
-* 依存閉包の外の要素が宣言するキーのうち、ここでは確かめないもの（`strayKeys`）と、読み切れない文（`unreadKeys`）
+* 依存閉包の外の要素が宣言するキーのうち、ここでは確かめないものと、確かめるもの（`strayKeys`）と、読み切れない文（`unreadKeys`）
 * LIKE、COPY、CLONE で引き継いだキー。元に主キーも外部キーも無いと分かるときと、元のキーがどれも分かっていて、モデルの中で確かめるときは無い -/
 def keyPremises (done : List Done) : List (String × String) :=
-  (strayKeys done).map (fun x => (x.1, GoogleSql.strayText x.2.1 x.2.2.1 x.2.2.2)) ++ unreadKeys done ++ done.flatMap fun d =>
+  (strayKeys false done).map (fun x => (x.1, GoogleSql.strayText x.2.1 x.2.2.1 x.2.2.2)) ++ (strayKeys true done).map (fun x => (x.1, GoogleSql.askedText x.2.1 x.2.2.1 x.2.2.2)) ++ unreadKeys done ++ done.flatMap fun d =>
     -- the foreign keys of a contract that the scripts do not carry (`aroundTables`)
     let hidden := d.raw.foreign.filter fun k => !d.tables.any (·.table == k.to)
     let known (t : String) := d.raw.known.filterMap fun x => if x.1 = t then some x.2 else none

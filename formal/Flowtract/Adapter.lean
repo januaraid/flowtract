@@ -357,10 +357,13 @@ structure RawNode where
 /-- 意味: `known` のうち、最初の文の前にもう無いと分かるもの（`renewed`）を除いたもの。 -/
 def RawNode.knownFirst (n : RawNode) : List (String × GoogleSql.TableKey) := n.known.filter fun x => !(x.1 == n.name && x.2.refers.any (n.renewed.contains ·.1))
 
-/-- 意味: プロジェクトのほかの要素が、このノードの文が書くテーブルに宣言するキーと、そのテーブル。ノードの文が作り直しても、その要素が、後でまた加えうる。ビューと、プログラムが作るテーブルでは、空とする。操作では、前の内容を持ち越すもの（`Translate.keptStep`）だけが使う。 -/
-def RawNode.late (n : RawNode) : List (String × GoogleSql.TableKey) :=
+/-- 意味: プロジェクトのほかの要素が、このノードの文が書くテーブルに宣言するキーと、そのテーブル。ノードの文が作り直しても、その要素が、後でまた加えうる。`others` は、自分のテーブルのほかに、文が書くもの。ビューと、プログラムが作るテーブルでは、空とする。 -/
+def RawNode.lateOn (n : RawNode) (others : List String) : List (String × GoogleSql.TableKey) :=
   if n.kind.computed || n.external.isSome then [] else
-    ((n.keyedBy.filter fun x => x.1 != n.sentFor.getD n.name && (x.2.1 == n.name || n.beside.contains x.2.1)).map (·.2)).eraseDups
+    ((n.keyedBy.filter fun x => x.1 != n.sentFor.getD n.name && (x.2.1 == n.name || others.contains x.2.1)).map (·.2)).eraseDups
+
+/-- 意味: `RawNode.lateOn` を、前後の文が書くほかのテーブルについて求めたもの。操作では、書くテーブルが、文を読んで分かる（`Translate.operationStep`）。 -/
+def RawNode.late (n : RawNode) : List (String × GoogleSql.TableKey) := n.lateOn n.beside
 
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.
 
