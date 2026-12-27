@@ -2063,9 +2063,9 @@ def Done.sees (d : Done) (t : String) : Bool := d.tables.any (·.table == t) || 
 
 /-- 意味: ノード `e` が、どの実行でも、残すテーブル `t` の行がキー `k` を守ることを確かめること。文の後に確かめるか、最後に確かめる（`GoogleSql.Tree.Scope.lastChecks`）。 -/
 def Done.asks (e : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
-  let last := (if e.raw.kind == .operation then e.raw.lateOn [t] else e.raw.late).contains (t, k) && k.refers.all (e.sees ·.1) &&
-    (e.leaves.filter (·.name == t)).all (·.hasColumns k.columns)
-  !e.keys.isEmpty && e.keys.all fun ks => last || (GoogleSql.Tree.keysOf e.raw.knownFirst true t [] [] ks).contains k
+  let left := e.leaves.filter (·.name == t)
+  let last := (if e.raw.kind == .operation then e.raw.lateOn [t] else e.raw.late).contains (t, k) && !left.isEmpty && left.all (·.hasColumns k.columns)
+  k.refers.all (e.sees ·.1) && !e.keys.isEmpty && e.keys.all fun ks => last || (GoogleSql.Tree.keysOf e.raw.knownFirst true t [] [] ks).contains k
 
 /-- 意味: パイプラインの読むか作るテーブルに、依存閉包の外の要素が宣言するキーのうち、そのテーブルを作るノードが確かめるもの（`checked`）か、確かめないもの。依存閉包の中の要素も宣言するキーは、確かめるものから除く。前提を挙げるノード、要素、テーブル、キーの組。 -/
 def strayKeys (checked : Bool) (done : List Done) : List (String × String × String × GoogleSql.TableKey) :=

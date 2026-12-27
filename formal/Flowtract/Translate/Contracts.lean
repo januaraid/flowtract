@@ -13,7 +13,7 @@ the constant (`flowtract-model`) and the one that converts:
                    "input":[<type>],"tables":null,"inputNames":["id"],"placement":"after","output":[{"name":"y","type":<type>}],
                    "consts":[<type>],"options":[""],"rows":{"min":1,"max":null},
                    "same":{"scope":"statement","columns":null},"digest":"<sha-256>",
-                   "effect":{"statement":"p.d.load","reads":["p.d.t"],"table":"p.d.u","result":null}}]}
+                   "effect":{"statement":"p.d.load","reads":["p.d.t"],"table":"p.d.u","made":false,"result":null}}]}
 
     <type> = {"kind":"INT64"} | {"kind":"ARRAY","element":<type>}
            | {"kind":"STRUCT","fields":[{"name":"f","type":<type>}]}
@@ -23,7 +23,7 @@ its propositions and what they refer to included. `tables` is given for the form
 columns of each table, whose types `input` lists one table after the other. `options` holds the names of the constant arguments as the contract
 writes them. `inputNames` is empty where the contract
 names no input column, `placement` is null where the contract does not state it, and the name of the output of a form that is no table function is the empty text.
-`effect` is left out where the contract states none; of its members `table` and `result` at least one is null; both are where it gives nothing.
+`effect` is left out where the contract states none; of its members `table` and `result` at least one is null; both are where it gives nothing. `made` is true where the processing makes or replaces the table, and false where it changes only its rows.
 The members of an object are found by name; their order says nothing.
 
 **The document is checked against the constant.** That the data are those of the constant is a
@@ -68,7 +68,7 @@ def optNat : Option Nat → Json
 def effectJson : Option GoogleSql.Core.OutsideEffect → List (String × Json)
   | none => []
   | some e => [("effect", .obj [("statement", .str e.statement), ("reads", .arr (e.reads.map .str)),
-      ("table", match e.gives with | .table t => .str t | _ => .null),
+      ("table", (e.gives.table?.map .str).getD .null), ("made", .bool e.gives.makes),
       ("result", match e.gives with | .result i => .num (toString i) | _ => .null)])]
 
 /-- 意味: 契約のデータの部分を、受け渡しの形式の JSON の値として書いたもの。 -/
@@ -198,15 +198,15 @@ def ContractDecl.ofJson (i : Nat) (j : Json) : Except String ContractDecl := do
   let effect ← match fs.lookup "effect" with
     | none => pure none
     | some j => do
-      let g ← membersOf (what ++ ".effect") ["statement", "reads", "table", "result"] j
+      let g ← membersOf (what ++ ".effect") ["statement", "reads", "table", "made", "result"] j
       let reads ← (← arrOf what "reads" g).mapM fun
         | .str t => pure t
         | _ => .error (what ++ ": a table that is read is not a text")
-      let gives ← match ← memberOf what "table" g, ← memberOf what "result" g with
-        | .str t, .null => pure (GoogleSql.Core.Gives.table t)
-        | .null, .null => pure .nothing
-        | .null, j => (natOf j).map GoogleSql.Core.Gives.result
-        | _, _ => .error (what ++ ": two places for the result")
+      let gives ← match ← memberOf what "table" g, ← memberOf what "made" g, ← memberOf what "result" g with
+        | .str t, .bool made, .null => pure (if made then GoogleSql.Core.Gives.newTable t else .table t)
+        | .null, .bool false, .null => pure .nothing
+        | .null, .bool false, j => (natOf j).map GoogleSql.Core.Gives.result
+        | _, _, _ => .error (what ++ ": two places for the result")
       pure (some (⟨← strOf what "statement" g, reads, gives⟩ : GoogleSql.Core.OutsideEffect))
   pure { index := i, callee := ⟨← strOf what "fn" fs, model, ← strOf what "variant" fs⟩, form, inputs, placement, consts := ← types "consts", options, rows, same, digest := ← strOf what "digest" fs, effect }
 

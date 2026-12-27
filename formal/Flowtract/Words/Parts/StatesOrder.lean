@@ -179,7 +179,9 @@ reading_phrase scDaysFromCivil (y m d : Int) : "西暦{y}年{m}月{d}日の日�
   note "日番号は、1970-01-01 を 0 として数えた日数。実際には無い月や日を渡すと、別の日の番号になる。" := daysFromCivil y m d
 reading_phrase scIntervalNanos (m d u : Int) : "比べるために 1 つの数にした、{m}か月、{d}日、{u}ナノ秒の長さ（ナノ秒）"
   note "1 か月を 30 日、1 日を 24 時間とする。したがって、1 か月と 30 日は等しい。" := intervalNanos m d u
-reading_phrase scDividedInterval (m d u n : Int) : "{m}か月、{d}日、{u}ナノ秒の INTERVAL を{n}で割ったもの"
+reading_phrase scIntervalQuotient (m d u n : Int) : "{m}か月、{d}日、{u}ナノ秒の INTERVAL を{n}で割った、ナノ秒までの商"
+  note "割り切れない月は 30 日、割り切れない日は 24 時間として、小さい部分に送る。どの割り算も 0 に近い方へ切り捨てる。" := intervalQuotient m d u n
+reading_phrase scDividedInterval (m d u n : Int) : "{m}か月、{d}日、{u}ナノ秒の INTERVAL を{n}で割り、マイクロ秒に切り捨てた商"
   note "割り切れない月は 30 日、割り切れない日は 24 時間として、小さい部分に送る。どの割り算も 0 に近い方へ切り捨て、最後の部分はマイクロ秒の整数倍にする。" := dividedInterval m d u n
 reading_phrase scStartLt (a b : Option Int) : "RANGE の始まり{a}が、始まり{b}より前かどうか" note "始まりの「値なし」は限りが無いことを表し、どの始まりよりも前。" := startLt a b
 reading_phrase scStopLt (a b : Option Int) : "RANGE の終わり{a}が、終わり{b}より前かどうか" note "終わりの「値なし」は限りが無いことを表し、どの終わりよりも後。" := stopLt a b

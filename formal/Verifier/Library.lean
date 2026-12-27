@@ -99,7 +99,7 @@ def goalLemmas : List Name :=
     -- the parts of a query that `Lemmas` does not have
     ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.limit_rows, ``Rel.agg_mem, ``Rel.agg_nodup, ``nodup_range, ``Rel.agg_source, ``Rel.agg_max, ``Rel.agg_min, ``Rel.agg_max_reach, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.col_cell,
     -- what a condition that is TRUE says about the values, and values of functions
-    ``Expr.each_true, ``Expr.any_true, ``Expr.eq_true, ``Expr.col_true, ``Expr.notNull_true, ``Expr.int_true, ``Expr.int_cols, ``Expr.call_ok, ``Fns.case_ascii, ``Fns.greatest_int, ``Fns.least_int, ``Expr.call_builtin₂, ``Expr.safe_builtin, ``Expr.ifNull_int, ``AssumptionDef.holds.rows, ``Fns.case_null,
+    ``Expr.each_true, ``Expr.any_true, ``Expr.eq_true, ``Expr.not_true, ``Rel.apply_exists, ``Rel.asksIn, ``Rel.apply_in, ``Expr.col_true, ``Expr.notNull_true, ``Expr.int_true, ``Expr.int_cols, ``Expr.call_ok, ``Fns.case_ascii, ``Fns.greatest_int, ``Fns.least_int, ``Expr.call_builtin₂, ``Expr.safe_builtin, ``Expr.ifNull_int, ``AssumptionDef.holds.rows, ``Fns.case_null,
     ``Fns.value_null, ``extreme_mem, ``Value.le_int, ``Rel.den_typed,
     ``Datum.optHasType_iff, ``Row.write_asIs, ``Fn.dateAt_ok,
     -- contracts
@@ -126,7 +126,7 @@ def stateLemmas : List Name :=
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.Shape.result_length, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows,
     -- statements under a condition of a script, variables, a dbt microbatch, and partitions that are replaced
-    ``Closure.Steps.gated, ``Closure.StoredSteps.gated, ``Rel.single_rows, ``Rel.assigned_risks, ``Rel.assigned_rows, ``Rel.drawn_row, ``Rel.coin_row, ``Closure.Steps.coin, ``Rel.variable_risks, ``Rel.variable_rows, ``Rel.variable_reach, ``Rel.variable_select, ``Rel.count_rows, ``Expr.div_errs,
+    ``Closure.Steps.gated, ``Closure.StoredSteps.gated, ``Closure.Steps.opened, ``Closure.StoredSteps.opened, ``Closure.ungated, ``Closure.gatedBy, ``Closure.Steps.skipped, ``Closure.Steps.created, ``Closure.Steps.constant, ``Rel.exists_rows, ``Rel.single_rows, ``Rel.assigned_risks, ``Rel.assigned_rows, ``Rel.drawn_row, ``Rel.coin_row, ``Closure.Steps.coin, ``Rel.variable_risks, ``Rel.variable_rows, ``Rel.variable_reach, ``Rel.variable_select, ``Rel.count_rows, ``Expr.div_errs,
     ``Closure.StoredSteps.plain, ``Batch.window_steps, ``Batch.source_rows, ``Batch.select_risks, ``Batch.inWindow_some, ``Partitions.declared_step,
     ``Partitions.replace_steps, ``Partitions.trunc_eval, ``Partitions.startOf_plain, ``Partitions.hit_of_mem,
     ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.setToField_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
@@ -164,7 +164,7 @@ def Item.isCase (x : Item) : Bool := ["Flowtract.Verify.Program.goals_of_one", "
 
 /-- Said of the variables, conditions and loops of a script only. -/
 def Item.isScript (x : Item) : Bool :=
-  ["Variable", "Loop", "Asserts"].any (x.modul == "Flowtract.GoogleSql.Core.Merge." ++ ·) || x.name.endsWith "Steps.gated" ||
+  ["Variable", "Loop", "Asserts", "Branched"].any (x.modul == "Flowtract.GoogleSql.Core.Merge." ++ ·) || x.name.endsWith "Steps.gated" ||
     ["withVar", "alone", "fieldOf", "assigned", "assigned_risks", "assigned_rows", "single_rows"].any (x.name == "Flowtract.GoogleSql.Core.Rel." ++ ·)
 
 /-- Said of tables that keep their content only. -/

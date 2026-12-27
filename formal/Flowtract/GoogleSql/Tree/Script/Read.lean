@@ -412,8 +412,8 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前
 * `answered` — ここまでのすべてのジョブで、契約の述べる効果で置き換えた処理の、契約を引いたときの名前
 * `keys` — テーブルの主キーと外部キーについて分かっていること。新しいものが先（`KeyFact`）
-* `given` — 契約の述べる処理が書くテーブルのうち、その代わりの CREATE をまだ読んでいないもの。処理がテーブルを作り直すとは限らないので、前からのキーが残っていてもよい
-* `wrote` — 同じ処理が書くテーブルのうち、代わりの CREATE をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の CREATE の後に確かめる（`Scope.keyChecks`）
+* `given` — 契約の述べる処理が書くテーブルのうち、その代わりの文をまだ読んでいないもの。処理がテーブルを作り直すとは限らないので、前からのキーが残っていてもよい
+* `wrote` — 同じ処理が書くテーブルのうち、代わりの文をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の文の後に確かめる（`Scope.keyChecks`）
 * `seen`、`owed`、`known` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキー（`Surroundings`）
 * `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの、文に書かれた名前と、その文（`Scope.visitsOf`） -/
 structure Scope where
@@ -3602,6 +3602,17 @@ DECLARE であることで、そのとき値は NULL であり、タイムゾー
 def Scope.underZones (s : Scope) (blank : Bool) (sql : String) (m : Msg) : List String :=
   if s.zone.isSome then ((tablesOf m).filterMap tableNamed).map underZone ++ (if !blank && s.asksZone sql m then [zoneAsked] else []) else []
 
+/-- 意味: 契約の述べる処理 `whats` の後の文について、処理が既定のタイムゾーンを変えないことの前提。`place` は、文の場所。 -/
+def zoneKeptNote (place : Option String) (whats : List String) : String :=
+  "This outside processing runs before a statement whose value can depend on the default time zone: [" ++ ", ".intercalate whats ++ "]. Confirm outside that none of it sets @@time_zone. " ++
+    place.elim "Flowtract wrote the statement." fun p => "The statement is at " ++ p ++ "."
+
+/-- An unknown text of EXECUTE IMMEDIATE can set `@@time_zone` for the statements after it (observed 2026-12-26). The contracts say nothing of it.
+
+意味: 契約の述べる処理の後の文 `m` の値が、既定のタイムゾーンによりうるとき、`zoneKeptNote`。 -/
+def Scope.zoneKept (s : Scope) (blank : Bool) (place : Option String) (sql : String) (m : Msg) : List String :=
+  if !blank && !s.answered.isEmpty && ({ s with zone := none }.environment sql m).contains zonePremise then [zoneKeptNote place s.answered.eraseDups] else []
+
 /-- 意味: `ROLLBACK` で元に戻すテーブル `ts` の、いまの列と、行を控えるテーブル。どれも、文が書いてよいテーブルとして見えなければならない。 -/
 def Scope.toUndo (s : Scope) (ts : List String) : V (List Saved) := do
   let ss ← mapV (fun (x : String × Nat) => match s.table? x.1 with
@@ -3835,7 +3846,7 @@ def Scope.firstChecks (s : Scope) (changed : List String) : List Command :=
 
 意味: 文の後に主キーが在ると分かっているテーブルのうち、文がその行を加えるか変えたもの（`Command.brings`）と、文が主キーを加えたものについて、行が主キーを守ることを確かめる ASSERT。
 外部キーについても同じで、指すテーブルを文が作るか変えたとき（行を消したときも）にも確かめる。指すテーブルが見えなければ、確かめない（`Translate.keyPremises` が前提として挙げる）。最初の文の前から在るかもしれないキー（`Scope.known`）も、文が宣言したものと同じに扱う。
-`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを書くなら、その代わりの CREATE の最後のものの後に、まとめて確かめる。 -/
+`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを書くなら、その代わりの文の最後のものの後に、まとめて確かめる。 -/
 def Scope.keyChecks (s s' : Scope) (cs : List Command) : List Command :=
   if s'.given.length < s.given.length && !s'.given.isEmpty then [] else
   let wrote := if s.given.isEmpty then [] else s'.wrote
@@ -3857,6 +3868,24 @@ they are asked at its end.
 def Scope.lastChecks (s : Scope) (late : List (String × TableKey)) : List Command :=
   late.filterMap fun x => if (keysOf s.known true x.1 [] [] s.keys).contains x.2 then none else
     ((s.table? x.1).filter (·.hasColumns x.2.columns)).bind (s.keyCheck · x.2)
+
+/-- **Outside processing that changes only rows.** The rows that the contract gives take the place of the present ones by an INSERT, so everything that holds for a value written to the table (NOT NULL, a length, a
+precision, how it is rounded) holds here, and nothing else of the table changes (`refilled_keeps`). The two commands belong to one statement: no key is asked between them.
+
+意味: 契約の述べる処理が行だけを変えるテーブルへの、Flowtract の書いた INSERT `r` と、それを読んだ並び `cs` から、いまの行をすべて除いてから新しい行を入れる並びを作る。`columns` は、契約の関数の結果の列。
+テーブルが、文の前の `s` に見えないか、テーブルのどれかの列が結果に無いなら断る。 -/
+def Scope.refilled (s : Scope) (columns : List String) (r : RawStmt) (cs : V (List Command × Scope)) : V (List Command × Scope) :=
+  match r with
+  | .insert t .. =>
+    if (s.table? t.2.1).isNone then
+      notCovered "outside processing" ("a contract that says of " ++ t.2.1 ++ " that only its rows change (gives := .table), where the script does not see such a table") "gives := .newTable, if the processing makes the table; a declared schema, if the table is there before the run and no node makes it"
+    else cs.bind fun x => match x.1 with
+      | [.dml t (.insert ss)] =>
+        match (t.cols.map (·.name)).filter fun c => !columns.any (sameColumn c) with
+        | [] => if ss.all fun y => y.1.only (· != t.name) then .ok ([.dml t .truncate, .dml t (.insert ss)], { x.2 with given := x.2.given.filter (· != t.name), wrote := t.name :: x.2.wrote }) else refuse (.inconsistent "script" "new rows that are read from the table they go into")
+        | missing => notCovered "outside processing" ("a contract for the rows of " ++ t.name ++ " whose result has no column " ++ ", ".intercalate missing) "a result with every column of the table, under its name"
+      | _ => refuse (.inconsistent "script" "a statement for the rows of a contract")
+  | _ => refuse (.inconsistent "script" "a statement for the rows of a contract")
 
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。文に付く条件（`Script.Item.gate`）は、まだ付いていない（`Script.Item.behind`）。 -/
@@ -3892,6 +3921,10 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
     let q ← (← read m).1.asQuery
     if q.picks place then s.setOf false [name] q else
       notCovered "EXECUTE IMMEDIATE" "INTO with a value of a type without values in the formal model, or a query that was read in another form than the one that was written" "a query whose columns have other types"
+  | .refill columns => do
+    let (r, joined) ← read m
+    let x ← s.refilled columns r (r.commands s it.place joined)
+    .ok ((x.1 ++ s.keyChecks x.2 x.1).map .other, x.2)
 
 /-- 意味: 代入 `a` の変数のどれにも NULL を入れる代入。 -/
 def Assign.blank (a : Assign) : Assign := ⟨a.tables, a.cols, a.cols.map (nullOf ·.type), .singleRow ⟨[], false, []⟩⟩
@@ -4239,7 +4272,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
           visits := s.visits ++ x.1.flatMap s.visitsOf
-          notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ env.claims m ++ s.underZones it.kind.blank it.sql m ++
+          notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ env.claims m ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m) ++
             (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
               | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
               | made => (made.filter contracted).map (contractedNote ·.name))
@@ -4253,6 +4286,40 @@ theorem refuse_passed {c : Prop} [Decidable c] {α β : Type} {r : ReadRefusal} 
   split at h
   · cases h
   · exact ⟨‹_›, h⟩
+
+/-- After the rows were exchanged, what is seen is what was seen before: only the notes grow, and the table is one of those that the processing has written. -/
+theorem refilled_from {s : Scope} {columns : List String} {r : RawStmt} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope}
+    (h : s.refilled columns r (r.commands s place joined) = .ok x) :
+    ∃ notes given wrote, s.notes ⊆ notes ∧ x.2 = { s with notes, given, wrote } := by
+  have relied (y : ScopeTable) (cols : List String) : ∃ notes, s.notes ⊆ notes ∧ s.relies y cols = { s with notes } := by
+    unfold Scope.relies
+    split
+    · exact ⟨_, fun _ h => h, rfl⟩
+    · exact ⟨_, List.subset_append_left _ _, rfl⟩
+  unfold Scope.refilled at h
+  split at h
+  · split at h
+    · cases h
+    · obtain ⟨y, h1, h⟩ := bind_ok.1 h
+      have hy : ∃ notes, s.notes ⊆ notes ∧ y.2 = { s with notes } := by
+        unfold RawStmt.commands at h1
+        dsimp only at h1
+        obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+        obtain ⟨-, h1⟩ := refuse_passed h1
+        split at h1
+        · obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+          cases h1; exact relied ..
+        · obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+          cases h1; exact relied ..
+        · cases h1
+      obtain ⟨n, hn, e⟩ := hy
+      split at h
+      · split at h
+        · split at h <;> cases h
+          exact ⟨n, _, _, hn, by rw [e]⟩
+        · cases h
+      · cases h
+  · cases h
 
 /-- Everything that a statement which was read has passed.
 
@@ -4608,7 +4675,7 @@ theorem item_environment {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r
   · cases h2
     refine ⟨fun hb t ht => ?_, fun t ht => ?_⟩ <;> simp only [List.mem_append]
     · exact .inl (.inl (.inl (.inl (.inr (by simpa only [hb, Bool.false_eq_true, ite_false] using ht)))))
-    · exact .inl (.inr ht)
+    · exact .inl (.inr (.inl ht))
 
 /-- 題名: `SET @@time_zone` の後の文として読めたなら、文が読むどのテーブルやビューにも、そのタイムゾーンの下で読むという記録が残る
 

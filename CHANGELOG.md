@@ -53,7 +53,8 @@ nothing and prints no steps; the ones here hold all the same.
   A statement in a branch that is not taken is not run: nothing of it is computed, and it cannot fail. The report of a counterexample says which
   branches its run took, by the number of the condition in the script.
 - **INTERVAL values** with up to nine digits after the point of a second, as BigQuery keeps them. Adding one that is finer than a microsecond to a DATE, DATETIME or
-  TIMESTAMP is an error a proof has to exclude; `/` and AVG cut to microseconds. The documentation of BigQuery does not say these things; every report names what rests on observation
+  TIMESTAMP is an error a proof has to exclude; where the result of `/` or AVG is not a whole number of microseconds, both the cut value and the one with
+  nanoseconds are possible, and a proof has to hold for both. The documentation of BigQuery does not say these things; every report names what rests on observation
   (`docs/implementation-notes.md`, "INTERVAL").
 - **Tables that SQL around a query writes beside the table of the node**, such as a log. Declare their columns. Several nodes may write the same log with INSERT,
   UPDATE, DELETE and MERGE; a proof then has to hold for any rows somebody else may have written there. Refused (4) where another node reads such a table, or where one
@@ -103,7 +104,8 @@ nothing and prints no steps; the ones here hold all the same.
 - Examples of the last three, with proofs: `testdata/shop/storage/`.
 - **Contracts for every function Flowtract gives no meaning**, not only for `ML.` and `AI.`: BigQuery functions such as `SEARCH`, your own
   functions, table functions of several tables or of none (`tables`), named arguments (`inputs`, `options`), several
-  contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.
+  contracts for one function (`variant`), and the effect of a procedure (`effect`), which says whether
+  the procedure changes only the rows of a table (`.table`) or makes the table (`.newTable`). `docs/external-contracts.md`.
 - **Several targets in one project:** `target` in `Spec.Evidence` (optional, the last field) says which target a proof is for.
 - **`flowtract assess`** says for every call that needs a contract what is known of it and what you have to look up (`forms` in the JSON).
   `--summary counts` has the counts at the top of the diagnosis too (`overview`: every table in exactly one of them).

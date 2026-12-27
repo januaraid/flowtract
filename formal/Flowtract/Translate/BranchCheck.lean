@@ -146,7 +146,7 @@ def Desk.branchesText (t : Desk) (before : Scope) (texts : List String) : String
     (match t.stopsAt before texts with
     | some it => "The check stopped at the statement or condition " ++ GoogleSql.Tree.clipped false 200 it.whole ++ (it.place.map (" (" ++ · ++ ")")).getD ""
     | none => "Which statement stops the check is not known") ++
-    ". Ways out: another name for a variable that is declared in several places; the statement outside the branch, with the condition in it (a WHERE, or IF in an expression)"
+    ". Ways out: another name for a variable that is declared in several places; the statement outside the branch, with the condition in it (a WHERE, or IF in an expression); where the statement changes a temporary table that the script makes with CREATE TEMP TABLE IF NOT EXISTS, CREATE TEMP TABLE without IF NOT EXISTS"
 
 theorem straight_chunks {β : Type} (ops : List (GoogleSql.Tree.Control.Op Part)) : ∀ {its : List (List GoogleSql.Tree.Script.Item)} {es : List (List β)},
     GoogleSql.Tree.straight ops its = true → GoogleSql.Tree.straight ops ((GoogleSql.Tree.chunks (its.map (·.length)) es).map List.flatten) = true := by

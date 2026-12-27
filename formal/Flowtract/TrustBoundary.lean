@@ -840,7 +840,7 @@ formal model. What it rests on and does not establish:
   value of the condition (`GoogleSql.Tree.checkStmt`). That BigQuery does so is trusted (one statement observed: an `ASSERT` on a `COUNT(*)` over no row passes on a table that has another row). Where a parameter stands in that text is (`GoogleSql.Lex.lex`), and that a column or a field of a STRUCT which is
   a parameter by itself has no name in BigQuery (`GoogleSql.Tree.Dynamic.unnamed`; observed in finitely many statements). A parameter behind LIMIT or OFFSET is written as the number that was computed for it
   (`GoogleSql.Tree.Dynamic.counted`) and checked by an `ASSERT` in the same way, so the same three rest on it. Processing that is known only by contracts
-  (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), which also says that the promise holds although a table the processing reads changes while it runs (the model gives all of them the contents of one moment), and processing without such a
+  (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others, and that only the rows of a table change where the contract says so (`GoogleSql.Core.Gives.table`), is an outside premise (`GoogleSql.Tree.effectNote`), which also says that the promise holds although a table the processing reads changes while it runs (the model gives all of them the contents of one moment), and processing without such a
   contract is refused (`GoogleSql.Tree.undeclared_refused`). A `DECLARE` or `SET` in which only CAST
   would convert is refused (`GoogleSql.Tree.Stmt.measured`, `GoogleSql.Tree.measured_assignable`); which constants, and which fields of a STRUCT that lists them, take the type of their variable (`GoogleSql.Tree.Lit.adapts`, `GoogleSql.Tree.Expr.assignable`), and that a computed STRUCT goes by the places of its fields and not by their names (`GoogleSql.Tree.alike`), was observed in finitely many statements, and that no statement BigQuery refuses is accepted is not claimed for other forms. That a variable ends with its block or its procedure is taken from the documentation; that every statement behind it is analysed without it is proved (`GoogleSql.Tree.ended_hidden`, `GoogleSql.Tree.call_hidden`, `GoogleSql.Tree.hidden_unseen`). The body of a procedure that the script makes and no call runs is not read: that BigQuery accepts it is part of the outside premise that the SQL is valid, and the answer says so (`GoogleSql.Tree.procedureNote`). Statements that no later statement depends on
   (`GRANT` of a role in `GoogleSql.Tree.plainRoles`, or of one that the organisation or the project defines, whose permissions are an outside premise, `GoogleSql.Tree.rolesNotes`; `ALTER … SET OPTIONS` of descriptions, labels and the change history) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
@@ -933,7 +933,7 @@ formal model. What it rests on and does not establish:
   the schema of every input table. The reason, and a trust boundary: BigQuery's query
   optimizer may rely on such declared constraints (for example to leave out a join it
   judges redundant because of a declared key); the formal model has no such optimisation
-  and does not read declared constraints, so on data that violate a declared constraint
+  and takes no declared constraint as a fact, so on data that violate a declared constraint
   the real result may lie outside what the model permits. For a key that a statement of the
   verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY or FOREIGN KEY, an enforced dbt contract), that the rows the run writes satisfy it is
   asked in normal execution: the conversion puts a check after the statements that add or change rows, or change the table a foreign key refers to, and before the first statement where another node has changed that table, and after the last one where another entry declares the key; the tables that one contract writes are checked after the last of them (`Tree.Scope.keyChecks`, `Tree.Scope.firstChecks`, `Tree.Scope.lastChecks`). That
@@ -944,7 +944,7 @@ formal model. What it rests on and does not establish:
   statement leaves a key that was not found there, its rows are listed). Listed for confirmation (`Translate.keyPremises`): that the rows a table has before the run were left by runs of these statements; the rows of a foreign key to a table that is no declared dependency of the node; the keys that a table made
   with LIKE, COPY or CLONE takes over from a table whose keys are not known; the keys that an entry outside the closure declares on a table of the closure, and the entries there that declare one in a form that is not read, with the statement (`Translate.strayKeys`, `Translate.unreadKeys`); where a foreign key refers to a table
   that no node of the pipeline makes, that the values of the earlier rows still occur there when the run begins. An entry whose statements the artifacts do not show can declare
-  a key of which nothing is told. A foreign key is taken to end when the table it refers to is replaced or dropped, or loses its primary key: BigQuery was seen to
+  a key of which nothing is told; so can one that computes the text of the statement, where the words of the key are split over the parts of the text, on a table that the closure rebuilds. A foreign key is taken to end when the table it refers to is replaced or dropped, or loses its primary key: BigQuery was seen to
   do so (a finite observation), its documentation does not say it, and it is listed where it matters (`GoogleSql.endedText`). Which types and how many columns a key
   may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. Nothing is concluded from a declared
   constraint: a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
@@ -1012,11 +1012,14 @@ formal model. What it rests on and does not establish:
   else writes a table between the nodes.
 * **INTERVAL values finer than a microsecond.** The reference of BigQuery names six digits after the point of a second, of the written form and of SECOND in the construction only. It says
   nothing about more digits, a stored value, a division or a mean. The model holds nanoseconds (`GoogleSql.Core.Datum.interval`). Known from finite observation, and the published source of
-  GoogleSQL agrees: a constant and a text have up to nine digits, ten are refused; such a value is stored, compared, grouped, negated, added, summed and multiplied exactly; `/` and AVG cut the result to
-  whole microseconds toward zero (`GoogleSql.Core.dividedInterval`); EXTRACT cuts toward zero; a finer width of a bucket or step of GENERATE_RANGE_ARRAY fails.
-  Known from observation ONLY: DATE, DATETIME or TIMESTAMP plus or minus a finer INTERVAL fails (`GoogleSql.Core.IntervalFn.addInterval`). The published source does otherwise, it cuts the
-  INTERVAL to microseconds. A proof has to exclude this case, so it is safe where BigQuery cut instead; a counterexample that rests on this failure is not backed by a specification.
-  The analyzer runs without the option that refuses more than six digits (`GoogleSql.Analyzer`, pinned settings). Every translation and every report says this.
+  GoogleSQL agrees: a constant and a text have up to nine digits, ten are refused; such a value is stored, compared, grouped, negated, added, summed and multiplied exactly; CAST to STRING writes 0, 3, 6 or
+  9 digits (the reference shows 3 only); `/` and AVG pass the rest of the months to the days (30) and the rest of the days to the hours (24); EXTRACT cuts toward zero; a finer width of a bucket or step of
+  GENERATE_RANGE_ARRAY fails. Where the source has two modes (`GetTimestampScale`, `reference_impl/function.cc`: microseconds, or with FEATURE_TIMESTAMP_NANOS nanoseconds), nothing says which one BigQuery has:
+  * `/` and AVG cut the result to whole microseconds toward zero in the one, as BigQuery was seen to do, and keep the nanoseconds in the other. The model permits both
+    (`GoogleSql.Core.TwofoldFact.over_two`, `GoogleSql.Core.avgInterval_two`), at every evaluation of AVG anew.
+  * DATE, DATETIME or TIMESTAMP plus or minus a finer INTERVAL cuts the INTERVAL in the one and is exact in the other; BigQuery was seen to fail. The model has the failure alone
+    (`GoogleSql.Core.IntervalFn.addInterval`). An established verification shows that no such value reaches the operation, so it holds under either mode; a counterexample that rests on the failure is one of the model.
+  Every translation and every report says this.
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
   Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
   and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`).

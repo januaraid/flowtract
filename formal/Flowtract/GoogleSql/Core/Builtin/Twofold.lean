@@ -18,6 +18,8 @@ both outcomes are permitted** (`other` names the second one); everywhere else th
   The source takes the lower 32 bits and carries the second over, and so did BigQuery for the year, the month and the hour; an error is as possible.
 * `RANGE_BUCKET` for a point that is NULL or NaN and an array that is not sorted or holds NULL or NaN: the page "Mathematical functions" promises
   NULL for the one and an error for the other. The source and BigQuery give NULL. Here nothing is said about the result.
+* INTERVAL `/` INT64, where the quotient is no whole number of microseconds: the page "Operators" does not say what becomes of the rest. The source cuts it in
+  one of its modes (`GetTimestampScale`, `reference_impl/function.cc`) and keeps it in the other; BigQuery cut it (December 2026). Both are permitted.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -33,6 +35,7 @@ inductive TwofoldFact where
   | dates (p : TimePart)
   | dateOfParts | datetimeOfParts | timeOfParts
   | rangeBucket (t : SqlType)
+  | intervalOver
   deriving DecidableEq, Repr
 
 /-- 意味: `a` から、`n` か月の 0 倍、1 倍、2 倍、…（`i` 倍から `k` 個まで）を足した日のうち、`b` を越える前までの並び。どの日も、始まりの日から数える。
@@ -54,6 +57,7 @@ def fn : TwofoldFact → LibFn
   | .datetimeOfParts => .time .datetimeOfParts
   | .timeOfParts => .time .timeOfParts
   | .rangeBucket _ => .number .rangeBucket
+  | .intervalOver => .interval .over
 
 /-- 意味: 引数の型の並び。 -/
 def types : TwofoldFact → List SqlType
@@ -62,6 +66,7 @@ def types : TwofoldFact → List SqlType
   | .dateOfParts | .timeOfParts => [.int64, .int64, .int64]
   | .datetimeOfParts => [.int64, .int64, .int64, .int64, .int64, .int64]
   | .rangeBucket t => [t, .array t]
+  | .intervalOver => [.interval, .int64]
 
 /-- 意味: 32 ビットに収まらない数があること。 -/
 def beyond32 (vs : List Value) : Bool := vs.any fun
@@ -82,6 +87,8 @@ def second : TwofoldFact → List Value → Option (Except Err Value)
   | .datetimeOfParts, vs | .timeOfParts, vs => if beyond32 vs || leapSecond vs then some (.error .argument) else none
   | .rangeBucket _, [p, some (.arr xs)] =>
     if (match p with | none => true | some d => d.isNaN) && !ascending xs then some (.error .argument) else none
+  | .intervalOver, [some (.interval m d ns), some (.int n)] =>
+    if n = 0 then none else some (.ok (some (.interval (intervalQuotient m d ns n).1 (intervalQuotient m d ns n).2.1 (intervalQuotient m d ns n).2.2)))
   | _, _ => none
 
 /-- 意味: 結果の型。 -/
@@ -254,6 +261,7 @@ def code : TwofoldFact → List Nat
   | .datetimeOfParts => [3]
   | .timeOfParts => [4]
   | .rangeBucket t => 5 :: t.code
+  | .intervalOver => [6]
 
 theorem code_inj {f g : TwofoldFact} (h : code f = code g) : f = g := by
   have key : ∀ {a b : SqlType}, a.code = b.code → a = b := fun h => (SqlType.code_inj (r := []) (s := []) (by rw [h])).1
@@ -269,6 +277,7 @@ def ctor : TwofoldFact → Ctor
   | .datetimeOfParts => .mk "datetimeOfParts" []
   | .timeOfParts => .mk "timeOfParts" []
   | .rangeBucket t => .mk "rangeBucket" [.type t]
+  | .intervalOver => .mk "intervalOver" []
 
 end TwofoldFact
 
@@ -279,7 +288,7 @@ instance : Partly TwofoldFact where
   code := TwofoldFact.code
   ctor := TwofoldFact.ctor
   -- those that exist once per type are not in the list
-  all := [.dateOfParts, .datetimeOfParts, .timeOfParts] ++ TimePart.all.map .dates
+  all := [.dateOfParts, .datetimeOfParts, .timeOfParts, .intervalOver] ++ TimePart.all.map .dates
   code_inj := TwofoldFact.code_inj
   ok := TwofoldFact.entry_ok
 
@@ -352,6 +361,63 @@ theorem two {f : TwofoldFact} (hf : f.strict = true) {vs : List Value} {r : Exce
       | ok => cases h
       | error z => rw [hy, second_error hs.1]; exact .inr rfl
 
+/-- 題名: INTERVAL を整数で割った結果としてありうるのは、マイクロ秒に切り捨てた商と、ナノ秒までの商の 2 つであり、ほかには無い
+
+失敗することも、NULL になることも無い。商がマイクロ秒の整数倍なら、2 つは同じなので、結果は 1 つに決まる（`dividedInterval_whole`）。
+
+変数:
+* `m`、`d`、`ns` — 割られる INTERVAL の月、日、ナノ秒
+* `n` — 割る数
+* `r` — 割り算の結果 -/
+theorem over_two {m d ns n : Int} (h : (Datum.interval m d ns).HasType .interval) (hi : InInt64 n) (hn : n ≠ 0) (r : Except Err Value) :
+    intervalOver.entry.Allows [some (.interval m d ns), some (.int n)] r ↔
+      r = .ok (some (.interval (dividedInterval m d ns n).1 (dividedInterval m d ns n).2.1 (dividedInterval m d ns n).2.2)) ∨
+      r = .ok (some (.interval (intervalQuotient m d ns n).1 (intervalQuotient m d ns n).2.1 (intervalQuotient m d ns n).2.2)) := by
+  have tc := dividedInterval_typed hn h
+  have tq := intervalQuotient_typed hn h
+  have ht : Row.Typed ([Datum.interval m d ns, .int n].map some) [.interval, .int64] := ⟨h, hi, trivial⟩
+  have a : intervalOver.first [some (.interval m d ns), some (.int n)] =
+      .ok (some (.interval (dividedInterval m d ns n).1 (dividedInterval m d ns n).2.1 (dividedInterval m d ns n).2.2)) := by
+    have : Family.app (LibFn.interval .over) [some (.interval m d ns), some (.int n)] =
+        .ok (some (.interval (dividedInterval m d ns n).1 (dividedInterval m d ns n).2.1 (dividedInterval m d ns n).2.2)) := by
+      show Checked.on IntervalFn.over [.interval m d ns, .int n] = _
+      rw [Checked.on_eq (u := .interval) rfl ht]
+      simp only [Checked.raw, IntervalFn.raw, hn, ite_false]
+      exact ite_eq_left tc
+    unfold first
+    rw [show intervalOver.fn = LibFn.interval .over from rfl, this]
+  have b : intervalOver.second [some (.interval m d ns), some (.int n)] =
+      some (.ok (some (.interval (intervalQuotient m d ns n).1 (intervalQuotient m d ns n).2.1 (intervalQuotient m d ns n).2.2))) := by
+    simp only [second, hn, ite_false]
+  generalize Datum.interval (dividedInterval m d ns n).1 (dividedInterval m d ns n).2.1 (dividedInterval m d ns n).2.2 = c at a tc ⊢
+  generalize Datum.interval (intervalQuotient m d ns n).1 (intervalQuotient m d ns n).2.1 (intervalQuotient m d ns n).2.2 = q at b tq ⊢
+  have o : intervalOver.other [some (.interval m d ns), some (.int n)] = if q = c then none else some (.ok (some q)) := by
+    have : intervalOver.fits (.ok (some q)) = true := decide_eq_true tq
+    unfold other
+    rw [a, b]
+    by_cases e : q = c <;> simp [Option.filter, e, this]
+  have v : ∀ x, x ∈ intervalOver.values [some (.interval m d ns), some (.int n)] ↔ x = c ∨ x = q := by
+    intro x
+    unfold values
+    rw [a, o]
+    by_cases e : q = c <;> simp [e]
+  have e0 : intervalOver.values [some (.interval m d ns), some (.int n)] ≠ [] := fun e => by
+    have := (v c).2 (.inl rfl)
+    rw [e] at this; cases this
+  have f0 : intervalOver.entry.fails [some (.interval m d ns), some (.int n)] = false := by
+    simp only [entry, a, o]
+    split <;> rfl
+  match r with
+  | .error x => simp [Entry.Allows, f0]
+  | .ok none => simp [Entry.Allows, entry, strict]
+  | .ok (some x) =>
+    simp only [Except.ok.injEq, Option.some.injEq, ← v x]
+    refine ⟨fun h => ?_, fun hx => ⟨fun _ => by simp, ?_, by simp [entry, hx]⟩⟩
+    · simpa [entry, e0] using h.2.2
+    · rcases (v x).1 hx with rfl | rfl
+      · exact tc
+      · exact tq
+
 -- from the first of a month both ways of counting agree
 example : monthsFrom 19723 19900 1 178 0 = monthSteps 19723 19900 1 178 := by decide +kernel
 
@@ -368,6 +434,10 @@ example : (dates .month).first [some (.date 18292), some (.date 18352), some (.i
 example : dateOfParts.other [some (.int 2024), some (.int 1), some (.int 1)] = none ∧
     dateOfParts.other [some (.int 4294969320), some (.int 1), some (.int 1)] = some (.error .argument) ∧
     timeOfParts.other [some (.int 23), some (.int 59), some (.int 60)] = some (.error .argument) := ⟨rfl, rfl, rfl⟩
+-- 1900 ns by 1: 1000 ns, as BigQuery gave, or 1900 ns; one day by 2 has one result
+example : intervalOver.first [some (.interval 0 0 1900), some (.int 1)] = .ok (some (.interval 0 0 1000)) ∧
+    intervalOver.other [some (.interval 0 0 1900), some (.int 1)] = some (.ok (some (.interval 0 0 1900))) ∧
+    intervalOver.other [some (.interval 0 1 0), some (.int 2)] = none := ⟨rfl, rfl, rfl⟩
 
 end TwofoldFact
 

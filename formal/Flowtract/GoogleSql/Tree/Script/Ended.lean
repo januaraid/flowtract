@@ -280,8 +280,19 @@ theorem into_hides {st : Cutting} {hides : List String} {start : Nat} {q : Strin
     · rfl
     · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; rfl
 
-theorem written_hides {what : String} {args hides : List String} : ∀ {ts : List (String × Served)} {written : List String} {ps : List Piece},
-    writtenPieces what args hides written ts = .ok ps → ∀ p ∈ ps, p.hides = hides
+theorem Served.pieces_hides {s : Served} {what name q temp : String} {own : Bool} {hides : List String} {ps : List Piece × Piece} (h : s.pieces what name q temp own hides = .ok ps) :
+    ∀ p ∈ ps.1 ++ [ps.2], p.hides = hides := by
+  unfold Served.pieces at h
+  split at h
+  · cases h; intro p hp; cases List.mem_singleton.1 hp; rfl
+  · split at h
+    · cases h
+    · obtain ⟨cs, -, rfl⟩ := map_ok.1 h
+      dsimp only
+      split <;> simp
+
+theorem written_hides {what base : String} {args hides : List String} : ∀ {ts : List (String × Served)} {written : List String} {ps : List Piece × List Piece},
+    writtenPieces what base args hides written ts = .ok ps → ∀ p ∈ ps.1 ++ ps.2, p.hides = hides
   | [], _, _, h => by cases h; exact nofun
   | (t, s) :: ts, written, ps, h => by
     simp only [writtenPieces] at h
@@ -291,12 +302,18 @@ theorem written_hides {what : String} {args hides : List String} : ∀ {ts : Lis
     · cases h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
+    obtain ⟨_, h2, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
     cases h
     intro p hp
-    rcases List.mem_cons.1 hp with rfl | hp
-    · rfl
-    · exact written_hides h1 p hp
+    have ha := s.pieces_hides h2 p
+    have hb := written_hides h1 p
+    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp ha hb
+    rcases hp with (hp | hp) | hp | hp
+    · exact ha (.inl hp)
+    · exact hb (.inl hp)
+    · exact ha (.inr hp)
+    · exact hb (.inr hp)
 
 theorem textPieces_gone {sql : String} {st : Cutting} {gate : Option Nat} {x : Execute} {e t : String} {y} (h : textPieces sql st gate x e t = .ok y) (hg : st.Gone n)
     (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by
@@ -366,7 +383,7 @@ theorem effectPieces_gone {served : List Served} {st : Cutting} {what statement 
         obtain ⟨_, _, rfl⟩ := map_ok.1 h
         exact .inr (List.mem_append_right _ hh)
       · exact .inl rfl
-      · rw [written_hides h6 p hp]; exact .inr (List.mem_append_right _ hh)
+      · rw [written_hides h6 p (List.mem_append.2 hp)]; exact .inr (List.mem_append_right _ hh)
 
 theorem callPieces_gone {sql : String} {st : Cutting} {c : ProcCall} {y} (h : callPieces sql st c = .ok y) (hg : st.Gone n)
     (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by

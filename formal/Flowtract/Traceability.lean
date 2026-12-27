@@ -80,6 +80,7 @@ import Flowtract.Verify.Counterexample
 import Flowtract.Describe.Check
 import Flowtract.Assess.Render
 import Flowtract.Assess.Collect
+import Flowtract.GoogleSql.Tree.Script.Refilled
 import Flowtract.Viewer.Screen
 import Flowtract.Viewer.Results
 import Flowtract.Viewer.Operations
@@ -1463,17 +1464,17 @@ def requirements : List Entry := [
             "時計の進み方を表に持たない時間帯の名前を書いた DATE や DATETIME の定数は、BigQuery と同じ値になるものも断る。"]]
           trust := "解析器の答えが述べる、定数の文の中での場所。定数の値の作られ方のうち、その場所の文字列に現れないのは、STRUCT の型の変換だけであり、その途中の型は STRUCT<…> として文に書かれていること。数字、符号、括弧、空白のどれでも始まらない文字列が、日付や時刻としては読まれないこと。数字で始まる文字列が時間帯の名前を持つ時刻として読まれるのは、4 桁か 5 桁の数字に `-` が続くときだけであること。時計の進み方の表が、解析器と BigQuery の時間帯のデータと合っていること。ここで断るもののほかは、解析器が定数の変換を正しく計算すること。値を比べるのは、1 つの文字列か数と、それを包む型の変換だけから成る定数である。" },
         statements := [``Flowtract.GoogleSql.Tree.read_constants, ``Flowtract.GoogleSql.Tree.read_struct_constants, ``Flowtract.GoogleSql.Tree.read_folded] },
-      { title := "マイクロ秒より細かい INTERVAL を DATE、DATETIME、TIMESTAMP に足すか引く計算は失敗し、INTERVAL を整数で割った結果はマイクロ秒の整数倍になる",
+      { title := "マイクロ秒より細かい INTERVAL を DATE、DATETIME、TIMESTAMP に足すか引く計算は失敗し、INTERVAL を整数で割った結果と INTERVAL の AVG には、マイクロ秒に切り捨てた値と、ナノ秒までの値の、どちらもありうる",
         description := {
-          summary := "BigQuery の INTERVAL は、秒の小数点の後を 9 桁まで持てる。日付や時刻が持てるのは 6 桁までなので、細かい INTERVAL を日付や時刻に足す計算は失敗する。その失敗が起こりうる SQL は、起こらないことを証明しなければ、検証が成立しない。"
+          summary := "BigQuery の INTERVAL は、秒の小数点の後を 9 桁まで持てる。日付や時刻が持てるのは 6 桁までなので、細かい INTERVAL を日付や時刻に足す計算は失敗する。その失敗が起こりうる SQL は、起こらないことを証明しなければ、検証が成立しない。割り算と平均では、細かい部分の扱いを文書が定めていないので、どちらの結果でも要件が成り立つことを証明する。"
           scene := some {
             who := "作業時間を INTERVAL の列に持つテーブルから、終了の時刻を計算するデータ開発者"
             situation := "上流のシステムが、ナノ秒までの文字列から、その列を作っている"
             wants := "細かい値が 1 つ来るだけで、毎日の処理が失敗しうることを、運用の前に知る" }
           technical := "モデルの INTERVAL は、月、日、ナノ秒の 3 つの数である（GoogleSql.Core.Datum.interval）。文字列からの変換と定数は、9 桁まで、そのままの値で受け入れる。"
-          limits := "AVG が同じに切り捨てることは、定義（GoogleSql.Core.avgValue）が割り算と同じ計算を使うことで決まっており、この条件の命題は述べない。"
-          trust := "BigQuery の文書は、書き方について 6 桁と述べるだけで、それより細かい値の計算を定めない。割り算の切り捨ては、公開ソースと、有限回の観察による。日付と時刻の足し算と引き算が失敗することは、有限回の観察だけによる。公開ソースでは、失敗せずに、INTERVAL がマイクロ秒に切り捨てられる。" },
-        statements := [``Flowtract.GoogleSql.Core.IntervalFn.finer_fails, ``Flowtract.GoogleSql.Core.IntervalFn.over_micros] },
+          limits := "割り算と平均の命題は、割る数が 0 でないとき、合計が INTERVAL の範囲を出ないときについて述べる。結果がマイクロ秒の整数倍なら、2 つの値は同じである。"
+          trust := "BigQuery の文書は、書き方について 6 桁と述べるだけで、それより細かい値を定めない。9 桁まで持つこと、日付と時刻の足し算と引き算が失敗すること、割り算と AVG の結果がマイクロ秒に切り捨てられることは、どれも有限回の観察による。公開ソースには 2 つの動作がある。1 つは、割り算と平均の結果と、日付と時刻に足す INTERVAL を、マイクロ秒に切り捨てる。もう 1 つは、どれもナノ秒まで残す。足し算と引き算の失敗は、どちらの動作でもない。月の余りを 30 日ずつ、日の余りを 24 時間ずつとして小さい部分に送ることは、文書には無く、公開ソースと観察が合っている。" },
+        statements := [``Flowtract.GoogleSql.Core.IntervalFn.finer_fails, ``Flowtract.GoogleSql.Core.TwofoldFact.over_two, ``Flowtract.GoogleSql.Core.avgInterval_two] },
       { title := "既定のタイムゾーンが UTC であることを確かめる前提が挙がらない文では、TIMESTAMP を扱う関数の呼び出しはどれも、タイムゾーンを書いているか、既定によらない理由が述べてある",
         description := {
           summary := "SQL の外の設定に頼るのは、既定のタイムゾーンを使う文だけであり、そのときは必ず、確かめることとして示す。SQL がタイムゾーンを書いているところには、前提を挙げない。"
@@ -1840,6 +1841,19 @@ def requirements : List Entry := [
             { what := "手続きや、計算できない文字列について宣言した効果が、その処理のする事の全部であること"
               how := "手続きの本体か、文字列を作る処理を読み、書き込むテーブル、置き換える手続きと関数、値を返す引数を、契約の一覧と照らし合わせる" }] },
         statements := [``Flowtract.GoogleSql.Tree.undeclared_refused, ``Flowtract.Translate.step_effects] },
+      { title := "契約が、処理は行だけを変えると述べるテーブルでは、列、制限、既定の値、分割などの知識が呼び出しの後も残り、新しい行も制限の下で書かれる",
+        description := {
+          summary := "手続きの多くは、テーブルの行だけを変える。呼び出しのたびに、NOT NULL、長さ、既定の値、分割が忘れられれば、BigQuery が断る書き込みを見逃し、書かれるはずの値を取り違える。"
+          technical := "契約は、行の行き先のテーブルについて、行だけを変えるか（Core.Gives.table）、作るか作り直すか（Core.Gives.newTable）を述べる。前者は、いまの行をすべて除いて、契約の関数の結果を INSERT で入れる文に置き換わり、その文の後に見えるテーブルは、前と同じである（item_refilled）。NOT NULL や長さについて契約が何も約束しなければ、その INSERT は失敗しうるものとして証明目標に現れる。後者では、処理の前の列や設定は残らず、分からない性質は、名前を挙げて外部で確認する前提に入る（effectNote）。"
+          outOfScope := "行だけを変えると述べられた処理が、本当に行だけを変えること。"
+          scene := some {
+            who := "共通の手続きを、増分更新のモデルの後に呼んでいるデータ開発者"
+            situation := "モデルの列は NOT NULL で、手続きは、同じテーブルに行を足すだけである"
+            wants := "手続きの後の文が、NOT NULL や既定の値をそのまま持つテーブルに書くものとして検証される" }
+          confirm := [
+            { what := "行だけを変えると契約に書いた処理が、列、NOT NULL、長さ、既定の値、分割、設定、キーを変えないこと"
+              how := "手続きの本体に、そのテーブルへの CREATE、ALTER、DROP が無いことを見る。あれば、契約に .newTable と書く" }] },
+        statements := [``Flowtract.GoogleSql.Tree.item_refilled] },
       { title := "スクリプトのトランザクションは、始まりと終わりが交互に現れ、どれも同じスクリプトの中で終わるときだけ受け付ける",
         description := {
           summary := "COMMIT の無いトランザクションの書き込みは、取り消される。それを、残る書き込みとして検証することはない。"
@@ -1943,7 +1957,7 @@ def requirements : List Entry := [
             "渡された変換のスクリプトについては、読んだ文の並びが written_permits の仮定のとおりであることを、変換のたびに検査（followed）で確かめ、通らないスクリプトは断る。だから、その並びについて同じことが言える（step_branches）。そこから作ったノードがどのエラーも許さず（正常実行の証明が示す）、結果が 1 つも無い文にスクリプトが行き着かなければ、分岐をたどって成功した後の対象のテーブルを、ノードも許す（Jobs.branches）。そのときも、書かれたままの文だけが許すエラーで、分岐をたどる実行が失敗することは、ありうる。",
             "比べるスクリプトは、繰り返しを回数だけ並べて書き、CALL と EXECUTE IMMEDIATE を、それが実行する文に置き換えた後のものである。宣言されたキーを確かめるために Flowtract が加えた ASSERT も、その文の 1 つとして入る（送られる SQL には無い）。",
             "スクリプトの部分のそれぞれには、その部分のために読んだ文が当たる。どれが当たるかは、読んだものから 1 通りに決まる（jobsRead_unique）。読んだ文が、書かれた文のすることを表していることは、ここでは述べない。",
-            "仮定として残るもの：条件を付けて書いた INSERT、UPDATE、MERGE などの対象のうち、スクリプトの前から在るテーブルの行が、列の型に合うこと。検証の命題の前提は、入力のテーブルと実行前からあるテーブルについて、同じことを述べるが、2 つをつなぐ定理は無い。",
+            "仮定として残るもの：条件を付けて書いた INSERT、UPDATE、MERGE などの対象のうち、スクリプトの前から在るテーブルの行が、列の型に合うこと。検証の命題の前提は、入力のテーブルと実行前からあるテーブルについて、同じことを述べるが、2 つをつなぐ定理は無い。もう 1 つは、変換が、最初に CREATE TABLE IF NOT EXISTS で作る対象のテーブルを、無いとして読んだ場合に、それが無いこと。変換は、在る場合と無い場合に分けて読み、どちらか分からない文を断るが、これをこの仮定につなぐ定理は無い。",
             "対象のテーブルについての結論（Jobs.branches）は、読んだ文に Flowtract が何も書き加えないときの、その文についてのものである（commands_same、operationCommands_same）。スクリプトが読むか作るテーブルの行が期限で消えうるとき、ほかの者も書くテーブルを変えるとき、ほかのノードが宣言するキーか外部キーを、最初の文の前か最後の文の後に確かめるときは、書き加えた後の並びと、つなぐ定理は無い。"]]
           trust := "条件の式の木が、書かれた条件を BigQuery が読む意味であること。変数の名前と、変数のテーブルの対応。"
           scene := some {
