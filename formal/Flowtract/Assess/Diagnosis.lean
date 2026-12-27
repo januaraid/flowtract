@@ -435,6 +435,9 @@ def listed (parts : List PartReport) : Bool :=
 def NodeReport.reads (r : NodeReport) : List String :=
   if listed r.parts then r.parts.flatMap (·.reads) else r.deps
 
+/-- 意味: 変換が列を求めるテーブル。クエリが読むもの、読まれずに依存先に宣言されたもの、前後の文だけが書くもの。 -/
+def NodeReport.needsColumns (r : NodeReport) : List String := r.reads ++ r.unread ++ r.beside
+
 /-- **The statements around a view are told as part of the view.** The node that holds them is Flowtract's own (`Adapter.RawNode.apart`).
 
 意味: ビューの診断に、その前後の文だけのノードの診断 `ss` を加えたもの。 -/
@@ -1113,16 +1116,16 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
         let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n⟩
         let sent := if n.kind.computed then { n with contract := [] } else n
         let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
-        let start := GoogleSql.Tree.Scope.start n.name none (Translate.besideTables n tables)
+        let start := GoogleSql.Tree.Scope.start n.name none (Translate.aroundTables n tables)
         let creation := texts [] .create
         let found := match (desk "create").jobs 0 start creation with
           | .ok (.read cs s _) =>
             (s.table? n.name).bind fun own =>
               let cols := own.cols.map (·.1)
               if n.kind == .operation then
-                if Translate.keepsOwn n cs then unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.besideTables n tables)) creation else none
+                if Translate.keepsOwn n cs then unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.aroundTables n tables)) creation else none
               else
-                (unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.besideTables n tables)) (texts cols .incremental)).or
+                (unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.aroundTables n tables)) (texts cols .incremental)).or
                   (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
         let reasons := (refusedStatement D stop found).map (procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
@@ -1142,11 +1145,15 @@ def unread (p : Project) (n : RawNode) (parts : List PartReport) : List String :
 def unreadBeside (n : RawNode) (parts : List PartReport) : List String :=
   if listed parts then n.beside.filter fun d => n.declaredDeps.contains d && !(parts.flatMap (·.reads)).contains d else []
 
+/-- 意味: どのクエリも読まないのに、変換がスキーマの宣言を求め、その宣言もメタデータも無い外部の入力テーブル。ビューの前後の文だけのノードでは、文が書くテーブルだけ。 -/
+def schemaAsked (p : Project) (n : RawNode) (parts : List PartReport) : List String :=
+  (if n.sentFor.isSome then unreadBeside n parts else unread p n parts ++ unreadBeside n parts).filter fun d =>
+    (p.look d).isNone && (p.schemas[d]?).isNone && p.content.sources.contains d
+
 /-- 意味: 宣言された依存についての妨げ。クエリが読まない外部の入力テーブルにも、変換はスキーマの宣言を求めるので、無ければ挙げる。ビューの前後の文だけのノードでは、文が書くテーブルについてだけ挙げる。ほかはビューが挙げる。
 クエリが読むテーブルとの食い違いの判定は、変換が使う検査（`Dependency.nodeOk`）そのもの。 -/
 def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : List Obstacle :=
-  let own := if n.sentFor.isSome then unreadBeside n parts else unread p n parts ++ unreadBeside n parts
-  let bare := (own.filter fun d => (p.look d).isNone && (p.schemas[d]?).isNone && p.content.sources.contains d).map fun d =>
+  let bare := (schemaAsked p n parts).map fun d =>
     if n.beside.contains d then
       ⟨.matter .missingSchema, some .statements, .artifact, "the schema of the table " ++ d ++ ", which a statement before or after the query writes, is not known: declare it in the Lean project (--project) or give metadata of the table (--metadata)"⟩
     else (⟨.matter .missingSchema, none, .artifact, "the schema of the external input table " ++ d ++
@@ -1173,11 +1180,59 @@ def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements :
   let parts := if n.external.isSome then parts.map fun q => { q with used := q.underContract } else parts
   let found := artifactObstacles n ++ externalObstacles p n ++ dependencyObstacles p n (parts.filter (·.part != .statements)) ++ statements
   let derived := ((parts.find? (·.part == .create)).bind (·.columns)).or ((parts.find? (·.part == .statements)).bind (·.columns))
-  { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, beside := unreadBeside n parts, parts
+  { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, beside := unreadBeside n (parts.filter (·.part != .statements)), parts
     own := found
     table := match derived.filter fun t => Schema.wellFormed [t] with
       | some t => some t
       | none => p.nodeMetadata[n.name]? }
+
+/-- 題名: どのクエリも読まないテーブルのスキーマが無いことを妨げに挙げるとき、そのテーブルは、ノードの診断が列を要るとするテーブルにも入る
+
+**A table counted as "information missing" is among those whose columns are asked for**, also where the statements beside the query
+could not be examined.
+
+変数:
+* `p`、`n` — プロジェクトと、そのノード
+* `parts`、`statements` — ノードのクエリの診断と、前後の文の妨げ
+* `d` — テーブルの完全な名前。例: 前後の文が記録を書くテーブル -/
+theorem schemaAsked_needed (p : Project) (n : RawNode) (parts : List PartReport) (statements : List Obstacle) {d : String}
+    (h : d ∈ schemaAsked p n ((assemble p n parts statements).parts.filter (·.part != .statements))) :
+    d ∈ (assemble p n parts statements).needsColumns := by
+  have hb : (assemble p n parts statements).beside = unreadBeside n ((assemble p n parts statements).parts.filter (·.part != .statements)) := rfl
+  have hu : (assemble p n parts statements).unread = unread p n (assemble p n parts statements).parts := rfl
+  have hd : (assemble p n parts statements).deps = n.declaredDeps := rfl
+  generalize assemble p n parts statements = r at *
+  unfold schemaAsked at h
+  replace h := (List.mem_filter.1 h).1
+  unfold NodeReport.needsColumns
+  rw [List.mem_append, List.mem_append]
+  have beside : d ∈ unreadBeside n (r.parts.filter (·.part != .statements)) → d ∈ r.beside := fun h => hb ▸ h
+  split at h
+  · exact .inr (beside h)
+  rcases List.mem_append.1 h with h | h
+  · unfold unread at h
+    dsimp only at h
+    split at h
+    · rename_i hc
+      obtain ⟨hm, hk⟩ := List.mem_filter.1 h
+      simp only [Bool.and_eq_true] at hc hk
+      by_cases hl : listed r.parts = true
+      · by_cases hr : d ∈ r.parts.flatMap (·.reads)
+        · exact .inl (.inl (by unfold NodeReport.reads; rw [ite_eq_left hl]; exact hr))
+        · refine .inl (.inr ?_)
+          rw [hu]
+          unfold unread
+          dsimp only
+          rw [hl, hc.2, ite_eq_left (by rfl)]
+          refine List.mem_filter.2 ⟨hm, ?_⟩
+          have hr' : (r.parts.flatMap (·.reads)).contains d = false := by simpa using hr
+          simp only [hk, hr', Bool.not_false, Bool.and_true]
+      · refine .inl (.inl ?_)
+        unfold NodeReport.reads
+        rw [ite_eq_right hl, hd]
+        exact List.mem_eraseDups.1 hm
+    · cases h
+  · exact .inr (beside h)
 
 /-- 意味: ノードのクエリのうち、書かれたままのものを解析器に聞くもの。文で送られるノードについて、変換が聞くのは文だけなので、答えを集めるだけの
 実行（`Project.collecting`）では聞かない。 -/
@@ -1230,7 +1285,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
   let asked (r : Translate.Request) := (r.id, r.entry, r.payload)
   let sent := if n.kind.computed then { n with contract := [] } else n
   let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
-  let start := GoogleSql.Tree.Scope.start n.name none (Translate.besideTables n tables)
+  let start := GoogleSql.Tree.Scope.start n.name none (Translate.aroundTables n tables)
   let creation := texts [] .create
   let stop (path : String) (s : GoogleSql.Tree.Scope) (texts : List String) : List ((String × Place) × List Translate.Request) :=
     ((stopJobs (desk responses path) 0 s texts).map fun x => ((path, x.1), x.2)).toList
@@ -1242,7 +1297,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
         | none => []
         | some own =>
           let cols := own.cols.map (·.1)
-          let there := GoogleSql.Tree.Scope.start n.name (some own) (Translate.besideTables n tables)
+          let there := GoogleSql.Tree.Scope.start n.name (some own) (Translate.aroundTables n tables)
           if n.kind == .operation then if Translate.keepsOwn n cs then stop "incremental" there creation else []
           else stop "incremental" there (texts cols .incremental) ++
             (if texts cols .refresh = creation then [] else stop "refresh" start (texts cols .refresh))

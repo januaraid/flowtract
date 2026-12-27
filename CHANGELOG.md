@@ -103,6 +103,7 @@ nothing and prints no steps; the ones here hold all the same.
   contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.
 - **Several targets in one project:** `target` in `Spec.Evidence` (optional, the last field) says which target a proof is for.
 - **`flowtract assess`** says for every call that needs a contract what is known of it and what you have to look up (`forms` in the JSON).
+  `--summary counts` has the counts at the top of the diagnosis too (`overview`: every table in exactly one of them).
   When you compare a summary with one of `v0.1.0-dev.5`, read `docs/assess-guide.md` chapter 5 first: some counts mean something else.
   The next steps and the summary name only the obstacles in the way of a final table; those of other nodes, an operation nothing depends on for example,
   stand in the list of the nodes under `DETAILS`. Final tables whose SQL could not be analysed have a next step of their own (`readObstacles`).
@@ -151,8 +152,11 @@ nothing and prints no steps; the ones here hold all the same.
   is known to count (`docs/translate-guide.md` chapter 5; also which sources of a `MERGE` do).
 - **Constants made from a text or a number** are refused (4) where the value the analyzer computed is not the one Flowtract computes, or cannot be compared: a time with seven or more
   digits after the point of the second, `NUMERIC '5e-10'`, a number with blanks around it. Write the value in another way, `NUMERIC '0.000000001'` for example.
-- **Primary and foreign keys** a statement or an enforced dbt contract declares are accepted, and prove nothing: you are asked to confirm, or to prove as a requirement, that the
-  rows do not violate them. A key on a column that is not there or has a type no key can have is refused (4).
+- **Primary and foreign keys** a statement or an enforced dbt contract declares are accepted, and conclude nothing by themselves. BigQuery does not check them but may rely on them,
+  so the proof of normal execution **has to show that the rows the pipeline writes satisfy them**; an input that breaks one is a counterexample, although no statement fails (JSON code
+  `declaredKeyBroken`). Where the key follows from the input only, state the assumption on the input; of rows from before the run, on the table before the run. A key you do not need is
+  best not declared. `flowtract assess` marks such targets (`the rows have to satisfy the declared keys`). How: `docs/translate-guide.md` and chapter 5 of `docs/verify-guide.md`; an example is
+  `testdata/shop/keys`. A key on a column that is not there or has a type no key can have is refused (4).
 - **Rows an access policy hides:** of a table that keeps its rows between runs you are asked to confirm that neither a row access policy nor
   data masking hides rows or values from the account that runs the pipeline.
 - **A very large statement ends with 4** (outside the supported range). Counted are the operations and columns after every `WITH`

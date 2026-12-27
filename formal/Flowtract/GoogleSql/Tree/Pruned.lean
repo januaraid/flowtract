@@ -246,12 +246,40 @@ def WinGroup.sources : WinGroup → List (ColId × List ColId)
 def Agg.reads : Agg → List ColId
   | .mk _ _ as _ _ _ os _ => Expr.readsAll as ++ os.map (·.col.id)
 
+/-- 意味: NULL でない定数であること。 -/
+def Expr.fixed : Expr → Bool
+  | .lit _ .null .. => false
+  | .lit .. => true
+  | _ => false
+
+mutual
+/-- **A computed column that BigQuery may take for a constant is no column of a table.** BigQuery works out constants before it looks for the filter: with the key `IF(FALSE, u.k, 1)` it was
+seen to refuse the MERGE, with `COALESCE(u.k, 0)`, `COALESCE(1, u.k)`, `u.k + 1`, `u.k * 0` and `CAST(CAST(u.k AS STRING) AS INT64)` to accept it (2026-12-26, once each). The documentation
+does not say what is worked out, so this is a closed list of these forms; any other leaves the premise.
+
+意味: 列 `is` のどれかの値か、それを `COALESCE`、`+`、`*`、型の変換で、NULL でない定数と合わせたものであること。 -/
+def Expr.varies (is : List ColId) : Expr → Bool
+  | .col c false => is.contains c.id
+  | .cast _ a _ => a.varies is
+  | .call f _ as => ["GoogleSQL:coalesce", "GoogleSQL:$add", "GoogleSQL:$multiply"].contains f.name && Expr.anyVaries is as
+  | _ => false
+/-- 意味: 式の並びの、少なくとも 1 つが `Expr.varies` で、残りが NULL でない定数か `Expr.varies` であること。 -/
+def Expr.anyVaries (is : List ColId) : List Expr → Bool
+  | [] => false
+  | [a] => a.varies is
+  | a :: as => if a.varies is then as.all (·.fixed) || Expr.anyVaries is as else a.fixed && Expr.anyVaries is as
+end
+
+/-- 意味: 集約のうち、MAX で、引数が `Expr.varies` であること。集約の列で確かめた形は、これだけである。 -/
+def Agg.varies (is : List ColId) : Agg → Bool
+  | .mk f _ as _ _ _ _ _ => f.name == "GoogleSQL:max" && Expr.anyVaries is as
+
 mutual
 /-- BigQuery was seen (2026-12-26, single statements) to accept a MERGE that inserts, with the filter in ON, where the source is a table, `(SELECT MAX(k) AS k FROM u)`, a
 SELECT DISTINCT, a LEFT JOIN of tables, a UNION ALL of two reads, or a table reduced by ROW_NUMBER (with WHERE or QUALIFY), and to refuse it where the source is a row of constants, also with a subquery on a table as a value or joined with a table. So this is a closed list: tables, their joins, and what WHERE, a
 projection, GROUP BY, a window function, UNION ALL, ORDER BY, LIMIT and WITH make of them. A view was seen to be looked into: one that selects a constant is refused, one over a table is accepted.
 
-意味: 走査のどの行も、テーブル（スクリプトの変数のものではない）の行から作られるときの、テーブルの列から計算した列の識別番号。定数や `UNNEST` が行を作るところがあるか、一覧に無い処理があれば「なし」。`vs` は、パイプラインのビューの
+意味: 走査のどの行も、テーブル（スクリプトの変数のものではない）の行から作られるときの、テーブルの列をそのまま渡すか、定数にならないと確かめた形（`Expr.varies`、`Agg.varies`）で計算した列の識別番号。定数や `UNNEST` が行を作るところがあるか、一覧に無い処理があれば「なし」。`vs` は、パイプラインのビューの
 名前と、テーブルの列から計算した列の名前（小文字）。`INFORMATION_SCHEMA` のビューは、中の問い合わせが分からないので「なし」。`ws` は、`WITH` の名前と、その列ごとに、テーブルの列から計算したものかどうか。 -/
 def Scan.tableColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) : Scan → Option (List ColId)
   | .table h n _ _ =>
@@ -263,8 +291,8 @@ def Scan.tableColumns (vs : List (String × Option (List String))) (ws : List (S
   | .join _ _ l r _ _ => match l.tableColumns vs ws, r.tableColumns vs ws with
     | some a, some b => some (a ++ b)
     | _, _ => none
-  | .project _ cs i => (i.tableColumns vs ws).map fun is => is ++ (cs.filter (·.2.reads.any is.contains)).map (·.1.id)
-  | .aggregate _ i ks as => (i.tableColumns vs ws).map fun is => (ks.filter (·.2.reads.any is.contains)).map (·.1.id) ++ (as.filter (·.2.reads.any is.contains)).map (·.1.id)
+  | .project _ cs i => (i.tableColumns vs ws).map fun is => is ++ (cs.filter (·.2.varies is)).map (·.1.id)
+  | .aggregate _ i ks as => (i.tableColumns vs ws).map fun is => (ks.filter (·.2.varies is)).map (·.1.id) ++ (as.filter (·.2.varies is)).map (·.1.id)
   | .filter _ i _ | .orderBy _ i _ | .limit _ i _ _ | .keyed _ i _ | .analytic _ i _ => i.tableColumns vs ws
   | .setOp h "UNION_ALL" is => (Scan.sideColumns vs ws h.all.length is).map fun bs => ((h.all.zip bs).filter (·.2)).map (·.1.id)
   | _ => none

@@ -72,7 +72,7 @@ file disagrees with them, they win.
 8. Get the columns of those tables, and only these, as one JSON file. The diagnosis prints a query for INFORMATION_SCHEMA.COLUMNS (metadataQuery in the JSON form); bq show --format=json \<project>:\<dataset>.\<table> works too, several outputs as one JSON array, and is the form to take at once for a table with a STRING inside a STRUCT: the query does not say the collation of such a STRING, and flowtract import-bq-schema, which makes the Lean declarations from the same file later, asks for it. Never write a schema from memory or by guessing from the SQL.
 9. Run the same command with --metadata \<file>, once as text and once with --format json. Repeat the two steps while a table is still listed as missing.
 10. Report: how many final tables are within the range, outside it and undetermined; for each obstacle the feature and the tables; what information is missing. Say that "within the range" means the SQL can be converted, not that anything is proved. Which table matters most is the user's decision.
-11. If something is to leave the organisation, make it with --summary counts or --summary presence: fixed words and numbers, no name and no SQL. The user reads it and decides.
+11. If something is to leave the organisation, make it with --summary counts (the numbers of step 10 and the features) or --summary presence (the features without any number): fixed words, no name and no SQL. An error message is no summary: it can name tables and files, also with --summary. The user reads what is to leave and decides.
 
 ## Scenes and the commands, in order
 

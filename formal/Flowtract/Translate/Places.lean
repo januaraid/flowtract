@@ -74,12 +74,13 @@ def batchWords (q : String) : String :=
   if (q.splitOn Adapter.batchStart).length > 1 then ", counted with the condition of the batch that dbt writes into it" else ""
 
 /-- 意味: ノード `n` の、作者の書いた問い合わせと、その呼び名。長いものが先に並ぶ。増分の問い合わせが、作成の問い合わせで始まることがあるからである。
-強制される契約があれば、契約の列を選ぶために dbt が問い合わせの前に書く文字列も含む。契約にあって問い合わせに無い列は、そこで見つかる。 -/
+強制される契約があれば、契約の列を選ぶために dbt が問い合わせの前に書く文字列も含む。契約にあって問い合わせに無い列は、そこで見つかる。
+その文字列は最後に並ぶ。問い合わせの最初の文字は、その文字列の終わりでもあるが、作者の問い合わせの中とするためである。 -/
 def authored (n : RawNode) : List (String × String) :=
   let all := (n.compiledSql.map (·, " of the query")).toList ++ ((n.incremental.bind (·.query)).map (·, " of the incremental query")).toList ++
     ((n.incremental.bind (·.refresh)).map (·, " of the query of a full refresh")).toList
-  let before := if n.contract.isEmpty then [] else [(Adapter.contractBefore n.contract, " of what dbt writes before the query, from the columns of the enforced contract")]
-  (before ++ all.map fun q => (Adapter.bareStatement (asAuthored n q.1), q.2 ++ batchWords q.1)).mergeSort fun a b => b.1.length ≤ a.1.length
+  let wrapping := if n.contract.isEmpty then [] else [(Adapter.contractBefore n.contract, " of what dbt writes before the query, from the columns of the enforced contract")]
+  ((all.map fun q => (Adapter.bareStatement (asAuthored n q.1), q.2 ++ batchWords q.1)).mergeSort fun a b => b.1.length ≤ a.1.length) ++ wrapping
 
 /-- 意味: ノード `n` の問い合わせ `q` から Flowtract が書いた文 `sql` についての解析器の文 `text` を、作者の書いた問い合わせの中の場所で書き直したもの。 -/
 def placesIn (n : RawNode) (q sql text : String) : String :=

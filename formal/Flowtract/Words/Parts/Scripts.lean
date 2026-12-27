@@ -163,7 +163,7 @@ reading_noun psAlterEffect : "列の名前も型も値も変えないALTERが変
 reading_phrase psDescribedNotes (p : Option String) (c : Tree.RawTable) : "場所{p}の文が作る新しいテーブル{c}に付けた説明と札について、外部で確認する前提の文の一覧（無ければ空）" := Tree.describedNotes p c
 reading_names Flowtract.GoogleSql.Tree.item_passed : "env" => "読み取りの環境", "s" => "文の前の範囲", "s'" => "直した後の範囲", "it" => "文", "ddl" => "DDLか", "m" => "解析器の答え",
   "r" => "読んだ結果", "st" => "読んだ文", "joined" => "変数の表", "cs" => "直した並び", "t" => "前提の文"
-reading_phrase psSent (d : String → Translate.Desk) (o : List Tree.ScopeTable) (n : Adapter.RawNode) (p : String) (s : Tree.Scope) (ts : List String) :
+reading_phrase psSent (d : String → Translate.Desk) (o : Tree.Surroundings) (n : Adapter.RawNode) (p : String) (s : Tree.Scope) (ts : List String) :
     "{n}は、実行の種類{p}で、{s}の見えるところから、ジョブの文字列{ts}を送る（読み取りの材料：{d}、前からあって書いてよいほかのテーブル：{o}）"
   note "実行の種類には、作成、更新、全件更新がある。更新は、作成が残すテーブルが在るところから始まる。" := Translate.Sent d o n p s ts
 reading_noun psReadItem : "スクリプトの中で読んだ文" note "文の前に見えるもの、文、解析器の答え、文がすることと文の後に見えるものの組。" := Translate.ReadItem
@@ -174,7 +174,7 @@ reading_phrase psJobIn (t : Translate.Desk) (j : Nat) (s : Tree.Scope) (ts : Lis
 reading_names Flowtract.Translate.step_passed : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告",
   "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列",
   "commands" => "読んだ文の並び", "s" => "終わりの範囲", "z" => "読んだ文", "t" => "前提の文"
-reading_phrase psSending (d : String → Translate.Desk) (o : List Tree.ScopeTable) (n : Adapter.RawNode) : "{n}は、作成のスクリプトを送り、増分更新のノードなら、更新のスクリプトも送る（読み取りの材料：{d}、前からあって書いてよいほかのテーブル：{o}）"
+reading_phrase psSending (d : String → Translate.Desk) (o : Tree.Surroundings) (n : Adapter.RawNode) : "{n}は、作成のスクリプトを送り、増分更新のノードなら、更新のスクリプトも送る（読み取りの材料：{d}、前からあって書いてよいほかのテーブル：{o}）"
   := Translate.Sending d o n
 reading_phrase psSpoken (e : Tree.Env) (z : Translate.ReadItem) (told : String → Prop) :
     "{z}は、黙って読み飛ばされていない（読み取りの環境：{e}、伝えてある文：{told}）"

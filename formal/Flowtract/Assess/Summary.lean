@@ -1,4 +1,4 @@
-import Flowtract.Assess.Run
+import Flowtract.Assess.Standing
 
 /-!
 # Flowtract.Assess.Summary — the summary without anything of the user's
@@ -66,6 +66,9 @@ structure Summary where
   /-- Where the obstacles of the tables stand: of all tables, and of the final ones. -/
   origins : Origins
   finalOrigins : Origins
+  /-- Every table in one count, as at the top of the diagnosis: of the final tables, and of all. -/
+  finalCounts : Counts
+  allCounts : Counts
 
 /-- 意味: 妨げのある場所で分けた、対象の件数。どの対象も、ちょうど 1 つに数える。 -/
 def originsOf (ts : List TargetReport) : Origins :=
@@ -119,7 +122,7 @@ def readTables (r : Result) : Std.HashSet String :=
 スキーマを求める。契約が名前を挙げるモデルとルーチンには求めない（クエリがテーブルとして読むと分かっているときは求める）。 -/
 def withoutSchema {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   let nodes := r.nodes.filter (·.sort != .test)
-  let needed := Lookup.setOf (nodes.flatMap fun n => n.reads ++ n.unread ++ n.beside)
+  let needed := Lookup.setOf (nodes.flatMap (·.needsColumns))
   let named := Lookup.setOf (nodes.flatMap fun n => n.parts.flatMap (·.reads))
   (externalInputs b).filter fun s => needed.contains s && !b.project.schemas.contains s &&
     (named.contains s || !Translate.isExternal b.project.contracts s)
@@ -175,7 +178,9 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
       let counted := ordered.eraseDups.map fun s => (s, (ordered.filter (· == s)).length)
       counted.mergeSort fun x y => y.2 ≤ x.2
     origins := originsOf r.targets
-    finalOrigins := originsOf finals }
+    finalOrigins := originsOf finals
+    finalCounts := .of finals
+    allCounts := .of r.targets }
 
 /-! ## What is printed -/
 
@@ -190,6 +195,7 @@ inductive Label where
   | restsOn | premise | contracts | contractCounts | usesContract | nodesUsingUnderContract | explanation
   | origins | ownOnly | upstreamOnly | ownAndUpstream | noObstacle
   | counted | countedText | defectiveNodes | defects | defectsText
+  | overview | allTables | restingOnContract | standing (s : Standing)
   deriving DecidableEq
 
 def Label.all : List Label :=
@@ -199,9 +205,13 @@ def Label.all : List Label :=
     .nodesUsing, .nodesUsingSyntaxOnly, .nodesBlocked, .finalTablesBlocked, .blockingSets, .present, .blocking,
     .restsOn, .premise, .contracts, .contractCounts, .usesContract, .nodesUsingUnderContract, .explanation,
     .origins, .ownOnly, .upstreamOnly, .ownAndUpstream, .noObstacle,
-    .counted, .countedText, .defectiveNodes, .defects, .defectsText]
+    .counted, .countedText, .defectiveNodes, .defects, .defectsText,
+    .overview, .allTables, .restingOnContract] ++ Standing.all.map .standing
 
-theorem Label.mem_all (l : Label) : l ∈ Label.all := by cases l <;> decide
+theorem Label.mem_all (l : Label) : l ∈ Label.all := by
+  cases l with
+  | standing s => cases s <;> decide
+  | _ => decide
 
 def Label.text : Label → String
   | .schema => "schema"
@@ -254,7 +264,11 @@ def Label.text : Label → String
   | .noObstacle => "noObstacle"
   | .counted => "counted"
   | .countedText =>
-    "nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. nodesBlocked: of the nodes a final table is or depends on, and every node with a defect; an obstacle of a node on which no final table depends blocks none, and only the full diagnosis lists it. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure."
+    "overview: every table in exactly one count, by where it stands, as at the top of the diagnosis; withinRestingOnContract is a part of within. tables, finalTables by classes: the classes of a table can be several, so a count there is that of one combination of classes. nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. nodesBlocked: of the nodes a final table is or depends on, and every node with a defect; an obstacle of a node on which no final table depends blocks none, and only the full diagnosis lists it. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure."
+  | .overview => "overview"
+  | .allTables => "allTables"
+  | .restingOnContract => "withinRestingOnContract"
+  | .standing s => s.word
   | .defectiveNodes => "defectiveNodes"
   | .defects => "defects"
   | .defectsText =>
@@ -292,6 +306,11 @@ inductive Doc where
   | arr (items : List Doc)
   | obj (fields : List (Label × Doc))
 
+/-- 意味: 対象の並びの件数の出力。 -/
+def Counts.doc (c : Counts) : Doc :=
+  .obj ((.total, .count c.total) :: (.restingOnContract, .count c.underContract) ::
+    c.standings.map fun x => (.standing x.1, .count x.2))
+
 /-- 意味: 集計の出力。`presence` のときは、機能の有無だけで、件数を一つも持たない。 -/
 def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
   let l (x : Label) : Doc := .text (.label x)
@@ -321,6 +340,7 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
     .obj (head ++
       [(.scope, l (if s.oneTarget then .oneTarget else .wholeProject)),
         (.counted, l .countedText),
+        (.overview, .obj [(.finalTables, s.finalCounts.doc), (.allTables, s.allCounts.doc)]),
         (.nodes, .arr (s.nodes.map fun x => .obj [(.kind, .text (.sort x.1)), (.count, .count x.2)])),
         (.defectiveNodes, .count s.defective),
         (.externalInputs, .obj [(.total, .count s.externalInputs), (.withoutSchema, .count s.externalInputsWithoutSchema)]),
