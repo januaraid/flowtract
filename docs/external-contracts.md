@@ -87,6 +87,7 @@ def loadedAfter : Contract where
     inputs := ["id"]                     -- 処理の前の p.d.log の列
     allows := fun a t => ∃ added, t.Perm (a.rows ++ added) ∧ ∀ r ∈ added, ∃ n, r = [Value.int n] ∧ 1 ≤ n
     effect := some { statement := "p.d.add", reads := ["p.d.log"], gives := .table "p.d.log" }
+    -- fails を書かなければ、いつでも失敗しうるので、正常実行は証明できない
   ```
 
 - 手続きの本体にある、`t` を作るか変える文によって、書き方が決まる。
