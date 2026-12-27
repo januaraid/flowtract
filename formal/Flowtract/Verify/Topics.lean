@@ -103,6 +103,17 @@ def Topic.nameEn : Topic → String
   | .moment => "Moment of the run"
   | .other _ => "Other"
 
+/-- Every fact once, in a fixed order; the last one stands for every text no fact is known of.
+
+意味: 事実の一覧。決まった順に並ぶ。最後の「その他」は、知らない文のどれをも代表する。 -/
+def Topic.all : List Topic :=
+  [.artifacts, .interference, .update, .macros, .retry, .compileState, .refreshFlag, .version, .execution, .expiration, .timeZone, .statements,
+    .inputs, .visible, .viewReading, .earlier, .refreshedRows, .collation, .intervals, .inputSchema, .existingSchema, .contracts, .capacity, .moment,
+    .other ""]
+
+theorem Topic.nameEn_listed (t : Topic) : t.nameEn ∈ Topic.all.map Topic.nameEn := by
+  cases t <;> simp [Topic.all, Topic.nameEn]
+
 /-- 意味: 事実が、パイプラインのテーブルや設定ごとに違うか、どの実行でも同じことを求めるか、信頼するだけのものか。 -/
 inductive Place where
   | pipeline

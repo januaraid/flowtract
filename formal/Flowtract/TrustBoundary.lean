@@ -1005,8 +1005,11 @@ formal model. What it rests on and does not establish:
   else writes a table between the nodes.
 * **INTERVAL values finer than a microsecond.** BigQuery keeps nine digits after the point of a second, also in a stored table (observed), where the documentation names six; the model holds
   whole microseconds (`GoogleSql.Core.Datum.interval`). A constant with a finer value is refused. That none comes in from an input table, from a table as it was before the run, from
-  external processing or from a text converted to INTERVAL is an outside premise, listed when one can (`Translate.intervalPremise`, `Translate.step_intervals`). Trusted: that from whole
-  microseconds the operations of the supported range compute whole microseconds (observed for the division and for AVG, which cut finer digits off; each a few times).
+  external processing or from a text converted to INTERVAL, also in a field of a STRUCT, is an outside premise, listed when one can (`Translate.intervalPremise`, `Translate.step_intervals`).
+  Proved from the types of all functions: a function that gives an INTERVAL and is given none is such a conversion, one of the functions and operators of INTERVAL, or ERROR
+  (`GoogleSql.Core.Fn.interval_from`; aggregate and window functions: `AggFn.interval_from`, `WinFn.interval_from`). Assumed: that these are the only ways into a run at all (the
+  proof is about types and about functions, not about how BigQuery makes values), and that the functions, operators and aggregates of INTERVAL compute whole microseconds from whole
+  microseconds (observed for the division and for AVG, which cut finer digits off; each a few times).
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
   Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
   and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`).

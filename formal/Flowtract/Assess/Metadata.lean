@@ -56,6 +56,13 @@ def params : List Tok → List Nat × List Tok
       (ts.dropWhile (· != .sym ')')).tail)
   | ts => ([], ts)
 
+/-- A declaration has no place for the parameter of a type inside a STRUCT or a RANGE. For a length or a precision that is a limit less to know; a
+TIMESTAMP with more than 6 digits is another set of values.
+
+意味: STRUCT の項目か RANGE の要素の型 `t` に、型の引数 `ps` があるときの、宣言に書く型。マイクロ秒より細かい TIMESTAMP は、知らない型とする。 -/
+def inside (t : ColType) (ps : List Nat) : ColType :=
+  if t == .timestamp && ps.any (6 < ·) then .other ("TIMESTAMP(" ++ ", ".intercalate (ps.map toString) ++ ")") else t
+
 mutual
 /-- 意味: `INFORMATION_SCHEMA` の書き方の型 1 つを読む。型、繰り返しか、型の引数、残りの語。知らない
 名前は、書かれたまま `other` にする。 -/
@@ -67,7 +74,7 @@ def type? : (fuel : Nat) → List Tok → Option (ColType × Mode × List Nat ×
     | _ => none
   | fuel + 1, .word "RANGE" :: .sym '<' :: ts =>
     match type? fuel ts with
-    | some (t, .nullable, _, .sym '>' :: rest) => some (.range t, .nullable, [], rest)
+    | some (t, .nullable, ps, .sym '>' :: rest) => some (.range (inside t ps), .nullable, [], rest)
     | _ => none
   | fuel + 1, .word "STRUCT" :: .sym '<' :: ts =>
     match fields? fuel ts with
@@ -82,9 +89,9 @@ def fields? : (fuel : Nat) → List Tok → Option (List Schema.Field × List To
   | 0, _ => none
   | fuel + 1, .word n :: ts =>
     match type? fuel ts with
-    | some (t, m, _, .sym '>' :: rest) => some ([.mk n t m], rest)
-    | some (t, m, _, .sym ',' :: rest) =>
-      (fields? fuel rest).map fun x => (.mk n t m :: x.1, x.2)
+    | some (t, m, ps, .sym '>' :: rest) => some ([.mk n (inside t ps) m], rest)
+    | some (t, m, ps, .sym ',' :: rest) =>
+      (fields? fuel rest).map fun x => (.mk n (inside t ps) m :: x.1, x.2)
     | _ => none
   | _ + 1, _ => none
 end
@@ -104,6 +111,10 @@ example : ofTypeText "ARRAY<STRUCT<a INT64, `b c` ARRAY<STRING>, d NUMERIC(10, 2
 
 example : ofTypeText "NUMERIC(10, 2)" = some (.numeric, .nullable, [10, 2]) ∧
     ofTypeText "ARRAY<INT64" = none := by decide +kernel
+
+example : ofTypeText "TIMESTAMP(12)" = some (.timestamp, .nullable, [12]) ∧
+    ofTypeText "STRUCT<a TIMESTAMP(12), b TIMESTAMP(6)>" =
+      some (.struct [.mk "a" (.other "TIMESTAMP(12)") .nullable, .mk "b" .timestamp .nullable], .nullable, []) := by decide +kernel
 
 /-- One row of `INFORMATION_SCHEMA.COLUMNS`. -/
 structure Row where
