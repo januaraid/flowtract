@@ -236,7 +236,7 @@ structure BesideWriters where
 * `entry` — 要素の名前
 * `always` — どのモデルよりも先か後に動く要素で、いつも名前を挙げること
 * `kind` — 種類
-* `statement` — 1 行に書いた文。成果物に無ければ、空
+* `statement` — 1 行に書いた文の全体。`kind` が `hidden` なら、成果物に無い理由（`Writer.unseen`）
 * `tables` — 関わるテーブル。分からなければ、空 -/
 structure UnreadStatement where
   entry : String
@@ -394,8 +394,8 @@ structure Writer where
   first : Bool := false
   /-- 意味: どのモデルよりも後に動く要素（dbt の `on-run-end` のフック）であること。 -/
   last : Bool := false
-  /-- 意味: `hidden` の理由が、書き出されていない文だけで、その文が `texts` に在ること。 -/
-  raw : Bool := false
+  /-- 意味: `hidden` の理由のうち、実行するものが `texts` に無いもの。`GoogleSql.unreadListText` の「what those run that」の後に続く英語。書き出されていない文が `texts` に在るだけなら、空。 -/
+  unseen : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: ノードを読み取った要素の名前。ビューの前後の文だけを持つノードでは、そのビューの名前。ほかでは、ノードの名前。 -/

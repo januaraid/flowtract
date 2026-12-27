@@ -2082,12 +2082,15 @@ def unreadKeys (done : List Done) : List (String × String) :=
   let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
   done.getLast?.toList.flatMap fun d =>
     let open? := d.raw.keysUnread.filter fun x => !inside.contains x.entry && (x.tables.isEmpty || x.tables.any fun t => done.any fun e => e.makes t || e.tables.any (·.table == t))
-    let shown (p : Adapter.UnreadStatement → Bool) := let xs := open?.filter p; GoogleSql.entriesShown (xs.map (·.entry)).eraseDups ((xs.filter (·.always)).map (·.entry)).eraseDups
-    let hidden (p : Adapter.UnreadStatement → Bool) := ((open?.filter fun x => x.kind == .hidden && p x).map (·.entry)).eraseDups
-    let texts := ((open?.filter (·.kind == .text)).map (·.statement)).eraseDups
+    let cut := GoogleSql.Tree.clipped false 160
+    let shown (t : String) (p : Adapter.UnreadStatement → Bool) :=
+      let xs := open?.filter fun x => x.statement == t && p x
+      GoogleSql.entriesShown (cut t != t) (xs.map (·.entry)).eraseDups ((xs.filter (·.always)).map (·.entry)).eraseDups
+    let these (k : GoogleSql.Unread) := ((open?.filter (·.kind == k)).map (·.statement)).eraseDups
+    let hidden := (these .hidden).map fun t => (t, ((open?.filter fun x => x.kind == .hidden && x.statement == t).map (·.entry)).eraseDups)
     let rest := ((open?.filter fun x => x.kind != .text && x.kind != .hidden).map fun x => (x.kind, x.statement, x.tables)).eraseDups
-    ((if (hidden fun _ => true).isEmpty && texts.isEmpty then [] else [GoogleSql.unreadListText (texts.map fun t => (t, shown fun x => x.kind == .text && x.statement == t)) (hidden fun _ => true) (hidden (·.always))]) ++
-      rest.map fun u => GoogleSql.unreadText (shown fun x => (x.kind, x.statement, x.tables) == u) u.1 u.2.1 u.2.2).map (d.raw.name, ·)
+    ((if hidden.isEmpty && (these .text).isEmpty then [] else [GoogleSql.unreadListText ((these .text).map fun t => (cut t, shown t (·.kind == .text))) hidden]) ++
+      rest.map fun u => GoogleSql.unreadText (shown u.2.1 fun x => (x.kind, x.tables) == (u.1, u.2.2)) u.1 (cut u.2.1) u.2.2).map (d.raw.name, ·)
 
 /-- That the rows satisfy a key is checked in the model after the statements that add or change rows (`GoogleSql.Tree.Scope.keyChecks`), also for a key that some entry of the project declares and
 that can be there before the first statement (`Adapter.RawNode.known`). What cannot be checked there is told here.

@@ -4274,13 +4274,17 @@ def writerOf (ctx : Context) (e : Json) : Writer :=
   let code := (e.getStr? "compiled_code").filter (!blankText ·)
   let run := e.getStr? "resource_type" == some "operation"
   let turn (t : String) : Bool := run && match e.get? "tags" with | some (.arr ts) => ts.any fun x => x.same (.str t) | _ => false
-  let unseen := runsWhileRendered e || (run && code.isNone && (e.getStr? "raw_code").isNone) || (e.getStr? "resource_type" == some "model" && !supportedNodeKind (kindOf e) &&
-      (configOf e).getStr? "materialized" != some "ephemeral") || (kindOf e == .incremental &&
-      match dbtUpdate (strategyOf e) (DeclaredKey.ofJson ((configOf e).get? "unique_key")) with | .other _ => true | _ => false)
+  let made := (configOf e).getStr? "materialized"
+  let unseen := (if runsWhileRendered e then ["run SQL while their code is rendered (run_query, statement, adapter)"] else []) ++
+    (if run && code.isNone && (e.getStr? "raw_code").isNone then ["have no text in the artifact"] else []) ++
+    if (e.getStr? "resource_type" == some "model" && !supportedNodeKind (kindOf e) && made != some "ephemeral") || (kindOf e == .incremental &&
+      match dbtUpdate (strategyOf e) (DeclaredKey.ofJson ((configOf e).get? "unique_key")) with | .other _ => true | _ => false) then
+      [if e.getStr? "language" == some "python" then "are programs in Python" else if made.any (!builtinMaterializations.contains ·) then "have a materialization of the project" else "have a kind or an update that Flowtract does not read"]
+    else []
   { first := turn "on-run-start", last := turn "on-run-end", name := nameOf "alias" e
     texts := hooks.map (fun h => h.2.getD h.1) ++ (headerOf e).toList ++ if run then (code.or (e.getStr? "raw_code")).toList else []
-    hidden := unseen || hooks.any (·.2.isNone) || (run && code.isNone)
-    raw := !unseen }
+    hidden := !unseen.isEmpty || hooks.any (·.2.isNone) || (run && code.isNone)
+    unseen }
 
 /-- 意味: 渡されたコンパイル結果のマニフェストのどれかにある、要素のそれぞれが送る SQL。シードも含む。テスト、関数、知らない種類の要素は、書き出すときに SQL を実行しうるか、種類が分からないときだけ、実行するものの分からない要素として含む。分析は実行されず、
 テストと関数の文は、自分のもののほかに何も書かない。 -/
@@ -4293,7 +4297,7 @@ def writers (ms : List Json) (r : Option Json := none) : List Writer :=
       | _ => true).map fun kv =>
         let w := writerOf ctx kv.2
         let known := (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains
-        { w with hidden := w.hidden || !known, raw := w.raw && known }
+        { w with hidden := w.hidden || !known, unseen := if known then w.unseen else w.unseen ++ ["have a kind or an update that Flowtract does not read"] }
 
 /-- The reading of the compile results of dbt.
 

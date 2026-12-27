@@ -124,21 +124,19 @@ inductive Unread where
   | expiry
   deriving DecidableEq, Repr
 
-/-- 意味: 要素の名前の一覧の示し方。3 つまでは名前で、それより多ければ数と、`always`（いつも名前を挙げるもの）で示す。 -/
-def entriesShown (entries always : List String) : String :=
+/-- 意味: 要素の名前の一覧の示し方。3 つまでは名前で、それより多ければ数と、`always`（いつも名前を挙げるもの）で示す。`cut`（文が縮めてある）なら、1 つは名前を挙げる。 -/
+def entriesShown (cut : Bool) (entries always : List String) : String :=
+  let always := if cut && always.isEmpty then entries.take 1 else always
   if entries.length ≤ 3 then ", ".intercalate entries else
     toString entries.length ++ " entries" ++ if always.isEmpty then "" else ", among them " ++ ", ".intercalate always
 
 /-- 意味: 確かめられていないキーの害。 -/
 def reliedText : String := " BigQuery does not check a declared key, but may rely on it and then return other rows."
 
-/-- 意味: 依存閉包の外の要素の、すること全体が分からないものについての、外部で確認する前提の文。1 つにまとめる。`statements` は、文と、それを持つ要素の示し方。`hidden` は、実行するものが成果物に無い要素で、`always` は、そのうち、いつも名前を挙げるもの。 -/
-def unreadListText (statements : List (String × String)) (hidden always : List String) : String :=
-  let named := always ++ (hidden.filter (!always.contains ·)).take (3 - always.length)
+/-- 意味: 依存閉包の外の要素の、すること全体が分からないものについての、外部で確認する前提の文。1 つにまとめる。`statements` は、文と、それを持つ要素の示し方。`hidden` は、実行するものが成果物に無い理由（`Adapter.Writer.unseen`）と、その要素のすべて。 -/
+def unreadListText (statements : List (String × String)) (hidden : List (String × List String)) : String :=
   "Entries of the project outside the dependency closure may declare a key, make a table that takes over keys, or set when rows expire, by what Flowtract does not know completely or does not take into account: " ++
-    "; ".intercalate (statements.map (fun x => "`" ++ x.1 ++ "` (in " ++ x.2 ++ ")") ++
-      if hidden.isEmpty then [] else [", ".intercalate named ++ (if hidden.length = named.length then "" else " and " ++ toString (hidden.length - named.length) ++ " more") ++
-        ", for which the artifact does not show all that runs (a program, a materialization of the project, an entry compiled at run time, or SQL that runs while the code is rendered)"]) ++
+    "; ".intercalate (statements.map (fun x => "`" ++ x.1 ++ "` (in " ++ x.2 ++ ")") ++ hidden.map fun x => "what those run that " ++ x.1 ++ ": " ++ ", ".intercalate x.2) ++
     ". Confirm outside that none of them does this to a table that the closure reads or writes, or that the rows of this table satisfy the key whenever they are read and none of them expires." ++ reliedText
 
 /-- 意味: 依存閉包の外の要素の文 `statement` を、変換が考えに入れないことについての、外部で確認する前提の文。`entries` は、要素の示し方、`tables` は、関わるテーブル。 -/

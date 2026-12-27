@@ -166,7 +166,7 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
   let made := (r.extraction.content.nodes.flatMap fun n => n.name :: n.writesBeside.map (·.1)).eraseDups
   let names := (made ++ r.extraction.content.sources).eraseDups
   let byEntry := declaredKeys names r.writers r.extraction.content.nodes
-  let procs := r.writers.flatMap (·.procedures)
+  let procs := knownProcedures names made r.writers
   let unread := (r.writers.flatMap fun w => w.keysUnread names made procs).eraseDups
   let keys := (byEntry.map (·.2)).eraseDups
   (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map fun n =>
