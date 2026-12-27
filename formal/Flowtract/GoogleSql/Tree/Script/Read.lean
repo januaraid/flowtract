@@ -16,7 +16,7 @@ import Flowtract.GoogleSql.Tree.Script.Rounds
 import Flowtract.GoogleSql.Tree.Script.Inner
 import Flowtract.GoogleSql.Settings
 import Flowtract.GoogleSql.Tree.Pruned
-import Flowtract.Adapter.Script
+import Flowtract.GoogleSql.Added
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
