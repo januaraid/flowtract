@@ -30,6 +30,8 @@ reading_phrase pcScriptBefore (w : Translate.Script) : "{w}の最初の文から
 reading_phrase pcScriptStart (w : Translate.Script) : "{w}の前もって分かっていること" := w.start
 reading_phrase pcScriptHelpers (w : Translate.Script) : "{w}の書いてよいほかのテーブル" note "ツールが途中で使う作業用のテーブル。" := w.helpers
 reading_phrase pcScriptFirst (w : Translate.Script) : "{w}の最初の文の前に置く、外部キーの確認" := w.first
+reading_phrase pcScriptLate (w : Translate.Script) : "{w}の最後の文の後に行を確かめる、ほかの要素が宣言するキー" := w.late
+reading_phrase pcRawLate (n : Adapter.RawNode) : "プロジェクトのほかの要素が、{n}の文の書くテーブルに宣言するキー" := n.late
 reading_phrase pcScriptFinal (w : Translate.Script) : "{w}の対象の最後の内容の名前" := w.final
 reading_phrase pcScriptDynamic (w : Translate.Script) : "{w}の更新の文が EXECUTE IMMEDIATE で実行されるときに読む、途中のテーブル（そうでなければ値なし）" := w.dynamic
 reading_phrase pcScriptOwn (w : Translate.Script) : "{w}の、作成の後のテーブル（作成そのもののスクリプトなら値なし）" := w.own

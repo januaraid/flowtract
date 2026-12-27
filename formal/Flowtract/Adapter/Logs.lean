@@ -120,20 +120,32 @@ def keysOfText (table : Option String) (s : String) : List (String × GoogleSql.
 #guard keysOfText none "INSERT INTO p.l.a SELECT 1; ALTER TABLE `p.m.t` ADD CONSTRAINT IF NOT EXISTS Fk FOREIGN KEY (a, `b`) REFERENCES p.m.u (x, y) NOT ENFORCED, ADD PRIMARY KEY (a) NOT ENFORCED" =
     [("p.m.t", ⟨some "fk", ["a", "b"], some ("p.m.u", ["x", "y"])⟩), ("p.m.t", ⟨none, ["a"], none⟩)]
 
-/-- 意味: `writers` のどれかの文が宣言するキーと、その要素の名前とテーブル。 -/
-def keysByEntry (writers : List Writer) : List (String × String × GoogleSql.TableKey) :=
-  (writers.flatMap fun w => w.texts.flatMap fun t => (keysOfText none t).map (w.name, ·)).eraseDups
+/-- A name `dataset.table` stands for the table of the default project; where several projects have one, all of them count.
+
+意味: 文に書かれた名前 `t` が表しうるテーブル。プロジェクトまで書かれていれば、それだけ。`dataset.table` なら、`names`（プロジェクトの作るか書くテーブル）のうち、その名前で終わるもの。 -/
+def fullNames (names : List String) (t : String) : List String :=
+  if threeParts t then [t] else
+    let ps := (Word.name t).parts
+    if ps.length = 2 then names.filter fun n => threeParts n && (Word.name n).parts.drop 1 == ps else []
+
+/-- 意味: 文字列 `s` の文が宣言するキーのうち、テーブルが分かるもの（`fullNames`）。 -/
+def keysNamed (names : List String) (s : String) : List (String × GoogleSql.TableKey) :=
+  (keysOfText none s).flatMap fun x => (fullNames names x.1).map (·, { x.2 with refers := x.2.refers.map fun r => ((fullNames names r.1).headD r.1, r.2) })
+
+/-- 意味: `writers` のどれかの文が宣言するキーと、その要素の名前とテーブル。`names` は、`fullNames` のもの。 -/
+def keysByEntry (names : List String) (writers : List Writer) : List (String × String × GoogleSql.TableKey) :=
+  (writers.flatMap fun w => w.texts.flatMap fun t => (keysNamed names t).map (w.name, ·)).eraseDups
 
 /-- BigQuery takes no key without NOT ENFORCED, so that these words count the keys, also those in a text for EXECUTE IMMEDIATE.
 
-意味: 要素の文のどれかに、`NOT ENFORCED` が、`project.dataset.table` の形の名前のテーブルに見つけたキー（`keysOfText`）より多く書かれていること。列の横に書かれたキーなどがある。 -/
-def Writer.keysUnread (w : Writer) : Bool := w.texts.any fun t =>
+意味: 要素の文のどれかに、`NOT ENFORCED` が、テーブルの分かるキー（`fullNames`）より多く書かれていること。列の横に書かれたキーなどがある。 -/
+def Writer.keysUnread (names : List String) (w : Writer) : Bool := w.texts.any fun t =>
   let s := t.toLower
   (s.splitOn "enforced").length > 1 &&
-    decide (((keysOfText none t).filter (threeParts ·.1)).length < ((" ".intercalate ((s.splitToList Char.isWhitespace).filter (· != ""))).splitOn "not enforced").length - 1)
+    decide (((keysOfText none t).filter fun x => !(fullNames names x.1).isEmpty).length < ((" ".intercalate ((s.splitToList Char.isWhitespace).filter (· != ""))).splitOn "not enforced").length - 1)
 
-#guard ["CREATE TABLE p.m.t (a INT64 PRIMARY KEY NOT ENFORCED)", "EXECUTE IMMEDIATE 'ALTER TABLE p.m.t ADD PRIMARY KEY (a) NOT\n ENFORCED'", "ALTER TABLE m.t ADD PRIMARY KEY (a) NOT ENFORCED",
-    "ALTER TABLE p.m.t ADD PRIMARY KEY (a) NOT ENFORCED"].map (fun t => { name := "x", texts := [t] : Writer }.keysUnread) = [true, true, true, false]
+#guard ["CREATE TABLE p.m.t (a INT64 PRIMARY KEY NOT ENFORCED)", "EXECUTE IMMEDIATE 'ALTER TABLE p.m.t ADD PRIMARY KEY (a) NOT\n ENFORCED'", "ALTER TABLE x.t ADD PRIMARY KEY (a) NOT ENFORCED", "ALTER TABLE `M.t` ADD PRIMARY KEY (a) NOT ENFORCED",
+    "ALTER TABLE p.m.t ADD PRIMARY KEY (a) NOT ENFORCED"].map (fun t => { name := "x", texts := [t] : Writer }.keysUnread ["p.m.t"]) = [true, true, true, false, false]
 
 /-- 意味: 要素の文か、`nodes` のどれかの契約が宣言するキーと、そのテーブル。`byEntry` は、`keysByEntry`。 -/
 def declaredKeys (byEntry : List (String × String × GoogleSql.TableKey)) (nodes : List RawNode) : List (String × GoogleSql.TableKey) :=

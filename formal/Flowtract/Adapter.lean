@@ -354,6 +354,11 @@ structure RawNode where
   keysUnread : List String := []
   deriving DecidableEq, Repr
 
+/-- 意味: プロジェクトのほかの要素が、このノードの文が書くテーブルに宣言するキーと、そのテーブル。ノードの文が作り直しても、その要素が、後でまた加えうる。ビューと操作では、空とする。 -/
+def RawNode.late (n : RawNode) : List (String × GoogleSql.TableKey) :=
+  if n.kind.computed || n.kind == .operation || n.external.isSome then [] else
+    ((n.keyedBy.filter fun x => x.1 != n.sentFor.getD n.name && (x.2.1 == n.name || n.beside.contains x.2.1)).map (·.2)).eraseDups
+
 /-- What an entry of the artifact makes a run send, as text. Every entry has one, also those of which no node is read.
 
 意味: 成果物の要素 1 つが、実行で送ると書いている SQL の文字列。ノードとして読まない要素、対応範囲の外にある要素、プログラムが作るテーブルでも、前後に送るものを持つ。`hidden` は、要素が

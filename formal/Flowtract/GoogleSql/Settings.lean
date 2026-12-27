@@ -83,6 +83,13 @@ def endedText (t p : String) : String :=
   "The table " ++ t ++ " has a foreign key to " ++ p ++ ", and a statement of the run replaces or drops " ++ p ++ ", or drops its primary key. Flowtract takes it that the foreign key ends there: until a statement declares it again, the rows of " ++ t ++ " are not checked against the new " ++ p ++ ". \
       BigQuery was seen to remove the foreign key then, but its documentation says only that a foreign key refers to a primary key. Confirm outside that " ++ t ++ " has no foreign key to " ++ p ++ " at that point, or that every value of the key occurs in the new " ++ p ++ "."
 
+/-- 意味: 前からあるテーブルに、プロジェクトの SQL から見えないキーが在るときのための、外部で確認する前提の文の、確認する事。 -/
+def unseenKeysFact : String := "If the table has a primary key or a foreign key that the SQL and the settings of the project do not show, its rows satisfy it whenever they are read."
+
+/-- 意味: `unseenKeysFact` の、続きの説明。 -/
+def unseenKeysMore : String :=
+  "Such a key can be left by an earlier version of the code, or by a statement outside the project, or be declared in a text for EXECUTE IMMEDIATE. Flowtract checks the keys that it finds in the SQL and the settings of the project, after the statements that add or change rows. BigQuery does not check a key, but may rely on it and then return other rows."
+
 /-- 意味: 依存閉包の外の要素 `entry` が、テーブルにキーを宣言し、Flowtract がそれを確かめないことについての、外部で確認する前提の文。`key` は、テーブル、キーの列、外部キーなら指すテーブルと列。
 宣言を読めなければ「なし」。 -/
 def strayText (entry : String) (key : Option (String × List String × Option (String × List String))) : String :=
@@ -91,7 +98,7 @@ def strayText (entry : String) (key : Option (String × List String × Option (S
         | none => " the primary key (" ++ ", ".intercalate ks ++ ")"
         | some (p, ps) => " the foreign key (" ++ ", ".intercalate ks ++ ") to " ++ p ++ " (" ++ ", ".intercalate ps ++ ")") ++
       ", and Flowtract does not check the rows of the table against it. Confirm outside that they satisfy it whenever a statement of the closure or a later reader reads the table, or that the table does not have the key then."
-    | none => "a key in a form that Flowtract does not read there: beside a column, in a text for EXECUTE IMMEDIATE, or on a table that is not named as project.dataset.table. Confirm outside that it is on no table that the closure reads or writes, or that the rows of this table satisfy it whenever they are read.") ++
+    | none => "a key in a form that Flowtract does not read there: beside a column, in a text for EXECUTE IMMEDIATE, or on a table whose name has no dataset or is none of the project. Confirm outside that it is on no table that the closure reads or writes, or that the rows of this table satisfy it whenever they are read.") ++
     " BigQuery does not check a declared key, but may rely on it and then return other rows."
 
 /-- BigQuery gives the new table the primary key and the foreign keys of the source, for LIKE, COPY and CLONE (observed 2026-12-26).
