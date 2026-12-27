@@ -2408,6 +2408,18 @@ theorem needs_sound {files : List String} {done : List Done} (h : takenFault? fi
 def viewsNoting (ps : List String) (done : List Done) : List String := done.foldl (fun vs d =>
   if (d.raw.kind == .view || d.raw.kind == .materializedView) && (ps.any d.notes.contains || d.reads.any vs.contains) then vs ++ [d.raw.name] else vs) []
 
+/-- 意味: 契約の述べる処理 `whats` の後の文が、値が既定のタイムゾーンによりうるビュー `view` を読むときの、外部で確認する前提の文。 -/
+def viewKeptNote (view : String) (whats : List String) : String :=
+  "A statement reads the view " ++ view ++ ", whose value can depend on the default time zone, after outside processing, which is among [" ++ ", ".intercalate whats ++
+    "]. Confirm outside that none of it sets @@time_zone."
+
+/-- After a `SET` in the script itself the same reading is refused (`zoneFault?`); what outside processing sets is not known.
+
+意味: 契約の述べる処理の後で、値が既定のタイムゾーンによりうるビューを読むノードについての前提（`viewKeptNote`）。 -/
+def viewPremises (done : List Done) : List (String × String) :=
+  let vs := viewsNoting [GoogleSql.Tree.zonePremise] done
+  done.flatMap fun d => (vs.filter fun v => d.notes.contains (GoogleSql.Tree.behindOutside v)).map fun v => (d.raw.name, viewKeptNote v d.answered.eraseDups)
+
 /-- 意味: 名前で指定した対象が、論理ビューかマテリアライズドビューで、値が既定のタイムゾーンの設定によりうるか。そのようなビューを読むときも、そうである。 -/
 def readInZone (target : String) (done : List Done) : Bool :=
   done.any fun d => d.raw.name == target && (d.raw.kind == .view || d.raw.kind == .materializedView) &&
@@ -2440,7 +2452,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change" } : Adapter.Warning)
-    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (keyPremises p.done ++ openPremises f.static.files p.done)))
+    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (keyPremises p.done ++ (viewPremises p.done ++ openPremises f.static.files p.done))))
     readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++

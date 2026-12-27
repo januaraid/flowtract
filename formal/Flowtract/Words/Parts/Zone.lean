@@ -47,6 +47,7 @@ reading_phrase znInZone (z m : Proto.Msg) : "{m}の、タイムゾーンを書�
 reading_phrase znCallIn (z c : Proto.Msg) : "関数の呼び出し{c}が既定のタイムゾーンに従うなら、{z}を最後の引数に加えたもの（従わなければ、そのまま）" := Tree.callIn z c
 reading_phrase znNowOnly (m : Proto.Msg) : "{m}から、列の既定の値と設定（OPTIONS）を除いたもの" := Tree.nowOnly m
 
+reading_phrase znDefaultUnzoned (d : Tree.Default) : "{d}を、既定のタイムゾーンによりうるなら分からないものとしたもの" := d.unzoned
 reading_phrase znMayMove (d : Tree.Default) : "{d}が、既定のタイムゾーンによりうるかどうか" := d.mayMove
 reading_phrase znTakes (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.Item) (m : Proto.Msg) : "{s}のもとで、答えが{m}の文{it}が使う、列の既定の値の一覧（読み取りが尋ねること：{env}）"
   note "INSERT が値を与えない列と、DEFAULT と書かれた列のもの。" := it.takes env s m
