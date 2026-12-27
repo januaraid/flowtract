@@ -473,6 +473,10 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     split at h
     · exact .inr (set h)
     · cases h
+  · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, h1, h⟩ := bind_ok.1 h
+    obtain ⟨y, h1, e, _⟩ := refilled_from h1
+    exact .inl ⟨_, _, y, h1, by cases h; exact e⟩
 
 theorem steps_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : Retains s.notes (it.steps env s m read) := fun _ h => by
   obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, _⟩ := steps_from h

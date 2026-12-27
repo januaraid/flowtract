@@ -214,13 +214,25 @@ inductive Placement where
   | after
   deriving DecidableEq, Repr
 
-/-- 意味: スクリプトが呼び出す処理の結果の行き先。`table` は、処理の後のテーブル `name` の全体。`result` は、`CALL` では引数、`EXECUTE IMMEDIATE … INTO`
+/-- 意味: スクリプトが呼び出す処理の結果の行き先。`table` は、処理が行だけを変えるテーブル `name` の、処理の後の行の全部。列、型、NOT NULL、長さ、桁数、既定の値、丸め方、分割、
+クラスタ化、設定、キーは、処理の前のままである。`newTable` は、処理が作るか作り直すテーブル `name` の、処理の後の行の全部。処理の前の列や設定は、何も残らない。`result` は、`CALL` では引数、`EXECUTE IMMEDIATE … INTO`
 では変数で、`place` は、その順番（先頭が 0）。`nothing` は、どのテーブルも変数も変えないこと。失敗しうることは、ほかと同じく契約の条項が述べる。 -/
 inductive Gives where
   | table (name : String)
+  | newTable (name : String)
   | result (place : Nat)
   | nothing
   deriving DecidableEq, Repr
+
+/-- 意味: 処理が書くテーブル。変数に入れるか、何も書かないなら「なし」。 -/
+def Gives.table? : Gives → Option String
+  | .table t | .newTable t => some t
+  | .result _ | .nothing => none
+
+/-- 意味: 処理がテーブルを作るか、作り直すこと。 -/
+def Gives.makes : Gives → Bool
+  | .newTable _ => true
+  | _ => false
 
 /-- **One effect of processing that a script calls and whose text is not known** — a procedure made elsewhere, or a text of `EXECUTE IMMEDIATE` that cannot be
 computed. The content is the result of the function of the contract, which is a name of the author's own. All contracts with the same `statement` together are the

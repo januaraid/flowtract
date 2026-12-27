@@ -80,6 +80,7 @@ import Flowtract.Verify.Counterexample
 import Flowtract.Describe.Check
 import Flowtract.Assess.Render
 import Flowtract.Assess.Collect
+import Flowtract.GoogleSql.Tree.Script.Refilled
 import Flowtract.Viewer.Screen
 import Flowtract.Viewer.Results
 import Flowtract.Viewer.Operations
@@ -1840,6 +1841,19 @@ def requirements : List Entry := [
             { what := "手続きや、計算できない文字列について宣言した効果が、その処理のする事の全部であること"
               how := "手続きの本体か、文字列を作る処理を読み、書き込むテーブル、置き換える手続きと関数、値を返す引数を、契約の一覧と照らし合わせる" }] },
         statements := [``Flowtract.GoogleSql.Tree.undeclared_refused, ``Flowtract.Translate.step_effects] },
+      { title := "契約が、処理は行だけを変えると述べるテーブルでは、列、制限、既定の値、分割などの知識が呼び出しの後も残り、新しい行も制限の下で書かれる",
+        description := {
+          summary := "手続きの多くは、テーブルの行だけを変える。呼び出しのたびに、NOT NULL、長さ、既定の値、分割が忘れられれば、BigQuery が断る書き込みを見逃し、書かれるはずの値を取り違える。"
+          technical := "契約は、行の行き先のテーブルについて、行だけを変えるか（Core.Gives.table）、作るか作り直すか（Core.Gives.newTable）を述べる。前者は、いまの行をすべて除いて、契約の関数の結果を INSERT で入れる文に置き換わり、その文の後に見えるテーブルは、前と同じである（item_refilled）。NOT NULL や長さについて契約が何も約束しなければ、その INSERT は失敗しうるものとして証明目標に現れる。後者では、処理の前の列や設定は残らず、分からない性質は、名前を挙げて外部で確認する前提に入る（effectNote）。"
+          outOfScope := "行だけを変えると述べられた処理が、本当に行だけを変えること。"
+          scene := some {
+            who := "共通の手続きを、増分更新のモデルの後に呼んでいるデータ開発者"
+            situation := "モデルの列は NOT NULL で、手続きは、同じテーブルに行を足すだけである"
+            wants := "手続きの後の文が、NOT NULL や既定の値をそのまま持つテーブルに書くものとして検証される" }
+          confirm := [
+            { what := "行だけを変えると契約に書いた処理が、列、NOT NULL、長さ、既定の値、分割、設定、キーを変えないこと"
+              how := "手続きの本体に、そのテーブルへの CREATE、ALTER、DROP が無いことを見る。あれば、契約に .newTable と書く" }] },
+        statements := [``Flowtract.GoogleSql.Tree.item_refilled] },
       { title := "スクリプトのトランザクションは、始まりと終わりが交互に現れ、どれも同じスクリプトの中で終わるときだけ受け付ける",
         description := {
           summary := "COMMIT の無いトランザクションの書き込みは、取り消される。それを、残る書き込みとして検証することはない。"

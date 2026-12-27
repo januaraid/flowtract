@@ -552,13 +552,24 @@ def textCallsTemplate : Template where
   ja := ["このノードが実行する EXECUTE IMMEDIATE の文字列は分からず、することは契約が述べている。パイプラインは、次の関数と手続きを自分で作る：[",
     "]。この文字列がそのどれも呼ばないこと、または、呼んでも契約のとおりであることを、外部で確認する。"]
 
-/-- 意味: 契約が宣言した、スクリプトの外の処理の効果についての前提（`GoogleSql.Tree.effectNote`）。入る名前は、処理、書かれるテーブル、値を受け取る変数。 -/
+/-- 意味: 契約が宣言した、スクリプトの外の処理の効果についての前提（`GoogleSql.Tree.effectNote`）。入る名前は、処理、行だけが変わるテーブル、作るか作り直すテーブル、値を受け取る変数。 -/
 def effectTemplate : Template where
-  en := ["The outside processing ", " has only the effects that the contracts of the project declare for it, each under the name of a function of the project: it writes the tables [",
-    "] and gives the variables [",
-    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls and no other variable of the script, and a table it writes has the declared columns in the declared order afterwards, without NOT NULL, lengths or default values, and with no primary or foreign key that the SQL of the project does not declare. The tables that it reads can change while it runs, and the model gives each one content, those of all of them at one moment: confirm that what the contracts promise also holds then, for contents that all these tables had together at one moment of that time."]
-  ja := ["外部の処理 ", " の効果は、プロジェクトの契約が宣言したもの（それぞれに、プロジェクトの関数の名前を付けてある）だけである。書くテーブル：[", "]、新しい値を受け取る変数：[",
-    "]。この一覧が全部であることを、外部で確認する。つまり、この処理が、パイプラインの読むもの、呼び出すもの、スクリプトの変数を、ほかに何も変えないことと、書いたテーブルが、処理の後に、宣言した列を宣言した順序で持ち、NOT NULL、長さ、既定の値と、プロジェクトの SQL が宣言しない主キーと外部キーを持たないことである。この処理が読むテーブルは、処理の間に変わりうるが、モデルは、そのどれにも 1 つの内容だけを与え、それらはどれも同じ 1 つの時点のものである。変わったときにも、その間のどれか 1 つの時点に、それらのテーブルがそろって持っていた内容について、契約の約束が成り立つことも確認する。"]
+  en := ["The outside processing ", " has only the effects that the contracts of the project declare for it, each under the name of a function of the project: it changes the rows of the tables [",
+    "], makes or replaces the tables [", "] and gives the variables [",
+    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls, no other variable of the script and no system variable (a time zone set with @@time_zone would hold for the statements after it). Of a table whose rows it changes it changes nothing else: the columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, options and keys stay as they are. A table that it makes or replaces has the declared columns in the declared order afterwards, without NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, a required partition filter, an expiration or another option, and with no primary or foreign key that the SQL of the project does not declare. The tables that it reads can change while it runs, and the model gives each one content, those of all of them at one moment: confirm that what the contracts promise also holds then, for contents that all these tables had together at one moment of that time."]
+  ja := ["外部の処理 ", " の効果は、プロジェクトの契約が宣言したもの（それぞれに、プロジェクトの関数の名前を付けてある）だけである。行だけを変えるテーブル：[", "]、作るか作り直すテーブル：[", "]、新しい値を受け取る変数：[",
+    "]。この一覧が全部であることを、外部で確認する。つまり、この処理が、パイプラインの読むもの、呼び出すもの、スクリプトの変数、システム変数（@@time_zone を設定すれば、後の文にも効く）を、ほかに何も変えないことである。行だけを変えるテーブルでは、列、NOT NULL、長さ、桁数、既定の値、丸め方、照合順序、分割、クラスタ化、設定、キーは、処理の前のままであることを確認する。作るか作り直すテーブルでは、処理の後に、宣言した列を宣言した順序で持ち、NOT NULL、長さ、桁数、既定の値、丸め方、照合順序、分割、クラスタ化、パーティションの条件の要求、期限、ほかの設定と、プロジェクトの SQL が宣言しない主キーと外部キーを持たないことを確認する。この処理が読むテーブルは、処理の間に変わりうるが、モデルは、そのどれにも 1 つの内容だけを与え、それらはどれも同じ 1 つの時点のものである。変わったときにも、その間のどれか 1 つの時点に、それらのテーブルがそろって持っていた内容について、契約の約束が成り立つことも確認する。"]
+
+/-- 意味: 契約の述べる処理が、後の文のタイムゾーンを変えないことの前提（`GoogleSql.Tree.zoneKeptNote`）。入るのは、処理の一覧と、文の場所。 -/
+def zoneKeptTemplate : Template where
+  en := ["This outside processing runs before a statement whose value can depend on the default time zone: [", "]. Confirm outside that none of it sets @@time_zone. The statement is at ", "."]
+  ja := ["次の外部の処理の後に、値が既定のタイムゾーンによりうる文がある：[", "]。このどれも @@time_zone を設定しないことを、外部で確認する。文の場所は ", "。"]
+  placed := true
+
+/-- 意味: `zoneKeptTemplate` の、Flowtract が書いた文についてのもの。 -/
+def zoneKeptWrittenTemplate : Template where
+  en := ["This outside processing runs before a statement whose value can depend on the default time zone: [", "]. Confirm outside that none of it sets @@time_zone. Flowtract wrote the statement."]
+  ja := ["次の外部の処理の後に、値が既定のタイムゾーンによりうる文がある：[", "]。このどれも @@time_zone を設定しないことを、外部で確認する。文は Flowtract が書いたものである。"]
 
 /-- 意味: 同じ引数に同じ結果を約束する契約が、渡される列の一部を名指ししていないことについての前提（`GoogleSql.Tree.unnamedNote`）。入るのは、相手と、列の一覧。 -/
 def unnamedTemplate : Template where
@@ -718,7 +729,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates ++
   [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
-    historyTemplate, filterTemplate, openInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, textCallsTemplate, unnamedTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
+    historyTemplate, filterTemplate, openInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, textCallsTemplate, unnamedTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.

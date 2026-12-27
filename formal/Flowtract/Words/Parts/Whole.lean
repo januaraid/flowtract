@@ -44,6 +44,7 @@ reading_names Flowtract.GoogleSql.Tree.written_permits : "α" => "文の名前",
 
 reading_phrase whListed (k n : Nat) : "{n}回繰り返す FOR の、{k}回目（先頭が 0）の前に読む問い合わせという種類" := Tree.ItemKind.listed k n
 reading_phrase whDeclare (ns : List String) (b : Bool) : "変数{ns}の宣言という種類（DEFAULT があるか：{b}）" := Tree.ItemKind.declare ns b
+reading_phrase whRefill (cs : List String) : "契約の述べる処理が行だけを変えるテーブルの行を、書かれた INSERT の行（結果の列：{cs}）に入れ替える文という種類" := Tree.ItemKind.refill cs
 reading_phrase whItemKind (it : Tree.Script.Item) : "{it}の種類" := it.kind
 reading_phrase whBlank (k : Tree.ItemKind) : "{k}が、DEFAULT の無い DECLARE であるかどうか" := k.blank
 reading_phrase whOutputTypes (m : Proto.Msg) : "解析器の答え{m}の、出力の列の名前と型の並び（無ければ値なし）" := Tree.outputColumns? m

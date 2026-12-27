@@ -280,8 +280,19 @@ theorem into_hides {st : Cutting} {hides : List String} {start : Nat} {q : Strin
     · rfl
     · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; rfl
 
-theorem written_hides {what : String} {args hides : List String} : ∀ {ts : List (String × Served)} {written : List String} {ps : List Piece},
-    writtenPieces what args hides written ts = .ok ps → ∀ p ∈ ps, p.hides = hides
+theorem Served.pieces_hides {s : Served} {what name q temp : String} {own : Bool} {hides : List String} {ps : List Piece} (h : s.pieces what name q temp own hides = .ok ps) :
+    ∀ p ∈ ps, p.hides = hides := by
+  unfold Served.pieces at h
+  split at h
+  · cases h; intro p hp; cases List.mem_singleton.1 hp; rfl
+  · split at h
+    · cases h
+    · obtain ⟨cs, -, rfl⟩ := map_ok.1 h
+      dsimp only
+      split <;> simp
+
+theorem written_hides {what base : String} {args hides : List String} : ∀ {ts : List (String × Served)} {written : List String} {ps : List Piece},
+    writtenPieces what base args hides written ts = .ok ps → ∀ p ∈ ps, p.hides = hides
   | [], _, _, h => by cases h; exact nofun
   | (t, s) :: ts, written, ps, h => by
     simp only [writtenPieces] at h
@@ -291,11 +302,12 @@ theorem written_hides {what : String} {args hides : List String} : ∀ {ts : Lis
     · cases h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
+    obtain ⟨_, h2, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
     cases h
     intro p hp
-    rcases List.mem_cons.1 hp with rfl | hp
-    · rfl
+    rcases List.mem_append.1 hp with hp | hp
+    · exact s.pieces_hides h2 p hp
     · exact written_hides h1 p hp
 
 theorem textPieces_gone {sql : String} {st : Cutting} {gate : Option Nat} {x : Execute} {e t : String} {y} (h : textPieces sql st gate x e t = .ok y) (hg : st.Gone n)
