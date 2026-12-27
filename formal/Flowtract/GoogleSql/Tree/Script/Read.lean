@@ -16,6 +16,7 @@ import Flowtract.GoogleSql.Tree.Script.Rounds
 import Flowtract.GoogleSql.Tree.Script.Inner
 import Flowtract.GoogleSql.Settings
 import Flowtract.GoogleSql.Tree.Pruned
+import Flowtract.Adapter.Script
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -4229,12 +4230,16 @@ where
     | .call g _ _ :: rest => n == "GoogleSQL:$in_array" && ["GoogleSQL:datetime_trunc", "GoogleSQL:range_bucket"].contains g.name && (Expr.readsAll rest).all (!cs.contains ·)
     | _ => false
 
-/-- 意味: 文が、名前 `n` の、列 `key` での絞り込みを要求するテーブルを変える MERGE で、BigQuery が、絞り込みが無いとして断ると分かること。`WHEN MATCHED` があるときの `ON` か、
-`WHEN NOT MATCHED BY SOURCE` の句の条件が、絞り込みを持たない（`Expr.unfiltering`）ときである。一部の道でだけ実行する文は、見ない。 -/
+/-- A filter in the condition of `WHEN MATCHED` was seen to be enough where the MERGE inserts nothing, and not beside `WHEN NOT MATCHED THEN INSERT` (2026-12-27, once each).
+
+意味: 文が、名前 `n` の、列 `key` での絞り込みを要求するテーブルを変える MERGE で、BigQuery が、絞り込みが無いとして断ると分かること。1 つは、`WHEN MATCHED` があり、`ON` が絞り込みを持たず
+（`Expr.unfiltering`）、`WHEN MATCHED` のどれかの句の条件も持たないか、`WHEN NOT MATCHED [BY TARGET]` の句があるとき。もう 1 つは、`WHEN NOT MATCHED BY SOURCE` の句の条件が持たないとき。
+一部の道でだけ実行する文は、見ない。 -/
 def Command.unfiltered (n : String) (key : Option String) : Command → Bool
   | .dml t (.merge _ on cs) =>
     let ks := (t.cols.filter fun c => some c.name.toLower == key.map (·.toLower)).map (·.id)
-    t.name == n && !ks.isEmpty && ((on.unfiltering ks && cs.any fun c => c.side matches .both) || cs.any fun c => c.side matches .target && c.cond.unfiltering ks)
+    t.name == n && !ks.isEmpty && ((on.unfiltering ks && (cs.any fun c => c.side matches .both) &&
+      ((cs.any fun c => c.side matches .both && c.cond.unfiltering ks) || cs.any fun c => c.side matches .source)) || cs.any fun c => c.side matches .target && c.cond.unfiltering ks)
   | _ => false
 
 /-- 意味: 行を変える文が、式とソースの行の中で、名前で挙げるテーブル。変えるテーブルは、式が読むときだけ入る。 -/
@@ -4304,11 +4309,19 @@ def Script.Item.takes (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : Lis
   | .ok r => r.1.takes s
   | .error _ => []
 
+/-- A DECLARE has one DEFAULT, which is computed once, so its value is one value in any case: leaving out `onceNotes` for these statements leaves out nothing that a
+proof rests on. A user is not asked about a function that is not in the SQL they wrote.
+
+意味: 文が、Flowtract が加えた宣言（`Adapter.addedDeclarations`）そのものであること。 -/
+def Script.Item.added (it : Script.Item) : Bool := match it.kind with
+  | .declare .. => Adapter.addedDeclarations.contains it.whole
+  | _ => false
+
 /-- **What a statement of a script does.** `m` is the analyzer's answer to the request for `it.sql`, made with `s.extend`.
 
 意味: スクリプトの文 1 つを、解析器の答え `m` から読む。`Command` の並び（ふつうは 1 つ）と、次の文の前に見えるものを返す。答えは文 `it` と、
 見えるもの `s` と、解析器の答えだけで決まる。文が既定のタイムゾーンによりうるなら、その前提を `notes` に加える。`SET @@time_zone` の後では、タイムゾーンを書き入れて読むので、
-既定が UTC であるという前提は無く、書き入れられない所があれば断る。DEFAULT の無い DECLARE（`ItemKind.blank`）は、NULL を入れるだけなので、タイムゾーンについて何も尋ねない。契約に無い列を渡す呼び出しについての前提（`Env.claims`）も加える。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
+既定が UTC であるという前提は無く、書き入れられない所があれば断る。DEFAULT の無い DECLARE（`ItemKind.blank`）は、NULL を入れるだけなので、タイムゾーンについて何も尋ねない。契約に無い列を渡す呼び出しと、計算のたびに新しい値を作る関数についての前提（`Env.claims`）も、Flowtract が加えた宣言（`Script.Item.added`）のほかでは加える。テーブルの名前の書き方は、どの文でも確かめる（`tableReasons`）。残る関数の本体が一時的な関数を呼ぶ文も断る（`Scope.shortLived`）。
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
@@ -4332,7 +4345,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           undoing := it.undoing s
           awaited := if it.kind.lists then after.awaited else none
           visits := s.visits ++ x.1.flatMap s.visitsOf
-          notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ env.claims m ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m)) ++
+          notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ (if it.added then [] else env.claims m) ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m)) ++
             (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
               | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
               | made => (made.filter contracted).map (contractedNote ·.name))
@@ -4738,6 +4751,32 @@ theorem item_environment {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r
     refine ⟨fun hb t ht => ?_, fun t ht => ?_⟩ <;> simp only [List.mem_append]
     · exact .inl (.inl (.inl (.inl (.inr (by simpa only [hb, Bool.false_eq_true, ite_false] using ht)))))
     · exact .inl (.inr (.inl ht))
+
+/-- 題名: 読めた文の後の記録には、Flowtract が加えた宣言のほかでは、契約に無い列と、計算のたびに新しい値を作る関数についての前提が、すべてある
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文。例: `INSERT INTO t SELECT RAND()`
+* `m` — 解析器の答え
+* `r` — 読んだ結果 -/
+theorem item_claims {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
+    (ha : it.added = false) : env.claims m ⊆ r.2.notes := by
+  unfold Script.Item.read at h
+  replace h := (withReasons_ok.1 h).2
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+  split at h2
+  · cases h2
+  · cases h2
+    intro t ht
+    simp only [List.mem_append]
+    exact .inl (.inl (.inr (by simpa only [ha, Bool.false_eq_true, ite_false] using ht)))
 
 theorem Default.unzoned_twice (d : Default) : d.unzoned.unzoned = d.unzoned := by
   cases d with

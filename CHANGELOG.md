@@ -160,7 +160,7 @@ nothing and prints no steps; the ones here hold all the same.
 - **`requirePartitionFilter`:** a node whose SQL compares the partitioning column with a constant is no longer listed among what you
   have to confirm. Of an input table you are asked to confirm that it does not demand such a filter, unless every statement that reads or changes it has one that
   is known to count (`docs/translate-guide.md` chapter 5; also which sources of a `MERGE` do).
-- **A `MERGE` without the demanded partition filter** is refused (4): where the table demands one and no condition has to do with the partitioning column, for example
+- **A `MERGE` without the demanded partition filter** is refused (4): where the table demands one and the conditions that BigQuery looks at have nothing to do with the partitioning column (`docs/settings.md` says which), for example
   `updatePartitionFilter: "k > 1"`. So far this was a premise.
 - **Constants made from a text or a number** are refused (4) where the value the analyzer computed is not the one Flowtract computes, or cannot be compared: a time with seven or more
   digits after the point of the second, `NUMERIC '5e-10'`, a number with blanks around it. Write the value in another way, `NUMERIC '0.000000001'` for example.
