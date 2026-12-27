@@ -391,7 +391,7 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `ended` — 前のジョブとともに消えた一時テーブルのうち、同じ名前のテーブルを後のジョブがまだ作っていないもの
 * `tables` — いま有る、文が書いてよいテーブル。最初は、対象が既にあるときの対象だけ
 * `dropped` — スクリプトが消したテーブル
-* `vars` — いまのジョブの変数
+* `vars` — いまのジョブの変数。後に宣言したものが先に並ぶ。同じ名前を違う型で宣言し直すと、前のものも残り、名前は先に並ぶほうを指す（`Scope.var?`）
 * `funs` — スクリプトが作った関数のうち、いま使えるもの。一時的な関数は、作ったジョブの中だけ
 * `templates` — スクリプトが作った関数のうち、解析器が呼び出しごとに本体を展開するもの（`ANY TYPE` の引数があるか、本体に問い合わせがある）で、いま使えるもの。`funs` には入らない
 * `functions` — ここまでのすべてのジョブで、スクリプトが作った関数の名前
@@ -578,6 +578,9 @@ def Scope.unlikeNotes (s : Scope) (c : Command) : List String :=
 
 def Scope.var? (s : Scope) (n : String) : Option ScopeVar := s.vars.find? fun v => variableKey v.name == variableKey n
 
+/-- 意味: いま名前で読める変数。同じ名前で宣言し直す前のものを除く。 -/
+def Scope.visible (s : Scope) : List ScopeVar := s.vars.filter fun v => (s.var? v.name).any (·.table == v.table)
+
 /-- 意味: 変数のテーブルの名前。`@` で始まり、テーブルの名前とは重ならない。 -/
 def Scope.varTable (s : Scope) (n : String) : String := "@" ++ toString s.job ++ ":" ++ variableKey n
 
@@ -685,7 +688,7 @@ def Scope.catalog (s : Scope) (cat : Msg) : Msg :=
     | some (p, d, n) => catalogWith "custom_function" (f.msg n (routineGroup p d)) [p ++ "." ++ d] (catalogWith "custom_function" (f.msg n (routineGroup p d)) [p, d] c)
     | none => c) cat
   match cat with
-  | .mk t fs => .mk t (addField "custom_function" (s.funs.map fun f => .msg f.msg) (addField "constant" ((s.vars.filter (·.name != zoneVariable)).map fun v => .msg v.msg) fs))
+  | .mk t fs => .mk t (addField "custom_function" (s.funs.map fun f => .msg f.msg) (addField "constant" ((s.visible.filter (·.name != zoneVariable)).map fun v => .msg v.msg) fs))
 
 /-- 意味: 変数 `names`（小文字の名前）が見えないときに見えるもの。文の答えは、元の `Scope` で読む。 -/
 def Scope.hiding (s : Scope) (names : List String) : Scope := { s with vars := s.vars.filter fun v => !names.contains (variableKey v.name) }
@@ -1944,12 +1947,24 @@ def openInputEnding : String :=
 意味: パイプラインの作らないテーブル `ts` を読むか変えるところに、絞り込みの要求を満たすと分かる条件が無いとき、外で確かめること。 -/
 def openInputNote (ts : List String) : String := openInputStart ++ ", ".intercalate ts ++ openInputEnding
 
-/-- 意味: 文についての前提の文 `t` が、入力テーブルが絞り込みを要求しないことについてのもの（`openInputNote`）であること。 -/
-def isOpenInput (t : String) : Bool := openInputStart.toList.isPrefixOf t.toList
+/-- A translation states its premises as texts, so the kind is read from the text: the fixed parts before and after the list of the tables
+(`isOpenInput_iff`: every text of this form is recognised, and no other).
 
-theorem openInputNote_isOpenInput (ts : List String) : isOpenInput (openInputNote ts) = true := by
-  simp only [isOpenInput, openInputNote, String.toList_append, List.isPrefixOf_iff_prefix, List.append_assoc]
-  exact ⟨_, rfl⟩
+意味: 文についての前提の文 `t` が、入力テーブルが絞り込みを要求しないことについてのもの（`openInputNote`）であること。 -/
+def isOpenInput (t : String) : Bool :=
+  openInputStart.toList.isPrefixOf t.toList && openInputEnding.toList.isSuffixOf (t.toList.drop openInputStart.toList.length)
+
+theorem isOpenInput_iff (t : String) : isOpenInput t = true ↔ ∃ ts, t = openInputNote ts := by
+  simp only [isOpenInput, Bool.and_eq_true, List.isPrefixOf_iff_prefix, List.isSuffixOf_iff_suffix]
+  constructor
+  · rintro ⟨⟨r, hr⟩, h⟩
+    rw [← hr, List.drop_left] at h
+    obtain ⟨m, rfl⟩ := h
+    refine ⟨[String.ofList m], String.toList_inj.1 ?_⟩
+    simp only [openInputNote, String.toList_append, String.intercalate_singleton, String.toList_ofList, ← hr, List.append_assoc]
+  · rintro ⟨ts, rfl⟩
+    simp only [openInputNote, String.toList_append, List.append_assoc, List.drop_left]
+    exact ⟨⟨_, rfl⟩, ⟨_, rfl⟩⟩
 
 /-- 意味: 文が書きもする、宣言されたテーブル `source` を、LIKE、COPY、CLONE の元にするとき、外で確かめること。列と制限は `ScopeTable.thereNotes` が挙げる。`filter` は、パーティションの条件の要求も引き継ぐこと。 -/
 def thereTakenNote (source : String) (filter : Bool) : String :=
@@ -3389,7 +3404,27 @@ def arrayInside (t : Ty) : Bool :=
   | .array e => !plain e
   | _ => !plain t
 
-/-- 意味: 変数に値を入れる文。宣言なら、変数を加える。すでにある変数では、値の型を変数の型にする。暗黙の変換が無い型は断る。 -/
+/-- **Where the value of a variable stands.** A table has one type for good, so a name that a script declares once more with another type (a `FOR r` in each branch of an IF)
+gets a table of its own, and the first one again where the type comes back.
+
+意味: 型 `t` の変数 `n` の値を持つテーブルの名前。同じ名前で違う型の変数が前にあれば、名前の後に、`~` と、その数を付ける。
+
+例: `DECLARE x INT64` の後に、別の `BEGIN … END` で `DECLARE x STRING` と書くと、順に `@0:x` と `@0:x~1`。 -/
+def Scope.tableOf (s : Scope) (n : String) (t : Ty) : String :=
+  let same := s.vars.filter fun v => variableKey v.name == variableKey n
+  match same.find? (·.type = t) with
+  | some v => v.table
+  | none => s.varTable (if same.isEmpty then n else n ++ "~" ++ toString same.length)
+
+/-- 意味: `vars` を宣言した後の変数。同じ名前と同じテーブルを持つ前の変数は、除く。 -/
+def Scope.declaring (s : Scope) (vars : List ScopeVar) : List ScopeVar :=
+  vars ++ s.vars.filter fun v => !vars.any fun w => w.table == v.table && variableKey w.name == variableKey v.name
+
+/-- 意味: 2 つの変数が、同じテーブルを持つか。 -/
+def sharesTable (vars : List ScopeVar) : Bool := !decide (vars.map fun v => v.table).Nodup
+
+/-- 意味: 変数に値を入れる文。宣言なら、変数を加える。すでにある変数では、値の型を変数の型にする。暗黙の変換が無い型は断る。
+2 つの変数が同じテーブルを持つことになる宣言と、1 つの変数に 2 度値を入れる文も断る。 -/
 def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) : V (List Original × Scope) := do
   if q.output.length ≠ names.length then notCovered "SET" (toString names.length ++ " variables from " ++ toString q.output.length ++ " values") "one value for each"
   let types ← (if declared then .ok (q.output.map (·.2.type)) else mapV (fun (x : String × String × Col) => match s.var? x.1 with
@@ -3401,9 +3436,11 @@ def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) :
   | some t => notCovered "a variable" ("a variable of type " ++ t.show ++ ", whose values are not in the formal model") "a variable of another type"
   | none =>
   if types.any arrayInside then notCovered "a variable" "a FLOAT64, or an array inside a STRUCT" "other types, such as NUMERIC; the sign of a zero, or a NULL array there, would be lost"
-  let vars := (names.zip types).map fun (n, t) => (⟨n, t, s.varTable n⟩ : ScopeVar)
+  let vars := (names.zip types).map fun (n, t) => (⟨n, t, s.tableOf n t⟩ : ScopeVar)
+  if sharesTable vars || (declared && sharesTable (s.declaring vars)) then
+    notCovered (if declared then "DECLARE" else "SET") "two variables with one name, or a variable with the name that Flowtract gives to another one, which is declared twice with different types" "another name for the variable" else
   let set := Original.set (assignOf (vars.map (·.table)) names types q)
-  .ok ([set], if declared then { s with vars := vars ++ s.vars.filter fun v => !vars.any fun w => variableKey w.name == variableKey v.name } else s)
+  .ok ([set], if declared then { s with vars := s.declaring vars } else s)
 
 /-- 意味: 問い合わせの答えだけを受け入れる。 -/
 def RawStmt.asQuery : RawStmt → V Stmt

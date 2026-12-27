@@ -238,6 +238,9 @@ to no statement without any result (`free`). A run along the branches can still 
 題名: 分岐のために書いた文が検査を通るスクリプトでは、そこから作ったノードがエラーを許さなければ、書かれたとおりの分岐をたどって成功した後の対象のテーブルを、ノードも許し、分岐をたどって失敗することは、
 元の文でだけ起きる失敗を除いて、無い
 
+`cs` は読んだ文である。製品がノードを作る並び（`Script.commands`、`operationCommands`）は、期限で消える行、ほかの者も書くテーブルの写し、最初と最後のキーの確認を書き加えたもので、それらが無ければ `cs` と同じである
+（`commands_same`、`operationCommands_same`）。書き加えた並びとつなぐ定理は無い。
+
 変数:
 * `t` — スクリプトの読み取りに渡すもの
 * `s` — 最初の文の前に見えるもの

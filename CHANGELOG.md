@@ -147,6 +147,7 @@ nothing and prints no steps; the ones here hold all the same.
   default collation.
 - **Branches in scripts:** every run compares the statements Flowtract writes for IF, CASE, loops and RAISE with the script. A script for which this fails is refused (4).
   Refused now is also `SET @@time_zone` under a condition; write one SET outside the branches, with the choice in its value.
+  A name may be declared in several branches with different types, such as two `FOR r`; the variable of the second type is shown as `r~1`.
 - **`CREATE OR REPLACE TABLE`** over a table the script made with other partitioning or clustering is refused (4). For a table that can be there before the run, with
   `CREATE TABLE IF NOT EXISTS` too, you are asked to confirm that both are the same.
 - **`requirePartitionFilter`:** a node whose SQL compares the partitioning column with a constant is no longer listed among what you

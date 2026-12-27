@@ -111,7 +111,7 @@ def goalLemmas : List Name :=
     ``Rel.settled_den, ``Rel.settled_risks, ``Rel.checked_risks, ``Rel.checked_rows, ``Closure.Steps.checked, ``Closure.StoredSteps.checked,
 -- no failure, and what a query keeps of the rows it reads
     ``Rel.quiet_risks, ``Den.Keeps.scan, ``Den.Keeps.filter, ``Den.Keeps.project, ``Den.Keeps.apply, ``Den.Keeps.window, ``Den.Keeps.join,
-    ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key, ``Den.mem_join, ``Den.matched_one,
+    ``Rel.project_sub, ``Rel.filter_sub, ``Rel.window_mem, ``Rel.apply_mem, ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key, ``Den.mem_join, ``Den.matched_one,
     -- counterexamples
     ``postRefutes_of, ``runRefutes_of, ``conforms_nil, ``Counterexample.world_conforms, ``Counterexample.world_conforms_of_base, ``plainWorld, ``askWorld,
     ``runRefutes_cause, ``postRefutes_not_goal, ``runRefutes_not_goal ]

@@ -936,7 +936,7 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
   match ← (desk w.path).jobs 0 w.before w.texts with
   | .wait rs => .ok (.inl rs)
   | .read cs s ex =>
-    if !(desk w.path).follows w.before w.texts then stopUnsupported (desk w.path).node "script" branchesText
+    if !(desk w.path).follows w.before w.texts then stopUnsupported (desk w.path).node "script" ((desk w.path).branchesText w.before w.texts)
     else if !w.readsSame (desk w.path) s then stopUnsupported (desk w.path).node "update" (w.readText (desk w.path) s)
     else if !w.copiesAlike (desk w.path) then stopUnsupported (desk w.path).node "update" (w.copiesText (desk w.path))
     else if cs.any w.leaks then
@@ -1475,7 +1475,7 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
   match ← (desk "create").jobs 0 (.start n.name none start.there) texts with
   | .wait rs => .ok (.wait rs)
   | .read cs s ex =>
-    if !(desk "create").follows (.start n.name none start.there) texts then stopUnsupported n.name "script" branchesText else
+    if !(desk "create").follows (.start n.name none start.there) texts then stopUnsupported n.name "script" ((desk "create").branchesText (.start n.name none start.there) texts) else
     let ws := (GoogleSql.Tree.Script.outside [] cs).filter fun w => some w != ownName? n
     match ws.findSome? (writeFault? a moved n ws) with
     | some t => stopUnsupported n.name "operation" t
