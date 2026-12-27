@@ -2262,17 +2262,17 @@ def unorderedProblems (ctx : Context) (e : Json) : List (String × String) :=
     ctx.names.any fun n => ["model.", "seed.", "snapshot."].any (fun p => n.1.startsWith p) && bareName n.2 == bareName k.to).map fun k =>
       ("a foreign key to a table that the project makes, on which the model does not depend, so that nothing fixes which is made first; write to: ref('model') in the constraint", k.to)
 
-/-- dbt-bigquery 1.12.5 writes the rows to delete as `datetime_trunc(column, day) in unnest(…)` for a DATETIME column and as `(column - MOD(column - start, interval)) in unnest(…)`
-for a range of integers (`PartitionConfig.render_wrapped`). BigQuery was seen to refuse both on a table that requires a filter (2026-12-26, one statement each). Other forms were
-accepted or not tried, and stay with the premise (`filterPremise`).
+/-- dbt-bigquery 1.12.5 writes the rows to delete as `datetime_trunc(column, unit) in unnest(…)` for a DATETIME column and as `(column - MOD(column - start, interval)) in unnest(…)`
+for a range of integers (`PartitionConfig.render_wrapped`). BigQuery was seen to refuse them on a table that requires a filter: by day and the range on 2026-12-26, by hour on 2026-12-27, one
+statement each. By month and by year is the same function and is concluded from these, not observed. Other forms were accepted or not tried, and stay with the premise (`filterPremise`).
 
 意味: 絞り込みが必須の増分更新のモデルが、分割の置き換え（`insert_overwrite` か `microbatch`）で送る MERGE を、BigQuery が絞り込みの無い文として拒むこと。`partitions` も `copy_partitions` も無く、
-分割が、DATETIME の列の日ごとのものか、幅が 1 でない整数の範囲であるとき。 -/
+分割が、DATETIME の列によるもの（時、日、月、年のどれでも）か、幅が 1 でない整数の範囲であるとき。 -/
 def overwriteProblems (e : Json) : List (String × String) :=
   if kindOf e == .incremental && ["insert_overwrite", "microbatch"].contains ((strategyOf e).getD "") && (listOf "partitions" e).isEmpty && !copiesPartitions e &&
       ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then
-    ((partitionOf e).toList.filter fun p => p.dataType == "datetime" && p.granularity == "day" || p.dataType == "int64" && p.range.any (·.2.2 != "1")).map fun p =>
-      ("config.require_partition_filter with a replacement of partitions: BigQuery was seen to refuse the MERGE dbt sends for a DATETIME column partitioned by day and for a range of integers, "
+    ((partitionOf e).toList.filter fun p => p.dataType == "datetime" || p.dataType == "int64" && p.range.any (·.2.2 != "1")).map fun p =>
+      ("config.require_partition_filter with a replacement of partitions: BigQuery was seen to refuse the MERGE dbt sends for a DATETIME column partitioned by hour or by day and for a range of integers (by month and by year it calls the same function), "
         ++ "because its condition on the partitioning column is no partition filter. Partition by a DATE or TIMESTAMP column, use the strategy merge, or leave require_partition_filter out",
         p.wrapped "" ++ " in unnest(dbt_partitions_for_replacement)")
   else []

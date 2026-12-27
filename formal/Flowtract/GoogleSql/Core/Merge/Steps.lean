@@ -82,12 +82,12 @@ private theorem varsOver_type {D : Decls} {os : List SqlType} : ∀ {vars : List
 private theorem cols_mild : ∀ {l : List Nat} {es : List Expr}, Expr.mildAll es = true → Expr.mildAll (l.map Expr.col ++ es) = true
   | [], _, h => h
   | _ :: l, es, h => by
-    rw [List.map_cons, List.cons_append]; simp only [Expr.mildAll, cols_mild (l := l) h, Bool.and_true]; rfl
+    rw [List.map_cons, List.cons_append]; have := cols_mild (l := l) h; simp only [Expr.mildAll, Expr.mildInAll] at this ⊢; rw [this, Bool.and_true]; rfl
 
 private theorem cols_fixed : ∀ {l : List Nat} {es : List Expr}, Expr.fixedAll (l.map Expr.col ++ es) = Expr.fixedAll es
   | [], _ => rfl
   | _ :: l, es => by
-    rw [List.map_cons, List.cons_append]; simp only [Expr.fixedAll, cols_fixed (l := l)]; rfl
+    rw [List.map_cons, List.cons_append]; have := cols_fixed (l := l) (es := es); simp only [Expr.fixedAll, Expr.partsInAll] at this ⊢; rw [this]; rfl
 
 /-- **The second query does not fail**, if the parts of the expressions that read no column do not (`Shape.fixed`) and the source does not. That the other
 parts cannot fail rests on the types of the rows: `hg` and `ht`. -/
@@ -132,13 +132,13 @@ theorem acts_risks_fixed {D : Decls} {x : Shape} {O : String} {SRC : Rel} {vs : 
           obtain ⟨e₁, e₂, e₃⟩ := hj
           rw [e₁, e₂]
           refine exprsSafe_fixed (us := [.bool]) none
-            (Den.onCells_typed (Rel.den_given hw hg _ hl _ _ none) (Rel.den_given hw hg _ hr _ _ none)) (by simp [Expr.types?, e₃]) (by simp [Expr.mildAll, hc.1.1]) ?_
-          simpa only [Expr.fixedAll, List.append_nil] using fOn
+            (Den.onCells_typed (Rel.den_given hw hg _ hl _ _ none) (Rel.den_given hw hg _ hr _ _ none)) (by simp [Expr.types?, e₃]) (by simp [Expr.mildAll, Expr.mildInAll, hc.1.1]) ?_
+          simpa only [Expr.fixedAll, Expr.partsInAll, List.append_nil] using fOn
         · cases h₀
       · cases h₀
-  · exact cols_mild (by simp [Expr.mildAll, hc.1.2])
-  · rw [cols, cols_fixed]; simpa only [Expr.fixedAll, List.append_nil] using fAct
-  · simp only [Expr.mildAll, hc.2, Bool.and_true]; rfl
+  · exact cols_mild (by simp [Expr.mildAll, Expr.mildInAll, hc.1.2])
+  · rw [cols, cols_fixed]; simpa only [Expr.fixedAll, Expr.partsInAll, List.append_nil] using fAct
+  · simp only [Expr.mildAll, Expr.mildInAll, hc.2, Bool.and_true]; rfl
   · exact fVals
 
 end
