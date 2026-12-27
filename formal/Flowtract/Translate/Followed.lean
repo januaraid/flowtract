@@ -60,9 +60,10 @@ theorem Jobs.text {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s
       obtain ⟨r, m, its, h⟩ := ih k text ht
       exact ⟨r, m, its, by rw [show j + (k + 1) = j + 1 + k by omega]; exact h⟩
 
-theorem step_every_script {format : Cli.Format} {toFile : Bool} {d : Delivered} {P : Desk → Scope → List String → Prop}
+/-- `step_every_script` with the check of the branches (`Desk.follows`). -/
+theorem step_every_branched {format : Cli.Format} {toFile : Bool} {d : Delivered} {P : Desk → Scope → List String → Prop}
     (hP : ∀ t before texts commands s, Jobs t 0 before texts commands s → (∀ x ∈ s.notes, x ∈ GoogleSql.Tree.environmentPremises → x ∈ d.readingPremises) →
-      P t before texts)
+      t.follows before texts = true → P t before texts)
     (h : step sha i = .done format toFile d) : EveryNode sha i d (OfScripts i d P) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn => ?_⟩
@@ -71,8 +72,14 @@ theorem step_every_script {format : Cli.Format} {toFile : Bool} {d : Delivered} 
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun h => ?_⟩
   obtain ⟨tables, hs, ha⟩ := hq.2 h
   refine ⟨tables, hs, fun path before texts hp => ?_⟩
-  obtain ⟨cs, s, hj, hk⟩ := ha path before texts hp
-  exact hP _ _ _ cs s hj fun x hx => h2 x (hk.notes hx)
+  obtain ⟨cs, s, hj, hk, hb⟩ := ha path before texts hp
+  exact hP _ _ _ cs s hj (fun x hx => h2 x (hk.notes hx)) hb
+
+theorem step_every_script {format : Cli.Format} {toFile : Bool} {d : Delivered} {P : Desk → Scope → List String → Prop}
+    (hP : ∀ t before texts commands s, Jobs t 0 before texts commands s → (∀ x ∈ s.notes, x ∈ GoogleSql.Tree.environmentPremises → x ∈ d.readingPremises) →
+      P t before texts)
+    (h : step sha i = .done format toFile d) : EveryNode sha i d (OfScripts i d P) :=
+  step_every_branched (fun t before texts cs s hj hx _ => hP t before texts cs s hj hx) h
 
 theorem step_every_text {format : Cli.Format} {toFile : Bool} {d : Delivered}
     {Q : List Served → JobTexts → String → Msg → List GoogleSql.Tree.Script.Item → Prop}
@@ -676,7 +683,7 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
         | false => exact .inr (List.all_eq_true.1 h a (free ha hn))
   · obtain ⟨tables, h1, h2⟩ := hd.scripts hx hq
     refine ⟨tables, h1, fun path before texts hp z hz c hc hb n hn hm => ?_⟩
-    obtain ⟨_, s, hj, hs⟩ := h2 path before texts hp
+    obtain ⟨_, s, hj, hs, -⟩ := h2 path before texts hp
     refine hs.visits (hz.carry (p := (·.visits)) (fun h _ hv => GoogleSql.Tree.item_visits h ▸ List.mem_append_left _ hv) (fun _ => rfl) hj ?_)
     rw [GoogleSql.Tree.item_visits hz.does]
     refine List.mem_append_right _ (List.mem_flatMap.2 ⟨c, hc, ?_⟩)
@@ -752,7 +759,7 @@ theorem step_asked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   obtain ⟨sql, -, ha, -⟩ := hd.read e he
   obtain ⟨tables, -, ha⟩ := ha.2 hq
   refine ⟨tables, fun path before texts hp z hz ddl c joined hk hr hc => ?_⟩
-  obtain ⟨cs, s, hj, hkept⟩ := ha path before texts hp
+  obtain ⟨cs, s, hj, hkept, -⟩ := ha path before texts hp
   obtain ⟨t, h1, h2⟩ := GoogleSql.Tree.item_asked hz.does hk hr hc
   exact ⟨t, h1, hkept.replaced (hz.carry (p := (·.replaced)) GoogleSql.Tree.item_kept (fun _ => rfl) hj h2)⟩
 
@@ -791,7 +798,7 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq => ?_⟩
   obtain ⟨tables, h1, h2⟩ := hd.scripts he hq
   refine ⟨tables, h1, fun path before texts hp z hz ddl st joined hk hr x hx k hk' => ?_⟩
-  obtain ⟨_, s, hj, hs⟩ := h2 path before texts hp
+  obtain ⟨_, s, hj, hs, -⟩ := h2 path before texts hp
   have hx := GoogleSql.Tree.item_object hz.does hk hr hx
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
@@ -1006,7 +1013,7 @@ theorem step_there {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   obtain ⟨tables, h1, h3⟩ := hq.2 h
   refine ⟨tables, h1, fun t ht x hx => ?_, fun path before texts hs t ht => ?_⟩
   · obtain ⟨⟨before, texts, hs⟩, -⟩ := h1
-    obtain ⟨cs, s, hj, hk⟩ := h3 _ _ _ hs
+    obtain ⟨cs, s, hj, hk, -⟩ := h3 _ _ _ hs
     have h4 : x ∈ before.notes := by
       generalize hp : "create" = path at hs
       cases hs with

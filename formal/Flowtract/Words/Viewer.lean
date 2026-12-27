@@ -265,6 +265,8 @@ reading_phrase vwLevelDepth (l : Level) : "段{l}までに開く行の深さの�
 
 reading_phrase vwCxView (c : Ctx) (k : String) (v : Node) (x r : Adapter.Json) (i : Nat) : "{c}で作った、反例{x}の表示（名前：{k}、違反した条件の文：{v}、検証結果：{r}、位置：{i}）" := c.cxView k v x r i
 reading_phrase vwCauseView (x : Adapter.Json) (e : Bool) : "反例の内容{x}の、確認されたことの部分（早い評価に頼るか：{e}）" := causeView x e
+reading_phrase vwMayFail (x : Adapter.Json) : "反例の内容{x}のエラーが、早い評価に頼りうるか、公式の文書からは決まらないものであることの印" := mayFail x
+reading_phrase vwIsMerge (x : Adapter.Json) : "原因{x}が、複数の行が対応する MERGE の失敗であることの印" := isMerge x
 reading_phrase vwAssumedFailure (x : Adapter.Json) : "原因{x}が、仮定した外部の処理の失敗であることの印" := assumedFailure x
 reading_phrase vwAssumesRun (x : Adapter.Json) : "反例の内容{x}が、外部の処理の答え、実行日、時刻、関数の値のどれかを仮定していることの印" := assumesRun x
 reading_phrase vwCaseTables (x : Adapter.Json) : "反例の内容{x}の、実行をまたいで内容を保つテーブルの記録の並び" := caseTables x
