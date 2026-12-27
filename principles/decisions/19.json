@@ -4298,6 +4298,11 @@
      "for": "covered",
      "file": "docs/completion-plan.md",
      "quote": "INTERVAL の意味論を、ナノ秒まで扱うものに変えることを承認した"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "根拠の足りない部分は、保守的な意味論で扱う"
     }
    ]
   }
