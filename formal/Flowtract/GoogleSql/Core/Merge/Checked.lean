@@ -96,7 +96,7 @@ theorem checked_pairs {E : RunWorld} {D : Decls} {c₁ : List SqlType} {db : Dat
 
 /-- 題名: 列に制約のあるテーブルへの MERGE の 3 つのノードは、句の書く行がどれも制約に反しなければ、`Merge.steps` と同じように進める
 
-**`Merge.steps` for a table with NOT NULL or another limit on its columns.** The clauses may be any. For the usual MERGE on one key `Merge.unique_key_checked` asks for less.
+**`Merge.steps` for a table with NOT NULL or another limit on its columns.** The clauses may be any. For the usual MERGE on a key `Merge.unique_key_checked` asks for less.
 
 述べていないこと: 失敗しうる式を含む MERGE（`Shape.calm` が偽になる。例: `incremental_predicates` の `DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)`）と、FLOAT64 や
 配列の列を持つテーブル。前者には `Merge.steps_fixed_checked`、後者には `Merge.steps_checked_stored` を使う。
@@ -162,24 +162,28 @@ theorem steps_fixed_checked {E : RunWorld} {inv : Database → Prop} {D : Decls}
     (fun t ch s he => ⟨(fits _ (same t) ch s).1, (fits _ (same t) ch s).1, (hsrc _ (same t) ch s).2 he⟩) (fun src h => one src h.1 h.2)
     (fun src t t₁ t₂ h => next src t t₁ t₂ h.1 h.2) ok1 hAO h₁ h₂ h₃
 
-/-- What a clause of an UPDATE and INSERT on one key writes is `sel b` for a row `b` of the source. -/
-theorem writes_sel {x : Shape} {env : Env} {i j : Nat} {sel : Row → Row} {old src : Table} {r : Row} (wid : ∀ a ∈ old, a.length = x.n)
-    (on : ∀ a ∈ old, ∀ b : Row, (∃ v, b[j]? = some v ∧ v.plain = true) → ((x.rules env).on a b = true ↔ a[i]? = b[j]?))
-    (wS : ∀ b ∈ src, b.length = x.m) (keys : ∀ b ∈ src, ∃ v, b[j]? = some v ∧ v.plain = true)
-    (cells : ∀ b : Row, b.length = x.m → (x.rules env).source b = (2, sel b) ∧ (sel b)[i]? = b[j]? ∧
-      ∀ a : Row, a.length = x.n → a[i]? = b[j]? → (x.rules env).both a b = (1, sel b))
+variable {ι κ : Type} [KeyCols ι κ]
+
+/-- What a clause of an UPDATE and INSERT on a key writes is `sel b` for a row `b` of the source. -/
+theorem writes_sel {x : Shape} {env : Env} {i j : ι} {sel : Row → Row} {old src : Table} {r : Row} (wid : ∀ a ∈ old, a.length = x.n)
+    (on : ∀ a ∈ old, ∀ b : Row, KeyCols.Here j b → ((x.rules env).on a b = true ↔ KeyCols.key i a = KeyCols.key j b))
+    (wS : ∀ b ∈ src, b.length = x.m) (keys : ∀ b ∈ src, KeyCols.Here j b)
+    (cells : ∀ b : Row, b.length = x.m → (x.rules env).source b = (2, sel b) ∧ KeyCols.key i (sel b) = KeyCols.key j b ∧
+      ∀ a : Row, a.length = x.n → KeyCols.key i a = KeyCols.key j b → (x.rules env).both a b = (1, sel b))
     (free : ∀ a : Row, a.length = x.n → ((x.rules env).target a).1 = 0) (w0 : x.ws.contains 0 = false) (hr : (x.rules env).Writes old src r) : ∃ b ∈ src, r = sel b := by
   rcases hr with ⟨a, ha, b, hb, h1, -, rfl⟩ | ⟨a, ha, h1, -⟩ | ⟨b, hb, -, rfl⟩
   · exact ⟨b, hb, by rw [(cells b (wS b hb)).2.2 a (wid a ha) ((on a ha b (keys b hb)).1 h1)]⟩
   · rw [free a (wid a ha)] at h1; exact absurd (w0.symm.trans h1) nofun
   · exact ⟨b, hb, by rw [(cells b (wS b hb)).1]⟩
 
-/-- 題名: 列に制約のあるテーブルへの、1 つの列のキーで対応づける更新と追加の MERGE は、ソースのキーが NULL でなく重複せず、書く行が制約に反しなければ失敗しない
+variable [DecidableEq κ]
+
+/-- 題名: 列に制約のあるテーブルへの、キーで対応づける更新と追加の MERGE は、ソースのキーが NULL でなく重複せず、書く行が制約に反しなければ失敗しない
 
 **`Merge.unique_key` for a table with NOT NULL or another limit on its columns**: a dbt incremental model with `unique_key` and an enforced contract. Nothing is asked about
 the rows before the MERGE.
 
-述べていないこと: キーが複数の列からなる MERGE、ON に別の条件のある MERGE、一部の列だけを更新する MERGE。これらには `Merge.steps_checked` を使う。
+述べていないこと: ON に別の条件のある MERGE、一部の列だけを更新する MERGE。これらには `Merge.steps_checked` を使う。
 失敗しうる式を含む MERGE には `Merge.steps_fixed_checked` を、FLOAT64 や配列の列を持つテーブルには `Merge.unique_key_checked_arrays` を使う。
 
 変数: `Merge.unique_key` と同じ。違うのは次のとおり。
@@ -189,20 +193,20 @@ the rows before the MERGE.
   NOT NULL だけなら、`b` を列に分けて `rfl` で済む -/
 theorem unique_key_checked {E : RunWorld} {inv : Database → Prop} {D : Decls} {views : Views} {q₁ q₂ q₃ : Rel} {c₁ c₂ c₃ : List SqlType}
     {rest : Closure} {db : Database} {T O A N : String} {old : Table} {x : Shape} {SRC : Rel} {bad : Expr} {m : String} {cs : List Expr}
-    (_hx : Shape.readChecked ((views.plan q₂).push []) ((views.plan q₃).push []) = (x, SRC, bad, m, cs)) (i j : Nat) (sel : Row → Row) (S : Table → Prop)
+    (_hx : Shape.readChecked ((views.plan q₂).push []) ((views.plan q₃).push []) = (x, SRC, bad, m, cs)) (i j : ι) (sel : Row → Row) (S : Table → Prop)
     (ts : List SqlType) (hT : db T = some old) (typed : ∀ a ∈ old, a.Typed ts)
     (hsrc : ∀ db' : Database, (∀ m, m ≠ O → db' m = db m) → ∀ ch s, SRC.Risks (D.set O c₁) (E.at A) db' ch s (Row.full []) ∧
-      (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m ∧ (∃ v, b[j]? = some v ∧ v.plain = true) ∧
+      (∀ b ∈ (SRC.den (E.at A) db' ch s (Row.full [])).rows, b.length = x.m ∧ KeyCols.Here j b ∧
         ∀ p k, (bad.eval (E.at A).env [] (line (p, k, sel b)).full).val = some (.bool false)) ∧
       ((SRC.den (E.at A) db' ch s (Row.full [])).errs = [] → S (SRC.den (E.at A) db' ch s (Row.full [])).rows))
-    (ks : ∀ src, S src → KeyedAt j src)
-    (cells : ∀ b : Row, b.length = x.m → (x.rules (E.at A).env).source b = (2, sel b) ∧ (sel b)[i]? = b[j]? ∧
-      ∀ a : Row, a.length = x.n → a[i]? = b[j]? → (x.rules (E.at A).env).both a b = (1, sel b))
+    (ks : ∀ src, S src → KeyCols.Unique j src)
+    (cells : ∀ b : Row, b.length = x.m → (x.rules (E.at A).env).source b = (2, sel b) ∧ KeyCols.key i (sel b) = KeyCols.key j b ∧
+      ∀ a : Row, a.length = x.n → KeyCols.key i a = KeyCols.key j b → (x.rules (E.at A).env).both a b = (1, sel b))
     (free : ∀ a : Row, a.length = x.n → ((x.rules (E.at A).env).target a).1 = 0)
     (next : ∀ src t t₁ t₂, S src → Upserted i j sel old src t →
       Closure.Steps E inv (((D.set O c₁).set A c₂).set N c₃) views rest (((db.set O t₁).set A t₂).set N t))
     (ok : (x.formed && x.calm && x.onUnique i j && x.vars.isEmpty && x.ws.contains 1 && x.ws.contains 2 && ts.length == x.n &&
-      (ts[i]?).any SqlType.plain && (bad.static && Expr.allLit cs)) = true := by decide)
+      plainKey ts i && (bad.static && Expr.allLit cs)) = true := by decide)
     (hAO : O ≠ A := by decide)
     (h₁ : (views.plan q₁).push [] = oldPlan T := by rfl)
     (h₂ : (views.plan q₂).push [] = x.checkedPlan O SRC bad m cs := by rfl)
@@ -214,18 +218,14 @@ theorem unique_key_checked {E : RunWorld} {inv : Database → Prop} {D : Decls} 
     simp only [Shape.formed, Bool.and_eq_true] at ok1
     simpa using ok1.1.1.1.1.2
   have wid : ∀ a ∈ old, a.length = x.n := fun a ha => (typed a ha).length.trans hn
-  obtain ⟨k, hk, hp⟩ : ∃ k, ts[i]? = some k ∧ k.plain = true := by
-    cases hk : ts[i]? with
-    | none => simp [hk] at hp
-    | some k => exact ⟨k, rfl, by simpa [hk] using hp⟩
-  have on : ∀ a ∈ old, ∀ b : Row, (∃ v, b[j]? = some v ∧ v.plain = true) → ((x.rules (E.at A).env).on a b = true ↔ a[i]? = b[j]?) := fun a ha b kb =>
-    on_unique ok3 (wid a ha) (let ⟨v, hv, ht⟩ := (typed a ha).get hk; ⟨v, hv, Value.plain_of_type hp ht⟩) kb
-  have hon : ∀ src, S src → ∀ a ∈ old, ∀ b ∈ src, (x.rules (E.at A).env).on a b = true ↔ a[i]? = b[j]? := fun src hS a ha b hb => on a ha b ((ks src hS).1 b hb)
+  have on : ∀ a ∈ old, ∀ b : Row, KeyCols.Here j b → ((x.rules (E.at A).env).on a b = true ↔ KeyCols.key i a = KeyCols.key j b) := fun a ha b kb =>
+    on_unique ok3 hp (wid a ha) (typed a ha) kb
+  have hon : ∀ src, S src → ∀ a ∈ old, ∀ b ∈ src, (x.rules (E.at A).env).on a b = true ↔ KeyCols.key i a = KeyCols.key j b := fun src hS a ha b hb => on a ha b ((KeyCols.unique_iff.1 (ks src hS)).1 b hb)
   refine steps_checked x SRC bad m cs [] S hT wid (fun _ _ => by simp [List.isEmpty_iff.1 ok4])
     (fun db' h ch s => ⟨(hsrc db' h ch s).1, (hsrc db' h ch s).2.2⟩)
     (fun db' h ch s => ⟨fun b hb => ((hsrc db' h ch s).2.1 b hb).1, fun r hr => ?_⟩)
-    (fun src _ hS a ha => .inl (Rules.one_of_key (k := (·[i]?)) (k' := (·[j]?)) (ks src hS).2 (fun a ha b hb h => (hon src hS a ha b hb).1 h) a ha))
-    (fun src t t₁ t₂ hl hS ht => next src t t₁ t₂ hS (Rules.upserted (hon src hS) (ks src hS).2 (fun a ha b hb h => (cells b (hl b hb)).2.2 a (wid a ha) h)
+    (fun src _ hS a ha => .inl (Rules.one_of_key (k := (KeyCols.key i)) (k' := (KeyCols.key j)) (KeyCols.unique_iff.1 (ks src hS)).2 (fun a ha b hb h => (hon src hS a ha b hb).1 h) a ha))
+    (fun src t t₁ t₂ hl hS ht => next src t t₁ t₂ hS (Rules.upserted (hon src hS) (KeyCols.unique_iff.1 (ks src hS)).2 (fun a ha b hb h => (cells b (hl b hb)).2.2 a (wid a ha) h)
       (fun a ha => free a (wid a ha)) (fun b hb => (cells b (hl b hb)).1) (fun b hb => (cells b (hl b hb)).2.1) w0 w1 w2 ht))
     (by simp [ok1, ok2, hb, hl]) hAO h₁ h₂ h₃
   obtain ⟨b, hb, rfl⟩ := writes_sel wid on (fun b hb => ((hsrc db' h ch s).2.1 b hb).1) (fun b hb => ((hsrc db' h ch s).2.1 b hb).2.1) cells free w0 hr
