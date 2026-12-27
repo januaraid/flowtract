@@ -742,6 +742,888 @@
     "file changed (policy): CLAUDE.md",
     "file changed (policy): docs/approvals.md"
    ]
+  },
+  {
+   "id": "D20-P9",
+   "title": "確かに前の実行の内容を読む文について、全件を置き換えるテーブルの行の前提を認める",
+   "choice": "計画の段階の判断で、まだ何も作っていない。宣言された依存の順から、読む側が、読まれるテーブルを作るノードより先に動くと決まる場合に限る。作成者は、実行の前にそのテーブルに在る行について、前提を明示できる。Flowtract は、その前提を自分では加えず、外部で確認するものとして報告に示し、依存の宣言が無いことも示す。この実行が作る内容についての前提は、これまでどおり認めない。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "narrowsRange": {
+     "is": false,
+     "why": "いまは断る（3）対象が、検証できるようになる。前提は作成者が明示し、報告に示す。この実行の処理は、置き換えない"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "依存の宣言が無いことを、報告に示す"
+    },
+    "madeOutside": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsStated": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsReported": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "exemptsHard": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "asksKnowable": {
+     "is": false,
+     "why": "前の実行の内容は、前の実行のときのコードと入力、最初の実行かどうか、ほかの書き手によるので、いまの成果物からは決まらない"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesRequirement": {
+     "is": true,
+     "why": "REQ-08 の条件「前提は、検証対象の正当な入力だけを宣言している」は、全件置換のノードの結果を正当な入力でないとする。その範囲が広がる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "読み取りの名前と、変換の依存の検査と、証明目標の入力が増える"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": true,
+     "why": "6 回目の指示の決定は、前提が述べてよいものを、外部の入力テーブルと、増分更新のノードの更新前の状態に限り、これを維持するとした（docs/requirements.md 3 章）。全件を置き換えるテーブルの行は、どちらでもない"
+    },
+    "covered": {
+     "is": false,
+     "why": "時間とともに変わる入力についての決定（2026-12-25）は、外部の入力についてのものである"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則は、前提の対象をここまで広げるかを述べていない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "案によって、どの実行について、何を前提に保証するかが違う（断る、任意の行を許す、前提を認める）"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "宣言の無い依存を理由に、いまは断っている（3）読み取りを、検証できるようにするために要る。読むのは前提の作成者と、外部で確認する人"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "証明目標と変換は、多くの機能が頼る（種類 4）"
+    },
+    "costStated": {
+     "is": true,
+     "why": "まだ判断していない。作り方が決まっていないためで、20 回目の指示の作業で、作り方を決めるときに置くかどうかを決める"
+    }
+   },
+   "untouched": [
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "covers": [],
+   "paths": []
+  },
+  {
+   "id": "D20-P10",
+   "title": "どちらの内容を読むか決まらない文について、1 つの前提で両方の場合を述べることを認める",
+   "choice": "計画の段階の判断で、まだ何も作っていない。宣言された依存から、読む側と、読まれるテーブルを全件置き換えるノードの、どちらが先に動くかが決まらない場合。作成者は、読んだ行について前提を 1 つ書き、それを、前の実行の内容を読む場合にも、この実行の内容を読む場合にも使う。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "narrowsRange": {
+     "is": true,
+     "why": "この実行の内容を読む場合について、検証対象の上流の処理を、作成者の前提に置き換えることになる"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "順序が決まらないことを、報告に示す"
+    },
+    "madeOutside": {
+     "is": false,
+     "why": "この実行の内容は、検証対象の処理が作る"
+    },
+    "exemptsHard": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "asksKnowable": {
+     "is": true,
+     "why": "この実行の内容を読む場合の行の性質は、上流の SQL と、その入力から決まる。どちらを読むかは決まらないが、それは別の問いである"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesRequirement": {
+     "is": true,
+     "why": "REQ-08 の条件「前提は、検証対象の正当な入力だけを宣言している」は、全件置換のノードの結果を正当な入力でないとする。その範囲が広がる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "読み取りの名前と、変換の依存の検査と、証明目標の入力が増える"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": true,
+     "why": "6 回目の指示の決定は、前提が述べてよいものを、外部の入力テーブルと、増分更新のノードの更新前の状態に限り、これを維持するとした（docs/requirements.md 3 章）。全件を置き換えるテーブルの行は、どちらでもない。この実行が作る内容についての前提は、同じ決定が、上流の SQL から導くとしたものそのものである"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "案によって、どの実行について、何を前提に保証するかが違う"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "宣言の無い依存を理由に、いまは断っている（3）読み取りを、検証できるようにするために要る。読むのは前提の作成者と、外部で確認する人"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "証明目標と変換は、多くの機能が頼る（種類 4）"
+    },
+    "costStated": {
+     "is": true,
+     "why": "まだ判断していない。作り方が決まっていないためで、20 回目の指示の作業で、作り方を決めるときに置くかどうかを決める"
+    },
+    "sharedEnvironment": {
+     "is": false,
+     "why": "テーブルの内容についての前提である"
+    }
+   },
+   "untouched": [
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "covers": [],
+   "paths": []
+  },
+  {
+   "id": "D20-P11",
+   "title": "どちらの内容を読むか決まらない文について、2 つの場合を分けて、両方で成り立つことを証明させる",
+   "choice": "計画の段階の判断で、まだ何も作っていない。D20-P10 と同じ場合の別の案。この実行の内容を読む場合の行は、上流の SQL の意味から導く。前の実行の内容を読む場合にだけ、作成者は、実行の前に在る行についての前提を明示できる。要件は、2 つの場合の両方で成り立たなければならない。順序が決まらないことを、報告に示す。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "narrowsRange": {
+     "is": false,
+     "why": "いまは断る（3）対象が、検証できるようになる。この実行の処理は、置き換えない"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "順序が決まらないことを、報告に示す"
+    },
+    "madeOutside": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsStated": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsReported": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "exemptsHard": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "asksKnowable": {
+     "is": false,
+     "why": "どちらを読むかと、前の実行の内容は、成果物から決まらない。決まるほう（この実行の内容）は、SQL から導く"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesRequirement": {
+     "is": true,
+     "why": "REQ-08 の条件「前提は、検証対象の正当な入力だけを宣言している」は、全件置換のノードの結果を正当な入力でないとする。その範囲が広がる"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "読み取りの名前と、変換の依存の検査と、証明目標の入力が増える"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": true,
+     "why": "6 回目の指示の決定は、前提が述べてよいものを、外部の入力テーブルと、増分更新のノードの更新前の状態に限り、これを維持するとした（docs/requirements.md 3 章）。全件を置き換えるテーブルの行は、どちらでもない。この実行の内容については、決定のとおりである"
+    },
+    "covered": {
+     "is": false,
+     "why": "時間とともに変わる入力についての決定（2026-12-25）は、外部の入力についてのものである"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則は、前提の対象をここまで広げるかを述べていない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "案によって、どの実行について、何を前提に保証するかが違う"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "宣言の無い依存を理由に、いまは断っている（3）読み取りを、検証できるようにするために要る。読むのは前提の作成者と、外部で確認する人"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "証明目標と変換は、多くの機能が頼る（種類 4）"
+    },
+    "costStated": {
+     "is": true,
+     "why": "まだ判断していない。作り方が決まっていないためで、20 回目の指示の作業で、作り方を決めるときに置くかどうかを決める"
+    }
+   },
+   "untouched": [
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "covers": [],
+   "paths": []
+  },
+  {
+   "id": "D20-P12",
+   "title": "利用者のプロジェクトは、形式パッケージをソースからコンパイルせず、配布物の中のコンパイル済みのモジュールを使う",
+   "choice": "計画の段階の判断で、まだ何も作っていない。モジュールの 1 つ 1 つを、製品のビルドのときに決まった SHA-256 と比べ、違えば断る（いまは、大きさと 64 ビットのハッシュを比べる）。意味論のダイジェストは、いまと同じく、製品のビルドのときに内容から計算した値である。証拠の定理と、それが依存する宣言をカーネルが検査し直すことは、続ける。利用者のプロジェクトが、どの形の依存としてパッケージを指すかは、まだ決めていない。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "受け付けるのは、いまと同じ、製品がビルドされたときのモジュールだけである"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "Flowtract 本体と形式パッケージの配布物は、既に信頼境界である（10 回目の指示の決定）。翻訳に使うコンパイル済みのモジュールは、いまも配布物に入っている"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "作業の順は同じで、待つ時間が減る"
+    },
+    "dropsCheck": {
+     "is": true,
+     "why": "利用者のところで、形式パッケージのすべての定理が、ソースから確かめ直されることが無くなる"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "配布物の中のモジュールと、比べる処理は、既に在る"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "モジュールの取得のしかたと、比べ方が変わる"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "計画に含めることは求められたが、この作り方を決めた記録は無い"
+    },
+    "determined": {
+     "is": false,
+     "why": "原則は、配布の形を述べていない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "保証の範囲は同じである"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "正式リリースの前なので、戻せる"
+    },
+    "roleCovered": {
+     "is": true,
+     "why": "証拠が依存する定理は、検証のたびに、カーネルが検査し直す（docs/verify-guide.md 7 章）。パッケージの全体は、配布の前にカーネルで検査し直している。ソースは公開したままなので、第三者は自分でコンパイルして比べられる"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "導入と検証のたびに要る、利用者の時間とメモリを減らす（2026-12-26 の決定が、利用者のところでのコンパイルを確かめるとした）"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "検証のたびにモジュールを読み、多くの機能が頼る（種類 4）"
+    },
+    "costStated": {
+     "is": true,
+     "why": "(2) 比べるモジュールは配布物ごとに決まっていて、利用者の入力とともに増えない。1 回ずつ読むだけである"
+    }
+   },
+   "untouched": [
+    "premise",
+    "requirement",
+    "policy",
+    "operation",
+    "progress"
+   ],
+   "covers": [],
+   "paths": []
+  },
+  {
+   "id": "D20-P13",
+   "title": "RAND・GENERATE_UUID の値が、結合の相手ごとに違ってよいように、意味論を広げる",
+   "choice": "計画の段階の判断で、まだ何も作っていない。公式文書は、揮発性のサブクエリが行ごとに計算し直されうると述べる。有限回の観察では、1 つの値だった。いまのモデルは、FROM の項目の 1 行の値を 1 つとする。これを、結合の相手の行ごとに違ってもよいとする。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "許す結果が増えるので、保証は強くなる。いま証明できる要件の中に、証明できなくなるものがありうる"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "信頼する動作の限定が、弱くなる"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": true,
+     "why": "いまの意味論での証明と保存した結果が、そのままでは使えないことがある"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "結合の意味論が変わる"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "D19-14 の承認は、計算する単位を追加で確かめるという条件つきであり、これはその確認の結果である"
+    },
+    "covered": {
+     "is": false,
+     "why": "確かめることは求められたが、この結果を決めた記録は無い"
+    },
+    "determined": {
+     "is": true,
+     "why": "C-1 の条件 11 は、根拠が競合するときと、根拠を超えて動作を限ることになるときに、保守的な意味論を選ぶとする。有限回の観察から、観察しなかった結果を除くことは、これに当たる"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "意味論の内容の選択である"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "versionRenewed": {
+     "is": true,
+     "why": "意味論のダイジェストは内容から計算されるので変わり、以前の結果は、いまの結果として扱われない。版も新しい開発版になる"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "起こりうる結果を除くと、検証の成立が誤りうる。広げた意味論は、証明目標が使う"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "結合の意味論は、多くの機能が頼る（種類 4）"
+    },
+    "costStated": {
+     "is": true,
+     "why": "まだ判断していない。広げ方が決まっていないためで、20 回目の指示の作業で、作り方を決めるときに置くかどうかを決める"
+    }
+   },
+   "untouched": [
+    "premise",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "covers": [],
+   "paths": [],
+   "records": [
+    {
+     "for": "determined",
+     "file": "principles/Principles/Index.lean",
+     "quote": "根拠が競合するか、根拠を超えて動作を限ることになるなら、保守的な意味論を選ぶ"
+    }
+   ]
+  },
+  {
+   "id": "D20-P14",
+   "title": "生成 AI の関数の呼び出し全体の失敗について、Flowtract は自分の前提を加えない",
+   "choice": "計画の段階の判断で、まだ何も作っていない。割り当ての不足や停止で、呼び出し全体が失敗する場合。失敗しないことは、作成者が外部の契約（fails）に書いたときにだけ使え、契約に頼る前提として、報告に示す。書かなければ、いつでも失敗しうるので、正常実行は証明できない。いまの製品の動作と同じである。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "narrowsRange": {
+     "is": false,
+     "why": "製品は前提を加えない。作成者が明示し、依存する結果に報告する契約は、これに当たらない"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "madeOutside": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsStated": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsReported": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "exemptsHard": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "asksKnowable": {
+     "is": false,
+     "why": "割り当てや停止は、公式の仕様と検証対象からは決まらない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "17 回目の指示の決定は、失敗しないことを含め、宣言していない性質は使えないとし、契約が守られることは外部で確認するとした"
+    },
+    "determined": {
+     "is": false,
+     "why": "決定の記録による"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "製品が前提を加える案とは、無条件に見える保証の範囲が違う"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "trust",
+    "requirement",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "covers": [],
+   "paths": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "宣言していない性質（同じ結果になること、NULL でないこと、行数、失敗しないことなど）は使えない。"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "宣言していない性質（同じ結果になること、NULL でないこと、行数、失敗しないことなど）は使えない。"
+    }
+   ]
+  },
+  {
+   "id": "D20-P15",
+   "title": "以前の開発版からの移行の手順を除き、upgrade は版をそろえることだけを続ける",
+   "choice": "計画の段階の判断で、まだ何も作っていない。Setup.migrations の一覧、それを表示する部分、一覧から作る CHANGELOG.md の節を除く。upgrade が、形式パッケージの要求と lean-toolchain を、使っている版に合わせることと、同意なしに何も書かないことは、変えない。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "検証の保証には関わらない"
+    },
+    "changesRequirement": {
+     "is": false,
+     "why": "REQ-19 の条件の文は変わらない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "removesFeature": {
+     "is": true,
+     "why": "upgrade が答える移行の手順と、CHANGELOG.md のその節が無くなる"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "以前の版のプロジェクトを直す手順が、示されなくなるだけである"
+    },
+    "breaksCompat": {
+     "is": true,
+     "why": "upgrade の答えの、手順の項目が無くなる"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "足すものも、計算を変えるものも無い"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "2026-12-28 の決定は、既存の開発版の利用者のための移行の手当てを、原則として要らないとした"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "失われるのは、既存の開発版からの移りやすさだけである"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "effectChecked": {
+     "is": true,
+     "why": "対応する要件は REQ-19 である。その条件の文が求めるのは、何を書き換えるかだけで、手順を示すことは求めていない。条件に付く命題のうち、手順の一覧についての 1 つ（upgrade_steps_complete）は、対象が無くなるので除く。ほかの命題は変わらない"
+    },
+    "versionRenewed": {
+     "is": true,
+     "why": "答えの形式の版を新しくする"
+    }
+   },
+   "untouched": [
+    "premise",
+    "trust",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "covers": [],
+   "paths": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "既存の開発版の利用者のための暫定の実装や移行の手当ても、原則として要らない。"
+    },
+    {
+     "for": "removesFeature",
+     "file": "docs/completion-plan.md",
+     "quote": "既存の開発版の利用者のための暫定の実装や移行の手当ても、原則として要らない。"
+    }
+   ]
+  },
+  {
+   "id": "D20-P16",
+   "title": "copy_partitions の更新の途中に読む人を保証の対象に含めず、失敗した実行の後の状態から始まる実行を含める",
+   "choice": "計画の段階の判断で、まだ何も作っていない。更新の途中には、新しい分割と古い分割が混ざって見える。いまの製品は、これを保証の対象外と報告に書いている。それを製品の要件の範囲として定める。失敗した実行の後の混ざった状態は、次の実行の始まりの状態として、証明目標の対象に入る（形のほかに、行についての前提を、製品は置かない。作成者が行についての前提を書けば、その状態でも成り立つことが要る）。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "途中の状態は、いまも保証していない"
+    },
+    "narrowsRange": {
+     "is": false,
+     "why": "いまの範囲を変えない"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "madeOutside": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsStated": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsReported": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "exemptsHard": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "asksKnowable": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesRequirement": {
+     "is": false,
+     "why": "REQ-32 の条件 11 は、すべてのジョブが成功した実行について述べている"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "D19-16 の決定は、途中の状態を追加で確かめることを求めたが、対象とするかは述べていない"
+    },
+    "determined": {
+     "is": false,
+     "why": "途中に読む人を対象とするかを、原則は述べていない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "保証の範囲の選択である"
+    },
+    "differs": {
+     "is": true,
+     "why": "途中に読む人まで保証する案とは、保証の範囲が違う"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "trust",
+    "users",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "covers": [],
+   "paths": []
   }
  ]
 }
