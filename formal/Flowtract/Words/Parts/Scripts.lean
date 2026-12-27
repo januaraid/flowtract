@@ -14,7 +14,7 @@ open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
 namespace Flowtract.Words
 
 reading_noun scServed : "契約が宣言した効果"
-  note "スクリプトの外の処理の効果と、それを述べる契約の関数の名前、入力の列の名前、入力のテーブルごとの列の数。" := Tree.Served
+  note "スクリプトの外の処理の効果と、それを述べる契約の関数の名前、入力の列の名前、入力のテーブルごとの列の数、結果の列の名前。" := Tree.Served
 reading_phrase scServedEffect (s : Tree.Served) : "{s}の内容" := s.effect
 reading_noun scCutting : "切り出しの途中の状態" note "宣言された変数、値の分かっている文字列の変数、手続きの呼び出しの前の状態。" := Tree.Cutting
 reading_noun scProcedure : "スクリプトが作る手続き" := Tree.Procedure

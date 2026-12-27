@@ -99,7 +99,8 @@ def Desk.served (t : Desk) : List GoogleSql.Tree.Served :=
   t.contracts.filterMap fun c => c.effect.map fun e =>
     { effect := e, fn := c.callee.fn, inputs := c.inputs,
       widths := if c.callee.model.isSome || !c.consts.isEmpty then none
-        else match c.form with | .table is _ => some [is.length] | .tables is _ => some (is.map List.length) | _ => none }
+        else match c.form with | .table is _ => some [is.length] | .tables is _ => some (is.map List.length) | _ => none
+      outputs := match c.form with | .table _ o | .tables _ o => o.map (·.1) | _ => [] }
 
 /-- 意味: 本体を読んだ関数のうち、文 `sql` が、同じ関数でありうる名前（`GoogleSql.mayName`）の契約も使うもの。どちらに従うかを選ばないために断る。
 契約を使うとは、契約の書くとおりの名前で呼ぶこと。解析器に同じ名前を 2 度登録することになる契約（文が名前を挙げるもの、`mentions`）も数える。使わない契約は数えない。 -/
@@ -317,7 +318,7 @@ def tableNotFound? (message : String) : Option String :=
 def ownAbsent (name : String) : String :=
   "a statement that reads or changes " ++ name ++ ", the table of this node itself, where the statements before it do not say that the table is there. An operation that changes its own table in every run has to begin with CREATE TABLE IF NOT EXISTS, the columns, and the PARTITION BY and CLUSTER BY that the existing table has: " ++
     "Flowtract then reads the statements for a run without the table and for a run with it. A statement sent before the query of a node (a dbt pre-hook, pre_operations of Dataform) finds no table in the first run: write it after the query, or into the query. " ++
-    "To declare the table as an input or a dependency does not help"
+    "If the statement is a CALL or an EXECUTE IMMEDIATE that itself makes the table, write `gives := .newTable` in its contract, not `.table`. To declare the table as an input or a dependency does not help"
 
 /-- The text of `SET s = e` for a variable without a written type begins with an IF of Flowtract (`givenText`), so the message of the analyzer speaks of an IF the script does not have.
 
