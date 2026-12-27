@@ -4229,12 +4229,16 @@ where
     | .call g _ _ :: rest => n == "GoogleSQL:$in_array" && ["GoogleSQL:datetime_trunc", "GoogleSQL:range_bucket"].contains g.name && (Expr.readsAll rest).all (!cs.contains ·)
     | _ => false
 
-/-- 意味: 文が、名前 `n` の、列 `key` での絞り込みを要求するテーブルを変える MERGE で、BigQuery が、絞り込みが無いとして断ると分かること。`WHEN MATCHED` があるときの `ON` か、
-`WHEN NOT MATCHED BY SOURCE` の句の条件が、絞り込みを持たない（`Expr.unfiltering`）ときである。一部の道でだけ実行する文は、見ない。 -/
+/-- A filter in the condition of `WHEN MATCHED` was seen to be enough where the MERGE inserts nothing, and not beside `WHEN NOT MATCHED THEN INSERT` (2026-12-27, once each).
+
+意味: 文が、名前 `n` の、列 `key` での絞り込みを要求するテーブルを変える MERGE で、BigQuery が、絞り込みが無いとして断ると分かること。1 つは、`WHEN MATCHED` があり、`ON` が絞り込みを持たず
+（`Expr.unfiltering`）、`WHEN MATCHED` のどれかの句の条件も持たないか、`WHEN NOT MATCHED [BY TARGET]` の句があるとき。もう 1 つは、`WHEN NOT MATCHED BY SOURCE` の句の条件が持たないとき。
+一部の道でだけ実行する文は、見ない。 -/
 def Command.unfiltered (n : String) (key : Option String) : Command → Bool
   | .dml t (.merge _ on cs) =>
     let ks := (t.cols.filter fun c => some c.name.toLower == key.map (·.toLower)).map (·.id)
-    t.name == n && !ks.isEmpty && ((on.unfiltering ks && cs.any fun c => c.side matches .both) || cs.any fun c => c.side matches .target && c.cond.unfiltering ks)
+    t.name == n && !ks.isEmpty && ((on.unfiltering ks && (cs.any fun c => c.side matches .both) &&
+      ((cs.any fun c => c.side matches .both && c.cond.unfiltering ks) || cs.any fun c => c.side matches .source)) || cs.any fun c => c.side matches .target && c.cond.unfiltering ks)
   | _ => false
 
 /-- 意味: 行を変える文が、式とソースの行の中で、名前で挙げるテーブル。変えるテーブルは、式が読むときだけ入る。 -/
