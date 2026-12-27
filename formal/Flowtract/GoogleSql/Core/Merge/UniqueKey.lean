@@ -345,7 +345,8 @@ variable {ι κ : Type} [KeyCols ι κ] [DecidableEq κ]
 * `mem` — どの行も、前から在った行であるか、ソースの行から書いた行である。
 * `here` — ソースの行から書いた行は、どれも在る。
 * `stays` — ソースに同じキーの行が無い、前からの行は、残る。
-* `keyed` — 前からの行でキーが重複しないなら、できるテーブルでも重複しない。NULL のキーは、NULL という 1 つの値として数える。
+* `keyed` — 前からの行でキーが重複しないなら、できるテーブルでも重複しない。NULL は、キーの列ごとに 1 つの値として数える（`(1, NULL)` の行が 2 つあれば重複、
+  `(1, NULL)` と `(2, NULL)` は別のキー）。
 * `rows` — 前からの行でキーが重複しないなら、できるテーブルは、ソースに同じキーの行が無い前からの行と、ソースから書いた行の、ちょうどすべてからなる。 -/
 structure Upserted (i j : ι) (sel : Row → Row) (old src t : Table) : Prop where
   mem : ∀ r ∈ t, r ∈ old ∨ ∃ b ∈ src, r = sel b
@@ -406,15 +407,18 @@ theorem Rules.upserted {M : Rules} {i j : ι} {sel : Row → Row} {old src t : T
     exact ht.trans (Rules.upsert_rows (fun a ha b hb h => both a ha b hb ((hon a ha b hb).1 h)) free new w0 w1 w2 one
       (Rules.once_of_key (k := (KeyCols.key i)) (k' := (KeyCols.key j)) ho fun a ha b hb h => (hon a ha b hb).1 h))
 
-/-- 題名: キーで対応づける、更新と追加の MERGE は、ソースのキーが NULL でなく重複しなければ、テーブルの前からのキーが何であっても失敗しない
+/-- 題名: キーで対応づける、更新と追加の MERGE は、ソースのキーのどの列も NULL でなく、キーが重複しなければ、テーブルの前からのキーが何であっても失敗しない
 
 **MERGE on a key, UPDATE and INSERT, without a premise about the rows before.** Dataform と、dbt の `unique_key` の MERGE のどちらにも使える。キーは、1 つの列でも
 複数の列でもよい（`i`、`j`）。`unique_key` を
-文字列で書いた dbt のモデルの ON は `(flowtract_nulls_match AND 両方のキーが NULL) OR キーが等しい` となるが、ソースのキーが NULL でないので、変数
+文字列で書いた dbt のモデルの ON は `(flowtract_nulls_match AND 両方のキーが NULL) OR キーが等しい` となるが、ソースのキーのどの列も NULL でないので、変数
 `flowtract_nulls_match` の値は結果を変えない。
 
-述べていないこと: ON に別の条件のある MERGE、キーが `SqlType.plain` でない型（FLOAT64 など）の MERGE。これらには
-`Merge.steps` を使う。
+述べていないこと:
+* 別の条件が ON にある MERGE（dbt が `require_partition_filter` のあるテーブルについて ON に加える、いつも TRUE の `c IS NULL OR c IS NOT NULL` は除く。これがあっても使える）と、キーが `SqlType.plain` でない型（FLOAT64 など）の
+  MERGE。これらには `Merge.steps` を使う。日付など、テーブルの行だけについての条件なら `Merge.unique_key_fixed` もある。
+* キーの一部の列だけが NULL のソースの行。この名前の補題はどれも、そのような行があるソースには使えない。ふつうの `=` の比較では、その行はどの行とも対応せず、実行のたびに
+  もう一度追加される。
 
 変数:
 * `_hx` — 生成された計画から、MERGE の条件と書く値（`x`）と、ソースの問い合わせ（`SRC`）を読んだ結果。具体的な計画では `rfl`
@@ -545,7 +549,7 @@ theorem Rules.patched {M : Rules} {i j : ι} {upd : Row → Row → Row} {sel : 
     rw [e]
     exact flatMap_single fun b hb => by simp [Rules.born, Rules.written, new b (List.mem_filter.1 hb).1, w2]
 
-/-- 題名: 一部の列だけを更新する、キーで対応づける MERGE も、ソースのキーが NULL でなく重複しなければ失敗しない
+/-- 題名: 一部の列だけを更新する、キーで対応づける MERGE も、ソースのキーのどの列も NULL でなく、キーが重複しなければ失敗しない
 
 **`Merge.unique_key` for an UPDATE that leaves columns as they are**: dbt with `merge_update_columns` or `merge_exclude_columns`. The row that is written over a row
 `a` of the table is `upd a b`; `Merge.Patched` says exactly which rows the table then has, `Patched.mem` and `Patched.keyed` what is asked most.

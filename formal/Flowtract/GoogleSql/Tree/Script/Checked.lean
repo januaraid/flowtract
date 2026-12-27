@@ -30,7 +30,7 @@ structure Stand where
   flags : List Nat := []
   vars : List (String × Ty) := []
   made : List String := []
-  tables : List Target := []
+  tables : KnownTables := {}
 
 def Stand.place (p : Stand) : Place := ⟨p.flags, typesOf p.vars, p.made, p.tables⟩
 
@@ -61,9 +61,15 @@ def Command.writesB (t : Target) : Command → Bool
   | .gated _ c => c.writesB t
   | _ => false
 
-def Original.readiesB (before : List Target) (w : Original) (t : Target) : Bool := t.sound && match w with
-  | .set a | .setIf _ a => decide (t ∈ before) && !a.tables.contains t.name
-  | .other c => (decide (t ∈ before) && !c.writes.contains t.name && !c.dropped.contains t.name) || c.writesB t
+def Command.keepsB (t : Target) : Command → Bool
+  | .create n .keep _ q => decide (n = t.name) && decide (q.types = t.types) && decide (q.output.length = t.cols.length)
+  | .empty n .keep _ _ => decide (n = t.name)
+  | _ => false
+
+def Original.readiesB (before : KnownTables) (w : Original) (t : Target) : Bool := t.sound && match w with
+  | .set a | .setIf _ a => decide (t ∈ before.fits) && !a.tables.contains t.name
+  | .other c => (decide (t ∈ before.fits) && !c.writes.contains t.name && !c.dropped.contains t.name) || c.writesB t ||
+      c.keepsB t && (decide (t ∈ before.fits) || before.absent.contains t.name)
 
 def Original.holdsB : Original → Bool
   | .set a | .setIf _ a => a.cols.all (·.type.sql?.isSome)
@@ -77,7 +83,7 @@ def Stand.after (tables : List Target) (p : Stand) (e : ReadStmt) : Option Stand
       | .other _ => []
     some { p with
       vars := (gives ++ p.vars.filter fun v => !gives.any (·.1 == v.1)).filter fun v => e.stmt.keeps (typesOf p.vars) v.1 v.2
-      tables := tables.filter (e.stmt.readiesB p.tables) }
+      tables := ⟨tables.filter (e.stmt.readiesB p.tables), e.stmt.drops ++ p.tables.absent.filter fun n => !e.stmt.touches.contains n⟩ }
   else none
 
 /-- 意味: 文が、加えた変数のうち、`made` にあるもの以外に触れないこと。 -/
@@ -98,7 +104,7 @@ def Original.ungate (f : String) : Original → Option Original
 
 def Original.staysB (p : Stand) : Original → Bool
   | .set a => decide (a.tables.length = a.cols.length)
-  | .other (.dml t _) => decide (t ∈ p.tables)
+  | .other (.dml t _) => decide (t ∈ p.tables.fits)
   | .other (.assert _) | .other (.query ..) => true
   | _ => false
 
@@ -542,14 +548,23 @@ theorem command_writesB {t : Target} : ∀ {c : Command}, c.writesB t = true →
     exact h
   | _ => intro h; cases h
 
-theorem original_readiesB {before : List Target} {w : Original} {t : Target} (h : w.readiesB before t = true) : w.Readies before t := by
+theorem command_keepsB {t : Target} {c : Command} (h : c.keepsB t = true) : c.Keeps t := by
+  unfold Command.keepsB at h
+  unfold Command.Keeps
+  split at h
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨h.1.1, h.1.2, h.2⟩
+  · exact of_decide_eq_true h
+  · cases h
+
+theorem original_readiesB {before : KnownTables} {w : Original} {t : Target} (h : w.readiesB before t = true) : w.Readies before t := by
   simp only [Original.readiesB, Bool.and_eq_true] at h
   refine ⟨Target.sound_iff.1 h.1, ?_⟩
   have h := h.2
   cases w with
   | other c =>
     simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
-    exact h.imp (fun h => ⟨h.1.1, by simpa using h.1.2, by simpa using h.2⟩) command_writesB
+    exact h.elim (fun h => h.imp (fun h => ⟨h.1.1, by simpa using h.1.2, by simpa using h.2⟩) fun h => .inl (command_writesB h)) fun h =>
+      .inr (.inr ⟨command_keepsB h.1, h.2.imp_right List.contains_iff_mem.1⟩)
   | _ =>
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h
     exact ⟨h.1, by simpa using h.2⟩
@@ -565,7 +580,9 @@ theorem Stand.after_ok {tables : List Target} {p q : Stand} {e : ReadStmt} (h : 
     simp only [Bool.and_eq_true] at h1
     cases h
     refine ⟨⟨fun n t hn => ?_, original_holdsB h1.1.2, Original.knownB_ok h1.2, Original.keeps_ok (List.all_eq_true.2 fun v hv => (List.mem_filter.1 hv).2),
-      fun t ht => original_readiesB (List.mem_filter.1 ht).2⟩, rfl, rfl⟩
+      fun t ht => original_readiesB (List.mem_filter.1 ht).2, fun n hn => (List.mem_append.1 hn).imp_right fun h => ?_⟩, rfl, rfl⟩
+    rotate_left
+    · have := List.mem_filter.1 h; exact ⟨this.1, by simpa using this.2⟩
     exact of_decide_eq_true (List.all_eq_true.1 h1.1.1 _ (typesOf_mem (vs := e.types) hn))
   · cases h
 
@@ -941,13 +958,13 @@ def endsAll {σ : Type} (W : World α σ) : List (Flow α) → σ → Out σ →
   | [], s => fun o => o = .on s
   | r :: rs, s => Control.andThen (r.Ends W s) (endsAll W rs)
 
-/-- **What the jobs can do, the statements written for them can do.** `P`: the names that only the list uses. `start`: the tables whose rows are known to fit before the first job.
+/-- **What the jobs can do, the statements written for them can do.** `P`: the names that only the list uses. `start`: what is known of the tables before the first job.
 
-意味: 文と条件がすること `W` が、読んだものの結果であり、`P` の名前のテーブルが前に無く、`start` のテーブルがあって、行の型が合うなら、スクリプトの並び `rs` が成功して終わる結果は、
+意味: 文と条件がすること `W` が、読んだものの結果であり、`P` の名前のテーブルが前に無く、テーブルについて `start` の言うとおり（`KnownTables.Hold`）なら、スクリプトの並び `rs` が成功して終わる結果は、
 読んだ文の並び `ws` でも許され、`rs` が失敗しうるなら、`ws` も失敗しうること。成功した後の状態の違いは、`State.More` のとおりである。 -/
-def JobsPermit (P : String → Bool) (start : List Target) (rs : List (Flow (Reading α))) (ws : List (Meaning × VarTypes × Original)) : Prop :=
+def JobsPermit (P : String → Bool) (start : KnownTables) (rs : List (Flow (Reading α))) (ws : List (Meaning × VarTypes × Original)) : Prop :=
   ∀ (E : String → Option Bool) (S : Meaning → Tables) (W : World (Reading α) State) (s : State), (readings α).Does E S W → (∀ M n r, P n = true → ¬ S M n r) →
-    (∀ n, P n = true → s.lookup n = none) → (∀ t ∈ start, t.Ready E S s) →
+    (∀ n, P n = true → s.lookup n = none) → start.Hold E S s →
     (∀ t, endsAll W rs s (.on t) → ∃ t', Original.Ev E S s ws (t', none) ∧ t.More P E S t') ∧
       ∀ t, endsAll W rs s (.fail t) → ∃ t' e, Original.Ev E S s ws (t', some e)
 
@@ -1183,11 +1200,11 @@ theorem straightJobs_ok (M0 : Meaning) : ∀ {js : List (ReadJob α)} {ps : List
 * `P` — 加えた変数の名前であること
 * `M0` — 読まない部分に付ける、関数の意味
 * `tables` — 行の型が合うと分かれば役に立つテーブル
-* `start` — 最初のジョブの前に、あって、行の型が合うテーブル
+* `start` — 最初のジョブの前に、テーブルについて分かっていること
 * `js` — ジョブごとの、並びと、読んだ文
 * `ps` — ジョブごとのスクリプト
 * `Ms` — 文ごとの、関数の意味 -/
-theorem jobs_permit {names : Nat → Added.Names} (hN : ∀ j, (names j).Fine) {P : String → Bool} (hA : ∀ j, (names j).added = P) (M0 : Meaning) {tables start : List Target}
+theorem jobs_permit {names : Nat → Added.Names} (hN : ∀ j, (names j).Fine) {P : String → Bool} (hA : ∀ j, (names j).added = P) (M0 : Meaning) {tables : List Target} {start : KnownTables}
     {js : List (ReadJob α)} {ps : List (Flow α)} {Ms : List Meaning} (h : (js.all fun x => straight x.1 x.2) = true ∨ checkJobs names tables 0 { tables := start } js = true)
     (hp : Core.Each (fun p x => ∃ n, p.flat none 0 = .ok (x.1, n)) ps js) (hl : Ms.length = (stmtsOf js).length) (hT : ∀ M ∈ Ms, Truths M) :
     ∃ rs, JobsRead M0 Ms ps js rs ∧ JobsPermit P start rs (entries Ms (stmtsOf js)) := by

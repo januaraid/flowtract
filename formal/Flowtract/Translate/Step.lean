@@ -1045,7 +1045,7 @@ def aroundTables (n : RawNode) (tables : List Schema.Table) : GoogleSql.Tree.Sur
     (k.refers.mapM fun c => cols.findIdx? fun x => GoogleSql.Tree.sameColumn x.1 c).map fun places =>
       let types := cols.map fun c => (c.1, c.2.bind (·.sql?))
       (k.columns, .refers k.to (places.map Int.ofNat) (places.map fun i => (types[i]?).bind (·.2)) (some types))
-  known := n.known.filter fun x => !(x.1 == n.name && x.2.refers.any (n.renewed.contains ·.1))
+  known := n.knownFirst
 where
   seenColumns (t : Schema.Table) : String × List (String × Option GoogleSql.Tree.Ty) := (t.table, t.columns.map fun c => (c.name, (columnType? c).map GoogleSql.Tree.plainTy))
 
@@ -1595,6 +1595,22 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
         checkScopes n tables none [s]
         scripted sha moved tables x (tableStage n tables ns) [(D, ns)] s.notes ex none [] [s]
 
+/-- 意味: ノードの文を 1 つずつ読む理由が、ほかの要素の宣言するキー（`RawNode.late`）だけのとき、断る文に添える、その要素の名前。ほかでは空。 -/
+def lateText (n : RawNode) : String :=
+  if n.late.isEmpty || n.incremental.isSome || !n.runs.onlyMain || !n.contract.isEmpty then "" else
+    " (the statements of " ++ n.name ++ " are read one by one, which has narrower limits, only because a key is declared on its table by " ++
+      ", ".intercalate (n.keyedBy.filterMap fun x => if n.late.contains x.2 && x.1 != n.sentFor.getD n.name then some x.1 else none).eraseDups ++ ")"
+
+/-- 意味: 文を 1 つずつ読んだ結果 `m`。範囲の外として断るなら、理由に、そう読むことになった要素の名前（`lateText`）を添える。 -/
+def namingLate {α : Type} (n : RawNode) (m : M α) : M α := m.mapError fun e =>
+  match e with
+  | .stopped (.unsupported (.artifact ds)) text => .stopped (.unsupported (.artifact (ds.map fun d => (d.1, d.2.1, d.2.2 ++ lateText n)))) (text ++ lateText n)
+  | e => e
+
+/-- 題名: 断る理由に要素の名前を添えても、読み終えた結果は変わらない -/
+theorem namingLate_ok {α : Type} {n : RawNode} {m : M α} {a : α} : namingLate n m = .ok a ↔ m = .ok a := by
+  cases m <;> simp [namingLate, Except.mapError]
+
 /-- Steps 7 and 8 for one node: skipped while a node it depends on is not done, whether the SQL mentions it or not, because an operation may write what the
 node reads under another name; asked for when an answer is missing; otherwise read. -/
 def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (g : Dependency.Graph)
@@ -1605,7 +1621,7 @@ def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List R
   else
     let tables := deps.filterMap (foundTable p.tables)
     (if queryOnly x.node then queryStep sha ds responses f p.decls p.moved tables x
-      else scriptStep sha ds responses f.contracts f.around p.decls p.moved tables x).map p.next
+      else namingLate x.node (scriptStep sha ds responses f.contracts f.around p.decls p.moved tables x)).map p.next
 
 /-! ## The result -/
 
@@ -2045,16 +2061,25 @@ def keyless (done : List Done) (t : String) : Bool := keysSure done t && (done.f
 /-- 意味: ノード `d` の文から、テーブル `t` の列が見えること。宣言された依存先か、スクリプトが残すテーブルである。 -/
 def Done.sees (d : Done) (t : String) : Bool := d.tables.any (·.table == t) || d.leaves.any (·.name == t)
 
-/-- 意味: パイプラインの読むか作るテーブルに、依存閉包の外の要素が宣言するキーのうち、そのテーブルを作るノードが確かめないもの。前提を挙げるノード、要素、テーブル、キーの組。
-文がそのまま残る読み方のできなかった要素（`RawNode.keysUnread`）では、テーブルとキーは無い。 -/
-def strayKeys (done : List Done) : List (String × String × Option (String × GoogleSql.TableKey)) :=
+/-- 意味: ノード `e` が、どの実行でも、残すテーブル `t` の行がキー `k` を守ることを確かめること。文の後に確かめるか、最後に確かめる（`GoogleSql.Tree.Scope.lastChecks`）。 -/
+def Done.asks (e : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
+  let last := (e.raw.kind != .operation || e.source.isUpdate) && e.raw.late.contains (t, k) && k.refers.all (e.sees ·.1) &&
+    (e.leaves.filter (·.name == t)).all (·.hasColumns k.columns)
+  !e.keys.isEmpty && e.keys.all fun ks => last || (GoogleSql.Tree.keysOf e.raw.knownFirst true t [] [] ks).contains k
+
+/-- 意味: パイプラインの読むか作るテーブルに、依存閉包の外の要素が宣言するキーのうち、そのテーブルを作るノードが確かめないもの。前提を挙げるノード、要素、テーブル、キーの組。 -/
+def strayKeys (done : List Done) : List (String × String × String × GoogleSql.TableKey) :=
   let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
-  let asked (t : String) := (done.filter (·.makes t)).flatMap fun e => e.keys.flatMap (GoogleSql.Tree.keysOf e.raw.known true t [] []) ++
-    e.raw.late.filterMap fun x => if x.1 = t && x.2.refers.all (e.sees ·.1) then some x.2 else none
-  (((done.head?.map (·.raw.keyedBy)).getD []).filterMap fun (entry, t, k) =>
-    if inside.contains entry || (asked t).contains k then none
-    else (done.find? fun d => d.makes t || d.tables.any (·.table == t)).map fun d => (d.raw.name, entry, some (t, k))) ++
-  done.getLast?.toList.flatMap fun d => (d.raw.keysUnread.filter (!inside.contains ·)).map (d.raw.name, ·, none)
+  let asked (t : String) (k : GoogleSql.TableKey) := let es := done.filter (·.makes t); !es.isEmpty && es.all (·.asks t k)
+  ((done.head?.map (·.raw.keyedBy)).getD []).filterMap fun (entry, t, k) =>
+    if inside.contains entry || asked t k then none
+    else (done.find? fun d => d.makes t || d.tables.any (·.table == t)).map fun d => (d.raw.name, entry, t, k)
+
+/-- 意味: 依存閉包の外の要素の、キーについて読み切れない文（`RawNode.keysUnread`）のうち、パイプラインの読むか作るテーブルに関わりうるもの。前提を挙げるノードと、前提の文の組。 -/
+def unreadKeys (done : List Done) : List (String × String) :=
+  let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
+  done.getLast?.toList.flatMap fun d => (d.raw.keysUnread.filter fun x => !inside.contains x.1 && (x.2.2.isEmpty || x.2.2.any fun t => done.any fun e => e.makes t || e.tables.any (·.table == t))).map fun x =>
+    (d.raw.name, GoogleSql.unreadText x.1 x.2.1 x.2.2)
 
 /-- That the rows satisfy a key is checked in the model after the statements that add or change rows (`GoogleSql.Tree.Scope.keyChecks`), also for a key that some entry of the project declares and
 that can be there before the first statement (`Adapter.RawNode.known`). What cannot be checked there is told here.
@@ -2065,10 +2090,10 @@ that can be there before the first statement (`Adapter.RawNode.known`). What can
 * 行がキーを守ること。外部キーの指すテーブルがノードから見えないときと、プロジェクトの文字列に見つけなかったキーを、どれかのノードが残すとき
 * 実行の前の行を持ち越すテーブルにキーが在りうるとき、その行がだれの書いたものか（`GoogleSql.earlierText`）
 * 指すテーブルが作り直されると外部キーがなくなること（`GoogleSql.endedText`）
-* 依存閉包の外の要素が宣言するキーのうち、ここでは確かめないものと、読めない形のもの（`strayKeys`）
+* 依存閉包の外の要素が宣言するキーのうち、ここでは確かめないもの（`strayKeys`）と、読み切れない文（`unreadKeys`）
 * LIKE、COPY、CLONE で引き継いだキー。元に主キーも外部キーも無いと分かるときと、元のキーがどれも分かっていて、モデルの中で確かめるときは無い -/
 def keyPremises (done : List Done) : List (String × String) :=
-  (strayKeys done).map (fun x => (x.1, GoogleSql.strayText x.2.1 (x.2.2.map fun y => (y.1, y.2.columns, y.2.refers)))) ++ done.flatMap fun d =>
+  (strayKeys done).map (fun x => (x.1, GoogleSql.strayText x.2.1 x.2.2.1 x.2.2.2)) ++ unreadKeys done ++ done.flatMap fun d =>
     -- the foreign keys of a contract that the scripts do not carry (`aroundTables`)
     let hidden := d.raw.foreign.filter fun k => !d.tables.any (·.table == k.to)
     let known (t : String) := d.raw.known.filterMap fun x => if x.1 = t then some x.2 else none
@@ -2086,7 +2111,8 @@ def keyPremises (done : List Done) : List (String × String) :=
     if keyKept done to then none else some (d.raw.name, GoogleSql.foreignText ("that a statement of " ++ d.raw.name ++ " declares") to (((cols.bind fun cs => GoogleSql.Tree.columnsAt? cs places).getD []).map (·.1)))) ++
     ((((if !hidden.isEmpty || d.references.any (fun r => !d.sees r.1) then [d.raw.name] else []) ++ blind).eraseDups.map fun t => "On " ++ t ++ ": " ++ GoogleSql.keysText).filterMap fun x =>
       if d.notes.contains x then none else some (d.raw.name, x)) ++
-    ((there.filter fun t => !(known t).isEmpty || !(left t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t)) ++
+    ((there.filter fun t => !(known t).isEmpty || !(left t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t
+      (((known t ++ left t).filterMap fun k => k.refers.map (·.1)).eraseDups.filter fun p => d.sees p && !done.any (·.makes p)))) ++
     (ended.map fun x => (d.raw.name, GoogleSql.endedText x.1 x.2)) ++
     ((hidden.filter fun k => !keyKept done k.to).map fun k => (d.raw.name, GoogleSql.foreignText ("(" ++ ", ".intercalate k.columns ++ ")") k.to k.refers)) ++
     (((d.keys.flatMap (GoogleSql.Tree.tookKeys true)).eraseDups.filter fun x => !keyless done x.2 && !(keysSure done x.2 && found x.2)).map fun x =>

@@ -68,7 +68,7 @@ theorem on_inside {x : Shape} {env : Env} {i j : ι} {ts : List SqlType} {F : Ro
     (x.rules env).on a b = true ↔ KeyCols.key i a = KeyCols.key j b ∧ F a = true := by
   rw [on_with on plain wa ta kb, ← inside a ta b wb, List.all_eq_true]
 
-/-- 題名: キーのほかに、テーブルの行についての条件が ON にある、更新と追加の MERGE は、その条件が失敗せず、ソースのキーが NULL でなく重複しなければ失敗しない
+/-- 題名: キーのほかに、テーブルの行についての条件が ON にある、更新と追加の MERGE は、その条件が失敗せず、ソースのキーのどの列も NULL でなく、キーが重複しなければ失敗しない
 
 **`Merge.unique_key` with a condition such as a date beside the key**: `updatePartitionFilter` of Dataform and `incremental_predicates` of dbt. The rows of the table outside the condition
 (`F a = false`) stay as they are, and what `Merge.unique_key` says holds of the others.
