@@ -1940,6 +1940,13 @@ def openInputEnding : String :=
 意味: パイプラインの作らないテーブル `ts` を読むか変えるところに、絞り込みの要求を満たすと分かる条件が無いとき、外で確かめること。 -/
 def openInputNote (ts : List String) : String := openInputStart ++ ", ".intercalate ts ++ openInputEnding
 
+/-- 意味: 文についての前提の文 `t` が、入力テーブルが絞り込みを要求しないことについてのもの（`openInputNote`）であること。 -/
+def isOpenInput (t : String) : Bool := openInputStart.toList.isPrefixOf t.toList
+
+theorem openInputNote_isOpenInput (ts : List String) : isOpenInput (openInputNote ts) = true := by
+  simp only [isOpenInput, openInputNote, String.toList_append, List.isPrefixOf_iff_prefix, List.append_assoc]
+  exact ⟨_, rfl⟩
+
 /-- 意味: 文が書きもする、宣言されたテーブル `source` を、LIKE、COPY、CLONE の元にするとき、外で確かめること。列と制限は `ScopeTable.thereNotes` が挙げる。`filter` は、パーティションの条件の要求も引き継ぐこと。 -/
 def thereTakenNote (source : String) (filter : Bool) : String :=
   "A script makes a table from " ++ source ++ " with LIKE, COPY or CLONE, and also writes " ++ source ++ ". The new table takes over its settings. Confirm outside that it has no expiration" ++

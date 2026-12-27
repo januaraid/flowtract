@@ -102,7 +102,9 @@ reading_phrase asMarkState : "実行の前からあるテーブルの列に頼�
 reading_phrase asMarkZone : "既定のタイムゾーンが UTC であることに頼ることを示す印" := Mark.zone
 reading_phrase asMarkDatetime : "文字列で書いた DATETIME が、オプション default_time_zone の影響を受けないことに頼ることを示す印" := Mark.datetime
 reading_phrase asMarkKeys : "行が宣言されたキーを守ることの証明が要ることを示す印" := Mark.keys
-reading_phrase asMarkStatements : "文について外で確かめることがあると示す印" := Mark.statements
+reading_phrase asMarkOpenInput : "入力テーブルが、パーティションの絞り込みを要求しないことに頼ることを示す印" := Mark.openInput
+reading_phrase asIsOpenInput (t : String) : "文についての前提の文{t}が、入力テーブルが絞り込みを要求しないことについてのものであること" := GoogleSql.Tree.isOpenInput t
+reading_phrase asMarkStatements : "文について、ほかに外で確かめることがあると示す印" := Mark.statements
 reading_phrase asDeliveredKeyed (d : Translate.Delivered) : "{d}の、行が宣言されたキーを守ることを文の後で確かめるノードの一覧" := d.keyed
 reading_phrase asDeliveredStates (d : Translate.Delivered) : "{d}の、実行の前の内容を持ち越すテーブルの、期待するスキーマの一覧" := d.states
 reading_phrase asViewReadingPremise : "テーブルを読む論理ビューを、テーブルができた後に読むという前提の文" := Translate.viewReadingPremise
