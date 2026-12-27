@@ -1080,7 +1080,8 @@ MERGE では、上から順に見て、最初に合うものを使う。
 | 同じ MERGE で、更新が一部の列だけを書くとき（dbt の `merge_update_columns`、`merge_exclude_columns`） | `Merge.unique_key_columns`。`upd a b` が、前からの行 `a` に、ソースの行 `b` から一部の列を書いた行 | `Merge.Patched`: テーブルの行の、ちょうどすべて。`Patched.mem`（どの行も、残った行、更新した行、追加した行のどれか）と `Patched.keyed`（前からの行でキーが重複しないなら、後でも重複しない。UPDATE がキーを変えず、INSERT がソースのキーを書くことも要る） |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
-| dbt の snapshot の MERGE | `Snapshot.merge_steps`（使えない設定は 3.3 節）。そのほかは `Merge.by_key`（1 つの鍵で、句は何でもよい MERGE） | 記録のリスト。どの記録が在るか、有効な記録が 1 つの鍵に多くても 1 つであること。`Merge.by_key` では、`Merge.Rules` の補題か `Snapshot.one_open` で示す |
+| `unique_key` が 1 つの dbt の snapshot | `Snapshot.merge_steps`（使える範囲は 3.3 節の snapshot の項） | 記録のリスト。在るはずの記録はすべて在り、1 つの鍵の有効な記録は多くても 1 つ |
+| ほかの snapshot と、1 つの列のキーで対応づけ、句はどのようなものでもよい MERGE | `Merge.by_key`。前からの行のキーが NULL でないことと、ソースのキーが重複しないことを示す | `Merge.Rules.result` |
 | ほかの、式が失敗しない MERGE | `Merge.steps` と、`Merge.Rules` の補題（`insertOnly_rows`、`updateOnly_rows` など） | 補題の結論のとおり |
 | 同じく、更新と追加の MERGE で、前からの行のキーも NULL でなく重複しないと前提で述べるとき | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
 | 列を読まない、失敗しうる式を含む MERGE（`DATE_SUB(CURRENT_DATE(), …)` を使う `updatePartitionFilter` や `incremental_predicates`） | キーによる更新と追加なら `Merge.unique_key_fixed`、ほかは `Merge.steps_fixed` | 条件の外にある前からの行と、残りの行についての `Merge.Upserted`。`Merge.steps_fixed` は `Merge.steps` と同じ |
@@ -1105,15 +1106,16 @@ BigQuery は NULL の要素を持つ配列を書き込めないので、一覧�
 配列の列があるので、場合ごとの証明は `Goal.storedTables` で始める。例は `OverwriteTest/` にある。
 
 **FLOAT64 や配列の列があるテーブル。** 目標は `Closure.StoredSteps` になる（`Closure.Goal.storedTables` で始める）。FLOAT64 の `-0.0` は、保存すると `0.0` になるので、テーブルの行は、問い合わせの行そのものではなく、それを書き込んだもの（`Row.kept`）である。
-FLOAT64 の列があるときは、上の `Merge.unique_key` の代わりに `Merge.unique_key_stored`、`Merge.append_step` の代わりに `Merge.append_stored`、ふつうのテーブルには `Closure.StoredSteps.floats` を使う。ほかの列の値が変わらないことは `Row.kept_get` で分かる。`Row.kept` の行が、テーブルに在りうる行（`Row.Stored`）であることは、`Row.Stored.of_write` と `Row.write_kept` で分かる。
-配列の列があるとき（配列か FLOAT64 を中に持つ STRUCT の列も同じ）は、`Merge.unique_key_arrays` と `Merge.append_arrays` を使う。NULL の要素を持つ配列は保存できないので、書く行が保存できることを、加えて示す。NULL の配列は、空の配列になる。書く行が保存できるかは、配列などの列だけで決まる（ほかの列は `Row.write_cons_iff` で飛ばせる）。更新が一部の列だけを書く MERGE には、同じように `Merge.unique_key_columns_stored`（FLOAT64）と `Merge.unique_key_columns_arrays`（配列）を使う。どの補題にも、生成される形の計画での例が、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeStored.lean` にある。
+MERGE の補題は上の表の右の 2 列、INSERT は `Merge.append_stored`、ふつうのテーブルは `Closure.StoredSteps.floats` を使う。ほかの列の値が変わらないことは `Row.kept_get` で分かる。`Row.kept` の行が、テーブルに在りうる行（`Row.Stored`）であることは、`Row.Stored.of_write` と `Row.write_kept` で分かる。
+配列の列があるとき（配列か FLOAT64 を中に持つ STRUCT の列も同じ）は、INSERT には `Merge.append_arrays` を使う。NULL の要素を持つ配列は保存できないので、書く行が保存できることを、加えて示す。NULL の配列は、空の配列になる。書く行が保存できるかは、配列などの列だけで決まる（ほかの列は `Row.write_cons_iff` で飛ばせる）。どの補題にも、生成される形の計画での例が、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeStored.lean` にある。
 残りの文がこれらの型の列に書かないなら、`Closure.Steps.stored` で `Closure.Steps` に変えれば、上の補題をそのまま使える（変数だけに配列が入る `insert_overwrite` など）。
 `Merge.steps_stored` などで書く行は、`Merge.Rules.storing` が述べる。
 
 これらの補題は、句や ON の条件に、失敗しうる式がある MERGE（`Shape.calm` が偽）には使えない。その式が列を読まないなら、キーによる更新と追加には `Merge.unique_key_fixed` を、ほかには `Merge.steps_fixed` を使う。Dataform の `updatePartitionFilter: "d >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)"` や、
 dbt の `incremental_predicates` がこの形である。失敗しうる式については、列を読まないもの（`x.fixed` の 1 つずつ）が失敗しないことを示せばよい。キーの比較など、MERGE の計算のほかの部分が失敗しないことは、行の型から分かる。実行の時点についての前提は、目標の仮定にある。
 `Merge.unique_key_fixed` では、キーのほかの条件がテーブルのどの行について TRUE になるか（`F`）を渡し、残りは `Merge.unique_key` と同じように示す。`Merge.steps_fixed` では、`Merge.steps` と同じく、ソースが失敗しないこと、前からの 1 行に対応するソースの行が高々 1 つであること、残りのノードを示す。ソースも、ふつうは WHERE で同じ日付を読む。その条件が失敗しないことは、`exprsSafe_fixed` で示す。
-例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeFiltered.lean` にある。フィルターの外にある前からの行は、同じキーのソースの行と対応しない。そのソースの行は追加されるので、キーが重複しないことを言うには、「同じキーの行の日付は後から変わらない」のような、データについての前提が要る（`Merge.Upserted.keyed_split`。例の `once`）。**この前提で足りるのは、ソースにも同じ条件の WHERE があるときだけである。** 無ければ、ソースの古い行が、データに関わりなく、実行のたびにもう一度追加される。それは SQL の欠陥なので、前提ではなく反例を書く（5.1 節）。
+例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeFiltered.lean` にある。フィルターの外にある前からの行は、同じキーのソースの行と対応しない。そのソースの行は追加されるので、キーが重複しないことを言うには、「同じキーの行の日付は後から変わらない」のような、データについての前提が要る（`Merge.Upserted.keyed_split`。例の `once`）。**この前提で足りるのは、ソースがフィルターの外の行を読まないときだけである。** つまり、ソースの WHERE に、同じか、より狭い条件があり、それが MERGE と同じ文の中にあるときである。前の文やノードで絞っても、そのときの日付は MERGE の日付と違いうる。
+そうでなければ、ソースにある古い行は、実行のたびにもう一度追加される。それは SQL の欠陥なので、前提ではなく、そのような行での反例を書く（5.1 節）。
 列を読む式が失敗しうる MERGE（`T.a / S.b` など）では、3 つのテーブルを `Closure.Steps.table` で 1 つずつ進める。
 増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub`（日付なら `.subDays`）で示す。
 
@@ -1122,6 +1124,7 @@ dbt の `incremental_predicates` がこの形である。失敗しうる式に�
 
 **3. ソースの行について示す。**
 
+- 演算（結合、GROUP BY、窓関数など）ごとの、行を述べる補題は、`instruct` が作る説明の文章に、SQL の形から引ける表がある。
 - 失敗しないこと: `Rel.quiet_risks _ (by decide)`。失敗しうる計算を含む問い合わせでは、`by decide` が通らない。その計算が失敗しないことを、別に示す。
 - 入力の行から高々 1 度ずつ作られること: `Den.Keeps` の補題（`scan`、`filter`、`project`、`apply`、`window`、`join`）。問い合わせの形に沿って並べる。
 - 左外部結合で、相手が高々 1 行のとき、左のキーが重複しないままであること: `Den.matched_one` と `Den.Keeps.join`。

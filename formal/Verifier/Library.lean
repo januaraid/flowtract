@@ -97,7 +97,7 @@ def goalLemmas : List Name :=
     -- the premises can hold together
     ``satShown_of_input, ``satShown_empty, ``satShown_computed, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- the parts of a query that `Lemmas` does not have
-    ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.agg_mem, ``Rel.agg_max, ``Rel.agg_min, ``Rel.agg_max_reach, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.col_cell,
+    ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.limit_rows, ``Rel.agg_mem, ``Rel.agg_nodup, ``nodup_range, ``Rel.agg_source, ``Rel.agg_max, ``Rel.agg_min, ``Rel.agg_max_reach, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.col_cell,
     -- what a condition that is TRUE says about the values, and values of functions
     ``Expr.each_true, ``Expr.any_true, ``Expr.eq_true, ``Expr.col_true, ``Expr.notNull_true, ``Expr.int_true, ``Expr.int_cols, ``Expr.call_ok, ``Fns.case_ascii, ``Fns.greatest_int, ``Fns.least_int, ``Expr.call_builtin₂, ``Expr.safe_builtin, ``Expr.ifNull_int, ``AssumptionDef.holds.rows, ``Fns.case_null,
     ``Fns.value_null, ``extreme_mem, ``Value.le_int, ``Rel.den_typed,
@@ -139,7 +139,7 @@ def stateLemmas : List Name :=
 open Flowtract.GoogleSql.Core in
 /-- The lemmas about the check of a declared key, shown where the pipeline declares one. -/
 def keyLemmas : List Name :=
-  [``KeyHolds, ``Closure.Steps.primaryKey, ``KeyedAt.holds, ``KeyHolds.of_key, ``KeyHolds.key, ``Rel.agg_nodup, ``nodup_range, ``Rel.agg_source, ``RefHolds, ``Closure.Steps.foreignKey, ``Closure.Steps.asked]
+  [``KeyHolds, ``Closure.Steps.primaryKey, ``KeyedAt.holds, ``KeyHolds.of_key, ``KeyHolds.key, ``RefHolds, ``Closure.Steps.foreignKey, ``Closure.Steps.asked]
 
 open Flowtract.GoogleSql.Core in
 /-- The lemmas about the current date and time, shown where a statement uses them. -/
@@ -169,7 +169,8 @@ def Item.isScript (x : Item) : Bool :=
 
 /-- Said of tables that keep their content only. -/
 def Item.isState (x : Item) : Bool :=
-  !x.isCase && !x.isScript && !x.isKey && x.name != "Flowtract.GoogleSql.Core.Closure.StoredSteps.checked" &&
+  !x.isCase && !x.isScript && !x.isKey &&
+    !["Closure.StoredSteps.checked", "Rel.limit_rows", "Rel.agg_nodup", "nodup_range", "Rel.agg_source"].any (x.name == "Flowtract.GoogleSql.Core." ++ ·) &&
     (x.modul.startsWith "Flowtract.GoogleSql.Core.Merge." && x.modul != "Flowtract.GoogleSql.Core.Merge.Rows" ||
       (x.modul == "Flowtract.Verify.Branches" && !["Flowtract.Verify.satShown_empty", "Flowtract.Verify.satShown_computed"].contains x.name) ||
       stateLemmas.any (·.toString == x.name))
