@@ -1019,6 +1019,8 @@ formal model. What it rests on and does not establish:
     (`GoogleSql.Core.TwofoldFact.over_two`, `GoogleSql.Core.avgInterval_two`), at every evaluation of AVG anew.
   * DATE, DATETIME or TIMESTAMP plus or minus a finer INTERVAL cuts the INTERVAL in the one and is exact in the other; BigQuery was seen to fail. The model has the failure alone
     (`GoogleSql.Core.IntervalFn.addInterval`). An established verification shows that no such value reaches the operation, so it holds under either mode; a counterexample that rests on the failure is one of the model.
+  Together the two allow a failure that neither mode has and BigQuery did not show: `start_ts + (end_ts - start_ts) / 2` where the difference is an odd number of microseconds. Such a counterexample is
+  one of the model; computed in whole microseconds (TIMESTAMP_DIFF, DIV, TIMESTAMP_ADD) the middle has one value.
   Every translation and every report says this.
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
   Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
