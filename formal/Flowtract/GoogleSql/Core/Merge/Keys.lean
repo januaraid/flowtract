@@ -274,6 +274,45 @@ theorem Closure.Steps.foreignKey {E : RunWorld} {inv : Database → Prop} {D : D
     Closure.Steps E inv D vs ((H, .table q₁ c₁) :: (N, .table q₂ c₂) :: rest) db :=
   .asked (q := .project ((List.range n).map .col) (.refBroken n ks ps T P)) (fun _ _ _ => ⟨Rel.quiet_risks _ quiet _ _ _, exprsSafe_static (List.all_eq_true.2 (cols_still n))⟩) (fun _ _ => Rel.kept_none (o := []) fun _ _ => Rel.refBroken_rows hT hP hn hl hp h) next h₁ h₂
 
+/-- 題名: GROUP BY の行の `COUNT(*)` は、キーがその行と同じ行の数で、1 以上である
+
+**The value of `COUNT(*)` in a row of a GROUP BY.** キーの無い集計では `Rel.count_rows` を使う（0 もありうる）。
+
+変数:
+* `m` — `COUNT(*)` は何番目の集計か（0 から）
+* `row` — 集計の結果の行。先頭の `keys.length` 個がキー、その後に集計の値が並ぶ -/
+theorem Rel.agg_count {keys : List Expr} {aggs : List AggCall} {q : Rel} (h : ((Rel.agg keys aggs q).den w db ch s (Row.full [])).errs = [])
+    (hk : keys ≠ []) {m : Nat} (ha : aggs[m]? = some ⟨.countStar, []⟩) {row : Row} (hr : row ∈ ((Rel.agg keys aggs q).den w db ch s (Row.full [])).rows) :
+    ∃ n : Nat, row[keys.length + m]? = some (some (.int n)) ∧ 1 ≤ n ∧
+      n = ((q.den w db (ch.kid 0) (s.at 0) (Row.full [])).rows.filter fun x => decide (rowOf (exprsOf w.env (Row.full []) keys) x = row.take keys.length)).length := by
+  obtain ⟨-, h1, h2⟩ := Rel.agg_rows (o := []) h
+  rw [h2] at hr
+  obtain ⟨⟨⟨k, g⟩, i⟩, hx, rfl⟩ := List.mem_map.1 hr
+  have hg := List.fst_mem_of_mem_zipIdx hx
+  have hne : (exprsOf w.env (Row.full []) keys).isEmpty = false := by
+    cases keys with
+    | nil => exact absurd rfl hk
+    | cons => rfl
+  simp only [Den.keptGroups, hne, Bool.false_eq_true, ↓reduceIte] at hg
+  obtain ⟨⟨r, hr, e⟩, e'⟩ := Den.mem_groups hg
+  dsimp only at e e'
+  have hl : k.length = keys.length := by rw [← e]; simp [rowOf, exprsOf]
+  have cell : ((aggSpec w aggs ch s (Row.full [])).kept i g)[m]? = some (sizeDen .count g.length) := by
+    simp only [aggSpec, Den.AggSpec.kept, List.getElem?_map, List.getElem?_zipIdx, ha, Option.map_some]
+    simp [AggFn.run]
+  have fits : (sizeDen .count g.length).errs = [] := h1 _ hx _ (List.mem_of_getElem? cell)
+  have val : (sizeDen .count g.length).val = some (.int g.length) := by
+    unfold sizeDen at fits ⊢
+    split at fits
+    · rename_i h5; rw [ite_eq_left h5]; rfl
+    · cases fits
+  refine ⟨g.length, ?_, List.length_pos_iff.2 (List.ne_nil_of_mem (e' ▸ Den.mem_groupOf.2 ⟨hr, e⟩)), ?_⟩
+  · dsimp only
+    rw [List.getElem?_append_right (by omega), hl, Nat.add_sub_cancel_left, List.getElem?_map, cell, Option.map_some, val]
+  · dsimp only
+    rw [List.take_left' hl, e']
+    rfl
+
 /-- **GROUP BY makes its keys unique.** -/
 theorem Rel.agg_nodup {keys : List Expr} {aggs : List AggCall} {q : Rel} (hne : keys ≠ [])
     (h : ((Rel.agg keys aggs q).den w db ch s o.full).errs = []) :

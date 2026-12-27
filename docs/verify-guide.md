@@ -384,7 +384,8 @@ def amountsPositiveAfter : ReqDef :=
   例外は、SQL が保てず、外からしか分からないことである。例えば、前からの記録の時刻がこの実行より前であること（3.3 節の `recordsBefore`）や、このパイプラインより前に作られたデータの性質がある。
 - **日付で絞る更新には、前の日付についての前提と、同じことについての要件と、入力の日付についての前提が要る。** 更新で `WHERE d >= DATE_SUB((SELECT MAX(d) FROM {{ this }}), INTERVAL 3 DAY)` のように読むと、`DATE_SUB` は、結果が西暦 1 年より前になる日付で失敗する。前の内容にそのような日付が無いことは、型からは分からないので、前提が無ければ、正常に終わることを証明できない（目標が偽になる）。
   「前の内容の日付は、どれも 1900 年以後である」のような前提を、`stateSatisfies` で書く。前の内容を作るのはこのパイプラインなので、「実行の後の日付も、どれも 1900 年以後である」を要件にもする。その証明には「入力の日付は、どれも 1900 年以後である」という前提が要る。`WHERE` の条件は、古い日付を除かないからである。最大の日付が 1900-01-01 なら 1899-12-29 の行も通り、作成の文には条件が無い。
-  証明では、`DATE_SUB` が上のように副問い合わせの外にあれば `Rel.daysBack_above_safe` を、`(SELECT DATE_SUB(MAX(d), INTERVAL 3 DAY) FROM {{ this }})` のように中にあれば `Rel.daysBack_safe` を使う。2 つの例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/DateWindow.lean` にある。
+  証明では、`DATE_SUB` が上のように副問い合わせの外にあれば `Rel.daysBack_above_safe` を、`(SELECT DATE_SUB(MAX(d), INTERVAL 3 DAY) FROM {{ this }})` のように中にあれば `Rel.daysBack_safe` を使う。どの行が残るかは `Rel.daysBack_mem` が述べる（`DATE_SUB` が外にある形）。前の内容に日付が 1 つも無ければ、1 行も残らない。2 つの例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/DateWindow.lean` にある。
+  この期間より遅れて届いた行は読まれない。「元データのどの行も最終テーブルに在る」は、行がどれだけ遅れて届きうるかを限る前提が無ければ、更新の後には成り立たない。そのときは反例を書く。
 - 報告は、実行の前の行についての前提を区別する。確認すべき前提の行に `About the rows of <テーブル> before the run` と書かれ（JSON では `stateBeforeRun`）、命題の `runs covered` は、テーブルが在る実行での証明が、そうした前提を使うかを述べる。その性質が要件にもなっているかは、報告は判定しない。
 
 **何回も実行した後のこと。** 1 回の検証が示すのは、1 回の実行についてである。対象のテーブルの内容だけについての性質で、前提が「前の内容は性質を満たす」、要件が「後の内容も同じ性質を満たす」なら、定理 `Flowtract.Verify.Program.after_every_run` によって、成功した実行を何回重ねた後にも性質が成り立つことを導ける。それには、次のことも要る。
@@ -1130,7 +1131,8 @@ dbt の `incremental_predicates` がこの形である。失敗しうる式に�
 - 入力の行から高々 1 度ずつ作られること: `Den.Keeps` の補題（`scan`、`filter`、`project`、`apply`、`window`、`join`）。問い合わせの形に沿って並べる。
 - 左外部結合で、相手が高々 1 行のとき、左のキーが重複しないままであること: `Den.matched_one` と `Den.Keeps.join`。
 - 型の付いた行を列ごとの値に分けること: `Row.Typed.each`。条件が TRUE の行の列の値: `Expr.col_true`（`列 = 定数`）。
-- テーブルの最も新しい行より新しい行だけを読むこと（`WHERE t > (SELECT MAX(t) FROM <自身>)`）: `Rel.newer_rows`。
+- テーブルの最も新しい行より新しい行だけを読むこと（`WHERE t > (SELECT MAX(t) FROM <自身>)`）: `Rel.newer_rows`。最も新しい日付の `n` 日前から読むこと（`WHERE d >= DATE_SUB((SELECT MAX(d) FROM <自身>), INTERVAL n DAY)`）: `Rel.daysBack_above_safe`、`Rel.daysBack_mem`。
+- `GROUP BY` の行の `COUNT(*)` が、同じキーの行の数で、1 以上であること: `Rel.agg_count`。
 
 **4. キーが重複しないこと。** 追加では `keyed_append`、入れ替えでは `Merge.overwrite_keyed`、どの形の MERGE でも `Merge.Rules.result_keyed` が使える。
 
