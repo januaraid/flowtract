@@ -22,3 +22,5 @@ With the executables built (`lake build` in `formal/`, `cargo build --release` w
 
 `Goals.lean` is written by `instruct`. The instructions and the work package that `instruct` writes beside it are not kept here.
 A committed proof is no verification result: only the report of a run of `verify` is one.
+
+Last run of `instruct` and `verify` on all six: 2026-12-27, Linux x86_64, with the sources of commit 6298bf0a. The goals written were the same bytes as before, and no proof was changed.
