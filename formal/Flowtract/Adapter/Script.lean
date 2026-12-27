@@ -644,6 +644,15 @@ def windowDeclarations (size : String) : List String :=
       " < 87640656, " ++ batchHour ++ ", 0) * 3600 - 62135596800), " ++ size ++ ", 'UTC'))",
     "declare " ++ batchEnd ++ " timestamp default (if(rand() < 0.5, " ++ batchStart ++ ", " ++ next ++ "))" ]
 
+/-- 意味: Flowtract が、値の分からないものを表すために加える宣言の文のすべて。dbt が送る文には無い。 -/
+def addedDeclarations : List String := nullsFlagDeclaration :: runIdDeclaration :: ["hour", "day", "month", "year"].flatMap windowDeclarations
+
+/-- 意味: 送る SQL から、Flowtract が加えた宣言を除いたもの。宣言はいつも SQL の始めにある。 -/
+def withoutAdded (sql : String) : String :=
+  ((addedDeclarations.findSome? fun d => (sql.dropPrefix? (d ++ ";")).map (·.toString)).getD sql)
+
+#guard withoutAdded (runIdDeclaration ++ ";\nselect 1") == "\nselect 1" && withoutAdded "select rand()" == "select rand()"
+
 /-- 意味: dbt が、更新の条件（`on`）に書く条件の一覧。追加の条件、分割の列についての常に真の条件、
 キーの条件の順。 -/
 def DbtUpdate.matching (d : DbtUpdate) (key : DbtKey) (nullsMatch : Option Bool) : List String :=

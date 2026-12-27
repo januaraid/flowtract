@@ -1041,11 +1041,23 @@ def procedureMade (p : Project) (n : RawNode) (o : Obstacle) : Obstacle :=
       ": no contract is accepted for a table that depends on both nodes. Make the procedure in the script that calls it" }
   | none => o
 
-/-- 意味: ノード `n` が送る文の、解析器の答えの木。答えの無い文と、読めない答えと、テーブルを作る文の `OPTIONS` は除く。 -/
-def statementTrees (ds : Proto.Descriptors) (pool : Pool) (n : String) : List Proto.Msg :=
+/-- 意味: 番号 `j` のジョブ `text` の文のうち、Flowtract が加えた宣言（`Script.Item.added`）の番号。利用者の SQL ではないので、使っているものに挙げない。 -/
+def addedItems (t : Translate.Desk) (j : Nat) (text : String) : List Nat :=
+  if !Adapter.addedVariables.any fun v => (text.splitOn v).length != 1 then [] else
+  match t.parse j text with
+  | .error _ => []
+  | .ok r => match Translate.answerOf t.ds t.responses t.node r with
+    | .ok (some (m, _)) => match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
+      | .ok its => its.zipIdx.filterMap fun x => if x.1.added then some x.2 else none
+      | .error _ => []
+    | _ => []
+
+/-- 意味: ノード `n` が送る文の、解析器の答えの木。答えの無い文と、読めない答えと、テーブルを作る文の `OPTIONS` と、`added` が実行の種類とジョブごとに挙げる番号の文は除く。 -/
+def statementTrees (ds : Proto.Descriptors) (pool : Pool) (n : String) (added : String → Nat → List Nat) : List Proto.Msg :=
   ["create", "incremental", "refresh"].flatMap fun path =>
     (List.range (answersFrom pool (Translate.parseId n path) pool.size 0).length).flatMap fun j =>
-      (answersFrom pool (Translate.statementId n path j) pool.size 0).filterMap fun r =>
+      let without := (added path j).map (Translate.statementId n path j)
+      ((answersFrom pool (Translate.statementId n path j) pool.size 0).filter fun r => !without.contains r.id).filterMap fun r =>
         match Translate.answerOf ds [r] n ⟨r.id, .analyze, ByteArray.empty⟩ with
         | .ok (some (m, _)) => some (GoogleSql.Tree.undecorated m)
         | _ => none
@@ -1054,7 +1066,7 @@ def statementTrees (ds : Proto.Descriptors) (pool : Pool) (n : String) : List Pr
 （分からないので、宣言された依存先のすべてを読むとみなす）。そのような SQL が無ければ空。 -/
 def unreadStatements (n : RawNode) : List PartReport :=
   if n.runs.sqls.isEmpty then [] else
-    [{ part := .statements, used := (n.runs.sqls.flatMap fun x => Tokens.features x.2 (Tokens.made (n.runs.sqls.map (·.2)))).eraseDups, basis := .syntaxOnly
+    [{ part := .statements, used := (n.runs.sqls.flatMap fun x => Tokens.features (Adapter.withoutAdded x.2) (Tokens.made (n.runs.sqls.map (·.2)))).eraseDups, basis := .syntaxOnly
        reads := [], obstacles := [], converted := false, columns := none : PartReport }]
 
 /-- 意味: 文を読むときに見える依存先。契約が名前を挙げるものと、出力を宣言しない操作を除く。 -/
@@ -1102,7 +1114,12 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
       match Translate.namingLate n (Translate.scriptStep (fun _ => "") p.descriptors responses p.contracts around D moved tables x) with
       | .ok (.wait rs) => .need rs
       | .ok (.done d cols _) =>
-        let stated := ((statementTrees p.descriptors pool n.name).flatMap (Walk.features D)).eraseDups
+        let added (path : String) (j : Nat) : List Nat :=
+          let sent := if n.kind.computed then { n with contract := [] } else n
+          let run : Adapter.RunPath × List String := if path = "create" then (.create, []) else (if path = "refresh" then .refresh else .incremental, cols.map (·.1))
+          (((sent.jobs (sent.destination run.2) run.1).getD [])[j]?).elim [] (addedItems
+            ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering⟩ j)
+        let stated := ((statementTrees p.descriptors pool n.name added).flatMap (Walk.features D)).eraseDups
         let called := (d.calls.map fun c => Feature.ofSqlFunction c.fn).eraseDups
         .done ((parts.map fun q => { q with
           converted := true, obstacles := [], basis := .analysis, columns := some (Translate.outputTable n.name cols)
