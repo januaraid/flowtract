@@ -225,7 +225,8 @@ theorem prepared_ok {ds : Descriptors} {rs : List Response} {f : Fixed} {mg : Li
 /-! ## Where a tree comes from -/
 
 /-- 意味: 解析木 `stmt` の出どころ。渡された答えの中に、ノードの SQL と、`tables` と、プロジェクトの契約とから作った要求への答えが
-あり、それを復号して読んだものが `stmt` である。`blind` は、読む前に、値の意味を持たない列として型を書き直した列である（`Tree.blinded`）。答えの中のどのテーブルの名前も、SQL に書かれたとおりである。 -/
+あり、それを復号して読んだものが `stmt` である。`blind` は、読む前に、値の意味を持たない列として型を書き直した列である（`Tree.blinded`）。
+どの列を書き直したかは、この命題は述べない。変換が使うのは、宣言から決まる列（`Decls.blind`）である（`understood_ok`）。答えの中のどのテーブルの名前も、SQL に書かれたとおりである。 -/
 def Answers (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table)
     (node sql : String) (stmt : GoogleSql.Tree.Stmt) : Prop :=
   ∃ r resp payload m blind, request ds tables cs node sql = .ok r ∧ rs.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
@@ -523,6 +524,9 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
   · cases h
   · split at h
     · cases h
+    rename_i hf
+    split at h
+    · cases h
     rename_i hr
     split at h
     · cases h
@@ -542,7 +546,7 @@ theorem Script.read_ends {w : Script} {desk : String → Desk} {ns s ex} (h : w.
             split at h
             · exact absurd h stopReasons_ne
             · rename_i h2; cases h
-              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu, by simpa using hr, by simpa using hy⟩
+              exact ⟨_, _, Desk.jobs_ok h1, h2, Bool.eq_false_iff.2 hl, by simpa using hc, by simpa using hk, hu, by simpa using hr, by simpa using hy, by simpa using hf⟩
 
 theorem Script.read_gives {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) : w.Gives desk ns :=
   ⟨s, Script.read_ends h⟩
@@ -629,7 +633,7 @@ theorem Script.Ends.read {w : Script} {desk : String → Desk} {ns s own k} (h :
 theorem Script.Ends.copied {w : Script} {desk : String → Desk} {ns s k source own} (h : w.Ends desk ns s) (hk : w.asked = some k) (hs : w.source = some source) (ho : w.own = some own) :
     ∃ cs m t f, Jobs (desk w.path) 0 w.before (w.texts.take (k + 1)) cs m ∧ m.table? w.before.target = some t ∧ m.table? source = some f ∧
       t.cols = f.cols ∧ t.limited = f.limited ∧ t.form = own.form := by
-  obtain ⟨-, -, -, -, -, -, -, -, -, h⟩ := h
+  obtain ⟨-, -, -, -, -, -, -, -, -, h, -⟩ := h
   simp only [Script.copiesAlike, hk, hs, ho, Option.all_some, Option.getD_some] at h
   split at h
   · rename_i cs m ex hj
@@ -807,6 +811,8 @@ theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
     split at h
     · cases h
     · split at h
+      · cases h
+      split at h
       · cases h
       · split at h
         · split at h

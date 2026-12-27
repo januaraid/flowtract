@@ -160,8 +160,9 @@ External obligations (not established by Lean):
   together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
   MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
   of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
-  NULL although it has a partner; an expression the engine derives from an equality between columns, and a join or a subquery it moves by a derived equality (so with
-  `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by `b.k = d.k`: head of `GoogleSql.Core.Early`); a provisional TRUE of EXISTS
+  NULL although it has a partner; an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
+  equality, and a join or a subquery it moves by a derived equality (so with `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by
+  `b.k = d.k`: head of `GoogleSql.Core.Early`); EXISTS computed before a column is there that only its select list reads; a provisional TRUE of EXISTS
   or IN, before the condition or the comparison that decides it is applied; an expression over an input without rows;
   more than one row of a scalar subquery in the two cases the head of `GoogleSql.Core.Early` names; NULL in the place of the value of a variable of a script, which
   the model reads from a table with one row, while the SQL has no subquery there (`GoogleSql.Core.Rel.ofVariable`). Not counted either: an error of the branch a conditional expression does
@@ -806,7 +807,14 @@ formal model. What it rests on and does not establish:
   the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`).
   A statement in a branch is read as it is written and gets its condition afterwards: where the condition is met it permits what it permits without it (`GoogleSql.Tree.when_open`), where it is
   not met no part of it is computed and nothing is changed (`GoogleSql.Tree.set_shut`, `GoogleSql.Tree.gated_shut`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
-  Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that the list `GoogleSql.Tree.Script.items` makes is one of which `written_permits` speaks.
+  Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that BigQuery means by the script what it means with its loops written out and its calls and computed texts
+  replaced by what they run: this is the script that is compared, and it contains the checks Flowtract adds for declared keys. Every run computes whether the list `GoogleSql.Tree.Script.items` makes is one of
+  which `written_permits` speaks, and refuses the script otherwise (`Translate.followed`). So the list permits what the script permits along its branches, each statement and
+  condition of the script being what was read for it (`Translate.step_branches`, `GoogleSql.Tree.jobsRead_unique`), and the nodes made of the script permit every table that such a run leaves,
+  provided that they permit no error (the proof of normal execution shows it), that the script reaches no statement without any result, and that the rows of a table that is changed fit its columns (`Translate.Jobs.branches`; the premises on the
+  input tables and on the tables that are there before the run say this of their rows, `Verify.InputRow`, `Verify.statePremise`, and no theorem joins the two; that no table has the name of a variable
+  is checked, `Translate.readers?`). A run along the branches can still fail then with an error that only a statement as it is
+  written permits (`GoogleSql.Tree.Original.Idle`).
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
   (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Trusted of these two: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
   read (no theorem joins the statements), that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does where its type is coerced to that type or it is a constant that takes that type (any other value is refused, `GoogleSql.Tree.Stmt.measured`), and that the tree of the
@@ -925,13 +933,14 @@ formal model. What it rests on and does not establish:
   and does not read declared constraints, so on data that violate a declared constraint
   the real result may lie outside what the model permits. For a key that a statement of the
   verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY or FOREIGN KEY, an enforced dbt contract), that the rows the run writes satisfy it is
-  part of normal execution: it is checked after every statement that can break it (`Tree.Scope.keyChecks`). No circle: a run is one of the model
+  asked in normal execution: the conversion puts a check after the statements that add or change rows, or change the table a foreign key refers to, and before the first statement where another node has changed that table, and after the last one where another entry declares the key (`Tree.Scope.keyChecks`, `Tree.Scope.firstChecks`, `Tree.Scope.lastChecks`). That
+  a check stands wherever a key can be broken is trusted, not proved (see the list of the checks of the conversion). No circle: a run is one of the model
   up to the first write that breaks a key, because until then every declared key was checked, or its rows are listed for confirmation, and an optimizer that relies on them changes nothing; that write itself is computed
   from tables whose keys hold, so what the check says of its rows is so. That the optimizer relies on nothing but the declared keys is trusted.
   A key that some entry of the project declares on a table is taken as possibly there when a script begins (`Adapter.RawNode.known`, found in the texts of the statements and in the contracts; where a
-  statement leaves a key that was not found there, its rows are listed). Listed for confirmation (`Translate.keyPremises`): that the rows a table has before the run were left by runs of these statements, and that they
-  still satisfy a foreign key when another node has changed the table it refers to; the rows of a foreign key to a table that is no declared dependency of the node; the keys that a table made
-  with LIKE, COPY or CLONE takes over from a table whose keys are not known. A foreign key is taken to end when the table it refers to is replaced or dropped, or loses its primary key: BigQuery was seen to
+  statement leaves a key that was not found there, its rows are listed). Listed for confirmation (`Translate.keyPremises`): that the rows a table has before the run were left by runs of these statements; the rows of a foreign key to a table that is no declared dependency of the node; the keys that a table made
+  with LIKE, COPY or CLONE takes over from a table whose keys are not known; the keys that an entry outside the closure declares on a table of the closure, and the entries there that declare one in a form that is not read (`Translate.strayKeys`). An entry whose statements the artifacts do not show can declare
+  a key of which nothing is told. A foreign key is taken to end when the table it refers to is replaced or dropped, or loses its primary key: BigQuery was seen to
   do so (a finite observation), its documentation does not say it, and it is listed where it matters (`GoogleSql.endedText`). Which types and how many columns a key
   may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. Nothing is concluded from a declared
   constraint: a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
@@ -976,7 +985,8 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.mayName`, `Schema.mayStandFor`);
   that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
   not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that a statement around a query which makes partitions expire is
-  noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); and that the query written for a table that a program makes hands on exactly the rows of its dependencies
+  noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); that every key a table can have is found (`Adapter.declaredKeys`) and asked for at every point where its rows, or those of the table it refers to, can have come to break it, by a query that means the key
+  (`GoogleSql.Tree.Scope.keyChecks`, `GoogleSql.Tree.Scope.firstChecks`, `GoogleSql.Tree.Scope.lastChecks`; proved is what the queries `Rel.keyAsked` and `Rel.refAsked` say when they answer TRUE); and that the query written for a table that a program makes hands on exactly the rows of its dependencies
   (`Translate.standIn`).
 * **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a
   query that reads it is run as one statement with the query of the view in its place (`GoogleSql.Core.Closure`). So an

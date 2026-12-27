@@ -599,7 +599,10 @@ def inOrder (order : List String) (rs : List NodeReport) : List NodeReport :=
   let rank := fun r : NodeReport => (at_[r.name]?).elim 0 (· + 1)
   rs.mergeSort fun a b => rank a ≤ rank b
 
-theorem mem_inOrder {order : List String} {rs : List NodeReport} {r : NodeReport} : r ∈ inOrder order rs ↔ r ∈ rs := List.mem_mergeSort
+/-- Ordering drops no node, adds none and repeats none. -/
+theorem inOrder_perm (order : List String) (rs : List NodeReport) : (inOrder order rs).Perm rs := List.mergeSort_perm _ _
+
+theorem mem_inOrder {order : List String} {rs : List NodeReport} {r : NodeReport} : r ∈ inOrder order rs ↔ r ∈ rs := (inOrder_perm order rs).mem_iff
 
 /-- 題名: ノードの診断は、依存の順に並ぶ。後のものが、依存の順で前のものより前になることは無い
 

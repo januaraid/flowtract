@@ -61,6 +61,88 @@
                 "database": "flowtract-fixture"
             },
             "enumType": "TABLE"
+        },
+        {
+            "type": "incremental",
+            "target": {
+                "schema": "mart",
+                "name": "last_orders",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT customer_id, MAX(order_id) AS last_order_id\nFROM `flowtract-fixture.raw.orders`\n\nGROUP BY customer_id\n\n\n",
+            "disabled": false,
+            "protected": false,
+            "postOps": [
+                "\n  ALTER TABLE `flowtract-fixture.mart.last_orders` ADD PRIMARY KEY (customer_id) NOT ENFORCED\n"
+            ],
+            "fileName": "definitions/mart/last_orders.sqlx",
+            "actionDescriptor": {
+                "description": "The last order of every customer, kept up to date by a MERGE. The creation declares the primary key, which stays with the table."
+            },
+            "incrementalQuery": "\n\nSELECT customer_id, MAX(order_id) AS last_order_id\nFROM `flowtract-fixture.raw.orders`\nWHERE order_id > (SELECT MAX(last_order_id) FROM `flowtract-fixture.mart.last_orders`)\nGROUP BY customer_id\n\n\n",
+            "dependencyTargets": [
+                {
+                    "schema": "raw",
+                    "name": "orders",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "incrementalPostOps": [
+                "\n  \n"
+            ],
+            "uniqueKey": [
+                "customer_id"
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "last_orders",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "INCREMENTAL",
+            "onSchemaChange": "IGNORE",
+            "incrementalStrategy": "INCREMENTAL_STRATEGY_UNSPECIFIED"
+        },
+        {
+            "type": "incremental",
+            "target": {
+                "schema": "mart",
+                "name": "last_orders_ungrouped",
+                "database": "flowtract-fixture"
+            },
+            "query": "\n\nSELECT customer_id, order_id AS last_order_id\nFROM `flowtract-fixture.raw.orders`\n\n\n\n",
+            "disabled": false,
+            "protected": false,
+            "postOps": [
+                "\n  ALTER TABLE `flowtract-fixture.mart.last_orders_ungrouped` ADD PRIMARY KEY (customer_id) NOT ENFORCED\n"
+            ],
+            "fileName": "definitions/mart/last_orders_ungrouped.sqlx",
+            "actionDescriptor": {
+                "description": "Wrong on purpose: the GROUP BY is missing, so that two new orders of one customer give the source of the MERGE the same key twice."
+            },
+            "incrementalQuery": "\n\nSELECT customer_id, order_id AS last_order_id\nFROM `flowtract-fixture.raw.orders`\nWHERE order_id > (SELECT MAX(last_order_id) FROM `flowtract-fixture.mart.last_orders_ungrouped`)\n\n\n",
+            "dependencyTargets": [
+                {
+                    "schema": "raw",
+                    "name": "orders",
+                    "database": "flowtract-fixture"
+                }
+            ],
+            "incrementalPostOps": [
+                "\n  \n"
+            ],
+            "uniqueKey": [
+                "customer_id"
+            ],
+            "hermeticity": "NON_HERMETIC",
+            "canonicalTarget": {
+                "schema": "mart",
+                "name": "last_orders_ungrouped",
+                "database": "flowtract-fixture"
+            },
+            "enumType": "INCREMENTAL",
+            "onSchemaChange": "IGNORE",
+            "incrementalStrategy": "INCREMENTAL_STRATEGY_UNSPECIFIED"
         }
     ],
     "projectConfig": {
@@ -99,6 +181,16 @@
         {
             "schema": "mart",
             "name": "customers_ungrouped",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "last_orders",
+            "database": "flowtract-fixture"
+        },
+        {
+            "schema": "mart",
+            "name": "last_orders_ungrouped",
             "database": "flowtract-fixture"
         },
         {

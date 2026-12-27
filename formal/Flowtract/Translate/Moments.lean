@@ -274,7 +274,7 @@ theorem step_clock_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (
   refine ⟨e.raw, (hf.nodes _ hm).1, e1.1, fun hq' => ?_⟩
   obtain ⟨tables, hs, ha⟩ := hq.2 hq'
   refine ⟨tables, hs, fun path before texts hp ⟨z, b, u, hz1, hz2⟩ k v hv hr => ?_⟩
-  obtain ⟨_, _, hj, hk⟩ := ha path before texts hp
+  obtain ⟨_, _, hj, hk, -⟩ := ha path before texts hp
   exact clockFault?_none hz he (hk.notes ((hj.noted hz1).1 _ (GoogleSql.Tree.item_transaction hz1.does hz2))) hv (e1.2.2 ▸ hr)
 
 end Flowtract.Translate

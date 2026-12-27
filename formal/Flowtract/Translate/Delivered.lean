@@ -96,8 +96,8 @@ def hasStruct (t : Schema.Table) : Bool :=
 /-- 意味: どの入力テーブルについても確認すること。列の一覧と、列の照合順序。 -/
 def columnsAsks : List Ask :=
   [
-    { en := "The table has exactly the columns listed here, in this order, with these types and modes."
-      ja := "表は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。" },
+    { en := "The table has exactly the columns listed here, in this order, with these types and modes. A column listed as TIMESTAMP is a plain TIMESTAMP, not TIMESTAMP(12)."
+      ja := "表は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。TIMESTAMP と挙げた列は、ただの TIMESTAMP で、TIMESTAMP(12) ではない。" },
     { en := "A column listed without a collation has none, also not through a default collation of its table or dataset."
       ja := "照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" } ]
 
@@ -224,7 +224,11 @@ def existingAsks : List Ask :=
     { en := "No column of it, and no field inside a STRUCT, has a collation."
       ja := "その列にも、STRUCT の中の項目にも、照合順序（collation）を持つものは無い。"
       more := "A table keeps the one it was made with, also when its dataset has no default collation any more."
-      moreJa := "表は、データセットの既定の照合順序が後で外されても、作られたときの照合順序を持ち続ける。" } ]
+      moreJa := "表は、データセットの既定の照合順序が後で外されても、作られたときの照合順序を持ち続ける。" },
+    { en := GoogleSql.unseenKeysFact
+      ja := "表に、プロジェクトの SQL と設定からは見えない主キーか外部キーが在るなら、その行は、読まれるときにはいつも、そのキーを守っている。"
+      more := GoogleSql.unseenKeysMore
+      moreJa := "そのようなキーは、コードの前の版か、プロジェクトの外の文が残したものでありうるし、EXECUTE IMMEDIATE の文字列の中で宣言されたものでもありうる。Flowtract は、プロジェクトの SQL と設定に見つけたキーを、行を加えるか変える文の後に確かめる。BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。" } ]
 
 /-- 意味: 前からあるテーブルの前提の文の、書き出し。`columns` は、期待する列の一覧。 -/
 def existingLead (table columns : String) : String := "The table " ++ table ++ ", with the columns " ++ columns ++ ": "
@@ -470,8 +474,8 @@ def defaultCollationPremise : String := Ask.full defaultCollationAsks
 意味: 実行の前の状態を持つテーブル 1 つについての、外部で確認する前提の文。 -/
 def stateSchemaStatement (t : Schema.Table) : String :=
   "If the table " ++ t.table ++
-    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. It gives none of them, and no field or element inside one, a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more." ++
-    " " ++ existingRowsText ++ " Flowtract read no real table: the schema is derived from the SQL."
+    " is there before the run, it has exactly the columns listed here, in this order, with these types: the columns that the statements creating it give it. A column listed as TIMESTAMP is a plain TIMESTAMP, not TIMESTAMP(12). It gives none of them, and no field or element inside one, a limit that the statements creating the table do not write: no NOT NULL (REQUIRED), and no shorter length or smaller precision or scale, because a write such a limit refuses fails. No column, and no field inside a STRUCT, has a collation: a table keeps the one it was made with, also when its dataset has no default collation any more." ++
+    " " ++ existingRowsText ++ " " ++ GoogleSql.unseenKeysFact ++ " " ++ GoogleSql.unseenKeysMore ++ " Flowtract read no real table: the schema is derived from the SQL."
 
 /-- Why a declared column is not part of the model table.
 
