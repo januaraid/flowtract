@@ -830,12 +830,83 @@ theorem first_rows {part order : Row → Row} {dirs : List Dir} {sh : Nat → Sh
 theorem winRun_rowNumber {w : World} {ch : Choice} {s : Site} {j : Nat} {rows : List Row} {i : Nat} :
     winRun w .rowNumber ch s j rows i = numberDen i := by simp only [winRun, WinFn.run, numberDen]
 
-theorem rowNumber_cond {env : Env} {out : Cells} {r : Row} {i : Int} :
-    ((Expr.conn false [.call .eq [.col r.length, .lit .int64 (Value.int 1)]]).eval env out (Row.full (r ++ [some (.int i)]))).val.isTrue =
-      decide ((r ++ [some (Datum.int i)])[r.length]? = some (some (.int 1))) := by
-  by_cases h : i = 1 <;>
-    simp [Expr.eval, Expr.evalList, cellAt, Row.full, EDen.call, EDen.ofRes, EDen.pure, Fn.app, cmp, strict2, eqD, EDen.conn,
-      EDen.is, Value.isBoolish, Value.isTrue, Value.int, h]
+/-- `col k = 1` on a row whose column `k` is the number `i`. -/
+theorem rowNumber_cond {env : Env} {out : Cells} {r : Row} {k : Nat} {i : Int} (h : r[k]? = some (some (.int i))) :
+    ((Expr.conn false [.call .eq [.col k, .lit .int64 (some (.int 1))]]).eval env out r.full).val.isTrue = decide (i = 1) := by
+  have hc : cellAt r.full k = .pure (some (.int i)) := by simp [cellAt, Row.full, h]
+  by_cases hi : i = 1 <;>
+    simp [Expr.eval, Expr.evalList, hc, EDen.call, EDen.ofRes, EDen.pure, Fn.app, cmp, strict2, eqD, EDen.conn,
+      EDen.is, Value.isBoolish, Value.isTrue, hi]
+
+/-- The rows that carry the number 1: what `Rel.first_rows` and `Rel.first_rows_named` have in common. `p` is TRUE on the number 1 only. -/
+private theorem window_firsts {w : World} {db : Database} {ch : Choice} {s : Site} {o : Row} {part : List Expr}
+    {order : List (Expr × Dir)} {q : Rel} {n : Nat} {p : Row → Bool}
+    (h : ((Rel.window part order .rowNumber [] q).den w db ch s o.full).errs = [])
+    (hn : ∀ r ∈ (q.den w db (ch.kid 0) (s.at 0) o.full).rows, r.length = n)
+    (hp : ∀ r : Row, r.length = n → ∀ i : Int, p (r ++ [some (.int i)]) = decide (i = 1)) :
+    let rows := (q.den w db (ch.kid 0) (s.at 0) o.full).rows
+    let key := rowOf (exprsOf w.env o.full part)
+    (q.den w db (ch.kid 0) (s.at 0) o.full).errs = [] ∧
+    ∃ kept : Table, (((Rel.window part order .rowNumber [] q).den w db ch s o.full).rows.filter p) = kept.map (· ++ [some (.int 1)]) ∧
+      (kept.map key).Nodup ∧ (∀ r ∈ rows, ∃ k ∈ kept, key k = key r) ∧
+      ∀ k ∈ kept, k ∈ rows ∧ ∀ r ∈ rows, key r = key k →
+        keysLe (order.map (·.2)) (rowOf (exprsOf w.env o.full (order.map (·.1))) k)
+          (rowOf (exprsOf w.env o.full (order.map (·.1))) r) = true := by
+  intro rows key
+  obtain ⟨h3, h4, h5⟩ := Rel.window_rows h
+  simp only [winRun_rowNumber] at h4 h5
+  refine ⟨h3, ?_⟩
+  let ord := rowOf (exprsOf w.env o.full (order.map (·.1)))
+  let sorted := fun k : Row × Nat => Den.sorted ord (order.map (·.2)) (ch.here.order (2 * k.2)) (Den.groupOf key rows k.1)
+  have hrows := Core.first_rows (part := key) (order := ord) (dirs := order.map (·.2))
+    (sh := fun j => ch.here.order (2 * j)) (rows := rows) number_val h4 hn
+  -- the first row of a partition
+  have hhead : ∀ k ∈ (Den.keysOf key rows).zipIdx, ∃ f, (sorted k).head? = some f ∧ f ∈ rows ∧ key f = k.1 ∧
+      ∀ r ∈ rows, key r = k.1 → keysLe (order.map (·.2)) (ord f) (ord r) = true := by
+    intro k hk
+    obtain ⟨r, hr, hrk⟩ := Den.mem_keysOf.1 (List.fst_mem_of_mem_zipIdx hk)
+    have hp := Den.sorted_perm ord (order.map (·.2)) (ch.here.order (2 * k.2)) (Den.groupOf key rows k.1)
+    have hs := Den.sorted_pairwise (order := ord) (dirs := order.map (·.2)) (fun a => by simp [ord, rowOf, exprsOf])
+      (ch.here.order (2 * k.2)) (Den.groupOf key rows k.1)
+    cases hc : sorted k with
+    | nil => exact absurd (hp.mem_iff.2 (Den.mem_groupOf.2 ⟨hr, hrk⟩)) (by rw [show Den.sorted .. = [] from hc]; simp)
+    | cons f rest =>
+      rw [show Den.sorted .. = f :: rest from hc] at hp hs
+      have hf := Den.mem_groupOf.1 (hp.mem_iff.1 List.mem_cons_self)
+      refine ⟨f, rfl, hf.1, hf.2, fun r hr hrk => ?_⟩
+      rcases List.mem_cons.1 (hp.mem_iff.2 (Den.mem_groupOf.2 ⟨hr, hrk⟩)) with rfl | hm
+      · rcases keysLe_total (order.map (·.2)) (ord r) (ord r) with h | h <;> exact h
+      · exact (List.pairwise_cons.1 hs).1 r hm
+  refine ⟨(Den.keysOf key rows).zipIdx.flatMap fun k => (sorted k).head?.toList, ?_, ?_, ?_, ?_⟩
+  · rw [h5, List.map_flatMap]
+    refine .trans (List.filter_congr fun r hr => ?_) hrows
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr
+    have hl : x.1.length = n := by
+      obtain ⟨j, k, g, i, hg, hi, -⟩ := Den.mem_windowOf hx
+      exact hn _ (Den.sorted_group hg _ (List.mem_of_getElem? hi))
+    obtain ⟨i, hi⟩ : ∃ i : Int, x.2.val = some (.int i) := by
+      obtain ⟨j, k, g, i, -, -, hv⟩ := Den.mem_windowOf hx
+      have he := h4 x hx
+      rw [hv] at he ⊢
+      exact ⟨(i : Int) + 1, number_val _ he⟩
+    rw [hi, hp x.1 hl i]; by_cases h1 : i = 1 <;> simp [← hl, h1]
+  · have : ((Den.keysOf key rows).zipIdx.flatMap fun k => (sorted k).head?.toList).map key = Den.keysOf key rows := by
+      refine .trans ?_ (List.zipIdx_map_fst 0 (Den.keysOf key rows))
+      rw [List.map_flatMap, List.map_eq_flatMap]
+      refine congrArg List.flatten (List.map_congr_left fun k hk => ?_)
+      obtain ⟨f, hf, -, hk', -⟩ := hhead k hk
+      simp [hf, hk']
+    rw [this]; exact Den.keysOf_nodup
+  · intro r hr
+    obtain ⟨i, hi⟩ := List.getElem?_of_mem ((Den.mem_keysOf (key := key)).2 ⟨r, hr, rfl⟩)
+    have hk : (key r, i) ∈ (Den.keysOf key rows).zipIdx := List.mk_mem_zipIdx_iff_getElem?.2 hi
+    obtain ⟨f, hf, -, hk', -⟩ := hhead _ hk
+    exact ⟨f, List.mem_flatMap.2 ⟨_, hk, by simp [hf]⟩, hk'⟩
+  · intro f hf
+    obtain ⟨k, hk, hf⟩ := List.mem_flatMap.1 hf
+    obtain ⟨f', hf', h1, h2, h3⟩ := hhead k hk
+    obtain rfl : f = f' := by simpa [hf'] using hf
+    exact ⟨h1, fun r hr he => h3 r hr (he.trans h2)⟩
 
 /-- **ROW_NUMBER() = 1 keeps one first row of every partition.** `n` is the number of columns of
 `q`. Which of several first rows is kept is not determined.
@@ -859,62 +930,47 @@ theorem Rel.first_rows {w : World} {db : Database} {ch : Choice} {s : Site} {o :
         keysLe (order.map (·.2)) (rowOf (exprsOf w.env o.full (order.map (·.1))) k)
           (rowOf (exprsOf w.env o.full (order.map (·.1))) r) = true := by
   subst h1
-  intro rows key
   obtain ⟨h1, h2⟩ := Rel.filter_rows h
-  obtain ⟨h3, h4, h5⟩ := Rel.window_rows h1
-  simp only [winRun_rowNumber] at h4 h5
-  refine ⟨h3, ?_⟩
-  let ord := rowOf (exprsOf w.env o.full (order.map (·.1)))
-  let sorted := fun k : Row × Nat => Den.sorted ord (order.map (·.2)) ((ch.kid 0).here.order (2 * k.2)) (Den.groupOf key rows k.1)
-  have hrows := Core.first_rows (part := key) (order := ord) (dirs := order.map (·.2))
-    (sh := fun j => (ch.kid 0).here.order (2 * j)) (rows := rows) number_val h4 hn
-  -- the first row of a partition
-  have hhead : ∀ k ∈ (Den.keysOf key rows).zipIdx, ∃ f, (sorted k).head? = some f ∧ f ∈ rows ∧ key f = k.1 ∧
-      ∀ r ∈ rows, key r = k.1 → keysLe (order.map (·.2)) (ord f) (ord r) = true := by
-    intro k hk
-    obtain ⟨r, hr, hrk⟩ := Den.mem_keysOf.1 (List.fst_mem_of_mem_zipIdx hk)
-    have hp := Den.sorted_perm ord (order.map (·.2)) ((ch.kid 0).here.order (2 * k.2)) (Den.groupOf key rows k.1)
-    have hs := Den.sorted_pairwise (order := ord) (dirs := order.map (·.2)) (fun a => by simp [ord, rowOf, exprsOf])
-      ((ch.kid 0).here.order (2 * k.2)) (Den.groupOf key rows k.1)
-    cases hc : sorted k with
-    | nil => exact absurd (hp.mem_iff.2 (Den.mem_groupOf.2 ⟨hr, hrk⟩)) (by rw [show Den.sorted .. = [] from hc]; simp)
-    | cons f rest =>
-      rw [show Den.sorted .. = f :: rest from hc] at hp hs
-      have hf := Den.mem_groupOf.1 (hp.mem_iff.1 List.mem_cons_self)
-      refine ⟨f, rfl, hf.1, hf.2, fun r hr hrk => ?_⟩
-      rcases List.mem_cons.1 (hp.mem_iff.2 (Den.mem_groupOf.2 ⟨hr, hrk⟩)) with rfl | hm
-      · rcases keysLe_total (order.map (·.2)) (ord r) (ord r) with h | h <;> exact h
-      · exact (List.pairwise_cons.1 hs).1 r hm
-  refine ⟨(Den.keysOf key rows).zipIdx.flatMap fun k => (sorted k).head?.toList, ?_, ?_, ?_, ?_⟩
-  · rw [h2, h5, List.map_flatMap]
-    refine .trans (List.filter_congr fun r hr => ?_) hrows
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr
-    have hl : x.1.length = n := by
-      obtain ⟨j, k, g, i, hg, hi, -⟩ := Den.mem_windowOf hx
-      exact hn _ (Den.sorted_group hg _ (List.mem_of_getElem? hi))
-    obtain ⟨i, hi⟩ : ∃ i : Int, x.2.val = some (.int i) := by
-      obtain ⟨j, k, g, i, -, -, hv⟩ := Den.mem_windowOf hx
-      have he := h4 x hx
-      rw [hv] at he ⊢
-      exact ⟨(i : Int) + 1, number_val _ he⟩
-    rw [hi, ← hl]; exact rowNumber_cond
-  · have : ((Den.keysOf key rows).zipIdx.flatMap fun k => (sorted k).head?.toList).map key = Den.keysOf key rows := by
-      refine .trans ?_ (List.zipIdx_map_fst 0 (Den.keysOf key rows))
-      rw [List.map_flatMap, List.map_eq_flatMap]
-      refine congrArg List.flatten (List.map_congr_left fun k hk => ?_)
-      obtain ⟨f, hf, -, hk', -⟩ := hhead k hk
-      simp [hf, hk']
-    rw [this]; exact Den.keysOf_nodup
-  · intro r hr
-    obtain ⟨i, hi⟩ := List.getElem?_of_mem ((Den.mem_keysOf (key := key)).2 ⟨r, hr, rfl⟩)
-    have hk : (key r, i) ∈ (Den.keysOf key rows).zipIdx := List.mk_mem_zipIdx_iff_getElem?.2 hi
-    obtain ⟨f, hf, -, hk', -⟩ := hhead _ hk
-    exact ⟨f, List.mem_flatMap.2 ⟨_, hk, by simp [hf]⟩, hk'⟩
-  · intro f hf
-    obtain ⟨k, hk, hf⟩ := List.mem_flatMap.1 hf
-    obtain ⟨f', hf', h1, h2, h3⟩ := hhead k hk
-    obtain rfl : f = f' := by simpa [hf'] using hf
-    exact ⟨h1, fun r hr he => h3 r hr (he.trans h2)⟩
+  rw [h2]
+  exact window_firsts h1 hn fun r hr i => rowNumber_cond (by simp [← hr])
+
+/-- 題名: `WITH x AS (SELECT …, ROW_NUMBER() OVER (…) AS rn …) … WHERE rn = 1` は、区画ごとに 1 行だけを残す
+
+**`Rel.first_rows` where a SELECT list stands between the condition and the window**, which is how a WITH query with a named row number is written.
+
+残る行は、その区画の行のうち、並べる順で他のどの行にも後れない行である。同順位の行が複数あるとき、どれが残るかは決まらない。
+
+変数:
+* `q`、`n` — 番号を付ける前の問い合わせと、その列の数。番号は、位置 `n` の列になる
+* `es`、`k` — 間の SELECT の式の並びと、その中の番号の列の位置
+* `kept` — 残った、`q` の行。結果の行は、それぞれに番号 1 を足してから `es` を計算したものである
+* `hk` — `es` の `k` 番目が番号の列であること。`rfl` で決まる
+* `one` — 計画の書く数 1 -/
+theorem Rel.first_rows_named {w : World} {db : Database} {ch : Choice} {s : Site} {o : Row} {part es : List Expr}
+    {order : List (Expr × Dir)} {q : Rel} {n k : Nat} {one : Value}
+    (h : ((Rel.filter (.conn false [.call .eq [.col k, .lit .int64 one]])
+      (.project es (.window part order .rowNumber [] q))).den w db ch s o.full).errs = [])
+    (hn : ∀ r ∈ (q.den w db (((ch.kid 0).kid 0).kid 0) (((s.under true).at 0).at 0) o.full).rows, r.length = n)
+    (hk : es[k]? = some (.col n) := by rfl) (h1 : one = some (.int 1) := by rfl) :
+    let rows := (q.den w db (((ch.kid 0).kid 0).kid 0) (((s.under true).at 0).at 0) o.full).rows
+    let key := rowOf (exprsOf w.env o.full part)
+    (q.den w db (((ch.kid 0).kid 0).kid 0) (((s.under true).at 0).at 0) o.full).errs = [] ∧
+    ∃ kept : Table, ((Rel.filter (.conn false [.call .eq [.col k, .lit .int64 one]])
+        (.project es (.window part order .rowNumber [] q))).den w db ch s o.full).rows =
+          kept.map (fun r => rowOf (exprsOf w.env o.full es) (r ++ [some (.int 1)])) ∧
+      (kept.map key).Nodup ∧ (∀ r ∈ rows, ∃ k ∈ kept, key k = key r) ∧
+      ∀ k ∈ kept, k ∈ rows ∧ ∀ r ∈ rows, key r = key k →
+        keysLe (order.map (·.2)) (rowOf (exprsOf w.env o.full (order.map (·.1))) k)
+          (rowOf (exprsOf w.env o.full (order.map (·.1))) r) = true := by
+  subst h1
+  obtain ⟨h1, h2⟩ := Rel.filter_rows h
+  obtain ⟨h3, h4⟩ := Rel.project_rows h1
+  obtain ⟨h5, kept, hr, hh⟩ := window_firsts h3 hn (p := fun r => ((Expr.conn false [.call .eq [.col k, .lit .int64 (some (.int 1))]]).eval w.env o.full
+    (Row.full (rowOf (exprsOf w.env o.full es) r))).val.isTrue) fun r hr i =>
+      rowNumber_cond (by simp [rowOf, exprsOf, hk, Expr.eval, cellAt, Row.full, ← hr, EDen.pure])
+  refine ⟨h5, kept, ?_, hh⟩
+  rw [h2, h4, List.filter_map]
+  exact (congrArg _ hr).trans (by rw [List.map_map]; rfl)
 
 end
 
