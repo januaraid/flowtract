@@ -1,0 +1,83 @@
+# Builds the Lean code of one branch of this repository, so that several branches in work can be built at the same time.
+#
+# Started by hand only; no push starts it. It is no check of the product and decides nothing: which checks a change needs is
+# decided by principles/Principles/Checks, and they run on our own computers (docs/check-inventory.md). A green run says that
+# the named commit compiles on Linux, nothing else. Nothing is published and no artifact is kept.
+#
+# The token can only read the repository. No secret, no connection to BigQuery. The logs are public.
+#
+# Cache: the compiled modules of an earlier run, from which lake builds what changed. The names begin with `branch-`, which no
+# other workflow reads: a page or a release never starts from what a branch in work has built.
+name: Build a branch
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or commit of this repository to build."
+        required: true
+      targets:
+        description: "Targets of formal/ for lake."
+        required: false
+        default: "Flowtract.Traceability.Open Flowtract flowtract-model flowtract-read flowtract-translate flowtract-verify"
+      keep:
+        description: "Keep the compiled modules as the start of later runs (for the state the branches are joined in)."
+        type: boolean
+        required: false
+        default: false
+
+run-name: "Build ${{ inputs.ref }}"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: branch-${{ inputs.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: The commit that is built
+        id: at
+        run: |
+          git log -1 --format='%H %s'
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # as in catalog.yml: the installer script at a fixed commit of leanprover/elan
+      - name: Install Lean (elan, toolchain of formal/lean-toolchain)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
+            | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Restore compiled modules
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: formal/.lake/build
+          key: branch-${{ runner.os }}-${{ hashFiles('formal/lean-toolchain') }}-${{ steps.at.outputs.commit }}
+          restore-keys: |
+            branch-${{ runner.os }}-${{ hashFiles('formal/lean-toolchain') }}-
+
+      - name: Build
+        working-directory: formal
+        env:
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          for t in "${targets[@]}"; do [[ $t =~ ^[A-Za-z][A-Za-z0-9_.-]*$ ]] || { echo "not a target: $t"; exit 2; }; done
+          time lake build "${targets[@]}"
+
+      - name: Keep compiled modules
+        if: ${{ success() && inputs.keep }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: formal/.lake/build
+          key: branch-${{ runner.os }}-${{ hashFiles('formal/lean-toolchain') }}-${{ steps.at.outputs.commit }}
