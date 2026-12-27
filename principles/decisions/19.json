@@ -2518,8 +2518,7 @@
     "file changed (operation): distribution/*",
     "file changed (operation, trust): analyzer/*",
     "file changed (trust): analyzer/*",
-    "file changed (trust): crates/*",
-    "file removed (checks): .github/*"
+    "file changed (trust): crates/*"
    ],
    "records": [
     {
