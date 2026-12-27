@@ -22,10 +22,13 @@ reading_phrase whStmt {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、�
 reading_phrase whCond {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、条件{a}の式" := R.cond a
 reading_phrase whDoes {α : Type} (R : Tree.Parts α) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (W : Tree.Control.World α Tree.State) :
     "{W}がすることは、{R}で読んだ部分については、その文と式に許されることに限る（前からあるか：{E}、前の内容：{S}）" := R.Does E S W
-reading_noun whPlace : "並びの途中で分かっていること" note "値の入った条件の変数、値を持つ変数、条件の下で宣言する変数のうち、もう値が入っているかもしれないもの、在って行の型が合うテーブル。" := Tree.Place
+reading_noun whPlace : "並びの途中で分かっていること" note "値の入った条件の変数、値を持つ変数、条件の下で宣言する変数のうち、もう値が入っているかもしれないもの、テーブルについて分かっていること。" := Tree.Place
 reading_phrase whFlags (p : Tree.Place) : "{p}のうち、値の入った条件の変数の番号" := p.flags
 reading_phrase whPlaceVars (p : Tree.Place) : "{p}のうち、値を持つ変数" := p.vars
-reading_phrase whTables (p : Tree.Place) : "{p}のうち、在って行の型が合うテーブル" := p.tables
+reading_phrase whTables (p : Tree.Place) : "{p}のうち、テーブルについて分かっていること" := p.tables
+reading_noun whKnownTables : "テーブルについて分かっていること" note "在って行の型が合うテーブルと、無いテーブルの名前。" := Tree.KnownTables
+reading_phrase whKnownHold (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (k : Tree.KnownTables) :
+    "{st}で、テーブルが{k}のとおりである（前からあるか：{E}、前の内容：{S}）" note "在るとしたテーブルの行は、もう一度書き込んでも変わらない。無いとしたテーブルは、文が消したか、前から無く、まだ作っていない。" := k.Hold E S st
 reading_phrase whReady (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (t : Tree.Target) :
     "{st}で、テーブル{t}があり、その行をもう一度書き込んでも変わらない（前からあるか：{E}、前の内容：{S}）" := t.Ready E S st
 reading_phrase whAll {α : Type} (R : Tree.Parts α) (n : Nat → String) (P : String → Bool) (p : Tree.Place) (ops : List (Tree.Control.Op α))

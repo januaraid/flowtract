@@ -132,7 +132,9 @@ reading_phrase srRefBreaks (t : String) (cs : List (String × Option Tree.Ty)) (
 reading_phrase srAlters (c : Tree.Command) : "文{c}が作るか、行を変えるテーブル（無ければ値なし）" := c.alters
 reading_phrase srColumnsSeen (s : Tree.Scope) (n : String) : "{s}から見えるテーブル{n}の列（見えなければ値なし）" := s.columns? n
 reading_phrase srScopeSeen (s : Tree.Scope) : "{s}の、宣言された依存先のテーブルとその列" := s.seen
-reading_phrase srScopeGiven (s : Tree.Scope) : "{s}の、契約の述べる処理が書き、代わりの CREATE をまだ読んでいないテーブル" := s.given
+reading_phrase srScopeGiven (s : Tree.Scope) : "{s}の、契約の述べる処理が書き、代わりの文をまだ読んでいないテーブル" := s.given
+reading_phrase srScopeWrote (s : Tree.Scope) : "{s}の、契約の述べる同じ処理が書き、代わりの文をもう読んだテーブル" := s.wrote
+reading_phrase srHasColumns (t : Tree.ScopeTable) (ks : List String) : "テーブル{t}に、名前が{ks}の列がすべて在るかどうか" := t.hasColumns ks
 reading_phrase srLastChecks (s : Tree.Scope) (l : List (String × TableKey)) : "{s}で、ほかの要素が宣言するキー{l}を最後に確かめる文の一覧" := s.lastChecks l
 reading_phrase srScopeOwed (s : Tree.Scope) : "{s}の、ツールが設定から対象に書く外部キー" := s.owed
 reading_noun srSurroundings : "文が、対象のほかのテーブルについて見るもの" := Tree.Surroundings

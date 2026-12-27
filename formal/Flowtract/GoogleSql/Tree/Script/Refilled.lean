@@ -11,59 +11,53 @@ namespace Flowtract.GoogleSql.Tree
 
 open Flowtract.Proto (Msg)
 
-theorem relies_tables (s : Scope) (x : ScopeTable) (cols : List String) : (s.relies x cols).tables = s.tables ∧ (s.relies x cols).zone = s.zone ∧ (s.relies x cols).keys = s.keys := by
-  unfold Scope.relies; split <;> exact ⟨rfl, rfl, rfl⟩
-
 /-- The rows go, the new ones come under the limits of the table, and nothing that is known of any table changes. -/
 theorem refilled_keeps {s : Scope} {columns : List String} {r : RawStmt} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope}
     (h : s.refilled columns r (r.commands s place joined) = .ok x) :
     x.2.tables = s.tables ∧ x.2.zone = s.zone ∧ x.2.keys = s.keys ∧
       ∃ t ss y, x.1 = [.dml t .truncate, .dml t (.insert ss)] ∧ s.table? t.name = some y ∧ t.limits = y.limits ∧ ∀ c ∈ t.cols, ∃ n ∈ columns, sameColumn c.name n = true := by
-  obtain ⟨y, h1, h2, ⟨t0, mode, cols, src, out, rows, acc, rfl⟩⟩ := refilled_from h
+  obtain ⟨_, _, _, -, e0⟩ := refilled_from h
+  refine ⟨by rw [e0], by rw [e0], by rw [e0], ?_⟩
   unfold Scope.refilled at h
-  dsimp only at h
   split at h
-  · cases h
-  rw [h1] at h
-  dsimp only [Except.bind] at h
-  unfold RawStmt.commands at h1
-  dsimp only at h1
-  obtain ⟨⟨t, w⟩, h3, h1⟩ := bind_ok.1 h1
-  have ht : s.table? t.name = some w ∧ t.limits = w.limits := by
-    unfold Scope.targetOf at h3
-    split at h3
-    · cases h3
-    · rename_i hz
+  · rename_i t0 _ _ _ _ _ _
+    split at h
+    · cases h
+    obtain ⟨y, h1, h⟩ := bind_ok.1 h
+    unfold RawStmt.commands at h1
+    dsimp only at h1
+    obtain ⟨⟨t, w⟩, h3, h1⟩ := bind_ok.1 h1
+    have ht : s.table? t.name = some w ∧ t.limits = w.limits := by
+      unfold Scope.targetOf at h3
       split at h3
       · cases h3
-        have hn := List.find?_some hz
-        exact ⟨by dsimp only; rw [beq_iff_eq.1 hn]; exact hz, rfl⟩
-      · cases h3
-  have hy : ∃ ss, y.1 = [.dml t (.insert ss)] ∧ y.2.tables = s.tables ∧ y.2.zone = s.zone ∧ y.2.keys = s.keys := by
-    obtain ⟨-, h1⟩ := refuse_passed h1
-    dsimp only at h1
-    split at h1
-    · obtain ⟨_, -, h1⟩ := bind_ok.1 h1
-      cases h1; exact ⟨_, rfl, relies_tables ..⟩
-    · obtain ⟨_, -, h1⟩ := bind_ok.1 h1
-      cases h1; exact ⟨_, rfl, relies_tables ..⟩
-    · cases h1
-  obtain ⟨ss, e, ha, hb, hc⟩ := hy
-  rw [h2]
-  refine ⟨ha, hb, hc, t, ss, w, ?_, ht.1, ht.2, ?_⟩
-  all_goals
-    simp only [e] at h
+      · rename_i hz
+        split at h3
+        · cases h3
+          have hn := List.find?_some hz
+          exact ⟨by dsimp only; rw [beq_iff_eq.1 hn]; exact hz, rfl⟩
+        · cases h3
+    have hy : ∃ ss, y.1 = [.dml t (.insert ss)] := by
+      obtain ⟨-, h1⟩ := refuse_passed h1
+      split at h1
+      · obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+        cases h1; exact ⟨_, rfl⟩
+      · obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+        cases h1; exact ⟨_, rfl⟩
+      · cases h1
+    obtain ⟨ss, e⟩ := hy
+    rw [e] at h
+    dsimp only at h
     split at h
     · rename_i hf
       split at h
       · cases h
-        first
-          | rfl
-          | (intro c hc
-             have := List.filter_eq_nil_iff.1 hf c.name (List.mem_map_of_mem hc)
-             simpa using this)
+        refine ⟨t, ss, w, rfl, ht.1, ht.2, fun c hc => ?_⟩
+        have := List.filter_eq_nil_iff.1 hf c.name (List.mem_map_of_mem hc)
+        simpa using this
       · cases h
     · cases h
+  · cases h
 
 /-- 題名: 処理が行だけを変えると契約が述べるテーブルでは、列、NOT NULL、長さ、桁数、既定の値、丸め方、分割、クラスタ化、期限について文の前に分かっていたことが、そのまま後の文に渡る
 

@@ -412,7 +412,8 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `procedures` — ここまでのすべてのジョブで、スクリプトが作った手続きの名前
 * `answered` — ここまでのすべてのジョブで、契約の述べる効果で置き換えた処理の、契約を引いたときの名前
 * `keys` — テーブルの主キーと外部キーについて分かっていること。新しいものが先（`KeyFact`）
-* `given` — 契約の述べる処理が書くテーブルのうち、その代わりの CREATE をまだ読んでいないもの。処理がテーブルを作り直すとは限らないので、前からのキーが残っていてもよい
+* `given` — 契約の述べる処理が書くテーブルのうち、その代わりの文をまだ読んでいないもの。処理がテーブルを作り直すとは限らないので、前からのキーが残っていてもよい
+* `wrote` — 同じ処理が書くテーブルのうち、代わりの文をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の文の後に確かめる（`Scope.keyChecks`）
 * `seen`、`owed`、`known` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキー（`Surroundings`）
 * `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの、文に書かれた名前と、その文（`Scope.visitsOf`） -/
 structure Scope where
@@ -440,6 +441,7 @@ structure Scope where
   templates : List ScopeTemplate := []
   keys : List (String × KeyFact) := []
   given : List String := []
+  wrote : List String := []
   seen : List (String × List (String × Option Ty)) := []
   owed : List (List String × KeyFact) := []
   known : List (String × TableKey) := []
@@ -3160,7 +3162,8 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .create c => (s.createOf c).map fun x => (x.1, { x.2 with
       notes := x.2.notes ++ expiryNotes c ++ rangeNotes c ++ describedNotes place c ++ declaredNotes (s.madeKeys c) c ++ x.1.flatMap s.unlikeNotes
       keys := s.madeKeys c
-      given := s.given.filter (· != pathName c.1.1.2.1) })
+      given := s.given.filter (· != pathName c.1.1.2.1)
+      wrote := if s.given.contains (pathName c.1.1.2.1) then pathName c.1.1.2.1 :: s.wrote else [] })
   | .function f => s.functionOf f
   | .drop object quiet path _ =>
     let name := pathName path
@@ -3416,7 +3419,15 @@ def Scope.tableOf (s : Scope) (n : String) (t : Ty) : String :=
   | some v => v.table
   | none => s.varTable (if same.isEmpty then n else n ++ "~" ++ toString same.length)
 
-/-- 意味: 変数に値を入れる文。宣言なら、変数を加える。すでにある変数では、値の型を変数の型にする。暗黙の変換が無い型は断る。 -/
+/-- 意味: `vars` を宣言した後の変数。同じ名前と同じテーブルを持つ前の変数は、除く。 -/
+def Scope.declaring (s : Scope) (vars : List ScopeVar) : List ScopeVar :=
+  vars ++ s.vars.filter fun v => !vars.any fun w => w.table == v.table && variableKey w.name == variableKey v.name
+
+/-- 意味: 2 つの変数が、同じテーブルを持つか。 -/
+def sharesTable (vars : List ScopeVar) : Bool := !decide (vars.map fun v => v.table).Nodup
+
+/-- 意味: 変数に値を入れる文。宣言なら、変数を加える。すでにある変数では、値の型を変数の型にする。暗黙の変換が無い型は断る。
+2 つの変数が同じテーブルを持つことになる宣言と、1 つの変数に 2 度値を入れる文も断る。 -/
 def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) : V (List Original × Scope) := do
   if q.output.length ≠ names.length then notCovered "SET" (toString names.length ++ " variables from " ++ toString q.output.length ++ " values") "one value for each"
   let types ← (if declared then .ok (q.output.map (·.2.type)) else mapV (fun (x : String × String × Col) => match s.var? x.1 with
@@ -3429,10 +3440,10 @@ def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) :
   | none =>
   if types.any arrayInside then notCovered "a variable" "a FLOAT64, or an array inside a STRUCT" "other types, such as NUMERIC; the sign of a zero, or a NULL array there, would be lost"
   let vars := (names.zip types).map fun (n, t) => (⟨n, t, s.tableOf n t⟩ : ScopeVar)
-  if vars.any fun v => s.vars.any fun w => decide (w.table = v.table) && variableKey w.name != variableKey v.name then
-    notCovered "DECLARE" "a variable with the name that Flowtract gives to another one, which is declared twice with different types" "another name for the variable" else
+  if sharesTable vars || (declared && sharesTable (s.declaring vars)) then
+    notCovered (if declared then "DECLARE" else "SET") "two variables with one name, or a variable with the name that Flowtract gives to another one, which is declared twice with different types" "another name for the variable" else
   let set := Original.set (assignOf (vars.map (·.table)) names types q)
-  .ok ([set], if declared then { s with vars := vars ++ s.vars.filter fun v => !vars.any fun w => w.table == v.table } else s)
+  .ok ([set], if declared then { s with vars := s.declaring vars } else s)
 
 /-- 意味: 問い合わせの答えだけを受け入れる。 -/
 def RawStmt.asQuery : RawStmt → V Stmt
@@ -3835,22 +3846,28 @@ def Scope.firstChecks (s : Scope) (changed : List String) : List Command :=
 
 意味: 文の後に主キーが在ると分かっているテーブルのうち、文がその行を加えるか変えたもの（`Command.brings`）と、文が主キーを加えたものについて、行が主キーを守ることを確かめる ASSERT。
 外部キーについても同じで、指すテーブルを文が作るか変えたとき（行を消したときも）にも確かめる。指すテーブルが見えなければ、確かめない（`Translate.keyPremises` が前提として挙げる）。最初の文の前から在るかもしれないキー（`Scope.known`）も、文が宣言したものと同じに扱う。
-`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。 -/
+`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを書くなら、その代わりの文の最後のものの後に、まとめて確かめる。 -/
 def Scope.keyChecks (s s' : Scope) (cs : List Command) : List Command :=
+  if s'.given.length < s.given.length && !s'.given.isEmpty then [] else
+  let wrote := if s.given.isEmpty then [] else s'.wrote
   s'.tables.flatMap fun t =>
-    let brought := (cs.filterMap (·.brings)).contains t.name
+    let brought := (wrote ++ cs.filterMap (·.brings)).contains t.name
     let before := keysOf [] true t.name [] [] s.keys
     let told := keysOf [] true t.name [] [] s'.keys
     (keysOf s'.known true t.name [] [] s'.keys).eraseDups.filterMap fun k =>
       let due := brought || (told.contains k && !before.contains k)
-      if due || k.refers.any ((cs.filterMap (·.alters)).contains ·.1) then s'.keyCheck t k else none
+      if due || k.refers.any ((wrote ++ cs.filterMap (·.alters)).contains ·.1) then s'.keyCheck t k else none
+
+/-- 意味: テーブル `t` に、名前が `ks` の列がすべて在ること。 -/
+def ScopeTable.hasColumns (t : ScopeTable) (ks : List String) : Bool := ks.all fun k => t.cols.any fun c => sameColumn c.1 k
 
 /-- A key that another entry of the project declares on a table that this script makes anew ends with the old table and is there again once that entry has run. The rows are those the script leaves, so
 they are asked at its end.
 
-意味: 最後の文の後に、ほかの要素が宣言するキー `late`（テーブルとの組）を、行が守ることを確かめる ASSERT。文のそれぞれの後に確かめたキーは除く。`s` は、最後の文の後に見えるもの。 -/
+意味: 最後の文の後に、ほかの要素が宣言するキー `late`（テーブルとの組）を、行が守ることを確かめる ASSERT。文のそれぞれの後に確かめたキーと、キーの列がテーブルに無いもの（宣言する文が失敗するので、キーは在りえない。`Translate.strayKeys` が挙げる）は除く。`s` は、最後の文の後に見えるもの。 -/
 def Scope.lastChecks (s : Scope) (late : List (String × TableKey)) : List Command :=
-  late.filterMap fun x => if (keysOf s.known true x.1 [] [] s.keys).contains x.2 then none else (s.table? x.1).bind (s.keyCheck · x.2)
+  late.filterMap fun x => if (keysOf s.known true x.1 [] [] s.keys).contains x.2 then none else
+    ((s.table? x.1).filter (·.hasColumns x.2.columns)).bind (s.keyCheck · x.2)
 
 /-- **Outside processing that changes only rows.** The rows that the contract gives take the place of the present ones by an INSERT, so everything that holds for a value written to the table (NOT NULL, a length, a
 precision, how it is rounded) holds here, and nothing else of the table changes (`refilled_keeps`). The two commands belong to one statement: no key is asked between them.
@@ -3865,26 +3882,10 @@ def Scope.refilled (s : Scope) (columns : List String) (r : RawStmt) (cs : V (Li
     else cs.bind fun x => match x.1 with
       | [.dml t (.insert ss)] =>
         match (t.cols.map (·.name)).filter fun c => !columns.any (sameColumn c) with
-        | [] => if ss.all fun y => y.1.only (· != t.name) then .ok ([.dml t .truncate, .dml t (.insert ss)], x.2) else refuse (.inconsistent "script" "new rows that are read from the table they go into")
+        | [] => if ss.all fun y => y.1.only (· != t.name) then .ok ([.dml t .truncate, .dml t (.insert ss)], { x.2 with given := x.2.given.filter (· != t.name), wrote := t.name :: x.2.wrote }) else refuse (.inconsistent "script" "new rows that are read from the table they go into")
         | missing => notCovered "outside processing" ("a contract for the rows of " ++ t.name ++ " whose result has no column " ++ ", ".intercalate missing) "a result with every column of the table, under its name"
       | _ => refuse (.inconsistent "script" "a statement for the rows of a contract")
   | _ => refuse (.inconsistent "script" "a statement for the rows of a contract")
-
-/-- What is seen after the rows were exchanged is what is seen after the INSERT. -/
-theorem refilled_from {s : Scope} {columns : List String} {r : RawStmt} {cs : V (List Command × Scope)} {x : List Command × Scope} (h : s.refilled columns r cs = .ok x) :
-    ∃ y, cs = .ok y ∧ x.2 = y.2 ∧ ∃ t mode cols src out rows access, r = .insert t mode cols src out rows access := by
-  unfold Scope.refilled at h
-  split at h
-  · split at h
-    · cases h
-    · obtain ⟨y, h1, h⟩ := bind_ok.1 h
-      refine ⟨y, h1, ?_, _, _, _, _, _, _, _, rfl⟩
-      split at h
-      · split at h
-        · split at h <;> cases h; rfl
-        · cases h
-      · cases h
-  · cases h
 
 /-- 意味: スクリプトの文 1 つを、答えの読み方 `read` で読んだときの、文の並びと、次の文の前に見えるもの。`read` は、文と、ソースに結合する変数の
 テーブルを返す。文に付く条件（`Script.Item.gate`）は、まだ付いていない（`Script.Item.behind`）。 -/
@@ -3897,7 +3898,7 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
       s.setOf true names ⟨cols.map fun c => (c.name, c), .project ⟨cols, false, []⟩ (cols.map fun c => (c, nullOf c.type)) (.singleRow ⟨[], false, []⟩), false⟩
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
-  | .noted note made answered gives => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made, answered := s.answered ++ answered, given := s.given ++ gives })
+  | .noted note made answered gives => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made, answered := s.answered ++ answered, given := s.given ++ gives, wrote := [] })
   | .listed k n => do .ok ([], ← s.await k n (← (← read m).1.asQuery))
   | .transaction begins undone => do
     let os : List Original ← match begins, undone, s.undoing with
@@ -4285,6 +4286,40 @@ theorem refuse_passed {c : Prop} [Decidable c] {α β : Type} {r : ReadRefusal} 
   split at h
   · cases h
   · exact ⟨‹_›, h⟩
+
+/-- After the rows were exchanged, what is seen is what was seen before: only the notes grow, and the table is one of those that the processing has written. -/
+theorem refilled_from {s : Scope} {columns : List String} {r : RawStmt} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope}
+    (h : s.refilled columns r (r.commands s place joined) = .ok x) :
+    ∃ notes given wrote, s.notes ⊆ notes ∧ x.2 = { s with notes, given, wrote } := by
+  have relied (y : ScopeTable) (cols : List String) : ∃ notes, s.notes ⊆ notes ∧ s.relies y cols = { s with notes } := by
+    unfold Scope.relies
+    split
+    · exact ⟨_, fun _ h => h, rfl⟩
+    · exact ⟨_, List.subset_append_left _ _, rfl⟩
+  unfold Scope.refilled at h
+  split at h
+  · split at h
+    · cases h
+    · obtain ⟨y, h1, h⟩ := bind_ok.1 h
+      have hy : ∃ notes, s.notes ⊆ notes ∧ y.2 = { s with notes } := by
+        unfold RawStmt.commands at h1
+        dsimp only at h1
+        obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+        obtain ⟨-, h1⟩ := refuse_passed h1
+        split at h1
+        · obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+          cases h1; exact relied ..
+        · obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+          cases h1; exact relied ..
+        · cases h1
+      obtain ⟨n, hn, e⟩ := hy
+      split at h
+      · split at h
+        · split at h <;> cases h
+          exact ⟨n, _, _, hn, by rw [e]⟩
+        · cases h
+      · cases h
+  · cases h
 
 /-- Everything that a statement which was read has passed.
 

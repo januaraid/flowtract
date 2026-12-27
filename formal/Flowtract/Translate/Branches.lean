@@ -238,6 +238,9 @@ to no statement without any result (`free`). A run along the branches can still 
 題名: 分岐のために書いた文が検査を通るスクリプトでは、そこから作ったノードがエラーを許さなければ、書かれたとおりの分岐をたどって成功した後の対象のテーブルを、ノードも許し、分岐をたどって失敗することは、
 元の文でだけ起きる失敗を除いて、無い
 
+`cs` は読んだ文である。製品がノードを作る並び（`Script.commands`、`operationCommands`）は、期限で消える行、ほかの者も書くテーブルの写し、最初と最後のキーの確認を書き加えたもので、それらが無ければ `cs` と同じである
+（`commands_same`、`operationCommands_same`）。書き加えた並びとつなぐ定理は無い。
+
 変数:
 * `t` — スクリプトの読み取りに渡すもの
 * `s` — 最初の文の前に見えるもの
@@ -266,7 +269,7 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
     (safe : ∀ e, ¬ GoogleSql.Tree.Nodes.Ev T M its ns (.error e))
     (free : ¬ GoogleSql.Tree.Script.Stuck (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] (GoogleSql.Tree.withMeaning M names cs))
     (own : ∀ M n r, GoogleSql.Core.isVariable n = true → ¬ GoogleSql.Tree.before T its start M n r)
-    (fits : ∀ x ∈ startTables s js, x.Ready (start.has.lookup ·) (GoogleSql.Tree.before T its start) []) :
+    (fits : (startTables s js).Hold (start.has.lookup ·) (GoogleSql.Tree.before T its start) []) :
     ∃ ps rs, ∃ ms : List Meaning, FromTexts t 0 texts ps js ∧ (ms.length = (stmtsOf js).length ∧ ∀ N ∈ ms, ∃ n ∈ names, N = M n) ∧ GoogleSql.Tree.JobsRead M0 ms ps js rs ∧
       ∀ W : World (GoogleSql.Tree.Reading Part) State, (GoogleSql.Tree.readings Part).Does (start.has.lookup ·) (GoogleSql.Tree.before T its start) W →
         (∀ st rows, GoogleSql.Tree.endsAll W rs [] (.on st) → st.lookup target = some (some rows) →
@@ -303,10 +306,13 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
 検査は、変換のたびに計算し、通らないスクリプトは断る。比べるのは、繰り返しを回数だけ並べて書き、手続きの呼び出しと EXECUTE IMMEDIATE を、それが実行する文に置き換えた後のスクリプトである。宣言されたキーを確かめるために
 Flowtract が加えた ASSERT（`keyMark`）も、その文の 1 つとして入る。送られる SQL には、その文は無い。
 
+`CREATE TABLE IF NOT EXISTS` の後では、テーブルは、前から在って行の型が合うか、前に無くて文が作ったかのどちらかなので、条件の下で行を変えてよい（`KnownTables`）。
+
 述べていないこと: 繰り返しを並べて書いたスクリプトが、書かれたスクリプトと同じことをすること（`Control.loops_ok`）。部分のために読んだ文の並びが、書かれた文のすることを表していること（トランザクションの取り消し、手続きの呼び出し、
-EXECUTE IMMEDIATE を書き直した文も、ここでは読んだ文である）。次の 2 つは、結論の側の仮定である（`JobsPermit`）。スクリプトの前に、加えた変数の名前のテーブルが無いこと：加えた名前がどれも変数の名前であることを、この定理が述べ、
+EXECUTE IMMEDIATE を書き直した文も、ここでは読んだ文である）。次の 3 つは、結論の側の仮定である（`JobsPermit`）。スクリプトの前に、加えた変数の名前のテーブルが無いこと：加えた名前がどれも変数の名前であることを、この定理が述べ、
 変換は、その名前のテーブルを断る（`readers?`）。スクリプトが条件の下で行を変えるテーブルの行が、列の型に合うこと：検証の命題は、入力のテーブルと実行前からあるテーブルについて、これを前提に置くが
-（`Verify.InputRow`、`Verify.statePremise`）、2 つをつなぐ定理は無い。
+（`Verify.InputRow`、`Verify.statePremise`）、2 つをつなぐ定理は無い。最初に `CREATE TABLE IF NOT EXISTS` で作る対象のテーブルが、
+無いとして読んだ場合に、無いこと：変換は、在る場合と無い場合に分けて読み、どちらか分からない `CREATE TABLE IF NOT EXISTS` を断る（`Command.step`）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装

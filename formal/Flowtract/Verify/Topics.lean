@@ -38,7 +38,6 @@ inductive Topic where
   | earlier
   | refreshedRows
   | collation
-  | intervals
   | inputSchema
   | existingSchema
   | contracts
@@ -67,7 +66,6 @@ def Topic.nameJa : Topic → String
   | .earlier => "過去の時点の内容"
   | .refreshedRows => "ビューが返す行の時点"
   | .collation => "既定の照合順序"
-  | .intervals => "INTERVAL の値の細かさ"
   | .inputSchema => "外部入力テーブルのスキーマ"
   | .existingSchema => "既にあるテーブルのスキーマ"
   | .contracts => "外部の処理の契約"
@@ -95,7 +93,6 @@ def Topic.nameEn : Topic → String
   | .earlier => "Contents at an earlier point in time"
   | .refreshedRows => "Contents behind the rows of the view"
   | .collation => "Default collation"
-  | .intervals => "INTERVAL values"
   | .inputSchema => "Input tables"
   | .existingSchema => "Existing tables"
   | .contracts => "Contracts"
@@ -108,7 +105,7 @@ def Topic.nameEn : Topic → String
 意味: 事実の一覧。決まった順に並ぶ。最後の「その他」は、知らない文のどれをも代表する。 -/
 def Topic.all : List Topic :=
   [.artifacts, .interference, .update, .macros, .retry, .compileState, .refreshFlag, .version, .execution, .expiration, .timeZone, .statements,
-    .inputs, .visible, .viewReading, .earlier, .refreshedRows, .collation, .intervals, .inputSchema, .existingSchema, .contracts, .capacity, .moment,
+    .inputs, .visible, .viewReading, .earlier, .refreshedRows, .collation, .inputSchema, .existingSchema, .contracts, .capacity, .moment,
     .other ""]
 
 theorem Topic.nameEn_listed (t : Topic) : t.nameEn ∈ Topic.all.map Topic.nameEn := by
@@ -188,8 +185,7 @@ def readingTopics : List (String × Topic) :=
     (GoogleSql.Tree.datetimePremise, .timeZone),
     (Translate.zoneReadingPremise, .timeZone),
     (Adapter.undeclaredExpirationPremise, .expiration),
-    (Translate.defaultCollationPremise, .collation),
-    (Translate.intervalPremise, .intervals) ]
+    (Translate.defaultCollationPremise, .collation) ]
 
 /-- 意味: 前提 1 件が述べる事実。報告の前提は種類の語で（文が成功するという前提は、行も列も変えない文についてなら、実行の成功の一部とする）、読み取りの前提と、ビューを読む時点の前提と、過去の時点の内容の前提は、文の完全一致で決める。どちらでもなければ、その文のままの項目にする。 -/
 def topicOf (e : Entry) : Topic :=

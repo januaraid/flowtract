@@ -180,22 +180,6 @@ theorem avgFloat_ok : avgFloat.Ok where
     exact errUnless_nil.2 (Bool.and_eq_true_iff.2 ⟨allSmall_perm hp h.1, intsFit_perm hp h.2⟩)
   sample _ _ _ _ := sumSample_fits _
 
-/-- How the parts of an INTERVAL are divided and rounded is not documented.
-
-意味: INTERVAL の AVG。NULL になる場合のほかは、何も分かっていない。 -/
-def avgInterval : OpenAgg where
-  text := "AVG"
-  sig ts := if ts = [.interval] then some .interval else none
-  ret := .interval
-  null := noValue
-  fails rows := errUnless (decide (TotalFits .interval rows)) .overflow
-
-theorem avgInterval_ok : avgInterval.Ok where
-  ret h := sig_ret h
-  fails _ _ hx := errUnless_kind (.inl rfl) hx
-  perm hp h := errUnless_nil.2 (decide_eq_true ((of_decide_eq_true (errUnless_nil.1 h)).perm hp))
-  sample _ _ _ _ := ⟨SqlType.someValue_hasType .interval, rfl⟩
-
 /-! ## Statistical functions -/
 
 /-- 意味: 統計の集約関数。`pop` は母集団についての値、`samp` は標本からの推定値。 -/

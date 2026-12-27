@@ -812,8 +812,11 @@ formal model. What it rests on and does not establish:
   which `written_permits` speaks, and refuses the script otherwise (`Translate.followed`). So the list permits what the script permits along its branches, each statement and
   condition of the script being what was read for it (`Translate.step_branches`, `GoogleSql.Tree.jobsRead_unique`), and the nodes made of the script permit every table that such a run leaves,
   provided that they permit no error (the proof of normal execution shows it), that the script reaches no statement without any result, and that the rows of a table that is changed fit its columns (`Translate.Jobs.branches`; the premises on the
-  input tables and on the tables that are there before the run say this of their rows, `Verify.InputRow`, `Verify.statePremise`, and no theorem joins the two; that no table has the name of a variable
-  is checked, `Translate.readers?`). A run along the branches can still fail then with an error that only a statement as it is
+  input tables and on the tables that are there before the run say this of their rows, `Verify.InputRow`, `Verify.statePremise`, and no theorem joins the two; that a table which the script makes with
+  CREATE TABLE IF NOT EXISTS is missing in the case that is read as the one without it is assumed there too, `Translate.startTables`; that no table has the name of a variable
+  is checked, `Translate.readers?`). This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). No theorem joins it
+  with what is added where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
+  declare, or foreign keys, are checked before the first or behind the last statement. A run along the branches can still fail then with an error that only a statement as it is
   written permits (`GoogleSql.Tree.Original.Idle`).
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
   (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Trusted of these two: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
@@ -933,13 +936,14 @@ formal model. What it rests on and does not establish:
   and does not read declared constraints, so on data that violate a declared constraint
   the real result may lie outside what the model permits. For a key that a statement of the
   verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY or FOREIGN KEY, an enforced dbt contract), that the rows the run writes satisfy it is
-  asked in normal execution: the conversion puts a check after the statements that add or change rows, or change the table a foreign key refers to, and before the first statement where another node has changed that table, and after the last one where another entry declares the key (`Tree.Scope.keyChecks`, `Tree.Scope.firstChecks`, `Tree.Scope.lastChecks`). That
+  asked in normal execution: the conversion puts a check after the statements that add or change rows, or change the table a foreign key refers to, and before the first statement where another node has changed that table, and after the last one where another entry declares the key; the tables that one contract writes are checked after the last of them (`Tree.Scope.keyChecks`, `Tree.Scope.firstChecks`, `Tree.Scope.lastChecks`). That
   a check stands wherever a key can be broken is trusted, not proved (see the list of the checks of the conversion). No circle: a run is one of the model
   up to the first write that breaks a key, because until then every declared key was checked, or its rows are listed for confirmation, and an optimizer that relies on them changes nothing; that write itself is computed
   from tables whose keys hold, so what the check says of its rows is so. That the optimizer relies on nothing but the declared keys is trusted.
   A key that some entry of the project declares on a table is taken as possibly there when a script begins (`Adapter.RawNode.known`, found in the texts of the statements and in the contracts; where a
   statement leaves a key that was not found there, its rows are listed). Listed for confirmation (`Translate.keyPremises`): that the rows a table has before the run were left by runs of these statements; the rows of a foreign key to a table that is no declared dependency of the node; the keys that a table made
-  with LIKE, COPY or CLONE takes over from a table whose keys are not known; the keys that an entry outside the closure declares on a table of the closure, and the entries there that declare one in a form that is not read (`Translate.strayKeys`). An entry whose statements the artifacts do not show can declare
+  with LIKE, COPY or CLONE takes over from a table whose keys are not known; the keys that an entry outside the closure declares on a table of the closure, and the entries there that declare one in a form that is not read, with the statement (`Translate.strayKeys`, `Translate.unreadKeys`); where a foreign key refers to a table
+  that no node of the pipeline makes, that the values of the earlier rows still occur there when the run begins. An entry whose statements the artifacts do not show can declare
   a key of which nothing is told. A foreign key is taken to end when the table it refers to is replaced or dropped, or loses its primary key: BigQuery was seen to
   do so (a finite observation), its documentation does not say it, and it is listed where it matters (`GoogleSql.endedText`). Which types and how many columns a key
   may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. Nothing is concluded from a declared
@@ -1006,13 +1010,13 @@ formal model. What it rests on and does not establish:
   only may read it too, under the outside premise that the contract holds for contents that all it reads had together at one moment while the processing ran (`Translate.externalTexts`, `GoogleSql.Tree.effectNote`). What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its
   arguments alone are its own and not those of the run (`GoogleSql.Core.RunWorld.own_free`); the promise of a contract about a whole run (`Scope.run`) does not reach this reading (`GoogleSql.Core.RunWorld.reading_free`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes.
-* **INTERVAL values finer than a microsecond.** BigQuery keeps nine digits after the point of a second, also in a stored table (observed), where the documentation names six; the model holds
-  whole microseconds (`GoogleSql.Core.Datum.interval`). A constant with a finer value is refused. That none comes in from an input table, from a table as it was before the run, from
-  external processing or from a text converted to INTERVAL, also in a field of a STRUCT, is an outside premise, listed when one can (`Translate.intervalPremise`, `Translate.step_intervals`).
-  Proved from the types of all functions: a function that gives an INTERVAL and is given none is such a conversion, one of the functions and operators of INTERVAL, or ERROR
-  (`GoogleSql.Core.Fn.interval_from`; aggregate and window functions: `AggFn.interval_from`, `WinFn.interval_from`). Assumed: that these are the only ways into a run at all (the
-  proof is about types and about functions, not about how BigQuery makes values), and that the functions, operators and aggregates of INTERVAL compute whole microseconds from whole
-  microseconds (observed for the division and for AVG, which cut finer digits off; each a few times).
+* **INTERVAL values finer than a microsecond.** The reference of BigQuery names six digits after the point of a second, of the written form and of SECOND in the construction only. It says
+  nothing about more digits, a stored value, a division or a mean. The model holds nanoseconds (`GoogleSql.Core.Datum.interval`). Known from finite observation, and the published source of
+  GoogleSQL agrees: a constant and a text have up to nine digits, ten are refused; such a value is stored, compared, grouped, negated, added, summed and multiplied exactly; `/` and AVG cut the result to
+  whole microseconds toward zero (`GoogleSql.Core.dividedInterval`); EXTRACT cuts toward zero; a finer width of a bucket or step of GENERATE_RANGE_ARRAY fails.
+  Known from observation ONLY: DATE, DATETIME or TIMESTAMP plus or minus a finer INTERVAL fails (`GoogleSql.Core.IntervalFn.addInterval`). The published source does otherwise, it cuts the
+  INTERVAL to microseconds. A proof has to exclude this case, so it is safe where BigQuery cut instead; a counterexample that rests on this failure is not backed by a specification.
+  The analyzer runs without the option that refuses more than six digits (`GoogleSql.Analyzer`, pinned settings). Every translation and every report says this.
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
   Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
   and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`).

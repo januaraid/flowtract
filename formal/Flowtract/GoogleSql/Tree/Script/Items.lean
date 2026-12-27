@@ -1652,18 +1652,18 @@ def Served.call (s : Served) (what : String) (args : List String) : V String := 
         .ok (tables ++ row)
     .ok ((← quotedName s.fn) ++ "(" ++ ", ".intercalate parts ++ ")")
 
-/-- 意味: 契約 `s` の述べるテーブル `name`（引用符を付けたもの）の新しい行を、関数の呼び出し `q` から書く文。作り直すと述べていれば、作り直す文 1 つ。行だけを変えると述べていれば、行を入れ替える文 1 つ
+/-- 意味: 契約 `s` の述べるテーブル `name`（引用符を付けたもの）の新しい行を、関数の呼び出し `q` から書く文と、処理のどのテーブルに書くよりも前に置く文。作り直すと述べていれば、作り直す文 1 つ。行だけを変えると述べていれば、行を入れ替える文 1 つ
 （`ItemKind.refill`）で、テーブルのほかの性質は変わらない。関数がそのテーブル自身を読むときは、入れ替える前に、結果を一時テーブル `temp` に入れておく。 -/
-def Served.pieces (s : Served) (what name q temp : String) (own : Bool) (hides : List String) : V (List Piece) :=
-  if s.effect.gives.makes then .ok [⟨.statement true, "CREATE OR REPLACE TABLE " ++ name ++ " AS SELECT * FROM " ++ q, hides⟩]
+def Served.pieces (s : Served) (what name q temp : String) (own : Bool) (hides : List String) : V (List Piece × Piece) :=
+  if s.effect.gives.makes then .ok ([], ⟨.statement true, "CREATE OR REPLACE TABLE " ++ name ++ " AS SELECT * FROM " ++ q, hides⟩)
   else if s.outputs.isEmpty then refuse (.value "script" what ("the contract of " ++ s.fn) "a contract of the form table or tables whose result has the columns of the table")
   else (mapV quotedName s.outputs).map fun cs =>
     let into (source : String) : Piece := ⟨.refill s.outputs, "INSERT INTO " ++ name ++ " (" ++ ", ".intercalate cs ++ ") SELECT * FROM " ++ source, hides⟩
-    if own then [⟨.statement true, "CREATE OR REPLACE TEMP TABLE " ++ temp ++ " AS SELECT * FROM " ++ q, hides⟩, into temp] else [into q]
+    if own then ([⟨.statement true, "CREATE OR REPLACE TEMP TABLE " ++ temp ++ " AS SELECT * FROM " ++ q, hides⟩], into temp) else ([], into q)
 
-/-- 意味: テーブルに書く効果の文。`base` は、一時テーブルの名前の初めの部分。順に実行する。前の効果が書いたテーブルを読む効果は断る。どの効果も、処理の前の内容から決まるためである。 -/
-def writtenPieces (what base : String) (args hides : List String) : (written : List String) → List (String × Served) → V (List Piece)
-  | _, [] => .ok []
+/-- 意味: テーブルに書く効果の文と、そのどれよりも前に置く、結果を取っておく文。`base` は、一時テーブルの名前の初めの部分。順に実行する。前の効果が書いたテーブルを読む効果は断る。どの効果も、処理の前の内容から決まるためである。 -/
+def writtenPieces (what base : String) (args hides : List String) : (written : List String) → List (String × Served) → V (List Piece × List Piece)
+  | _, [] => .ok ([], [])
   | written, (t, s) :: rest => do
     if written.contains t then refuse (.value "script" what ("two contracts for the content of " ++ t) "one contract for each table")
     if s.effect.reads.any written.contains then
@@ -1672,14 +1672,11 @@ def writtenPieces (what base : String) (args hides : List String) : (written : L
     let name ← quotedName t
     let ps ← s.pieces what name q ("`" ++ base ++ toString written.length ++ "`") (s.effect.reads.contains t) hides
     let r ← writtenPieces what base args hides (t :: written) rest
-    .ok (ps ++ r)
+    .ok (ps.1 ++ r.1, ps.2 :: r.2)
 
 /-- 意味: 書かれるテーブルのうち、作るか作り直すと述べられたもの（`made` が偽なら、行だけを変えると述べられたもの）に、契約の関数の名前を付けたもの。 -/
 def namedWrites (made : Bool) (tables : List (String × Served)) : List String :=
   (tables.filter fun x => x.2.effect.gives.makes == made).map fun x => x.1 ++ " (" ++ x.2.fn ++ ")"
-
-/-- 意味: 書かれるテーブルのうち、作るか作り直すと述べられたもの。 -/
-def madeAmong (tables : List (String × Served)) : List String := (tables.filter (·.2.effect.gives.makes)).map (·.1)
 
 /-- 意味: 本体の分からない処理を受け付けるために要ること。 -/
 def effectsRule : String :=
@@ -1714,7 +1711,7 @@ def effectPieces (served : List Served) (st : Cutting) (what statement : String)
     let quiet ← mapV (fun s => (s.call what names).map fun q => (⟨.statement false, "ASSERT EXISTS (SELECT * FROM " ++ q ++ ") IS NOT NULL", hides⟩ : Piece))
       (mine.filter (·.effect.gives == .nothing))
     let writes ← writtenPieces what ("flowtract_into_" ++ toString start ++ "_") names hides [] tables
-    .ok (idle, h.1 ++ quiet ++ sets ++ [⟨.noted (effectNote statement (namedWrites false tables) (namedWrites true tables) (results.map fun r => r.1 ++ " (" ++ r.2.fn ++ ")")) [] [statement] (madeAmong tables), "SELECT 1", []⟩] ++ writes,
+    .ok (idle, h.1 ++ quiet ++ sets ++ [⟨.noted (effectNote statement (namedWrites false tables) (namedWrites true tables) (results.map fun r => r.1 ++ " (" ++ r.2.fn ++ ")")) [] [statement] (tables.map (·.1)), "SELECT 1", []⟩] ++ (writes.1 ++ writes.2),
       { st.forget (results.map (·.1)) with known := h.2 })
 
 /-! ### CALL of a procedure of the script -/
@@ -2795,14 +2792,14 @@ def Declares (served : List Served) (own : List Script.Item) (what statement : S
     results.map (fun x => (some x.1, x.2)) = (declaredResults served statement).map (fun x => (variable? x.1, x.2)) ∧
     (∀ s ∈ declaredQuiet served statement, ∃ q, s.call what args = .ok q ∧ ∃ it ∈ own, it.kind = .statement false ∧ it.sql = "ASSERT EXISTS (SELECT * FROM " ++ q ++ ") IS NOT NULL") ∧
     (∀ x ∈ declaredWrites served statement, ∃ name q, quotedName x.1 = .ok name ∧ x.2.call what args = .ok q ∧
-      ∃ temp ps, x.2.pieces what name q temp (x.2.effect.reads.contains x.1) hides = .ok ps ∧ ∀ p ∈ ps, ∃ it ∈ own, it.kind = p.kind ∧ it.sql = p.sql) ∧
+      ∃ temp ps, x.2.pieces what name q temp (x.2.effect.reads.contains x.1) hides = .ok ps ∧ ∀ p ∈ ps.1 ++ [ps.2], ∃ it ∈ own, it.kind = p.kind ∧ it.sql = p.sql) ∧
     (∀ x ∈ results, ∃ q, x.2.call what args = .ok q ∧ ∃ it ∈ own, it.kind = .set x.1 ∧ it.sql = "SELECT (SELECT * FROM " ++ q ++ ")") ∧
     ∃ it ∈ own, it.kind = .noted (effectNote statement (namedWrites false (declaredWrites served statement)) (namedWrites true (declaredWrites served statement))
-      (results.map fun x => x.1 ++ " (" ++ x.2.fn ++ ")")) [] [statement] (madeAmong (declaredWrites served statement))
+      (results.map fun x => x.1 ++ " (" ++ x.2.fn ++ ")")) [] [statement] ((declaredWrites served statement).map (·.1))
 
-theorem writtenPieces_all {what base : String} {args hides : List String} : ∀ {ts : List (String × Served)} {written : List String} {ps : List Piece},
+theorem writtenPieces_all {what base : String} {args hides : List String} : ∀ {ts : List (String × Served)} {written : List String} {ps : List Piece × List Piece},
     writtenPieces what base args hides written ts = .ok ps → ∀ x ∈ ts, ∃ name q, quotedName x.1 = .ok name ∧ x.2.call what args = .ok q ∧
-      ∃ temp qs, x.2.pieces what name q temp (x.2.effect.reads.contains x.1) hides = .ok qs ∧ qs ⊆ ps
+      ∃ temp qs, x.2.pieces what name q temp (x.2.effect.reads.contains x.1) hides = .ok qs ∧ qs.1 ++ [qs.2] ⊆ ps.1 ++ ps.2
   | [], _, _, _ => fun _ hx => nomatch hx
   | (t, s) :: rest, written, ps, h => by
     simp only [writtenPieces] at h
@@ -2817,9 +2814,11 @@ theorem writtenPieces_all {what base : String} {args hides : List String} : ∀ 
     cases h
     intro x hx
     rcases List.mem_cons.1 hx with rfl | hx
-    · exact ⟨name, q, h2, h1, _, qs, h4, List.subset_append_left _ _⟩
+    · exact ⟨name, q, h2, h1, _, qs, h4, fun p hp => (List.mem_append.1 hp).elim (fun hp => List.mem_append_left _ (List.mem_append_left _ hp))
+        fun hp => List.mem_append_right _ (List.mem_cons.2 (.inl (List.mem_singleton.1 hp)))⟩
     · obtain ⟨n, q, a, b, temp, zs, c, hz⟩ := writtenPieces_all h3 x hx
-      exact ⟨n, q, a, b, temp, zs, c, fun _ hp => List.mem_append_right _ (hz hp)⟩
+      exact ⟨n, q, a, b, temp, zs, c, fun p hp => (List.mem_append.1 (hz hp)).elim (fun hp => List.mem_append_left _ (List.mem_append_right _ hp))
+        fun hp => List.mem_append_right _ (List.mem_cons_of_mem _ hp)⟩
 
 theorem mapV_same {α β γ : Type} {f : α → V β} {g : β → γ} {k : α → γ} (hf : ∀ a b, f a = .ok b → g b = k a) :
     ∀ {l : List α} {m : List β}, mapV f l = .ok m → m.map g = l.map k

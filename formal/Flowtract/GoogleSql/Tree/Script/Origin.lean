@@ -238,8 +238,8 @@ theorem item_forms {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
     · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => forms_bind fun _ _ => setOf_forms
     · exact forms_bind fun _ _ => forms_bind fun _ _ => forms_ite setOf_forms forms_notCovered
     · refine forms_bind fun _ _ => forms_bind fun b hb => ?_
-      obtain ⟨y, h2, e, _, _, _, _, _, _, _, hi⟩ := refilled_from hb
-      exact forms_ok fun z hz => (commands_forms h2 z (e ▸ hz)).elim (·.1) fun ⟨c, ec, _⟩ => by rw [hi] at ec; cases ec
+      obtain ⟨_, _, _, -, e⟩ := refilled_from hb
+      exact forms_ok fun z hz => by rw [e] at hz; exact hz
 
 theorem passOver_assumed {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} {r : List Command × Scope}
     (h : s.passOver what name notes kind quiet = .ok r) : r.2.assumed = s.assumed := by

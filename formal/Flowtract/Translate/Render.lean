@@ -131,7 +131,7 @@ def datumSyn : Datum → Syn
   | .bytes bs => .node "bytes" [("bs", .list (bs.map fun b => .int b.toNat))]
   | .time t => .node "time" [("us", .int t)]
   | .datetime t => .node "datetime" [("us", .int t)]
-  | .interval m d u => .node "interval" [("months", .int m), ("days", .int d), ("us", .int u)]
+  | .interval m d u => .node "interval" [("months", .int m), ("days", .int d), ("ns", .int u)]
   | .geography s => .node "geography" [("text", .str s)]
   | .range a b => .node "range" [("start", optSyn .int a), ("stop", optSyn .int b)]
   | .arr xs => .node "arr" [("elements", .list (valueSyns xs))]
@@ -198,7 +198,7 @@ def modsSyn (m : AggMods) : Syn :=
 
 def aggLibSyn : AggLib → Syn
   | .countIf => .node "countIf" [] | .concat => .node "concat" [] | .openSum => .node "openSum" [] | .openAvg => .node "openAvg" []
-  | .openAvgInterval => .node "openAvgInterval" [] | .approxCount => .node "approxCount" []
+  | .approxCount => .node "approxCount" []
   | .exactSum t => .node "exactSum" [("type", typeSyn t)]
   | .exactAvg t => .node "exactAvg" [("type", typeSyn t)]
   | .bits o => .node "bits" [("operation", .node (match o with | .and => "and" | .or => "or" | .xor => "xor") [])]

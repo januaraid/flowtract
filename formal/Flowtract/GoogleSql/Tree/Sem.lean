@@ -80,8 +80,8 @@ def packedSeconds (n : Nat) : Option Nat :=
   let s := n % 64
   if h < 24 ∧ m < 60 ∧ s < 60 then some (h * 3600 + m * 60 + s) else none
 
-/-- Whole microseconds only. A TIME, a DATETIME and a TIMESTAMP of BigQuery have no smaller unit; an INTERVAL has, and a constant with one gives
-`none` here, so that it is refused. -/
+/-- Whole microseconds only. A TIME, a DATETIME and a TIMESTAMP of the model have no smaller unit: a constant with one gives `none` here, so that it is
+refused. An INTERVAL has one, and is not read by this. -/
 def microsOfNanos (n : Int) : Option Int :=
   if 0 ≤ n ∧ n < 1000000000 ∧ n % 1000 = 0 then some (n / 1000) else none
 
@@ -97,7 +97,7 @@ def intField (fs : List (String × List Proto.Val)) (f : String) : Option Int :=
 * TIME — 時、分、秒を 5、6、6 ビットに、その下の 30 ビットにナノ秒を詰めた数。
 * DATETIME — 年、月、日の下に、時、分、秒を同じように詰めた数と、ナノ秒。
 * TIMESTAMP — 1970-01-01 00:00:00 UTC からの秒と、ナノ秒。
-* INTERVAL — マイクロ秒（8 バイト）、日（4 バイト）、月（4 バイト。最上位のビットが符号）。
+* INTERVAL — マイクロ秒（8 バイト）、日（4 バイト）、最後の 4 バイトに、下の 10 ビットのナノ秒（0 から 999。マイクロ秒に足す）と、月（最上位のビットが符号）。
 * GEOGRAPHY — 中身の決まりを定めないので、値にしない。 -/
 def Encoded.datum? (e : Encoded) : Option Core.Datum := match e.field, e.value with
   | "bytes_value", .bytes b => some (.bytes b.toList)
@@ -127,10 +127,10 @@ def Encoded.datum? (e : Encoded) : Option Core.Datum := match e.field, e.value w
     let bs := b.toList
     if bs.length ≠ 16 then none else
       let mn := littleEndian (bs.drop 12)
-      if mn % 8192 ≠ 0 then none else
+      if 1000 ≤ mn % 8192 then none else
         let months : Int := mn / 8192 % 262144
         some (.interval (if mn / 2147483648 = 1 then -months else months) (signedLittleEndian ((bs.drop 8).take 4))
-          (signedLittleEndian (bs.take 8)))
+          (signedLittleEndian (bs.take 8) * 1000 + (mn % 8192 : Nat)))
   | _, _ => none
 
 /-- One end of a range; none inside for an end that is not there. -/
