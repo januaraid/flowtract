@@ -40,7 +40,7 @@ def Value.key : Value → Nat × Int × String
   | some (.bytes bs) => (10, 0, bytesKey bs)
   | some (.time t) => (11, t, "")
   | some (.datetime t) => (12, t, "")
-  | some (.interval m d u) => (13, intervalMicros m d u, "")
+  | some (.interval m d u) => (13, intervalNanos m d u, "")
   | some (.range a b) => (14, rangeKey a b, "")
   | some (.arr _) | some (.struct _) | some (.json _) | some (.geography _) => (7, 0, "")
 

@@ -51,18 +51,18 @@ def TimePart.ofInterval : TimePart → Bool
   | .year | .month | .day => true
   | p => p.isTime
 
-/-- The parts of an INTERVAL. The months are years and months, the microseconds hours and what is shorter; each part has the sign of its number.
+/-- The parts of an INTERVAL. The months are years and months, the nanoseconds hours and what is shorter; each part has the sign of its number.
 
-意味: INTERVAL（月、日、マイクロ秒）の、単位 `p` に当たる部分。 -/
+意味: INTERVAL（月、日、ナノ秒）の、単位 `p` に当たる部分。割り切れないところは、0 に近い方へ切り捨てる。 -/
 def intervalField (p : TimePart) (m d u : Int) : Int :=
   match p with
   | .year => m.tdiv 12
   | .month => m.tmod 12
-  | .hour => u.tdiv 3600000000
-  | .minute => (u.tmod 3600000000).tdiv 60000000
-  | .second => (u.tmod 60000000).tdiv 1000000
-  | .millisecond => (u.tmod 1000000).tdiv 1000
-  | .microsecond => u.tmod 1000000
+  | .hour => u.tdiv 3600000000000
+  | .minute => (u.tmod 3600000000000).tdiv 60000000000
+  | .second => (u.tmod 60000000000).tdiv 1000000000
+  | .millisecond => (u.tmod 1000000000).tdiv 1000000
+  | .microsecond => (u.tmod 1000000000).tdiv 1000
   | _ => d
 
 /-- 意味: 時、分、秒が、時刻であること。秒は 60 でもよい（うるう秒）。 -/
@@ -368,14 +368,21 @@ theorem cut_time (p : TimePart) {t : Int} (h : 0 ≤ t ∧ t < dayMicros) : 0 �
   omega
 
 theorem interval_bound (p : TimePart) {m d u : Int} (hm : -400000000000000000 ≤ m ∧ m ≤ 400000000000000000)
-    (hd : -400000000000000000 ≤ d ∧ d ≤ 400000000000000000) (hu : -400000000000000000 ≤ u ∧ u ≤ 400000000000000000) :
+    (hd : -400000000000000000 ≤ d ∧ d ≤ 400000000000000000) (hu : -400000000000000000000 ≤ u ∧ u ≤ 400000000000000000000) :
     InInt64 (intervalField p m d u) := by
-  have r (a k : Int) (h : -400000000000000000 ≤ a ∧ a ≤ 400000000000000000) :
-      -400000000000000000 ≤ a.tmod k ∧ a.tmod k ≤ 400000000000000000 := by have := natAbs_tmod_le a k; omega
-  cases p <;> simp only [intervalField] <;> first
-    | exact small hd
-    | exact small (tquot_bound hm) | exact small (r _ _ hm) | exact small (r _ _ hu) | exact small (tquot_bound hu)
-    | exact small (tquot_bound (r _ _ hu))
+  have r (a : Int) (k : Nat) (hk : 0 < k) (h : k ≤ 400000000000000000) : -400000000000000000 ≤ a.tmod k ∧ a.tmod k ≤ 400000000000000000 := by
+    have : (a.tmod k).natAbs < k := by rw [Int.natAbs_tmod, Int.natAbs_natCast]; exact Nat.mod_lt _ hk
+    omega
+  cases p
+  case hour =>
+    have h1 : (u.tdiv 3600000000000).natAbs = u.natAbs / 3600000000000 := by rw [Int.natAbs_tdiv]; rfl
+    simp only [intervalField, InInt64, int64Min, int64Max]; omega
+  case year => exact small (tquot_bound hm)
+  case month => exact small (r m 12 (by omega) (by omega))
+  case minute => exact small (tquot_bound (r u 3600000000000 (by omega) (by omega)))
+  case second => exact small (tquot_bound (r u 60000000000 (by omega) (by omega)))
+  case millisecond | microsecond => exact small (tquot_bound (r u 1000000000 (by omega) (by omega)))
+  all_goals exact small hd
 
 theorem trunc_range {p : TimePart} {t : Int} (hp : p.truncTotal = true) (h : InMicros t) : InMicros (truncMicros p t) := by
   unfold truncMicros

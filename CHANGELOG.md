@@ -52,6 +52,9 @@ nothing and prints no steps; the ones here hold all the same.
   `DEFAULT` values, columns with a precision and a scale (`NUMERIC(10, 2)`: values are rounded, and too large ones are an error).
   A statement in a branch that is not taken is not run: nothing of it is computed, and it cannot fail. The report of a counterexample says which
   branches its run took, by the number of the condition in the script.
+- **INTERVAL values** with up to nine digits after the point of a second, as BigQuery keeps them. Adding one that is finer than a microsecond to a DATE, DATETIME or
+  TIMESTAMP is an error a proof has to exclude; `/` and AVG cut to microseconds. The documentation of BigQuery does not say these things; every report names what rests on observation
+  (`docs/implementation-notes.md`, "INTERVAL").
 - **Tables that SQL around a query writes beside the table of the node**, such as a log. Declare their columns. Several nodes may write the same log with INSERT,
   UPDATE, DELETE and MERGE; a proof then has to hold for any rows somebody else may have written there. Refused (4) where another node reads such a table, or where one
   of several writers makes it anew.

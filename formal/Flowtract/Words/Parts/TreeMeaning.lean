@@ -23,7 +23,7 @@ reading_phrase tgEncodedMk (f : String) (v : Proto.Val) : "項目{f}に中身{v}
 reading_phrase tgEncodedField (e : Tree.Encoded) : "{e}の書かれた項目" := e.field
 reading_phrase tgEncodedValue (e : Tree.Encoded) : "{e}の書かれたとおりの中身" := e.value
 reading_phrase tgEncodedDatum (e : Tree.Encoded) : "{e}が表す SQL の値（書き方に合わなければ値なし）"
-  note "GEOGRAPHY は、中身の決まりを定めていないので、いつも値なしになる。1 マイクロ秒より細かい時刻も値なしになる。" := e.datum?
+  note "GEOGRAPHY は、中身の決まりを定めていないので、いつも値なしになる。1 マイクロ秒より細かい時刻も値なしになる。INTERVAL は、ナノ秒まで読む。" := e.datum?
 reading_phrase tgLittleEndian (bs : List UInt8) : "バイト列{bs}を、下の桁から順に並んだ 0 以上の整数として読んだ値" := Tree.littleEndian bs
 reading_phrase tgSignedLittleEndian (bs : List UInt8) : "バイト列{bs}を、下の桁から順に並んだ、2 の補数による符号付きの整数として読んだ値" := Tree.signedLittleEndian bs
 reading_phrase tgPackedSeconds (n : Nat) : "数{n}に詰められた時・分・秒が表す、0 時からの秒数（時刻として正しくなければ値なし）"

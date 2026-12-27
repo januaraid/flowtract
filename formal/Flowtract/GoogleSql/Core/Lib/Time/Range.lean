@@ -57,11 +57,12 @@ def stopWithin (b d : Option Int) : Bool := match b, d with
 def stepped (r : RangeOf) (a m d u : Int) (k : Nat) : Int :=
   match r with
   | .date => shiftDate .month a (m * k) + d * k
-  | _ => shiftMicros .month a (m * k) + (d * dayMicros + u) * k
+  | _ => shiftMicros .month a (m * k) + (d * dayMicros + u / 1000) * k
 
-/-- 意味: 区切る幅として受け付ける INTERVAL。負でなく、0 でなく、月とほかの部分を混ぜず、DATE では日より細かくなく、TIMESTAMP では月を含まないもの。 -/
+/-- 意味: 区切る幅として受け付ける INTERVAL。負でなく、0 でなく、月とほかの部分を混ぜず、DATE では日より細かくなく、TIMESTAMP では月を含まないもの。マイクロ秒より細かい
+部分は使えない（BigQuery も失敗する。公開ソースの `range.cc` も同じ）。 -/
 def stepOk (r : RangeOf) (m d u : Int) : Bool :=
-  decide (0 ≤ m) && decide (0 ≤ d) && decide (0 ≤ u) && !(m == 0 && d == 0 && u == 0) && match r with
+  decide (0 ≤ m) && decide (0 ≤ d) && decide (0 ≤ u) && u % 1000 == 0 && !(m == 0 && d == 0 && u == 0) && match r with
     | .date => u == 0 && (m == 0 || d == 0)
     | .datetime => m == 0 || (d == 0 && u == 0)
     | .timestamp => m == 0
@@ -74,7 +75,7 @@ count here is too high, but never near the limit.
 def parts (r : RangeOf) (a b m d u : Int) (last : Bool) : Except Fault (List (Int × Int)) :=
   if !stepOk r m d u then .error .argument
   else
-    let width := match r with | .date => if m = 0 then d else 28 * m | _ => if m = 0 then d * dayMicros + u else 28 * dayMicros * m
+    let width := match r with | .date => if m = 0 then d else 28 * m | _ => if m = 0 then d * dayMicros + u / 1000 else 28 * dayMicros * m
     if arrayMax < (if last then b - a + width - 1 else b - a) / width then .error .argument
     else .ok ((List.range ((b - a) / width).toNat.succ).filterMap fun k =>
       let x := stepped r a m d u k

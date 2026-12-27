@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Core.Intervals
+import Flowtract.GoogleSql.Core.Check
 import Flowtract.GoogleSql.Core.ViewReads
 import Flowtract.Adapter
 import Flowtract.Schema.Json
@@ -468,19 +468,6 @@ Nothing in an artifact says that a dataset has one.
 意味: パイプラインが、文字列の列を持つテーブルを作るときに、外部で確認する前提の文。後で消すテーブルについても述べる。テンポラリテーブルが作られるデータセットに
 既定の照合順序がありうるかは、公式文書に書かれていないので、除かない。 -/
 def defaultCollationPremise : String := Ask.full defaultCollationAsks
-
-/-- 意味: `intervalPremise` が、外部で確認するよう求めること。 -/
-def intervalAsks : List Ask :=
-  [
-    { en := "Every INTERVAL value that comes in from outside is a whole number of microseconds: in the input tables, in the tables as they were before the run, in the results of external functions and models, and in the texts that the SQL converts to INTERVAL, also inside a STRUCT or an ARRAY."
-      ja := "外から入る INTERVAL の値は、どれも、マイクロ秒の整数倍である。入力テーブル、実行の前からあるテーブル、外部の関数やモデルの結果、SQL が INTERVAL に変換する文字列の、どれでも、また STRUCT と配列の中でも、そうである。"
-      more := "BigQuery keeps up to nine digits after the point of a second in an INTERVAL (observed, also in a stored table), although its documentation names six. The formal model holds whole microseconds, so nothing is proved for a finer value."
-      moreJa := "BigQuery は、INTERVAL の秒の小数点の後を 9 桁まで保つ（テーブルに書いた値でも観察した）。公式文書が述べるのは 6 桁までである。形式モデルはマイクロ秒の整数を持つので、それより細かい値については、何も証明されない。" } ]
-
-/-- **The model has no INTERVAL finer than a microsecond, and BigQuery has.** A constant with a finer value is refused (`GoogleSql.Tree.microsOfNanos`); what comes in during a run cannot be.
-
-意味: 外から入る INTERVAL の値の細かさについて、外部で確認する前提の文。 -/
-def intervalPremise : String := Ask.full intervalAsks
 
 /-- The premise stated for the table of a node that keeps its content between the runs.
 

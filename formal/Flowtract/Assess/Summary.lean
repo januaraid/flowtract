@@ -218,7 +218,7 @@ mark nor the common list (`premisesOf`, which is what is shown) stands for is li
 * `cs` — プロジェクトの契約
 * `t` — 結果の中の、変換された対象
 * `T` — その対象についての translate の変換
-* `p` — 前提の文。例: INTERVAL の値にマイクロ秒より細かい部分が無いこと -/
+* `p` — 前提の文。例: テーブルを作るデータセットに既定の照合順序が無いこと -/
 theorem premise_told {sha : ByteArray → String} (b : Base sha) (r : Result) (cs : List Translate.ContractDecl) (t : TargetReport)
     (ht : t ∈ r.targets) (T : Translate.Delivered) (hT : t.rests = some (Rests.of cs T)) (p : String) (hp : p ∈ T.readingPremises) :
     p ∈ premisesOf b r ∨ (∃ q ∈ premisesOf b r, shortForm q = some p) ∨ (∃ m ∈ t.marks, p ∈ m.premises) ∨ ∃ x ∈ tablePremises b r, x.text = p ∧ t.name ∈ x.tables := by

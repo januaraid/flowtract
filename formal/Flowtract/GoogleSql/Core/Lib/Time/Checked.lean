@@ -141,6 +141,19 @@ theorem app_total {f : F} {ts : List SqlType} {u : SqlType} {ds : List Datum} (h
     simp only [strictN, this] at h ⊢; exact h2
   · rw [h3, ← map_some_inj h]; exact h2
 
+/-- A calculation without a result gives no value, whatever the types. -/
+theorem app_error {f : F} {ds : List Datum} {e : Fault} (h : raw f ds = .error e) (v : Value) : strictN (on f) (ds.map some) ≠ .ok v := by
+  have : (ds.map some).mapM id = some ds := by
+    clear h
+    induction ds with
+    | nil => rfl
+    | cons a l ih => simp [List.mapM_cons, ih]
+  simp only [strictN, this]
+  unfold on
+  split
+  · exact nofun
+  · rw [h]; exact nofun
+
 /-- 意味: 表と計算とで与えた関数の仲間を、厳密な意味を定めた関数の仲間とみなす。 -/
 @[reducible] def family : Family F where
   sig := sig

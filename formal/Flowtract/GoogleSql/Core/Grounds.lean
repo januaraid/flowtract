@@ -487,7 +487,7 @@ def Sketch.grounds : Sketch → List Ground
 
 /-- 意味: 集約関数を、失敗しうるとした行のほかでは失敗しないとみなす根拠。 -/
 def AggLib.grounds : AggLib → List Ground
-  | .exactSum _ | .exactAvg _ | .openSum | .openAvg | .openAvgInterval => [.named "aggregate_functions", engine]
+  | .exactSum _ | .exactAvg _ | .openSum | .openAvg => [.named "aggregate_functions", engine]
   | .countIf | .bits _ | .extreme _ _ | .concat | .join _ | .stat _ | .pairStat _ => [engine]
   -- the page names an error of APPROX_TOP_SUM alone, and does not say that the others have none, so for these it is no ground
   | .approxCount => [.seen "no rows, NULL, INT64, BOOL, BYTES, NaN and -inf, the largest BIGNUMERIC, the first and the last DATE and TIMESTAMP, texts of 1,000,000 characters"]

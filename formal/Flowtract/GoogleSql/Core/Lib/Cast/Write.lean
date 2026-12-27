@@ -47,13 +47,17 @@ def datetimeChars (us : Int) : List Char := dateChars (us / dayMicros) ++ ' ' ::
 /-- 意味: 時点を、UTC の日付と時刻で書き、終わりに `+00` を付けた文字の並び。 -/
 def timestampChars (us : Int) : List Char := datetimeChars us ++ "+00".toList
 
+/-- 意味: 1 秒に満たないナノ秒の書き方。0 なら何も書かず、割り切れる桁に応じて、3 桁、6 桁、9 桁のどれか。 -/
+def subsecondNanoChars (ns : Nat) : List Char :=
+  if ns % 1000 = 0 then subsecondChars (ns / 1000) else '.' :: padChars 9 ns
+
 /-- 意味: 期間を `年-月 日 時:分:秒` の形で書いた文字の並び。桁は 0 で埋めない。月と時刻が負なら、それぞれの前に `-` を付ける。 -/
-def intervalChars (months days us : Int) : List Char :=
+def intervalChars (months days ns : Int) : List Char :=
   let m := months.natAbs
-  let t := us.natAbs
+  let t := ns.natAbs
   (if months < 0 then ['-'] else []) ++ natChars (m / 12) ++ '-' :: natChars (m % 12) ++ ' ' :: intChars days ++
-    ' ' :: (if us < 0 then ['-'] else []) ++ natChars (t / 3600000000) ++ ':' :: natChars (t / 60000000 % 60) ++
-    ':' :: natChars (t / 1000000 % 60) ++ subsecondChars (t % 1000000)
+    ' ' :: (if ns < 0 then ['-'] else []) ++ natChars (t / 3600000000000) ++ ':' :: natChars (t / 60000000000 % 60) ++
+    ':' :: natChars (t / 1000000000 % 60) ++ subsecondNanoChars (t % 1000000000)
 
 /-- 意味: 範囲を `[始まり, 終わり)` の形で書いた文字の並び。端が無いところは `UNBOUNDED` と書く。 -/
 def rangeChars (write : Int → List Char) (start stop : Option Int) : List Char :=
@@ -107,7 +111,8 @@ example : String.ofList (dateChars 20809) = "2026-12-22" ∧ String.ofList (date
 example : String.ofList (timestampChars 1230219000000000) = "2008-12-25 15:30:00+00" := by decide
 example : String.ofList (timestampChars (-1)) = "1969-12-31 23:59:59.999999+00" := by decide
 example : String.ofList (timeChars 45296789000) = "12:34:56.789" := by decide
-example : String.ofList (intervalChars 0 3 0) = "0-0 3 0:0:0" ∧ String.ofList (intervalChars 14 3 14706789000) = "1-2 3 4:5:6.789" := by decide
+example : String.ofList (intervalChars 0 3 0) = "0-0 3 0:0:0" ∧ String.ofList (intervalChars 14 3 14706789000000) = "1-2 3 4:5:6.789" ∧
+    String.ofList (intervalChars 0 0 (-900)) = "0-0 0 -0:0:0.000000900" := by decide
 example : String.ofList (decimalChars 9 (-1234567890)) = "-1.23456789" ∧ String.ofList (decimalChars 9 5000000000) = "5" ∧
     String.ofList (decimalChars 9 (-1)) = "-0.000000001" := by decide
 example : String.ofList (rangeChars dateChars (some 18262) none) = "[2020-01-01, UNBOUNDED)" := by decide

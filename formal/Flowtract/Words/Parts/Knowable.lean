@@ -50,15 +50,7 @@ reading_phrase knHasText (t : Core.SqlType) : "型{t}が、STRING か、STRING �
 reading_phrase knAnyText (fs : List (String × Core.SqlType)) : "項目{fs}のどれかの型が、STRING を持つかどうか" := Translate.anyText fs
 reading_phrase knTextColumn (s : Tree.Stmt) : "文{s}の出力に、文字列を持つ列があるかどうか" := Translate.hasTextColumn s
 reading_phrase knStoresText (s : Tree.Stage) : "処理{s}のどれかの文の結果に、文字列を持つ列があるかどうか" note "途中のテーブル、後で消すテーブル、テンポラリテーブル、変数を作る文も数える。" := s.storesText
-reading_phrase knHasInterval (t : Core.SqlType) : "型{t}が、INTERVAL か、INTERVAL を要素か項目に持つ型かどうか" := t.hasInterval
-reading_phrase knReadsInterval (f : Core.Fn) : "{f}が、文字列から INTERVAL を作りうる型の変換かどうか" note "STRUCT と配列の中の変換も含む。" := f.readsInterval
-reading_phrase knMakesMicros (f : Core.Fn) : "{f}が、マイクロ秒より細かい INTERVAL を新しく作らない、INTERVAL の関数と演算か、値を返さない ERROR かどうか" := f.makesMicros
-reading_names Flowtract.GoogleSql.Core.Fn.interval_from : "f" => "関数", "ts" => "引数の型", "u" => "結果の型"
-reading_names Flowtract.GoogleSql.Core.AggFn.interval_from : "D" => "宣言", "a" => "集計関数", "ts" => "引数の型", "u" => "結果の型"
-reading_names Flowtract.GoogleSql.Core.WinFn.interval_from : "D" => "宣言", "w" => "ウィンドウ関数", "a" => "集計関数", "f" => "呼び出し先", "c" => "渡す定数", "ts" => "引数の型", "u" => "結果の型"
-reading_noun knIntervalPremise : "外から入る INTERVAL の値がマイクロ秒の整数倍であるという前提の文" := Translate.intervalPremise
 reading_phrase knPlansOf (s : Core.Stage) : "処理{s}の問い合わせの計画の並び" := Translate.Delivered.plansOf s
-reading_names Flowtract.Translate.step_intervals : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "ty" => "結果の型"
 reading_noun knCollationPremise : "テーブルを作るデータセットに既定の照合順序が無いという前提の文" := Translate.defaultCollationPremise
 reading_phrase knToEven (t : Tree.Ty) (e : Tree.Expr) (s : Int) : "{e}の値を、型{t}のまま、小数点以下 {s} 桁に、ちょうど中間なら偶数の側へ丸める式" := Tree.roundedToEven t e s
 reading_phrase knRoundingWritten (m : Proto.Msg) : "設定の値{m}に定数で書かれた丸め方が、ROUND_HALF_EVEN かどうか" note "公式文書が挙げる 2 つのどちらでもなければ値なし。" := Tree.roundingWritten m

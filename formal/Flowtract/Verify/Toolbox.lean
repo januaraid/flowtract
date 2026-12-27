@@ -22,6 +22,9 @@ import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Merge.UniqueKey
 import Flowtract.GoogleSql.Core.Merge.UniqueStored
 import Flowtract.GoogleSql.Core.Merge.Variable
+import Flowtract.GoogleSql.Core.Merge.SnapshotSteps
+import Flowtract.GoogleSql.Core.DateFilter
+import Flowtract.GoogleSql.Core.KeyStatements
 
 /-!
 # Flowtract.Verify.Toolbox — one import for the author of proofs
