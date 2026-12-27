@@ -1,0 +1,15 @@
+config {
+  type: "incremental",
+  schema: "mart",
+  uniqueKey: ["customer_id"],
+  description: "The last order of every customer, kept up to date by a MERGE. The creation declares the primary key, which stays with the table."
+}
+
+SELECT customer_id, MAX(order_id) AS last_order_id
+FROM ${ref("raw", "orders")}
+${when(incremental(), `WHERE order_id > (SELECT MAX(last_order_id) FROM ${self()})`)}
+GROUP BY customer_id
+
+post_operations {
+  ${when(!incremental(), `ALTER TABLE ${self()} ADD PRIMARY KEY (customer_id) NOT ENFORCED`)}
+}
