@@ -877,6 +877,14 @@ formal model. What it rests on and does not establish:
   same way, without an observation); a SQL function, temporary or one that stays, that names no time zone uses the default time zone at its call
   (`Scope.zoned`; a few observations); the default rounding mode of a table is also that of the numbers with a precision inside an array
   (`GoogleSql.Tree.insideLimit`; a few observations, the documentation names columns and fields). Every translation and every report says so.
+  One more is said only where a statement calls RAND, GENERATE_UUID or a function whose contract does not promise equal results (`GoogleSql.Tree.onceNote`): a row that an item of
+  FROM gives has one value in each column wherever the query reads it. That is how the page on the query syntax describes the clauses (FROM gives the rows, WHERE keeps some of them,
+  SELECT computes from them), but no page says it in these words. Observed with RAND and GENERATE_UUID, on finite numbers of rows: a filter outside the subquery that computes the value holds for
+  every row put out, also behind a WITH name that is referenced once and behind a join, and the column written twice shows one value. A contract's function was not observed.
+  A call of such a function that the SELECT list repeats from GROUP BY is the key of the group or a call of its own, as the analyzer resolves it (a call of its own where the arguments
+  are keys, too); that BigQuery does the same was not observed. References are evaluations of their own: the same page
+  says that a WITH query that is not recursive is executed once for each reference (two references of a WITH name gave different values in every row observed), and the page on subqueries
+  that a volatile subquery may be evaluated again for every row; the model gives each of them its own choices (`GoogleSql.Tree.Scan.Ev`, `GoogleSql.Core.Rel.den`).
 * **Constants computed from a text.** The analyzer computes casts of constants, and its module does not always compute what BigQuery does (observed: a second with more than six digits
   after its point, and, by a defect of the build for 32 bits, every text to NUMERIC with an exponent below -9, which it reads as 0). A constant that is one text or one number under any casts is accepted only with the value the model's
   casts give; where the model gives none, and in an array or a STRUCT, the value is not compared, and only forms are accepted that both are taken to read alike
