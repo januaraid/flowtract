@@ -78,6 +78,8 @@ PREMISE = ("sharedEnvironment", "premiseGrounded", "premiseWeakest", "premiseWhe
 EXTERNAL = ("madeOutside", "contractsStated", "contractsReported")  # `externalFacts` of the rules
 FOLLOW = {"effectChecked": "removesFeature", "versionRenewed": "breaksCompat", "neededChecked": "changesRequirement",
           "roleCovered": "dropsCheck", "needNamed": "addsMechanism", "limitGrounded": "addsLimit",
+          "repeatsCostProof": "keepsTest", "partNeeded": "changesPart",
+          "costMatters": "changesPart", "costStated": "costMatters",
           **dict.fromkeys(PREMISE, "narrowsRange")}
 
 

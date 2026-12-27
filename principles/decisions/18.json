@@ -4,6 +4,7 @@
   "base": "aa3318b6",
   "head": "092dbd49"
  },
+ "note": "部分の要否と計算量の質問（changesPart・partNeeded・costMatters・costStated）への答えは、2026-12-26 に質問を加えた後で足した。足す前と後で、判定は変わらない。",
  "matters": [
   {
    "id": "D18-01",
@@ -184,6 +185,10 @@
     "costly": {
      "is": false,
      "why": "該当しない"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "開発の検査の表で、製品の部分ではない"
     }
    },
    "untouched": [
@@ -689,6 +694,18 @@
     "costly": {
      "is": false,
      "why": "該当しない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "コマンドを足した"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "REQ-54。入れたものは、Lean が要る操作が使う"
+    },
+    "costMatters": {
+     "is": false,
+     "why": "導入のときに 1 度だけ動く"
     }
    },
    "untouched": [
@@ -924,6 +941,18 @@
     "costly": {
      "is": false,
      "why": "該当しない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "配布物に、導入のスクリプトを足した"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "公開の情報だけで導入できること。利用者と外部の AI が使う"
+    },
+    "costMatters": {
+     "is": false,
+     "why": "導入のときに 1 度だけ動く"
     }
    },
    "untouched": [
@@ -1127,6 +1156,18 @@
     "costly": {
      "is": false,
      "why": "該当しない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "Lean が無くても出るヘルプを足した"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "コマンドが自分の使い方を示すこと。利用者と外部の AI が読む"
+    },
+    "costMatters": {
+     "is": false,
+     "why": "出す内容は、対応範囲の表も含めて、利用者の入力によらない"
     }
    },
    "untouched": [

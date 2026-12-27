@@ -40,8 +40,9 @@ inductive Question where
   | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed
   | newPolicy | conflict | newPrinciple | approves
   | needsPermission | graveDanger | excluded | changesPublished
-  | dropsCheck | roleCovered | keepsTest | trustsOwnLogic
+  | dropsCheck | roleCovered | keepsTest | trustsOwnLogic | repeatsCostProof
   | addsMechanism | needNamed | addsLimit | limitGrounded | limitForSpeed
+  | changesPart | partNeeded | costMatters | costStated
   | stopsOnDoubt | downgrades
   | covered | determined | methodOnly | differs | userRisk | costly
   deriving DecidableEq, Repr
@@ -54,8 +55,9 @@ def all : List Question :=
    exemptsHard, asksKnowable, widensTrust, changesRequirement,
    againstDecision, dropsForForm, neededChecked, mergesForProof, removesFeature, effectChecked,
    userFlow, breaksCompat, versionRenewed, newPolicy, conflict, newPrinciple, approves,
-   needsPermission, graveDanger, excluded, changesPublished, dropsCheck, roleCovered, keepsTest, trustsOwnLogic, addsMechanism,
-   needNamed, addsLimit, limitGrounded, limitForSpeed, stopsOnDoubt, downgrades, covered,
+   needsPermission, graveDanger, excluded, changesPublished, dropsCheck, roleCovered, keepsTest, trustsOwnLogic,
+   repeatsCostProof, addsMechanism, needNamed, addsLimit, limitGrounded, limitForSpeed, changesPart, partNeeded,
+   costMatters, costStated, stopsOnDoubt, downgrades, covered,
    determined, methodOnly, differs, userRisk, costly]
 
 theorem mem_all (q : Question) : q ∈ all := by cases q <;> decide
@@ -70,8 +72,9 @@ def area : Question → Area
   | removesFeature | effectChecked | userFlow | breaksCompat | versionRenewed => .users
   | newPolicy | conflict | newPrinciple | approves => .policy
   | needsPermission | graveDanger | excluded | changesPublished => .operation
-  | dropsCheck | roleCovered | keepsTest | trustsOwnLogic => .checks
-  | addsMechanism | needNamed | addsLimit | limitGrounded | limitForSpeed => .mechanism
+  | dropsCheck | roleCovered | keepsTest | trustsOwnLogic | repeatsCostProof => .checks
+  | addsMechanism | needNamed | addsLimit | limitGrounded | limitForSpeed | changesPart | partNeeded
+  | costMatters | costStated => .mechanism
   | stopsOnDoubt | downgrades => .progress
   -- asked of every matter: a decision or a claim can be about any area
   | overclaims | againstDecision | covered | determined | methodOnly | differs | userRisk | costly => .choice
@@ -97,7 +100,7 @@ def text : Question → String
   | contractsReported => "生成処理か外部の処理を検証していないことと、結果が依存する契約を、報告に示す"
   | exemptsHard => "本来検証対象である処理を、検証が困難であることを理由に、外部の入力か契約に変える"
   | asksKnowable => "公式の仕様と検証対象の情報から決められることを、外部で確かめる前提にする（中身をまだ実装していないことは、理由にならない。公式の仕様どおりに動くと信頼することと、公式の仕様から分かる性質だけを使う保守的な意味論や契約で扱うことは、含まない）"
-  | widensTrust => "証明せずに信頼する重要な部分が、増えるか広がる（次の 2 つは含まない: 既に信頼の対象としたサービスと仕様の範囲で、公式の仕様が述べる動作を、根拠を書き、仕様が許す結果をすべて含めてモデルに入れること。利用者が明示し、依存する結果に必ず報告する外部の契約の種類を、新しく扱えるようにすること。新しいサービスや仕様を信頼することと、製品が契約の成立を黙って、または自分で仮定することは、含む）"
+  | widensTrust => "証明せずに信頼する重要な部分が、増えるか広がる（次の 2 つは含まない: 既に信頼境界と認めた外部製品の動作を、C-1 の条件 9 と 11 に従って、根拠を書いてモデルに入れること。利用者が明示し、依存する結果に必ず報告する外部の契約の種類を、新しく扱えるようにすること。新しい外部製品を信頼すること、根拠を超えて動作を限ること（有限回の観測を観測していない場合に広げることと、観測しなかった結果を除くことは、仕様が何も述べていなくても、これに当たる）、Flowtract 自身の証明していない処理を信頼すること、製品が契約の成立を黙って、または自分で仮定することは、含む）"
   | changesRequirement => "いまある要件や条件の意味を変える（削除・弱体化を含む。承認を受けたかどうかによらない。要求と保証を保ったまま、作り方に合わせて文を述べ直すことは含まない）"
   | againstDecision => "オーナーのこれまでの決定と違うことをするか、その例外を作る"
   | dropsForForm => "形式化できないこと、または実装済みであることだけを理由に、要求を除くか記録を省く"
@@ -120,18 +123,23 @@ def text : Question → String
   | roleCovered => "その検査だけが持つ役割が、証明か、残る検査で覆われることを確かめた"
   | keepsTest => "繰り返し動かす恒久的なテストを、足すか残す（作成時・変更時・公開時だけの確認は含まない）"
   | trustsOwnLogic => "証明していない自前の判断を、検査を減らすために信頼境界へ移す"
+  | repeatsCostProof => "そのテストは、形式証明で保証した計算量を、重ねて確かめるものである"
   | addsMechanism => "管理するものか仕組みを増やす"
   | needNamed => "それを必要とする人と場面を示した"
-  | addsLimit => "使い方・大きさ・時間などの制限を設ける"
-  | limitGrounded => "その制限の目的と根拠を書いた"
+  | addsLimit => "使い方・大きさ・時間などの制限を設けるか、資源の不足に対処するために上限や制限時間を緩める（合格の条件として置く、実行時間やメモリ使用量の上限を含む）"
+  | limitGrounded => "その制限の目的と根拠を書いた（資源の不足のために緩めるなら、原因の説明か、使用量が仕事に見合うと調べた結果か、戻す条件も書いた）"
   | limitForSpeed => "測っていない性能の心配だけを理由に、使える範囲を狭める"
+  | changesPart => "製品に機能・処理・状態・依存関係を足すか、計算のしかたかデータの持ち方を変える（名前の変更、置き場所や書き方の整理、開発の道具・検査・文書だけの変更は、含まない）"
+  | partNeeded => "足すか変える部分について、その部分を必要とする要求か保証と、作る情報があれば、それを読む人か使う処理を示した（変更の理由ではなく、その部分が要るかを答える。読みやすさのための作り直しでも、部分が要るなら「はい」）"
+  | costMatters => "その処理は、製品全体の性能か拡張性に影響し、しかも F-3 の条件 1 の種類のどれかに当たる。(1) 仕事の中心にあり、入力とともに繰り返しが増える (2) 込み入った探索か、込み入った再帰を行う (3) 大きなデータを作るか持ち続ける（共有している部分の展開を含む） (4) 多くの機能が頼る (5) 以前に重大な性能の問題になった（「はい」なら、理由に種類を書く）"
+  | costStated => "次のどれかである。(1) 計算量の保証があり、この変更の後も成り立つ (2) 入力が限られているか小さく、その根拠を書いた (3) 証明の手間が得られる保証に見合わないと判断し、その理由を記録した (4) まだ判断していない理由と、置くかどうかを決める工程を書いた"
   | stopsOnDoubt => "具体的な危険を示さず、確かでないことだけを理由に、作業を止める"
   | downgrades => "必要と決まった作業を、決まっていない候補に戻す"
   | covered => "この選択そのものを名指しして決めた、オーナーの決定の記録がある（種類全体の委任は含まない）"
   | determined => "いまの判断原則から、答えが 1 通りに決まる"
   | methodOnly => "実装の方式・順序・内部の構成・移行・時期・優先順位だけの選択である"
   | differs => "選べる案のあいだに、目的・要求・保証の範囲の実質的な違いがある"
-  | userRisk => "選べる案のあいだに、安全や利用者への影響の重大な違いがある"
+  | userRisk => "選べる案のあいだに、安全や利用者への影響の重大な違いがある（正式リリースの前に、既存の開発版との互換性が失われるだけなら、含まない）"
   | costly => "後から変えるのに、妥当でない費用がかかる"
 
 end Question

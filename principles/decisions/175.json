@@ -4,6 +4,7 @@
   "base": "9d343859",
   "head": "aa3318b6"
  },
+ "note": "部分の要否と計算量の質問（changesPart・partNeeded・costMatters・costStated）への答えは、2026-12-26 に質問を加えた後で足した。足す前と後で、判定は変わらない。",
  "matters": [
   {
    "id": "D175-01",
@@ -83,6 +84,10 @@
     "needNamed": {
      "is": true,
      "why": "決定が、17.5 回目の指示で求められている。完了報告を作る実装者と、それを読むオーナーが使う"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "開発の道具で、製品の部分ではない"
     }
    },
    "records": [],
@@ -159,6 +164,10 @@
     "needNamed": {
      "is": true,
      "why": "見落とした判断を、書いた人の記憶に頼らずに見つける"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "開発の道具で、製品の部分ではない"
     }
    },
    "records": [],
@@ -356,6 +365,10 @@
     "needNamed": {
      "is": true,
      "why": "必要な検査が終わったかを、担当の記憶に頼らずに確かめる"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "開発の道具で、製品の部分ではない"
     }
    },
    "records": [],

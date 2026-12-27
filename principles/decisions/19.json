@@ -1,8 +1,9 @@
 {
  "title": "19 回目の指示の作業",
+ "note": "範囲は、v0.1.0-dev.6 の内容（77ba3b3e）までである。9 件（D19-14〜17、25、26、34、37、38）は、完了報告への回答としてオーナーが 2026-12-28 に決めたので、その記録を、記録したコミットから引用する。部分の要否と計算量の質問（changesPart・partNeeded・costMatters・costStated）への答えは、質問を加えた作業を取り込んだ 2026-12-28 に足した。",
  "range": {
   "base": "bec71492",
-  "head": "HEAD"
+  "head": "77ba3b3e"
  },
  "matters": [
   {
@@ -161,7 +162,9 @@
     "file changed (guarantee, trust): formal/*",
     "file changed (guarantee, users): formal/*",
     "file changed (operation): scripts/*",
-    "file changed (trust): crates/*", "file changed (users): crates/*", "file changed (trust): viewer/*",
+    "file changed (trust): crates/*",
+    "file changed (users): crates/*",
+    "file changed (trust): viewer/*",
     "file changed (trust): formal/*",
     "file changed (users): skills/*",
     "other text changed: REQ-03",
@@ -1415,6 +1418,18 @@
     "needNamed": {
      "is": true,
      "why": "中身を読めない処理を含むパイプラインを検証したい人"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "契約に効果の欄を足し、それを読む処理を足した"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "中身の分からない処理を含むパイプラインの検証に要る。効果は、スクリプトの読み取りが、テーブルと変数に書く文にするために使う"
+    },
+    "costMatters": {
+     "is": false,
+     "why": "効果の宣言は人が書く短い一覧で、知らない処理の呼び出しごとに、その一覧を引いて文を書くだけである。文の数の増え方は、スクリプトの読み取り全体のものである（D19-18）"
     }
    },
    "untouched": [
@@ -1751,8 +1766,8 @@
      "why": "該当しない"
     },
     "covered": {
-     "is": false,
-     "why": "個別の決定は無い"
+     "is": true,
+     "why": "オーナーが 2026-12-28 に承認した。乱数などを計算する単位を追加で確かめることは、次の工程の作業である"
     },
     "determined": {
      "is": false,
@@ -1787,12 +1802,32 @@
    ],
    "paths": [
     "formal/Flowtract/TrustBoundary.lean"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-14 公式文書が黙っている 8 点を、観察か自然な読みで補う 承認。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "widensTrust",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-14 公式文書が黙っている 8 点を、観察か自然な読みで補う 承認。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-14 公式文書が黙っている 8 点を、観察か自然な読みで補う 承認。",
+     "at": "4c442cc2"
+    }
    ]
   },
   {
    "id": "D19-15",
    "title": "SQL の書き直しに、証明していないところを残したまま dev.6 を公開する",
-   "choice": "外れれば誤って「成立」になりうるもの: (1) 手続きの CALL を、引数、本体の文、結果を渡す文に書き直すこと（呼び出し側の変数が本体に見えないことは証明した）。(2) 条件、RAISE、条件の下の DECLARE と SET のために書く文を、スクリプト全体の実行につなぐこと（文 1 つずつは、書いたとおりの形に読めたことを確かめ、役目のとおりの結果を許すことを証明した）。(3) ORDER BY の無い FOR が、配列の要素を順に取ること（WITH OFFSET の列の順に並べる FOR では、問い合わせがその順に行を返すことを証明した。どの回の変数の値も、問い合わせのその場所の行であることは、確かめて証明した）。(4) DECLARE と SET を、型を変える問い合わせとして読むこと。(5) EXECUTE IMMEDIATE の文から隠す変数の選び方。(6) 呼び出しに置いた関数の本体の意味が、列の番号を付け替え、時間帯を書き入れても変わらないこと（中の呼び出しの置き換えで結果が失われないことは、確かめて証明した）。(7) EXECUTE IMMEDIATE の複数の変数への INTO で、控えたテーブルに問い合わせの行が入っていること（そのテーブルから値を取る文は、確かめて証明した）。SET (a, b) = … の書き直しは証明したので、除いた。誤った「成立」にならないもの: 変数と呼び出しの置き換えが許す余計な結果、EXECUTE IMMEDIATE の文字列の計算、繰り返しの回数。これらが外れても、起こらない反例を報告しうるだけである（正常実行が証明されていない間は、ほかの要件の証明も誤りうる）。どちらも、確定した信頼境界ではなく、残っている作業とする。",
+   "choice": "外れれば誤って「成立」になりうるもの: (1) 手続きの CALL を、引数、本体の文、結果を渡す文に書き直すこと（呼び出し側の変数が本体に見えないことは証明した）。(2) 条件、RAISE、条件の下の DECLARE と SET のために書く文を、スクリプト全体の実行につなぐこと（文 1 つずつは、書いたとおりの形に読めたことを確かめ、役目のとおりの結果を許すことを証明した）。(3) ORDER BY の無い FOR が、配列の要素を順に取ること（WITH OFFSET の列の順に並べる FOR では、問い合わせがその順に行を返すことを証明した。どの回の変数の値も、問い合わせのその場所の行であることは、確かめて証明した）。(4) DECLARE と SET を、型を変える問い合わせとして読むこと。(5) EXECUTE IMMEDIATE の文から隠す変数の選び方。(6) 呼び出しに置いた関数の本体の意味が、列の番号を付け替え、時間帯を書き入れても変わらないこと（中の呼び出しの置き換えで結果が失われないことは、確かめて証明した）。(7) EXECUTE IMMEDIATE の複数の変数への INTO で、控えたテーブルに問い合わせの行が入っていること（そのテーブルから値を取る文は、確かめて証明した）。SET (a, b) = … の書き直しは証明したので、除いた。誤った「成立」にならないもの: 変数と呼び出しの置き換えが許す余計な結果、EXECUTE IMMEDIATE の文字列の計算、繰り返しの回数。これらが外れても、起こらない反例を報告しうるだけである（正常実行が証明されていない間は、ほかの要件の証明も誤りうる）。どちらも、確定した信頼境界ではなく、dev.6 に限って残っている作業とする。",
    "answers": {
     "losesGuarantee": {
      "is": false,
@@ -1823,8 +1858,8 @@
      "why": "意味の保存の証明に隙間を残さないという 9 回目の指示と、形式化していない自前の判断を信頼境界へ移さないという 18 回目の指示の、期限つきの例外になる"
     },
     "covered": {
-     "is": false,
-     "why": "個別の決定は無い"
+     "is": true,
+     "why": "オーナーが 2026-12-28 に、dev.6 に限った残作業として認めた。次の工程での証明の完成が必須で、次の配布版にはこの扱いを使えない。信頼境界として認めた決定ではない"
     },
     "determined": {
      "is": false,
@@ -1858,6 +1893,38 @@
    ],
    "paths": [
     "formal/Flowtract/TrustBoundary.lean"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-15 証明していない書き直しを残したまま公開する `dev.6` の残作業として認める。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "widensTrust",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-15 証明していない書き直しを残したまま公開する `dev.6` の残作業として認める。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "againstDecision",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-15 証明していない書き直しを残したまま公開する `dev.6` の残作業として認める。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-15 証明していない書き直しを残したまま公開する `dev.6` の残作業として認める。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "次の工程での証明の完成を必須とする",
+     "at": "4c442cc2"
+    }
    ]
   },
   {
@@ -1882,8 +1949,8 @@
      "why": "該当しない"
     },
     "covered": {
-     "is": false,
-     "why": "増分更新をつなぐことは決まっているが、ソースから取った文を信頼することは、個別には決まっていない"
+     "is": true,
+     "why": "オーナーが 2026-12-28 に承認した。調べた版の明示と、copy_partitions の途中の状態の確認は、次の工程の作業である"
     },
     "determined": {
      "is": false,
@@ -1918,6 +1985,26 @@
    ],
    "paths": [
     "formal/Flowtract/Adapter/*"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-16 枠組みが送る文を、調べた版のソースから定める 承認。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "widensTrust",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-16 枠組みが送る文を、調べた版のソースから定める 承認。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-16 枠組みが送る文を、調べた版のソースから定める 承認。",
+     "at": "4c442cc2"
+    }
    ]
   },
   {
@@ -1983,7 +2070,7 @@
     },
     "covered": {
      "is": true,
-     "why": "設定が在ることだけを理由に断らないと、19 回目の指示が決めた。例外の範囲は実装者が決めた"
+     "why": "オーナーが 2026-12-28 に承認した。独自の設定があること自体は、断る理由にしない。成果物に現れない効果は、既存の信頼境界に従う"
     },
     "determined": {
      "is": false,
@@ -2025,7 +2112,14 @@
     {
      "for": "covered",
      "file": "docs/completion-plan.md",
-     "quote": "設定が在ることだけを理由に断らない。"
+     "quote": "D19-17 プロジェクトが作った知らない設定のキーを、警告して受け付ける 承認。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "changesRequirement",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-17 プロジェクトが作った知らない設定のキーを、警告して受け付ける 承認。",
+     "at": "4c442cc2"
     }
    ]
   },
@@ -2093,6 +2187,22 @@
     "costly": {
      "is": false,
      "why": "該当しない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "断るための確かめを足した"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "意味を定めていない文を、誤って読まないという保証に要る。断る理由は、SQL を書く人が読む"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "仕事の中心にあり、入力とともに繰り返しが増える。スクリプトの文をすべてたどる"
+    },
+    "costStated": {
+     "is": true,
+     "why": "保証はまだ無い。理由: 断る確かめは、スクリプトの文を読み取る処理の一部で、増え方を左右するのは読み取り全体なので、保証もその単位で考える。スクリプトの読み取りは、dev.6 の公開の後に計算量の証明を始める 3 件の 1 つである（completion-plan.md 5.15 節、2026-12-26 の決定）"
     }
    },
    "untouched": [
@@ -2271,6 +2381,22 @@
     "versionRenewed": {
      "is": true,
      "why": "配布版の番号が変わり、CHANGELOG に書いた"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "文の大きさの計算と、断る確かめを足した"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "1 つの文が、時間とメモリの上限を使い切らないために要る。大きさは変換が使い、断る理由は SQL を書く人が読む"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "仕事の中心にあり、入力とともに繰り返しが増える。変換するすべての文の木をたどる"
+    },
+    "costStated": {
+     "is": true,
+     "why": "保証はまだ無い。理由: 大きさは、WITH の問い合わせを展開せずに、文の木をたどって足すだけである（Stmt.span）。置くかどうかは、公開の後に行う 3 件の実証を評価し、適用の基準を決めるときに決める（completion-plan.md 5.15 節、2026-12-26 の決定）"
     }
    },
    "untouched": [
@@ -2694,8 +2820,8 @@
      "why": "該当しない"
     },
     "covered": {
-     "is": false,
-     "why": "該当しない"
+     "is": true,
+     "why": "オーナーが 2026-12-28 に、D17-43 そのものは解消済みと認めた。証明していない書き直しは残る（D19-15）"
     },
     "determined": {
      "is": false,
@@ -2729,7 +2855,21 @@
     "mechanism",
     "progress"
    ],
-   "paths": []
+   "paths": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-25 D17-43 を解消したとするか D17-43 そのものは解消済みと認める",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "approves",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-25 D17-43 を解消したとするか D17-43 そのものは解消済みと認める",
+     "at": "4c442cc2"
+    }
+   ]
   },
   {
    "id": "D19-26",
@@ -2761,8 +2901,8 @@
      "why": "該当しない"
     },
     "covered": {
-     "is": false,
-     "why": "該当しない"
+     "is": true,
+     "why": "オーナーが 2026-12-28 に、開発工程として完了したものと認めた。残る証明の不足と製品の制限が解消したことは意味しない"
     },
     "determined": {
      "is": false,
@@ -2796,7 +2936,21 @@
     "mechanism",
     "progress"
    ],
-   "paths": []
+   "paths": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-26 19 回目の指示の作業を、段階として認めるか 完了を承認",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "approves",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-26 19 回目の指示の作業を、段階として認めるか 完了を承認",
+     "at": "4c442cc2"
+    }
+   ]
   },
   {
    "id": "D19-27",
@@ -3012,6 +3166,10 @@
     "costly": {
      "is": false,
      "why": "該当しない"
+    },
+    "changesPart": {
+     "is": false,
+     "why": "加えないことを選んだ"
     }
    },
    "untouched": [
@@ -3086,6 +3244,22 @@
     "needNamed": {
      "is": true,
      "why": "米国や欧州の店舗の売上を現地の日付で集計するデータ開発者。日付が決まらないと、日付の要件を証明できない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "時計の進み方の表を足した"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "日付の要件の証明に要る。表は、日付と時刻の関数の意味が使う"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "多くの機能が頼る。日付と時刻の関数が表を引く"
+    },
+    "costStated": {
+     "is": true,
+     "why": "表の大きさは、名前 548 個と決めた年までに限られ、利用者の入力では増えない"
     }
    },
    "untouched": [
@@ -3158,6 +3332,22 @@
     "limitGrounded": {
      "is": true,
      "why": "どのタイムゾーンで計算されるかを公式の文書が述べていないので、値を述べると誤りうる"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "断るための確かめを足した"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "誤った値を述べないという保証に要る。断る理由は、SQL を書く人が読む"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "仕事の中心にあり、入力とともに繰り返しが増える。スクリプトの文とビューをたどる"
+    },
+    "costStated": {
+     "is": true,
+     "why": "保証はまだ無い。理由: 断る確かめは、スクリプトの文を読み取る処理の一部で、増え方を左右するのは読み取り全体なので、保証もその単位で考える。スクリプトの読み取りは、dev.6 の公開の後に計算量の証明を始める 3 件の 1 つである（completion-plan.md 5.15 節、2026-12-26 の決定）"
     }
    },
    "untouched": [
@@ -3364,8 +3554,8 @@
      "why": "該当しない"
     },
     "covered": {
-     "is": false,
-     "why": "該当しない"
+     "is": true,
+     "why": "オーナーが 2026-12-28 に承認した。受け付ける形ごとに根拠を記録することは、次の工程の作業である"
     },
     "determined": {
      "is": false,
@@ -3426,6 +3616,24 @@
      "for": "narrowsRange",
      "file": "docs/completion-plan.md",
      "quote": "デプロイや実行環境の設定。"
+    },
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-34 分割の条件を満たすと認める形を、閉じた一覧にする 承認。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "widensTrust",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-34 分割の条件を満たすと認める形を、閉じた一覧にする 承認。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-34 分割の条件を満たすと認める形を、閉じた一覧にする 承認。",
+     "at": "4c442cc2"
     }
    ]
   },
@@ -3678,8 +3886,8 @@
      "why": "観察だけを根拠に狭めたのではない。観察で失敗した形は、許したままにした"
     },
     "covered": {
-     "is": false,
-     "why": "該当しない"
+     "is": true,
+     "why": "オーナーが 2026-12-28 に承認した。論理的な評価と、早い評価による実行時エラーを区別して確かめることは、次の工程の作業である"
     },
     "determined": {
      "is": false,
@@ -3715,6 +3923,26 @@
    "paths": [
     "formal/Flowtract/GoogleSql/Core/Rel.lean",
     "formal/Flowtract/TrustBoundary.lean"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-37 相関サブクエリの代わりの値を、読む外側の列がそろう前には認めない 承認。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "widensTrust",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-37 相関サブクエリの代わりの値を、読む外側の列がそろう前には認めない 承認。",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-37 相関サブクエリの代わりの値を、読む外側の列がそろう前には認めない 承認。",
+     "at": "4c442cc2"
+    }
    ]
   },
   {
@@ -3739,8 +3967,8 @@
      "why": "列の制約は書く行についてのものだという読みが根拠で、観察だけが根拠ではない"
     },
     "covered": {
-     "is": false,
-     "why": "該当しない"
+     "is": true,
+     "why": "オーナーが 2026-12-28 に承認した"
     },
     "determined": {
      "is": false,
@@ -3777,6 +4005,26 @@
     "formal/Flowtract/GoogleSql/Core/Settled.lean",
     "formal/Flowtract/GoogleSql/Tree/Script/*",
     "formal/Flowtract/TrustBoundary.lean"
+   ],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-38 列の制約を、書く行についてだけ確かめる 承認",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "widensTrust",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-38 列の制約を、書く行についてだけ確かめる 承認",
+     "at": "4c442cc2"
+    },
+    {
+     "for": "differs",
+     "file": "docs/completion-plan.md",
+     "quote": "D19-38 列の制約を、書く行についてだけ確かめる 承認",
+     "at": "4c442cc2"
+    }
    ]
   },
   {
@@ -4206,10 +4454,22 @@
    "title": "INTERVAL の値を、ナノ秒まで持つ",
    "choice": "モデルの INTERVAL は、秒の小数点の後を 9 桁まで持つ。マイクロ秒の整数倍であることの前提は無くす。公式仕様が定めない規則は、公開ソースと有限回の観察によるものとして、仕様が保証する規則と分けて示す。DATE、DATETIME、TIMESTAMP に細かい INTERVAL を足すか引く計算では、公開ソースには切り捨てる動作と正確に足す動作があるが、観察した BigQuery は失敗した。モデルは失敗とし、観察だけによることを、信頼境界と報告に書く。割り算と AVG の結果がマイクロ秒の整数倍でないときは、切り捨てた値（観察した動作）と、ナノ秒までの値（公開ソースのもう 1 つの動作）の、どちらもありうるものとする。",
    "answers": {
-    "widensTrust": {"is": true, "why": "公式仕様が定めない規則のうち、有限回の観察と公開ソースによるものを、信頼境界に加える"},
-    "changesRequirement": {"is": false, "why": "19 回目の指示の作業の前には、INTERVAL の細かさを述べる条件は無かった"},
-    "dropsForForm": {"is": false, "why": "該当しない"},
-    "mergesForProof": {"is": false, "why": "該当しない"},
+    "widensTrust": {
+     "is": true,
+     "why": "公式仕様が定めない規則のうち、有限回の観察と公開ソースによるものを、信頼境界に加える"
+    },
+    "changesRequirement": {
+     "is": false,
+     "why": "19 回目の指示の作業の前には、INTERVAL の細かさを述べる条件は無かった"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
+    },
     "losesGuarantee": {
      "is": false,
      "why": "該当しない"
@@ -4298,7 +4558,11 @@
     "formal/Flowtract/GoogleSql/Core/*"
    ],
    "records": [
-    {"for": "widensTrust", "file": "docs/completion-plan.md", "quote": "根拠の足りない部分は、保守的な意味論で扱う"},
+    {
+     "for": "widensTrust",
+     "file": "docs/completion-plan.md",
+     "quote": "根拠の足りない部分は、保守的な意味論で扱う"
+    },
     {
      "for": "covered",
      "file": "docs/completion-plan.md",

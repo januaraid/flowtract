@@ -71,6 +71,13 @@ def rows : List Row := [
     why := "2 つの記述が同じ意味かどうかは、機械的には決まらない。" },
   { principle := "A-5", number := 3, start := "機械的に導けないか、導くと複", use := .judged
     why := "2 つの記述が同じ意味かどうかは、機械的には決まらない。" },
+  { principle := "A-6", number := 1, start := "実装する機能・処理・状態・依存関係", use := .byFacts,
+    rules := [
+      { key := "part-need", effect := .investigate
+        applies := .both (.is .changesPart) (.no .partNeeded)
+        why := "足すか変える部分を必要とする要求か保証、または作る情報を使う人か処理が、示されていない。" }] },
+  { principle := "A-6", number := 2, start := "同じ要求と保証を満たせる案が複数", use := .judged
+    why := "どの案が単純かと、案が同じ要求と保証を満たすかは、案の中身を読み比べて分かる。" },
   { principle := "B-1", number := 1, start := "利用者の要求と新しい製品仕様", use := .judged
     why := "要求が条件に書かれているかは、要求の文と条件の文の意味を比べて分かる。" },
   { principle := "B-1", number := 2, start := "要件と実装・証明の食い違いが", use := .byFacts,
@@ -178,6 +185,8 @@ def rows : List Row := [
     why := "モデルが、許される結果をすべて含むかは、仕様の文と定義を読み比べて分かる。" },
   { principle := "C-1", number := 10, start := "関数の決定性は、関数の名前だけ", use := .judged
     why := "結果に影響するものがすべて挙がっているかは、関数の仕様の文を読んで分かる。" },
+  { principle := "C-1", number := 11, start := "既に信頼境界と認めた外部製品の", use := .judged
+    why := "根拠が合理的か、根拠を超えて動作を限っていないかは、根拠とモデルを読み比べて分かる。信頼が広がるかは、G-1 の条件 5 の規則が問う。" },
   { principle := "C-2", number := 1, start := "確かでない情報を、確定した事", use := .byFacts,
     rules := [
       { key := "overclaim", effect := .forbid
@@ -237,9 +246,37 @@ def rows : List Row := [
     rules := [
       { key := "limit-ground", effect := .investigate
         applies := .both (.is .addsLimit) (.no .limitGrounded)
-        why := "制限の目的と根拠が書かれていない。" }] },
-  { principle := "F-1", number := 5, start := "処理を速くしたり、メモリを減らし", use := .judged
-    why := "結果を使う人か処理があるかは、使い道をたどって分かる。" },
+        why := "制限の目的と根拠が書かれていない（資源の不足のために緩めるなら、原因の説明か、使用量が仕事に見合うと調べた結果か、戻す条件が無い）。" }] },
+  { principle := "F-2", number := 1, start := "処理を速くしたり、メモリを減らし", use := .judged
+    why := "結果の使い道は、使う人と処理をたどって分かる。必要とする要求か保証の有無は、A-6 の条件 1 の規則が問う。" },
+  { principle := "F-2", number := 2, start := "同じ結果と保証を得るのに要らない", use := .judged
+    why := "要らない計算や保持かどうかは、処理の中身を読んで分かる。" },
+  { principle := "F-2", number := 3, start := "入力が大きくなったときの、計算量", use := .judged
+    why := "増え方が仕事に見合うかは、処理の目的の理解による。計算量の保証の有無は、F-3 の条件 1 の規則が問う。重い証明は、ビルドの上限と記録で選んで読む。" },
+  { principle := "F-2", number := 4, start := "性能のために保証を弱めない。", use := .judged
+    why := "読みやすさと効果の釣り合いは、程度の判断である。保証が弱くなることは、G-1 の条件 5 の規則が問う。" },
+  { principle := "F-2", number := 5, start := "資源が足りなくなったら、原因を", use := .judged
+    why := "原因まで直したか、症状を抑えただけかは、変更と説明を読んで分かる。原因も戻す条件も書かずに上限を緩めることは、F-1 の条件 4 の規則が問う。" },
+  { principle := "F-2", number := 6, start := "利用者も負う開発の費用は、製品", use := .judged
+    why := "利用者の作業に要る部品かどうかは、取り込みをたどって、使い道を読んで分かる。" },
+  { principle := "F-3", number := 1, start := "計算量を保証する対象は、製品全体", use := .byFacts,
+    rules := [
+      { key := "cost-statement", effect := .investigate
+        applies := .both (.is .changesPart) (.both (.is .costMatters) (.no .costStated))
+        why := "計算量を保証する対象に当たる処理に、保証も、入力が限られている根拠も、手間が見合わないと判断した理由も、まだ判断していない理由と決める工程も無い。" }] },
+  { principle := "F-3", number := 2, start := "形式証明で保証した計算量を、恒久", use := .byFacts,
+    rules := [
+      { key := "cost-test", effect := .forbid
+        applies := .both (.is .keepsTest) (.is .repeatsCostProof)
+        why := "証明した計算量を、恒久的な性能テストで重ねて確かめない。" }] },
+  { principle := "F-3", number := 3, start := "性能の実測は、時間やメモリを使っ", use := .judged
+    why := "測った目的は、報告の文を読んで分かる。" },
+  { principle := "F-3", number := 4, start := "計算量を保証する仕組みも、必要最", use := .judged
+    why := "仕組みの負担が保証の価値に見合うかは、程度の判断である。仕組みを増やすことは、A-2 の条件 1 の規則が問う。" },
+  { principle := "F-3", number := 5, start := "計算量の上限は、製品が実際に動", use := .judged
+    why := "数え方が、かかる計算を隠していないかは、操作の作りを読んで分かる。" },
+  { principle := "F-3", number := 6, start := "変更によって計算量の上限が成り", use := .judged
+    why := "上限が選ばれた処理の入口から述べられているか、届かない範囲が書かれているかは、命題と処理を読み比べて分かる。" },
   { principle := "G-1", number := 1, start := "今ある判断原則から 1 通り", use := .byFacts,
     rules := [
       { key := "determined", effect := .delegate
@@ -365,11 +402,13 @@ def rows : List Row := [
     rules := [
       { key := "logic-to-trust", effect := .forbid
         applies := .is .trustsOwnLogic
-        why := "自前の判断は、証明するか、未完了の作業として残す。信頼境界に移して検査を減らさない。" }] },
+        why := "自前の判断は、証明するか、未完了の作業として残し、検証の成立の根拠にしない。信頼境界に移して検査を減らさない。" }] },
   { principle := "G-7", number := 4, start := "不具合の再現や調査のための実", use := .judged
     why := "実験か恒久的なテストかは、残した後の使い方による。残すなら、条件 1 の規則が問う。" },
   { principle := "G-7", number := 5, start := "検査の件数を、品質の代わりの", use := .judged
     why := "件数を基準として使っているかは、報告の文を読んで分かる。" },
+  { principle := "G-7", number := 6, start := "Flowtract 自身が行う意味の変換", use := .judged
+    why := "どの処理が意味を変え、どこで必要かは、処理の中身を読んで分かる。証明していない処理を信頼することは、G-1 の条件 5 の規則が問う。" },
   { principle := "H-1", number := 1, start := "利用者が依存先に指定できる公", use := .byFacts,
     rules := [
       { key := "published-version", effect := .forbid
@@ -380,6 +419,8 @@ def rows : List Row := [
       { key := "new-version", effect := .investigate
         applies := .both (.is .breaksCompat) (.no .versionRenewed)
         why := "使えなくなるものがあるのに、形式や版の番号が新しくなっていない。" }] },
+  { principle := "H-1", number := 3, start := "正式リリースの前は、既存の開発版", use := .judged
+    why := "互換性のためだけの部分かどうかは、その部分を必要とする要求をたどって分かる。使えなくなる形式の版を新しくしたかは、条件 2 の規則が問う。" },
   { principle := "H-2", number := 1, start := "意図して提供する利用者向けの", use := .judged
     why := "意図して提供した機能かどうかは、作った経緯による。" },
   { principle := "H-2", number := 2, start := "既存の機能を削除・変更すると", use := .byFacts,
