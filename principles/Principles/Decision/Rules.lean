@@ -185,6 +185,8 @@ def rows : List Row := [
     why := "モデルが、許される結果をすべて含むかは、仕様の文と定義を読み比べて分かる。" },
   { principle := "C-1", number := 10, start := "関数の決定性は、関数の名前だけ", use := .judged
     why := "結果に影響するものがすべて挙がっているかは、関数の仕様の文を読んで分かる。" },
+  { principle := "C-1", number := 11, start := "既に信頼境界と認めた外部製品の", use := .judged
+    why := "根拠が合理的か、根拠を超えて動作を限っていないかは、根拠とモデルを読み比べて分かる。信頼が広がるかは、G-1 の条件 5 の規則が問う。" },
   { principle := "C-2", number := 1, start := "確かでない情報を、確定した事", use := .byFacts,
     rules := [
       { key := "overclaim", effect := .forbid
@@ -405,6 +407,8 @@ def rows : List Row := [
     why := "実験か恒久的なテストかは、残した後の使い方による。残すなら、条件 1 の規則が問う。" },
   { principle := "G-7", number := 5, start := "検査の件数を、品質の代わりの", use := .judged
     why := "件数を基準として使っているかは、報告の文を読んで分かる。" },
+  { principle := "G-7", number := 6, start := "Flowtract 自身が行う意味の変換", use := .judged
+    why := "どの処理が意味を変え、どこで必要かは、処理の中身を読んで分かる。証明していない処理を信頼することは、G-1 の条件 5 の規則が問う。" },
   { principle := "H-1", number := 1, start := "利用者が依存先に指定できる公", use := .byFacts,
     rules := [
       { key := "published-version", effect := .forbid
@@ -415,6 +419,8 @@ def rows : List Row := [
       { key := "new-version", effect := .investigate
         applies := .both (.is .breaksCompat) (.no .versionRenewed)
         why := "使えなくなるものがあるのに、形式や版の番号が新しくなっていない。" }] },
+  { principle := "H-1", number := 3, start := "正式リリースの前は、既存の開発版", use := .judged
+    why := "互換性のためだけの部分かどうかは、その部分を必要とする要求をたどって分かる。使えなくなる形式の版を新しくしたかは、条件 2 の規則が問う。" },
   { principle := "H-2", number := 1, start := "意図して提供する利用者向けの", use := .judged
     why := "意図して提供した機能かどうかは、作った経緯による。" },
   { principle := "H-2", number := 2, start := "既存の機能を削除・変更すると", use := .byFacts,

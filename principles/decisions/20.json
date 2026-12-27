@@ -1,8 +1,8 @@
 {
- "title": "実装の必要最小性と計算効率の判断原則（2026-12-26 の追加の指示）",
+ "title": "20 回目の指示の作業までに加えた判断原則（2026-12-26 の追加の指示、2026-12-28 の決定）",
  "range": {
-  "base": "47e71acb",
-  "head": "754ccdc1"
+  "base": "77ba3b3e",
+  "head": "HEAD"
  },
  "matters": [
   {
@@ -458,6 +458,272 @@
    "covers": [],
    "paths": [
     "principles/Principles/Decision/*"
+   ]
+  },
+  {
+   "id": "D20-P6",
+   "title": "判断原則に、外部製品の信頼境界、形式証明の対象、正式リリース前の互換性の条件を加えた",
+   "choice": "C-1、G-7、H-1 に条件を 1 つずつ加えた。原則は増やしていない。外部製品の信頼境界は、モデルに入れる動作の根拠を扱う C-1 に、意味の変換の保証は、Flowtract 自身の品質を扱う G-7 に、互換性は、公開した版の扱いを決める H-1 に置いた。B-5 の条件 4 にあった重なる文は除き、C-1 を指した。内容はオーナーの決定により、文と確かめ方は実装者が書いた。",
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "オーナーが 2026-12-28 に、加える 3 つの内容を決めた"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "原則の一覧の文なので、後から直せる"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "オーナーが決めた内容を書くだけで、新しい方針は決めない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": true,
+     "why": "条件を 3 つ加えた"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "records": [
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "既に信頼境界と認められた外部製品の動作を、公式仕様、公開された実装、実機の観測などの合理的な根拠に基づいて意味論に反映することは、実装者が判断する。"
+    },
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "Flowtract 自身が行う意味の変換は、前後の意味の対応を形式的に保証する。"
+    },
+    {
+     "for": "newPrinciple",
+     "file": "docs/completion-plan.md",
+     "quote": "正式リリースまでは、既存の開発版との互換性を設計の制約にしない。"
+    },
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "既に信頼境界と認められた外部製品の動作を、公式仕様、公開された実装、実機の観測などの合理的な根拠に基づいて意味論に反映することは、実装者が判断する。"
+    },
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "Flowtract 自身が行う意味の変換は、前後の意味の対応を形式的に保証する。"
+    },
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "正式リリースまでは、既存の開発版との互換性を設計の制約にしない。"
+    }
+   ],
+   "paths": [],
+   "covers": [
+    "principle text added: 既に信頼境界と認めた外部製品の動作は、合理的な根拠を記録して実装者がモデルに入れ、根拠が競合するか、根拠を超えて動作を限ることになるなら、保守的な意味論を選ぶ",
+    "principle text added: Flowtract 自身が行う意味の変換は、変換の前後で意味が対応することを、必要な箇所のすべてに適用されることまで含めて、形式的に保証する",
+    "principle text added: 正式リリースの前は、既存の開発版との互換性を設計の制約にせず、要求への忠実さ、正しさ、実装の簡潔さを優先する"
+   ]
+  },
+  {
+   "id": "D20-P7",
+   "title": "加えた 3 つの条件に合わせて、判定の質問の文を直した",
+   "choice": "widensTrust は、既に認めた外部製品について、公式の仕様のほか、公開された実装と観測を根拠にモデルへ入れることを含まないとし、新しい製品、根拠を超えた限定、Flowtract 自身の証明していない処理は含むと書いた。breaksCompat と userRisk は、正式リリースの前の、開発版との互換性の喪失だけでは、オーナーの判断にしないと書いた。規則、質問、定理の数は増やさない。版の番号を新しくしたかを問う規則は残した。",
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "mechanism",
+    "progress"
+   ],
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "決まった内容を、今ある質問の文に当てはめる"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "原則の一覧の文なので、後から直せる"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "オーナーが決めた内容を書くだけで、新しい方針は決めない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "dropsCheck": {
+     "is": false,
+     "why": "規則は除いていない"
+    },
+    "keepsTest": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "trustsOwnLogic": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "paths": [
+    "principles/Principles/Decision/Model.lean",
+    "docs/development-principles.md"
+   ],
+   "covers": []
+  },
+  {
+   "id": "D20-P8",
+   "title": "19 回目の指示の作業の完了と、件ごとの決定を記録した",
+   "choice": "承認の記録、計画の 5.16 節、CLAUDE.md に、オーナーの決定を書いた。19.json には、9 件の決定の記録を引用し、範囲の終わりを dev.6 の内容（77ba3b3e）とした。",
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "オーナーの 2026-12-28 の決定を書いたもの"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "オーナーが決めた内容を書くだけで、新しい方針は決めない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/completion-plan.md",
+     "quote": "19 回目の指示の作業を、開発工程として完了したものと認めた。"
+    }
+   ],
+   "paths": [
+    "docs/completion-plan.md"
+   ],
+   "covers": [
+    "file changed (policy): CLAUDE.md",
+    "file changed (policy): docs/approvals.md"
    ]
   }
  ]
