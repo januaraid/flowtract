@@ -372,6 +372,11 @@ theorem callIn_last (z c : Msg) : callIn z c = c ∨ ∃ x, (x = z ∨ x = origi
 /-- 意味: 答えから、`notNow` の部分を除いたもの。 -/
 def nowOnly (m : Msg) : Msg := (swap (fun _ => false) (fun _ x => if notNow x then some (.mk x.type []) else none) m 0).1
 
+/-- A constant is computed when the statement is analysed, so one in the default value of a column carries the zone of the analysis wherever it is used.
+
+意味: 答えから、設定（OPTIONS）の値だけを除いたもの。列の既定の値は残る。 -/
+def withoutOptions (m : Msg) : Msg := (swap (fun _ => false) (fun _ x => if x.type == "googlesql.ResolvedOptionProto" then some (.mk x.type []) else none) m 0).1
+
 /-- 意味: 組み込みの関数の呼び出しであること。 -/
 def isBuiltIn (c : Msg) : Bool := (calledName c).all fun x => "GoogleSQL:".toList.isPrefixOf x.1.toList
 
