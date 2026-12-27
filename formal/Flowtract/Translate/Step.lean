@@ -2077,12 +2077,17 @@ def strayKeys (checked : Bool) (done : List Done) : List (String × String × St
     else (done.find? fun d => d.makes t || d.tables.any (·.table == t)).map fun d => (d.raw.name, entry, t, k)
 
 /-- 意味: 依存閉包の外の要素の文のうち、キーか行の期限について読み切れないか、ここで読まないもの（`RawNode.keysUnread`）で、パイプラインの読むか作るテーブルに関わりうるもの。前提を挙げるノードと、前提の文の組。
-同じ文を持つ要素は、1 つの前提にまとめる。 -/
+すること全体が分からないものは、1 つの前提にまとめる。ほかは、文ごとに 1 つ。 -/
 def unreadKeys (done : List Done) : List (String × String) :=
   let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
   done.getLast?.toList.flatMap fun d =>
-    let open? := d.raw.keysUnread.filter fun x => !inside.contains x.1 && (x.2.2.2.isEmpty || x.2.2.2.any fun t => done.any fun e => e.makes t || e.tables.any (·.table == t))
-    (open?.map (·.2)).eraseDups.map fun u => (d.raw.name, GoogleSql.unreadText ((open?.filter (·.2 == u)).map (·.1)).eraseDups u.1 u.2.1 u.2.2)
+    let open? := d.raw.keysUnread.filter fun x => !inside.contains x.entry && (x.tables.isEmpty || x.tables.any fun t => done.any fun e => e.makes t || e.tables.any (·.table == t))
+    let shown (p : Adapter.UnreadStatement → Bool) := let xs := open?.filter p; GoogleSql.entriesShown (xs.map (·.entry)).eraseDups ((xs.filter (·.always)).map (·.entry)).eraseDups
+    let hidden (p : Adapter.UnreadStatement → Bool) := ((open?.filter fun x => x.kind == .hidden && p x).map (·.entry)).eraseDups
+    let texts := ((open?.filter (·.kind == .text)).map (·.statement)).eraseDups
+    let rest := ((open?.filter fun x => x.kind != .text && x.kind != .hidden).map fun x => (x.kind, x.statement, x.tables)).eraseDups
+    ((if (hidden fun _ => true).isEmpty && texts.isEmpty then [] else [GoogleSql.unreadListText (texts.map fun t => (t, shown fun x => x.kind == .text && x.statement == t)) (hidden fun _ => true) (hidden (·.always))]) ++
+      rest.map fun u => GoogleSql.unreadText (shown fun x => (x.kind, x.statement, x.tables) == u) u.1 u.2.1 u.2.2).map (d.raw.name, ·)
 
 /-- That the rows satisfy a key is checked in the model after the statements that add or change rows (`GoogleSql.Tree.Scope.keyChecks`), also for a key that some entry of the project declares and
 that can be there before the first statement (`Adapter.RawNode.known`). What cannot be checked there is told here.
