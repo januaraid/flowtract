@@ -1230,18 +1230,23 @@ def sameParameter (a b : Contract) (i j : Nat) : Bool :=
   let y := (b.inputs.getD j "").toLower
   decide (i = j ∧ (i = 0 ∨ x = "" ∨ y = "") ∨ x ≠ "" ∧ x = y)
 
-/-- 意味: 式の中で呼ぶ関数 `n` について、同じ数の引数を取る契約が 2 つ以上あり、位置 `i` の引数の型が、別の契約の同じ引数の型と違うこと。解析器が初めから持つ関数は、解析器が型を決めるので、含まない。
+/-- 意味: 2 つの型が違い、片方の型の値が、書かれたままではもう片方の型の値に変換されうること。STRUCT とほかの型との間の変換は、GoogleSQL に無い。 -/
+def mayConvert (t u : Option SqlType) : Bool :=
+  let isStruct : Option SqlType → Bool := fun | some (.struct _) => true | _ => false
+  decide (t ≠ u) && isStruct t == isStruct u
+
+/-- 意味: 式の中で呼ぶ関数 `n` について、同じ数の引数を取る契約が 2 つ以上あり、位置 `i` の引数の型が、別の契約の同じ引数の型と、変換できる形で違うこと（`mayConvert`）。解析器が初めから持つ関数は、解析器が型を決めるので、含まない。
 表関数の契約が挙げるのは、引数ではなく表の列の型なので、含まない。 -/
 def severalTypes (E : List Extern) (n : String) (i : Nat) : Bool := E.any fun a => E.any fun b =>
   decide (a.name = n ∧ b.name = n) && a.context.isSome && b.context.isSome && a.contract.form.inExpression && b.contract.form.inExpression &&
     decide (a.contract.form.input.length = b.contract.form.input.length) &&
-    (List.range b.contract.form.input.length).any fun j => sameParameter a.contract b.contract i j && decide (a.contract.form.input[i]? ≠ b.contract.form.input[j]?)
+    (List.range b.contract.form.input.length).any fun j => sameParameter a.contract b.contract i j && mayConvert a.contract.form.input[i]? b.contract.form.input[j]?
 
 /-- 意味: 契約の相手の、文での名前。スクリプトの作る関数と、宣言した外部の関数とモデル。 -/
 def Decls.spellings (D : Decls) : Spellings :=
   ⟨fun n k => (scriptSpelling n).or ((D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling)), D.model?, severalTypes D.externs⟩
 
-/-- 題名: 式の中で呼ぶ 1 つの関数について、同じ数の引数を取る 2 つの契約が、1 つの引数の型を別々に書いていれば、その引数は、型の違うものとして扱われる
+/-- 題名: 式の中で呼ぶ 1 つの関数について、同じ数の引数を取る 2 つの契約が、1 つの引数に、間で変換がありうる別々の型を書いていれば、その引数は、型の違うものとして扱われる
 
 変数:
 * `D` — 宣言の一覧
@@ -1249,10 +1254,10 @@ def Decls.spellings (D : Decls) : Spellings :=
 * `i`、`j` — その引数の、それぞれの契約での位置 -/
 theorem several_told {D : Decls} {a b : Extern} (ha : a ∈ D.externs) (hb : b ∈ D.externs) (hn : b.name = a.name) (ka : a.context.isSome = true) (kb : b.context.isSome = true)
     (fa : a.contract.form.inExpression = true) (fb : b.contract.form.inExpression = true) (hl : a.contract.form.input.length = b.contract.form.input.length)
-    {i j : Nat} (hj : j < b.contract.form.input.length) (hs : sameParameter a.contract b.contract i j = true) (hi : a.contract.form.input[i]? ≠ b.contract.form.input[j]?) :
+    {i j : Nat} (hj : j < b.contract.form.input.length) (hs : sameParameter a.contract b.contract i j = true) (hi : mayConvert a.contract.form.input[i]? b.contract.form.input[j]? = true) :
     D.spellings.several a.name i = true := by
-  have h : ((List.range b.contract.form.input.length).any fun j => sameParameter a.contract b.contract i j && decide (a.contract.form.input[i]? ≠ b.contract.form.input[j]?)) = true :=
-    List.any_eq_true.2 ⟨j, List.mem_range.2 hj, by rw [hs, decide_eq_true hi]; rfl⟩
+  have h : ((List.range b.contract.form.input.length).any fun j => sameParameter a.contract b.contract i j && mayConvert a.contract.form.input[i]? b.contract.form.input[j]?) = true :=
+    List.any_eq_true.2 ⟨j, List.mem_range.2 hj, by rw [hs, hi]; rfl⟩
   refine List.any_eq_true.2 ⟨a, ha, List.any_eq_true.2 ⟨b, hb, ?_⟩⟩
   rw [h, hn, ka, kb, fa, fb, hl]
   simp

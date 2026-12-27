@@ -593,8 +593,8 @@ def onceTemplate : Template where
 
 /-- 意味: 外部の処理の契約についての前提の文のすべて（`Translate.contractAsks`）。 -/
 def contractTemplates : List Template :=
-  (choices [[[Translate.contractAsk hole hole hole]], [[], [Translate.typesAsk hole]],
-    [] :: [Translate.resultColumnsAsk] :: [some .before, some .after, none].map (fun p => [Translate.rowwiseAsk p]),
+  (choices [[[Translate.contractAsk hole hole hole]], [Translate.typesAsk hole] ::
+      ([] :: [Translate.resultColumnsAsk] :: [some .before, some .after, none].map (fun p => [Translate.rowwiseAsk p])).flatMap fun x => [x, Translate.constantsAsk hole :: x],
     [[], [Translate.collationAsk]], [] :: [Translate.onceAsk] :: [false, true].flatMap (fun run => [none, some hole].map fun ns => [Translate.sameAsk run ns]),
     [[], [Translate.projectAsk]],
     [[], [Translate.readingAsk false], [Translate.readingAsk true]]]).map (ofAsks "" "")

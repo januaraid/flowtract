@@ -226,7 +226,7 @@ flowtract instruct --task repair --artifact requirement --project flowtract [--t
 ```lean
 def churnPrediction : Flowtract.GoogleSql.Core.Contract where
   callee := { fn := "ML.PREDICT", model := some "my-project.ml.churn" }
-  form := .rowwise [.int64] [("score", .float64)]   -- 1 行ごとに呼ぶ。入力の列の型と、足される列
+  form := .rowwise [.int64] [("score", .float64)]   -- 1 行ごとに呼ぶ。入力の列の型と、足される列のすべて
   inputs := ["customer_id"]                         -- 契約が述べる列だけ。渡す表がほかの列を持っていてもよい
   rows := { min := 1, max := some 1 }               -- 入力の 1 行に、ちょうど 1 行を返す
   allows := Clause.eachRow (Clause.floatBetween 0 (.ofInt 0) (.ofInt 1))
@@ -251,6 +251,7 @@ def contracts : List Flowtract.GoogleSql.Core.Contract := [churnPrediction]
 - 失敗しうる呼び出しがあると、正常実行は証明できない。SQL が失敗の条件（たとえば NULL の入力）を避けているなら、`fails` にその条件だけを書けばよい。避けるとは、渡す値がその条件に当たらないことである。呼び出しを `IF` や `CASE` で囲んでも、避けたことにはならない。
 - **形**（`form`）は 6 つある。式の中の関数は `.scalar`、集約は `.aggregate`、ウィンドウ関数は `.window`、行ごとに呼ぶ表関数は `.rowwise`、1 つの表を受け取る表関数は `.table`、2 つ以上の表を受け取るか、表を受け取らない表関数は `.tables`。
 - **名前のある引数**は、`AI.GENERATE` のような式の中の関数では `inputs` に、表関数の定数の引数では `options` に、名前を並べる（型は `consts`）。契約は、ちょうどその引数を渡す呼び出しだけに使える。呼び方が 2 通りあれば契約を 2 つ書き、`callee` の `variant` に別々の語を付ける。
+- **表関数の契約には、関数が返す列をすべて挙げる。使わない列も挙げる**（`rowwise` では、足される列のすべて）。挙げていない列があると、SQL がその名前を書いていなくても、`PIVOT` などの結果が変わりうる。どの列が返るかは、`flatten_json_output` のような定数の引数の値にもよる。契約は値を見ないので、SQL が書いた値について契約が成り立つことを確かめる。
 - 行ごとに呼ぶ表関数（`rowwise`）の結果の列は、名前で読む。`SELECT *` のように列の順序に左右されうる文は、対応範囲外になる。参照文書が、新しい列の置き場所を定めていないからである。
   持ち主が順序を確かめたときだけ、`placement := some .before`（入力の表の列の前。`.after` なら後）と書けば、そのような文も扱う。書いた順序は、外部で確かめる前提になる。
 - スクリプトが呼び出す手続きと、計算できない `EXECUTE IMMEDIATE` は、`effect` を書いた契約で宣言する（`docs/external-contracts.md` 2.1 節）。
