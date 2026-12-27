@@ -38,7 +38,7 @@ def largest : Counterexample where
   reference := .early
 
 theorem overflow_refutes : runRefutes guarded [] [] largest :=
-  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run)
 
 /-- The claim that the evaluation in the written order fails too is refuted: that run succeeds, without a row. -/
 theorem overflow_only_early : (guarded.written plainWorld largest.db fun _ => {}).ok = true ∧
@@ -69,10 +69,10 @@ def zero (r : Reference) : Counterexample where
   reference := r
 
 theorem beside_refutes : runRefutes beside [] [] (zero .written) :=
-  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run)
 
 theorem guarded_in_refutes : runRefutes guardedIn [] [] (zero .early) :=
-  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run)
 
 /-- The division that `IF` guards fails beside the row, so the data cannot say that the evaluation as written fails. -/
 theorem guarded_in_not_written : ¬ (zero .written).WrittenShows guardedIn plainWorld fun _ => {} := by decide
@@ -97,10 +97,10 @@ def twoRows (e : Err) (r : Reference) (c : Option NodeCause := none) : Counterex
 def division : NodeCause := ⟨"mart.t", ⟨[], some 0, [0], [some (Value.int 0), some (Value.int 0)], .divByZero⟩⟩
 
 theorem kept_row_refutes : runRefutes twoErrors [] [] (twoRows .divByZero .written (some division)) :=
-  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run)
 
 theorem dropped_row_refutes : runRefutes twoErrors [] [] (twoRows .overflow .early) :=
-  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run)
 
 /-- The overflow needs the dropped row, so the data cannot say that the evaluation as written shows it, although that evaluation
 fails as well. -/
@@ -132,7 +132,7 @@ def noScore : Counterexample where
   shown := .success [[Value.int 1, none]]
 
 theorem null_score_refutes : postRefutes scores [weak] everyScore [] noScore := by
-  refine postRefutes_of ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .ok [[none]], fun _ => .plain⟩ (fun _ => {}) rfl (by decide) ?_ nofun (by same_run)
+  refine postRefutes_of ⟨fun _ => .ofDay 0 (by decide), .plain, fun _ _ _ => .ok [[none]], fun _ => .plain⟩ (fun _ => {}) rfl (by decide +kernel) ?_ nofun (by same_run)
     (by intro h; exact h _ (List.mem_singleton.2 rfl) rfl)
   have ok : ∀ a, weak.Permits a (.ok [[none]]) := fun a => by
     refine ⟨⟨?_, by simp [weak, RowCount.has]⟩, trivial⟩
@@ -167,7 +167,7 @@ def renamed : Counterexample where
   note := "a name is written in capital letters"
 
 theorem renamed_refutes : postRefutes users [] sameNames [] renamed := by
-  refine postRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run) ?_
+  refine postRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run) ?_
   intro h
   obtain ⟨_, e, s, hs, q⟩ := h _ (List.mem_singleton.2 rfl)
   cases e

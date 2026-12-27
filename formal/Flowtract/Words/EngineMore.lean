@@ -193,6 +193,7 @@ reading_noun snapshotUpdateWord : "snapshot の宣言" := Adapter.SnapshotUpdate
 reading_phrase dbtNameOf (leaf : String) (e : Adapter.Json) : "dbt の要素{e}の名前（relation_name があり、データベース・スキーマ・テーブル名がそろえばそれらを連結した名前、そうでなければ識別名、テーブル名は名前{leaf}の項目から）" := Adapter.Dbt.nameOf leaf e
 reading_phrase dbtIdOf (e : Adapter.Json) : "dbt の要素{e}の識別名（unique_id）" := Adapter.Dbt.idOf e
 reading_phrase dbtConfigOf (e : Adapter.Json) : "dbt の要素{e}の設定（config）" := Adapter.Dbt.configOf e
+reading_phrase dbtStrategyOf (e : Adapter.Json) : "dbt の要素{e}に書かれた、増分更新の方式の名前（書かれていないか、空の文字列なら、値なし）" := Adapter.Dbt.strategyOf e
 reading_phrase dbtDepsOf (ctx : Adapter.Dbt.Context) (e : Adapter.Json) : "dbt の要素{e}の宣言された依存先の名前の一覧（文脈は{ctx}）" := Adapter.Dbt.depsOf ctx e
 reading_phrase dbtIdMap (m : Adapter.Json) : "マニフェスト{m}の、識別名から名前への対応表" := Adapter.Dbt.idMap m
 reading_phrase dbtAlwaysRebuilt (e : Adapter.Json) : "dbt のモデル{e}が、どの実行でも、作成のクエリの結果で作り直されるかどうか"

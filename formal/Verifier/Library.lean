@@ -25,7 +25,7 @@ with, and are part of the executable:
   declarations by line. A theorem is never followed into its proof.
 * **Lemmas** (`group = "lemma"`): every theorem and definition of the module
   `Flowtract.GoogleSql.Core.Lemmas` (supporting lemmas about the evaluation of SQL, written for
-  authors of proofs), then the fixed lists `goalLemmas`, `stateLemmas` for tables that keep their content and `clockLemmas` for the current date and time. A theorem is shown by its
+  authors of proofs), then the fixed lists `goalLemmas`, `stateLemmas` for tables that keep their content, `keyLemmas` for a declared key, `clockLemmas` for the current date and time and `dateLemmas` for dates of the data. A theorem is shown by its
   documentation comment and its statement as Lean prints it from the checked type (with
   the namespaces `Flowtract`, `Flowtract.Verify` and `Flowtract.GoogleSql.Core` open) — not as
   written, and never with a part of its proof.
@@ -84,10 +84,11 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas shown besides those of `Flowtract.GoogleSql.Core.Lemmas`, in the order they are shown. -/
 def goalLemmas : List Name :=
   [ -- the goals of a run
-    ``goals_iff, ``Closure.Goal.tables, ``Closure.Steps.table, ``Closure.Goal.storedTables, ``Closure.StoredSteps.table, ``Closure.StoredSteps.reading, ``Datum.write_array,
-    ``Datum.write_floats, ``Row.write_cons_asIs, ``Row.write_cons_float, ``Row.written_map,
+    ``goals_iff, ``Closure.Goal.tables, ``Closure.Steps.table, ``Closure.Goal.storedTables, ``Closure.StoredSteps.table, ``Closure.StoredSteps.floats, ``Closure.StoredSteps.reading, ``Datum.write_array,
+    ``Datum.write_floats, ``Row.write_cons_asIs, ``Row.write_cons_iff, ``Row.write_cons_float, ``Row.write_always, ``Row.written_map,
+    ``Row.kept_rows, ``Row.kept_get, ``Row.write_get, ``Row.write_kept_of, ``Row.write_kept, ``Row.Stored.of_write, ``Row.kept_cons, ``Row.kept_typed,
     ``Closure.holds_view, ``successGoal_iff_runGoal, ``runGoal.ok,
-    ``inputsConform_iff, ``InputRow.notNull, ``Value.int_cases, ``Value.bool_cases,
+    ``inputsConform_iff, ``InputRow.notNull, ``Value.int_cases, ``Value.bool_cases, ``Value.str_cases, ``Value.date_cases, ``Value.timestamp_cases, ``Row.Typed.each, ``Row.Typed.uncons,
     ``Runs.mono, ``postGoal_mono, ``runGoal_mono, ``satGoal_mono,
     -- a pipeline with cases
     ``Program.postGoal_parts, ``Program.runGoal_parts, ``stateSatisfies_holds, ``Program.after_every_run, ``Program.after_every_run_parts,
@@ -96,16 +97,21 @@ def goalLemmas : List Name :=
     -- the premises can hold together
     ``satShown_of_input, ``satShown_empty, ``satShown_computed, ``satShown_at, ``satShown_nil, ``satGoal_nil, ``satGoal_of_input,
     -- the parts of a query that `Lemmas` does not have
-    ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.agg_mem, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.each_true, ``Expr.col_cell, ``Rel.den_typed,
+    ``Rel.left_rows, ``Rel.full_rows, ``Rel.union_rows, ``Rel.limit_rows, ``Rel.agg_mem, ``Rel.agg_nodup, ``nodup_range, ``Rel.agg_source, ``Rel.agg_max, ``Rel.agg_min, ``Rel.agg_count, ``Rel.agg_max_reach, ``SumFits.of_bounds, ``Rel.project_adds, ``Expr.col_cell,
+    -- what a condition that is TRUE says about the values, and values of functions
+    ``Expr.each_true, ``Expr.any_true, ``Expr.eq_true, ``Expr.not_true, ``Rel.apply_exists, ``Rel.asksIn, ``Rel.apply_in, ``Expr.col_true, ``Expr.notNull_true, ``Expr.int_true, ``Expr.int_cols, ``Expr.call_ok, ``Fns.case_ascii, ``Fns.greatest_int, ``Fns.least_int, ``Expr.call_builtin₂, ``Expr.safe_builtin, ``Expr.ifNull_int, ``AssumptionDef.holds.rows, ``Fns.case_null,
+    ``Fns.value_null, ``extreme_mem, ``Value.le_int, ``Rel.den_typed,
     ``Datum.optHasType_iff, ``Row.write_asIs, ``Fn.dateAt_ok,
     -- contracts
     ``GoogleSql.Core.Contract.realizable_of_fails, ``GoogleSql.Core.Contract.realizable_of_row, ``GoogleSql.Core.Contract.realizable_of_output,
     ``Rel.rowwise_once, ``Rel.rowwise_once_map, ``Rel.table_rows, ``Closure.Steps.fits, ``Decls.Fits.typed,
     -- recursions
     ``Rel.recur_all, ``Rel.recur_mem, ``Rel.recur_base, ``Rel.recur_step, ``Rel.recur_level, ``Rel.recur_ends, ``Rel.recur_risks,
+    -- the check of what a statement writes
+    ``Rel.settled_den, ``Rel.settled_risks, ``Rel.checked_risks, ``Rel.checked_rows, ``Closure.Steps.checked, ``Closure.StoredSteps.checked,
 -- no failure, and what a query keeps of the rows it reads
     ``Rel.quiet_risks, ``Den.Keeps.scan, ``Den.Keeps.filter, ``Den.Keeps.project, ``Den.Keeps.apply, ``Den.Keeps.window, ``Den.Keeps.join,
-    ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key, ``Den.mem_join, ``Den.matched_one,
+    ``Rel.project_sub, ``Rel.filter_sub, ``Rel.window_mem, ``Rel.apply_mem, ``Den.Keeps.nodup, ``Den.Keeps.mem, ``eq_of_key, ``Den.mem_join, ``Den.matched_one,
     -- counterexamples
     ``postRefutes_of, ``runRefutes_of, ``conforms_nil, ``Counterexample.world_conforms, ``Counterexample.world_conforms_of_base, ``plainWorld, ``askWorld,
     ``runRefutes_cause, ``postRefutes_not_goal, ``runRefutes_not_goal ]
@@ -114,40 +120,57 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core in
 /-- The lemmas about tables that keep their content between runs, shown where the pipeline has one. -/
 def stateLemmas : List Name :=
   [``Program.goals_by_branch, ``Program.goals_of_one, ``Closure.Steps.kept, ``Program.goals_by_node, ``Program.NodeShown, ``Program.Given, ``Stages.NodeSteps, ``Stages.Before, ``Closure.Steps.stored,
-    ``restrictTo_eq, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.steps_of,
-    ``Merge.Rules.upsert_rows,
+    ``restrictTo_eq, ``KeyCols, ``KeyCols.one, ``KeyCols.many, ``Merge.unique_key, ``Merge.unique_key_stored, ``Merge.unique_key_arrays, ``Merge.unique_key_columns, ``Merge.unique_key_columns_stored, ``Merge.unique_key_columns_arrays, ``Merge.Patched, ``Merge.Patched.mem, ``Merge.Patched.keyed, ``Merge.append_arrays, ``Merge.Upserted, ``Merge.upsert, ``Merge.upsert_key, ``Merge.by_key, ``Merge.append_step, ``Merge.append_stored, ``Merge.replace, ``Merge.replace_listed, ``Merge.deletes, ``Merge.steps, ``Merge.unique_key_fixed, ``Merge.unique_key_fixed_stored, ``Merge.Upserted.keyed_split, ``Merge.steps_fixed, ``Merge.steps_stored, ``Merge.Rules.storing, ``Merge.steps_fixed_stored,
+    ``Merge.unique_key_checked, ``Merge.unique_key_checked_arrays, ``Merge.steps_checked, ``Merge.steps_checked_stored, ``Merge.steps_fixed_checked, ``Merge.steps_fixed_checked_stored, ``Merge.Rules.Writes, ``exprsSafe_fixed,
+    ``Merge.Rules.upsert_rows, ``Merge.Rules.one_of_key,
     ``Merge.Rules.insertOnly_rows, ``Merge.Rules.updateOnly_rows, ``Merge.Rules.result_keyed, ``Merge.Shape.result_length, ``Merge.overwrite_keyed,
     ``keyed_append, ``Merge.each, ``Rel.newer_rows,
     -- statements under a condition of a script, variables, a dbt microbatch, and partitions that are replaced
-    ``Closure.Steps.gated, ``Closure.StoredSteps.gated, ``Rel.single_rows, ``Rel.assigned_risks, ``Rel.assigned_rows, ``Rel.variable_risks, ``Rel.variable_rows, ``Rel.variable_reach, ``Rel.variable_select, ``Rel.count_rows, ``Expr.div_errs,
-    ``Closure.StoredSteps.plain, ``Batch.window_steps, ``Batch.source_rows, ``Batch.inWindow_some, ``Partitions.declared_step,
+    ``Closure.Steps.gated, ``Closure.StoredSteps.gated, ``Closure.Steps.opened, ``Closure.StoredSteps.opened, ``Closure.ungated, ``Closure.gatedBy, ``Closure.Steps.skipped, ``Closure.Steps.created, ``Closure.Steps.constant, ``Rel.exists_rows, ``Rel.single_rows, ``Rel.assigned_risks, ``Rel.assigned_rows, ``Rel.drawn_row, ``Rel.coin_row, ``Closure.Steps.coin, ``Rel.variable_risks, ``Rel.variable_rows, ``Rel.variable_reach, ``Rel.variable_select, ``Rel.count_rows, ``Expr.div_errs,
+    ``Closure.StoredSteps.plain, ``Batch.window_steps, ``Batch.source_rows, ``Batch.select_risks, ``Batch.inWindow_some, ``Partitions.declared_step,
     ``Partitions.replace_steps, ``Partitions.trunc_eval, ``Partitions.startOf_plain, ``Partitions.hit_of_mem,
     ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.setToField_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
     -- the variables and the loops of a script
     ``Rel.holds_risks, ``Rel.asked_risks, ``Rel.asked_rows, ``Rel.next_risks, ``Rel.next_rows, ``Rel.nextRow_risks, ``Rel.nextRow_rows, ``Rel.value_risks, ``Rel.value_rows, ``Rel.ownRow_risks, ``Rel.ownRow_rows,
     -- a dbt snapshot
     ``Snapshot.changed_eval, ``Snapshot.isNew_iff, ``Snapshot.isNew_absent, ``Snapshot.isChanged_iff, ``Snapshot.insertIf_absent, ``Snapshot.insertIf_iff, ``Snapshot.endIf_iff, ``Snapshot.noEnd_eval, ``Snapshot.noEndOf_eval, ``Snapshot.idOf_eval, ``Snapshot.recordId_inj, ``Snapshot.new_apart,
-    ``Snapshot.one_open, ``Merge.part_sublist, ``eq_alike]
+    ``Snapshot.staged, ``Snapshot.merge_steps, ``Snapshot.one_open, ``Merge.part_sublist, ``eq_alike]
+
+open Flowtract.GoogleSql.Core in
+/-- The lemmas about the check of a declared key, shown where the pipeline declares one. -/
+def keyLemmas : List Name :=
+  [``KeyHolds, ``Closure.Steps.primaryKey, ``KeyedAt.holds, ``KeyHolds.of_key, ``KeyHolds.key, ``RefHolds, ``Closure.Steps.foreignKey, ``Closure.Steps.asked]
 
 open Flowtract.GoogleSql.Core in
 /-- The lemmas about the current date and time, shown where a statement uses them. -/
 def clockLemmas : List Name :=
   [``Clock.InService.today, ``Clock.InService.near, ``Clock.InService.sub, ``Clock.InService.add, ``Clock.InService.subDays, ``Clock.InService.addDays, ``Clock.InService.dateAt, ``MomentsFit.before]
 
+open Flowtract.GoogleSql.Core in
+/-- The lemmas about dates taken from the data, shown to everyone. -/
+def dateLemmas : List Name := [``dateSub_days, ``dateAdd_days, ``dateOf_timestamp, ``Rel.daysBack_safe, ``Rel.daysBack_above_safe, ``Rel.daysBack_mem]
+
 /-- Said of statements that use the current date or time only. -/
 def Item.isClock (x : Item) : Bool := clockLemmas.any (·.toString == x.name)
+
+/-- Said of a declared key only. -/
+def Item.isKey (x : Item) : Bool := keyLemmas.any (·.toString == x.name)
+
+/-- Of the lemmas about a declared key, those a MERGE on a key of several columns needs too. -/
+def Item.isMergeKey (x : Item) : Bool := [".KeyHolds", ".KeyHolds.of_key"].any (x.name.endsWith ·)
 
 /-- Said of every pipeline with cases, also of one in which no table keeps its content. -/
 def Item.isCase (x : Item) : Bool := ["Flowtract.Verify.Program.goals_of_one", "Flowtract.Verify.Closure.Steps.kept"].contains x.name
 
 /-- Said of the variables, conditions and loops of a script only. -/
 def Item.isScript (x : Item) : Bool :=
-  ["Variable", "Loop", "Asserts"].any (x.modul == "Flowtract.GoogleSql.Core.Merge." ++ ·) || x.name.endsWith "Steps.gated" ||
+  ["Variable", "Loop", "Asserts", "Branched"].any (x.modul == "Flowtract.GoogleSql.Core.Merge." ++ ·) || x.name.endsWith "Steps.gated" ||
     ["withVar", "alone", "fieldOf", "assigned", "assigned_risks", "assigned_rows", "single_rows"].any (x.name == "Flowtract.GoogleSql.Core.Rel." ++ ·)
 
 /-- Said of tables that keep their content only. -/
 def Item.isState (x : Item) : Bool :=
-  !x.isCase && !x.isScript &&
+  !x.isCase && !x.isScript && !x.isKey &&
+    !["Closure.StoredSteps.checked", "Rel.limit_rows", "Rel.agg_nodup", "nodup_range", "Rel.agg_source"].any (x.name == "Flowtract.GoogleSql.Core." ++ ·) &&
     (x.modul.startsWith "Flowtract.GoogleSql.Core.Merge." && x.modul != "Flowtract.GoogleSql.Core.Merge.Rows" ||
       (x.modul == "Flowtract.Verify.Branches" && !["Flowtract.Verify.satShown_empty", "Flowtract.Verify.satShown_computed"].contains x.name) ||
       stateLemmas.any (·.toString == x.name))
@@ -216,8 +239,8 @@ def collect (roots : List Name) (withLemmas : Bool) : TermElabM (List Item) := d
   let mut lemmas : Array (Name × Nat) := #[]
   for n in env.header.moduleData[lemmasIdx]!.constNames do
     if let some (_, a, _) ← written n then lemmas := lemmas.push (n, a)
-  let lemmaNames := if withLemmas then (lemmas.qsort fun x y => x.2 < y.2).toList.map (·.1) ++ goalLemmas ++ stateLemmas ++ clockLemmas else []
-  for n in goalLemmas ++ stateLemmas ++ clockLemmas do
+  let lemmaNames := if withLemmas then (lemmas.qsort fun x y => x.2 < y.2).toList.map (·.1) ++ goalLemmas ++ stateLemmas ++ keyLemmas ++ clockLemmas ++ dateLemmas else []
+  for n in goalLemmas ++ stateLemmas ++ keyLemmas ++ clockLemmas ++ dateLemmas do
     unless env.contains n do throwError "library: no declaration {n}"
   for n in roots do
     unless env.contains n do throwError "library: no declaration {n}"

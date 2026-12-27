@@ -130,8 +130,8 @@ ZERO_ORDER = data("zeroOrder", ZERO, [[i(7), i(3), i(0)]], "An order with the am
 
 
 # The computed forms the instructions name: everything but the assumptions and the violation is computed.
-POST_COMPUTED = "postRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)"
-RUN_COMPUTED = "runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)"
+POST_COMPUTED = "postRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run)"
+RUN_COMPUTED = "runRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run)"
 
 
 def zero_theorem(model, name="zeroOrder"):
@@ -430,7 +430,7 @@ class Scenes:
         body = (ZERO_ORDER + "\n" + zero_theorem(model) + "\n"
                 + data("negativeOrder", negative, [[i(2), i(10), i(-5)]], "An order with a negative amount is put into the output.")
                 + f"\ntheorem negativeOrder_refutes : postRefutes {model} [] Shop.amountsPositive {assumed} negativeOrder :=\n"
-                  "  postRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl)\n    (by\n      intro a ha\n      cases List.mem_singleton.1 ha\n"
+                  "  postRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl)\n    (by\n      intro a ha\n      cases List.mem_singleton.1 ha\n"
                   "      intro _\n"
                   "      refine ⟨[" + order(negative[0]) + "], by decide, ?_⟩\n      intro order ho\n      cases List.mem_singleton.1 ho\n      decide)\n"
                   f"    (by same_run) {AMOUNT_VIOLATED}\n")

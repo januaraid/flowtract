@@ -155,12 +155,15 @@ External obligations (not established by Lean):
   the run may also succeed when another operand decides the result or is NULL; an error of an expression on a row
   that a condition (WHERE, ON, HAVING, QUALIFY) or LIMIT drops, on any combination of rows of the inputs of a join, on one side of a join
   alone, and on a row of a side an outer join keeps, filled with NULL, if it has no partner or a condition or an inner join above the outer join or inside
-  its other side can drop the partner first (alike for a subquery and LEFT JOIN UNNEST); an error of an aggregation or
+  its other side can drop the partner first (alike for LEFT JOIN UNNEST, and for a subquery once the columns it reads of its outer row are there, `GoogleSql.Core.Rel.finds`); an error of an aggregation or
   window computed before rows are dropped, over rows of one side of a join, each once, or over the rows two tables give
   together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
   MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
   of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
-  NULL although it has a partner; an expression the engine derives from an equality between columns; an expression over an input without rows;
+  NULL although it has a partner; an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
+  equality, and a join or a subquery it moves by a derived equality (so with `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by
+  `b.k = d.k`: head of `GoogleSql.Core.Early`); EXISTS computed before a column is there that only its select list reads; a provisional TRUE of EXISTS
+  or IN, before the condition or the comparison that decides it is applied; an expression over an input without rows;
   more than one row of a scalar subquery in the two cases the head of `GoogleSql.Core.Early` names; NULL in the place of the value of a variable of a script, which
   the model reads from a table with one row, while the SQL has no subquery there (`GoogleSql.Core.Rel.ofVariable`). Not counted either: an error of the branch a conditional expression does
   not choose, as documented — unless it comes from a subquery or an external call inside that branch, which is counted. This reading rests on the documentation and on a finite number of observations; it is
@@ -186,12 +189,21 @@ External obligations (not established by Lean):
   about. The premise is about shape only (`Verify.statePremise_shape_only`): it says nothing about which rows are there.
   NOT NULL, lengths and default values are read from the statements that create the table; that the real table has these, and no others, is
   confirmed outside, and is reported where a limit is written or a default value is used (`GoogleSql.Tree.Scope.notes`).
+  **A column's limits are checked on the rows that are written, and on no others.** NOT NULL, a length and a precision speak about the rows a statement writes; a row its query
+  does not yield (a WHERE, a join, HAVING, QUALIFY, LIMIT drops it) is never compared with them. The model has this as a table between the query and the check
+  (`GoogleSql.Core.Rel.settled`, `GoogleSql.Tree.insert_settled`, `update_settled`, `acts_settled`). Its ground is what a constraint of a table says, and finite observations: with INSERT, MERGE and CREATE TABLE AS, on
+  tables of 3 and of 300,000 rows, no dropped row made a statement fail, and a written row that breaks a limit did. No proof, and the documents do not say it in these words. It covers the check alone: an expression of the query, a CAST the author writes included, can still be
+  computed on a dropped row. Where the columns of the rows of the query are not known to the conversion, the check keeps the wider freedom of an expression.
+  A default value is computed where it is declared, and the statement fails if it does not fit its column (the page on default values, and a few observations): this is
+  part of the run (`GoogleSql.Tree.checks_held`); what is not computed cannot fail (`GoogleSql.Tree.settled_fine`). Definitions, and no theorems, are: that the limits a table carries through a script are those
+  written for its columns, that a value is rounded by the mode that is written, which forms a default value can have (`Expr.declarable`, from the same page), and that the outermost cast to the length or
+  precision of the column around a default value of CREATE TABLE is the one the analyzer adds (`Expr.asWritten`, seen for every form that was tried). The rows that ALTER TABLE, COPY and CLONE take over are not checked again.
 * ALTER TABLE on columns, and CREATE TABLE LIKE, COPY and CLONE (`GoogleSql.Tree.Scope.alterOf`, `Scope.inherited`). Assumed from the
   documents: a new column is NULL in the rows that are there, a kept or renamed column keeps its values, SET DATA TYPE converts as CAST does,
   the new table of LIKE, COPY and CLONE takes over columns, NOT NULL, lengths, default values, the demand of a partition filter, the expiry
   and the expiration of partitions, and the partitioning and the clustering that the statement does not write. A column of the new table keeps the rounding mode of the source, whatever `default_rounding_mode` the statement writes
-  (observed for LIKE; for COPY only the documents say it). A source that is declared with an expiration of partitions is refused, and so is a source that a node of the
-  pipeline makes with one of the others, or whose partitioning or clustering, followed over any number of copies, does not fit the statements (`Translate.takenFault?`).
+  (a few observations for LIKE, COPY and CLONE, fields and elements included; the documents say it of LIKE and COPY only). A source that is declared with an expiration of partitions is refused, and so is a source that a node of the
+  pipeline makes with one of the others (the demand of a partition filter is a premise about the new table instead: `Translate.taken_filter`), or whose partitioning or clustering, followed over any number of copies, does not fit the statements (`Translate.takenFault?`).
   That a statement succeeds, and that a source outside the pipeline has none of them, is confirmed outside.
   Proved for a whole closure: a successful run leaves every such table with the column types it is expected to have, whichever
   case it is (`GoogleSql.Core.Stages.keeps_schema`), so the premise about the types holds again before the next run if nothing else changes the
@@ -277,15 +289,17 @@ External obligations (not established by Lean):
     query, and the SQL of the operations (`Adapter.outsideUnanalysed`, `outsideUnanalysed_complete`; `Report.outsideWriters`). That list says what was not
     analysed, not what writes, and it is not complete as a list of writers: statements
     executed by `run_query` / `statement` calls of a macro while a model is rendered or
-    run, and `dbt run-operation`, are in **no** list of nodes of the artifact. For a table that a node writes beside its own, the SQL of every
+    run, and `dbt run-operation`, are in **no** list of nodes of the artifact. The statements around a view that write a table are a node of their own, which the model runs before the
+    view (`Adapter.RawNode.apart`): that a statement which does not name the view has the same effect before and after the view is made is trusted. For a table that a node writes beside its own, the SQL of every
     other entry is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
     time, one with an unknown key, a model whose own code says `run_query`, `statement` or `adapter.`; the macros themselves are not read. Trusted there: that the words
-    listed in `onlyRead` show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
+    listed in `readingWords`, a sign that ends no hint, and another name before it show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
     BigQuery does, and what `mayChangeAll` says of statements about a whole dataset. The SQL that is
     part of the processing of a node **of the closure itself** (statements before or after
     its query, its hooks, its header) is delivered with the node, word for word and in its
     order (`Dataform.sends_written`, `Dbt.sends_written`); in a dbt hook `this`, `ref` and `source` are replaced by
-    names of tables (`hookText_rendered`, `Dbt.hook_names_dependency`). That dbt renders these forms so — the name in
+    names of tables (`hookText_rendered`, `Dbt.hook_names_dependency`), `target` and `model` by what the entries of the artifact show, and `invocation_id` by a variable with
+    any value of the form of a UUID; the values read for `target` are a stated premise (`Dbt.hookWarnings`). That dbt renders these forms so — the name in
     `relation_name`, a comment to nothing, every other character as written, apart from white space at both ends —, that it
     takes only a macro or package of the project before its own words, and that a disabled Dataform operation sends
     nothing while its dependents wait for what it depends on, was read in the sources of the examined versions and
@@ -655,6 +669,10 @@ formal model. What it rests on and does not establish:
   Three functions of BigQuery it does not know, MAX_BY, MIN_BY and CONTAINS_SUBSTR, are declared to it with the
   types of their pages (`Translate.ownFunctions`). The other names of types in the documentation (INTEGER and the like) are declared to it as
   names of their types (`Translate.namedTypes`); that it reads a name so wherever a type is written, and nowhere else, is assumed.
+  The statement a tool writes around a query is given to it as Flowtract writes it from the settings (`RawNode.wholeText`), and the query is read out of
+  the answer unchanged (`Tree.createdQuery_keeps`). For an enforced contract of dbt two options are added to that statement for the comparison of the columns
+  (`Adapter.contractOptions`); that dbt compares the columns as `Tree.dbtDifferences` says was read in the source of dbt-bigquery 1.12.5. That BigQuery refuses no other setting than the module and the rules for new tables do was compared
+  with some statements and is assumed.
 * **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
   version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it
   applied, `Translate.step` compares the report). That the runtime executes the module
@@ -785,11 +803,21 @@ formal model. What it rests on and does not establish:
   proof that nothing fails; a counterexample, and a postcondition proved while normal execution is not, rest on it (`GoogleSql.Tree.withRounds`), and that it is right is trusted, and so is that FOR takes the elements of an array in their order. Trusted: that these places are the ends of
   the statements, that the kind of a node and the structure of the syntax tree are right, and that BigQuery divides the text in the same way.
   The query of a FOR is given to the analyzer too, before every round: there are as many rounds as it has rows, and a round gives the variable the row at its place, or the script is
-  refused (`GoogleSql.Tree.for_round`; for GENERATE_ARRAY with `Translate.case_generates`; that the rounds stand in their order is not stated by a theorem). Of the statements written for a condition and for RAISE,
+  refused (`GoogleSql.Tree.for_round`; where it has no row, the statements inside are not read, and the query is read to give none, `GoogleSql.Tree.for_unturned`; for GENERATE_ARRAY and an array that lists its elements with `Translate.case_generates`; with `WITH OFFSET o ORDER BY o` the query gives its rows in the order of the array: `GoogleSql.Tree.rounds_order`; that the rounds stand in their order is not stated by a theorem). Of the statements written for a condition and for RAISE,
   the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`).
   A statement in a branch is read as it is written and gets its condition afterwards: where the condition is met it permits what it permits without it (`GoogleSql.Tree.when_open`), where it is
   not met no part of it is computed and nothing is changed (`GoogleSql.Tree.set_shut`, `GoogleSql.Tree.gated_shut`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
-  Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that the list `GoogleSql.Tree.Script.items` makes is one of which `written_permits` speaks.
+  Trusted: that the tree of the condition in it is the one BigQuery gives the condition, and that BigQuery means by the script what it means with its loops written out and its calls and computed texts
+  replaced by what they run: this is the script that is compared, and it contains the checks Flowtract adds for declared keys. Every run computes whether the list `GoogleSql.Tree.Script.items` makes is one of
+  which `written_permits` speaks, and refuses the script otherwise (`Translate.followed`). So the list permits what the script permits along its branches, each statement and
+  condition of the script being what was read for it (`Translate.step_branches`, `GoogleSql.Tree.jobsRead_unique`), and the nodes made of the script permit every table that such a run leaves,
+  provided that they permit no error (the proof of normal execution shows it), that the script reaches no statement without any result, and that the rows of a table that is changed fit its columns (`Translate.Jobs.branches`; the premises on the
+  input tables and on the tables that are there before the run say this of their rows, `Verify.InputRow`, `Verify.statePremise`, and no theorem joins the two; that a table which the script makes with
+  CREATE TABLE IF NOT EXISTS is missing in the case that is read as the one without it is assumed there too, `Translate.startTables`; that no table has the name of a variable
+  is checked, `Translate.readers?`). This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). No theorem joins it
+  with what is added where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
+  declare, or foreign keys, are checked before the first or behind the last statement. A run along the branches can still fail then with an error that only a statement as it is
+  written permits (`GoogleSql.Tree.Original.Idle`).
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
   (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Trusted of these two: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
   read (no theorem joins the statements), that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does where its type is coerced to that type or it is a constant that takes that type (any other value is refused, `GoogleSql.Tree.Stmt.measured`), and that the tree of the
@@ -812,7 +840,7 @@ formal model. What it rests on and does not establish:
   value of the condition (`GoogleSql.Tree.checkStmt`). That BigQuery does so is trusted (one statement observed: an `ASSERT` on a `COUNT(*)` over no row passes on a table that has another row). Where a parameter stands in that text is (`GoogleSql.Lex.lex`), and that a column or a field of a STRUCT which is
   a parameter by itself has no name in BigQuery (`GoogleSql.Tree.Dynamic.unnamed`; observed in finitely many statements). A parameter behind LIMIT or OFFSET is written as the number that was computed for it
   (`GoogleSql.Tree.Dynamic.counted`) and checked by an `ASSERT` in the same way, so the same three rest on it. Processing that is known only by contracts
-  (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others is an outside premise (`GoogleSql.Tree.effectNote`), which also says that the promise holds although a table the processing reads changes while it runs (the model gives it one content), and processing without such a
+  (`GoogleSql.Core.Contract.effect`) has the effects these declare; that there are no others, and that only the rows of a table change where the contract says so (`GoogleSql.Core.Gives.table`), is an outside premise (`GoogleSql.Tree.effectNote`), which also says that the promise holds although a table the processing reads changes while it runs (the model gives all of them the contents of one moment), and processing without such a
   contract is refused (`GoogleSql.Tree.undeclared_refused`). A `DECLARE` or `SET` in which only CAST
   would convert is refused (`GoogleSql.Tree.Stmt.measured`, `GoogleSql.Tree.measured_assignable`); which constants, and which fields of a STRUCT that lists them, take the type of their variable (`GoogleSql.Tree.Lit.adapts`, `GoogleSql.Tree.Expr.assignable`), and that a computed STRUCT goes by the places of its fields and not by their names (`GoogleSql.Tree.alike`), was observed in finitely many statements, and that no statement BigQuery refuses is accepted is not claimed for other forms. That a variable ends with its block or its procedure is taken from the documentation; that every statement behind it is analysed without it is proved (`GoogleSql.Tree.ended_hidden`, `GoogleSql.Tree.call_hidden`, `GoogleSql.Tree.hidden_unseen`). The body of a procedure that the script makes and no call runs is not read: that BigQuery accepts it is part of the outside premise that the SQL is valid, and the answer says so (`GoogleSql.Tree.procedureNote`). Statements that no later statement depends on
   (`GRANT` of a role in `GoogleSql.Tree.plainRoles`, or of one that the organisation or the project defines, whose permissions are an outside premise, `GoogleSql.Tree.rolesNotes`; `ALTER … SET OPTIONS` of descriptions, labels and the change history) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
@@ -847,7 +875,24 @@ formal model. What it rests on and does not establish:
   observation); the value shown for a group is one of its values (`GoogleSql.Tree.keyedAggregate`; observations); a SQL function computes an argument once for
   a call (`GoogleSql.Tree.inlined`; one observation, and one of a function called by another, both of temporary functions; for a function that stays, one an operation or dbt makes, it is assumed in the
   same way, without an observation); a SQL function, temporary or one that stays, that names no time zone uses the default time zone at its call
-  (`Scope.zoned`; a few observations). Every translation and every report says so.
+  (`Scope.zoned`; a few observations); the default rounding mode of a table is also that of the numbers with a precision inside an array
+  (`GoogleSql.Tree.insideLimit`; a few observations, the documentation names columns and fields). Every translation and every report says so.
+  One more is said only where a statement calls RAND, GENERATE_UUID or one of `GoogleSql.Tree.drawnNames` (`GoogleSql.Tree.onceNote`), or a function whose contract states neither
+  equal results nor an effect (`Translate.onceAsk`): a value once computed for a row, in an item of FROM, in the source of a MERGE or under an alias of the SELECT list, is the same wherever the
+  statement reads it. That is how the page on the query syntax describes the clauses (FROM gives the rows, WHERE keeps some of them, SELECT computes from them), but no page says it in these
+  words. Observed with RAND and GENERATE_UUID, on finite numbers of rows: a filter outside the subquery that computes the value holds for every row put out, also behind a WITH name
+  that is referenced once and behind a join; a column written twice shows one value, also from the source of a MERGE, whose conditions (ON, WHEN) hold for the values written; an alias read in
+  QUALIFY and ORDER BY, and a group key beside MAX of itself, agree; so does the operand of NULLIF, CASE x WHEN, IN and BETWEEN. The other functions of `drawnNames` and functions with a contract were not observed.
+  A call of such a function that the SELECT list repeats from GROUP BY is the key of the group or a call of its own, as the analyzer resolves it (a call of its own where the arguments
+  are keys, too); that BigQuery does the same was not observed. References are evaluations of their own: the same page
+  says that a WITH query that is not recursive is executed once for each reference (two references of a WITH name gave different values in every row observed), and the page on subqueries
+  that a volatile subquery may be evaluated again for every row; the model gives each of them its own choices (`GoogleSql.Tree.Scan.Ev`, `GoogleSql.Core.Rel.den`).
+* **Constants computed from a text.** The analyzer computes casts of constants, and its module does not always compute what BigQuery does (observed: a second with more than six digits
+  after its point, and, by a defect of the build for 32 bits, every text to NUMERIC with an exponent below -9, which it reads as 0). A constant that is one text or one number under any casts is accepted only with the value the model's
+  casts give; where the model gives none, and in an array or a STRUCT, the value is not compared, and only forms are accepted that both are taken to read alike
+  (`GoogleSql.Tree.read_folded`, `GoogleSql.Tree.readAlike`). Trusted: that list of forms, by which a text that does not begin like a date (`dddd-d`) or a time (`d:d`) is none for
+  either, `20240105` and `2024/01/05` among them; that a constant for which the analyzer gives neither a place nor a written type was made from no text; that the casts of the model are
+  those of BigQuery; and what the analyzer computes where the model settles nothing, a FLOAT64 written as a STRING among them.
 * **Time zones.** The module carries its own time-zone data (version and digests in the identity text), which differ from
   those of BigQuery for some names. No function of the core reads them. A constant the analyzer computed through a named time
   zone could depend on them; the reader therefore writes a constant of type TIMESTAMP with such a name back as the conversion of its text, and accepts a constant only by how it is written (`GoogleSql.Tree.constants_ok`; for a constant whose
@@ -898,11 +943,23 @@ formal model. What it rests on and does not establish:
   the schema of every input table. The reason, and a trust boundary: BigQuery's query
   optimizer may rely on such declared constraints (for example to leave out a join it
   judges redundant because of a declared key); the formal model has no such optimisation
-  and does not read declared constraints, so on data that violate a declared constraint
-  the real result may lie outside what the model permits. A declared constraint is never
-  taken as a premise automatically, its mere existence adds no item to confirm outside,
-  and a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
-  as needing outside confirmation (owner decision of the thirteenth directive). This was
+  and takes no declared constraint as a fact, so on data that violate a declared constraint
+  the real result may lie outside what the model permits. For a key that a statement of the
+  verified nodes declares itself (ALTER TABLE ... ADD PRIMARY KEY or FOREIGN KEY, an enforced dbt contract), that the rows the run writes satisfy it is
+  asked in normal execution: the conversion puts a check after the statements that add or change rows, or change the table a foreign key refers to, and before the first statement where another node has changed that table, and after the last one where another entry declares the key; the tables that one contract writes are checked after the last of them (`Tree.Scope.keyChecks`, `Tree.Scope.firstChecks`, `Tree.Scope.lastChecks`). That
+  a check stands wherever a key can be broken is trusted, not proved (see the list of the checks of the conversion). No circle: a run is one of the model
+  up to the first write that breaks a key, because until then every declared key was checked, or its rows are listed for confirmation, and an optimizer that relies on them changes nothing; that write itself is computed
+  from tables whose keys hold, so what the check says of its rows is so. That the optimizer relies on nothing but the declared keys is trusted.
+  A key that some entry of the project declares on a table is taken as possibly there when a script begins (`Adapter.RawNode.known`, found in the texts of the statements and in the contracts; where a
+  statement leaves a key that was not found there, its rows are listed, and that no statement before that one is checked). Listed for confirmation (`Translate.keyPremises`): that the rows a table has before the run were left by runs of these statements; the rows of a foreign key to a table that is no declared dependency of the node; the keys that a table made
+  with LIKE, COPY or CLONE takes over from a table whose keys are not known; the keys that an entry outside the closure declares on a table of the closure, and the entries there whose statement may declare one in a form that is not read, brings a table back, or sets when the rows of such a table expire, with the statement (`Translate.strayKeys`, `Translate.unreadKeys`); where a foreign key refers to a table
+  that no node of the pipeline makes, that the values of the earlier rows still occur there when the run begins. The entries whose statements the artifacts
+  do not show are named in the same place. A foreign key is taken to end when the table it refers to is replaced or dropped, or loses its primary key: BigQuery was seen to
+  do so (a finite observation), its documentation does not say it, and it is listed where it matters (`GoogleSql.endedText`). Which types and how many columns a key
+  may have (`Tree.keyTypes`) is taken from the documentation of BigQuery. Nothing is concluded from a declared
+  constraint: a uniqueness a proof needs is stated as an assumption in Lean, which is then reported
+  as needing outside confirmation (owner decision of the thirteenth directive). For data the pipeline makes itself, satisfying the key is a proof
+  obligation, told apart from what comes from external inputs (owner decision of 2026-12-26), because a broken key can change the results. That such data change the results was
   observed on a BigQuery development project (a finite comparison, research/googlesql-full/bigquery-d18): over tables whose
   data violate a declared primary or foreign key, BigQuery left out joins of whose key table no column is used
   outside the join condition, and the rows, counts and sums it returned differed from those over the same data without the
@@ -942,7 +999,8 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.mayName`, `Schema.mayStandFor`);
   that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
   not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that a statement around a query which makes partitions expire is
-  noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); and that the query written for a table that a program makes hands on exactly the rows of its dependencies
+  noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); that every key a table can have is found (`Adapter.declaredKeys`) and asked for at every point where its rows, or those of the table it refers to, can have come to break it, by a query that means the key
+  (`GoogleSql.Tree.Scope.keyChecks`, `GoogleSql.Tree.Scope.firstChecks`, `GoogleSql.Tree.Scope.lastChecks`; proved is what the queries `Rel.keyAsked` and `Rel.refAsked` say when they answer TRUE); and that the query written for a table that a program makes hands on exactly the rows of its dependencies
   (`Translate.standIn`).
 * **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a
   query that reads it is run as one statement with the query of the view in its place (`GoogleSql.Core.Closure`). So an
@@ -958,10 +1016,22 @@ formal model. What it rests on and does not establish:
   all of them find one content (`Translate.Delivered.History`, field `one`), because they are parts of one statement: the names of the queries say so (`GoogleSql.Tree.nodes_together`,
   `GoogleSql.Tree.item_closed`). None of the pages found speaks of external tables, of the tables behind a
   wildcard, of a logical view outside the pipeline, or of whether two references of one statement find the same rows of a table into which rows are being streamed. Metadata of BigQuery
-  (`Schema.metadataName`) changes with the run: it is accepted only where one statement reads it (`Translate.checkMetadata`,
-  `Translate.step_metadata_once`), and its rows are free. What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its
+  (`Schema.metadataName`) changes with the run: every statement that reads it may find other rows, as with any input (`Translate.step_separate`), and its rows are free. Processing known by a contract
+  only may read it too, under the outside premise that the contract holds for contents that all it reads had together at one moment while the processing ran (`Translate.externalTexts`, `GoogleSql.Tree.effectNote`). What is assumed for that is `Translate.metadataStatement`. The moment of the reading, its user and whatever else a result does not take from its
   arguments alone are its own and not those of the run (`GoogleSql.Core.RunWorld.own_free`); the promise of a contract about a whole run (`Scope.run`) does not reach this reading (`GoogleSql.Core.RunWorld.reading_free`). Also assumed: that the framework creates the view with exactly the compiled query, and that nothing
   else writes a table between the nodes.
+* **INTERVAL values finer than a microsecond.** The reference of BigQuery names six digits after the point of a second, of the written form and of SECOND in the construction only. It says
+  nothing about more digits, a stored value, a division or a mean. The model holds nanoseconds (`GoogleSql.Core.Datum.interval`). Known from finite observation, and the published source of
+  GoogleSQL agrees: a constant and a text have up to nine digits, ten are refused; such a value is stored, compared, grouped, negated, added, summed and multiplied exactly; CAST to STRING writes 0, 3, 6 or
+  9 digits (the reference shows 3 only); `/` and AVG pass the rest of the months to the days (30) and the rest of the days to the hours (24); EXTRACT cuts toward zero; a finer width of a bucket or step of
+  GENERATE_RANGE_ARRAY fails. Where the source has two modes (`GetTimestampScale`, `reference_impl/function.cc`: microseconds, or with FEATURE_TIMESTAMP_NANOS nanoseconds), nothing says which one BigQuery has:
+  * `/` and AVG cut the result to whole microseconds toward zero in the one, as BigQuery was seen to do, and keep the nanoseconds in the other. The model permits both
+    (`GoogleSql.Core.TwofoldFact.over_two`, `GoogleSql.Core.avgInterval_two`), at every evaluation of AVG anew.
+  * DATE, DATETIME or TIMESTAMP plus or minus a finer INTERVAL cuts the INTERVAL in the one and is exact in the other; BigQuery was seen to fail. The model has the failure alone
+    (`GoogleSql.Core.IntervalFn.addInterval`). An established verification shows that no such value reaches the operation, so it holds under either mode; a counterexample that rests on the failure is one of the model.
+  Together the two allow a failure that neither mode has and BigQuery did not show: `start_ts + (end_ts - start_ts) / 2` where the difference is an odd number of microseconds. Such a counterexample is
+  one of the model; computed in whole microseconds (TIMESTAMP_DIFF, DIV, TIMESTAMP_ADD) the middle has one value.
+  Every translation and every report says this.
 * **Tables at an earlier point in time.** `FOR SYSTEM_TIME AS OF` reads an input table of its own, which the project declares (`GoogleSql.Tree.Past`).
   Proved: such a table has the declared columns of the table it is a version of, stands for one moment of a run,
   and is no version of a logical or materialized view of the pipeline (`Translate.step_versions`).
@@ -1005,6 +1075,13 @@ formal model. What it rests on and does not establish:
 * **External calls.** The answers of external functions are part of the run (`GoogleSql.Core.RunWorld`). Trusted: that the real
   function gives only answers its contract permits, including where the contract says that equal arguments give equal results;
   that a call has no effect on the tables of the closure; and that a failure the contract excludes does not happen.
+  The analyzer knows a function called in an expression by the types of its contract and converts the arguments to them, the names of the fields of a STRUCT included. BigQuery does the same for the
+  types a function declares, and passes the value unchanged to a parameter of ANY TYPE (observed, one run each: a function that writes its argument as text gives `1` for the INT64 1 and
+  `1.0` for the FLOAT64 1, and names the fields as the call does; declared with FLOAT64 it gives `1.0` for both). So the premise of each such contract names the declared types (`Translate.typesAsk`). Trusted: that GoogleSQL converts no typed value between a STRUCT and a type that is none (`GoogleSql.Tree.mayConvert`); a NULL without a type becomes any type.
+  The analyzer and the model give the result of a table function the columns of its contract, and nothing else, so that a column the function returns and the contract leaves out is seen by nobody;
+  the premise asks for it (`Translate.rowwiseAsk`, `Translate.resultColumnsAsk`), and for the values of the constant arguments, of which a contract states the types (`Translate.constantsAsk`). Where
+  contracts of one function differ in the type of an argument, an argument that may have been converted is refused (`GoogleSql.Tree.convertedReasons`); trusted there: that the analyzer converts
+  an argument only by a cast around it, in a constant, or inside `STRUCT(…)`, and never makes a constant of type INT64, STRING or BOOL from another one.
   `GoogleSql.Core.World.exists_conforming` shows that realizable contracts have a conforming world; whether a contract is weaker or
   stronger than the function, or a requirement in disguise, is judged by people.
 * **Validity of the compiled SQL in the real environment.** The analyzer module accepts

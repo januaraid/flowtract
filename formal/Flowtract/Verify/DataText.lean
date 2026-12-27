@@ -1,6 +1,8 @@
 import Flowtract.Verify.Run
 import Flowtract.Verify.CauseFacts
+import Flowtract.GoogleSql.Core.Settled
 import Flowtract.Translate.Render
+import Flowtract.Verify.Asks
 
 /-!
 # Flowtract.Verify.DataText — values, expressions and places of a query as text
@@ -51,8 +53,8 @@ def fixedText (places : Nat) (n : Int) : String :=
 def bytesText (bs : List UInt8) : String :=
   String.ofList (bs.flatMap fun b => [Nat.digitChar (b.toNat / 16), Nat.digitChar (b.toNat % 16)])
 
-/-- 意味: INTERVAL の 3 つの部分を、単位を付けて並べたもの。 -/
-def intervalText (m d u : Int) : String := toString m ++ " months " ++ toString d ++ " days " ++ toString u ++ " microseconds"
+/-- 意味: INTERVAL を、BigQuery が文字列に変換するときと同じ形（年-月 日 時:分:秒）で書いたもの。 -/
+def intervalText (m d ns : Int) : String := String.ofList (GoogleSql.Core.intervalChars m d ns)
 
 /-- 意味: RANGE の両端。値には、端の型（DATE か、そうでないか）が書かれていないので、数のまま書く。 -/
 def rangeText (a b : Option Int) : String :=
@@ -148,7 +150,7 @@ def datumJson : Datum → Json
   | .time t => .obj [("type", .str "TIME"), ("value", .str (timeText t)), ("microseconds", .str (toString t))]
   | .datetime t => .obj [("type", .str "DATETIME"), ("value", .str (datetimeText t)), ("microseconds", .str (toString t))]
   | .interval m d u => .obj [("type", .str "INTERVAL"), ("value", .str (intervalText m d u)), ("months", .str (toString m)),
-      ("days", .str (toString d)), ("microseconds", .str (toString u))]
+      ("days", .str (toString d)), ("nanoseconds", .str (toString u))]
   | .geography s => .obj [("type", .str "GEOGRAPHY"), ("value", .str s)]
   | .range a b => .obj [("type", .str "RANGE"), ("value", .str (rangeText a b)),
       ("start", (a.map fun x => Json.str (toString x)).getD .null), ("stop", (b.map fun x => Json.str (toString x)).getD .null)]
@@ -272,15 +274,15 @@ def opName : Rel → String × String
   | .call f .. => ("externalCall", "the external call of " ++ calleeName f)
   | .rowwise f .. => ("externalCall", "the external call of " ++ calleeName f)
   | .table f .. => ("externalCall", "the external call of " ++ calleeName f)
-  | .recur .. => ("recursion", "a recursive query (WITH RECURSIVE)")
+  | .recur d b s => ("recursion", if (Rel.recur d b s).isSettled then "the rows a statement writes, before the limits of their columns are checked" else "a recursive query (WITH RECURSIVE)")
 
 /-! ## Errors and their places -/
 
 def errorText : Err → String
-  | .overflow => "overflow (a result outside the range of its type)"
+  | .overflow => "overflow (a result outside the range of its type, or longer than the length or precision that is demanded)"
   | .divByZero => "division by zero"
   | .outOfRange => "an array position outside the array"
-  | .argument => "an argument the function has no result for (such as a text that is no date)"
+  | .argument => "an argument the function has no result for (such as a text that is no date), an ERROR the SQL calls, or a value that does not fit the column it is written to (NULL where NOT NULL is demanded, or a value that is too long)"
   | .manyRows => "a scalar subquery with more than one row, or a MERGE in which several rows of the source match one row of the table"
   | .nullElement => "an array with a NULL element in the result of a statement"
   | .external => "the failure of an external call"
@@ -307,6 +309,11 @@ def errorCode : Err → String
   | .unknownTable => "unknownTable"
   | .typeMismatch => "typeMismatch"
 
+/-- 意味: エラーの種類の文書。`merge` は、複数の行が対応する MERGE の失敗だと分かっていること。 -/
+def errorJson (merge : Bool) (e : Err) (text : String := errorText e) : Json :=
+  if merge then .obj [("code", .str "mergeSourceRows"), ("text", .str mergeErrorText)]
+  else .obj [("code", .str (errorCode e)), ("text", .str text)]
+
 /-- 意味: 行の 1 つの欄を文字にしたもの。まだ計算されていない列は、そう書く。 -/
 def cellText : Option Value → String
   | some v => valueText v
@@ -325,12 +332,33 @@ def calledFn : Expr → Option String
 /-- 意味: 失敗する呼び出しの、オペランドの式と値の組。 -/
 def FailingCall.pairs (k : FailingCall) : List (Expr × Value) := k.operands.zip k.values
 
+/-- 意味: 原因のエラーを述べる言葉。`ERROR` の呼び出しでは、書く行の検査（文は `Tree.unfitText`）と、SQL に書かれた呼び出しを分ける。 -/
+def causeErrorText (q : Option Rel) (c : Cause) : String :=
+  match q.bind (causeExprs · c) with
+  | some (_, .call (.builtin (.other .raise)) args) =>
+    match args with
+    | [.lit _ (some (.str t))] => if t = GoogleSql.Tree.unfitText then
+        "a value that does not fit the column it is written to (NULL where NOT NULL is demanded, or a value that is too long)" else "an ERROR the SQL calls"
+    | _ => "an ERROR the SQL calls"
+  | _ => errorText c.err
+
+/-- 意味: 宣言されたキーが破られることの、機械可読の名前。文のエラーではない。 -/
+def brokenKeyCode : String := "declaredKeyBroken"
+
+/-- 意味: 原因の種類の、機械可読の名前。宣言されたキーの確認（`GoogleSql.Tree.isKeyed`）では、エラーの種類でなく、キーが破られること。 -/
+def causeCode (c : NodeCause) : String := if GoogleSql.Tree.isKeyed c.node then brokenKeyCode else errorCode c.at_.err
+
+/-- 意味: 原因を述べる言葉。宣言されたキーの確認では、キーが破られること。 -/
+def causeWords (q : Option Rel) (c : NodeCause) : String :=
+  if GoogleSql.Tree.isKeyed c.node then "rows that break a declared key; no statement fails" else causeErrorText q c.at_
+
 /-- 意味: モデルのテーブルの名前。宣言された入力テーブルと、閉包のノード。 -/
 def Model.tables (m : Model) : List String := m.inputs.map (·.table) ++ m.nodes.map (·.1)
 
 /-- 意味: 原因の場所を述べる言葉。演算、（あれば）式とその番号、（出力の列なら）列の名前、失敗する呼び出しとオペランドの値。`columns` は
-ノードの出力の列の名前、`cols` はテーブルの列の名前。 -/
-def placeText (m : Model) (cols : String → List String) (columns : List String) (cx : Counterexample) (c : NodeCause) : String :=
+ノードの出力の列の名前、`cols` はテーブルの列の名前、`merge` は、MERGE の失敗であれば、それが書くテーブルの名前。 -/
+def placeText (m : Model) (cols : String → List String) (columns : List String) (merge : Option String) (cx : Counterexample) (c : NodeCause) : String :=
+  if let some t := merge then "the MERGE into " ++ t else
   match (cx.planOf m c.node).bind (·.at c.at_.path) with
   | none => "an unknown place of the query"
   | some q =>
@@ -349,12 +377,12 @@ def placeText (m : Model) (cols : String → List String) (columns : List String
 
 /-- 意味: 原因の文書。場所は、実行計画（`Counterexample.planOf`）の中の位置（根から何番目の入力に進むか）でも書く。`operands` は、失敗する呼び出しのオペランドの式と値で、
 反例が確認されているなら、確認された事実である（`callOf_fact`）。決まらないときは `null`。 -/
-def causeMembers (m : Model) (cols : String → List String) (columns : List String) (cx : Counterexample) (c : NodeCause) :
+def causeMembers (m : Model) (cols : String → List String) (columns : List String) (merge : Option String) (cx : Counterexample) (c : NodeCause) :
     List (String × Json) :=
   let q := (cx.planOf m c.node).bind (·.at c.at_.path)
   let ls := (q.map (inputLabels m.tables cols)).getD []
   [("node", .str c.node),
-   ("place", .obj [("path", .arr (c.at_.path.map nat)), ("operator", ((q.map fun q => .str (opName q).1).getD .null)),
+   ("place", .obj [("path", .arr (c.at_.path.map nat)), ("operator", if merge.isSome then .str "merge" else ((q.map fun q => .str (opName q).1).getD .null)),
       ("expression", (c.at_.expr.map nat).getD .null),
       ("expressionText", ((c.at_.expr.bind fun k => q.bind (·.exprs[k]?)).map (.str <| exprText ls ·)).getD .null),
       ("subexpression", .arr (c.at_.sub.map nat)),
@@ -363,12 +391,12 @@ def causeMembers (m : Model) (cols : String → List String) (columns : List Str
       ("outputColumn", match q, c.at_.path, c.at_.expr with
         | some (.project ..), [], some k => (columns[k]?.map .str).getD .null
         | _, _, _ => .null),
-      ("text", .str (placeText m cols columns cx c))]),
+      ("text", .str (placeText m cols columns merge cx c))]),
    ("operands", ((cx.callOf m c).map fun k => .arr (k.pairs.map fun x =>
       .obj [("text", .str (exprText ls x.1)), ("value", valueJson x.2)])).getD .null),
    ("row", .arr (c.at_.row.map fun v => match v with
       | some v => .obj [("value", valueJson v)]
       | none => .str "notComputed")),
-   ("error", .obj [("code", .str (errorCode c.at_.err)), ("text", .str (errorText c.at_.err))])]
+   ("error", if GoogleSql.Tree.isKeyed c.node then .obj [("code", .str (causeCode c)), ("text", .str (causeWords q c))] else errorJson merge.isSome c.at_.err (causeErrorText q c.at_))]
 
 end Flowtract.Verify

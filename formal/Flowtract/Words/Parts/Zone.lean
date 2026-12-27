@@ -39,13 +39,20 @@ reading_noun znHeld : "変数 @@time_zone の値が示すタイムゾーン" not
 reading_phrase znSetMsg (z : Tree.ZoneSet) : "{z}を表す式の、解析器の答えの形" := z.msg
 reading_phrase znScopeZone (s : Tree.Scope) : "{s}の、スクリプトが決めた既定のタイムゾーン（決めていなければ値なし）" := s.zone
 reading_phrase znScopeFolded (s : Tree.Scope) : "{s}の関数のうち、UTC で計算した定数が本体に残るものの名前の一覧" := s.folded
-reading_phrase znStated (sql : String) (b : Bool) (m : Proto.Msg) : "SQL：{sql}についての答え{m}の、値の確かでない日時の定数と、過去の版の時点の定数を、元の文字列の変換に戻したもの（タイムゾーンの書かれていないものも戻すか：{b}）"
-  note "CREATE TABLE の PARTITION BY の式には、UTC を書き入れる。分割は、既定のタイムゾーンによらず、UTC で決まる。" := Tree.stated sql b m
+reading_phrase znStated (T : String → List Nat) (sql : String) (b : Bool) (m : Proto.Msg) : "SQL：{sql}についての答え{m}の、値の確かでない日時の定数と、過去の版の時点の定数を、元の文字列の変換に戻したもの（タイムゾーンの書かれていないものも戻すか：{b}、値の意味を持たない列の位置：{T}）"
+  note "値の意味を持たない列の型は、値の意味を持たない型に書き直す。CREATE TABLE の PARTITION BY の式には、UTC を書き入れる。分割は、既定のタイムゾーンによらず、UTC で決まる。" := Tree.stated T sql b m
 reading_phrase znOriginIn (z : Proto.Msg) : "タイムゾーン{z}での 1950-01-01 の始まり" := Tree.originIn z
 reading_phrase znInZone (z m : Proto.Msg) : "{m}の、タイムゾーンを書いていないところに{z}を書き入れたもの"
   note "既定のタイムゾーンに従う関数の呼び出しと型の変換には、それを最後の引数か AT TIME ZONE として加え、@@time_zone は、それに置き換える。列の既定の値と設定（OPTIONS）は、そのまま。" := Tree.inZone z m
 reading_phrase znCallIn (z c : Proto.Msg) : "関数の呼び出し{c}が既定のタイムゾーンに従うなら、{z}を最後の引数に加えたもの（従わなければ、そのまま）" := Tree.callIn z c
 reading_phrase znNowOnly (m : Proto.Msg) : "{m}から、列の既定の値と設定（OPTIONS）を除いたもの" := Tree.nowOnly m
+
+reading_phrase znDefaultUnzoned (d : Tree.Default) : "{d}を、既定のタイムゾーンによりうるなら分からないものとしたもの" := d.unzoned
+reading_phrase znMayMove (d : Tree.Default) : "{d}が、既定のタイムゾーンによりうるかどうか" := d.mayMove
+reading_phrase znTakes (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.Item) (m : Proto.Msg) : "{s}のもとで、答えが{m}の文{it}が使う、列の既定の値の一覧（読み取りが尋ねること：{env}）"
+  note "INSERT が値を与えない列と、DEFAULT と書かれた列のもの。" := it.takes env s m
+reading_phrase znKeptNote (p : Option String) (w : List String) : "処理{w}が既定のタイムゾーンを変えないことを、{p}の文のために確かめる前提" := Tree.zoneKeptNote p w
+reading_phrase znWithoutOptions (m : Proto.Msg) : "{m}から、設定（OPTIONS）だけを除いたもの" := Tree.withoutOptions m
 reading_phrase znIsBuiltIn (c : Proto.Msg) : "{c}が、組み込みの関数の呼び出しかどうか" := Tree.isBuiltIn c
 reading_phrase znMakesFunction (m : Proto.Msg) : "{m}が、関数を作る文かどうか" := Tree.makesFunction m
 reading_phrase znPlaced (s : Tree.Scope) (sql : String) (m : Proto.Msg) : "{s}のもとで、SQL：{sql}についての答え{m}の、値の確かでない日時の定数を、元の文字列の変換に戻したもの" := s.placed sql m

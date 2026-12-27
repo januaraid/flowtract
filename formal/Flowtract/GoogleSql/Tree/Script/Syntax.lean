@@ -22,12 +22,15 @@ open Core (Value)
 
 意味: 列に書き込める値の制限。`required` は NULL を受け付けない列、`length` は STRING(L) と BYTES(L) の L。`digits` は NUMERIC(P, S) と
 BIGNUMERIC(P, S) の P と S で、値を断るのではなく丸めるので、書く式のほうに当てはめる（`Limit.rounded`）。`even` は、`digits` のある列の、
-書かれた丸め方が ROUND_HALF_EVEN かどうか。どこにも書かれていなければ「なし」で、ちょうど中間の値は 0 から遠いほうに丸める。 -/
+書かれた丸め方が ROUND_HALF_EVEN かどうか。どこにも書かれていなければ「なし」で、ちょうど中間の値は 0 から遠いほうに丸める。
+`inside` は、配列や STRUCT の列の、要素や欄に書かれた制限。これも、書く式のほうに当てはめる。`unsaid` は、その中で、桁数の指定があり、丸め方がどこにも書かれていない所。 -/
 structure Limit where
   required : Bool := false
   length : Option Nat := none
   digits : Option (Int × Option Int) := none
   even : Option Bool := none
+  inside : Option Core.Conv := none
+  unsaid : List String := []
   deriving DecidableEq, Repr
 
 /-- The table a statement changes.

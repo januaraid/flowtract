@@ -180,21 +180,69 @@ theorem avgFloat_ok : avgFloat.Ok where
     exact errUnless_nil.2 (Bool.and_eq_true_iff.2 ⟨allSmall_perm hp h.1, intsFit_perm hp h.2⟩)
   sample _ _ _ _ := sumSample_fits _
 
-/-- How the parts of an INTERVAL are divided and rounded is not documented.
+/-- What becomes of the rest finer than a microsecond is not documented, as for `/` (`dividedInterval`). Each evaluation may cut or keep it.
 
-意味: INTERVAL の AVG。NULL になる場合のほかは、何も分かっていない。 -/
+意味: 引数の行の、INTERVAL の平均としてありうる 2 つの値。月、日、ナノ秒のそれぞれの合計を、NULL でない値の数で、`/` と同じに割ったもの。1 つ目は、
+マイクロ秒の整数倍に切り捨てた値、2 つ目は、ナノ秒までの値。商がマイクロ秒の整数倍なら、2 つは同じ。 -/
+def intervalMeans (rows : List Row) : Datum × Datum :=
+  let x := sumParts id (datums rows)
+  let n := (datums rows).length
+  (SqlType.interval.build (dividedInterval x.1 x.2.1 x.2.2 n), SqlType.interval.build (intervalQuotient x.1 x.2.1 x.2.2 n))
+
+/-- 意味: INTERVAL の AVG。結果は、`intervalMeans` の 2 つの値のどちらか。NULL でない値が無ければ NULL。合計が途中で型の範囲を出うるなら、失敗しうる。 -/
 def avgInterval : OpenAgg where
   text := "AVG"
   sig ts := if ts = [.interval] then some .interval else none
   ret := .interval
   null := noValue
   fails rows := errUnless (decide (TotalFits .interval rows)) .overflow
+  fact rows d := d == (intervalMeans rows).1 || d == (intervalMeans rows).2
+  sample rows := (intervalMeans rows).1
+
+theorem intervalMeans_typed {rows : List Row} (hn : noValue rows = false) (h : TotalFits .interval rows) :
+    (intervalMeans rows).1.HasType .interval ∧ (intervalMeans rows).2.HasType .interval := by
+  have h0 : ((datums rows).length : Int) ≠ 0 := by
+    intro e
+    rw [noValue, List.length_eq_zero_iff.1 (Int.ofNat_eq_zero.1 e)] at hn
+    cases hn
+  exact ⟨dividedInterval_typed h0 (h.sum rfl), intervalQuotient_typed h0 (h.sum rfl)⟩
 
 theorem avgInterval_ok : avgInterval.Ok where
   ret h := sig_ret h
   fails _ _ hx := errUnless_kind (.inl rfl) hx
   perm hp h := errUnless_nil.2 (decide_eq_true ((of_decide_eq_true (errUnless_nil.1 h)).perm hp))
-  sample _ _ _ _ := ⟨SqlType.someValue_hasType .interval, rfl⟩
+  sample _ _ hn h := ⟨(intervalMeans_typed hn (of_decide_eq_true (errUnless_nil.1 h))).1, by simp [avgInterval]⟩
+
+/-- 題名: INTERVAL の AVG の結果としてありうるのは、マイクロ秒に切り捨てた平均と、ナノ秒までの平均の 2 つであり、ほかには無い
+
+NULL でない値があり、合計が INTERVAL の範囲を出ないときのこと。
+
+変数:
+* `rows` — 引数の行
+* `d` — 結果の値 -/
+theorem avgInterval_two {rows : List Row} (hn : noValue rows = false) (h : TotalFits .interval rows) (d : Datum) :
+    (∃ v, avgInterval.value v rows = .ok (some d)) ↔ d = (intervalMeans rows).1 ∨ d = (intervalMeans rows).2 := by
+  have ht := intervalMeans_typed hn h
+  have hnull : avgInterval.null rows = false := hn
+  constructor
+  · rintro ⟨v, hv⟩
+    unfold OpenAgg.value at hv
+    split at hv
+    · cases hv
+    · split at hv <;> cases hv
+      have := (OpenAgg.pick_fits ‹_›).2
+      simpa [avgInterval] using this
+  · intro hd
+    have fit : avgInterval.Fits rows d :=
+      ⟨by rcases hd with rfl | rfl <;> first | exact ht.1 | exact ht.2, by simpa [avgInterval] using hd⟩
+    refine ⟨some d, ?_⟩
+    simp [OpenAgg.value, hnull, OpenAgg.pick_any fit]
+
+-- what BigQuery gave: 1 month and 2 months 1 day; 1.9 µs below 0 (the second value is the one of the other mode of the source); three values and a NULL
+example : intervalMeans [[some (.interval 1 0 0)], [some (.interval 2 1 0)]] = (.interval 1 15 43200000000000, .interval 1 15 43200000000000) := by decide
+example : intervalMeans [[some (.interval 0 0 (-1900))]] = (.interval 0 0 (-1000), .interval 0 0 (-1900)) := by decide
+example : (intervalMeans [[some (.interval 1 0 0)], [some (.interval (-2) 1 18000000000000)], [some (.interval 3 (-2) 500000000)], [none]]).1 =
+    .interval 0 19 63600166666000 := by decide
 
 /-! ## Statistical functions -/
 

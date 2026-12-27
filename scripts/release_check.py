@@ -88,7 +88,7 @@ EMAIL = re.compile(rb"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z
 # addresses in the domains reserved for examples (RFC 2606) name nobody: the fictional fixture has some
 RESERVED = re.compile(rb"@(([A-Za-z0-9-]+\.)*example\.(com|org|net)|[A-Za-z0-9.-]+\.(example|invalid|test))$", re.I)
 # the name of one reading of an input, `<table>@<statement that reads it>`, over the fictional datasets of the documents
-READING = re.compile(rb"(flowtract-fixture\.)?raw\.\w+@(flowtract-fixture\.)?(mart|ops)\.\w+")
+READING = re.compile(rb"(flowtract-fixture\.)?(raw|log)\.\w+@(flowtract-fixture\.)?(mart|ops)\.\w+")
 
 
 def sha256(path):

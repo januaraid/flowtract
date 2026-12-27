@@ -72,7 +72,7 @@ def closureSources (C : List String) : List String :=
 def closureUnsupported (C : List String) : List (String × String × String) :=
   C.flatMap fun name =>
     match t.look name with
-    | some n => n.unsupported.map fun f => (name, f.1, f.2)
+    | some n => n.reasons.map fun f => (name, f.1, f.2)
     | none => []
 
 def closureMissing (C : List String) : List (String × String) :=
@@ -120,7 +120,7 @@ def judge (inv : Cli.Invocation) (r : Reading) : Cli.Outcome × Option TargetRep
         | [] =>
           match inv.get .target with
           | none => (.delivered, none)
-          | some x => judgeTarget t order r.extraction.content r.sameBranches x
+          | some x => if r.extraction.content.nodes.any (fun n => n.name == x && n.sentFor.isSome) then (.input (.artifact (Adapter.sentTarget x)), none) else judgeTarget t order r.extraction.content r.sameBranches x
 
 end Judge
 
@@ -281,7 +281,6 @@ def fixed (s : Shared) (i : StepInput) : M Fixed := do
   Translate.checkWildcards sources tr.closure
   let nodes ← closureNodes s.nodes tr.closure
   Translate.checkKinds nodes
-  Translate.checkMetadata tr.name sources nodes
   let sqls ← Translate.nodeSqls cs nodes
   let sources := (sources ++ Translate.versionsOf declared tr.sources tr.closure).map (Translate.aged (Translate.agesOf declared))
   Translate.checkSeeds report.reading.fileTables sources

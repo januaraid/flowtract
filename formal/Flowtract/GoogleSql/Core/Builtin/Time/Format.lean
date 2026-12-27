@@ -207,10 +207,12 @@ def atLastBlank (s : List Char) : Option (List Char × List Char) :=
   | [] => none
   | _ :: r => some (r.reverse, (s.reverse.takeWhile (· ≠ ' ')).reverse)
 
-/-- 意味: 名前のあるタイムゾーンを終わりに書いた、日付か日付と時刻の文字列を、日付と時刻と、名前に分けたもの。 -/
+/-- A date alone, or a time without its seconds, before a name is no TIMESTAMP (`readTimestamp`).
+
+意味: 日付と、秒まで書いた時刻に、空白 1 つと、名前のあるタイムゾーンを続けた文字列を、日付と時刻と、名前に分けたもの。時刻の無い日付に名前を続けたものなど、ほかの文字列では「なし」。 -/
 def namedText (s : String) : Option (Int × String) :=
   match atLastBlank s.toList with
-  | some (l, name) => if (offsetMinutes name).isSome then none else match readDatetime l with
+  | some (l, name) => if (offsetMinutes name).isSome ∨ (cutDate l).2 = [] then none else match readDatetime l with
     | .value (.datetime l) => some (l, String.ofList name)
     | _ => none
   | none => none

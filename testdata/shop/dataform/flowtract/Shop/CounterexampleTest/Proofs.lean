@@ -30,7 +30,7 @@ def oneCentOrder : Counterexample :=
 theorem oneCentOrder_refutes :
     postRefutes Shop.CounterexampleTest.Goals.model [] Shop.CounterexampleTest.amountsAtLeastHundred []
       oneCentOrder :=
-  postRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run) (by
+  postRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run) (by
     intro h
     obtain ⟨amount, ha, hle⟩ := h _ (List.mem_singleton.2 rfl)
     cases ha

@@ -43,8 +43,10 @@ names as written (`ft_extract_table_names`) with the names of the nodes and inpu
 
 * Types the value semantics covers (`Translate.valueType?`).
 * Types the analyzer knows and the value semantics does not (NUMERIC, BYTES,
-  GEOGRAPHY, …): they are put into the catalog, so that the analyzer sees the whole
-  table; reading such a column is refused later, by the conversion.
+  GEOGRAPHY, a TIMESTAMP finer than a microsecond, …): they are put into the catalog, so that the analyzer sees the whole
+  table; reading such a column is refused later, by the conversion. The analyzer calls a
+  finer TIMESTAMP a TIMESTAMP; the conversion therefore looks into the declaration
+  (`GoogleSql.Tree.blinded`).
 * Types that cannot be put into the catalog built here — **unknown to the analyzer**:
   `ColType.other` (a type name the declaration could not classify), a RANGE of an element
   type other than DATE, DATETIME, TIMESTAMP, and a column with a collation (the catalog
@@ -167,8 +169,8 @@ def Column.typeProto? (c : Column) : Option Msg :=
   if c.collation.isSome then none
   else (GoogleSql.Analyzer.typeProto? c.type).map fun p => if c.mode = .repeated then arrayType p else p
 
-/-- The type name a refusal shows for a column: the declared name, with the collation if
-that is what cannot be represented. -/
+/-- The type name a refusal shows for a column: the declared name, with the collation if that
+is what cannot be represented. -/
 def Column.shownType (c : Column) : String :=
   match c.collation with
   | some k => c.type.name ++ " COLLATE " ++ k

@@ -8,7 +8,7 @@ stands (`Piece.main`). This module puts that statement in its place (`RawNode.jo
 as the engine receives it, up to what `Adapter.Script` lists as left out.
 
 * The statement that creates a table is written `create or replace table <name> (<columns of the contract>) <clauses> as (<query>)`, with the partitioning,
-  the clustering and the default rounding mode of the settings (`RawNode.clauses`): a later statement can depend on them. The other options are not in the text. The one that
+  the clustering and the options of the settings (`RawNode.clauses`, `RawNode.options`): a later statement can depend on them. The other options are not in the text. The one that
   changes rows, a partition expiration, is `RawNode.expires`; written inside the text of another clause it is refused (`Dataform.clauseProblems`).
 * A text that ends inside a comment or a quotation is refused by the reading; one whose last statement has no semicolon gets one
   on a line of its own, because the text may end with a comment.
@@ -23,17 +23,34 @@ def sentText (s : String) : String := s ++ if endsStatement s then "\n" else "\n
 def scriptText (texts : List String) : String :=
   String.join ((texts.filter (!blankText ·)).map sentText)
 
-/-- 意味: クエリ `query` の結果で、テーブル `relation` を作り直す文。`columns` は、文に書かれる列の一覧、`clauses` は、分割とクラスタ化の句と、既定の丸め方。
+/-- A table under a contract is made from a query that selects the columns of the contract, so that its columns are never too many. dbt compares the query as it was before.
 
-例: ``create or replace table `p.mart.t` as (…)``。 -/
-def creationText (relation : String) (columns : List ContractColumn) (clauses query : String) : String :=
-  "create or replace table " ++ relation ++ contractColumns columns ++ clauses ++ " as (\n" ++ query ++ "\n)"
+意味: ノード `n` を作るクエリ `q` の列を、契約の列と比べるために、解析する文に書き足す設定（`contractOptions`）。-/
+def RawNode.comparison (n : RawNode) (q : String) : List (String × String) :=
+  contractOptions n.compared (contractInner n.contract q)
+
+/-- 意味: ツールが、クエリ `q` から、ノード `n` のテーブルかビューを作る文に、設定 `added` を書き足したもの。ツールが送る文には、`added` は無い。契約の列と主キー、分割とクラスタ化の句、`OPTIONS` を、設定から書く。ビューとマテリアライズドビューも、テーブルを
+作る文として書く。クエリは、dbt のテーブルでは括弧で囲む。クエリを 1 行目から始めるので、解析器の述べる行の番号は、クエリの中の行の番号である。成果物に無い名前のノードでは、`q` のまま。
+
+例: ``create or replace table `p.mart.t` partition by day as select …``。 -/
+def RawNode.textWith (n : RawNode) (added : List (String × String)) (q : String) : String :=
+  if n.relation == "" then q
+  else "create or replace table " ++ n.relation ++ contractColumns n.contract n.keys ++ n.clauses ++ optionsText (n.options ++ added) ++ " as" ++ if n.wrapped then " (" ++ q ++ "\n)" else " " ++ q
+
+/-- 意味: クエリ `q` から、ノード `n` のテーブルかビューを作る文の、解析する形。契約の列と比べるための設定（`RawNode.comparison`）を持つ。 -/
+def RawNode.wholeText (n : RawNode) (q : String) : String := n.textWith (n.comparison q) q
+
+/-- 意味: 文 `s` から、終わりにある空白、注釈、`;` を除いたもの。引用符の中は、そのまま。 -/
+def bareStatement (s : String) : String :=
+  String.ofList (((GoogleSql.Lex.lex s.toList).reverse.dropWhile fun p => p.isGap || p.is ';').reverse.flatMap (·.chars))
+
+#guard bareStatement "select ';' ; -- a\n" == "select ';'"
 
 /-- 意味: ノードのテーブルに書く文を、ジョブごとに並べたもの。作成と全件更新では、テーブルを作り直す文 1 つ。増分更新では、更新の宣言から
 書いた文。クエリか、文を書ける宣言が無ければ「なし」。 -/
 def RawNode.mainJobs (n : RawNode) (t : Destination) : RunPath → Option (List (List String))
-  | .create => n.compiledSql.map fun q => [[creationText n.relation n.contract n.clauses q]]
-  | .refresh => ((n.incremental.bind (·.refresh)).orElse fun _ => n.compiledSql).map fun q => [[creationText n.relation n.contract n.clauses q]]
+  | .create => n.compiledSql.map fun q => [[n.wholeText q]]
+  | .refresh => ((n.incremental.bind (·.refresh)).orElse fun _ => n.compiledSql).map fun q => [[n.wholeText q]]
   | .incremental => do
     let inc ← n.incremental
     let jobs := inc.statement.jobs t (← inc.query)
@@ -93,6 +110,13 @@ def RawNode.intermediate (n : RawNode) : String × Option String :=
   match (n.incremental.map (·.statement) : Option UpdateStatement) with
   | some (.dbt _) | some (.snapshot _) => (suffixed n.relation "__dbt_tmp", some (n.name ++ "__dbt_tmp"))
   | _ => (backquoted dataformStaging, none)
+
+/-- 意味: 前後の文を持つノードで、ツールが、作成と全件更新のために設定から書く、テーブルを作る文と、dbt の増分更新のモデルの、途中のテーブルを作る文。解析する形と、ツールが送る形の組で、終わりの `;` は除く。送る形は、人に見せるためだけに使う。 -/
+def RawNode.creations (n : RawNode) : List (String × String) :=
+  (((n.compiledSql.toList ++ (n.incremental.bind (·.refresh)).toList).map fun q => (bareStatement (n.wholeText q), bareStatement (n.textWith [] q))) ++
+    match n.incremental.bind fun i => i.query.map (i.statement, ·) with
+    | some (.dbt d, q) => [(bareStatement (d.temporary n.intermediate.1 q), bareStatement (d.temporaryWith [] n.intermediate.1 q))]
+    | _ => []).eraseDups
 
 /-- 意味: 更新の文を書くのに要る名前。`columns` は、既存のテーブルの列。 -/
 def RawNode.destination (n : RawNode) (columns : List String) : Destination := ⟨n.relation, n.intermediate.1, columns, none⟩
@@ -164,14 +188,14 @@ def DataformUpdate.texts : DataformUpdate → List String
 /-- 意味: dbt の増分モデルの更新の文に書き込まれる、作者の書いた条件や式。`sql_header` は、式ではなく文なので、含まない（`RawNode.updateHeader`）。
 `merge_exclude_columns` の名前は、列を選ぶのに使うだけで、書き込まれない。 -/
 def DbtUpdate.texts : DbtUpdate → List String
-  | ⟨method, predicates, partition, _requireFilter, updateColumns, _excludeColumns, _compared, _header, contract, clusterBy, _declarations, _copied⟩ =>
+  | ⟨method, predicates, partition, _requireFilter, updateColumns, _excludeColumns, _compared, _header, contract, keys, clusterBy, _declarations, _copied⟩ =>
     (match method with
       | .merge .none => []
       | .merge (.columns names) => names
       | .merge (.expression written) => [written]
       | .overwriteDynamic p => p.texts
       | .overwriteStatic p partitions => p.texts ++ partitions) ++ predicates ++ partition.toList.flatMap (·.texts) ++ updateColumns ++
-        (contract.flatMap fun c => [c.name, c.dataType]) ++ clusterBy
+        (contract.flatMap fun c => [c.name, c.dataType]) ++ keys ++ clusterBy
 
 /-- 意味: dbt の `snapshot` の文に書き込まれる、作者の書いた条件や式。 -/
 def SnapshotUpdate.texts : SnapshotUpdate → List String
@@ -257,7 +281,7 @@ theorem splitMain_none : ∀ {job : List Piece}, job.contains .main = false → 
       exact h.2
     simp only [splitMain, splitMain_none this, Option.map_none]
 
-/-- 題名: ツールが、作成と全件更新で自分のテーブルを作る文は、列の一覧の直後に、設定から作った、分割とクラスタ化の句と既定の丸め方（`RawNode.clauses`）を書いたものである
+/-- 題名: ツールが、作成と全件更新で自分のテーブルを作る文は、列の一覧の直後に、設定から作った、分割とクラスタ化の句と `OPTIONS`（`RawNode.clauses`、`RawNode.options`）を書いたものである
 
 変数:
 * `n` — ノード
@@ -265,8 +289,8 @@ theorem splitMain_none : ∀ {job : List Piece}, job.contains .main = false → 
 * `js` — 本体のジョブの、文字列の並び
 * `text` — その 1 つ -/
 theorem creation_stored {n : RawNode} {path : RunPath} (hp : path = .create ∨ path = .refresh) {t : Destination} {js : List (List String)} (h : n.mainJobs t path = some js)
-    {text : String} (ht : text ∈ js.flatten) : ∃ q, text = "create or replace table " ++ n.relation ++ contractColumns n.contract ++ n.clauses ++ " as (\n" ++ q ++ "\n)" := by
-  have key : ∀ {o : Option String}, o.map (fun q => [[creationText n.relation n.contract n.clauses q]]) = some js → ∃ q, text = creationText n.relation n.contract n.clauses q := by
+    {text : String} (ht : text ∈ js.flatten) : ∃ q, text = n.wholeText q := by
+  have key : ∀ {o : Option String}, o.map (fun q => [[n.wholeText q]]) = some js → ∃ q, text = n.wholeText q := by
     intro o h
     obtain ⟨q, -, rfl⟩ := Option.map_eq_some_iff.1 h
     exact ⟨q, by simpa using ht⟩

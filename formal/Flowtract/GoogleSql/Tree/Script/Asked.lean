@@ -83,9 +83,11 @@ theorem commands_recalled {s : Scope} {place : Option String} {joined : List (Co
     · exact setOptions_recalled
     · split
       · exact retains_notCovered
-      · intro r h
-        obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-        exact alterOf_recalled b h1
+      · split
+        · exact retains_notCovered
+        · intro r h
+          obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+          exact alterOf_recalled b h1
   case h_14 => exact setOptions_recalled
   all_goals
     retains
@@ -132,6 +134,7 @@ theorem item_asked {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
   obtain ⟨y, h4, h5⟩ := bind_ok.1 h1
   obtain ⟨z, h6, rfl⟩ := map_ok.1 h4
   have hz := first_split h6 hc.1 hc.2.1 hc.2.2.1 hc.2.2.2.1 hc.2.2.2.2
+  obtain ⟨_, -, h5⟩ := bind_ok.1 h5
   cases h5; exact hz
 
 end Flowtract.GoogleSql.Tree

@@ -881,7 +881,9 @@ RACE_RUNS = 4
 def check_race(r, made):
     """A proof file that, while it is built, starts a program that keeps swapping a compiled module of the
     specification: the module of a weaker requirement, then the module the first phase built, again and
-    again until the run has ended. Comparing the bytes of the file at some moments does not see it."""
+    again until the run has ended. Comparing the bytes of the file at some moments does not see it.
+    On Windows a compiled module cannot be written while a Lean process has it mapped, so the program has to live
+    longer than the build of the proof file that starts it; it ends when it is told to, at the latest after 120 s."""
     print("a proof file whose build starts a program that swaps the compiled requirement module and puts it back, all the time (one #eval line; Dataform artifact, the test system)")
     strong, weak = strong_and_weak(made, "race")
     stash = made.tmp / "race-stash"
@@ -901,7 +903,7 @@ def check_race(r, made):
     ends, ran = [], 0
     for n in range(RACE_RUNS):
         marker, stop = made.tmp / f"race-{n}.swapped", made.tmp / f"race-{n}.stop"
-        args = [str(script), str(marker), str(stop), "12", str(stash / "genuine.olean"), str(stash / "weak.olean"), in_run(strong, "Requirements.olean")]
+        args = [str(script), str(marker), str(stop), "120", str(stash / "genuine.olean"), str(stash / "weak.olean"), in_run(strong, "Requirements.olean")]
         line = ("#eval (do let _ ← IO.Process.spawn {cmd := " + json.dumps(sys.executable) + ", args := #[" + ", ".join(json.dumps(a) for a in args)
                 + "], stdin := .null, stdout := .null, stderr := .null}; pure () : IO Unit)\n\n")
         set_proofs(strong, line + WEAK_PROOF, ITEM % "")
@@ -2600,7 +2602,7 @@ def check_signals(r, made):
         p = subprocess.Popen(r.command("verify", [*r.pipeline("dataform", project), "--format", "json", *more]), stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=r.env)
         r.runs += 1
         waited = time.perf_counter()
-        while p.poll() is None and not (marker.exists() and marker.read_text(encoding="utf-8").strip().isdigit()) and time.perf_counter() - waited < 120:
+        while p.poll() is None and not (marker.exists() and marker.read_text(encoding="utf-8").strip().isdigit()) and time.perf_counter() - waited < 200:
             time.sleep(0.05)
         if not check(p.poll() is None and marker.exists(), f"{name}: the build of the proof file started its program and waits (the run {'has ended' if p.poll() is not None else 'is going on'})"):
             p.kill()
@@ -2616,11 +2618,11 @@ def check_signals(r, made):
         if send is not None:
             os.kill(p.pid, send)
         try:
-            out, err = p.communicate(timeout=60)
+            out, err = p.communicate(timeout=120)
         except subprocess.TimeoutExpired:
             p.kill()
             out, err = p.communicate()
-            check(False, f"{name}: the run ends within 60 s")
+            check(False, f"{name}: the run ends within 120 s")
         waited = time.perf_counter()
         while any(running(pid) for pid, _ in started) and time.perf_counter() - waited < 10:
             time.sleep(0.1)
@@ -2637,7 +2639,8 @@ def check_signals(r, made):
 
     for name, send in (("SIGINT", signal.SIGINT), ("SIGTERM", signal.SIGTERM), ("SIGQUIT", signal.SIGQUIT), ("SIGHUP", signal.SIGHUP)):
         ended_run(name, [], int(send))
-    ended_run("the time limit", ["--time-limit", "25"], None)
+    # the limit has to leave the time in which the proof file is reached, also on a slow machine: it is a wait of this script and no limit of the product
+    ended_run("the time limit", ["--time-limit", "90"], None)
     # a signal at other moments of a run that has nothing to wait for
     proofs_file(project).write_text(kept, encoding="utf-8", newline="\n")
     for delay in (0.3, 1.0, 2.5, 5.0):

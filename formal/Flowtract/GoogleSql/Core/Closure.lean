@@ -634,8 +634,68 @@ where go : Views → Closure → List SizeKind
 def SizeFits (E : RunWorld) (nodes : Closure) (target : String) (db : Database) (st : Nat → Step) (k : SizeKind) : Prop :=
   Err.size k ∉ (run E nodes target st db).errs
 
+/-- 意味: `runNodes` の途中のどのノードでも、大きさが INT64 を超えないことを、大きさを測る演算だけを計算して確かめる（`Rel.fitsAt`）。 -/
+def fitNodes (E : RunWorld) : Views → Closure → (Nat → Step) → Database → Bool
+  | _, [], _, _ => true
+  | vs, (n, .view q _) :: rest, st, db => fitNodes E ((n, vs.plan q) :: vs) rest (fun i => st (i + 1)) db
+  | vs, (n, .result q cols) :: rest, st, db =>
+    ((cols.pick db (vs.plan q)).push []).fitsAt (E.at n) db (st 0).choice (.top n) [] &&
+      let d := (cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n
+      if d.ok then fitNodes E vs rest (fun i => st (i + 1)) (db.set n ((st 0).stored.run d.rows)) else true
+
+/-- 意味: 1 回の実行で、大きさが INT64 を超えないことの、速い判定。`false` は、超えることを意味しない。 -/
+def fits (E : RunWorld) (nodes : Closure) (target : String) (st : Nat → Step) (db : Database) : Bool :=
+  if nodes.all (·.2.isView) then
+    match (views [] nodes).lookup target with
+    | some q => (q.push []).fitsAt (E.at target) db (st 0).choice (.top target) []
+    | none => true
+  else fitNodes E [] nodes st db
+
+theorem fitNodes_sized : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database), fitNodes E vs nodes st db = true →
+    Sized [] (runNodes E vs nodes st db).errs
+  | [], _, _, _, _ => .nil
+  | (_, .view ..) :: rest, _, _, _, h => fitNodes_sized rest _ _ _ h
+  | (n, .result q cols) :: rest, vs, st, db, h => by
+    simp only [fitNodes, Bool.and_eq_true] at h
+    have h1 : Sized [] ((cols.pick db (vs.plan q)).answer cols (E.at n) db (st 0).choice n).errs := Rel.answer_sized (Rel.fitsAt_sized _ _ _ _ _ _ h.1)
+    unfold runNodes
+    simp only
+    split
+    · rename_i hok
+      exact h1.append (fitNodes_sized rest _ _ _ (by simpa only [hok, ↓reduceIte] using h.2))
+    · exact h1
+
+theorem Sized.noTable {S : List SizeKind} {errs : List Err} (h : Sized S errs) : Sized S (Closure.noTable errs) := by
+  unfold Closure.noTable
+  split
+  · exact .single nofun
+  · exact h
+
+theorem fits_sized {st : Nat → Step} (h : fits E nodes target st db = true) : Sized [] (run E nodes target st db).errs := by
+  unfold fits at h
+  unfold run
+  split
+  · rename_i hv
+    simp only [hv, ↓reduceIte] at h
+    split
+    · rename_i q hq
+      simp only [hq] at h
+      exact Rel.answer_sized (Rel.fitsAt_sized _ _ _ _ _ _ h)
+    · exact .single nofun
+  · rename_i hv
+    simp only [hv, Bool.false_eq_true, ↓reduceIte] at h
+    split
+    · simp only
+      split
+      · exact fitNodes_sized nodes [] st db h
+      · exact Sized.noTable (fitNodes_sized nodes [] st db h)
+    · exact .single nofun
+
+/-- Decided by what is measured alone where that suffices (`fits`), otherwise by all errors of the run: these grow with every join, and computing them in the Lean
+kernel took gigabytes for a MERGE. -/
 instance {st : Nat → Step} {k : SizeKind} : Decidable (SizeFits E nodes target db st k) :=
-  inferInstanceAs (Decidable (Err.size k ∉ (run E nodes target st db).errs))
+  if h : fits E nodes target st db = true then .isTrue fun hk => nomatch fits_sized h k hk
+  else inferInstanceAs (Decidable (Err.size k ∉ (run E nodes target st db).errs))
 
 theorem runNodes_sized : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) (db : Database),
     Sized (sizes.go vs nodes) (runNodes E vs nodes st db).errs
@@ -653,12 +713,6 @@ theorem runNodes_sized : ∀ (nodes : Closure) (vs : Views) (st : Nat → Step) 
     split
     · exact h1.append ((runNodes_sized rest _ _ _).mono fun k hk => List.mem_append_right _ hk)
     · exact h1
-
-theorem Sized.noTable {S : List SizeKind} {errs : List Err} (h : Sized S errs) : Sized S (Closure.noTable errs) := by
-  unfold Closure.noTable
-  split
-  · exact .single nofun
-  · exact h
 
 theorem run_sized (st : Nat → Step) : Sized (sizes nodes target) (run E nodes target st db).errs := by
   unfold run sizes

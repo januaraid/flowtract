@@ -92,6 +92,7 @@ def effect (what : String) (e : Expr) : Except String OutsideEffect :=
   | some (``OutsideEffect.mk, #[s, r, g]) => do
     let gives ← match ctorApp g with
       | some (``Gives.table, #[t]) => Gives.table <$> text what t
+      | some (``Gives.newTable, #[t]) => Gives.newTable <$> text what t
       | some (``Gives.result, #[i]) => Gives.result <$> number what i
       | some (``Gives.nothing, #[]) => pure .nothing
       | _ => notLiteral (what ++ ": the place of the result") g

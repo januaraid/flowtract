@@ -369,6 +369,41 @@ def Rel.dropsIn : Rel → Bool
   | .project _ q | .agg _ _ q | .window _ _ _ _ q | .distinct q | .limit _ _ q => q.dropsIn
   | q => q.drops
 
+mutual
+/-- 意味: 式が読む、外側の行の列の番号が、すべて `p` を満たすこと。 -/
+def Expr.outersAll (p : Nat → Bool) : Expr → Bool
+  | .outer i => p i
+  | .col _ | .lit .. => true
+  | .call _ as | .safe _ as | .conn _ as => Expr.outersAllList p as
+  | .ite c a b => c.outersAll p && a.outersAll p && b.outersAll p
+  | .ifNull a b => a.outersAll p && b.outersAll p
+def Expr.outersAllList (p : Nat → Bool) : List Expr → Bool
+  | [] => true
+  | e :: es => e.outersAll p && Expr.outersAllList p es
+end
+
+/-- The subqueries inside `q` read a row of `q` and not the one outside; what they need of that one, `q` puts into its own row first.
+
+意味: サブクエリ `q` の演算の式が読む、外側の行の列の番号が、すべて `p` を満たすこと。`q` の中のサブクエリの外側の行は、`q` の中の行なので、数えない。 -/
+def Rel.outersAll (p : Nat → Bool) : Rel → Bool
+  | .scan _ | .values .. => true
+  | .filter e q => e.outersAll p && q.outersAll p
+  | .project es q => Expr.outersAllList p es && q.outersAll p
+  | .join _ _ _ on l r => on.outersAll p && l.outersAll p && r.outersAll p
+  | .union l r | .recur _ l r => l.outersAll p && r.outersAll p
+  | .unnest e _ q => e.outersAll p && q.outersAll p
+  | .agg keys aggs q => Expr.outersAllList p keys && aggs.all (Expr.outersAllList p ·.args) && q.outersAll p
+  | .window part order _ args q =>
+    Expr.outersAllList p part && Expr.outersAllList p (order.map (·.1)) && Expr.outersAllList p args && q.outersAll p
+  | .limit order _ q => Expr.outersAllList p (order.map (·.1)) && q.outersAll p
+  | .call _ _ args q => Expr.outersAllList p args && q.outersAll p
+  | .distinct q | .apply _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => q.outersAll p
+
+/-- **A subquery needs its row**: the columns it reads of the row `c` outside are there. One that reads none needs no row.
+
+意味: サブクエリ `q` が読む外側の行の列が、行 `c` に、すべてあること。外側の行を読まないサブクエリでは、いつも成り立つ。 -/
+def Rel.finds (q : Rel) (c : Cells) : Bool := q.outersAll fun i => (c.getD i none).isSome
+
 /-- 意味: 条件をまとめて `q` に適用する。 -/
 def Rel.where (cs : List Expr) (q : Rel) : Rel :=
   match cs with
@@ -993,10 +1028,14 @@ def Rel.ofVariable : Rel → Bool
 /-- **The value of a variable is never lost.** The SQL has no subquery where a variable is read: the table is Flowtract's way of writing the value, and an engine has the value itself.
 A subquery that the SQL has keeps the NULL, also over a table that happens to have one row.
 
+**A subquery that reads its row has no value without it** (`Rel.finds`). An engine that makes a join of it needs the columns it reads to make that join, so it fills nothing with
+NULL before they are there. Without this, a subquery in the body of a function would have a value where there is no row at all: the body reads the arguments from a row of its own.
+
 意味: サブクエリの行が先に落ちうるときに、その値の代わりに上の式が出会いうる値。落ちうるのは、上に条件や結合があるときと、サブクエリの中に行を落とす
-ものがあるときである。サブクエリを外部結合に直したときの、NULL で埋めた行に当たる。スクリプトの変数を読む所は、元の SQL ではサブクエリでないので、落ちない。 -/
+ものがあるときである。サブクエリを外部結合に直したときの、NULL で埋めた行に当たる。スクリプトの変数を読む所は、元の SQL ではサブクエリでないので、落ちない。
+サブクエリが読む外側の行の列が、まだ無いあいだも、代わりの値は無い。 -/
 def subGone (w : World) (k : SubKind) (sub : Rel) (ch : Choice) (s : Site) (out : Cells) : List Cell :=
-  if (s.above || sub.dropsIn) && !sub.ofVariable then [Den.goneCell k (sub.hollow w ch s out)] else []
+  if (s.above || sub.dropsIn) && !sub.ofVariable && sub.finds out then [Den.goneCell k (sub.hollow w ch s out)] else []
 
 /-- **The meaning of a plan**: tables from `db`, choices from `ch`, `s` its place, `out` the
 row of the query outside.

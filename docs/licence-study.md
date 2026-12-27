@@ -324,6 +324,12 @@ Linux と macOS では試していない。
 - **新しい条件が 1 つ増える。** ツールチェーンの `bin` が PATH にないと、共有ライブラリ形の `flowtract-read` は起動できない(試した: 共有ライブラリが見つからず終了コード 127)。今の形の `flowtract-read` は PATH に関係なく動く。`translate` は既に `flowtract-model`(共有ライブラリ形)を使うので条件は変わらないが、`read` だけを使う人には、新しい条件になる。製品のシェルは、検証器についてはこの失敗を説明する文を持つが、`read` と `translate` の起動の失敗について同じ説明があるかは確かめていない。
 - Linux と macOS では試していない。
 
+**追記(2026-12-26、いまの形)**: 上の表は E5-C2 の試行の時点の値である。Windows で共有ライブラリ形にするのは、いまも `supportInterpreter = true` である。この設定は、もう 1 つ、プログラムの中のすべての関数を外から見える名前として書き出す働きを持つ。Windows の実行ファイルが書き出せる名前は 65,535 個までで、`flowtract-model` は 65,472 個に達していた。Flowtract のプログラムの名前を外から探すものはないので、書き出しだけを `moreLeancArgs` で止めた(`formal/lakefile.toml`)。
+
+- `supportInterpreter = false` にする方法は使えない。共有ライブラリを先に名指ししていても、Lean のデータ(定数など)は静的ライブラリの側から取り込まれる。`flowtract-model`・`flowtract-translate`・`flowtract-verify` は、同じ名前が 2 つあるという誤りでリンクできなかった(`flowtract-read` だけはできた)。
+- 4 本が書き出す名前は、それぞれ 116 個になった。どれも `Generator.Sha256` の小さなライブラリのもので、これは Lean が名前で関数を探すので残した。仕様が大きくなっても増えない。
+- 読み込む共有ライブラリは変わらず、GMP・mimalloc・libuv・CaDiCaL の文字列はない(`scripts/check_lean_programs.py`)。大きさは 4 本の合計で 185 MB から 65 MB になった(Windows 1 台、1 回)。
+
 ## 10. 出典
 
 - 書庫: v0.1.0-dev.2 の 3 つ。実行ファイル、`licenses/`、`THIRD-PARTY-NOTICES.md`

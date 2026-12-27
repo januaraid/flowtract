@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Json
 import Flowtract.GoogleSql.Lex
+import Flowtract.GoogleSql.Added
 
 /-!
 # Flowtract.Adapter.Script — what a run of a node sends to the engine
@@ -275,12 +276,17 @@ def PartitionSpec.clause (p : PartitionSpec) : String :=
   | _, _ => "partition by " ++ p.rendered ""
 
 /-- 意味: 設定から、テーブルを作る文の、列の一覧と `as` の間に書く文字列を作ったもの（`RawNode.clauses`）。`partition` は、`partition by` で始まる句、`cluster` は、クラスタ化の句に
-書く文字列の一覧、`rounding` は、既定の丸め方の、SQL の式としての文字列。改行は入れないので、後に続くクエリの行の番号は変わらない。
+書く文字列の一覧。
 
 例: ` partition by day cluster by customer_id`。 -/
-def storedAs (partition : Option String) (cluster : List String) (rounding : Option String) : String :=
-  ((partition.map (" " ++ ·)).getD "") ++ (if cluster.isEmpty then "" else " cluster by " ++ ", ".intercalate cluster) ++
-    (rounding.map (" options (default_rounding_mode = " ++ · ++ ")")).getD ""
+def storedAs (partition : Option String) (cluster : List String) : String :=
+  ((partition.map (" " ++ ·)).getD "") ++ if cluster.isEmpty then "" else " cluster by " ++ ", ".intercalate cluster
+
+/-- 意味: テーブルを作る文の `OPTIONS` の句。`options` は、設定の名前と、SQL の式としての値の文字列。設定が無ければ空。
+
+例: ` options (description = 'orders')`。 -/
+def optionsText (options : List (String × String)) : String :=
+  if options.isEmpty then "" else " options (" ++ ", ".intercalate (options.map fun o => o.1 ++ " = " ++ o.2) ++ ")"
 
 /-- One column of an enforced dbt contract.
 
@@ -295,20 +301,72 @@ structure ContractColumn where
   notNull : Bool
   deriving DecidableEq, Repr
 
+/-- 意味: 強制される契約の外部キー。`name` は制約の名前（無ければ空）、`columns` はキーの列、`to` は参照先のテーブル（`p.mart.t` の形。文にプロジェクトが無ければ、ノードのプロジェクト）、`refers` は、参照先の列。 -/
+structure ForeignKey where
+  name : String
+  columns : List String
+  to : String
+  refers : List String
+  deriving DecidableEq, Repr
+
+/-- 意味: 契約を強制するとき、dbt が、テーブルのクエリの前に書く文字列。 -/
+def contractBefore (columns : List ContractColumn) : String := "select " ++ ", ".intercalate (columns.map (·.name)) ++ "\nfrom (\n"
+
+/-- 意味: 契約を強制するとき、dbt が、テーブルのクエリの後に書く文字列。 -/
+def contractAfter : String := "\n) as model_subq"
+
+/-- 意味: 契約の列の名前と型を持つ、値がどれも NULL の STRUCT の式。
+
+例: `struct(cast(null as int64) as id)`。 -/
+def contractTypes (columns : List ContractColumn) : String :=
+  "struct(" ++ ", ".intercalate (columns.map fun c => "cast(null as " ++ c.dataType ++ ") as " ++ c.name) ++ ")"
+
 /-- 意味: 契約を強制するとき、dbt がクエリを包んだもの。列を契約に書かれた順に選ぶ。契約が無ければ
 クエリのまま。
 
 例: `select v, k from (…) as model_subq`。 -/
 def contractQuery (columns : List ContractColumn) (query : String) : String :=
-  if columns.isEmpty then query
-  else "select " ++ ", ".intercalate (columns.map (·.name)) ++ "\nfrom (\n" ++ query ++ "\n) as model_subq"
+  if columns.isEmpty then query else contractBefore columns ++ query ++ contractAfter
 
-/-- 意味: 契約を強制するとき、テーブルを作る文に書く列の一覧。主キーと外部キーは、BigQuery が強制
-しないので書かない。 -/
-def contractColumns (columns : List ContractColumn) : String :=
+/-- 意味: `contractQuery` で包んだもの `sent` から、包む前のクエリを取り出したもの。 -/
+def contractInner (columns : List ContractColumn) (sent : String) : String :=
+  if columns.isEmpty then sent
+  else String.ofList ((sent.toList.drop (contractBefore columns).toList.length).take
+    (sent.toList.length - (contractBefore columns).toList.length - contractAfter.toList.length))
+
+/-- 題名: 契約の列を選ぶ形に包んだものから、包む前のクエリが、そのまま取り出せる
+
+変数:
+* `cs` — 契約の列
+* `q` — 包む前のクエリ -/
+theorem contractInner_query (cs : List ContractColumn) (q : String) : contractInner cs (contractQuery cs q) = q := by
+  unfold contractInner contractQuery
+  split
+  · rfl
+  · have h : (contractBefore cs ++ q ++ contractAfter).toList = (contractBefore cs).toList ++ (q.toList ++ contractAfter.toList) := by simp [String.toList_append]
+    rw [h, List.drop_left, List.length_append, List.length_append, Nat.add_sub_cancel_left, Nat.add_sub_cancel, List.take_left, String.ofList_toList]
+
+/-- **The columns dbt compares.** Before it creates the table or the view, dbt sends the query of the model, without rows, and `select cast(null as <data_type>) as <name>, …`, and compares the
+columns of the two answers. The answers are not used otherwise. The analyzer says these columns, too: the two stand in the analysed statement as two more options, which no tool sends and which
+are taken out before the statement is read (`Tree.undecorated`). What is compared is `Tree.contractReasons`.
+
+意味: 強制される契約の列 `columns` を、クエリの列と比べるために、解析する文の `OPTIONS` に書き足す設定の、名前と値。`dbt_contract` は、契約の列を持つ STRUCT。`dbt_query` は、クエリ `query` の列を持つ
+STRUCT。dbt と同じくクエリを括弧で囲むので、終わりに `;` のあるクエリは、ビューでも構文の誤りになる。どちらも、dbt が作る文には無い。契約の列が無ければ空。
+
+例: `dbt_contract = struct(cast(null as int64) as id)`、`dbt_query = (select as struct * from (select 1 as id))`。 -/
+def contractOptions (columns : List ContractColumn) (query : String) : List (String × String) :=
+  if columns.isEmpty then [] else
+    [("dbt_contract", contractTypes columns), ("dbt_query", "(select as struct * from (" ++ query ++ "\n))")]
+
+/-- A foreign key is not written: the analyzer would need the other table. What it says is checked in the settings (`Dbt.constraintOk`).
+
+意味: 契約を強制するとき、テーブルを作る文に書く、列と主キーの一覧。`keys` は、主キーの指定の文字列。外部キーは書かない。
+
+例: ` (id int64 not null, primary key (id) not enforced)`。 -/
+def contractColumns (columns : List ContractColumn) (keys : List String) : String :=
   if columns.isEmpty then ""
-  else " (" ++ ", ".intercalate (columns.map fun c =>
-    c.name ++ " " ++ c.dataType ++ if c.notNull then " not null" else "") ++ ")"
+  else " (" ++ ", ".intercalate ((columns.map fun c =>
+    c.name ++ " " ++ c.dataType ++ if c.notNull then " not null" else "") ++ keys) ++ ")"
 
 /-- The unique key of a dbt model, as the MERGE uses it.
 
@@ -361,6 +419,8 @@ structure DbtUpdate where
   header : Option String := none
   /-- 意味: 契約の列。契約を強制していなければ空。 -/
   contract : List ContractColumn := []
+  /-- 意味: 契約の主キーを、文に書く形にしたもの（`contractColumns`）。 -/
+  keys : List String := []
   /-- 意味: 中間テーブルの `cluster by` の列（書かれたまま）。 -/
   clusterBy : List String := []
   /-- 意味: クエリを使うジョブの先頭に Flowtract が置く変数の宣言（`windowDeclarations`）。dbt が送る文には無い。`microbatch` でなければ空。 -/
@@ -534,50 +594,11 @@ def maxPartition (partition : Option PartitionSpec) (table query : String) : Opt
     "declare _dbt_max_partition " ++ p.dataType ++ " default (\n  select max(" ++ p.field ++ ") from " ++ table ++
       "\n  where " ++ p.field ++ " is not null\n)"
 
-/-- Whether two NULL keys are equal, where the artifact does not say it.
+/-- 意味: 送る SQL から、Flowtract が加えた宣言を除いたもの。宣言はいつも SQL の始めにある。 -/
+def withoutAdded (sql : String) : String :=
+  ((addedDeclarations.findSome? fun d => (sql.dropPrefix? (d ++ ";")).map (·.toString)).getD sql)
 
-意味: 文字列で書かれた dbt のキーで、NULL どうしを等しいとみなすかどうかを表す変数の名前。dbt の設定
-（`enable_truthy_nulls_equals_macro`）で決まり、成果物に書かれていない。Flowtract は、値の分からない変数として文に書くので、
-検証はどちらの設定についても行われる。dbt が送る文に、この変数は無い。 -/
-def nullsFlag : String := "flowtract_nulls_match"
-
-/-- 意味: `nullsFlag` の宣言。値は `rand()` から作るので、TRUE も FALSE も許される。 -/
-def nullsFlagDeclaration : String := "declare " ++ nullsFlag ++ " bool default (rand() < 0.5)"
-
-/-- 意味: バッチの始まりの時刻を決める、0001-01-01 からの時間数の変数の名前。Flowtract が加える変数で、dbt が送る文には無い。 -/
-def batchHour : String := "flowtract_batch_hour"
-
-/-- 意味: バッチの期間の始まり（含む）を表す変数の名前。dbt は、この位置に時刻の文字列を書く。 -/
-def batchStart : String := "flowtract_batch_start"
-
-/-- 意味: バッチの期間の終わり（含まない）を表す変数の名前。dbt は、この位置に時刻の文字列を書く。 -/
-def batchEnd : String := "flowtract_batch_end"
-
-/-- 意味: Flowtract が、値の分からないものを表すために文に加える変数の名前。テーブルの列が同じ名前を持つと、列のほうが読まれる。 -/
-def addedVariables : List String := [nullsFlag, batchHour, batchStart, batchEnd]
-
-/-- The window of one batch of dbt, as variables of the script. Which windows a run has is decided when it runs, so the
-window is any one: the hour is a new value of seven hexadecimal digits (every number below 16 ^ 7 can be drawn,
-`Translate.every_hour_reached`), the start is cut to the size of the batch in UTC, as dbt does. The last
-window dbt makes can be empty (start = end), so that is drawn too; one whose end lies before its start selects no row either. A start at or
-after 9999-01-01 is not represented. The declarations are not sent by dbt, so they must not bring a failure or a premise of their own: `safe_cast`,
-`ifnull` and the two bounds make them succeed for every value of the hour, without an argument about the text of a UUID, and the zone is written, so that
-nothing is supposed about the default time zone.
-
-意味: バッチ一つの期間を、値の分からない変数として宣言する文。始まりは、UTC で大きさ `size` に切りそろえた、どの時刻でもありうる
-（0001-01-01 から 9998 年の終わりまで）。終わりは、その次の区切りか、始まりと同じ時刻（空の期間）。どの期間を実行するかは、実行のとき
-に決まり、成果物に書かれていないので、どの期間についても検証する。
-
-例: 大きさが `day` なら、始まりは 2024-05-01 00:00:00、終わりは 2024-05-02 00:00:00 でありうる。 -/
-def windowDeclarations (size : String) : List String :=
-  let next :=
-    if size = "month" then "timestamp_trunc(timestamp_add(" ++ batchStart ++ ", interval 31 day), month, 'UTC')"
-    else if size = "year" then "timestamp_trunc(timestamp_add(" ++ batchStart ++ ", interval 366 day), year, 'UTC')"
-    else "timestamp_add(" ++ batchStart ++ ", interval 1 " ++ size ++ ")"
-  [ "declare " ++ batchHour ++ " int64 default (ifnull(safe_cast(concat('0x', substr(generate_uuid(), 1, 7)) as int64), 0))",
-    "declare " ++ batchStart ++ " timestamp default (timestamp_trunc(timestamp_seconds(if(" ++ batchHour ++ " >= 0 and " ++ batchHour ++
-      " < 87640656, " ++ batchHour ++ ", 0) * 3600 - 62135596800), " ++ size ++ ", 'UTC'))",
-    "declare " ++ batchEnd ++ " timestamp default (if(rand() < 0.5, " ++ batchStart ++ ", " ++ next ++ "))" ]
+#guard withoutAdded (runIdDeclaration ++ ";\nselect 1") == "\nselect 1" && withoutAdded "select rand()" == "select rand()"
 
 /-- 意味: dbt が、更新の条件（`on`）に書く条件の一覧。追加の条件、分割の列についての常に真の条件、
 キーの条件の順。 -/
@@ -624,19 +645,28 @@ def copyable (p : PartitionSpec) (temp : String) : String :=
   let first := if p.dataType == "timestamp" then "timestamp '1000-01-01 00:00:00+00'" else p.dataType ++ " '1000-01-01'"
   "assert not exists (\n  select 1 from " ++ temp ++ " where " ++ p.field ++ " is null or " ++ p.field ++ " < " ++ first ++ "\n)"
 
+/-- 意味: 途中のテーブル `temp` を作る文に、設定 `added` を書き足したもの。dbt が送る文には、`added` は無い。 -/
+def DbtUpdate.temporaryWith (d : DbtUpdate) (added : List (String × String)) (temp query : String) : String :=
+  "create or replace table " ++ temp ++ contractColumns d.contract d.keys ++
+    ((d.partition.map fun p => "\n" ++ p.clause).getD "") ++
+    (if d.clusterBy.isEmpty then "" else "\ncluster by " ++ ", ".intercalate d.clusterBy) ++ optionsText added ++
+    "\nas (\n" ++ contractQuery d.contract query ++ "\n)"
+
+/-- 意味: 途中のテーブル `temp` を作る文の、解析する形。契約を強制するとき、dbt はここでも列を比べるので、そのための設定（`contractOptions`）を持つ。 -/
+def DbtUpdate.temporary (d : DbtUpdate) (temp query : String) : String := d.temporaryWith (contractOptions d.contract query) temp query
+
+/-- 意味: 途中のテーブルを作るジョブの文の並び。変数の宣言と `sql_header` が、前に付く。 -/
+def DbtUpdate.createTemp (d : DbtUpdate) (t : Destination) (query : String) : List String :=
+  (maxPartition d.partition t.table query).toList ++ (d.declarations ++ d.header.toList) ++ [d.temporary t.temp query]
+
 /-- The jobs by which dbt changes the existing table, each a list of statements in order.
 
 意味: dbt が、既存のテーブルを変えるために送るジョブの並び。各ジョブは文の並び。`sql_header` は、
 ツールが書く位置に、書かれたまま置く。 -/
 def DbtUpdate.jobs (d : DbtUpdate) (t : Destination) (query : String) : List (List String) :=
+  let createTemp := d.createTemp t query
   let header := d.declarations ++ d.header.toList
   let cols := columnList t.columns
-  let createTemp : List String :=
-    (maxPartition d.partition t.table query).toList ++ header ++
-      ["create or replace table " ++ t.temp ++ contractColumns d.contract ++
-        ((d.partition.map fun p => "\n" ++ p.clause).getD "") ++
-        (if d.clusterBy.isEmpty then "" else "\ncluster by " ++ ", ".intercalate d.clusterBy) ++
-        "\nas (\n" ++ contractQuery d.contract query ++ "\n)"]
   let fromTemp := "(\nselect * from " ++ t.temp ++ "\n)"
   let source := if d.compared then fromTemp else "(\n" ++ query ++ "\n)"
   let inserted := "\nwhen not matched then insert\n  (" ++ cols ++ ")\nvalues\n  (" ++ cols ++ ")"
@@ -1001,7 +1031,7 @@ def hookWords (quote : Option Char) (word : List Char) : List Char → Option (L
         (hookWords none [] r).map fun ws => withHookName word (.mark c :: ws)
       else none
 
-/-- 意味: フックの中で値が決まる名前。`this`（とその部分）、`ref`、`source` の 3 つに限る。
+/-- 意味: フックの中で値が決まる名前。`this`（とその部分）、`ref`、`source`、`target` と `model` の項目、`invocation_id` に限る。
 
 例: `this.schema` は、部分が `schema` の `this`。 -/
 inductive HookName where
@@ -1011,13 +1041,22 @@ inductive HookName where
   | ref (package : Option String) (model : String)
   /-- 意味: ソースの参照。 -/
   | source (source table : String)
+  /-- 意味: 実行先の設定の項目。例: `target.schema`。 -/
+  | target (key : String)
+  /-- 意味: モデル自身の記述の項目。例: `model.name`。 -/
+  | model (key : String)
+  /-- 意味: 実行ごとに違う識別の値（`invocation_id`）。 -/
+  | run
   deriving DecidableEq, Repr
 
-/-- 意味: 語の並びが表す名前。`this`、`this.部分`、`ref('モデル')`、`ref('パッケージ', 'モデル')`、`source('ソース', 'テーブル')` の形に
-ちょうど一致しなければ「なし」。 -/
+/-- 意味: 語の並びが表す名前。`this`、`this.部分`、`ref('モデル')`、`ref('パッケージ', 'モデル')`、`source('ソース', 'テーブル')`、`target.項目`、
+`model.項目`、`invocation_id` の形にちょうど一致しなければ「なし」。 -/
 def hookName : List HookWord → Option HookName
-  | [.name w] => if w == "this" then some (.own none) else none
-  | [.name w, .mark p, .name k] => if w == "this" && p == '.' then some (.own (some k)) else none
+  | [.name w] => if w == "this" then some (.own none) else if w == "invocation_id" then some .run else none
+  | [.name w, .mark p, .name k] =>
+    if p == '.' then
+      if w == "this" then some (.own (some k)) else if w == "target" then some (.target k) else if w == "model" then some (.model k) else none
+    else none
   | [.name w, .mark o, .text a, .mark c] =>
     if w == "ref" && o == '(' && c == ')' then some (.ref none a) else none
   | [.name w, .mark o, .text a, .mark m, .text b, .mark c] =>
@@ -1050,6 +1089,10 @@ structure HookNames where
   refs : List HookTable
   /-- 意味: `source` で指せるソースのテーブル。 -/
   sources : List HookTable
+  /-- 意味: 実行先の設定の項目のうち、成果物から決まるものと、その値。 -/
+  target : List (String × String) := []
+  /-- 意味: モデル自身の記述の項目と、その値。 -/
+  model : List (String × String) := []
   /-- 意味: プロジェクトのマクロかパッケージが同じ名前を持つので、意味が決まらない語。 -/
   shadowed : List String
 
@@ -1072,6 +1115,9 @@ def HookNames.value (n : HookNames) : HookName → Option String
       | some k => n.parts.lookup k
   | .ref g name => if n.shadowed.contains "ref" then none else theTable n.refs g name
   | .source s name => if n.shadowed.contains "source" then none else theTable n.sources (some s) name
+  | .target k => if n.shadowed.contains "target" then none else n.target.lookup k
+  | .model k => if n.shadowed.contains "model" then none else n.model.lookup k
+  | .run => if n.shadowed.contains "invocation_id" then none else some runId
 
 /-- 意味: 文字が、Jinja の空白の扱いを変える印（`-` か `+`）であること。 -/
 def trimMark (c : Option Char) : Bool := c == some '-' || c == some '+'
@@ -1087,17 +1133,51 @@ def sentPieces (n : HookNames) : List HookPiece → Option (List String)
   | [] => some []
   | p :: ps => (p.sent n).bind fun s => (sentPieces n ps).map (s :: ·)
 
+/-- 意味: 部分が `{{ invocation_id }}` であること。 -/
+def HookPiece.isRun : HookPiece → Bool
+  | .value s => (hookWords none [] s).bind hookName == some .run
+  | _ => false
+
+/-- 意味: 文字の並びに、変数の名前 `runId` が、大文字と小文字を区別せずに現れること。 -/
+def namesRunId (cs : List Char) : Bool := ((String.ofList (cs.map Char.toLower)).splitOn runId).length != 1
+
+/-- The value of `invocation_id` is a new UUID in every run, so it stands in no artifact. Where it is a whole string of the SQL, that string is replaced by a
+variable with any value of that form; a hook that puts it anywhere else but in a comment is refused. Statements of one hook see one value, as in dbt. Two hooks have a
+variable each: that dbt gives them the same value is not used (nothing is lost by it but what a proof may rest on).
+
+意味: 文字の並びの中の、ちょうど `runId` だけを引用符で囲んだ文字列を、変数 `runId` に替え、その宣言を先頭に置いたもの。`runId` が、注釈と、そのような文字列のほかの
+所にもあれば「なし」。
+
+例: `insert into log values ('{{ invocation_id }}')` は、`declare flowtract_invocation_id …; insert into log values (flowtract_invocation_id)`。 -/
+def withRunId (cs : List Char) : Option String :=
+  let id := runId.toList
+  let whole (p : GoogleSql.Lex.Piece) : Bool := p.kind == .text && (p.chars == '\'' :: (id ++ ['\'']) || p.chars == '"' :: (id ++ ['"']))
+  let ps := GoogleSql.Lex.lex cs
+  if ps.all fun p => p.kind == .comment || whole p || !namesRunId p.chars then
+    some (runIdDeclaration ++ ";\n" ++ String.ofList (ps.flatMap fun p => if whole p then id else p.chars))
+  else none
+
+#guard withRunId "insert t values ('flowtract_invocation_id', 1)".toList ==
+  some "declare flowtract_invocation_id string default (generate_uuid());\ninsert t values (flowtract_invocation_id, 1)"
+#guard withRunId "select 'run flowtract_invocation_id'".toList == none && withRunId "select flowtract_invocation_id".toList == none
+
+/-- 意味: 部分の並びから送る SQL。部分の代わりに送る文字列をつなぎ、`{{ invocation_id }}` があれば、その値を変数にする（`withRunId`）。書かれた文字列が、その変数の名前を
+すでに含めば「なし」。 -/
+def hookSent (n : HookNames) (raw : List Char) (ps : List HookPiece) : Option String :=
+  ((sentPieces n ps).map String.join).bind fun s =>
+    if ps.any HookPiece.isRun then if namesRunId raw then none else withRunId s.toList else some s
+
 /-- The SQL of a dbt hook after the only substitutions that are made. Rendering also makes every line end a
 line feed; a text where that would change something is refused.
 
 意味: dbt のフックの SQL。成果物には Jinja を展開する前の形で書かれている。Jinja の印が無ければ、書かれたまま。あれば、
-`{{ this }}`、`{{ ref(…) }}`、`{{ source(…) }}` を名前の値に置き換え、注釈を除く。それ以外の Jinja を含むものは、値が実行時に決まるので「なし」。
+`{{ this }}`、`{{ ref(…) }}`、`{{ source(…) }}`、`{{ target.項目 }}`、`{{ model.項目 }}` を値に置き換え、`{{ invocation_id }}` を値の分からない変数にし、注釈を除く。それ以外の Jinja を含むものは、値が実行時に決まるので「なし」。
 
 例: `delete from {{ this }} where d is null` は、`{{ this }}` を `` `p`.`d`.`t` `` に置き換えたもの。 -/
 def hookText (n : HookNames) (raw : String) : Option String :=
   if isRendered raw.toList = false then some raw
   else if raw.toList.contains '\r' then none
-  else ((hookPieces raw.toList.length raw.toList).bind (sentPieces n)).map String.join
+  else (hookPieces raw.toList.length raw.toList).bind (hookSent n raw.toList)
 
 /-! ## The text of a dbt model, once per batch
 
@@ -1111,11 +1191,12 @@ def theEventTime (ts : List HookTable) (group : Option String) (name : String) :
   | [t] => t.eventTime
   | _ => none
 
-/-- 意味: 名前が指すテーブルに宣言された `event_time` の書き方。`this` には、dbt が条件を付けないので「なし」。 -/
+/-- 意味: 名前が指すテーブルに宣言された `event_time` の書き方。`this` には、dbt が条件を付けないので「なし」。テーブルを指さない名前でも「なし」。 -/
 def HookNames.eventTime (n : HookNames) : HookName → Option String
   | .own _ => none
   | .ref g name => theEventTime n.refs g name
   | .source s name => theEventTime n.sources (some s) name
+  | _ => none
 
 /-- What dbt writes in the place of a table with an `event_time`, with the variables of the window in the place of the two times.
 
@@ -1235,7 +1316,7 @@ theorem UpdateStatement.jobs_nonempty (u : UpdateStatement) (t : Destination) (q
   | dbt d =>
     simp only [UpdateStatement.jobs]
     unfold DbtUpdate.jobs
-    cases d.method <;> cases d.compared <;> cases d.copied <;> simp
+    cases d.method <;> cases d.compared <;> cases d.copied <;> simp [DbtUpdate.createTemp]
   | snapshot d =>
     simp only [UpdateStatement.jobs]
     unfold SnapshotUpdate.jobs
@@ -1330,7 +1411,7 @@ private theorem sentPieces_each {n : HookNames} : ∀ {ps : List HookPiece} {ts 
     · exact hs
     · exact h2 x hx
 
-/-- 題名: Jinja の印のあるフックから送る SQL は、書かれた文字列を余さず部分に分け、どの部分も値の決まるものに置き換えて、順につないだものである
+/-- 題名: Jinja の印のあるフックから送る SQL は、書かれた文字列を余さず部分に分け、どの部分も値の決まるものに置き換えて、順につないだものである。`invocation_id` の値だけは、変数にする
 
 **Nothing of the text is passed over**: the parts written one after the other are the text of the artifact, and each
 part has a value (`HookPiece.sent`): a character itself, one of the known names, or a comment.
@@ -1342,19 +1423,35 @@ part has a value (`HookPiece.sent`): a character itself, one of the known names,
 * `parts` — 書かれた部分と、その代わりに送る文字列の並び。例: `{{ this }}` と `` `p`.`d`.`t` `` -/
 theorem hookText_rendered (n : HookNames) (raw s : String) (h : isRendered raw.toList = true) (hs : hookText n raw = some s) :
     ∃ parts : List (HookPiece × String), (parts.flatMap fun x => x.1.written) = raw.toList ∧
-      (∀ x ∈ parts, x.1.sent n = some x.2) ∧ s = String.join (parts.map (·.2)) := by
+      (∀ x ∈ parts, x.1.sent n = some x.2) ∧
+      ((∀ x ∈ parts, x.1.isRun = false) → s = String.join (parts.map (·.2))) ∧
+      ((∃ x ∈ parts, x.1.isRun = true) → withRunId (String.join (parts.map (·.2))).toList = some s) := by
   have hn : ¬ isRendered raw.toList = false := by simp [h]
   unfold hookText at hs
   rw [ite_eq_right hn] at hs
   split at hs
   · cases hs
-  · obtain ⟨ts, hts, rfl⟩ := Option.map_eq_some_iff.1 hs
-    obtain ⟨ps, hps, hts⟩ := Option.bind_eq_some_iff.1 hts
+  · obtain ⟨ps, hps, hs⟩ := Option.bind_eq_some_iff.1 hs
+    obtain ⟨u, hu, hs⟩ := Option.bind_eq_some_iff.1 hs
+    obtain ⟨ts, hts, rfl⟩ := Option.map_eq_some_iff.1 hu
     obtain ⟨parts, h1, h2, h3⟩ := sentPieces_each hts
-    refine ⟨parts, ?_, h2, by rw [h3]⟩
     have h4 := hookPieces_written hps
     rw [← h1, List.flatMap_map] at h4
-    exact h4
+    refine ⟨parts, h4, h2, fun hr => ?_, fun ⟨x, hx, hr⟩ => ?_⟩
+    · have ha : ps.any HookPiece.isRun = false := by
+        rw [← h1, List.any_map]
+        exact List.any_eq_false.2 fun x hx => by simp [hr x hx]
+      rw [ha] at hs
+      cases hs
+      rw [h3]
+    · have ha : ps.any HookPiece.isRun = true := by
+        rw [← h1, List.any_map]
+        exact List.any_eq_true.2 ⟨x, hx, hr⟩
+      rw [ha, ite_eq_left rfl] at hs
+      split at hs
+      · cases hs
+      · rw [h3]
+        exact hs
 
 private theorem batchedPieces_each {n : HookNames} : ∀ {ps : List HookPiece} {ts : List (String × String)}, batchedPieces n ps = some ts →
     ∃ parts : List (HookPiece × String × String),

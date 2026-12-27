@@ -77,7 +77,7 @@ theorem copied_grown {s s1 s2 : Scope} {n : String} (h1 : s1.copied = s.copied) 
 
 /-- What was copied before stays known, and the source that the statement writes is added. -/
 theorem createOf_copied {s : Scope} {c : RawTable} : LeavesAll Scope.copied (s.copied ++ c.source?.toList) (s.createOf c) := by
-  obtain ⟨⟨head, options, written, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
+  obtain ⟨⟨head, options, written, x3, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
   unfold Scope.createOf RawTable.source?
   dsimp only
   generalize RawTable.splitAfter _ = split
@@ -137,9 +137,11 @@ theorem commands_copied {s : Scope} {place : Option String} {joined : List (Col 
     · exact setOptions_copied
     · split
       · exact retains_notCovered
-      · intro r h
-        obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-        exact alterOf_copied b h1
+      · split
+        · exact retains_notCovered
+        · intro r h
+          obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+          exact alterOf_copied b h1
   case h_14 => exact setOptions_copied
   all_goals
     retains
@@ -188,6 +190,7 @@ theorem item_source {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
   obtain ⟨y, h4, h5⟩ := bind_ok.1 h1
   obtain ⟨z, h6, rfl⟩ := map_ok.1 h4
   have hz := createOf_copied z h6 (List.mem_append_right _ (by rw [hn]; exact List.mem_singleton.2 rfl))
+  obtain ⟨_, -, h5⟩ := bind_ok.1 h5
   cases h5; exact hz
 
 end Flowtract.GoogleSql.Tree

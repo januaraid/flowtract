@@ -15,9 +15,6 @@ namespace Flowtract.GoogleSql.Core
 
 /-! ## What can be stored and what cannot fail, from the form alone -/
 
-/-- 意味: どの値も書き込める型の列であること。書き込みに失敗しうるのは、NULL の要素を持つ配列だけである。 -/
-def SqlType.alwaysStored (t : SqlType) : Bool := t.storedAsIs || match t with | .float64 => true | _ => false
-
 theorem Row.write_always : ∀ {ts : List SqlType}, ts.all SqlType.alwaysStored = true → ∀ r : Row, r.write ts ≠ none
   | _, _, [] => by unfold Row.write Datum.writeFields; exact nofun
   | [], _, _ :: _ => by unfold Row.write Datum.writeFields; exact nofun
@@ -32,6 +29,95 @@ theorem Row.write_always : ∀ {ts : List SqlType}, ts.all SqlType.alwaysStored 
       · obtain ⟨v', e⟩ := Row.write_cons_float (v := v) hr
         rw [e]; exact nofun
       · cases h1
+
+/-! ## What a table keeps of a row -/
+
+/-- 意味: 列の型が `ts` のテーブルに書き込んだ後の行。FLOAT64 の `-0` は `0` に、NULL の配列は空の配列になり、ほかの値は変わらない。書き込める行（`Row.write_kept_of`。配列の列が無ければ、どの行も: `Row.write_kept`）について使う。 -/
+def Row.kept (ts : List SqlType) (r : Row) : Row := (r.write ts).getD r
+
+theorem Row.write_kept_of {ts : List SqlType} {r : Row} (h : r.write ts ≠ none) : r.write ts = some (r.kept ts) := by
+  obtain ⟨r', e⟩ := Option.ne_none_iff_exists'.1 h
+  rw [Row.kept, e]; rfl
+
+theorem Row.write_length : ∀ {ts : List SqlType} {r r' : Row}, r.write ts = some r' → r'.length = r.length
+  | _, [], _, h | [], _ :: _, _, h => by simp [Row.write, Datum.writeFields] at h; simp [← h]
+  | t :: ts, none :: r, _, h => by
+    unfold Row.write Datum.writeFields at h
+    obtain ⟨r₁, h₁, rfl⟩ := Option.map_eq_some_iff.1 h
+    simp [Row.write_length (ts := ts) h₁]
+  | t :: ts, some d :: r, _, h => by
+    unfold Row.write Datum.writeFields at h
+    split at h
+    · rename_i h₂; cases h; simp [Row.write_length (ts := ts) h₂]
+    · cases h
+
+/-- **A column whose type is stored as it is keeps its value**, whatever the types of the other columns. -/
+theorem Row.write_get : ∀ {ts : List SqlType} {i : Nat} {t : SqlType} {r r' : Row}, ts[i]? = some t → t.storedAsIs = true → r.write ts = some r' →
+    r'[i]? = r[i]?
+  | [], _, _, _, _, h, _, _ => by simp at h
+  | _ :: _, _, _, [], _, _, _, h => by simp [Row.write, Datum.writeFields] at h; simp [← h]
+  | u :: ts, 0, t, v :: r, r', hi, ht, h => by
+    obtain rfl : u = t := by simpa using hi
+    have h' := h
+    unfold Row.write at h'
+    have : Row.write r ts ≠ none := by
+      intro e; unfold Row.write at e
+      cases v <;> simp [Datum.writeFields, e] at h'
+    rw [Row.write_cons_asIs ht (Row.write_kept_of this)] at h
+    cases h; rfl
+  | u :: ts, i + 1, t, none :: r, _, hi, ht, h => by
+    unfold Row.write Datum.writeFields at h
+    obtain ⟨r₁, h₁, rfl⟩ := Option.map_eq_some_iff.1 h
+    simpa using Row.write_get (ts := ts) (by simpa using hi) ht h₁
+  | u :: ts, i + 1, t, some d :: r, _, hi, ht, h => by
+    unfold Row.write Datum.writeFields at h
+    split at h
+    · rename_i h₂; cases h; simpa using Row.write_get (ts := ts) (by simpa using hi) ht h₂
+    · cases h
+
+theorem Row.write_kept {ts : List SqlType} (h : ts.all SqlType.alwaysStored = true) (r : Row) : r.write ts = some (r.kept ts) :=
+  Row.write_kept_of (Row.write_always h r)
+
+/-- **A column that is stored as it is keeps its value.** With it, `rfl` reads such a column of `Row.kept` where the columns before it are of this kind. -/
+theorem Row.kept_cons {v : Value} {t : SqlType} {ts : List SqlType} {r : Row} (ht : t.storedAsIs = true)
+    (h : ts.all SqlType.alwaysStored = true) : Row.kept (t :: ts) (v :: r) = v :: r.kept ts := by
+  rw [Row.kept, Row.write_cons_asIs ht (Row.write_kept h r)]; rfl
+
+/-- **Only the columns of type FLOAT64 can change**, whatever the row: the others hold what the query gave them. -/
+theorem Row.kept_get {ts : List SqlType} {i : Nat} {t : SqlType} {r : Row} (h : ts.all SqlType.alwaysStored = true) (hi : ts[i]? = some t)
+    (ht : t.storedAsIs = true) : (r.kept ts)[i]? = r[i]? := Row.write_get hi ht (Row.write_kept h r)
+
+theorem Row.kept_typed {ts : List SqlType} {r : Row} (h : ts.all SqlType.alwaysStored = true) (ht : r.Typed ts) : (r.kept ts).Typed ts :=
+  Row.write_typed ht (Row.write_kept h r)
+
+theorem Row.kept_length {ts : List SqlType} {r : Row} (h : ts.all SqlType.alwaysStored = true) : (r.kept ts).length = r.length :=
+  Row.write_length (Row.write_kept h r)
+
+/-- The rows a table holds, where every row can be stored. -/
+theorem Row.kept_rows {ts : List SqlType} (h : ts.all SqlType.alwaysStored = true) (l : Table) : l.filterMap (·.write ts) = l.map (Row.kept ts) := by
+  rw [show (fun r : Row => r.write ts) = some ∘ Row.kept ts from funext (Row.write_kept h), List.filterMap_eq_map]
+
+theorem Row.kept_asIs {ts : List SqlType} {r : Row} (h : r.write ts = some r) : r.kept ts = r := by rw [Row.kept, h]; rfl
+
+/-- 題名: 配列の列が無いテーブルは、計算に失敗しなければ、問い合わせの行を書き込んだものを持つ
+
+**`Closure.StoredSteps.table` for a table without an ARRAY column**: that every row can be stored needs no proof, and the table has the rows of the
+query, each as `Row.kept` (a FLOAT64 -0.0 has become 0.0; `Row.kept_get` for the other columns).
+
+変数:
+* `plan` — 問い合わせ
+* `h` — 問い合わせが失敗しないこと（`Rel.Risks`）と、失敗しないときの行について、残りのノードで示すこと。`t` は、できるテーブルの行 -/
+theorem Closure.StoredSteps.floats {E : RunWorld} {inv : Database → Prop} {D : Decls} {vs : Views} {n : String} {q : Rel} {cols : List SqlType}
+    {rest : Closure} {db : Database} (plan : Rel)
+    (h : ∀ ch, plan.Risks D (E.at n) db ch (.top n) (Row.full []) ∧
+      ((plan.den (E.at n) db ch (.top n) (Row.full [])).errs = [] →
+        ∀ t, ((plan.den (E.at n) db ch (.top n) (Row.full [])).rows.map (Row.kept cols)).Perm t →
+          StoredSteps E inv (D.set n cols) vs rest (db.set n t)))
+    (hc : cols.all SqlType.alwaysStored = true := by decide)
+    (hp : (vs.plan q).push [] = plan := by rfl) : StoredSteps E inv D vs ((n, .table q cols) :: rest) db :=
+  StoredSteps.table plan (fun ch => ⟨(h ch).1, fun he => ⟨fun r _ => Row.write_always hc r, fun t ht => ((h ch).2 he) t (Row.kept_rows hc _ ▸ ht)⟩⟩) hp
+
+/-! ## Statements that cannot fail -/
 
 /-- 意味: 文が、どのデータでも失敗しないことが、式の形だけから分かること。ビューは、読むテーブルの文の中で調べる。 -/
 def Node.quiet (vs : Views) : Node → Bool

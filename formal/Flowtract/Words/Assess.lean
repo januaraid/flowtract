@@ -24,6 +24,8 @@ reading_phrase asClassesOf (c : Bool) (os : List Obstacle) : "変換の成否が
   note "妨げが無く変換できたときは「範囲内」だけ。それ以外は、妨げの区分をすべて。" := classesOf c os
 reading_noun asBase (sha : ByteArray → String) : "診断の始まりで決まったもの（識別値の計算は{sha}）"
   note "受け付けたコマンドライン、読み取った成果物、使うスキーマ、診断するノード。" := Base sha
+reading_phrase asBaseSentFor {sha : ByteArray → String} (b : Base sha) (x : String) : "ノード{x}が、ビューの前後の文だけを持つものなら、そのビューの名前（始まりは{b}）" note "ほかのノードでは、値なし。" := b.sentFor x
+reading_phrase asBaseShown {sha : ByteArray → String} (b : Base sha) (x : String) : "ノード{x}について示す名前（始まりは{b}）" note "ビューの前後の文だけを持つノードなら、ビューの名前。" := b.shown x
 reading_phrase asBaseNodes {sha : ByteArray → String} (b : Base sha) : "{b}の診断するノードの一覧" := b.nodes
 reading_phrase asBaseTemplate {sha : ByteArray → String} (b : Base sha) : "{b}の、対象によらない translate への引き渡し" := b.template
 reading_phrase asBaseInv {sha : ByteArray → String} (b : Base sha) : "{b}の受け付けたコマンドライン" := b.inv
@@ -88,7 +90,7 @@ reading_phrase asLabelRestsOn : "最終テーブルが何に頼るかを集計�
 reading_phrase asLabelPremise : "頼るものの名前を書く項目の名前" := Label.premise
 reading_phrase asDocArr (xs : List Doc) : "出力の配列（要素は{xs}）" := Doc.arr xs
 reading_noun asMark : "何に頼るかの印"
-  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、テーブルを過去の時点の内容で読むこと、文について外で確かめること、のどれか。" := Mark
+  note "外部契約、Flowtract が生成する前提の種類、条件に守られない式、テーブルを読む論理ビュー、実行の前からあるテーブルの列、既定のタイムゾーン、文字列で書いた DATETIME、テーブルを過去の時点の内容で読むこと、文について外で確かめること、行が宣言されたキーを守ることの証明が要ること、のどれか。" := Mark
 reading_phrase asMarkContract : "外部契約に頼ることを示す印" := Mark.contract
 reading_phrase asMarkSize (k : GoogleSql.Core.SizeKind) : "{k}についての前提に頼ることを示す印" := Mark.size k
 reading_phrase asMarkMoment : "書式を指定した CAST の結果が実行の時点に依りうることを示す印" := Mark.moment
@@ -99,7 +101,11 @@ reading_phrase asMarkLaterRead : "テーブルができた後に読む論理ビ�
 reading_phrase asMarkState : "実行の前からあるテーブルの列に頼ることを示す印" := Mark.state
 reading_phrase asMarkZone : "既定のタイムゾーンが UTC であることに頼ることを示す印" := Mark.zone
 reading_phrase asMarkDatetime : "文字列で書いた DATETIME が、オプション default_time_zone の影響を受けないことに頼ることを示す印" := Mark.datetime
-reading_phrase asMarkStatements : "文について外で確かめることがあると示す印" := Mark.statements
+reading_phrase asMarkKeys : "行が宣言されたキーを守ることの証明が要ることを示す印" := Mark.keys
+reading_phrase asMarkOpenInput : "入力テーブルが、パーティションの絞り込みを要求しないことに頼ることを示す印" := Mark.openInput
+reading_phrase asIsOpenInput (t : String) : "文についての前提の文{t}が、入力テーブルが絞り込みを要求しないことについてのものであること" := GoogleSql.Tree.isOpenInput t
+reading_phrase asMarkStatements : "文について、ほかに外で確かめることがあると示す印" := Mark.statements
+reading_phrase asDeliveredKeyed (d : Translate.Delivered) : "{d}の、行が宣言されたキーを守ることを文の後で確かめるノードの一覧" := d.keyed
 reading_phrase asDeliveredStates (d : Translate.Delivered) : "{d}の、実行の前の内容を持ち越すテーブルの、期待するスキーマの一覧" := d.states
 reading_phrase asViewReadingPremise : "テーブルを読む論理ビューを、テーブルができた後に読むという前提の文" := Translate.viewReadingPremise
 reading_phrase asMarkEarlier : "テーブルを過去の時点の内容で読むことを示す印" := Mark.earlier
@@ -109,7 +115,25 @@ reading_phrase asMarkName (m : Mark) : "{m}を述べる決まった文" := m.nam
 reading_phrase asAtomMark (m : Mark) : "{m}の決まった文を表す文字列" := Atom.mark m
 reading_phrase asMarkNameFn : "印ごとの決まった文を引く関数" := Mark.name
 reading_noun asRests : "証明が頼ることになるもの"
-  note "変換された対象について、呼び出す契約の相手、生成する前提、条件に守られない式を持つノード、テーブルを読む論理ビューかどうか、実行の前からあるテーブル、文について外で確かめることのあるノード、既定のタイムゾーンに頼るかどうか、DATETIME を文字列で書いているかどうか、テーブルを過去の時点の内容で読むかどうか。" := Rests
+  note "変換された対象について、呼び出す契約の相手、生成する前提、条件に守られない式を持つノード、テーブルを読む論理ビューかどうか、実行の前からあるテーブル、文について外で確かめることのあるノード、既定のタイムゾーンに頼るかどうか、DATETIME を文字列で書いているかどうか、テーブルを過去の時点の内容で読むかどうか、変換が述べる前提の文の一覧。" := Rests
+reading_phrase asMarkPremises (m : Mark) : "{m}が述べる、変換の前提の文の一覧" := m.premises
+reading_phrase asPremisesOf {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) : "{r}に示す、診断した表に共通の前提の文の一覧（始まりは{b}）" := premisesOf b r
+reading_phrase asShortForm (p : String) : "前提の文{p}の短い形" note "当たるノードも期限の宣言も無い対象について、変換が代わりに述べる文。形が 1 つの文では、その文のまま。" := shortForm p
+reading_phrase asToldElsewhere {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) : "{r}の、共通の一覧か印が述べる前提の文の全体（始まりは{b}）" := toldElsewhere b r
+reading_phrase asOthers (told : List String) (t : TargetReport) : "{t}について変換が述べる前提の文のうち、{told}に無いもの" := t.others told
+reading_noun asTablePremise : "一部のテーブルについてだけ外で確かめる前提" note "前提の文と、それが当たるテーブルの名前の一覧を持つ。" := TablePremise
+reading_phrase asTablePremiseText (x : TablePremise) : "{x}の文" := x.text
+reading_phrase asTablePremiseTables (x : TablePremise) : "{x}が当たるテーブルの名前の一覧" := x.tables
+reading_phrase asTablePremises {sha : ByteArray → String} (b : Base sha) (r : Assess.Result) : "{r}の、一部のテーブルについてだけ外で確かめる前提の一覧（始まりは{b}）" := tablePremises b r
+reading_phrase asPremiseTopic (p : String) : "前提の文{p}が述べる事実" := premiseTopic p
+reading_phrase asTopicName (t : Verify.ModelConditions.Topic) : "事実{t}の呼び名（英語）" := t.nameEn
+reading_phrase asTopicAll : "事実の一覧" := Verify.ModelConditions.Topic.all
+reading_phrase asAtomTopic (i : Fin Verify.ModelConditions.Topic.all.length) : "一覧の{i}番目の事実の呼び名を表す文字列" := Atom.topic i
+reading_phrase asLabelTablePremises : "一部のテーブルについてだけ外で確かめる前提を集計する項目の名前" := Label.tablePremises
+reading_phrase asLabelAbout : "前提が何についてのものかを書く項目の名前" := Label.about
+reading_phrase asTablePremiseLine (x : TablePremise) : "{x}を文字の出力に書いた行" := tablePremiseLine x
+reading_phrase asTablePremiseJson (x : TablePremise) : "{x}を書いた JSON" := tablePremiseJson x
+reading_phrase asTablePremiseJsonFn : "一部のテーブルについてだけの前提を JSON に書く関数" := tablePremiseJson
 reading_phrase asRestsOf (cs : List Translate.ContractDecl) (T : Translate.Delivered) : "変換{T}が頼るもの（プロジェクトの契約は{cs}）" := Rests.of cs T
 reading_phrase asRestsContracts (r : Rests) : "{r}の契約の相手の一覧" := r.contracts
 reading_phrase asTargetRests (t : TargetReport) : "{t}の、証明が頼ることになるもの" := t.rests
@@ -212,6 +236,7 @@ reading_phrase asByName {α : Type} (f : α → String) (xs : List α) : "{xs}�
   note "同じ名前が複数あれば、並びで最初のもの。" := Lookup.byName f xs
 reading_phrase asClosureOk (deps : String → List String) (node ext : String → Bool) (t : String) (c : List String) :
   "{c}が{t}の依存閉包として正しいかどうか（依存先は{deps}、ノードかは{node}、外部の入力かは{ext}）" := Lookup.closureOk deps node ext t c
+reading_phrase asJoinSent (f : String → Option String) (rs : List NodeReport) : "診断の並び{rs}のうち、ビューの前後の文だけのノードのものを、そのビュー（{f}による）の診断にまとめたもの" := joinSent f rs
 reading_phrase asNodeSort (r : NodeReport) : "{r}に書かれた、テーブルかビューかなどの別" := r.sort
 reading_phrase asSortTest : "テストかアサーション" := NodeSort.test
 reading_phrase asNodeClasses (r : NodeReport) : "{r}の、ノードとしての区分の一覧" := r.classes
@@ -238,6 +263,9 @@ reading_names Flowtract.Assess.contract_marked : "sha" => "SHA-256の計算", "b
 reading_names Flowtract.Assess.blocked_not_inRange : "t" => "対象の診断", "first" => "既出の判定", "n" => "ノードの診断", "place" => "頼るものの位置", "more" => "続きの文字"
 reading_names Flowtract.Assess.targets_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "t" => "対象の診断"
 reading_names Flowtract.Assess.marks_shown : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "到達した組", "r" => "診断の結果", "block" => "続いた行", "n" => "ノードの診断", "t" => "対象の診断", "m" => "印", "fields" => "項目の一覧", "rests" => "頼るものの項目の一覧", "line" => "出力の行", "more" => "行の残り"
+reading_names Flowtract.Assess.premise_told : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果", "cs" => "プロジェクトの契約", "t" => "対象の診断", "T" => "変換", "p" => "前提の文", "q" => "一覧の文", "m" => "印", "x" => "テーブル別の前提"
+reading_names Flowtract.Assess.table_premise_shown : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果", "x" => "テーブル別の前提", "fields" => "項目の一覧"
+reading_names Flowtract.Assess.premises_summarised : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果", "form" => "集計の形", "t" => "対象の診断", "p" => "前提の文", "fields" => "項目の一覧", "entries" => "前提の内容の一覧", "entry" => "前提の項目の一覧", "i" => "事実の位置"
 reading_names Flowtract.Assess.marks_summarised : "sha" => "SHA-256の計算", "b" => "診断の始まり", "r" => "診断の結果", "form" => "集計の形", "t" => "対象の診断", "m" => "印", "fields" => "項目の一覧", "entries" => "印の内容の一覧", "entry" => "印の項目の一覧"
 reading_names Flowtract.Assess.inRange_iff : "converted" => "変換の成否", "os" => "妨げの一覧"
 reading_names Flowtract.Assess.obstacle_class_listed : "converted" => "変換の成否", "os" => "妨げの一覧", "o" => "妨げ"

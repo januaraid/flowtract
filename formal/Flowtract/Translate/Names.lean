@@ -15,7 +15,7 @@ open Flowtract.Proto (Msg)
 DECLARE は、そうでない。 -/
 def Script.Item.computes (it : Script.Item) : Bool :=
   match it.kind with
-  | .statement _ | .declare _ true | .set _ | .fields _ | .zone none => true
+  | .statement _ | .declare _ true | .set _ | .fields _ | .zone none | .refill _ => true
   | _ => false
 
 theorem item_names {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (hk : it.computes = true) :
@@ -91,7 +91,7 @@ theorem Desk.statement_clear {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.
 
 theorem ItemIn.tables {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c := by
   induction h with
-  | here _ _ h => exact readItem_tables h
+  | here _ _ h => exact readItem_tables (Desk.reads_item h)
   | later _ _ _ _ ih => exact ih
 
 theorem JobIn.tables {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c := by
@@ -149,7 +149,7 @@ dbt は、更新の途中の行を、対象の名前に `__dbt_tmp` を付けた
 theorem step_helpers_apart {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (besideTables raw tables) raw ∧ raw.taken? = none ∧
+        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧ raw.taken? = none ∧
           (∀ x ∈ raw.helpers, ∀ s ∈ rep.reading.extraction.content.nodes.map (·.name) ++ rep.reading.extraction.content.sources,
             s ≠ x ∧ Schema.Table.covers { table := s, columns := [] } x = false) ∧
           ∀ t ∈ tables, ∀ c ∈ t.columns, c.name.toLower ∉ Adapter.addedVariables) := by

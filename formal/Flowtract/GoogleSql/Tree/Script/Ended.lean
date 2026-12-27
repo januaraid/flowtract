@@ -48,6 +48,13 @@ theorem Cutting.Gone.typed {st st' : Cutting} (h : st.Gone n) (he : st'.ended = 
 theorem Cutting.Gone.again {st : Cutting} (h : st.Gone n) (d : Duty) : (st.again d).Gone n :=
   ⟨h.ended, List.lookup_eq_none_iff.2 fun p hp => List.lookup_eq_none_iff.1 h.unknown p (List.mem_filter.1 hp).1⟩
 
+theorem Cutting.Gone.note {st : Cutting} (h : st.Gone n) (gate : Option Nat) (vs : List (String × String)) : (st.note gate vs).Gone n := ⟨h.ended, h.unknown⟩
+
+theorem Cutting.Gone.known {st : Cutting} (h : st.Gone n) (p : Prop) [Decidable p] (ts : Dynamic.Texts) : (if p then { st with texts := ts } else st).Gone n := by
+  split
+  · exact ⟨h.ended, h.unknown⟩
+  · exact h
+
 theorem after_ended {st : Cutting} {sql : String} {gate : Option Nat} {s : Shape} : (st.after sql gate s).ended = st.ended := by
   have value : ∀ {names v}, (st.value sql gate names v).ended = st.ended := by
     intro names v
@@ -55,8 +62,13 @@ theorem after_ended {st : Cutting} {sql : String} {gate : Option Nat} {s : Shape
     split
     · dsimp only; split <;> rfl
     · rfl
+    · rfl
+  have row : ∀ {names v}, (st.row sql gate names v).ended = st.ended := by
+    intro names v
+    unfold Cutting.row
+    split <;> rfl
   unfold Cutting.after
-  split <;> first | exact value | rfl
+  split <;> first | exact value | exact row | rfl
 
 /-- What a statement declares is what the names behind it have more. -/
 theorem withOwn_known {known known' : Declared} {name : String} {t : Option String} (h : known.withOwn name t = .ok known') (hk : known.lookup n = none) :
@@ -268,8 +280,19 @@ theorem into_hides {st : Cutting} {hides : List String} {start : Nat} {q : Strin
     · rfl
     · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; rfl
 
-theorem written_hides {what : String} {args hides : List String} : ∀ {ts : List (String × Served)} {written : List String} {ps : List Piece},
-    writtenPieces what args hides written ts = .ok ps → ∀ p ∈ ps, p.hides = hides
+theorem Served.pieces_hides {s : Served} {what name q temp : String} {own : Bool} {hides : List String} {ps : List Piece × Piece} (h : s.pieces what name q temp own hides = .ok ps) :
+    ∀ p ∈ ps.1 ++ [ps.2], p.hides = hides := by
+  unfold Served.pieces at h
+  split at h
+  · cases h; intro p hp; cases List.mem_singleton.1 hp; rfl
+  · split at h
+    · cases h
+    · obtain ⟨cs, -, rfl⟩ := map_ok.1 h
+      dsimp only
+      split <;> simp
+
+theorem written_hides {what base : String} {args hides : List String} : ∀ {ts : List (String × Served)} {written : List String} {ps : List Piece × List Piece},
+    writtenPieces what base args hides written ts = .ok ps → ∀ p ∈ ps.1 ++ ps.2, p.hides = hides
   | [], _, _, h => by cases h; exact nofun
   | (t, s) :: ts, written, ps, h => by
     simp only [writtenPieces] at h
@@ -279,14 +302,20 @@ theorem written_hides {what : String} {args hides : List String} : ∀ {ts : Lis
     · cases h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
+    obtain ⟨_, h2, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
     cases h
     intro p hp
-    rcases List.mem_cons.1 hp with rfl | hp
-    · rfl
-    · exact written_hides h1 p hp
+    have ha := s.pieces_hides h2 p
+    have hb := written_hides h1 p
+    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp ha hb
+    rcases hp with (hp | hp) | hp | hp
+    · exact ha (.inl hp)
+    · exact hb (.inl hp)
+    · exact ha (.inr hp)
+    · exact hb (.inr hp)
 
-theorem textPieces_gone {sql : String} {st : Cutting} {x : Execute} {e t : String} {y} (h : textPieces sql st x e t = .ok y) (hg : st.Gone n)
+theorem textPieces_gone {sql : String} {st : Cutting} {gate : Option Nat} {x : Execute} {e t : String} {y} (h : textPieces sql st gate x e t = .ok y) (hg : st.Gone n)
     (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by
   have hh := hg.hidden ho
   unfold textPieces at h
@@ -345,7 +374,7 @@ theorem effectPieces_gone {served : List Served} {st : Cutting} {what statement 
       cases h
       refine ⟨rfl, fun p hp => ?_, h3.imp (fun ⟨p, hp, h⟩ => ⟨p, by simp [hp], h⟩) fun h => ⟨hg.ended, h⟩⟩
       simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hp
-      rcases hp with (((hp | hp) | hp) | hp) | rfl
+      rcases hp with (((hp | hp) | hp) | rfl) | hp
       · exact .inr (h2 p hp)
       · obtain ⟨_, _, h⟩ := mapV_from h5 p hp
         obtain ⟨_, _, rfl⟩ := map_ok.1 h
@@ -353,8 +382,8 @@ theorem effectPieces_gone {served : List Served} {st : Cutting} {what statement 
       · obtain ⟨_, _, h⟩ := mapV_from h4 p hp
         obtain ⟨_, _, rfl⟩ := map_ok.1 h
         exact .inr (List.mem_append_right _ hh)
-      · rw [written_hides h6 p hp]; exact .inr (List.mem_append_right _ hh)
       · exact .inl rfl
+      · rw [written_hides h6 p (List.mem_append.2 hp)]; exact .inr (List.mem_append_right _ hh)
 
 theorem callPieces_gone {sql : String} {st : Cutting} {c : ProcCall} {y} (h : callPieces sql st c = .ok y) (hg : st.Gone n)
     (ho : Dynamic.isOwn n = false) : StaysGone n (y.1 :: y.2.1) y.2.2 := by
@@ -434,7 +463,8 @@ theorem pieces_stay {served : List Served} {sql whole : String} {st : Cutting} {
         split at h
         · cases h
         cases h
-        exact textPieces_gone h1 hg ho
+        have k := textPieces_gone h1 hg ho
+        exact ⟨k.1, k.2.imp id fun h => h.note _ _⟩
     · split at h
       · cases h
       obtain ⟨_, -, h⟩ := bind_ok.1 h
@@ -458,21 +488,10 @@ theorem pieces_stay {served : List Served} {sql whole : String} {st : Cutting} {
   · cases h; exact ⟨by simp [ItemKind.idle], .inr hg⟩
   · cases h; exact ⟨by simp [ItemKind.idle], .inr hg⟩
   · split at h
-    · split at h
-      · cases h
-      · obtain ⟨x, h1, h⟩ := bind_ok.1 h
-        cases h
-        exact ⟨by simp [hh], .inr ⟨hg.ended, hg.unknown⟩⟩
-    · split at h
-      · cases h
-      · obtain ⟨x, h1, h⟩ := bind_ok.1 h
-        obtain ⟨_, -, h⟩ := bind_ok.1 h
-        obtain ⟨k', h2, h⟩ := bind_ok.1 h
-        cases h
-        refine ⟨by simp [hh], ?_⟩
-        rcases withOwn_known h2 hg.unknown with h3 | h3
-        · exact .inr ⟨hg.ended, h3⟩
-        · exact .inl ⟨_, List.mem_cons_self .., by simp [ItemKind.declares, h3]⟩
+    · cases h
+    · obtain ⟨x, h1, h⟩ := bind_ok.1 h
+      cases h
+      exact ⟨by simp [hh], .inr ⟨hg.ended, hg.unknown⟩⟩
   · obtain ⟨x, h1, h⟩ := bind_ok.1 h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     cases h
@@ -480,7 +499,11 @@ theorem pieces_stay {served : List Served} {sql whole : String} {st : Cutting} {
     rcases item_known h1 hg.unknown with h2 | h2
     · exact .inr (hg.typed after_ended h2)
     · exact .inl ⟨_, List.mem_cons_of_mem _ (List.mem_singleton.2 rfl), h2⟩
-  · rename_i s _ _ _ _ _ _ _ _ _
+  · obtain ⟨_, -, h⟩ := bind_ok.1 h
+    obtain ⟨_, -, h⟩ := bind_ok.1 h
+    cases h
+    exact ⟨by simp [hh], .inr hg⟩
+  · rename_i s _ _ _ _ _ _ _ _ _ _
     by_cases h1 : (s.sets.any fun n => st.hides.contains (variableKey n)) = true
     · rw [ite_eq_left h1] at h; cases h
     · rw [ite_eq_right h1] at h
@@ -507,10 +530,13 @@ theorem pieces_gone {served : List Served} {sql whole : String} {st : Cutting} {
     unfold Cut.pieces at h
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     simp only [hb] at h
-    exact backPieces_gone h hg ho
+    obtain ⟨_, h1, h⟩ := bind_ok.1 h
+    cases h
+    have k := backPieces_gone h1 hg ho
+    exact ⟨k.hidden, k.after.imp id fun h => (h.known _ _).note _ _⟩
   · exact (pieces_stay (fun p e => hb ⟨p, e⟩) h hg ho).ends
 
-theorem unseen_items {c : Cut} {whole : String} {place : Option String} {p : Piece} {ps : List Piece} {st : Cutting} (h : EndsGone n (p :: ps) st)
+theorem unseen_items {c : Cut} {whole : String} {place : Option Spot} {p : Piece} {ps : List Piece} {st : Cutting} (h : EndsGone n (p :: ps) st)
     {its : List Script.Item} (hi : st.Gone n → Unseen n its) : Unseen n (c.items whole place p ps ++ its) := by
   have key : ∀ {f : Piece → Script.Item} (_ : ∀ q, (f q).kind = q.kind ∧ (f q).hides = q.hides) {ps : List Piece}, UnseenIn n ps →
       ((∃ q ∈ ps, q.kind.declares n = true) ∨ Unseen n its) → Unseen n (ps.map f ++ its) := by
@@ -539,12 +565,12 @@ theorem unseen_items {c : Cut} {whole : String} {place : Option String} {p : Pie
 theorem cutItems_unseen {served : List Served} {w : JobTexts} {sql : String} {loops : Bool} (ho : Dynamic.isOwn n = false) : ∀ {cs : List Cut} {st : Cutting} {pos : Nat}
     {xs : List Char} {its : List Script.Item}, cutItems served w sql loops st pos xs cs = .ok its → st.Gone n → Unseen n its
   | [], _, _, _, _, h, _ => by
-    simp only [cutItems] at h
+    rw [cutItems_nil] at h
     split at h
     · cases h; trivial
     · cases h
   | c :: cs, st, pos, xs, its, h, hg => by
-    simp only [cutItems] at h
+    simp only [cutItems_cons] at h
     split at h
     · exact cutItems_unseen ho h (hg.closed _)
     · split at h
@@ -570,14 +596,14 @@ theorem cutItems_split {served : List Served} {w : JobTexts} {sql : String} {loo
     ∀ {pre : List Cut} {st : Cutting} {pos : Nat} {xs : List Char} {its : List Script.Item}, cutItems served w sql loops st pos xs (pre ++ c :: post) = .ok its →
       ∃ its1 its2 st' pos' xs', its = its1 ++ its2 ∧ cutItems served w sql loops (Cutting.close st' names) pos' xs' post = .ok its2
   | [], st, pos, xs, its, h => by
-    simp only [List.nil_append, cutItems, hc] at h
+    simp only [List.nil_append, cutItems_cons, hc] at h
     exact ⟨[], its, st, pos, xs, rfl, h⟩
   | d :: pre, st, pos, xs, its, h => by
     have step : ∀ {st pos xs rest}, cutItems served w sql loops st pos xs (pre ++ c :: post) = .ok rest → ∀ js, ∃ its1 its2 st' pos' xs',
         js ++ rest = its1 ++ its2 ∧ cutItems served w sql loops (Cutting.close st' names) pos' xs' post = .ok its2 := fun h js => by
       obtain ⟨a, b, st', pos', xs', rfl, h2⟩ := cutItems_split hc h
       exact ⟨js ++ a, b, st', pos', xs', by simp, h2⟩
-    simp only [List.cons_append, cutItems] at h
+    simp only [List.cons_append, cutItems_cons] at h
     split at h
     · exact step h []
     · split at h
@@ -670,7 +696,7 @@ theorem call_hidden {served : List Served} {w : JobTexts} {sql : String} {loops 
     (h : cutItems served w sql loops st pos xs (⟨gate, .plain (.back c), span, true⟩ :: cs) = .ok its) (hf : (st.frames.head?.map (·.1)) = some known)
     {n : String} (hn : n ∈ st.known.map (·.1)) (hk : known.lookup n = none) (ho : Dynamic.isOwn n = false) :
     ∃ js rest, its = js ++ rest ∧ Unseen n rest ∧ ∃ st', cutItems served w sql loops st' pos xs cs = .ok rest := by
-  simp only [cutItems, Cut.closes, Bool.true_or, ite_true] at h
+  simp only [cutItems_cons, Cut.closes, Bool.true_or, ite_true] at h
   obtain ⟨y, h1, h⟩ := bind_ok.1 h
   obtain ⟨_, -, h1⟩ := bind_ok.1 h1
   obtain ⟨rest, h2, h⟩ := bind_ok.1 h
@@ -682,6 +708,8 @@ theorem call_hidden {served : List Served} {w : JobTexts} {sql : String} {loops 
   rw [e] at h1
   simp only [Cut.pieces] at h1
   obtain ⟨_, -, h1⟩ := bind_ok.1 h1
-  exact ⟨_, rest, rfl, cutItems_unseen ho h2 (call_ends h1 hf hn hk), _, h2⟩
+  obtain ⟨_, h3, h1⟩ := bind_ok.1 h1
+  cases h1
+  exact ⟨_, rest, rfl, cutItems_unseen ho h2 (((call_ends h3 hf hn hk).known _ _).note _ _), _, h2⟩
 
 end Flowtract.GoogleSql.Tree

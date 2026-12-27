@@ -18,8 +18,8 @@ open Flowtract.GoogleSql.Tree (Command Scope Meaning Tables State Original VarTy
 分岐の中の文には、その条件が付く（`Script.Item.behind`）。手続きの本体の文には、呼び出し側の変数は見えない。 -/
 inductive WrittenItems (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List (VarTypes × Original) → Prop
   | nil {k s} : WrittenItems t j k s [] []
-  | cons {k s it its r m cs s' os ds gs ws} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → readItem t.env s it m = .ok (cs, s') →
-      (widened s it).original t.env s m = .ok (os, ds) → (widened s it).behind s os = .ok gs → WrittenItems t j (k + 1) s' its ws → WrittenItems t j k s (it :: its) (gs.map (fun o => (typesOf (s.hiding it.hides).types ds, o)) ++ ws)
+  | cons {k s it its r m cs s' os ds gs ws} : t.statement j k s it = .ok r → Answered t.ds t.responses r m → t.reads s it m = .ok (cs, s') →
+      (widened s it).original t.env s (t.view it m) = .ok (os, ds) → (widened s it).behind s os = .ok gs → WrittenItems t j (k + 1) s' its ws → WrittenItems t j k s (it :: its) (gs.map (fun o => (typesOf (s.hiding it.hides).types ds, o)) ++ ws)
 
 /-- **The statements of the jobs, with their variables.**
 
@@ -39,7 +39,7 @@ theorem Items.reads {t : Desk} {j k : Nat} {s : Scope} {its : List GoogleSql.Tre
   | nil => intro ms ws ds hl _ hr; rw [List.length_eq_zero_iff.1 hl]; exact ⟨[], .nil, nofun, hr⟩
   | @cons k s it its r m cs s' cs' s'' h1 h2 h3 h4 ih =>
     intro ms ws ds hl hP hr
-    obtain ⟨os, fs, gs, bs, h5, hg, h6, h7⟩ := GoogleSql.Tree.item_rewritten (readItem_ok h3)
+    obtain ⟨os, fs, gs, bs, h5, hg, h6, h7⟩ := GoogleSql.Tree.item_rewritten (Desk.reads_ok h3)
     dsimp only at h6 h7
     subst h7
     simp only [Scope.rewritten, Bool.and_eq_true, Option.isNone_iff_eq_none] at h6

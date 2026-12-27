@@ -100,6 +100,14 @@ def roundHalfAway (n : Int) (d : Nat) : Int :=
   let q := (2 * n.natAbs + d) / (2 * d)
   if n < 0 then -(q : Int) else q
 
+namespace NumberFact
+
+/-- 意味: `x / u` に最も近い整数の `u` 倍。ちょうど中間なら、偶数のほう。 -/
+def halfEven (x u : Int) : Int :=
+  if 2 * (x % u) < u ∨ (2 * (x % u) = u ∧ x / u % 2 = 0) then x / u * u else (x / u + 1) * u
+
+end NumberFact
+
 /-- 意味: 十進法で書いた数。符号、小数点を除いた数字の並びが表す自然数、10 の何乗を掛けるか。 -/
 structure Decimal where
   neg : Bool
@@ -147,10 +155,14 @@ def Decimal.scaled (d : Decimal) (scale : Nat) : Int :=
   let n := applySign d.neg d.digits
   if 0 ≤ e then n * (10 ^ e.toNat : Nat) else roundHalfAway n (10 ^ (-e).toNat)
 
-/-- 意味: 文字列を、小数点の後ろが `scale` 桁の数として読むこと。`make` は、10 の `scale` 乗倍した整数を値にする関数で、範囲を外れれば「なし」。 -/
+/-- `.5e-9` is no NUMERIC in BigQuery, `.5e-10` and `0.5e-9` are (observed). Which of these forms fail is documented nowhere.
+
+意味: 文字列を、小数点の後ろが `scale` 桁の数として読むこと。`make` は、10 の `scale` 乗倍した整数を値にする関数で、範囲を外れれば「なし」。小数点の前に数字が無く、
+指数が負のものは、決まっていないものとする。 -/
 def readScaled (scale : Nat) (make : Int → Option Datum) (cs : List Char) : TextRead :=
   match readDecimal cs with
-  | .number d => .ofOption (make (d.scaled scale))
+  | .number d => if (signOf cs).2.head? = some '.' ∧ (cutChars (fun c => c = 'e' || c = 'E') (signOf cs).2).2.contains '-' = true then .unsettled
+    else .ofOption (make (d.scaled scale))
   | .fails => .fails
   | .unsettled => .unsettled
 
@@ -244,14 +256,15 @@ def readDatetime (cs : List Char) : TextRead :=
       | .fails => .fails
       | .unsettled => .unsettled
 
-/-- 意味: 時刻の後に書いた、UTC との差。マイクロ秒。何も無いもの、`Z`、` UTC` は 0、`+HH` や `-HH:MM` は書いてあるとおりの差（14 時間まで）。
-ほかの書き方（時間帯の名前など）は「なし」。 -/
-def offsetOf? (cs : List Char) : Option Int :=
+/-- 意味: 符号の後に `H[H]`、`H[H]:MM`、`HHMM` の形で書いた、UTC との差。マイクロ秒。14 時間まで。ほかの書き方は「なし」。 -/
+def signedOffset? (cs : List Char) : Option Int :=
   match cs with
-  | [] | ['Z'] | ['z'] | [' ', 'U', 'T', 'C'] => some 0
   | c :: ds =>
     if c = '+' ∨ c = '-' then
       let parts : Option (Nat × Nat) := match splitChars ':' ds with
+        | [[a, b, c, d]] => match natIn? 2 2 [a, b], natIn? 2 2 [c, d] with
+          | some h, some m => some (h, m)
+          | _, _ => none
         | [h] => (natIn? 1 2 h).map (·, 0)
         | [h, m] => match natIn? 1 2 h, natIn? 2 2 m with
           | some h, some m => some (h, m)
@@ -261,31 +274,54 @@ def offsetOf? (cs : List Char) : Option Int :=
       | some (h, m) => if m < 60 ∧ h * 60 + m ≤ 840 then some (applySign (c = '-') ((h * 60 + m) * 60000000)) else none
       | none => none
     else none
+  | [] => none
+
+/-- 意味: 時刻の後に書いた、UTC との差。マイクロ秒。何も無いもの、`Z`、` UTC` は 0、`+HH`、`+HHMM`、`-HH:MM` は書いてあるとおりの差（`signedOffset?`）。
+` UTC` の後に差を続けた ` UTC+9` も、その差。ほかの書き方（時間帯の名前など）は「なし」。 -/
+def offsetOf? (cs : List Char) : Option Int :=
+  match cs with
+  | [] | ['Z'] | ['z'] | [' ', 'U', 'T', 'C'] => some 0
+  | ' ' :: 'U' :: 'T' :: 'C' :: cs => signedOffset? cs
+  | cs => signedOffset? cs
 
 def isClockChar (c : Char) : Bool := c.isDigit || c = ':' || c = '.'
 
-/-- 意味: 文字列を TIMESTAMP として読むこと。DATETIME と同じ形に、UTC との差を続けられる。何も続けなければ UTC。時間帯の名前などを続けたものと、
-年が 5 桁のもの、日付が 0000-12-31 のもの（UTC との差によっては、TIMESTAMP の範囲に入る）は、決まっていないものとする。 -/
+def stampRead (t : Int) : TextRead := .ofOption (if timestampMin ≤ t ∧ t ≤ timestampMax then some (.timestamp t) else none)
+
+/-- The rules are those of `ParseStringToTimestampParts` in the source of GoogleSQL (`date_time_util.cc`): behind the date and one separator there is a
+time with its seconds, or an offset with its sign, and nothing else; a name of a time zone needs a time before it; and no blank stands between a time
+and an offset. BigQuery gave the same for each of these forms (observed 2026-12-26; finitely many texts).
+
+意味: 文字列を TIMESTAMP として読むこと。DATETIME と同じ形に、UTC との差を続けられる。何も続けなければ UTC。日付だけの後には、空白を 1 つ置いて、
+符号の付いた差だけを続けられる。日付だけや、秒の無い時刻に時間帯の名前を続けたもの、時刻と差の間に空白があるものは、失敗する。時刻に時間帯の名前などを続けたものと、
+年が 5 桁のもの、日付が 0000-12-31 のもの（UTC との差によっては、TIMESTAMP の範囲に入る）、ほかの書き方の差は、決まっていないものとする。 -/
 def readTimestamp (cs : List Char) : TextRead :=
   let (day, rest) := cutDate cs
   match dateOf? day with
   | none => if (cutChars (· = '-') day).1.length = 5 ∨ day = "0000-12-31".toList then .unsettled else .fails
   | some z => match rest with
     | [] => .value (.timestamp (z * dayMicros))
-    | _ :: tail =>
-      let (clock, zone) := cutChars (fun c => !isClockChar c) tail
-      match readClock clock with
-      | .micros us => match offsetOf? zone with
-        | some o =>
-          let t := z * dayMicros + us - o
-          .ofOption (if timestampMin ≤ t ∧ t ≤ timestampMax then some (.timestamp t) else none)
-        | none => .unsettled
-      | .fails => if clock = [] then .unsettled else .fails
-      | .unsettled => .unsettled
+    | [_] => .fails
+    | sep :: c :: tail =>
+      if c = '+' ∨ c = '-' then match sep, signedOffset? (c :: tail) with
+        | ' ', some o => stampRead (z * dayMicros - o)
+        | _, _ => .unsettled
+      else if !c.isDigit then .fails
+      else
+        let (clock, zone) := cutChars (fun c => !isClockChar c) (c :: tail)
+        match readClock clock with
+        | .micros us => match offsetOf? zone with
+          | some o => stampRead (z * dayMicros + us - o)
+          | none => match zone with
+            | ' ' :: '+' :: _ | ' ' :: '-' :: _ => .fails
+            | _ => .unsettled
+        | .fails => .fails
+        | .unsettled => .unsettled
 
 /-! ## Intervals and ranges -/
 
-/-- 意味: 文字列を INTERVAL として読むこと。`年-月 日 時:分:秒` の形（月は 12 未満、分と秒は 60 未満）だけを定め、省いた形や ISO 8601 の形など、
+/-- 意味: 文字列を INTERVAL として読むこと。`年-月 日 時:分:秒` の形（月は 12 未満、分と秒は 60 未満、秒の小数点の後は
+9 桁まで）だけを定め、省いた形や ISO 8601 の形など、
 ほかの文字列は決まっていないものとする。 -/
 def readInterval (cs : List Char) : TextRead :=
   match splitChars ' ' cs with
@@ -296,14 +332,14 @@ def readInterval (cs : List Char) : TextRead :=
     let hms := match splitChars ':' clock with
       | [h, m, s] => match splitChars '.' s with
         | [s] => some (h, m, s, 0)
-        | [s, f] => (natIn? 1 6 f).map fun n => (h, m, s, n * 10 ^ (6 - f.length))
+        | [s, f] => (natIn? 1 9 f).map fun n => (h, m, s, n * 10 ^ (9 - f.length))
         | _ => none
       | _ => none
     match splitChars '-' ym, hms with
     | [y, m], some (h, mi, s, f) => match natIn? 1 5 y, natIn? 1 2 m, natIn? 1 7 d, natIn? 1 8 h, natIn? 1 2 mi, natIn? 1 2 s with
       | some y, some m, some d, some h, some mi, some s =>
         let v := Datum.interval (applySign negMonths (y * 12 + m)) (applySign negDays d)
-          (applySign negClock (((h * 60 + mi) * 60 + s) * 1000000 + f))
+          (applySign negClock (((h * 60 + mi) * 60 + s) * 1000000000 + f))
         if m < 12 ∧ mi < 60 ∧ s < 60 ∧ v.HasType .interval then .value v else .unsettled
       | _, _, _, _, _, _ => .unsettled
     | _, _ => .unsettled
@@ -370,7 +406,8 @@ example : shows (readScaled 9 numericDatum? "1.0123456789".toList) (some (.numer
     shows (readScaled 9 numericDatum? "-.5".toList) (some (.numeric (-500000000))) ∧
     shows (readScaled 9 numericDatum? "123.45e-1".toList) (some (.numeric 12345000000)) ∧
     shows (readScaled 9 numericDatum? "$12.34".toList) none ∧ shows (readScaled 9 numericDatum? "1e30".toList) none ∧
-    shows (readScaled 9 numericDatum? ".".toList) none ∧ shows (readScaled 9 numericDatum? "e1".toList) none := by decide +kernel
+    opens (readScaled 9 numericDatum? "-.5e-9".toList) ∧ shows (readScaled 9 numericDatum? "0.5e-9".toList) (some (.numeric 1)) ∧
+    shows (readScaled 9 numericDatum? ".25e1".toList) (some (.numeric 2500000000)) ∧ shows (readScaled 9 numericDatum? ".".toList) none ∧ shows (readScaled 9 numericDatum? "e1".toList) none := by decide +kernel
 example : shows (readFloat "-1.5e3".toList) (some (.float (.ofInt (-1500)))) ∧ shows (readFloat "-INF".toList) (some (.float Float.Model.inf.neg)) ∧
     shows (readFloat "0.1".toList) (some (.float (.ofBits 0x3FB999999999999A))) ∧ shows (readFloat "N/A".toList) none ∧
     shows (readFloat "2.2250738585072011e-308".toList) (some (.float (.ofBits 0x000FFFFFFFFFFFFF))) ∧
@@ -385,8 +422,23 @@ example : shows (readTimestamp "2020-06-02 17:00:53.110+00:00".toList) (some (.t
     opens (readTimestamp "2008-12-25 15:30:00 America/Los_Angeles".toList) ∧
     opens (readTimestamp "0000-12-31 23:00:00-02".toList) ∧ shows (readTimestamp "0000-00-00 00:00:00".toList) none ∧
     shows (readTimestamp "2020-06-02 17:00:53.1234567".toList) none := by decide +kernel
-example : shows (readInterval "1-2 3 10:20:30.456".toList) (some (.interval 14 3 37230456000)) ∧
-    shows (readInterval "-1-0 -3 -4:5:6".toList) (some (.interval (-12) (-3) (-14706000000))) ∧ opens (readInterval "P1Y".toList) := by decide +kernel
+/-- Observed of BigQuery 2026-12-26: the texts that are no TIMESTAMP, and those that are the same instant. -/
+example : ["2020-01-01 UTC", "2020-01-01 Asia/Tokyo", "2020-01-01 00:00 UTC", "2020-01-01+09", "2020-01-01Z", "2020-01-01 00:00:00 +09:00",
+      "2020-01-01 00:00:00 +0900", "2020-01-01 "].all (fun s => shows (readTimestamp s.toList) none) ∧
+    ["2020-01-01 +09", "2020-01-01 +0900", "2020-01-01 +09:00", "2020-01-01 00:00:00+0900", "2020-01-01 00:00:00+9", "2020-01-01 00:00:00 UTC+9"].all
+      (fun s => shows (readTimestamp s.toList) (some (.timestamp 1577804400000000))) ∧
+    shows (readTimestamp "2020-01-01 00:00:00-0930".toList) (some (.timestamp 1577871000000000)) ∧
+    shows (readTimestamp "2020-01-01 00:00:00 UTC".toList) (some (.timestamp 1577836800000000)) ∧
+    ["2020-01-01 00:00:00+900", "2020-01-01 00:00:00+1500", "2020-01-01 00:00:00+0960", "2020-01-01 00:00:60"].all (fun s => opens (readTimestamp s.toList)) := by
+  decide +kernel
+example : ["2020-01-01 UTC", "2020-01-01 +09", "2020-01-01 00:00:00+0900", "2020-01-01 00:00:00 UTC", "2020-01-01 "].all
+    (fun s => shows (readDatetime s.toList) none && (dateOf? s.toList).isNone) ∧
+    opens (readRange .timestamp "[2020-01-01 UTC, 2020-01-02 UTC)".toList) := by decide +kernel
+example : shows (readInterval "1-2 3 10:20:30.456".toList) (some (.interval 14 3 37230456000000)) ∧
+    shows (readInterval "-1-0 -3 -4:5:6".toList) (some (.interval (-12) (-3) (-14706000000000))) ∧ opens (readInterval "P1Y".toList) := by decide +kernel
+example : shows (readInterval "0-0 0 -0:0:0.0000009".toList) (some (.interval 0 0 (-900))) ∧
+    shows (readInterval "0-0 0 87840000:0:0".toList) (some (.interval 0 0 316224000000000000000)) ∧
+    opens (readInterval "0-0 0 87840000:0:0.000000001".toList) ∧ opens (readInterval "0-0 0 0:0:0.1234567890".toList) := by decide +kernel
 example : shows (readRange .date "[2020-01-01, 2020-01-02)".toList) (some (.range (some 18262) (some 18263))) ∧
     shows (readRange .date "[2020-01-01, NULL)".toList) (some (.range (some 18262) none)) ∧
     shows (readRange .date "[2020-01-02, 2020-01-01)".toList) none := by decide +kernel

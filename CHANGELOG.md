@@ -8,7 +8,7 @@ correctness or about an approval.
 
 ## v0.1.0-dev.6
 
-Not published yet. Compared with `v0.1.0-dev.5`. Flowtract now verifies incremental tables and the scripts
+Compared with `v0.1.0-dev.5`. Flowtract now verifies incremental tables and the scripts
 around a query, knows every type of BigQuery and most of its functions, and takes a contract for the rest. **Goals and
 proofs have to be made again; most statements stay as they are.**
 
@@ -27,14 +27,14 @@ nothing and prints no steps; the ones here hold all the same.
 8. Some SQL that an earlier release accepted is refused (4) now, because BigQuery itself refuses it or because what it does was not certain: output column names that BigQuery cannot store, texts of settings that can end the place they are written in, `CREATE OR REPLACE TABLE` that gives a table another partitioning or clustering, among others. What was refused before may be accepted. Run `flowtract assess` again, with the options you used before. Every refusal names the place, the reason and what can be written instead.
 9. The goals of an earlier release are not the ones of this release; the generated goals module may not compile. Run `flowtract instruct --task prove` for every target, with the options and the `--out` you used before. It writes three files; if somebody edited one of them, it writes none and ends with 3: delete the edited file if the edits are not needed, and run it again.
 10. Proofs: the input tables and the assumptions. The premises about them lie one level deeper, and a stated assumption is a function from "its tables are there". Write `inputsConform_iff.1 ha.1.1` where it was `inputsConform_iff.1 ha.1`, and `ha.1.2 a mem there` for an assumption `a` where it was `(ha.2 a mem).2`; `there` is `by simp [a, …]` with the tables found before. Where the SQL reads an input several times, the plan of a proof names the reading: `.scan "raw.orders@mart.sales"`; a proof that used the same rows for two statements does not hold any more. The list of the inputs then has the plain name and every reading, so positions in it (`n := 0`) and the cases of a satisfiability theorem move, and that theorem gives rows for each of them: take its beginning from the frame in the new instruction text.
-11. Proofs: the place of a call or a scan (`Site`) has a third part, and the queries below a filter and a join stand at places of their own. This changes `Rel.filter_rows`, `Rel.filter_adds`, `Rel.join_rows`, `Rel.join_adds`, `Rel.first_rows`, `Closure.Steps.table`, `Closure.StoredSteps.table`, `Closure.Goal.single`, `Closure.Goal.single_write` and `Rel.run_errs`. Write `.top "p.mart.scores"` where it was `⟨"p.mart.scores", []⟩`. The query below a filter `p` stands at `s.under p.drops` (before: `s`), the sides of a join of the kind `k` at `s.left k` and `s.right k` (before: `s.at 0` and `s.at 1`), the rows of `Rel.first_rows` at `(s.under true).at 0` (before: `s.at 0`). In `Rel.join_adds` the hypothesis `one` is about every row the left side can give early too, with the partners counted among the early rows of the right side (`Den.partners`). `Tree.where_errs`, `Rel.push_placed` and `Placed.where` take a proof that every condition can drop a row (`∀ c ∈ cs, c.drops = true`; `by decide` for conditions written out). `Placed` names two places, first the one of `q`, then the one of `p`; the hypothesis of `Placed.filter` is about `q` at `s'.under e.drops`.
+11. Proofs: the place of a call or a scan (`Site`) has a third part, and the queries below a filter and a join stand at places of their own. This changes `Rel.filter_rows`, `Rel.filter_adds`, `Rel.join_rows`, `Rel.join_adds`, `Rel.first_rows`, `Closure.Steps.table`, `Closure.StoredSteps.table`, `Closure.Goal.single`, `Closure.Goal.single_write` and `Rel.run_errs`. Write `.top "p.mart.scores"` where it was `⟨"p.mart.scores", []⟩`. The query below a filter `p` stands at `s.under p.drops` (before: `s`), the sides of a join of the kind `k` at `s.left k` and `s.right k` (before: `s.at 0` and `s.at 1`), the rows of `Rel.first_rows` at `(s.under true).at 0` (before: `s.at 0`). `Rel.first_rows` has at the end an argument `h1` more, that the number of the comparison is 1; it proves itself where the plan is written out. In `Rel.join_adds` the hypothesis `one` is about every row the left side can give early too, with the partners counted among the early rows of the right side (`Den.partners`). `Tree.where_errs`, `Rel.push_placed` and `Placed.where` take a proof that every condition can drop a row (`∀ c ∈ cs, c.drops = true`; `by decide` for conditions written out). `Placed` names two places, first the one of `q`, then the one of `p`; the hypothesis of `Placed.filter` is about `q` at `s'.under e.drops`.
 12. Proofs: the moment of the run. `post` and `pred` can read it. A lemma with `s.post db t` or `a.holds db` for a requirement `s` or an assumption `a` it does not name ends with "failed to synthesize RunMoment". `goals_iff` speaks of `postOf rd m.target` (before: `postOf rd`), and `postRefutes_of` and `runRefutes_of` take requirement and assumptions at the moment `m.moment (cx.world base)`. Take the moment as an implicit argument: `(h : ∀ {_ : RunMoment} db t, … → s.post db t)`, `theorem … {_ : RunMoment} …`. With `[RunMoment]` instead, the use of the lemma fails with the same message.
-13. Proofs: lemmas with another list of arguments. `Closure.run_single` speaks of a node whose columns are a `Delivery`: `{ts : List SqlType} {b : Bool}` where it was `{cols : List SqlType}`. `satGoal_nil`, `satShown_nil`, `satGoal_of_input` and `satShown_of_input` have two arguments more, about the readings of the inputs, and the last two take the assumptions at the moment `.sample`. Normally nothing: `Closure.run_single` finds the columns from the goal, and the new arguments prove themselves. Where columns were given by name, write `(ts := …)` for `(cols := …)`. If a new argument is not proved, the input table has several readings: give every reading rows, and the plain name the rows of one of them.
+13. Proofs: lemmas with another list of arguments. `Closure.run_single` speaks of a node whose columns are a `Delivery`: `{ts : List SqlType} {b : Bool}` where it was `{cols : List SqlType}`. `satGoal_nil`, `satShown_nil`, `satGoal_of_input` and `satShown_of_input` have two arguments more, about the readings of the inputs, and the last two take the assumptions at the moment `.sample`. Normally nothing: `Closure.run_single` finds the columns from the goal, and the new arguments prove themselves. Where columns were given by name, write `(ts := …)` for `(cols := …)`. If a new argument is not proved, the input table has several readings: give every reading rows, and the plain name the rows of one of them. `Rel.first_rows` has a new last argument too (item 11).
 14. Proofs: that an assumption holds (`a.holds db`, in a witness or a counterexample, or as a premise) was a pair whose first half was about `absent`. It is a function now, from "the declared tables are there". `⟨by simp [a], proof⟩` becomes `fun _ => proof`, and `h.2` becomes `h there`.
 15. Proofs: a target with a FLOAT64 or ARRAY column. Such a value can change or fail when it is stored, so a proof speaks of the written rows. Use `Closure.Goal.storedTables` and `Closure.StoredSteps.table` for `Closure.Goal.tables` and `Closure.Steps.table`. Show that every row can be written (`Row.write_cons_float`, `Row.write_cons_asIs`) and speak of the written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`: it says that the array can be written, not that its elements stay the same (`obtain ⟨ys, h⟩ := …`). Finished examples in the repository: `ChurnScores/Proofs.lean` and `ReviewEmbeddings/Proofs.lean` in `testdata/shop/contracts/flowtract/Contracts`.
 16. Proofs: views and operations. The last node of a target that is a view of tables is a `.reading`, the query that reads the view. A materialized view inside the pipeline is two nodes of the model, and a column of it that is a FLOAT64 value or an array is `IF(RAND() < 0.5, <stored>, <computed>)` there, because stored rows and rows computed again differ (a NULL array is stored as an empty one, -0.0 as 0.0). A table that an operation makes under another name than its own is `<table>@after`. `Closure.holds_view` speaks of `nodes.deliveryOf target` (before: `nodes.colsOf target`). Use `Closure.StoredSteps.reading` for the `.reading` and `Closure.Steps.kept` for the two nodes; a proof about such a column has to hold for either value.
 17. A run written out (`RunWorld`) has two more parts, the values of the built-in functions that the documentation leaves open: those that are the same in the whole run, and those that may differ from node to node. The callee of an assumed answer has the form it has in the contract. A run whose SQL uses the current date begins from 2000 to 2099. Every reading of an input has rows of its own. Write `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩` where it was `⟨fun _ => ⟨0, by decide⟩, answers⟩`, `callee := { fn := …, model := … }` in `answers`, and in `days` a day from 2000 on if the SQL reads the date. Give rows for every reading and for the plain name; those of the plain name equal the rows of one reading that happens in the case. Give none for `<table>@after`.
-18. Proofs are checked against the goals of this release. Run `flowtract check --artifact proof` and correct the proofs it reports; then `flowtract verify` for every target.
+18. Proofs are checked against the goals of this release. The plan of a query can have another form although its SQL is unchanged; a proof that writes a plan out does not fit then, and is refused. Run `flowtract check --artifact proof` and correct the proofs it reports; then `flowtract verify` for every target. Take a plan that a proof writes out from the new goals module, or use the name the library has for it, such as `Batch.sourcePlan` for the rows of a dbt microbatch: the library moves such a name together with the conversion.
 19. A saved verification result belongs to the release that wrote it; one of another format is listed as unusable, one made under another semantics asks for a new verification. If you keep saved results, write them again with `flowtract verify … --save-result <dir>`.
 20. The formats of the JSON output can have another version (the member `schema`). Adapt the programs that read it; CHANGELOG.md lists the versions and what changed.
 <!-- steps end -->
@@ -47,10 +47,15 @@ nothing and prints no steps; the ones here hold all the same.
   creation, an update and, where it is allowed, a full refresh. The report says per requirement which of them are proved.
 - **SQL before and after the query of a table**, as a script: INSERT, UPDATE, DELETE, MERGE, variables, `IF` (with INSERT,
   UPDATE, MERGE, TRUNCATE, DELETE, SET and `EXECUTE IMMEDIATE` of such a statement in its branches), loops whose rounds can be counted, temporary functions,
-  `EXECUTE IMMEDIATE` of a text that can be computed, procedures the script makes itself, transactions, `ALTER TABLE` on columns, `CREATE TABLE … LIKE`, `COPY` and `CLONE`,
+  `EXECUTE IMMEDIATE` of a text that can be computed (from constants and variables whose value the script alone determines, also through whole-number `+` and `-`, `REPLACE`,
+  `FORMAT`, `INTO`, `OUT` and an IF whose condition the script itself decides; also as a parameter behind LIMIT and OFFSET; a refusal names the variables whose value it does not; one whose `DEFAULT` is computed, as in `DECLARE x DEFAULT CONCAT(…)`, needs its type for that: `DECLARE x STRING DEFAULT …`), procedures the script makes itself, transactions, `ALTER TABLE` on columns, `CREATE TABLE … LIKE`, `COPY` and `CLONE`,
   `DEFAULT` values, columns with a precision and a scale (`NUMERIC(10, 2)`: values are rounded, and too large ones are an error).
   A statement in a branch that is not taken is not run: nothing of it is computed, and it cannot fail. The report of a counterexample says which
   branches its run took, by the number of the condition in the script.
+- **INTERVAL values** with up to nine digits after the point of a second, as BigQuery keeps them. Adding one that is finer than a microsecond to a DATE, DATETIME or
+  TIMESTAMP is an error a proof has to exclude; where the result of `/` or AVG is not a whole number of microseconds, both the cut value and the one with
+  nanoseconds are possible, and a proof has to hold for both. The documentation of BigQuery does not say these things; every report names what rests on observation
+  (`docs/implementation-notes.md`, "INTERVAL").
 - **Tables that SQL around a query writes beside the table of the node**, such as a log. Declare their columns. Several nodes may write the same log with INSERT,
   UPDATE, DELETE and MERGE; a proof then has to hold for any rows somebody else may have written there. Refused (4) where another node reads such a table, or where one
   of several writers makes it anew.
@@ -75,7 +80,7 @@ nothing and prints no steps; the ones here hold all the same.
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
 - **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
   (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it; in the script of a view
-  it is refused where the query of the view depends on the zone, because a view is computed by the statement that reads it. That the default is UTC is
+  it is refused where the query of the view depends on the zone, because a view is computed by the statement that reads it. After a `SET`, refused too are a statement that uses a `DEFAULT` that may depend on the zone, and one that writes a `DEFAULT` with a constant converted by way of a TIMESTAMP, such as `CAST(TIMESTAMP '…' AS STRING)`; `DEFAULT CURRENT_DATETIME()` may be written. That the default is UTC is
   an outside premise only where neither the SQL nor the script says a time zone (`PARTITION BY` of a new table always goes by UTC and needs none), and for a view that is the target a second premise says
   the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
 - **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the
@@ -84,8 +89,8 @@ nothing and prints no steps; the ones here hold all the same.
   final table), `RunMoment.nowOf "<statement>"` and `RunMoment.todayOf "<statement>"` (another statement of the run, by its name in `clocks` of the generated model;
   an unknown name ends the verification with 3). The report lists the statements that are named (`momentsOfStatements`).
   For a dbt snapshot with the strategy `check` and no `updated_at` the premise is ready-made: `recordsBefore` (`docs/verify-guide.md` 3.3).
-- **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables, read by one statement
-  of a run (`docs/translate-guide.md` chapter 3).
+- **Views of BigQuery about tables and jobs** (`p.d.INFORMATION_SCHEMA.TABLES`, `p.d.__TABLES__`, …) as declared input tables. Every statement that
+  reads one may find other rows (`docs/translate-guide.md` chapter 3).
 - **`FOR SYSTEM_TIME AS OF`**: a table at an earlier time is an input table of its own, declared as `p.raw.orders@past`, or
   `p.raw.orders@past:<microseconds>` for a constant time, with the columns of the table. A constant without a time zone is a time of
   America/Los_Angeles there, or of the zone the script set. All that a proof knows of its rows is what you state.
@@ -99,9 +104,13 @@ nothing and prints no steps; the ones here hold all the same.
 - Examples of the last three, with proofs: `testdata/shop/storage/`.
 - **Contracts for every function Flowtract gives no meaning**, not only for `ML.` and `AI.`: BigQuery functions such as `SEARCH`, your own
   functions, table functions of several tables or of none (`tables`), named arguments (`inputs`, `options`), several
-  contracts for one function (`variant`), and the effect of a procedure (`effect`). `docs/external-contracts.md`.
+  contracts for one function (`variant`), and the effect of a procedure (`effect`), which says whether
+  the procedure changes only the rows of a table (`.table`) or makes the table (`.newTable`). `docs/external-contracts.md`.
+  The premise of a contract for a function called in an expression names the parameter types the function has to declare: a function with `ANY TYPE` gets the value
+  unconverted. List every column a table function returns, also those you do not use: the premise says that there is no other. Where two contracts of such a function differ in the type of one parameter, a call whose argument may have been converted is refused (4).
 - **Several targets in one project:** `target` in `Spec.Evidence` (optional, the last field) says which target a proof is for.
 - **`flowtract assess`** says for every call that needs a contract what is known of it and what you have to look up (`forms` in the JSON).
+  `--summary counts` has the counts at the top of the diagnosis too (`overview`: every table in exactly one of them).
   When you compare a summary with one of `v0.1.0-dev.5`, read `docs/assess-guide.md` chapter 5 first: some counts mean something else.
   The next steps and the summary name only the obstacles in the way of a final table; those of other nodes, an operation nothing depends on for example,
   stand in the list of the nodes under `DETAILS`. Final tables whose SQL could not be analysed have a next step of their own (`readObstacles`).
@@ -109,9 +118,16 @@ nothing and prints no steps; the ones here hold all the same.
 - **Tables with a STRING inside a STRUCT:** get their metadata with `bq show --format=json`. The rows of `INFORMATION_SCHEMA.COLUMNS` do for a
   diagnosis, but `flowtract import-bq-schema` refuses them, because they do not say the collation of such a STRING.
 - `docs/settings.md`: what Flowtract does with each setting of Dataform and dbt.
+- **More lemmas for proofs** in `Flowtract.Verify.Toolbox`: the MERGE of Dataform and of dbt on a key of one or several columns without a premise about the rows before the run
+  (`Merge.unique_key`, with `0 0` for one column and `[0, 1] [0, 1]` for two; for a table with a FLOAT64 column `Merge.unique_key_stored` and `Closure.StoredSteps.floats`, with an ARRAY column `Merge.unique_key_arrays`; where the UPDATE sets only some of the columns `Merge.unique_key_columns`, `Merge.unique_key_columns_stored`, `Merge.unique_key_columns_arrays`; where the ON has a condition such as a date beside the key `Merge.unique_key_fixed`), the values of a typed row, what a condition that is TRUE says about the values, `UPPER` and `LOWER`, `MAX` and `MIN` of a group. If `by same_run` fails in a
+  counterexample, the message says why.
 
 ### Changed
 
+- **Counterexamples: `by decide +kernel`** instead of `by decide` for the well-formedness of the data (`postRefutes_of`, `runRefutes_of`), in the guide, the frames
+  of the work package and the examples. The old form still compiles, but for a script with several IFs it can take all the memory, and the verification ends with 5. The
+  message at the memory limit names the other form; `same_run` says when a text is too long for the limit of recursion (`docs/verify-guide.md` 5.1).
+- `flowtract docs` no longer lists `--project` in its help. It never took it; giving it is wrong use (exit code 2) now, where it was unusable input (3).
 - **Premises to confirm outside** are listed by `translate` and `verify` only where the closure is concerned (the full-refresh request of dbt,
   declared partition expirations), and the report has each of them once. `read` can list more, and says so. In the JSON of `read`, `translate` and `verify` a warning about
   the full-refresh request has a new member `inClosure` (`true` or `false`): whether the model lies in the closure of the target.
@@ -136,10 +152,23 @@ nothing and prints no steps; the ones here hold all the same.
   dataset only where none is written. A table whose output has no column for its `PARTITION BY` or `CLUSTER BY`, or one of a type these
   do not take, is refused (4), also for dbt. New to confirm: a dataset in which the pipeline creates a table with STRING columns has no
   default collation.
+- **Branches in scripts:** every run compares the statements Flowtract writes for IF, CASE, loops and RAISE with the script. A script for which this fails is refused (4).
+  Refused now is also `SET @@time_zone` under a condition; write one SET outside the branches, with the choice in its value.
+  A name may be declared in several branches with different types, such as two `FOR r`; the variable of the second type is shown as `r~1`.
 - **`CREATE OR REPLACE TABLE`** over a table the script made with other partitioning or clustering is refused (4). For a table that can be there before the run, with
   `CREATE TABLE IF NOT EXISTS` too, you are asked to confirm that both are the same.
 - **`requirePartitionFilter`:** a node whose SQL compares the partitioning column with a constant is no longer listed among what you
-  have to confirm.
+  have to confirm. Of an input table you are asked to confirm that it does not demand such a filter, unless every statement that reads or changes it has one that
+  is known to count (`docs/translate-guide.md` chapter 5; also which sources of a `MERGE` do).
+- **A `MERGE` without the demanded partition filter** is refused (4): where the table demands one and the conditions that BigQuery looks at have nothing to do with the partitioning column (`docs/settings.md` says which), for example
+  `updatePartitionFilter: "k > 1"`. So far this was a premise.
+- **Constants made from a text or a number** are refused (4) where the value the analyzer computed is not the one Flowtract computes, or cannot be compared: a time with seven or more
+  digits after the point of the second, `NUMERIC '5e-10'`, a number with blanks around it. Write the value in another way, `NUMERIC '0.000000001'` for example.
+- **Primary and foreign keys** a statement or an enforced dbt contract declares are accepted, and conclude nothing by themselves. BigQuery does not check them but may rely on them,
+  so the proof of normal execution **has to show that the rows the pipeline writes satisfy them**; an input that breaks one is a counterexample, although no statement fails (JSON code
+  `declaredKeyBroken`). Where the key follows from the input only, state the assumption on the input; of rows from before the run, on the table before the run. A key you do not need is
+  best not declared. `flowtract assess` marks such targets (`the rows have to satisfy the declared keys`). How: `docs/translate-guide.md` and chapter 5 of `docs/verify-guide.md`; an example is
+  `testdata/shop/keys`. A key on a column that is not there or has a type no key can have is refused (4).
 - **Rows an access policy hides:** of a table that keeps its rows between runs you are asked to confirm that neither a row access policy nor
   data masking hides rows or values from the account that runs the pipeline.
 - **A very large statement ends with 4** (outside the supported range). Counted are the operations and columns after every `WITH`
@@ -155,6 +184,10 @@ nothing and prints no steps; the ones here hold all the same.
   package has a sample for every column.
 - **The catalog** shows with its content whatever a requirement, a premise or a target leads to, made by Lean or not. Of the other declarations it shows name and place,
   and explanation and source of those a person wrote.
+- **Places in the messages of the analyzer** (`[at 5:7]`) are lines and columns of the text you wrote: of the compiled query, or of a statement
+  before or after it, which is then named (`[at 2:8 of SQL text 1 the artifact gives to run before the query]`). Where the place lies in text that Flowtract writes, such as the
+  settings in the statement that creates the table, the message says so. Under an enforced dbt contract the lines are those of the compiled query, without the `select … from (` that dbt
+  writes before it.
 - **`assess` takes less time** for a node that sends many statements, and for a dbt project with many ephemeral models.
 
 ### Formats
@@ -218,6 +251,8 @@ Flowtract.GoogleSql.Core`; goals and proofs are written again (below).
 - A counterexample says which evaluation it rests on (`reference`): the SQL evaluated as written, or
   an evaluation the documentation leaves to the engine. The report tells the two apart.
 - A rule for external AI about contracts: `contractSaysWhatIsKnown`.
+- **Less memory for `satShown_computed` and for counterexamples.** That no count, row number or length exceeds INT64 is decided on the rows that are measured, no longer
+  by computing every error of the run. Nothing has to be written differently.
 
 ### Changed: the Lean toolchain is no longer fetched on the way
 
@@ -233,7 +268,13 @@ Flowtract.GoogleSql.Core`; goals and proofs are written again (below).
   counterexample have new fields (`shown` instead of `outcome`, `answers`, `days`, `reference`).
 - **A counterexample that rests on a check of Flowtract's own** says so. Flowtract computes from a script the text of an `EXECUTE IMMEDIATE`, a number behind
   `LIMIT` and the number of turns of a loop, and checks each of them in a node whose name ends with `#guess`. Where such a check fails, the script itself need not
-  fail: the counterexample is never confirmed as `.written`, and the report says that the reading of the script does not hold for its input (JSON: `ownCheck`).
+  fail: the counterexample is never confirmed as `.written`, and the report says that the reading of the script does not hold for its input
+  (first line, `counterexamples[].reason`, `ownCheck`).
+- **A failing MERGE is shown as one.** Where several rows of the source of a MERGE match one row of the table, the report names the MERGE and its
+  table, the values matched, that row and the rows of the source, instead of a subquery inside an expression (`outcome.cause.merge`; the code of
+  the error is `mergeSourceRows` there, not `scalarSubqueryRows`). The data still say `.early`. The kernel confirms that the MERGE can fail; the
+  rows are computed by Flowtract.
+- **A failing run "has no successful result"**, where the report said that it writes no result: what earlier statements of the run wrote may stay.
 - **A counterexample with the reference `.written`** is confirmed only if the error it shows, and the
   cause it states, are among the reasons why the SQL evaluated as written has no result. Evidence written
   with a source build between `v0.1.0-dev.4` and this one may have to be written again; the reasons are

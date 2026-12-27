@@ -195,6 +195,30 @@ theorem Row.write_cons_float {v : Value} {r r' : Row} {ts : List SqlType} (h : R
     obtain ⟨d', hd⟩ := Datum.write_float64 d
     exact ⟨some d', by unfold Datum.writeFields; rw [hd, h]⟩
 
+/-- 意味: どの値も書き込める型の列であること。書き込みに失敗しうるのは、NULL の要素を持つ配列だけである。 -/
+def SqlType.alwaysStored (t : SqlType) : Bool := t.storedAsIs || match t with | .float64 => true | _ => false
+
+/-- **A first column of a type that can always be stored does not decide whether the row can be stored**: the other columns do. FLOAT64 is such a type; an array,
+or a STRUCT with an array or a FLOAT64 in it, is not. -/
+theorem Row.write_cons_iff {v : Value} {t : SqlType} {r : Row} {ts : List SqlType} (ht : t.alwaysStored = true) :
+    Row.write (v :: r) (t :: ts) ≠ none ↔ Row.write r ts ≠ none := by
+  constructor
+  · intro h e
+    refine h ?_
+    unfold Row.write at e ⊢
+    cases v with
+    | none => unfold Datum.writeFields; rw [e]; rfl
+    | some d => unfold Datum.writeFields; rw [e]; cases d.write t <;> rfl
+  · intro h
+    obtain ⟨r', e⟩ := Option.ne_none_iff_exists'.1 h
+    unfold SqlType.alwaysStored at ht
+    rcases Bool.or_eq_true_iff.1 ht with ht | ht
+    · rw [Row.write_cons_asIs ht e]; exact Option.some_ne_none _
+    · split at ht
+      · obtain ⟨v', e⟩ := Row.write_cons_float (v := v) e
+        rw [e]; exact Option.some_ne_none _
+      · cases ht
+
 /-- **What storing does not change can be read from the rows before it.** `f` is what is read, for example a column. -/
 theorem Row.written_map {β : Type} {ts : List SqlType} {f : Row → β} : ∀ {l : List Row},
     (∀ r ∈ l, ∃ r', Row.write r ts = some r' ∧ f r' = f r) → (l.filterMap (·.write ts)).map f = l.map f

@@ -100,6 +100,17 @@ def Topic.nameEn : Topic → String
   | .moment => "Moment of the run"
   | .other _ => "Other"
 
+/-- Every fact once, in a fixed order; the last one stands for every text no fact is known of.
+
+意味: 事実の一覧。決まった順に並ぶ。最後の「その他」は、知らない文のどれをも代表する。 -/
+def Topic.all : List Topic :=
+  [.artifacts, .interference, .update, .macros, .retry, .compileState, .refreshFlag, .version, .execution, .expiration, .timeZone, .statements,
+    .inputs, .visible, .viewReading, .earlier, .refreshedRows, .collation, .inputSchema, .existingSchema, .contracts, .capacity, .moment,
+    .other ""]
+
+theorem Topic.nameEn_listed (t : Topic) : t.nameEn ∈ Topic.all.map Topic.nameEn := by
+  cases t <;> simp [Topic.all, Topic.nameEn]
+
 /-- 意味: 事実が、パイプラインのテーブルや設定ごとに違うか、どの実行でも同じことを求めるか、信頼するだけのものか。 -/
 inductive Place where
   | pipeline
@@ -163,6 +174,7 @@ def readingTopics : List (String × Topic) :=
     (Adapter.standardStatementsPremise, .update),
     (Adapter.ownMacrosPremise, .macros),
     (Adapter.retryPremise, .retry),
+    (Adapter.emptyTablePremise, .update),
     (Adapter.compileStatePremise, .compileState),
     (Adapter.compileSamePremise, .compileState),
     (Adapter.fullRefreshPremise, .refreshFlag),
@@ -307,7 +319,7 @@ theorem reading_known (r : Adapter.Reading) (p : String) (h : p ∈ Adapter.outs
   · split at h
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with h | h <;> (rw [h]; in_topics)
-    · cases h
+    · (rw [List.mem_singleton.1 h]; in_topics)
   · split at h
     · cases h
     · (rw [List.mem_singleton.1 h]; in_topics)

@@ -252,7 +252,7 @@ jobs:
       # The installer script from a fixed commit of leanprover/elan, not from a moving branch.
       - name: Install Lean (elan, toolchain of formal/lean-toolchain)
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
             | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
           if command -v cygpath > /dev/null; then cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"; else echo "$HOME/.elan/bin" >> "$GITHUB_PATH"; fi
 
@@ -407,7 +407,7 @@ jobs:
       # The installer script from a fixed commit of leanprover/elan, not from a moving branch.
       - name: Install Lean (elan, toolchain of formal/lean-toolchain)
         run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/a39a93da45933cf1244b1cda1a300b5804366a15/elan-init.sh \
             | sh -s -- -y --default-toolchain "$(cat formal/lean-toolchain)"
           if command -v cygpath > /dev/null; then cygpath -w "$HOME/.elan/bin" >> "$GITHUB_PATH"; else echo "$HOME/.elan/bin" >> "$GITHUB_PATH"; fi
 

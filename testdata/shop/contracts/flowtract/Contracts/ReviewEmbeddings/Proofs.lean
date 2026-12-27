@@ -16,7 +16,7 @@ open Flowtract Flowtract.Verify Flowtract.GoogleSql.Core
 /-- The query of the final table. -/
 abbrev plan : Rel :=
   -- the new columns come first (`placement`), and the SELECT list reads the columns by name
-  .project [.col 2, .col 0] (.project [.col 2, .col 3, .col 0, .col 1] (.rowwise ⟨"ML.GENERATE_EMBEDDING", some "flowtract-fixture.ml.text_embedding", ""⟩ [some (.struct [some (.bool true)])] [1] 2 (.project [.col 0, .ifNull (.col 1) (.lit .string (Value.str ""))] (.scan "flowtract-fixture.raw.reviews"))))
+  .project [.col 3, .col 0] (.project [.col 2, .col 3, .col 4, .col 0, .col 1] (.rowwise ⟨"ML.GENERATE_EMBEDDING", some "flowtract-fixture.ml.text_embedding", ""⟩ [some (.struct [some (.bool true)])] [1] 3 (.project [.col 0, .ifNull (.col 1) (.lit .string (Value.str ""))] (.scan "flowtract-fixture.raw.reviews"))))
 
 /-- The first column of the stored rows, if every row can be written and keeps its first value. -/
 theorem written_first {β : Type} {cols : List SqlType} {g : β → Row} {k : β → Option Value} : ∀ {l : List β},
@@ -78,8 +78,8 @@ theorem both : Closure.Goal (Contracts.ReviewEmbeddings.Goals.model.decls contra
   have row : ∀ x ∈ ((Rel.project [.col 0, .ifNull (.col 1) (.lit .string (Value.str ""))] (.scan "flowtract-fixture.raw.reviews")).den
       (E.at "flowtract-fixture.mart.review_embeddings") db (((ch.kid 0).kid 0).kid 0)
       (((Site.at (.top "flowtract-fixture.mart.review_embeddings") 0).at 0).at 0) (Row.full [])).rows.zipIdx,
-      ∃ r, (rowOf (exprsOf (E.at "flowtract-fixture.mart.review_embeddings").env (Row.full []) [.col 2, .col 0])
-        (rowOf (exprsOf (E.at "flowtract-fixture.mart.review_embeddings").env (Row.full []) [.col 2, .col 3, .col 0, .col 1]) (x.1 ++ added x))).write
+      ∃ r, (rowOf (exprsOf (E.at "flowtract-fixture.mart.review_embeddings").env (Row.full []) [.col 3, .col 0])
+        (rowOf (exprsOf (E.at "flowtract-fixture.mart.review_embeddings").env (Row.full []) [.col 2, .col 3, .col 4, .col 0, .col 1]) (x.1 ++ added x))).write
         [.int64, .array .float64] = some r ∧ r[0]? = x.1[0]? := fun x hx => by
     have hm := List.fst_mem_of_mem_zipIdx hx
     rw [h2] at hm
@@ -89,8 +89,8 @@ theorem both : Closure.Goal (Contracts.ReviewEmbeddings.Goals.model.decls contra
     obtain ⟨ht, hall⟩ := hadd x hx
     replace hall := hall _ (List.mem_singleton.2 rfl)
     match added x, ht, hall with
-    | [none, _], _, _ => exact ⟨_, written_cons a (zs := [some (.arr [])]) rfl, rfl⟩
-    | [some (.arr xs), _], _, hall =>
+    | [none, _, _], _, _ => exact ⟨_, written_cons a (zs := [some (.arr [])]) rfl, rfl⟩
+    | [some (.arr xs), _, _], _, hall =>
       obtain ⟨ys, hy⟩ := Datum.write_floats (hall xs rfl)
       refine ⟨_, written_cons a (zs := [some (.arr ys)]) ?_, rfl⟩
       show Datum.writeFields [some (.arr xs)] [.array .float64] = _
@@ -121,7 +121,7 @@ theorem premises_sat : satShown Contracts.ReviewEmbeddings.Goals.model contracts
     (fun n => if n = "flowtract-fixture.raw.reviews" then some [[Value.int 1, none]] else none)
     ⟨inputsConform_iff.2 fun t ht => ?_, nofun⟩ (by unfold AllFilled Contracts.ReviewEmbeddings.Goals.model; decide)
   · obtain rfl := List.mem_singleton.1 (show c ∈ [textEmbedding] from hc)
-    exact textEmbedding.realizable_of_row [none, none] (by decide) (by simp [textEmbedding]) fun _ _ r hr xs h => by
+    exact textEmbedding.realizable_of_row [none, none, none] (by decide) (by simp [textEmbedding]) fun _ _ r hr xs h => by
       rw [(List.mem_replicate.1 hr).2] at h; cases h
   · obtain rfl := List.mem_singleton.1 ht
     exact ⟨_, rfl, by decide⟩

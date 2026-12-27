@@ -661,20 +661,20 @@ name, a value? That is asked where the model does not have the text, because the
 /-- 意味: ツールが文にそのまま書き入れる文字列の一覧 `texts`（書かれた設定の名前と、文字列）のうち、書き入れる場所を終わらせうるもの（`Lex.standsAlone` でないもの）。 -/
 def placedProblems (texts : List (String × String)) : List (String × String) :=
   (texts.filter (!GoogleSql.Lex.standsAlone ·.2)).map fun x =>
-    ("a text that can end the place in the statement it is written into (it is empty, holds a semicolon, a bracket without its partner, an open quotation, or a comment without the line break that ends it): " ++ x.1,
+    ("a text that can end the place in the statement it is written into (it is empty, holds a semicolon, a bracket without its partner, an open quotation, or a comment without the line break that ends it, or a backslash in a quotation that starts no escape of GoogleSQL): " ++ x.1,
       Json.quote x.2)
 
 /-- 意味: `OPTIONS` の `名前=` の後に書ける、一つの値として読めること。書き入れる場所を終わらせず、語、文字列、空白と、値を書くための記号だけからなる。 -/
 def optionValue (s : String) : Bool :=
   GoogleSql.Lex.standsAlone s && (GoogleSql.Lex.lex s.toList).all fun p => match p.kind with
     | .blank | .word | .text => true
-    | .sign => p.chars.all "_.,+-:()[]".toList.contains
+    | .sign => p.chars.all "_.,+-*:()[]".toList.contains
     | _ => false
 
-/-- 意味: 引用符 `q` の間にそのまま書かれたとき、一つの文字列になること。 -/
+/-- 意味: 引用符 `q` の間にそのまま書かれたとき、一つの文字列になり、中の `\` で始まる書き方が、どれも GoogleSQL のものであること。 -/
 def quotedOnce (q : Char) (s : String) : Bool :=
   match GoogleSql.Lex.lex (q :: s.toList ++ [q]) with
-  | [p] => p.kind == .text
+  | [p] => p.kind == .text && p.value?.isSome
   | _ => false
 
 /-- 意味: dbt が関数の本体を書く形（`r'''` と `'''` の間、前後に改行）に書かれたとき、一つの文字列になること。 -/
@@ -683,8 +683,8 @@ def quotedBody (s : String) : Bool :=
   | [p] => p.kind == .text
   | _ => false
 
-/-- 意味: 部分が、逆引用符で囲んだ名前で、書かれたままの名前を表すこと（`Schema.quotedChar`）。 -/
-def quotedPiece (p : GoogleSql.Lex.Piece) : Bool := p.kind == .name && p.body.all Schema.quotedChar
+/-- 意味: 部分が、逆引用符で囲んだ、空でない名前で、書かれたままの名前を表すこと（`Schema.quotedChar`）。 -/
+def quotedPiece (p : GoogleSql.Lex.Piece) : Bool := p.kind == .name && !p.body.isEmpty && p.body.all Schema.quotedChar
 
 /-- 意味: 部分の並びが、`.` か `-` でつないだ名前だけであること。 -/
 def namePieces (ps : List GoogleSql.Lex.Piece) : Bool :=
@@ -699,7 +699,7 @@ def referenceText (s : String) : Bool :=
   let table := ((ps.takeWhile (!·.is '(')).reverse.dropWhile (·.kind == .blank)).reverse
   GoogleSql.Lex.standsAlone s && match ((ps.dropWhile (!·.is '(')).filter (·.kind != .blank)).reverse with
   | last :: columns => namePieces table && last.is ')' && 1 < columns.length &&
-      columns.dropLast.all fun p => p.kind == .word || p.kind == .name || p.is ','
+      columns.dropLast.all fun p => p.kind == .word || quotedPiece p || p.is ','
   | [] => false
 
 /-- 意味: 開いている括弧が `n` 個のところから、型の名前の後に書ける部分だけが続き、括弧がすべて閉じること。括弧の外には、名前も `,` も書けない。 -/
@@ -752,7 +752,7 @@ theorem quoted_once {q : Char} {s : String} (h : quotedOnce q s = true) :
     ∃ p, GoogleSql.Lex.lex (q :: s.toList ++ [q]) = [p] ∧ p.kind = .text := by
   unfold quotedOnce at h
   split at h
-  · rename_i p hp; exact ⟨p, hp, by simpa using h⟩
+  · rename_i p hp; exact ⟨p, hp, beq_iff_eq.1 (Bool.and_eq_true_iff.1 h).1⟩
   · cases h
 
 /-- 題名: 関数の本体として受け付けた文字列は、dbt が前後に書く引用符と合わせて、ちょうど 1 つの文字列になる
@@ -775,8 +775,8 @@ theorem argumentType_alone {s : String} (h : argumentType s = true) : GoogleSql.
 
 #guard optionValue "\"a) -- b\"" && optionValue "[('k', '''v''')]" && optionValue "INTERVAL '0-0 0 4:0:0' YEAR TO SECOND"
 #guard !["", "1, x = 2", "1)", "1 -- a\n", "\"\"\"a\"b\"\"\") as select 2 as id union all --\""].any optionValue
-#guard quotedOnce '\'' "projects/p/keys/k" && !["a'b", "a\\", "x\ny", "', b='"].any (quotedOnce '\'')
-#guard referenceText "`p.d.t` (id, `k`)" && nameText "my-p.d.t" && !["t(id) not null", "t", "t()", "t(id", "a b(id)", "t(id) -- x"].any referenceText
+#guard quotedOnce '\'' "projects/p/keys/k" && !["a'b", "a\\", "a\\q", "x\ny", "', b='"].any (quotedOnce '\'')
+#guard referenceText "`p.d.t` (id, `k`)" && nameText "my-p.d.t" && !["``", "a.``"].any nameText && !["t(id) not null", "t(``)", "t", "t()", "t(id", "a b(id)", "t(id) -- x"].any referenceText
 
 /-! ## What a reader delivers -/
 
@@ -832,9 +832,15 @@ def Warning.about (w : Warning) : String :=
 def historyPremise : String :=
   "No rows were streamed into the table shortly before the run changes it: with enable_change_history, BigQuery refuses UPDATE, DELETE and MERGE over rows that were streamed recently."
 
+/-- Observed with single statements on 2026-12-26 and 2026-12-27 (`GoogleSql.Tree.Pruned`).
+
+意味: 分割の列だけに関わる条件でも、BigQuery が絞り込みと認めなかった形を述べる文。 -/
+def refusedFilters : String :=
+  "Not every such condition is a partition filter. BigQuery was seen to refuse DATETIME_TRUNC(c, …) and CAST(c AS DATE) of a DATETIME column (DATE(c) was accepted), SAFE_CAST(c AS DATE) and SAFE.DATE(c) of a TIMESTAMP column (CAST and DATE were accepted) and RANGE_BUCKET(c, …)."
+
 /-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
 def filterPremise : String :=
-  "Every query that reads this table has a condition that refers to the partitioning column only, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails."
+  "Every query that reads this table has a condition that refers to the partitioning column only, among them the table's own incremental query, the statement that updates it and the SQL sent around it; a query without such a filter fails. " ++ refusedFilters
 
 /-- 意味: 絞り込みを要求するテーブルについて、検証するノードがどれも絞っていると分かったときに、残る事実。 -/
 def filterOutside : String :=
@@ -843,7 +849,7 @@ def filterOutside : String :=
 /-- 意味: ノード `a` が、絞り込みを要求するテーブル `d` を読むことについての警告。 -/
 def filterReader (a d : String) : Warning :=
   { code := "setting_premise", subject := a ++ ": reads " ++ d
-    confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it has a condition that refers to the partitioning column only; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view."
+    confirm := "The table that is read requires a partition filter. Where the SQL of this node reads it, it has a condition that refers to the partitioning column only; otherwise the query fails. A logical view that reads it without the filter leaves the filter to every query that reads the view. " ++ refusedFilters
     node := a }
 
 /-- What no artifact says of a model that is run in batches, and what the verification of one batch needs in order to say something

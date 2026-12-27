@@ -275,7 +275,7 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
     -- (which part cannot be read back is asked of the parts of this attempt)
     unless r.1 matches .unclear _ do checked.modify (·.insert key (bs.logic, r))
     return r
-  let next (cfg : Config) : Config := { cfg with level := cfg.level + 1, explicit := {}, unread := {}, bracket := {} }
+  let next (cfg : Config) : Config := { cfg with level := cfg.level + 1, explicit := {}, bracket := {} }
   let mut cfg : Config := { vocabulary := cat.vocabulary, declaration, avoid }
   let mut reasons : Array String := #[]
   let mut n := 0
@@ -301,7 +301,7 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
       -- none came to a reading after one
       if tried matches .error _ then
         return { reasons := reasons.push overLimit, attempts := n, extent := .none, limited := true }
-      if cfg.level ≥ 3 then break
+      if cfg.level ≥ 2 then break
       cfg := next cfg
     | .ok (blocks, st, (o, l, text)) =>
       match o with
@@ -312,14 +312,15 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
                  extent := if whole then .none else if unread.isEmpty then .full else .part }
       | .differs p =>
         reasons := reasons.push s!"differs at {showPos p}"
-        if let some q := explicitAt e p cfg.explicit then
-          if cfg.explicit.size < 8 && p.size ≤ q.size + 2 then
-            cfg := { cfg with explicit := cfg.explicit.insert q }
-            continue
-        if cfg.unread.contains p || cfg.unread.size ≥ 6 then
-          if cfg.level ≥ 3 then break
-          cfg := next cfg
-        else cfg := { cfg with unread := cfg.unread.insert p }
+        -- the arguments nobody wrote are shown at one place more, in the ordinary reading only: in the plainer readings
+        -- this never helped, over the whole specification, where it had not helped here
+        if cfg.level == 0 && cfg.explicit.size < 8 then
+          if let some q := explicitAt e p cfg.explicit then
+            if p.size ≤ q.size + 2 then
+              cfg := { cfg with explicit := cfg.explicit.insert q }
+              continue
+        if cfg.level ≥ 2 then break
+        cfg := next cfg
       | .unclear a =>
         reasons := reasons.push s!"more than one structure, or none: {String.ofList a.tree.text}"
         let ps : Array Pos := match a with
@@ -330,10 +331,10 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
         -- brackets do not help: the words of this one part are left out, and the others stay
         else match (phrasePlaces a).find? (!cfg.plain.contains ·) with
         | some p =>
-          if cfg.plain.size < plainLimit && cfg.level < 3 then
+          if cfg.plain.size < plainLimit && cfg.level < 2 then
             cfg := { cfg with plain := cfg.plain.insert p }
           else
-            if cfg.level ≥ 3 then break
+            if cfg.level ≥ 2 then break
             cfg := next cfg
         | none =>
           -- no words of a phrase: the words that name a variable, the longest first
@@ -342,25 +343,25 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
           let longest := names.foldl (fun m s => if m.any (·.length ≥ s.length) then m else some s) none
           match longest with
           | some s =>
-            if cfg.unnamed.size < plainLimit && cfg.level < 2 then cfg := { cfg with unnamed := cfg.unnamed.insert s }
+            if cfg.unnamed.size < plainLimit && cfg.level < 1 then cfg := { cfg with unnamed := cfg.unnamed.insert s }
             else
-              if cfg.level ≥ 3 then break
+              if cfg.level ≥ 2 then break
               cfg := next cfg
           | none =>
-            if cfg.level ≥ 3 then break
+            if cfg.level ≥ 2 then break
             cfg := next cfg
       | .untypedNumber vs =>
         reasons := reasons.push s!"a number whose type the rest of the text does not decide: {vs}"
         if vs.any (!cfg.typedNumbers.contains ·) then
           cfg := { cfg with typedNumbers := vs.foldl (·.insert ·) cfg.typedNumbers }
         else
-          if cfg.level ≥ 3 then break
+          if cfg.level ≥ 2 then break
           cfg := next cfg
       | .open_ c =>
         reasons := reasons.push s!"an argument of {c} is not written and cannot be found"
         if !cfg.inFull.contains c then cfg := { cfg with inFull := cfg.inFull.insert c }
         else
-          if cfg.level ≥ 3 then break
+          if cfg.level ≥ 2 then break
           cfg := next cfg
       | .tooLong =>
         -- every further attempt writes a longer text
@@ -372,7 +373,7 @@ def readOne (cat : Catalog) (declaration : Name) (e : Expr) (isDef : Bool := fal
         if cfg.columns && !st.columnsShown.isEmpty then
           cfg := { cfg with columns := false }
           continue
-        if cfg.level ≥ 3 then break
+        if cfg.level ≥ 2 then break
         cfg := next cfg
   return { reasons, attempts := n, extent := .none }
 

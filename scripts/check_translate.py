@@ -449,6 +449,8 @@ def check_case(r, made, case, target, expected, unused_case, unused):
         code, out, err = r.target(case.split("/")[1], target, project=r.own_project(case.split("/")[1]))
     elif case.startswith("dataform/"):
         code, out, err = r.target("dataform", target, compiled=["--compiled", made / case], project=r.own_project("dataform"))
+    elif case.startswith("dbt/"):
+        code, out, err = r.target("dbt", target, compiled=["--compiled", made / case], project=r.own_project("dbt"))
     elif case.startswith("project/"):
         code, out, err = r.target("dataform", target, project=made / case)
     elif case.startswith("combined/"):
@@ -493,7 +495,7 @@ def check_same_failure(r, made, case, target):
 def check_cases(r, made, listing, answers, jobs):
     print(f"cases ({listing.name})")
     rows = cases(listing)
-    generated = {f"dataform/{p.name}" for p in (made / "dataform").iterdir()} | {f"{kind}/{p.name}/" for kind in ("project", "combined", "bundle") for p in (made / kind).iterdir()}
+    generated = {f"dataform/{p.name}" for p in (made / "dataform").iterdir()} | {f"{kind}/{p.name}/" for kind in ("dbt", "project", "combined", "bundle") for p in (made / kind).iterdir()}
     unused_case, unused = cases_module(r.shop).unused_columns()
     check({c for c, _, _ in rows if not c.startswith("real/")} == generated, "the list names exactly the cases that the script generates")
     check(len({(c, t) for c, t, _ in rows}) == len(rows), "no case is listed twice")

@@ -95,18 +95,6 @@ theorem Scope.began_scope (s : Scope) (n : String) (os : List RawOption) :
     (s.began n os).tables = s.tables ∧ (s.began n os).dropped = s.dropped ∧ (s.began n os).replaced = s.replaced := by
   unfold Scope.began Scope.fades; dsimp only; split <;> split <;> exact ⟨rfl, rfl, rfl⟩
 
-/-- 意味: LIKE に書かれた、元のテーブルの名前。LIKE が無ければ「なし」。 -/
-def likeWritten : Option RawLike → Option String
-  | some (some a, _, _) => some a
-  | _ => none
-
-/-- 意味: LIKE、COPY、CLONE の元として、CREATE TABLE の文に書かれたテーブルの名前。どれも無ければ「なし」。 -/
-def RawTable.source? (c : RawTable) : Option String :=
-  match c.2.1.1.or c.2.1.2 with
-  | some (.table _ n _ _) => some n
-  | some _ => none
-  | none => likeWritten c.1.2.2.2.2.1
-
 theorem likeName_written {l : Option RawLike} {o : Option String} (h : likeName l = .ok o) : likeWritten l = o := by
   unfold likeName at h
   split at h
@@ -133,8 +121,6 @@ theorem Scope.inherited_laid {s : Scope} {what name source : String} {cols : Lis
   split at h
   · rename_i t1 ht
     split at h
-    · cases h
-    split at h
     · cases h; exact .inl ⟨t1, ht, rfl, rfl⟩
     · cases h
   · rename_i ht
@@ -154,7 +140,7 @@ theorem createOf_yields {P : List Command × Scope → Prop} {s : Scope} {c : Ra
       P (cs, ((s'.needing (demandsFilter c.1.2.1) (agesPartitions c.1.2.1) (c.laidAfter t').1).replacing (decide (mode = .replace) && c.2.1.1.isNone) temp c.name (c.splitAfter t')).withTable (t'.optioned c.1.2.1 (c.laidAfter t'))))
     (hK : ∀ (cs : List Command) (s' : Scope), createMode c.mode = .ok .keep → s'.tables = s.tables ∧ s'.dropped = s.dropped ∧ s'.replaced = s.replaced → (s.table? c.name).isSome = true → P (cs, s')) :
     Yields P (s.createOf c) := by
-  obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
+  obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x3, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
   dsimp only [RawTable.mode, RawTable.name] at hP hK
   unfold Scope.createOf
   dsimp only
@@ -169,7 +155,7 @@ theorem createOf_yields {P : List Command × Scope → Prop} {s : Scope} {c : Ra
   have key : ∀ (cs : List Command) (y : ScopeTable × Scope) (u : Unit), y.1.name = pathName path →
       (y.2.tables = s.tables ∧ y.2.dropped = s.dropped ∧ y.2.replaced = s.replaced) →
       withReasons (splitReasons options (laid y.1).1) (s1.replaces (decide (mode' = .replace) && clone.isNone) (pathName path) (split y.1)) = .ok u →
-      FromSource s (((x0, path, scope, mode), options, written, x1, like, x2), (clone, copy), part, clus, query) y.1 →
+      FromSource s (((x0, path, scope, mode), options, written, x3, x1, like, x2), (clone, copy), part, clus, query) y.1 →
       P (cs, if mode' = .keep && (y.2.table? (pathName path)).isSome then y.2 else
         ((y.2.needing (demandsFilter options) (agesPartitions options) (laid y.1).1).replacing (decide (mode' = .replace) && clone.isNone) temp (pathName path) (split y.1)).withTable (y.1.optioned options (laid y.1))) := by
     intro cs y u hn h2 ha hf
@@ -209,7 +195,7 @@ theorem createOf_yields {P : List Command × Scope → Prop} {s : Scope} {c : Ra
       · exact ⟨Scope.inherited_named (refused_else (refused_else hy)), Scope.inherited_scope (refused_else (refused_else hy))⟩
       · cases hy; exact ⟨rfl, rfl, rfl, rfl⟩
     have h2 : y.2.tables = s.tables ∧ y.2.dropped = s.dropped ∧ y.2.replaced = s.replaced := ⟨hn.2.1.trans h1.1, hn.2.2.1.trans h1.2.1, hn.2.2.2.trans h1.2.2⟩
-    have hf : FromSource s (((x0, path, scope, mode), options, written, x1, like, x2), (clone, copy), part, clus, query) y.1 := by
+    have hf : FromSource s (((x0, path, scope, mode), options, written, x3, x1, like, x2), (clone, copy), part, clus, query) y.1 := by
       intro source hs
       simp only [RawTable.source?, hcl] at hs
       cases (likeName_written hsrc).symm.trans hs
@@ -398,7 +384,7 @@ theorem altered_taken {s : Scope} {place : Option String} {name : String} {quiet
     (h : s.alterOf place name quiet actions = .ok r) {t : ScopeTable} (ht : s.table? name = some t) {source : String} (hs : t.laid.2 = some source)
     {a : RawAction} (ha : a ∈ actions) {n : String × Bool} (hn : t.touches a = some n) : ∃ x ∈ r.2.assumed, x.1 = source ∧ .free n.1 n.2 ∈ x.2.2 := by
   have hm : n ∈ actions.filterMap t.touches := List.mem_filterMap.2 ⟨a, ha, hn⟩
-  have hb : t.borrowed actions = [(source, true, (actions.filterMap t.touches).map fun x => .free x.1 x.2)] := by
+  have hb : t.borrowed actions = [(source, (true, none), (actions.filterMap t.touches).map fun x => .free x.1 x.2)] := by
     unfold ScopeTable.borrowed
     rw [hs]
     cases e : actions.filterMap t.touches with
@@ -416,6 +402,47 @@ theorem altered_taken {s : Scope} {place : Option String} {name : String} {quiet
     · obtain ⟨_, h, -⟩ := bind_ok.1 h; cases h
     cases h; rfl
   exact ⟨_, key ▸ List.mem_append_right _ (hb ▸ List.mem_singleton_self _), rfl, List.mem_map_of_mem hm⟩
+
+/-- 題名: ALTER の文が受け入れられるのは、BigQuery が 1 つの文に並べることを許す操作だけが並んでいるときに限る
+
+変数:
+* `s`、`place`、`joined` — 文の前に見えるもの、文の場所、ソースに結合する変数のテーブル
+* `view` — ALTER VIEW であること
+* `path`、`quiet` — テーブルかビューの名前と、IF EXISTS と書かれていること
+* `actions` — 操作の並び。例: `ADD COLUMN c INT64, ALTER COLUMN b DROP DEFAULT`
+* `r` — 文を読んだ結果 -/
+theorem altered_combined {s : Scope} {place : Option String} {joined : List (Col × String)} {view : Bool} {path : List String} {actions : List RawAction} {quiet : Option Bool}
+    {r : List Command × Scope} (h : (RawStmt.alter view (path, actions, quiet)).commands s place joined = .ok r) : combined actions = true := by
+  unfold RawStmt.commands at h
+  dsimp only at h
+  split at h
+  · unfold Scope.setOptions at h
+    dsimp only at h
+    split at h
+    · cases h
+    · unfold withReasons at h
+      split at h
+      · rename_i he
+        by_cases hc : combined actions = true
+        · exact hc
+        · simp [hc] at he
+      · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  obtain ⟨y, h, -⟩ := map_ok.1 h
+  unfold Scope.alterOf at h
+  split at h
+  · split at h
+    · rename_i hq
+      simp only [Bool.and_eq_true] at hq
+      exact hq.1.2
+    · cases h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  split at h
+  · obtain ⟨_, h, -⟩ := bind_ok.1 h; cases h
+  · rename_i hm; simpa using hm
 
 /-! ## The statement as it was read -/
 
@@ -441,8 +468,9 @@ theorem item_commands {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m
   obtain ⟨⟨st', joined'⟩, e1, h1⟩ := bind_ok.1 h1
   cases e1
   obtain ⟨y, e2, h1⟩ := bind_ok.1 h1
-  refine ⟨y, e2, fun n t ht => ?_⟩
-  have e : x.2 = y.2 := by cases h1; rfl
+  obtain ⟨cs, e2, -⟩ := told_commands e2
+  refine ⟨(cs, y.2), e2, fun n t ht => ?_⟩
+  have e : x.2 = y.2 := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
   rw [he n, e]
   exact y.2.unzoned_table n ht
 
@@ -471,7 +499,9 @@ theorem item_split {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : 
     · rename_i ho
       have := List.all_eq_true.1 ho a ha
       cases a <;> first | rfl | (cases this)
-    · obtain ⟨y, hy, -⟩ := map_ok.1 hx
-      exact altered_split hy h1 ha
+    · split at hx
+      · cases hx
+      · obtain ⟨y, hy, -⟩ := map_ok.1 hx
+        exact altered_split hy h1 ha
 
 end Flowtract.GoogleSql.Tree

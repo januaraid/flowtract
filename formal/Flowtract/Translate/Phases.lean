@@ -1,5 +1,6 @@
 import Flowtract.Translate.Delivered
 import Flowtract.Translate.Declare
+import Flowtract.Translate.Places
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
 
@@ -287,9 +288,9 @@ def rejectedFeature (text : String) : String :=
   else if refusedColumns text then
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
   else if text.startsWith "Table not found: " then
-    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: then declare the table as a dependency of this node too, and write an external contract for the function, because Flowtract reads no body that reads a table)"
+    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: then declare the table as a dependency of this node too, and write an external contract for the function, because Flowtract reads no body that reads a table; at a CALL or an EXECUTE IMMEDIATE that contracts describe, also a table whose rows a contract says it changes, `gives := .table`, and that is not there: write `.newTable` if the processing makes it (a temporary table cannot be declared so), and `.nothing` if the pipeline does not read it)"
   else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept" ++ (if (text.splitOn "Templated_SQL_Function:").length > 1 then
-      "; in the message, Templated_SQL_Function:f is the function f of the script, and a line behind the end of the statement is in the body of a function, which Flowtract puts there" else "") ++ ")"
+      "; in the message, Templated_SQL_Function:f is the function f of the script" else "") ++ ")"
 
 /-- 意味: 解析器の答えの木が、読み取りの上限（`Proto.maxDepth`）より深いことの見出しと、その説明。SQL は正しくてよく、道具の失敗でもない。
 Flowtract が読む深さの限界である。
@@ -326,8 +327,8 @@ def failureText (text : String) : String :=
 
 /-- 意味: 要求への答えを、入口の答えの型のメッセージにする。まだ答えが無ければ「なし」。解析器が
 文を拒否したら対応範囲外（解析器の文をそのまま添える）、`%t` で書けない型の値の FORMAT による失敗と、関数の本体を展開できない失敗も対応範囲外、解析器がもともと知っている関数を契約が宣言していれば入力の不備、インターフェースの外の要求・モジュールの
-失敗・トラップ・読めない答えは道具の失敗。ただし、深すぎて読めない答えは対応範囲外。 -/
-def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r : Request) :
+失敗・トラップ・読めない答えは道具の失敗。ただし、深すぎて読めない答えは対応範囲外。`say` は、解析器の文を、添える前に書き直すもの（`Flowtract.Translate.queryPlaces`）。 -/
+def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r : Request) (say : String → String := id) :
     M (Option (Msg × ByteArray)) :=
   match responses.find? (·.id == r.id) with
   | none => .ok none
@@ -342,15 +343,15 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
         if e.kind = .tooDeep then stopUnsupported node nestingFeature nestingText
         else stopFailed ("request " ++ r.id ++ ": the answer of the analyzer cannot be decoded (" ++
           " / ".intercalate e.path ++ "): " ++ e.detail)
-    | .answer 1 payload => stopUnsupported node (rejectedFeature (payloadText payload)) (payloadText payload)
+    | .answer 1 payload => stopUnsupported node (rejectedFeature (payloadText payload)) (say (payloadText payload))
     | .answer 2 payload =>
       if (payloadText payload).endsWith " exists already" then
         stopInput ("a contract declares a function that the analyzer knows itself, so that the declaration can never be used: " ++ payloadText payload)
       else stopFailed ("request " ++ r.id ++ ": the analyzer module does not serve this request: " ++
         payloadText payload)
     | .answer 3 payload =>
-      if unprintable (payloadText payload) || unexpandedCall (payloadText payload) then stopUnsupported node (failureFeature (payloadText payload)) (failureText (payloadText payload))
-      else stopFailed ("node " ++ node ++ ": the analyzer module failed on a statement of this node, which says nothing about the SQL (request " ++ r.id ++ "): " ++ payloadText payload)
+      if unprintable (payloadText payload) || unexpandedCall (payloadText payload) then stopUnsupported node (failureFeature (payloadText payload)) (say (failureText (payloadText payload)))
+      else stopFailed ("node " ++ node ++ ": the analyzer module failed on a statement of this node, which says nothing about the SQL (request " ++ r.id ++ "): " ++ say (payloadText payload))
     | .answer s _ =>
       stopFailed ("request " ++ r.id ++ ": unknown status " ++ toString s)
 
@@ -378,7 +379,10 @@ def closureDiagnosis (g : Dependency.Graph) (C : List String) : String :=
           | some x =>
             if x == n then some ("the query of node " ++ n ++ " reads its own table")
             else if node.declaredDeps.contains x then none
-            else some ("the SQL of node " ++ n ++ " reads " ++ x ++ ", which is not among its declared dependencies")
+            else some ("the SQL of node " ++ n ++ " reads " ++ x ++
+              if (g.find? x).any (·.kind == .other "assertion") then
+                ", the view of an assertion that is disabled or not among the declared dependencies of the node"
+              else ", which is not among its declared dependencies")
   match C.findSome? perNode with
   | some m => m
   | none => "a declared dependency of the closure is the node itself, or neither a declared source nor an earlier node"
@@ -684,13 +688,13 @@ def closureNodes (content : Content) (closure : List String) : M (List RawNode) 
 
 /-- 意味: ノードの実行が、クエリの結果を自分のテーブルに書くことだけからなるかどうか。更新でもなく、前後に実行する
 SQL も、強制される列の契約も無い。契約があると、列の順序、型への変換、長さや NULL の制限は、クエリではなく、送る文が決める。そうでない
-ノードは、送るジョブを文ごとに読む（`Translate.Scripts`）。 -/
-def queryOnly (n : RawNode) : Bool := n.incremental.isNone && n.runs.onlyMain && n.contract.isEmpty
+ノードと、ほかの要素がキーを宣言するテーブルのノード（`RawNode.late`）は、送るジョブを文ごとに読む（`Translate.Scripts`）。 -/
+def queryOnly (n : RawNode) : Bool := n.incremental.isNone && n.runs.onlyMain && n.contract.isEmpty && n.late.isEmpty
 
 /-- 意味: コンパイル済みのクエリだけから変換するノードには、強制される列の契約が無い。 -/
 theorem queryOnly_contract {n : RawNode} (h : queryOnly n = true) : n.contract = [] := by
   simp only [queryOnly, Bool.and_eq_true, List.isEmpty_iff] at h
-  exact h.2
+  exact h.1.2
 
 /-- 意味: ノードの宣言に、更新も、NULL を許さない列も無いこと。論理ビューとマテリアライズドビューには行を書き込まないので、どちらの宣言も扱わない。 -/
 def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)
@@ -711,132 +715,9 @@ def checkKinds (nodes : List RawNode) : M Unit :=
 /-! ### Metadata as an input
 
 The rows of an external input may be other ones for every statement, and the readings then have names of their own (`Translate.Readings`). The metadata of
-BigQuery (`Schema.metadataName`) changes with every table the run makes, and nothing is assumed of its rows. It is accepted only where exactly one statement of
-the run reads it; more readers are still refused. -/
-
-/-- The nodes whose statements read one of the names `held`, a logical view being read by its readers.
-
-意味: 依存の順に並べたノード `ns` のうち、その文が `held` のどれかを読みうるもの。論理ビューは、読む文の中で評価されるので、それ自身ではなく、ビューを読むノードを
-挙げる。対象の論理ビューは、それ自身を挙げる。マテリアライズドビューは、作成と更新のときにも計算されるので、それ自身も、それを読むノードも挙げる。読みうるかどうかは、宣言された依存で決める（SQL が挙げるテーブルは、すべてそこにある）。 -/
-def readersOf (target : String) : (held : List String) → (ns : List RawNode) → List RawNode
-  | _, [] => []
-  | held, n :: ns =>
-    if n.declaredDeps.any held.contains then
-      if n.kind = .view then (if n.name = target then [n] else []) ++ readersOf target (n.name :: held) ns
-      else if n.kind = .materializedView then n :: readersOf target (n.name :: held) ns
-      else n :: readersOf target held ns
-    else readersOf target held ns
-
-/-- Without one of these words a statement reads no table but the one it changes: a table to read stands after FROM (a join after it, a table
-argument inside it), or after USING in a MERGE, or is copied by CLONE, COPY or LIKE; a graph query names its graph after GRAPH; and EXECUTE
-IMMEDIATE and CALL run a text or a procedure that is not seen here. Keywords have no other spelling. The word TABLE is looked at by its place
-(`readsNoTable`). A routine that is called can read a table too; it needs a contract, and the contract alone says what is known of it. That
-GoogleSQL has no other way to read a table is trusted (`metadataStatement`).
-
-意味: SQL が、変える相手のほかにテーブルを読むなら、必ず含む語（`TABLE` のほか）。`EXECUTE` と `CALL` は、ここからは見えない SQL を実行するので、
-これに入れる。 -/
-def tableWords : List String := ["from", "using", "clone", "copy", "like", "graph", "execute", "call"]
-
-/-- 意味: 語 `TABLE` の直前にあれば、その `TABLE` が、読むテーブルではなく、文が作るか変えるものを指すと分かる語。 -/
-def beforeTable : List String := ["on", "alter", "create"]
-
-/-- A number may stand directly before a keyword (`select 1from t`), so a word that begins with a digit is looked at from its end.
-
-意味: 語 `v` が、語 `w` であるか、数の直後に書いた `w` でありうること。 -/
-def isWord (v : List Char) (w : String) : Bool := v == w.toList || v.head?.any Char.isDigit && w.toList.isSuffixOf v
-
-/-- The words of comments and of quoted texts are counted as words. For the word TABLE this would not be on the safe side (`/* on */ table t`,
-`concat('on', (table t))`), so nothing but white space may stand between it and the word before it, and the SQL may then have no comment.
-
-意味: SQL の文字列に、テーブルを読む文が無いと、語だけから分かること。`tableWords` の語が無い。語 `TABLE` があるなら、注釈の印（`--`、`#`、`/*`）が無く、どの
-`TABLE` の前にも、空白だけをはさんで `beforeTable` の語がある。注釈や文字列の中の語も数える。読まない SQL を「分からない」とすることはある。
-
-例: `GRANT`、説明の `ALTER`、問い合わせの無い一時関数は当たる。`REVOKE … FROM …` は、語 `FROM` があるので当たらない。 -/
-def readsNoTable (sql : String) : Bool :=
-  let ws := words sql
-  let spaced := ((fold sql).toList.splitOnP Char.isWhitespace).filter (· ≠ [])
-  let tables := (ws.filter (isWord · "table")).length
-  let placed := ((spaced.zip spaced.tail).filter fun x => x.2 == "table".toList && beforeTable.any (x.1 == ·.toList)).length
-  (ws.all fun v => !tableWords.any (isWord v)) &&
-    (tables == 0 || tables == placed && ["--", "#", "/*"].all fun m => (sql.splitOn m).length == 1)
-
-#guard readsNoTable "grant `roles/bigquery.dataViewer` on table `p`.d.t to \"user:a@example.com\"" && readsNoTable "create temp function f(x int64) as (x + 1);"
-#guard !readsNoTable "assert exists (select 1 From/**/`p.d.t`)" && !readsNoTable "assert (select 1from t)" && !readsNoTable "execute immediate 'sel' || 'ect 1'"
-#guard !readsNoTable "set x = exists (table t)" && !readsNoTable "set x = exists (/* on */ table t)" && !readsNoTable "assert f('on', (table t))"
-#guard !readsNoTable "set x = exists (-- based on\n table t)" && !readsNoTable "graph g match (n) return n"
-
-/-- 意味: ノードが、ほかのテーブルを読む文を、1 回の実行で 1 つだけ送ること。論理ビューか、更新でないテーブルであって、次のどちらかであるもの。クエリの結果を書くことの
-ほかに何もしない（プログラムが作るテーブルは含まない。何度読むかが分からない）。または、本体の文が 1 つで、クエリに `;` が無く（あれば、2 つ以上の文に分かれうる）、前後に送る SQL にテーブルを読む文が無い。 -/
-def readsOnce (n : RawNode) : Bool :=
-  decide (n.kind = .view) ||
-    decide (n.kind = .table) && n.external.isNone && (queryOnly n ||
-      n.incremental.isNone && n.runs.sqls.all (readsNoTable ·.2) && !(n.compiledSql.getD "").toList.contains ';' &&
-        decide ((n.runs.create.flatten.filter (· == .main)).length ≤ 1))
-
-/-- 意味: 入力テーブル `t` を読む文が、対象 `target` を作るノード `nodes` の 1 回の実行に、多くとも 1 つであること。 -/
-def oneReading (target : String) (nodes : List RawNode) (t : Schema.Table) : Bool :=
-  decide ((readersOf target [t.table] nodes).length ≤ 1) && (readersOf target [t.table] nodes).all readsOnce
-
-/-- 意味: BigQuery がテーブルやジョブについて答える情報（`Schema.metadataName`）を、2 つ以上の文が読むなら断る。その行は、パイプラインの実行によって変わる。
-2 つ以上の文が読む場合は、まだ扱っていない。 -/
-def checkMetadata (target : String) (sources : List Schema.Table) (nodes : List RawNode) : M Unit :=
-  match sources.find? fun t => Schema.metadataName t.table && !oneReading target nodes t with
-  | some t =>
-    stopUnsupported (((readersOf target [t.table] nodes).head?.map (·.name)).getD target) "metadata read by more than one statement"
-      ("the rows of " ++ t.table ++ " change while the pipeline writes its tables. It is supported where one statement of the run reads it: one table that is replaced as a whole, or the target if it is a logical view. SQL sent before or after the query of that table must read no table (it contains none of the words FROM, USING, CLONE, COPY, LIKE, GRAPH, EXECUTE, CALL, and TABLE only directly after ON, ALTER or CREATE and then no comment), and with such SQL the query itself must contain no semicolon. The nodes that read it here: " ++
-        ", ".intercalate ((readersOf target [t.table] nodes).map (·.name)) ++ ". Store what is needed of it once in a table, and read that table")
-  | none => .ok ()
-
-theorem checkMetadata_ok {target : String} {sources : List Schema.Table} {nodes : List RawNode} (h : checkMetadata target sources nodes = .ok ()) :
-    ∀ t ∈ sources, Schema.metadataName t.table = true → oneReading target nodes t = true := by
-  intro t ht hv
-  unfold checkMetadata at h
-  split at h
-  · cases h
-  · rename_i hx
-    have := List.find?_eq_none.1 hx t ht
-    simpa [hv] using this
-
-/-- A node that is no view and depends on one of the names is listed. -/
-theorem readersOf_mem {target : String} {n : RawNode} (hk : n.kind ≠ .view) : ∀ {ns : List RawNode} {held : List String},
-    n ∈ ns → n.declaredDeps.any held.contains = true → n ∈ readersOf target held ns
-  | [], _, hn, _ => by cases hn
-  | m :: ns, held, hn, hd => by
-    rcases List.mem_cons.1 hn with rfl | hn
-    · rw [readersOf, ite_eq_left hd, ite_eq_right hk]
-      split <;> exact List.mem_cons_self
-    · have grow : n.declaredDeps.any (m.name :: held).contains = true := by
-        obtain ⟨d, h1, h2⟩ := List.any_eq_true.1 hd
-        refine List.any_eq_true.2 ⟨d, h1, ?_⟩
-        rw [List.contains_cons, h2, Bool.or_true]
-      rw [readersOf]
-      split
-      · split
-        · exact List.mem_append_right _ (readersOf_mem hk hn grow)
-        · split
-          · exact List.mem_cons_of_mem _ (readersOf_mem hk hn grow)
-          · exact List.mem_cons_of_mem _ (readersOf_mem hk hn hd)
-      · exact readersOf_mem hk hn hd
-
-/-- Of the tables that depend on the input directly there is at most one, and it sends one statement that reads. That a reader through a logical
-view is counted as well is the definition of `readersOf`.
-
-意味: 入力テーブル `t` に直接に依存するテーブルのノードは、多くとも 1 つで、そのノードは、読む文を 1 つだけ送る。 -/
-theorem oneReading_unique {target : String} {nodes : List RawNode} {t : Schema.Table} (h : oneReading target nodes t = true)
-    {n m : RawNode} (hn : n ∈ nodes) (hm : m ∈ nodes) (kn : n.kind ≠ .view) (km : m.kind ≠ .view)
-    (dn : t.table ∈ n.declaredDeps) (dm : t.table ∈ m.declaredDeps) : n = m ∧ readsOnce n = true := by
-  simp only [oneReading, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨hl, ha⟩ := h
-  have hit {x : RawNode} (d : t.table ∈ x.declaredDeps) : x.declaredDeps.any [t.table].contains = true :=
-    List.any_eq_true.2 ⟨_, d, by simp⟩
-  have h1 := readersOf_mem (target := target) kn hn (hit dn)
-  have h2 := readersOf_mem (target := target) km hm (hit dm)
-  refine ⟨?_, List.all_eq_true.1 ha n h1⟩
-  generalize readersOf target [t.table] nodes = rs at hl h1 h2
-  match rs, hl, h1, h2 with
-  | [], _, h1, _ => cases h1
-  | [x], _, h1, h2 => rw [List.mem_singleton.1 h1, List.mem_singleton.1 h2]
-  | _ :: _ :: _, hl, _, _ => exact absurd hl (by simp only [List.length_cons]; omega)
+BigQuery (`Schema.metadataName`) changes with every table the run makes, so this is what it needs, and nothing is assumed of its rows. Processing that is known by
+a contract only, a program that makes a table (`externalTexts`) or a statement of a script (`Tree.effectNote`), may read it as well: how often and when it reads is not known, and that
+the contract holds for contents that all it reads had together at one moment of that time is confirmed outside, for metadata as for every table that can change meanwhile. -/
 
 /-- 意味: 型の引数から、書かなくても同じである位取り 0 を除く。例: 10、0 は、10 だけにする。 -/
 def withoutZeroScale : List Nat → List Nat
@@ -930,12 +811,27 @@ def namesRequests (ds : Descriptors) (sqls : List (RawNode × String)) : M (List
     encodeRequest ds (namesId x.1.name) .extractTableNames
       (GoogleSql.Analyzer.extractRequest GoogleSql.Analyzer.settings (namesText x))
 
+/-- 意味: ノードの SQL が読む名前 `names` のうち、実行の順序のためだけの依存（`RawNode.ordering`。Dataform のアサーション）であるもの。無ければ「なし」。 -/
+def assertionRead? (n : RawNode) (names : List String) : Option String := names.find? n.ordering.contains
+
+/-- 意味: アサーションのビューを読むクエリを断る理由。 -/
+def assertionReadText (view : String) : String :=
+  "the SQL reads " ++ view ++ ", the view of a Dataform assertion. The dependency on an assertion is used for the order of the run only: " ++
+    "an assertion is a node without a formal meaning, so nothing is known about the rows of its view"
+
+/-- 意味: ノードの SQL が、アサーションのビューを読まないことの検査。`names` は、読むテーブルの名前。 -/
+def readsNoAssertion (n : RawNode) (names : Option (List String)) : M Unit :=
+  match (names.getD []) |> assertionRead? n with
+  | some r => stopUnsupported n.name "a query that reads the view of an assertion" (assertionReadText r)
+  | none => pure ()
+
 /-- Round A: the answers to the requests for table names; the requests still unanswered
-are asked for. -/
+are asked for. A query that reads the view of an assertion is refused here: the check against the
+declared dependencies would call the view undeclared. -/
 def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode × String))
     (asked : List Request) : M (List Mentioned) := do
   let namesAnswers ← ((sqls.zip asked).mapM fun ((n, sql), r) => do
-    match ← answerOf ds responses n.name r with
+    match ← answerOf ds responses n.name r (alonePlaces n sql) with
     | none => pure (n, sql, r, none)
     | some (m, payload) =>
       match GoogleSql.Analyzer.tableNames? m with
@@ -943,6 +839,7 @@ def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode 
       | none => stopFailed ("request " ++ r.id ++ ": the answer is not a list of table names"))
   let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
   if !missing.isEmpty then stopNeed responses missing
+  let _ ← namesAnswers.mapM fun (n, _, _, a) => readsNoAssertion n (a.map (·.1))
   pure (namesAnswers.filterMap fun (n, sql, r, a) =>
     a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)
 
@@ -983,9 +880,20 @@ theorem mapM_ok_mem {α β ε : Type} (f : α → Except ε β) :
         · obtain ⟨a', ha', hfa⟩ := mapM_ok_mem f l bs hl b hb'
           exact ⟨a', List.mem_cons_of_mem _ ha', hfa⟩
 
+/-- How the message of the analyzer is told changes no answer that can be read. -/
+theorem answerOf_say {ds : Descriptors} {responses : List Response} {node : String} {r : Request} {say : String → String} {x : Option (Msg × ByteArray)} :
+    answerOf ds responses node r say = .ok x ↔ answerOf ds responses node r = .ok x := by
+  have ne : ∀ {n f a b : String}, ((stopUnsupported n f a : M (Option (Msg × ByteArray))) = .ok x) ↔ stopUnsupported n f b = .ok x := by simp [stopUnsupported]
+  have nf : ∀ {a b : String}, ((stopFailed a : M (Option (Msg × ByteArray))) = .ok x) ↔ stopFailed b = .ok x := by simp [stopFailed]
+  unfold answerOf
+  split
+  · exact .rfl
+  · split
+    all_goals first | exact .rfl | exact ne | (split <;> first | exact .rfl | exact ne | exact nf)
+
 theorem answerOf_some {ds : Descriptors} {responses : List Response} {node : String}
-    {r : Request} {m : Msg} {payload : ByteArray}
-    (h : answerOf ds responses node r = .ok (some (m, payload))) :
+    {r : Request} {m : Msg} {payload : ByteArray} {say : String → String}
+    (h : answerOf ds responses node r say = .ok (some (m, payload))) :
     ∃ resp, responses.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
       Proto.decode ds r.entry.responseType payload = .ok m := by
   unfold answerOf at h
@@ -1067,6 +975,13 @@ theorem checkKinds_functions {nodes : List RawNode} (h : checkKinds nodes = .ok 
     · rename_i hf
       exact Adapter.functionClash_none hf
 
+theorem mentioned_all : ∀ {answers : List (RawNode × String × Request × Option (List String × ByteArray))}, (∀ y ∈ answers, y.2.2.2.isSome) →
+    (answers.filterMap fun (n, sql, r, a) => a.map fun (names, payload) => (⟨n, sql, r, names, payload⟩ : Mentioned)).map (fun m => (m.node, m.sql)) =
+      answers.map fun y => (y.1, y.2.1)
+  | [], _ => rfl
+  | (_, _, _, none) :: _, h => nomatch h _ List.mem_cons_self
+  | (_, _, _, some _) :: _, h => congrArg _ (mentioned_all fun z hz => h z (List.mem_cons_of_mem _ hz))
+
 theorem roundA_ok {ds : Descriptors} {responses : List Response}
     {sqls : List (RawNode × String)} {asked : List Request} {mentioned : List Mentioned}
     (hlen : asked.length = sqls.length) (h : roundA ds responses sqls asked = .ok mentioned) :
@@ -1088,7 +1003,8 @@ theorem roundA_ok {ds : Descriptors} {responses : List Response}
   split at h
   · obtain ⟨_, h, -⟩ := bind_ok h; exact absurd h stopNeed_ne
   · rename_i hm
-    cases h
+    obtain ⟨_, -, h2⟩ := bind_ok h
+    cases h2
     have hall : ∀ y ∈ answers, y.2.2.2.isSome := by
       intro y hy
       cases hs : y.2.2.2 with
@@ -1099,16 +1015,6 @@ theorem roundA_ok {ds : Descriptors} {responses : List Response}
         have := List.filterMap_eq_nil_iff.1 hm y hy
         simp [hs] at this
     rw [← hk]
-    clear hk hm ha h
-    induction answers with
-    | nil => rfl
-    | cons y ys ih =>
-      obtain ⟨n, sql, r, a⟩ := y
-      have hy := hall _ List.mem_cons_self
-      cases a with
-      | none => cases hy
-      | some a =>
-        simp only [List.filterMap_cons, Option.map_some, List.map_cons]
-        exact congrArg _ (ih fun z hz => hall z (List.mem_cons_of_mem _ hz))
+    exact mentioned_all hall
 
 end Flowtract.Translate

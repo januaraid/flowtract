@@ -100,7 +100,7 @@ reading_noun treeEnvWord : "解析木の読み取りの設定"
 reading_phrase treeEnvSpelling (e : Tree.Env) : "{e}にある、契約の相手の名前の書き方" := e.spelling
 reading_phrase treeEnvOutside (e : Tree.Env) (n : String) (g : Tree.Sig) : "{e}のもとで、名前{n}、シグネチャ{g}の関数の呼び出しに契約が答えるかどうか" := e.outside n g
 reading_phrase treeEnvContracted (e : Tree.Env) (n : String) : "{e}のもとで、名前{n}が指しうる関数に、契約が宣言されているかどうか" := e.contracted n
-reading_phrase treeEnvClaims (e : Tree.Env) (m : Proto.Msg) : "{e}のもとで、解析器の答え{m}の中の呼び出しについて、契約に無い列のために外部で確認する前提の文" := e.claims m
+reading_phrase treeEnvClaims (e : Tree.Env) (m : Proto.Msg) : "{e}のもとで、解析器の答え{m}の中の呼び出しについて、契約に無い列と、計算のたびに変わりうる値のために外部で確認する前提の文" := e.claims m
 reading_phrase treeEnvCodes (e : Tree.Env) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
     "{e}のもとで、ノード{n}が作る、本体が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := e.codes n f c ps r
 reading_phrase treeCodeCall (d : Tree.Decls) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
@@ -115,6 +115,9 @@ reading_phrase treeLiterals (m : Proto.Msg) : "{m}の中の定数の一覧（ど
 reading_phrase treePermitted (sql : String) (l : Proto.Msg) : "{l}は、SQL：{sql}の中で、受け付ける形に書かれた定数である"
   note "SQL の中のその場所の文字が、受け付ける書き方の一覧にある。場所を持たない定数は、日付や時刻を含まないものに限る。型が書かれた定数なら、SQL の全体が受け付ける書き方であることも求める。"
   := Tree.PermittedConstant sql l
+reading_phrase treeValueAgrees (sql : String) (l : Proto.Msg) : "SQL：{sql}の中の{l}の値は、モデルが同じ書き方から計算した値と違わないと分かっている"
+  note "1 つの文字列か数と、それを包む型の変換だけから成り、モデルの変換で結果が決まる定数では、値は、その結果（失敗する変換では NULL）である。ほかの定数では、中のどの文字列と数も、解析器と BigQuery が同じに読むと分かっている形をしている。場所の無い、型が書かれた定数では、SQL の全体について、そのことを求める。"
+  := Tree.ValueAgrees sql l
 reading_phrase treeStructLiterals (m : Proto.Msg) : "{m}の中の、STRUCT(…) を作る式の中にある定数の一覧（どの深さにあるものも含む）" := Tree.structLiterals m
 reading_phrase treeStructConstant (sql : String) (l : Proto.Msg) :
     "{l}に型が書かれていて、SQL：{sql}に STRUCT の型も書かれているなら、SQL の全体が、受け付ける定数の書き方をしている"
@@ -219,6 +222,7 @@ reading_phrase stepFixed (sha : ByteArray → String) (i : Translate.StepInput) 
 reading_phrase answersOf (ds : Proto.Descriptors) (rs : List Translate.Response) (cs : List Translate.ContractDecl) (env : Tree.Env)
     (tables : List Schema.Table) (node sql : String) (s : Tree.Stmt) :
     "{s}は、ノード{node}の SQL：{sql}をテーブル：{tables}と契約：{cs}のもとで解析する要求への、{rs}にある答えを、{ds}と{env}で読んだものである"
+  note "答えの中のどのテーブルの名前も、その SQL に書かれたとおりである。読む前に、列のいくつかの型を、値の意味を持たない型に書き直していることがある。どの列かは述べない。"
   := Translate.Answers ds rs cs env tables node sql s
 
 
@@ -227,7 +231,7 @@ reading_phrase standInOf (c : Translate.ContractDecl) (deps : List String) (n : 
     "プログラムが作るテーブル{n}の代わりに解析する、契約{c}の相手を依存先{deps}の行の全体に対して呼ぶ問い合わせ" := Translate.standIn c deps n
 reading_phrase queryOfNode (cs : List Translate.ContractDecl) (n : Adapter.RawNode) : "契約：{cs}のもとで、{n}について解析する SQL"
   note "コンパイル済み SQL。プログラムが作るテーブルでは、契約から書いた問い合わせ。どちらも得られなければ、止まる理由。" := Translate.queryOf cs n
-reading_phrase nodeQueryOnly (n : Adapter.RawNode) : "{n}が、クエリの結果を書くことのほかに何もしない（更新も、前後の SQL も、強制される列の契約も無い）かどうか" := Translate.queryOnly n
+reading_phrase nodeQueryOnly (n : Adapter.RawNode) : "{n}が、クエリの結果を書くことのほかに何もしない（更新も、前後の SQL も、強制される列の契約も、ほかの要素が宣言するキーも無い）かどうか" := Translate.queryOnly n
 reading_phrase nodePlainView (n : Adapter.RawNode) : "{n}に、更新の宣言も、NULL を許さない列の宣言も無いかどうか" := Translate.plainView n
 reading_phrase nodeOnlyQuery (desk : String → Translate.Desk) (tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stmt) :
     "{n}を作るときに送る文の全体を、{desk}で読み（宣言したテーブル：{tables}、更新された依存先：{moved}）、直した並びに残るのが、{s}だけである"
@@ -277,6 +281,7 @@ reading_names Flowtract.GoogleSql.Core.Rel.answer_typed : "D" => "型の宣言",
 reading_names Flowtract.Translate.Delivered.Fit.wellTyped : "all" => "契約の定数"
 reading_names Flowtract.GoogleSql.Tree.read_constants : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
 reading_names Flowtract.GoogleSql.Tree.read_struct_constants : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
+reading_names Flowtract.GoogleSql.Tree.read_folded : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
 reading_names Flowtract.GoogleSql.Tree.read_written : "sql" => "解析したSQL", "m" => "解析器の答え"
 reading_names Flowtract.GoogleSql.Tree.read_names : "sql" => "解析したSQL", "m" => "解析器の答え", "c" => "呼び出し"
 reading_names Flowtract.Translate.externs_not_builtin : "cs" => "契約の一覧", "e" => "契約の付いた関数", "s" => "組み込み関数の名前"

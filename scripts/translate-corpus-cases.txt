@@ -130,66 +130,66 @@ corpus 224 0   # 224_fx_dataform_stg_customers_create: compiled SQL of the Dataf
 corpus 225 0   # 225_fx_dataform_stg_orders_create: staging.stg_orders of the Dataform fixture (query), with DATE of a TIMESTAMP
 
 # The name of an output column is changed: the answer for the same SELECT with another alias.
-mutation bytes-first-bit:1:1@0.38@0.2@0.2@0
-mutation bytes-first-bit:1:1@0.38@0.2@1.2@0
-mutation bytes-lengthened:1:1@0.38@0.2@0.2@0
-mutation bytes-lengthened:1:1@0.38@0.2@1.2@0
-mutation bytes-lengthened:1:1@0.38@0.2@2.2@0
-mutation one-bit:1:byte12
-mutation one-bit:1:byte72
-mutation one-bit:1:byte144
+mutation bytes-first-bit:1:1@0.39@0.106@0.332@0.40@0.1@0.2@1.2@0
+mutation bytes-first-bit:1:1@0.39@0.106@0.332@0.40@0.1@0.2@2.2@0
+mutation bytes-lengthened:1:1@0.39@0.106@0.332@0.40@0.1@0.2@1.2@0
+mutation bytes-lengthened:1:1@0.39@0.106@0.332@0.40@0.1@0.2@2.2@0
+mutation bytes-lengthened:1:1@0.39@0.106@0.332@0.40@0.1@0.2@3.2@0
+mutation one-bit:1:byte328
+mutation one-bit:1:byte332
+mutation one-bit:1:byte388
+mutation one-bit:1:byte392
+mutation one-bit:1:byte396
 # An output column is removed, or two are exchanged: the answer for a SELECT with that select list.
-mutation field-deleted:1:1@0.38@0.2@0
-mutation field-deleted:1:1@0.38@0.2@1
-mutation field-deleted:1:1@0.38@0.2@2
-mutation repeated-elements-swapped:1:1@0.38@0.2@0
-mutation repeated-elements-swapped:1:1@0.38@0.2@1
+mutation field-deleted:1:1@0.39@0.106@0.332@0.40@0.1@0.2@1
+mutation field-deleted:1:1@0.39@0.106@0.332@0.40@0.1@0.2@2
+mutation field-deleted:1:1@0.39@0.106@0.332@0.40@0.1@0.2@3
+mutation repeated-elements-swapped:1:1@0.39@0.106@0.332@0.40@0.1@0.2@1
+mutation repeated-elements-swapped:1:1@0.39@0.106@0.332@0.40@0.1@0.2@2
 # The two arguments of AND, or of <, are exchanged: the answer for that other filter.
-mutation repeated-elements-swapped:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@3
-mutation repeated-elements-swapped:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.4@3
-# The literal 0 of the filter becomes another INT64 literal (1, 2^62) or the NULL of INT64.
-mutation varint-low-bit:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.4@3.3@0.2@1.2@1.2@0
-mutation varint-large:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.4@3.3@0.2@1.2@1.2@0
-mutation message-emptied:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.4@3.3@0.2@1.2@1
+mutation repeated-elements-swapped:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@3
+mutation repeated-elements-swapped:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.4@3
+# Not listed, and refused since the value of a constant is compared with its text: the literal 0 of the filter becomes
+# another INT64 literal (1, 2^62) or the NULL of INT64.
 
 # Not listed, and refused since the reading compares every column reference with the defining occurrence:
-#   varint-low-bit:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.4@4.6@0.2@1.1@0
+#   varint-low-bit:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.4@4.6@0.2@1.1@0
 # The column id of the reference to amount_cents in the filter becomes the id of customer_id while the
 # column name in the same reference still says amount_cents: an answer that contradicts itself, which was once
 # delivered as a filter on customer_id and is now an inconsistent tree (5).
 # One letter of the name of an output column is changed.
-mutation one-bit:1:byte140
-mutation one-bit:1:byte148
-mutation one-bit:1:byte80
+mutation one-bit:1:byte456
+mutation one-bit:1:byte460
+mutation one-bit:1:byte464
 # NOT, or <, becomes its SAFE form: the plan says so.
-mutation varint-low-bit:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@3.7@0.8@0.1@0.5@4
-mutation varint-low-bit:1:1@0.38@0.4@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.5@5
+mutation varint-low-bit:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@3.7@0.8@0.1@0.5@4
+mutation varint-low-bit:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.3@2.7@0.8@0.1@0.4@4.7@0.8@0.1@0.5@5
 # The list of the columns an inner scan (the filter, the projection) passes on is changed: a column nobody
 # reads is dropped (also by a type without value semantics), a column is passed on twice, or two change
 # places. Columns are found by their id, so the output reads the same columns of the table.
-mutation field-deleted:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@3
-mutation field-deleted:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@4
-mutation field-deleted:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@5
-mutation field-doubled:1:1@0.38@0.4@4.35@0.1@0.2@1
-mutation field-doubled:1:1@0.38@0.4@4.35@0.1@0.2@2
-mutation field-doubled:1:1@0.38@0.4@4.35@0.1@0.2@3
-mutation field-doubled:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@0
-mutation field-doubled:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@1
-mutation field-doubled:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@2
-mutation field-doubled:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@3
-mutation field-doubled:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@4
-mutation field-doubled:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@5
-mutation repeated-elements-swapped:1:1@0.38@0.4@4.35@0.1@0.2@1
-mutation repeated-elements-swapped:1:1@0.38@0.4@4.35@0.1@0.2@2
-mutation repeated-elements-swapped:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@0
-mutation repeated-elements-swapped:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@1
-mutation repeated-elements-swapped:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@2
-mutation repeated-elements-swapped:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@3
-mutation repeated-elements-swapped:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@4
-mutation varint-low-bit:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@3.4@3.1@0
-mutation varint-low-bit:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@4.4@3.1@0
-mutation varint-low-bit:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@5.4@3.1@0
-mutation varint-plus-one:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@3.4@3.1@0
-mutation varint-zero:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@3.4@3.1@0
-mutation varint-zero:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@4.4@3.1@0
-mutation varint-zero:1:1@0.38@0.4@4.35@0.3@1.24@0.1@0.2@5.4@3.1@0
+mutation field-deleted:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@3
+mutation field-deleted:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@4
+mutation field-deleted:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@5
+mutation field-doubled:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.1@0.2@1
+mutation field-doubled:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.1@0.2@2
+mutation field-doubled:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.1@0.2@3
+mutation field-doubled:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@0
+mutation field-doubled:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@1
+mutation field-doubled:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@2
+mutation field-doubled:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@3
+mutation field-doubled:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@4
+mutation field-doubled:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@5
+mutation repeated-elements-swapped:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.1@0.2@1
+mutation repeated-elements-swapped:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.1@0.2@2
+mutation repeated-elements-swapped:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@0
+mutation repeated-elements-swapped:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@1
+mutation repeated-elements-swapped:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@2
+mutation repeated-elements-swapped:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@3
+mutation repeated-elements-swapped:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@4
+mutation varint-low-bit:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@3.4@3.1@0
+mutation varint-low-bit:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@4.4@3.1@0
+mutation varint-low-bit:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@5.4@3.1@0
+mutation varint-plus-one:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@3.4@3.1@0
+mutation varint-zero:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@3.4@3.1@0
+mutation varint-zero:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@4.4@3.1@0
+mutation varint-zero:1:1@0.39@0.106@0.332@0.40@0.1@0.3@4.35@0.3@1.24@0.1@0.2@5.4@3.1@0

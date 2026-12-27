@@ -11,25 +11,25 @@ precision; the second step changes nothing (`rounded_once`).
 
 namespace Flowtract.GoogleSql.Tree
 
-/-- 題名: 丸め方について外で確かめることが挙がるのは、桁数の指定があり、丸め方がどこにも書かれていない列があるとき、ちょうどそのときである
+/-- 題名: 丸め方について外で確かめることが挙がるのは、桁数の指定があり、丸め方がどこにも書かれていない列か、列の中の欄や要素があるとき、ちょうどそのときである
 
-列に書かれた丸め方が優先し、無ければテーブルに書かれた既定の丸め方に従う。どちらも無い列だけが、データセットの設定による。
+列に書かれた丸め方が優先し、無ければテーブルに書かれた既定の丸め方に従う。どちらも無い列だけが、データセットの設定による。配列や STRUCT の列の中の欄と要素も同じで、そのうち丸め方の書かれていない所は `unsaid` にある。
 
 変数:
 * `name` — テーブルの名前。例: `mart.prices`
 * `cs` — 作る列の、名前と制限
 * `c` — そのうちの 1 つ。例: 桁数の指定が NUMERIC(10, 2) の `amount` -/
 theorem roundingNotes_iff (name : String) (cs : List (String × Limit)) :
-    roundingNotes name cs ≠ [] ↔ ∃ c ∈ cs, c.2.digits.isSome = true ∧ c.2.even = none := by
-  simp only [roundingNotes, ne_eq, ite_eq_left_iff, List.cons_ne_nil, imp_false, Decidable.not_not, List.isEmpty_iff, List.filter_eq_nil_iff, Bool.and_eq_true,
-    Option.isNone_iff_eq_none]
+    roundingNotes name cs ≠ [] ↔ ∃ c ∈ cs, (c.2.digits.isSome = true ∧ c.2.even = none) ∨ c.2.unsaid ≠ [] := by
+  simp only [roundingNotes, ne_eq, ite_eq_left_iff, List.cons_ne_nil, imp_false, Decidable.not_not, List.isEmpty_iff, List.flatMap_eq_nil_iff, Bool.and_eq_true,
+    Option.isNone_iff_eq_none, List.append_eq_nil_iff, List.map_eq_nil_iff, ite_eq_right_iff]
   constructor
   · intro h
-    exact Classical.byContradiction fun hn => h fun c hc hq => hn ⟨c, hc, hq⟩
+    exact Classical.byContradiction fun hn => h fun c hc => ⟨fun hq => hn ⟨c, hc, .inl hq⟩, Classical.byContradiction fun hu => hn ⟨c, hc, .inr hu⟩⟩
   · rintro ⟨c, hc, hq⟩ h
-    exact h c hc hq
+    exact hq.elim (h c hc).1 fun hu => hu (h c hc).2
 
-/-- 題名: ALTER TABLE が加える列に、桁数の指定があり、丸め方がどこにも書かれていなければ、外で確かめるという文が必ず記録に残る
+/-- 題名: ALTER TABLE が加える列に、桁数の指定があり、丸め方がどこにも書かれていない所があれば、外で確かめるという文が必ず記録に残る
 
 列を後の文が消しても、記録は残る。述べるのは、文の前に見えるテーブルについてで、そこから LIKE や COPY で作った別の名前のテーブルの列は、それを作る文が記録に残す（`rounded_once`）。
 
@@ -48,7 +48,7 @@ theorem roundingNotes_iff (name : String) (cs : List (String × Limit)) :
 theorem altered_rounds {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} {r : List Command × Scope}
     (h : s.alterOf place name quiet actions = .ok r) {t : ScopeTable} (ht : s.table? name = some t) :
     ∃ cs : List AlteredColumn, r.2.table? name = some { t with cols := cs.map fun c => (c.name, c.type), limits := cs.map (·.limit), defaults := cs.map (·.initial) } ∧
-      ∀ c ∈ cs, c.source = .fresh → c.limit.digits.isSome = true → c.limit.even = none → ∃ ns, ∃ n ∈ roundingNotes name ns, n ∈ r.2.notes := by
+      ∀ c ∈ cs, c.source = .fresh → (c.limit.digits.isSome = true ∧ c.limit.even = none) ∨ c.limit.unsaid ≠ [] → ∃ ns, ∃ n ∈ roundingNotes name ns, n ∈ r.2.notes := by
   unfold Scope.alterOf at h
   rw [ht] at h
   dsimp only at h
@@ -60,10 +60,10 @@ theorem altered_rounds {s : Scope} {place : Option String} {name : String} {quie
   · obtain ⟨_, h, -⟩ := bind_ok.1 h; cases h
   cases h
   have hn : t.name = name := by simpa using List.find?_some ht
-  refine ⟨x.1, by simp [Scope.withTable, Scope.table?, hn], fun c hc h1 h2 h3 => ?_⟩
+  refine ⟨x.1, by simp [Scope.withTable, Scope.table?, hn], fun c hc h1 h2 => ?_⟩
   let ns : List (String × Limit) := (x.1.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)
   have hm : (c.name, c.limit) ∈ ns := List.mem_map.2 ⟨c, List.mem_filter.2 ⟨hc, by simp [h1]⟩, rfl⟩
-  obtain ⟨n, hn⟩ := List.exists_mem_of_ne_nil _ ((roundingNotes_iff name ns).2 ⟨_, hm, h2, h3⟩)
+  obtain ⟨n, hn⟩ := List.exists_mem_of_ne_nil _ ((roundingNotes_iff name ns).2 ⟨_, hm, h2⟩)
   exact ⟨_, n, hn, List.mem_append_right _ (List.mem_cons_of_mem _ hn)⟩
 
 open Core (roundDiv)

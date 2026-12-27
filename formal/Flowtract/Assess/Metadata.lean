@@ -25,7 +25,7 @@ of the tables the pipeline reads is an outside premise.
 namespace Flowtract.Assess.Metadata
 
 open Flowtract.Adapter (Json)
-open Flowtract.Schema (ColType Mode Column Table)
+open Flowtract.Schema (ColType Mode Column Table inside)
 
 /-- 意味: 型の文字を読むときの 1 語。名前・数、または記号。 -/
 inductive Tok where
@@ -67,7 +67,7 @@ def type? : (fuel : Nat) → List Tok → Option (ColType × Mode × List Nat ×
     | _ => none
   | fuel + 1, .word "RANGE" :: .sym '<' :: ts =>
     match type? fuel ts with
-    | some (t, .nullable, _, .sym '>' :: rest) => some (.range t, .nullable, [], rest)
+    | some (t, .nullable, ps, .sym '>' :: rest) => some (.range (inside t ps), .nullable, [], rest)
     | _ => none
   | fuel + 1, .word "STRUCT" :: .sym '<' :: ts =>
     match fields? fuel ts with
@@ -82,9 +82,9 @@ def fields? : (fuel : Nat) → List Tok → Option (List Schema.Field × List To
   | 0, _ => none
   | fuel + 1, .word n :: ts =>
     match type? fuel ts with
-    | some (t, m, _, .sym '>' :: rest) => some ([.mk n t m], rest)
-    | some (t, m, _, .sym ',' :: rest) =>
-      (fields? fuel rest).map fun x => (.mk n t m :: x.1, x.2)
+    | some (t, m, ps, .sym '>' :: rest) => some ([.mk n (inside t ps) m], rest)
+    | some (t, m, ps, .sym ',' :: rest) =>
+      (fields? fuel rest).map fun x => (.mk n (inside t ps) m :: x.1, x.2)
     | _ => none
   | _ + 1, _ => none
 end
@@ -104,6 +104,10 @@ example : ofTypeText "ARRAY<STRUCT<a INT64, `b c` ARRAY<STRING>, d NUMERIC(10, 2
 
 example : ofTypeText "NUMERIC(10, 2)" = some (.numeric, .nullable, [10, 2]) ∧
     ofTypeText "ARRAY<INT64" = none := by decide +kernel
+
+example : ofTypeText "TIMESTAMP(12)" = some (.timestamp, .nullable, [12]) ∧
+    ofTypeText "STRUCT<a TIMESTAMP(12), b TIMESTAMP(6)>" =
+      some (.struct [.mk "a" (.other "TIMESTAMP(12)") .nullable, .mk "b" .timestamp .nullable], .nullable, []) := by decide +kernel
 
 /-- One row of `INFORMATION_SCHEMA.COLUMNS`. -/
 structure Row where

@@ -14,7 +14,7 @@ open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
 namespace Flowtract.Words
 
 reading_noun scServed : "契約が宣言した効果"
-  note "スクリプトの外の処理の効果と、それを述べる契約の関数の名前、入力の列の名前、入力のテーブルごとの列の数。" := Tree.Served
+  note "スクリプトの外の処理の効果と、それを述べる契約の関数の名前、入力の列の名前、入力のテーブルごとの列の数、結果の列の名前。" := Tree.Served
 reading_phrase scServedEffect (s : Tree.Served) : "{s}の内容" := s.effect
 reading_noun scCutting : "切り出しの途中の状態" note "宣言された変数、値の分かっている文字列の変数、手続きの呼び出しの前の状態。" := Tree.Cutting
 reading_noun scProcedure : "スクリプトが作る手続き" := Tree.Procedure
@@ -146,7 +146,7 @@ reading_phrase psItemPlace (i : Tree.Script.Item) : "文{i}の場所を書いた
 reading_phrase psOptionText (a : Bool) (o : Tree.RawOption) : "{o}を、名前と値で書いたもの（全部を書くか：{a}）" := Tree.optionText a o
 reading_phrase psOptionsText (a : Bool) (os : List Tree.RawOption) : "設定{os}を、OPTIONS として書いたもの（全部を書くか：{a}）" := Tree.optionsText a os
 reading_phrase psColumnText (b : Bool) (a : Tree.RawAction) : "列を変える操作{a}を、列の名前とともに書いたもの（全部を書くか：{b}、設定だけの操作では値なし）" := a.columnText b
-reading_phrase psPlaceOf (w : Tree.JobTexts) (s : String) (p : Nat) : "文字列{s}のバイト{p}の場所を、もとの文字列{w}の 1 つの中の行と文字の位置で書いたもの" := Tree.linePlace w s p
+reading_phrase psPlaceOf (w : Tree.JobTexts) (s : String) (p : Nat) : "文字列{s}のバイト{p}の場所（もとの文字列{w}の 1 つの中で数えたもの）" := Tree.lineSpot w s p
 reading_phrase psActionOptionText (b : Bool) (k : Tree.RawOption → Bool) (a : Tree.RawAction) : "操作{a}が付ける設定のうち、{k}のものを書いたもの（全部を書くか：{b}、無ければ値なし）" := a.optionText b k
 reading_phrase psAlterText (p : Option String) (as : List Tree.RawAction) : "場所{p}の、操作{as}を持つ ALTER TABLE が言うこと" := Tree.alterText p as
 reading_phrase psLimitsNote (p n : String) (as : List Tree.RawAction) : "列の名前も型も値も変えない ALTER TABLE（場所：{p}、対象：{n}、操作：{as}）について、外部で確認する文" := Tree.limitsNote p n as
@@ -163,7 +163,7 @@ reading_noun psAlterEffect : "列の名前も型も値も変えないALTERが変
 reading_phrase psDescribedNotes (p : Option String) (c : Tree.RawTable) : "場所{p}の文が作る新しいテーブル{c}に付けた説明と札について、外部で確認する前提の文の一覧（無ければ空）" := Tree.describedNotes p c
 reading_names Flowtract.GoogleSql.Tree.item_passed : "env" => "読み取りの環境", "s" => "文の前の範囲", "s'" => "直した後の範囲", "it" => "文", "ddl" => "DDLか", "m" => "解析器の答え",
   "r" => "読んだ結果", "st" => "読んだ文", "joined" => "変数の表", "cs" => "直した並び", "t" => "前提の文"
-reading_phrase psSent (d : String → Translate.Desk) (o : List Tree.ScopeTable) (n : Adapter.RawNode) (p : String) (s : Tree.Scope) (ts : List String) :
+reading_phrase psSent (d : String → Translate.Desk) (o : Tree.Surroundings) (n : Adapter.RawNode) (p : String) (s : Tree.Scope) (ts : List String) :
     "{n}は、実行の種類{p}で、{s}の見えるところから、ジョブの文字列{ts}を送る（読み取りの材料：{d}、前からあって書いてよいほかのテーブル：{o}）"
   note "実行の種類には、作成、更新、全件更新がある。更新は、作成が残すテーブルが在るところから始まる。" := Translate.Sent d o n p s ts
 reading_noun psReadItem : "スクリプトの中で読んだ文" note "文の前に見えるもの、文、解析器の答え、文がすることと文の後に見えるものの組。" := Translate.ReadItem
@@ -174,11 +174,11 @@ reading_phrase psJobIn (t : Translate.Desk) (j : Nat) (s : Tree.Scope) (ts : Lis
 reading_names Flowtract.Translate.step_passed : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告",
   "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列",
   "commands" => "読んだ文の並び", "s" => "終わりの範囲", "z" => "読んだ文", "t" => "前提の文"
-reading_phrase psSending (d : String → Translate.Desk) (o : List Tree.ScopeTable) (n : Adapter.RawNode) : "{n}は、作成のスクリプトを送り、増分更新のノードなら、更新のスクリプトも送る（読み取りの材料：{d}、前からあって書いてよいほかのテーブル：{o}）"
+reading_phrase psSending (d : String → Translate.Desk) (o : Tree.Surroundings) (n : Adapter.RawNode) : "{n}は、作成のスクリプトを送り、増分更新のノードなら、更新のスクリプトも送る（読み取りの材料：{d}、前からあって書いてよいほかのテーブル：{o}）"
   := Translate.Sending d o n
 reading_phrase psSpoken (e : Tree.Env) (z : Translate.ReadItem) (told : String → Prop) :
     "{z}は、黙って読み飛ばされていない（読み取りの環境：{e}、伝えてある文：{told}）"
-  note "実行する文を何も残さない文は、関数の定義か、その文が言うことと対象を挙げる文が伝えてある。文の一部を読み飛ばすこと、読まなかった部分、トランザクションがあることも、伝えてある。" := Translate.Spoken e z told
+  note "実行する文を何も残さない文は、関数の定義か、その文が言うことと対象を挙げる文が伝えてある。文の一部を読み飛ばすこと、読まなかった部分、1 回も繰り返さない FOR、トランザクションがあることも、伝えてある。" := Translate.Spoken e z told
 reading_names Flowtract.Translate.step_silent : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告",
   "ds" => "記述子", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列",
   "z" => "読んだ文", "t" => "前提の文"

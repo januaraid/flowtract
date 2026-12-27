@@ -591,7 +591,8 @@ def effectTree (e : OutsideEffect) : Tree :=
   .node [.str e.statement, Tree.ofList Tree.str e.reads, match e.gives with
     | .table t => .node [.nat 0, .str t]
     | .result i => .node [.nat 1, .nat i]
-    | .nothing => .node [.nat 2]]
+    | .nothing => .node [.nat 2]
+    | .newTable t => .node [.nat 3, .str t]]
 
 theorem effectTree_inj (a b : OutsideEffect) : effectTree a = effectTree b ↔ a = b := by
   obtain ⟨_, _, x⟩ := a; obtain ⟨_, _, y⟩ := b

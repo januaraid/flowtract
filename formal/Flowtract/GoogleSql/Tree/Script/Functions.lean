@@ -204,9 +204,11 @@ theorem commands_functions {s : Scope} {place : Option String} {joined : List (C
       · exact setOptions_functions
       · split
         · exact draws_notCovered
-        · intro r h
-          obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-          exact alterOf_functions b h1
+        · split
+          · exact draws_notCovered
+          · intro r h
+            obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+            exact alterOf_functions b h1
     case h_14 => exact setOptions_functions
     all_goals
       draws
@@ -257,9 +259,10 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
     exact fun _ h => h
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => holdZone_functions).gains
   · refine gains_bind fun a ha => gains_bind fun b hb => ?_
+    obtain ⟨cs, hb, -⟩ := told_commands hb
     have hc : ∀ g ∈ b.2.readables, g ∈ s.readables ∨ ∃ st f joined, it.raw env s m = .ok (st, joined) ∧ st.coded env s.target = .function f ∧ Defines f g := fun g hg =>
-      (commands_functions b hb g hg).imp id fun ⟨f, e, hd⟩ => ⟨a.1, f, a.2, ha, e, hd⟩
-    intro r e; cases e; exact hc
+      (commands_functions (cs, b.2) hb g hg).imp id fun ⟨f, e, hd⟩ => ⟨a.1, f, a.2, ha, e, hd⟩
+    exact gains_bind fun _ _ r e => by cases e; exact hc
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
@@ -267,5 +270,8 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
     split
     · exact setOf_functions
     · exact draws_notCovered
+  · refine gains_bind fun a ha => gains_bind fun b hb => ?_
+    obtain ⟨_, _, _, -, e⟩ := refilled_from hb
+    exact fun _ e1 g hg => by cases e1; rw [e] at hg; exact .inl hg
 
 end Flowtract.GoogleSql.Tree

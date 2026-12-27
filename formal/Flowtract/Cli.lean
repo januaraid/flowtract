@@ -522,7 +522,7 @@ def Operation.optional : Operation → List Opt
     [.compiledIncremental, .compiledFullRefresh, .target, .project, .metadata, .summary, .format] ++
       limitOpts
   | .docs =>
-    [.project, .framework, .baseline, .results, .dialect, .engine, .compiled,
+    [.framework, .baseline, .results, .dialect, .engine, .compiled,
       .compiledIncremental, .compiledFullRefresh, .overwrite] ++ limitOpts
   | .docsSite => [.overwrite]
   | .init => [.moduleName, .format]

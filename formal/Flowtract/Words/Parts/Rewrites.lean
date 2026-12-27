@@ -105,6 +105,9 @@ reading_names Flowtract.GoogleSql.Tree.item_inner : "env" => "読み取りの環
 
 reading_noun rwAim : "Flowtract が書いた文の役目" note "条件を確かめる ASSERT、RAISE のための失敗、条件の値か、その否定を変数に入れる文、条件の下で変数に値を入れる文のどれか。" := Tree.Aim
 reading_phrase rwItemAim (it : Tree.Script.Item) : "{it}の役目（書かれた文なら値なし）" := it.aim
+reading_phrase rwItemGuesses (it : Tree.Script.Item) : "{it}が、Flowtract が計算したことを確かめる ASSERT を書く所のものかどうか" := it.guesses
+reading_phrase rwTold (b : Bool) (r : Tree.RawStmt) : "文{r}から、自作の文でないときの説明を除いたもの（Flowtract が書いた文か：{b}）"
+  note "除くのは、ASSERT の説明だけ。文のすることは変わらない。" := r.told b
 reading_phrase rwNamed (f : String → Option String) (a : Tree.Aim) : "{a}の中の変数の名前を、{f}でテーブルの名前に直したもの（直せなければ値なし）" := a.named f
 reading_phrase rwAimedAt (a : Tree.Aim) (o : Tree.Original) : "{o}が{a}のとおりの形なら、その中の条件の式（違う形なら値なし）" := o.aimed a
 reading_phrase rwAimNames (a : Tree.Aim) : "{a}の中の変数" := a.names

@@ -21,7 +21,7 @@ says what a run does is exactly the contract and the texts `externalTexts`, all 
 
 * The first column is `source`, of type STRING: the full name of the dependency the row comes from. So every row of every declared
   dependency is there, also of one no column is taken from.
-* Every other column is `<table>__<column>`, or `<dataset>__<table>__<column>` where two dependencies have one table name. It has the
+* Every other column is `<table>__<column>`, or `<dataset>__<table>__<column>` where two dependencies have one table name (for a view of INFORMATION_SCHEMA `<dataset>__INFORMATION_SCHEMA__<view>__<column>`). It has the
   value of the column in the rows of its dependency and is NULL in the rows of the others.
 * A name that can be read in two ways, or in none, is refused; the tool does not choose.
 
@@ -47,10 +47,21 @@ def nodeCallee (n : String) : Callee := { fn := "node:" ++ n }
 
 /-! ## The columns of the input -/
 
-/-- 意味: 依存先のテーブルの列を指すときの、名前の前の部分。`<テーブル>__` と `<データセット>__<テーブル>__` の 2 通り。 -/
+/-- 意味: 依存先のテーブルの列を指すときの、名前の前の部分。`<テーブル>__` と `<データセット>__<テーブル>__` の 2 通り。`INFORMATION_SCHEMA` のビューの 2 つ目は、同じデータセットの同じ名前のテーブルと区別できるように、`<データセット>__INFORMATION_SCHEMA__<ビュー>__`。 -/
 def prefixesOf (t : String) : List String := match Analyzer.nameParts? t with
   | some (_, d, n) => [n ++ "__", d ++ "__" ++ n ++ "__"]
-  | none => []
+  | none => match t.splitOn "." with
+    | [_, d, i, n] => [n ++ "__", d ++ "__" ++ i ++ "__" ++ n ++ "__"]
+    | _ => []
+
+/-- 意味: 依存先のテーブルの名前を、引用符の中にそのまま書けること。`project.dataset.table` の形か、`project.dataset.INFORMATION_SCHEMA.view` の形に限る。 -/
+def plainSource (t : String) : Bool :=
+  properTable t || (match t.splitOn "." with
+    | [p, d, i, v] => isProject p && (isIdent d || isProject d) && Schema.nameKey i == "information_schema".toList && isIdent v
+    | _ => false)
+
+#guard ["p.raw.orders", "p.raw.INFORMATION_SCHEMA.TABLES", "p.region-us.information_schema.JOBS"].all plainSource &&
+  !["INFORMATION_SCHEMA.TABLES", "p.raw.x.TABLES", "p.raw.INFORMATION_SCHEMA.a`b"].any plainSource
 
 /-- 意味: 文字列から、前の部分 `p` を除いた残り。`p` で始まらなければ「なし」。 -/
 def afterPrefix? (p c : String) : Option String :=
@@ -79,7 +90,7 @@ def inputColumn (deps : List String) (c : String × SqlType) : Except String Inp
     match readings deps c.1 with
     | [(t, x)] => .ok ⟨c.1, c.2, t, x⟩
     | [] => .error ("the input column " ++ c.1 ++ " names no column of a declared dependency: write <table>__<column> or <dataset>__<table>__<column>")
-    | _ => .error ("the input column " ++ c.1 ++ " can be read as columns of two dependencies: write <dataset>__<table>__<column>")
+    | _ => .error ("the input column " ++ c.1 ++ " can be read as columns of two dependencies: write <dataset>__<table>__<column>, or <dataset>__INFORMATION_SCHEMA__<view>__<column> for a view of INFORMATION_SCHEMA")
   else .error ("the input column " ++ c.1 ++ " has a type with a field name that needs quotes")
 
 /-! ## The query -/
@@ -99,7 +110,7 @@ def standIn (c : ContractDecl) (deps : List String) (n : String) : Except String
   let fault (m : String) : Except String String := .error ("the contract of node:" ++ n ++ ": " ++ m)
   match c.form with
   | .table input _ =>
-    if properTable n = true ∧ deps.all properTable = true then
+    if properTable n = true ∧ deps.all plainSource = true then
       if c.consts = [] ∧ c.inputs.length = input.length then
         match c.inputs.zip input with
         | ("source", .string) :: cols =>
@@ -110,7 +121,7 @@ def standIn (c : ContractDecl) (deps : List String) (n : String) : Except String
             .ok ("select * from `node:" ++ n ++ "`((" ++ " union all ".intercalate parts ++ "))")
         | _ => fault "the first input column is source, of type STRING: the name of the table the row comes from"
       else fault "it has constant arguments, or as many names as types are missing for the input columns (inputs)"
-    else fault "the name of the table or of a declared dependency is not of the form project.dataset.table with letters, digits and _"
+    else fault "the name of the table or of a declared dependency is not of the form project.dataset.table (or, for a dependency, project.dataset.INFORMATION_SCHEMA.view) with letters, digits and _"
   | _ => fault "the program that makes a table takes the rows of the dependencies as one table: write the form table"
 
 /-- 意味: プログラムが作るテーブルに契約が無いことの、断る理由の名前。診断（`Flowtract.Assess`）は、この名前で、契約を書けばよい場合を見分ける。 -/
@@ -159,7 +170,7 @@ only the fourth text exactly).
 意味: プログラムが作るテーブルについて、いつでも外部で確認すること。 -/
 def externalTexts : List String :=
   [ "A program makes this table (a materialization of the project is one too, whatever SQL the model has), and Flowtract does not read the program. That the rows it leaves in the table satisfy the external contract node:<this table>, for every content of the declared dependencies and on every path of a run (first creation, a later run, a full refresh), and that it ends without an error wherever the contract permits no failure, is confirmed outside.",
-    "The program reads nothing but the declared dependencies and values that do not change, or the contract permits every result that anything else it reads can cause (the time, a table that is not declared, the rows this table had before the run, a service, a random number). A dependency can change while the program runs, and the model gives each one content: the table then still satisfies the contract for one content the dependency had during that time. A column the program reads and the contract does not name, or names with another type than the table has, is not visible to the contract as it is: the contract then permits every result its values can cause and does not state that the same input gives the same result.",
+    "The program reads nothing but the declared dependencies and values that do not change, or the contract permits every result that anything else it reads can cause (the time, a table that is not declared, the rows this table had before the run, a service, a random number). A dependency can change while the program runs, and the model gives each one content, those of all dependencies at one moment: the table then still satisfies the contract for contents that all its dependencies had together at one moment of that time. For a view that means what a query of the view would have given at that moment. A column the program reads and the contract does not name, or names with another type than the table has, is not visible to the contract as it is: the contract then permits every result its values can cause and does not state that the same input gives the same result.",
     "The program, and whatever it starts, changes no table, view, model or function that the closure of the target reads or writes, except the table of this node. The artifact does not say what a program writes.",
     "When the tool counts the node as successful, the program has ended normally (of a job on a Dataproc cluster dbt takes only the state ERROR for a failure, not a cancelled one) and the table was replaced as a whole by the result. The table then has exactly the output columns of the contract, in this order and with these types, also where a table with other columns was there before.",
     "The program that runs is the one in the artifact, with the same parameters: dbt uploads the code to <dataset>/<table>.py in a bucket, a name without the project, so that another run or another project can replace it before it is run, and Dataform runs jitCode with the jitData and the project configuration of the compile result. The libraries, the runtime and the services it uses behave as the contract says. Of a materialization of the project neither its macro nor what this macro calls is part of the identification of the implementation: after a change of them the contract is to be confirmed again." ]

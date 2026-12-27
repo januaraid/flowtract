@@ -783,8 +783,8 @@ theorem result_forms_agree (i : Input) (row : ObligationRow) (item : ReportItem)
 * `o` — 検証の結果 -/
 theorem reportJson_exit (i : Input) (g : Origin) (o : Cli.Outcome) :
     (reportJson i g o).get? "exit" = some (Translate.nat (Cli.exitCode o)) ∧
-    (reportJson i g o).get? "reason" = some (reasonJson o) ∧
-    (reportJson i g o).get? "message" = some (.str (headline i.translation.target o)) := by
+    (reportJson i g o).get? "reason" = some (reasonJson o (misread i o)) ∧
+    (reportJson i g o).get? "message" = some (.str (headline i.translation.target o (misread i o))) := by
   refine ⟨?_, ?_, ?_⟩ <;> rfl
 
 /-- 題名: 報告に至らなかった検証の JSON は、成立していないと書かれ、命題の結果を 1 つも持たない

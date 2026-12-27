@@ -173,19 +173,19 @@ def ColType.name : ColType → String
   | .struct _ => "STRUCT"
   | .other n => n
 
-/-- 意味: 型の別名 1 つ。`declares` は、スクリプトの `DECLARE` に書く型の中でも、BigQuery がその名前を受け付けること。 -/
+/-- 意味: 型の別名 1 つ。`declares` は、スクリプトの `DECLARE` と手続きの引数に書く型の中でも、BigQuery がその名前を受け付けること。 -/
 structure TypeAlias where
   name : String
   type : ColType
   declares : Bool
 
 /-- "SQL aliases" in the documentation (data-types, read 2026-12-26). FLOAT64 has none there. Everything that reads the name of a type uses this table; the analyzer gets it with every
-request (`Translate.namedTypes`), because it has only a part of the names itself. The documentation does not name the exception for DECLARE; BigQuery answered "Type not found" there for
-the six names of INT64, also inside STRUCT and ARRAY (observed, 2026-12-26).
+request (`Translate.namedTypes`), because it has only a part of the names itself. The documentation does not name the exception for DECLARE; BigQuery answered "Type not found" there and for
+parameters of a procedure for names of INT64, also inside STRUCT and ARRAY (observed, 2026-12-26).
 
 意味: 型の、公式文書にある別名の一覧。
 
-例: `INTEGER` は INT64 で、`DECLARE` には書けない。`DECIMAL` は NUMERIC で、どこにでも書ける。 -/
+例: `INTEGER` は INT64 で、`DECLARE` と手続きの引数には書けない。`DECIMAL` は NUMERIC で、どこにでも書ける。 -/
 def typeAliases : List TypeAlias :=
   ["INT", "SMALLINT", "INTEGER", "BIGINT", "TINYINT", "BYTEINT"].map (⟨·, .int64, false⟩) ++
     [⟨"DECIMAL", .numeric, true⟩, ⟨"BIGDECIMAL", .bignumeric, true⟩, ⟨"BOOLEAN", .bool, true⟩]
@@ -209,6 +209,11 @@ structure Column where
   /-- A pseudo column: `SELECT *` leaves it out, and an expression can read it by its name. -/
   pseudo : Bool := false
   deriving DecidableEq
+
+/-- BigQuery has `TIMESTAMP(12)`, whose values have 12 digits after the point of a second; the model holds whole microseconds.
+
+意味: 列が、マイクロ秒より細かい値を持てる TIMESTAMP の列であること。 -/
+def Column.tooFine (c : Column) : Bool := c.type == .timestamp && c.params.any (6 < ·)
 
 /-- 意味: テーブルを、時刻で分割する単位。時、日、月、年。 -/
 inductive PartitionUnit where
@@ -449,7 +454,9 @@ def reservedPrefixes : List String :=
 /-- 意味: BigQuery が予約している名前であること。英字の大文字と小文字は区別しない。
 
 例: `_PARTITIONTIME` と `_table_suffix`。`_id` はそうでない。 -/
-def reservedName (n : String) : Bool := reservedPrefixes.any fun p => p.toList.isPrefixOf (nameKey n)
+def reservedName (n : String) : Bool :=
+  let k := nameKey n
+  reservedPrefixes.any fun p => p.toList.isPrefixOf k
 
 /-- 意味: 宣言できる疑似列の名前と型。 -/
 def pseudoTypes : List (String × ColType) :=

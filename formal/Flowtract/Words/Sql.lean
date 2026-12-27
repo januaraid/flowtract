@@ -28,6 +28,8 @@ reading_phrase sqlBool (b : Bool) : "SQL の真偽値 {b}" := Value.bool b
 reading_phrase sqlStr (t : String) : "SQL の文字列 {t}" := Value.str t
 reading_phrase datumInt (i : Int) : "NULL でない整数値 {i}" := Datum.int i
 reading_phrase datumBool (b : Bool) : "NULL でない真偽値 {b}" := Datum.bool b
+reading_phrase datumStr (s : String) : "NULL でない文字列{s}" := Datum.str s
+reading_phrase datumDate (d : Int) : "1970-01-01 から{d}日目の日付" := Datum.date d
 reading_phrase isInt (v : Value) (n : Int) : "{v}は、NULL でない整数{n}である" := v = Value.int n
 reading_phrase isBool (v : Value) (b : Bool) : "{v}は、NULL でない真偽値{b}である" := v = Value.bool b
 reading_phrase isStr (v : Value) (t : String) : "{v}は、NULL でない文字列{t}である" := v = Value.str t

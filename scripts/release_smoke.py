@@ -19,10 +19,14 @@ programs run are the ones of the archive, found through PATH):
   5. `flowtract verify` of mart.valid_orders ends with 0 and its first line begins with
      "VERIFICATION ESTABLISHED" and names flowtract-fixture.mart.valid_orders, for the Dataform artifact and for
      the three dbt compile results; the report names the same semantics digest for the tool and for the
-     project, and it is the one VERSION states;
+     project, and it is the one VERSION states (the text form once, for Dataform; the JSON form for both);
   6. a project of one's own: `flowtract init` writes one, `lake update flowtract-formal` and `lake build`
      compile it, `flowtract instruct --task formalize` gives the work package of a table, `flowtract check
      --artifact requirement` finds no problem in the empty project, and `flowtract upgrade` only reports.
+
+The Lean package is compiled once, by the Dataform project of the sample, as a user's first use does it. The other two projects
+fetch it themselves and get the compiled files of the first one, if it is the same commit: that a commit compiles on this system is
+shown by one compilation, and `verify` compares every compiled file it loads with the ones the program was built with.
 
 Before that, the install script of this checkout (install.ps1 on Windows, install.sh elsewhere), which the release page
 offers, installs the archive from its directory (with <archive>.sha256 beside it) into a directory of its own, says at a
@@ -86,6 +90,20 @@ def step(title, args, cwd, env, expect=0):
     if done.returncode != expect:
         raise Failed(f"{title}: exit code {done.returncode}, expected {expect}\n--- stdout\n{out[-4000:]}\n--- stderr\n{err[-4000:]}")
     return out, err
+
+
+PACKAGE = Path(".lake") / "packages" / "flowtract-formal"
+
+
+def carry(first, project, env):
+    """Gives a project whose `lake update` is done the compiled files of the same commit of the Lean package."""
+    commits = []
+    for p in (first, project):
+        out, _ = step(f"the commit of the Lean package in {p.parent.name}", ["git", "rev-parse", "HEAD"], p / PACKAGE, env)
+        commits.append(out.strip())
+    if commits[0] != commits[1]:
+        raise Failed(f"two projects of the same release have different commits of the Lean package: {commits}")
+    shutil.copytree(first / PACKAGE / ".lake" / "build", project / PACKAGE / ".lake" / "build")
 
 
 def main():
@@ -180,13 +198,17 @@ def main():
                 lakefile.write_text(changed, encoding="utf-8", newline="\n")
             print(f"NOTE: the sample was rewritten to require the Lean package from another address at revision {a.override_rev}: "
                   "this run does not test the lakefile a user gets", flush=True)
-        for framework in ("dataform", "dbt"):
+        def built(framework, after=None):
             project = sample / framework / "flowtract"
             step(f"lake update ({framework})", ["lake", "update"], project, env)
             if not (project / "lake-manifest.json").is_file():
                 raise Failed("lake update wrote no lake-manifest.json")
+            if after:
+                carry(after, project, env)
             step(f"lake build ({framework})", ["lake", "build"], project, env)
+            return project
 
+        first = built("dataform")
         dataform = ["--framework", "dataform", "--dialect", "googlesql", "--engine", "bigquery"]
         pipeline = {
             "dataform": dataform + ["--project", "dataform/flowtract", "--compiled", "artifacts/dataform/compile.json", "--target", TARGET],
@@ -202,11 +224,14 @@ def main():
         if answer["identity"]["analyzer"]["moduleSha256"] != stated.get("analyzer-module-sha256"):
             raise Failed("the analyzer module of the answer of translate is not the one VERSION names")
         print("analyzer module identity: " + ", ".join(answer["identity"]["analyzer"]["identity"].split()), flush=True)
+        out, _ = step("flowtract verify (dataform)", ["flowtract", "verify"] + pipeline["dataform"], sample, env)
+        line = out.splitlines()[0] if out else ""
+        if not line.startswith("VERIFICATION ESTABLISHED") or TARGET not in line:
+            raise Failed(f"the first line of the report does not begin with VERIFICATION ESTABLISHED and name {TARGET}: {line!r}")
         for framework in ("dataform", "dbt"):
-            out, _ = step(f"flowtract verify ({framework})", ["flowtract", "verify"] + pipeline[framework], sample, env)
-            first = out.splitlines()[0] if out else ""
-            if not first.startswith("VERIFICATION ESTABLISHED") or TARGET not in first:
-                raise Failed(f"the first line of the report does not begin with VERIFICATION ESTABLISHED and name {TARGET}: {first!r}")
+            if framework == "dbt":
+                # after the first `verify`, which compiles the rest of the package
+                built(framework, first)
             out, _ = step(f"flowtract verify --format json ({framework})", ["flowtract", "verify"] + pipeline[framework] + ["--format", "json"], sample, env)
             report = json.loads(out)
             found = re.search(r'"semanticsDigest":\{"project":"([^"]+)","tool":"([^"]+)"', out.replace(" ", ""))
@@ -229,6 +254,7 @@ def main():
                 raise Failed("the lakefile init wrote has no git and rev lines to rewrite")
             lakefile.write_text(changed, encoding="utf-8", newline="\n")
         step("lake update flowtract-formal (own project)", ["lake", "update", "flowtract-formal"], project, env)
+        carry(first, project, env)
         step("lake build (own project)", ["lake", "build"], project, env)
         step("flowtract instruct --task formalize", ["flowtract", "instruct", "--task", "formalize", "--project", "flowtract", "--target", "my-project.mart.orders", "--out", "work"], own, env)
         if not (own / "work" / "FLOWTRACT-INSTRUCTIONS.md").is_file():

@@ -141,6 +141,32 @@ theorem mem {d : Den} (h : d.Keeps f xs) {r : Row} (hr : r ∈ d.rows) : f r ∈
 
 end Den.Keeps
 
+/-- 題名: 窓関数の結果の行は、もとの問い合わせの行に、値を 1 つ足したものである（エラーがありうる場合も）
+
+**Asks nothing about errors**, as `Rel.project_sub` and `Rel.filter_sub`: for the facts about the source rows that a MERGE or a check of written rows asks for
+before it is known that no error is possible. -/
+theorem Rel.window_mem {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} {part : List Expr} {order : List (Expr × Dir)} {g : WinFn}
+    {args : List Expr} {q : Rel} {r : Row} (h : r ∈ ((Rel.window part order g args q).den w db ch s out).rows) :
+    ∃ x ∈ (q.den w db (ch.kid 0) (s.at 0) out).rows, ∃ v : Value, r = x ++ [v] := by
+  simp only [Rel.den, Den.window] at h
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+  have := (Den.windowOf_perm).mem_iff.1 (List.mem_map_of_mem (f := (·.1)) hx)
+  rw [Den.settle_rows] at this
+  split at this
+  · exact ⟨_, this, _, rfl⟩
+  · cases this
+
+/-- 題名: 式の中のサブクエリを計算した行は、もとの問い合わせの行に、値を 1 つ足したものである（エラーがありうる場合も）
+
+**Asks nothing about errors**: `Rel.window_mem` for a scalar subquery, EXISTS or IN (`Rel.apply`). -/
+theorem Rel.apply_mem {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} {k : SubKind} {n : Nat} {sub q : Rel} {r : Row}
+    (h : r ∈ ((Rel.apply k n sub q).den w db ch s out).rows) : ∃ x ∈ (q.den w db (ch.kid 0) (s.at 0) out).rows, ∃ v : Value, r = x ++ [v] := by
+  simp only [Rel.den, Den.apply, Den.append, Den.settle_rows] at h
+  split at h
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
+    exact ⟨x.1, List.fst_mem_of_mem_zipIdx hx, _, rfl⟩
+  · cases h
+
 /-! ## Plans about whose failures nothing has to be shown -/
 
 /-- 意味: 集計関数が、どの値の上でも失敗しないこと。 -/
@@ -148,6 +174,15 @@ def AggFn.quiet : AggFn → Bool
   | .countStar | .count | .countDistinct | .min | .max | .arrayAgg => true
   | .of _ a => a.quiet
   | _ => false
+
+/-- 意味: 窓関数が、どの値の上でも失敗しないこと。行の番号と、行ごとに新しい値を返す `RAND()` と `GENERATE_UUID()` など。 -/
+def WinFn.quiet : WinFn → Bool
+  | .rowNumber | .pos (.fresh _) .. => true
+  | _ => false
+
+theorem WinFn.quiet_safe {D : Decls} {rows : List Row} : ∀ {f : WinFn}, f.quiet = true → f.Safe D rows
+  | .rowNumber, _ => trivial
+  | .pos (.fresh _) .., _ => fun _ _ => rfl
 
 /-- 意味: 失敗について示すことが残らない計画であること。式はどれも失敗せず、1 行を返すサブクエリは、形だけから高々 1 行と分かる。 -/
 def Rel.quiet : Rel → Bool
@@ -158,7 +193,7 @@ def Rel.quiet : Rel → Bool
   | .join _ _ _ on l r => on.static && l.quiet && r.quiet
   | .union l r => l.quiet && r.quiet
   | .agg keys aggs q => (keys ++ aggs.flatMap (·.args)).all (·.static) && aggs.all (·.fn.quiet) && q.quiet
-  | .window part order .rowNumber args q => (part ++ order.map (·.1) ++ args).all (·.static) && q.quiet
+  | .window part order f args q => f.quiet && (part ++ order.map (·.1) ++ args).all (·.static) && q.quiet
   | .apply k _ sub q => q.quiet && sub.quiet && (decide (k = .exists) || sub.single)
   | _ => false
 
@@ -188,9 +223,9 @@ theorem Rel.quiet_risks {D : Decls} {w : World} {db : Database} : ∀ (q : Rel),
     exact ⟨q.quiet_risks h.2 _ _ _, exprsSafe_static h.1.1, fun a ha =>
       have := List.all_eq_true.1 h.1.2 a ha
       ⟨fun _ _ _ => AggFn.quiet_safe this, fun _ _ _ _ => AggFn.quiet_safe this⟩⟩
-  | .window part order .rowNumber args q, h, ch, s, o => by
+  | .window part order f args q, h, ch, s, o => by
     simp only [Rel.quiet, Bool.and_eq_true] at h
-    exact ⟨q.quiet_risks h.2 _ _ _, exprsSafe_static h.1, fun _ _ _ _ _ => trivial, fun _ _ _ _ _ _ => trivial⟩
+    exact ⟨q.quiet_risks h.2 _ _ _, exprsSafe_static h.1.2, fun _ _ _ _ _ => WinFn.quiet_safe h.1.1, fun _ _ _ _ _ _ => WinFn.quiet_safe h.1.1⟩
   | .apply k _ sub q, h, ch, s, o => by
     simp only [Rel.quiet, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at h
     refine ⟨q.quiet_risks h.1.1 _ _ _, sub.quiet_risks h.1.2 _ _ _, fun hk hs => ?_, fun i c _ => ⟨sub.quiet_risks h.1.2 _ _ _, fun hk hs => ?_⟩⟩ <;>

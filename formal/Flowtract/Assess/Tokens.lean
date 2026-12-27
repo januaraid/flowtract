@@ -172,19 +172,28 @@ def made (sqls : List String) : List String := sqls.flatMap fun s => madeIn (of 
 例: `SELECT a, COUNT(*) FROM t JOIN u USING (id) GROUP BY a` では、`COUNT`、結合、集計。 -/
 def features (sql : String) (own : List String := []) : List Feature := (collect (own ++ made [sql]) (of sql) {}).eraseDups
 
+/-- For the examples: the kernel gets the characters of the SQL. To take a written text apart by itself costs it time and memory that grow with the square of the length. -/
+private theorem features_eq {l : List Char} {names : List String}
+    (h : (collect ([] ++ [l].flatMap fun s => madeIn (lex false (GoogleSql.Lex.lex s))) (lex false (GoogleSql.Lex.lex l)) {}).eraseDups.map Feature.name = names) :
+    (features (String.ofList l)).map Feature.name = names := by
+  rw [← h]
+  simp only [features, made, of, List.flatMap_cons, List.flatMap_nil, String.toList_ofList]
+
 end Tokens
 
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
 /-- 題名: 例: 文字列・コメント・引用された名前の中身は拾わず、関数・構文・変換先の型を拾う -/
 example : (Tokens.features
     "SELECT a, COUNT(*), CAST(b AS NUMERIC(10, 2)), ML.PREDICT(MODEL `p.d.m`), p.d.fn(1), `x.y.z`(2) -- UPPER(z)
      FROM `p.d.t` t LEFT JOIN u USING (id) WHERE c = 'GROUP BY (LOWER(x))' GROUP BY a").map Feature.name =
     ["function COUNT", "construct cast", "type NUMERIC", "function ML.PREDICT", "function defined by a user",
       "construct join_scan", "construct aggregate_scan"] := by
-  decide +kernel
+  exact Tokens.features_eq (by decide +kernel)
 
 /-- 題名: 例: 文が自分で作る関数の呼び出しは、知らない関数に数えない -/
 example : (Tokens.features "CREATE TEMP FUNCTION mask(s STRING) AS (UPPER(s)); SELECT mask(a), other(a) FROM t").map Feature.name =
     ["construct create_function", "function UPPER", Feature.name .unknownFunction] := by
-  decide +kernel
+  exact Tokens.features_eq (by decide +kernel)
 
 end Flowtract.Assess

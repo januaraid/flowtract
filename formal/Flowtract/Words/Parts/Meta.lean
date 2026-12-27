@@ -19,15 +19,6 @@ reading_phrase schemaMetadataName (n : String) : "{n}が、テーブルやジョ
   note "`.` で区切った部分のどれかが、INFORMATION_SCHEMA であるか、__TABLES で始まること。英字の大文字と小文字は区別しない。" := Schema.metadataName n
 reading_phrase schemaMetadataNameOk (n : String) : "{n}が、入力として宣言できる、BigQuery の情報のビューの名前であるかどうか"
   note "3 つの部分から成るか、4 つの部分から成って 3 つ目が INFORMATION_SCHEMA である名前。" := Schema.metadataNameOk n
-reading_phrase inputReaders (target : String) (held : List String) (ns : List Adapter.RawNode) :
-    "{ns}のうち、{held}のどれかを読みうる文を送るノードの一覧（対象は{target}）"
-  note "論理ビューを通して読むノードも含む。論理ビュー自身は、対象であるときだけ含む。" := Translate.readersOf target held ns
-reading_phrase sqlReadsNoTable (s : String) : "SQL：{s}に、テーブルを読む文が無いと語だけから分かるかどうか"
-  note "FROM、USING、CLONE、COPY、LIKE、GRAPH、EXECUTE、CALL のどの語も含まず、TABLE は、作るか変えるものを指すと分かる位置にだけあり、そのときは注釈が無いこと。英字の大文字と小文字は区別しない。" := Translate.readsNoTable s
-reading_phrase nodeReadsOnce (n : Adapter.RawNode) : "{n}が、ほかのテーブルを読む文を、1 回の実行で 1 つだけ送るかどうか"
-  note "論理ビューか、更新でないテーブルであること。テーブルの前後に SQL を送るなら、本体の文が 1 つで、クエリに ; が無く、前後の SQL にテーブルを読む文が無いこと。" := Translate.readsOnce n
-reading_phrase inputOneReading (target : String) (ns : List Adapter.RawNode) (t : Schema.Table) :
-    "対象{target}を作るノード{ns}の 1 回の実行で、入力テーブル{t}を読む文が多くとも 1 つであるかどうか" := Translate.oneReading target ns t
 reading_phrase tablePlaces (n : String) : "解析器のカタログで、テーブル{n}を登録する場所の一覧（名前がその形でなければ値なし）"
   note "引用符の書き方ごとに 1 つずつある。" := Analyzer.placesOf? n
 
@@ -135,8 +126,8 @@ reading_phrase sxCoin : "評価するたびに TRUE か FALSE のどちらにも
 
 reading_phrase pcScriptExpires (w : Translate.Script) : "{w}の対象の、期限で消えうる行" := w.expires
 reading_phrase pcScriptThere (w : Translate.Script) : "{w}の最初の文の前の対象とその列（前に在ると分かっていなければ値なし）" := w.there
-reading_phrase pcScriptCommands (w : Translate.Script) (t : Translate.Desk) (cs : List Tree.Command) : "文の並び{cs}に、{w}の対象と、{t}の依存先のテーブルの行が期限で消えることを書き加えたもの"
-  note "プロジェクトのほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよい。対象に期限があれば、文のそれぞれの後に、消えうる行のどれを消してもよい DELETE も挟む。期限が無ければ、文の並びのまま。" := w.commands t cs
+reading_phrase pcScriptCommands (w : Translate.Script) (t : Translate.Desk) (s : Tree.Scope) (cs : List Tree.Command) : "{w}の文の並び{cs}に、初めと終わり（見える範囲：{s}）のキーの確認と、対象と{t}の依存先のテーブルの行が期限で消えることを書き加えたもの"
+  note "プロジェクトのほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよい。対象に期限があれば、文のそれぞれの後に、消えうる行のどれを消してもよい DELETE も挟む。期限も確認も無ければ、文の並びのまま。" := w.commands t s cs
 reading_phrase pcTableOf (n : Adapter.RawNode) (cs : List (String × Tree.Ty)) : "{n}のテーブル（列：{cs}）" := Translate.tableOf n cs
 reading_phrase pcExpiring (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行" := Translate.expiring ts
 reading_phrase pcLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}が作るテーブルか、{ts}のどれかの行が期限で消えるかどうか" := Translate.loses n ts
@@ -181,7 +172,7 @@ reading_names Flowtract.GoogleSql.Tree.Scan.loseRows_ok : "D" => "解析木の�
 reading_names Flowtract.GoogleSql.Tree.withLoss_same : "n" => "テーブル名", "cs" => "文の並び", "now" => "文の前のテーブル"
 reading_names Flowtract.Translate.ages_free : "D" => "解析木の宣言", "cs" => "契約の一覧"
 reading_names Flowtract.Translate.expiring_full : "t" => "期限付きテーブル", "f" => "消えうる行の規則", "rows" => "テーブルの行"
-reading_names Flowtract.Translate.Script.commands_same : "w" => "スクリプト", "t" => "依存先", "cs" => "文の並び"
+reading_names Flowtract.Translate.Script.commands_same : "w" => "スクリプト", "t" => "依存先", "s" => "末尾の見える範囲", "cs" => "文の並び"
 reading_names Flowtract.Translate.losing_same : "n" => "ノード", "tables" => "依存先テーブル", "s" => "問い合わせ文"
 reading_names Flowtract.GoogleSql.Tree.Target.lose_some : "D" => "解析木の宣言", "w" => "実行の世界", "node" => "ノード名", "x" => "評価の場所", "f" => "消えうる行の規則", "t" => "期限付きテーブル", "ts" => "文の前の行", "ks" => "残る行", "kept" => "残る行の値", "rows" => "文の後の行"
 
@@ -220,7 +211,6 @@ reading_phrase fdFound (p : String → Bool) (f : String → String) (es : List 
 
 /-! ## Names of variables -/
 
-reading_names Flowtract.Translate.step_metadata_once : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "t" => "情報の入力テーブル", "n" => "一つ目のノード", "m" => "もう一つのノード"
 reading_names Flowtract.Adapter.Dbt.expiry_carried : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "識別名つきの要素", "n" => "読み取ったノード", "s" => "対応外の種別の名前"
 reading_names Flowtract.Adapter.Dataform.expiry_carried : "j" => "文書", "t" => "テーブルの要素", "n" => "読み取ったノード"
 reading_names Flowtract.Translate.aged_lost : "ages" => "期限のある宣言", "t" => "入力テーブル", "cols" => "列の並び", "now" => "文の始まり", "rows" => "行の並び", "left" => "残った行"

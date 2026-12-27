@@ -106,8 +106,9 @@ reading_noun vrUnformalizedCondition : "言葉だけの条件の記載" := Verif
 reading_phrase vrUnformalizedConditionMk (l r t w : String) : "名前{l}、要件{r}、文{t}、形式化していない理由{w}からなる、報告に書く条件" := Verify.UnformalizedCondition.mk l r t w
 reading_phrase vrFlatText (t : Describe.Text) : "説明の文{t}を 1 つにつないだ文" := Verify.flatText t
 reading_phrase vrReportJson (i : Verify.Input) (g : Verify.Origin) (o : Cli.Outcome) : "{i}の検証が結果{o}で終わったときの JSON の報告（出どころ{g}）" := Verify.reportJson i g o
-reading_phrase vrReasonJson (o : Cli.Outcome) : "結果{o}の機械可読の理由" := Verify.reasonJson o
-reading_phrase vrHeadline (t : String) (o : Cli.Outcome) : "対象{t}の検証が結果{o}で終わったときの見出し" := Verify.headline t o
+reading_phrase vrReasonJson (o : Cli.Outcome) (m : Bool) : "結果{o}の機械可読の理由（反例が Flowtract の読み取りの確認の失敗だけか：{m}）" := Verify.reasonJson o m
+reading_phrase vrHeadline (t : String) (o : Cli.Outcome) (m : Bool) : "対象{t}の検証が結果{o}で終わったときの見出し（反例が Flowtract の読み取りの確認の失敗だけか：{m}）" := Verify.headline t o m
+reading_phrase vrMisread (i : Verify.Input) (o : Cli.Outcome) : "{i}の検証の結果{o}で、正常実行への反例が Flowtract の読み取りの確認の失敗だけであること" := Verify.misread i o
 reading_noun vrOrigin : "出どころの記録" := Verify.Origin
 
 /-! ## The items both reports print -/
@@ -167,6 +168,8 @@ reading_phrase vrDependenciesReached (sha : ByteArray → String) (i : Translate
 reading_phrase vrNamesReached (sha : ByteArray → String) (i : Translate.StepInput) (n : String) (r : Translate.Request) :
     "{i}の変換は、それより前の判定を通り、ノード{n}のテーブル名を尋ねた要求{r}への答えを見るところに至った（SHA-256 は{sha}で求める）"
   note "依存の順でそれより前のノードへの答えも、すべて受け付けられている。" := Translate.NamesReached sha i n r
+reading_phrase vrNamesAnswered (sha : ByteArray → String) (i : Translate.StepInput) (n : Adapter.RawNode) (names : List String) :
+    "{i}の変換は、それより前の判定を通り、テーブル名についての解析器の答えがすべてそろい、ノード{n}の SQL が挙げるテーブルの名前は{names}である（SHA-256 は{sha}で求める）" := Translate.NamesAnswered sha i n names
 reading_phrase vrAnalysisReached (sha : ByteArray → String) (i : Translate.StepInput) (n : String) (r : Translate.Request) :
     "{i}の変換は、それより前の判定を通り、ノード{n}の SQL の解析を求めた要求{r}への答えを見るところに至った（SHA-256 は{sha}で求める）"
   note "宣言された依存との照合も通り、依存の順でそれより前のノードの変換も誤りなく済んでいる。" := Translate.AnalysisReached sha i n r
@@ -177,6 +180,7 @@ reading_names Flowtract.Translate.step_analyzer_refused : "sha" => "SHA-256の�
 reading_names Flowtract.Translate.step_schema_missing_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言"
 reading_names Flowtract.Translate.step_view_statements_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言", "m" => "閉包のノード名", "raw" => "成果物のノード", "n" => "論理ビューのノード"
 reading_names Flowtract.Translate.step_dependencies_refused : "sha" => "SHA-256の計算", "target" => "対象名", "closure" => "依存閉包"
+reading_names Flowtract.Translate.step_assertion_refused : "sha" => "SHA-256の計算", "n" => "ノード", "names" => "名前の一覧", "view" => "ビュー名"
 reading_names Flowtract.Translate.step_rejection_refused : "sha" => "SHA-256の計算", "node" => "ノード名", "r" => "要求", "a" => "答え", "payload" => "答えの内容", "x" => "前の段の答え"
 reading_names Flowtract.Translate.step_stopped_exit : "sha" => "SHA-256の計算", "c" => "断りの結果", "t" => "理由の文"
 reading_names Flowtract.Verify.reports_same_items : "g" => "出どころの記録", "k" => "種別", "x" => "項目", "l" => "行", "before" => "前の行", "after" => "後の行"

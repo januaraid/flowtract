@@ -47,7 +47,7 @@ end Lists
 
 /-! ## Default values -/
 
-/-- 題名: 値を与えられない列に書く式は、既定の値が無いと分かっている列では NULL、式が分かっている列ではその式であり、分からない列では無い
+/-- 題名: 値を与えられない列に書く式は、既定の値が無いと分かっている列では NULL、式が分かっている列ではその式に列の制限を当てはめたものであり、分からない列では無い
 
 変数:
 * `t` — 文が変えるテーブル
@@ -56,7 +56,7 @@ end Lists
 * `v` — 書く式 -/
 theorem defaultValue_ok {t : Target} {ds : List Default} {c : Col} {v : Expr} :
     defaultValue t ds c = .ok v ↔
-      (defaultAt t ds c = .none ∧ v = nullOf c.type) ∨ (∃ k, defaultAt t ds c = .expr k v ∧ v.type = c.type) := by
+      (defaultAt t ds c = .none ∧ v = nullOf c.type) ∨ (∃ k w, defaultAt t ds c = .expr k w ∧ w.type = c.type ∧ v = (t.limitOf c).rounded c.type w) := by
   unfold defaultValue
   cases hd : defaultAt t ds c with
   | none => simp [eq_comm]
@@ -65,15 +65,15 @@ theorem defaultValue_ok {t : Target} {ds : List Default} {c : Col} {v : Expr} :
     by_cases hw : w.type = c.type
     · simp only [hw, beq_self_eq_true, ite_true]
       constructor
-      · intro h; cases h; exact .inr ⟨k, rfl, hw⟩
-      · rintro (⟨h, -⟩ | ⟨k', h, -⟩)
+      · intro h; cases h; exact .inr ⟨k, w, rfl, hw, rfl⟩
+      · rintro (⟨h, -⟩ | ⟨k', w', h, -, rfl⟩)
         · cases h
         · cases h; rfl
     · have hb : (w.type == c.type) = false := by simpa using hw
       simp only [hb, Bool.false_eq_true, ite_false, notCovered, refuse]
       constructor
       · intro h; cases h
-      · rintro (⟨h, -⟩ | ⟨k', h, h'⟩)
+      · rintro (⟨h, -⟩ | ⟨k', w', h, h', -⟩)
         · cases h
         · cases h; exact absurd h' hw
 

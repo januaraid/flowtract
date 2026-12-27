@@ -122,7 +122,7 @@ def builtForms : List String :=
    "--requirements (a specification outside the project): 4 in check, instruct and verify.",
    "assess: --compiled and the three axes; [--target] for one table with its dependency closure, the whole project otherwise; [--metadata <file>] and [--project] for the schemas of the external input tables; [--summary counts|presence]. Needs no requirement and no proof.",
    "init: --out [--name]; upgrade: --project [--apply yes].",
-   "setup: [--plan yes] [--archive <file>] [--time-limit <seconds>]. Run it once after unpacking Flowtract, on a computer without the Lean toolchain; of the other commands only --help and --version work before it."]
+   "setup: [--plan yes] [--archive <file>] [--time-limit <seconds>]. Run it once after unpacking Flowtract, on a computer without the Lean toolchain; of the other commands only docs-site, build-record, --help and --version work before it."]
 
 /-- The functions and operators the reader accepts, in the words of SQL: the names of the
 tables the conversion uses (`GoogleSql.Tree.lazyNames`, `GoogleSql.Tree.tableNames`), without those the reader adds (`GoogleSql.Tree.sqlNames`).
@@ -191,7 +191,7 @@ def supportedSql : List String :=
   let list := "; ".intercalate
   -- a sentence about a list that can be empty
   let also (head sep : String) (l : List String) : String := if l.isEmpty then "" else " " ++ head ++ sep.intercalate l ++ "."
-  ["Tables and views: " ++ list (nodeWords true) ++ ". Refused: " ++ list (nodeWords false) ++ ".",
+  ["Tables and views: " ++ list (nodeWords true) ++ "." ++ also "Refused: " "; " (nodeWords false),
    "Parts of a query that are read: " ++ list (queryParts true) ++ "." ++ also "Refused in every form: " "; " (queryParts false),
    "Of the parts that are read, these forms are converted: " ++ list (GoogleSql.Tree.formWords true) ++ ".",
    "Of the parts that are read, these forms are REFUSED: " ++ list (GoogleSql.Tree.formWords false) ++ ". The two lists name the forms that matter most, not every one; flowtract translate names the form it refuses and the reason.",

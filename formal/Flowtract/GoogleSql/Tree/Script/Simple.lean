@@ -396,12 +396,18 @@ theorem vals_there {l : List Asn} {is : List ColId} {us : List (List Value)} (h 
   obtain ⟨b, _, _, h1⟩ := each_mem (each_mapM.1 h) r hr
   exact ⟨b, h1⟩
 
+/-- 意味: `Scan.settled` を使わない INSERT の走査。 -/
+theorem insertScan_asIs (b : ColId) (t : Target) (src : List (Scan × List Expr)) : insertScan .asIs b t src = unionOf t.cols [(t.scan, t.cols),
+    ((unionOf (fresh b t.cols) (src.map fun s => (.project (hd (fresh b t.cols)) ((fresh b t.cols).zip s.2) s.1, fresh b t.cols))).limited .asIs
+      (b + (fresh b t.cols).length) yes (fresh b t.cols) t.limits, fresh b t.cols)] := by
+  simp only [insertScan, Scan.asIs, ite_self]
+
 theorem insert_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} {src : List (Scan × List Expr)} (hs : ∀ s ∈ src, s.2.length = t.cols.length) :
-    Alike (Stmt.Ev M T (stmtOf t.cols (insertScan b t src))) (Dml.Ev M (.mk T []) t (.insert src)) := by
+    Alike (Stmt.Ev M T (stmtOf t.cols (insertScan .asIs b t src))) (Dml.Ev M (.mk T []) t (.insert src)) := by
   let x : Ctx := .mk T []
   let vs := fresh b t.cols
   let u := unionOf vs (src.map fun s => (Scan.project (hd vs) (vs.zip s.2) s.1, vs))
-  let lim := u.limited (b + vs.length) yes vs t.limits
+  let lim := u.limited .asIs (b + vs.length) yes vs t.limits
   have hk : AllKept vs := fresh_kept ht.types
   have hn : (vs.map (·.id)).Nodup := fresh_nodup
   have hvl : vs.length = t.cols.length := fresh_length
@@ -444,8 +450,9 @@ theorem insert_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} {src : List (Sc
     simp only [Fitting, this, forall_const]
   have hnodd : ∀ r, ¬ Odd M x .empty yes r := fun r ⟨v, h1, h2⟩ => by cases (is_yes _).1 h1; cases h2
   -- the two parts
-  have hparts : ∀ us, (∃ l, Scan.Ev M x .empty (insertScan b t src) (.ok l) ∧ l.mapM (Asn.vals · (t.cols.map (·.id))) = some us) ↔
+  have hparts : ∀ us, (∃ l, Scan.Ev M x .empty (insertScan .asIs b t src) (.ok l) ∧ l.mapM (Asn.vals · (t.cols.map (·.id))) = some us) ↔
       ∃ old new, Gives M x .empty t.scan t.cols old ∧ Gives M x .empty lim vs new ∧ us.Perm (old ++ new) := fun us => by
+    rw [insertScan_asIs]
     refine (union_vals ht.types ht.nodup (is := [(t.scan, t.cols), (lim, vs)]) (by simp [ht.types.kept, hk.kept, hvl])).trans ?_
     constructor
     · rintro ⟨vss, h1, h2⟩
@@ -475,10 +482,11 @@ theorem insert_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} {src : List (Sc
       cases h with
       | insert h1 h2 h3 h4 h5 => exact ⟨_, ⟨_, _, ⟨_, h1, h2⟩, ⟨_, h3, .refl _, h4⟩, h5⟩, .refl _⟩
   · simp only [stmt_err]
-    have herr : ∀ e, Scan.Ev M x .empty (insertScan b t src) (.error e) ↔ Scan.Ev M x .empty t.scan (.error e) ∨ Scan.Ev M x .empty lim (.error e) := fun e => by
+    have herr : ∀ e, Scan.Ev M x .empty (insertScan .asIs b t src) (.error e) ↔ Scan.Ev M x .empty t.scan (.error e) ∨ Scan.Ev M x .empty lim (.error e) := fun e => by
+      rw [insertScan_asIs]
       refine (union_err (is := [(t.scan, t.cols), (lim, vs)])).trans ?_
       simp
-    show (∃ e, Scan.Ev M x .empty (insertScan b t src) (.error e)) ↔ _
+    show (∃ e, Scan.Ev M x .empty (insertScan .asIs b t src) (.error e)) ↔ _
     simp only [herr]
     have hue : (∃ e, Scan.Ev M x .empty u (.error e)) ↔ ∃ e, Added.Ev M x src (.error e) := by
       constructor
@@ -585,7 +593,7 @@ theorem stmtAt_ok {out : List (String × Col)} {s : Scan} {rows : List (List Val
 theorem update_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} (hb : ∀ i ∈ t.ids, i < b) {c : Expr} {sets : List (Option Expr)}
     (hl : sets.length = t.cols.length) (hany : ∃ e, some e ∈ sets) (hr : ∀ e, some e ∈ sets → ∀ i ∈ e.reads, i ∈ t.ids) {names : List String}
     (hnm : names.length = t.cols.length) :
-    Alike (Stmt.Ev M T ⟨names.zip (fresh (b + 1) t.cols), updateScan b t c sets, false⟩) (Dml.Ev M (.mk T []) t (.update c sets)) := by
+    Alike (Stmt.Ev M T ⟨names.zip (fresh (b + 1) t.cols), updateScan .asIs b t c sets, false⟩) (Dml.Ev M (.mk T []) t (.update c sets)) := by
   let x : Ctx := .mk T []
   let v := new b "holds" boolT
   let vs := fresh (b + 1) t.cols
@@ -681,7 +689,7 @@ theorem update_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} (hb : ∀ i ∈
   · intro rows
     rw [stmtAt_ok]
     simp only [show fresh (b + 1) t.cols = vs from rfl, hout]
-    show (∃ us, (∃ l, Scan.Ev M x .empty (s.limited (b + 1 + vs.length) (at_ v) vs t.limits) (.ok l) ∧ _) ∧ _) ↔ _
+    show (∃ us, (∃ l, Scan.Ev M x .empty (s.limited .asIs (b + 1 + vs.length) (at_ v) vs t.limits) (.ok l) ∧ _) ∧ _) ↔ _
     simp only [hlim.1, hs]
     constructor
     · rintro ⟨us, ⟨_, ⟨ts, h2, qs, h3, h4, rfl⟩, h5, h6⟩, h7⟩
@@ -702,7 +710,7 @@ theorem update_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} (hb : ∀ i ∈
         simp only [List.mem_map, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂]
         exact fun q hq => (hfine q (h7 q hq).2).2 (h5 q hq)
   · simp only [stmt_err]
-    show (∃ e, Scan.Ev M x .empty (s.limited (b + 1 + vs.length) (at_ v) vs t.limits) (.error e)) ↔ _
+    show (∃ e, Scan.Ev M x .empty (s.limited .asIs (b + 1 + vs.length) (at_ v) vs t.limits) (.error e)) ↔ _
     have hserr : ∀ e, Scan.Ev M x .empty s (.error e) ↔ (Scan.Ev M x .empty t.scan (.error e) ∨ ∃ ts, Scan.Ev M x .empty t.scan (.ok ts) ∧ ∃ r ∈ ts,
         Expr.Ev M x .empty r c (.error e)) ∨ ∃ l, Scan.Ev M x .empty (t.scan.plus [(v, c)]) (.ok l) ∧ ∃ r ∈ l, Exprs.Ev M x .empty r (ps.map (·.2)) (.error e) := fun e => by
       show Scan.Ev M x .empty (Scan.project (hd (v :: vs)) ps _) _ ↔ _
@@ -757,7 +765,7 @@ theorem update_agree (hP : Helpers M) (ht : t.Sound) {b : ColId} (hb : ∀ i ∈
     · rintro ⟨e, h⟩
       have back : ∀ {ts : List Asn} {cs : List Value} {r u}, Scan.Ev M x .empty t.scan (.ok ts) → Each (fun r u => Expr.Ev M x .empty r c (.ok u)) ts cs →
           (r, u) ∈ ts.zip cs → (∃ e, some e ∈ sets ∧ ((u = some (.bool true) ∧ ∃ err, Expr.Ev M x .empty r e (.error err)) ∨ u.isBoolish = false ∨
-            ∃ p err, Apart M e p ∧ Expr.Ev M x .empty r p (.error err))) → ∃ e, Scan.Ev M x .empty (s.limited (b + 1 + vs.length) (at_ v) vs t.limits) (.error e) := by
+            ∃ p err, Apart M e p ∧ Expr.Ev M x .empty r p (.error err))) → ∃ e, Scan.Ev M x .empty (s.limited .asIs (b + 1 + vs.length) (at_ v) vs t.limits) (.error e) := by
         intro ts cs r u h2 h3 h4 h5
         rw [← List.map_id ts] at h3
         obtain ⟨qs, h6, h7, rfl⟩ := each_pairs.1 h3

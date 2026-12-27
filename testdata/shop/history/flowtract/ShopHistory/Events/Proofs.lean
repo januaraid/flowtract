@@ -7,7 +7,7 @@ import Flowtract.Verify.Branches
 
 A run reads the events of one batch and replaces the days on which they lie. An event that is in the log and in the batch is one event of the source,
 so it has one time: its old row lies on a replaced day and is gone. `Batch.window_steps` settles the choice of the batch, `Batch.source_rows` says
-which events are read, `Partitions.replace_steps` what the MERGE leaves.
+which events are read, `Batch.select_risks` that reading them does not fail, `Partitions.replace_steps` what the MERGE leaves.
 -/
 
 namespace ShopHistory.Events
@@ -79,7 +79,7 @@ theorem goal (b : Branch) : GoalOf b := by
       (restrictTo_eq he) (restrictTo_eq hL)
     refine Partitions.declared_step (t := .timestamp) fun db₀ same₀ => ?_
     refine Batch.window_steps .day (by decide) fun b e db' _ _ hB hN same => ?_
-    refine Closure.StoredSteps.plain (batch _ _) fun ch => ⟨Rel.quiet_risks _ rfl _ _ _, fun h new hn => ?_⟩
+    refine Closure.StoredSteps.plain (batch _ _) fun ch => ⟨Batch.select_risks hN hB, fun h new hn => ?_⟩
     have he' := (same rawT (by decide) (by decide) (by decide)).trans ((same₀ _ (by decide)).trans he)
     have hL' := (same logT (by decide) (by decide) (by decide)).trans ((same₀ _ (by decide)).trans hL)
     obtain ⟨k1, k2⟩ := batch_rows he' hN hB ty h
@@ -109,7 +109,7 @@ theorem goal (b : Branch) : GoalOf b := by
     have ty : ∀ r ∈ events, r.Typed [.int64, .int64, .string, .timestamp] := fun r h => (hr r h).stored.typed
     have ke : (events.map (·[0]?)).Nodup := stateSatisfies_holds.1 (ha.1.2 eventsKeyed List.mem_cons_self) events he
     refine Batch.window_steps .day (by decide) fun b e db' _ _ hB hN same => Closure.Steps.stored (by decide) ?_
-    refine Closure.Steps.table (batch _ _) fun ch => ⟨Rel.quiet_risks _ rfl _ _ _, fun h t ht => ⟨t, rfl, fun events' he' => ?_⟩⟩
+    refine Closure.Steps.table (batch _ _) fun ch => ⟨Batch.select_risks hN hB, fun h t ht => ⟨t, rfl, fun events' he' => ?_⟩⟩
     cases (he.symm.trans he' : some events = some events')
     exact logOf_below ke ty ((Below.of_perm ht.symm).trans (batch_rows ((same _ (by decide) (by decide) (by decide)).trans he) hN hB ty h).1)
 

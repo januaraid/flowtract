@@ -191,8 +191,9 @@ none connects to BigQuery or publishes a binary. "Analyzer module" (`analyzer.ym
 with the called `analyzer-module.yml`) provides the module, compares its hash with the
 committed one and runs its self-test on Linux x86_64, Windows x86_64 and macOS arm64;
 it starts by hand, when something under `analyzer/` changed. `catalog.yml` builds, checks and
-publishes the catalog page and starts by hand only. `release.yml` builds and tries the
-archives on the three systems. **No push starts a check of the product**: the checks of the
+publishes the catalog page and starts by hand only. `release.yml` builds the
+archives on the three systems and tries each in a job of its own. The check can be repeated without a new build: `gh run rerun <run> --failed`, or a
+trial run started by hand with `archives_from`, the id of the run that holds the archives, when the check scripts changed. **No push starts a check of the product**: the checks of the
 product run on our own computers, when a change can lose what one of them guards
 (`python scripts/checks.py plan`; [docs/check-inventory.md](check-inventory.md), Japanese).
 

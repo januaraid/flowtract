@@ -349,6 +349,11 @@ theorem relation_denotes {leaf : String} {e : Json} (h : relationOk leaf e = tru
 /-- 意味: 要素の設定（`config`）。無ければ空のオブジェクト。 -/
 def configOf (e : Json) : Json := (e.get? "config").getD (.obj [])
 
+/-- dbt-bigquery 1.12.5 reads the setting as `config.get("incremental_strategy") or 'merge'`, so an empty text is no strategy.
+
+意味: 増分更新のモデルに書かれた、更新の方式の名前。書かれていないか、空の文字列なら「なし」で、dbt は `merge` を使う。 -/
+def strategyOf (e : Json) : Option String := ((configOf e).getStr? "incremental_strategy").filter (· ≠ "")
+
 
 /-- An incremental model that dbt replaces at every run from one query. `full_refresh: true` alone does
 not say so: the strategy `microbatch` runs one job per time span whatever this setting says, and for a strategy
@@ -359,8 +364,8 @@ it does not know dbt stops before it writes.
 
 例: `full_refresh: true` で方式が `merge` のモデルは真、`microbatch` のモデルは偽。 -/
 def alwaysRebuilt (e : Json) : Bool :=
-  ((configOf e).get? "full_refresh").bind Json.bool? == some true && (configOf e).getStr? "incremental_strategy" != some "microbatch" &&
-    match dbtUpdate ((configOf e).getStr? "incremental_strategy") .absent with
+  ((configOf e).get? "full_refresh").bind Json.bool? == some true && strategyOf e != some "microbatch" &&
+    match dbtUpdate (strategyOf e) .absent with
     | .other _ => false
     | _ => true
 
@@ -397,7 +402,7 @@ def kindOf (e : Json) : NodeKind :=
 * `e` — `nodes` の要素。例: 方式が `microbatch` で `full_refresh: true` のモデル
 * `name` — その方式の名前。例: `microbatch` -/
 theorem other_strategy_not_table (e : Json) (name : String) (hi : (configOf e).getStr? "materialized" = some "incremental")
-    (hs : (configOf e).getStr? "incremental_strategy" = some name) (hm : name ≠ "merge") (ho : name ≠ "insert_overwrite") :
+    (hs : strategyOf e = some name) (hm : name ≠ "merge") (ho : name ≠ "insert_overwrite") :
     kindOf e ≠ .table := by
   have hr : alwaysRebuilt e = false := by
     by_cases hb : name = "microbatch"
@@ -488,6 +493,8 @@ structure Context where
   hookSources : List (String × HookTable)
   /-- 意味: フックと本文の中で、プロジェクトのマクロかパッケージが取って代わる語（`this`、`ref`、`source`、`config` のうち）。 -/
   hookShadows : List String
+  /-- 意味: 実行先の設定（`target`）の項目のうち、成果物から決まるものと、その値。 -/
+  target : List (String × String) := []
   /-- 意味: ソースの、SQL の中での書き方（`relation_name`）と名前。同じプロジェクトのノードが作るテーブルを指すソースは
   入れない（`ref()` で読む SQL と、書き方が同じだから）。 -/
   sourceTexts : List (String × String)
@@ -856,7 +863,7 @@ def configFields (k : NodeKind) : List Field :=
     { key := "contract", shape := Json.isObj
       cls := if k = .materializedView then .noEffect else .premise [.obj [("alias_types", .bool true), ("enforced", .bool false)],
           .obj [("alias_types", .bool false), ("enforced", .bool false)]]
-        "The columns of the query have the names and the types of the contract; otherwise dbt stops before the table is written. dbt learns them by sending the query once more on its own (WHERE FALSE), and this query ends without an error, also for a view, whose creation itself evaluates nothing."
+        "Before it creates anything, dbt sends the query once more on its own (WHERE FALSE), to compare its columns with the contract, and this query ends without an error, also for a view, whose creation itself evaluates nothing."
       why := if k = .materializedView then "not used: the model is a materialized view"
         else "the table gets the columns in the order of the contract, and a NULL in a column declared not_null makes the run fail" },
     { key := "grants", cls := .premise [.obj []] revokePremise
@@ -865,9 +872,9 @@ def configFields (k : NodeKind) : List Field :=
           "The account that runs the pipeline may change the access list of the other dataset." else .noEffect
       why := if k = .view ∨ k = .materializedView then "changes the access list of another dataset; the rows are unchanged"
         else "not used: the model is no view" },
-    { key := "kms_key_name", cls := .premise [.null]
+    { key := "kms_key_name", cls := if k = .view then .noEffect else .premise [.null]
         "The account that runs the pipeline may use the encryption key."
-      why := "the rows are unchanged; without access to the key the job fails" },
+      why := if k = .view then "not sent: the model is a view" else "the rows are unchanged; without access to the key the job fails" },
     { key := "job_execution_timeout_seconds", cls := .premise [.null]
         "The jobs of the model end within the configured time."
       why := "a job that takes longer fails" },
@@ -1476,6 +1483,9 @@ def hookRuns (h : Json) : Bool := (h.get? "transaction").bind Json.bool? != some
 /-- 意味: モデルのテーブルの名前（SQL に書く形）。 -/
 def relationOf (e : Json) : String := (e.getStr? "relation_name").getD ""
 
+/-- 意味: フックの中の `model` の項目のうち、値を読むもの。dbt は、実行のとき、成果物に書かれた要素と同じ値を渡す。 -/
+def modelKeys : List String := ["name", "alias", "schema", "database", "package_name", "unique_id", "resource_type"]
+
 /-- The names a hook of the model can use. dbt collects every `ref` and `source` of a hook when it
 parses the project, so that what they stand for is in `depends_on.nodes`, and refuses at run time a
 reference that is not there. `this` has the parts of the relation as plain texts.
@@ -1484,10 +1494,12 @@ reference that is not there. `this` has the parts of the relation as plain texts
 def hookNames (ctx : Context) (e : Json) : HookNames :=
   { own := relationOf e
     parts := match relationParts "alias" e with
-      | some p => [("database", p.1), ("schema", p.2.1), ("identifier", p.2.2), ("table", p.2.2), ("name", p.2.2)]
+      | some p => [("database", p.1), ("schema", p.2.1), ("identifier", p.2.2), ("table", p.2.2), ("name", p.2.2), ("project", p.1), ("dataset", p.2.1)]
       | none => []
     refs := (ctx.hookRefs.filter fun x => (dependsOn e).contains x.1).map (·.2)
     sources := (ctx.hookSources.filter fun x => (dependsOn e).contains x.1).map (·.2)
+    target := ctx.target
+    model := modelKeys.filterMap fun k => (e.getStr? k).map (k, ·)
     shadowed := ctx.hookShadows }
 
 /-- 意味: 名前 `key` のフックのうち実行されるものの SQL を、書かれた順に並べたもの。空白だけのものは、
@@ -1504,8 +1516,10 @@ def hookProblems (ctx : Context) (key : String) (e : Json) : List (String × Str
     | some raw =>
       match hookText (hookNames ctx e) raw with
       | none => some ("hook with Jinja whose value is not in the artifact: config." ++ key ++
-          " (read are {{ this }}, {{ this.schema }} and the like, {{ ref('model') }}, {{ source('source', 'table') }}, for tables the model depends on, if no macro or package of the project is named this, ref or source; "
-          ++ "call a macro inside config() of the model file, where its text is written into the manifest, or move the statement into the model)", Json.quote raw)
+          " (what is missing is the compiled text of the hook: dbt writes the hook as it stands in the project. Read are {{ this }}, {{ this.schema }} and the like, {{ ref('model') }}, {{ source('source', 'table') }}, for tables the model depends on, "
+          ++ "{{ model.name }} and the like, '{{ invocation_id }}' as a whole string, {{ target.project }}, {{ target.schema }}, {{ target.name }}, if no macro or package of the project is named this, ref, source, target, model or invocation_id. Of target only what the artifact shows is read: "
+          ++ "the project and the schema where the project writes a model or a seed without its own, or a model with schema: s is in <target schema>_s; the name if the compile was made with --target; "
+          ++ "call a macro inside config() of the model file, where its text is written into the manifest (post_hook=my_macro(), without quotation marks), or move the statement into the model)", Json.quote raw)
       | some s => if wholeText s then none
           else some ("SQL with an unterminated comment or quotation: config." ++ key, Json.quote raw)
 
@@ -1632,8 +1646,8 @@ def contractOf (e : Json) : List ContractColumn :=
         notNull := hasConstraint "not_null" kv.2 }
   else []
 
-/-- dbt writes `not_null`, `primary_key` and `foreign_key` into the statement, `unique` and `check` not at all for BigQuery. The keys are left out of the statement of the model
-(`contractColumns`), so that nothing but names may stand in them.
+/-- dbt writes `not_null`, `primary_key` and `foreign_key` into the statement, `unique` and `check` not at all for BigQuery. The primary key is analysed with the creating
+statement (`keysOf`), a foreign key is not, because that needs the other table (`foreignProblems`). Nothing but names may stand in them.
 
 意味: 制約一つが、契約の意味を変えない形で書かれていること。文に書かれる主キーと外部キーでは、名前、列、参照先のどれも、名前だけからなる。 -/
 def constraintOk (x : Json) : Bool :=
@@ -1648,6 +1662,77 @@ def constraintOk (x : Json) : Bool :=
       else (text "expression").isEmpty || referenceText (text "expression")
   | some t => ["unique", "check"].contains t
   | none => false
+
+/-- 意味: 制約の一覧のうち、種類が `kind` で、契約の意味を変えない形のもの。 -/
+def constraintsOf (kind : String) (c : Json) : List Json :=
+  (((c.get? "constraints").bind Json.items?).getD []).filter fun x => x.getStr? "type" == some kind && constraintOk x
+
+/-- dbt writes the key of a column beside the column and gives it no name there; the key of a model may have one, and BigQuery refuses the statement then, as the analyzer does.
+
+意味: 強制される契約の主キーを、テーブルを作る文に書く形にしたもの。列に書かれたものも、列の一覧の後に置く形で書く。強制しなければ空。
+
+例: `primary key (id) not enforced`。 -/
+def keysOf (e : Json) : List String :=
+  if !enforced e then [] else
+  ((contractOf e).zip (columnEntries e)).flatMap (fun x => (constraintsOf "primary_key" x.2.2).map fun _ => "primary key (" ++ x.1.name ++ ") not enforced") ++
+  (constraintsOf "primary_key" e).map fun x =>
+    (match x.getStr? "name" with | none | some "" => "" | some n => "constraint " ++ n ++ " ") ++
+      "primary key (" ++ ", ".intercalate (((x.get? "columns").bind Json.strs?).getD []) ++ ") not enforced"
+
+/-- 意味: 強制される契約の外部キー。左はキーの列、右は制約。列に書かれたものでは、その列。 -/
+def foreignKeys (e : Json) : List (List String × Json) :=
+  if !enforced e || kindOf e == .view then [] else
+  ((contractOf e).zip (columnEntries e)).flatMap (fun x => (constraintsOf "foreign_key" x.2.2).map ([x.1.name], ·)) ++
+  (constraintsOf "foreign_key" e).map fun x => (((x.get? "columns").bind Json.strs?).getD [], x)
+
+/-- 意味: 外部キーが参照するテーブルと、名前の挙がっている列の数。`REFERENCES` の後に、書かれたまま置かれるものでは、`(` の前と、括弧の中の名前の数。 -/
+def foreignTarget (x : Json) : String × Nat :=
+  let columns := ((x.get? "to_columns").bind Json.strs?).getD []
+  match x.getStr? "to", columns with
+  | some t, _ :: _ => if t.isEmpty then written else (t, columns.length)
+  | _, _ => written
+where
+  written : String × Nat :=
+    let ps := GoogleSql.Lex.lex ((x.getStr? "expression").getD "").toList
+    (String.ofList ((ps.takeWhile (!·.is '(')).flatMap (·.chars)), ((ps.dropWhile (!·.is '(')).filter fun p => p.is ',').length + 1)
+
+/-- 意味: 名前を、逆引用符を除き、大文字と小文字を区別せずに比べる形にしたもの。 -/
+def bareName (s : String) : String := (String.ofList (s.toList.filter (· != '`'))).toLower
+
+/-- BigQuery refuses a reference without a dataset (observed 2026-12-26), and dbt sets no default dataset.
+
+意味: 強制される契約の制約のうち、BigQuery がどの実行でも受け付けないもの。1 つの列に 2 度書かれた NOT NULL、参照先にデータセットの無い外部キー、契約に無い列、列の無い外部キー、
+参照先と数の合わない列。 -/
+def foreignProblems (e : Json) : List (String × String) :=
+  (if !enforced e || kindOf e == .view then [] else
+    ((columnEntries e).filter fun kv => 1 < (constraintsOf "not_null" kv.2).length).map fun kv => ("two not_null constraints of one column, which BigQuery refuses", kv.1)) ++
+  ((foreignKeys e).filter fun x => ((foreignTarget x.2).1.splitOn ".").length < 2).map (fun x => ("a foreign key that refers to a table without its dataset, which BigQuery refuses", x.2.render)) ++
+  ((foreignKeys e).filter fun x => x.1.isEmpty || x.1.length != (foreignTarget x.2).2 || !x.1.all fun n => ((contractOf e).map (bareName ·.name)).contains (bareName n)).map fun x =>
+    ("a foreign key whose columns are not columns of the contract, or not as many as those it refers to", x.2.render)
+
+/-- dbt sets no default project for the statement, so BigQuery takes the project the job runs in. It is read as the project of the table; if the job runs in another one, the reference is to a
+table of another project, or to none, and the statement fails (`GoogleSql.foreignText` asks to confirm that it does not).
+
+意味: 強制される契約の外部キーを、文が加えるキーと同じ規則で確かめられる形にしたもの（`Translate.keyFault?`）。 -/
+def foreignOf (e : Json) : List ForeignKey :=
+  (foreignKeys e).map fun x =>
+    let bare (cs : List Char) : String := String.ofList (cs.filter fun c => c != '`' && !c.isWhitespace)
+    let to := bare (foreignTarget x.2).1.toList
+    { name := (x.2.getStr? "name").getD "", columns := x.1.map (bare ·.toList)
+      to := if (to.splitOn ".").length = 2 then ((e.getStr? "database").getD "") ++ "." ++ to else to
+      refers := match x.2.getStr? "to", ((x.2.get? "to_columns").bind Json.strs?).getD [] with
+        | some t, c :: cs => if t.isEmpty then written x.2 else (c :: cs).map (bare ·.toList)
+        | _, _ => written x.2 }
+where
+  written (x : Json) : List String :=
+    let inner := ((GoogleSql.Lex.lex ((x.getStr? "expression").getD "").toList).dropWhile (!·.is '(')).drop 1
+    ((String.ofList (((inner.takeWhile (!·.is ')')).flatMap (·.chars)).filter fun c => c != '`' && !c.isWhitespace)).splitOn ",")
+
+/-- 意味: 強制される契約の外部キーのうち、同じ名前が 2 度あるもの。BigQuery は、同じ名前の制約を 2 つ宣言する文を断る（2026-12-26 に観測）。列に書かれた制約の名前は、文に書かれないので数えない。 -/
+def twiceNamed (e : Json) : List (String × String) :=
+  if !enforced e || kindOf e == .view then [] else
+    let names := ((constraintsOf "foreign_key" e).filterMap (·.getStr? "name")).map (LetterCase.letterKey ·) |>.filter (!·.isEmpty)
+    if names.eraseDups.length = names.length then [] else [("two constraints of the enforced contract with one name, which BigQuery refuses", ", ".intercalate (names.map String.ofList))]
 
 /-- 意味: 強制される契約のうち、送られる文を決められないもの。ビューでは、dbt は契約をクエリの列と比べるだけで、送る文には書かないので、
 型の無い列だけを挙げる。 -/
@@ -1688,6 +1773,9 @@ def partitionOf (e : Json) : Option PartitionSpec :=
         granularity := ((p.getStr? "granularity").getD "day").toLower
         range := rangeOf p }
 
+/-- 意味: 分割の列の名前。設定では、逆引用符で囲んで書いてもよい。列の名前として読めなければ、書かれたまま。 -/
+def partitionColumn (p : PartitionSpec) : String := (((clauseColumns p.field).filter (·.length == 1)).bind List.head?).getD p.field
+
 /-- 意味: 分割の宣言が、パーティションを複製のジョブで置き換えるとしていること（`copy_partitions`）。 -/
 def copiesPartitions (e : Json) : Bool :=
   partitionDeclared e && (((configOf e).get? "partition_by").bind (·.get? "copy_partitions")).bind Json.bool? == some true
@@ -1704,7 +1792,8 @@ def partitionTypeProblems (e : Json) : List (String × String) :=
     else if kv.1 == "range" then if kv.2.same .null || Json.isObj kv.2 then none else bad "a start, an end and an interval"
     else none
 
-/-- 意味: 分割の宣言のうち、読めないものと、dbt か BigQuery がどの実行でも受け付けないもの（`partitionTypeProblems`、`rangeProblem`）。 -/
+/-- 意味: 分割の宣言のうち、読めないものと、dbt か BigQuery がどの実行でも受け付けないもの（`partitionTypeProblems`、`rangeProblem`）。
+常に作り直す増分更新のモデルでも、dbt は、`copy_partitions` に合わない方式なら、作り直す前に止まる。 -/
 def partitionProblems (e : Json) : List (String × String) :=
   if !partitionDeclared e then [] else
   match partitionOf e with
@@ -1716,6 +1805,8 @@ def partitionProblems (e : Json) : List (String × String) :=
       [("config.partition_by of an int64 column without a range of numbers", "")] else []) ++
     (if p.dataType == "int64" then p.range.toList.filterMap fun (a, b, i) => (rangeTextProblem a b i).map fun why =>
       ("config.partition_by.range that BigQuery refuses (" ++ why ++ ")", a ++ ", " ++ b ++ ", " ++ i) else []) ++
+    (if (configOf e).getStr? "materialized" == some "incremental" && alwaysRebuilt e && copiesPartitions e && strategyOf e != some "insert_overwrite" then
+      [("config.partition_by.copy_partitions with a strategy other than insert_overwrite and microbatch: dbt stops, also with full_refresh: true", "true")] else []) ++
     partitionTypeProblems e
 
 /-- 意味: 設定に書かれた文字列の一覧（無いか `null` なら空）。 -/
@@ -1733,7 +1824,7 @@ def listProblems (e : Json) : List (String × String) :=
       fun k => match (configOf e).get? k with
         | none | some .null => none
         | some v => if isStrs v then none else some ("not a list of texts: config." ++ k, v.render)) ++
-    if !["merge"].contains (((configOf e).getStr? "incremental_strategy").getD "merge") then [] else
+    if !["merge"].contains ((strategyOf e).getD "merge") then [] else
     (if (listOf "merge_update_columns" e).isEmpty || (listOf "merge_exclude_columns" e).isEmpty then [] else [Never.mergeColumns.on "dbt fails"]) ++
     ((listOf "merge_exclude_columns" e).filter (·.toList.any LetterCase.cased)).map fun c =>
       ("a name in config.merge_exclude_columns with a letter outside ASCII that has capital and small forms: which columns dbt leaves is not known", Json.quote c)
@@ -1750,10 +1841,7 @@ def clusterOf (e : Json) : List String :=
 
 意味: モデルのテーブルを作る文の、`partition by` と `cluster by` が挙げる列。 -/
 def layoutOf (e : Json) : List LayoutColumn :=
-  ((partitionOf e).map fun p => (⟨p.field, [p.dataType.toUpper], some (p.dataType != "int64")⟩ : LayoutColumn)).toList ++ clusterColumns (clusterOf e)
-
-/-- 意味: モデルか `snapshot` のテーブルを作る文の、分割とクラスタ化の句。 -/
-def clausesOf (e : Json) : String := storedAs ((partitionOf e).map (·.clause)) (clusterOf e) none
+  ((partitionOf e).map fun p => (⟨partitionColumn p, [p.dataType.toUpper], some (p.dataType != "int64")⟩ : LayoutColumn)).toList ++ clusterColumns (clusterOf e)
 
 /-- The objects inside a model whose keys are classified, with their tables and places.
 
@@ -1811,12 +1899,28 @@ def isPositive : Json → Bool
   | .num s | .str s => positiveText s
   | _ => false
 
-/-- `INTERVAL x HOUR` in `TIMESTAMP_ADD` takes a whole number.
+/-- `INTERVAL x HOUR` in `TIMESTAMP_ADD` takes a whole number. With 0 BigQuery creates the table, and it is gone at once (2026-12-26).
 
-意味: 0 以上の整数か、それだけを書いた文字列であること。例: `24`。`1.5` は違う。 -/
+意味: 1 以上の整数か、それだけを書いた文字列であること。例: `24`。`1.5` と `0` は違う。 -/
 def isWhole : Json → Bool
-  | .num s | .str s => s ≠ "" && s.toList.all (·.isDigit)
+  | .num s | .str s => countWord s
   | _ => false
+
+/-- For a materialized view dbt computes the time itself (`timedelta(hours=…)`), which fails for a text; it passes 0, `false` and the empty text over.
+
+意味: 値が、dbt がマテリアライズドビューの期限を計算できる 0 より大きい数か、読み飛ばすもの（0、`false`、空の文字列）であること。 -/
+def isDuration : Json → Bool
+  | .num s => positiveText s || !(s.toList.any fun c => c.isDigit && c != '0')
+  | .str s => s == ""
+  | .bool b => !b
+  | _ => false
+
+/-- 意味: 時間の数 `v` だけ後の時刻を、テーブルの期限にできるかどうか（`GoogleSql.expiryFits`）。整数でない数は、端数を切り捨てて調べ、0 になるものは調べない。実行の時点によって変わるなら「なし」。 -/
+def hoursFit : Json → Option Bool
+  | .num s | .str s => match (s.takeWhile (· != '.')).toNat? with
+    | some (n + 1) => GoogleSql.expiryFits ((n + 1) * 3600)
+    | _ => some true
+  | _ => some true
 
 /-- 意味: 真偽値か、それだけを書いた文字列であること。 -/
 def isTruth : Json → Bool
@@ -1825,22 +1929,36 @@ def isTruth : Json → Bool
   | _ => false
 
 /-- dbt writes these values between `OPTIONS(` and `)` as they are, `kms_key_name` between single quotation marks. Labels, tags and descriptions are left out here: dbt writes
-them as texts with escapes of its own.
+them as texts with escapes of its own. Which kind sends which option: `get_common_options`, `get_table_options`, `get_view_options` and `BigQueryOptionsConfig` of dbt-bigquery 1.12.5.
 
-意味: dbt が `OPTIONS` の中にそのまま書く設定の表。設定の名前、値がその形であるか、形の説明。 -/
-def optionShapes : List (String × (Json → Bool) × String) :=
-  [ ("hours_to_expiration", isWhole, "a whole number of hours, written with digits only"),
-    ("refresh_interval_minutes", isPositive, "a number greater than 0"),
-    ("require_partition_filter", isTruth, "true or false"),
-    ("enable_change_history", isTruth, "true or false"),
-    ("enable_refresh", isTruth, "true or false"),
-    ("kms_key_name", fun v => (v.str?).any (quotedOnce '\''), "one text without quotation marks and backslashes"),
-    ("max_staleness", fun v => (v.str?).any (optionFits "max_staleness"), OptionKind.interval.form),
-    ("expiration_timestamp", fun v => (v.str?).any (optionFits "expiration_timestamp"), OptionKind.instant.form) ]
+意味: 要素 `e` について、dbt が `OPTIONS` の中にそのまま書く設定の表。設定の名前、値がその形であるか、形の説明。種類ごとに、dbt が送る設定だけを挙げる。ビューでは期限だけ、マテリアライズドビュー
+だけのものは、そこでだけである。`enable_refresh` が偽なら、dbt は更新の間隔と `max_staleness` を送らない。絞り込みの必須化は、`partition_by` があるときだけ送る。 -/
+def optionShapes (e : Json) : List (String × (Json → Bool) × String) :=
+  let key : String × (Json → Bool) × String :=
+    ("kms_key_name", fun v => (v.str?).any fun s => quotedOnce '\'' s && GoogleSql.keyText s, "the name of a key, such as projects/p/locations/l/keyRings/r/cryptoKeys/k, without quotation marks and backslashes")
+  let written (k : String) := !(((configOf e).get? k).getD .null).isNull
+  if kindOf e == .view then [("hours_to_expiration", fun v => isWhole v && hoursFit v != some false, "a whole number of hours greater than 0, written with digits only, that ends before the year 10000")]
+  else if kindOf e == .materializedView then
+    [("hours_to_expiration", fun v => isDuration v && hoursFit v != some false, "a number of hours greater than 0, without quotation marks, that ends before the year 10000: dbt computes with it"), key, ("enable_refresh", isTruth, "true or false")] ++
+      (if ((configOf e).get? "enable_refresh").any (fun v => v.bool? == some false || (v.str?).any (·.toLower == "false")) then [] else
+        [("refresh_interval_minutes", isPositive, "a number greater than 0"),
+          ("max_staleness", fun v => (v.str?).any (optionFits "max_staleness"), OptionKind.interval.form)]) ++
+      [("expiration_timestamp", fun v => (v.str?).any (optionFits "expiration_timestamp"), OptionKind.instant.form)]
+  else
+    [("hours_to_expiration", fun v => isWhole v && hoursFit v != some false, "a whole number of hours greater than 0, written with digits only, that ends before the year 10000"), key, ("enable_change_history", isTruth, "true or false")] ++
+      if written "partition_by" then [("require_partition_filter", isTruth, "true or false")] else []
+
+/-- 意味: `optionShapes` の設定のうち、Flowtract が計算しない値が書かれているものについて、外で確認する事実。 -/
+def optionPremises (e : Json) : List (String × String) :=
+  (optionShapes e).flatMap fun x => if ["max_staleness", "expiration_timestamp"].contains x.1 then
+    ((configOf e).getStr? x.1).toList.flatMap (computedPremises ("config." ++ x.1) x.1)
+    else if x.1 == "hours_to_expiration" then
+      (((configOf e).get? x.1).filter fun v => (hoursFit v).isNone).toList.map fun v => ("config." ++ x.1, GoogleSql.computedOption "expiration_timestamp" ("the time " ++ v.render ++ " hours after the start"))
+    else []
 
 /-- 意味: dbt が `OPTIONS` の中にそのまま書く設定のうち、決まった形でないもの。 -/
 def optionProblems (e : Json) : List (String × String) :=
-  optionShapes.filterMap fun x =>
+  (optionShapes e).filterMap fun x =>
     match (configOf e).get? x.1 with
     | none | some .null => none
     | some v => if x.2.1 v then none else some ("config." ++ x.1 ++ " is not " ++ x.2.2, v.render)
@@ -1851,24 +1969,44 @@ def switchedOn (key : String) (c : Json) : Bool :=
   | none | some .null | some (.bool false) | some (.str "") | some (.arr []) | some (.obj []) => false
   | some _ => true
 
-/-- dbt writes a description into `OPTIONS` with the escapes of JSON (`sql_escape` of dbt-bigquery: `json.dumps`), where a character above U+FFFF becomes the
-two halves of a surrogate pair, `\ud83d\ude00`. GoogleSQL knows these escapes for single characters only and refuses a half, so the statement fails. Every other
-escape of JSON means the same character in GoogleSQL. The description of a column goes through the API and is not concerned; neither are labels, which are
-written as Python prints them.
+/-- For a materialized view dbt takes the `description` of `config` only, if `persist_docs` is not empty. The description of an ordinary view and of a table is that of the model.
 
-意味: `persist_docs` がテーブルの説明を書き込むとき、説明の文字のうち、dbt が GoogleSQL の文字列として書けないもの（U+FFFF より後ろの文字。絵文字、一部の漢字など）が
-あるという理由。マテリアライズドビューの文に書き込まれるのは、`config` の中の `description` だけで、`persist_docs` が空でなければ書き込まれるとみなす。
-ふつうの説明は API で付くので、どの文字でもよい。BigQuery が許す長さを超える説明も挙げる。 -/
+意味: dbt が、テーブルかビューを作る文の `OPTIONS` に書く説明。書かなければ「なし」。 -/
+def writtenDescription (e : Json) : Option String :=
+  if kindOf e == .materializedView then if switchedOn "persist_docs" (configOf e) then (configOf e).getStr? "description" else none
+  else if ((configOf e).get? "persist_docs").any (switchedOn "relation") then e.getStr? "description" else none
+
+/-- `json.dumps` of Python, without the quotation marks around it: `sql_escape` of dbt-bigquery. A character above U+FFFF becomes the two halves of a surrogate pair,
+`\ud83d\ude00`; GoogleSQL refuses a half, and so does the analyzer, which reads this text in the creating statement. Every other escape means the same character in GoogleSQL.
+
+意味: 文字列 `s` を、JSON の文字列の書き方に直したもの。ASCII の印字できる文字のほかは、`\u` と 16 進の 4 桁で書く。 -/
+def jsonEscaped (s : String) : String :=
+  let unit (n : Nat) : List Char := '\\' :: 'u' :: [n / 4096 % 16, n / 256 % 16, n / 16 % 16, n % 16].map Nat.digitChar
+  String.ofList (s.toList.flatMap fun c =>
+    let n := c.toNat
+    if c == '"' then ['\\', '"'] else if c == '\\' then ['\\', '\\'] else if c == '\n' then ['\\', 'n'] else if c == '\r' then ['\\', 'r'] else if c == '\t' then ['\\', 't']
+    else if n == 8 then ['\\', 'b'] else if n == 12 then ['\\', 'f'] else if 32 ≤ n && n < 127 then [c]
+    else if n < 65536 then unit n else unit (55296 + (n - 65536) / 1024) ++ unit (56320 + (n - 65536) % 1024))
+
+#guard jsonEscaped "a\"b\\\n注😀" == "a\\\"b\\\\\\n\\u6ce8\\ud83d\\ude00"
+
+/-- The analyzer refuses the halves of a surrogate pair too; the rule stands here so that the reason names the setting and the way out.
+
+意味: `persist_docs` が書き込む説明のうち、BigQuery が許す長さを超えるものと、dbt が GoogleSQL の文字列として書けない文字（U+FFFF より後ろの文字。絵文字など）のあるもの。列の説明は API で付くので、どの文字でもよい。 -/
 def docProblems (e : Json) : List (String × String) :=
-  let written := if kindOf e == .materializedView then if switchedOn "persist_docs" (configOf e) then (configOf e).getStr? "description" else none
-    else if ((configOf e).get? "persist_docs").any (switchedOn "relation") then e.getStr? "description" else none
   let columns := if ((configOf e).get? "persist_docs").any (switchedOn "columns") then (columnEntries e).filterMap (·.2.getStr? "description") else []
-  ((written.toList.filter (GoogleSql.descriptionTooLong false)).map fun s =>
+  (((writtenDescription e).toList.filter (GoogleSql.descriptionTooLong false)).map fun s =>
       ("the description is longer than the 16,384 characters BigQuery allows for a table, and persist_docs writes it", toString s.length)) ++
   ((columns.filter (GoogleSql.descriptionTooLong true)).map fun s =>
       ("the description of a column is longer than the 1,024 characters BigQuery allows, and persist_docs.columns writes it", toString s.length)) ++
-  (written.toList.filter fun s => s.toList.any fun c => decide (0xFFFF < c.val)).map fun s =>
-      ("the description has a character above U+FFFF (an emoji, a rare character) and persist_docs.relation is on: dbt writes it as an escape that BigQuery refuses, and the statement that creates the table fails; leave the character out, or switch persist_docs.relation off", Json.quote s)
+  ((writtenDescription e).toList.filter fun s => s.toList.any fun c => decide (0xFFFF < c.val)).map fun s =>
+    ("the description has a character above U+FFFF (an emoji, a rare character) and persist_docs.relation is on: dbt writes it as an escape that BigQuery refuses, and the statement that creates the table fails; leave the character out, or switch persist_docs.relation off", Json.quote s)
+
+/-- 意味: モデルに付けるラベル。書かれた設定の名前（`labels` か、`labels_from_meta` があれば `meta` も）と、キーと値。同じキーなら `labels` が優先する。 -/
+def labelsOf (e : Json) : List (String × String × Json) :=
+  let of (key : String) := (((configOf e).get? key).getD .null).fields
+  let added := if switchedOn "labels_from_meta" (configOf e) && (kindOf e != .materializedView || writesPointer true e) then (of "meta").filter fun kv => !(of "labels").any (·.1 == kv.1) else []
+  (of "labels").map (("labels", ·)) ++ added.map (("meta", ·))
 
 /-- `OPTIONS(labels = [('key', 'value')])` takes pairs of texts, and so does `tags`. dbt writes another value as Python prints it: a number, `True`,
 `None`, a list. BigQuery refuses such a list. A text is written as Python prints it as well, in the quotation marks that need the fewest escapes; the escapes
@@ -1876,18 +2014,20 @@ it uses (`\\`, `\'`, `\n`, `\r`, `\t`, `\x`, `\u`, `\U`) mean the same character
 materialized view is not written with it, but with the view for its latest version.
 
 意味: テーブルのラベル（`labels`。`labels_from_meta` があれば `meta` も）とタグ（`resource_tags`）のうち、値が文字列でないものと、
-ラベルのうち、キーか値が BigQuery の許さないもの（`labelText`）と、ラベルが 64 個を超えること。dbt はそのまま `OPTIONS` に書くので、テーブルを作る文が失敗する。
+ラベルのうち、キーか値が BigQuery の許さないもの（`labelText`）と、タグのうち、キーが `tagKeyText` の形でないものと、ラベルが 64 個を超えること。dbt はそのまま `OPTIONS` に書くので、テーブルを作る文が失敗する。
 
 例: `labels: {priority: 1}` では、`labels.priority`。`labels: {priority: '1'}` なら、空。`labels: {team: 'Sales Team'}` では、`labels.team`。 -/
 def labelProblems (e : Json) : List (String × String) :=
   let of (key : String) := (((configOf e).get? key).getD .null).fields
-  let added := if switchedOn "labels_from_meta" (configOf e) && (kindOf e != .materializedView || writesPointer true e) then (of "meta").filter fun kv => !(of "labels").any (·.1 == kv.1) else []
-  let labels := (of "labels").map (("labels", ·)) ++ added.map (("meta", ·))
+  let labels := labelsOf e
   (if labels.length ≤ 64 then [] else [("more labels on a table than the 64 BigQuery allows (config.labels, config.meta with labels_from_meta)", toString labels.length)]) ++
   (labels ++ (of "resource_tags").map (("resource_tags", ·))).filterMap fun x =>
     match x.2.2.str? with
     | some v =>
-      if x.1 == "resource_tags" || (GoogleSql.labelText true x.2.1 && GoogleSql.labelText false v) then none else
+      if x.1 == "resource_tags" then
+        if GoogleSql.tagKeyText x.2.1 && GoogleSql.tagText v then none else
+          some ("a tag of the table that BigQuery does not know by this name, so that the statement creating the table fails; write the project or the organization of the key before it, such as shop-project/env, and the short name of a value: config.resource_tags." ++ x.2.1, x.2.2.render)
+      else if (GoogleSql.labelText true x.2.1 && GoogleSql.labelText false v) then none else
         some ("a label of the table that BigQuery does not allow, so that the statement creating the table fails: " ++ GoogleSql.labelRule ++ "; write it so" ++
           (if x.1 == "meta" then ", or switch labels_from_meta off" else "") ++ ": config." ++ x.1 ++ "." ++ x.2.1, x.2.2.render)
     | none =>
@@ -1919,12 +2059,40 @@ def contractTextProblems (e : Json) : List (String × String) :=
 /-- 意味: `partition_expiration_days` の値のうち、0 より大きい数でも、それだけを書いた文字列でもないもの。dbt は値をそのまま OPTIONS の中に書くので、ほかの設定を
 書き足す文字列でありうる。日付か時刻で分割しないテーブルに書かれた期限も挙げる。BigQuery は、テーブルを作るその文を拒む（2026-12-26 に観察した）。ビューでは、どちらの種類でも送られない。 -/
 def expiryProblems (e : Json) : List (String × String) :=
-  if kindOf e == .view then [] else
+  if kindOf e == .view || kindOf e == .materializedView then [] else
   match (configOf e).get? "partition_expiration_days" with
   | none | some .null => []
   | some v => (if isPositive v then [] else [("config.partition_expiration_days is not a number greater than 0", v.render)]) ++
-      if kindOf e == .materializedView || (partitionOf e).any (·.dataType != "int64") then [] else
+      if (partitionOf e).any (·.dataType != "int64") then [] else
         [("config.partition_expiration_days for a table that config.partition_by does not partition by a date or a time: BigQuery refuses the statement that creates the table", v.render)]
+
+/-- 意味: 強制される契約の列。どれかの名前か型が決まった形でなければ（`contractTextProblems` が断る）、空。 -/
+def plainContract (e : Json) : List ContractColumn :=
+  if (contractOf e).all fun c => nameText c.name && typeText c.dataType then contractOf e else []
+
+/-- The expiration of a materialized view with `hours_to_expiration` is a time that dbt computes itself; it is not in this text (`hoursFit` is its rule).
+
+意味: dbt が、テーブルかビューを作る文の `OPTIONS` に書く設定の、名前と値の文字列。断られる値のもの（`optionProblems`、`labelProblems`、`expiryProblems`）は除く。 -/
+def optionsOf (e : Json) : List (String × String) :=
+  let text : Json → String := fun | .str s => s | v => v.render
+  let shaped (k : String) : Option String :=
+    (((configOf e).get? k).filter fun v => !v.isNull && (optionShapes e).any fun x => x.1 == k && x.2.1 v).map text
+  let pairs (l : List (String × Json)) : String := "[" ++ ", ".intercalate (l.map fun kv => "('" ++ kv.1 ++ "', '" ++ text kv.2 ++ "')") ++ "]"
+  let tags := (((configOf e).get? "resource_tags").getD .null).fields
+  let as (name : String) (v : Option String) : List (String × String) := v.toList.map (name, ·)
+  (if kindOf e == .materializedView then [] else as "expiration_timestamp" ((shaped "hours_to_expiration").map ("TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL " ++ · ++ " hour)"))) ++
+    as "description" ((if (docProblems e).isEmpty then writtenDescription e else none).map ("\"\"\"" ++ jsonEscaped · ++ "\"\"\"")) ++
+    (if (labelProblems e).isEmpty then
+      (if (labelsOf e).isEmpty then [] else [("labels", pairs ((labelsOf e).map (·.2)))]) ++ if tags.isEmpty then [] else [("tags", pairs tags)] else []) ++
+    as "kms_key_name" ((shaped "kms_key_name").map ("'" ++ · ++ "'")) ++
+    (if (expiryProblems e).isEmpty && kindOf e != .view && kindOf e != .materializedView then
+      as "partition_expiration_days" ((((configOf e).get? "partition_expiration_days").filter (!·.isNull)).map text) else []) ++
+    (["require_partition_filter", "enable_change_history", "enable_refresh", "refresh_interval_minutes", "max_staleness", "expiration_timestamp"].flatMap fun k => as k (shaped k))
+
+/-- 意味: モデルか `snapshot` のテーブルかビューを作る文の、分割とクラスタ化の句。断られる句（`partitionProblems`、`clusterProblems`）は除く。ビューには書かれない。 -/
+def clausesOf (e : Json) : String :=
+  if kindOf e == .view then ""
+  else storedAs (if (partitionProblems e).isEmpty then (partitionOf e).map (·.clause) else none) ((clusterOf e).filter fun s => (clauseColumns s).isSome)
 
 /-- 意味: 設定に書かれた `partition_expiration_days` の値。書かれていないか null なら空。 -/
 def expirationDays (e : Json) : List Json :=
@@ -1937,7 +2105,7 @@ def expiryOf (e : Json) : Schema.Expiry :=
   | [] => .never
   | [.num d] | [.str d] =>
     .ofDays ((partitionOf e).bind fun p =>
-      if ["date", "timestamp", "datetime"].contains p.dataType then (Schema.PartitionUnit.ofName? p.granularity).map (p.field, ·) else none) (some d)
+      if ["date", "timestamp", "datetime"].contains p.dataType then (Schema.PartitionUnit.ofName? p.granularity).map (partitionColumn p, ·) else none) (some d)
   | _ => .anyRow
 
 /-- The materialization of a materialized view also runs the hooks with `transaction: false` (`materialized_view_setup` and
@@ -2064,10 +2232,55 @@ def pointerTextProblems (e : Json) : List (String × String) :=
   if ((e.get? "version").getD .null).isNull || leafOk (pointerLeaf e) then [] else
     [("the name of the view for the latest version is no plain name", Json.quote (pointerLeaf e))]
 
-/-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割。 -/
+/-- The analysed CREATE statement of the model shows the primary key of its contract, but not the foreign keys (`foreignOf`), so what a hook does to keys cannot be judged beside those.
+
+意味: 強制される契約が外部キーを宣言するモデルの、キーか制約という語か、列を消すか名前か型を変える語のあるフックと、計算した文か手続きを実行するフック。 -/
+def hookKeyProblems (ctx : Context) (e : Json) : List (String × String) :=
+  if (foreignKeys e).isEmpty then [] else
+    ((hookSql ctx "pre-hook" e ++ hookSql ctx "post-hook" e).filter fun s =>
+      let has := (statementWords s).contains
+      ["KEY", "CONSTRAINT", "EXECUTE", "CALL"].any has || (has "COLUMN" && ["DROP", "RENAME", "DATA"].any has)).map fun s =>
+      ("a hook about keys or about the name, the type or the presence of a column, or one that runs a computed text or a procedure, beside a foreign key of the enforced contract; declare the keys in the hooks only, or leave these statements out", Json.quote s)
+
+/-- BigQuery refuses a reference to a table without a primary key (observed 2026-12-26). dbt creates such a table with a key only if its contract or a hook says so.
+
+意味: 強制される契約の外部キーのうち、このプロジェクトの、主キーを宣言しないモデルのテーブルか、ビューを参照するもの。主キーの宣言は、強制される契約か、キーという語のあるフックにあるとみなす。ほかの
+テーブルについては、外で確認する事実にする（`Translate.keyPremises`）。 -/
+def keylessProblems (ctx : Context) (e : Json) : List (String × String) :=
+  ((foreignKeys e).filter fun x =>
+    let target := bareName (foreignTarget x.2).1.trimAscii.toString
+    ctx.views.any (fun v => (ctx.names.lookup v.1).any fun n => bareName n == target) || ctx.tables.any fun t =>
+      (kindOf t.2 == .table || kindOf t.2 == .incremental) && bareName (relationOf t.2) == target && (keysOf t.2).isEmpty &&
+        !(hookSql ctx "pre-hook" t.2 ++ hookSql ctx "post-hook" t.2).any fun s => (statementWords s).contains "KEY").map fun x =>
+    ("a foreign key that refers to a view, or to a model without a primary key, which BigQuery refuses; declare a primary key in the enforced contract of that model, which has to make a table", x.2.render)
+
+/-- 意味: 強制される契約の外部キーのうち、このプロジェクトのモデル、シード、`snapshot` が作るテーブルを、依存先に挙げないまま参照するもの。どちらが先に作られるかが決まらない。 -/
+def unorderedProblems (ctx : Context) (e : Json) : List (String × String) :=
+  let own := bareName (relationOf e)
+  let deps := (depsOf ctx e).map bareName
+  ((foreignOf e).filter fun k => bareName k.to != own && !deps.contains (bareName k.to) &&
+    ctx.names.any fun n => ["model.", "seed.", "snapshot."].any (fun p => n.1.startsWith p) && bareName n.2 == bareName k.to).map fun k =>
+      ("a foreign key to a table that the project makes, on which the model does not depend, so that nothing fixes which is made first; write to: ref('model') in the constraint", k.to)
+
+/-- dbt-bigquery 1.12.5 writes the rows to delete as `datetime_trunc(column, unit) in unnest(…)` for a DATETIME column and as `(column - MOD(column - start, interval)) in unnest(…)`
+for a range of integers (`PartitionConfig.render_wrapped`). BigQuery was seen to refuse them on a table that requires a filter: by day and the range on 2026-12-26, by hour, month and
+year on 2026-12-27, one statement each. Other forms were accepted or not tried, and stay with the premise (`filterPremise`).
+
+意味: 絞り込みが必須の増分更新のモデルが、分割の置き換え（`insert_overwrite` か `microbatch`）で送る MERGE を、BigQuery が絞り込みの無い文として拒むこと。`partitions` も `copy_partitions` も無く、
+分割が、DATETIME の列によるもの（時、日、月、年のどれでも）か、幅が 1 でない整数の範囲であるとき。 -/
+def overwriteProblems (e : Json) : List (String × String) :=
+  if kindOf e == .incremental && ["insert_overwrite", "microbatch"].contains ((strategyOf e).getD "") && (listOf "partitions" e).isEmpty && !copiesPartitions e &&
+      ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then
+    ((partitionOf e).toList.filter fun p => p.dataType == "datetime" || p.dataType == "int64" && p.range.any (·.2.2 != "1")).map fun p =>
+      ("config.require_partition_filter with a replacement of partitions: BigQuery was seen to refuse the MERGE dbt sends for a DATETIME column and for a range of integers with an interval other than 1, "
+        ++ "because its condition on the partitioning column is no partition filter. Partition by a DATE or TIMESTAMP column, use the strategy merge, or leave require_partition_filter out",
+        p.wrapped "" ++ " in unnest(dbt_partitions_for_replacement)")
+  else []
+
+/-- 意味: 設定に書かれた内容のうち、送られる SQL を成果物から正確に決められないものと、`grants` が与える、断る役割と、BigQuery が拒む更新の文（`overwriteProblems`）。 -/
 def settingProblems (ctx : Context) (e : Json) : List (String × String) :=
-  hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
-    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++
+  (hookKeyProblems ctx e ++ keylessProblems ctx e ++ unorderedProblems ctx e) ++ hookProblems ctx "pre-hook" e ++ hookProblems ctx "post-hook" e ++ headerProblems "" e ++ contractProblems e ++
+    partitionProblems e ++ listProblems e ++ clauseProblems e ++ expiryProblems e ++ outsideHookProblems e ++ pointerTextProblems e ++ docProblems e ++ labelProblems e ++ overwriteProblems e ++ foreignProblems e ++ twiceNamed e ++
     (grantProblems e ++ optionProblems e ++ placedProblems (writtenTexts e) ++ contractTextProblems e)
 
 /-- 意味: モデルに宣言された設定の一覧。 -/
@@ -2077,13 +2290,13 @@ def modelSettings (custom : Bool) (e : Json) : List DeclaredSetting :=
 
 /-- 意味: 増分更新のモデルが、期間ごとに分けて実行されること（方式が `microbatch`）。 -/
 def microbatch (e : Json) : Bool :=
-  (configOf e).getStr? "incremental_strategy" == some "microbatch" && kindOf e == .incremental
+  strategyOf e == some "microbatch" && kindOf e == .incremental
 
 /-- 意味: モデルの設定が伴う、外で確認する事実の一覧。 -/
 def modelPremises (custom : Bool) (e : Json) : List (String × String) :=
   premisesIn nodeFields "" e ++ premisesIn (configTable custom e) "config." (configOf e) ++
     (nestedObjects custom e).flatMap (fun x => premisesIn x.1 (x.2.1 ++ ".") x.2.2) ++
-    (grantPremises e ++ columnDocsPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
+    (grantPremises e ++ columnDocsPremises e ++ optionPremises e ++ if microbatch e then [("config.incremental_strategy", batchPremise)] else [])
 
 /-! ## Macros that can replace the built-in ones -/
 
@@ -2262,7 +2475,7 @@ def batchedQuery (ctx : Context) (e : Json) (code : String) : String :=
 もの、ほかは作成の状態のものを読む。 -/
 def statementOf (inc : Option Json) (e : Json) : UpdateStatement :=
   let first := listOf "predicates" e
-  dbtStatement ((configOf e).getStr? "incremental_strategy") (DeclaredKey.ofJson ((configOf e).get? "unique_key"))
+  dbtStatement (strategyOf e) (DeclaredKey.ofJson ((configOf e).get? "unique_key"))
     (listOf "partitions" e)
     { method := .merge .none
       predicates := if first.isEmpty then listOf "incremental_predicates" e else first
@@ -2274,6 +2487,7 @@ def statementOf (inc : Option Json) (e : Json) : UpdateStatement :=
         (((configOf e).getStr? "on_schema_change").getD "")
       header := (otherEntry inc (idOf e)).bind headerOf
       contract := contractOf e
+      keys := keysOf e
       clusterBy := clusterOf e
       declarations := batchDeclarations e
       copied := copiesPartitions e }
@@ -2285,7 +2499,7 @@ def statementOf (inc : Option Json) (e : Json) : UpdateStatement :=
 バッチの期間の条件を付ける（`batchedQuery`）。 -/
 def incrementalOf (ctx : Context) (inc fr : Option Json) (e : Json) : RawIncremental :=
   let cfg := configOf e
-  let strategy := cfg.getStr? "incremental_strategy"
+  let strategy := strategyOf e
   let key := DeclaredKey.ofJson (cfg.get? "unique_key")
   { query := (incrementalCode inc (idOf e)).map (batchedQuery ctx e), strategy := strategy, uniqueKey := key
     update := (dbtUpdate strategy key).settled (statementOf inc e)
@@ -2600,9 +2814,14 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     relation := relationOf e
     runs := if supportedNodeKind kind then runsOf ctx fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
+    keys := if kind = .table ∨ kind = .incremental then keysOf e else []
+    foreign := if kind = .table ∨ kind = .incremental then foreignOf e else []
+    compared := if kind = .table ∨ kind = .incremental ∨ kind = .view then plainContract e else []
     layout := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then layoutOf e else []
-    clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView then clausesOf e else ""
-    filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map (·.field) else none
+    clauses := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView ∨ kind = .view then clausesOf e else ""
+    options := if kind = .table ∨ kind = .incremental ∨ kind = .materializedView ∨ kind = .view then optionsOf e else []
+    wrapped := kind = .table ∨ kind = .incremental
+    filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map partitionColumn else none
     expires := if kind = .table ∨ kind = .incremental then expiryOf e else .never
     serves := servesOf e
     declaredUnsupported :=
@@ -2662,9 +2881,10 @@ def programReasons (ctx : Context) (inc fr : Option Json) (e : Json) : List (Str
     ("a key of a model made by a program is missing or has an unexpected form", ·) ++
   ephemeralProblems ctx e
 
-/-- The node of a model made by a program: a table without SQL, with the program in its place. Another node is left as it is.
+/-- The node of a model made by a program: a table without SQL, with the program in its place. Another node is left as it is. For a model in Python dbt sends no
+statement with the clauses: it gives the names of the columns to the program that writes the table.
 
-意味: プログラムがテーブルを作るモデルなら、ノードの種別をテーブルにし、SQL の代わりにプログラムを持たせ、設定にある分割の期限と、対応範囲の外にある理由を加えたもの。ほかの要素では、
+意味: プログラムがテーブルを作るモデルなら、ノードの種別をテーブルにし、SQL の代わりにプログラムを持たせ、設定にある分割とクラスタ化、分割の期限と、対応範囲の外にある理由を加えたもの。ほかの要素では、
 何も変えない。 -/
 def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : RawNode :=
   { n with
@@ -2673,6 +2893,9 @@ def programAt (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) : 
     external := if isProgramTable e then some (programText e) else n.external
     runs := if isProgramTable e then Runs.always [[.main]] else n.runs
     expires := if isProgramTable e then expiryOf e else n.expires
+    layout := if isProgramTable e then layoutOf e else n.layout
+    clauses := if isProgramTable e then (if e.getStr? "language" == some "python" then "" else clausesOf e) else n.clauses
+    options := if isProgramTable e then (if e.getStr? "language" == some "python" then [] else optionsOf e) else n.options
     declaredUnsupported := if isProgramTable e then programReasons ctx inc fr e ++ n.declaredUnsupported else n.declaredUnsupported }
 
 /-- 意味: 要素を読み取ったノードの種別。プログラムが作るテーブルのモデルはテーブル、ほかは `nodeKind`。 -/
@@ -2881,7 +3104,7 @@ def snapshotText (place : String) (v : Json) : Except (String × String) (Option
   | .str s =>
     if s.isEmpty then .ok none
     else if !GoogleSql.Lex.standsAlone s || (GoogleSql.Lex.lex s.toList).any (·.kind == .comment) then
-      .error (place ++ " cannot be written into the statements dbt sends (blank, an open quotation or bracket, a comment or a semicolon)", Json.quote s)
+      .error (place ++ " cannot be written into the statements dbt sends (blank, an open quotation or bracket, a comment, a semicolon, or a backslash in a quotation that starts no escape of GoogleSQL)", Json.quote s)
     else .ok (some s)
   | v => .error (place ++ " is not a text", v.render)
 
@@ -2920,16 +3143,28 @@ def reservedWords : List String :=
     "STRUCT", "TABLESAMPLE", "THEN", "TO", "TREAT", "TRUE", "UNBOUNDED", "UNION", "UNNEST", "USING", "WHEN", "WHERE",
     "WINDOW", "WITH", "WITHIN"]
 
-/-- dbt writes the names of `check_cols` without quotation marks into a query of its own, of which it takes the names of the
-columns. A name that has to be quoted, or a name written twice, makes that query fail, and with it the run.
+/-- dbt writes a name of `check_cols` as it is into a query of its own, of which it takes the names of the columns. BigQuery names
+the column of `` `a` `` `a`, and blanks around a name are no part of it.
 
-意味: `check_cols` に並べた名前を、dbt がそのまま使えること。どれも引用符なしで書ける名前で、予約語でなく、大文字と小文字を区別しないで
-重複が無い。
+意味: `check_cols` に書いた文字列 `s` が指す列の名前。前後の空白と、逆引用符を除く。引用符なしの予約語と、英字・数字・下線のほかの文字を含む
+名前は、「なし」。
 
-例: `order` と `customer-id` は使えない。 -/
-def checkable (cols : List String) : Bool :=
-  cols.all (fun c => plainName c && !reservedWords.contains c.toUpper) &&
-    (cols.map String.toLower).eraseDups.length == cols.length
+例: `` `order` `` は `order`、` status ` は `status`。引用符の無い `order` と、`customer-id` は「なし」。 -/
+def checkedName? (s : String) : Option String :=
+  match (s.toList.dropWhile Char.isWhitespace).reverse.dropWhile Char.isWhitespace with
+  | '`' :: r =>
+    match r.reverse with
+    | '`' :: name => if plainName (String.ofList name) then some (String.ofList name) else none
+    | _ => none
+  | r =>
+    let name := String.ofList r.reverse
+    if plainName name && !reservedWords.contains name.toUpper then some name else none
+
+/-- A name written twice makes the query of dbt fail, and with it the run.
+
+意味: `check_cols` に並べた文字列が指す列の名前の一覧。読めないものか、大文字と小文字を区別しない重複があれば「なし」。 -/
+def checkedNames? (cols : List String) : Option (List String) :=
+  (cols.mapM checkedName?).filter fun names => (names.map String.toLower).eraseDups.length == names.length
 
 /-- 意味: `snapshot` の方法の設定を読んだもの。dbt が誤りとする組み合わせと、`timestamp` と `check` のほかの方法は、読めない。 -/
 def snapshotStrategyOf (e : Json) : Except (String × String) SnapshotStrategy := do
@@ -2946,8 +3181,9 @@ def snapshotStrategyOf (e : Json) : Except (String × String) SnapshotStrategy :
     | .str "all" => .ok (.check none at_)
     | v => match v.strs? with
       | some (c :: cs) =>
-        if checkable (c :: cs) then .ok (.check (some (c :: cs)) at_)
-        else .error ("config.check_cols has a name that must be quoted or a name written twice: dbt writes the names without quotation marks into a query, which then fails", v.render)
+        match checkedNames? (c :: cs) with
+        | some names => .ok (.check (some names) at_)
+        | none => .error ("config.check_cols has a name written twice, a reserved word without backquotes, or a text that is not read as the name of a column (letters, digits and _, with or without backquotes around it)", v.render)
       | _ => .error ("config.check_cols is neither all nor a list with at least one column", v.render)
   | _ => .error ("a snapshot strategy other than timestamp and check", (configValue "strategy" e).render)
 
@@ -3055,7 +3291,7 @@ def snapshotNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
         { query := some q, strategy := (configOf e).getStr? "strategy"
           uniqueKey := DeclaredKey.ofJson ((configOf e).get? "unique_key")
           update := .byStatement, fullRefresh := .never, refresh := none, statement := .snapshot u }
-      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e, clauses := clausesOf e, layout := layoutOf e
+      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e, clauses := clausesOf e, options := optionsOf e, layout := layoutOf e
       declaredUnsupported := snapshotUnsupported ctx inc fr e }
   | code, _ =>
     { name := nameOf "alias" e, kind := .other "snapshot", aliases := [], declaredDeps := (depsOf ctx e).eraseDups
@@ -3149,11 +3385,11 @@ def hookTable (leaf group : String) (e : Json) : Option (String × HookTable) :=
                eventTime := eventField e })
 
 /-- dbt looks a name of a hook or a model up among the macros and packages of the project before its own
-`this`, `ref`, `source` and `config`.
+`this`, `ref`, `source`, `config`, `target`, `model` and `invocation_id`.
 
-意味: マクロ `e` が、フックと本文の中で取って代わる語。マクロかそのパッケージの名前が `this`、`ref`、`source`、`config` のどれかなら、その語。 -/
+意味: マクロ `e` が、フックと本文の中で取って代わる語。マクロかそのパッケージの名前が `this`、`ref`、`source`、`config`、`target`、`model`、`invocation_id` のどれかなら、その語。 -/
 def shadowedBy (e : Json) : List String :=
-  ["this", "ref", "source", "config"].filter fun w => e.getStr? "name" == some w || e.getStr? "package_name" == some w
+  ["this", "ref", "source", "config", "target", "model", "invocation_id"].filter fun w => e.getStr? "name" == some w || e.getStr? "package_name" == some w
 
 /-- 意味: 組み込みでないマクロが、フックの中で取って代わる語の一覧。 -/
 def hookShadowsOf (m : Json) : List String :=
@@ -3232,14 +3468,59 @@ def seedWarnings (e : Json) : List Warning :=
       { code := "seed_hook", subject := nameOf "alias" e ++ ": config." ++ key ++ " " ++ ((h.get? "sql").getD .null).render
         confirm := "dbt sends this SQL when it loads the seed; it was not analysed. A model that reads the seed is outside the supported range. To be confirmed outside Flowtract for every other table: the SQL changes no table that the verified table is computed from." }))
 
-/-- 意味: マニフェストから作る、ノードを読むときの文脈。 -/
-def contextOf (m : Json) : Context :=
+/-- 意味: 1 つ以上あり、どれも同じときの、その値。 -/
+def agreed (xs : List String) : Option String :=
+  match xs with
+  | [] => none
+  | x :: r => if r.all (· == x) then some x else none
+
+/-- The project of the target. With its own `generate_database_name`, dbt gives it to a model or seed without a `database` (a catalog may name another project: such an entry is not used). A project that
+has a macro of that name decides it itself. The value is a stated premise (`hookWarnings`). Sources are not used: dbt writes null for `unrendered_database` also where the source names its project with `project:`,
+the other word for `database`.
+
+意味: 成果物に現れる、実行先のプロジェクト。どの現れも同じでなければ「なし」。 -/
+def targetProject (m : Json) : Option String :=
+  agreed ((entries m "nodes").filterMap fun kv =>
+      let c := configOf kv.2
+      if !(kv.2.getStr? "resource_type").any ["model", "seed"].contains || !((c.get? "catalog_name").getD .null).isNull then none
+      else match c.get? "database" with
+        | some .null => kv.2.getStr? "database"
+        | _ => none)
+
+/-- The dataset of the target. The built-in `generate_schema_name` gives an entry without a `schema` this one, and an entry with the `schema` s the one named by it,
+an underscore and s. A macro of the project often gives s alone; such an entry shows nothing. The value is a stated premise (`hookWarnings`).
+
+意味: 成果物に現れる、実行先のデータセット。どの現れも同じでなければ「なし」。例: `schema: mart` のモデルが `prod_mart` に作られるなら、`prod`。 -/
+def targetSchema (m : Json) : Option String :=
+  (agreed ((entries m "nodes").filterMap fun kv =>
+    if !(kv.2.getStr? "resource_type").any ["model", "seed"].contains then none
+    else match (configOf kv.2).get? "schema", kv.2.getStr? "schema" with
+      | some .null, some s => some s
+      | some (.str c), some s =>
+        let own := trimSpace c.toList
+        if s.toList == own then none
+        else if ('_' :: own).isSuffixOf s.toList then some (String.ofList (s.toList.take (s.toList.length - own.length - 1)))
+        else some ""
+      | _, _ => none)).filter (!·.isEmpty)
+
+/-- 意味: 成果物に記録された、実行先の名前（`dbt compile --target` で指定したとき）。`r` は `run_results.json`。 -/
+def targetName (r : Option Json) : Option String := (r.bind (·.get? "args")).bind (·.getStr? "target")
+
+/-- 意味: フックの中の `target` の項目のうち、成果物から決まるものと、その値。 -/
+def targetValues (m : Json) (r : Option Json) : List (String × String) :=
+  let named (keys : List String) (v : Option String) := v.toList.flatMap fun x => keys.map (·, x)
+  named ["project", "database"] (targetProject m) ++ named ["dataset", "schema"] (targetSchema m) ++
+    named ["name", "target_name"] (targetName r) ++ named ["type"] ((metadata m).getStr? "adapter_type")
+
+/-- 意味: マニフェストから作る、ノードを読むときの文脈。`r` は、作成の状態の `run_results.json`。 -/
+def contextOf (m : Json) (r : Option Json := none) : Context :=
   let names := nodeNames m
   let ephemeral := ((entries m "nodes").filter fun kv => isEphemeral kv.2).map fun kv => (idOf kv.2, dependsOn kv.2)
   { names := idMap m
     hookRefs := (entries m "nodes").filterMap fun kv => hookTable "alias" "package_name" kv.2
     hookSources := (entries m "sources").filterMap fun kv => hookTable "identifier" "source_name" kv.2
     hookShadows := hookShadowsOf m
+    target := targetValues m r
     ephemeral, behind := behindAll ephemeral
     badEphemerals := ((entries m "nodes").filter fun kv => isEphemeral kv.2 && !(problemsOfEphemeral kv.2).isEmpty).map
       fun kv => (idOf kv.2, problemsOfEphemeral kv.2)
@@ -3255,8 +3536,8 @@ def contextOf (m : Json) : Context :=
     tables := ((entries m "nodes").filter fun kv => !isSeed kv.2 && kindOf kv.2 != .view).map fun kv => (idOf kv.2, kv.2) }
 
 /-- 意味: マニフェストから読み取ったノードの一覧。シードを除く `nodes` の要素、補助の節の要素の順。シードは入力テーブルである（`sources`）。 -/
-def nodes (m : Json) (inc fr : Option Json) : List RawNode :=
-  let ctx := contextOf m
+def nodes (m : Json) (inc fr : Option Json) (r : Option Json := none) : List RawNode :=
+  let ctx := contextOf m r
   ((entries m "nodes").filter fun kv => !isSeed kv.2).map (fun kv => programAt ctx inc fr kv.2 (entryNode ctx inc fr kv.2)) ++
     auxSections.flatMap fun sec => (entries m sec).map fun kv => auxNode ctx inc fr sec kv.2
 
@@ -3295,12 +3576,12 @@ refused (`target_order_closure`). The statements dbt has for each kind were read
 * `m` — 作成の状態のマニフェスト。例: `manifest.json` の値
 * `inc`、`fr` — 増分の状態のものと、全件更新のもの（あれば）
 * `n` — 読み取ったノード。例: 種別「増分更新」のノード -/
-theorem supported_kinds (m : Json) (inc fr : Option Json) (n : RawNode) (hn : n ∈ nodes m inc fr) (h : supportedNodeKind n.kind = true) :
-    (∃ kv ∈ entries m "nodes", n = programAt (contextOf m) inc fr kv.2 (entryNode (contextOf m) inc fr kv.2) ∧
+theorem supported_kinds (m : Json) (inc fr : Option Json) (n : RawNode) {r : Option Json} (hn : n ∈ nodes m inc fr r) (h : supportedNodeKind n.kind = true) :
+    (∃ kv ∈ entries m "nodes", n = programAt (contextOf m r) inc fr kv.2 (entryNode (contextOf m r) inc fr kv.2) ∧
       (isProgramTable kv.2 = true ∨ isSnapshot kv.2 = true ∨
         kv.2.getStr? "resource_type" = some "model" ∧ kv.2.getStr? "language" = some "sql" ∧
           ∃ mat ∈ ["table", "view", "incremental", "materialized_view"], (configOf kv.2).getStr? "materialized" = some mat)) ∨
-    ∃ kv ∈ entries m "functions", n = auxNode (contextOf m) inc fr "functions" kv.2 ∧ functionProblems kv.2 = [] := by
+    ∃ kv ∈ entries m "functions", n = auxNode (contextOf m r) inc fr "functions" kv.2 ∧ functionProblems kv.2 = [] := by
   unfold nodes at hn
   rcases List.mem_append.1 hn with hn | hn
   · obtain ⟨kv, hkv, rfl⟩ := List.mem_map.1 hn
@@ -3905,15 +4186,43 @@ def nodeWarnings (m : Json) (rr : Option Json) : List Warning :=
   ((entries m "functions").flatMap fun kv => functionWarnings kv.2) ++ snapshotWarnings m) ++
   ((entries m "nodes").filter fun kv => isSeed kv.2).flatMap fun kv => seedWarnings kv.2)
 
+/-- 意味: マニフェストのどれかの要素のフックに、`{{ … }}` の中身として書かれた名前の一覧。 -/
+def hookUses (m : Json) : List HookName :=
+  (entries m "nodes").flatMap fun kv => ["pre-hook", "post-hook"].flatMap fun key => (hooksOf key kv.2).flatMap fun h =>
+    let raw := ((h.getStr? "sql").getD "").toList
+    ((hookPieces raw.length raw).getD []).filterMap HookPiece.tableName
+
+/-- The values of `target` that hooks use are read from the compile. A run for another target has others, and a macro of the project may decide the names they are read from.
+The warnings belong to no node: the hook of any node may write a table that another one reads.
+
+意味: フックの中の `target` の値について、読んだ値とともに、外部で確認する事実。`r` は、作成の状態の `run_results.json`。スキーマかプロジェクトの名前を決めるマクロがプロジェクトにあるときは、そのことも述べる。 -/
+def hookWarnings (m : Json) (r : Option Json) : List Warning :=
+  let uses := hookUses m
+  let foreign := (entries m "macros").filter fun kv => !isBuiltinMacro kv.2
+  let decides (key : String) : Bool := foreign.any fun kv => (kv.2.getStr? "name").all fun n => n == key || ("__" ++ key).toList.isSuffixOf n.toList
+  let value (keys : List String) (origin : String) (macroName : Option String) (v : Option String) : List Warning :=
+    if uses.any (fun u => keys.any fun k => u == .target k) then v.toList.map fun v =>
+      let named := "target." ++ (keys.head?.getD "")
+      { code := "setting_premise", subject := "hooks: " ++ named
+        confirm := "A hook uses " ++ named ++ ", whose value the artifact does not name as such. It was read as " ++ v ++ ", from " ++ origin ++
+          (match macroName.filter decides with
+            | some n => "; the project has a macro " ++ n ++ " that decides these names, so that they can differ from the setting of the target"
+            | none => "") ++ ". To be confirmed outside Flowtract: " ++ named ++ " is " ++ v ++ " in the run, which is made for the same target as the compile." }
+    else []
+  let entriesOf := "the entries of the project that have no value of their own or the one dbt's own rule would give"
+  value ["schema", "dataset"] entriesOf (some "generate_schema_name") (targetSchema m) ++ value ["project", "database"] entriesOf (some "generate_database_name") (targetProject m) ++
+    value ["name", "target_name"] "the target given to dbt compile" none (targetName r)
+
 /-- 意味: この読み取りの警告。ツールの版が調べた版でないこと、組み込みのマクロに取って代わりうる
 マクロ（`macroWarnings`）、本文が全件更新の指定に依存しうること（`flagWarnings`）、設定が伴う確認する
-事実（`nodeWarnings`）。 -/
+事実（`nodeWarnings`）、フックの中の値について確認する事実（`hookWarnings`）。 -/
 def warnings (m : Json) (fr rr : Option Json) : List Warning :=
   (if confirmedVersions.contains (version m) then [] else
     [ { code := "version_not_confirmed", subject := "dbt " ++ version m
         confirm := "The artifacts have the structure the reading rules know (manifest v12, run-results v6, every key classified), but this dbt-core version is not the examined one (1.12.8). To be confirmed outside Flowtract: this version writes the artifacts with the same meaning and runs the same statements as the examined one." } ]) ++
   macroWarnings m ++
   flagWarnings m fr ++
+  hookWarnings m rr ++
   nodeWarnings m rr
 
 /-- 意味: この読み取りに当てはまる注記。 -/
@@ -3965,23 +4274,30 @@ def writerOf (ctx : Context) (e : Json) : Writer :=
   let code := (e.getStr? "compiled_code").filter (!blankText ·)
   let run := e.getStr? "resource_type" == some "operation"
   let turn (t : String) : Bool := run && match e.get? "tags" with | some (.arr ts) => ts.any fun x => x.same (.str t) | _ => false
+  let made := (configOf e).getStr? "materialized"
+  let unseen := (if runsWhileRendered e then ["run SQL while their code is rendered (run_query, statement, adapter)"] else []) ++
+    (if run && code.isNone && (e.getStr? "raw_code").isNone then ["have no text in the artifact"] else []) ++
+    if (e.getStr? "resource_type" == some "model" && !supportedNodeKind (kindOf e) && made != some "ephemeral") || (kindOf e == .incremental &&
+      match dbtUpdate (strategyOf e) (DeclaredKey.ofJson ((configOf e).get? "unique_key")) with | .other _ => true | _ => false) then
+      [if e.getStr? "language" == some "python" then "are programs in Python" else if made.any (!builtinMaterializations.contains ·) then "have a materialization of the project" else "have a kind or an update that Flowtract does not read"]
+    else []
   { first := turn "on-run-start", last := turn "on-run-end", name := nameOf "alias" e
     texts := hooks.map (fun h => h.2.getD h.1) ++ (headerOf e).toList ++ if run then (code.or (e.getStr? "raw_code")).toList else []
-    hidden := runsWhileRendered e || hooks.any (·.2.isNone) || (run && code.isNone) || (e.getStr? "resource_type" == some "model" && !supportedNodeKind (kindOf e) &&
-      (configOf e).getStr? "materialized" != some "ephemeral") || (kindOf e == .incremental &&
-      match dbtUpdate ((configOf e).getStr? "incremental_strategy") (DeclaredKey.ofJson ((configOf e).get? "unique_key")) with | .other _ => true | _ => false) }
+    hidden := !unseen.isEmpty || hooks.any (·.2.isNone) || (run && code.isNone)
+    unseen }
 
 /-- 意味: 渡されたコンパイル結果のマニフェストのどれかにある、要素のそれぞれが送る SQL。シードも含む。テスト、関数、知らない種類の要素は、書き出すときに SQL を実行しうるか、種類が分からないときだけ、実行するものの分からない要素として含む。分析は実行されず、
 テストと関数の文は、自分のもののほかに何も書かない。 -/
-def writers (ms : List Json) : List Writer :=
+def writers (ms : List Json) (r : Option Json := none) : List Writer :=
   ms.flatMap fun m =>
-    let ctx := contextOf m
+    let ctx := contextOf m r
     ((entries m "nodes" ++ entries m "functions").filter fun kv => match kv.2.getStr? "resource_type" with
       | some "analysis" => false
       | some "test" | some "function" => runsWhileRendered kv.2
       | _ => true).map fun kv =>
         let w := writerOf ctx kv.2
-        { w with hidden := w.hidden || !(kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains }
+        let known := (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains
+        { w with hidden := w.hidden || !known, unseen := if known then w.unseen else w.unseen ++ ["have a kind or an update that Flowtract does not read"] }
 
 /-- The reading of the compile results of dbt.
 
@@ -3994,7 +4310,7 @@ def read (c : Compiled) (i f : Option Compiled) : Reading :=
   let m := c.manifest.getD (.obj [])
   let inc := i.bind (·.manifest)
   let fr := f.bind (·.manifest)
-  { extraction := ⟨.dbt, ("dbt", version m), ⟨nodes m inc fr, sources m⟩⟩
+  { extraction := ⟨.dbt, ("dbt", version m), ⟨nodes m inc fr c.runResults, sources m⟩⟩
     warehouse := ((metadata m).getStr? "adapter_type").getD ""
     formatVersion := ((metadata m).getStr? "dbt_schema_version").getD ""
     versionConfirmed := confirmedVersions.contains (version m)
@@ -4010,7 +4326,7 @@ def read (c : Compiled) (i f : Option Compiled) : Reading :=
     warnings := warnings m fr c.runResults
     fileTables := seedTables m
     pointers := pointers m c.runResults
-    writers := writers (m :: (inc.toList ++ fr.toList)) }
+    writers := writers (m :: (inc.toList ++ fr.toList)) c.runResults }
 
 /-! ## What the rule guarantees -/
 
@@ -4197,11 +4513,11 @@ theorem program_table_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm
     (id : String) (e : Json) (he : (id, e) ∈ entries m "nodes") (h : isProgramTable e = true) :
     ∃ n ∈ (read c i f).extraction.content.nodes, n.name = nameOf "alias" e ∧ n.kind = .table ∧ n.compiledSql = none ∧
       n.external = some (programText e) ∧
-      ∀ x ∈ programReasons (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e, x ∈ n.unsupported := by
-  refine ⟨programAt (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e
-      (modelNode (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e),
+      ∀ x ∈ programReasons (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) e, x ∈ n.unsupported := by
+  refine ⟨programAt (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) e
+      (modelNode (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) e),
     ?_, rfl, ite_eq_left h, ite_eq_left h, ite_eq_left h, programAt_reasons _ _ _ e _ h⟩
-  show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest))
+  show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest)) c.runResults
   rw [hm]
   exact List.mem_append_left _ (List.mem_map.2 ⟨(id, e), List.mem_filter.2 ⟨he, by simp [program_no_seed h]⟩, by simp [entryNode, program_no_snapshot h]⟩)
 
@@ -4245,33 +4561,33 @@ theorem node_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.mani
       n.kind = kindRead (i.bind (·.manifest)) (f.bind (·.manifest)) e ∧
       (kindOf e ≠ .incremental → isProgramTable e = false → n.kind = kindOf e) ∧
       n.compiledSql = (if isProgramTable e then none
-        else ((e.getStr? "compiled_code").map (batchedQuery (contextOf m) e)).map
-          (sentQuery (nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) e) e)) ∧ n.declaredDeps = modelDeps (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e ∧
+        else ((e.getStr? "compiled_code").map (batchedQuery (contextOf m c.runResults) e)).map
+          (sentQuery (nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) e) e)) ∧ n.declaredDeps = modelDeps (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) e ∧
       (n.kind ≠ .incremental → n.incremental = none) ∧
       (n.kind = .incremental → ∃ inc, n.incremental = some inc ∧
-        inc.query = (incrementalCode (i.bind (·.manifest)) (idOf e)).map (batchedQuery (contextOf m) e) ∧
+        inc.query = (incrementalCode (i.bind (·.manifest)) (idOf e)).map (batchedQuery (contextOf m c.runResults) e) ∧
         inc.refresh = (if neverRebuilt e then none
-          else ((incrementalCode (f.bind (·.manifest)) (idOf e)).map (batchedQuery (contextOf m) e)).map (contractQuery (contractOf e))) ∧
-        inc.strategy = (configOf e).getStr? "incremental_strategy" ∧
+          else ((incrementalCode (f.bind (·.manifest)) (idOf e)).map (batchedQuery (contextOf m c.runResults) e)).map (contractQuery (contractOf e))) ∧
+        inc.strategy = strategyOf e ∧
         inc.uniqueKey = DeclaredKey.ofJson ((configOf e).get? "unique_key") ∧
         inc.update = (dbtUpdate inc.strategy inc.uniqueKey).settled inc.statement ∧
         inc.statement = statementOf (i.bind (·.manifest)) e ∧
         inc.fullRefresh = dbtFullRefresh (((configOf e).get? "full_refresh").bind Json.bool?)) := by
-  refine ⟨programAt (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e
-      (modelNode (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e), ?_, rfl, rfl,
+  refine ⟨programAt (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) e
+      (modelNode (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) e), ?_, rfl, rfl,
     fun hne hp => ?_, rfl, rfl, fun hk => ?_, fun hk => ?_⟩
-  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest))
+  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest)) c.runResults
     rw [hm]
     exact List.mem_append_left _ (List.mem_map.2 ⟨(id, e), List.mem_filter.2 ⟨he, by simp [hd]⟩, by simp [entryNode, hs]⟩)
   · show kindRead (i.bind (·.manifest)) (f.bind (·.manifest)) e = kindOf e
     simp [kindRead, hp, nodeKind, hne]
   · have hk' : nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) e ≠ .incremental := fun h => hk ((kindRead_incremental _ _ e).2 h)
-    show (modelNode (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e).incremental = none
+    show (modelNode (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) e).incremental = none
     simp [modelNode, hk']
   · have hk' : nodeKind (i.bind (·.manifest)) (f.bind (·.manifest)) e = .incremental := (kindRead_incremental _ _ e).1 hk
-    have hi : (modelNode (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e).incremental =
-        some (incrementalOf (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e) := by simp [modelNode, hk']
-    exact ⟨incrementalOf (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e, hi,
+    have hi : (modelNode (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) e).incremental =
+        some (incrementalOf (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) e) := by simp [modelNode, hk']
+    exact ⟨incrementalOf (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) e, hi,
       rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- 題名: microbatch でない dbt のモデルのクエリには、何も付け加えられない
@@ -4421,7 +4737,7 @@ theorem macro_replacement_warned (c : Compiled) (i f : Option Compiled) (m : Jso
   refine ⟨w, ?_, hcode, hsubject⟩
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
-  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hw))
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hw)))
 
 /-- 題名: 全件更新のコンパイル結果が無いときのテーブル・ビューのモデルと `snapshot`、作り直さないと宣言された増分更新のモデルには、本文が全件更新の指定に依存しうることの警告が必ず付く
 
@@ -4475,7 +4791,7 @@ theorem flag_dependence_warned (c : Compiled) (i f : Option Compiled) (m : Json)
   refine ⟨w, ?_, hsubject, hcode⟩
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
-  exact List.mem_append_left _ (List.mem_append_right _ hw)
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hw))
 
 /-- 題名: 全件更新のコンパイル結果が無いとき、dbt の関数には、定義が全件更新の指定に依存しうることの警告が必ず付く
 
@@ -4493,7 +4809,7 @@ theorem function_flag_warned (c : Compiled) (i f : Option Compiled) (m : Json) (
   refine ⟨flagUnseen (idOf kv.2), ?_, rfl, rfl⟩
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm, hf]
-  exact List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem hkv)))
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem hkv))))
 
 /-- 意味: 最新の版のために dbt がビューを書くモデルは、どれも、そのビューの名前とともに読み取られる。閉包の中にあるかどうかは問わない。 -/
 theorem pointer_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m) (kv : String × Json)
@@ -4538,8 +4854,8 @@ dependency has a node outside the supported range in its closure.
 theorem function_problem_unsupported (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m)
     (kv : String × Json) (hkv : kv ∈ entries m "functions") (x : String × String) (hx : x ∈ functionProblems kv.2) :
     ∃ n ∈ (read c i f).extraction.content.nodes, n.name = idOf kv.2 ∧ supportedNodeKind n.kind = false ∧ x ∈ n.unsupported := by
-  refine ⟨auxNode (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) "functions" kv.2, ?_, rfl, ?_, ?_⟩
-  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest))
+  refine ⟨auxNode (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) "functions" kv.2, ?_, rfl, ?_, ?_⟩
+  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest)) c.runResults
     rw [hm]
     exact List.mem_append_right _ (List.mem_flatMap.2 ⟨"functions", by decide, List.mem_map.2 ⟨kv, hkv, rfl⟩⟩)
   · have hp : (functionProblems kv.2).isEmpty = false := by
@@ -4620,12 +4936,12 @@ Together with `node_read` and `seed_read`: no entry of the sections the rules re
 theorem entries_read (c : Compiled) (i f : Option Compiled) (m : Json)
     (hm : c.manifest = some m) :
     (∀ sec ∈ auxSections, ∀ kv ∈ entries m sec, ∃ n ∈ (read c i f).extraction.content.nodes,
-      n.name = idOf kv.2 ∧ (n.kind = .other sec ∨ sec = "functions" ∧ functionProblems kv.2 = [] ∧ n.kind = .operation) ∧ n.declaredDeps = depsOf (contextOf m) kv.2) ∧
+      n.name = idOf kv.2 ∧ (n.kind = .other sec ∨ sec = "functions" ∧ functionProblems kv.2 = [] ∧ n.kind = .operation) ∧ n.declaredDeps = depsOf (contextOf m c.runResults) kv.2) ∧
     ∀ kv ∈ entries m "sources",
       sourceName (nodeNames m) kv.2 ∈ (read c i f).extraction.content.sources := by
-  refine ⟨fun sec hsec kv hkv => ⟨auxNode (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) sec kv.2, ?_, ?_, ?_, ?_⟩,
+  refine ⟨fun sec hsec kv hkv => ⟨auxNode (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) sec kv.2, ?_, ?_, ?_, ?_⟩,
     fun kv hkv => ?_⟩
-  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest))
+  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest)) c.runResults
     rw [hm]
     exact List.mem_append_right _
       (List.mem_flatMap.2 ⟨sec, hsec, List.mem_map.2 ⟨kv, hkv, rfl⟩⟩)
@@ -4905,7 +5221,7 @@ theorem unconfirmed_version_warned (c : Compiled) (i f : Option Compiled) (m : J
   · simp only [read, hm, Option.getD_some, h]
   · simp only [read, hm, Option.getD_some]
   · simp only [read, hm, Option.getD_some, warnings, h]
-    exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl))), rfl⟩
+    exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl)))), rfl⟩
 
 /-- 題名: dbt のモデルの中のどのオブジェクトに、知らないキーか使われている機能のキーがあっても、そのノードは対応範囲外の理由を持つ
 
@@ -5057,7 +5373,7 @@ theorem repeated_query_unsupported (ctx : Context) (inc fr : Option Json) (e o :
 * `e` — `nodes` の要素
 * `x` — 設定の名前と、値の形。例: `hours_to_expiration` と、数であること
 * `v` — 書かれた値。例: `1 hour) as select 2 --` -/
-theorem option_unsupported (ctx : Context) (inc fr : Option Json) (e : Json) (x : String × (Json → Bool) × String) (hx : x ∈ optionShapes) (v : Json)
+theorem option_unsupported (ctx : Context) (inc fr : Option Json) (e : Json) (x : String × (Json → Bool) × String) (hx : x ∈ optionShapes e) (v : Json)
     (hv : (configOf e).get? x.1 = some v) (hn : v ≠ .null) (h : x.2.1 v = false) : (modelNode ctx inc fr e).unsupported ≠ [] := by
   refine unwritable_setting_unsupported ctx inc fr e (.inl fun hnil => ?_)
   unfold settingProblems at hnil
@@ -5452,8 +5768,8 @@ theorem expiry_carried (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c
   obtain ⟨p, hp, hk, g, ds, hg, hc, hd⟩ := premise_from (k := "partition_expiration_days") hx
   obtain ⟨hr, rfl⟩ := fieldsRead_expiry hg hc
   have hl := expiryOf_loses hp hk (by simpa using hd)
-  refine ⟨programAt (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2 (entryNode (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2), ?_, ?_, ?_⟩
-  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest))
+  refine ⟨programAt (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2 (entryNode (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) kv.2), ?_, ?_, ?_⟩
+  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest)) c.runResults
     rw [hm]
     exact List.mem_append_left _ (List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hs]⟩, rfl⟩)
   · show (entryNode _ _ _ _).name = _
@@ -5552,13 +5868,13 @@ incremental query is the compiled code itself, and its update statement is writt
 theorem snapshot_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m)
     (id : String) (e : Json) (he : (id, e) ∈ entries m "nodes") (hs : isSnapshot e = true) :
     ∃ n ∈ (read c i f).extraction.content.nodes,
-      n.name = nameOf "alias" e ∧ n.declaredDeps = (depsOf (contextOf m) e).eraseDups ∧
+      n.name = nameOf "alias" e ∧ n.declaredDeps = (depsOf (contextOf m c.runResults) e).eraseDups ∧
       ∀ q u, e.getStr? "compiled_code" = some q → snapshotOf e = some u →
         n.kind = .incremental ∧ n.compiledSql = some (u.creation q) ∧
         ∃ inc, n.incremental = some inc ∧ inc.query = some q ∧ inc.statement = .snapshot u ∧
           inc.fullRefresh = .never ∧ inc.refresh = none := by
-  refine ⟨snapshotNode (contextOf m) (i.bind (·.manifest)) (f.bind (·.manifest)) e, ?_, ?_, ?_, fun q u hq hu => ?_⟩
-  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest))
+  refine ⟨snapshotNode (contextOf m c.runResults) (i.bind (·.manifest)) (f.bind (·.manifest)) e, ?_, ?_, ?_, fun q u hq hu => ?_⟩
+  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest)) c.runResults
     rw [hm]
     exact List.mem_append_left _ (List.mem_map.2 ⟨(id, e), List.mem_filter.2 ⟨he, by simp [isSeed_of_isSnapshot hs]⟩, by
       simp only [entryNode, hs, ↓reduceIte, Option.getD_some, programAt_other _ _ _ _ _ (snapshot_no_program hs)]⟩)
@@ -5587,12 +5903,12 @@ dependency also if its definition is not read. An ephemeral model that is left (
 * `y` — 残った一時的なモデル -/
 theorem dependency_kept (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m) {sec : String} {kv : String × Json}
     (hsec : sec = "nodes" ∧ isSeed kv.2 = false ∨ sec ∈ auxSections) (hkv : kv ∈ entries m sec) {id x : String} (hid : id ∈ dependsOn kv.2)
-    (hx : BehindEphemeral (contextOf m).ephemeral id x) :
+    (hx : BehindEphemeral (contextOf m c.runResults).ephemeral id x) :
     ∃ n ∈ (read c i f).extraction.content.nodes, (n.name = nameOf "alias" kv.2 ∨ n.name = idOf kv.2) ∧
-      (((contextOf m).names.lookup x).getD x ∈ n.declaredDeps ∨
-        ∃ y, ((contextOf m).ephemeral.lookup y).isSome = true ∧ ((contextOf m).names.lookup y).getD y ∈ n.declaredDeps) := by
+      (((contextOf m c.runResults).names.lookup x).getD x ∈ n.declaredDeps ∨
+        ∃ y, ((contextOf m c.runResults).ephemeral.lookup y).isSome = true ∧ ((contextOf m c.runResults).names.lookup y).getD y ∈ n.declaredDeps) := by
   have h : ∃ n ∈ (read c i f).extraction.content.nodes, (n.name = nameOf "alias" kv.2 ∨ n.name = idOf kv.2) ∧
-      ∀ t ∈ depsOf (contextOf m) kv.2, t ∈ n.declaredDeps := by
+      ∀ t ∈ depsOf (contextOf m c.runResults) kv.2, t ∈ n.declaredDeps := by
     rcases hsec with ⟨rfl, hd⟩ | hsec
     · cases hs : isSnapshot kv.2 with
       | true =>
@@ -5605,7 +5921,7 @@ theorem dependency_kept (c : Compiled) (i f : Option Compiled) (m : Json) (hm : 
       exact ⟨n, hn, .inr h1, fun t ht => by rw [h2]; exact ht⟩
   obtain ⟨n, hn, h1, h2⟩ := h
   refine ⟨n, hn, h1, ?_⟩
-  rcases depsOf_keeps (contextOf m) rfl kv.2 hid hx with h3 | ⟨y, hy, h3⟩
+  rcases depsOf_keeps (contextOf m c.runResults) rfl kv.2 hid hx with h3 | ⟨y, hy, h3⟩
   · exact .inl (h2 _ h3)
   · exact .inr ⟨y, hy, h2 _ h3⟩
 
@@ -5734,9 +6050,9 @@ through other ephemeral models.
 theorem ephemeral_problem_unsupported (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m) {kv b : String × Json}
     (hkv : kv ∈ entries m "nodes") (hd : isSeed kv.2 = false) (hb : b ∈ entries m "nodes") (he : isEphemeral b.2 = true)
     (hp : problemsOfEphemeral b.2 ≠ []) {id : String} (hid : id ∈ dependsOn kv.2)
-    (hx : ThroughEphemeral (contextOf m).ephemeral id (idOf b.2)) :
+    (hx : ThroughEphemeral (contextOf m c.runResults).ephemeral id (idOf b.2)) :
     ∃ n ∈ (read c i f).extraction.content.nodes, n.name = nameOf "alias" kv.2 ∧ n.unsupported ≠ [] := by
-  have hmem : (idOf b.2, problemsOfEphemeral b.2) ∈ (contextOf m).badEphemerals :=
+  have hmem : (idOf b.2, problemsOfEphemeral b.2) ∈ (contextOf m c.runResults).badEphemerals :=
     List.mem_map.2 ⟨b, List.mem_filter.2 ⟨hb, by simpa [he] using hp⟩, rfl⟩
   obtain ⟨rs, hr, hrm⟩ := lookup_of_mem _ _ hmem
   obtain ⟨b', hb', heq⟩ := List.mem_map.1 hrm
@@ -5749,11 +6065,11 @@ theorem ephemeral_problem_unsupported (c : Compiled) (i f : Option Compiled) (m 
   have hin := ephemeralProblems_covers hid hx hr hrr
   let inc := i.bind (·.manifest)
   let fr := f.bind (·.manifest)
-  refine ⟨programAt (contextOf m) inc fr kv.2 (entryNode (contextOf m) inc fr kv.2), ?_, ?_, ?_⟩
-  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest))
+  refine ⟨programAt (contextOf m c.runResults) inc fr kv.2 (entryNode (contextOf m c.runResults) inc fr kv.2), ?_, ?_, ?_⟩
+  · show _ ∈ nodes (c.manifest.getD (.obj [])) (i.bind (·.manifest)) (f.bind (·.manifest)) c.runResults
     rw [hm]
     exact List.mem_append_left _ (List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hd]⟩, rfl⟩)
-  · show (entryNode (contextOf m) inc fr kv.2).name = _
+  · show (entryNode (contextOf m c.runResults) inc fr kv.2).name = _
     unfold entryNode snapshotNode modelNode
     split <;> try split
     all_goals rfl

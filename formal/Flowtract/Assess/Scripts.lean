@@ -21,8 +21,8 @@ variable {sha : ByteArray → String} {ds : Descriptors}
 /-- 意味: `rs` にある答えは、どれも、`rs'` から同じ名前で同じ答えとして引ける。 -/
 def More (rs rs' : List Response) : Prop := ∀ id r, rs.find? (·.id == id) = some r → rs'.find? (·.id == id) = some r
 
-theorem answerOf_more {rs rs' : List Response} (h : More rs rs') {node : String} {r : Translate.Request} {a : Proto.Msg × ByteArray}
-    (ha : answerOf ds rs node r = .ok (some a)) : answerOf ds rs' node r = .ok (some a) := by
+theorem answerOf_more {rs rs' : List Response} (h : More rs rs') {node : String} {r : Translate.Request} {say : String → String} {a : Proto.Msg × ByteArray}
+    (ha : answerOf ds rs node r say = .ok (some a)) : answerOf ds rs' node r say = .ok (some a) := by
   unfold answerOf at ha ⊢
   cases hf : rs.find? (·.id == r.id) with
   | none => rw [hf] at ha; cases ha
@@ -47,6 +47,7 @@ theorem items_more {t : Desk} {rs' : List Response} (h : More t.responses rs') {
       · exact absurd he stopReasons_ne
       · rename_i h3
         obtain ⟨b, h4, he⟩ := bind_ok he
+        have h3 : Desk.reads { t with responses := rs' } s it _ = _ := h3
         simp only [h3]
         split at he
         · cases he
@@ -115,6 +116,69 @@ theorem copiesAlike_more {w : Script} {t : Desk} (h : More t.responses rs') (he 
       exact he
     · cases he
 
+theorem entries_more {t : Desk} (h : More t.responses rs') {j : Nat} : ∀ {its : List GoogleSql.Tree.Script.Item} {k : Nat} {s : Scope} {y},
+    t.entries j k s its = some y → Desk.entries { t with responses := rs' } j k s its = some y
+  | [], _, _, _, he => he
+  | it :: its, k, s, y, he => by
+    have hs : Desk.statement { t with responses := rs' } j k s it = t.statement j k s it := rfl
+    have hr : ∀ m, Desk.reads { t with responses := rs' } s it m = t.reads s it m := fun _ => rfl
+    have hv : ∀ m, Desk.view { t with responses := rs' } it m = t.view it m := fun _ => rfl
+    unfold Desk.entries at he ⊢
+    rw [hs]
+    split at he
+    · cases he
+    · rename_i r _
+      dsimp only
+      split at he
+      · rename_i m b hm
+        rw [answerOf_more h hm]
+        dsimp only
+        rw [hr, hv]
+        split at he
+        · split at he
+          · obtain ⟨y', h1, rfl⟩ := Option.map_eq_some_iff.1 he
+            rw [entries_more h h1]; rfl
+          · cases he
+        · cases he
+      · cases he
+
+theorem readJobs_more {t : Desk} (h : More t.responses rs') : ∀ {texts : List String} {j : Nat} {s : Scope} {js},
+    t.readJobs j s texts = some js → Desk.readJobs { t with responses := rs' } j s texts = some js
+  | [], _, _, _, he => he
+  | text :: texts, j, s, js, he => by
+    have hp : Desk.parse { t with responses := rs' } j text = t.parse j text := rfl
+    have hg : Desk.served { t with responses := rs' } = t.served := rfl
+    have hd : Desk.joined { t with responses := rs' } j = t.joined j := rfl
+    unfold Desk.readJobs at he ⊢
+    rw [hp]
+    split at he
+    · cases he
+    · dsimp only
+      split at he
+      · rename_i m b hm
+        rw [answerOf_more h hm]
+        dsimp only
+        rw [hg, hd]
+        split at he
+        · cases he
+        · dsimp only at he ⊢
+          split at he
+          · cases he
+          · rename_i h1
+            obtain ⟨js', h2, rfl⟩ := Option.map_eq_some_iff.1 he
+            rw [entries_more h h1]
+            dsimp only
+            rw [readJobs_more h h2]; rfl
+      · cases he
+
+/-- 補助定理: 分岐のために書いた文の検査は、答えが増えても変わらない。 -/
+theorem follows_more {t : Desk} (h : More t.responses rs') {before : Scope} {texts : List String} {cs s'} (hj : Jobs t 0 before texts cs s') (he : t.follows before texts = true) :
+    Desk.follows { t with responses := rs' } before texts = true := by
+  obtain ⟨_, hw⟩ := hj.written
+  obtain ⟨_, _, h1, -⟩ := hw.readJobs
+  rw [Desk.follows_of (readJobs_more h h1)]
+  rwa [Desk.follows_of h1] at he
+
 theorem read_more {w : Script} {z} (he : w.read desk sha = .ok (.inr z)) (h : Desks desk desk' rs') : w.read desk' sha = .ok (.inr z) := by
   unfold Script.read at he ⊢
   rw [h.same]
@@ -123,26 +187,35 @@ theorem read_more {w : Script} {z} (he : w.read desk sha = .ok (.inr z)) (h : De
   · cases he
   · split at he
     · cases he
+    rename_i hf
+    split at he
+    · cases he
     · rename_i hr
       split at he
       · cases he
       · rename_i hy
         refine bind_ok_iff.2 ⟨_, jobs_more (h.more _) h1, ?_⟩
+        have h4 := follows_more (h.more _) (Desk.jobs_ok h1) (by simpa using hf)
         have h2 := readsSame_more (h.more _) (by simpa using hr)
         have h3 := copiesAlike_more (h.more _) (by simpa using hy)
-        simp only [h2, h3, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        simp only [h2, h3, h4, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         exact he
 
-theorem reads_more (h : Desks desk desk' rs') : ∀ {ws : List Script} {read}, ws.mapM (·.read desk sha) = .ok read →
-    (∀ z ∈ read, ∃ y, z = .inr y) → ws.mapM (·.read desk' sha) = .ok read
+theorem mapM_more {α β γ : Type} {f g : α → M (β ⊕ γ)} (h : ∀ a y, f a = .ok (.inr y) → g a = .ok (.inr y)) : ∀ {l : List α} {read}, l.mapM f = .ok read →
+    (∀ z ∈ read, ∃ y, z = .inr y) → l.mapM g = .ok read
   | [], _, he, _ => by simpa only [List.mapM_nil] using he
-  | w :: ws, read, he, hz => by
+  | a :: l, read, he, hz => by
     rw [List.mapM_cons] at he ⊢
-    obtain ⟨a, h1, he⟩ := bind_ok he
-    obtain ⟨l, h2, he⟩ := bind_ok he
+    obtain ⟨b, h1, he⟩ := bind_ok he
+    obtain ⟨bs, h2, he⟩ := bind_ok he
     cases he
-    obtain ⟨y, rfl⟩ := hz a List.mem_cons_self
-    exact bind_ok_iff.2 ⟨_, read_more h1 h, bind_ok_iff.2 ⟨_, reads_more h h2 fun z hm => hz z (List.mem_cons_of_mem _ hm), rfl⟩⟩
+    obtain ⟨y, rfl⟩ := hz b List.mem_cons_self
+    exact bind_ok_iff.2 ⟨_, h _ _ h1, bind_ok_iff.2 ⟨_, mapM_more h h2 fun z hm => hz z (List.mem_cons_of_mem _ hm), rfl⟩⟩
+
+-- a script is not unfolded here: its messages are long texts
+theorem reads_more (h : Desks desk desk' rs') {ws : List Script} {read} (he : ws.mapM (·.read desk sha) = .ok read)
+    (hz : ∀ z ∈ read, ∃ y, z = .inr y) : ws.mapM (·.read desk' sha) = .ok read :=
+  mapM_more (fun _ _ h1 => read_more h1 h) he hz
 
 /-! ## The conversion of the statements -/
 
@@ -188,7 +261,7 @@ theorem startNames_congr (hm : SameMoved tables moved moved') :
 
 theorem startOf_congr (hm : SameMoved tables moved moved') (n : Adapter.RawNode) : startOf n moved tables = startOf n moved' tables := by
   unfold startOf
-  rw [startNames_congr hm]
+  rw [startNames_congr hm, show (tables.map (·.table)).filter moved.contains = (tables.map (·.table)).filter moved'.contains from List.filter_congr hm]
 
 theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {ex : List Exchange} {plain : Option GoogleSql.Core.Rel} {fading : List String} {scopes : List GoogleSql.Tree.Scope} (ps : Paired)
     (hp : ∀ p ∈ ps, p.1.Within p.2.1) (hm : SameMoved tables moved moved') :
@@ -209,6 +282,14 @@ theorem scripted_within {x : Mentioned} {source : Stage} {notes : List String} {
   exact .refl _
 
 /-! ## The step -/
+
+theorem first_read {w : Script} {ws : List Script} {a l} (h : (w :: ws).mapM (·.read desk sha) = .ok (a :: l)) : w.read desk sha = .ok a := by
+  rw [List.mapM_cons] at h
+  obtain ⟨_, h1, h⟩ := bind_ok h
+  obtain ⟨_, _, h⟩ := bind_ok h
+  cases h
+  exact h1
+
 
 /-- 意味: 途中のテーブルの名前のうち、プロジェクトのテーブルが使っているか、ワイルドカードテーブルが合うもの。 -/
 def clash (names : List String) (n : Adapter.RawNode) : Option String :=
@@ -349,7 +430,7 @@ theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a'
     (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) (hop : x.node.kind ≠ .operation) (hr : More rs rs') (hw : D.Within D') (he : D'.env = D.env)
     (hn : clash a'.names x.node = none) (hm : SameMoved tables moved moved') :
     scriptStep sha ds rs' cs a' D' moved' tables x = .ok (.done d cols ex) := by
-  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path, jobPlaces x.node path⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path, jobPlaces x.node path⟩) rs' :=
+  have hk : Desks (fun path => ⟨ds, rs, tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node, x.node.ordering⟩) (fun path => ⟨ds, rs', tables, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node, x.node.ordering⟩) rs' :=
     ⟨fun _ => rfl, fun _ => hr⟩
   unfold scriptStep at h ⊢
   dsimp only at h ⊢

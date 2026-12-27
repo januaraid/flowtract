@@ -13,6 +13,7 @@ state that is of no use. So Flowtract itself states it, as a premise that is sho
 * `Rel.size_errs` — **only the listed kinds can occur**: an error of the kind `k` is possible
   only if an operation that measures `k` occurs. So the list is enough, and a premise is
   generated only for an operation that is there.
+* `Rel.fitsAt` — whether a plan exceeds a size, decided without computing its other errors.
 * `NoSize` — the premise itself: no run has an error of a size.
 -/
 
@@ -435,5 +436,175 @@ theorem Rel.size_errs (w : World) (db : Database) : ∀ (q : Rel) (ch : Choice) 
     intro ch s out
     refine Rel.size_step _ (fun x hx => ?_) nofun (Rel.ownSizes_sub _)
     cases List.mem_singleton.1 hx; exact (hq _ _ _ _).mono fun k hk => by simp [Rel.sizes, hk]
+
+/-! ## Deciding that no size is exceeded, without the other errors
+
+The errors of a plan are those of its expressions on every row an engine may meet, also on the pairs a join does not keep: their number multiplies with every join.
+Whether a size is exceeded needs none of that. `Rel.fitsAt` computes the operators that measure something, on the rows they measure. -/
+
+/-- No error of a size is among them. -/
+def noSizeIn (errs : List Err) : Bool := errs.all fun | .size _ => false | _ => true
+
+theorem noSizeIn_sized {errs : List Err} : noSizeIn errs = true ↔ Sized [] errs := by
+  unfold noSizeIn Sized
+  rw [List.all_eq_true]
+  constructor
+  · intro h k hk; exact absurd (h _ hk) (by simp)
+  · intro h e he
+    split
+    · rename_i k; exact absurd (h k he) List.not_mem_nil
+    · rfl
+
+/-- The outcome without the errors and without the rows that are met only early: what an operator measures does not depend on them. -/
+def Den.bare (d : Den) : Den := { d with errs := [], lone := [] }
+
+theorem Den.bare_settle (d : Den) (b : Bool) (p : Part) : (d.bare.settle b p).rows = (d.settle b p).rows ∧ (d.bare.settle b p).ok = (d.settle b p).ok ∧
+    (d.bare.settle b p).late = (d.settle b p).late := by cases b <;> exact ⟨rfl, rfl, rfl⟩
+
+theorem Den.bare_ready (d : Den) (fs : List CellFn) : d.bare.ready fs = d.ready fs := rfl
+
+theorem Expr.sizesAll_flatMap {α : Type} {f : α → List Expr} : ∀ {l : List α}, (∀ x ∈ l, Expr.sizesAll (f x) = []) → Expr.sizesAll (l.flatMap f) = []
+  | [], _ => rfl
+  | a :: l, h => by rw [List.flatMap_cons, Expr.sizesAll_append, h a List.mem_cons_self, sizesAll_flatMap fun x hx => h x (List.mem_cons_of_mem _ hx)]; rfl
+
+theorem errsOn_append (fs : List CellFn) (a b : List Cells) : errsOn fs (a ++ b) = errsOn fs a ++ errsOn fs b := by
+  simp [errsOn, List.flatMap_append]
+
+theorem Den.agg_bare {S : List SizeKind} {keys : List CellFn} {aggs : AggSpec} {part : Nat → Part} {place : Nat → Nat} {d : Den} (hd : Sized S d.errs)
+    (ha : Sized S (errsOn (keys ++ aggs.args) d.lone)) (h : Sized S (Den.agg keys aggs part place d.bare).errs) :
+    Sized S (Den.agg keys aggs part place d).errs := by
+  intro k hk
+  have hk' := h k
+  simp only [Den.agg, Den.settle_errs, Den.reach, errsOn_append, List.mem_append, Den.bare_ready, (Den.bare_settle _ _ _).1, (Den.bare_settle _ _ _).2.1,
+    (Den.bare_settle _ _ _).2.2] at hk hk'
+  rcases hk with ((h1 | h1) | h1) | h1
+  · exact hd k h1
+  · rcases h1 with h1 | h1
+    · exact hk' (.inl (.inl (.inr (.inl h1))))
+    · exact ha k h1
+  · exact hk' (.inl (.inr h1))
+  · exact hk' (.inr h1)
+
+theorem Den.window_bare {S : List SizeKind} {keys order : List CellFn} {dirs : List Dir} {args : List CellFn} {run : Nat → List Row → Nat → EDen}
+    {sh : Nat → Shuffle Row} {sh' : Nat → Shuffle Cells} {part : Nat → Part} {place : Nat → Nat} {d : Den} (hd : Sized S d.errs)
+    (ha : Sized S (errsOn (keys ++ order ++ args) d.lone)) (h : Sized S (Den.window keys order dirs args run sh sh' part place d.bare).errs) :
+    Sized S (Den.window keys order dirs args run sh sh' part place d).errs := by
+  intro k hk
+  have hk' := h k
+  simp only [Den.window, Den.settle_errs, Den.reach, errsOn_append, List.mem_append, Den.bare_ready, (Den.bare_settle _ _ _).1, (Den.bare_settle _ _ _).2.1,
+    (Den.bare_settle _ _ _).2.2] at hk hk'
+  rcases hk with ((h1 | h1) | h1) | h1
+  · exact hd k h1
+  · rcases h1 with h1 | h1
+    · exact hk' (.inl (.inl (.inr (.inl h1))))
+    · exact ha k h1
+  · exact hk' (.inl (.inr h1))
+  · exact hk' (.inr h1)
+
+/-- **No size is exceeded in the plan**, decided by computing only what is measured. An operator that measures nothing itself is passed; COUNT, ROW_NUMBER and the other
+aggregates and window functions are computed on the rows below them; where an expression measures a length, and in a recursion, everything is computed.
+
+意味: 実行計画の中で、大きさ（行数、行番号、長さ）が INT64 を超えないことを、大きさを測る演算だけを計算して確かめる。`true` なら超えない（`Rel.fitsAt_sized`）。 -/
+def Rel.fitsAt (w : World) (db : Database) : Rel → Choice → Site → Cells → Bool
+  | .filter p q, ch, s, out => p.sizes.isEmpty && q.fitsAt w db (ch.kid 0) (s.under p.drops) out ||
+      noSizeIn ((Rel.filter p q).den w db ch s out).errs
+  | .project es q, ch, s, out => (Expr.sizesAll es).isEmpty && q.fitsAt w db (ch.kid 0) (s.at 0) out ||
+      noSizeIn ((Rel.project es q).den w db ch s out).errs
+  | .join k wl wr on l r, ch, s, out => on.sizes.isEmpty && (l.fitsAt w db (ch.kid 0) (s.left k) out && r.fitsAt w db (ch.kid 1) (s.right k) out) ||
+      noSizeIn ((Rel.join k wl wr on l r).den w db ch s out).errs
+  | .agg keys aggs q, ch, s, out =>
+      (Expr.sizesAll keys ++ aggs.flatMap fun a => Expr.sizesAll a.args).isEmpty && (q.fitsAt w db (ch.kid 0) (s.at 0) out &&
+        noSizeIn (Den.agg (exprsOf w.env out keys) (aggSpec w aggs ch s out) ch.here.part ch.here.place (q.den w db (ch.kid 0) (s.at 0) out).bare).errs) ||
+      noSizeIn ((Rel.agg keys aggs q).den w db ch s out).errs
+  | .window part order f args q, ch, s, out =>
+      (Expr.sizesAll (part ++ order.map (·.1) ++ args)).isEmpty && (q.fitsAt w db (ch.kid 0) (s.at 0) out &&
+        noSizeIn (Den.window (exprsOf w.env out part) (exprsOf w.env out (order.map (·.1))) (order.map (·.2)) (exprsOf w.env out args) (winRun w f ch s)
+          (fun j => ch.here.order (2 * j)) ch.here.early ch.here.part ch.here.place (q.den w db (ch.kid 0) (s.at 0) out).bare).errs) ||
+      noSizeIn ((Rel.window part order f args q).den w db ch s out).errs
+  | .union l r, ch, s, out => l.fitsAt w db (ch.kid 0) (s.at 0) out && r.fitsAt w db (ch.kid 1) (s.at 1) out
+  | .distinct q, ch, s, out => q.fitsAt w db (ch.kid 0) (s.at 0) out
+  | .limit order n q, ch, s, out => (Expr.sizesAll (order.map (·.1))).isEmpty && q.fitsAt w db (ch.kid 0) (s.at 0) out ||
+      noSizeIn ((Rel.limit order n q).den w db ch s out).errs
+  | .apply k n sub q, ch, s, out => sub.sizes.isEmpty && q.fitsAt w db (ch.kid 0) (s.at 0) out ||
+      noSizeIn ((Rel.apply k n sub q).den w db ch s out).errs
+  | q, ch, s, out => q.sizes.isEmpty || noSizeIn (q.den w db ch s out).errs
+
+/-- **What it answers is right**: no error of a size is among the errors of the plan.
+
+**`Rel.fitsAt` が `true` なら、実行計画のどこでも、大きさは INT64 を超えない。** -/
+theorem Rel.fitsAt_sized (w : World) (db : Database) : ∀ (q : Rel) (ch : Choice) (s : Site) (out : Cells),
+    q.fitsAt w db ch s out = true → Sized [] (q.den w db ch s out).errs := by
+  have own : ∀ {l : List SizeKind}, l.isEmpty = true → ∀ k ∈ l, k ∈ ([] : List SizeKind) := fun h => by rw [List.isEmpty_iff.1 h]; exact fun _ h => h
+  have none : ∀ {l : List SizeKind} {errs}, l.isEmpty = true → Sized l errs → Sized [] errs := fun h hs => by rwa [List.isEmpty_iff.1 h] at hs
+  have rest : ∀ (q : Rel) ch s out, (q.sizes.isEmpty || noSizeIn (q.den w db ch s out).errs) = true → Sized [] (q.den w db ch s out).errs := by
+    intro q ch s out h
+    rw [Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact none h (q.size_errs w db ch s out)
+    · exact noSizeIn_sized.1 h
+  intro q
+  induction q with
+  | filter p q ih | project es q ih | limit order n q ih | distinct q ih =>
+    intro ch s out h
+    simp only [Rel.fitsAt, Bool.or_eq_true, Bool.and_eq_true] at h
+    first
+      | rcases h with ⟨h, hq⟩ | h
+        · refine Rel.size_step _ (fun x hx => ?_) nofun (own h)
+          cases List.mem_singleton.1 hx; exact ih _ _ _ hq
+        · exact noSizeIn_sized.1 h
+      | refine Rel.size_step _ (fun x hx => ?_) nofun nofun
+        cases List.mem_singleton.1 hx; exact ih _ _ _ h
+  | join k wl wr on l r hl hr =>
+    intro ch s out h
+    simp only [Rel.fitsAt, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ⟨h, h1, h2⟩ | h
+    · refine Rel.size_step _ (fun x hx => ?_) nofun (own h)
+      simp only [Rel.inputs, List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl
+      · exact hl _ _ _ h1
+      · exact hr _ _ _ h2
+    · exact noSizeIn_sized.1 h
+  | union l r hl hr =>
+    intro ch s out h
+    simp only [Rel.fitsAt, Bool.and_eq_true] at h
+    refine Rel.size_step _ (fun x hx => ?_) nofun nofun
+    simp only [Rel.inputs, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · exact hl _ _ _ h.1
+    · exact hr _ _ _ h.2
+  | apply k n sub q hs hq =>
+    intro ch s out h
+    simp only [Rel.fitsAt, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ⟨h, h1⟩ | h
+    · refine Rel.size_step _ (fun x hx => ?_) (fun _ _ e _ _ _ => ?_) nofun
+      · cases List.mem_singleton.1 hx; exact hq _ _ _ h1
+      · cases e; exact none h (Rel.size_errs _ _ _ _ _ _)
+    · exact noSizeIn_sized.1 h
+  | agg keys aggs q ih =>
+    intro ch s out h
+    simp only [Rel.fitsAt, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ⟨h, h1, h2⟩ | h
+    · refine Den.agg_bare (ih _ _ _ h1) ?_ (noSizeIn_sized.1 h2)
+      rw [List.isEmpty_iff, List.append_eq_nil_iff, List.flatMap_eq_nil_iff] at h
+      have : exprsOf w.env out keys ++ (aggSpec w aggs ch s out).args = exprsOf w.env out (keys ++ aggs.flatMap (·.args)) := by
+        rw [aggSpec_args]; simp [exprsOf]
+      rw [this]
+      refine errsOn_sized.mono fun k hk => ?_
+      have hs : Expr.sizesAll (keys ++ aggs.flatMap (·.args)) = [] := by
+        rw [Expr.sizesAll_append, h.1, List.nil_append]
+        exact Expr.sizesAll_flatMap h.2
+      rwa [hs] at hk
+    · exact noSizeIn_sized.1 h
+  | window part order f args q ih =>
+    intro ch s out h
+    simp only [Rel.fitsAt, Bool.or_eq_true, Bool.and_eq_true] at h
+    rcases h with ⟨h, h1, h2⟩ | h
+    · refine Den.window_bare (ih _ _ _ h1) ?_ (noSizeIn_sized.1 h2)
+      have : exprsOf w.env out part ++ exprsOf w.env out (order.map (·.1)) ++ exprsOf w.env out args =
+          exprsOf w.env out (part ++ order.map (·.1) ++ args) := by simp [exprsOf]
+      rw [this]
+      exact none h errsOn_sized
+    · exact noSizeIn_sized.1 h
+  | _ => intro ch s out h; exact rest _ _ _ _ h
 
 end Flowtract.GoogleSql.Core

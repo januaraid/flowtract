@@ -30,6 +30,7 @@ reading_phrase jeHollow (w : World) (q : Rel) (ch : Choice) (s : Site) (o : Cell
     "{w}で、場所{s}の{q}が、読む行が 1 行も無いときに返す行（エンジンの選択：{ch}、外側の行：{o}）" := q.hollow w ch s o
 reading_phrase jeDrops (q : Rel) : "{q}の中に、行を落としうる条件か内部結合があるかどうか" := q.drops
 reading_phrase jeDropsIn (q : Rel) : "サブクエリ{q}の中に、外側の行と結び付ける条件のほかに、行を落としうるものがあるかどうか" := q.dropsIn
+reading_phrase jeFinds (q : Rel) (c : Cells) : "サブクエリ{q}が読む外側の行の列が、行{c}に、すべてあるかどうか" note "外側の行を読まないサブクエリでは、いつも成り立つ。" := q.finds c
 reading_phrase jeOneRow (q : Rel) : "{q}が、FROM の無い 1 行かどうか" := q.oneRow
 reading_phrase jeScanBare (s : Tree.Scan) : "{s}が、式を計算しない走査（テーブル、1 行、それらを条件なしで並べたもの）かどうか" := s.bare
 reading_phrase jeAlways (cs : List Tree.Clause) (side : Tree.Side) : "句{cs}の中に、種類{side}のどの行にも条件なしで当てはまるものがあるかどうか" := Tree.Clause.always cs side

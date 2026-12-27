@@ -84,12 +84,10 @@ theorem inherited_noted {s : Scope} {what name source : String} {cols : List (St
   · exact retains_notCovered
   · split
     · split
-      · exact retains_notCovered
-      · split
-        · refine retains_ok fun t h => ?_
-          simp only [List.mem_append]
-          exact .inl (.inl (.inl (relies_noted s _ _ h)))
-        · exact retains_refuse
+      · refine retains_ok fun t h => ?_
+        simp only [List.mem_append]
+        exact .inl (.inl (.inl (.inl (relies_noted s _ _ h))))
+      · exact retains_refuse
     · split
       · exact retains_notCovered
       · split
@@ -165,7 +163,7 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
   case h_7 =>
     intro r h
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht)))
+    exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht)))))
   case h_8 => exact functionOf_noted
   case h_11 => exact retains_notCovered
   case h_12 =>
@@ -177,9 +175,11 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
     · exact setOptions_noted
     · split
       · exact retains_notCovered
-      · intro r h
-        obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-        exact fun t ht => List.mem_append_left _ (alterOf_noted b h1 ht)
+      · split
+        · exact retains_notCovered
+        · intro r h
+          obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+          exact fun t ht => List.mem_append_left _ (alterOf_noted b h1 ht)
   case h_14 => exact setOptions_noted
   case h_3 =>
     refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
@@ -269,7 +269,7 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
   case h_7 =>
     obtain ⟨b, -, h2⟩ := map_ok.1 h
     cases h2
-    exact List.mem_append_right _ ht
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ht))
   case h_12 =>
     dsimp only at h
     split at h
@@ -285,9 +285,11 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
       exact List.mem_append_right _ ht
     · split at h
       · cases h
-      · obtain ⟨b, -, h2⟩ := map_ok.1 h
-        cases h2
-        exact List.mem_append_right _ ht
+      · split at h
+        · cases h
+        · obtain ⟨b, -, h2⟩ := map_ok.1 h
+          cases h2
+          exact List.mem_append_right _ ht
   case h_14 => rw [setOptions_notes h]; exact List.mem_append_right _ ht
   all_goals cases ht
 
@@ -339,7 +341,9 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
     · rename_i ha
       split at h
       · cases h
-      · obtain ⟨⟨b1, b2⟩, h1, h2⟩ := map_ok.1 h
+      · split at h
+        · cases h
+        obtain ⟨⟨b1, b2⟩, h1, h2⟩ := map_ok.1 h
         cases h2
         simp only [RawStmt.silentNotes, ha]
         refine ⟨List.cons_ne_nil _ _, fun t ht => ?_⟩
@@ -353,7 +357,7 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
     acts
 
 theorem await_ok {s s' : Scope} {k n : Nat} {q : Stmt} (h : s.await k n q = .ok s') :
-    ∃ rs r, q.rounds = some rs ∧ rs.length = n ∧ rs[k]? = some r ∧ s' = { s with awaited := some r } := by
+    ∃ rs r, q.rounds = some rs ∧ rs.length = n ∧ (rs[k]? = r ∧ (n ≠ 0 → r.isSome = true)) ∧ s' = { s with awaited := r, notes := s.notes ++ if n = 0 then [unturnedNote] else [] } := by
   unfold Scope.await at h
   split at h
   · cases h
@@ -363,7 +367,12 @@ theorem await_ok {s s' : Scope} {k n : Nat} {q : Stmt} (h : s.await k n q = .ok 
     · rename_i h2
       split at h
       · cases h
-      · rename_i r h3; cases h; exact ⟨rs, r, h1, by simpa using h2, h3, rfl⟩
+      · rename_i h3
+        cases h
+        refine ⟨rs, _, h1, by simpa using h2, ⟨rfl, fun hn => ?_⟩, rfl⟩
+        cases h4 : rs[k]? with
+        | none => exact absurd ⟨hn, h4⟩ h3
+        | some _ => rfl
 
 /-- 意味: `s'` が、`s` から、注意が増えうることと、変数、タイムゾーン、列の既定の値、手続き、待っている行の変わりうることのほかは、変わっていないこと。 -/
 structure Scope.Beside (s s' : Scope) : Prop where
@@ -388,6 +397,8 @@ theorem setOf_beside {s : Scope} {declared : Bool} {names : List String} {q : St
   split at h
   · cases h
   obtain ⟨_, h⟩ := refuse_passed h
+  split at h
+  · cases h
   cases h
   dsimp only
   split <;> exact ⟨⟨fun _ h => h, rfl, rfl, rfl⟩, rfl⟩
@@ -430,7 +441,7 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
     cases h
     obtain ⟨_, _, _, _, _, rfl⟩ := await_ok h1
-    exact .inr ⟨⟨fun _ h => h, rfl, rfl, rfl⟩, fun _ => rfl⟩
+    exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl⟩, fun _ => rfl⟩
   · rename_i hk
     refine .inr ⟨?_, fun hn => absurd hk (hn _ _)⟩
     split at h <;>
@@ -443,7 +454,7 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     exact .inr ((holdZone_beside h).imp_right fun h _ => h)
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
-    exact .inl ⟨_, _, y, h1, by cases h; rfl⟩
+    exact .inl ⟨_, _, y, h1, by obtain ⟨_, -, h⟩ := bind_ok.1 h; cases h; rfl⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
@@ -462,6 +473,13 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     split at h
     · exact .inr (set h)
     · cases h
+  · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, h1, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, _, hn, e⟩ := refilled_from h1
+    cases h
+    dsimp only
+    rw [e]
+    exact .inr ⟨⟨hn, rfl, rfl, rfl⟩, fun _ => rfl⟩
 
 theorem steps_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : Retains s.notes (it.steps env s m read) := fun _ h => by
   obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, _⟩ := steps_from h
@@ -483,10 +501,8 @@ theorem inherited_kinds {s : Scope} {what name source : String} {cols : List (St
   · exact retains_notCovered
   · split
     · split
-      · exact retains_notCovered
-      · split
-        · exact retains_ok (relies_kinds s _ _)
-        · exact retains_refuse
+      · exact retains_ok (relies_kinds s _ _)
+      · exact retains_refuse
     · split
       · exact retains_notCovered
       · split
@@ -571,9 +587,11 @@ theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col �
     · exact setOptions_kept
     · split
       · exact retains_notCovered
-      · intro r h
-        obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-        exact alterOf_kinds b h1
+      · split
+        · exact retains_notCovered
+        · intro r h
+          obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+          exact alterOf_kinds b h1
   case h_14 => exact setOptions_kept
   case h_3 =>
     refine retains_bind fun _ _ => retains_bind fun _ _ => ?_
@@ -589,7 +607,7 @@ def RawStmt.object? : RawStmt → Option (String × String)
   | _ => none
 
 theorem commands_object {s s' : Scope} {place : Option String} {joined : List (Col × String)} {st : RawStmt} {cs : List Command} (h : st.commands s place joined = .ok (cs, s'))
-    {x : String × String} (hx : st.object? = some x) : x ∈ s'.kinds ∨ (s.table? x.1).isSome = true ∧ x.2 = "TABLE" := by
+    {x : String × String} (hx : st.object? = some x) : x ∈ s'.kinds := by
   unfold RawStmt.commands at h
   split at h
   case h_12 =>
@@ -599,14 +617,16 @@ theorem commands_object {s s' : Scope} {place : Option String} {joined : List (C
     · cases h
     · split at h
       · cases h
-      · exact .inl (passOver_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
+      · exact passOver_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..)
   case h_13 view path actions quiet =>
     cases hx
     split at h
-    · exact .inl (setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
+    · exact setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..)
     · split at h
       · cases h
       · rename_i hv
+        split at h
+        · cases h
         obtain ⟨⟨b1, b2⟩, h1, h2⟩ := map_ok.1 h
         cases h2
         simp only [Bool.not_eq_true] at hv
@@ -614,13 +634,20 @@ theorem commands_object {s s' : Scope} {place : Option String} {joined : List (C
         unfold Scope.alterOf at h1
         split at h1
         · split at h1
-          · cases h1; exact .inl (List.mem_append_right _ (List.mem_cons_self ..))
+          · cases h1; exact List.mem_append_right _ (List.mem_cons_self ..)
           · cases h1
-        · rename_i ht
-          exact .inr ⟨by rw [ht]; rfl, rfl⟩
+        · dsimp only at h1
+          obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+          split at h1
+          · obtain ⟨_, h1, -⟩ := bind_ok.1 h1; cases h1
+          obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+          split at h1
+          · obtain ⟨_, h1, -⟩ := bind_ok.1 h1; cases h1
+          cases h1
+          exact List.mem_append_right _ (List.mem_cons_self ..)
   case h_14 =>
     cases hx
-    exact .inl (setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..))
+    exact setOptions_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..)
   all_goals cases hx
 
 theorem steps_kinds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.kinds s.kinds (it.steps env s m read) := fun _ h => by
@@ -659,11 +686,12 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
   obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
   cases hr.symm.trans e1
   obtain ⟨b, e2, h1⟩ := bind_ok.1 h1
-  cases hc.symm.trans e2
-  have e : x.2 = s' := by cases h1; rfl
+  obtain ⟨cs', e2, -⟩ := told_commands e2
+  obtain rfl : s' = b.2 := congrArg Prod.snd (Except.ok.inj (hc.symm.trans e2))
+  have e : x.2 = b.2 := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
   exact e ▸ ⟨h2, h3⟩
 
-/-- 題名: 読み終えた文が GRANT か ALTER なら、対象の名前と、文に書かれた種類が残っているか、対象が、文の前に見えているテーブルで、文に書かれた種類もテーブルである
+/-- 題名: 読み終えた文が GRANT か ALTER なら、対象の名前と、文に書かれた種類が残っている
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -677,15 +705,16 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
 * `x` — 対象の名前と、文に書かれた種類。例: `p.d.t` と `VIEW` -/
 theorem item_object {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} {st : RawStmt} {joined : List (Col × String)}
     (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (st, joined)) {x : String × String} (hx : st.object? = some x) :
-    x ∈ r.2.kinds ∨ (s.table? x.1).isSome = true ∧ x.2 = "TABLE" := by
+    x ∈ r.2.kinds := by
   obtain ⟨y, h1, -, -⟩ := item_passes h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
   obtain ⟨a, e1, h1⟩ := bind_ok.1 h1
   cases hr.symm.trans e1
   obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
+  obtain ⟨cs, e2, -⟩ := told_commands e2
   have hs : st.coded env s.target = st := coded_same fun f e => by subst e; cases hx
-  exact (commands_object (hs ▸ e2 : st.commands s it.place joined = _) hx).imp_left fun hx => (item_after h hk hr e2).2 hx
+  exact (item_after h hk hr e2).2 (commands_object (hs ▸ e2 : st.commands s it.place joined = _) hx)
 
 /-- 題名: スクリプトの文を 1 つ読んでも、それまでに記録した、外部で確認することは、どれも失われない
 
@@ -744,6 +773,7 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   simp only [hk] at h1
   obtain ⟨⟨st, joined⟩, e1, h1⟩ := bind_ok.1 h1
   obtain ⟨⟨cs, s'⟩, e2, -⟩ := bind_ok.1 h1
+  obtain ⟨cs, e2, -⟩ := told_commands e2
   refine ⟨st, joined, e1, fun t ht => item_passed h hk e1 e2 t (commands_passed e2 t ((coded_notes env s.target st s it.place).1 ▸ ht)), fun h0 => ?_⟩
   clear h1
   obtain ⟨x, h1⟩ := item_steps_silent h h0
@@ -752,8 +782,10 @@ theorem item_silent {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m :
   obtain ⟨⟨st', joined'⟩, e1', h1⟩ := bind_ok.1 h1
   cases e1.symm.trans e1'
   obtain ⟨⟨cs', s2⟩, e2', h1⟩ := bind_ok.1 h1
+  obtain ⟨cs'', e2', h0'⟩ := told_commands e2'
   cases e2.symm.trans e2'
-  have e : cs = [] := List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1))
+  obtain ⟨_, -, h1⟩ := bind_ok.1 h1
+  have e : cs = [] := h0' (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.map_eq_nil_iff.1 (congrArg Prod.fst (Except.ok.inj h1)))).1).2
   subst e
   have hs := commands_silent e2
   rw [(coded_notes env s.target st s it.place).2] at hs
@@ -768,9 +800,22 @@ theorem item_unread {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
   cases h1
   exact h2 (List.mem_append_right _ (List.mem_cons_self ..))
 
+/-- That the statements of a FOR that does not turn were not read is said. -/
+theorem item_unturned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} {k : Nat} (h : it.read env s m = .ok r) (hk : it.kind = .listed k 0) :
+    unturnedNote ∈ r.2.notes := by
+  obtain ⟨x, h1, -, h2⟩ := item_steps h
+  unfold Script.Item.steps at h1
+  simp only [hk] at h1
+  obtain ⟨_, _, h1⟩ := bind_ok.1 h1
+  obtain ⟨_, _, h1⟩ := bind_ok.1 h1
+  obtain ⟨_, h3, h1⟩ := bind_ok.1 h1
+  cases h1
+  obtain ⟨_, _, _, _, _, rfl⟩ := await_ok h3
+  exact h2 (List.mem_append_right _ (List.mem_cons_self ..))
+
 /-- What a statement without an answer of its own asks to confirm is said. -/
-theorem item_note {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} {n : String} {ps as : List String} (h : it.read env s m = .ok r)
-    (hk : it.kind = .noted n ps as) : n ∈ r.2.notes := by
+theorem item_note {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} {n : String} {ps as ts : List String} (h : it.read env s m = .ok r)
+    (hk : it.kind = .noted n ps as ts) : n ∈ r.2.notes := by
   obtain ⟨x, h1, -, h2⟩ := item_steps h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
@@ -840,7 +885,13 @@ theorem optionNotes_toConfirm {gone : Bool} {place : Option String} {kind name :
   split at ht
   · cases List.mem_singleton.1 ht; unfold toConfirm; rw [absentNote_isPassed, Bool.true_or]
   simp only [List.mem_append] at ht
-  rcases ht with ((ht | ht) | ht) | ht
+  rcases ht with ((ht | ht) | ht) | ht | ht
+  case inr.inr =>
+    unfold constraintNotes at ht
+    · obtain ⟨a, -, ht⟩ := List.mem_filterMap.1 ht
+      split at ht
+      · cases ht; refine letter_toConfirm (c := 'A') ?_ rfl; simp only [String.toList_append, List.append_assoc]; rfl
+      · cases ht
   all_goals
     split at ht
     all_goals first
@@ -889,5 +940,53 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
       · obtain rfl := List.mem_singleton.1 (List.mem_ite_nil_right.1 (List.mem_ite_nil_left.1 ht).2).2
         unfold historyNote; simp only [String.append_assoc]; exact on_toConfirm _
     · cases ht
+
+/-- 題名: キーを加える文が受け付けられるのは、キーの列が、どれもテーブルに 1 度だけある、キーにできる型の列のときだけで、IF NOT EXISTS と書かれていなければ、さらに、そのキーがまだ無いと同じスクリプトの前の文から分かるときだけである
+
+前の実行から残るテーブルでは、1 回目に成功した文が、2 回目には失敗する。そのような文は断る。
+
+述べていないこと: 文が成功すること。BigQuery が、CREATE OR REPLACE TABLE の後に前のキーを残さないこと。
+
+変数:
+* `name` — テーブルの名前
+* `cols` — テーブルの列の、名前と型。例: `order_id` INT64
+* `known` — 文から見えるテーブルの列
+* `ks` — 文の前に、キーについて分かっていること
+* `ks'` — 文の後に、キーについて分かっていること
+* `q` — IF NOT EXISTS と書かれているかどうか
+* `k` — 書かれたキー。例: `PRIMARY KEY (order_id) NOT ENFORCED`
+* `t` — 文に書かれたテーブル -/
+theorem key_once {name : String} {cols : List (String × Option Core.SqlType)} {known : String → Option (List (String × Option Core.SqlType))} {ks ks' : List (String × KeyFact)} {q : Option Bool}
+    {k : RawKey} {t : Option RawLike} (h : keyStep name cols known ks (.addKey q k t) = .ok ks') :
+    k.plain = true ∧ keyColumnFault? cols k.columns = none ∧ (q ≠ some true → knowsKeys name ks = true ∨ ∃ key, hasKey? name key ks = some false) := by
+  have key {ks ks' k a b} (hq : q ≠ some true) (h : keyStep.step name q ks k a b = .ok ks') : hasKey? name k ks = some false := by
+    have hq : q.getD false = false := by cases q with | none => rfl | some b => cases b with | false => rfl | true => exact absurd rfl hq
+    unfold keyStep.step at h
+    rw [hq, Bool.false_and, Bool.false_or] at h
+    split at h
+    · rename_i h1; cases h1
+    · split at h
+      · rename_i h1; exact of_decide_eq_true h1
+      · cases h
+  unfold keyStep at h
+  dsimp only at h
+  split at h
+  · cases h
+  · rename_i hp
+    refine ⟨by simpa using hp, ?_⟩
+    split at h
+    · split at h
+      · cases h
+      · exact ⟨‹_›, fun hq => .inr ⟨_, key hq h⟩⟩
+    · split at h
+      · cases h
+      · rename_i hf
+        refine ⟨(Option.or_eq_none_iff.1 hf).1, fun hq => ?_⟩
+        split at h
+        · split at h
+          · exact .inl ‹_›
+          · obtain ⟨x, hx, -⟩ := bind_ok.1 h; cases hx
+        · obtain ⟨x, hx, -⟩ := bind_ok.1 h
+          exact .inr ⟨_, key hq hx⟩
 
 end Flowtract.GoogleSql.Tree

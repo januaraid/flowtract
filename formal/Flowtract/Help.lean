@@ -30,7 +30,7 @@ def about : Operation → String
   | .docsSite => "put catalog data together into one HTML file"
   | .init => "write a new Lean project for requirements and proofs; not needed for assess"
   | .upgrade => "report, and with --apply yes make, the changes that bring a Lean project to this release"
-  | .setup => "once after the installation: have the Lean toolchain of this release fetched, if it is not there; every other operation needs it"
+  | .setup => "once after the installation: have the Lean toolchain of this release fetched, if it is not there; every other operation but docs-site needs it"
 
 /-- 意味: オプションの値の書き方と、その説明。操作によって意味が変わらないように書く。 -/
 def option : Opt → String × String

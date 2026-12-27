@@ -163,12 +163,18 @@ def Reading.made (r : Reading) : List (String × String) :=
 /-- 意味: `Reading.linked` のノード。 -/
 def Reading.linkedNodes (r : Reading) : List RawNode :=
   let ws := unsureTables r.made
+  let made := (r.extraction.content.nodes.flatMap fun n => n.name :: n.writesBeside.map (·.1)).eraseDups
+  let names := (made ++ r.extraction.content.sources).eraseDups
+  let byEntry := declaredKeys names r.writers r.extraction.content.nodes
+  let procs := knownProcedures names made r.writers
+  let unread := (r.writers.flatMap fun w => w.keysUnread names made procs).eraseDups
+  let keys := (byEntry.map (·.2)).eraseDups
   (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map fun n =>
-    n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
+    (n.withKeys byEntry unread keys r.extraction.content.nodes).withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
 警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
-読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。 -/
+読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。 -/
 def Reading.linked (r : Reading) : Reading :=
   { r with extraction := { r.extraction with content := { r.extraction.content with nodes := r.linkedNodes, sources := besideSources r.extraction.content.sources r.linkedNodes } }
            warnings := r.warnings ++ strayWarnings r.extraction.content.nodes ++
@@ -260,7 +266,7 @@ def AdapterError.describe : AdapterError → String
   | .missingIncrementalDeclaration n =>
     "incremental node " ++ n ++ " has no declaration of its update"
   | .missingIncrementalQuery n =>
-    "incremental node " ++ n ++ " has no compiled incremental query (for dbt: the compile result given with --compiled-incremental has no compiled code for this node)"
+    "incremental node " ++ n ++ " has no compiled incremental query (for dbt: the compile result given with --compiled-incremental has no compiled code for this node; for Dataform: the table has no incrementalQuery, and Dataform would send query in its place, which Flowtract does not supply)"
   | .incrementalOnOtherKind n =>
     "node " ++ n ++ " is not incremental but has a declaration of an incremental update"
   | .noDependencyOrder stuck =>
@@ -298,10 +304,10 @@ def unmodifiedPremise : String := Ask.full unmodifiedAsks
 /-- 意味: `noInterferencePremise` が、外部で確認するよう求めること。 -/
 def noInterferenceAsks : List Ask :=
   [
-    { en := "Nothing outside the dependency closure (another action, hook or operation, another project, a manual change) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces or drops a function that the SQL of the closure calls, directly or through another function."
-      ja := "依存閉包の外の何物も（ほかのアクション、フック、操作、ほかのプロジェクト、手作業の変更）、依存閉包の表に書き込んだり、それを変えたり、その列にマスキングを設定したりせず、依存閉包の SQL が、直接に、またはほかの関数を通して呼ぶ関数を作ったり、置き換えたり、消したりもしない。"
-      more := "With a masking, a later statement would read other values than were written. Flowtract did not check whether a node of the project outside the closure writes these tables or makes these functions."
-      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。プロジェクトの、依存閉包の外のノードがこれらの表に書き込むか、これらの関数を作るかどうかを、Flowtract は調べていない。" } ]
+    { en := "Nothing outside the dependency closure (another action, hook or operation, another project, a manual change) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces, alters or drops a function, a procedure or a model that the SQL of the closure uses, directly or through another function."
+      ja := "依存閉包の外の何物も（ほかのアクション、フック、操作、ほかのプロジェクト、手作業の変更）、依存閉包の表に書き込んだり、それを変えたり、その列にマスキングを設定したりせず、依存閉包の SQL が、直接に、またはほかの関数を通して使う関数、手続き、モデルを作ったり、置き換えたり、変えたり、消したりもしない。"
+      more := "With a masking, a later statement would read other values than were written. Flowtract did not check whether a node of the project outside the closure writes these tables or makes these functions, procedures or models."
+      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。プロジェクトの、依存閉包の外のノードがこれらの表に書き込むか、これらの関数、手続き、モデルを作るかどうかを、Flowtract は調べていない。" } ]
 
 /-- 意味: 依存閉包の外から干渉が無いことを、外部で確認する前提として述べる文。 -/
 def noInterferencePremise : String := Ask.full noInterferenceAsks
@@ -343,6 +349,19 @@ def retryAsks : List Ask :=
 
 /-- 意味: 途中で止まったジョブが送り直されないことを、外部で確認する前提として述べる文。1 つの文だけを送るノードには、当たらない。 -/
 def retryPremise : String := Ask.full retryAsks
+
+/-- What Dataform does beside the statements that are written here when it compares columns: read in `buildIncrementalSchemaChangeTasks` of version 3.2.1.
+
+意味: `emptyTablePremise` が、外部で確認するよう求めること。 -/
+def emptyTableAsks : List Ask :=
+  [
+    { en := "Dataform, with onSchemaChange other than IGNORE: an incremental run creates for a moment, in the dataset of the table, an empty table <table>_df_temp_<16 random hexadecimal digits>_empty and reads INFORMATION_SCHEMA.COLUMNS there. The account may create, read and drop such a table, and nothing else uses a table of this name."
+      ja := "Dataform で、onSchemaChange が IGNORE でないとき、増分の実行は、テーブルのデータセットに、空のテーブル <テーブル>_df_temp_<16 桁の不規則な十六進数>_empty を一時的に作り、そこの INFORMATION_SCHEMA.COLUMNS を読む。実行するアカウントは、そのようなテーブルを作り、読み、消すことができ、ほかの何もこの名前のテーブルを使わない。"
+      more := "Dataform replaces a table that has this name, and drops it. After an error in the script it drops the table too; a script that is cancelled can leave it behind. While it is there, a wildcard table whose name matches, and a list of the tables of the dataset, contain it: it has no rows, but a wildcard table can take its columns from it. Without the rights the run of the node fails before the table is updated. Read in Dataform 3.2.1; Flowtract does not write these steps into the statements it verifies."
+      moreJa := "この名前のテーブルがすでに在れば、Dataform は、それを置き換えて、消す。スクリプトの中でエラーが起きても消すが、スクリプトが取り消されると、残ることがある。在る間は、名前の合うワイルドカードテーブルと、データセットのテーブルの一覧に含まれる。行は無いが、ワイルドカードテーブルの列が、このテーブルから取られることがある。権限が無ければ、ノードの実行は、テーブルを更新する前に失敗する。Dataform 3.2.1 で読んだことである。Flowtract は、検証する文に、この手順を書かない。" } ]
+
+/-- 意味: Dataform が、列を比べるために空のテーブルを一時的に作ることについて、外部で確認する前提として述べる文。列を比べないノードには、当たらない。 -/
+def emptyTablePremise : String := Ask.full emptyTableAsks
 
 /-- 意味: `completeRunPremise` が、外部で確認するよう求めること。 -/
 def completeRunAsks : List Ask :=
@@ -441,7 +460,7 @@ establish and that have to be confirmed outside Flowtract.
 外で確認しなければならないことの一覧（決まった文）。成果物が、実行されるプロジェクトの公式の
 コンパイル結果そのものであること。依存閉包の外の処理（閉包の外のアクション・フック、ほかの
 プロジェクト、手作業の変更）が、閉包のテーブルに干渉しないこと。テーブルを作る・更新する処理が、
-枠組みの標準のものであること。途中で止まったジョブが送り直されないこと。閉包のノードが、依存の順に、すべて成功すること。期限によって行やテーブルが
+枠組みの標準のものであること。途中で止まったジョブが送り直されないこと。Dataform が列を比べるために一時的に作る空のテーブルが、ほかの何にも使われないこと。閉包のノードが、依存の順に、すべて成功すること。期限によって行やテーブルが
 消えないこと。dbt では、どのコンパイル結果がどの状態のものかという申告が正しい
 こと。ツールの版が調べた版でなければ、互換性。組み込みのマクロに取って代わりうるマクロがあれば、それが文を変えないこと。ノードごとに挙げる具体的な事項（設定、マクロ、版など）は
 `Reading.warnings` にある。これらは、成り立つことを Flowtract が確かめた事項ではない。 -/
@@ -455,7 +474,7 @@ def outsidePremises (r : Reading) : List String :=
   (if r.extraction.framework = .dbt then
     [ compileStatePremise,
       fullRefreshPremise ]
-   else []) ++
+   else [ emptyTablePremise ]) ++
   (if r.versionConfirmed then [] else
     [ versionPremise ]) ++
   if r.ownMacros then [ ownMacrosPremise ] else []
@@ -471,14 +490,21 @@ def RawNode.refreshMatters (n : RawNode) : Bool := !n.incremental.any (·.fullRe
 def RawNode.sendsOne (n : RawNode) : Bool :=
   n.kind != .operation && n.incremental.isNone && n.external.isNone && n.runs.onlyMain
 
+/-- 意味: Dataform が、更新の前に、空のテーブルを作って列を比べるノードであること（`onSchemaChange` が `IGNORE` でない増分テーブル）。 -/
+def RawNode.makesEmpty (n : RawNode) : Bool :=
+  match (n.incremental.map (·.statement) : Option UpdateStatement) with
+  | some (.dataform d) => d.compared
+  | _ => false
+
 /-- The premises that speak about some nodes only.
 
 意味: 当たるノードがあるときだけ挙げる前提の文。 -/
-def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise]
+def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise]
 
 /-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文では、偽。 -/
 def RawNode.concerned (n : RawNode) (p : String) : Bool :=
-  p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters
+  p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
+    p == emptyTablePremise && n.makesEmpty
 
 /-- 意味: 前提の文 `p` を、閉包のノード `nodes` に合わせたもの。一部のノードについての文（`nodePremises`）は、当たるノードがあるときだけ残す。ただし、
 dbt のコンパイル結果の状態についての文は、当たるノードが無ければ、SQL が変わらないことだけの文にする。期限についての文は、
@@ -591,7 +617,7 @@ def judge (inv : Cli.Invocation) (r : Reading) : Cli.Outcome × Option TargetRep
         | [] =>
           match inv.get .target with
           | none => (.delivered, none)
-          | some t => judgeTarget r.extraction.content r.sameBranches t
+          | some t => if r.extraction.content.nodes.any (fun n => n.name == t && n.sentFor.isSome) then (.input (.artifact (sentTarget t)), none) else judgeTarget r.extraction.content r.sameBranches t
 
 /-- The report of a reading.
 
@@ -971,7 +997,9 @@ theorem judge_kind (inv : Cli.Invocation) (r : Reading) : readKind (judge inv r)
         · rfl
         · split
           · rfl
-          · exact judgeTarget_kind _ _ _
+          · split
+            · rfl
+            · exact judgeTarget_kind _ _ _
 
 /-- 題名: 操作 read の結果は、答えを届けた・呼び出し方の誤り・入力が使えない・対応範囲外のどれかである
 
@@ -1074,6 +1102,9 @@ theorem judge_delivered (inv : Cli.Invocation) (r : Reading)
           simp only [hu] at h ⊢
           refine ⟨trivial, trivial, (problems_eq_nil_iff _).1 hp, trivial, fun t ht => ?_⟩
           simp only [ht] at h ⊢
+          split at h
+          · cases h
+          rw [ite_eq_right ‹_›]
           unfold judgeTarget at h ⊢
           cases hr : resolveTarget r.extraction.content t with
           | error err => simp [hr] at h
@@ -1287,8 +1318,13 @@ theorem missing_result_judged (inv : Cli.Invocation) (r : Reading) (t x : String
         rcases hk with h | h <;> simp [missingResultKind, h]
       simp [this]
     exact List.ne_nil_of_mem this
-  have hj : judge inv r = judgeTarget r.extraction.content r.sameBranches t := by
+  have hj : (∃ m, (judge inv r).1 = .input (.artifact m)) ∨ judge inv r = judgeTarget r.extraction.content r.sameBranches t := by
     simp only [judge, hm, hc, (problems_eq_nil_iff _).2 hp, hu, ht]
+    split
+    · exact .inl ⟨_, rfl⟩
+    · exact .inr rfl
+  rcases hj with ⟨m, hj⟩ | hj
+  · exact ⟨⟨m, hj⟩, by rw [hj]; rfl⟩
   rw [hj]
   exact missing_result_unusable _ _ t x C hr hC hmiss
 
@@ -1373,13 +1409,13 @@ theorem expiration_listed (r : Reading) : expirationPremise ∈ outsidePremises 
 set_option maxRecDepth 4000 in
 theorem expiration_general : expirationPremise ∉ nodePremises := by
   simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false, not_or]
-  exact ⟨Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl⟩
+  exact ⟨Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl⟩
 
 theorem concernedNodes_mem {r : Reading} {nodes : List RawNode} {n : RawNode} {p : String} (hn : n ∈ nodes) (hp : p ∈ outsidePremises r)
     (h : n.concerned p = true) : ∃ x ∈ concernedNodes r nodes, x.1 = p ∧ n.name ∈ x.2 := by
   have hm : p ∈ nodePremises := by
     simp only [RawNode.concerned, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-    rcases h with (⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
+    rcases h with ((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
   unfold concernedNodes
   exact ⟨_, List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hm, List.contains_iff_mem.2 hp⟩, rfl⟩, rfl, List.mem_map.2 ⟨n, List.mem_filter.2 ⟨hn, h⟩, rfl⟩⟩
 
@@ -1390,7 +1426,7 @@ theorem noInterference_kept (r : Reading) (nodes : List RawNode) (declared : Boo
   rcases closurePremises_spec r nodes declared noInterferencePremise (noInterference_listed r) with h | ⟨h, -⟩ | ⟨h, -⟩
   · exact h
   · simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with h | h | h <;> exact absurd h (Ask.full_ne rfl)
+    rcases h with h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
   · exact absurd h (Ask.full_ne rfl)
 
 /-- 題名: 操作 read が答えを届けたときの文は、どの報告でも、読み取りだけが成功し検証は行われていないことを述べる文で始まる

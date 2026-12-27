@@ -63,7 +63,7 @@ reading_phrase castReadDecimal (cs : List Char) : "{cs}を十進法の数とし�
   note "符号（無くてもよい）、1 つ以上の数字と多くても 1 つの小数点、e か E と指数（無くてもよい）。指数が 5 桁以上のものは、決まらないものとする。" := readDecimal cs
 reading_phrase castReadScaled (k : Nat) (make : Int → Option Datum) (cs : List Char) :
     "{cs}を小数点以下{k}桁の数として読み、{make}で値にした結果"
-  note "値にする関数には、桁の数だけ 10 を掛けて四捨五入した整数を渡す。それが値なしを返せば、読めないという結果になる。" := readScaled k make cs
+  note "値にする関数には、桁の数だけ 10 を掛けて四捨五入した整数を渡す。それが値なしを返せば、読めないという結果になる。小数点の前に数字が無く、指数が負のものは、決まらないものとする。" := readScaled k make cs
 reading_phrase castReadScaledFn (k : Nat) (make : Int → Option Datum) : "小数点以下{k}桁の数として読み、{make}で値にする読み方" := readScaled k make
 reading_phrase castNumericDatum (n : Int) : "10 の 9 乗倍すると{n}になる NUMERIC の値（範囲になければ値なし）" := numericDatum? n
 reading_phrase castNumericDatumFn : "10 の 9 乗倍した整数から NUMERIC の値を作る関数（範囲になければ値なし）" := numericDatum?
@@ -94,10 +94,12 @@ reading_phrase castReadDatetime (cs : List Char) : "{cs}を DATETIME として�
   note "日付だけなら、その日の 0 時。日付の後に空白か T か t を 1 つ置いて、時刻を続けられる。" := readDatetime cs
 reading_phrase castReadDatetimeFn : "DATETIME としての読み方" := readDatetime
 reading_phrase castOffsetOf (cs : List Char) : "時刻の後の{cs}が表す、UTC との差のマイクロ秒（時間帯の名前など、ほかの書き方なら値なし）"
-  note "何も無いもの、Z（小文字でもよい）、空白 1 つと UTC は 0。+09 や -08:00 は書いてあるとおりの差で、14 時間まで。" := offsetOf? cs
+  note "何も無いもの、Z（小文字でもよい）、空白 1 つと UTC は 0。+09、+0900、-08:00 は書いてあるとおりの差で、14 時間まで。空白 1 つと UTC の後に差を続けてもよい。" := offsetOf? cs
+reading_phrase castSignedOffset (cs : List Char) : "符号の付いた{cs}が表す、UTC との差のマイクロ秒（ほかの書き方なら値なし）" note "+9、+09、+0900、-08:00 の形で、14 時間まで。" := signedOffset? cs
+reading_phrase castStampRead (t : Int) : "時刻{t}を TIMESTAMP として読んだ結果（範囲の外なら失敗）" := stampRead t
 reading_phrase castIsClockChar (c : Char) : "文字{c}が、数字、コロン、小数点のどれかであるかどうか" := isClockChar c
 reading_phrase castReadTimestamp (cs : List Char) : "{cs}を TIMESTAMP として読んだ結果"
-  note "DATETIME と同じ形に、UTC との差を続けられる。何も続けなければ UTC。時間帯の名前などを続けたものと、年が 5 桁のものは、決まらないものとする。" := readTimestamp cs
+  note "DATETIME と同じ形に、UTC との差を続けられる。何も続けなければ UTC。時刻の無い日付に時間帯の名前を続けたものは、失敗する。時刻に時間帯の名前を続けたものと、年が 5 桁のものは、決まらないものとする。" := readTimestamp cs
 reading_phrase castReadTimestampFn : "TIMESTAMP としての読み方" := readTimestamp
 
 reading_phrase castReadInterval (cs : List Char) : "{cs}を INTERVAL として読んだ結果"
@@ -125,6 +127,8 @@ reading_phrase castDecimalChars (k : Nat) (x : Int) : "10 の{k}乗分の{x}と�
   note "小数の末尾の 0 は書かず、小数の部分が無ければ小数点も書かない。" := decimalChars k x
 reading_phrase castSubsecondChars (us : Nat) : "1 秒に満たない{us}マイクロ秒を、小数点から書いた文字の並び"
   note "0 なら何も書かない。ミリ秒で割り切れれば 3 桁、そうでなければ 6 桁。" := subsecondChars us
+reading_phrase castSubsecondNanoChars (ns : Nat) : "1 秒に満たない{ns}ナノ秒を、小数点から書いた文字の並び"
+  note "0 なら何も書かない。割り切れる桁に応じて、3 桁、6 桁、9 桁のどれか。" := subsecondNanoChars ns
 reading_phrase castDateChars (d : Int) : "1970-01-01 から{d}日目の日付を、YYYY-MM-DD の形で書いた文字の並び" := dateChars d
 reading_phrase castDateCharsFn : "日付を YYYY-MM-DD の形で書く関数" := dateChars
 reading_phrase castTimeChars (us : Nat) : "真夜中から{us}マイクロ秒の時刻を、HH:MM:SS の形で書いた文字の並び" note "秒に満たない部分があれば、3 桁か 6 桁の小数を続ける。" := timeChars us
@@ -132,7 +136,7 @@ reading_phrase castDatetimeChars (us : Int) : "1970-01-01 00:00:00 から{us}マ
 reading_phrase castDatetimeCharsFn : "日付と時刻を、間に空白を置いて書く関数" := datetimeChars
 reading_phrase castTimestampChars (us : Int) : "1970-01-01 00:00:00 UTC から{us}マイクロ秒の時点を、UTC の日付と時刻に +00 を付けて書いた文字の並び" := timestampChars us
 reading_phrase castTimestampCharsFn : "時点を、UTC の日付と時刻に +00 を付けて書く関数" := timestampChars
-reading_phrase castIntervalChars (m d us : Int) : "{m}か月、{d}日、{us}マイクロ秒の期間を、年-月 日 時:分:秒の形で書いた文字の並び"
+reading_phrase castIntervalChars (m d us : Int) : "{m}か月、{d}日、{us}ナノ秒の期間を、年-月 日 時:分:秒の形で書いた文字の並び"
   note "桁は 0 で埋めない。月、日、時刻のうち負のものには、それぞれの前に - を付ける。" := intervalChars m d us
 reading_phrase castRangeChars (write : Int → List Char) (a b : Option Int) : "始まり{a}、終わり{b}の範囲を、端の値を{write}で書いて表した文字の並び"
   note "[始まり, 終わり) の形。端が無いところは UNBOUNDED と書く。" := rangeChars write a b

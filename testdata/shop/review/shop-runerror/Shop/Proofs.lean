@@ -12,7 +12,7 @@ def boundAmount : Counterexample :=
     cause := some ⟨"flowtract-fixture.mart.valid_orders", ⟨[], some 2, [], [some (Value.int (1)), some (Value.int (10)), some (Value.int (9223372036854775807)), some (Value.bool false), some (some (.timestamp 1700000000000000)), some (some (.timestamp 1700000000000000))], .overflow⟩⟩ }
 
 theorem boundAmount_refutes : runRefutes Shop.Goals.model [] [] boundAmount :=
-  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run)
 
 end Shop.Cx
 

@@ -54,18 +54,19 @@ inductive Chosen (desk : String → Desk) (tables : List Schema.Table) (moved : 
   使う関数の意味を決める名前。書かれた 1 つの文の名前は、`#` の前が同じで、違う文では違う（`GoogleSql.Tree.Script.together`）ので、文ごとの読み取り
   （`GoogleSql.Tree.Stages.sameStatement`）は、SQL の文に従う。
 * `operation` — 操作の文の並び `cs`。`ws` は、自分の名前のほかに書くテーブル。残るのは `source` の挙げるもので、宣言した自分のテーブルと `ws` のうち、
-  文が書いた最後の版が残っているもの（`GoogleSql.Tree.Names.kept`）である。期限で行が消えることは、ここでも書き加える（`operationCommands`）。 -/
+  文が書いた最後の版が残っているもの（`GoogleSql.Tree.Names.kept`）である。期限で行が消えることは、ここでも書き加える（`operationCommands`）。
+  ほかの要素が、そのテーブルに宣言するキーの確認（`Scope.lastChecks`）が、終わりに続く。 -/
 inductive Sends (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (source : GoogleSql.Tree.Stage) (b : GoogleSql.Core.Branch) : Work → Prop
   | query {v s} : source = .single v s → Sends desk ages tables moved n source b (.query [⟨n.name, v, s, none⟩])
   | cached {s} : source = .cached s → Sends desk ages tables moved n source b (.query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved, none⟩, ⟨n.name, true, s, none⟩])
-  | script {w cs ms s} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s → ms.length = (w.commands (desk w.path) cs).length →
-      GoogleSql.Tree.Script.together (w.commands (desk w.path) cs) ms = true →
-      Sends desk ages tables moved n source b (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) cs) ms)
+  | script {w cs ms s} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s → ms.length = (w.commands (desk w.path) s cs).length →
+      GoogleSql.Tree.Script.together (w.commands (desk w.path) s cs) ms = true →
+      Sends desk ages tables moved n source b (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) s cs) ms)
   | operation {texts cs s ws ns ms t} : n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
-      Jobs (desk "create") 0 (.start n.name none (besideTables n tables)) texts cs s →
-      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading cs) = .ok (ns, ms, t) →
+      Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
+      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
       source = .script ns (t.kept (operationOuts n ws)) →
-      Sends desk ages tables moved n source b (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading cs) ms)
+      Sends desk ages tables moved n source b (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) ms)
 
 /-! ## The premises of the comparison -/
 
@@ -79,7 +80,7 @@ theorem scriptNodes_length {helpers : List String} {start : GoogleSql.Tree.Names
   cases h
   exact GoogleSql.Tree.steps_names h2
 
-/-- 題名: 外部の処理の契約は、GENERATE_ARRAY の名前を持てないので、FOR の問い合わせの GENERATE_ARRAY は、いつも GoogleSQL の意味を持つ
+/-- 題名: 外部の処理の契約は、GENERATE_ARRAY と配列の書き方の名前を持てないので、FOR の問い合わせのそれらは、いつも GoogleSQL の意味を持つ
 
 変数:
 * `d` — 渡された変換
@@ -89,10 +90,14 @@ theorem scriptNodes_length {helpers : List String} {start : GoogleSql.Tree.Names
 * `n` — ノードの名前 -/
 theorem case_generates (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (E : RunWorld) (n : String) :
     GoogleSql.Tree.Generates (GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) :=
-  GoogleSql.Tree.generates_meaning fun e he h => by
-    have h1 := (externs_not_builtin cs e he "generate_array" h).2
-    rw [h] at h1
-    exact absurd h1 (by decide +kernel)
+  GoogleSql.Tree.generates_meaning fun e he => by
+    constructor <;> intro h
+    · have h1 := (externs_not_builtin cs e he "generate_array" h).2
+      rw [h] at h1
+      exact absurd h1 (by decide +kernel)
+    · have h1 := (externs_not_builtin cs e he "$make_array" h).2
+      rw [h] at h1
+      exact absurd h1 (by decide +kernel)
 
 /-- What the conversion writes into its queries are functions of GoogleSQL that have a semantics: no contract of the project has their names. -/
 theorem case_helpers (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (E : RunWorld) (n : String) :

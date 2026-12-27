@@ -92,6 +92,7 @@ def calledOp (name : String) (parts : List Int) (safe : Bool) (t : Option SqlTyp
 JSON の関数、種類の違う値を並べた `JSON_ARRAY` と `JSON_OBJECT`、`TYPEOF`、`CONTAINS_SUBSTR`、`REGEXP_EXTRACT_GROUPS`、一部の引数での結果が文書だけでは決まらない `ARRAY_SLICE` と `RANGE_BUCKET`、INT64 のほかの型の場所に書かれた `ERROR`。および、解析器では関数の呼び出しでない式で、読み取りが、次の名前の呼び出しとして書くもの。
 * `$cast_format` — 書式を指定した `CAST`。引数は、値、書式、あればタイムゾーン。
 * `$type_length`、`$type_digits` — `STRING(L)`、`NUMERIC(P, S)` などの引数付きの型への `CAST` の、制限の部分。引数は、変換した値と、その数。
+* `$column_limits` — テーブルの列に書く値への、配列や STRUCT の中に書かれた制限。引数は、値。制限は、署名の 2 番目の引数の型の形にある（`shapeType`）。
 * `$json_field` — JSON の欄の参照 `j.name`。引数は、JSON と、欄の名前。
 ほかの表（`ops`）で意味が決まる呼び出しでは「なし」。 -/
 def typedOf (f : Fn) : Option Core.Fn := do
@@ -111,6 +112,9 @@ def typedOf (f : Fn) : Option Core.Fn := do
     | .bignumeric => some (.lib (.nested (.limit (.digits true))))
     | _ => none
   | "GoogleSQL:$json_field" => some (.builtin (.json .subscript))
+  | "GoogleSQL:$column_limits" => match ts with
+    | [_, s] => (shapeOf? shapeDepth s).map fun c => .lib (.nested (.convert c))
+    | _ => none
   | "GoogleSQL:typeof" => typed .typeName
   | "GoogleSQL:error" => if t = .int64 then none else typed (.raiseAs t)
   | "GoogleSQL:date" => typed .date
@@ -137,7 +141,7 @@ def typedNames : List String := ["GoogleSQL:typeof", "GoogleSQL:contains_substr"
 
 /-- 意味: `typedOf` が意味を定める呼び出しの、解析器での名前のすべて。 -/
 def typedAll : List String :=
-  typedNames ++ [castFormatName, typeLengthName, typeDigitsName, jsonFieldName, "GoogleSQL:date", "GoogleSQL:to_json", "GoogleSQL:to_json_string", "GoogleSQL:json_array",
+  typedNames ++ [castFormatName, typeLengthName, typeDigitsName, jsonFieldName, columnLimitsName, "GoogleSQL:date", "GoogleSQL:to_json", "GoogleSQL:to_json_string", "GoogleSQL:json_array",
     "GoogleSQL:json_object", "GoogleSQL:json_set", "GoogleSQL:json_array_append", "GoogleSQL:json_array_insert", "GoogleSQL:format",
     "GoogleSQL:array_slice", "GoogleSQL:range_bucket", "GoogleSQL:error"]
 
@@ -354,8 +358,8 @@ theorem posOf_agg {name : String} {t : Option Core.SqlType} {n : String} {p : Po
 def tableNames : List String :=
   (ops.map (·.1.1) ++ aggNames.map (·.1) ++ posNames.map (·.1) ++ freshNames.map (·.1)).eraseDups
 
-/-- 意味: 解析器の答えには現れず、読み取りだけが書く関数の名前。`GROUP BY` のキー、TO_JSON_STRING の引数、タイムゾーンを決めた後の TIMESTAMP の文字列、`SET @@time_zone` の値に付け加える。 -/
-def readerNames : List String := addedNames ++ ["GoogleSQL:$timestamp_in", "GoogleSQL:$zone_name"]
+/-- 意味: 解析器の答えには現れず、読み取りだけが書く関数の名前。`GROUP BY` のキー、TO_JSON_STRING の引数、タイムゾーンを決めた後の TIMESTAMP の文字列、`SET @@time_zone` の値、中に制限のある列に書く値に付け加える。 -/
+def readerNames : List String := addedNames ++ ["GoogleSQL:$timestamp_in", "GoogleSQL:$zone_name", columnLimitsName]
 
 /-- 意味: `tableNames` のうち、SQL の文に現れうるもの。読み取りだけが書くもの（`readerNames`）を除く。 -/
 def sqlNames : List String := tableNames.filter (· ∉ readerNames)

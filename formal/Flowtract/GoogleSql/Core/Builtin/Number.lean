@@ -73,9 +73,6 @@ def isLess (a b : Datum) : Bool := ltD a b == some true
 
 /-! ## ROUND and TRUNC -/
 
-/-- 意味: `x / u` に最も近い整数の `u` 倍。ちょうど中間なら、偶数のほう。 -/
-def halfEven (x u : Int) : Int :=
-  if 2 * (x % u) < u ∨ (2 * (x % u) = u ∧ x / u % 2 = 0) then x / u * u else (x / u + 1) * u
 def halfAway (x u : Int) : Int := roundDiv x u * u
 def towardZero (x u : Int) : Int := x.tdiv u * u
 

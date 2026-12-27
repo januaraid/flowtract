@@ -24,6 +24,7 @@ import Flowtract.GoogleSql.Tree.Script.Last
 import Flowtract.GoogleSql.Tree.Script.Merged
 import Flowtract.GoogleSql.Tree.Script.Keyed
 import Flowtract.GoogleSql.Core.Exchange
+import Flowtract.GoogleSql.Core.Merge.KeysChecked
 import Flowtract.Assess.Render
 import Flowtract.Verify.CaseParts
 import Flowtract.Verify.Render
@@ -223,11 +224,15 @@ reading_phrase nwHeldIn (t : Tree.Ty) : "型{t}の変数の値を、変数のテ
 reading_phrase nwHeldValue (t : Tree.Ty) (e : Tree.Expr) : "型{t}の式{e}の値を、変数のテーブルに持つ形にした式" := Tree.heldValue t e
 reading_phrase nwVarTaken (v : Tree.ScopeVar) (m : Proto.Msg) : "{v}のテーブルの値{m}から、変数の値を取り出す式" := v.taken m
 reading_phrase nwDemandsFilter (os : List Tree.RawOption) : "新しいテーブルのオプション{os}が、パーティションの列で絞らない問い合わせを断るようにするかどうか" := Tree.demandsFilter os
+reading_phrase nwWrittenNumber (m : Proto.Msg) : "式{m}が整数の定数なら、その値（ほかは値なし）" := Tree.writtenNumber? m
+reading_phrase nwUnseenBounds (m : Proto.Msg) : "GENERATE_ARRAY の式{m}の引数のうち、数で書かれていないものの名前" := Tree.unseenBounds m
 reading_phrase nwRangeNotes (c : Tree.RawTable) : "新しいテーブル{c}の分割の境目が数で書かれていないとき、外部で確認する前提の文の一覧（数で書かれていれば空）" := Tree.rangeNotes c
 reading_phrase nwExpiryNotes (c : Tree.RawTable) : "期限の付いた新しいテーブル{c}について、外部で確認する前提の文の一覧（期限が無ければ空）" := Tree.expiryNotes c
 reading_phrase nwWithEach (i : Tree.Scan) (cs : List (Tree.Col × Tree.Expr)) : "{i}の行に、列と式{cs}を 1 つずつ加える走査" := Tree.Scan.withEach i cs
 reading_phrase nwOnDropped (b : Tree.ColId) (i : Tree.Scan) (es : List Tree.Expr) : "{i}の行をすべて落とす条件のもとで、式{es}を計算する問い合わせの並び（使ってよい列の番号：{b}）"
   note "結果は、いつも 0 行。落ちる行の上の式のエラーを、許すためにある。" := Tree.onDropped b i es
+reading_phrase nwBeforeLimit (l : Tree.Limit) (e : Tree.Expr) : "列に書く値の式{e}から、列の制限{l}を当てはめる計算を除いた式" := l.before e
+reading_phrase nwAuthored (t : Tree.Target) (es : List (Option Tree.Expr)) : "{t}の列ごとの新しい値の式{es}から、列の制限を当てはめる計算を除いた並び" := t.authored es
 reading_phrase nwBeside (t : Tree.Target) (d : Tree.Dml) : "{t}の行を変える{d}の、新しい値と句の条件を、それを使わない行の上でも計算する問い合わせの並び" := Tree.Target.beside t d
 reading_phrase nwChanged (t : Tree.Target) (d : Tree.Dml) : "{t}の行を変える{d}と、その前に置く、値を使わない行の上の計算" := Tree.Target.changed t d
 reading_phrase nwMeasured (n : Nat) (q : Tree.Stmt) : "変換する前の式の列が付いた問い合わせ{q}を、変数{n}個に入れる問い合わせとして受け付けた結果" := q.measured n
@@ -247,13 +252,14 @@ reading_phrase nwItemEffect (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.
 
 reading_phrase nwDependingOn (ds : List String) (n : Adapter.RawNode) : "{n}の、宣言された依存先を{ds}にしたもの" := n.dependingOn ds
 reading_phrase nwNoProject (t : Adapter.Json) : "Dataform の対象{t}がプロジェクトだけを欠くときの、残りの名前（ほかは値なし）" := Adapter.Dataform.nameWithoutProject t
+reading_noun nwRefusedFilters : "分割の列だけに関わる条件でも、BigQuery が絞り込みと認めなかった形を述べる文" := Adapter.refusedFilters
 reading_noun nwFilterPremise : "パーティションの列での絞り込みを必須にする設定が伴う、外部で確認する事実" := Adapter.filterPremise
 reading_phrase nwSignedWords (ws : List String) : "語の並び{ws}の、負の数の符号を後の数につないだもの" := Adapter.Dataform.signedWords ws
 reading_phrase nwIsInteger (w : String) : "語{w}が整数かどうか" := Adapter.Dataform.isInteger w
 reading_phrase nwIsRange (ws : List String) : "GENERATE_ARRAY の開き括弧の後の語{ws}が、2 つか 3 つの整数と閉じ括弧だけかどうか" := Adapter.Dataform.isRange ws
 reading_phrase nwDfClause (t : Adapter.Json) : "Dataform のテーブル{t}の、分割と並び替えの指定のうち、決まった形で読めないものの一覧" := Adapter.Dataform.clauseProblems t
 reading_phrase nwDfUnpartitioned (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みの必須化か分割の期限を、それと合わない分割の設定とともに書いていることの報告（そうでなければ空）" := Adapter.Dataform.unpartitionedOptions t
-reading_phrase nwDfFilter (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みが必須なのに、条件を書かずに MERGE で更新する宣言であることの報告（そうでなければ空）" := Adapter.Dataform.filterProblems t
+reading_phrase nwDfFilter (t : Adapter.Json) : "Dataform のテーブル{t}が、絞り込みが必須なのに、条件を書かずに MERGE で更新するか、絞り込みと認められない分割の条件だけで INSERT_OVERWRITE で更新する宣言であることの報告（そうでなければ空）" := Adapter.Dataform.filterProblems t
 reading_noun nwJobLabelLimit : "1 つのジョブに付けられるラベルの数の上限" := Adapter.Dataform.jobLabelLimit
 reading_phrase nwDfLabels (a : Adapter.Json) : "Dataform のアクション{a}のラベルについての報告" note "ジョブに付く数が上限を超えることと、BigQuery が許さないキーか値。無ければ空。" := Adapter.Dataform.labelProblems a
 reading_phrase nwDfValues (t : Adapter.Json) : "Dataform のテーブル{t}に書かれた値から、送られる文かジョブが、宣言と違うことをするか失敗すると分かるものの一覧" := Adapter.Dataform.valueProblems t
@@ -305,7 +311,7 @@ reading_phrase nwHookWordText (s : String) : "二重の波括弧の中の文字�
 reading_phrase nwHookWordMark (c : Char) : "二重の波括弧の中の記号{c}" := Adapter.HookWord.mark c
 reading_phrase nwWithHookName (w : List Char) (r : List Adapter.HookWord) : "二重の波括弧の中の語の並び{r}の先頭に、読みかけの名前を加えたもの（読みかけの名前の逆順：{w}）" := Adapter.withHookName w r
 reading_phrase nwHookWords (q : Option Char) (w cs : List Char) : "二重の波括弧の中身{cs}を語に分けたもの（文字列を囲む引用符：{q}、読みかけの語の逆順：{w}、読めなければ値なし）" := Adapter.hookWords q w cs
-reading_phrase nwHookNameOf (ws : List Adapter.HookWord) : "語の並び{ws}が表す、フックの中の名前（this、ref、source の形でなければ値なし）" := Adapter.hookName ws
+reading_phrase nwHookNameOf (ws : List Adapter.HookWord) : "語の並び{ws}が表す、フックの中の名前（this、ref、source、target、model、invocation_id の形でなければ値なし）" := Adapter.hookName ws
 reading_noun nwHookTable : "フックが名前で指せるテーブル" := Adapter.HookTable
 reading_phrase nwHookTableGroup (t : Adapter.HookTable) : "{t}のパッケージかソースの名前" := t.group
 reading_phrase nwHookTableName (t : Adapter.HookTable) : "{t}を指すときの名前" := t.name
@@ -316,8 +322,8 @@ reading_phrase nwHookNamesParts (n : Adapter.HookNames) : "{n}のうち、自分
 reading_phrase nwHookNamesRefs (n : Adapter.HookNames) : "{n}のうち、ref で指せるテーブルの一覧" := n.refs
 reading_phrase nwHookNamesSources (n : Adapter.HookNames) : "{n}のうち、source で指せるテーブルの一覧" := n.sources
 reading_phrase nwHookNamesShadowed (n : Adapter.HookNames) : "{n}のうち、プロジェクトのマクロが取って代わる語の一覧" := n.shadowed
-reading_phrase nwHookNamesMk (o : String) (ps : List (String × String)) (rs ss : List Adapter.HookTable) (sh : List String) :
-    "自分のテーブル：{o}、その名前の部分：{ps}、ref のテーブル：{rs}、source のテーブル：{ss}、マクロが取って代わる語：{sh}からなる、フックの中で使える名前" := Adapter.HookNames.mk o ps rs ss sh
+reading_phrase nwHookNamesMk (o : String) (ps : List (String × String)) (rs ss : List Adapter.HookTable) (tg md : List (String × String)) (sh : List String) :
+    "自分のテーブル：{o}、その名前の部分：{ps}、ref のテーブル：{rs}、source のテーブル：{ss}、target の項目の値：{tg}、model の項目の値：{md}、マクロが取って代わる語：{sh}からなる、フックの中で使える名前" := Adapter.HookNames.mk o ps rs ss tg md sh
 reading_phrase nwHookTableNamed (g : Option String) (n : String) (t : Adapter.HookTable) : "{t}が、名前{n}と、書かれていればグループの指定{g}に合うかどうか" := Adapter.HookTable.named g n t
 reading_phrase nwTheTable (ts : List Adapter.HookTable) (g : Option String) (n : String) : "{ts}のうち、名前{n}とグループの指定{g}に合うテーブルがちょうど 1 つのときの、その書き方（ほかは値なし）" := Adapter.theTable ts g n
 reading_phrase nwTrimMark (c : Option Char) : "文字{c}が、Jinja の空白の扱いを変える印かどうか" := Adapter.trimMark c
@@ -332,7 +338,7 @@ reading_phrase nwTypeRequired (t : Schema.ColType) : "型{t}の中の、REQUIRED
 
 /-! ## Diagnosis -/
 
-reading_phrase nwStatementTrees (ds : Proto.Descriptors) (p : Assess.Pool) (n : String) : "ノード{n}が送る文についての、解析器の答え{p}の木の一覧（型の表は{ds}）" := Assess.statementTrees ds p n
+reading_phrase nwStatementTrees (ds : Proto.Descriptors) (p : Assess.Pool) (n : String) (a : String → Nat → List Nat) : "ノード{n}が送る文についての、解析器の答え{p}の木の一覧（型の表は{ds}、除く文の番号は{a}）" := Assess.statementTrees ds p n a
 reading_phrase nwUnreadStatements (n : Adapter.RawNode) : "{n}のクエリの前後に書かれた SQL を変換できなかったときの報告（そのような SQL が無ければ空）" := Assess.unreadStatements n
 reading_phrase nwLeavesCollationOpen (j : Adapter.Json) (t : String) : "型{t}の列のメタデータの行{j}が、文字の照合順序を述べていないかどうか" := Assess.Metadata.leavesCollationOpen j t
 reading_phrase nwRowCollation (r : Assess.Metadata.Row) : "{r}から、文字の照合順序が分からないかどうか" := r.collationUnknown
@@ -364,6 +370,33 @@ reading_phrase nwHasStruct (t : Schema.Table) : "{t}に、STRUCT かその配列
 reading_phrase nwViewDiffers (t : SqlType) : "{t}が、配列か FLOAT64 を含むかどうか" := t.viewDiffers
 reading_noun nwExistingRowsText : "実行の前からある行についてモデルが何を許すかを述べる文" := Translate.existingRowsText
 reading_phrase nwContractAsks (h : String) (r : Option String) (c : Translate.ContractDecl) : "{c}について外部で確認すること（一覧の定数は{h}、実行の後に読むビューは{r}）" := Translate.contractAsks h r c
+reading_noun nwCollationAsk : "結果の文字列に照合順序が無いこと" := Translate.collationAsk
+reading_noun nwResultColumnsAsk : "結果の列の名前と順序が、契約の挙げたとおりであること" := Translate.resultColumnsAsk
+reading_phrase nwSameAsk (b : Bool) (ns : Option String) : "同じ結果を返すという約束の求めること（実行の全体についての約束か：{b}、結果を決める列：{ns}）" := Translate.sameAsk b ns
+reading_phrase nwTakesTyped (c : Translate.ContractDecl) : "{c}の相手が、引数の型を宣言した関数かどうか" := c.takesTyped
+reading_phrase nwTypesAsk (ts : String) : "関数の宣言した型か、呼び出しの渡す型が{ts}であることの確認" := Translate.typesAsk ts
+reading_phrase nwRowwiseAsk (p : Option GoogleSql.Core.Placement) : "行ごとの表関数の結果の列が、入力の列と契約の新しい列だけであることの確認（置き場所：{p}）" := Translate.rowwiseAsk p
+reading_phrase nwConstantsAsk (cs : String) : "定数の引数{cs}について、契約が値を見ないことの確認" := Translate.constantsAsk cs
+reading_phrase nwConstantTexts (c : Translate.ContractDecl) : "{c}の定数の引数の名前と型" := c.constantTexts
+reading_phrase nwMayConvert (b : Bool) (t u : Option GoogleSql.Core.SqlType) : "型{t}と型{u}が違い、間で変換がありうるかどうか（渡す値が型の書かれていない NULL でありうるか：{b}）" := Tree.mayConvert b t u
+reading_phrase nwNamespaceNote : "名前空間と同じ名前のデータセットの書き方の説明" := Translate.namespaceNote
+reading_phrase nwGivesNull (v : Proto.Val) : "引数{v}が、定数の NULL か、その型を変えたものかどうか" := Tree.givesNull v
+reading_phrase nwPassedAsWritten (a : Proto.Msg) : "引数{a}が、書かれたままの型で渡されると分かるかどうか" := Tree.passedAsWritten a
+reading_phrase nwConvertedAt (p : Tree.Spellings) (c : Proto.Msg) : "呼び出し{c}の、{p}で契約によって型の違う位置の引数のうち、変換したかもしれないものの位置" := Tree.convertedAt p c
+reading_phrase nwConvertedReasons (p : Tree.Spellings) (m : Proto.Msg) : "{p}のもとで、{m}を、変換したかもしれない引数のために断る理由" := Tree.convertedReasons p m
+reading_phrase nwInExpression (f : Form) : "{f}が、式の中で呼ぶ形かどうか" := f.inExpression
+reading_phrase nwSameParameter (a b : GoogleSql.Core.Contract) (i j : Nat) : "{a}の位置{i}の引数と{b}の位置{j}の引数が、1 つの引数かどうか" := Tree.sameParameter a b i j
+reading_phrase nwSeveralTypes (es : List Tree.Extern) (n : String) (i : Nat) (b : Bool) : "{es}の、関数{n}の契約が、位置{i}の引数に、間で変換がありうる別々の型を書いているかどうか（渡す値が型の書かれていない NULL でありうるか：{b}）" := Tree.severalTypes es n i b
+reading_noun nwOnceAsk : "同じ結果を約束しない契約の、1 つの行の値の扱い" := Translate.onceAsk
+reading_phrase nwColumnNames (c : Translate.ContractDecl) (is : List Nat) : "{c}の、位置{is}の列の名前" := c.columnNames is
+reading_phrase nwDrawsAnew (n : String) : "組み込み関数{n}が、計算のたびに新しい値を作るかどうか" := Tree.drawsAnew n
+reading_phrase nwSqlName (n : String) : "解析器での名前{n}の、SQL での名前" := Tree.sqlName n
+reading_phrase nwAnewNames (m : Proto.Msg) : "解析器の答え{m}が呼ぶ、計算のたびに新しい値を作る組み込み関数の名前の一覧" := Tree.onceNames m
+reading_phrase nwAnewNote (ns : List String) : "関数{ns}の値が、1 つの行の中では 1 つであるという前提の文" := Tree.onceNote ns
+reading_phrase nwWithoutAdded (q : String) : "送る SQL {q}から、Flowtract が加えた宣言を除いたもの" := Adapter.withoutAdded q
+reading_phrase nwAddedItems (t : Translate.Desk) (j : Nat) (q : String) : "{t}で、番号{j}のジョブ{q}の文のうち、Flowtract が加えた宣言の番号の一覧" := Assess.addedItems t j q
+reading_phrase nwItemAdded (it : Tree.Script.Item) : "文{it}が、Flowtract が加えた宣言そのものであるかどうか" note "値の分からないもの（dbt の実行の番号など）を表す変数の宣言で、dbt が送る文には無い。" := it.added
+reading_phrase nwAnewNotes (m : Proto.Msg) : "解析器の答え{m}について、計算のたびに新しい値を作る組み込み関数の扱いを述べる前提の文の一覧" := Tree.onceNotes m
 reading_phrase nwSizeAsk (k : SizeKind) : "{k}について確認すること" := Translate.sizeAsk k
 reading_phrase nwAsksOf (t : String) : "前提の文{t}が確認するよう求めること" := Verify.asksOf t
 reading_noun nwKnownAsks : "名前の入らない前提の文のそれぞれについて、確認することの一覧" := Verify.knownAsks
@@ -421,6 +454,7 @@ reading_phrase nwContextText (i : Verify.Input) : "{i}の反例に付ける、�
 reading_noun nwJaLimit : "前からあるテーブルの列の制限についての、日英の定型文" := Verify.ReportJa.limitTemplate
 reading_noun nwJaPartitionFilter : "パーティションの条件を求めるテーブルについての、日英の定型文" := Verify.ReportJa.partitionFilterTemplate
 reading_phrase nwJaPassedOver (en ja : String) : "行も列も変えない文が成功するという前提の、日英の定型文（その文が変えるもの、英語：{en}、日本語：{ja}）" := Verify.ReportJa.passedOverTemplate en ja
+reading_noun nwJaOpenInput : "条件なしで読むか変える入力テーブルが、絞り込みを要求しないという前提の、日英の定型文" := Verify.ReportJa.openInputTemplate
 reading_noun nwJaFilter : "スクリプトの作るテーブルが絞り込みを要求するという前提の、日英の定型文" := Verify.ReportJa.filterTemplate
 
 /-! ## Variables of the theorems on updates by key -/
@@ -435,5 +469,16 @@ reading_names Flowtract.GoogleSql.Tree.null_key_no_match : "M" => "関数の意�
 reading_names Flowtract.GoogleSql.Tree.null_key_unmatched : "ks" => "キーの列の組", "k" => "そのうちの1組", "ts" => "前の行", "ss" => "ソースの行", "b" => "ソースの1行", "r" => "前の1行"
 reading_names Flowtract.GoogleSql.Tree.equal_meant : "D" => "宣言", "w" => "世界", "n" => "ノード名", "e" => "契約の相手"
 reading_names Flowtract.GoogleSql.Tree.on_keys : "M" => "関数の意味", "x" => "文脈", "on" => "結合の条件", "ks" => "キーの列の組"
+
+/-! ## Checks of declared keys -/
+
+reading_phrase kcValuePlain (v : Value) : "{v}がNULLでなく、等しさが値の同一を表す型の値であるかどうか" note "FLOAT64、INTERVAL、配列、STRUCT などの値では、そうでない。" := v.plain
+reading_phrase kcKeyHolds (ks : List Nat) (t : Table) : "テーブル{t}の列{ks}が主キーになる" note "どの行でもNULLでなく、並びとして重ならないこと。" := KeyHolds ks t
+reading_phrase kcRefHolds (ks ps : List Nat) (t p : Table) : "テーブル{t}の列{ks}が、テーブル{p}の列{ps}を指す外部キーになる" note "値のそろったどの行にも、指すテーブルに同じ値の行があること。" := RefHolds ks ps t p
+reading_phrase kcKeyCells (ks : List Nat) (t : Table) : "テーブル{t}のどの行にも列{ks}があり、値はNULLか、等しさが値の同一を表す型の値である" := KeyCells ks t
+reading_phrase kcKeyAsked (n : Nat) (ks : List Nat) (T : String) : "{n}列のテーブル{T}に、主キー{ks}を破る行が無いかを尋ねる問い合わせ" := Rel.keyAsked n ks T
+reading_phrase kcRefAsked (n : Nat) (ks ps : List Nat) (T P : String) : "{n}列のテーブル{T}の列{ks}に、テーブル{P}の列{ps}に無い値が無いかを尋ねる問い合わせ" := Rel.refAsked n ks ps T P
+reading_names Flowtract.GoogleSql.Core.key_checked : "w" => "世界", "db" => "データベース", "ch" => "選択", "s" => "場所", "T" => "テーブル名", "t" => "テーブルの行", "n" => "列の数", "ks" => "キーの列"
+reading_names Flowtract.GoogleSql.Core.reference_checked : "w" => "世界", "db" => "データベース", "ch" => "選択", "s" => "場所", "T" => "テーブル名", "P" => "参照先の名前", "t" => "テーブルの行", "p" => "参照先の行", "n" => "列の数", "ks" => "キーの列", "ps" => "参照先の列"
 
 end Flowtract.Words

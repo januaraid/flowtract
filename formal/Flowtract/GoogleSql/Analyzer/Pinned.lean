@@ -188,7 +188,8 @@ structure Settings where
 
 /-- The language features that are enabled, by their names in `googlesql.LanguageFeature`.
 The list is the one the investigation of the analyzer and its self-test used
-(`analyzer/selftest/selftest.json`, there as enum numbers), written out: 261 features. It is
+(`analyzer/selftest/selftest.json`, there as enum numbers), written out: 261 features. `FEATURE_ENFORCE_MICROS_MODE_IN_INTERVAL_TYPE` refuses more than six digits
+after the point of a second of an INTERVAL only where `FEATURE_TIMESTAMP_NANOS` is off (`cast.cc` and `resolver_expr.cc`, `allow_nanos`), which is on here. The list is
 a setting of the analyzer, not a statement about BigQuery: which features BigQuery has
 enabled is not published as such a list, and the agreement of this setting with BigQuery is
 part of the trust boundary. A feature being enabled never makes a construct verifiable:

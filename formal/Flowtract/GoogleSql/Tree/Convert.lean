@@ -130,7 +130,7 @@ def omitted : Value := some (.str "flowtract: this argument is not given")
 def givenOf (vs : Row) : Row := vs.filter fun v => decide (v ≠ omitted)
 
 /-- 意味: 呼び出しが渡す列の名前が、契約の述べるとおりであること。関数は列を名前で見分ける。値と型だけを見ると、同じ型の 2 つの列を取り違えても
-分からない。行ごとの関数には、契約に無い列も渡してよく、それは結果に写るだけである。 -/
+分からない。行ごとの関数には、契約に無い列も渡してよく、それは結果に写るだけである。結果の新しい列と同じ名前の列を渡す文は、解析器が断る（2 つの列が同じ名前になる）。 -/
 def namesFit (c : Contract) (resolved : List Kept) : Bool := match c.form with
   | .rowwise .. => (positions (relationNames resolved) c.inputs).isSome
   | _ => decide (relationNames resolved = c.inputs.map fun n => some n.toLower)
@@ -560,7 +560,7 @@ def joinPlan (D : Decls) (o : Outer) (h : Head) (kind : String) (j : Core.JoinKi
   | [] => do checked D o (← pick (slots cols) h.cols (pairs c))
   | _ :: _ => do
     if kind ≠ "INNER" then
-      let p := heldBack hs ("a subquery or an external call in the condition of an outer join (a WITH expression, or a call of a temporary " ++
+      let p := heldBack hs ("a subquery or an external call in the condition of an outer join, or of a MERGE, where BigQuery itself refuses a subquery that reads a table (a WITH expression, or a call of a temporary " ++
         "function with a computed argument, counts as a subquery if a variable or parameter is read more than once or only inside IF, CASE, AND and the like)")
       refuse (.value "ResolvedJoinScan" "expression" p.1 p.2)
     let q ← checked D o (← pick (slots cols) cols (pairs yesExpr))
@@ -825,7 +825,8 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     checked D o (← pick cur h.cols r)
   | .setOp h kind is => do
     if !distinctIds h.cols then bad "ResolvedSetOperationScan" "an id occurs twice"
-    if is.any fun i => i.2.map (·.type.sql?.isSome) ≠ h.all.map (·.type.sql?.isSome) then bad "ResolvedSetOperationScan" "an input with other types"
+    if is.any fun i => i.2.map (·.type.sql?.isSome) ≠ h.all.map (·.type.sql?.isSome) then
+      refuse (.value "ResolvedSetOperationScan" "input_item_list" "a column that has no value semantics in one input only" "columns with value semantics")
     if kind ≠ "UNION_ALL" ∧ h.cols.length ≠ h.all.length then refuse (.value "ResolvedSetOperationScan" "op_type" kind
       "UNION ALL, for columns of a type without value semantics")
     if is.any fun i => (kept i.2).length ≠ h.cols.length then bad "ResolvedSetOperationScan" "an input with another number of columns"
@@ -1177,9 +1178,90 @@ def unnamedNotes (E : List Extern) (spelling : Spellings) (m : Proto.Msg) : List
         else none
       | _ => none).eraseDups
 
+/-- 意味: 1 つの行について一度計算した値を、文のどこで読んでも同じ値とみなすことと、参照ごとの計算は別であることを述べる文。 -/
+def onceRule : String :=
+  "A value once computed for a row, in an item of FROM, in the source of a MERGE or under an alias of the SELECT list, is the same wherever the statement reads it, and so is an operand that NULLIF, CASE, IN or BETWEEN uses more than once. Every reference to a WITH name or to a view is an evaluation of its own, whose values can differ."
+
+/-- 意味: `onceRule` の根拠。 -/
+def onceGround : String := "No page of BigQuery says the first in these words; it was seen with RAND and GENERATE_UUID, in a finite number of runs."
+
+/-- 意味: `onceNote` の文の、関数の一覧の後の部分。 -/
+def onceEnding : String := "]. " ++ onceRule ++ " " ++ onceGround
+
+/-- 意味: 文が、計算のたびに新しい値を作る組み込み関数 `names` を呼ぶときに、1 つの行の値について述べる、外部の前提の文。 -/
+def onceNote (names : List String) : String := "These functions can give another value at every evaluation: [" ++ ", ".intercalate names ++ onceEnding
+
+/-- 意味: 解析器での名前が `name` の組み込み関数が、計算のたびに新しい値を作ること。`RAND`、`GENERATE_UUID` と、`drawnNames` の関数（鍵や暗号文を作る関数など）である。 -/
+def drawsAnew (name : String) : Bool :=
+  decide (name ∈ drawnNames) || (match freshOf name with | some .rand | some .uuid => true | _ => false)
+
+/-- 意味: 解析器での組み込み関数の名前を、SQL に書く名前にしたもの。例: `GoogleSQL:rand` は `RAND`。 -/
+def sqlName (name : String) : String := (name.drop "GoogleSQL:".length).toString.toUpper
+
+/-- 意味: 答え `m` の中の呼び出しのうち、計算のたびに新しい値を作る組み込み関数の名前。同じ結果を約束しない契約については、契約の前提が述べる（`Translate.onceAsk`）。 -/
+def onceNames (m : Proto.Msg) : List String :=
+  (((callsOf m).filterMap calledName).filterMap fun c => if drawsAnew c.1 then some (sqlName c.1) else none).eraseDups
+
+/-- 意味: 答え `m` の中に、計算のたびに新しい値を作る組み込み関数の呼び出しがあるときの、前提の文。 -/
+def onceNotes (m : Proto.Msg) : List String := match onceNames m with
+  | [] => []
+  | ns => [onceNote ns]
+
+/-- 題名: 文が、計算のたびに新しい値を作る組み込み関数（RAND、GENERATE_UUID、鍵や暗号文を作る関数など）を呼ぶなら、1 つの行の値を 1 つとみなすことが、その関数の名前とともに、外部の前提に載る
+
+変数:
+* `m` — 解析器の答え
+* `c` — 答えの中の呼び出し
+* `n` — 呼び出された関数の名前
+* `k` — シグネチャの番号 -/
+theorem onceNotes_told {m c : Proto.Msg} {n : String} {k : Int} (hc : c ∈ callsOf m) (hn : calledName c = some (n, k)) (hd : drawsAnew n = true) :
+    sqlName n ∈ onceNames m ∧ onceNotes m = [onceNote (onceNames m)] := by
+  have h : sqlName n ∈ onceNames m :=
+    List.mem_eraseDups.2 (List.mem_filterMap.2 ⟨(n, k), List.mem_filterMap.2 ⟨c, hc, hn⟩, by simp [hd]⟩)
+  refine ⟨h, ?_⟩
+  unfold onceNotes; split
+  · rename_i he; rw [he] at h; cases h
+  · rfl
+
+/-- 意味: 契約 `a` の位置 `i` の引数と、契約 `b` の位置 `j` の引数が、1 つの引数であること。どちらにも名前があれば、名前で比べる（大文字と小文字を区別しない）。名前の無いものは、位置で比べる。
+先頭の引数は、名前を書かずに渡せるので、名前が違っても位置で比べる。 -/
+def sameParameter (a b : Contract) (i j : Nat) : Bool :=
+  let x := (a.inputs.getD i "").toLower
+  let y := (b.inputs.getD j "").toLower
+  decide (i = j ∧ (i = 0 ∨ x = "" ∨ y = "") ∨ x ≠ "" ∧ x = y)
+
+/-- 意味: 2 つの型が違い、片方の型の値が、もう片方の型の値に変換されうること。型のある値について、STRUCT とほかの型との間の変換は、GoogleSQL に無い。型の書かれていない NULL（`null`）は、どの型にも変換される。 -/
+def mayConvert (null : Bool) (t u : Option SqlType) : Bool :=
+  let isStruct : Option SqlType → Bool := fun | some (.struct _) => true | _ => false
+  decide (t ≠ u) && (null || isStruct t == isStruct u)
+
+/-- 意味: 式の中で呼ぶ関数 `n` について、同じ数の引数を取る契約が 2 つ以上あり、位置 `i` の引数の型が、別の契約の同じ引数の型と、変換できる形で違うこと（`mayConvert`）。`null` は、渡す値が、型の書かれていない NULL でありうるか。解析器が初めから持つ関数は、解析器が型を決めるので、含まない。
+表関数の契約が挙げるのは、引数ではなく表の列の型なので、含まない。 -/
+def severalTypes (E : List Extern) (n : String) (i : Nat) (null : Bool) : Bool := E.any fun a => E.any fun b =>
+  decide (a.name = n ∧ b.name = n) && a.context.isSome && b.context.isSome && a.contract.form.inExpression && b.contract.form.inExpression &&
+    decide (a.contract.form.input.length = b.contract.form.input.length) &&
+    (List.range b.contract.form.input.length).any fun j => sameParameter a.contract b.contract i j && mayConvert null a.contract.form.input[i]? b.contract.form.input[j]?
+
 /-- 意味: 契約の相手の、文での名前。スクリプトの作る関数と、宣言した外部の関数とモデル。 -/
 def Decls.spellings (D : Decls) : Spellings :=
-  ⟨fun n k => (scriptSpelling n).or ((D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling)), D.model?⟩
+  ⟨fun n k => (scriptSpelling n).or ((D.externs.find? fun e => decide (e.name = n ∧ e.context = some k)).bind (·.spelling)), D.model?, severalTypes D.externs⟩
+
+/-- 題名: 式の中で呼ぶ 1 つの関数について、同じ数の引数を取る 2 つの契約が、1 つの引数に、間で変換がありうる別々の型を書いていれば、その引数は、型の違うものとして扱われる
+
+変数:
+* `D` — 宣言の一覧
+* `a`、`b` — 1 つの関数の、2 つの契約の対応
+* `i`、`j` — その引数の、それぞれの契約での位置
+* `null` — 渡す値が、型の書かれていない NULL でありうるか -/
+theorem several_told {D : Decls} {a b : Extern} (ha : a ∈ D.externs) (hb : b ∈ D.externs) (hn : b.name = a.name) (ka : a.context.isSome = true) (kb : b.context.isSome = true)
+    (fa : a.contract.form.inExpression = true) (fb : b.contract.form.inExpression = true) (hl : a.contract.form.input.length = b.contract.form.input.length)
+    {i j : Nat} {null : Bool} (hj : j < b.contract.form.input.length) (hs : sameParameter a.contract b.contract i j = true) (hi : mayConvert null a.contract.form.input[i]? b.contract.form.input[j]? = true) :
+    D.spellings.several a.name i null = true := by
+  have h : ((List.range b.contract.form.input.length).any fun j => sameParameter a.contract b.contract i j && mayConvert null a.contract.form.input[i]? b.contract.form.input[j]?) = true :=
+    List.any_eq_true.2 ⟨j, List.mem_range.2 hj, by rw [hs, hi]; rfl⟩
+  refine List.any_eq_true.2 ⟨a, ha, List.any_eq_true.2 ⟨b, hb, ?_⟩⟩
+  rw [h, hn, ka, kb, fa, fb, hl]
+  simp
 
 def Decls.env (D : Decls) : Env where
   call := D.callReasons
@@ -1188,7 +1270,7 @@ def Decls.env (D : Decls) : Env where
     | _ => false
   outside n g := (D.extern? n g).isSome
   spelling := D.spellings
-  claims := unnamedNotes D.externs D.spellings
+  claims m := unnamedNotes D.externs D.spellings m ++ onceNotes m
   codes := D.codeCall
   contracted n := D.externs.any fun e => GoogleSql.mayName e.contract.callee.fn n
 

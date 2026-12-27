@@ -23,7 +23,7 @@ with its conditions in place (`Rel.push`):
   before the join is made. That is a condition or an inner join anywhere above in the statement, views included (`Site.above`, `Rel.Within.above`),
   or one inside the other side (`Rel.drops`). An engine that applies such a condition early has the row without its partner; with nothing of that kind
   no plan has a reason to. The rule is one for everything an engine may turn into an outer join: LEFT, RIGHT and FULL JOIN, LEFT JOIN UNNEST, and a
-  subquery for a value or EXISTS, whose value is then the one over no row (`Rel.hollow`). The read of a variable of a script is a value and no subquery of the SQL;
+  subquery for a value or EXISTS, whose value is then the one over no row (`Rel.hollow`), once the columns it reads of its outer row are there (`Rel.finds`). The read of a variable of a script is a value and no subquery of the SQL;
 * `Rel.Fault` — **something the engine computes meets an error**: any expression of an operator on any combination of rows its inputs can
   deliver, an aggregate, window function or external call on kept rows or on an early table, more
   than one row of a scalar subquery, or anything of this inside a subquery; the subquery is
@@ -57,6 +57,17 @@ can fail. Known to lie outside it, on purpose:
   a partner. No page and nothing in the source says that it derives more than the equality of the columns. In nine shapes of query, with small and larger
   tables on either side, no such failure was seen (a finite observation; that it cannot happen is not shown), while the
   condition as written is evaluated before the join;
+* **the value of a subquery that is computed with the other column of such an equality**: above `a JOIN b ON a.k = b.k`, where `b` has no row, an engine that takes `a.k`
+  for `b.k` in `DIV(1, (SELECT COUNT(*) FROM s WHERE s.k = b.k))` could compute the subquery before it joins `b`, and divide by 0. The model waits until the columns the subquery
+  reads are there as they are written (`Rel.finds`). BigQuery did not fail, in one run each with `a` of 2 and of 200,000 rows, `b` empty and with one other row (a finite observation);
+* a subquery for EXISTS whose select list reads a column of the outer row that nothing else in it reads: `Rel.finds` waits for this column too, although EXISTS does not depend
+  on its select list and an engine could leave it out. BigQuery did not fail there (a finite observation);
+* a join or a subquery the engine moves below an inner join by such an equality. In `a JOIN d ON a.k = d.k LEFT JOIN b ON b.k = d.k` it might join `b` to
+  `a` by `b.k = a.k` first, and meet a row of `a` that `d` drops, filled with NULL. **So two queries with the same result are treated differently**: written with
+  `b.k = a.k`, that row is counted (`Early.reorderedLeft`), and `DIV(1, IFNULL(b.v, 0))` can fail; written with `b.k = d.k`, it is not. The same holds of a subquery
+  with `b.k = a.k` or `b.k = d.k` (`Rel.finds`), and with USING the column the analyzer takes for the shared one decides. The ground is that of the
+  derived expression. To count it would ask of a LEFT JOIN over an inner join that its expressions are safe on rows without a partner, also where every row
+  of the result has one. No failure was seen in either form, with constants and with tables of 3 and 200,000 rows, once each (finite as well);
 * an early aggregation over a join by an equality that is derived, not written: from `a.k = b.k AND a.k = c.k` an engine might join `b` and `c` by
   `b.k = c.k` first. As for the expression, no page and nothing in the source says so;
 * an expression over no row at all, such as `DIV(1, 0)` in a query over an empty table. The documents say of an expression that it is evaluated for
@@ -66,6 +77,11 @@ can fail. Known to lie outside it, on purpose:
   row. A subquery with a condition on the outer row was seen not to fail there;
 * two rows of a scalar subquery with an equal key that no outer row asks for, while the outer
   table has rows: the same ground. No failure was seen, on small tables and with 200,000 rows (finite as well);
+* a provisional value of EXISTS or IN. Counted are the value the subquery gives for the outer row (`value`), the one over no row (`gone`) and, of IN, which is an
+  aggregation of comparisons, the one over early rows of its subquery. Not counted is a TRUE of EXISTS because of a row that a condition of
+  the subquery drops, as in `EXISTS(SELECT 1 FROM b WHERE b.k = a.k)` over a row of `b` with another key, nor a TRUE of IN without an equal value. An engine that has not applied the
+  whole condition does not know the value yet, and no page says that it computes with a provisional one. So a goal does not ask that `DIV(1, IF(EXISTS(…), 0, 1))` is
+  safe for a TRUE that no outer row gets. No failure was seen in such queries, on the same tables (finite as well);
 * a condition inside a recursion on the rows a query above it reads: "GoogleSQL only materializes the results of recursive CTEs", so the
   recursion is computed as it stands (`Rel.passes`).
 
@@ -348,9 +364,10 @@ inductive Rel.Meets : Rel → Choice → Site → Cells → Cells → Prop
   /-- LEFT JOIN UNNEST is an outer join too: with a condition above, a row may be met filled with NULL although its array has elements. -/
   | emptied {e q ch s out c} : s.above = true → Meets q (ch.kid 0) (s.at 0) out c → Meets (.unnest e true q) ch s out (c ++ [some none, some none])
   /-- So is a subquery, once an engine makes it a join: where something above or inside can drop its rows, a row is met with what the subquery gives
-  over no row (`Rel.hollow`), which is NULL, FALSE for EXISTS, 0 for COUNT. A variable of a script is no subquery of the SQL (`Rel.ofVariable`). -/
+  over no row (`Rel.hollow`), which is NULL, FALSE for EXISTS, 0 for COUNT. The columns it reads of the outer row have to be there (`Rel.finds`). A variable of a
+  script is no subquery of the SQL (`Rel.ofVariable`). -/
   | gone {k m sub q ch s out c i} : Meets q (ch.kid 0) (s.at 0) out c → (q.kept w db (ch.kid 0) (s.at 0) out).length ≤ i →
-      (s.above = true ∨ sub.dropsIn = true) → sub.ofVariable = false →
+      (s.above = true ∨ sub.dropsIn = true) → sub.ofVariable = false → sub.finds c = true →
       Meets (.apply k m sub q) ch s out (c ++ [match k, sub.hollow w (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) c with
         | .exists, rows => some (some (.bool !rows.isEmpty))
         | .scalar, [] => some none
@@ -1286,12 +1303,12 @@ theorem Rel.meets_reach {q : Rel} {ch : Choice} {s : Site} {out c : Cells} (h : 
     refine ⟨ch', hs, Den.lone_reach ?_⟩
     simp only [Rel.den, Den.unnest, ha, Bool.and_self, ↓reduceIte, List.mem_append]
     exact .inr (List.mem_map_of_mem (f := (· ++ (nulls 2).full)) (Den.settle_reach (hc ▸ hl)))
-  | @gone k m sub q ch s out x i _ hi hg hv ih =>
+  | @gone k m sub q ch s out x i _ hi hg hv hf ih =>
     obtain ⟨c, h, hl⟩ := ih
     rw [← q.kept_same h] at hi
     refine ⟨ch.early ch.here.part (fun _ => i - (q.kept w db c (s.at 0) out).length) ch.here.early (ch.setKid 0 c),
       Choice.early_same (Choice.setKid_same h), Den.apply_reach (Den.append_lone hl hi (List.mem_cons_of_mem _ (List.mem_append_right _ ?_)))⟩
-    have hg : ((((s.at 1).at (i + 1)).above || sub.dropsIn) && !sub.ofVariable) = true := by simpa [hv] using hg
+    have hg : ((((s.at 1).at (i + 1)).above || sub.dropsIn) && !sub.ofVariable && sub.finds x) = true := by simpa [hv, hf] using hg
     simp only [subGone, hg, ↓reduceIte, List.mem_singleton]
     simp only [Choice.early, Choice.kid, Choice.setKid, Nat.add_eq_zero_iff, Nat.one_ne_zero, and_false, ↓reduceIte]
     generalize sub.hollow w _ _ _ = rows

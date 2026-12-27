@@ -15,6 +15,8 @@
 - 対応している SQL の範囲は `docs/translate-guide.md` 5 章にある。範囲の外の処理を含む対象は、理由つきで断られる（終了コード 4）。
   中身の分からない処理（BigQuery ML のモデルなど）は、その契約を Lean で宣言すれば扱える（3.1 節）。
 - Flowtract は、BigQuery に接続せず、SQL を実行せず、Dataform も dbt も実行しない。
+- **文書の中の `testdata/shop/` について。** 例として挙げる `testdata/shop/dataform/` と `testdata/shop/dbt/` の Lean のプロジェクトは、配布物の `examples/shop/` にある。それ以外（`contracts/`、`history/`、`readings/` など）は、
+  配布物には無く、https://github.com/januaraid/flowtract/tree/main/testdata/shop にある。使っている版のものを見るには、`main` の代わりに、その版のタグを選ぶ。形式パッケージの例（`Flowtract/Examples/`、`Flowtract/GoogleSql/Core/Cases/`）は、パッケージの中にある。
 - **`lake build` は、プロジェクトの Lean のコードを、呼び出した人の権限で実行しうる**（7 章）。外部の AI が書いた証明のファイルも、ビルドのときにコードを実行しうる。
   信頼できないプロジェクトや証明は、隔離した環境で扱う。
 - **3 つのコマンドは、ビルド領域のロックを取った時点（別の実行が在れば、それが終わったあと）のソースの写しを、プロジェクトの中の Flowtract 自身のビルド領域（`.flowtract`）に取り、その写しをビルドする**（7 章）。
@@ -224,7 +226,7 @@ flowtract instruct --task repair --artifact requirement --project flowtract [--t
 ```lean
 def churnPrediction : Flowtract.GoogleSql.Core.Contract where
   callee := { fn := "ML.PREDICT", model := some "my-project.ml.churn" }
-  form := .rowwise [.int64] [("score", .float64)]   -- 1 行ごとに呼ぶ。入力の列の型と、足される列
+  form := .rowwise [.int64] [("score", .float64)]   -- 1 行ごとに呼ぶ。入力の列の型と、足される列のすべて
   inputs := ["customer_id"]                         -- 契約が述べる列だけ。渡す表がほかの列を持っていてもよい
   rows := { min := 1, max := some 1 }               -- 入力の 1 行に、ちょうど 1 行を返す
   allows := Clause.eachRow (Clause.floatBetween 0 (.ofInt 0) (.ofInt 1))
@@ -249,10 +251,12 @@ def contracts : List Flowtract.GoogleSql.Core.Contract := [churnPrediction]
 - 失敗しうる呼び出しがあると、正常実行は証明できない。SQL が失敗の条件（たとえば NULL の入力）を避けているなら、`fails` にその条件だけを書けばよい。避けるとは、渡す値がその条件に当たらないことである。呼び出しを `IF` や `CASE` で囲んでも、避けたことにはならない。
 - **形**（`form`）は 6 つある。式の中の関数は `.scalar`、集約は `.aggregate`、ウィンドウ関数は `.window`、行ごとに呼ぶ表関数は `.rowwise`、1 つの表を受け取る表関数は `.table`、2 つ以上の表を受け取るか、表を受け取らない表関数は `.tables`。
 - **名前のある引数**は、`AI.GENERATE` のような式の中の関数では `inputs` に、表関数の定数の引数では `options` に、名前を並べる（型は `consts`）。契約は、ちょうどその引数を渡す呼び出しだけに使える。呼び方が 2 通りあれば契約を 2 つ書き、`callee` の `variant` に別々の語を付ける。
+- **表関数の契約には、関数が返す列をすべて挙げる。使わない列も挙げる**（`rowwise` では、足される列のすべて）。挙げていない列があると、SQL がその名前を書いていなくても、`PIVOT` などの結果が変わりうる。どの列が返るかは、`flatten_json_output` のような定数の引数の値にもよる。契約は値を見ないので、SQL が書いた値について契約が成り立つことを確かめる。
 - 行ごとに呼ぶ表関数（`rowwise`）の結果の列は、名前で読む。`SELECT *` のように列の順序に左右されうる文は、対応範囲外になる。参照文書が、新しい列の置き場所を定めていないからである。
   持ち主が順序を確かめたときだけ、`placement := some .before`（入力の表の列の前。`.after` なら後）と書けば、そのような文も扱う。書いた順序は、外部で確かめる前提になる。
 - スクリプトが呼び出す手続きと、計算できない `EXECUTE IMMEDIATE` は、`effect` を書いた契約で宣言する（`docs/external-contracts.md` 2.1 節）。
 - 入力の列が変わらずに写ることと、入力の 1 行に返る行の数も、外部で確かめる。参照文書が 1 行と述べているのは、`ML.PREDICT`・`ML.GENERATE_TEXT`・`ML.GENERATE_EMBEDDING` の中では `ML.PREDICT` だけである。
+- 結果の文字列に照合順序が無いこと、表関数の列の名前と順序、`same` の約束が求めることは、報告が、契約の前提として示す（`docs/external-contracts.md` 2 章）。
 - **契約は、できるだけ弱く書く。** その処理の文書が約束していることを書き、証明に要るからという理由では足さない。最終テーブルの要件を契約に書いてはならない。
   外部の AI への規則は `contractSaysWhatIsKnown`（`flowtract describe` が表示する）。
 - 矛盾した契約（どんな結果も許さない契約）からは、何も成立しない。充足可能性の定理が、宣言した契約をすべて守れることも求めるからである。
@@ -336,7 +340,7 @@ theorem equal {E : RunWorld} (hE : E.Conforms (model.decls contracts).contracts)
 |---|---|---|
 | 引数だけ | `UPPER`、`REGEXP_EXTRACT` | 1 回の実行の全体と、その後にビューを読むとき |
 | 実行の時点、利用者、鍵、タイムゾーンの規則 | 年を省いた `CAST(… AS DATE FORMAT …)`、`SESSION_USER`、時計の進み方を製品が述べていない年の `DATE(ts, 'America/New_York')`（3.6 節） | 1 つのノードの中 |
-| 桁や書き方を文書が定めていない計算 | `EXP`、`ST_ASTEXT`、FLOAT64、GEOGRAPHY、小数や 19 桁以上の数を含む JSON を文字列にする `TO_JSON_STRING` と `FORMAT` | 1 つのノードの中 |
+| 桁や書き方を文書が定めていない計算 | `EXP`、`ST_ASTEXT`、FLOAT64、GEOGRAPHY、小数や 19 桁以上の数を含む JSON を文字列にする `TO_JSON_STRING` と `FORMAT` | 1 つのノードの中。ただし、`-0.0` でありうる FLOAT64 の `TO_JSON_STRING` は、呼び出しごとに違いうる |
 
 同じ式を 2 つのテーブルで計算し、値が等しいことに頼る要件は、上の表の下の 2 行の関数では証明できない。1 度だけ計算して保存し、次のテーブルでは保存した列を読む。
 
@@ -351,6 +355,8 @@ theorem equal {E : RunWorld} (hE : E.Conforms (model.decls contracts).contracts)
 依存閉包に増分更新のテーブルが複数あれば、その組み合わせのすべてである。1 つの場合だけの証明では、検証は成立しない。
 
 要件の文の書き方は、ほかのテーブルと同じである。`post` の 1 つめの引数（入力のデータベース）で増分更新のテーブルの名前を引くと、**実行の前の内容**が得られる。まだ無ければ `none` である。2 つめの引数が、実行の後の内容である。
+
+全件更新を求めた実行かどうかは、要件の文からは分からない。`db "<テーブル>" = none` を条件にした文が述べるのは、初回の作成だけであり、在るテーブルの全件更新は含まない。`db "<テーブル>" = some old → …` の文は、更新だけでなく、在るテーブルの全件更新についても述べる。どちらの条件も無い文は、すべての場合に成り立たなければならない。
 
 更新は前の内容を引き継ぐので、多くの要件には、前の内容についての前提が要る。前提は `Flowtract.Verify.stateSatisfies "<テーブル>" <性質>` と書く（`Flowtract.Verify.Cases` を import する。テーブルの名前は、文字列のまま書く）。
 
@@ -375,7 +381,16 @@ def amountsPositiveAfter : ReqDef :=
 `columns` は、上の例と同じく、出力の列を述べる定義である。
 
 - **この前提は、テーブルがまだ無い実行では、何も求めない。** 初回の作成は、前提に頼らずに証明する。
-- 書かない前提は、補われない。Flowtract が加えるのは、テーブルが在るなら、SQL が作るのと同じ列と型を持つことだけである。重複が無いこと、NULL が無いことなどは、含まない。
+- 書かない前提は、補われない。Flowtract が加えるのは、テーブルが在るなら、SQL が作るのと同じ列と型を持つことだけである。重複が無いこと、NULL が無いことなどは、含まない。そのテーブルの内容だけについての性質は、`AssumptionDef` を直接書かず、`stateSatisfies` で述べる（2 つのテーブルにわたる性質は、3.3 節の `idsApart` のように `AssumptionDef` で書く）。テーブルがまだ無い場合が正しく扱われ、`stateSatisfies_holds` や `Program.after_every_run` をそのまま使える。
+- **前提と同じことを、実行の後の行についての要件としても書く**（上の例の `amountsPositiveAfter`）。前の内容を作るのも、このパイプラインである。要件が作成、更新、全件更新のすべてで証明されて初めて、次の実行の前にも前提が成り立つと言える。要件にせず前提だけを書くと、その性質を壊す SQL の欠陥が、前提の陰に隠れる。
+  例外は、SQL が保てず、外からしか分からないことである。例えば、前からの記録の時刻がこの実行より前であること（3.3 節の `recordsBefore`）や、このパイプラインより前に作られたデータの性質がある。
+- **日付で絞る更新には、前の日付についての前提と、同じことについての要件と、入力の日付についての前提が要る。** 更新で `WHERE d >= DATE_SUB((SELECT MAX(d) FROM {{ this }}), INTERVAL 3 DAY)` のように読むと、`DATE_SUB` は、結果が西暦 1 年より前になる日付で失敗する。前の内容にそのような日付が無いことは、型からは分からないので、前提が無ければ、正常に終わることを証明できない（目標が偽になる）。
+  「前の内容の日付は、どれも 1900 年以後である」のような前提を、`stateSatisfies` で書く。前の内容を作るのはこのパイプラインなので、「実行の後の日付も、どれも 1900 年以後である」を要件にもする。その証明には「入力の日付は、どれも 1900 年以後である」という前提が要る。`WHERE` の条件は、古い日付を除かないからである。最大の日付が 1900-01-01 なら 1899-12-29 の行も通り、作成の文には条件が無い。
+  証明では、`DATE_SUB` が上のように副問い合わせの外にあれば `Rel.daysBack_above_safe` を、`(SELECT DATE_SUB(MAX(d), INTERVAL 3 DAY) FROM {{ this }})` のように中にあれば `Rel.daysBack_safe` を使う。どの行が残るかは `Rel.daysBack_mem` が述べる（`DATE_SUB` が外にある形）。前の内容に日付が 1 つも無ければ、1 行も残らない。2 つの例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/DateWindow.lean` にある。
+  この期間より遅れて届いた行は読まれない。「元データのどの行も最終テーブルに在る」は、行がどれだけ遅れて届きうるかを限る前提が無ければ、更新の後には成り立たない。その前提だけでも足りない。
+  テーブルが在って日付が 1 つも無いと、どんなに新しい行も読まれず、前の日付と比べる前提は、比べる相手が無いので、そのときいつも真になる。日付が NULL の元データの行も、条件が落とす。どれかが起こりうるなら、反例を書く。
+  SQL を変えてよければ、`WHERE d IS NULL OR d >= COALESCE(DATE_SUB((SELECT MAX(d) FROM {{ this }}), INTERVAL 3 DAY), DATE '0001-01-01')` で、この 2 つは起こらない。日付が NULL の行は実行のたびに読まれるので、キーで更新しなければ重なっていく。この形に `Rel.daysBack_mem` は使えない。
+- 報告は、実行の前の行についての前提を区別する。確認すべき前提の行に `About the rows of <テーブル> before the run` と書かれ（JSON では `stateBeforeRun`）、命題の `runs covered` は、テーブルが在る実行での証明が、そうした前提を使うかを述べる。その性質が要件にもなっているかは、報告は判定しない。
 
 **何回も実行した後のこと。** 1 回の検証が示すのは、1 回の実行についてである。対象のテーブルの内容だけについての性質で、前提が「前の内容は性質を満たす」、要件が「後の内容も同じ性質を満たす」なら、定理 `Flowtract.Verify.Program.after_every_run` によって、成功した実行を何回重ねた後にも性質が成り立つことを導ける。それには、次のことも要る。
 
@@ -435,7 +450,7 @@ def recordsAreOlder : AssumptionDef := recordsBefore "my-project.mart.plans" (ti
 
 `recordsBefore` には `import Flowtract.Verify.Records` が、下の `intChars` には `import Flowtract.GoogleSql.Core.Lib.Cast.Write` が要る。
 
-残りの 2 つの前提、「前からの行が履歴の表であること」と「MD5 が衝突しないこと」は、次のように書ける。鍵が INT64 で、列が `member_id`、`plan_code`、`dbt_scd_id`、`dbt_updated_at`、`dbt_valid_from`、`dbt_valid_to` のときの例である。INT64 の鍵を文字列にしたものは `String.ofList (intChars n)`、STRING の鍵なら、その文字列である。
+残りの 2 つの前提、「前からの行が履歴の表であること」と「MD5 が衝突しないこと」は、次のように書ける。前者（下の `historyKept`）は、snapshot が自分で保つべき性質なので、実行の後の行についての要件としても書き、証明する（3.2 節）。鍵が INT64 で、列が `member_id`、`plan_code`、`dbt_scd_id`、`dbt_updated_at`、`dbt_valid_from`、`dbt_valid_to` のときの例である。INT64 の鍵を文字列にしたものは `String.ofList (intChars n)`、STRING の鍵なら、その文字列である。
 
 ```lean
 open Snapshot (recordId idText)
@@ -470,7 +485,20 @@ def idsApart : AssumptionDef :=
 
 識別子が違うことは `recordsBefore_apart`（`updated_at` があるときは `Snapshot.recordId_inj`）から、dbt の式が `Snapshot.recordId` を求めることは `Snapshot.idOf_eval` から出る。`strategy='timestamp'` では、終わっていない記録の `dbt_valid_from` が `dbt_updated_at` と同じであることも、前提に述べる。
 
-「1 つの鍵の有効な記録は多くても 1 つ」は、どちらの方法でも `Snapshot.one_open` から出る。証明の順は、差分を求める文の行について、識別子と、新しく入れる行の鍵がそれぞれ重複しないことを示し、`Merge.by_key` で MERGE が失敗しないことを、`Snapshot.one_open` でその後の表を示す、である。snapshot を読むテーブルが対象のときは、そのまま次の文へ進む。どれも `Flowtract.Verify.Toolbox` から使える。
+「1 つの鍵の有効な記録は多くても 1 つ」は、どちらの方法でも `Snapshot.one_open` から出る。証明の順は、差分を求める文の行について、識別子と、新しく入れる行の鍵がそれぞれ重複しないことを示し、`Merge.by_key` で MERGE が失敗しないことを、`Snapshot.one_open` でその後の表を示す、である。snapshot を読むテーブルが対象のときは、そのまま次の文へ進む。
+
+`unique_key` が 1 つの snapshot では、この順を 2 つの補題がまとめて済ませる（`Flowtract.GoogleSql.Core.Merge.SnapshotSteps`）。記録と、問い合わせの行を、それぞれ構造体で書き、行への変換を関数で与える。`Snapshot.staged` は、差分を求める文の行が、新しい記録と、終わらせる記録に、ちょうど分かれることを、`Snapshot.merge_steps` は、MERGE の後のテーブルも記録のリストで、1 つの鍵の有効な記録が多くても 1 つであり、在るはずの記録がすべて在る（`Snapshot.Kept`）ことを述べる。ただし、前からの記録と識別子が同じ新しい行は、MERGE が追加しない。終わった記録と同じ鍵と時刻の行がもう 1 度来ると、そうなる。
+「どの顧客にも、今の値の有効な記録がある」のような要件には、そのような行が来ないという前提が要る。例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/SnapshotMerge.lean` にある。どれも `Flowtract.Verify.Toolbox` から使える。
+
+| snapshot の設定 | `Snapshot.staged` | `Snapshot.merge_steps` |
+|---|---|---|
+| `hard_deletes: invalidate` | 使えない | 使える（一時テーブルの行について、別に示す） |
+| `hard_deletes: new_record` | 使えない | 使えない |
+| `dbt_valid_to_current` | 形が合うかを確かめていない | 使えない |
+| `unique_key` が一覧か、問い合わせの列でない式 | 形が合うかを確かめていない | 使えない |
+| FLOAT64 か配列の列がある | 問い合わせの行については使える | 使えない（目標が `Closure.StoredSteps` になる。`Merge.steps_stored` を使う） |
+
+使えないときは、上の順で証明する。
 
 ### 3.4 行が期限で消えるテーブル
 
@@ -481,7 +509,7 @@ def idsApart : AssumptionDef :=
 def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 28 ≤ d ∧ d ≤ 69395
 ```
 
-反例の報告は、実行時の文脈（`executionContext`）に、期限のある表の名前を挙げる。その行は、表を読む場所ごとに別々に消えていてよい。どの場所でどの行が消えているかは証明の中にあり、報告には印刷しない。BigQuery の 1 つの問い合わせが、その中でこのような違いを見せうるかは、確認していない。
+反例の報告は、実行時の文脈（`executionContext`）に、期限のある表の名前を挙げる。その行は、表を読む場所ごとに別々に消えていてよい。どの場所でどの行が消えているかは証明の中にあり、報告には印刷しない。ある文で消えていた行が、後の文では在る実行も含む。BigQuery では、行が削除された後、いまのテーブルを読む文は、文がその行を書かない限り、それを見つけない。そのため、実際には起こらない反例と、それだけが理由で証明できない要件がありうる。反例がこれに基づくかは、報告には示さない。Lean の証拠から分かる。BigQuery の 1 つの問い合わせが、その中でこのような違いを見せうるかは、確認していない。
 
 証明では、`Flowtract.GoogleSql.Tree.Kept` の次の定義と定理を使う（名前の前に `Flowtract.GoogleSql.Tree.Aging.` が付く）。
 
@@ -519,7 +547,7 @@ def Recent [RunMoment] (d : Int) : Prop := RunMoment.today - 28 ≤ d ∧ d ≤ 
 | 1 つのノードの中に複数ある | `raw.orders@ops.load/mart.log` のように、その文が書くテーブルも付ける |
 | そのうち、同じテーブルを書く文が複数ある | `raw.orders@ops.load/mart.log(1/2)` のように、何番目かも付ける |
 
-増分更新のノードの作成、更新、全件更新は、1 回の実行にどれか 1 つである。それぞれが入力を 1 度だけ読むなら、名前は同じである。更新だけが 2 度読むなら、作成は `raw.orders@mart.log/mart.log`、更新は `raw.orders@mart.log/mart.log(1/2)` と `(2/2)` のように、場合によって名前が違う。その場合に起こらない読み取りの行については、何も言えない。反例のデータで、テーブルの名前だけの行が、その実行で起こらない読み取りの行になっていると、反例は確認されず、`the plain name stands for a reading that does not happen in this run; name the reading` という理由が出る。入力を読む文が 1 つも無い場合では、テーブルの名前だけの名前も、宣言に合うどんな内容でもありうる。
+増分更新のノードの作成、更新、全件更新は、1 回の実行にどれか 1 つである。それぞれが入力を 1 度だけ読むなら、名前は同じである。更新だけが 2 度読むなら、作成は `raw.orders@mart.log/mart.log`、更新は `raw.orders@mart.log/mart.log(1/2)` と `(2/2)` のように、場合によって名前が違う。その場合に起こらない読み取りの行については、何も言えない。反例のデータで、テーブルの名前だけの行が、その実行で起こらない読み取りの行になっていると、反例は確認されず、`the plain name of an input stands for a reading that does not happen in this run, or the data do not say enough …` という理由が出る。入力を読む文が 1 つも無い場合では、テーブルの名前だけの名前も、宣言に合うどんな内容でもありうる。
 
 スクリプトの `IF` の分岐にある文の読み取りも、その分岐に入らなかった実行を含めて、いつも 1 つに数える。だから、テーブルの名前だけで書いた要件は、実行されなかった文が読むはずだった内容と比べても、成り立たなければならない。それでは強すぎるときは、比べたい文の読み取りの名前（例えば `raw.orders@mart.sales`）で書く。反例では逆に、実行されなかった文の読み取りは、起こる読み取りに数えない。
 
@@ -576,7 +604,7 @@ TIMESTAMP の値は 1 つの瞬間であり、それが何日かは、時間帯�
 | SQL の書き方 | 時間帯 | 加わる前提 |
 |---|---|---|
 | `DATE(ts, 'Asia/Tokyo')`、`CURRENT_DATE('Asia/Tokyo')`、`TIMESTAMP '2026-01-01 00:00:00+09:00'` | 書いた時間帯 | 無し |
-| 同じスクリプトの前の方に `SET @@time_zone = 'Asia/Tokyo'` があり、文には書いていない | `SET` の時間帯 | 無し。ただし、`SET` より前に `@@time_zone` を読む文があれば、次の行の前提が加わる（`IF` や `WHILE` の中の `SET` も、読むものとして扱う） |
+| 同じスクリプトの前の方に `SET @@time_zone = 'Asia/Tokyo'` があり、文には書いていない | `SET` の時間帯 | 無し。ただし、`SET` より前に `@@time_zone` を読む文があれば、次の行の前提が加わる（`IF` などの条件の下の `SET @@time_zone` は断る） |
 | どちらも無い `DATE(ts)`、`CURRENT_DATE()`、`CAST(ts AS STRING)` | BigQuery の既定の UTC | プロジェクト、組織、ジョブが、別の既定を設定していないこと。対象がビューなら、ビューを読む側もそうであること |
 | DATETIME を文字列で書くか、文字列から変換する（`DATETIME '2026-01-01 09:00:00'`、`PARSE_DATETIME`） | 書いた日時のまま | プロジェクトと組織が、別の既定を設定していないこと。公式文書が、既定の設定に影響される書き方として挙げているため。前に `SET @@time_zone` があっても加わる |
 | 時間帯の要らない計算（TIMESTAMP の比較、`TIMESTAMP_ADD`、`TIMESTAMP_DIFF` など） | ― | 無し |
@@ -714,6 +742,9 @@ theorem run_proof : Shop.Goals.normalExecution := by
 結合の結果に届く行は `Rel.join_reach`、`LEFT JOIN` のどの行にも相手があることは `Rel.left_join_paired` が述べる。
 実行計画を書き出した骨組みは、`instruct` が作る説明の文章にある。証明の例は `testdata/shop/dataform/flowtract/Shop/Proofs.lean` と、形式パッケージの `Flowtract/Examples/TwoTables.lean` である。
 
+- **パイプラインが主キーか外部キーを宣言するとき。** 正常実行は、書く行がキーを守ることも含む（`docs/translate-guide.md` の、キーの宣言の項）。モデルには、名前が `#keyed` で終わるノードとその前のノードの 2 つが、確認ごとに並ぶ。
+  主キーは `Closure.Steps.primaryKey <テーブル> <列の数> <キーの列の位置>`、外部キーは `Closure.Steps.foreignKey <テーブル> <参照先> <列の数> <列> <参照先の列>` が、この 2 つを 1 度に進める。示すのは、行がキーを守ること（`KeyHolds`、`RefHolds`）である。
+  `GROUP BY` の列が重ならないことは `Rel.agg_nodup` が述べる。エラーの有無を問わず、結果の行のキーが入力の行のものであることは `Rel.agg_source`。契約の NOT NULL の検査は `Rel.checked_risks` と `Rel.checked_rows` で通す。入力から行をそのまま写す SQL では、入力についての前提（重複と NULL が無い）が要る。増分更新では、実行の前から残る行についての前提も要る。キーを使わないなら、宣言を外せば義務は無くなる。例は `testdata/shop/keys/` にある（Dataform の文と、dbt の契約。キーを破る SQL と、その反例も）。
 - **モジュールに `program` があるとき**（場合のある証明）。目標は、すべての場合 `p` についての命題で、`program.at p` がその場合のモデルである。
   `intro p` のあと、増分更新のテーブルごとに `p "<テーブル>"` で場合を分けると、それぞれが、場合の無いモデルについての目標になる。テーブル 1 つの作成、更新、全件更新を別々の定理にするには、`Program.postGoal_parts`・`Program.runGoal_parts`（`Flowtract.Verify.CaseParts`）を使う。
   増分更新のテーブルの結果は、モデルの中では `<テーブル>@after` という名前を持つ。もとの名前は、実行の前の内容を指す。
@@ -742,6 +773,20 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
 この種の反例（5.1 節の `.early`）は、実際の BigQuery で起こるとは限らない。
 形式仕様の例: `Flowtract/Examples/Counterexamples.lean` の `overflow_refutes` と `overflow_only_early`。
 
+**外側の行を読む副問い合わせは、外側の行ごとに計算されるとは限らない。** エンジンは、これを JOIN に直して、外側のどの行も求めない行まで先に計算することがある。
+一意なキーで 1 行を引く `(SELECT u.x FROM u WHERE u.id = t.id)` は、失敗の種を足さない（2 行以上が当たる行が無いことは、キーの一意性の前提から示す）。計算を含むときは、次の 2 つの形に注意する。
+
+- **副問い合わせの中の失敗。** `SELECT (SELECT DIV(1, s.y) FROM s WHERE s.k = a.k) FROM a` は、`y` が 0 の行の `k` が `a` に無くても、0 による割り算で失敗しうる。`SELECT (SELECT SUM(s.y) FROM s WHERE s.k = a.k) FROM a` も、
+  `a` に無い `k` の合計が桁あふれすれば失敗しうる。どちらも、BigQuery が実際に失敗することを観測した（有限回）。
+  直し方は 3 つ: 失敗しうる式そのものを守る（`DIV(1, NULLIF(s.y, 0))`、`IF(s.y <> 0, DIV(1, s.y), NULL)`、`SAFE_DIVIDE(1, s.y)`、`SUM(CAST(s.y AS NUMERIC))`、`SUM(IF(s.y BETWEEN 0 AND 1000, s.y, 0))`）か、
+  `s` の**すべての行**についての前提（`y` は 0 でない、など）を明示するか、上流の SQL から示す。
+  **副問い合わせの WHERE に `AND s.y <> 0` と足すだけでは足りない。** モデルは、WHERE が落とす行の上の失敗も許すからである。
+- **0 行のときの値。** `SELECT o.id FROM o WHERE DIV(10, (SELECT COUNT(*) FROM o AS p WHERE p.k = o.k)) > 0` の件数は、`k` が NULL でない行では必ず 1 以上なのに、モデルの上では 0 による割り算で失敗しうる。
+  副問い合わせの値を使う条件が、その値と同じ問い合わせか外側の問い合わせの WHERE にあると、相手の行を先に落とした後の値（COUNT なら 0、ほかは NULL）でも式が計算されうるとするからである
+  （`SELECT … FROM (SELECT DIV(o.x, (SELECT COUNT(*) …)) AS a FROM o) WHERE id > 0` も同じ）。これは BigQuery で観測したことではなく、公式の文書が除いていないので残してある。**この失敗は、入力についての前提では除けない。**
+  直し方: `NULLIF(…, 0)`、`GREATEST(1, …)`、`SAFE_DIVIDE` で値を守る。外側の WHERE を、件数を求める問い合わせの中に移す。`COUNT(*) OVER (PARTITION BY k)` か、`k` ごとに数えたテーブルとの JOIN で書く。
+  `IF((SELECT COUNT(*) …) > 0, DIV(x, (SELECT COUNT(*) …)), NULL)` は、2 つの副問い合わせの値がそろうとは限らないので、直しにならない。
+
 **正常実行の命題は、明示された前提のすべてを合わせたもののもとで述べる。** その証明には、それらの前提が同時に成り立ちうることの
 定理（`normalExecution.sat`）が要る。したがって、**互いに両立しない前提を、別々の命題に付けた要件体系は、検証が成立しない**（正常実行が証明済みにならない。1）。
 理由: 正常実行は要件体系の全体についての 1 つの命題で、命題ごとに別の前提のもとで述べると、どの入力について実行が成功するのかが定まらない。両立しない前提のもとでの
@@ -753,7 +798,7 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
 - `witness`（前提が同時に成り立ちうることの定理）が無い証明は、前提が矛盾していて中身の無い証明かもしれないので、受け入れられない。
 - 命題に明示された前提より少ない前提で証明してよい。そのときは、証拠の `used` に、使う前提を目標の順に並べる。
   **要件体系が明示していない前提を `used` に書いた証拠は、その定理がその前提のもとの目標を本当に証明していても、受け入れられない（1）。**
-- 目標が偽である（SQL が要件を満たさない）と分かったら、証明をこじつけず、反例を書く（5.1 節）。
+- 目標が偽である（SQL が要件を満たさない）と分かったら、証明をこじつけず、反例を書く（5.1 節）。命題を SQL に合わせて書き換えたり、命題の無い条件に変えたりしない。直すのが SQL か要件かは、その持ち主が決める。
 
 ### 5.1 目標が偽のとき: 反例を書く
 
@@ -768,6 +813,7 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
      内容を保つテーブル（増分更新）が実行の前から在る場合は、**その前の内容も `inputs` に書く**（行が無くても `("mart.sales", [])` と書く）。書かなければ、そのテーブルがまだ無い、初回の作成の反例になる。
    - `refresh`: 全件更新を求めるノードの名前。プロジェクトが全件更新を許しているノードだけを書ける。
    - `shown`: 実行が示すもの。成功なら `.success [行…]` で対象テーブルの行、実行時エラーなら `.failure <エラーの種類>`。
+     INTERVAL を 0 で割った失敗の種類は `.argument` で、`.divByZero` と書いた候補は確認されない（ほかの割り算では `.divByZero`）。
    - `answers`: 外部の処理（契約のある呼び出し）が返す答え。呼び出しごとに、ノード、クエリの中の位置、関数とモデル、定数の引数、行、答え（失敗なら `none`）を書く。
      **契約が許す答えでなければならない。** 実際の処理がそう答えるとは限らず、報告もそう述べる。
    - `days`: ノードごとの実行日（その日の 0 時 UTC に始まる実行とみなす）。日付か時刻を読むクエリだけ。
@@ -794,7 +840,7 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
    前提の並びは、その命題の目標（生成されたモジュール）と同じに書く。前提を 1 つでも満たさない入力は、反例ではない。
 
    モジュールに `program` があるときは、`Flowtract.Verify.Program.postRefutes <Goals>.program …` と `Flowtract.Verify.Program.runRefutes <Goals>.program …` である。残りの引数は同じ。
-   証明は `⟨by decide, postRefutes_of …⟩` の形になる（初めの `by decide` は、`refresh` のテーブルが全件更新を許されていること）。1 つの場合の反例があれば、すべての場合についての目標は成り立たない。
+   証明は `⟨by decide +kernel, postRefutes_of …⟩` の形になる（初めの `by decide +kernel` は、`refresh` のテーブルが全件更新を許されていること）。1 つの場合の反例があれば、すべての場合についての目標は成り立たない。
 
    契約の一覧は、契約を使わないモデルでは `[]` である。
 
@@ -813,6 +859,8 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
 ただし、**形式モデルの上に在る原因の 1 つ**であり、唯一の原因とは述べない。書かなければ、確認されるのはエラーの種類だけで、報告は、箇所は確認されていないと述べる。
 **書けるときは、原因を書く。** 事後条件の命題の反例のデータには、原因を書かない。
 
+**宣言されたキーを破る反例。** 原因は、いつも `some ⟨"<テーブル>@<番号>#keyed", ⟨[0], some 1, [2], [some (.bool false)], .argument⟩⟩` の形である（ノードの名前はモデルから引く。`.written` で書ける）。キーを破る入力を、入力のテーブルに書く。
+
 **どの評価で起こるか（`reference`）。** BigQuery の文書は、式を評価する順序を約束していない。そのため形式モデルは、WHERE が落とす行の上で SELECT の式が先に計算される、といった実行も許す。
 反例は、次の 2 つを分けて述べる。
 
@@ -821,6 +869,12 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
   **例外: `TO_JSON_STRING` の `-0.0`。** `.written` が述べるのは、評価の順序だけである。`-0.0` を `0` と書くか `-0` と書くかは、モデルでは呼び出しごとに決まらず、`.written` の実行も、どちらの書き方も取りうる。
   BigQuery がその呼び出しをその書き方にするとは言えない（`IF(TO_JSON_STRING(x) = TO_JSON_STRING(x), 1, ERROR('differs'))` の失敗は `.written` で確認されうるが、BigQuery で試すと、2 つの書き方は同じだった）。
 - `.early`: 早い評価が許されることに依る。BigQuery で起こるとは限らない。ただし、MERGE でテーブルの 1 行にソースの複数の行が対応する失敗（`.manyRows`）は、モデルが副問い合わせの失敗として計算するので、書かれた順の実行で起こるものでも `.early` で書く。
+  報告は、この失敗を MERGE の失敗として示し、早い評価についての注意は付けない。示すのは、MERGE が書くテーブル、ON が比べる列の値、MERGE の前のテーブルの行、それに対応するソースの行である（JSON では `outcome` の `cause` の `merge`。エラーの `code` は `mergeSourceRows`）。
+  カーネルが確認するのは、その MERGE がこのように失敗しうることである。**行は、エンジンが何も選ばない実行について Flowtract がデータから計算したもので、カーネルは確認していない**（`confirmedByKernel` が `false`）。計算できなければ、行は示さない。
+  句の当てはまるソースの行が 2 行以上あり、どれかの句がテーブルの行を書くなら、示した行については、失敗は確かである（`certain` が `true`）。カーネルが確認するのは失敗しうることだけなので、画面は、このときも「このエラーになり得ます」と述べる。ソースにどの行があるかがエンジンの選び方によるとき（並びの決まりきらない `LIMIT` など）は、選び方が違えば、失敗しないこともある。句の当てはまる行が 1 行だけのときと、当てはまる句がどれも削除のときは、公式の文書からは決まらない（`false`）。
+  書く値が列の制限に合わない失敗（NOT NULL の列への NULL、長さの上限を超える値）は、これに当たらない。`ERROR` の呼び出しの失敗として、エラーは `.argument`、評価は `.written` で書ける。INSERT が書かない列に NULL が入るときも、列を宣言して `CREATE TABLE … AS SELECT` で作るときも同じである。
+  `NOT NULL` の列に `DEFAULT NULL` を書いた文では、行を書く前に、テーブルを作る文が失敗する。原因のノードは、その値を計算する途中の状態（`x@1` など）である。
+  検査するのは文が書く行だけなので、示せるのは、書く行が制限に合わない実行だけである。`WHERE` などが落とす行の NULL では、この失敗は起こらない。報告のエラーの説明は、列に合わない値と、SQL に書かれた `ERROR` を分けて書く（`a value that does not fit the column it is written to …`、`an ERROR the SQL calls`）。
   **式の中の副問い合わせか、行ごとの外部の関数の呼び出しが失敗する実行は、いつもこちらで書く**（`DIV(10, x) IN (SELECT …)` の割り算のような、IN の左の式の失敗も同じ）。それらは、囲む IF や OR が必要としない行でも計算されるので、
   書かれたとおりの評価で起こるとは言えず、`.written` と書いた候補は確認されない。それらが失敗しない実行（`SELECT DIV(10, x) … WHERE id IN (SELECT …)` の、残った行の割り算の失敗など）と、出力についての反例には、この制限は無い。
 
@@ -828,8 +882,8 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
   エラーは `.argument`、原因は `⟨[0], some 1, [2], [some (some (.bool false))], .argument⟩` の形になる。一方、条件や `SET` の値の**計算の途中で、副問い合わせの中が失敗する**実行（`SET x = (SELECT ERROR('…'))` など）は、確かに失敗するものでも `.early` でしか書けない。
 
   **名前が `#guess` で終わるノードの失敗は、いつも `.early` で書く。** Flowtract がスクリプトから計算したこと（`EXECUTE IMMEDIATE` の文字列、`LIMIT` や `OFFSET` の後ろの数、繰り返しの回数）を確かめる所で、作者の文ではない。
-  計算したことがその入力で違っていても、スクリプトそのものは失敗するとは限らないので、`.early` でしか書けない。報告は、Flowtract の読み取りがその入力では成り立たないことを、反例ごとに述べる
-  （JSON では `outcome` の `ownCheck`。原因を述べていない反例では、そうかもしれないことを述べる）。この反例は、SQL が要件に反することを示さない。
+  計算したことがその入力で違っていても、スクリプトそのものは失敗するとは限らないので、`.early` でしか書けない。報告は、Flowtract の読み取りがその入力では成り立たないことを、最初の行と、反例ごとに述べる
+  （JSON では `counterexamples` の `reason` と、`outcome` の `ownCheck`。原因を述べていない反例では、そうかもしれないことを述べる）。この反例は、SQL が要件に反することを示さない。
 
   合計の失敗（桁あふれ）は、同じ集計のほかの式が失敗する入力でも、グループの鍵がどの行でも値を持ち、その合計の引数がそのグループのどの行でも値を持つなら、一覧に入る。鍵が失敗する行があるときの合計と、
   窓関数の引数か並べ替えの式が失敗する行があるときの窓関数の合計は、一覧に入らないので、`.written` では書けない。そのときは、失敗した式のほうを書く。
@@ -838,7 +892,11 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
 `SELECT k, DIV(10, SUM(x)) FROM t GROUP BY k HAVING SUM(x) <> 0` は、合計が 0 のグループがあるとき、そうなる。**これは、BigQuery がそのグループについて割り算をする、という意味ではない。** 公式の文書は、どちらとも保証していない。
 BigQuery で試した少数の文では、0 による除算は、QUALIFY が除く行と `ORDER BY … LIMIT` が除く行では失敗し、HAVING が除くグループでは失敗しなかった（有限回の観測であり、証明ではない。モデルは、観測に合わせて狭めない）。
 
-避け方は 2 つあり、モデルでの効き目が違う。
+**どこからも読まれないものも計算される。** 書かれた順の評価は、外側の問い合わせが使わない列と、順序が何にも効かない `ORDER BY`（`LIMIT` の無い副問い合わせの中、`INSERT` の問い合わせの中）の式も計算し、そこでの失敗も `.written` で確認される。
+`WITH q AS (SELECT order_id, DIV(1, a) AS z FROM t) SELECT order_id FROM q` は、`a` が 0 の行があるとき、そうなる。**これも、BigQuery が失敗する、という意味ではない。** 公式の文書はどちらとも保証しておらず、BigQuery で試したこの種の少数の文は、どれも失敗しなかった
+（有限回の観測。`ARRAY(SELECT … ORDER BY DIV(1, x))` のように、順序が結果に効く `ORDER BY` では失敗した）。使わない列と `ORDER BY` を消せば、この反例は無くなる。
+
+HAVING、QUALIFY、LIMIT の場合の避け方は 2 つあり、モデルでの効き目が違う。
 
 - 失敗しうる式そのものを守る: `DIV(10, NULLIF(SUM(x), 0))`、`IF(SUM(x) = 0, NULL, DIV(10, SUM(x)))`、`SAFE.DIV(10, SUM(x))`、`SAFE_DIVIDE(10, SUM(x))`。
   **この 0 による除算は、モデルのどの実行でも起こらない。** HAVING などの条件は、そのまま書いてよい。合計そのものの桁あふれは残るので、別に扱う。
@@ -850,14 +908,21 @@ BigQuery で試した少数の文では、0 による除算は、QUALIFY が除�
 **定理の示し方。** 実行は計算なので、定理はたいてい計算で示せる。補題 `postRefutes_of`・`runRefutes_of` に、順に次を渡す。
 
 1. データに書いていない部分の世界（`plainWorld`）と、エンジンの選択（`fun _ => {}`: 既定のまま）
-2. `rfl`、`by decide`（データの形: 宣言された入力テーブルをちょうど挙げ、どの行も宣言の型の値か `none` を持つ、など）
+2. `rfl`、`by decide +kernel`（データの形と、書いた行での大きさ: 宣言された入力テーブルをちょうど挙げ、どの行も宣言の型の値か `none` を持つ、など）
 3. 外部の処理の答えが契約に合うこと（呼ばなければ `conforms_nil rfl`。呼ぶなら `Counterexample.world_conforms`。同じ引数に同じ結果を約束する契約（`same`）では、
    並べた答えそのものを返す、契約に従う世界を `plainWorld` の代わりに選び、`Counterexample.world_conforms_of_base` を使う）
 4. 明示された前提が入力で成り立つこと（無ければ `nofun`。書き方は、この節の終わりの「書いた行の上で、前提が成り立つこと」）
 5. `by same_run`（実行が、データの述べるとおりの結果を示すこと）
 6. `postRefutes_of` だけ: 結果のテーブルが文を満たさないこと
 
-`same_run` が通らないときは、`#eval (<Goals>.model.run (<データ>.world plainWorld) <データ>.db fun _ => {})` で、実行の結果を見る（確かめたら消す）。
+**計算が大きすぎるとき。** 2 番目に `by decide` と書かない。Lean が、カーネルの前に自分でも計算を展開するので、実行を計算する命題では、必要なメモリが、SQL の大きさよりずっと速く増える
+（IF が 14 続くスクリプトの測定では、13 GB を超えて止まった。`verify` は 5、理由 `memoryLimit` で終わる）。`by decide +kernel` は、同じ命題を、カーネルだけの計算で示す（同じ例で 5 秒、1.4 GB）。変数の残る命題には使えない。
+モデルの全体や実行を計算するほかの証明（充足可能性の `satShown_of_input`、`satShown_empty`、`satShown_computed`）でも同じである。
+「deep recursion」「maximum recursion depth」と出るのは別のことで、長い文字列や多くの行で起こる。定理の前に `set_option maxRecDepth 1000000` を書く。
+それでも足りなければ、行を減らし、値を短くする。計画の性質は、全体を計算せず、段ごとの補題で示す。
+
+`same_run` が通らないときは、エラーの文が、どれが原因かを述べる: 実行の結果が `shown` と違う、`cause` が原因の 1 つでない、書かれた順の評価では示されない（`.early` なら示される）、
+データに書いていない値に依るので計算できない。`#eval (<Goals>.model.run (<データ>.world plainWorld) <データ>.db fun _ => {})` で、実行の結果を見る（確かめたら消す）。
 `plainWorld` の代わりに `askWorld` を使うと、データに書いていない外部の呼び出しが表示される。
 
 ```lean
@@ -875,7 +940,7 @@ def zeroOrder : Counterexample where
   note := "金額 0 の注文が出力に入る。"
 
 theorem zeroOrder_refutes : postRefutes Shop.Goals.model [] Shop.amountsPositive [] zeroOrder :=
-  postRefutes_of plainWorld (fun _ => {}) rfl (by decide)
+  postRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel)
     (conforms_nil rfl)      -- 外部の処理を呼ばない
     nofun                   -- 明示された前提は無い
     (by same_run)           -- 実行は、データの述べる行を示す
@@ -894,7 +959,7 @@ def largestAmount : Counterexample where
       [some (Value.int 1), some (Value.int 10), some (Value.int 9223372036854775807), some (Value.bool false)], .overflow⟩⟩
 
 theorem largestAmount_refutes : runRefutes Shop.Goals.model [] [] largestAmount :=
-  runRefutes_of plainWorld (fun _ => {}) rfl (by decide) (conforms_nil rfl) nofun (by same_run)
+  runRefutes_of plainWorld (fun _ => {}) rfl (by decide +kernel) (conforms_nil rfl) nofun (by same_run)
 
 end Shop.Cx
 ```
@@ -932,8 +997,9 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
   呼び出した関数（`function`。`callText` は、呼び出しを列名で書いたもの。例: `+(orders.amount_cents, 1)`）、引数とその値（`operands`: `[{"text": <式>, "value": <型と値>}, …]`。値が 1 つに決まらなければ `null`）、行、エラーの種類を持つ。`text` は、原因の 1 つであって唯一の原因ではないことを述べる。
   列は、いつも、値を読んだテーブルの列として `orders.order_id` のように書く。SQL の中での名前ではない。SQL はその場所で、この値を別の名前で呼んでいるかもしれず、同じ名前で別の値を呼んでいるかもしれない
   （FROM の副問い合わせ、ビュー、WITH、SELECT の並び、パイプ演算子は、列に別の名前を付けられる）。`orders.amount_cents (column 8)` のような添え書きは、自己結合などで同じ列が行に 2 つ以上あるときの、その列の位置（先頭が 0）である。テーブルの名前は、モデルのほかのテーブルと見分けられる、終わりの部分だけを書く。名前は表示であり、カーネルが確認した内容には入らない（`namesText`）。
+  `#keyed` で終わるノードが原因なら、`error` は `declaredKeyBroken` で、`text` は、宣言されたキーを行が破ることを述べる。文は失敗しない。
   データが原因を述べていなければ `cause` は `null` で、`causeText` が、箇所は確認されていないと述べる。確認されなかった候補の `cause` は、`confirmedByKernel` が `false` である（作成者が述べただけ）。
-- **どの評価で起こるか**（`evaluation`）。`reference` が `asWritten` なら、SQL を書かれたとおりに（解析器の答えの問い合わせの順序で）評価した実行で起こる。HAVING、QUALIFY、LIMIT が除くグループや行の上の、SELECT の並びの失敗も含み、`TO_JSON_STRING` の `-0.0` の書き方に頼る反例では、BigQuery で起こるとは限らない（5.1 節）。`earlyEvaluation` なら、早い評価が許されることに依り、BigQuery で起こるとは限らない。
+- **どの評価で起こるか**（`evaluation`）。`reference` が `asWritten` なら、SQL を書かれたとおりに（解析器の答えの問い合わせの順序で）評価した実行で起こる。HAVING、QUALIFY、LIMIT が除くグループや行の上の、SELECT の並びの失敗と、どこからも読まれない列や、効かない `ORDER BY` の式の失敗も含み、それらと、`TO_JSON_STRING` の `-0.0` の書き方に頼る反例では、BigQuery で起こるとは限らない（5.1 節）。`earlyEvaluation` なら、早い評価が許されることに依り、BigQuery で起こるとは限らない。
 - **どの場合の実行か**（`content.case`）。`tablesThatKeepTheirContent` に、増分更新のテーブルごとに、実行の前に在るか（`beforeTheRun`: `present` か `absent`）と、全件更新か（`fullRefresh`）が並ぶ。増分更新のテーブルが無ければ `null`。
   実行の前の行は、`content.inputs` に入る。文章の報告では、見出しが `input table` でなく `table before the run` になる。
 - **外部の処理の答え**は、仮定として並ぶ。契約が許すことは確かめてあるが、実際の処理がそう答えることは確かめていない。
@@ -960,7 +1026,7 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 
 **反例は、形式モデルの上の反例である。** BigQuery で SQL を実行して再現を確かめたものではない。形式モデルは、文書化された意味論が排除しない結果を広く許す
 （評価の順序を仮定しない）ので、モデルが許す実行が、実際の BigQuery で起こるとは限らない。報告は、この限界を `scope`・`scopeText` で述べる。
-定理は「ある実行文脈で、モデルがこの実行を許す」ことを言い、その実行文脈は報告されない。
+定理は「ある実行文脈で、モデルがこの実行を許す」ことを言い、その実行文脈は、報告には一部（`executionContext`。期限のある表の名前など）しか出ない。
 
 有効な証明と、確認された反例が、同じ命題について同時に受け入れられたら、検査の仕組みの異常であり、終了コード 5 で終わる（健全なカーネルでは起こらない）。
 前提が明示されている命題では、反例は**その命題の目標が置く前提のすべて**（共通の前提と、その命題の個別の前提。正常実行では、明示されたすべての前提）のもとで示す。
@@ -972,12 +1038,12 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
 
 | 前提の書き方 | 示し方 |
 | --- | --- |
-| `∃ rows, db "p.raw.orders" = some rows ∧ …` | `intro _; exact ⟨_, rfl, by decide⟩` |
-| `∀ rows, db "p.raw.orders" = some rows → …` | `intro _ rows h; obtain rfl := Option.some.inj h; decide` |
-| `everyRead [読み取り, …] P` | `refine (everyRead_holds (by decide)).2 fun r hr rows h => ?_` のあと、`hr` から読み取りごとに分け、上と同じく `rows` を書いた行にする |
+| `∃ rows, db "p.raw.orders" = some rows ∧ …` | `intro _; exact ⟨_, rfl, by decide +kernel⟩` |
+| `∀ rows, db "p.raw.orders" = some rows → …` | `intro _ rows h; obtain rfl := Option.some.inj h; decide +kernel` |
+| `everyRead [読み取り, …] P` | `refine (everyRead_holds (by decide +kernel)).2 fun r hr rows h => ?_` のあと、`hr` から読み取りごとに分け、上と同じく `rows` を書いた行にする |
 | `stateSatisfies "p.mart.sales" P` | `refine stateSatisfies_holds.2 fun rows h => ?_` のあと、同じ |
 
-`decide` は、書き下した行についての性質（鍵が重ならない `Nodup`、数の比較など）を計算する。すべての数についての `∀`、`∃` は計算しないので、`List.mem_singleton`・`List.mem_cons` で行を 1 つずつ取り出し、数を名指しする。
+`decide +kernel` は、書き下した行についての性質（鍵が重ならない `Nodup`、数の比較など）を計算する。すべての数についての `∀`、`∃` は計算しないので、`List.mem_singleton`・`List.mem_cons` で行を 1 つずつ取り出し、数を名指しする。
 証明が書けないときは、`#eval` で行の値を確かめる。前提を満たさない行を書いているなら、直すのは行である。
 
 ### 5.2 確かめる
@@ -1012,31 +1078,65 @@ JSON では、`check` の `notes`（文の一覧）と、`check` と `verify` �
 **2. 更新の文を、行についての文に変える。** MERGE は、モデルでは 3 つのテーブル（`<テーブル>@after#old`、`<テーブル>@after#acts`、`<テーブル>@after`）になる。1 つずつは扱わず、次の補題で一度に進む。
 行の番号や副問い合わせは、残る証明に現れない。
 
+MERGE では、上から順に見て、最初に合うものを使う。
+
 | 更新の文 | 補題 | 後の内容 |
 |---|---|---|
-| キーで更新・追加する MERGE | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
-| `unique_key` が文字列 1 つの、dbt の MERGE | `Merge.steps` と、`Merge.Rules.result_keyed` など。ON が NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）なので、上の補題は当たらない | 補題の結論のとおり |
-| INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
+| キーで更新・追加する MERGE（Dataform の `uniqueKey`、dbt の `unique_key`）で、前からの行のキーについて何も仮定しないとき | `Merge.unique_key`。キーは、テーブルとソースの列の位置で渡す。1 つの列なら `0 0`、複数の列なら `[0, 1] [0, 1]` と書き、ソースのキーについて示すことは、それぞれ `KeyedAt 0 src`、`KeyHolds [0, 1] src` になる。`unique_key` が文字列の dbt の ON は NULL どうしの対応も許しうる形（変数 `flowtract_nulls_match`。対応するかどうかは成果物から分からないので、値は TRUE でも FALSE でもありうる）だが、ソースのキーのどの列も NULL でなければ、結果は変わらない | `Merge.Upserted`: どの行も、前からの行かソースの行。ソースの行はすべて在る。ソースにキーが無い前からの行は残る。前からの行でキーが重複しないなら、後でも重複しない |
+| 同じ MERGE で、更新が一部の列だけを書くとき（dbt の `merge_update_columns`、`merge_exclude_columns`） | `Merge.unique_key_columns`。`upd a b` が、前からの行 `a` に、ソースの行 `b` から一部の列を書いた行 | `Merge.Patched`: テーブルの行の、ちょうどすべて。`Patched.mem`（どの行も、残った行、更新した行、追加した行のどれか）と `Patched.keyed`（前からの行でキーが重複しないなら、後でも重複しない。UPDATE がキーを変えず、INSERT がソースのキーを書くことも要る） |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
-| ほかの MERGE | `Merge.steps` と、`Merge.Rules` の `insertOnly_rows`・`updateOnly_rows` | 補題の結論のとおり |
+| `unique_key` が 1 つの dbt の snapshot | `Snapshot.merge_steps`（使える範囲は 3.3 節の snapshot の項） | 記録のリスト。在るはずの記録はすべて在り、1 つの鍵の有効な記録は多くても 1 つ。例外: 前からの記録と識別子が同じ新しい行は、追加されない |
+| ほかの snapshot と、1 つの列のキーで対応づけ、句はどのようなものでもよい MERGE | `Merge.by_key`。前からの行のキーが NULL でないことと、ソースのキーが重複しないことを示す | `Merge.Rules.result` |
+| ほかの、式が失敗しない MERGE | `Merge.steps` と、`Merge.Rules` の補題（`insertOnly_rows`、`updateOnly_rows` など） | 補題の結論のとおり |
+| 同じく、更新と追加の MERGE で、前からの行のキーも NULL でなく重複しないと前提で述べるとき | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
+| 列を読まない、失敗しうる式を含む MERGE（`DATE_SUB(CURRENT_DATE(), …)` を使う `updatePartitionFilter` や `incremental_predicates`） | キーによる更新と追加なら `Merge.unique_key_fixed`、ほかは `Merge.steps_fixed` | 条件の外にある前からの行と、残りの行についての `Merge.Upserted`。`Merge.steps_fixed` は `Merge.steps` と同じ |
+| INSERT | `Merge.append_step` | 前からの行と、ソースの行 |
+
+**列による形の違い。** 上の補題には、テーブルの列に応じた形がある。「制約」は、書く行について計画が検査する NOT NULL、長さ、精度である（dbt の強制する契約など）。
+
+| 補題 | 制約なし | 制約あり | FLOAT64 か配列の列 | 制約と、FLOAT64 か配列の列 |
+|---|---|---|---|---|
+| キー | `Merge.unique_key` | `Merge.unique_key_checked` | `Merge.unique_key_stored`（配列なし）、`Merge.unique_key_arrays` | `Merge.unique_key_checked_arrays` |
+| 一部の列だけの更新 | `Merge.unique_key_columns` | `Merge.steps_checked` | `Merge.unique_key_columns_stored`（配列なし）、`Merge.unique_key_columns_arrays` | `Merge.steps_checked_stored` |
+| `Merge.replace`、`Merge.steps` など、式が失敗しない MERGE | 上の表のとおり | `Merge.steps_checked` | `Merge.steps_stored` | `Merge.steps_checked_stored` |
+| 列を読まない、失敗しうる式 | `Merge.unique_key_fixed`、`Merge.steps_fixed` | `Merge.steps_fixed_checked` | `Merge.unique_key_fixed_stored`、`Merge.steps_fixed_stored` | `Merge.steps_fixed_checked_stored` |
+
+「制約あり」の形では、加えて、書く行がどれも制約に反しないことを示す。空のテーブルを作ってから検査した行を入れる作成は、`Closure.Steps.checked`（右の 2 列なら `Closure.StoredSteps.checked`）で 1 度に進む。
+検査のある INSERT と、条件の下にあるノードは、`Rel.checked_risks` と `Rel.checked_rows` で 1 つずつ進める。
+宣言されたキーの確認（`#keyed`）は、MERGE の後に来る。MERGE の補題の `next` の中で、`Closure.Steps.primaryKey` か `Closure.Steps.foreignKey` を使う（この章の初めの、キーを宣言するときの項）。
 
 ON FALSE の MERGE になるのは、パーティションを入れ替える `insert_overwrite` と、`unique_key` の無い dbt の増分更新（行を足すだけで、DELETE は無い）である。
 `insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。変数に一覧を入れる文は、Dataform なら `Rel.setTo_rows`、STRUCT から取り出す dbt なら `Rel.setToField_rows` で進む（`Flowtract.GoogleSql.Core.Merge.Variable`）。`copy_partitions` では、分割の値が NULL か 1000 年より前の行が無いことを確かめる ASSERT が、その前に加わる。この ASSERT は、条件の値のノードと、それを確かめるノードの 2 つになる。条件のノードは `Rel.askedNone_risks` と、中間テーブルにそのような行が無いことを使う `Rel.askedNone_rows`（値が TRUE になる）で、確かめるノードは `Rel.holds_risks` で進む（`Flowtract.GoogleSql.Core.Merge.Asserts`）。
 BigQuery は NULL の要素を持つ配列を書き込めないので、一覧に NULL が無いことを示す（`Rel.arrayAgg_ignoreNulls`、`Rel.arrayAgg_rows`）。変数を読む文が失敗しないことは `Rel.reads_variable` で分かる。
 配列の列があるので、場合ごとの証明は `Goal.storedTables` で始める。例は `OverwriteTest/` にある。
 
-これらの補題は、`Shape.calm` が偽になる MERGE（句や ON の条件の中に、失敗しうる式があるもの）には使えない。`Merge.steps_of` を使い、その式が失敗しないことを示す。
-増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub` で示す。
+**FLOAT64 や配列の列があるテーブル。** 目標は `Closure.StoredSteps` になる（`Closure.Goal.storedTables` で始める）。FLOAT64 の `-0.0` は、保存すると `0.0` になるので、テーブルの行は、問い合わせの行そのものではなく、それを書き込んだもの（`Row.kept`）である。
+MERGE の補題は上の表の右の 2 列、INSERT は `Merge.append_stored`、ふつうのテーブルは `Closure.StoredSteps.floats` を使う。ほかの列の値が変わらないことは `Row.kept_get` で分かる。`Row.kept` の行が、テーブルに在りうる行（`Row.Stored`）であることは、`Row.Stored.of_write` と `Row.write_kept` で分かる。
+配列の列があるとき（配列か FLOAT64 を中に持つ STRUCT の列も同じ）は、INSERT には `Merge.append_arrays` を使う。NULL の要素を持つ配列は保存できないので、書く行が保存できることを、加えて示す。NULL の配列は、空の配列になる。書く行が保存できるかは、配列などの列だけで決まる（ほかの列は `Row.write_cons_iff` で飛ばせる）。どの補題にも、生成される形の計画での例が、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeStored.lean` にある。
+残りの文がこれらの型の列に書かないなら、`Closure.Steps.stored` で `Closure.Steps` に変えれば、上の補題をそのまま使える（変数だけに配列が入る `insert_overwrite` など）。
+`Merge.steps_stored` などで書く行は、`Merge.Rules.storing` が述べる。
 
-`Merge.upsert` と `Merge.upsert_key` が求めるのは、テーブルとソースのそれぞれでキーが NULL でなく、重複しないことである。ソースのキーが重複すると、MERGE は実行時エラーになりうるからである。
+これらの補題は、句や ON の条件に、失敗しうる式がある MERGE（`Shape.calm` が偽）には使えない。その式が列を読まないなら、キーによる更新と追加には `Merge.unique_key_fixed` を、ほかには `Merge.steps_fixed` を使う。Dataform の `updatePartitionFilter: "d >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)"` や、
+dbt の `incremental_predicates` がこの形である。失敗しうる式については、列を読まないもの（`x.fixed` の 1 つずつ）が失敗しないことを示せばよい。キーの比較など、MERGE の計算のほかの部分が失敗しないことは、行の型から分かる。実行の時点についての前提は、目標の仮定にある。
+`Merge.unique_key_fixed` では、キーのほかの条件がテーブルのどの行について TRUE になるか（`F`）を渡し、残りは `Merge.unique_key` と同じように示す。`Merge.steps_fixed` では、`Merge.steps` と同じく、ソースが失敗しないこと、前からの 1 行に対応するソースの行が高々 1 つであること、残りのノードを示す。ソースも、ふつうは WHERE で同じ日付を読む。その条件が失敗しないことは、`exprsSafe_fixed` で示す。
+例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/MergeFiltered.lean` にある。フィルターの外にある前からの行は、同じキーのソースの行と対応しない。そのソースの行は追加されるので、キーが重複しないことを言うには、「同じキーの行の日付は後から変わらない」のような、データについての前提が要る（`Merge.Upserted.keyed_split`。例の `once`）。**この前提で足りるのは、ソースがフィルターの外の行を読まないときだけである。** つまり、ソースの WHERE に、同じか、より狭い条件があり、それが MERGE と同じ文の中にあるときである。前の文やノードで絞っても、そのときの日付は MERGE の日付と違いうる。
+そうでなければ、ソースにある古い行は、実行のたびにもう一度追加される。それは SQL の欠陥なので、前提ではなく、そのような行での反例を書く（5.1 節）。
+列を読む式が失敗しうる MERGE（`T.a / S.b` など）では、3 つのテーブルを `Closure.Steps.table` で 1 つずつ進める。
+増分の条件によくある `TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 2 DAY)` は、実行の時点についての前提のもとで失敗しない。`Clock.InService.sub`（日付なら `.subDays`）で示す。
+
+`Merge.upsert` と `Merge.upsert_key` が求めるのは、テーブルとソースのそれぞれでキーが NULL でなく、重複しないことである。`Merge.unique_key` は、それをソースにだけ求める。ソースのキーが重複すると、MERGE は実行時エラーになりうるからである。
 キーの列の型は、`=` が値の一致と同じ意味になるもの（`Value.plain`）に限る。FLOAT64 のキーには使えない。
 
 **3. ソースの行について示す。**
 
+- 演算（結合、GROUP BY、窓関数など）ごとの、行を述べる補題は、`instruct` が作る説明の文章に、SQL の形から引ける表がある。
 - 失敗しないこと: `Rel.quiet_risks _ (by decide)`。失敗しうる計算を含む問い合わせでは、`by decide` が通らない。その計算が失敗しないことを、別に示す。
 - 入力の行から高々 1 度ずつ作られること: `Den.Keeps` の補題（`scan`、`filter`、`project`、`apply`、`window`、`join`）。問い合わせの形に沿って並べる。
-- テーブルの最も新しい行より新しい行だけを読むこと（`WHERE t > (SELECT MAX(t) FROM <自身>)`）: `Rel.newer_rows`。
+- 左外部結合で、相手が高々 1 行のとき、左のキーが重複しないままであること: `Den.matched_one` と `Den.Keeps.join`。
+- 型の付いた行を列ごとの値に分けること: `Row.Typed.each`。条件が TRUE の行の列の値: `Expr.col_true`（`列 = 定数`）。
+- テーブルの最も新しい行より新しい行だけを読むこと（`WHERE t > (SELECT MAX(t) FROM <自身>)`）: `Rel.newer_rows`。最も新しい日付の `n` 日前から読むこと（`WHERE d >= DATE_SUB((SELECT MAX(d) FROM <自身>), INTERVAL n DAY)`）: `Rel.daysBack_above_safe`、`Rel.daysBack_mem`（日付が NULL の行と、ほかの条件も付いたフィルタについては述べない）。
+- `GROUP BY` の行の `COUNT(*)` が、同じキーの行の数で、1 以上であること: `Rel.agg_count`。
 
 **4. キーが重複しないこと。** 追加では `keyed_append`、入れ替えでは `Merge.overwrite_keyed`、どの形の MERGE でも `Merge.Rules.result_keyed` が使える。
 
@@ -1069,6 +1169,20 @@ END IF;
 条件を付けなければ、`raw.days` が空のときに 0 で割るので、正常実行は成り立たない（反例は、`raw.days` を空にし、`raw.u` に 1 行を置いたもの）。
 「条件が付いている」ことだけでは、何も証明されない。条件が、失敗を実際に除いていることを示す。
 
+**分岐の中の MERGE、INSERT、宣言されたキーの確認。** `Merge.unique_key`、`Merge.append_step`、`Closure.Steps.primaryKey` などは、条件の無い文についての補題である。条件のテーブルが TRUE の 1 行だと分かれば、
+`Closure.Steps.opened k flag` で、次の `k` 個のテーブルから条件を除いてから使う（MERGE は 3、INSERT は 1、キーの確認は 2。配列か FLOAT64 の列があれば `Closure.StoredSteps.opened`）。条件が成り立たない側は、`Closure.Steps.skipped` で、前の行のまま進む（1 回に 1 つのテーブル。MERGE なら 3 回使う）。
+配列か FLOAT64 の列があるパイプラインには、`skipped`、`created`、`constant` に当たる補題は無い。条件の付いた文には `Closure.StoredSteps.gated` を、ほかの文には、条件の無いテーブルの補題（5.3 節）を使う。
+そのために、`cases` で、条件の値が TRUE の場合とそうでない場合に分けておく。
+
+- `IF EXISTS (…)` の条件の値: `Rel.exists_rows`。`ELSE` の側の条件は、その否定で、`Rel.reads_variable` と `Rel.variable_select` が使える。
+- 列だけを書いた `CREATE TABLE`: `Closure.Steps.created`。`FOR` の 1 回分の変数や、定数を入れる `SET`: `Closure.Steps.constant`。
+- 追加する行を `WHERE id NOT IN (SELECT …)` か `WHERE NOT EXISTS (… t.id = s.id)` で選ぶ INSERT: `Rel.apply_in` か `Rel.apply_exists` で、残る行のキーがテーブルのどのキーとも違うことを示し、`keyed_append` に渡す。このほかに、次の 2 つが要る。どちらの書き方も、それを保証しない。
+  - **ソースのキーが NULL でないこと。** `NOT EXISTS` は、キーが NULL の行をいつも残すので、実行のたびに、その行がもう一度追加される。`NOT IN` が残すのは、`SELECT` が行を返さないときだけである。NULL でないことが、REQUIRED の宣言か SQL の条件から分からなければ、反例を書く（5.1 節）。
+  - **追加する行どうしのキーが違うこと。** ソースに同じキーの行が 2 つあれば、2 つとも残る。`GROUP BY` などで 1 行にしてあれば、`Rel.agg_nodup` で示せる。
+
+  `NOT IN (SELECT …)` の値に NULL が 1 つでもあると、1 行も追加されない。`SELECT` に `WHERE id IS NOT NULL` を付ければ、これは起こらない。
+- いくつもの文が同じ入力を読むスクリプト: 要件が入力の名前をそのまま使うと、それは、どの読み取りの内容か決まらない。スクリプトの間に入力が変わらないことが要るなら、共通の前提 `Flowtract.Verify.unchanged` を書く（外部で確認する前提になる）。
+
 ## 6. 検証する（手順 7・8）と、報告の読み方
 
 ```
@@ -1096,7 +1210,7 @@ flowtract verify \
 （`schema`、`message`、`established`、`target`、`exit`、`reason`、`detail`、書いたファイルの名前の `files`）。`--out` が無ければ、標準出力が報告の全体である。
 ファイルの内容は、`--out` の無い実行の標準出力と、バイト単位で同じである。
 
-- **1 行目**: `VERIFICATION ESTABLISHED for <対象>` か `VERIFICATION NOT ESTABLISHED for <対象>: <理由>`。JSON では `established`、`exit`、`reason`。
+- **1 行目**: `VERIFICATION ESTABLISHED: every formal proposition of the requirement system of <対象> …` か `VERIFICATION NOT ESTABLISHED for <対象>: <理由>`。JSON では `established`、`exit`、`reason`。
   `--format json` のとき、この 1 行は標準エラーにも出る。
 - **`--format json` では、どの終わり方でも、標準出力は 1 つの JSON 文書である**（7 章）。報告に至らなかった終わり（2・3・4・5）も同じ。
 - **出力の列**: 仕様が述べる列と、SQL の出力の列が一致するか。違えば、1 行目がそれを言い、違う列を位置・仕様の列・SQL の列で並べる。
@@ -1120,7 +1234,7 @@ flowtract verify \
   外部入力テーブルの宣言スキーマも、前提として並ぶ（`schema:<テーブル>`）。増分更新のテーブルが在るなら SQL の作る列を持つことも並ぶ（`state:schema:<テーブル>`）。
   行を次の実行に持ち越すテーブルが在るなら、行アクセスポリシーやデータマスキングが、実行するアカウントからその行と値を隠していないことも並ぶ（`rowsVisible`）。モデルでのテーブルの内容は、**実行するアカウントに見えるもの**である。外部の入力テーブルについて前提を確かめるときも、そのアカウントで見る。1 つの入力を複数のアカウントが読むときは、どのアカウントにも同じ行と値が見えることも、入力についての前提に含まれる。
   対象のテーブルの実行の前の内容について作成者が述べた前提は、JSON の `about` が `stateBeforeUpdate` である。この前提に頼る「証明済み」は、過去のすべての実行についての証明ではない（3.2 節）。
-  対象が増分更新のテーブルなら、証明された命題ごとに、証明がどの実行に及ぶかを、テーブルがまだ無い実行と在る実行に分けて述べる（JSON の `coverage` の `tableAbsent`・`tablePresent`）。要件の文ごとのまとめは `assumptions.runsCovered` にあり、証明が使う、実行の前の行についての前提も挙げる。上流の増分更新のテーブルについての前提には、`stateBeforeRun` が付く。前後の文が書くほかのテーブル（ログなど）についての前提にも付く。この項目の名前は `stateBeforeRun` だが、入る文は、その読み取りの時点のものである。実行の前の行、同じ実行のより前の文が書いた後の行、もう書かれているかが分からない行、過去の版（`FOR SYSTEM_TIME AS OF`）の行の 4 種類があり、書いたばかりの行が在りうるなら、そのことを述べる。書くのは、読むノード自身、それが待つほかのノード、どのモデルよりも先に動くフック（`on-run-start`）、順序の分からないほかの要素（閉包の外のモデル、シードなど）である。1 つの読み取りの名前が、作成と更新で違う時点を指すなら、`名前 [query 2 of mart.m (update)]` のように、どの場合のことかを付けて、それぞれの文を並べる。Flowtract は、前提を、実行が書いた行とは比べない。
+  対象が増分更新のテーブルなら、証明された命題ごとに、証明がどの実行に及ぶかを、テーブルがまだ無い実行と在る実行に分けて述べる（JSON の `coverage` の `tableAbsent`・`tablePresent`）。要件の文ごとのまとめは `assumptions.runsCovered` にあり、証明が使う、実行の前の行についての前提も挙げる。上流の増分更新のテーブルについての前提には、`stateBeforeRun` が付く。前後の文が書くほかのテーブル（ログなど）についての前提にも付く。この項目の名前は `stateBeforeRun` だが、入る文は、その読み取りの時点のものである。実行の前の行、同じ実行のより前の文が書いた後の行、もう書かれているかが分からない行、過去の版（`FOR SYSTEM_TIME AS OF`）の行の 4 種類があり、書いたばかりの行が在りうるなら、そのことを述べる。書くのは、読むノード自身、それが待つほかのノード、どのモデルよりも先に動くフック（`on-run-start`）、順序の分からないほかの要素（閉包の外のモデル、シードなど）である。実行するもののすべては成果物から分からない要素（Python のモデルなど）も、もう書いたかもしれないものに数える。1 つの読み取りの名前が、作成と更新で違う時点を指すなら、`名前 [query 2 of mart.m (update)]` のように、どの場合のことかを付けて、それぞれの文を並べる。Flowtract は、前提を、実行が書いた行とは比べない。
   実行の時点を名指しする前提と文には、JSON の `momentOfRun` が付く。最終テーブルを作る文のほかの文の時点を名指しするなら、その文の名前が `momentsOfStatements` に並ぶ。その前提は、入力データだけでなく時点の範囲を狭めることがあるので、報告がそのことを添える（3.3 節）。
 - **外部の前提**: 実際の環境のテーブルが宣言スキーマのとおりであること（どのテーブルのどの列が何であるかが、具体的に並ぶ。実際のテーブルは読んでいない）、
   増分更新のテーブルが在るなら、報告に並ぶとおりの列を持つこと（SQL から導いたもので、これも実際のテーブルは読んでいない）、
@@ -1204,6 +1318,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | `otherFiles` | プロジェクトとローカルのパッケージの、Lean のソースでないファイル（パスと中身の SHA-256）。`flowtract.toml` を除く |
 | `specification` | 対象の要件体系のうち、証明に影響しうるもの: 要件の識別子と並び、命題のある条件の並び、各条件の命題、命題の文と前提（それが依存する定義を含む）。題名・目的・条件の文・説明と、命題の無い条件は含まない |
 | `schemas` | 外部入力テーブルの宣言スキーマ |
+| `contracts` | プロジェクトが宣言した外部の処理の契約（条項と、それが依存する定義を含む） |
 | `implementation` | 依存閉包のノード、その SQL、定義、依存先 |
 | `proofs` | 証拠と、証明の本体を含む定理 |
 | `projectSemantics`・`toolSemantics` | 意味論のダイジェスト（プロジェクトの側と、ツールの側） |
@@ -1211,7 +1326,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 
 | 状態 | いつ |
 |---|---|
-| `corresponds`（記録された識別が、カタログを作った時点の対象から計算したものとすべて一致） | 9 つすべてが両方にあり、すべて等しい。記録と一致したということであり、検証をやり直したのではない |
+| `corresponds`（記録された識別が、カタログを作った時点の対象から計算したものとすべて一致） | 10 個すべてが両方にあり、すべて等しい。記録と一致したということであり、検証をやり直したのではない |
 | `needsReverification`（再検証が必要） | 1 つでも違う。どれが違うかも入る |
 | `cannotBeConfirmed`（一致を確認できない） | 違いは無いが、比べられないものがある（成果物を指定していない、ソースを編集したあとコンパイルしていない、など）。理由も入る |
 
@@ -1225,7 +1340,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
   同じ対象の結果が 2 つあるもの。大きさの上限は無い（`flowtract` 自身は、ファイルの全体をメモリに読む。必要な量は、1 度の測定で、ファイルの合計の約 8 倍だった。`docs` の時間とメモリの上限は、`flowtract` が起動するプログラムに掛かり、`flowtract` 自身には掛からない）。1 つでもあれば、理由を出して 3 で終わり、カタログを書かない。
 - 成果物を指定するときは、`--framework`・`--dialect`・`--engine`・`--compiled` をすべて、`--results` と一緒に指定する（そうでなければ 2）。
 - **画面での見え方**（`flowtract docs-site` で組み立てたページ。`docs/viewer-spa-design.md` 5 章）: 保存した結果は、照合の状態（「一致」「一致しない（再検証が必要）」「一致するか確認できない」）と、何と何を比べたか（開くと識別ごとの値と結果）と一緒に示す。一致するときだけ、命題・条件・要件の証明状況と目的ツリーの数を、いまの状況として示す。一致しないか確認できないときは、それらを「保存した時点の対象についての記録」として要件詳細にだけ、保存したときの条件の文とともに示し（ほかの要件を変えても失われない）、一覧・横の一覧・目的ツリーには ⚠ の印だけを出す。状況は、識別子・種類・要件・属する条件・文（名前とダイジェスト）・前提がいまの命題と同じ記録にだけ付く。命題の前提には、保存した実行での使われ方（使った・使わなかった・確定できない）を添える。検証結果が無いときも、要件のレビューに使える（状況は示さない）。
-- **置き方の例**: 同じ Git リポジトリの中で、`flowtract/`（要件と証明）の横に `flowtract-results/` を置く（README の「Recommended layout」）。
+- **置き方の例**: 同じ Git リポジトリの中で、`flowtract/`（要件と証明）の横に `flowtract-results/` を置く（[reference.md](reference.md) の「Recommended layout of a user's repository」）。
 
 ### 6.2 外部の前提を、何で確かめるか
 
@@ -1321,6 +1436,9 @@ Linux では、測っている間に上限に達したコンパイラを止め�
 約 2,000 を超える列を、要件のモジュール（`outputColumns` など）に書くときも、そのモジュールの先頭に同じ 2 行が要る。
 **1 つの文が選ぶ列の数の目安**（Linux の 1 台での測定。保証ではない）: 列を 500 選ぶ文は、既定のメモリの上限（8,192 MB）で検証できた（最大 5.9 GB）。1,000 では上限を超えて 5 で終わる（`--memory-limit` で広げる）。
 2,000 では 13,500 MB でも足りなかった。カーネルが列を 1 つずつ探すので、選ぶ列の数の 2 乗でメモリを使うからである。
+
+**メモリが多く要りうる形**（同じ測定）: 前提が両立することの証明（`satShown_computed`、例の入力でのパイプラインの計算）は、行数を測る演算の下だけを計算して済ませる。それで決まらないとき（行数などが上限を超えうるとき、
+文字列や配列の長さを式で測るとき、大きさを副問い合わせや再帰の中で測るとき）は、パイプラインの全体を計算するので、メモリが数 GB 増えうる。例の入力の行を減らし、値を短くすると、減る。
 
 上限で止めるとき、`lake` が終わったとき、端末やセッションからのシグナル（SIGINT〔Ctrl-C〕、SIGQUIT〔Ctrl-\\〕、SIGTERM、SIGHUP）を受けたときに、グループの全体を止める
 （シグナルで終わったときの終了コードは、128 にシグナルの番号を足した値である）。
@@ -1508,7 +1626,7 @@ Linux では、測っている間に上限に達したコンパイラを止め�
 - Lean のカーネルとツールチェーン。コンパイル済みのモジュール（`.olean`）の読み込み。検証器は Lean のランタイムとカーネルを内蔵せず、入っているツールチェーンの
   共有ライブラリのものを使う。版とリビジョンは確かめるが、ライブラリの内容は何とも比べない。
 - **モデルの証明書。** 検証器は、実行のモデルを Lean の項として作る（大きな項。その作り方は**信頼しない**）。同じモデルを、数・文字列・並びだけの木
-  （`Verify.Model.toTree`。木が同じならモデルは同じ、という定理がある）としても書き、(1) モデルの項の木がその木であること、(2) 証拠の定理が、
+  （`Verify.Program.toTree`。木が同じならモデルは同じ、という定理がある）としても書き、(1) モデルの項の木がその木であること、(2) 証拠の定理が、
   その木を持つどのモデルについても目標を証明すること（`certPost_intro` などを通した型検査）を、カーネルに確かめさせる。要件体系と証拠の読み取りも、
   プロジェクトの定数の木と、読み取った値の木が等しいことを、カーネルが確かめる。どれかが確かめられなければ、処理の失敗（5）で終わる。
   信頼しているのは: 木を項として書く短い関数（数値・文字列のリテラルと、並びの構成子だけ）、木を計算する仕様の定義をコンパイルしたコード、

@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.Lib.Nested
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Core.Value
 
@@ -329,11 +330,56 @@ structure Stmt where
   asRead : Bool := false
 
 /-- 意味: 解析器では関数の呼び出しでない式を、この木で呼び出しとして書くときの名前。書式を指定した `CAST`（`$cast_format`）、`STRING(L)` と `BYTES(L)`
-への `CAST` の長さの制限（`$type_length`）、`NUMERIC(P, S)` と `BIGNUMERIC(P, S)` への `CAST` の桁数の制限（`$type_digits`）、JSON の欄の参照（`$json_field`）。 -/
+への `CAST` の長さの制限（`$type_length`）、`NUMERIC(P, S)` と `BIGNUMERIC(P, S)` への `CAST` の桁数の制限（`$type_digits`）、JSON の欄の参照（`$json_field`）、
+テーブルの列の、配列や STRUCT の中に書かれた制限（`$column_limits`）。 -/
 def castFormatName : String := "GoogleSQL:$cast_format"
 def typeLengthName : String := "GoogleSQL:$type_length"
 def typeDigitsName : String := "GoogleSQL:$type_digits"
 def jsonFieldName : String := "GoogleSQL:$json_field"
+def columnLimitsName : String := "GoogleSQL:$column_limits"
+
+/-- **The limits inside a column, as the type of an argument.** What a call means is chosen by its name and its types (`typedOf`), so the limits
+stand in the signature, as a type no value has. `shapeOf?` reads them back.
+
+意味: 列の中の制限 `c` を表す、型の形の印。 -/
+def shapeType : Core.Conv → Ty
+  | .limited l even n scale =>
+    .struct [((match l with | .chars => "chars" | .octets => "octets" | .digits big => if big then "bignumeric" else "numeric"),
+      .struct [(toString n, .simple "INT64"), (toString scale, .simple "INT64"), (if even then "even" else "away", .simple "INT64")])]
+  | .elems c => .struct [("elems", shapeType c)]
+  | .full c => .struct [("full", shapeType c)]
+  | .struct c => .struct [("struct", shapeType c)]
+  | .field n c rest => .struct [("field", .struct [(n, shapeType c)]), ("", shapeType rest)]
+  | .needed n c rest => .struct [("needed", .struct [(n, shapeType c)]), ("", shapeType rest)]
+  | .empty => .struct []
+  | .keep | .toFloat | .by _ => .simple "INT64"
+
+/-- 意味: 型の形の印 `t` が表す、列の中の制限。1 番目の引数は、読む深さの上限。 -/
+def shapeOf? : Nat → Core.SqlType → Option Core.Conv
+  | 0, _ => none
+  | _ + 1, .int64 => some .keep
+  | _ + 1, .struct [] => some .empty
+  | k + 1, .struct [("elems", t)] => (shapeOf? k t).map .elems
+  | k + 1, .struct [("full", t)] => (shapeOf? k t).map .full
+  | k + 1, .struct [("struct", t)] => (shapeOf? k t).map .struct
+  | k + 1, .struct [("field", .struct [(n, t)]), (_, r)] => (shapeOf? k t).bind fun c => (shapeOf? k r).map (.field n c)
+  | k + 1, .struct [("needed", .struct [(n, t)]), (_, r)] => (shapeOf? k t).bind fun c => (shapeOf? k r).map (.needed n c)
+  | _ + 1, .struct [(kind, .struct [(n, _), (s, _), (mode, _)])] => do
+    let l : Core.TypeLimit ← match kind with
+      | "chars" => some .chars
+      | "octets" => some .octets
+      | "numeric" => some (.digits false)
+      | "bignumeric" => some (.digits true)
+      | _ => none
+    some (.limited l (mode == "even") (← n.toNat?) (← s.toNat?))
+  | _, _ => none
+
+/-- 意味: 列の中の制限の深さの上限。 -/
+def shapeDepth : Nat := 10000
+
+/-- 意味: 型が `t` の列に書く値に、列の中の制限 `c` を当てはめる関数。 -/
+def limitsFn (t : Ty) (c : Core.Conv) : Fn :=
+  ⟨columnLimitsName, ⟨[⟨"", some t, 1, none⟩, ⟨"", some (shapeType c), 1, none⟩], ⟨"", some t, 1, none⟩, 0, none⟩, false⟩
 
 /-- 意味: 式の型。 -/
 def Expr.type : Expr → Ty

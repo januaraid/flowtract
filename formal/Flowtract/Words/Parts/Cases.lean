@@ -29,6 +29,11 @@ reading_phrase pcScriptTexts (w : Translate.Script) : "{w}のジョブの文字�
 reading_phrase pcScriptBefore (w : Translate.Script) : "{w}の最初の文から見える範囲" := w.before
 reading_phrase pcScriptStart (w : Translate.Script) : "{w}の前もって分かっていること" := w.start
 reading_phrase pcScriptHelpers (w : Translate.Script) : "{w}の書いてよいほかのテーブル" note "ツールが途中で使う作業用のテーブル。" := w.helpers
+reading_phrase pcScriptFirst (w : Translate.Script) : "{w}の最初の文の前に置く、外部キーの確認" := w.first
+reading_phrase pcScriptLate (w : Translate.Script) : "{w}の最後の文の後に行を確かめる、ほかの要素が宣言するキー" := w.late
+reading_phrase pcRawLate (n : Adapter.RawNode) : "プロジェクトのほかの要素が、{n}の文の書くテーブルに宣言するキー" := n.late
+reading_phrase pcRawLateOn (n : Adapter.RawNode) (ws : List String) : "{n}と、ほかに書く{ws}のテーブルに、プロジェクトのほかの要素が宣言するキー" := n.lateOn ws
+reading_phrase pcRawKnownFirst (n : Adapter.RawNode) : "{n}の最初の文の前から在るかもしれないキー" := n.knownFirst
 reading_phrase pcScriptFinal (w : Translate.Script) : "{w}の対象の最後の内容の名前" := w.final
 reading_phrase pcScriptDynamic (w : Translate.Script) : "{w}の更新の文が EXECUTE IMMEDIATE で実行されるときに読む、途中のテーブル（そうでなければ値なし）" := w.dynamic
 reading_phrase pcScriptOwn (w : Translate.Script) : "{w}の、作成の後のテーブル（作成そのもののスクリプトなら値なし）" := w.own
@@ -75,6 +80,7 @@ reading_phrase pcStartNamesOf (s : Translate.Start) : "{s}のうちの名前" :=
 reading_phrase pcStartThere (s : Translate.Start) : "{s}のうちの、文が書いてよい、前からあるほかのテーブル" := s.there
 reading_phrase pcStartOf (n : Adapter.RawNode) (moved : List String) (ts : List Schema.Table) :
     "{n}のスクリプトの前に分かっていること（増分更新で内容の変わったノード：{moved}、依存先のテーブル：{ts}）" := Translate.startOf n moved ts
+reading_phrase pcAroundTables (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}の文が、宣言{ts}から、対象のほかのテーブルについて見るもの" := Translate.aroundTables n ts
 reading_phrase pcBesideTables (n : Adapter.RawNode) (ts : List Schema.Table) :
     "{n}の前後の文が書くほかのテーブルのうち、宣言{ts}にあって、前からあるもの" := Translate.besideTables n ts
 reading_phrase pcBesideNames (o : List Tree.ScopeTable) (s : Tree.Names) : "{s}に、文が書いてよい、前からあるテーブル{o}を加えたもの" := Translate.besideNames o s
@@ -101,6 +107,8 @@ reading_phrase pcWriterUnclear (x : Adapter.Writer) : "{x}の実行するもの�
 reading_phrase pcChangesCopy (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}に、テーブル{w}の写しの行を、加えるのとは違うしかたで変える文があるかどうか" := Translate.changesCopy n s w
 reading_phrase pcOfStatements (s : Tree.Stage) : "{s}が、文の並びかどうか" := Translate.ofStatements s
 reading_phrase pcSaid (d : Translate.Done) : "{d}の前後の文が書くほかのテーブルについて外で確認することが、その記録にある（操作のほかの、文の並びを送るノードについて言う）" := d.Said
+reading_phrase pcDoneAlone (d : Translate.Done) (w : String) : "{d}の文が、テーブル{w}もその写しも変えず、読みもしないかどうか" := d.leavesAlone w
+reading_phrase pcNodeAlone (n : Translate.CoreNode) (w : String) : "{n}の文が、テーブル{w}もその写しも変えず、読みもしないかどうか" := n.leavesAlone w
 reading_phrase pcLeavesOpen (d : Translate.Done) (w : String) : "{d}のどの文も、テーブル{w}の新しい内容を、後の文に渡さないかどうか" note "ほかの要素も書くテーブルの行を変える文は、写しだけを変える。" := d.leavesOpen w
 reading_phrase pcExpiringCopies (ws : List String) (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行（{ws}のテーブルの写しにも、同じ期限があるとする）" := Translate.expiringCopies ws ts
 reading_phrase pcScriptShared (w : Translate.Script) : "{w}が行を変えるテーブルのうち、プロジェクトのほかの要素も書くもの" := w.shared
@@ -122,9 +130,25 @@ reading_phrase pcWriterTexts (x : Adapter.Writer) : "{x}が送る SQL の文字�
 reading_phrase pcNames (w : String) (ws : List Adapter.Word) : "語の並び{ws}が、テーブル{w}の名前を書いたものである"
   note "テーブルだけ、データセットから、プロジェクトからのどれでもよい。大文字と小文字、逆引用符の付け方、プロジェクトは問わない。" := Adapter.Names w ws
 reading_phrase pcOnlyRead (ws after : List Adapter.Word) : "前の語{ws}と後の語{after}の間の名前が、読まれるだけか、列や変数か、行を変えない文のものだと分かるかどうか"
-  note "前の語は、名前に近い順に並ぶ。FROM、JOIN、SELECT などと、コンマ、括弧、等号などの後がそうである。DELETE FROM の後は、そうでない。" := Adapter.onlyRead ws after
+  note "前の語は、名前に近い順に並ぶ。FROM、JOIN、SELECT、WITH などの後と、ヒントの終わりのほかの記号の後と、別の名前の後（別名）がそうである。DELETE FROM の後は、そうでない。" := Adapter.onlyRead ws after
 reading_phrase pcWriterLayouts (x : Adapter.Writer) (w : String) : "{x}の、テーブル{w}を CREATE OR REPLACE TABLE で作り直す文が書く、分割とクラスタ化の句" := x.layouts w
 reading_phrase pcReadingWriters (r : Adapter.Reading) : "{r}の、成果物の要素のそれぞれが送る SQL" := r.writers
+reading_phrase pcRawOrigin (n : Adapter.RawNode) : "{n}を読み取った、成果物の要素の名前"
+  note "ビューの前後の文だけを持つノードでは、そのビューの名前。ほかでは、ノードの名前。" := n.origin
+reading_phrase pcRawSentFor (n : Adapter.RawNode) : "{n}に前後の文があるビューの名前（ほかのノードでは値なし）" := n.sentFor
+reading_phrase pcRawApart (n : Adapter.RawNode) (ds : List String) : "{n}を、前後の文が書くほかのテーブルがあるビューなら、その文だけを持つノードと、ビュー（宣言された依存先：{ds}）との 2 つにしたもの"
+  note "ほかのノードは、そのまま 1 つである。" := Adapter.RawNode.apart ds n
+reading_phrase pcSentJobs (jobs : List (List Adapter.Piece)) : "ジョブの並び{jobs}のうち、ほかのテーブルを書くジョブと、作る文だけにしたほかのジョブ" := Adapter.sentJobs jobs
+reading_phrase pcViewJobs (jobs : List (List Adapter.Piece)) : "ジョブの並び{jobs}の、ほかのテーブルを書くジョブから、作る文のほかを除いたもの" := Adapter.viewJobs jobs
+reading_phrase pcRunsSent (r : Adapter.Runs) : "{r}のうち、ほかのテーブルを書くジョブと、作る文だけにしたほかのジョブ" := r.each Adapter.sentJobs
+reading_phrase pcRunsView (r : Adapter.Runs) : "{r}の、ほかのテーブルを書くジョブから、作る文のほかを除いたもの" := r.each Adapter.viewJobs
+reading_phrase pcReferences (d : Translate.Done) : "{d}の文が外部キーで指す、テーブルの名前、列の番号、キーの列の型、テーブルの列（分からなければ値なし）の一覧" := d.references
+reading_phrase pcPrimaries (e : Translate.Done) (t : String) : "{e}が残すテーブル{t}の主キーについて、実行の種類ごとに分かること"
+  note "分からなければ値なし。無いと分かっていれば、内側が値なし。" := e.primaries t
+reading_phrase pcKeyFault (ds : List Translate.Done) : "ノード{ds}のどれかの文か強制される契約が、BigQuery の受け付けないキーを宣言するか、引き継いだキーの列を変えるか、外部キーを別のプロジェクトへ引き継がせるときの、断る理由（無ければ値なし）" := Translate.keyFault? ds
+reading_phrase pcReferencesFault (ds : List Translate.Done) : "ノード{ds}のどれかの文の外部キーが、主キーの無いと分かるテーブルか、数か型の違う列を指すときの、断る理由（無ければ値なし）" := Translate.referenceFault? ds
+reading_phrase pcReferenceFault (t : String) (cs : List (String × Option Core.SqlType)) (ps : List Int) (ts : List (Option Core.SqlType)) (k : Option (Option (List String))) :
+    "型が{ts}の列の外部キーが、列が{cs}のテーブル{t}の番号{ps}の列を指せない理由（指せれば値なし、主キーについて分かること：{k}）" := Tree.referenceFault? t cs ps ts k
 reading_phrase pcWritersLooked (xs : List Adapter.Writer) (n : Adapter.RawNode) : "{n}の、前後の文が書くほかのテーブルをほかにだれが書くかの記録が、{xs}の文字列を調べたとおりである" := n.Looked xs
 reading_phrase pcReplaceableText (w : String) : "テーブル{w}が前から在れば、置き換えられるものであるという、外部で確認する前提の文" := Translate.replaceableText w
 reading_phrase pcBesideNotes (n : Adapter.RawNode) (s : Tree.Stage) (ss : List Tree.Scope) :
@@ -345,7 +369,7 @@ reading_phrase pcTimeText (u : Int) : "0 時から{u}マイクロ秒の時刻を
 reading_phrase pcDatetimeText (u : Int) : "1970-01-01 の 0 時から{u}マイクロ秒の日時を、報告に年月日と時分秒で書いた文字列" note "タイムゾーンは書かない。" := Verify.datetimeText u
 reading_phrase pcFixedText (k : Nat) (n : Int) : "10 の{k}乗倍した整数{n}で表した数を、報告に 10 進の小数で書いた文字列" note "小数部の終わりの 0 は書かない。" := Verify.fixedText k n
 reading_phrase pcBytesText (bs : List UInt8) : "バイトの並び{bs}を、報告に 16 進の数字で書いた文字列" := Verify.bytesText bs
-reading_phrase pcIntervalText (m d u : Int) : "{m}か月、{d}日、{u}マイクロ秒の INTERVAL を、報告に単位を付けて書いた文字列" := Verify.intervalText m d u
+reading_phrase pcIntervalText (m d u : Int) : "{m}か月、{d}日、{u}ナノ秒の INTERVAL を、報告に、年-月 日 時:分:秒の形で書いた文字列" := Verify.intervalText m d u
 reading_phrase pcRangeText (a b : Option Int) : "始まりが{a}、終わりが{b}の RANGE を、報告に書いた文字列"
   note "端は、日数かマイクロ秒の数のまま書く。端が無ければ UNBOUNDED と書く。終わりは範囲に含まれないので、[始まり, 終わり) の形で書く。" := Verify.rangeText a b
 

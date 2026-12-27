@@ -11,6 +11,7 @@ import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.Exact
 import Flowtract.GoogleSql.Core.WrittenRun
 import Flowtract.GoogleSql.Core.Recur
+import Flowtract.GoogleSql.Core.Settled
 import Flowtract.GoogleSql.Core.Premise
 
 /-!
@@ -28,10 +29,8 @@ open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
 
 reading_noun floatModel : "浮動小数点数" note "64 ビットの IEEE 754 の値。Lean の形式モデルで計算する。" := Float.Model
 reading_phrase floatLe (a b : Float.Model) : "{a}が{b}以下かどうか（どちらかが NaN なら偽）" := Float.Model.le a b
-reading_phrase datumDate (d : Int) : "1970-01-01 から{d}日目の日付" := Datum.date d
 reading_phrase datumFloat (x : Float.Model) : "FLOAT64 の値{x}"
   note "0.0 と -0.0 は、ここでは違う値。SQL では等しく、テーブルには 0.0 しか入らない。" := Datum.float x
-reading_phrase datumStr (s : String) : "NULL でない文字列{s}" := Datum.str s
 reading_phrase structType (fs : List (String × SqlType)) : "項目：{fs}の STRUCT" := SqlType.struct fs
 reading_phrase typeComparable (t : SqlType) : "{t}が比較できる型かどうか" note "= や < で比べられる型。配列、STRUCT、JSON は含まない。" := t.comparable
 reading_phrase typeStoredAsIs (t : SqlType) : "{t}が、書き込んでも値の変わらない型かどうか" note "配列も FLOAT64 も含まない型。書き込むと、NULL の配列は空の配列になり、FLOAT64 の -0 は 0 になる。" := t.storedAsIs
@@ -129,6 +128,10 @@ reading_phrase relApply (k : SubKind) (n : Nat) (s q : Rel) : "{q}の行（{n}�
 reading_phrase relRowwise (f : Callee) (c : Row) (i : List Nat) (n : Nat) (q : Rel) : "{q}の行ごとに、位置{i}の列を渡して{f}（定数の引数{c}）を呼び、答えの{n}列を足す問い合わせ" := Rel.rowwise f c i n q
 reading_phrase relRecur (d : Bool) (b st : Rel) : "{b}の行から始め、新しい行が無くなるまで{st}を繰り返す再帰の問い合わせ（重複を除くかどうか：{d}）"
   note "WITH RECURSIVE。各回の{st}は、直前の回で得た新しい行だけを、作業テーブル（名前 $recursive）から読む。結果は、どの回の行もすべて集めたもの。500 回で終わらなければ失敗する。" := Rel.recur d b st
+reading_phrase relSettled (q : Rel) (cs : List Core.Expr) : "{q}の結果の行だけを、上の式に渡す問い合わせ（列ごとの NULL：{cs}）" note "行を足さない再帰で包む。条件が落とす行は、上の式に渡らない。" := q.settled cs
+reading_phrase exprAllLit (cs : List Core.Expr) : "式{cs}がどれも定数か" := Core.Expr.allLit cs
+reading_phrase relChecked (n : Nat) (b : Core.Expr) (m : String) (os : List Nat) (q : Rel) (cs : List Core.Expr) :
+    "{q}（{n}列）の結果の行ごとに、{b}が TRUE なら文{m}のエラーにし、そうでなければ位置{os}の列を渡す問い合わせ（列ごとの NULL：{cs}）" := Rel.checked n b m os q cs
 reading_phrase relWorkName : "再帰の作業テーブルの名前" := workName
 reading_phrase relIterationLimit : "再帰の繰り返しの上限（500 回）" := iterationLimit
 reading_phrase relTurns (w : World) (db : Database) (d : Bool) (b st : Rel) (ch : Choice) (s : Site) (o : Cells) (i : Nat) (seen new : List Row) :
@@ -238,6 +241,8 @@ reading_phrase closureFailures (E : RunWorld) (c : Closure) (t : String) (st : N
   note "結果を持つ実行では空。条件が除く行の上で、早い評価でだけ起こりうるエラーは、入らない。" := Closure.failures E c t st db
 reading_phrase closureNodeFailures (E : RunWorld) (vs : Views) (c : Closure) (st : Nat → Step) (db : Database) :
     "{E}、ビュー{vs}、選択{st}のもとで、{db}から{c}のノードを書かれたとおり順に実行するときの、初めて結果を持たないノードでの原因の一覧" := Closure.nodeFailures E vs c st db
+reading_phrase closureFaults (E : RunWorld) (c : Closure) (t : String) (st : Nat → Step) (db : Database) :
+    "{E}と選択{st}のもとで、入力{db}に対して{c}の対象{t}を計算する実行が失敗するときの、値を持たない式のエラーの一覧" := Closure.faults E c t st db
 reading_phrase closureWrittenPlan (c : Closure) (n : String) : "{c}のノード{n}の、読むビューを埋め込み、条件を書かれた位置に置いた実行計画" := Closure.writtenPlan c n
 reading_phrase relInputRows (w : World) (db : Database) (ch : Choice) (s : Site) (o : Cells) (q : Rel) :
     "{w}、入力{db}、選択{ch}、位置{s}、外側の行{o}で、書かれたとおりに計算するとき、{q}のいちばん外側の演算が読む行" note "入力が結果を持たなければ、値なし。" := Rel.inputRows w db ch s o q

@@ -83,7 +83,7 @@ def insert (result : String) : List String → Msg → Msg
 /-- 意味: `translate` と同じ解析の要求に、仮の宣言だけを加えたもの。 -/
 def request (tables : List Schema.Table) (cs : List Translate.ContractDecl) (sql : String) (ds : List Declared) :
     Except (List Translate.AskRefusal) Msg := do
-  let m ← Translate.ask GoogleSql.Analyzer.settings tables cs sql
+  let m ← Translate.ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) tables cs sql
   match m.get? "simple_catalog" with
   | some [.msg cat] => pure (set m "simple_catalog" [.msg (ds.foldl (fun c d => insert d.result d.path c) cat)])
   | _ => pure m

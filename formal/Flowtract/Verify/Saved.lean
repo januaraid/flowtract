@@ -940,8 +940,8 @@ def document (i : Input) (g : Origin) (r : Report) (x : Implementation)
        ("target", .str i.translation.target),
        ("established", .bool r.established),
        ("exit", nat (Cli.exitCode (.verified r))),
-       ("reason", reasonJson (.verified r)),
-       ("message", .str (verifiedHeadline i.translation.target (Summary.of r) (contractsHeadline (contractNames r)))),
+       ("reason", reasonJson (.verified r) (misread i (.verified r))),
+       ("message", .str (verifiedHeadline i.translation.target (Summary.of r (misread i (.verified r))) (contractsHeadline (contractNames r)))),
        ("identity", identitiesJson ids),
        ("provenance", .obj
          [("toolVersions", .arr (i.toolVersions.map fun v =>
@@ -1251,10 +1251,14 @@ def summaryIn (j : Json) : Option Summary := do
     | x => do pure [← rowIn true x]
   let stated ← columnsIn j "stated"
   let actual ← columnsIn j "sql"
+  let own := (((j.get? "counterexamples").bind Json.items?).getD []).filter fun c => c.getStr? "violates" == some "normalExecution"
+  let certain (c : Json) : Bool :=
+    ((((c.get? "content").bind (·.get? "outcome")).bind (·.get? "ownCheck")).bind (·.get? "certain")).bind Json.bool? == some true
   pure { conditions, rows := rows ++ run
          differences := match stated, actual with
            | some s, some a => columnDifferences s a
-           | _, _ => [] }
+           | _, _ => []
+         misread := !own.isEmpty && own.all certain }
 
 /-- **The members a document has to have, computed from the rest of it**: whether the
 verification is established, the exit code, the reason and the first line from its summary
@@ -1559,15 +1563,18 @@ Japanese, the build stops here. -/
 #guard [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa (Adapter.placeName none 2 (Adapter.runWords p)) |>.startsWith "Flowtract がクエリのために"
 #guard ([some .before, some .after, some .header, some .declaration, some .operation, some .library] : List (Option Adapter.Role)).all fun r =>
   [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa ("line 3, column 1 of " ++ Adapter.placeName r 2 (Adapter.runWords p)) |>.startsWith "行 3、文字 1、"
+#guard (ReportJa.ja (Translate.viewKeptNote "p.d.v" ["p.d.f"])).any fun s => (s.splitOn "p.d.v").length == 2
 #guard (ReportJa.ja (Translate.textCallsNote ["p.d.f", "p.d.g"])).any fun s => (s.splitOn "[p.d.f, p.d.g]").length == 2
 #guard [true, false].all fun even => (ReportJa.ja (GoogleSql.Tree.modeNote "p.d.t" even)).any fun s => (s.splitOn "p.d.t").length == 2
 #guard (ReportJa.ja (Translate.keptNote "p.d.t")).any fun s => (s.splitOn "p.d.t").length == 2
-#guard [true, false].all fun own => (ReportJa.ja (Translate.takenNote "p.d.t" own)).any fun s => (s.splitOn "p.d.t").length == 3
+#guard [true, false].all fun own => [true, false].all fun filter => [Translate.takenNote "p.d.t" own filter, GoogleSql.Tree.thereTakenNote "p.d.t" filter].all fun n => (ReportJa.ja n).any fun s => (s.splitOn "p.d.t").length == 3
 #guard (ReportJa.ja (Translate.takenColumnsNote ⟨"p.d.t", [{ name := "id", type := .int64 }, { name := "tags", type := .string, mode := .repeated }], .never⟩)).any fun s =>
   (s.splitOn "id INT64 NULLABLE, tags STRING REPEATED").length == 2
 #guard [true, false].all fun timed => (ReportJa.ja (Translate.splitNote "p.d.t" timed)).any fun s => (s.splitOn "p.d.t").length == 3
 #guard (GoogleSql.Tree.rolesNotes ["projects/p/roles/a", "organizations/1/roles/b"]).all fun n => (ReportJa.ja n).isSome
 #guard [some "p.d.m", none].all fun m => (ReportJa.ja (GoogleSql.Tree.unnamedNote ⟨"ML.PREDICT", m, "all"⟩ ["amount", "day"])).isSome
+#guard (ReportJa.ja (GoogleSql.Tree.onceNote ["RAND", "AEAD.ENCRYPT"])).any fun s => (s.splitOn "[RAND, AEAD.ENCRYPT]").length == 2
+#guard (ReportJa.ja (GoogleSql.Tree.openInputNote ["p.d.t", "p.d.u"])).any fun s => (s.splitOn "[p.d.t, p.d.u]").length == 2
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++
   " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails.")).isSome
 
