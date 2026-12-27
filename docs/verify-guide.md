@@ -379,11 +379,14 @@ def amountsPositiveAfter : ReqDef :=
 `columns` は、上の例と同じく、出力の列を述べる定義である。
 
 - **この前提は、テーブルがまだ無い実行では、何も求めない。** 初回の作成は、前提に頼らずに証明する。
-- 書かない前提は、補われない。Flowtract が加えるのは、テーブルが在るなら、SQL が作るのと同じ列と型を持つことだけである。重複が無いこと、NULL が無いことなどは、含まない。前の内容についての性質は、`AssumptionDef` を直接書かず、`stateSatisfies` で述べる。テーブルがまだ無い場合が正しく扱われ、`stateSatisfies_holds` や `Program.after_every_run` をそのまま使える。
+- 書かない前提は、補われない。Flowtract が加えるのは、テーブルが在るなら、SQL が作るのと同じ列と型を持つことだけである。重複が無いこと、NULL が無いことなどは、含まない。そのテーブルの内容だけについての性質は、`AssumptionDef` を直接書かず、`stateSatisfies` で述べる（2 つのテーブルにわたる性質は、3.3 節の `idsApart` のように `AssumptionDef` で書く）。テーブルがまだ無い場合が正しく扱われ、`stateSatisfies_holds` や `Program.after_every_run` をそのまま使える。
 - **前提と同じことを、実行の後の行についての要件としても書く**（上の例の `amountsPositiveAfter`）。前の内容を作るのも、このパイプラインである。要件が作成、更新、全件更新のすべてで証明されて初めて、次の実行の前にも前提が成り立つと言える。要件にせず前提だけを書くと、その性質を壊す SQL の欠陥が、前提の陰に隠れる。
   例外は、SQL が保てず、外からしか分からないことである。例えば、前からの記録の時刻がこの実行より前であること（3.3 節の `recordsBefore`）や、このパイプラインより前に作られたデータの性質がある。
+- **日付で絞る更新には、前の日付についての前提と、同じことについての要件と、入力の日付についての前提が要る。** 更新で `WHERE d >= DATE_SUB((SELECT MAX(d) FROM {{ this }}), INTERVAL 3 DAY)` のように読むと、`DATE_SUB` は、結果が西暦 1 年より前になる日付で失敗する。前の内容にそのような日付が無いことは、型からは分からないので、前提が無ければ、正常に終わることを証明できない（目標が偽になる）。
+  「前の内容の日付は、どれも 1900 年以後である」のような前提を、`stateSatisfies` で書く。前の内容を作るのはこのパイプラインなので、「実行の後の日付も、どれも 1900 年以後である」を要件にもする。その証明には「入力の日付は、どれも 1900 年以後である」という前提が要る。`WHERE` の条件は、古い日付を除かないからである。最大の日付が 1900-01-01 なら 1899-12-29 の行も通り、作成の文には条件が無い。
+  証明では、`DATE_SUB` が上のように副問い合わせの外にあれば `Rel.daysBack_above_safe` を、`(SELECT DATE_SUB(MAX(d), INTERVAL 3 DAY) FROM {{ this }})` のように中にあれば `Rel.daysBack_safe` を使う。どの行が残るかは `Rel.daysBack_mem` が述べる（`DATE_SUB` が外にある形）。前の内容に日付が 1 つも無ければ、1 行も残らない。2 つの例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/DateWindow.lean` にある。
+  この期間より遅れて届いた行は読まれない。「元データのどの行も最終テーブルに在る」は、行がどれだけ遅れて届きうるかを限る前提が無ければ、更新の後には成り立たない。そのときは反例を書く。
 - 報告は、実行の前の行についての前提を区別する。確認すべき前提の行に `About the rows of <テーブル> before the run` と書かれ（JSON では `stateBeforeRun`）、命題の `runs covered` は、テーブルが在る実行での証明が、そうした前提を使うかを述べる。その性質が要件にもなっているかは、報告は判定しない。
-- **日付で絞る更新には、前の日付についての前提が要る。** 更新で `WHERE d >= DATE_SUB((SELECT MAX(d) FROM {{ this }}), INTERVAL 3 DAY)` のように読むと、`DATE_SUB` は、結果が西暦 1 年より前になる日付で失敗する。前の内容にそのような日付が無いことは、型からは分からないので、前提が無ければ、正常に終わることを証明できない（目標が偽になる）。「前の内容の日付は、どれも 1900 年より後である」のような前提を、`stateSatisfies` で書く。証明では、フィルタ全体が失敗しないことに `Rel.fromNewest_safe` を（その `hq` は `Rel.reach_typed` から）、どの行が残るかに `Rel.fromNewest_mem` を使う。前の内容に日付が 1 つも無ければ、1 行も残らない。この期間より遅れて届いた行は読まれないので、「元データのどの行も最終テーブルに在る」は、行がどれだけ遅れて届きうるかを限る前提が無ければ、更新の後には成り立たない。そのときは反例を書く。
 
 **何回も実行した後のこと。** 1 回の検証が示すのは、1 回の実行についてである。対象のテーブルの内容だけについての性質で、前提が「前の内容は性質を満たす」、要件が「後の内容も同じ性質を満たす」なら、定理 `Flowtract.Verify.Program.after_every_run` によって、成功した実行を何回重ねた後にも性質が成り立つことを導ける。それには、次のことも要る。
 
@@ -480,7 +483,18 @@ def idsApart : AssumptionDef :=
 
 「1 つの鍵の有効な記録は多くても 1 つ」は、どちらの方法でも `Snapshot.one_open` から出る。証明の順は、差分を求める文の行について、識別子と、新しく入れる行の鍵がそれぞれ重複しないことを示し、`Merge.by_key` で MERGE が失敗しないことを、`Snapshot.one_open` でその後の表を示す、である。snapshot を読むテーブルが対象のときは、そのまま次の文へ進む。
 
-`unique_key` が 1 つの snapshot では、この順を 2 つの補題がまとめて済ませる（`Flowtract.GoogleSql.Core.Merge.SnapshotSteps`）。記録と、問い合わせの行を、それぞれ構造体で書き、行への変換を関数で与える。`Snapshot.staged` は、差分を求める文の行が、新しい記録と、終わらせる記録に分かれることを、`Snapshot.merge_steps` は、MERGE の後のテーブルも記録のリストで、1 つの鍵の有効な記録が多くても 1 つであることを述べる。例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/SnapshotMerge.lean` にある。`hard_deletes`、`dbt_valid_to_current`、一覧の `unique_key` には使えない。どれも `Flowtract.Verify.Toolbox` から使える。
+`unique_key` が 1 つの snapshot では、この順を 2 つの補題がまとめて済ませる（`Flowtract.GoogleSql.Core.Merge.SnapshotSteps`）。記録と、問い合わせの行を、それぞれ構造体で書き、行への変換を関数で与える。`Snapshot.staged` は、差分を求める文の行が、新しい記録と、終わらせる記録に、ちょうど分かれることを、`Snapshot.merge_steps` は、MERGE の後のテーブルも記録のリストで、1 つの鍵の有効な記録が多くても 1 つであり、在るはずの記録がすべて在る（`Snapshot.Kept`）ことを述べる。ただし、前からの記録と識別子が同じ新しい行は、MERGE が追加しない。終わった記録と同じ鍵と時刻の行がもう 1 度来ると、そうなる。
+「どの顧客にも、今の値の有効な記録がある」のような要件には、そのような行が来ないという前提が要る。例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/SnapshotMerge.lean` にある。どれも `Flowtract.Verify.Toolbox` から使える。
+
+| snapshot の設定 | `Snapshot.staged` | `Snapshot.merge_steps` |
+|---|---|---|
+| `hard_deletes: invalidate` | 使えない | 使える（一時テーブルの行について、別に示す） |
+| `hard_deletes: new_record` | 使えない | 使えない |
+| `dbt_valid_to_current` | 形が合うかを確かめていない | 使えない |
+| `unique_key` が一覧か、問い合わせの列でない式 | 形が合うかを確かめていない | 使えない |
+| FLOAT64 か配列の列がある | 問い合わせの行については使える | 使えない（目標が `Closure.StoredSteps` になる。`Merge.steps_stored` を使う） |
+
+使えないときは、上の順で証明する。
 
 ### 3.4 行が期限で消えるテーブル
 
@@ -795,6 +809,7 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
      内容を保つテーブル（増分更新）が実行の前から在る場合は、**その前の内容も `inputs` に書く**（行が無くても `("mart.sales", [])` と書く）。書かなければ、そのテーブルがまだ無い、初回の作成の反例になる。
    - `refresh`: 全件更新を求めるノードの名前。プロジェクトが全件更新を許しているノードだけを書ける。
    - `shown`: 実行が示すもの。成功なら `.success [行…]` で対象テーブルの行、実行時エラーなら `.failure <エラーの種類>`。
+     INTERVAL を 0 で割った失敗の種類は `.argument` で、`.divByZero` と書いた候補は確認されない（ほかの割り算では `.divByZero`）。
    - `answers`: 外部の処理（契約のある呼び出し）が返す答え。呼び出しごとに、ノード、クエリの中の位置、関数とモデル、定数の引数、行、答え（失敗なら `none`）を書く。
      **契約が許す答えでなければならない。** 実際の処理がそう答えるとは限らず、報告もそう述べる。
    - `days`: ノードごとの実行日（その日の 0 時 UTC に始まる実行とみなす）。日付か時刻を読むクエリだけ。
@@ -1067,7 +1082,7 @@ MERGE では、上から順に見て、最初に合うものを使う。
 | 同じ MERGE で、更新が一部の列だけを書くとき（dbt の `merge_update_columns`、`merge_exclude_columns`） | `Merge.unique_key_columns`。`upd a b` が、前からの行 `a` に、ソースの行 `b` から一部の列を書いた行 | `Merge.Patched`: テーブルの行の、ちょうどすべて。`Patched.mem`（どの行も、残った行、更新した行、追加した行のどれか）と `Patched.keyed`（前からの行でキーが重複しないなら、後でも重複しない。UPDATE がキーを変えず、INSERT がソースのキーを書くことも要る） |
 | ON FALSE の MERGE | `Merge.replace` | DELETE の条件に合わない前からの行と、ソースの行 |
 | `insert_overwrite` の MERGE（除く行を、変数の一覧が決めるもの） | `Merge.replace_listed`（`go` は `Merge.deletes`） | 同じ |
-| `unique_key` が 1 つの dbt の snapshot | `Snapshot.merge_steps`（使える範囲は 3.3 節の snapshot の項） | 記録のリスト。1 つの鍵の有効な記録は多くても 1 つ |
+| `unique_key` が 1 つの dbt の snapshot | `Snapshot.merge_steps`（使える範囲は 3.3 節の snapshot の項） | 記録のリスト。在るはずの記録はすべて在り、1 つの鍵の有効な記録は多くても 1 つ |
 | ほかの snapshot と、1 つの列のキーで対応づけ、句はどのようなものでもよい MERGE | `Merge.by_key`。前からの行のキーが NULL でないことと、ソースのキーが重複しないことを示す | `Merge.Rules.result` |
 | ほかの、式が失敗しない MERGE | `Merge.steps` と、`Merge.Rules` の補題（`insertOnly_rows`、`updateOnly_rows` など） | 補題の結論のとおり |
 | 同じく、更新と追加の MERGE で、前からの行のキーも NULL でなく重複しないと前提で述べるとき | `Merge.upsert`（UPDATE がキーの列を書かないときは `Merge.upsert_key`） | キーがソースに無い、前からの行と、ソースのすべての行 |
@@ -1116,7 +1131,7 @@ dbt の `incremental_predicates` がこの形である。失敗しうる式に�
 - 入力の行から高々 1 度ずつ作られること: `Den.Keeps` の補題（`scan`、`filter`、`project`、`apply`、`window`、`join`）。問い合わせの形に沿って並べる。
 - 左外部結合で、相手が高々 1 行のとき、左のキーが重複しないままであること: `Den.matched_one` と `Den.Keeps.join`。
 - 型の付いた行を列ごとの値に分けること: `Row.Typed.each`。条件が TRUE の行の列の値: `Expr.col_true`（`列 = 定数`）。
-- テーブルの最も新しい行より新しい行だけを読むこと（`WHERE t > (SELECT MAX(t) FROM <自身>)`）: `Rel.newer_rows`。最も新しい日付の `n` 日前から読むこと（`WHERE d >= DATE_SUB((SELECT MAX(d) FROM <自身>), INTERVAL n DAY)`）: `Rel.fromNewest_safe`、`Rel.fromNewest_mem`。
+- テーブルの最も新しい行より新しい行だけを読むこと（`WHERE t > (SELECT MAX(t) FROM <自身>)`）: `Rel.newer_rows`。最も新しい日付の `n` 日前から読むこと（`WHERE d >= DATE_SUB((SELECT MAX(d) FROM <自身>), INTERVAL n DAY)`）: `Rel.daysBack_above_safe`、`Rel.daysBack_mem`。
 - `GROUP BY` の行の `COUNT(*)` が、同じキーの行の数で、1 以上であること: `Rel.agg_count`。
 
 **4. キーが重複しないこと。** 追加では `keyed_append`、入れ替えでは `Merge.overwrite_keyed`、どの形の MERGE でも `Merge.Rules.result_keyed` が使える。
@@ -1151,12 +1166,17 @@ END IF;
 「条件が付いている」ことだけでは、何も証明されない。条件が、失敗を実際に除いていることを示す。
 
 **分岐の中の MERGE、INSERT、宣言されたキーの確認。** `Merge.unique_key`、`Merge.append_step`、`Closure.Steps.primaryKey` などは、条件の無い文についての補題である。条件のテーブルが TRUE の 1 行だと分かれば、
-`Closure.Steps.opened k flag` で、次の `k` 個のテーブルから条件を除いてから使う（MERGE は 3、INSERT は 1、キーの確認は 2。配列か FLOAT64 の列があれば `Closure.StoredSteps.opened`）。条件が成り立たない側は、`Closure.Steps.skipped` で、前の行のまま進む。
+`Closure.Steps.opened k flag` で、次の `k` 個のテーブルから条件を除いてから使う（MERGE は 3、INSERT は 1、キーの確認は 2。配列か FLOAT64 の列があれば `Closure.StoredSteps.opened`）。条件が成り立たない側は、`Closure.Steps.skipped` で、前の行のまま進む（1 回に 1 つのテーブル。MERGE なら 3 回使う）。
+配列か FLOAT64 の列があるパイプラインには、`skipped`、`created`、`constant` に当たる補題は無い。条件の付いた文には `Closure.StoredSteps.gated` を、ほかの文には、条件の無いテーブルの補題（5.3 節）を使う。
 そのために、`cases` で、条件の値が TRUE の場合とそうでない場合に分けておく。
 
 - `IF EXISTS (…)` の条件の値: `Rel.exists_rows`。`ELSE` の側の条件は、その否定で、`Rel.reads_variable` と `Rel.variable_select` が使える。
 - 列だけを書いた `CREATE TABLE`: `Closure.Steps.created`。`FOR` の 1 回分の変数や、定数を入れる `SET`: `Closure.Steps.constant`。
-- 追加する行を `WHERE id NOT IN (SELECT …)` か `WHERE NOT EXISTS (…)` で選ぶ INSERT: 残る行のキーがテーブルのどのキーとも違うことを、`Rel.apply_in` か `Rel.apply_exists` で示し、`keyed_append` に渡す。
+- 追加する行を `WHERE id NOT IN (SELECT …)` か `WHERE NOT EXISTS (… t.id = s.id)` で選ぶ INSERT: `Rel.apply_in` か `Rel.apply_exists` で、残る行のキーがテーブルのどのキーとも違うことを示し、`keyed_append` に渡す。このほかに、次の 2 つが要る。どちらの書き方も、それを保証しない。
+  - **ソースのキーが NULL でないこと。** `NOT EXISTS` は、キーが NULL の行をいつも残すので、実行のたびに、その行がもう一度追加される。`NOT IN` が残すのは、`SELECT` が行を返さないときだけである。NULL でないことが、REQUIRED の宣言か SQL の条件から分からなければ、反例を書く（5.1 節）。
+  - **追加する行どうしのキーが違うこと。** ソースに同じキーの行が 2 つあれば、2 つとも残る。`GROUP BY` などで 1 行にしてあれば、`Rel.agg_nodup` で示せる。
+
+  `NOT IN (SELECT …)` の値に NULL が 1 つでもあると、1 行も追加されない。`SELECT` に `WHERE id IS NOT NULL` を付ければ、これは起こらない。
 - いくつもの文が同じ入力を読むスクリプト: 要件が入力の名前をそのまま使うと、それは、どの読み取りの内容か決まらない。スクリプトの間に入力が変わらないことが要るなら、共通の前提 `Flowtract.Verify.unchanged` を書く（外部で確認する前提になる）。
 
 ## 6. 検証する（手順 7・8）と、報告の読み方

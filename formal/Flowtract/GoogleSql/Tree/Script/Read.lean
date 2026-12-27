@@ -3878,7 +3878,7 @@ def Scope.refilled (s : Scope) (columns : List String) (r : RawStmt) (cs : V (Li
   match r with
   | .insert t .. =>
     if (s.table? t.2.1).isNone then
-      notCovered "outside processing" ("a contract that says of " ++ t.2.1 ++ " that only its rows change (gives := .table), where the script does not see such a table") "gives := .newTable, if the processing makes the table; a declared schema, if the table is there before the run and no node makes it"
+      notCovered "outside processing" ("a contract that says of " ++ t.2.1 ++ " that only its rows change (gives := .table), where the script does not see such a table") "gives := .newTable, if the processing makes the table and it is not a temporary one; a declared schema together with a statement of this node that changes the rows of the table too (INSERT and the like), if the table is there before the run and no node makes it"
     else cs.bind fun x => match x.1 with
       | [.dml t (.insert ss)] =>
         match (t.cols.map (·.name)).filter fun c => !columns.any (sameColumn c) with

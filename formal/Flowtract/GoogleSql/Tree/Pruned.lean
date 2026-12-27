@@ -10,10 +10,16 @@ A table can demand a partition filter (`require_partition_filter`). BigQuery the
 references the partitioning column only (docs: querying-partitioned-tables, "Require a partition filter in queries"; joined by AND, not by OR). Whether a
 statement has one is written in the statement, so it is decided here and is no premise.
 
-`Scan.pruned` says yes only for the forms the page names as examples of partition elimination: the column alone, or inside a truncation or a
-conversion to DATE, compared with a value that is fixed before the query runs (`Expr.beforehand`). A truncation counts for DATE_TRUNC of a DATE and TIMESTAMP_TRUNC of a TIMESTAMP only:
-DATETIME_TRUNC is not among the functions the page names, BigQuery was seen to refuse a filter that consists of it, and the other two do the same
-when they are given a DATETIME. For another form it says no, which means that it is not known.
+`Scan.pruned` says yes only for a closed list of forms (`Expr.onlyColumn?`), compared with a value that is fixed before the query runs (`Expr.beforehand`). For another form it says no,
+which means that it is not known. What the list rests on:
+
+* **The page**, as it was read on 2026-12-25: the column alone, `DATE_TRUNC` of a DATE and `TIMESTAMP_TRUNC` of a TIMESTAMP, `DATE` of a TIMESTAMP.
+* **Observation only** (BigQuery with `require_partition_filter`, 2026-12-26 and 2026-12-27, single statements, no proof): accepted were `DATE(c)` of a DATETIME, `DATE(c, zone)` and
+  `CAST(c AS DATE)` of a TIMESTAMP, and as the value `CAST(NULL AS TIMESTAMP)` and `SAFE_CAST('x' AS DATE)`; `TIMESTAMP_TRUNC(c, HOUR)` as the condition of `WHEN NOT MATCHED BY SOURCE`.
+  Refused were `CAST(c AS DATE)` and `DATETIME_TRUNC(c, …)` of a DATETIME (by day and by hour), and a comparison with `RAND()` or a scalar subquery.
+* **Neither**, only concluded from these: that every function of `beforehandFns`, every comparison and every unit of a truncation does as the ones that were seen.
+
+So `CAST(c AS DATE)` and `DATE(c)` differ for a DATETIME, and the resolved tree tells them apart. No other argument counts: a truncation with a time zone, `DATE` of a DATE or of a number.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -46,13 +52,15 @@ def Expr.allBeforehand : List Expr → Bool
   | a :: as => a.beforehand && Expr.allBeforehand as
 end
 
-/-- 意味: 列だけの式か、DATE か TIMESTAMP の列をその型の関数で切り捨てるか、列を DATE に変えるだけの式なら、その列の識別番号。 -/
+/-- 意味: 列だけの式か、DATE か TIMESTAMP の列をその型の関数で切り捨てるか、TIMESTAMP の列を `DATE`（時間帯があってもよい）か `CAST` で、DATETIME の列を `DATE` で、日付に変えるだけの
+式なら、その列の識別番号。DATETIME の列の `CAST` は、BigQuery が絞り込みと認めないので、入らない。それぞれの形の根拠は、ファイルの先頭にある。 -/
 def Expr.onlyColumn? : Expr → Option ColId
   | .col c false => some c.id
-  | .cast (.simple "DATE") (.col c false) _ => some c.id
-  | .call f _ (.col c false :: as) =>
-    if (f.name == "GoogleSQL:date" || f.name == "GoogleSQL:date_trunc" && c.type == .simple "DATE" ||
-        f.name == "GoogleSQL:timestamp_trunc" && c.type == .simple "TIMESTAMP") && as.all (·.beforehand) then some c.id else none
+  | .cast (.simple "DATE") (.col c false) _ => if c.type == .simple "TIMESTAMP" then some c.id else none
+  | .call f _ [.col c false] => if f.name == "GoogleSQL:date" && (c.type == .simple "TIMESTAMP" || c.type == .simple "DATETIME") then some c.id else none
+  | .call f _ [.col c false, a] =>
+    if (f.name == "GoogleSQL:date" && c.type == .simple "TIMESTAMP" || f.name == "GoogleSQL:date_trunc" && c.type == .simple "DATE" ||
+        f.name == "GoogleSQL:timestamp_trunc" && c.type == .simple "TIMESTAMP") && a.beforehand then some c.id else none
   | _ => none
 
 /-- 意味: 条件が絞る列の識別番号。`AND` でつないだ条件のうち、1 つの列だけを、実行の前に決まっている値（`Expr.beforehand`）と比べるものの、その列。 -/
@@ -425,6 +433,12 @@ theorem Scan.pruned_filter {t p : String} {h g : Head} {a : String} {is : List N
 /-- 意味: `WHERE` の無い走査がテーブル `t` を読むなら、絞っているとはされない。 -/
 theorem Scan.pruned_table (t a : String) (key : Option String) (h : Head) (is : List Nat) : (Scan.table h t a is).pruned t key [] = false := by
   simp [Scan.pruned]
+
+/-- 意味: 型の変換が、列だけの式に数えられるのは、TIMESTAMP の列を DATE に変えるときだけである。 -/
+theorem Expr.onlyColumn?_cast {ty : Ty} {c : Col} {s : Bool} {i : ColId} (h : (Expr.cast ty (.col c false) s).onlyColumn? = some i) :
+    ty = .simple "DATE" ∧ c.type = .simple "TIMESTAMP" := by
+  unfold Expr.onlyColumn? at h
+  split at h <;> simp_all
 
 /-- 意味: `OR` でつないだ条件は、どの列も絞らない。 -/
 theorem Expr.prunes_or (f : Fn) (ty : Ty) (as : List Expr) (h : f.name = "GoogleSQL:$or") : (Expr.call f ty as).prunes = [] := by
