@@ -2272,7 +2272,7 @@ def overwriteProblems (e : Json) : List (String × String) :=
   if kindOf e == .incremental && ["insert_overwrite", "microbatch"].contains ((strategyOf e).getD "") && (listOf "partitions" e).isEmpty && !copiesPartitions e &&
       ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then
     ((partitionOf e).toList.filter fun p => p.dataType == "datetime" || p.dataType == "int64" && p.range.any (·.2.2 != "1")).map fun p =>
-      ("config.require_partition_filter with a replacement of partitions: BigQuery was seen to refuse the MERGE dbt sends for a DATETIME column and for a range of integers, "
+      ("config.require_partition_filter with a replacement of partitions: BigQuery was seen to refuse the MERGE dbt sends for a DATETIME column and for a range of integers with an interval other than 1, "
         ++ "because its condition on the partitioning column is no partition filter. Partition by a DATE or TIMESTAMP column, use the strategy merge, or leave require_partition_filter out",
         p.wrapped "" ++ " in unnest(dbt_partitions_for_replacement)")
   else []

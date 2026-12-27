@@ -319,6 +319,9 @@ private theorem newest_beside {T : String} {us : List SqlType} {k m : Nat} {q : 
 **Which rows an incremental model reads**: without a date in `t`, none, so that a table that is there and empty stays empty. The rows below the filter have the newest
 date beside them; `Rel.project_rows` takes it away again where the plan has the select list above.
 
+**Not stated**: a row whose date is NULL (`hd` asks for a date; the comparison is NULL and the filter drops the row), and a filter with further conditions, joined by AND or by OR
+(`hp` asks for this one alone).
+
 変数:
 * `T`、`old`、`us`、`k` — 最も新しい日付を読むテーブルと、その行、列の型、日付の列の番号
 * `q`、`m`、`c` — 絞る前の行を持つ問い合わせと、その列の数、比べる日付の列の番号

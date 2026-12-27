@@ -836,7 +836,7 @@ def historyPremise : String :=
 
 意味: 分割の列だけに関わる条件でも、BigQuery が絞り込みと認めなかった形を述べる文。 -/
 def refusedFilters : String :=
-  "Not every such condition is a partition filter. BigQuery was seen to refuse DATETIME_TRUNC(c, …) and CAST(c AS DATE) of a DATETIME column (DATE(c) was accepted), SAFE_CAST(c AS DATE) of a TIMESTAMP column (CAST was accepted) and RANGE_BUCKET(c, …)."
+  "Not every such condition is a partition filter. BigQuery was seen to refuse DATETIME_TRUNC(c, …) and CAST(c AS DATE) of a DATETIME column (DATE(c) was accepted), SAFE_CAST(c AS DATE) and SAFE.DATE(c) of a TIMESTAMP column (CAST and DATE were accepted) and RANGE_BUCKET(c, …)."
 
 /-- 意味: パーティションの列での絞り込みを必須にする設定が伴う、外で確認する事実。 -/
 def filterPremise : String :=
