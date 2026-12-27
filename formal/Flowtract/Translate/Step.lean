@@ -213,6 +213,52 @@ def nameFault? : List String → Option String
       | some m => some ("the output columns " ++ n ++ " and " ++ m ++ " differ at most in the case of letters: BigQuery finds them as two columns in a query, and refuses a table that has both")
       | none => nameFault? ns
 
+/-- 意味: 並びの名前を `fold` と `letterKey` でそろえた形の集まりと、`nameFault?` の答え。後ろから 1 度だけたどり、そろえた形は、列ごとに 1 度だけ作る。 -/
+def nameScan : List String → Std.HashSet String × Std.HashSet (List Char) × Option String
+  | [] => (∅, ∅, none)
+  | n :: ns =>
+    let (a, b, later) := nameScan ns
+    let f := fold n
+    let k := LetterCase.letterKey n
+    (a.insert f, b.insert k,
+      if n = "" ∨ n.startsWith "$" then some "an output column has no name of its own"
+      else if !Schema.columnName n then
+        some ("the output column name " ++ n ++ " cannot be the name of a column of a BigQuery table: by the documentation a name has at most 300 characters, each a letter or digit of any language, a space or one of _ - & % = + : ' < > # |")
+      else if Schema.reservedName n then
+        some ("the output column name " ++ n ++ " begins like a name BigQuery reserves")
+      else if a.contains f then some ("two output columns are named " ++ n ++ " (letter case ignored)")
+      else if b.contains k then nameFault? (n :: ns)
+      else later)
+
+theorem nameScan_eq : ∀ l : List String,
+    (∀ x, (nameScan l).1.contains x = (l.map fold).contains x) ∧ (∀ x, (nameScan l).2.1.contains x = (l.map LetterCase.letterKey).contains x) ∧
+      (nameScan l).2.2 = nameFault? l
+  | [] => ⟨fun x => by simp [nameScan], fun x => by simp [nameScan], rfl⟩
+  | n :: ns => by
+    obtain ⟨ha, hb, hr⟩ := nameScan_eq ns
+    refine ⟨fun x => ?_, fun x => ?_, ?_⟩
+    · show ((nameScan ns).1.insert (fold n)).contains x = _
+      rw [Std.HashSet.contains_insert, ha, List.map_cons, List.contains_cons, Bool.beq_comm]
+    · show ((nameScan ns).2.1.insert (LetterCase.letterKey n)).contains x = _
+      rw [Std.HashSet.contains_insert, hb, List.map_cons, List.contains_cons, Bool.beq_comm]
+    · have ha : (nameScan ns).1.contains (fold n) = ns.any (fold · = fold n) := by
+        rw [ha, Bool.eq_iff_iff, List.contains_iff_mem, List.mem_map, List.any_eq_true]; simp only [decide_eq_true_eq]
+      show (if _ then _ else if _ then _ else if _ then _ else if _ then _ else if _ then _ else (nameScan ns).2.2) = _
+      rw [ha, hr]
+      by_cases h : (nameScan ns).2.1.contains (LetterCase.letterKey n) = true
+      · rw [ite_eq_left h]; unfold nameFault?; repeat' split
+        all_goals first | rfl | contradiction
+      · have hf : ns.find? (fun m => LetterCase.letterKey m = LetterCase.letterKey n) = none := List.find?_eq_none.2 fun m hm => by
+          rw [hb, List.contains_iff_mem, List.mem_map] at h
+          simpa using fun e => h ⟨m, hm, e⟩
+        rw [ite_eq_right h, nameFault?, hf]
+
+/-- `nameFault?` in one pass over the names. -/
+def nameFaultOnce? (l : List String) : Option String := (nameScan l).2.2
+
+/-- The compiled form. `assess` asks for the names of every node of every closure, and for those of each suffix of the columns of a refused statement (`Walk.nameFaults`). -/
+@[csimp] theorem nameFault_once : @nameFault? = @nameFaultOnce? := funext fun l => (nameScan_eq l).2.2.symm
+
 /-- 意味: 出力の列を断る理由。名前のほか、テーブルに保存できない型。 -/
 def columnFault? (cols : List (String × SqlType)) : Option String :=
   match nameFault? (cols.map (·.1)) with

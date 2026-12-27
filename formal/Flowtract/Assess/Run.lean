@@ -591,13 +591,37 @@ def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option
   Converted.of sha b.shared (b.project.schemas.toList.map (·.2)) (fun n => pool[Translate.namesId n]?) (fun n => pool[Translate.analyzeId n]?)
     (scriptAnswers pool) b.nodes
 
+/-- The rounds finish a node when its answers are there, which is no order a reader knows.
+
+意味: ノードの診断を、依存の順 `order` に並べたもの。`order` に無いもの（欠陥のあるノード）は、初めに、もとの順のまま置く。 -/
+def inOrder (order : List String) (rs : List NodeReport) : List NodeReport :=
+  let at_ := Lookup.places order
+  let rank := fun r : NodeReport => (at_[r.name]?).elim 0 (· + 1)
+  rs.mergeSort fun a b => rank a ≤ rank b
+
+theorem mem_inOrder {order : List String} {rs : List NodeReport} {r : NodeReport} : r ∈ inOrder order rs ↔ r ∈ rs := List.mem_mergeSort
+
+/-- 題名: ノードの診断は、依存の順に並ぶ。後のものが、依存の順で前のものより前になることは無い
+
+変数:
+* `order` — 依存の順に並べた名前
+* `rs` — 終わった順に並んだ診断 -/
+theorem inOrder_sorted (order : List String) (rs : List NodeReport) :
+    (inOrder order rs).Pairwise fun a b => b.name ∈ order → a.name ∈ order → order.idxOf a.name ≤ order.idxOf b.name := by
+  unfold inOrder
+  dsimp only
+  refine (List.pairwise_mergeSort (by simp only [decide_eq_true_eq]; exact fun a b c => Nat.le_trans)
+    (by simp only [Bool.or_eq_true, decide_eq_true_eq]; exact fun a b => Nat.le_total _ _) rs).imp fun {a b} h hb ha => ?_
+  simp only [decide_eq_true_eq, Lookup.places_get, List.contains_iff_mem, ha, hb, ite_true, Option.elim_some] at h
+  omega
+
 /-- 意味: ノードの診断がそろったあとの、結果。 -/
 def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool)
     (s : State) : Result :=
   let final := isFinal s.done b.content.nodes
   -- without a target the statements are not converted
   let once := Thunk.mk fun _ => b.once pool
-  { nodes := joinSent b.sentFor s.finished.reverse
+  { nodes := joinSent b.sentFor (inOrder (b.nodes.map (·.name)) s.finished.reverse)
     targets := (targetsOf b).map fun n => judgeOne b once.get asked pool s.done (final n.name) n }
 
 /-- 題名: 結果の中で「範囲内」とされた対象は、どれも、この実行のスキーマと解析器の答えのもとで変換が渡される。成果物に欠陥のあるノードが無ければ、その変換は `translate` のものである
@@ -639,7 +663,7 @@ call. The same holds for every kind of premise Flowtract generates for the targe
 external call that a condition does not protect (`Scan.unprotected`), for a call that fails for data beyond a limit of BigQuery (`DataLimit`), and for a view that is read after its tables were built
 (each text of `Translate.readingTexts`). It holds also for a table whose content is there before the run (`Translate.Delivered.states`), for the
 default time zone (`GoogleSql.Tree.zonePremise`), for a table that is read at an earlier point in time (`Translate.versionPremise`), for what the
-conversion states about single statements, and for a node whose rows have to satisfy a declared key (`Translate.Delivered.keyed`). The marks are what the JSON form, the text form
+conversion states about single statements, where a possible demand of an input table for a partition filter has a mark of its own, and for a node whose rows have to satisfy a declared key (`Translate.Delivered.keyed`). The marks are what the JSON form, the text form
 and the summary show.
 
 変数:
@@ -663,7 +687,7 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       (∀ u ∈ T.states, .state ∈ t.marks) ∧
       (GoogleSql.Tree.zonePremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
       (GoogleSql.Tree.datetimePremise ∈ T.readingPremises → .datetime ∈ t.marks) ∧
-      (∀ q ∈ T.statementPremises, .statements ∈ t.marks) ∧
+      (∀ q ∈ T.statementPremises, (if GoogleSql.Tree.isOpenInput q.2 then .openInput else .statements) ∈ t.marks) ∧
       (T.keyed ≠ [] → .keys ∈ t.marks) ∧
       (Translate.versionPremise ∈ T.readingPremises → .earlier ∈ t.marks) := by
   obtain ⟨f, tf, T, hT, _, hr, _⟩ := result_inRange_translates b asked pool s t ht h
@@ -783,7 +807,7 @@ private theorem advance_covers {sha : ByteArray → String} {b : Base sha} {s : 
       rcases hk n hn with hx | hx
       · rw [List.isEmpty_iff.1 hw] at hx; cases hx
       · obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hx
-        obtain ⟨y, hy, he, -⟩ := joinSent_keeps (sentFor := s.base.sentFor) (List.mem_reverse.2 hq)
+        obtain ⟨y, hy, he, -⟩ := joinSent_keeps (sentFor := s.base.sentFor) (mem_inOrder.2 (List.mem_reverse.2 hq))
         exact ⟨y, hy, by rw [← h.1]; exact he⟩
     · exact ⟨⟨h.1, hk⟩, fun r hr => by cases hr⟩
   · exact ⟨⟨h.1, hk⟩, fun r hr => by cases hr⟩
