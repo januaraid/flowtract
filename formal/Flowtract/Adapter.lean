@@ -350,8 +350,8 @@ structure RawNode where
   refilled : List String := []
   /-- 意味: プロジェクトの要素の文か契約が、テーブルに宣言するか引き継がせるキー（`declaredKeys`）。要素の名前、テーブル、キーの組。 -/
   keyedBy : List (String × String × GoogleSql.TableKey) := []
-  /-- 意味: プロジェクトの要素の文のうち、キーについて読み切れないもの（`Writer.keysUnread`）。要素の名前、1 行に書いた文、関わるテーブル（分からなければ空）の組。 -/
-  keysUnread : List (String × String × List String) := []
+  /-- 意味: プロジェクトの要素の文のうち、キーか行の期限について、読み切れないか、ここで読まないもの（`Writer.keysUnread`）。要素の名前、種類、1 行に書いた文、関わるテーブル（分からなければ空）の組。 -/
+  keysUnread : List (String × GoogleSql.Unread × String × List String) := []
   deriving DecidableEq, Repr
 
 /-- 意味: `known` のうち、最初の文の前にもう無いと分かるもの（`renewed`）を除いたもの。 -/
