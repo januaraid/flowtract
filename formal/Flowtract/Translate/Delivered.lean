@@ -228,7 +228,7 @@ def existingAsks : List Ask :=
     { en := GoogleSql.unseenKeysFact
       ja := "表に、プロジェクトの SQL と設定からは見えない主キーか外部キーが在るなら、その行は、読まれるときにはいつも、そのキーを守っている。"
       more := GoogleSql.unseenKeysMore
-      moreJa := "そのようなキーは、コードの前の版か、プロジェクトの外の文が残したものでありうるし、EXECUTE IMMEDIATE の文字列の中で宣言されたものでもありうる。Flowtract は、プロジェクトの SQL と設定に見つけたキーを、行を加えるか変える文の後に確かめる。BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。" } ]
+      moreJa := "そのようなキーは、コードの前の版か、プロジェクトの外の文か、実行のときに計算される文が残したものでありうる。Flowtract は、プロジェクトの SQL と設定に見つけたキーを、行を加えるか変える文の後に確かめる。BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。" } ]
 
 /-- 意味: 前からあるテーブルの前提の文の、書き出し。`columns` は、期待する列の一覧。 -/
 def existingLead (table columns : String) : String := "The table " ++ table ++ ", with the columns " ++ columns ++ ": "

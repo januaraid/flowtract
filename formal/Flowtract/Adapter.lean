@@ -348,10 +348,10 @@ structure RawNode where
   renewed : List String := []
   /-- 意味: プロジェクトの宣言する外部キーのどれかの指すテーブルのうち、このノードの依存先で、プロジェクトのノードが作るもの。前から在る行の外部キーを、最初の文の前に確かめるのに使う（`GoogleSql.Tree.Scope.firstChecks`）。 -/
   refilled : List String := []
-  /-- 意味: プロジェクトの要素の文が、テーブルに宣言するキー。要素の名前、テーブル、キーの組。 -/
+  /-- 意味: プロジェクトの要素の文か契約が、テーブルに宣言するか引き継がせるキー（`declaredKeys`）。要素の名前、テーブル、キーの組。 -/
   keyedBy : List (String × String × GoogleSql.TableKey) := []
-  /-- 意味: キーを、読めない形で宣言する文のある、プロジェクトの要素の名前（`Writer.keysUnread`）。 -/
-  keysUnread : List String := []
+  /-- 意味: プロジェクトの要素の文のうち、キーについて読み切れないもの（`Writer.keysUnread`）。要素の名前、1 行に書いた文、関わるテーブル（分からなければ空）の組。 -/
+  keysUnread : List (String × String × List String) := []
   deriving DecidableEq, Repr
 
 /-- 意味: プロジェクトのほかの要素が、このノードの文が書くテーブルに宣言するキーと、そのテーブル。ノードの文が作り直しても、その要素が、後でまた加えうる。ビューと操作では、空とする。 -/

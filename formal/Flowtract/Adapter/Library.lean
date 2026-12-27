@@ -32,14 +32,16 @@ inductive Word where
   | other
   deriving DecidableEq, Repr
 
+/-- 意味: SQL の文字列の部分 1 つの、語。 -/
+def wordOf (p : GoogleSql.Lex.Piece) : Option Word :=
+  match p.kind with
+  | .word => some (.word (String.ofList p.chars))
+  | .name => some (.name (String.ofList p.body))
+  | .sign => p.chars.head?.map .sign
+  | _ => some .other
+
 /-- 意味: SQL の文字の並びの、語の並び（`wordsOf`）。 -/
-def wordsIn (cs : List Char) : List Word :=
-  (GoogleSql.Lex.solid (GoogleSql.Lex.lex cs)).filterMap fun p =>
-    match p.kind with
-    | .word => some (.word (String.ofList p.chars))
-    | .name => some (.name (String.ofList p.body))
-    | .sign => p.chars.head?.map .sign
-    | _ => some .other
+def wordsIn (cs : List Char) : List Word := (GoogleSql.Lex.solid (GoogleSql.Lex.lex cs)).filterMap wordOf
 
 /-- 意味: SQL の文字列の、語の並び。注釈は除く。逆引用符の名前にある `\` で始まる書き方は、書かれたまま残る。そのような名前は、`GoogleSql.mayName` が、値の分からないものとして比べる。 -/
 def wordsOf (s : String) : List Word := wordsIn s.toList
