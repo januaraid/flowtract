@@ -526,7 +526,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       "| WHERE, HAVING, QUALIFY | `Rel.filter_rows` | `Rel.filter_sub` |",
       "| `ROW_NUMBER() OVER (…) = 1`, the only condition | `Rel.first_rows`: the first row per key; `Rel.first_rows_named` where a SELECT list stands between, as in `WITH x AS (SELECT …, ROW_NUMBER() OVER (…) AS rn …) SELECT … WHERE rn = 1` | as the next row |",
       "| another window function | `Rel.window_rows` | `Rel.window_mem` |",
-      "| a subquery in an expression, EXISTS, IN | `Rel.apply_rows` | `Rel.apply_mem` |",
+      "| a subquery in an expression, EXISTS, IN | `Rel.apply_rows`; `Rel.apply_exists` for the value of EXISTS, `Rel.apply_in` for the rows that `x NOT IN (SELECT …)` keeps | `Rel.apply_mem` |",
       "| JOIN, LEFT JOIN, FULL JOIN | `Rel.join_rows`, `Rel.left_rows`, `Rel.full_rows`; `Den.mem_join` takes a row of the first two apart | `Den.Keeps.join`, see below |",
       "| UNION ALL | `Rel.union_rows` | |",
       "| GROUP BY, SELECT DISTINCT | `Rel.agg_rows`, `Rel.agg_mem`; `Rel.agg_max`, `Rel.agg_min` for the value; `Rel.agg_nodup`: no key twice | `Rel.agg_source`; `Rel.agg_max_reach`, `Rel.agg_min_reach` for what an expression above a MAX or MIN of a column may meet |",
@@ -545,7 +545,7 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
       ""]
   -- the statements of a script that run only where a condition holds
   let gatesText : List String := if !gates then [] else
-    ["**Statements under a condition of the script.** A statement in a branch (IF, CASE) is a table of the model that has a condition, the last part of its node (`some ⟨<table of the condition>, <version before>⟩`). Where the table of the condition is one row with TRUE, the table has the rows of its query. Otherwise — FALSE, NULL — no part of the query is computed, so nothing in it can fail, and the table keeps the rows of the version before, or has none. `" ++ gatedLemma ++ "` is the step for such a table, in place of `" ++ stepLemma ++ "`: that no error is possible has to be shown only where the condition holds, and the rest from the two cases together. In this pipeline:",
+    ["**Statements under a condition of the script.** A statement in a branch (IF, CASE) is a table of the model that has a condition, the last part of its node (`some ⟨<table of the condition>, <version before>⟩`). Where the table of the condition is one row with TRUE, the table has the rows of its query. Otherwise — FALSE, NULL — no part of the query is computed, so nothing in it can fail, and the table keeps the rows of the version before, or has none. `" ++ gatedLemma ++ "` is the step for such a table, in place of `" ++ stepLemma ++ "`: that no error is possible has to be shown only where the condition holds, and the rest from the two cases together. The lemmas for a MERGE, an INSERT (`Merge.append_step`) or the check of a declared key are about tables without a condition: where it is known that the condition holds, `Closure.Steps.opened k flag` takes it off the next `k` tables (3 for a MERGE, 1 for an INSERT, 2 for a key), and where it does not hold `Closure.Steps.skipped` goes on with the rows of the version before. In this pipeline:",
      ""] ++
     plans.filterMap (fun n => (gateOf n.1).map fun g => "* `" ++ n.1 ++ "`: computed if `" ++ g.flag ++ "` is TRUE (" ++ Translate.conditionName g.flag ++ "); otherwise " ++ (match g.before with
       | some b => "the rows of `" ++ b ++ "`"
