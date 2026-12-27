@@ -825,7 +825,8 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     checked D o (← pick cur h.cols r)
   | .setOp h kind is => do
     if !distinctIds h.cols then bad "ResolvedSetOperationScan" "an id occurs twice"
-    if is.any fun i => i.2.map (·.type.sql?.isSome) ≠ h.all.map (·.type.sql?.isSome) then bad "ResolvedSetOperationScan" "an input with other types"
+    if is.any fun i => i.2.map (·.type.sql?.isSome) ≠ h.all.map (·.type.sql?.isSome) then
+      refuse (.value "ResolvedSetOperationScan" "input_item_list" "a column that has no value semantics in one input only" "columns with value semantics")
     if kind ≠ "UNION_ALL" ∧ h.cols.length ≠ h.all.length then refuse (.value "ResolvedSetOperationScan" "op_type" kind
       "UNION ALL, for columns of a type without value semantics")
     if is.any fun i => (kept i.2).length ≠ h.cols.length then bad "ResolvedSetOperationScan" "an input with another number of columns"

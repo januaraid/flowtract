@@ -25,7 +25,7 @@ of the tables the pipeline reads is an outside premise.
 namespace Flowtract.Assess.Metadata
 
 open Flowtract.Adapter (Json)
-open Flowtract.Schema (ColType Mode Column Table)
+open Flowtract.Schema (ColType Mode Column Table inside)
 
 /-- 意味: 型の文字を読むときの 1 語。名前・数、または記号。 -/
 inductive Tok where
@@ -55,13 +55,6 @@ def params : List Tok → List Nat × List Tok
         | _ => none,
       (ts.dropWhile (· != .sym ')')).tail)
   | ts => ([], ts)
-
-/-- A declaration has no place for the parameter of a type inside a STRUCT or a RANGE. For a length or a precision that is a limit less to know; a
-TIMESTAMP with more than 6 digits is another set of values.
-
-意味: STRUCT の項目か RANGE の要素の型 `t` に、型の引数 `ps` があるときの、宣言に書く型。マイクロ秒より細かい TIMESTAMP は、知らない型とする。 -/
-def inside (t : ColType) (ps : List Nat) : ColType :=
-  if t == .timestamp && ps.any (6 < ·) then .other ("TIMESTAMP(" ++ ", ".intercalate (ps.map toString) ++ ")") else t
 
 mutual
 /-- 意味: `INFORMATION_SCHEMA` の書き方の型 1 つを読む。型、繰り返しか、型の引数、残りの語。知らない
