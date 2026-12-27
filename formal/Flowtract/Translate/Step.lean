@@ -547,7 +547,7 @@ def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractD
 /-- 意味: 答えを木として読み、変換できることを確かめる。解析器の計算が確かでない定数は、先に、書かれた文字列の呼び出しにする（`Tree.stated`）。
 答えが、テーブルを作る文のものなら、その問い合わせだけを読む（`Tree.createdQuery`）。最後に、クエリの列を、強制される契約の列と比べる（`Tree.dbtReasons`）。結果は、木、出力の列、実行計画。 -/
 def understood (D : GoogleSql.Tree.Decls) (node sql : String) (whole : Msg) : M (GoogleSql.Tree.Stmt × List (String × SqlType) × Rel) :=
-  let m := GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery whole)
+  let m := GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery whole)
   match GoogleSql.Tree.read D.env sql m with
   | .error r => let x := GoogleSql.Tree.unreadReasons D sql m r; stopReasons node x.1 (nameFault? x.2).toList
   | .ok s =>

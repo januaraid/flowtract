@@ -45,6 +45,7 @@ columns a query sees was not examined.
 | `fields` | consumed for `RECORD` / `STRUCT`; refused on any other type |
 | `rangeElementType` (`type`; no other member) | consumed for `RANGE`; refused on any other type |
 | `maxLength`; `precision`, `scale` | consumed as the type parameters (`[maxLength]`; `[precision]` or `[precision, scale]`), a decimal number written as a number or as a text; refused inside a STRUCT (a declared STRUCT field has no place for them) |
+| `timestampPrecision` | consumed for `TIMESTAMP`, as the type parameter (documented values: 6, the default, and 12); refused on any other type. Inside a STRUCT more than 6 digits make a type of its own (`inside`) |
 | `collation` | consumed; refused inside a STRUCT (no place for it) |
 | `description` | ignored: documentation (it is not carried into the declaration) |
 | `policyTags` | ignored: access control of the column; the shape of the table does not depend on it |
@@ -89,7 +90,7 @@ def natOfJson? : Json → Option Nat
 
 /-- The members of a schema field that are consumed or ignored (see the table above). -/
 def fieldMembers : List String :=
-  ["name", "type", "mode", "fields", "rangeElementType", "maxLength", "precision", "scale",
+  ["name", "type", "mode", "fields", "rangeElementType", "maxLength", "precision", "scale", "timestampPrecision",
     "collation", "description", "policyTags"]
 
 /-- What a schema field says besides its name: type, mode, parameters, collation. -/
@@ -100,6 +101,13 @@ structure FieldParts where
   params : List Nat
   collation : Option String
 
+/-- A declaration has no place for the parameter of a type inside a STRUCT or a RANGE. For a length or a precision that is a limit less to know; a
+TIMESTAMP with more than 6 digits is another set of values.
+
+意味: STRUCT の項目か RANGE の要素の型 `t` に、型の引数 `ps` があるときの、宣言に書く型。マイクロ秒より細かい TIMESTAMP は、知らない型とする。 -/
+def inside (t : ColType) (ps : List Nat) : ColType :=
+  if t == .timestamp && ps.any (6 < ·) then .other ("TIMESTAMP(" ++ ", ".intercalate (ps.map toString) ++ ")") else t
+
 /-- The type parameters a field states. -/
 def paramsOf (what : String) (j : Json) : Except String (List Nat) :=
   let num (k : String) : Except String (Option Nat) :=
@@ -109,6 +117,12 @@ def paramsOf (what : String) (j : Json) : Except String (List Nat) :=
       match natOfJson? v with
       | some n => .ok (some n)
       | none => .error (what ++ ": member " ++ k ++ " is not a decimal natural number")
+  if (j.get? "timestampPrecision").isSome then
+    if j.getStr? "type" ≠ some "TIMESTAMP" then .error (what ++ ": member timestampPrecision on a type that is not TIMESTAMP")
+    else if ["maxLength", "precision", "scale"].any fun k => (j.get? k).isSome then
+      .error (what ++ ": timestampPrecision is stated together with a parameter of another type")
+    else (num "timestampPrecision").map Option.toList
+  else
   match num "maxLength", num "precision", num "scale" with
   | .ok none, .ok none, .ok none => .ok []
   | .ok (some n), .ok none, .ok none => .ok [n]
@@ -157,7 +171,7 @@ def fieldOfJson : (fuel : Nat) → Json → Except String FieldParts
                   match fieldOfJson fuel x with
                   | .error e => .error e
                   | .ok p =>
-                    if p.params.isEmpty && p.collation.isNone then .ok (Field.mk p.name p.type p.mode)
+                    if (p.params.isEmpty || p.type == .timestamp) && p.collation.isNone then .ok (Field.mk p.name (inside p.type p.params) p.mode)
                     else .error (what ++ ": field " ++ p.name ++
                       " of the STRUCT has a type parameter or a collation, which a declaration cannot state there")
               | some _ => .error (what ++ ": member fields is not an array")

@@ -625,7 +625,7 @@ def ofAnswerStop (part : Part) : Stop → List Obstacle
 /-- 意味: 解析された文の、読み取りか変換が断る理由による妨げ。理由は `Walk.reasons` と `Walk.outputFaults` と `Tree.dbtReasons` のすべてで、ここで加える
 判断は無い。文の全体を調べられなかったときは、それも妨げとする。 -/
 def refused (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : String) (whole : Proto.Msg) : List Obstacle :=
-  let m := GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery whole)
+  let m := GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery whole)
   let found := (Walk.reasons D sql m).flatMap fun e => (featuresOfReason D m e).map fun f => (⟨f, some part, basis, e.describe⟩ : Obstacle)
   found ++ (if found.any (·.feature == .matter .safeCall) then [] else safeObstacles part sql) ++
     (Walk.outputFaults D sql m ++ (GoogleSql.Tree.dbtReasons sql whole).map (·.describe)).map (fun t => ⟨.matter .outputColumn, some part, basis, t⟩) ++
@@ -671,7 +671,7 @@ theorem analysed_reasons {D : GoogleSql.Tree.Decls} {part : Part} {node sql : St
   have hr : ∃ o ∈ refused D part .analysis sql m, o.detail = x.2.2 := by
     rcases List.mem_append.1 (List.append_assoc .. ▸ Walk.understood_listed h x hx) with h1 | h1
     · obtain ⟨e, he, hd⟩ := List.mem_map.1 h1
-      obtain ⟨f, hf⟩ := List.exists_mem_of_ne_nil _ (featuresOfReason_ne_nil D (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)) e)
+      obtain ⟨f, hf⟩ := List.exists_mem_of_ne_nil _ (featuresOfReason_ne_nil D (GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery m)) e)
       exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨e, he, List.mem_map_of_mem hf⟩))), hd⟩
     · exact ⟨_, List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem h1)), rfl⟩
   obtain ⟨o, ho, hd⟩ := hr
@@ -695,7 +695,7 @@ A statement that was not examined as a whole is never silent: the class "cannot 
 * `stop` — 変換が渡されない理由 -/
 theorem unexamined_undetermined (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (reads : List String)
     (m : Proto.Msg) (stop : Stop)
-    (h : Translate.understood D node sql m = .error stop) (hu : Walk.unexamined D sql (GoogleSql.Tree.stated sql false (GoogleSql.Tree.createdQuery m)) = true) :
+    (h : Translate.understood D node sql m = .error stop) (hu : Walk.unexamined D sql (GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery m)) = true) :
     .undetermined ∈ classesOf false (analysed D part node sql reads m).obstacles := by
   have hm : ∃ o ∈ refused D part .analysis sql m, o.cls = .undetermined := by
     unfold refused

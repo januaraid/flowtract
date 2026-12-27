@@ -1403,10 +1403,11 @@ def requirements : List Entry := [
             wants := "それらの列の中身が、検証する結果に関係しないことを確かめる" }
           technical := [.list [
             "step_preserved は、宣言されたすべての列を持つ入力について述べ、扱わない型の列の値には何の条件も付けない。",
+            "解析器は、マイクロ秒より細かい TIMESTAMP の列を、ふつうの TIMESTAMP の列と区別しない。そこで、答えを読む前に、宣言をもとに、そのような列の型を、値の意味を持たない型に書き直す（GoogleSql.Tree.blinded）。見落とした列があれば、変換はその表の走査を断る。",
             "扱わない型の列を除いた表は、変換が読む列について、元の表と同じ値を持つ（FullTables.ok）。",
             "そのような列の中身だけが違う 2 つの入力では、解析木の意味で許される結果が、行もエラーもちょうど同じである（unread_irrelevant）。",
             "解析木の意味では、扱わない型の列を読む式には値が無い。それでも、渡された変換には必ず実行がある（step_run）ので、受け付けた文の計算が、そのような列の値を必要とすることは無い。"]]
-          limits := "いま値を扱えないのは、解析器に渡せない型の列（解析器の知らない型、DATE・DATETIME・TIMESTAMP のほかの RANGE、それらを含む STRUCT）と、照合順序を持つ列と、マイクロ秒より細かい TIMESTAMP の列だけである。そのような列を持つ表を読む文は、列を使わなくても、変換が断る。したがって、いま変換が受け付ける文の読む表には、値を扱えない型の列は無い。" },
+          limits := "解析器に渡せない型の列（解析器の知らない型、DATE・DATETIME・TIMESTAMP のほかの RANGE、マイクロ秒より細かい TIMESTAMP の項目、それらを含む STRUCT）か、照合順序を持つ列のある表を読む文は、列を使わなくても、変換が断る。したがって、いま変換が受け付ける文の読む表にある、値を扱えない列は、マイクロ秒より細かい TIMESTAMP の列と、その配列の列だけである。" },
         statements := [``Flowtract.Translate.step_preserved, ``Flowtract.Translate.unread_irrelevant, ``Flowtract.Translate.FullTables.ok, ``Flowtract.Translate.step_run] },
       { title := "変換したノードの列の名前・型・順序は、解析木の出力の列のものであり、どの列にも、BigQuery の列の名前に使える文字だけの名前があって重複は無い",
         description := {
@@ -5310,8 +5311,8 @@ def requirements : List Entry := [
             situation := "範囲内と出たテーブルの 1 つが、外部入力の INTERVAL の列を足し合わせている"
             wants := "要件と証明を書く前に、その列にマイクロ秒より細かい値が無いことを実際のデータで確かめる必要があると知る" }
           technical := "集計に載るのは、決まった一覧にある事実の呼び名（既定の照合順序など）と、最終テーブルの数だけである。前提の文は、詳しい診断にだけ載る。"
-          limits := "述べるのは、変換が渡された対象の、translate の一覧にある前提についてである。verify だけが求める前提（行と値を隠す設定が無いこと、実行のあいだ入力が変わらないこと）は、要件と証明ができてから、verify が述べる。前提が実際に成り立つかどうかは、診断からは分からない。" },
-        statements := [``Flowtract.Assess.premise_told, ``Flowtract.Assess.table_premise_shown, ``Flowtract.Assess.premises_summarised] },
+          limits := "述べるのは、変換が渡された対象の、translate の一覧にある前提についてである。translate が答えの別の欄で述べるもののうち、文が 1 つずつ成功すること、実行の前からあるテーブルの列、契約は、印と名前だけを示し（contract_marked）、入力テーブルの宣言した列は、決まった注意の文で示す。それぞれの文の全体は、translate の答えにだけある。変換が、その対象についての translate のものであることは、成果物に欠陥が無いときに result_inRange_translates が述べる。verify だけが求める前提（行と値を隠す設定が無いこと、実行のあいだ入力が変わらないこと）は、要件と証明ができてから、verify が述べる。前提が実際に成り立つかどうかは、診断からは分からない。" },
+        statements := [``Flowtract.Assess.premise_told, ``Flowtract.Assess.contract_marked, ``Flowtract.Assess.table_premise_shown, ``Flowtract.Assess.premises_summarised] },
       { title := "変換が解析済みの文を断る理由は、その文の診断が挙げる妨げの中に必ずあり、全体を調べられなかった文は、そうと示される",
         description := {
           summary := "診断は、断る理由の一覧を自分では持たない。変換が述べる理由を、そのままの文で挙げる。さらに、読めない部分を仮の部品に置き換えた文と、部分ごとの式や副問い合わせにも同じ規則を当てて、独立に見つけられるほかの理由も集める。調べられない部分が残ったときは、そのことを「判定できない」の 1 つの項目として挙げる。"

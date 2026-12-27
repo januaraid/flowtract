@@ -283,8 +283,8 @@ PROJECT_CASES += [
 
 # Combined cases: (directory name, Lean constant, its definition, {table name: compiled SQL}, what, outcome).
 # A project with its own declaration and a Dataform compile result with replaced SQL; target mart.valid_orders.
-# UNUSED_COLUMNS: the columns of the table of the first case that are left out of the formal model, and those that are in it. Every
-# type the analyzer knows has a value semantics, so none is left out; a type it does not know is refused
+# UNUSED_COLUMNS: the columns of the table of the first case that are left out of the formal model, and those that are in it. Each of
+# their types has a value semantics, so none is left out; a type the analyzer does not know is refused
 # (`unknown-type-in-the-source`).
 UNUSED_COLUMNS = []
 MODEL_COLUMNS = ["order_id", "is_valid", "created_at", "payload", "location"]
@@ -297,6 +297,17 @@ COMBINED_CASES = [
      "raw.orders is declared with the columns order_id INT64, is_valid BOOL, created_at TIMESTAMP, payload JSON and location GEOGRAPHY; "
      "mart.valid_orders selects the INT64 column under a filter on the BOOL column (`SELECT order_id FROM ... WHERE is_valid = TRUE`). "
      "The three other columns are not used; every type has a value semantics, so all five columns are in the model and none is left out.", DELIVERED),
+]
+FINE = ('def fineTimes : List Table :=\n  [ { table := "flowtract-fixture.raw.orders"\n      columns :=\n        [ { name := "order_id", type := .int64 },\n'
+        '          { name := "at", type := .timestamp, params := [12] } ] } ]')
+COMBINED_CASES += [
+    (f"finer-timestamp-{name}", "fineTimes", FINE if name == "not-read" else None, {"valid_orders": sql}, "raw.orders is declared with the columns order_id INT64 and at TIMESTAMP(12); " + what, outcome)
+    for name, sql, what, outcome in [
+        ("not-read", f"SELECT order_id FROM (SELECT * FROM {ORDERS})", "the statement reads order_id only, through a subquery that names every column.", DELIVERED),
+        ("in-the-output", f"SELECT * FROM {ORDERS}", "the output is every column.", UNSUPPORTED),
+        ("in-a-filter", f"SELECT order_id FROM {ORDERS} WHERE at IS NULL", "the filter asks whether the TIMESTAMP(12) is NULL.", UNSUPPORTED),
+        ("in-distinct-rows", f"SELECT order_id FROM (SELECT DISTINCT * FROM {ORDERS})", "duplicates of whole rows are removed.", UNSUPPORTED),
+    ]
 ]
 
 # The statement that creates the table: settings, contracts and CREATE statements that BigQuery refuses at every run, beside the
@@ -543,7 +554,7 @@ BUNDLE_CASES = [
 
 
 def lean_source():
-    body = "\n\n".join([d for _, _, d, _, _ in PROJECT_CASES if d] + [d for _, _, d, _, _, _ in COMBINED_CASES]
+    body = "\n\n".join([d for _, _, d, _, _ in PROJECT_CASES if d] + [d for _, _, d, _, _, _ in COMBINED_CASES if d]
                        + [CONTRACTS] + [f"def {n} : List Flowtract.GoogleSql.Core.Contract := [{l}]" for n, l in CONTRACT_LISTS.items()])
     return ("import Flowtract.Schema\nimport Flowtract.GoogleSql.Core.Contract\n\n/-!\nSchema declarations and contracts of the project cases of `flowtract translate`"
             " (testdata/shop/tools/make_translate_cases.py).\nFictional; written by that script.\n-/\n\n"
