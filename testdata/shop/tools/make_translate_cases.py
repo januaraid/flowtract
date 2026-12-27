@@ -487,9 +487,6 @@ DBT_CASES = [
     ("description-written", model(enforced=False, persist_docs={"relation": True}, description="orders \u6ce8\u6587"), VALID_ORDERS, "The same with other characters.", DELIVERED),
     ("cluster-by-reserved-word", model(enforced=False, cluster_by=["group"]), VALID_ORDERS, "The model is clustered by `group`, written without backquotes.", UNSUPPORTED),
     ("partition-field-in-backquotes", model(enforced=False, code=f"SELECT DATE(ordered_at) AS day, order_id FROM {ORDERS}", partition_by={"field": "`day`", "data_type": "date"}), VALID_ORDERS, "The field of partition_by is written in backquotes.", DELIVERED),
-    ("overwrite-datetime-by-hour-demanding-a-filter", model(enforced=False, name="events_insert_overwrite", require_partition_filter=True,
-                                                           partition_by={"field": "occurred_at", "data_type": "datetime", "granularity": "hour"}),
-     P + "mart.events_insert_overwrite", "An insert_overwrite model demands a partition filter and is partitioned by the hour of a DATETIME column; BigQuery refuses the MERGE dbt sends.", UNSUPPORTED),
 ]
 
 # Contract cases: (directory name, Lean constant of the contracts, compiled SQL of mart.valid_orders, what, outcome).

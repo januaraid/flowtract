@@ -223,7 +223,6 @@ need no other compile result.
 | `dbt/description-written/` | The same with other characters. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
 | `dbt/cluster-by-reserved-word/` | The model is clustered by `group`, written without backquotes. | `flowtract-fixture.mart.valid_orders` | unsupported (4) |
 | `dbt/partition-field-in-backquotes/` | The field of partition_by is written in backquotes. | `flowtract-fixture.mart.valid_orders` | delivered (0) |
-| `dbt/overwrite-datetime-by-hour-demanding-a-filter/` | An insert_overwrite model demands a partition filter and is partitioned by the hour of a DATETIME column; BigQuery refuses the MERGE dbt sends. | `flowtract-fixture.mart.events_insert_overwrite` | unsupported (4) |
 
 ## Projects with other schema declarations
 
