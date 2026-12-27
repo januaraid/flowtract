@@ -132,7 +132,7 @@ An error message (standard error, exit code other than 0) can name tables and fi
 ## Current status
 
 - **SQL:** tables, incremental tables, logical and materialized views, Dataform operations and the scripts around a query, with joins,
-  aggregation, window functions, `UNION`, `INTERSECT`, `EXCEPT`, `WITH`, `UNNEST`, `PIVOT`, subqueries, all value types of BigQuery and most of its
+  aggregation, window functions, `UNION`, `INTERSECT`, `EXCEPT`, `WITH`, `WITH RECURSIVE`, `UNNEST`, `PIVOT`, subqueries, all value types of BigQuery and most of its
   functions. `flowtract describe` prints the functions; the [guide to translate](docs/translate-guide.md) (Japanese, chapter 5) says what is in the range and what is not.
   Everything else is refused with a reason and never approximated. A model or a function Flowtract gives no meaning needs a
   [contract](docs/external-contracts.md). dbt needs up to three compile results for an incremental table.

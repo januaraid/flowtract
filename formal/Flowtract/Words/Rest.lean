@@ -67,6 +67,7 @@ reading_phrase hasMeaningWords (n : String) : "解析器が{n}と呼ぶ関数に
 
 /-! ## Declared input columns and contracts as data -/
 
+reading_phrase columnTooFine (c : Schema.Column) : "{c}が、マイクロ秒より細かい値を持てる TIMESTAMP の列かどうか" := c.tooFine
 reading_phrase columnTypeWords (c : Schema.Column) : "{c}の値の意味の型（意味を扱わない列なら値なし）" := Translate.columnType? c
 reading_phrase modelColumnsWords (t : Schema.Table) : "{t}の列のうち、値の意味を扱う列と型の並び" := Translate.modelColumns t
 reading_phrase requiredColumnsWords (t : Schema.Table) : "{t}の列のうち、NULL にならないと宣言された列の、モデルの行での位置" := Translate.requiredColumns t

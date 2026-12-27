@@ -3429,20 +3429,20 @@
   },
   {
    "id": "D19-35",
-   "title": "強制されないキーを、保証の前提として示す",
-   "choice": "主キーと外部キーの宣言から、一意性も参照の一致も結論しない。行がキーに反しないことを、保証の前提として報告に示す。パイプライン自身が作るデータについては、キーを満たすこと自体を証明義務とし、外部の入力に由来するものと区別する。証明義務にする方法は実装者が決める。試作中で、df2f904d にはまだ無い。それまでは、パイプラインが作るデータのキーも、外で確認するか、要件として証明するものとして挙げる。",
+   "title": "強制されないキーを守ることを、正常実行の証明義務とし、外のものだけを前提として示す",
+   "choice": "主キーと外部キーの宣言から、一意性も参照の一致も結論しない。パイプラインが書く行がキーを守ることは、正常実行の証明義務とする。キーを破りうる文の後に確認を置き、破る入力は正常実行への反例とする。失敗する文が無いことを、報告に述べる。外部の入力に依るときは、作成者が入力についての前提を書く。前提として示すのは、実行の前の行をだれが書いたか、閉包から見えない参照先とキー、参照先が作り直されると外部キーが無くなることである。確認がどの文の後にも在ることの定理は、まだ無い。反例の画面では、キーを破る行を、エラーとは呼ばない。定理 cause_said は、この反例を除いて述べる。",
    "answers": {
     "losesGuarantee": {
      "is": false,
-     "why": "該当しない"
+     "why": "cause_said の文は弱くなったが、除いたのは、以前は無かった種類の反例だけである"
     },
     "narrowsRange": {
      "is": true,
-     "why": "以前はこの文を断っていた。受け付ける代わりに、前提が 1 つ増える"
+     "why": "以前はこの文を断っていた。受け付ける代わりに、証明義務と、外のものについての前提が増える"
     },
     "hidesFault": {
      "is": false,
-     "why": "行がキーに反すれば誤った結果になりうることを、前提の文が述べる"
+     "why": "パイプラインが書く行がキーに反すれば、検証は成立しない。前提の文は、反すれば誤った結果になりうることを述べる"
     },
     "madeOutside": {
      "is": false,
@@ -3462,7 +3462,7 @@
     },
     "asksKnowable": {
      "is": false,
-     "why": "方針では、パイプラインが作るデータのキーは証明義務であり、外で確認する前提にはしない。df2f904d では、まだ前提として挙げている。外部の入力の行は、成果物からは分からない"
+     "why": "パイプラインが書く行のキーは証明義務であり、前提にしない。前提にするのは、実行の前の行と、閉包から見えないテーブルとキーについてで、成果物からは分からない"
     },
     "removesFeature": {
      "is": false,
@@ -3478,7 +3478,7 @@
     },
     "overclaims": {
      "is": false,
-     "why": "一意性を示したとは述べない"
+     "why": "確認がどの文の後にも在ることは証明していないと、文書と条件の説明に書いた"
     },
     "againstDecision": {
      "is": false,
@@ -3518,20 +3518,31 @@
     },
     "premiseWeakest": {
      "is": true,
-     "why": "宣言したキーだけについて述べる"
+     "why": "前の実行の行、見えない参照先とキーなど、証明できないことだけについて述べる"
     },
     "premiseWhereUsed": {
      "is": true,
-     "why": "キーを宣言する文がある場合だけ挙げる"
+     "why": "キーが在りうるテーブルがある場合だけ挙げる"
     },
     "premiseShown": {
      "is": false,
      "why": "報告に外で確認する事項として挙げるが、証明目標の仮定としては現れない"
+    },
+    "changesRequirement": {
+     "is": false,
+     "why": "REQ-08 に条件を 1 つ加えた。いまある条件の意味は変えていない"
+    },
+    "dropsForForm": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "mergesForProof": {
+     "is": false,
+     "why": "該当しない"
     }
    },
    "untouched": [
     "trust",
-    "requirement",
     "policy",
     "operation",
     "checks",
@@ -3539,7 +3550,9 @@
     "progress"
    ],
    "paths": [
-    "formal/Flowtract/GoogleSql/Settings.lean"
+    "formal/Flowtract/GoogleSql/Settings.lean",
+    "formal/Flowtract/GoogleSql/Core/Merge/Keys.lean",
+    "formal/Flowtract/GoogleSql/Core/Merge/KeysChecked.lean"
    ],
    "records": [
     {
@@ -3557,7 +3570,14 @@
      "file": "docs/completion-plan.md",
      "quote": "主キーと外部キーの宣言は、実行の結果に影響しうる。行がキーに反しないことを、保証の前提として報告に示すことを承認した。"
     }
-   ]
+   ],
+   "covers": [
+    "statement changed: REQ-11: Flowtract.Viewer.cause_said"
+   ],
+   "compared": {
+    "who": "この記録を書いた AI（独立ではない）",
+    "how": "df2f904d と 830e8f4d の文を機械で取り出して比べた。キーを破る反例を除く仮定が 1 つ加わっただけである。証明は見ていない"
+   }
   },
   {
    "id": "D19-36",
@@ -4178,6 +4198,122 @@
    "paths": [
     "formal/Flowtract/Translate/*"
    ]
+  },
+  {
+   "id": "D19-44",
+   "title": "外から入る INTERVAL の値が、マイクロ秒の整数倍であることを前提とする",
+   "choice": "INTERVAL の値が、入力のテーブル、実行の前からあるテーブル、契約のある処理の結果、文字列からの変換のどれかで入りうるときだけ、それがマイクロ秒の整数倍であることを、外で確認する前提として報告に挙げる。モデルは、秒の小数点の後を 6 桁まで持つ。細かい値の定数は断る。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "narrowsRange": {
+     "is": true,
+     "why": "前提が 1 つ増える。それより細かい値については、何も保証しない"
+    },
+    "hidesFault": {
+     "is": false,
+     "why": "細かい値には証明が当てはまらないことを、前提の文が述べる"
+    },
+    "madeOutside": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsStated": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "contractsReported": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "exemptsHard": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "asksKnowable": {
+     "is": false,
+     "why": "外から来る値の細かさは、成果物からは分からない。ただし、この前提が要るのは、モデルが 9 桁を持たないからである"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "BigQuery が 9 桁まで保つことは観察だと、信頼境界の文に書いた"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "9 桁まで持つモデルにする案では、前提は要らない。INTERVAL の関数と演算の意味を作り直すことになる"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "sharedEnvironment": {
+     "is": false,
+     "why": "入力の値についてのものである"
+    },
+    "premiseGrounded": {
+     "is": true,
+     "why": "公式文書が述べるのは 6 桁までである。BigQuery は 9 桁まで保った（観察）"
+    },
+    "premiseWeakest": {
+     "is": true,
+     "why": "値の細かさだけを述べる"
+    },
+    "premiseWhereUsed": {
+     "is": true,
+     "why": "INTERVAL が外から入りうる場合だけ挙げる。文が読まない列でも挙げる"
+    },
+    "premiseShown": {
+     "is": false,
+     "why": "報告に外で確認する事項として挙げるが、証明目標の仮定としては現れない"
+    }
+   },
+   "untouched": [
+    "trust",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": [
+    "formal/Flowtract/Translate/Delivered.lean"
+   ],
+   "records": []
   }
  ]
 }

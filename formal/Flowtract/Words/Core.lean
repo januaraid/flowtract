@@ -243,6 +243,8 @@ reading_phrase closureFailures (E : RunWorld) (c : Closure) (t : String) (st : N
   note "結果を持つ実行では空。条件が除く行の上で、早い評価でだけ起こりうるエラーは、入らない。" := Closure.failures E c t st db
 reading_phrase closureNodeFailures (E : RunWorld) (vs : Views) (c : Closure) (st : Nat → Step) (db : Database) :
     "{E}、ビュー{vs}、選択{st}のもとで、{db}から{c}のノードを書かれたとおり順に実行するときの、初めて結果を持たないノードでの原因の一覧" := Closure.nodeFailures E vs c st db
+reading_phrase closureFaults (E : RunWorld) (c : Closure) (t : String) (st : Nat → Step) (db : Database) :
+    "{E}と選択{st}のもとで、入力{db}に対して{c}の対象{t}を計算する実行が失敗するときの、値を持たない式のエラーの一覧" := Closure.faults E c t st db
 reading_phrase closureWrittenPlan (c : Closure) (n : String) : "{c}のノード{n}の、読むビューを埋め込み、条件を書かれた位置に置いた実行計画" := Closure.writtenPlan c n
 reading_phrase relInputRows (w : World) (db : Database) (ch : Choice) (s : Site) (o : Cells) (q : Rel) :
     "{w}、入力{db}、選択{ch}、位置{s}、外側の行{o}で、書かれたとおりに計算するとき、{q}のいちばん外側の演算が読む行" note "入力が結果を持たなければ、値なし。" := Rel.inputRows w db ch s o q

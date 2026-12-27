@@ -3143,16 +3143,28 @@ def reservedWords : List String :=
     "STRUCT", "TABLESAMPLE", "THEN", "TO", "TREAT", "TRUE", "UNBOUNDED", "UNION", "UNNEST", "USING", "WHEN", "WHERE",
     "WINDOW", "WITH", "WITHIN"]
 
-/-- dbt writes the names of `check_cols` without quotation marks into a query of its own, of which it takes the names of the
-columns. A name that has to be quoted, or a name written twice, makes that query fail, and with it the run.
+/-- dbt writes a name of `check_cols` as it is into a query of its own, of which it takes the names of the columns. BigQuery names
+the column of `` `a` `` `a`, and blanks around a name are no part of it.
 
-意味: `check_cols` に並べた名前を、dbt がそのまま使えること。どれも引用符なしで書ける名前で、予約語でなく、大文字と小文字を区別しないで
-重複が無い。
+意味: `check_cols` に書いた文字列 `s` が指す列の名前。前後の空白と、逆引用符を除く。引用符なしの予約語と、英字・数字・下線のほかの文字を含む
+名前は、「なし」。
 
-例: `order` と `customer-id` は使えない。 -/
-def checkable (cols : List String) : Bool :=
-  cols.all (fun c => plainName c && !reservedWords.contains c.toUpper) &&
-    (cols.map String.toLower).eraseDups.length == cols.length
+例: `` `order` `` は `order`、` status ` は `status`。引用符の無い `order` と、`customer-id` は「なし」。 -/
+def checkedName? (s : String) : Option String :=
+  match (s.toList.dropWhile Char.isWhitespace).reverse.dropWhile Char.isWhitespace with
+  | '`' :: r =>
+    match r.reverse with
+    | '`' :: name => if plainName (String.ofList name) then some (String.ofList name) else none
+    | _ => none
+  | r =>
+    let name := String.ofList r.reverse
+    if plainName name && !reservedWords.contains name.toUpper then some name else none
+
+/-- A name written twice makes the query of dbt fail, and with it the run.
+
+意味: `check_cols` に並べた文字列が指す列の名前の一覧。読めないものか、大文字と小文字を区別しない重複があれば「なし」。 -/
+def checkedNames? (cols : List String) : Option (List String) :=
+  (cols.mapM checkedName?).filter fun names => (names.map String.toLower).eraseDups.length == names.length
 
 /-- 意味: `snapshot` の方法の設定を読んだもの。dbt が誤りとする組み合わせと、`timestamp` と `check` のほかの方法は、読めない。 -/
 def snapshotStrategyOf (e : Json) : Except (String × String) SnapshotStrategy := do
@@ -3169,8 +3181,9 @@ def snapshotStrategyOf (e : Json) : Except (String × String) SnapshotStrategy :
     | .str "all" => .ok (.check none at_)
     | v => match v.strs? with
       | some (c :: cs) =>
-        if checkable (c :: cs) then .ok (.check (some (c :: cs)) at_)
-        else .error ("config.check_cols has a name that must be quoted or a name written twice: dbt writes the names without quotation marks into a query, which then fails", v.render)
+        match checkedNames? (c :: cs) with
+        | some names => .ok (.check (some names) at_)
+        | none => .error ("config.check_cols has a name written twice, a reserved word without backquotes, or a text that is not read as the name of a column (letters, digits and _, with or without backquotes around it)", v.render)
       | _ => .error ("config.check_cols is neither all nor a list with at least one column", v.render)
   | _ => .error ("a snapshot strategy other than timestamp and check", (configValue "strategy" e).render)
 
