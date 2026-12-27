@@ -379,10 +379,11 @@ def amountsPositiveAfter : ReqDef :=
 `columns` は、上の例と同じく、出力の列を述べる定義である。
 
 - **この前提は、テーブルがまだ無い実行では、何も求めない。** 初回の作成は、前提に頼らずに証明する。
-- 書かない前提は、補われない。Flowtract が加えるのは、テーブルが在るなら、SQL が作るのと同じ列と型を持つことだけである。重複が無いこと、NULL が無いことなどは、含まない。
+- 書かない前提は、補われない。Flowtract が加えるのは、テーブルが在るなら、SQL が作るのと同じ列と型を持つことだけである。重複が無いこと、NULL が無いことなどは、含まない。前の内容についての性質は、`AssumptionDef` を直接書かず、`stateSatisfies` で述べる。テーブルがまだ無い場合が正しく扱われ、`stateSatisfies_holds` や `Program.after_every_run` をそのまま使える。
 - **前提と同じことを、実行の後の行についての要件としても書く**（上の例の `amountsPositiveAfter`）。前の内容を作るのも、このパイプラインである。要件が作成、更新、全件更新のすべてで証明されて初めて、次の実行の前にも前提が成り立つと言える。要件にせず前提だけを書くと、その性質を壊す SQL の欠陥が、前提の陰に隠れる。
   例外は、SQL が保てず、外からしか分からないことである。例えば、前からの記録の時刻がこの実行より前であること（3.3 節の `recordsBefore`）や、このパイプラインより前に作られたデータの性質がある。
 - 報告は、実行の前の行についての前提を区別する。確認すべき前提の行に `About the rows of <テーブル> before the run` と書かれ（JSON では `stateBeforeRun`）、命題の `runs covered` は、テーブルが在る実行での証明が、そうした前提を使うかを述べる。その性質が要件にもなっているかは、報告は判定しない。
+- **日付で絞る更新には、前の日付についての前提が要る。** 更新で `WHERE d >= DATE_SUB((SELECT MAX(d) FROM {{ this }}), INTERVAL 3 DAY)` のように読むと、`DATE_SUB` は、結果が西暦 1 年より前になる日付で失敗する。前の内容にそのような日付が無いことは、型からは分からないので、前提が無ければ、正常に終わることを証明できない（目標が偽になる）。「前の内容の日付は、どれも 1900 年より後である」のような前提を、`stateSatisfies` で書く。証明では `Rel.daysBack_safe` を使う。
 
 **何回も実行した後のこと。** 1 回の検証が示すのは、1 回の実行についてである。対象のテーブルの内容だけについての性質で、前提が「前の内容は性質を満たす」、要件が「後の内容も同じ性質を満たす」なら、定理 `Flowtract.Verify.Program.after_every_run` によって、成功した実行を何回重ねた後にも性質が成り立つことを導ける。それには、次のことも要る。
 
@@ -477,7 +478,9 @@ def idsApart : AssumptionDef :=
 
 識別子が違うことは `recordsBefore_apart`（`updated_at` があるときは `Snapshot.recordId_inj`）から、dbt の式が `Snapshot.recordId` を求めることは `Snapshot.idOf_eval` から出る。`strategy='timestamp'` では、終わっていない記録の `dbt_valid_from` が `dbt_updated_at` と同じであることも、前提に述べる。
 
-「1 つの鍵の有効な記録は多くても 1 つ」は、どちらの方法でも `Snapshot.one_open` から出る。証明の順は、差分を求める文の行について、識別子と、新しく入れる行の鍵がそれぞれ重複しないことを示し、`Merge.by_key` で MERGE が失敗しないことを、`Snapshot.one_open` でその後の表を示す、である。snapshot を読むテーブルが対象のときは、そのまま次の文へ進む。どれも `Flowtract.Verify.Toolbox` から使える。
+「1 つの鍵の有効な記録は多くても 1 つ」は、どちらの方法でも `Snapshot.one_open` から出る。証明の順は、差分を求める文の行について、識別子と、新しく入れる行の鍵がそれぞれ重複しないことを示し、`Merge.by_key` で MERGE が失敗しないことを、`Snapshot.one_open` でその後の表を示す、である。snapshot を読むテーブルが対象のときは、そのまま次の文へ進む。
+
+`unique_key` が 1 つの snapshot では、この順を 2 つの補題がまとめて済ませる（`Flowtract.GoogleSql.Core.Merge.SnapshotSteps`）。記録と、問い合わせの行を、それぞれ構造体で書き、行への変換を関数で与える。`Snapshot.staged` は、差分を求める文の行が、新しい記録と、終わらせる記録に分かれることを、`Snapshot.merge_steps` は、MERGE の後のテーブルも記録のリストで、1 つの鍵の有効な記録が多くても 1 つであることを述べる。例は、形式パッケージの `Flowtract/GoogleSql/Core/Cases/SnapshotMerge.lean` にある。`hard_deletes`、`dbt_valid_to_current`、一覧の `unique_key` には使えない。どれも `Flowtract.Verify.Toolbox` から使える。
 
 ### 3.4 行が期限で消えるテーブル
 
