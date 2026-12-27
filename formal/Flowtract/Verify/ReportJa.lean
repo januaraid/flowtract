@@ -574,6 +574,11 @@ def zoneKeptWrittenTemplate : Template where
   en := ["This outside processing runs before a statement whose value can depend on the default time zone: [", "]. Confirm outside that none of it sets @@time_zone. Flowtract wrote the statement."]
   ja := ["次の外部の処理の後に、値が既定のタイムゾーンによりうる文がある：[", "]。このどれも @@time_zone を設定しないことを、外部で確認する。文は Flowtract が書いたものである。"]
 
+/-- 意味: 契約の述べる処理の後で、既定のタイムゾーンによりうるビューを読むことについての前提（`Translate.viewKeptNote`）。入るのは、ビューと、処理の一覧。 -/
+def viewKeptTemplate : Template where
+  en := ["A statement reads the view ", ", whose value can depend on the default time zone, after outside processing, which is among [", "]. Confirm outside that none of it sets @@time_zone."]
+  ja := ["値が既定のタイムゾーンによりうるビュー ", " を、外部の処理の後の文が読む。その処理は、次のどれかである：[", "]。このどれも @@time_zone を設定しないことを、外部で確認する。"]
+
 /-- 意味: 同じ引数に同じ結果を約束する契約が、渡される列の一部を名指ししていないことについての前提（`GoogleSql.Tree.unnamedNote`）。入るのは、相手と、列の一覧。 -/
 def unnamedTemplate : Template where
   en := ["The contract of the project for ", " promises equal results for equal arguments (same), and the SQL also hands over columns that the contract does not name: [",
@@ -738,7 +743,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates ++
   [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
-    historyTemplate, filterTemplate, openInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
+    historyTemplate, filterTemplate, openInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.

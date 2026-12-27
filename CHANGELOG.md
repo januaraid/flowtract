@@ -80,7 +80,7 @@ nothing and prints no steps; the ones here hold all the same.
   `GROUPING SETS`, `TABLESAMPLE`, wildcard tables and the pseudo columns `_PARTITIONTIME`, `_PARTITIONDATE` and `_TABLE_SUFFIX`.
 - **Time zones.** 548 names besides `Asia/Tokyo` have exact values from 1970 on, changes of the clock included, up to a year stated per name
   (at most 2026); other years and names stay open. `SET @@time_zone` in a script holds for the statements after it; in the script of a view
-  it is refused where the query of the view depends on the zone, because a view is computed by the statement that reads it, and so is, after a `SET`, a statement that uses or writes a `DEFAULT` of a column that may depend on the zone. That the default is UTC is
+  it is refused where the query of the view depends on the zone, because a view is computed by the statement that reads it. After a `SET`, refused too are a statement that uses a `DEFAULT` that may depend on the zone, and one that writes a `DEFAULT` with a constant converted by way of a TIMESTAMP, such as `CAST(TIMESTAMP '…' AS STRING)`; `DEFAULT CURRENT_DATETIME()` may be written. That the default is UTC is
   an outside premise only where neither the SQL nor the script says a time zone (`PARTITION BY` of a new table always goes by UTC and needs none), and for a view that is the target a second premise says
   the same of those who read it (`docs/translate-guide.md`, 「時間帯について」).
 - **`ERROR('…')` where a value of another type than INT64 is asked for**, as in `IFNULL(name, ERROR('no name'))` or a branch of `IF` and `CASE`. It has the

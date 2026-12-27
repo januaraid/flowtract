@@ -1477,14 +1477,14 @@ def requirements : List Entry := [
         statements := [``Flowtract.GoogleSql.Core.IntervalFn.finer_fails, ``Flowtract.GoogleSql.Core.TwofoldFact.over_two, ``Flowtract.GoogleSql.Core.avgInterval_two] },
       { title := "既定のタイムゾーンが UTC であることを確かめる前提が挙がらない文では、TIMESTAMP を扱う関数の呼び出しはどれも、タイムゾーンを書いているか、既定によらない理由が述べてある",
         description := {
-          summary := "SQL の外の設定に頼るのは、既定のタイムゾーンを使う文だけであり、そのときは必ず、確かめることとして示す。SQL がタイムゾーンを書いているところには、前提を挙げない。"
+          summary := "SQL の外の設定に頼るのは、既定のタイムゾーンを使う文だけであり、そのときは必ず、確かめることとして示す。そのような文より前に、契約の述べる外部の処理があれば、処理が既定を変えないことも、もう 1 つの前提として示す。SQL がタイムゾーンを書いているところには、前提を挙げない。"
           scene := some {
             who := "日本時間で日次の集計を作るデータ開発者"
             situation := "日付への変換に、どこも 'Asia/Tokyo' と書いてある"
             wants := "関係の無い UTC の設定を、確かめることとして求められない。書き忘れたところがあれば、前提として知る" }
-          technical := "前提が挙がらなければ、どのタイムゾーンを書き入れても答えは変わらず（inZone はそのまま）、既定のタイムゾーンで読まれる定数も無い（literalDepends。STRUCT(…) の中の定数は、型の変換を欄ごとに受けていることがあるので、文の全体を見る structDepends）。関数の名前だけでは決めない。TIMESTAMP_BUCKET は、起点を書いた呼び出しだけがよらない（zoneGrounds）。理由の無い関数は、よりうるものとして数える。CREATE TABLE の PARTITION BY の式は、いつも UTC で分けるので（公式文書「Introduction to partitioned tables」）、UTC を書き入れて読み、前提を挙げない（partitionZone）。スクリプトの文についても同じで、SET @@time_zone より前に @@time_zone の値を読む文には、関数を作る文を除いて、必ず前提が挙がる（read_unnoted）。DEFAULT の無い DECLARE は、NULL を入れるだけで、解析器の答えからは型しか使わないので（steps_blank）、前提を挙げない。DEFAULT NULL は、ほかの式と同じに扱う。作った関数の本体は、呼び出す文のところで、本体を入れた形で見る。UTC で計算した定数が本体にあれば、関数を作る文のところで前提を挙げる。一部の経路だけが通る SET は、ほかの経路のためにその値を読む文である。渡された変換にこの前提が無ければ、クエリだけを送るノードの SQL（step_unnoted）も、スクリプトの文（step_unnoted_scripts）も、既定のタイムゾーンによりうるものを含まない。列の既定の値の中のものは、それを書く文（CREATE TABLE など）のところで前提を挙げる。契約の述べる処理（分からない文字列の EXECUTE IMMEDIATE など）は、既定のタイムゾーンを変えうるので、その後の文がタイムゾーンによりうるときは、処理が変えないことも前提に挙げる。文に書かれた式だけでなく、INSERT などが値を与えずに使う、列の既定の値も数える（read_kept）。"
+          technical := "前提が挙がらなければ、どのタイムゾーンを書き入れても答えは変わらず（inZone はそのまま）、既定のタイムゾーンで読まれる定数も無い（literalDepends。STRUCT(…) の中の定数は、型の変換を欄ごとに受けていることがあるので、文の全体を見る structDepends）。関数の名前だけでは決めない。TIMESTAMP_BUCKET は、起点を書いた呼び出しだけがよらない（zoneGrounds）。理由の無い関数は、よりうるものとして数える。CREATE TABLE の PARTITION BY の式は、いつも UTC で分けるので（公式文書「Introduction to partitioned tables」）、UTC を書き入れて読み、前提を挙げない（partitionZone）。スクリプトの文についても同じで、SET @@time_zone より前に @@time_zone の値を読む文には、関数を作る文を除いて、必ず前提が挙がる（read_unnoted）。DEFAULT の無い DECLARE は、NULL を入れるだけで、解析器の答えからは型しか使わないので（steps_blank）、前提を挙げない。DEFAULT NULL は、ほかの式と同じに扱う。作った関数の本体は、呼び出す文のところで、本体を入れた形で見る。UTC で計算した定数が本体にあれば、関数を作る文のところで前提を挙げる。一部の経路だけが通る SET は、ほかの経路のためにその値を読む文である。渡された変換にこの前提が無ければ、クエリだけを送るノードの SQL（step_unnoted）も、スクリプトの文（step_unnoted_scripts）も、既定のタイムゾーンによりうるものを含まない。列の既定の値の中のものは、それを書く文（CREATE TABLE など）のところで前提を挙げる。契約の述べる処理（分からない文字列の EXECUTE IMMEDIATE など）は、既定のタイムゾーンを変えうるので、その後の文がタイムゾーンによりうるときは、処理が変えないことも前提に挙げる。文に書かれた式だけでなく、INSERT などが値を与えずに使う、列の既定の値も数える（read_kept）。処理の後の文が、よりうるビューを読むときにも、前提を挙げる（viewPremises）。処理の後でスクリプト自身が SET を実行すれば、その後の文には要らない。"
           trust := "TIMESTAMP を扱う関数のうち、既定のタイムゾーンによらないものと、その理由（GoogleSql.Tree.zoneGrounds）が正しいこと。"
-          limits := "逆は求めない。結果が実際には変わらないときにも、前提が挙がることがある。" },
+          limits := "逆は求めない。結果が実際には変わらないときにも、前提が挙がることがある。ビューを読むときに前提が挙がることは、定義（viewPremises）であり、命題では述べない。" },
         statements := [``Flowtract.GoogleSql.Tree.unnoted, ``Flowtract.GoogleSql.Tree.inZone_unnoted, ``Flowtract.GoogleSql.Tree.read_unnoted, ``Flowtract.GoogleSql.Tree.steps_blank, ``Flowtract.GoogleSql.Tree.read_kept, ``Flowtract.Translate.step_unnoted, ``Flowtract.Translate.step_unnoted_scripts] },
       { title := "`SET @@time_zone` の後の文は、スクリプトが決めたタイムゾーンで読み、UTC で計算したものを残さない",
         description := {
@@ -1493,14 +1493,14 @@ def requirements : List Entry := [
             who := "先頭に SET @@time_zone = 'Asia/Tokyo' を置いたスクリプトを持つデータ開発者"
             situation := "その後の文が、DATE(created_at) と書いている"
             wants := "UTC の日付についての証明が、日本の日付の集計に使われることを防ぐ" }
-          technical := "書き入れたタイムゾーンは、関数の最後の引数になり、ほかの引数は変わらない。起点を省いた TIMESTAMP_BUCKET には、そのタイムゾーンでの 1950-01-01 の始まりを加える（callIn_last）。読めた文には、既定のタイムゾーンによりうる定数も、組み込みの関数も、型の変換も残っていない（read_settled）。渡された変換の、どのスクリプトのどの文についても同じである（step_settled）。型の変換で TIMESTAMP を通った定数（CAST(TIMESTAMP '…' AS STRING) など）は、解析器が UTC で計算してしまうので、列の既定の値に書いてあっても断る。"
+          technical := "書き入れたタイムゾーンは、関数の最後の引数になり、ほかの引数は変わらない。起点を省いた TIMESTAMP_BUCKET には、そのタイムゾーンでの 1950-01-01 の始まりを加える（callIn_last）。読めた文には、既定のタイムゾーンによりうる定数も、組み込みの関数も、型の変換も残っていない（read_settled）。渡された変換の、どのスクリプトのどの文についても同じである（step_settled）。型の変換で TIMESTAMP を通った定数（CAST(TIMESTAMP '…' AS STRING) など）は、解析器が UTC で計算してしまうので、列の既定の値に書いてあっても断る。SET の後に見えるテーブルの既定の値には、よりうる式が残らない（read_unzoned）。よりうるものは分からない値として扱い、使う文を断る。"
           limits := [.list [
             "関数を作る文は、呼び出すときのタイムゾーンで読むので、この定理の対象に含まれない。",
             "DEFAULT の無い DECLARE は、値が NULL なので、除いて述べる。",
             "列の既定の値の中の関数と型の変換は、除いて述べる。文が実行されるときではなく、行を書くときに計算されるからである。定数は、解析のときに計算されるので、既定の値の中のものも述べる。設定（OPTIONS）の値は、どれも除く。",
             "CREATE TABLE の PARTITION BY の式には、スクリプトが決めたタイムゾーンではなく、UTC を書き入れる（partitionZone）。"]]
           trust := "書き入れた呼び出しが、既定のタイムゾーンをそれにしたときの、元の呼び出しと同じ意味を持つこと。PARTITION BY の式が、SET @@time_zone の後でも UTC に従うこと（観測した 2 つの形のほかは、確かめていない）。" },
-        statements := [``Flowtract.GoogleSql.Tree.read_settled, ``Flowtract.Translate.step_settled, ``Flowtract.GoogleSql.Tree.callIn_last] },
+        statements := [``Flowtract.GoogleSql.Tree.read_settled, ``Flowtract.Translate.step_settled, ``Flowtract.GoogleSql.Tree.read_unzoned, ``Flowtract.GoogleSql.Tree.callIn_last] },
       { title := "既定のタイムゾーンによりうるビューは、`SET @@time_zone` の後の文からは読まれず、ビュー自身のスクリプトがタイムゾーンを決めることも無い",
         description := {
           summary := "ビューの問い合わせは、読む側の文の一部として動く。読む側のスクリプトが決めたタイムゾーンがビューの中に及ぶかを、公式の文書は述べていないので、及んでも及ばなくても値の変わらないビューだけを受け付ける。ビューを作るスクリプトの `SET` は、読む側の文には及ばないので、値がそれによりうるビューは断る。"

@@ -1563,6 +1563,7 @@ Japanese, the build stops here. -/
 #guard [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa (Adapter.placeName none 2 (Adapter.runWords p)) |>.startsWith "Flowtract がクエリのために"
 #guard ([some .before, some .after, some .header, some .declaration, some .operation, some .library] : List (Option Adapter.Role)).all fun r =>
   [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa ("line 3, column 1 of " ++ Adapter.placeName r 2 (Adapter.runWords p)) |>.startsWith "行 3、文字 1、"
+#guard (ReportJa.ja (Translate.viewKeptNote "p.d.v" ["p.d.f"])).any fun s => (s.splitOn "p.d.v").length == 2
 #guard (ReportJa.ja (Translate.textCallsNote ["p.d.f", "p.d.g"])).any fun s => (s.splitOn "[p.d.f, p.d.g]").length == 2
 #guard [true, false].all fun even => (ReportJa.ja (GoogleSql.Tree.modeNote "p.d.t" even)).any fun s => (s.splitOn "p.d.t").length == 2
 #guard (ReportJa.ja (Translate.keptNote "p.d.t")).any fun s => (s.splitOn "p.d.t").length == 2
