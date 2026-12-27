@@ -1,0 +1,235 @@
+import Flowtract.Words.Parts.Syntax
+import Flowtract.Words.Parts.ScriptRead
+import Flowtract.Words.EngineArtifact
+import Flowtract.Words.Conversion
+import Flowtract.GoogleSql.Tree.Script.Rounding
+import Flowtract.GoogleSql.Tree.Script.Asked
+
+/-!
+# Words for what is decided from the artifact instead of being asked for (`Tree.roundingNotes_iff`, `Translate.step_layout`, `Translate.step_collation`)
+
+Each entry was written after reading its definition.
+-/
+
+open Flowtract Flowtract.GoogleSql
+namespace Flowtract.Words
+
+reading_noun knLayoutColumn : "句が挙げる列" note "テーブルを作る文の、分割かクラスタ化の句が挙げる列の名前と、その句が受け付ける型。" := Adapter.LayoutColumn
+reading_phrase knLayoutName (c : Adapter.LayoutColumn) : "{c}の名前" := c.name
+reading_phrase knLayoutTypes (c : Adapter.LayoutColumn) : "{c}に句が受け付ける型の名前の一覧" := c.types
+reading_phrase knLayoutSplits (c : Adapter.LayoutColumn) : "{c}で、日付か時刻で分割するかどうか" note "整数の範囲で分割するなら偽。クラスタ化の句の列なら値なし。" := c.splits
+reading_phrase knLayoutMk (n : String) (ts : List String) (b : Option Bool) : "名前：{n}、受け付ける型：{ts}、日付か時刻での分割：{b}からなる、句が挙げる列" := Adapter.LayoutColumn.mk n ts b
+reading_phrase knClauses (n : Adapter.RawNode) : "{n}のテーブルを作る文の、列の一覧の後に書かれる、分割とクラスタ化の句" := n.clauses
+reading_phrase knOptions (n : Adapter.RawNode) : "{n}のテーブルかビューを作る文の OPTIONS に書く設定の、名前と値の一覧" := n.options
+reading_phrase knUncompared (m : Proto.Msg) : "答え{m}から、契約と比べるために書き足した設定を除いたもの"
+  note "クエリの列を契約の列と比べるための設定 dbt_query を持つ文では、OPTIONS のうち既定の丸め方のほかを除く。ほかの答えは、そのまま。" := GoogleSql.Tree.uncompared m
+reading_phrase knDbtClauses (e : Adapter.Json) : "dbt のモデル{e}のテーブルを作る文の、分割とクラスタ化の句" := Adapter.Dbt.clausesOf e
+reading_phrase knDataformClauses (t : Adapter.Json) : "Dataform のテーブル{t}を作る文の、分割とクラスタ化の句" := Adapter.Dataform.clausesOf t
+reading_phrase knStoredAs (p : Option String) (c : List String) : "分割の句{p}、クラスタ化の句に書く文字列{c}を、テーブルを作る文に書く形につないだ文字列" := Adapter.storedAs p c
+reading_phrase knParens (n : Adapter.RawNode) : "{n}のテーブルを作る文が、クエリを括弧で囲むかどうか" := n.wrapped
+reading_phrase knWholeText (n : Adapter.RawNode) (q : String) : "クエリ{q}から{n}のテーブルかビューを作る文"
+  note "契約の列と主キー、分割とクラスタ化の句、OPTIONS を、設定から書く。ビューも、テーブルを作る文として書く。" := n.wholeText q
+reading_phrase knBareStatement (s : String) : "文{s}から、終わりの空白、注釈、セミコロンを除いたもの" := Adapter.bareStatement s
+reading_phrase knCreations (n : Adapter.RawNode) : "{n}の作成と全件更新のために、ツールが設定から書く、テーブルを作る文の、解析する形と送る形の組の一覧" := n.creations
+reading_phrase knSent (x : Translate.Mentioned) : "{x}について解析を求める文" := x.sent
+reading_phrase knCreatedQuery (m : Proto.Msg) : "答え{m}がテーブルを作る文のものなら、その中の問い合わせ"
+  note "ほかの答えと、問い合わせのほかの部分がテーブルを読む答えでは、答えのまま。" := GoogleSql.Tree.createdQuery m
+reading_phrase knUndecorated (m : Proto.Msg) : "答え{m}がテーブルを作る文のものなら、既定の丸め方のほかの OPTIONS を除いたもの" := GoogleSql.Tree.undecorated m
+reading_phrase knOwn (t : Translate.Desk) : "{t}で、ツールが設定から書く、テーブルを作る文の、解析する形と送る形の組の一覧" := t.own
+reading_phrase knView (t : Translate.Desk) (it : GoogleSql.Tree.Script.Item) (m : Proto.Msg) : "文{it}の答え{m}のうち、文の意味として読むもの（環境は{t}）"
+  note "ツールが設定から書いた文では、OPTIONS を除いたもの。" := t.view it m
+reading_phrase knReads (t : Translate.Desk) (s : GoogleSql.Tree.Scope) (it : GoogleSql.Tree.Script.Item) (m : Proto.Msg) :
+    "文{it}を、答え{m}から読んだ結果（環境は{t}、前に見えるものは{s}）" := t.reads s it m
+reading_phrase knCarries (c : Adapter.LayoutColumn) (d : String × Core.SqlType) : "出力の列{d}が、句が挙げる列{c}と同じ名前で、句の受け付ける型を持つかどうか"
+  note "名前は、大文字と小文字を区別しない。" := Translate.carries c d
+reading_noun knClusterTypes : "クラスタ化の句が受け付ける型の名前の一覧" := Adapter.clusterTypes
+reading_phrase knClusterColumns (ts : List String) : "クラスタ化の句に書かれる文字列{ts}が挙げる列の一覧" := Adapter.clusterColumns ts
+reading_phrase knPartitionTypes (s : String) : "分割の式{s}が、列に受け付ける型の名前の一覧" := Adapter.Dataform.partitionTypes s
+reading_phrase knDbtLayout (e : Adapter.Json) : "dbt のモデル{e}のテーブルを作る文の、分割とクラスタ化の句が挙げる列の一覧" := Adapter.Dbt.layoutOf e
+reading_phrase knHasText (t : Core.SqlType) : "型{t}が、STRING か、STRING を要素か項目に持つ型かどうか" := t.hasText
+reading_phrase knAnyText (fs : List (String × Core.SqlType)) : "項目{fs}のどれかの型が、STRING を持つかどうか" := Translate.anyText fs
+reading_phrase knTextColumn (s : Tree.Stmt) : "文{s}の出力に、文字列を持つ列があるかどうか" := Translate.hasTextColumn s
+reading_phrase knStoresText (s : Tree.Stage) : "処理{s}のどれかの文の結果に、文字列を持つ列があるかどうか" note "途中のテーブル、後で消すテーブル、テンポラリテーブル、変数を作る文も数える。" := s.storesText
+reading_phrase knPlansOf (s : Core.Stage) : "処理{s}の問い合わせの計画の並び" := Translate.Delivered.plansOf s
+reading_noun knCollationPremise : "テーブルを作るデータセットに既定の照合順序が無いという前提の文" := Translate.defaultCollationPremise
+reading_phrase knToEven (t : Tree.Ty) (e : Tree.Expr) (s : Int) : "{e}の値を、型{t}のまま、小数点以下 {s} 桁に、ちょうど中間なら偶数の側へ丸める式" := Tree.roundedToEven t e s
+reading_phrase knRoundingWritten (m : Proto.Msg) : "設定の値{m}に定数で書かれた丸め方が、ROUND_HALF_EVEN かどうか" note "公式文書が挙げる 2 つのどちらでもなければ値なし。" := Tree.roundingWritten m
+reading_phrase knRoundingOf (n : String) (os : List Tree.RawOption) : "設定の並び{os}で、名前が{n}のものに書かれた丸め方が、ROUND_HALF_EVEN かどうか" note "書かれていなければ値なし。" := Tree.roundingOf n os
+reading_phrase knColumnReasons (c : Tree.RawColumn) : "新しい列{c}の設定を断る理由の一覧" := Tree.columnReasons c
+
+reading_noun knSettledFns : "引数の値が実行の前に決まっていれば値も決まっている関数の、名前の一覧" := Tree.beforehandFns
+reading_phrase knSettled (e : Tree.Expr) : "{e}の値が、実行の前に決まっているかどうか" note "定数、スクリプトの変数と、それらからの簡単な計算。" := e.beforehand
+reading_phrase knAllSettled (es : List Tree.Expr) : "{es}のどれもの値が、実行の前に決まっているかどうか" := Tree.Expr.allBeforehand es
+reading_phrase knFixed (e : Tree.Expr) : "{e}が、NULL でない定数かどうか" := e.fixed
+reading_phrase knVaries (is : List Tree.ColId) (e : Tree.Expr) : "{e}が、番号{is}の列をそのまま渡すか、定数にならないと確かめた形で計算したものかどうか" note "その形は、COALESCE、足し算、掛け算、型の変換で、NULL でない定数と合わせたもの。" := e.varies is
+reading_phrase knAnyVaries (is : List Tree.ColId) (es : List Tree.Expr) : "{es}の少なくとも 1 つが、番号{is}の列をそのまま渡すか、定数にならないと確かめた形で計算したもので、残りが NULL でない定数かどうか" := Tree.Expr.anyVaries is es
+reading_phrase knAggVaries (is : List Tree.ColId) (a : Tree.Agg) : "{a}が、番号{is}の列をそのまま渡すか、定数にならないと確かめた形で計算したものの、最大値かどうか" := a.varies is
+reading_phrase knTableColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) (s : Tree.Scan) : "走査{s}のどの行もテーブルの行から作られるときの、テーブルの列をそのまま渡すか、定数にならないと確かめた形で計算した列の番号（WITH の名前についての同じこと：{ws}、ビューについての同じこと：{vs}）" := Tree.Scan.tableColumns vs ws s
+reading_phrase knSideColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) (n : Nat) (is : List (Tree.Scan × List Tree.Col)) : "UNION ALL の{n}個の列のそれぞれが、{is}のどの側でもテーブルの列をそのまま渡すか、定数にならないと確かめた形で計算したものかどうか（WITH の名前についての同じこと：{ws}、ビューについての同じこと：{vs}）" := Tree.Scan.sideColumns vs ws n is
+reading_phrase knJoined (e : Tree.Expr) : "条件{e}の AND でつないだ条件のうち、列と列が等しいというものの、2 つの列の番号の組" := e.joined
+reading_phrase knTableOutput (vs : List (String × Option (List String))) (s : Tree.Stmt) : "問い合わせ文{s}の出力する列のうち、テーブルの列をそのまま渡すか、定数にならないと確かめた形で計算したものの名前（ビューについての同じこと：{vs}）" := s.tableOutput vs
+reading_phrase knViewColumns (ds : List Translate.Done) : "ノード{ds}のうちのビューの名前と、その列のうち、テーブルの列をそのまま渡すか、定数にならないと確かめた形で計算したものの名前の一覧" := Translate.viewColumns ds
+reading_phrase knEntryColumns (vs : List (String × Option (List String))) (ws : List (String × Option (List Bool))) (es : List (String × Tree.Scan)) : "{ws}に、WITH の問い合わせ{es}の名前と、その列がテーブルの列をそのまま渡すか、定数にならないと確かめた形で計算したものかを加えたもの（ビューについての同じこと：{vs}）" := Tree.Scan.entryColumns vs ws es
+reading_phrase knPrunes (e : Tree.Expr) : "条件{e}が、実行の前に決まっている値と比べて絞る列の番号の一覧"
+  note "AND でつないだ条件のうち、1 つの列だけを参照するもの。OR でつないだ条件は、どの列も絞らない。" := e.prunes
+reading_phrase knGuarded (t : String) (c : Option String) (ids : List Tree.ColId) (s : Tree.Scan) :
+    "走査{s}の中で、テーブル{t}を読むところが、どれも列{c}を絞っているかどうか（外側の条件が絞っている列の番号：{ids}）" := Tree.Scan.pruned t c ids s
+reading_phrase knStageGuarded (t : String) (c : Option String) (s : Tree.Stage) :
+    "処理{s}のどの文でも、テーブル{t}を読むところが、どれも列{c}を絞っているかどうか" := Tree.Stage.pruned t c s
+reading_phrase knIsCopy (s : Tree.Scan) : "走査{s}が、COPY か CLONE の文の、元の読み取りかどうか" := s.isCopy
+reading_noun knCopyAlias : "COPY と CLONE の元の読み取りに付ける別名" := Tree.copyAlias
+reading_phrase knOnlyCopies (t : String) (s : Tree.Stage) : "処理{s}がテーブル{t}を読むところが、どれも COPY か CLONE の元の読み取りかどうか" := Tree.Stage.onlyCopies t s
+reading_phrase knAllScans (p : Tree.Scan → Bool) (s : Tree.Stage) : "処理{s}のどの文の走査も、条件{p}に合うかどうか" := s.allScans p
+reading_noun knOpenRead : "絞り込みの無い読み取り" note "テーブルを読むところのうち、上のどの条件も分割の列に関わらないもの。" := Tree.OpenRead
+reading_phrase knOpenNested (r : Tree.OpenRead) : "{r}が、式の中の副問い合わせの読み取りかどうか" := r.nested
+reading_phrase knOpenWhole (r : Tree.OpenRead) : "{r}の行を、上の段が、列を使わなくても使うかどうか" := r.whole
+reading_phrase knOpenShown (r : Tree.OpenRead) : "{r}を使う列の番号" := r.shown
+reading_phrase knOpenCarried (r : Tree.OpenRead) : "{r}の分割の列から計算した列の番号" := r.carried
+reading_phrase knOpenMk (n w : Bool) (s c : List Tree.ColId) : "副問い合わせの中かどうか：{n}、行を使うかどうか：{w}、使う列：{s}、分割の列から計算した列：{c}からなる、絞り込みの無い読み取り" := Tree.OpenRead.mk n w s c
+reading_phrase knIsTruthLit (e : Tree.Expr) : "式{e}が、TRUE か FALSE か NULL の定数かどうか" := e.isTruthLit
+reading_phrase knIsZeroCount (e : Option Tree.Expr) : "行数の指定{e}が、0 かどうか" := Tree.isZeroCount e
+reading_phrase knIdle (cs : List Tree.ColId) (e : Tree.Expr) : "条件{e}が、列{cs}のどれにも関わらず、定数だけでも決まらないかどうか" := e.idle cs
+reading_phrase knOpenThrough (h : Tree.Head) (fs : List (Tree.ColId × List Tree.ColId)) (r : Tree.OpenRead) : "読み取り{r}の、列{fs}を計算して列{h}を渡す段の後の形（どの列も使わなければ値なし）" := r.through h fs
+reading_phrase knOpenUnder (h : Tree.Head) (a : Tree.Expr) (r : Tree.OpenRead) : "読み取り{r}の、条件{a}を通して列{h}を渡す段の後の形（条件が分割の列に関わりうれば値なし）" := r.under h a
+reading_phrase knOpenRenamed (a b : List Tree.Col) (r : Tree.OpenRead) : "読み取り{r}の、列{a}を、同じ位置の{b}に置き換えた形（どの列も使わなければ値なし）" := r.renamed a b
+reading_phrase knNestedIn (is : List Tree.ColId) (rs : List Tree.OpenRead) : "副問い合わせの読み取り{rs}を、列{is}が使う読み取りにしたもの" := Tree.nestedIn is rs
+reading_phrase knWinSources (g : Tree.WinGroup) : "窓関数の組{g}が計算する列と、そのもとになる列の一覧" := g.sources
+reading_phrase knAggReads (a : Tree.Agg) : "集約{a}が使う列の番号" := a.reads
+reading_phrase knExprOpen (t : String) (k : Option String) (ws : List (String × List Tree.Col × List Tree.OpenRead)) (e : Tree.Expr) :
+    "式{e}の中の副問い合わせがテーブル{t}を読むところのうち、列{k}についての絞り込みの無いもの（WITH の名前：{ws}）" := Tree.Expr.openReads t k ws e
+reading_phrase knScanOpen (t : String) (k : Option String) (ws : List (String × List Tree.Col × List Tree.OpenRead)) (s : Tree.Scan) :
+    "走査{s}がテーブル{t}を読むところのうち、列{k}についての絞り込みの無いもの（WITH の名前：{ws}）" := Tree.Scan.openReads t k ws s
+reading_phrase knStageOpen (t : String) (k : Option String) (o : Bool) (s : Tree.Stage) :
+    "処理{s}のどの実行でも送られる文が、テーブル{t}を、列{k}についての条件なしで読むと分かるかどうか（ノード自身のテーブルかどうか：{o}）" := Tree.Stage.readsOpen t k o s
+reading_phrase knUnfiltering (cs : List Tree.ColId) (e : Tree.Expr) : "条件{e}が、分割の列{cs}についての絞り込みを持たないと分かるかどうか" := e.unfiltering cs
+reading_phrase knCommandUnfiltered (n : String) (k : Option String) (c : Tree.Command) :
+    "文{c}が、列{k}での絞り込みを要求するテーブル{n}を、絞り込みの無い MERGE で変えると分かるかどうか" := c.unfiltered n k
+reading_phrase knOpenFault (ds : List Translate.Done) : "ノード{ds}のうち、絞り込みを要求するテーブルを、分割の列についての条件なしで読むものと、断る理由（無ければ値なし）" := Translate.openFault? ds
+reading_phrase knCompared (n : Adapter.RawNode) : "{n}を作る前に、ツールがクエリの列と比べる契約の列" := n.compared
+reading_phrase knFilterReader (a t : String) : "ノード{a}が、絞り込みを要求するテーブル{t}を読むことについての警告" := Adapter.filterReader a t
+reading_phrase knFilterOn (n : Adapter.RawNode) : "{n}のテーブルが読む問い合わせに絞り込みを要求するときの、分割の列" note "要求しなければ値なし。" := n.filterOn
+reading_noun knFilterOutside : "検証しない問い合わせにも絞り込みが要るという前提の文" := Adapter.filterOutside
+reading_phrase knUnfiltered (d : Translate.Done) (ds : List Translate.Done) : "ノード{ds}のうち、{d}のテーブルが要求する絞り込みをしていると分からないものの名前" := Translate.unfiltered d ds
+reading_phrase knAddUnfiltered (d : Translate.Done) (out : List String) (x : Translate.Done) : "{d}のテーブルが要求する絞り込みをしていないノードの一覧{out}に、ノード{x}を調べて加えた結果" := Translate.addUnfiltered d out x
+reading_phrase knCopies (d : Translate.Done) (t : String) : "{d}が、スクリプトの外のテーブル{t}を LIKE、COPY、CLONE の元にするかどうか" := d.copies t
+reading_phrase knFilters (x d : Translate.Done) (t : String) : "ノード{x}が、テーブル{t}を、{d}の分割の列で絞ってだけ読むか、写す元としてだけ読むかどうか" := x.filters d t
+reading_phrase knSplitColumns (t : Schema.Table) : "宣言{t}のテーブルを分割しているかもしれない列の名前の一覧" := Translate.splitColumns t
+reading_phrase knVisitsTo (ds : List Translate.Done) (x : Translate.Done) (t : String) : "ノード{x}の文のうち、テーブル{t}かその過去の版を読むか変えるものと、文に書かれた名前の一覧（ノード{ds}のうちほかのものか、同じスクリプトが作った後の読み取りを除く）" := x.visitsTo ds t
+reading_phrase knHanded (ds : List Translate.Done) (x : Translate.Done) (t : String) : "ノード{ds}のうち、{x}のほかのもののスクリプトが、テーブル{t}を作って残すかどうか" := Translate.handed ds x t
+reading_phrase knNamesOf (x : Translate.Done) (n : String) : "ノード{x}の文が、{n}という名前のテーブルかビューを名前で挙げるかどうか" := x.names n
+reading_phrase knVisits (x : Translate.Done) : "ノード{x}の文が読むか変えるテーブルの、文に書かれた名前と、その文の一覧" := x.visits
+reading_phrase knScopeVisits (s : Tree.Scope) : "{s}のうち、ここまでの文が読むか変える、スクリプトがそれまでに作ったものでないテーブルの名前と、その文の一覧" := s.visits
+reading_phrase knSureOf (vs : List (String × Option (List String))) (ds : List Translate.Done) (x : Translate.Done) (t : Schema.Table) : "ノード{x}が、宣言{t}のテーブルを読むか変えるどの文でも、分割の列でありうる同じ 1 つの列を絞っているかどうか（すべてのノード：{ds}、ビューの列のうちテーブルから来るもの：{vs}）" note "条件の要らない文は、数えない。" := x.sureOf vs ds t
+reading_phrase knIsView (x : Translate.Done) : "ノード{x}が論理ビューかどうか" := x.isView
+reading_phrase knAddOpen (vs : List (String × Option (List String))) (ds : List Translate.Done) (t : Schema.Table) (out : List String) (x : Translate.Done) : "絞っていると分からない形で、宣言{t}のテーブルを読むか変えるノードの一覧{out}に、ノード{x}を調べて加えた結果（すべてのノード：{ds}、ビューの列のうちテーブルから来るもの：{vs}）" := Translate.addOpen vs ds t out x
+reading_phrase knOpenReaders (vs : List (String × Option (List String))) (ds : List Translate.Done) (t : Schema.Table) : "ノード{ds}のうち、宣言{t}のテーブルを、（ビューを通すものも含めて）絞っていると分からない形で読むものの名前（ビューの列のうちテーブルから来るもの：{vs}）" := Translate.openReaders vs ds t
+reading_phrase knOuterTables (fs : List String) (ds : List Translate.Done) : "ノード{ds}の読む宣言されたテーブルのうち、ノードのテーブルでも、ファイルから作るテーブル{fs}でもないものの一覧" := Translate.outerTables fs ds
+reading_noun knOpenInputStart : "絞り込みを要求しないことについての前提の文のうち、テーブルの一覧より前の部分" := Tree.openInputStart
+reading_noun knOpenInputEnding : "絞り込みを要求しないことについての前提の文のうち、テーブルの一覧より後の部分" := Tree.openInputEnding
+reading_phrase knOpenInputNote (ts : List String) : "絞っていると分からない形で読むか変えるテーブル{ts}が、絞り込みを要求しないことについての前提の文" := Tree.openInputNote ts
+reading_phrase knThereTakenNote (s : String) (w : Bool) : "文が書きもする、LIKE、COPY、CLONE の元{s}に、期限が無いという前提の文（絞り込みの要求も引き継ぐか：{w}）" := Tree.thereTakenNote s w
+reading_phrase knCommandMentions (c : Tree.Command) : "文{c}が読むか、その行を変えるテーブルの、文に書かれた名前の一覧" := c.mentions
+reading_phrase knCommandSure (vs : List (String × Option (List String))) (n : String) (k : Option String) (c : Tree.Command) : "文{c}が、名前{n}のテーブルを読むか変えるどのところでも、列{k}についての絞り込みの要求を満たすと分かるかどうか（ビューの列のうちテーブルから来るもの：{vs}）" note "列の値が無ければ、条件が要らないと分かるかどうか。" := c.sure vs n k
+reading_phrase knVisitsOf (s : Tree.Scope) (c : Tree.Command) : "文{c}が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの名前と、その文の一覧（文の前に見えるもの：{s}）" := s.visitsOf c
+reading_phrase knDmlMentions (d : Tree.Dml) : "行を変える文{d}が、式とソースの行の中で名前で挙げるテーブルの一覧" := d.mentions
+reading_phrase knDmlPruned (n : String) (k : Option String) (d : Tree.Dml) : "行を変える文{d}の中の式とソースの行が、名前{n}のテーブルを、列{k}を絞ってだけ読むかどうか" := d.pruned n k
+reading_phrase knDmlFilters (vs : List (String × Option (List String))) (t : Tree.Target) (k : Option String) (d : Tree.Dml) : "行を変える文{d}が、変えるテーブル{t}の列{k}を、絞り込みの要求を満たすと分かる形で絞っているかどうか（ビューの列のうちテーブルから来るもの：{vs}）" := d.filters vs t k
+reading_phrase knOpenInputs (os : List (String × List String)) (ds : List Translate.Done) (x : Translate.Done) : "ノード{x}の前提が挙げる、絞っていると分からない形で読む入力テーブルの名前の一覧（すべてのノード：{ds}、テーブルと、それを開いて読むノードの組：{os}）" := Translate.openInputs os ds x
+reading_phrase knOpenTables (fs : List String) (ds : List Translate.Done) : "ノード{ds}の作らない、ファイル{fs}のものでもないテーブルの名前と、それを、絞っていると分からない形で読むか変えるノードの名前の組の一覧" := Translate.openTables fs ds
+reading_phrase knOpenPremises (fs : List String) (ds : List Translate.Done) : "絞っていると分からない形で読む入力テーブルについての、ノード{ds}の名前と前提の文の一覧（ファイルから作るテーブル：{fs}）" := Translate.openPremises fs ds
+reading_phrase knColumnText (d : Translate.Done) : "{d}のテーブルの分割の列を名指す句（分からなければ空）" := Translate.columnText d
+reading_phrase knDemandsFilter (ds : List Translate.Done) (k : Nat) (s : String) : "ノード{ds}の作るテーブル{s}が、パーティションの条件を要求するかどうか（引き継ぎは{k}回まで）" := Translate.demandsFilter ds k s
+reading_phrase knTakers (d : Translate.Done) (s : String) : "{d}のスクリプトの後に残るテーブルのうち、テーブル{s}の分割と、パーティションの条件の要求を引き継いだものの名前" := d.takers s
+reading_phrase knLostFilter (ds : List Translate.Done) (d : Translate.Done) (s : Tree.Taken) : "ノード{ds}の作る元のテーブル{s}がパーティションの条件を要求し、それを引き継ぐ{d}のテーブルが残っていないときの、断る理由（無ければ値なし）" := Translate.lostFilter? ds d s
+reading_phrase knFilterSettled (ds : List Translate.Done) (w : Adapter.Warning) : "読み取りの警告{w}を、変換したノード{ds}の文から分かることに合わせたもの" := Translate.filterSettled ds w
+
+reading_phrase knAssumed (d : Translate.Done) : "{d}のスクリプトが読んだ、LIKE、COPY、CLONE の元のうち、スクリプトから見えないものの一覧" note "それぞれに、文が既定の丸め方を自分で書くかと、パーティションの条件の要求も引き継ぐなら新しいテーブルの名前と、元の分割とクラスタ化に求めることが付く。" := d.assumed
+reading_phrase knReplaced (d : Translate.Done) : "{d}のスクリプトが、始まるときに在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化の一覧" := d.replaced
+reading_phrase knOpens (d : Translate.Done) : "{d}を作る実行で、ツールが自分のテーブルを作る文より前に、何も送らないかどうか" := d.opens
+reading_phrase knStaticFiles (s : Translate.Static) : "{s}のツールがファイルから行を入れるテーブルの名前の一覧" := s.files
+reading_phrase knDrops (s : Translate.Static) : "{s}のツールが、分割かクラスタ化の違う自分のテーブルを、作り直す前に消すかどうか" note "dbt は消し、Dataform は消さない。" := s.drops
+reading_phrase knExpects (b : Bool) (d : Translate.Done) : "{d}のスクリプトが、始まるときに在るテーブルについて求める、分割とクラスタ化の一覧（分割の違う自分のテーブルを、ツールが先に消すか：{b}）" note "前の内容を持ち越すノードでは、自分のテーブルのものも入る。ツールが先に消し、その前に何も送らないなら、自分のテーブルを置き換える文のものは入らない。" := d.expects b
+reading_phrase knSplitFault (b : Bool) (ds : List Translate.Done) : "ノード{ds}のどれかが、どれかのノードが次の実行の始まりに求めるものと違うか、実行ごとに違いうる、分割かクラスタ化のテーブルを残すときの、断る理由（分割の違う自分のテーブルを、ツールが先に消すか：{b}）" note "無ければ値なし。" := Translate.splitFault? b ds
+reading_phrase knKinds (d : Translate.Done) : "{d}のスクリプトの GRANT と ALTER の、対象の名前と、文に書かれた種類の並び" := d.kinds
+reading_phrase knKindOf (ns : List Adapter.RawNode) (ds : List Translate.Done) (s : String) : "プロジェクトのノード{ns}と、変換したノード{ds}から分かる、{s}の種類（テーブル、ビュー、マテリアライズドビュー）" note "分からなければ値なし。" := Translate.kindOf? ns ds s
+reading_phrase knKindFault (ns : List Adapter.RawNode) (ds : List Translate.Done) : "ノード{ds}のどれかが、対象を、プロジェクトのノード{ns}から分かる種類と違う種類で呼ぶ GRANT か ALTER を持つときの、断る理由" note "無ければ値なし。" := Translate.kindFault? ns ds
+reading_phrase knRounds (n : Adapter.RawNode) : "{n}のテーブルに、設定が既定の丸め方を付けるかどうか" := n.rounds
+reading_phrase knLeaves (d : Translate.Done) : "{d}のスクリプトの後に見えるテーブルと、その制限と既定の値の一覧" := d.leaves
+reading_phrase knMakes (d : Translate.Done) (s : String) : "{d}が、テーブル{s}を作るかどうか" := d.makes s
+reading_phrase knHandsOn (d : Translate.Done) (s : String) (w : Bool) : "{d}の作るテーブル{s}から、LIKE、COPY、CLONE で作るテーブルが引き継ぐもの（文が既定の丸め方を自分で書くか：{w}）" note "無いか、そのノードが作らないテーブルなら、値なし。分割とクラスタ化は含まない。" := d.handsOn s w
+reading_phrase knPassedOn (n : Tree.Need) (w : List Tree.Kept × List Tree.Kept) : "分割とクラスタ化{w}のほかを別のテーブルから引き継いだテーブルに求めること{n}が、その元にも及ぶなら、その求めること" note "及ばなければ値なし。" := Translate.passedOn n w
+reading_phrase knBreaks (l : Tree.SplitForm) (n : Tree.Need) : "分割とクラスタ化{l}のうち分かっている部分が、求めること{n}に反するかどうか" := Translate.breaks l n
+reading_phrase knLayoutBreaks (l : List Adapter.LayoutColumn) (n : Tree.Need) : "設定が宣言する分割とクラスタ化の列{l}が、求めること{n}に反するかどうか" := Translate.layoutBreaks l n
+reading_phrase knBreaksNeed (d : Translate.Done) (x : String × Tree.Need) : "{d}の作るテーブルが、テーブルと求めることの組{x}に反するかどうか" := d.breaksNeed x
+reading_phrase knNeedsOn (ds : List Translate.Done) (x : String × Tree.Need) : "テーブルと求めることの組{x}から、ノード{ds}が分割とクラスタ化を引き継いだ元のテーブルに及ぶものの一覧" := Translate.needsOn ds x
+reading_phrase knAllNeeds (ds : List Translate.Done) (k : Nat) (l : List (String × Tree.Need)) : "求めることの一覧{l}に、ノード{ds}の引き継ぎをたどって及ぶものを、高々{k}回加えたもの" := Translate.allNeeds ds k l
+reading_phrase knNeedsOf (ds : List Translate.Done) (x : Tree.Taken) : "元のテーブル{x}に求めることから、ノード{ds}の引き継ぎをたどって及ぶもののすべて" := Translate.needsOf ds x
+reading_phrase knBreakText (x : String × Tree.Need) : "テーブルと求めることの組{x}に反するテーブルについての、断る理由の文" := Translate.breakText x
+reading_phrase knFilesBreak (fs : List String) (x : String × Tree.Need) : "テーブルと求めることの組{x}が、ファイルから作る、分割の無いテーブル{fs}のどれかに、分割を求めるかどうか" := Translate.filesBreak fs x
+reading_phrase knCopiesFit (n : Adapter.RawNode) (o : Option Tree.ScopeTable) (ss : List Tree.Scope) : "分割を複製のジョブで置き換えるノード{n}の、どのスクリプト（後に見えるもの：{ss}）も、作成の後のテーブル（{o}）と同じ、設定どおりの分割とクラスタ化のテーブルを残すと分かっているかどうか" note "複製のジョブを使わないノードでは真。" := Translate.copiesFit n o ss
+reading_phrase knUnfitText (fs : List String) (ds : List Translate.Done) (x : Tree.Taken) : "元のテーブル{x}に求めることに、引き継ぎをたどった先の、ノード{ds}か、ファイルから作る{fs}のテーブルが反するときの、断る理由" note "無ければ値なし。たどり切れないときも断る。" := Translate.unfitText? fs ds x
+reading_phrase knFollows (ds : List Translate.Done) (x y : String × Tree.Need) : "テーブルと求めることの組{x}が、ノード{ds}の引き継ぎを 0 回以上たどって{y}に及ぶ" := Translate.Follows ds x y
+reading_phrase knTakenFault (fs : List String) (ds : List Translate.Done) : "ノード{ds}のどれかが、（ファイルから作るテーブル{fs}を含む）引き継ぐもののあるか、分割とクラスタ化が文の求めることに反するか、自分で後から作る、パイプラインのテーブルを、LIKE、COPY、CLONE の元にしているときの、断る理由" note "無ければ値なし。" := Translate.takenFault? fs ds
+reading_phrase knTakenNote (s : String) (w f : Bool) : "LIKE、COPY、CLONE の元{s}に、引き継ぐものが無いという前提の文（文が既定の丸め方を自分で書くか：{w}、絞り込みの要求も引き継ぐか：{f}）" := Translate.takenNote s w f
+reading_phrase knKeptNote (t : String) : "前からあるテーブル{t}の分割とクラスタ化が、操作の CREATE TABLE IF NOT EXISTS の書くものと同じであるという前提の文" := Translate.keptNote t
+reading_phrase knTakenColumnsNote (t : Schema.Table) : "LIKE、COPY、CLONE の元{t}の列が、宣言のとおりであるという前提の文" := Translate.takenColumnsNote t
+reading_phrase knUnlistedTaken (ds : List Translate.Done) (d : Translate.Done) : "ノード{d}が LIKE、COPY、CLONE の元にする宣言されたテーブルのうち、ノード{ds}のどれも作らず、行も読まないもの" := Translate.unlistedTaken ds d
+reading_names Flowtract.Translate.open_inputs_sound : files => "ファイルのテーブル", done => "変換したノード", x => "読むノード", t => "読むテーブルの宣言", y => "ビューの読み手"
+reading_names Flowtract.Translate.taken_filter : files => "ファイルのテーブル", done => "変換したノード", d => "ノード", s => "引き継ぐ元", n => "新しいテーブルの名前"
+reading_names Flowtract.Translate.taken_columns : files => "ファイルのテーブル", done => "変換したノード", d => "ノード", s => "元のテーブル", t => "元の宣言", e => "読むノード"
+reading_phrase knSplitMiddle (b : Bool) : "分割を引き継ぐ元のテーブルについての前提の文の、中ほど（日付か時刻での分割を求めるか：{b}）" := Translate.splitMiddle b
+reading_phrase knSplitNote (s : String) (b : Bool) : "分割を引き継ぐ元{s}が分割されているという前提の文（日付か時刻での分割を求めるか：{b}）" := Translate.splitNote s b
+reading_phrase knTakenPremises (ds : List Translate.Done) : "ノード{ds}の LIKE、COPY、CLONE の元のうち、どのノードも作らないものについての、ノードの名前と前提の文の一覧" := Translate.takenPremises ds
+reading_names Flowtract.Translate.needs_sound : files => "ファイルのテーブル", done => "変換したノード", d => "ノード", s => "元のテーブル", n => "求める事項", y => "たどった先", e => "ほかのノード", timed => "日付分割か"
+reading_names Flowtract.Translate.taken_sound : files => "ファイルのテーブル", done => "変換したノード", d => "ノード", s => "元のテーブル", e => "作るノード", "e'" => "ノード"
+reading_names Flowtract.GoogleSql.Tree.altered_rounds : s => "文の前の範囲", place => "文の場所", name => "テーブルの名前", quiet => "IF_EXISTSの有無", actions => "文の操作", r => "文の結果", t => "テーブル", cs => "変更後の列", c => "列", ns => "列の並び", n => "確認の文"
+reading_names Flowtract.GoogleSql.Tree.altered_taken : s => "文の前の範囲", place => "文の場所", name => "テーブルの名前", quiet => "IF_EXISTSの有無", actions => "文の操作", r => "文の結果", t => "テーブル", source => "引き継いだ元", a => "操作", n => "変える列", x => "後の確認事項"
+reading_names Flowtract.Translate.step_copy_split : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", d => "渡した変換", ds => "記述子", cs => "契約", raw => "ノード", tables => "宣言した表", path => "実行の種類", before => "文の前の範囲", texts => "ジョブの文字列", commands => "読んだ文", s => "文の後の範囲", after => "残るテーブル", x => "置き換えた対象"
+reading_names Flowtract.GoogleSql.Tree.optioned_needs : s => "文の前の範囲", place => "文の場所", view => "ビューの文か", name => "テーブルの名前", actions => "文の操作", quiet => "IF_EXISTSの有無", r => "文の結果", t => "テーブル", source => "引き継いだ元"
+reading_names Flowtract.GoogleSql.Tree.replaced_split : s => "文の前の範囲", c => "作成の文", r => "文の結果", t => "前のテーブル", "t'" => "新しいテーブル", new => "分割方法"
+reading_names Flowtract.GoogleSql.Tree.altered_split : s => "文の前の範囲", place => "文の場所", name => "テーブルの名前", quiet => "IF_EXISTSの有無", actions => "文の操作", r => "文の結果", t => "テーブル", a => "操作"
+reading_names Flowtract.GoogleSql.Tree.first_split : s => "文の前の範囲", c => "作成の文", r => "文の結果", t => "新しいテーブル"
+reading_phrase knMeets (s : Tree.Scope) (c : Tree.RawTable) : "{c}が、{s}で作っても消してもいないテーブルを置き換える、一時テーブルでも CLONE でもない CREATE OR REPLACE TABLE であること" := s.Meets c
+reading_names Flowtract.Translate.split_sound : drops => "ツールの先消しの有無", done => "変換したノード", d => "求めるノード", "d'" => "残すノード", r => "求めるもの", t => "残るテーブル"
+reading_phrase knPasses (d : Translate.Done) (t : Tree.ScopeTable) : "{t}が、{d}の前後の文の書くほかのテーブルで、始まるときに在ったまま変えていないこと" := d.passes t
+reading_phrase knMade (d : Translate.Done) : "{d}の文が定義する、本体を読める関数と、手続きの名前の一覧" := d.made
+reading_phrase knAnswered (d : Translate.Done) : "{d}の文のうち、契約の述べる効果で置き換えた処理の、契約を引いたときの名前の一覧" := d.answered
+reading_phrase knTwofold (cs : List Translate.ContractDecl) (ds : List Translate.Done) : "契約{cs}のうちノード{ds}が呼ぶもののどれかが、同じノードのどれかの文が定義する関数か手続きについてのものでありうるときの、断る理由" note "無ければ値なし。" := Translate.twofoldFault? cs ds
+reading_phrase knRoutineParts (n : String) : "関数や手続きの名前{n}を部分に分けて小文字にした並び" := GoogleSql.routineParts n
+reading_phrase knHiddenName (a b : List String) : "部分に分けた名前{a}と名前{b}のどちらかの値が分からず、同じものを指しうるかどうか" note "逆引用符の中の、別の文字を表しうる書き方より前だけを比べる。" := GoogleSql.hiddenName a b
+reading_phrase knMayName (a b : String) : "名前{a}と名前{b}が、同じ関数、手続き、モデルを指しうるかどうか" note "プロジェクトの無い名前は、どのプロジェクトのものとも比べる。大文字と小文字は区別しない。" := GoogleSql.mayName a b
+reading_phrase knResolved (p n : String) : "既定のプロジェクトが{p}のときに名前{n}が指すもの（小文字の部分の並び）" := GoogleSql.resolved p n
+reading_phrase knPairRefusals (cs : List Translate.ContractDecl) : "契約{cs}の 1 つずつと、2 つずつの組について、断る理由の一覧" := Translate.pairRefusals cs
+reading_phrase knProcedure (c : Translate.ContractDecl) : "{c}が効果を述べる手続きの名前" note "手続きの効果を述べていなければ値なし。" := c.procedure?
+reading_names Flowtract.GoogleSql.mayName_iff : a => "一方の名前", b => "他方の名前", p => "一方の文の既定のプロジェクト", q => "他方の文の既定のプロジェクト"
+reading_names Flowtract.Translate.one_spelling : cs => "プロジェクトの契約"
+reading_names Flowtract.Translate.contract_apart : cs => "プロジェクトの契約", done => "変換したノード", d => "定義するノード", f => "定義される名前", p => "契約の名前の既定のプロジェクト", q => "定義の既定のプロジェクト"
+reading_names Flowtract.Translate.kinds_sound : nodes => "プロジェクトのノード", done => "変換したノード", d => "ノード", x => "呼ばれた対象", k => "分かる種類"
+
+reading_noun knExpirationText : "閉包のテーブルが古さによって消えないという前提の文（宣言した期限に頼る事項を含む）" := Adapter.expirationPremise
+reading_noun knUndeclaredText : "閉包のテーブルが古さによって消えないという前提の文（期限の宣言が無いときのもの）" := Adapter.undeclaredExpirationPremise
+reading_phrase knWarningAbout (w : Adapter.Warning) : "{w}の対象の名前（依存閉包の中か外かが分かれば、それを添えたもの）" := w.about
+reading_phrase knWarningJson (w : Adapter.Warning) : "{w}の種類、対象、確認する文、依存閉包の中か外かの JSON の値" := Translate.warningJson w
+reading_noun knFullRefreshText : "SQL が全件更新の指定に依存しないという前提の文" := Adapter.fullRefreshPremise
+reading_noun knRetryText : "途中で止まったジョブが送り直されないという前提の文" := Adapter.retryPremise
+reading_noun knEmptyText : "Dataform が列を比べるために一時的に作る空のテーブルを、ほかの何も使わないという前提の文" := Adapter.emptyTablePremise
+reading_phrase knMakesEmpty (n : Adapter.RawNode) : "{n}が、Dataform が更新の前に空のテーブルを作って列を比べるノードであるかどうか" := n.makesEmpty
+reading_noun knCompileStateText : "コンパイル結果が申告した状態のものであるという前提の文" := Adapter.compileStatePremise
+reading_noun knCompileSameText : "SQL がコンパイルと実行の間で変わらないという前提の文" := Adapter.compileSamePremise
+reading_noun knNodePremises : "一部のノードにだけ当たる前提の文の一覧" := Adapter.nodePremises
+reading_phrase knConcerned (n : Adapter.RawNode) (p : String) : "前提の文{p}が{n}に当たるかどうか" := n.concerned p
+reading_phrase knConcerning (d : Translate.Delivered) (p : String) : "{d}で前提の文{p}が当たるノードの名前の一覧" := d.concerning p
+reading_phrase knRefreshMatters (n : Adapter.RawNode) : "{n}の SQL が全件更新の指定に依存しないことを、外で確認しなければならないかどうか"
+  note "作り直しが許された増分更新のノードでだけ、要らない。" := n.refreshMatters
+reading_phrase knClosurePremises (r : Adapter.Reading) (ns : List Adapter.RawNode) (b : Bool) : "{r}についての、閉包のノード{ns}に当たる前提の一覧（分割の期限の宣言の有無：{b}）" := Adapter.closurePremises r ns b
+
+reading_names Flowtract.Translate.step_premises_kept : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "p" => "前提の文", "ds" => "メッセージの型の表", "cs" => "契約の一覧", "n" => "変換したノード", "raw" => "成果物のノード", "snap" => "読んだ結果の写し取り", "sql" => "解析したSQL", "tables" => "依存先テーブル", "moved" => "更新されたノードの一覧", "t" => "入力テーブル"
+reading_names Flowtract.Translate.Script.Ends.laid : cs => "スクリプトの文の並び", c => "文", cols => "文の結果の列", l => "分割の句の列", x => "作られる列", t => "列の型", ns => "変換後の文の並び", s => "最後の文の後の範囲"
+reading_names Flowtract.Translate.step_flag_warned : sha => "SHA-256の計算", format => "出力の形式", toFile => "ファイルへ書くかどうか", rep => "読み取りの報告", w => "警告", x => "変換の警告"
+reading_names Flowtract.Translate.step_filter : sha => "SHA-256の計算", format => "出力の形式", toFile => "ファイルへ書くかどうか", rep => "読み取りの報告", a => "読むノードの名前", t => "絞り込み必須のテーブルの名前", n => "変換したノード", c => "分割の列"
+reading_names Flowtract.GoogleSql.Tree.Scan.pruned_filter : t => "テーブルの名前", p => "分割の列", h => "条件の後の列", g => "テーブルの列", a => "別名", is => "列の位置", e => "条件", c => "絞られる列"
+reading_names Flowtract.GoogleSql.Tree.OpenRead.under_idle : h => "条件の後の列", a => "条件", r => "条件の前の読み取り", x => "条件の後の読み取り"
+reading_names Flowtract.GoogleSql.Tree.Scan.openReads_filter : t => "テーブルの名前", p => "分割の列", h => "条件の後の列", g => "テーブルの列", a => "別名", is => "列の位置", e => "条件", r => "読み取り", cs => "条件の外の列", c => "テーブルの列の一つ"
+reading_names Flowtract.GoogleSql.Tree.Expr.prunes_or : f => "関数", ty => "型", as => "引数"
+
+end Flowtract.Words

@@ -1,0 +1,536 @@
+import Flowtract.Adapter.Read
+
+/-!
+# Flowtract.Adapter.Settled — what holds of the settings of a node that is not refused
+
+The rules of the two frameworks give a node a reason for refusal wherever a setting is not what they accept (`Dbt.written_text_unsupported` and its neighbours).
+This file reads them the other way round, once for every node of a reading: a node without a reason was read from an entry of the artifact that has none
+(`settled_entries`). So each of these rules can be read as a fact about the entry; `settled_texts` does so for the texts that a tool writes into a statement.
+-/
+
+namespace Flowtract.Adapter
+
+/-! ## The entry of a node -/
+
+/-- 意味: ノード `n` が、`n0` と、名前、種別、SQL、宣言された更新で同じこと。送るジョブも同じであるか、呼ぶ関数を定義する、
+プロジェクトのほかのノードの SQL を、先に送るジョブとして加えたものである（`Runs.behind`）。 -/
+def RawNode.SameAs (n n0 : RawNode) : Prop :=
+  n.name = n0.name ∧ n.kind = n0.kind ∧ n.compiledSql = n0.compiledSql ∧ n.incremental = n0.incremental ∧ ∃ library, n.runs = n0.runs.behind library
+
+/-- 意味: 読み取ったノード `n` が、要素から作ったノード `n0` から来ていて、`n0` に、対応範囲外の理由が無いこと。`n` は、`n0` と同じものである（`RawNode.SameAs`）。ただし、`n0` がビューで、前後の文がほかのテーブルを
+書くなら、`n` は、`n0` のジョブを 2 つに分けた一方でもよい（`RawNode.apart`）。ビューのほうは、テーブルを書くジョブの、作る文のほかを除いたもの（`viewJobs`）、もう一方は、そのビューの、テーブルを書くジョブだけを持つ
+（`sentJobs`）。 -/
+def RawNode.SettledBy (n n0 : RawNode) : Prop :=
+  n0.unsupported = [] ∧ n.origin = n0.name ∧ ∃ m : RawNode, m.SameAs n0 ∧
+    (n.SameAs m ∨
+      (m.kind.computed = true ∧ n.sentFor = some m.name ∧ n.kind = .table ∧ n.runs = m.runs.each sentJobs) ∨
+      (m.kind.computed = true ∧ n.name = m.name ∧ n.kind = m.kind ∧ n.compiledSql = m.compiledSql ∧ n.incremental = m.incremental ∧ n.runs = m.runs.each viewJobs))
+
+theorem withReasons_nil {rs : List (String × String)} {n : RawNode} (h : (n.withReasons rs).unsupported = []) : n.unsupported = [] :=
+  List.eq_nil_iff_forall_not_mem.2 fun x hx => by
+    have := (RawNode.withReasons_unsupported rs n x).2 (.inl hx)
+    rw [h] at this; cases this
+
+theorem withReasons_none {rs : List (String × String)} {n : RawNode} (h : (n.withReasons rs).unsupported = []) : rs = [] :=
+  List.eq_nil_iff_forall_not_mem.2 fun x hx => by
+    have := (RawNode.withReasons_unsupported rs n x).2 (.inr hx)
+    rw [h] at this; cases this
+
+theorem behind_behind (r : Runs) (a b : List (List String)) : (r.behind a).behind b = r.behind (b ++ a) := by
+  unfold Runs.behind
+  cases a <;> cases b <;> simp
+
+theorem RawNode.SameAs.self (n : RawNode) : n.SameAs n := ⟨rfl, rfl, rfl, rfl, [], rfl⟩
+
+theorem RawNode.SameAs.trans {a b c : RawNode} (h : a.SameAs b) (h' : b.SameAs c) : a.SameAs c :=
+  let ⟨x, hx⟩ := h.2.2.2.2
+  let ⟨y, hy⟩ := h'.2.2.2.2
+  ⟨h.1.trans h'.1, h.2.1.trans h'.2.1, h.2.2.1.trans h'.2.2.1, h.2.2.2.1.trans h'.2.2.2.1, x ++ y, by rw [hx, hy, behind_behind]⟩
+
+theorem RawNode.origin_self {n : RawNode} (h : n.sentFor = none) : n.origin = n.name := by rw [RawNode.origin, h]; rfl
+
+theorem RawNode.SettledBy.of_same {a b : RawNode} (hs : a.sentFor = none) (h : a.SameAs b) (hu : b.unsupported = []) : a.SettledBy b :=
+  ⟨hu, (origin_self hs).trans h.1, a, h, .inl (.self a)⟩
+
+theorem RawNode.SettledBy.trans {a b c : RawNode} (h : a.SettledBy b) (h' : b.SameAs c) (hu : c.unsupported = []) : a.SettledBy c :=
+  let ⟨m, h1, h2⟩ := h.2.2
+  ⟨hu, h.2.1.trans h'.1, m, h1.trans h', h2⟩
+
+theorem linkFunctions_sentFor {nodes : List RawNode} (h : ∀ n ∈ nodes, n.sentFor = none) {n : RawNode} (hn : n ∈ linkFunctions nodes) : n.sentFor = none := by
+  unfold linkFunctions at hn
+  dsimp only at hn
+  split at hn
+  · exact h n hn
+  · obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hn
+    have := h n0 h0
+    split <;> split <;> exact this
+
+theorem linkFunctions_from {nodes : List RawNode} {n : RawNode} (hn : n ∈ linkFunctions nodes) (h : n.unsupported = []) :
+    ∃ n0 ∈ nodes, n0.unsupported = [] ∧ n.SameAs n0 ∧ n.sentFor = n0.sentFor := by
+  unfold linkFunctions at hn
+  dsimp only at hn
+  split at hn
+  · exact ⟨n, hn, h, .self n, rfl⟩
+  · obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hn
+    refine ⟨n0, h0, ?_⟩
+    revert h
+    split <;> split <;> intro h
+    · exact ⟨h, ⟨rfl, rfl, rfl, rfl, [], rfl⟩, rfl⟩
+    · exact ⟨withReasons_nil (n := { n0 with relation := "" }) h, ⟨rfl, rfl, rfl, rfl, _, rfl⟩, rfl⟩
+    · exact ⟨h, ⟨rfl, rfl, rfl, rfl, [], rfl⟩, rfl⟩
+    · exact ⟨withReasons_nil (n := n0) h, ⟨rfl, rfl, rfl, rfl, _, rfl⟩, rfl⟩
+
+theorem apart_unsupported {deps : List String} {m n : RawNode} (h : n ∈ m.apart deps) (hu : n.unsupported = []) : m.unsupported = [] := by
+  unfold RawNode.apart at h
+  split at h
+  · cases List.mem_singleton.1 h; exact hu
+  · rcases List.mem_cons.1 h with rfl | h
+    · rename_i hc
+      have hk : supportedNodeKind m.kind = true := by
+        cases e : m.kind <;> simp [e, Dependency.NodeKind.computed] at hc <;> rfl
+      simp only [RawNode.unsupported, List.append_eq_nil_iff] at hu ⊢
+      exact ⟨⟨by rw [hk]; rfl, hu.1.2.1⟩, hu.1.2.2⟩
+    · cases List.mem_singleton.1 h; exact hu
+
+theorem besideNodes_from {files sources : List String} {writers : List Writer} {nodes : List RawNode} (hs : ∀ n ∈ nodes, n.sentFor = none) {n : RawNode}
+    (hn : n ∈ besideNodes files sources writers nodes) (h : n.unsupported = []) : ∃ n0 ∈ nodes, n0.unsupported = [] ∧ n.SettledBy n0 := by
+  unfold besideNodes at hn
+  dsimp only at hn
+  split at hn
+  · exact ⟨n, hn, h, .of_same (hs n hn) (.self n) h⟩
+  · obtain ⟨x, hx, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hx
+    have hu := apart_unsupported hn h
+    refine ⟨n0, h0, hu, hu, ?_, n0, .self n0, ?_⟩
+    · rcases apart_cases hn with rfl | h1 | h1
+      · exact RawNode.origin_self (hs n0 h0)
+      · rw [RawNode.origin, h1.2.1]; rfl
+      · rw [RawNode.origin, h1.2.1, h1.2.2.1]; exact RawNode.origin_self (n := n0) (hs n0 h0)
+    · rcases apart_cases hn with rfl | h1 | h1
+      · exact .inl ⟨rfl, rfl, rfl, rfl, [], rfl⟩
+      · exact .inr (.inl ⟨h1.1, h1.2.1, h1.2.2.1, h1.2.2.2.1⟩)
+      · exact .inr (.inr ⟨h1.1, h1.2.2.1, h1.2.2.2.1, h1.2.2.2.2.1, h1.2.2.2.2.2.1, h1.2.2.2.2.2.2.1⟩)
+
+theorem linked_from {r : Reading} (hs : ∀ n ∈ r.extraction.content.nodes, n.sentFor = none) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) (h : n.unsupported = []) :
+    ∃ n0 ∈ r.extraction.content.nodes, n0.unsupported = [] ∧ n.SettledBy n0 := by
+  obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
+  have h2 := withReasons_nil h
+  obtain ⟨n2, h3, h4, e'⟩ := besideNodes_from (fun _ hn => linkFunctions_sentFor hs hn) h1 h2
+  obtain ⟨n0, h0, h5, e, -⟩ := linkFunctions_from h3 h4
+  exact ⟨n0, h0, h5, RawNode.SettledBy.trans (a := n1) e' e h5⟩
+
+theorem other_unsupported {n : RawNode} {s : String} (h : n.kind = .other s) : n.unsupported ≠ [] := by
+  simp [RawNode.unsupported, h, supportedNodeKind]
+
+/-- 意味: Dataform のコンパイル結果 `j` の `tables` か `operations` に、名前 `name` の要素があり、対応範囲外の理由が 1 つも無いか、要素から作ったノードについて `P` が成り立つこと。 -/
+def Dataform.EntryOf (j : Json) (name : String) (P : RawNode → Prop) : Prop :=
+  (∃ t ∈ Dataform.entries j "tables", Dataform.nameOf t = name ∧
+    ((Dataform.isJitTable t = true ∧ Dataform.jitReasons t = []) ∨ (Dataform.isJitTable t = false ∧ P (Dataform.tableNode t)))) ∨
+  ∃ a ∈ Dataform.entries j "operations", Dataform.nameOf a = name ∧ P (Dataform.operationNode a)
+
+theorem Dataform.EntryOf.mono {j : Json} {name : String} {P Q : RawNode → Prop} (h : ∀ m, P m → Q m) : Dataform.EntryOf j name P → Dataform.EntryOf j name Q
+  | .inl ⟨t, h1, h2, h3⟩ => .inl ⟨t, h1, h2, h3.imp id fun x => ⟨x.1, h _ x.2⟩⟩
+  | .inr ⟨a, h1, h2, h3⟩ => .inr ⟨a, h1, h2, h _ h3⟩
+
+/-- 意味: Dataform のコンパイル結果 `j` の `tables` か `operations` の要素から、ノード `n` を読み取ってあり、その要素に、対応範囲外の理由が 1 つも無いこと。理由とは、ノードを作る規則
+（`tableNode`、`operationNode`、実行時に SQL を作るテーブルでは `jitReasons`）が挙げるものである。 -/
+def Dataform.EntrySettled (j : Json) (n : RawNode) : Prop := Dataform.EntryOf j n.origin n.SettledBy
+
+/-- 意味: dbt のマニフェスト `m` の `nodes` か `functions` に、名前 `name` の要素があり、対応範囲外の理由が 1 つも無いか、要素から作ったノードについて `P` が成り立つこと。 -/
+def Dbt.EntryOf (m : Json) (inc fr r : Option Json) (name : String) (P : RawNode → Prop) : Prop :=
+  (∃ kv ∈ Dbt.entries m "nodes", Dbt.nameOf "alias" kv.2 = name ∧
+    ((Dbt.isProgramTable kv.2 = true ∧ Dbt.programReasons (Dbt.contextOf m r) inc fr kv.2 = []) ∨
+      (Dbt.isProgramTable kv.2 = false ∧ P (Dbt.entryNode (Dbt.contextOf m r) inc fr kv.2)))) ∨
+  ∃ kv ∈ Dbt.entries m "functions", Dbt.idOf kv.2 = name ∧ Dbt.functionProblems kv.2 = []
+
+theorem Dbt.EntryOf.mono {j : Json} {inc fr r : Option Json} {name : String} {P Q : RawNode → Prop} (h : ∀ m, P m → Q m) : Dbt.EntryOf j inc fr r name P → Dbt.EntryOf j inc fr r name Q
+  | .inl ⟨t, h1, h2, h3⟩ => .inl ⟨t, h1, h2, h3.imp id fun x => ⟨x.1, h _ x.2⟩⟩
+  | .inr h => .inr h
+
+/-- 意味: dbt のマニフェスト `m` の `nodes` か `functions` の要素から、ノード `n` を読み取ってあり、その要素に、対応範囲外の理由が 1 つも無いこと。`inc` と `fr` は、増分更新と全件更新のマニフェスト、`r` は、作成の状態の `run_results.json`。
+理由とは、ノードを作る規則（`entryNode`、プログラムが作るテーブルでは `programReasons`、関数では `functionProblems`）が挙げるものである。 -/
+def Dbt.EntrySettled (m : Json) (inc fr r : Option Json) (n : RawNode) : Prop := Dbt.EntryOf m inc fr r n.origin n.SettledBy
+
+/-- 意味: `x` が、引数 `opt` で渡された dbt のコンパイル結果のマニフェストであること。`x` が「なし」なら、何も述べない。 -/
+def GivenAs (i : ReadInput) (opt : String) (x : Option Json) : Prop :=
+  ∀ m, x = some m → ∃ b ∈ i.artifacts, b.option = opt ∧ (compiledOf b).manifest = some m
+
+/-- 意味: ノード `n` を、渡された成果物の要素から読み取ってあり、その要素に、対応範囲外の理由が 1 つも無いこと。 -/
+def EntrySettled (i : ReadInput) (n : RawNode) : Prop :=
+  ∃ a ∈ i.artifacts, a.option = "compiled" ∧
+    ((∃ f ∈ a.files, ∃ j, f.json = some j ∧ Dataform.EntrySettled j n) ∨
+      ∃ m inc fr, (compiledOf a).manifest = some m ∧ GivenAs i "compiled-incremental" inc ∧ GivenAs i "compiled-full-refresh" fr ∧ Dbt.EntrySettled m inc fr (compiledOf a).runResults n)
+
+theorem Dataform.jit_settled {j t : Json} {n : RawNode} (hj : Dataform.isJitTable t = true) (hu : (Dataform.atRun j t n).unsupported = []) :
+    Dataform.jitReasons t = [] := List.eq_nil_iff_forall_not_mem.2 fun x hx => by
+  have := Dataform.atRun_reasons j t n hj x hx
+  rw [hu] at this; cases this
+
+theorem Dataform.node_entry {j : Json} {n : RawNode} (hn : n ∈ Dataform.nodes j) (hu : n.unsupported = []) :
+    Dataform.EntryOf j n.name fun m => m.unsupported = [] ∧ n.SameAs m := by
+  unfold Dataform.nodes at hn
+  dsimp only at hn
+  rcases List.mem_append.1 hn with hn | hn
+  · rcases List.mem_append.1 hn with hn | hn
+    · rcases List.mem_append.1 hn with hn | hn
+      · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hn
+        cases hj : Dataform.isJitTable t with
+        | true =>
+          exact .inl ⟨t, (List.mem_filter.1 ht).1, rfl, .inl ⟨hj, Dataform.jit_settled hj hu⟩⟩
+        | false =>
+          rw [Dataform.atRun_other j t _ hj] at hu ⊢
+          exact .inl ⟨t, (List.mem_filter.1 ht).1, rfl, .inr ⟨hj, withReasons_nil hu, rfl, rfl, rfl, rfl, [], rfl⟩⟩
+      · obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hn
+        exact .inr ⟨a, (List.mem_filter.1 ha).1, rfl, withReasons_nil hu, rfl, rfl, rfl, rfl, [], rfl⟩
+    · obtain ⟨a, -, rfl⟩ := List.mem_map.1 hn
+      exact absurd hu (other_unsupported rfl)
+  · obtain ⟨s, -, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨a, -, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hn
+    obtain ⟨name, -, rfl⟩ := List.mem_map.1 h0
+    exact absurd hu (other_unsupported rfl)
+
+theorem Dbt.node_entry {m : Json} {inc fr r : Option Json} {n : RawNode} (hn : n ∈ Dbt.nodes m inc fr r) (hu : n.unsupported = []) :
+    Dbt.EntryOf m inc fr r n.name fun m => m.unsupported = [] ∧ n.SameAs m := by
+  unfold Dbt.nodes at hn
+  dsimp only at hn
+  rcases List.mem_append.1 hn with hn | hn
+  · obtain ⟨kv, hkv, rfl⟩ := List.mem_map.1 hn
+    refine .inl ⟨kv, (List.mem_filter.1 hkv).1, ?_, ?_⟩
+    · show _ = (Dbt.entryNode _ _ _ _).name
+      unfold Dbt.entryNode Dbt.snapshotNode
+      split
+      · split <;> rfl
+      · rfl
+    cases hp : Dbt.isProgramTable kv.2 with
+    | true =>
+      refine .inl ⟨rfl, List.eq_nil_iff_forall_not_mem.2 fun x hx => ?_⟩
+      have := Dbt.programAt_reasons (Dbt.contextOf m r) inc fr kv.2 (Dbt.entryNode (Dbt.contextOf m r) inc fr kv.2) hp x hx
+      rw [hu] at this; cases this
+    | false =>
+      rw [Dbt.programAt_other _ _ _ _ _ hp] at hu ⊢
+      exact .inr ⟨rfl, hu, .self _⟩
+  · obtain ⟨sec, -, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨kv, hkv, rfl⟩ := List.mem_map.1 hn
+    by_cases hs : sec = "functions"
+    · subst hs
+      refine .inr ⟨kv, hkv, rfl, ?_⟩
+      cases hf : Dbt.functionProblems kv.2 with
+      | nil => rfl
+      | cons x xs => exact absurd hu (other_unsupported (s := "functions") (by simp [Dbt.auxNode, hf]))
+    · exact absurd hu (other_unsupported (s := sec) (by simp [Dbt.auxNode, hs]))
+
+theorem Dataform.nodes_plain {j : Json} {n : RawNode} (hn : n ∈ Dataform.nodes j) : n.beside = [] ∧ n.sentFor = none := by
+  unfold Dataform.nodes at hn
+  dsimp only at hn
+  rcases List.mem_append.1 hn with hn | hn
+  · rcases List.mem_append.1 hn with hn | hn
+    · rcases List.mem_append.1 hn with hn | hn <;> (obtain ⟨t, -, rfl⟩ := List.mem_map.1 hn; exact ⟨rfl, rfl⟩)
+    · obtain ⟨a, -, rfl⟩ := List.mem_map.1 hn; exact ⟨rfl, rfl⟩
+  · obtain ⟨s, -, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨a, -, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hn
+    obtain ⟨name, -, rfl⟩ := List.mem_map.1 h0
+    exact ⟨rfl, rfl⟩
+
+theorem Dbt.nodes_plain {m : Json} {inc fr r : Option Json} {n : RawNode} (hn : n ∈ Dbt.nodes m inc fr r) : n.beside = [] ∧ n.sentFor = none := by
+  unfold Dbt.nodes at hn
+  dsimp only at hn
+  rcases List.mem_append.1 hn with hn | hn
+  · obtain ⟨kv, -, rfl⟩ := List.mem_map.1 hn
+    show (Dbt.entryNode _ _ _ _).beside = [] ∧ (Dbt.entryNode _ _ _ _).sentFor = none
+    unfold Dbt.entryNode Dbt.snapshotNode
+    split
+    · split <;> exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
+  · obtain ⟨sec, -, hn⟩ := List.mem_flatMap.1 hn
+    obtain ⟨kv, -, rfl⟩ := List.mem_map.1 hn
+    unfold Dbt.auxNode
+    dsimp only
+    split <;> exact ⟨rfl, rfl⟩
+
+private theorem given_as {i : ReadInput} {want : Bool} {opt e1 : String} {e2 : ArtifactIn → String} {r : Option Dbt.Compiled}
+    (h : (if want then
+        match i.artifacts.find? (·.option == opt) with
+        | none => .error e1
+        | some b => if b.kind == "directory" then .ok (some (compiledOf b)) else .error (e2 b)
+      else .ok none : Except String (Option Dbt.Compiled)) = .ok r) : GivenAs i opt (r.bind (·.manifest)) := by
+  intro m hm
+  split at h
+  · split at h
+    · cases h
+    · rename_i b hb
+      split at h
+      · cases h; exact ⟨b, List.mem_of_find?_eq_some hb, by simpa using List.find?_some hb, hm⟩
+      · cases h
+  · cases h; cases hm
+
+theorem recognise_linked {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) : ∃ r0 : Reading, r = r0.linked := by
+  unfold recognise at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first
+    | (cases h; exact ⟨_, rfl⟩)
+    | cases h
+
+/-- 意味: ノード `n` の名前と、依存すると宣言されたテーブルの名前のどれも、逆引用符で囲めば、1 つの名前として読まれ、その名前自身を表すこと。 -/
+def NamesDenoted (n : RawNode) : Prop := ∀ s ∈ n.name :: n.declaredDeps, (GoogleSql.Lex.lex (backquoted s).toList).map (·.denotes?) = [some s]
+
+theorem settled_names {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes)
+    (hu : n.unsupported = []) : NamesDenoted n := by
+  obtain ⟨r0, rfl⟩ := recognise_linked h
+  obtain ⟨n0, -, rfl⟩ := List.mem_map.1 hn
+  have h0 := withReasons_nil hu
+  have h1 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_none hu)).2).2
+  exact fun s hs => quoted_denotes (quotedReasons_nil h0 h1 s hs)
+
+theorem settled_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes)
+    (hu : n.unsupported = []) : EntrySettled i n := by
+  unfold recognise at h
+  dsimp only at h
+  split at h
+  · cases h
+  rename_i a hf
+  have ha := List.mem_of_find?_eq_some hf
+  have ho : a.option = "compiled" := by simpa using List.find?_some hf
+  refine ⟨a, ha, ho, ?_⟩
+  split at h
+  · split at h
+    · rename_i f hf
+      split at h
+      · cases h
+      · rename_i j hj
+        split at h
+        · cases h
+          obtain ⟨n0, h0, e0, e⟩ := linked_from (fun _ hn => (Dataform.nodes_plain hn).2) hn hu
+          exact .inl ⟨f, by rw [hf]; exact List.mem_singleton.2 rfl, j, hj, by unfold Dataform.EntrySettled; rw [e.2.1]; exact (Dataform.node_entry (j := j) h0 e0).mono fun m h => e.trans h.2 h.1⟩
+        · cases h
+    · cases h
+  · split at h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · cases h
+        · rename_i inc fr hi hr
+          cases h
+          obtain ⟨n0, h0, e0, e⟩ := linked_from (fun _ hn => (Dbt.nodes_plain hn).2) hn hu
+          have h1 := Dbt.node_entry (m := (compiledOf a).manifest.getD (.obj [])) h0 e0
+          cases hm : (compiledOf a).manifest with
+          | some m =>
+            rw [hm] at h1
+            exact .inr ⟨m, _, _, rfl, given_as hi, given_as hr, by unfold Dbt.EntrySettled; rw [e.2.1]; exact h1.mono fun m h => e.trans h.2 h.1⟩
+          | none =>
+            rw [hm] at h1
+            rcases h1 with ⟨_, h, -⟩ | ⟨_, h, -⟩ <;> cases h
+    · cases h
+
+/-! ## Dataform -/
+
+/-- 意味: Dataform の `tables` の要素 `t` に書かれた設定のうち、ツールが文にそのまま書き入れる文字列が、どれも、書き入れる場所を終わらせないこと。更新の宣言の文字列、分割の式、
+クラスタ化の列、`additionalOptions` の値について言う。分割とクラスタ化では、決まった形で読めることである。 -/
+def Dataform.TextsAlone (t : Json) : Prop :=
+  (∀ x ∈ Dataform.writtenTexts t, GoogleSql.Lex.standsAlone x.2 = true) ∧
+    (∀ s, (Dataform.bigqueryOf t).getStr? "partitionBy" = some s → s ≠ "" → (Dataform.partitionColumn s).isSome = true) ∧
+    (∀ s ∈ Dataform.textsOf (Dataform.bigqueryOf t) "clusterBy", (clauseColumns s).isSome = true) ∧
+    ∀ o, (Dataform.bigqueryOf t).get? "additionalOptions" = some o → ∀ k s, (k, Json.str s) ∈ o.fields → GoogleSql.Lex.standsAlone s = true
+
+theorem Dataform.texts_alone {t : Json} (h : Dataform.valueProblems t = [])
+    (ho : ∀ o, (Dataform.bigqueryOf t).get? "additionalOptions" = some o → Dataform.optionProblems o = []) : Dataform.TextsAlone t := by
+  simp only [Dataform.valueProblems, Dataform.clauseProblems, clusterProblems, placedProblems, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at h
+  obtain ⟨⟨⟨⟨⟨⟨hp, hc, -⟩, -⟩, -⟩, -⟩, -⟩, -, hw⟩ := h
+  refine ⟨fun x hx => by simpa using hw x hx, fun s hs hne => ?_, fun s hs => ?_, fun o h1 k s hk => ?_⟩
+  · have := hp s (by simp [hs])
+    cases hq : Dataform.partitionColumn s with
+    | some _ => rfl
+    | none => simp [hne, hq] at this
+  · have := hc.1 s hs
+    cases hq : clauseColumns s with
+    | some _ => rfl
+    | none => simp [hq] at this
+  · have := List.filterMap_eq_nil_iff.1 (ho o h1) _ hk
+    cases hv : optionFits k s with
+    | true => exact option_fits_alone hv
+    | false =>
+      simp only [Json.str?, hv, Bool.false_eq_true, ite_false] at this
+      split at this <;> cases this
+
+theorem Dataform.option_reason {o : Json} {x : String × String} (hx : x ∈ Dataform.optionProblems o) : x.1 ≠ "actionDescriptor.compilationMode" := by
+  have typed : ∀ a b : String, "not " ++ a ++ " (Dataform writes the text into OPTIONS as it is; this value is refused by BigQuery, or its form is not read here): bigquery.additionalOptions." ++ b ≠
+      "actionDescriptor.compilationMode" := fun a b e => by
+    have := congrArg (fun s => s.toList.head?) e; simp [String.toList_append] at this
+  have apart : ∀ k : String, "not a plain value: bigquery.additionalOptions." ++ k ≠ "actionDescriptor.compilationMode" ∧
+      "not a text: bigquery.additionalOptions." ++ k ≠ "actionDescriptor.compilationMode" := fun k =>
+    ⟨fun e => by have := congrArg (fun s => s.toList.head?) e; simp [String.toList_append] at this,
+      fun e => by have := congrArg (fun s => s.toList.head?) e; simp [String.toList_append] at this⟩
+  obtain ⟨kv, -, hx⟩ := List.mem_filterMap.1 hx
+  split at hx
+  · split at hx
+    · split at hx
+      · simp only [Option.some.injEq] at hx; subst hx
+        exact fun e => by have := congrArg (fun s => s.toList.head?) e; simp [String.toList_append] at this
+      · cases hx
+    · split at hx <;> simp only [Option.some.injEq] at hx <;> subst hx
+      · exact typed _ _
+      · exact (apart _).1
+  · cases hx; exact (apart _).2
+
+theorem Dataform.nested_options {t : Json} (h : ∀ x ∈ Dataform.nestedUnsupported t, x.1 = "actionDescriptor.compilationMode") {o : Json}
+    (ho : (Dataform.bigqueryOf t).get? "additionalOptions" = some o) : ∀ x ∈ Dataform.optionProblems o, x.1 = "actionDescriptor.compilationMode" := by
+  intro x hx
+  refine h x ?_
+  unfold Dataform.nestedUnsupported
+  refine List.mem_append_right _ ?_
+  rw [ho]; exact hx
+
+theorem Dataform.entry_texts {j : Json} {n : RawNode} (h : Dataform.EntrySettled j n) :
+    (∃ t ∈ Dataform.entries j "tables", Dataform.nameOf t = n.origin ∧ Dataform.TextsAlone t) ∨ ∃ a ∈ Dataform.entries j "operations", Dataform.nameOf a = n.origin := by
+  rcases h with ⟨t, ht, hn, h⟩ | ⟨a, ha, hn, -⟩
+  · refine .inl ⟨t, ht, hn, ?_⟩
+    rcases h with ⟨-, hr⟩ | ⟨-, hu, -⟩
+    · simp only [Dataform.jitReasons, List.append_eq_nil_iff] at hr
+      refine Dataform.texts_alone (by simp only [hr]) fun o ho => List.eq_nil_iff_forall_not_mem.2 fun x hx => ?_
+      have h1 := Dataform.nested_options (t := t) (fun x hx => by
+        have := hr.1.1.2
+        simpa using List.filter_eq_nil_iff.1 this x hx) ho x hx
+      exact absurd h1 (Dataform.option_reason hx)
+    · refine Dataform.texts_alone (Classical.byContradiction fun h => Dataform.table_value_unsupported t h hu) fun o ho => ?_
+      have h0 : Dataform.nestedUnsupported t = [] := Classical.byContradiction fun h => Dataform.table_nested_unsupported t h hu
+      unfold Dataform.nestedUnsupported at h0
+      have h1 := (List.append_eq_nil_iff.1 h0).2
+      rwa [ho] at h1
+  · exact .inr ⟨a, ha, hn⟩
+
+/-! ## dbt -/
+
+/-- 意味: dbt の `nodes` の要素 `e` に書かれた設定のうち、dbt が文にそのまま書き入れるものが、どれも、書き入れる場所を終わらせないこと。更新の宣言の文字列、強制する契約の列の名前と型、
+その種類のものが送る `OPTIONS` の設定（`optionShapes`）について言う。`OPTIONS` では、決まった形であることである。 -/
+def Dbt.TextsAlone (e : Json) : Prop :=
+  (∀ x ∈ Dbt.writtenTexts e, GoogleSql.Lex.standsAlone x.2 = true) ∧
+    (∀ c ∈ Dbt.contractOf e, GoogleSql.Lex.standsAlone c.name = true ∧ GoogleSql.Lex.standsAlone c.dataType = true) ∧
+    ∀ x ∈ Dbt.optionShapes e, ∀ v, (Dbt.configOf e).get? x.1 = some v → v ≠ .null → x.2.1 v = true
+
+theorem Dbt.options_shaped {e : Json} (h : Dbt.optionProblems e = []) :
+    ∀ x ∈ Dbt.optionShapes e, ∀ v, (Dbt.configOf e).get? x.1 = some v → v ≠ .null → x.2.1 v = true := by
+  intro x hx v hv hn
+  have h2 := List.filterMap_eq_nil_iff.1 h x hx
+  rw [hv] at h2
+  cases hs : x.2.1 v with
+  | true => rfl
+  | false => cases v with
+    | null => exact absurd rfl hn
+    | _ => simp [hs] at h2
+
+theorem Dbt.texts_alone {ctx : Dbt.Context} {e : Json} (h : Dbt.settingProblems ctx e = []) : Dbt.TextsAlone e := by
+  unfold Dbt.settingProblems at h
+  obtain ⟨h, hc⟩ := List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 h).2
+  obtain ⟨h, hw⟩ := List.append_eq_nil_iff.1 h
+  obtain ⟨-, ho⟩ := List.append_eq_nil_iff.1 h
+  unfold Dbt.contractTextProblems at hc
+  obtain ⟨h2, h3⟩ := List.append_eq_nil_iff.1 hc
+  unfold placedProblems at hw
+  refine ⟨fun x hx => by simpa using List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 hw) x hx, fun c hc => ⟨?_, ?_⟩, Dbt.options_shaped ho⟩
+  · exact accepted_texts_alone (.inr (.inr (.inl (by simpa using List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 h2) c hc))))
+  · exact accepted_texts_alone (.inr (.inl (by simpa using List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 h3) c hc)))
+
+/-- 意味: dbt の `functions` の要素 `e` の、引数の名前と型、結果の型、本体が、どれも、dbt が書き入れる場所を終わらせないこと。SQL の関数の本体は、dbt が後に書く改行と合わせて、括弧の中で閉じている。
+ほかの言語の関数の本体は、前後の引用符と合わせて、ちょうど 1 つの文字列になる。 -/
+def Dbt.FunctionTextsAlone (e : Json) : Prop :=
+  (∀ a ∈ Dbt.functionArguments e, GoogleSql.Lex.standsAlone ((a.getStr? "name").getD "") = true ∧ GoogleSql.Lex.standsAlone ((a.getStr? "data_type").getD "") = true) ∧
+    GoogleSql.Lex.standsAlone (((e.get? "returns").bind (·.getStr? "data_type")).getD "") = true ∧
+    if e.getStr? "language" = some "sql" then GoogleSql.Lex.standsAlone ((e.getStr? "compiled_code").getD "" ++ "\n") = true
+    else ∃ p, GoogleSql.Lex.lex ("r'''\n" ++ (e.getStr? "compiled_code").getD "" ++ "\n    '''").toList = [p] ∧ p.kind = .text
+
+theorem Dbt.entry_texts {m : Json} {inc fr r : Option Json} {n : RawNode} (h : Dbt.EntrySettled m inc fr r n) :
+    (∃ kv ∈ Dbt.entries m "nodes", Dbt.nameOf "alias" kv.2 = n.origin ∧ Dbt.TextsAlone kv.2) ∨
+      ∃ kv ∈ Dbt.entries m "functions", Dbt.idOf kv.2 = n.origin ∧ Dbt.FunctionTextsAlone kv.2 := by
+  rcases h with ⟨kv, hkv, hn, h⟩ | ⟨kv, hkv, hn, hf⟩
+  · refine .inl ⟨kv, hkv, hn, ?_⟩
+    rcases h with ⟨hp, hr⟩ | ⟨-, hu, -⟩
+    · simp only [Dbt.programReasons, List.append_eq_nil_iff] at hr
+      obtain ⟨s, hk⟩ := Dbt.program_kind kv.2 hp
+      have he : Dbt.enforced kv.2 = false := by
+        cases h : Dbt.enforced kv.2 with
+        | false => rfl
+        | true => simp [h] at hr
+      refine ⟨fun x hx => ?_, fun c hc => ?_, Dbt.options_shaped (by simp only [hr])⟩
+      · simp [Dbt.writtenTexts, hk] at hx
+      · simp [Dbt.contractOf, he] at hc
+    · refine Dbt.texts_alone (ctx := Dbt.contextOf m r) ?_
+      unfold Dbt.entryNode at hu
+      split at hu
+      · unfold Dbt.snapshotNode at hu
+        split at hu
+        · simp only [RawNode.unsupported, List.append_eq_nil_iff] at hu
+          have := hu.1.2
+          simp only [Dbt.snapshotUnsupported, List.append_eq_nil_iff] at this
+          simp only [this]
+        · exact absurd hu (other_unsupported rfl)
+      · exact Classical.byContradiction fun h => Dbt.unwritable_setting_unsupported _ inc fr kv.2 (.inl h) hu
+  · exact .inr ⟨kv, hkv, hn, Dbt.function_texts_alone kv.2 hf⟩
+
+/-! ## The reading -/
+
+/-- 意味: ノード `n` を読み取った、成果物の要素が `i` の中にあり、その設定のうちツールが文にそのまま書き入れる文字列が、どれも、書き入れる場所を終わらせないこと。Dataform の操作は、書かれた SQL のほかに何も
+送らないので、要素があることだけを言う。 -/
+def TextsSettled (i : ReadInput) (n : RawNode) : Prop :=
+  (∃ a ∈ i.artifacts, ∃ f ∈ a.files, ∃ j, f.json = some j ∧
+    ((∃ t ∈ Dataform.entries j "tables", Dataform.nameOf t = n.origin ∧ Dataform.TextsAlone t) ∨ ∃ o ∈ Dataform.entries j "operations", Dataform.nameOf o = n.origin)) ∨
+  ∃ a ∈ i.artifacts, ∃ m, (compiledOf a).manifest = some m ∧
+    ((∃ kv ∈ Dbt.entries m "nodes", Dbt.nameOf "alias" kv.2 = n.origin ∧ Dbt.TextsAlone kv.2) ∨
+      ∃ kv ∈ Dbt.entries m "functions", Dbt.idOf kv.2 = n.origin ∧ Dbt.FunctionTextsAlone kv.2)
+
+theorem settled_texts {i : ReadInput} {n : RawNode} (h : EntrySettled i n) : TextsSettled i n := by
+  obtain ⟨a, ha, -, ⟨f, hf, j, hj, h⟩ | ⟨m, inc, fr, hm, -, -, h⟩⟩ := h
+  · exact .inl ⟨a, ha, f, hf, j, hj, Dataform.entry_texts h⟩
+  · exact .inr ⟨a, ha, m, hm, Dbt.entry_texts h⟩
+
+/-! ## Who else writes a table beside a node -/
+
+theorem linkFunctions_beside {nodes : List RawNode} (h : ∀ n ∈ nodes, n.beside = []) {n : RawNode} (hn : n ∈ linkFunctions nodes) : n.beside = [] := by
+  unfold linkFunctions at hn
+  dsimp only at hn
+  split at hn
+  · exact h n hn
+  · obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hn
+    have := h n0 h0
+    split <;> split <;> exact this
+
+/-- 題名: 読み取ったどのノードでも、前後の文が書くほかのテーブルを、プロジェクトのほかにだれが書くかは、成果物のすべての要素の SQL の文字列を調べたとおりに書かれている
+
+ノードとして読まない要素、対応範囲の外にある要素、プログラムが作るテーブルの前後の文も調べる。
+
+述べていないこと: 文字列から見つけられない書き込み（EXECUTE IMMEDIATE、手続きの中の文）が無いこと。`Reading.writers` が、実行で送る SQL のすべてであること。
+
+変数:
+* `i` — シェルが渡した成果物
+* `wi`、`wf` — 増分更新と全件更新のコンパイル結果を求めるかどうか
+* `r` — 読み取り
+* `n` — そのノード -/
+theorem looked_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : n.Looked r.writers := by
+  have key : ∀ r0 : Reading, (∀ n ∈ r0.extraction.content.nodes, n.beside = [] ∧ n.sentFor = none) → ∀ n ∈ r0.linked.extraction.content.nodes, n.Looked r0.linked.writers := by
+    intro r0 h0 n hn
+    obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r0.linkedNodes from hn)
+    exact fun w hw => besideNodes_looked (fun _ hn => ⟨linkFunctions_beside (fun n h => (h0 n h).1) hn, linkFunctions_sentFor (fun n h => (h0 n h).2) hn⟩) h1 w hw
+  unfold recognise at h
+  dsimp only at h
+  split at h
+  · cases h
+  split at h
+  · split at h
+    · split at h
+      · cases h
+      · split at h
+        · cases h; exact key _ (fun _ => Dataform.nodes_plain) n hn
+        · cases h
+    · cases h
+  · split at h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · cases h
+        · cases h; exact key _ (fun _ => Dbt.nodes_plain) n hn
+    · cases h
+
+end Flowtract.Adapter
