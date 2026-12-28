@@ -730,7 +730,7 @@ theorem refuses_checkScopes (n : RawNode) (ts : List Schema.Table) (own : Option
     Refuses k (checkScopes n ts own ss) := by
   unfold checkScopes
   repeat' split
-  all_goals first | exact refuses_unsupported _ _ _ | exact refuses_ok _
+  all_goals first | exact refuses_failed _ | exact refuses_unsupported _ _ _ | exact refuses_ok _
 
 theorem refuses_lastingPlan (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (ts : List Schema.Table) (n : RawNode)
     (start : Start) (texts : List String) : Refuses k (lastingPlan sha desk D ts n start texts) := by

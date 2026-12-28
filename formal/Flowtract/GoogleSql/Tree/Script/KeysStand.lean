@@ -17,11 +17,11 @@ open Core Build Asked
 
 /-! ## Rows that keep what the rows before kept -/
 
-theorem each_partner {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {l' : List β}, Each R l l' → ∀ a ∈ l, ∃ b ∈ l', R a b
+theorem each_meets {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {l' : List β}, Each R l l' → ∀ a ∈ l, ∃ b ∈ l', R a b
   | _ :: _, _ :: _, ⟨h, hs⟩, a, ha => by
     rcases List.mem_cons.1 ha with rfl | ha
     · exact ⟨_, List.mem_cons_self, h⟩
-    · obtain ⟨b, hb, hr⟩ := each_partner hs a ha
+    · obtain ⟨b, hb, hr⟩ := each_meets hs a ha
       exact ⟨b, List.mem_cons_of_mem _ hb, hr⟩
 
 /-- **Part of the rows, with the same values in the columns of a key.**
@@ -37,7 +37,7 @@ theorem Fewer.back {lose : Bool} {is : List Nat} {a b : List Stored} (h : Fewer 
   induction h with
   | perm h => exact fun u hu => ⟨u, h.mem_iff.2 hu, fun _ _ => rfl⟩
   | sub _ h => exact fun u hu => ⟨u, h.subset hu, fun _ _ => rfl⟩
-  | each h => exact fun u hu => each_partner (each_flip h) u hu
+  | each h => exact fun u hu => each_meets (each_flip h) u hu
   | trans _ _ h1 h2 =>
     intro u hu
     obtain ⟨v, hv, e⟩ := h2 u hu
@@ -49,7 +49,7 @@ theorem Fewer.forth {is : List Nat} {a b : List Stored} (h : Fewer false is a b)
   induction h with
   | perm h => exact fun u hu => ⟨u, h.mem_iff.1 hu, fun _ _ => rfl⟩
   | sub h => rw [← hl] at h; cases h
-  | each h => exact fun u hu => each_partner h u hu
+  | each h => exact fun u hu => each_meets h u hu
   | trans _ _ h1 h2 =>
     intro u hu
     obtain ⟨v, hv, e⟩ := h1 u hu
@@ -79,7 +79,7 @@ theorem Fewer.keys {lose : Bool} {ks : List Nat} {a b : List Stored} (h : Fewer 
         obtain ⟨e, t⟩ := h
         rw [List.pairwise_cons] at hk ⊢
         refine ⟨fun u hu hq => ?_, ih t hk.2⟩
-        obtain ⟨r, hr, e'⟩ := each_partner (each_flip t) u hu
+        obtain ⟨r, hr, e'⟩ := each_meets (each_flip t) u hu
         exact hk.1 r hr fun k hk' => by rw [← e k hk', ← e' k hk']; exact hq k hk'
     | trans _ _ h1 h2 => exact h2 (h1 hk)
 
@@ -466,29 +466,34 @@ theorem run_plain : ∀ {xs : List (Meaning × Command)} {st st' : State}, Scrip
 
 /-! ## Every known key -/
 
+/-- 意味: キー `k` の指すテーブルについての、`KeysStand` の条件。名前が 3 つの部分から成り、スクリプトの前の行が、どの文が読んでも同じで、期限で行が消えない（`gone` に無い）こと。 -/
+def Firm (S : Meaning → Tables) (T0 : String → List Stored) (gone : List String) (k : TableKey) : Prop :=
+  ∀ r, k.refers = some r → (Analyzer.nameParts? r.1).isSome = true ∧ Steady S T0 r.1 ∧ r.1 ∉ gone
+
 /-- **Every key that is known here holds of the rows that are here.**
 
-意味: スクリプトの途中で、`s` に見えるどのテーブルについても、そこに在るかもしれないどのキーも、いまの行が守ること。除くのは、指すテーブルの列が見えないキー（確認が作れない）、
-契約の述べる処理の途中にあるキー（`Scope.pending`）、行がスクリプトの前から、読み方で違いうるもの。 -/
-def KeysStand (S : Meaning → Tables) (T0 : String → List Stored) (s : Scope) (st : State) : Prop :=
-  ∀ t ∈ s.tables, ∀ k ∈ keysOf s.known true t.name [] [] s.keys, s.pending t k = false → (s.keyCheck t k).isSome = true → Steady S T0 t.name →
-    (∀ r, k.refers = some r → Steady S T0 r.1) → (∀ r, k.refers = some r → (Analyzer.nameParts? r.1).isSome = true) ∧ KeepsKey T0 s t k st
+意味: スクリプトの途中で、`s` に見えるどのテーブルについても、そこに在るかもしれないどのキーも、いまの行が守ること。除くのは、次のもの。
 
-theorem carried (h : KeysStand S T0 s st) (hc : s.carriesKey s' t k = true) (hq : (s'.keyCheck t k).isSome = true) (ht : Steady S T0 t.name)
-    (hr : ∀ r, k.refers = some r → Steady S T0 r.1) : KeepsKey T0 s' t k st := by
-  simp only [Scope.carriesKey, Bool.and_eq_true, List.any_eq_true, beq_iff_eq, decide_eq_true_eq, List.contains_iff_mem, Bool.not_eq_true'] at hc
-  obtain ⟨⟨⟨⟨u, hu, e1, e2⟩, h2⟩, h3⟩, h4⟩ := hc
-  have hs : ∀ r, k.refers = some r → s.columns? r.1 = s'.columns? r.1 := fun r e => by rw [e] at h4; simpa using h4
-  have hq' : (s.keyCheck u k).isSome = true := by
-    unfold Scope.keyCheck at hq ⊢
-    cases e : k.refers with
-    | none => rfl
-    | some r => rw [e] at hq; simpa [hs r e] using hq
-  have hp : s.pending u k = false := by unfold Scope.pending at h3 ⊢; rw [e1]; exact h3
-  have h5 := (h u hu k (by rw [e1]; exact h2) hp hq' (by rw [e1]; exact ht) hr).2
-  unfold KeepsKey KeyKept at h5 ⊢
-  rw [e1, e2] at h5
-  refine h5.imp id fun ⟨ks, h6, h7⟩ => ⟨ks, h6, ?_⟩
+* 指すテーブルの列が見えない外部キー（確認が作れない。`Translate.keyPremises` が挙げる）
+* 契約の述べる 1 つの処理の途中にあるキー（`Scope.pending`）
+* 指すテーブルの行が期限で消えうる外部キー（`gone`）。確認の後に消えた行を、指す行が残りうる
+* スクリプトの前の行が、読む時によって違いうるテーブルのもの（`Steady`） -/
+def KeysStand (S : Meaning → Tables) (T0 : String → List Stored) (gone : List String) (s : Scope) (st : State) : Prop :=
+  ∀ t ∈ s.tables, ∀ k ∈ keysOf s.known true t.name [] [] s.keys, s.pending t k = false → (s.keyCheck t k).isSome = true → Steady S T0 t.name → Firm S T0 gone k → KeepsKey T0 s t k st
+
+variable {gone : List String}
+
+theorem check_seen : (s.keyCheck t k).isSome = true ↔ ∀ r, k.refers = some r → (s.columns? r.1).isSome = true := by
+  unfold Scope.keyCheck
+  cases k.refers with
+  | none => simp
+  | some r => simp
+
+/-- The same key of the same table, seen from another place of the script. -/
+theorem KeepsKey.seen {u : ScopeTable} (h : KeepsKey T0 s u k st) (e1 : u.name = t.name) (e2 : u.cols = t.cols) (hs : ∀ r, k.refers = some r → s.columns? r.1 = s'.columns? r.1) : KeepsKey T0 s' t k st := by
+  unfold KeepsKey KeyKept at h ⊢
+  rw [e1, e2] at h
+  refine h.imp id fun ⟨ks, h6, h7⟩ => ⟨ks, h6, ?_⟩
   cases e : k.refers with
   | none => rw [e] at h7; exact h7
   | some r =>
@@ -496,9 +501,18 @@ theorem carried (h : KeysStand S T0 s st) (hc : s.carriesKey s' t k = true) (hq 
     obtain ⟨a, b, c, ⟨h8, h9⟩, h10⟩ := h7
     exact ⟨a, b, c, ⟨(hs r e).symm.trans h8, h9⟩, h10⟩
 
+theorem carried (h : KeysStand S T0 gone s st) (hc : s.carriesKey s' t k = true) (hq : (s'.keyCheck t k).isSome = true) (ht : Steady S T0 t.name)
+    (hr : Firm S T0 gone k) : KeepsKey T0 s' t k st := by
+  simp only [Scope.carriesKey, Bool.and_eq_true, List.any_eq_true, beq_iff_eq, decide_eq_true_eq, List.contains_iff_mem, Bool.not_eq_true'] at hc
+  obtain ⟨⟨⟨⟨u, hu, e1, e2⟩, h2⟩, h3⟩, h4⟩ := hc
+  have hs : ∀ r, k.refers = some r → s.columns? r.1 = s'.columns? r.1 := fun r e => by rw [e] at h4; simpa using h4
+  have hp : s.pending u k = false := by unfold Scope.pending at h3 ⊢; rw [e1]; exact h3
+  exact (h u hu k (by rw [e1]; exact h2) hp (check_seen.2 fun r e => by rw [hs r e]; exact check_seen.1 hq r e) (by rw [e1]; exact ht) hr).seen e1 e2 hs
+
 /-- 題名: 文の前で、在ると分かっているどのキーも行が守っていて、文がすることがエラーなく終わるなら、文の後でも、在ると分かっているどのキーも行が守る
 
-文がすることが、確認を含めて `Scope.keysFollow` の検査を通ることだけを使う。行を加える文、変える文、消す文、テーブルを作る文、契約の結果を入れる文、ROLLBACK、条件の付いた文のどれにも当てはまる。
+文がすることが、確認を含めて `Scope.keysFollow` の検査を通ることだけを使う。行を加える文、変える文、消す文、テーブルを作る文、契約の結果を入れる文、ROLLBACK、条件の付いた文のどれにも当てはまる。除くものは
+`KeysStand` に挙げてある。
 
 変数:
 * `s` — 文の前に見えるもの
@@ -508,18 +522,19 @@ theorem carried (h : KeysStand S T0 s st) (hc : s.carriesKey s' t k = true) (hq 
 * `st'` — 文の後の状態
 * `S` — スクリプトの前のテーブルの内容
 * `T0` — その行
+* `gone` — 期限で行が消えうるテーブル
 * `E` — テーブルが在るかどうか -/
 theorem keys_follow {xs : List (Meaning × Command)} (hM : ∀ x ∈ xs, CheckMeant x.1) (hv : ∀ n, ofVariable n = true → Steady S T0 n) (h : s.keysFollow s' (xs.map (·.2)) = true)
-    (hk : KeysStand S T0 s st) (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 s' st' := by
-  intro t ht k hk' hp hq st1 st2
+    (hk : KeysStand S T0 gone s st) (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone s' st' := by
+  intro t ht k hk' hp hq st1 st3
+  have st2 : ∀ r, k.refers = some r → Steady S T0 r.1 := fun r e => (st3 r e).2.1
   have h1 := List.all_eq_true.1 (List.all_eq_true.1 h t ht) k (List.mem_eraseDups.2 hk')
   obtain ⟨ask, ha⟩ := Option.isSome_iff_exists.1 hq
   simp only [hp, ha, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, List.map_map, List.mem_map, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂, Function.comp] at h1
-  obtain ⟨⟨h2, h3⟩, h4⟩ := h1
-  refine ⟨fun r e => by rw [e] at h2; simpa using h2, ?_⟩
+  obtain ⟨⟨-, h3⟩, h4⟩ := h1
   have run (hc : Chain (fun M st c st' => Did M (S M) st c.bare st') st xs st') : KeepsKey T0 s' t k st' := by
     rcases h3 with ⟨h3, h5⟩ | h3
-    · exact (chain_spared (ok := fun c => c.bare.sparesKey t k) (fun h h' => spares_did st1 h h') hc h5).holds (carried hk h3 hq st1 st2)
+    · exact (chain_spared (ok := fun c => c.bare.sparesKey t k) (fun h h' => spares_did st1 h h') hc h5).holds (carried hk h3 hq st1 st3)
     · exact chain_asked (Ms := xs.map (·.1)) (fun M hm => by obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hm; exact hM x hx) st1 st2 ha hc (fun x hx => List.mem_map_of_mem hx) h3
   split at h4
   · rename_i e
@@ -534,6 +549,196 @@ theorem keys_follow {xs : List (Meaning × Command)} (hM : ∀ x ∈ xs, CheckMe
       exact ⟨fun g hg => by have := this.1; rw [hg] at this; simpa using this, this.2⟩
     by_cases ho : Opened (st.content T0 f)
     · exact run (m1 ho)
-    · exact (chain_spared (ok := fun c => c.staysKey s' t k) (fun h h' => stays_shut st1 st2 h h') (m2 ho) h8).holds (carried hk h7 hq st1 st2)
+    · exact (chain_spared (ok := fun c => c.staysKey s' t k) (fun h h' => stays_shut st1 st2 h h') (m2 ho) h8).holds (carried hk h7 hq st1 st3)
+
+/-- 題名: 期限で行が消えても、行の残ったテーブルは、指すテーブルの行が消えない限り、どのキーも守り続ける
+
+変数:
+* `gone` — 行が消えうるテーブル
+* `st` — 消える前の状態
+* `st'` — 消えた後の状態
+* `s` — そのとき見えるもの -/
+theorem keys_lost (hk : KeysStand S T0 gone s st) (h1 : ∀ n, ∃ left : List Stored, left.Sublist (st.content T0 n) ∧ left.Perm (st'.content T0 n))
+    (h2 : ∀ n, n ∉ gone → (st.content T0 n).Perm (st'.content T0 n)) : KeysStand S T0 gone s st' := by
+  intro t ht k hk' hp hq st1 st3
+  obtain ⟨left, a, b⟩ := h1 t.name
+  exact Spared.holds ⟨.trans (.sub rfl a) (.perm b), fun r hr _ _ => .perm (h2 _ (st3 r hr).2.2)⟩ (hk t ht k hk' hp hq st1 st3)
+
+/-! ## From one statement to the next -/
+
+/-- What is seen of tables, columns and keys is all that `KeysStand` speaks of. -/
+theorem KeysStand.sees (hk : KeysStand S T0 gone s st) (h1 : ∀ t ∈ s'.tables, ∃ u ∈ s.tables, u.name = t.name ∧ u.cols = t.cols) (h2 : s'.known = s.known) (h3 : s'.keys = s.keys)
+    (h4 : s'.given = s.given) (h5 : s'.wrote = s.wrote) (h6 : ∀ n, (Analyzer.nameParts? n).isSome = true → s'.columns? n = s.columns? n) : KeysStand S T0 gone s' st := by
+  intro t ht k hk' hp hq st1 st3
+  obtain ⟨u, hu, e1, e2⟩ := h1 t ht
+  have hs : ∀ r, k.refers = some r → s.columns? r.1 = s'.columns? r.1 := fun r e => (h6 _ (st3 r e).1).symm
+  refine (hk u hu k (by rw [e1, ← h2, ← h3]; exact hk') ?_ (check_seen.2 fun r e => by rw [hs r e]; exact check_seen.1 hq r e) (by rw [e1]; exact st1) st3).seen e1 e2 hs
+  unfold Scope.pending at hp ⊢
+  rw [e1, ← h4, ← h5]; exact hp
+
+theorem find_named {p : ScopeTable → Bool} {n : String} (hp : ∀ t : ScopeTable, t.name = n → p t = true) : ∀ ts : List ScopeTable, (ts.filter p).find? (·.name == n) = ts.find? (·.name == n)
+  | [] => rfl
+  | t :: ts => by
+    by_cases e : t.name = n
+    · rw [List.filter_cons_of_pos (hp t e), List.find?_cons_of_pos (by simpa using e), List.find?_cons_of_pos (by simpa using e)]
+    · rw [List.filter_cons, List.find?_cons_of_neg (by simpa using e)]
+      split
+      · rw [List.find?_cons_of_neg (by simpa using e)]; exact find_named hp ts
+      · exact find_named hp ts
+
+theorem KeysStand.nextJob (hk : KeysStand S T0 gone s st) : KeysStand S T0 gone s.nextJob st :=
+  hk.sees (fun t ht => ⟨t, (List.mem_filter.1 ht).1, rfl, rfl⟩) rfl rfl rfl rfl fun n hn => by
+    unfold Scope.columns? Scope.table? Scope.nextJob
+    dsimp only
+    rw [find_named fun t e => by simp [e, hn]]
+
+theorem KeysStand.unzoned (hk : KeysStand S T0 gone s st) : KeysStand S T0 gone s.unzoned st := by
+  unfold Scope.unzoned
+  split
+  · exact hk
+  · refine hk.sees (fun t ht => ?_) rfl rfl rfl rfl fun n _ => ?_
+    · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht; exact ⟨u, hu, rfl, rfl⟩
+    · unfold Scope.columns? Scope.table?
+      dsimp only
+      rw [List.find?_map]
+      show (Option.map _ (Option.map _ (s.tables.find? (·.name == n)))).or _ = _
+      cases s.tables.find? (·.name == n) <;> rfl
+
+/-- 題名: 読めたどの文も、在ると分かっているキーを、行が守ったままにする
+
+文の後に、破りうるどのキーも確かめる ASSERT が続くからである。確かめていないキーを破りうる文は、読み取りが断る。
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの
+* `xs` — 文がすることと、そこで使う関数の意味
+* `S` — スクリプトの前のテーブルの内容
+* `T0` — その行
+* `gone` — 期限で行が消えうるテーブル
+* `E` — テーブルが在るかどうか
+* `st` — 文の前の状態
+* `st'` — 文の後の状態 -/
+theorem item_keys {env : Env} {it : Script.Item} {m : Proto.Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) {xs : List (Meaning × Command)} (hx : xs.map (·.2) = x.1)
+    (hM : ∀ x ∈ xs, CheckMeant x.1) (hv : ∀ n, ofVariable n = true → Steady S T0 n) (hk : KeysStand S T0 gone s st) (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone x.2 st' := by
+  obtain ⟨_, _, _, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  exact (keys_follow hM hv (by rw [hx]; exact p.keyed) hk hr).unzoned.sees (fun t ht => ⟨t, ht, rfl, rfl⟩) rfl rfl rfl rfl fun _ _ => rfl
+
+/-! ## Before the first statement and after the last -/
+
+theorem asks_quiet {xs : List (Meaning × Command)} (hq : ∀ x ∈ xs, ∃ q, x.2 = .assert q) (hr : Script.Ev E S st xs (st', none)) : st' = st := by
+  induction xs with
+  | nil => cases hr; rfl
+  | cons x xs ih =>
+    obtain ⟨M, c⟩ := x
+    obtain ⟨q, rfl⟩ := hq _ List.mem_cons_self
+    cases hr with
+    | next h1 h2 =>
+      cases step_did h1 rfl with
+      | wrote => exact ih (fun x hx => hq x (List.mem_cons_of_mem _ hx)) h2
+      | same h => cases h
+      | dropped h => cases h
+
+theorem asks_hold (ht : Steady S T0 t.name) (hr' : ∀ r, k.refers = some r → Steady S T0 r.1) {ask : Command} (ha : s.keyCheck t k = some ask) {xs : List (Meaning × Command)}
+    (hM : ∀ x ∈ xs, CheckMeant x.1) (hq : ∀ x ∈ xs, ∃ q, x.2 = .assert q) (hr : Script.Ev E S st xs (st', none)) (hx : ask ∈ xs.map (·.2)) : KeepsKey T0 s t k st := by
+  induction xs with
+  | nil => cases hx
+  | cons x xs ih =>
+    obtain ⟨M, c⟩ := x
+    obtain ⟨q, rfl⟩ := hq _ List.mem_cons_self
+    cases hr with
+    | next h1 h2 =>
+      cases step_did h1 rfl with
+      | same h => cases h
+      | dropped h => cases h
+      | wrote h =>
+        rcases List.mem_cons.1 hx with rfl | hx
+        · exact declared_key_asked (hM _ List.mem_cons_self) ha (content := State.content T0 st) (fun n hn rows h' => by
+            rcases List.mem_cons.1 hn with rfl | hn
+            · exact content_read ht h'
+            · obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hn
+              exact content_read (hr' r (Option.mem_toList.1 hr)) h') h
+        · exact ih (fun x hx => hM x (List.mem_cons_of_mem _ hx)) (fun x hx => hq x (List.mem_cons_of_mem _ hx)) h2 hx
+
+theorem keyCheck_assert {ask : Command} (h : s.keyCheck t k = some ask) : ∃ q, ask = .assert q := by
+  unfold Scope.keyCheck at h
+  split at h
+  · cases h; exact ⟨_, rfl⟩
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h; exact ⟨_, rfl⟩
+
+/-- 題名: 最初の文の前の確認を通れば、実行の前に在ったどのキーも、行が守っている。ただし、パイプラインが変えたテーブルを指さないキーは、実行の前の行が守っていたとする
+
+パイプラインが変えたテーブルを指すキーについては、何も仮定しない。
+
+変数:
+* `s` — 最初の文の前に見えるもの
+* `changed` — パイプラインが変えたテーブルと、行が期限で消えうる、自分のテーブル
+* `xs` — 最初の文の前の確認と、そこで使う関数の意味
+* `S` — スクリプトの前のテーブルの内容
+* `T0` — その行
+* `gone` — 期限で行が消えうるテーブル
+* `E` — テーブルが在るかどうか
+* `st` — 確認の前の状態
+* `st'` — 確認の後の状態 -/
+theorem first_keys {changed : List String} {xs : List (Meaning × Command)} (hx : xs.map (·.2) = s.firstChecks changed) (hM : ∀ x ∈ xs, CheckMeant x.1)
+    (hb : ∀ t ∈ s.tables, ∀ k ∈ keysOf s.known true t.name [] [] s.keys, k.refers.any (changed.contains ·.1) = false → KeepsKey T0 s t k st)
+    (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone s st' := by
+  have quiet : ∀ x ∈ xs, ∃ q, x.2 = .assert q := fun x hx' => by
+    have := List.mem_map_of_mem (f := (·.2)) hx'
+    rw [hx] at this
+    obtain ⟨t, _, h⟩ := List.mem_flatMap.1 this
+    obtain ⟨k, _, h⟩ := List.mem_filterMap.1 h
+    split at h
+    · exact keyCheck_assert h
+    · cases h
+  intro t ht k hk _ hq st1 st3
+  cases asks_quiet quiet hr
+  by_cases hc : k.refers.any (changed.contains ·.1) = true
+  · obtain ⟨ask, ha⟩ := Option.isSome_iff_exists.1 hq
+    refine asks_hold st1 (fun r e => (st3 r e).2.1) ha hM quiet hr ?_
+    rw [hx]
+    exact List.mem_flatMap.2 ⟨t, ht, List.mem_filterMap.2 ⟨k, List.mem_eraseDups.2 hk, by rw [hc]; exact ha⟩⟩
+  · exact hb t ht k hk (Bool.eq_false_iff.2 hc)
+
+/-- 題名: 最後の文の後の確認を通れば、プロジェクトのほかの要素が、残るテーブルに宣言するキーも、行が守っている
+
+キーの列がテーブルに無いものと、指すテーブルの列が見えないものは除く。どちらも、外で確かめる前提として挙げる（`Translate.keyPremises`）。
+
+変数:
+* `s` — 最後の文の後に見えるもの
+* `late` — ほかの要素が宣言するキーと、そのテーブル
+* `n` — テーブルの名前
+* `t` — そのテーブル
+* `k` — そのキー
+* `xs` — 最後の文の後の確認と、そこで使う関数の意味
+* `S` — スクリプトの前のテーブルの内容
+* `T0` — その行
+* `gone` — 期限で行が消えうるテーブル
+* `E` — テーブルが在るかどうか
+* `st` — 確認の前の状態
+* `st'` — 確認の後の状態 -/
+theorem last_keys {late : List (String × TableKey)} {xs : List (Meaning × Command)} (hx : xs.map (·.2) = s.lastChecks late) (hM : ∀ x ∈ xs, CheckMeant x.1)
+    (hk : KeysStand S T0 gone s st) (hg : s.given = []) (hr : Script.Ev E S st xs (st', none)) :
+    KeysStand S T0 gone s st' ∧ ∀ n k, (n, k) ∈ late → ∀ t, s.table? n = some t → t.hasColumns k.columns = true → (s.keyCheck t k).isSome = true → Steady S T0 t.name → Firm S T0 gone k → KeepsKey T0 s t k st' := by
+  have quiet : ∀ x ∈ xs, ∃ q, x.2 = .assert q := fun x hx' => by
+    have := List.mem_map_of_mem (f := (·.2)) hx'
+    rw [hx] at this
+    obtain ⟨y, _, h⟩ := List.mem_filterMap.1 this
+    split at h
+    · cases h
+    · obtain ⟨t, _, h⟩ := Option.bind_eq_some_iff.1 h; exact keyCheck_assert h
+  cases asks_quiet quiet hr
+  refine ⟨hk, fun n k hl t ht hc hq st1 st3 => ?_⟩
+  have hn : t.name = n := by simpa using List.find?_some ht
+  by_cases h : (keysOf s.known true n [] [] s.keys).contains k = true
+  · exact hk t (List.mem_of_find?_eq_some ht) k (by rw [hn]; simpa using h) (by unfold Scope.pending; rw [hg]; rfl) hq st1 st3
+  · obtain ⟨ask, ha⟩ := Option.isSome_iff_exists.1 hq
+    refine asks_hold st1 (fun r e => (st3 r e).2.1) ha hM quiet hr ?_
+    rw [hx]
+    refine List.mem_filterMap.2 ⟨(n, k), hl, ?_⟩
+    rw [Bool.eq_false_iff.2 h, ht]
+    simp [Option.filter, hc, ha]
 
 end Flowtract.GoogleSql.Tree

@@ -1201,7 +1201,7 @@ def copiesFit (n : RawNode) (own : Option GoogleSql.Tree.ScopeTable) (scopes : L
 before the run, so that no run may leave another default value.
 
 意味: スクリプトの後に見えるもの `scopes` の確認。LIKE、COPY、CLONE の元に、引き継がれる制限と、分割の期限が無いこと。`own`（作成の後のテーブル）で分かっている
-既定の値が、どのスクリプトの後でも同じであること。複製のジョブを送るノードでは、分割も同じであること（`copiesFit`）。操作のほかのノードでは、文が分割の期限を設定しないこと。操作では、その期限で行が消えることを文に書き加える（`operationCommands`）。 -/
+既定の値が、どのスクリプトの後でも同じであること。複製のジョブを送るノードでは、分割も同じであること（`copiesFit`）。契約の述べる処理が書くテーブルに、代わりの文が残っていないこと（残れば、そのキーを確かめていない）。操作のほかのノードでは、文が分割の期限を設定しないこと。操作では、その期限で行が消えることを文に書き加える（`operationCommands`）。 -/
 def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleSql.Tree.ScopeTable) (scopes : List GoogleSql.Tree.Scope) : M Unit :=
   match scopes.findSome? (unlisted? n) with
   | some f => stopUnsupported n.name "CREATE FUNCTION" (unlistedText f)
@@ -1219,7 +1219,7 @@ def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleS
     match own.bind fun own => scopes.findSome? fun s => (s.table? n.name).bind own.difference with
     | some c => stopUnsupported n.name "update" ("a run leaves another default value of the column " ++ c ++
         " than the creation of the table, so that the next run would not find what was read. Write the same default value in the statements that create the table")
-    | none => if copiesFit n own scopes then .ok () else stopUnsupported n.name "update"
+    | none => if copiesFit n own scopes then (if scopes.all (·.given.isEmpty) then .ok () else stopFailed ("node " ++ n.name ++ ": the statements for a contract leave out a table that it writes, so that its keys were not asked")) else stopUnsupported n.name "update"
       "with copy_partitions dbt copies partitions into the table, so it has to keep the partitioning and the clustering that the settings declare. A statement around the query drops the table or makes it before the tool does, or leaves it with another partitioning or clustering, or with one that is not known. Neither drop the table nor make it anew in a hook"
 
 /-- 題名: 読み終えたスクリプトが定義した残る関数は、どれも、読み取りがノードの文字列に見つけたものである
