@@ -33,7 +33,8 @@ the pages do not contradict.
 | RAISE | always fails | [PL] RAISE |
 | RETURN | stops the execution of the script | [PL] RETURN |
 | a call of a temporary function | the outcomes of its body on the values of the arguments; besides, a subquery or an external call in the body may fail although its place is not reached, as one in the statement itself may, also through functions that call functions (`Meaning.define`, `Meaning.inside`) | observed on 2026-12-28: `IF(k = 0, 0, f(k))` over an array with the row k = 0 failed with the error of a subquery in the body of f, directly and through a second function, and gave 0 over a temporary table |
-| CREATE FUNCTION, CREATE PROCEDURE | an existing name fails, is replaced (OR REPLACE) or is kept (IF NOT EXISTS); BigQuery checks the body and may refuse it (`Made`) | [DDL]; observed on 2026-12-28 |
+| CREATE FUNCTION, CREATE PROCEDURE | an existing name fails, is replaced (OR REPLACE) or is kept (IF NOT EXISTS); BigQuery checks the body and may refuse it (`Made`, `World.refuses`) | [DDL]; observed on 2026-12-28 |
+| GRANT, REVOKE, SET OPTIONS and the forms of ALTER that change neither rows nor columns | fail or do nothing; in a transaction they may always fail (`Code.passed`) | [DDL]; [DCL] |
 | CALL | the body sees its parameters and not the variables of the caller; OUT and INOUT are written when it ends without an error; no variable twice as OUT or INOUT; a variable whose type is not that of its parameter may be refused before the body runs (`Unmatched`); at most 50 frames | [PL] CALL; [DDL] CREATE PROCEDURE; observed on 2026-12-28 |
 | EXECUTE IMMEDIATE | the text sees the values of USING and no variable; INTO: no row NULL, one row its values, more an error | [PL] EXECUTE IMMEDIATE |
 | transactions | ROLLBACK, and an end without COMMIT, bring the tables back; COMMIT and ROLLBACK without BEGIN fail; they are not nested; DDL on what is permanent fails | [PL]; [TX] |
@@ -56,7 +57,8 @@ the pages do not contradict.
 * What ROLLBACK does to variables, those of the callers included, to temporary functions and to `@@time_zone`: what they are now, or what they were at BEGIN (`RolledBack`).
 * DROP in a transaction, where the command does not say whether the table is temporary: it runs or fails (`Command.barred`).
 * A temporary function with OR REPLACE or IF NOT EXISTS: as written, or an error.
-* **What BigQuery checks of the body of a function or a procedure when it is created is not modelled**: which names it looks up, and what `strict_mode` changes. So such a statement may fail, whatever the body is (`Made`).
+* **What BigQuery checks of the body of a function or a procedure when it is created is not modelled**: which names it looks up, and what `strict_mode` changes. So such a statement may fail, whatever the body is (`Made`),
+  and which ones do is a part of the surroundings (`World.refuses`).
   Only a new temporary function whose body names no table and calls no function but built-in ones and those the script has made (`Asks.known`) does not: its body was read as an expression, and there is nothing
   outside it to look up.
 * A type that is not that of the parameter, for OUT and INOUT: the CALL fails before the body, or when it ends; where the type is coerced, it may succeed (`World.Calls`, `Outs`).
@@ -77,7 +79,7 @@ about the reading of a script has to show there, too, that every value of the pa
 and `Scan.Fits` for all other parts (`Expr.outcome`, `Stmt.outcome`), and `define_answered` for calls of functions of the script. For INSERT, UPDATE, DELETE and MERGE it is proved of their queries and expressions only, not of the statement.
 
 **Left out**, because the reader refuses it or it belongs to the environment: labels; `@@row_count`, `@@error`, `@@script` and the other system variables that a script reads or sets (`@@dataset_id`,
-`@@dataset_project_id`, `@@location`, `@@max_staleness_override`, `@@query_label` among them) other than `@@time_zone`; RAISE without a text is a failure like any other, because the kind of an error is not kept; DROP FUNCTION and DROP PROCEDURE; GRANT, REVOKE and the forms of ALTER that change neither rows nor columns;
+`@@dataset_project_id`, `@@location`, `@@max_staleness_override`, `@@query_label` among them) other than `@@time_zone`; RAISE without a text is a failure like any other, because the kind of an error is not kept; DROP FUNCTION and DROP PROCEDURE;
 ALTER of columns, which the reader turns into a CREATE; which definition the body of an older function calls after OR REPLACE of the function it names (`Memory.meaning`); bodies of stored procedures and functions
 (`unknown`, or the meaning of the function in `World.meaning`); sessions, so that every script starts anew; the size limits of variables and the nesting limit of blocks; quota, rights, cancellation and conflicts with other transactions.
 -/
@@ -123,7 +125,8 @@ this name (`Fn.variable?`).
 * `execute` — `EXECUTE IMMEDIATE text INTO into USING values`。値には、文字列を読んだ文がそれを読む名前（`usingVars`）を付ける
 * `outside` — スクリプトの外の処理。`tables` と `vars` は、契約が、書くと述べるテーブルと変数
 * `start`、`commit`、`rollback` — トランザクション
-* `zone` — `SET @@time_zone = e` -/
+* `zone` — `SET @@time_zone = e`
+* `passed` — 行も列も変えない文（GRANT、`SET OPTIONS` など）。`what` は、文の言うこと、`name` は、その対象 -/
 inductive Code where
   | skip
   | seq (p q : Code)
@@ -152,6 +155,7 @@ inductive Code where
   | commit
   | rollback
   | zone (e : Expr)
+  | passed (what name : String)
 
 /-- **A statement as it is written**, not one the reader makes. `Command` serves both, so that a `Code` could hold what no script says: a statement under a flag, an assignment to variables that are kept as tables,
 and a query whose rows belong to the next statement. A claim about scripts as they are written takes `Code.Written` as a premise.
@@ -167,7 +171,7 @@ def Code.Written : Code → Prop
   | .tables cs => ∀ c ∈ cs, c.Written
   | .seq p q | .ifs _ p q | .guarded p q => p.Written ∧ q.Written
   | .hold _ _ p | .block p | .whilst _ p | .repeats p _ | .loop p | .each _ _ p | .procedure _ _ _ p => p.Written
-  | .skip | .function .. | .declare .. | .set .. | .fields .. | .raise _ | .leave | .next | .return | .call .. | .execute .. | .outside .. | .start | .commit | .rollback | .zone _ => True
+  | .skip | .function .. | .declare .. | .set .. | .fields .. | .raise _ | .leave | .next | .return | .call .. | .execute .. | .outside .. | .start | .commit | .rollback | .zone _ | .passed .. => True
 
 /-! ## The state of a run -/
 
@@ -289,6 +293,17 @@ inductive Read where
   | refused
   | unknown
 
+/-- **Statements on which something outside the script has a say.** What the script itself decides, such as a name that it has made before, stands in the rules (`Made`).
+
+意味: 成功するかどうかを、スクリプトの外のことも決める文。
+
+* `function`、`procedure` — 関数か手続きを作ること。BigQuery は、作るときに本体を調べる
+* `passed` — 行も列も変えない文 -/
+inductive Judged where
+  | function (name : String) (d : FunDef)
+  | procedure (name : String) (p : Procedure)
+  | passed (what name : String)
+
 /-- 意味: スクリプトの周り。
 
 * `there` — テーブルが前からあるか（分からなければ「なし」）
@@ -296,7 +311,8 @@ inductive Read where
 * `meaning` — 関数の意味。トランザクションの始まりの時刻、文の始まりの時刻、既定の時間帯で決まる。時刻は番号で表し、番号の大きい時刻は、小さい時刻より早くない
 * `isZone` — 時間帯の名前であること
 * `read` — 計算した文字列を、BigQuery が、そのときの状態で何の文として読むか
-* `outside` — 外の処理が、引数の値と、始まる前のテーブルの内容から、してよいこと。テーブルごとの新しい内容（消すなら「なし」）と変数ごとの値か、失敗 -/
+* `outside` — 外の処理が、引数の値と、始まる前のテーブルの内容から、してよいこと。テーブルごとの新しい内容（消すなら「なし」）と変数ごとの値か、失敗
+* `refuses` — BigQuery が、その状態で、その文を断るかもしれないこと。権限や、本体の検査のように、スクリプトの外で決まること -/
 structure World where
   there : String → Option Bool
   before : State → Meaning → Tables
@@ -304,6 +320,7 @@ structure World where
   isZone : Value → Prop
   read : Memory → String → Read
   outside : String → List Value → Tables → Except Err (List (Option (List (List Value))) × List Value) → Prop
+  refuses : Memory → Judged → Prop
 
 /-- 意味: 計算した文字列も、書かれたままの文として読むこと。`Code.Written` とともに、`EXECUTE IMMEDIATE` のあるスクリプトの前提になる。 -/
 def World.Written (W : World) : Prop := ∀ m s p, W.read m s = .other p → p.Written
@@ -757,7 +774,7 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
       (¬ (m.saved.isSome = true ∧ cs.any (fun c => c.barred == some true) = true) ∧ W.During m (fun m M => answered (W.Steps M m cs m.tables) fun r o => o = wrote m r) o)
   | .function n mode temp d, m => fun o =>
       if temp = false ∧ m.saved.isSome = true then o = .failed m
-      else Made (temp = false ∨ mode ≠ .new ∨ d.body.mentions ≠ [] ∨ ¬ d.body.Meets (.known m.funs)) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs } o
+      else Made ((temp = false ∨ mode ≠ .new ∨ d.body.mentions ≠ [] ∨ ¬ d.body.Meets (.known m.funs)) ∧ W.refuses m (.function n d)) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs } o
   | .declare ns t l v, m => fun o => if IsLimit l = false then o = .unknown else if ns.any (fun n => (m.var? n).isSome) = true ∨ ¬ ns.Nodup then o = .failed m else
       ∃ ss k, ss.length = ns.length ∧ Rises m.now ss k ∧ answered (W.Declared m ns ss t l v) (fun r o => match r with
         | .ok vs => o = .on ((m.at k).declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
@@ -785,13 +802,14 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
   | .next, m => fun o => o = .again m
   | .return, m => fun o => o = .returned m
   | .procedure n mode ps p, m => fun o => if m.saved.isSome then o = .failed m
-      else Made True (if (m.procs.lookup n).isSome then some true else none) mode m { m with procs := (n, ⟨ps, p⟩) :: m.procs } o
+      else Made (W.refuses m (.procedure n ⟨ps, p⟩)) (if (m.procs.lookup n).isSome then some true else none) mode m { m with procs := (n, ⟨ps, p⟩) :: m.procs } o
   | .call n as, m => W.Calls below m n as
   | .execute e ns us, m => W.Executes below m e ns us
   | .outside n as ts ns, m => W.Outside m n as ts ns
   | .start, m => Started m
   | .commit, m => fun o => o = if m.saved.isSome then .on { m with saved := none } else .failed m
   | .rollback, m => RolledBack m
+  | .passed what name, m => fun o => ((m.saved.isSome = true ∨ W.refuses m (.passed what name)) ∧ o = .failed m) ∨ o = .on m
   | .zone e, m => W.During m fun m M => answered (told (W.Eval M m e)) fun r o => match r with
       | .ok v => (W.isZone v ∧ o = .on { m with zone := v }) ∨ (¬ W.isZone v ∧ o = .failed m)
       | .error _ => o = .failed m

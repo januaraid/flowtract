@@ -5,6 +5,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceTrail
 import Flowtract.GoogleSql.Tree.Script.ReferenceCall
 import Flowtract.GoogleSql.Tree.Script.ReferenceInto
 import Flowtract.GoogleSql.Tree.Script.ReferenceUndo
+import Flowtract.GoogleSql.Tree.Script.ReferenceMade
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.ReferenceStraight — a script that was read in its own shape
@@ -19,7 +20,7 @@ several names of one DECLARE (`World.Together`); handlers that never end normall
 a default time zone that is a constant and that BigQuery knows (`World.isZone`); a computed text that the read script asserts and whose parse is the statement read for it (`Prologue`, and the premise on
 `World.read`); a CALL of a procedure of the script that copies arguments and variables without changing them (`Calls`, `Backs`), outside a scene with a default time zone; texts and bodies that make no function and set no
 default time zone; a transaction that begins and ends in the same list of statements (`alike` regroups the list by `seq_assoc`), without DDL on what is permanent, and with ROLLBACK without a change of a variable, a function or the default time
-zone that was there before (`Undoes`, with its premise that the rows of a table fit the columns by which it is read); for INTO, columns of exactly the types of the variables (for another type the documents do not say whether BigQuery converts or refuses); below the limit of the depth of calls; no default time zone, no variable, function or procedure from outside at the start (`Like.start`). The times do not go back along the
+zone that was there before (`Undoes`, with its premise that the rows of a table fit the columns by which it is read); statements that change neither rows nor columns, CREATE FUNCTION and CREATE OR REPLACE PROCEDURE, when nothing outside refuses them (`World.refuses`; for the first the premise is the delivered one, `World.Confirmed`); for INTO, columns of exactly the types of the variables (for another type the documents do not say whether BigQuery converts or refuses); below the limit of the depth of calls; no default time zone, no variable, function or procedure from outside at the start (`Like.start`). The times do not go back along the
 places: this is `Core.MomentsFit.ordered`, for the statements of the script. What is assumed of the world stands in `Script.ReferenceSim`.
 -/
 
@@ -78,7 +79,7 @@ theorem unread_fails {Can : α → Nat → Meaning → Prop} (hC : ∀ a k, ∃ 
 
 /-- **A straight script and what was read for it.** `Γ`: what is visible before it, `Γ'` behind it.
 
-意味: 文、DECLARE、SET、IF、CASE、RAISE、ブロック、普通には終わらないハンドラー、回数だけ並べた WHILE、REPEAT、LOOP、FOR、定数の `SET @@time_zone`、`EXECUTE IMMEDIATE`、CALL、トランザクションからなるスクリプトの、書かれたものと、読んだものが、形が同じで、文と条件が同じで、代入の式が、変換と制限を当てはめたものであること。`Can` は、
+意味: 文、DECLARE、SET、IF、CASE、RAISE、ブロック、普通には終わらないハンドラー、回数だけ並べた WHILE、REPEAT、LOOP、FOR、定数の `SET @@time_zone`、`EXECUTE IMMEDIATE`、CALL、トランザクション、行も列も変えない文からなるスクリプトの、書かれたものと、読んだものが、形が同じで、文と条件が同じで、代入の式が、変換と制限を当てはめたものであること。`Can` は、
 場所ごとの、選べる意味で、どの時刻の結果にも、選べる意味があること。`Γ` は、前と後の、見えるもの。`rd` は、読んでよい名前、`wr` は、書いてよい名前。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
 inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) : Scene → Code → Flow α → Scene → Prop
   | skip {Γ : Scene} : Matched W S P rd wr Can R Γ .skip .done Γ
@@ -161,6 +162,11 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
   | undone {Γ Γ' : Scene} {p : Code} {f : Flow α} {ss : List Tree.Saved} {as bs : List α} : Γ.saved = none → Undoes W S P wr R Γ ss as bs f → Γ.callers = [] → Γ'.callers = [] →
       Γ'.funs = Γ.funs → Γ'.zone = Γ.zone → (∀ v, Matched W S P rd wr Can R { Γ with saved := some v } p f { Γ' with saved := some v }) →
       Matched W S P rd wr Can R Γ (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) { Γ' with saved := none }
+  | passed {Γ : Scene} {what name : String} : Γ.saved = none → (∀ m, ¬ W.refuses m (.passed what name)) → Matched W S P rd wr Can R Γ (.passed what name) .done Γ
+  | function {Γ : Scene} {n : String} {mode : CreateMode} {temp : Bool} {d : FunDef} : Creates Γ n mode temp →
+      ((temp = true ∧ d.body.mentions = [] ∧ d.body.Meets (.known Γ.funs)) ∨ ∀ m, ¬ W.refuses m (.function n d)) → Matched W S P rd wr Can R Γ (.function n mode temp d) .done { Γ with funs := (n, d) :: Γ.funs }
+  | procedure {Γ : Scene} {n : String} {d : Procedure} : Γ.saved = none → (∀ m, ¬ W.refuses m (.procedure n d)) →
+      Matched W S P rd wr Can R Γ (.procedure n .replace d.params d.body) .done { Γ with procs := (n, d) :: Γ.procs }
   | alike {Γ Γ' : Scene} {p q : Code} {f : Flow α} : (∀ n m o, p.Run W n m o → q.Run W n m o) → Matched W S P rd wr Can R Γ q f Γ' → Matched W S P rd wr Can R Γ p f Γ'
 
 /-- The conditions of `test_like` are asked where nothing that was there before changes. -/
@@ -175,7 +181,7 @@ theorem test_still {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r
 dependencies). A statement may ask for the current time: it runs under one of the meanings its place may have (`readsAny`), and `straight_choice` gives one meaning for every place of the run. What else is asked of the
 script is in `Matched`.
 
-題名: 文、DECLARE、SET、IF、RAISE、ブロック、普通には終わらないハンドラー、繰り返し、`EXECUTE IMMEDIATE`、CALL、トランザクションからなるスクリプトを、繰り返しは回数だけ並べ、文字列の文と手続きの本体はその場所に書いて読み、変数の値がどれもそのまま保存される型で、代入を読んだ式が書かれた代入のすることを許し、
+題名: 文、DECLARE、SET、IF、RAISE、ブロック、普通には終わらないハンドラー、繰り返し、`EXECUTE IMMEDIATE`、CALL、トランザクション、行も列も変えない文からなるスクリプトを、繰り返しは回数だけ並べ、文字列の文と手続きの本体はその場所に書いて読み、変数の値がどれもそのまま保存される型で、代入を読んだ式が書かれた代入のすることを許し、
 どの文にも、どの時刻の結果を許す意味もあり、スクリプトが読むビューの内容がスクリプトの書くもので変わらないなら、書かれたスクリプトが普通に終わるとき、
 読んだものも、同じテーブルと変数の値で普通に終わりうるか、失敗しうる。書かれたスクリプトが失敗するとき、読んだものも失敗しうる
 
@@ -222,6 +228,9 @@ theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS
   | call hl hd ha hz hu hc hb _ hf hg hz' hk h1 => exact sim_call hS hl hd ha hz hu hc hb h1 hf hg hz' hk
   | committed hs _ h1 => exact sim_committed hs h1
   | undone hs hu hc hc' hf hz _ h1 => exact sim_undone hC hs hu hc hc' hf hz h1
+  | passed hs h => exact sim_passed hs h
+  | function hc h => exact sim_function hc h
+  | procedure hs h => exact sim_procedure hs h
   | alike hq _ h1 => exact fun n m s hm => ⟨fun t ht => (h1 n m s hm).1 t (hq _ _ _ ht), fun o ho => (h1 n m s hm).2 o (hq _ _ _ ho)⟩
 
 /-! ### One meaning for every place -/

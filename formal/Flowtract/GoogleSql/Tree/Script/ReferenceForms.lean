@@ -24,7 +24,7 @@ variable {W : World}
 /-- 意味: スクリプトの文の形。`sequence` は、文の並び。`table` は、テーブルについての文。`handler` は、EXCEPTION のあるブロック。 -/
 inductive Form where
   | sequence | table | function | declare | set | fields | conditional | caseOf | raise | block | handler | whilst | repeats | loop | each | leave | next | return
-  | procedure | call | execute | outside | transaction | zone
+  | procedure | call | execute | outside | transaction | zone | passed
   deriving DecidableEq, Repr
 
 /-- 意味: 書かれたスクリプト `p` が、形 `f` であること。 -/
@@ -53,10 +53,11 @@ def Form.Is : Form → Code → Prop
   | .outside, p => ∃ n as ts ns, p = .outside n as ts ns
   | .transaction, p => p = .start ∨ p = .commit ∨ p = .rollback
   | .zone, p => ∃ e, p = .zone e
+  | .passed, p => ∃ what name, p = .passed what name
 
 /-- 意味: 読み取りが構文木から取り出す部分の種類ごとの、もとの文の形。断る種類（`other`）では、空。 -/
 def _root_.Flowtract.GoogleSql.Tree.Shape.forms : Shape → List Form
-  | .statement ddl => if ddl then [.table, .function] else [.table]
+  | .statement ddl => if ddl then [.table, .function, .passed] else [.table, .passed]
   | .change => [.table]
   | .declare .. => [.declare]
   | .set .. => [.set]
@@ -102,6 +103,7 @@ theorem form_is : ∀ f : Form, ∃ p, f.Is p
   | .outside => ⟨_, "", [], [], [], rfl⟩
   | .transaction => ⟨_, .inl rfl⟩
   | .zone => ⟨_, .lit default .null false 0, rfl⟩
+  | .passed => ⟨_, "", "", rfl⟩
 
 /-! ## What the rules say -/
 

@@ -55,7 +55,7 @@
 | 計算できない文字列（契約） | `effectPieces` | 葉 | 参照は、`World.read` か `World.outside` の 1 つの効果。読んだ側は、ASSERT、代入、`CREATE OR REPLACE`、中身の入れ替えの並び。契約が満たされることから、並びが効果を許すことを導く |
 | スクリプトの作る手続きの `CALL` | `Shape.call`、`back` | 済\* | 既定の時間帯が設定されていないこと（本体が、設定する前の時間帯で始まることも、参照は許す）。本体が関数を作らず、時間帯を変えないこと。`OUT` と `INOUT` に配列が無いこと |
 | 外の手続きの `CALL`（契約） | `Shape.outside`、`effectPieces` | 葉 | 契約のある EXECUTE IMMEDIATE と同じ |
-| `CREATE OR REPLACE PROCEDURE` | `Shape.defined` | 葉 | 下の「失敗の扱い」 |
+| `CREATE OR REPLACE PROCEDURE` | `Shape.defined` | 済\* | 前提は、本体の検査で断られないこと（`World.refuses`）。下の「失敗の扱い」 |
 
 ## トランザクション
 
@@ -75,11 +75,11 @@
 | `DROP TABLE [IF EXISTS]` | `drop` | 済 | |
 | 前のジョブで終わった一時テーブルと同じ名前を作るか消す文 | `Scope.ended` | 済\* | 先に付く静かな DROP について、同上 |
 | 1 つの文から複数の `Command` になるもの（キーの検査、既定の値の検査が付く文） | `keyChecks`、`RawStmt.checks` | 済\* | 読んだ文の並びが書かれた文のすることをすること（`Covers`）を、渡された変換について示すこと |
-| `CREATE FUNCTION`（SQL、一時的なものも） | `function`、`Scope.functionOf` | 葉 | `Code.function` と、呼び出しを本体に置き換えること。部品に `Tree.item_rewritten`、`item_inner` |
+| `CREATE FUNCTION`（SQL、一時的なものも） | `function`、`Scope.functionOf` | 済\* | 作る文は済み。後に残る関数の前提は、本体の検査で断られないこと。呼び出しを本体に置き換えることは、式ごとの条件（`VarTypes.Sees`）で、渡された変換について示すことは残る。部品に `Tree.item_rewritten`、`item_inner` |
 | `CREATE TEMP FUNCTION … LANGUAGE js`（契約） | 同上 | 葉 | 契約の関数としての意味 |
 | `ALTER TABLE` の列の追加、削除、改名、型の変更 | `alter`、`Scope.alterOf` | 定義 | 読んだ側は、内容を作り直す `CREATE OR REPLACE TABLE` にする。`ALTER` そのものの意味が要る。部品に `remake_rows` |
-| `ALTER TABLE` の既定の値、NOT NULL、キー、`SET OPTIONS`（列の設定も）、`ALTER VIEW SET OPTIONS` | `alter`、`options` | 定義 | 読んだ文は無い。書かれた文が失敗しうることを言えない。成功は、いまは外部確認の前提 |
-| `GRANT` | `access false` | 定義 | 同上 |
+| `ALTER TABLE` の既定の値、NOT NULL、キー、`SET OPTIONS`（列の設定も）、`ALTER VIEW SET OPTIONS` | `alter`、`options` | 済\* | 読んだ文は無い。前提は、渡した一覧に挙がる文が成功すること（`World.Confirmed`）。既定の値などを後の文が使うことは、読んだ木の側にある |
+| `GRANT` | `access false` | 済\* | 同上。トランザクションの中は、読み取りが断る |
 | 契約のある処理が行だけを変えるテーブル | `ItemKind.refill` | 葉 | 契約の効果の一部。部品に `item_refilled` |
 
 ## どの形にも付く条件
@@ -97,8 +97,8 @@
 
 ## 失敗の扱い
 
-参照が許す失敗を、読んだ文がまったく持たない形がある。扱いは次のとおりで、まだどれも証明していない。
+参照が許す失敗を、読んだ文がまったく持たない形がある。扱いは次のとおり。
 
-- 行も列も変えないので読まない文（`GRANT`、`REVOKE`、`SET OPTIONS`、`ALTER` の一部）: 参照では「失敗するか、何もしない」とする。定理の前提は、`Delivered.statementPremises` に挙がる文がどれも成功することで、渡された一覧に結び付ける。一覧に無い文があれば、その文について定理は成り立たない。
-- `CREATE PROCEDURE`、`CREATE FUNCTION`: 一般の前提にしない。スクリプト自身が決めること（すでに作った名前の普通の CREATE、合わない本体、先に消した名前）は、意味の側で述べる。実行の前の状態が決めることは、「手続き p は、実行の前に無い」のように、名前を挙げた前提にする。前の実行が残したために 2 回目の実行が必ず失敗するときは、前提の中に隠さない。
+- 行も列も変えないので読まない文（`GRANT`、`SET OPTIONS`、`ALTER` の一部）: 参照では「失敗するか、何もしない」とする（`Code.passed`）。前提は `World.Confirmed` で、渡した前提の文が挙げる文についてだけ、成功すると言う。一覧に無い文については、何も言わない（`sim_passed`）。`REVOKE` は、読み取りが断る。
+- `CREATE PROCEDURE`、`CREATE FUNCTION`: スクリプト自身が決めることは、意味の側で述べる（`Made`、`Creates`）。実行の前の状態が決めることを前提にする形は無い。後に残るものを作る文では、読み取りが OR REPLACE のものだけを受け入れ、`CREATE PROCEDURE p` と `CREATE FUNCTION p.d.f` を断るからである。このため、前の実行が残したもので 2 回目の実行が失敗することも無い。残るのは、BigQuery が本体を調べて断ることで、SQL が正しいという前提に当たる。
 - 行を変える文の成功は、前提にしない。

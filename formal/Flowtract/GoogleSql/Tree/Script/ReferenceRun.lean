@@ -294,13 +294,14 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
   | .function n mode temp d, m => by
     by_cases h : temp = false ∧ m.saved.isSome = true
     · exact ⟨_, by simp only [Code.Step]; rw [ite_eq_left h]⟩
-    · obtain ⟨o, ho⟩ := made_some (temp = false ∨ mode ≠ .new ∨ d.body.mentions ≠ [] ∨ ¬ d.body.Meets (.known m.funs)) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs }
+    · obtain ⟨o, ho⟩ := made_some ((temp = false ∨ mode ≠ .new ∨ d.body.mentions ≠ [] ∨ ¬ d.body.Meets (.known m.funs)) ∧ W.refuses m (.function n d)) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs }
       exact ⟨o, by simp only [Code.Step]; rw [ite_eq_right h]; exact ho⟩
   | .procedure .., m => by
     simp only [Code.Step]
     split
     · exact ⟨_, rfl⟩
     · exact made_some ..
+  | .passed .., _ => ⟨_, .inr rfl⟩
   | .declare ns t l v, m => by
     simp only [Code.Step]
     split
@@ -449,7 +450,7 @@ theorem Within.returns {m : Memory} {l : List (String × String)} (h : Within R 
 
 theorem step_within {B B' : Code → Memory → Outcome → Prop} (hb : ∀ p m, Within (B p m) (B' p m)) : ∀ (p : Code) (m : Memory), Within (p.Step W B m) (p.Step W B' m)
   | .skip, _ | .function .., _ | .raise _, _ | .leave, _ | .next, _ | .return, _ | .procedure .., _ | .commit, _ | .tables _, _ | .declare .., _ | .set .., _
-  | .fields .., _ | .outside .., _ | .start, _ | .rollback, _ | .zone _, _ => .refl
+  | .fields .., _ | .outside .., _ | .start, _ | .rollback, _ | .zone _, _ | .passed .., _ => .refl
   | .seq p q, m => .andThen (step_within hb p m) (step_within hb q)
   | .ifs _ p q, m => .choice (step_within hb p) (step_within hb q)
   | .hold _ _ p, m => .during fun _ _ => .answered fun
@@ -568,6 +569,7 @@ theorem step_ended {below : Code → Memory → Outcome → Prop} : ∀ (p : Cod
     · nofun
     · exact ended_made
   | .commit, _, m => by simp only [Ended, Code.Step]; split <;> nofun
+  | .passed .., _, _ => by rintro (⟨_, e⟩ | e) <;> cases e
   | .tables _, _, _ => by
     rintro (⟨_, _, e⟩ | ⟨_, h⟩)
     · cases e

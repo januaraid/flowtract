@@ -45,6 +45,7 @@ def world (clock : Nat → Meaning) : World where
   isZone _ := False
   read _ _ := .refused
   outside _ _ _ _ := False
+  refuses _ _ := False
 /-- 意味: `x` だけが見えること。 -/
 def onlyX : VarTypes := ⟨fun n => if n = "x" then some int else none, []⟩
 /-- 意味: どの変数も見えないこと。 -/

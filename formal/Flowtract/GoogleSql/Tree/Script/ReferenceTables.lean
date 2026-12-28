@@ -76,7 +76,7 @@ def Rows.Uses (rd : String → Prop) : Rows → Prop
 
 /-- 意味: スクリプトのどの文と式も、`rd` の名前だけを読み、`wr` の名前だけを書くこと。CALL、EXECUTE IMMEDIATE、外の処理では、偽。 -/
 def Code.Uses (rd wr : String → Prop) : Code → Prop
-  | .skip | .leave | .next | .return | .start | .commit | .rollback | .raise _ | .function .. | .procedure .. => True
+  | .skip | .leave | .next | .return | .start | .commit | .rollback | .raise _ | .function .. | .procedure .. | .passed .. => True
   | .seq p q | .guarded p q => p.Uses rd wr ∧ q.Uses rd wr
   | .tables cs => ∀ c ∈ cs, c.Meets (.within rd) ∧ ∀ n ∈ c.writes ++ c.dropped, wr n
   | .declare _ _ _ v => ∀ e ∈ v, e.Meets (.within rd)
@@ -375,6 +375,7 @@ theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome �
     split at ho
     · cases ho; exact hm
     · obtain ⟨t, _, rfl⟩ := ho; exact ⟨hm.1, fun s hs => by cases hs; exact hm.1⟩
+  | .passed .., _, m, hm => .self fun o ho => by rcases ho with ⟨_, rfl⟩ | rfl <;> exact hm
   | .commit, _, m, hm => .self fun o ho => by
     simp only [Code.Step] at ho
     split at ho <;> cases ho
