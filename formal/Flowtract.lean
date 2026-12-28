@@ -38,6 +38,7 @@ import Flowtract.Words.Help
 import Flowtract.Words.Parts.Added
 import Flowtract.Words.Parts.Premview
 import Flowtract.Words.Parts.Knowable
+import Flowtract.Words.Parts.Lifta
 import Flowtract.Words.Parts.Refilled
 import Flowtract.Words.Parts.Recursive
 import Flowtract.Words.Parts.Rest
@@ -146,6 +147,11 @@ import Flowtract.GoogleSql.Tree.Script.WiderStep
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.Checked
 import Flowtract.GoogleSql.Tree.Script.Rounds
+import Flowtract.GoogleSql.Tree.Called
+import Flowtract.GoogleSql.Tree.Script.Hidden
+import Flowtract.GoogleSql.Tree.Script.InForce
+import Flowtract.GoogleSql.Tree.Script.Touched
+import Flowtract.GoogleSql.Core.Builtin.Time.ZoneShown
 import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Merge.SnapshotSteps
@@ -283,6 +289,16 @@ import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses
+import Flowtract.Adapter.Relations
+import Flowtract.Translate.Asked
+import Flowtract.Translate.Ends
+import Flowtract.Translate.Kept
+import Flowtract.Translate.Lifted
+import Flowtract.Translate.QueryNames
+import Flowtract.Translate.Relations
+import Flowtract.Translate.RolledBack
+import Flowtract.Translate.Uses
+import Flowtract.Translate.Written
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
 import Flowtract.Reach

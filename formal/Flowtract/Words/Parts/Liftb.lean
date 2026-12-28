@@ -62,7 +62,7 @@ reading_phrase lbColumnList (cs : Option (List OutputColumn)) : "列の一覧{cs
 reading_phrase lbNotes (i : Verify.Input) : "{i}の報告の、反例についての注意の行の一覧" := Verify.counterexampleNotes i
 
 reading_names Flowtract.Verify.columns_printed : "g" => "出どころの記録", "s" => "仕様の述べる列", "a" => "SQLの列", "l" => "違いのJSONの一覧", "d" => "列の違い", "x" => "違いのJSONの値"
-reading_names Flowtract.Verify.conflict_printed : "p" => "対象の命題", "row" => "報告の行", "a" => "食い違う証明", "a'" => "受理された証明", "b" => "食い違う反例", "b'" => "確認された反例",
+reading_names Flowtract.Verify.conflict_printed : "p" => "対象の命題", "a" => "食い違う証明", "a'" => "受理された証明", "b" => "食い違う反例", "b'" => "確認された反例",
   "used" => "使った前提", "en" => "対象の証拠", "q" => "同じ文の命題"
 reading_names Flowtract.Verify.confirmed_in_row : "L" => "読み取ったプロジェクト", "en" => "対象の証拠"
 reading_names Flowtract.Verify.unread_printed : "row" => "報告の行", "x" => "要件体系の文", "t" => "未使用のテーブル", "c" => "文の定数", "note" => "書かれる文", "ts" => "書かれるテーブルの名前"
@@ -91,6 +91,13 @@ reading_names Flowtract.coverage_success_creation : "p" => "対象の命題", "c
 
 /-! ## What an established verification gives -/
 
+reading_phrase lbFits (m : Verify.Model) (E : Core.RunWorld) (db : Core.Database) (st : Nat → Core.Step) : "{m}の、入力{db}と選択{st}による実行（環境：{E}）で、INT64 に収まらない大きさが測られない" := m.Fits E db st
+reading_phrase lbRestates (T : Translate.Delivered) : "{T}の、実行の前の内容を使うテーブルの一覧" := T.stages.states
+reading_phrase lbNameFault (x : Verify.NameFault) : "名前の問題{x}を述べる文" := x.text
+reading_phrase lbSystemFault (cs : List Spec.ConstInfo) (s : Spec.System) : "要件体系{s}と、それが挙げる定数{cs}の形だけで決まる問題（無ければ値なし）" := Verify.systemFault? cs s
+reading_phrase lbCertificateFailure (c : Verify.Certificates) : "実行のデータについてのカーネルの答え{c}のうち、項を確かめられなかった最初の答えの説明（すべて確かめられたら値なし）" := Verify.certificateFailure c
+reading_phrase lbAged (ages : List Schema.Table) (t : Schema.Table) : "{t}に、ほかの宣言{ages}が同じ行について述べる期限を加えた宣言" := Translate.aged ages t
+
 reading_phrase lbNullAt (fs : List Schema.Field) (vs : List Schema.Shape) (p : List String) : "フィールド{fs}の STRUCT の値{vs}で、NULL を許さない場所{p}が NULL である" := Schema.NullAt fs vs p
 reading_phrase lbRequiredAt (fs : List Schema.Field) (p : List String) : "フィールド{fs}の中の場所{p}が、NULL を許さないと宣言されている" := Schema.RequiredAt fs p
 reading_phrase lbShapeOf (d : Datum) : "値{d}の、NULL の有無と入れ子の形" := Verify.shapeOf d
@@ -105,15 +112,15 @@ reading_names Flowtract.Schema.NullAt.requiredAt : "fs" => "フィールドの�
 reading_names Flowtract.Verify.names_reported : "x" => "問題のある名前", "r" => "理由の文", "a" => "前の文字", "b" => "後の文字"
 reading_names Flowtract.Verify.outcome_zero_iff : "L" => "読み取ったプロジェクト"
 
-reading_names Flowtract.Verify.history_database : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "ts" => "未使用のテーブル", "all" => "契約の一覧",
+reading_names Flowtract.Verify.history_database : "si" => "変換の段の入力", "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "ts" => "未使用のテーブル", "all" => "契約の一覧",
   "H" => "文別の入力の内容", "F" => "証明目標の入力", "chosen" => "選んだ読み取り", "E" => "実行の環境", "E'" => "二回目の実行の環境", "st" => "エンジンの選択"
 reading_names Flowtract.Verify.verified_schemas_all : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "L" => "読み取ったプロジェクト",
   "t" => "証明目標の入力テーブル", "u" => "宣言された入力テーブル"
-reading_names Flowtract.Verify.counterexample_whole_input : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "L" => "読み取ったプロジェクト", "en" => "対象の証拠",
+reading_names Flowtract.Verify.counterexample_whole_input : "si" => "変換の段の入力", "cx" => "反例", "base" => "反例の実行の状況", "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "L" => "読み取ったプロジェクト", "en" => "対象の証拠",
   "ds" => "前提の定義の一覧", "st" => "エンジンの選択", "F" => "完全な入力", "H" => "文別の入力の内容", "u" => "埋める中身"
 reading_names Flowtract.Verify.row_proved_holds : "L" => "読み取ったプロジェクト", "p" => "対象の命題", "user" => "証明の使う前提", "as" => "証明の使う前提の定義", "rd" => "要件の文",
   "all" => "明示された前提", "ds" => "明示された前提の定義"
-reading_names Flowtract.Verify.row_refuted_holds : "L" => "読み取ったプロジェクト", "p" => "対象の命題", "en" => "対象の証拠", "ds" => "前提の定義の一覧", "st" => "エンジンの選択"
+reading_names Flowtract.Verify.row_refuted_holds : "cx" => "反例", "base" => "反例の実行の状況", "L" => "読み取ったプロジェクト", "p" => "対象の命題", "en" => "対象の証拠", "ds" => "前提の定義の一覧", "st" => "エンジンの選択"
 reading_names Flowtract.Viewer.counterexample_notice : "sr" => "検証結果"
 reading_names Flowtract.Viewer.counterexample_output : "sr" => "検証結果"
 reading_names Flowtract.Viewer.counterexample_error : "sr" => "検証結果", "error" => "エラーの記録", "out" => "出力の記録"
