@@ -123,7 +123,7 @@ theorem clausesFor_same {a b : List Clause} (h : Each (Clause.Same M x x') a b) 
     · exact ⟨e, ih⟩
     · exact ih
 
-theorem written_same {a b : List Clause} (h : Each (Clause.Same M x x') a b) (n : Nat) : OptSame (Each (Expr.Same M x x')) (written a n) (written b n) := by
+theorem written_alike {a b : List Clause} (h : Each (Clause.Same M x x') a b) (n : Nat) : OptSame (Each (Expr.Same M x x')) (written a n) (written b n) := by
   unfold written
   have h := numbered_same h
   generalize numbered a = a at h
@@ -141,7 +141,7 @@ theorem written_same {a b : List Clause} (h : Each (Clause.Same M x x') a b) (n 
     · exact ih
 
 theorem Wrote.same {a b : List Clause} (h : Each (Clause.Same M x x') a b) {r n v} (hv : Wrote M x a r n v) : Wrote M x' b r n v := by
-  have h := written_same h n
+  have h := written_alike h n
   unfold Wrote at hv ⊢
   revert h hv
   cases written a n <;> cases written b n
@@ -230,7 +230,7 @@ theorem Dml.Ev.same {t : Target} {d d' : Dml} {res} (ht : Scan.Same M x x' t.sca
       (Each.mono (fun _ _ h' => h'.same h.2.2) h7) (fun hc => h8 ?_) h9 h10 h11
     obtain ⟨i, ⟨p, h12, h13, h14⟩, h15⟩ := hc
     refine ⟨i, ⟨p, h12, h13, ?_⟩, h15⟩
-    have := written_same h.2.2 p.2
+    have := written_alike h.2.2 p.2
     revert this h14
     cases written _ p.2 <;> cases written _ p.2 <;> first | exact fun h _ => h | exact fun _ h => h.elim | exact fun _ _ => rfl
   | mergeCond h1 h2 h3 h4 h5 =>
@@ -243,7 +243,7 @@ theorem Dml.Ev.same {t : Target} {d d' : Dml} {res} (ht : Scan.Same M x x' t.sca
     exact .mergeCondEarly (hs h1) (src h.1 h2) (Each.mono (fun _ _ h' => h'.replaced h.2.1) h3) (h.1.head ▸ h4) h8 h10 h11
   | @mergeErr s on cs ts ss hits js ns j n es e h1 h2 h3 h4 h5 h6 h7 h8 =>
     cases d' <;> try exact h.elim
-    have h9 := written_same h.2.2 n
+    have h9 := written_alike h.2.2 n
     rw [h7] at h9
     cases h10 : written _ n with
     | none => rw [h10] at h9; exact h9.elim
