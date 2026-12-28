@@ -17,8 +17,8 @@ The author asks for this by declaring the columns under that name. Without the d
 
 namespace Flowtract.Adapter
 
-/-- 意味: ノード `n` の SQL に書かれたテーブルの名前 `t` が、`n` にとって表すもの。前までの実行が残した内容を読むテーブルでは、その内容の名前。ほかでは、そのまま。 -/
-def RawNode.meant (n : RawNode) (t : String) : String := if n.past.contains t then pastName t else t
+/-- 意味: ノード `n` の SQL に書かれたテーブルの名前 `t` が、`n` にとって表すもの。前までの実行が残した内容を読むテーブルでは、その内容の名前。作るノードとの順序が決まっていないテーブルでは、`n` が見る内容の名前（`seenName`）。ほかでは、そのまま。 -/
+def RawNode.meant (n : RawNode) (t : String) : String := if n.past.contains t then pastName t else if n.drawn.contains t then seenName t n.name else t
 
 mutual
 /-- 意味: 列の型を、SQL に書く形にしたもの。長さ、桁、NOT NULL は書かない。 -/
@@ -46,21 +46,33 @@ def emptyQuery (t : Schema.Table) : String :=
   "SELECT " ++ ", ".intercalate (t.columns.map fun c =>
     "CAST(NULL AS " ++ (if c.mode = .repeated then "ARRAY<" ++ typeSql c.type ++ ">" else typeSql c.type) ++ ") AS " ++ backquoted c.name) ++ " FROM (SELECT 1 AS `one`) WHERE FALSE"
 
+/-- **The query that stands for a table that may be missing when it is read**: no row, and an error that BigQuery may or may not meet. The table is missing before the first run; whether the reader comes
+before the node that makes it is not declared.
+
+意味: テーブルがまだ無い実行で、読む文がテーブルを作るノードより先に動くかもしれず、動けば失敗することを表す問い合わせ。宣言された列を持ち、行は無く、失敗しうる。 -/
+def maybeMissingQuery (t : Schema.Table) : String :=
+  "SELECT " ++ ", ".intercalate (t.columns.map fun c =>
+    "CAST(NULL AS " ++ (if c.mode = .repeated then "ARRAY<" ++ typeSql c.type ++ ">" else typeSql c.type) ++ ") AS " ++ backquoted c.name) ++
+    " FROM (SELECT 1 AS `one`) WHERE FALSE AND CAST(ERROR('the table may not be there yet in the first run') AS BOOL)"
+
 /-- 意味: 前までの実行が残した内容を表すノード。`t` は、作者の宣言（名前は `pastName`）。テーブルが在る実行では、行の無い問い合わせの結果を加えるだけで、内容はそのままである。無い実行では、必ず失敗する（`missingQuery`）。
-ただし、読むノードが、読む前にテーブルを作る（`begun`）なら、行は無い（`emptyQuery`）。閉包のどの読むノードについてもそうであることは、変換が確かめる（`Translate.begunFault?`）。全件更新は無い。 -/
-def pastNode (t : Schema.Table) (begun : Bool := false) (mayWrite : List String := []) (between : List String := []) : RawNode where
+ただし、読むノードが、読む前にテーブルを作る（`begun`）なら、行は無い（`emptyQuery`）。閉包のどの読むノードについてもそうであることは、変換が確かめる（`Translate.begunFault?`）。読むノードと作るノードの順序が決まっていない（`unsure`）なら、行は無く、失敗しうる（`maybeMissingQuery`）。全件更新は無い。 -/
+def pastNode (t : Schema.Table) (begun : Bool := false) (mayWrite : List String := []) (between : List String := []) (unsure : Bool := false) : RawNode where
   name := t.table
   kind := .incremental
   aliases := []
   declaredDeps := []
-  compiledSql := some (if begun then emptyQuery t else missingQuery t)
+  compiledSql := some (if begun then emptyQuery t else if unsure then maybeMissingQuery t else missingQuery t)
   begun
+  unsure
   mayWrite
   between
   incremental := some {
     query := some ("SELECT * FROM " ++ backquoted t.table ++ " WHERE FALSE"), strategy := none, uniqueKey := .columns [], update := .append, fullRefresh := .never
     statement := .dataform { method := .insert } }
   relation := backquoted t.table
+
+theorem pastName_isPast (t : String) : isPastName (pastName t) = true := List.isSuffixOf_iff_suffix.2 ⟨t.toList, by rw [pastName, String.toList_append]⟩
 
 /-! ### Who runs the statements that read through a node
 

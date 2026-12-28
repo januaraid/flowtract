@@ -120,7 +120,7 @@ theorem step_parallel {V : Type} {js : List (Job V)} (hj : d.Played js d.nodes j
     | step h1 h2 _ ih =>
       obtain ⟨n, hn, e⟩ := List.mem_map.1 h1
       cases e
-      have he := edge.2 ⟨n, hn, rfl, h2⟩
+      have he := edge.2 ⟨n, hn, rfl, Adapter.awaited_sub h2⟩
       exact .inr (ih.elim (fun e => e ▸ .dep he) (.step he))
   -- what a node leaves is before every node that names it, and that node is another one
   have left : ∀ {m n t}, m ∈ d.nodes → n ∈ d.nodes → t = m.name ∨ t ∈ (m.source.others m.name).map (·.1) → t ∈ n.reads → Earlier (waits js) m.name n.name := by

@@ -3219,7 +3219,7 @@ def shownFault? (target : String) (done : List Done) : Option (String × String 
 
 /-- 意味: 並び `done` のうち、テーブル `t` が無ければ作る文を、自分か、宣言された依存をたどって必ず先に終わるノードが送るもの（`Done.begun`）の名前。並びは、依存先が先に来る。 -/
 def begunBy (t : String) (done : List Done) : List String :=
-  done.foldl (fun vs d => if d.begun.contains t || d.raw.declaredDeps.any vs.contains then vs ++ [d.raw.name] else vs) []
+  done.foldl (fun vs d => if d.begun.contains t || (Adapter.awaited d.raw.name d.raw.declaredDeps).any vs.contains then vs ++ [d.raw.name] else vs) []
 
 /-- 意味: 読み終えたノードの文が、ほかのノードのテーブル `t` を読むこと。結果に残らない文が読むもの（`Done.visits`）も数える。 -/
 def Done.touches (x : Done) (t : String) : Bool := x.reads.contains t || (x.raw.name != t && x.visits.any fun v => GoogleSql.Tree.current v.1 == t)
@@ -3244,10 +3244,21 @@ def begunFault? (done : List Done) : Option (String × String × String) :=
         (e.raw.name, "CREATE TABLE", "with another partitioning or clustering than the CREATE TABLE IF NOT EXISTS that makes the table before the first run, or with one that is not known: BigQuery refuses to replace it. " ++
           "Write the same PARTITION BY and CLUSTER BY there"))
 
+/-- **Two contents and no third.** The project was read as if the maker and the reader sent one query each (`Adapter.drawnFault?`); here it is compared with what is sent, after the functions they call and the keys that
+others declare were added.
+
+意味: 順序の決まっていない読み取りの、読むノードかテーブルを作るノードが、1 つのクエリの結果を書くだけではないために断る理由。 -/
+def seenFault? (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => if !Adapter.isSeenName d.raw.name then none else
+    let t := Adapter.pastTable d.raw.name
+    (done.find? fun e => (e.raw.name == t || e.raw.declaredDeps.contains d.raw.name) && !queryOnly e.raw).map fun e =>
+      (e.raw.name, "a read without an order", "no declared order says whether " ++ t ++ " is made before or after it is read (" ++ d.raw.name ++ "), and this node sends more than one query, " ++
+        "a function that it calls or a key that another element declares among it. This is not supported here. Declare the dependency on " ++ t)
+
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`target` は、対象の名前、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (target : String) (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((earlierFault? done cs).or ((shownFault? target done).or (begunFault? done)))))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((earlierFault? done cs).or (((shownFault? target done).or (seenFault? done)).or (begunFault? done)))))
 
 /-! ### Readings of an input at different moments
 
@@ -3297,7 +3308,7 @@ def Delivered.lines (d : Delivered) (n : String) (branch : Nat) (w : String) : L
 /-- 意味: ノード `n` が、宣言された依存を通して待つ、閉包のほかのノード。直接のものも、間接のものも。依存先のノードは、前後の文も含めて、`n` が始まる前に終わっている。 -/
 def Delivered.waits (d : Delivered) (n : String) : List String :=
   ((d.nodes.foldl (fun (acc : List (String × List String)) x =>
-    (x.name, ((x.dependencies.flatMap fun y => y :: (acc.lookup y).getD []).filter (· != x.name)).eraseDups) :: acc) []).lookup n).getD []
+    (x.name, (((Adapter.awaited x.name x.dependencies).flatMap fun y => y :: (acc.lookup y).getD []).filter (· != x.name)).eraseDups) :: acc) []).lookup n).getD []
 
 /-- 意味: 変換 `d` の読み取りを説明するのに使う事実。 -/
 def Delivered.around (d : Delivered) : ReadContext :=

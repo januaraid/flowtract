@@ -2,7 +2,7 @@ import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.Copies
 import Flowtract.Adapter.Logs
-import Flowtract.Adapter.Past
+import Flowtract.Adapter.Drawn
 import Flowtract.Ask
 
 /-!
@@ -172,15 +172,16 @@ def Reading.linkedNodes (r : Reading) (declared : List Schema.Table) : List RawN
   let procs := knownProcedures names made r.writers
   let unread := (r.writers.flatMap fun w => w.keysUnread names made procs).eraseDups
   let keys := (byEntry.map (·.2)).eraseDups
+  let implied := impliedNodes r.extraction.content.sources r.extraction.content.nodes
   (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions
-      (pastNodes r.extraction.content.sources r.writers declared (impliedNodes r.extraction.content.sources r.extraction.content.nodes)))).map fun n =>
+      (drawnNodes r.extraction.content.sources r.writers declared implied (pastNodes r.extraction.content.sources r.writers declared implied)))).map fun n =>
     (n.withKeys byEntry unread keys r.extraction.content.nodes).withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
 警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
 読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。
 SQL に名前のあるテーブルのうち、宣言が無くても順序の決まっているものを、依存先に加える（`impliedNodes`）。前までの実行が残した内容を読むと
-作者が宣言したものには、それを表すノードを加える（`pastNodes`。`declared` は、作者の宣言したスキーマ）。 -/
+作者が宣言したものには、それを表すノードを加える（`pastNodes`。`declared` は、作者の宣言したスキーマ）。順序の決まっていない読み取りにも、見る内容を表すノードを加える（`drawnNodes`）。 -/
 def Reading.linked (r : Reading) (declared : List Schema.Table) : Reading :=
   { r with extraction := { r.extraction with content := { r.extraction.content with nodes := (r.linkedNodes declared), sources := besideSources r.extraction.content.sources (r.linkedNodes declared) } }
            warnings := r.warnings ++ strayWarnings r.extraction.content.nodes ++
@@ -509,9 +510,9 @@ def RawNode.makesEmpty (n : RawNode) : Bool :=
 意味: 当たるノードがあるときだけ挙げる前提の文。 -/
 def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise]
 
-/-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文と、前までの実行が残した内容を表すノード（`pastNode`。モデルの中だけのもので、実際には何も送らない）では、偽。 -/
+/-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文と、前までの実行が残した内容を表すノード（`pastNode`）と、順序の決まっていない読み取りが見る内容を表すノード（`seenNode`。どちらもモデルの中だけのもので、実際には何も送らない）では、偽。 -/
 def RawNode.concerned (n : RawNode) (p : String) : Bool :=
-  !isPastName n.name && (p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
+  !isPastName n.name && !isSeenName n.name && (p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
     p == emptyTablePremise && n.makesEmpty)
 
 /-- 意味: 前提の文 `p` を、閉包のノード `nodes` に合わせたもの。一部のノードについての文（`nodePremises`）は、当たるノードがあるときだけ残す。ただし、

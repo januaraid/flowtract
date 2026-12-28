@@ -16,11 +16,11 @@ open Flowtract.GoogleSql.Tree (Scope Opening)
 /-- 意味: `x` のノードが始まって読むより前に、テーブル `t` を無ければ作る文が、必ず終わっていること。文を、`x` 自身が読む前に送るか、宣言された依存をたどって必ず先に終わるノードが送る。 -/
 inductive BegunBefore (done : List Done) (t : String) : String → Prop
   | own {e : Done} : e ∈ done → t ∈ e.begun → BegunBefore done t e.raw.name
-  | after {e : Done} {w : String} : e ∈ done → w ∈ e.raw.declaredDeps → BegunBefore done t w → BegunBefore done t e.raw.name
+  | after {e : Done} {w : String} : e ∈ done → w ∈ Adapter.awaited e.raw.name e.raw.declaredDeps → BegunBefore done t w → BegunBefore done t e.raw.name
 
 theorem begunBy_sound {t : String} {done : List Done} : ∀ x ∈ begunBy t done, BegunBefore done t x := by
   suffices key : ∀ (l : List Done) (vs : List String), (∀ e ∈ l, e ∈ done) → (∀ x ∈ vs, BegunBefore done t x) →
-      ∀ x ∈ l.foldl (fun vs d => if d.begun.contains t || d.raw.declaredDeps.any vs.contains then vs ++ [d.raw.name] else vs) vs, BegunBefore done t x from
+      ∀ x ∈ l.foldl (fun vs d => if d.begun.contains t || (Adapter.awaited d.raw.name d.raw.declaredDeps).any vs.contains then vs ++ [d.raw.name] else vs) vs, BegunBefore done t x from
     key done [] (fun _ h => h) (by simp)
   intro l
   induction l with

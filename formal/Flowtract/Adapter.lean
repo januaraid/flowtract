@@ -305,6 +305,10 @@ structure RawNode where
   mayWrite : List String := []
   /-- 意味: 前までの実行が残した内容を表すノードで、もとのテーブルに書くものが読むノードの後に動く順序の、間に入る要素。順序は、これらも同じ実行で動くときにだけ決まる。ほかのノードでは、空。 -/
   between : List String := []
+  /-- 意味: ノードの SQL が名前を挙げるテーブルのうち、作るノードとの順序が決まっていないもの（`Adapter.drawnNodes`）。ノードが見る内容は、`Adapter.seenName` の名前のノードが表す。例: `p.mart.orders`。 -/
+  drawn : List String := []
+  /-- 意味: 前までの実行が残した内容を表すノードで、それを読むノードと、テーブルを作るノードとの順序が決まっていないこと。ほかのノードでは、偽。 -/
+  unsure : Bool := false
   /-- 意味: ツールが SQL に書く、このノードのテーブルの名前（引用符を含む）。例: `` `p.mart.t` ``。 -/
   relation : String := ""
   /-- What the tool sends for the node, per path.

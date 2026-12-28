@@ -1057,12 +1057,19 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     dsimp only at h
     repeat' split at h
     all_goals first | (cases h; done) | (cases h; exact hd d hm)
-  · unfold shownFault?
-    intro y h
-    dsimp only at h
-    split at h
-    · cases h
-    · cases h; exact ht
+  · refine of_or ?_ ?_
+    · unfold shownFault?
+      intro y h
+      dsimp only at h
+      split at h
+      · cases h
+      · cases h; exact ht
+    · unfold seenFault?
+      refine of_findSome fun d hm y h => ?_
+      dsimp only at h
+      split at h
+      · cases h
+      · exact of_find (P := fun y : String × String × String => y.1 ∈ names) hd y h
   · unfold begunFault?
     refine of_findSome fun d hm y h => ?_
     dsimp only at h

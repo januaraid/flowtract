@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Core.Check
 import Flowtract.GoogleSql.Core.ViewReads
+import Flowtract.GoogleSql.Core.Drawn
 import Flowtract.Adapter
 import Flowtract.Schema.Json
 import Flowtract.Schema.Nested
@@ -665,7 +666,7 @@ def _root_.Flowtract.GoogleSql.Tree.Stage.columnsOf (v : String) : GoogleSql.Tre
   | _ => []
 
 /-- 意味: `waiters` の 1 段。`x` は、ノードの名前と、宣言された依存先。 -/
-def waiterStep (acc : List String) (x : String × List String) : List String := if x.2.any acc.contains then acc ++ [x.1] else acc
+def waiterStep (acc : List String) (x : String × List String) : List String := if (Adapter.awaited x.1 x.2).any acc.contains then acc ++ [x.1] else acc
 
 /-- 意味: 依存の順に並べたノードの一覧 `l` のうち、ノード `n` が終わるのを待つものの名前。`n` 自身を含む。 -/
 def waiters (n : String) (l : List (String × List String)) : List String := l.foldl waiterStep [n]
@@ -673,7 +674,7 @@ def waiters (n : String) (l : List (String × List String)) : List String := l.f
 /-- 意味: ノード `m` が、宣言された依存をたどって、ノード `n` が終わるのを待つこと。`l` は、ノードの名前と、宣言された依存先の組。 -/
 inductive Waits (l : List (String × List String)) (n : String) : String → Prop
   | self : Waits l n n
-  | step {m ds a} : (m, ds) ∈ l → a ∈ ds → Waits l n a → Waits l n m
+  | step {m ds a} : (m, ds) ∈ l → a ∈ Adapter.awaited m ds → Waits l n a → Waits l n m
 
 theorem waiters_waits {n : String} {l : List (String × List String)} : ∀ m ∈ waiters n l, Waits l n m := by
   have h : ∀ (k : List (String × List String)) (acc : List String), (∀ x ∈ k, x ∈ l) → (∀ m ∈ acc, Waits l n m) →
@@ -733,6 +734,19 @@ def CoreNode.uses (n : CoreNode) (t : String) : Bool := usesTable n.reads n.vers
 
 /-- 意味: 実行の前の状態に応じて処理が変わるノードか。 -/
 def CoreNode.hasState (n : CoreNode) : Bool := n.stage.state?.isSome
+
+/-- 意味: 1 つのクエリの結果で作り直すだけのテーブルのノードか。 -/
+def CoreNode.single (n : CoreNode) : Bool := match n.source with
+  | .single false _ => true
+  | _ => false
+
+/-- 意味: モデルの中だけのノードか。前までの実行が残した内容を表すもの（`Adapter.pastNode`）と、順序の決まっていない読み取りが見る内容を表すもの（`Adapter.seenNode`）。 -/
+def CoreNode.standIn (n : CoreNode) : Bool := Adapter.isPastName n.name || Adapter.isSeenName n.name
+
+/-- 意味: ノードの問い合わせが、`Core.Rel.drawn` の形で、1 つのテーブルの行の全体か、もう 1 つのテーブルの行の全体を、結果とすること。その 2 つのテーブル。 -/
+def CoreNode.drawing? (n : CoreNode) : Option (String × String) := match n.stage with
+  | .table q cols => q.drawn? cols.length
+  | _ => none
 
 /-- 意味: 宣言された依存先のうち、文が名前で挙げもせず、呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
 外部の入力なら、入力テーブルに入らず、それについての前提も無い。 -/
@@ -1039,12 +1053,33 @@ set_option synthInstance.maxSize 512 in
 set_option synthInstance.maxHeartbeats 80000 in
 instance (d : Delivered) : Decidable d.Ordered := by unfold Ordered; infer_instance
 
+/-- 意味: 順序の決まっていない読み取りが見る内容を表すノード `n` が、閉包の中で、そのとおりのものであること。前までの内容か、いまの内容の、どちらかの行の全体を結果とし、テーブルは 1 つのクエリで作るノードのもので、
+`n` を読むか依存先に挙げるのは、名前にあるノードだけで、それも 1 つのクエリでテーブルを作る。 -/
+def Stands (d : Delivered) (n : CoreNode) : Prop :=
+  let t := Adapter.pastTable n.name
+  n.drawing? = some (GoogleSql.Core.after (Adapter.pastName t), t) ∧ (Adapter.isSeenName t = false ∧ Adapter.isPastName t = false ∧ Adapter.isSeenName (Adapter.pastName t) = false) ∧
+    (∃ m ∈ d.nodes, m.name = Adapter.pastName t) ∧ (∃ m ∈ d.nodes, m.name = t ∧ m.single = true) ∧ (t ∈ n.dependencies ∧ ∀ x ∈ n.dependencies, x = t ∨ x = Adapter.pastName t) ∧
+    ∀ m ∈ d.nodes, n.name ∈ m.dependencies → n.name = Adapter.seenName t m.name ∧ m.single = true ∧ m.standIn = false
+
+instance (d : Delivered) (n : CoreNode) : Decidable (d.Stands n) := by unfold Stands; infer_instance
+
+/-- **What the closure needs where a table is read without a declared order.**
+
+意味: 順序の決まっていない読み取りが見る内容を表すどのノードも、`Delivered.Stands` を満たすこと。前までの内容を表すノードは何も待たず、`Adapter.seenName` の形の名前は、そのようなノードの名前だけであること。 -/
+def Drawn (d : Delivered) : Prop :=
+  (∀ n ∈ d.nodes, Adapter.isSeenName n.name = true → d.Stands n) ∧
+    (∀ n ∈ d.nodes, Adapter.isPastName n.name = true → n.dependencies = []) ∧
+    ∀ n ∈ d.nodes, (∀ w ∈ (n.source.others n.name).map (·.1), Adapter.isSeenName w = false) ∧ ∀ t ∈ n.reads, Adapter.isSeenName t = true → t ∈ d.nodes.map (·.name)
+
+instance (d : Delivered) : Decidable d.Drawn := by unfold Drawn; infer_instance
+
 /-- **What the conversion guarantees of its result.** Every part is computed.
 
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
 操作が残すテーブルを、それを依存先に宣言するノードが早すぎる時点で読むことは無く、残す操作はほかに無い（`Ordered`）。
-どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。検証は、解決し直した
+どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。順序の決まっていない読み取りが見る
+内容を表すノードは、そのとおりのものである（`Drawn`）。検証は、解決し直した
 定義について、同じことをもう一度確かめる。 -/
 structure Checked (d : Delivered) : Prop where
   typed : Stages.WellTyped d.data d.stages
@@ -1055,6 +1090,7 @@ structure Checked (d : Delivered) : Prop where
   ordered : d.Ordered
   apart : d.trees.apart = true
   reads : d.readsAgree = true
+  drawn : d.Drawn
 
 /-- **What a goal needs of the translation it is about**: the parts of `Checked` that do not speak of the dependency graph. -/
 structure Fit (d : Delivered) : Prop where
@@ -1075,8 +1111,8 @@ instance (d : Delivered) : Decidable d.Fit := decidable_of_iff _ fit_iff.symm
 
 theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
     (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
-    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true :=
-  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2⟩⟩
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true ∧ d.Drawn :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2⟩⟩
 
 instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff.symm
 

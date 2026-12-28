@@ -928,13 +928,16 @@ def ownFunctions : List Entry :=
 
 /-- The tables, each under its whole name at the root and in its places below it (`Analyzer.placesOf?`). The contents that earlier runs left in a table are found under the
 name the SQL writes, that of the table; the answer names them by their own (`Adapter.pastName`), so that they are never taken for what this run makes. Only a node that reads them has
-them among its tables, and it has not the table itself. -/
+them among its tables, and it has not the table itself. The contents that a node may find in a table without a declared order (`Adapter.seenName`) are found in the same way. The node that stands for these
+(`Adapter.seenNode`) has both tables, and its SQL, which Flowtract writes, names each by its own name. -/
 def tableEntries (tables : List Schema.Table) : Except Analyzer.RequestRefusal (List Entry) := do
   let ls ← tables.mapM fun t => match Analyzer.placesOf? (Adapter.pastTable t.table) with
     | none => .error (.tableName t.table)
     | some ps => do
-      let below ← ps.mapM fun p => do .ok (⟨p.1, "table", p.2, ← Analyzer.tableProto t p.2⟩ : Entry)
-      let written := (if Adapter.isPastName t.table then [Adapter.pastTable t.table] else []) ++ [t.table]
+      let plain := Adapter.pastTable t.table
+      let beside := plain != t.table && tables.any (·.table == plain)
+      let below ← (if beside then [] else ps).mapM fun p => do .ok (⟨p.1, "table", p.2, ← Analyzer.tableProto t p.2⟩ : Entry)
+      let written := (if plain == t.table || beside then [] else [plain]) ++ [t.table]
       .ok ((← written.mapM fun w => do .ok (⟨[], "table", w, ← Analyzer.tableProto t w⟩ : Entry)) ++ below)
   .ok ls.flatten
 

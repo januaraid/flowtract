@@ -150,10 +150,18 @@ theorem past_relation {sources : List String} {writers : List Writer} {declared 
   · exact base n h0 h
   · exact .inr (.inl rfl)
 
+theorem drawn_relation {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes0 nodes : List RawNode} (hs : ∀ n ∈ nodes, n.unsupported = [] → n.RelationNames) {n : RawNode}
+    (hn : n ∈ drawnNodes sources writers declared nodes0 nodes) (h : n.unsupported = []) : n.RelationNames := by
+  rcases drawnNodes_from hn with ⟨n0, h0, rs, rfl⟩ | h0 | ⟨t, -, -, ⟨_, _, _, _, rfl⟩ | ⟨_, _, _, rfl⟩⟩
+  · exact (hs n0 h0 (withDrawn_nil h)).of_eq rfl rfl rfl
+  · exact hs n h0 h
+  · exact .inr (.inl rfl)
+  · exact .inr (.inl rfl)
+
 theorem linked_relation {r : Reading} {declared : List Schema.Table} (hs : ∀ n ∈ r.extraction.content.nodes, n.unsupported = [] → n.RelationNames) {n : RawNode} (hn : n ∈ (r.linked declared).extraction.content.nodes)
     (h : n.unsupported = []) : n.RelationNames := by
   obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes declared from hn)
-  exact (besideNodes_relation (fun _ => linkFunctions_relation fun _ => past_relation hs) h1 (withReasons_nil h)).of_eq rfl rfl rfl
+  exact (besideNodes_relation (fun _ => linkFunctions_relation fun _ => drawn_relation fun _ => past_relation hs) h1 (withReasons_nil h)).of_eq rfl rfl rfl
 
 theorem settled_relation {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes)
     (hu : n.unsupported = []) : n.RelationNames := by

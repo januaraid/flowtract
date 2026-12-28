@@ -1,3 +1,4 @@
+import Flowtract.Schema.Earlier
 import Flowtract.Adapter.Sent
 import Flowtract.Adapter.Policy
 import Flowtract.GoogleSql.Routine
@@ -162,7 +163,7 @@ def RawNode.library? (n : RawNode) : Option (List String) :=
 def waitsFor (nodes : List RawNode) : Nat → List String → List String
   | 0, seen => seen
   | fuel + 1, seen =>
-    let next := (seen ++ (nodes.filter fun n => seen.contains n.name).flatMap (·.declaredDeps)).eraseDups
+    let next := (seen ++ (nodes.filter fun n => seen.contains n.name).flatMap fun (n : RawNode) => awaited n.name n.declaredDeps).eraseDups
     if next.length = seen.length then seen else waitsFor nodes fuel next
 
 /-- 意味: SQL の文字列のどれかが呼ぶ名前を、部分に分けたもの（`GoogleSql.routineParts`）。 -/

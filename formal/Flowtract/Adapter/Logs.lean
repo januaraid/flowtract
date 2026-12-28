@@ -863,7 +863,7 @@ def writersBeside (writers : List Writer) (nodes : List RawNode) (closure : List
   let writers := writers.filter (!·.last)
   let who := (mine.flatMap (·.beside)).eraseDups.map fun w => (w, writers.filter (·.writes w))
   let unclear := writers.filter fun x => x.hidden || (!seen.contains x.name && x.unclear)
-  let down := edges (nodes.flatMap fun n => n.declaredDeps.map (·, n.name))
+  let down := edges (nodes.flatMap fun n => (awaited n.name n.declaredDeps).map (·, n.name))
   mine.flatMap fun n =>
     let later := reached down (nodes.length + 1) [n.name] {}
     n.beside.map fun w =>

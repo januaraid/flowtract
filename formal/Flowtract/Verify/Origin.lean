@@ -229,7 +229,7 @@ private theorem SameContent.graph {t t' : Delivered} (h : SameContent t t') : t'
   simp only [Delivered.graph, hn, h.nodes, h.inputs]
 
 private theorem SameContent.checked {t t' : Delivered} (h : SameContent t t') : t'.Checked ↔ t.Checked := by
-  simp only [Delivered.checked_iff, Delivered.readsAgree, h.graph, Delivered.Ordered, Delivered.data, Delivered.decls, Delivered.contractsOf, Delivered.goalContracts, Delivered.reader, Delivered.stages, Delivered.states, Delivered.trees, h.target, h.nodes, h.inputs, h.contracts]
+  simp only [Delivered.checked_iff, Delivered.readsAgree, h.graph, Delivered.Ordered, Delivered.data, Delivered.decls, Delivered.contractsOf, Delivered.goalContracts, Delivered.reader, Delivered.stages, Delivered.states, Delivered.trees, Delivered.Drawn, Delivered.Stands, h.target, h.nodes, h.inputs, h.contracts]
 
 /-- The input of the same verification with another translation, of sources with another
 revision identifier.
