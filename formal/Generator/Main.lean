@@ -492,8 +492,8 @@ structure Compared where
   unmade : List String := []
   /-- Of each unchanged proposition in `readings`, what its reading rests on and differs (`Flowtract.ReadingBasis.under`). -/
   under : List (String × List Flowtract.ReadingBasis.Under) := []
-  /-- The unchanged propositions of requirements of which one side only has a reading. -/
-  oneSided : List String := []
+  /-- The unchanged propositions of requirements of which one side only has a reading, with the side that has none (`old`, `new`). -/
+  oneSided : List (String × String) := []
 
 /-- The constant at the head of a type, if it has one. -/
 def tmHead : Tm → Option String
@@ -681,7 +681,7 @@ def diffJ (x : Extraction) (cmp : Compared) (disp : Display) (d : Diff) : String
     ("oldReadings", obj (cmp.readings.map fun (n, ls) => (n, obj [("lines", ls)]))),
     ("readingsUnmade", strs cmp.unmade),
     ("readingsUnder", obj (cmp.under.map fun (n, us) => (n, Flowtract.Translate.renderJson (Flowtract.ReadingBasis.json us)))),
-    ("readingsOneSided", strs cmp.oneSided)]
+    ("readingsOneSided", obj (cmp.oneSided.map fun (n, s) => (n, q s)))]
 
 /-- The constants that write the requirements themselves: those the catalog was asked to read and
 the parts of requirement systems they name. What differs in them is told with the requirements, so
@@ -1161,10 +1161,14 @@ unsafe def run (argv : List String) : IO UInt32 := do
           { inputs := old.inputs, outputs := old.outputs, contracts := bx.contracts } { inputs := rd.inputs, outputs := rd.outputs, contracts := x.contracts })
       let reads (m : Std.HashMap String String) (n : String) : Bool := ((m[n]?).bind linesOf).isSome
       let oneSided := if old.made && rd.made then
-          listed.toList.filter fun n => keep n && !changed.contains n && reads old.readings n != reads readingOf n
+          (listed.toList.filter fun n => keep n && !changed.contains n).filterMap fun n =>
+            match reads old.readings n, reads readingOf n with
+            | true, false => some (n, "new")
+            | false, true => some (n, "old")
+            | _, _ => none
         else []
       let unmade := (if old.made then [] else ["比較対象"]) ++ (if rd.made then [] else ["現在"])
-      pure (some ({ old := bx, printed := p, readings := readings.mergeSort (·.1 ≤ ·.1), shown := (shown ++ schemas).map toString, unmade, under, oneSided := oneSided.mergeSort, tables := ← assumptionTables env x } : Compared))
+      pure (some ({ old := bx, printed := p, readings := readings.mergeSort (·.1 ≤ ·.1), shown := (shown ++ schemas).map toString, unmade, under, oneSided := oneSided.mergeSort (·.1 ≤ ·.1), tables := ← assumptionTables env x } : Compared))
     | none => pure none
   let t4 ← IO.monoMsNow
   try
