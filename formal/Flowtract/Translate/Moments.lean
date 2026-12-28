@@ -239,6 +239,7 @@ theorem clockFault?_none {done : List Done} {cs : List GoogleSql.Tree.Converted}
 ビューの問い合わせは、変換した計画で述べる。`openedView?` の計画は、期限で行が消えることを変換が書き加える前のものである。
 
 述べていないこと: 事実だけが分かっている関数の値が、時刻によらないこと。そう述べる事実が無いもの（`atMoment`）は、よりうるものに数えてある。
+`done` が記録している、変換が書き加える前の計画（`Done.plain`）が何であるか。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -256,24 +257,23 @@ theorem clockFault?_none {done : List Done} {cs : List GoogleSql.Tree.Converted}
 * `v` — ビューの名前と、読むビューを開いた問い合わせの計画 -/
 theorem step_clock_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs done xs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
-      d.nodes.map (fun n => (n.name, n.stage)) = xs.map (fun x : GoogleSql.Tree.Converted => (x.name, x.stage)) ∧ d.nodes.map (·.name) = done.map (·.raw.name) ∧
+      d.nodes.map (fun n => (n.name, n.stage)) = xs.map (fun x : GoogleSql.Tree.Converted => (x.name, x.stage)) ∧ d.trees = done.map (fun e => (e.raw.name, e.source)) ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
         OfScripts i d (fun t before texts => (∃ z b u, JobIn t 0 before texts z ∧ z.item.kind = .transaction b u) →
           ∀ k v, openedView? done xs k = some v → v.1 ∈ n.reads → v.2.uses atMoment = false) ds cs raw := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
-  obtain ⟨xs, hc, hx, -⟩ := hd.fits
+  obtain ⟨xs, hc, hx, -, htr, -⟩ := hd.fits
   unfold crossFault? viewFault? at hc
   have hz := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).1).1).2
-  have hnames : d.nodes.map (·.name) = done.map (·.raw.name) := by simpa [Function.comp_def] using congrArg (List.map (·.1)) hd.same
-  refine ⟨_, ds, _, done, xs, hf.report, hds, hf.contracts, hx, hnames, fun n hn => ?_⟩
+  refine ⟨_, ds, _, done, xs, hf.report, hds, hf.contracts, hx, htr, fun n hn => ?_⟩
   have hs := List.mem_map_of_mem (f := fun n : CoreNode => (n.name, n.kind, n.reads)) hn
   rw [hd.same] at hs
   obtain ⟨e, he, e1⟩ := List.mem_map.1 hs
   simp only [Prod.mk.injEq] at e1
-  obtain ⟨sql, hm, hq, -⟩ := hd.read e he
+  obtain ⟨sql, hm, -⟩ := hd.read e he
   refine ⟨e.raw, (hf.nodes _ hm).1, e1.1, fun hq' => ?_⟩
-  obtain ⟨tables, hs, ha⟩ := hq.2 hq'
-  refine ⟨tables, hs, fun path before texts hp ⟨z, b, u, hz1, hz2⟩ k v hv hr => ?_⟩
+  obtain ⟨hs, -, ha⟩ := hd.scripted hf he hq'
+  refine ⟨e.tables, hs, fun path before texts hp ⟨z, b, u, hz1, hz2⟩ k v hv hr => ?_⟩
   obtain ⟨_, _, hj, hk, -⟩ := ha path before texts hp
   exact clockFault?_none hz he (hk.notes ((hj.noted hz1).1 _ (GoogleSql.Tree.item_transaction hz1.does hz2))) hv (e1.2.2 ▸ hr)
 
