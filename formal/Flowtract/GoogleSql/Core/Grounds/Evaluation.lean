@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Early
+import Flowtract.GoogleSql.Core.Paths
 import Flowtract.GoogleSql.Ground
 
 /-!
@@ -58,6 +59,18 @@ theorem Rel.grounded (q : Rel) : q.grounds ≠ [] := by
   | join k => cases k <;> exact List.cons_ne_nil _ _
   | apply k => cases k <;> exact List.cons_ne_nil _ _
   | _ => exact List.cons_ne_nil _ _
+
+/-- 意味: ノードの種類ごとの、実行の後に残るものと、読む文に見えるものの根拠。 -/
+def Stage.grounds : Stage → List Ground
+  | .result _ _ => [.states "data-definition-language#create_table_statement (the table holds the rows of the query)", .states "tables-intro#standard-tables"]
+  | .view _ _ => [.states "views-intro#introduction-to-logical-views (the query that defines the view runs each time the view is queried)"]
+  | .script _ _ => [.states "multi-statement-queries (statements in a sequence with shared state)"]
+  | .kept _ => [.states "tables-intro#standard-tables", .states "data-definition-language#create_table_statement (IF NOT EXISTS and OR REPLACE: what a run does depends on whether the table is there)"]
+  | .cached _ _ => [.states "materialized-views-intro#key_characteristics (fresh data: what the base tables changed is read from them)",
+      .conservative "a view that may return older rows is refused as a node that others read, and as a target every permitted reading is covered (`Translate.staleCovered`)"]
+
+/-- 意味: どの種類のノードにも、根拠が 1 つは書いてある。 -/
+theorem Stage.grounded (s : Stage) : s.grounds ≠ [] := by cases s <;> exact List.cons_ne_nil _ _
 
 /-- The definitions are `Rel.Early`, `Rel.Meets` and `Rel.Fault`; `Rel.fault_permitted` proves that the core permits all of them.
 

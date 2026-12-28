@@ -4,7 +4,7 @@ import Flowtract.GoogleSql.Tree.Script.Read
 # Flowtract.GoogleSql.Tree.Script.Grounds — why statements that are no queries are taken to do this
 
 For every kind of change of a table and every kind of statement: on what the meaning of `Script.Sem` and the refusals of `Script.Read` rest. The lists go through all constructors, so a new kind has to be given its
-grounds here. The rules that rest on observations only stand in `observed`, those without any ground in `assumed`.
+grounds here. The rules that rest on observations only stand in `observed`, one that goes further than its page in `assumed`.
 An observation is finite and no proof; "once" is one statement. Nothing here is used by a decision.
 
 **Statements that are passed over.** That a statement changes neither a row nor a column, nor what a later statement does, is no theorem: it is what the documentation of BigQuery says, and it is
@@ -103,9 +103,10 @@ def observed : List (Grounded String) :=
 
 /-- No statement can try it: what a subquery reads while its statement changes the table is not visible outside.
 
-意味: 文についての規則のうち、根拠の無いもの。 -/
-def assumed : List String :=
-  ["all subqueries of one statement that changes rows read the tables as they were before it (dml-syntax says it of the matching of a MERGE only)"]
+意味: 文についての規則のうち、公式文書が一部の文についてだけ述べ、ほかの文にも当てはまるとみなしたもの。 -/
+def assumed : List (Grounded String) :=
+  [{ rule := "all subqueries of one statement that changes rows read the tables as they were before it",
+     grounds := [.states "dml-syntax#merge_statement (matching is based on the state the tables are in when the query is started; no page says it of the subqueries of the other statements, for which it is concluded from this)"] }]
 
 /-! ## Statements that are passed over -/
 

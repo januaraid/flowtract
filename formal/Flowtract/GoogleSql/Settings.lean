@@ -13,6 +13,12 @@ structure TableKey where
   refers : Option (String × List String) := none
   deriving DecidableEq, Repr
 
+/-- The types of a clustering column, from the page "Introduction to clustered tables".
+
+意味: `CLUSTER BY` に書ける列の型。 -/
+def clusterTypes : List String :=
+  ["BIGNUMERIC", "BOOL", "DATE", "DATETIME", "GEOGRAPHY", "INT64", "NUMERIC", "RANGE", "STRING", "TIMESTAMP"]
+
 /-- The requirements for labels in the documentation of BigQuery (docs/labels-intro, read 2026-12-26): at most 63 characters; lowercase letters, digits, `_`,
 `-` and international characters; a key is not empty and begins with a lowercase or an international letter. Which characters outside ASCII are no letters
 the page does not say, so all of them are accepted here. Tried on BigQuery with 14 statements `CREATE TABLE … OPTIONS (labels = …)` on that day: all agreed.
@@ -27,7 +33,7 @@ def labelRule : String :=
   "a key and a value have at most 63 characters, lowercase letters, digits, _ and - or characters outside ASCII, and a key begins with a letter"
 
 /-- The form in the documentation of BigQuery (docs/customer-managed-encryption). BigQuery refused `kms_key_name = 'abc'` and a name without a location or without a key ring,
-and takes a version of a key (2026-12-26).
+and takes a version of a key (2026-12-26), which the page says cannot be written; so a version is not refused here.
 
 意味: 文字列 `s` が、暗号鍵の名前の形 `projects/P/locations/L/keyRings/R/cryptoKeys/K` であること。後に `/cryptoKeyVersions/V` が続いてもよい。どの名前も空でない。 -/
 def keyText (s : String) : Bool :=

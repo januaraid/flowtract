@@ -2185,10 +2185,10 @@ def partitionForm (m : Msg) : Bool :=
         | _, _ => false)
       | _ => false
 
-/-- 意味: `CLUSTER BY` に書ける型（`Adapter.clusterTypes` と同じ、BigQuery の文書の一覧）。 -/
+/-- 意味: `CLUSTER BY` に書ける型（`clusterTypes`）。 -/
 def clusterable : Ty → Bool
-  | .simple k => ["BIGNUMERIC", "BOOL", "DATE", "DATETIME", "GEOGRAPHY", "INT64", "NUMERIC", "STRING", "TIMESTAMP"].contains k
-  | .range _ => true
+  | .simple k => clusterTypes.contains k
+  | .range _ => clusterTypes.contains "RANGE"
   | _ => false
 
 /-- 意味: CREATE TABLE に書かれた主キーを断る理由。`NOT ENFORCED` の無いもの、設定のあるもの、キーにできない列のもの（`keyColumnFault?`）。 -/

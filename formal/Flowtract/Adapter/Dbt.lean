@@ -3121,20 +3121,6 @@ def plainName (s : String) : Bool :=
   | [] => false
   | c :: r => (c.isAlpha || c == '_') && r.all fun x => x.isAlphanum || x == '_'
 
-/-- The reserved keywords of GoogleSQL, as the official page on the lexical structure lists them.
-
-意味: GoogleSQL の予約語。引用符なしでは、列の名前として書けない。 -/
-def reservedWords : List String :=
-  ["ALL", "AND", "ANY", "ARRAY", "AS", "ASC", "ASSERT_ROWS_MODIFIED", "AT", "BETWEEN", "BY", "CASE", "CAST",
-    "COLLATE", "CONTAINS", "CREATE", "CROSS", "CUBE", "CURRENT", "DEFAULT", "DEFINE", "DESC", "DISTINCT", "ELSE",
-    "END", "ENUM", "ESCAPE", "EXCEPT", "EXCLUDE", "EXISTS", "EXTRACT", "FALSE", "FETCH", "FOLLOWING", "FOR", "FROM",
-    "FULL", "GRAPH_TABLE", "GROUP", "GROUPING", "GROUPS", "HASH", "HAVING", "IF", "IGNORE", "IN", "INNER",
-    "INTERSECT", "INTERVAL", "INTO", "IS", "JOIN", "LATERAL", "LEFT", "LIKE", "LIMIT", "LOOKUP", "MERGE", "NATURAL",
-    "NEW", "NO", "NOT", "NULL", "NULLS", "OF", "ON", "OR", "ORDER", "OUTER", "OVER", "PARTITION", "PRECEDING",
-    "PROTO", "QUALIFY", "RANGE", "RECURSIVE", "RESPECT", "RIGHT", "ROLLUP", "ROWS", "SELECT", "SET", "SOME",
-    "STRUCT", "TABLESAMPLE", "THEN", "TO", "TREAT", "TRUE", "UNBOUNDED", "UNION", "UNNEST", "USING", "WHEN", "WHERE",
-    "WINDOW", "WITH", "WITHIN"]
-
 /-- dbt writes a name of `check_cols` as it is into a query of its own, of which it takes the names of the columns. BigQuery names
 the column of `` `a` `` `a`, and blanks around a name are no part of it.
 

@@ -42,7 +42,7 @@ reading_phrase knReads (t : Translate.Desk) (s : GoogleSql.Tree.Scope) (it : Goo
     "文{it}を、答え{m}から読んだ結果（環境は{t}、前に見えるものは{s}）" := t.reads s it m
 reading_phrase knCarries (c : Adapter.LayoutColumn) (d : String × Core.SqlType) : "出力の列{d}が、句が挙げる列{c}と同じ名前で、句の受け付ける型を持つかどうか"
   note "名前は、大文字と小文字を区別しない。" := Translate.carries c d
-reading_noun knClusterTypes : "クラスタ化の句が受け付ける型の名前の一覧" := Adapter.clusterTypes
+reading_noun knClusterTypes : "クラスタ化の句が受け付ける型の名前の一覧" := GoogleSql.clusterTypes
 reading_phrase knClusterColumns (ts : List String) : "クラスタ化の句に書かれる文字列{ts}が挙げる列の一覧" := Adapter.clusterColumns ts
 reading_noun knPartitionArg : "分割の式で、列の後に続くもの" := GoogleSql.PartitionArg
 reading_phrase knPartitionAlone : "列の後に、何も続かないこと" := GoogleSql.PartitionArg.alone
