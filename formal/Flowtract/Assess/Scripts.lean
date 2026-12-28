@@ -195,13 +195,95 @@ theorem readJobs_more {t : Desk} (h : More t.responses rs') : ∀ {texts : List 
             rw [readJobs_more h h2]; rfl
       · cases he
 
-/-- 補助定理: 分岐のために書いた文の検査は、答えが増えても変わらない。 -/
+theorem factsIn_more {t : Desk} (h : More t.responses rs') {j : Nat} : ∀ {its : List GoogleSql.Tree.Script.Item} {k : Nat} {s : Scope} {y},
+    t.factsIn j k s its = some y → Desk.factsIn { t with responses := rs' } j k s its = some y
+  | [], _, _, _, he => he
+  | it :: its, k, s, y, he => by
+    have hs : Desk.statement { t with responses := rs' } j k s it = t.statement j k s it := rfl
+    have hr : ∀ m, Desk.reads { t with responses := rs' } s it m = t.reads s it m := fun _ => rfl
+    have hv : ∀ m, Desk.view { t with responses := rs' } it m = t.view it m := fun _ => rfl
+    unfold Desk.factsIn at he ⊢
+    rw [hs]
+    split at he
+    · cases he
+    · dsimp only
+      split at he
+      · rename_i m b hm
+        rw [answerOf_more h hm]
+        dsimp only
+        rw [hr, hv]
+        split at he
+        · obtain ⟨y', h1, rfl⟩ := Option.map_eq_some_iff.1 he
+          rw [factsIn_more h h1]; rfl
+        · cases he
+      · cases he
+
+theorem factsOf_more {t : Desk} (h : More t.responses rs') : ∀ {texts : List String} {j : Nat} {s : Scope} {fs},
+    t.factsOf j s texts = some fs → Desk.factsOf { t with responses := rs' } j s texts = some fs
+  | [], _, _, _, he => he
+  | text :: texts, j, s, fs, he => by
+    have hp : Desk.parse { t with responses := rs' } j text = t.parse j text := rfl
+    have hg : Desk.served { t with responses := rs' } = t.served := rfl
+    have hd : Desk.joined { t with responses := rs' } j = t.joined j := rfl
+    unfold Desk.factsOf at he ⊢
+    rw [hp]
+    split at he
+    · cases he
+    · dsimp only
+      split at he
+      · rename_i m b hm
+        rw [answerOf_more h hm]
+        dsimp only
+        rw [hg, hd]
+        split at he
+        · cases he
+        · dsimp only at he ⊢
+          split at he
+          · cases he
+          · rename_i h1
+            obtain ⟨fs', h2, rfl⟩ := Option.map_eq_some_iff.1 he
+            rw [factsIn_more h h1]
+            dsimp only
+            rw [factsOf_more h h2]; rfl
+      · cases he
+
+theorem progOf_more {t : Desk} (h : More t.responses rs') {j : Nat} {text : String} {p} (he : t.progOf j text = some p) : Desk.progOf { t with responses := rs' } j text = some p := by
+  have hp : Desk.parse { t with responses := rs' } j text = t.parse j text := rfl
+  unfold Desk.progOf at he ⊢
+  rw [hp]
+  split at he
+  · cases he
+  · dsimp only
+    split at he
+    · rename_i m b hm
+      rw [answerOf_more h hm]; exact he
+    · cases he
+
+theorem progsOf_more {t : Desk} (h : More t.responses rs') : ∀ {texts : List String} {j : Nat} {ps}, t.progsOf j texts = some ps → Desk.progsOf { t with responses := rs' } j texts = some ps
+  | [], _, _, he => he
+  | text :: texts, j, ps, he => by
+    obtain ⟨p, h1, h2⟩ := Option.bind_eq_some_iff.1 he
+    obtain ⟨qs, h3, rfl⟩ := Option.map_eq_some_iff.1 h2
+    unfold Desk.progsOf
+    rw [progOf_more h h1, Option.bind_some, progsOf_more h h3]; rfl
+
+theorem shaped_more {t : Desk} (h : More t.responses rs') {before : Scope} {texts : List String} (he : t.shaped before texts = true) : Desk.shaped { t with responses := rs' } before texts = true := by
+  obtain ⟨ys, h1⟩ := Desk.shaped_ok he
+  have h2 := h1
+  simp only [Desk.shapes, GoogleSql.Tree.Reference.bind_ok, GoogleSql.Tree.Reference.orElse_ok] at h2 ⊢
+  obtain ⟨js, a1, ps, a2, qs, a3, a4⟩ := h2
+  refine Desk.shaped_of (ys := ys) ?_
+  simp only [Desk.shapes, GoogleSql.Tree.Reference.bind_ok, GoogleSql.Tree.Reference.orElse_ok]
+  exact ⟨js, readJobs_more h a1, ps, progsOf_more h a2, qs, factsOf_more h a3, a4⟩
+
+/-- 補助定理: 分岐のために書いた文と、書かれたスクリプトの形の検査は、答えが増えても変わらない。 -/
 theorem follows_more {t : Desk} (h : More t.responses rs') {before : Scope} {texts : List String} {cs s'} (hj : Jobs t 0 before texts cs s') (he : t.follows before texts = true) :
     Desk.follows { t with responses := rs' } before texts = true := by
   obtain ⟨_, hw⟩ := hj.written
   obtain ⟨_, _, h1, -⟩ := hw.readJobs
   rw [Desk.follows_of (readJobs_more h h1)]
-  rwa [Desk.follows_of h1] at he
+  rw [Desk.follows_of h1, Bool.and_eq_true] at he
+  exact Bool.and_eq_true_iff.2 ⟨he.1, shaped_more h he.2⟩
 
 theorem read_more {w : Script} {z} (he : w.read desk sha = .ok (.inr z)) (h : Desks desk desk' rs') : w.read desk' sha = .ok (.inr z) := by
   unfold Script.read at he ⊢

@@ -2,7 +2,8 @@ import Flowtract.GoogleSql.Tree.Script.Said.Marks
 import Flowtract.GoogleSql.Tree.Script.Said.Plain
 import Flowtract.Translate.Said.Candidate
 import Flowtract.Translate.Said.Kinds
-import Flowtract.Translate.Scripts
+import Flowtract.Translate.ReadJobs
+import Flowtract.Translate.Readings
 
 /-!
 # Flowtract.Translate.Said.Shape — the test that a script has the shape `Told`, in a run
@@ -29,8 +30,8 @@ def Desk.progOf (t : Desk) (j : Nat) (text : String) : Option (Prog Part) :=
       | .error _ => none
     | _ => none
 
-/-- 意味: 文 `its` を順に読んだときの、FOR の問い合わせ。文ごとに 1 つで、FOR の問い合わせでない文では「なし」。最後の文の後に見えるものも返す。 -/
-def Desk.listedOf (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → Option (List (Option Stmt) × Scope)
+/-- 意味: 文 `its` を順に読んだときの、FOR の問い合わせと、作られた関数（`Fact`）。文ごとに 1 つで、どちらでもない文では「なし」。最後の文の後に見えるものも返す。 -/
+def Desk.factsIn (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → Option (List (Option Fact) × Scope)
   | _, s, [] => some ([], s)
   | k, s, it :: its =>
     match t.statement j k s it with
@@ -38,13 +39,15 @@ def Desk.listedOf (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.S
     | .ok r => match answerOf t.ds t.responses t.node r with
       | .ok (some (m, _)) => match t.reads s it m with
         | .ok (_, s') =>
-          let q := if it.kind.lists then (match (widened s it).raw t.env s (t.view it m) with | .ok (.query q, _) => some q | _ => none) else none
-          (t.listedOf j (k + 1) s' its).map fun y => (q :: y.1, y.2)
+          let q := if it.kind.lists then (match (widened s it).raw t.env s (t.view it m) with | .ok (.query q, _) => some (.query q) | _ => none) else match (ownedDefs t.env s'.funs) with
+            | x :: ds => if ds.length = (ownedDefs t.env s.funs).length then some (.made x.1 x.2) else none
+            | [] => none
+          (t.factsIn j (k + 1) s' its).map fun y => (q :: y.1, y.2)
         | _ => none
       | _ => none
 
-/-- 意味: ジョブごとの、FOR の場所と、その問い合わせ。 -/
-def Desk.queriesOf (t : Desk) : Nat → Scope → List String → Option (List (List (Part × Stmt)))
+/-- 意味: ジョブごとの、FOR か CREATE FUNCTION の場所と、その問い合わせか関数。 -/
+def Desk.factsOf (t : Desk) : Nat → Scope → List String → Option (List (List (Part × Fact)))
   | _, _, [] => some []
   | j, s, text :: texts =>
     match t.parse j text with
@@ -54,19 +57,19 @@ def Desk.queriesOf (t : Desk) : Nat → Scope → List String → Option (List (
         | .error _ => none
         | .ok (ops, gs) =>
           let its := gs.map List.flatten
-          match t.listedOf j 0 s its.flatten with
+          match t.factsIn j 0 s its.flatten with
           | none => none
-          | some (qs, s') => (t.queriesOf (j + 1) s'.nextJob texts).map fun rest => ((ops.zip (GoogleSql.Tree.chunks (its.map (·.length)) qs)).filterMap fun x => match x.1 with
+          | some (qs, s') => (t.factsOf (j + 1) s'.nextJob texts).map fun rest => ((ops.zip (GoogleSql.Tree.chunks (its.map (·.length)) qs)).filterMap fun x => match x.1 with
               | .run _ a => (x.2.findSome? id).map (a, ·)
               | _ => none) :: rest
       | _ => none
 
 /-- 意味: ジョブ `j` の検査。`s` は、ジョブの前に見えるもの、`P` は、Flowtract がスクリプトの中に作るテーブルの名前であること。返すのは、書かれたスクリプト、後に見えるもの、別に示すこと。 -/
-def shapeOf (j : Nat) (P : String → Bool) (s : Seen) (p : Prog Part) (x : ReadJob Part) (qs : List (Part × Stmt)) : Except String (Code × Seen × List (Owed)) := do
+def shapeOf (j : Nat) (P : String → Bool) (s : Seen) (p : Prog Part) (x : ReadJob Part) (qs : List (Part × Fact)) : Except String (Code × Seen × List (Owed)) := do
   let (r, rest) ← orElse "what was read is not in the order of the script" (GoogleSql.Tree.readFlow (mark 0) false p.unroll (withMeanings (marks x.2.flatten.length) x.2))
   need rest.isEmpty "more was read than the script has places" <| do
     let code ← candidate (varTableOf j) (fun a => qs.lookup a) p r
-    let (s', p', r', os) ← follow FunTest.plain P (partKind j) 4096 code s false p.unroll r
+    let (s', p', r', os) ← follow FunTest.called P (partKind j) 4096 code s false p.unroll r
     need (isDone p' && isDone r') "a part of the script is left over" (.ok (code, s', os))
 
 /-- 意味: `P` の名前と、`used` にある名前。 -/
@@ -83,7 +86,7 @@ structure ShapedJob where
   owed : List Owed
 
 /-- 意味: ジョブを順に検査したもの（`shapeOf`）。`lasts` は、名前がジョブの後に残ること、`used` は、前のジョブとともに終わったテーブルの名前。それらと同じ名前のテーブルを作るジョブと、RETURN の残るスクリプトは、通さない。 -/
-def shapesOf (P lasts : String → Bool) : List String → Nat → Seen → List (Prog Part) → List (ReadJob Part) → List (List (Part × Stmt)) → Except String (List ShapedJob)
+def shapesOf (P lasts : String → Bool) : List String → Nat → Seen → List (Prog Part) → List (ReadJob Part) → List (List (Part × Fact)) → Except String (List ShapedJob)
   | _, _, _, [], [], _ => .ok []
   | used, j, s, p :: ps, x :: js, qs => do
     let (c, s', os) ← shapeOf j (jobNames P used) s p x (qs.headD [])
@@ -92,7 +95,30 @@ def shapesOf (P lasts : String → Bool) : List String → Nat → Seen → List
       .ok (⟨c, used, os⟩ :: rest)
   | _, _, _, _, _, _ => .error "the jobs that were read are not the jobs of the node"
 
-/-- 意味: 名前 `n` の関数かテーブルが、ジョブの後にも残ること。名前の部分が 3 つあるものである。例: `shop.mart.orders`。 -/
-def staysAfter (n : String) : Bool := (lastingParts? n).isSome
+/-- 意味: ジョブの文字列のそれぞれから読んだスクリプト（`Desk.progOf`）。 -/
+def Desk.progsOf (t : Desk) : Nat → List String → Option (List (Prog Part))
+  | _, [] => some []
+  | j, text :: texts => (t.progOf j text).bind fun p => (t.progsOf (j + 1) texts).map (p :: ·)
+
+/-- 意味: ノードのジョブ `texts` の全体の検査。書かれたスクリプトを組み立て直し、構文木と、読んだ文に比べる。返すのは、ジョブごとの、書かれたスクリプトと、別に示すこと。通らなければ、その理由。`before` は、最初のジョブの前に見えるもの。 -/
+def Desk.shapes (t : Desk) (before : Scope) (texts : List String) : Except String (List ShapedJob) := do
+  let js ← orElse "the statements could not be read once more" (t.readJobs 0 before texts)
+  let ps ← orElse "the script could not be read once more" (t.progsOf 0 texts)
+  let qs ← orElse "the queries of the loops and the functions could not be read once more" (t.factsOf 0 before texts)
+  shapesOf isScriptVar staysAfter [] 0 { vars := [], funs := ownedDefs t.env before.funs } ps js qs
+
+/-- 意味: ノードのジョブ `texts` の全体が、検査（`Desk.shapes`）を通ること。 -/
+def Desk.shaped (t : Desk) (before : Scope) (texts : List String) : Bool := match t.shapes before texts with
+  | .ok _ => true
+  | .error _ => false
+
+theorem Desk.shaped_ok {t : Desk} {before : Scope} {texts : List String} (h : t.shaped before texts = true) : ∃ ys, t.shapes before texts = .ok ys := by
+  unfold Desk.shaped at h
+  split at h
+  · exact ⟨_, by assumption⟩
+  · cases h
+
+theorem Desk.shaped_of {t : Desk} {before : Scope} {texts : List String} {ys : List ShapedJob} (h : t.shapes before texts = .ok ys) : t.shaped before texts = true := by
+  unfold Desk.shaped; rw [h]
 
 end Flowtract.Translate

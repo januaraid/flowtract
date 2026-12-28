@@ -276,8 +276,8 @@ theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs all :
   obtain ⟨may, others, target, final, s1, hsteps, -, hr⟩ := (hn anyMeaning).steps hi
   have hall : ∀ N ∈ names.map M, Helpers N := fun N hN => (by obtain ⟨n, -, rfl⟩ := List.mem_map.1 hN; exact hP n)
   obtain ⟨js, ps, a1, a2, a3⟩ := h1.readJobs
-  rw [Desk.follows_of a1, Bool.and_eq_true] at hf
-  have hf := hf.2
+  rw [Desk.follows_of a1, Bool.and_eq_true, Bool.and_eq_true] at hf
+  have hf := hf.1.2
   obtain ⟨rs, b1, b2⟩ := followed_permit hf a2.flat M0 (Ms := ws.map (·.1)) (by simpa using (congrArg List.length a3).symm) fun M' hM => by
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hM
     obtain ⟨n, -, h5⟩ := List.mem_map.1 (h2 x hx)
@@ -573,7 +573,7 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
         Standing T its (n.source.names n.name ++ besideOf raw tables) (n.source.nodes n.name b) before start outs cs' names := by
   have made := fun hne => step_made h n hn hne fun _ => ⟨false, false⟩
   rw [← hname] at made ⊢
-  have apart : ∀ {t : Desk} {before : Scope} {texts : List String}, t.follows before texts = true → t.apart before = true := fun h => (Bool.and_eq_true_iff.1 h).1
+  have apart : ∀ {t : Desk} {before : Scope} {texts : List String}, t.follows before texts = true → t.apart before = true := fun h => (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 h).1).1
   -- the name of a node that updates its table is one of its own
   have mine : n.source.isUpdate = true → raw.name ∉ raw.beside := fun hu hb => by
     refine hbe _ hb ?_

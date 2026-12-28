@@ -20,6 +20,19 @@ open Flowtract.GoogleSql.Tree.Control (Flow Prog Loop)
 
 deriving instance DecidableEq for Cell, ProcParam, ProcCall, Execute, Shape, Part
 
+/-- 意味: 場所のために読んだ文だけからは分からないこと。
+
+* `query` — FOR の問い合わせ
+* `made` — CREATE FUNCTION が作る関数の、名前と定義 -/
+inductive Fact where
+  | query (q : Stmt)
+  | made (n : String) (d : FunDef)
+
+/-- 意味: 名前 `n` のテーブルか関数が、ジョブの後にも残ること。名前の部分が 3 つあるものである。例: `shop.mart.orders`。関数の名前は、`functionOwn` の付いた形でもよい。 -/
+def staysAfter (n : String) : Bool :=
+  let own := (functionOwn "").toList
+  (lastingParts? (if own.isPrefixOf n.toList then String.ofList (n.toList.drop own.length) else n)).isSome
+
 /-- 意味: 組み立ての途中の部分。
 
 * `code` — 書かれた部分
@@ -93,8 +106,13 @@ def writtenOf (cs : List Command) : Except String (List Command) :=
     if inner.isEmpty then .error "several ASSERTs for one statement"
     else if inner.all changes then .ok inner else .error "a check between two parts of one statement"
 
-/-- 意味: 書かれたスクリプト `p` と、その場所ごとに読んだものから、書かれた部分を組み立てたもの。`ps` は、ここまでの部分を、後のものから並べたもの。`table` は、変数のテーブルの名前、`qs` は、FOR の場所の問い合わせ。`limits` は、変数の制限。 -/
-def pieces (table : String → String) (qs : Part → Option Stmt) (limits : List (String × GoogleSql.Core.Conv)) : Prog Part → List Piece → Flow (Reading Part) → Except String (List Piece × Flow (Reading Part))
+/-- 意味: FOR の場所の問い合わせ。 -/
+def queryAt (qs : Part → Option Fact) (a : Part) : Except String Stmt := match qs a with
+  | some (.query q) => .ok q
+  | _ => .error "FOR: the query is not known"
+
+/-- 意味: 書かれたスクリプト `p` と、その場所ごとに読んだものから、書かれた部分を組み立てたもの。`ps` は、ここまでの部分を、後のものから並べたもの。`table` は、変数のテーブルの名前、`qs` は、FOR の場所の問い合わせと、作られる関数。`limits` は、変数の制限。 -/
+def pieces (table : String → String) (qs : Part → Option Fact) (limits : List (String × GoogleSql.Core.Conv)) : Prog Part → List Piece → Flow (Reading Part) → Except String (List Piece × Flow (Reading Part))
   | .done, ps, r => .ok (ps, r)
   | .raise _ p, ps, r => match r with
     | .raise _ r => pieces table qs limits p (.code (.raise none) :: ps) r
@@ -120,7 +138,7 @@ def pieces (table : String → String) (qs : Part → Option Stmt) (limits : Lis
     | a :: more => do
       let (c, r) ← round a r
       let r ← more.foldlM (fun r a => (round a r).map (·.2)) r
-      let q ← orElse "FOR: the query is not known" (qs a)
+      let q ← queryAt qs a
       let name := match a.shape with | .row n .. => table n | _ => ""
       pieces table qs limits p (.code (.each name (.query q (q.scan matches .orderBy ..)) c) :: ps) r
   | .loop k d a b p, ps, r => do
@@ -172,14 +190,16 @@ def pieces (table : String → String) (qs : Part → Option Stmt) (limits : Lis
       let cs : List Command := xs.filterMap fun x => match x.stmt with | .other c => some c | _ => none
       if cs.isEmpty then on (.code (.passed "statement" (toString a.span.1))) r else on (.code (.tables (← writtenOf cs))) r
     | .unturned name _ => do
-      let q ← orElse "FOR: the query is not known" (qs a)
+      let q ← queryAt qs a
       on (.code (.each (table name) (.query q (q.scan matches .orderBy ..)) .skip)) (own a r).2
     | .transaction true _ => on .begins r
     | .transaction false none => match commitPieces [] ps with
       | some ps => pieces table qs limits p ps r
       | none => .error "COMMIT without BEGIN TRANSACTION"
     | .transaction false (some _) => .error "ROLLBACK"
-    | .routine _ => .error "CREATE FUNCTION"
+    | .routine _ => match qs a with
+      | some (.made n d) => on (.code (.function n (if staysAfter n then .replace else .new) (!staysAfter n) d)) r
+      | _ => .error "CREATE FUNCTION: the definition is not known"
     | .execute _ => .error "EXECUTE IMMEDIATE"
     | .call _ | .back _ => .error "CALL"
     | .outside .. => .error "CALL by a contract"
@@ -190,7 +210,7 @@ def pieces (table : String → String) (qs : Part → Option Stmt) (limits : Lis
     | .test .. | .turn _ | .row .. => .error "a condition where a statement is written"
 
 /-- 意味: 書かれたスクリプト全体を組み立てたもの。 -/
-def candidate (table : String → String) (qs : Part → Option Stmt) (p : Prog Part) (r : Flow (Reading Part)) : Except String Code := do
+def candidate (table : String → String) (qs : Part → Option Fact) (p : Prog Part) (r : Flow (Reading Part)) : Except String Code := do
   let (ps, r') ← pieces table qs (limitsIn r) p [] r
   match r' with
   | .done => .ok (joinPieces ps)
