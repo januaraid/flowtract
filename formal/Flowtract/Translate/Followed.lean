@@ -1290,7 +1290,7 @@ theorem step_references {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
   unfold crossFault? at hc
   exact ⟨f, ds, done, hf.made, hds, hd, fun e he r hr => references_fit (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).1 he hr⟩
 
-/-- 題名: 渡された変換で使った契約の相手が、既定のプロジェクトが何であれ、変換を作ったどれかのノードの文が作る、本体を読まない関数と同じなら、契約は、その関数を作った文そのものを述べている
+/-- 題名: 渡された変換で使った契約の相手が、既定のプロジェクトが何であれ、変換を作ったどれかのノードの文が作る、本体を読まない関数と同じなら、契約は、その関数を作った文そのものを述べていて、契約の形はその関数の種類（普通の関数、集計の関数、表関数）に合う
 
 述べていないこと: 関数が契約を満たすこと。文の本体が呼ぶ別の関数や、読むテーブルが変わったこと。
 
@@ -1310,7 +1310,7 @@ theorem step_references {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
 theorem step_defined {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
       ∀ e ∈ done, ∀ g ∈ e.unread, ∀ c ∈ f.contracts, ∀ e' ∈ done, c.callee ∈ e'.calls → ∀ p q, GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q g.1 →
-        ∃ text, g.2 = some text ∧ definitionOf? c.callee.variant = some text := by
+        ∃ text, g.2 = some text ∧ definitionOf? c.callee.variant = some text ∧ formFits c.form text = true := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.made, hds, hd, fun e he g hg c hc e' he' hu p q hn => ?_⟩
   obtain ⟨_, hx, -⟩ := hd.fits
@@ -1388,7 +1388,7 @@ theorem step_waits {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 
 /-- **A function that a hook makes before the models is used by its statement only.** The hook is no node of the closure, so its statement is taken from the text of the artifact, by its words.
 
-題名: 渡された変換で使った契約の相手が、既定のプロジェクトが何であれ、受け付けるフックの作る関数と同じなら、契約は、フックのその文そのものを述べている。本体に書かれた名前は、何を読むかが決まり、プロジェクトのノードが書くテーブルやビューではない。実行でフックが動くことは、外部で確認する前提に載っている
+題名: 渡された変換で使った契約の相手が、既定のプロジェクトが何であれ、受け付けるフックの作る関数と同じなら、契約は、フックのその文そのものを述べていて、契約の形は関数の種類に合う。本体に書かれた名前は、何を読むかが決まり、プロジェクトのノードが書くテーブルやビューではない。実行でフックが動くことは、外部で確認する前提に載っている
 
 述べていないこと: フックが成功すること。dbt は、フックが失敗しても、モデルを動かすことがある。本体に書かれた名前は、文字列の語から取り出したもので、構文解析器の答えではない。取り出しに漏れが無いことは、証明していない。
 
@@ -1409,7 +1409,7 @@ theorem step_waits {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 theorem step_hooked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
       ∀ x ∈ hookFunctions f.static.writers f.static.content.nodes, ∀ c ∈ f.contracts, ∀ e ∈ done, c.callee ∈ e.calls → ∀ p q, GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q x.name →
-        definitionOf? c.callee.variant = some x.text ∧ (e.raw.name, hookNote x.hook x.name) ∈ d.statementPremises ∧
+        definitionOf? c.callee.variant = some x.text ∧ formFits c.form x.text = true ∧ (e.raw.name, hookNote x.hook x.name) ∈ d.statementPremises ∧
           GoogleSql.Tree.unclear? x.names = none ∧ ∀ t ∈ GoogleSql.Tree.bodyTables x.names, ∀ w ∈ writtenTables f.static.content.nodes done, mayRead t w = false := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.made, hds, hd, fun x hx c hc e he hu p q hn => ?_⟩
@@ -1421,12 +1421,12 @@ theorem step_hooked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
     rw [ite_eq_left (List.contains_iff_mem.2 hu)]
     exact List.mem_append_right _ (List.mem_map.2 ⟨x, hx, rfl⟩)
   have h1 := Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hr).2).2).2
-  obtain ⟨text, h2, h3⟩ := contract_defined (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 h1.2).2).1 he hm hc he hu hn
+  obtain ⟨text, h2, h3, h7⟩ := contract_defined (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 h1.2).2).1 he hm hc he hu hn
   cases h2
   have hb : (x.name, some x.names) ∈ bodiesOf (hookFunctions f.static.writers f.static.content.nodes) done := List.mem_append_right _ (List.mem_map.2 ⟨x, hx, rfl⟩)
   obtain ⟨ns, h4, h5, h6, -⟩ := (contract_reads (Option.or_eq_none_iff.1 h1.2).1 he hm hc he hu hn').2 _ .self _ hb hn'
   cases h4
-  exact ⟨h3, hd.hooked (hook_told he hc hu hx hn'), h5, h6⟩
+  exact ⟨h3, h7, hd.hooked (hook_told he hc hu hx hn'), h5, h6⟩
 
 /-- 題名: 渡された変換で、関数を作る文を述べる契約を使ったなら、変換を作ったどれかのノードの文か、受け付けるフックの文が、その名前でありうる関数を作る
 

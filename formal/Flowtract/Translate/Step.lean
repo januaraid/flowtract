@@ -3532,14 +3532,19 @@ def severalText (c : ContractDecl) (f : String) (n : Nat) : String :=
   "the statements of this node make the function " ++ f ++ " in " ++ toString n ++ " different ways (its creation, its update and its full refresh, or the SQL before and after its query, do not send the same CREATE statement), and the external contract about " ++
     c.callee.fn ++ " can state one statement only. Write one definition, the same in every case, for example in an operation that this node waits for"
 
-/-- 意味: 使った契約のうち、閉包のノードの文が作る、本体を読まない関数のものでありうるのに、その文を述べていないもの。作るノード、見出し、断る文。無ければ「なし」。 -/
+/-- 意味: 契約が文 `text` を述べているのに、契約の形が、その文の作る関数の種類と違うとき（`formFits`）の、断る文。 -/
+def formText (c : ContractDecl) (f : String) : String :=
+  "the external contract about " ++ c.callee.fn ++ " has a form that does not fit the statement that makes " ++ f ++
+    ": a function made by CREATE FUNCTION takes the form scalar, one made by CREATE AGGREGATE FUNCTION the form aggregate (with OVER: window), one made by CREATE TABLE FUNCTION a form that gives a table"
+
+/-- 意味: 使った契約のうち、閉包のノードの文が作る、本体を読まない関数のものでありうるのに、その文を述べていないか、形がその関数の種類と違うもの。作るノード、見出し、断る文。無ければ「なし」。 -/
 def otherDefinition? (hs : List HookFunction) (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
   (usedContracts cs done).findSome? fun c => done.findSome? fun d =>
-    ((d.meets hs c).find? fun f => GoogleSql.mayName c.callee.fn f.1 && (f.2.isNone || definitionOf? c.callee.variant != f.2)).map fun f =>
+    ((d.meets hs c).find? fun f => GoogleSql.mayName c.callee.fn f.1 && (f.2.isNone || definitionOf? c.callee.variant != f.2 || !formFits c.form (f.2.getD ""))).map fun f =>
       let ways := ((d.unread.filter (·.1 == f.1)).map (·.2)).eraseDups
       let maker := if d.unread.contains f then "a statement of this node, or of an operation it waits for," else
         ((hs.find? (·.name == f.1)).map fun h => "the hook " ++ h.hook ++ ", which dbt runs before the models,").getD "a hook"
-      (d.raw.name, "external contract", if 1 < ways.length then severalText c f.1 ways.length else definitionText maker c f.1 f.2)
+      (d.raw.name, "external contract", if 1 < ways.length then severalText c f.1 ways.length else if f.2.isSome && definitionOf? c.callee.variant == f.2 then formText c f.1 else definitionText maker c f.1 f.2)
 
 /-- 意味: 使った契約のうち、関数を作る文を述べているのに、閉包のどの文も、その関数を作らないもの。呼ぶノード、見出し、断る文。スクリプトの一時的な関数の契約は除く。無ければ「なし」。 -/
 def lostDefinition? (hs : List HookFunction) (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
@@ -3550,7 +3555,7 @@ def lostDefinition? (hs : List HookFunction) (cs : List ContractDecl) (done : Li
 
 /-- **A contract that is used is about the function as the closure makes it.** The names are compared for every default project.
 
-題名: 使った契約の相手が、既定のプロジェクトが何であれ、閉包の文が作る、本体を読まない関数と同じなら、契約は、その関数を作った文そのものを述べている。フックが先に作る関数についても同じである
+題名: 使った契約の相手が、既定のプロジェクトが何であれ、閉包の文が作る、本体を読まない関数と同じなら、契約は、その関数を作った文そのものを述べていて、契約の形はその関数の種類に合う。フックが先に作る関数についても同じである
 
 述べていないこと: 関数がその文のとおりに契約を満たすこと。文の本体が呼ぶ別の関数や、読むテーブルが変わったこと。閉包の外の操作が同じ名前の関数を作るときは、`elsewhereFault?` が断る。
 
@@ -3564,7 +3569,7 @@ def lostDefinition? (hs : List HookFunction) (cs : List ContractDecl) (done : Li
 * `p`、`q` — それぞれの文を実行するプロジェクト -/
 theorem contract_defined {hs : List HookFunction} {cs : List ContractDecl} {done : List Done} (h : otherDefinition? hs cs done = none) {d : Done} (hd : d ∈ done) {f : String × Option String} {c : ContractDecl}
     (hf : f ∈ d.meets hs c) (hc : c ∈ cs) {e : Done} (he : e ∈ done) (hu : c.callee ∈ e.calls) {p q : String} (hn : GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q f.1) :
-    ∃ text, f.2 = some text ∧ definitionOf? c.callee.variant = some text := by
+    ∃ text, f.2 = some text ∧ definitionOf? c.callee.variant = some text ∧ formFits c.form text = true := by
   have h1 := List.findSome?_eq_none_iff.1 h c (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩)
   have h2 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h1 d hd)) f hf
   have h3 := GoogleSql.mayName_iff.2 (.inr ⟨p, q, hn⟩)

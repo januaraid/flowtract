@@ -262,6 +262,7 @@ reading_phrase knReached (bs : Translate.Bodies) (f g : String) : "関数{f}か�
 reading_noun knMakers : "作り手の一覧" note "関数か手続きの名前と、それを作るノードの名前の組の並び。" := Translate.Makers
 reading_phrase knMakersOf (ws : List Adapter.Writer) (ns : List Adapter.RawNode) : "成果物の要素の文{ws}と、ノード{ns}が作る関数と手続きの、名前と作り手の一覧" := Translate.makersOf ws ns
 reading_phrase knOutsideOf (ws : List Adapter.Writer) (ns : List Adapter.RawNode) (ds : List Translate.Done) : "成果物の要素の文{ws}と、ノード{ns}が作る関数と手続きのうち、変換したノード{ds}の作るものと、フックから受け付ける関数を除いた、名前と作り手の一覧" := Translate.outsideOf ws ns ds
+reading_phrase knFormFits (f : GoogleSql.Core.Form) (t : String) : "契約の形{f}が、文{t}の作る関数の種類（普通の関数、集計の関数、表関数）に合うかどうか" := Translate.formFits f t
 reading_noun knHookFunction : "フックの作る関数" note "名前、作る文、本体に書かれた名前、フックの名前の組。" := Translate.HookFunction
 reading_phrase knHookName (h : Translate.HookFunction) : "{h}の名前" := h.name
 reading_phrase knHookText (h : Translate.HookFunction) : "{h}を作る文" := h.text

@@ -26,6 +26,19 @@ structure HookFunction where
   hook : String
   deriving DecidableEq, Repr
 
+/-- **An aggregate function is no scalar function.** A query that calls an aggregate function gives one row for many, so a contract of the wrong form would give another query a meaning.
+
+意味: 契約の形 `form` が、関数を作る文 `text` の種類に合うこと。集計の関数には `aggregate` と `window`、表関数には表を返す形、ほかの関数には `scalar`。種類の分からない文は、合わない。 -/
+def formFits (form : GoogleSql.Core.Form) (text : String) : Bool :=
+  let made (kinds : List String) : Bool := (afterCreateFunction kinds (Adapter.wordsOf text)).isSome
+  match form with
+  | .scalar .. => made []
+  | .aggregate .. | .window .. => made ["aggregate"] && !made []
+  | .rowwise .. | .table .. | .tables .. => made ["table"] && !made []
+
+#guard formFits (.scalar [] .int64) "CREATE OR REPLACE FUNCTION p.d.f() AS (1)" && !formFits (.scalar [] .int64) "CREATE OR REPLACE AGGREGATE FUNCTION p.d.f() AS (1)" &&
+  formFits (.aggregate [] .int64) "create aggregate function p.d.f() as (1)" && !formFits (.aggregate [] .int64) "CREATE FUNCTION p.d.f() AS (1)" && formFits (.table [] []) "CREATE OR REPLACE TABLE FUNCTION p.d.f() AS SELECT 1 AS x"
+
 /-- 意味: SQL の文字列の部分の並びから、前後の空白と注釈を除いたもの。 -/
 def stripped (ps : List Piece) : List Piece := ((ps.dropWhile (·.isGap)).reverse.dropWhile (·.isGap)).reverse
 

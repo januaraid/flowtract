@@ -42,6 +42,7 @@ query writes, the names of statements and the plans of the goals change. A proof
   dependency); a dbt function whose contract does not state the statement dbt sends for it; a dbt function with `overloads`; a procedure that another node or a hook makes (make it in the script that calls it).
   A function that a dbt hook `on-run-start` makes stays usable: the contract states the CREATE statement of the hook, and that the hook runs is listed for confirmation outside.
   If the project has entries that were not looked into (texts built at run time, macros, hooks that are not rendered), the report names them where a contract is tied to a name.
+- A contract that states the statement of a function is refused (4) if its form does not fit that statement (an aggregate function with the form `scalar`, for example).
 - `flowtract assess` recommends no contract for a function that the calling node has to wait for first, and none for a procedure that the project makes.
 - The premise of any other contract for a function, table function or procedure of a dataset says that the contract is tied to the name only: when the definition changes, confirm the contract again.
 - `CREATE OR REPLACE TABLE FUNCTION` is read as the definition of a table function; a call of it needs an external contract.
