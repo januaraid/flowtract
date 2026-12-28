@@ -674,9 +674,11 @@ theorem Rel.read_decides {w : World} (q : Rel) {D : Decls} {db db' : Database} {
   let ⟨w', ch', hv, h, _⟩ := q.follows hw hd hd' ht hp hb s s o o' rfl rfl ho ho' hoo ch
   ⟨w', ch', hv, h.rows, h.ok, h.errs⟩
 
-/-- 題名: 読まれる列の値が同じ内容の 1 つの上で失敗しない計画は、どの内容の上でも失敗しない
+/-- 題名: 読まれる列の値が同じ内容の 1 つの上で、大きさのほかの理由で失敗しない計画は、どの内容の上でも、大きさのほかの理由で失敗しない
 
-`Rel.read_decides` から出る、正常な実行についての帰結。テーブルの 1 つの内容 `db'` の上で、エンジンがどう選んでも、外部の呼び出しの答えを同じノードの中でどう入れ替えても（`w'`）、エラーが無いなら、読まれる列だけを見れば同じ行を持つ `db` の上でも、エラーは無い。
+`Rel.read_decides` から出る、正常な実行についての帰結。大きさのエラーとは、行数、行番号、配列や文字列の長さなどが INT64 に収まらないことである（`NoSize` は、それが無いこと）。証明目標は、大きさが収まる実行のどれでもエラーが無いことを
+述べる（`Closure.Goal` の `SizeFits`）。テーブルの 1 つの内容 `db'` の上で、エンジンがどう選んでも、外部の呼び出しの答えを同じノードの中でどう入れ替えても（`w'`）、大きさが収まるならエラーが無いとする。
+このとき、読まれる列だけを見れば同じ行を持つ `db` の上でも、大きさが収まるならエラーは無い。
 
 変数:
 * `q` — 計画
@@ -684,9 +686,10 @@ theorem Rel.read_decides {w : World} (q : Rel) {D : Decls} {db db' : Database} {
 * `w`、`w'` — 外部の答え -/
 theorem Rel.read_safe {w : World} (q : Rel) {D : Decls} {db db' : Database} {R : Columns} {os ts : List SqlType} (hw : w.Conforms D.contracts) (hd : D.Given db) (hd' : D.Given db')
     (ht : q.type? D os = some ts) (hb : ∀ n S, (Rel.scan n, S) ∈ q.partsIn R → ∀ t t', db n = some t → db' n = some t' → (t.map (mask S)).Perm (t'.map (mask S)))
-    (s : Site) (o : Cells) (ho : CellsTyped o os) (h : ∀ w' ch, w.Varies w' → (q.den w' db' ch s o).errs = []) (ch : Choice) : (q.den w db ch s o).errs = [] :=
+    (s : Site) (o : Cells) (ho : CellsTyped o os) (h : ∀ w' ch, w.Varies w' → NoSize (q.den w' db' ch s o).errs → (q.den w' db' ch s o).errs = []) (ch : Choice) :
+    NoSize (q.den w db ch s o).errs → (q.den w db ch s o).errs = [] :=
   let ⟨w', ch', hv, _, _, e⟩ := q.read_decides (p := .all) hw hd hd' ht (Rel.outers_of fun _ _ => rfl) hb s o o ho ho (fun _ _ => rfl) ch
-  e.trans (h w' ch' hv)
+  e ▸ h w' ch' hv
 
 /-- 題名: 演算が、入力の 2 つの計算のどちらの行を読んでも、読まれる列の値が同じなら、結果は、読まれる列では変わらず、起こりうるエラーも変わらない
 
@@ -751,7 +754,7 @@ theorem Rel.read_mixed {w : World} (q : Rel) {n : String} {us : List SqlType} {D
     exact perm_flat fun a ha => hm a.1 (List.fst_mem_of_mem_zipIdx ha) _ _ (tx _ _) (tx _ _)
       (Rel.steady_seen x hw hs hd hd hb hl hx Rel.outers_looks (c a.2) c0 (sx a.2) s0 ox ox (hn _) hox hox (fun _ _ => rfl) (hc _) h0) S hS
 
-private theorem row_append {a b : Row} {ts us : List SqlType} (ha : a.Typed ts) (hb : b.Typed us) : Row.Typed (a ++ b) (ts ++ us) :=
+theorem row_append {a b : Row} {ts us : List SqlType} (ha : a.Typed ts) (hb : b.Typed us) : Row.Typed (a ++ b) (ts ++ us) :=
   cellsTyped_full.1 (by rw [show (a ++ b).full = a.full ++ b.full from List.map_append]; exact (cellsTyped_full.2 ha).append (cellsTyped_full.2 hb))
 
 /-- 意味: 左の行 `ls` のそれぞれについて、右の行 `rs i`（`i` は左の行の番号）を相手にして、結合 `k` が作る行。`k` は、右の相手の無い行を残す種類（FULL）ではないとする。 -/

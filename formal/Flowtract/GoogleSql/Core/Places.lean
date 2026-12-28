@@ -20,7 +20,7 @@ inductive Beside where
   | rows (f : Callee)
   deriving DecidableEq, Repr
 
-/-- 意味: 1 つの行をいくつもの行が読む所。読まれ方 `how` と、読まれる問い合わせ `query` と、いくつもの行に読まれうる列 `reads`。
+/-- 意味: 1 つの行をいくつもの行が読む所。読まれ方 `how` と、読まれる問い合わせ `query` と、値の同じであることを求める列 `reads`。結合、`UNNEST`、表関数では、いくつもの行に読まれうる列、サブクエリの外側の行では、すべての列。
 `other` は、並べて読むもの（結合の相手、式の中のサブクエリ）。配列の要素や関数の答えと並べるときは、無い。 -/
 structure Place where
   how : Beside
@@ -36,15 +36,17 @@ subquery, the answers of a function. Said of every constructor, without a defaul
 
 * A side of a join is read so unless the other side has at most one row.
 * The array of an `UNNEST` and the arguments of a table function are read once for the row; the elements and the answers read the other columns again.
-* A subquery of an expression reads the columns `sub.looks`; the row around it reads what it gave, once.
+* A subquery of an expression reads the columns `sub.looks`; the row around it reads what it gave, once. **All columns count here**: for the other three kinds of place a theorem says that
+  evaluations that agree in the columns counted add nothing that can happen above (Core.ReadAgain); for the row around a subquery there is none, so that a premise is stated as soon as any
+  column can differ.
 * The rows a recursion found are a table when the next iteration reads them (query syntax: "GoogleSQL only materializes the results of recursive CTEs").
 
 意味: 演算の入力のうち、その 1 つの行を、いくつもの行が、それぞれ別のものと並べて読みうるもの。並べるものは、結合の相手の行、配列の要素、サブクエリの行、関数の答えの行である。
-`R` は、演算の結果のうち読まれる列。 -/
+`R` は、演算の結果のうち読まれる列。サブクエリの外側の行だけは、読む列を絞らず、すべての列を数える。 -/
 def Rel.sharedIn (R : Columns) : Rel → List Place
   | .join _ wl _ on l r => (if r.single then [] else [⟨.join, l, fun i => R i || on.sees i, some r⟩]) ++ if l.single then [] else [⟨.join, r, fun i => R (wl + i) || on.sees (wl + i), some l⟩]
   | .unnest _ _ q => [⟨.unnest, q, R, none⟩]
-  | .apply _ _ sub q => if sub.closed then [] else [⟨.subquery, q, sub.looks, some sub⟩]
+  | .apply _ _ sub q => if sub.closed then [] else [⟨.subquery, q, .all, some sub⟩]
   | .rowwise f _ _ _ q => [⟨.rows f, q, R, none⟩]
   | .scan _ | .values .. | .filter _ _ | .project _ _ | .agg _ _ _ | .window _ _ _ _ _ | .union _ _ | .distinct _ | .limit _ _ _ | .call _ _ _ _
   | .table _ _ _ | .recur _ _ _ => []
@@ -53,7 +55,7 @@ def Rel.sharedIn (R : Columns) : Rel → List Place
 def Rel.placeAt (R : Columns) (i : Nat) : Rel → Option Place
   | .join _ wl _ on l r => some (if i = 0 then ⟨.join, l, fun i => R i || on.sees i, some r⟩ else ⟨.join, r, fun i => R (wl + i) || on.sees (wl + i), some l⟩)
   | .unnest _ _ q => some ⟨.unnest, q, R, none⟩
-  | .apply _ _ sub q => some ⟨.subquery, q, sub.looks, some sub⟩
+  | .apply _ _ sub q => some ⟨.subquery, q, .all, some sub⟩
   | .rowwise f _ _ _ q => some ⟨.rows f, q, R, none⟩
   | .scan _ | .values .. | .filter _ _ | .project _ _ | .agg _ _ _ | .window _ _ _ _ _ | .union _ _ | .distinct _ | .limit _ _ _ | .call _ _ _ _
   | .table _ _ _ | .recur _ _ _ => none
@@ -413,8 +415,8 @@ theorem Rel.places_inline : ∀ {q : Rel} {m : String → Option Rel} {R R' : Co
       · cases h
       · rename_i hs
         rw [List.mem_singleton.1 h]
-        exact ⟨⟨.subquery, q, sub.looks, some sub⟩, .inl (by simp only [Rel.sharedIn]; rw [ite_eq_right fun x : sub.closed = true => hs (Rel.outers_inline sub hc x)]; exact List.mem_singleton.2 rfl),
-          rfl, looks_inline hc, m, fun _ _ h => h, rfl, rfl⟩
+        exact ⟨⟨.subquery, q, .all, some sub⟩, .inl (by simp only [Rel.sharedIn]; rw [ite_eq_right fun x : sub.closed = true => hs (Rel.outers_inline sub hc x)]; exact List.mem_singleton.2 rfl),
+          rfl, fun _ h => h, m, fun _ _ h => h, rfl, rfl⟩
     · exact (Rel.places_inline hc (fun _ h => h) h).imp (fun ⟨y0, h0, e⟩ => ⟨y0, .inr (.inl h0), e⟩) fun ⟨n, hn, e⟩ => ⟨n, List.mem_append_left _ hn, e⟩
     · refine (Rel.places_inline hc (fun i hi => ?_) h).imp (fun ⟨y0, h0, e⟩ => ⟨y0, .inr (.inr h0), e⟩) fun ⟨n, hn, e⟩ => ⟨n, List.mem_append_right _ hn, e⟩
       simp only [Bool.or_eq_true] at hi ⊢
@@ -746,8 +748,8 @@ theorem Rel.places_push : ∀ {q : Rel} {cs : List Expr} {R R' : Columns} {y : P
       · cases h
       · rename_i hs
         rw [List.mem_singleton.1 h]
-        exact ⟨⟨.subquery, q, sub.looks, some sub⟩, .inl (by simp only [Rel.sharedIn]; rw [ite_eq_right fun x : sub.closed = true => hs (Rel.push_outers sub [] nofun x)]; exact List.mem_singleton.2 rfl),
-          rfl, [], under_nil looks_push, rfl, [], rfl⟩
+        exact ⟨⟨.subquery, q, .all, some sub⟩, .inl (by simp only [Rel.sharedIn]; rw [ite_eq_right fun x : sub.closed = true => hs (Rel.push_outers sub [] nofun x)]; exact List.mem_singleton.2 rfl),
+          rfl, [], under_nil fun _ h => h, rfl, [], rfl⟩
     · obtain ⟨y0, h0, e⟩ := Rel.places_push (under_nil fun _ h => h) h
       exact ⟨y0, .inr (.inl h0), e⟩
     · obtain ⟨y0, h0, e⟩ := Rel.places_push (R' := fun i => R' i || sub.looks i) (under_nil fun i hi => by

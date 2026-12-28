@@ -168,7 +168,7 @@ theorem Rel.shared_of {p : Rel} (R : Columns) {w : World} {db : Database} {ch : 
     · refine (h ⟨?_, fun _ _ _ _ => Rel.den_alone ha⟩).elim
       simp only [Rel.kept, Rel.den, Den.apply] at ok ⊢
       exact append_front ok
-    · exact ⟨⟨.subquery, q, sub.looks, some sub⟩, by simp [Rel.sharedIn, ha], rfl, rfl⟩
+    · exact ⟨⟨.subquery, q, .all, some sub⟩, by simp [Rel.sharedIn, ha], rfl, rfl⟩
   | scan n =>
     refine (h fun t ht => ?_).elim
     simp only [Rel.kept, Rel.den, ht]
