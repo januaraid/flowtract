@@ -825,7 +825,7 @@ def carries (c : Adapter.LayoutColumn) (d : String × SqlType) : Bool :=
 * `source` — 分割を複製のジョブで置き換えるときの、複製の元になる中間テーブルの名前
 * `first` — 最初の文の前に、外部キーを確かめる ASSERT（`GoogleSql.Tree.Scope.firstChecks`）
 * `late` — プロジェクトのほかの要素が宣言するキーのうち、最後の文の後に確かめるもの（`GoogleSql.Tree.Scope.lastChecks`）
-* `swap` — 更新が、新しい行の属する分割を置き換えるときの、分割の宣言 -/
+* `swap` — 更新が、分割を置き換えるときの、分割の宣言 -/
 structure Script where
   path : String
   texts : List String
@@ -1136,14 +1136,17 @@ def lossText (tables : List Schema.Table) (own names : List String) (has : Strin
 def Script.lossText (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : String :=
   Translate.lossText t.tables (w.changing t cs) (if w.expires.loses then w.names t cs else w.changing t cs) (w.start.has.lookup ·) cs
 
-/-- 意味: 新しい行の属する分割を置き換えるスクリプト（`swap`）の、読んだ文 `cs` が、宣言した分割をそのとおりに置き換える文を含むこと（`swapOf`）。ほかのスクリプトでは真。
+/-- 意味: 作成の後のテーブルの列の名前。作成そのもののスクリプトでは空。 -/
+def Script.ownNames (w : Script) : List String := (w.own.map fun t => t.cols.map (·.1)).getD []
+
+/-- 意味: 分割を置き換えるスクリプト（`swap`）の、読んだ文 `cs` が、宣言した分割をそのとおりに置き換える文を含むこと（新しい行の属する分割なら `swapOf`、利用者の挙げた分割なら `namesRight`）。ほかのスクリプトでは真。
 利用者が、消す行を絞る条件を加えていれば、その条件の書き方で文の形が変わりうるので、問わない。 -/
 def Script.swapsRight (w : Script) (cs : List GoogleSql.Tree.Command) : Bool :=
-  w.swap.all fun p => p.narrowed || (swapOf w.before.target ((w.own.map fun t => t.cols.map (·.1)).getD []) p cs).isSome
+  w.swap.all fun p => if p.listed then namesRight w.before.target w.ownNames p cs else p.narrowed || (swapOf w.before.target w.ownNames p cs).isSome
 
 /-- 意味: `swapsRight` でないときの、断る理由。 -/
 def Script.swapText (w : Script) : String :=
-  "the statements that Flowtract wrote for the replacement of the partitions of the new rows (partition column " ++ (w.swap.map (·.field)).getD "" ++
+  "the statements that Flowtract wrote for the replacement of partitions (partition column " ++ (w.swap.map (·.field)).getD "" ++
     ") could not be shown to replace exactly these partitions"
 
 /-- 意味: 文の並び `ns` のうち、対象の最後の版を作るものの列の名前が、最後の文の後に見えるもの `s` にある対象のテーブルの列の名前と、順序まで同じであること。ツールが書く更新の文は、
@@ -1188,7 +1191,7 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
 ツールが列を比べるなら、列も変わらない。対象を作るどの文も、分割とクラスタ化の句が挙げる列を、句の受け付ける型で作る。ツールが対象の列を途中で読んで文を書くなら、そのときの列は、文を書くのに使ったものである
 （`Script.readsSame`）。複製のジョブで分割を置き換えるなら、複製の元は、対象と同じ列を持ち、対象の分割は、作成の後と同じである（`Script.copiesAlike`）。
 分岐のために書いた文の並びは、検査を通る（`Desk.follows`）。写しの名前を、ほかのどれも使わない（`Script.copiesApart`）。書き加えたことは、足りている（`Script.placed`）。
-新しい行の属する分割を置き換えるスクリプトは、宣言した分割をそのとおりに置き換える文を含む（`Script.swapsRight`）。対象の列の名前は、最後の文の後に見えるものである（`Script.namesColumns`）。 -/
+分割を置き換えるスクリプトは、宣言した分割をそのとおりに置き換える文を含む（`Script.swapsRight`）。対象の列の名前は、最後の文の後に見えるものである（`Script.namesColumns`）。 -/
 def Script.Ends (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) (s : GoogleSql.Tree.Scope) : Prop :=
   ∃ cs ms, Jobs (desk w.path) 0 w.before w.texts cs s ∧ GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) = .ok (ns, ms) ∧
     cs.any w.leaks = false ∧ w.keepsColumns cs = true ∧ w.keepsLimits s = true ∧ w.unlaid? cs = none ∧ w.readsSame (desk w.path) s = true ∧ w.copiesAlike (desk w.path) = true ∧

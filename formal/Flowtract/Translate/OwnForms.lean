@@ -169,12 +169,42 @@ def made (k : Kind) : Command :=
   .create temp .replace false ⟨[("id", ⟨1, "src", "id", int⟩), ("at", ⟨2, "src", "at", k.type⟩)], .table (hd c) "src" "" [0, 1], false⟩
 
 /-- 意味: 分割の置き換えの検査（`swapOf`）が、文を認めること。 -/
-def swaps (k : Kind) (first : Option Lit) : Bool := (commands k first).any fun cs => (swapOf target ["id", "at"] ⟨k.spec.field, slicingOf k.spec, false⟩ (made k :: cs)).isSome
+def swaps (k : Kind) (first : Option Lit) : Bool := (commands k first).any fun cs => (swapOf target ["id", "at"] ⟨k.spec.field, slicingOf k.spec, false, false⟩ (made k :: cs)).isSome
 
 /-- 意味: `copy_partitions` の文の検査（`copyForm?`）が、文を認めること。 -/
 def copies (k : Kind) (first : Lit) : Bool := (commands k (some first)).any fun cs => (copyForm? env target temp cs).isSome
 
 #guard kinds.all fun k => swaps k none
+
+/-! ## The list of partitions a dbt model names -/
+
+/-- 意味: 分割の一覧を書いた `insert_overwrite` の文。`list` は、一覧の式。 -/
+def listed (k : Kind) (list : List String) : List (List String) :=
+  ({ method := .overwriteStatic k.spec list, partition := some k.spec } : Adapter.DbtUpdate).jobs
+    { table := "`p`.`d`.`t`", temp := "`p`.`d`.`t__dbt_tmp`", columns := ["id", "at"] } "select 1"
+
+#guard listed (timed "date" "month") ["date '2024-01-01'", "current_date()"] = [["merge into `p`.`d`.`t` as DBT_INTERNAL_DEST\nusing (\nselect 1\n) as DBT_INTERNAL_SOURCE\non FALSE\nwhen not matched by source\n and \
+  date_trunc(dbt_internal_dest.at, month) in (\ndate '2024-01-01', current_date()\n)\n then delete\nwhen not matched then insert\n  (`id`, `at`)\nvalues\n  (`id`, `at`)"]]
+
+/-- 意味: その MERGE への答えを読んだもの。`asked` は、分割の値の式から、消す条件を作る。 -/
+def namedBy (k : Kind) (asked : GoogleSql.Tree.Expr → GoogleSql.Tree.Expr) : Option (List Command) :=
+  let d := cols k 1 target
+  let s := cols k 3 temp
+  let m : RawStmt := .merge (hd d, target, [0, 1], "DBT_INTERNAL_DEST", (), ()) ["READ", "READ_WRITE"] (.project (hd s) [] (scan k 3)) (.lit bool (.bool false) false 0)
+    [("NOT_MATCHED_BY_SOURCE", some (asked (k.cut (.col ⟨2, target, "at", k.type⟩ false))), "DELETE", [], none, []), ("NOT_MATCHED_BY_TARGET", none, "INSERT", d, some (s.map fun c => .inr (.col c false)), [])]
+  readAll [(item (.statement false) "MERGE", (rawRule env.withVariables).write m)] (start k)
+
+/-- 意味: 一覧の検査（`namesRight`）が文を認め、一覧の式を `n` 個読むこと（`n` が「なし」なら、読まないこと）。 -/
+def names (k : Kind) (n : Option Nat) (asked : GoogleSql.Tree.Expr → GoogleSql.Tree.Expr) : Bool :=
+  (namedBy k asked).any fun cs => namesRight target ["id", "at"] ⟨k.spec.field, slicingOf k.spec, false, true⟩ cs &&
+    cs.any fun | .dml _ (.merge _ _ (⟨.target, c, none⟩ :: _)) => decide (c.inList?.map (·.length) = n) | _ => false
+
+-- a list of values, and a list whose type makes the partition be compared in another type
+#guard kinds.all fun k => names k (some 2) fun p => .call (builtin "$in" [k.value, k.value, k.value] bool) bool [p, .lit k.value .null false 0, .lit k.value .null false 0]
+#guard names (timed "date" "day") none fun p => .call (builtin "$in" [.simple "DATETIME", .simple "DATETIME"] bool) bool [.cast (.simple "DATETIME") p false, .lit (.simple "DATETIME") .null false 0]
+
+/-! ## Checks of `copy_partitions` -/
+
 #guard times.all fun k => swaps k (some .null) && copies k .null
 
 /-! ## The replacement of partitions by Dataform

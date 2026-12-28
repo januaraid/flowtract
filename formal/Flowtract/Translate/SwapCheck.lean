@@ -1,6 +1,7 @@
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Sent
 import Flowtract.GoogleSql.Tree.Script.Lossy
+import Flowtract.GoogleSql.Tree.Script.Named
 import Flowtract.GoogleSql.Tree.Script.Swaps
 
 /-!
@@ -12,6 +13,8 @@ to be of the shape `Tree.script_swaps` speaks about, with the partition the decl
 script of another shape ends as a failure of Flowtract's own, because it wrote these statements. The exception is an update whose condition for
 deleting rows the user extended (`incrementalPredicates` of Dataform): that text is the user's, so a shape that is not recognised is no failure, and
 nothing is claimed of it beyond the meaning of the statements themselves.
+
+For dbt's `insert_overwrite` with `partitions` the user names the partitions, and the statement has to be the MERGE `Tree.Dml.names` describes.
 -/
 
 namespace Flowtract.Translate
@@ -39,11 +42,13 @@ def slicingOf (p : Adapter.PartitionSpec) : Option Slicing :=
 def placeOf (names : List String) (n : String) : Option Nat :=
   names.findIdx? fun c => GoogleSql.Tree.sameColumn c (String.ofList (n.toList.filter (· != '`')))
 
-/-- 意味: 新しい行の属する分割を置き換える更新の、宣言。`field` は分割の列、`slicing` はその値から分割を決める仕方（読めなければ「なし」）。`narrowed` は、消す行を絞る条件を、利用者が加えたか。 -/
+/-- 意味: 分割を置き換える更新の、宣言。`field` は分割の列、`slicing` はその値から分割を決める仕方（読めなければ「なし」）。`narrowed` は、消す行を絞る条件を、利用者が加えたか。`listed` は、
+置き換える分割が、新しい行の属するものではなく、利用者の書いた一覧のものか。 -/
 structure Replacing where
   field : String
   slicing : Option Slicing
   narrowed : Bool := false
+  listed : Bool := false
   deriving DecidableEq
 
 /-- 意味: Dataform の `partitionBy` の文字列が定める、分割の列と、その値から分割を決める仕方。列だけの式ではその値、`DATE(列)` では日付、単位のある式ではその単位の始まり、整数の範囲では、作った配列での位置。
@@ -60,13 +65,14 @@ def writtenSlicing (text : String) : Option (String × Option Slicing) :=
       | _ => some (.by_ (.lib (.time (.trunc (GoogleSql.Tree.unitPart u)))))
     | none, none => none)
 
-/-- 意味: 更新が、新しい行の属する分割を置き換えるものであるときの、その宣言。ほかでは「なし」。 -/
+/-- 意味: 更新が、新しい行の属する分割か、利用者の挙げた分割を置き換えるものであるときの、その宣言。ほかでは「なし」。 -/
 def replacingOf : Adapter.UpdateStatement → Option Replacing
   | .dbt d => match d.method with
-    | .overwriteDynamic p => some ⟨p.field, slicingOf p, false⟩
+    | .overwriteDynamic p => some ⟨p.field, slicingOf p, false, false⟩
+    | .overwriteStatic p _ => some ⟨p.field, slicingOf p, false, true⟩
     | _ => none
   | .dataform d => match d.method with
-    | .overwrite by_ => (writtenSlicing by_).map fun x => ⟨x.1, x.2, d.restriction != ""⟩
+    | .overwrite by_ => (writtenSlicing by_).map fun x => ⟨x.1, x.2, d.restriction != "", false⟩
     | _ => none
   | _ => none
 
@@ -94,6 +100,10 @@ def swapOf (target : String) (names : List String) (p : Replacing) (cs : List Co
           if swapHolds s cs then some s else none
         | _ => none
     | _ => none
+
+/-- 意味: 列が `names` の対象 `target` について、文の並び `cs` が、宣言 `p` の列と仕方で分割を決め、一覧にある分割を消して新しい行を加える MERGE（`GoogleSql.Tree.Dml.names`）を含むこと。 -/
+def namesRight (target : String) (names : List String) (p : Replacing) (cs : List Command) : Bool :=
+  p.slicing.any fun g => (placeOf names p.field).any fun k => GoogleSql.Tree.namesAmong target k g cs
 
 /-- 題名: 見つかった置き換えは、宣言された対象、列、分割の仕方のもので、文の並びは、そのとおりに分割を置き換える文を含む
 
@@ -192,8 +202,7 @@ theorem swapped_shared {n : Adapter.RawNode} {q : Replacing} {g : Slicing} (h : 
   obtain ⟨u, -, h⟩ := Option.bind_eq_some_iff.1 h
   unfold replacingOf at h
   split at h
-  · split at h <;> cases h
-    exact slicingOf_shared hg R a b v
+  · split at h <;> cases h <;> exact slicingOf_shared hg R a b v
   · split at h
     · obtain ⟨⟨f, x⟩, h1, rfl⟩ := Option.map_eq_some_iff.1 h
       cases hg

@@ -14,7 +14,7 @@ import Flowtract.Translate.NamesColumns
 /-!
 # Flowtract.Words.Parts.Discharged — words for what is proved of a delivered translation as a whole
 
-Branches (`step_branches_run`), tables that a program makes (`step_hands`), replaced partitions (`step_replaces`), the time span of a batch (`step_spans`) and tables written beside
+Branches (`step_branches_run`), tables that a program makes (`step_hands`), replaced partitions (`step_replaces`, `step_renews`), the time span of a batch (`step_spans`) and tables written beside
 the pipeline (`step_aside`). Written after reading each definition.
 -/
 
@@ -30,6 +30,19 @@ reading_noun diSwapping : "分割の置き換えに使うもの" note "対象、
 reading_phrase diReplaces (s : Tree.Swapping) (X : Env) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (cs : List (Tree.Meaning × Tree.Command)) (fin : Tree.State) :
     "状態{st}から{cs}を実行した後の{fin}では、{s}の対象の行のうち、新しい行のどれかと分割の同じ行だけが消え、新しい行がすべて入っている（環境：{X}、前からあるか：{E}、前の内容：{S}）"
     note "消す条件に利用者の条件が加わっていなければ、そのような行はすべて消える。" := s.Replaces X E S st cs fin
+reading_noun diReplacing : "分割を置き換える更新の宣言" note "分割の列、分け方、消す条件に利用者の条件が加わったか、分割が利用者の挙げたものか。" := Translate.Replacing
+reading_phrase diReplacingField (q : Translate.Replacing) : "{q}の分割の列の名前" := q.field
+reading_phrase diReplacingSlicing (q : Translate.Replacing) : "{q}の分け方（読めなければ値なし）" := q.slicing
+reading_phrase diReplacingNarrowed (q : Translate.Replacing) : "{q}では、消す条件に利用者の条件が加わっているかどうか" := q.narrowed
+reading_phrase diReplacingListed (q : Translate.Replacing) : "{q}では、置き換える分割が、利用者の挙げたものかどうか" := q.listed
+reading_phrase diSwapped (n : Adapter.RawNode) : "{n}の宣言する、分割を置き換える更新（ほかの更新では値なし）" := n.swapped
+reading_phrase diSwapOf (t : String) (ns : List String) (q : Translate.Replacing) (cs : List Tree.Command) :
+    "{cs}から見つけた、対象{t}（列の名前：{ns}）の、{q}のとおりの置き換えに使うもの（見つからなければ値なし）" := Translate.swapOf t ns q cs
+reading_noun diSlicing : "列の値から分割を決める仕方" := Tree.Slicing
+reading_phrase diPlaceOf (ns : List String) (c : String) : "{ns}の中での、列{c}の位置（無ければ値なし）" note "大文字と小文字は区別しない。" := Translate.placeOf ns c
+reading_phrase diRelisted (t : String) (k : Nat) (g : Tree.Slicing) (X : Env) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (cs : List (Tree.Meaning × Tree.Command)) (fin : Tree.State) :
+    "状態{st}から{cs}を実行して{fin}で終わるまでに、対象{t}を変える MERGE があり、それは、位置{k}の列から{g}で決まる分割が一覧にある行だけを消し、ソースの行をすべて加える（環境：{X}、前からあるか：{E}、前の内容：{S}）"
+    note "一覧が問い合わせであるときなど、一覧の値を読めない書き方では、どの行が消えるかを述べない。" := Tree.Relisted t k g X E S st cs fin
 reading_phrase diHanded (T : Tree.Tables) (ps : List (String × List Tree.Fed)) (rows : List (List Value)) :
     "{rows}は、{ps}の挙げるテーブルごとに、{T}でのそのすべての行から 1 行ずつ作ったものを、つなげたものである" := Tree.HandedRows T ps rows
 reading_noun diInputColumn : "契約の入力の列" note "名前、型、値を取るテーブル、その列。" := Translate.InputColumn
@@ -70,6 +83,7 @@ reading_names Flowtract.Translate.step_aside_told : "sha" => "SHA-256の計算",
 reading_names Flowtract.Translate.step_scope_columns : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_spans : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_hands : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_renews : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_replaces : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_phrase dcMoments (d : Translate.Delivered) (con : List GoogleSql.Core.Contract) (p : String → GoogleSql.Core.Branch) (raw : Adapter.RawNode) (tables : List Schema.Table) {U : Type} (H : String → Translate.FullTables U) (T : Nat → Translate.FullTables U) :
     "時点ごとのテーブルの内容{T}が、契約{con}の下で、変換{d}の{raw}の文の見つけうるものであり、文から見えるテーブルが{tables}、パイプラインの文ごとの内容が{H}、テーブルの有無が{p}であること"

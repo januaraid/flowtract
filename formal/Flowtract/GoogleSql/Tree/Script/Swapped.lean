@@ -21,7 +21,7 @@ open Core (Value Err Each SqlType)
 /-- 意味: 分割を置き換える文が使う関数の、解析器での名前。 -/
 def swapNames : List String :=
   ["GoogleSQL:date", "GoogleSQL:date_trunc", "GoogleSQL:datetime_trunc", "GoogleSQL:timestamp_trunc", "GoogleSQL:$subtract", "GoogleSQL:mod", "GoogleSQL:$in_array",
-    "GoogleSQL:array_agg", "GoogleSQL:$is_null", "GoogleSQL:if", "GoogleSQL:range_bucket", "GoogleSQL:generate_array", "GoogleSQL:$not"]
+    "GoogleSQL:array_agg", "GoogleSQL:$is_null", "GoogleSQL:if", "GoogleSQL:range_bucket", "GoogleSQL:generate_array", "GoogleSQL:$not", "GoogleSQL:$in"]
 
 /-- 意味: 呼び出し `f` が、GoogleSQL の関数 `g` を、値の引数 `n` 個で計算するものであること。 -/
 def Fn.plays (f : Fn) (parts : List Int) (t : Ty) (n : Nat) (g : Core.Fn) : Bool :=
