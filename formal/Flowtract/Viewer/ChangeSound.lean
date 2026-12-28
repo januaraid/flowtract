@@ -127,21 +127,35 @@ def oneSidedLine (n : String) : Node :=
   el .li ([c.titleEl n, el .div [.text (missingWhy (gone == "old") (gone == "new"))] "meta"]
     ++ when (gone == "new") [el .div [link (.project c.P.id (.req r.n none)) ["作れなかった理由は、要件のページの命題にあります。"]] "meta"])
 
+/-- The sentence that no reading was compared, and right under it the list of the propositions of which one side only has a reading. -/
+def oneSidedPart : H :=
+  [warn [.text ONESIDED], el .ul ((((r.statements.filter (J.has · "name")).map (J.s · "name")).filter D.oneSided.contains).map (oneSidedLine c D r)) "plain"]
+
+omit hs hn ha in
+/-- The difference of a requirement is the content of its page, after the way back and the heading. -/
+theorem diff_content : reqDiff c D r <:+: (reqDiffPage c D r).kids := by
+  unfold reqDiffPage; dsimp only [el, Node.kids]
+  exact infix_right _ (List.infix_refl _)
+
 /-- A statement that is the same and of which one side only has a reading is named on the page, with that no reading was compared. -/
 theorem oneSided_there (hc : D.oneSided.contains (J.s s "name") = true) :
-    Says (reqDiffPage c D r) ONESIDED ∧ Has (reqDiffPage c D r) (oneSidedLine c D r (J.s s "name")) ∧ Has (oneSidedLine c D r (J.s s "name")) (c.titleEl (J.s s "name")) ∧
+    oneSidedPart c D r <:+: (reqDiffPage c D r).kids ∧ (∃ n ∈ oneSidedPart c D r, Has n (oneSidedLine c D r (J.s s "name"))) ∧
+      Says (reqDiffPage c D r) ONESIDED ∧ Has (reqDiffPage c D r) (oneSidedLine c D r (J.s s "name")) ∧ Has (oneSidedLine c D r (J.s s "name")) (c.titleEl (J.s s "name")) ∧
       Says (oneSidedLine c D r (J.s s "name")) (missingWhy (D.oneSided.getD (J.s s "name") "" == "old") (D.oneSided.getD (J.s s "name") "" == "new")) := by
   have hm : J.s s "name" ∈ ((r.statements.filter (J.has · "name")).map (J.s · "name")).filter D.oneSided.contains := by
     refine List.mem_filter.mpr ⟨List.mem_map_of_mem (f := (J.s · "name")) (List.mem_filter.mpr ⟨hs, hn⟩), hc⟩
-  have hr : ∀ m ∈ oneSidedList c D r (((r.statements.filter (J.has · "name")).map (J.s · "name")).filter D.oneSided.contains), m ∈ reqDiff c D r := by
-    intro m hm'
+  have hl : oneSidedPart c D r <:+: (reqDiffPage c D r).kids := by
+    refine List.IsInfix.trans ?_ (diff_content c D r)
     unfold reqDiff; dsimp only
     rw [ha]; simp only [Bool.false_eq_true, ite_false]
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hm')))
-  unfold oneSidedList at hr
-  rw [when, ite_eq_left (some_there _ _ hm)] at hr
-  exact ⟨has_el (List.mem_append_right _ (hr _ (.head _))) (has_el (.head _) (has_text _)),
-    has_el (List.mem_append_right _ (hr _ (.tail _ (.head _)))) (has_el (List.mem_map_of_mem (f := oneSidedLine c D r) hm) has_self),
+    refine infix_left _ (infix_left _ (infix_left _ (infix_right _ ?_)))
+    unfold oneSidedList
+    rw [when, ite_eq_left (some_there _ _ hm)]
+    exact List.infix_refl _
+  have hk : ∀ n ∈ (reqDiffPage c D r).kids, ∀ y, Has n y → Has (reqDiffPage c D r) y := fun n hn y h => by unfold reqDiffPage at hn ⊢; exact has_el hn h
+  have h1 : Has (el .ul ((((r.statements.filter (J.has · "name")).map (J.s · "name")).filter D.oneSided.contains).map (oneSidedLine c D r)) "plain") (oneSidedLine c D r (J.s s "name")) :=
+    has_el (List.mem_map_of_mem hm) has_self
+  exact ⟨hl, ⟨_, .tail _ (.head _), h1⟩, hk _ (hl.subset (.head _)) _ (has_el (.head _) (has_text _)), hk _ (hl.subset (.tail _ (.head _))) _ h1,
     has_el (.head _) has_self, has_el (.tail _ (.head _)) (has_el (.head _) (has_text _))⟩
 
 /-- A statement that is the same and reads with other words only stands in the block of the texts. -/
@@ -457,7 +471,7 @@ theorem reread_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.sta
     (hr : Ready c (J.s s "name") pl d nt rd) (ho : c.isOpen ("decl/" ++ J.s s "name") ((rereadOf D r).length ≤ FEW) = true)
     (o n : List Line) (hd : readingsTell D (J.s s "name") rd = .differ o n) :
     let B := statementBlock c D (J.s s "name") ((rereadOf D r).length ≤ FEW) (premiseOf D (keyOf r.item))
-    (Says (reqDiffPage c D r) REREADS ∧ B ∈ rereadPart c D r ∧ rereadPart c D r <:+: reqDiff c D r) ∧ Has (reqDiffPage c D r) B ∧
+    (Says (reqDiffPage c D r) REREADS ∧ B ∈ rereadPart c D r ∧ rereadPart c D r <:+: (reqDiffPage c D r).kids) ∧ Has (reqDiffPage c D r) B ∧
       Says B REREAD ∧ Says B (underText (D.under (J.s s "name"))) ∧ Has B (readingDiff o n) := by
   intro B
   have hb := reread_block c D r s hs hn ha hc
@@ -466,9 +480,11 @@ theorem reread_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.sta
   have go : ∀ m ∈ toldView false (D.under (J.s s "name")) (.differ o n), ∀ y, Has m y → Has B y := fun m h y hy =>
     (block_has c D _ _ _ ho hr m (told_mem c D _ _ _ _ _ _ _ m (by rw [hd, hm]; exact h)) y hy)
   have hu : rereadNote (D.under (J.s s "name")) ∈ toldView false (D.under (J.s s "name")) (.differ o n) := by simp [toldView, when, hc.2]
-  exact ⟨hb.2, hb.1, go _ hu _ (has_el (.head _) (has_text _)), go _ hu _ (has_el (.tail _ (.head _)) (has_text _)), go _ (diff_there _ _ _) _ has_self⟩
+  exact ⟨⟨hb.2.1, hb.2.2.1, hb.2.2.2.trans (diff_content c D r)⟩, hb.1, go _ hu _ (has_el (.head _) (has_text _)), go _ hu _ (has_el (.tail _ (.head _)) (has_text _)), go _ (diff_there _ _ _) _ has_self⟩
 
 /-- 題名: 変わっていない命題の読み下しが片方の版にしか無ければ、要件の差分のページに、読み下しを比べていないことと、その命題と、どちらの版に読み下しが無いかが書かれている
+
+意味: 読み下しを比べていないという文のすぐ下に、そのような命題の一覧が続く。
 
 変数:
 * `c` — ページを作る内容
@@ -477,7 +493,8 @@ theorem reread_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.sta
 * `s` — その要件の命題 -/
 theorem oneSided_said (c : Ctx) (D : Delta) (r : Req) (s : Json) (hs : s ∈ r.statements) (hn : J.has s "name" = true)
     (ha : ((J.l D.df "added").any fun x => keyOf (J.get x "item") == keyOf r.item) = false) (hc : D.oneSided.contains (J.s s "name") = true) :
-    Says (reqDiffPage c D r) ONESIDED ∧ Has (reqDiffPage c D r) (oneSidedLine c D r (J.s s "name")) ∧ Has (oneSidedLine c D r (J.s s "name")) (c.titleEl (J.s s "name")) ∧
+    oneSidedPart c D r <:+: (reqDiffPage c D r).kids ∧ (∃ n ∈ oneSidedPart c D r, Has n (oneSidedLine c D r (J.s s "name"))) ∧
+      Says (reqDiffPage c D r) ONESIDED ∧ Has (reqDiffPage c D r) (oneSidedLine c D r (J.s s "name")) ∧ Has (oneSidedLine c D r (J.s s "name")) (c.titleEl (J.s s "name")) ∧
       Says (oneSidedLine c D r (J.s s "name")) (missingWhy (D.oneSided.getD (J.s s "name") "" == "old") (D.oneSided.getD (J.s s "name") "" == "new")) := oneSided_there c D r s hs hn ha hc
 
 /-- 題名: 言い回しだけの違いとは言えない命題のある要件に差分の印が無いときは、そのことと件数が、要件一覧と、差分のページに書かれている

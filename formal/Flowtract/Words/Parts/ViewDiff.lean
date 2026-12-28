@@ -47,6 +47,8 @@ reading_noun vdWording : "言い回しだけの違いであることの注意" n
 reading_noun vdWordingNote : "言い回しだけの違いであることを、その印とともに示す部分" := wordingNote
 reading_noun vdReread : "言い回しだけの違いとは言えないことの注意" note "「Lean の文は同じですが、読み下しが違います。言い回しだけの違いとは言えず、命題の言っていることが変わっている可能性があります。」という文。" := REREAD
 reading_noun vdRereads : "読み下しが違う命題の見出し" note "「Lean の文は同じで、読み下しが違う命題」という文。" := REREADS
+reading_noun vdAssumed : "仮定した答えの上に書く文" note "「観測した値ではありません。契約が許す答えの 1 つとして仮定したもので、実際の処理がこう答えるとは限りません。」という文。" := ASSUMED
+reading_noun vdDeclared : "宣言した契約の一覧の上に書く文" note "「これらの処理を呼び出す検証対象の前提です。…」という文。実際の処理が契約を満たすことを、外部で確認すると述べる。" := DECLARED
 reading_noun vdOneSidedText : "片方の版にしか読み下しが無いことの注意" note "「次の命題は、Lean の文は同じですが、読み下しがどちらかの版に無いため、比べていません。」という文。" := ONESIDED
 reading_phrase vdUnderText (u : Option (List Adapter.Json)) : "命題が拠るもののうち、違うか比べられないもの{u}を述べる文" note "データが無ければ、同じかどうかが分からないと述べる。" := underText u
 reading_phrase vdUnderOf (D : Delta) (n : String) : "{D}が、命題{n}の拠るもののうち、違うか比べられないものとして挙げる一覧（データが無ければ値なし）" := D.under n
