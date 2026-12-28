@@ -388,6 +388,7 @@ import Flowtract.GoogleSql.Tree.Say.Raw
 import Flowtract.GoogleSql.Tree.Say.RawOnly
 import Flowtract.GoogleSql.Tree.Say.Does
 import Flowtract.GoogleSql.Tree.Say.ItemDoes
+import Flowtract.GoogleSql.Tree.Say.Makes
 import Flowtract.GoogleSql.Tree.WindowsValued
 import Flowtract.Words.Parts.Change
 import Flowtract.GoogleSql.Tree.KeyedSet

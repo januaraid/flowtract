@@ -79,7 +79,7 @@
   すべての項目について述べる。比べる答えは、下の表のうち、読む前に答えへ書き入れるもの（関数の本体、変数のテーブル、既定のタイムゾーン）を入れた後のもの。設定の値、既定の値、関数の署名と本体は、写しのまま述べる。
 - 2 段目: INSERT・UPDATE・DELETE・MERGE・TRUNCATE について、文のすること（列と値の対応、MERGE の句の当たる行、書かれていない条件）を、読み取りの定義を使わずに述べ（`Change.Does`。Say/Does.lean）、読み取りの作るコマンドがそれであり、
   ほかに無いことを示した（`dml_does`・`does_unique`。文 1 つの読み取りの全体について `item_change`。Say/ItemDoes.lean）。文が値を与えない列の既定の値は、テーブルについて分かっているもの（`ScopeTable.defaults`）を使う（`DefaultIs`）。
-  共有しているのは、値を列の桁数や丸め方に合わせる `Limit.rounded` と、変数の 1 行を足す `sourceWith`。**CREATE TABLE・ALTER TABLE・DROP・ASSERT・DECLARE・SET については、まだ無い。**
+  共有しているのは、値を列の桁数や丸め方に合わせる `Limit.rounded` と、変数の 1 行を足す `sourceWith`。CREATE TABLE・DROP TABLE・ASSERT も同じ（`Change.Makes`・`created`・`makes_unique`・`item_makes`。Say/Makes.lean）。列の長さと桁数の読み取り（`columnLimit`）は共有する。**ALTER TABLE・DECLARE・SET と、文の後に覚えておくもの（既定の値、分割、キー、期限）については、まだ無い。**
 - 1 つの答えの言う写しは、既定の値の意味を除いて 1 つだけで、読んだものがそれである（`raw_unique`・`raw_as_written`・`raw_only`。Say/RawOnly.lean）。答えの言わない部分は、問い合わせと同じく、読み取りの定義の作るものであることを求める
   （`RawStmt.Written`）。既定の値の写しは CREATE TABLE と ALTER の答えにあり、その意味は、読み取りの定義 `readDefault` が作る。**写し 1 つに意味が 1 つであることは示していない。**
 

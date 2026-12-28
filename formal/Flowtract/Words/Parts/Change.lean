@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Say.ItemDoes
+import Flowtract.GoogleSql.Tree.Say.Makes
 import Flowtract.GoogleSql.Tree.WindowsValued
 import Flowtract.Words.Parts.Keyed
 
@@ -21,5 +22,12 @@ reading_phrase chDoes (t : Tree.Target) (d : Tree.Col → Tree.Expr → Prop) (v
     "{r}が、{t}の行を、変更{c}のとおりに変える（文が値を与えない列に書かれる式：{d}、読む変数：{vs}）"
   note "列と値の対応、MERGE の句の当たる行、書かれていない条件の意味を、公式の文書から述べたもの。" := Tree.Change.Does t d vs r c
 reading_phrase chPartsValued (gs : List Tree.WinGroup) (l : List Tree.Asn) : "窓関数{gs}の区画の列で、組を表す文字列に置き換えるものに、{l}のどの行も値を持つ" := Tree.PartsValued gs l
+reading_phrase chMaking (s : Tree.Scope) (r : Tree.RawStmt) : "{r}が、CREATE TABLE、DROP TABLE、ASSERT のどれかである（見えるもの：{s}）"
+  note "前から在るテーブルを作る CREATE TABLE IF NOT EXISTS で、必ず何もしないと分かっているものは除く。" := Tree.Change.Making s r
+reading_phrase chMakes (k : String → Option (List Tree.Limit)) (l : String) (r : Tree.RawStmt) (cs : List Tree.Command) :
+    "{r}が、コマンドの並び{cs}のとおりのことをする（LIKE の元のテーブルの列の制限：{k}、ASSERT の確かめる値に付ける名前：{l}）"
+  note "テーブルの名前、列、どの列にどの値が入るかを、解析器の項目の説明から述べたもの。" := Tree.Change.Makes k l r cs
+reading_phrase chLimitsKnown (s : Tree.Scope) : "テーブルごとの、列の制限として分かっているもの（見えるもの：{s}）" := Tree.Change.limitsKnown s
+reading_phrase chAsks (c : Tree.Command) : "コマンド{c}が、何も書かず、作らず、消さない" note "確かめるもの（ASSERT）か、結果を誰も読まない問い合わせ。" := Tree.Change.Asks c
 
 end Flowtract.Words
