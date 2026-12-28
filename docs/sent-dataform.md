@@ -118,7 +118,7 @@ These speak of a job in which both statements have ended. Trusted: that BigQuery
 | the target names project, dataset and table in characters that are accepted | refused |
 | the version is three numbers | accepted with the warning `version_not_confirmed` if there is any digit; read as "1.4.8 or older" where three numbers cannot be read, so two different lists of operations are refused |
 | for an update: newer than 1.4.8, or the two lists of operations are the same | refused (`operationsByVersion`); this is the hypothesis of `update_jobs` |
-| `onSchemaChange` is absent or IGNORE, or the columns have the same names | refused where the creation and the update make columns of different names; for the table that is there, a premise (`Verify.statePremise`) |
+| `onSchemaChange` is absent or IGNORE, or the columns have the same names | refused where the creation and the update make columns of different names; for the table that is there, a premise (`Verify.statePremise`), and that the names agree in letter case is printed for these nodes (`emptyTableAsks`): with SYNCHRONIZE a column `ID` where the SQL makes `id` would be dropped and added empty |
 | `incrementalQuery` is there and not empty | unusable input, 3 |
 | the days of an expiration are written as an integer | not looked at; the compiler writes them so |
 
