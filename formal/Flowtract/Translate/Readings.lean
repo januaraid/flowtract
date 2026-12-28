@@ -36,6 +36,14 @@ def caseWord : Nat → String
   | 1 => "update"
   | _ => "full refresh"
 
+/-- 意味: `GoogleSql.Tree.tableMark` で書いた文字の並びを、変数の名前の文字の並びに戻す。 -/
+def marksRead : List Char → List Char
+  | '%' :: c :: l => (if c == 'n' then '#' else if c == 's' then '/' else if c == 't' then '~' else c) :: marksRead l
+  | c :: l => c :: marksRead l
+  | [] => []
+
+#guard String.ofList (marksRead "a%nb%sc%td%%e%%n".toList) = "a#b/c~d%e%n"
+
 /-- **The table a statement writes, as a person knows it.** The conversion gives every version of a table a name of its own: `n@after`, `n@3/tmp`.
 
 意味: ノード `n` の文の並び `xs` の中の、文 `x` の書くテーブルか変数の、人の知る名前。ASSERT（`Tree.Node.asksIn`）では `assert`。 -/
@@ -44,7 +52,7 @@ def writtenTable (n : String) (xs : List Tree.Node) (x : Tree.Node) : String :=
   if x.asksIn xs then "assert"
   else if !k.startsWith (n ++ "@") then k
   else match k.splitOn "/" with
-    | _ :: t :: ts => let t := "/".intercalate (t :: ts); if t.startsWith "@" then ":".intercalate ((t.splitOn ":").drop 1) else t
+    | _ :: t :: ts => let t := "/".intercalate (t :: ts); if t.startsWith "@" then String.ofList (marksRead (":".intercalate ((t.splitOn ":").drop 1)).toList) else t
     | _ => n
 
 /-- 意味: 名前 `w` が、ほかの要素も書くテーブルの行を変えるための写し（`GoogleSql.Tree.copyName`）なら、もとのテーブルの名前。ほかの名前なら、そのもの。人には、もとの名前で示す。 -/

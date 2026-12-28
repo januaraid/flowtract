@@ -1110,6 +1110,54 @@ def ItemKind.setsZone : ItemKind → Bool
 /-- 意味: 変数の名前は、大文字と小文字を区別しない。 -/
 def variableKey (n : String) : String := n.map Char.toLower
 
+/-- The names of the model use `#`, `/` and `~` for marks of their own, and between backquotes an author can write each of them in the name of a variable.
+
+意味: 変数の名前の 1 文字を、変数のテーブルの名前に書く形。モデルの名前が印に使う `#`、`/`、`~` と、`%` は、`%` で始まる 2 文字にする。 -/
+def tableMark (c : Char) : List Char :=
+  if c == '#' then ['%', 'n'] else if c == '/' then ['%', 's'] else if c == '~' then ['%', 't'] else if c == '%' then ['%', '%'] else [c]
+
+/-- 意味: 変数の名前を、変数のテーブルの名前に書く形。例: `a#x` は `a%nx`。 -/
+def tableKey (n : String) : String := String.ofList ((variableKey n).toList.flatMap tableMark)
+
+private theorem marks_inj : ∀ {a b : List Char}, a.flatMap tableMark = b.flatMap tableMark → a = b
+  | [], [], _ => rfl
+  | [], c :: b, h => by simp only [List.flatMap_nil, List.flatMap_cons, tableMark] at h; repeat' split at h
+                        all_goals simp at h
+  | c :: a, [], h => by simp only [List.flatMap_nil, List.flatMap_cons, tableMark] at h; repeat' split at h
+                        all_goals simp at h
+  | c :: a, d :: b, h => by
+    have key : c = d ∧ a.flatMap tableMark = b.flatMap tableMark := by
+      simp only [List.flatMap_cons, tableMark, beq_iff_eq] at h
+      repeat' split at h
+      all_goals grind
+    rw [key.1, marks_inj key.2]
+
+/-- 題名: 違う名前の変数は、テーブルの名前に書く形も違う
+
+変数:
+* `a`、`b` — 変数の名前。大文字と小文字は区別しない -/
+theorem tableKey_inj {a b : String} (h : tableKey a = tableKey b) : variableKey a = variableKey b :=
+  String.ext (marks_inj (by simpa [tableKey] using congrArg String.toList h))
+
+theorem tableKey_free (n : String) : ∀ c ∈ (tableKey n).toList, c ≠ '#' ∧ c ≠ '/' ∧ c ≠ '~' := by
+  intro c hc
+  rw [tableKey, String.toList_ofList] at hc
+  obtain ⟨d, -, hd⟩ := List.mem_flatMap.1 hc
+  unfold tableMark at hd
+  repeat' split at hd
+  all_goals simp only [List.mem_cons, List.not_mem_nil, or_false] at hd
+  all_goals grind
+
+private theorem marks_plain : ∀ {l : List Char}, (∀ c ∈ l, c ≠ '#' ∧ c ≠ '/' ∧ c ≠ '~' ∧ c ≠ '%') → l.flatMap tableMark = l
+  | [], _ => rfl
+  | c :: l, h => by
+    have hc := h c (by simp)
+    rw [List.flatMap_cons, marks_plain fun d hd => h d (by simp [hd])]
+    simp [tableMark, hc]
+
+theorem tableKey_plain {n : String} (h : ∀ c ∈ (variableKey n).toList, c ≠ '#' ∧ c ≠ '/' ∧ c ≠ '~' ∧ c ≠ '%') : tableKey n = variableKey n := by
+  rw [tableKey, marks_plain h, String.ofList_toList]
+
 /-- The variables that exist at a place, with the type as it is written. -/
 abbrev Declared := List (String × Option String)
 

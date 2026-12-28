@@ -138,6 +138,7 @@ reading_phrase sxTakeBytes (n : Nat) (cs : List Char) : "文字の並び{cs}を�
 reading_phrase sxChangesScope (it : Tree.Script.Item) : "スクリプトの文{it}の後に、見えるテーブル、変数、関数のどれかが変わりうるかどうか"
   note "CREATE、DROP、ALTER などの DDL の文と、DECLARE で真になる。" := it.changesScope
 reading_phrase sxVariableKey (n : String) : "変数の名前{n}を小文字にそろえたもの" note "変数の名前は、大文字と小文字を区別しない。" := Tree.variableKey n
+reading_phrase sxTableKey (n : String) : "変数の名前{n}を、変数のテーブルの名前に書く形にしたもの" note "小文字にそろえ、# と / と ~ と % を、% で始まる 2 文字にする。" := Tree.tableKey n
 reading_phrase sxVariableKeyFn : "変数の名前を小文字にそろえる関数" := Tree.variableKey
 reading_phrase sxValueText (t : Option String) (e : String) : "変数に入れる値を計算する、式{e}を型{t}に CAST する SQL の文字列（型が値なしなら、式を括弧で囲むだけ）" := Tree.valueText t e
 reading_phrase sxItemOf (sql whole : String) (known : Tree.Declared) (s : Tree.Shape) :

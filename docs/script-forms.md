@@ -80,7 +80,7 @@
 
 | 形 | 読み取り側 | 状態 | 足りないもの |
 |---|---|---|---|
-| `DECLARE x …`（型、既定の値の有無によらない） | `Shape.declare [x]` | 済 | |
+| `DECLARE x …`（型、既定の値の有無によらない） | `Shape.declare [x]` | 済 | `#`、`/`、`~` を含む名前も読む。変数の表の名前には、別の文字で書く（`Tree.tableKey`。違う変数の表は違う名前になる：`Tree.tableKey_inj`） |
 | `DECLARE x, y …` | `Shape.declare` | 済 | 名前 1 つに、値を入れる文を 1 つ読む（`Stmt.only`、`Reference.GivesOne`）。名前ごとに、値も時刻も違ってよい |
 | 繰り返しの回ごとに書き直された、同じ `DECLARE`（ほかの同名の `DECLARE` は断る） | `Scope.holdsAll` | 葉 | ブロックを出た変数と同じ名前の表が残ること |
 | `SET x = e` | `Shape.set` | 済 | |

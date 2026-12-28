@@ -146,7 +146,7 @@ reading_phrase knLeftOpen (ds : List Translate.Done) (d : Translate.Done) (a : S
     "文とそのテーブルの名前の組{a}が、{d}のテーブルか、それを絞らずに読むビューを、絞っていると分からない形で読むか変えるかどうか（すべてのノード：{ds}）" := Translate.leftOpen ds d a
 reading_phrase knOpenViews (ds : List Translate.Done) (d : Translate.Done) : "ノード{ds}のうち、{d}のテーブルを絞らずに読む、論理ビューとマテリアライズドビューの名前" := Translate.openViews ds d
 reading_phrase knStatesOf (n : String) : "ノード{n}のテーブルの、モデルの中での名前のすべて" := Translate.statesOf n
-reading_phrase knCountedOn (p : String → Bool) (vs : List (String × Tree.Command)) : "文の一覧{vs}のうち、テーブルの名前が条件{p}に合うものと、それが何番目かを述べる文字列" := Translate.countedOn p vs
+reading_phrase knCountedOn (p : String → Bool) (ns : List Nat) (vs : List (String × Tree.Command)) : "文の一覧{vs}（スクリプトごとの数：{ns}）のうち、テーブルの名前が条件{p}に合うものと、それがどのスクリプトの何番目かを述べる文字列" := Translate.countedOn p ns vs
 reading_phrase knViewReads (d : Translate.Done) (ds : List Translate.Done) : "ノード{ds}のうちの論理ビューとマテリアライズドビューの名前と、それが{d}のテーブルを絞らずに読むところごとの、分割の列を持つビューの列の名前" := Translate.viewReads d ds
 reading_phrase knViewPasses (d : Translate.Done) (ds : List Translate.Done) : "ノード{ds}のうちの論理ビューとマテリアライズドビューの名前と、読み手がその列だけを絞れば{d}のテーブルを絞っていると分かる、ビューの列の名前" := Translate.viewPasses d ds
 reading_phrase knNarrows (ps : List (String × List String)) (x : Translate.Done) (v : String) : "ノード{x}のどの文も、ビュー{v}を、{ps}が挙げるその列のどれかで絞って読むかどうか" := x.narrows ps v

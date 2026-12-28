@@ -467,7 +467,7 @@ theorem pastFault?_none {inputs : List Schema.Table} {nodes : List (String × Li
 スクリプトの前から在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化（`GoogleSql.Tree.Scope.replacing`）。`made` は、文が作る、本体を読める関数と、手続きの名前、
 `unread` は、本体を読めない関数の名前。`answered` は、契約の述べる効果で置き換えた処理の、契約を引いたときの名前。
 `visits` は、読むか変えるテーブルの、文に書かれた名前と、その文（`GoogleSql.Tree.Scope.visitsOf`）。`met` は、文の並びを送るノードの、どの文の使うものも、その文より前に確かに作られたものとともに挙げる（`GoogleSql.Tree.Scope.met`）。
-`touched` は、スクリプトの文が書くか、作るか、消すテーブルの名前（`GoogleSql.Tree.Command.touched`）。 -/
+`touched` は、スクリプトの文が書くか、作るか、消すテーブルの名前（`GoogleSql.Tree.Command.touched`）。`counts` は、`visits` のうち、作成、更新、全件更新のそれぞれのスクリプトのものの数。 -/
 structure Done where
   raw : RawNode
   sql : String
@@ -490,6 +490,7 @@ structure Done where
   visits : List (String × GoogleSql.Tree.Command) := []
   met : List (GoogleSql.Tree.Needed × List String) := []
   touched : List String := []
+  counts : List Nat := []
 
 /-- 意味: ノードのクエリの結果を、読んだ時点で写し取るもの。論理ビューなら、行は、読む問い合わせに見える値のまま（`Tree.Stmt.read`）。
 マテリアライズドビューなら、保存される値になる。 -/
@@ -1363,7 +1364,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
     let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, versions, (notes ++ besideNotes x.node source scopes).eraseDups, plain, fading, scopes.flatMap (·.tables),
-      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.met)).eraseDups, scopes.flatMap (·.touched)⟩ cols (exchange sha x.request x.payload :: ex))
+      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.met)).eraseDups, scopes.flatMap (·.touched), scopes.map (·.visits.length)⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
@@ -1654,7 +1655,7 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
       stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
     | none =>
       .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, versions, (operationPremise :: notes).eraseDups, none, fading,
-          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.met)).eraseDups, scopes.flatMap (·.touched)⟩
+          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.met)).eraseDups, scopes.flatMap (·.touched), scopes.map (·.visits.length)⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 
 /-- 意味: 操作 `n` の文の並び `cs` が、自分のテーブルの前の内容を持ち越すこと。出力を宣言していて、`cs` のうちそのテーブルを作るか、変えるか、消す
@@ -2006,11 +2007,21 @@ def leftOpen (ds : List Done) (d : Done) (a : String × GoogleSql.Tree.Command) 
   GoogleSql.Tree.current a.1 == d.raw.name && !(a.1 == d.raw.name && a.2.sure (viewColumns ds) a.1 d.raw.filterOn) ||
     (openViews ds d).contains a.1 && !((viewPasses d ds).lookup a.1).any fun cs => cs.any fun c => a.2.sure [] a.1 (some c)
 
-/-- 意味: 文の一覧 `visits` のうち、`on` のテーブルを読むか変えるものに、その何番目の文かと、全部の数を付けたもの。1 つの文が、そのようなテーブルを 2 つ挙げても、1 つと数える。 -/
-def countedOn (on : String → Bool) (visits : List (String × GoogleSql.Tree.Command)) : List (String × String × GoogleSql.Tree.Command) :=
-  let mine := visits.filter (on ·.1)
+/-- 意味: スクリプトが `counts` の数だけあるノードの、`k` 番目のスクリプトの名前。1 つなら、空。 -/
+def caseText (counts : List Nat) (k : Nat) : String :=
+  if counts.length < 2 then "" else match k with
+    | 0 => "in the run that makes the table, "
+    | 1 => "in a run that finds the table, "
+    | _ => "in a full refresh, "
+
+/-- 意味: 文の一覧 `visits` のうち、`on` のテーブルを読むか変えるものに、どの場合のスクリプトの、その何番目の文かと、その全部の数を付けたもの。`counts` は、場合ごとの `visits` の数。1 つの文が、そのようなテーブルを 2 つ挙げても、1 つと数える。 -/
+def countedOn (on : String → Bool) (counts : List Nat) (visits : List (String × GoogleSql.Tree.Command)) : List (String × String × GoogleSql.Tree.Command) :=
+  let script (i : Nat) : Nat := (List.range counts.length).countP fun k => (counts.take (k + 1)).sum ≤ i
+  let mine := (visits.zipIdx.filter (on ·.1.1)).map fun a => (a.1, script a.2, a.2)
   let first (a : String × GoogleSql.Tree.Command) : Bool := a.2.mentions.eraseDups.find? on == some a.1
-  mine.zipIdx.map fun a => ("statement " ++ toString ((mine.take (a.2 + 1)).countP first) ++ " of " ++ toString (mine.countP first), a.1)
+  mine.map fun a =>
+    let same := mine.filter fun b => b.2.1 == a.2.1 && first b.1
+    (caseText counts a.2.1 ++ "statement " ++ toString (same.countP (·.2.2 ≤ a.2.2)) ++ " of " ++ toString same.length, a.1)
 
 /-- 意味: ビュー `v` を、その種類とともに名指す句。 -/
 def throughText (ds : List Done) (v : String) : String :=
@@ -2018,7 +2029,7 @@ def throughText (ds : List Done) (v : String) : String :=
 
 /-- 意味: `d` のテーブルを、直接に、または絞らずに読むビューを通して読むか変える、ノード `x` の文のうち、絞っていると分からないもの（`leftOpen`）を名指す文の一覧。何番目の文かは、そのような文の中で数える。 -/
 def Done.unsettled (ds : List Done) (x d : Done) : List String :=
-  ((countedOn (fun n => GoogleSql.Tree.current n == d.raw.name || (openViews ds d).contains n) x.visits).filter fun a => leftOpen ds d a.2).map fun a =>
+  ((countedOn (fun n => GoogleSql.Tree.current n == d.raw.name || (openViews ds d).contains n) x.counts x.visits).filter fun a => leftOpen ds d a.2).map fun a =>
     a.1 ++ " that read or change it, " ++ a.2.2.kindText ++
       (if (openViews ds d).contains a.2.1 then throughText ds a.2.1 else if a.2.1 == d.raw.name then "" else ", an earlier state of it")
 
@@ -3675,7 +3686,7 @@ or in which Flowtract recognises no filter (`Command.unfiltered`); where it reco
 def openFault? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => if d.raw.filterOn.isNone then none else
     (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView && x.visits.any fun a => breaksDemand done d a).map fun x =>
-      let which := ((countedOn (fun n => n == d.raw.name || ((viewReads d done).lookup n).any (!·.isEmpty)) x.visits).find? fun a => breaksDemand done d a.2).map fun a =>
+      let which := ((countedOn (fun n => n == d.raw.name || ((viewReads d done).lookup n).any (!·.isEmpty)) x.counts x.visits).find? fun a => breaksDemand done d a.2).map fun a =>
         a.1 ++ " that read or change " ++ d.raw.name ++ ", " ++ a.2.2.kindText ++ (if a.2.1 == d.raw.name then "," else throughText done a.2.1 ++ ",")
       (x.raw.name, "SQL", which.getD "a statement" ++ " has no filter on the partitioning column" ++
         (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " of " ++ d.raw.name ++ " that Flowtract recognises there. The settings of the table, or a statement of its node, demand one (require_partition_filter), and BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++

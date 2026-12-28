@@ -126,7 +126,10 @@ theorem isVariable_added (declared : List String) (j i : Nat) : GoogleSql.Core.i
     rcases List.mem_append.1 h with h | h
     · exact h2 h
     · rw [digits _ h] at h1; cases h1
-  have h := Scope.varTable_isVariable { target := "", job := j } (none (c := '/') (by decide) (by decide)) (none (c := '#') (by decide) (by decide)) ""
+  have h := Scope.varTable_isVariable { target := "", job := j } (GoogleSql.Tree.openName i) ""
+  have plain := GoogleSql.Tree.tableKey_plain (n := GoogleSql.Tree.openName i) fun c hc =>
+    ⟨fun e => none (c := '#') (by decide) (by decide) (e ▸ hc), fun e => none (c := '/') (by decide) (by decide) (e ▸ hc), fun e => none (c := '~') (by decide) (by decide) (e ▸ hc),
+      fun e => none (c := '%') (by decide) (by decide) (e ▸ hc)⟩
   have hs : ∀ c ∈ ((addedNames declared j).name i).toList.reverse, (c != '/') = true := by
     intro c hc
     rw [List.mem_reverse, addedNames_chars] at hc
@@ -140,7 +143,7 @@ theorem isVariable_added (declared : List String) (j i : Nat) : GoogleSql.Core.i
     · exact absurd (digits _ h) (by decide)
   unfold GoogleSql.Core.isVariable at h ⊢
   rw [show ("" ++ "/" ++ Scope.varTable { target := "", job := j } (GoogleSql.Tree.openName i)).toList.reverse = ((addedNames declared j).name i).toList.reverse ++ ['/'] from by
-    simp [Scope.varTable, addedNames, String.toList_append], List.takeWhile_append_of_pos hs] at h
+    simp [Scope.varTable, plain, addedNames, String.toList_append], List.takeWhile_append_of_pos hs] at h
   rw [show List.takeWhile (· != '/') ['/'] = [] from by decide, List.append_nil] at h
   rwa [show List.takeWhile (· != '/') ((addedNames declared j).name i).toList.reverse = ((addedNames declared j).name i).toList.reverse from by simpa using List.takeWhile_append_of_pos (l₂ := []) hs]
 

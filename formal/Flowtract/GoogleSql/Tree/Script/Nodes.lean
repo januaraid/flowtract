@@ -250,6 +250,11 @@ def Command.fits (s : Names) : Command → Bool
 /-- 意味: スクリプトの文を断る理由。 -/
 def noScript {α : Type} (what found expected : String) : V α := refuse (.value "script" what found expected)
 
+/-- 意味: 文の作る名前が使えないときに示すもの。書くテーブル `writes` に `#` を含むものがあれば、それ。無ければ、モデルが作る名前 `new`。 -/
+def badNames (writes new : List String) : String :=
+  let marked := writes.filter (·.toList.contains '#')
+  ", ".intercalate (if marked.isEmpty then new else marked)
+
 /-- 意味: 書く文 1 つの翻訳。 -/
 def Command.write (may : List String) (s : Names) (version : String → String) (h : String) (c : Command) : V (List Node × String × Names) := do
   let vers := c.writes.map version
@@ -260,7 +265,7 @@ def Command.write (may : List String) (s : Names) (version : String → String) 
   if !c.fits s then noScript "statement" ("changes " ++ ", ".intercalate c.writes) "a table whose columns are known, with their types"
   if !c'.sound then noScript "statement" "has a shape that is not known" "one expression for every column, on the columns of the statement"
   if !(c.only (s.reads new) && s.reads new Core.workName && s.now Core.workName == Core.workName) then noScript "statement" "reads a table that was dropped, or a name used here" "a table that is there"
-  if !(decide new.Nodup && decide vers.Nodup && (decide c.writes.Nodup && ((h :: vers).all (!isMarked ·) && c.writes.all (!·.toList.contains '#'))) && new.all (!s.used.contains ·) && vers.all new.contains) then noScript "name" (", ".intercalate new) "unused names without #"
+  if !(decide new.Nodup && decide vers.Nodup && (decide c.writes.Nodup && ((h :: vers).all (!isMarked ·) && c.writes.all (!·.toList.contains '#'))) && new.all (!s.used.contains ·) && vers.all new.contains) then noScript "name" (badNames c.writes new) "a name without #, which no other table of the script has; BigQuery accepts no # in the name of a table"
   .ok (ns.1, ns.2, s.after c vers new)
 
 /-- 意味: 文 1 つの翻訳。ノード、文の式を計算するノードの名前、文の後に知っていること。 -/

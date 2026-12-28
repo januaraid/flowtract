@@ -597,20 +597,21 @@ def Scope.var? (s : Scope) (n : String) : Option ScopeVar := s.vars.find? fun v 
 /-- 意味: いま名前で読める変数。同じ名前で宣言し直す前のものを除く。 -/
 def Scope.visible (s : Scope) : List ScopeVar := s.vars.filter fun v => (s.var? v.name).any (·.table == v.table)
 
-/-- 意味: 変数のテーブルの名前。`@` で始まり、テーブルの名前とは重ならない。 -/
-def Scope.varTable (s : Scope) (n : String) : String := "@" ++ toString s.job ++ ":" ++ variableKey n
+/-- 意味: 変数のテーブルの名前。`@` で始まり、テーブルの名前とは重ならない。名前の中の `#`、`/`、`~` は、書き換える（`tableKey`）。 -/
+def Scope.varTable (s : Scope) (n : String) : String := "@" ++ toString s.job ++ ":" ++ tableKey n
 
 /-- 題名: 変数のテーブルの名前は、どのノードのものも、変数のテーブルの名前として見分けられる
 
 変数:
 * `s` — 文の前に見えるもの
-* `n` — 変数の名前。`/` も `#` も含まない。例: `k`。含む名前では、変数のテーブルと見分けないことがあり、そのときは、起こりうるエラーを多く数える
+* `n` — 変数の名前。例: `k`、`a#x`
 * `node` — ノードと、文の番号。例: `mart.sales@1` -/
-theorem Scope.varTable_isVariable (s : Scope) {n : String} (h1 : '/' ∉ (variableKey n).toList) (h2 : '#' ∉ (variableKey n).toList) (node : String) :
-    Core.isVariable (node ++ "/" ++ s.varTable n) = true := by
+theorem Scope.varTable_isVariable (s : Scope) (n node : String) : Core.isVariable (node ++ "/" ++ s.varTable n) = true := by
+  have h1 : '/' ∉ (tableKey n).toList := fun h => (tableKey_free n _ h).2.1 rfl
+  have h2 : '#' ∉ (tableKey n).toList := fun h => (tableKey_free n _ h).1 rfl
   have hd : ∀ c ∈ (toString s.job).toList, c.isDigit = true := fun c hc =>
     Nat.isDigit_of_mem_toDigits (b := 10) (by decide) (by decide) (by simpa [toString, Nat.repr] using hc)
-  have hs : ∀ c ∈ '@' :: ((toString s.job).toList ++ ':' :: (variableKey n).toList), (c != '/') = true := by
+  have hs : ∀ c ∈ '@' :: ((toString s.job).toList ++ ':' :: (tableKey n).toList), (c != '/') = true := by
     intro c hc
     rcases List.mem_cons.1 hc with rfl | hc
     · decide
@@ -620,14 +621,14 @@ theorem Scope.varTable_isVariable (s : Scope) {n : String} (h1 : '/' ∉ (variab
       · rcases List.mem_cons.1 hc with rfl | hc
         · decide
         · simp only [bne_iff_ne]; rintro rfl; exact h1 hc
-  have hl : (node ++ "/" ++ s.varTable n).toList = node.toList ++ '/' :: ('@' :: ((toString s.job).toList ++ ':' :: (variableKey n).toList)) := by
+  have hl : (node ++ "/" ++ s.varTable n).toList = node.toList ++ '/' :: ('@' :: ((toString s.job).toList ++ ':' :: (tableKey n).toList)) := by
     simp [Scope.varTable, String.toList_append]
-  have key : ((node ++ "/" ++ s.varTable n).toList.reverse.takeWhile (· != '/')).reverse = '@' :: ((toString s.job).toList ++ ':' :: (variableKey n).toList) := by
+  have key : ((node ++ "/" ++ s.varTable n).toList.reverse.takeWhile (· != '/')).reverse = '@' :: ((toString s.job).toList ++ ':' :: (tableKey n).toList) := by
     rw [hl, List.reverse_append, List.reverse_cons, List.append_assoc, List.takeWhile_append_of_pos fun c hc => hs c (List.mem_reverse.1 hc)]
     simp
-  have ht : ((toString s.job).toList ++ ':' :: (variableKey n).toList).takeWhile Char.isDigit = (toString s.job).toList := by
+  have ht : ((toString s.job).toList ++ ':' :: (tableKey n).toList).takeWhile Char.isDigit = (toString s.job).toList := by
     rw [List.takeWhile_append_of_pos hd]; simp [show Char.isDigit ':' = false by decide]
-  have hr : ((toString s.job).toList ++ ':' :: (variableKey n).toList).dropWhile Char.isDigit = ':' :: (variableKey n).toList := by
+  have hr : ((toString s.job).toList ++ ':' :: (tableKey n).toList).dropWhile Char.isDigit = ':' :: (tableKey n).toList := by
     rw [List.dropWhile_append_of_pos hd]; simp [show Char.isDigit ':' = false by decide]
   unfold Core.isVariable
   rw [key]
@@ -3625,7 +3626,7 @@ def Scope.tableOf (s : Scope) (n : String) (t : Ty) : String :=
   let same := s.vars.filter fun v => variableKey v.name == variableKey n
   match same.find? (·.type = t) with
   | some v => v.table
-  | none => s.varTable (if same.isEmpty then n else n ++ "~" ++ toString same.length)
+  | none => s.varTable n ++ if same.isEmpty then "" else "~" ++ toString same.length
 
 /-- 意味: `vars` を宣言した後の変数。同じ名前と同じテーブルを持つ前の変数は、除く。 -/
 def Scope.declaring (s : Scope) (vars : List ScopeVar) : List ScopeVar :=

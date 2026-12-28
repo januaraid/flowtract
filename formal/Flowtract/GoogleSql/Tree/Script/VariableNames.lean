@@ -280,10 +280,13 @@ def SetsVariables (cs : List Command) : Prop := ∀ c ∈ cs, ∀ n ∈ c.valued
 
 private theorem setless_variables {cs : List Command} (h : Setless cs) : SetsVariables cs := fun c hc n hn => by rw [h c hc] at hn; cases hn
 
-theorem varTable_variable (s : Scope) (n : String) : ofVariable (s.varTable n) = true := by
+theorem varTable_marked (s : Scope) (n x : String) : ofVariable (s.varTable n ++ x) = true := by
   unfold ofVariable Scope.varTable
   simp only [String.toList_append]
   rfl
+
+theorem varTable_variable (s : Scope) (n : String) : ofVariable (s.varTable n) = true := by
+  simpa using varTable_marked s n ""
 
 private theorem tableOf_variable {s : Scope} (h : s.Held) (n : String) (t : Ty) : ofVariable (s.tableOf n t) = true := by
   unfold Scope.tableOf
@@ -291,7 +294,7 @@ private theorem tableOf_variable {s : Scope} (h : s.Held) (n : String) (t : Ty) 
   split
   · rename_i v hv
     exact h v (List.mem_filter.1 (List.mem_of_find?_eq_some hv)).1
-  · exact varTable_variable ..
+  · exact varTable_marked ..
 
 private theorem setOf_variables {s : Scope} (hs : s.Held) {declared : Bool} {names : List String} {q : Stmt} :
     Yields (fun x => x.2.Held ∧ SetsVariables (x.1.map Original.command)) (s.setOf declared names q) := by
