@@ -89,7 +89,7 @@ reading_noun clockStatementText : "実行の時点についての前提の文" :
 reading_phrase clockGenerated (d : Translate.Delivered) : "{d}のために Flowtract が生成した、実行環境についての前提の一覧" note "容量についてのものと、実行の時点についてのもの。"
   := Verify.generatedPremises d
 reading_phrase clockPrinted (ns : List String) : "ノード{ns}のための、実行の時点についての前提" := Verify.PrintedPremise.clock ns
-reading_phrase clockMark : "実行の時点についての前提に頼ることを示す印" := Assess.Mark.clock
+reading_phrase clockMark : "文を始める時点の範囲の前提に頼ることを示す印" := Assess.Mark.clock
 reading_phrase clockRests (r : Assess.Rests) : "{r}のうち、現在の日付や時刻を使うノードの一覧" := r.clock
 
 end Flowtract.Words
