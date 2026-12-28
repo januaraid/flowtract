@@ -721,7 +721,7 @@ def lookedFaults (i : Input) : List (Lean.Name × NameFault) :=
 /-- 意味: 要件体系の前提のうち、宣言するテーブルの名前に誤りのあるものと、その誤り。 -/
 def nameFaults (i : Input) : List (Lean.Name × NameFault) :=
   i.system.assumptions.filterMap fun n => ((Spec.lookup i.consts n).bind fun c => match c.shape with
-    | .assumption ts => (declaredFault? i.translation.readings ts) |>.or (unreadFault? (givenNames i) ts) |>.or (writtenFault? i.translation.readings i.translation.keptWritten ts)
+    | .assumption ts => (writtenFault? i.translation.readings i.translation.keptWritten ts) |>.or (declaredFault? i.translation.readings ts) |>.or (unreadFault? (givenNames i) ts)
     | _ => none).map (n, ·)
 
 /-- **A moment nothing speaks about.** Of a statement that does not use the current time a goal knows no moment, so a condition on it would say nothing about the pipeline.
@@ -1147,7 +1147,7 @@ theorem fault_none_given (i : Input) (h : fault i = none) {n : Lean.Name} (hn : 
   have h1 := List.filterMap_eq_nil_iff.1 (fault_none_names i h).1 n hn
   rw [hc] at h1
   simp only [Option.bind_some, hs, Option.map_eq_none_iff, Option.or_eq_none_iff] at h1
-  exact fun t ht => ⟨unreadFault_none.1 h1.1.2 t ht, writtenFault_none.1 h1.2 t ht⟩
+  exact fun t ht => ⟨unreadFault_none.1 h1.2 t ht, writtenFault_none.1 h1.1.1 t ht⟩
 
 /-- 題名: 検証が判定に進むなら、要件の文が内容を引く名前のうち、定義から読めたものは、どれも、入力か、その読み取りか、SQL の読まない宣言されたテーブルか、実行の前の状態である
 
