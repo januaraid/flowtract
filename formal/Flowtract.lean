@@ -39,6 +39,7 @@ import Flowtract.Words.Parts.Added
 import Flowtract.Words.Parts.Key
 import Flowtract.Words.Parts.Premview
 import Flowtract.Words.Parts.Knowable
+import Flowtract.Words.Parts.Lifta
 import Flowtract.Words.Parts.Refilled
 import Flowtract.Words.Parts.Recursive
 import Flowtract.Words.Parts.Rest
@@ -60,6 +61,7 @@ import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.Meta
 import Flowtract.Words.Parts.Clocks
 import Flowtract.Words.Parts.Rights
+import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
 import Flowtract.Words.Parts.Names
@@ -79,6 +81,7 @@ import Flowtract.Words.Parts.TimesArrays
 import Flowtract.Words.Parts.TreeMeaning
 import Flowtract.Words.Parts.Viewrows
 import Flowtract.Words.Parts.TreeParts
+import Flowtract.Words.Parts.Liftb
 import Flowtract.Words.Parts.WindowsJson
 import Flowtract.Describe
 import Flowtract.Describe.Ja
@@ -146,6 +149,11 @@ import Flowtract.GoogleSql.Tree.Script.WiderStep
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.Checked
 import Flowtract.GoogleSql.Tree.Script.Rounds
+import Flowtract.GoogleSql.Tree.Called
+import Flowtract.GoogleSql.Tree.Script.Hidden
+import Flowtract.GoogleSql.Tree.Script.InForce
+import Flowtract.GoogleSql.Tree.Script.Touched
+import Flowtract.GoogleSql.Core.Builtin.Time.ZoneShown
 import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Merge.SnapshotSteps
@@ -173,6 +181,7 @@ import Flowtract.Examples.EndToEnd
 import Flowtract.ReviewModel
 import Flowtract.Report
 import Flowtract.Cli
+import Flowtract.Adapter.SettingsShown
 import Flowtract.Adapter.Json
 import Flowtract.Adapter.Update
 import Flowtract.Adapter
@@ -270,7 +279,13 @@ import Flowtract.Translate.Document
 import Flowtract.Translate.Step
 import Flowtract.Translate.Render
 import Flowtract.Translate.Refusal
+import Flowtract.Verify.SameTime
+import Flowtract.Translate.CalledContracts
+import Flowtract.Translate.GoalNodes
+import Flowtract.Translate.OutsideRange
+import Flowtract.Translate.ReadTwice
 import Flowtract.Translate.Faithful
+import Flowtract.Translate.Histories
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
@@ -278,6 +293,16 @@ import Flowtract.Translate.KeysFirst
 import Flowtract.Translate.KeysTold
 import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses
+import Flowtract.Adapter.Relations
+import Flowtract.Translate.Asked
+import Flowtract.Translate.Ends
+import Flowtract.Translate.Kept
+import Flowtract.Translate.Lifted
+import Flowtract.Translate.QueryNames
+import Flowtract.Translate.Relations
+import Flowtract.Translate.RolledBack
+import Flowtract.Translate.Uses
+import Flowtract.Translate.Written
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
 import Flowtract.Reach
@@ -286,6 +311,7 @@ import Flowtract.Applicability
 import Flowtract.SelfDescription
 import Flowtract.Help
 import Flowtract.SelfDescription.Parts
+import Flowtract.SelfDescription.Shown
 import Flowtract.Help.Table
 import Flowtract.Setup
 import Flowtract.Provision.Table
@@ -321,8 +347,14 @@ import Flowtract.Verify.Saved
 import Flowtract.Verify.ModelConditions
 import Flowtract.Verify.Status
 import Flowtract.Verify.EndToEnd
+import Flowtract.Verify.Lifted
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport
+import Flowtract.Verify.ReportParts
+import Flowtract.Verify.ExpectedSchema
+import Flowtract.Verify.PackageShown
+import Flowtract.Viewer.ColumnsShown
+import Flowtract.Viewer.CounterexampleShown
 import Flowtract.Table
 import Flowtract.Reading.Examples
 import Flowtract.Reading.Quality

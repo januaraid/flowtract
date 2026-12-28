@@ -1,4 +1,5 @@
 import Flowtract.Translate.StandIn
+import Flowtract.Translate.Dropped
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.Translate.BranchCheck
@@ -1059,7 +1060,7 @@ structure Start where
 /-- Between two runs the table of the node itself can lose rows by age, so that a foreign key to it, on another table that the statements write, holds no more although every statement of the last run
 was followed by a check.
 
-意味: 最初の文の前に確かめる外部キー。`existing` は、最初の文の前に在ると分かっている、ノード `n` のテーブル。行が変わりうるテーブル（`Start.changed`）を指すものと、期限で行が消えるなら、`n` のテーブルを指すもの。これで足りることは、`step_first` が述べる。 -/
+意味: 最初の文の前に確かめる外部キー。`existing` は、最初の文の前に在ると分かっている、ノード `n` のテーブル。行が変わりうるテーブル（`Start.changed`）を指すものと、期限で行が消えるなら、`n` のテーブルを指すもの。これで足りることは、`step_keys_first` が述べる。 -/
 def Start.first (start : Start) (n : RawNode) (existing : Option GoogleSql.Tree.ScopeTable) : List GoogleSql.Tree.Command :=
   (GoogleSql.Tree.Scope.start n.name existing start.there).firstChecks (start.changed ++ if n.expires.loses then [n.name] else [])
 
@@ -2536,11 +2537,15 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
-      (if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else [])
+      ((if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []) ++
+        if (droppedNodes [] (cs.map fun x => (x.name, x.stage))).isEmpty then [] else [droppedPremise])
     premiseNodes := Adapter.concernedNodes f.static.report.reading (p.done.map (·.raw)) ++
-      match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
+      (match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
       | [] => []
-      | ns => [(versionPremise, ns)]
+      | ns => [(versionPremise, ns)]) ++
+      match droppedNodes [] (cs.map fun x => (x.name, x.stage)) with
+      | [] => []
+      | ns => [(droppedPremise, ns)]
 
     notAnalysed := f.static.tr.outside
     sharedBy := Adapter.writersBeside f.static.report.reading.writers f.static.content.nodes f.static.tr.closure

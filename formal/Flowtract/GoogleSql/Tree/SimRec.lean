@@ -82,12 +82,23 @@ theorem recursive_ok {W : Withs} {h : Head} {b st : List (Scan × List Col)} {P 
     ∃ ts ps p qs q, ts.length = h.cols.length ∧ Inputs.conv D W O b = .ok ps ∧ unionAll ps = .ok p ∧ Inputs.conv (D.bind ts) W O st = .ok qs ∧
       unionAll qs = .ok q ∧ checked D O ⟨.recur false p q, h.cols⟩ = .ok P := by
   simp only [Scan.conv, bind_ok, refuse_else, bad_else] at hc
-  obtain ⟨h1, h2, h3, _, h4, ts, h5, ps, h6, p, h7, qs, h8, q, h9, h10⟩ := hc
+  obtain ⟨h1, h2, h3, _, h4, ts, h5, ps, h6, p, h7, qs, h8, q, h9, _, h10⟩ := hc
   refine ⟨by simpa using h1, fun e he hn => ?_, by simpa using h3, fun i hi => ?_, ts, ps, p, qs, q, (Each.length (mapM_ok h5)).symm, h6, h7, h8, h9, h10⟩
   · simp only [List.any_eq_true, not_exists, not_and, List.contains_iff_mem] at h2
     exact h2 e he hn
   · simp only [List.any_eq_true, not_exists, not_and] at h4
     simpa using h4 i hi
+
+/-- 題名: 変換が受け付けた再帰の中では、自分自身への参照の上に、集約関数も窓関数も表関数も立たない
+
+変数:
+* `h`、`b`、`st` — 解析木の、再帰する問い合わせの列、基底、再帰の部分
+* `P` — 変換した計画 -/
+theorem recursive_plain {W : Withs} {h : Head} {b st : List (Scan × List Col)} {P : Plan} (hc : (Scan.recursive h b st).conv D W O = .ok P) :
+    ∃ p q, checked D O ⟨.recur false p q, h.cols⟩ = .ok P ∧ q.foldsOver Core.workName = false := by
+  simp only [Scan.conv, bind_ok, refuse_else, bad_else] at hc
+  obtain ⟨-, -, -, -, -, _, -, _, -, p, -, _, -, q, -, h1, h2⟩ := hc
+  exact ⟨p, q, h2, by simpa using h1⟩
 
 /-- What the conversion of the name inside a recursion has checked. -/
 theorem recursiveRef_ok {W : Withs} {h : Head} {P : Plan} (hc : (Scan.recursiveRef h).conv D W O = .ok P) :

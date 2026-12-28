@@ -27,7 +27,7 @@
 
 ## 2. `describe`
 
-- `flowtract describe [--format human|json]`。必須のオプションは無い（`Operation.required .describe = []`）。読むもの、書くもの、起動するものは無い（`Effects` の表）。
+- `flowtract describe [--format human|json]`。必須のオプションは無い（`Operation.required .describe = []`）。読むもの、書くものは無い。答えを作るために `flowtract-translate` を起動する（`Effects.programs`）。資源の上限のオプションも受け付ける。
 - 出力（`flowtract-describe-output/1`）: `Cli.describe` のすべてと、`Assist.workDescription`（作業の種類ごとに、成果物の種類、規則の名前と文、手順の各段とそれが使う操作、判断しない事項の文）。
 - 実行は、Lean の実行ファイル `flowtract-translate` のモード `--describe`（スキーマの変換と同じく、パイプラインを読まない補助のモード。Lean の定義をそのまま評価して描く）。`OBL-CLI-004`（実装が `Cli.describe` に等しい）は、定義そのものを評価することで満たす。Rust はオプションを渡して出力を運ぶだけで、何も判断しない。
 - 外部の AI は、最初にこれを読む。Skill の最初の手順でもある。

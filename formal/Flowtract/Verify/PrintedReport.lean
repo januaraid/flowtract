@@ -254,11 +254,16 @@ theorem mem_confirmedCounterexamples (i : Input) (r : Report) (x : ObligationRow
   · rintro ⟨h1, h2, h3, h5, h4⟩
     exact ⟨x.1, ⟨h1, h2⟩, x.2, ⟨h3, h4, h5⟩, rfl⟩
 
-/-- 題名: 終了コード 1 で終わる検証では、確認された反例は 1 つも漏れずに報告に並ぶ
+theorem fault_not_verified (i : Input) (o : Cli.Outcome) (h : fault i = some o) (r : Report) : o ≠ .verified r := by
+  unfold fault at h
+  repeat' split at h
+  all_goals cases h
+  all_goals exact nofun
 
-**No confirmed counterexample is missing from the report** of a run that ends with "not
-established", also where the output columns differ from the stated ones. (With a checked proof and
-a confirmed counterexample of one proposition the run ends with 5 instead.)
+/-- 題名: 報告の出る検証では、確認された反例は、その命題に技術的な異常が無ければ、1 つも漏れずに報告に並ぶ
+
+**No confirmed counterexample is missing from the report**, whatever the exit code: an anomaly of another proposition (5) or a difference of the output columns
+hides none. `confirmed_printed` is the case of a run that ends with 1.
 
 変数:
 * `i` — 検証の入力
@@ -266,19 +271,18 @@ a confirmed counterexample of one proposition the run ends with 5 instead.)
 * `r` — その実行の報告
 * `en` — 確認された反例の証拠
 * `row` — その命題の行 -/
-theorem confirmed_printed (i : Input) (L : Project) (r : Report)
-    (ho : outcomeWith i L = .verified r) (h1 : Cli.exitCode (outcomeWith i L) = 1)
-    (en : Entry) (hen : en ∈ entries i) (hr : en.refutes = true) :
+theorem confirmed_printed_anyway (i : Input) (L : Project) (r : Report) (ho : outcomeWith i L = .verified r) (en : Entry) (hen : en ∈ entries i) (hr : en.refutes = true)
+    (hp' : ∀ p ∈ i.spec.propositions, p.key = (en.evidence.proposition, en.evidence.kind) →
+      propositionPrecheck (checkers i L) (request i) p = none ∧ ¬ HasAnomaly (checkers i L) (request i) p) :
     ∃ row, (row, en) ∈ confirmedCounterexamples i r := by
-  obtain ⟨hf, h1'⟩ := (outcome_one i L).1 h1
+  have hf : fault i = none := by
+    unfold outcomeWith at ho
+    cases h : fault i with
+    | none => rfl
+    | some o => rw [h] at ho; dsimp only at ho; subst ho; exact absurd rfl (fault_not_verified i _ h r)
   have hrep : r = mkReport (checkers i L) (request i) := by
     simp only [outcomeWith, hf, Cli.verifyOutcome, Cli.Outcome.verified.injEq] at ho
     exact ho.symm
-  have hcls : (mkReport (checkers i L) (request i)).exitClass = .notEstablished := by
-    simp only [Cli.verifyOutcome, Cli.exitCode, Cli.Outcome.exitClass] at h1'
-    cases hx : (mkReport (checkers i L) (request i)).exitClass <;> rw [hx] at h1' <;>
-      simp [ExitClass.code] at h1' ⊢
-  obtain ⟨hno, -, -, -, -, -, hver, hsup, hty, -⟩ := (exit_notEstablished_iff _ _).1 hcls
   have hen' := hen
   simp only [entries, List.mem_map] at hen
   obtain ⟨⟨e, k⟩, -, hee⟩ := hen
@@ -319,14 +323,38 @@ theorem confirmed_printed (i : Input) (L : Project) (r : Report)
         simp [Entry.toEvidence, hc]
       rw [hg', hart]
       simp [observeWith, hcx, classify]
-    have hpre : propositionPrecheck (checkers i L) (request i) p = none :=
-      (propositionPrecheck_none_iff _ _ _).2 ⟨hver, hsup, hty.1 p hpm⟩
+    obtain ⟨hpre, hno⟩ := hp' p hpm hev.symm
+    obtain ⟨hver, hsup, hty⟩ := (propositionPrecheck_none_iff _ _ _).1 hpre
     have hres : rowResult (checkers i L) (request i) p = .refuted :=
-      (rowResult_refuted_iff _ _ _).2 ⟨hver, hsup, hty.1 p hpm, href,
-        fun h => hno p hpm (.inl ⟨hpre, h, href⟩), fun h => hno p hpm (.inr h)⟩
+      (rowResult_refuted_iff _ _ _).2 ⟨hver, hsup, hty, href,
+        fun h => hno (.inl ⟨hpre, h, href⟩), fun h => hno (.inr h)⟩
     refine ⟨obligationRow (checkers i L) (request i) p, (mem_confirmedCounterexamples i r _).2 ?_⟩
     rw [hrep]
     exact ⟨List.mem_map.2 ⟨p, hpm, rfl⟩, hres, hen', hr, hev⟩
+
+/-- 題名: 終了コード 1 で終わる検証では、確認された反例は 1 つも漏れずに報告に並ぶ
+
+**No confirmed counterexample is missing from the report** of a run that ends with "not
+established", also where the output columns differ from the stated ones. (With a checked proof and
+a confirmed counterexample of one proposition the run ends with 5 instead.)
+
+変数:
+* `i` — 検証の入力
+* `L` — ライブラリ
+* `r` — その実行の報告
+* `en` — 確認された反例の証拠
+* `row` — その命題の行 -/
+theorem confirmed_printed (i : Input) (L : Project) (r : Report)
+    (ho : outcomeWith i L = .verified r) (h1 : Cli.exitCode (outcomeWith i L) = 1)
+    (en : Entry) (hen : en ∈ entries i) (hr : en.refutes = true) :
+    ∃ row, (row, en) ∈ confirmedCounterexamples i r := by
+  obtain ⟨hf, h1'⟩ := (outcome_one i L).1 h1
+  have hcls : (mkReport (checkers i L) (request i)).exitClass = .notEstablished := by
+    simp only [Cli.verifyOutcome, Cli.exitCode, Cli.Outcome.exitClass] at h1'
+    cases hx : (mkReport (checkers i L) (request i)).exitClass <;> rw [hx] at h1' <;>
+      simp [ExitClass.code] at h1' ⊢
+  obtain ⟨hno, -, -, -, -, -, hver, hsup, hty, -⟩ := (exit_notEstablished_iff _ _).1 hcls
+  exact confirmed_printed_anyway i L r ho en hen hr fun p hp _ => ⟨(propositionPrecheck_none_iff _ _ _).2 ⟨hver, hsup, hty.1 p hp⟩, hno p hp⟩
 
 /-- 題名: 報告の反例はどれも、形式モデル上の反例で BigQuery では再現を確かめていないと記され、カーネルが確かめたデータを内容に持つ
 

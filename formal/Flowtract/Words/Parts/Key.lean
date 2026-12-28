@@ -89,7 +89,7 @@ reading_names Flowtract.GoogleSql.Tree.keys_lost : "S" => "スクリプト前の
 reading_names Flowtract.Translate.step_keys : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換"
 reading_names Flowtract.Translate.step_told : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード"
 reading_names Flowtract.Translate.asked_kept : "desk" => "読み取りの材料", "e" => "読み終えたノード", "tables" => "依存先のテーブル", "t" => "テーブル", "k" => "キー"
-reading_names Flowtract.Translate.step_first : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換",
+reading_names Flowtract.Translate.step_keys_first : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換",
   "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト", "t" => "依存先テーブル"
 reading_names Flowtract.Translate.assert_lossy : "p" => "読むテーブルの名前", "D" => "解析木の宣言", "w" => "外部の答え", "node" => "ノードの名前", "es" => "行の消えるテーブル",
   "T" => "消える前の内容", "T'" => "消えた後の内容", "q" => "確認の問い合わせ", "res" => "確認の結果"

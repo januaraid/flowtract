@@ -7,7 +7,7 @@ import Flowtract.Translate.Losses
 
 Every statement of a script is followed by a check of the keys its rows can break (`KeysHold`). Between two runs no statement of the node runs, and yet a key can stop to hold:
 rows go away by age, and other nodes and other entries write the tables a foreign key refers to. `Between` says what can happen to the tables in that time, from the declarations alone.
-`step_first` says, for every script of a delivered translation, that whatever has happened, every key that is known of a table which is there holds again once the first checks have passed,
+`step_keys_first` says, for every script of a delivered translation, that whatever has happened, every key that is known of a table which is there holds again once the first checks have passed,
 and that the first checks stand in the delivered statements before any other one.
 
 * `first_kept` is the semantic part: a key that is not asked was not broken.
@@ -245,7 +245,7 @@ theorem chosen_first {desk : String → Desk} {nodes : List RawNode} {raw : RawN
 * `i` — シェルが渡したもの全体
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
-theorem step_first {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+theorem step_keys_first {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ raw ∈ rep.reading.extraction.content.nodes, ∀ tables moved, (∀ t ∈ tables, t.table ∈ raw.declaredDeps) → ∀ b w,
         Chosen (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw b w → AskedFirst rep.reading.extraction.content.nodes tables raw w := by
