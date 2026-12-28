@@ -1709,7 +1709,7 @@ Japanese, the build stops here. -/
 #guard (ReportJa.ja (GoogleSql.Tree.contractedNote "p.d.f")).isSome
 #guard (ReportJa.ja (GoogleSql.Tree.unreadNote "p.d.f" "the language js")).isSome
 #guard (ReportJa.ja (GoogleSql.Tree.tableFunctionNote "p.d.f")).isSome
-#guard (ReportJa.ja (Translate.hookNote "on-run-start-0" "p.d.f")).isSome && (ReportJa.ja (Translate.notLookedNote ["p.d.f"] [("run macros", ["a"])])).isSome
+#guard (ReportJa.ja (Translate.hookNote "on-run-start-0" "p.d.f")).isSome
 #guard (ReportJa.ja (GoogleSql.Tree.bodyNote "p.d.f" "p.raw.a, p.raw.b" "")).isSome && (ReportJa.ja (GoogleSql.Tree.closedBodyNote "p.d.f" "js")).isSome
 #guard [("temp:p.d.t:f", "library gs://a/b.js\nparameter x\nreturn x;"), ("p.d.f", ""), ("d.f", ""), ("p.d.f", Translate.definitionKey "CREATE FUNCTION"), ("d.f", Translate.definitionKey "CREATE FUNCTION")].all fun x =>
   (ReportJa.ja (Translate.contractStatement "Shop.contracts" none { index := 0, callee := { fn := x.1, variant := x.2 }, form := .scalar [.string] .string, consts := [], rows := {}, same := none, digest := "" })).isSome

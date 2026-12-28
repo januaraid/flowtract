@@ -12,9 +12,11 @@ import Flowtract.Translate.Connected
 import Flowtract.Translate.EvaluationsSound
 import Flowtract.GoogleSql.Tree.AgainOnce
 import Flowtract.Translate.Moments
+import Flowtract.Translate.MadeFirst
 import Flowtract.Translate.Names
 import Flowtract.Translate.ReferenceLive
 import Flowtract.Translate.Rights
+import Flowtract.GoogleSql.Tree.Placed
 import Flowtract.Translate.Copied
 import Flowtract.Translate.Start
 import Flowtract.Translate.BatchWindow
@@ -53,6 +55,9 @@ import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
+import Flowtract.Translate.KeysTold
+import Flowtract.Translate.KeysAlong
+import Flowtract.Translate.KeysMeanwhile
 import Flowtract.Translate.Rollback
 import Flowtract.GoogleSql.Tree.Script.Aim
 import Flowtract.GoogleSql.Tree.Script.Fields
@@ -62,6 +67,7 @@ import Flowtract.Translate.Losses
 import Flowtract.Translate.Goes
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
+import Flowtract.Translate.Told
 import Flowtract.GoogleSql.Tree.SignedMean
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.GoogleSql.Tree.Written
@@ -104,6 +110,7 @@ import Flowtract.Translate.PartCopied
 import Flowtract.Verify.Stopped
 import Flowtract.Translate.CopiesRead
 import Flowtract.Translate.CopiesSame
+import Flowtract.Translate.CopyCuts
 import Flowtract.Translate.Lifted
 import Flowtract.Translate.QueryNames
 import Flowtract.Translate.Relations
@@ -1236,29 +1243,41 @@ def requirements : List Entry := [
             who := "共通の JavaScript の関数を、on-run-start のフックで作っているデータ開発者"
             situation := "関数の本体を変えたが、契約は前の本体について書いたまま残っている"
             wants := "フックを別の作り方に直さずに検証を使い、変えた関数を見落としたまま証明済みと報告されるのを防ぐ" }
-          technical := "フックの文字列を、文に切り、語から、関数の名前と、本体に書かれた名前を取り出す（startFunctions）。受け付けるのは、書き出された on-run-start のフックで、決まった種類の文を並べただけのもののうち、CREATE OR REPLACE FUNCTION が作り、成果物のほかの何も、同じ名前でありうる関数や手続きを作らないものだけである（hookFunctions、hookFunctions_alone）。"
+          technical := "フックの文字列を、文に切り、語から、関数の名前と、本体に書かれた名前を取り出す（startFunctions）。受け付けるのは、書き出された on-run-start のフックで、決まった種類の文を並べただけのもののうち、CREATE OR REPLACE FUNCTION が作り、プロジェクトのほかのどの作り手も、同じ名前でありうるものを作りも、変えも、消しもしないものだけである（hookFunctions、hookFunctions_alone）。"
           limits := "構文解析器には尋ねないので、本体に書かれた名前は、文字列の語から取り出す。. でつながった名前は、列でも、テーブルとみなす。取り出しに漏れが無いことは、証明していない。フックが成功することは、外部で確認する。dbt は、フックが失敗しても、モデルを動かすことがある。BEGIN のあるフック、文字列を組み立てるフックが作る関数は、受け付けない。" },
         statements := [``Flowtract.Translate.step_hooked, ``Flowtract.Translate.hookFunctions_alone] },
-      { title := "依存閉包の外のノードが作る関数か手続きを呼ぶなら、前の条件のフックの関数を除いて、それについての契約は使われない",
+      { title := "依存閉包の外の要素が作るか、変えるか、消しうる関数か手続きを呼ぶなら、前の条件のフックの関数を除いて、それについての契約は使われない",
         description := {
           summary := "作る文が成果物にあるのに、呼ぶノードがそれを待たないので読まれず、契約と比べられない。何も言わずに契約を使うと、文が変わっても、本体がパイプラインの書くテーブルを読んでいても、気づかない。作るノードを挙げて断り、依存を求める。依存を宣言すれば、関数を作る文を契約と比べ、本体の読むテーブルを調べる。"
           scene := some {
             who := "共通の集計関数を、同じプロジェクトの別の操作で作っているデータ開発者"
             situation := "呼ぶ側に依存を書き忘れたまま、関数についての契約を宣言して検証を頼んだ"
             wants := "その操作の文と比べられていない契約の上で、証明済みと報告されるのを防ぐ" }
-          technical := "成果物のどの要素についても（プロジェクト全体のフックも、読めない種類のノードも）、送る SQL の字面から、作る関数と手続きの名前を集め（makersOf）、すべてのノードを読んだ後に、契約で読んだ呼び出しと比べる（elsewhereFault?）。"
-          limits := "断るのは、次善の扱いである。ほかの操作かフックが作る手続きは、依存を宣言しても、契約では扱えない。契約の述べる効果を、プロジェクトが与える手続きの本体と比べることを、まだしていないためである。手続きは、呼ぶスクリプトの中で作る。字面に CREATE FUNCTION か CREATE PROCEDURE の形で現れない作り方（実行の中で組み立てる文字列、マクロが実行の中で送る文、書き出されていないフック）は見つけない。そのような要素がプロジェクトにあれば、名前だけに結び付く契約の前提が、要素の名前を挙げる。" },
+          technical := "作り手の一覧と、作りうることの判定は、使うものが先に作られることを調べるとき（後の条件の step_makers）と同じである（makersOf、Adapter.Maker.Makes）。成果物のどの要素も（プロジェクト全体のフックも、読めない種類のノードも）入る。すべてのノードを読んだ後に、依存閉包の外の作り手を、契約で読んだ呼び出しと比べる（elsewhereFault?）。後の条件は、先に終わる作り手を許すが、依存閉包の外の作り手の作るものは、契約と比べられないので、先に終わっても断る。"
+          limits := "断るのは、次善の扱いである。ほかの操作かフックが作る手続きは、依存を宣言しても、契約では扱えない。契約の述べる効果を、プロジェクトが与える手続きの本体と比べることを、まだしていないためである。手続きは、呼ぶスクリプトの中で作る。要素の文字列に無い作り方（実行の中で組み立てる文字列、マクロが実行の中で送る文、書き出されていないフック）は見つけない。そのような要素は、変換の警告が名前を挙げる（step_told）。" },
         statements := [``Flowtract.Translate.step_waits, ``Flowtract.Translate.contract_waits] },
-      { title := "依存閉包の別のノードが作る関数か手続きを使うノードは、作るノードを待つ",
+      { title := "依存閉包のノードが使う関数、手続き、モデルを、プロジェクトの要素が作りうるなら、使うどの種類の実行でも、使う前に作ると決まっていない限り、変換が断り、先に作るが検証の対象に入らない要素のうち SQL の字面から分かるものは、名前を挙げて知らせる",
         description := {
-          summary := "対象が 2 つのノードを待っていても、その 2 つが互いを待つとは限らない。関数を作るノードが、呼ぶノードより後に動けば、呼ぶノードは、前の実行が残した、読んだものと違う定義を使う。作るノードを挙げて断り、依存を求める。"
+          summary := "使うものを同じプロジェクトが作るなら、使うノードがそれを待つと宣言されていなければ、初回には無く、次の実行では前の実行のものでありうる。契約は、そのものが何であるかを述べるだけで、使うときに在ることは述べない。そこで、成果物のどの要素の SQL も、使うものの名前について調べ、作るか、変えるか、消しうる要素がノードより先に終わると、宣言された依存（アサーションを通るものも含む）から決まらなければ断る。ノードより後に動く要素も断る。先に動くフック（on-run-start）も含めて、先に終わる要素は、どの種類の実行でも、それを作らなければならない。ノード自身が作るなら、使うどの文についても、同じ実行の、それより前の文が、条件なしに作ることを確かめ、そうでなければ断る。使うものは、解析器の答えから文ごとに取るので、呼び出しの書き方によらない。初回には使うものが無く、次からは前の実行のものを使うからである。使うものには、呼ぶ関数の本体と、読むビューが、また使うものも、深さを問わずに数える。先に終わっても、依存閉包に入らない要素（on-run-start のフックや、アサーションを通してだけ待つもの）が作るものは、契約や読んだ定義と違うことがあるので、使うものと要素の名前を挙げて、外部で確認する前提にする。"
           scene := some {
-            who := "関数を作る操作と、それを呼ぶテーブルを持つ、データ開発者"
-            situation := "集計のテーブルは両方を待つが、呼ぶテーブルには、関数を作る操作への依存を書き忘れた"
-            wants := "古い定義で計算されうるテーブルについて、証明済みと報告されるのを防ぐ" }
-          technical := "すべてのノードを読んだ後に、ノードの組ごとに、呼びうるか作る名前と、別のノードの作る名前を比べ、宣言された依存を何段でもたどって、待つかどうかを見る（unorderedFault?、Done.mayUse）。"
-          limits := "呼び出しと作る文は、SQL の字面と契約の相手から見る。実行の中で組み立てる文字列の中のものは、見つけない。閉包の 2 つのノードが同じ関数を作るときは、文が同じでも、別の理由で断る（どちらの定義を使うかが、実行の順序で決まるため）。" },
-        statements := [``Flowtract.Translate.step_ordered, ``Flowtract.Translate.unordered_waits] },
+            who := "機械学習のモデルを操作の SQL で作り直し、別のテーブルで予測に使うデータ開発者"
+            situation := "予測のテーブルの依存先に、モデルを作る操作を書き忘れている"
+            wants := "初回の実行で失敗するか、古いモデルで予測するテーブルが、要件を満たすと報告されることを防ぐ" }
+          technical := "直接に使うものは、文の答えが挙げる関数、表関数、モデルと、SQL の字面が挙げる名前と、読むビューである（Done.usesNow）。それが使うことになりうるものは、作り手をたどって数える（Adapter.Uses）。作り手は、成果物のすべての要素と、すべてのノードである。dbt の functions の要素のように、ツールの作る文が関数を定義するものも入る（makers_cover）。作りうることは、作る文の一覧と比べず、探し方によらずに述べてある（Adapter.Maker.Makes）。MODEL、FUNCTION、PROCEDURE の後の名前を、使われるだけだと分かる所を除いて、どれも数える。CREATE TABLE FUNCTION、ALTER、DROP も、手続きの本体の中の文も、これに入る。定数だけから作る EXECUTE IMMEDIATE の文も、同じに調べる（Writer.sent）。渡された変換では、そのような作り手はどれも、先に終わって、作成、全件更新、増分更新のどの種類の実行でも作る（Provides、step_makers）。作ると数えるのは、その名前の CREATE だけで、分岐、繰り返し、BEGIN、手続きの中のもの、RETURN か EXCEPTION のある文の後のものと、後で変えるか消しうるものは数えない（Settled）。ノード自身が作りうるものは、文ごとに述べる（step_made_first）。どの種類の実行の、どの文も、解析器の答えに現れる呼び出し、モデル、ビュー（Item.uses。答えの挙げるものを漏らさないことは needed_all）について、前の文が、条件なしに作る（SurelyMakes）。変換しない要素の文では、呼び出しの書き方を見分けず、プロジェクトの作る関数か手続きの名前が書かれたどの所も、使う所とする（Writer.mayCall）。名前の読めない作り手も、作りうるものに数える（NamedIn）。ノード自身でなく、依存閉包にも入らなければ、変換の警告が挙げる（step_told）。変換が読む種類の文ごとに、何を作るか、変えるか、消すかを RawStmt.changes が挙げる。新しい種類の文は、そこに書くまでビルドできない。"
+          limits := "手続きを呼ぶ要素、実行時に文を作る要素、プログラムのように、することのすべては SQL の文字列に無いものが、使うものを作ることは、断らない。要素の名前を、ノードの使うものとテーブルとともに、外部で確認する前提に挙げる（step_told）。その文には、ビューと、データセットの書かれていない関数の名前と、GoogleSQL の名前空間と同じ名前のデータセットの、2 つの部分だけの名前を書かない（Made.told）。解析器の答えから取る使うものは、断る側（step_makers、step_made_first）だけが扱う。知らせる側は、文字列に書かれた名前を、呼び出しの書き方によらずに取る（usesShown）。プロジェクトの外の変更は、依存閉包の外から干渉が無いという前提が述べる。未完了のもの: ある種類の実行だけが作り、別の種類の実行が使うもの（作成のときだけ作る関数を、増分更新が使うなど）は、前の実行が残したものを使うので断る。前の実行が残したものの名前と、作った文を、外部で確認する前提に挙げられるようにすれば、断らずに済む。モデルを作る操作を依存先に宣言しても、CREATE MODEL の文をまだ変換できないので、その操作を依存閉包に持つ対象は断る。契約の答えるモデルを、その操作の作るものとして読めるようにすれば、断らずに済む。"
+          trust := "解析器の答えが挙げないものは、BigQuery も解決しないこと。名前の前の語（Made.word）、名前の読み方と比べ方（pathAt、Made.named）、前の語から使われるだけだと分かるとする規則（onlyUsed）、BigQuery が自分の関数として解決する名前の一覧（builtInRoutines）。SQL の語への分け方が BigQuery と同じであること。無効にされたアクションを通る依存も、両端の順を決めること。" },
+        statements := [``Flowtract.Translate.step_makers, ``Flowtract.Translate.step_made_first, ``Flowtract.GoogleSql.Tree.needed_all, ``Flowtract.Translate.makers_ordered, ``Flowtract.Translate.step_told, ``Flowtract.Adapter.makers_before, ``Flowtract.Adapter.makers_cover, ``Flowtract.Adapter.makers_told, ``Flowtract.GoogleSql.Tree.RawStmt.changes_named] },
+      { title := "依存閉包のノードが使うモデルと同じ名前のテーブルかビューを、プロジェクトの要素が作るか、依存閉包のノードが作るテーブルかビューと同じ名前のモデルを、プロジェクトの要素が作るなら、変換が断る",
+        description := {
+          summary := "BigQuery は、1 つのデータセットに、同じ名前のテーブルとモデルを置かない。後から作る文が失敗するか、使う側が別の種類のものに出会う。どちらの要素が依存閉包の外にあっても断る。"
+          scene := some {
+            who := "予測に使うモデルと、その学習の結果をまとめたテーブルを、同じプロジェクトで作るデータ開発者"
+            situation := "まとめのテーブルに、モデルと同じ名前を付けている"
+            wants := "実行すると必ず失敗する組み合わせが、要件を満たすと報告されることを防ぐ" }
+          technical := "使うモデルは、使う関数の本体や読むビューが使うものも含む（Adapter.Uses）。作られるテーブルとビューは、操作でないノードと、CREATE の文に書かれたもの、モデルは CREATE MODEL の文に書かれたものである（created_listed）。操作の名前は、モデルの名前でもありうるので、テーブルとは数えない。"
+          limits := "名前は、書かれた形で比べ、省かれた部分は合うとし、大文字と小文字は区別しないので、BigQuery では別のものを断ることもある。LOAD DATA、名前の変更、プログラム、実行時に作る文が作るものと、プロジェクトの外の作るものは、比べない。"
+          trust := "同じ名前のテーブルとモデルを BigQuery が置かないこと。2026-12-28 に、CREATE TABLE、CREATE OR REPLACE TABLE、CREATE MODEL、CREATE OR REPLACE MODEL を 1 回ずつ実行した観測による。ビューは試していないので、ビューについて断るのは、用心のためである。" },
+        statements := [``Flowtract.Translate.step_kinds_apart, ``Flowtract.Adapter.kinds_apart, ``Flowtract.Adapter.created_listed] },
       { title := "分割とクラスタ化が変わるために必ず失敗すると分かる CREATE OR REPLACE TABLE と ALTER TABLE は、変換が断る",
         description := {
           summary := "スクリプトの中で作ったテーブルを置き換える文は、CLONE を除いて、分割とクラスタ化が分かっていて、同じときだけ受け付ける。1 回の実行が残すテーブルは、次の実行で、その前に消さない CREATE OR REPLACE TABLE が置き換えるので、どのノードが残すテーブルも、どのノードの求めるものとも比べ、違えば断る。分割の句が変数か現在の時刻を使うときは、実行ごとに違いうるので、同じとはしない。分割かクラスタ化に使われた列は、消すことも、名前を変えることも受け付けない。別の型にすることは、分割に使われた列でだけ断る。ノードの設定が宣言する分割とクラスタ化は、ツールの作成の文に書かれたものとして、ほかの文と同じに比べる。分割とクラスタ化が分からないテーブルの列を変えるときは、そのような列でないことを、前提に挙げる。"
@@ -1499,10 +1518,11 @@ def requirements : List Entry := [
             "変換が、契約の結び付かない呼び出しとして意味を与えるもの（行ごとの式、集約関数、窓関数、別の書き方への読み替えのどれでも）には、どの契約も結び付かない（meant_no_contract）。",
             "契約が結び付くのは、宣言した外部の関数か、意味を与えている名前に数えられない GoogleSQL の関数だけである（externs_not_builtin）。",
             "SQL の中の呼び出しは、宣言したとおりの名前で書かれたものに限る（read_names）。",
-            "列の順序を述べていない契約の呼び出しの結果は、列の名前だけで読まれ、1 行の全体が値になることも無い（order_ok）。"]]
-          limits := "名前の書き方は、渡された変換の、問い合わせ 1 つで作るどのノードについても step_query_names が、前後に実行する文と増分更新の文については step_names_clear が述べる。契約の無い関数の名前は、ここでは述べない。"
-          trust := "解析器が、登録した番号を、その登録に解決した呼び出しにだけ付けること。" },
-        statements := [``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.GoogleSql.Tree.Decls.tvf_only, ``Flowtract.GoogleSql.Tree.Decls.tvf_added, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.meant_no_contract, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names, ``Flowtract.Translate.step_query_names, ``Flowtract.Translate.step_names_clear] },
+            "列の順序を述べていない契約の呼び出しの結果は、列の名前だけで読まれ、その 2 つ以上の列を要素に持つ構造体も無い（order_ok）。",
+            "解析器の答えの木で、呼び出しの列をどう並べ替えても、文の結果は、出力の列の名前、型、順序も含めて同じである（placed_ev）。"]]
+          limits := "名前の書き方は、渡された変換の、問い合わせ 1 つで作るどのノードについても step_query_names が、前後に実行する文と増分更新の文については step_names_clear が述べる。契約の無い関数の名前は、ここでは述べない。placed_ev は、解析器の答えの木についてだけ述べる。並べ替えた関数が同じ行を返すことは、その前提（Meaning.Moved）であり、変換と検証の経路のどこも、この定理を使わない。未完了のもの: 列の順序を述べていない契約では、STRUCT(id, score)、SELECT AS STRUCT、(id, score) のように、書いた人が順序を決めた構造体も、行をそのまま構造体にしたものと答えの木では見分けられないので、断る。WITH の問い合わせの結果の列だけは見分けて受け付ける。列を並べ替えて登録したときの答えも解析器に求め、2 つの答えが同じ意味であることを確かめれば、断らずに済む。"
+          trust := "解析器が、登録した番号を、その登録に解決した呼び出しにだけ付けること。列の順序だけを違えて登録したときの答えが、order_ok の検査に通る文では、placed_ev の述べる木と、走査が列を挙げる順のほかは同じであること。" },
+        statements := [``Flowtract.GoogleSql.Tree.Stmt.placed_ev, ``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.GoogleSql.Tree.Decls.tvf_only, ``Flowtract.GoogleSql.Tree.Decls.tvf_added, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.meant_no_contract, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names, ``Flowtract.Translate.step_query_names, ``Flowtract.Translate.step_names_clear] },
       { title := "プロジェクトが契約を述べていない VECTOR_SEARCH の呼び出しについては、BigQuery の文書が結果の行について述べる 2 つの性質だけを前提とし、最も近い行が返ることも、呼び出しが成功することも仮定しない",
         description := {
           summary := "前提とするのは、結果のどの行も、検索の表の 1 行と、探される表の 1 行の組であることと、検索の 1 行に対する行が、多くても top_k 行（書かなければ 10 行）であることだけである。top_k の値が 1 以上の定数でなければ、行数の上限は述べない。プロジェクトが VECTOR_SEARCH の契約を 1 つでも述べていれば、この扱いはしない。前提の一覧では、プロジェクトの契約と区別して示す。"
@@ -2724,11 +2744,111 @@ def requirements : List Entry := [
             situation := "取り込みの失敗で同じ注文が 2 度届き、宣言した主キーに反する行を書くかもしれない"
             wants := "BigQuery が気付かないまま違う集計を返す前に、自分の SQL がキーを守ることを確かめる" }
           technical := [.list [
-            "確認は、テーブルに行を加えるか行を変える文、参照先のテーブルを変える文、キーを宣言する文の後に置く（Scope.keyChecks）。前から在るテーブルの外部キーの参照先を、ほかのノードがこの実行で作るか変えたなら、最初の文の前にも置く（Scope.firstChecks）。ほかの要素の文が宣言するキーは、最後の文の後にも確かめる（Scope.lastChecks）。契約の述べる処理が書いたテーブルでは、前のキーが残りうるものとする（Scope.given）。プロジェクトのどれかの文か、強制される契約が宣言するキーは、前の実行から在るものとして扱う（RawNode.known）。",
+            "確認は、テーブルに行を加えるか行を変える文、参照先のテーブルを変える文、キーを宣言する文の後に置く（Scope.keyChecks）。前から在るテーブルの外部キーは、どれも、最初の文の前にも確かめる（Scope.firstChecks）。参照先の行は、期限や外の誰かの操作で、実行と実行の間にどうにでも変わりうるからである。主キーは、プロジェクトのほかの要素もテーブルを書くとき、最初の文の前にも確かめる。ほかのときは、ほかの誰も行を加えないという前提が覆う。ほかの要素の文が宣言するキーは、最後の文の後にも確かめる（Scope.lastChecks）。契約の述べる処理が書いたテーブルでは、前のキーが残りうるものとする（Scope.given）。プロジェクトのどれかの文か、強制される契約が宣言するキーは、前の実行から在るものとして扱う（RawNode.known）。",
+            "最初の文から最後の文まで、宣言されたどのキーも、在る間は守られているか、実行がそこまで進まない（step_keys_hold）。どのキーが在るかは、成果物の宣言と解析器の答えだけから言うので、宣言を落とすか、確認を置き忘れれば、この命題は偽になる。文の間のどこでも、見つけたキーが守られることは、1 つの文について言え（item_keys）、スクリプトのどの文にも続く（step_keys）。最初の文の前と、ほかの要素が宣言するキーについては、確認が通ることから言う（first_keys、last_keys）。最初の文の前に在りうるキーは、ほかのテーブルがどう変わった後でも、その前の確認が通れば守られている（step_keys_first）。その確認は、行が欠けていてもよい形で置き、実際に行が消えた後の確認の結果を、どれも許す（assert_lossy）。確かめる問い合わせを作れない外部キーを破りうる文と、行がキーを守ることを確かめられないテーブルは、断る（Scope.unseenRefs、strayKey?、lateKey?、referredKey?）。",
             "行がキーを守るなら確認が通ることは、証明を書くための補題（Closure.Steps.primaryKey と foreignKey）が述べる。"]]
-          limits := "命題が述べるのは、確認の問い合わせ（Rel.keyAsked と Rel.refAsked）が TRUE を返すことの意味である。パイプラインの文の間に置いた確認が、この問い合わせに変わることと、キーを破りうるどの文の後にも在ることは、命題では述べない。命題は、キーの列の値が、等しさが値の同一を表す型のものであること（KeyCells）を仮定する。キーの列の型は、変換が限る。前の実行から残る行も確認の対象であり、守っているとは仮定しない。証明に要るなら、作成者が前提として書く。指すテーブルが作り直されると外部キーは無くなるものとし、宣言し直すまで確かめない。依存閉包の外の要素が宣言するキーは、読めれば、確かめないものをテーブルとともに、外部で確認する前提に挙げる。読めない形のキーと、依存先でないテーブルを指す外部キーも、前提に挙げる。成果物に文が見えない要素の宣言するキーは、分からない。"
+          limits := "文の並びについての命題は、最初の確認と、読んだ文の並びを述べる。期限で行が消えることは、別の条件が扱う。スクリプトの前のテーブルの行は、キーのあるテーブルでも、指すテーブルでも、どの文が読んでも同じとする（Lasting）。実行の間にほかの誰かが書くことは述べない。契約の述べる処理の途中にあるキーと、一時的に列が見えないテーブルのキーは除く（KeysStand）。最初から最後までの命題（step_keys_hold）は、次のキーが在ることを数えない。強制される契約の外部キーの、テーブルを作った直後のもの。CREATE TABLE IF NOT EXISTS に書いた主キー。前の文が、どれかのテーブルに同じ名前のキーを加えた後の、ADD CONSTRAINT IF NOT EXISTS のキー。契約の述べる処理が書いたテーブルに加えるキー。キーの宣言を漏れなく見つけることは、別の条件が扱う。最初の文の前の確認についての命題は、ノードの書くテーブルで、プロジェクトのほかの要素が書かないものに、前の実行の後にほかの誰も行を加えず、変えないことを仮定する。外部で確認する前提に挙げるものである。確認が通ればキーが守られるという命題（key_checked、reference_checked）は、キーの列の値が、NULL か、等しさが値の同一を表す型のものであること（KeyCells）を仮定する。キーの列の型は、変換が限る。前の実行から残る行も確認の対象であり、守っているとは仮定しない。証明に要るなら、作成者が前提として書く。指すテーブルが作り直されると外部キーは無くなるものとし、宣言し直すまで確かめない。依存閉包の外の要素が、パイプラインの SQL の書かないテーブルに宣言するキーは、読めれば、確かめないものをテーブルとともに、外部で確認する前提に挙げる。読めない形のキーを宣言しうる文も挙げる。ノードの書くテーブルの外部キーで、依存先でないテーブルを指すものは、挙げずに、変換を断る。成果物に文が見えない要素の宣言するキーは、分からない。"
           trust := "BigQuery の最適化が頼るのが、宣言されたキーだけであること。" },
-        statements := [``Flowtract.GoogleSql.Core.key_checked, ``Flowtract.GoogleSql.Core.reference_checked] },
+        statements := [``Flowtract.GoogleSql.Core.key_checked, ``Flowtract.GoogleSql.Core.reference_checked, ``Flowtract.GoogleSql.Tree.declared_key_asked, ``Flowtract.Translate.step_keys, ``Flowtract.GoogleSql.Tree.first_keys, ``Flowtract.GoogleSql.Tree.last_keys, ``Flowtract.GoogleSql.Tree.keys_lost, ``Flowtract.Translate.step_keys_told, ``Flowtract.Translate.asked_kept, ``Flowtract.Translate.step_keys_first, ``Flowtract.Translate.step_keys_hold, ``Flowtract.Translate.assert_lossy] },
+      { title := "プロジェクトの文と設定が宣言するキーは、書かれた形によらず、漏れなく見つける",
+        description := {
+          summary := "見つけなかったキーについては、確認も、前提も、断りも出ない。いまは、文字列に決まった形で書かれたキーを読み、読み切れない文を要素とともに挙げるが、それで漏れが無いことは証明していない。"
+          scene := some {
+            who := "主キーを、共通の部品の SQL で宣言しているデータ開発者"
+            situation := "宣言は、検証するテーブルのファイルではなく、別の操作の中にある"
+            wants := "その宣言も見つかり、行がキーを守ることが証明の対象になると知る" }
+          confirm := [
+            { what := "プロジェクトの主キーと外部キーの宣言が、どれも、名前が #keyed で終わる確認か、外部で確認する前提に現れること"
+              how := "プロジェクトの SQL と設定を PRIMARY KEY、FOREIGN KEY、REFERENCES で検索し、見つけた宣言のそれぞれを、作業パッケージの目標と、報告の前提の並びに照らす" }]
+          technical := [.list [
+            "証明していないのは、次の 3 つである。要素の文字列を文と語に分け、キーの形を見つけること（keysIn、copiesIn）。書かれた名前から、宣言するテーブルと指すテーブルを決めること（KeyNames.tables、KeyNames.parentsOf）。読み切れない文を、どれも挙げること（Writer.keysUnread）。",
+            "依存閉包の中の文は、解析器の答えからも読む。前の実行から残るテーブルに、答えにだけ現れるキーが在れば断る（lateKey?）。閉包の外の要素の文は、解析器に渡していないので、この照合が無い。"]]
+          notFormal := "閉包の外の文について、宣言されたキーが何であるかを、見つける規則とは別に述べる定義が無い。規則そのもので述べれば、何も保証しない。閉包の外の要素の文も解析器に渡し、答えに現れるどのキーも見つけたものの中にあることを確かめて、答えの読み取りとつなげれば、命題にできる。" },
+        statements := [] },
+      { title := "計算した文字列の中にだけ現れるキーも、定数の文に書かれたキーと同じように確かめる",
+        description := {
+          summary := "EXECUTE IMMEDIATE の文字列などを計算して初めて分かるキーが、前の実行から残るテーブルか、LIKE、COPY、CLONE の元に在りうるなら、いまは変換を断る。断ることは、この条件を満たしたことにはならない。"
+          scene := some {
+            who := "テーブルの名前を変数から組み立てて、主キーを宣言しているデータ開発者"
+            situation := "増分更新のテーブルの後の処理が、組み立てた ALTER TABLE を実行している"
+            wants := "SQL を書き換えずに、キーを守ることの証明へ進む" }
+          confirm := [
+            { what := "断られたキーが、定数の文に書けば、実行の最初から確かめられること"
+              how := "断る理由の挙げる文を定数の ALTER TABLE に書き直し、もう一度 flowtract translate を動かして、名前が #keyed で終わるノードを見る" }]
+          notFormal := "まだ作っていない。キーは文を読んだ後に分かるが、確かめる所は、文を読む前に知っているキーから決まる。見つけたキーを加えて読み直す繰り返しと、それが終わること、適用の診断が同じ繰り返しをすることの証明が要る。" },
+        statements := [] },
+      { title := "パイプラインの作るテーブルを指す外部キーは、どの読み方でも、読む前に確かめる",
+        description := {
+          summary := "読むだけのテーブルから、パイプラインの作るテーブルを指す外部キーは、両方を名前で読むノードが、最初の文の前に確かめる。ビューを通して読むノード、ビュー、契約の述べるプログラム、どちらかのテーブルを自分で書くノードでは、いまは変換を断る。断ることは、この条件を満たしたことにはならない。"
+          scene := some {
+            who := "取り込んだ明細のテーブルに、自分たちの作る商品のテーブルを指す外部キーを宣言しているデータ開発者"
+            situation := "集計が、2 つのテーブルを、つなぎ合わせたビューから読んでいる"
+            wants := "ビューをやめずに、キーに反する明細で集計が変わらないことの証明へ進む" }
+          confirm := [
+            { what := "断られた集計が、両方のテーブルを名前で読めば受け付けられ、最初の文の前にキーを確かめること"
+              how := "ビューの問い合わせを集計の中に書き、もう一度 flowtract translate を動かして、名前が #keyed で終わるノードを見る" }]
+          notFormal := "まだ作っていない。ビューの読むテーブルを、それを読むノードの依存先に加えて、そのノードで確かめることと、テーブルを書くノードでは、破りうるどの文の後にも確かめることが要る。" },
+        statements := [] },
+      { title := "外部キーの参照先の行が、実行の途中に期限で消えても、検証の結果は BigQuery の結果を覆う",
+        description := {
+          summary := "外部キーは、最初の文の前と、破りうる文の後に確かめる。確認の後、後の文が読む前に、参照先の行が期限で消えると、BigQuery は、キーに頼って、行がまだ在るとみなしうる。そのときも、キーが、確認の見つけた行について守られていることは、別の条件が述べる。ここに残るのは、キーに頼って返す結果が、形式モデルの許す結果に入ることである。証明しておらず、信頼するともしていない。"
+          scene := some {
+            who := "期限のある明細のテーブルを指す外部キーを、増分更新のテーブルに宣言しているデータ開発者"
+            situation := "夜の実行の途中で日付が変わり、いちばん古い日の明細が消える"
+            wants := "検証の成立が、その実行にも当てはまると知る" }
+          confirm := [
+            { what := "参照している行が、パイプラインの実行の間に期限に達しないこと"
+              how := "報告の前提が挙げる 2 つのテーブルについて、参照先の分割の期限と、参照している行の日付と、実行にかかる時間を比べる" }]
+          notFormal := "キーに頼る最適化（使わない結合を省くことなど）を、式の書き換えとして定義し、読む行についてキーが守られているとき、その結果がモデルの許す結果に入ることを述べれば、証明できる見込みがある。頼る最適化が何かを、BigQuery の文書は尽くして述べていないので、定義した書き換えのほかは、残る。" },
+        statements := [] },
+      { title := "宣言されたキーは、宣言のどの形でも、在りうる間のどの文の前でも、守られているか、実行がそこまで進まない",
+        description := {
+          summary := "最初から最後までの証明（step_keys_hold）が在ると数えないキーが、4 つある。強制される契約の外部キーの、テーブルを作った直後のもの。CREATE TABLE IF NOT EXISTS に書いた主キー。同じ名前のキーを前に加えた後の、ADD CONSTRAINT IF NOT EXISTS のキー。契約の述べる処理が書いたテーブルに加えるキー。"
+          scene := some {
+            who := "dbt の契約で外部キーを宣言しているデータ開発者"
+            situation := "モデルの後の処理が、作ったばかりのテーブルを読んでログに書く"
+            wants := "その処理が読むときにも、キーが守られていると知る" }
+          confirm := [
+            { what := "数えない形のキーにも、名前が #keyed で終わる確認が在ること"
+              how := "flowtract translate の答えのノードの並びで、キーを宣言する文の後に確認が在るかを見る" }]
+          notFormal := "4 つの場合を、キーが在ることの定義（Translate.KeyStanding）に加え、変換の記録が正しいことを文ごとに証明すれば、命題にできる。" },
+        statements := [] },
+      { title := "パイプラインの作るテーブルの外部キーは、参照先が宣言された依存先でなくても、読む前に確かめる",
+        description := {
+          summary := "プロジェクトのどれかの文が宣言する外部キーの参照先を、そのテーブルを作るか更新するノードが依存先に挙げていなければ、いまは変換を断る。前の実行から残るテーブルでも、毎回作り直すテーブルでも同じである。断ることは、この条件を満たしたことにはならない。"
+          scene := some {
+            who := "プロジェクトのすべてのキーを、1 つの操作にまとめて宣言しているデータ開発者"
+            situation := "増分更新のテーブルは、参照先のテーブルを読まないので、依存先に挙げていない"
+            wants := "依存先を足さずに、キーを守ることの証明へ進む" }
+          confirm := [
+            { what := "参照先を依存先に加えれば受け付けられ、最初の文の前にキーを確かめること"
+              how := "参照元のノードに参照先への依存を宣言し、コンパイルし直して flowtract translate を動かし、名前が #keyed で終わるノードを見る" }]
+          notFormal := "まだ作っていない。依存関係の無い 2 つのノードの順序は決まっていないので、参照先を、作り直す前でも後でもありうるものとしてモデルに載せるか、参照先を読まないノードではキーに頼れないことを証明して、読む所で確かめることが要る。" },
+        statements := [] },
+      { title := "在ると数えるキーのうち、パイプラインの書くテーブルに関わるものは、それに頼りうるどの読み取りの前でも、行が期限で消えた後も、確認が見つけた行について守られているか、在りえないか、実行がそこまで進まない",
+        description := {
+          summary := "行が消えた後も、外部キーは、確認が見つけた行、つまり消える前の行について守られている。モデルは、どの読み取りにも、その行が在ることも無いことも許すので、確認が見つけた行の上の結果も許す。確かめたと言えない読み取りがあれば、変換を断る。パイプラインの書くテーブルのキーを、外部で確認する前提に挙げて済ませることは無い。パイプラインの SQL がどちらのテーブルも書かないキーは、外部のデータについての前提になる。"
+          scene := some {
+            who := "直近 90 日の明細だけを残すテーブルを指す外部キーを、増分更新のテーブルに宣言しているデータ開発者"
+            situation := "確認が通った後、集計が読む前に日付が変わり、いちばん古い日の明細が消える"
+            wants := "その実行でも、キーに頼った集計が、保証の範囲に入るかを知る" }
+          technical := [.list [
+            "どのスクリプトでも、行がどこで消えても、どの文の前でも、在ると数えるキーは守られているか、実行がそこまで進まない（step_keys_meanwhile）。キーに頼りうるどのノードについても、キーのテーブルを自分で書くなら、いま述べたことが及ぶ。書かないなら、最初の文の前に自分で確かめるか、キーのテーブルを最後に書いたノードが終わりに確かめていて、それから参照先が書かれないか、キーが在りえない（step_keys_read）。最後に書いたノードの実行のうち、参照先が先に作り直され、その外部キーをもう一度宣言しないものでは、キーはもう無いと扱い、確かめない。このとき、作り直すとキーが無くなるという前提が、外部で確認するものに必ず挙がる。",
+            "確認の走査が行を欠いたために通っただけ、ということは無い。正常な実行が証明されていれば、確認は、行が在るとおりのときにも通るからである。"]]
+          limits := "どの実行にもエラーが許されないことと、確認の読むどの行にも列の値があることを仮定する。成立した検証から、この 2 つを導く証明は、未完了である。前者は正常実行の証明から、後者は行の形の前提と文の型から導く。スクリプトの変数が期限を持たないこと、キーのテーブルの消える前の内容がどの文にも同じであること、前の実行から残る行が主キーを守ること（外部で確認する前提）も仮定する。スクリプトが自分で書くテーブルのうち、行が期限で消えうるものを指すキーは除く。在ると数えないキーと、キーを漏れなく見つけることは、別の条件が扱う。どのテーブルの行が消えうるか、どのノードがどのテーブルを読み書きするかは、変換の記録による。BigQuery がキーに頼って返す結果については述べない（別の条件。未完了）。" },
+        statements := [``Flowtract.Translate.step_keys_meanwhile, ``Flowtract.Translate.step_keys_read] },
+      { title := "パイプラインの書くテーブルのキーは、確認と読み取りの順序がどうであっても、断らずに、読む前に確かめる",
+        description := {
+          summary := "いまは、キーと、関わるテーブルを読むか書くノードについて、次のどれかがあると、変換を断る。そのノードが、キーのテーブルと、行が期限で消えうる参照先の、両方を書くとき。キーのテーブルを最後に書いたノードが、行が期限で消えうる参照先も書くとき。キーのテーブルを最後に書いたノードが、どの実行でも終わりにキーを確かめるとは言えないとき。その後のノードが、参照先を書くとき。パイプラインの作るテーブルについて、まだどのノードもキーのテーブルを書いていないとき。閉包の外の要素も、フックなどが書くそのテーブルを書くとき。断ることは、この条件を満たしたことにはならない。"
+          scene := some {
+            who := "明細と、期限のあるその親のテーブルを、1 つの操作で作るデータ開発者"
+            situation := "明細から親を指す外部キーを宣言していて、後のノードが両方を結合する"
+            wants := "テーブルの作り方を変えずに、検証へ進む" }
+          confirm := [
+            { what := "理由の文が挙げる直し方で、変換が受け付けられること"
+              how := "理由の文の挙げる直し方（宣言したキーを外す、どの実行でも宣言し直す、期限のある参照先なら期限を外すなど）で SQL を直し、コンパイルし直して flowtract translate を動かす" }]
+          notFormal := "まだ作っていない。参照先を書いた後の行を覚え、そこから消えた行だけが欠けるという性質を、文の並びに沿って運ぶ証明と、読む直前の確認を、名前で読まないテーブルとノードの途中の文にも置くことが要る。" },
+        statements := [] },
       { title := "検証が成立した（終了コード 0）なら、前提を満たすどの入力についても、入力の内容が文ごとに変わっても、送る文の並びを、依存の順に、書かれたとおりに実行すると、正常に終わり、対象は仕様のどの命題の文も満たす",
         description := {
           scene := some {
@@ -4550,10 +4670,10 @@ def requirements : List Entry := [
           confirm := [
             { what := "既存のテーブルの分割と列の並びが宣言とクエリのとおりで、複製のジョブがすべて成功すること"
               how := "テーブルの定義と、dbt の実行結果で確かめる" }]
-          technical := "文を書くのが上の場合だけであることは dbtStatement_copied、1 つずつ置き換えた結果がまとめて置き換えた結果と同じ行を持つことは copyAll_replaces が、行の一覧とそのパーティションについて述べる。まとめて置き換える MERGE の残す行がそれと同じであることは merge_copies が述べる。渡された変換のどれでも、複製の代わりに書いた文が、その MERGE を持つ決まった形に読めていることは step_copies_read が述べ、その形の文が、中間テーブルの行の分割だけを、丸ごと置き換え、ほかの分割の行を前のまま残すことは copies_run が述べる。その分割が、対象のテーブルを作った文の、分割の句のものと同じ（同じ列を同じ単位に切り捨てる）ことも、step_copies_read が述べる。その文が、スクリプト全体についての定理（step_branches_run、step_live_run）の語る文の並びの一部であることは、OfJobs.copies が述べる。別の形に読めるか、分割が違えば、変換は断る。分割の値が NULL か 1000 年より前の行があると、dbt は複製のジョブを書けない。検証では、文に加えた ASSERT の失敗として現れ、正常な実行の証明で除く必要がある。"
-          limits := "送る文が、新しい行の属する分割だけを置き換えることは、変換のたびに形を確かめ、step_replaces が、成功する実行について述べる。分割の列と、新しい行の列の対応は、渡されたノードの出力の列の名前から決まる。その名前の元になる、最後の文の後に見えるテーブルの列は、読んだ文が作る列と、順序まで同じである（step_scope_columns）。ノードの最後の版の列の名前も、それと同じである（script_names_columns）。置き換える文の形が違えば、Flowtract 自身の失敗として止まる。その形は、Flowtract の書いた文に解析器が返す木で決まるので、違うことが無いとは証明していない。最初の文の前と最後の文の後にキーの確認が加わった並びも含む。期限で消える行と写しの文が加わったときの全体の結果は述べず、そのノードは答えの警告（statements_added）が挙げる（step_replaces の Extended）。分割が NULL の古い行は残る。copies_run は、中間テーブルが実行の状態に在り、文がエラー無く終わる実行について述べる。ジョブの途中で一部だけが置き換わった状態と、止まった後の次の実行は、別の条件が述べる。"
+          technical := "文を書くのが上の場合だけであることは dbtStatement_copied、1 つずつ置き換えた結果がまとめて置き換えた結果と同じ行を持つことは copyAll_replaces が、行の一覧とそのパーティションについて述べる。まとめて置き換える MERGE の残す行がそれと同じであることは merge_copies が述べる。渡された変換のどれでも、複製の代わりに書いた文が、その MERGE を持つ決まった形に読めていることは step_copies_read が述べ、その形の文が、中間テーブルの行の分割だけを、丸ごと置き換え、ほかの分割の行を前のまま残すことは copies_run が述べる。その分割が、対象のテーブルを作った文の、分割の句のものと同じ（同じ列を同じ単位に切り捨てる）ことも、step_copies_read が述べる。その文が、スクリプト全体についての定理（step_branches_run、step_live_run）の語る文の並びの一部であることは、OfJobs.copies が述べる。DATE、DATETIME、TIMESTAMP の列を時、日、月、年で分けるどの宣言についても、書いた式の関数は、確認の読める形で、宣言の定めるものである（cut_written。解析器が、書いた名前の関数を答えることは、信頼する）。別の形に読めるか、分割が違えば、変換は断る。分割の値が NULL か 1000 年より前の行があると、dbt は複製のジョブを書けない。検証では、文に加えた ASSERT の失敗として現れ、正常な実行の証明で除く必要がある。"
+          limits := "送る文が、新しい行の属する分割だけを置き換えることは、変換のたびに形を確かめ、step_replaces が、成功する実行について述べる。分割の列と、新しい行の列の対応は、渡されたノードの出力の列の名前から決まる。その名前の元になる、最後の文の後に見えるテーブルの列は、読んだ文が作る列と、順序まで同じである（step_scope_columns）。ノードの最後の版の列の名前も、それと同じである（script_names_columns）。置き換える文の形が違えば、copy_partitions を使うモデルは対応範囲外として断り（copiesAlike が先に確かめる）、ほかの更新では、Flowtract 自身の失敗として止まる。その形は、Flowtract の書いた文に解析器が返す木で決まるので、違うことが無いとは証明していない。最初の文の前と最後の文の後にキーの確認が加わった並びも含む。期限で消える行と写しの文が加わったときの全体の結果は述べず、そのノードは答えの警告（statements_added）が挙げる（step_replaces の Extended）。分割が NULL の古い行は残る。copies_run は、中間テーブルが実行の状態に在り、文がエラー無く終わる実行について述べる。ジョブの途中で一部だけが置き換わった状態と、止まった後の次の実行は、別の条件が述べる。"
           trust := "複製のジョブが、名前の示すパーティションだけを、中間テーブルの同じパーティションで置き換えること。" },
-        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.GoogleSql.Tree.merge_copies, ``Flowtract.GoogleSql.Tree.copies_run, ``Flowtract.Translate.step_copies_read, ``Flowtract.Translate.step_replaces, ``Flowtract.Translate.step_scope_columns, ``Flowtract.Translate.script_names_columns] },
+        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.GoogleSql.Tree.merge_copies, ``Flowtract.GoogleSql.Tree.copies_run, ``Flowtract.Translate.step_copies_read, ``Flowtract.Translate.OfJobs.copies, ``Flowtract.Translate.step_replaces, ``Flowtract.Translate.step_scope_columns, ``Flowtract.Translate.script_names_columns] },
       { title := "dbt の microbatch のモデルは、成果物に無い期間の条件を本文から組み立て、どの期間のバッチについても検証し、組み立てられなければ対応範囲外とする",
         description := {
           summary := "dbt は、microbatch のモデルを期間ごとのバッチに分け、バッチのたびに、event_time の宣言されたテーブルを、その期間の行だけに絞って読む。この条件も、どのバッチを実行するかも、コンパイル結果には無い。Flowtract は、書かれた本文から、条件の付いたクエリを組み立てる。条件を除くとコンパイル結果のコードと同じになることを確かめ、期間は、値の分からない変数とする。"

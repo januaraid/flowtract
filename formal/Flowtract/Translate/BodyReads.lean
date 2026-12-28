@@ -38,9 +38,6 @@ inductive Reached (bs : Bodies) (f : String) : (g : String) → Prop
   | self : Reached bs f f
   | call {g h : String} {b : String × Option BodyNames} {ns : BodyNames} : Reached bs f g → b ∈ bs → mayName g b.1 = true → b.2 = some ns → h ∈ routineNames ns → Reached bs f h
 
-/-- 意味: 関数と手続きの名前と、それを作るノードの名前の並び。 -/
-abbrev Makers := List (String × String)
-
 /-- 意味: 関数の名前の並び `fs` に、それぞれの本体が呼ぶ関数の名前を加えたもの。 -/
 def callsFrom (bs : Bodies) (fs : List String) : List String :=
   (fs ++ fs.flatMap fun f => (bs.filter fun b => mayName f b.1).flatMap fun b => (b.2.map routineNames).getD []).eraseDups
@@ -52,9 +49,9 @@ def reached (bs : Bodies) (f : String) : List String := (List.range (bs.length +
 def bodyWay : String :=
   ". No external contract is accepted here, because no premise may be stated about data that the pipeline makes itself. Write the query of the function into the statements that call it, or make it a table or a view of the project that they read"
 
-/-- 意味: 着いた関数の、名前 `n` の定義の本体 `body` に、契約を使えない理由があれば、その文。`written` は、プロジェクトのノードが書くテーブルとビュー、`made` は、プロジェクトのノードが作る関数、
-`outside` は、そのうち依存閉包の外のノードが作るもの、`fs` は、着いた関数のすべて。 -/
-def oneFault? (written : List String) (made outside : Makers) (bs : Bodies) (fs : List String) (n : String) (body : Option BodyNames) : Option String :=
+/-- 意味: 着いた関数の、名前 `n` の定義の本体 `body` に、契約を使えない理由があれば、その文。`written` は、プロジェクトのノードが書くテーブルとビュー、`made` は、関数を作りうる要素の名前、
+`outside` は、そのうち依存閉包の外の、受け付けないもの、`fs` は、着いた関数のすべて。 -/
+def oneFault? (written : List String) (made outside : String → Option String) (bs : Bodies) (fs : List String) (n : String) (body : Option BodyNames) : Option String :=
   match body with
   | none => some ("what the body of the function " ++ n ++ " reads is not known, because the text of an EXECUTE IMMEDIATE makes it" ++ bodyWay)
   | some ns =>
@@ -64,27 +61,27 @@ def oneFault? (written : List String) (made outside : Makers) (bs : Bodies) (fs 
       ". An external contract can be used only where it is known that the function reads nothing that the pipeline writes: write every table as project.dataset.table, and what is no table (metadata, a model, a property graph, EXTERNAL_QUERY) in the statement that calls the function")).or
     ((routineNames ns).findSome? fun g =>
       if !fs.contains g then some ("the functions that " ++ n ++ " calls could not be followed to their end, at " ++ g)
-      else ((outside.find? (mayName g ·.1)).or (if bs.any fun b => mayName g b.1 then none else made.find? (mayName g ·.1))).map fun m =>
-        "the body of the function " ++ n ++ " calls " ++ g ++ ", and " ++ m.2 ++ " of this project makes " ++ m.1 ++
-          ", which is not among the functions that the dependency closure makes, so that the tables it reads are not known. If " ++ m.2 ++ " is a node, declare it as a dependency of the node that makes " ++ n ++
+      else ((outside g).or (if bs.any fun b => mayName g b.1 then none else made g)).map fun m =>
+        "the body of the function " ++ n ++ " calls " ++ g ++ ", which the SQL of " ++ m ++ " of this project can make, change or drop" ++
+          ", and the statement that makes it is not among those that were read, so that the tables it reads are not known. If " ++ m ++ " is a node, declare it as a dependency of the node that makes " ++ n ++
           "; if it is a hook of the whole project, no node can wait for it: make the function in a node, or in a hook on-run-start that is a plain list of statements and the only one to make it, with CREATE OR REPLACE FUNCTION")
 
 /-- 意味: 関数 `f` の契約を使えない理由。`f` か、それが呼ぶ関数の本体が、プロジェクトのノードが書くテーブルかビューを読むか、何を読むかが決まらないこと。無ければ「なし」。 -/
-def bodyFault? (written : List String) (made outside : Makers) (bs : Bodies) (f : String) : Option String :=
+def bodyFault? (written : List String) (made outside : String → Option String) (bs : Bodies) (f : String) : Option String :=
   let fs := reached bs f
   if !fs.contains f then some ("the functions that " ++ f ++ " calls could not be followed") else
   fs.findSome? fun g => bs.findSome? fun b => if mayName g b.1 then oneFault? written made outside bs fs b.1 b.2 else none
 
 /-- **Every body that is reached is seen, and reads nothing of the pipeline.**
 
-題名: 契約を使えない理由が無い関数では、その関数と、呼ぶ関数を何段でもたどって着くどの関数についても、依存閉包の文が作る定義の本体は、書かれた名前が分かり、何を読むかが決まり、プロジェクトのノードが書くテーブルやビューを読まず、依存閉包の外のノードが作る関数を呼ばない
+題名: 契約を使えない理由が無い関数では、その関数と、呼ぶ関数を何段でもたどって着くどの関数についても、依存閉包の文が作る定義の本体は、書かれた名前が分かり、何を読むかが決まり、プロジェクトのノードが書くテーブルやビューを読まず、依存閉包の外の要素が作りうる関数を呼ばない
 
 言語が SQL でない本体では、書かれた名前は、その言語だけである。
 
 変数:
 * `written` — プロジェクトのノードが書くテーブルとビューの名前
-* `made` — プロジェクトのノードが作る関数
-* `outside` — そのうち、依存閉包の外のノードが作るもの
+* `made` — 関数の名前から、それを作りうる、プロジェクトの要素の名前
+* `outside` — そのうち、依存閉包の外の、受け付けないものの名前
 * `bs` — 関数の名前と、本体に書かれた名前
 * `f` — 契約の相手の関数
 * `g` — `f` から着く関数
@@ -92,11 +89,10 @@ def bodyFault? (written : List String) (made outside : Makers) (bs : Bodies) (f 
 * `ns` — その本体に書かれた名前
 * `t` — 本体に書かれたテーブルの名前
 * `w` — ノードが書くテーブル
-* `h` — 本体が呼ぶ関数
-* `m` — 依存閉包の外で作られる関数 -/
-theorem reached_apart {written : List String} {made outside : Makers} {bs : Bodies} {f g : String} (hf : bodyFault? written made outside bs f = none) (hg : Reached bs f g) :
+* `h` — 本体が呼ぶ関数 -/
+theorem reached_apart {written : List String} {made outside : String → Option String} {bs : Bodies} {f g : String} (hf : bodyFault? written made outside bs f = none) (hg : Reached bs f g) :
     ∀ b ∈ bs, mayName g b.1 = true → ∃ ns, b.2 = some ns ∧ unclear? ns = none ∧ (∀ t ∈ bodyTables ns, ∀ w ∈ written, mayRead t w = false) ∧
-      ∀ h ∈ routineNames ns, ∀ m ∈ outside, mayName h m.1 = false := by
+      ∀ h ∈ routineNames ns, outside h = none := by
   unfold bodyFault? at hf
   dsimp only at hf
   split at hf
@@ -106,7 +102,7 @@ theorem reached_apart {written : List String} {made outside : Makers} {bs : Bodi
   clear h1
   generalize reached bs f = fs at hf h0
   have key : ∀ g ∈ fs, ∀ b ∈ bs, mayName g b.1 = true → ∃ ns, b.2 = some ns ∧ unclear? ns = none ∧ (∀ t ∈ bodyTables ns, ∀ w ∈ written, mayRead t w = false) ∧
-      ∀ h ∈ routineNames ns, h ∈ fs ∧ ∀ m ∈ outside, mayName h m.1 = false := by
+      ∀ h ∈ routineNames ns, h ∈ fs ∧ outside h = none := by
     intro g hg b hb hn
     have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 hf g hg) b hb
     rw [ite_eq_left hn] at h1
@@ -122,8 +118,7 @@ theorem reached_apart {written : List String} {made outside : Makers} {bs : Bodi
       split at this
       · cases this
       · rename_i h5
-        refine ⟨by simpa using h5, fun m hm => ?_⟩
-        simpa using List.find?_eq_none.1 (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 this)).1 m hm
+        exact ⟨by simpa using h5, (Option.or_eq_none_iff.1 (Option.map_eq_none_iff.1 this)).1⟩
   have hin : g ∈ fs := by
     clear hf
     induction hg with
@@ -166,9 +161,9 @@ theorem apart_resolved {t w : String} (h : mayRead t w = false) (p q : String) :
     · rw [h1, ‹routineParts w = _›] at h5; simp [key _ _ rfl h3.2.2, h3.2.1] at h5
     · rw [h1, h3] at h5; simp [key _ _ rfl rfl] at h5
 
-#guard bodyFault? ["p.mart.sales"] [] [] [("p.f.a", some [("function", "p.f.b")]), ("p.f.b", some [("table", "p.raw.orders"), ("table", "sales")])] "p.f.a" == none &&
-    (bodyFault? ["p.mart.sales"] [] [] [("p.f.a", some [("function", "p.f.b")]), ("p.f.b", some [("table", "mart.Sales")])] "p.f.a").isSome &&
-    (bodyFault? ["p.mart.sales_2024"] [] [] [("p.f.a", some [("table", "p.mart.sales_*")])] "p.f.a").isSome &&
-    (bodyFault? [] [("p.f.b", "p.ops.b")] [("p.f.b", "p.ops.b")] [("p.f.a", some [("function", "f.b")])] "p.f.a").isSome
+#guard bodyFault? ["p.mart.sales"] (fun _ => none) (fun _ => none) [("p.f.a", some [("function", "p.f.b")]), ("p.f.b", some [("table", "p.raw.orders"), ("table", "sales")])] "p.f.a" == none &&
+    (bodyFault? ["p.mart.sales"] (fun _ => none) (fun _ => none) [("p.f.a", some [("function", "p.f.b")]), ("p.f.b", some [("table", "mart.Sales")])] "p.f.a").isSome &&
+    (bodyFault? ["p.mart.sales_2024"] (fun _ => none) (fun _ => none) [("p.f.a", some [("table", "p.mart.sales_*")])] "p.f.a").isSome &&
+    (bodyFault? [] (fun _ => some "p.ops.b") (fun _ => some "p.ops.b") [("p.f.a", some [("function", "f.b")])] "p.f.a").isSome
 
 end Flowtract.Translate

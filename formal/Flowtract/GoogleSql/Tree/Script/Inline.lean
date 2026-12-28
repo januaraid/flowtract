@@ -158,9 +158,6 @@ structure ScopeFun where
 /-- 意味: ジョブの後にも残る関数の、名前の 3 つの部分。一時的な関数では「なし」。例: `p.d.f` では `p`、`d`、`f`。 -/
 def lastingParts? (name : String) : Option (String × String × String) := if ':' ∈ name.toList then none else GoogleSql.Analyzer.nameParts? name
 
-/-- 意味: 残る関数を、パスの形（`p.d.f`）で引ける場所に登録するときのグループ名。 -/
-def routineGroup (project dataset : String) : String := "FlowtractRoutine:" ++ project ++ "." ++ dataset
-
 /-- 意味: 解析器の答えの中での、関数の名前。残る関数には、1 つの引用符で囲んだ形の呼び出しと、パスの形の呼び出しの 2 つがある。 -/
 def ScopeFun.answered (f : ScopeFun) : List String :=
   (scriptGroup ++ ":" ++ f.name) :: ((lastingParts? f.name).map fun (p, d, n) => routineGroup p d ++ ":" ++ n).toList

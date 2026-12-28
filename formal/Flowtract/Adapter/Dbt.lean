@@ -4303,8 +4303,8 @@ def writerOf (ctx : Context) (e : Json) : Writer :=
     hidden := !unseen.isEmpty || hooks.any (·.2.isNone) || (run && code.isNone)
     unseen }
 
-/-- 意味: 渡されたコンパイル結果のマニフェストのどれかにある、要素のそれぞれが送る SQL。シードも含む。dbt の関数も含む。そのフックは、ほかの関数やテーブルを作りうる。関数を作る文そのものは、ノードの側が述べる（`auxNode`）ので、ここには無い。テストと、知らない種類の要素は、書き出すときに SQL を
-実行しうるか、種類が分からないときだけ、実行するものの分からない要素として含む。分析は実行されず、テストの文は何も書かない。 -/
+/-- 意味: 渡されたコンパイル結果のマニフェストのどれかにある、要素のそれぞれが送る SQL。シードと、関数（ツールの作る文が定義する名前と、本体の SQL を持つ。`Writer.defines`）も含む。テストと、知らない種類の要素は、書き出すときに SQL を実行しうるか、種類が分からないときだけ、
+実行するものの分からない要素として含む。分析は実行されず、テストの文は、自分のもののほかに何も書かない。 -/
 def writers (ms : List Json) (r : Option Json := none) : List Writer :=
   ms.flatMap fun m =>
     let ctx := contextOf m r
@@ -4313,8 +4313,12 @@ def writers (ms : List Json) (r : Option Json := none) : List Writer :=
       | some "test" => runsWhileRendered kv.2
       | _ => true).map fun kv =>
         let w := writerOf ctx kv.2
-        let known := (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation", "function"].contains
-        { w with name := if kv.2.getStr? "resource_type" == some "function" then idOf kv.2 else w.name, hidden := w.hidden || !known, unseen := if known then w.unseen else w.unseen ++ ["have a kind or an update that Flowtract does not read"] }
+        let routine := kv.2.getStr? "resource_type" == some "function"
+        let body := if kv.2.getStr? "language" == some "sql" then (kv.2.getStr? "compiled_code").toList else []
+        let bare := routine && kv.2.getStr? "language" == some "sql" && body.isEmpty
+        let w := if routine then { w with name := idOf kv.2, defines := [functionPath kv.2], bodies := body, hidden := w.hidden || bare, unseen := w.unseen ++ if bare then ["have a body that the artifact does not show"] else [] } else w
+        let known := (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains || (routine && !runsWhileRendered kv.2)
+        { w with hidden := w.hidden || !known, unseen := if known then w.unseen else w.unseen ++ ["have a kind or an update that Flowtract does not read"] }
 
 /-- The reading of the compile results of dbt.
 

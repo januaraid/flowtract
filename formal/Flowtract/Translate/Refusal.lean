@@ -841,7 +841,7 @@ theorem refuses_checkScopes (n : RawNode) (ts : List Schema.Table) (own : Option
     Refuses k N (checkScopes n ts own ss) := by
   unfold checkScopes
   repeat' split
-  all_goals first | exact refuses_unsupported _ _ _ (hN _) | exact refuses_ok _
+  all_goals first | exact refuses_failed _ | exact refuses_unsupported _ _ _ (hN _) | exact refuses_ok _
 
 theorem refuses_lastingPlan (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (ts : List Schema.Table) (n : RawNode)
     (start : Start) (texts : List String) (hd : ∀ p f, N (desk p).node f) (hN : ∀ f, N n.name f) : Refuses k N (lastingPlan sha desk D ts n start texts) := by
@@ -1042,9 +1042,9 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     split at h
     · cases h
     · exact of_find (P := fun y : String × String × String => y.1 ∈ names) hd y h
-  · refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_)))))
+  · refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_))))
     · unfold keyFault?
-      refine of_or ?_ (of_or ?_ (of_or ?_ ?_))
+      refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_)))))))
       · unfold referenceFault?
         exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
       · exact of_findSome fun d hm => of_map fun _ => hd d hm
@@ -1059,6 +1059,48 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
         split at h
         · cases h; exact hd d hm
         · cases h
+      · intro y h
+        obtain ⟨x, hx, h⟩ := List.exists_of_findSome?_eq_some h
+        obtain ⟨d, h1, h2⟩ := List.any_eq_true.1 (Bool.and_eq_true_iff.1 (List.mem_filter.1 hx).2).2
+        obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 (List.find?_isSome (p := fun d : Done => d.makes x.2.1 || d.tables.any (·.table == x.2.1)) |>.2 ⟨d, h1, h2⟩)
+        dsimp only at h
+        rw [he] at h
+        split at h
+        · cases h
+        · split at h
+          · cases h; exact hd e (List.mem_of_find?_eq_some he)
+          · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.1 h
+            split at h
+            · cases h
+            · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h
+              exact hd e (List.mem_of_find?_eq_some he)
+      · unfold lateKey?
+        exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
+      · unfold hiddenKey?
+        refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
+        split at h
+        · cases h
+        · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.1 h
+          split at h
+          · cases h
+          · cases h; exact hd d hm
+      · unfold referredKey?
+        refine of_findSome fun d hm => of_or (of_map fun _ => hd d hm) (of_findSome fun u _ y h => ?_)
+        obtain ⟨_, to, cols⟩ := u
+        dsimp only at h
+        split at h
+        · cases h
+        · cases h; exact hd d hm
+      · intro y h
+        obtain ⟨_, -, h⟩ := List.exists_of_findSome?_eq_some h
+        dsimp only at h
+        split at h
+        · cases h
+        · obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.1 h
+          obtain ⟨d, hm, he⟩ := List.mem_map.1 (List.fst_mem_of_mem_zipIdx (List.mem_of_find?_eq_some hx))
+          dsimp only
+          rw [← he]
+          exact hd d hm
     · unfold elsewhereFault?
       dsimp only
       split
@@ -1075,15 +1117,6 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
       · obtain ⟨d, h1, rfl⟩ := Option.map_eq_some_iff.1 h
         exact hd d (List.mem_of_find?_eq_some h1)
     · exact of_find hd
-    · unfold unorderedFault?
-      dsimp only
-      split
-      · intro y h; cases h
-      · refine of_findSome fun d hm => of_findSome fun e _ y h => ?_
-        split at h
-        · cases h
-        · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h
-          exact hd d hm
 
 theorem cachedFaultsBy_named : ∀ (vs us : GoogleSql.Core.ViewMarks) (done : List Done) (cs : List GoogleSql.Tree.Converted) (y : String × String × String),
     cachedFaultsBy vs us done cs = some y → y.1 ∈ cs.map (·.name)
@@ -1135,6 +1168,17 @@ theorem pastFault_named {inputs : List Schema.Table} {nodes : List (String × Li
   · have hm := List.mem_map_of_mem (f := (·.1)) hx
     repeat' split at h
     all_goals first | (cases h; exact hm) | cases h
+
+/-- The reason that something a node uses can be made by an entry that is not before it, or that two names differ in letter case only, names a node of the pipeline. -/
+theorem makerFault_named {done : List Done} {names : List String} (hd : ∀ d ∈ done, d.raw.name ∈ names) {writers : List Adapter.Writer} {nodes : List RawNode} :
+    ∀ y, makerFault? writers nodes done = some y → y.1 ∈ names := by
+  unfold makerFault?
+  refine of_or (of_or ?_ (of_findSome fun d hm => of_map fun _ => hd d hm)) (of_or (of_findSome fun d hm => of_map fun _ => hd d hm)
+    (of_or (of_findSome fun d hm => of_map fun _ => hd d hm) (of_findSome fun d hm => of_map fun _ => hd d hm)))
+  unfold caseFault?
+  split
+  · intro _ e; cases e
+  · exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
 
 theorem refuses_besided {done : List Done} {m : M Delivered} (h : Refuses k N m) : Refuses k N (besided done m) := by
   unfold besided
@@ -1188,7 +1232,7 @@ theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed
           · split
             · rename_i n c t hq
               exact refuses_unsupported _ _ _ (placed _ (of_or (P := fun y : String × String × String => y.1 ∈ f.static.tr.closure)
-                (cachedFault_named hd hc) (crossFault_named hd) _ hq) _)
+                (cachedFault_named hd hc) (of_or (crossFault_named hd) (makerFault_named hd)) _ hq) _)
             · dsimp only
               split
               · exact refuses_noticed (refuses_besided (refuses_spanned (refuses_separated _ _ (placed _ ht))))

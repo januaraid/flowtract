@@ -466,23 +466,34 @@ theorem checks_idle {before : Scope} {r : RawStmt} : Yields (fun cs => ∀ c ∈
   obtain ⟨x, -, hx⟩ := mapV_from h1 l hl
   exact defaultCheck_idle l hx c hc
 
-theorem keyCheck_idle {s : Scope} {t : ScopeTable} {k : TableKey} {c : Command} (h : s.keyCheck t k = some c) : c.idle = true := by
-  unfold Scope.keyCheck at h
-  dsimp only at h
+/-- The checks of keys are statements ASSERT. -/
+theorem keyChecks_asks {s s' : Scope} {cs : List Command} {c : Command} (h : c ∈ s.keyChecks s' cs) : ∃ q, c = .assert q := by
+  obtain ⟨t, _, h⟩ := List.mem_flatMap.1 h
+  obtain ⟨k, _, h⟩ := List.mem_filterMap.1 h
+  split at h
+  · cases h
+  · unfold Scope.keyCheck Scope.checkOf at h
+    split at h
+    · cases h; exact ⟨_, rfl⟩
+    · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h; exact ⟨_, rfl⟩
+
+theorem checkOf_idle {s : Scope} {n : String} {cols : List (String × Option Ty)} {k : TableKey} {c : Command} (h : s.checkOf n cols k = some c) : c.idle = true := by
+  unfold Scope.checkOf at h
   split at h
   · cases h; rfl
   · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h; rfl
 
+theorem keyCheck_idle {s : Scope} {t : ScopeTable} {k : TableKey} {c : Command} (h : s.keyCheck t k = some c) : c.idle = true := by
+  exact checkOf_idle h
+
 theorem keyChecks_idle {s s' : Scope} {cs : List Command} : ∀ c ∈ s.keyChecks s' cs, c.idle = true := by
   intro c hc
   unfold Scope.keyChecks at hc
+  obtain ⟨t, -, hc⟩ := List.mem_flatMap.1 hc
+  obtain ⟨k, -, hc⟩ := List.mem_filterMap.1 hc
   split at hc
   · cases hc
-  · obtain ⟨t, -, hc⟩ := List.mem_flatMap.1 hc
-    obtain ⟨k, -, hc⟩ := List.mem_filterMap.1 hc
-    dsimp only at hc
-    repeat' split at hc
-    all_goals first | exact keyCheck_idle hc | cases hc
+  · exact keyCheck_idle hc
 
 theorem columned_beside {s : Scope} {n : String} {a cs b : List Command} {s' : Scope} (h : Columned s n (cs, s')) (ha : ∀ c ∈ a, c.idle = true) (hb : ∀ c ∈ b, c.idle = true) :
     Columned s n (a ++ cs ++ b, s') := by
@@ -596,16 +607,20 @@ theorem steps_columned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {rea
       exact (saves_columns (toUndo_kept hk ss h2)).symm
     · rename_i ss _
       obtain ⟨os, h1, h⟩ := bind_ok.1 h
-      unfold Scope.backs at h1
-      split at h1
+      obtain ⟨bs, h2, e⟩ := map_ok.1 h1
+      unfold Scope.backs at h2
+      split at h2
       · rename_i ha
-        cases h1
+        cases h2
         cases h
+        subst e
         dsimp only
-        rw [List.map_map]
+        unfold Columned
+        rw [List.map_append, columnsAfter_append, List.map_map, List.map_map]
+        rw [idle_after (cs := List.map _ (Scope.keyChecks ..)) (fun c hc => by obtain ⟨x, h3, rfl⟩ := List.mem_map.1 hc; exact keyChecks_idle x h3)]
         refine (backs_columns fun x hx e => ?_).symm
         rw [← e]; exact of_decide_eq_true (List.all_eq_true.1 ha x hx)
-      · cases h1
+      · cases h2
     · cases h
   · cases h; exact columned_idle (inZone_columnNames ..) nofun
   · obtain ⟨_, _, h⟩ := bind_ok.1 h

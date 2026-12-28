@@ -1,5 +1,5 @@
 import Flowtract.Verify.Stopped
-import Flowtract.Translate.CopiesRead
+import Flowtract.Translate.CopiesSame
 import Flowtract.Words.Rest
 
 /-! # Words for tables in which only some partitions are replaced -/
@@ -27,6 +27,13 @@ reading_phrase copyFormOf (env : Tree.Env) (target source : String) (cs : List T
 reading_phrase replacesParts (D : Tree.Decls) (target source : String) (cs : List Tree.Command) (k : Tree.CopyKey) :
     "文の並び{cs}をエラー無く実行し終えると、テーブル{target}の行は、{source}の行の属する分割を 1 つずつ複製で置き換えたときと同じである（分割の決まり方：{k}、宣言：{D}）"
   note "複製の一部だけが終わったときは、どの分割も、丸ごと前のものか、丸ごと後のものである。{source}が、実行の前の状態に在るときのことである。" := Tree.ReplacesParts D target source cs k
+reading_phrase pcoOriginWith (snap : Bool) (desk : String → Translate.Desk) (ages tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (fades : List String) (s : Tree.Stage) :
+    "木{s}が、{n}の送る文字列への答えと、Flowtract の作った表と変数とから作られている（材料：{desk}、期限の宣言：{ages}、宣言した表：{tables}、後の内容を読むノード：{moved}、SQL：{sql}、文が期限を設定したテーブル：{fades}、ビューの写し取り：{snap}）" :=
+  Translate.OriginWith snap desk ages tables moved n sql fades s
+reading_phrase pcoOfJobs (desk : String → Translate.Desk) (ages tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (b : Core.Branch) (t : Translate.Desk) (before : Tree.Scope)
+    (texts : List String) (cs : List Tree.Command) (w : Tree.Work) :
+    "場合{b}に{n}が実行する{w}が、ジョブの文字列{texts}から来て、読んだ文の並びが{cs}である（読み取りの材料：{t}、最初の文の前に見えるもの：{before}、道ごとの材料：{desk}、期限の宣言：{ages}、宣言した表：{tables}、後の内容を読むノード：{moved}）" :=
+  Translate.OfJobs desk ages tables moved n b t before texts cs w
 reading_phrase hasRows (T : Tree.Tables) (n : String) (m : Nat) (rows : List (List Value)) : "{T}でのテーブル{n}の、先頭の{m}列の行が、並びを別にして{rows}である" := Tree.HasRows T n m rows
 reading_phrase scriptCopiesColumns (w : Translate.Script) (t : Translate.Desk) : "{w}で、複製の元になる途中のテーブルが、対象と同じ列を持ち、対象の分割とクラスタ化が作成の後と同じかどうか（読み取りの材料は{t}）" := w.copiesColumns t
 reading_phrase scriptCopiesForm (w : Translate.Script) (t : Translate.Desk) : "{w}で、複製の代わりの文が、分割を置き換える決まった形に読め、その分割が対象のテーブルのものと同じかどうか（読み取りの材料は{t}）" := w.copiesForm t
@@ -40,6 +47,7 @@ reading_names Flowtract.Verify.stopped_admissible : "sha" => "ハッシュ関数
 reading_names Flowtract.Verify.Program.left_fits : "P" => "パイプライン", "all" => "契約の一覧", "as" => "前提の一覧", "u" => "期待するスキーマ", "db" => "入力", "t" => "残した行", "r" => "行", "cols" => "出力の列", "c" => "列"
 reading_names Flowtract.GoogleSql.Tree.copies_run : "D" => "宣言", "target" => "対象のテーブル", "source" => "中間テーブル", "cs" => "文の並び", "k" => "分割の決まり方"
 reading_names Flowtract.Translate.step_copies_read : "sha" => "ハッシュ関数", "i" => "変換の入力", "format" => "出力形式", "toFile" => "ファイル出力の指定", "d" => "渡された変換", "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の一覧", "n" => "ノード", "raw" => "成果物のノード", "c" => "作成の文", "u" => "更新の文", "refresh" => "全件更新の文", "k" => "中間テーブルより前のジョブの数", "source" => "中間テーブル", "tables" => "宣言した表", "own" => "作成後のテーブル", "texts" => "ジョブの文字列", "before" => "先の文", "seen" => "先の文の後の見えるもの", "copies" => "複製の代わりの文", "after" => "最終の見えるもの", "key" => "分割の決まり方", "x" => "複製の前の対象"
+reading_names Flowtract.Translate.OfJobs.copies : "snap" => "ビューの写し取りの有無", "desk" => "各道の材料", "ages" => "期限の宣言", "tables" => "宣言した表", "moved" => "名前の替わるノード", "fades" => "期限つきのテーブル", "n" => "成果物のノード", "b" => "場合", "sql" => "ノードのSQL", "c" => "作成の文", "u" => "更新の文", "rf" => "全件更新の文", "t" => "更新の材料", "before" => "最初の見えるもの", "texts" => "ジョブの文字列", "cmds" => "読んだ文", "w" => "実行するスクリプト", "inc" => "増分更新の宣言", "k" => "中間テーブルより前のジョブの数", "source" => "中間テーブル", "D" => "宣言", "pre" => "先の文", "copies" => "複製の代わりの文", "post" => "残りの文", "key" => "分割の決まり方", "first" => "中間テーブルの作成の文", "seen" => "その後の見えるもの", "x" => "複製の前の対象"
 reading_names Flowtract.Verify.Program.after_stopped_runs : "P" => "パイプライン", "all" => "契約の一覧", "as" => "前提の一覧", "rd" => "要件の文", "n" => "ノード名", "inv" => "保たれる性質", "start" => "最初の内容の条件", "stop" => "停止時の内容の決め方", "db" => "入力", "s" => "始めの内容", "t" => "内容", "now" => "停止時の内容"
 reading_names Flowtract.Verify.Program.after_partial_copies : "P" => "パイプライン", "all" => "契約の一覧", "as" => "前提の一覧", "rd" => "要件の文", "n" => "ノード名", "part" => "パーティションの決め方", "Q" => "パーティション1つの性質", "start" => "最初の内容の条件", "db" => "入力", "p" => "パーティション", "l" => "行の並び", "l'" => "並べ替えた行", "t" => "内容", "r" => "行"
 

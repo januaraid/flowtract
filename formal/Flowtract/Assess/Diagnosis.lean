@@ -353,8 +353,8 @@ structure Project where
   /-- 意味: `VECTOR_SEARCH` の名前を書いているノード。プロジェクトがこの関数の契約を述べていれば、空。答えの中の呼び出しの形（`Translate.Searched`）は、これらのノードが
   あるときだけ調べる。 -/
   searching : Std.HashSet String := ∅
-  /-- 意味: プロジェクトのどれかの要素（ノードでないフックも）が作る関数と手続き（`Translate.makersOf`）。変換が契約と比べるものと同じである。 -/
-  made : Translate.Makers := []
+  /-- 意味: プロジェクトの作り手のすべて（`Adapter.makers`）。ノードでないフックも入る。変換が契約と比べるものと同じである。 -/
+  makers : List Adapter.Maker := []
   /-- 意味: dbt がどのモデルよりも先に動かすフックが作る関数のうち、変換が受け付けるもの（`Translate.hookFunctions`）。 -/
   hooked : List Translate.HookFunction := []
   /-- 意味: ノードが、どのノードを待つか。 -/
@@ -362,11 +362,11 @@ structure Project where
   /-- 意味: プロジェクト全体のフックの名前。どのノードも、フックを待てない。 -/
   turns : List String := []
 
-/-- 意味: 関数 `fn` でありうるものを作る要素で、ノード `n` が待つと宣言していないもの。受け付けるフックは除く。変換は、これがあれば契約を断る（`Translate.elsewhereFault?`）。 -/
-def Project.outside? (p : Project) (n : RawNode) (fn : String) : Option (String × String) :=
-  match p.made.filter fun m => GoogleSql.mayName fn m.1 && m.2 != n.name && !(p.hooked.any fun h => h.name == m.1 && h.hook == m.2) with
+/-- 意味: 関数 `fn` を作るか、変えるか、消しうる要素で、ノード `n` の依存閉包の外のものの名前。受け付けるフックは除く。変換は、これがあれば契約を断る（`Translate.elsewhereFault?`）。 -/
+def Project.outside? (p : Project) (n : RawNode) (fn : String) : Option String :=
+  match p.makers.filter fun x => x.makes (.answered fn) && x.entry.name != n.origin && !Translate.accepted p.hooked x.entry (.answered fn) with
   | [] => none
-  | ms => let before := p.waits.before n.declaredDeps; ms.find? fun m => !before.contains m.2
+  | ms => let before := p.waits.before n.declaredDeps; (ms.find? fun x => !before.contains x.entry.name).map (·.entry.name)
 
 /-- 意味: これまでの答えの中の `VECTOR_SEARCH` の呼び出しの形 `made` から作った契約を、加えたもの。 -/
 def Project.with (p : Project) (made : List Translate.Searched) : Project := { p with contracts := Translate.withSearches p.contracts made }
@@ -1054,10 +1054,10 @@ def calledProcedure? (o : Obstacle) : Option String :=
   | [_, rest] => (rest.splitOn " in script").head?
   | _ => none
 
-/-- 意味: 契約が無いことによる妨げのうち、プロジェクトの要素 `made` のどれかが作る手続きを呼ぶものを、契約では除けないものとして述べ直したもの。変換は、
+/-- 意味: 契約が無いことによる妨げのうち、プロジェクトの作り手 `makers` のどれかが作りうる手続きを呼ぶものを、契約では除けないものとして述べ直したもの。変換は、
 呼ぶノードがそれを待っていてもいなくても、そのような契約を断る（`Translate.twofoldFault?`、`Translate.elsewhereFault?`）。 -/
-def procedureElsewhere (made : Translate.Makers) (o : Obstacle) : Obstacle :=
-  match (calledProcedure? o).bind fun f => made.find? fun x => GoogleSql.mayName x.1 f with
+def procedureElsewhere (makers : List Adapter.Maker) (o : Obstacle) : Obstacle :=
+  match (calledProcedure? o).bind fun f => (makers.find? (·.makes (.answered f))).map fun x => (f, x.entry.name) with
   | some x => { o with feature := .matter .statement, detail := "the statement calls the procedure " ++ x.1 ++ ", which " ++ x.2 ++
       " of this project makes in another job. Flowtract follows a procedure only in the job that makes it, and accepts no contract in its place, because it does not compare the effects a contract states with the body: write CREATE OR REPLACE PROCEDURE into the script that calls it, before the call" }
   | none => o
@@ -1168,7 +1168,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
                 (unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.aroundTables n tables)) (texts cols .incremental)).or
                   (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
-        let reasons := (refusedStatement D stop found).map (procedureElsewhere p.made ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
+        let reasons := (refusedStatement D stop found).map (procedureElsewhere p.makers ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
         let defs := definitionsMade (desk "create") creation
         .done ((parts.map fun q => { q with
           converted := false
@@ -1218,10 +1218,10 @@ def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : 
       | none => ⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
 
 /-- 意味: 解析器が知らないと述べた関数による妨げのうち、`outside` がその関数を作ると言うものを、契約でなく依存の宣言が要るものとして述べ直したもの。`turns` は、プロジェクト全体のフックの名前。文は、変換のもの（`Translate.elsewhereText`）である。 -/
-def functionElsewhere (turns : List String) (outside : String → Option (String × String)) (o : Obstacle) : Obstacle :=
+def functionElsewhere (turns : List String) (outside : String → Option String) (o : Obstacle) : Obstacle :=
   match ((Feature.after? "the function " o.detail).map (·.splitOn " is not known to the analyzer")) with
   | some (f :: _ :: _) => match outside f with
-    | some m => { o with feature := .matter .dependencies, detail := "the call " ++ Translate.elsewhereText f m.1 m.2 (turns.contains m.2) }
+    | some m => { o with feature := .matter .dependencies, detail := "the call " ++ Translate.elsewhereText f m (turns.contains m) }
     | none => o
   | _ => o
 

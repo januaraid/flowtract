@@ -327,7 +327,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                     nodeMetadata
                     collecting := i.collects
                     searching := searchingNodes contracts content.nodes
-                    made := Translate.makersOf reading.writers content.nodes
+                    makers := Adapter.makers reading.writers content.nodes
                     hooked := Translate.hookFunctions reading.writers content.nodes
                     waits := Adapter.waitsOf content.nodes
                     turns := (reading.writers.filter fun w => w.first || w.last).map (·.name)
