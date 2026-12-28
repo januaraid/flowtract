@@ -59,6 +59,20 @@ theorem Lawful.view_iff {look : Look} {s : Site} {x : Nature U} (hl : Lawful cs 
 theorem lasting_work {T : String} (h : lasting T = true) : T ≠ GoogleSql.Core.workName := by
   rintro rfl; revert h; decide +kernel
 
+/-- 意味: 2 つの問い合わせが、同じ名前と型の列を出し、どの意味とどのテーブルの上でも、同じ結果を許すこと。解析器の付ける番号などは、違ってよい。 -/
+structure Same (q q' : Stmt) : Prop where
+  columns : q.output.map (fun c => (c.1, c.2.type)) = q'.output.map fun c => (c.1, c.2.type)
+  rows : ∀ (M : Meaning) (x : Tables) r, Stmt.Ev M x q r ↔ Stmt.Ev M x q' r
+
+theorem Same.types {q q' : Stmt} (h : Same q q') : q.types = q'.types := by
+  have := congrArg (List.filterMap fun c => c.2.sql?) h.columns
+  rw [List.filterMap_map, List.filterMap_map] at this
+  exact this
+
+theorem Same.put {q q' : Stmt} (h : Same q q') {M : Meaning} {x : GoogleSql.Tree.Tables} {r} : GoogleSql.Tree.Put q.types (Stmt.Ev M x q) r ↔ GoogleSql.Tree.Put q'.types (Stmt.Ev M x q') r := by
+  rw [h.types]
+  exact ⟨GoogleSql.Tree.Put.mono fun r h' => (h.rows M x r).1 h', GoogleSql.Tree.Put.mono fun r h' => (h.rows M x r).2 h'⟩
+
 /-- 題名: 自分のテーブルを 1 つの問い合わせから作り直すノードだけの、どの実行も、検証が語る SQL の結果のどれかになるか、そのエラーで止まるか、SQL の意味がどの結果も許さない
 
 **A run of one node is a run the goals speak about.** Nothing is supposed of the outcome: that an error does not occur, and that some result is permitted, is what the verification has to show.
@@ -67,13 +81,14 @@ theorem lasting_work {T : String} (h : lasting T = true) : T ≠ GoogleSql.Core.
 * `S` — 実行と、その周り
 * `cs` — プロジェクトの契約
 * `n` — ノード
-* `q` — テーブルを作り直す問い合わせ
+* `q` — 解析器の答えを読んだ問い合わせ
+* `q'` — 送った文が表す、テーブルを作り直す問い合わせ
 * `d` — 渡された変換
 * `sha`、`si` — 変換の段の引数
 * `c` — 実行の場合 -/
 theorem one_run {sha : ByteArray → String} {si : StepInput} {d : Delivered} (hc : contractsOf sha si = .ok cs) (c : Case)
     (hl : Lawful cs S.look [n] S.site S.nature) (hf : ¬ S.nature.departs .failure) (hr : IsRun S.site S.look [n] S.record) (hn : lasting n.name = true)
-    (hs : n.sends S.look = some [making (decide (S.look.object n.name = .view)) n.name q])
+    {q' : Stmt} (he : Same q q') (hs : n.sends S.look = some [making (decide (S.look.object n.name = .view)) n.name q'])
     (ht : d.trees = [(n.name, .single false q)]) (htarget : d.target = n.name) (hq : q.asRead = false)
     (hin : ∀ m ∈ q.scan.mentions, m ≠ n.name ∧ (S.nature.full (S.begun n.name) m).isSome = true) :
     ∃ co, S.record n.name = some co ∧ co.clock 0 = S.begun n.name ∧
@@ -132,7 +147,7 @@ theorem one_run {sha : ByteArray → String} {si : StepInput} {d : Delivered} (h
       simp only [FullTables.stored, Tables.stored, h3, Option.map_some, Option.some.injEq, exists_eq_left']
   have key : ∀ {r}, SqlRun sha si d c (S.world n.name) (fun _ => S.nature.full (S.begun n.name)) r ↔ Put q.types (Stmt.Ev (m.meaning M) (Sees (S.site.outer (co.clock 0)) st [] M) q) r :=
     sqlRun_one ht htarget hq hc hjob hT
-  simp only [key]
+  simp only [key, he.put]
   exact h
 
 end Flowtract.Whole

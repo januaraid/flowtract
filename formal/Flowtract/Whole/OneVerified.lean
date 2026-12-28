@@ -267,7 +267,7 @@ theorem one_verified {r : Report} {c : Case} {n : Node} (hstep : step sha si = .
     (hshape : L.toReqLib.shape = (Verify.libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h0 : Cli.exitCode (outcome i) = 0)
     (ht : i.translation.trees = [(n.name, .single false q)]) (htarget : i.translation.target = n.name) (hq : q.asRead = false)
     (hin : ∀ m ∈ q.scan.mentions, m ∈ i.translation.inputs.map (·.table) ∧ m ≠ n.name) (hlast : lasting n.name = true)
-    (hs : n.sends S.look = some [making (decide (S.look.object n.name = .view)) n.name q])
+    {q' : Stmt} (he : Same q q') (hs : n.sends S.look = some [making (decide (S.look.object n.name = .view)) n.name q'])
     (hl : Lawful cs S.look [n] S.site S.nature) (hfail : ¬ S.nature.departs .failure) (hr : IsRun S.site S.look [n] S.record)
     (hm : ∀ p ∈ printedPremises i r, S.Means i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread))
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds (S.moment n.name) S.tables.kept) :
@@ -297,7 +297,7 @@ theorem one_verified {r : Report} {c : Case} {n : Node} (hstep : step sha si = .
     obtain ⟨rows, h5, -⟩ := hset.rows t (by
       rw [goal_alone (Translate.step_separate hstep hcs) (readers_one ht htarget)]; exact List.mem_append_left _ h4)
     rw [← hn.at_begun only hb t (List.mem_append_left _ h4), h5]; rfl
-  obtain ⟨co, h1, -, h⟩ := one_run hcs c hl hfail hr hlast hs ht htarget hq found
+  obtain ⟨co, h1, -, h⟩ := one_run hcs c hl hfail hr hlast he hs ht htarget hq found
   rcases h with ⟨rows, l, e, h2, h3, h4⟩ | ⟨-, h⟩
   · refine ⟨⟨co, e, l, h1, h3⟩, fun u hu h hh => ⟨rows, fun out => finds_rows (last_one hr h1 h3 h4 (hu _ _ h1 _ _ h3) (hh _)), fun p hp hk => ?_⟩⟩
     obtain ⟨rd, h5, h6, h7⟩ := hpost p hp hk

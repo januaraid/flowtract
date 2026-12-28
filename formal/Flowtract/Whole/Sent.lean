@@ -41,7 +41,7 @@ def Dataform.Names (o : Json) (T : String) : Prop :=
 
 /-- **An entry that is one table, made anew at every run from one query, with nothing around it.**
 
-意味: `tables` の要素 `t` が、問い合わせ `sql` 1 つから、実行のたびに作り直す、通常のテーブル `T` であること。前後に送る SQL、分割やクラスタ化などの BigQuery の設定、実行時に SQL を作るプログラムは、どれも無い。無効にされてもいない。 -/
+意味: `tables` の要素 `t` が、問い合わせ `sql` 1 つから、実行のたびに作り直す、通常のテーブル `T` であること。前後に送る SQL、分割やクラスタ化などの BigQuery の設定、実行時に SQL を作るプログラムは、どれも無い。無効にされてもいない。名前は、一時テーブルの名前の形ではない。 -/
 structure Dataform.Plain (t : Json) (T sql : String) : Prop where
   target : ∃ o, t.get? "target" = some o ∧ Names o T
   type : t.getStr? "type" = some "table"
@@ -50,6 +50,7 @@ structure Dataform.Plain (t : Json) (T sql : String) : Prop where
   bare : t.get? "preOps" = none ∧ t.get? "postOps" = none ∧ t.get? "bigquery" = none
   compiled : t.get? "jitCode" = none ∧ (t.get? "actionDescriptor").bind (·.getStr? "compilationMode") ≠ some "ACTION_COMPILATION_MODE_JIT"
   enabled : (t.get? "disabled").bind Json.bool? ≠ some true
+  lasts : lasting T = true
 
 /-- 意味: 要素 `t` の待つものが、どれも、実行する要素でないこと。待つものは、宣言された入力だけになる。 -/
 def Dataform.Alone (j t : Json) : Prop :=
@@ -81,11 +82,6 @@ def Sent (i : StepInput) (speech : Speech) (T : String) (ns : List Node) : Prop 
 
 /-! ## The meaning of a text -/
 
-/-- 意味: 2 つの問い合わせが、同じ名前と型の列を出し、どの意味とどのテーブルの上でも、同じ結果を許すこと。解析器の付ける番号などは、違ってよい。 -/
-structure Same (q q' : Stmt) : Prop where
-  columns : q.output.map (fun c => (c.1, c.2.type)) = q'.output.map fun c => (c.1, c.2.type)
-  rows : ∀ (M : Meaning) (x : Tables) r, Stmt.Ev M x q r ↔ Stmt.Ev M x q' r
-
 /-- **The trust in the official analyzer**, and the only thing that is supposed of `Speech`.
 
 意味: 解析器の答えが、BigQuery の受け取り方と合っていること。`cs` は、プロジェクトの契約。
@@ -98,17 +94,6 @@ structure Spoken (i : StepInput) (cs : List Translate.ContractDecl) (speech : Sp
     Translate.Answers ds i.responses cs (Translate.treeDecls [] cs).env ts T ("create or replace table `" ++ T ++ "` as " ++ sql) q →
       ∃ q', Same q q' ∧ speech ("create or replace table `" ++ T ++ "` as " ++ sql) = some [.code (.tables [.create T .replace false q'])]
   dropped : ∀ T, speech ("drop view if exists `" ++ T ++ "`") = some [.drop true T]
-
-theorem Same.types {q q' : Stmt} (h : Same q q') : q.types = q'.types := by
-  have := congrArg (List.filterMap fun c => c.2.sql?) h.columns
-  rw [List.filterMap_map, List.filterMap_map] at this
-  exact this
-
-theorem Same.said {q q' : Stmt} (h : Same q q') {cs : List OutputColumn} (hc : q.Columns cs) : q'.Columns cs := by
-  have h1 := congrArg (List.map (·.1)) h.columns
-  have h2 := congrArg (List.mapM fun c : String × GoogleSql.Tree.Ty => GoogleSql.Tree.sqlType c.2) h.columns
-  simp only [List.map_map, List.mapM_map, Function.comp_def] at h1 h2
-  exact ⟨h1.symm.trans hc.1, h2.symm.trans hc.2⟩
 
 /-- What a plain table sends, once the analyzer's answer about its text is known. -/
 theorem Dataform.node_sends {i : StepInput} {cs} {speech : Speech} (h : Spoken i cs speech) {T sql : String} {q : Stmt}
