@@ -153,13 +153,19 @@ def askedText (entry t : String) (k : TableKey) : String :=
 * `hidden` — 実行するものが、成果物に無いこと。まとめて挙げる
 * `key` — 一時テーブルかもしれない名前のテーブルに、キーを宣言すること
 * `taken` — キーの見えない元からテーブルを作り、キーを引き継ぐこと
-* `expiry` — テーブルの行の期限を決めること -/
+* `expiry` — テーブルの行か、テーブルやビューの期限を決めること
+* `filter` — テーブルを読むクエリに、分割の列での絞り込みを求めること
+* `stale` — 古い行が返りうるようにすること
+* `withheld` — 行か列の値を、権限の無い読み手に隠すこと -/
 inductive Unread where
   | text
   | hidden
   | key
   | taken
   | expiry
+  | filter
+  | stale
+  | withheld
   deriving DecidableEq, Repr
 
 /-- 意味: 要素の名前の一覧の示し方。3 つまでは名前で、それより多ければ数と、`always`（いつも名前を挙げるもの）で示す。`cut`（文が縮めてある）なら、1 つは名前を挙げる。 -/
@@ -173,16 +179,19 @@ def reliedText : String := " BigQuery does not check a declared key, but may rel
 
 /-- 意味: 依存閉包の外の要素の、すること全体が分からないものについての、外部で確認する前提の文。1 つにまとめる。`statements` は、文と、それを持つ要素の示し方。`hidden` は、実行するものが成果物に無い理由（`Adapter.Writer.unseen`）と、その要素のすべて。 -/
 def unreadListText (statements : List (String × String)) (hidden : List (String × List String)) : String :=
-  "Entries of the project outside the dependency closure may declare a key, make a table that takes over keys, or set when rows expire, by what Flowtract does not know completely or does not take into account: " ++
+  "Entries of the project outside the dependency closure may declare a key, make a table that takes over keys, or change what a reader of a table gets (when rows expire, a partition filter that every query needs, older rows, rows or values kept from a reader), by what Flowtract does not know completely or does not take into account: " ++
     "; ".intercalate (statements.map (fun x => "`" ++ x.1 ++ "` (in " ++ x.2 ++ ")") ++ hidden.map fun x => "what those run that " ++ x.1 ++ ": " ++ ", ".intercalate x.2) ++
-    ". Confirm outside that none of them does this to a table that the closure makes: a key there is checked only where Flowtract can read its declaration. Confirm of a table that the closure only reads that none of them does this either, or that its rows satisfy the key whenever they are read and none of them expires." ++ reliedText
+    ". Confirm outside that none of them does this to a table that the closure makes: a key there is checked only where Flowtract can read its declaration. Confirm of a table that the closure only reads that none of them does this either, or that its rows satisfy the key whenever they are read, none of them expires, and every reader of the closure gets all of them as they are." ++ reliedText
 
 /-- 意味: 依存閉包の外の要素の文 `statement` を、変換が考えに入れないことについての、外部で確認する前提の文。`entries` は、要素の示し方、`tables` は、関わるテーブル。 -/
 def unreadText (entries : String) (u : Unread) (statement : String) (tables : List String) : String :=
   let on := ", ".intercalate tables
   "Outside the dependency closure, the project contains the statement `" ++ statement ++ "` (in " ++ entries ++ "), " ++
   match u with
-  | .expiry => "which sets when rows of " ++ on ++ " expire. Flowtract computes the closure without this setting. Confirm outside that no row of the table that a run or a later reader needs reaches this expiration; otherwise state the expiration in the settings of the table."
+  | .expiry => "which sets when " ++ on ++ " or rows of it expire. Flowtract computes the closure without this setting. Confirm outside that no row of the table that a run or a later reader needs reaches this expiration; otherwise state the expiration in the settings of the table."
+  | .filter => "which demands of every query of " ++ on ++ " a filter on the partitioning column, and a statement without one fails. Flowtract computes the closure without this setting. Confirm outside that every statement of a run, and every later reader, that reads or changes the table has such a filter; otherwise state the demand in the settings of the table, or drop it."
+  | .stale => "which lets a reading of " ++ on ++ " return older rows than those of its query or its last statement. Flowtract computes the closure without this setting. Confirm outside that no reading by a run or a later reader returns older rows; otherwise state the setting in the settings of the table or view."
+  | .withheld => "which keeps rows or values of " ++ on ++ " from readers without a permission: such a reader gets fewer rows or masked values, in general without an error. Flowtract computes the closure as if every reader got all rows and values. Confirm outside that the accounts that run the closure do, and tell later readers for whom the verified requirements do not hold."
   | .taken => "which makes " ++ on ++ " from a table, or from an earlier state of it, whose keys the SQL of the project does not show, and hands these keys on. Confirm outside that there are none; where the closure only reads " ++ on ++ ", it is enough that its rows satisfy them whenever they are read." ++ reliedText
   | _ => "which declares a key on, or hands keys on to, " ++ on ++ " or a temporary table of the same name; Flowtract does not decide which. Confirm outside that it is the temporary table; where the closure only reads " ++ on ++ ", it is enough that its rows satisfy the key whenever they are read." ++ reliedText
 

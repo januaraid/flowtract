@@ -267,9 +267,9 @@ def datasetsSet : List GoogleSql.Lex.Piece → List (Option String)
 def tempAt? (ws : List Word) : Option String :=
   if (createdAt? ws ["snapshot"]).isSome then none else ((createdAt? ws).bind pathAt).map (·.1.toLower)
 
-/-- 意味: 要素の文が、キーか、キーを引き継ぐテーブルの作り方か、行の期限を書いているか、ここでは読めない文を含みうるなら、その文のすべて。 -/
+/-- 意味: 要素の文が、キーか、キーを引き継ぐテーブルの作り方か、読み手の得るものを変える設定を書いているか、ここでは読めない文を含みうるなら、その文のすべて。 -/
 def Writer.statements (w : Writer) : List (List GoogleSql.Lex.Piece × List (List Word)) :=
-  if w.texts.any fun t => let s := t.toLower; ["enforced", "like", "copy", "clone", "immediate", "undrop", "expiration", "call", "procedure", "{{", "{%", "{#"].any fun k => (s.splitOn k).length > 1 then w.texts.flatMap (keyStatements 2) else []
+  if w.texts.any fun t => let s := t.toLower; ["enforced", "like", "copy", "clone", "immediate", "undrop", "expiration", "require_partition_filter", "max_staleness", "allow_non_incremental_definition", "policy", "policies", "call", "procedure", "{{", "{%", "{#"].any fun k => (s.splitOn k).length > 1 then w.texts.flatMap (keyStatements 2) else []
 
 /-- 意味: 文の並び `ss` の中の名前を読むのに要ること。 -/
 def keyNames (names : List String) (ss : List (List GoogleSql.Lex.Piece × List (List Word))) : KeyNames :=
@@ -349,11 +349,38 @@ def setsOption (opts : List String) (ws : List Word) : Bool :=
     | w :: .sign '=' :: v :: _ => opts.any (w.is ·) && !v.is "null"
     | _ => false
 
-/-- 意味: 語の並びの先頭の文が、テーブルの行の期限を決める `ALTER TABLE … SET OPTIONS` なら、そのテーブルの名前。 -/
-def expiresAt? (ws : List Word) : Option String := do
-  let x ← ([["alter", "table", "if", "exists"], ["alter", "table"]].findSome? (afterWords · ws)).bind pathAt
-  let r ← afterWords ["set", "options"] x.2
-  if setsOption ["partition_expiration_days", "expiration_timestamp"] r then some x.1 else none
+/-- 意味: 語の並び `ws` のどこかの `OPTIONS` より後で、設定 `opt` に、NULL でも `offs` のどれかでもない値を決めること。`+=` で加えるものも数える。 -/
+def optionSet (opt : String) (offs : List String) (ws : List Word) : Bool :=
+  let on (v : Word) : Bool := !("null" :: offs).any (v.is ·)
+  (suffixes (ws.dropWhile (!·.is "options"))).any fun
+    | w :: .sign '=' :: v :: _ | w :: .sign '+' :: .sign '=' :: v :: _ => (w.is opt || w == .name opt) && on v
+    | _ => false
+
+/-- **The settings of a table or a view that decide what a reader gets of it**, from the option lists in the reference of the definition language. The others say nothing of that: descriptions, labels, tags, the key
+of the encryption, the change history, the refresh of a materialized view (a reading adds what is newer), the rounding of new columns.
+
+意味: 読み手が得るものを変える設定。種類、設定の名前、効き目の無い値。
+
+* 期限（`partition_expiration_days`、`expiration_timestamp`）— 行か、テーブルやビューの全体が消える
+* `require_partition_filter` — 絞り込みの無いクエリが失敗する
+* `max_staleness`、`allow_non_incremental_definition` — 古い行が返りうる
+* 列の `data_policies` — 権限の無い読み手には、値が隠れるか、読み取りが失敗する -/
+def readerOptions : List (GoogleSql.Unread × String × List String) :=
+  [(.expiry, "partition_expiration_days", []), (.expiry, "expiration_timestamp", []), (.filter, "require_partition_filter", ["false"]),
+    (.stale, "max_staleness", []), (.stale, "allow_non_incremental_definition", ["false"]), (.withheld, "data_policies", [])]
+
+/-- 意味: 名前の前に `ks` のどれかが続く文の頭。`IF EXISTS` や `IF NOT EXISTS` のあるものが先。 -/
+def headsOf : List (List String) :=
+  let kinds := [["table"], ["view"], ["materialized", "view"], ["external", "table"], ["snapshot", "table"]]
+  kinds.flatMap fun k => [["alter"] ++ k ++ ["if", "exists"], ["alter"] ++ k, ["create", "or", "replace"] ++ k, ["create"] ++ k ++ ["if", "not", "exists"], ["create"] ++ k]
+
+/-- 意味: 語の並びの先頭の文が、読み手の得るものを変えるなら、対象のテーブルかビューの名前と、その変え方のそれぞれ。`ALTER` か `CREATE` の `OPTIONS`（`readerOptions`）と、行を権限で絞る `CREATE ROW ACCESS POLICY`。 -/
+def readerSettings (ws : List Word) : List (String × GoogleSql.Unread) :=
+  let ws := ws.takeWhile (· != .sign ';')
+  match ([["create", "or", "replace", "row", "access", "policy"], ["create", "row", "access", "policy", "if", "not", "exists"], ["create", "row", "access", "policy"]].findSome? (afterWords · ws)).bind pathAt with
+  | some p => ((afterWords ["on"] p.2).bind pathAt).toList.map fun t => (t.1, .withheld)
+  | none => ((headsOf.findSome? (afterWords · ws)).bind pathAt).toList.flatMap fun x =>
+      ((readerOptions.filter fun o => optionSet o.2.1 o.2.2 x.2).map (·.1)).eraseDups.map (x.1, ·)
 
 /-- 意味: 語の並び `ws`（文の `OPTIONS` の語から後）にある、設定 `opt` のそれぞれの値。値が、小数点を 1 つまで持つ数か 1 つの語で書かれていれば、その文字列。ほかの書き方では「なし」。 -/
 def optionValues (opt : String) (ws : List Word) : List (Option String) :=
@@ -426,14 +453,14 @@ def namesAlike (a b : String) : Bool :=
 
 /-- **What is not read is named.** For the keys this rests on a count for each statement: a key read twice would hide one that is not read. No statement is known where that happens.
 
-意味: 要素の文のうち、キーか行の期限について、読み切れないか、ここで読まないもの。`procs` は、プロジェクトの文が作る手続きと、その本体を読み切れるか（`knownProcedures`）。
+意味: 要素の文のうち、キーか、読み手の得るものを変える設定について、読み切れないか、ここで読まないもの。`procs` は、プロジェクトの文が作る手続きと、その本体を読み切れるか（`knownProcedures`）。
 
 * 要素の実行するものが、成果物に無い（`Writer.unseen`）
 * 文が、定数だけからは分からない（`computesText`）か、書き出す前の Jinja を含むか、`procs` から読み切れると分からない手続き（`seenProcedure`）を呼ぶ
 * `NOT ENFORCED` が、テーブルの分かるキーより多く書かれている
 * 一時テーブルの名前に書かれているが、`SET @@dataset_id` のデータセットのテーブルでもありうる
 * `LIKE`、`COPY`、`CLONE` の元が、`made`（プロジェクトの作るか書くテーブル）のどれとも分からない。または、消したテーブルを `UNDROP` で戻す。作るテーブルを挙げる
-* テーブルの行の期限を決める（`expiresAt?`）。または、`made` のテーブルのあるデータセットに、期限の既定の値を決めるか、そのデータセットを `UNDROP` で戻す（`schemaAt?`） -/
+* 閉包のテーブルを読む者の得るものを変える（`readerSettings`。期限、絞り込みの要求、古い行、権限による隠し方）。または、`made` のテーブルのあるデータセットに、期限の既定の値を決めるか、そのデータセットを `UNDROP` で戻す（`schemaAt?`） -/
 def Writer.keysUnread (names made : List String) (w : Writer) (procs : List (String × Bool) := []) : List UnreadStatement :=
   let ss := w.statements
   let k := keyNames names ss
@@ -456,7 +483,7 @@ def Writer.keysUnread (names made : List String) (w : Writer) (procs : List (Str
         let from? := k.tables x.2
         let seen := k.isTemp x.2 && !(ss.any fun s => s.2.any fun ws => (copiesIn true ws).any fun c => (Word.name c.1).parts.getLast? == (Word.name x.2).parts.getLast?)
         if seen || (!from?.isEmpty && from?.all made.contains && !(k.tables x.1).isEmpty) then none else named .taken x.1) ++
-      (s.2.flatMap suffixes).flatMap fun ws => ((undroppedAt? ws).bind (named .taken)).toList ++ ((expiresAt? ws).bind (named .expiry)).toList ++
+      (s.2.flatMap suffixes).flatMap fun ws => ((undroppedAt? ws).bind (named .taken)).toList ++ (readerSettings ws).filterMap (fun x => named x.2 x.1) ++
         ((schemaAt? ws).toList.filterMap fun d => match made.filter fun t => namesAlike d (".".intercalate ((t.splitOn ".").dropLast)) with | [] => none | ts => some (.text, ts))).eraseDups.map fun x => { entry x.1 with statement := shownStatement s.1, tables := x.2 }
 
 /-- A statement in the body can belong to an entry of the closure, which the premises do not name. So a call of such a procedure is named itself.
@@ -485,6 +512,13 @@ def knownProcedures (names made : List String) (writers : List Writer) : List (S
       (knownProcedures ["p.m.t"] ["p.m.t"] (["CREATE OR REPLACE PROCEDURE `p.m.f`(a INT64) BEGIN SELECT 1; END; CREATE PROCEDURE p.m.g() LANGUAGE PYTHON AS 'x'; CREATE PROCEDURE h() BEGIN SELECT 1; END",
         "CREATE PROCEDURE p.m.k(v STRING) BEGIN EXECUTE IMMEDIATE v; END"].map fun s => { name := "y", texts := [s] }))).map fun x => (x.kind, x.tables)) =
   [[], [(.text, [])], [], [(.text, [])], [(.text, [])], [(.text, [])], [(.text, ["p.m.t"])], [], [], [(.text, ["p.m.t"])], []]
+
+#guard ["ALTER TABLE p.m.t SET OPTIONS (require_partition_filter = TRUE)", "ALTER TABLE m.t SET OPTIONS (description = 'x', `require_partition_filter` = true, partition_expiration_days = 3)", "ALTER TABLE p.m.t SET OPTIONS (require_partition_filter = FALSE)",
+    "CREATE TABLE IF NOT EXISTS p.m.t (a INT64 OPTIONS (description = 'x'), d DATE) PARTITION BY d OPTIONS (require_partition_filter = TRUE)", "ALTER VIEW p.m.t SET OPTIONS (expiration_timestamp = TIMESTAMP '2030-01-01 00:00:00+00')",
+    "ALTER MATERIALIZED VIEW IF EXISTS p.m.t SET OPTIONS (max_staleness = INTERVAL 4 HOUR)", "CREATE OR REPLACE ROW ACCESS POLICY r ON p.m.t GRANT TO ('user:x@example.com') FILTER USING (a = 1)", "ALTER TABLE p.m.t ALTER COLUMN a SET OPTIONS (data_policies += ['x'])",
+    "ALTER TABLE p.m.t SET OPTIONS (max_staleness = NULL, enable_change_history = TRUE)", "CREATE TEMP TABLE t (d DATE) OPTIONS (require_partition_filter = TRUE)", "CREATE TABLE p.m.t AS SELECT 1 AS require_partition_filter"].map
+      (fun t => ({ name := "x", texts := [t] : Writer }.keysUnread ["p.m.t"] ["p.m.t"]).map fun x => (x.kind, x.tables)) =
+  [[(.filter, ["p.m.t"])], [(.expiry, ["p.m.t"]), (.filter, ["p.m.t"])], [], [(.filter, ["p.m.t"])], [(.expiry, ["p.m.t"])], [(.stale, ["p.m.t"])], [(.withheld, ["p.m.t"])], [(.withheld, ["p.m.t"])], [], [], []]
 
 /-- 意味: `keys`（要素、テーブル、キーの組）に、`copies`（要素、作るテーブル、元のテーブルの組）が引き継ぐキーを加えたもの。`n` 回まで続けてたどる。 -/
 def handedOn (copies : List (String × String × String)) : (n : Nat) → List (String × String × GoogleSql.TableKey) → List (String × String × GoogleSql.TableKey)
