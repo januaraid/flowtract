@@ -28,7 +28,8 @@ says what a run does is exactly the contract and the texts `externalTexts`, all 
 A node without declared dependencies has an empty input table.
 
 That the resolved statement really hands over these rows is checked by the conversion (`handsOver`, HandedOver.lean) and proved of every delivered translation
-(`step_hands`, ProgramTables.lean). An input column whose type is not the type of its column in the dependency is refused (3): its values would be converted on the way.
+(`step_hands`, ProgramTables.lean). Where the type of the contract is not that of the column, the analyzer decides: it
+converts implicitly where BigQuery does (INT64 to FLOAT64, DATE to DATETIME), the conversion is part of the statement, and `takenFrom` states it; otherwise it rejects the statement (4).
 
 ## What is refused
 

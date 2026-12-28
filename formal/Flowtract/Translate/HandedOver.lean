@@ -3,7 +3,7 @@ import Flowtract.GoogleSql.Tree.Handed
 import Flowtract.GoogleSql.Tree.Mean
 
 /-!
-# Flowtract.Translate.HandedOver — the rows of the dependencies reach the contract unchanged
+# Flowtract.Translate.HandedOver — the rows of the dependencies reach the contract
 
 `standIn` writes the query that stands for a table a program makes. Whether the resolved statement of that query says what was meant is not left to the analyzer and to
 the way the text was written: `handsOver` reads it from the statement, and `queryStep` goes on only if it does. `handedOver` says what that establishes.
@@ -21,9 +21,18 @@ def columnPlace (t : Schema.Table) (c : String) : Option Nat :=
   | [(_, i)] => some i
   | _ => none
 
+/-- **The value of an input column.** BigQuery converts implicitly where the type of the contract is wider than that of the column (INT64 to FLOAT64, for example); then the program gets the
+converted value, and the model says so.
+
+意味: 契約の入力の列 `c` が、宣言された依存先 `t` の列から受け取る値の出どころ。2 つの型が同じなら、列の値そのもの。違えば、列の型から契約の型に変換した値。 -/
+def takenFrom (t : Schema.Table) (c : InputColumn) : Option Fed :=
+  (columnPlace t c.column).map fun i => match (t.columns[i]?).bind columnType? with
+    | some a => if a = c.type then .at i else .cast (GoogleSql.Tree.plainTy a) (GoogleSql.Tree.plainTy c.type) (.at i)
+    | none => .at i
+
 /-- 意味: 契約の入力の列 `cols` の、依存先 `t` の行についての値の出どころ。初めの列は、依存先の名前。その依存先の列でないものは NULL。 -/
 def fedOf (cols : List InputColumn) (t : Schema.Table) : Option (List Fed) :=
-  (cols.mapM fun c => if c.table = t.table then (columnPlace t c.column).map .at else some (.val none)).map (.val (some (.str t.table)) :: ·)
+  (cols.mapM fun c => if c.table = t.table then takenFrom t c else some (.val none)).map (.val (some (.str t.table)) :: ·)
 
 /-- 意味: プログラムが作るテーブルの契約 `c` に渡すべき行。宣言された依存先 `deps` のそれぞれの、すべての行を、契約の入力の列にそろえたもの。`name` は、依存先の今の内容の名前。 -/
 def handedParts (name : String → String) (c : ContractDecl) (deps : List String) (tables : List Schema.Table) : Option (List (String × List Fed)) :=
@@ -83,8 +92,9 @@ theorem handsOver_ok {cs : List ContractDecl} {n : RawNode} {tables : List Schem
     rw [hf, Bool.false_or] at h4
     exact hands_ok h4
 
-/-- 題名: 契約から書いた問い合わせの、許されるどの結果も、依存先のすべての行を変えずに同じ数だけ渡されたプログラムの契約の、答えの行そのものである
+/-- 題名: 契約から書いた問い合わせの、許されるどの結果も、依存先のすべての行を、契約の述べる入力の列にそろえて同じ数だけ渡されたプログラムの契約の、答えの行そのものである
 
+渡る値は、依存先の列の値である。契約の型が列の型と違うときは、それを CAST の意味で変換した値である（`takenFrom`）。
 渡る行の順序は決まらない。
 
 変数:
@@ -99,7 +109,7 @@ theorem handsOver_ok {cs : List ContractDecl} {n : RawNode} {tables : List Schem
 * `t` — 問い合わせの結果の行 -/
 theorem handedOver {cs : List ContractDecl} {n : String} {ps : List (String × List Fed)} {s : Stmt} (h : HandsTo cs n ps s) {D : GoogleSql.Tree.Decls} (hD : D.externs = externs cs)
     {E : RunWorld} {node : String} {T : Tables} {t : List (List Value)} (ht : GoogleSql.Tree.Stmt.Ev (GoogleSql.Tree.meaning D (E.at node) node) T s (.ok t)) :
-    ∃ rows given site u, HandedRows T ps rows ∧ given.Perm rows ∧ E.ext site (nodeCallee n) ⟨[], given⟩ = .ok u ∧ t.Perm u := by
+    ∃ rows given site u, HandedRows (GoogleSql.Tree.meaning D (E.at node) node) T ps rows ∧ given.Perm rows ∧ E.ext site (nodeCallee n) ⟨[], given⟩ = .ok u ∧ t.Perm u := by
   obtain ⟨y, c, h1, rfl, h2, h3, i, o, h4⟩ := h
   obtain ⟨rows, rows₀, u, h5, h6, h7, h8⟩ := GoogleSql.Tree.handed_rows h1 ht
   obtain ⟨site, c', consts, tables, rows', -, h9, h10, ⟨united, h11, h12⟩, h13⟩ := h7

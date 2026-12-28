@@ -888,8 +888,14 @@ theorem refuses_spanned {done : List Done} {m : M Delivered} (h : Refuses k m) :
     · exact refuses_failed _
   · exact h
 
+theorem refuses_noticed {ages : List Schema.Table} {done : List Done} {m : M Delivered} (h : Refuses k m) : Refuses k (noticed ages done m) := by
+  unfold noticed
+  split
+  · exact refuses_ok _
+  · exact h
+
 theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : Refuses i.responses.length (finished sha i f p) := by
-  unfold finished; dsimp only; refuses; exact refuses_besided (refuses_spanned (refuses_separated _ _)); refuses
+  unfold finished; dsimp only; refuses; exact refuses_noticed (refuses_besided (refuses_spanned (refuses_separated _ _))); refuses
 
 end
 

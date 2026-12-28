@@ -1192,6 +1192,33 @@ theorem spanned_ok {done : List Done} {m : M Delivered} {d : Delivered} (h : spa
     · cases h
   · cases h
 
+/-- The last step adds warnings and nothing else. -/
+theorem noticed_ok {ages : List Schema.Table} {done : List Done} {m : M Delivered} {d : Delivered} (h : noticed ages done m = .ok d) :
+    ∃ d', m = .ok d' ∧ d = { d' with warnings := d'.warnings ++ d'.notices ages done } := by
+  unfold noticed at h
+  split at h
+  · cases h; exact ⟨_, rfl, rfl⟩
+  · cases h
+
+theorem goal_told (d : Delivered) (ws : List Adapter.Warning) : ({ d with warnings := ws } : Delivered).goal = { d.goal with warnings := ws } := by
+  cases d
+  simp only [Delivered.goal]
+  split <;> rfl
+
+theorem besideNames_told (d : Delivered) (ws : List Adapter.Warning) (w : String) : ({ d with warnings := ws } : Delivered).besideNames w = d.besideNames w := by
+  unfold Delivered.besideNames; rw [goal_told]
+
+theorem keepsBeside_told (d : Delivered) (ws : List Adapter.Warning) (b : List (String × List String)) : ({ d with warnings := ws } : Delivered).keepsBeside b = d.keepsBeside b := by
+  unfold Delivered.keepsBeside; simp only [besideNames_told, goal_told]; rfl
+
+theorem Delivered.Fit.told {d : Delivered} (h : d.Fit) (ws : List Adapter.Warning) : ({ d with warnings := ws } : Delivered).Fit := by
+  cases h; constructor <;> assumption
+
+theorem Delivered.Separate.told {d : Delivered} {cs : List ContractDecl} (h : d.Separate cs) (ws : List Adapter.Warning) : ({ d with warnings := ws } : Delivered).Separate cs := by
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
+  refine ⟨h1, h2, h3.imp (fun ⟨a, b⟩ => ⟨a, by rw [goal_told, b]⟩) (fun ⟨a, b, c, e, g⟩ => by rw [goal_told]; exact ⟨a, b, c, e.told ws, g⟩), ?_, h5, h6⟩
+  unfold Delivered.named; rw [goal_told]; exact h4
+
 /-- What `separated` adds to a checked translation. -/
 theorem separated_facts {cs : List ContractDecl} {d d' : Delivered} (h : separated cs d = .ok d') :
     ∃ ns ap, d' = { d with readings := ns, apart := ap } ∧ ((d.apart = none) → d'.Separate cs) := by
@@ -1268,7 +1295,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
         (e.tables.any (·.expires.loses) = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
         (∀ w ∈ e.raw.beside, w ∉ d.trees.names ∧ (relies n.name n.source w = true → w ∉ e.raw.shared) ∧ w ∉ e.raw.unlike ∧ ∀ m ∈ d.nodes, m.name ≠ n.name →
           ((∃ y ∈ mentioned, y.node.name = m.name ∧ w ∈ y.node.beside) ∧ ((versionsLeft n.name n.source w = [] ∧ versionsLeft m.name m.source w = []) ∨ n.leavesAlone w = true ∨ m.leavesAlone w = true)) ∨ m.uses w = false) ∧
-        e.raw.spansIn (d.goal.nodes.map fun n => (n.name, n.stage)) = true := by
+        e.raw.spansIn (d.goal.nodes.map fun n => (n.name, n.stage)) = true ∧ (mayAdd f.ages e.raw e.tables e.fading = true → addedWarning e.raw.name ∈ d.warnings) := by
   unfold run at h
   split at h
   · cases h
@@ -1308,8 +1335,9 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                   dsimp only at hfin
                   split at hfin
                   · rename_i hck
-                    have spans := (spanned_ok (besided_ok hfin).1).2
-                    obtain ⟨ns, ap, rfl, -⟩ := separated_facts (spanned_ok (besided_ok hfin).1).1
+                    obtain ⟨d0, hb, rfl⟩ := noticed_ok hfin
+                    have spans := (spanned_ok (besided_ok hb).1).2
+                    obtain ⟨ns, ap, rfl, -⟩ := separated_facts (spanned_ok (besided_ok hb).1).1
                     obtain ⟨hm, hg, hc⟩ := prepared_ok hprep
                     have hs := fixed_facts hf
                     rw [hg] at hc hfold
@@ -1337,7 +1365,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                     · rw [← hsame]
                       have := congrArg (List.map (·.1)) h2
                       simpa [Delivered.trees, treesOf, Function.comp_def] using this
-                    · rw [h2]; exact hconv
+                    · exact (congrArg (fun t => GoogleSql.Tree.Stages.conv _ t _) h2).trans hconv
                     · intro n hn
                       simp only [assembled] at hn
                       obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
@@ -1372,8 +1400,9 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         fun h1 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1]⟩))),
                         fun h1 h2 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1, h2]⟩))),
                         fun h1 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp only [h1, Bool.or_true, Bool.true_or]⟩))),
-                        fun w hw => ⟨by rw [h2]; exact (besideFault_none hbeside (List.getElem_mem hk) hw).1,
-                          (besideFault_alone hbeside (List.getElem_mem hk) hw).1, (besideFault_alone hbeside (List.getElem_mem hk) hw).2, fun m hm' hne => ?_⟩, spans _ (List.getElem_mem hk)⟩
+                        fun w hw => ⟨(congrArg (fun t : GoogleSql.Tree.Stages => w ∉ t.names) h2).mpr (besideFault_none hbeside (List.getElem_mem hk) hw).1,
+                          (besideFault_alone hbeside (List.getElem_mem hk) hw).1, (besideFault_alone hbeside (List.getElem_mem hk) hw).2, fun m hm' hne => ?_⟩, by rw [goal_told]; exact spans _ (List.getElem_mem hk),
+                        fun ha => List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨_, List.mem_filter.2 ⟨List.getElem_mem hk, ha⟩, rfl⟩))⟩
                       rotate_left
                       · simp only [assembled] at hm'
                         obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.1 hm'
@@ -1396,7 +1425,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
 
 /-- What a run delivers is put together from its phases. -/
 theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
-    ∃ f p cs, fixed sha i = .ok f ∧ (∃ ns ap, d = { assembled sha i f p cs with readings := ns, apart := ap }) ∧ cs.length = p.done.length ∧
+    ∃ f p cs, fixed sha i = .ok f ∧ (∃ ns ap ws, d = { assembled sha i f p cs with readings := ns, apart := ap, warnings := (assembled sha i f p cs).warnings ++ ws }) ∧ cs.length = p.done.length ∧
       cs.map (·.name) = p.done.map (·.raw.name) ∧ (∀ x ∈ cs, outputFault? f x = none) ∧
       (cachedFault? (f.static.sources.map (·.table)) p.done cs = none ∧ declaredFault? f p.done = none) ∧
       pastFault? (d.inputs ++ p.done.flatMap fun e => leftTables e.raw.name e.source) (d.nodes.map fun n => (n.name, n.columns, n.stage)) = none := by
@@ -1435,11 +1464,12 @@ theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
                   dsimp only at hfin
                   split at hfin
                   case isFalse => cases hfin
-                  obtain ⟨ns, ap, rfl, -⟩ := separated_facts (spanned_ok (besided_ok hfin).1).1
+                  obtain ⟨d0, hb, rfl⟩ := noticed_ok hfin
+                  obtain ⟨ns, ap, rfl, -⟩ := separated_facts (spanned_ok (besided_ok hb).1).1
                   have hshape := GoogleSql.Tree.stagesConv_shape (GoogleSql.Tree.Stages.conv_ok hconv).2.2.2
                   have hnames : cs.map (·.name) = (p.settled f.static.tr.name).done.map (·.raw.name) := by
                     simpa [treesOf, Function.comp_def] using congrArg (List.map (·.1)) hshape
-                  refine ⟨f, p.settled f.static.tr.name, cs, hf, ⟨ns, ap, rfl⟩, by simpa [treesOf] using congrArg List.length hshape, hnames,
+                  refine ⟨f, p.settled f.static.tr.name, cs, hf, ⟨ns, ap, _, rfl⟩, by simpa [treesOf] using congrArg List.length hshape, hnames,
                     fun x hx => by simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 x hx, ⟨(Option.or_eq_none_iff.1 hcached).1, hdecl⟩, ?_⟩
                   rw [(assembled_nodes (sha := sha) (i := i) hnames).1]
                   exact (Option.or_eq_none_iff.1 hfault).2
@@ -1477,18 +1507,19 @@ theorem run_separate {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
                   dsimp only at hfin
                   split at hfin
                   case isFalse => cases hfin
-                  obtain ⟨ns, ap, -, hs⟩ := separated_facts (spanned_ok (besided_ok hfin).1).1
-                  exact ⟨f, hf, hs rfl⟩
+                  obtain ⟨d0, hb, rfl⟩ := noticed_ok hfin
+                  obtain ⟨ns, ap, -, hs⟩ := separated_facts (spanned_ok (besided_ok hb).1).1
+                  exact ⟨f, hf, (hs rfl).told _⟩
 
 theorem run_premises {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ r nodes declared, ∀ p ∈ Adapter.closurePremises r nodes declared, p ∈ d.readingPremises := by
-  obtain ⟨f, p, cl, -, ⟨_, _, rfl⟩, -⟩ := run_assembled h
+  obtain ⟨f, p, cl, -, ⟨_, _, _, rfl⟩, -⟩ := run_assembled h
   exact ⟨_, _, _, fun _ hp => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ hp))⟩
 
 theorem run_contracts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ cs, contractsOf sha i = .ok cs ∧ (∀ c, c ∈ cs ↔ c ∈ d.contracts ∨ c ∈ d.unusedContracts) ∧
       (∀ c ∈ d.contracts, ∃ n ∈ d.nodes, c.callee ∈ n.calls) ∧ ∀ c ∈ d.unusedContracts, ∀ n ∈ d.nodes, c.callee ∉ n.calls := by
-  obtain ⟨f, p, cl, hf, ⟨_, _, rfl⟩, hlen, -⟩ := run_assembled h
+  obtain ⟨f, p, cl, hf, ⟨_, _, _, rfl⟩, hlen, -⟩ := run_assembled h
   refine ⟨_, (fixed_facts hf).contracts, fun c => ?_, fun c hc => ?_, fun c hc n hn hx => ?_⟩
   · simp only [assembled, usedContracts, List.mem_filter]
     cases p.done.any (·.calls.contains c.callee) <;> simp
@@ -1807,7 +1838,7 @@ theorem filter_once {α β : Type} [DecidableEq β] {f : α → β} : ∀ {l : L
 * `t` — 入力テーブル。例: `p.raw.log_1` が期限つきで宣言されているときの `p.raw.log_*` -/
 theorem step_inputs_declared : ∃ declared, Schema.ofJson i.schemas = .ok declared ∧
     ∀ t ∈ d.inputs, (declared.filter (·.table = t.table)).map (aged (agesOf declared)) = [t] := by
-  obtain ⟨f, p, cs, hok, ⟨_, _, rfl⟩, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cs, hok, ⟨_, _, _, rfl⟩, -⟩ := run_assembled (step_done h)
   obtain ⟨declared, digest, h1, -, h2⟩ := (fixed_facts hok).declared
   obtain ⟨h3, h4⟩ := declaredSchemas_once h1
   refine ⟨declared, h3, fun t ht => ?_⟩
@@ -1884,7 +1915,7 @@ theorem step_made_declared : ∃ rep tr declared digest, i.reading.report = some
     declaredSchemas sha i rep.reading.extraction.content = .ok (declared, digest) ∧
     ∀ n ∈ d.nodes, ∀ o ∈ n.source.others n.name, o.1 ∈ tr.sources → ∀ t, declared.find? (·.table == o.1) = some t →
       declaredAs t (n.source.columnsOf o.2) = true := by
-  obtain ⟨f, p, cs, hok, ⟨_, _, rfl⟩, -, hnames, -, hfault⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cs, hok, ⟨_, _, _, rfl⟩, -, hnames, -, hfault⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   obtain ⟨declared, digest, h1, h2⟩ := hf.declared
   refine ⟨_, _, declared, digest, hf.report, hf.target, h1, fun n hn o ho hs t ht => ?_⟩
@@ -2027,7 +2058,7 @@ theorem step_functions : ∃ rep tr, i.reading.report = some rep ∧ rep.target 
 * `x` — ノードの出力の列の、名前と型 -/
 theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∀ raw ∈ rep.reading.extraction.content.nodes,
     raw.name = n.name → ∀ c ∈ raw.layout, ∃ x ∈ n.columns, carries c x = true := by
-  obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, -, hnames, hfault, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, _, rfl⟩, -, hnames, hfault, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   obtain ⟨-, -, -, -, -, -, -, -, hcons, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
   refine ⟨_, hf.report, fun n hn raw hr hname c hc => ?_⟩
@@ -2063,7 +2094,7 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
       Adapter.filterReader a t ∈ d.warnings ∨ (∃ c, { Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" } ∈ d.warnings) ∨
         ∃ n ∈ d.nodes, n.name = a ∧ ((∃ c, n.source.pruned t (some c) = true) ∨ n.source.onlyCopies t = true) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
-  obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, hlen, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, _, rfl⟩, hlen, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   have er := Option.some.inj (hf'.report.symm.trans hf.report)
   have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
@@ -2073,7 +2104,7 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
       (w.node.isEmpty && !(Adapter.flagCodes.contains w.code && !f.static.tr.closure.contains w.subject) || f.static.tr.closure.contains w.node || (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node) &&
         !(w.code == "disabled_table_is_input" && (treesOf p.done).leaves.contains w.node) := List.mem_filter.2 ⟨hw, by simp [Adapter.filterReader, List.contains_iff_mem.1 hc]⟩
   by_cases hin : (usedInputs f p.done).any (·.table == a) = true
-  · exact .inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by simp only [Adapter.filterReader, hin, ite_true]⟩)))
+  · exact .inl (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by simp only [Adapter.filterReader, hin, ite_true]⟩))))
   · cases hs : filterSettled p.done (Adapter.filterReader a t) with
     | some w =>
       have placed : ∀ x, ({ Adapter.filterReader a t with subject := x } : Adapter.Warning).placed f.static.tr.closure = { Adapter.filterReader a t with subject := x } := fun x => by
@@ -2097,8 +2128,8 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
             refine .inr ⟨c, (Option.some.inj hs).symm.trans ?_⟩
             simp only [columnText, hc, String.append_assoc]
       rcases e with e | ⟨c, e⟩
-      · exact .inl (mem _ e)
-      · exact .inr (.inl ⟨c, mem _ e⟩)
+      · exact .inl (List.mem_append_left _ (mem _ e))
+      · exact .inr (.inl ⟨c, List.mem_append_left _ (mem _ e)⟩)
     | none =>
       obtain ⟨y, -, hy, ew, x, hx, hxa, hxn⟩ := filterSettled_none hs
       have eq : t = y.raw.name := by
@@ -2129,7 +2160,7 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
 * `t` — その型。例: STRING -/
 theorem step_collation : ∀ n ∈ d.nodes, n.kind ≠ Adapter.kindName .view → ∀ b, ∀ x ∈ n.source.nodes n.name b, ∀ c ∈ x.stmt.output,
     ∀ t, c.2.type.sql? = some t → t.hasText = true → defaultCollationPremise ∈ d.readingPremises := by
-  obtain ⟨f, p, cl, -, ⟨_, _, rfl⟩, -, -, -, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, -, ⟨_, _, _, rfl⟩, -, -, -, -⟩ := run_assembled (step_done h)
   intro n hn hk b x hx c hc t ht hs
   simp only [assembled] at hn
   obtain ⟨k, hl, rfl⟩ := List.mem_iff_getElem.1 hn
@@ -2482,7 +2513,7 @@ STRUCT や配列の中に配列か FLOAT64 の値がある列を持つマテリ�
 * `n` — 変換したノード
 * `q`、`cols` — マテリアライズドビューの問い合わせの計画と、列の型 -/
 theorem step_cached : ∀ n ∈ d.nodes, ∀ q cols, n.stage = .cached q cols → cols.all GoogleSql.Tree.answerable = true := by
-  obtain ⟨f, p, cs, -, ⟨_, _, rfl⟩, hlen, -, -, hc⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cs, -, ⟨_, _, _, rfl⟩, hlen, -, -, hc⟩ := run_assembled (step_done h)
   intro n hn q cols hs
   obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
   have hk' : k < p.done.length := by simp only [assembled, List.length_zipWith] at hk; omega
@@ -2667,7 +2698,7 @@ theorem step_columns_read : ∃ rep ds cs, i.reading.report = some rep ∧
 theorem step_versions : ∀ n ∈ d.nodes, ∀ v ∈ pastReads n.stage,
     versionColumns (d.inputs ++ (d.nodes.flatMap fun m => leftTables m.name m.source) ++ d.nodes.map fun m => outputTable m.name m.columns) v = true ∧ oneMoment d.stages v = true ∧
       versionOfView d.stages v = false := by
-  obtain ⟨f, p, cs, -, ⟨_, _, rfl⟩, -, hnames, -, -, hp⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cs, -, ⟨_, _, _, rfl⟩, -, hnames, -, -, hp⟩ := run_assembled (step_done h)
   intro n hn v hv
   have e : (p.done.flatMap fun e => leftTables e.raw.name e.source) = (assembled sha i f p cs).nodes.flatMap fun m => leftTables m.name m.source := by
     have := congrArg (List.flatMap fun x : String × GoogleSql.Tree.Stage => leftTables x.1 x.2) (assembled_nodes (sha := sha) (i := i) (f := f) hnames).2
@@ -2694,7 +2725,7 @@ theorem step_moments : ∀ pre n x post, d.stages = pre ++ (n, x) :: post → �
     ∀ a ∈ ((viewsAfter [] pre).plan q).tables, ∀ b ∈ ((viewsAfter [] pre).plan q).tables, GoogleSql.Tree.current a ≠ a →
       heldBy (d.inputs.map (·.table) ++ (d.nodes.flatMap fun m => (m.source.others m.name).map (·.1)) ++ d.nodes.map (·.name)) b = GoogleSql.Tree.current a →
         b = a ∨ b ∈ q.tables ∧ a ∈ q.tables := by
-  obtain ⟨f, p, cs, -, ⟨_, _, rfl⟩, -, hnames, -, -, hp⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cs, -, ⟨_, _, _, rfl⟩, -, hnames, -, -, hp⟩ := run_assembled (step_done h)
   intro pre n x post he q hq a ha b hb hv hh
   have e : (p.done.flatMap fun e => leftTables e.raw.name e.source) = (assembled sha i f p cs).nodes.flatMap fun m => leftTables m.name m.source := by
     have := congrArg (List.flatMap fun x : String × GoogleSql.Tree.Stage => leftTables x.1 x.2) (assembled_nodes (sha := sha) (i := i) (f := f) hnames).2
@@ -2945,7 +2976,7 @@ theorem step_flag_warned : ∃ rep, i.reading.report = some rep ∧
     ∀ w ∈ rep.reading.warnings, w.node = "" → w.code ∈ Adapter.flagCodes → w.subject ∈ d.nodes.map (·.name) →
       ∃ x ∈ d.warnings, x.code = w.code ∧ x.subject = w.subject ∧ (x.confirm = w.confirm ∨ w.confirm = Adapter.filterPremise) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
-  obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, hlen, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, _, rfl⟩, hlen, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   have er := Option.some.inj (hf'.report.symm.trans hf.report)
   have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
@@ -2958,7 +2989,7 @@ theorem step_flag_warned : ∃ rep, i.reading.report = some rep ∧
       x ∈ (assembled sha i f p cl).warnings := fun hx => List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨w, List.mem_filter.2 ⟨hw, by
         rw [hs', hd, hn]; simp⟩, hx⟩))
   by_cases hin : (usedInputs f p.done).any (·.table == w.node) = true
-  · exact ⟨w, mem (by rw [hin]; rfl), rfl, rfl, .inl rfl⟩
+  · exact ⟨w, List.mem_append_left _ (mem (by rw [hin]; rfl)), rfl, rfl, .inl rfl⟩
   · have placed : ∀ v : Adapter.Warning, (v.placed f.static.tr.closure).code = v.code ∧ (v.placed f.static.tr.closure).subject = v.subject ∧
         (v.placed f.static.tr.closure).confirm = v.confirm := fun v => by unfold Adapter.Warning.placed; split <;> exact ⟨rfl, rfl, rfl⟩
     cases hv : filterSettled p.done w with
@@ -2979,7 +3010,7 @@ theorem step_flag_warned : ∃ rep, i.reading.report = some rep ∧
           rw [this] at hc
           simp [Adapter.flagCodes] at hc
       obtain ⟨p1, p2, p3⟩ := placed v
-      exact ⟨_, mem (by rw [ite_eq_right hin, hv]; rfl), p1.trans e.1, p2.trans e.2.1, by rw [p3]; exact e.2.2⟩
+      exact ⟨_, List.mem_append_left _ (mem (by rw [ite_eq_right hin, hv]; rfl)), p1.trans e.1, p2.trans e.2.1, by rw [p3]; exact e.2.2⟩
 
 /-- 題名: 読み取りの警告のうち、渡された変換の入力テーブルについてのものは、すべて変換に載る
 
@@ -2994,7 +3025,7 @@ theorem step_flag_warned : ∃ rep, i.reading.report = some rep ∧
 * `w` — 読み取りの警告。例: シード `raw.country_names` の読み込みについてのもの -/
 theorem step_input_warned : ∃ rep, i.reading.report = some rep ∧
     ∀ w ∈ rep.reading.warnings, w.node ∈ d.inputs.map (·.table) → w ∈ d.warnings := by
-  obtain ⟨f, p, cl, hfix, ⟨_, _, rfl⟩, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hfix, ⟨_, _, _, rfl⟩, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hfix
   refine ⟨_, hf.report, fun w hw hn => ?_⟩
   have hn' : w.node ∈ f.static.sources.map (·.table) := (List.filter_sublist.map _).subset hn
@@ -3003,7 +3034,7 @@ theorem step_input_warned : ∃ rep, i.reading.report = some rep ∧
     have := (List.mem_filter.1 ht).2
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at this
     exact e ▸ this.2
-  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨w, List.mem_filter.2 ⟨hw, ?_⟩, ?_⟩))
+  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨w, List.mem_filter.2 ⟨hw, ?_⟩, ?_⟩)))
   · have e : (f.static.tr.sources ++ f.static.sources.map (·.table)).contains w.node = true := List.contains_iff_mem.2 (List.mem_append_right _ hn')
     rw [e]
     simp [hl]
@@ -3027,7 +3058,7 @@ theorem step_input_warned : ∃ rep, i.reading.report = some rep ∧
 theorem step_covered_input_warned : ∃ rep, i.reading.report = some rep ∧
     ∀ x ∈ rep.reading.projectInputs, x ∉ d.inputs.map (·.table) → ∀ t ∈ d.inputs, t.covers x = true →
       ∃ w ∈ d.warnings, w.code = "wildcard_covers_input" ∧ w.node = x := by
-  obtain ⟨f, p, cl, hfix, ⟨_, _, rfl⟩, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hfix, ⟨_, _, _, rfl⟩, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hfix
   refine ⟨_, hf.report, fun x hx hn t ht hc => ?_⟩
   have hn' : x ∉ (usedInputs f p.done).map (·.table) := hn
@@ -3039,8 +3070,8 @@ theorem step_covered_input_warned : ∃ rep, i.reading.report = some rep ∧
       obtain ⟨s, hs, e⟩ := List.any_eq_true.1 hb
       exact absurd (List.mem_map.2 ⟨s, hs, eq_of_beq e⟩) hn'
   have h2 : (usedInputs f p.done).any (fun s => s.covers x) = true := List.any_eq_true.2 ⟨t, ht', hc⟩
-  refine ⟨_, List.mem_append_left _ (List.mem_append_right _
-    (List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, ?_⟩, rfl⟩)), rfl, rfl⟩
+  refine ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+    (List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, ?_⟩, rfl⟩))), rfl, rfl⟩
   simp [h1, h2]
 
 /-- 題名: 渡された変換の対象とノードは、成果物の読み取りが決めた対象とその依存閉包で、依存先が先に並び、どれも対応範囲の中にある
@@ -3173,7 +3204,7 @@ theorem step_premises_kept : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
     (∀ t ∈ d.inputs, t.expires.loses = true → Adapter.expirationPremise ∈ d.readingPremises) ∧
     (d.fading ≠ [] → Adapter.expirationPremise ∈ d.readingPremises) := by
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
-  obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, _, rfl⟩, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   have er := Option.some.inj (h2.symm.trans hf.report)
   refine ⟨rep, ds, cs, h2, h3, h4, fun q hq => ?_, fun n hn' => ?_,

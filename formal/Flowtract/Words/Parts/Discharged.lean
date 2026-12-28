@@ -24,8 +24,8 @@ reading_phrase diIsStart (p : TimePart) (t : Int) : "{t}は、UTC での{p}の�
 reading_noun diSwapping : "分割の置き換えに使うもの" note "対象、新しい行のテーブル、分割の配列の変数、分割の列の位置と分け方。" := Tree.Swapping
 reading_phrase diReplaces (s : Tree.Swapping) (X : Env) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (cs : List (Tree.Meaning × Tree.Command)) (fin : Tree.State) :
     "状態{st}から{cs}を実行した後の{fin}では、{s}の対象の行のうち、新しい行のどれとも分割の違う行だけが残り、新しい行がすべて入っている（環境：{X}、前からあるか：{E}、前の内容：{S}）" := s.Replaces X E S st cs fin
-reading_phrase diHanded (T : Tree.Tables) (ps : List (String × List Tree.Fed)) (rows : List (List Value)) :
-    "{rows}は、{ps}の挙げるテーブルごとに、{T}でのそのすべての行から 1 行ずつ作ったものを、つなげたものである" := Tree.HandedRows T ps rows
+reading_phrase diHanded (M : Tree.Meaning) (T : Tree.Tables) (ps : List (String × List Tree.Fed)) (rows : List (List Value)) :
+    "{rows}は、{ps}の挙げるテーブルごとに、{T}でのそのすべての行から 1 行ずつ作ったものを、つなげたものである（型の変換：{M}）" := Tree.HandedRows M T ps rows
 reading_phrase diAlong (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (rs : List (Tree.Control.Flow (Tree.Reading Tree.Part))) (o : Tree.Control.Out Tree.State) :
     "スクリプトの並び{rs}を分岐に沿って、読んだとおりに実行した結果は、{o}でありうる（前からあるか：{E}、前の内容：{S}）" := Translate.AlongBranches E S rs o
 reading_phrase diScriptVar (n : String) : "{n}がスクリプトの変数を指す名前かどうか" := Translate.isScriptVar n
