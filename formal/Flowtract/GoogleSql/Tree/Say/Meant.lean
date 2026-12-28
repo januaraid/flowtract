@@ -176,7 +176,7 @@ GROUP BY と DISTINCT と集合演算の値の等しさによるまとめ、PIVO
 述べていないこと:
 * 逆の向き。書き直した本体は、ここに述べた意味より多くの結果を許しうる（許される結果が広い分には、検証の成立は正しい）
 * テーブルの過去の版の意味。本体の結果をそのまま使う
-* 計算し直しうる項目のある結合を書き直した文（前提 `hn`）。その書き直し 1 つについては `againJoin_all` が述べる
+* 計算し直しうる項目のある結合を書き直した文（前提 `hn`。そのような項目を読まない文では、`vol` が無い）。その書き直し 1 つについては `againJoin_all` が述べる
 * WITH 式の中の副問い合わせが、WITH 式を囲む `IF` などが必要としない行で失敗しうること。本体はそれを許す
 
 変数:
@@ -187,13 +187,13 @@ GROUP BY と DISTINCT と集合演算の値の等しさによるまとめ、PIVO
 * `tables` — テーブルの内容
 * `s` — 読んだ問い合わせ
 * `res` — 結果 -/
-theorem Stmt.Ev.of_meant {D : Decls} {w : Core.World} {node : String} (hB : D.Bodies) {vol : Option (Fn → Bool)} {tables : Tables} {s : Stmt} (hs : s.Written vol) (hn : s.scan.original = s.scan)
+theorem Stmt.Ev.of_meant {D : Decls} {w : Core.World} {node : String} (hB : D.Bodies) {vol : Option (Fn → Bool)} {tables : Tables} {s : Stmt} (hs : s.Written vol) (hn : ∀ v, vol = some v → s.scan.original = s.scan)
     {res : Except Err (List (List Value))} (h : Meant.Stmt.Ev (meaning D w node) tables s res) : Stmt.Ev (meaning D w node) tables s res := by
   have ha : s.scan.Apt := by
     obtain ⟨-, t, ht, e⟩ := hs
     cases vol with
     | none => exact e ▸ ht.apt
-    | some v => rw [← hn, e, Scan.finished, Scan.original_again]; exact ht.apt
+    | some v => rw [← hn v rfl, e, Scan.finished, Scan.original_again]; exact ht.apt
   cases h with
   | rows h1 h2 h3 => exact .rows (Scan.Ev.of_meant hB h1 ha .nil) h2 h3
   | err h1 => exact .err (Scan.Ev.of_meant hB h1 ha .nil)

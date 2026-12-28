@@ -400,6 +400,7 @@ import Flowtract.GoogleSql.Tree.KeyedPivot
 import Flowtract.GoogleSql.Tree.KeyedWindows
 import Flowtract.GoogleSql.Tree.GroupingMean
 import Flowtract.Translate.AnswerSays
+import Flowtract.Translate.Means
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample

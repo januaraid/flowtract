@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Tree.Say.ItemDoes
 import Flowtract.GoogleSql.Tree.Say.Makes
 import Flowtract.GoogleSql.Tree.WindowsValued
+import Flowtract.GoogleSql.Tree.Say.Meant
 import Flowtract.Words.Parts.Keyed
 
 /-! # Flowtract.Words.Parts.Change — words for what a statement changes, by the answer for it -/
@@ -35,5 +36,12 @@ reading_phrase chOwnMeaning (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.
 reading_phrase chLeaves (s : Tree.Scope) (r : Tree.RawStmt) (x : Option Tree.Change.Held) :
     "{r}が CREATE TABLE なら、そのテーブルの列と制限が、文の後に見えるもの{s}では{x}である" note "ほかの文では、値なし。" := Tree.Change.Leaves s r x
 reading_phrase chAsks (c : Tree.Command) : "コマンド{c}が、何も書かず、作らず、消さない" note "確かめるもの（ASSERT）か、結果を誰も読まない問い合わせ。" := Tree.Change.Asks c
+
+/-! ## A query without the scans the reader wrote -/
+
+reading_phrase chMeant (M : Tree.Meaning) (ts : Tree.Tables) (s : Tree.Stmt) (r : Except Err (List (List Value))) :
+    "{M}のもとで、テーブルの内容が{ts}のとき、{s}を、読み取りが書き直した走査を使わずに述べた意味で実行した結果として{r}が許される"
+  note "GROUP BY、集合演算、PIVOT、区画、GROUPING SETS、条件の付いた UNNEST、WITH 式を、どこにあっても、書かれたとおりの形の意味で読む。" := Tree.Meant.Stmt.Ev M ts s r
+reading_phrase chOriginal (s : Tree.Scan) : "{s}の中の、計算し直しうる項目のある結合の書き直しを、すべて戻したもの" := s.original
 
 end Flowtract.Words

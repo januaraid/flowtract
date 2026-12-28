@@ -13,17 +13,11 @@
 `Scan.Ev` の `keyed` と `grouping` の規則は、本体の意味をそのまま走査の意味とする。したがって、独立の意味と定理が無ければ、本体の誤りをどの定理も見つけない。
 この 2 つの規則を使うもののうち、`FOR SYSTEM_TIME AS OF` の版の名前（`timed`、3 章）には、独立の意味も定理も無い。ほかのものには、2 章の定理がある。
 
-**2 章の定理は、どれも、走査 1 つについて、同じ入力の上で述べる。** 問い合わせの全体について、書いた本体での意味が、本体の無い意味に許される結果をすべて許すことは、まだ 1 つの定理になっていない。足した関数に契約が無いこと（`case_keys`・`case_flags`・`case_marks`）も、その定理につながっていない。
+**問い合わせの全体について 1 つの定理がある**（`Translate.read_means`。前提を製品の変換から出したもの。もとは `Stmt.Ev.of_meant`・`Scan.Ev.of_meant`）。2 章の定理は、走査 1 つについて、同じ入力の上で述べる。この定理は、それらを組み合わせて、読んだ文が、本体を使わずに述べた意味で許される結果をすべて許すことを述べる。書いた形が互いの入力や副問い合わせの中に重なっていてもよい。
 
-**これを 1 つの定理にする案**（実装者の案。まだ行っていない。`Sem.lean` を変えるので、ほかの作業と時期を合わせる）:
-
-1. `Meaning` に、本体を読むか、独立の意味を使うかを表す項目 `said : Bool := false` を足す。いまの規則 `keyed`・`keyedErr`・`grouping`・`groupingErr` に `M.said = false` を求める。製品の意味 `meaning D w node` では、いまと同じ関係になる。
-2. 同じ相互帰納の中に、`M.said = true` のときの規則を足す。GROUP BY・DISTINCT（`KeyGroups.Ev`）、集合演算（`SetGroups.Ev`）、PIVOT（`PivotGroups.Ev`）、窓関数（`Windows.Ev`）、GROUPING SETS（`GroupingSets.Ev`）の規則を、入れ子の無い形で書き、いまの定義と同じことを
-   それぞれ補題で示す。
-3. 定理: `said` を真にした意味で許される結果は、製品の意味でも許される。相互帰納で示す。ほかの規則はそのまま移り、上の 5 つでは、入力と式についての帰納の仮定に `keyedAggregate_all` などを当てる。前提は、読み取りの検査（`keysApart`・`setFits`・`pivotApart`・`windowsApart`・`groupingReasons`）が
-   木のどこでも通っていることと、足した関数に契約が無いこと（`case_keys`・`case_flags`・`case_marks`・`case_totals`）で、どちらも製品の変換から出す。
-4. 影響: `Sem.lean` の相互帰納は 150 の規則から成る。`keyed` か `grouping` の場合を持つ証明は 11 のファイルにあり、相互帰納の原理を直に使う証明は 3 つのファイル（ReferenceParts.lean、Wider.lean、Calls.lean）にある。
-
+- 本体の無い意味は `Meant.Scan.Ev`（Tree/Meant.lean）。`Sem.lean` の規則は書き写さず、コマンド `meant_block` が複写し、本体を評価する規則だけを、独立の意味の規則に置き換える。`Sem.lean` は変えていない。`Meaning` に項目を足す案は、`Meaning` の全体について述べる多くの定理に場合を足すので、採らなかった。
+- 前提は、木の中の本体が読み取りの定義のとおりであること（`Scan.Apt`。読んだ木では `Scan.Written.apt`）と、足した関数に契約が無いこと（`case_bodies`）。
+- 残り: 計算し直しうる項目のある結合を書き直した文、テーブルの過去の版の意味、`IF` などの引数にある WITH 式の中の副問い合わせが必要とされない行で失敗しうること。逆の向きは述べない。
 
 ## 2. 独立の意味があるもの
 

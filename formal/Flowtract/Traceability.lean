@@ -64,6 +64,7 @@ import Flowtract.GoogleSql.Core.Merge.KeysChecked
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
 import Flowtract.Translate.Faithful
+import Flowtract.Translate.Means
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
@@ -2037,10 +2038,10 @@ def requirements : List Entry := [
             who := "所要時間を INTERVAL の列に持つ表を、所要時間ごとに集計するデータ開発者"
             situation := "同じ組に、1 か月と書いた行と、30 日と書いた行がある"
             wants := "どちらの値が表示されても要件が成り立つことが、検証されていると知る" }
-          technical := "書き直す前の意味を、書き直した形を使わずに、値の等しさで述べる（KeyGroups.Ev、SetGroups.Ev、PivotGroups.Ev、Windows.Ev、GroupingSets.Ev）。組のどの行の値が表示されるかは、列ごとに、どの行の値も許す。足した関数に契約が無いことは、変換のどの場合にも成り立つ（case_keys、case_flags、case_marks）。列を番号で見分けられない答えは、断る。"
-          limits := "どの命題も、走査 1 つについて、同じ入力の上で述べる。問い合わせの全体について、書き直した形が、書き直す前の意味に許される結果をすべて許すことは、まだ 1 つの定理になっていない。書き直した形が余分な結果を許さないことは述べない。余分な結果があれば、証明できるはずの要件が証明できないことはありうる。窓関数の命題（Windows.Ev）は、区画の列に、どの行も値を持つ場合について述べる。変換できた入力では、計画がエラーに会わない限り、いつもそうである（partsValued_converted）。"
+          technical := "書き直す前の意味を、書き直した形を使わずに、値の等しさで述べる（KeyGroups.Ev、SetGroups.Ev、PivotGroups.Ev、Windows.Ev、GroupingSets.Ev）。組のどの行の値が表示されるかは、列ごとに、どの行の値も許す。足した関数に契約が無いことは、変換のどの場合にも成り立つ（case_keys、case_flags、case_marks）。列を番号で見分けられない答えは、断る。問い合わせの全体の意味は、書き直した走査をどれもこの意味で読む関係（Meant.Scan.Ev）で述べ、読んだ文の意味がその結果をすべて許すことを示す（read_means）。"
+          limits := "問い合わせの全体についての命題は、次のものを述べない。計算し直しうる項目のある結合を書き直した文、テーブルの過去の版の意味、IF などの引数にある WITH 式の中の副問い合わせが必要とされない行で失敗しうること。ほかの命題は、走査 1 つについて、同じ入力の上で述べる。書き直した形が余分な結果を許さないことは述べない。余分な結果があれば、証明できるはずの要件が証明できないことはありうる。窓関数の命題（Windows.Ev）は、区画の列に、どの行も値を持つ場合について述べる。変換できた入力では、計画がエラーに会わない限り、いつもそうである（partsValued_converted）。"
           trust := "表示される値が、組の中のどれかの行の値であり、それと等しい別の値ではないことは、公式の文書に無く、有限回の観察による。" },
-        statements := [``Flowtract.GoogleSql.Tree.keyedAggregate_all, ``Flowtract.GoogleSql.Tree.keyedSet_all, ``Flowtract.GoogleSql.Tree.keyedPivot_all, ``Flowtract.GoogleSql.Tree.keyedWindows_all, ``Flowtract.GoogleSql.Tree.partsValued_converted, ``Flowtract.GoogleSql.Tree.grouping_all] },
+        statements := [``Flowtract.GoogleSql.Tree.keyedAggregate_all, ``Flowtract.GoogleSql.Tree.keyedSet_all, ``Flowtract.GoogleSql.Tree.keyedPivot_all, ``Flowtract.GoogleSql.Tree.keyedWindows_all, ``Flowtract.GoogleSql.Tree.partsValued_converted, ``Flowtract.GoogleSql.Tree.grouping_all, ``Flowtract.Translate.read_means] },
       { title := "RAND のように呼ぶたびに値の変わる関数を呼ぶ項目の結合のうち、書き直した結合では、相手の行ごとに計算し直した結果を、すべて許される結果に含める",
         description := {
           summary := "BigQuery の文書は、外側の行に依らない副問い合わせが、クエリの計画によって行ごとに計算し直されうると述べる。そこで、このような項目を結合する文は、書き直せるなら、項目を相手の行ごとに計算し直す形で読む。1 回だけ計算した結果も失われない。書き直せない結合では、1 回だけ計算するものとして読み、その前提を示す。"
