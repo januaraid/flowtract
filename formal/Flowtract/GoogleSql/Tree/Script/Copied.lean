@@ -159,11 +159,11 @@ end
 /-! ## The copy is made -/
 
 /-- 意味: テーブルの内容 `C` が、行 `rows` の 1 つだけで、行が、列の型 `ts` のテーブルに書き込んだとおりのものであること。 -/
-structure Held (ts : List SqlType) (C : Except Err (List Stored) → Prop) (rows : List (List Value)) : Prop where
+structure HeldBy (ts : List SqlType) (C : Except Err (List Stored) → Prop) (rows : List (List Value)) : Prop where
   only : ∀ r, C r ↔ r = .ok (rows.map store)
   typed : ∀ u ∈ rows, u.length = ts.length ∧ Core.Row.write u ts = some u
 
-theorem Target.all_held {M : Meaning} {T : Tables} {t : Target} {rows : List (List Value)} (ht : t.Sound) (h : Held t.types (T t.name) rows) :
+theorem Target.all_heldBy {M : Meaning} {T : Tables} {t : Target} {rows : List (List Value)} (ht : t.Sound) (h : HeldBy t.types (T t.name) rows) :
     Put t.all.types (Stmt.Ev M T t.all) (.ok rows) := by
   have e1 : t.all.types = t.types := by simp only [Target.all, Stmt.types, Target.types, List.filterMap_map]; rfl
   have hlen : ∀ u ∈ rows, u.length = t.cols.length := fun u hu => (h.typed u hu).1.trans (allKept_types ht.types)
@@ -193,7 +193,7 @@ def Turn.shared (ws : List String) (t : Turn) : Option Target := t.main.read.tar
 
 /-- 意味: 文が `ws` のテーブルの行を変えるなら、状態 `st` で、その文のどの計算も、対象の、1 つの同じ内容（`t.moment` の内容）を見つけること。行は、対象の列の型の値で、期限のあるテーブルでは、分割の列に日付か時刻の値を持つ（`Fading.Full`）。 -/
 def Turn.Finds (S : String → Tables) (ws : List String) (t : Turn) (st : State) : Prop :=
-  ∀ u, t.shared ws = some u → ∃ rows, Held u.types (st.tables (S t.moment) u.name) rows ∧ (∀ b ∈ t.parts ++ [t.main], ∀ r, S b.node u.name r ↔ S t.moment u.name r) ∧
+  ∀ u, t.shared ws = some u → ∃ rows, HeldBy u.types (st.tables (S t.moment) u.name) rows ∧ (∀ b ∈ t.parts ++ [t.main], ∀ r, S b.node u.name r ↔ S t.moment u.name r) ∧
     ∀ f ∈ t.main.within.flatten, f.table = u.name → f.Full (rows.map store)
 
 /-- **A run of the statements as they were read, where others change the tables `ws` meanwhile and rows go by age.** What a statement does to such a
@@ -369,7 +369,7 @@ structure Copied (ws : List String) (w : String) (rows : List (List Value)) (st 
   copy : st'.lookup (copyName w) = some (some rows)
 
 /-- One command of a statement that changes a shared table, done on the copy. -/
-theorem Step.Worn.onCopy {b : Block} {ts : List SqlType} {res} (h : Step.Worn D E S st b res) (hc : Copied ws w rows st st') (hh : Held ts (st.tables (S b.node) w) rows)
+theorem Step.Worn.onCopy {b : Block} {ts : List SqlType} {res} (h : Step.Worn D E S st b res) (hc : Copied ws w rows st st') (hh : HeldBy ts (st.tables (S b.node) w) rows)
     (hm : Mirrors b.within w) (hw : w ≠ Core.workName) (hn : copyName w ≠ Core.workName) (hb : b.Plain ws) (hk : noCopy ws Core.workName = true)
     (hr : b.read.creates = none) (hd : ∀ n q, b.read ≠ .drop n q) :
     match res with
@@ -391,7 +391,7 @@ theorem Step.Worn.onCopy {b : Block} {ts : List SqlType} {res} (h : Step.Worn D 
 
 /-- The queries that belong to a statement find the copy, and leave the state as it is. -/
 theorem parts_onCopy {ps : List Block} (hw : w ≠ Core.workName) (hn : copyName w ≠ Core.workName) (hk : noCopy ws Core.workName = true) (hc : Copied ws w rows st st') :
-    ∀ {res : State × Option Err}, (∀ b ∈ ps, Held u.types (st.tables (S b.node) w) rows) → (∀ b ∈ ps, Mirrors b.within w) → (∀ b ∈ ps, b.Plain ws) →
+    ∀ {res : State × Option Err}, (∀ b ∈ ps, HeldBy u.types (st.tables (S b.node) w) rows) → (∀ b ∈ ps, Mirrors b.within w) → (∀ b ∈ ps, b.Plain ws) →
       (∀ b ∈ ps, b.read.isBeside = true ∧ b.after = []) → Script.Worn D E S st ps res → res.1 = st ∧ ∀ {rest res'}, (res.2 = none → Script.Worn D E S st' rest res') →
         (∀ e, res.2 = some e → res' = (st', some e)) → Script.Worn D E S st' (ps.map (·.renamed (toCopy w)) ++ rest) res' := by
   induction ps with
@@ -460,15 +460,15 @@ theorem Script.among_worn {tail : List Block} (hk : noCopy ws Core.workName = tr
   have make : ∀ {t : Turn} {u : Target} {k : Block} {st st0 st' : State}, t.shared ws = some u → u.Sound → (∀ f ∈ k.within.flatten, f.table ≠ Core.workName) → k.read = .create (copyName u.name) .replace true u.all → k.after = t.before →
       (∀ f ∈ k.within.flatten, f.table = u.name → f ∈ t.main.within.flatten) → (∀ x ∈ t.before, x.table.name ≠ u.name) → k.node = t.moment →
       (∀ x ∈ t.before, noCopy ws x.table.name = true) → noCopy ws u.name = true → SameBut ws st st' → Losses D S st t.before st0 → t.Finds S ws st0 →
-      ∃ rows st0', (∀ b ∈ t.parts ++ [t.main], Held u.types (st0.tables (S b.node) u.name) rows) ∧ Copied ws u.name rows st0 st0' ∧
+      ∃ rows st0', (∀ b ∈ t.parts ++ [t.main], HeldBy u.types (st0.tables (S b.node) u.name) rows) ∧ Copied ws u.name rows st0 st0' ∧
         ∀ {rest res}, Script.Worn D E S st0' rest res → Script.Worn D E S st' (k :: rest) res := by
     intro t u k st st0 st' h1 h2 h9 h3 h4 h5 h6 h7 h8 hu ha hl hf
     obtain ⟨rows, f0, f3, f2⟩ := hf u h1
-    have f1 : ∀ b ∈ t.parts ++ [t.main], Held u.types (st0.tables (S b.node) u.name) rows := fun b hb =>
+    have f1 : ∀ b ∈ t.parts ++ [t.main], HeldBy u.types (st0.tables (S b.node) u.name) rows := fun b hb =>
       ⟨fun r => .trans (by simp only [State.tables]; split; exact .rfl; exact .rfl; exact f3 b hb r) (f0.only r), f0.typed⟩
     have huw : u.name ∈ ws := List.contains_iff_mem.1 (Option.filter_eq_some_iff.1 h1).2
     obtain ⟨st0', l1, l2, l3⟩ := hl.alike (ha.copy huw (some rows)) h8
-    have hheld : Held u.types (st'.tables (S k.node) u.name) rows := by
+    have hheld : HeldBy u.types (st'.tables (S k.node) u.name) rows := by
       refine ⟨fun r => .trans ?_ (f0.only r), f0.typed⟩
       simp only [State.tables, ha u.name hu, hl.apart h6, h7]
     refine ⟨rows, st0', f1, ⟨l2, (l3 _ huw).trans (by rw [List.lookup_cons, beq_self_eq_true])⟩, fun hrest => .next (st1 := (copyName u.name, some rows) :: st') ?_ (h4 ▸ l1) hrest⟩
@@ -494,10 +494,10 @@ theorem Script.among_worn {tail : List Block} (hk : noCopy ws Core.workName = tr
       cases (hheld.only _).1 ht
       exact f2 f (h5 f hf e) e
     · exact h9
-    · rw [h3]; exact .create (Target.all_held h2 hheld)
+    · rw [h3]; exact .create (Target.all_heldBy h2 hheld)
   -- the statement and its queries, on the copy
   have moved : ∀ {t : Turn} {u : Target} {rows} {st0 st0' : State}, t.shared ws = some u → (∀ b ∈ t.parts ++ [t.main], Mirrors b.within u.name) → (∀ b ∈ t.parts ++ [t.main], b.Plain ws) →
-      (∀ b ∈ t.parts, b.read.isBeside = true ∧ b.after = []) → (∀ b ∈ t.parts ++ [t.main], Held u.types (st0.tables (S b.node) u.name) rows) →
+      (∀ b ∈ t.parts, b.read.isBeside = true ∧ b.after = []) → (∀ b ∈ t.parts ++ [t.main], HeldBy u.types (st0.tables (S b.node) u.name) rows) →
       Copied ws u.name rows st0 st0' → ∀ {res : State × Option Err}, Script.Worn D E S st0 t.parts res → res.1 = st0 ∧
         (∀ e, res.2 = some e → ∀ rest, Script.Worn D E S st0' ((t.parts ++ [t.main]).map (·.renamed (toCopy u.name)) ++ rest) (st0', some e)) ∧
         (res.2 = none → ∀ {r}, Step.Worn D E S st0 t.main r →

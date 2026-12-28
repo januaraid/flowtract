@@ -426,29 +426,29 @@ theorem nodesAt_same {p : String → Bool} (hw : p Core.workName = true) {ns : L
 * `query` — 問い合わせの並び。
 * `script` — スクリプト。`start` は、その前に分かっている名前、`outs` は、残るテーブルの、文の中での名前と、後のノードがその内容を読む名前の組。`run S r` は、文の名前ごとの、外の内容が
   `S` のとき、後の状態とエラー `r` が許されること。書かれた文の実行でも、直した文の実行（`Script.EvAt`）でもよい。 -/
-inductive Part where
+inductive Doing where
   | query (ns : List Node)
   | script (start : Names) (outs : List (String × String)) (run : (String → Tables) → State × Option Err → Prop)
 
 /-- **A run of queries and scripts in which every statement finds the outside as it is at its moment.** `H n` is what the statement `n` finds.
 
 意味: 問い合わせとスクリプトを、順に実行した結果として許されるもの。どの文も、その時点の外のテーブルの内容 `H n` を見つける。 -/
-inductive Parts.EvAt (H : String → Tables) (M : String → Meaning) : List (String × Item) → List Part → Except Err (List (String × Item)) → Prop
-  | nil {its : List (String × Item)} : Parts.EvAt H M its [] (.ok its)
-  | query {its : List (String × Item)} {ns its' rest res} : Nodes.EvAt H M its ns (.ok its') → Parts.EvAt H M its' rest res → Parts.EvAt H M its (.query ns :: rest) res
-  | queryErr {its : List (String × Item)} {ns rest e} : Nodes.EvAt H M its ns (.error e) → Parts.EvAt H M its (.query ns :: rest) (.error e)
+inductive Doings.EvAt (H : String → Tables) (M : String → Meaning) : List (String × Item) → List Doing → Except Err (List (String × Item)) → Prop
+  | nil {its : List (String × Item)} : Doings.EvAt H M its [] (.ok its)
+  | query {its : List (String × Item)} {ns its' rest res} : Nodes.EvAt H M its ns (.ok its') → Doings.EvAt H M its' rest res → Doings.EvAt H M its (.query ns :: rest) res
+  | queryErr {its : List (String × Item)} {ns rest e} : Nodes.EvAt H M its ns (.error e) → Doings.EvAt H M its (.query ns :: rest) (.error e)
   | script {its : List (String × Item)} {start : Names} {outs run} {st : State} {new rest res} : run (fun m => before (H m) its start (M m)) (st, none) → Left st outs new →
-      Parts.EvAt H M (new ++ its) rest res → Parts.EvAt H M its (.script start outs run :: rest) res
+      Doings.EvAt H M (new ++ its) rest res → Doings.EvAt H M its (.script start outs run :: rest) res
   | scriptErr {its : List (String × Item)} {start : Names} {outs run} {st : State} {e rest} : run (fun m => before (H m) its start (M m)) (st, some e) →
-      Parts.EvAt H M its (.script start outs run :: rest) (.error e)
+      Doings.EvAt H M its (.script start outs run :: rest) (.error e)
 
 /-- 意味: 問い合わせとスクリプトを順に実行した後の、`target` の行か、エラーとして許されるもの。対象がビューなら、それを読む文の見つける内容 `H target` の上で評価する。 -/
-inductive Parts.LeavesAt (H : String → Tables) (M : String → Meaning) (ps : List Part) (target : String) : Except Err (List (List Value)) → Prop
-  | content {its : List (String × Item)} {r} : Parts.EvAt H M [] ps (.ok its) → Content (H target) (M target) its target r → Parts.LeavesAt H M ps target r
-  | fail {e} : Parts.EvAt H M [] ps (.error e) → Parts.LeavesAt H M ps target (.error e)
+inductive Doings.LeavesAt (H : String → Tables) (M : String → Meaning) (ps : List Doing) (target : String) : Except Err (List (List Value)) → Prop
+  | content {its : List (String × Item)} {r} : Doings.EvAt H M [] ps (.ok its) → Content (H target) (M target) its target r → Doings.LeavesAt H M ps target r
+  | fail {e} : Doings.EvAt H M [] ps (.error e) → Doings.LeavesAt H M ps target (.error e)
 
 /-- 意味: `w` の文の実行が、`q` のどの実行も含むこと。スクリプトの後に残るどのテーブルも、同じ行を持つ。 -/
-def Part.Within (M : String → Meaning) : Part → Work → Prop
+def Doing.Within (M : String → Meaning) : Doing → Work → Prop
   | .query ns, .query ns' => ns = ns'
   | .script start outs run, .script start' outs' cs ms => start = start' ∧ outs = outs' ∧ ∀ S r, run S r →
       ∃ st, Script.EvAt (start.has.lookup ·) [] (withMoment S M ms cs) (st, r.2) ∧ ∀ o ∈ outs, st.lookup o.1 = r.1.lookup o.1
@@ -495,8 +495,8 @@ theorem Steady.outside {n : String} (h : n ∉ its.map (·.1)) (h1 : ∀ k k' r,
 
 variable {hidden : String → Bool}
 
-theorem parts_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName = false) {ps : List Part} {its' : List (String × Item)} {res}
-    (h : Parts.EvAt H M its' ps res) : ∀ {xs : List NodeWork} {its : List (String × Item)}, Core.Each (fun p x => p.Within M x.work) ps xs →
+theorem doings_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName = false) {ps : List Doing} {its' : List (String × Item)} {res}
+    (h : Doings.EvAt H M its' ps res) : ∀ {xs : List NodeWork} {its : List (String × Item)}, Core.Each (fun p x => p.Within M x.work) ps xs →
     (∀ x ∈ xs, ∀ k, x.Apart (H k) hidden) → (∀ x ∈ xs, x.work.outs?.isSome = true → OneMoment H x.nodes) → (∀ x ∈ xs, ∀ n ∈ x.work.variables, ∀ k k' r, H k n r ↔ H k' n r) →
     (xs.flatMap (·.names)).Nodup → (∀ x ∈ xs, ∀ n ∈ x.beside ++ x.work.variables, n ∉ xs.flatMap (·.names) ∧ n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) →
     (∀ n ∈ xs.flatMap (·.names), n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) → (∀ k, SameReads (H k) (!hidden ·) its its') →
@@ -654,13 +654,13 @@ theorem parts_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName 
 * `ps` — ノードごとの、すること
 * `xs` — ノードごとの、送る文と、それを直したノード
 * `target` — 対象の名前 -/
-theorem parts_nodes (hP : ∀ n, Helpers (M n)) {ps : List Part} {xs : List NodeWork} (he : Core.Each (fun p x => p.Within M x.work) ps xs)
+theorem doings_nodes (hP : ∀ n, Helpers (M n)) {ps : List Doing} {xs : List NodeWork} (he : Core.Each (fun p x => p.Within M x.work) ps xs)
     (hx : ∀ x ∈ xs, ∀ k, x.Apart (H k) hidden) (h1 : ∀ x ∈ xs, x.work.outs?.isSome = true → OneMoment H x.nodes)
     (hv : ∀ x ∈ xs, ∀ n ∈ x.work.variables, n ∉ xs.flatMap (·.names) ∧ ∀ k k' r, H k n r ↔ H k' n r) (hn : (xs.flatMap (·.names)).Nodup)
     (hb : ∀ x ∈ xs, ∀ n ∈ x.beside, n ∉ xs.flatMap (·.names)) {target : String} (ht : hidden target = false) (hw : hidden Core.workName = false) :
-    (∀ rows, Parts.LeavesAt H M ps target (.ok rows) → Pipeline.EvAt H M (xs.flatMap (·.nodes)) target (.ok rows)) ∧
-    ∀ e, Parts.LeavesAt H M ps target (.error e) → ∃ e, Pipeline.EvAt H M (xs.flatMap (·.nodes)) target (.error e) := by
-  have go := fun {res} (h : Parts.EvAt H M [] ps res) => parts_nodes_from hP hw h (its := []) he hx h1 (fun x h n hm => (hv x h n hm).2) hn
+    (∀ rows, Doings.LeavesAt H M ps target (.ok rows) → Pipeline.EvAt H M (xs.flatMap (·.nodes)) target (.ok rows)) ∧
+    ∀ e, Doings.LeavesAt H M ps target (.error e) → ∃ e, Pipeline.EvAt H M (xs.flatMap (·.nodes)) target (.error e) := by
+  have go := fun {res} (h : Doings.EvAt H M [] ps res) => doings_nodes_from hP hw h (its := []) he hx h1 (fun x h n hm => (hv x h n hm).2) hn
     (fun x h n hm => ⟨(List.mem_append.1 hm).elim (hb x h n) fun hm => (hv x h n hm).1, nofun, nofun⟩) (fun _ _ => ⟨nofun, nofun⟩) (fun _ _ _ => ⟨fun _ _ => .rfl, fun _ _ => .rfl⟩)
   have ht : (!hidden target) = true := by rw [ht]; rfl
   refine ⟨fun rows h => ?_, fun e h => ?_⟩
