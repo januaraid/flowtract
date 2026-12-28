@@ -41,9 +41,12 @@
 | ほかの文 | 断る |  |
 <!-- forms end -->
 
-「渡された変換について済」の定理の前提: 1 つのジョブであること。スクリプトがテーブルの写しで働かないこと（警告 `works_on_copy` に載らないこと）。スクリプト自身か前のノードの書いた行が、文と文の間に期限で消える実行は、書かれたスクリプトの意味に無い。前の文より早い時刻が、後の文に与えられないこと。前後の文が書くほかのテーブルを、その間にほかの者が変えないこと（`Delivered.Moments`。読むだけの入力は、文と文の間に変わってよい）。1 つの文を 1 つの文として読んだこと。書かれたスクリプトの時刻と外の答えが、製品の 1 つの世界のものであること。
+「渡された変換について済」の定理の前提: 1 つのジョブであること。スクリプトがテーブルの写しで働かないこと（警告 `works_on_copy` に載らないこと）。書かれたスクリプトの周りで期限によって消える行（`World.gone`）が、期限のあるテーブルの、期限を過ぎた行であること（`Overdue`。写しで働きうるノードでは、消える行の無いこと）。前のノードの書いた行と、スクリプトの前から在る行が、文と文の間に期限で消える実行は、述べない。前の文より早い時刻が、後の文に与えられないこと。前後の文が書くほかのテーブルを、その間にほかの者が変えないこと（`Delivered.Moments`。読むだけの入力は、文と文の間に変わってよい）。1 つの文を 1 つの文として読んだこと。書かれたスクリプトの時刻と外の答えが、製品の 1 つの世界のものであること。
 読むビューが、書くテーブルに依存しないこと（`World.Still`）。パイプラインが失敗しえないこと（検証が成立したときに成り立つ）。
 結論に例外は無い。検証の対象にした文の並びが失敗しえないなら、書かれたスクリプトの成功する実行はどれもその並びに許され、書かれたスクリプトは失敗しない。書かれたスクリプトの実行が、許される結果の 1 つも無い文に着くとき（`Outcome.unknown`）は、成功にも失敗にも数えず、何も述べない。
+ブロック、必ず失敗するハンドラー、`CASE x WHEN`、いくつもの変数の `SET`、検査の付く文、関数、繰り返し、トランザクション、最後の `RETURN` についても、同じ結論を、渡された変換のノードについて証明した（`step_told_run`。ビューについての前提と、読み書きする名前を変換から求めたものは `step_shown_run`）。
+ただし、読んだものが `Told`（`Said/Told.lean`）の形であることが前提で、渡された変換がその形を持つことは証明していない。だから、上の表では「条件を仮定して済」のままである。`EXECUTE IMMEDIATE`、`CALL`、`SET @@time_zone`、列を変える `ALTER`、`CREATE PROCEDURE`、本体が必ず失敗する `WHILE` は、`Told` に入っていない。
+`ROLLBACK` のあるスクリプトでは、行の控えの名前（`heldName`）を持つテーブルが前から無いことも前提で、変換は確かめていない。
 スクリプトの文のノードの名前が、前のノードの名前と違うことは、前提ではない。変換が、プロジェクトのノードについて確かめる（`Stages.signed`、`step_lines_run`）。通らないのは、ほかのノードの名前に `@` と番号（か `@after@` と番号）を付けた名前のノードだけである。
 
 ## 形ごとの詳しい状態（手で書いたもの）
@@ -52,41 +55,42 @@
 
 状態の記号:
 
-- **済**: `Matched` に構成子があり、`straight_sim` が述べる（下の「どの形にも付く条件」のもとで）
-- **済\***: `Matched` に構成子があるが、足りないものの欄の条件のもとでだけ述べる
+- **済\***: `Matched` に構成子があり、`straight_sim` が、条件のもとで述べる。条件は、下の「どの形にも付く条件」と、足りないものの欄に書いたもの。条件の無い「済」は、この表には無い
 - **葉**: 参照の意味（`Code`）には規則があるが、`Matched` に構成子が無い
 - **定義**: 参照の側に、書かれたままの文を表す定義が無い。いまの `Code` では、Flowtract が作り直した後の `Command` を書くしかない
 
-「済」は、読んだ木（`Stmt`、`Command`）と書かれた文の対応を仮定した上でのものである。渡された変換が `Matched` を満たすことは、上の表の「渡された変換について済」の形についてだけ証明した。
+「済\*」は、読んだ木（`Stmt`、`Command`）と書かれた文の対応を仮定した上でのものである。渡された変換が `Matched` を満たすことは、上の表の「渡された変換について済」の形についてだけ証明した。
+
+条件を満たす例: トランザクション（列の違う CREATE を 2 度したものと、ALTER で列を加えたものを含む）、CASE とハンドラー、`SET (x, y)`、読み飛ばす文とキーの検査（値の意味を持たない列のあるテーブルを含む）、4 つの繰り返しのそれぞれについて、前提をすべて証明した例が、1 つずつ `ReferenceWorkedForms.lean` にある（繰り返しは、どの回数についても）。どの例も、スクリプトの始まりから述べる。形の受け付けるすべてのスクリプトが条件を満たすことは、述べていない。例の木は、読み取りの受け付ける形で書いたもので、解析器がその木を返すことは確かめていない。
 
 ## 制御
 
 | 形 | 読み取り側 | 状態 | 足りないもの |
 |---|---|---|---|
-| 空の並び、文の並び | `Prog.done`、`append` | 済 | |
-| `BEGIN … END` | `Shape.close` | 済 | |
-| `BEGIN … EXCEPTION WHEN ERROR` で、ハンドラーが必ず失敗するもの | `Prog.guarded` | 済 | |
+| 空の並び、文の並び | `Prog.done`、`append` | 済\* | |
+| `BEGIN … END` | `Shape.close` | 済\* | 葉は `block_matched`（`Said/Blocks.lean`） |
+| `BEGIN … EXCEPTION WHEN ERROR` で、ハンドラーが必ず失敗するもの | `Prog.guarded` | 済\* | 葉は `guarded_matched`。読んだハンドラーの条件は `Shut`（検査は `shutB`）で、読み取りの作るどのハンドラーも満たす（`read_shut`）。書かれたハンドラーが普通に終わらないことは、形から `raises_fails` が示す |
 | 普通に終わりうるハンドラー | `Flow.flat` が断る | 断る | 受け付けていないので、証明するものは無い |
-| `IF`、`ELSEIF`、`ELSE`、`CASE WHEN c` | `Prog.ifs`、`Shape.test none` | 済 | |
-| `CASE x WHEN v` | `Shape.subject`、`Shape.test (some _)` | 済 | 条件は、`x` を入れた変数と `v` の比較 |
-| `RAISE`（`USING MESSAGE` も） | `Prog.raise` | 済 | |
+| `IF`、`ELSEIF`、`ELSE`、`CASE WHEN c` | `Prog.ifs`、`Shape.test none` | 済\* | |
+| `CASE x WHEN v` | `Shape.subject`、`Shape.test (some _)` | 済\* | 条件は、`x` を入れた変数と `v` の比較。葉は `hold_matched` と `choice_matched`、`x` を読んだ文の条件は `Keeps`（検査は `keepsB`） |
+| `RAISE`（`USING MESSAGE` も） | `Prog.raise` | 済\* | |
 | `RETURN`（最後に実行する文だけ） | `Shape.leave` | 済\* | 一番外側だけ（`Code.trail`）。手続きの中の RETURN は、参照ではスクリプトの全体を終えてもよく、読んだ側にはそれが無いので、断る。両方を扱うことは、未完了 |
-| `WHILE c DO` | `Prog.loop`、`Shape.turn` | 済 | 書いた回数で足りなければ、読んだ側が失敗しうる |
-| `LOOP`（中に `IF c THEN BREAK; END IF` が 1 つ） | 同上、`exitIn` | 済 | 同上 |
-| `REPEAT … UNTIL c` | 同上 | 済 | 同上 |
-| `FOR x IN (SELECT … FROM UNNEST([…]))`、`GENERATE_ARRAY` | `Prog.each`、`Shape.row` | 済\* | 行の並びが、どの時刻にも同じこと。行に FLOAT64 があるものは、断る。渡された変換について行の並びを示す部品は `Tree.for_round` |
-| 行が 0 の `FOR` | `Shape.unturned` | 済 | |
+| `WHILE c DO` | `Prog.loop`、`Shape.turn` | 済\* | 書いた回数で足りなければ、読んだ側が失敗しうる。葉は `whilst_matched`、`repeats_matched`、`loop_matched`（`Said/Loops.lean`）。抜ける所で何も読まないことは `leave_empty` と `out_rests`。どの回も、同じ書かれた条件と本体を読んだものであることは、前提で、渡された変換については、まだ述べていない |
+| `LOOP`（中に `IF c THEN BREAK; END IF` が 1 つ） | 同上、`exitIn` | 済\* | 同上 |
+| `REPEAT … UNTIL c` | 同上 | 済\* | 同上 |
+| `FOR x IN (SELECT … FROM UNNEST([…]))`、`GENERATE_ARRAY` | `Prog.each`、`Shape.row` | 済\* | 行の並びが、どの時刻にも同じこと。行に FLOAT64 があるものは、断る。渡された変換について行の並びを示す部品は `Tree.for_round`。葉は `each_matched`（行の無いものは `unturned_matched`）で、行の並びは `listed_rounds`。行が 2 つ以上なら `WITH OFFSET` の順の `ORDER BY` が要る。無いものは、一時的に断る（下の「一時的に断る形」）。書かれた FOR の意味は、`ORDER BY` が無ければ、どの順も許す |
+| 行が 0 の `FOR` | `Shape.unturned` | 済\* | |
 | ラベル、ほかの `BREAK`、`CONTINUE` | — | 断る | |
 
 ## 変数とシステム変数
 
 | 形 | 読み取り側 | 状態 | 足りないもの |
 |---|---|---|---|
-| `DECLARE x …`（型、既定の値の有無によらない） | `Shape.declare [x]` | 済 | |
-| `DECLARE x, y …` | `Shape.declare` | 済 | 名前 1 つに、値を入れる文を 1 つ読む（`Stmt.only`、`Reference.GivesOne`）。名前ごとに、値も時刻も違ってよい |
+| `DECLARE x …`（型、既定の値の有無によらない） | `Shape.declare [x]` | 済\* | |
+| `DECLARE x, y …` | `Shape.declare` | 済\* | 名前 1 つに、値を入れる文を 1 つ読む（`Stmt.only`、`Reference.GivesOne`）。名前ごとに、値も時刻も違ってよい |
 | 繰り返しの回ごとに書き直された、同じ `DECLARE`（ほかの同名の `DECLARE` は断る） | `Scope.holdsAll` | 葉 | ブロックを出た変数と同じ名前の表が残ること |
-| `SET x = e` | `Shape.set` | 済 | |
-| `SET (x, y) = (e, f)`、`STRUCT(…)`、`(SELECT AS STRUCT …)` | `Shape.fields`、`Scope.fieldsQuery` | 済\* | 読んだ問い合わせが値を分けること（`Splits`）を、渡された変換について示すこと。部品に `Tree.fields_permits` |
+| `SET x = e` | `Shape.set` | 済\* | |
+| `SET (x, y) = (e, f)`、`STRUCT(…)`、`(SELECT AS STRUCT …)` | `Shape.fields`、`Scope.fieldsQuery` | 済\* | 葉は `fields_matched`（`(e, f)`、`STRUCT(…)`）と `picked_matched`（`(SELECT AS STRUCT …)`）、検査は `laysB` と `picksB`（`Said/Fields.lean`）。残る前提は、前者では、変数に入るどの式にも結果があること（`Ready`。`Expr.outcome` から示す）、後者では、STRUCT が NULL にならないこと（FROM の無いものは `struct_never`。集計と変数のテーブルとの結合は、まだ） |
 | `SET @@time_zone = e` | `Shape.zone`、`Scope.inZone` | 済\* | 定数だけ。前提は、その名前を BigQuery が知っていること（`World.isZone`）。計算した時間帯は、一時的に断る（下の「一時的に断る形」） |
 
 ## EXECUTE IMMEDIATE と CALL
@@ -94,7 +98,7 @@
 | 形 | 読み取り側 | 状態 | 足りないもの |
 |---|---|---|---|
 | 計算できる文字列（問い合わせだけのものも） | `textPieces` | 済\* | 前提は、`World.read` の答えが、読んだ文であること（文字列から文への対応は、解析器の答えとしてしか与えられない）。文字列の中で関数か手続きを作るものは、一時的に断る |
-| `USING`（`?`、`@名前`） | `holders` | 済 | `LIMIT` の数を確かめる ASSERT も含む（`Tests`）。ASSERT の条件に結果があることは前提 |
+| `USING`（`?`、`@名前`） | `holders` | 済\* | `LIMIT` の数を確かめる ASSERT も含む（`Tests`）。ASSERT の条件に結果があることは前提 |
 | `INTO x` | `intoPieces`、`ItemKind.into` | 済\* | 列の型は、変数の型と同じでなければ断る（4）。公式文書は同じ型を求め、違う型のとき、変換するか失敗するかを述べていない（観測では、INT64 から FLOAT64 は変換し、試したほかの組は失敗した） |
 | `INTO x, y` | 同上 | 済\* | 同上。変数に配列と FLOAT64 が無いこと（どちらも読み取りが断る） |
 | 文字列が `SET @@time_zone` | `zoneItem` | 済\* | `SET` と同じ。時間帯は、その後に残る。公式文書が、同じスクリプトの中で前に設定した時間帯は、すべての日付と時刻の式に及ぶと述べる（観測も同じ） |
@@ -107,30 +111,30 @@
 
 | 形 | 読み取り側 | 状態 | 足りないもの |
 |---|---|---|---|
-| `BEGIN`、`COMMIT` | `Shape.transaction _ none` | 済\* | 始まりと終わりが同じ並びにあるもの。中の現在時刻は始まりのもの。中の、永続するものへの DDL は、読み取りが断る。`DROP TABLE` は、1 つの部分だけの名前（一時テーブル）のものだけを受け入れる |
-| `BEGIN … ROLLBACK` | `Shape.transaction _ (some _)` | 済\* | 上に加えて、始まりにテーブルにある行が、読み取った列に合うこと（`Undoes.rows`）と、前からある変数、関数、既定の時間帯を中で変えないこと。後の二つは読み取りが確かめる |
+| `BEGIN`、`COMMIT` | `Shape.transaction _ none` | 済\* | 始まりと終わりが同じ並びにあるもの。中の現在時刻は始まりのもの。中の、永続するものへの DDL は、読み取りが断る。`DROP TABLE` は、1 つの部分だけの名前（一時テーブル）のものだけを受け入れる。葉は `committed_matched`、中の文は `inside_matched`（`Said/Transaction.lean`） |
+| `BEGIN … ROLLBACK` | `Shape.transaction _ (some _)` | 済\* | 葉は `undone_matched`、形の条件は `Restored`（検査は `restoredB`）。渡された変換が条件を満たすことは `made_restored`（`Translate/Said/Transaction.lean`）。残る条件: (1) `BEGIN` までに書いた、元に戻すテーブルの行が、`BEGIN` でのその列に合うこと（`Scene.holds` の条件。`Matched.holds` が文ごとに置き直し、作り直す CREATE では `Matched.made`、列を変える ALTER では `Matched.altered` が示す。`ReferenceFit.lean`）。(2) `BEGIN` までに書いたとは限らないテーブルでは、スクリプトの前のそのテーブルに、列に合う行があり、内容が 1 つに決まるか、読むと失敗すること（`Stood`。モデルの外の前提）。(3) 中の文が、前からある変数を変えないこと（`made_restored` の `fresh`。書かれた文については、読み取りが断ることを `kept_variables` で示した。読んだ文までのつながりは、まだ述べていない）。(4) 行を控えるテーブルの名前のテーブルが、前に無いこと（`heldName`。`isScriptVar` は、この名前に当たらない） |
 
 ## テーブルについての文
 
 | 形 | 読み取り側 | 状態 | 足りないもの |
 |---|---|---|---|
-| 問い合わせ、`ASSERT` | `query`、`assert` | 済 | |
-| `INSERT`、`UPDATE`、`DELETE`、`MERGE`、`TRUNCATE` | `insert` など | 済 | 書かない列の既定の値は、読むときに入れる。`UPDATE … FROM` は、`MERGE` として読む。どちらも読んだ木の側にあり、対応は述べていない |
-| `CREATE TABLE … AS`、列だけの `CREATE TABLE`（`TEMP`、`OR REPLACE`、`IF NOT EXISTS`） | `create` | 済 | `IF NOT EXISTS` も `Step.Ev` にある |
-| `CREATE TABLE LIKE`、`COPY`、`CLONE` | `create` | 済 | 問い合わせに直した後の `Command` について |
-| `DROP TABLE [IF EXISTS]` | `drop` | 済 | |
+| 問い合わせ、`ASSERT` | `query`、`assert` | 済\* | |
+| `INSERT`、`UPDATE`、`DELETE`、`MERGE`、`TRUNCATE` | `insert` など | 済\* | 書かない列の既定の値は、読むときに入れる。`UPDATE … FROM` は、`MERGE` として読む。どちらも読んだ木の側にあり、対応は述べていない |
+| `CREATE TABLE … AS`、列だけの `CREATE TABLE`（`TEMP`、`OR REPLACE`、`IF NOT EXISTS`） | `create` | 済\* | `IF NOT EXISTS` も `Step.Ev` にある |
+| `CREATE TABLE LIKE`、`COPY`、`CLONE` | `create` | 済\* | 問い合わせに直した後の `Command` について |
+| `DROP TABLE [IF EXISTS]` | `drop` | 済\* | |
 | 前のジョブで終わった一時テーブルと同じ名前を作るか消す文 | `Scope.ended` | 済\* | 先に付く静かな DROP について、同上 |
-| 1 つの文から複数の `Command` になるもの（キーの検査、既定の値の検査が付く文） | `keyChecks`、`RawStmt.checks` | 済\* | 読んだ文の並びが書かれた文のすることをすること（`Covers`）を、渡された変換について示すこと |
+| 1 つの文から複数の `Command` になるもの（キーの検査、既定の値の検査が付く文） | `keyChecks`、`RawStmt.checks` | 済\* | 読んだ文の並びが書かれた文のすることをすること（`Covers`）を、渡された変換について示すこと。葉は `checked_matched`（`Said/Checks.lean`）。キーの検査にいつも結果があることは `keyChecks_weigh` で、キーのあるテーブルとその指すテーブルの行に、値の意味を持つどの列の値もあること（`Scope.Full`、`Stocked`）を前提とする。既定の値の検査は `tried_weighs` |
 | `CREATE FUNCTION`（SQL、一時的なものも） | `function`、`Scope.functionOf` | 済\* | 作る文は済み。後に残る関数の前提は、本体の検査で断られないこと。呼び出しを本体に置き換えることは、式ごとの条件（`VarTypes.Sees`）で、渡された変換について示すことは残る。部品に `Tree.item_rewritten`、`item_inner` |
 | `CREATE TEMP FUNCTION … LANGUAGE js`（契約） | 同上 | 葉 | 契約の関数としての意味 |
 | `ALTER TABLE` の列の追加、削除、改名、型の変更 | `alter`、`Scope.alterOf` | 済\* | 書かれた文の意味は `Altered`（ReferenceAlter.lean）。読んだ文（内容を作り直す `CREATE OR REPLACE TABLE`、変わらなければ無し）がそのすることをすることは `altered_read`、読み取りとの結び付きは `alterOf_replaced`、葉は `sim_altered`。条件: 前後のどの列の型にも値の意味があること、`W.refuses` でないこと、トランザクションの外であること |
-| `ALTER TABLE` の既定の値、NOT NULL、キー、`SET OPTIONS`（列の設定も）、`ALTER VIEW SET OPTIONS` | `alter`、`options` | 済\* | 読んだ文は無い。前提は、渡した一覧に挙がる文が成功すること（`World.Confirmed`）。既定の値などを後の文が使うことは、読んだ木の側にある |
-| `GRANT` | `access false` | 済\* | 同上。トランザクションの中は、読み取りが断る |
+| `ALTER TABLE` の既定の値、NOT NULL、キー、`SET OPTIONS`（列の設定も）、`ALTER VIEW SET OPTIONS` | `alter`、`options` | 済\* | 読んだ文は無い。前提は、渡した一覧に挙がる文が成功すること（`World.Confirmed`）。期限を付ける `SET OPTIONS` の後に、行が後から消えることは、参照の意味に無く、前提の文（`fadeNote`）が言う。既定の値などを後の文が使うことは、読んだ木の側にある |
+| `GRANT` | `access false` | 済\* | 同上。葉は `passed_matched`（`Said/Checks.lean`）で、対象についての前提の文が、少なくとも 1 つあることは `silent_asks`（文のどの部分も挙げてあることは、述べない）。トランザクションの中は、読み取りが断る |
 | 契約のある処理が行だけを変えるテーブル | `ItemKind.refill` | 葉 | 契約の効果の一部。部品に `item_refilled` |
 
 ## どの形にも付く条件
 
-「済」の形にも、次のどれかに当たるものは、まだ含まれない。
+「済\*」の形にも、次のどれかに当たるものは、まだ含まれない。
 
 1. 関数の本体が別の関数を呼ぶとき（`VarTypes.Sees` を示していない）。
 2. 関数の本体がテーブルを読むとき。
@@ -139,7 +143,8 @@
 5. 契約の関数と、結果が全部は決まらない組み込み関数（`Core.BuiltinFn.rests`）を使うとき。`World.Agrees` は使えず、`timely_all` で述べる。
 6. 読むビューが、スクリプトの書くテーブルに依存するとき（`World.Still`）。
 7. 参照に結果の無い文に行き着く実行（`Outcome.unknown`）。
-8. 期限で消える行、ほかの者も書くテーブルの写し（P1-3 で扱う）。
+8. 前のノードの書いた行か、スクリプトの前から在る行が、文と文の間に期限で消える実行と、ほかの者も書くテーブルの写し（P1-3 で扱う）。
+9. なし（トランザクションの中で期限を過ぎる行は、含む。始まりの前と終わりの後には消えてよく、中では消えない。中で消えないことは、公式文書のスナップショット分離から取った。この場合を名指しする文は無いので、`transactionNote` が、確かめることとして挙げる）。
 
 ## 失敗の扱い
 
@@ -157,6 +162,7 @@
 |---|---|---|---|
 | 定数の名前でない値への `SET @@time_zone` | `zoneComputed`（`Script.Item.steps`） | `Matched.zone` は、どの時刻にも同じ値の時間帯だけを扱う。計算した値を変数に持つ読み方（`ZoneSet.held`）が、書かれた時間帯で計算するのと同じであること | 名前を定数で書く。必要な関数に、時間帯を引数で渡す |
 | `OUT` と `INOUT` の引数が配列の手続きの `CALL` | `scalarOut`（`callPieces`） | 変数が NULL の配列を保つか、空の配列にするかを、公式文書が述べていないので、書かれた文の意味も、読んだ文の意味も、両方を許す。手続きの終わりに写す並びが、書かれた `CALL` のすることを許すことの証明が要る | 配列でない引数にする。手続きの中で、一時テーブルに入れる |
+| 2 回以上の `FOR` で、`ORDER BY` の無い `UNNEST` か `GENERATE_ARRAY` の行を回すもの（`v0.1.0-dev.6` は受け付けた） | `unordered`（`loopFlow`）、`Stmt.rounds` | 公式文書は、`UNNEST` の返す順を述べない（FOR の頁は、順序が決まっていないものから `UNNEST` を除くが、どの順かを書かず、配列の頁は、順序が失われると書く）。どの順でも結果が同じ本体については、その検査と定理があれば受け付けられる。どの回も、ほかの回の書く変数とテーブルを読まないことだけでは足りない。文の時刻は後戻りしないので、回の結果が時刻によるもの（`CURRENT_TIMESTAMP()` や、実行の途中でほかの誰かが書きうる入力を読むもの）では、順を替えると、行と時刻の組が替わる。だから、時刻によらないことも要る | `FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i` と書く |
 | 関数か手続きを作る、計算した `EXECUTE IMMEDIATE` の文字列 | `Dynamic.makesRoutine`（`textPieces`。前から断っている） | 文字列の中で作ったものが、後に残るかどうかが、公式文書に無い | 文字列にせずに書く |
 
 ## 形ごとの証明の分担
@@ -194,25 +200,35 @@
 
 ### 形ごとの作業
 
+期限の作業で、`Matched` までの部品は次のとおり変わった。
+
+- 状態の対応 `Level` は、読んだ側の状態から `World.Off` の行が消えたものが `Like` で対応すること、と読む。葉の補題は `Like` のままで述べ、`Level.even`、`Meets.lag`、`Level.map`（`ReferenceLag.lean`、`ReferenceSim.lean`）でつなぐ。
+- `readsAny` は、時刻ごとに消えてよい行 `g` を受け取る。`World` の値を作るときは、欄 `gone` を与える（消えないなら `fun _ _ _ => False`）。
+- `execute_enters` は、本体の始まりの状態を、消えた後のものとして返す。
+- 開いているトランザクションの中では、`World.Ages` は行を消さない（`ages_inside`）。`Level` には、トランザクションについての部分が無い。
+- `Matched.committed` は、中の並びの `Matched` のほかに、期限についての仮定を持たない。
+- `Matched.undone` は、中の文について、`p.Calm W Γ.procs`（中の文が、消えない周り `W.still` でも同じことをすること）と、`W.still` での `Sim` を取る。前者は `Code.Plain.calm`（中の文、呼べる手続き、読む文字列に `COMMIT` と `ROLLBACK` が無いこと。`ReferenceCalm.lean`）から、後者は、中の並びの `Matched W.still …` に `straight_sim` を当てて出る。`ROLLBACK` で戻す行を、読んだ側が中で失っていないことに要る。
+- `job_permits` と `sim_permits` は、消えてよい行 `G` と、`World.Off` から `G` への対応（`Drops`）を受け取る。
+
 「独立」は、期限で消える行の作業（`docs/written-run-plan.md` の 6 の 2〜5）を待たず、そこで変えるファイルにも触れないこと。どの補題も `Matched` までなので、期限の作業で `Matched` の使い方が変わっても、書き直しは要らない見込みである。
 
 | 形 | `Matched` の構成子 | 計算できる事実から示すこと | 使える部品 | 独立 |
 |---|---|---|---|---|
-| 読み飛ばした文 | `passed` | `World.refuses` が無いことを、`World.Confirmed` と `statementPremises` から。書かれた文の名前と、読み飛ばした文の一覧の対応 | `sim_passed`、`Passed.lean` | はい |
-| `SET (x, y) = e` | `fields` | `Splits`。読んだ問い合わせが値を分けること | `Tree.fields_permits`、`Fields.lean` | はい |
-| `CASE x`、比較、`BEGIN … END` | `hold`、`ifs`、`block` | 値を持つ変数が新しい名前であること、比較の式が `x = v` を読んだものであること | `ReferenceHold.lean` | はい |
-| 必ず失敗するハンドラー | `guarded` | ハンドラーが失敗すること（`Code.Fails`）。ハンドラーの中は読まないこと | `Says.failsYes` と同じ形 | はい |
+| 読み飛ばした文 | `passed` | `World.refuses` が無いことを、`World.Confirmed` と `statementPremises` から。書かれた文の名前と、読み飛ばした文の一覧の対応 | `passed_matched`、`silent_asks`、検査は `asksB`（`Said/Checks.lean`） | はい |
+| `SET (x, y) = e` | `fields` | `Splits`。対応する状態で、読んだ問い合わせが値を分けること | `splits_lays`、`splits_picks`（`Said/Fields.lean`） | はい |
+| `CASE x`、比較、`BEGIN … END` | `hold`、`ifs`、`block` | 値を持つ変数が新しい名前であること、比較の式が `x = v` を読んだものであること | `hold_matched`、`choice_matched`、`block_matched`、検査は `keepsB`（`Said/Blocks.lean`） | はい |
+| 必ず失敗するハンドラー | `guarded` | ハンドラーが失敗すること（`Code.Stops`）。ハンドラーの中は読まないこと | `guarded_matched`、`raises_fails`、`read_shut`、検査は `shutB`（`Said/Blocks.lean`） | はい |
 | 最後の `RETURN` | （`Code.trail`） | 後に行う文が無いこと。`Says.trail` を、RETURN のあるものに広げる | `ReferenceTrail.lean` | P1-7 の担当（`Says` の外側） |
-| `WHILE`、`REPEAT`、`LOOP` | `whilstLast`、`whilstTurn` など | 回ごとに読んだものが、同じ `code` を読んだものであること。最後の回の後に行き着かないこと | `ReferenceLoops.lean` | はい |
-| `FOR` | `each` | `Rows` の並びが、どの時刻にも、読んだ回の行であること（`Fills`、`Linked`） | `Tree.for_round`、`ReferenceRows.lean` | はい |
+| `WHILE`、`REPEAT`、`LOOP` | `whilstLast`、`whilstTurn` など | 回ごとに読んだものが、同じ `code` を読んだものであること。最後の回の後に行き着かないこと | `whilst_matched`、`repeats_matched`、`loop_matched`、`turns_whilst`、`turns_repeats`、`turns_loop`（`Said/Loops.lean`） | はい |
+| `FOR` | `each` | `Rows` の並びが、どの時刻にも、読んだ回の行であること（`Fills`、`Linked`） | `each_matched`、`unturned_matched`、検査は `filled?`（`Said/Loops.lean`）、`Tree.for_round` | はい |
 | 回ごとの同じ `DECLARE` | `block` の中の `declare` | 前の回の変数の表が残っていても、入れ直した値だけが読まれること。読んだ側の `Like` に、使わない表が残ることを許す | `Scope.holdsAll` | いいえ（`Like` に触れる） |
-| キーや既定の値の検査が付く文 | `tables` | `Covers`。検査が、条件を満たす実行で何も変えないこと | `Covers.before`、`Covers.behind`、`Keys.lean` の定理 | はい |
+| キーや既定の値の検査が付く文 | `tables` | `Covers`。検査が、条件を満たす実行で何も変えないこと | `checked_matched`、`passed_checked_matched`、`keyChecks_weigh`、`tried_weighs`（`Said/Checks.lean`） | はい |
 | 列を変える `ALTER` | `alter` | `Altered` を読んだもの。`W.refuses` は `World.Alterable` から | `altered_read`、`alterOf_replaced`、`alter_told` | P1-7 の担当 |
 | 落とす行の上の計算が付く `UPDATE`、`MERGE` | `tables`（場所が 2 つ以上） | `Covers`。加えた問い合わせが何も変えず、どれも同じ時点を読むこと | `Target.beside`、`Matched.tables` は、場所の並びに 1 つの意味を選ばせる | P1-7 の担当 |
 | 計算できる `EXECUTE IMMEDIATE` | `execute`、`lookup`、`into`、`intos` | `Prologue`（`Texts`、`Tests`）。計算した文字列と、解析器に渡した文字列が等しいこと。`World.read` は、解析器の答えが表すもの（信頼境界）で、計算は証明する | `textPieces`、`item_into`、`ReferenceInto.lean` | はい |
 | スクリプトの手続きの `CALL` | `call` | `Calls`、`Backs`。写しの並びが、引数と変数の値を保つこと | `sound_opened`、`ReferenceCall.lean` | はい |
 | `CREATE PROCEDURE`、`CREATE FUNCTION` | `procedure`、`function` | `Creates`。本体の検査で断られないことを、示す前提に結び付けること。後の呼び出しを本体に置き換えること（`VarTypes.Sees`） | `Tree.item_rewritten`、`item_inner` | はい |
-| トランザクション | `committed`、`undone` | `Undoes`。`rows` は、始まりのテーブルの行が、読む列に合うこと | `step_rollbacks`、`WrittenItems.rollback`、`ReferenceUndo.lean` | はい |
+| トランザクション | `committed`、`undone` | `Undoes`。`written` は、`BEGIN` までに書いた行が、読む列に合うこと、`before` は、書いたとは限らないテーブルの、スクリプトの前の中身についての前提。`undone` の `Calm` は、`Code.Plain.calm` から | `committed_matched`、`undone_matched`、`made_restored`、`Matched.made`、`Matched.altered`、`step_rollbacks`、`WrittenItems.rollback`、`ReferenceUndo.lean` | はい |
 | JavaScript の関数、性質だけの分かる関数 | （どの構成子でも、式の意味） | 関数の答えが、選んだ意味の答えの 1 つであること。`World.Agrees` は使わない。答えを 1 つの世界にまとめること | `timely_all`、`ReferenceTime.lean`、`case_limiting` の形 | はい |
 | 中の制限、型付きの定数 | `set`、`declare` | `Assigns` の `type`、`coerced`、`Bounded` を広げること。結論は `Takes`、`Ty.steady`、`Computes`。配列の変数は済み（`settled_steady`。NULL の配列は、NULL のままと空の配列の両方を許す）。残りは、中の制限と、型付きの定数 | `ReferenceAssign.lean`、`ReferenceLimits.lean` | はい。`Assigns` は変えず、`AssignsMore` を足す |
 | 契約による `CALL` と `EXECUTE IMMEDIATE` | `outside`（条件は `Sim` のまま） | 契約の 1 つの効果（`World.outside`）を、読んだ文の並びが許すこと。`outside` の求める `Sim` を、`sim_tables` と同じ形の補題で示す | `step_effects`、`item_refilled`、`refilled_keeps` | はい |

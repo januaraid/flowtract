@@ -65,36 +65,17 @@ theorem null_expr {q : Stmt} {cs : List (Col × Expr)} {g : Head} (hq : Values? 
   · exact ⟨_, rfl⟩
   · cases h2
 
-/-- 題名: 変数の値の問い合わせから作った代入は、問い合わせの式を、変数の型にしたものを計算する
+/-- 題名: 列を 1 つずつ計算する走査の上で、その列を、変数の型にして入れる代入は、列の式を、変数の型にしたものを計算する
 
 変数:
 * `q` — 値の問い合わせ
 * `cs` — 列と式
 * `g` — 1 行だけの走査の列
-* `tables` — 変数のテーブル
-* `names` — 変数の名前
+* `a` — 代入
 * `ts` — 変数の型 -/
-theorem computes_assignOf {q : Stmt} {cs : List (Col × Expr)} {g : Head} (hq : Values? q cs g) {tables names : List String} {ts : List Ty} (hn : names.length = cs.length) (ht : ts.length = cs.length)
-    (hts : ∀ t ∈ ts, t.sql?.isSome = true) : Computes (assignOf tables names ts q) (wrapped q cs ts) := by
-  obtain ⟨hd, hs, ha⟩ := hq.scan
-  have hol : q.output.length = cs.length := by simpa using congrArg List.length hq.output
-  let a := assignOf tables names ts q
-  have hscan : a.scan = layered (.singleRow g) cs := by simp only [a, assignOf, hs, ha, ite_eq_left]
-  have hcl : a.cols.length = cs.length := by simp [a, assignOf, hn, ht]
-  have hvals : a.values = (cs.zip ts).map fun x => q.given x.1.1 x.2 := by
-    have : a.values = ((q.output.map (·.2)).zip ts).map fun x => q.given x.1 x.2 := by simp [a, assignOf, List.zip_map_left, Function.comp_def]
-    rw [this, hq.output]; simp [List.zip_map_left, Function.comp_def]
-  have hids : (a.cols.map (·.id)).Nodup := by
-    have : a.cols.map (·.id) = ((names.zip ts).zipIdx.map (·.2)).map (((q.scan.head.all ++ q.output.map (·.2)).map (·.id)).foldl max 0 + 1 + ·) := by
-      simp only [a, assignOf, List.map_map]
-      exact List.map_congr_left fun _ _ => rfl
-    rw [this, List.zipIdx_map_snd]
-    exact List.Pairwise.map _ (fun a b (hab : a ≠ b) h => hab (Nat.add_left_cancel h)) List.nodup_range'
-  have htypes : ∀ c ∈ a.cols, c.type.sql?.isSome = true := by
-    intro c hc
-    simp only [a, assignOf, List.mem_map] at hc
-    obtain ⟨⟨⟨n, t⟩, k⟩, h1, rfl⟩ := hc
-    exact hts t (List.of_mem_zip (List.fst_mem_of_mem_zipIdx h1)).2
+theorem computes_given {q : Stmt} {cs : List (Col × Expr)} {g : Head} (hq : Values? q cs g) {a : Assign} {ts : List Ty} (ht : ts.length = cs.length) (hscan : a.scan = layered (.singleRow g) cs)
+    (hcl : a.cols.length = cs.length) (hvals : a.values = (cs.zip ts).map fun x => q.given x.1.1 x.2) (hids : (a.cols.map (·.id)).Nodup) (htypes : ∀ c ∈ a.cols, c.type.sql?.isSome = true) :
+    Computes a (wrapped q cs ts) := by
   have hsql : ∀ c ∈ cs, c.1.type.sql?.isSome = true := fun c hc => (hq.types c hc).1
   intro N T
   -- one value in the row of the computed columns
@@ -187,5 +168,37 @@ theorem computes_assignOf {q : Stmt} {cs : List (Col × Expr)} {g : Head} (hq : 
               rw [List.map_snd_zip (by rw [hvals, hcl]; simp [ht])]
               refine .err (a := q.given c t) (by rw [hvals]; exact List.mem_map_of_mem (f := fun x : (Col × Expr) × Ty => q.given x.1.1 x.2) hx) ((given hc (vals_at (cs := cs.map (·.1)) (by simpa [Function.comp_def] using h5) h3)).2.2 h7 (by simpa using h8) _ h9)
             · exact low h1
+
+/-- 題名: 変数の値の問い合わせから作った代入は、問い合わせの式を、変数の型にしたものを計算する
+
+変数:
+* `q` — 値の問い合わせ
+* `cs` — 列と式
+* `g` — 1 行だけの走査の列
+* `tables` — 変数のテーブル
+* `names` — 変数の名前
+* `ts` — 変数の型 -/
+theorem computes_assignOf {q : Stmt} {cs : List (Col × Expr)} {g : Head} (hq : Values? q cs g) {tables names : List String} {ts : List Ty} (hn : names.length = cs.length) (ht : ts.length = cs.length)
+    (hts : ∀ t ∈ ts, t.sql?.isSome = true) : Computes (assignOf tables names ts q) (wrapped q cs ts) := by
+  obtain ⟨hd, hs, ha⟩ := hq.scan
+  have hol : q.output.length = cs.length := by simpa using congrArg List.length hq.output
+  let a := assignOf tables names ts q
+  have hscan : a.scan = layered (.singleRow g) cs := by simp only [a, assignOf, hs, ha, ite_eq_left]
+  have hcl : a.cols.length = cs.length := by simp [a, assignOf, hn, ht]
+  have hvals : a.values = (cs.zip ts).map fun x => q.given x.1.1 x.2 := by
+    have : a.values = ((q.output.map (·.2)).zip ts).map fun x => q.given x.1 x.2 := by simp [a, assignOf, List.zip_map_left, Function.comp_def]
+    rw [this, hq.output]; simp [List.zip_map_left, Function.comp_def]
+  have hids : (a.cols.map (·.id)).Nodup := by
+    have : a.cols.map (·.id) = ((names.zip ts).zipIdx.map (·.2)).map (((q.scan.head.all ++ q.output.map (·.2)).map (·.id)).foldl max 0 + 1 + ·) := by
+      simp only [a, assignOf, List.map_map]
+      exact List.map_congr_left fun _ _ => rfl
+    rw [this, List.zipIdx_map_snd]
+    exact List.Pairwise.map _ (fun a b (hab : a ≠ b) h => hab (Nat.add_left_cancel h)) List.nodup_range'
+  have htypes : ∀ c ∈ a.cols, c.type.sql?.isSome = true := by
+    intro c hc
+    simp only [a, assignOf, List.mem_map] at hc
+    obtain ⟨⟨⟨n, t⟩, k⟩, h1, rfl⟩ := hc
+    exact hts t (List.of_mem_zip (List.fst_mem_of_mem_zipIdx h1)).2
+  exact computes_given hq ht hscan hcl hvals hids htypes
 
 end Flowtract.GoogleSql.Tree.Reference
