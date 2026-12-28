@@ -46,7 +46,7 @@ def dbt (file : String) (p : Studied.Product) : Ground := .source file p.text
 
 /-- 意味: 種別 `kind` のノードのオプションを挙げている、公式文書の項目。 -/
 def optionList (kind : String) : Ground :=
-  .states ("data-definition-language#" ++ if kind = "materialized view" then "materialized_view_option_list" else "view_option_list")
+  .states (if kind = "materialized view" then "data-definition-language#materialized_view_option_list" else "data-definition-language#view_option_list")
 
 def mergeColumns : Never :=
   { reason := "merge_update_columns together with merge_exclude_columns", kinds := ["incremental"], by_ := .dbt

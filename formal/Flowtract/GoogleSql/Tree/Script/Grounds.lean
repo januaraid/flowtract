@@ -110,8 +110,8 @@ def assumed : List (Grounded String) :=
 
 /-! ## Statements that are passed over -/
 
-/-- 意味: データ定義言語のページの、項目 `part` を根拠とする規則。 -/
-def ddlGround (rule part : String) : Grounded String := ⟨rule, [.states ("data-definition-language#" ++ part)], List.cons_ne_nil _ _⟩
+/-- 意味: 公式文書の `page` と `also` を根拠とする規則。 -/
+def ddlGround (rule page : String) (also : List String := []) : Grounded String := ⟨rule, .states page :: also.map .states, List.cons_ne_nil _ _⟩
 
 /-- 意味: 名前が `n` の設定を付ける文が、行にも列にも後の文にも関わらないとする根拠。読み飛ばさない設定には、無い。
 
@@ -119,17 +119,17 @@ def ddlGround (rule part : String) : Grounded String := ⟨rule, [.states ("data
 その後に、データセットの既定の期限が効くかどうかを、文書のこの箇所は述べない。行が古さで消えないことは、外部で確認する前提（`Adapter`）に残る。 -/
 def settingGround (n : String) : Option (Grounded String) :=
   match n with
-  | "description" => some (ddlGround "a text that describes the table, the view or the column" "table_option_list (also view_option_list, ALTER COLUMN SET OPTIONS statement)")
-  | "friendly_name" => some (ddlGround "the same as the property friendlyName of the table resource" "table_option_list (also view_option_list)")
-  | "labels" => some (ddlGround "the same as the property labels of the table resource; setting it replaces the labels there are" "table_option_list (also view_option_list)")
-  | "enable_change_history" => some (ddlGround "turns the change history of the table on or off; FALSE is the default, and TRUE has costs" "table_option_list")
+  | "description" => some (ddlGround "a text that describes the table, the view or the column" "data-definition-language#table_option_list" ["data-definition-language#view_option_list", "data-definition-language#ALTER COLUMN SET OPTIONS statement"])
+  | "friendly_name" => some (ddlGround "the same as the property friendlyName of the table resource" "data-definition-language#table_option_list" ["data-definition-language#view_option_list"])
+  | "labels" => some (ddlGround "the same as the property labels of the table resource; setting it replaces the labels there are" "data-definition-language#table_option_list" ["data-definition-language#view_option_list"])
+  | "enable_change_history" => some (ddlGround "turns the change history of the table on or off; FALSE is the default, and TRUE has costs" "data-definition-language#table_option_list")
   | "partition_expiration_days" => some ⟨"NULL clears the table's own expiration of partitions; whether a default of the dataset applies then is not said there",
       [.states "managing-partitioned-tables#update_the_partition_expiration", .states "data-definition-language#ALTER TABLE SET OPTIONS statement (NULL clears the value of the option)"], List.cons_ne_nil _ _⟩
   | _ => none
 
 /-- 意味: 宣言されたキーを強制しないことの根拠。 -/
-def keyGround (part : String) : Grounded String :=
-  ⟨"keys are declared NOT ENFORCED; BigQuery does not check them, and a query over data that violate them can give a wrong result", [.states ("data-definition-language#" ++ part), .states "primary-foreign-keys"], List.cons_ne_nil _ _⟩
+def keyGround (page : String) : Grounded String :=
+  ⟨"keys are declared NOT ENFORCED; BigQuery does not check them, and a query over data that violate them can give a wrong result", [.states page, .states "primary-foreign-keys"], List.cons_ne_nil _ _⟩
 
 /-- 意味: ALTER の操作 1 つが、テーブルに在る行の値を変えないとする根拠。列を加える、消す、名前か型を変える操作は、文として残すので、無い。設定を付ける操作では、設定ごとの根拠。
 
@@ -137,16 +137,16 @@ def keyGround (part : String) : Grounded String :=
 def _root_.Flowtract.GoogleSql.Tree.RawAction.grounds : RawAction → List (Option (Grounded String))
   | .options os | .columnOptions _ _ os => os.map fun o => settingGround o.2.1
   | .add .. | .drop .. | .rename .. | .retype .. => []
-  | .dropRequired .. => [some (ddlGround "removes the constraint NOT NULL from the column; an error if there is none" "ALTER COLUMN DROP NOT NULL statement")]
+  | .dropRequired .. => [some (ddlGround "removes the constraint NOT NULL from the column; an error if there is none" "data-definition-language#ALTER COLUMN DROP NOT NULL statement")]
   | .setDefault .. => [some ⟨"a default that is set on a column affects only rows inserted later; the rows there are stay as they are", [.states "default-values"], List.cons_ne_nil _ _⟩]
-  | .dropDefault .. => [some (ddlGround "removes the default of the column, which is the same as setting it to NULL; an error if there is none. Later rows without a value get NULL (`Scope.alterOf`)" "ALTER COLUMN DROP DEFAULT statement")]
-  | .addKey _ (.primary ..) _ => [some (keyGround "ALTER TABLE ADD PRIMARY KEY statement")]
-  | .addKey _ (.foreign ..) _ => [some (keyGround "ALTER TABLE ADD FOREIGN KEY statement")]
-  | .dropKey _ none => [some (ddlGround "drops the primary key of the table" "ALTER TABLE DROP PRIMARY KEY statement")]
-  | .dropKey _ (some _) => [some (ddlGround "drops a constraint of the table, a foreign key for example" "ALTER TABLE DROP CONSTRAINT statement")]
+  | .dropDefault .. => [some (ddlGround "removes the default of the column, which is the same as setting it to NULL; an error if there is none. Later rows without a value get NULL (`Scope.alterOf`)" "data-definition-language#ALTER COLUMN DROP DEFAULT statement")]
+  | .addKey _ (.primary ..) _ => [some (keyGround "data-definition-language#ALTER TABLE ADD PRIMARY KEY statement")]
+  | .addKey _ (.foreign ..) _ => [some (keyGround "data-definition-language#ALTER TABLE ADD FOREIGN KEY statement")]
+  | .dropKey _ none => [some (ddlGround "drops the primary key of the table" "data-definition-language#ALTER TABLE DROP PRIMARY KEY statement")]
+  | .dropKey _ (some _) => [some (ddlGround "drops a constraint of the table, a foreign key for example" "data-definition-language#ALTER TABLE DROP CONSTRAINT statement")]
 
 /-- 意味: IF EXISTS と書かれた ALTER TABLE が、対象の無いときに何もしないとする根拠。 -/
-def quietGround : Grounded String := ddlGround "with IF EXISTS the statement has no effect when the table does not exist" "ALTER TABLE SET OPTIONS statement"
+def quietGround : Grounded String := ddlGround "with IF EXISTS the statement has no effect when the table does not exist" "data-definition-language#ALTER TABLE SET OPTIONS statement"
 
 /-- 意味: GRANT が、権限のほかに何も変えないとする根拠。 -/
 def grantGround : Grounded String := ⟨"grants roles to users on BigQuery resources (SCHEMA, TABLE, VIEW, EXTERNAL TABLE, PROJECT)", [.states "data-control-language#grant_statement"], List.cons_ne_nil _ _⟩
@@ -167,7 +167,7 @@ Not in the table, and refused: `filteredDataViewer`, whose one permission is `ge
 意味: 与えてよい役割が、見える行と値を変える権限（`sightPermissions`）を含まないとする根拠。`roleTable` の 13 の役割の、それぞれの項を読んだ。`dataOwner` は、それらの権限を含まないが、
 行のアクセス制御とデータポリシーを変えられる。 -/
 def rolesGround : Grounded String :=
-  ⟨"the entry of every role that may be given lists none of the permissions that show other rows or values", [.states "access-control#bigquery_predefined_iam_roles"], List.cons_ne_nil _ _⟩
+  ⟨"the entry of every role that may be given lists none of the permissions that show other rows or values", [.states "access-control#BigQuery predefined IAM roles"], List.cons_ne_nil _ _⟩
 
 /-! Every setting that is passed over has a ground, and no setting that is refused has one but the expiration of partitions, of which only the value NULL is passed over. -/
 

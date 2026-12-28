@@ -1,0 +1,223 @@
+page	section	recorded	hash
+access-control	BigQuery predefined IAM roles	2026-12-28	d049f93807d4759f
+aead_encryption_functions		2026-12-28	16fa4840dfa386d4
+aggregate-function-calls		2026-12-28	847c6ee728030130
+aggregate_functions		2026-12-28	967667905f47a5a2
+aggregate_functions	any_value	2026-12-28	0a5588af4c6ac175
+aggregate_functions	array_agg	2026-12-28	625c0a244ddf79aa
+aggregate_functions	array_concat_agg	2026-12-28	044a8a8960463ef7
+aggregate_functions	avg	2026-12-28	0928032d8083019e
+aggregate_functions	bit_and	2026-12-28	30d552fa5dbc9c09
+aggregate_functions	bit_or	2026-12-28	3419b0ab85675a31
+aggregate_functions	bit_xor	2026-12-28	78a25cda2e94bd20
+aggregate_functions	count	2026-12-28	3337799e84d5407d
+aggregate_functions	countif	2026-12-28	bdd351dbfa40a581
+aggregate_functions	max	2026-12-28	312eeb960cef11cf
+aggregate_functions	min	2026-12-28	bd703750e6a34e9d
+aggregate_functions	string_agg	2026-12-28	0978399042c746c5
+aggregate_functions	sum	2026-12-28	b35a92da22ea59ae
+approximate_aggregate_functions		2026-12-28	6457755199ba5af5
+array_functions		2026-12-28	c8ff3ceabfa57d9d
+bigqueryml-syntax-distance		2026-12-28	6ab74c1492fdb97c
+bigqueryml-syntax-generate-embedding	arguments	2026-12-28	bbaf7c7eaf6ce749
+bigqueryml-syntax-generate-embedding	output	2026-12-28	1053ea003f2c7621
+bigqueryml-syntax-generate-text	arguments	2026-12-28	fe4ed3ebfb14d74f
+bigqueryml-syntax-generate-text	output	2026-12-28	14c2e6ffd35b16c0
+bigqueryml-syntax-predict	output	2026-12-28	98fcbeb0e9f860c2
+clustered-tables	cluster_column_types	2026-12-28	5a5b2ea8269c75f6
+compression-functions		2026-12-28	ae591c9960998233
+conditional_expressions	coalesce	2026-12-28	18626cbeaf919cb8
+conditional_expressions	if	2026-12-28	3250395c303360ee
+conditional_expressions	ifnull	2026-12-28	e7db96112f01b0ca
+conditional_expressions	short_circuiting	2026-12-28	5694a7216a46bd17
+conversion_functions		2026-12-28	aa4f1bd17df25f16
+conversion_functions	cast_as_bool	2026-12-28	c004d3d416dcfa9f
+conversion_functions	cast_as_bytes	2026-12-28	ff789ae5fde15bfa
+conversion_functions	cast_as_date	2026-12-28	e87f3e182ddc8f5a
+conversion_functions	cast_as_datetime	2026-12-28	ca0e0e757ae3ced2
+conversion_functions	cast_as_floating_point	2026-12-28	1c2ae1b92b4c5f39
+conversion_functions	cast_as_integer	2026-12-28	ff5ba48a33dc3921
+conversion_functions	cast_as_interval	2026-12-28	82926899147dee19
+conversion_functions	cast_as_range	2026-12-28	9a720511775ab3c7
+conversion_functions	cast_as_string	2026-12-28	ee6f2d32a86f77c7
+conversion_functions	cast_as_time	2026-12-28	e95ed1747a9c7236
+conversion_functions	cast_as_timestamp	2026-12-28	420721500774500f
+conversion_functions	cast_bignumeric	2026-12-28	69cc176d902366fb
+conversion_functions	cast_numeric	2026-12-28	43ba21af79bf9df2
+conversion_functions	parse_bignumeric	2026-12-28	f90dde41d3122f90
+conversion_functions	parse_numeric	2026-12-28	ac15e67c8f81c318
+conversion_functions	safe_casting	2026-12-28	c62226362898331d
+conversion_rules	coercion	2026-12-28	5dd9d155db31d57c
+customer-managed-encryption	key_resource_id	2026-12-28	869fda946c1eed58
+data-control-language	grant_statement	2026-12-28	5883d8aae337a8e4
+data-definition-language	ALTER COLUMN DROP DEFAULT statement	2026-12-28	efc797dc06c5cb02
+data-definition-language	ALTER COLUMN DROP NOT NULL statement	2026-12-28	63a4854b3bbdb077
+data-definition-language	ALTER COLUMN SET OPTIONS statement	2026-12-28	32f47774540a6c69
+data-definition-language	ALTER TABLE ADD FOREIGN KEY statement	2026-12-28	25a747cd968a059c
+data-definition-language	ALTER TABLE ADD PRIMARY KEY statement	2026-12-28	3de3225d1a8416c5
+data-definition-language	ALTER TABLE DROP CONSTRAINT statement	2026-12-28	cedbee1729abd38d
+data-definition-language	ALTER TABLE DROP PRIMARY KEY statement	2026-12-28	6b0771c064b6268b
+data-definition-language	ALTER TABLE SET OPTIONS statement	2026-12-28	0cc4f336beb7696e
+data-definition-language	clustering_column_list	2026-12-28	701fbf0b568e4e53
+data-definition-language	column_name_and_column_schema	2026-12-28	a496d89c21c3f003
+data-definition-language	column_option_list	2026-12-28	2d32c64d90ef2430
+data-definition-language	create_function_statement	2026-12-28	612f4d66180901ba
+data-definition-language	create_table_statement	2026-12-28	bf5d5b421062ad32
+data-definition-language	drop_table_statement	2026-12-28	ff1afbfa4029b756
+data-definition-language	materialized_view_option_list	2026-12-28	51331e1a0a8984e1
+data-definition-language	partition_expression	2026-12-28	e3492534f48fc62d
+data-definition-language	table_option_list	2026-12-28	d0fdf4c55bb385d9
+data-definition-language	view_option_list	2026-12-28	adf59e7d9f62d2e0
+data-types	array_nulls	2026-12-28	5503bf4f08759075
+data-types	canonical_format_for_timestamp_literals	2026-12-28	732ddbfa304d6a70
+data-types	floating_point_semantics	2026-12-28	9829046bc711c590
+data-types	floating_point_types	2026-12-28	a113747f5e70fc35
+data-types	groupable_data_types	2026-12-28	648e373a4a88340d
+data-types	grouping_with_floating_point_types	2026-12-28	81d35b3629cefe3c
+data-types	interval_type	2026-12-28	8891df9ff3e7a666
+data-types	orderable_nulls	2026-12-28	267d298abb457f2e
+data-types	parameterized_bytes_type	2026-12-28	87a3d55902afae64
+data-types	parameterized_decimal_type	2026-12-28	1b553ab290a334e5
+data-types	parameterized_string_type	2026-12-28	dc1959dc92a60b21
+data-types	timestamp_type	2026-12-28	7ffb19c289d4d90f
+date_functions		2026-12-28	2ecb87ba07bedc16
+datetime_functions		2026-12-28	ed8a195defe86086
+debugging-statements	assert	2026-12-28	f659d3f18c4c950a
+debugging_functions		2026-12-28	b7e892afca41f34c
+debugging_functions	error	2026-12-28	e595fbff775a275e
+default-values		2026-12-28	68e938240be3d033
+dml-syntax	delete_statement	2026-12-28	3aa2ba6f301a57a0
+dml-syntax	insert_statement	2026-12-28	eb261ef459cdebd4
+dml-syntax	merge_statement	2026-12-28	e08fbd64a97dab0e
+dml-syntax	truncate_table_statement	2026-12-28	9aecda6b9fe05025
+dml-syntax	update_statement	2026-12-28	538315b49d4e2413
+fpe_functions		2026-12-28	dcec71638a2b2fa0
+functions-reference		2026-12-28	fa82320a5d40bb04
+functions-reference	safe_prefix	2026-12-28	2786d0bc04b96a9c
+geography_functions		2026-12-28	9da50ffe0a26d39f
+hll_functions		2026-12-28	741389e0428888d7
+interval_functions	justify_days	2026-12-28	d6f0bedfa7b138d1
+interval_functions	justify_hours	2026-12-28	d3b2c78a329140b8
+interval_functions	justify_interval	2026-12-28	26812b9b518fd45d
+interval_functions	make_interval	2026-12-28	9b73484c4a845577
+json_functions		2026-12-28	76ff4ef139efe055
+json_functions	json_encodings	2026-12-28	aad57d24dd9f99fb
+kll_functions		2026-12-28	c07805087e201ebe
+labels-intro	requirements	2026-12-28	dff73267551e1a53
+lexical	reserved_keywords	2026-12-28	74624ab3958eb013
+managing-partitioned-tables	copying_partitions	2026-12-28	6193e860465da888
+managing-partitioned-tables	update_the_partition_expiration	2026-12-28	93388578e59dd073
+materialized-views-intro	key_characteristics	2026-12-28	68d91a54f21f9b9b
+mathematical_functions		2026-12-28	8c527666f70128dc
+mathematical_functions	rand	2026-12-28	36a259b5e6c56018
+multi-statement-queries		2026-12-28	ace6c22f556dcc25
+navigation_functions		2026-12-28	76e24053e0d1e222
+navigation_functions	first_value	2026-12-28	7b64c019f518e9a9
+navigation_functions	lag	2026-12-28	1ccd215dcba4d6c9
+navigation_functions	last_value	2026-12-28	3edd9f05efd1ead3
+navigation_functions	lead	2026-12-28	d4e4745a71b8755a
+navigation_functions	nth_value	2026-12-28	5e690381eb418123
+navigation_functions	percentile_cont	2026-12-28	9199d43ae53ad311
+navigation_functions	percentile_disc	2026-12-28	d8cd9929198ef5aa
+net_functions		2026-12-28	8f37f8f84983c05e
+numbering_functions		2026-12-28	ba19e6a3697cf3aa
+numbering_functions	cume_dist	2026-12-28	c485249b0d30a027
+numbering_functions	dense_rank	2026-12-28	fb929bc89c964ea4
+numbering_functions	ntile	2026-12-28	a87a881f858efc41
+numbering_functions	percent_rank	2026-12-28	9687f9f99e611c3b
+numbering_functions	rank	2026-12-28	112543f8274ea579
+numbering_functions	row_number	2026-12-28	2bbd20903fa1bbb0
+operators		2026-12-28	3ba12d3a42da6018
+operators	comparison_operators	2026-12-28	8e47b72f8a6c43e1
+operators	date_arithmetics_operators	2026-12-28	3ee71c1605435f46
+operators	datetime_subtraction	2026-12-28	e00803fb4dcf9c95
+operators	in_operators	2026-12-28	a28981dfd81bc58a
+operators	interval_arithmetic_operators	2026-12-28	0a4f85d4808a4cfd
+operators	logical_operators	2026-12-28	3b0619f640e4c4ae
+primary-foreign-keys		2026-12-28	cc492aaecf71e83a
+procedural-language	case	2026-12-28	84f6df909363506f
+procedural-language	declare	2026-12-28	3eedc763d199b7ac
+procedural-language	execute_immediate	2026-12-28	cec74559239f8db7
+procedural-language	if	2026-12-28	f99b7e5ec95e6129
+procedural-language	set	2026-12-28	b941240ac2d89f20
+query-syntax	correlated_join	2026-12-28	052c1721ef327555
+query-syntax	cross_join	2026-12-28	372180a6ce7fc763
+query-syntax	from_clause	2026-12-28	7211b58b04ed916a
+query-syntax	full_join	2026-12-28	2d9e125371c3aa9e
+query-syntax	group_by_clause	2026-12-28	e7b0953bf3c4cb36
+query-syntax	having_clause	2026-12-28	3eed48301b906ce1
+query-syntax	inner_join	2026-12-28	ebf4e8e66573fb03
+query-syntax	left_join	2026-12-28	0189f507a1c2b3c9
+query-syntax	limit_and_offset_clause	2026-12-28	e6ee5ca9203044ae
+query-syntax	order_by_clause	2026-12-28	7fbc61e7a20ff2e9
+query-syntax	qualify_clause	2026-12-28	004cee05c91c8eaf
+query-syntax	recursive_cte	2026-12-28	b3065b21a85dc5e1
+query-syntax	recursive_keyword	2026-12-28	a9e23039acd52009
+query-syntax	right_join	2026-12-28	46b75f8c4cbc6052
+query-syntax	select_distinct	2026-12-28	a6dd317a328ce4a2
+query-syntax	select_expression	2026-12-28	6abddc2e4df23560
+query-syntax	select_list	2026-12-28	af52baf57d09a237
+query-syntax	sequences_of_joins	2026-12-28	71c7b5918433ca5b
+query-syntax	set_operators	2026-12-28	9e2de61a28782d1a
+query-syntax	sql_syntax	2026-12-28	3bf782c232f031c0
+query-syntax	union	2026-12-28	75007a19c6ee610b
+query-syntax	unnest_and_nulls	2026-12-28	8bc6e3164d522223
+query-syntax	unnest_operator	2026-12-28	05e8610557699777
+query-syntax	where_clause	2026-12-28	43e41d9065e624ba
+query-syntax	with_clause	2026-12-28	f1d6bd32b9797564
+querying-partitioned-tables	isolate_the_partitioning_column_or_use_supported_functions	2026-12-28	1d839ca4468de5eb
+querying-partitioned-tables	query_an_ingestion-time_partitioned_table	2026-12-28	f4b28d3c1defca45
+querying-partitioned-tables	require_a_partition_filter_in_queries	2026-12-28	aaac350d72a29b1c
+querying-partitioned-tables	use_a_constant_filter_expression	2026-12-28	3f37201a36cdcb45
+range-functions		2026-12-28	3da56a24d391c9e9
+reference/rest/v2/Job	JobConfigurationTableCopy	2026-12-28	1fafc5cabe195b85
+schemas	column_names	2026-12-28	a5b4a551c05972f4
+schemas	flexible-column-names	2026-12-28	46a6ae077474f38f
+search_functions	vector_search	2026-12-28	ac51849038f4c8cd
+security_functions		2026-12-28	d34f6f9559ca5009
+statistical_aggregate_functions		2026-12-28	89ede38e4d4219b7
+string_functions		2026-12-28	8a2d1d21c17e8103
+string_functions	byte_length	2026-12-28	5478430760a87071
+string_functions	char_length	2026-12-28	f0bfbe9d70046276
+string_functions	code_points_to_bytes	2026-12-28	72b9cba00fdbe2a7
+string_functions	edit_distance	2026-12-28	cf24067e1896a4d3
+string_functions	ends_with	2026-12-28	5a538fb97d035b95
+string_functions	from_hex	2026-12-28	f25cc80ff4e9b973
+string_functions	left	2026-12-28	0c517ac872811e9e
+string_functions	lpad	2026-12-28	18210c8ceb49e0df
+string_functions	ltrim	2026-12-28	94540c8e76af92cf
+string_functions	repeat	2026-12-28	a1b3911e7fd55f61
+string_functions	replace	2026-12-28	9644a84281eca4f8
+string_functions	reverse	2026-12-28	ba11688897594d3b
+string_functions	right	2026-12-28	80ca8285d3f596b5
+string_functions	rpad	2026-12-28	0ba1f0597c882e78
+string_functions	rtrim	2026-12-28	4d63fd7f6cba8c5d
+string_functions	split	2026-12-28	3eab16ae63fddab2
+string_functions	starts_with	2026-12-28	ca16a076ccdcaf83
+string_functions	strpos	2026-12-28	576438776cec769a
+string_functions	substr	2026-12-28	847a5403b3667fb8
+string_functions	to_base32	2026-12-28	78a4889fa37d4a4c
+string_functions	to_base64	2026-12-28	39b56bb50d5c1ea2
+string_functions	to_code_points	2026-12-28	d8e7c16d98d0a9ab
+string_functions	to_hex	2026-12-28	15d9f76b336aad13
+string_functions	translate	2026-12-28	85e44bf6b849206e
+string_functions	trim	2026-12-28	4f5fc0cefb298f24
+string_functions	unicode	2026-12-28	f0e86084f14bfc27
+subqueries	correlated_subquery_concepts	2026-12-28	e1c9f34e62faae0b
+subqueries	evaluation_rules_subqueries	2026-12-28	089cc0e4da9214c9
+subqueries	exists_subquery_concepts	2026-12-28	4715f144fb683fac
+subqueries	scalar_subquery_concepts	2026-12-28	9553b0d14996ece0
+tables-intro	standard-tables	2026-12-28	9a6caeaca6a58cfa
+tags		2026-12-28	f8f871baeb4414da
+time-series-functions		2026-12-28	a5d745df9c6b32a3
+time_functions		2026-12-28	a5e427ca4bdd6772
+timestamp_functions		2026-12-28	aaa8139d06937cc4
+timestamp_functions	current_timestamp	2026-12-28	c8b03f3c35c4c17d
+timestamp_functions	timestamp_add	2026-12-28	fda5da2e1f608d18
+timestamp_functions	timestamp_diff	2026-12-28	6c478c9499b2f611
+timestamp_functions	timestamp_seconds	2026-12-28	31c3a38478252597
+timestamp_functions	unix_seconds	2026-12-28	445994745bb54a10
+utility-functions	generate_uuid	2026-12-28	c90c29222167dfc4
+views-intro	introduction-to-logical-views	2026-12-28	8a92c64cbc4a888f
+window-function-calls	def_over_clause	2026-12-28	e298e9f58c91ae89
+window-function-calls	def_window_frame	2026-12-28	042e70e30fe5646d

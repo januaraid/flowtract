@@ -20,11 +20,11 @@ def Dataform.file (f : String) : Ground := .source f Studied.Product.dataform.te
 /-- 意味: Dataform のキーの表と、その根拠。 -/
 def Dataform.settingGrounds : List (Grounded (List Field)) :=
   let core := Dataform.file "core.proto"
-  let options (list : String) := .states ("data-definition-language#" ++ list) :: [Dataform.file "configs.proto (additional_options)"]
+  let options (list : String) := .states list :: [Dataform.file "configs.proto (additional_options)"]
   [{ rule := targetFields, grounds := [core] }, { rule := columnFields, grounds := [core] }, { rule := descriptorFields, grounds := [core] },
     { rule := programDescriptorFields, grounds := [core, Dataform.file "jit.proto"] },
-    { rule := optionFields true, grounds := options "table_option_list" }, { rule := optionFields false, grounds := options "table_option_list" },
-    { rule := materializedOptionFields, grounds := options "materialized_view_option_list" }, { rule := viewOptionFields, grounds := options "view_option_list" },
+    { rule := optionFields true, grounds := options "data-definition-language#table_option_list" }, { rule := optionFields false, grounds := options "data-definition-language#table_option_list" },
+    { rule := materializedOptionFields, grounds := options "data-definition-language#materialized_view_option_list" }, { rule := viewOptionFields, grounds := options "data-definition-language#view_option_list" },
     { rule := bigqueryFields true, grounds := [core] }, { rule := bigqueryFields false, grounds := [core] }, { rule := plainFields, grounds := [core] },
     { rule := materializedFields, grounds := [core] }, { rule := incrementalFields, grounds := [core] }, { rule := jitFields, grounds := [core, Dataform.file "jit.proto"] },
     { rule := operationFields, grounds := [core] }, { rule := topFields, grounds := [core] }, { rule := projectFields, grounds := [core] }, { rule := declarationFields, grounds := [core] }]
