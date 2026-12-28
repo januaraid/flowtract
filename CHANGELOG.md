@@ -51,6 +51,12 @@ Verify the targets concerned again, and write the proofs over such variables aga
   new verification; the comparison has a new row, `statements`. A result that does contradict itself stays refused (3), and the reason now names each place.
 - A write inside an `EXECUTE IMMEDIATE` whose text is made of constants counts where Flowtract looks for other entries of the project that write a table.
 - The premise about expirations says that no row leaves the target of a statement while the statement runs, and what follows if that is not so.
+- The premise that sizes fit into INT64 says where: wherever the engine may evaluate them in the run, in whatever permitted order, also on rows that a condition or a join
+  drops, whichever permitted result it chooses (`RAND`, `ANY_VALUE`, `LIMIT` without a total order), and whichever permitted answer an external call gives. Until now it spoke of the numbers that a COUNT "gives in this run". The hypothesis of the goals is the
+  same as before; the sentence said less than it. The sentence also names every function it is about.
+- A generated premise that comes from a materialized view names the view, not `<name>@kept`.
+- The premise about the rows of an input says, too, that no array has more elements than INT64 can count. It was a premise before, and not said.
+- No such premise is added any more for `ARRAY_LENGTH`, `ARRAY_AGG` with a `LIMIT`, `NTILE`, and the grand total of `GROUPING SETS`, `ROLLUP` and `CUBE`, where it was not needed.
 - The texts of the refusals about tables that lose rows by age name the cause and what to write instead.
 - **Contracts for temporary JavaScript functions have to be written anew.** The code reads its parameters by their names, but the contract did not say them: after
   `f(a STRING, b STRING)` was changed to `f(b STRING, a STRING)` with the same code, the contract of the earlier function went on being used. The `variant`

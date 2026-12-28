@@ -114,6 +114,9 @@ theorem commands_log {s : Scope} {place : Option String} {joined : List (Col × 
   split
   case h_7 =>
     intro r h
+    split at h
+    · have e := passOver_log _ h
+      exact e
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact createOf_log b h1
   case h_8 => exact functionOf_log

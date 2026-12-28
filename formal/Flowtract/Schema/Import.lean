@@ -19,21 +19,20 @@ connects to anything**; who obtains the metadata, and how, is outside Flowtract.
 |---|---|
 | `tableReference` (`projectId`, `datasetId`, `tableId`; no other member) | consumed: the table name `projectId.datasetId.tableId` |
 | `schema` (`fields`; no other member) | consumed |
-| `type` | consumed: must be present and `TABLE`. A view, a materialized view, an external table and a snapshot (`VIEW`, `MATERIALIZED_VIEW`, `EXTERNAL`, `SNAPSHOT`, any other value) are refused: what a query sees of them was not examined. A resource that does not state its kind is refused as well: the kind is never assumed |
-| `kind`, `etag`, `id`, `selfLink`, `location`, `description`, `friendlyName`, `labels`, `creationTime`, `lastModifiedTime` | ignored: identification and administration of the table; says nothing about its columns |
+| `type` | consumed: must be present and one of `kinds`. What a query sees of a view, a materialized view and an external table are the columns of `schema`; no mode REQUIRED is taken from them (`Column.optional`), and no pseudo column. A resource that does not state its kind is refused: the kind is never assumed |
+| the members of `tableMembers` with `.idle` (administration, sizes, storage layout, access, replicas, staleness, keys, the definition of a view, …) | ignored, each with its ground there |
 | `expirationTime` | the table is deleted as a whole at that time. For a wildcard table this is a loss of rows, because its tables go one after the other: `expires := .anyRow`. For another table it is not carried into the declaration; that the table is read before that time is among the premises of every reading (`Adapter.outsidePremises`) |
-| `numBytes`, `numLongTermBytes`, `numRows`, `numActiveLogicalBytes`, `numLongTermLogicalBytes`, `numTotalLogicalBytes`, `numActivePhysicalBytes`, `numLongTermPhysicalBytes`, `numTimeTravelPhysicalBytes`, `numTotalPhysicalBytes`, `numCurrentPhysicalBytes`, `numPartitions` | ignored: sizes of the stored data; a declaration is about the shape, never about the rows |
 | `timePartitioning` | `type` and `field` consumed: a table partitioned by the time of ingestion (no `field`) gets the pseudo column `_PARTITIONTIME`, and `_PARTITIONDATE` where the partitions are days (partitioned-tables: the other partitions have none). Both can be NULL: they are, for rows still in the streaming buffer. With `expirationMs` the declaration gets `expires := .partitions` with the column (`_PARTITIONTIME` without a `field`), the unit and the number; `.anyRow` where one of them is not understood, and for a wildcard table |
-| `rangePartitioning`, `clustering`, `requirePartitionFilter` | ignored: storage layout |
-| every other member | refused, by name |
+| `isCaseInsensitive` | false ignored; true refused: two spellings of a name are then one table, and Flowtract takes them for two |
+| `model` | refused: the resource is a model and has no columns |
+| every other member | refused, by name: it is in no documentation Flowtract was made with |
+
+The list of the members is that of the public description of the REST API (`Table`, `TableFieldSchema`; revision 20261203). A member that says something a
+declaration has no place for, but that can matter, is not dropped without a word: `notesOfTable`.
 
 **Wildcard tables.** `bq show` knows no wildcard. The resource of the newest of the tables, with a `tableId` that ends with `*` written into it, becomes
 the declaration of the wildcard table (`Table.forWildcard`): with the pseudo column `_TABLE_SUFFIX`, and with every REQUIRED column, and every
 REQUIRED field inside a STRUCT, NULLABLE, because an older table can lack it or can have it without that mode.
-
-A view, a materialized view, an external table and a table with constraints carry
-members that are not in this table and are therefore refused: what they mean for the
-columns a query sees was not examined.
 
 ## What is read from a field of the schema
 
@@ -44,12 +43,11 @@ columns a query sees was not examined.
 | `mode` | consumed; absent means NULLABLE (the documented default of the API) |
 | `fields` | consumed for `RECORD` / `STRUCT`; refused on any other type |
 | `rangeElementType` (`type`; no other member) | consumed for `RANGE`; refused on any other type |
-| `maxLength`; `precision`, `scale` | consumed as the type parameters (`[maxLength]`; `[precision]` or `[precision, scale]`), a decimal number written as a number or as a text; refused inside a STRUCT (a declared STRUCT field has no place for them) |
+| `maxLength`; `precision`, `scale` | consumed as the type parameters (`[maxLength]`; `[precision]` or `[precision, scale]`), a decimal number written as a number or as a text. A field inside a STRUCT has no place for them: a note (`notesOfTable`) |
 | `timestampPrecision` | consumed for `TIMESTAMP`, as the type parameter (documented values: 6, the default, and 12); refused on any other type. Inside a STRUCT more than 6 digits make a type of its own (`inside`) |
-| `collation` | consumed; refused inside a STRUCT (no place for it) |
-| `description` | ignored: documentation (it is not carried into the declaration) |
-| `policyTags` | ignored: access control of the column; the shape of the table does not depend on it |
-| `defaultValueExpression`, `roundingMode` and every other member | refused, by name |
+| `collation` | consumed. Inside a STRUCT a collated text makes a type of its own (`collated`), so that a statement that reads the table is refused as one with a collated column is |
+| the members of `fieldMembers` with `.idle` (documentation, access control, what a statement that writes gives a column) | ignored, each with its ground there |
+| every other member | refused, by name |
 
 A JSON document with a repeated key must not arrive here: the value type keeps the first
 (`Flowtract.Adapter.Json`); rejecting it is the business of whoever parses the bytes.
@@ -88,10 +86,23 @@ def natOfJson? : Json → Option Nat
   | .str t => natOfText? t
   | _ => none
 
-/-- The members of a schema field that are consumed or ignored (see the table above). -/
-def fieldMembers : List String :=
-  ["name", "type", "mode", "fields", "rangeElementType", "maxLength", "precision", "scale", "timestampPrecision",
-    "collation", "description", "policyTags"]
+/-- 意味: メタデータの項目の扱い。読むか、宣言に効かないので読まないか（その根拠を持つ）。どちらでもない項目は断る。 -/
+inductive Member where
+  | read
+  | idle (ground : String)
+  deriving DecidableEq
+
+private def written : String := "what a statement that writes the table gives the column; the rows that are read do not depend on it. A statement of the project that relies on it says so among its outside premises"
+private def access : String := "who may read the values, and whether they are masked: access rights are confirmed outside"
+
+/-- 意味: スキーマの項目の、公式の一覧にある項目のすべてと、その扱い。 -/
+def fieldMembers : List (String × Member) :=
+  [("name", .read), ("type", .read), ("mode", .read), ("fields", .read), ("rangeElementType", .read), ("maxLength", .read), ("precision", .read),
+    ("scale", .read), ("timestampPrecision", .read), ("collation", .read),
+    ("description", .idle "documentation"), ("categories", .idle "deprecated; says nothing about the values"),
+    ("policyTags", .idle access), ("dataPolicies", .idle access), ("dataPolicyList", .idle access), ("dataGovernanceTagsInfo", .idle access),
+    ("defaultValueExpression", .idle written), ("roundingMode", .idle written), ("generatedColumn", .idle written),
+    ("foreignTypeDefinition", .idle "the name of the type in another system; the type is FOREIGN, which has no meaning here")]
 
 /-- What a schema field says besides its name: type, mode, parameters, collation. -/
 structure FieldParts where
@@ -107,6 +118,13 @@ TIMESTAMP with more than 6 digits is another set of values.
 意味: STRUCT の項目か RANGE の要素の型 `t` に、型の引数 `ps` があるときの、宣言に書く型。マイクロ秒より細かい TIMESTAMP は、知らない型とする。 -/
 def inside (t : ColType) (ps : List Nat) : ColType :=
   if t == .timestamp && ps.any (6 < ·) then .other ("TIMESTAMP(" ++ ", ".intercalate (ps.map toString) ++ ")") else t
+
+/-- A collation changes which texts are equal, and a declared field of a STRUCT has no place for it.
+
+意味: STRUCT の項目の型 `t` に照合順序 `c` があるときの、宣言に書く型。値の意味を持たない、知らない型とする。 -/
+def collated (t : ColType) : Option String → ColType
+  | none => t
+  | some c => .other (t.text ++ " COLLATE '" ++ c ++ "'")
 
 /-- The type parameters a field states. -/
 def paramsOf (what : String) (j : Json) : Except String (List Nat) :=
@@ -145,7 +163,7 @@ def fieldOfJson : (fuel : Nat) → Json → Except String FieldParts
       | none => .error "schema field: member name is missing or not a text"
       | some name =>
         let what := "schema field " ++ name
-        match unknownMember fieldMembers j with
+        match unknownMember (fieldMembers.map (·.1)) j with
         | some k => .error (what ++ ": member " ++ k ++ " is not supported")
         | none =>
           match j.getStr? "type" with
@@ -171,9 +189,7 @@ def fieldOfJson : (fuel : Nat) → Json → Except String FieldParts
                   match fieldOfJson fuel x with
                   | .error e => .error e
                   | .ok p =>
-                    if (p.params.isEmpty || p.type == .timestamp) && p.collation.isNone then .ok (Field.mk p.name (inside p.type p.params) p.mode)
-                    else .error (what ++ ": field " ++ p.name ++
-                      " of the STRUCT has a type parameter or a collation, which a declaration cannot state there")
+                    .ok (Field.mk p.name (collated (inside p.type p.params) p.collation) p.mode)
               | some _ => .error (what ++ ": member fields is not an array")
               | none => .error (what ++ ": a " ++ tn ++ " without member fields")
             let type : Except String ColType :=
@@ -203,18 +219,45 @@ def fieldOfJson : (fuel : Nat) → Json → Except String FieldParts
             | _, _, .error e, _ => .error e
             | _, _, _, .error e => .error e
 
-/-- The members of a table resource that are ignored (see the table above). -/
-def ignoredTableMembers : List String :=
-  ["kind", "etag", "id", "selfLink", "location", "description", "friendlyName", "labels",
-    "creationTime", "lastModifiedTime", "expirationTime",
-    "numBytes", "numLongTermBytes", "numRows", "numActiveLogicalBytes", "numLongTermLogicalBytes",
-    "numTotalLogicalBytes", "numActivePhysicalBytes", "numLongTermPhysicalBytes",
-    "numTimeTravelPhysicalBytes", "numTotalPhysicalBytes", "numCurrentPhysicalBytes",
-    "numPartitions",
-    "rangePartitioning", "clustering", "requirePartitionFilter"]
+/-- 意味: 宣言を作れるテーブルの資源の種類（`type`）。 -/
+def kinds : List String := ["TABLE", "SNAPSHOT", "VIEW", "MATERIALIZED_VIEW", "EXTERNAL"]
 
-/-- 意味: 取り込み時刻で分割したテーブルの疑似列。`timePartitioning` に `field` が無いことが、取り込み時刻での分割を表す。 -/
+/-- 意味: 列の REQUIRED と、取り込み時刻の疑似列を、メタデータのとおりに宣言に入れてよい種類か。ビューと外部テーブルでは、行がその制約を守ることを BigQuery が保証しない。 -/
+def storesRows (kind : String) : Bool := kind = "TABLE" || kind = "SNAPSHOT"
+
+private def administration : String := "identification and administration of the table; says nothing about its columns"
+private def size : String := "sizes of the stored data; a declaration is about the shape, never about the rows"
+private def layout : String := "storage layout"
+private def definition : String := "where the rows come from; the columns a query sees are those of schema. That the rows of an input do not change while the pipeline runs is an outside premise"
+
+/-- 意味: テーブルの資源の、公式の一覧にある項目のすべてと、その扱い。大文字と小文字を区別しないこと（`isCaseInsensitive`）とモデル（`model`）は、値によって断る（`refusedMember?`）。 -/
+def tableMembers : List (String × Member) :=
+  [("tableReference", .read), ("schema", .read), ("type", .read), ("timePartitioning", .read), ("expirationTime", .read)] ++
+  (["kind", "etag", "id", "selfLink", "location", "description", "friendlyName", "labels", "resourceTags", "creationTime", "lastModifiedTime", "policyMember"].map (·, .idle administration)) ++
+  (["numBytes", "numLongTermBytes", "numRows", "numPhysicalBytes", "numActiveLogicalBytes", "numLongTermLogicalBytes", "numTotalLogicalBytes", "numActivePhysicalBytes",
+    "numLongTermPhysicalBytes", "numTimeTravelPhysicalBytes", "numTotalPhysicalBytes", "numCurrentPhysicalBytes", "numPartitions"].map (·, .idle size)) ++
+  (["rangePartitioning", "clustering", "requirePartitionFilter", "partitionDefinition", "managedTableType", "biglakeConfiguration", "externalCatalogTableOptions"].map (·, .idle layout)) ++
+  (["view", "materializedView", "materializedViewStatus", "externalDataConfiguration", "snapshotDefinition", "cloneDefinition", "tableReplicationInfo"].map (·, .idle definition)) ++
+  [("replicas", .idle "copies of the table; a query reads the same rows"),
+    ("encryptionConfiguration", .idle "how the data are stored; a query reads the same values"),
+    ("restrictions", .idle "where data may be copied or exported to: access rights are confirmed outside"),
+    ("streamingBuffer", .idle "rows that arrived a short time ago. A query reads them; the pseudo column _PARTITIONTIME of such a row is NULL, which a declaration always allows"),
+    ("maxStaleness", .idle "how old the rows a query reads may be. A declaration says nothing about which rows there are"),
+    ("defaultCollation", .idle "the collation of columns that are added later; that of a column that is there stands at the column"),
+    ("defaultRoundingMode", .idle "the rounding mode of columns that are added later; that of a column that is there stands at the column"),
+    ("tableConstraints", .idle "PRIMARY KEY and FOREIGN KEY, which BigQuery does not enforce: never a premise. A proof that needs uniqueness states it as an assumption"),
+    ("isCaseInsensitive", .read), ("model", .read)]
+
+/-- 意味: 資源を断る理由になる、項目の値。無ければ「なし」。 -/
+def refusedMember? (j : Json) : Option String :=
+  if (j.get? "model").isSome then some "member model: this is a model, which has no columns a query reads and needs no metadata; a call that uses it needs an external contract"
+  else match j.get? "isCaseInsensitive" with
+    | none | some (.bool false) => none
+    | some _ => some "member isCaseInsensitive: two spellings of the name are then one table, and Flowtract takes them for two"
+
+/-- 意味: 取り込み時刻で分割したテーブルの疑似列。`timePartitioning` に `field` が無いことが、取り込み時刻での分割を表す。ビューと外部テーブルには無い。 -/
 def partitionColumns (j : Json) : Except String (List Column) :=
+  if !(j.getStr? "type").all storesRows then .ok [] else
   match j.get? "timePartitioning" with
   | none => .ok []
   | some p =>
@@ -294,19 +337,20 @@ def looksLikeSchemaOnly (j : Json) : Bool :=
 あるメタデータは、テーブル `p.raw.orders` と INT64 の列 `order_id` の宣言になる。 -/
 def ofBigQueryTableJson (j : Json) : Except String Table :=
   if !j.isObj then .error ("table metadata: not an object; " ++ expectedMetadata)
+  else if (j.get? "modelReference").isSome then .error "table metadata: this is a model, which has no columns a query reads and needs no metadata; a call that uses it needs an external contract"
   else if looksLikeSchemaOnly j then
     .error ("table metadata: this is a list of columns only (as `bq show --schema` prints it); it says neither which table it is nor of which kind, so no declaration is made from it; " ++ expectedMetadata)
   else
-    match unknownMember (["tableReference", "schema", "type", "timePartitioning"] ++ ignoredTableMembers) j with
-    | some k => .error ("table metadata: member " ++ k ++ " is not supported")
+    match (unknownMember (tableMembers.map (·.1)) j).map (fun k => "member " ++ k ++ " is not supported") |>.or (refusedMember? j) with
+    | some e => .error ("table metadata: " ++ e)
     | none =>
       match j.get? "tableReference", j.get? "schema" with
       | some r, some s =>
         match j.getStr? "type" with
-        | none => .error ("table metadata: member type is missing or not a text (the kind of the resource must be stated, and must be TABLE); " ++ expectedMetadata)
+        | none => .error ("table metadata: member type is missing or not a text (the kind of the resource must be stated: " ++ ", ".intercalate kinds ++ "); " ++ expectedMetadata)
         | some kind =>
-        if kind ≠ "TABLE" then
-          .error ("table metadata: a resource of type " ++ kind ++ " is not supported (only TABLE)")
+        if !kinds.contains kind then
+          .error ("table metadata: a resource of type " ++ kind ++ " is not supported (only " ++ ", ".intercalate kinds ++ ")")
         else
         match unknownMember ["projectId", "datasetId", "tableId"] r,
             r.getStr? "projectId", r.getStr? "datasetId", r.getStr? "tableId" with
@@ -318,9 +362,9 @@ def ofBigQueryTableJson (j : Json) : Except String Table :=
             | .ok parts, .ok pseudo =>
               .ok (Table.forWildcard
                 { table := p ++ "." ++ d ++ "." ++ t
-                  columns := parts.map (fun x =>
-                    { name := x.name, type := x.type, mode := x.mode, params := x.params,
-                      collation := x.collation }) ++ pseudo
+                  columns := (parts.map (fun x =>
+                    ({ name := x.name, type := x.type, mode := x.mode, params := x.params,
+                       collation := x.collation } : Column))).map (if storesRows kind then id else Column.optional) ++ pseudo
                   expires := rowsExpire t j })
           | some k, _ => .error ("table metadata: schema: member " ++ k ++ " is not supported")
           | none, _ => .error "table metadata: schema: member fields is missing or not an array"
@@ -329,6 +373,42 @@ def ofBigQueryTableJson (j : Json) : Except String Table :=
           .error "table metadata: tableReference: projectId, datasetId and tableId must be texts"
       | none, _ => .error ("table metadata: member tableReference is missing; " ++ expectedMetadata)
       | _, none => .error ("table metadata: member schema is missing; " ++ expectedMetadata)
+
+/-! ## What a declaration has no place for -/
+
+/-- 意味: 項目 `j`（名前の前の部分は `at_`）と、その中の項目のうち、`p` に当てはまるものの名前。例: `address.city`。 -/
+def fieldsWhere (p : (nested : Bool) → Json → Bool) : (fuel : Nat) → (at_ : String) → Json → List String
+  | 0, _, _ => []
+  | fuel + 1, at_, j =>
+    let name := at_ ++ (j.getStr? "name").getD "?"
+    (if p (at_ != "") j then [name] else []) ++ match j.get? "fields" with
+      | some (.arr xs) => xs.flatMap (fieldsWhere p fuel (name ++ "."))
+      | _ => []
+
+/-- **Nothing that can matter is dropped without a word.** A note is no refusal: whoever makes the declaration sees what it does not say.
+
+意味: テーブルの資源 `j` が述べるのに、宣言には書く所の無いことのうち、列を読む問い合わせのほかのところで効きうるもの。 -/
+def notesOfTable (j : Json) : List String :=
+  let fields := match (j.get? "schema").bind (·.get? "fields") with | some (.arr xs) => xs | _ => []
+  let stated (k : String) (x : Json) : Bool := match x.get? k with
+    | none | some .null | some (.str "") | some (.arr []) | some (.obj []) => false
+    | _ => true
+  let note (p : Bool → Json → Bool) (text : String) : List String :=
+    match fields.flatMap (fieldsWhere p maxDepth "") with
+    | [] => []
+    | ns => [", ".intercalate ns ++ ": " ++ text]
+  note (fun nested x => nested && ["maxLength", "precision", "scale"].any (stated · x))
+      "a length or a precision inside a STRUCT. It matters only for a statement of the project that writes the table: such a statement can fail or round where the declaration shows no limit" ++
+  note (fun _ x => stated "defaultValueExpression" x || stated "generatedColumn" x)
+      "a default or a generated value. It matters only for a statement of the project that writes the table and gives this column no value" ++
+  note (fun _ x => stated "roundingMode" x && x.getStr? "roundingMode" != some "ROUNDING_MODE_UNSPECIFIED")
+      "a rounding mode of the column. It matters only for a statement of the project that writes the table" ++
+  note (fun _ x => ["policyTags", "dataPolicies", "dataPolicyList", "dataGovernanceTagsInfo"].any (stated · x))
+      "access control of the column. Confirm that the account that runs the pipeline reads the values themselves: a masked value can be NULL also in a REQUIRED column" ++
+  (match j.getStr? "type" with
+    | some "VIEW" | some "MATERIALIZED_VIEW" => ["this is a view. Its rows count as an input that stays the same during a run: confirm that it reads no table that the pipeline itself writes"]
+    | some "EXTERNAL" => ["this is an external table. A query that reads it fails where a file does not fit the columns, or cannot be read; a declaration does not say that. Confirm that the files can be read with these columns"]
+    | _ => [])
 
 /-! ## Rendering a declaration as Lean source -/
 
@@ -417,13 +497,16 @@ def largeOptions (text : String) : String :=
   else ""
 
 /-- 意味: 宣言の一覧を、定数 `constant` を定義する Lean のソースとして書いたもの。同じ一覧からは
-常に同じ文字になる。`constant` は、利用者が決める定数の名前（書かれたまま置く）。
+常に同じ文字になる。`constant` は、利用者が決める定数の名前（書かれたまま置く）。`notes` は、注釈として添える、宣言に書く所の無いこと。
 
 例: 定数名 `Shop.inputs` と `raw.orders` の宣言から、`def Shop.inputs : List Flowtract.Schema.Table :=`
 で始まる定義ができる。 -/
-def render (constant : String) (ts : List Table) : String :=
+def render (constant : String) (ts : List Table) (notes : List (String × String) := []) : String :=
   let list := (if ts.isEmpty then "" else "\n" ++ ",\n".intercalate (ts.map Table.lean)) ++ " ]\n"
+  let line (s : String) : String := String.ofList (s.toList.map fun c => if c = '\n' || c = '\r' then ' ' else c)
   "import Flowtract.Schema\n\n" ++ largeOptions list ++
+  (if notes.isEmpty then "" else "-- What the metadata say and a declaration has no place for:\n" ++
+    String.join (notes.map fun n => "-- " ++ line (n.1 ++ ": " ++ n.2) ++ "\n") ++ "\n") ++
   "/-- Declared schemas of external input tables (`Flowtract.Schema.Table`). Rendered from table\n" ++
   "metadata by a deterministic conversion; that the real tables have these schemas is an\n" ++
   "outside premise, confirmed outside Flowtract. -/\n" ++
@@ -485,29 +568,32 @@ theorem example_import_schema_only :
     ofBigQueryTableJson (.obj [("mode", .str "REQUIRED"), ("name", .str "id"), ("type", .str "INTEGER")]) =
       .error ("table metadata: this is a list of columns only (as `bq show --schema` prints it); it says neither which table it is nor of which kind, so no declaration is made from it; " ++ expectedMetadata) := rfl
 
-/-- 題名: 例: 未対応の項目、TABLE 以外の種類や種類の記載が無いこと、既定値の式、STRUCT 内の型の引数などを持つメタデータは、理由を付けて断られる
+/-- **The presence of a documented member is never the reason of a refusal**: only an unknown member, or one of the two values `refusedMember?` names, is.
 
-Metadata with a member the importer has no rule for (`view`), a resource of a kind other
-than TABLE, a resource that does not state its kind, a field with a default value
-expression, a field with member `fields` on a type that is not RECORD or STRUCT, and a
-type parameter inside a STRUCT are refused, each with its reason. -/
+題名: 公式の一覧にある項目は、あるだけでは断る理由にならない。断るのは、モデルであることと、名前の大文字と小文字を区別しないことだけである
+
+変数:
+* `j` — テーブルの資源のメタデータ。どの項目も `tableMembers` にあり、モデルでなく、名前の大文字と小文字を区別しないとも書かれていないもの -/
+theorem documented_accepted (j : Json) (h : ∀ k ∈ j.keys, k ∈ tableMembers.map (·.1)) (hm : j.get? "model" = none)
+    (hc : j.get? "isCaseInsensitive" = none ∨ j.get? "isCaseInsensitive" = some (.bool false)) :
+    (unknownMember (tableMembers.map (·.1)) j).isNone = true ∧ refusedMember? j = none := by
+  constructor
+  · unfold unknownMember
+    rw [Option.isNone_iff_eq_none, List.find?_eq_none]
+    intro k hk
+    simpa using h k hk
+  · unfold refusedMember?
+    rcases hc with hc | hc <;> simp [hm, hc]
+
+/-- 題名: 例: 知らない項目、モデル、種類の記載が無いこと、RECORD でない型の中の項目は、理由を付けて断られる -/
 theorem example_import_refusals :
-    isError (ofBigQueryTableJson (.obj [("view", .obj []), ("tableReference", .null),
-        ("schema", .null)])) "table metadata: member view is not supported" = true
-      ∧ isError (ofBigQueryTableJson (.obj [("type", .str "VIEW"), ("tableReference", .null),
-        ("schema", .null)])) "table metadata: a resource of type VIEW is not supported (only TABLE)" = true
+    isError (ofBigQueryTableJson (.obj [("futureMember", .obj []), ("tableReference", .null),
+        ("schema", .null)])) "table metadata: member futureMember is not supported" = true
       ∧ isError (ofBigQueryTableJson (.obj [("tableReference", .null), ("schema", .null)]))
-        ("table metadata: member type is missing or not a text (the kind of the resource must be stated, and must be TABLE); " ++ expectedMetadata) = true
-      ∧ isError (fieldOfJson maxDepth (.obj [("name", .str "a"), ("type", .str "INT64"),
-          ("defaultValueExpression", .str "1")]))
-        "schema field a: member defaultValueExpression is not supported" = true
+        ("table metadata: member type is missing or not a text (the kind of the resource must be stated: TABLE, SNAPSHOT, VIEW, MATERIALIZED_VIEW, EXTERNAL); " ++ expectedMetadata) = true
       ∧ isError (fieldOfJson maxDepth (.obj [("name", .str "a"), ("type", .str "INT64"),
           ("fields", .arr [])]))
-        "schema field a: member fields on a type that is not RECORD or STRUCT" = true
-      ∧ isError (fieldOfJson maxDepth (.obj [("name", .str "a"), ("type", .str "RECORD"),
-          ("fields", .arr [.obj [("name", .str "b"), ("type", .str "STRING"),
-            ("maxLength", .num "5")]])]))
-        "schema field a: field b of the STRUCT has a type parameter or a collation, which a declaration cannot state there" = true := by
+        "schema field a: member fields on a type that is not RECORD or STRUCT" = true := by
   decide +kernel
 
 end Flowtract.Schema

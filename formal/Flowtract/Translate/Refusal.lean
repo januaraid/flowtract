@@ -342,7 +342,7 @@ theorem step_dependencies_refused (sha : ByteArray → String) (i : StepInput)
     (h : Dependency.checkClosure g target closure = false) : (step sha i).EndsWith 3 := by
   obtain ⟨f, ds, asked, mentioned, h1, h2, h3, h4, h5, rfl, rfl, rfl⟩ := hr
   have hp : prepared sha ds i.responses f =
-      stopInput (closureDiagnosis (graphOf sha (checkedContent f) mentioned) f.static.tr.closure) := by
+      stopInput (closureDiagnosis (seenIn f.static.content) (graphOf sha (checkedContent f) mentioned) f.static.tr.closure) := by
     simp only [prepared, h3, h4, h5, ok_bind]
     rw [show ({ f.static.content with nodes := f.static.content.nodes.map (tablesOnly f.external) } : Content) = checkedContent f from rfl, h]; rfl
   exact ⟨_, _, by simp only [step, run, h1, h2, hp]; rfl, rfl⟩
