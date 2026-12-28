@@ -419,7 +419,7 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `keys` — テーブルの主キーと外部キーについて分かっていること。新しいものが先（`KeyFact`）
 * `given` — 契約の述べる処理が書くテーブルのうち、その代わりの文をまだ読んでいないもの。処理がテーブルを作り直すとは限らないので、前からのキーが残っていてもよい
 * `wrote` — 同じ処理が書くテーブルのうち、代わりの文をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の文の後に確かめる（`Scope.keyChecks`）
-* `seen`、`owed`、`known` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキー（`Surroundings`）
+* `seen`、`owed`、`known`、`anytime` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキーと、文のどの間にも現れうるキー（`Surroundings`）
 * `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、`target` の、文に書かれた名前と、その文（`Scope.visitsOf`）
 * `touched` — ここまでの文が書くか、作るか、消すテーブルの名前。同じ名前が何度入ってもよい（`Command.touched`） -/
 structure Scope where
@@ -452,6 +452,7 @@ structure Scope where
   seen : List (String × List (String × Option Ty)) := []
   owed : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType))) := []
   known : List (String × TableKey) := []
+  anytime : List (String × TableKey) := []
   visits : List (String × Command) := []
   touched : List String := []
 
@@ -566,11 +567,12 @@ structure Surroundings where
   seen : List (String × List (String × Option Ty)) := []
   owed : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType))) := []
   known : List (String × TableKey) := []
+  anytime : List (String × TableKey) := []
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。`others` は、対象のほかのテーブルについて分かっていること。そのうち、文が
 書いてよいものが宣言のとおりに在ることは、外で確かめる。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) (others : Surroundings := {}) : Scope :=
-  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList ++ others.writes, notes := others.writes.flatMap (·.thereNotes), seen := others.seen, owed := others.owed, known := others.known }
+  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList ++ others.writes, notes := others.writes.flatMap (·.thereNotes), seen := others.seen, owed := others.owed, known := others.known, anytime := others.anytime }
 
 def Scope.table? (s : Scope) (n : String) : Option ScopeTable := s.tables.find? (·.name == n)
 
@@ -4019,6 +4021,16 @@ def Scope.checkOf (s : Scope) (n : String) (cols : List (String × Option Ty)) (
 /-- 意味: いま見えるテーブル `t` のどの行も、キー `k` を破らないことを確かめる ASSERT（`Scope.checkOf`）。 -/
 def Scope.keyCheck (s : Scope) (t : ScopeTable) (k : TableKey) : Option Command := s.checkOf t.name (t.cols.map fun c => (c.1, some c.2)) k
 
+/-- 意味: テーブル `t` に、名前が `ks` の列がすべて在ること。 -/
+def ScopeTable.hasColumns (t : ScopeTable) (ks : List String) : Bool := ks.all fun k => t.cols.any fun c => sameColumn c.1 k
+
+/-- **The keys that can stand on a table at this place of the script.** Besides those that the statements and the tables before them leave (`keysOf`), a key that another entry of the project can declare while the
+script runs counts at every place, whatever the statements did to the table: they can have ended it, and the entry declares it again.
+
+意味: いま見えるテーブル `t` に在るかもしれないキー。文と、最初の文の前から分かるもの（`keysOf`）と、ほかの要素が文のどの間にも宣言しうるもの（`Scope.anytime`）。後者は、キーの列がテーブルにそろっていなければ、宣言する文が失敗するので、数えない。 -/
+def Scope.mayHave (s : Scope) (t : ScopeTable) : List TableKey :=
+  keysOf s.known true t.name [] [] s.keys ++ s.anytime.filterMap fun x => if x.1 == t.name && t.hasColumns x.2.columns then some x.2 else none
+
 /-- **Before the first statement.** What the last statement of the last run left was checked, and since then anything may have happened to the table a foreign key refers to: rows go away by age, another node or another
 entry of the project changes it, somebody outside does. **A key is asked before a statement of this node reads its table, unless a listed premise covers it that the project itself does not contradict.** So every foreign key
 is asked. A primary key is broken by no row that goes away; that nobody else wrote its table is the listed premise (`GoogleSql.earlierText`), which the project contradicts where another entry of it writes the table:
@@ -4026,7 +4038,7 @@ there it is asked too.
 
 意味: 最初の文の前に確かめる ASSERT。前から在るテーブルの、在るかもしれない外部キーのどれもと、`others`（プロジェクトのほかの要素も書くテーブル）の主キーを、行が守ること。`read` は、文が読むだけのテーブルとその外部キーで、同じように確かめるもの。 -/
 def Scope.firstChecks (s : Scope) (others : List String) (read : List (String × TableKey)) : List Command :=
-  (s.tables.flatMap fun t => (keysOf s.known true t.name [] [] s.keys).eraseDups.filterMap fun k =>
+  (s.tables.flatMap fun t => (s.mayHave t).eraseDups.filterMap fun k =>
     if k.refers.isSome || others.contains t.name then s.keyCheck t k else none) ++
   read.eraseDups.filterMap fun x => (s.columns? x.1).bind fun cols => s.checkOf x.1 cols x.2
 
@@ -4064,7 +4076,7 @@ def Scope.pending (s : Scope) (t : ScopeTable) (k : TableKey) : Bool := !s.given
 
 /-- 意味: `s'` で見えるテーブル `t` のキー `k` が、`s` でも、同じ列のテーブルの、在るかもしれないキーで、書き終わっていない途中になく、指すテーブルの列も同じこと。 -/
 def Scope.carriesKey (s s' : Scope) (t : ScopeTable) (k : TableKey) : Bool :=
-  s.tables.any (fun u => u.name == t.name && decide (u.cols = t.cols)) && (keysOf s.known true t.name [] [] s.keys).contains k && !s.pending t k &&
+  s.tables.any (fun u => u.name == t.name && decide (u.cols = t.cols)) && (s.mayHave t).contains k && !s.pending t k &&
     k.refers.all fun r => decide (s.columns? r.1 = s'.columns? r.1)
 
 /-- **The keys that a statement adds or can break are asked after it.** Every key is asked except where the statement cannot have broken it, so a new kind of statement asks too much and never too little.
@@ -4074,14 +4086,14 @@ def Scope.carriesKey (s s' : Scope) (t : ScopeTable) (k : TableKey) : Bool :=
 指すテーブルが見えなければ、確認は作れない。破りうる文は断る（`Scope.unseenRefs`）。`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを
 書くなら、その代わりの文の最後のものの後に、まとめて確かめる（`Scope.pending`）。 -/
 def Scope.keyChecks (s s' : Scope) (cs : List Command) : List Command :=
-  s'.tables.flatMap fun t => (keysOf s'.known true t.name [] [] s'.keys).eraseDups.filterMap fun k =>
+  s'.tables.flatMap fun t => (s'.mayHave t).eraseDups.filterMap fun k =>
     if s'.pending t k || (s.carriesKey s' t k && cs.all (·.sparesKey t k)) then none else s'.keyCheck t k
 
 /-- **A key that cannot be asked is refused, not listed.** That the rows of a table the pipeline writes satisfy a key is an obligation of the pipeline, and no premise can stand for it.
 
 意味: いま見えるテーブルの、在るかもしれない外部キーのうち、指すテーブルの列が見えないもの。テーブルと、指すテーブルの組。契約の述べる処理の途中にあるキー（`Scope.pending`）と、`spared` の答えが真のものは除く。 -/
 def Scope.unseenRefs (s : Scope) (spared : ScopeTable → TableKey → Bool := fun _ _ => false) : List (String × String) :=
-  s.tables.flatMap fun t => (keysOf s.known true t.name [] [] s.keys).eraseDups.filterMap fun k =>
+  s.tables.flatMap fun t => (s.mayHave t).eraseDups.filterMap fun k =>
     if s.pending t k || spared t k then none else k.refers.bind fun r => if (s.columns? r.1).isSome then none else some (t.name, r.1)
 
 /-- 意味: `Scope.unseenRefs` の `x` のために断る文の、見つけたものと、代わりの書き方。 -/
@@ -4089,16 +4101,12 @@ def unseenRefText (x : String × String) : String × String :=
   ("a foreign key of " ++ x.1 ++ " to " ++ x.2 ++ ", a table that the statements cannot see there (it is no declared dependency of the node, or it is the table of the node before it is made), so that the rows they write cannot be checked against the key",
     x.2 ++ " among the declared dependencies of the node (Dataform: ref or dependencies; dbt: ref or a depends_on comment), so that it is built first; where it is the table of the node itself, write the rows after it is made; or no such key")
 
-/-- 意味: テーブル `t` に、名前が `ks` の列がすべて在ること。 -/
-def ScopeTable.hasColumns (t : ScopeTable) (ks : List String) : Bool := ks.all fun k => t.cols.any fun c => sameColumn c.1 k
-
 /-- A key that another entry of the project declares on a table that this script makes anew ends with the old table and is there again once that entry has run. The rows are those the script leaves, so
 they are asked at its end.
 
 意味: 最後の文の後に、ほかの要素が宣言するキー `late`（テーブルとの組）を、行が守ることを確かめる ASSERT。文のそれぞれの後に確かめたキーと、キーの列がテーブルに無いもの（宣言する文が失敗するので、キーは在りえない。`Translate.strayKeys` が挙げる）は除く。`s` は、最後の文の後に見えるもの。 -/
 def Scope.lastChecks (s : Scope) (late : List (String × TableKey)) : List Command :=
-  late.filterMap fun x => if (keysOf s.known true x.1 [] [] s.keys).contains x.2 then none else
-    ((s.table? x.1).filter (·.hasColumns x.2.columns)).bind (s.keyCheck · x.2)
+  late.filterMap fun x => ((s.table? x.1).filter (·.hasColumns x.2.columns)).bind fun t => if (s.mayHave t).contains x.2 then none else s.keyCheck t x.2
 
 /-- **Outside processing that changes only rows.** The rows that the contract gives take the place of the present ones by an INSERT, so everything that holds for a value written to the table (NOT NULL, a length, a
 precision, how it is rounded) holds here, and nothing else of the table changes (`refilled_keeps`). The two commands belong to one statement: no key is asked between them.
@@ -4410,9 +4418,9 @@ def endsAsked (ask : Command) (t : ScopeTable) (k : TableKey) : List Command →
 /-- **What was made of a statement leaves no known key open.** It looks at the commands themselves, whichever part of the reading wrote them: a statement, new rows of a contract, a ROLLBACK, a statement under a condition.
 
 意味: 文の後に見えるテーブルの、在るかもしれないどのキーも、`cs` の中で確かめてあるか、文の前から同じ形で在って、`cs` が破りえないこと。条件の付いた文があれば、どれも同じ変数 `f` の条件で、
-`cs` は `f` を変えず、条件が成り立つときも成り立たないときも、そうであること。最初の文の前から在るかもしれないキー（`Scope.known`）は、文によって変わらない。契約の述べる処理の途中にあるキーは、除く。確認を作れないキーを、`cs` が破りうるなら、成り立たない。 -/
+`cs` は `f` を変えず、条件が成り立つときも成り立たないときも、そうであること。最初の文の前から在るかもしれないキー（`Scope.known`）と、文のどの間にも現れうるキー（`Scope.anytime`）は、文によって変わらない。契約の述べる処理の途中にあるキーは、除く。確認を作れないキーを、`cs` が破りうるなら、成り立たない。 -/
 def Scope.keysFollow (s s' : Scope) (cs : List Command) : Bool :=
-  decide (s'.known = s.known) && s'.tables.all fun t => (keysOf s'.known true t.name [] [] s'.keys).eraseDups.all fun k => s'.pending t k || match s'.keyCheck t k with
+  decide (s'.known = s.known ∧ s'.anytime = s.anytime) && s'.tables.all fun t => (s'.mayHave t).eraseDups.all fun k => s'.pending t k || match s'.keyCheck t k with
     | none => s.carriesKey s' t k && cs.all (·.sparesKey t k)
     | some ask => k.refers.all (fun r => (Analyzer.nameParts? r.1).isSome) &&
       ((s.carriesKey s' t k && (cs.map (·.unguarded)).all (·.sparesKey t k)) || endsAsked ask t k (cs.map (·.unguarded))) &&

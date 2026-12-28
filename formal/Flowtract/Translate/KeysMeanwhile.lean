@@ -57,10 +57,10 @@ end
 def HoldsMeanwhile (D : Decls) (desk : String → Desk) (raw : RawNode) (w : Script) : Prop :=
   ∀ cs s, Jobs (desk w.path) 0 w.before w.texts cs s → ∃ zs, cs = zs.flatMap (·.does.1) ∧ (∀ z, JobIn (desk w.path) 0 w.before w.texts z ↔ z ∈ zs) ∧
     ∀ as bs c, zs = as ++ bs → (∀ z bs', bs = z :: bs' → c = z.before) → (bs = [] → c = s) →
-      ∀ t ∈ c.tables, ∀ k, KeyStanding (desk w.path).env (StartsWith raw) as.reverse t.name k → (∀ r, k.refers = some r → (c.columns? r.1).isSome = true) → c.pending t k = false →
+      ∀ t ∈ c.tables, ∀ k, MayStand (desk w.path).env raw as.reverse t k → (∀ r, k.refers = some r → (c.columns? r.1).isSome = true) → c.pending t k = false →
         ∀ W E S A T0 gone still st C xs st', xs.map (·.read) = w.first ++ as.flatMap (·.does.1) → Expiring D W E S A T0 gone still st C xs st' →
           Lasting (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 t.name → SteadyParent (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 gone still k →
-          (∀ u ∈ w.before.tables, ∀ k ∈ keysOf w.before.known true u.name [] [] w.before.keys, k.refers = none → u.name ∉ raw.rewritten → KeepsKey T0 w.before u k st) → KeepsKey T0 c t k st'
+          (∀ u ∈ w.before.tables, ∀ k ∈ w.before.mayHave u, k.refers = none → u.name ∉ raw.rewritten → KeepsKey T0 w.before u k st) → KeepsKey T0 c t k st'
 
 /-- 意味: `KeptAt` の述べることが、行が期限でどこで消える実行（`Expiring`）についても言えること。 -/
 def EndsMeanwhile (D : Decls) (desk : String → Desk) (raw : RawNode) (path : String) (before : Scope) (texts : List String) (t : String) (k : TableKey) : Prop :=
@@ -200,7 +200,7 @@ theorem reaches_ok {done : List Done} {a : Done} {t : String} {k : TableKey} (h 
   simp only [Done.reaches, Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, List.contains_eq_mem, decide_eq_false_iff_not, Option.all_eq_true] at h
   exact ⟨fun hb => h.1.resolve_left fun hn => hn hb, fun r hr ha => (h.2 r hr).resolve_left (by rw [ha]; decide)⟩
 
-/-- 意味: ノード `raw` の、道筋 `path` で送るスクリプトの終わりに、テーブル `t` にキー `k` が無いこと。スクリプトの始まりにも在りえないか（`StartsWith`）、文が無くし、スクリプトのどの文も、終わりまで残るようには宣言せず（`KeyStanding`）、プロジェクトのほかのどの要素も宣言しない。
+/-- 意味: ノード `raw` の、道筋 `path` で送るスクリプトの終わりに、テーブル `t` のキー `k` を、在りうるものに数えないこと。BigQuery にキーが無いことそのものではない（`step_keys_hold` の数えない 4 つの形は、在っても数えない）。スクリプトの始まりにも在りえないか（`StartsWith`）、文が無くし、スクリプトのどの文も、終わりまで残るようには宣言せず（`KeyStanding`）、プロジェクトのほかのどの要素も宣言しない。
 始まりに、もう無いと扱った外部キー（`RawNode.gone`）について、指すテーブルが作り直されると無くなることは、証明したことではなく、観測した BigQuery の動作である（`GoogleSql.endedText`）。 -/
 def KeyEnded (desk : String → Desk) (raw : RawNode) (path : String) (before : Scope) (texts : List String) (t : String) (k : TableKey) : Prop :=
   (∀ x ∈ raw.keyedBy, x.2 = (t, k) → x.1 = raw.origin) ∧

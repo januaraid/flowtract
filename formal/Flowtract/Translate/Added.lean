@@ -29,12 +29,12 @@ theorem mayAdd_none {ages tables : List Schema.Table} {n : RawNode} {fading : Li
 * `expires` — 期限は、ノードの設定のもの（`n` のテーブル）、文の設定したもの（どの行も消えうるとする）、宣言されたもの
 * `outside` — 依存先のテーブルと、その写しの、宣言された期限で消えうる行
 * `copies` — 写しを変えるのは、ほかの要素も書くテーブルと、期限つきで宣言された依存先
-* `keys` — 確かめるキーは、プロジェクトのどれかの要素か契約が、そのテーブルか、文が読むだけのテーブルに宣言するもの -/
+* `keys` — 確かめるキーは、プロジェクトのどれかの要素か契約が、そのテーブルか、文が読むだけのテーブルに宣言するもの。文のどの間にも現れうるもの（`RawNode.anytime`）を含む -/
 def dueOf (ages : List Schema.Table) (n : RawNode) (tables : List Schema.Table) (fading : List String) : Due where
   expires x e := x = n.name ∧ e = n.expires ∨ x ∈ fading ∧ e = .anyRow ∨ e = declaredExpiry ages x ∨ ∃ t ∈ tables, t.table = x ∧ t.expires = e
   outside f := f ∈ expiringCopies (tables.map (·.table)) tables
   copies x := x ∈ n.shared ∨ ∃ t ∈ tables, t.table = x ∧ t.expires.loses = true
-  keys x k := (x, k) ∈ n.known ∨ (x, k) ∈ n.keyedBy.map (·.2) ∨ (x, k) ∈ n.readKeys
+  keys x k := (x, k) ∈ n.known ∨ (x, k) ∈ n.keyedBy.map (·.2) ∨ (x, k) ∈ n.readKeys ∨ (x, k) ∈ n.anytime
 
 theorem keysOf_start {known : List (String × GoogleSql.TableKey)} {t : String} {k : GoogleSql.TableKey} (h : k ∈ GoogleSql.Tree.keysOf known true t [] [] []) : (t, k) ∈ known := by
   unfold GoogleSql.Tree.keysOf at h
@@ -45,7 +45,7 @@ theorem keysOf_start {known : List (String × GoogleSql.TableKey)} {t : String} 
     cases h; exact e.1.1 ▸ hx
   · cases h
 
-theorem firstChecks_kinds {D : Due} {s : Scope} {changed : List String} {read : List (String × GoogleSql.TableKey)} (hs : s.keys = []) (hk : ∀ x ∈ s.known, D.keys x.1 x.2) (hr : ∀ x ∈ read, D.keys x.1 x.2) :
+theorem firstChecks_kinds {D : Due} {s : Scope} {changed : List String} {read : List (String × GoogleSql.TableKey)} (hs : s.keys = []) (hk : ∀ x ∈ s.known, D.keys x.1 x.2) (ha : ∀ x ∈ s.anytime, D.keys x.1 x.2) (hr : ∀ x ∈ read, D.keys x.1 x.2) :
     ∀ c ∈ s.firstChecks changed read, Adds D c := by
   intro c hc
   rcases List.mem_append.1 hc with hc | hc
@@ -55,17 +55,25 @@ theorem firstChecks_kinds {D : Due} {s : Scope} {changed : List String} {read : 
     exact .check (hr x (List.mem_eraseDups.1 hx)) h
   obtain ⟨t, -, h⟩ := List.mem_flatMap.1 hc
   obtain ⟨k, hm, h⟩ := List.mem_filterMap.1 h
-  rw [hs] at hm
   split at h
-  · exact .check (hk _ (keysOf_start (List.mem_eraseDups.1 hm))) h
+  · refine .check ?_ h
+    rcases List.mem_append.1 (List.mem_eraseDups.1 hm) with hm | hm
+    · rw [hs] at hm; exact hk _ (keysOf_start hm)
+    · obtain ⟨x, hx, hm⟩ := List.mem_filterMap.1 hm
+      split at hm
+      · rename_i e
+        simp only [Bool.and_eq_true, beq_iff_eq] at e
+        cases hm; exact e.1 ▸ ha x hx
+      · cases hm
   · cases h
 
 theorem lastChecks_kinds {D : Due} {s : Scope} {late : List (String × GoogleSql.TableKey)} (hk : ∀ x ∈ late, D.keys x.1 x.2) : ∀ c ∈ s.lastChecks late, Adds D c := by
   intro c hc
   obtain ⟨x, hx, h⟩ := List.mem_filterMap.1 hc
+  obtain ⟨t, h1, h⟩ := Option.bind_eq_some_iff.1 h
   split at h
   · cases h
-  · obtain ⟨t, h1, h⟩ := Option.bind_eq_some_iff.1 h
+  · -- the table was found by its name
     have e : t.name = x.1 := by
       have := List.find?_some (Option.filter_eq_some_iff.1 h1).1
       simpa using this
@@ -193,9 +201,10 @@ theorem firstChecks_assert {s : Scope} {changed : List String} {read : List (Str
 theorem lastChecks_assert {s : Scope} {late : List (String × GoogleSql.TableKey)} : ∀ c ∈ s.lastChecks late, ∃ q, c = .assert q := by
   intro c hc
   obtain ⟨x, -, h⟩ := List.mem_filterMap.1 hc
+  obtain ⟨t, -, h⟩ := Option.bind_eq_some_iff.1 h
   split at h
   · cases h
-  · obtain ⟨t, -, h⟩ := Option.bind_eq_some_iff.1 h; exact checkOf_assert h
+  · exact checkOf_assert h
 
 /-- **A script of the node `n`**: of the kinds stated, everything that is added; and only checks of keys before the first and after the last statement, where the answer does not name the node (`mayAdd`). The equations hold of every script that is chosen, by its definition. -/
 theorem script_added {ages tables : List Schema.Table} {moved fades : List String} {n : RawNode} (hq : queryOnly n = false) {w : Script} {t : Desk} (ht : t.tables = tables)
@@ -203,7 +212,7 @@ theorem script_added {ages tables : List Schema.Table} {moved fades : List Strin
     (h4 : w.first = (startOf n moved tables).first n own) (s : Scope) (cs : List Command) :
     Extended (dueOf ages n tables fades) cs (w.commands t s cs) ∧ (mayAdd ages n tables fades = false → ∃ k, GoogleSql.Tree.Asserted k cs (w.commands t s cs)) := by
   subst ht
-  refine ⟨commands_extended (D := dueOf ages n t.tables fades) (by rw [h4]; exact firstChecks_kinds rfl (fun x hx => Or.inl (List.mem_filter.1 hx).1) fun x hx => Or.inr (.inr hx)) (fun x hx => Or.inr <| .inl (lateOn_keyed x (ws := n.beside) (show x ∈ n.late from h3 ▸ hx)))
+  refine ⟨commands_extended (D := dueOf ages n t.tables fades) (by rw [h4]; exact firstChecks_kinds rfl (fun x hx => Or.inl (List.mem_filter.1 hx).1) (fun x hx => Or.inr (.inr (.inr hx))) fun x hx => Or.inr (.inr (.inl hx))) (fun x hx => Or.inr <| .inl (lateOn_keyed x (ws := n.beside) (show x ∈ n.late from h3 ▸ hx)))
     (fun x hx => Or.inl (h2 ▸ hx)) (fun x hx hl => Or.inr ⟨x, hx, rfl, hl⟩) ?_ (fun x hx => Or.inr (.inr (.inr ⟨x, hx, rfl, rfl⟩))) (fun _ h => h) (fun x hx => (hw x hx).trans hb.symm) s cs, fun hm => ?_⟩
   · rw [hb]
     rcases h1 with h1 | h1

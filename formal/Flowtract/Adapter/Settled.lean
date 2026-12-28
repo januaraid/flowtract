@@ -503,18 +503,23 @@ theorem linkFunctions_beside {nodes : List RawNode} (h : ∀ n ∈ nodes, n.besi
     have := h n0 h0
     split <;> split <;> exact this
 
-/-- 意味: `n` が書くテーブルのうち、宣言されたキーがあって `rewritten` に無いものの名前は、`n` を読み取った要素（`RawNode.origin`）のほかの、どの要素の SQL の文字列 `writers` でも、読まれるだけの所にしか無いこと（`Writer.writes`）。 -/
+/-- 意味: `n` が書くテーブルのうち、宣言されたキーがあって `rewritten` に無いものの名前は、`n` を読み取った要素（`RawNode.origin`）のほかの、どの要素の SQL の文字列 `writers` でも、読まれるだけの所にしか無く（`Writer.writes`）、どの要素の作る手続きの本体（`Writer.called`）でも、そうであること。`n` を読み取った要素の作る手続きも、ほかの要素が呼びうる。 -/
 def RawNode.Watched (writers : List Writer) (n : RawNode) : Prop :=
-  ∀ w k, (w, k) ∈ n.known → (w = n.name ∨ w ∈ n.beside) → w ∉ n.rewritten → ∀ x ∈ writers, x.name ≠ n.origin → x.writes w = false
+  ∀ w k, (w, k) ∈ n.known → (w = n.name ∨ w ∈ n.beside) → w ∉ n.rewritten → (∀ x ∈ writers, x.name ≠ n.origin → x.writes w = false) ∧ ∀ x ∈ writers, x.called.writes w = false
 
 theorem linked_watched (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) : n.Watched r.linked.writers := by
   obtain ⟨n1, -, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
-  intro w k hk hw hs x hx hne
-  refine Bool.eq_false_iff.2 fun hc => hs (List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_map.2 ⟨_, hk, rfl⟩), Bool.and_eq_true_iff.2 ⟨?_, List.any_eq_true.2 ⟨x, hx, ?_⟩⟩⟩)
+  intro w k hk hw hs
+  refine ⟨fun x hx hne => ?_, fun x hx => ?_⟩
+  all_goals refine Bool.eq_false_iff.2 fun hc => hs (List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_map.2 ⟨_, hk, rfl⟩), Bool.and_eq_true_iff.2 ⟨?_, List.any_eq_true.2 ⟨x, hx, ?_⟩⟩⟩)
   · rcases hw with rfl | hw
     · rw [Bool.or_eq_true]; exact .inl (beq_self_eq_true _)
     · rw [Bool.or_eq_true]; exact .inr (List.contains_iff_mem.2 hw)
-  · rw [Bool.and_eq_true]; exact ⟨bne_iff_ne.2 hne, hc⟩
+  · exact Bool.or_eq_true_iff.2 (.inl (Bool.and_eq_true_iff.2 ⟨bne_iff_ne.2 hne, hc⟩))
+  · rcases hw with rfl | hw
+    · rw [Bool.or_eq_true]; exact .inl (beq_self_eq_true _)
+    · rw [Bool.or_eq_true]; exact .inr (List.contains_iff_mem.2 hw)
+  · exact Bool.or_eq_true_iff.2 (.inr hc)
 
 /-- 題名: 読み取ったどのノードでも、キーのある書くテーブルを、プロジェクトのほかの要素も書くかどうかは、成果物のすべての要素の SQL の文字列を調べたとおりである
 
@@ -615,9 +620,9 @@ theorem linked_gone (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extraction.
 
 /-- **A key counts as ended at the beginning of a node only where nothing can have declared it again in between.**
 
-題名: どのノードの始まりにも、外部キーをもう無いと扱うのは、指すテーブルがこの実行で先に作り直され、それからそのノードまでの間に、ほかのどの要素も宣言し直さないと、成果物の述べる順序から分かるときだけである
+題名: どのノードの始まりにも、外部キーをもう無いと扱うのは、指すテーブルがこの実行で先に作り直され、同じキーの宣言が文字列にあるほかの要素はどれも、その作り直しより先か、そのノードより後に動くと、成果物の述べる順序から分かるときだけである
 
-ほかの要素には、依存閉包の外のものも含む。順序が分からない要素が同じキーを宣言するなら、もう無いとは扱わず、最初の文の前に行を確かめる。
+ほかの要素には、依存閉包の外のものも含む。順序が分からない要素が同じキーを宣言するなら、もう無いとは扱わず、最初の文の前に行を確かめる。手続きの本体の宣言は、手続きを作る要素のほかに、呼ぶもの（`callerOf`）の宣言としても数える。どの要素が呼ぶかは調べず、順序の分からないものとするので、ノードが自分で作る手続きの宣言でも、もう無いとは扱わない。
 
 述べていないこと: 作り直すと外部キーが無くなること（`GoogleSql.endedText` の前提）。実行が、成果物の述べる順序で進むこと。文字列から見つけられない宣言が無いこと。指すテーブルを作るノード自身の文は、作り直した後の宣言でありうるので、順序が分からないものと同じに扱う。
 
@@ -631,6 +636,36 @@ theorem ended_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognis
   dsimp only at h
   repeat' split at h
   all_goals first | (cases h; done) | (cases h; exact linked_gone _ hn)
+
+/-- 意味: `keyedBy` のどのキーについても、宣言する要素が、`n` を読み取った要素であるか、`n` より先に動くか、後に動くか（`Precedes`）、または、キーが `anytime` にあること。手続きの本体の宣言には、呼ぶもの（`callerOf`）も、要素として数える。 -/
+def RawNode.Meanwhile (writers : List Writer) (order : List (String × String)) (n : RawNode) : Prop :=
+  ∀ x ∈ n.keyedBy, x.1 = n.origin ∨ Precedes writers order x.1 n.origin ∨ Precedes writers order n.origin x.1 ∨ x.2 ∈ n.anytime
+
+theorem linked_anytime (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) : n.Meanwhile r.linked.writers r.linked.order := by
+  obtain ⟨n1, -, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
+  intro x hx
+  refine Classical.byContradiction fun hc => ?_
+  simp only [not_or] at hc
+  refine hc.2.2.2 (List.mem_eraseDups.2 (List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, ?_⟩, rfl⟩))
+  simp only [Bool.not_eq_true', Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
+  exact ⟨⟨hc.1, Bool.eq_false_iff.2 fun h => hc.2.1 (knownBefore_ok h)⟩, Bool.eq_false_iff.2 fun h => hc.2.2.1 (knownBefore_ok h)⟩
+
+/-- 題名: 読み取ったどのノードでも、キーを宣言するほかのどの要素も、成果物の述べる順序から、そのノードより先か後に動くと分かるか、そのキーが、ノードの文のどの間にも現れうるものに数えられている
+
+数えたキーを、どの文の前でも行が守っていることは、`Translate.step_keys_hold` が述べる。
+
+述べていないこと: 実行が、成果物の述べる順序で進むこと。文字列から見つけられない宣言が無いこと。
+
+変数:
+* `i` — シェルが渡した成果物
+* `wi`、`wf` — 増分更新と全件更新のコンパイル結果を求めるかどうか
+* `r` — 読み取り
+* `n` — そのノード -/
+theorem anytime_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : n.Meanwhile r.writers r.order := by
+  unfold recognise at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first | (cases h; done) | (cases h; exact linked_anytime _ hn)
 
 /-- 題名: 読み取ったどのノードでも、前後の文が書くほかのテーブルを、プロジェクトのほかにだれが書くかは、成果物のすべての要素の SQL の文字列を調べたとおりに書かれている
 

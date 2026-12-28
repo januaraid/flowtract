@@ -361,6 +361,8 @@ structure RawNode where
   known : List (String × GoogleSql.TableKey) := []
   /-- 意味: このノードのテーブルの外部キーのうち、このノードの始まりには、もう無いと扱うもの（`GoogleSql.endedText`）。指すテーブルが、この実行で先に作り直され、それからこのノードの最初の文までの間に、ほかのどの要素も、同じキーを宣言し直さないと、順序から分かるもの（`Adapter.renews`）。 -/
   gone : List GoogleSql.TableKey := []
+  /-- 意味: `keyedBy` のうち、このノードの前に動くとも、後に動くとも、成果物の述べる順序から分からないほかの要素が、宣言するキー。そのテーブルとの組。このノードの文のどの間にも、現れうる（`Adapter.anytime_entries`）。 -/
+  anytime : List (String × GoogleSql.TableKey) := []
   /-- 意味: 宣言されたキー（`known`）のある、このノードが書くテーブルのうち、プロジェクトのほかの要素の SQL の文字列にも、読まれるだけとは分からない所に名前のあるもの（`Writer.writes`）。主キーも、最初の文の前に確かめる（`GoogleSql.Tree.Scope.firstChecks`）。 -/
   rewritten : List String := []
   /-- 意味: `known` の外部キーのうち、このノードが読むだけのテーブルのもので、プロジェクトのノードが作るか書くテーブルを指すもの。どちらのテーブルも、このノードの依存先である。どのノードも、キーのあるテーブルを書かないので、読むこのノードが、最初の文の前に確かめる。 -/
