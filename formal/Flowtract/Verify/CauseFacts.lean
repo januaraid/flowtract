@@ -176,11 +176,11 @@ theorem Counterexample.world_day {n : String} (hn : (cx.clock n).isSome) (b b' :
   obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hn
   simp only [Counterexample.world, hc, Option.getD_some]
 
-/-- What a stated cause with an expression is, in either evaluation. -/
+/-- What a stated cause with an expression is, in either evaluation. In the evaluation at the written places the choices `st'` are those of the run that shows what the data say. -/
 theorem Counterexample.Presents.place (hp : cx.Presents m all as base st) (hd : (m.nodes.map (·.1)).Nodup) (hc : cx.cause = some c)
     (hx : c.at_.expr ≠ none) (other : RunWorld) : ∃ (op : Rel) (e : Expr) (db' : Database),
       (cx.reference = .early → Closure.RunReaches (cx.world other) m.nodes st cx.db c.node db') ∧
-      (cx.reference = .written → ∃ st', Closure.Reached (cx.world other) m.nodes st' cx.db c.node db') ∧
+      (cx.reference = .written → ∃ st', (∀ w, cx.WrittenShows m (cx.world w) st') ∧ Closure.Reached (cx.world other) m.nodes st' cx.db c.node db') ∧
       Closure.placeIn (cx.planOf m c.node) c.at_ = some (op, e) ∧
       (c.at_.sub, c.at_.err) ∈ e.raised ((cx.world other).env c.node) [] c.at_.row ∧
       (∀ n, op.source = some n → ∃ t, db' n = some t ∧ ∃ r ∈ t, c.at_.row = r.full) ∧
@@ -196,7 +196,7 @@ theorem Counterexample.Presents.place (hp : cx.Presents m all as base st) (hd : 
     have h1 := hw other
     simp only [Counterexample.WrittenShows, ((hp.shows other).2 c hc).1] at h1
     obtain ⟨p, op, e, db', h0, hp1, h2, h3, -, -, h4, h5⟩ := Closure.failures_place _ _ _ _ _ hd c (h1.2.2.1 c hc) hx
-    exact ⟨op, e, db', nofun, fun _ => ⟨st', h0⟩, hp1 ▸ h2, h3, h4, h5⟩
+    exact ⟨op, e, db', nofun, fun _ => ⟨st', hw, h0⟩, hp1 ▸ h2, h3, h4, h5⟩
 
 /-- 題名: 確認された反例が示す失敗する呼び出しは、書いていない実行日や答えが何であっても、示した値のオペランドで呼ばれ、示した種類のエラーになる
 
