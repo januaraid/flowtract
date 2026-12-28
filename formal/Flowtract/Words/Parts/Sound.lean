@@ -1,3 +1,4 @@
+import Flowtract.Translate.Hooks
 import Flowtract.Words.Parts.Followed
 import Flowtract.Translate.Told
 import Flowtract.Translate.MadeFirst
@@ -91,6 +92,21 @@ reading_names Flowtract.GoogleSql.Tree.RawStmt.changes_named : "s" => "読んだ
 reading_names Flowtract.Translate.makers_ordered : "writers" => "成果物の要素", "nodes" => "プロジェクトのノード", "done" => "読み終えたノード", "d" => "使うノード", "o" => "使うもの", "x" => "作り手の一つ"
 reading_names Flowtract.Translate.step_makers : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード",
   "e" => "使うノード", "o" => "使うもの", "x" => "作り手の一つ", "p" => "直接使うもの"
+
+reading_phrase soRendering (i : Option Adapter.Json) (f : Option Adapter.Json) (e : Adapter.Json) (p : Adapter.RunPath) : "フック{e}を、{p}のために展開したもの（増分の状態の結果{i}、全件更新の結果{f}）"
+  note "その種類の実行のコンパイル結果にある、同じ識別名の要素。結果が渡されていなければ、作成の状態の要素。" := Adapter.Dbt.renderingFor i f e p
+reading_phrase soSentStatements (t : List String) : "文字列{t}の文を、送る順に並べたもの" := Adapter.sentStatements t
+reading_phrase soIsOperation (e : Adapter.Json) : "{e}が、on-run-start か on-run-end のフックであること" := Adapter.Dbt.isOperation e
+reading_phrase soProjectHooks (m : Adapter.Json) : "マニフェスト{m}の、プロジェクトのフックの名前の並び" := Adapter.Dbt.projectHooks m
+reading_phrase soHookUnseen (i : Option Adapter.Json) (f : Option Adapter.Json) (n : List String) : "フック{n}の文を、渡されていないコンパイル結果のものと比べていないことの警告（増分の状態の結果{i}、全件更新の結果{f}）" := Adapter.Dbt.hookUnseen i f n
+reading_phrase soHeld (k : String) (e : Adapter.Json) (e' : Adapter.Json) : "{e}のキー{k}に値があれば、{e'}の同じキーに、同じ値があること" := Adapter.Dbt.Held k e e'
+reading_phrase soRenderedKeys (s : String) (e : Adapter.Json) : "節{s}の要素{e}のキーのうち、コンパイル結果の間で違ってもよいもの" := Adapter.Dbt.renderedKeys s e
+reading_names Flowtract.Translate.step_hooks : "sha" => "SHA-256の計算", "i" => "渡されたもの", "format" => "出力の形式", "toFile" => "書き出しの有無", "d" => "渡された変換", "f" => "決まるもの", "ds" => "記述子", "done" => "読み終えたノード",
+  "c" => "作成の状態の結果", "inc" => "増分の状態の結果", "fr" => "全件更新の結果", "m" => "マニフェスト", "kv" => "フックの要素", "e" => "使うノード", "o" => "使うもの", "x" => "作り手", "path" => "実行の種類", "h'" => "展開したフック", "s" => "そのコード"
+reading_names Flowtract.Translate.step_hooks_named : "sha" => "SHA-256の計算", "i" => "渡されたもの", "format" => "出力の形式", "toFile" => "書き出しの有無", "d" => "渡された変換", "rep" => "読み取りの報告",
+  "c" => "作成の状態の結果", "inc" => "増分の状態の結果", "fr" => "全件更新の結果", "m" => "マニフェスト", "kv" => "フックの要素"
+reading_names Flowtract.Adapter.Dbt.same_facts : "c" => "作成の状態の結果", "i" => "増分の状態の結果", "f" => "全件更新の結果", "x" => "ほかの結果", "m" => "作成のマニフェスト", "m'" => "ほかのマニフェスト", "sec" => "節",
+  "id" => "識別名", "e" => "作成の要素", "e'" => "ほかの結果の要素", "k" => "キー"
 
 /-! ## What a statement uses, and what was made before it (`Translate.MadeFirst`) -/
 

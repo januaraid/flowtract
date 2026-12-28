@@ -472,10 +472,17 @@ def rejectedItem (node : String) (ordering : List String) (objects : List Google
       | some view => "a statement that reads the view of an assertion: " ++ assertionReadText view
       | none => rejectedFeature text
 
-/-- 意味: 文 `it` の要求への答え。解析器が文を断ったときの見出しのほかは、`answerOf` と同じである。 -/
-def Desk.answer (t : Desk) (s : GoogleSql.Tree.Scope) (it : GoogleSql.Tree.Script.Item) (r : Request) : M (Option (Msg × ByteArray)) :=
+/-- 意味: 解析器の文 `text` が、関数が見つからないと述べ、それまでの文の作る、本体を読まない関数 `made` のどれかの名前を挙げているときに、契約に書く、その関数を作る文。ほかでは空。 -/
+def definitionHint (made : List (String × Option String)) (text : String) : String :=
+  match ["Function not found: ", "Table-valued function not found: "].findSome? fun h => if text.startsWith h then some (String.ofList (((text.toList.drop h.length).takeWhile fun c => c != ' ' && c != ';').filter (· != '`'))) else none with
+  | none => ""
+  | some f => ((made.find? fun x => GoogleSql.mayName f x.1).bind (·.2)).elim "" fun t =>
+    " The contract has to state the statement that makes the function, as it stands in this script: callee := { fn := " ++ f.quote ++ definitionPart t ++ " }"
+
+/-- 意味: 文 `it` の要求への答え。解析器が文を断ったときの見出しと、`made`（それまでの文が作った、本体を読まない関数）について書き足すことのほかは、`answerOf` と同じである。 -/
+def Desk.answer (t : Desk) (s : GoogleSql.Tree.Scope) (it : GoogleSql.Tree.Script.Item) (r : Request) (made : List (String × Option String) := []) : M (Option (Msg × ByteArray)) :=
   match (t.responses.find? (·.id == r.id)).map Response.reply with
-  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem t.node t.ordering s.objects it (payloadText payload)) (itemPlaces t.queries it (payloadText payload))
+  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem t.node t.ordering s.objects it (payloadText payload)) (itemPlaces t.queries it (payloadText payload) ++ definitionHint made (payloadText payload))
   | _ => answerOf t.ds t.responses t.node r (itemPlaces t.queries it)
 
 /-- 題名: 文の要求への答えが読めるのは、答えそのものが同じに読めるときである
@@ -484,9 +491,10 @@ def Desk.answer (t : Desk) (s : GoogleSql.Tree.Scope) (it : GoogleSql.Tree.Scrip
 * `t` — スクリプトの読み取りに渡すもの
 * `s` — 文の前に見えるもの
 * `it`、`r` — 文と、その要求
+* `made` — それまでの文が作った、本体を読まない関数
 * `x` — 読めた答え -/
-theorem Desk.answer_ok {t : Desk} {s : GoogleSql.Tree.Scope} {it : GoogleSql.Tree.Script.Item} {r : Request} {x : Option (Msg × ByteArray)} :
-    t.answer s it r = .ok x ↔ answerOf t.ds t.responses t.node r = .ok x := by
+theorem Desk.answer_ok {t : Desk} {s : GoogleSql.Tree.Scope} {it : GoogleSql.Tree.Script.Item} {r : Request} {made : List (String × Option String)} {x : Option (Msg × ByteArray)} :
+    t.answer s it r made = .ok x ↔ answerOf t.ds t.responses t.node r = .ok x := by
   unfold Desk.answer
   split
   · rename_i h
@@ -508,7 +516,7 @@ def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Scri
   | _, s, [], needed => .ok (if needed.isEmpty then .read [] s [] else .wait needed)
   | k, s, it :: its, needed => do
     let r ← t.statement j k s it
-    match ← t.answer s it r with
+    match ← t.answer s it r s.unread with
     | none => if it.changesScope then .ok (.wait (needed ++ [r])) else t.items j (k + 1) s its (needed ++ [r])
     | some (m, payload) =>
       match t.reads s it m with

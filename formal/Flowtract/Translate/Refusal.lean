@@ -474,7 +474,7 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
 theorem script_rejection_refused {t : Desk} {j k : Nat} {s s' : GoogleSql.Tree.Scope} {pre post : List GoogleSql.Tree.Script.Item} {cs}
     (h : Items t j k s pre cs s') {it : GoogleSql.Tree.Script.Item} {r : Request} (hr : t.statement j (k + pre.length) s' it = .ok r) {a : Response}
     {payload : ByteArray} (hf : t.responses.find? (·.id == r.id) = some a) (ha : a.reply = .answer 1 payload) (needed : List Request) :
-    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem t.node t.ordering s'.objects it (payloadText payload)) (itemPlaces t.queries it (payloadText payload)) := by
+    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem t.node t.ordering s'.objects it (payloadText payload)) (itemPlaces t.queries it (payloadText payload) ++ definitionHint s'.unread (payloadText payload)) := by
   induction h with
   | nil =>
     simp only [List.nil_append, Desk.items]
@@ -756,7 +756,7 @@ theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : 
       · exact pass (refuses_understood _ _ _ _ hN) ‹_›
       · dsimp only; refuses
 
-theorem refuses_answer (t : Desk) (s : GoogleSql.Tree.Scope) (it : GoogleSql.Tree.Script.Item) (r : Request) (hN : ∀ f, N t.node f) : Refuses k N (t.answer s it r) := by
+theorem refuses_answer (t : Desk) (s : GoogleSql.Tree.Scope) (it : GoogleSql.Tree.Script.Item) (r : Request) (made : List (String × Option String)) (hN : ∀ f, N t.node f) : Refuses k N (t.answer s it r made) := by
   unfold Desk.answer
   split
   · exact refuses_unsupported _ _ _ (hN _)
@@ -767,7 +767,7 @@ theorem refuses_items (t : Desk) (j : Nat) (hN : ∀ f, N t.node f) : ∀ (its :
   | [], _, _, _ => refuses_ok _
   | it :: its, n, s, needed => by
     unfold Desk.items
-    refine refuses_bind ?_ fun r => refuses_bind (refuses_answer _ _ _ _ hN) fun a => ?_
+    refine refuses_bind ?_ fun r => refuses_bind (refuses_answer _ _ _ _ _ hN) fun a => ?_
     · unfold Desk.statement
       dsimp only
       split
@@ -1060,10 +1060,10 @@ theorem of_map {α β : Type} {P : β → Prop} {o : Option α} {g : α → β} 
 
 /-- Every reason that is found only when the whole pipeline is known names a node of it. -/
 theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d ∈ done, d.raw.name ∈ names) {drops : Bool} {files : List String}
-    {besides : List (String × String)} {nodes : List RawNode} {cs : List ContractDecl} {L : List GoogleSql.Tree.Converted} :
-    ∀ y, crossFault? drops files besides nodes cs done L = some y → y.1 ∈ names := by
+    {ws : List Adapter.Writer} {besides : List (String × String)} {nodes : List RawNode} {cs : List ContractDecl} {L : List GoogleSql.Tree.Converted} :
+    ∀ y, crossFault? drops files ws besides nodes cs done L = some y → y.1 ∈ names := by
   unfold crossFault?
-  refine of_or (of_or (of_or (of_or (of_or (of_or ?_ ?_) ?_) ?_) ?_) ?_) (of_or ?_ (of_or ?_ ?_))
+  refine of_or (of_or (of_or (of_or (of_or (of_or ?_ ?_) ?_) ?_) ?_) ?_) (of_or ?_ ?_)
   · unfold viewFault?
     refine of_or ?_ ?_
     · unfold zoneFault?
@@ -1089,65 +1089,81 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     split at h
     · cases h
     · exact of_find (P := fun y : String × String × String => y.1 ∈ names) hd y h
-  · unfold keyFault?
-    refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_)))))))
-    · unfold referenceFault?
-      exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
-    · exact of_findSome fun d hm => of_map fun _ => hd d hm
-    · unfold movedKey?
-      refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
-      dsimp only at h
-      split at h
-      · cases h; exact hd d hm
-      · cases h
-    · unfold strandedKey?
-      refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
-      split at h
-      · cases h; exact hd d hm
-      · cases h
-    · intro y h
-      obtain ⟨x, hx, h⟩ := List.exists_of_findSome?_eq_some h
-      obtain ⟨d, h1, h2⟩ := List.any_eq_true.1 (Bool.and_eq_true_iff.1 (List.mem_filter.1 hx).2).2
-      obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 (List.find?_isSome (p := fun d : Done => d.makes x.2.1 || d.tables.any (·.table == x.2.1)) |>.2 ⟨d, h1, h2⟩)
-      dsimp only at h
-      rw [he] at h
-      split at h
-      · cases h
-      · split at h
-        · cases h; exact hd e (List.mem_of_find?_eq_some he)
+  · refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_))))
+    · unfold keyFault?
+      refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_)))))))
+      · unfold referenceFault?
+        exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
+      · exact of_findSome fun d hm => of_map fun _ => hd d hm
+      · unfold movedKey?
+        refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
+        dsimp only at h
+        split at h
+        · cases h; exact hd d hm
+        · cases h
+      · unfold strandedKey?
+        refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
+        split at h
+        · cases h; exact hd d hm
+        · cases h
+      · intro y h
+        obtain ⟨x, hx, h⟩ := List.exists_of_findSome?_eq_some h
+        obtain ⟨d, h1, h2⟩ := List.any_eq_true.1 (Bool.and_eq_true_iff.1 (List.mem_filter.1 hx).2).2
+        obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 (List.find?_isSome (p := fun d : Done => d.makes x.2.1 || d.tables.any (·.table == x.2.1)) |>.2 ⟨d, h1, h2⟩)
+        dsimp only at h
+        rw [he] at h
+        split at h
+        · cases h
+        · split at h
+          · cases h; exact hd e (List.mem_of_find?_eq_some he)
+          · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.1 h
+            split at h
+            · cases h
+            · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h
+              exact hd e (List.mem_of_find?_eq_some he)
+      · unfold lateKey?
+        exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
+      · unfold hiddenKey?
+        refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
+        split at h
+        · cases h
         · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.1 h
           split at h
           · cases h
-          · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h
-            exact hd e (List.mem_of_find?_eq_some he)
-    · unfold lateKey?
-      exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
-    · unfold hiddenKey?
-      refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
-      split at h
-      · cases h
-      · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.1 h
+          · cases h; exact hd d hm
+      · unfold referredKey?
+        refine of_findSome fun d hm => of_or (of_map fun _ => hd d hm) (of_findSome fun u _ y h => ?_)
+        obtain ⟨_, to, cols⟩ := u
+        dsimp only at h
         split at h
         · cases h
         · cases h; exact hd d hm
-    · unfold referredKey?
-      refine of_findSome fun d hm => of_or (of_map fun _ => hd d hm) (of_findSome fun u _ y h => ?_)
-      obtain ⟨_, to, cols⟩ := u
-      dsimp only at h
+      · intro y h
+        obtain ⟨_, -, h⟩ := List.exists_of_findSome?_eq_some h
+        dsimp only at h
+        split at h
+        · cases h
+        · obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.1 h
+          obtain ⟨d, hm, he⟩ := List.mem_map.1 (List.fst_mem_of_mem_zipIdx (List.mem_of_find?_eq_some hx))
+          dsimp only
+          rw [← he]
+          exact hd d hm
+    · unfold elsewhereFault?
+      dsimp only
+      split
+      · intro y h; cases h
+      · exact of_findSome fun d hm => of_map fun _ => hd d hm
+    · unfold readingFault?
+      exact of_findSome fun _ _ => of_findSome fun d hm => of_map fun _ => hd d hm
+    · unfold otherDefinition?
+      exact of_findSome fun _ _ => of_findSome fun d hm => of_map fun _ => hd d hm
+    · unfold lostDefinition?
+      refine of_findSome fun _ _ y h => ?_
       split at h
       · cases h
-      · cases h; exact hd d hm
-    · intro y h
-      obtain ⟨_, -, h⟩ := List.exists_of_findSome?_eq_some h
-      dsimp only at h
-      split at h
-      · cases h
-      · obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.1 h
-        obtain ⟨d, hm, he⟩ := List.mem_map.1 (List.fst_mem_of_mem_zipIdx (List.mem_of_find?_eq_some hx))
-        dsimp only
-        rw [← he]
-        exact hd d hm
-  · exact of_find hd
+      · obtain ⟨d, h1, rfl⟩ := Option.map_eq_some_iff.1 h
+        exact hd d (List.mem_of_find?_eq_some h1)
+    · exact of_find hd
 
 theorem cachedFaultsBy_named : ∀ (vs us : GoogleSql.Core.ViewMarks) (done : List Done) (cs : List GoogleSql.Tree.Converted) (y : String × String × String),
     cachedFaultsBy vs us done cs = some y → y.1 ∈ cs.map (·.name)

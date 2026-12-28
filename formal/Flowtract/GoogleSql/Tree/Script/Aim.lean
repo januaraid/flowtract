@@ -242,7 +242,7 @@ theorem flag_step {a : Assign} {k : Col} {e : Expr} (h : (Original.set a).value?
           unfold Delivered
           rw [one_ids (bool_sql hb)]
           exact .refl _
-        refine .set (vs := [some (.bool v)]) (ws := [some (.bool v)]) (.rows h4 (by simp [Assign.query, Asn.vals, h3]) (.refl _)) ?_
+        refine .set (vs := [some (.bool v)]) (ws := [some (.bool v)]) (.rows h4 (by simp [Assign.query, Asn.vals, h3]) (.refl _)) (restAll_same _ _) ?_
         simp [hb, heldAs, boolTy, Assign.held, Stmt.types, heldCol, heldIn]
         rfl
       · exact .setErr (.err (.input List.mem_cons_self (one_err hd)))

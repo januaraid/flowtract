@@ -13,7 +13,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {m : Memory} {s : State × Nat}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {m : Memory} {s : State × Nat}
 
 /-- 意味: FOR の 1 回分の、読んだもの。
 
@@ -63,9 +63,9 @@ theorem fills_ends (hC : ∀ a k, ∃ M, Can a k M) {x : String} {fs : List (Str
     have : c.type ∈ [Ty.struct fs] := hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hc
     rw [List.mem_singleton.1 this]
     exact ⟨by rw [hq]; rfl, steady_ok (by simp [Ty.steady, hq, hy])⟩
-  rcases gives_ends (W := W) (R := Parts.under R fun _ => M) (s := s.1) hs hbu (r := .ok [some (.struct r.row)]) (.inl ⟨_, rfl, hbl.symm, hb _ _⟩) with ⟨vs, h1, _, h2⟩ | ⟨u, h2⟩
+  rcases gives_ends (W := W) (R := Parts.under R fun _ => M) (s := s.1) hs hbu (r := .ok [some (.struct r.row)]) (.inl ⟨_, _, rfl, hbl.symm, hb _ _, restAll_same _ _⟩) with ⟨vs, h1, _, h2⟩ | ⟨u, h2⟩
   · cases h1
-    refine .inl ⟨_, ends_any hM (Nat.le_refl _) h2, ⟨?_, ?_, ?_, ?_, ?_, hm.1.funs, hm.1.rest, hm.1.saved, hm.1.zone, hm.1.wrote⟩, hm.2⟩
+    refine .inl ⟨_, ends_any hM (Nat.le_refl _) h2, ⟨?_, ?_, ?_, ?_, ?_, hm.1.funs, hm.1.rest, hm.1.saved, hm.1.zone, hm.1.wrote, hm.1.holds⟩, hm.2⟩
     · exact More.overAll hm.1.clean hm.1.tables fun y hy => by
         have := (List.of_mem_zip hy).1
         rw [hbt] at this; rw [List.mem_singleton.1 this]; exact hP
@@ -100,7 +100,7 @@ theorem fills_ends (hC : ∀ a k, ∃ M, Can a k M) {x : String} {fs : List (Str
 * `p` — 書かれた本体
 * `rs` — 読んだ回の並び -/
 theorem sim_each (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {x : String} {rows : Rows} {q : Core.SqlType} {p : Code} {rs : List (Round α)}
-    (hrow : ∀ N m r, m.Wrote wr → W.Listed N m rows (some r) → r = .ok (rs.map (·.row))) (hq : (Ty.struct rows.fields).sql? = some q) (hy : q.storedAsIs = true)
+    (hrow : ∀ N m r, m.Wrote wr → W.At m N → W.Listed N m rows (some r) → r = .ok (rs.map (·.row))) (hq : (Ty.struct rows.fields).sql? = some q) (hy : q.storedAsIs = true)
     (hx : x ∉ Γ.vars.map (·.1)) (hP : P x = true) (hl : Linked Γ' Γ rs) (hf : ∀ r ∈ rs, Fills R x (.struct rows.fields) r)
     (hp : ∀ r ∈ rs, Sim W (Level W S P wr (r.scene x (.struct rows.fields))) (Level W S P wr r.after) (readsAny Can R W.there S) p r.f) :
     Sim W (Level W S P wr Γ) (Level W S P wr Γ') (readsAny Can R W.there S) (.each x rows p) (turnsOf rs) := .of fun n m s hm o ho => by
@@ -123,7 +123,7 @@ theorem sim_each (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {x : String} {ro
   · obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1 h1
     obtain ⟨h2, h3⟩ := var_name hy
     exact absurd (by rw [← hm.1.scope, List.map_map]; exact h3 ▸ List.mem_map_of_mem (f := fun x : Var => x.name) h2) hx
-  · have := hrow _ _ _ hm.1.wrote h1
+  · have := hrow _ _ _ (hm.1.at k).wrote hM h1
     subst this
     exact go rs Γ (m.at k) s o hx hl hf hp ⟨hm.1.at k, Memory.later hm.2 hk⟩ h2
   · subst h2; exact .quiet nofun id

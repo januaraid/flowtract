@@ -38,10 +38,10 @@ def caseWord : Nat → String
 
 /-- **The table a statement writes, as a person knows it.** The conversion gives every version of a table a name of its own: `n@after`, `n@3/tmp`.
 
-意味: ノード `n` の文 `x` の書くテーブルか変数の、人の知る名前。ASSERT では `assert`。 -/
-def writtenTable (n : String) (x : Tree.Node) : String :=
+意味: ノード `n` の文の並び `xs` の中の、文 `x` の書くテーブルか変数の、人の知る名前。ASSERT（`Tree.Node.asksIn`）では `assert`。 -/
+def writtenTable (n : String) (xs : List Tree.Node) (x : Tree.Node) : String :=
   let k := Tree.statementOf x.name
-  if x.asserts then "assert"
+  if x.asksIn xs then "assert"
   else if !k.startsWith (n ++ "@") then k
   else match k.splitOn "/" with
     | _ :: t :: ts => let t := "/".intercalate (t :: ts); if t.startsWith "@" then ":".intercalate ((t.splitOn ":").drop 1) else t
@@ -54,9 +54,9 @@ def copiedFrom (w : String) : String :=
 
 example : copiedFrom (GoogleSql.Tree.copyName "p.log.runs") = "p.log.runs" ∧ copiedFrom "p.log.runs" = "p.log.runs" := by decide +kernel
 
-/-- 意味: ノード `n` の文 `x` が、ほかの要素も書くテーブルの行を変える文のために、その行を写し取るだけのもの。SQL の文としては、次の文と 1 つである。 -/
-def makesCopy (n : String) (x : Tree.Node) : Bool :=
-  let w := writtenTable n x
+/-- 意味: ノード `n` の文の並び `xs` の中の、文 `x` が、ほかの要素も書くテーブルの行を変える文のために、その行を写し取るだけのもの。SQL の文としては、次の文と 1 つである。 -/
+def makesCopy (n : String) (xs : List Tree.Node) (x : Tree.Node) : Bool :=
+  let w := writtenTable n xs x
   copiedFrom w != w && (namedIn x).contains (copiedFrom w)
 
 /-- 意味: 文 `x` が、テーブル `w` に行を加えるだけのもので、加える行を求めるのに `w` を読まないこと。`own` は、`w` とその版の名前。INSERT の翻訳の形で見る。 -/
@@ -66,11 +66,11 @@ def appends (own : List String) (x : Tree.Node) : Bool :=
   | _ => false
 
 /-- 意味: ノード `n` の処理 `s` の文が残す、テーブル `w` の版の名前。 -/
-def versionsLeft (n : String) (s : Tree.Stage) (w : String) : List String := ((s.every n).filter fun x => writtenTable n x == w).map (·.name)
+def versionsLeft (n : String) (s : Tree.Stage) (w : String) : List String := (s.sequences n).flatMap fun xs => (xs.filter fun x => writtenTable n xs x == w).map (·.name)
 
 /-- 意味: 文の並び `xs` のうち、テーブル `w` を書く最初のものより前に、期限のために Flowtract が書き加えた文（`Tree.Stmt.isLoss`）が残す、`w` の版の名前。その内容は、文の前からある行のうち、消えうるもののいくつかを除いたものである。 -/
 def openings (n : String) (xs : List Tree.Node) (w : String) : List String :=
-  ((xs.filter fun x => writtenTable n x == w).takeWhile fun x => x.stmt.isLoss).map (·.name)
+  ((xs.filter fun x => writtenTable n xs x == w).takeWhile fun x => x.stmt.isLoss).map (·.name)
 
 /-- **What the additions for an expiration do is no reading of the node.** They read the table and write it, but they never fail, and what they leave matters only where a
 statement of the node reads it. So a table that is only appended to stays one on which nothing relies. Before the first write of the node, the version they leave has the rows
@@ -81,9 +81,9 @@ only where nobody else writes.
 読んだ行によらない行を加えるだけの文と、期限のために書き加えた文は、読むものに数えない。 -/
 def readsBack (n : String) (s : Tree.Stage) (w : String) : Bool :=
   (s.branches n).any fun b =>
-    let own := (b.2.filter fun x => writtenTable n x == w).map (·.name)
+    let own := (b.2.filter fun x => writtenTable n b.2 x == w).map (·.name)
     let first := openings n b.2 w
-    let readers := b.2.filter fun x => !x.stmt.isLoss && !(writtenTable n x == w && appends (w :: own) x)
+    let readers := b.2.filter fun x => !x.stmt.isLoss && !(writtenTable n b.2 x == w && appends (w :: own) x)
     (readers.any fun x => (namedIn x).any fun v => own.contains v && !first.contains v) ||
       ((readers.filter fun x => (namedIn x).any first.contains).map fun x => Tree.statementOf x.name).eraseDups.length > 1
 
@@ -109,15 +109,17 @@ structure Reading where
   included (`makesCopy`). -/
   place : Nat
   node : Tree.Node
+  /-- `writtenTable` of the statement. -/
+  writes : String
   reach : List String
 
 /-- 意味: パイプラインの、テーブルを作る文のすべて。どの場合のものも。 -/
 def allReadings (es : Tree.Stages) : List Reading :=
   let vs := viewReach es
   es.flatMap fun e => (e.2.branches e.1).flatMap fun b => 
-    let copies := ((b.2.filter (makesCopy e.1)).map fun x => Tree.statementOf x.name).eraseDups
+    let copies := ((b.2.filter (makesCopy e.1 b.2)).map fun x => Tree.statementOf x.name).eraseDups
     let ks := (b.2.map fun x => Tree.statementOf x.name).eraseDups
-    b.2.map fun x => ⟨e.1, b.1, ((ks.takeWhile (· != Tree.statementOf x.name)).filter (!copies.contains ·)).length, x, (x.readsBy (reachOf vs)).eraseDups⟩
+    b.2.map fun x => ⟨e.1, b.1, ((ks.takeWhile (· != Tree.statementOf x.name)).filter (!copies.contains ·)).length, x, writtenTable e.1 b.2 x, (x.readsBy (reachOf vs)).eraseDups⟩
 
 /-- **The word for a node in the name of a reading.** Whoever reads a target that is a view, after the run, has the name of the target: a requirement
 speaks about the rows this reader finds, for a logical view and for a materialized one. The statement that computes a materialized target gets a longer name.
@@ -131,7 +133,7 @@ def wordOf (es : Tree.Stages) (target n : String) : String :=
   else if n == target && es.any (·.1 == GoogleSql.Tree.readerName) then target ++ "/refresh" else n
 
 /-- 意味: ノード `n` の処理 `s` のどれかの文が、テーブル `t` か、その写しを変えること。`t` が過去の版の名前なら、もとのテーブルについて言う。 -/
-def changesTable (n : String) (s : Tree.Stage) (t : String) : Bool := (s.every n).any fun x => copiedFrom (writtenTable n x) == GoogleSql.Tree.current t
+def changesTable (n : String) (s : Tree.Stage) (t : String) : Bool := (s.sequences n).any fun xs => xs.any fun x => copiedFrom (writtenTable n xs x) == GoogleSql.Tree.current t
 
 /-- **What a pipeline is told about a run besides its statements.** It only explains readings.
 
@@ -160,8 +162,8 @@ def nodeReads (around : ReadContext) (es : Tree.Stages) (target : String) (all :
     let unseen := if e.1 == GoogleSql.Tree.readerName then [] else around.unseen e.1 (GoogleSql.Tree.current t)
     let r : NodeReads := ⟨wordOf es target e.1, (e.2.branches e.1).map fun b => (caseWord b.1, ((all.filter fun x => x.stage == e.1 && x.branch == b.1 && x.reach.contains t).map fun x =>
       if e.1 == GoogleSql.Tree.readerName then ⟨target, 0, "", ⟨false, others.1, others.2, []⟩⟩ else
-      let w := copiedFrom (writtenTable e.1 x.node)
-      let placesOf (w : String) := ((all.filter fun y => y.stage == e.1 && y.branch == b.1 && copiedFrom (writtenTable e.1 y.node) == w).map (·.place)).eraseDups
+      let w := copiedFrom x.writes
+      let placesOf (w : String) := ((all.filter fun y => y.stage == e.1 && y.branch == b.1 && copiedFrom y.writes == w).map (·.place)).eraseDups
       let places := placesOf w
       let ls := around.lines e.1 b.1 w
       ⟨w, x.place + 1, if ls.length = places.length then (ls[places.idxOf x.place]?).getD "" else "", ⟨(placesOf (GoogleSql.Tree.current t)).any (· < x.place), others.1, others.2, unseen⟩⟩).eraseDups)⟩

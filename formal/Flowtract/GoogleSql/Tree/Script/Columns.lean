@@ -660,6 +660,7 @@ theorem steps_columned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {rea
   · cases h
     exact columned_idle (columnNames_of (by split <;> rfl) n) nofun
   · cases h; exact columned_idle rfl nofun
+  · cases h; exact columned_idle rfl nofun
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
@@ -692,16 +693,7 @@ theorem steps_columned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {rea
       · cases h2
     · cases h
   · cases h; exact columned_idle (inZone_columnNames ..) nofun
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    unfold Scope.holdZone at h
-    dsimp only at h
-    split at h
-    · split at h
-      · cases h
-      · cases h
-        exact inZone_columnNames ..
-    · cases h
+  · cases h
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
     obtain ⟨cs, h2, h⟩ := bind_ok.1 h
@@ -1042,6 +1034,7 @@ private theorem steps_ended {env : Env} {s : Scope} {it : Script.Item} {m : Msg}
     · cases h
   · cases h; dsimp only; split <;> exact hn
   · cases h; exact hn
+  · cases h; exact hn
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
@@ -1054,15 +1047,7 @@ private theorem steps_ended {env : Env} {s : Scope} {it : Script.Item} {m : Msg}
     · obtain ⟨os, h1, h⟩ := bind_ok.1 h; cases h; exact hn
     · cases h
   · cases h; exact inZone_clear hn
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    unfold Scope.holdZone at h
-    dsimp only at h
-    split at h
-    · split at h
-      · cases h
-      · cases h; exact inZone_clear hn
-    · cases h
+  · cases h
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
     obtain ⟨cs, h2, h⟩ := bind_ok.1 h

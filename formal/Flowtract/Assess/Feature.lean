@@ -197,7 +197,7 @@ def name : Matter → String
   | .dependencyCycle => "dependency cycle"
   | .defectiveDependency => "dependency on a node with a defect"
   | .wrongDeclaration => "declared columns that differ from those an operation makes"
-  | .dependencies => "table read without a declared dependency"
+  | .dependencies => "table read, or function of the project called, without a declared dependency"
   | .nodeKind => "kind of node without a formal meaning"
   | .incrementalUpdate => "incremental update"
   | .surroundingSql => "SQL sent before or after the query, or a column declared NOT NULL"

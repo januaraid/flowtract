@@ -208,10 +208,10 @@ theorem firstChecks_idle {s : Scope} {changed : List String} {read : List (Strin
 theorem lastChecks_idle {s : Scope} {late : List (String × TableKey)} : ∀ c ∈ s.lastChecks late, c.idle = true := by
   intro c hc
   obtain ⟨x, -, h⟩ := List.mem_filterMap.1 hc
+  obtain ⟨t, -, h⟩ := Option.bind_eq_some_iff.1 h
   split at h
   · cases h
-  · obtain ⟨t, -, h⟩ := Option.bind_eq_some_iff.1 h
-    exact keyCheck_idle h
+  · exact keyCheck_idle h
 
 end Flowtract.GoogleSql.Tree
 

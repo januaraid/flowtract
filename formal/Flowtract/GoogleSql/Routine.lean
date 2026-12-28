@@ -15,6 +15,9 @@ A name found in a text can hold an escape (`` `n\x65t` ``), whose value is not d
 
 namespace Flowtract.GoogleSql
 
+/-- 意味: BigQuery の関数の名前空間。ここに無い `x.f` の形の名前は、データセット `x` のルーチンとみなす。 -/
+def functionSpaces : List String := ["ML", "AI", "OBJ", "NET", "KEYS", "AEAD", "HLL_COUNT", "KLL_QUANTILES", "VECTOR_INDEX"]
+
 /-- 意味: プロジェクト、データセット、名前に分けたもの。プロジェクトの名前は `.` を含みうる（ドメインの付いたプロジェクト `example.com:shop`）ので、
 後ろの 2 つより前のすべてを、プロジェクトとする。 -/
 def grouped (l : List String) : List String := match l.reverse with

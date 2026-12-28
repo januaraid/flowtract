@@ -192,9 +192,9 @@ def KeepsLive (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat)
   ∀ (world : Nat → Nat → String → GoogleSql.Core.World), (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular D (world j k n)) →
     (∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → normal (E.with names fun n => world (τ n) (σ n) n) ρ) → ∀ (x : ReadJob Part) (p : Flow Part), t.readJobs 0 before texts = some [x] → FromTexts t 0 texts [p] [x] →
     ∀ (W : GoogleSql.Tree.Reference.World), W.there = (start.has.lookup ·) → W.Views (fun N => (T N.moment).stored) its start →
-    (∀ n k, ∃ k' u, W.meaning k k none = (GoogleSql.Tree.meaning D (world k k' n) n).on u) →
+    (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) →
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r →
-    ∀ (code : Code) (Γ : GoogleSql.Tree.Reference.Scope), Says W partRole isScriptVar [] code p r Γ → ∀ k : Nat,
+    ∀ (code : Code) (Γ : GoogleSql.Tree.Reference.Scene), Says W partRole isScriptVar {} code p r Γ → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, code.Succeeds W k {} m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
@@ -232,7 +232,7 @@ theorem step_live_run (h : step sha i = .done format toFile d) {cs : List Contra
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → OnePerStatement cmds T →
+            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → (splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j) →
               KeepsLive (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) is names t before texts start outs T its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_said_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
@@ -247,8 +247,8 @@ theorem step_live_run (h : step sha i = .done format toFile d) {cs : List Contra
     rcases GoogleSql.Tree.nodesAt_views hits rfl n s hx with h | ⟨y, hy, hy', rfl⟩
     · cases h
     · exact w2 y hy hy'
-  refine k5 con E U H g1 g2 g3 its hits T g4 g5 world hw normal x q hj hq W (fun _ => True) (· ∈ ws) hW (GoogleSql.Tree.still_of_apart hV out) hA r hr (fun a ha on => ?_) code Γ hs k
-  refine ⟨GoogleSql.Tree.Reference.expr_all _, fun c hc => ⟨GoogleSql.Tree.Reference.command_all c, fun w hw => ?_⟩, fun b _ => GoogleSql.Tree.Reference.scan_all _⟩
+  refine k5 con E U H g1 g2 g3 its hits T g4 g5 world hw normal x q hj hq W (fun _ => True) (fun n _ => n ∈ ws) hW (GoogleSql.Tree.still_of_apart hV out) hA r hr (fun a ha on => ?_) code Γ hs k
+  refine ⟨GoogleSql.Tree.Reference.expr_all _, fun c hc => ⟨GoogleSql.Tree.Reference.command_all c, GoogleSql.Tree.Reference.leaves_named (p := (· ∈ ws)) fun w hw => ?_⟩, fun b _ => GoogleSql.Tree.Reference.scan_all _⟩
   obtain ⟨e, he, e1⟩ := hr.of a ha on
   obtain ⟨c', hc', e2⟩ := hjobs.stmts_touched hj e (by
     simpa [GoogleSql.Tree.stmtsOf] using GoogleSql.Tree.meanings_read _ _ e he)

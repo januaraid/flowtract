@@ -355,6 +355,50 @@ structure Project where
   /-- 意味: `VECTOR_SEARCH` の名前を書いているノード。プロジェクトがこの関数の契約を述べていれば、空。答えの中の呼び出しの形（`Translate.Searched`）は、これらのノードが
   あるときだけ調べる。 -/
   searching : Std.HashSet String := ∅
+  /-- 意味: プロジェクトの作り手のすべて（`Adapter.makers`）。ノードでないフックも入る。変換が契約と比べるものと同じである。 -/
+  makers : List Adapter.Maker := []
+  /-- 意味: dbt がどのモデルよりも先に動かすフックが作る関数のうち、変換が受け付けるもの（`Translate.hookFunctions`）。 -/
+  hooked : List Translate.HookFunction := []
+  /-- 意味: ノードが、どのノードを待つか。 -/
+  waits : Adapter.Waits := Adapter.waitsOf []
+  /-- 意味: プロジェクト全体のフックの名前。どのノードも、フックを待てない。 -/
+  turns : List String := []
+
+/-- 意味: 関数 `fn` を作るか、変えるか、消しうる要素で、ノード `n` の依存閉包の外のものの名前。受け付けるフックは除く。変換は、これがあれば契約を断る（`Translate.elsewhereFault?`）。 -/
+def Project.outside? (p : Project) (n : RawNode) (fn : String) : Option String :=
+  match p.makers.filter fun x => x.makes (.answered fn) && x.entry.name != n.origin && !Translate.accepted p.hooked x.entry (.answered fn) with
+  | [] => none
+  | ms => let before := p.waits.before n.declaredDeps; (ms.find? fun x => !before.contains x.entry.name).map (·.entry.name)
+
+/-- 意味: ノード `n` の部分 `part` より前に、ある種類の実行で送る文字列。問い合わせの後の文は、入らない。文の全体の部分では、その種類の実行で送るすべて。 -/
+def sentBefore (n : RawNode) (part : Part) (path : Adapter.RunPath) : List String :=
+  if part == .statements then n.textsOn path else
+    ((n.runs.on path).flatten.takeWhile fun x => !(x matches .main)).filterMap fun | .sql _ s => some s | _ => none
+
+/-- 意味: 部分 `part` を送る実行の種類。 -/
+def pathsOf : Part → List Adapter.RunPath
+  | .create => [.create]
+  | .incremental => [.incremental]
+  | .fullRefresh => [.refresh]
+  | _ => Adapter.RunPath.all
+
+/-- **No contract is asked for where the conversion would refuse the next moment.** The conversion asks `Translate.makerFault?` when every node is read; a node that lacks a contract is not read yet, so the
+two parts of it that need no answer of the analyzer are asked here, by the same definitions (`Adapter.provides`, `Adapter.isSettled`).
+
+意味: ノード `n` の部分 `part` が呼ぶ関数 `fn` について、契約があっても変換が断ると、作る文の字面から分かる理由。先に終わる作り手が、どの種類の実行でも作るとは分からないか、ノード自身が作りうるのに、呼ぶ前の文が確かには作らないこと。無ければ「なし」。
+関数の本体や、読むビューが、また使うものは、ここでは調べない。 -/
+def Project.loose? (p : Project) (n : RawNode) (part : Part) (fn : String) : Option String :=
+  let o : Adapter.Made := .answered fn
+  let ms := p.makers.filter (·.makes o)
+  ((ms.find? fun x => x.entry.name != n.origin && !Adapter.provides p.content.nodes x o).map fun x => Translate.looseMakerText o x.entry.name).or <|
+    if ms.any (·.entry.name == n.origin) && !((pathsOf part).any fun path =>
+        let l := Adapter.sentStatements (sentBefore n part path)
+        if part == .statements then (List.range (l.length + 1)).any fun k => Adapter.isSettled o (l.take k) else Adapter.isSettled o l)
+      then some (Translate.ownMakerText o) else none
+
+/-- 意味: ノード `n` の部分 `part` が呼ぶ関数 `fn` に、契約を勧めない理由。作るものが依存閉包の外にあるか（`Project.outside?`）、使う前に確かに作られるとは分からないか（`Project.loose?`）。 -/
+def Project.blocked? (p : Project) (n : RawNode) (part : Part) (fn : String) : Option String :=
+  ((p.outside? n fn).map fun m => "the call " ++ Translate.elsewhereText fn m (p.turns.contains m)).or (p.loose? n part fn)
 
 /-- 意味: これまでの答えの中の `VECTOR_SEARCH` の呼び出しの形 `made` から作った契約を、加えたもの。 -/
 def Project.with (p : Project) (made : List Translate.Searched) : Project := { p with contracts := Translate.withSearches p.contracts made }
@@ -972,6 +1016,14 @@ def unreadJob (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List Strin
         | .inr s' => unreadJob t (j + 1) s'.nextJob texts
     | _ => none
 
+/-- 意味: ジョブの文字列 `texts` の文が作る、ジョブの後にも残る関数の名前と、作る文。解析器の答えの無い所は、除く。 -/
+def definitionsMade (t : Translate.Desk) (texts : List String) : List (String × String) :=
+  texts.zipIdx.flatMap fun (text, j) => match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node ·) with
+    | .ok (some (m, _)) => match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
+      | .ok its => (its.filter (·.body.isSome)).flatMap fun it => (Adapter.definedFunctions it.whole).map (·, it.whole)
+      | .error _ => []
+    | _ => []
+
 /-- 意味: ノードの文が断られた理由による妨げ。断られた文が分かれば、その文の理由のすべてを挙げる。 -/
 def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals)) : List Obstacle :=
   match found with
@@ -1037,9 +1089,6 @@ def readInFunction (contracted : List String) (n : RawNode) (o : Obstacle) : Obs
     | none => o
   | none => o
 
-/-- 意味: ノード `nodes` が作る関数と手続きの、名前と、作るノードの名前（`Adapter.RawNode.routines`）。 -/
-def makers (nodes : List RawNode) : List (String × String) := nodes.flatMap fun d => d.routines.map (·, d.name)
-
 /-- 意味: 契約が無いことによる妨げが、手続きの呼び出しによるものなら、呼ぶ手続きの名前。 -/
 def calledProcedure? (o : Obstacle) : Option String :=
   if o.feature != .matter .missingContract then none else
@@ -1047,23 +1096,12 @@ def calledProcedure? (o : Obstacle) : Option String :=
   | [_, rest] => (rest.splitOn " in script").head?
   | _ => none
 
-/-- 意味: 契約が無いことによる妨げのうち、ノード `nodes` のどれかが作る手続きを呼ぶものを、契約では除けないものとして述べ直したもの。閉包がその両方を含む変換は、
-そのような契約を断る（`Translate.twofoldFault?`）。 -/
-def procedureElsewhere (nodes : List RawNode) (o : Obstacle) : Obstacle :=
-  match (calledProcedure? o).bind fun f => (makers nodes).find? fun x => GoogleSql.mayName x.1 f with
-  | some x => { o with feature := .matter .statement, detail := "the statement calls the procedure " ++ x.1 ++ ", which the node " ++ x.2 ++
-      " makes in another job. Flowtract follows a procedure only in the job that makes it, and accepts no contract in its place: make it in the script that calls it" }
-  | none => o
-
-/-- 意味: ノード `n` の妨げを、手続きを作るノードから述べ直したもの。`n` 自身と、`n` が待つノードは、どの閉包でも `n` とともにあるので、契約では除けない。
-ほかのノードが作るなら、両方を閉包に含むテーブルについてだけ除けないので、そのことを書き足す。 -/
-def procedureMade (p : Project) (n : RawNode) (o : Obstacle) : Obstacle :=
-  if (calledProcedure? o).isNone then o else
-  let before := Adapter.waitsFor p.content.nodes p.content.nodes.length n.declaredDeps.eraseDups
-  let o := procedureElsewhere (p.content.nodes.filter fun d => d.name == n.name || before.contains d.name) o
-  match (calledProcedure? o).bind fun f => (makers p.content.nodes).find? fun x => GoogleSql.mayName x.1 f with
-  | some x => { o with detail := o.detail ++ ". The node " ++ x.2 ++ ", for which this node does not wait, makes " ++ x.1 ++
-      ": no contract is accepted for a table that depends on both nodes. Make the procedure in the script that calls it" }
+/-- 意味: 契約が無いことによる妨げのうち、プロジェクトの作り手 `makers` のどれかが作りうる手続きを呼ぶものを、契約では除けないものとして述べ直したもの。変換は、
+呼ぶノードがそれを待っていてもいなくても、そのような契約を断る（`Translate.twofoldFault?`、`Translate.elsewhereFault?`）。 -/
+def procedureElsewhere (makers : List Adapter.Maker) (o : Obstacle) : Obstacle :=
+  match (calledProcedure? o).bind fun f => (makers.find? (·.makes (.answered f))).map fun x => (f, x.entry.name) with
+  | some x => { o with feature := .matter .statement, detail := "the statement calls the procedure " ++ x.1 ++ ", which " ++ x.2 ++
+      " of this project makes in another job. Flowtract follows a procedure only in the job that makes it, and accepts no contract in its place, because it does not compare the effects a contract states with the body: write CREATE OR REPLACE PROCEDURE into the script that calls it, before the call" }
   | none => o
 
 /-- 意味: 番号 `j` のジョブ `text` の文のうち、Flowtract が加えた宣言（`Script.Item.added`）の番号。利用者の SQL ではないので、使っているものに挙げない。 -/
@@ -1181,7 +1219,8 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
           [{ part := .statements, used := stated, basis := .analysis, reads := d.reads, obstacles := [], converted := true
              columns := if n.kind == .operation && n.relation != "" then some (Translate.outputTable n.name cols) else none
              underContract := called, keeps := n.kind == .operation && d.source.isUpdate, makes := (d.source.others n.name).map (·.1)
-             leaves := (Translate.leftTables n.name d.source).map (Translate.faded d.fading) : PartReport }], wronglyDeclared p n.name d.source)
+             leaves := (Translate.leftTables n.name d.source).map (Translate.faded d.fading) : PartReport }],
+          wronglyDeclared p n.name d.source ++ ((Translate.otherDefinition? p.hooked p.contracts [d]).map fun x => (⟨.matter .missingContract, some .statements, .analysis, x.2.2⟩ : Obstacle)).toList)
       | .error stop =>
         let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering⟩
         let sent := if n.kind.computed then { n with contract := [] } else n
@@ -1198,9 +1237,11 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
                 (unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.aroundTables n tables)) (texts cols .incremental)).or
                   (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
-        let reasons := (refusedStatement D stop found).map (procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
+        let reasons := (refusedStatement D stop found).map (procedureElsewhere p.makers ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
+        let defs := definitionsMade (desk "create") creation
         .done ((parts.map fun q => { q with
           converted := false
+          wanted := q.wanted.map (Wanted.withDefinition defs)
           obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++
             (unreadStatements n (D.contracts.map (·.callee.fn))).map fun q => { q with codes := (found.map fun x => x.2.all.filterMap fun | .code _ c _ => some c | _ => none).getD [] }, reasons)
 
@@ -1245,11 +1286,31 @@ def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : 
       | some r => ⟨.matter .nodeKind, none, .analysis, Translate.assertionReadText r⟩
       | none => ⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
 
+/-- 意味: 解析器が知らないと述べた関数による妨げのうち、`blocked` が契約を勧めない理由を述べるものを、その理由で述べ直したもの。文は、変換のもの（`Project.blocked?`）である。 -/
+def functionElsewhere (blocked : String → Option String) (o : Obstacle) : Obstacle :=
+  match ((Feature.after? "the function " o.detail).map (·.splitOn " is not known to the analyzer")) with
+  | some (f :: _ :: _) => match blocked f with
+    | some t => { o with feature := .matter .dependencies, detail := t }
+    | none => o
+  | _ => o
+
+/-- 意味: クエリか文の診断のうち、契約についての部分を、変換が受け付けるものに合わせたもの。待たない要素が作る関数と、使う前に確かに作られるとは分からない関数には、契約を勧めない。フックが作る関数には、その文を述べる契約を勧める。 -/
+def PartReport.steered (blocked : Part → String → Option String) (p : Project) (q : PartReport) : PartReport := { q with
+  wanted := (q.wanted.filter fun w => (blocked q.part w.function).isNone).map (Wanted.withDefinition (p.hooked.map fun h => (h.name, h.text)))
+  obstacles := q.obstacles.map (functionElsewhere (blocked q.part)) }
+
+/-- 意味: `Project.blocked?`。文の全体の部分では、その関数を呼ぶクエリの部分について先に調べる。クエリの後の文が作る関数は、クエリが呼ぶときには、まだ無い。 -/
+def Project.blockedIn? (p : Project) (n : RawNode) (parts : List PartReport) (part : Part) (fn : String) : Option String :=
+  (if part == .statements then (parts.filter fun q => q.part != .statements && q.wanted.any (·.function == fn)).findSome? fun q => p.blocked? n q.part fn else none).or (p.blocked? n part fn)
+
 /-- 意味: 診断したクエリと、その前後の文から、ノードの診断を組み立てる。依存についての妨げは、クエリだけから判定する（前後の文の依存は、
 `Translate.scriptStep` が確かめる）。プログラムが作るテーブルでは、使っているものとして、契約の相手だけを挙げる（調べた問い合わせは
 Flowtract が書いたもので、利用者の SQL ではない）。 -/
 def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements : List Obstacle) : NodeReport :=
   let sort := NodeSort.of n.kind
+  let blocked := p.blockedIn? n parts
+  let parts := parts.map (·.steered blocked p)
+  let statements := statements.map (functionElsewhere (blocked .statements))
   let parts := if n.external.isSome then parts.map fun q => { q with used := q.underContract } else parts
   let found := artifactObstacles n ++ externalObstacles p n ++ dependencyObstacles p n (parts.filter (·.part != .statements)) ++ statements
   let derived := ((parts.find? (·.part == .create)).bind (·.columns)).or ((parts.find? (·.part == .statements)).bind (·.columns))

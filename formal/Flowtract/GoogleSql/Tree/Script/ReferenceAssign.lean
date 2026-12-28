@@ -16,7 +16,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
   {Can : α → Nat → Meaning → Prop}
 
 /-! ## The state after an assignment -/
@@ -102,7 +102,7 @@ def Typed? (V : Scope) (ns : List String) (cs : List Col) : Prop := cs.length = 
 theorem Like.puts (h : Like W S P wr Γ m s) {ns : List String} {cs : List Col} {vs : List Value} (hd : ns.Nodup) (hs : Typed? Γ.vars ns cs) (hp : ∀ n ∈ ns, P n = true) (hl : vs.length = cs.length) :
     Like W S P wr Γ (m.put (ns.zip vs)) (cells ns (cs.map (·.type)) vs ++ s) := by
   have hln : vs.length = ns.length := hl.trans hs.1
-  refine ⟨More.overAll h.clean h.tables fun x hx => hp _ (List.of_mem_zip hx).1, h.clean, (put_scope _ m.vars).trans h.scope, h.names, fun y hy => ?_, h.funs, h.rest, h.saved, h.zone, h.wrote⟩
+  refine ⟨More.overAll h.clean h.tables fun x hx => hp _ (List.of_mem_zip hx).1, h.clean, (put_scope _ m.vars).trans h.scope, h.names, fun y hy => ?_, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩
   obtain ⟨x, h1, h2, h3, h4⟩ := put_mem (by rw [List.map_fst_zip (by omega)]; exact hd) h.nodup y hy
   obtain ⟨h5, h6⟩ := h.vars x h1
   refine ⟨by rw [h2]; exact h5, ?_⟩
@@ -130,9 +130,9 @@ theorem Like.puts (h : Like W S P wr Γ m s) {ns : List String} {cs : List Col} 
 
 /-! ## What the read statement does -/
 
-/-- 意味: 書かれた代入の値かエラーが `r` のとき、読んだ代入 `a` が、同じ値を入れるか、失敗しうること。 -/
+/-- 意味: 書かれた代入の値かエラーが `r` のとき、読んだ代入 `a` が、同じ値を持たせうるか、失敗しうること。 -/
 def Gives (N : Meaning) (T : Tables) (a : Assign) (r : Except Err (List Value)) : Prop :=
-  (∃ vs, r = .ok vs ∧ vs.length = a.cols.length ∧ Stmt.Ev N T a.query (.ok [vs])) ∨ (∃ x, Stmt.Ev N T a.query (.error x)) ∨
+  (∃ vs us, r = .ok vs ∧ vs.length = a.cols.length ∧ Stmt.Ev N T a.query (.ok [us]) ∧ RestAll (a.cols.map (·.type)) us vs) ∨ (∃ x, Stmt.Ev N T a.query (.error x)) ∨
     ∃ vs, Stmt.Ev N T a.query (.ok [vs]) ∧ Core.Row.write (List.zipWith heldAs (a.cols.map (·.type)) vs) a.held.types = none
 
 /-- **What the query of a read assignment has to do**, whatever it looks like: it computes the expressions `es`, one for each variable. An error of one of them has to be seen only where the others have a result, since
@@ -162,15 +162,15 @@ theorem gives_ends {a : α} {b : Assign} (hs : R.stmt a = .set b) (hc : ∀ c �
       ∃ u, (Flow.stmt a .done).Ends (reads R W.there S) s (.fail u) := by
   have fail : ∀ {x}, Original.Step (R.meaning a) (R.vars a) W.there (S (R.meaning a)) s (.set b) (.error x) → ∃ u, (Flow.stmt a .done).Ends (reads R W.there S) s (.fail u) :=
     fun h => ⟨s, ends_stmt.2 ⟨rfl, .inl ⟨_, by rw [hs]; exact h⟩⟩⟩
-  rcases h with ⟨vs, rfl, hl, h1⟩ | ⟨x, h1⟩ | ⟨vs, h1, h2⟩
+  rcases h with ⟨vs, us, rfl, hl, h1, h0⟩ | ⟨x, h1⟩ | ⟨vs, h1, h2⟩
   · cases hw : Core.Row.write (List.zipWith heldAs (b.cols.map (·.type)) vs) b.held.types with
-    | none => exact .inr (fail (.unfit h1 hw))
+    | none => exact .inr (fail (.unfit h1 h0 hw))
     | some ws =>
       have e := write_held hc hl (held_types b ▸ hw)
       subst e
-      exact .inl ⟨vs, rfl, hl, ends_stmt.2 (show Original.Step _ _ _ _ _ _ _ by rw [hs]; exact .set h1 hw)⟩
+      exact .inl ⟨vs, rfl, hl, ends_stmt.2 (show Original.Step _ _ _ _ _ _ _ by rw [hs]; exact .set h1 h0 hw)⟩
   · exact .inr (fail (.setErr h1))
-  · exact .inr (fail (.unfit h1 h2))
+  · exact .inr (fail (.unfit h1 (restAll_same _ _) h2))
 
 /-- **The leaf of every assignment.** The written statement takes a time, gets values or an error (`Q`), and puts the values in (`f`); the read statement gives the same (`Gives`).
 
@@ -328,8 +328,8 @@ theorem GivesOne.ends {u : Ty} {l : Core.Conv} {e : Expr} {n : String} {a : α} 
   have hbl : b.cols.length = 1 := by simpa using congrArg List.length hbc
   have hbu : ∀ c ∈ b.cols, c.type = u := fun c hm => by simpa using (hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm : c.type ∈ [u])
   have key : Gives (M.reading (s.1.values (R.vars a))) (s.1.tables (S M)) b (x.map fun v => [v]) := by
-    rcases takes_ok (hL.at j) hS h.sees hP (hT _ M hM) (hW x h1) with ⟨w, rfl, h2⟩ | h2
-    · exact .inl ⟨[w], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil)⟩
+    rcases takes_ok (hL.at j) hS h.sees hP (hT _ M hM) (hW x h1) with ⟨w, y, rfl, h2, h0⟩ | h2
+    · exact .inl ⟨[w], [y], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil), hbc ▸ restAll_one h0⟩
     · match hbs : b.cols, hbl with
       | [c], _ =>
         refine gives_refused hb (fun c hm => by rw [hbu c hm]; exact hq) (by simp [hbl]) (fun e he => ?_) (c := c) (e := e') (by simp [hbs]) (by rw [hbu c (by simp [hbs])]; exact h2) _
@@ -363,6 +363,7 @@ theorem Like.declared (h : Like W S P wr Γ m s) {n : String} {u : Ty} {l : Core
   saved := h.saved
   zone := h.zone
   wrote := h.wrote
+  holds := h.holds
 
 /-- The table of a variable that the scene does not name changes nothing for the scene. -/
 theorem Like.aside (h : Like W S P wr Γ m s) {n : String} (u : Ty) (v : Value) (hn : n ∉ Γ.vars.map (·.1)) (hPn : P n = true) : Like W S P wr Γ m (cells [n] [u] [v] ++ s) :=
@@ -588,8 +589,8 @@ theorem sim_sets (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a
   · rintro m s h k _ ⟨x, rfl, N, hN, h1⟩
     obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs hN
     refine ⟨M, hM, ?_⟩
-    rcases takes_ok (h.at k) hS hv hP (hT _ M hM) (hW x h1) with ⟨w, rfl, h2⟩ | h2
-    · exact .inl ⟨[w], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil)⟩
+    rcases takes_ok (h.at k) hS hv hP (hT _ M hM) (hW x h1) with ⟨w, y, rfl, h2, h0⟩ | h2
+    · exact .inl ⟨[w], [y], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil), hbc ▸ restAll_one h0⟩
     · match hbs : b.cols, hbl with
       | [c], _ =>
         refine gives_refused hb (fun c hm => by rw [hbu c hm]; exact hq) (by simp [hbl]) (fun e he => ?_) (c := c) (e := e') (by simp [hbs]) (by rw [hbu c (by simp [hbs])]; exact h2) _
@@ -601,8 +602,10 @@ theorem sim_sets (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a
 
 /-- **What the statement read for `SET (a, b) = e` has to do.** The written expression is computed once, and its fields are converted to the types of the variables.
 
-意味: 書かれた式 `e` の STRUCT のフィールドを、型と制限が `us` の変数に入れるときに許される値かエラーを、読んだ代入 `b` がどれも許すか、失敗しうること。 -/
-def Splits (M : Meaning) (us : List (Ty × Core.Conv)) (e : Expr) (b : Assign) : Prop := ∀ (V : Values) (T : Tables),
+It is asked for given values `V` and tables `T`, not for all: where `x` has no value, `(x, 1 / 0)` still has the error of its second field, and a query that computes `x` first has no outcome at all.
+
+意味: 変数の値が `V`、テーブルの内容が `T` であるとき、書かれた式 `e` の STRUCT のフィールドを、型と制限が `us` の変数に入れるときに許される値かエラーを、読んだ代入 `b` がどれも許すか、失敗しうること。 -/
+def Splits (M : Meaning) (V : Values) (T : Tables) (us : List (Ty × Core.Conv)) (e : Expr) (b : Assign) : Prop :=
   (∀ v, Expr.Ev (M.reading V) (.mk T []) .empty .empty e (.ok v) → ∀ r, (v = none ∧ r = .error .argument) ∨ (∃ vs xs, fieldValues us.length v = some vs ∧ xs.map (fun x : Var => (x.type, x.limit)) = us ∧
       AllConvert M (fieldKinds e) vs xs (some r)) → Gives (M.reading V) T b r) ∧
     ∀ x, Expr.Ev (M.reading V) (.mk T []) .empty .empty e (.error x) → Gives (M.reading V) T b (.error x)
@@ -623,7 +626,7 @@ def Splits (M : Meaning) (us : List (Ty × Core.Conv)) (e : Expr) (b : Assign) :
 * `e` — 書かれた式 -/
 theorem sim_fields (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {ns : List String} {b : Assign} {us : List (Ty × Core.Conv)} {e : Expr}
     (hW : W.Timely Γ (Can a) fun N m r => W.Fields N m ns e (some r)) (hv : VarTypes.Sees (R.vars a) Γ) (hs : R.stmt a = .set b) (hbt : b.tables = ns) (hbc : b.cols.map (·.type) = us.map (·.1))
-    (hT : ∀ k M, Can a k M → Splits M us e b) (hd : ns.Nodup) (hn : Holds Γ.vars ns us) (hPn : ∀ n ∈ ns, P n = true) (hq : ∀ u ∈ us, u.1.sql?.isSome = true ∧ Steady u.1) :
+    (hT : ∀ {m s} k M, Like W S P wr Γ m s → Can a k M → Splits M (s.values (R.vars a)) (s.tables (S M)) us e b) (hd : ns.Nodup) (hn : Holds Γ.vars ns us) (hPn : ∀ n ∈ ns, P n = true) (hq : ∀ u ∈ us, u.1.sql?.isSome = true ∧ Steady u.1) :
     Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.fields ns e) (.stmt a .done) := by
   refine sim_assign (Q := fun k m r => ∃ N, W.At (m.at k) N ∧ W.Fields N (m.at k) ns e (some r)) (f := fun m vs => m.put (ns.zip vs)) hs (fun c hm => ?_) ?_ ?_ ?_
   · obtain ⟨u, h1, h2⟩ := List.mem_map.1 (hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm : c.type ∈ us.map (·.1))
@@ -644,7 +647,7 @@ theorem sim_fields (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
     obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs hN
     refine ⟨M, hM, ?_⟩
     obtain ⟨x, h2, h3⟩ := hW r h1
-    obtain ⟨h4, h5⟩ := hT _ M hM (s.values (R.vars a)) (s.tables (S M))
+    obtain ⟨h4, h5⟩ := hT _ M (h.at k) hM
     match x, h2, h3 with
     | none, _, h3 => cases h3
     | some (.error x), h2, h3 => cases h3; exact h5 x ((h.at k).eval hS hv hP h2)

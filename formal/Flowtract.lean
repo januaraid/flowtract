@@ -163,6 +163,8 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceForms
 import Flowtract.GoogleSql.Tree.Script.ReferenceSim
 import Flowtract.GoogleSql.Tree.Script.ReferenceWorked
 import Flowtract.GoogleSql.Tree.Script.ReferenceDeleted
+import Flowtract.GoogleSql.Tree.Script.ReferenceFit
+import Flowtract.GoogleSql.Tree.Script.ReferenceWorkedForms
 import Flowtract.GoogleSql.Tree.Script.ReferenceQuery
 import Flowtract.GoogleSql.Tree.Script.ReferenceTime
 import Flowtract.GoogleSql.Tree.Script.ReferenceWhole
@@ -170,6 +172,11 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceClock
 import Flowtract.Translate.ReferenceNodes
 import Flowtract.Translate.ReferenceSaid
 import Flowtract.Translate.ReferenceLive
+import Flowtract.GoogleSql.Tree.Script.Said.Blocks
+import Flowtract.GoogleSql.Tree.Script.Said.Fields
+import Flowtract.GoogleSql.Tree.Script.Said.Checks
+import Flowtract.GoogleSql.Tree.Script.Said.Loops
+import Flowtract.Translate.Said.Transaction
 import Flowtract.Translate.ViewsApart
 import Flowtract.GoogleSql.Tree.Script.ReferenceViews
 import Flowtract.Translate.ScriptForms
@@ -184,6 +191,7 @@ import Flowtract.GoogleSql.Tree.Script.Kinds
 import Flowtract.GoogleSql.Tree.Script.OneWriter
 import Flowtract.GoogleSql.Core.Builtin.Time.ZoneShown
 import Flowtract.GoogleSql.Tree.Script.Listed
+import Flowtract.GoogleSql.Tree.Script.Marked
 import Flowtract.GoogleSql.Core.Merge.Snapshot
 import Flowtract.GoogleSql.Core.Merge.SnapshotSteps
 import Flowtract.GoogleSql.Core.DateFilter
@@ -222,6 +230,7 @@ import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.DbtVersion
 import Flowtract.Adapter.Read
 import Flowtract.Adapter.Settled
+import Flowtract.Adapter.HookTexts
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Adapter.Refused
 import Flowtract.Adapter.Once
@@ -336,6 +345,7 @@ import Flowtract.Translate.RolledBack
 import Flowtract.Translate.Uses
 import Flowtract.Translate.Written
 import Flowtract.Translate.Told
+import Flowtract.Translate.Hooks
 import Flowtract.Translate.MadeFirst
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
