@@ -44,6 +44,12 @@ def scriptGroup : String := "FlowtractScript"
 def scriptSpelling (n : String) : Option Spelling :=
   if (scriptGroup ++ ":").toList.isPrefixOf n.toList then some ⟨String.ofList (n.toList.drop (scriptGroup.length + 1)), true, true⟩ else none
 
+/-- 意味: 残る関数を、パスの形（`p.d.f`）で引ける場所に登録するときのグループ名の始まり。 -/
+def routinePrefix : String := "FlowtractRoutine:"
+
+/-- 意味: 残る関数を、パスの形（`p.d.f`）で引ける場所に登録するときのグループ名。 -/
+def routineGroup (project dataset : String) : String := routinePrefix ++ project ++ "." ++ dataset
+
 mutual
 /-- 意味: 答えの中の、どの深さにあるものも含めた、すべての関数と表関数の呼び出し。 -/
 def callsOf : Msg → List Msg
@@ -56,6 +62,26 @@ def callsOfV : List Val → List Msg
   | .msg m :: vs => callsOf m ++ callsOfV vs
   | _ :: vs => callsOfV vs
 end
+
+mutual
+/-- 意味: 答えの中の、関数を作る文（CREATE FUNCTION）のすべて。 -/
+def creationsOf : Msg → List Msg
+  | .mk t fs => (if t = "googlesql.ResolvedCreateFunctionStmtProto" then [.mk t fs] else []) ++ creationsOfF fs
+def creationsOfF : List (String × List Val) → List Msg
+  | [] => []
+  | (_, vs) :: rest => creationsOfV vs ++ creationsOfF rest
+def creationsOfV : List Val → List Msg
+  | [] => []
+  | .msg m :: vs => creationsOf m ++ creationsOfV vs
+  | _ :: vs => creationsOfV vs
+end
+
+/-- 意味: 関数を作る文 `c` が、前から在っても、その名前で必ず作る関数の名前。`IF NOT EXISTS` のあるものは、前のものを残しうるので「なし」。 -/
+def createdName? (c : Msg) : Option String := do
+  let p ← oneMsg c "parent"
+  match p.get? "create_mode" with
+  | some [.enum "CREATE_OR_REPLACE"] | some [.enum "CREATE_DEFAULT"] => some (".".intercalate (((p.get? "name_path").getD []).filterMap fun | .str s => some s | _ => none))
+  | _ => none
 
 /-- 意味: 答えが述べる、呼び出された関数の名前と、シグネチャの番号。 -/
 def calledName (c : Msg) : Option (String × Int) := do
@@ -364,6 +390,71 @@ theorem tables_iff {sql : String} {m : Msg} : tableReasons sql m = [] ↔ ∀ c 
 * `m` — 解析器の答え
 * `c` — その中の、どの深さかにある、テーブルを名前で挙げる所 -/
 theorem tables_ok {sql : String} {m : Msg} (h : tableReasons sql m = []) : ∀ c ∈ tablesOf m, TableNamed sql m c := tables_iff.1 h
+
+/-! ## What a statement uses
+
+The one list of what a statement names, for the question who made it before (`Scope.met`). It is taken from the answer and not from the text, so that it does not depend on the form in which a call is written. -/
+
+/-- 意味: 文が使うもの 1 つ。
+
+* `script` — スクリプトの作った関数。1 つの部分だけの名前なら、一時的な関数
+* `outside` — ほかの、組み込みでない関数か表関数、または、契約の述べる効果で置き換えた処理。契約が宣言した名前
+* `model` — モデル
+* `table` — 読むか変えるテーブルか、ビュー
+* `body` — 関数を作る文の、答えが解析していない本体の文字列。その中に書かれた名前のどれもを、使いうる -/
+inductive Needed where
+  | script (name : String)
+  | outside (name : String)
+  | model (name : String)
+  | table (name : String)
+  | body (code : String)
+  deriving DecidableEq, Repr
+
+/-- 意味: 名前を答えから読めないことを表す名前。引用符の中にも書けない文字なので、どの名前とも比べられず、どれでもありうるとされる（`GoogleSql.hidden`）。 -/
+def unknownName : String := "\\"
+
+/-- 意味: 答えの中の関数の名前 `n` が、スクリプトの作った関数のものなら、その文での名前。残る関数には、パスの形で呼ぶときの名前（`routineGroup`）もある。 -/
+def scriptMade? (n : String) : Option String :=
+  ((scriptSpelling n).map (·.name)).or <|
+    if routinePrefix.toList.isPrefixOf n.toList then some (String.ofList ((n.toList.drop routinePrefix.length).map fun c => if c = ':' then '.' else c)) else none
+
+/-- 題名: スクリプトの作った関数の、答えの中の名前からは、1 つの引用符で囲んだ形でも、パスの形でも、作ったときの名前が分かる
+
+変数:
+* `n` — 関数の名前。パスの形では、最後の部分
+* `p` — プロジェクト
+* `d` — データセット -/
+theorem scriptMade_name (n : String) : scriptMade? (scriptGroup ++ ":" ++ n) = some n ∧
+    ∀ p d : String, ':' ∉ p.toList → ':' ∉ d.toList → ':' ∉ n.toList → scriptMade? (routineGroup p d ++ ":" ++ n) = some (p ++ "." ++ d ++ "." ++ n) := by
+  constructor
+  · have h : "FlowtractScript".length = 15 := by decide +kernel
+    simp [scriptMade?, scriptSpelling, scriptGroup, String.toList_append, h]
+  · intro p d hp hd hn
+    have keep : ∀ l : List Char, ':' ∉ l → l.map (fun c => if c = ':' then '.' else c) = l := fun l h =>
+      (List.map_congr_left fun c hc => ite_eq_right (show ¬c = ':' from fun e => h (e ▸ hc))).trans (List.map_id' l)
+    have h : "FlowtractRoutine:".length = 17 := by decide +kernel
+    have hs : scriptSpelling (routineGroup p d ++ ":" ++ n) = none := by simp [scriptSpelling, scriptGroup, routineGroup, routinePrefix, String.toList_append]
+    simp only [scriptMade?, hs, Option.map_none, Option.none_or]
+    simp [routineGroup, routinePrefix, String.toList_append, h, keep _ hp, keep _ hd, keep _ hn, String.ofList_append, String.ofList_cons, String.append_assoc]
+
+/-- 意味: 呼び出し `c` の相手。組み込みの関数では、無い。 -/
+def calleeOf (spelling : Spellings) (c : Msg) : List Needed :=
+  match (oneMsg c (if c.type = "googlesql.ResolvedTVFScanProto" then "tvf" else "function")).bind (·.get? "name") with
+  | some [.str n] => if "GoogleSQL:".toList.isPrefixOf n.toList then [] else match (calledName c).bind fun x => spelling.fn x.1 x.2 with
+    | some s => [.outside s.name]
+    | none => [match scriptMade? n with | some f => .script f | none => .outside (if ':' ∈ n.toList then unknownName else n)]
+  | _ => [.outside unknownName]
+
+/-- 意味: 関数を作る文 `c` の本体を答えが解析していなければ（`ANY TYPE` の引数、SQL でない言語）、その文字列。 -/
+def unreadBody (c : Msg) : List Needed :=
+  if (oneMsg c "function_expression").isSome then [] else match c.get? "code" with
+    | some [.str code] => [.body code]
+    | _ => []
+
+/-- 意味: 文の答え `m` が、どの深さかで使うもののすべて。関数、表関数、モデル、テーブルと、解析していない本体。 -/
+def neededOf (spelling : Spellings) (m : Msg) : List Needed :=
+  (callsOf m).flatMap (fun c => calleeOf spelling c ++ (modelsOf spelling c).map fun n => .model (if n = "" then unknownName else n)) ++ (tablesOf m).map (fun c => .table ((tableNamed c).getD unknownName)) ++
+    (creationsOf m).flatMap unreadBody
 
 /-! ## What is written right is not refused
 

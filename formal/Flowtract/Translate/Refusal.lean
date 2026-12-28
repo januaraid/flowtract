@@ -1112,7 +1112,8 @@ theorem pastFault_named {inputs : List Schema.Table} {nodes : List (String × Li
 theorem makerFault_named {done : List Done} {names : List String} (hd : ∀ d ∈ done, d.raw.name ∈ names) {writers : List Adapter.Writer} {nodes : List RawNode} :
     ∀ y, makerFault? writers nodes done = some y → y.1 ∈ names := by
   unfold makerFault?
-  refine of_or (of_or ?_ (of_findSome fun d hm => of_map fun _ => hd d hm)) (of_or (of_findSome fun d hm => of_map fun _ => hd d hm) (of_findSome fun d hm => of_map fun _ => hd d hm))
+  refine of_or (of_or ?_ (of_findSome fun d hm => of_map fun _ => hd d hm)) (of_or (of_findSome fun d hm => of_map fun _ => hd d hm)
+    (of_or (of_findSome fun d hm => of_map fun _ => hd d hm) (of_findSome fun d hm => of_map fun _ => hd d hm)))
   unfold caseFault?
   split
   · intro _ e; cases e

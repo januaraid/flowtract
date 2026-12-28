@@ -309,6 +309,7 @@ import Flowtract.Translate.RolledBack
 import Flowtract.Translate.Uses
 import Flowtract.Translate.Written
 import Flowtract.Translate.Told
+import Flowtract.Translate.MadeFirst
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
 import Flowtract.Reach

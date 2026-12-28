@@ -10,6 +10,7 @@ import Flowtract.Translate.MadeApart
 import Flowtract.Translate.Warned
 import Flowtract.Translate.Connected
 import Flowtract.Translate.Moments
+import Flowtract.Translate.MadeFirst
 import Flowtract.Translate.Names
 import Flowtract.Translate.Rights
 import Flowtract.GoogleSql.Tree.Placed
@@ -1180,15 +1181,15 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.step_answered, ``Flowtract.Translate.contract_apart, ``Flowtract.Translate.one_spelling, ``Flowtract.GoogleSql.mayName_iff] },
       { title := "依存閉包のノードが使う関数、手続き、モデルを、プロジェクトの要素が作りうるなら、使うどの種類の実行でも、使う前に作ると決まっていない限り、変換が断り、先に作るが検証の対象に入らない要素のうち SQL の字面から分かるものは、名前を挙げて知らせる",
         description := {
-          summary := "使うものを同じプロジェクトが作るなら、使うノードがそれを待つと宣言されていなければ、初回には無く、次の実行では前の実行のものでありうる。契約は、そのものが何であるかを述べるだけで、使うときに在ることは述べない。そこで、成果物のどの要素の SQL も、使うものの名前について調べ、作るか、変えるか、消しうる要素がノードより先に終わると、宣言された依存（アサーションを通るものも含む）から決まらなければ断る。ノードより後に動く要素も断る。ノード自身が作るなら、作る文が、使うどの文よりも前にあることを確かめ、そうでなければ断る。本体を読まない関数の定義も、前後の処理も、同じに調べる。初回には使うものが無く、次からは前の実行のものを使うからである。使うものには、呼ぶ関数の本体と、読むビューが、また使うものも、深さを問わずに数える。先に終わっても、依存閉包に入らない要素（on-run-start のフックや、アサーションを通してだけ待つもの）が作るものは、契約や読んだ定義と違うことがあるので、使うものと要素の名前を挙げて、外部で確認する前提にする。"
+          summary := "使うものを同じプロジェクトが作るなら、使うノードがそれを待つと宣言されていなければ、初回には無く、次の実行では前の実行のものでありうる。契約は、そのものが何であるかを述べるだけで、使うときに在ることは述べない。そこで、成果物のどの要素の SQL も、使うものの名前について調べ、作るか、変えるか、消しうる要素がノードより先に終わると、宣言された依存（アサーションを通るものも含む）から決まらなければ断る。ノードより後に動く要素も断る。先に動くフック（on-run-start）も含めて、先に終わる要素は、どの種類の実行でも、それを作らなければならない。ノード自身が作るなら、使うどの文についても、同じ実行の、それより前の文が、条件なしに作ることを確かめ、そうでなければ断る。使うものは、解析器の答えから文ごとに取るので、呼び出しの書き方によらない。初回には使うものが無く、次からは前の実行のものを使うからである。使うものには、呼ぶ関数の本体と、読むビューが、また使うものも、深さを問わずに数える。先に終わっても、依存閉包に入らない要素（on-run-start のフックや、アサーションを通してだけ待つもの）が作るものは、契約や読んだ定義と違うことがあるので、使うものと要素の名前を挙げて、外部で確認する前提にする。"
           scene := some {
             who := "機械学習のモデルを操作の SQL で作り直し、別のテーブルで予測に使うデータ開発者"
             situation := "予測のテーブルの依存先に、モデルを作る操作を書き忘れている"
             wants := "初回の実行で失敗するか、古いモデルで予測するテーブルが、要件を満たすと報告されることを防ぐ" }
-          technical := "直接に使うものは、契約が答えた呼び出しと、SQL の字面が挙げる名前と、読むビューである（Done.usesNow）。それが使うことになりうるものは、作り手をたどって数える（Adapter.Uses）。作り手は、成果物のすべての要素と、すべてのノードである。dbt の functions の要素のように、ツールの作る文が関数を定義するものも入る（makers_cover）。作りうることは、作る文の一覧と比べず、探し方によらずに述べてある（Adapter.Maker.Makes）。MODEL、FUNCTION、PROCEDURE の後の名前を、使われるだけだと分かる所を除いて、どれも数える。CREATE TABLE FUNCTION、ALTER、DROP も、手続きの本体の中の文も、これに入る。定数だけから作る EXECUTE IMMEDIATE の文も、同じに調べる（Writer.sent）。断る側と知らせる側は、SQL の字面が挙げる名前の、同じ 1 つの一覧（usesOfTexts）を使う。渡された変換では、そのような作り手はどれも、先に終わって、作成、全件更新、増分更新のどの種類の実行でも作る（Provides）か、ノード自身であって、使うどの種類の実行でも、送る順で、作る文が使う文より前にある（step_makers、MadeFirst）。作ると数えるのは、その名前の CREATE だけで、分岐、繰り返し、BEGIN、手続きに関わる文の後のものと、後で変えるか消しうるものは数えない（Settled）。名前の読めない作り手も、作りうるものに数える（NamedIn）。ノード自身でなく、依存閉包にも入らなければ、変換の警告が挙げる（step_told）。変換が読む種類の文ごとに、何を作るか、変えるか、消すかを RawStmt.changes が挙げる。新しい種類の文は、そこに書くまでビルドできない。"
-          limits := "手続きを呼ぶ要素、実行時に文を作る要素、プログラムのように、することのすべては SQL の文字列に無いものが、使うものを作ることは、断らない。要素の名前を、ノードの使うものとテーブルとともに、外部で確認する前提に挙げる（step_told）。その文には、ビューと、データセットの書かれていない関数の名前と、GoogleSQL の名前空間と同じ名前のデータセットの、2 つの部分だけの名前を書かない（Made.told）。変換だけが知る呼び出しは、断る側（step_makers）だけが扱う。プロジェクトの外の変更は、依存閉包の外から干渉が無いという前提が述べる。未完了のもの: ノードが、使うものを自分で作り、使った後にもう一度作るか消すと、前のものを使うと分かる場合も断る。作り直す文が必ず実行されることを読み取れるようにすれば、断らずに済む。ある種類の実行だけが作り、別の種類の実行が使うもの（作成のときだけ作る関数を、増分更新が使うなど）は、前の実行が残したものを使うので断る。前の実行が残したものの名前と、作った文を、外部で確認する前提に挙げられるようにすれば、断らずに済む。ノードが関数を作ってから、その関数を使うビューを読むものも、ビューを使う所を文から探していないので断る。ビューの名前の書かれた所を使う所として読めば、断らずに済む。モデルを作る操作を依存先に宣言しても、CREATE MODEL の文をまだ変換できないので、その操作を依存閉包に持つ対象は断る。契約の答えるモデルを、その操作の作るものとして読めるようにすれば、断らずに済む。"
+          technical := "直接に使うものは、文の答えが挙げる関数、表関数、モデルと、SQL の字面が挙げる名前と、読むビューである（Done.usesNow）。それが使うことになりうるものは、作り手をたどって数える（Adapter.Uses）。作り手は、成果物のすべての要素と、すべてのノードである。dbt の functions の要素のように、ツールの作る文が関数を定義するものも入る（makers_cover）。作りうることは、作る文の一覧と比べず、探し方によらずに述べてある（Adapter.Maker.Makes）。MODEL、FUNCTION、PROCEDURE の後の名前を、使われるだけだと分かる所を除いて、どれも数える。CREATE TABLE FUNCTION、ALTER、DROP も、手続きの本体の中の文も、これに入る。定数だけから作る EXECUTE IMMEDIATE の文も、同じに調べる（Writer.sent）。渡された変換では、そのような作り手はどれも、先に終わって、作成、全件更新、増分更新のどの種類の実行でも作る（Provides、step_makers）。作ると数えるのは、その名前の CREATE だけで、分岐、繰り返し、BEGIN、手続きの中のもの、RETURN か EXCEPTION のある文の後のものと、後で変えるか消しうるものは数えない（Settled）。ノード自身が作りうるものは、文ごとに述べる（step_made_first）。どの種類の実行の、どの文も、解析器の答えに現れる呼び出し、モデル、ビュー（Item.uses）について、前の文が、条件なしに作る（SurelyMakes）。変換しない要素の文では、呼び出しの書き方を見分けず、プロジェクトの作る関数か手続きの名前が書かれたどの所も、使う所とする（Writer.mayCall）。名前の読めない作り手も、作りうるものに数える（NamedIn）。ノード自身でなく、依存閉包にも入らなければ、変換の警告が挙げる（step_told）。変換が読む種類の文ごとに、何を作るか、変えるか、消すかを RawStmt.changes が挙げる。新しい種類の文は、そこに書くまでビルドできない。"
+          limits := "手続きを呼ぶ要素、実行時に文を作る要素、プログラムのように、することのすべては SQL の文字列に無いものが、使うものを作ることは、断らない。要素の名前を、ノードの使うものとテーブルとともに、外部で確認する前提に挙げる（step_told）。その文には、ビューと、データセットの書かれていない関数の名前と、GoogleSQL の名前空間と同じ名前のデータセットの、2 つの部分だけの名前を書かない（Made.told）。解析器の答えから取る使うものは、断る側（step_makers、step_made_first）だけが扱う。知らせる側は、文字列に書かれた名前を、呼び出しの書き方によらずに取る（usesShown）。プロジェクトの外の変更は、依存閉包の外から干渉が無いという前提が述べる。未完了のもの: ある種類の実行だけが作り、別の種類の実行が使うもの（作成のときだけ作る関数を、増分更新が使うなど）は、前の実行が残したものを使うので断る。前の実行が残したものの名前と、作った文を、外部で確認する前提に挙げられるようにすれば、断らずに済む。モデルを作る操作を依存先に宣言しても、CREATE MODEL の文をまだ変換できないので、その操作を依存閉包に持つ対象は断る。契約の答えるモデルを、その操作の作るものとして読めるようにすれば、断らずに済む。"
           trust := "名前の前の語（Made.word）、名前の読み方と比べ方（pathAt、Made.named）、前の語から使われるだけだと分かるとする規則（onlyUsed）、BigQuery が自分の関数として解決する名前の一覧（builtInRoutines）。SQL の語への分け方が BigQuery と同じであること。無効にされたアクションを通る依存も、両端の順を決めること。" },
-        statements := [``Flowtract.Translate.step_makers, ``Flowtract.Translate.makers_ordered, ``Flowtract.Translate.step_told, ``Flowtract.Adapter.makers_before, ``Flowtract.Adapter.makers_cover, ``Flowtract.Adapter.makers_told, ``Flowtract.GoogleSql.Tree.RawStmt.changes_named] },
+        statements := [``Flowtract.Translate.step_makers, ``Flowtract.Translate.step_made_first, ``Flowtract.Translate.makers_ordered, ``Flowtract.Translate.step_told, ``Flowtract.Adapter.makers_before, ``Flowtract.Adapter.makers_cover, ``Flowtract.Adapter.makers_told, ``Flowtract.GoogleSql.Tree.RawStmt.changes_named] },
       { title := "依存閉包のノードが使うモデルと同じ名前のテーブルかビューを、プロジェクトの要素が作るか、依存閉包のノードが作るテーブルかビューと同じ名前のモデルを、プロジェクトの要素が作るなら、変換が断る",
         description := {
           summary := "BigQuery は、1 つのデータセットに、同じ名前のテーブルとモデルを置かない。後から作る文が失敗するか、使う側が別の種類のものに出会う。どちらの要素が依存閉包の外にあっても断る。"
@@ -1198,7 +1199,7 @@ def requirements : List Entry := [
             wants := "実行すると必ず失敗する組み合わせが、要件を満たすと報告されることを防ぐ" }
           technical := "使うモデルは、使う関数の本体や読むビューが使うものも含む（Adapter.Uses）。作られるテーブルとビューは、操作でないノードと、CREATE の文に書かれたもの、モデルは CREATE MODEL の文に書かれたものである（created_listed）。操作の名前は、モデルの名前でもありうるので、テーブルとは数えない。"
           limits := "名前は、書かれた形で比べ、省かれた部分は合うとし、大文字と小文字は区別しないので、BigQuery では別のものを断ることもある。LOAD DATA、名前の変更、プログラム、実行時に作る文が作るものと、プロジェクトの外の作るものは、比べない。"
-          trust := "同じ名前のテーブルとモデルを BigQuery が置かないこと。2026-12-28 に、CREATE TABLE、CREATE OR REPLACE TABLE、CREATE MODEL、CREATE OR REPLACE MODEL を 1 回ずつ実行した観測による。ビューは試していない。" },
+          trust := "同じ名前のテーブルとモデルを BigQuery が置かないこと。2026-12-28 に、CREATE TABLE、CREATE OR REPLACE TABLE、CREATE MODEL、CREATE OR REPLACE MODEL を 1 回ずつ実行した観測による。ビューは試していないので、ビューについて断るのは、用心のためである。" },
         statements := [``Flowtract.Translate.step_kinds_apart, ``Flowtract.Adapter.kinds_apart, ``Flowtract.Adapter.created_listed] },
       { title := "分割とクラスタ化が変わるために必ず失敗すると分かる CREATE OR REPLACE TABLE と ALTER TABLE は、変換が断る",
         description := {

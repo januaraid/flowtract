@@ -56,7 +56,7 @@ variable {sha : ByteArray → String} {i : StepInput}
 作り手は、成果物のすべての要素とすべてのノードである。操作、`on-run-start` と `on-run-end` のフック、モデルのフック、dbt の関数の別はない。
 
 述べていないこと: 2 つ目の警告の文に書く名前は、持つもののうち `Adapter.Made.told` を満たすものだけである。ビューと、データセットの書かれていない関数の名前と、GoogleSQL の名前空間（`NET`、`ML` など）と同じ名前のデータセットの、
-2 つの部分だけの名前は、書かない。使うものは、SQL の字面が挙げる名前（`Adapter.usesOfTexts`。定数だけから作る `EXECUTE IMMEDIATE` の文を含む）によって述べる。ノード自身の文は、`step_makers` が扱う。
+2 つの部分だけの名前は、書かない。使うものは、SQL の文字列に書かれた名前（`Adapter.RawNode.usesShown`。呼び出しの書き方を問わず、定数だけから作る `EXECUTE IMMEDIATE` の文を含む）によって述べる。解析器の答えによるものは、断る側（`step_makers`、`step_made_first`）が扱う。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -72,10 +72,10 @@ theorem step_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
     ∃ rep, i.reading.report = some rep ∧ ∀ c ∈ d.nodes, ∃ n ∈ rep.reading.extraction.content.nodes, n.name = c.name ∧
       ∀ x ∈ Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes, x.entry.name ≠ n.origin →
         ¬Adapter.Reads rep.reading.extraction.content.nodes n x.entry.name →
-        (∀ o, Adapter.Uses (Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes) (n.usesOf (Adapter.viewNames rep.reading.extraction.content.nodes) fun _ => []) o → x.Makes o →
+        (∀ o, Adapter.Uses (Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes) (n.usesShown rep.reading.writers rep.reading.extraction.content.nodes) o → x.Makes o →
           ∃ t, Adapter.madeWarning n o x.entry.name t ∈ d.warnings) ∧
         (x.entry ∈ rep.reading.writers → x.entry.unclear = true → ∃ ts os es, Adapter.hiddenWarning n ts os es ∈ d.warnings ∧ x.entry.name ∈ es ∧
-          ∀ o, Adapter.Uses (Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes) (n.usesOf (Adapter.viewNames rep.reading.extraction.content.nodes) fun _ => []) o → o ∈ os) := by
+          ∀ o, Adapter.Uses (Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes) (n.usesShown rep.reading.writers rep.reading.extraction.content.nodes) o → o ∈ os) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
   obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
