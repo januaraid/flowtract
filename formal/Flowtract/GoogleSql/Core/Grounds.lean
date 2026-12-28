@@ -185,6 +185,8 @@ def OtherFact.grounds : OtherFact → List Ground
   | .safeIpFromString => [.never "net_functions", .source "public/functions/net.cc"]
   | .ipFromString | .ipToString => [.named "net_functions", .source "public/functions/net.cc"]
   | .compress | .decompressToBytes | .decompressToString => [.named "compression-functions", .source "public/functions/compression.cc"]
+  -- the page names two failures; where the published distances fail beside them, it may fail too (`DistanceKind.fits`)
+  | .mlDistance => [.named "bigqueryml-syntax-distance"]
 
 /-- 意味: 引数の型ごとに分けた関数を、失敗しうるとした引数のほかでは失敗しないとみなす根拠。 -/
 def TypedKind.grounds : TypedKind → List Ground
@@ -363,6 +365,8 @@ def OtherFact.strictGrounds : OtherFact → List Ground
   | .sessionUser | .host | .publicSuffix | .regDomain | .safeIpFromString => [callRule]
   | .ipFromString | .ipToString => [.states "net_functions"]
   | .compress | .decompressToBytes | .decompressToString => [callRule, .states "compression-functions"]
+  -- of the two vectors only: of a NULL as the kind of distance the page says nothing, and the entry neither
+  | .mlDistance => [.states "bigqueryml-syntax-distance"]
 
 /-- 意味: ほかの、値を定めきっていない関数が、NULL でない引数に NULL を返さないとみなす根拠。`ERROR` は値を返さない。 -/
 def OtherFact.nonNullGrounds : OtherFact → List Ground
@@ -370,6 +374,8 @@ def OtherFact.nonNullGrounds : OtherFact → List Ground
   | .sessionUser => [.states "security_functions"]
   | .ipFromString | .ipToString => [.source "public/functions/net.cc"]
   | .compress | .decompressToBytes | .decompressToString => [.source "public/functions/compression.cc"]
+  -- "Returns NULL if either vector1 or vector2 is NULL"
+  | .mlDistance => [.named "bigqueryml-syntax-distance"]
   | .host | .publicSuffix | .regDomain | .safeIpFromString => []
 
 /-- 意味: 引数の型ごとに分けた関数が、NULL の引数に NULL を返すとみなす根拠。 -/

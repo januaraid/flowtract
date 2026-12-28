@@ -908,23 +908,29 @@ def contractEntries (cs : List ContractDecl) (sql : String) : List Entry :=
 
 /-! ### Functions of BigQuery the analyzer does not know
 
-`MAX_BY`, `MIN_BY` and `CONTAINS_SUBSTR` are functions of BigQuery that the GoogleSQL source does not have. The request declares them with the types of
+`MAX_BY`, `MIN_BY`, `CONTAINS_SUBSTR` and `ML.DISTANCE` are functions of BigQuery that the GoogleSQL source does not have. The request declares them with the types of
 their pages. An optional argument is not declared (`json_scope` of `CONTAINS_SUBSTR`): the analyzer refuses a call that gives it. -/
 
-/-- 意味: 解析器の知らない、BigQuery の関数 1 つの宣言。名前は、GoogleSQL の関数と同じ形で答えに現れる。 -/
-def ownFunction (name mode : String) (args : List Msg) (ret : Msg) : Entry :=
-  ⟨[], "custom_function", name, .mk "googlesql.FunctionProto"
-    [("name_path", [.str name]), ("group", [.str "GoogleSQL"]), ("mode", [.enum mode]), ("signature", [.msg (signatureMsg args ret 1)])]⟩
+/-- 意味: 解析器の知らない、BigQuery の関数 1 つの宣言。`space` は、名前空間（`ML` など）があれば、その名前。名前は、GoogleSQL の関数と同じ形で答えに現れる。 -/
+def ownFunction (name mode : String) (args : List Msg) (ret : Msg) (space : List String := []) : Entry :=
+  ⟨space, "custom_function", name, .mk "googlesql.FunctionProto"
+    [("name_path", (space.map fold ++ [name]).map .str), ("group", [.str "GoogleSQL"]), ("mode", [.enum mode]), ("signature", [.msg (signatureMsg args ret 1)])]⟩
 
-/-- 意味: 解析器の知らない、BigQuery の関数の宣言のすべて。どの要求にも載せる。`MAX_BY` と `MIN_BY` は、任意の型の値と、順序のある型のキーを取り、値の型を返す。`CONTAINS_SUBSTR` は、任意の
-型の値と文字列を取り、BOOL を返す。 -/
-def ownFunctions : List Entry :=
+/-- 意味: 解析器の知らない、BigQuery の関数の宣言のうち、文 `sql` を解析する要求に載せるもの。`MAX_BY` と `MIN_BY` は、任意の型の値と、順序のある型のキーを取り、値の型を返す。`CONTAINS_SUBSTR` は、任意の
+型の値と文字列を取り、BOOL を返す。`ML.DISTANCE` は、同じ型の配列 2 つと、省いてもよい文字列を取り、FLOAT64 を返す。名前空間を作るので、文がこの名前を挙げるときだけ載せる（`ml` という名前の
+データセットがある文を、断らないため）。 -/
+def ownFunctions (sql : String) : List Entry :=
   let result (kind : String) (t : List (String × List Val)) : Msg := .mk "googlesql.FunctionArgumentTypeProto" ([("kind", [.enum kind])] ++ t ++ [("num_occurrences", [.int 1])])
   let by_ (name : String) := ownFunction name "AGGREGATE" [argMsg "ARG_KIND_EXPR_ANY_1" "REQUIRED" none [],
     argMsg "ARG_KIND_EXPR_ANY_2" "REQUIRED" none [("must_support_ordering", [.bool true])]] (result "ARG_KIND_EXPR_ANY_1" [])
   [by_ "max_by", by_ "min_by",
    ownFunction "contains_substr" "SCALAR" [argMsg "ARG_KIND_EXPR_ARBITRARY" "REQUIRED" none [], argMsg "ARG_KIND_EXPR_FIXED" "REQUIRED" (some .string) []]
-     (result "ARG_KIND_EXPR_FIXED" [("type", [.msg (typeMsg .bool)])])]
+     (result "ARG_KIND_EXPR_FIXED" [("type", [.msg (typeMsg .bool)])])] ++
+  if mentions.within (words "ML.DISTANCE") (words sql) then
+    let vector := argMsg "ARG_KIND_EXPR_ARRAY_ANY_1" "REQUIRED" none []
+    [ownFunction "distance" "SCALAR" [vector, vector, argMsg "ARG_KIND_EXPR_FIXED" "OPTIONAL" (some .string) []]
+      (result "ARG_KIND_EXPR_FIXED" [("type", [.msg (typeMsg .float64)])]) ["ML"]]
+  else []
 
 /-- The tables, each under its whole name at the root and in its places below it (`Analyzer.placesOf?`). -/
 def tableEntries (tables : List Schema.Table) : Except Analyzer.RequestRefusal (List Entry) := do
@@ -1025,7 +1031,7 @@ def namedTypes : List Msg := Schema.typeAliases.filterMap fun x =>
 def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List ContractDecl) (sql : String) :
     Except (List AskRefusal) Msg := do
   let ts ← (tableEntries tables).mapError fun r => [.table r]
-  let es := ts ++ ownFunctions ++ contractEntries cs sql
+  let es := ts ++ ownFunctions sql ++ contractEntries cs sql
   let bad := (refusals cs ++ modelClash (cs.filter (mentions sql))).map .contract ++
     (tables.filter fun t => !distinctNames (t.columns.map (·.name))).map (.columns ·.table) ++
     (confused es).map fun x => .confused x.1 x.2

@@ -666,7 +666,7 @@ formal model. What it rests on and does not establish:
   signatures, the folding of literals — is assumed; a finite number of comparisons was
   made, which is not a proof. The module is identified by the SHA-256 of its bytes
   (`GoogleSql.Analyzer.pinned`); a different module ends every run with a failure (5).
-  Three functions of BigQuery it does not know, MAX_BY, MIN_BY and CONTAINS_SUBSTR, are declared to it with the
+  Four functions of BigQuery it does not know, MAX_BY, MIN_BY, CONTAINS_SUBSTR and ML.DISTANCE, are declared to it with the
   types of their pages (`Translate.ownFunctions`). The other names of types in the documentation (INTEGER and the like) are declared to it as
   names of their types (`Translate.namedTypes`); that it reads a name so wherever a type is written, and nowhere else, is assumed.
   The statement a tool writes around a query is given to it as Flowtract writes it from the settings (`RawNode.wholeText`), and the query is read out of
