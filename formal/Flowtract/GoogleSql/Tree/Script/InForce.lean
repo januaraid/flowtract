@@ -11,7 +11,7 @@ namespace Flowtract.GoogleSql.Tree
 
 open Flowtract.Proto (Msg)
 
-theorem unzoned_zone (s : Scope) : s.unzoned.zone = s.zone := congrArg Prod.snd (unzoned_standing s)
+theorem unzoned_zone (s : Scope) : s.unzoned.zone = s.zone := congrArg (·.2.1) (unzoned_standing s)
 
 theorem inZone_zone (s : Scope) (z : ZoneSet) : (s.inZone z).zone = some z := unzoned_zone _
 
@@ -68,7 +68,7 @@ theorem steps_zone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
     obtain ⟨r', h2, h3⟩ := told_commands h1
     obtain ⟨_, -, h⟩ := bind_ok.1 h; cases h
-    exact congrArg Prod.snd (commands_standing _ h2)
+    exact congrArg (·.2.1) (commands_standing _ h2)
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
@@ -98,7 +98,7 @@ theorem steps_zone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
         split at h1
         · split at h1
           · split at h1
-            · cases h1; exact congrArg Prod.snd (commands_standing _ h2)
+            · cases h1; exact congrArg (·.2.1) (commands_standing _ h2)
             · cases h1
           · cases h1
         · cases h1

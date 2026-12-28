@@ -3474,20 +3474,16 @@ theorem definition_present {cs : List ContractDecl} {done : List Done} (h : lost
       exact ⟨d, hd, f, hf, h4⟩
   · exact absurd hm (by simpa using List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) e he)
 
-/-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a read of which this is known
-(`Scan.openReads`); where it is not known, the premise stays (`filterSettled`). A view may leave the condition to its reader.
+/-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a statement of which this is known
+(`Command.unfiltered`); where it is not known, the premise stays (`filterSettled`). A view may leave the condition to its reader. A node may also make its own table and then read or change it.
 
-意味: 絞り込みを要求するテーブルを、分割の列についての条件なしで読むと分かるノードと、断る理由。BigQuery が断るとみなす `MERGE` で変えるノードも入る（`Command.unfiltered`）。無ければ「なし」。 -/
+意味: 設定が絞り込みを要求するテーブルを、BigQuery が断るとみなす形で読むか変えるノードと、断る理由。無ければ「なし」。 -/
 def openFault? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => if d.raw.filterOn.isNone then none else
-    ((done.find? fun x => x.visits.any fun a => a.1 == d.raw.name && a.2.unfiltered d.raw.name d.raw.filterOn).map fun x =>
-        (x.raw.name, "SQL", "a MERGE changes " ++ d.raw.name ++ ", which demands a partition filter (require_partition_filter), without a filter on the partitioning column that BigQuery accepts there" ++
-          (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ ": BigQuery refused statements of this form, or the form was not tried. Compare the partitioning column with a constant: in a MERGE that the tool writes, in bigquery.updatePartitionFilter or bigquery.incrementalPredicates; "
-          ++ "in your own MERGE, in ON (or in every WHEN MATCHED, if the MERGE inserts nothing) and in every WHEN NOT MATCHED BY SOURCE (not only IS NULL or IS NOT NULL). A MERGE that also inserts beside WHEN NOT MATCHED BY SOURCE was refused with any filter, unless ON is FALSE: write ON FALSE, no WHEN MATCHED, and the comparison in every WHEN NOT MATCHED BY SOURCE")).or <|
-    (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView &&
-      [d.raw.name, GoogleSql.Core.after d.raw.name].any (x.source.readsOpen · d.raw.filterOn (x.raw.name == d.raw.name))).map fun x =>
-        (x.raw.name, "SQL", "it reads " ++ d.raw.name ++ ", which demands a partition filter (require_partition_filter), at a place with no condition on the partitioning column, so that BigQuery refuses the query. "
-          ++ "Write a condition on the partitioning column" ++ (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " there")
+    (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView && x.visits.any fun a => a.1 == d.raw.name && a.2.unfiltered d.raw.name d.raw.filterOn).map fun x =>
+      (x.raw.name, "SQL", "a statement reads or changes " ++ d.raw.name ++ ", whose settings demand a partition filter (require_partition_filter), without a filter on the partitioning column" ++
+        (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " that BigQuery accepts there: it refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
+        ". In a MERGE that the tool writes, bigquery.updatePartitionFilter or bigquery.incrementalPredicates add a condition to ON")
 
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
