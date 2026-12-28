@@ -783,7 +783,8 @@ formal model. What it rests on and does not establish:
 * **The meaning of the resolved statement.** `GoogleSql.Tree.Pipeline.preserved` relates the meaning of the trees
   (`GoogleSql.Tree.Pipeline.Ev`) with the delivered model. That this meaning is the one GoogleSQL and BigQuery give to a
   resolved tree is the judgement of the people who write and review the specification, aided by finite comparisons with the
-  real warehouse; it is not proved. Its errors are those of the documented evaluation and those of a subquery or an external call
+  real warehouse; it is not proved. The page each operator rests on is written at `GoogleSql.Core.Rel.grounds`, also for the reading that the array of an UNNEST and the
+  arguments of a table function called for each row are read once for the row. Its errors are those of the documented evaluation and those of a subquery or an external call
   inside a conditional expression that does not need it (`GoogleSql.Tree.Expr.Ev.early`); the other errors of an early evaluation are
   in the model only.
   The expression `WITH(a AS …, …, result)` has the meaning of the expression written for it: the result with the variables put in their places, or a

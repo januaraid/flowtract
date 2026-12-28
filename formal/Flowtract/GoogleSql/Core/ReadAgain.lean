@@ -101,6 +101,8 @@ private theorem joined_once {k : JoinKind} {wl wr : Nat} {on : CellFn} (l r : Li
 （`Rel.Rereads`。計算し直すと変わりうる項目でなければ、いつもそうなる：`Rel.rereads`）。このように作った行を、上の計画 `q` が読んで起こりうることは、両側を 1 回だけ計算したモデルの結合の行を読んでも、起こりうる。
 結果の列 `R` の値も、成功するかも、起こりうるエラーも同じである。片方の側だけを計算し直すことは、もう片方の評価をどれも同じにした場合である。
 
+結合の条件は、どの組でも、1 回だけの評価の組と同じ値になり、起こりうるエラーも同じである（結論の初めの部分）。だから、計算し直しが、条件に新しいエラーを加えることもない。
+
 述べていないこと: 結合の入力の計算が失敗するとき。早く計算される、入力の行。
 
 変数:
@@ -118,6 +120,8 @@ theorem Rel.read_joined_again {w : World} (q : Rel) {n : String} {us : List SqlT
     (s : Site) (o : Cells) (ho : CellsTyped o os) (ch : Choice) :
     let many := Rel.joinedAgain k wl wr (on.eval w.env out.full) (l.den w db (cj.kid 0) (sj.left k) out.full).rows (r.den w db (cj.kid 1) (sj.right k) out.full).rows ls rs
     let once := ((Rel.join k wl wr on l r).den w db cj sj out.full).rows
+    (∀ i j, i < (l.den w db (cj.kid 0) (sj.left k) out.full).rows.length → on.eval w.env out.full (Row.full ((ls i (j + 1)).getD i [] ++ (rs j (i + 1)).getD j [])) =
+      on.eval w.env out.full (Row.full ((l.den w db (cj.kid 0) (sj.left k) out.full).rows.getD i [] ++ (r.den w db (cj.kid 1) (sj.right k) out.full).rows.getD j []))) ∧
     ∃ w' ch', w.Varies w' ∧ (q.den w (db.set n many) ch s o).rows.map (mask R) = (q.den w' (db.set n once) ch' s o).rows.map (mask R) ∧
       (q.den w (db.set n many) ch s o).ok = (q.den w' (db.set n once) ch' s o).ok ∧ (q.den w (db.set n many) ch s o).errs = (q.den w' (db.set n once) ch' s o).errs := by
   intro many once
@@ -143,8 +147,11 @@ theorem Rel.read_joined_again {w : World} (q : Rel) {n : String} {us : List SqlT
   -- One pair, read from any evaluations.
   have pair : ∀ i j, i < A.length → mask (fun i => T i || on.sees i) ((ls i (j + 1)).getD i [] ++ (rs j (i + 1)).getD j []) = mask (fun i => T i || on.sees i) (A.getD i [] ++ B.getD j []) := fun i j hi =>
     mask_append ((hl i (j + 1)).at i) (by rw [la i _ hi]; exact (hr j (i + 1)).at j)
+  have same : ∀ i j, i < A.length → on.eval w.env out.full (Row.full ((ls i (j + 1)).getD i [] ++ (rs j (i + 1)).getD j [])) = on.eval w.env out.full (Row.full (A.getD i [] ++ B.getD j [])) :=
+    fun i j hi => Expr.eval_mask (o' := out) (p := fun i => decide (i < oj.length)) (fun _ _ => rfl) (Expr.type_outers ton) (R := fun i => T i || on.sees i) (fun i h => by simp [h]) (pair i j hi)
   have cond : ∀ i j, i < A.length → (on.eval w.env out.full (Row.full ((ls i (j + 1)).getD i [] ++ (rs j (i + 1)).getD j []))).val.isTrue = (on.eval w.env out.full (Row.full (A.getD i [] ++ B.getD j []))).val.isTrue :=
-    fun i j hi => by rw [Expr.eval_mask (o' := out) (p := fun i => decide (i < oj.length)) (fun _ _ => rfl) (Expr.type_outers ton) (R := fun i => T i || on.sees i) (fun i h => by simp [h]) (pair i j hi)]
+    fun i j hi => by rw [same i j hi]
+  refine ⟨same, ?_⟩
   refine q.read_decides_input hw hd (fun x hx => ?_) (fun x hx => typed x hx) ht (fun S hS => .of_eq ?_) s o ho ch
   · subst hus
     rw [hm] at hx
@@ -225,6 +232,8 @@ private theorem beside_again {w : World} (q : Rel) {n : String} {D : Decls} {db 
 項目 `x` の `i` 番目の行の配列は、1 回だけ計算し、その `j` 番目の要素と並べる行は、その要素のための評価 `rd i j` から読む。評価は、`UNNEST` の結果のうち読まれる列 `T` では、1 回だけの評価と同じ値を持つ（`Rel.Rereads`、
 `Rel.rereads`）。このように作った行を、上の計画 `q` が読んで起こりうることは、モデルの `UNNEST` の行を読んでも、起こりうる。`LEFT JOIN UNNEST` で、要素の無い行を残すときも同じである。
 
+配列を 1 つの行について 1 回だけ読むことの根拠は、`Rel.grounds` にある。配列の式は 1 回だけの評価で計算するので、計算し直しが加えるエラーは無い。
+
 述べていないこと: 配列そのものを、要素ごとに計算し直すとき。項目の計算が失敗するとき。早く計算される、入力の行。
 
 変数:
@@ -267,6 +276,8 @@ theorem Rel.read_unnested_again {w : World} (q : Rel) {n : String} {us : List Sq
 
 項目 `x` の `i` 番目の行についての呼び出しは 1 回で、引数も 1 回だけ計算する。その答えの `j` 番目の行と並べる行は、その行のための評価 `rd i j` から読む。評価は、結果のうち読まれる列 `T` では、1 回だけの評価と同じ値を持つ
 （`Rel.Rereads`、`Rel.rereads`）。このように作った行を、上の計画 `q` が読んで起こりうることは、モデルの行を読んでも、起こりうる。
+
+引数を 1 つの行について 1 回だけ読むことの根拠は、`Rel.grounds` にある。引数は 1 回だけの評価で計算するので、計算し直しが加えるエラーは無い。
 
 述べていないこと: 引数を、答えの行ごとに計算し直すとき。項目の計算が失敗するとき。早く計算される、入力の行。
 
