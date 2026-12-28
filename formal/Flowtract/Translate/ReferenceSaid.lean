@@ -4,7 +4,7 @@ import Flowtract.Translate.ReferenceNodes
 /-!
 # Flowtract.Translate.ReferenceSaid — forms of scripts for which the nodes permit the written script, with nothing left to ask of the reading
 
-`step_written_run` asks for `Matched`. For the forms of `Reference.Says` — statements on tables, IF, CASE WHEN and RAISE, in any nesting — `step_said_run` has it from the reading. What it still asks:
+`step_written_run` asks for `Matched`. For the forms of `Reference.Says` — statements on tables, DECLARE, SET of one variable, IF, CASE WHEN and RAISE, in any nesting — `step_said_run` has it from the reading. What it still asks:
 
 * `Says`: that `code` is the parse, place by place, relative to `Stmt` and `Command`;
 * that the times and the answers of the outside of the written script are those of a world of the product (`hA`);
@@ -15,14 +15,16 @@ import Flowtract.Translate.ReferenceNodes
 namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Tree (Part Shape Scope Tables Item Meaning Decls Node SameRows Left ReadJob)
-open Flowtract.GoogleSql.Tree.Reference (Code Memory Says mark marks)
+open Flowtract.GoogleSql.Tree.Reference (Code Memory Says Role mark marks)
 open GoogleSql.Core (RunWorld)
 open Flowtract.GoogleSql.Tree.Control (Flow)
 
-/-- 意味: 書かれた文か、書かれた条件の場所であること。繰り返しの条件、FOR の行、`CASE x` の比較、EXECUTE IMMEDIATE、CALL、変数の文は、当たらない。 -/
-def writtenPlace (a : Part) : Bool := match a.shape with
-  | .statement _ | .change | .test none _ => true
-  | _ => false
+/-- 意味: スクリプトの場所の役目。テーブルについての文と、IF、CASE WHEN の条件と、1 つの変数の SET と、DECLARE のほかは、証明が扱わない `other` である。 -/
+def partRole (a : Part) : Role := match a.shape with
+  | .statement _ | .change | .test none _ => .plain
+  | .set .. => .sets
+  | .declare names _ _ => .declares names.length
+  | _ => .other
 
 /-- 意味: `KeepsWritten` のうち、`Says` の形のスクリプトについてのもの。`Matched` は求めない。 -/
 def KeepsSaid (D : Decls) (E : RunWorld) (normal : RunWorld → Prop) (is : List Nat) (names : List String) (t : Desk) (before : Scope) (texts : List String) (start : GoogleSql.Tree.Names)
@@ -32,7 +34,7 @@ def KeepsSaid (D : Decls) (E : RunWorld) (normal : RunWorld → Prop) (is : List
     ∀ (W : GoogleSql.Tree.Reference.World) (rd wr : String → Prop), W.there = (start.has.lookup ·) → W.Still rd wr (GoogleSql.Tree.before T its start) →
     (∀ n k, ∃ k', W.meaning k k none = GoogleSql.Tree.meaning D (world k k' n) n) →
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r → (∀ a ∈ r.places, a.Uses rd wr) →
-    ∀ code : Code, Says W writtenPlace code p r → ∀ k : Nat,
+    ∀ (code : Code) (Γ : GoogleSql.Tree.Reference.Scope), Says W partRole isScriptVar [] code p r Γ → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     let Idles := ∃ M' vs w st e, GoogleSql.Tree.Original.Idle M' vs (GoogleSql.Tree.before T its start M') st w e
     (∀ m, code.Succeeds W k {} m → ∀ new, Left m.tables outs new →
@@ -40,10 +42,11 @@ def KeepsSaid (D : Decls) (E : RunWorld) (normal : RunWorld → Prop) (is : List
       ∀ m, code.Run W k {} (.failed m) → Idles
 
 theorem KeepsWritten.said {D : Decls} {E : RunWorld} {normal : RunWorld → Prop} {is : List Nat} {names : List String} {t : Desk} {before : Scope} {texts : List String} {start : GoogleSql.Tree.Names}
-    {outs : List (String × String)} {T : Tables} {its : List (String × Item)} {ns : List Node} (h : KeepsWritten D E normal is names t before texts start outs T its ns) :
+    {outs : List (String × String)} {T : Tables} {its : List (String × Item)} {ns : List Node} (h : KeepsWritten D E normal is names t before texts start outs T its ns)
+    (own : ∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before T its start M n r) :
     KeepsSaid D E normal is names t before texts start outs T its ns := by
-  intro world hw normal x p hj hp W rd wr hW hS hA r hr hu code hc k
-  refine h world hw normal x p hj hp W (fun _ => false) rd wr hW hS (fun _ _ _ h => by cases h) r hr code [] {} ?_ k
+  intro world hw normal x p hj hp W rd wr hW hS hA r hr hu code Γ hc k
+  refine h world hw normal x p hj hp W isScriptVar rd wr hW hS own r hr code [] { vars := Γ } ?_ k
   rw [hc.trail]
   refine GoogleSql.Tree.Reference.said_matched (fun a k ha => ?_) hc _ ?_ hu
   · unfold GoogleSql.Tree.Reference.Placed
@@ -55,11 +58,11 @@ theorem KeepsWritten.said {D : Decls} {E : RunWorld} {normal : RunWorld → Prop
 section
 variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
 
-/-- **The nodes of a delivered translation permit the script as it is written**, for scripts of statements on tables, IF, CASE WHEN and RAISE.
+/-- **The nodes of a delivered translation permit the script as it is written**, for scripts of statements on tables, DECLARE, SET of one variable, IF, CASE WHEN and RAISE.
 
-題名: 渡された変換のどのノードについても、テーブルについての文と、IF と、CASE WHEN と、RAISE だけのスクリプトでは、書かれたスクリプトのどの実行も、検証の対象にした文の並びに許される
+題名: 渡された変換のどのノードについても、テーブルについての文と、DECLARE と、1 つの変数の SET と、IF と、CASE WHEN と、RAISE だけのスクリプトでは、書かれたスクリプトのどの実行も、検証の対象にした文の並びに許される
 
-書かれたスクリプト `code` は、構文木と、場所ごとに読んだ文から決まる（`Says`）。文から文の木への対応は、解析器の答えによる。
+書かれたスクリプト `code` は、構文木と、場所ごとに読んだ文から決まる（`Says`）。文から文の木への対応は、解析器の答えによる。変数を読む式は、答えの中の変数を、変数を読む関数に直したものである。変数に入れる値の式は、書かれた式か、その CAST として読んだものに限る（`Assigns`）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -89,7 +92,7 @@ theorem step_said_run (h : step sha i = .done format toFile d) {cs : List Contra
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k4⟩
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, fun hall => ?_⟩
   obtain ⟨is, i1, i2, k5⟩ := k4 hall
-  exact ⟨is, i1, i2, fun con E U F g1 g2 g3 g4 g5 its hits apart => (k5 con E U F g1 g2 g3 g4 g5 its hits apart).said⟩
+  exact ⟨is, i1, i2, fun con E U F g1 g2 g3 g4 g5 its hits apart => have k := k5 con E U F g1 g2 g3 g4 g5 its hits apart; k.2.said k.1⟩
 
 end
 

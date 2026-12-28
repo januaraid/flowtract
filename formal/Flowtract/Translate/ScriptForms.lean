@@ -4,7 +4,7 @@ import Flowtract.Translate.ReferenceSaid
 # Flowtract.Translate.ScriptForms — which forms of a script are proved to be read as they are written
 
 A list for people, computed from the constructors the reader has for the parts of a script (`GoogleSql.Tree.Control.Prog`, `GoogleSql.Tree.Script.Shape`): a constructor that is added has to be given a form here, or this
-module does not compile. `writtenPlace_form` ties "proved for a delivered translation" to what `step_said_run` accepts. The table in docs/script-forms.md is written from `formsTable` and compared by `formal/scripts/verify.sh`.
+module does not compile. `partRole_form` ties "proved for a delivered translation" to what `step_said_run` accepts. The table in docs/script-forms.md is written from `formsTable` and compared by `formal/scripts/verify.sh`.
 Whether a form that is called `matched` has its rule in `Reference.Matched` is written by hand.
 -/
 
@@ -81,8 +81,8 @@ def progForm : GoogleSql.Tree.Control.Prog Part → Option ScriptForm
   | .loop .. => some .loop
 
 def ScriptForm.state : ScriptForm → FormState
-  | .change | .ddl | .plain | .condition | .raise | .choice => .delivered
-  | .handler | .listLoop | .loop | .declare | .set | .fields | .subject | .caseTest | .turn | .row | .unturned | .close | .execute | .call | .back | .procedure | .commit | .rollback | .zone | .leave | .region => .matched
+  | .change | .ddl | .plain | .condition | .raise | .choice | .declare | .set => .delivered
+  | .handler | .listLoop | .loop | .fields | .subject | .caseTest | .turn | .row | .unturned | .close | .execute | .call | .back | .procedure | .commit | .rollback | .zone | .leave | .region => .matched
   | .outside => .unproved
   | .other => .refused
 
@@ -97,9 +97,9 @@ def ScriptForm.words : ScriptForm → String × String
   | .handler => ("BEGIN … EXCEPTION WHEN ERROR", "ハンドラーが必ず失敗するものだけ。普通に終わりうるハンドラーは、断る")
   | .listLoop => ("FOR … IN", "行に FLOAT64 が無いもの")
   | .loop => ("WHILE、LOOP、REPEAT", "")
-  | .declare => ("DECLARE", "名前 1 つに、値を入れる文を 1 つ読む。FLOAT64 の変数は、未証明")
-  | .set => ("SET x = e", "FLOAT64 の変数は、未証明")
-  | .fields => ("SET (x, y) = e", "同上")
+  | .declare => ("DECLARE", "名前 1 つに、値を入れる文を 1 つ読む。長さや桁数の制限のある型、配列、変数の型と違う型の定数は、条件を仮定して済。FLOAT64 の変数は、未証明")
+  | .set => ("SET x = e", "DECLARE と同じ")
+  | .fields => ("SET (x, y) = e", "FLOAT64 の変数は、未証明")
   | .subject => ("CASE x の x", "")
   | .caseTest => ("CASE x WHEN v の比較", "")
   | .turn => ("繰り返しの条件", "")
@@ -124,8 +124,8 @@ def ScriptForm.words : ScriptForm → String × String
 
 変数:
 * `a` — スクリプトの文か条件 -/
-theorem writtenPlace_form (a : Part) : writtenPlace a = decide ((shapeForm a.shape).state = .delivered) := by
-  unfold writtenPlace shapeForm
+theorem partRole_form (a : Part) : decide (partRole a ≠ .other) = decide ((shapeForm a.shape).state = .delivered) := by
+  unfold partRole shapeForm
   split <;> split <;> simp_all [ScriptForm.state]
 
 /-- 意味: docs/script-forms.md に載せる表。 -/

@@ -119,7 +119,7 @@ and every meaning come after it. So a run of the script in which every statement
 
 題名: 渡された変換のどのノードのスクリプトについても、読んだ文のそれぞれに、その意味を持つノードが、実行の前に決まっていて、その意味で、分岐に沿って許される終わり方は、検証の対象にした文の並びでも許される
 
-ノードの番号は、文の順に後戻りしない。ほかは、`step_branches_run` のとおりである。
+ノードの番号は、文の順に後戻りしない。スクリプトの変数を指す名前のテーブルは、スクリプトの前には無い。ほかは、`step_branches_run` のとおりである。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -142,7 +142,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            (names.length = cmds.length ∧ names.Nodup) ∧ ((∀ e, ¬ d.Ev cs p E F (.error e)) → KeepsLines is names t before texts start outs F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name))))) := by
+            (names.length = cmds.length ∧ names.Nodup) ∧ (∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before F.stored its start M n r) ∧ ((∀ e, ¬ d.Ev cs p E F (.error e)) → KeepsLines is names t before texts start outs F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name))))) := by
   obtain ⟨rep, ds, cs', -, hrep, hds, hc', facts⟩ := node_facts h
   cases hc'.symm.trans hc
   have hn : n ∈ d.nodes := hl ▸ List.mem_append_right _ List.mem_cons_self
@@ -203,7 +203,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
   have free : ∀ m ∈ n.source.names n.name ++ besideOf raw tables, its.lookup m = none := fun m hm => (List.mem_append.1 hm).elim (own m) (besides m)
   obtain ⟨_, _, _, _, _, hsteps, -, -⟩ := turned.steps free
   have len := GoogleSql.Tree.steps_names hsteps
-  refine ⟨⟨len, turned.nodup⟩, fun normal M0 => ?_⟩
+  refine ⟨⟨len, turned.nodup⟩, fun M m r hm hr => (starts.own m hm).2 r ((seen_old (starts.own m hm).1).1 hr), fun normal M0 => ?_⟩
   -- an error of this node is one of the pipeline
   have safe : ∀ e, ¬ GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name)) (.error e) := by
     intro e he
@@ -273,7 +273,7 @@ theorem step_branches_run (h : step sha i = .done format toFile d) {cs : List Co
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k4⟩
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, fun con E U F g1 g2 g3 g4 g5 its hits hall normal => ?_⟩
   obtain ⟨is, -, -, k5⟩ := k4 hall
-  exact ((k5 con E U F g1 g2 g3 g4 g5 its hits).2 normal).branches
+  exact ((k5 con E U F g1 g2 g3 g4 g5 its hits).2.2 normal).branches
 
 end
 
