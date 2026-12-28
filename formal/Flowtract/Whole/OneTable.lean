@@ -12,7 +12,7 @@ namespace Flowtract.Whole
 
 open GoogleSql.Core (Value Err Table)
 open GoogleSql.Tree (Stmt Meaning Tables State store Command Put)
-open GoogleSql.Tree.Reference (Code World Outcome Memory Trail answered told wrote answeredBy idle ages_still)
+open GoogleSql.Tree.Reference (Code World Outcome Memory Thinned Trail answered told wrote answeredBy idle ages_still)
 
 /-- 意味: テーブル `T` を、問い合わせ `q` から作り直すジョブ。`view` が真なら、先に、その名前のビューを消す。 -/
 def making (view : Bool) (T : String) (q : Stmt) : List Act := (if view then [.drop true T] else []) ++ [.code (.tables [.create T .replace false q])]
@@ -22,6 +22,21 @@ variable {W : World} {T : String} {q : Stmt} {m : Memory} {n : Nat} {o : Outcome
 theorem ages_kept (hg : ∀ j n r, ¬ W.gone j n r) {m' : Memory} (h : W.Ages m m') : ∃ s, m.now ≤ s ∧ m' = m.at s := by
   have e : W.still = W := by unfold World.still; congr; funext j n r; exact (propext ⟨False.elim, hg j n r⟩)
   rw [← e] at h; exact ages_still.1 h
+
+/-- 意味: 期限によって消えてよい行が無ければ、前のジョブが残したものは、いつも、残したときのままである。 -/
+theorem aged_same {s : Site} (hg : ∀ j n r, ¬ s.gone j n r) (u : Nat) (w : Store) : s.aged u w = w := by
+  have none_lost : ∀ {g : List Value → Prop} {l l' : List (List Value)}, (∀ r, ¬ g r) → Thinned g l l' → l' = l := fun hn h => by
+    induction h with
+    | nil => rfl
+    | keep _ ih => rw [ih]
+    | lose h _ _ => exact absurd h (hn _)
+  funext k
+  unfold Site.aged
+  split
+  · split
+    · next cs l e => rw [e, none_lost (fun r ⟨j, _, h⟩ => hg j _ r h) (s.left u _ l).2]
+    · rfl
+  · rfl
 
 /-- One statement that makes a table anew, in a world in which no row goes by its age. -/
 theorem create_walk {l : Trail} (hg : ∀ j n r, ¬ W.gone j n r) (hs : m.saved = none) (h : (Code.tables [.create T .replace false q]).Walk W n [] m o l) : ∃ i M, m.now ≤ i ∧ l = [([], i)] ∧ M = W.meaning i i m.zone ∧
@@ -115,6 +130,7 @@ theorem making_job {s : Site} {k : String} {clock : Nat → Nat} {finds : Nat �
       have e' : M = { (s.world k).meaning (clock i) (clock i) none with moment := i } := by rw [e, hz]; rfl
       subst e'
       rw [ht, hm, tables_nil] at h
+      simp only [Site.around, aged_same hg] at h
       exact ⟨i, el, h⟩
     have off : ∀ x, x ≠ .table T → (w.over F) x = F x := fun x hx => by simp [Store.over, hw x hx]
     have mark : ∀ (i : Nat) (x : Mark) (u : Nat), marks 0 a [([], i)] x u ↔ x = maker view ∧ u = i := fun i x u => by

@@ -233,9 +233,9 @@ open Flowtract.Dependency (Node Graph)
 def bearers (nodes : List (String × List String)) : Std.HashMap String (List String) :=
   nodes.foldr (fun n m => ((n.1 :: n.2).map fun k => (k, n.1 :: m.getD k [])).foldl (fun m x => m.insert x.1 x.2) m) ∅
 
-private theorem insert_pairs (x : String) (g : String → List String) (ks : List String) (m : Std.HashMap String (List String)) (k : String) :
-    ((ks.map fun k => (k, x :: g k)).foldl (fun m x => m.insert x.1 x.2) m).getD k [] =
-      if ks.contains k then x :: g k else m.getD k [] := by
+private theorem insert_pairs {κ α : Type} [BEq κ] [LawfulBEq κ] [Hashable κ] (x : α) (g : κ → List α) (d : List α) (ks : List κ) (m : Std.HashMap κ (List α)) (k : κ) :
+    ((ks.map fun k => (k, x :: g k)).foldl (fun m x => m.insert x.1 x.2) m).getD k d =
+      if ks.contains k then x :: g k else m.getD k d := by
   induction ks generalizing m with
   | nil => simp
   | cons a ks ih =>
@@ -245,7 +245,62 @@ private theorem insert_pairs (x : String) (g : String → List String) (ks : Lis
     · simp only [h, Bool.or_false, Std.HashMap.getD_insert, beq_iff_eq]
       by_cases e : a = k
       · subst e; simp
-      · simp [e, Ne.symm e]
+      · have h' : k ∉ ks := fun hm => h (List.contains_iff_mem.2 hm)
+        simp [e, Ne.symm e, h']
+
+/-- **A list, sorted by keys once.** An element without known keys belongs to every key.
+
+意味: 鍵ごとの要素の並び `table` と、表に無い鍵の並び `rest`。 -/
+structure Grouped (κ α : Type) [BEq κ] [Hashable κ] where
+  table : Std.HashMap κ (List α)
+  rest : List α
+
+section Group
+variable {κ α : Type} [BEq κ] [Hashable κ]
+
+/-- 意味: 鍵 `k` の並び。 -/
+def Grouped.find (g : Grouped κ α) (k : κ) : List α := g.table.getD k g.rest
+
+/-- 意味: 要素の並びを、鍵ごとに分けたもの。`keys` が「なし」の要素は、どの鍵の並びにも入る。並びの順は保つ。 -/
+def grouped (keys : α → Option (List κ)) (xs : List α) : Grouped κ α := xs.foldr (fun x g => match keys x with
+  | none => ⟨g.table.map fun _ l => x :: l, x :: g.rest⟩
+  | some ks => let new := ks.map fun k => (k, x :: g.find k); ⟨new.foldl (fun m x => m.insert x.1 x.2) g.table, g.rest⟩) ⟨∅, []⟩
+
+/-- 題名: 鍵ごとに分けた並びから引いたものは、もとの並びを、その鍵を持つ要素に絞ったものと同じである -/
+theorem grouped_find [LawfulBEq κ] (keys : α → Option (List κ)) (xs : List α) (k : κ) : (grouped keys xs).find k = xs.filter fun x => (keys x).all (·.contains k) := by
+  induction xs with
+  | nil => simp [grouped, Grouped.find]
+  | cons x xs ih =>
+    rw [List.filter_cons, ← ih]
+    show Grouped.find (match keys x with
+      | none => _
+      | some ks => _) k = _
+    cases keys x with
+    | none => simp [Grouped.find, Std.HashMap.getD_eq_getD_getElem?, grouped]
+    | some ks => exact insert_pairs x _ _ ks _ k
+
+/-- 意味: 重複を除いた並び。どの要素も、最初に現れた所に残る。 -/
+def once (l : List κ) : List κ :=
+  (l.foldl (fun (s : List κ × Std.HashSet κ) x => if s.2.contains x then s else (x :: s.1, s.2.insert x)) ([], ∅)).1.reverse
+
+theorem mem_once [LawfulBEq κ] {l : List κ} {x : κ} : x ∈ once l ↔ x ∈ l := by
+  have key : ∀ (l : List κ) (s : List κ × Std.HashSet κ), (∀ y, s.2.contains y = true ↔ y ∈ s.1) →
+      (x ∈ (l.foldl (fun (s : List κ × Std.HashSet κ) x => if s.2.contains x then s else (x :: s.1, s.2.insert x)) s).1 ↔ x ∈ s.1 ∨ x ∈ l) := by
+    intro l
+    induction l with
+    | nil => intro s _; simp
+    | cons z l ih =>
+      intro s hs
+      rw [List.foldl_cons]
+      split
+      · rename_i h
+        rw [ih s hs, List.mem_cons]
+        exact ⟨fun h1 => h1.imp_right .inr, fun h1 => h1.elim .inl fun h1 => h1.elim (fun e => .inl (e ▸ (hs z).1 h)) .inr⟩
+      · rw [ih _ (fun y => by rw [Std.HashSet.contains_insert, Bool.or_eq_true, hs, beq_iff_eq, List.mem_cons]; exact or_congr_left eq_comm)]
+        simp only [List.mem_cons, or_assoc, or_left_comm]
+  simpa [once] using key l ([], ∅) (by simp)
+
+end Group
 
 theorem bearers_get (nodes : List (String × List String)) (k : String) :
     (bearers nodes).getD k [] = (nodes.filter fun n => n.1 == k || n.2.contains k).map (·.1) := by
@@ -254,7 +309,7 @@ theorem bearers_get (nodes : List (String × List String)) (k : String) :
   | cons n rest ih =>
     have h : bearers (n :: rest) =
       ((n.1 :: n.2).map fun k => (k, n.1 :: (bearers rest).getD k [])).foldl (fun m x => m.insert x.1 x.2) (bearers rest) := rfl
-    rw [h, insert_pairs n.1 (fun k => (bearers rest).getD k []), List.filter_cons, List.contains_cons, ih, Bool.beq_comm (a := k)]
+    rw [h, insert_pairs n.1 (fun k => (bearers rest).getD k []) [], List.filter_cons, List.contains_cons, ih, Bool.beq_comm (a := k)]
     split <;> rfl
 
 /-- What of a dependency graph does not depend on the statements: the names, the aliases and the sources.

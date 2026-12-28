@@ -320,7 +320,7 @@ def callJson (c : Provisional.Call) : Json :=
   .obj [("function", .str c.name), ("nameCanBeDeclared", .bool (contractible c.name)),
     ("written", match c.written with | some s => .str s | none => .null),
     ("argumentTypes", Translate.strs c.arguments), ("argumentTypesRestOnAssumption", .bool (!c.settled)),
-    ("resultType", .null), ("analysedAsIfResultWere", .str c.assumed)]
+    ("resultType", if c.known then .str c.result else .null), ("analysedAsIfResultWere", if c.known then .null else .str c.result)]
 
 def formJson (w : Wanted) : Json :=
   .obj [("function", .str w.function), ("form", .str w.form),

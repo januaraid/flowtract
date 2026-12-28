@@ -781,14 +781,17 @@ def Writer.split (x : Writer) : Split where
   name := x.name
   texts := x.runs.map fun t => let ws := wordsOf t; (ws, Std.HashSet.ofList (ws.filterMap (·.parts.getLast?)), ws.any fun w => w.hides || w.is "schema")
 
+/-- 意味: 要素の分けてある語が、テーブル `w` に書きうること。`t` は、`w` の最後の部分、`short` は、その `-` より前。 -/
+def Split.writesTo (w : String) (t short : List Char) (x : Split) : Bool := x.texts.any fun s => (s.2.2 || s.2.1.contains t || s.2.1.contains short) && writesIn w s.1
+
+/-- 意味: 名前の最後の部分。 -/
+def lastPart (w : String) : List Char := (Word.name w).parts.reverse.headD []
+
 /-- 意味: `Writer.writes` と同じことを、分けてある語から答えたもの（`split_writes`）。 -/
-def Split.writes (x : Split) (w : String) : Bool :=
-  let t := (Word.name w).parts.reverse.headD []
-  let short := t.takeWhile (· != '-')
-  x.texts.any fun s => (s.2.2 || s.2.1.contains t || s.2.1.contains short) && writesIn w s.1
+abbrev Split.writes (x : Split) (w : String) : Bool := x.writesTo w (lastPart w) ((lastPart w).takeWhile (· != '-'))
 
 theorem split_writes (x : Writer) (w : String) : x.split.writes w = x.writes w := by
-  unfold Split.writes Writer.split Writer.writes
+  unfold Split.writes Split.writesTo Writer.split Writer.writes lastPart
   rw [List.any_map]
   congr 1
   funext text
@@ -855,7 +858,10 @@ def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (
   { n with
     declaredDeps := (n.declaredDeps ++ n.refersOutside keys nodes).eraseDups
     known := keys, keyedBy := byEntry, keysUnread := unread
-    rewritten := ((keys.map (·.1)).filter fun t => t == n.name || n.beside.contains t).eraseDups.filter fun t => ((writers.any fun x => x.name != n.origin && x.writes t) || calls.any (·.writes t))
+    rewritten := ((keys.map (·.1)).filter fun t => t == n.name || n.beside.contains t).eraseDups.filter fun t =>
+      let last := lastPart t
+      let short := last.takeWhile (· != '-')
+      (writers.any fun x => x.name != n.origin && x.writesTo t last short) || calls.any (·.writesTo t last short)
     readKeys := if n.kind.computed || n.external.isSome then [] else keys.filter fun k => reads k.1 && !made k.1 && k.2.refers.any fun r => reads r.1 && made r.1
     gone := (keys.filterMap fun k => if k.1 == n.name then some k.2 else none).eraseDups.filter (renews byEntry turns remade n)
     anytime := ((byEntry.filter fun x => !(x.1 == n.origin || turns.before x.1 n.origin || turns.before n.origin x.1)).map (·.2)) }
@@ -1077,7 +1083,7 @@ def besideNodes (files sources : List String) (writers : List Writer) (nodes : L
       beside := clear.map (·.1), declaredDeps := (x.1.declaredDeps ++ (clear.filter (·.2)).map (·.1)).eraseDups
       shared := (clear.map (·.1)).filter fun w => rest.any (·.writes w) || ((writers.filter fun y => y.name == x.1.name).any (·.drops) && rest.any (·.fills w))
       sharedBy := clear.map fun t => (t.1, (who.lookup t.1).getD [])
-      unlike := (clear.map (·.1)).filter fun w => (writers.filter fun y => y.name == x.1.name).any fun y => rest.any fun z => (y.layouts w).any fun l => (z.layouts w).any (l != ·)
+      unlike := (clear.map (·.1)).filter fun w => ((writers.filter fun y => y.name == x.1.name).flatMap (·.layouts w)).any fun l => rest.any fun z => (z.layouts w).any (l != ·)
       unseen := if clear.isEmpty then [] else unseen.filter (· != x.1.name) }
 
 /-- Six models with one audit hook, a hook before every model and one after: `m3` waits for `m2` through `v`, `m4` waits for `m3`, `m5` stands apart, the seed is read. The entry `py`
@@ -1202,9 +1208,9 @@ theorem besideNodes_looked {files sources : List String} {writers : List Writer}
     · refine Bool.eq_false_iff.2 fun e => hs (List.mem_filter.2 ⟨hw, Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨y, List.mem_append_left _ (List.mem_filter.2 ⟨hy, by simpa using hne⟩), e⟩))⟩)
     · refine Bool.eq_false_iff.2 fun e => hs (List.mem_filter.2 ⟨hw, Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨y.called, List.mem_append_right _ (hcall hy (.inl e)), e⟩))⟩)
     · refine Classical.byContradiction fun e => hs (List.mem_filter.2 ⟨hw, ?_⟩)
-      exact List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using he⟩, List.any_eq_true.2 ⟨z, List.mem_append.2 ((List.mem_append.1 hz).imp id fun h => by
+      exact List.any_eq_true.2 ⟨l, List.mem_flatMap.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using he⟩, hl⟩, List.any_eq_true.2 ⟨z, List.mem_append.2 ((List.mem_append.1 hz).imp id fun h => by
           obtain ⟨u, hu, rfl⟩ := List.mem_map.1 h; exact hcall hu (.inr (List.ne_nil_of_mem hl'))),
-        List.any_eq_true.2 ⟨l, hl, List.any_eq_true.2 ⟨l', hl', by simpa using e⟩⟩⟩⟩
+        List.any_eq_true.2 ⟨l', hl', by simpa using e⟩⟩⟩
     · dsimp only at hw ⊢
       rw [ite_eq_right (fun e => by rw [List.isEmpty_iff.1 e] at hw; cases hw)]
       exact List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_map.2 ⟨y, List.mem_filter.2 ⟨hy, hh⟩, rfl⟩), by simpa using hne⟩

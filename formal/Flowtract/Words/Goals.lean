@@ -47,7 +47,8 @@ reading_noun givesWord : "結果の行き先" note "処理が行だけを変え�
 reading_phrase effectStatementWords (e : Core.OutsideEffect) : "{e}の処理の名前か文" := e.statement
 reading_phrase effectReadsWords (e : Core.OutsideEffect) : "{e}の読むテーブル" := e.reads
 reading_phrase effectGivesWords (e : Core.OutsideEffect) : "{e}の結果の行き先" := e.gives
-reading_phrase effectMkWords (s : String) (r : List String) (g : Gives) : "処理：{s}、読むテーブル：{r}、結果の行き先：{g}からなる効果" := Core.OutsideEffect.mk s r g
+reading_phrase effectIgnoresWords (e : Core.OutsideEffect) : "{e}が、結果に影響しないと述べる列" := e.ignores
+reading_phrase effectMkWords (s : String) (r : List String) (g : Gives) (n : List (String × String)) : "処理：{s}、読むテーブル：{r}、結果の行き先：{g}、結果に影響しない列：{n}からなる効果" := Core.OutsideEffect.mk s r g n
 reading_phrase givesTableWords (t : String) : "処理が行だけを変えるテーブル{t}" := Gives.table t
 reading_phrase givesNewTableWords (t : String) : "処理が作るか作り直すテーブル{t}" := Gives.newTable t
 reading_phrase givesNothingWords : "テーブルも変数も変えないこと" := Gives.nothing

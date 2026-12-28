@@ -182,7 +182,9 @@ theorem concerned_printed {sha : ByteArray → String} {si : StepInput} {format 
   | zone =>
     by_cases e : GoogleSql.Tree.zonePremise ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m)
     · exact read _ ((hn.noted _ e).1 (by simp [GoogleSql.Tree.environmentPremises])) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
-    · exact absurd (hn.has (P := ZoneFree) (zoneFree_of e)) (one h)
+    by_cases e' : GoogleSql.Tree.stampPremise ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m)
+    · exact read _ ((hn.noted _ e').1 (by simp [GoogleSql.Tree.environmentPremises])) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
+    · exact absurd (hn.has (P := ZoneFree) (zoneFree_of e e')) (one h)
   | datetime =>
     by_cases e : GoogleSql.Tree.datetimePremise ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m)
     · exact read _ ((hn.noted _ e).1 (by simp [GoogleSql.Tree.environmentPremises])) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
@@ -190,7 +192,7 @@ theorem concerned_printed {sha : ByteArray → String} {si : StepInput} {format 
   | keys =>
     by_cases e : GoogleSql.Tree.keyPremise ∈ GoogleSql.Tree.environmentNotes text (GoogleSql.Tree.createdQuery m)
     · exact ⟨_, statement_printed ((hn.noted _ e).2 keyPremise_confirmed), by simp [Departure.Sentence, Departure.Sentence.sentences], nofun⟩
-    · exact absurd (hn.has (P := fun _ m => ∀ c ∈ GoogleSql.Tree.callsOf m, GoogleSql.Tree.usesKeySafely c = false) (keys_of e)) (one h)
+    · exact absurd (hn.has (P := fun _ m => ∀ c ∈ GoogleSql.Tree.callsOf m, GoogleSql.Tree.usesKey c = false) (keys_of e)) (one h)
   | collated =>
     by_cases e : ∀ c ∈ q'.output, ∀ t, c.2.type.sql? = some t → t.hasText = false
     · exact absurd (.inr ⟨q', hn.makes, e⟩) (one h)

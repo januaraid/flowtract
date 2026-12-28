@@ -37,6 +37,8 @@ def notes : List String :=
       Basis.text .syntaxOnly ++ ".",
     "Basis provisional: " ++
       Basis.text .provisional ++ ". It is done for the diagnosis only, to see what stands around the call, and never puts a table within the range. For a table function this is not possible: beyond the words of the SQL nothing of that statement is known.",
+    "Basis statedType: " ++
+      Basis.text .statedType ++ ". The contract is still missing, and nothing comes within the range by it. The columns that such a query gives are passed on, and a node that reads them has an obstacle of its own that says so (" ++ Matter.name .statedColumns ++ ").",
     "A statement the analyzer rejects may be invalid SQL, may rest on a schema that is not the real one, or may use a feature this analyzer build does not know; which of them is not known. Obstacles of such a statement can be missing from the list.",
     "Where an obstacle is \"not accepted by\" BigQuery or dbt itself (refusedBy in the JSON form), the pipeline cannot run as it is written, whatever Flowtract supports: repair it. Without these words nothing is said about whether BigQuery accepts it; above all, a statement the analyzer rejects is not known to be refused by BigQuery.",
     "Schemas that came from --metadata are what the file says. flowtract translate and verify read schemas from the Lean project only: before using them, declare the same columns there. That the real tables have these columns is confirmed outside Flowtract.",
@@ -80,7 +82,7 @@ def nodeJson (r : NodeReport) : Json :=
     ("queries", .arr (r.parts.map fun p =>
       .obj [("query", .str p.part.word), ("basis", .str p.basis.word), ("reads", strs p.reads),
         ("uses", strs (p.used.map Feature.name)), ("usesUnderContract", strs (p.underContract.map Feature.name)), ("converted", .bool p.converted)])),
-    ("columnsFrom", match r.table with | none => .null | some _ => .str (if r.rests || r.fromMetadata then "metadata" else "sql")),
+    ("columnsFrom", match r.table with | none => .null | some _ => .str (if r.rests || r.fromMetadata then "metadata" else if r.leans then "sqlAndStatedTypes" else "sql")),
     ("columns", match r.table with
       | some t => .arr (t.columns.map columnJson)
       | none => .null),
@@ -322,7 +324,7 @@ def needLines (x : ContractNeed) : List String :=
     "      " ++ oneLine (c.written.getD c.name) ++ " — types of the arguments: " ++
       (if c.arguments.isEmpty then "none" else ", ".intercalate c.arguments) ++
       (if c.settled then "" else " (they can rest on the assumed result of another call)") ++
-      "; type of the result: not known (analysed as if it were " ++ c.assumed ++ ")" ++
+      "; type of the result: " ++ (if c.known then c.result ++ " (written by the statement that makes the function)" else "not known (analysed as if it were " ++ c.result ++ ")") ++
       (if contractible c.name then "" else "; a contract needs the full name project.dataset.function"))
 
 def contractLines (r : Result) : List String :=

@@ -172,6 +172,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceQuery
 import Flowtract.GoogleSql.Tree.Script.ReferenceTime
 import Flowtract.GoogleSql.Tree.Script.ReferenceWhole
 import Flowtract.GoogleSql.Tree.Script.ReferenceClock
+import Flowtract.GoogleSql.Tree.Script.ReferenceChain
 import Flowtract.Translate.ReferenceNodes
 import Flowtract.Translate.ReferenceSaid
 import Flowtract.Translate.ReferenceLive
@@ -187,6 +188,7 @@ import Flowtract.GoogleSql.Tree.Script.Said.Checks
 import Flowtract.GoogleSql.Tree.Script.Said.Loops
 import Flowtract.GoogleSql.Tree.Script.Said.Returns
 import Flowtract.GoogleSql.Tree.Script.ReferenceOnward
+import Flowtract.GoogleSql.Tree.Script.ReferenceStatements
 import Flowtract.Translate.Said.Transaction
 import Flowtract.Translate.ViewsApart
 import Flowtract.GoogleSql.Tree.Script.ReferenceViews
@@ -313,6 +315,7 @@ import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Tree.Syntax
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Named
+import Flowtract.GoogleSql.Tree.NeverFails
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.Translate
 import Flowtract.Translate.Delivered
@@ -334,6 +337,7 @@ import Flowtract.Translate.ReadTwice
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Histories
 import Flowtract.Translate.Sends
+import Flowtract.Translate.ColumnsBefore
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.KeysAlong
@@ -422,6 +426,15 @@ import Flowtract.Assess.Refused
 import Flowtract.GoogleSql.Tree.Script.ReferenceChanges
 import Flowtract.Whole.Slice
 import Flowtract.Whole.Occurs
+import Flowtract.Whole.Joined
+import Flowtract.Whole.SentDbt
+import Flowtract.Whole.SentDbtCreation
+import Flowtract.Whole.SentDbtEntry
+import Flowtract.Whole.SentDbtJobs
+import Flowtract.Whole.SentDbtOptions
+import Flowtract.Whole.SentDbtRead
+import Flowtract.Whole.SentDbtWritten
+import Flowtract.Whole.Texts
 import Flowtract.Assess.Cause
 import Flowtract.Assess.Roots
 import Flowtract.Purposes
