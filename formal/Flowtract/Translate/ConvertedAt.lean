@@ -95,7 +95,7 @@ theorem segmentConv_own {ns : List Node} {D : Decls} {C : GoogleSql.Core.Decls} 
 /-- **With which declarations the query of a node is converted**, and that its columns are those of its tree. -/
 theorem stagesConv_at : ∀ {es : Stages} {D : Decls} {C : GoogleSql.Core.Decls} {vs : Views} {cs : List Converted}, GoogleSql.Tree.stagesConv D C vs es = .ok cs →
     ∀ (k : Nat) (x : String × Stage) (c : Converted), es[k]? = some x → cs[k]? = some c → ∀ s, (∃ v, x.2 = .single v s) ∨ x.2 = .cached s →
-      ∃ cols q, s.conv (convertedBefore D (es.take k)) = .ok (cols, q) ∧ (c.stage = .view q (cols.map (·.2)) ∨ c.stage = .cached q (cols.map (·.2)) ∨ ∃ d, c.stage = .result q d)
+      ∃ cols q, s.conv (convertedBefore D (es.take k)) = .ok (cols, q) ∧ (c.stage = .view q (cols.map (·.2)) ∨ c.stage = .cached q (cols.map (·.2)) ∨ ∃ d, c.stage = .result q d ∧ d.types = cols.map (·.2))
   | [], _, _, _, _, _, k, _, _, hk, _, _, _ => by simp at hk
   | (n, .single v s) :: rest, D, C, vs, cs, h, k, x, c, hk, hc, t, ht => by
     simp only [GoogleSql.Tree.stagesConv, GoogleSql.Tree.bind_ok] at h

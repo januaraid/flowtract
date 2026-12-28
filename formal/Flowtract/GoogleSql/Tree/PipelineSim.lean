@@ -181,6 +181,17 @@ structure Agree (D0 D : Decls) (C : Core.Decls) (T : Tables) (its : List (String
 
 variable {D0 D : Decls} {C : Core.Decls} {T : Tables} {its : List (String × Item)} {vs : Views} {db0 : Database}
 
+/-- Rows of the length of the columns are what a table all of whose columns are read holds. -/
+theorem whole_rows {ns : List String} {ts : List SqlType} {t : Table} (h : ∀ ρ ∈ t, ρ.length = ts.length) : Each (fun (r : Stored) (ρ : Row) => ρ.length = (whole ns ts).types.length ∧
+    ∀ i p, (whole ns ts).pos[i]? = some (some p) → ∃ v, r i = some v ∧ ρ[p]? = some v) (t.map store) t := by
+  refine Each.map_left.1 (Each.same fun ρ hρ => ⟨h ρ hρ, fun i p hp => ?_⟩)
+  have hi := h ρ hρ
+  simp only [whole, List.getElem?_map, Option.map_eq_some_iff, Option.some.injEq, exists_eq_right] at hp
+  obtain ⟨hp1, hp2⟩ := List.getElem?_eq_some_iff.1 hp
+  simp only [List.getElem_range, List.length_range] at hp1 hp2
+  subst hp2
+  exact ⟨ρ[i], List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)⟩
+
 theorem Agree.tables_ok (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) (w : World) (node : String) :
     TablesOk D (seen T (meaning D0 w node) its) (.over w node vs db) := by
   intro n l hl ρo hc res hr
@@ -197,13 +208,7 @@ theorem Agree.tables_ok (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T d
     obtain ⟨t, rfl, h4, h5⟩ := h2 w node ρo hc r' h3
     cases h1.symm.trans hl
     refine ⟨_, t, rfl, h4, ?_⟩
-    refine Each.map_left.1 (Each.same fun ρ hρ => ⟨h5 ρ hρ, fun i p hp => ?_⟩)
-    have hi := h5 ρ hρ
-    simp only [whole, List.getElem?_map, Option.map_eq_some_iff, Option.some.injEq, exists_eq_right] at hp
-    obtain ⟨hp1, hp2⟩ := List.getElem?_eq_some_iff.1 hp
-    simp only [List.getElem_range, List.length_range] at hp1 hp2
-    subst hp2
-    exact ⟨ρ[i], List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)⟩
+    exact whole_rows h5
 
 /-- No view reads the working table of a recursion around it. -/
 theorem Agree.unread (h : Agree D0 D C T its vs db0 db) : ∀ n p, vs.lookup n = some p → Core.workName ∉ p.tables :=
@@ -278,20 +283,24 @@ theorem leaveTable_tables {C : Core.Decls} {n m : String} {d : Core.Delivery} :
 theorem leaveTable_contracts {C : Core.Decls} {n : String} {d : Core.Delivery} : (leaveTable C n d).contracts = C.contracts := by
   obtain ⟨ts, _ | _, g⟩ := d <;> rfl
 
+/-- A table under a new name changes nothing under the names so far. -/
+theorem Agree.same_set (h : Agree D0 D C T its vs db0 db) {n : String} (hn : D.tables n = none) {rows : Table} (w : World) (node : String) {m : String} (e : m ≠ n) :
+    (Source.over w node vs db).SameAt (.over w node vs (db.set n rows)) m := by
+  obtain ⟨-, -, f3⟩ := h.fresh hn
+  refine Core.Rel.doc_same _ fun k hk => ?_
+  have hk : k ≠ n := by
+    rintro rfl
+    cases hv : vs.lookup m with
+    | none => rw [hv] at hk; exact e (List.mem_singleton.1 hk).symm
+    | some p => rw [hv] at hk; have := (h.views m p hv).2 _ hk; simp [f3] at this
+  exact ⟨fun _ _ => by simp [Database.set, hk], fun _ => by simp [Database.set, hk]⟩
+
 /-- A table more: the names so far keep their content. A result that is not stored has rows of its types only (`Row.Delivered`). -/
 theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ns : List String} {d : Core.Delivery} {rows : Table}
     (hn : D.tables n = none) (hr : ∀ r ∈ rows, r.Delivered d) :
     Agree D0 (D.add n ns d.types) (leaveTable C n d) T ((n, .table rows) :: its) vs db0 (db.set n rows) := by
   obtain ⟨f1, f2, f3⟩ := h.fresh hn
-  have same : ∀ (w : World) (node m : String), m ≠ n → (Source.over w node vs db).SameAt (.over w node vs (db.set n rows)) m := by
-    intro w node m e
-    refine Core.Rel.doc_same _ fun k hk => ?_
-    have hk : k ≠ n := by
-      rintro rfl
-      cases hv : vs.lookup m with
-      | none => rw [hv] at hk; exact e (List.mem_singleton.1 hk).symm
-      | some p => rw [hv] at hk; have := (h.views m p hv).2 _ hk; simp [f3] at this
-    exact ⟨fun _ _ => by simp [Database.set, hk], fun _ => by simp [Database.set, hk]⟩
+  have same := fun w node m e => h.same_set hn w node (m := m) (rows := rows) e
   refine ⟨h.externs, leaveTable_contracts.trans h.contracts, fun m us hm => ?_, fun m hm => ?_, fun m p hm => ?_, fun m hm => ?_, fun m hm => ?_, fun m rs hm => ?_⟩
   · simp only [leaveTable_tables, Database.set] at hm ⊢
     split at hm
@@ -474,13 +483,13 @@ theorem first_values {ps : List (Option Nat)} {k : Nat} (h0 : ps[0]? = some (som
   · rintro rfl; rfl
 
 /-- What the trees and the core read under the flag agrees on whether the statement is run. -/
-theorem Agree.flag (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) {f : String} (h1 : C.tables f = some [.bool]) (h2 : vs.lookup f = none)
-    (h3 : (D.tables f).map (·.pos) = some [some 0]) {w : World} {node : String} {res} (hr : seen T (meaning D0 w node) its f res) :
+theorem flag_ok {S : Tables} {w : World} {node : String} (hf : C.Fits db) (ok : TablesOk D S (.over w node vs db)) {f : String} (h1 : C.tables f = some [.bool]) (h2 : vs.lookup f = none)
+    (h3 : (D.tables f).map (·.pos) = some [some 0]) {res} (hr : S f res) :
     ∃ l, res = .ok l ∧ (Opened l ↔ db f = some [[some (.bool true)]]) := by
   obtain ⟨lay, h4, h5⟩ := Option.map_eq_some_iff.1 h3
-  obtain ⟨rows, h10, h11⟩ := h.fits f _ h1
+  obtain ⟨rows, h10, h11⟩ := hf f _ h1
   have hc : (Source.over w node vs db).clean f [] := by simp [Source.over, h2, Core.Rel.DocClean, h10]
-  obtain ⟨t, u, rfl, h6, h7⟩ := h.tables_ok hT w node f lay h4 [] hc res hr
+  obtain ⟨t, u, rfl, h6, h7⟩ := ok f lay h4 [] hc res hr
   simp only [Source.over, h2, Option.getD_none, Core.Rel.Doc] at h6
   obtain ⟨u0, h8, h9⟩ := h6
   cases h10.symm.trans h8
@@ -494,22 +503,22 @@ def Readable (T : Tables) (M : Meaning) (its : List (String × Item)) (g : Optio
 
 /-- **What a node computes is a statement of its own**, on the trees as in the core: the statement as written, or the one that keeps the version before.
 Where there is no version before, it computes nothing and has no rows. -/
-theorem Agree.ran (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) {n : String} {s : Stmt} {g : Option Core.Gate} {cols : List (String × SqlType)} {r : Rel}
+theorem ran_ok {ι : Type} {w : ι → World} {node : ι → String} {S : ι → Tables} {M : ι → Meaning} (hfits : C.Fits db) (ok : ∀ i, TablesOk D (S i) (.over (w i) (node i) vs db)) {n : String} {s : Stmt} {g : Option Core.Gate} {cols : List (String × SqlType)} {r : Rel}
     (h2 : s.conv D = .ok (cols, r)) (h3 : (vs.plan r).type? C [] = some (cols.map (·.2))) (hg : Node.gated D C vs ⟨n, false, s, g⟩ (cols.map (·.2)) = true) :
     (∃ s' cols' r', s'.conv D = .ok (cols', r') ∧ cols'.map (·.2) = cols.map (·.2) ∧ s'.asRead = s.asRead ∧ (vs.plan r').type? C [] = some (cols.map (·.2)) ∧
-      Core.Delivery.pick ⟨cols.map (·.2), s.asRead, g⟩ db (vs.plan r) = vs.plan r' ∧ ∀ (w : World) (node : String) out,
-        (Ran T (meaning D0 w node) its g s out → Written T (meaning D0 w node) its s' out) ∧
-        (Readable T (meaning D0 w node) its g → Written T (meaning D0 w node) its s' out → Ran T (meaning D0 w node) its g s out)) ∨
-    (Core.Delivery.pick ⟨cols.map (·.2), s.asRead, g⟩ db (vs.plan r) = .values (cols.map (·.2)) [] ∧ ∀ (w : World) (node : String) out,
-        (Ran T (meaning D0 w node) its g s out → out = .ok []) ∧ (Readable T (meaning D0 w node) its g → out = .ok [] → Ran T (meaning D0 w node) its g s out)) := by
+      Core.Delivery.pick ⟨cols.map (·.2), s.asRead, g⟩ db (vs.plan r) = vs.plan r' ∧ ∀ i out,
+        (Ran (S i) (M i) [] g s out → Written (S i) (M i) [] s' out) ∧
+        (Readable (S i) (M i) [] g → Written (S i) (M i) [] s' out → Ran (S i) (M i) [] g s out)) ∨
+    (Core.Delivery.pick ⟨cols.map (·.2), s.asRead, g⟩ db (vs.plan r) = .values (cols.map (·.2)) [] ∧ ∀ i out,
+        (Ran (S i) (M i) [] g s out → out = .ok []) ∧ (Readable (S i) (M i) [] g → out = .ok [] → Ran (S i) (M i) [] g s out)) := by
   cases g with
-  | none => exact .inl ⟨s, cols, r, h2, rfl, rfl, h3, rfl, fun _ _ _ => ⟨id, fun _ => id⟩⟩
+  | none => exact .inl ⟨s, cols, r, h2, rfl, rfl, h3, rfl, fun _ _ => ⟨id, fun _ => id⟩⟩
   | some g =>
     simp only [Node.gated, Option.all_some, Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at hg
     obtain ⟨⟨⟨⟨-, g1⟩, g2⟩, g3⟩, g4⟩ := hg
-    have hf := fun {w node res} => h.flag hT (w := w) (node := node) (res := res) g1 g2 g3
+    have hf := fun {i res} => flag_ok (res := res) hfits (ok i) g1 g2 g3
     by_cases ho : db g.flag = some [[some (.bool true)]]
-    · refine .inl ⟨s, cols, r, h2, rfl, rfl, h3, by simp [Core.Delivery.pick, Core.Gate.open, ho], fun w node out => ⟨?_, fun hr hw => ?_⟩⟩
+    · refine .inl ⟨s, cols, r, h2, rfl, rfl, h3, by simp [Core.Delivery.pick, Core.Gate.open, ho], fun i out => ⟨?_, fun hr hw => ?_⟩⟩
       · rintro ⟨res, k1, k2⟩
         obtain ⟨l, rfl, k3⟩ := hf k1
         rcases k2 with k2 | k2
@@ -520,7 +529,7 @@ theorem Agree.ran (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) {n
         exact ⟨_, k1, .inl ⟨k3.2 ho, hw⟩⟩
     · cases hb : g.before with
       | none =>
-        refine .inr ⟨by simp [Core.Delivery.pick, Core.Gate.open, ho, Core.Gate.idle, hb], fun w node out => ⟨?_, fun hr hw => ?_⟩⟩
+        refine .inr ⟨by simp [Core.Delivery.pick, Core.Gate.open, ho, Core.Gate.idle, hb], fun i out => ⟨?_, fun hr hw => ?_⟩⟩
         · rintro ⟨res, k1, k2⟩
           obtain ⟨l, rfl, k3⟩ := hf k1
           rw [hb] at k2
@@ -539,7 +548,7 @@ theorem Agree.ran (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) {n
           obtain ⟨rfl, b6⟩ := of_decide_eq_true b4
           have hp : vs.plan (.scan m) = .scan m := by simp [Views.plan, Core.Rel.inline, b2]
           refine .inl ⟨s.keeps m, cols', .scan m, b5, b6, rfl, by rw [hp]; simpa [Core.Rel.type?] using b1,
-            by rw [hp]; simp [Core.Delivery.pick, Core.Gate.open, ho, Core.Gate.idle, hb], fun w node out => ⟨?_, fun hr hw => ?_⟩⟩
+            by rw [hp]; simp [Core.Delivery.pick, Core.Gate.open, ho, Core.Gate.idle, hb], fun i out => ⟨?_, fun hr hw => ?_⟩⟩
           · rintro ⟨res, k1, k2⟩
             obtain ⟨l, rfl, k3⟩ := hf k1
             rw [hb] at k2
@@ -551,11 +560,56 @@ theorem Agree.ran (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) {n
             exact ⟨_, k1, .inr ⟨fun k => ho (k3.1 k), by rw [hb]; exact hw⟩⟩
         · cases b4
 
+theorem Agree.ran (h : Agree D0 D C T its vs db0 db) (hT : TablesOk D0 T db0) {n : String} {s : Stmt} {g : Option Core.Gate} {cols : List (String × SqlType)} {r : Rel}
+    (h2 : s.conv D = .ok (cols, r)) (h3 : (vs.plan r).type? C [] = some (cols.map (·.2))) (hg : Node.gated D C vs ⟨n, false, s, g⟩ (cols.map (·.2)) = true) :
+    (∃ s' cols' r', s'.conv D = .ok (cols', r') ∧ cols'.map (·.2) = cols.map (·.2) ∧ s'.asRead = s.asRead ∧ (vs.plan r').type? C [] = some (cols.map (·.2)) ∧
+      Core.Delivery.pick ⟨cols.map (·.2), s.asRead, g⟩ db (vs.plan r) = vs.plan r' ∧ ∀ (w : World) (node : String) out,
+        (Ran T (meaning D0 w node) its g s out → Written T (meaning D0 w node) its s' out) ∧
+        (Readable T (meaning D0 w node) its g → Written T (meaning D0 w node) its s' out → Ran T (meaning D0 w node) its g s out)) ∨
+    (Core.Delivery.pick ⟨cols.map (·.2), s.asRead, g⟩ db (vs.plan r) = .values (cols.map (·.2)) [] ∧ ∀ (w : World) (node : String) out,
+        (Ran T (meaning D0 w node) its g s out → out = .ok []) ∧ (Readable T (meaning D0 w node) its g → out = .ok [] → Ran T (meaning D0 w node) its g s out)) :=
+  match ran_ok (n := n) (w := fun i : World × String => i.1) (node := (·.2)) (S := fun i => seen T (meaning D0 i.1 i.2) its) (M := fun i => meaning D0 i.1 i.2) h.fits (fun i => h.tables_ok hT i.1 i.2) h2 h3 hg with
+  | .inl ⟨s', cols', r', k1, k2, k3, k4, k5, k6⟩ => .inl ⟨s', cols', r', k1, k2, k3, k4, k5, fun w node => k6 (w, node)⟩
+  | .inr ⟨k5, k6⟩ => .inr ⟨k5, fun w node => k6 (w, node)⟩
+
 theorem varies_refl (E : RunWorld) : E.Varies E := ⟨rfl, fun s _ _ => ⟨s, rfl, rfl⟩⟩
 
 theorem patch_run {n : String} (q : Rel) (ch : Choice) :
     q.run ((patch E' n w).at n) db ch n = q.run (⟨E'.env n, w.ext⟩ : World) db ch n :=
   run_local (E := patch E' n w) (E' := { E' with ext := w.ext }) rfl (fun s hs => by funext f a; simp [patch, hs]) q ch
+
+/-- **What a node computes, whatever tables it reads that agree with the core**: its plan meets no error, and every result is one of the core. -/
+theorem Agree.computes (h : Agree D0 D C T its vs db0 db) {n : String} (hw : (E.at n).Conforms D0.core.contracts) {d : Core.Delivery} {s : Stmt} {cols : List (String × SqlType)} {r : Rel}
+    (k1 : s.conv D = .ok (cols, r)) (k2 : cols.map (·.2) = d.types) (k3 : s.asRead = d.asRead) (k4 : (vs.plan r).type? C [] = some d.types)
+    (H : ∀ E', E.Varies E' → ∀ ch, ((vs.plan r).answer d (E'.at n) db ch n).errs = []) :
+    r.DocClean (E.at n) (.over (E.at n) n vs db) n [] ∧ ∀ {S : Tables}, TablesOk D S (.over (E.at n) n vs db) → ∀ res, Stmt.Ev (meaning D (E.at n) n) S s res →
+      ∃ t' : Table, res >>= s.written = .ok t' ∧ (∀ r ∈ t', r.Delivered d) ∧ ∃ w' ch, (E.at n).Varies w' ∧ ((vs.plan r).answer d w' db ch n).rows.Perm t' := by
+  have key := answered (w := E.at n) (node := n) (q := vs.plan r) (d := d) (h.contracts ▸ hw) h.fits k4 fun w' hw' ch => by
+    obtain ⟨hv1, hv2⟩ := varies_of hw'
+    have := H _ hv1 ch
+    rwa [hv2] at this
+  have hd := Core.Rel.doc_inline (w := E.at n) (node := n) (vs := vs) (db := db) h.unread r
+  refine ⟨(hd.2 []).2 key.1, fun hT res h6 => ?_⟩
+  obtain ⟨t, rfl, h7, -⟩ := Stmt.sim k1 hT ((hd.2 []).2 key.1) h6
+  exact key.2 t ((hd.1 [] t).1 h7) s ((Stmt.conv_types k1).trans k2) k3
+
+/-- **After a node the rest is good on what it gave**, whatever the calls of the node answered. -/
+theorem good_after {n : String} {d : Core.Delivery} {r : Rel} {t' : Table} {inv : Database → Prop} (rest : List Node) {cl' : Closure} {ns : List String} {ts : List SqlType} {C' : Core.Decls} (h5 : nodesConv (D.add n ns ts) C' vs rest = .ok cl') {w' : World}
+    (H : Closure.Good (patch E' n w') vs ((n, .result r d) :: cl') db inv) (hE' : E.Varies E') (h8 : (E.at n).Varies w') {ch : Choice}
+    (h9 : ((d.pick db (vs.plan r)).answer d w' db ch n).rows.Perm t') : Closure.Good E' vs cl' (db.set n t') inv := by
+  have hday : E'.env n = w'.env := by rw [hE'.1]; exact h8.env.symm
+  have hg := (Closure.good_table.1 H ch).2 _ (by
+    have : (d.pick db (vs.plan r)).run ((patch E' n w').at n) db ch n = (d.pick db (vs.plan r)).run w' db ch n := by
+      rw [patch_run, hday]
+    simpa only [Rel.answer, this] using h9)
+  refine good_local (E := patch E' n w') (E' := E') cl' (fun y hy => ⟨rfl, fun s hs => ?_⟩) hg
+  have hn : y.1 ≠ n := by
+    obtain ⟨i1, i2, -⟩ := nodesConv_names rest h5
+    have : (y.1, y.2.isView) ∈ rest.map fun x => (x.name, x.isView) := i1 ▸ List.mem_map_of_mem hy
+    obtain ⟨z, hz, e⟩ := List.mem_map.1 this
+    rw [← (Prod.mk.inj e).1]
+    exact (add_none (i2 z hz)).1
+  funext f a; simp [patch, hs, hn]
 
 /-- **A run of the nodes, as their trees say it, does not fail, and the core knows its result.** -/
 theorem Nodes.sim (hT : TablesOk D0 T db0) (hE : E.Conforms D0.core.contracts) {inv : Database → Prop} :
@@ -584,16 +638,10 @@ theorem Nodes.sim (hT : TablesOk D0 T db0) (hE : E.Conforms D0.core.contracts) {
         rcases hA.ran hT h2 h3 hg with ⟨s', cols', r', k1, k2, k3, k4, k5, k6⟩ | ⟨k5, k6⟩
         · obtain ⟨res0, h6, rfl⟩ := (k6 _ _ _).1 h0
           rw [show d.pick db (vs.plan r) = vs.plan r' from k5]
-          have key := answered (w := E.at n) (node := n) (q := vs.plan r') (d := d) (hA.contracts ▸ hE n) hA.fits k4 fun w' hw ch => by
-            obtain ⟨hv1, hv2⟩ := varies_of hw
-            have := (Closure.good_table.1 (H _ hv1) ch).1
-            rwa [hv2, k5] at this
-          have hd := Core.Rel.doc_inline (w := E.at n) (node := n) (vs := vs) (db := db) hA.unread r'
-          have hT' := hA.tables_ok hT (E.at n) n
-          rw [← meaning_externs hA.externs] at hT' h6
-          obtain ⟨t, rfl, h7, -⟩ := Stmt.sim k1 hT' ((hd.2 []).2 key.1) h6
-          obtain ⟨t', h8, h9⟩ := key.2 t ((hd.1 [] t).1 h7) s' ((Stmt.conv_types k1).trans k2) k3
-          exact ⟨t', h8, h9⟩
+          rw [← meaning_externs hA.externs] at h6
+          exact (hA.computes (hE n) (d := d) k1 k2 k3 k4 fun E' hv ch => by
+            have := (Closure.good_table.1 (H _ hv) ch).1
+            rwa [k5] at this).2 (by rw [meaning_externs hA.externs]; exact hA.tables_ok hT (E.at n) n) _ h6
         · refine ⟨[], (k6 _ _ _).1 h0, by simp, E.at n, .plain, ⟨rfl, fun s _ _ => ⟨s, rfl, rfl⟩⟩, ?_⟩
           rw [show d.pick db (vs.plan r) = _ from k5]; exact .refl _
       cases hv with
@@ -601,22 +649,8 @@ theorem Nodes.sim (hT : TablesOk D0 T db0) (hE : E.Conforms D0.core.contracts) {
       | table hw hv =>
         obtain ⟨t', h6, h7, w', ch, h8, h9⟩ := one hw
         cases h6
-        have := Nodes.sim (inv := inv) hT hE rest (hA.table h1 h7) h5 (fun E' hE' => ?_) hv
-        · exact this
-        have hp := patch_varies hE' h8
-        have hday : E'.env n = w'.env := by rw [hE'.1]; exact h8.env.symm
-        have hg := (Closure.good_table.1 (H _ hp) ch).2 _ (by
-          have : (d.pick db (vs.plan r)).run ((patch E' n w').at n) db ch n = (d.pick db (vs.plan r)).run w' db ch n := by
-            rw [patch_run, hday]
-          simpa only [d, Rel.answer, this] using h9)
-        refine good_local (E := patch E' n w') (E' := E') cl' (fun y hy => ⟨rfl, fun s hs => ?_⟩) hg
-        have hn : y.1 ≠ n := by
-          obtain ⟨i1, i2, -⟩ := nodesConv_names rest h5
-          have : (y.1, y.2.isView) ∈ rest.map fun x => (x.name, x.isView) := i1 ▸ List.mem_map_of_mem hy
-          obtain ⟨z, hz, e⟩ := List.mem_map.1 this
-          rw [← (Prod.mk.inj e).1]
-          exact (add_none (i2 z hz)).1
-        funext f a; simp [patch, hs, hn]
+        have := Nodes.sim (inv := inv) hT hE rest (hA.table h1 h7) h5 (fun E' hE' => good_after rest h5 (H _ (patch_varies hE' h8)) hE' h8 h9) hv
+        exact this
 
 /-! ## What the target holds -/
 

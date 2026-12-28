@@ -95,25 +95,27 @@ theorem rounds_run {M : Meaning} {x : Ctx} {o : Asn} {st : List (Scan × List Co
 /-! ## The columns and types of a converted scan -/
 
 theorem checked_type {O : Outer} {P P' : Plan} (h : checked D O P = .ok P') :
-    ∃ ts, P.rel.type? D.core O.types = some ts ∧ ts.length = P.cols.length := by
+    ∃ ts, P.rel.type? D.core O.types = some ts ∧ Each (fun c t => sqlType c.type = .ok t) P.cols ts := by
   unfold checked at h
   rw [bind_ok] at h
   obtain ⟨ts, h1, h⟩ := h
   split at h
-  · exact ⟨ts, by assumption, (Each.length (mapM_ok h1)).symm⟩
+  · exact ⟨ts, by assumption, mapM_ok h1⟩
   · simp at h
 
 theorem checked_type' {O : Outer} {P P' : Plan} (h : checked D O P = .ok P') :
-    ∃ ts, P'.rel.type? D.core O.types = some ts ∧ ts.length = P'.cols.length := by
+    ∃ ts, P'.rel.type? D.core O.types = some ts ∧ Each (fun c t => sqlType c.type = .ok t) P'.cols ts := by
   obtain rfl := checked_ok h; exact checked_type h
 
-/-- A converted scan has a type, one for each of its columns. -/
-theorem conv_type {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D W O = .ok P →
-    ∃ ts, P.rel.type? D.core O.types = some ts ∧ ts.length = P.cols.length
+/-- **A converted scan has the types of its columns.**
+
+題名: 変換した走査の計画の型は、走査の列の型を、順に並べたものである -/
+theorem conv_exact {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D W O = .ok P →
+    ∃ ts, P.rel.type? D.core O.types = some ts ∧ Each (fun c t => sqlType c.type = .ok t) P.cols ts
   | _, .singleRow hd, _, h => by
     simp only [Scan.conv] at h
     split at h
-    · cases h; exact ⟨[], by simp [Rel.type?, Core.Row.Typed, Core.Datum.FieldsHaveType], rfl⟩
+    · cases h; exact ⟨[], by simp [Rel.type?, Core.Row.Typed, Core.Datum.FieldsHaveType], trivial⟩
     · simp at h
   | _, .table hd n a is, _, h => by
     simp only [Scan.conv, bind_ok, refuse_else, bad_else] at h
@@ -158,19 +160,19 @@ theorem conv_type {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D 
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, h1, h⟩ := h
     split at h
-    · cases h; exact conv_type b h1
+    · cases h; exact conv_exact b h1
     · simp at h
   | _, .keyed hd s b, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, h1, h⟩ := h
     split at h
-    · cases h; exact conv_type b h1
+    · cases h; exact conv_exact b h1
     · simp at h
   | _, .withs hd es q, _, h => by
     simp only [Scan.conv, bind_ok] at h
     obtain ⟨_, _, _, h1, h⟩ := h
     split at h
-    · cases h; exact conv_type q h1
+    · cases h; exact conv_exact q h1
     · simp at h
   | _, .withRef hd n, _, h => by
     simp only [Scan.conv, bind_ok, bad_else] at h
@@ -193,6 +195,10 @@ theorem conv_type {O : Outer} : ∀ {W : Withs} (s : Scan) {P : Plan}, s.conv D 
       obtain ⟨_, _, _, _, _, _, _, _, _, h⟩ := h; exact checked_type' h
     · split at h <;> simp only [bind_ok] at h
       all_goals obtain ⟨_, _, _, _, h⟩ := h; exact checked_type' h
+
+/-- A converted scan has a type, one for each of its columns. -/
+theorem conv_type {O : Outer} {W : Withs} (s : Scan) {P : Plan} (h : s.conv D W O = .ok P) : ∃ ts, P.rel.type? D.core O.types = some ts ∧ ts.length = P.cols.length :=
+  let ⟨ts, h1, h2⟩ := conv_exact s h; ⟨ts, h1, h2.length.symm⟩
 
 theorem types_length {os ts : List Core.SqlType} : ∀ {es : List Core.Expr} {us : List Core.SqlType}, Core.Expr.types? os ts es = some us → us.length = es.length
   | [], _, h => by cases h; rfl

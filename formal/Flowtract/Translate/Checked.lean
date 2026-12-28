@@ -359,7 +359,7 @@ theorem step_view_plans {ds : Descriptors} {cs : List ContractDecl} {done : List
     ∀ k e x, done[k]? = some e → xs[k]? = some x → ∀ s, ((∃ v, e.source = .single v s) ∨ e.source = .cached s) → ∃ snap cols q,
       PlainText snap (deskOf ds i.responses cs (d.treeDecls cs).env e.tables e.raw) (declsBefore (treeDecls i.declared cs) (d.trees.take k)) e.tables (movedBefore (d.trees.take k)) e.raw e.sql s e.plain ∧
       s.conv (convertedBefore (d.treeDecls cs) (d.trees.take k)) = .ok (cols, q) ∧
-      (x.stage = .view q (cols.map (·.2)) ∨ x.stage = .cached q (cols.map (·.2)) ∨ ∃ y, x.stage = .result q y) ∧
+      (x.stage = .view q (cols.map (·.2)) ∨ x.stage = .cached q (cols.map (·.2)) ∨ ∃ y, x.stage = .result q y ∧ y.types = cols.map (·.2)) ∧
       ((∀ m ∈ keptNames (d.trees.take k), ∀ n, m ≠ GoogleSql.Core.after n) → s.conv (declsBefore (treeDecls i.declared cs) (d.trees.take k)) = .ok (cols, q)) := by
   intro k e x he hk s hs
   obtain ⟨L, hconv, hL, -⟩ := step_stages h hc

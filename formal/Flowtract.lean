@@ -292,6 +292,9 @@ import Flowtract.GoogleSql.Tree.SimNode
 import Flowtract.GoogleSql.Tree.Pipeline
 import Flowtract.GoogleSql.Tree.Preserve
 import Flowtract.GoogleSql.Tree.PipelineSim
+import Flowtract.GoogleSql.Tree.DocTyped
+import Flowtract.GoogleSql.Tree.AnsweredRows
+import Flowtract.GoogleSql.Tree.KeptRun
 import Flowtract.GoogleSql.Tree.ProgressParts
 import Flowtract.GoogleSql.Tree.Progress
 import Flowtract.GoogleSql.Tree.PipelineRun
@@ -357,6 +360,7 @@ import Flowtract.Adapter.Relations
 import Flowtract.Translate.Asked
 import Flowtract.Translate.Ends
 import Flowtract.Translate.Kept
+import Flowtract.Translate.KeptViews
 import Flowtract.Translate.Lifted
 import Flowtract.Translate.QueryNames
 import Flowtract.Translate.Relations
