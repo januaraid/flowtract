@@ -8,6 +8,7 @@ import Flowtract.Translate.Spans
 import Flowtract.Translate.Aside
 import Flowtract.Translate.Added
 import Flowtract.Translate.ColumnsRead
+import Flowtract.Translate.NamesColumns
 
 /-!
 # Flowtract.Words.Parts.Discharged — words for what is proved of a delivered translation as a whole
@@ -48,7 +49,10 @@ reading_phrase diExtended (cs all : List Tree.Command) : "{all}は、{cs}のど�
 reading_phrase diColumnNames (s : Tree.Scope) (n : String) : "{s}で見えるテーブル{n}の、列の名前の並び" note "見えなければ「なし」。" := s.columnNames n
 reading_phrase diColumnsAfter (n : String) (now : Option (List String)) (cs : List Tree.Command) : "列の名前が{now}であるテーブル{n}の、{cs}の後の、列の名前の並び" note "無ければ「なし」。" := Tree.columnsAfter n now cs
 reading_phrase diNoSaved (n : String) : "{n}は、ROLLBACK のために行を控えるテーブルの名前でない" := Tree.NoSaved n
+reading_phrase diNamesColumns (w : Translate.Script) (ns : List Tree.Node) (s : Tree.Scope) : "{ns}のうち{w}の対象の最後の版を作るものの列の名前が、{s}で見える対象の列の名前と、順序まで同じかどうか"
+    note "対象が見えなければ、そのとおりとする。" := w.namesColumns ns s
 
+reading_names Flowtract.Translate.script_names_columns : "x" => "変換の結果", "v" => "共有のテーブル"
 reading_names Flowtract.Translate.step_aside : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_aside_told : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_scope_columns : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"

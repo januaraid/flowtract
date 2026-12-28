@@ -142,6 +142,7 @@ import Flowtract.Translate.Spans
 import Flowtract.Translate.Aside
 import Flowtract.Translate.Added
 import Flowtract.Translate.ColumnsRead
+import Flowtract.Translate.NamesColumns
 
 /-!
 # Flowtract.Traceability — requirements, their conditions and the propositions that state them
@@ -4286,9 +4287,9 @@ def requirements : List Entry := [
             { what := "既存のテーブルの分割と列の並びが宣言とクエリのとおりで、複製のジョブがすべて成功すること"
               how := "テーブルの定義と、dbt の実行結果で確かめる" }]
           technical := "文を書くのが上の場合だけであることは dbtStatement_copied、1 つずつ置き換えた結果がまとめて置き換えた結果と同じ行を持つことは copyAll_replaces が、行の一覧とそのパーティションについて述べる。分割の値が NULL か 1000 年より前の行があると、dbt は複製のジョブを書けない。検証では、文に加えた ASSERT の失敗として現れ、正常な実行の証明で除く必要がある。"
-          limits := "送る文が、新しい行の属する分割だけを置き換えることは、変換のたびに形を確かめ、step_replaces が、成功する実行について述べる。分割の列と、新しい行の列の対応は、渡されたノードの出力の列の名前から決まる。その名前の元になる、最後の文の後に見えるテーブルの列は、読んだ文が作る列と、順序まで同じである（step_scope_columns）。形が違えば、Flowtract 自身の失敗として止まる。その形は、Flowtract の書いた文に解析器が返す木で決まるので、違うことが無いとは証明していない。期限で消える行、写し、キーの確認の文が加わったときの全体の結果は述べず、そのノードは答えの警告（statements_added）が挙げる（step_replaces の Extended）。分割が NULL の古い行は残る。ジョブの途中の、一部だけが置き換わった状態は扱わない。"
+          limits := "送る文が、新しい行の属する分割だけを置き換えることは、変換のたびに形を確かめ、step_replaces が、成功する実行について述べる。分割の列と、新しい行の列の対応は、渡されたノードの出力の列の名前から決まる。その名前の元になる、最後の文の後に見えるテーブルの列は、読んだ文が作る列と、順序まで同じである（step_scope_columns）。ノードの最後の版の列の名前も、それと同じである（script_names_columns）。置き換える文の形が違えば、Flowtract 自身の失敗として止まる。その形は、Flowtract の書いた文に解析器が返す木で決まるので、違うことが無いとは証明していない。期限で消える行、写し、キーの確認の文が加わったときの全体の結果は述べず、そのノードは答えの警告（statements_added）が挙げる（step_replaces の Extended）。分割が NULL の古い行は残る。ジョブの途中の、一部だけが置き換わった状態は扱わない。"
           trust := "複製のジョブが、名前の示すパーティションだけを、中間テーブルの同じパーティションで置き換えること。" },
-        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.Translate.step_replaces, ``Flowtract.Translate.step_scope_columns] },
+        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.Translate.step_replaces, ``Flowtract.Translate.step_scope_columns, ``Flowtract.Translate.script_names_columns] },
       { title := "dbt の microbatch のモデルは、成果物に無い期間の条件を本文から組み立て、どの期間のバッチについても検証し、組み立てられなければ対応範囲外とする",
         description := {
           summary := "dbt は、microbatch のモデルを期間ごとのバッチに分け、バッチのたびに、event_time の宣言されたテーブルを、その期間の行だけに絞って読む。この条件も、どのバッチを実行するかも、コンパイル結果には無い。Flowtract は、書かれた本文から、条件の付いたクエリを組み立てる。条件を除くとコンパイル結果のコードと同じになることを確かめ、期間は、値の分からない変数とする。"

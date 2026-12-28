@@ -30,14 +30,14 @@ def columnsAfter (n : String) (now : Option (List String)) (cs : List Command) :
 theorem columnsAfter_append (n : String) (now : Option (List String)) (a b : List Command) : columnsAfter n now (a ++ b) = columnsAfter n (columnsAfter n now a) b :=
   List.foldl_append
 
-/-- 意味: 文が、どのテーブルも作らず、変えず、消さないこと。 -/
+/-- 意味: 文が、どのテーブルも作らず、変えず、消さず、変数に値も入れないこと。 -/
 def Command.idle : Command → Bool
-  | .set .. | .assert _ | .query .. => true
+  | .assert _ | .query .. => true
   | .gated _ c => c.idle
-  | .dml .. | .create .. | .empty .. | .drop .. => false
+  | .dml .. | .create .. | .empty .. | .drop .. | .set .. => false
 
 theorem idle_columns {n : String} {now : Option (List String)} : ∀ {c : Command}, c.idle = true → c.columns n now = now
-  | .set .., _ | .assert _, _ | .query .., _ => rfl
+  | .assert _, _ | .query .., _ => rfl
   | .gated _ c, h => idle_columns (c := c) h
 
 theorem idle_after {n : String} {now : Option (List String)} : ∀ {cs : List Command}, (∀ c ∈ cs, c.idle = true) → columnsAfter n now cs = now
@@ -555,8 +555,7 @@ theorem setOf_columned {s : Scope} {declared : Bool} {names : List String} {q : 
   split at h
   · cases h
   cases h
-  refine columned_idle (columnNames_of (by split <;> rfl) n) fun c hc => ?_
-  cases List.mem_singleton.1 hc; rfl
+  exact columnNames_of (by split <;> rfl) n
 
 theorem steps_columned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} {n : String} (hn : n ∉ s.ended) (hk : NoSaved n) :
     Yields (fun x => Columned s n (x.1.map Original.command, x.2)) (it.steps env s m read) := by
@@ -606,7 +605,7 @@ theorem steps_columned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {rea
     · split at h
       · cases h
       · cases h
-        exact columned_idle (inZone_columnNames ..) fun c hc => by cases List.mem_singleton.1 hc; rfl
+        exact inZone_columnNames ..
     · cases h
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
@@ -676,11 +675,10 @@ theorem behind_columns {s : Scope} {it : Script.Item} {os ws : List Original} {n
         intro now
         cases o with
         | set a =>
-          refine (idle_after fun c hc => ?_).trans rfl
-          obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hc
-          unfold Scope.declaresUnder at ho
-          repeat' split at ho
-          all_goals (simp only [List.mem_cons, List.not_mem_nil, or_false] at ho; first | (subst ho; rfl) | (rcases ho with rfl | rfl <;> rfl))
+          dsimp only
+          unfold Scope.declaresUnder
+          repeat' split
+          all_goals rfl
         | setIf f a => rfl
         | other c => rfl
       exact (congrArg (columnsAfter n · _) (this now)).trans (ih _)

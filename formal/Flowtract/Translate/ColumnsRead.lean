@@ -39,7 +39,7 @@ theorem Jobs.columns {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t 
 ツールの更新の文は、列を名前で指す。その名前は、読み取りが文と並べて覚えておくもの（`Scope.columnNames`）から来る。文がすること（`Command.columns`）と食い違えば、別の列を指しうる。CREATE TABLE、
 LIKE、COPY、CLONE、ALTER TABLE、DROP、行を変える文、ROLLBACK、条件の付いた文、ジョブの終わりの、どれを通っても、食い違わない。最初の文の前からあるテーブルの列は、`before` のものである。
 
-述べていないこと: 期限で消える行、写し、キーの確認の文が加わった後の並びと、そこから作るノードの列の名前。変換は、それを渡すたびに確かめる（`Script.namesColumns`）。
+述べていないこと: 期限で消える行、写し、キーの確認の文が加わった後の並びと、そこから作るノードの列の名前（`script_names_columns` が述べる）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
