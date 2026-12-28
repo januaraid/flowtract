@@ -1,7 +1,5 @@
 import Flowtract.Adapter.Library
 import Flowtract.GoogleSql.Roles
-import Std.Data.HashMap
-import Std.Data.HashSet
 
 /-!
 # Flowtract.Adapter.Logs — tables that a node writes beside its own
@@ -835,16 +833,6 @@ example : ["repeat call p.x.f(); until true end repeat", "if true then execute i
 宣言されたソースと、ほかのノードの書くテーブルの名前。`others` にある名前と同じなら、大文字と小文字まで同じであること。 -/
 def clearName (taken others : List String) (t : String) : Bool :=
   !taken.any (sameName t) && others.all fun s => !sameName t s || s == t
-
-/-- 意味: 名前から、辺 `m` をたどって着く名前のすべて。`front` は、いま着いたばかりの名前、`seen` は、もう着いた名前、`fuel` は、たどる段数。 -/
-def reached (m : Std.HashMap String (List String)) : Nat → List String → Std.HashSet String → Std.HashSet String
-  | 0, _, seen => seen
-  | fuel + 1, front, seen =>
-    let next := front.foldl (fun acc x => (m.getD x []).foldl (fun acc y => if acc.2.contains y then acc else (y :: acc.1, acc.2.insert y)) acc) (([] : List String), seen)
-    if next.1.isEmpty then seen else reached m fuel next.1 next.2
-
-/-- 意味: 辺の一覧を、始まりの名前ごとにまとめたもの。 -/
-def edges (es : List (String × String)) : Std.HashMap String (List String) := es.foldl (fun m e => m.insert e.1 (e.2 :: m.getD e.1 [])) {}
 
 /-- 意味: 名前の重なるものを除いた、要素の名前。初めのものを残す。 -/
 def namesOnce (ws : List Writer) : List String :=
