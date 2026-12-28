@@ -547,7 +547,8 @@ structure Done where
   unread : List String
   keys : List (List (String × GoogleSql.Tree.KeyFact))
   visits : List (String × GoogleSql.Tree.Command) := []
-  models : List String := []
+  /-- The models that its statements make (`GoogleSql.Tree.Scope.modelNames`). -/
+  models : List String
 
 /-- 意味: ノードのクエリの結果を、読んだ時点で写し取るもの。論理ビューなら、行は、読む問い合わせに見える値のまま（`Tree.Stmt.read`）。
 マテリアライズドビューなら、保存される値になる。 -/
@@ -783,7 +784,7 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
         let reads := (named.map GoogleSql.Tree.current).eraseDups
         if !reads.all ((tables.map (·.table)).contains ·) then
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
-        else .ok (.done { raw := x.node, sql := x.sql, tables, source := queryStage x.node.kind (reading moved q (losing x.node tables s))
+        else .ok (.done { models := [], raw := x.node, sql := x.sql, tables, source := queryStage x.node.kind (reading moved q (losing x.node tables s))
                           calls := q.callees.eraseDups, reads, versions := versionsIn named
                           made := [], answered := [], unread := [], keys := []
                           visits := s.scan.mentions.eraseDups.map (·, .query false s)
@@ -1501,7 +1502,7 @@ def filesColumns (declared : List Schema.Table) (n : String) (written : List Goo
       filesName n ++ " in the Lean project, with the columns of the external table in their order")
     else .ok written
   | some t =>
-    let cols := (modelColumns t).map fun c => (⟨0, n, c.1.name, GoogleSql.Tree.plainTy c.2⟩ : GoogleSql.Tree.Col)
+    let cols := (modelColumns t).zipIdx.map fun c => (⟨c.2 + 1, n, c.1.1.name, GoogleSql.Tree.plainTy c.1.2⟩ : GoogleSql.Tree.Col)
     if t.columns.any (·.pseudo) || cols.length ≠ t.columns.length then
       stopUnsupported n "operation" ("the schema declared for " ++ t.table ++ " has a pseudo column, or a column of a type whose values the model does not have")
     else if written.isEmpty then .ok cols
@@ -1513,7 +1514,7 @@ def filesColumns (declared : List Schema.Table) (n : String) (written : List Goo
 
 意味: 外部テーブル `n` の列 `cols` に、`named` なら、疑似列 `_FILE_NAME` を加えたもの。 -/
 def withFileName (n : String) (named : Bool) (cols : List GoogleSql.Tree.Col) : List GoogleSql.Tree.Col :=
-  if named then cols ++ [⟨0, n, fileNameColumn, .simple "STRING"⟩] else cols
+  if named then cols ++ [⟨(cols.map (·.id)).foldl max 0 + 1, n, fileNameColumn, .simple "STRING"⟩] else cols
 
 /-- **An operation that makes an external table.** The table is a node for the order of the run. Its rows are those of an input of its own (`filesTable`), which every
 statement that reads the table reads anew, as a view is read: two statements can find different rows. Nothing else may be left of the statements: a statement
@@ -1534,7 +1535,7 @@ def filesStep (sha : ByteArray → String) (a : Around) (tables : List Schema.Ta
       checkScopes n tables none [s]
       let cols := withFileName n.name named (← filesColumns a.declared n.name written)
       let conv ← convertedAll n.name (treeDecls [filesTable n.name cols] []) [⟨n.name, true, filesQuery n.name cols, none⟩]
-      .ok (.done { raw := n, sql := x.sql, tables, source := .single true (filesQuery n.name cols), calls := [], reads := [], versions := []
+      .ok (.done { models := [], raw := n, sql := x.sql, tables, source := .single true (filesQuery n.name cols), calls := [], reads := [], versions := []
                    notes := (operationPremise :: s.notes).eraseDups, fading := s.fading, leaves := s.tables, assumed := s.assumed, kinds := s.kinds, replaced := s.replaced
                    made := s.routines.eraseDups, answered := s.answered, unread := s.unread, keys := [s.keys], visits := s.visits }
         (conv.flatMap (·.1)) (exchange sha x.request x.payload :: ex))

@@ -1236,6 +1236,7 @@ structure Delivered.InputsOf (d : Delivered) (f : Fixed) : Prop where
   from_ : ∀ t ∈ d.inputs, t ∈ f.static.sources ∨
     (∃ n ∈ d.nodes, ∃ cols, filesOf? n.name n.source = some cols ∧ t = filesTable n.name cols) ∧ t.table ∉ d.nodes.map (·.name) ∧ t.table ∉ f.static.files
   distinct : (f.static.sources.map (·.table)).Nodup → (d.inputs.map (·.table)).Nodup
+  given : ∀ n ∈ d.nodes, ∀ cols, filesOf? n.name n.source = some cols → filesTable n.name cols ∈ d.inputs
 
 theorem usedInputs_of {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (ht : (assembled sha i f p cs).trees = treesOf p.done) (h : declaredFault? f p.done = none) :
     (assembled sha i f p cs).InputsOf f := by
@@ -1243,7 +1244,7 @@ theorem usedInputs_of {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Conve
     have := congrArg (List.map (·.1)) ht
     simpa [Delivered.trees, treesOf, Function.comp_def] using this
   obtain ⟨h1, h2⟩ := outerFault_none (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 h).2).1
-  refine ⟨fun t hi => ?_, fun hs => ?_⟩
+  refine ⟨fun t hi => ?_, fun hs => ?_, fun n hm cols hc => ?_⟩
   · rcases List.mem_append.1 (show t ∈ usedInputs f p.done from hi) with hi | hi
     · exact .inl (List.mem_filter.1 hi).1
     · obtain ⟨-, k2, k3⟩ := h2 _ (List.mem_map_of_mem hi)
@@ -1259,6 +1260,11 @@ theorem usedInputs_of {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Conve
     refine List.nodup_append.2 ⟨(List.filter_sublist.map _).nodup hs, h1, ?_⟩
     rintro a ha b hb rfl
     exact (h2 a hb).1 ((List.filter_sublist.map _).subset ha)
+  · have hx : (n.name, n.source) ∈ treesOf p.done := ht ▸ List.mem_map_of_mem hm
+    obtain ⟨e, he, e1⟩ := List.mem_map.1 hx
+    obtain ⟨e1, e2⟩ := Prod.mk.inj e1
+    refine List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, Option.mem_toList.2 ?_⟩)
+    rw [e1, e2, hc]; rfl
 
 /-- Everything a run says that ends with a translation. -/
 theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
@@ -1341,7 +1347,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                       simpa [treesOf, Function.comp_def] using congrArg (List.map (·.1)) hshape)
                     have hof := usedInputs_of (sha := sha) (i := i) h2 hdecl
                     replace h2 : ({ assembled sha i f p cs with readings := ns, apart := ap } : Delivered).trees = treesOf p.done := h2
-                    refine ⟨f, ds, mg.1, hs, hds, hm, hc, rfl, ⟨⟨hof.1, hof.2⟩, fun t ht => (mem_usedInputs hdecl ht).trans (and_congr (assembled_reads (sha := sha) (i := i) (f := f) hlen' t.table) (iff_of_eq (congrArg (fun x : GoogleSql.Tree.Stages => ¬t.table ∈ x.leaves) h2.symm)))⟩, ?_, ⟨hck.typed, hck.target, hck.view, hck.distinct, hck.states, hck.ordered, hck.apart, hck.reads⟩, ⟨cs, ?_, h1⟩, ?_⟩
+                    refine ⟨f, ds, mg.1, hs, hds, hm, hc, rfl, ⟨⟨hof.1, hof.2, hof.3⟩, fun t ht => (mem_usedInputs hdecl ht).trans (and_congr (assembled_reads (sha := sha) (i := i) (f := f) hlen' t.table) (iff_of_eq (congrArg (fun x : GoogleSql.Tree.Stages => ¬t.table ∈ x.leaves) h2.symm)))⟩, ?_, ⟨hck.typed, hck.target, hck.view, hck.distinct, hck.states, hck.ordered, hck.apart, hck.reads⟩, ⟨cs, ?_, h1⟩, ?_⟩
                     · rw [← hsame]
                       have := congrArg (List.map (·.1)) h2
                       simpa [Delivered.trees, treesOf, Function.comp_def] using this

@@ -1,6 +1,6 @@
 import Flowtract.Adapter.Usable
 import Flowtract.Translate.Followed
-import Flowtract.Translate.Graph
+import Flowtract.Translate.Files
 
 /-!
 # Flowtract.Translate.Connected — what the checks between nodes mean for a delivered translation

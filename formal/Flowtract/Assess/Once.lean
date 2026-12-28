@@ -580,7 +580,7 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
         if !reads.all ((tables.map (·.table)).contains ·) then
           Translate.stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else .ok (.done
-            { done := { raw := x.node, sql := x.sql, tables
+            { done := { models := [], raw := x.node, sql := x.sql, tables
                         source := a.stage x.node tables p.moved (a.kept x.node tables p.moved)
                         calls := a.plan.callees.eraseDups, reads, versions := Translate.versionsIn named, notes := a.notes ++ Translate.externalNotes x.node
                         made := [], answered := [], unread := [], keys := []
