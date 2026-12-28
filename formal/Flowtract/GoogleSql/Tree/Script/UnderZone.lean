@@ -109,7 +109,7 @@ theorem castZone_ordinary {a t : Ty} {n : String} (h : castZone a t = some n) :
 /-! ## Outcomes that go over from one meaning to another -/
 
 /-- 意味: 意味 `M`、行 `o` と `r` の下で式 `a` に許される結果が、意味 `M'`、行 `o'` と `r'` の下で式 `b` にも許されること。 -/
-structure Into (x : Ctx) (M : Meaning) (o r : Asn) (M' : Meaning) (o' r' : Asn) (a b : Expr) : Prop where
+structure Onto (x : Ctx) (M : Meaning) (o r : Asn) (M' : Meaning) (o' r' : Asn) (a b : Expr) : Prop where
   type : a.type = b.type
   part : partOf a = partOf b
   ev : ∀ {res}, Expr.Ev M x o r a res → Expr.Ev M' x o' r' b res
@@ -117,8 +117,8 @@ structure Into (x : Ctx) (M : Meaning) (o r : Asn) (M' : Meaning) (o' r' : Asn) 
 
 variable {M M' : Meaning} {x : Ctx} {o r o' r' : Asn}
 
-theorem into_values {as bs : List Expr} (h : Each (Into x M o r M' o' r') as bs) :
-    Each (Into x M o r M' o' r') (valueArgs as) (valueArgs bs) ∧ as.filterMap partOf = bs.filterMap partOf := by
+theorem into_values {as bs : List Expr} (h : Each (Onto x M o r M' o' r') as bs) :
+    Each (Onto x M o r M' o' r') (valueArgs as) (valueArgs bs) ∧ as.filterMap partOf = bs.filterMap partOf := by
   induction h using Each.ind with
   | nil => exact ⟨trivial, rfl⟩
   | cons a _ ih =>
@@ -129,7 +129,7 @@ theorem into_values {as bs : List Expr} (h : Each (Into x M o r M' o' r') as bs)
     · exact ⟨a, ih⟩
     · exact ih
 
-theorem Exprs.Ev.into {as bs : List Expr} {res} (h : Each (Into x M o r M' o' r') as bs) (hv : Exprs.Ev M x o r as res) : Exprs.Ev M' x o' r' bs res := by
+theorem Exprs.Ev.onto {as bs : List Expr} {res} (h : Each (Onto x M o r M' o' r') as bs) (hv : Exprs.Ev M x o r as res) : Exprs.Ev M' x o' r' bs res := by
   induction h using Each.ind generalizing res with
   | nil => cases hv with
     | nil => exact .nil
@@ -138,12 +138,12 @@ theorem Exprs.Ev.into {as bs : List Expr} {res} (h : Each (Into x M o r M' o' r'
     | cons h1 h2 => exact .cons (a.ev h1) (ih h2)
     | err h1 h2 => obtain ⟨b, hb, hr⟩ := Each.to_mem (Each.cons a e) _ h1; exact .err hb (hr.ev h2)
 
-theorem Operands.Ev.into {as bs : List Expr} {rs} (h : Each (Into x M o r M' o' r') as bs) (hv : Operands.Ev M x o r as rs) : Operands.Ev M' x o' r' bs rs := by
+theorem Operands.Ev.onto {as bs : List Expr} {rs} (h : Each (Onto x M o r M' o' r') as bs) (hv : Operands.Ev M x o r as rs) : Operands.Ev M' x o' r' bs rs := by
   induction h using Each.ind generalizing rs with
   | nil => cases hv; exact .nil
   | cons a _ ih => cases hv with | cons h1 h2 => exact .cons (a.ev h1) (ih h2)
 
-theorem FirstNonNull.Ev.into {as bs : List Expr} {res} (h : Each (Into x M o r M' o' r') as bs) (hv : FirstNonNull.Ev M x o r as res) : FirstNonNull.Ev M' x o' r' bs res := by
+theorem FirstNonNull.Ev.onto {as bs : List Expr} {res} (h : Each (Onto x M o r M' o' r') as bs) (hv : FirstNonNull.Ev M x o r as res) : FirstNonNull.Ev M' x o' r' bs res := by
   induction h using Each.ind generalizing res with
   | nil => cases hv; exact .nil
   | cons a _ ih => cases hv with
@@ -151,25 +151,25 @@ theorem FirstNonNull.Ev.into {as bs : List Expr} {res} (h : Each (Into x M o r M
     | next h1 h2 => exact .next (a.ev h1) (ih h2)
     | err h1 => exact .err (a.ev h1)
 
-theorem Case.Ev.into : ∀ {as bs : List Expr} {v res}, Each (Into x M o r M' o' r') as bs → Case.Ev M x o r v as res → Case.Ev M' x o' r' v bs res
+theorem Case.Ev.onto : ∀ {as bs : List Expr} {v res}, Each (Onto x M o r M' o' r') as bs → Case.Ev M x o r v as res → Case.Ev M' x o' r' v bs res
   | [_], [_], _, _, ⟨a, _⟩, .else h => .else (a.ev h)
   | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, b, _⟩, .hit h1 h2 h3 => .hit (a.ev h1) h2 (b.ev h3)
-  | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, _, c⟩, .miss h1 h2 h3 => .miss (a.ev h1) h2 (Case.Ev.into c h3)
+  | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, _, c⟩, .miss h1 h2 h3 => .miss (a.ev h1) h2 (Case.Ev.onto c h3)
   | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, _, _⟩, .err h1 => .err (a.ev h1)
   | _ :: _ :: _, _ :: _ :: _, _, _, ⟨a, _, _⟩, .bad h1 h2 => .bad (a.ev h1) h2
 
 /-- One call of the same function. -/
-theorem call_into {f : Fn} (t : Ty) (hs : ∀ ps vs res, M.scalar f ps t vs res → M'.scalar f ps t vs res) (hf : ∀ ps rs res, M.form f ps rs res → M'.form f ps rs res)
-    (ha : M.apart f → M'.apart f) {as bs : List Expr} (h : Each (Into x M o r M' o' r') as bs) : Into x M o r M' o' r' (.call f t as) (.call f t bs) := by
+theorem call_onto {f : Fn} (t : Ty) (hs : ∀ ps vs res, M.scalar f ps t vs res → M'.scalar f ps t vs res) (hf : ∀ ps rs res, M.form f ps rs res → M'.form f ps rs res)
+    (ha : M.apart f → M'.apart f) {as bs : List Expr} (h : Each (Onto x M o r M' o' r') as bs) : Onto x M o r M' o' r' (.call f t as) (.call f t bs) := by
   obtain ⟨hv, hp⟩ := into_values h
   have ev : ∀ {res}, Expr.Ev M x o r (.call f t as) res → Expr.Ev M' x o' r' (.call f t bs) res := by
     intro res h0
     cases h0 with
-    | call h1 h2 h3 => exact .call h1 (h2.into hv) (hp ▸ hs _ _ _ h3)
-    | callErr h1 h2 => exact .callErr h1 (h2.into hv)
-    | callForm h1 h2 h3 => exact .callForm h1 (h2.into hv) (hp ▸ hf _ _ _ h3)
-    | conn h1 h2 h3 => exact .conn h1 (h2.into h) h3
-    | connBad h1 h2 h3 h4 => exact .connBad h1 (h2.into h) h3 h4
+    | call h1 h2 h3 => exact .call h1 (h2.onto hv) (hp ▸ hs _ _ _ h3)
+    | callErr h1 h2 => exact .callErr h1 (h2.onto hv)
+    | callForm h1 h2 h3 => exact .callForm h1 (h2.onto hv) (hp ▸ hf _ _ _ h3)
+    | conn h1 h2 h3 => exact .conn h1 (h2.onto h) h3
+    | connBad h1 h2 h3 h4 => exact .connBad h1 (h2.onto h) h3 h4
     | ifTrue h1 h2 h3 => match bs, h with
       | [_, _, _], ⟨a, b, _, _⟩ => exact .ifTrue h1 (a.ev h2) (b.ev h3)
     | ifElse h1 h2 h3 h4 => match bs, h with
@@ -178,10 +178,10 @@ theorem call_into {f : Fn} (t : Ty) (hs : ∀ ps vs res, M.scalar f ps t vs res 
       | [_, _, _], ⟨a, _, _, _⟩ => exact .ifErr h1 (a.ev h2)
     | ifBad h1 h2 h3 => match bs, h with
       | [_, _, _], ⟨a, _, _, _⟩ => exact .ifBad h1 (a.ev h2) h3
-    | first h1 h2 => exact .first h1 (h2.into h)
-    | caseNo h1 h2 => exact .caseNo h1 (h2.into h)
+    | first h1 h2 => exact .first h1 (h2.onto h)
+    | caseNo h1 h2 => exact .caseNo h1 (h2.onto h)
     | caseWith h1 h2 h3 => match bs, h with
-      | _ :: _, ⟨a, as⟩ => exact .caseWith h1 (a.ev h2) (h3.into as)
+      | _ :: _, ⟨a, as⟩ => exact .caseWith h1 (a.ev h2) (h3.onto as)
     | caseErr h1 h2 => match bs, h with
       | _ :: _, ⟨a, as⟩ => exact .caseErr h1 (a.ev h2)
     | early h1 h2 h3 h4 =>
@@ -197,8 +197,8 @@ theorem call_into {f : Fn} (t : Ty) (hs : ∀ ps vs res, M.scalar f ps t vs res 
     obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h4, h2⟩
     exact ⟨p', .call hb h5, h6⟩
 
-theorem cast_into (t : Ty) {a b : Expr} (s : Bool) (hc : ∀ v res, M.cast a.type t s v res → M'.cast a.type t s v res) (h : Into x M o r M' o' r' a b) :
-    Into x M o r M' o' r' (.cast t a s) (.cast t b s) := by
+theorem cast_onto (t : Ty) {a b : Expr} (s : Bool) (hc : ∀ v res, M.cast a.type t s v res → M'.cast a.type t s v res) (h : Onto x M o r M' o' r' a b) :
+    Onto x M o r M' o' r' (.cast t a s) (.cast t b s) := by
   refine ⟨rfl, rfl, fun hv => ?_, ?_⟩
   · cases hv with
     | cast h1 h2 => exact .cast (h.ev h1) (h.type ▸ hc _ _ h2)
@@ -207,7 +207,7 @@ theorem cast_into (t : Ty) {a b : Expr} (s : Bool) (hc : ∀ v res, M.cast a.typ
     cases h1 with
     | cast h1 => obtain ⟨p', h5, h6⟩ := h.apart ⟨p, h1, h2⟩; exact ⟨p', .cast h5, h6⟩
 
-theorem getField_into (t : Ty) {a b : Expr} (i : Nat) (h : Into x M o r M' o' r' a b) : Into x M o r M' o' r' (.getField t a i) (.getField t b i) := by
+theorem getField_onto (t : Ty) {a b : Expr} (i : Nat) (h : Onto x M o r M' o' r' a b) : Onto x M o r M' o' r' (.getField t a i) (.getField t b i) := by
   refine ⟨rfl, rfl, fun hv => ?_, ?_⟩
   · cases hv with
     | getField h1 h2 => exact .getField (h.ev h1) h2
@@ -218,33 +218,33 @@ theorem getField_into (t : Ty) {a b : Expr} (i : Nat) (h : Into x M o r M' o' r'
     cases h1 with
     | getField h1 => obtain ⟨p', h5, h6⟩ := h.apart ⟨p, h1, h2⟩; exact ⟨p', .getField h5, h6⟩
 
-theorem withExpr_into (t : Ty) (vs ws : List (Col × Expr)) (c d : Expr) {a b : Expr} (h : Into x M o r M' o' r' a b) :
-    Into x M o r M' o' r' (.withExpr t vs c a) (.withExpr t ws d b) := by
+theorem withExpr_onto (t : Ty) (vs ws : List (Col × Expr)) (c d : Expr) {a b : Expr} (h : Onto x M o r M' o' r' a b) :
+    Onto x M o r M' o' r' (.withExpr t vs c a) (.withExpr t ws d b) := by
   refine ⟨rfl, rfl, fun hv => ?_, ?_⟩
   · cases hv with | withExpr h1 => exact .withExpr (h.ev h1)
   · rintro e ⟨p, h1, h2⟩
     cases h1 with
     | withExpr h1 => obtain ⟨p', h5, h6⟩ := h.apart ⟨p, h1, h2⟩; exact ⟨p', .withExpr h5, h6⟩
 
-theorem makeStruct_into (t : Ty) {as bs : List Expr} (h : Each (Into x M o r M' o' r') as bs) : Into x M o r M' o' r' (.makeStruct t as) (.makeStruct t bs) := by
+theorem makeStruct_onto (t : Ty) {as bs : List Expr} (h : Each (Onto x M o r M' o' r') as bs) : Onto x M o r M' o' r' (.makeStruct t as) (.makeStruct t bs) := by
   refine ⟨rfl, rfl, fun hv => ?_, ?_⟩
   · cases hv with
-    | makeStruct h1 => exact .makeStruct (h1.into h)
-    | makeErr h1 => exact .makeErr (h1.into h)
+    | makeStruct h1 => exact .makeStruct (h1.onto h)
+    | makeErr h1 => exact .makeErr (h1.onto h)
   · rintro e ⟨p, h1, h2⟩
     cases h1 with
     | makeStruct h0 h1 =>
       obtain ⟨b, hb, hr⟩ := Each.to_mem h _ h0
       obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h1, h2⟩; exact ⟨p', .makeStruct hb h5, h6⟩
 
-theorem lit_into (t : Ty) (l : Lit) (b : Bool) (i : Int) : Into x M o r M' o' r' (.lit t l b i) (.lit t l b i) := by
+theorem lit_onto (t : Ty) (l : Lit) (b : Bool) (i : Int) : Onto x M o r M' o' r' (.lit t l b i) (.lit t l b i) := by
   refine ⟨rfl, rfl, fun h => ?_, ?_⟩
   · cases h with | lit h => exact .lit h
   · rintro e ⟨p, h, -⟩; cases h
 
-theorem subquery_into' (t : Ty) (k : String) {ps qs : List (Col × Bool)} {s s' : Scan} (hh : s.head = s'.head)
+theorem subquery_onto' (t : Ty) (k : String) {ps qs : List (Col × Bool)} {s s' : Scan} (hh : s.head = s'.head)
     (h : ∀ p, Params o r ps p → ∃ p', Params o' r' qs p' ∧ ∀ res, Scan.Ev M x p s res → Scan.Ev M' x p' s' res) :
-    Into x M o r M' o' r' (.subquery t k ps none s) (.subquery t k qs none s') := by
+    Onto x M o r M' o' r' (.subquery t k ps none s) (.subquery t k qs none s') := by
   have ev : ∀ {res}, Expr.Ev M x o r (.subquery t k ps none s) res → Expr.Ev M' x o' r' (.subquery t k qs none s') res := by
     intro res hv
     cases hv with
@@ -259,11 +259,11 @@ theorem subquery_into' (t : Ty) (k : String) {ps qs : List (Col × Bool)} {s s' 
   rintro e ⟨p, h1, h2⟩
   cases h1 with | sub => exact ⟨_, .sub, ev h2⟩
 
-theorem computed_into {cs ds : List (Col × Expr)} (hc : cs.map (·.1.id) = ds.map (·.1.id)) (h : ∀ q, Each (Into x M o q M' o' q) (cs.map (·.2)) (ds.map (·.2))) :
+theorem computed_onto {cs ds : List (Col × Expr)} (hc : cs.map (·.1.id) = ds.map (·.1.id)) (h : ∀ q, Each (Onto x M o q M' o' q) (cs.map (·.2)) (ds.map (·.2))) :
     ∀ {l res}, Computed.Ev M x o cs l res → Computed.Ev M' x o' ds l res
   | _, _, .nil => .nil
-  | _, _, .cons h1 h2 => by rw [hc]; exact .cons (h1.into (h _)) (computed_into hc h h2)
-  | _, _, .err h1 h2 => .err h1 (h2.into (h _))
+  | _, _, .cons h1 h2 => by rw [hc]; exact .cons (h1.onto (h _)) (computed_onto hc h h2)
+  | _, _, .err h1 h2 => .err h1 (h2.onto (h _))
 
 /-! ## The zone as one more argument -/
 
@@ -310,7 +310,7 @@ theorem operands_last {z : Expr} {v : Value} (hz : ∀ res, Expr.Ev M x o r z re
     · rintro ⟨rs', h, rfl⟩; cases h with | cons h1 h2 => exact .cons h1 ((ih _).2 ⟨_, h2, rfl⟩)
 
 /-- 意味: 式 `z` の結果が、いつも値 `v` だけで、中に別に計算する部分が無いこと。 -/
-structure Settled (M : Meaning) (x : Ctx) (o r : Asn) (z : Expr) (v : Value) : Prop where
+structure ZoneValue (M : Meaning) (x : Ctx) (o r : Asn) (z : Expr) (v : Value) : Prop where
   ev : ∀ res, Expr.Ev M x o r z res ↔ res = .ok v
   part : partOf z = none
   apart : ∀ p, ¬Apart M z p
@@ -319,8 +319,8 @@ theorem values_last {z : Expr} (hz : partOf z = none) (bs : List Expr) : valueAr
   simp [valueArgs, hz]
 
 /-- A call that names no zone, and the same call with the zone written in. -/
-theorem long_into {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : Settled M x o' r' z v)
-    (h : Each (Into x (M.under v) o r M o' r') as bs) : Into x (M.under v) o r M o' r' (.call f t as) (.call g t (bs ++ [z])) := by
+theorem long_onto {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : ZoneValue M x o' r' z v)
+    (h : Each (Onto x (M.under v) o r M o' r') as bs) : Onto x (M.under v) o r M o' r' (.call f t as) (.call g t (bs ++ [z])) := by
   obtain ⟨hon, hf, hl⟩ := long_ordinary hg
   obtain ⟨hv, hp⟩ := into_values h
   obtain ⟨e1, e2⟩ := values_last hz.part bs
@@ -330,11 +330,11 @@ theorem long_into {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
     cases h0 with
     | call _ h2 h3 =>
       simp only [Meaning.under, hon, ite_true, hg, Option.some.injEq, exists_eq_left'] at h3
-      exact .call hl (by rw [e1]; exact (exprs_last hz.ev).2 (.inl ⟨_, h2.into hv, rfl⟩)) (by rw [e2, ← hp]; exact h3)
-    | callErr _ h2 => exact .callErr hl (by rw [e1]; exact (exprs_last hz.ev).2 (.inr ⟨_, h2.into hv, rfl⟩))
+      exact .call hl (by rw [e1]; exact (exprs_last hz.ev).2 (.inl ⟨_, h2.onto hv, rfl⟩)) (by rw [e2, ← hp]; exact h3)
+    | callErr _ h2 => exact .callErr hl (by rw [e1]; exact (exprs_last hz.ev).2 (.inr ⟨_, h2.onto hv, rfl⟩))
     | callForm _ h2 h3 =>
       simp only [Meaning.under, hon, ite_true, hg, Option.some.injEq, exists_eq_left'] at h3
-      exact .callForm hl (by rw [e1]; exact (operands_last hz.ev).2 ⟨_, h2.into hv, rfl⟩) (by rw [e2, ← hp]; exact h3)
+      exact .callForm hl (by rw [e1]; exact (operands_last hz.ev).2 ⟨_, h2.onto hv, rfl⟩) (by rw [e2, ← hp]; exact h3)
     | conn h1 => exact no (by rcases h1 with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [show f.name = _ from h] <;> decide)
     | connBad h1 => exact no (by rcases h1 with h | h <;> rw [show f.name = _ from h] <;> decide)
     | ifTrue h1 | ifElse h1 | ifErr h1 | ifBad h1 | caseNo h1 | caseWith h1 | caseErr h1 => exact no (by rw [h1]; decide)
@@ -351,8 +351,8 @@ theorem long_into {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
     obtain ⟨p', h5, h6⟩ := hr.apart ⟨p, h4, h2⟩
     exact ⟨p', .call (by rw [e1]; exact List.mem_append_left _ hb) h5, h6⟩
 
-theorem long_from {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : Settled M x o' r' z v)
-    (h : Each (Into x M o' r' (M.under v) o r) bs as) : Into x M o' r' (M.under v) o r (.call g t (bs ++ [z])) (.call f t as) := by
+theorem long_from {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs : List Expr} {z : Expr} (hz : ZoneValue M x o' r' z v)
+    (h : Each (Onto x M o' r' (M.under v) o r) bs as) : Onto x M o' r' (M.under v) o r (.call g t (bs ++ [z])) (.call f t as) := by
   obtain ⟨hon, hf, hl⟩ := long_ordinary hg
   obtain ⟨hv, hp⟩ := into_values h
   obtain ⟨e1, e2⟩ := values_last hz.part bs
@@ -363,7 +363,7 @@ theorem long_from {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
       rw [e1] at h2
       rcases (exprs_last hz.ev).1 h2 with ⟨_, _, h4⟩ | ⟨_, h3, h4⟩
       · cases h4
-      · cases h4; exact .callErr hf (h3.into hv)
+      · cases h4; exact .callErr hf (h3.onto hv)
     generalize hc : bs ++ [z] = cs at h0
     cases h0 with
     | call _ h2 h3 =>
@@ -371,7 +371,7 @@ theorem long_from {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
       rw [e1] at h2
       rcases (exprs_last hz.ev).1 h2 with ⟨_, h4, h5⟩ | ⟨_, _, h5⟩
       · cases h5
-        refine .call hf (h4.into hv) ?_
+        refine .call hf (h4.onto hv) ?_
         simp only [Meaning.under, hon, ite_true, hg, Option.some.injEq, exists_eq_left']
         rwa [e2, hp] at h3
       · cases h5
@@ -380,7 +380,7 @@ theorem long_from {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
       subst hc
       rw [e1] at h2
       obtain ⟨_, h4, rfl⟩ := (operands_last hz.ev).1 h2
-      refine .callForm hf (h4.into hv) ?_
+      refine .callForm hf (h4.onto hv) ?_
       simp only [Meaning.under, hon, ite_true, hg, Option.some.injEq, exists_eq_left']
       rwa [e2, hp] at h3
     | conn h1 => exact no (by rcases h1 with ⟨h, -⟩ | ⟨h, -⟩ <;> rw [show g.name = _ from h] <;> decide)
@@ -401,8 +401,8 @@ theorem long_from {f g : Fn} {v : Value} (hg : f.long? = some g) (t : Ty) {as bs
     · exact absurd h4 (hz.apart p)
 
 /-- A cast that names no zone, and the function with the zone written in. -/
-theorem zoneCast_into {n : String} {v : Value} {t : Ty} {a b z : Expr} (hc : castOnZone a.type t = true) (hn : castZone a.type t = some n) (s : Bool) (hz : Settled M x o' r' z v)
-    (hp : partOf a = none) (h : Into x (M.under v) o r M o' r' a b) : Into x (M.under v) o r M o' r' (.cast t a s) (.call (zoneCast n a.type t s) t [b, z]) := by
+theorem zoneCast_onto {n : String} {v : Value} {t : Ty} {a b z : Expr} (hc : castOnZone a.type t = true) (hn : castZone a.type t = some n) (s : Bool) (hz : ZoneValue M x o' r' z v)
+    (hp : partOf a = none) (h : Onto x (M.under v) o r M o' r' a b) : Onto x (M.under v) o r M o' r' (.cast t a s) (.call (zoneCast n a.type t s) t [b, z]) := by
   have hl : (zoneCast n a.type t s).name ∉ lazyNames := (castZone_ordinary hn).1
   have e1 : valueArgs [b, z] = [b, z] := by simp [valueArgs, ← h.part, hp, hz.part]
   have e2 : [b, z].filterMap partOf = [] := by simp [← h.part, hp, hz.part]
@@ -417,8 +417,8 @@ theorem zoneCast_into {n : String} {v : Value} {t : Ty} {a b z : Expr} (hc : cas
     | cast h1 => obtain ⟨p', h5, h6⟩ := h.apart ⟨p, h1, h2⟩; exact ⟨p', .call (by rw [e1]; exact List.mem_cons_self) h5, h6⟩
 
 theorem zoneCast_from {n : String} {v : Value} {t : Ty} {a b z : Expr} (hM : M.PlainCasts) (hc : castOnZone a.type t = true) (hn : castZone a.type t = some n) (s : Bool)
-    (hz : Settled M x o' r' z v) (hp : partOf a = none) (h : Into x M o' r' (M.under v) o r b a) :
-    Into x M o' r' (M.under v) o r (.call (zoneCast n a.type t s) t [b, z]) (.cast t a s) := by
+    (hz : ZoneValue M x o' r' z v) (hp : partOf a = none) (h : Onto x M o' r' (M.under v) o r b a) :
+    Onto x M o' r' (M.under v) o r (.call (zoneCast n a.type t s) t [b, z]) (.cast t a s) := by
   obtain ⟨hl, hm⟩ := castZone_ordinary hn
   obtain ⟨hform, hapart⟩ := hM (zoneCast n a.type t s) hm
   have no {p : Prop} (hn : (zoneCast n a.type t s).name ∈ lazyNames) : p := absurd hn hl
@@ -534,7 +534,7 @@ structure ZoneRows (zc : Col) (v : Value) (a b : ZoneAt) (o r o' r' : Asn) : Pro
   right : b.Holds zc v o' r'
 
 theorem ZoneAt.settled {zc : Col} {v : Value} {a : ZoneAt} {e : Expr} (h : a.is zc e = true) (hv : a.Holds zc v o r) (M : Meaning) (x : Ctx) :
-    Settled M x o r e v ∧ e.type = zc.type := by
+    ZoneValue M x o r e v ∧ e.type = zc.type := by
   unfold ZoneAt.is at h
   split at h
   · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
@@ -556,7 +556,7 @@ theorem ZoneAt.settled {zc : Col} {v : Value} {a : ZoneAt} {e : Expr} (h : a.is 
       · exact .outer hv
   · cases h
 
-theorem Settled.into {v : Value} {a b : Expr} (ha : Settled M x o r a v) (hb : Settled M' x o' r' b v) (ht : a.type = b.type) : Into x M o r M' o' r' a b :=
+theorem ZoneValue.onto {v : Value} {a b : Expr} (ha : ZoneValue M x o r a v) (hb : ZoneValue M' x o' r' b v) (ht : a.type = b.type) : Onto x M o r M' o' r' a b :=
   ⟨ht, ha.part.trans hb.part.symm, fun h => (hb.ev _).2 ((ha.ev _).1 h), fun ⟨p, h, _⟩ => absurd h (ha.apart p)⟩
 
 /-- What a subquery receives. -/
@@ -651,7 +651,7 @@ theorem columns_both {R : Expr → Expr → Prop} : ∀ {cs ds : List (Col × Ex
 
 theorem zonedB_both {zc : Col} {v : Value} : ∀ n : Nat,
     (∀ {a b : ZoneAt} {o r o' r' : Asn} (e f : Expr), ZoneRows zc v a b o r o' r' → Expr.zonedB zc n a b e f = true →
-      Into x (M.under v) o r M o' r' e f ∧ (M.PlainCasts → Into x M o' r' (M.under v) o r f e)) ∧
+      Onto x (M.under v) o r M o' r' e f ∧ (M.PlainCasts → Onto x M o' r' (M.under v) o r f e)) ∧
     ∀ {a b : ZoneAt} {p p' : Asn} (s t : Scan), (∀ q, ZoneRows zc v a b p q p' q) → Scan.zonedB zc n a b s t = true →
       (∀ res, Scan.Ev (M.under v) x p s res → Scan.Ev M x p' t res) ∧ (M.PlainCasts → ∀ res, Scan.Ev M x p' t res → Scan.Ev (M.under v) x p s res)
   | 0 => ⟨fun _ _ _ h => by simp [Expr.zonedB] at h, fun _ _ _ h => by simp [Scan.zonedB] at h⟩
@@ -663,12 +663,12 @@ theorem zonedB_both {zc : Col} {v : Value} : ∀ n : Nat,
       split at h
       all_goals try cases ‹n + 1 = _ + 1›
       · contradiction
-      · rw [← Expr.same_eq _ _ _ h]; exact ⟨lit_into .., fun _ => lit_into ..⟩
+      · rw [← Expr.same_eq _ _ _ h]; exact ⟨lit_onto .., fun _ => lit_onto ..⟩
       · split at h
         · simp only [Bool.and_eq_true] at h
           obtain ⟨h1, h3⟩ := ZoneAt.settled h.1 hr.left (M.under v) x
           obtain ⟨h2, h4⟩ := ZoneAt.settled h.2 hr.right M x
-          exact ⟨h1.into h2 (h3.trans h4.symm), fun _ => h2.into h1 (h4.trans h3.symm)⟩
+          exact ⟨h1.onto h2 (h3.trans h4.symm), fun _ => h2.onto h1 (h4.trans h3.symm)⟩
         · rename_i c k hc
           rw [← Expr.same_eq _ _ _ h]
           have h1 : ∀ {res}, Expr.Ev (M.under v) x o r (.col c k) res ↔ Expr.Ev M x o' r' (.col c k) res := by
@@ -685,40 +685,40 @@ theorem zonedB_both {zc : Col} {v : Value} : ∀ n : Nat,
           obtain ⟨cs, z, rfl, h3, h4⟩ := sameButLast_split h2
           obtain ⟨h5, h6⟩ := each_and (sameAll_each (fun e f => ih.1 e f hr) _ _ h3)
           have h7 := (ZoneAt.settled h4 hr.right M x).1
-          exact ⟨long_into h1 _ h7 h5, fun hM => long_from h1 _ h7 (h6 hM)⟩
+          exact ⟨long_onto h1 _ h7 h5, fun hM => long_from h1 _ h7 (h6 hM)⟩
         · rename_i hz
           simp only [Bool.and_eq_true, decide_eq_true_eq] at h
           obtain ⟨rfl, h⟩ := h
           obtain ⟨h5, h6⟩ := each_and (sameAll_each (fun e f => ih.1 e f hr) _ _ h)
           obtain ⟨k1, k2, k3⟩ := under_plain (M := M) (v := v) (Bool.not_eq_true _ ▸ hz)
-          exact ⟨call_into _ (by rw [k1]; exact fun _ _ _ h => h) (by rw [k2]; exact fun _ _ _ h => h) (by rw [k3]; exact id) h5,
-            fun hM => call_into _ (by rw [k1]; exact fun _ _ _ h => h) (by rw [k2]; exact fun _ _ _ h => h) (by rw [k3]; exact id) (h6 hM)⟩
+          exact ⟨call_onto _ (by rw [k1]; exact fun _ _ _ h => h) (by rw [k2]; exact fun _ _ _ h => h) (by rw [k3]; exact id) h5,
+            fun hM => call_onto _ (by rw [k1]; exact fun _ _ _ h => h) (by rw [k2]; exact fun _ _ _ h => h) (by rw [k3]; exact id) (h6 hM)⟩
       · simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.not_eq_true'] at h
         obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h⟩ := h
         obtain ⟨h5, h6⟩ := ih.1 _ _ hr h
-        exact ⟨cast_into _ _ (by simp only [Meaning.under, h1, Bool.false_eq_true, ite_false]; exact fun _ _ h => h) h5,
-          fun hM => cast_into _ _ (by rw [← h5.type]; simp only [Meaning.under, h1, Bool.false_eq_true, ite_false]; exact fun _ _ h => h) (h6 hM)⟩
+        exact ⟨cast_onto _ _ (by simp only [Meaning.under, h1, Bool.false_eq_true, ite_false]; exact fun _ _ h => h) h5,
+          fun hM => cast_onto _ _ (by rw [← h5.type]; simp only [Meaning.under, h1, Bool.false_eq_true, ite_false]; exact fun _ _ h => h) (h6 hM)⟩
       · simp only [Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none, Option.any_eq_true] at h
         obtain ⟨⟨⟨⟨⟨rfl, h1⟩, h2⟩, m, h3, rfl⟩, h4⟩, h5⟩ := h
         obtain ⟨h6, h7⟩ := ih.1 _ _ hr h4
         have h8 := (ZoneAt.settled h5 hr.right M x).1
-        exact ⟨zoneCast_into h1 h3 _ h8 h2 h6, fun hM => zoneCast_from hM h1 h3 _ h8 h2 (h7 hM)⟩
+        exact ⟨zoneCast_onto h1 h3 _ h8 h2 h6, fun hM => zoneCast_from hM h1 h3 _ h8 h2 (h7 hM)⟩
       · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         obtain ⟨rfl, h⟩ := h
         obtain ⟨h5, h6⟩ := each_and (sameAll_each (fun e f => ih.1 e f hr) _ _ h)
-        exact ⟨makeStruct_into _ h5, fun hM => makeStruct_into _ (h6 hM)⟩
+        exact ⟨makeStruct_onto _ h5, fun hM => makeStruct_onto _ (h6 hM)⟩
       · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         obtain ⟨⟨rfl, rfl⟩, h⟩ := h
         obtain ⟨h5, h6⟩ := ih.1 _ _ hr h
-        exact ⟨getField_into _ _ h5, fun hM => getField_into _ _ (h6 hM)⟩
+        exact ⟨getField_onto _ _ h5, fun hM => getField_onto _ _ (h6 hM)⟩
       · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
         obtain ⟨rfl, h⟩ := h
         obtain ⟨h5, h6⟩ := ih.1 _ _ hr h
-        exact ⟨withExpr_into _ _ _ _ _ h5, fun hM => withExpr_into _ _ _ _ _ (h6 hM)⟩
+        exact ⟨withExpr_onto _ _ _ _ _ h5, fun hM => withExpr_onto _ _ _ _ _ (h6 hM)⟩
       · simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h
         obtain ⟨⟨⟨rfl, rfl⟩, h1⟩, h2⟩ := h
         have hh := Scan.zonedB_head h2
-        refine ⟨subquery_into' _ _ hh fun p hp => ?_, fun hM => subquery_into' _ _ hh.symm fun p hp => ?_⟩
+        refine ⟨subquery_onto' _ _ hh fun p hp => ?_, fun hM => subquery_onto' _ _ hh.symm fun p hp => ?_⟩
         · obtain ⟨p', h3, h4⟩ := hr.handed h1 hp
           exact ⟨p', h3, (ih.2 _ _ h4 h2).1⟩
         · have h1' := handedAlike_symm h1
@@ -741,21 +741,21 @@ theorem zonedB_both {zc : Col} {v : Value} : ∀ n : Nat,
         rename_i cs i ds j
         obtain ⟨h3, h3'⟩ := ih.2 _ _ hr h2
         have h4 : ∀ q, cs.map (·.1.id) = ds.map (·.1.id) ∧
-            Each (fun e f => Into x (M.under v) p q M p' q e f ∧ (M.PlainCasts → Into x M p' q (M.under v) p q f e)) (cs.map (·.2)) (ds.map (·.2)) :=
-          fun q => columns_both (R := fun e f => Into x (M.under v) p q M p' q e f ∧ (M.PlainCasts → Into x M p' q (M.under v) p q f e))
+            Each (fun e f => Onto x (M.under v) p q M p' q e f ∧ (M.PlainCasts → Onto x M p' q (M.under v) p q f e)) (cs.map (·.2)) (ds.map (·.2)) :=
+          fun q => columns_both (R := fun e f => Onto x (M.under v) p q M p' q e f ∧ (M.PlainCasts → Onto x M p' q (M.under v) p q f e))
             (sameAll_each (fun c d h => by simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact ⟨h.1, ih.1 _ _ (hr q) h.2⟩) _ _ h1)
         have h5 := (h4 .empty).1
         have h6 := fun q => each_and (h4 q).2
         refine ⟨fun res h7 => ?_, fun hM res h7 => ?_⟩
         · cases h7 with
-          | project h8 h9 h10 => exact .project (h3 _ h8) (computed_into h5 (fun q => (h6 q).1) h9) h10
-          | projectErr h8 h9 => exact .projectErr (h3 _ h8) (computed_into h5 (fun q => (h6 q).1) h9)
+          | project h8 h9 h10 => exact .project (h3 _ h8) (computed_onto h5 (fun q => (h6 q).1) h9) h10
+          | projectErr h8 h9 => exact .projectErr (h3 _ h8) (computed_onto h5 (fun q => (h6 q).1) h9)
           | input hm h8 =>
             simp only [Scan.inputs, List.mem_singleton] at hm
             subst hm; exact .input List.mem_cons_self (h3 _ h8)
         · cases h7 with
-          | project h8 h9 h10 => exact .project (h3' hM _ h8) (computed_into h5.symm (fun q => (h6 q).2 hM) h9) h10
-          | projectErr h8 h9 => exact .projectErr (h3' hM _ h8) (computed_into h5.symm (fun q => (h6 q).2 hM) h9)
+          | project h8 h9 h10 => exact .project (h3' hM _ h8) (computed_onto h5.symm (fun q => (h6 q).2 hM) h9) h10
+          | projectErr h8 h9 => exact .projectErr (h3' hM _ h8) (computed_onto h5.symm (fun q => (h6 q).2 hM) h9)
           | input hm h8 =>
             simp only [Scan.inputs, List.mem_singleton] at hm
             subst hm; exact .input List.mem_cons_self (h3' hM _ h8)

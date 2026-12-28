@@ -24,13 +24,17 @@ def valueMsg (name : String) (t : Msg) : Msg :=
        ("error_mode", [.enum "DEFAULT_ERROR_MODE"])])])])])])
 
 /-- 意味: 残した呼び出し 1 つについての、関数の定義。呼び出しの名前、引数の列、引数をその列として読む本体。`still` は、本体に置き換えたものが
-`isStill` であること。 -/
+`isStill` であること。`call`、`fn`、`shift`、`zone` は、どこから来たか。答えの中の呼び出し、呼ばれる関数、本体の列の番号を進めた数、書き入れたタイムゾーン。 -/
 structure CallSite where
   name : String
   params : List Msg
   type : Ty
   body : Msg
   still : Bool
+  call : Msg
+  fn : ScopeFun
+  shift : Nat
+  zone : Option ZoneSet
 
 /-- **One call is kept.** The numbers are those of `inlineCall`, so that both forms of a statement can be compared. A body depends on the default time zone as on an argument:
 where the script computed the zone (`zone`), the call hands it to the body.
@@ -59,7 +63,7 @@ def keepCall (fs : List ScopeFun) (zone : Option ZoneSet) (once : Msg → Msg �
     let call := if types.isEmpty then valueMsg name (ty.write f.type) else
       callMsg name types ((placed.map fun p => if still p.arg then p.arg else columnRead p.col p.type) ++ handed) (ty.write f.type) false
     (if computed.isEmpty then call else withMsg (ty.write f.type) (computed.map fun p => (p.col, p.arg)) call,
-      next + args.length, x.2 ++ [⟨name, placed.map (·.col) ++ handed.map (fun _ => col), f.type, inside, computed.isEmpty && isStill body⟩])
+      next + args.length, x.2 ++ [⟨name, placed.map (·.col) ++ handed.map (fun _ => col), f.type, inside, computed.isEmpty && isStill body, m, f, x.1, zone⟩])
 where
   /-- The call of `name`, without a `WITH` around it. -/
   isCallOf (name : String) : Msg → Bool
