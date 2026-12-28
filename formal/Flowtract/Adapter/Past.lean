@@ -66,31 +66,92 @@ def pastNode (t : Schema.Table) : RawNode where
   relation := backquoted t.table
   runs := { incremental := [] }
 
-/-- 意味: 前までの実行が残した内容として読めない理由。`n` は読むノード、`d` は作者の宣言、`t` はテーブル、`maker` はそれを作るノード、`writers` は、プロジェクトの要素の送る SQL。
+/-! ### Who runs the statements that read through a node
 
-* 論理ビューとマテリアライズドビューは、読まれるたびに計算されるので、いつの内容を読むかが、読むノードによって違う。
+A view is computed when a statement reads it. So the contents it finds are those of that moment, and what counts for a view is when the nodes run that open it. -/
+
+/-- 意味: ノード `x` の定義か文が、ビューを開いて `v` を読むこと。`v` 自身を含む。 -/
+inductive Opens (nodes : List RawNode) (v : String) : String → Prop
+  | self : Opens nodes v v
+  | over {m : RawNode} {w : String} : m ∈ nodes → m.kind.computed = true → w ∈ m.declaredDeps → Opens nodes v w → Opens nodes v m.name
+
+/-- 意味: ノード `n` に書かれた問い合わせを、文として実行しうるノード `x`。ビューでなければ `n` 自身、ビューなら、それを直接か、ほかのビューを通して読む、ビューでないノード。 -/
+def RunsFor (nodes : List RawNode) (n : RawNode) (x : String) : Prop :=
+  (n.kind.computed = false ∧ x = n.name) ∨
+    (n.kind.computed = true ∧ ∃ m ∈ nodes, m.name = x ∧ supportedNodeKind m.kind = true ∧ m.kind.computed = false ∧ ∃ w ∈ m.declaredDeps, Opens nodes n.name w)
+
+/-- 意味: `vs` のどれかを読むビューを加えていったもの。`fuel` は、くり返しの上限。 -/
+def opening (nodes : List RawNode) : (fuel : Nat) → List String → List String
+  | 0, vs => vs
+  | fuel + 1, vs =>
+    let more := (nodes.filter fun m => m.kind.computed && !vs.contains m.name && m.declaredDeps.any vs.contains).map (·.name)
+    if more.isEmpty then vs else opening nodes fuel (vs ++ more)
+
+/-- 意味: `RunsFor` のノードの名前。求めきれなければ「なし」。 -/
+def runners (nodes : List RawNode) (n : RawNode) : Option (List String) :=
+  if n.kind.computed then
+    let vs := opening nodes nodes.length [n.name]
+    if vs.contains n.name && nodes.all fun m => !(m.kind.computed && m.declaredDeps.any vs.contains) || vs.contains m.name then
+      some ((nodes.filter fun m => supportedNodeKind m.kind && !m.kind.computed && m.declaredDeps.any vs.contains).map (·.name))
+    else none
+  else some [n.name]
+
+theorem runners_sound {nodes : List RawNode} {n : RawNode} {l : List String} (h : runners nodes n = some l) {x : String} (hx : RunsFor nodes n x) : x ∈ l := by
+  unfold runners at h
+  rcases hx with ⟨hk, rfl⟩ | ⟨hk, m, hm, rfl, h1, h2, w, hw, ho⟩
+  · rw [hk] at h
+    cases h
+    exact List.mem_singleton.2 rfl
+  · rw [hk] at h
+    simp only [ite_true] at h
+    split at h
+    · rename_i hc
+      cases h
+      obtain ⟨c1, c2⟩ := Bool.and_eq_true_iff.1 hc
+      have closed : ∀ {y}, Opens nodes n.name y → (opening nodes nodes.length [n.name]).contains y = true := by
+        intro y hy
+        induction hy with
+        | self => exact c1
+        | @over k u hk1 hk2 hu _ ih =>
+          have := List.all_eq_true.1 c2 k hk1
+          rw [hk2, List.any_eq_true.2 ⟨u, hu, ih⟩] at this
+          simpa using this
+      refine List.mem_map_of_mem (List.mem_filter.2 ⟨hm, ?_⟩)
+      rw [h1, h2, List.any_eq_true.2 ⟨w, hw, closed ho⟩]
+      rfl
+    · cases h
+
+/-- 意味: 前までの実行が残した内容として読めない理由。`n` は読むノード、`d` は作者の宣言、`t` はテーブル、`maker` はそれを作るノード、`nodes` は、プロジェクトのノード、`writers` は、プロジェクトの要素の送る SQL。
+
+* `n` がビューなら、読まれるたびに計算されるので、それを開いて読むどのノードも、`t` へ書くものより先に終わらなければならない。
 * `t` がビューなら、前までの実行が残したのは、行ではなく、古い定義である。
 * 行が期限で消えるテーブルは、1 回の実行の中でも内容が変わる。
 * ほかに `t` へ書く要素があれば、それも、読むノードの後でなければならない。 -/
-def earlierFault? (o : Order) (writers : List Writer) (maker : Option RawNode) (d : Schema.Table) (n : RawNode) (t : String) : Option String :=
-  if n.kind.computed then some "the node is a view, which is computed when it is read: which contents it finds depends on the reader"
-  else if maker.any (·.kind.computed) then some "it is a view, so that earlier runs left an older definition there and no rows"
+def earlierFault? (o : Order) (writers : List Writer) (nodes : List RawNode) (maker : Option RawNode) (d : Schema.Table) (n : RawNode) (t : String) : Option String :=
+  if maker.any (·.kind.computed) then some "it is a view, so that earlier runs left an older definition there and no rows"
   else if d.expires.loses || maker.any (·.expires.loses) then some "it loses rows by age, so that its contents can change while the node reads them"
   else if d.columns.isEmpty || d.columns.any fun c => c.pseudo || c.collation.isSome || c.tooFine then
     some ("the declaration of " ++ d.table ++ " has a pseudo column, a collation or a TIMESTAMP finer than microseconds, or no column at all")
-  else (writers.find? fun w => (w.writes t || w.fills t) && !(o.before w.name).contains n.name).map fun w =>
-    w.name ++ " may write it as well, and no declared order makes " ++ w.name ++ " wait for the node"
+  else match runners nodes n with
+  | none => some "the node is a view, and which nodes read it could not be found"
+  | some xs => (t :: (writers.filter fun w => w.writes t || w.fills t).map (·.name)).findSome? fun w =>
+      let mine := o.before w
+      (xs.find? fun x => !mine.contains x).map fun x =>
+        if x = n.name then w ++ " may write it as well, and no declared order makes " ++ w ++ " wait for the node"
+        else "the node is a view, which is computed when it is read, and no declared order makes " ++ w ++ ", which writes the table, wait for " ++ x ++ ", which reads the view"
 
-theorem earlierFault_none {nodes : List RawNode} {sources : List String} {writers : List Writer} {maker : Option RawNode} {d : Schema.Table} {n : RawNode} {t : String}
-    (h : earlierFault? (Order.of nodes sources) writers maker d n t = none) :
-    ∀ w ∈ writers, (w.writes t || w.fills t) = true → Earlier (orderEdges nodes) n.name w.name := by
-  intro w hw ht
+theorem earlierFault_none {nodes nodes' : List RawNode} {sources : List String} {writers : List Writer} {maker : Option RawNode} {d : Schema.Table} {n : RawNode} {t : String}
+    (h : earlierFault? (Order.of nodes sources) writers nodes' maker d n t = none) {x : String} (hx : RunsFor nodes' n x) :
+    Earlier (orderEdges nodes) x t ∧ ∀ w ∈ writers, (w.writes t || w.fills t) = true → Earlier (orderEdges nodes) x w.name := by
   unfold earlierFault? at h
   repeat' split at h
   all_goals first | (cases h; done) | skip
-  have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h) w hw
-  rw [ht, Bool.true_and, Bool.not_eq_true, Bool.not_eq_false'] at this
-  exact Order.before_sound this
+  rename_i xs hxs
+  have key : ∀ w ∈ t :: (writers.filter fun w => w.writes t || w.fills t).map (·.name), Earlier (orderEdges nodes) x w := by
+    intro w hw
+    have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h w hw)) x (runners_sound hxs hx)
+    exact Order.before_sound (sources := sources) (by simpa using this)
+  exact ⟨key t List.mem_cons_self, fun w hw ht => key _ (List.mem_cons_of_mem _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hw, ht⟩)))⟩
 
 /-- 意味: ノード `n` の SQL に名前があるテーブルのうち、作るノードが必ず `n` の後に動き、作者が前までの内容の列を宣言しているもの。それぞれに、その宣言と、読めない理由を付ける。 -/
 def RawNode.pastReads (o : Order) (writers : List Writer) (nodes : List RawNode) (declared : List Schema.Table) (n : RawNode) : List (String × Schema.Table × Option String) :=
@@ -100,7 +161,7 @@ def RawNode.pastReads (o : Order) (writers : List Writer) (nodes : List RawNode)
     | none => none
     | some d =>
       let maker := nodes.find? (·.name == t)
-      if o.sight n.name t maker = some .before then some (t, d, earlierFault? o writers maker d n t) else none
+      if o.sight n.name t maker = some .before then some (t, d, earlierFault? o writers nodes maker d n t) else none
 
 /-- 意味: 前までの内容として読めるテーブルを `RawNode.past` に入れ、その内容を表すノードを依存先に加えたもの。読めない理由があれば、対応範囲の外とする理由に加える。 -/
 def RawNode.withPast (rs : List (String × Schema.Table × Option String)) (n : RawNode) : RawNode :=
@@ -136,7 +197,9 @@ theorem pastNodes_from {sources : List String} {writers : List Writer} {declared
 
 /-- **What this run makes is never taken for the contents of earlier runs.**
 
-題名: 前までの実行の内容を読むとするのは、テーブルを作るノードと、テーブルへ書くプロジェクトのほかの要素のすべてが、宣言された依存をたどって必ず読むノードの後に動き、作者がその内容の列を宣言しているときだけである
+題名: 前までの実行の内容を読むとするのは、テーブルを作るノードと、テーブルへ書くプロジェクトのほかの要素のすべてが、宣言された依存をたどって必ず、読む文を実行するノードの後に動き、作者がその内容の列を宣言しているときだけである
+
+読むノードがビューなら、読む文を実行するのは、それを開いて読むノードのすべてである（`RunsFor`）。
 
 述べていないこと: 宣言された列が、実際のテーブルの列と同じこと、プロジェクトの外の何かがテーブルに書き込まないこと（どちらも、外部で確認する前提に挙げる）。
 
@@ -145,11 +208,12 @@ theorem pastNodes_from {sources : List String} {writers : List Writer} {declared
 * `writers` — プロジェクトの要素の送る SQL
 * `declared` — 作者の宣言
 * `nodes` — プロジェクトのノード
-* `n0` — 読むノード
+* `n0` — 読むノード。ビューでもよい
 * `t` — 読むテーブル。例: `p.d.t`。その内容の名前は `p.d.t (before)` -/
 theorem past_sound {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes : List RawNode} {n0 : RawNode} {t : String}
     (h : t ∈ (n0.withPast (n0.pastReads (Order.of nodes sources) writers nodes declared)).past) :
-    Earlier (orderEdges nodes) n0.name t ∧ (∀ w ∈ writers, (w.writes t || w.fills t) = true → Earlier (orderEdges nodes) n0.name w.name) ∧ ∃ d ∈ declared, d.table = pastName t := by
+    (∀ x, RunsFor nodes n0 x → Earlier (orderEdges nodes) x t ∧ ∀ w ∈ writers, (w.writes t || w.fills t) = true → Earlier (orderEdges nodes) x w.name) ∧
+      ∃ d ∈ declared, d.table = pastName t := by
   obtain ⟨r, hr, h1⟩ := List.mem_filterMap.1 (show t ∈ List.filterMap _ _ from h)
   split at h1
   · rename_i hnone
@@ -160,9 +224,8 @@ theorem past_sound {sources : List String} {writers : List Writer} {declared : L
     · rename_i d hd
       dsimp only at h2
       split at h2
-      · rename_i hs
-        cases h2
-        exact ⟨sight_ordered.2 hs, earlierFault_none (Option.isNone_iff_eq_none.1 hnone), d, List.mem_of_find?_eq_some hd, beq_iff_eq.1 (List.find?_some (p := fun d : Schema.Table => d.table == pastName s) hd)⟩
+      · cases h2
+        exact ⟨fun x hx => earlierFault_none (Option.isNone_iff_eq_none.1 hnone) hx, d, List.mem_of_find?_eq_some hd, beq_iff_eq.1 (List.find?_some (p := fun d : Schema.Table => d.table == pastName s) hd)⟩
       · cases h2
   · cases h1
 

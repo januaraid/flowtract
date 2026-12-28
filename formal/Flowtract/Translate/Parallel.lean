@@ -169,7 +169,7 @@ end
 
 /-- **What a node reads as left by earlier runs is what the run began with.** The order is the one of the whole project, so that the node that writes the table may lie outside the closure.
 
-題名: 前までの実行が残した内容を読むとされるノードが終わるまで、プロジェクトのどのノードを並行に実行していても、そのテーブルの内容は、実行の始まりの内容のままである
+題名: 前までの実行が残した内容を読むとされるノードの文を実行するノードが終わるまで、プロジェクトのどのノードを並行に実行していても、そのテーブルの内容は、実行の始まりの内容のままである
 
 前提とすること: ツールが、宣言された順序を守ること。テーブルへ書くプロジェクトの要素が、テーブルを作るノードか、書くと読み取った要素（`writers`）であること。
 
@@ -180,27 +180,26 @@ end
 * `writers` — プロジェクトの要素の送る SQL
 * `declared` — 作者の宣言
 * `nodes` — プロジェクトのノード
-* `n` — 読むノード
+* `n` — 読むノード。ビューでもよい
 * `t` — 読むテーブル。例: `p.d.t`
 * `V` — テーブルの内容の型
 * `js` — プロジェクトのノードを表す、文の並びを持つノード
-* `j` — そのうち `n` を表すもの
+* `j` — そのうち、`n` の問い合わせを実行するもの（`RunsFor`）。`n` がビューでなければ、`n` を表すもの
 * `s` — 実行の前の内容
 * `c` — 並行な実行のどこかの状態 -/
 theorem past_untouched {sources : List String} {writers : List Adapter.Writer} {declared : List Schema.Table} {nodes : List Adapter.RawNode} {n : Adapter.RawNode} {t : String}
     (h : t ∈ (n.withPast (n.pastReads (Adapter.Order.of nodes sources) writers nodes declared)).past)
     {V : Type} {js : List (Job V)} (hn : (js.map (·.name)).Nodup) (hedge : ∀ e ∈ Adapter.orderEdges nodes, e ∈ waits js)
     (hw : ∀ m ∈ js, (∃ u ∈ m.stmts, t ∈ u.writes) → m.name = t ∨ ∃ w ∈ writers, w.name = m.name ∧ (w.writes t || w.fills t) = true)
-    {j : Job V} (hj : j ∈ js) (hname : j.name = n.name) {s : Contents V} {c : State V} (hr : Reaches js s c) (hx : c.ended j.name ≠ j.stmts.length) :
+    {j : Job V} (hj : j ∈ js) (hrun : Adapter.RunsFor nodes n j.name) {s : Contents V} {c : State V} (hr : Reaches js s c) (hx : c.ended j.name ≠ j.stmts.length) :
     c.now t = s t := by
-  obtain ⟨h1, h2, -⟩ := Adapter.past_sound h
+  obtain ⟨h1, h2⟩ := (Adapter.past_sound h).1 _ hrun
   have more : ∀ {a b}, Earlier (Adapter.orderEdges nodes) a b → Earlier (waits js) a b := by
     intro a b h
     induction h with
     | dep h => exact .dep (hedge _ h)
     | step h _ ih => exact .step (hedge _ h) ih
   refine untouched hn hr hj (fun m hm hu => ?_) hx
-  rw [hname]
   rcases hw m hm hu with e | ⟨w, hw, e, ht⟩
   · exact e ▸ more h1
   · exact e ▸ more (h2 w hw ht)

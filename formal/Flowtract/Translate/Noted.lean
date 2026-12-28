@@ -914,7 +914,7 @@ theorem Free.same {names : List String} {ds : Descriptors} {rs : List Response} 
 * `free` — スクリプトを送るどのノードでも、ツールと Flowtract の使う名前は、プロジェクトのテーブルの名前や、読むテーブルの列の名前と重ならない
 * `said` — 前後の文が書くほかのテーブルについて外で確認することが、`done` のそれぞれの記録にある -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
-  fits : ∃ cs, crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map fun x => (x.name, x.stage)
+  fits : ∃ cs, crossFault? f.static.tr.name f.static.drops f.static.files f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map fun x => (x.name, x.stage)
   taken : takenPremises done ⊆ d.statementPremises
   opened : openPremises f.static.files done ⊆ d.statementPremises
   named : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name

@@ -3046,7 +3046,7 @@ def Done.opens (d : Done) : Bool := [Adapter.RunPath.create, .refresh].all fun p
 
 /-- 意味: ノードのスクリプトが、始まるときに在るテーブルについて求める、分割とクラスタ化。CREATE OR REPLACE TABLE が置き換えるテーブルのもの（`Done.replaced`）と、前の内容を
 持ち越すノードでは、更新の文を読むときに在るとした、自分のテーブルのもの。後の方は、スクリプトの後に見える自分のテーブルの、分かっているもののすべてで、どれも同じでなければならない。
-`drops` は、ツールが、分割かクラスタ化の違う自分のテーブルを、作る前に消すこと（dbt）。そのとき、ツールが自分のテーブルを作る文は、何も求めない。ツールが消すのは前のフックの後なので、
+`target` は、対象の名前、`drops` は、ツールが、分割かクラスタ化の違う自分のテーブルを、作る前に消すこと（dbt）。そのとき、ツールが自分のテーブルを作る文は、何も求めない。ツールが消すのは前のフックの後なので、
 その前に何かを送るノード（`Done.opens`）では、自分のテーブルについて求めるものも、すべて残す。 -/
 def Done.expects (drops : Bool) (d : Done) : List (String × Option GoogleSql.Tree.SplitForm) :=
   (d.replaced.filter fun r => !(drops && d.opens && r.1 == d.raw.name)) ++
@@ -3173,10 +3173,25 @@ def earlierFault? (done : List Done) (cs : List GoogleSql.Tree.Converted) : Opti
       else if cs.any fun y => y.name == d.raw.name && sameColumns y.cols x.cols then none
       else some (t, "the contents of earlier runs", "it is made with other columns than those declared for " ++ d.raw.name ++ ", its contents left by earlier runs. Correct the declaration, or the SQL")
 
-/-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
+/-- 意味: `vs` か、前までの実行が残した内容を読むビューであること。 -/
+def showsEarlier (vs : List String) (d : Done) : Bool :=
+  (Adapter.kindName d.raw.kind == Adapter.kindName .view || Adapter.kindName d.raw.kind == Adapter.kindName .materializedView) &&
+    d.reads.any fun r => Adapter.isPastName r || vs.contains r
+
+/-- The target is read when the run is over. A view that reads what earlier runs left would then read what this run made.
+
+意味: 対象のビューが、直接か、ほかのビューを通して、前までの実行が残した内容を読むために断る理由。`target` は、対象の名前。 -/
+def shownFault? (target : String) (done : List Done) : Option (String × String × String) :=
+  let vs := done.foldl (fun vs d => if showsEarlier vs d then vs ++ [d.raw.name] else vs) []
+  if !vs.contains target && done.all (fun d => !showsEarlier vs d || vs.contains d.raw.name) then none
+  else some (target, "the contents of earlier runs",
+    "the target is a view and reads, itself or through a view, what earlier runs left in a table that this run writes later. The target is read when the run is over and then finds what this run made. " ++
+      "Declare the dependency on that table, or store the rows in a table")
+
+/-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`target` は、対象の名前、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
-def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or (earlierFault? done cs)))
+def crossFault? (target : String) (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((earlierFault? done cs).or (shownFault? target done))))
 
 /-! ### Readings of an input at different moments
 
@@ -3272,7 +3287,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
           (pastFault? (usedInputs f p.done ++ p.done.flatMap fun d => leftTables d.raw.name d.source) (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts p.done cs) with
+        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (crossFault? f.static.tr.name f.static.drops f.static.files f.static.content.nodes f.contracts p.done cs) with
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs

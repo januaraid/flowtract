@@ -253,4 +253,54 @@ theorem step_compile_results {format : Cli.Format} {toFile : Bool} {d : Delivere
   obtain ⟨f, _, _, hf, -⟩ := run_noted (step_done h)
   exact ⟨_, hf.report, Adapter.delivered_usable hf.delivered hf.report⟩
 
+/-- **A target that is read after the run reads nothing that earlier runs left.**
+
+題名: 対象がビューなら、それを読む文が計算するどのビューも、前までの実行が残した内容を読まない
+
+対象は、実行が終わってから読まれる。そのときテーブルにあるのは、この実行が書いたものである。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。対象の名前を含む
+* `v` — 対象を読む文が計算するビュー
+* `t` — `v` が読むもの -/
+theorem step_shown_now {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f : Fixed, i.reading.report = some f.static.report ∧ ∀ v, Computes d f.static.tr.name v → ∀ t ∈ v.reads, Adapter.isPastName t = false := by
+  obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
+  refine ⟨f, hf.report, fun v hv t ht => ?_⟩
+  obtain ⟨_, hc, -⟩ := hd.fits
+  unfold crossFault? at hc
+  have hc := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).2).2
+  unfold shownFault? at hc
+  dsimp only at hc
+  split at hc
+  · rename_i hq
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 hq
+    generalize done.foldl _ [] = vs at h1 h2
+    have closed : ∀ n ∈ d.nodes, n.Shown → (∃ r ∈ n.reads, Adapter.isPastName r = true ∨ r ∈ vs) → n.name ∈ vs := by
+      intro n hn hs ⟨r, hr, hp⟩
+      have := List.mem_map_of_mem (f := fun n : CoreNode => (n.name, n.kind, n.reads)) hn
+      rw [hd.same] at this
+      obtain ⟨e, he, e1⟩ := List.mem_map.1 this
+      simp only [Prod.mk.injEq] at e1
+      have hk : showsEarlier vs e = true := by
+        unfold showsEarlier
+        rw [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, beq_iff_eq, List.any_eq_true]
+        exact ⟨e1.2.1 ▸ hs, r, e1.2.2 ▸ hr, by simpa using hp⟩
+      have := List.all_eq_true.1 h2 e he
+      rw [hk] at this
+      exact e1.1 ▸ List.contains_iff_mem.1 (by simpa using this)
+    have key : v ∈ d.nodes ∧ v.Shown ∧ v.name ∉ vs := by
+      clear ht
+      induction hv with
+      | self hv hs e => exact ⟨hv, hs, fun hm => by rw [e] at hm; simp [hm] at h1⟩
+      | through _ hv hs hr ih => exact ⟨hv, hs, fun hm => ih.2.2 (closed _ ih.1 ih.2.1 ⟨_, hr, .inr hm⟩)⟩
+    cases hp : Adapter.isPastName t with
+    | false => rfl
+    | true => exact absurd (closed v key.1 key.2.1 ⟨t, ht, .inl hp⟩) key.2.2
+  · cases hc
+
 end Flowtract.Translate
