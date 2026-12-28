@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.SimScan
+import Flowtract.GoogleSql.Core.Handed
 
 /-!
 # Flowtract.GoogleSql.Tree.AggRead — one aggregate call, in the tree and in the core
@@ -369,31 +370,6 @@ theorem ite_row {ρ : Row} {c a b : Core.Expr} (h : ((Core.Expr.ite c a b).eval 
     · rw [hok, hB] at h; simp at h
     · cases ht : (c.eval w.env ρo.full ρ.full).val.isTrue <;> exact ⟨rfl, by simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]⟩
 
-theorem count_once {vs used : List Row} (h1 : used.Nodup) (h2 : ∀ r, r ∈ used ↔ r ∈ vs) (hl : ∀ r ∈ vs, r.length = 1) :
-    (Core.nonNull (Core.firstCol used)).length = (Core.nonNull (Core.firstCol vs)).eraseDups.length := by
-  refine List.Perm.length_eq ((List.perm_ext_iff_of_nodup ?_ (Core.nodup_eraseDups _ _ (Nat.le_refl _))).2 fun v => ?_)
-  · refine List.Pairwise.filter _ ?_
-    unfold Core.firstCol
-    refine (List.pairwise_map.2 (List.Pairwise.imp_of_mem (fun {a b} ha hb hab e => hab ?_) h1))
-    have ha := hl a ((h2 a).1 ha)
-    have hb := hl b ((h2 b).1 hb)
-    match a, b, ha, hb, e with
-    | [_], [_], _, _, e => simpa using e
-  · simp only [Core.nonNull, Core.firstCol, List.mem_eraseDups, List.mem_filter, List.mem_map, h2]
-
-theorem nonNull_standard (rows : List Row) :
-    Core.nonNull (Core.firstCol (rows.map Core.Row.standard)) = (Core.nonNull (Core.firstCol rows)).map Core.Value.standard := by
-  have : ∀ r : Row, (Core.Row.standard r).headD none = Core.Value.standard (r.headD none) := fun r => by cases r <;> rfl
-  simp only [Core.nonNull, Core.firstCol, List.map_map, List.filter_map, Function.comp_def, this, Core.Value.standard_isSome]
-
-/-- COUNT of the rows left by DISTINCT is COUNT(DISTINCT …) of all rows. -/
-theorem count_distinct {vs rows : List Row} (hp : rows.Perm vs) (hl : ∀ r ∈ vs, r.length = 1) :
-    (Core.nonNull (Core.firstCol (Core.distinctRows rows))).length = ((Core.nonNull (Core.firstCol vs)).map Core.Value.standard).eraseDups.length := by
-  rw [← nonNull_standard, ← count_once (used := (Core.distinctRows rows).map Core.Row.standard) (vs := vs.map Core.Row.standard), nonNull_standard, List.length_map]
-  · rw [Core.distinctRows_standard _ _ (Nat.le_refl _)]; exact Core.nodup_eraseDups _ _ (Nat.le_refl _)
-  · intro r; rw [Core.distinctRows_standard _ _ (Nat.le_refl _), List.mem_eraseDups]; exact (hp.map _).mem_iff
-  · intro r hr; obtain ⟨r', hr', rfl⟩ := List.mem_map.1 hr; rw [Core.Row.standard, List.length_map]; exact hl r' hr'
-
 theorem count_if {a : Core.Expr} : ∀ {g : List Row},
     (∀ ρ ∈ g, ((Core.Expr.ite a (.lit .int64 (Value.int 1)) (.lit .int64 none)).eval w.env ρo.full ρ.full).ok = true) →
     (Core.nonNull (Core.firstCol (argsOn w ρo [.ite a (.lit .int64 (Value.int 1)) (.lit .int64 none)] g))).length =
@@ -525,7 +501,7 @@ theorem call_iff {f : Fn} {t : Ty} {d : Bool} {n : String} {hv : Option String} 
     have key : ∀ {rows' : List Row}, rows'.Perm (argsOn w ρo [x] g) → ∀ (s : Site) (sh sh' : Shuffle Row),
         AggFn.run w s sh (Core.distinctRows rows') .count = AggFn.run w s sh' (argsOn w ρo [x] g) .countDistinct := fun {rows'} hp s sh sh' => by
       simp only [AggFn.run]
-      rw [count_distinct hp hl]
+      rw [Core.count_distinct hp hl]
     obtain rfl := bare e
     simp only [ReadFrom.bare]
     constructor

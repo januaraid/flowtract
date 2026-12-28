@@ -203,6 +203,7 @@ def topicOf (e : Entry) : Topic :=
   else if e.text = Translate.viewReadingPremise ∨ e.text = Translate.materializedReadingPremise then .viewReading
   else if e.text = Translate.staleReadingPremise then .refreshedRows
   else if e.text = Translate.versionPremise then .earlier
+  else if e.text = Translate.droppedPremise then .execution
   else match readingTopics.find? (·.1 == e.text) with
     | some x => x.2
     | none => .other e.text
