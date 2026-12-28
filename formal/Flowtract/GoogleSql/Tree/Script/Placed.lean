@@ -7,7 +7,7 @@ import Flowtract.GoogleSql.Tree.Script.UnderZone
 
 The definition of a kept call (`CallSite`) has the body of the function with other column numbers, and with the time zone of the script written in. The function itself has a definition of its
 own, `ScopeFun.written`: the body as the function was made, read on its parameters. `CallSite.statedB` compares the two, for every call that is replaced, and refuses what it cannot confirm.
-`site_plain`, `site_named` and `site_held` say what a yes means: the call has the outcomes of the function on the values of the arguments, under the default time zone that the script set.
+`FunDef.ev_renumber`, `FunDef.zoned_named` and `FunDef.zoned_held` say what a yes means, `CallSite.stated_means` joins them: the call has the outcomes of the function on the values of the arguments, under the default time zone that the script set.
 
 The other half, that the statement with the bodies put in means the statement with the calls, is `Script.Variables`.
 -/

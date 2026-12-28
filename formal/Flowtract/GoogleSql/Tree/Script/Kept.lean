@@ -8,7 +8,7 @@ import Flowtract.GoogleSql.Tree.Script.Called
 
 `Script.Inline` puts the body of a function in the place of a call. Here the call stays, as a call of a function with a name of its own, and the body becomes the
 definition of that name (`CallSite`, `FunDef`). The meaning of the call is `FunDef.Ev`: the arguments first, then the body on their values. Every call has a definition of its own, because the
-columns of a body have other numbers at every call. `Script.Read` compares both forms (`Expr.readsB`).
+columns of a body have other numbers at every call; that it means what the function means is `Script.Placed`. `Script.Read` compares both forms (`Expr.readsB`).
 -/
 
 namespace Flowtract.GoogleSql.Tree

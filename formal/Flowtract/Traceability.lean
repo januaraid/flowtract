@@ -48,6 +48,8 @@ import Flowtract.GoogleSql.Tree.Script.Fields
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.Translate.Losses
+import Flowtract.Translate.Called
+import Flowtract.Translate.Signs
 import Flowtract.GoogleSql.Tree.SignedMean
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.Verify.InputPremises
@@ -1288,12 +1290,12 @@ def requirements : List Entry := [
           limits := [.list [
             "エラーの無い実行があることは、この条件は述べない。それは、証明目標の一部として利用者が証明する。",
             "テーブルを読む論理ビューが対象のとき、パイプラインの途中や、入力が変わってから次の実行までの間に読んだ内容については述べない。",
-            "step_statements は、起きるエラーの種類を述べない。その文の並びは、分岐、繰り返し、EXECUTE IMMEDIATE、手続きの呼び出し、ROLLBACK、宣言された外部の処理を、文に書き直した後のものである。変数を読む式と、スクリプトか、その前の操作が SQL で定義した関数の呼び出しの置き換えは、Jobs.reads と Jobs.nodes が述べる。向きは、変数を変数として扱い、呼び出しを、引数を計算してからその値の上で本体を計算することとして扱う元の文に許される結果が、書き直した文にも許されるか、書き直した文がエラーになりうる、というものであり、逆の向き（書き直した文の結果が、どれも元の文の結果であること）は述べない。元の文のエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、変換が加えた問い合わせに、許される結果が 1 つも無い場合は除く。行を変える文が落とす行の上で起こしうるエラーは、元の文の意味に含めておらず、これらの定理は述べない（書き直した文には、それを表す問い合わせがある）。元の文は、SET @@time_zone が決めたタイムゾーンを書き入れた後のものである。関数の本体は、その中で呼ぶ関数を先に置き換え、列に新しい番号を付け、タイムゾーンを書き入れたものである。中の呼び出しを置き換えても、書かれた本体に許される結果が失われないことは、関数を作る文ごとに確かめる（item_inner）。列の番号とタイムゾーンの書き入れが意味を変えないことは、定理ではない。"]]
+            "step_statements は、起きるエラーの種類を述べない。その文の並びは、分岐、繰り返し、EXECUTE IMMEDIATE、手続きの呼び出し、ROLLBACK、宣言された外部の処理を、文に書き直した後のものである。変数を読む式と、スクリプトか、その前の操作が SQL で定義した関数の呼び出しの置き換えは、Jobs.reads と Jobs.nodes が述べる。向きは、変数を変数として扱い、呼び出しを、引数を計算してからその値の上で本体を計算することとして扱う元の文に許される結果が、書き直した文にも許されるか、書き直した文がエラーになりうる、というものであり、逆の向き（書き直した文の結果が、どれも元の文の結果であること）は述べない。元の文のエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、変換が加えた問い合わせに、許される結果が 1 つも無い場合は除く。行を変える文が落とす行の上で起こしうるエラーは、元の文の意味に含めておらず、これらの定理は述べない（書き直した文には、それを表す問い合わせがある）。元の文は、SET @@time_zone が決めたタイムゾーンを書き入れた後のものである。関数の本体は、その中で呼ぶ関数を先に置き換え、列に新しい番号を付け、タイムゾーンを書き入れたものである。中の呼び出しを置き換えても、書かれた本体に許される結果が失われないことは、関数を作る文ごとに確かめる（item_inner）。呼び出しの所に置く本体は、番号とタイムゾーンを変えたもので、引数の値の上で、呼ばれる関数と同じ結果を許す。置き換えたすべての呼び出しについて成り立ち（step_calls_mean）、確かめられない本体は断る。ここでの既定のタイムゾーンの下の意味（Meaning.under）は、タイムゾーンを書いていない呼び出しと型の変換を、書いたものとして読むと定めたもので、根拠は関数の公式文書である。関数が、呼び出しのときのタイムゾーンを使うことは、観測による。"]]
           outOfScope := [.list [
               "1 回の実行の中で、シェルが、どの段の呼び出しにも同じ答えを渡すこと。",
               "答えが、その依頼に対する解析器の答えであること（識別子だけで対応づける）。"]]
           trust := "解析木の意味が GoogleSQL と BigQuery の意味であること、SQL の文字列から木を作る解析器の正しさ、枠組みと BigQuery が文をこの順に実行することは、信頼境界である。" },
-        statements := [``Flowtract.Translate.step_preserved, ``Flowtract.Translate.step_statements, ``Flowtract.Translate.step_run, ``Flowtract.Translate.step_converts, ``Flowtract.GoogleSql.Tree.script_nodes, ``Flowtract.Translate.Jobs.reads, ``Flowtract.Translate.Jobs.nodes, ``Flowtract.GoogleSql.Tree.item_inner] },
+        statements := [``Flowtract.Translate.step_preserved, ``Flowtract.Translate.step_statements, ``Flowtract.Translate.step_run, ``Flowtract.Translate.step_converts, ``Flowtract.GoogleSql.Tree.script_nodes, ``Flowtract.Translate.Jobs.reads, ``Flowtract.Translate.Jobs.nodes, ``Flowtract.GoogleSql.Tree.item_inner, ``Flowtract.GoogleSql.Tree.item_written, ``Flowtract.Translate.step_calls_mean, ``Flowtract.Translate.casts_plain] },
       { title := "形式モデルを書かれたとおりに実行して得られる結果は、SQL の解析木の意味でも許される結果である",
         description := {
           summary := "要件を満たさない結果が形式モデルの実行で見つかったとき、それは変換が作り出したものではなく、渡された SQL から得られる結果である。"
@@ -1893,13 +1895,13 @@ def requirements : List Entry := [
       { title := "TO_JSON_STRING の引数の中の FLOAT64 の -0.0 は、呼び出しのたびに、そのまま書かれることも 0 として書かれることもあるとされる",
         description := {
           summary := "BigQuery は、同じ値でも、呼び出しの評価のしかたによって、-0 と書くことも 0 と書くこともある。そのため、2 か所の TO_JSON_STRING の結果は、引数が同じでも違いうる。"
-          technical := "読み取りは、引数を、0 か -0 を返す関数の値で分かれる式に書き換える（jsonArgument）。書き換えた式の値は、元の式の値か、その中の -0 をどれも 0 にした値で、ほかには無い（jsonArgument_ev）。値が -0 にならないと分かる式（-0 でない定数、INT64・NUMERIC・BIGNUMERIC からの型変換、ABS、0.0 を足す式）は書き換えない（signless_ev）。"
-          limits := "定理が述べるのは、書き換えた後の引数の値である。どの TO_JSON_STRING の引数も書き換えることは、読み取りの定義（drawnArgs）であり、定理では述べない。jsonArgument_ev は、付け加えた 2 つの関数（signedName、zeroName）と ABS と足し算に答える契約が無いことと、引数の値がその型の値であることを、signless_ev は、ABS と足し算に答える契約が無いことを仮定に置く。これらの仮定は、変換の経路については示していない。1 つの呼び出しの中の -0 は、どれも同じように書かれるとする。テーブルの列の値が -0 にならないことは、使わない。"
+          technical := "読み取りは、引数を、0 か -0 を返す関数の値で分かれる式に書き換える（jsonArgument）。書き換えた式の値は、元の式の値か、その中の -0 をどれも 0 にした値で、ほかには無い（jsonArgument_ev）。値が -0 にならないと分かる式（-0 でない定数、INT64・NUMERIC・BIGNUMERIC からの型変換、ABS、0.0 を足す式）は書き換えない（signless_ev）。書き換えの漏れは無い。渡された変換では、どの TO_JSON_STRING にも -0 を 0 と書く自由を加えても、許される結果は増えない（step_signs）。ふつうの SELECT の文も、入れ子の問い合わせの中の呼び出しも含む。漏れがあれば、変換は断る。書き換えた呼び出しは、SQL に書かれた呼び出しに許される結果を失わない（json_written）。"
+          limits := "jsonArgument_ev と signless_ev と json_written は、付け加えた 2 つの関数（signedName、zeroName）と、ABS と足し算に答える契約が無いことを仮定に置く。渡された変換では、いつも成り立つ（signs_free）。jsonArgument_ev は、引数の値がその型の値であることも仮定に置く。これは、変換の経路については示していない。step_signs は、この仮定を使わず、FLOAT64 を含むかどうかを、解析器の述べた引数の型で決める。型を値の意味に直せない引数は、含むものとして扱う。スクリプトについて step_signs が述べるのは、文を問い合わせに直した後のことである。1 つの呼び出しの中の -0 は、どれも同じように書かれるとする。テーブルの列の値が -0 にならないことは、使わない。"
           scene := some {
             who := "計算した FLOAT64 の値を TO_JSON_STRING で文字列にし、突き合わせのキーに使うデータ開発者"
             situation := "同じ式を 2 か所で文字列にしていて、値が -0.0 になることがある"
             wants := "2 つの文字列がいつも等しいという要件が、誤って証明されない" } },
-        statements := [``Flowtract.GoogleSql.Tree.jsonArgument_ev, ``Flowtract.GoogleSql.Tree.signless_ev] },
+        statements := [``Flowtract.Translate.step_signs, ``Flowtract.Translate.signs_free, ``Flowtract.GoogleSql.Tree.json_written, ``Flowtract.GoogleSql.Tree.jsonArgument_ev, ``Flowtract.GoogleSql.Tree.signless_ev] },
       { title := "回数を計算して書き並べた繰り返しは、並べた文が失敗しえないなら、その回数を超えて続かず、同じ状態で成功する",
         description := {
           summary := "繰り返しは、スクリプトに書かれた値から計算した回数だけ文を並べて検証する。回数が違っていれば、並べた文が失敗しうるので、正常な実行を証明できず、検証は成立しない。"
