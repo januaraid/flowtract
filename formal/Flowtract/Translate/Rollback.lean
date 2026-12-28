@@ -161,9 +161,10 @@ theorem begin_original {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg
   · rename_i e _ _; cases e
   · obtain ⟨y, h2, -⟩ := bind_ok.1 h1; cases h2
 
+/-- A ROLLBACK is read as the statements that put the kept rows back, and behind them only checks of keys. -/
 theorem end_original {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} {os : List Original} {ds : List (String × FunDef)} {ts : List String}
     (h : it.original env s m = .ok (os, ds)) (hk : it.kind = .transaction false (some ts)) :
-    ∃ ss cs, s.undoing = some ss ∧ os = (ss.map fun s => .other s.back) ++ cs := by
+    ∃ ss cs, s.undoing = some ss ∧ os = (ss.map fun s => .other s.back) ++ cs ∧ ∀ o ∈ cs, ∃ q, o = .other (.assert q) := by
   obtain ⟨⟨read, x, h1, rfl⟩, _⟩ := original_steps h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
@@ -174,12 +175,15 @@ theorem end_original {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} 
     obtain ⟨y, h2, h3⟩ := bind_ok.1 h1
     cases h3
     cases h2
-    refine ⟨ss, _, e, withoutBeside_none fun o ho => ?_⟩
+    refine ⟨ss, _, e, withoutBeside_none fun o ho => ?_, fun o ho => ?_⟩
     rcases List.mem_append.1 ho with ho | ho
     · obtain ⟨x, _, rfl⟩ := List.mem_map.1 ho; rfl
     · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 ho
       obtain ⟨q, rfl⟩ := keyChecks_asks hc
       rfl
+    · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 ho
+      obtain ⟨q, rfl⟩ := keyChecks_asks hc
+      exact ⟨q, rfl⟩
   · obtain ⟨y, h2, -⟩ := bind_ok.1 h1; cases h2
 
 end Flowtract.GoogleSql.Tree
@@ -216,7 +220,7 @@ theorem WrittenItems.back {t : Desk} {j : Nat} {e : GoogleSql.Tree.Script.Item} 
   | [], k, s, ws, h => by
     cases h with
     | @cons _ _ _ _ _ _ _ _ os ds gs ws h1 h2 h3 h4 hg h5 =>
-      obtain ⟨ss, cs, h6, rfl⟩ := GoogleSql.Tree.end_original h4 he
+      obtain ⟨ss, cs, h6, rfl, _⟩ := GoogleSql.Tree.end_original h4 he
       cases ss with
       | nil => exact .inl ⟨[], [], [], _, h6, rfl, nofun, nofun, rfl⟩
       | cons x ss =>
