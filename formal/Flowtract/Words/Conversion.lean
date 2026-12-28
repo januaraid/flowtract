@@ -112,17 +112,17 @@ reading_phrase treeEraseMsg (m : Proto.Msg) : "{m}から、既定値と同じ値
 reading_phrase treeUnplaced (m : Proto.Msg) : "{m}から、SQL の中での場所の情報と、書き方だけを表す印を除いたもの" := Tree.unplaced m
 reading_phrase treeWrite (e : Tree.Env) (s : Tree.Stmt) : "{e}のもとで、{s}を解析器の答えの形に書き戻したもの" := (Tree.answerRule e).write s
 reading_phrase treeLiterals (m : Proto.Msg) : "{m}の中の定数の一覧（どの深さにあるものも含む）" := Tree.literals m
-reading_phrase treePermitted (sql : String) (l : Proto.Msg) : "{l}は、SQL：{sql}の中で、受け付ける形に書かれた定数である"
-  note "SQL の中のその場所の文字が、受け付ける書き方の一覧にある。場所を持たない定数は、日付や時刻を含まないものに限る。型が書かれた定数なら、SQL の全体が受け付ける書き方であることも求める。"
-  := Tree.PermittedConstant sql l
-reading_phrase treeValueAgrees (sql : String) (l : Proto.Msg) : "SQL：{sql}の中の{l}の値は、モデルが同じ書き方から計算した値と違わないと分かっている"
-  note "1 つの文字列か数と、それを包む型の変換だけから成り、モデルの変換で結果が決まる定数では、値は、その結果（失敗する変換では NULL）である。ほかの定数では、中のどの文字列と数も、解析器と BigQuery が同じに読むと分かっている形をしている。場所の無い、型が書かれた定数では、SQL の全体について、そのことを求める。"
-  := Tree.ValueAgrees sql l
+reading_phrase treePermitted (sql : String) (m l : Proto.Msg) : "答え{m}の{l}は、SQL：{sql}の中で、受け付ける形に書かれた定数である"
+  note "SQL の中のその場所の文字が、受け付ける書き方の一覧にある。場所を持たない定数は、日付や時刻を含まないものに限る。型が書かれた定数なら、書かれた値を変換しうるどの部分も、受け付ける書き方であることも求める。"
+  := Tree.PermittedConstant sql m l
+reading_phrase treeValueAgrees (sql : String) (m l : Proto.Msg) : "SQL：{sql}の、答え{m}の中の{l}の値は、モデルが同じ書き方から計算した値と違わないと分かっている"
+  note "1 つの文字列か数と、それを包む型の変換だけから成り、モデルの変換で結果が決まる定数では、値は、その結果（失敗する変換では NULL）である。ほかの定数では、中のどの文字列と数も、解析器と BigQuery が同じに読むと分かっている形をしている。場所の無い、型が書かれた定数では、書かれた値を変換しうるどの部分についても、そのことを求める。"
+  := Tree.ValueAgrees sql m l
 reading_phrase treeStructLiterals (m : Proto.Msg) : "{m}の中の、STRUCT(…) を作る式の中にある定数の一覧（どの深さにあるものも含む）" := Tree.structLiterals m
-reading_phrase treeStructConstant (sql : String) (l : Proto.Msg) :
-    "{l}に型が書かれていて、SQL：{sql}に STRUCT の型も書かれているなら、SQL の全体が、受け付ける定数の書き方をしている"
+reading_phrase treeStructConstant (sql : String) (m l : Proto.Msg) :
+    "答え{m}の{l}に型が書かれているなら、SQL：{sql}の、それを変換しうる部分のうち STRUCT の型が書かれているどれもが、受け付ける定数の書き方をしている"
   note "STRUCT の型の変換は欄ごとに計算され、途中の型が、定数の型にも、定数の場所の文字にも現れないため。"
-  := Tree.StructConstant sql l
+  := Tree.StructConstant sql m l
 reading_phrase treeCalls (m : Proto.Msg) : "{m}の中の関数の呼び出しの一覧（どの深さにあるものも含む）" := Tree.callsOf m
 reading_phrase treeCasts (m : Proto.Msg) : "{m}の中の型の変換の一覧（どの深さにあるものも含む）" := Tree.castsOf m
 reading_phrase treeKeyPremise : "`SAFE.` を付けて Cloud KMS の鍵を使う呼び出しのための前提の文" := Tree.keyPremise
@@ -133,8 +133,8 @@ reading_phrase treeEnvironmentPremises : "実行環境の全体について 1 �
 reading_phrase treeEnvironmentNotes (sql : String) (m : Proto.Msg) :
     "SQL：{sql}についての解析器の答え{m}のために、実行環境について確認する前提の文" := Tree.environmentNotes sql m
 reading_noun treeSpellingsWord : "契約の相手の名前の書き方の一覧" := Tree.Spellings
-reading_phrase treeNamed (p : Tree.Spellings) (sql : String) (c : Proto.Msg) :
-    "{c}が契約の相手の呼び出しなら、SQL：{sql}の中のその場所には、{p}にある書き方の名前がある" := Tree.Named p sql c
+reading_phrase treeNamed (p : Tree.Spellings) (sql : String) (m c : Proto.Msg) :
+    "答え{m}の{c}が契約の相手の呼び出しなら、SQL：{sql}の中のその場所には、{p}にある書き方の名前の呼び出しが書かれている" := Tree.Named p sql m c
 reading_noun treeDeclsWord : "解析木の宣言"
   note "読めるテーブルの列の配置と、契約の相手として登録した関数とモデル。" := Tree.Decls
 reading_phrase treeDeclsExterns (d : Tree.Decls) : "{d}に登録された外部の関数の一覧" := d.externs

@@ -70,11 +70,8 @@ reading_names Flowtract.GoogleSql.Tree.Control.loops_ok : "W" => "文の働き",
 reading_phrase nmTables (m : Proto.Msg) : "{m}の中の、テーブルを名前で挙げる所の一覧（どの深さにあるものも含む）"
   note "読むテーブルも、行を変える文が書くテーブルも、CREATE TABLE LIKE の元のテーブルも含む。" := Tree.tablesOf m
 reading_phrase nmTable (c : Proto.Msg) : "{c}で、解析器が見つけたテーブルの名前（読めなければ値なし）" := Tree.tableNamed c
-reading_phrase nmText (sql : String) (c : Proto.Msg) : "SQL：{sql}の中の{c}の場所に書かれた、テーブルの名前（場所が分からなければ値なし）"
-  note "引用符と空白は除く。大文字と小文字は書かれたままである。" := Tree.tableWritten sql c
-reading_phrase nmTableNamed (sql : String) (c : Proto.Msg) : "SQL：{sql}の中の{c}の場所には、解析器が見つけたテーブルの名前が、大文字と小文字まで同じに書かれている"
-  := Tree.TableNamed sql c
-reading_phrase nmLike (t : String) : "新しいテーブルの名前に続く文字{t}から読んだ、LIKE の元のテーブルの名前（無ければ値なし）" := Tree.likeSource t
+reading_phrase nmTableNamed (sql : String) (m c : Proto.Msg) : "SQL：{sql}の中の、答え{m}の{c}の場所には、解析器が見つけたテーブルの名前が、大文字と小文字まで同じに書かれている"
+  note "名前は、同じ文字列の構文木から取る。その場所のほかの名前は、どれも、大文字と小文字だけの違いではない。" := Tree.TableNamed sql m c
 reading_phrase nmAsWritten (sql : String) (m : Proto.Msg) : "答え{m}の挙げるどのテーブルの名前も、文{sql}に、大文字と小文字まで同じに書かれている"
   := Translate.AsWritten sql m
 reading_phrase nmDeskAsWritten (t : Translate.Desk) (ts : List String) :

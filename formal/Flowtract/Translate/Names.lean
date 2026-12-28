@@ -61,8 +61,8 @@ structure NamesClear (t : Desk) (z : ReadItem) : Prop where
   tables : CaseApart (z.before.tables.map (·.name) ++ t.tables.map (·.table))
   functions : CaseApart z.before.callable
   declared : ∀ f ∈ z.before.callable, ∀ c ∈ t.contracts, fold c.callee.fn ∈ (Adapter.calledPaths z.item.sql).map fold → GoogleSql.mayName c.callee.fn f = false
-  written : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c
-  called : z.item.computes = true → ∀ c ∈ GoogleSql.Tree.callsOf z.answer, GoogleSql.Tree.Named t.env.spelling z.item.sql c
+  written : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql z.answer c
+  called : z.item.computes = true → ∀ c ∈ GoogleSql.Tree.callsOf z.answer, GoogleSql.Tree.Named t.env.spelling z.item.sql z.answer c
   ordered : z.item.computes = true → ∀ c ∈ GoogleSql.Tree.unplacedCalls t.env.spelling z.answer,
     GoogleSql.Tree.byName ((GoogleSql.Tree.unplacedCalls t.env.spelling z.answer).map (·.1)) (GoogleSql.Tree.unplacedCalls t.env.spelling z.answer).length z.item.sql = true ∧
       GoogleSql.Tree.wholeRow z.answer c.2 = false
@@ -89,12 +89,12 @@ theorem Desk.statement_clear {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.
       have hu := List.contains_iff_mem.2 hu
       exact this (List.any_eq_true.2 ⟨c, List.mem_filter.2 ⟨hc, by rw [hu]; rfl⟩, by rw [e, hu]; rfl⟩)
 
-theorem ItemIn.tables {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c := by
+theorem ItemIn.tables {t : Desk} {j k : Nat} {s : Scope} {its z} (h : ItemIn t j k s its z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql z.answer c := by
   induction h with
   | here _ _ h => exact readItem_tables (Desk.reads_item h)
   | later _ _ _ _ ih => exact ih
 
-theorem JobIn.tables {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql c := by
+theorem JobIn.tables {t : Desk} {j : Nat} {s : Scope} {texts z} (h : JobIn t j s texts z) : ∀ c ∈ GoogleSql.Tree.tablesOf z.answer, GoogleSql.Tree.TableNamed z.written.sql z.answer c := by
   induction h with
   | here _ _ _ h => exact h.tables
   | later _ _ _ _ _ ih => exact ih

@@ -118,9 +118,12 @@ def miswritten? (s : Scope) (sql : String) : Option (String × String) :=
 
 /-! ### Calls of functions that the analyzer puts in place -/
 
+/-- 意味: 文と、それに続ける関数の本体の間に書くもの。全体が、構文解析できる文の並びになる。 -/
+def between : String := "\n;\nSELECT 1,\n"
+
 /-- 意味: 文 `sql` の後に、関数 `fs` の本体の文字列を 1 つずつ続けたもの。解析器は、展開した本体の中の場所を、この文字列の中の場所として答えるので、定数や名前の
-書き方を、本体についても同じに確かめられる。 -/
-def withBodies (sql : String) (fs : List GoogleSql.Tree.ScopeTemplate) : String := fs.foldl (fun t f => t ++ "\n" ++ f.code) sql
+書き方を、本体についても同じに確かめられる。本体は、別の文の中の式として続ける（`between`）ので、全体の構文木も得られる。 -/
+def withBodies (sql : String) (fs : List GoogleSql.Tree.ScopeTemplate) : String := fs.foldl (fun t f => t ++ between ++ f.code) sql
 
 /-- The text of the statement stays at the beginning, so the places in it stay the same. -/
 def usedFrom (fs : List GoogleSql.Tree.ScopeTemplate) (sql : String) : Nat → List GoogleSql.Tree.ScopeTemplate → List GoogleSql.Tree.ScopeTemplate
@@ -144,8 +147,8 @@ def asked (used : List GoogleSql.Tree.ScopeTemplate) (sql : String) (m : Msg) : 
   if used.isEmpty then m else
   -- the analyzer reads a body up to the end of the text it is given, so the text of a function ends with its own body
   let placed := (used.foldl (fun (x : List (GoogleSql.Tree.ScopeTemplate × String × Nat) × String) f =>
-    let text := x.2 ++ "\n" ++ f.code
-    (x.1 ++ [(f, text, x.2.utf8ByteSize + 1)], text)) ([], sql)).1
+    let text := x.2 ++ between ++ f.code
+    (x.1 ++ [(f, text, x.2.utf8ByteSize + between.utf8ByteSize)], text)) ([], sql)).1
   let declared (cat : Msg) : Msg := placed.foldl (fun c (f, text, start) =>
     let c := GoogleSql.Tree.catalogWith "custom_function" (f.msg [f.name] text start) [] c
     match GoogleSql.Tree.lastingParts? f.name with
@@ -225,7 +228,7 @@ theorem readItem_ok {env : GoogleSql.Tree.Env} {s : Scope} {it : GoogleSql.Tree.
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem readItem_tables {env : GoogleSql.Tree.Env} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : readItem env s it m = .ok x) :
-    ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed it.sql c := by
+    ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed it.sql m c := by
   obtain ⟨h1, h2⟩ := GoogleSql.Tree.withReasons_ok.1 h
   have hw : GoogleSql.Tree.tableReasons (widened s it).sql m = [] := (List.append_eq_nil_iff.1 (GoogleSql.Tree.withReasons_ok.1 h2).1).1
   by_cases hu : usedTemplates s it.sql = []
@@ -263,7 +266,7 @@ theorem Desk.reads_ok {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem Desk.reads_tables {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
-    ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed it.sql c := by
+    ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed it.sql m c := by
   obtain ⟨h1, h2⟩ := GoogleSql.Tree.withReasons_ok.1 h
   unfold Desk.view at h2
   split at h2
@@ -290,7 +293,7 @@ def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Scrip
       (contractEntries t.contracts text).map fun e => ".".intercalate e.path)).or (GoogleSql.Tree.firstOnlyCase? s.callable) with
   | some (a, b) => stopAsk t.node [.confused a b]
   | none => match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) (t.tables.filter fun x => (s.table? x.table).isNone) t.contracts text with
-  | .ok m => encodeRequest t.ds (statementId t.node t.path j k) .analyze (asked used it.sql ((s.hiding it.hides).extend m))
+  | .ok m => encodeAnalysis t.ds (statementId t.node t.path j k) text (asked used it.sql ((s.hiding it.hides).extend m))
   | .error l => stopAsk t.node l
 
 /-! ## The replay -/
@@ -406,7 +409,7 @@ def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay
 
 /-- 意味: 要求 `r` に、内容 `m` の答えが渡されていること。 -/
 def Answered (ds : Descriptors) (rs : List Response) (r : Request) (m : Msg) : Prop :=
-  ∃ resp payload, rs.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧ Proto.decode ds r.entry.responseType payload = .ok m
+  ∃ resp payload, rs.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧ r.entry.decode ds payload = .ok m
 
 /-- 意味: `cs` が、ジョブの文 `its` を順に、それぞれの要求への答えから読んだものであること。 -/
 inductive Items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Script.Item → List Command → Scope → Prop
@@ -485,7 +488,7 @@ theorem Desk.jobs_ok {t : Desk} : ∀ {texts : List String} {j : Nat} {s : Scope
             exact .cons h1 (answered_of h2) h3 (Desk.items_ok h4).2 (Desk.jobs_ok h5)
 
 /-- 意味: 解析器の答え `m` が文 `sql` について挙げるどのテーブルの名前も、文に、大文字と小文字まで同じに書かれていること。 -/
-def AsWritten (sql : String) (m : Msg) : Prop := ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed sql c
+def AsWritten (sql : String) (m : Msg) : Prop := ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed sql m c
 
 /-- 意味: ジョブの文字列 `texts` のどれについても、切り出したどの文にも、要求への答えがあり、答えの挙げるどのテーブルの名前も、文に、大文字と小文字まで
 同じに書かれていること。`EXECUTE IMMEDIATE` の文字列、手続きの本体、繰り返しの中の文も、切り出した文に含まれる。 -/

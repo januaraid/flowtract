@@ -1,8 +1,10 @@
+import Flowtract.GoogleSql.Analyzer.Paired
 import Flowtract.Translate.Delivered
 import Flowtract.Translate.Declare
 import Flowtract.Translate.Places
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
+import Std.Data.HashMap
 
 /-!
 # Flowtract.Translate.Phases — the parts of a step before a statement is read
@@ -34,6 +36,28 @@ structure Request where
   id : String
   entry : GoogleSql.Analyzer.Entry
   payload : ByteArray
+
+/-- 意味: 要求 `r` を、モジュールの 1 回の呼び出しごとに分けたもの。解析の要求は、解析と、同じ文字列の構文木の 2 つになる（`GoogleSql.Analyzer.Paired`）。 -/
+def Request.calls (r : Request) : List Request := match r.entry, GoogleSql.Analyzer.unpack r.payload with
+  | .analyze, some (a, s) => [⟨r.id, .analyze, a⟩, ⟨"syntax:" ++ r.id, .parseScript, s⟩]
+  | _, _ => [r]
+
+/-- 意味: 要求の識別名 `ids` の、呼び出しごとの識別名。 -/
+def callIds (ids : List String) : List String := ids.flatMap fun i => [i, "syntax:" ++ i]
+
+/-- 意味: 解析の答えと、同じ文字列の構文木の答えを、1 つの答えにしたもの。どちらかが受理でなければ、その答え。 -/
+def Reply.beside : Reply → Reply → Reply
+  | .answer 0 a, .answer 0 s => .answer 0 (GoogleSql.Analyzer.pack a s)
+  | .answer 0 _, r => r
+  | r, _ => r
+
+/-- 意味: 呼び出しごとの答えを、要求（`Request`）ごとの答えに戻したもの。 -/
+def joined (rs : List Response) : List Response :=
+  let beside : Std.HashMap String Reply := .ofList ((rs.filter (·.id.startsWith "syntax:")).map fun r => (r.id, r.reply))
+  rs.filterMap fun r =>
+    if r.id.startsWith "syntax:" then none else match beside["syntax:" ++ r.id]? with
+      | some s => some ⟨r.id, r.reply.beside s⟩
+      | none => some r
 
 /-- What the shell hands over in every round.
 
@@ -337,7 +361,7 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
     | .trap text =>
       stopFailed ("node " ++ node ++ ": the analyzer module trapped or exceeded a limit on a statement of this node (request " ++ r.id ++ "): " ++ text)
     | .answer 0 payload =>
-      match Proto.decode ds r.entry.responseType payload with
+      match r.entry.decode ds payload with
       | .ok m => .ok (some (m, payload))
       | .error e =>
         if e.kind = .tooDeep then stopUnsupported node nestingFeature nestingText
@@ -359,6 +383,12 @@ def encodeRequest (ds : Descriptors) (id : String) (entry : GoogleSql.Analyzer.E
   match Proto.encode ds m with
   | .ok b => .ok ⟨id, entry, b⟩
   | .error e => stopFailed ("request " ++ id ++ " cannot be encoded with the descriptor set: " ++ e)
+
+/-- 意味: 文 `text` の解析と、その構文木を求める要求。`m` は、解析の要求のメッセージ。 -/
+def encodeAnalysis (ds : Descriptors) (id text : String) (m : Msg) : M Request :=
+  match Proto.encode ds m, Proto.encode ds (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings text) with
+  | .ok a, .ok s => .ok ⟨id, .analyze, GoogleSql.Analyzer.pack a s⟩
+  | .error e, _ | _, .error e => stopFailed ("request " ++ id ++ " cannot be encoded with the descriptor set: " ++ e)
 
 /-! ## Round A: the declared dependencies against what the SQL mentions -/
 
@@ -895,7 +925,7 @@ theorem answerOf_some {ds : Descriptors} {responses : List Response} {node : Str
     {r : Request} {m : Msg} {payload : ByteArray} {say : String → String}
     (h : answerOf ds responses node r say = .ok (some (m, payload))) :
     ∃ resp, responses.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
-      Proto.decode ds r.entry.responseType payload = .ok m := by
+      r.entry.decode ds payload = .ok m := by
   unfold answerOf at h
   split at h
   · cases h

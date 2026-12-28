@@ -63,14 +63,14 @@ def alone : List String → Msg → Option Msg
 /-- An answer of any other shape stays as it is, and the reading of a query refuses it.
 
 意味: 答え `whole` が CREATE TABLE … AS の文のもので、知らない部分が無く、問い合わせのほかの部分がテーブルを読まなければ、その問い合わせだけの、問い合わせ文としての答え。
-ほかの答えは、そのまま。どちらも、契約と比べるための設定を除いてから言う（`uncompared`）。 -/
+構文木は、そのまま添えておく。ほかの答えは、そのまま。どちらも、契約と比べるための設定を除いてから言う（`uncompared`）。 -/
 def createdQuery (whole : Msg) : Msg :=
   let m := uncompared whole
   match alone createdPath m with
   | some (.mk t fs) =>
     if fs.all (fun f => createdParts.contains f.1 || queryParts.contains f.1) && !namesTable (.mk t fs) && (tablesOfF (fs.filter fun f => !queryParts.contains f.1)).isEmpty then
-      .mk m.type [("resolved_statement", [.msg (.mk "googlesql.AnyResolvedStatementProto" [("resolved_query_stmt_node",
-        [.msg (.mk "googlesql.ResolvedQueryStmtProto" (fs.filter fun f => queryParts.contains f.1))])])])]
+      .mk m.type (("resolved_statement", [.msg (.mk "googlesql.AnyResolvedStatementProto" [("resolved_query_stmt_node",
+        [.msg (.mk "googlesql.ResolvedQueryStmtProto" (fs.filter fun f => queryParts.contains f.1))])])]) :: (m.get? syntaxField).toList.map (syntaxField, ·))
     else m
   | none => m
 
@@ -126,9 +126,59 @@ theorem createdQuery_tables {m : Msg} : ∀ c ∈ tablesOf (uncompared m), c ∈
       rw [tablesOf, ite_eq_right (by simp [hf.1.2]), List.nil_append] at this
       have := tablesOfF_split (fun f => queryParts.contains f.1) this hf.2
       simp only [tablesOf, tablesOfF, tablesOfV, List.mem_append, List.append_nil]
-      exact .inr (.inr (.inr this))
+      exact .inr (.inl (.inr (.inr this)))
     · exact hc
   · exact hc
+
+theorem lookup_mapped {α : Type} {k : String} {g : String × α → String × α} (hg : ∀ x, (g x).1 = x.1) (hk : ∀ v, g (k, v) = (k, v)) : ∀ fs : List (String × α), (fs.map g).lookup k = fs.lookup k
+  | [] => rfl
+  | (j, v) :: rest => by
+    by_cases h : j = k
+    · subst h; simp [hk, List.lookup]
+    · have h1 : (k == j) = false := beq_eq_false_iff_ne.2 fun e => h e.symm
+      have h2 : (k == (g (j, v)).1) = false := by rw [hg]; exact h1
+      rw [List.map_cons, List.lookup, h2, List.lookup, h1]
+      exact lookup_mapped hg hk rest
+
+theorem syntaxOf_eq {m m' : Msg} (h : m.get? syntaxField = m'.get? syntaxField) : syntaxOf m = syntaxOf m' := by unfold syntaxOf oneMsg; rw [h]
+
+theorem mapAt_syntax {f : Msg → Msg} {p : String} {ps : List String} (hp : p ≠ syntaxField) : ∀ m : Msg, syntaxOf (mapAt f (p :: ps) m) = syntaxOf m
+  | .mk t fs => by
+    refine syntaxOf_eq (lookup_mapped (fun x => ?_) (fun v => ?_) fs)
+    · split <;> rfl
+    · exact ite_eq_right fun e => hp e.symm
+
+theorem attached_syntax (t : String) (v : List Val) (o : Option (List Val)) : (Msg.mk t (("resolved_statement", v) :: o.toList.map (syntaxField, ·))).get? syntaxField = o := by
+  have hk : (syntaxField == "resolved_statement") = false := by decide
+  cases o <;> simp [Msg.get?, Msg.fields, List.lookup, hk]
+
+theorem undecorated_syntax (m : Msg) : syntaxOf (undecorated m) = syntaxOf m := mapAt_syntax (by decide) m
+
+/-- 題名: テーブルを作る文の答えから取り出した問い合わせにも、同じ構文木が添えてある
+
+変数:
+* `m` — 解析器の答え -/
+theorem createdQuery_syntax (m : Msg) : syntaxOf (createdQuery m) = syntaxOf m := by
+  have hu : syntaxOf (uncompared m) = syntaxOf m := by
+    unfold uncompared; split
+    · exact undecorated_syntax m
+    · rfl
+  rw [← hu]
+  unfold createdQuery
+  generalize uncompared m = m
+  extract_lets
+  split
+  · split
+    · exact syntaxOf_eq (attached_syntax _ _ _)
+    · rfl
+  · rfl
+
+/-- The syntax tree is all that the check of a name takes from the answer as a whole. -/
+theorem TableNamed.moved {sql : String} {m m' c : Msg} (h : TableNamed sql m c) (e : syntaxOf m = syntaxOf m') : TableNamed sql m' c := by
+  have hm : marks m = marks m' := by unfold marks; rw [e]
+  have : tableCandidates sql m c = tableCandidates sql m' c := by unfold tableCandidates writtenTables writtenLikes; rw [hm]
+  unfold TableNamed at h ⊢
+  rwa [← this]
 
 theorem lookup_filter {α : Type} {k : String} {p : String × α → Bool} (hp : ∀ v, p (k, v) = true) : ∀ fs : List (String × α), (fs.filter p).lookup k = fs.lookup k
   | [] => rfl
@@ -221,7 +271,7 @@ def dbtReasons (sql : String) (m : Msg) : List ReadRefusal :=
 * `sql` — 解析した文
 * `m` — 解析器の答え
 * `c` — その中の、テーブルを名前で挙げる所 -/
-theorem dbtReasons_tables {sql : String} {m c : Msg} (h : dbtReasons sql m = []) (hc : c ∈ tablesOf m) : c ∈ tablesOf (createdQuery m) ∨ TableNamed sql c := by
+theorem dbtReasons_tables {sql : String} {m c : Msg} (h : dbtReasons sql m = []) (hc : c ∈ tablesOf m) : c ∈ tablesOf (createdQuery m) ∨ TableNamed sql m c := by
   have h1 := (List.append_eq_nil_iff.1 h).1
   split at h1
   · exact .inr (tables_ok h1 c hc)
