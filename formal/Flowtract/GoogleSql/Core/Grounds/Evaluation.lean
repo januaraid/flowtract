@@ -13,8 +13,6 @@ None of these statements is used by a decision; that the grounds are right, and 
 
 namespace Flowtract.GoogleSql.Core
 
-open Ground
-
 /-- 意味: 式の形ごとの、値と、起こりうるとしたエラーの根拠。 -/
 def Expr.grounds : Expr → List Ground
   | .col _ | .outer _ | .lit _ _ => [.states "query-syntax#select_expression", .states "subqueries#correlated_subquery_concepts"]
