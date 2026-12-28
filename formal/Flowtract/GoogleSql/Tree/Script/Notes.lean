@@ -311,8 +311,9 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
     simp only [RawStmt.passedNotes] at ht
     split at ht
     · rename_i hc
+      obtain ⟨k, hk⟩ := Option.isSome_iff_exists.1 hc
       dsimp only at h
-      rw [ite_eq_left hc] at h
+      rw [hk] at h
       have ⟨e, _⟩ := dropObject_ok h
       cases e
       exact List.mem_append_right _ (by simp only [RawStmt.passedNotes, hc, ite_true]; exact ht)
@@ -388,7 +389,7 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
     dsimp only at h
     split at h
     · rename_i hc
-      exact .inr ⟨by simp only [RawStmt.silentNotes, RawStmt.passedNotes, hc, ite_true, List.nil_append]; exact List.cons_ne_nil _ _, hp⟩
+      exact .inr ⟨by simp only [RawStmt.silentNotes, RawStmt.passedNotes, hc, Option.isSome_some, ite_true, List.nil_append]; exact List.cons_ne_nil _ _, hp⟩
     · exact (no (by acts) h).elim
   case h_16 => exact .inr ⟨List.cons_ne_nil _ _, hp⟩
   case h_17 => exact .inr ⟨List.cons_ne_nil _ _, hp⟩

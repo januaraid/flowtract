@@ -93,12 +93,12 @@ theorem createOf_copied {s : Scope} {c : RawTable} : LeavesAll Scope.copied (s.c
       | with_reducible exact retains_refuse
       | with_reducible exact retains_uncovered
       | with_reducible exact retains_refused
-      | exact copied_grown h1 (inherited_copied ‹_›)
       | with_reducible refine retains_ok ?_
       | with_reducible refine made_copied ?_
       | with_reducible refine retains_ite ?_ ?_
       | with_reducible refine retains_bind fun _ _ => ?_
       | split
+    all_goals exact copied_grown h1 (inherited_copied (by assumption))
   | none =>
     rw [hl]
     dsimp only

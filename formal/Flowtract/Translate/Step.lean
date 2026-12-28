@@ -1906,7 +1906,7 @@ theorem modelFault_none {done : List Done} (h : modelFault? done = none) {d e : 
     · rename_i h3
       refine ⟨fun ⟨c, hc, k, hk, hn⟩ => ?_, fun hn k hk => ?_⟩
       · have : (e.calls.any fun c => c.model.any (GoogleSql.mayName · m)) = true := List.any_eq_true.2 ⟨c, hc, by simp [hk, hn]⟩
-        simpa [this] using h2
+        simpa [this, and_assoc] using h2
       · cases hq : GoogleSql.mayName k m with
         | false => rfl
         | true =>

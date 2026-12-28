@@ -298,7 +298,7 @@ theorem Agree.table (h : Agree D0 D C T its vs db0 db) {n : String} {ns : List S
     · rename_i e
       split at hm
       · rw [f3] at hm; cases hm
-      · rename_i hd; cases hm; exact ⟨rows, by simp [e], fun r hr' => (hr r hr').stored (Bool.eq_false_iff.2 hd)⟩
+      · rename_i hd; cases hm; exact ⟨rows, by simp [e], fun r hr' => ((hr r hr').stored (Bool.eq_false_iff.2 hd)).held⟩
     · rename_i e; simp only [e, ↓reduceIte]; exact h.fits m us hm
   · simp only [leaveTable_tables] at hm
     simp only [Decls.add]

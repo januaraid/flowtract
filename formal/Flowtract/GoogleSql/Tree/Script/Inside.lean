@@ -680,6 +680,8 @@ theorem commands_applied {s : Scope} {place : Option String} {joined : List (Col
     · cases h
     split at h
     · cases h
+    split at h
+    · cases h
     · cases h
       intro x hx
       rcases List.mem_append.1 hx with hx | hx

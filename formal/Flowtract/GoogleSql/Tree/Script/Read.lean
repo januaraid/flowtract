@@ -1577,14 +1577,14 @@ def fieldUses : List (String × List (String × FieldUse)) :=
    ("ResolvedDropStmtProto", [("object_type", .read), ("is_if_exists", .read), ("name_path", .read), ("drop_mode", .plain)])]
 
 /-- 意味: 解析器の答えのメッセージの型と、読む規則（`filesRule`、`modelRule`、`schemaRule`、`alterRule`、DROP の規則）が名前を挙げる項目。 -/
-def fieldNames (e : Rule Msg Expr) (s : Rule Msg Scan) : List (String × List String) :=
+def ruleFields (e : Rule Msg Expr) (s : Rule Msg Scan) : List (String × List String) :=
   [("ResolvedCreateStatementProto", namedFields.names), ("ResolvedCreateTableStmtBaseProto", (filesBaseFields e).names), ("ResolvedWithPartitionColumnsProto", (partColumnFields e).names),
    ("ResolvedColumnDefinitionProto", (columnFields e).names), ("ResolvedCreateExternalTableStmtProto", (filesFields e).names), ("ResolvedCreateModelStmtProto", (modelFields s).names),
    ("ResolvedCreateSchemaStmtBaseProto", schemaBaseFields.names), ("ResolvedCreateSchemaStmtProto", schemaFields.names), ("ResolvedAlterObjectStmtProto", (alterFields e).names),
    ("ResolvedDropStmtProto", dropFields.names)]
 
 /-- 題名: 外部テーブル、モデル、データセットの文を読む規則の項目は、扱いを決めた一覧（`fieldUses`）の項目と、ちょうど同じである -/
-theorem fieldUses_named (e : Rule Msg Expr) (s : Rule Msg Scan) : fieldNames e s = fieldUses.map fun x => (x.1, x.2.map (·.1)) := rfl
+theorem fieldUses_named (e : Rule Msg Expr) (s : Rule Msg Scan) : ruleFields e s = fieldUses.map fun x => (x.1, x.2.map (·.1)) := rfl
 
 /-- 題名: メッセージの規則が読むのは、規則が名前を挙げる項目だけを持つメッセージである。ほかの項目があれば断る
 
@@ -3317,6 +3317,30 @@ def grantObject (g : RawGrant) : String := (" ".intercalate g.2.1).map Char.toUp
 /-- 意味: 索引の文を短く書いたもの。例: `CREATE VECTOR INDEX i`。 -/
 def RawIndex.said (x : RawIndex) : String := x.verb ++ " " ++ x.sort.getD "" ++ " INDEX " ++ pathName x.name
 
+/-- 意味: 外部テーブルの設定 1 つを、モデルがどう扱うか。
+
+* `rows` — どのファイルをどう読んで行にするか。行は、入力テーブルのどんな行でもよいものとするので、値は結果に関わらない。列と型は、文か宣言のとおりに読めることが前提の文に入る
+* `drops` — ファイルの一部を、エラーにせずに捨てうること。行は、どんな行でもよいままだが、前提の文がこの設定の名前を挙げる
+* `checked` — 値かほかの設定によって、読む文か作る文が失敗する。`filesFaults` が見る -/
+inductive FilesRole where
+  | rows
+  | drops
+  | checked
+  deriving DecidableEq
+
+/-- **Every option of an external table that the documentation lists (`external_table_option_list`), with what the model makes of it.** An option that is not here is refused.
+
+意味: 外部テーブルを作る文の設定の一覧。説明と札（`describingOptions`）は、ほかのテーブルと同じに読み飛ばすので、ここには無い。`tags` は、ほかのテーブルと同じ根拠で断るので、ここに無い。 -/
+def filesSettings : List (String × FilesRole) :=
+  (["allow_jagged_rows", "allow_quoted_newlines", "bigtable_options", "compression", "date_format", "datetime_format", "decimal_target_types", "enable_list_inference", "enable_logical_types",
+    "encoding", "enum_as_string", "field_delimiter", "file_set_spec_type", "json_extension", "preserve_ascii_control_characters", "projection_fields", "quote", "reference_file_schema_uri",
+    "sheet_range", "skip_leading_rows", "source_column_match", "time_format", "time_zone", "timestamp_format"].map (·, .rows)) ++
+  ["ignore_unknown_values", "max_bad_records"].map (·, .drops) ++
+  ["expiration_timestamp", "format", "hive_partition_uri_prefix", "max_staleness", "metadata_cache_mode", "null_marker", "null_markers", "object_metadata", "require_hive_partition_filter", "uris"].map (·, .checked)
+
+/-- 意味: 設定 `os` のうち、ファイルの一部を、エラーにせずに捨てうるものの名前。 -/
+def filesDrops (os : List RawOption) : List String := (os.map (·.2.1)).filter fun n => filesSettings.lookup n == some .drops
+
 /-- 意味: 作るものの名前。 -/
 def RawObject.name : RawObject → String
   | .files c => pathName c.1.2.1
@@ -3425,27 +3449,6 @@ def RawStmt.passedNotes (s : Scope) (place : Option String) : RawStmt → List S
   | .drop object quiet path _ => if (rowless.lookup object).isSome then [droppedNote ("DROP " ++ object ++ if quiet.getD false then " IF EXISTS" else "") (pathName path)] else []
   | _ => []
 
-/-- 意味: 外部テーブルの設定 1 つを、モデルがどう扱うか。
-
-* `rows` — どのファイルをどう読んで行にするか。行は、入力テーブルのどんな行でもよいものとするので、値は結果に関わらない。列と型は、文か宣言のとおりに読めることが前提の文に入る
-* `drops` — ファイルの一部を、エラーにせずに捨てうること。行は、どんな行でもよいままだが、前提の文がこの設定の名前を挙げる
-* `checked` — 値かほかの設定によって、読む文か作る文が失敗する。`filesFaults` が見る -/
-inductive FilesRole where
-  | rows
-  | drops
-  | checked
-  deriving DecidableEq
-
-/-- **Every option of an external table that the documentation lists (`external_table_option_list`), with what the model makes of it.** An option that is not here is refused.
-
-意味: 外部テーブルを作る文の設定の一覧。説明と札（`describingOptions`）は、ほかのテーブルと同じに読み飛ばすので、ここには無い。`tags` は、ほかのテーブルと同じ根拠で断るので、ここに無い。 -/
-def filesSettings : List (String × FilesRole) :=
-  (["allow_jagged_rows", "allow_quoted_newlines", "bigtable_options", "compression", "date_format", "datetime_format", "decimal_target_types", "enable_list_inference", "enable_logical_types",
-    "encoding", "enum_as_string", "field_delimiter", "file_set_spec_type", "json_extension", "preserve_ascii_control_characters", "projection_fields", "quote", "reference_file_schema_uri",
-    "sheet_range", "skip_leading_rows", "source_column_match", "time_format", "time_zone", "timestamp_format"].map (·, .rows)) ++
-  ["ignore_unknown_values", "max_bad_records"].map (·, .drops) ++
-  ["expiration_timestamp", "format", "hive_partition_uri_prefix", "max_staleness", "metadata_cache_mode", "null_marker", "null_markers", "object_metadata", "require_hive_partition_filter", "uris"].map (·, .checked)
-
 /-- 意味: 外部テーブルを作る文に書かれていてもよい設定の名前。 -/
 def filesOptions : List String := plainOptions ++ filesSettings.map (·.1)
 
@@ -3471,9 +3474,6 @@ def filesFaults (os : List RawOption) (parted : Bool) : List ReadRefusal :=
   (if has "format" || has "object_metadata" then [] else no "no option format, which BigQuery requires" "format") ++
   (if has "hive_partition_uri_prefix" && !parted then no "hive_partition_uri_prefix without WITH PARTITION COLUMNS, which BigQuery refuses" "WITH PARTITION COLUMNS, or no such option" else []) ++
   (if has "null_marker" && has "null_markers" then no "null_marker together with null_markers, which BigQuery refuses" "one of the two" else [])
-
-/-- 意味: 設定 `os` のうち、ファイルの一部を、エラーにせずに捨てうるものの名前。 -/
-def filesDrops (os : List RawOption) : List String := (os.map (·.2.1)).filter fun n => filesSettings.lookup n == some .drops
 
 /-- **Every option of a model that the documentation lists** (the pages of CREATE MODEL). They say what is learned, where it runs and what a function answers with the model. The model of
 Flowtract has nothing of this: that CREATE MODEL succeeds is a premise that is shown (`modelNote`), and an answer is known by an external contract alone. An option that is not here is refused.
@@ -3626,18 +3626,25 @@ theorem dropObject_ok {s : Scope} {kind : ObjectKind} {name : String} {quiet : B
   dsimp only at h
   split at h
   · cases h
-  · split at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · rename_i e
+    split at h
     · cases h
-    · split at h
-      · rename_i e; cases h; simp [e]
-      · rename_i o e
-        split at h
-        · cases h
-        · split at h
-          · cases h
-          · rename_i h1 h2
-            cases h
-            exact ⟨rfl, by simp_all⟩
+    · injection h with h; subst h; simp [e]
+  · rename_i o e
+    split at h
+    · cases h
+    split at h
+    · cases h
+    rename_i h1 h2
+    injection h with h; subst h
+    refine ⟨rfl, fun hq => ?_, by simpa [e] using h1⟩
+    subst hq
+    simpa [e] using h2
 
 /-- 題名: 読めた CREATE EXTERNAL TABLE は、実行する文を何も残さず、前提の文と、列の分かった外部テーブルを 1 つ残す
 
@@ -3687,7 +3694,7 @@ theorem filesFaults_nil {os : List RawOption} {parted : Bool} (h : filesFaults o
   · intro o ho
     have h := List.flatMap_eq_nil_iff.1 h1 o ho
     split at h
-    · rename_i e; rw [beq_iff_eq] at e; rw [e]; decide
+    · rename_i e; rw [beq_iff_eq] at e; rw [e]; exact ⟨by decide, nofun, by decide, by decide⟩
     split at h
     · rename_i e; rw [beq_iff_eq] at e; rw [e]
       split at h
@@ -3703,10 +3710,9 @@ theorem filesFaults_nil {os : List RawOption} {parted : Bool} (h : filesFaults o
     · cases h
   · rintro ⟨o, ho, e⟩
     have : (os.any (·.2.1 == "hive_partition_uri_prefix")) = true := List.any_eq_true.2 ⟨o, ho, by simp [e]⟩
-    rw [this] at h2
     cases parted with
     | true => rfl
-    | false => simp at h2
+    | false => rw [ite_eq_left (by simp only [this, Bool.not_false, Bool.and_self])] at h2; cases h2
 
 /-- 題名: 読めた CREATE EXTERNAL TABLE の設定は、どれも扱いを決めた一覧（`filesSettings`、説明と札）にある。分割の列での絞り込みを求める設定は FALSE だけで、古いファイルの一覧を使わせる設定は無い
 
@@ -3750,7 +3756,7 @@ theorem modelOf_options {s : Scope} {c : RawModel} {r : List Command × Scope} (
   split at h
   · cases h
   rename_i hk
-  exact ⟨by simpa using List.find?_eq_none.1 (Option.eq_none_iff_forall_ne_some.2 fun x hx => hn x hx) o ho, by simpa using fun hf => hk (List.any_eq_true.2 ⟨o, ho, by simp [hf]⟩)⟩
+  exact ⟨by simpa using List.find?_eq_none.1 (Option.eq_none_iff_forall_ne_some.2 fun x hx => hn x hx) o ho, Classical.byContradiction fun hf => hk (List.any_eq_true.2 ⟨o, ho, by simp [hf]⟩)⟩
 
 /-- 題名: 読めた CREATE SCHEMA と、データセット、モデル、マテリアライズドビューの SET OPTIONS の設定は、どれも、後の文の結果に関わらないと決めた一覧（`RawAside.options`）にあり、値は定数である
 

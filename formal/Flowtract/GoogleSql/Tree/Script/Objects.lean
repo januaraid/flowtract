@@ -81,6 +81,8 @@ theorem make_known {w : Things} {s r : Scope} {kind : ObjectKind} {name mode : S
     simp only [ho] at hf hr
     split at hf
     · cases hf
+    split at hf
+    · cases hf
     · rename_i hs
       have hs : o.kind.said = kind.said := Classical.byContradiction hs
       split at hf
@@ -96,7 +98,7 @@ theorem make_known {w : Things} {s r : Scope} {kind : ObjectKind} {name mode : S
           simp only [ht, ite_true] at hw
           rw [hw, hs]
           rcases hm with hm | hm | hm
-          · simp [ht, hm] at hd
+          · exact absurd (by rw [ht, hm]; rfl) hd
           · subst hm
             simp only [show ("CREATE_OR_REPLACE" == "CREATE_IF_NOT_EXISTS") = false from rfl, Bool.false_and, Bool.false_eq_true, ite_false] at hr
             exact ⟨fun _ => by simp [created], fun _ => hk.cons hr⟩
@@ -155,7 +157,7 @@ theorem createOf_made {s : Scope} {c : RawTable} {place : Option String} {joined
     refine yields_bind fun src _ => yields_bind fun temp _ => yields_bind fun mode' hm => ?_
     refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
     refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-    refine yields_bind fun _ hr => fun _ _ => ⟨(List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 hr).1).1).1, ?_⟩
+    refine yields_bind fun _ hr => fun _ _ => ⟨(by have h := (withReasons_ok.1 hr).1; simp only [List.append_eq_nil_iff] at h; exact h.1.1.1.1.1.1), ?_⟩
     refine one_mode fun ⟨h1, h2, h3⟩ => ?_
     unfold createMode at hm
     split at hm

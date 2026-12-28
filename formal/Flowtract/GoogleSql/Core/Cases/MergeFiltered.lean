@@ -212,6 +212,7 @@ theorem merged_float (hE : E.Conforms (decls .float64).contracts) (hf : (decls .
     Closure.StoredSteps E (fun db => ∃ src t, db "daily@after" = some t ∧ Sourced (E.at "daily@after#acts").env raw src ∧
       Merged (E.at "daily@after#acts").env (Row.kept (cols .float64)) old src t) (decls .float64) [] (merge .float64) db := by
   obtain ⟨_, e₁, sOld⟩ := hf "daily" (cols .float64) rfl
+  replace sOld := fun r hr => (sOld r hr).lasting (by decide)
   obtain ⟨_, e₂, tRaw⟩ := hf.typed "raw" (cols .float64) rfl
   cases hT.symm.trans e₁; cases hR.symm.trans e₂
   refine Merge.unique_key_fixed_stored (SRC := source) rfl 0 0 id (recent (E.at "daily@after#acts").env) (Sourced (E.at "daily@after#acts").env raw) (cols .float64) hT sOld hE hf.given

@@ -530,7 +530,7 @@ theorem end_step {D : Decls} {p : TimePart} (hp : p ∈ sizes) {B : String} {t :
         obtain ⟨rfl, rfl⟩ := h
         refine ⟨_, hB, fun r hr => ?_⟩
         obtain rfl := List.mem_singleton.1 hr
-        exact (Row.stored_asIs rfl).2 ⟨(next_range hp ht).2.1, trivial⟩) (draw (Rel.withVar B)) (os := []) (ts := [.timestamp, .float64])
+        exact Row.Stored.held ((Row.stored_asIs rfl).2 ⟨(next_range hp ht).2.1, trivial⟩)) (draw (Rel.withVar B)) (os := []) (ts := [.timestamp, .float64])
       (by simp [draw, Rel.withVar, Rel.type?, Row.Typed, Datum.FieldsHaveType, Expr.types?, WinFn.type?]; rfl) ch s (o := []) trivial c hc
     obtain ⟨c', hc', x, rfl⟩ := Rel.window_reach hc
     rcases Rel.withVar_reach hB hc' with rfl | rfl | rfl

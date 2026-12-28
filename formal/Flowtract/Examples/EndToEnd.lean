@@ -125,7 +125,7 @@ theorem nn_fits {db : Database} (h : nn db) : decls.Fits db := by
   simp only [decls, cat] at hn
   split at hn
   · rename_i e; cases hn
-    exact ⟨rows, e ▸ h1, fun r hr => (Row.stored_asIs (by decide)).2 (h2 r hr).1⟩
+    exact ⟨rows, e ▸ h1, fun r hr => ((Row.stored_asIs (by decide)).2 (h2 r hr).1).held⟩
   · cases hn
 
 /-- The pipeline runs, no run fails, and every permitted content of the target satisfies the requirement. -/
