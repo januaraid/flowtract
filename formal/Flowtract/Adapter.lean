@@ -400,6 +400,10 @@ structure Writer where
   last : Bool := false
   /-- 意味: `hidden` の理由のうち、実行するものが `texts` に無いもの。`GoogleSql.unreadListText` の「what those run that」の後に続く英語。書き出されていない文が `texts` に在るだけなら、空。 -/
   unseen : List String := []
+  /-- 意味: ツールの作る文が、`texts` に無いまま定義する、残る関数の名前（dbt の `functions` の要素）。例: `p.mart.js_len`。 -/
+  defines : List String := []
+  /-- 意味: `defines` の関数の本体の SQL。それが使うものを知るためにだけ読む。 -/
+  bodies : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: ノードを読み取った要素の名前。ビューの前後の文だけを持つノードでは、そのビューの名前。ほかでは、ノードの名前。 -/

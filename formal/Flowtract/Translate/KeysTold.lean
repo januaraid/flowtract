@@ -90,7 +90,7 @@ theorem referred_asked {done : List Done} (h : keyFault? done = none) {d : Done}
 
 /-- 題名: ほかの要素が、パイプラインの読むだけのテーブルに、パイプラインの作るテーブルを指す外部キーを宣言するなら、両方のテーブルを読むどのノードも、最初の文の前にそれを確かめる
 
-読むことは、ビューを通して読むことを含む（`Done.meets`）。
+読むことは、ビューを通して読むことを含む（`Done.touchable`）。
 
 変数:
 * `done` — 読み終えたノード
@@ -99,7 +99,7 @@ theorem referred_asked {done : List Done} (h : keyFault? done = none) {d : Done}
 * `e` — 指すテーブルを作るノード
 * `d` — 両方のテーブルを読むノード -/
 theorem outsideKeys_read {done : List Done} (h : keyFault? done = none) {x} (hx : x ∈ outsideKeys done) (ho : OnlyOutside done x.2.1) (hc : keyCovered done x.2.1 x.2.2 = false) {r} (hr : x.2.2.refers = some r)
-    {e : Done} (he : e ∈ done) (hm : e.makes r.1 = true) {d : Done} (hd : d ∈ done) (h1 : x.2.1 ∈ d.meets done) (h2 : r.1 ∈ d.meets done) : (x.2.1, x.2.2) ∈ d.raw.readKeys := by
+    {e : Done} (he : e ∈ done) (hm : e.makes r.1 = true) {d : Done} (hd : d ∈ done) (h1 : x.2.1 ∈ d.touchable done) (h2 : r.1 ∈ d.touchable done) : (x.2.1, x.2.2) ∈ d.raw.readKeys := by
   obtain ⟨entry, t, k⟩ := x
   have h3 := List.findSome?_eq_none_iff.1 (outside_or h).1 _ hx
   dsimp only at h3 hc hr ho h1 ⊢
@@ -239,12 +239,12 @@ SQL が書くテーブルのキーは、モデルの中で確かめる（`step_k
 * `i` — シェルが渡したもの全体
 * `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
 * `d` — 渡された変換 -/
-theorem step_told {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+theorem step_keys_told {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Finished ds i.responses f d done ∧
       (∀ x ∈ strayKeys false done, OnlyOutside done x.2.2.1 ∧ ∀ r, x.2.2.2.refers = some r → ∀ e ∈ done, e.makes r.1 = false) ∧
       (∀ x ∈ outsideKeys done, ∀ e ∈ done, e.makes x.2.1 = true → e.raw.external = none → ∀ e' ∈ done, e'.makes x.2.1 = true → e'.asks x.2.1 x.2.2 = true ∨ e'.barsKey x.2.1 x.2.2 = true) ∧
       (∀ x ∈ outsideKeys done, OnlyOutside done x.2.1 → keyCovered done x.2.1 x.2.2 = false → ∀ r, x.2.2.refers = some r → ∀ e ∈ done, e.makes r.1 = true →
-        ∀ e' ∈ done, x.2.1 ∈ e'.meets done → r.1 ∈ e'.meets done → (x.2.1, x.2.2) ∈ e'.raw.readKeys) ∧
+        ∀ e' ∈ done, x.2.1 ∈ e'.touchable done → r.1 ∈ e'.touchable done → (x.2.1, x.2.2) ∈ e'.raw.readKeys) ∧
       (∀ e ∈ done, ∀ x ∈ e.refersTo, keyKept done x.2.1 = true ∨ primaryAsked done x.2.1 x.2.2 = true ∨ OnlyOutside done x.2.1) ∧
       (∀ e ∈ done, ∀ t k, e.asks t k = true → Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw ∧
         KeptAtEnd (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw t k) ∧

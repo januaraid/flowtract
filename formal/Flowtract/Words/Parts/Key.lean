@@ -60,7 +60,7 @@ reading_phrase kyRefersTo (d : Translate.Done) : "ノード{d}の文と強制さ
 reading_phrase kyKeyKeptBy (ds : List Translate.Done) (t : String) : "ノード{ds}のどれかが、どの実行でもテーブル{t}に主キーを残すと分かるかどうか" := Translate.keyKept ds t
 reading_phrase kyPrimaryAsked (ds : List Translate.Done) (t : String) (cs : List String) : "ノード{ds}のうちテーブル{t}を作るどれもが、列{cs}の主キーを行が守ることを確かめるかどうか" := Translate.primaryAsked ds t cs
 reading_phrase kyThere (d : Translate.Done) : "ノード{d}の文が書くテーブルのうち、最初の文の前から在りうるものの一覧" := d.there
-reading_phrase kyMeets (ds : List Translate.Done) (d : Translate.Done) : "ノード{d}の文が、ビューを通すものも含めて、読むか書くテーブルとビューの一覧（ノードは{ds}）" := d.meets ds
+reading_phrase kyTouchable (ds : List Translate.Done) (d : Translate.Done) : "ノード{d}の文が、ビューを通すものも含めて、読むか書くテーブルとビューの一覧（ノードは{ds}）" := d.touchable ds
 reading_phrase kyUnread (ds : List Translate.Done) (d : Translate.Done) (t : String) : "ノード{d}のどの文も、ビューを通しても、テーブル{t}の行を読まないかどうか（ノードは{ds}）" := d.leavesUnread ds t
 reading_phrase kyCovered (ds : List Translate.Done) (t : String) (k : TableKey) : "ノード{ds}のうちテーブル{t}を作るどれもが、キー{k}を確かめるか、そのキーが在りえないかどうか" note "作るノードが無ければ、偽。" := Translate.keyCovered ds t k
 reading_phrase kyKeysLeft (ds : List Translate.Done) (t : String) : "ノード{ds}のどれかの文が、テーブル{t}に残すと分かるキーの一覧" := Translate.keysLeft ds t
@@ -156,7 +156,7 @@ reading_names Flowtract.GoogleSql.Tree.last_keys : "S" => "スクリプト前の
   "late" => "ほかの要素のキー", "xs" => "最後の確認の並び"
 reading_names Flowtract.GoogleSql.Tree.keys_lost : "S" => "スクリプト前の内容", "T0" => "スクリプト前の行", "st" => "消える前の状態", "st'" => "消えた後の状態", "s" => "見える範囲", "gone" => "期限つきテーブル"
 reading_names Flowtract.Translate.step_keys : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換"
-reading_names Flowtract.Translate.step_told : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード"
+reading_names Flowtract.Translate.step_keys_told : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード"
 reading_names Flowtract.Translate.asked_kept : "desk" => "読み取りの材料", "e" => "読み終えたノード", "tables" => "依存先のテーブル", "t" => "テーブル", "k" => "キー"
 reading_names Flowtract.Translate.step_keys_first : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換",
   "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト"

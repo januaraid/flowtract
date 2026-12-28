@@ -638,7 +638,7 @@ After an identifier there is an alias. What is an identifier and no keyword is t
 
 例: `a > audit`、`x || audit`、`f(x) audit`、`FROM p.d.t audit`、`SELECT x audit` の `audit` では真。`SELECT 1 - audit` では、分からないので偽。 -/
 def readingBefore : List Word → Bool
-  | .word s :: r => (readingWords.contains s.toLower && !(s.toLower == "from" && match r with | w :: _ => w.is "delete" || w == .sign '}' | [] => false)) ||
+  | .word s :: r => (readingWords.contains s.toLower && !(s.toLower == "from" && match r with | w :: v :: _ => w.is "delete" || w == .sign '}' || v == .sign '@' | w :: _ => w.is "delete" | [] => false)) ||
       match r with | w :: _ => w == .sign '.' || w == .sign ',' || w.is "select" | [] => false
   | .sign '-' :: r => match r with | .sign c :: _ => !['}', ';', '.', '{', '%'].contains c | _ => false
   | .sign c :: _ => !['}', ';', '.', '{', '%'].contains c
@@ -669,6 +669,13 @@ def mayChangeAll (d : List Char) (before : List Word) (w : Word) (after : List W
     | some (n, _) => (Word.name n).mayEnd d
     | none => true
 
+/-- 意味: 語の並び `ws` のどこかで、テーブル `w` に書きうること（`Writer.writes`）。 -/
+abbrev writesIn (w : String) (ws : List Word) : Bool :=
+  let ps := (Word.name w).parts.reverse
+  let t := ps.headD []
+  let d := (ps.drop 1).headD []
+  anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] ws
+
 /-- 意味: SQL の文字の並びの中の `EXECUTE IMMEDIATE` が実行する、定数だけからできた文。 -/
 def immediateIn (cs : List Char) : List String := ((GoogleSql.Lex.solid (GoogleSql.Lex.lex cs)).splitOnP (·.is ';')).flatMap fun ps => (immediateTexts ps).filterMap id
 
@@ -688,11 +695,7 @@ def Writer.runs (x : Writer) : List String := withImmediate 3 x.texts
 
 /-- 意味: 要素の SQL の文字列のどこかに、テーブル `w` の名前でありうるものがあり、そこで読まれるだけとは分からないこと。名前は、大文字と小文字、書かれたプロジェクトを区別しない。データセットを省いた名前も
 数える。そのデータセットを、中のテーブルごと変えうる文も、定数だけからできた `EXECUTE IMMEDIATE` の文の中の名前も数える（`Writer.runs`）。ほかの、文字列から見つけられない書き込みは、`Writer.unclear` が述べる。 -/
-def Writer.writes (x : Writer) (w : String) : Bool :=
-  let ps := (Word.name w).parts.reverse
-  let t := ps.headD []
-  let d := (ps.drop 1).headD []
-  x.runs.any fun text => anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text)
+def Writer.writes (x : Writer) (w : String) : Bool := x.runs.any fun text => writesIn w (wordsOf text)
 
 /-- 意味: 注釈を除いた部分の並びを、文字列に戻したもの。注釈だけが隔てていた 2 つの語の間には、空白を入れる。 -/
 def spelled : List GoogleSql.Lex.Piece → List Char
@@ -782,7 +785,7 @@ theorem Writer.writes_named {x : Writer} {text : String} (ht : text ∈ x.runs) 
     (ha : a.getLast? ≠ some (.sign '.')) (hr : onlyRead a.reverse b = false) : x.writes w = true := by
   obtain ⟨p, d, t, hw, v, hp⟩ := hp
   refine List.any_eq_true.2 ⟨text, ht, ?_⟩
-  simp only [hw, List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append, List.headD_cons, List.drop_succ_cons, List.drop_zero]
+  simp only [writesIn, hw, List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append, List.headD_cons, List.drop_succ_cons, List.drop_zero]
   have key : ∀ pre : List Word, path = pre ++ [v] → (v.parts.getLast? = some t) → (datasetAt (pre.reverse ++ a.reverse) v).all (· == d) = true → beforePath (pre.reverse ++ a.reverse) = beforePath a.reverse →
       anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text) = true := by
     intro pre e h1 h2 h3
@@ -879,19 +882,19 @@ example : ["drop schema if exists p.log cascade", "select 1; DROP SCHEMA `p.log`
       "set @@dataset_project_id = 'p'; merge log.a using p.x.b on true when matched then delete", "delete from `p`.log.`A` where true", "alter table p.log.b rename to a", "delete @{x = 1} from p.log.a where true",
       "some new statement on my-proj-1.log.a", "create table if not exists p.log.a as select 1 as v", "create table p.log.a (v int64)", "create row access policy r on p.log.a grant to ('x') filter using (true)",
       "update @{x = 1} p.log.a set v = 1 where true", "update @5 p.log.a set v = 1 where true", "update my-1-proj.log.a set v = 1 where true", "delete a where true", "begin select 1 as x; update a set v = 1 where true; end",
-      "insert into p.x.b with c as (select 1 as v) select v from c; insert p.log.a (v) values (1)"].all (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") ∧
-    ["drop schema p.other cascade", "drop schema p.log; select 1 as cascade", "create schema if not exists p.log", "insert into p.log.b select a from p.log.a", "insert into p.other.a (a, b) select x.a, 1 from p.log.a x",
+      "insert into p.x.b with c as (select 1 as v) select v from c; insert p.log.a (v) values (1)"].all (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") := by
+  repeat (refine all_text (p := fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") (fun l => writes_text (n := "m") (w := "p.log.a") (l := l)) ?_ ?_; · decide +kernel)
+  exact List.all_nil
+
+set_option maxRecDepth 4000 in
+example : ["drop schema p.other cascade", "drop schema p.log; select 1 as cascade", "create schema if not exists p.log", "insert into p.log.b select a from p.log.a", "insert into p.other.a (a, b) select x.a, 1 from p.log.a x",
       "insert into p.other.a (b) select 1 -- p.log.a", "insert into p.x.b (c) values ('p.log.a')", "merge p.x.b using p.log.a on true when matched then update set a = 1", "create table if not exists `p.log.a` (v int64, w string) partition by date(w)", "grant `r` on table p.log.a to 'x'",
       "update p.x.b set v = 1 where a.v = 2 and x > a.v", "insert into p.a.b (v) values (1)",
       "insert into p.x.b with a as (select 1 as v) select * from a", "select 1 as v from p.x.b where b.v > a or b.v || a = 'x' or b.v in unnest(a)", "select case when true then a else a end a from `p.x.b` a",
       "select b.v a, f(b.v) a, f(b.v) - a, v a from p.x.b a"].all
         fun t => !{ name := "m", texts := [t] : Writer }.writes "p.log.a" := by
-  have h (l : List Char) := writes_text (n := "m") (w := "p.log.a") (l := l)
-  constructor
-  · repeat (refine all_text h ?_ ?_; · decide +kernel)
-    exact List.all_nil
-  · repeat (refine all_text (fun l => congrArg not (h l)) ?_ ?_; · decide +kernel)
-    exact List.all_nil
+  repeat (refine all_text (p := fun t => !{ name := "m", texts := [t] : Writer }.writes "p.log.a") (fun l => congrArg not (writes_text (n := "m") (w := "p.log.a") (l := l))) ?_ ?_; · decide +kernel)
+  exact List.all_nil
 
 example : ["repeat call p.x.f(); until true end repeat", "if true then execute immediate 'x'; end if", "select 'open", "alter table p.l.c rename to d"].all fun t => { name := "m", texts := [t] : Writer }.unclear := by
   decide +kernel
@@ -972,8 +975,8 @@ example :
     let create := "create table if not exists p.l.runs (a int64)"
     let insert := "insert into p.l.runs (a) values (1)"
     let node (n hook : String) : RawNode := { name := n, aliases := [], kind := .table, compiledSql := "", declaredDeps := [], runs := .always [[.main, .sql .after hook]] }
-    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false, []⟩, ⟨"p.m.b", [insert], false, false, false, []⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
-      (besideNodes [] [] [⟨"start", [create], false, true, false, []⟩, ⟨"p.m.b", [insert], false, false, false, []⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
+    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false, [], [], []⟩, ⟨"p.m.b", [insert], false, false, false, [], [], []⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
+      (besideNodes [] [] [⟨"start", [create], false, true, false, [], [], []⟩, ⟨"p.m.b", [insert], false, false, false, [], [], []⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
   decide +kernel
 
 /-- 意味: `besideNodes` と `RawNode.withKeys` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/

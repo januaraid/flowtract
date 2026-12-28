@@ -1,7 +1,7 @@
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.Copies
-import Flowtract.Adapter.Logs
+import Flowtract.Adapter.OneName
 import Flowtract.Ask
 
 /-!
@@ -177,12 +177,12 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
     n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
-警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
+警告（`makerWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
 読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。 -/
 def Reading.linked (r : Reading) : Reading :=
   let nodes := r.linkedNodes
   { r with extraction := { r.extraction with content := { r.extraction.content with nodes, sources := besideSources r.extraction.content.sources nodes } }
-           warnings := r.warnings ++ strayWarnings r.extraction.content.nodes ++
+           warnings := r.warnings ++ makerWarnings r.writers r.extraction.content.sources nodes ++
              pointerReads r.pointers r.extraction.content.sources (r.fileTables.map (·.name)) r.extraction.content.nodes }
 
 /-- 題名: ツールがノードのほかに書くビューと同じ名前のテーブルを作るノードは、対応範囲の外とされる
@@ -311,8 +311,8 @@ def noInterferenceAsks : List Ask :=
   [
     { en := "Nothing outside the dependency closure (another action, hook or operation, another project, a manual change) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces, alters or drops a function, a procedure or a model that the SQL of the closure uses, directly or through another function."
       ja := "依存閉包の外の何物も（ほかのアクション、フック、操作、ほかのプロジェクト、手作業の変更）、依存閉包の表に書き込んだり、それを変えたり、その列にマスキングを設定したりせず、依存閉包の SQL が、直接に、またはほかの関数を通して使う関数、手続き、モデルを作ったり、置き換えたり、変えたり、消したりもしない。"
-      more := "With a masking, a later statement would read other values than were written. Flowtract did not check whether a node of the project outside the closure writes these tables or makes these functions, procedures or models."
-      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。プロジェクトの、依存閉包の外のノードがこれらの表に書き込むか、これらの関数、手続き、モデルを作るかどうかを、Flowtract は調べていない。" } ]
+      more := "With a masking, a later statement would read other values than were written. Entries of the project outside the closure whose text names an input table or such an object in a way that can change it are listed as warnings."
+      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。プロジェクトの、依存閉包の外の要素のうち、読む入力テーブルか、これらのものを変えうることが文に書かれているものは、警告に挙がる。" } ]
 
 /-- 意味: 依存閉包の外から干渉が無いことを、外部で確認する前提として述べる文。 -/
 def noInterferencePremise : String := Ask.full noInterferenceAsks
@@ -373,8 +373,8 @@ def completeRunAsks : List Ask :=
   [
     { en := "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies."
       ja := "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に実行される。"
-      more := "After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model."
-      moreJa := "失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。" } ]
+      more := "A new run of the whole closure after a failure is covered: it starts from the tables the failed run left, and the stated premises have to hold of them. A run of only the nodes that failed or were skipped (such as dbt retry), a run of another part of the closure and a run in another order are not covered: the tables are not those of the formal model."
+      moreJa := "失敗の後に、閉包の全体を新しく実行することは、検証の対象に含まれる。その実行は、失敗した実行が残した表から始まり、述べた前提は、その表について成り立たなければならない。失敗したノードと飛ばされたノードだけの実行（dbt retry など）、閉包のほかの一部だけの実行、違う順の実行は、対象に含まれない。表が、形式モデルのものではないからである。" } ]
 
 /-- 意味: 閉包の実行が、依存の順に、最後まで成功することを、外部で確認する前提として述べる文。 -/
 def completeRunPremise : String := Ask.full completeRunAsks

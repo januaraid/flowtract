@@ -286,7 +286,7 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
                 (∀ p, EndsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw path begins texts t k) ∨
                 (KeyEnded (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw path begins texts t k ∧
                   (t = a.raw.name → k ∈ a.raw.gone → ∃ r, k.refers = some r ∧ (a.raw.name, GoogleSql.endedText t r.1) ∈ d.statementPremises)))))) := by
-  obtain ⟨f, ds, done, h1, h2, -, -, -, -, -, -, h4⟩ := step_told h
+  obtain ⟨f, ds, done, h1, h2, -, -, -, -, -, -, h4⟩ := step_keys_told h
   refine ⟨f, ds, done, h1, h2, fun t k hk hw before e after hd hn => ?_⟩
   have h5 := List.findSome?_eq_none_iff.1 (by simpa only [looseKey?] using h4) (t, k) hk
   dsimp only at h5
