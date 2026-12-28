@@ -82,7 +82,7 @@
 | `WHILE c DO` | `Prog.loop`、`Shape.turn` | 済\* | 書いた回数で足りなければ、読んだ側が失敗しうる。葉は `whilst_matched`、`repeats_matched`、`loop_matched`（`Said/Loops.lean`）。抜ける所で何も読まないことは `leave_empty` と `out_rests`。どの回も、同じ書かれた条件と本体を読んだものであることは、前提で、渡された変換については、まだ述べていない |
 | `LOOP`（中に `IF c THEN BREAK; END IF` が 1 つ） | 同上、`exitIn` | 済\* | 同上 |
 | `REPEAT … UNTIL c` | 同上 | 済\* | 同上 |
-| `FOR x IN (SELECT … FROM UNNEST([…]))`、`GENERATE_ARRAY` | `Prog.each`、`Shape.row` | 済\* | 行の並びが、どの時刻にも同じこと。行に FLOAT64 があるものは、断る。渡された変換について行の並びを示す部品は `Tree.for_round`。葉は `each_matched`（行の無いものは `unturned_matched`）で、行の並びは `listed_rounds`。行が 2 つ以上なら `WITH OFFSET` の順の `ORDER BY` が要る。無いものは、一時的に断る（下の「一時的に断る形」）。書かれた FOR の意味は、`ORDER BY` が無ければ、どの順も許す |
+| `FOR x IN (SELECT … FROM UNNEST([…]))`、`GENERATE_ARRAY` | `Prog.each`、`Shape.row` | 済\* | 行の並びが、どの時刻にも同じこと。行に FLOAT64 があるものは、断る。渡された変換について、1 回分の行は `Tree.for_round`、回が 0 回目から順に 1 度ずつ並ぶことは `Translate.step_turns`。葉は `each_matched`（行の無いものは `unturned_matched`）で、行の並びは `listed_rounds`。行が 2 つ以上なら `WITH OFFSET` の順の `ORDER BY` が要る。無いものは、一時的に断る（下の「一時的に断る形」）。書かれた FOR の意味は、`ORDER BY` が無ければ、どの順も許す |
 | 行が 0 の `FOR` | `Shape.unturned` | 済\* | |
 | ラベル、ほかの `BREAK`、`CONTINUE` | — | 断る | |
 
@@ -235,7 +235,7 @@
 | スクリプトの手続きの `CALL` | `call` | `Calls`、`Backs`。写しの並びが、引数と変数の値を保つこと | `sound_opened`、`ReferenceCall.lean` | はい |
 | `CREATE PROCEDURE`、`CREATE FUNCTION` | `procedure`、`function` | `Creates`。本体の検査で断られないことを、示す前提に結び付けること。後の呼び出しを本体に置き換えること（`VarTypes.Sees`） | `Tree.item_rewritten`、`item_inner` | はい |
 | トランザクション | `committed`、`undone` | `Undoes`。`written` は、`BEGIN` までに書いた行が、読む列に合うこと、`before` は、書いたとは限らないテーブルの、スクリプトの前の中身についての前提。`undone` の `Calm` は、`Code.Plain.calm` から | `committed_matched`、`undone_matched`、`made_restored`、`Matched.made`、`Matched.altered`、`step_rollbacks`、`WrittenItems.rollback`、`ReferenceUndo.lean` | はい |
-| JavaScript の関数、性質だけの分かる関数 | （どの構成子でも、式の意味） | 関数の答えが、選んだ意味の答えの 1 つであること。`World.Agrees` は使わない。答えを 1 つの世界にまとめること | `timely_all`、`ReferenceTime.lean`、`case_limiting` の形 | はい |
+| JavaScript の関数、性質だけの分かる関数 | （どの構成子でも、式の意味） | 関数の答えが、選んだ意味の答えの 1 つであること。`World.Agrees` は使わない。答えを 1 つの世界にまとめることは `Core.conforms_voiced` が述べる | `timely_all`、`Translate.step_answered_run`、`ReferenceTime.lean`、`case_limiting` の形 | はい |
 | 中の制限、型付きの定数 | `set`、`declare` | `Assigns` の `type`、`coerced`、`Bounded` を広げること。結論は `Takes`、`Ty.steady`、`Computes`。配列の変数は済み（`settled_steady`。NULL の配列は、NULL のままと空の配列の両方を許す）。残りは、中の制限と、型付きの定数 | `ReferenceAssign.lean`、`ReferenceLimits.lean` | はい。`Assigns` は変えず、`AssignsMore` を足す |
 | 契約による `CALL` と `EXECUTE IMMEDIATE` | `outside`（条件は `Sim` のまま） | 契約の 1 つの効果（`World.outside`）を、読んだ文の並びが許すこと。`outside` の求める `Sim` を、`sim_tables` と同じ形の補題で示す | `step_effects`、`item_refilled`、`refilled_keeps` | はい |
 

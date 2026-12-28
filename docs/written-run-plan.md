@@ -50,7 +50,7 @@ theorem verified_written (i : Input) (L : Project)
 | 仮定 | 今どこにあるか | 引き受けるもの | 状態 |
 |---|---|---|---|
 | パイプラインが失敗しえない | `step_said_run` の `normal` | 検証の成立（正常終了の証明。`verified_history` の 1 つ目の結論） | `verified_branches` で、枝を選んだ後についてだけ、つないだ。書かれたスクリプトについては残る |
-| 外の処理の答えが、製品の 1 つの世界のもの | `World` と `RunWorld` の対応 | 契約の内容は示す前提。答えを 1 つの世界にまとめることは定理（`timely_all`） | 答えの 1 つずつが入ることは済。まとめることは残る |
+| 外の処理の答えが、製品の 1 つの世界のもの | `World` と `RunWorld` の対応 | 契約の内容は示す前提。答えを 1 つの世界にまとめることは定理（`Core.conforms_voiced`、`Tree.meaning_voiced`） | 関数の答えは済（`Translate.step_answered_run`）。文として始める外の処理（契約で扱う `CALL` と `EXECUTE IMMEDIATE`）は残る |
 | 外の処理の答えが、宣言した数の列を持つ | `Hands.total` など | 示す前提（契約の一部） | 答えの文に名前を挙げた（b4fc273e） |
 | 関数の意味が、文の始まりの時刻の順に並ぶ | `Chosen.ordered`、`hA` | 定理（`MomentsFit` から。`E` は、実行の時刻から選ぶ） | 残る |
 | 読むだけの入力の内容が、文の間で変わらない | 仮定ではなくなった | 済み：`step_said_run`、`step_branches_run`、`verified_branches` は、時点ごとの内容 `T` で述べる | 済 |
