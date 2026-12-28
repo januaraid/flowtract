@@ -180,7 +180,7 @@ theorem step_refilled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 
 /-- 題名: 渡された変換のどのスクリプトでも、EXECUTE IMMEDIATE … INTO の文は、どれも、書いたとおりの形の問い合わせとして読まれている
 
-述べていないこと: 書いた形の問い合わせが、元の文のとおりの値を変数に入れること。`GoogleSql.Tree.into_value` が、形についての仮定の下で述べる。
+述べていないこと: 書いた形の問い合わせが、元の文のとおりの値を変数に入れること。`GoogleSql.Tree.picks_permits` と `held_permits` が、形についての仮定の下で述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
