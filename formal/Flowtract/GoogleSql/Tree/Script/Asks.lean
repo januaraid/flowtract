@@ -26,9 +26,6 @@ structure Asks where
   tvf : String → Sig → List Kept → List TvfArg → Prop
   table : String → Prop
 
-/-- The function PIVOT compares with (`Agg.whereSame`). -/
-def sameFn : Fn := ⟨"GoogleSQL:$is_not_distinct_from", ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩
-
 mutual
 /-- 意味: 式の中のどこで使っているものが、`ask` の求めることを満たすこと。 -/
 def Expr.Meets (ask : Asks) : Expr → Prop

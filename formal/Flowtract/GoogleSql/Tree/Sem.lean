@@ -469,6 +469,9 @@ def SetRows (kind : String) (vss : List (List (List Value))) (ds : List (List Va
 
 /-! ### PIVOT and UNPIVOT -/
 
+/-- The function PIVOT compares with (`Agg.whereSame`). -/
+def sameFn : Fn := ⟨"GoogleSQL:$is_not_distinct_from", ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩
+
 /-- 意味: `PIVOT` の列に入る集約。`FOR` の式の値が、`IN` に並べた値と同じ行だけを読む。NULL は NULL と同じ値とする。 -/
 def Agg.whereSame (target value : Expr) : Agg → Option Agg
   | .mk f t as d n none is l =>

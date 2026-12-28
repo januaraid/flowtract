@@ -29,16 +29,16 @@ use std::time::Instant;
 
 use flowtract_core::value::{self, Value};
 
-use crate::bounded::{self, Ended, DEFAULT_LIMITS};
+use crate::bounded::{self, Ended, Limits};
 use crate::Outcome;
 
 /// Runs the translator in a mode, with the document on its standard input; the parsed answer, or the end.
-fn ask(translator: &Path, mode: &str, op: &str, input: Value) -> Result<Value, Outcome> {
+fn ask(translator: &Path, mode: &str, op: &str, limits: &Limits, input: Value) -> Result<Value, Outcome> {
     let failed = |m: String| Outcome::Failed(format!("flowtract-translate {} {}", mode, m));
     let cmd = bounded::command(translator, &[mode]);
-    match bounded::run_lean(cmd, input.text().into_bytes(), Some(&DEFAULT_LIMITS.bounds(Instant::now()))) {
+    match bounded::run_lean(cmd, input.text().into_bytes(), Some(&limits.bounds(Instant::now()))) {
         Err(e) => Err(failed(e.to_string())),
-        Ok(Ended::Stopped(by)) => Err(DEFAULT_LIMITS.interrupted(by, "nothing was written")),
+        Ok(Ended::Stopped(by)) => Err(limits.interrupted(by, "nothing was written")),
         Ok(Ended::Exited { status, stdout, stderr, .. }) => {
             let said = String::from_utf8_lossy(&stderr).trim().to_string();
             match status.code() {
@@ -103,9 +103,10 @@ pub fn init(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome {
         Ok(o) => o,
         Err(o) => return o,
     };
+    let limits = crate::read::limits_of(&options);
     let opts = options_value(&options);
     let first = Value::Obj(vec![("options".into(), opts.clone()), ("tag".into(), tag_value(tag)), ("existing".into(), Value::Null)]);
-    let need = match ask(translator, "--init", "init", first) {
+    let need = match ask(translator, "--init", "init", &limits, first) {
         Ok(v) => v,
         Err(o) => return o,
     };
@@ -126,7 +127,7 @@ pub fn init(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome {
     }
     let existing: Vec<Value> = paths.iter().filter(|p| fs::symlink_metadata(out.join(p)).is_ok()).map(|p| Value::s(p)).collect();
     let second = Value::Obj(vec![("options".into(), opts), ("tag".into(), tag_value(tag)), ("existing".into(), Value::Arr(existing))]);
-    let answer = match ask(translator, "--init", "init", second).map(|v| answer_of(&v)) {
+    let answer = match ask(translator, "--init", "init", &limits, second).map(|v| answer_of(&v)) {
         Ok(Some(a)) => a,
         Ok(None) => return Outcome::Failed("flowtract-translate --init gave an answer that cannot be read".into()),
         Err(o) => return o,
@@ -193,6 +194,7 @@ pub fn upgrade(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome
         Ok(o) => o,
         Err(o) => return o,
     };
+    let limits = crate::read::limits_of(&options);
     let project = PathBuf::from(option(&options, "project").unwrap_or(""));
     let has_project = option(&options, "project").is_some();
     let (lakefile, toolchain) = (project.join("lakefile.toml"), project.join("lean-toolchain"));
@@ -217,7 +219,7 @@ pub fn upgrade(args: &[String], translator: &Path, tag: Option<&str>) -> Outcome
         ("lakefileLean".into(), Value::Bool(lean)),
         ("toolchain".into(), opt_value(&chain)),
     ]);
-    let answer = match ask(translator, "--upgrade", "upgrade", input).map(|v| answer_of(&v)) {
+    let answer = match ask(translator, "--upgrade", "upgrade", &limits, input).map(|v| answer_of(&v)) {
         Ok(Some(a)) => a,
         Ok(None) => return Outcome::Failed("flowtract-translate --upgrade gave an answer that cannot be read".into()),
         Err(o) => return o,

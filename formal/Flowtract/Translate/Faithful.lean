@@ -634,7 +634,7 @@ theorem Delivered.finder_same (d : Delivered) {cs : List ContractDecl} (hs : d.S
 theorem Delivered.Separate.covers {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) {p : String → GoogleSql.Core.Branch} {U : Type} {H : String → FullTables U}
     (hH : d.History p H) :
     ∃ F : FullTables U, d.Holds p H F ∧ F.Fits (d.goal.inputs ++ d.goal.present p) ∧ (∀ t ∈ d.goal.states, (p t.table).present = (F t.table).isSome) ∧
-      (∀ t ∈ d.inputs, ∃ k, F t.table = H k t.table) ∧ ∀ a ∈ d.readers.added, ∃ k, F a.2 = H k a.1 := by
+      (∀ t ∈ d.inputs ++ d.states, ∃ k, F t.table = H k t.table) ∧ ∀ a ∈ d.readers.added, ∃ k, F a.2 = H k a.1 := by
   obtain ⟨F, h1, h2⟩ := hs.good.every_history p (fun k m => H (GoogleSql.Tree.finder d.target k) m)
     (fun y => match d.readers.added.find? (·.2 == y) with | some a => H "" a.1 | none => H "" y) (fun k k' _ _ m hm => hH.same _ _ m hm)
     (fun k k' h => funext fun m => congrFun (d.finder_same hs hH.one h) m)
@@ -670,7 +670,7 @@ theorem Delivered.Separate.covers {d : Delivered} {cs : List ContractDecl} (hs :
   have kept : ∀ t ∈ d.states, ∃ k, F t.table = H k t.table := by
     intro t ht
     exact plain _ (fresh t (List.mem_append_right _ ht))
-  refine ⟨F, fun k m h => (h1 k h.1 m h.2).symm, ?_, ?_, fun t ht => plain _ (fresh t (List.mem_append_left _ ht)), named⟩
+  refine ⟨F, fun k m h => (h1 k h.1 m h.2).symm, ?_, ?_, fun t ht => plain _ (fresh t ht), named⟩
   · have hin : ∀ t ∈ d.inputs, ∃ rows, F t.table = some rows ∧ ∀ r ∈ rows, r.Fits t.columns := by
       intro t ht
       obtain ⟨k, e⟩ := plain _ (fresh t (List.mem_append_left _ ht))
