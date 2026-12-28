@@ -3,6 +3,7 @@ import Flowtract.Words.Assess
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Translate.Render
 import Flowtract.Translate.MadeApart
+import Flowtract.Translate.MadeFound
 
 /-!
 # Words for the choice of a contract, and for `ML.DISTANCE`
@@ -60,6 +61,9 @@ reading_phrase ctSearchedClause (w : List Nat) (os : List String) (a : Args) (t 
 reading_phrase ctMadeAsk (c : String) : "BigQuery の文書から取った、{c}の性質についての確認" := Translate.madeAsk c
 
 reading_names Flowtract.Translate.withSearches_only : "cs" => "プロジェクトの契約", "made" => "呼び出しの形", "c" => "使う契約", "x" => "述べられた契約", "s" => "その形", "i" => "その番号"
+reading_names Flowtract.Translate.searchesIn_all : "descriptor" => "記述子集合のバイト列", "ps" => "答えのバイト列の並び", "l" => "集めた形", "ds" => "型の表", "p" => "答えの1つ", "m" => "答えのメッセージ", "c" => "呼び出し", "s" => "呼び出しの形"
+reading_phrase ctSearchesIn (d : ByteArray) (ps : List ByteArray) : "記述子集合{d}で読んだ、答え{ps}の中の VECTOR_SEARCH の呼び出しの形のすべて（文の答えに読めないものがあれば、その理由）" := Translate.searchesIn d ps
+reading_phrase ctSearchOf (c : Proto.Msg) : "{c}が VECTOR_SEARCH の呼び出しで、形が読めるなら、その形（そうでなければ値なし）" := Translate.searchOf c
 reading_names Flowtract.Translate.ContractDecl.builtin_realizable : "d" => "作った契約のデータ"
 reading_names Flowtract.GoogleSql.Core.searched_rows : "ts" => "探される表の型", "us" => "検索の表の型", "B" => "探される表", "Q" => "検索の表", "options" => "引数の名前", "a" => "引数",
   "t" => "結果", "k" => "上限", "x" => "検索の行", "y" => "探される行", "r" => "結果の行"

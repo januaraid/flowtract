@@ -27,6 +27,8 @@ Verify the targets concerned again, and write the proofs over such variables aga
   `CREATE TABLE FUNCTION` statement of the project (an operation, a dbt function, a hook) that writes its result type, the query is examined with that type instead of a guessed one, and its
   output columns are passed on, so that the tables behind it are examined too. The missing contract stays an obstacle, and nothing becomes in range by it. In the JSON form: a new
   basis `statedType`, a new value `sqlAndStatedTypes` of `columnsFrom`, and the feature `examined with columns that rest on a function without an external contract` on every node that reads such a table.
+- **A query may read a source that the project declares without naming it as a dependency of the table**, and a table whose maker surely ends before it by the other dependencies.
+  Both change nothing about the order of the run. Until now such a target ended with 3.
 - **RETURN on the way in a script**: `IF c THEN RETURN; END IF;` with statements behind it. They are read as the ELSE part. Still refused (4): RETURN in a loop, among the statements of a handler, in a called procedure, in a block or a
   `CASE x` with statements behind it (`CASE WHEN x = …` is read), and one in the ELSE part while the THEN part goes on; statements that are refused under a condition (CREATE among them) are refused behind such an IF, too.
 - **UPDATE, DELETE, MERGE and TRUNCATE beside a query, on a declared table with an expiration** (`expires`). Until now only INSERT was accepted
@@ -85,6 +87,12 @@ Verify the targets concerned again, and write the proofs over such variables aga
   `f(a STRING, b STRING)` was changed to `f(b STRING, a STRING)` with the same code, the contract of the earlier function went on being used. The `variant`
   has a line `parameter <name>` for every parameter now (`docs/translate-guide.md` chapter 5). A contract in the earlier form is not used; the refusal (4) prints the
   form to write.
+- **Descriptions and policy tags of columns on a Dataform materialized view are refused (4).** Dataform sends them after it has made the view, and BigQuery refuses the call (`Schema update for
+  materialized views is not supported`), so that the action fails and what waits for it does not run. Until now this was listed for confirmation outside. Leave the columns out, or make the action a table.
+  A description or labels of the view itself stay accepted; that BigQuery accepts that call is listed for confirmation outside.
+- That BigQuery accepts policy tags on the columns of a Dataform view that is not materialized is listed for confirmation outside.
+- SQL texts of a Dataform artifact (operations before and after a query, `incrementalPredicates`, `operations`) that contain no visible ASCII character and are not plain blank space, such as a lone
+  no-break space, are refused (4). Dataform leaves some of them out. Remove the text.
 - **Contracts for functions that the project itself makes have to be written anew.** Where a statement of the closure makes a function of a dataset whose body Flowtract does
   not read (JavaScript, Python, remote, a parameter of ANY TYPE, a query in the body, a table function), the `variant` of its contract states that statement
   (`docs/translate-guide.md` chapter 5). Without it, or with another statement, the refusal (4) prints the form to write.

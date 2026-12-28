@@ -68,6 +68,10 @@ reading_phrase pcJobsOf (n : Adapter.RawNode) (cs : List String) (p : Adapter.Ru
     "実行の種類が{p}のときに{n}が送る、ジョブの文字列の一覧（既存のテーブルの列：{cs}、書けなければ止まる理由）" := Translate.jobsOf n cs p
 reading_phrase pcTableScript (n : Adapter.RawNode) (s : Translate.Start) (ts : List String) :
     "{n}のテーブルを、実行の前の状態によらずに作り直すスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.tableScript n s ts
+reading_phrase csOperationScript (n : Adapter.RawNode) (s : Translate.Start) (ws ts : List String) :
+    "操作{n}を、スクリプトの形に書いたもの（前もって分かっていること：{s}、文の書くテーブル：{ws}、ジョブの文字列：{ts}）" := Translate.operationScript n s ws ts
+reading_phrase csOperationAll (n : Adapter.RawNode) (st : Translate.Start) (ws : List String) (s : Tree.Scope) (cs : List Tree.Command) :
+    "操作{n}の文{cs}を、宣言されたキーの確認で前後からはさんだもの（前もって分かっていること：{st}、文の書くテーブル：{ws}、読み終えた範囲：{s}）" := Translate.operationAll n st ws s cs
 reading_phrase pcCreateScript (n : Adapter.RawNode) (s : Translate.Start) (ts : List String) :
     "前の内容を持ち越すノード{n}のテーブルがまだ無いときに、それを作るスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.createScript n s ts
 reading_phrase pcUpdateScript (n : Adapter.RawNode) (s : Translate.Start) (own : Tree.ScopeTable) (ts : List String) :
