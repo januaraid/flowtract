@@ -66,6 +66,13 @@ theorem Apart.reads {a p : Expr} (h : Apart M a p) : ∀ i ∈ p.reads, i ∈ a.
   | sub | extern => exact fun _ h => h
   | operand _ _ ih => intro i hi; simp only [Expr.reads, List.mem_append]; exact .inr (ih i hi)
   | call hm _ ih => intro i hi; simp only [Expr.reads]; exact mem_readsAll.2 ⟨_, (List.mem_filter.1 hm).1, ih i hi⟩
+  | inside _ =>
+    intro i hi
+    simp only [insideCall, Expr.reads] at hi ⊢
+    obtain ⟨a, h1, h2⟩ := mem_readsAll.1 hi
+    rcases insideArgs_mem h1 with ⟨_, _, rfl⟩ | h1
+    · simp [Expr.reads] at h2
+    · exact mem_readsAll.2 ⟨a, (List.mem_filter.1 h1).1, h2⟩
   | cast _ ih | getField _ ih | withExpr _ ih => intro i hi; simp only [Expr.reads]; exact ih i hi
   | makeStruct hm _ ih => intro i hi; simp only [Expr.reads]; exact mem_readsAll.2 ⟨_, hm, ih i hi⟩
 

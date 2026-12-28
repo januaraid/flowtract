@@ -839,6 +839,24 @@ theorem declaredSchemas_ages {sha : ByteArray → String} {i : StepInput} {conte
             · have := Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h2 a (e ▸ ha))
               simpa using List.find?_eq_none.1 this n hn
 
+/-- No accepted declaration is of a node of the project. -/
+theorem declaredSchemas_free {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
+    (h : declaredSchemas sha i content = .ok (declared, digest)) : ∀ t ∈ declared, t.table ∉ content.names := by
+  unfold declaredSchemas at h
+  split at h
+  · split at h <;> cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · rename_i h1
+          split at h <;> cases h
+          intro t ht hc
+          exact absurd (List.find?_eq_none.1 h1 t ht) (by simpa using hc)
+
 theorem declaredSchemas_unique {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
     (h : declaredSchemas sha i content = .ok (declared, digest)) {a b : Schema.Table} (ha : a ∈ declared) (hb : b ∈ declared) (hn : a.table = b.table) : a = b := by
   have hw : Schema.wellFormed declared = true := by
@@ -919,13 +937,13 @@ def closureNodes (content : Content) (closure : List String) : M (List RawNode) 
 
 /-- 意味: ノードの実行が、クエリの結果を自分のテーブルに書くことだけからなるかどうか。更新でもなく、前後に実行する
 SQL も、強制される列の契約も無い。契約があると、列の順序、型への変換、長さや NULL の制限は、クエリではなく、送る文が決める。そうでない
-ノードと、ほかの要素がキーを宣言するテーブルのノード（`RawNode.late`）は、送るジョブを文ごとに読む（`Translate.Scripts`）。 -/
-def queryOnly (n : RawNode) : Bool := n.incremental.isNone && n.runs.onlyMain && n.contract.isEmpty && n.late.isEmpty
+ノードと、ほかの要素がキーを宣言するテーブルのノード（`RawNode.late`）と、最初に確かめるキーのあるノード（`RawNode.readKeys`）は、送るジョブを文ごとに読む（`Translate.Scripts`）。 -/
+def queryOnly (n : RawNode) : Bool := n.incremental.isNone && n.runs.onlyMain && n.contract.isEmpty && n.late.isEmpty && n.readKeys.isEmpty
 
 /-- 意味: コンパイル済みのクエリだけから変換するノードには、強制される列の契約が無い。 -/
 theorem queryOnly_contract {n : RawNode} (h : queryOnly n = true) : n.contract = [] := by
   simp only [queryOnly, Bool.and_eq_true, List.isEmpty_iff] at h
-  exact h.1.2
+  exact h.1.1.2
 
 /-- 意味: ノードの宣言に、更新も、NULL を許さない列も無いこと。論理ビューとマテリアライズドビューには行を書き込まないので、どちらの宣言も扱わない。 -/
 def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)

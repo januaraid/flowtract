@@ -93,7 +93,7 @@ theorem reads_flag {n : String} {b : Bool} {e : Expr} (h : e.readsFlag n = true)
     obtain ⟨h1, rfl⟩ := h
     refine .call (Fn.variable_plain h1).1 .nil ?_
     simp only [Meaning.reading, h1]
-    exact ⟨trivial, _, hV, rfl⟩
+    exact .inl ⟨trivial, _, hV, rfl⟩
   · cases h
 
 theorem isBool_ev {b : Bool} {e : Expr} (h : e.isBool b = true) : Expr.Ev M x o r e (.ok (some (.bool b))) := by

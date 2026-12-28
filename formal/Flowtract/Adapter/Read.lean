@@ -1,7 +1,7 @@
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.Copies
-import Flowtract.Adapter.Makers
+import Flowtract.Adapter.OneName
 import Flowtract.Ask
 
 /-!
@@ -169,8 +169,11 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
   let procs := knownProcedures names made r.writers
   let unread := (r.writers.flatMap fun w => w.keysUnread names made procs).eraseDups
   let keys := (byEntry.map (·.2)).eraseDups
-  (besideNodes (r.besides.map (·.1)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map fun n =>
-    (n.withKeys byEntry unread keys r.extraction.content.nodes).withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
+  let ns := besideNodes (r.besides.map (·.1)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)
+  let beside := ns.flatMap (·.beside)
+  ns.map fun m =>
+    let n := m.withKeys byEntry unread r.writers beside keys r.extraction.content.nodes
+    n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
 警告（`makerWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
@@ -193,8 +196,8 @@ theorem pointer_taken_unsupported (r : Reading) (p : String × String) (hp : p �
     (hn : n ∈ r.linked.extraction.content.nodes) (h : p.1.toLower = n.name.toLower) : n.unsupported ≠ [] := by
   obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
   have h1 : sameName p.1 n'.name = true := beq_iff_eq.2 h
-  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_append_left _ (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, ?_⟩, rfl⟩))))
-  rw [h1]; rfl
+  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ _ _).2 (.inr (List.mem_append_left _ (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, ?_⟩, rfl⟩))))
+  simp only [RawNode.withKeys, h1, Bool.true_or]
 
 /-- **A node whose name can stand for a table is taken for a writer of it.** Whether it is in the dependency closure makes no difference.
 
@@ -209,7 +212,7 @@ theorem unsure_writer_unsupported (r : Reading) {w : String × String} (hw : w �
     (hn : n ∈ r.linked.extraction.content.nodes) {d : String} (hd : d = n.name ∨ d ∈ n.declaredDeps ∨ d ∈ n.helpers) (hne : d ≠ w.1)
     (h : Schema.mayStandFor (w.1.toList.map Char.toLower) (d.toList.map Char.toLower) = true) : n.unsupported ≠ [] := by
   obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
-  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_append_right _ (List.mem_append_left _
+  refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ _ _).2 (.inr (List.mem_append_right _ (List.mem_append_left _
     (List.mem_flatMap.2 ⟨w, List.mem_filter.2 ⟨hw, hu⟩, List.mem_map.2 ⟨d, List.mem_filter.2 ⟨List.mem_eraseDups.2 ?_, ?_⟩, rfl⟩⟩)))))
   · exact List.mem_cons.2 (hd.imp_right List.mem_append.2)
   · simpa [hne] using h
@@ -369,8 +372,8 @@ def completeRunAsks : List Ask :=
   [
     { en := "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies."
       ja := "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に実行される。"
-      more := "After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model."
-      moreJa := "失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。" } ]
+      more := "A new run of the whole closure after a failure is covered: it starts from the tables the failed run left, and the stated premises have to hold of them. A run of only the nodes that failed or were skipped (such as dbt retry), a run of another part of the closure and a run in another order are not covered: the tables are not those of the formal model."
+      moreJa := "失敗の後に、閉包の全体を新しく実行することは、検証の対象に含まれる。その実行は、失敗した実行が残した表から始まり、述べた前提は、その表について成り立たなければならない。失敗したノードと飛ばされたノードだけの実行（dbt retry など）、閉包のほかの一部だけの実行、違う順の実行は、対象に含まれない。表が、形式モデルのものではないからである。" } ]
 
 /-- 意味: 閉包の実行が、依存の順に、最後まで成功することを、外部で確認する前提として述べる文。 -/
 def completeRunPremise : String := Ask.full completeRunAsks

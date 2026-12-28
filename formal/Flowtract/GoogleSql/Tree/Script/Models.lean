@@ -4,7 +4,7 @@ import Flowtract.GoogleSql.Tree.Script.Objects
 /-!
 # Flowtract.GoogleSql.Tree.Script.Models — no model that a statement speaks of is lost
 
-A node that uses a model has to wait for the operation that makes it (`Translate.step_models`). That comparison is worth what the list of the models of an operation is worth. This file shows that the list
+What is recorded of the models of a script says which names hold a model (`Translate.step_kinds`) and what is there after it (`Translate.step_models_there`). Both are worth what the list is worth. This file shows that the list
 is complete for the statements that were read: what a statement makes, drops, changes or exports as a model (`RawStmt.models`) is recorded, and no later statement of the script takes the record away
 (`item_told`, `item_models`). `Translate.step_models_told` carries it to the delivered translation.
 -/

@@ -18,7 +18,7 @@ reading_noun mwDoing : "ノードが、読んだとおりの文ですること" 
 reading_phrase mwAsRead (i : Translate.StepInput) (d : Translate.Delivered) (rep : Adapter.ReadReport) (ds : Proto.Descriptors) (cs : List Translate.ContractDecl) (p : String → Core.Branch)
     (n : Translate.CoreNode) (q : Core.RunWorld → Tree.Doing) :
     "{q}は、場合{p}に{d}の{n}が、読んだとおりの文ですることであり、{i}に含まれる解析器の答えと、成果物の読み取り{rep}にあるそのノードの SQL から来る（メッセージの型の表：{ds}、契約：{cs}）"
-  note "Flowtract が書き加えた文は現れず、どこに書き加えたかも使わない。消えうる行が、走査のそれぞれで欠けていてよく、最初の文の前と文のそれぞれの後に、在るどのテーブルからも消えてよい。どのテーブルがどの期限を持つかは、宣言のとおり。ほかの者も書くテーブルを変える文は、その時点の内容を見つける。期限つきのテーブルの分割の列は、宣言のとおりの内容の入力でなければ、日付か時刻を持つことを求める。ほかの文が読むビューでは、渡された木を使う。することは、文の名前ごとの時点と、外部の処理の答えによる。"
+  note "Flowtract が書き加えた文は現れず、どこに書き加えたかも使わない。消えうる行が、走査のそれぞれで欠けていてよく、最初の文の前と文のそれぞれの後に、在るどのテーブルからも消えてよい。どのテーブルがどの期限を持つかは、宣言のとおり。ほかの者も書くテーブルを変える文は、その時点の内容を見つける。期限つきのテーブルの行は、宣言のとおりの内容の入力でなければ、列の数だけ値を持つことを求める。ほかの文が読むビューでは、渡された木を使う。することは、文の名前ごとの時点と、外部の処理の答えによる。"
   := Translate.AsRead i d rep ds cs p n q
 reading_phrase mwLeaves (H : String → Tree.Tables) (M : String → Tree.Meaning) (ps : List Tree.Doing) (t : String) (r : Except Core.Err (List (List Value))) :
     "文ごとに見つける内容{H}のもとで、{ps}を、ノードごとの解析木の意味{M}で順に行うと、対象{t}の結果として{r}が許される"

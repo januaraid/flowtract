@@ -101,8 +101,8 @@ def columnsAsks : List Ask :=
       ja := "表は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。TIMESTAMP と挙げた列は、ただの TIMESTAMP で、TIMESTAMP(12) ではない。" },
     { en := "A column listed without a collation has none, also not through a default collation of its table or dataset."
       ja := "照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" },
-    { en := "If the table has a primary key, its values are unique and not NULL; if it has a foreign key, its values occur in the table it refers to; whenever the table is read."
-      ja := "表に主キーが在るなら、その値には重複も NULL も無い。外部キーが在るなら、その値は、指すテーブルに在る。表が読まれるときには、いつもそうである。"
+    { en := "If the table has a primary key or a foreign key that the SQL and the settings of the project do not show, its rows satisfy it whenever the table is read: the values of a primary key are unique and not NULL, and those of a foreign key occur in the table it refers to. No such foreign key refers to a table that the pipeline makes."
+      ja := "プロジェクトの SQL と設定に現れない主キーか外部キーが表に在るなら、表が読まれるときには、いつも、その行はキーを守る。主キーの値には重複も NULL も無く、外部キーの値は、指すテーブルに在る。そのような外部キーは、パイプラインの作る表を指さない。"
       more := "BigQuery does not check a key, but may rely on it and then return other rows. Keys that the SQL of the project declares on the table where Flowtract can read them are listed apart."
       moreJa := "BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。プロジェクトの SQL がこの表に宣言していて、Flowtract が読めるキーは、別に挙げる。" } ]
 
@@ -251,9 +251,9 @@ def existingAsks : List Ask :=
       more := "A table keeps the one it was made with, also when its dataset has no default collation any more."
       moreJa := "表は、データセットの既定の照合順序が後で外されても、作られたときの照合順序を持ち続ける。" },
     { en := GoogleSql.unseenKeysFact
-      ja := "表に、プロジェクトの SQL と設定からは見えない主キーか外部キーが在るなら、その行は、読まれるときにはいつも、そのキーを守っている。"
+      ja := "表に、プロジェクトの SQL と設定から見えるもののほかに、主キーも外部キーも無い。"
       more := GoogleSql.unseenKeysMore
-      moreJa := "そのようなキーは、コードの前の版か、プロジェクトの外の文か、実行のときに計算される文が残したものでありうる。Flowtract は、プロジェクトの SQL と設定に見つけたキーを、行を加えるか変える文の後に確かめる。BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。" } ]
+      moreJa := "そのようなキーは、コードの前の版か、プロジェクトの外の文か、実行のときに計算される文が残したものでありうる。Flowtract は、プロジェクトの SQL と設定に見つけたキーを、行を加えるか変える文の後に確かめる。見つからないキーは確かめない。BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。そのようなキーが在るなら、消すか、プロジェクトの文に、定数の文字列で宣言する。" } ]
 
 /-- 意味: 前からあるテーブルの前提の文の、書き出し。`columns` は、期待する列の一覧。 -/
 def existingLead (table columns : String) : String := "The table " ++ table ++ ", with the columns " ++ columns ++ ": "
@@ -756,12 +756,6 @@ structure CoreNode where
   reads : List String
   versions : List String
   calls : List Callee
-  /-- The models that its statements make (`GoogleSql.Tree.Scope.modelNames`). -/
-  models : List String
-  /-- Those of `models` that are not there after its statements (`GoogleSql.Tree.Scope.goneModels`). -/
-  gone : List String := []
-  /-- The models that its statements change or write out (`GoogleSql.Tree.Scope.altered`). -/
-  altered : List String := []
   source : GoogleSql.Tree.Stage
 
 /-- 意味: 論理ビューのノードか。 -/
@@ -1089,7 +1083,7 @@ instance (d : Delivered) : Decidable d.Ordered := by unfold Ordered; infer_insta
 意味: 閉包のノードのどの名前も、入力テーブルのどの名前も、スクリプトの変数の名前（`GoogleSql.Tree.ofVariable`）ではないこと。 -/
 def namesApart (d : Delivered) : Bool := (d.trees.names ++ d.inputs.map (·.table)).all fun n => !GoogleSql.Tree.ofVariable n
 
-/-- **What a node calls is listed.** `Done.calls` is made when a node is read; the models a node uses (`Translate.step_models`) and the contracts a result rests on are found in that list, so the
+/-- **What a node calls is listed.** `Done.calls` is made when a node is read; the models a node uses (`Translate.Done.usesNow`) and the contracts a result rests on are found in that list, so the
 finished conversion is compared with it once more.
 
 意味: どのノードの、どの場合のどの問い合わせが呼ぶ外部の処理も、そのノードの一覧 `calls` にあること。 -/
@@ -1100,7 +1094,8 @@ def callsListed (d : Delivered) : Bool := d.nodes.all fun n => ((plansOf n.stage
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
 操作が残すテーブルを、それを依存先に宣言するノードが早すぎる時点で読むことは無く、残す操作はほかに無い（`Ordered`）。
-どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。どのノードの呼ぶ外部の処理も、そのノードの一覧にある（`callsListed`）。どのテーブルも、変数の名前を持たない（`namesApart`）。検証は、解決し直した
+どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。
+どのノードも、ほかのノードのスクリプトの文に付ける名前を使わない（`signed`）。どのノードの呼ぶ外部の処理も、そのノードの一覧にある（`callsListed`）。どのテーブルも、変数の名前を持たない（`namesApart`）。検証は、解決し直した
 定義について、同じことをもう一度確かめる。 -/
 structure Checked (d : Delivered) : Prop where
   typed : Stages.WellTyped d.data d.stages
@@ -1111,6 +1106,7 @@ structure Checked (d : Delivered) : Prop where
   ordered : d.Ordered
   apart : d.trees.apart = true
   reads : d.readsAgree = true
+  signed : d.trees.signed = true
   named : d.namesApart = true
   called : d.callsListed = true
 
@@ -1133,8 +1129,8 @@ instance (d : Delivered) : Decidable d.Fit := decidable_of_iff _ fit_iff.symm
 
 theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
     (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
-    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true ∧ d.namesApart = true ∧ d.callsListed = true :=
-  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9, h.10⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2⟩⟩
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true ∧ d.trees.signed = true ∧ d.namesApart = true ∧ d.callsListed = true :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9, h.10, h.11⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2⟩⟩
 
 instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff.symm
 

@@ -40,7 +40,7 @@ theorem helpers_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e �
     rw [show (fn m).name = m from rfl, hf]
     simp only [show ∀ t k, calledFor (fn m) [] t k = some op from fun t k => (show _ = calledOp m [] false t k from rfl).trans (ho t k), Option.some.injEq, exists_eq_left']
   have error : opOf "GoogleSQL:error" [] = some (.fn (.builtin (.other .raise))) := by decide +kernel
-  refine ⟨fun s res hs => ?_, ?_, fun t v res => ?_, fun t a b res => ?_, fun t b res => ?_, fun t v res => ?_, fun t v res => ?_, ?_, ?_⟩
+  refine ⟨fun s res hs => ?_, ?_, fun t v res => ?_, fun t a b res => ?_, fun t b res => ?_, fun t v res => ?_, fun t v res => ?_, ?_, ?_, meaning_whole ..⟩
   · have h0 : ∀ v, (Core.PosFn.rowNumber.run v s).Out res ↔
         if Core.InInt64 (s.row + 1 : Nat) then res = .ok (some (.int (s.row + 1 : Nat))) else res = .error (.size .rowNumber) := fun v => by
       rw [Core.PosFn.run, hs, ite_eq_left (show Core.PosFn.rowNumber.fits [] = true from rfl)]
@@ -72,7 +72,7 @@ theorem helpers_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e �
     · rw [show partsOf "GoogleSQL:$greater" = [[]] by decide +kernel, List.mem_singleton] at hp; subst hp; cases h1; exact he
     · rw [show partsOf "GoogleSQL:length" = [[]] by decide +kernel, List.mem_singleton] at hp; subst hp; cases h1; exact he
     · rw [show partsOf "GoogleSQL:error" = [[]] by decide +kernel, List.mem_singleton] at hp; subst hp; cases error.symm.trans h1; exact he
-  · rintro m hm ⟨-, h⟩
+  · refine fun m hm => ⟨fun ⟨_, h⟩ => ?_, fun _ h => h⟩
     rw [callee (by simp only [List.mem_cons, List.not_mem_nil, or_false] at hm; simp only [helperNames, List.mem_cons]; rcases hm with h | h | h | h | h | h <;> simp [h])] at h
     cases h
 

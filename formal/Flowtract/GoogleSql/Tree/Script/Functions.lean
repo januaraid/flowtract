@@ -273,10 +273,16 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
   · exact (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ _ => setOf_functions).gains
   · refine (draws_bind fun _ _ => draws_bind fun _ _ => ?_).gains
     split
+    · exact draws_refuse
+    split
     · exact setOf_functions
     · exact draws_notCovered
   · refine gains_bind fun a ha => gains_bind fun b hb => ?_
     obtain ⟨_, _, _, -, e⟩ := refilled_from hb
     exact fun _ e1 g hg => by cases e1; rw [e] at hg; exact .inl hg
+  · refine (draws_bind fun _ _ => draws_bind fun _ _ => ?_).gains
+    split
+    · exact draws_ok fun _ h => h
+    · exact draws_refuse
 
 end Flowtract.GoogleSql.Tree

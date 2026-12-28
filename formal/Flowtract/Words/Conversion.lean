@@ -207,7 +207,7 @@ reading_phrase deliveredDecls (d : Translate.Delivered) (all : List Core.Contrac
 reading_phrase deliveredPremises (d : Translate.Delivered) : "{d}について Flowtract が加える、実行環境の容量の前提の一覧"
   note "容量の種類と、そのもとになったノードの名前の組。" := d.premises
 reading_phrase deliveredChecked (d : Translate.Delivered) : "{d}は、変換が自分の結果について行う検査に通る"
-  note "形式モデルに型が付き、対象が閉包のノードであり、対象がビューなら閉包にテーブルのノードが無く、契約の相手が互いに異なり、操作が残すテーブルを、それを依存先に宣言するノードが操作の後に読み、どの文もほかのノードの途中の内容を読まず、どのノードも宣言された依存先だけを読む。" := d.Checked
+  note "形式モデルに型が付き、対象が閉包のノードであり、対象がビューなら閉包にテーブルのノードが無く、契約の相手が互いに異なり、操作が残すテーブルを、それを依存先に宣言するノードが操作の後に読み、どの文もほかのノードの途中の内容を読まず、どのノードも宣言された依存先だけを読み、ほかのノードのスクリプトの文に付ける名前を使わない。" := d.Checked
 reading_phrase deliveredContractsOk (d : Translate.Delivered) (all : List Core.Contract) :
     "{d}で使う契約のデータは、プロジェクトの契約の定数{all}にあるものと同じである" := d.ContractsOk all
 reading_phrase deliveredTreeDecls (d : Translate.Delivered) (cs : List Translate.ContractDecl) :
@@ -231,7 +231,7 @@ reading_phrase standInOf (c : Translate.ContractDecl) (deps : List String) (n : 
     "プログラムが作るテーブル{n}の代わりに解析する、契約{c}の相手を依存先{deps}の行の全体に対して呼ぶ問い合わせ" := Translate.standIn c deps n
 reading_phrase queryOfNode (cs : List Translate.ContractDecl) (n : Adapter.RawNode) : "契約：{cs}のもとで、{n}について解析する SQL"
   note "コンパイル済み SQL。プログラムが作るテーブルでは、契約から書いた問い合わせ。どちらも得られなければ、止まる理由。" := Translate.queryOf cs n
-reading_phrase nodeQueryOnly (n : Adapter.RawNode) : "{n}が、クエリの結果を書くことのほかに何もしない（更新も、前後の SQL も、強制される列の契約も、ほかの要素が宣言するキーも無い）かどうか" := Translate.queryOnly n
+reading_phrase nodeQueryOnly (n : Adapter.RawNode) : "{n}が、クエリの結果を書くことのほかに何もしない（更新も、前後の SQL も、強制される列の契約も、ほかの要素が宣言するキーも、最初に確かめるキーも無い）かどうか" := Translate.queryOnly n
 reading_phrase nodePlainView (n : Adapter.RawNode) : "{n}に、更新の宣言も、NULL を許さない列の宣言も無いかどうか" := Translate.plainView n
 reading_phrase nodeOnlyQuery (desk : String → Translate.Desk) (tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stmt) :
     "{n}を作るときに送る文の全体を、{desk}で読み（宣言したテーブル：{tables}、更新された依存先：{moved}）、直した並びに残るのが、{s}だけである"
@@ -297,8 +297,8 @@ reading_names Flowtract.Translate.queryOf_contract : "cs" => "契約の一覧", 
 reading_names Flowtract.Translate.queryOf_missing : "cs" => "契約の一覧", "n" => "ノード", "sql" => "解析するSQL", "c" => "契約"
 reading_names Flowtract.Translate.queryOf_code : "cs" => "契約の一覧", "n" => "ノード", "a" => "一方のプログラム", "b" => "もう一方のプログラム"
 reading_names Flowtract.Translate.step_origin : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "ノードのSQL", "tables" => "解析用のテーブル宣言", "t" => "宣言されたテーブル"
-reading_names Flowtract.Translate.step_view_statements : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "解析用のテーブル宣言", "moved" => "更新された依存先", "v" => "論理ビューのまま載るか", "stmt" => "残った問い合わせ"
-reading_names Flowtract.Translate.step_materialized : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "解析したSQL", "tables" => "依存先のテーブル", "moved" => "内容の変わったノード", "s" => "ノードの問い合わせ"
+reading_names Flowtract.Translate.step_view_statements : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "解析用のテーブル宣言", "v" => "論理ビューのまま載るか", "stmt" => "残った問い合わせ"
+reading_names Flowtract.Translate.step_materialized : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "解析したSQL", "tables" => "依存先のテーブル", "s" => "ノードの問い合わせ"
 reading_names Flowtract.Translate.step_cached : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "q" => "問い合わせの計画", "cols" => "列の型"
 reading_names Flowtract.Translate.cachedFault?_sound : "inputs" => "外部の入力テーブルの名前", "done" => "読み終えたノード", "cs" => "変換の結果", "k" => "並びの中の位置", "d" => "その位置のノード", "x" => "その変換", "q" => "問い合わせの計画", "cols" => "列の型"
 reading_names Flowtract.Translate.cachedFault?_stale : "inputs" => "外部の入力テーブルの名前", "done" => "読み終えたノード", "cs" => "変換の結果", "d" => "対象のノード", "b" => "土台のテーブルのノード", "t" => "土台のテーブルの名前"

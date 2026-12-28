@@ -26,11 +26,12 @@ def RawStmt.changes : RawStmt → List (String × Adapter.Made)
   | .aside (.alter .schema _) | .aside (.alter .cached _) | .aside (.schema _) | .aside (.model _) | .aside (.data _) | .unstored (.files _) | .index _
   | .query _ | .insert .. | .update .. | .delete .. | .merge .. | .truncate _ | .create _ | .assert .. | .access .. | .alter .. | .options .. => []
 
-/-- **The search by words finds every kind of statement that the product can read.**
+/-- **A reminder at build time, not a proof about the search.** That a statement which `RawStmt.changes` lists is written with these words is a premise here, and no theorem shows it. The gain is that a new kind of
+statement does not build before somebody has said what it changes.
 
-題名: 読める種類の文が関数、手続き、モデルを作るか、変えるか、消すなら、その文を書いた語の並びは、それを名指すものに数えられる
+題名: 読んだ文が関数、手続き、モデルを変え、その種類の語、`IF [NOT] EXISTS`、名前の順に書かれているなら、その語の並びは、変わるものを名指すものに数えられる
 
-文が、`RawStmt.changes` の挙げる語、`IF [NOT] EXISTS`、名前の順に書かれていることを前提とする。
+この順に書かれていることは、前提であり、示していない。
 
 変数:
 * `s` — 文。例: `DROP FUNCTION IF EXISTS d.f`
@@ -39,7 +40,7 @@ def RawStmt.changes : RawStmt → List (String × Adapter.Made)
 * `n`、`r` — 後の語から読める名前と、残り -/
 theorem RawStmt.changes_named {s : RawStmt} {kw : String} {o : Adapter.Made} (h : (kw, o) ∈ s.changes) {a b r : List Adapter.Word} {w : Adapter.Word} {n : String} (hw : w.is kw = true)
     (ha : Adapter.onlyUsed a.reverse = false) (hb : Adapter.pathAt (Adapter.pastIf b) = some (n, r)) (hn : o.named n = true) : Adapter.NamedIn o (a ++ w :: b) := by
-  refine ⟨a, w, b, n, r, rfl, ?_, ha, hb, hn⟩
+  refine ⟨a, w, b, rfl, ?_, ha, .inl ⟨n, r, hb, hn⟩⟩
   unfold RawStmt.changes at h
   split at h <;> try simp only [List.not_mem_nil, List.mem_singleton, Prod.mk.injEq] at h
   case h_1 | h_3 | h_4 =>
@@ -55,11 +56,12 @@ variable {sha : ByteArray → String} {i : StepInput}
 
 /-- **No entry of the project that can touch what the pipeline uses is passed over in silence.** This is the other half of `step_makers`: there an entry that is not before the node ends the translation.
 
-題名: 渡された変換では、依存閉包のノードが依存先として読まない作り手は、ノードの使うことになりうるものを作りうるなら、変換の警告が両方を挙げ、することのすべては文字列に無いなら、変換の警告が、作り手と、ノードの使うことになりうるもののすべてを挙げる
+題名: 渡された変換では、依存閉包のノードが依存先として読まない作り手は、ノードの使うことになりうるものを作りうるなら、変換の警告が両方を挙げ、することのすべては文字列に無いなら、変換の警告が作り手を挙げ、ノードの使うことになりうるもののすべてを持つ
 
 作り手は、成果物のすべての要素とすべてのノードである。操作、`on-run-start` と `on-run-end` のフック、モデルのフック、dbt の関数の別はない。
 
-述べていないこと: 使うものは、SQL の字面が挙げる名前によって述べる。変換だけが知る呼び出しは、`step_makers` が扱う。
+述べていないこと: 2 つ目の警告の文に書く名前は、持つもののうち `Adapter.Made.told` を満たすものだけである。ビューと、データセットの書かれていない関数の名前と、GoogleSQL の名前空間（`NET`、`ML` など）と同じ名前のデータセットの、
+2 つの部分だけの名前は、書かない。使うものは、SQL の文字列に書かれた名前（`Adapter.RawNode.usesShown`。呼び出しの書き方を問わず、定数だけから作る `EXECUTE IMMEDIATE` の文を含む）によって述べる。解析器の答えによるものは、断る側（`step_makers`、`step_made_first`）が扱う。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -74,13 +76,13 @@ variable {sha : ByteArray → String} {i : StepInput}
 theorem step_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ c ∈ d.nodes, ∃ n ∈ rep.reading.extraction.content.nodes, n.name = c.name ∧
       ∀ x ∈ Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes, x.entry.name ≠ n.origin →
-        (Adapter.readBefore (Adapter.waitsOf rep.reading.extraction.content.nodes) n).contains x.entry.name = false →
-        (∀ o, Adapter.Uses (Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes) (n.usesOf (Adapter.viewNames rep.reading.extraction.content.nodes) fun _ => []) o → x.Makes o →
+        ¬Adapter.Reads rep.reading.extraction.content.nodes n x.entry.name →
+        (∀ o, Adapter.Uses (Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes) (n.usesShown rep.reading.writers rep.reading.extraction.content.nodes) o → x.Makes o →
           ∃ t, Adapter.madeWarning n o x.entry.name t ∈ d.warnings) ∧
         (x.entry ∈ rep.reading.writers → x.entry.unclear = true → ∃ ts os es, Adapter.hiddenWarning n ts os es ∈ d.warnings ∧ x.entry.name ∈ es ∧
-          ∀ o, Adapter.Uses (Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes) (n.usesOf (Adapter.viewNames rep.reading.extraction.content.nodes) fun _ => []) o → o ∈ os) := by
+          ∀ o, Adapter.Uses (Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes) (n.usesShown rep.reading.writers rep.reading.extraction.content.nodes) o → o ∈ os) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
-  obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, ws, rfl⟩, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   have er := Option.some.inj (hf'.report.symm.trans hf.report)
   have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
@@ -125,8 +127,8 @@ theorem step_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
   rw [hr]
   refine ⟨fun o hu hm => ?_, fun hw hc => ?_⟩
   · obtain ⟨t, ht⟩ := hk.1 o hu hm
-    exact ⟨t, keep _ (sub _ ht) rfl (.inl rfl)⟩
+    exact ⟨t, List.mem_append_left _ (keep _ (sub _ ht) rfl (.inl rfl))⟩
   · obtain ⟨ts, os, es, ht, he, -, ha⟩ := hk.2 hw hc
-    exact ⟨ts, os, es, keep _ (sub _ ht) rfl (.inr rfl), he, ha⟩
+    exact ⟨ts, os, es, List.mem_append_left _ (keep _ (sub _ ht) rfl (.inr rfl)), he, ha⟩
 
 end Flowtract.Translate

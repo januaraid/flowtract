@@ -48,6 +48,13 @@ theorem Dml.rename_id (d : Dml) : d.rename (id : String → String) = d := by
       cases e <;> simp [Clause.rename, Expr.rename_id, Expr.renames_id]
     simp only [Dml.rename, Scan.rename_id, Expr.rename_id, this, List.map_id]
 
+theorem Command.rename_id : ∀ c : Command, c.rename (id : String → String) = c
+  | .dml t d => by simp only [Command.rename, Dml.rename_id]; rfl
+  | .create .. | .assert _ | .query .. => by simp only [Command.rename, Stmt.rename, Scan.rename_id]
+  | .set .. => by simp only [Command.rename, Stmt.rename, Scan.rename_id, List.map_id]
+  | .empty .. | .drop .. => rfl
+  | .gated f c => by simp only [Command.rename, Command.rename_id c]; rfl
+
 theorem Dml.lossy_eq (es : List Fading) (d : Dml) : d.lossy es = d.rename (losses es) := by
   unfold Dml.lossy
   split
@@ -152,7 +159,7 @@ theorem Command.lossyAll_placed {p : String → Bool} {base : String → String}
 /-- **What the places of a statement find, where rows go at any moment.** `Found` for one list of tables; here each of several lists can name the same table.
 
 意味: 名前 `n` の場所が見つけるもの `T' n` が、テーブル `base n` の内容か、`ess` のどれかに在るテーブルなら、その行から、消えうる行のいくつかを除いたもの、または同じエラーであること。
-どの場所も、ほかの場所とは違う行を欠いていてよい。行を失うテーブルの行は、`ess` のそれを挙げるもののどれについても、値を持つ列のすべてに値を持ち、分割の列には日付か時刻を持つ（`Fading.Full`）。
+どの場所も、ほかの場所とは違う行を欠いていてよい。行を失うテーブルの行は、`ess` のそれを挙げるもののどれについても、値を持つ列のすべてに値を持つ（`Fading.Full`）。
 消えうる行は、`ess` の中で、そのテーブルを最初に挙げるものによる。 -/
 structure Places (p : String → Bool) (base : String → String) (ess : List (List Fading)) (now : Int) (T T' : Tables) : Prop where
   tables : ∀ n, p n = true → ∀ r, T' n r → match ess.flatten.find? (·.table = base n), r with
@@ -425,7 +432,7 @@ structure Loss where
   table : Target
   fading : Fading
 
-/-- 意味: テーブルの内容が `T` のとき、行が消えて、`rows` が残ること。どの行も、分割の列に日付か時刻の値を持ち（`Fading.Shown`）、消える行は、`x.world` の時点に始まる文から見て消えていてよいものだけで
+/-- 意味: テーブルの内容が `T` のとき、行が消えて、`rows` が残ること。どの行も、分割の列に値を持ち（`Fading.Shown`）、消える行は、`x.world` の時点に始まる文から見て消えていてよいものだけで
 （`Fading.Gone`）、残る行は、テーブルの列の値のとおりに残る。1 行も消えないことも、すべて消えることもある。残る行の値は、もう一度書き込んでも変わらない（書き込んだ行はどれもそうである。`Core.Row.write_again`）。 -/
 def Loss.Leaves (D : Decls) (x : Loss) (T : Tables) (rows : List (List Value)) : Prop :=
   ∃ ts ks, Scan.Ev (meaning D x.world x.node) (.mk T []) .empty x.table.scan (.ok ts) ∧ (∀ r ∈ ts, x.fading.Shown x.table.cols r) ∧
@@ -484,12 +491,51 @@ inductive Losses (D : Decls) (S : String → Tables) : State → List Loss → S
   | nil {st : State} : Losses D S st [] st
   | cons {st : State} {x xs rows st'} : x.Leaves D (st.tables (S x.node)) rows → Losses D S ((x.table.name, some rows) :: st) xs st' → Losses D S st (x :: xs) st'
 
-/-- 意味: 走査で行が欠けていてもよい、読んだ文 1 つの後の状態か、エラー。文を行わないとき（在るテーブルへの IF NOT EXISTS の CREATE など）と、DROP とは、`Step.Ev` のとおり。 -/
+/-- 意味: 文が、内容を作らずに終わったときの、後の状態か、エラー。在るか、在るかどうか分からないテーブルの CREATE TABLE（`IF NOT EXISTS` なら何もせず、無ければエラー）と、DROP TABLE について述べる。`Step.Ev` の、文を行わない場合と同じ。 -/
+inductive Step.Rest (E : String → Option Bool) (st : State) : Command → Except Err State → Prop
+  | there {c n p} : c.creates = some (n, .new, p) → st.has E n p ≠ some false → Step.Rest E st c (.error .argument)
+  | keep {c n p} : c.creates = some (n, .keep, p) → st.has E n p ≠ some false → Step.Rest E st c (.ok st)
+  | drop {n quiet} : quiet = true ∨ st.has E n false ≠ some false → Step.Rest E st (.drop n quiet) (.ok ((n, none) :: st))
+  | dropErr {n} : st.has E n false ≠ some true → Step.Rest E st (.drop n false) (.error .argument)
+
+theorem Step.Rest.ev {E : String → Option Bool} {st : State} {c : Command} {res} (h : Step.Rest E st c res) {M : Meaning} {T : Tables} : Step.Ev M E T st c res := by
+  cases h with
+  | there a b => exact .there a b
+  | keep a b => exact .keep a b
+  | drop a => exact .drop a
+  | dropErr a => exact .dropErr a
+
+/-- What could have been carried out and did nothing is a CREATE TABLE IF NOT EXISTS of a table that may be there. -/
+theorem Step.Rest.kept {E : String → Option Bool} {st s : State} {c : Command} (h : Step.Rest E st c (.ok s)) (hr : c.runs E st) :
+    ∃ n p, c.creates = some (n, .keep, p) ∧ st.has E n p ≠ some false ∧ c.writes = [n] := by
+  cases h with
+  | keep a b => exact ⟨_, _, a, b, by cases c <;> cases a <;> rfl⟩
+  | drop => exact hr.elim
+
+/-- A statement is carried out, or it ends without writing a content. -/
+theorem Step.Ev.parts {M : Meaning} {E : String → Option Bool} {T : Tables} {st : State} {c : Command} {res} (h : Step.Ev M E T st c res) :
+    (∃ rs, c.runs E st ∧ Command.Ev M (st.tables T) c (.ok rs) ∧ res = .ok (c.writes.zip (rs.map some) ++ st)) ∨
+      (∃ e, c.runs E st ∧ Command.Ev M (st.tables T) c (.error e) ∧ res = .error e) ∨ Step.Rest E st c res := by
+  cases h with
+  | run a b => exact .inl ⟨_, a, b, rfl⟩
+  | fail a b => exact .inr (.inl ⟨_, a, b, rfl⟩)
+  | there a b => exact .inr (.inr (.there a b))
+  | keep a b => exact .inr (.inr (.keep a b))
+  | drop a => exact .inr (.inr (.drop a))
+  | dropErr a => exact .inr (.inr (.dropErr a))
+
+/-- What makes no table and drops none is carried out. -/
+theorem Step.Rest.plain {E : String → Option Bool} {st : State} {c : Command} {res} (h : Step.Rest E st c res) (h1 : c.creates = none) (h2 : ∀ n q, c ≠ .drop n q) : False := by
+  cases h with
+  | there a | keep a => rw [h1] at a; cases a
+  | drop | dropErr => exact h2 _ _ rfl
+
+/-- 意味: 走査で行が欠けていてもよい、読んだ文 1 つの後の状態か、エラー。文を行わないとき（在るテーブルへの IF NOT EXISTS の CREATE など）と、DROP とは、`Step.Rest` のとおり。 -/
 inductive Step.Worn (D : Decls) (E : String → Option Bool) (S : String → Tables) (st : State) (b : Block) : Except Err State → Prop
   | run {rs} : b.read.runs E st → b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S b.node)) (.ok rs) →
       Step.Worn D E S st b (.ok (b.read.writes.zip (rs.map some) ++ st))
   | fail {e} : b.read.runs E st → b.read.Worn (meaning D b.world b.node) b.world.env.now b.within (st.tables (S b.node)) (.error e) → Step.Worn D E S st b (.error e)
-  | idle {res} : ¬ b.read.runs E st → Step.Ev (meaning D b.world b.node) E (S b.node) st b.read res → Step.Worn D E S st b res
+  | idle {res} : Step.Rest E st b.read res → Step.Worn D E S st b res
 
 /-- **A run of the statements as they were read, while rows go.** The state is what the tables hold; nothing written by Flowtract is in it.
 
@@ -533,10 +579,8 @@ theorem Step.worn_ev (hD : Aging.Free D) {st : State} {b : Block} {res} (h : Ste
     have := Step.Ev.run (M := meaning D bw bn) ((Command.lossyAll_runs (ess := within) _).2 h1) (Command.worn_ev hD h2)
     rwa [Command.lossyAll_writes] at this
   | fail h1 h2 => exact .fail ((Command.lossyAll_runs _).2 h1) (Command.worn_ev hD h2)
-  | idle h1 h2 =>
+  | idle h2 =>
     cases h2 with
-    | run h3 => exact absurd h3 h1
-    | fail h3 => exact absurd h3 h1
     | there h3 h4 => exact .there ((Command.lossyAll_creates _).trans h3) h4
     | keep h3 h4 => exact .keep ((Command.lossyAll_creates _).trans h3) h4
     | drop h3 => simp only [Command.lossyAll_drop]; exact .drop h3

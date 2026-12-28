@@ -445,16 +445,16 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
         (alonePlaces n sql (payloadText payload)) := by
       simp only [prepared, h3, h4, hA, ok_bind, stopUnsupported, error_bind]
     exact ⟨_, _, by simp only [step, run, h1, h2, hp]; rfl, rfl⟩
-  · have hB : nodeStep sha ds i.responses f g p x =
-        stopUnsupported x.node.name
-          (rejectedFeature (payloadText payload))
-          (queryPlaces x.node x.sql (payloadText payload)) := by
-      simp only [nodeStep, hq, ite_true, h5, queryStep, h6, answerOf_rejected hf ha]; rfl
+  · -- a contract with another type than the column has is refused before the answer is looked at
+    have hB : ∃ feature say, nodeStep sha ds i.responses f g p x = stopUnsupported x.node.name feature say := by
+      simp only [nodeStep, hq, ite_true, h5, queryStep, h6, answerOf_rejected hf ha]
+      cases typeFault? f.contracts x.node (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).filterMap (foundTable p.tables)) with
+      | some t => exact ⟨_, _, rfl⟩
+      | none => exact ⟨_, _, rfl⟩
+    obtain ⟨feature, say, hB⟩ := hB
     have hF : (pre ++ x :: post).foldlM
         (nodeStep sha ds i.responses f g) ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ =
-        stopUnsupported x.node.name
-          (rejectedFeature (payloadText payload))
-          (queryPlaces x.node x.sql (payloadText payload)) := by
+        stopUnsupported x.node.name feature say := by
       rw [List.foldlM_append, h4, ok_bind, List.foldlM_cons, hB]; rfl
     exact ⟨_, _, by simp only [step, run, h1, h2, h3, hF]; rfl, rfl⟩
 
@@ -742,6 +742,8 @@ theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : 
       Refuses k N (.error e : M β) := fun hm he _ h => by cases h; exact hm _ he
   unfold queryStep
   split
+  · exact refuses_unsupported _ _ _ (hN _)
+  split
   · refine pass ?_ ‹_›
     unfold request
     split
@@ -839,7 +841,7 @@ theorem refuses_checkScopes (n : RawNode) (ts : List Schema.Table) (own : Option
     Refuses k N (checkScopes n ts own ss) := by
   unfold checkScopes
   repeat' split
-  all_goals first | exact refuses_unsupported _ _ _ (hN _) | exact refuses_ok _
+  all_goals first | exact refuses_failed _ | exact refuses_unsupported _ _ _ (hN _) | exact refuses_ok _
 
 theorem refuses_lastingPlan (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (ts : List Schema.Table) (n : RawNode)
     (start : Start) (texts : List String) (hd : ∀ p f, N (desk p).node f) (hN : ∀ f, N n.name f) : Refuses k N (lastingPlan sha desk D ts n start texts) := by
@@ -936,10 +938,8 @@ theorem refuses_shownStep (sha : ByteArray → String) (ages : List Schema.Table
           · refine refuses_bind (refuses_checkScopes _ _ _ _ hN) fun _ => ?_
             split
             · split
-              · split
-                · exact refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN
-                · exact refuses_bind (refuses_reasons _ _ _ hN) fun _ => refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN
-              · exact refuses_failed _
+              · exact refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN
+              · exact refuses_bind (refuses_reasons _ _ _ hN) fun _ => refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN
             · exact refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN
         · exact refuses_unsupported _ _ _ (hN _)
 
@@ -1088,19 +1088,9 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     refine of_findSome fun d _ y h => ?_
     split at h
     · cases h
-    · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_find hd) y h
-  · unfold modelFault?
-    refine of_findSome fun d hd' => of_findSome fun _ _ => of_findSome fun e he y h => ?_
-    dsimp only at h
-    split at h
-    · cases h; exact hd e he
-    · split at h
-      · cases h; exact hd e he
-      · split at h
-        · cases h; exact hd d hd'
-        · cases h
+    · exact of_find (P := fun y : String × String × String => y.1 ∈ names) hd y h
   · unfold keyFault?
-    refine of_or ?_ (of_or ?_ (of_or ?_ ?_))
+    refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_)))))))
     · unfold referenceFault?
       exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
     · exact of_findSome fun d hm => of_map fun _ => hd d hm
@@ -1115,16 +1105,49 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
       split at h
       · cases h; exact hd d hm
       · cases h
-
-theorem makerFault_named {done : List Done} {names : List String} (hd : ∀ d ∈ done, d.raw.name ∈ names) {writers : List Adapter.Writer} {nodes : List RawNode} :
-    ∀ y, makerFault? writers nodes done = some y → y.1 ∈ names := by
-  unfold makerFault?
-  dsimp only
-  refine of_or ?_ (of_findSome fun d hm => of_map fun _ => hd d hm)
-  unfold caseFault?
-  intro y h
-  repeat' split at h
-  all_goals first | cases h | exact of_findSome (P := fun y : String × String × String => y.1 ∈ names) (fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm) y h
+    · intro y h
+      obtain ⟨x, hx, h⟩ := List.exists_of_findSome?_eq_some h
+      obtain ⟨d, h1, h2⟩ := List.any_eq_true.1 (Bool.and_eq_true_iff.1 (List.mem_filter.1 hx).2).2
+      obtain ⟨e, he⟩ := Option.isSome_iff_exists.1 (List.find?_isSome (p := fun d : Done => d.makes x.2.1 || d.tables.any (·.table == x.2.1)) |>.2 ⟨d, h1, h2⟩)
+      dsimp only at h
+      rw [he] at h
+      split at h
+      · cases h
+      · split at h
+        · cases h; exact hd e (List.mem_of_find?_eq_some he)
+        · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.1 h
+          split at h
+          · cases h
+          · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h
+            exact hd e (List.mem_of_find?_eq_some he)
+    · unfold lateKey?
+      exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
+    · unfold hiddenKey?
+      refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
+      split at h
+      · cases h
+      · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.1 h
+        split at h
+        · cases h
+        · cases h; exact hd d hm
+    · unfold referredKey?
+      refine of_findSome fun d hm => of_or (of_map fun _ => hd d hm) (of_findSome fun u _ y h => ?_)
+      obtain ⟨_, to, cols⟩ := u
+      dsimp only at h
+      split at h
+      · cases h
+      · cases h; exact hd d hm
+    · intro y h
+      obtain ⟨_, -, h⟩ := List.exists_of_findSome?_eq_some h
+      dsimp only at h
+      split at h
+      · cases h
+      · obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.1 h
+        obtain ⟨d, hm, he⟩ := List.mem_map.1 (List.fst_mem_of_mem_zipIdx (List.mem_of_find?_eq_some hx))
+        dsimp only
+        rw [← he]
+        exact hd d hm
+  · exact of_find hd
 
 theorem cachedFaultsBy_named : ∀ (vs us : GoogleSql.Core.ViewMarks) (done : List Done) (cs : List GoogleSql.Tree.Converted) (y : String × String × String),
     cachedFaultsBy vs us done cs = some y → y.1 ∈ cs.map (·.name)
@@ -1177,6 +1200,39 @@ theorem pastFault_named {inputs : List Schema.Table} {nodes : List (String × Li
     repeat' split at h
     all_goals first | (cases h; exact hm) | cases h
 
+/-- The reason that something a node uses can be made by an entry that is not before it, or that two names differ in letter case only, names a node of the pipeline. -/
+theorem makerFault_named {done : List Done} {names : List String} (hd : ∀ d ∈ done, d.raw.name ∈ names) {writers : List Adapter.Writer} {nodes : List RawNode} :
+    ∀ y, makerFault? writers nodes done = some y → y.1 ∈ names := by
+  unfold makerFault?
+  refine of_or (of_or ?_ (of_findSome fun d hm => of_map fun _ => hd d hm)) (of_or (of_findSome fun d hm => of_map fun _ => hd d hm)
+    (of_or (of_findSome fun d hm => of_map fun _ => hd d hm) (of_findSome fun d hm => of_map fun _ => hd d hm)))
+  unfold caseFault?
+  split
+  · intro _ e; cases e
+  · exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
+
+theorem refuses_besided {done : List Done} {m : M Delivered} (h : Refuses k N m) : Refuses k N (besided done m) := by
+  unfold besided
+  split
+  · split
+    · exact refuses_ok _
+    · exact refuses_failed _
+  · exact h
+
+theorem refuses_spanned {done : List Done} {m : M Delivered} (h : Refuses k N m) : Refuses k N (spanned done m) := by
+  unfold spanned
+  split
+  · split
+    · exact refuses_ok _
+    · exact refuses_failed _
+  · exact h
+
+theorem refuses_noticed {ages : List Schema.Table} {done : List Done} {m : M Delivered} (h : Refuses k N m) : Refuses k N (noticed ages done m) := by
+  unfold noticed
+  split
+  · exact refuses_ok _
+  · exact h
+
 theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (hd : ∀ d ∈ p.done, d.raw.name ∈ f.static.tr.closure)
     (ht : f.static.tr.name ∈ f.static.tr.closure) (placed : ∀ n ∈ f.static.tr.closure, ∀ g, N n g) (hp : ∀ r ∈ p.needed, ∀ a ∈ i.responses, a.id ≠ r.id) : Refuses i.responses N (finished sha i f p) := by
   unfold finished
@@ -1210,7 +1266,7 @@ theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed
                 (cachedFault_named hd hc) (of_or (crossFault_named hd) (makerFault_named hd)) _ hq) _)
             · dsimp only
               split
-              · exact refuses_separated _ _ (placed _ ht)
+              · exact refuses_noticed (refuses_besided (refuses_spanned (refuses_separated _ _ (placed _ ht))))
               · exact refuses_failed _
 
 end

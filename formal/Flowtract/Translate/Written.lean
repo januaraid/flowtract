@@ -32,8 +32,7 @@ theorem lastChecks_adds {s : GoogleSql.Tree.Scope} {late} : ∀ d ∈ s.lastChec
   split at hd
   · cases hd
   · obtain ⟨t, -, hd⟩ := Option.bind_eq_some_iff.1 hd
-    unfold GoogleSql.Tree.Scope.keyCheck at hd
-    dsimp only at hd
+    unfold GoogleSql.Tree.Scope.keyCheck GoogleSql.Tree.Scope.checkOf at hd
     split at hd
     · cases hd; exact ⟨rfl, rfl⟩
     · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 hd; exact ⟨rfl, rfl⟩
@@ -68,26 +67,27 @@ theorem operationCommands_grown {ages : List Schema.Table} {n : Adapter.RawNode}
 theorem step_operation_writes {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
     (h : step sha i = .done format toFile d) : ∃ rep ds cs₀, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs₀ ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
-      (queryOnly raw = false → raw.kind = .operation → n.source.isUpdate = false → ∃ tables texts cs s, (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧ jobsOf raw [] .create = .ok texts ∧
+      (queryOnly raw = false → raw.kind = .operation → n.source.isUpdate = false → ∃ tables texts cs s, (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧ ShownTables i (d.trees.before n.name) tables ∧ jobsOf raw [] .create = .ok texts ∧
         Jobs (deskOf ds i.responses cs₀ (d.treeDecls cs₀).env tables raw "create") 0 (.start raw.name none (aroundTables raw tables)) texts cs s ∧
         AllListed n.name cs ((n.source.others n.name).map (·.1))) := by
   obtain ⟨rep, ds, cs₀, h1, h2, h3, hn⟩ := step_origin h
   refine ⟨rep, ds, cs₀, h1, h2, h3, fun n hm => ?_⟩
-  obtain ⟨raw, hr, e, snap, -, -, sql, tables, moved, -, hd, ho⟩ := hn n hm
+  obtain ⟨raw, hr, e, snap, -, -, sql, tables, -, hd, hw, ho⟩ := hn n hm
   refine ⟨raw, hr, e, fun hq hk hu => ?_⟩
   generalize n.source = src at ho hu ⊢
+  obtain ⟨_, ho⟩ := ho
   cases ho with
   | query hc => rw [hq] at hc; cases hc
   | view _ hc => rw [hk] at hc; cases hc
   | script _ _ _ _ _ hc | only _ _ _ _ _ hc => exact absurd hk hc
   | update | keeps => cases hu
   | outer _ _ _ hj hjobs =>
-    refine ⟨tables, _, [], _, hd, hj, hjobs, fun E S xs st er hx hrun w hw => ?_⟩
+    refine ⟨tables, _, [], _, hd, hw, hj, hjobs, fun E S xs st er hx hrun w hw => ?_⟩
     obtain ⟨c, hc, -⟩ := GoogleSql.Tree.run_touches hrun hw
     rw [hx] at hc
     cases hc
   | @shown texts cs s c ms t _ _ _ _ hj hjobs _ _ _ _ _ _ hall =>
-    refine ⟨tables, texts, cs, s, hd, hj, hjobs, fun E S xs st er hx hrun w hw => ?_⟩
+    refine ⟨tables, texts, cs, s, hd, hw, hj, hjobs, fun E S xs st er hx hrun w hw => ?_⟩
     obtain ⟨c, hc, htc⟩ := GoogleSql.Tree.run_touches hrun hw
     rw [hx] at hc
     rcases GoogleSql.Tree.touches_outside htc (temps := []) hc with h | h | h | h
@@ -95,8 +95,8 @@ theorem step_operation_writes {sha : ByteArray → String} {i : StepInput} {form
     · exact .inr (.inl h)
     · cases h
     · exact .inr (.inr (.inl ((hall w h).trans e)))
-  | @operation texts cs s ws ns ms t _ _ hi hj hjobs ht _ hown hall =>
-    refine ⟨tables, texts, cs, s, hd, hj, hjobs, fun E S xs st er hx hrun w hw => ?_⟩
+  | @operation texts cs s ws ns ms t _ _ hi hj hjobs ht _ hown _ hall =>
+    refine ⟨tables, texts, cs, s, hd, hw, hj, hjobs, fun E S xs st er hx hrun w hw => ?_⟩
     obtain ⟨c, hc, htc⟩ := GoogleSql.Tree.run_touches hrun hw
     rw [hx] at hc
     rcases GoogleSql.Tree.touches_outside htc (temps := []) hc with h | h | h | h

@@ -7,7 +7,7 @@ import Flowtract.GoogleSql.Tree.Script.Evolves
 # Flowtract.Translate.Evolves — what is there after all the statements that a node sends
 
 `Tree.Script.item_known` carries the record of external tables, views, models and datasets over one statement. Here it is carried over the statements of a job (`ItemsLeave`) and over the jobs of a
-node (`JobsLeave`), and from there to the delivered translation: `step_objects` says that what the record holds for there is there, and `step_models_there` that a model another node uses is there
+node (`JobsLeave`), and from there to the delivered translation: `step_objects` says that what the record holds for there is there, and `step_models_there` that a model it makes and does not drop is there
 once the statements of the node that makes it have succeeded.
 -/
 
@@ -131,13 +131,13 @@ theorem step_objects (h : step sha i = .done format toFile d) :
   have hk := hl.known hj (hp.knows w)
   exact ⟨cs, s, hj, GoogleSql.Tree.Script.present_known hk, fun name apart o ho ht => by rw [hk _ _ _ ho, ht]; rfl⟩
 
-/-- **A model that a node uses is there when the statements of the node that makes it have succeeded.** `step_models` compares lists; this theorem says what the lists are worth.
+/-- **A model that a script makes and does not drop is there when its statements have succeeded.** Who has to make a model before whom is not said here: that is `step_makers` and `step_made_first`.
 
-題名: 渡された変換で、あるノードの文が作るか消すモデルを、ノードの問い合わせが使うか、ほかのノードが変えるか書き出すなら、作るノードのスクリプトのどの文も成功した後に、そのモデルは BigQuery に在る。使うノードは、作るノードを待つ
+題名: 渡された変換のどのスクリプトでも、文が作るか消すモデルは、そのノードの文の後に無いと分かっているものでなければ、どの文も成功した後に、BigQuery に在る
 
-問い合わせが使うとは、形式モデルにある、そのノードのどの場合のどの問い合わせかが、そのモデルを使う処理を呼ぶことである（`plansOf`、`Rel.callees`）。
+使うノードが、作るノードより先に動かず、作るノードが、どの種類の実行でもモデルを作り、後の文で消さないことは、`step_makers` が言う。
 
-述べていないこと: スクリプトの文が成功すること。作るノードの後、使うノードの前に、プロジェクトの外のものがモデルを消さないこと。関数の本体や、宣言されていないノードが使うモデル。文の名前の書き方が違うのに、BigQuery では同じモデルであること。モデルが何を答えるか。
+述べていないこと: スクリプトの文が成功すること。作るノードの後、使うノードの前に、プロジェクトの外のものがモデルを消さないこと。文の名前の書き方が違うのに、BigQuery では同じモデルであること。モデルが何を答えるか。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -156,10 +156,6 @@ theorem step_objects (h : step sha i = .done format toFile d) :
 * `st` — 文を読んだもの
 * `joined` — ソースの行に値を足す変数のテーブル
 * `m` — モデルの名前
-* `b` — モデルを使うか、変えるか、書き出すノード
-* `q` — その問い合わせの 1 つ
-* `c` — 呼ばれる外部の処理。例: `ML.PREDICT` とモデルの名前
-* `k` — 文に書かれた、モデルの名前
 * `w` — 最初の文の前に、BigQuery に在るもの
 * `w'` — 最後の文の後に、BigQuery に在るもの -/
 theorem step_models_there (h : step sha i = .done format toFile d) :
@@ -167,29 +163,13 @@ theorem step_models_there (h : step sha i = .done format toFile d) :
       ∀ e ∈ done, queryOnly e.raw = false → Scripted i d ds f.contracts e.raw e.tables ∧
         ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 before texts z → ∀ ddl st joined, z.item.kind = .statement ddl →
-            z.item.raw (d.treeDecls f.contracts).env z.before z.answer = .ok (st, joined) → ∀ m, (true, m) ∈ st.models →
-              ∀ b ∈ d.nodes, (∃ q ∈ Delivered.plansOf b.stage, ∃ c ∈ q.callees, ∃ k, c.model = some k ∧ GoogleSql.mayName k m = true) ∨
-                  (b.name ≠ e.raw.name ∧ ∃ k ∈ b.altered, GoogleSql.mayName k m = true) →
-                b.name ∈ waiters e.raw.name (d.nodes.map fun x => (x.name, x.dependencies)) ∧
-                  ∀ w w', JobsLeave (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 before texts w w' → w' false m = some .model := by
+            z.item.raw (d.treeDecls f.contracts).env z.before z.answer = .ok (st, joined) → ∀ m, (true, m) ∈ st.models → m ∉ e.gone →
+              ∀ w w', JobsLeave (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 before texts w w' → w' false m = some .model := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq => ?_⟩
   obtain ⟨h1, -, h2⟩ := hd.scripted hf he hq
-  refine ⟨h1, fun path before texts hp z hz ddl st joined hk hr m hx b hb hu => ?_⟩
+  refine ⟨h1, fun path before texts hp z hz ddl st joined hk hr m hx hg w w' hl => ?_⟩
   obtain ⟨cs, s, hj, hs, -⟩ := h2 path before texts hp
-  have hm : (e.raw.name, e.models, e.altered, e.gone) ∈ d.nodes.map fun n => (n.name, n.models, n.altered, n.gone) := hd.models ▸ List.mem_map.2 ⟨e, he, rfl⟩
-  obtain ⟨n, hn, e1⟩ := List.mem_map.1 hm
-  obtain ⟨e1, e2, -, e3⟩ : n.name = e.raw.name ∧ n.models = e.models ∧ n.altered = e.altered ∧ n.gone = e.gone := by simpa using e1
-  have ht := hz.carry (p := (·.told)) GoogleSql.Tree.item_told (fun _ => rfl) hj (GoogleSql.Tree.item_models hz.does hk hr hx)
-  have hmn : m ∈ n.models := by
-    rcases List.mem_append.1 (hs.told.1 ht) with h | h
-    · obtain ⟨_, h, e⟩ := List.mem_map.1 h; cases e; exact e2 ▸ h
-    · obtain ⟨_, h, e⟩ := List.mem_map.1 h; cases e
-  obtain ⟨h3, h4, -⟩ := step_models h n hn b hb m hmn
-  have key : m ∉ n.gone ∧ b.name ∈ waiters n.name (d.nodes.map fun x => (x.name, x.dependencies)) := by
-    rcases hu with ⟨q, hq, c, hc, k, hk, hmay⟩ | ⟨hne, hu⟩
-    · exact (h3 ⟨c, step_calls h b hb q hq c hc, k, hk, hmay⟩).2
-    · exact h4 (e1 ▸ hne) hu
-  exact ⟨e1 ▸ key.2, fun w w' hl => model_there (hl.known hj (hp.knows w)) ht fun hg => key.1 (e3 ▸ hs.told.2 hg)⟩
+  exact model_there (hl.known hj (hp.knows w)) (hz.carry (p := (·.told)) GoogleSql.Tree.item_told (fun _ => rfl) hj (GoogleSql.Tree.item_models hz.does hk hr hx)) fun hm => hg (hs.told.2 hm)
 
 end Flowtract.Translate

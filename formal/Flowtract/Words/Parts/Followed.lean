@@ -29,9 +29,12 @@ reading_phrase flScripted (i : Translate.StepInput) (d : Translate.Delivered) (d
 reading_phrase flOfTexts (Q : List Tree.Served → Tree.JobTexts → String → Proto.Msg → List Tree.Script.Item → Prop) :
     "どのジョブの文字列も、解析器の答えから文の並びに切ってあり、その並びが次を満たすという条件：{Q}" := Translate.OfTexts Q
 reading_phrase flOfStatements (Q : Translate.Desk → Translate.ReadItem → Prop) : "読んだどの文も、次を満たすという条件：{Q}" := Translate.OfStatements Q
-reading_phrase flOfQuery (i : Translate.StepInput) (Q : Adapter.RawNode → String → Proto.Msg → Prop) :
-    "送るのがクエリだけなら、それが{i}の解析器の答えで読んであり、文字列と答えが次を満たすという条件：{Q}"
-  note "プログラムが作るテーブルでは、契約から書いた問い合わせについて述べる。" := Translate.OfQuery i Q
+reading_phrase flReadWith (i : Translate.StepInput) (d : Translate.Delivered) (ds : Proto.Descriptors) (cs : List Translate.ContractDecl) (raw : Adapter.RawNode) (ts : List Schema.Table) :
+    "{ts}は、{i}から渡された{d}の、{raw}と同じ名前のノードを読んだときに宣言した依存先のテーブルである（契約：{cs}、メッセージの型の表：{ds}）"
+  note "どの表の列も、渡されたスキーマの宣言か、それより前のノードの処理が作る列である。渡されたそのノードの処理は、その宣言で読んだ答えから来たものである。" := Translate.ReadWith i d ds cs raw ts
+reading_phrase flOfQuery (i : Translate.StepInput) (d : Translate.Delivered) (Q : Adapter.RawNode → String → Proto.Msg → Prop) :
+    "送るのがクエリだけなら、{d}のそのノードを読んだときに宣言した依存先のテーブルのもとで、それが{i}の解析器の答えで読んであり、文字列と答えが次を満たすという条件：{Q}"
+  note "プログラムが作るテーブルでは、契約から書いた問い合わせについて述べる。" := Translate.OfQuery i d Q
 reading_phrase flFinished (ds : Proto.Descriptors) (rs : List Translate.Response) (f : Translate.Fixed) (d : Translate.Delivered) (done : List Translate.Done) :
     "{done}は、{d}を渡した実行の、読み終えたノードの並びである（決まっているもの：{f}、解析器の答え：{rs}、メッセージの型の表：{ds}）"
   note "ノードどうしを比べる検査を通っている。どれも成果物のノードを読んだもので、前提が、渡されたものに載っている。" := Translate.Finished ds rs f d done
@@ -45,7 +48,7 @@ reading_phrase flReadItemAnswer (z : Translate.ReadItem) : "{z}についての�
 /-! ## Statements of a script (`GoogleSql.Tree.Script.Items`, `Functions`) -/
 
 reading_noun flTransactionsEnd : "トランザクションの始まりと終わりが、切り出した並びに交互に現れ、どれも並びの中で終わること" := Tree.TransactionsEnd
-reading_noun flLoopsWritten : "文の並びが、繰り返しを計算した回数だけ書き並べたものから作ってあり、書き並べたものが失敗しえないなら、繰り返しのあるスクリプトも、その回数を超えて続かず、同じ状態で成功すること"
+reading_noun flLoopsWritten : "文の並びが、繰り返しを計算した回数だけ書き並べたものから作ってあり、書き並べたものが失敗しえず、結果の無い文にも行き着かないなら、繰り返しのあるスクリプトも、その回数を超えて続かず、書き並べたものも成功する状態で成功すること"
   := Tree.LoopsWritten
 reading_noun flEffectsDeclared : "スクリプトの作らない手続きの呼び出しは、契約が宣言した効果に置き換えてあり、EXECUTE IMMEDIATE は、計算した文字列と同じことを確かめる ASSERT とその文字列から書いた文か、契約が宣言した効果に置き換えてあること"
   := Tree.EffectsDeclared
@@ -126,9 +129,16 @@ reading_names Flowtract.Translate.step_external : "sha" => "SHA-256の計算", "
   "c" => "このテーブルの契約", "sql" => "書いた問い合わせ", "tables" => "宣言した表", "r" => "要求", "m" => "解析器の答え", "t" => "前提の文"
 reading_names Flowtract.Translate.step_taken : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "写すノード", "x" => "元のテーブル", "e'" => "ほかのノード", "t" => "元の宣言", "n" => "新しいテーブルの名前"
+reading_names Flowtract.Translate.step_merge_named : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
+  "x" => "送る側のノード", "t" => "変えられるテーブルの宣言", "a" => "調べる組", "u" => "変えるテーブル", "s" => "ソース", "on" => "ONの条件", "cs" => "句の並び", "c" => "句", "ts" => "前提の並べるテーブル",
+  "y" => "ビューの読み手", "ks" => "ありうる分割の列名", "k" => "絞られる列名", "v" => "テーブルの列"
+reading_names Flowtract.Translate.step_merge_filtered : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
+  "e" => "要求の付いたノード", "x" => "送る側のノード", "a" => "調べる組", "u" => "変えるテーブル", "s" => "ソース", "on" => "ONの条件", "cs" => "句の並び", "c" => "句", "v" => "テーブルの列", "w" => "行の条件", "sets" => "新しい値"
+reading_names Flowtract.GoogleSql.Tree.Dml.unfiltered_clauses : "t" => "変えるテーブル", "key" => "分割の列名", "s" => "ソース", "on" => "ONの条件", "cs" => "句の並び", "c" => "句", "n" => "ソースの読むテーブル"
+reading_names Flowtract.GoogleSql.Tree.Dml.filters_clauses : "vs" => "ビューの列の一覧", "t" => "変えるテーブル", "key" => "分割の列名", "s" => "ソース", "on" => "ONの条件", "cs" => "句の並び", "c" => "句", "k" => "テーブルの列"
 reading_names Flowtract.Translate.step_open_inputs : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "x" => "読むノード", "t" => "読むテーブルの宣言", "ts" => "前提の並べるテーブル", "bs" => "前提の挙げる列", "y" => "ビューの読み手", "a" => "調べる組",
-  "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列", "z" => "読んだ文", "c" => "絞られた列か文", "n" => "書かれた名前", "u" => "見えるテーブル"
+  "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列", "z" => "読んだ文", "c" => "絞られた列か文", "n" => "書かれた名前", "u" => "見えるテーブル", "sql" => "解析するSQL", "stmt" => "答えの文"
 reading_names Flowtract.Translate.open_through_view : "done" => "読み終えたノードの並び", "a" => "前のノード", "y" => "ビューの読み手", "b" => "後のノード", "v" => "ビュー", "t" => "入力テーブルの宣言"
 reading_names Flowtract.GoogleSql.Tree.item_object : "env" => "読み取りの環境", "s" => "文の前の範囲", "it" => "スクリプトの文", "ddl" => "定義の文かどうか", "m" => "解析器の答え", "r" => "読んだ結果",
   "st" => "書かれた文", "joined" => "結合の列", "x" => "呼ばれた対象"
@@ -137,7 +147,7 @@ reading_names Flowtract.Translate.step_replaced : "sha" => "SHA-256の計算", "
 reading_names Flowtract.Translate.step_alone : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告",
   "n" => "変換したノード", "raw" => "読み取ったノード", "w" => "ほかのテーブル", "x" => "要素", "y" => "ほかの要素", "l" => "書かれた句", "l'" => "ほかの要素の句"
 reading_names Flowtract.Adapter.Writer.writes_named : "x" => "要素", "text" => "SQLの文字列", "a" => "前の語の並び", "path" => "名前の語の並び", "b" => "後の語の並び", "w" => "テーブル"
-reading_names Flowtract.Translate.step_steady : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "n" => "変換したノード", "raw" => "成果物のノード", "us" => "ほかの要素", "w" => "ほかのテーブル"
+reading_names Flowtract.Translate.step_steady : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "n" => "変換したノード", "raw" => "成果物のノード", "w" => "ほかのテーブル"
 reading_noun fwSteady : "書いたノードのほかに誰も書かないことが前提になっているテーブル" := Translate.Delivered.steady
 reading_names Flowtract.Translate.step_said : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "読み終えたノード", "w" => "ほかのテーブル"
@@ -145,7 +155,9 @@ reading_names Flowtract.GoogleSql.Tree.onCopies_untouched : "ws" => "ほかの�
 reading_names Flowtract.GoogleSql.Tree.Command.copy_ev : "M" => "関数の意味", "w" => "テーブル", "T" => "文の前の内容", "T'" => "写しのある内容", "c" => "文", "res" => "結果", "r" => "内容", "n" => "ほかの名前"
 reading_names Flowtract.Translate.step_asked : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "求めるノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "z" => "読んだ文", "ddl" => "作成か削除の文か", "c" => "作成の文", "joined" => "足す変数のテーブル", "t" => "新しいテーブル"
-reading_names Flowtract.Translate.step_answered : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード", "e" => "定義するノード", "g" => "定義される名前", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト"
+reading_names Flowtract.Translate.step_answered : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード", "e" => "定義するノード", "g" => "定義される名前", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト", "b" => "場合", "x" => "形式モデルのノード", "r" => "問い合わせの計画", "c" => "呼ぶ外部の処理", "e'" => "置き換えた処理のあるノード", "n" => "置き換えた処理の名前"
+reading_names Flowtract.Translate.step_references : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
+  "e" => "外部キーのあるノード", "r" => "外部キー", "cols" => "指すテーブルの列", "e'" => "指すテーブルの作り手", "p" => "知られた主キー"
 reading_names Flowtract.Translate.step_kinds : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "読み終えたノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列", "z" => "読んだ文"
 reading_names Flowtract.Translate.step_drops : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
@@ -153,7 +165,7 @@ reading_names Flowtract.Translate.step_drops : "sha" => "SHA-256の計算", "for
   "quiet" => "IF_EXISTSか", "name" => "消す名前", "mode" => "消し方", "joined" => "変数の表", "k" => "在るものの種類"
 reading_names Flowtract.Translate.step_models_told : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "読み終えたノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列", "z" => "読んだ文", "ddl" => "DDLか", "st" => "文の写し", "joined" => "変数の表",
-  "n" => "同じ名前のノード", "x" => "モデルの言及"
+  "x" => "モデルの言及"
 reading_phrase fwEndedBy (s : Tree.Scope) (k : Tree.ObjectKind) (n : String) (q : Bool) : "{s}で、種類が{k}の{n}を消す文（IF EXISTS：{q}）の後に、無いと分かる名前の一覧" := s.endedBy k n q
 reading_phrase fwStatementModels (st : Tree.RawStmt) : "{st}が作るか消すモデルの名前と、変えるか書き出すモデルの名前の一覧"
   note "作るか消すものには真、在るものとして変えるか書き出すものには偽が付く。" := st.models

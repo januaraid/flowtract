@@ -29,7 +29,7 @@ structure HandsOverNothing (n : RawNode) (tables : List Schema.Table) (source : 
 theorem checkScopes_ok {n : RawNode} {tables : List Schema.Table} {own : Option GoogleSql.Tree.ScopeTable} {scopes : List Scope}
     (h : checkScopes n tables own scopes = .ok ()) {s : Scope} (hs : s ∈ scopes) :
     (n.kind ≠ .operation → s.fading = []) ∧ copiedLimit n tables s = none ∧ (∀ o t, own = some o → s.table? n.name = some t → o.difference t = none) ∧
-      copiesFit n own scopes = true := by
+      copiesFit n own scopes = true ∧ s.given = [] ∧ keyUnseen? n s = none := by
   unfold checkScopes at h
   split at h
   · cases h
@@ -49,7 +49,13 @@ theorem checkScopes_ok {n : RawNode} {tables : List Schema.Table} {own : Option 
         split at h
         case isFalse => cases h
         rename_i hp
-        refine ⟨fun hk => ?_, List.findSome?_eq_none_iff.1 hc s hs, fun o t ho ht => ?_, hp⟩
+        split at h
+        case isFalse => cases h
+        rename_i hg
+        split at h
+        · cases h
+        rename_i hu
+        refine ⟨fun hk => ?_, List.findSome?_eq_none_iff.1 hc s hs, fun o t ho ht => ?_, hp, List.isEmpty_iff.1 (List.all_eq_true.1 hg s hs), List.findSome?_eq_none_iff.1 hu s hs⟩
         · refine Classical.byContradiction fun hn => hf ?_
           rw [Bool.and_eq_true]
           exact ⟨by simpa using hk, List.any_eq_true.2 ⟨s, hs, by simpa using hn⟩⟩
@@ -252,7 +258,7 @@ theorem step_copy_split {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
   obtain ⟨tables, hs, hp⟩ := hp hq
   refine ⟨tables, hs, fun path before texts ht => ?_⟩
   obtain ⟨commands, s, own, hj, ⟨e, extra, scopes, -, hm, hc⟩, -⟩ := hp path before texts ht
-  obtain ⟨t, k⟩ := copiesFit_left (checkScopes_ok hc hm).2.2.2 hr hm
+  obtain ⟨t, k⟩ := copiesFit_left (checkScopes_ok hc hm).2.2.2.1 hr hm
   exact ⟨commands, s, t, hj, k⟩
 
 end Flowtract.Translate

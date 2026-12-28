@@ -47,10 +47,9 @@ theorem Step.Free.leavesOut {st st' : State} {C C' : Shapes} {x : Timed} {n : St
             rw [List.zip_cons_cons, List.cons_append, List.lookup_cons, beq_eq_false_iff_ne.2 fun e => h (List.mem_cons.2 (.inl e))]
             exact ih rs fun h' => h (.tail _ h')
       rw [this _ _ hn]; exact h0
-  | idle a b =>
-    generalize hc : x.read = c at a b hx
+  | idle b =>
+    generalize hc : x.read = c at b hx
     cases b with
-    | run h => exact absurd h a
     | keep => exact h0
     | @drop m q _ =>
       have : m ≠ n := fun e => by
@@ -87,8 +86,8 @@ theorem Script.Free.swap {I : State → Shapes → Prop} (hn : ∀ st C, I st C 
     cases h with
     | run a b => rw [← shares hx]; exact .run a (hn _ _ h0 ▸ b)
     | fail a b => exact .fail a (hn _ _ h0 ▸ b)
-    | idle a b => exact .idle a b
-    | refused a b => exact .refused a b
+    | idle b => exact .idle b
+    | refused b => exact .refused b
   induction hr with
   | done => exact .done
   | @next st C x xs st1 C1 st2 res a b c d e _ ih =>

@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Makers
 import Flowtract.Adapter.Library
+import Flowtract.Translate.Notices
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 
@@ -84,12 +85,20 @@ def settingTexts : List (String × String) :=
      "ここに書かれたパーティションの有効期限を、BigQuery がこの表について受け付けること。そうでないと、表の作成は毎回失敗する。行が消えることは、形式モデルに含まれている。どの文の後でも行が消えていることがあり、消えている行は読むものごとに違う。日付か時刻の列による分け方と日数が分かるときに消えうるのは、パーティションがその日数に達しうる行、その列に値の無い行、1960 年から 2159 年までの外の行である。分からないときは、どの行も消えうる。"),
     ("Every query of the pipeline and every reader of the results reads the table or view before its expiration; at that time BigQuery deletes it as a whole. The time therefore lies after the end of the run that writes the table. An incremental run does not extend it.",
      "パイプラインのどの問い合わせも、結果を読むどの利用者も、表かビューを、その有効期限より前に読むこと。期限が来ると、BigQuery は、その全体を削除する。したがって、期限は、表に書き込む実行が終わるより後である。増分の実行は、期限を延ばさない。"),
-    ("dbt replaces the partitions by one copy job each. The formal model has all copy jobs of a run as one replacement of these partitions. To be confirmed: the existing table has the partitioning declared here and the columns of the query, in the same order, and every copy job of a run succeeds. Not covered by the verification: a run in which a copy job fails, and what a reader sees during the run; there some partitions are the new ones and some the old ones.",
-     "dbt は、パーティションを、1 つにつき 1 つのコピーのジョブで置き換える。形式モデルは、1 回の実行のコピーのジョブすべてを、これらのパーティションをまとめて置き換える 1 つの処理として扱う。確認すること：既に在る表のパーティションの分け方がここでの宣言と同じで、列がクエリの列と、順序も含めて同じであること。実行のどのコピーのジョブも成功すること。検証の対象に含まれないもの：コピーのジョブが途中で失敗した実行と、実行の間に読む人に見えるもの。そこでは、新しいパーティションと古いパーティションが混ざる。")]
+    ("dbt replaces the partitions by one copy job each. The formal model has all copy jobs of a run as one replacement of these partitions. To be confirmed: the existing table has the partitioning declared here and the columns of the query, in the same order, and every copy job of a run succeeds. No copy job of an earlier run, such as one that stopped, is still running when a run starts. While the copy jobs run, and after a run that stopped among them, some partitions are the new ones and the others the old ones. There a requirement about every partition by itself holds if it holds before and after the copy jobs; one about several partitions together, such as a total, keys that are unique in the whole table, or two days that agree, can be broken. The nodes of this pipeline that read the table wait for all copy jobs. Readers outside it can meet such a state, and what they see is not covered by the verification. The next run after such a stop is covered if the assumptions about the rows of the table before the run hold of such a state too; that is to be confirmed.",
+     "dbt は、パーティションを、1 つにつき 1 つのコピーのジョブで置き換える。形式モデルは、1 回の実行のコピーのジョブすべてを、これらのパーティションをまとめて置き換える 1 つの処理として扱う。確認すること：既に在る表のパーティションの分け方がここでの宣言と同じで、列がクエリの列と、順序も含めて同じであること。実行のどのコピーのジョブも成功すること。途中で止まった実行などの、前の実行のコピーのジョブが、次の実行の始まる時に、まだ動いていないこと。コピーのジョブの実行中と、その途中で止まった実行の後では、新しいパーティションと古いパーティションが混ざる。そこでも、パーティション 1 つずつについての要件は、コピーの前と後で成り立つなら成り立つ。いくつかのパーティションにまたがる要件（合計、テーブル全体でのキーの一意性、2 つの日の一致など）は、崩れることがある。このパイプラインの、この表を読むノードは、すべてのコピーのジョブを待つ。パイプラインの外で読む人は、この状態を見ることがあり、そこで見えるものは検証の対象に含まれない。止まった後の次の実行は、実行の前の表の行についての前提が、この状態でも成り立つなら、検証の対象に含まれる。成り立つことは、確認すること。")]
 
 /-- 意味: キーの表に無い、読み取りの警告の文とその訳。 -/
 def warningTexts : List (String × String) :=
-  [ (Dbt.headerPremise,
+  [ (Translate.addedNotice,
+     "このノードの送るスクリプトには、Flowtract が、行を変える文を書き加えることがある。期限で消えうる行の削除と、ほかの者も書くテーブルの写しである。このノードについては、分割ごとの更新が、新しい行の属する分割だけを置き換えることを、証明していない。書き加えた後の文の並びが、分岐に沿ったスクリプトのどの結果も許すことは、このノードが works_on_copy の警告にも挙がっていなければ、証明してある。ただし、スクリプト自身か前のノードの書いた行が、スクリプトの文と文の間に期限で消える結果は、そこに含まない。このノードは、証明目標を見て確かめること。"),
+    (Translate.copyNotice,
+     "このノードの文は、プロジェクトのほかの要素も書くテーブルか、期限つきで宣言されたテーブルを書くことがあり、そのとき Flowtract は、文を写しの上で働かせる。または、このノードの依存先に、スクリプトの前の内容の形を Flowtract が知らない、期限つきのテーブルがある。このノードについては、証明目標の文の並びが、分岐に沿ったスクリプトのどの結果も許すことを、証明していない。スクリプト自身か前のノードの書いた行が文と文の間に期限で消える結果については、どのノードでも証明していない。このノードは、証明目標を見て確かめること。"),
+    (Translate.heldNotice,
+     "このノードの文が、自分の文が書き、どのノードも作らないこのテーブルを、書く文のほかで読む。だから、実行の前にこのテーブルに何があるかは、入力である。対象の行は、それによりうる。実行の前にこのテーブルに何があるかを、Flowtract の外で確認すること。"),
+    (Translate.jobsNotice,
+     "このノードは、文をいくつものジョブに分けて送ることがある。書かれたままの文のどの結果も証明目標が許すことは、説明書の挙げる形のスクリプトについて、すべての文が 1 つのジョブで送られるときにだけ証明してある。このノードについて証明してあるのは、Flowtract の読んだとおりの文を、ジョブの順に行うときのことである。このノードは、証明目標を見て確かめること。"),
+    (Dbt.headerPremise,
      "dbt は、一時的なモデルの sql_header を送らない。一時的なモデルの SQL を、それを使うモデルに埋め込むだけである。Flowtract の外で確認すること：この SQL が実行されることに頼るものが無いこと。"),
     (pointerElsewherePremise,
      "dbt は、名前を挙げたモデルのほかに、版の付かないモデルの名前でビューを書き、このノードは、その名前のテーブルを読むか、その名前の関数を呼ぶ。Flowtract の外で確認すること：このノードが読むか呼ぶものが、検証したもの（宣言した入力、依存閉包の中の定義、または外部の契約が述べるもの）であり、そのビューが、それに取って代わらず、実行の間に変わらないこと。"),

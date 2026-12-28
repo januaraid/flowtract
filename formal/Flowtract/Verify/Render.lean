@@ -3025,7 +3025,7 @@ unavailable information is listed and never read as "no dependencies".
 意味: 作業パッケージの文書（`flowtract-work-package/4`）。`Assist.package` のパッケージ（作業の種類、
 規則、Lean の文つきの定義、証明目標、ノード、成果物の出し方、検査の方法、Flowtract が判定しない
 こと、取得できないもの）に、今回の実行で具体的に決まるもの（生成したモジュール、命題ごとの要件・
-条件・目標の定義の名前・名前で挙げた定数、宣言された入力テーブル、認められた公理）を添える。
+条件・目標の定義の名前・名前で挙げた定数、宣言された入力テーブル、文について外部で確認する前提、認められた公理）を添える。
 使えないパッケージは、そう明示する。 -/
 def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
     (moduleFile : String) (moduleSource : String) (outside : List OutsideDefinition) : Json :=
@@ -3067,7 +3067,8 @@ def workPackageJson (i : Input) (p : Assist.Package) (namespaceName : Lean.Name)
       ("nodes", .arr (i.translation.goal.nodes.map Translate.nodeJson)),
       ("contracts", .arr (i.translation.contracts.map (PrintedPremise.toJson ∘ .contract i.contractsTerm i.translation.reader))),
       ("readings", .arr ((i.translation.readings.filter (·.apart)).map Translate.readingJson)),
-      ("generatedPremises", .arr ((generatedPremises i.translation).map PrintedPremise.toJson))]),
+      ("generatedPremises", .arr ((generatedPremises i.translation).map PrintedPremise.toJson)),
+      ("statementPremises", .arr (i.translation.statementPremises.map fun x => (PrintedPremise.statementSuccess x.1 x.2).toJson))]),
     ("warnings", .arr (i.translation.warnings.map fun w => itemJson i (.warning w))),
     ("propositions", .arr ((propositionTexts i.system).map fun t =>
       let stated := i.system.commonAssumptions ++ t.proposition.assumptions

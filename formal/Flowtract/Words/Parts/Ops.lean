@@ -34,15 +34,11 @@ reading_phrase opFilesColumns (ds : List Schema.Table) (n : String) (w : List Go
   "外部テーブル{n}の列を、宣言{ds}と、文が書いた列{w}（終わりの{p}個は WITH PARTITION COLUMNS の列）から決めた結果" note "両方が在って違えば、入力の誤りとして止まる。どちらも無いか、分割の列が在って宣言が無ければ、対応範囲外として止まる。" := Translate.filesColumns ds n w p
 reading_phrase opWithFileName (n : String) (b : Bool) (cs : List GoogleSql.Tree.Col) : "外部テーブル{n}の列{cs}に、{b}なら疑似列 _FILE_NAME を加えた列の一覧" := Translate.withFileName n b cs
 reading_phrase opDeclared (i : Translate.StepInput) : "{i}が運ぶ、プロジェクトのスキーマの宣言" := i.declared
-reading_phrase opModels (n : Translate.CoreNode) : "{n}の文が作るモデルの名前の一覧" := n.models
-reading_phrase opGoneOf (n : Translate.CoreNode) : "{n}の文が作るモデルのうち、文の後に無いものの名前の一覧" := n.gone
-reading_phrase opAlteredOf (n : Translate.CoreNode) : "{n}の文が変えるか書き出すモデルの名前の一覧" := n.altered
 reading_phrase opMayShow (n : Adapter.RawNode) : "{n}がビューでありうるかどうか"
   note "ビュー、マテリアライズドビューか、VIEW という語を含む文を送る操作。" := n.mayShow
 reading_phrase opWaiters (n : String) (l : List (String × List String)) : "依存{l}をたどって{n}に着くノードの名前の一覧（そのノード自身を含む）" := Translate.waiters n l
 
 reading_names Flowtract.Translate.step_files : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "n" => "操作のノード", "cols" => "外部テーブルの列", "written" => "書かれた列", "named" => "ファイル名の列の有無", "given" => "決まった列"
-reading_names Flowtract.Translate.step_models : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "a" => "作る操作", "b" => "ノード", "m" => "モデル", "c" => "呼び出し", "k" => "使うモデル", "x" => "閉包のノード"
 
 reading_phrase opOneQuery (n : String) (s : GoogleSql.Tree.Stage) : "名前{n}のノードの処理{s}が、問い合わせ 1 つで、外部テーブルのファイルの行を渡すものでないかどうか"
   note "操作のノードでは、ビューを作る操作であるかどうかになる。" := Translate.oneQuery n s
@@ -76,6 +72,7 @@ reading_phrase opMake (s : GoogleSql.Tree.Scope) (o : GoogleSql.Tree.ScopeObject
 reading_phrase opOtherwise (s : GoogleSql.Tree.Scope) (k n : String) (d q : Bool) :
   "{s}の後で、種類{k}の{n}を変えるか書き出す文が、いつも失敗することの理由（データセットの名前であること：{d}、IF EXISTS：{q}）" note "失敗すると決まっていなければ、値なし。" := s.otherwise? k n d q
 reading_phrase opGoneModels (s : GoogleSql.Tree.Scope) : "{s}で、消されていて無いと分かっているモデルの名前の一覧" := s.goneModels
+reading_phrase opModels (d : Translate.Done) : "{d}の文が作るか消すモデルの名前の一覧" := d.models
 reading_phrase opGone (d : Translate.Done) : "{d}の文の後に、無いと分かっているモデルの名前の一覧" := d.gone
 
 reading_phrase opAltered (s : GoogleSql.Tree.Scope) : "{s}で、文が変えるか書き出したモデルの名前の一覧" := s.altered

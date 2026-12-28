@@ -64,6 +64,7 @@ elab "formal_modules%" : term => do
   if out.isEmpty then throwError "no module of the library Flowtract is in the environment"
   return toExpr out.toList
 
+set_option maxRecDepth 16384 in -- one step per module of the list
 /-- **The compiled modules of the formal package this program was built with**: name, size
 and hash of the compiled file. -/
 def toolModules : List (String × Nat × Nat) := formal_modules%

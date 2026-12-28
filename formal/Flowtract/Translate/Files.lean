@@ -35,7 +35,7 @@ theorem step_files (h : step sha i = .done format toFile d) : ∀ n ∈ d.nodes,
     obtain ⟨f, ds, me, -, -, -, -, -, h1, -⟩ := run_facts (step_done h)
     exact h1.1.given n hn cols hc
   obtain ⟨rep, ds, cs, -, -, -, -, hN⟩ := node_facts h
-  obtain ⟨raw, -, snap, hsnap, e1, -, e3, -, -, sql, tables, moved, -, ho, -⟩ := hN n hn
+  obtain ⟨raw, -, snap, hsnap, e1, -, e3, -, -, sql, tables, -, ⟨-, ho⟩, -⟩ := hN n hn
   have hraw : raw.kind = .operation ∨ ∃ s, raw.kind = .other s := by
     rw [e3] at hk
     cases hq : raw.kind <;> rw [hq] at hk <;> first | exact .inl rfl | exact .inr ⟨_, rfl⟩ | exact absurd hk (by decide)
@@ -45,6 +45,7 @@ theorem step_files (h : step sha i = .done format toFile d) : ∀ n ∈ d.nodes,
   revert hc
   generalize n.source = src at ho
   intro hc
+  obtain ⟨_, ho⟩ := ho
   cases ho with
   | query => rw [hsv] at hc; cases hc
   | view => rw [hsv] at hc; cases hc
@@ -57,7 +58,7 @@ theorem step_files (h : step sha i = .done format toFile d) : ∀ n ∈ d.nodes,
   | update => cases hc
   | operation => cases hc
   | keeps => cases hc
-  | shown _ _ _ _ _ _ _ _ _ _ hf =>
+  | shown _ _ _ _ _ _ _ _ _ _ hf _ =>
     cases snap with
     | true => cases hc
     | false => rw [show stageOf false .view _ = GoogleSql.Tree.Stage.single true _ from rfl, hf] at hc; cases hc
@@ -80,10 +81,11 @@ theorem step_shown (h : step sha i = .done format toFile d) : ∃ rep, i.reading
       ∃ s, n.source = .single true s ∨ n.source = .single false s.read) := by
   obtain ⟨rep, ds, cs, -, h2, -, -, hN⟩ := node_facts h
   refine ⟨rep, h2, fun n hn => ?_⟩
-  obtain ⟨raw, a1, snap, -, e1, -, e3, -, -, sql, tables, moved, -, ho, -⟩ := hN n hn
+  obtain ⟨raw, a1, snap, -, e1, -, e3, -, -, sql, tables, -, ⟨-, ho⟩, -⟩ := hN n hn
   refine ⟨raw, a1, e1, fun hk hq hc => ?_⟩
   have hc : oneQuery raw.name n.source = true := by simpa [CoreNode.shown, e3, hk, e1, Adapter.kindName] using hc
   generalize n.source = src at ho hc ⊢
+  obtain ⟨_, ho⟩ := ho
   cases ho with
   | query h => rw [hq] at h; cases h
   | view _ h => rw [hk] at h; cases h
@@ -91,43 +93,5 @@ theorem step_shown (h : step sha i = .done format toFile d) : ∃ rep, i.reading
   | outer => simp [oneQuery, filesOf_query] at hc
   | shown => cases snap <;> first | exact ⟨_, .inl rfl⟩ | exact ⟨_, .inr rfl⟩
   | script | update | operation | keeps => simp [oneQuery] at hc
-
-/-- 題名: 渡された変換で、閉包の操作が作るモデルを使うノードは、作る操作を待つ別のノードであり、使うモデルは作った操作の文の後に消されずに残り、同じモデルを作る操作は 1 つだけである。ほかのノードが、そのモデルを変えるか書き出すときも、作る操作を待ち、モデルは残っている
-
-意味: `models` は、ノードの文が CREATE MODEL で作るモデルの名前、`gone` は、そのうち、ノードの文の後に無いもの、`calls` は、ノードの文が呼ぶ、契約で述べる相手、`altered` は、ALTER MODEL か EXPORT MODEL の対象。モデルの名前は、同じものを指しうるかどうか
-（`GoogleSql.mayName`）で比べる。待つとは、宣言された依存をたどって、その操作に着くことである。
-
-述べていないこと: モデルが何を答えるか。それは、モデルを使う関数の外部契約だけが述べる。
-
-変数:
-* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
-* `i` — シェルが渡したもの全体
-* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
-* `d` — 渡された変換
-* `a` — モデルを作る操作のノード
-* `b` — 閉包のノード
-* `m` — モデルの名前 -/
-theorem step_models (h : step sha i = .done format toFile d) : ∀ a ∈ d.nodes, ∀ b ∈ d.nodes, ∀ m ∈ a.models,
-    ((∃ c ∈ b.calls, ∃ k, c.model = some k ∧ GoogleSql.mayName k m = true) →
-      b.name ≠ a.name ∧ m ∉ a.gone ∧ b.name ∈ waiters a.name (d.nodes.map fun x => (x.name, x.dependencies))) ∧
-    (b.name ≠ a.name → (∃ k ∈ b.altered, GoogleSql.mayName k m = true) → m ∉ a.gone ∧ b.name ∈ waiters a.name (d.nodes.map fun x => (x.name, x.dependencies))) ∧
-    (b.name ≠ a.name → ∀ k ∈ b.models, GoogleSql.mayName k m = false) := by
-  obtain ⟨f, p, cs, -, ⟨ns, ap, hd⟩, hlen, -, -, ⟨-, -, hm⟩, -⟩ := run_assembled (step_done h)
-  subst hd
-  have hw : ((assembled sha i f p cs).nodes.map fun x => (x.name, x.dependencies)) = p.done.map fun x => (x.raw.name, x.raw.declaredDeps) := by
-    refine List.ext_getElem (by simp [assembled, hlen]) fun k h1 h2 => ?_
-    simp [assembled, coreNode]
-  have of : ∀ n ∈ (assembled sha i f p cs).nodes, ∃ e ∈ p.done, n.name = e.raw.name ∧ n.calls = e.calls ∧ n.models = e.models ∧ n.gone = e.gone ∧ n.altered = e.altered := by
-    intro n hn
-    obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hn
-    have hk' : k < p.done.length := by simp [assembled, hlen] at hk; omega
-    exact ⟨p.done[k], List.getElem_mem _, by simp [assembled, coreNode], by simp [assembled, coreNode], by simp [assembled, coreNode], by simp [assembled, coreNode], by simp [assembled, coreNode]⟩
-  intro a ha b hb m hma
-  obtain ⟨x, hx, x1, -, x3, x4, -⟩ := of a ha
-  obtain ⟨y, hy, y1, y2, y3, -, y5⟩ := of b hb
-  have key := modelFault_none hm hx hy (x3 ▸ hma)
-  dsimp only at hw ⊢
-  rw [x1, x4, y1, y2, y3, y5, hw]
-  exact key
 
 end Flowtract.Translate
