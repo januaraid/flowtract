@@ -419,6 +419,8 @@ theorem operationStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} 
           · exact absurd h stopReasons_ne
           · split at h
             · cases h
+            split at h
+            · cases h
             · obtain ⟨_, -, h⟩ := bind_ok h
               exact allNoted_once hi hc hj (.inl (by simpa using hk)) ((operated_holds h).scope (by simp) fun _ ht => ht) hf
 
@@ -734,6 +736,8 @@ theorem operationStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
           split at h
           · exact absurd h stopReasons_ne
           · split at h
+            · cases h
+            split at h
             · cases h
             · obtain ⟨_, hp, h⟩ := bind_ok h
               exact allPass_once hi hc hj (.inl (by simpa using hk)) ⟨_, _, _, id, List.mem_singleton.2 rfl, hp⟩

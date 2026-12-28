@@ -1,4 +1,5 @@
 import Flowtract.Translate.Step
+import Flowtract.GoogleSql.Tree.Outputs
 
 /-!
 # Flowtract.Translate.StepSound — what a delivered translation satisfies
@@ -233,6 +234,53 @@ def Answers (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (en
     Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok m ∧ GoogleSql.Tree.read env sql (GoogleSql.Tree.stated blind sql false (GoogleSql.Tree.createdQuery m)) = .ok stmt ∧
     ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed sql c
 
+/-- The name of the working table of a recursion is not the name of a table: it has no parts. -/
+theorem workName_places : GoogleSql.Analyzer.placesOf? GoogleSql.Core.workName = none := by
+  have h : GoogleSql.Core.workName.splitOn "." = ["$recursive"] := by
+    unfold GoogleSql.Core.workName String.splitOn
+    rw [ite_eq_right (by decide +kernel)]
+    iterate 10
+      rw [String.splitOnAux, ite_eq_right (by decide +kernel), ite_eq_right (by decide +kernel)]
+    rw [String.splitOnAux, ite_eq_left (by decide +kernel)]
+    decide +kernel
+  unfold GoogleSql.Analyzer.placesOf? GoogleSql.Analyzer.nameParts?
+  rw [h]
+
+theorem mapM_each_ok {α β ε : Type} {f : α → Except ε β} : ∀ {l : List α} {r : List β}, l.mapM f = .ok r → ∀ a ∈ l, ∃ b, f a = .ok b
+  | [], _, _, _, h => by cases h
+  | x :: l, _, h, a, ha => by
+    rw [List.mapM_cons] at h
+    obtain ⟨b, h1, h⟩ := bind_ok h
+    obtain ⟨_, h2, -⟩ := bind_ok h
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact ⟨b, h1⟩
+    · exact mapM_each_ok h2 a ha
+
+/-- 題名: 解析を求めたどのテーブルも、再帰の作業テーブルの名前を持たない
+
+変数:
+* `tables` — 要求に載せたテーブル。`h`: 要求を作れた -/
+theorem request_named {ds : Descriptors} {tables : List Schema.Table} {cs : List ContractDecl} {node sql : String} {r : Request}
+    (h : request ds tables cs node sql = .ok r) : ∀ t ∈ tables, t.table ≠ GoogleSql.Core.workName := by
+  unfold request at h
+  split at h
+  · rename_i m h1
+    unfold ask at h1
+    obtain ⟨ts, h2, -⟩ := bind_ok h1
+    obtain ⟨ts, h2, -⟩ : ∃ ts, tableEntries tables = .ok ts ∧ True := by
+      cases h3 : tableEntries tables with
+      | error => rw [h3] at h2; cases h2
+      | ok ts => exact ⟨ts, rfl, trivial⟩
+    unfold tableEntries at h2
+    obtain ⟨ls, h3, -⟩ := bind_ok h2
+    intro t ht e
+    obtain ⟨x, h4⟩ := mapM_each_ok h3 t ht
+    simp only [e, workName_places] at h4
+    cases h4
+  · unfold stopAsk at h; dsimp only at h; split at h
+    · cases h
+    · split at h <;> cases h
+
 theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List ContractDecl} {node sql : String} {r : Request}
     (h : request ds tables cs node sql = .ok r) : r.id = analyzeId node ∧ r.entry = .analyze := by
   unfold request at h
@@ -329,7 +377,7 @@ theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .vie
 
 * `query` — 1 つの問い合わせのノード。木は、コンパイル済み SQL から作った要求への答えを読んだもの。期限で行が消えるテーブルを、ノードが読むか作る
   ときは、消えうる行が欠けていてもよいことを書き加える（`losing`。無ければ答えのまま、`losing_same`）。更新されるテーブルを読む名前は、
-  その後の内容の名前に替わる（`reading`）。
+  その後の内容の名前に替わる（`reading`）。出力の列は、どれも走査の結果の列である。
 * `view` — ほかの文も実行する論理ビューかマテリアライズドビュー。文の並びに残るのは、ビューの問い合わせだけである（`OnlyQuery`）。
 * `script` — ほかの文も実行するテーブル。文の並びは、作成のときに送るジョブの文字列から来る。期限で行が消えることは、ここでも書き加える（`Script.commands`）。後のノードが読めるのは、ノードのテーブルだけ。
 * `only` — ほかの文も実行するテーブルのうち、文の並びに残るのが、テーブルを作る問い合わせ 1 つだけのもの。文の並びは `script` と同じところから来る。形だけが、
@@ -345,7 +393,7 @@ theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .vie
 inductive Origin (snap : Bool) (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (sql : String) : GoogleSql.Tree.Stage → Prop
   | query {stmt q} : queryOnly n = true →
       Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name (n.wholeText sql) stmt →
-      Origin snap desk ages tables moved n sql (stageOf snap n.kind (reading moved q (losing n tables stmt)))
+      (∀ c ∈ stmt.output, c.2.id ∈ stmt.scan.head.ids) → Origin snap desk ages tables moved n sql (stageOf snap n.kind (reading moved q (losing n tables stmt)))
   | view {stmt} : queryOnly n = false → n.kind.computed = true → n.incremental = none → OnlyQuery desk tables moved n stmt →
       Origin snap desk ages tables moved n sql (stageOf snap n.kind stmt)
   | script {texts ns} : queryOnly n = false → n.kind.computed = false → n.incremental = none → jobsOf n [] .create = .ok texts →
@@ -463,7 +511,7 @@ theorem queryStep_done {ds : Descriptors} {rs : List Response} {f : Fixed} {D : 
       split at h
       · cases h
       · rename_i s cols q hu
-        obtain ⟨h1, -, -, h2⟩ := understood_ok hu
+        obtain ⟨h1, hc, -, h2⟩ := understood_ok hu
         dsimp only at h
         split at h
         · cases h
@@ -471,7 +519,7 @@ theorem queryStep_done {ds : Descriptors} {rs : List Response} {f : Fixed} {D : 
           cases h
           obtain ⟨-, he⟩ := request_entry hr
           obtain ⟨resp, hf, hrep, hd⟩ := answerOf_some hans
-          refine ⟨rfl, rfl, rfl, .query hq ⟨r, resp, payload, m, _, hr, hf, hrep, he ▸ hd, h1, h2⟩, fun t ht => ?_⟩
+          refine ⟨rfl, rfl, rfl, .query hq ⟨r, resp, payload, m, _, hr, hf, hrep, he ▸ hd, h1, h2⟩ (GoogleSql.Tree.Stmt.conv_outputs hc), fun t ht => ?_⟩
           simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hreads
           simpa using hreads t ht
 
@@ -1038,9 +1086,9 @@ theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} 
   rw [e1, e2, e3]
   generalize hs : d.source = s at ho hv
   cases ho with
-  | query hq ha =>
+  | query hq ha hc =>
     rw [Done.atReading_source hs (by simpa [stageOf_isRead] using hv)]
-    exact .query (snap := true) hq ha
+    exact .query (snap := true) hq ha hc
   | view hq hk hi ho' =>
     rw [Done.atReading_source hs hk]
     exact .view (snap := true) hq hk hi ho'

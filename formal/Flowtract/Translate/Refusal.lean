@@ -816,6 +816,8 @@ theorem refuses_operationStep (sha : ByteArray → String) (desk : String → De
           · exact refuses_reasons _ _ _
           · split
             · exact refuses_unsupported _ _ _
+            split
+            · exact refuses_unsupported _ _ _
             · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_operated _ _ _ _ _ _ _ _ _ _ _
 
 theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)

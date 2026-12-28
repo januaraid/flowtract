@@ -529,8 +529,8 @@ structure Progress where
 
 def Progress.settled (p : Progress) (target : String) : Progress := { p with done := Translate.settled target p.done }
 
-/-- 意味: 後のノードが読む、テーブルの内容の名前。 -/
-def now (moved : List String) (n : String) : String := if moved.contains n then GoogleSql.Core.after n else n
+/-- 意味: 後のノードが読む、テーブルの内容の名前。再帰の作業テーブルの名前（`Core.workName`）は、テーブルの名前ではないので、変わらない。 -/
+def now (moved : List String) (n : String) : String := if n != GoogleSql.Core.workName && moved.contains n then GoogleSql.Core.after n else n
 
 /-- 意味: 名前の並び `ns` のうち、過去の版の名前（`Tree.Past`）。 -/
 def versionsIn (ns : List String) : List String := (ns.filter fun n => GoogleSql.Tree.current n != n).eraseDups
@@ -562,9 +562,11 @@ def understood (D : GoogleSql.Tree.Decls) (node sql : String) (whole : Msg) : M 
         | [] => .ok (s, cols, q)
         | r :: rs => stopReasons node ⟨r, rs⟩
 
-/-- 意味: 文が、実行の前の状態を持つノードを読むなら、その後の内容を読むように名前を替えたもの。 -/
+/-- What the plan `q` reads is asked first, because it is known; the names in the tree itself decide, so that no scan is left out that the plan does not have.
+
+意味: 文が、実行の前の状態を持つノードを読むなら、その後の内容を読むように名前を替えたもの。 -/
 def reading (moved : List String) (q : Rel) (s : GoogleSql.Tree.Stmt) : GoogleSql.Tree.Stmt :=
-  if q.tables.any moved.contains then s.rename (now moved) else s
+  if q.tables.any moved.contains || !s.scan.only (fun n => now moved n == n) then s.rename (now moved) else s
 
 /-! ## Tables that lose rows by age -/
 
