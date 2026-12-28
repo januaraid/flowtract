@@ -114,14 +114,22 @@ def declare (made : Option (Bool × Bool × Translate.WrittenTypes)) (table : Bo
     | some (.table cols) => if table && !cols.isEmpty then some ⟨path, false, .rows (w.params.map fun p => p.2 matches .table _) cols⟩ else guess false
     | _ => guess aggregate
 
+/-- 意味: 説明の文から、宣言の名前に付けた `group` を除いたもの。解析器の説明は、名前を大文字で書くことがある。 -/
+def plainText (s : String) : String :=
+  "".intercalate (("".intercalate (s.splitOn (group ++ ":"))).splitOn (group.toUpper ++ ":"))
+
+/-- 意味: 宣言を加えた解析を解析器が断ったときの説明。断りが、宣言した関数の名前を挙げるなら、宣言のしかたによる断りかもしれないと添える。 -/
+def rejectedText (s : String) : String :=
+  let t := plainText s
+  if t = s then s else t ++ " (For this analysis the function was declared from the types its statement writes, without OVER and without ORDER BY in its arguments; the rejection can come from that declaration and not from the SQL.)"
+
 /-- **By what the reason is about, never by its words.** A reason about another function, or about anything else, is not this one, whatever names its text holds.
 
-意味: 断る理由が、宣言した関数 `ds` のどれかに契約が無いというだけのものであること。解析器の答えの中の名前は、表関数では、書かれたとおりの名前、ほかの関数では、その前に `group` が付く。 -/
-def lacking (ds : List Declared) (e : GoogleSql.Tree.ReadRefusal) : Bool :=
-  let is (n : String) : Bool := ds.any fun d => let p := ".".intercalate d.path; n = p || n = group ++ ":" ++ p
-  match e with
-  | .function n _ => is n
-  | .external form n => form ≠ "model" && is n
+意味: 断る理由が、宣言した関数 `ds` のどれかに契約が無いというだけのものであること。解析器の答えの中の名前は、宣言した名前の最後の部分である。表関数のほかは、その前に `group` が付くので、
+宣言した関数だと分かる。表関数には付かないので、表関数に契約が無いという形の理由だけを、名前で比べる。 -/
+def lacking (ds : List Declared) : GoogleSql.Tree.ReadRefusal → Bool
+  | .function n _ => n.startsWith (group ++ ":")
+  | .external form n => if form = "table function" then ds.any fun d => d.result.isTable && d.path.getLast? == some n else n.startsWith (group ++ ":")
   | _ => false
 
 /-! ## What is given to the analyzer -/

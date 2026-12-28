@@ -923,7 +923,7 @@ def lookedBehind (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (r
   let assumed := ds.filterMap fun d => match d.result with | .guess r => some (Feature.ofType r) | _ => none
   let tables := (ds.filter (·.result.isTable)).map fun d => d.path.getLastD ""
   let plain (o : Obstacle) : Obstacle :=
-    let o := { o with detail := "".intercalate (o.detail.splitOn (Provisional.group ++ ":")) }
+    let o := { o with detail := Provisional.plainText o.detail }
     if o.feature == .matter .toolFailure then { o with feature := .matter .notExamined } else o
   let start := why ++ unknown
   let body := GoogleSql.Tree.createdQuery m
@@ -1034,7 +1034,7 @@ def lookBehind (made : List String) (p : Project) (declare : Stop → Option Pro
       | some ds' => lookBehind made p declare pool node tables part sql reads id why fuel ds (some ds')
       | none => .done (if !Provisional.allStated ds then giveUp else
           let why := why ++ (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.tells o)
-          unanalysed made p.contracts part sql reads (why ++ ((ofAnswerStop part s).filter fun o => !why.any (·.tells o)).map fun o => { o with basis := .statedType }))
+          unanalysed made p.contracts part sql reads (why ++ ((ofAnswerStop part s).filter fun o => !why.any (·.tells o)).map fun o => { o with basis := .statedType, detail := Provisional.rejectedText o.detail }))
     | .ok none =>
       match Provisional.request tables p.contracts sql ds with
       | .error _ => .done giveUp
