@@ -465,7 +465,10 @@ def Scope.routines (s : Scope) : List String := s.callable.filter (fun f => (las
 
 /-- 意味: スクリプトが作った、ジョブの後にも残る関数のうち、本体を読まないものの名前と、それを作った文。 -/
 def Scope.unread (s : Scope) : List (String × Option String) :=
-  (s.functions.filter fun f => (lastingParts? f).isSome && !s.callable.any (sameName · f)).map fun f => (f, s.codes.lookup f)
+  (s.functions.filter fun f => (lastingParts? f).isSome && !s.callable.any (sameName · f)).flatMap fun f =>
+    match s.codes.filter (·.1 == f) with
+    | [] => [(f, none)]
+    | l => l.map fun x => (x.1, some x.2)
 
 /-- 意味: 次のジョブの前に見えるもの。変数と一時的な関数と一時テーブルはジョブとともに終わり、ほかのテーブルと関数は残る。一時テーブルは、名前の部分が
 1 つだけのテーブルである（`Scope.createOf`）。 -/
@@ -4028,6 +4031,7 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
     | none => refuse (.inconsistent "local_service.AnalyzeResponse" "no type for a variable")
   | .passed unread => .ok ([], if unread then { s with notes := s.notes ++ [skippedNote] } else s)
   | .noted note made answered gives => .ok ([], { s with notes := s.notes ++ [note], procedures := s.procedures ++ made, answered := s.answered ++ answered, unsettled := s.unsettled ++ answered, given := s.given ++ gives, wrote := [] })
+  | .tableFunction name => .ok ([], { s with functions := name :: s.functions, notes := s.notes ++ [tableFunctionNote name] })
   | .listed k n => do .ok ([], ← s.await k n (← (← read m).1.asQuery))
   | .transaction begins undone => do
     let os : List Original ← match begins, undone, s.undoing with
@@ -4465,7 +4469,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
               | made => (made.filter contracted).map (contractedNote ·.name))
           templates := after.templates.filter (!contracted ·)
           folded := if makesFunction p && constantsDepend it.sql p then after.functions.take 1 ++ after.folded else after.folded
-          codes := (if makesFunction p then (after.functions.take 1).map (·, it.whole) else []) ++ after.codes })
+          codes := (if makesFunction p || it.kind matches .tableFunction _ then (after.functions.take 1).map (·, it.whole) else []) ++ after.codes })
 
 /-! ## Nothing is lost -/
 

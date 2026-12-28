@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Script.Flag
@@ -190,7 +191,7 @@ inductive Shape where
   | call (c : ProcCall)
   | back (c : ProcCall)
   | outside (name : String) (args : List (Nat × Nat)) (start : Nat)
-  | defined (name : String)
+  | defined (name : String) (procedure : Bool)
   | transaction (begins : Bool) (undone : Option (List String))
   | zone (value : Nat × Nat)
   | region
@@ -397,6 +398,10 @@ def executeOf (m : Msg) (start : Nat) : V Execute :=
 
 /-- 意味: 手続きを作る文の節。ほかの文では「なし」。`m` は、DDL の文の節の中身。 -/
 def procedureNode (m : Msg) : Option Msg := (oneMsg m "ast_create_statement_node").bind (oneMsg · "ast_create_procedure_statement_node")
+
+/-- 意味: 表関数を作る文の節（`CREATE TABLE FUNCTION`）の、関数に共通の部分。ほかの文では「なし」。`m` は、DDL の文の節の中身。 -/
+def tableFunctionNode (m : Msg) : Option Msg :=
+  (((oneMsg m "ast_create_statement_node").bind (oneMsg · "ast_create_function_stmt_base_node")).bind (oneMsg · "ast_create_table_function_statement_node")).bind (oneMsg · "parent")
 
 /-- 意味: 手続きの引数の宣言 1 つ。 -/
 def paramOf : Val → V ProcParam
@@ -801,8 +806,16 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         | _, _ => refuse (.inconsistent x.type "no variable or no expression")
       else if (procedureNode x).isSome then
         match w.procedures.find? (·.start == p.1) with
-        | some q => .ok (onePart (.defined q.name) p w.away)
+        | some q => .ok (onePart (.defined q.name true) p w.away)
         | none => refuse (.value "script" "CREATE PROCEDURE" "inside a block, a branch or another procedure" "CREATE OR REPLACE PROCEDURE as a statement of the script itself")
+      else if let some f := tableFunctionNode x then do
+        if w.away then refuse (.value "script" "CREATE TABLE FUNCTION" "in a procedure" "a table function made by the script itself")
+        if !((oneMsg f "parent").bind (·.get? "is_or_replace")) matches some [.bool true] then
+          refuse (.value "script" "CREATE TABLE FUNCTION" "without OR REPLACE" "CREATE OR REPLACE TABLE FUNCTION, so that every run leaves this definition")
+        let name ← pathText ((oneMsg f "function_declaration").bind (oneMsg · "name"))
+        if ':' ∈ name.toList || (Analyzer.nameParts? name).isNone then
+          refuse (.value "script" "CREATE TABLE FUNCTION" ("the function " ++ name) "a table function named project.dataset.name")
+        .ok (onePart (.defined name false) p w.away)
       else .ok (onePart (if changingStatements.contains a then .change else if plainStatements.contains a then .statement (a == "ast_ddl_statement_node") else .other a) p w.away)
 
 /-- 意味: 文の並びの 1 つが、`DECLARE` であること。 -/
@@ -967,6 +980,7 @@ def Cut.allowed (c : Cut) : V Unit :=
   | .plain (.statement true), some _ => needsChoice "CREATE, DROP or ALTER"
   | .plain (.outside ..), some _ => needsChoice "CALL of a procedure that the script does not make"
   | .plain (.transaction ..), some _ => needsChoice "BEGIN TRANSACTION, COMMIT or ROLLBACK"
+  | .plain (.defined _ false), some _ => needsChoice "CREATE TABLE FUNCTION"
   | .plain (.zone _), some _ => refuse (.value "script" "IF or CASE" "SET @@time_zone that is run on some paths only"
       "one SET @@time_zone outside the branches, with the choice in its value, such as IF(condition, 'Asia/Tokyo', @@time_zone)")
   | _, _ => .ok ()
@@ -1005,7 +1019,7 @@ structure Held where
 
 /-- 意味: スクリプトの文 1 つの種類。`statement` の `ddl` は、テーブルを作るか消す文かどうか。`declare` の `value` は、DEFAULT があるかどうか。`passed` は、
 何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。`noted` は、何もしないが、
-モデルの外で確かめることがある文で、`made` は、その文が作る手続きの名前、`answered` は、契約の述べる効果で置き換えた処理の名前（手続きの名前か、書かれたままの EXECUTE IMMEDIATE の文）、`gives` は、その処理が書くテーブルで、代わりの CREATE が後に続く。`transaction` は、トランザクションの始まり（真）か終わり（偽）で、`undone` は、`ROLLBACK` で終わるトランザクションなら、元に戻すテーブル。
+モデルの外で確かめることがある文で、`made` は、その文が作る手続きの名前、`answered` は、契約の述べる効果で置き換えた処理の名前（手続きの名前か、書かれたままの EXECUTE IMMEDIATE の文）、`gives` は、その処理が書くテーブルで、代わりの CREATE が後に続く。`tableFunction` は、本体を読まない表関数を作る文。`transaction` は、トランザクションの始まり（真）か終わり（偽）で、`undone` は、`ROLLBACK` で終わるトランザクションなら、元に戻すテーブル。
 `zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。`into` は、問い合わせのただ 1 つの行の値を変数に入れる、Flowtract が書いた文。
 `place` があれば、その場所を読む。`listed` は、`rounds` 回繰り返す FOR の問い合わせで、すぐ後に、`round` 回目（0 から）の値を変数に入れる文が続く。`rounds` が 0 なら、行が無いことを確かめるだけで、文は続かない。
 何もしないが、その値が問い合わせの行と同じかどうかを確かめるために読む。`refill` は、契約の述べる処理が行だけを変えるテーブルの、いまの行をすべて除き、書かれた INSERT の行を入れる文で、
@@ -1017,6 +1031,7 @@ inductive ItemKind where
   | fields (names : List String)
   | passed (unread : Bool)
   | noted (note : String) (made answered gives : List String)
+  | tableFunction (name : String)
   | transaction (begins : Bool) (undone : Option (List String))
   | zone (name : Option String)
   | listed (round rounds : Nat)
@@ -1075,7 +1090,7 @@ def Script.Item.changesScope (it : Script.Item) : Bool :=
   match it.kind with
   | .statement ddl => ddl
   | .declare .. | .zone _ => true
-  | .set _ | .fields _ | .into .. | .passed _ | .noted .. | .transaction .. | .listed .. | .refill _ => false
+  | .set _ | .fields _ | .into .. | .passed _ | .noted .. | .tableFunction _ | .transaction .. | .listed .. | .refill _ => false
 
 /-- 意味: `SELECT 式, …` の値を、1 つずつ別の変数に入れる文であること。 -/
 def ItemKind.assigns : ItemKind → Bool
@@ -1277,7 +1292,7 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
   | .statement ddl => .ok (.statement ddl, whole, known)
   | .change => .ok (.statement false, whole, known)
   | .leave | .close _ => .ok (.passed false, "SELECT 1", known)
-  | .execute _ | .call _ | .back _ | .outside .. | .defined _ | .transaction .. | .unturned .. => refuse (.inconsistent "script" "a statement that is written in another way")
+  | .execute _ | .call _ | .back _ | .outside .. | .defined .. | .transaction .. | .unturned .. => refuse (.inconsistent "script" "a statement that is written in another way")
   | .region => .ok (.passed true, "SELECT 1", known)
   | .zone v => do
     let x := zoneItem (← spanText sql v)
@@ -1979,7 +1994,8 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
       -- a CALL that is not run leaves the variables of the caller as they were
       let after := if st.runs c.gate = some false then { y.2.2 with texts := (st.frames.head?.map (·.2.1)).getD [] } else y.2.2
       .ok (y.1, y.2.1, after.note c.gate (p.gives sql st.texts))
-    | .plain (.defined name) => .ok (⟨.noted (procedureNote name) [name] [] [], "SELECT 1", []⟩, [], st)
+    | .plain (.defined name true) => .ok (⟨.noted (procedureNote name) [name] [] [], "SELECT 1", []⟩, [], st)
+    | .plain (.defined name false) => .ok (⟨.tableFunction name, "SELECT 1", []⟩, [], st)
     | .plain (.transaction begins undone) => .ok (⟨.transaction begins undone, "SELECT 1", []⟩, [], st)
     | .plain (.zone _) => do
       if c.away || !st.frames.isEmpty then
@@ -2089,7 +2105,7 @@ def Cut.outsideOnly? (sql : String) (c : Cut) : Option String :=
       | some t => if ["GRANT", "REVOKE"].contains t.upper then some "GRANT or REVOKE" else none
   | .plain (.execute _) => some "EXECUTE IMMEDIATE"
   | .plain (.outside ..) => some "CALL of a procedure that the script does not make"
-  | .plain (.defined _) => some "CREATE PROCEDURE"
+  | .plain (.defined _ procedure) => some (if procedure then "CREATE PROCEDURE" else "CREATE TABLE FUNCTION")
   | _ => none
 
 /-- 意味: トランザクションの中で実行できる文だけがあり、どのトランザクションも閉じていることを確かめる。`inside` は、始まっていること。 -/

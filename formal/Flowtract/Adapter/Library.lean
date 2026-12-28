@@ -89,11 +89,14 @@ def calledPaths (s : String) : List String :=
 
 /-! ## Which functions a text defines -/
 
-/-- 意味: `CREATE [OR REPLACE] FUNCTION [IF NOT EXISTS]` の後の語の並び。その形で始まらなければ「なし」。 -/
+/-- 意味: `CREATE [OR REPLACE] [TABLE] FUNCTION [IF NOT EXISTS]` の後の語の並び。その形で始まらなければ「なし」。 -/
 def afterCreateFunction : List Word → Option (List Word)
   | c :: rest => if !c.is "create" then none else
     let rest := match rest with
       | a :: b :: more => if a.is "or" && b.is "replace" then more else rest
+      | _ => rest
+    let rest := match rest with
+      | t :: more => if t.is "table" then more else rest
       | _ => rest
     match rest with
     | f :: more => if !f.is "function" then none else
@@ -103,7 +106,7 @@ def afterCreateFunction : List Word → Option (List Word)
     | [] => none
   | [] => none
 
-/-- 意味: 文字列が `CREATE FUNCTION` で定義する、ジョブの後にも残る関数の名前。一時的な関数（`CREATE TEMP FUNCTION`）は入らない。
+/-- 意味: 文字列が `CREATE FUNCTION` か `CREATE TABLE FUNCTION` で定義する、ジョブの後にも残る関数の名前。一時的な関数（`CREATE TEMP FUNCTION`）は入らない。
 文字列の中の文は見落とす。
 
 例: `` CREATE OR REPLACE FUNCTION `p.d.f`(x INT64) AS (x + 1) `` では `p.d.f`。 -/
@@ -128,13 +131,14 @@ def definedProcedures (s : String) : List String :=
 /-- 意味: 語の並びを、`;` で文に切ったもの。 -/
 def statementsOf (ws : List Word) : List (List Word) := (ws.splitOnP (· == .sign ';')).filter (· ≠ [])
 
-/-- 意味: 文字列のどの文も `CREATE [OR REPLACE] FUNCTION` で、1 つは在ること。 -/
+/-- 意味: 文字列のどの文も `CREATE [OR REPLACE] [TABLE] FUNCTION` で、1 つは在ること。 -/
 def onlyFunctions (s : String) : Bool :=
   let l := statementsOf (wordsOf s)
   !l.isEmpty && l.all fun x => (afterCreateFunction x).isSome
 
 example : definedFunctions "-- f\ncreate or replace function `p.d.f`(x INT64) as (x + 1); create temp function g() as (1)" = ["p.d.f"] ∧
     onlyFunctions "CREATE OR REPLACE FUNCTION p.d.f(x INT64) AS (x + 1);\n" = true ∧ onlyFunctions "CREATE FUNCTION p.d.f() AS (1); SELECT 1" = false ∧
+    definedFunctions "CREATE OR REPLACE TABLE FUNCTION p.d.t(k STRING) AS SELECT 1 AS x" = ["p.d.t"] ∧
     calledNames "SELECT `p.d.f`(a), p.d.g(b) -- h(1)\nFROM t" = ["p.d.f", "p.d.g", "d.g", "g"] ∧
     calledPaths "SELECT `p.d`.f(a), SAFE.d.g(b); INSERT INTO d.t (a); CREATE TABLE IF NOT EXISTS d.u (b INT64)" = ["p.d.f", "d.g"] ∧
     definedProcedures "CREATE OR REPLACE PROCEDURE `p.d.q`(OUT x INT64) BEGIN END" = ["p.d.q"] := by decide +kernel

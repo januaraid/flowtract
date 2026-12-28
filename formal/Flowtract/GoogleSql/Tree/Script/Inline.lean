@@ -199,6 +199,10 @@ def namedIn (fs : List ScopeTemplate) (sql : String) : List ScopeTemplate :=
 def unreadNote (name why : String) : String :=
   "CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why ++ "), not rows or columns. Confirm outside that the statement succeeds."
 
+/-- 意味: 表関数 `name` を作る文について、外部で確認する前提の文。 -/
+def tableFunctionNote (name : String) : String :=
+  "CREATE TABLE FUNCTION on " ++ name ++ " defines a table function. Flowtract does not read its query, and a call needs an external contract. Confirm outside that the statement succeeds, and that the tables its query reads are made before the nodes that call it."
+
 /-- 意味: 解析器が本体を展開する関数 `name` に契約があるときに、前提として述べること。 -/
 def contractedNote (name : String) : String :=
   "The function " ++ name ++ " has a parameter of ANY TYPE or a query in its body, and an external contract is about it. Flowtract uses the contract and does not read the body that the script defines. Confirm outside that the body keeps the contract, that every call passes exactly the types of the contract to the parameters of ANY TYPE, and that CREATE FUNCTION succeeds. Without the contract Flowtract reads the body, where it can."

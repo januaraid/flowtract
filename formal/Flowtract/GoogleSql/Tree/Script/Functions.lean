@@ -249,6 +249,7 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
   · refine (draws_ok ?_).gains
     split <;> exact fun _ h => h
   · exact (draws_ok fun _ h => h).gains
+  · exact (draws_ok fun _ h => h).gains
   · refine (draws_bind fun _ _ => draws_bind fun _ _ => draws_bind fun _ e => draws_ok ?_).gains
     obtain ⟨_, _, _, _, _, rfl⟩ := await_ok e
     exact fun _ h => h
