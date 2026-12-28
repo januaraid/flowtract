@@ -36,7 +36,7 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
 the version of the release in them (the one line `release = ""`), so that the script of a release installs that release.
 --write-sums <file>: after all archives passed, writes the list of their SHA-256 (and that of the two scripts, if they are written too) in the form of sha256sum.
 --write-notes <file>: after all archives passed, writes the text of the release page (Markdown) from what the
-archives state about themselves; it fails if the archives do not agree on tag, commit, semantics digest, the compiled modules of the formal package,
+archives state about themselves; it fails if the archives do not agree on tag, commit, semantics digest, rules of acceptance, the compiled modules of the formal package,
 analyzer module and Lean toolchain. It needs --package-commit: the full commit id of the Lean package of the
 release (what scripts/lean_package_tag.py computed, which the tag lean-<tag> names), stated on the page so that
 users can compare it with the tag they fetch.
@@ -260,6 +260,8 @@ def check(archive, allow_git, listing, facts):
                 problems.append("VERSION names no full commit")
             if not re.fullmatch(r"sha256:[0-9a-f]{64}", stated.get("semantics-digest", "")):
                 problems.append("VERSION names no semantics digest")
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", stated.get("acceptance", "")):
+                problems.append("VERSION names no identification of the rules of acceptance")
             for e in EXECUTABLES:
                 p = relative.get(f"bin/{e}{suffix}")
                 if p and stated.get(f"sha256 bin/{e}{suffix}") != sha256(p):
@@ -438,7 +440,7 @@ SYSTEMS = {"windows-x86_64": "Windows x86_64", "linux-x86_64": "Linux x86_64", "
 def notes(facts, package_commit):
     """The text of the release page, or the reason why the archives do not make one release."""
     common = {}
-    for key in ("release-tag", "commit", "semantics-digest", "package-modules-sha256", "analyzer-module-sha256", "lean", "lean-toolchain", "repository", "analyzer-module-identity"):
+    for key in ("release-tag", "commit", "semantics-digest", "acceptance", "package-modules-sha256", "analyzer-module-sha256", "lean", "lean-toolchain", "repository", "analyzer-module-identity"):
         values = {f.get(key) for f in facts.values()}
         if len(values) != 1 or None in values:
             return None, f"the archives do not agree on {key}: {sorted(str(v) for v in values)}"

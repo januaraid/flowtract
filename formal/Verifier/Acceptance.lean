@@ -1,5 +1,6 @@
 import Verifier.Judge
 import Verifier.Terms
+import Generator.Formal
 
 /-!
 # Verifier.Acceptance — the identification of the rules by which the verifier accepts
@@ -12,13 +13,16 @@ so it is compared by these rules, too (`Verify.Saved.Kind.acceptance`).
 
 **What is identified.** Every declaration outside the Lean distribution that the roots below reach through types and bodies: those of the
 specification (`Verify.outcome` and what it consists of) and those of this program (`inputOf`: loading the project, the questions to
-the kernel, the walk over the axioms). A declaration is written as it is in the compiled environment (`Terms.declaration`), so a
+the kernel, the walk over the axioms), and the two questions whether the Lean distribution and the formal package a project loads are those
+of this program (`Kernel.distributionFault?`, `Generator.Formal.check`). A declaration is written as it is in the compiled environment (`Terms.declaration`), so a
 change of a comment or of the layout changes nothing. For code the kernel does not unfold (`partial`, `implemented_by`) the code that
 runs is followed as well. A theorem is written by its name only: it computes nothing. The value is computed when this file is
 compiled, like that of the semantics (`Verifier.Digest.toolSemantics`); no number is kept by hand, and nothing has to be remembered when
-a rule changes. A change that alters no rule — of the text of a refusal, for example — changes the value too. That errs on the safe side.
+a rule changes. A change that alters no rule — of the text of a refusal, for example, which stands in
+the same code as the rule — changes the value too. That errs on the safe side: no text can be left out by its look, because names a rule compares are texts as well.
 
-**What is not identified**, and stays trusted: the reports and the command line (`Verifier.Main` beyond `inputOf`), the shell in Rust
+**What is not identified**, and stays trusted: the content of the two tables those two questions compare with (`tables`: they differ from
+system to system, and the identification has to be the same on every system); the reports and the command line (`Verifier.Main` beyond `inputOf`), the shell in Rust
 (copying and building the project, the comparison of bytes), code of the Lean distribution beyond its version, and that the
 executable was built from this environment.
 -/
@@ -55,14 +59,18 @@ def write (n : Name) (ci : ConstantInfo) : Terms.SerM Unit :=
 
 /-- Where the rules begin: how the input of a verification is made, what follows from it, and what a report calls established. -/
 def roots : List Name :=
-  [``Verifier.prepare, ``Verifier.inputOf, ``Verify.outcome, ``Cli.exitCode, ``Report.established]
+  [``Verifier.prepare, ``Verifier.inputOf, ``Verify.outcome, ``Cli.exitCode, ``Report.established, ``Kernel.distributionFault?, ``Generator.Formal.check]
+
+/-- The tables made when the program is built, of the compiled files of Lean and of the formal package. Only their names are part of the
+identification. The scripts of a release compare the value over the archives of the three systems. -/
+def tables : List Name := [``Kernel.compiledDistribution, ``Generator.Formal.toolModules]
 
 open Lean Elab Term in
 /-- The identification of the rules in the environment this file is compiled in, as a literal. -/
 elab "acceptance_rules%" : term => do
   let env ← getEnv
   let dist ← Kernel.distRootsOf env (← getLibDir (← getBuildDir))
-  let own : Name → Bool := fun n => (Kernel.moduleOf env n).any fun m => !dist.contains m.getRoot
+  let own : Name → Bool := fun n => !tables.contains n && (Kernel.moduleOf env n).any fun m => !dist.contains m.getRoot
   let found := reached env own roots {}
   if let some n := roots.find? fun n => !found.contains n then
     throwError "the acceptance rules cannot be identified: {n} is not in the environment"

@@ -118,6 +118,20 @@ theorem total_given {M : Meaning} {m : Memory} {e : Expr} (h : ∃ r, W.Eval M m
   | some (.error _), _, h2 => cases h2
   | none, h1, _ => exact h1 h
 
+/-- 題名: 値かエラーのある式の値は、どの値の変換にも結果があるとき、別の型の変数に入れても、値かエラーを持つ -/
+theorem total_cast {M : Meaning} {m : Memory} {t : Ty} {e : Expr} (hc : e.coercion t = .cast) (h : ∃ r, W.Eval M m e r) (hM : ∀ v, ∃ r, M.cast e.type t false v r) : ¬ W.Given M m t .keep e none := by
+  rintro ⟨x, h1, h2⟩
+  match x, h1, h2 with
+  | some (.ok w), _, h2 =>
+    rw [hc] at h2
+    obtain ⟨y, h3, h4⟩ := h2
+    match y, h3, h4 with
+    | some (.ok _), _, h4 => obtain ⟨_, _, h5⟩ := h4; cases h5
+    | some (.error _), _, h4 => cases h4
+    | none, h3, _ => exact h3 (hM w)
+  | some (.error _), _, h2 => cases h2
+  | none, h1, _ => exact h1 h
+
 /-- 題名: 変数を渡した引数の値には、値かエラーのどちらかがある -/
 theorem Handing.total {a : Param × Argument} {t : Ty} {e : Expr} (h : Handing Γ a t e) {n : String} (hn : a.2 = .variable n) : ∀ m s N, Like W S P wr Γ m s → ¬ W.Given N m t .keep e none := by
   intro m s N hm
@@ -275,7 +289,7 @@ def startsB (r : Bool) (v : String) (t : Ty) (e : Expr) : Bool := match r, e wit
   | false, .lit _ .null _ _ => true
   | false, _ => false
 
-/-- 意味: 引数 `a` のために読んだ `x` が `Hand` の形なら、値を入れるテーブル、型と、引数の名前。引数の式は、`settledB` を通るものだけ。`n` は、式の深さの上限。 -/
+/-- 意味: 引数 `a` のために読んだ `x` が `Hand` の形なら、値を入れるテーブル、型と、引数の名前。引数の式は、引数の型と同じか、文書が暗黙に変換すると述べる型で（`taken`）、`settledB` を通るものだけ。`n` は、式の深さの上限。 -/
 def handB (P : String → Bool) (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty → Ty → Bool → Bool) (Γ : Scene) (a : Param × Argument) (x : Reading α) : Option ((String × Ty) × String) :=
   if x.on then
     match putsOf x.stmt with
@@ -285,13 +299,18 @@ def handB (P : String → Bool) (n : Nat) (ok : Fn → List Int → Ty → Nat �
         | .variable v =>
           if a.1.gives = true ∧ a.1.type.getD t = t ∧ (Γ.vars.any fun y => decide (y.1 = v ∧ y.2.1 = t)) = true ∧
               startsB a.1.reads v t e = true then some ((d, t), a.1.name) else none
-        | .value e0 => if a.1.gives = false ∧ Expr.same n e0 e = true ∧ a.1.type.getD t = t ∧ settledB ok okc (Γ.vars.map fun y => (y.1, y.2.1)) n e = true then some ((d, t), a.1.name) else none
+        | .value e0 => if a.1.gives = false ∧ Expr.same n (taken t e0) e = true ∧ a.1.type.getD e0.type = t ∧ (e0.coercion t = .same ∨ e0.coercion t = .cast) ∧ settledB ok okc (Γ.vars.map fun y => (y.1, y.2.1)) n e = true then some ((d, t), a.1.name) else none
       else none
     | none => none
   else none
 
 theorem handB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc : Ty → Ty → Bool → Bool} (hQ : ∀ M, Q M → M.Settles ok okc) {a : Param × Argument} {x : Reading α} {h : (String × Ty) × String} (hh : handB P n ok okc Γ a x = some h) (hv : VarTypes.Sees x.vars Γ) : Hand W S P wr Q Γ a x h := by
   obtain ⟨p, v⟩ := a
+  have hn : ∀ {D : List (String × Ty)} {t : Ty} {a : Expr}, settledB ok okc D n (.cast t a false) = true → okc a.type t false = true ∧ settledB ok okc D (n - 1) a = true := by
+    intro D t a h
+    cases n with
+    | zero => cases h
+    | succ n => simpa only [settledB, Bool.and_eq_true, Nat.add_sub_cancel] using h
   unfold handB at hh
   split at hh
   · rename_i h0
@@ -322,12 +341,22 @@ theorem handB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc :
               · cases h8
             exact ⟨h0, hv, h2, rfl, e, e, hd, asg, putsOf_ok h1, fun m s M hm _ => hd.total rfl m s M hm⟩
           · cases hh
-        · split at hh
+        · rename_i e0
+          split at hh
           · rename_i h5
             cases hh
-            obtain ⟨h5, h6, h7, h8⟩ := h5
-            cases Expr.same_eq _ _ _ h6
-            exact ⟨h0, hv, h2, rfl, _, _, .typed h5 h7, asg, putsOf_ok h1, fun _ _ M hm hM => total_given (settledB_ok (hQ M hM) hm h8)⟩
+            obtain ⟨h5, h6, h7, h9, h8⟩ := h5
+            have h10 := Expr.same_eq _ _ _ h6
+            have h12 : Bounded e.type e0 .keep e := by have := Bounded.keep (u := e.type) (e := e0); rwa [h10] at this
+            refine ⟨h0, hv, h2, rfl, e0, e, .typed h5 h7, ⟨h3, h4, h9, h12⟩, putsOf_ok h1, fun m s M hm hM => ?_⟩
+            rcases h9 with h9 | h9
+            · rw [taken_same h9] at h10
+              subst h10
+              exact total_given (settledB_ok (hQ M hM) hm h8)
+            · have h11 : e = .cast e.type e0 false := by rw [← h10]; unfold taken; rw [ite_eq_left h9]; rfl
+              generalize e.type = t at h9 h11
+              subst h11
+              exact total_cast h9 (settledB_ok (hQ M hM) hm (hn h8).2) fun v => (hQ M hM).cast _ _ _ v (hn h8).1
           · cases hh
       · cases hh
     · cases hh

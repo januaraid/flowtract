@@ -118,7 +118,7 @@ External obligations (not established by Lean):
   proof goals and the decisions of acceptance (goals are generated anew and compared at
   every run; for a saved result, which was made by the rules of the version that wrote it, these rules have
   an identification of their own, `Verify.Saved.Kind.acceptance`: that it covers what decides — the roots
-  `Verifier.Acceptance.roots`, not the reports, the command line or the shell — and that it was computed from the
+  `Verifier.Acceptance.roots`, not the reports, the command line, the shell or the tables of the compiled files of Lean and of the formal package — and that it was computed from the
   environment the verifier was built from is trusted); the concrete goals a run of `verify` checks proofs against
   (`Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal`, `Verify.satGoal`), their
   certified forms (`Verify.certPost`, `certSuccess`, `certRun`, `certSat`) and the trees
@@ -1431,7 +1431,7 @@ formal model. What it rests on and does not establish:
     mapping it from the file (it asks the runtime whether a part is memory-mapped and
     goes no further if one is); `Verifier.Facts.identity` computes the identification
     and `Verifier.Facts.uncovered` looks for a constant of the goal terms outside it;
-    `Verifier.Main.identityRoots` says where the identification starts. They run in every
+    `Verifier.identityRoots` says where the identification starts. They run in every
     verification; the check scripts ran them on Windows, on Linux and on macOS arm64, a finite
     number of times. On Linux and macOS there is no job object: the shell starts every
     program in a process group of its own and kills the group at a resource limit, at the

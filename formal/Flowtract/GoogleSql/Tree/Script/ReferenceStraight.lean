@@ -175,8 +175,8 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
       ((temp = true ∧ d.body.mentions = [] ∧ d.body.Meets (.known Γ.funs)) ∨ ∀ m, ¬ W.refuses m (.function n d)) → Matched W S P rd wr Can R Γ (.function n mode temp d) .done { Γ with funs := (n, d) :: Γ.funs }
   | procedure {Γ : Scene} {n : String} {d : Procedure} : Γ.saved = none → (∀ m, ¬ W.refuses m (.procedure n d)) →
       Matched W S P rd wr Can R Γ (.procedure n .replace d.params d.body) .done { Γ with procs := (n, d) :: Γ.procs }
-  | outside {Γ : Scene} {name : String} {args : List Expr} {ts ns : List String} {f : Flow α} :
-      Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.outside name args ts ns) f → Matched W S P rd wr Can R Γ (.outside name args ts ns) f Γ
+  | outside {Γ : Scene} {name : String} {text : Option Expr} {args : List Expr} {ts ns : List String} {f : Flow α} :
+      Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.outside name text args ts ns) f → Matched W S P rd wr Can R Γ (.outside name text args ts ns) f Γ
   | holds {Γ Γ' : Scene} {p : Code} {f : Flow α} {J : AtPlace} : Matched W S P rd wr Can R Γ p f Γ' →
       (∀ {n m t s u}, Like (W.frozen S) S P wr Γ m s → p.Run W n m (.on t) → Like (W.frozen S) S P wr Γ' t u → J.Met t.tables) → Matched W S P rd wr Can R Γ p f { Γ' with holds := J }
   | alike {Γ Γ' : Scene} {p q : Code} {f : Flow α} : (∀ n m o, p.Run W n m o → q.Run W n m o) → Matched W S P rd wr Can R Γ q f Γ' → Matched W S P rd wr Can R Γ p f Γ'

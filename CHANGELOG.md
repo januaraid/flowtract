@@ -3,9 +3,9 @@
 What changes for the users of Flowtract, per build. The builds are **development builds**
 (pre-releases): not stable versions, not a formal release. A later one may change commands,
 output formats and the way specifications are written without keeping the earlier form; what
-to do about it is then stated here for projects of the build before. Until the formal release, a
-project of an earlier development build is brought up by `flowtract upgrade`, and the errors that
-remain are corrected by hand. That something is listed here says nothing about its correctness or
+to do about it is then stated here for projects of the build before. For a project of a still earlier
+development build, first follow the steps this file has at the tag `v0.1.0-dev.6`; what is still
+reported after that is corrected by hand. That something is listed here says nothing about its correctness or
 about an approval.
 
 ## Next development build (not published)
