@@ -1,0 +1,101 @@
+import Flowtract.GoogleSql.Core.Early
+import Flowtract.GoogleSql.Ground
+
+/-!
+# Flowtract.GoogleSql.Core.Grounds.Evaluation — why expressions and queries are taken to be evaluated so
+
+For every form of an expression and every operator: on what its result rests, and on what the failures rest that are counted as possible. Both lists go through all constructors, so a new form has to be given its
+grounds here. What the model does **not** count is listed apart: with grounds (`impossibleErrors`), and without any (`assumedErrors`).
+`q04`, `i01` and the like are the numbers of `research/googlesql-full/bigquery-d17/answers.json`, `G1` to `G11` the groups of `research/googlesql-analyzer/bigquery-e3`. An observation is finite and no proof.
+
+None of these statements is used by a decision; that the grounds are right, and that the rules follow from them, people judge.
+-/
+
+namespace Flowtract.GoogleSql.Core
+
+open Ground
+
+/-- 意味: 式の形ごとの、値と、起こりうるとしたエラーの根拠。 -/
+def Expr.grounds : Expr → List Ground
+  | .col _ | .outer _ | .lit _ _ => [.states "query-syntax#select_expression", .states "subqueries#correlated_subquery_concepts"]
+  -- every argument of an ordinary function is evaluated, so that each may fail
+  | .call _ _ => [.states "conditional_expressions#short_circuiting (regular functions: all inputs are evaluated before calling the function)"]
+  | .safe _ _ => [.states "functions-reference#safe_prefix (an error of the function itself becomes NULL, one of an argument does not)"]
+  | .conn _ _ => [.states "operators#logical_operators (the truth table; the order can vary, and evaluation can be skipped if unnecessary)",
+      .seen "bigquery-e3, G1 to G11: with an operand that fails, both the error and the value were given",
+      .conservative "when an evaluation is unnecessary is not said, so an error of any operand is permitted also where another decides"]
+  | .ite _ _ _ => [.states "conditional_expressions#if", .states "conditional_expressions#short_circuiting (errors in unchosen expressions are ignored)", .seen "j06 to j09"]
+  | .ifNull _ _ => [.states "conditional_expressions#ifnull", .states "conditional_expressions#coalesce", .states "conditional_expressions#short_circuiting"]
+
+/-- 意味: どの形の式にも、根拠が 1 つは書いてある。 -/
+theorem Expr.grounded (e : Expr) : e.grounds ≠ [] := by cases e <;> exact List.cons_ne_nil _ _
+
+/-- 意味: 演算ごとの、結果の行の根拠。 -/
+def Rel.grounds : Rel → List Ground
+  | .scan _ => [.states "query-syntax#from_clause"]
+  | .values _ _ => [.states "query-syntax#unnest_operator", .states "query-syntax#select_list (a SELECT without FROM gives one row)"]
+  | .filter _ _ => [.states "query-syntax#where_clause (only rows whose condition is TRUE)", .states "query-syntax#having_clause", .states "query-syntax#qualify_clause"]
+  | .project _ _ => [.states "query-syntax#select_list"]
+  | .join .inner _ _ _ _ _ => [.states "query-syntax#inner_join", .states "query-syntax#cross_join"]
+  | .join .left _ _ _ _ _ => [.states "query-syntax#left_join", .states "query-syntax#right_join (the same with the sides exchanged)"]
+  | .join .full _ _ _ _ _ => [.states "query-syntax#full_join"]
+  | .agg _ _ _ => [.states "query-syntax#group_by_clause", .states "data-types#groupable_data_types"]
+  | .window _ _ _ _ _ => [.states "window-function-calls#def_over_clause", .states "window-function-calls#def_window_frame"]
+  | .unnest _ _ _ => [.states "query-syntax#unnest_operator", .states "query-syntax#unnest_and_nulls"]
+  | .union _ _ => [.states "query-syntax#union"]
+  | .distinct _ => [.states "query-syntax#select_distinct", .states "data-types#groupable_data_types"]
+  | .limit _ _ _ => [.states "query-syntax#limit_and_offset_clause", .states "query-syntax#order_by_clause", .states "data-types#orderable_nulls"]
+  | .apply .exists _ _ _ => [.states "subqueries#exists_subquery_concepts"]
+  | .apply .scalar _ _ _ => [.states "subqueries#scalar_subquery_concepts (NULL for no row, an error for more than one)", .states "subqueries#evaluation_rules_subqueries"]
+  -- what an external function gives is what its contract says
+  | .call _ _ _ _ | .rowwise _ _ _ _ _ | .table _ _ _ => [.conservative "whatever the declared contract permits, at every evaluation anew where the contract promises no equal results"]
+  | .recur _ _ _ => [.states "query-syntax#recursive_cte", .states "query-syntax#recursive_keyword"]
+
+/-- 意味: どの演算にも、根拠が 1 つは書いてある。 -/
+theorem Rel.grounded (q : Rel) : q.grounds ≠ [] := by
+  cases q with
+  | join k => cases k <;> exact List.cons_ne_nil _ _
+  | apply k => cases k <;> exact List.cons_ne_nil _ _
+  | _ => exact List.cons_ne_nil _ _
+
+/-- The definitions are `Rel.Early`, `Rel.Meets` and `Rel.Fault`; `Rel.fault_permitted` proves that the core permits all of them.
+
+意味: 結果に要らない計算のうち、起こりうるとして数えるものと、その根拠。 -/
+def possibleErrors : List (Grounded String) :=
+  [{ rule := "an expression on a row that WHERE, ON, HAVING, QUALIFY or LIMIT drops, and on a pair of rows a join does not make",
+     grounds := [.seen "l05 and l07 (QUALIFY, ORDER BY … LIMIT), q02b and r09 (a condition before the join)", .conservative "no page says that an expression is evaluated for the kept rows only"] },
+   { rule := "an aggregation or a window over rows that a later join or condition drops",
+     grounds := [.states "primary-foreign-keys (the optimizer changes the order of joins)", .conservative "no page says in which order the steps run"] },
+   { rule := "an expression on a row filled with NULL although it has a partner, where something can drop the partner first",
+     grounds := [.conservative "no page says when a row without a partner is filled"] },
+   { rule := "a subquery without a correlation, once also over an outer table without rows",
+     grounds := [.seen "q04, r10, r15 (two rows), q04d, r19 (an error inside)"] },
+   { rule := "a subquery or an external call in a branch that is not chosen",
+     grounds := [.states "conditional_expressions#short_circuiting (scalar subqueries in unchosen branches might be evaluated)",
+       .seen "i01, i11, j01, j03, j11, j12, j14, k01 to k03: the run failed", .conservative "the page says that errors in unchosen expressions are ignored; it was seen otherwise"] },
+   { rule := "the sum of a part of a group that overflows although the whole sum does not",
+     grounds := [.seen "h08 (the same query failed once and succeeded twice), h09"] }]
+
+/-- 意味: 結果に要らない計算のうち、起こらないとみなすものと、その根拠。数えなければ、正常な実行の証明は、その失敗を含まない。 -/
+def impossibleErrors : List (Grounded String) :=
+  [{ rule := "an error of the branch that a conditional expression does not choose, but for a subquery or an external call in it",
+     grounds := [.states "conditional_expressions#short_circuiting", .seen "j06 to j09"] },
+   { rule := "an expression written with the other column of an equality, a subquery computed with it, and a join moved by it",
+     grounds := [.seen "q01 to q03l, r02 to r08: no failure in the forms that were tried"] },
+   { rule := "an expression over an input without rows", grounds := [.seen "q06, q06f, q06z"] },
+   { rule := "more than one row of a correlated scalar subquery where no outer row asks for them", grounds := [.seen "r11, c01 to c03, c06, g01, g02 (also with 200,000 rows)"] },
+   { rule := "a provisional value of EXISTS or IN before its condition is applied", grounds := [.seen "a finite number of queries, on small tables and with 200,000 rows (head of `Core.Early`)"] },
+   { rule := "a condition around a recursion applied inside it", grounds := [.states "query-syntax#with_clause (the results of recursive CTEs are materialized)"] },
+   { rule := "a join on the optional side of an outer join made after the outer join", grounds := [.states "query-syntax#sequences_of_joins (the result would be another one)"] }]
+
+/-- **Rules without a ground.** No page, no source and no observation was found for them, only a reason why an engine should not do it. They are on the side that permits less: a failure of this kind would not be covered by a
+proof of normal execution. To count them would ask of nearly every aggregation over a join that it cannot overflow on pairs the join does not make. The second member names the statements that try them, in
+`research/googlesql-full/bigquery-d20/grounds.sql`. An observation without a failure would move a rule to `impossibleErrors`; one failure has to be counted.
+
+意味: 起こらないとみなしているが、根拠の無いものと、それを確かめる文の番号。 -/
+def assumedErrors : List (String × List String) :=
+  [("an aggregation or a window over the pairs of rows that the condition of the join below it drops", ["E1", "E2", "E3", "E4"]),
+   ("an aggregation over kept rows together with rows that are dropped", ["E5", "E6"]),
+   ("an aggregation over a row of an outer join filled with NULL although it has a partner", ["E7", "E8"])]
+
+end Flowtract.GoogleSql.Core

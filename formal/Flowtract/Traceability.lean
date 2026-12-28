@@ -35,6 +35,7 @@ import Flowtract.SemanticsDigest
 import Flowtract.Table
 import Flowtract.GoogleSql.Tree.Examples
 import Flowtract.GoogleSql.Core.Grounds
+import Flowtract.GoogleSql.Core.Grounds.Evaluation
 import Flowtract.GoogleSql.Core.Merge.KeysChecked
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import

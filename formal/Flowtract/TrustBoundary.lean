@@ -873,8 +873,8 @@ formal model. What it rests on and does not establish:
 * **Where the documentation is silent and the model is not open.** AVG of NUMERIC and BIGNUMERIC rounds half away from zero (`GoogleSql.Core.avgValue`; source and
   observation); a range variable of the optional side of an outer join is a STRUCT of NULLs in a row without a partner (`GoogleSql.Tree.Expr.Ev.makeStruct`; one
   observation); the value shown for a group is one of its values (`GoogleSql.Tree.keyedAggregate`; observations); a SQL function computes an argument once for
-  a call (`GoogleSql.Tree.inlined`; one observation, and one of a function called by another, both of temporary functions; for a function that stays, one an operation or dbt makes, it is assumed in the
-  same way, without an observation); a SQL function, temporary or one that stays, that names no time zone uses the default time zone at its call
+  a call (`GoogleSql.Tree.inlined`; one observation, and one of a function called by another, both of temporary functions; for a function that stays, one an operation or dbt makes, nothing was observed, and
+  an argument computed by a function that gives another value every time is refused: `GoogleSql.Tree.Scope.redrawnReasons`); a SQL function, temporary or one that stays, that names no time zone uses the default time zone at its call
   (`Scope.zoned`; a few observations); the default rounding mode of a table is also that of the numbers with a precision inside an array
   (`GoogleSql.Tree.insideLimit`; a few observations, the documentation names columns and fields). Every translation and every report says so.
   One more is said only where a statement calls RAND, GENERATE_UUID or one of `GoogleSql.Tree.drawnNames` (`GoogleSql.Tree.onceNote`), or a function whose contract states neither
