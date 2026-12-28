@@ -1067,7 +1067,7 @@ def Inputs.conv (D : Decls) (W : Withs) (o : Outer) : List (Scan × List Col) �
 def TvfArgs.conv (D : Decls) (W : Withs) (o : Outer) : List TvfArg → V (Row × Option String × List (Rel × Nat))
   | [] => .ok ([], none, [])
   | .scalar e :: as => do
-    let v ← orRefuse (.value "ResolvedTVFScan" "argument_list" "an argument that is not constant" "constants; BigQuery itself takes the top_k of VECTOR_SEARCH only as a literal or a query parameter, and of the settings of other functions its pages do not say whether a variable is allowed") (constOf e)
+    let v ← orRefuse (.value "ResolvedTVFScan" "argument_list" "an argument that is not constant" "a constant (BigQuery itself takes the top_k of VECTOR_SEARCH only as a literal or a query parameter; for the settings of other functions its pages do not say whether a variable is allowed)") (constOf e)
     let (vs, m, q) ← TvfArgs.conv D W o as
     .ok (v :: vs, m, q)
   | .model n i :: as => do

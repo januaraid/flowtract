@@ -56,14 +56,17 @@ the statement that the translation succeeded and that no verification was perfor
 established.
 
 意味: 成功した変換の答えの、最初の文。変換が成功したこと、検証は行っておらず成立もしていない
-ことから始まる。 -/
-def deliveredMessage (target : String) (nodes inputs contracts : Nat) : String :=
+ことから始まる。`documented` は、プロジェクトが契約を述べず、文書から取った性質だけによる、呼び出しの形の数。 -/
+def deliveredMessage (target : String) (nodes inputs contracts documented : Nat) : String :=
   "TRANSLATION SUCCEEDED; NO VERIFICATION WAS PERFORMED OR ESTABLISHED. The compiled SQL of " ++
     target ++ " and of its dependency closure (" ++ toString nodes ++
     " node(s), " ++ toString inputs ++
-    " external input table(s), " ++ toString contracts ++ " external function(s) or model(s) under a contract) was converted into the formal model. " ++
+    " external input table(s), " ++ toString contracts ++ " external function(s) or model(s) under a contract" ++
+    (if documented = 0 then "" else ", " ++ toString documented ++ " call shape(s) of VECTOR_SEARCH under properties taken from the BigQuery documentation") ++ ") was converted into the formal model. " ++
     "No proof goal was generated and no proof was checked. That the real tables have the declared schemas" ++
-    (if contracts = 0 then " is an outside premise" else ", and that the external processing satisfies its contracts, are outside premises") ++
+    (if contracts = 0 then "" else ", that the external processing satisfies its contracts") ++
+    (if documented = 0 then "" else ", that VECTOR_SEARCH behaves as its documentation says") ++
+    (if contracts = 0 ∧ documented = 0 then " is an outside premise" else ": these are outside premises") ++
     " (outsidePremises). Exit code 0 of translate is not a verification result."
 
 /-- What rests on names and words where a run reads the metadata of BigQuery.

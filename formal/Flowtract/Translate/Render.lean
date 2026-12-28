@@ -591,7 +591,7 @@ def readingJson (x : InputNames) : Json :=
   .obj [("table", .str x.table), ("text", .str x.sentence),
     ("names", .arr (x.standsFor.map fun y => .obj [("name", .str y.1), ("statement", .str y.2)]))]
 
-def Delivered.message (d : Delivered) : String := deliveredMessage d.target d.nodes.length d.inputs.length d.contracts.length
+def Delivered.message (d : Delivered) : String := deliveredMessage d.target d.nodes.length d.inputs.length (d.contracts.filter fun c => !c.made).length (d.contracts.filter (·.made)).length
 
 /-- 意味: 契約の定数の名前。無ければ空。 -/
 def Delivered.contractsConstant (d : Delivered) : String := d.constants.contracts.getD ""
