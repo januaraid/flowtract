@@ -314,6 +314,30 @@ The comparison is research/googlesql-analyzer/bigquery-e3 (fictional names only;
 
 Statements for external tables (each seen once, on public sample files, in one development environment; finite, no proof, not reviewed): `CREATE EXTERNAL TABLE IF NOT EXISTS` after a `CREATE OR REPLACE` of the same name leaves the first columns, and a plain `CREATE` after it fails ("Already Exists"). With `require_hive_partition_filter=TRUE` a query without a filter on the partition column fails. `hive_partition_uri_prefix` without `WITH PARTITION COLUMNS` is refused at the `CREATE`. `WITH PARTITION COLUMNS` without a list of columns puts the partition column first; with a written list of columns it came last, in `INFORMATION_SCHEMA.COLUMNS` and in `SELECT *`. The documentation states no rule for this place, so `translate` asks for a declaration of the columns and takes its order. Not observed: NULL elements and NULL arrays in Parquet, -0.0 in files; nothing is assumed about them.
 
+What `translate` answered for small invented Dataform compile results, one per row (study of 2026-12-28 on the present conversion, with the pinned analyzer, on Linux; not a definition of the supported range, and not repeated by any check). The target is a table `m.good` that reads the object or, for a model, calls `ML.PREDICT` under a contract; every statement stands in an operation, `…` for options.
+
+| Statements of the operation | Exit code |
+|---|---|
+| `CREATE OR REPLACE EXTERNAL TABLE f (a INT64) …` | 0 |
+| the same with an array and a FLOAT64 column; with `WITH CONNECTION`; with `max_bad_records` and `ignore_unknown_values` (named in a premise) | 0 |
+| the same, but `m.good` does not declare the dependency on the operation | 3 |
+| `DROP EXTERNAL TABLE IF EXISTS f`, then `CREATE OR REPLACE EXTERNAL TABLE f …` | 0 |
+| `CREATE OR REPLACE EXTERNAL TABLE f (a, b)`, then `CREATE EXTERNAL TABLE IF NOT EXISTS f (b, a)`: the columns are `a, b` | 0 |
+| the same where the second statement has another type, and the query needs the column only it has | 4 |
+| `CREATE OR REPLACE EXTERNAL TABLE f`, then `DROP`, `INSERT` or `ALTER TABLE … ADD COLUMN` on `f` | 4 |
+| an external table without a list of columns or with `WITH PARTITION COLUMNS`: `f@@files` declared / not declared | 0 / 4 |
+| `max_staleness` with `metadata_cache_mode`; `tags`; `enable_change_history`; `hive_partition_uri_prefix` without partition columns | 4 |
+| `CREATE OR REPLACE VIEW v …`, also with descriptions | 0 |
+| `CREATE OR REPLACE VIEW v`, then `DROP VIEW v`, `CREATE VIEW v` or `CREATE VIEW IF NOT EXISTS v`; `DROP VIEW IF EXISTS v`, then `CREATE VIEW v` | 4 |
+| `CREATE OR REPLACE MODEL …`, `CREATE MODEL IF NOT EXISTS …`, with `TRANSFORM`, remote, or imported | 0 |
+| the model made and `ALTER MODEL … SET OPTIONS (description …)` in the same operation | 0 |
+| the model made and dropped, or made, dropped and altered; made by one operation and dropped by another; made by two; made by an operation the user of the model does not wait for | 4 |
+| one operation drops the model, another one that waits for it has `ALTER MODEL` or `EXPORT MODEL` | 4 |
+| one operation makes the model, another one that waits for it has `EXPORT MODEL` / `ALTER MODEL` | 0 / 4 |
+| `DROP MODEL IF EXISTS`, `EXPORT MODEL`, `EXPORT DATA`, `ALTER SCHEMA … description`, `CREATE SCHEMA IF NOT EXISTS`, search indexes, beside a target that uses none of them | 0 |
+| `DROP SCHEMA … RESTRICT` or `CASCADE`; `CREATE SCHEMA` with an expiration of tables; the same `CREATE SCHEMA` twice | 4 |
+| no operation, but `ARRAY_AGG(x HAVING MAX x ORDER BY x LIMIT 1)` in the query: a known defect of the reader, not a statement about the SQL | 5 |
+
 ## Check scripts
 
 What each check is for, which theorems stand beside it and what only it looks at: docs/check-inventory.md (Japanese); what became of the earlier ones: principles/Principles/Checks/Removed.lean. Where a text below describes a single case differently, the head comment of the script is right. Every check script ends in the same way (`scripts/check_sections.py`): one line with the number of checks, then `CHECK PASSED` as the very last line of a whole passing run, or `CHECK FAILED (n):` with the failures; a run without a check fails. `check_verify.py`, `check_counterexample.py` and `check_saved_results.py` take `--only <sections>`, `--jobs <n>` (sections at the same time, each in a process of its own). `--only measure` of `check_verify.py` and `--measure-runs` of `check_translate.py` measure and are no checks.

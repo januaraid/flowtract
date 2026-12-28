@@ -1060,7 +1060,7 @@ JSON の `counterexamples` に、反例ごとに、反する要件・条件・�
   `inFormalModel` は `theorem`）。**実際の環境にそのようなデータが在りうるかどうかは、確認されていない**（`inRealEnvironment` は `notConfirmed`）: 値のモデルに入らない列の中身は、
   モデルの上では抽象的で（その型の値を作っていない。値のモデルに入らない REQUIRED の列については、マスの中身がその抽象的な値であることしか述べない）、
   実際のテーブルのほかの制約は、Lean で前提として述べないかぎり、モデルの前提ではない。
-  **宣言されたテーブルが持てない値のある候補は、確認されない**（型の違う値、REQUIRED の場所の NULL、NULL の配列、NULL の要素を持つ配列、FLOAT64 の -0.0）。その列は、`realizability.unfitColumns` と、文章の報告に並ぶ
+  **宣言されたテーブルが持てない値のある候補は、確認されない**（型の違う値、REQUIRED の場所の NULL、NULL の配列、NULL の要素を持つ配列、FLOAT64 の -0.0）。外部テーブルのファイルの行（`<テーブル>@@files`）では、型の違う値だけが当たる。ほかの値は、ファイルから読めるので、候補に書いてよい。その列は、`realizability.unfitColumns` と、文章の報告に並ぶ
   （確認された反例では、常に空である）。
   **違反する実行を、形式モデルだけでなく SQL の解決済みの文も許すこと**（`runOfTheSql`）は、書かれたとおりの評価の反例について、この定理が述べる（`proved` が `true`）。出力を示す反例では、その出力を許すことを、
   実行時エラーの反例では、エラーになる実行を許すことを述べる。文が許すエラーの種類と場所が、示したものと同じことまでは述べない（モデルが記録するエラーには、条件が除く行の上の評価のものも入る）。
@@ -1396,7 +1396,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 
 | 項目 | 確かめること | 確かめ方 | |
 |---|---|---|---|
-| `Input tables`（外部入力テーブルのスキーマ） | 列の名前、型、順序、`REQUIRED`、照合順序が、宣言のとおり。強制されない制約（主キーなど）を付けているなら、データが破っていない。`REQUIRED` の列が、実行するアカウントに NULL と見えない。**入力がビューなら**、配列が NULL でも NULL の要素を持つものでもなく、`FLOAT64` に -0.0 が無い | `bq show --format=prettyjson <テーブル>` の出力を宣言と見比べるか、`flowtract import-bq-schema` で作り直して差分を見る。主キーは dbt の `unique`・`not_null`、Dataform の `uniqueKey`・`nonNull` のテスト。`type` が `VIEW` なら、ビューの SQL を見る（配列は `IFNULL(列, [])` と `ARRAY_AGG(… IGNORE NULLS)`、-0.0 は `列 + 0.0` で除ける）。`REQUIRED` の列の `policyTags` に、NULL に見せるマスキングが無いことを見る | 個別 |
+| `Input tables`（外部入力テーブルのスキーマ） | 列の名前、型、順序、`REQUIRED`、照合順序が、宣言のとおり。強制されない制約（主キーなど）を付けているなら、データが破っていない。`REQUIRED` の列が、実行するアカウントに NULL と見えない。**外部テーブルのファイルの行（`<テーブル>@@files`）では**、列の名前、型、順序だけで、`REQUIRED` と、配列が NULL でないことは、前提にしていない。**入力がビューなら**、配列が NULL でも NULL の要素を持つものでもなく、`FLOAT64` に -0.0 が無い | `bq show --format=prettyjson <テーブル>` の出力を宣言と見比べるか、`flowtract import-bq-schema` で作り直して差分を見る。主キーは dbt の `unique`・`not_null`、Dataform の `uniqueKey`・`nonNull` のテスト。`type` が `VIEW` なら、ビューの SQL を見る（配列は `IFNULL(列, [])` と `ARRAY_AGG(… IGNORE NULLS)`、-0.0 は `列 + 0.0` で除ける）。`REQUIRED` の列の `policyTags` に、NULL に見せるマスキングが無いことを見る | 個別 |
 | `Existing tables`（既にあるテーブルのスキーマ） | 増分更新のテーブルが、報告に並ぶ列を持ち、作成の文に無い制限を持たない | 同じ `bq show`。最後に作り直した後で、SQL の列や設定を変えていないかを、Git の履歴で見る | 個別 |
 | `Contracts`（外部の処理の契約） | モデルや関数が、契約の条項を守る | 契約に書いた根拠（公式文書の箇所など）を見直す。根拠が文書に無い条項は、そのモデルや関数の管理者に聞く | 個別 |
 | 作成者が明示した前提 | 前提の文のとおり | dbt のテスト、Dataform のアサーション、または 1 回の集計クエリ。データで分からないものは、元のシステムの担当者に聞く | 個別 |
