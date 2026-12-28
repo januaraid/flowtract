@@ -227,7 +227,7 @@ structure Read where
   refused : List (String × String) := []
   /-- Tables of which some row does not say the collation of its texts. -/
   collationUnknown : List String := []
-  /-- Tables of which the rows do not say the kind (`table_type`), so that an external table is not told from others. -/
+  /-- Tables of which the rows do not say the kind (`table_type`), or name one that is not known, so that an external table or a view is not told from others. -/
   kindUnknown : List String := []
   /-- What a table resource says and a declaration has no place for (`Schema.notesOfTable`), with the table. -/
   notes : List (String × String) := []
@@ -254,7 +254,16 @@ def repeated : List Row → Option Nat
 /-- 意味: 1 つのテーブルの行 `rs` が、外部テーブルのものだと述べていること。 -/
 def isExternal (rs : List Row) : Bool := rs.any (·.kind == some "EXTERNAL")
 
-/-- 意味: 1 つのテーブルの行を、位置の順の列にする。外部テーブルの行なら、REQUIRED を取らずに、外部テーブルの宣言にする。ファイルの形式は行に書かれていないので、疑似列 `_FILE_NAME` は
+/-- 意味: 1 つのテーブルの行が述べる種別が、`kinds` の 1 つであること。 -/
+def ofKind (kinds : List String) (rs : List Row) : Bool := rs.any fun r => r.kind.any kinds.contains
+
+/-- 意味: BigQuery が行を保存し、NOT NULL を守らせるテーブルの、`INFORMATION_SCHEMA.TABLES` の種別。 -/
+def storedKinds : List String := ["BASE TABLE", "CLONE", "SNAPSHOT"]
+
+/-- 意味: ビューの種別。 -/
+def viewKinds : List String := ["VIEW", "MATERIALIZED VIEW"]
+
+/-- 意味: 1 つのテーブルの行を、位置の順の列にする。種別が、行を保存するもの（`storedKinds`）でないと分かっているテーブルの行からは、REQUIRED を取らない。外部テーブルの行なら、外部テーブルの宣言にする。ファイルの形式は行に書かれていないので、疑似列 `_FILE_NAME` は
 加えない。位置は順序だけを述べる。番号が抜けていてもよい。BigQuery は、
 列を消したあとも残りの列の番号を詰めないからである。同じ位置が 2 度あれば、別のものが混ざっているので使わない。`INFORMATION_SCHEMA.COLUMNS` は、分割の期限を
 述べないので、期限の無い宣言になる。期限があっても、変わるのは証明する内容で、変換できるかどうかは、LIKE、COPY、CLONE の元にするときのほかは変わらない。 -/
@@ -265,7 +274,7 @@ def ofGroup (g : String × List Row) : Except String Table :=
   | none =>
     match rows.mapM (·.column) with
     | .ok cs =>
-      Table.declared { table := g.1, columns := cs, external := isExternal g.2 }
+      Table.declared { table := g.1, columns := if g.2.any (·.kind.isSome) && !ofKind storedKinds g.2 then cs.map Column.optional else cs, external := isExternal g.2 }
     | .error e => .error e
 
 /-- 意味: `INFORMATION_SCHEMA.COLUMNS` の行のうち、位置を持たず、`row?` も読まないもの。`_PARTITIONTIME`・`_PARTITIONDATE` のほかの隠れた
@@ -288,8 +297,8 @@ def ofJson (j : Json) : Read :=
   let groups := groupRows rows []
   let r := groups.foldl (fun r g => one r (ofGroup g) g.1)
     ({ collationUnknown := (groups.filter fun g => g.2.any (·.collationUnknown)).map (·.1)
-       kindUnknown := (groups.filter fun g => g.2.all (·.kind.isNone)).map (·.1)
-       notes := (groups.filter fun g => isExternal g.2).flatMap fun g => (Schema.notesOfSource (.obj [])).map (g.1, ·) } : Read)
+       kindUnknown := (groups.filter fun g => !isExternal g.2 && !ofKind (storedKinds ++ viewKinds) g.2).map (·.1)
+       notes := groups.flatMap fun g => (if isExternal g.2 then Schema.notesOfSource (.obj []) else if ofKind viewKinds g.2 then [Schema.viewNote] else []).map (g.1, ·) } : Read)
   others.foldl (fun r x =>
     let ref := (x.get? "tableReference").getD .null
     let part (k : String) : String := (ref.getStr? k).getD "?"
@@ -299,7 +308,7 @@ def ofJson (j : Json) : Read :=
 
 /-- 意味: 宣言に注釈として添えること。メタデータの述べること（`Read.notes`）に、種別の分からないテーブルを加えたもの。 -/
 def Read.said (r : Read) : List (String × String) :=
-  r.notes ++ r.kindUnknown.map (·, "the rows do not say which kind of table this is (member table_type). If it is an external table, write external := true; if it is a view, confirm that it reads no table that the pipeline itself writes")
+  r.notes ++ r.kindUnknown.map (·, "the rows do not say which kind of table this is (member table_type), or name a kind this version does not know. If it is an external table, write external := true; if it is a view, confirm that it reads no table that the pipeline itself writes")
 
 /-- 意味: メタデータの値から、Lean の宣言にするテーブルの一覧を作る。読み方は、診断の `--metadata` と同じ（`ofJson`）。診断は、読めないものを
 除いて続けるが、宣言は、そのまま検証の前提になるので、読めないものか、照合順序の分からないテーブルが 1 つでもあれば、理由を示して断る。 -/

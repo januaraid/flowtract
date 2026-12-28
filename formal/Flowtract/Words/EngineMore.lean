@@ -305,7 +305,7 @@ reading_phrase columnPseudo (c : Schema.Column) : "{c}が疑似列であるか" 
 reading_phrase tableWildcard (t : Schema.Table) : "{t}がワイルドカードテーブルの宣言であるか" := t.wildcard
 reading_phrase tableMk (n : String) (cs : List Schema.Column) (x : Schema.Expiry) (o : Bool) : "名前：{n}、列：{cs}、期限で消えうる行：{x}、外部テーブルであるか：{o}の入力テーブル宣言" := Schema.Table.mk n cs x o
 reading_phrase tableExternal (t : Schema.Table) : "{t}が外部テーブルの宣言であるか" := t.external
-reading_phrase tableFilesOk (t : Schema.Table) : "{t}が、外部テーブルの宣言なら、REQUIRED を持たず、ワイルドカードでもないかどうか" := t.filesOk
+reading_phrase tableFilesOk (t : Schema.Table) : "{t}が、行をファイルかほかのシステムから読むテーブルの宣言なら、REQUIRED を持たず、ワイルドカードでもないかどうか" := t.filesOk
 reading_phrase tableFromOutside (t : Schema.Table) : "{t}が、行をファイルかほかのシステムから読むテーブルの宣言であるかどうか" := t.fromOutside
 reading_phrase tableExpires (t : Schema.Table) : "{t}の、期限で消えうる行" := t.expires
 reading_noun valueShapeWord : "値の形" note "NULL、値、STRUCT、配列のどれか。" := Schema.Shape
@@ -327,6 +327,8 @@ reading_phrase schemaOfJson (j : Adapter.Json) : "受け渡しの文書{j}から
 reading_phrase schemaToJson (ts : List Schema.Table) : "{ts}を書いた受け渡しの文書" := Schema.toJson ts
 reading_noun sourceMembersWord : "外部のソースの説明の、公式の項目の一覧と扱い" := Schema.sourceMembers
 reading_noun namingFormatsWord : "疑似列 _FILE_NAME を持つファイルの形式の一覧" := Schema.namingFormats
+reading_phrase unknownSourceOf (j : Adapter.Json) : "メタデータ{j}の、外部のソースの説明にある、知らない項目" := Schema.unknownSource j
+reading_noun viewNoteWord : "入力がビューであるときの注記" := Schema.viewNote
 reading_phrase sourceFormatOf (j : Adapter.Json) : "メタデータ{j}が述べるファイルの形式" := Schema.sourceFormat? j
 reading_phrase namesFilesOf (j : Adapter.Json) : "メタデータ{j}が、疑似列 _FILE_NAME を持つ外部テーブルのものであるか" := Schema.namesFiles j
 reading_phrase fileColumnsOf (j : Adapter.Json) : "メタデータ{j}の外部テーブルの疑似列（形式が _FILE_NAME を持つときだけ）" := Schema.fileColumns j

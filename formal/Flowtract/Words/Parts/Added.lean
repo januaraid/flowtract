@@ -355,6 +355,9 @@ reading_phrase nwRowKind (r : Assess.Metadata.Row) : "{r}が述べるテーブ�
 reading_phrase nwReadKind (r : Assess.Metadata.Read) : "{r}の、種別の分からないテーブルの一覧" := r.kindUnknown
 reading_phrase nwReadSaid (r : Assess.Metadata.Read) : "{r}から宣言に添える注釈" := r.said
 reading_phrase nwIsExternal (rs : List Assess.Metadata.Row) : "行{rs}が外部テーブルのものであるか" := Assess.Metadata.isExternal rs
+reading_phrase nwOfKind (ks : List String) (rs : List Assess.Metadata.Row) : "行{rs}が述べるテーブルの種別が、{ks}の 1 つであるか" := Assess.Metadata.ofKind ks rs
+reading_noun nwStoredKinds : "行を保存するテーブルの種別の一覧" := Assess.Metadata.storedKinds
+reading_noun nwViewKinds : "ビューの種別の一覧" := Assess.Metadata.viewKinds
 reading_phrase nwReadCollation (r : Assess.Metadata.Read) : "{r}の、文字の照合順序の分からない列があるテーブルの一覧" := r.collationUnknown
 reading_phrase nwMetadataDeclare (j : Adapter.Json) : "メタデータ{j}から作る、テーブルの宣言の一覧（断るときは、その理由）" := Assess.Metadata.declare j
 reading_phrase nwUseCollation (u : Assess.SchemaUse) : "{u}のうち、文字の照合順序の分からない列があるテーブルの一覧" := u.collationUnknown

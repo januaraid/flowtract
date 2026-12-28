@@ -189,7 +189,7 @@ flowtract import-bq-schema Shop.inputs < orders.json > Shop/Inputs.lean
 - 入力は、1 つのテーブルの JSON（`bq show --format=json` の出力の全体。`tableReference`・`schema`・`type` を持つ）、または、そのようなテーブルの JSON の配列である（複数のテーブルを 1 つの定数にするときは、配列にまとめる）。
 - `INFORMATION_SCHEMA.COLUMNS` の行の JSON の配列も受け付ける。**診断（`flowtract assess --metadata`）のために用意したファイルを、そのまま渡せる**（`docs/assess-guide.md`。読み方は同じ定義である）。2 つの形を 1 つの配列に混ぜてもよいが、同じテーブルを 2 度入れると断る。
   診断と違い、読めない項目が 1 つでもあれば全体を断る。STRING の照合順序が分からないテーブル（`collation_name` の項目が無いか、STRUCT の中に STRING があって `field_collations` の項目が無い）も、名前を挙げて断る。診断が示す問い合わせは、どちらの項目も取り出す。または、そのテーブルだけ、行を除いて、`bq show` の形で渡す。
-  テーブルかビューかなどの種別は、`INFORMATION_SCHEMA.TABLES` の `table_type` にある。診断が示す問い合わせは、これも取り出し、`EXTERNAL` なら外部テーブルの宣言になる。項目が無ければ、確かめるように、出力の初めの注釈に書く。
+  テーブルかビューかなどの種別は、`INFORMATION_SCHEMA.TABLES` の `table_type` にある。診断が示す問い合わせは、これも取り出し、`EXTERNAL` なら外部テーブルの宣言になる。`VIEW` と `MATERIALIZED VIEW` なら、`bq show` の形と同じく、NULL を許す列の宣言にし、確かめることを注釈に書く。項目が無ければ、確かめるように、出力の初めの注釈に書く。
 - 出力は、`import Flowtract.Schema` で始まり、`def Shop.inputs : List Flowtract.Schema.Table := [...]` を定義するソースである。同じ入力からは、常に同じ文字になる。
   名前空間の中に置くなどの整形は、利用者が行ってよい（値を変えないこと）。
 - 列の一覧だけ（`bq show --schema` の出力）は断る。どのテーブルか、どの種別かが書かれていないためである。列の `description` は宣言に写さない。

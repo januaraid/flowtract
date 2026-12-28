@@ -311,15 +311,23 @@ def namesFiles (j : Json) : Bool :=
 /-- 意味: 外部テーブルの疑似列。行を読んだファイルのパスを持つ `_FILE_NAME` だけで、形式がそれを持つときに限る（`namesFiles`）。NULL にならないとは仮定しない。 -/
 def fileColumns (j : Json) : List Column := if namesFiles j then [{ name := "_FILE_NAME", type := .string, pseudo := true }] else []
 
+/-- 意味: 外部のソースの説明にある、知らない項目。 -/
+def unknownSource (j : Json) : List String :=
+  ((j.get? "externalDataConfiguration").getD (.obj [])).keys.filter fun k => !(sourceMembers.map (·.1)).contains k
+
 /-- 意味: テーブルの資源 `j` の、列を述べる項目。`schema` か、それが無い外部テーブルでは、外部のソースの説明の中の `schema`。後のものには、ファイルのパスから取る分割の列が
-入らないので、分割の列の説明（`hivePartitioningOptions`）があれば使わない。 -/
+入らないので、分割の列の説明（`hivePartitioningOptions`）があれば使わない。知らない項目があるときも、それが列を足しうるので使わない。 -/
 def columnsOf (j : Json) : Option Json :=
-  (j.get? "schema").or <| (j.get? "externalDataConfiguration").bind fun c => if (c.get? "hivePartitioningOptions").isSome then none else c.get? "schema"
+  (j.get? "schema").or <| (j.get? "externalDataConfiguration").bind fun c =>
+    if (c.get? "hivePartitioningOptions").isSome || !(unknownSource j).isEmpty then none else c.get? "schema"
 
 /-- 意味: 列を述べないメタデータを断る理由。外部テーブルの列は、利用者が宣言できることを述べる。 -/
 def columnsMissing (j : Json) : String :=
   if j.getStr? "type" == some "EXTERNAL" then
-    "table metadata: member schema is missing or without fields: BigQuery finds the columns of this external table by itself, and the metadata do not state them. Declare the table in the Lean project by hand, with external := true and the columns that a query of it shows, in their order"
+    if (j.get? "schema").isNone && !(unknownSource j).isEmpty then
+      "table metadata: member schema is missing, and externalDataConfiguration has members this version does not know (" ++ ", ".intercalate (unknownSource j) ++
+        "), so that its own schema can leave out columns. Declare the table in the Lean project by hand, with external := true and the columns that a query of it shows, in their order"
+    else "table metadata: member schema is missing or without fields: BigQuery finds the columns of this external table by itself, and the metadata do not state them. Declare the table in the Lean project by hand, with external := true and the columns that a query of it shows, in their order"
   else "table metadata: member schema is missing; " ++ expectedMetadata
 
 /-- 意味: 列の、REQUIRED のモードを、STRUCT の中のものも含めて、NULLABLE にしたもの。 -/
@@ -483,7 +491,7 @@ def notesOfSource (j : Json) : List String :=
   ["this is an external table. A query that reads it fails where a file does not fit the columns, or cannot be read; a declaration does not say that. Confirm that the files can be read with these columns"] ++
   (if namesFiles j then [] else [noFileName (sourceFormat? j)]) ++
   (if drops.isEmpty then [] else [", ".intercalate drops ++ ": rows that cannot be read, or values that no column takes, can be left out without an error. No proof says anything about what is left out"]) ++
-  match c.keys.filter fun k => !(sourceMembers.map (·.1)).contains k with
+  match unknownSource j with
   | [] => []
   | ks => ["externalDataConfiguration has members this version does not know (" ++ ", ".intercalate ks ++ "). Confirm that they say nothing about the columns or about which rows are read"]
 
@@ -492,11 +500,14 @@ def demandsFilter (j : Json) : Bool :=
   says j "requirePartitionFilter" ||
     ((j.get? "externalDataConfiguration").bind (·.get? "hivePartitioningOptions")).any (says · "requirePartitionFilter")
 
+/-- 意味: 入力がビューであるときの注記。 -/
+def viewNote : String := "this is a view. Its rows count as an input that stays the same during a run: confirm that it reads no table that the pipeline itself writes"
+
 /-- **Nothing that can matter is dropped without a word.** A note is no refusal: whoever makes the declaration sees what it does not say.
 
 意味: テーブルの資源 `j` が述べるのに、宣言には書く所の無いことのうち、列を読む問い合わせのほかのところで効きうるもの。 -/
 def notesOfTable (j : Json) : List String :=
-  let fields := match (j.get? "schema").bind (·.get? "fields") with | some (.arr xs) => xs | _ => []
+  let fields := match (columnsOf j).bind (·.get? "fields") with | some (.arr xs) => xs | _ => []
   let stated (k : String) (x : Json) : Bool := match x.get? k with
     | none | some .null | some (.str "") | some (.arr []) | some (.obj []) => false
     | _ => true
@@ -513,7 +524,7 @@ def notesOfTable (j : Json) : List String :=
   note (fun _ x => ["policyTags", "dataPolicies", "dataPolicyList", "dataGovernanceTagsInfo"].any (stated · x))
       "access control of the column. Confirm that the account that runs the pipeline reads the values themselves: a masked value can be NULL also in a REQUIRED column" ++
   (match j.getStr? "type" with
-    | some "VIEW" | some "MATERIALIZED_VIEW" => ["this is a view. Its rows count as an input that stays the same during a run: confirm that it reads no table that the pipeline itself writes"]
+    | some "VIEW" | some "MATERIALIZED_VIEW" => [viewNote]
     | some "EXTERNAL" => notesOfSource j
     | _ => []) ++
   if demandsFilter j then ["a query that reads it without a condition on its partition columns fails. Confirm that every statement of the pipeline that reads it has one"] else []

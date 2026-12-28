@@ -333,7 +333,8 @@ def addMetadata (content : Content) (declared : List Schema.Table) (m : Metadata
       if Schema.wellFormed [t] then (used, nodes.insertIfNew t.table t, use)
       else (used, nodes, { use with refused := use.refused ++ [(t.table, "the columns are not well formed (" ++ Schema.wellFormedRule ++ ")")] })
     else if declaredNames.contains t.table then
-      (used, nodes, { use with refused := use.refused ++ [(t.table, "the Lean project declares this table; the declaration is used")] })
+      (used, nodes, { use with refused := use.refused ++ [(t.table, "the Lean project declares this table; the declaration is used" ++
+        if t.external && declared.any fun d => d.table == t.table && !d.external then ". The metadata say that it is an external table, and the declaration does not: add external := true to it, and take REQUIRED out" else "")] })
     else if !Schema.wellFormed [t] then
       (used, nodes, { use with refused := use.refused ++ [(t.table, "the columns are not well formed (" ++ Schema.wellFormedRule ++ ")")] })
     else
@@ -342,7 +343,7 @@ def addMetadata (content : Content) (declared : List Schema.Table) (m : Metadata
         if u = t then acc
         else (used, nodes, { use with refused := use.refused ++ [(t.table, "the table is given twice with different columns; the first is used")] })
       | none => (used ++ [t], nodes, { use with metadata := use.metadata ++ [t.table] })
-  m.tables.foldl step ([], ∅, { declared := declaredNames, refused := m.refused, collationUnknown := m.collationUnknown, notes := m.notes })
+  m.tables.foldl step ([], ∅, { declared := declaredNames, refused := m.refused, collationUnknown := m.collationUnknown, notes := m.said })
 
 /-- 意味: スキーマの文書と、その識別値（`translate` が確かめるもの）。 -/
 def schemaDocument (sha : ByteArray → String) (tables : List Schema.Table) : Json × String :=

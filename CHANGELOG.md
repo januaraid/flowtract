@@ -24,7 +24,7 @@ Verify the targets concerned again, and write the proofs over such variables aga
 ### Added
 
 - **External tables are declared as such** (`external := true` in `Flowtract.Schema.Table`): tables over Google Sheets, CSV, JSON, Parquet and other files or systems. `flowtract import-bq-schema` and
-  `flowtract assess --metadata` take over what the metadata say, with the pseudo column `_FILE_NAME` where the format has one; if BigQuery finds the columns by itself and the metadata do not state them, declare them by hand.
+  `flowtract assess --metadata` take over what the metadata say, with the pseudo column `_FILE_NAME` where the format has one; if BigQuery finds the columns by itself and the metadata do not state them, declare them by hand. Add the flag to the declarations you already have of such tables: without it no report asks you to confirm that the files can be read.
   A new premise says that the files can be read, fit the columns and do not change while a statement reads them. `REQUIRED` is refused in such a declaration. The query that `assess` prints also asks for `table_type`.
   The short form `⟨name, columns, expires⟩` of a declaration needs a fourth part now; `{ table := …, columns := … }` stays as it is (`docs/translate-guide.md`, chapter 3).
 - **Diagnosing again**: `flowtract assess --help` (step 12) and `docs/assess-guide.md` (chapter 4) say what to keep, and what to repeat after another version of Flowtract, more
