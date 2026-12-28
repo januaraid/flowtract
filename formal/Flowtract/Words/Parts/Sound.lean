@@ -97,8 +97,7 @@ reading_phrase soRendering (i : Option Adapter.Json) (f : Option Adapter.Json) (
   note "その種類の実行のコンパイル結果にある、同じ識別名の要素。結果が渡されていなければ、作成の状態の要素。" := Adapter.Dbt.renderingFor i f e p
 reading_phrase soSentStatements (t : List String) : "文字列{t}の文を、送る順に並べたもの" := Adapter.sentStatements t
 reading_phrase soIsOperation (e : Adapter.Json) : "{e}が、on-run-start か on-run-end のフックであること" := Adapter.Dbt.isOperation e
-reading_phrase soIsStartHook (e : Adapter.Json) : "{e}が、on-run-start のフックであること" := Adapter.Dbt.isStartHook e
-reading_phrase soStartHooks (m : Adapter.Json) : "マニフェスト{m}の on-run-start のフックの名前の並び" := Adapter.Dbt.startHooks m
+reading_phrase soProjectHooks (m : Adapter.Json) : "マニフェスト{m}の、プロジェクトのフックの名前の並び" := Adapter.Dbt.projectHooks m
 reading_phrase soHookUnseen (i : Option Adapter.Json) (f : Option Adapter.Json) (n : List String) : "フック{n}の文を、渡されていないコンパイル結果のものと比べていないことの警告（増分の状態の結果{i}、全件更新の結果{f}）" := Adapter.Dbt.hookUnseen i f n
 reading_phrase soHeld (k : String) (e : Adapter.Json) (e' : Adapter.Json) : "{e}のキー{k}に値があれば、{e'}の同じキーに、同じ値があること" := Adapter.Dbt.Held k e e'
 reading_phrase soRenderedKeys (s : String) (e : Adapter.Json) : "節{s}の要素{e}のキーのうち、コンパイル結果の間で違ってもよいもの" := Adapter.Dbt.renderedKeys s e

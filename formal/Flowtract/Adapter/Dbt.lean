@@ -4093,26 +4093,21 @@ def flagWarnings (m : Json) (fr : Option Json) : List Warning :=
              confirm := "The model is declared never to be rebuilt (full_refresh: false). Its compiled code was compared with ONE rendering under the full-refresh flag only; the state of the warehouse in which that compile result was made is not recorded, and for such a model the rendering under the flag also depends on whether its table exists. To be confirmed outside Flowtract: the SQL of this model does not depend on the full-refresh request of a run, in either state." }
     else none
 
-/-- 意味: 要素が、`on-run-start` のフックか、いつ動くかが書かれていないフックであること。どのモデルよりも先に動きうる。`on-run-end` だけのものは、除く。 -/
-def isStartHook (e : Json) : Bool :=
-  let turn (t : String) : Bool := match e.get? "tags" with | some (.arr ts) => ts.any fun x => x.same (.str t) | _ => false
-  isOperation e && (turn "on-run-start" || !turn "on-run-end")
+/-- 意味: マニフェスト `m` の、`on-run-start` と `on-run-end` のフックの名前の並び。 -/
+def projectHooks (m : Json) : List String := ((entries m "nodes").filter fun kv => isOperation kv.2).map fun kv => nameOf "alias" kv.2
 
-/-- 意味: マニフェスト `m` の、`on-run-start` のフックの名前の並び。 -/
-def startHooks (m : Json) : List String := ((entries m "nodes").filter fun kv => isStartHook kv.2).map fun kv => nameOf "alias" kv.2
-
-/-- 意味: 名前が `names` の `on-run-start` のフックの文を、渡されていないコンパイル結果のものとは比べていないことの警告。`inc` と `fr` は、増分の状態のものと、全件更新のもの。 -/
+/-- 意味: 名前が `names` の、プロジェクトのフックの文を、渡されていないコンパイル結果のものとは比べていないことの警告。`inc` と `fr` は、増分の状態のものと、全件更新のもの。 -/
 def hookUnseen (inc fr : Option Json) (names : List String) : Warning :=
   { code := "hook_text_not_compared", subject := ", ".intercalate names
-    confirm := "dbt renders the on-run-start hooks of the project anew for every run, and they run before every node. No compile result was given of " ++
+    confirm := "dbt renders the hooks of the project (on-run-start, on-run-end) anew for every run. What a hook does before the nodes concerns the same run, what it does after them the next one. No compile result was given of " ++
       " or of ".intercalate ((if inc.isNone then ["the incremental state (--compiled-incremental)"] else []) ++ if fr.isNone then ["the explicit full refresh (--compiled-full-refresh)"] else []) ++
-      ", so what these hooks send in such a run is not known and was not examined. To be confirmed outside Flowtract: in such a run they send what they send in the creation state, or at least make, change and drop the same functions, procedures, models and tables in the same way." }
+      ", so what these hooks send in such a run is not known and was not examined. To be confirmed outside Flowtract: in such a run they send what they send in the creation state, or at least make, change and drop the same functions, procedures, models, views and tables in the same way." }
 
-/-- **One warning for all hooks**, whatever their creation text says: a hook that only writes a log there can drop a function under the full-refresh flag.
+/-- **One warning for all hooks**, whatever their creation text says: a hook that only writes a log there can drop a function under the full-refresh flag. A hook after the nodes is named as well, since the next run meets what it left.
 
-意味: `on-run-start` のフックがあり、増分の状態か全件更新のコンパイル結果が渡されていないときの、1 つの警告。すべてのフックを挙げる。 -/
+意味: `on-run-start` か `on-run-end` のフックがあり、増分の状態か全件更新のコンパイル結果が渡されていないときの、1 つの警告。すべてのフックを挙げる。 -/
 def hookTextWarnings (m : Json) (inc fr : Option Json) : List Warning :=
-  if (inc.isSome && fr.isSome) || (startHooks m).isEmpty then [] else [hookUnseen inc fr (startHooks m)]
+  if (inc.isSome && fr.isSome) || (projectHooks m).isEmpty then [] else [hookUnseen inc fr (projectHooks m)]
 
 /-- 意味: バージョンのあるモデルの最新の版で、設定 `latest_version_pointer.enabled` が書かれていないこと。dbt は、このとき、
 版の付かない名前のビューを書くかどうかを、実行の指定から決める。 -/
