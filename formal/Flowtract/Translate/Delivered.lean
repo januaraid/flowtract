@@ -130,8 +130,8 @@ def nestedRequiredAsk : Ask :=
 
 意味: 配列か FLOAT64 の列があるときに確認すること。保存されたテーブルでは、いつも成り立つ。 -/
 def viewInputAsk : Ask :=
-  { en := "If the table is in fact a view, no array in its rows is NULL or has a NULL element, and no FLOAT64 value in them is -0.0."
-    ja := "表が実際にはビューであるなら、その行のどの配列も、NULL でなく、NULL の要素を持たない。また、どの FLOAT64 の値も -0.0 でない。"
+  { en := "If the table is in fact a view, no array in its rows is NULL, has a NULL element or has more elements than INT64 can count, and no FLOAT64 value in them is -0.0."
+    ja := "表が実際にはビューであるなら、その行のどの配列も、NULL でなく、NULL の要素を持たず、要素の数は INT64 に収まる。また、どの FLOAT64 の値も -0.0 でない。"
     more := "The proofs use this of every input. BigQuery stores none of these in a table, so of a table nothing has to be looked at."
     moreJa := "証明は、どの入力についてもこれを使う。BigQuery は、テーブルにこれらを保存しない。だから、テーブルなら、何も確かめなくてよい。" }
 
@@ -208,11 +208,11 @@ def inputSchemaStatement (t : Schema.Table) : String := schemaLead t.table ++ As
 
 意味: 内容を持ち越すテーブルに実行の前からある行について、モデルが何を許すかを述べる文。NOT NULL、長さ、桁数の制限は、列の中の欄と要素のものも、前からある行には置かれない。 -/
 def existingRowsText : String :=
-  "The model lets a row that is there before the run hold NULL in every column, and in every field inside a column, that is not an array, a text or BYTES value of any length, and every number of its type, also where the statements that write the table demand NOT NULL, a length or a precision. An array of such a row is taken to be not NULL and to have no NULL element, as BigQuery documents it of stored tables. A proof that needs more of these rows needs it as a stated assumption about the table."
+  "The model lets a row that is there before the run hold NULL in every column, and in every field inside a column, that is not an array, a text or BYTES value of any length, and every number of its type, also where the statements that write the table demand NOT NULL, a length or a precision. An array of such a row is taken to be not NULL, to have no NULL element, as BigQuery documents it of stored tables, and to have no more elements than INT64 can count. A proof that needs more of these rows needs it as a stated assumption about the table."
 
 /-- 意味: `existingRowsText` の日本語。 -/
 def existingRowsJa : String :=
-  "モデルは、実行の前からある行について、配列でないどの列と、列の中のどの項目にも NULL を、文字列と BYTES の値にはどんな長さも、数にはその型のどの値も許す。表に書き込む文が NOT NULL、長さ、桁数を求めるところでも、そうである。そのような行の配列は、NULL でなく、NULL の要素も持たないものとする。保存された表について BigQuery の文書が述べるとおりである。これらの行についてそれより多くを必要とする証明には、その表についての前提を明示する必要がある。"
+  "モデルは、実行の前からある行について、配列でないどの列と、列の中のどの項目にも NULL を、文字列と BYTES の値にはどんな長さも、数にはその型のどの値も許す。表に書き込む文が NOT NULL、長さ、桁数を求めるところでも、そうである。そのような行の配列は、NULL でなく、NULL の要素も持たないものとする。保存された表について BigQuery の文書が述べるとおりである。要素の数は、INT64 に収まるものとする。これらの行についてそれより多くを必要とする証明には、その表についての前提を明示する必要がある。"
 
 /-- 意味: 実行の前からあるテーブルの列について、外部で確認すること。 -/
 def existingAsks : List Ask :=
@@ -1163,11 +1163,11 @@ def measured : Views → Stages → List (String × List SizeKind)
   | vs, (n, .script s _) :: rest => (n, Stages.segmentSizes vs s) :: measured vs rest
   | vs, (n, .update u) :: rest => (n, Stages.segmentSizes vs u.every) :: measured vs rest
 
-/-- 意味: 生成する前提の、大きさの種類。 -/
-def sizes (d : Delivered) : List SizeKind := d.stages.sizes d.target
+/-- 意味: 生成する前提の、大きさの種類。証明の対象になる形式モデル（`goal`）が測るもので、前提を挙げる所と、証明の対象とが、同じ計画から求める。 -/
+def sizes (d : Delivered) : List SizeKind := d.goal.stages.sizes d.target
 
 /-- 意味: 閉包が論理ビューだけからなること。対象のビューの問い合わせが、大きさを測る。 -/
-def onlyViews (d : Delivered) : Bool := d.stages.states.isEmpty && (d.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)
+def onlyViews (d : Delivered) : Bool := d.goal.stages.states.isEmpty && (d.goal.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)
 
 theorem measured_sizes : ∀ (es : Stages) (vs : Views), (measured vs es).flatMap (·.2) = Stages.sizes.go vs es
   | [], _ => rfl
@@ -1176,18 +1176,18 @@ theorem measured_sizes : ∀ (es : Stages) (vs : Views), (measured vs es).flatMa
   | (_, .result ..) :: rest, vs | (_, .script ..) :: rest, vs | (_, .update ..) :: rest, vs => by
     simp [measured, Stages.sizes.go, measured_sizes rest vs]
 
-/-- 意味: Flowtract が生成する前提の種類ごとの、そのもとになったノード。 -/
+/-- 意味: Flowtract が生成する前提の種類ごとの、そのもとになったノード。利用者の書いた名前で挙げる。 -/
 def premises (d : Delivered) : List (SizeKind × List String) :=
   d.sizes.map fun k => (k,
-    if d.onlyViews then [d.target] else ((measured [] d.stages).filter (·.2.contains k)).map (·.1))
+    if d.onlyViews then [d.target] else (((measured [] d.goal.stages).filter (·.2.contains k)).map (·.1) |>.map GoogleSql.Core.ownerOf).eraseDups)
 
 /-- 意味: 現在の日付か時刻を使う文を持つノード。1 つも無ければ、実行の時点についての前提は生成しない。 -/
-def clockNodes (d : Delivered) : List String := ((d.stages.clocked d.target).map (·.1)).eraseDups
+def clockNodes (d : Delivered) : List String := ((d.goal.stages.clocked d.target).map (·.1) |>.map GoogleSql.Core.ownerOf).eraseDups
 
 /-- `premises`, with every view looked at once (`Core.Stages.nodeKinds`). -/
 def premisesBy (d : Delivered) : List (SizeKind × List String) :=
-  let kinds := Stages.nodeKinds [] d.stages
-  (d.stages.sizesBy d.target).map fun k => (k, if d.onlyViews then [d.target] else (kinds.filter (·.2.contains k)).map (·.1))
+  let kinds := Stages.nodeKinds [] d.goal.stages
+  (d.goal.stages.sizesBy d.target).map fun k => (k, if d.onlyViews then [d.target] else ((kinds.filter (·.2.contains k)).map (·.1) |>.map GoogleSql.Core.ownerOf).eraseDups)
 
 theorem measured_kinds (k : SizeKind) : ∀ (es : Stages) {vs : Views} {ks : Core.ViewKinds}, vs.Measure ks →
     ((Stages.nodeKinds ks es).filter (·.2.contains k)).map (·.1) = ((measured vs es).filter (·.2.contains k)).map (·.1)
@@ -1213,14 +1213,14 @@ theorem measured_kinds (k : SizeKind) : ∀ (es : Stages) {vs : Views} {ks : Cor
   unfold premises premisesBy sizes
   rw [Stages.sizes_eq_by]
   dsimp only
-  simp only [measured_kinds _ d.stages .nil]
+  simp only [measured_kinds _ d.goal.stages .nil]
 
 /-- 題名: 挙げる環境の前提の種類は、証明の対象に入る前提の種類と同じである
 
 The premises listed are exactly those of the goal.
 
 **挙げる前提は、証明の対象に入る前提と、過不足なく同じである。** -/
-theorem premises_kinds (d : Delivered) : d.premises.map (·.1) = d.stages.sizes d.target := by
+theorem premises_kinds (d : Delivered) : d.premises.map (·.1) = d.goal.stages.sizes d.target := by
   simp [premises, sizes, Function.comp_def]
 
 /-- 題名: 生成したどの前提にも、もとになったノードがある
@@ -1235,19 +1235,19 @@ theorem premises_origin (d : Delivered) : ∀ p ∈ d.premises, p.2 ≠ [] := by
   split
   · simp
   · rename_i h
-    have hk : k ∈ Stages.sizes.go [] d.stages := by
+    have hk : k ∈ Stages.sizes.go [] d.goal.stages := by
       unfold sizes Stages.sizes at hk
       split at hk
       · rename_i hs
-        have hv : ((d.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)) = false := by simpa [onlyViews, hs] using h
+        have hv : ((d.goal.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)) = false := by simpa [onlyViews, hs] using h
         rw [Closure.sizes, hv] at hk
         exact Stages.sizes_closure _ _ k (SizeKind.mem_among.1 hk)
       · exact SizeKind.mem_among.1 hk
     rw [← measured_sizes, List.mem_flatMap] at hk
     obtain ⟨x, hx, hkx⟩ := hk
-    have : x.1 ∈ ((measured [] d.stages).filter (·.2.contains k)).map (·.1) :=
+    have : x.1 ∈ ((measured [] d.goal.stages).filter (·.2.contains k)).map (·.1) :=
       List.mem_map_of_mem (List.mem_filter.2 ⟨hx, by simpa using hkx⟩)
-    exact List.ne_nil_of_mem this
+    exact List.ne_nil_of_mem (List.mem_eraseDups.2 (List.mem_map_of_mem this))
 
 end Delivered
 

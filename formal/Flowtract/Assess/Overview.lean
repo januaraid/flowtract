@@ -28,18 +28,21 @@ def datasetOf (table : String) : Option (String × String) :=
   | _ => none
 
 /-- The statement that asks for the columns of the given tables; none if no name can be written
-into it. It reads `INFORMATION_SCHEMA.COLUMNS` only, no row of a table.
+into it. It reads `INFORMATION_SCHEMA` only, no row of a table. The second view states the collation of the texts inside a STRUCT.
 
-意味: 挙げたテーブルの列を、`INFORMATION_SCHEMA.COLUMNS` から取り出す問い合わせの行。テーブルの行は読まない。名前を書ける
+意味: 挙げたテーブルの列と、STRUCT の中の文字の照合順序を、`INFORMATION_SCHEMA` から取り出す問い合わせの行。テーブルの行は読まない。名前を書ける
 テーブルが無ければ空。Flowtract はこれを表示するだけで、実行しない。 -/
 def metadataQuery (tables : List String) : List String :=
   let known := tables.filterMap datasetOf
   let sets := (known.map (·.1)).eraseDups
   sets.zipIdx.flatMap fun (d, k) =>
     (if k = 0 then [] else ["UNION ALL"]) ++
-      ["SELECT table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type, collation_name",
-       "FROM `" ++ d ++ ".INFORMATION_SCHEMA.COLUMNS`",
-       "WHERE table_name IN (" ++ ", ".intercalate ((known.filter (·.1 == d)).map fun x => "'" ++ x.2 ++ "'") ++ ")"]
+      ["SELECT c.table_catalog, c.table_schema, c.table_name, c.column_name, c.ordinal_position, c.is_nullable, c.data_type, c.collation_name, f.field_collations",
+       "FROM `" ++ d ++ ".INFORMATION_SCHEMA.COLUMNS` AS c",
+       "LEFT JOIN (SELECT table_name, column_name, ARRAY_AGG(STRUCT(field_path, collation_name)) AS field_collations",
+       "  FROM `" ++ d ++ ".INFORMATION_SCHEMA.COLUMN_FIELD_PATHS` WHERE field_path != column_name AND data_type LIKE '%STRING%' GROUP BY table_name, column_name) AS f",
+       "ON f.table_name = c.table_name AND f.column_name = c.column_name",
+       "WHERE c.table_name IN (" ++ ", ".intercalate ((known.filter (·.1 == d)).map fun x => "'" ++ x.2 ++ "'") ++ ")"]
 
 /-- A step the reader can take now.
 
@@ -49,14 +52,22 @@ inductive NextStep where
   | repair (nodes : List String)
   /-- These operations make a declared input table with other columns than are declared. -/
   | correctDeclaration (nodes : List String)
+  /-- The list of the declared contracts has a fault, shown at the first node that meets it. -/
+  | correctContracts (nodes : List String)
   /-- Compile results of incremental models are missing. -/
   | compileResults (nodes : List String)
   /-- The columns of these external input tables are not known. -/
   | metadata (tables : List String)
+  /-- The SQL of these tables of the project does not show their columns, and other nodes read them. -/
+  | nodeColumns (tables : List String)
   /-- The columns of these external input tables are not known, and an operation of the project makes the tables. -/
   | declareMade (tables : List String)
   /-- Tables the SQL reads without the project declaring them. -/
   | declareSource (nodes : List String)
+  /-- Nodes that read a table of the project without a declared order. -/
+  | declareOrder (nodes : List String)
+  /-- Nodes that read their own table where nothing is seen to make it first. -/
+  | firstRun (nodes : List String)
   | contract (nodes : List String)
   | unsupported (nodes : List String)
   /-- The SQL behind these tables could not be analysed or not be examined as a whole, and no missing information explains it. -/
@@ -66,17 +77,21 @@ inductive NextStep where
 def NextStep.word : NextStep → String
   | .repair _ => "repairProject"
   | .correctDeclaration _ => "correctDeclaration"
+  | .correctContracts _ => "correctContracts"
   | .compileResults _ => "addCompileResults"
   | .metadata _ => "getMetadata"
+  | .nodeColumns _ => "getMetadataOfProjectTables"
   | .declareMade _ => "declareMadeTables"
   | .declareSource _ => "declareSource"
+  | .declareOrder _ => "declareDependency"
+  | .firstRun _ => "checkFirstRun"
   | .contract _ => "declareContract"
   | .unsupported _ => "reportUnsupported"
   | .examine _ => "readObstacles"
   | .formalize _ => "canFormalize"
 
 def NextStep.names : NextStep → List String
-  | .repair ns | .correctDeclaration ns | .compileResults ns | .metadata ns | .declareMade ns | .declareSource ns | .contract ns | .unsupported ns | .examine ns | .formalize ns => ns
+  | .repair ns | .correctDeclaration ns | .correctContracts ns | .compileResults ns | .metadata ns | .nodeColumns ns | .declareMade ns | .declareSource ns | .declareOrder ns | .firstRun ns | .contract ns | .unsupported ns | .examine ns | .formalize ns => ns
 
 /-- 意味: 未対応の機能を報告する先と、そこに書いてはならないこと。送るのは利用者であり、許しなく送らないことは `Applicability.Permission.sendOut` が述べる。 -/
 def reportPlace : String :=
@@ -84,11 +99,15 @@ def reportPlace : String :=
 
 def NextStep.text : NextStep → String
   | .repair _ => "The compiled project has nodes with a defect. Show them to the user; after the repair, compile again. Until then translate and verify refuse the whole project."
+  | .correctContracts _ => "The external contracts declared in the Lean project cannot be used as they are. The details of these nodes say what to correct. No query is analysed before, so little else is known yet: correct the contracts first and run the diagnosis again."
   | .correctDeclaration _ => "These operations make a table whose declared columns differ from those the statements give it. The details of the node show both. Correct the declaration in the Lean project (or the metadata), or show the user the SQL if the declaration is what is meant. Until then translate and verify refuse every table that depends on the operation."
   | .compileResults _ => "These incremental models need the other compile results of dbt (--compiled-incremental, --compiled-full-refresh)."
   | .metadata _ => "The columns of these external input tables are not known. The conversion needs them for every declared dependency, and the SQL that reads such a table could not be analysed. With the user's permission, get their metadata (names and types of columns, no rows) and run the same command with --metadata <file>. This can settle what is not determined yet; a table counted as outside the range has a feature that metadata does not make supported."
+  | .nodeColumns _ => "The columns of these tables of the project are not known, because their own SQL could not be analysed; the nodes that read them were looked at by their words only. If the tables exist, metadata of them (names and types of columns, no rows; with the user's permission) lets the next diagnosis look behind them: put them into the same file and run the same command with --metadata <file>. What is found that way is marked as resting on assumed columns and counted apart, and no table comes within the range by it."
   | .declareMade _ => "The columns of these external input tables are not known either, but an operation of the project itself makes the tables, so they need not exist yet and metadata of them can be missing or old. Take the columns from the statement that makes the table (the details of the node that reads it name the operation) and declare them in the Lean project; flowtract translate compares the declaration with that statement."
-  | .declareSource _ => "The SQL of these nodes reads or writes a table that is neither built nor declared by the project. The details of the node name it; ask the user whether the declaration is missing."
+  | .declareSource _ => "The SQL of these nodes reads or writes a table that is neither built nor declared by the project. The details of the node name it, and a name of the project that resembles it; ask the user whether the declaration is missing."
+  | .declareOrder _ => "These nodes read a table that the project makes, and no declared dependency says which of the two runs first. What they read can then differ from run to run. Ask the user what is meant: if the rows of the same run, declare the dependency (Dataform: ref; dbt: ref); if the rows of earlier runs, Flowtract does not follow that in this place yet."
+  | .firstRun _ => "These nodes read their own table at a point where nothing in the artifact is seen to have made it, or where that cannot be told. A run without the table then fails. The details of the node say what is known and how to repair it. Whether the table exists already is not known from the artifact: ask the user, and whether the first run has to work."
   | .contract _ => "These nodes call a function or a model whose meaning is not known to Flowtract. Find out with the user what may be relied on; it is declared as an external contract in the Lean project (flowtract describe, rule contractSaysWhatIsKnown). What the SQL shows about each call stands under DETAILS (contractsNeeded in the JSON form); the type of a result is known from it only for a built-in function the analyzer knows."
   | .unsupported _ => "These nodes, each a final table or one it depends on, use a feature this version does not support; the details of each node say which. The user can report it: " ++ reportPlace ++ " Do not rewrite the SQL only to get past it."
   | .examine _ => "The SQL behind these tables could not be analysed or not be examined as a whole, and no missing information was found that explains it. Read the message of the node under DETAILS. If it names an error in the SQL, show it to the user: BigQuery may refuse the statement too. If BigQuery runs the SQL, or the message says that a part was not examined, the user can report it: " ++ reportPlace
@@ -103,8 +122,8 @@ def Feature.switchedOff : Feature → Bool
   | .setting w => w.text == "disabled" || w.text == "enabled"
   | _ => false
 
-/-- 意味: 未対応の機能として報告するとよい妨げか。止めてあることは、区分は「対応していない機能」のままだが、報告するものには数えない。 -/
-def Obstacle.reportable (o : Obstacle) : Bool := o.cls == .unsupported && !o.feature.switchedOff
+/-- 意味: 未対応の機能として報告するとよい妨げか。止めてあることと、順序を宣言せずに読むことは、区分は「対応していない機能」のままだが、報告するものには数えない。 -/
+def Obstacle.reportable (o : Obstacle) : Bool := o.cls == .unsupported && !o.feature.switchedOff && o.feature != .matter .unorderedRead
 
 /-- 意味: 報告するとよい、未対応の機能を使うノード。最終テーブルでも、その依存閉包のノードでもないものは、詳しい一覧（`DETAILS`）だけに載る。 -/
 def toReport {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
@@ -117,16 +136,26 @@ def Result.makes (r : Result) (s : String) : Bool := r.nodes.any fun n => n.part
 /-- 意味: スキーマの分からない外部の入力テーブルのうち、プロジェクトの操作が作るのではないもの。メタデータを求めるのは、これだけである。 -/
 def toFetch {sha : ByteArray → String} (b : Base sha) (r : Result) : List String := (withoutSchema b r).filter fun s => !r.makes s
 
+/-- 意味: 列が SQL からもメタデータからも分からず、ほかのノードが読むか依存するプロジェクトのテーブル。これのメタデータがあれば、その下流を調べられる。契約の一覧に誤りがあれば、直すまでどのクエリも解析できないので、空。 -/
+def columnsWanted {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  if r.nodes.any (·.obstacles.any (·.feature == .matter .contractList)) then [] else
+  let read := Lookup.setOf (r.nodes.flatMap fun n => (n.deps ++ n.reads).filter (· != n.name))
+  (r.nodes.filter fun n => n.sort.buildsRelation && n.table.isNone && (b.sentFor n.name).isNone && read.contains n.name).map (·.name)
+
 /-- 意味: 次にできることの一覧。当てはまるものだけを挙げる。未対応の機能も使うノードには、契約を求めない。契約だけでは範囲に入らないからである。 -/
 def nextSteps {sha : ByteArray → String} (b : Base sha) (r : Result) : List NextStep :=
   let matter (ms : List Matter) (o : Obstacle) : Bool := ms.any fun m => o.feature == .matter m
   let unsupported := nodesWhere r (·.cls == .unsupported)
-  [NextStep.repair (nodesWhere r fun o => o.cls == .defectiveInput && !matter [.defectiveDependency, .wrongDeclaration] o),
+  [NextStep.repair (nodesWhere r fun o => o.cls == .defectiveInput && !matter [.defectiveDependency, .wrongDeclaration, .ownTableAbsent] o),
     .correctDeclaration (nodesWhere r (matter [.wrongDeclaration])),
+    .correctContracts (nodesWhere r fun o => matter [.contractList] o && o.roots.isEmpty),
     .compileResults (nodesWhere r (matter [.missingCompileResult])),
     .metadata (toFetch b r),
+    .nodeColumns (columnsWanted b r),
     .declareMade ((withoutSchema b r).filter r.makes),
-    .declareSource (nodesWhere r (matter [.unknownTable])),
+    .declareSource (nodesWhere r (matter [.unknownTable, .metadataView])),
+    .declareOrder (nodesWhere r (matter [.unorderedRead])),
+    .firstRun (nodesWhere r (matter [.ownTableAbsent, .ownTableUnsure])),
     .contract ((nodesWhere r (·.cls == .additionalDefinition)).filter fun n => !unsupported.contains n),
     .unsupported (toReport b r),
     .examine (((summarised b r).filter (·.standing == .undetermined)).map (·.name)),
@@ -164,7 +193,7 @@ theorem missing_schema_asked {sha : ByteArray → String} (b : Base sha) (r : Re
       simp only [hm, ↓reduceIte, List.mem_cons, reduceCtorEq, NextStep.declareMade.injEq, false_or, List.not_mem_nil, or_false] at this
       exact (List.mem_filter.1 (this ▸ hs)).1
 
-/-- 題名: 最終テーブルか、その依存閉包のノードで、止めてあること以外に未対応の機能が 1 つでもあるものは、報告できるノードとして挙がる
+/-- 題名: 最終テーブルか、その依存閉包のノードで、止めてあることと、順序を宣言せずに読むことのほかに、未対応の機能が 1 つでもあるものは、報告できるノードとして挙がる
 
 **Only a node that is merely switched off, or on which no final table depends, is left out** of the nodes whose feature is
 worth reporting. What is left out stands under DETAILS (`obstacle_shown`).
@@ -174,17 +203,33 @@ worth reporting. What is left out stands under DETAILS (`obstacle_shown`).
 * `o` — その妨げ。例: 種別が materialized view であること
 * `t` — そのノード自身か、そのノードを依存閉包に持つ最終テーブル -/
 theorem unsupported_reported {sha : ByteArray → String} (b : Base sha) (r : Result) (n : NodeReport) (hn : n ∈ r.nodes)
-    (o : Obstacle) (ho : o ∈ n.counted) (hc : o.cls = .unsupported) (hs : o.feature.switchedOff = false)
+    (o : Obstacle) (ho : o ∈ n.counted) (hc : o.cls = .unsupported) (hs : o.feature.switchedOff = false) (hu' : o.feature ≠ .matter .unorderedRead)
     (t : TargetReport) (ht : t ∈ summarised b r) (hin : n.name = t.name ∨ n.name ∈ t.closure) :
     ∃ x ∈ nextSteps b r, ∃ ns, x = .unsupported ns ∧ n.name ∈ ns := by
   have hu : n.name ∈ underFinals b r := List.mem_flatMap.2 ⟨t, ht, List.mem_cons.2 hin⟩
   have h : n.name ∈ toReport b r := by
     refine List.mem_filter.2 ⟨?_, by rw [Lookup.setOf_contains]; exact List.contains_iff_mem.2 hu⟩
     refine List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hn, ?_⟩)))
-    exact List.any_eq_true.2 ⟨o, ho, by simp [Obstacle.reportable, hc, hs]⟩
+    exact List.any_eq_true.2 ⟨o, ho, by simp [Obstacle.reportable, hc, hs, hu']⟩
   refine ⟨.unsupported (toReport b r), List.mem_filter.2 ⟨by simp, ?_⟩, _, rfl, h⟩
   have : toReport b r ≠ [] := List.ne_nil_of_mem h
   simpa [NextStep.names] using this
+
+/-- 題名: 順序を宣言せずにプロジェクトのテーブルを読むノードは、どれも、順序を宣言するという手順に名前が挙がる
+
+`unsupported_reported` が除くものである。
+
+変数:
+* `n` — ノードの診断
+* `o` — その妨げ -/
+theorem unordered_reported {sha : ByteArray → String} (b : Base sha) (r : Result) (n : NodeReport) (hn : n ∈ r.nodes)
+    (o : Obstacle) (ho : o ∈ n.counted) (hf : o.feature = .matter .unorderedRead) :
+    ∃ x ∈ nextSteps b r, ∃ ns, x = .declareOrder ns ∧ n.name ∈ ns := by
+  have h : n.name ∈ nodesWhere r (fun o => [Matter.unorderedRead].any fun m => o.feature == .matter m) :=
+    List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hn, List.any_eq_true.2 ⟨o, ho, by simp [hf]⟩⟩)))
+  refine ⟨.declareOrder _, List.mem_filter.2 ⟨by simp, ?_⟩, _, rfl, h⟩
+  have := List.ne_nil_of_mem h
+  simpa only [NextStep.names, Bool.not_eq_true', List.isEmpty_eq_false_iff] using this
 
 /-- 題名: 冒頭で「判定できない」に数えられる最終テーブルは、どれも、次にすることの中に名前が挙がる
 
@@ -215,13 +260,13 @@ structure ContractNeed where
 
 /-- 意味: 妨げ `o` がいう関数の、ノードの中の呼び出し。 -/
 def callsFor (n : NodeReport) (o : Obstacle) : List Provisional.Call :=
-  n.parts.flatMap fun p => p.calls.filter fun c => o.part == some p.part && (ofUnknown p.part c.path).detail == o.detail
+  n.parts.flatMap fun p => p.calls.filter fun c => o.part == some p.part && o.tells (ofUnknown p.part c.path)
 
-/-- 意味: 妨げ `o` のあるクエリの中の、契約を書ける呼び出し。妨げの文に名前が出る関数のものがあれば、それだけ。無ければ（モデルが分からない
+/-- 意味: 妨げ `o` のあるクエリの中の、契約を書ける呼び出し。妨げの文に、関数かモデルの名前が出るものがあれば、それだけ。無ければ（モデルが分からない
 など）、そのクエリのもののすべて。 -/
 def formsFor (n : NodeReport) (o : Obstacle) : List Wanted :=
   let ws := n.parts.flatMap fun p => if o.part == some p.part then p.wanted else []
-  let named := ws.filter fun w => ((Feature.upper o.detail).splitOn (Feature.upper w.function)).length > 1
+  let named := ws.filter fun w => (w.function :: w.models).any fun x => ((Feature.upper o.detail).splitOn (Feature.upper x)).length > 1
   if named.isEmpty then ws else named
 
 /-- 意味: ノードに、契約では除けない妨げがあるか。冒頭の件数（`standing`）と同じく、契約が無いことの結果にすぎないもの（`Obstacle.follows`）は数えない。 -/

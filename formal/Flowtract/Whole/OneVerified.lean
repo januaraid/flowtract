@@ -194,7 +194,8 @@ theorem setting_of {r : Report} {c : Case} (hstep : step sha si = .done format t
   · intro E hE st k hk
     have hk : k ∈ GoogleSql.Core.Closure.sizes (i.translation.goal.stages.closure c) (i.translation.goal.stages.final i.translation.target) := hk
     rw [hgoal, htarget, hfinal] at hk
-    have h1 : k ∈ i.translation.stages.sizes i.translation.target := by
+    have h1 : k ∈ i.translation.goal.stages.sizes i.translation.target := by
+      rw [hgoal]
       unfold GoogleSql.Core.Stages.sizes
       rw [ite_eq_left hst, htarget, GoogleSql.Core.Stages.closure_const hst _ c]
       exact hk
@@ -208,14 +209,14 @@ theorem setting_of {r : Report} {c : Case} (hstep : step sha si = .done format t
     have hn : n ∈ i.model.clocks := hn
     have h1 : i.translation.clockNodes ≠ [] := by
       intro e
-      have h2 : i.translation.stages.clocked i.translation.target = [] := by
+      have h2 : i.translation.goal.stages.clocked i.translation.target = [] := by
         unfold Delivered.clockNodes at e
         refine List.eq_nil_iff_forall_not_mem.2 fun x hx => ?_
-        have := List.mem_eraseDups.2 (List.mem_map_of_mem (f := (·.1)) hx)
+        have := List.mem_eraseDups.2 (List.mem_map_of_mem (f := GoogleSql.Core.ownerOf) (List.mem_map_of_mem (f := (·.1)) hx))
         rw [e] at this; cases this
       have h3 : i.model.clocks = [] := Verify.Program.clocks_nil.2 (by
         show i.translation.goal.stages.clocked i.translation.target = []
-        rw [hgoal]; exact h2)
+        exact h2)
       rw [h3] at hn; cases hn
     rw [hworld]
     exact (hm (.clock i.translation.clockNodes) (by

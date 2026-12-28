@@ -53,9 +53,9 @@ theorem besideNodes_written {files sources : List String} {writers : List Writer
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem linked_written {r : Reading} {n : RawNode} (hn : n ∈ r.extraction.content.nodes) (hk : n.kind = .table) : ∃ m ∈ r.linked.extraction.content.nodes, m.WrittenAs n := by
-  obtain ⟨m1, h1, e1⟩ := linkFunctions_written hn hk
+  obtain ⟨m1, h1, e1⟩ := linkFunctions_written (nodes := impliedNodes r.extraction.content.sources r.extraction.content.nodes) (List.mem_map_of_mem hn) hk
   obtain ⟨m2, h2, e2⟩ := besideNodes_written (files := r.fileTables.map (·.name)) (sources := r.extraction.content.sources) (writers := r.writers) h1 (e1.kind.trans hk)
-  exact ⟨_, List.mem_map_of_mem h2, .trans (b := m2) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ (e2.trans e1)⟩
+  exact ⟨_, List.mem_map_of_mem h2, .trans (b := m2) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ ((e2.trans e1).trans (b := n.completed _) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)⟩
 
 /-- 題名: Dataform の通常のテーブルを作る文は、その要素に書かれた設定だけから書かれる
 
