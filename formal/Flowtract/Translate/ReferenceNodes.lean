@@ -217,7 +217,7 @@ statements (`all = cmds`).
 
 題名: 渡された変換のどのノードのスクリプトについても、書かれたスクリプトと、読んだ文との場所ごとの対応があるなら、書かれたスクリプトのどの実行も、検証の対象にした文の並びに許される
 
-仮定のうち、スクリプトの文のノードの名前が、前のノードの名前と違うことは、`@` を含む名前のテーブルが無ければ成り立つ。パイプラインが失敗しえないことは、検証が成立したときに、前提に合う世界について成り立つ。
+スクリプトの文のノードの名前が、前のノードの名前と違うことは、変換が確かめる（`GoogleSql.Tree.Stages.signed`）。仮定のうち、パイプラインが失敗しえないことは、検証が成立したときに、前提に合う世界について成り立つ。
 `Matched` を、読み取りから求めることは、まだしていない。
 
 変数:
@@ -241,16 +241,15 @@ theorem step_written_run (h : step sha i = .done format toFile d) {cs : List Con
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            (∀ m ∈ names, m ∉ (l.flatMap fun m => m.source.nodes m.name (p m.name)).map (·.name)) →
             (∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before F.stored its start M n r) ∧ KeepsWritten (d.caseDecls cs p) E (fun E' => ∀ e, ¬ d.Ev cs p E' F (.error e)) is names t before texts start outs F.stored its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, h5, h6, h7⟩ := step_lines_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k4⟩
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, fun hall => ?_⟩
   obtain ⟨is, i1, i2, k5⟩ := k4 hall
-  refine ⟨is, i1, i2, fun con E U F g1 g2 g3 g4 g5 its hits apart => ⟨(k5 con E U F g1 g2 g3 g4 g5 its hits).2.1, ?_⟩⟩
+  refine ⟨is, i1, i2, fun con E U F g1 g2 g3 g4 g5 its hits => ⟨(k5 con E U F g1 g2 g3 g4 g5 its hits).2.1, ?_⟩⟩
   intro world hw normal x p' hj hp W P rd wr hW hS hP r hr code G Γ' hm k
-  obtain ⟨len, nodup⟩ := (k5 con E U F g1 g2 g3 g4 g5 its hits).1
+  obtain ⟨len, nodup, apart⟩ := (k5 con E U F g1 g2 g3 g4 g5 its hits).1
   refine nodes_permit (fun j k n => (hw j k n).1) i1 (fun i hi => len ▸ i2 i hi) nodup hj hp (fun τ σ rises => ?_) hW hS hP hr hm k
   exact (k5 con _ U F g1 g2 g3 g4 (regular_with g5 fun m => (hw _ _ m).2) its (nodes_local hits fun m hm => GoogleSql.Tree.meaning_without fun h => apart m h hm)).2.2 (normal τ σ rises)
 

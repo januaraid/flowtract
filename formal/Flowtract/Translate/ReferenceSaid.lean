@@ -9,7 +9,7 @@ import Flowtract.Translate.ReferenceNodes
 * `Says`: that `code` is the parse, place by place, relative to `Stmt` and `Command`;
 * that the times and the answers of the outside of the written script are those of a world of the product (`hA`);
 * that no view the script reads depends on a table it writes (`World.Still`);
-* the premises of `step_written_run`: one job, no statement added by Flowtract, a pipeline that cannot fail, names of nodes that are apart.
+* the premises of `step_written_run`: one job, no statement added by Flowtract, a pipeline that cannot fail.
 -/
 
 namespace Flowtract.Translate
@@ -97,14 +97,13 @@ theorem step_said_run (h : step sha i = .done format toFile d) {cs : List Contra
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            (∀ m ∈ names, m ∉ (l.flatMap fun m => m.source.nodes m.name (p m.name)).map (·.name)) →
             KeepsSaid (d.caseDecls cs p) E (fun E' => ∀ e, ¬ d.Ev cs p E' F (.error e)) is names t before texts start outs F.stored its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, h5, h6, h7⟩ := step_written_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k4⟩
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, fun hall => ?_⟩
   obtain ⟨is, i1, i2, k5⟩ := k4 hall
-  exact ⟨is, i1, i2, fun con E U F g1 g2 g3 g4 g5 its hits apart => have k := k5 con E U F g1 g2 g3 g4 g5 its hits apart; k.2.said k.1 (case_limiting d cs p)⟩
+  exact ⟨is, i1, i2, fun con E U F g1 g2 g3 g4 g5 its hits => have k := k5 con E U F g1 g2 g3 g4 g5 its hits; k.2.said k.1 (case_limiting d cs p)⟩
 
 end
 

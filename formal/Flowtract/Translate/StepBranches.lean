@@ -142,13 +142,13 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            (names.length = cmds.length ∧ names.Nodup) ∧ (∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before F.stored its start M n r) ∧ ((∀ e, ¬ d.Ev cs p E F (.error e)) → KeepsLines is names t before texts start outs F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name))))) := by
+            (names.length = cmds.length ∧ names.Nodup ∧ ∀ m ∈ names, m ∉ (l.flatMap fun m => m.source.nodes m.name (p m.name)).map (·.name)) ∧ (∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before F.stored its start M n r) ∧ ((∀ e, ¬ d.Ev cs p E F (.error e)) → KeepsLines is names t before texts start outs F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name))))) := by
   obtain ⟨rep, ds, cs', -, hrep, hds, hc', facts⟩ := node_facts h
   cases hc'.symm.trans hc
   have hn : n ∈ d.nodes := hl ▸ List.mem_append_right _ List.mem_cons_self
   obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, -, -, -, -, -, -, -, a6⟩ := facts n hn
   refine ⟨rep, ds, hrep, hds, raw, a1, a2, sql, snap, tables, moved, a4, a5, ?_⟩
-  rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 (fun w hw => (a6 w hw).1) (p n.name) with ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, h2, h3, h4, h5⟩
+  rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 (fun w hw => (a6 w hw).1) (p n.name) with ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, h2, h3, h4, hsp, h5⟩
   · exact .inl ⟨h1, h2⟩
   refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, fun hall => ?_⟩
   subst hall
@@ -203,7 +203,23 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
   have free : ∀ m ∈ n.source.names n.name ++ besideOf raw tables, its.lookup m = none := fun m hm => (List.mem_append.1 hm).elim (own m) (besides m)
   obtain ⟨_, _, _, _, _, hsteps, -, -⟩ := turned.steps free
   have len := GoogleSql.Tree.steps_names hsteps
-  refine ⟨⟨len, turned.nodup⟩, fun M m r hm hr => (starts.own m hm).2 r ((seen_old (starts.own m hm).1).1 hr), fun normal M0 => ?_⟩
+  -- no name of the script is the name of a node before this one
+  have apart : ∀ m ∈ names, m ∉ (l.flatMap fun m => m.source.nodes m.name (p m.name)).map (·.name) := fun m hm hm' => by
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hm'
+    obtain ⟨k, hk, hy⟩ := List.mem_flatMap.1 hy
+    have hy := made _ (List.mem_map_of_mem hy)
+    rw [hl, List.flatMap_append, List.flatMap_cons] at hnd
+    have once : ∀ {x}, x ∈ k.source.names k.name → x ∉ n.source.names n.name := fun h1 h2 =>
+      (List.nodup_append.1 hnd).2.2 _ (List.mem_flatMap.2 ⟨k, hk, h1⟩) _ (List.mem_append_left _ h2) rfl
+    rcases hsp _ hm with h1 | ⟨t, h1⟩
+    · exact once hy (made _ h1)
+    · obtain ⟨L, hconv, -, -⟩ := step_stages h hc
+      have hx : (n.name, n.source) ∈ d.trees := List.mem_map_of_mem hn
+      have hk' : (k.name, k.source) ∈ d.trees := List.mem_map_of_mem (before' hk)
+      have e := GoogleSql.Tree.Stages.signed_own (GoogleSql.Tree.Stages.conv_signed hconv) hx hk' (t := t) (h1 ▸ hy)
+      cases step_owner h hn (before' hk) e
+      exact once hy hy
+  refine ⟨⟨len, turned.nodup, apart⟩, fun M m r hm hr => (starts.own m hm).2 r ((seen_old (starts.own m hm).1).1 hr), fun normal M0 => ?_⟩
   -- an error of this node is one of the pipeline
   have safe : ∀ e, ¬ GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name)) (.error e) := by
     intro e he

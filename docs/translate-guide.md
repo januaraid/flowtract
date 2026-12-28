@@ -563,6 +563,7 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
   1 つの文に並べられるのは、加える操作だけ、消す操作だけ、名前を変える操作だけ、`ALTER COLUMN` の設定だけである。`ADD COLUMN` と `DROP COLUMN` の並びと、2 つ以上の `SET DATA TYPE` は、公式文書に例が無いので断る（4）。文を分ければよい。
   A から Z のほかの文字の大文字と小文字だけが、テーブルの列と違う名前（`É` と `é`）も断る。
   増分更新が列を変えるときは、同じ変更を作成にも書く。更新の後の列は、作成の後の列と同じでなければならない。
+- 名前に `@` を含むテーブルを作るノードがあれば断る（4）。`@` は、Flowtract が途中の版の名前に使い、BigQuery のテーブルの名前には使えない。
 - `NUMERIC(P, S)`・`BIGNUMERIC(P, S)` の列（強制される dbt の契約が書くものを含む）。書く値は小数点以下 S 桁に丸められ、P 桁に収まらなければ文は失敗する。丸め方は、列の `OPTIONS(rounding_mode = …)`、
   テーブルの `OPTIONS(default_rounding_mode = …)` の順に、書かれたものに従う。どちらにも書かれていない列だけ、テーブルとデータセットの既定の丸め方が `ROUND_HALF_EVEN` でないことが、外部で確認する前提になる。桁数のある列に既定の値が入るときも、同じに丸める。桁数を変える `ALTER` は断る（4）。
 - 配列の要素と STRUCT の項目に書いた長さ、桁数、`NOT NULL`（`ARRAY<STRUCT<x STRING(2), y NUMERIC(5, 2) NOT NULL>>` など）。列に値を書くときに、要素ごと、項目ごとに当てはめ、合わなければ文は失敗する。STRUCT そのものが NULL なら、その項目の `NOT NULL` には反しない。
