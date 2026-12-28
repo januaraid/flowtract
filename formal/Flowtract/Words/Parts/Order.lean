@@ -2,6 +2,7 @@ import Flowtract.Words.Parts.Cases
 import Flowtract.Words.EngineMore
 import Flowtract.Translate.Parallel
 import Flowtract.Translate.Connected
+import Flowtract.Translate.Begun
 
 /-!
 # Flowtract.Words.Parts.Order — words for the order of the nodes, parallel runs and the contents of earlier runs
@@ -64,7 +65,7 @@ reading_names Flowtract.Adapter.standing_sound : "sources" => "宣言された�
 reading_names Flowtract.Adapter.past_sound : "sources" => "宣言されたソース", "writers" => "要素の送るSQL", "declared" => "作者の宣言", "nodes" => "プロジェクトのノード", "n0" => "読むノード",
   "t" => "読むテーブル", "x" => "動くノード", "w" => "書く要素", "d" => "内容の宣言"
 reading_names Flowtract.Translate.past_untouched : "sources" => "宣言されたソース", "writers" => "要素の送るSQL", "declared" => "作者の宣言", "nodes" => "プロジェクトのノード", "n" => "読むノード",
-  "t" => "読むテーブル", "V" => "内容の型", "js" => "実行するノード", "e" => "順序の組", "m" => "書くノード", "u" => "書く文", "w" => "書く要素", "j" => "読むノードの実行", "s" => "実行の前の内容", "c" => "途中の状態"
+  "t" => "読むテーブル", "V" => "内容の型", "f" => "内容の変え方", "js" => "実行するノード", "e" => "順序の組", "m" => "書くノード", "k" => "文の番号", "u" => "書く文", "w" => "書く要素", "j" => "読むノードの実行", "s" => "実行の前の内容", "c" => "途中の状態"
 reading_names Flowtract.Translate.step_parallel : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "V" => "内容の型", "js" => "実行するノード", "s" => "実行の前の内容", "c" => "途中の状態"
 reading_names Flowtract.Parallel.ended_before : "V" => "内容の型", "js" => "実行するノード", "s" => "実行の前の内容", "c" => "途中の状態", "m" => "先のノード", "x" => "始まっているノードの名前"
 reading_names Flowtract.Parallel.part_reaches : "V" => "内容の型", "ps" => "プロジェクトのノード", "js" => "閉包のノード", "s" => "実行の前の内容", "c" => "全体の状態", "c'" => "閉包の状態"
@@ -72,5 +73,28 @@ reading_names Flowtract.Parallel.part_reaches : "V" => "内容の型", "ps" => "
 reading_names Flowtract.Translate.step_shown_now : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "共通の材料", "v" => "計算するビュー", "t" => "読むもの"
 
 reading_names Flowtract.Verify.Program.InCase.same : "n" => "名前", "m" => "指されるもの", "p" => "場合", "db" => "入力"
+
+/-! ## The first run that makes its table -/
+
+reading_phrase orSpares (c : GoogleSql.Tree.Command) (t : String) : "{c}が、テーブル{t}を読まず、変えず、作らず、消しもしないかどうか" := c.spares t
+reading_phrase orSameEnd (E E' : String → Option Bool) (S S' : GoogleSql.Tree.Meaning → GoogleSql.Tree.Tables) (t : String)
+    (a b : GoogleSql.Tree.State × Option GoogleSql.Core.Err) :
+    "{a}と{b}は、終わり方も、テーブル{t}のほかの内容も同じで、エラーで終わったのでなければ、そのテーブルの内容も同じである（前に在るテーブル：{E}と{E'}、その内容：{S}と{S'}）"
+  := GoogleSql.Tree.SameEnd E E' S S' t a b
+reading_phrase orBegunBefore (done : List Translate.Done) (t x : String) : "{done}の依存をたどると、{x}が読むより前に、テーブル{t}を無ければ作る文が、必ず終わっている"
+  note "その文は、読むノード自身が読む前に送るか、宣言された依存をたどって必ず先に終わるノードが送る。" := Translate.BegunBefore done t x
+reading_phrase orBegins (e : GoogleSql.Tree.Env) (z : Translate.ReadItem) (t : String) : "{z}は、どの実行でも行われる CREATE TABLE IF NOT EXISTS で、テーブル{t}を作る（読み取りの環境：{e}）"
+  note "問い合わせも LIKE、COPY、CLONE も無い。そのテーブルを作る最初の文なら、宣言された列だけを持つテーブルを、読む文より先に作る。" := z.Begins e t
+reading_phrase orIsPastName (n : String) : "{n}が、前までの実行がテーブルに残した内容を表す名前かどうか" := Adapter.isPastName n
+reading_phrase orPastTable (n : String) : "前までの実行の内容を表す名前{n}の、もとのテーブルの名前" := Adapter.pastTable n
+reading_phrase orDoneBegun (d : Translate.Done) : "{d}のどのスクリプトも、読む前に、無ければ作るテーブル" := d.begun
+reading_phrase orRawBegun (n : Adapter.RawNode) : "{n}が、最初の実行では行の無いテーブルを表すかどうか"
+  note "前までの実行が残した内容を表すノードだけが持つ。偽なら、最初の実行では、読む文が失敗する。" := n.begun
+reading_phrase orDoneForm (d : Translate.Done) : "{d}の問い合わせの結果のテーブルの、分割とクラスタ化" := d.form
+reading_names Flowtract.GoogleSql.Tree.begun_script : "E" => "前の有無", "E'" => "別の始まりの有無", "S" => "前の内容", "S'" => "別の始まりの内容", "t" => "テーブル",
+  "M" => "関数の意味", "cols" => "書かれた列", "cs1" => "前の文の並び", "cs2" => "後の文の並び", "x" => "前の文", "n" => "ほかのテーブル"
+reading_names Flowtract.Translate.step_begun : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
+  "p" => "前までの内容を表すノード", "e" => "読むか作るノード", "a" => "文を送るノード", "r" => "テーブルと分割", "t" => "作るテーブル", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲",
+  "texts" => "送る文字列", "z" => "作る文"
 
 end Flowtract.Words
