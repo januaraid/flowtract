@@ -26,7 +26,7 @@ def rowText : String := .ofList (rows.map fun r => Char.ofNat (97 + routes.idxOf
 /-- An option of `setup`: its name and the values it accepts (none: any that is not empty). The names and
 values are compared with `Flowtract.Cli` in `Flowtract.Provision.Table`. -/
 def options : List (String × Option (List String)) :=
-  [("plan", some ["yes"]), ("archive", none), ("time-limit", none), ("format", some ["human", "json"])]
+  [("plan", some ["yes"]), ("archive", none), ("time-limit", none), ("memory-limit", none), ("format", some ["human", "json"])]
 
 /-- **The table the shell carries**: the rows, the steps and the texts. -/
 def document : String :=

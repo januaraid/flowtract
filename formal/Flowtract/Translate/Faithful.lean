@@ -578,8 +578,14 @@ theorem Delivered.Separate.tables {d : Delivered} {cs : List ContractDecl} (hs :
   · rw [h]; exact hn
   · exact h
 
+theorem Delivered.tied_one {d : Delivered} {x : String × List String} (hx : x ∈ d.tied) {m : String} (hm : m ∈ x.2) : x = (x.1, [m]) := by
+  obtain ⟨t, ht, hx⟩ := List.mem_filterMap.1 hx
+  split at hx
+  · cases hx; rw [List.mem_singleton.1 hm]
+  · cases hx
+
 /-- 意味: 1 回の実行で、文ごとに見つける入力の内容 `H` が、起こりうるものであること。どの文も、宣言のとおりのテーブルを見つける。違ってよいのは外部の入力の内容だけで、実行の前の状態と、
-1 つに決まった過去の時点の版は、どの文にも同じである。1 つの SQL の文は、いくつかの問い合わせになっていても、1 つの時点の内容を見つける。
+1 つに決まった過去の時点の版は、どの文にも同じである。1 つの SQL の文は、いくつかの問い合わせになっていても、1 つの時点の内容を見つける。前までの実行が残した内容の名前（`Delivered.tied`）は、それを残したテーブルの、実行の前の行を持つ。
 
 例: 文 `mart.a` は、朝の `raw.orders` を、文 `mart.b` は、行の加わった昼の `raw.orders` を見つける。 -/
 structure Delivered.History (d : Delivered) (p : String → GoogleSql.Core.Branch) {U : Type} (H : String → FullTables U) : Prop where
@@ -587,6 +593,7 @@ structure Delivered.History (d : Delivered) (p : String → GoogleSql.Core.Branc
   absent : ∀ k, ∀ t ∈ d.states, (p t.table).present = (H k t.table).isSome
   same : ∀ k k' m, varies d.steady (d.inputs.map (·.table)) m = false → H k m = H k' m
   one : ∀ k k', d.trees.sameStatement p k k' → H k = H k'
+  tied : ∀ k, ∀ x ∈ d.tied, ∀ m ∈ x.2, (H k).kept x.1 = (H k).kept m
 
 /-- The reader of a target that is a view is a statement of its own. -/
 theorem Delivered.finder_same (d : Delivered) {cs : List ContractDecl} (hs : d.Separate cs) {p : String → GoogleSql.Core.Branch} {α : Type} {H : String → α}
@@ -620,6 +627,42 @@ theorem Delivered.finder_same (d : Delivered) {cs : List ContractDecl} (hs : d.S
   · simp only [GoogleSql.Tree.Stage.nodes, List.mem_singleton] at hx hy
     rw [hx, hy]
 
+/-- 意味: `k` が、場合 `p` にパイプラインが実行する文の名前であること。対象がビューなら、パイプラインの後にそれを読む文も数え、その名前は対象の名前。 -/
+def Delivered.Finds (d : Delivered) (p : String → GoogleSql.Core.Branch) (k : String) : Prop := ∃ j, d.read.runs p j ∧ k = GoogleSql.Tree.finder d.target j
+
+/-- In every case there is a statement that runs: the one that makes the target, or the one that reads it. -/
+theorem step_finds (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hs : d.Separate cs) (p : String → GoogleSql.Core.Branch) : ∃ k, d.Finds p k := by
+  suffices ∃ j, d.read.runs p j from this.elim fun j h => ⟨_, j, h, rfl⟩
+  have hs := hs.settled
+  unfold GoogleSql.Tree.Stages.settled at hs
+  unfold Delivered.read GoogleSql.Tree.Stages.withReader
+  cases hv : d.trees.viewed? d.target with
+  | some s =>
+    exact ⟨_, _, List.mem_flatMap.2 ⟨(GoogleSql.Tree.readerName, .single false s.read), List.mem_append_right _ (.head _), .head _⟩, rfl, rfl⟩
+  | none =>
+    rw [hv] at hs
+    simp only [Bool.and_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hs
+    obtain ⟨f, _, _, -, -, -, -, -, -, -, -, ⟨_, hconv, -⟩, -⟩ := run_facts (step_done h)
+    obtain ⟨-, -, ⟨x, hx, h4, h5, -⟩, hsc⟩ := GoogleSql.Tree.Stages.conv_ok hconv
+    obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hx
+    have hne := step_target_own h n hn h4
+    obtain ⟨-, -, -, hf, -⟩ := step_made h n hn hne p
+    have hq : n.source.query? = none := by
+      cases hq : n.source.query? with
+      | none => rfl
+      | some q =>
+        have hu : n.source.isUpdate = false := by cases hu : n.source <;> simp_all [GoogleSql.Tree.Stage.query?, GoogleSql.Tree.Stage.isUpdate]
+        rw [hu] at hf
+        have h1 := hs.1
+        rw [← h4, show d.trees.final n.name = n.name from hf] at h1
+        have h2 := (List.mem_filter.1 h1).2
+        simp only [Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at h2
+        exact absurd (List.mem_map.2 ⟨_, List.mem_filter.2 ⟨hx, by simp [hq]⟩, rfl⟩) h2
+    obtain ⟨v, ho⟩ := Option.ne_none_iff_exists'.1 hne
+    obtain ⟨y, hy, h1, -⟩ := GoogleSql.Tree.stagesConv_last p hsc _ hx (by cases hu : n.source <;> simp_all [GoogleSql.Tree.Stage.query?, GoogleSql.Tree.Stage.isView] <;> split at hq <;> simp_all)
+      (by cases hu : n.source <;> simp_all [GoogleSql.Tree.Stage.query?, GoogleSql.Tree.Stage.isCached]) v ho
+    exact ⟨_, y, List.mem_flatMap.2 ⟨_, hx, hy⟩, h1, rfl⟩
+
 /-- 題名: 証明目標は、入力のどんな変わり方も含む
 
 文ごとに違う内容の入力を見つける、どの実行にも、証明目標の語る 1 つのデータベースがある。それは、読み取りの名前ごとにその内容を持ち、宣言のとおりで、実行の前の状態の有無も、
@@ -630,31 +673,33 @@ theorem Delivered.finder_same (d : Delivered) {cs : List ContractDecl} (hs : d.S
 * `cs` — 渡された契約の全体
 * `p` — 場合
 * `H` — 文ごとに、その見つける内容
+* `k₀` — 場合 `p` に実行する、どれか 1 つの文の名前。`step_finds` が、いつも在ることを述べる
+* `k` — 実行する文の名前
 * `U` — 値の意味を持たない列の値 -/
 theorem Delivered.Separate.covers {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) {p : String → GoogleSql.Core.Branch} {U : Type} {H : String → FullTables U}
-    (hH : d.History p H) :
+    (hH : d.History p H) {k₀ : String} (hk₀ : d.Finds p k₀) :
     ∃ F : FullTables U, d.Holds p H F ∧ F.Fits (d.goal.inputs ++ d.goal.present p) ∧ (∀ t ∈ d.goal.states, (p t.table).present = (F t.table).isSome) ∧
-      (∀ t ∈ d.inputs, ∃ k, F t.table = H k t.table) ∧ ∀ a ∈ d.readers.added, ∃ k, F a.2 = H k a.1 := by
+      (∀ t ∈ d.inputs ++ d.states, ∃ k, d.Finds p k ∧ F t.table = H k t.table) ∧ ∀ a ∈ d.readers.added, ∃ k, d.Finds p k ∧ F a.2 = H k a.1 := by
   obtain ⟨F, h1, h2⟩ := hs.good.every_history p (fun k m => H (GoogleSql.Tree.finder d.target k) m)
-    (fun y => match d.readers.added.find? (·.2 == y) with | some a => H "" a.1 | none => H "" y) (fun k k' _ _ m hm => hH.same _ _ m hm)
+    (fun y => match d.readers.added.find? (·.2 == y) with | some a => H k₀ a.1 | none => H k₀ y) (fun k k' _ _ m hm => hH.same _ _ m hm)
     (fun k k' h => funext fun m => congrFun (d.finder_same hs hH.one h) m)
-  have plain : ∀ y, (∀ a ∈ d.readers.added, a.2 ≠ y) → ∃ k, F y = H k y := by
+  have plain : ∀ y, (∀ a ∈ d.readers.added, a.2 ≠ y) → ∃ k, d.Finds p k ∧ F y = H k y := by
     intro y hy
     by_cases h : ∃ k m, d.Reads p k m ∧ d.read.nameIn d.readers p k m = y
     · obtain ⟨k, m, ⟨hk, hm⟩, e⟩ := h
       have := h1 k hk m hm
       obtain rfl := hs.good.reading_plain p hk e hy
-      exact ⟨_, (congrArg F e).symm.trans this⟩
-    · refine ⟨"", (h2 y fun k hk m hm e => h ⟨k, m, ⟨hk, hm⟩, e⟩).trans ?_⟩
+      exact ⟨_, ⟨k, hk, rfl⟩, (congrArg F e).symm.trans this⟩
+    · refine ⟨k₀, hk₀, (h2 y fun k hk m hm e => h ⟨k, m, ⟨hk, hm⟩, e⟩).trans ?_⟩
       rw [List.find?_eq_none.2 fun a ha => by simpa using hy a ha]
-  have named : ∀ a ∈ d.readers.added, ∃ k, F a.2 = H k a.1 := by
+  have named : ∀ a ∈ d.readers.added, ∃ k, d.Finds p k ∧ F a.2 = H k a.1 := by
     intro a ha
     by_cases h : ∃ k m, d.Reads p k m ∧ d.read.nameIn d.readers p k m = a.2
     · obtain ⟨k, m, ⟨hk, hm⟩, e⟩ := h
       have := h1 k hk m hm
       obtain rfl := hs.good.reading_of p hk hm e ha
-      exact ⟨_, (congrArg F e).symm.trans this⟩
-    · refine ⟨"", (h2 a.2 fun k hk m hm e => h ⟨k, m, ⟨hk, hm⟩, e⟩).trans ?_⟩
+      exact ⟨_, ⟨k, hk, rfl⟩, (congrArg F e).symm.trans this⟩
+    · refine ⟨k₀, hk₀, (h2 a.2 fun k hk m hm e => h ⟨k, m, ⟨hk, hm⟩, e⟩).trans ?_⟩
       cases hf : d.readers.added.find? (·.2 == a.2) with
       | none => exact absurd (List.find?_eq_none.1 hf a ha) (by simp)
       | some b => dsimp only; rw [hs.good.one b (List.mem_of_find?_eq_some hf) a ha (by simpa using List.find?_some hf)]
@@ -667,13 +712,13 @@ theorem Delivered.Separate.covers {d : Delivered} {cs : List ContractDecl} (hs :
     rcases hs.goal with ⟨-, h⟩ | ⟨-, -, -, -, -, h, -⟩
     · rw [h]
     · exact h
-  have kept : ∀ t ∈ d.states, ∃ k, F t.table = H k t.table := by
+  have kept : ∀ t ∈ d.states, ∃ k, d.Finds p k ∧ F t.table = H k t.table := by
     intro t ht
     exact plain _ (fresh t (List.mem_append_right _ ht))
-  refine ⟨F, fun k m h => (h1 k h.1 m h.2).symm, ?_, ?_, fun t ht => plain _ (fresh t (List.mem_append_left _ ht)), named⟩
+  refine ⟨F, fun k m h => (h1 k h.1 m h.2).symm, ?_, ?_, fun t ht => plain _ (fresh t ht), named⟩
   · have hin : ∀ t ∈ d.inputs, ∃ rows, F t.table = some rows ∧ ∀ r ∈ rows, r.Fits t.columns := by
       intro t ht
-      obtain ⟨k, e⟩ := plain _ (fresh t (List.mem_append_left _ ht))
+      obtain ⟨k, -, e⟩ := plain _ (fresh t (List.mem_append_left _ ht))
       rw [e]; exact hH.fits k t (List.mem_append_left _ ht)
     intro t ht
     rcases List.mem_append.1 ht with ht | ht
@@ -686,15 +731,15 @@ theorem Delivered.Separate.covers {d : Delivered} {cs : List ContractDecl} (hs :
         · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 ht
           obtain ⟨a, ha, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hy)
           obtain ⟨ha, e⟩ := List.mem_filter.1 ha
-          obtain ⟨k, e'⟩ := named a ha
+          obtain ⟨k, -, e'⟩ := named a ha
           obtain ⟨rows, h1, h2⟩ := hH.fits k u (List.mem_append_left _ hu)
           exact ⟨rows, by rw [show ({ u with table := a.2 } : Schema.Table).table = a.2 from rfl, e', show a.1 = u.table by simpa using e]; exact h1, h2⟩
     · have ht : t ∈ d.present p := by unfold Delivered.present at ht ⊢; rwa [states] at ht
-      obtain ⟨k, e⟩ := kept t (List.mem_filter.1 ht).1
+      obtain ⟨k, -, e⟩ := kept t (List.mem_filter.1 ht).1
       rw [e]; exact hH.fits k t (List.mem_append_right _ ht)
   · intro t ht
     rw [states] at ht
-    obtain ⟨k, e⟩ := kept t ht
+    obtain ⟨k, -, e⟩ := kept t ht
     rw [e]; exact hH.absent k t ht
 
 /-- 題名: 複数の文が読む入力の、テーブル名だけの名前の内容は、どの読み取りの内容であってもよい
@@ -842,7 +887,8 @@ theorem Delivered.Separate.named_any {d : Delivered} {cs : List ContractDecl} (h
 * `U` — 値の意味を持たない列の値 -/
 theorem Delivered.Separate.history {d : Delivered} {cs : List ContractDecl} (hs : d.Separate cs) (hn : ((d.inputs ++ d.states).map (·.table)).Nodup)
     {p : String → GoogleSql.Core.Branch} {U : Type} {F : FullTables U} (hF : F.Fits (d.goal.inputs ++ d.goal.present p))
-    (ha : ∀ t ∈ d.goal.states, (p t.table).present = (F t.table).isSome) (ho : ∀ n, n ∉ (d.goal.inputs ++ d.goal.states).map (·.table) → F n = none) :
+    (ha : ∀ t ∈ d.goal.states, (p t.table).present = (F t.table).isSome) (ho : ∀ n, n ∉ (d.goal.inputs ++ d.goal.states).map (·.table) → F n = none)
+    (hk : ∀ x ∈ d.tied, ∀ m ∈ x.2, F.kept x.1 = F.kept m) :
     ∃ H : String → FullTables U, d.Holds p H F ∧ d.History p H := by
   obtain ⟨H, h1, h2, h3⟩ := hs.good.back hs.settled p F
   have facts : ∀ a ∈ d.readers.added, d.goal.inputs = d.goalInputs d.readers ∧ d.goal.states = d.states ∧ a.2 ∉ (d.inputs ++ d.states).map (·.table) ∧
@@ -895,7 +941,7 @@ theorem Delivered.Separate.history {d : Delivered} {cs : List ContractDecl} (hs 
     simp only [varies, Bool.and_eq_true, List.contains_iff_mem] at hv
     rw [List.map_append] at hn
     exact (List.nodup_append.1 hn).2.2 _ hv.1.2 _ (List.mem_map_of_mem ht) rfl
-  refine ⟨fun k m => if m ∈ (d.inputs ++ d.states).map (·.table) then H k m else none, fun k m hk => ?_, ⟨fun k t ht => ?_, fun k t ht => ?_, fun k k' m hv => ?_, fun k k' h => by rw [h3 k k' h]⟩⟩
+  refine ⟨fun k m => if m ∈ (d.inputs ++ d.states).map (·.table) then H k m else none, fun k m hk => ?_, ⟨fun k t ht => ?_, fun k t ht => ?_, fun k k' m hv => ?_, fun k k' h => by rw [h3 k k' h], fun k x hx m hm => ?_⟩⟩
   · dsimp only
     split
     · exact h1 k m hk.1 hk.2
@@ -929,5 +975,13 @@ theorem Delivered.Separate.history {d : Delivered} {cs : List ContractDecl} (hs 
   · split
     · rename_i hm; rw [still m hm hv k, still m hm hv k']
     · rfl
+  · obtain ⟨h1', -, h3'⟩ := d.tied_states x hx
+    have at' : ∀ n ∈ d.states.map (·.table), (if n ∈ (d.inputs ++ d.states).map (·.table) then H k n else none) = F n := fun n hn => by
+      obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hn
+      rw [ite_eq_left (List.mem_map_of_mem (List.mem_append_right _ ht)), state t ht k]
+    have := hk x hx m hm
+    simp only [FullTables.kept] at this ⊢
+    rw [at' _ h1', at' _ (h3' m hm)]
+    exact this
 
 end Flowtract.Translate

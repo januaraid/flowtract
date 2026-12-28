@@ -1261,20 +1261,21 @@ def closureUnsupported (e : Content) (C : List String) : List (String × String 
 /-- What a node outside a closure may do besides writing its own table from its query.
 
 意味: 閉包の外のノードについて、読み取りが中身を確かめていないもの（理由の名前、内容）。対応範囲の外にある
-理由と、クエリの前後に実行する SQL、操作の SQL。
+理由と、クエリの前後に実行する SQL、操作の SQL、テーブルを作るプログラム（SQL でないもの）。
 
 例: `pre_hook` を持つ dbt のモデルでは、（`SQL run beside the query (before)`、その SQL）。 -/
 def RawNode.unanalysed (n : RawNode) : List (String × String) :=
   n.unsupported ++ (n.runs.sqls.map fun p =>
-    (if p.1 = .operation then "SQL of an operation" else "SQL run beside the query (" ++ p.1.name ++ ")", p.2)).eraseDups
+    (if p.1 = .operation then "SQL of an operation" else "SQL run beside the query (" ++ p.1.name ++ ")", p.2)).eraseDups ++
+    n.external.toList.map (("program that makes the table", ·))
 
 /-- The nodes of the extraction outside a closure that may do more than write their own table, each with
 the reasons: its kind (a hook, a test, …), a declared feature without
-formal meaning, SQL run before or after its query, or the SQL of an operation. That SQL is not analysed by
+formal meaning, SQL run before or after its query, the SQL of an operation, or the program that makes its table. That is not analysed by
 the reading, so whether one of them writes a table of the closure is **not known**.
 
 意味: 依存閉包 `C` の外にあるノードのうち、対応しているノードでないもの（種別が対応していない、
-または意味を定めていない機能を宣言している）と、クエリの前後に SQL を実行するもの、操作の一覧（ノードの名前、理由の名前、内容）。こうした
+または意味を定めていない機能を宣言している）と、クエリの前後に SQL を実行するもの、操作、テーブルをプログラムが作るものの一覧（ノードの名前、理由の名前、内容）。こうした
 ノード（操作、フック、テスト、前後に文を実行するテーブルなど）の SQL は、読み取りでは解析しない
 ので、閉包の中のテーブルに書き込むかどうかは分からない。「書き込まない」とは言えないものの一覧で
 あり、「書き込む」ものの一覧ではない。
@@ -1285,25 +1286,28 @@ def outsideUnanalysed (e : Content) (C : List String) : List (String × String �
   (e.nodes.filter fun n => !C.contains n.name).flatMap fun n =>
     n.unanalysed.map fun f => (n.name, f.1, f.2)
 
-/-- 題名: 依存閉包の外にあるノードの、対応範囲外の理由と、クエリのほかに実行する SQL（操作の SQL を含む）は、どれも、解析していないものの一覧に挙がる
+/-- 題名: 依存閉包の外にあるノードの、対応範囲外の理由と、クエリのほかに実行する SQL（操作の SQL を含む）と、テーブルを作るプログラムは、どれも、解析していないものの一覧に挙がる
 
-**閉包の外にあって対応しているノードでないもの、クエリの前後に SQL を実行するもの、操作は、理由とともに、すべて
-一覧に挙がる。**
+**閉包の外にあって対応しているノードでないもの、クエリの前後に SQL を実行するもの、操作、プログラムがテーブルを作るものは、
+理由とともに、すべて一覧に挙がる。**
 
 変数:
 * `e` — 読み取った内容。例: テーブル `staging.order_events_log` と操作 `op_purge_old_events`
 * `C` — 対象の依存閉包。例: `staging.order_events_log`
 * `n` — 閉包の外にあるノード。例: 操作 `op_purge_old_events`
 * `f` — そのノードが対応範囲の外にある理由の一つ。例: （`node kind`、`seed`）
-* `p` — そのノードがクエリのほかに実行する SQL の、役割と文字列。例: 操作の `DELETE` 文、`pre_hook` の `delete` 文 -/
+* `p` — そのノードがクエリのほかに実行する SQL の、役割と文字列。例: 操作の `DELETE` 文、`pre_hook` の `delete` 文
+* `x` — そのノードのテーブルを作るプログラムを表す文字列。例: dbt の Python のモデルの本文 -/
 theorem outsideUnanalysed_complete (e : Content) (C : List String) (n : RawNode)
     (hn : n ∈ e.nodes) (hC : n.name ∉ C) :
     (∀ f ∈ n.unsupported, (n.name, f.1, f.2) ∈ outsideUnanalysed e C) ∧
-    ∀ p ∈ n.runs.sqls, ∃ why, (n.name, why, p.2) ∈ outsideUnanalysed e C := by
+    (∀ p ∈ n.runs.sqls, ∃ why, (n.name, why, p.2) ∈ outsideUnanalysed e C) ∧
+    ∀ x ∈ n.external, ∃ why, (n.name, why, x) ∈ outsideUnanalysed e C := by
   have hin : ∀ f ∈ n.unanalysed, (n.name, f.1, f.2) ∈ outsideUnanalysed e C := fun f hf =>
     List.mem_flatMap.2 ⟨n, List.mem_filter.2 ⟨hn, by simpa using hC⟩, List.mem_map.2 ⟨f, hf, rfl⟩⟩
-  exact ⟨fun f hf => hin f (List.mem_append_left _ hf), fun p hp => ⟨_, hin (_, p.2) (List.mem_append_right _
-    (List.mem_eraseDups.2 (List.mem_map.2 ⟨p, hp, rfl⟩)))⟩⟩
+  exact ⟨fun f hf => hin f (List.mem_append_left _ (List.mem_append_left _ hf)), fun p hp => ⟨_, hin (_, p.2) (List.mem_append_left _
+    (List.mem_append_right _ (List.mem_eraseDups.2 (List.mem_map.2 ⟨p, hp, rfl⟩))))⟩, fun x hx => ⟨_, hin (_, x) (List.mem_append_right _
+    (List.mem_map.2 ⟨x, by simpa using hx, rfl⟩))⟩⟩
 
 /-! ## The verifications see the common graph only -/
 

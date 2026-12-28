@@ -1,4 +1,5 @@
 import Flowtract.Translate.StandIn
+import Flowtract.Translate.Dropped
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.Translate.BranchCheck
@@ -2505,11 +2506,15 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
-      (if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else [])
+      ((if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []) ++
+        if (droppedNodes [] (cs.map fun x => (x.name, x.stage))).isEmpty then [] else [droppedPremise])
     premiseNodes := Adapter.concernedNodes f.static.report.reading (p.done.map (·.raw)) ++
-      match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
+      (match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
       | [] => []
-      | ns => [(versionPremise, ns)]
+      | ns => [(versionPremise, ns)]) ++
+      match droppedNodes [] (cs.map fun x => (x.name, x.stage)) with
+      | [] => []
+      | ns => [(droppedPremise, ns)]
 
     notAnalysed := f.static.tr.outside
     sharedBy := Adapter.writersBeside f.static.report.reading.writers f.static.content.nodes f.static.tr.closure
@@ -3193,9 +3198,9 @@ def earlierFault? (done : List Done) (cs : List GoogleSql.Tree.Converted) : Opti
     | none => none
     | some x =>
       if x.name = d.raw.name then
-        some (t, "the contents of earlier runs", "an operation of the pipeline writes " ++ t ++ ", whose earlier contents a node reads: this is not supported yet")
+        some (d.raw.name, "the contents of earlier runs", "an operation of the pipeline writes " ++ t ++ ", whose earlier contents a node reads: this is not supported yet")
       else if cs.any fun y => y.name == d.raw.name && sameColumns y.cols x.cols then none
-      else some (t, "the contents of earlier runs", "it is made with other columns than those declared for " ++ d.raw.name ++ ", its contents left by earlier runs. Correct the declaration, or the SQL")
+      else some (d.raw.name, "the contents of earlier runs", "the table " ++ t ++ " is made with other columns than those declared for what earlier runs left in it. Correct the declaration, or the SQL")
 
 /-- 意味: `vs` か、前までの実行が残した内容を読むビューであること。 -/
 def showsEarlier (vs : List String) (d : Done) : Bool :=
@@ -3232,8 +3237,8 @@ def begunFault? (done : List Done) : Option (String × String × String) :=
     else ((done.find? fun e => e.reads.contains d.raw.name && !vs.contains e.raw.name).map fun e =>
         (e.raw.name, "the contents of earlier runs", "it reads what earlier runs left in " ++ t ++ ", and no CREATE TABLE IF NOT EXISTS of that table is sure to run before the read in every run, " ++
           "although the project has such a statement. Write it before the first statement of this node that reads the table, outside IF and outside a transaction, or make this node depend on one that begins with it")).or
-      ((done.find? fun e => e.raw.name == t && queryOnly e.raw && done.any fun a => a.replaced.any fun r => r.1 == t && (r.2.isNone || decide (e.form ≠ r.2))).map fun _ =>
-        (t, "CREATE TABLE", "with another partitioning or clustering than the CREATE TABLE IF NOT EXISTS that makes the table before the first run, or with one that is not known: BigQuery refuses to replace it. " ++
+      ((done.find? fun e => e.raw.name == t && queryOnly e.raw && done.any fun a => a.replaced.any fun r => r.1 == t && (r.2.isNone || decide (e.form ≠ r.2))).map fun e =>
+        (e.raw.name, "CREATE TABLE", "with another partitioning or clustering than the CREATE TABLE IF NOT EXISTS that makes the table before the first run, or with one that is not known: BigQuery refuses to replace it. " ++
           "Write the same PARTITION BY and CLUSTER BY there"))
 
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`target` は、対象の名前、`drops` は、ツールが、分割かクラスタ化の

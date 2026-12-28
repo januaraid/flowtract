@@ -55,6 +55,27 @@ theorem delivered_typed {T : Delivered} (h : step sha si = .done format toFile T
       have more : ∀ {n}, n ∈ T.goal.states.map (·.table) → n ∈ (T.goal.inputs ++ T.goal.states).map (·.table) := fun h => List.map_append ▸ List.mem_append_right _ h
       exact ⟨more h1, h2, fun r hr => more (h3 r hr)⟩⟩ p
 
+/-- The rows that earlier runs left have two names, and the input of a run gives both the same rows. -/
+theorem tied_kept {T : Delivered} {ts : List Schema.Table} {p : Case} {all : List GoogleSql.Core.Contract} {as : List AssumptionDef} {E : RunWorld} {db : Database} {st : Nat → Step}
+    (hr : Runs ((modelOf T ts).at p) all as E db st) (states : T.goal.states = T.states) {F : FullTables U} (h0 : (modelOf T ts).Matches p F.kept)
+    (hk : ∀ t ∈ T.goal.present p, F.kept t.table = db t.table) : ∀ x ∈ T.tied, ∀ m ∈ x.2, F.kept x.1 = F.kept m := by
+  have hm := Program.matches_of_runs hr
+  have here : ∀ n ∈ T.goal.states.map (·.table), F.kept n = db n := by
+    intro n hn
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hn
+    cases hp : (p t.table).present with
+    | true => exact hk t (List.mem_filter.2 ⟨ht, hp⟩)
+    | false =>
+      have a := h0 t ht
+      have b := hm t ht
+      rw [hp] at a b
+      rw [Option.isSome_eq_false_iff.1 a.symm |> Option.isNone_iff_eq_none.1, Option.isSome_eq_false_iff.1 b.symm |> Option.isNone_iff_eq_none.1]
+  intro x hx m hx'
+  rw [show T.tied = T.goal.tied by unfold Delivered.tied; rw [states]] at hx
+  obtain ⟨h1, -, h3⟩ := T.goal.tied_states x hx
+  rw [here _ h1, here _ (h3 m hx')]
+  exact Program.InCase.same (P := modelOf T ts) (List.mem_append_right _ (Delivered.tied_one hx hx' ▸ hx)) ⟨hm, hr.named⟩
+
 /-- What the conversion theorems need of the translation the goals are about. -/
 theorem goal_sound {T : Delivered} (h : step sha si = .done format toFile T) {cs : List ContractDecl} (hcs : contractsOf sha si = .ok cs) : T.goal.Sound cs :=
   (step_separate h hcs).sound (step_sound h hcs)
@@ -564,9 +585,13 @@ theorem confirmed_counterexample_realizable (i : Input) (L : Project)
   obtain ⟨sp, cx, ds, hsp, hfact, hds, -, ⟨base, st, hp⟩, hk⟩ := confirmed_counterexample i L en hen hr hh
   obtain ⟨F, h0, h1, h2, h3, h4⟩ := input_realizable hstep (fun _ _ => rfl) (inputsConform_read hp.runs.input.1) u
   obtain ⟨_, hcs, -⟩ := step_contracts hstep
+  have states : i.translation.goal.states = i.translation.states := by
+    rcases (step_separate hstep hcs).goal with ⟨-, e⟩ | ⟨-, -, -, -, -, e, -⟩
+    · rw [e]
+    · exact e
   obtain ⟨H, hH, hh⟩ := (step_separate hstep hcs).history (step_tables hstep) h1
     (fun t ht => by have := h0 t ht; rwa [show (F.kept t.table).isSome = (F t.table).isSome from Option.isSome_map] at this)
-    h4
+    h4 (tied_kept (ts := i.unread) hp.runs states h0 fun t ht => h3 t (List.mem_append_right _ ht))
   refine ⟨sp, cx, ds, hsp, hfact, hds, ⟨F, H, hH, hh, h0, h1, h2, h3, fun t hr ht =>
     ⟨_, counterexample_run hstep ((certDeclared_iff _ _).1 hd).describes hp hr ht h1 h3 hH⟩, fun e hr he =>
     let ⟨E, _, h4, _, h5⟩ := counterexample_run_failed hstep ((certDeclared_iff _ _).1 hd).describes hp hr he h1 h3 hH
@@ -717,27 +742,10 @@ def Entry.WitnessShows (i : Input) (L : Project) (en : Entry) : Prop :=
   ∀ f x as, en.fact = some f → en.expected = some x → f.witness.accepted x.witness = true → x.witness = .sat as →
     ∃ ds, (as.map (Spec.refOf i.consts)).map L.assume = ds.map (some ·.toPremise) ∧ certShown L.contracts i.model.toTree ds f.witnessRows
 
-/-- 題名: 終了コード 0 のとき、どの命題でも、明示された前提と、実行が自分で置く前提の、すべてを同時に満たす実行がある（受理された事実が正しいという仮定のもとで）
-
-**An established verification is not vacuous**: for every proposition, the one of normal
-execution included, some run satisfies the declared schemas, the contracts, the capacity of the environment and every assumption stated for
-the proposition. This holds for closures with logical views, too.
-
-変数:
-* `i` — 検証の入力
-* `L` — プロジェクトの実際の定義
-* `en` — 証拠と事実の組
-* `p` — 検証が判定する命題
-* `user` — その命題に、名前で挙げて明示された前提の参照
-* `as` — その前提の定義 -/
-theorem established_satisfiable (i : Input) (L : Project)
-    (hwit : ∀ en ∈ entries i, en.WitnessHolds i L)
-    (h : Cli.exitCode (outcomeWith i L) = 0) :
-    ∀ p ∈ i.spec.propositions, ∃ (user : AssumptionSet) (as : List AssumptionDef),
-      i.spec.statedFor p = i.premises ++ user ∧ user.map L.assume = as.map (some ·.toPremise) ∧
-        i.model.satGoal L.contracts as := by
-  intro p hp
-  obtain ⟨-, -, -, d, en, hen, hw⟩ := established_accepted i L h p hp
+/-- 補助定理: 命題 `p` に明示された前提の両立を示す証拠が受理されていれば、そのすべてを同時に満たす実行がある。検証全体が成立したかどうかには依らない。 -/
+theorem witness_sat (i : Input) (L : Project) (hwit : ∀ en ∈ entries i, en.WitnessHolds i L) {p : PropSpec} {en : Entry} (hen : en ∈ entries i) {d : Digest}
+    (hw : en.witnesses (i.spec.statedFor p) d = true) : ∃ (user : AssumptionSet) (as : List AssumptionDef),
+      i.spec.statedFor p = i.premises ++ user ∧ user.map L.assume = as.map (some ·.toPremise) ∧ i.model.satGoal L.contracts as := by
   have hW := hwit en hen
   simp only [entries, List.mem_map] at hen
   obtain ⟨⟨e, k⟩, -, rfl⟩ := hen
@@ -770,6 +778,29 @@ theorem established_satisfiable (i : Input) (L : Project)
             simp only [huw, hew, Option.map_some, Bool.and_eq_true] at hw
             obtain ⟨ds, hds, hg⟩ := h2 w (.sat e.used) huw (by simp [hew]) hw.1.2 hw.2
             exact ⟨_, ds, hu.symm, hds, (certSat_iff _ _ _).1 hg⟩
+
+/-- 題名: 終了コード 0 のとき、どの命題でも、明示された前提と、実行が自分で置く前提の、すべてを同時に満たす実行がある（受理された事実が正しいという仮定のもとで）
+
+**An established verification is not vacuous**: for every proposition, the one of normal
+execution included, some run satisfies the declared schemas, the contracts, the capacity of the environment and every assumption stated for
+the proposition. This holds for closures with logical views, too.
+
+変数:
+* `i` — 検証の入力
+* `L` — プロジェクトの実際の定義
+* `en` — 証拠と事実の組
+* `p` — 検証が判定する命題
+* `user` — その命題に、名前で挙げて明示された前提の参照
+* `as` — その前提の定義 -/
+theorem established_satisfiable (i : Input) (L : Project)
+    (hwit : ∀ en ∈ entries i, en.WitnessHolds i L)
+    (h : Cli.exitCode (outcomeWith i L) = 0) :
+    ∀ p ∈ i.spec.propositions, ∃ (user : AssumptionSet) (as : List AssumptionDef),
+      i.spec.statedFor p = i.premises ++ user ∧ user.map L.assume = as.map (some ·.toPremise) ∧
+        i.model.satGoal L.contracts as := by
+  intro p hp
+  obtain ⟨-, -, -, d, en, hen, hw⟩ := established_accepted i L h p hp
+  exact witness_sat i L hwit hen hw
 
 /-- **The kernel's answers of a run are right.** This is the whole trust the theorems below put in the proof check.
 

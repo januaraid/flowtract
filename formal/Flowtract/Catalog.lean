@@ -1751,9 +1751,9 @@ def columnChanges (old new : List TargetInfo) : List (String × List ColumnDiffe
 theorem columnChanges_listed (old new : List TargetInfo) (o t : TargetInfo) (ht : t ∈ new)
     (ho : old.find? (·.name == t.name) = some o)
     (h : o.columns.getD [] ≠ t.columns.getD []) :
-    ∃ ds, ds ≠ [] ∧ (t.name, ds) ∈ columnChanges old new := by
-  refine ⟨columnDifferences (o.columns.getD []) (t.columns.getD []),
-    fun he => h ((columnDifferences_nil_iff _ _).1 he), ?_⟩
+    columnDifferences (o.columns.getD []) (t.columns.getD []) ≠ [] ∧
+      (t.name, columnDifferences (o.columns.getD []) (t.columns.getD [])) ∈ columnChanges old new := by
+  refine ⟨fun he => h ((columnDifferences_nil_iff _ _).1 he), ?_⟩
   refine List.mem_filterMap.2 ⟨t, ht, ?_⟩
   rw [ho]
   simp only

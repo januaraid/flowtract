@@ -82,7 +82,7 @@ theorem roundA_first (ds : Descriptors) {sqls : List (RawNode × String)} {asked
   | cons => rfl
 
 /-- What fits whatever was answered is no request. -/
-theorem Refuses.no_need {α : Type} {m : M α} (h : ∀ k, Refuses k m) {l : List Request} {n : Nat} : m ≠ .error (.need l n) := fun he => by
+theorem Refuses.no_need {α : Type} {N : String → String → Prop} {m : M α} (h : ∀ k, Refuses k N m) {l : List Request} {n : Nat} : m ≠ .error (.need l n) := fun he => by
   have := h (List.replicate requestLimit ⟨"", .trap ""⟩) _ he
   exact absurd this.2.1 (by simp)
 
@@ -130,7 +130,7 @@ theorem step_first (sha : ByteArray → String) (i : StepInput) (hi : i.response
           rw [hi]; unfold prepared; rw [show checkResponses _ [] = .ok () from rfl, ok_bind, ha]; rfl
         rw [hp] at h
         cases h
-        exact absurd ha (Refuses.no_need fun _ => refuses_mapM (fun _ => refuses_encode _ _ _ _) _)
+        exact absurd ha (Refuses.no_need (N := fun _ _ => True) fun _ => refuses_mapM _ fun _ _ => refuses_encode _ _ _ _)
       | ok asked =>
         have hl : asked.length = f.static.sqls.length := mapM_length ha
         have hn : asked ≠ [] := fun e => fixed_nodes hf (List.length_eq_zero_iff.1 (by rw [← hl, e]; rfl))

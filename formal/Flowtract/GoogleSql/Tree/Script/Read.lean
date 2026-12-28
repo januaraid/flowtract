@@ -2484,18 +2484,31 @@ def Scope.lacks (s : Scope) (name : String) : Bool := (s.table? name).isNone && 
 /-- 意味: GRANT と ALTER が書く対象の種類のうち、テーブルかビューであるもの。名前は、プロジェクトが作るものと比べられる。 -/
 def tableKinds : List String := ["TABLE", "VIEW", "MATERIALIZED VIEW", "EXTERNAL TABLE"]
 
-/-- The page of CREATE TABLE: "IF NOT EXISTS: If any table exists with the same name, the CREATE statement has no effect." So the columns, the partitioning and the query it writes are not compared
-with those of the table.
+/-- 意味: LIKE に書かれた、元のテーブルの名前。LIKE が無ければ「なし」。 -/
+def likeWritten : Option RawLike → Option String
+  | some (some a, _, _) => some a
+  | _ => none
 
-意味: CREATE TABLE の文 `c` が、必ず何もしないこと。`IF NOT EXISTS` と書いてあり、作るのが一時テーブルでなく、その名前のテーブルを、ほかのノードが先に作り終えている（`Scope.stands`）。
+/-- 意味: LIKE、COPY、CLONE の元として、CREATE TABLE の文に書かれたテーブルの名前。どれも無ければ「なし」。 -/
+def RawTable.source? (c : RawTable) : Option String :=
+  match c.2.1.1.or c.2.1.2 with
+  | some (.table _ n _ _) => some n
+  | some _ => none
+  | none => likeWritten c.1.2.2.2.2.2.1
+
+/-- The page of CREATE TABLE: "IF NOT EXISTS: If any table exists with the same name, the CREATE statement has no effect." So the columns, the partitioning and the query it writes are not compared
+with those of the table. The query is not evaluated, but a table that it reads has to exist: where one was missing the statement was seen to fail although it had nothing to do
+(research/googlesql-full/bigquery-d20). So the statement is not idle where a table that it reads is known to be missing or may be.
+
+意味: CREATE TABLE の文 `c` が、必ず何もしないこと。問い合わせや写しのもとのテーブルに、在るとは言えないもの（`Scope.lacks`）があれば、偽とする。`IF NOT EXISTS` と書いてあり、作るのが一時テーブルでなく、その名前のテーブルを、ほかのノードが先に作り終えている（`Scope.stands`）。
 スクリプトが同じ名前のものを作ったか消した後では、偽とする。 -/
 def Scope.idle (s : Scope) (c : RawTable) : Bool :=
   c.mode == "CREATE_IF_NOT_EXISTS" && c.1.1.2.2.1 == "CREATE_DEFAULT_SCOPE" && s.stands.contains c.name && (s.table? c.name).isNone && !s.dropped.contains c.name && !s.ended.contains c.name &&
-    (Analyzer.nameParts? c.name).isSome
+    (Analyzer.nameParts? c.name).isSome && !(c.source?.toList ++ (c.2.2.2.2.map (·.2.2.mentions)).getD []).any s.lacks
 
 theorem Scope.idle_mode {s : Scope} {c : RawTable} (h : s.idle c = true) : c.mode = "CREATE_IF_NOT_EXISTS" := by
   simp only [Scope.idle, Bool.and_eq_true, beq_iff_eq] at h
-  exact h.1.1.1.1.1.1
+  exact h.1.1.1.1.1.1.1
 
 theorem Scope.idle_replace {s : Scope} {c : RawTable} (h : c.mode = "CREATE_OR_REPLACE") : s.idle c = false := by
   cases e : s.idle c with
@@ -3062,18 +3075,6 @@ def Scope.rekeyed (s : Scope) (view gone : Bool) (name : String) (actions : List
 where
   typed (t : ScopeTable) : List (String × Option Core.SqlType) := t.cols.map fun c => (c.1, c.2.sql?)
   outside : V (List (String × KeyFact)) := notCovered "ALTER TABLE" ("a key of " ++ name) "a key of the table of the node, or of a table project.dataset.table that its statements write, or a primary key of a temporary table"
-
-/-- 意味: LIKE に書かれた、元のテーブルの名前。LIKE が無ければ「なし」。 -/
-def likeWritten : Option RawLike → Option String
-  | some (some a, _, _) => some a
-  | _ => none
-
-/-- 意味: LIKE、COPY、CLONE の元として、CREATE TABLE の文に書かれたテーブルの名前。どれも無ければ「なし」。 -/
-def RawTable.source? (c : RawTable) : Option String :=
-  match c.2.1.1.or c.2.1.2 with
-  | some (.table _ n _ _) => some n
-  | some _ => none
-  | none => likeWritten c.1.2.2.2.2.2.1
 
 /-- 意味: CREATE TABLE の文 `c` の後で、キーについて分かっていること。新しく作ったテーブルには、文に書かれた主キーと、対象なら、ツールが設定から書く外部キー（`Surroundings.owed`）のほかに、キーが無い。LIKE、COPY、CLONE が作ったものは、元のキーを引き継ぐ。前から在ったかもしれないものと、契約の述べる処理が書いたもの（`Scope.given`）では、分からず、前からのキーも、CREATE TABLE IF NOT EXISTS に書かれた主キーも、在るかもしれない。 -/
 def Scope.madeKeys (s : Scope) (c : RawTable) : List (String × KeyFact) :=

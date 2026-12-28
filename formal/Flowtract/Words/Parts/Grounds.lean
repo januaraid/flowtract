@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Core.Grounds
+import Flowtract.Studied
 import Flowtract.GoogleSql.Tree.Limits
 import Flowtract.Words.Parts.Fix1
 import Flowtract.Words.Parts.WindowsJson
@@ -10,11 +11,28 @@ open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
 
 namespace Flowtract.Words
 
-reading_noun grGround : "関数が失敗しないとみなす根拠" := Ground
+reading_noun grGround : "外部の製品のふるまいについての規則の根拠" := Ground
 reading_phrase grNever (p : String) : "公式文書のページ{p}が、失敗しないと述べていること" := Ground.never p
 reading_phrase grNamed (p : String) : "公式文書のページ{p}が、失敗する場合を挙げていること" note "ページが、すべての場合を挙げているとは限らない。" := Ground.named p
-reading_phrase grSource (f : String) : "公開されている GoogleSQL のファイル{f}に、挙げた場合のほかに失敗する経路が無いこと" note "BigQuery の実装と同じとは限らない。" := Ground.source f
-reading_phrase grSeen (w : String) : "BigQuery が結果を返すのを観測したこと（{w}）" note "有限回の観測である。" := Ground.seen w
+reading_phrase grSource (f : String) (v : String) : "公開されている{v}のファイル{f}のとおりであること（失敗しないことの根拠としては、挙げた場合のほかに失敗する経路が無いこと）" note "GoogleSQL の実装が、BigQuery の実装と同じとは限らない。" := Ground.source f v
+reading_phrase grSeen (w : String) : "実際の製品で観測したこと（{w}）" note "有限回の観測である。" := Ground.seen w
+reading_phrase grConservative (w : String) : "根拠が無いか、足りないか、食い違うので、広く許す側か断る側をとったこと（{w}）" := Ground.conservative w
+reading_phrase grGrounded (α : Type) : "根拠の付いた規則（{α}）" := Grounded α
+reading_phrase grRule {α : Type} (g : Grounded α) : "{g}の規則" := g.rule
+reading_phrase grGrounds {α : Type} (g : Grounded α) : "{g}の根拠の一覧" := g.grounds
+reading_phrase grFresh (f : FreshFn) : "{f}の返しうる値についての、根拠の付いた規則" := f.allowed
+reading_phrase grInterval (f : IntervalFn) : "{f}の計算についての、根拠の付いた規則" := f.calculation
+reading_noun stSourceVersion : "調べた GoogleSQL のソースの版" := GoogleSql.studiedVersion
+reading_noun stSource : "調べた GoogleSQL のソースの、製品の名前と版" := GoogleSql.studiedSource
+reading_noun stProduct : "ソースか成果物を調べた製品" := Studied.Product
+reading_noun stDataform : "Dataform core" := Studied.Product.dataform
+reading_noun stDbtCore : "dbt-core" := Studied.Product.dbtCore
+reading_noun stDbtAdapters : "dbt-adapters" := Studied.Product.dbtAdapters
+reading_noun stDbtBigquery : "dbt-bigquery" := Studied.Product.dbtBigquery
+reading_noun stGoogleSql : "GoogleSQL" := Studied.Product.googleSql
+reading_phrase stName (p : Studied.Product) : "{p}の名前" := p.name
+reading_phrase stVersion (p : Studied.Product) : "{p}の、調べた版" := p.version
+reading_phrase stText (p : Studied.Product) : "{p}の名前と、調べた版" := p.text
 reading_noun grText : "公開されている GoogleSQL の文字列の関数のソース" := Ground.textSource
 reading_noun grStrings : "文字列の関数のページが失敗する場合を挙げていること" := Ground.strings
 reading_noun grTimes : "公開されている GoogleSQL の日付と時刻の関数のソース" := Ground.timeSource

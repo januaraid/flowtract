@@ -610,6 +610,22 @@ partial def phrase (e : Expr) (pos : Pos) : M A := orLeaf e pos do
     else mk "arrow" pos #[← wrap (← phrase t (pos.push 0)), ← wrap (← phrase b (pos.push 1))]
   | .const .. | .app .. => application e pos cfg
 
+/-- The arguments from `start` on: those nobody writes, if they have to be shown (`asked`, or one of them is an
+instance the reader has to see: `localInstance`), and those that are written. -/
+partial def arguments (fn : Expr) (args : Array Expr) (argP : Nat → Expr × Pos) (start : Nat) (asked : Bool) :
+    M (Array (Expr × Pos) × Array (Expr × Pos)) := do
+  let info ← getFunInfoNArgs fn args.size
+  let mut hidden := #[]
+  let mut written := #[]
+  let mut seen := asked
+  for i in [start:args.size] do
+    if (info.paramInfo[i]?).all (·.isExplicit) then written := written.push (argP i)
+    else
+      hidden := hidden.push (argP i)
+      if (info.paramInfo[i]?).any (·.isInstImplicit) then
+        if ← localInstance args[i]! then seen := true
+  return (if seen then hidden else #[], written)
+
 partial def application (e : Expr) (pos : Pos) (cfg : Config) : M A := do
   let fn := e.getAppFn
   let args := e.getAppArgs
@@ -656,8 +672,10 @@ partial def application (e : Expr) (pos : Pos) (cfg : Config) : M A := do
         let s ← phrase args[info.numParams]! (pos.push (info.numParams + 1))
         let f ← mk "fieldOf" pos #[← wrap s, .tok .field field pos]
         if args.size == info.numParams + 1 then return f
-        let rest := (Array.range args.size).extract (info.numParams + 1) args.size
-        return ← mk "apply" pos #[f, ← phrases (rest.map argP) pos]
+        -- a field that is a function can take arguments nobody writes, too (`post : [RunMoment] → …`)
+        let r ← arguments fn args argP (info.numParams + 1) (cfg.inFull.contains c)
+        let f ← if r.1.isEmpty then pure f else mk "inFull" pos #[← wrap f, ← phrases r.1 pos]
+        return ← if r.2.isEmpty then pure f else mk "apply" pos #[f, ← phrases r.2 pos]
   -- a definition or a variable with its arguments
   let head ← match fn with
     | .const c _ =>
@@ -668,17 +686,8 @@ partial def application (e : Expr) (pos : Pos) (cfg : Config) : M A := do
       | none => fail s!"the definition {c} has no name that can be shown"
     | _ => wrap (← phrase fn (pos.push 0))
   if args.isEmpty then return head
-  let info ← getFunInfoNArgs fn args.size
-  let mut shownArgs := #[]
-  let mut hiddenArgs := #[]
-  let mut localInst := false
-  for i in [0:args.size] do
-    if (info.paramInfo[i]?).all (·.isExplicit) then shownArgs := shownArgs.push (argP i)
-    else
-      hiddenArgs := hiddenArgs.push (argP i)
-      if (info.paramInfo[i]?).any (·.isInstImplicit) then
-        if ← localInstance args[i]! then localInst := true
-  let head ← if (cfg.explicit.contains pos || cfg.inFull.contains c || localInst) && !hiddenArgs.isEmpty then mk "inFull" pos #[head, ← phrases hiddenArgs pos] else pure head
+  let (hiddenArgs, shownArgs) ← arguments fn args argP 0 (cfg.explicit.contains pos || cfg.inFull.contains c)
+  let head ← if hiddenArgs.isEmpty then pure head else mk "inFull" pos #[head, ← phrases hiddenArgs pos]
   if shownArgs.isEmpty then return head
   mk "apply" pos #[head, ← phrases shownArgs pos]
 

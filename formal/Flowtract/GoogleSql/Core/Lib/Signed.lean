@@ -284,7 +284,7 @@ theorem plusZero_minus : plusZero minusZero = .ofInt 0 := by decide +kernel
 theorem FreshFn.zero_allows {v : Value} : FreshFn.zero.Allows v = true ↔ v = some (.float (.ofInt 0)) ∨ v = some (.float minusZero) := by
   constructor
   · intro h
-    unfold FreshFn.Allows at h
+    simp only [FreshFn.Allows, FreshFn.allowed] at h
     split at h <;> first | (rename_i e; cases e; done) | skip
     · exact (zero_iff.1 h).imp (congrArg (some <| Datum.float ·)) (congrArg (some <| Datum.float ·))
     · cases h

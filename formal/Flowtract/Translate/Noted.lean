@@ -802,10 +802,12 @@ theorem scriptStep_free {ds : Descriptors} {rs : List Response} {cs : List Contr
 /-! ## The whole run -/
 
 /-- 意味: 読み終えたノード `d` が、SQL `sql` のノード `raw` を読んだものであること。
-* 問い合わせだけを送るノードでは、`sql` からテーブルを作る文（`RawNode.wholeText`）への答え `m` があり、その問い合わせについて実行環境に確かめることと、プログラムが作るテーブルについての文を、記録に持つ
+* 問い合わせだけを送るノードでは、`sql` からテーブルを作る文（`RawNode.wholeText`）への答え `m` があり、その問い合わせについて実行環境に確かめることと、プログラムが作るテーブルについての文と、契約と、計算のたびに変わりうる値についての文を、記録に持つ。呼び出しの名前と引数の型のために断る理由は無い
 * ほかのノードでは、送るどのスクリプトも読み終えてあり、その最後に見えるものを持つ（`AllNoted`） -/
 def ReadAs (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (raw : RawNode) (sql : String) (d : Done) : Prop :=
-  (queryOnly raw = true → ∃ tables r m, request ds tables cs raw.name (raw.wholeText sql) = .ok r ∧ Answered ds rs r m ∧ GoogleSql.Tree.environmentNotes (raw.wholeText sql) (GoogleSql.Tree.createdQuery m) ⊆ d.notes ∧ externalNotes raw ⊆ d.notes) ∧
+  (queryOnly raw = true → ∃ tables r m, request ds tables cs raw.name (raw.wholeText sql) = .ok r ∧ Answered ds rs r m ∧ GoogleSql.Tree.environmentNotes (raw.wholeText sql) (GoogleSql.Tree.createdQuery m) ⊆ d.notes ∧ externalNotes raw ⊆ d.notes ∧
+      env.claims (GoogleSql.Tree.createdQuery m) ⊆ d.notes ∧
+      ∃ blind, GoogleSql.Tree.nameReasons env.spelling (raw.wholeText sql) (GoogleSql.Tree.stated blind (raw.wholeText sql) false (GoogleSql.Tree.createdQuery m)) = []) ∧
     (queryOnly raw = false → ∃ tables, AllNoted (deskOf ds rs cs env tables raw) (aroundTables raw tables) raw d)
 
 /-- 意味: スクリプトを送るノード `raw` では、読んだテーブル `tables` と、プロジェクトのテーブルの名前 `names` が、ツールと Flowtract の使う名前と重ならず（`namesFree`）、送るどのスクリプトも、
@@ -818,10 +820,20 @@ def Free (names : List String) (ds : Descriptors) (rs : List Response) (cs : Lis
 def Carried (names : List String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (x : Mentioned) (d : Done) : Prop :=
   d.raw = x.node ∧ ReadAs ds rs cs env x.node x.sql d ∧ Free names ds rs cs env x.node d ∧ d.Said
 
+theorem understood_names {D : GoogleSql.Tree.Decls} {node sql : String} {whole : Msg} {x} (h : understood D node sql whole = .ok x) :
+    GoogleSql.Tree.nameReasons D.env.spelling sql (GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery whole)) = [] := by
+  unfold understood at h
+  dsimp only at h
+  split at h
+  · exact absurd h stopReasons_ne
+  · rename_i hs
+    exact (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (GoogleSql.Tree.withReasons_ok.1 hs).1).2).1
+
 theorem queryStep_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (h : queryStep sha ds rs f D moved tables x = .ok (.done d cols ex)) :
     ofStatements d.source = false ∧ ∃ tables r m, request ds tables f.contracts x.node.name x.sent = .ok r ∧ Answered ds rs r m ∧ GoogleSql.Tree.environmentNotes x.sent (GoogleSql.Tree.createdQuery m) ⊆ d.notes ∧
-      externalNotes x.node ⊆ d.notes := by
+      externalNotes x.node ⊆ d.notes ∧ D.env.claims (GoogleSql.Tree.createdQuery m) ⊆ d.notes ∧
+      ∃ blind, GoogleSql.Tree.nameReasons D.env.spelling x.sent (GoogleSql.Tree.stated blind x.sent false (GoogleSql.Tree.createdQuery m)) = [] := by
   unfold queryStep at h
   split at h
   · cases h
@@ -832,11 +844,13 @@ theorem queryStep_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {D :
     · rename_i m payload hans
       split at h
       · cases h
-      · dsimp only at h
+      · rename_i hu
+        dsimp only at h
         split at h
         · cases h
         · cases h
-          refine ⟨?_, tables, r, m, hr, answered_of hans, fun _ ht => List.mem_append_left _ (List.mem_append_left _ ht), fun _ ht => List.mem_append_right _ ht⟩
+          refine ⟨?_, tables, r, m, hr, answered_of hans, fun _ ht => List.mem_append_left _ (List.mem_append_left _ ht), fun _ ht => List.mem_append_right _ ht,
+            fun _ ht => List.mem_append_left _ (List.mem_append_right _ ht), D.blind, understood_names hu⟩
           generalize x.node.kind = k
           cases k <;> rfl
 
