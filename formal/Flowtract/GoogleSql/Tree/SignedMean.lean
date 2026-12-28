@@ -46,20 +46,10 @@ private theorem signed_leaf (h : scalarCallee D (addedFn signedName) = none) : L
 private theorem signed_app (env : Core.Env) (v z : Value) :
     Core.Fn.app env (.lib (.other .signed)) [v, z] = .ok (if z = some (.float (.ofInt 0)) then v.unsigned else v) := rfl
 
-/-- 題名: 読み取りが TO_JSON_STRING の引数に書き加えた式の値は、元の式の値か、その中の -0 をどれも 0 にした値であり、どちらもありうる
-
-変数:
-* `D` — 変換が使う宣言
-* `w` — 外部の関数の答え
-* `node` — ノードの名前
-* `x` — 見えるテーブル
-* `o` — 外側の行
-* `r` — 行
-* `e` — SQL に書かれた引数の式
-* `res` — 結果の値かエラー -/
-theorem signed_ev (h1 : scalarCallee D (addedFn signedName) = none) (h2 : scalarCallee D (addedFn zeroName) = none) {e : Expr} (hp : partOf e = none)
+/-- `signed_ev`, whatever type the call was given. -/
+theorem signedCall_ev (h1 : scalarCallee D (addedFn signedName) = none) (h2 : scalarCallee D (addedFn zeroName) = none) {e : Expr} {t : Ty} (hp : partOf e = none)
     {res : Except Err Value} :
-    Expr.Ev (meaning D w node) x o r (signed e) res ↔ ∃ a, Expr.Ev (meaning D w node) x o r e a ∧ (res = a ∨ res = a.map Value.unsigned) := by
+    Expr.Ev (meaning D w node) x o r (.call (addedFn signedName) t [e, .call (addedFn zeroName) (.simple "DOUBLE") []]) res ↔ ∃ a, Expr.Ev (meaning D w node) x o r e a ∧ (res = a ∨ res = a.map Value.unsigned) := by
   have hq : partOf (.call (addedFn zeroName) (.simple "DOUBLE") []) = none := rfl
   have ha : valueArgs [e, .call (addedFn zeroName) (.simple "DOUBLE") []] = [e, .call (addedFn zeroName) (.simple "DOUBLE") []] := by
     simp [valueArgs, hp, hq]
@@ -90,12 +80,28 @@ theorem signed_ev (h1 : scalarCallee D (addedFn signedName) = none) (h2 : scalar
       exact .callErr (signed_leaf h1).eager (by rw [ha]; exact .err (.head _) h3)
     | ok v =>
       have go : ∀ z : Value, z = some (.float (.ofInt 0)) ∨ z = some (.float Core.minusZero) →
-          Expr.Ev (meaning D w node) x o r (signed e) (Core.Fn.app w.env (.lib (.other .signed)) [v, z]) := fun z hz' =>
+          Expr.Ev (meaning D w node) x o r (.call (addedFn signedName) t [e, .call (addedFn zeroName) (.simple "DOUBLE") []]) (Core.Fn.app w.env (.lib (.other .signed)) [v, z]) := fun z hz' =>
         leaf_ok (signed_leaf h1) (by simp [hp, hq]) (by
           rw [ha]; exact .cons h3 (.cons ((zero_ev h2).2 (hz'.imp (congrArg _) (congrArg _))) .nil))
       rcases h4 with rfl | rfl
       · have := go _ (.inr rfl); rwa [signed_app, ite_eq_right hz] at this
       · exact go _ (.inl rfl)
+
+/-- 題名: 読み取りが TO_JSON_STRING の引数に書き加えた式の値は、元の式の値か、その中の -0 をどれも 0 にした値であり、どちらもありうる
+
+変数:
+* `D` — 変換が使う宣言
+* `w` — 外部の関数の答え
+* `node` — ノードの名前
+* `x` — 見えるテーブル
+* `o` — 外側の行
+* `r` — 行
+* `e` — SQL に書かれた引数の式
+* `res` — 結果の値かエラー -/
+theorem signed_ev (h1 : scalarCallee D (addedFn signedName) = none) (h2 : scalarCallee D (addedFn zeroName) = none) {e : Expr} (hp : partOf e = none)
+    {res : Except Err Value} :
+    Expr.Ev (meaning D w node) x o r (signed e) res ↔ ∃ a, Expr.Ev (meaning D w node) x o r e a ∧ (res = a ∨ res = a.map Value.unsigned) :=
+  signedCall_ev h1 h2 hp
 
 private theorem float_self {y : Float.Model} (h : y ≠ Core.minusZero) : Value.unsigned (some (.float y)) = some (.float y) :=
   congrArg (fun z => some (Datum.float z)) (Core.plusZero_self h)
