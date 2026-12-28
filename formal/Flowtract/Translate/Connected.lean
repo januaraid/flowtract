@@ -178,12 +178,14 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
         cases this
     unfold CoreNode.Shown CoreNode.shown at hs
     rw [← e1.2.1, ← e1.1, ← e1.2.2.2] at hs
-    unfold Done.shown
+    unfold Done.shown Done.seenAs
     cases hk : e.raw.kind <;> rw [hk] at hs sup <;> first
       | rfl
       | (cases sup; done)
       | (exfalso; simp [Adapter.kindName] at hs; done)
-      | exact show oneQuery e.raw.name e.source = true by simpa [Adapter.kindName] using hs
+      | (have hs : oneQuery e.raw.name e.source = true := by simpa [Adapter.kindName] using hs
+         generalize e.source = src at hs
+         cases src <;> simp_all [oneQuery])
   have ho : ∀ e ∈ done, ∀ t ∈ e.reads, t ∈ done.map (·.raw.name) → (done.map (·.raw.name)).idxOf t < (done.map (·.raw.name)).idxOf e.raw.name := by
     intro e he t ht hm
     have := List.mem_map_of_mem (f := fun e : Done => (e.raw.name, Adapter.kindName e.raw.kind, e.reads, e.source)) he

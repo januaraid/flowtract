@@ -50,8 +50,8 @@ def twoKinds? {ms : List Maker} (m : Index ms) (tables models : List String) (n 
 /-- 意味: プロジェクトの要素とノードが作るテーブルとビューの名前。 -/
 def tablesOf (ms : List Maker) (nodes : List RawNode) : List String := nodes.flatMap RawNode.tablesMade ++ ms.flatMap (·.entry.creates ["table", "view"])
 
-/-- 意味: プロジェクトの要素が、`CREATE MODEL` で作るモデルの名前。 -/
-def modelsMade (ms : List Maker) : List String := ms.flatMap (·.entry.creates ["model"])
+/-- 意味: プロジェクトの要素が、`CREATE MODEL` で作るモデルの名前と、変換が読んだ文の後に在るモデルの名前。 -/
+def modelsMade (ms : List Maker) : List String := ms.flatMap fun x => x.entry.creates ["model"] ++ (x.models.filter (·.2)).map (·.1)
 
 theorem clashOf_none {names : List String} {m : String} (h : clashOf names (.model m) = none) : ∀ t ∈ names, (Made.model m).named t = false := fun t ht => by
   simpa using List.find?_eq_none.1 (Option.map_eq_none_iff.1 h) t ht
@@ -90,7 +90,7 @@ theorem created_listed {ms : List Maker} {nodes : List RawNode} :
     ∀ n ∈ nodes, n.kind ≠ .operation → n.name ∈ tablesOf ms nodes := by
   refine ⟨fun x hx a w b t r hs ha hp => ⟨fun hw => ?_, fun hw => ?_⟩, fun n hn hk => ?_⟩
   · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨x, hx, List.mem_flatMap.2 ⟨_, hs, createdIn_mem (by simpa using hw) hp (by simpa using ha)⟩⟩)
-  · exact List.mem_flatMap.2 ⟨x, hx, List.mem_flatMap.2 ⟨_, hs, createdIn_mem (by simpa using hw) hp (by simpa using ha)⟩⟩
+  · exact List.mem_flatMap.2 ⟨x, hx, List.mem_append_left _ (List.mem_flatMap.2 ⟨_, hs, createdIn_mem (by simpa using hw) hp (by simpa using ha)⟩)⟩
   · exact List.mem_append_left _ (List.mem_flatMap.2 ⟨n, hn, by simp [RawNode.tablesMade, hk]⟩)
 
 end Flowtract.Adapter

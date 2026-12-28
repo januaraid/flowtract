@@ -23,7 +23,8 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 - **Operations that make a view, an external table or a model** (`CREATE [OR REPLACE] VIEW`, `CREATE EXTERNAL TABLE`, `CREATE MODEL`, and what drops or changes them) stay nodes of the pipeline.
   A view is read like a view node; the rows of an external table are an input of their own, `<name>@@files`, whose columns the statement or a declaration states; a node that uses a model has to
-  wait for the operation that makes it. docs/translate-guide.md says which forms are accepted.
+  wait for the operation that makes it. Still refused (4), where another node uses the model: `CREATE MODEL IF NOT EXISTS` (the model of an earlier run can stay), and `ALTER MODEL` behind the
+  `CREATE` with another option than description, friendly_name and labels (write it into the `OPTIONS` of `CREATE OR REPLACE MODEL`). docs/translate-guide.md says which forms are accepted.
 - **UPDATE, DELETE, MERGE and TRUNCATE beside a query, on a declared table with an expiration** (`expires`). Until now only INSERT was accepted
   there. The statements after it find what the node wrote, less the rows that the expiration can have removed: before the first statement, in every reading and after every
   statement. Where a statement of the node reads what it wrote, that nobody else writes the table meanwhile is listed for confirmation outside, as for a table without an expiration;

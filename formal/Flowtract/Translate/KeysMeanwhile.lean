@@ -304,7 +304,7 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
     refine .inr ⟨by simpa using hq, ?_⟩
     rcases Bool.or_eq_true_iff.1 h6 with hf | hf
     · simp only [Done.asksFirst, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem, Option.all_eq_true, List.any_eq_true, beq_iff_eq] at hf
-      exact ⟨fun r hr => (hf.2 r hr).1, .inl fun p moved b w hc => chosen_reads rfl hc hf.1.1 hf.1.2 fun r hr => (hf.2 r hr).2⟩
+      exact ⟨fun r hr => (hf.2 r hr).1, .inl fun p moved b w hc => chosen_reads rfl hc (Done.firstKeys_raw hf.1.1) hf.1.2 fun r hr => (hf.2 r hr).2⟩
     · obtain ⟨hf, hl⟩ := Bool.and_eq_true_iff.1 hf
       refine ⟨fun r hr => by simpa using (Option.all_eq_true _ _).1 hf r hr, .inr ?_⟩
       obtain ⟨later, a, earlier, e1, h7, h8, h9⟩ := askedLast_ok hl

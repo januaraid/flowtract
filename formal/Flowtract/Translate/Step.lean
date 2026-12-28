@@ -576,13 +576,50 @@ def Done.atReading (d : Done) : Done :=
   | .cached s => { d with source := .single false s }
   | _ => d
 
+/-- What the readers of a node find under its name. The kind that the artifact gives does not say it: an operation can make a view or an external table. So after the statements are read, this is asked and not `RawNode.kind`.
+
+意味: ノードの名前で、ほかのノードの文に見えるもの。
+
+* `rows` — 書かれて残る行。テーブル
+* `query` — 読む文の中で、名前の所に置かれる問い合わせ。論理ビューとマテリアライズドビュー
+* `files` — 外にあるファイルの行。外部テーブル -/
+inductive SeenAs where
+  | rows
+  | query
+  | files
+  deriving DecidableEq, Repr
+
+/-- 意味: 読み終えたノード `d` の名前で、ほかのノードの文に見えるもの。操作については、読んだ文が残すものによる。 -/
+def Done.seenAs (d : Done) : SeenAs := match d.raw.kind with
+  | .view | .materializedView => .query
+  | .operation => match d.source with
+    | .single .. => if (filesOf? d.raw.name d.source).isSome then .files else .query
+    | .cached _ | .script .. | .update .. => .rows
+  | .table | .incremental | .other _ => .rows
+
 /-- 意味: ノードが、ビューかマテリアライズドビューであること。ビューを作る操作も入る。外部テーブルを作る操作は入らない。 -/
-def Done.shown (d : Done) : Bool :=
-  d.raw.kind.computed || d.raw.kind == .operation && oneQuery d.raw.name d.source
+def Done.shown (d : Done) : Bool := d.seenAs == .query
 
 theorem Done.shown_kind {d : Done} (h : d.shown = true) : d.raw.kind.computed = true ∨ d.raw.kind = .operation := by
-  simp only [Done.shown, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-  exact h.imp_right (·.1)
+  unfold Done.shown Done.seenAs at h
+  cases hk : d.raw.kind <;> rw [hk] at h <;> first | exact .inl rfl | exact .inr rfl | cases h
+
+/-- 意味: ノードが、ビューかマテリアライズドビューなら、読む文の中でその名前の所に置かれる問い合わせ。 -/
+def Done.asked? (d : Done) : Option GoogleSql.Tree.Stmt := if d.shown then match d.source with
+    | .single _ s | .cached s => some s
+    | .script .. | .update .. => none
+  else none
+
+/-- A node that makes a view or an external table runs no statement in which the check of a key could stand, although the artifact calls it an operation.
+
+意味: ノード `d` が、最初の文の前に確かめるキー（`RawNode.readKeys`）。ビューと、外部テーブルには、無い。 -/
+def Done.firstKeys (d : Done) : List (String × GoogleSql.TableKey) := match d.seenAs with
+  | .rows => d.raw.readKeys
+  | .query | .files => []
+
+theorem Done.firstKeys_raw {d : Done} {x : String × GoogleSql.TableKey} (h : x ∈ d.firstKeys) : x ∈ d.raw.readKeys := by
+  unfold Done.firstKeys at h
+  split at h <;> first | exact h | cases h
 
 /-- **A target that is a logical view over tables of the pipeline** is read after the tables were built. The model has it as a
 last table: the rows of the query of the view, evaluated once, at a time of its own, on the tables the run left. A logical view stores
@@ -2164,21 +2201,46 @@ def Done.filters (x d : Done) (t : String) : Bool :=
 /-- 意味: ノード `n` のテーブルの、モデルの中での名前のすべて。 -/
 def statesOf (n : String) : List String := [n, GoogleSql.Core.after n, GoogleSql.Core.refreshOf n]
 
+/-- 意味: `viewReads` の 1 段。`d` のテーブルを絞らずに読むビューの一覧 `vs` に、次のノード `x` がビューなら、それを加えたもの。 -/
+def addViewReads (d : Done) (vs : List (String × List (List String))) (x : Done) : List (String × List (List String)) := match x.asked? with
+  | some s => (x.raw.name, ((statesOf d.raw.name).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++ vs.flatMap fun v => v.2.flatMap fun ks => s.openColumns v.1 (some ks)).eraseDups) :: vs
+  | none => vs
+
 /-- **A view is looked into like a subquery.** BigQuery refused a read through a view without a filter, and accepted one with a filter on the column that the view passes on (2026-12-28, once each); so it did for a materialized view, which it let be created without a filter.
 
-意味: `ds` の論理ビューとマテリアライズドビューごとに、`d` のテーブルを絞らずに読むところ（ビューのビューを通すものも）と、その 1 つずつの、分割の列を持つビューの列の名前。読み手が、それらの列のどれかを絞らなければ、その読み取りは絞られない。`ds` は、依存先が先に並ぶ。 -/
-def viewReads (d : Done) (ds : List Done) : List (String × List (List String)) :=
-  ds.foldl (fun vs x => match x.raw.kind, x.source with
-    | .view, .single _ s | .materializedView, .cached s => (x.raw.name, ((statesOf d.raw.name).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++
-        vs.flatMap fun v => v.2.flatMap fun ks => s.openColumns v.1 (some ks)).eraseDups) :: vs
-    | _, _ => vs) []
+意味: `ds` の論理ビューとマテリアライズドビュー（操作の作るビューも入る）ごとに、`d` のテーブルを絞らずに読むところ（ビューのビューを通すものも）と、その 1 つずつの、分割の列を持つビューの列の名前。読み手が、それらの列のどれかを絞らなければ、その読み取りは絞られない。`ds` は、依存先が先に並ぶ。 -/
+def viewReads (d : Done) (ds : List Done) : List (String × List (List String)) := ds.foldl (addViewReads d) []
+
+theorem viewReads_mem {d x : Done} {ds : List Done} {s : GoogleSql.Tree.Stmt} {ks : List String} (hx : x ∈ ds) (hs : x.asked? = some s)
+    (hk : ks ∈ s.openColumns d.raw.name (d.raw.filterOn.map ([·.toLower]))) : ∃ rs, (x.raw.name, rs) ∈ viewReads d ds ∧ ks ∈ rs := by
+  unfold viewReads
+  generalize ([] : List (String × List (List String))) = vs0
+  have keep : ∀ (l : List Done) (vs : List (String × List (List String))), vs ⊆ l.foldl (addViewReads d) vs := by
+    intro l
+    induction l with
+    | nil => exact fun _ _ h => h
+    | cons y l ih =>
+      refine fun vs p hp => ih _ ?_
+      unfold addViewReads
+      split
+      · exact List.mem_cons_of_mem _ hp
+      · exact hp
+  induction ds generalizing vs0 with
+  | nil => cases hx
+  | cons y l ih =>
+    rcases List.mem_cons.1 hx with rfl | hx
+    · refine ⟨((statesOf d.raw.name).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++ vs0.flatMap fun v => v.2.flatMap fun ks => s.openColumns v.1 (some ks)).eraseDups, keep l _ ?_, ?_⟩
+      · rw [addViewReads, hs]
+        exact List.mem_cons_self
+      · exact List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, List.mem_cons_self, hk⟩))
+    · exact ih hx _
 
 /-- 意味: `ds` の論理ビューとマテリアライズドビューごとに、読み手がその列だけを絞れば、ビューの中の `d` のテーブルの読み取りが、どれも、絞っていると分かる（`Scan.pruned`）列の名前。 -/
 def viewPasses (d : Done) (ds : List Done) : List (String × List String) :=
-  ds.foldl (fun vs x => match x.raw.kind, x.source with
-    | .view, .single _ s | .materializedView, .cached s => (x.raw.name, (s.output.filter fun o => (statesOf d.raw.name).all (s.scan.pruned · d.raw.filterOn [o.2.id]) &&
+  ds.foldl (fun vs x => match x.asked? with
+    | some s => (x.raw.name, (s.output.filter fun o => (statesOf d.raw.name).all (s.scan.pruned · d.raw.filterOn [o.2.id]) &&
         vs.all fun v => s.scan.pruned v.1 none [] || v.2.any fun c => s.scan.pruned v.1 (some c) [o.2.id]).map (·.1.toLower)) :: vs
-    | _, _ => vs) []
+    | none => vs) []
 
 /-- 意味: ノード `x` のどの文も、ビュー `v` を、`passes` が挙げるその列のどれかで絞って読むこと。 -/
 def Done.narrows (passes : List (String × List String)) (x : Done) (v : String) : Bool :=
@@ -2487,7 +2549,7 @@ def Done.references (d : Done) : List (String × List Int × List (Option Google
 /-- 意味: ノード `e` が残すテーブル `t` の主キーについて、実行の種類ごとに分かること（`GoogleSql.Tree.primaryOf?`）。問い合わせだけを送るテーブルとビューには、無い。プログラムが作るなら、分からない。 -/
 def Done.primaries (e : Done) (t : String) : List (Option (Option (List String))) :=
   if e.raw.external.isSome then [none]
-  else if e.raw.name == t && (e.keys.isEmpty || e.raw.kind.computed) then [some none]
+  else if e.raw.name == t && (e.keys.isEmpty || e.shown) then [some none]
   else e.keys.map (GoogleSql.Tree.primaryOf? t)
 
 /-- 意味: 契約に書かれた型の、長さと桁数を除いた名前を、解析器の型の名前にしたもの。表に無い型（ARRAY、STRUCT など）では「なし」。 -/
@@ -2539,7 +2601,7 @@ def Done.bound (e : Done) (t : String) : List (List (Option String × List Strin
 
 /-- 意味: ノード `e` が残すテーブル `t` のキーが、どの実行でも、すべて分かること。問い合わせだけを送るテーブルとビューには、契約のもののほかに無い。プログラムが作るなら、分からない。 -/
 def Done.surelyBound (e : Done) (t : String) : Bool :=
-  e.raw.external.isNone && if e.keys.isEmpty || (e.raw.name == t && e.raw.kind.computed) then e.raw.name == t && e.raw.keys.isEmpty else e.keys.all (GoogleSql.Tree.knowsTaken t)
+  e.raw.external.isNone && if e.keys.isEmpty || (e.raw.name == t && e.shown) then e.raw.name == t && e.raw.keys.isEmpty else e.keys.all (GoogleSql.Tree.knowsTaken t)
 
 /-- 意味: ノードの文が、LIKE、COPY、CLONE で引き継いだと分かる、主キーか外部キーの列を、消すか、名前か型を変えるために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def movedKey? (done : List Done) : Option (String × String × String) :=
@@ -2588,7 +2650,7 @@ def Done.asks (e : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
 
 /-- 意味: ノード `e` が作るテーブル `t` に、キー `k` が在りえないこと。`t` がビューか、`e` の文が残す `t` に、キーの列がそろっていない。後者では、キーを宣言する文が失敗する。 -/
 def Done.barsKey (e : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
-  (e.raw.name == t && e.raw.kind.computed) || (let left := e.leaves.filter (·.name == t); !left.isEmpty && left.all fun l => !l.hasColumns k.columns)
+  (e.raw.name == t && e.shown) || (let left := e.leaves.filter (·.name == t); !left.isEmpty && left.all fun l => !l.hasColumns k.columns)
 
 /-- 意味: 依存閉包の外の要素が、パイプラインの読むか作るテーブルに宣言するキー。要素、テーブル、キーの組。 -/
 def outsideKeys (done : List Done) : List (String × String × GoogleSql.TableKey) :=
@@ -2600,29 +2662,111 @@ def keyCovered (done : List Done) (t : String) (k : GoogleSql.TableKey) : Bool :
   let es := done.filter (·.makes t)
   !es.isEmpty && es.all fun e => e.asks t k || e.barsKey t k
 
-/-- 意味: `outsideKeys` のうち、テーブルを作るノードか、読むノード（`RawNode.readKeys`）が確かめるもの（`checked`）か、確かめないもの。依存閉包の中の要素も宣言するキーは、確かめるものから除く。在りえないキー（`Done.barsKey`）は、どちらにも入らない。
+/-- 意味: `outsideKeys` のうち、テーブルを作るノードか、読むノード（`Done.firstKeys`）が確かめるもの（`checked`）か、確かめないもの。依存閉包の中の要素も宣言するキーは、確かめるものから除く。在りえないキー（`Done.barsKey`）は、どちらにも入らない。
 前提を挙げるノード、要素、テーブル、キーの組。確かめないものは、パイプラインの SQL が作らないテーブルのもので、パイプラインの作るテーブルを指さない（`strayKey?`、`strayKeys_outside`）。 -/
 def strayKeys (checked : Bool) (done : List Done) : List (String × String × String × GoogleSql.TableKey) :=
   let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
   let all := (done.head?.map (·.raw.keyedBy)).getD []
   (outsideKeys done).filterMap fun (entry, t, k) =>
-    if checked && done.any (·.raw.readKeys.contains (t, k)) then (done.find? (·.raw.readKeys.contains (t, k))).map fun d => (d.raw.name, entry, t, k)
+    if checked && done.any (·.firstKeys.contains (t, k)) then (done.find? (·.firstKeys.contains (t, k))).map fun d => (d.raw.name, entry, t, k)
     else if keyCovered done t k != checked || (checked && !done.any fun e => e.makes t && e.asks t k) || (checked && all.any fun x => x.2 == (t, k) && inside.contains x.1) ||
       (!checked && k.refers.any fun r => done.any (·.makes r.1)) then none
     else (done.find? fun d => d.makes t || d.tables.any (·.table == t)).map fun d => (d.raw.name, entry, t, k)
+
+/-- 意味: `acc` に、そこにある `views` のビューの読むものを加えたもの。 -/
+def onceThrough (views : List Done) (acc : List String) : List String :=
+  (acc ++ (views.filter fun v => acc.contains v.raw.name).flatMap (·.tables.map (·.table))).eraseDups
 
 /-- BigQuery puts the query of a view in the place of its name, so that a query that reads a view reads the tables of the view.
 
 意味: 名前が `names` のテーブルかビューを読む文が、読むことになるテーブルとビュー。ビューは、その問い合わせが読むものに、たどれるだけたどる。 -/
 def readThrough (done : List Done) (names : List String) : List String :=
-  let views := done.filter (·.raw.kind.computed)
-  views.foldl (fun acc _ => (acc ++ (views.filter fun v => acc.contains v.raw.name).flatMap (·.tables.map (·.table))).eraseDups) names
+  let views := done.filter (·.shown)
+  views.foldl (fun acc _ => onceThrough views acc) names
+
+/-- 意味: `views` のうちのビューを 0 個以上通して、名前 `n` から、テーブルかビュー `t` に至ること。 -/
+inductive Passing (views : List Done) (n : String) : String → Prop
+  | here : Passing views n n
+  | through {v : Done} {t : Schema.Table} : Passing views n v.raw.name → v ∈ views → t ∈ v.tables → Passing views n t.table
+
+private def Kept (views : List Done) (acc : List String) : Prop := ∀ v ∈ views, v.raw.name ∈ acc → ∀ t ∈ v.tables, t.table ∈ acc
+
+private theorem once_mem {views : List Done} {acc : List String} {x : String} :
+    x ∈ onceThrough views acc ↔ x ∈ acc ∨ ∃ v ∈ views, v.raw.name ∈ acc ∧ ∃ t ∈ v.tables, t.table = x := by
+  simp only [onceThrough, List.mem_eraseDups, List.mem_append, List.mem_flatMap, List.mem_filter, List.contains_iff_mem, List.mem_map, and_assoc]
+
+private theorem kept_once {views : List Done} {acc : List String} (h : Kept views acc) : Kept views (onceThrough views acc) := fun v hv hn t ht => by
+  have back : ∀ x ∈ onceThrough views acc, x ∈ acc := fun x hx => (once_mem.1 hx).elim id fun ⟨w, hw, h1, u, hu, e⟩ => e ▸ h w hw h1 u hu
+  exact once_mem.2 (.inl (h v hv (back _ hn) t ht))
+
+private def missing (views : List Done) (acc : List String) : Nat := (views.filter fun v => !acc.contains v.raw.name).length
+
+private theorem narrower {p q : Done → Bool} (l : List Done) (h : ∀ v ∈ l, p v = true → q v = true) : (l.filter p).Sublist (l.filter q) := by
+  rw [show l.filter p = (l.filter q).filter p by
+    rw [List.filter_filter]; exact List.filter_congr fun v hv => by cases e : p v <;> simp [e, h v hv]]
+  exact List.filter_sublist
+
+private theorem missing_le {views : List Done} {a b : List String} (h : a ⊆ b) : missing views b ≤ missing views a := by
+  unfold missing
+  refine (narrower views fun v _ hv => ?_).length_le
+  simp only [Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem] at hv ⊢
+  exact fun hm => hv (h hm)
+
+private theorem once_fewer {views : List Done} {acc : List String} (h : ¬ Kept views (onceThrough views acc)) : missing views (onceThrough views acc) < missing views acc := by
+  have hs : acc ⊆ onceThrough views acc := fun _ hx => once_mem.2 (.inl hx)
+  refine Nat.lt_of_le_of_ne (missing_le hs) fun he => h fun v hv hn t ht => ?_
+  refine once_mem.2 (.inr ⟨v, hv, Classical.byContradiction fun hm => ?_, t, ht, rfl⟩)
+  have e : views.filter (fun v => !(onceThrough views acc).contains v.raw.name) = views.filter fun v => !acc.contains v.raw.name :=
+    (narrower views fun v _ hv => by
+      simp only [Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem] at hv ⊢
+      exact fun hm => hv (hs hm)).eq_of_length he
+  have h1 : v ∈ views.filter fun v => !acc.contains v.raw.name := List.mem_filter.2 ⟨hv, by simpa using hm⟩
+  rw [← e] at h1
+  simp [hn] at h1
+
+private theorem rounds_keep {views : List Done} : ∀ (l : List Done) {acc : List String}, Kept views acc ∨ missing views acc < l.length →
+    Kept views (l.foldl (fun acc _ => onceThrough views acc) acc)
+  | [], _, h => h.elim id fun h => absurd h (Nat.not_lt_zero _)
+  | _ :: l, acc, h => rounds_keep l <| by
+    show Kept views (onceThrough views acc) ∨ missing views (onceThrough views acc) < l.length
+    refine Classical.or_iff_not_imp_left.2 fun hn => ?_
+    have h1 := once_fewer hn
+    rcases h with h | h
+    · exact absurd (kept_once h) hn
+    · simp only [List.length_cons] at h; omega
+
+/-- **Every table behind a view is among those that a reader of the view touches**, however many views stand between them.
+
+題名: 並べたテーブルとビューのどれかから、ビューを何段通して読むテーブルも、`readThrough` の答えに入る
+
+変数:
+* `done` — 読み終えたノード
+* `names` — 文が名前で挙げるテーブルとビュー
+* `n` — その 1 つ
+* `t` — ビューを通して読むテーブル -/
+theorem readThrough_all {done : List Done} {names : List String} {n t : String} (hn : n ∈ names) (h : Passing (done.filter (·.shown)) n t) : t ∈ readThrough done names := by
+  have base : ∀ (l : List Done) (acc : List String), acc ⊆ l.foldl (fun acc _ => onceThrough (done.filter (·.shown)) acc) acc := by
+    intro l
+    induction l with
+    | nil => exact fun _ _ h => h
+    | cons _ l ih => exact fun acc _ hx => ih _ (once_mem.2 (.inl hx))
+  have kept : Kept (done.filter (·.shown)) (readThrough done names) := by
+    refine rounds_keep _ (Classical.or_iff_not_imp_left.2 fun hk => ?_)
+    obtain ⟨v, hv⟩ := Classical.not_forall.1 hk
+    obtain ⟨hv, h1⟩ := Classical.not_imp.1 hv
+    have hm := (Classical.not_imp.1 h1).1
+    refine Nat.lt_of_le_of_ne (List.length_filter_le ..) fun e => ?_
+    have := (List.length_filter_eq_length_iff.1 e) v hv
+    simp [hm] at this
+  induction h with
+  | here => exact base _ _ hn
+  | through _ hv ht ih => exact kept _ hv ih _ ht
 
 /-- 意味: ノード `d` の文が、読むか書くテーブルとビュー。ビューを通して読むもの（`readThrough`）を含む。 -/
 def Done.touchable (done : List Done) (d : Done) : List String := readThrough done (d.raw.name :: d.raw.beside ++ d.tables.map (·.table))
 
 /-- **What the pipeline makes itself is never left to a premise.** A key on a table that only outside processing fills, or that the pipeline only reads, says something of an outside input, unless it refers to a table that the pipeline makes.
-BigQuery can rely on such a key only where one query reads both tables, so every node that reads both asks it before its first statement (`RawNode.readKeys`).
+BigQuery can rely on such a key only where one query reads both tables, so every node that reads both asks it before its first statement (`Done.firstKeys`).
 
 意味: 依存閉包の外の要素が宣言するキーのために、変換を断る理由（ノード、見出し、文）。在りうるキーで、テーブルを作るどれかのノードが確かめないもの。テーブルを、契約の述べるプログラムが作るか、パイプラインが読むだけなら、
 外部キーで、パイプラインの作るテーブルを指し、両方のテーブルを読むどれかのノードが確かめないもの（ビュー、契約の述べるプログラム、ビューを通して読むノード、どちらかのテーブルを自分で書くノード）。無ければ「なし」。 -/
@@ -2635,7 +2779,7 @@ def strayKey? (done : List Done) : Option (String × String × String) :=
     else if es.any (·.raw.external.isNone) then
       some (why "the rows that the node writes cannot be checked against it here. Declare the table the key refers to as a dependency of the node, or declare the key in the statements of the node itself")
     else k.refers.bind fun r => if !done.any (·.makes r.1) then none else
-      (done.find? fun d => !d.raw.readKeys.contains (t, k) && (d.touchable done).contains t && (d.touchable done).contains r.1).map fun d =>
+      (done.find? fun d => !d.firstKeys.contains (t, k) && (d.touchable done).contains t && (d.touchable done).contains r.1).map fun d =>
         why ("whether the values occur there depends on what the pipeline writes. Flowtract checks that before the first statement of a table or an operation that reads both tables by their names and writes neither of them. " ++ d.raw.name ++
           " reads both in another way: it is a view, a program with a contract or a node that writes one of them, or it reads them through a view. Read both tables by their names in a table of their own")
 
@@ -2718,9 +2862,9 @@ def Done.nears (done : List Done) (d : Done) : List String := d.touchable done +
 def leansOn (near : List String) (t : String) (k : GoogleSql.TableKey) : Bool :=
   near.contains t && k.refers.all (near.contains ·.1)
 
-/-- 意味: 読むだけのノード `d` が、テーブル `t` のキー `k` を、最初の文の前に確かめること（`RawNode.readKeys`）。`t` も、キーの指すテーブルも、名前で読み、書かない。 -/
+/-- 意味: 読むだけのノード `d` が、テーブル `t` のキー `k` を、最初の文の前に確かめること（`Done.firstKeys`）。`t` も、キーの指すテーブルも、名前で読み、書かない。 -/
 def Done.asksFirst (d : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
-  d.raw.readKeys.contains (t, k) && d.tables.any (·.table == t) && k.refers.all fun r => !d.writesTo r.1 && d.tables.any (·.table == r.1)
+  d.firstKeys.contains (t, k) && d.tables.any (·.table == t) && k.refers.all fun r => !d.writesTo r.1 && d.tables.any (·.table == r.1)
 
 /-- Rows of the table referred to that expired before in the same script are not covered by what is proved of a script (`GoogleSql.Tree.SteadyParent`).
 
@@ -3609,79 +3753,6 @@ def clockFault? (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option
 /-- 意味: スクリプトがビューを読むために、変換を断る理由。無ければ「なし」。 -/
 def viewFault? (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) := (zoneFault? done).or (clockFault? done cs)
 
-/-! ### The kind of an object that a statement names
-
-A name stands for one kind of object after every run that succeeded, and that object is what the statements of the next run meet. **DROP of another kind fails there, also with
-IF EXISTS**: `DROP VIEW IF EXISTS` on a table ends with "has type TABLE. A view was expected", and so do DROP TABLE and DROP MATERIALIZED VIEW on a view, DROP EXTERNAL TABLE and DROP
-MATERIALIZED VIEW on a table (observed 2026-12-28, each once; the documentation says of IF EXISTS only that no error occurs if the object does not exist). CREATE does not put an object in the
-place of another kind either. So a script that names two kinds under one name can succeed in the first run only, and no premise can repair that: the run before is the pipeline's own.
-
-The documentation of ALTER TABLE and ALTER VIEW speaks of a table and of a view with that name, and GRANT names the type of the resource. It does not say what happens
-when the object is of another kind.
-
-All these statements are refused where the project says which kind the object is; elsewhere the premise names the kind. -/
-
-/-- A snapshot and a table of a Python model that the reading does not support keep the kind the artifact gives them; they are tables all the same.
-
-意味: 種別 `k` のノードが、自分の名前に残すものの種類の、文での書き方。種別だけからは分からなければ「なし」（操作、Dataform のアサーションなど）。 -/
-def kindSaid? : Dependency.NodeKind → Option String
-  | .view => some "VIEW"
-  | .materializedView => some "MATERIALIZED VIEW"
-  | .table | .incremental => some "TABLE"
-  | .other k => if k == "snapshot" || k.startsWith "model/table/" || k.startsWith "model/incremental/" then some "TABLE" else none
-  | .operation => none
-
-/-- 意味: `name` という名前で、実行の後に在るものの、プロジェクトから分かる種類。`besides` は、ツールがノードのほかに作るもの（`Adapter.Reading.besides`）。`nodes` は、依存閉包の外のものも含む、プロジェクトのノード。
-操作については、読み終えた文（`done`）が残すものによる。分からなければ「なし」。 -/
-def kindOf? (besides : List (String × String)) (nodes : List RawNode) (done : List Done) (name : String) : Option String :=
-  match ((nodes.find? (·.name == name)).bind (kindSaid? ·.kind)).or (besides.lookup name) with
-  | some k => some k
-  | none =>
-    if done.any fun d => d.raw.name == name && d.raw.kind == .operation && (filesOf? name d.source).isSome then some "EXTERNAL TABLE"
-    else if done.any fun d => d.raw.name == name && d.shown then some "VIEW"
-    else if done.any fun d => d.leaves.any (·.name == name) then some "TABLE"
-    else if done.any fun d => d.models.contains name && !d.gone.contains name then some "MODEL" else none
-
-/-- 意味: モデルの名前 `m` と同じものを指しうる名前の、モデルでないもの。ノード自身のテーブルかビュー（読んでいない操作のものも）、ツールがノードのほかに作るもの（`besides`）、読み終えた文が残すテーブル。 -/
-def otherThan? (besides : List (String × String)) (nodes : List RawNode) (done : List Done) (m : String) : Option String :=
-  (nodes.filterMap ownName? ++ besides.map (·.1) ++ (done.flatMap (·.leaves.map (·.name))).filter (·.toList.contains '.')).find? (GoogleSql.mayName · m)
-
-/-- 意味: 文が、対象を、プロジェクトから分かる種類と違う種類で呼ぶために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
-def kindFault? (besides : List (String × String)) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => d.kinds.findSome? fun x => (((kindOf? besides nodes done x.1).filter (· != x.2)).map fun k =>
-    (d.raw.name, "a statement for another kind of object", x.2 ++ " " ++ x.1 ++ ": the project makes it a " ++ k ++ ", and that is what the statement meets, at the latest in the run after the first. " ++
-      "DROP " ++ x.2 ++ " fails on a " ++ k ++ ", also with IF EXISTS; CREATE does not take the place of another kind; for GRANT and ALTER the documentation does not say that BigQuery accepts them. " ++
-      "Write the statement for a " ++ k ++ ", or take it out; to change the kind of what is there, drop it once, outside the pipeline" ++
-      (if k = "VIEW" then " (the options of a view can be set; to change its columns, defaults or keys is for tables only)" else "") ++
-      (if k = "MATERIALIZED VIEW" then " (of the statements for a materialized view only ALTER MATERIALIZED VIEW SET OPTIONS is read here; set the rest in the settings of the node or outside the pipeline)" else ""))).or
-    (if x.2 = "MODEL" then (otherThan? besides nodes done x.1).map fun t => (d.raw.name, "a statement for another kind of object", "MODEL " ++ x.1 ++ ": the project makes " ++ t ++
-      ", which can be the same name, as a table or a view. A name stands for one object: give the model another name") else none)
-
-/-- **A statement names the kind of its object rightly, as far as the project tells it.**
-
-題名: 文が書く対象の種類は、プロジェクトから種類が分かるなら、その種類である。モデルとして書く名前は、プロジェクトのテーブルやビューの名前ではない
-
-DROP、GRANT、ALTER、索引の文と、ビュー、外部テーブル、モデルを作る文についてである。CREATE TABLE では、ノード自身の名前でないものについてだけである（自分の名前のテーブルを作る、ビューのノードの文は、`viewStep` と `shownStep` が断る）。分からないもの（宣言された外部のテーブルなど）では、種類が合うことを、その文の前提が挙げる。
-
-述べていないこと: ノードの種類が、BigQuery にあるもののとおりであること。
-
-変数:
-* `besides` — ツールがノードのほかに作るものの名前と種類。例: `p.mart.orders` と `VIEW`
-* `nodes` — プロジェクトのノード
-* `done` — 読み終えたノード
-* `d` — その 1 つ
-* `x` — 対象の名前と、文に書かれた種類。例: `p.d.t` と `VIEW` -/
-theorem kinds_sound {besides : List (String × String)} {nodes : List RawNode} {done : List Done} (h : kindFault? besides nodes done = none) {d : Done} (hd : d ∈ done) {x : String × String}
-    (hx : x ∈ d.kinds) : (∀ k, kindOf? besides nodes done x.1 = some k → x.2 = k) ∧ (x.2 = "MODEL" → otherThan? besides nodes done x.1 = none) := by
-  obtain ⟨h1, h2⟩ := Option.or_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) x hx)
-  refine ⟨fun k hk => ?_, fun e => ?_⟩
-  · rw [hk] at h1
-    by_cases e : k = x.2
-    · exact e.symm
-    · simp [Option.filter, e] at h1
-  · rw [ite_eq_left e] at h2
-    exact Option.map_eq_none_iff.1 h2
-
 /-! ### Tables written beside the pipeline's own
 
 A statement around the query of a node can write a table that no node makes (`Adapter.RawNode.beside`), a log for example. The statements of that node see
@@ -3969,17 +4040,94 @@ def madeOf (views : Std.HashSet String) : GoogleSql.Tree.Needed → List Adapter
   | .table n => if n = GoogleSql.Tree.unknownName then views.toList.map .view else if views.contains (GoogleSql.Tree.current n) then [.view (GoogleSql.Tree.current n)] else []
   | .body code => (Adapter.dottedIn code).map .routine
 
-/-- 意味: 読み終えたノードが使う、文の答えが挙げる関数、手続き、モデル。契約が答えたものと、文の並びのどの文の使うもの（`Done.met`）も。スクリプトの作る一時的な関数（`Tree.tempCallee`）と、組み込みの関数（`Adapter.builtIn`）は除く。 -/
+/-- 意味: 読み終えたノードが使う、文の答えが挙げる関数、手続き、モデル。ALTER MODEL と EXPORT MODEL の対象と、契約が答えたものと、文の並びのどの文の使うもの（`Done.met`）も。スクリプトの作る一時的な関数（`Tree.tempCallee`）と、組み込みの関数（`Adapter.builtIn`）は除く。 -/
 def Done.answers (d : Done) : List Adapter.Made :=
   let fns := (d.calls.map (·.fn)).filter (!·.startsWith "temp:") ++ d.answered
-  let os : List Adapter.Made := (fns.filter (!Adapter.builtIn ·)).map .answered ++ (d.calls.flatMap (·.model.toList)).map .model ++ (d.met.map (·.1)).eraseDups.flatMap (madeOf {})
+  let os : List Adapter.Made := (fns.filter (!Adapter.builtIn ·)).map .answered ++ (d.calls.flatMap (·.model.toList) ++ d.altered).map .model ++ (d.met.map (·.1)).eraseDups.flatMap (madeOf {})
   os.eraseDups
 
 /-- 意味: 読み終えたノードの名前ごとの、文の答えが挙げる、使うもの。 -/
 def answersOf (done : List Done) (name : String) : List Adapter.Made := (done.filter (·.raw.name == name)).flatMap (·.answers)
 
+/-- 意味: 読み終えたノードの名前ごとの、文が作るか消すモデルの名前と、文の後に在ること（消されていて無いと分かっていないこと）。 -/
+def modelsOf (done : List Done) (name : String) : List (String × Bool) := (done.filter (·.raw.name == name)).flatMap fun d => d.models.map fun m => (m, !d.gone.contains m)
+
 /-- 意味: 変換が知る、プロジェクトの作り手のすべて（`Adapter.makers`）。 -/
-def makersOf (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : List Adapter.Maker := Adapter.makers writers nodes (answersOf done)
+def makersOf (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : List Adapter.Maker := Adapter.makers writers nodes (answersOf done) (modelsOf done)
+
+/-! ### The kind of an object that a statement names
+
+A name stands for one kind of object after every run that succeeded, and that object is what the statements of the next run meet. **DROP of another kind fails there, also with
+IF EXISTS**: `DROP VIEW IF EXISTS` on a table ends with "has type TABLE. A view was expected", and so do DROP TABLE and DROP MATERIALIZED VIEW on a view, DROP EXTERNAL TABLE and DROP
+MATERIALIZED VIEW on a table (observed 2026-12-28, each once; the documentation says of IF EXISTS only that no error occurs if the object does not exist). CREATE does not put an object in the
+place of another kind either. So a script that names two kinds under one name can succeed in the first run only, and no premise can repair that: the run before is the pipeline's own.
+
+The documentation of ALTER TABLE and ALTER VIEW speaks of a table and of a view with that name, and GRANT names the type of the resource. It does not say what happens
+when the object is of another kind.
+
+All these statements are refused where the project says which kind the object is; elsewhere the premise names the kind. -/
+
+/-- A snapshot and a table of a Python model that the reading does not support keep the kind the artifact gives them; they are tables all the same.
+
+意味: 種別 `k` のノードが、自分の名前に残すものの種類の、文での書き方。種別だけからは分からなければ「なし」（操作、Dataform のアサーションなど）。 -/
+def kindSaid? : Dependency.NodeKind → Option String
+  | .view => some "VIEW"
+  | .materializedView => some "MATERIALIZED VIEW"
+  | .table | .incremental => some "TABLE"
+  | .other k => if k == "snapshot" || k.startsWith "model/table/" || k.startsWith "model/incremental/" then some "TABLE" else none
+  | .operation => none
+
+/-- 意味: `name` という名前で、実行の後に在るものの、プロジェクトから分かる種類。`besides` は、ツールがノードのほかに作るもの（`Adapter.Reading.besides`）。`nodes` は、依存閉包の外のものも含む、プロジェクトのノード。
+操作については、読み終えた文（`done`）が残すものにより、モデルは、作り手 `ms` の作るもの（`Adapter.modelsMade`）による。分からなければ「なし」。 -/
+def kindOf? (besides : List (String × String)) (nodes : List RawNode) (ms : List Adapter.Maker) (done : List Done) (name : String) : Option String :=
+  match ((nodes.find? (·.name == name)).bind (kindSaid? ·.kind)).or (besides.lookup name) with
+  | some k => some k
+  | none =>
+    if done.any fun d => d.raw.name == name && d.seenAs == .files then some "EXTERNAL TABLE"
+    else if done.any fun d => d.raw.name == name && d.shown then some "VIEW"
+    else if done.any fun d => d.leaves.any (·.name == name) then some "TABLE"
+    else if (Adapter.modelsMade ms).any (Adapter.Made.model name).named then some "MODEL" else none
+
+/-- 意味: モデルの名前 `m` と同じものを指しうる名前の、モデルでないもの。ノード自身のテーブルかビュー（読んでいない操作のものも）、ツールがノードのほかに作るもの（`besides`）、作り手 `ms` の作るテーブルとビュー（`Adapter.tablesOf`）、読み終えた文が残すテーブル。 -/
+def otherThan? (besides : List (String × String)) (nodes : List RawNode) (ms : List Adapter.Maker) (done : List Done) (m : String) : Option String :=
+  (nodes.filterMap ownName? ++ besides.map (·.1) ++ Adapter.tablesOf ms nodes ++ (done.flatMap (·.leaves.map (·.name))).filter (·.toList.contains '.')).find? (Adapter.Made.model m).named
+
+/-- 意味: 文が、対象を、プロジェクトから分かる種類と違う種類で呼ぶために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+def kindFault? (besides : List (String × String)) (nodes : List RawNode) (ms : List Adapter.Maker) (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => d.kinds.findSome? fun x => (((kindOf? besides nodes ms done x.1).filter (· != x.2)).map fun k =>
+    (d.raw.name, "a statement for another kind of object", x.2 ++ " " ++ x.1 ++ ": the project makes it a " ++ k ++ ", and that is what the statement meets, at the latest in the run after the first. " ++
+      "DROP " ++ x.2 ++ " fails on a " ++ k ++ ", also with IF EXISTS; CREATE does not take the place of another kind; for GRANT and ALTER the documentation does not say that BigQuery accepts them. " ++
+      "Write the statement for a " ++ k ++ ", or take it out; to change the kind of what is there, drop it once, outside the pipeline" ++
+      (if k = "VIEW" then " (the options of a view can be set; to change its columns, defaults or keys is for tables only)" else "") ++
+      (if k = "MATERIALIZED VIEW" then " (of the statements for a materialized view only ALTER MATERIALIZED VIEW SET OPTIONS is read here; set the rest in the settings of the node or outside the pipeline)" else ""))).or
+    (if x.2 = "MODEL" then (otherThan? besides nodes ms done x.1).map fun t => (d.raw.name, "a statement for another kind of object", "MODEL " ++ x.1 ++ ": the project makes " ++ t ++
+      ", which can be the same name, as a table or a view. A name stands for one object: give the model another name") else none)
+
+/-- **A statement names the kind of its object rightly, as far as the project tells it.**
+
+題名: 文が書く対象の種類は、プロジェクトから種類が分かるなら、その種類である。モデルとして書く名前は、プロジェクトのテーブルやビューの名前ではない
+
+DROP、GRANT、ALTER、索引の文と、ビュー、外部テーブル、モデルを作る文についてである。CREATE TABLE では、ノード自身の名前でないものについてだけである（自分の名前のテーブルを作る、ビューのノードの文は、`viewStep` と `shownStep` が断る）。分からないもの（宣言された外部のテーブルなど）では、種類が合うことを、その文の前提が挙げる。
+
+述べていないこと: ノードの種類が、BigQuery にあるもののとおりであること。
+
+変数:
+* `besides` — ツールがノードのほかに作るものの名前と種類。例: `p.mart.orders` と `VIEW`
+* `nodes` — プロジェクトのノード
+* `ms` — プロジェクトの作り手
+* `done` — 読み終えたノード
+* `d` — その 1 つ
+* `x` — 対象の名前と、文に書かれた種類。例: `p.d.t` と `VIEW` -/
+theorem kinds_sound {besides : List (String × String)} {nodes : List RawNode} {ms : List Adapter.Maker} {done : List Done} (h : kindFault? besides nodes ms done = none) {d : Done} (hd : d ∈ done) {x : String × String}
+    (hx : x ∈ d.kinds) : (∀ k, kindOf? besides nodes ms done x.1 = some k → x.2 = k) ∧ (x.2 = "MODEL" → otherThan? besides nodes ms done x.1 = none) := by
+  obtain ⟨h1, h2⟩ := Option.or_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) x hx)
+  refine ⟨fun k hk => ?_, fun e => ?_⟩
+  · rw [hk] at h1
+    by_cases e : k = x.2
+    · exact e.symm
+    · simp [Option.filter, e] at h1
+  · rw [ite_eq_left e] at h2
+    exact Option.map_eq_none_iff.1 h2
 
 /-- 意味: 作り手 `ms` のうち、依存閉包のノードのものでなく、`o` を作るか、変えるか、消しうるものの名前。`hs` は、フックから受け付ける関数で、それを作るだけの作り手（`accepted`）は除く。無ければ「なし」。 -/
 def strangerFor? (hs : List HookFunction) (done : List Done) (ms : List Adapter.Maker) (o : Adapter.Made) : Option String :=
@@ -4191,7 +4339,7 @@ theorem definition_present {hs : List HookFunction} {cs : List ContractDecl} {do
 ビューの中の絞らない読み取りのどれか（`viewReads`）の、分割の列を絞らないこと。 -/
 def breaksDemand (done : List Done) (d : Done) (a : String × GoogleSql.Tree.Command) : Bool :=
   a.1 == d.raw.name && a.2.unfiltered d.raw.name d.raw.filterOn ||
-    ((viewReads d done).lookup a.1).any fun rs => rs.any fun ks => !(a.2.openReads a.1 (some ks)).isEmpty
+    (viewReads d done).any fun v => v.1 == a.1 && v.2.any fun ks => !(a.2.openReads a.1 (some ks)).isEmpty
 
 /-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a statement of which this is known
 or in which Flowtract recognises no filter (`Command.unfiltered`); where it recognises one, at a place of which no trial was made, the premise stays and names the statement (`filterSettled`). A view, also a materialized one, may leave the condition to its reader, which is refused if it has none (`viewReads`). A node may also make its own table and then read or change it.
@@ -4223,7 +4371,7 @@ def viewsFault? (done : List Done) : Option (String × String × String) :=
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`ws` は、成果物の要素が送る SQL、`besides` は、ツールがノードのほかに作るもの、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (ws : List Adapter.Writer) (besides : List (String × String)) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? besides nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((elsewhereFault? ws nodes done).or ((readingFault? ws nodes contracts done).or ((otherDefinition? (hookFunctions ws nodes) contracts done).or ((lostDefinition? (hookFunctions ws nodes) contracts done).or (viewsFault? done)))))))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? besides nodes (makersOf ws nodes done) done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((elsewhereFault? ws nodes done).or ((readingFault? ws nodes contracts done).or ((otherDefinition? (hookFunctions ws nodes) contracts done).or ((lostDefinition? (hookFunctions ws nodes) contracts done).or (viewsFault? done)))))))
 
 /-! ### What a node uses is made before it -/
 
@@ -4259,7 +4407,7 @@ def ownMakerText (o : Adapter.Made) : String :=
 def looseMakerText (o : Adapter.Made) (name : String) : String :=
   o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), is made, changed or dropped by " ++ name ++ " of the project before the node, but it does not follow from the statements of " ++ name ++
     " that every kind of its run (creation, full refresh, incremental update; a dbt hook is read from the compile result of each) makes it: for that, CREATE or CREATE OR REPLACE with this very name (also in letter case, and with the dataset) has to stand outside IF, CASE, loops, BEGIN blocks and procedures (closed blocks before it are no matter), " ++
-    "without IF NOT EXISTS; no statement before it may contain RETURN or an EXCEPTION handler, and nothing after it may change or drop the object. Otherwise the node can meet the object of an earlier run, or none in a first run. Make it with an unconditional CREATE OR REPLACE, in an operation of its own or in every kind of run (an on-run-start hook: CREATE OR REPLACE as a statement of its own, and no DROP behind it), or make it outside the project and state it in a contract"
+    "without IF NOT EXISTS; no statement before it may contain RETURN or an EXCEPTION handler, and nothing after it may change or drop the object. Otherwise the node can meet the object of an earlier run, or none in a first run. Behind the CREATE of a model, ALTER MODEL may set description, friendly_name and labels only; write every other option into the OPTIONS of CREATE MODEL. Make it with an unconditional CREATE OR REPLACE, in an operation of its own or in every kind of run (an on-run-start hook: CREATE OR REPLACE as a statement of its own, and no DROP behind it), or make it outside the project and state it in a contract"
 
 /-- 意味: 閉包のノードの作るか読むテーブルと、大文字と小文字だけが違う名前のテーブルを、プロジェクトの別のノードが作り、データセットを `is_case_insensitive` を真にして作る文が、成果物に在るために断る理由。無ければ「なし」。 -/
 def caseFault? (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=

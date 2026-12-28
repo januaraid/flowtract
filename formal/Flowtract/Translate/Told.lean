@@ -22,8 +22,7 @@ def RawStmt.changes : RawStmt → List (String × Adapter.Made)
     | some "procedure" => [("procedure", .routine (pathName path))]
     | _ => []
   | .unstored (.model c) => [("model", .model (pathName c.1.2.1))]
-  | .aside (.alter .model a) => [("model", .model (pathName a.1))]
-  | .aside (.alter .schema _) | .aside (.alter .cached _) | .aside (.schema _) | .aside (.model _) | .aside (.data _) | .unstored (.files _) | .index _
+  | .aside (.alter .model _) | .aside (.alter .schema _) | .aside (.alter .cached _) | .aside (.schema _) | .aside (.model _) | .aside (.data _) | .unstored (.files _) | .index _
   | .query _ | .insert .. | .update .. | .delete .. | .merge .. | .truncate _ | .create _ | .assert .. | .access .. | .alter .. | .options .. => []
 
 /-- **A reminder at build time, not a proof about the search.** That a statement which `RawStmt.changes` lists is written with these words is a premise here, and no theorem shows it. The gain is that a new kind of
@@ -39,11 +38,11 @@ statement does not build before somebody has said what it changes.
 * `a`、`w`、`b` — 前の語、その語、後の語
 * `n`、`r` — 後の語から読める名前と、残り -/
 theorem RawStmt.changes_named {s : RawStmt} {kw : String} {o : Adapter.Made} (h : (kw, o) ∈ s.changes) {a b r : List Adapter.Word} {w : Adapter.Word} {n : String} (hw : w.is kw = true)
-    (ha : Adapter.onlyUsed a.reverse = false) (hb : Adapter.pathAt (Adapter.pastIf b) = some (n, r)) (hn : o.named n = true) : Adapter.NamedIn o (a ++ w :: b) := by
-  refine ⟨a, w, b, rfl, ?_, ha, .inl ⟨n, r, hb, hn⟩⟩
+    (ha : Adapter.onlyUsed a.reverse = false) (hd : Adapter.describesAt a.reverse w b = false) (hb : Adapter.pathAt (Adapter.pastIf b) = some (n, r)) (hn : o.named n = true) : Adapter.NamedIn o (a ++ w :: b) := by
+  refine ⟨a, w, b, rfl, ?_, ha, hd, .inl ⟨n, r, hb, hn⟩⟩
   unfold RawStmt.changes at h
   split at h <;> try simp only [List.not_mem_nil, List.mem_singleton, Prod.mk.injEq] at h
-  case h_1 | h_3 | h_4 =>
+  case h_1 | h_3 =>
     obtain ⟨rfl, rfl⟩ := h
     simp [Adapter.Made.word, hw]
   · split at h <;> simp only [List.not_mem_nil, List.mem_singleton, Prod.mk.injEq] at h <;> obtain ⟨rfl, rfl⟩ := h <;> simp [Adapter.Made.word, hw]

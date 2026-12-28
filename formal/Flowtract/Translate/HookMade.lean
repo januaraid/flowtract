@@ -99,14 +99,15 @@ theorem startFunctions_hook {w : Writer} {h : HookFunction} (hh : h ∈ startFun
     obtain ⟨x, -, rfl⟩ := Option.map_eq_some_iff.1 hh
     rfl
 
-/-- What an entry can make does not depend on what the conversion knows of its uses. -/
-theorem makes_known {ws : List Writer} {nodes : List RawNode} {known : String → List Adapter.Made} {x : Adapter.Maker} (hx : x ∈ Adapter.makers ws nodes known) {o : Adapter.Made} (hm : x.Makes o) :
-    ∃ y ∈ Adapter.makers ws nodes, y.entry = x.entry ∧ y.Makes o := by
+/-- What an entry can make, models apart, does not depend on what the conversion knows of its uses. -/
+theorem makes_known {ws : List Writer} {nodes : List RawNode} {known : String → List Adapter.Made} {models : String → List (String × Bool)} {x : Adapter.Maker} (hx : x ∈ Adapter.makers ws nodes known models)
+    {o : Adapter.Made} (ho : ∀ m, o ≠ .model m) (hm : x.Makes o) : ∃ y ∈ Adapter.makers ws nodes, y.entry = x.entry ∧ y.Makes o := by
   have key : ∀ y : Adapter.Maker, y.entry = x.entry → y.view = x.view → y.Makes o := fun y h1 h2 => by
     cases hm with
     | text h h' => exact .text (h1 ▸ h) h'
     | schema h h' h'' => exact .schema (h1 ▸ h) h' h''
     | tool h h' h'' h3 => exact .tool (h1 ▸ h) h' h'' h3
+    | read h h' => exact absurd rfl (ho _)
     | view h => exact .view (h2.trans h)
   rcases List.mem_append.1 hx with hx | hx
   · obtain ⟨w, hw, rfl⟩ := List.mem_map.1 hx
@@ -126,18 +127,19 @@ theorem makes_known {ws : List Writer} {nodes : List RawNode} {known : String �
 * `ws` — 成果物の要素が送る SQL
 * `nodes` — プロジェクトのノード
 * `known` — 変換が知った、ノードの使うもの
+* `models` — 変換が読んだ文が作るか消すモデル
 * `h` — フックから受け付ける関数
 * `w` — それを作るフック
 * `x` — プロジェクトの作り手 -/
-theorem hookFunctions_alone {ws : List Writer} {nodes : List RawNode} {known : String → List Adapter.Made} {h : HookFunction} (hh : h ∈ hookFunctions ws nodes) :
-    (∃ w ∈ ws, h ∈ startFunctions w) ∧ ∀ x ∈ Adapter.makers ws nodes known, x.Makes (.routine h.name) → h ∈ startFunctions x.entry ∧ x.entry.name = h.hook := by
+theorem hookFunctions_alone {ws : List Writer} {nodes : List RawNode} {known : String → List Adapter.Made} {models : String → List (String × Bool)} {h : HookFunction} (hh : h ∈ hookFunctions ws nodes) :
+    (∃ w ∈ ws, h ∈ startFunctions w) ∧ ∀ x ∈ Adapter.makers ws nodes known models, x.Makes (.routine h.name) → h ∈ startFunctions x.entry ∧ x.entry.name = h.hook := by
   unfold hookFunctions at hh
   dsimp only at hh
   split at hh
   · cases hh
   obtain ⟨h1, h2⟩ := List.mem_filter.1 hh
   refine ⟨List.mem_flatMap.1 (List.mem_eraseDups.1 h1), fun x hx hm => ?_⟩
-  obtain ⟨y, hy, e, hm⟩ := makes_known hx hm
+  obtain ⟨y, hy, e, hm⟩ := makes_known (o := .routine h.name) hx (fun _ => by simp) hm
   have h3 := List.all_eq_true.1 (Bool.and_eq_true_iff.1 h2).2 y hy
   rw [Adapter.Maker.makes_of (Adapter.makers_lists y hy) hm, e] at h3
   have h4 : h ∈ startFunctions x.entry := by simpa using h3

@@ -344,12 +344,21 @@ What `translate` answered for small invented Dataform compile results, one per r
 | the table copied (`CREATE TABLE … COPY`) by another operation; `ALTER TABLE … SET OPTIONS (expiration_timestamp …)` | 4 |
 | `CREATE OR REPLACE MODEL …`, with `TRANSFORM`, remote, or imported, and a node that waits for it uses the model | 0 |
 | the same with `CREATE MODEL IF NOT EXISTS …`: the node can meet the model of an earlier run (`Adapter.Maker.Makes`) | 4 |
-| the model made and `ALTER MODEL … SET OPTIONS (description …)` in the same operation, and a node that waits for it uses the model: a statement after the CREATE that can change the object counts against it, although a description changes nothing (unfinished) | 4 |
+| the model made and `ALTER MODEL … SET OPTIONS (description …)` in the same operation or in a node that waits for it, and a node that waits for the maker uses the model (`Adapter.describesAt`: description, friendly_name and labels, written as constants) | 0 |
+| the same with another option (`expiration_timestamp`, `kms_key_name`, `vertex_ai_model_id`), or with a variable | 4 |
 | the model made and dropped, or made, dropped and altered; made by one operation and dropped by another; made by two; made by an operation the user of the model does not wait for | 4 |
 | one operation drops the model, another one that waits for it has `ALTER MODEL` or `EXPORT MODEL` | 4 |
-| one operation makes the model, another one that waits for it has `EXPORT MODEL` / `ALTER MODEL` | 0 / 4 |
+| one operation makes the model, another one that waits for it has `EXPORT MODEL`, or `ALTER MODEL` with a description | 0 |
+| a node reads, through a view that an operation makes, both tables of a foreign key that nobody checks before; or a table that demands a partition filter, without one | 4 |
 | `DROP MODEL IF EXISTS`, `EXPORT MODEL`, `EXPORT DATA`, `ALTER SCHEMA … description`, `CREATE SCHEMA IF NOT EXISTS`, search indexes, beside a target that uses none of them | 0 |
 | `DROP SCHEMA … RESTRICT` or `CASCADE`; `CREATE SCHEMA` with an expiration of tables; the same `CREATE SCHEMA` twice | 4 |
+
+Refusals of models that are stopgaps (implementer's judgement, not approved; none of them counts as a completed support):
+
+- `CREATE MODEL IF NOT EXISTS`, where another node uses the model. Reason: the model of an earlier run can stay, made from other data or by another statement, and the contract speaks about the model of this statement. Missing: a premise, shown for outside confirmation, that the contract holds of whichever model is there. Way out: `CREATE OR REPLACE MODEL`.
+- `ALTER MODEL` behind the `CREATE` with another option than description, friendly_name and labels, where another node uses the model. Reason: nothing says yet which options leave the answers of the model as they are. Missing: a decision per option from the documentation. Way out: write the option into `OPTIONS` of `CREATE OR REPLACE MODEL`.
+
+What readers find under the name of a node is decided once, `Translate.Done.seenAs` (rows, a query, files), after its statements are read; the kind that the artifact gives (`RawNode.kind`) is asked only before that, for how the node is sent. An operation can make a view, so that a check that asked the kind overlooked it.
 
 What the rule about kinds rests on (`Translate.kindFault?`, `Translate.step_drops`, `Translate.step_creates`): in BigQuery, `DROP VIEW IF EXISTS` on a table, `DROP TABLE IF EXISTS` on a view and on a materialized view, `DROP EXTERNAL TABLE IF EXISTS` on a table, and `DROP MATERIALIZED VIEW IF EXISTS` on a table and on a view failed (2026-12-28, single runs, invented data); `DROP SNAPSHOT TABLE` could not be tried. The documentation does not state it. That Dataform and dbt send the statements before a query in every run is read from their documentation, not observed. In one script, `CREATE OR REPLACE VIEW`, then `CREATE TEMP FUNCTION` and a query that uses both succeeded (same day, one run); a view made after the temporary function stays refused. These are finite observations and no proofs.
 

@@ -66,11 +66,31 @@ def notName : List Word → Bool
   | [] => true
   | _ => false
 
-/-- 意味: 前の語 `before`（近い順）と後の語 `after` に挟まれた語 `w` の所で、`o` を作るか、変えるか、消しうること。続く名前が読めなければ、そうでありうるとする。 -/
+/-- 意味: 語の並びが、文の終わりまで、モデルの説明、表示名、ラベルを決める `SET OPTIONS` の `(` の後だけから成ること。ほかの設定の名前、変数、読めない語が 1 つでもあれば、偽。 -/
+def describingTo : List Word → Bool
+  | [] => true
+  | w :: ws => w == .sign ';' || ((w == .other || (match w with | .sign c => ['=', ',', '(', ')', '[', ']'].contains c | _ => false) ||
+      ["description", "friendly_name", "labels", "null"].any (w.is ·)) && describingTo ws)
+
+/-- **ALTER MODEL that only describes the model leaves the model as it is.** Its statement has the one form `ALTER MODEL [IF EXISTS] name SET OPTIONS (…)`. Other options do something: `expiration_timestamp` lets the model go
+away, `kms_key_name` and `vertex_ai_model_id` are not looked into. So every word up to the end of the statement has to be one that is known here.
+
+意味: 前の語 `before`（近い順）と後の語 `after` に挟まれた語 `w` が、`ALTER MODEL` の文のもので、その文が、モデルの説明、表示名、ラベルだけを決めること。 -/
+def describesAt (before : List Word) (w : Word) (after : List Word) : Bool :=
+  w.is "model" && before.head?.any (·.is "alter") && match pathAt (pastIf after) with
+    | some (_, s :: o :: .sign '(' :: r) => s.is "set" && o.is "options" && describingTo r
+    | _ => false
+
+/-- 意味: 前の語 `before`（近い順）と後の語 `after` に挟まれた語 `w` の所で、`o` を作るか、変えるか、消しうること。続く名前が読めなければ、そうでありうるとする。モデルの説明だけを変える文（`describesAt`）は、除く。 -/
 def makesAt (o : Made) (before : List Word) (w : Word) (after : List Word) : Bool :=
-  o.word w && !onlyUsed before && match pathAt (pastIf after) with
+  o.word w && !onlyUsed before && !describesAt before w after && match pathAt (pastIf after) with
     | some (n, _) => o.named n
     | none => !notName after
+
+/-- Only the options that are named leave the model alone, and only in ALTER MODEL. -/
+example : ["alter model p.d.m set options (description = 'x', labels = [('a', 'b')])", "alter model if exists p.d.m set options (friendly_name = null); select expiration",
+      "alter model p.d.m set options (description = 'x', expiration_timestamp = null)", "alter model p.d.m set options (description = v)", "drop model p.d.m"].map (fun t =>
+    anyPlace (fun b w a => makesAt (.model "p.d.m") b w a) [] (wordsOf t)) = [false, false, true, true, true] := by decide +kernel
 
 /-- 意味: `o` のデータセット（小文字）。書かれていなければ、空。 -/
 def Made.dataset (o : Made) : List Char := match (GoogleSql.routineParts o.name).reverse with
@@ -149,17 +169,19 @@ def RawNode.usesByName (n : RawNode) : List Made := (usesOfTexts (n.runs.sqls.ma
 * `entry` — 要素の名前と、その SQL
 * `lists` — `Writer.wordLists`
 * `view` — 論理ビューかマテリアライズドビューのノードなら、その名前
+* `models` — 変換が読んだ文が作るか消すモデルの名前と、文の後に在ること。文字列からは分からない、計算した文のものもある
 * `uses` — 作るものを使うと、使うことになりうるもの -/
 structure Maker where
   entry : Writer
   lists : List (List Word)
   view : Option String := none
+  models : List (String × Bool) := []
   uses : List Made
 
 /-- 意味: `o` を作るか、変えるか、消しうること。文字列から見つけられないものは、`Writer.unclear` が述べる。 -/
 def Maker.makes (x : Maker) (o : Made) : Bool := match o with
   | .view v => x.view == some v
-  | o => x.entry.definesIt o || x.lists.any (makesIn o)
+  | o => x.models.any (fun m => match o with | .model _ => o.named m.1 | _ => false) || x.entry.definesIt o || x.lists.any (makesIn o)
 
 /-- 意味: ノードが直接に使うもの。自分の SQL の字面の挙げるもの、変換が知ったもの `known`、読むビュー `views`。 -/
 def RawNode.usesOf (views : Std.HashSet String) (known : String → List Made) (n : RawNode) : List Made :=
@@ -173,9 +195,9 @@ def RawNode.mayShow (n : RawNode) : Bool :=
   n.kind.computed || (n.kind == .operation && ({ name := n.origin, texts := n.ownTexts } : Writer).sent.any fun ws => ws.any (·.is "view"))
 
 /-- 意味: 作り手としてのノード。`first` は、最初に動く要素の名前。 -/
-def RawNode.maker (views : Std.HashSet String) (known : String → List Made) (first : Std.HashSet String) (n : RawNode) : Maker :=
+def RawNode.maker (views : Std.HashSet String) (known : String → List Made) (first : Std.HashSet String) (models : String → List (String × Bool)) (n : RawNode) : Maker :=
   let entry : Writer := { name := n.origin, texts := n.ownTexts, first := first.contains n.origin, defines := n.routines }
-  { entry, lists := entry.wordLists, view := if n.mayShow then some n.name else none, uses := n.usesOf views known }
+  { entry, lists := entry.wordLists, view := if n.mayShow then some n.name else none, models := models n.name, uses := n.usesOf views known }
 
 /-- 意味: プロジェクトのノードのうち、ビューでありうるもの（`RawNode.mayShow`）の名前。 -/
 def viewNames (nodes : List RawNode) : Std.HashSet String := Std.HashSet.ofList ((nodes.filter (·.mayShow)).map (·.name))
@@ -220,27 +242,28 @@ def RawNode.usesShown (writers : List Writer) (nodes : List RawNode) (n : RawNod
 
 /-- **Every entry and every node, whatever the framework.** A node counts beside its entry, so a routine that a node defines has a maker also where the list of the entries does not show it (`makers_cover`).
 
-意味: プロジェクトの作り手のすべて。成果物のすべての要素と、すべてのノード。`known` は、ノードの名前ごとの、変換が知った使うもの（文の答えが挙げる関数など）。要素の使うものには、文のどこかに書かれた、プロジェクトの作る関数の名前も数える（`Writer.mayCall`）。 -/
-def makers (writers : List Writer) (nodes : List RawNode) (known : String → List Made := fun _ => []) : List Maker :=
+意味: プロジェクトの作り手のすべて。成果物のすべての要素と、すべてのノード。`known` は、ノードの名前ごとの、変換が知った使うもの（文の答えが挙げる関数など）、`models` は、変換が読んだ文が作るか消すモデルの名前と、文の後に在ること。要素の使うものには、文のどこかに書かれた、プロジェクトの作る関数の名前も数える（`Writer.mayCall`）。 -/
+def makers (writers : List Writer) (nodes : List RawNode) (known : String → List Made := fun _ => []) (models : String → List (String × Bool) := fun _ => []) : List Maker :=
   let views := viewNames nodes
   let first := Std.HashSet.ofList ((writers.filter (·.first)).map (·.name))
   let ends := madeEnds writers nodes
-  writers.map (fun x => { entry := x, lists := x.wordLists, uses := x.uses ++ x.mayCall ends }) ++ nodes.map (·.maker views known first)
+  writers.map (fun x => { entry := x, lists := x.wordLists, uses := x.uses ++ x.mayCall ends }) ++ nodes.map (·.maker views known first models)
 
 /-! ## What makes an object, stated without the search
 
 These statements do not mention the search. What they rest on is how a name is read and compared: `wordsOf` (the words of a text), `Made.word` (the word before the name of a new object), `pathAt` (the name at
 a place) and `Made.named` (whether a written name can be the object). -/
 
-/-- 意味: 語の並び `ws` のどこかに、`o` の種類の語と、それに続いて、`o` を指しうる名前か、名前だとも、名前でないとも読めないものが書かれていて、前の語から、使われるだけだとは分からないこと。文の種類は問わない。 -/
+/-- 意味: 語の並び `ws` のどこかに、`o` の種類の語と、それに続いて、`o` を指しうる名前か、名前だとも、名前でないとも読めないものが書かれていて、前の語から、使われるだけだとは分からず、モデルの説明だけを変える文（`describesAt`）でもないこと。ほかには、文の種類を問わない。 -/
 def NamedIn (o : Made) (ws : List Word) : Prop :=
-  ∃ a w b, ws = a ++ w :: b ∧ o.word w = true ∧ onlyUsed a.reverse = false ∧ ((∃ n r, pathAt (pastIf b) = some (n, r) ∧ o.named n = true) ∨ (pathAt (pastIf b) = none ∧ notName b = false))
+  ∃ a w b, ws = a ++ w :: b ∧ o.word w = true ∧ onlyUsed a.reverse = false ∧ describesAt a.reverse w b = false ∧ ((∃ n r, pathAt (pastIf b) = some (n, r) ∧ o.named n = true) ∨ (pathAt (pastIf b) = none ∧ notName b = false))
 
-/-- 意味: 作り手 `x` が `o` を作りうること。送る文（`Writer.sent`）のどれかが `o` を名指すか、`o` のデータセットを中のものごと変えうるか、ツールの作る文が関数 `o` を定義するか、`x` がビュー `o` のノードであること。 -/
+/-- 意味: 作り手 `x` が `o` を作りうること。送る文（`Writer.sent`）のどれかが `o` を名指すか、`o` のデータセットを中のものごと変えうるか、ツールの作る文が関数 `o` を定義するか、変換が読んだ文がモデル `o` を作るか消すか、`x` がビュー `o` のノードであること。 -/
 inductive Maker.Makes (x : Maker) : Made → Prop
   | text {o : Made} {ws : List Word} : ws ∈ x.entry.sent → NamedIn o ws → x.Makes o
   | schema {o : Made} {a b : List Word} {w : Word} : (a ++ w :: b) ∈ x.entry.sent → (∀ v, o ≠ .view v) → mayChangeAll o.dataset a.reverse w b = true → x.Makes o
   | tool {o : Made} {f : String} : f ∈ x.entry.defines → (∀ m, o ≠ .model m) → (∀ v, o ≠ .view v) → o.named f = true → x.Makes o
+  | read {m : String} {n : String × Bool} : n ∈ x.models → (Made.model m).named n.1 = true → x.Makes (.model m)
   | view {v : String} : x.view = some v → x.Makes (.view v)
 
 /-- 意味: `own` を直接に使うものが、使うことになりうるもの。直接に使うものと、使うものを作りうる作り手が、また使うもの。深さは問わない。
@@ -389,8 +412,8 @@ def Made.among (o : Made) (made : List String) : Bool := match o with
   | .model _ | .view _ => false
 
 theorem makesIn_of {o : Made} {ws : List Word} (h : MadeIn o ws) : makesIn o ws = true ∧ concerns ws = true := by
-  rcases h with ⟨a, w, b, rfl, hw, hu, hn⟩ | ⟨a, w, b, rfl, -, hm⟩
-  · refine ⟨anyPlace_at (by rcases hn with ⟨n, r, hp, hn⟩ | ⟨hp, hn⟩ <;> simp [makesAt, hw, hu, hp, hn]), List.any_eq_true.2 ⟨w, by simp, ?_⟩⟩
+  rcases h with ⟨a, w, b, rfl, hw, hu, hd, hn⟩ | ⟨a, w, b, rfl, -, hm⟩
+  · refine ⟨anyPlace_at (by rcases hn with ⟨n, r, hp, hn⟩ | ⟨hp, hn⟩ <;> simp [makesAt, hw, hu, hd, hp, hn]), List.any_eq_true.2 ⟨w, by simp, ?_⟩⟩
     cases o <;> simp only [Made.word, Bool.or_eq_true, Bool.false_eq_true] at hw ⊢
     · exact .inl (.inl (.inl hw))
     all_goals exact .inl (hw.elim (fun h => .inl (.inr h)) .inr)
@@ -414,20 +437,23 @@ theorem Maker.makes_list {x : Maker} (hl : x.lists = x.entry.wordLists) {o : Mad
 theorem Maker.makes_of {x : Maker} (hl : x.lists = x.entry.wordLists) {o : Made} (h : x.Makes o) : x.makes o = true := by
   cases h with
   | view h => simp [Maker.makes, h]
+  | read h hn =>
+    simp only [Maker.makes, Bool.or_eq_true]
+    exact .inl (.inl (List.any_eq_true.2 ⟨_, h, hn⟩))
   | tool hf hm hv hn =>
     cases o with
     | model m => exact absurd rfl (hm m)
     | view v => exact absurd rfl (hv v)
     | routine | answered =>
       simp only [Maker.makes, Writer.definesIt, Bool.or_eq_true]
-      exact .inl (List.any_eq_true.2 ⟨_, hf, hn⟩)
+      exact .inl (.inr (List.any_eq_true.2 ⟨_, hf, hn⟩))
   | schema ht hv hm =>
     refine Maker.makes_list hl hv ht ?_ (by rw [hm, Bool.or_true])
     simp only [mayChangeAll, Bool.and_eq_true] at hm
     simp [hm.1.1]
   | text ht hn =>
-    obtain ⟨a, w, b, rfl, hw, hu, hn⟩ := hn
-    refine Maker.makes_list hl (fun v hv => by subst hv; cases hw) ht ?_ (by rcases hn with ⟨n, r, hp, hn⟩ | ⟨hp, hn⟩ <;> simp [makesAt, hw, hu, hp, hn])
+    obtain ⟨a, w, b, rfl, hw, hu, hd, hn⟩ := hn
+    refine Maker.makes_list hl (fun v hv => by subst hv; cases hw) ht ?_ (by rcases hn with ⟨n, r, hp, hn⟩ | ⟨hp, hn⟩ <;> simp [makesAt, hw, hu, hd, hp, hn])
     cases o <;> simp only [Made.word, Bool.or_eq_true, Bool.false_eq_true] at hw ⊢
     · exact .inl (.inl (.inl hw))
     all_goals exact .inl (hw.elim (fun h => .inl (.inr h)) .inr)
@@ -754,7 +780,7 @@ theorem makers_before {ms : List Maker} {m : Index ms} {nodes : List RawNode} {n
       exact isBefore_sound (h1.resolve_left hn)
     · cases h
 
-theorem makers_lists {writers : List Writer} {nodes : List RawNode} {known : String → List Made} : ∀ x ∈ makers writers nodes known, x.lists = x.entry.wordLists := fun x hx => by
+theorem makers_lists {writers : List Writer} {nodes : List RawNode} {known : String → List Made} {models : String → List (String × Bool)} : ∀ x ∈ makers writers nodes known models, x.lists = x.entry.wordLists := fun x hx => by
   rcases List.mem_append.1 hx with hx | hx
   · obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx; rfl
   · obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx; rfl
@@ -769,13 +795,14 @@ theorem Made.named_self (f : String) : (Made.routine f).named f = true := by
 変数:
 * `writers` — 成果物のすべての要素が送る SQL
 * `nodes` — プロジェクトのノード
-* `known` — 変換が知った、ノードの使うもの -/
-theorem makers_cover (writers : List Writer) (nodes : List RawNode) (known : String → List Made) :
-    (∀ w ∈ writers, ∃ x ∈ makers writers nodes known, x.entry = w) ∧
-    ∀ n ∈ nodes, ∃ x ∈ makers writers nodes known, x.entry.name = n.origin ∧ x.entry.texts = n.ownTexts ∧ (∀ f ∈ n.routines, x.Makes (.routine f)) ∧
+* `known` — 変換が知った、ノードの使うもの
+* `models` — 変換が読んだ文が作るか消すモデル -/
+theorem makers_cover (writers : List Writer) (nodes : List RawNode) (known : String → List Made) (models : String → List (String × Bool)) :
+    (∀ w ∈ writers, ∃ x ∈ makers writers nodes known models, x.entry = w) ∧
+    ∀ n ∈ nodes, ∃ x ∈ makers writers nodes known models, (∀ m ∈ models n.name, x.Makes (.model m.1)) ∧ x.entry.name = n.origin ∧ x.entry.texts = n.ownTexts ∧ (∀ f ∈ n.routines, x.Makes (.routine f)) ∧
       (n.mayShow = true → x.Makes (.view n.name)) ∧ x.uses = n.usesOf (viewNames nodes) known :=
   ⟨fun w hw => ⟨_, List.mem_append_left _ (List.mem_map_of_mem hw), rfl⟩, fun n hn =>
-    ⟨_, List.mem_append_right _ (List.mem_map_of_mem hn), rfl, rfl, fun f hf => .tool hf (fun _ => nofun) (fun _ => nofun) (Made.named_self f), fun hc => .view (by simp [RawNode.maker, hc]), rfl⟩⟩
+    ⟨_, List.mem_append_right _ (List.mem_map_of_mem hn), fun m hm => .read (x := RawNode.maker _ known _ models n) hm (by simp only [Made.named, Made.name, GoogleSql.mayName_self, Bool.true_or]), rfl, rfl, fun f hf => .tool hf (fun _ => nofun) (fun _ => nofun) (Made.named_self f), fun hc => .view (by simp [RawNode.maker, hc]), rfl⟩⟩
 
 /-! ## What the reports name -/
 
@@ -815,7 +842,7 @@ def writtenPremise (input : Bool) (t : Turn) : String :=
     | .ordered => "The entry runs before this node, which waits for it through an assertion only, so that nothing of it is verified. "
     | .after => "The entry runs after this node: the node meets what the run before left, and in a first run what was there without the entry, if anything. "
     | .unknown => "No declared dependency says which of the two runs first: the node can meet the rows that an earlier run left, the rows this run writes, or a state between two statements of the entry. ") ++
-    (if input then "Flowtract assumes of the rows only what the specification states of the input table. To be confirmed outside Flowtract: these premises hold whenever the node reads the table, whichever of these states it meets, also in the first run"
+    (if input then "If the entry makes a view of this name, a reading finds what the query of the view gives at that moment, also rows that the verified nodes have written in this run. Flowtract assumes of the rows only what the specification states of the input table. To be confirmed outside Flowtract: these premises hold whenever the node reads the table, whichever of these states it meets, also in the first run"
       else "To be confirmed outside Flowtract: the table has the rows that the nodes of the dependency closure make, whenever a node reads it and at the end of the run") ++
     "; or declare the entry as a dependency, so that it is verified as well."
 

@@ -223,9 +223,9 @@ reading_phrase knSplitFault (b : Bool) (ds : List Translate.Done) : "ノード{d
 reading_phrase knKinds (d : Translate.Done) : "{d}のスクリプトの DROP、GRANT、ALTER、索引の文と、ビュー、外部テーブル、モデルを作る文の、対象の名前と、文に書かれた種類の並び" := d.kinds
 reading_phrase knKindSaid (k : Dependency.NodeKind) : "種別{k}のノードが、自分の名前に残すものの種類の、文での書き方" note "種別だけからは分からなければ値なし。" := Translate.kindSaid? k
 reading_phrase knBesides (r : Adapter.Reading) : "{r}の、ノードのほかにツールが作るもの（最新の版のビューと、ファイルから読み込むテーブル）の名前と種類" := r.besides
-reading_phrase knKindOf (bs : List (String × String)) (ns : List Adapter.RawNode) (ds : List Translate.Done) (s : String) : "プロジェクトのノード{ns}と、ツールがそのほかに作るもの{bs}と、変換したノード{ds}から分かる、{s}の種類（テーブル、ビュー、マテリアライズドビュー、外部テーブル、モデル）" note "分からなければ値なし。" := Translate.kindOf? bs ns ds s
-reading_phrase knKindFault (bs : List (String × String)) (ns : List Adapter.RawNode) (ds : List Translate.Done) : "ノード{ds}のどれかが、対象を、プロジェクトのノード{ns}と、ツールがそのほかに作るもの{bs}から分かる種類と違う種類で呼ぶ文（DROP、GRANT、ALTER など）を持つときの、断る理由" note "無ければ値なし。" := Translate.kindFault? bs ns ds
-reading_phrase knOtherThan (bs : List (String × String)) (ns : List Adapter.RawNode) (ds : List Translate.Done) (m : String) : "プロジェクトのノード{ns}と、ツールがそのほかに作るもの{bs}と、変換したノード{ds}の、テーブルとビューの名前のうち、モデルの名前{m}と同じものを指しうるもの" note "無ければ値なし。" := Translate.otherThan? bs ns ds m
+reading_phrase knKindOf (bs : List (String × String)) (ns : List Adapter.RawNode) (ms : List Adapter.Maker) (ds : List Translate.Done) (s : String) : "プロジェクトのノード{ns}と、ツールがそのほかに作るもの{bs}と、変換したノード{ds}と、作り手{ms}から分かる、{s}の種類（テーブル、ビュー、マテリアライズドビュー、外部テーブル、モデル）" note "分からなければ値なし。" := Translate.kindOf? bs ns ms ds s
+reading_phrase knKindFault (bs : List (String × String)) (ns : List Adapter.RawNode) (ms : List Adapter.Maker) (ds : List Translate.Done) : "ノード{ds}のどれかが、対象を、プロジェクトのノード{ns}と、ツールがそのほかに作るもの{bs}と、作り手{ms}から分かる種類と違う種類で呼ぶ文（DROP、GRANT、ALTER など）を持つときの、断る理由" note "無ければ値なし。" := Translate.kindFault? bs ns ms ds
+reading_phrase knOtherThan (bs : List (String × String)) (ns : List Adapter.RawNode) (ms : List Adapter.Maker) (ds : List Translate.Done) (m : String) : "プロジェクトのノード{ns}と、ツールがそのほかに作るもの{bs}と、変換したノード{ds}と、作り手{ms}の、テーブルとビューの名前のうち、モデルの名前{m}と同じものを指しうるもの" note "無ければ値なし。" := Translate.otherThan? bs ns ms ds m
 reading_phrase knRounds (n : Adapter.RawNode) : "{n}のテーブルに、設定が既定の丸め方を付けるかどうか" := n.rounds
 reading_phrase knLeaves (d : Translate.Done) : "{d}のスクリプトの後に見えるテーブルと、その制限と既定の値の一覧" := d.leaves
 reading_phrase knMakes (d : Translate.Done) (s : String) : "{d}が、テーブル{s}を作るかどうか" := d.makes s
@@ -324,13 +324,13 @@ reading_phrase knWrittenTables (s : Translate.WrittenTypes) : "引数{s}のう�
 reading_names Flowtract.Translate.typesStated_scalar : c => "契約", text => "作る文", ps => "引数の型", r => "結果の型", s => "書かれた型", i => "引数の位置", n => "引数の名前", t => "値の型"
 reading_names Flowtract.Translate.typesStated_table : c => "契約", text => "作る文", iss => "渡す表の列の型", out => "結果の列", s => "書かれた型", cols => "書かれた列"
 reading_names Flowtract.Translate.contract_waits : ws => "要素の文", nodes => "プロジェクトのノード", done => "変換したノード", d => "呼ぶノード", n => "呼ばれる名前", x => "作り手", e => "変換したノードの一つ"
-reading_names Flowtract.Translate.hookFunctions_alone : ws => "要素の文", nodes => "プロジェクトのノード", known => "変換の知る使うもの", h => "フックの作る関数", w => "作るフック", x => "作り手"
+reading_names Flowtract.Translate.hookFunctions_alone : ws => "要素の文", nodes => "プロジェクトのノード", known => "変換の知る使うもの", models => "変換の読んだモデル", h => "フックの作る関数", w => "作るフック", x => "作り手"
 reading_names Flowtract.Translate.step_hooked : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "x" => "フックの作る関数", "c" => "契約", "e" => "呼ぶノード", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト", "t" => "読むテーブル", "w" => "書かれるテーブル", "y" => "作り手"
 reading_names Flowtract.GoogleSql.Tree.names_shown : ds => "記述子", b => "本体の構文木", x => "本体の節", n => "書かれた名前の一つ", d => "節の型", f => "節の項目", u => "項目の使いみち", label => "使いみちの語", w => "項目の名前"
 reading_names Flowtract.Translate.step_present : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "c" => "契約", "e'" => "呼ぶノード", "e" => "作り手のノード", "g" => "関数の定義", "x" => "フックの作る関数"
 reading_names Flowtract.Translate.step_recorded : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡した変換", "f" => "固定の内容", "ds" => "記述子", "done" => "変換したノード", "e" => "読んだノード", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "z" => "読んだ文", "n" => "作る関数の名前", "commands" => "読んだ文の並び", "s" => "終わりの範囲"
 reading_names Flowtract.Translate.definitionOf?_key : label => "目印の行の始まり", text => "定義の文"
-reading_names Flowtract.Translate.kinds_sound : nodes => "プロジェクトのノード", done => "変換したノード", d => "ノード", x => "呼ばれた対象"
+reading_names Flowtract.Translate.kinds_sound : nodes => "プロジェクトのノード", ms => "作り手", done => "変換したノード", d => "ノード", x => "呼ばれた対象"
 
 reading_noun knExpirationText : "閉包のテーブルが古さによって消えないという前提の文（宣言した期限に頼る事項を含む）" := Adapter.expirationPremise
 reading_noun knUndeclaredText : "閉包のテーブルが古さによって消えないという前提の文（期限の宣言が無いときのもの）" := Adapter.undeclaredExpirationPremise

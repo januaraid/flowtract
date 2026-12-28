@@ -1469,8 +1469,12 @@ theorem Done.atReading_unread {d : Done} (h : d.source.isRead = true) : d.atRead
 theorem Done.atReading_shown {d : Done} (h : d.shown = true) : d.atReading.shown = true := by
   unfold Done.atReading
   split
-  · simpa [Done.shown, oneQuery, filesOf?] using Done.shown_kind h
-  · simpa [Done.shown, oneQuery, filesOf?] using Done.shown_kind h
+  · rcases Done.shown_kind h with h | h
+    · cases hk : d.raw.kind <;> rw [hk] at h <;> first | (simp [Done.shown, Done.seenAs, hk]; done) | exact absurd h (by simp [Dependency.NodeKind.computed])
+    · simp [Done.shown, Done.seenAs, h, filesOf?]
+  · rcases Done.shown_kind h with h | h
+    · cases hk : d.raw.kind <;> rw [hk] at h <;> first | (simp [Done.shown, Done.seenAs, hk]; done) | exact absurd h (by simp [Dependency.NodeKind.computed])
+    · simp [Done.shown, Done.seenAs, h, filesOf?]
   · exact h
 
 theorem Done.atReading_fading (d : Done) : d.atReading.fading = d.fading := by
@@ -1498,8 +1502,7 @@ theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} 
       rw [Done.atReading_source (k := .view) hs rfl]
       exact .shown (snap := true) hq hk hi hc hj hn hw ht e1 e2 e3 e4 e5 e6
     | outer _ ho =>
-      have : (filesOf? d.raw.name d.source).isNone = false := by rw [hs]; simp [filesOf?, filesQuery]
-      simp [Done.shown, oneQuery, this, ho, Dependency.NodeKind.computed] at hk
+      simp [Done.shown, Done.seenAs, hs, ho, filesOf_query] at hk
     | script | only | update | operation | keeps => cases hv
   · rw [e1, e2, e3, e6]
     generalize hs : d.source = s at hp hv
@@ -1517,10 +1520,9 @@ theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} 
     | other h1 h2 h3 =>
       refine .other h1 h2 fun ho => ?_
       have h4 := h3 ho
-      simp only [Done.shown, ho, oneQuery, hs] at hk
       cases s with
-      | single v s => simp [Option.isSome_iff_ne_none.1 (h4 _ _ rfl), Dependency.NodeKind.computed] at hk
-      | cached | script | update => simp [Dependency.NodeKind.computed] at hk
+      | single v s => simp [Done.shown, Done.seenAs, hs, ho, h4 _ _ rfl] at hk
+      | cached | script | update => simp [Done.shown, Done.seenAs, hs, ho] at hk
 
 /-- The target becoming a table changes nothing that a node was read with. -/
 theorem NodeFacts.settled {snap : Bool} {ds : Descriptors} {rs : List Response} {f : Fixed} {env : GoogleSql.Tree.Env} {g : Graph} {done : List Done} {k : Nat} {x : Mentioned} {d : Done}

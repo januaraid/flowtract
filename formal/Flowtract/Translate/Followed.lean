@@ -1030,7 +1030,7 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
       ∀ e ∈ done, queryOnly e.raw = false → Scripted i d ds f.contracts e.raw e.tables ∧
         ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 before texts z →
-            NamesKind (d.treeDecls f.contracts).env (kindOf? f.static.report.reading.besides f.static.content.nodes done) (otherThan? f.static.report.reading.besides f.static.content.nodes done) z := by
+            NamesKind (d.treeDecls f.contracts).env (kindOf? f.static.report.reading.besides f.static.content.nodes (makersOf f.static.report.reading.writers f.static.content.nodes done) done) (otherThan? f.static.report.reading.besides f.static.content.nodes (makersOf f.static.report.reading.writers f.static.content.nodes done) done) z := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.made, hds, hd, fun e he hq => ?_⟩
   obtain ⟨h1, -, h2⟩ := hd.scripted hf he hq
@@ -1084,7 +1084,7 @@ theorem step_drops {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
         ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 before texts z → ∀ ddl object quiet name mode joined, z.item.kind = .statement ddl →
             z.item.raw (d.treeDecls f.contracts).env z.before z.answer = .ok (.drop object quiet name mode, joined) →
-              ∀ k, kindOf? f.static.report.reading.besides f.static.content.nodes done (GoogleSql.Tree.pathName name) = some k → dropOn object (quiet.getD false) (some k) = some none := by
+              ∀ k, kindOf? f.static.report.reading.besides f.static.content.nodes (makersOf f.static.report.reading.writers f.static.content.nodes done) done (GoogleSql.Tree.pathName name) = some k → dropOn object (quiet.getD false) (some k) = some none := by
   obtain ⟨f, ds, done, h1, h2, h3, h4⟩ := step_kinds h
   refine ⟨f, ds, done, h1, h2, h3, fun e he hq => ?_⟩
   obtain ⟨h5, h6⟩ := h4 e he hq
@@ -1125,7 +1125,7 @@ theorem step_creates {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
         ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 before texts z → ∀ ddl c joined, z.item.kind = .statement ddl →
             z.item.raw (d.treeDecls f.contracts).env z.before z.answer = .ok (.create c, joined) → c.view = false → c.name ≠ e.raw.name →
-              ∀ k, kindOf? f.static.report.reading.besides f.static.content.nodes done c.name = some k → k = "TABLE" := by
+              ∀ k, kindOf? f.static.report.reading.besides f.static.content.nodes (makersOf f.static.report.reading.writers f.static.content.nodes done) done c.name = some k → k = "TABLE" := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq => ?_⟩
   obtain ⟨h1, -, h2⟩ := hd.scripted hf he hq

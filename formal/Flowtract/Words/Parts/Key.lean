@@ -2,6 +2,7 @@ import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Translate.KeysTold
 import Flowtract.Translate.KeysMeanwhile
+import Flowtract.Translate.Through
 import Flowtract.Words.Parts.Meanwhile
 
 /-!
@@ -169,5 +170,16 @@ reading_names Flowtract.Translate.step_keys_read : "sha" => "SHA-256の計算", 
   "x" => "ノード", "p" => "前からあるかの場合", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト"
 reading_names Flowtract.Translate.assert_lossy : "p" => "読むテーブルの名前", "D" => "解析木の宣言", "w" => "外部の答え", "node" => "ノードの名前", "es" => "行の消えるテーブル",
   "T" => "消える前の内容", "T'" => "消えた後の内容", "q" => "確認の問い合わせ", "res" => "確認の結果"
+
+/-! ## What the readers of a node find under its name -/
+
+reading_phrase kyFirstKeys (d : Translate.Done) : "ノード{d}が、最初の文の前に確かめるキーの一覧" note "ビューと外部テーブルには無い。" := d.firstKeys
+reading_phrase kyViewLike (d : Translate.Done) : "ノード{d}が、ビューかマテリアライズドビューかどうか" note "操作の作るビューも入る。外部テーブルは入らない。" := d.shown
+reading_phrase kyComputes (d : Translate.Done) : "ノード{d}の行が、読むたびに計算する問い合わせの結果で、ファイルの行ではない" := d.Computes
+reading_phrase kyPassing (vs : List Translate.Done) (n t : String) : "ノード{vs}のうちのビューを 0 個以上通して、名前{n}から{t}に至る" := Translate.Passing vs n t
+reading_names Flowtract.Translate.step_through : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
+  "views" => "通るビュー", "v" => "ビュー", "e" => "読むノード", "u" => "読むテーブル", "t" => "至るテーブル"
+reading_names Flowtract.Translate.step_view_filtered : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
+  "e" => "要求のあるノード", "v" => "ビュー", "s" => "ビューの問い合わせ", "ks" => "分割の列の出力", "x" => "読むノード", "a" => "読む文"
 
 end Flowtract.Words
