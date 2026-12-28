@@ -21,6 +21,6 @@ reading_phrase szRunClockFits (P : Verify.Program) (c : Verify.Case) (E : RunWor
   note "時点が問題になる文についてだけ述べる。" := P.RunClockFits c E
 reading_phrase szLimited (l : Option Nat) : "{l}が INT64 に収まる数であること" note "LIMIT が無ければ、成り立たない。" := limited l
 reading_names Flowtract.Verify.Program.world_of_run : "all" => "契約の一覧", "db" => "入力データベース", "n" => "文の名前", "m" => "この実行の文の名前", "st" => "ノード別の選択"
-reading_names Flowtract.Verify.sqlRun_at : "sha" => "ハッシュ関数", "format" => "出力の形式", "toFile" => "ファイル出力の指定", "ts" => "要件だけが名前を挙げるテーブル", "res" => "実行の結果"
+reading_names Flowtract.Verify.sqlRun_at : "sha" => "ハッシュ関数", "format" => "出力の形式", "toFile" => "ファイル出力の指定", "ts" => "要件専用のテーブル", "res" => "実行の結果"
 
 end Flowtract.Words
