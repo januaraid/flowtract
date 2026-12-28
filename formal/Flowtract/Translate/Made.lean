@@ -25,34 +25,42 @@ namespace Flowtract.Translate
 
 open Flowtract.GoogleSql (Tree.oneMsg)
 open Flowtract.GoogleSql.Core (SqlType)
-open Flowtract.GoogleSql.Tree.Template (vectorOptions)
+open Flowtract.GoogleSql.Tree.Template (vectorOptions valueOptions queryValue)
 open Flowtract.Proto (Msg Val)
 
 /-- The table function with a fixed place for its first constant argument. -/
 def vectorSearch : String := "VECTOR_SEARCH"
 
-/-- 意味: `VECTOR_SEARCH` の呼び出し 1 つの形。探される表と検索の表の、列の名前と型、渡した定数の引数の型と名前。値は含まない。 -/
+/-- 意味: `VECTOR_SEARCH` の呼び出し 1 つの形。探される表と検索の表の、列の名前と型、渡した定数の引数の型と名前。値は含まない。`value` は、検索の表の代わりに、
+1 つの値（`query_value`）を渡していること。このとき、検索の表の列は無い。 -/
 structure Searched where
+  value : Bool := false
   base : List (String × SqlType) := []
   query : List (String × SqlType) := []
   consts : List SqlType := []
   options : List String := []
   deriving DecidableEq
 
-/-- 意味: 形の中の定数の引数が、`VECTOR_SEARCH` の引数を、その順に、多くても 1 度ずつ並べたもので、どれにも型があること。 -/
-def Searched.listed (s : Searched) : Bool := s.options.isSublist vectorOptions && s.consts.length = s.options.length
+/-- 意味: 形 `s` の呼び出しで、宣言する定数の引数の名前。 -/
+def Searched.declared (s : Searched) : List String := if s.value then valueOptions else vectorOptions
+
+/-- 意味: 形の中の定数の引数が、`VECTOR_SEARCH` の引数を、その順に、多くても 1 度ずつ並べたもので、どれにも型があること。検索の行を 1 つの値で渡すなら、その値は数の配列である。文書は
+ほかに文字列と STRUCT を挙げるが、それが使えるのは、埋め込みを自動で作る表だけであり、扱わない。 -/
+def Searched.listed (s : Searched) : Bool := s.options.isSublist s.declared && s.consts.length = s.options.length &&
+  (!s.value || (s.query.isEmpty && (s.options.zip s.consts).any fun x => x.1 = queryValue && [.array .float64, .array .int64].contains x.2))
 
 /-- 意味: 形 `s` を書いた文。契約の識別値の代わりに使う。 -/
 def Searched.text (s : Searched) : String :=
   let columns (l : List (String × SqlType)) := "[" ++ ", ".intercalate (l.map fun x => x.1.quote ++ " " ++ x.2.text) ++ "]"
-  "base " ++ columns s.base ++ ", query " ++ columns s.query ++ ", constants " ++ columns (s.options.zip s.consts)
+  "base " ++ columns s.base ++ (if s.value then ", one query value" else ", query " ++ columns s.query) ++ ", constants " ++ columns (s.options.zip s.consts)
 
-/-- 意味: 形 `s` の呼び出しの契約のデータの部分。結果の列は、参照文書のとおり、検索の行（`query`）、探される行（`base`）、距離（`distance`）。
-結果の行について述べることは、`ContractDecl.builtin` が加える。`i` は、同じ関数のほかの形と見分けるための番号。 -/
+/-- 意味: 形 `s` の呼び出しの契約のデータの部分。結果の列は、参照文書のとおり、検索の行（`query`）、探される行（`base`）、距離（`distance`）。検索の行を 1 つの値で渡すなら、
+`query` は無い。結果の行について述べることは、`ContractDecl.builtin` が加える。`i` は、同じ関数のほかの形と見分けるための番号。 -/
 def Searched.contract (s : Searched) (i : Nat) : ContractDecl where
   index := 0
   callee := ⟨vectorSearch, none, "from the BigQuery documentation, shape " ++ toString (i + 1)⟩
-  form := .tables [s.base.map (·.2), s.query.map (·.2)] [("query", .struct s.query), ("base", .struct s.base), ("distance", .float64)]
+  form := .tables (s.base.map (·.2) :: if s.value then [] else [s.query.map (·.2)])
+    ((if s.value then [] else [("query", .struct s.query)]) ++ [("base", .struct s.base), ("distance", .float64)])
   inputs := (s.base ++ s.query).map (·.1)
   consts := s.consts
   options := s.options
@@ -104,13 +112,16 @@ def searchOf (c : Msg) : Option Searched := do
   let handed := (((← GoogleSql.Tree.oneMsg c "signature").get? "argument").getD []).filterMap fun
     | .msg a => some (⟨a⟩ : GoogleSql.Tree.Kept)
     | _ => none
-  let [base, query] ← (GoogleSql.Tree.relationColumns handed).mapM (·.mapM fun x => do pure (← x.1, ← x.2)) | none
+  let (value, base, query) ← match ← (GoogleSql.Tree.relationColumns handed).mapM (·.mapM fun x => do pure (← x.1, ← x.2)) with
+    | [base, query] => some (false, base, query)
+    | [base] => some (true, base, [])
+    | _ => none
   let .ok sig := GoogleSql.Tree.sigRule.parse (← GoogleSql.Tree.oneMsg c "function_call_signature") | none
   let args := ((c.get? "argument_list").getD []).filterMap fun
     | .msg a => if (GoogleSql.Tree.oneMsg a "expr").isSome then some a else none
     | _ => none
-  let given := ((args.zip (GoogleSql.Tree.constTypes sig)).zip vectorOptions).filter fun x => !isOmitted x.1.1
-  some ⟨base, query, ← given.mapM (·.1.2), given.map (·.2)⟩
+  let given := ((args.zip (GoogleSql.Tree.constTypes sig)).zip (if value then valueOptions else vectorOptions)).filter fun x => !isOmitted x.1.1
+  some ⟨value, base, query, ← given.mapM (·.1.2), given.map (·.2)⟩
 
 /-- 意味: 答え `m` の中の、`VECTOR_SEARCH` の呼び出しの形のすべて。 -/
 def searches (m : Msg) : List Searched :=

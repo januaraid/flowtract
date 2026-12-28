@@ -57,6 +57,12 @@ reading_phrase ctTopK (os : List String) (vs : Row) : "名前が{os}、値が{vs
 reading_phrase ctSearchedClause (w : List Nat) (os : List String) (a : Args) (t : Table) :
     "結果{t}の行が、引数{a}について、参照文書の述べるとおりである（表の列の数は{w}、定数の引数の名前は{os}）"
   note "どの行も、検索の行と探される行の組であり、検索の 1 行に対しては、多くても top_k 行である。" := Clause.searched w os a t
+reading_phrase ctSearchedValueClause (w : List Nat) (os : List String) (a : Args) (t : Table) :
+    "結果{t}の行が、引数{a}について、検索の行を 1 つの値で渡す検索の参照文書の述べるとおりである（表の列の数は{w}、定数の引数の名前は{os}）"
+  note "どの行も、探される表の行であり、結果の全体は、多くても top_k 行である。" := Clause.searchedValue w os a t
+reading_phrase ctShapeAsk (c : Translate.ContractDecl) : "BigQuery の文書から取った、{c}の性質についての確認" := Translate.shapeAsk c
+reading_names Flowtract.GoogleSql.Core.searched_value_rows : "ts" => "探される表の型", "B" => "探される表", "options" => "引数の名前", "a" => "引数",
+  "t" => "結果", "k" => "上限", "y" => "探される行", "r" => "結果の行"
 reading_phrase ctMadeAsk (c : String) : "BigQuery の文書から取った、{c}の性質についての確認" := Translate.madeAsk c
 
 reading_names Flowtract.Translate.withSearches_only : "cs" => "プロジェクトの契約", "made" => "呼び出しの形", "c" => "使う契約", "x" => "述べられた契約", "s" => "その形", "i" => "その番号"

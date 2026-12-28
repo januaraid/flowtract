@@ -39,7 +39,7 @@ Flowtract が厳密な意味論を持たない処理（機械学習・AI の関�
 
 `VECTOR_SEARCH` だけは、契約が無くても変換できる。ただし、検証を成立させるには契約が要る（仮定することと、しないことは [translate-guide.md](translate-guide.md) の 2 章）。
 
-`tables` には、表ごとの列の型を並べる。`VECTOR_SEARCH` なら、探される表と探す表の 2 つ、表を受け取らない `ML.FORECAST` なら `[]` である。条項の中では、
+`tables` には、表ごとの列の型を並べる。`VECTOR_SEARCH` なら、探される表と探す表の 2 つ（`query_value` で 1 つの値を渡す呼び出しなら、探される表だけ）、表を受け取らない `ML.FORECAST` なら `[]` である。条項の中では、
 `Args.table` で、何番目の表の行かを分けて読む。形ごとの例は `testdata/shop/contracts/flowtract/Contracts/Examples.lean` にある。
 
 | 条項 | 書かないとき | 書くと言えること |

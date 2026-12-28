@@ -1536,7 +1536,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.GoogleSql.Tree.Stmt.placed_ev, ``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.GoogleSql.Tree.Decls.tvf_only, ``Flowtract.GoogleSql.Tree.Decls.tvf_added, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.meant_no_contract, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names, ``Flowtract.Translate.step_query_names, ``Flowtract.Translate.step_names_clear] },
       { title := "プロジェクトが契約を述べていない VECTOR_SEARCH の呼び出しについては、BigQuery の文書が結果の行について述べる 2 つの性質だけを前提とし、最も近い行が返ることも、呼び出しが成功することも仮定しない",
         description := {
-          summary := "前提とするのは、結果のどの行も、検索の表の 1 行と、探される表の 1 行の組であることと、検索の 1 行に対する行が、多くても top_k 行（書かなければ 10 行）であることだけである。top_k の値が 1 以上の定数でなければ、行数の上限は述べない。プロジェクトが VECTOR_SEARCH の契約を 1 つでも述べていれば、この扱いはしない。前提の一覧では、プロジェクトの契約と区別して示す。"
+          summary := "前提とするのは、結果のどの行も、検索の表の 1 行と、探される表の 1 行の組であることと、検索の 1 行に対する行が、多くても top_k 行（書かなければ 10 行）であることだけである。top_k の値が 1 以上の定数でなければ、行数の上限は述べない。検索の表の代わりに 1 つの値（query_value）を渡す呼び出しでは、結果のどの行も探される表の 1 行であることと、結果の全体が多くても top_k 行であることである。プロジェクトが VECTOR_SEARCH の契約を 1 つでも述べていれば、この扱いはしない。前提の一覧では、プロジェクトの契約と区別して示す。"
           scene := some {
             who := "似た問い合わせを探す SQL を、列の違う表について何か所も書くデータ開発者"
             situation := "呼び出しごとに契約を書くのは手間で、確かめたいのは、結果に元の表に無い番号が現れないことである"
@@ -1545,10 +1545,11 @@ def requirements : List Entry := [
             "プロジェクトの契約はそのまま残り、加わるのは、契約の述べられていない VECTOR_SEARCH についてのものだけである（withSearches_only）。",
             "作った契約は、どの引数にも失敗を許すので、いつも満たせ、証明目標を空虚にしない（builtin_realizable）。",
             "渡した 2 つの表について、結果のどの行も、検索の表の行と探される表の行の組であり、検索の表の同じ行 1 つにつき top_k 行を超えない（searched_rows）。",
+            "1 つの値で検索する呼び出しでは、結果のどの行も探される表の行であり、結果の全体は top_k 行を超えない（searched_value_rows）。",
             "列の名前や型の違う表に対する呼び出しが 1 つの依存閉包にいくつあっても、1 つの呼び出しに 2 つの形が合うことは無い（made_one）。"]]
           limits := "呼び出しが失敗しうるので、これだけでは、正常実行は証明できず、検証は成立しない。成立させるには、呼び出しが失敗しないと言える根拠を確かめて、プロジェクトの契約に書く。索引を使う検索は近似であり、最も近い行であることを要件にするなら、それも契約に書く。使う上限が、SQL の呼び出しに書かれた top_k の値から決まることを、文から結果まで通して述べた定理は無い。"
           trust := "BigQuery が、VECTOR_SEARCH の参照文書の述べるとおりの行を返すこと。検証のたびに、外部で確認する前提として示す。" },
-        statements := [``Flowtract.Translate.withSearches_only, ``Flowtract.Translate.ContractDecl.builtin_realizable, ``Flowtract.GoogleSql.Core.searched_rows, ``Flowtract.Translate.made_one] },
+        statements := [``Flowtract.Translate.withSearches_only, ``Flowtract.Translate.ContractDecl.builtin_realizable, ``Flowtract.GoogleSql.Core.searched_rows, ``Flowtract.GoogleSql.Core.searched_value_rows, ``Flowtract.Translate.made_one] },
       { title := "スクリプトが作る JavaScript の一時的な関数は、そのノード、名前、本体、引数の名前と順序、読み込むファイルの場所、型についての契約が宣言されているときだけ受け付けられ、その契約の相手の呼び出しとして扱われる",
         description := {
           summary := "Flowtract は JavaScript のコードを読まない。関数について頼ることは、外部契約に書く。契約は、関数の本体の文面、引数の名前と順序、読み込むファイルの場所に結び付くので、本体を 1 文字でも変えるか、引数の名前を変えるか入れ替えるか、読み込むファイルを変えれば、前の契約は使われず、文は断られる。ファイルの内容が変わらないことは、外部で確認する。",

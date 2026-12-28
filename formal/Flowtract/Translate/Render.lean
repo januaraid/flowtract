@@ -326,6 +326,16 @@ def madeAsk (callee : String) : Ask :=
     more := "The project declared nothing here. Not taken: that the rows are the nearest ones (a search that uses a vector index is approximate, and only one by brute force is exact), how many rows there are at least, what the distance is and of which kind (where the call does not give distance_type and an index is used, that of the index counts), which column of the query table is searched with where the call does not give query_column_to_search, that BigQuery accepts the base table (the page limits what a query given as the base may do), that equal calls give equal rows, and that a call succeeds. The limit used is the top_k that the conversion reads in the call; no theorem of Flowtract states this from the text of the statement to the result. A verification needs that a call succeeds for normal execution, so it is established only with an external contract that the project states for VECTOR_SEARCH."
     moreJa := "ここについて、プロジェクトは何も宣言していない。次のことは仮定していない：最も近い行であること（ベクトル索引を使う検索は近似であり、正確なのは総当たりの検索だけである）、行数の下限、distance の値と種類（distance_type を渡さず、索引が使われるときは、索引の種類になる）、query_column_to_search を渡さないときに検索の表のどの列が使われるか、探される表を BigQuery が受け付けること（文書は、探される表として書く問い合わせに制限を設けている）、同じ呼び出しが同じ行を返すこと、呼び出しが成功すること。使う上限は、変換が呼び出しから読み取った top_k の値であり、これを SQL の文から結果まで通して述べた定理は無い。正常実行の証明には、呼び出しが成功することが要るので、検証が成立するのは、プロジェクトが VECTOR_SEARCH の外部契約を述べたときだけである。" }
 
+/-- 意味: 検索の行を 1 つの値（`query_value`）で渡す `VECTOR_SEARCH` について、BigQuery の文書から取った性質について確認すること（`madeAsk` と同じ条件のもとで）。`callee` は契約の名前。 -/
+def madeValueAsk (callee : String) : Ask :=
+  { en := "The project states no contract for VECTOR_SEARCH, so Flowtract takes two properties of the calls of one shape that give one value (query_value) in place of a query table (" ++ callee ++ ") from the BigQuery documentation (reference page \"Search functions\", VECTOR_SEARCH), and no further one. Every row of its result has one row of the base table (base), with all its columns unchanged, and a FLOAT64 distance, and no other column. The result has at most top_k rows: 10 where the call does not give it; where its value is no constant of 1 or more, no limit is taken. Below, \"the contract\" means these properties and the shape of the call."
+    ja := "プロジェクトは VECTOR_SEARCH の契約を述べていないので、検索の表の代わりに 1 つの値（query_value）を渡す、1 つの形の呼び出し（" ++ callee ++ "）について、BigQuery の文書（検索関数のページの VECTOR_SEARCH）から取った 2 つの性質だけを仮定する。結果のどの行も、探される表の 1 行（base）を、すべての列が変わらないまま持ち、FLOAT64 の distance を持つ。ほかの列は無い。結果は、多くても top_k 行である。呼び出しに書いていなければ 10 行とし、値が 1 以上の定数でなければ、上限を仮定しない。以下で「契約」というのは、これらの性質と、呼び出しの形のことである。"
+    more := "The project declared nothing here. Not taken: that the rows are the nearest ones (a search that uses a vector index is approximate, and only one by brute force is exact), how many rows there are at least, that a row of the base table comes back once at most, what the distance is and of which kind (where the call does not give distance_type and an index is used, that of the index counts), that BigQuery accepts the base table (the page limits what a query given as the base may do), that equal calls give equal rows, and that a call succeeds. The limit used is the top_k that the conversion reads in the call; no theorem of Flowtract states this from the text of the statement to the result. A verification needs that a call succeeds for normal execution, so it is established only with an external contract that the project states for VECTOR_SEARCH."
+    moreJa := "ここについて、プロジェクトは何も宣言していない。次のことは仮定していない：最も近い行であること（ベクトル索引を使う検索は近似であり、正確なのは総当たりの検索だけである）、行数の下限、探される表の同じ行が 2 度返らないこと、distance の値と種類（distance_type を渡さず、索引が使われるときは、索引の種類になる）、探される表を BigQuery が受け付けること（文書は、探される表として書く問い合わせに制限を設けている）、同じ呼び出しが同じ行を返すこと、呼び出しが成功すること。使う上限は、変換が呼び出しから読み取った top_k の値であり、これを SQL の文から結果まで通して述べた定理は無い。正常実行の証明には、呼び出しが成功することが要るので、検証が成立するのは、プロジェクトが VECTOR_SEARCH の外部契約を述べたときだけである。" }
+
+/-- 意味: Flowtract が文書から作った契約 `c` について確認すること。検索の行の渡し方によって、2 つのどちらか。 -/
+def shapeAsk (c : ContractDecl) : Ask := if valued c then madeValueAsk c.callee.variant else madeAsk c.callee.variant
+
 /-- 意味: 行ごとの表関数の契約について、加えて確認すること。結果にほかの列が無いこと、列の順序、入力の列の写し、1 行あたりの行数。 -/
 def rowwiseAsk (p : Option GoogleSql.Core.Placement) : Ask :=
   { en := "This processing is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns that the contract lists, with exactly these names, upper and lower case included, and no other column, " ++
@@ -481,7 +491,7 @@ def guardedAsk : Ask :=
 
 /-- 意味: 契約 1 つについて、外部で確認すること。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
 def contractAsks (constant : String) (reader : Option String) (c : ContractDecl) : List Ask :=
-  (if c.made then madeAsk c.callee.variant else
+  (if c.made then shapeAsk c else
     contractAsk (c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
       (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")")) (toString c.index) constant) ::
     ((if c.takesTyped then [typesAsk (", ".intercalate (c.form.input.map (·.text)))] else if takesRow c then [typesAsk c.parameterTexts] else []) ++ (if c.consts = [] then [] else [constantsAsk c.constantTexts]) ++
@@ -515,7 +525,7 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (c.openTypes ≠ [] → openTypesAsk ("; ".intercalate c.openTypes) ∈ contractAsks h r c) ∧
     (c.loads = true → libraryAsk ∈ contractAsks h r c) ∧
     (c.guarded = true → guardedAsk ∈ contractAsks h r c) ∧
-    (c.made = true → madeAsk c.callee.variant ∈ contractAsks h r c) := by
+    (c.made = true → shapeAsk c ∈ contractAsks h r c) := by
   refine ⟨fun ht => ?_, fun ht hr => by simp [contractAsks, ht, hr], fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he hk => ?_, fun hs hk => by simp [contractAsks, hs, hk], fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hd => by simp [contractAsks, hd], fun ho => by simp [contractAsks, ho], fun hl => by simp [contractAsks, hl], fun hg => by simp [contractAsks, hg], fun hm => by simp [contractAsks, hm]⟩
   · simp [contractAsks, ht]
   · have hc := List.any_eq_true.2 hc

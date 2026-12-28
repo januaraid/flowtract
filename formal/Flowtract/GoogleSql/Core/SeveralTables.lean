@@ -95,6 +95,11 @@ def rowsPaired (widths : List Nat) (q b : Nat) : Args → Table → Prop := fun 
 def atMostPerRow (widths : List Nat) (q k : Nat) : Args → Table → Prop := fun a t =>
   ∀ x ∈ a.table widths q, t.countP (fun r => r[0]? = some (some (.struct x))) ≤ (a.table widths q).count x * k
 
+/-- 意味: 結果のどの行も、`b` 番目の表の行 1 つの全体を、最初の列に STRUCT として持つ。`widths` は、渡す表のそれぞれの列の数。検索の行を 1 つの値で渡す VECTOR_SEARCH では、
+渡す表は、探される表だけで、0 番目。 -/
+def rowsTaken (widths : List Nat) (b : Nat) : Args → Table → Prop := fun a t =>
+  ∀ r ∈ t, ∃ y ∈ a.table widths b, r[0]? = some (some (.struct y))
+
 /-- 意味: 2 つの条項の両方。 -/
 def both (p p' : Args → Table → Prop) : Args → Table → Prop := fun a t => p a t ∧ p' a t
 

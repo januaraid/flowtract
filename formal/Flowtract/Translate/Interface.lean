@@ -115,6 +115,7 @@ def ContractDecl.builtin (d : ContractDecl) : Core.Contract :=
   { d.contract with
     about := fun _ => none
     allows := match d.form with
+      | .tables [ts] _ => Core.Clause.searchedValue [ts.length] d.options
       | .tables ts _ => Core.Clause.searched (ts.map (·.length)) d.options
       | _ => fun _ _ => True }
 

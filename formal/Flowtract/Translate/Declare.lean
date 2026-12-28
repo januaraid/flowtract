@@ -47,7 +47,7 @@ namespace Flowtract.Translate
 
 open Flowtract.GoogleSql
 open Flowtract.GoogleSql.Core (SqlType Form Callee)
-open Flowtract.GoogleSql.Tree.Template (vectorOptions)
+open Flowtract.GoogleSql.Tree.Template (vectorOptions valueOptions queryValue)
 open Flowtract.Proto (Msg Val)
 
 /-! ## Names -/
@@ -224,7 +224,7 @@ def DeclareRefusal.describe : DeclareRefusal → String
   | .paramNames f => "the contract of " ++ f ++ ": inputs names the parameters, one name each, all different, in their order; the parameters without a name (\"\") come first"
   | .optionNames f => "the contract of " ++ f ++ ": options names the constant arguments, one name each, all different; the ones without a name (\"\") come first. For arguments that need not be constant, a contract about a table function of a dataset leaves consts empty, takes the values as the one row of its last input table, and lists the columns of that table in options"
   | .optionOrder f => "the contracts of " ++ f ++ " list their constant arguments (options) in different orders" ++
-      (if f = vectorSearch then "; the order of VECTOR_SEARCH is " ++ ", ".intercalate vectorOptions ++ ", and the first one is always given" else "")
+      (if f = vectorSearch then "; the order of VECTOR_SEARCH is " ++ ", ".intercalate vectorOptions ++ ", or, where the call gives one value in place of the query table (a contract with one table), " ++ ", ".intercalate valueOptions ++ ", and the first one is always given" else "")
   | .outputNames f => "the contract of " ++ f ++ ": the columns of the output need one name each, all different, also from those of the input that it keeps"
   | .type f => "the contract of " ++ f ++ ": it has an array of arrays, which GoogleSQL does not have"
   | .callee f => "two contracts have the same callee " ++ f ++ ": give each a variant of its own"
@@ -412,6 +412,9 @@ theorem withKnown_all {P : ContractDecl → Prop} {cs : List ContractDecl} (h : 
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (List.mem_filter.1 hy).1
     exact h2 _ (h1 _ _ (h x hx))
 
+/-- 意味: `VECTOR_SEARCH` の契約が、検索の表の代わりに 1 つの値（`query_value`）を渡す呼び出しについてのものであること。 -/
+def valued (c : ContractDecl) : Bool := c.callee.fn = vectorSearch && c.options.contains queryValue
+
 /-- 意味: 契約 1 つを断る理由。 -/
 def refusal (c : ContractDecl) : List DeclareRefusal :=
   let f := c.callee.fn
@@ -461,7 +464,7 @@ def clash (c c' : ContractDecl) : List DeclareRefusal :=
   (if c.knows.isSome ∧ c.knows = c'.knows then [.knownTwice c.callee.fn] else []) ++
   spelled c.callee.fn c'.callee.fn ++
   (if same ∧ (kindOf c.form ≠ kindOf c'.form ∨ c.callee.model.isSome ≠ c'.callee.model.isSome ∨ (tablesOf c.form).length ≠ (tablesOf c'.form).length)
-    then [.mixed c.callee.fn] else []) ++
+    then (if valued c ≠ valued c' ∧ kindOf c.form = kindOf c'.form ∧ (c.callee.model.isSome || c'.callee.model.isSome) = false then [] else [.mixed c.callee.fn]) else []) ++
   (if same ∧ c.placement ≠ c'.placement then [.placements c.callee.fn] else []) ++
   (match c.callee.model, c'.callee.model with
     | some m, some m' => spelled m m'
@@ -519,6 +522,9 @@ def declaredOptions (fn : String) (ds : List ContractDecl) : List String :=
 def givenBy (c : ContractDecl) (declared : List String) : List Bool :=
   declared.zipIdx.map fun (n, i) => if n = "" then decide (i < (optionsOf c).count "") else decide (n ∈ optionsOf c)
 
+/-- 意味: 契約 `c` の呼び出しで、宣言する定数の引数の名前。検索の行を 1 つの値で渡す `VECTOR_SEARCH` では、その書き方の引数。 -/
+def declaredFor (ds : List ContractDecl) (c : ContractDecl) : List String := if valued c then valueOptions else declaredOptions c.callee.fn ds
+
 /-- The names of the arguments the contract gives, in the order of the declaration. -/
 def inOrder (c : ContractDecl) (declared : List String) : List String := ((declared.zip (givenBy c declared)).filter (·.2)).map (·.1)
 
@@ -526,7 +532,7 @@ def inOrder (c : ContractDecl) (declared : List String) : List String := ((decla
 def refusals (cs : List ContractDecl) : List DeclareRefusal :=
   pairRefusals cs ++ (functions cs).filterMap fun f =>
     let ds := cs.filter (·.callee.fn = f)
-    if ds.all fun c => !(kindOf c.form).isTable || (decide (optionsOf c = inOrder c (declaredOptions f ds)) && (f ≠ vectorSearch || (optionsOf c).head? = vectorOptions.head?))
+    if ds.all fun c => !(kindOf c.form).isTable || (decide (optionsOf c = inOrder c (declaredFor ds c)) && (f ≠ vectorSearch || (optionsOf c).head? = vectorOptions.head?) && (!valued c || (tablesOf c.form).length = 1))
     then none else some (.optionOrder f)
 
 /-! ## Registrations -/
@@ -572,7 +578,7 @@ def Registration.extern (r : Registration) (c : ContractDecl) : Tree.Extern wher
   name := r.answered
   context := some r.context
   contract := c.contract
-  given := if r.kind.isTable then givenBy c (declaredOptions r.fn r.decls) else []
+  given := if r.kind.isTable then givenBy c (declaredFor r.decls c) else []
   spelling := some ⟨r.fn, groupOf r.place = "routine", kindOf c.form ≠ .rowwise || c.placement.isSome⟩
   repeats := c.same.isSome
   exact := c.made
@@ -1055,7 +1061,7 @@ def constantCases (c : ContractDecl) (declared : List String) : List Msg :=
 
 /-- 意味: 表関数の、契約 `c` の呼び出しの場合。引数の順に、モデル、表の列、定数の引数の型と値を述べ、そのときの結果の列を述べる。 -/
 def caseMsg (cs : List ContractDecl) (r : Registration) (ret : ContractDecl → Msg) (c : ContractDecl) : List Msg :=
-  let options := constantCases c (declaredOptions r.fn r.decls)
+  let options := constantCases c (declaredFor r.decls c)
   let relations := (cutInto c.inputs ((tablesOf c.form).map (·.length))).map fun names => argMsg "ARG_KIND_RELATION" "REQUIRED" none
     [("extra_relation_input_columns_allowed", [.bool (kindOf c.form = .rowwise)]),
      ("relation_input_schema", [.msg (.mk "googlesql.TVFRelationProto"
@@ -1071,7 +1077,7 @@ def tableFunctionMsg (cs : List ContractDecl) (r : Registration) (c : ContractDe
   let model := c.callee.model.isSome
   let relation := argMsg "ARG_KIND_RELATION" "REQUIRED" none [("extra_relation_input_columns_allowed", [.bool true])]
   let relations := (relationsOf c).map fun _ => relation
-  let options := declaredOptions r.fn r.decls
+  let options := declaredFor r.decls c
   let option := fun (n : String) (byPosition : Bool) => argMsg "ARG_KIND_EXPR_ARBITRARY" "OPTIONAL" none (named n byPosition ++ omittedOptions)
   let args := (if model then [argMsg "ARG_KIND_MODEL" "REQUIRED" none []] else []) ++
     if r.fn = vectorSearch then
@@ -1083,7 +1089,7 @@ def tableFunctionMsg (cs : List ContractDecl) (r : Registration) (c : ContractDe
       .msg (.mk "googlesql.TVFRelationColumnProto" [("name", [.str (toString i ++ ":" ++ name)]), ("is_passthrough_column", [.bool true])])
     let table := if kindOf d.form = .rowwise then [copied (if model then 1 else 0)] else []
     let new := columnMsgs "googlesql.TVFRelationColumnProto" (outOf d.form)
-    let cols := if d.made then [whole 2 "query", whole 0 "base"] ++ columnMsgs "googlesql.TVFRelationColumnProto" [("distance", .float64)]
+    let cols := if d.made then (if valued d then [] else [whole 2 "query"]) ++ [whole 0 "base"] ++ columnMsgs "googlesql.TVFRelationColumnProto" [("distance", .float64)]
       else if d.contract.place = .before then new ++ table else table ++ new
     .mk "googlesql.FunctionArgumentTypeProto"
       [("kind", [.enum "ARG_KIND_RELATION"]), ("num_occurrences", [.int (-1)]),
@@ -1133,9 +1139,24 @@ def modelEntries (cs used : List ContractDecl) : List Entry :=
   ((models cs).filter fun (m, _, _) => used.any fun c => c.callee.model = some m).map fun (_, p, i) =>
     ⟨p.path, "model", p.name, .mk "googlesql.SimpleModelProto" [("id", [.int i]), ("name", [.str p.name])]⟩
 
+/-- 意味: 語の並びの中に、名前を付けて渡す引数 `query_value =>` があること。 -/
+def givesValue : List Tree.Token → Bool
+  | [] => false
+  | .word w :: .sign '=' :: .sign '>' :: ts => fold w = queryValue || givesValue ts
+  | _ :: ts => givesValue ts
+
+/-- **The two forms of `VECTOR_SEARCH` are declared one at a time**, by what the statement writes: with `query_value` the contracts about it, otherwise the others. The numbers of the
+registrations are those of all contracts, so that they are found again in the answer.
+
+意味: 登録 `r` のうち、文 `sql` を解析する要求で宣言する契約だけを残したもの。`VECTOR_SEARCH` では、文が `query_value` を渡すかどうかに合う契約。合うものが無ければ、そのまま。 -/
+def Registration.forText (sql : String) (r : Registration) : Registration :=
+  if r.fn ≠ vectorSearch then r else match r.decls.filter fun c => valued c = givesValue (Tree.tokensSeen sql.toList) with
+    | [] => r
+    | ds => { r with decls := ds }
+
 /-- 意味: 契約から作る、カタログに載せるもののすべて。モデルは、文が名前を挙げる契約のものだけを載せる。 -/
 def contractEntries (cs : List ContractDecl) (sql : String) : List Entry :=
-  functionEntries cs (registrations cs) ++ modelEntries cs (cs.filter (mentions sql))
+  functionEntries cs ((registrations cs).map (·.forText sql)) ++ modelEntries cs (cs.filter (mentions sql))
 
 /-! ### Functions of BigQuery the analyzer does not know
 
@@ -1248,7 +1269,8 @@ declaration, because it comes last in both lists; were it another, no contract w
 意味: 文 `sql` を解析する要求に載せる契約。プロジェクトの契約と、文が呼ぶのに契約の無い `VECTOR_SEARCH` の、列の決まらない宣言。 -/
 def declaredIn (cs : List ContractDecl) (sql : String) : List ContractDecl :=
   let own := cs.filter (!·.made)
-  if callsFn vectorSearch [] (Tree.tokensSeen sql.toList) && !own.any (·.callee.fn = vectorSearch) then own ++ [({} : Searched).contract 0] else own
+  if callsFn vectorSearch [] (Tree.tokensSeen sql.toList) && !own.any (·.callee.fn = vectorSearch) then own ++
+    [({ value := givesValue (Tree.tokensSeen sql.toList), options := if givesValue (Tree.tokensSeen sql.toList) then [queryValue] else [] } : Searched).contract 0] else own
 
 /-- A type of the root catalog is looked up only where a type is written, whatever the letter case, and after the names the analyzer has itself; tables, columns, functions and variables
 of the same name are kept apart from it (`SimpleCatalog::GetType`).

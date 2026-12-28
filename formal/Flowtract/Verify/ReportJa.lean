@@ -646,7 +646,7 @@ def evaluationsTemplate : Template := ofAsks "" "" (Translate.evaluationsAsks ho
 
 /-- 意味: 外部の処理の契約についての前提の文のすべて（`Translate.contractAsks`）。 -/
 def contractTemplates : List Template :=
-  (choices [[[Translate.contractAsk hole hole hole], [Translate.madeAsk hole]], [Translate.typesAsk hole] :: [Translate.typesAsk hole, Translate.resultColumnsAsk] ::
+  (choices [[[Translate.contractAsk hole hole hole], [Translate.madeAsk hole], [Translate.madeValueAsk hole]], [Translate.typesAsk hole] :: [Translate.typesAsk hole, Translate.resultColumnsAsk] ::
       ([] :: [Translate.resultColumnsAsk] :: [some .before, some .after, none].map (fun p => [Translate.rowwiseAsk p])).flatMap fun x => [x, Translate.constantsAsk hole :: x],
     [[], [Translate.collationAsk]], [] :: [Translate.onceAsk] :: [Translate.knownAsk hole] :: [false, true].flatMap (fun run => [none, some hole].map fun ns => [Translate.sameAsk run ns]),
     [[], [Translate.guardedAsk], [Translate.namedAsk], [Translate.definedAsk], [Translate.projectAsk], [Translate.definedAsk, Translate.openTypesAsk hole], [Translate.namedAsk, Translate.projectAsk], [Translate.definedAsk, Translate.projectAsk], [Translate.definedAsk, Translate.openTypesAsk hole, Translate.projectAsk], [Translate.libraryAsk]],

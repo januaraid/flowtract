@@ -13,7 +13,7 @@ namespace Flowtract.Translate
 
 open Flowtract.GoogleSql
 open Flowtract.GoogleSql.Core (SqlType)
-open Flowtract.GoogleSql.Tree.Template (vectorOptions)
+open Flowtract.GoogleSql.Tree.Template (vectorOptions valueOptions queryValue)
 
 theorem sublist_filter {α : Type _} [DecidableEq α] : ∀ {l s : List α}, l.Nodup → s.Sublist l → s = l.filter (decide <| · ∈ s)
   | [], s, _, h => by simp [List.sublist_nil.1 h]
@@ -50,18 +50,39 @@ theorem zip_inj {α β : Type _} : ∀ {l l' : List (α × β)}, l.map (·.1) = 
     rw [Prod.ext h.1 k.1, zip_inj h.2 k.2]
 
 /-- 意味: 契約の、渡す定数の引数の並び。形 `s` では、`VECTOR_SEARCH` の引数のそれぞれが、形にあるかどうか。 -/
-theorem givenBy_shape {s : Searched} {i : Nat} (h : s.listed = true) : givenBy (s.contract i) vectorOptions = vectorOptions.map fun n => decide (n ∈ s.options) := by
+theorem givenBy_shape {s : Searched} {i : Nat} (h : s.listed = true) : givenBy (s.contract i) s.declared = s.declared.map fun n => decide (n ∈ s.options) := by
   simp only [Searched.listed, Bool.and_eq_true, decide_eq_true_eq] at h
+  replace h := h.1
   have ho : optionsOf (s.contract i) = s.options := by
     unfold optionsOf
     rw [ite_eq_right (show ¬ takesRow (s.contract i) = true by simp [takesRow, Searched.contract])]
-    unfold Searched.contract
+    show (if s.options = [] then List.replicate s.consts.length "" else s.options) = s.options
     split
     · rename_i h0
       rw [show s.options = [] from h0] at h ⊢
       simp [h.2]
     · rfl
-  simp [givenBy, ho, vectorOptions, Tree.Template.vectorOptionsRule]
+  unfold Searched.declared
+  split <;> simp [givenBy, ho, vectorOptions, Tree.Template.vectorOptionsRule, valueOptions, Tree.Template.valueOptionsRule, queryValue]
+
+/-- 意味: 形 `s` の契約が、検索の行を 1 つの値で渡す呼び出しについてのものであるのは、形がそうであるときだけである。 -/
+theorem valued_shape {s : Searched} {i : Nat} (h : s.listed = true) : valued (s.contract i) = s.value := by
+  simp only [Searched.listed, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨⟨h1, h2⟩, h3⟩ := h
+  have h1 := List.isSublist_iff_sublist.1 h1
+  have e : valued (s.contract i) = s.options.contains queryValue := by simp [valued, Searched.contract]
+  rw [e]
+  cases hv : s.value with
+  | false =>
+    rw [Bool.eq_false_iff]
+    intro hc
+    have := h1.subset (List.contains_iff_mem.1 hc)
+    rw [Searched.declared, hv] at this
+    revert this; decide
+  | true =>
+    simp only [hv, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq] at h3
+    obtain ⟨-, x, hx, hq, -⟩ := h3
+    exact List.contains_iff_mem.2 (hq ▸ (List.of_mem_zip (a := x.1) (b := x.2) hx).1)
 
 /-- 意味: プロジェクトの契約 `cs` のどれにも、Flowtract が作った印が無いなら、呼び出しの形から作った契約のうち、1 つの呼び出しに合うものは、1 つだけである。 -/
 theorem made_apart {cs : List ContractDecl} {made : List Searched} (hp : ∀ x ∈ cs, x.made = false) {e e' : Tree.Extern}
@@ -70,8 +91,8 @@ theorem made_apart {cs : List ContractDecl} {made : List Searched} (hp : ∀ x �
     (t : e.takes name sig model rs vs = true) (t' : e'.takes name sig model rs vs = true) : e.contract = e'.contract := by
   have key : ∀ {e : Tree.Extern}, e ∈ externs (withSearches cs made) → e.exact = true → e.takes name sig model rs vs = true →
       ∃ (s : Searched) (i : Nat), (made.eraseDups.filter (·.listed))[i]? = some s ∧ e.contract = (s.contract i).contract ∧ s.listed = true ∧
-        (vectorOptions.map fun n => decide (n ∈ s.options)) = (vs.map fun v => decide (v ≠ Tree.omitted)) ∧
-        ((Tree.relationColumns rs).map (·.map (·.2))) = [(s.base.map (·.2)).map some, (s.query.map (·.2)).map some] ∧
+        (s.declared.map fun n => decide (n ∈ s.options)) = (vs.map fun v => decide (v ≠ Tree.omitted)) ∧
+        ((Tree.relationColumns rs).map (·.map (·.2))) = (s.base.map (·.2)).map some :: (if s.value then [] else [(s.query.map (·.2)).map some]) ∧
         (Tree.relationColumns rs).flatten.map (·.1) = ((s.base ++ s.query).map (·.1)).map some ∧
         ((vs.zip (Tree.constTypes sig)).filter fun x => decide (x.1 ≠ Tree.omitted)).map (·.2) = s.consts.map some := by
     intro e h x t
@@ -98,26 +119,47 @@ theorem made_apart {cs : List ContractDecl} {made : List Searched} (hp : ∀ x �
             rcases withSearches_only.2 _ d1 with d1 | ⟨-, s', -, i', rfl⟩
             · exact absurd (d2.trans hf) (ho d d1)
             · rfl
-        simp [Registration.extern, hk, declaredOptions, hf]
-      · exact of_decide_eq_true ct
+        have hd : declaredFor r.decls (s.contract i) = s.declared := by
+          unfold declaredFor Searched.declared
+          rw [valued_shape hl]
+          rfl
+        simp [Registration.extern, hk, hd]
+      · have ct := of_decide_eq_true ct
+        rw [ct]
+        split <;> rfl
     · obtain ⟨d, hd, rfl⟩ := List.mem_map.1 h
       cases x
   obtain ⟨s, i, hs, h1, hl, a1, a2, a3, a4⟩ := key h x t
   obtain ⟨s', i', hs', h1', hl', b1, b2, b3, b4⟩ := key h' x' t'
   have e1 : s = s' := by
+    have ev : s.value = s'.value := by
+      have := congrArg List.length (a2.symm.trans b2)
+      cases hv : s.value <;> cases hv' : s'.value <;> simp [hv, hv'] at this ⊢
+    have ed : s.declared = s'.declared := by unfold Searched.declared; rw [ev]
     have o : s.options = s'.options := by
-      have hn : vectorOptions.Nodup := by decide
-      have sub : ∀ {s : Searched}, s.listed = true → s.options.Sublist vectorOptions := fun h => by
+      have hn : s.declared.Nodup := by unfold Searched.declared; split <;> decide
+      have sub : ∀ {s : Searched}, s.listed = true → s.options.Sublist s.declared := fun {s} h => by
         simp only [Searched.listed, Bool.and_eq_true] at h
-        exact List.isSublist_iff_sublist.1 h.1
-      rw [sublist_filter hn (sub hl), sublist_filter hn (sub hl')]
+        exact List.isSublist_iff_sublist.1 h.1.1
+      rw [← ed] at b1
+      rw [sublist_filter hn (sub hl), sublist_filter hn (show s'.options.Sublist s.declared from ed ▸ sub hl')]
       exact List.filter_congr fun n hn => List.map_inj_left.1 (a1.trans b1.symm) n hn
     have u := a2.symm.trans b2
-    simp only [List.cons.injEq, and_true] at u
+    simp only [List.cons.injEq] at u
     have n := some_inj (a3.symm.trans b3)
     rw [List.map_append, List.map_append] at n
     have tb := some_inj u.1
-    have tq := some_inj u.2
+    have tq : s.query.map (·.2) = s'.query.map (·.2) := by
+      cases hv : s.value with
+      | true =>
+        have none {s : Searched} (h : s.listed = true) (hv : s.value = true) : s.query = [] := by
+          simp only [Searched.listed, hv, Bool.not_true, Bool.false_or, Bool.and_eq_true, List.isEmpty_iff] at h
+          exact h.2.1
+        rw [none hl hv, none hl' (ev ▸ hv)]
+      | false =>
+        have u2 := u.2
+        rw [← ev, hv] at u2
+        exact some_inj (List.cons.inj u2).1
     obtain ⟨n1, n2⟩ := List.append_inj n (by simpa using congrArg List.length tb)
     have q := zip_inj n1 tb
     have q' := zip_inj n2 tq

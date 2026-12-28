@@ -146,7 +146,7 @@ def readColumnRule : Grounded (String → Option String) where
 /-- 意味: 関数が読む、入力の列の名前。 -/
 def readColumn : String → Option String := readColumnRule.rule
 
-/-- 意味: `VECTOR_SEARCH` の定数の引数と、その根拠。最初の `column_to_search` は、必ず、2 つの表の間に名前を付けずに渡す。検索の行を 1 つの値で渡す書き方（`query_value`）は、含まない。 -/
+/-- 意味: `VECTOR_SEARCH` の定数の引数と、その根拠。最初の `column_to_search` は、必ず、2 つの表の間に名前を付けずに渡す。検索の行を 1 つの値で渡す書き方の引数は、`valueOptionsRule`。 -/
 def vectorOptionsRule : Grounded (List String) where
   rule := ["column_to_search", "query_column_to_search", "top_k", "distance_type", "options"]
   grounds := [.states "search_functions#vector_search"]
@@ -154,11 +154,23 @@ def vectorOptionsRule : Grounded (List String) where
 /-- 意味: `VECTOR_SEARCH` の定数の引数。 -/
 def vectorOptions : List String := vectorOptionsRule.rule
 
+/-- 意味: `VECTOR_SEARCH` で、検索の表の代わりに、検索の行を 1 つの値で渡す引数の名前。 -/
+def queryValue : String := "query_value"
+
+/-- 意味: 検索の行を 1 つの値（`query_value`）で渡す `VECTOR_SEARCH` の定数の引数と、その根拠。文字列でも探す検索の引数（`lexical_search_columns`、`lexical_search_query_value`）は、含まない。 -/
+def valueOptionsRule : Grounded (List String) where
+  rule := ["column_to_search", queryValue, "top_k", "distance_type", "options"]
+  grounds := [.states "search_functions#vector_search"]
+
+/-- 意味: 検索の行を 1 つの値で渡す `VECTOR_SEARCH` の定数の引数。 -/
+def valueOptions : List String := valueOptionsRule.rule
+
 /-- 意味: 定数の引数を、契約に書く順に並べたもの。`VECTOR_SEARCH` では、名前の無いものにも位置から名前を付け、参照文書の順にする。 -/
 def ordered (fn : String) (consts : List (String × List Token)) : List (String × List Token) :=
   if fn = "VECTOR_SEARCH" then
-    let named := (consts.zip (vectorOptions ++ consts.map (·.1))).map fun (c, n) => if c.1 = "" then (n, c.2) else c
-    vectorOptions.flatMap (fun n => named.filter (·.1 = n)) ++ named.filter fun c => !vectorOptions.contains c.1
+    let all := if consts.any (·.1 = queryValue) then valueOptions else vectorOptions
+    let named := (consts.zip (all ++ consts.map (·.1))).map fun (c, n) => if c.1 = "" then (n, c.2) else c
+    all.flatMap (fun n => named.filter (·.1 = n)) ++ named.filter fun c => !all.contains c.1
   else consts
 
 /-- 意味: 表関数の呼び出しの契約の書き出し。
@@ -179,7 +191,9 @@ def tableText (written : String → String) (cut : List Token → List (List Tok
   let form := match newColumns fn settings with
     | some new => ".rowwise " ++ listText [read.1] ++ " " ++ listText new
     | none =>
-      if fn = "VECTOR_SEARCH" then ".tables " ++ listText [columns 0, columns 1] ++
+      if fn = "VECTOR_SEARCH" ∧ consts.any (·.1 = queryValue) then ".tables " ++ listText [columns 0] ++
+        " [(\"base\", .struct [" ++ hole "names and types of all columns of table 1" ++ "]), (\"distance\", .float64)]"
+      else if fn = "VECTOR_SEARCH" then ".tables " ++ listText [columns 0, columns 1] ++
         " [(\"query\", .struct [" ++ hole "names and types of all columns of table 2" ++ "]), (\"base\", .struct [" ++ hole "names and types of all columns of table 1" ++ "]), (\"distance\", .float64)]"
       else (if tables = 1 then ".table " ++ columns 0 else ".tables " ++ listText ((List.range tables).map columns)) ++ " [" ++ hole "names and types of all columns of the result" ++ "]"
   let deciding := if fn = "ML.GENERATE_TEXT" then ["flatten_json_output", "ground_with_google_search"] else if fn = "ML.GENERATE_EMBEDDING" then ["flatten_json_output"] else []
