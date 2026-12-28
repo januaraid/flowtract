@@ -637,7 +637,7 @@ abbrev yesExpr : Core.Expr := .lit .bool (Value.bool true)
 def heldBack (hs : List Hoist) (other : String) : String × String :=
   if hs.any fun | .fresh .zero => true | _ => false then
     ("TO_JSON_STRING of a value with a FLOAT64 inside, which BigQuery writes as 0 or as -0 if it is -0.0", "an expression without one (for a FLOAT64 x, write x + 0.0, which is never -0.0)")
-  else (other, "an expression without one")
+  else (other, "an expression without one; the value can be computed first, as a column of a subquery in FROM, and the condition can read that column (also as the argument of a function)")
 
 /-- The join of two plans. A condition with a subquery or an external call becomes the filter over all pairs of rows; for an outer join it is
 refused. `hs` has to be evaluated before the condition `c`. -/
@@ -648,7 +648,7 @@ def joinPlan (D : Decls) (o : Outer) (h : Head) (kind : String) (j : Core.JoinKi
   | [] => do checked D o (← pick (slots cols) h.cols (pairs c))
   | _ :: _ => do
     if kind ≠ "INNER" then
-      let p := heldBack hs ("a subquery or an external call in the condition of an outer join, or of a MERGE, where BigQuery itself refuses a subquery that reads a table (a WITH expression, or a call of a temporary " ++
+      let p := heldBack hs ("a subquery or an external call in the condition of an outer join, or of a MERGE, where BigQuery itself refuses a subquery that reads a table (a WITH expression, or a call of a SQL " ++
         "function with a computed argument, counts as a subquery if a variable or parameter is read more than once or only inside IF, CASE, AND and the like)")
       refuse (.value "ResolvedJoinScan" "expression" p.1 p.2)
     let q ← checked D o (← pick (slots cols) cols (pairs yesExpr))
