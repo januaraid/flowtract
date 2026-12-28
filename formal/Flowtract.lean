@@ -66,6 +66,7 @@ import Flowtract.Words.Parts.Meta
 import Flowtract.Words.Parts.Clocks
 import Flowtract.Words.Parts.Rights
 import Flowtract.Words.Parts.Sound
+import Flowtract.Words.Parts.Sizes
 import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
@@ -92,6 +93,7 @@ import Flowtract.Words.Parts.Rand
 import Flowtract.Words.Parts.TreeParts
 import Flowtract.Words.Parts.Liftb
 import Flowtract.Words.Parts.WindowsJson
+import Flowtract.Words.Parts.Assess
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc
@@ -134,6 +136,8 @@ import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.AggRows
 import Flowtract.GoogleSql.Core.Nodes
+import Flowtract.GoogleSql.Core.Ntile
+import Flowtract.GoogleSql.Core.Freedom
 import Flowtract.GoogleSql.Core.Keeps
 import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Asserts
@@ -161,6 +165,8 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceForms
 import Flowtract.GoogleSql.Tree.Script.ReferenceSim
 import Flowtract.GoogleSql.Tree.Script.ReferenceWorked
 import Flowtract.GoogleSql.Tree.Script.ReferenceDeleted
+import Flowtract.GoogleSql.Tree.Script.ReferenceFit
+import Flowtract.GoogleSql.Tree.Script.ReferenceWorkedForms
 import Flowtract.GoogleSql.Tree.Script.ReferenceQuery
 import Flowtract.GoogleSql.Tree.Script.ReferenceTime
 import Flowtract.GoogleSql.Tree.Script.ReferenceWhole
@@ -168,6 +174,11 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceClock
 import Flowtract.Translate.ReferenceNodes
 import Flowtract.Translate.ReferenceSaid
 import Flowtract.Translate.ReferenceLive
+import Flowtract.GoogleSql.Tree.Script.Said.Blocks
+import Flowtract.GoogleSql.Tree.Script.Said.Fields
+import Flowtract.GoogleSql.Tree.Script.Said.Checks
+import Flowtract.GoogleSql.Tree.Script.Said.Loops
+import Flowtract.Translate.Said.Transaction
 import Flowtract.Translate.ViewsApart
 import Flowtract.GoogleSql.Tree.Script.ReferenceViews
 import Flowtract.Translate.ScriptForms
@@ -374,6 +385,7 @@ import Flowtract.Verify.Asks
 import Flowtract.Verify.Topics
 import Flowtract.Verify.Render
 import Flowtract.Verify.InputPremises
+import Flowtract.Verify.SizePremises
 import Flowtract.Verify.ReadingJa
 import Flowtract.Verify.ReportJa
 import Flowtract.Verify.Saved
@@ -398,6 +410,8 @@ import Flowtract.Assess.Overview
 import Flowtract.Assess.Render
 import Flowtract.Assess.Collect
 import Flowtract.Assess.Refused
+import Flowtract.Assess.Cause
+import Flowtract.Assess.Roots
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review

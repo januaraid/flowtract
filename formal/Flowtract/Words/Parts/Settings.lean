@@ -345,6 +345,9 @@ reading_phrase settingsTypeRest (n : Nat) (ps : List GoogleSql.Lex.Piece) : "開
 reading_phrase settingsTypeText (s : String) : "文字列{s}が、1 つの型として読めるかどうか" := Adapter.typeText s
 reading_phrase dbtContractTextProblems (e : Adapter.Json) : "dbt のモデル{e}の、強制される契約の列のうち、名前か型が決まった形でないものの一覧" := Adapter.Dbt.contractTextProblems e
 reading_noun dbtKeysReadElsewhere : "ほかの種類のノードで dbt が読むキーの一覧" := Adapter.Dbt.keysReadElsewhere
+reading_noun dbtLaterKeyPremise : "dbt 2 の定める名前のキーについて確認を求める文" := Adapter.Dbt.laterKeyPremise
+reading_noun dbtLaterFields : "dbt 2 の定める名前のキーの表" := Adapter.Dbt.laterFields
+reading_phrase dbtWithLater (table : List Adapter.Field) : "キーの表{table}に、dbt 2 の定める名前のキーを、対応しない設定として加えた表" := Adapter.Dbt.withLater table
 reading_noun dbtElsewhereKeyPremise : "ほかの種類のノードで読まれるキーについて確認を求める文" := Adapter.Dbt.elsewhereKeyPremise
 reading_phrase dbtUnknownKeyPremise (k : String) : "表に無いキー{k}について確認を求める文" := Adapter.Dbt.unknownKeyPremise k
 reading_phrase dbtOptionShapes (e : Adapter.Json) : "dbt が要素{e}について OPTIONS の中にそのまま書く設定と、その形の表" := Adapter.Dbt.optionShapes e
@@ -406,6 +409,8 @@ reading_phrase dbtWrittenValue (v : Adapter.Json) : "設定の値{v}を、文に
 reading_phrase dbtFunctionBodyProblems (e : Adapter.Json) : "dbt の関数の要素{e}の、本体と設定のうち、書き入れる場所を終わらせうるものの一覧" := Adapter.Dbt.functionBodyProblems e
 reading_phrase dbtFunctionTextProblems (e : Adapter.Json) : "dbt の関数の要素{e}の文字列のうち、書き入れる場所を終わらせうるものの一覧" := Adapter.Dbt.functionTextProblems e
 reading_phrase dbtFunctionProblems (e : Adapter.Json) : "dbt の関数の要素{e}を、関数を定義するだけのものとは扱えない理由の一覧（フックと、標準でない作り方）" := Adapter.Dbt.functionProblems e
+reading_phrase dbtFunctionText (e : Adapter.Json) : "dbt の関数の要素{e}を作るために dbt の送る文（分からなければ値なし）" := Adapter.Dbt.functionText? e
+reading_names Flowtract.Adapter.Dbt.function_sent : ctx => "マニフェストの文脈", inc => "増分のマニフェスト", fr => "全件更新のマニフェスト", e => "関数の要素", n => "読んだノード", text => "送る文"
 reading_phrase dbtBehindEphemeral (l : List (String × List String)) (id x : String) : "一時的なモデルの一覧{l}で、識別名{id}から一時的なモデルだけを通って、一時的なモデルでない{x}にたどり着く" := Adapter.Dbt.BehindEphemeral l id x
 reading_phrase dbtIsThroughEphemeral (l : List (String × List String)) (id x : String) : "一時的なモデルの一覧{l}で、識別名{id}から一時的なモデルだけを通って、一時的なモデル{x}にたどり着く"
   note "出発点が、それ自体、一時的なモデルなら、たどり着く先に入る。" := Adapter.Dbt.ThroughEphemeral l id x
@@ -420,7 +425,7 @@ reading_noun dbtHookFields : "dbt のフックのキーの表" := Adapter.Dbt.ho
 reading_noun dbtPartitionFields : "dbt の設定 partition_by のキーの表" := Adapter.Dbt.partitionFields
 reading_phrase dbtWithCustom (custom : Bool) (table : List Adapter.Field) (obj : Adapter.Json) :
     "キーの表{table}に、{obj}に書かれた表に無いキーを、外部で確認する事実を伴うものとして加えた表（加えるか：{custom}）"
-  note "加えないときは、もとの表のまま。dbt は、利用者が決めた名前のキーを設定と列の記述に書くことを許す。" := Adapter.Dbt.withCustom custom table obj
+  note "加えないときは、dbt 2 の定める名前のキーだけを、対応しない設定として加える。dbt は、利用者が決めた名前のキーを設定と列の記述に書くことを許す。" := Adapter.Dbt.withCustom custom table obj
 reading_phrase dbtHookProblems (c : Adapter.Dbt.Context) (key : String) (e : Adapter.Json) :
     "dbt のモデル{e}の、名前{key}のフックのうち実行されるもので、送られる SQL を成果物から決められないものの一覧（文脈は{c}）"
   note "SQL が無いもの、値の決まらない Jinja が残るもの、注釈か引用符が閉じないまま終わるもの。" := Adapter.Dbt.hookProblems c key e
@@ -475,8 +480,8 @@ reading_phrase asUnreadItem (t : Translate.Desk) (j k : Nat) (s : GoogleSql.Tree
 reading_phrase asUnreadJob (t : Translate.Desk) (j : Nat) (s : GoogleSql.Tree.Scope) (texts : List String) :
     "番号{j}から始まるジョブ{texts}を順に読み、最初に断られた文についての解析器の答えと、断った理由（読み取りに渡すものは{t}、最初の文から見える範囲は{s}）"
   note "ジョブの番号は 0 から数える。断られた文が無いか、解析器の答えが無くて分からないときは値なし。ジョブを文に分けられないときは、ジョブの構文木の答えとその理由。" := Assess.unreadJob t j s texts
-reading_phrase asRefusedStatement (D : GoogleSql.Tree.Decls) (stop : Translate.Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals)) :
-    "ノードの文が断られたことによる妨げの一覧（宣言は{D}、終わり方は{stop}、断られた文についての解析器の答えと理由は{found}）"
+reading_phrase asRefusedStatement (D : GoogleSql.Tree.Decls) (stop : Translate.Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals × String)) :
+    "ノードの文が断られたことによる妨げの一覧（宣言は{D}、終わり方は{stop}、断られた文についての解析器の答え、理由、場所は{found}）"
   note "断られた文が分かれば、その文の理由のすべてを挙げる。分からなければ、終わり方から分かる妨げを挙げる。" := Assess.refusedStatement D stop found
 reading_noun asProgress (α : Type) : "解析器の答えを待つか終わったかのどちらか（終われば{α}を渡す）" := Assess.Progress α
 reading_phrase asProgressNeed {α : Type} (requests : List Translate.Request) : "解析器への要求{requests}の答えを待つこと" := (Assess.Progress.need requests : Assess.Progress α)

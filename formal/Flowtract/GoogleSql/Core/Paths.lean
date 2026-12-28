@@ -125,6 +125,15 @@ of the refresh, which are failures of the run although no reader meets them.
 パイプラインの実行の失敗として数えるために置く。 -/
 def refreshOf (n : String) : String := n ++ "@kept"
 
+/-- 意味: モデルの中のノードの名前 `n` を、利用者の書いた名前にしたもの。マテリアライズドビューの作成と更新の計算（`refreshOf`）は、そのビューの名前で示す。 -/
+def ownerOf (n : String) : String := if "@kept".toList <:+ n.toList then String.ofList (n.toList.take (n.toList.length - 5)) else n
+
+theorem ownerOf_refreshOf (n : String) : ownerOf (refreshOf n) = n := by
+  have h : (refreshOf n).toList = n.toList ++ "@kept".toList := by simp [refreshOf]
+  have l : ("@kept".toList).length = 5 := by decide
+  unfold ownerOf
+  rw [h, ite_eq_left (List.suffix_append ..), List.length_append, l, Nat.add_sub_cancel, List.take_left, String.ofList_toList]
+
 /-- 意味: どの場合の文も並べたもの。場合によらず文のすべてを数えるものは、どれもここから作る。 -/
 abbrev Update.every (u : Update) : Segment := u.create ++ u.update ++ u.refresh.getD [] ++ u.rebuild.getD []
 

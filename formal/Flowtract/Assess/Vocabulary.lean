@@ -16,7 +16,8 @@ Origin: the function names are every name the pinned analyzer module answers to
 the two), and the headings of the function reference of BigQuery as read on 2026-12-22, with the
 functions of BigQuery ML and AI; the operator names and the node kinds are the names the module
 contains. The names of the options of a signature are the fields of the two messages of the
-descriptor set of the module that hold them. That a list is complete is not claimed.
+descriptor set of the module that hold them. That a list is complete is not claimed, except that every
+function the conversion accepts by a name is in it (`Flowtract.Help.Guides`, where the build fails otherwise).
 -/
 
 namespace Flowtract.Assess
@@ -39,7 +40,7 @@ def functionNames : List String :=
     "AVG", "BAG_OF_WORDS", "BIT_AND", "BIT_COUNT", "BIT_OR", "BIT_XOR", "BOOL", "BOOL_ARRAY", "BYTE_LENGTH",
     "CAST", "CBRT", "CEIL", "CEILING", "CHANGES", "CHARACTER_LENGTH", "CHAR_LENGTH", "CHR", "COALESCE",
     "CODE_POINTS_TO_BYTES", "CODE_POINTS_TO_STRING", "COLLATE", "CONCAT", "CONTAINS_SUBSTR", "CORR", "COS",
-    "COSH", "COSINE_DISTANCE", "COT", "COTH", "COUNT", "COUNTIF", "COVAR_POP", "COVAR_SAMP", "CSC", "CSCH",
+    "COSH", "COSINE_DISTANCE", "COT", "COTH", "COUNT", "COUNTIF", "COVAR_POP", "COVAR_SAMP", "CRC32C", "CSC", "CSCH",
     "CUME_DIST", "CURRENT_DATE", "CURRENT_DATETIME", "CURRENT_TIME", "CURRENT_TIMESTAMP", "DATE", "DATETIME",
     "DATETIME_ADD", "DATETIME_BUCKET", "DATETIME_DIFF", "DATETIME_SUB", "DATETIME_TRUNC", "DATE_ADD",
     "DATE_BUCKET", "DATE_DIFF", "DATE_FROM_UNIX_DATE", "DATE_SUB", "DATE_TRUNC", "DENSE_RANK",

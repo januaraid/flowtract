@@ -1,7 +1,9 @@
+import Flowtract.GoogleSql.Core.Freedom
 import Flowtract.GoogleSql.Tree.Script.Flag
 import Flowtract.Schema.Import
 import Flowtract.Translate.Contracts
 import Flowtract.Translate.Declare
+import Flowtract.Translate.Signature
 
 /-!
 # Flowtract.Translate.Render — how a translation is written
@@ -288,14 +290,43 @@ def sizeName : SizeKind → String
   | .rowNumber => "rowNumber"
   | .length => "length"
 
-/-- 意味: 実行環境の容量についての前提が、確認するよう求めること。 -/
-def sizeAsk : SizeKind → Ask
-  | .count => { en := "Every number of rows that a COUNT gives in this run is within INT64."
-                ja := "この実行で COUNT が返すどの行数も、INT64 に収まる。" }
-  | .rowNumber => { en := "Every number that ROW_NUMBER, RANK, DENSE_RANK or NTILE gives in this run is within INT64, and so is every number that the formal model gives to the rows of a table to follow them through a statement such as MERGE."
-                    ja := "この実行で ROW_NUMBER、RANK、DENSE_RANK、NTILE が返すどの番号も、INT64 に収まる。MERGE のような文の前後で行を対応させるために、形式モデルが表の行に付ける番号も同じである。" }
-  | .length => { en := "Every length of a string or an array that this run measures or builds is within INT64."
-                 ja := "この実行で測る、または作る文字列や配列のどの長さも、INT64 に収まる。" }
+/-- 意味: 許された実行の違いうるところのそれぞれを、前提の文が述べる句（英語、日本語）。種類は、`GoogleSql.Core.Freedom` が挙げる。 -/
+def freedomText : GoogleSql.Core.Freedom → String × String
+  | .order => ("in whatever permitted order it evaluates the parts of a statement", "文の部分をどの許された順で計算しても")
+  | .dropped => ("also on rows that a condition or a join drops", "条件や結合が落とす行の上で計算しても")
+  | .result => ("whichever permitted result it chooses (RAND, ANY_VALUE, LIMIT without a total order)", "許されたどの結果を選んでも（RAND、ANY_VALUE、全順序の無い LIMIT など）")
+  | .external => ("whichever permitted answer an external call gives", "外部の処理が許されたどの答えを返しても")
+
+/-- 意味: 容量の前提が当てはまる所を述べる文を、つなぐ順に並べたもの（英語、日本語）。実行環境が計算しうるどの所でもよく、許された実行の違いうるところの、どれについてもである。
+証明目標の仮定（`GoogleSql.Core.Closure.SizeFits`）は、許されたどの実行についても、その中で計算しうるどの大きさについても述べるので、文もそう述べる。 -/
+def everywhere : List String × List String :=
+  (", wherever the engine may evaluate it in this run: " :: (GoogleSql.Core.Freedom.all.map fun f => (freedomText f).1).intersperse ", " ++ ["."],
+    "この実行の中で、実行環境が計算しうるどの所でも成り立つものとする。" :: (GoogleSql.Core.Freedom.all.map fun f => (freedomText f).2).intersperse "、" ++ ["、である。"])
+
+/-- 意味: 1 種類の大きさについての、容量の前提。`en` と `ja` は、何が INT64 に収まるかを、つなぐ順に並べたもの。大きさを測る関数の名前は、1 つの要素にする。 -/
+def capacityAsk (en ja : List String) : Ask :=
+  { en := String.join (en ++ everywhere.1)
+    ja := String.join (ja ++ everywhere.2)
+    more := "This is a premise about the capacity of the execution environment. It says nothing about the business data."
+    moreJa := "これは実行環境の容量についての前提であり、業務のデータについては何も述べない。" }
+
+/-- 意味: 種類ごとの、何が INT64 に収まるか（英語、日本語）。 -/
+def sizeParts : SizeKind → List String × List String
+  | .count => (["Every number of rows that a ", "COUNT", ", ", "COUNT(DISTINCT …)", " or ", "COUNTIF", " counts is within INT64"],
+      ["COUNT", "、", "COUNT(DISTINCT …)", "、", "COUNTIF", " が数えるどの行数も、INT64 に収まる。"])
+  | .rowNumber => (["Every number that ", "ROW_NUMBER", ", ", "RANK", " or ", "DENSE_RANK",
+        " gives is within INT64, and so is every number that the formal model gives to the rows of a table to follow them through a statement such as MERGE"],
+      ["ROW_NUMBER", "、", "RANK", "、", "DENSE_RANK",
+        " が返すどの番号も、INT64 に収まる。MERGE のような文の前後で行を対応させるために、形式モデルが表の行に付ける番号も同じである。"])
+  | .length => (["Every length, position, distance or number of bits of a string or a byte sequence that is measured (", "LENGTH", ", ", "CHAR_LENGTH", ", ", "BYTE_LENGTH", ", ",
+        "STRPOS", ", ", "EDIT_DISTANCE", ", ", "BIT_COUNT", ", and the length limit of a column), and the length of every array that is built (", "ARRAY_AGG", " without LIMIT, ",
+        "ARRAY_CONCAT_AGG", ", ", "ARRAY_CONCAT", ", ARRAY(subquery), ", "SPLIT", ", ", "TO_CODE_POINTS", "), is within INT64"],
+      ["測るどの文字列とバイト列の長さ、位置、距離、ビットの数（", "LENGTH", "、", "CHAR_LENGTH", "、", "BYTE_LENGTH", "、", "STRPOS", "、", "EDIT_DISTANCE", "、", "BIT_COUNT",
+        " と、列の長さの制限）も、作るどの配列の長さ（LIMIT の無い ", "ARRAY_AGG", "、", "ARRAY_CONCAT_AGG", "、", "ARRAY_CONCAT", "、ARRAY(副問い合わせ)、", "SPLIT", "、", "TO_CODE_POINTS",
+        "）も、INT64 に収まる。"])
+
+/-- 意味: 実行環境の容量についての前提が、確認するよう求めること。大きさを測るどの処理も、その種類の文が名指しする（`Verify.size_named`）。 -/
+def sizeAsk (k : SizeKind) : Ask := capacityAsk (sizeParts k).1 (sizeParts k).2
 
 /-- 意味: 実行環境の容量についての前提の文。 -/
 def sizeStatement (k : SizeKind) : String := Ask.full [sizeAsk k]
@@ -403,9 +434,9 @@ def readingAsk (run : Bool) : Ask :=
     moreJa := if run then "契約は、1 回の実行の全体で、同じ引数に同じ結果を返すと約束している。証明目標は、この約束を、実行の中と、読むときの中とで別々に使い、両者の間では使わない。ビューが、実行の作ったテーブルにある結果と違う結果を示すこともありうる。" else "" }
 
 /-- 意味: 契約の相手が、引数の型を宣言した関数であること。解析器が初めから持つ関数では、解析器の持つ宣言で決まる。スクリプトの
-作る一時的な JavaScript の関数では、書かれている宣言の型を、変換が契約と比べる（`Tree.Decls.codeCall`）。表を受け取る形の列は、変換されない。 -/
+作る一時的な JavaScript の関数では、書かれている宣言の型を、変換が契約と比べる（`Tree.Decls.codeCall`）。作る文を述べる契約では、その文の書いた型と比べる（`WrittenTypes.Agrees`）。表を受け取る形の列は、変換されない。 -/
 def ContractDecl.takesTyped (c : ContractDecl) : Bool :=
-  c.form.inExpression && !c.form.input.isEmpty && !isOwn c.callee.fn && !isTempFunction c.callee.fn
+  c.form.inExpression && !c.form.input.isEmpty && !isOwn c.callee.fn && !isTempFunction c.callee.fn && (definitionOf? c.callee.variant).isNone
 
 /-- 意味: 式の中で呼ぶ関数の契約について、加えて確認すること。引数の型 `types` が、関数の宣言した型か、渡される型そのものであること。宣言した型なら、型の違う値は、変換してから渡される。 -/
 def typesAsk (types : String) : Ask :=
@@ -436,8 +467,22 @@ def ContractDecl.loads (c : ContractDecl) : Bool := isTempFunction c.callee.fn &
 
 /-- 意味: 関数や手続きの名前だけに結び付く契約について、加えて確認すること。 -/
 def namedAsk : Ask :=
-  { en := "The contract is tied to the name of the function or procedure only: it states neither its parameters by name nor its body, and Flowtract compares it with no definition. When the definition changes, the contract stays in use. Confirm after every change of the definition that it still does what the contract says."
-    ja := "この契約は、関数か手続きの名前だけに結び付く。引数の名前も本体も述べておらず、Flowtract は、契約をどの定義とも比べない。定義が変わっても、契約は使われ続ける。定義を変えるたびに、契約のとおりであることを確認する。" }
+  { en := "The contract is tied to the name of the function or procedure only: it does not state the statement that makes it, and Flowtract sees no statement in the project that makes it. When the definition changes, the contract stays in use. Confirm after every change of the definition that it still does what the contract says. If it is a function, confirm also that it, and every function it calls, reads no table or view that this pipeline writes: no external contract may be stated about data that the pipeline makes itself."
+    ja := "この契約は、関数か手続きの名前だけに結び付く。それを作る文を述べておらず、それを作る文は、プロジェクトに見つからない。定義が変わっても、契約は使われ続ける。定義を変えるたびに、契約のとおりであることを確認する。関数であれば、その関数も、それが呼ぶどの関数も、このパイプラインが書くテーブルやビューを読まないことも確認する。パイプラインが自分で作るデータについて、契約を述べることはできないためである。" }
+
+/-- 意味: 関数を作る文を述べる契約について、加えて確認すること。文が同じままでも、関数のすることは変わりうる。 -/
+def definedAsk : Ask :=
+  { en := "The contract states the statement that makes the function, and a contract with another statement is refused. The function can still change while that statement stays the same: through the functions its body calls, the content of the tables it reads, the files it loads (OPTIONS (library = …)), and the code behind a connection (a remote function). Confirm that it does what the contract says with what these hold in every run."
+    ja := "契約は、関数を作る文を述べており、文の違う契約は断られる。それでも、文が同じまま、関数のすることは変わりうる。本体が呼ぶ関数、読むテーブルの内容、読み込むファイル（OPTIONS (library = …)）、接続の先のコード（リモート関数）が変わるときである。どの実行でも、それらがそのときに持つものについて、関数が契約のとおりであることを確認する。" }
+
+/-- 意味: 契約 `c` が述べる、関数を作る文が、型を書いていないところと、契約の述べる型（`WrittenTypes.open`）。文を述べていないか、文が型をすべて書いていれば、空。 -/
+def ContractDecl.openTypes (c : ContractDecl) : List String :=
+  (((definitionOf? c.callee.variant).bind signature?).map (·.open c)).getD []
+
+/-- 意味: 関数を作る文が型を書いていないところ `places` について、加えて確認すること。ほかの型は、変換が文と比べた。 -/
+def openTypesAsk (places : String) : Ask :=
+  { en := "The statement does not write every type, and Flowtract cannot compare what it leaves out. The function has these types there: [" ++ places ++ "]. For a parameter of ANY TYPE, every call in the SQL to which Flowtract applies this contract passes exactly this type, the names of the fields of a STRUCT included, and no value that would have to be converted; for a result, the function gives exactly this type, or exactly these columns with their names and order."
+    ja := "文は、型のすべてを書いてはおらず、書いていないところを Flowtract は比べられない。関数の型は、そこでは次のとおりである：[" ++ places ++ "]。ANY TYPE の引数には、SQL の中の、Flowtract がこの契約を使うどの呼び出しも、ちょうどこの型の値（STRUCT の項目の名前も含む）を渡し、変換の要る値を渡さない。結果については、関数が、ちょうどこの型か、ちょうどこの名前と順序の列を返す。" }
 
 /-- 意味: 契約の書く名前に、プロジェクトの無いものがあるとき、加えて確認すること。 -/
 def projectAsk : Ask :=
@@ -448,8 +493,8 @@ def projectAsk : Ask :=
 def ContractDecl.shortNamed (c : ContractDecl) : Bool :=
   (c.callee.fn :: c.callee.model.toList).any (fun n => (routine? n).any (·.1.length == 1)) || c.procedure?.any fun n => (GoogleSql.routineParts n).length == 2
 
-/-- 意味: 契約の相手が、データセットの中の関数、表関数、手続きであり、名前のほかに結び付くもの（`variant`）が無いこと。BigQuery の関数とモデルは入らない。 -/
-def ContractDecl.byName (c : ContractDecl) : Bool := c.callee.variant.isEmpty && ((routine? c.callee.fn).isSome || c.procedure?.isSome)
+/-- 意味: 契約の相手が、データセットの中の関数、表関数、手続きであり、関数を作る文を `variant` に述べていないこと。BigQuery の関数とモデルは入らない。 -/
+def ContractDecl.byName (c : ContractDecl) : Bool := (definitionOf? c.callee.variant).isNone && ((routine? c.callee.fn).isSome || c.procedure?.isSome)
 
 /-- 意味: 契約 1 つについて、外部で確認すること。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
 def contractAsks (constant : String) (reader : Option String) (c : ContractDecl) : List Ask :=
@@ -460,7 +505,7 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
       (match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++
       (if c.form.whole?.isSome && c.effect.isNone then [resultColumnsAsk] else []) ++
       (if c.form.output.any (·.hasText) then [collationAsk] else []) ++
-      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.byName then [namedAsk] else []) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
+      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.byName then [namedAsk] else []) ++ (if (definitionOf? c.callee.variant).isSome then [definedAsk] else []) ++ (if c.openTypes = [] then [] else [openTypesAsk ("; ".intercalate c.openTypes)]) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
 
 /-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを、名前だけに結び付くなら、そのことを、ファイルを読み込む関数なら、その内容が変わらないことを、Flowtract が作った契約なら、そのことと、仮定していないことを述べる
@@ -481,9 +526,11 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (∀ i o, c.form = .rowwise i o → rowwiseAsk c.placement ∈ contractAsks h r c) ∧
     (c.consts ≠ [] → constantsAsk c.constantTexts ∈ contractAsks h r c) ∧
     (c.byName = true → namedAsk ∈ contractAsks h r c) ∧
+    ((definitionOf? c.callee.variant).isSome = true → definedAsk ∈ contractAsks h r c) ∧
+    (c.openTypes ≠ [] → openTypesAsk ("; ".intercalate c.openTypes) ∈ contractAsks h r c) ∧
     (c.loads = true → libraryAsk ∈ contractAsks h r c) ∧
     (c.made = true → madeAsk c.callee.variant ∈ contractAsks h r c) := by
-  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
+  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hd => by simp [contractAsks, hd], fun ho => by simp [contractAsks, ho], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
   · simp [contractAsks, ht]
   · have hc := List.any_eq_true.2 hc
     simp [contractAsks, hc]

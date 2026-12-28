@@ -61,6 +61,9 @@ def records : String :=
   table ["ツール", "`read` が読む記録", "読まない記録"] <| [("Dataform", Adapter.Dataform.allFields), ("dbt", Adapter.Dbt.allFields)].map fun (n, t) =>
     [n, quoted (recordKeys t true), quoted (recordKeys t false)]
 
+/-- 意味: docs/settings.md に載せる、dbt 2 が定めている名前の一覧（`Adapter.Dbt.laterFields`）。 -/
+def later : String := "、".intercalate (Adapter.Dbt.laterFields.map fun f => "`" ++ f.key ++ "`") ++ "\n"
+
 /-- 意味: 文書 `text` のうち、行 `head` の次から、行 `next` の前まで。どちらかの行が 1 つだけ在るのでなければ「なし」。 -/
 def part (text head next : String) : Option String :=
   match text.splitOn ("\n" ++ head ++ "\n") with
@@ -71,7 +74,12 @@ def part (text head next : String) : Option String :=
 
 /-- 意味: 契約が無くても変換が受け付ける関数の、SQL での名前のすべて。別の名前（`STDDEV` など）を含む。 -/
 def acceptedNames : List String :=
-  SelfDescription.supportedFunctions ++ GoogleSql.Tree.untabledWords ++ Translate.aliases.map (·.1)
+  SelfDescription.supportedFunctions ++ GoogleSql.Tree.untabledWords ++ GoogleSql.aliases.map (·.1)
+
+-- **Every function the conversion accepts by a name is in the vocabulary of the summary** (`Assess.functionNames`), its other names included. Left out are the operators and forms, whose
+-- internal names begin with `$`, and what only the reader writes.
+#guard (((GoogleSql.Tree.lazyNames ++ GoogleSql.Tree.tableNames ++ GoogleSql.Tree.typedAll ++ [GoogleSql.Tree.maxByName, GoogleSql.Tree.minByName]).filter fun n =>
+    !n.contains '$' && !GoogleSql.Tree.readerNames.contains n).map GoogleSql.functionWord ++ GoogleSql.aliases.map (·.1) ++ ["GROUPING"]).all Assess.functionNames.contains
 
 /-- 意味: 文 `text` の、逆引用符の中にある、BigQuery の公開されている関数の名前（`Assess.functionNames`）。`CAST` のような、関数の呼び出しではなく構文である名前
 （`Translate.notCalls`）は除く。 -/

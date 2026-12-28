@@ -32,6 +32,7 @@ def GoogleSql.studiedSource : String := "GoogleSQL " ++ GoogleSql.studiedVersion
 * `named` — ページが、失敗する場合を挙げている。挙げていない場合は失敗しないとみなす。ページが、すべての場合を挙げているとは限らない。
 * `source` — 公開されている実装のファイルのとおりである。関数が失敗しないことの根拠としては、モデルが挙げた場合のほかに失敗する経路が無いこと。`version` は、調べた製品の名前と版。GoogleSQL の実装が、BigQuery の実装と同じとは限らない。
 * `seen` — 実際の製品で観測した。有限回の観測であり、試していないものがあれば、それを書く。
+* `concluded` — ページが、近い場合についてだけ述べていて、規則はそこから推し量ったもの。規則そのものは、どのページにも書かれていない。ページの述べることと、述べていないことを書く。安全な側とは限らない。
 * `conservative` — 根拠が無いか、足りないか、食い違うので、ありうるものをすべて許す側か、断る側をとった。その理由を書く。 -/
 inductive Ground where
   | states (page : String)
@@ -39,6 +40,7 @@ inductive Ground where
   | named (page : String)
   | source (file : String) (version : String := GoogleSql.studiedSource)
   | seen (what : String)
+  | concluded (page : String)
   | conservative (why : String)
   deriving DecidableEq, Repr
 

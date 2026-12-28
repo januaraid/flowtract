@@ -39,15 +39,17 @@ def Dbt.settingGrounds : List (Grounded (List Field)) :=
   let written := core "jsonschemas/project/latest.json"
   let bq : Ground := .source "adapters/bigquery/impl.py" Studied.Product.dbtBigquery.text
   let python : Ground := .source "include/global_project/macros/python_model/python.sql" Studied.Product.dbtAdapters.text
+  -- the names that dbt 2 defines, in the tables where a project can write them (`Dbt.laterFields`)
+  let later : Ground := .conservative "a name that dbt 2 defines, which no studied file reads: what it does to the table was not studied, so a value is refused"
   [{ rule := nodeFields, grounds := core "contracts/graph/nodes.py" :: [core "artifacts/resources/v1/components.py"] },
-    { rule := configFields .table, grounds := [written, bq] }, { rule := configFields .view, grounds := [written, bq] }, { rule := configFields .materializedView, grounds := [written, bq] },
-    { rule := configFields .incremental, grounds := [written, bq] }, { rule := configFields (.other "model/table/python"), grounds := [written, bq, python] },
+    { rule := withLater (configFields .table), grounds := [written, bq, later] }, { rule := withLater (configFields .view), grounds := [written, bq, later] }, { rule := withLater (configFields .materializedView), grounds := [written, bq, later] },
+    { rule := withLater (configFields .incremental), grounds := [written, bq, later] }, { rule := withLater (configFields (.other "model/table/python")), grounds := [written, bq, python, later] },
     { rule := contractFields, grounds := [written] }, { rule := hookFields, grounds := [written] }, { rule := partitionFields, grounds := [written, bq] },
     { rule := topFields, grounds := [core "artifacts/schemas/manifest/v12/manifest.py", core "parser/manifest.py"] },
     { rule := metadataFields, grounds := [core "artifacts/schemas/manifest/v12/manifest.py", core "artifacts/schemas/base.py"] },
     { rule := sourceFields, grounds := [core "parser/sources.py", core "parser/manifest.py"] }, { rule := dependsOnFields, grounds := [core "compilation.py"] },
-    { rule := columnFields, grounds := [core "jsonschemas/resources/latest.json", core "parser/manifest.py"] }, { rule := seedFields, grounds := nodes },
-    { rule := seedConfigFields, grounds := [written, bq] }, { rule := snapshotFields, grounds := [written, bq, core "artifacts/resources/v1/snapshot.py"] }, { rule := functionFields, grounds := nodes },
+    { rule := withLater columnFields, grounds := [core "jsonschemas/resources/latest.json", core "parser/manifest.py", later] }, { rule := seedFields, grounds := nodes },
+    { rule := seedConfigFields, grounds := [written, bq] }, { rule := snapshotFields, grounds := [written, bq, core "artifacts/resources/v1/snapshot.py", later] }, { rule := functionFields, grounds := nodes },
     { rule := functionConfigFields, grounds := [written, bq] }]
 
 /-- 題名: dbt のどのキーの表にも、分類の根拠が書いてある -/

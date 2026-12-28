@@ -420,8 +420,8 @@ theorem other_strategy_not_table (e : Json) (name : String) (hi : (configOf e).g
 
 /-- The sections of the manifest whose entries are carried as nodes of kind `other`.
 
-意味: マニフェストの節のうち、その要素を種別「その他」のノードとして運ぶものの名前の一覧。`functions` の要素のうち、定義を SQL として読める
-もの（`functionText?`）は、「操作」として運ぶ。 -/
+意味: マニフェストの節のうち、その要素を種別「その他」のノードとして運ぶものの名前の一覧。`functions` の要素のうち、それを作る文が
+決まるもの（`functionText?`）は、「操作」として運ぶ。 -/
 def auxSections : List String :=
   ["exposures", "metrics", "semantic_models", "saved_queries", "unit_tests", "functions"]
 
@@ -448,25 +448,50 @@ def idMap (m : Json) : List (String × String) :=
   (entries m "sources").map (fun kv => (idOf kv.2, sourceName names kv.2)) ++
   auxSections.flatMap fun sec => (entries m sec).map fun kv => (idOf kv.2, idOf kv.2)
 
-/-- The statement dbt sends for a function of the project written in SQL (`scalar_function_sql` of dbt-bigquery 1.12.5). dbt adds nothing for `volatility`; it warns that
-BigQuery has no such setting.
+/-- 意味: Python の関数の `OPTIONS` に書く値。文字列か数。ほかの値は「なし」。 -/
+def optionText? : Option Json → Option String
+  | some (.str s) => some s
+  | some (.num n) => some n
+  | _ => none
 
-意味: 節 `functions` の要素が、SQL で書いた、行ごとの値を返す関数であるとき、dbt がその関数を作るために送る文。ほかの言語の関数、集約関数、
-多重定義のある関数、フックのある関数では「なし」（本体を読まないので、呼び出しには契約が要る）。
+/-- 意味: Python の関数の `OPTIONS`。値が文字列か数でなければ「なし」。 -/
+def pythonOptions? (config : Json) : Option String := do
+  let version ← optionText? (config.get? "runtime_version")
+  let entry ← optionText? (config.get? "entry_point")
+  let packages ← match config.get? "packages" with
+    | none | some .null | some (.arr []) => some ""
+    | some v => v.strs?.map fun ps => ",\n  packages = [" ++ ", ".intercalate (ps.map fun p => "'" ++ p ++ "'") ++ "]"
+  pure ("OPTIONS(\n  runtime_version = \"python-" ++ version ++ "\",\n  entry_point = \"" ++ entry ++ "\"" ++ packages ++ "\n)\n")
+
+/-- The statement dbt sends for a function of the project (`<type>_function_<language>` of dbt-bigquery 1.12.5; there is one for five pairs). White space apart, it is the text of these
+templates. `volatility` says something for JavaScript only; for the others dbt warns that BigQuery has no such setting and writes nothing.
+
+意味: 節 `functions` の要素の関数を作るために、dbt が送る文。種類（`scalar`、`aggregate`）と言語の組に、dbt の文のひな形が無いか、書き入れる値が足りなければ「なし」。多重定義とフックは
+ここでは見ない（`functionProblems` が断る）。
 
 例: `` CREATE OR REPLACE FUNCTION `p`.`d`.`f` (x INT64) RETURNS INT64 AS (x + 1); `` -/
 def functionText? (e : Json) : Option String := do
   let config := (e.get? "config").getD (.obj [])
-  let none? (j : Json) (k : String) : Bool := match j.get? k with
-    | none | some .null | some (.arr []) => true
-    | _ => false
-  if e.getStr? "language" != some "sql" || config.getStr? "type" != some "scalar" || config.getStr? "materialized" != some "function" ||
-    !none? e "overloads" || !none? config "pre-hook" || !none? config "post-hook" then none else
   let relation ← e.getStr? "relation_name"
   let returns ← (← e.get? "returns").getStr? "data_type"
   let arguments ← (← (← e.get? "arguments").items?).mapM fun a => do pure ((← a.getStr? "name") ++ " " ++ (← a.getStr? "data_type"))
   let code ← e.getStr? "compiled_code"
-  pure ("CREATE OR REPLACE FUNCTION " ++ relation ++ " (" ++ ", ".intercalate arguments ++ ")\nRETURNS " ++ returns ++ "\nAS\n(\n" ++ code ++ "\n);")
+  let make (kind says body : String) : String :=
+    "CREATE OR REPLACE " ++ kind ++ " " ++ relation ++ " (" ++ ", ".intercalate arguments ++ ")\nRETURNS " ++ returns ++ "\n" ++ says ++ "AS\n" ++ body ++ ";"
+  let sql := "(\n" ++ code ++ "\n)"
+  let literal := "r'''\n" ++ code ++ "\n    '''"
+  match e.getStr? "language", config.getStr? "type" with
+  | some "sql", some "scalar" => pure (make "FUNCTION" "" sql)
+  | some "sql", some "aggregate" => pure (make "AGGREGATE FUNCTION" "" sql)
+  | some "javascript", some "scalar" =>
+    let volatility := match config.getStr? "volatility" with
+      | some "deterministic" => "DETERMINISTIC\n"
+      | some "non-deterministic" => "NOT DETERMINISTIC\n"
+      | _ => ""
+    pure (make "FUNCTION" (volatility ++ "LANGUAGE js\n") literal)
+  | some "javascript", some "aggregate" => pure (make "AGGREGATE FUNCTION" "LANGUAGE js\n" literal)
+  | some "python", some "scalar" => do pure (make "FUNCTION" ("LANGUAGE python\n" ++ (← pythonOptions? config)) literal)
+  | _, _ => none
 
 /-- 意味: 要素の `depends_on.nodes` に書かれた識別名の一覧。 -/
 def dependsOn (e : Json) : List String :=
@@ -746,6 +771,43 @@ def nodeFields : List Field :=
     { key := "tags", cls := .noEffect, record := true }, { key := "meta", cls := .noEffect, record := true },
     { key := "group", cls := .noEffect, record := true }, { key := "docs", cls := .noEffect, record := true },
     { key := "access", cls := .noEffect, record := true }, { key := "contract", cls := .noEffect, record := true } ]
+
+/-- The settings of a model that the configuration of dbt 2 defines (`ProjectModelConfig` and `WarehouseSpecificNodeConfig` in the source of dbt-core, branch main, read on
+2026-12-28), and the keys of a column (`DbtColumn`). dbt-core 1.12.8, dbt-adapters 1.25.0 and
+dbt-bigquery 1.12.5 read none of them for a model on BigQuery (their Python code and macros were searched for each name; the only one a macro asks a model for is
+`indexes`, and for BigQuery no statement comes of it). dbt-core 1.13 (release candidate) adds no key. Many are ordinary words, so that a project may well have
+a key of the same name (`category`, `schedule`).
+
+意味: dbt 2 がモデルの設定か列のキーとして定めている名前のうち、調べた版が BigQuery のモデルについて読まないもの。扱いは `withCustom` が決める。 -/
+def laterKeys : List String :=
+  [ "adapter_properties", "automatic_clustering", "auto_refresh", "auto_liquid_cluster", "backup", "iceberg_version", "change_tracking",
+    "bind", "buckets", "adapter", "propagate", "clustered_by", "compute", "compression", "copy_grants", "copy_tags", "databricks_compute",
+    "databricks_tags", "job_cluster_config", "python_job_config", "cluster_id", "http_path", "create_notebook", "index_url", "additional_libs",
+    "user_folder_for_python", "environment_key", "environment_dependencies", "instance_type", "incremental_apply_config_changes",
+    "persist_constraints", "use_materialization_v2", "use_safer_relation_operations", "view_update_via_alter", "unique_tmp_table_suffix", "dist",
+    "external_volume", "loaded_at_query", "loaded_at_field", "include_full_name_in_path", "constraints", "initialize", "scheduler",
+    "data_retention_time_in_days", "liquid_clustered_by", "zorder", "location", "location_root", "use_uniform", "matched_condition",
+    "max_data_extension_time_in_days", "snowflake", "merge_with_schema_evolution", "not_matched_by_source_action", "not_matched_by_source_condition",
+    "merge_actions_explicit", "not_matched_condition", "source_alias", "target_alias", "python_version", "imports", "secrets",
+    "external_access_integrations", "use_anonymous_sproc", "metricflow", "partition_by_config", "distribute_by_config", "primary_key_config",
+    "query_tag", "query_tags", "table_tag", "row_access_policy", "storage_serialization_policy", "refresh_mode", "skip_matched_step",
+    "skip_not_matched_step", "skip_optimize", "secure", "sort", "sort_type", "snowflake_initialization_warehouse", "snowflake_warehouse",
+    "refresh_warehouse", "immutable_where", "static_analysis_config", "classifiers", "target_lag", "target_file_size", "tblproperties",
+    "tmp_relation_type", "transient", "as_columnstore", "table_type", "indexes", "unlogged", "schedule", "row_filter", "primary_key", "category",
+    "sync", "engine", "order_by", "ttl", "settings", "query_settings", "projections", "sharding_key", "disable_on_cluster", "inserts_only",
+    "connection_overrides", "fields", "source_type", "url", "format", "layout", "lifetime", "range", "table", "update_field", "update_lag", "definer",
+    "sql_security", "refreshable", "catchup", "mv_on_schema_change", "repopulate_from_mvs_on_full_refresh", "column_mask", "codec" ]
+
+/-- 意味: `laterKeys` のキーと `state` の、ほかの系列（dbt 2 など）の成果物での定義。値が空でなければ、対応範囲の外にある理由になる。`state` は、空のオブジェクトでも断る。 -/
+def laterFields : List Field :=
+  { key := "state", cls := .feature [.null]
+    why := "dbt 2 can leave a table as it is, or copy it, instead of building it (https://docs.getdbt.com/reference/resource-configs/dbt-state-configs)" } ::
+  laterKeys.map fun k =>
+    { key := k, cls := .feature [.null, .arr [], .obj []]
+      why := "a name that dbt 2 defines; what it does to the table was not studied (github.com/dbt-labs/dbt-core, crates/dbt-schemas, model_config.rs, warehouse_config.rs and dbt_column.rs)" }
+
+/-- 意味: キーの表に、`laterFields` のうち、表に無いキーのものを加えた表。 -/
+def withLater (table : List Field) : List Field := table ++ laterFields.filter fun f => !table.any (·.key == f.key)
 
 /-- Keys of the `config` of a model of a supported kind. For an incremental model the
 declaration of the update is read; on any other model dbt does not use it.
@@ -1142,7 +1204,7 @@ def functionFields : List Field :=
   nodeFields ++
     [ { key := "returns", cls := .read, shape := Json.isObj, required := true, record := true },
       { key := "arguments", cls := .read, shape := isArr, record := true },
-      -- Read where the statement that makes the function is written (`functionText?`): with an overload no definition is read.
+      -- With an overload the function is refused (`functionProblems`).
       { key := "overloads", cls := .read, shape := isArr, record := true } ]
 
 /-- 意味: シードを読み込むときに dbt が使わない設定の定義。`initial` は、何も設定していないときに dbt が書く値。 -/
@@ -1254,12 +1316,12 @@ def snapshotOwnFields : List Field :=
         "The table has the columns named here, among the columns of the query or those dbt adds, with types BigQuery can cluster by; otherwise the creation of the table and of the intermediate table of every update fails. Flowtract gives the statement that creates the table to the analyzer with this clause, but does not compare the types itself."
       why := "how the rows are laid out; the rows are unchanged" } ]
 
-/-- Keys of `config` of a snapshot. A key that is in no table is never accepted for a snapshot: the list of the keys that the
-adapter reads was examined for models.
+/-- Keys of `config` of a snapshot. A key that is in no table is never accepted for a snapshot, with no version: the list of the keys that the
+adapter reads was examined for models. The names that dbt 2 defines are therefore in the table (`withLater`).
 
 意味: `snapshot` の設定のキーの表。モデル（テーブル）の設定の表に、`snapshot` だけの扱いを重ねたもの。 -/
 def snapshotFields : List Field :=
-  ((configFields .table).filter fun f => !snapshotOwnFields.any (·.key == f.key)) ++ snapshotOwnFields
+  ((withLater (configFields .table)).filter fun f => !snapshotOwnFields.any (·.key == f.key)) ++ snapshotOwnFields
 
 /-- 意味: 関数の設定のうち、モデルとは扱いの違うものの表。 -/
 def functionOwnFields : List Field :=
@@ -1298,10 +1360,30 @@ def functionConfigFields : List Field :=
 
 /-- 意味: dbt の読み取りが使う、すべてのキーの表。 -/
 def allFields : List (List Field) :=
-  [nodeFields, configFields .table, configFields .view, configFields .materializedView, configFields .incremental, configFields (.other "model/table/python"),
+  [nodeFields, withLater (configFields .table), withLater (configFields .view), withLater (configFields .materializedView), withLater (configFields .incremental), withLater (configFields (.other "model/table/python")),
     contractFields,
-    hookFields, partitionFields, topFields, metadataFields, sourceFields, dependsOnFields, columnFields,
+    hookFields, partitionFields, topFields, metadataFields, sourceFields, dependsOnFields, withLater columnFields,
     seedFields, seedConfigFields, snapshotFields, functionFields, functionConfigFields]
+
+private theorem overlay_nodup {l o : List Field} (hl : (l.map (·.key)).Nodup) (ho : (o.map (·.key)).Nodup) :
+    ((l ++ o.filter fun f => !l.any (·.key == f.key)).map (·.key)).Nodup := by
+  rw [List.map_append, List.nodup_append]
+  refine ⟨hl, List.Sublist.nodup (List.filter_sublist.map _) ho, fun a ha b hb he => ?_⟩
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hb
+  have := (List.mem_filter.1 hy).2
+  rw [Bool.not_eq_true', List.any_eq_false] at this
+  exact this x hx (by simpa using he)
+
+private theorem overlay_nodup' {l o : List Field} (hl : (l.map (·.key)).Nodup) (ho : (o.map (·.key)).Nodup) :
+    (((l.filter fun f => !o.any (·.key == f.key)) ++ o).map (·.key)).Nodup := by
+  rw [List.map_append, List.nodup_append]
+  refine ⟨List.Sublist.nodup (List.filter_sublist.map _) hl, ho, fun a ha b hb he => ?_⟩
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 ha
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hb
+  have := (List.mem_filter.1 hx).2
+  rw [Bool.not_eq_true', List.any_eq_false] at this
+  exact this y hy (by simpa using he.symm)
 
 /-- 題名: dbt のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
 
@@ -1312,13 +1394,39 @@ def allFields : List (List Field) :=
 * `f` — その中の、キー一つの定義。例: `tags` の定義 -/
 theorem settings_classified : ∀ table ∈ allFields,
     (table.map (·.key)).Nodup ∧ ∀ f ∈ table, f.record = true ∨ f.why ≠ "" := by
-  decide +kernel
+  have base : ∀ table ∈ [laterFields, configFields .table, configFields .view, configFields .materializedView, configFields .incremental,
+      configFields (.other "model/table/python"), columnFields, snapshotOwnFields], (table.map (·.key)).Nodup ∧ ∀ f ∈ table, f.record = true ∨ f.why ≠ "" := by decide +kernel
+  have more : ∀ table ∈ [configFields .table, configFields .view, configFields .materializedView, configFields .incremental,
+      configFields (.other "model/table/python"), columnFields],
+      ((withLater table).map (·.key)).Nodup ∧ ∀ f ∈ withLater table, f.record = true ∨ f.why ≠ "" := by
+    intro t ht
+    have h := base t (by simp only [List.mem_cons, List.not_mem_nil, or_false] at ht ⊢; rcases ht with rfl | rfl | rfl | rfl | rfl | rfl <;> simp)
+    have l := base laterFields (by simp)
+    exact ⟨overlay_nodup h.1 l.1, fun f hf => (List.mem_append.1 hf).elim (h.2 f) fun hf => l.2 f (List.mem_filter.1 hf).1⟩
+  have snap : (snapshotFields.map (·.key)).Nodup ∧ ∀ f ∈ snapshotFields, f.record = true ∨ f.why ≠ "" := by
+    have h := more (configFields .table) (by simp)
+    have o := base snapshotOwnFields (by simp)
+    exact ⟨overlay_nodup' h.1 o.1, fun f hf => (List.mem_append.1 hf).elim (fun hf => h.2 f (List.mem_filter.1 hf).1) (o.2 f)⟩
+  have rest : ∀ table ∈ [nodeFields, contractFields, hookFields, partitionFields, topFields, metadataFields, sourceFields, dependsOnFields,
+      seedFields, seedConfigFields, functionFields, functionConfigFields], (table.map (·.key)).Nodup ∧ ∀ f ∈ table, f.record = true ∨ f.why ≠ "" := by decide +kernel
+  intro t ht
+  by_cases hc : t ∈ [configFields .table, configFields .view, configFields .materializedView, configFields .incremental,
+      configFields (.other "model/table/python"), columnFields].map withLater
+  · obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hc
+    exact more k hk
+  by_cases hs : t = snapshotFields
+  · exact hs ▸ snap
+  refine rest t ?_
+  simp only [allFields, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, not_or] at ht hc ⊢
+  obtain ⟨n1, n2, n3, n4, n5, n6⟩ := hc
+  rcases ht with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h <;> first
+    | exact absurd h hs | exact absurd h n1 | exact absurd h n2 | exact absurd h n3 | exact absurd h n4 | exact absurd h n5 | exact absurd h n6 | simp [h]
 
 /-- What has to be confirmed about a key that no rule knows.
 
 意味: 規則の知らないキーを受け入れるときに、外で確認する事実の文。成果物は dbt-bigquery の版を記録しない。 -/
 def customKeyPremise : String :=
-  "Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core " ++ Studied.Product.dbtCore.version ++ ", dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ") do not read it for a table, a view, a materialized view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it."
+  "Nothing of the installed dbt reads this key: neither dbt itself, nor its adapter, nor a macro that runs when the table is written. It decides neither whether, nor when, nor from what the table is built, nor what is built. The examined versions (dbt-core " ++ Studied.Product.dbtCore.version ++ ", dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ") do not read it for a table, a view, a materialized view or an incremental model, but dbt may be another version 1, and the version of its adapter is not in the artifacts. What the compiled SQL took from the key is already in it."
 
 /-- 意味: 調べた版の dbt が、表、ビュー、マテリアライズドビュー、増分のモデルのほかの、どれかの種類のノード（シード、スナップショット、関数、Python のモデル、テスト）で読む設定のキー。 -/
 def keysReadElsewhere : List String :=
@@ -1327,10 +1435,16 @@ def keysReadElsewhere : List String :=
 
 /-- 意味: ほかの種類のノードで dbt が読むキーを、モデルに見つけたときに、外で確認する事実の文。 -/
 def elsewhereKeyPremise : String :=
-  "The installed dbt-bigquery does not read this key for this model. The examined versions (dbt-core " ++ Studied.Product.dbtCore.version ++ ", dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ") read it only for another kind of node (a seed, a snapshot, a function, a Python model or a test), but the version of dbt-bigquery is not in the artifacts."
+  "Nothing of the installed dbt reads this key for this model: neither dbt itself, nor its adapter, nor a macro that runs when the table is written. It decides neither whether, nor when, nor from what the table is built, nor what is built. The examined versions (dbt-core " ++ Studied.Product.dbtCore.version ++ ", dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ") read it only for another kind of node (a seed, a snapshot, a function, a Python model or a test), but dbt may be another version 1, and the version of its adapter is not in the artifacts."
 
-/-- 意味: 表に無いキー `k` を受け入れるときに、外で確認する事実の文。dbt がほかの種類のノードで読むキーなら、そのことを言う。 -/
-def unknownKeyPremise (k : String) : String := if keysReadElsewhere.contains k then elsewhereKeyPremise else customKeyPremise
+/-- 意味: dbt 2 が定めている名前のキーを、1.x の系列の成果物に見つけたときに、外で確認する事実の文。 -/
+def laterKeyPremise : String :=
+  "Nothing of the installed dbt reads this key: neither dbt itself, nor its adapter, nor a macro that runs when the table is written. It decides neither whether, nor when, nor from what the table is built, nor what is built. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) do not read it for a table, a view, a materialized view or an incremental model, but dbt may be another version 1, and the version of its adapter is not in the artifacts. dbt 2 defines this name, so that an upgrade to it changes what the key means; with dbt 2 Flowtract refuses the key unless its value is empty."
+
+/-- 意味: 表に無いキー `k` を受け入れるときに、外で確認する事実の文。dbt 2 が定めている名前なら、そのことを、dbt がほかの種類のノードで読むキーなら、
+そのことを言う。 -/
+def unknownKeyPremise (k : String) : String :=
+  if laterFields.any (·.key == k) then laterKeyPremise else if keysReadElsewhere.contains k then elsewhereKeyPremise else customKeyPremise
 
 /-- 意味: 規則の知らないキー `k` を、確認する事実を付けて受け入れる定義。例: 設定 `my_key` のもの。 -/
 def customField (k : String) : Field :=
@@ -1349,36 +1463,98 @@ theorem unread_nowhere {k : NodeKind} (hk : k ∈ [NodeKind.table, .view, .mater
     ∀ t ∈ [configFields .table, configFields .view, configFields .materializedView, configFields .incremental, configFields (.other "model/table/python"),
       seedConfigFields, snapshotFields, functionConfigFields], findField t key = none := by
   have he : elsewhereKeyPremise ≠ customKeyPremise := by decide +kernel
+  have hl : laterKeyPremise ≠ customKeyPremise := by decide +kernel
   have hr : keysReadElsewhere.contains key = false := by
     unfold unknownKeyPremise at hp
     split at hp
-    · exact absurd hp he
+    · exact absurd hp hl
+    · split at hp
+      · exact absurd hp he
+      · rename_i h; simpa using h
+  have hq : laterFields.any (·.key == key) = false := by
+    unfold unknownKeyPremise at hp
+    split at hp
+    · exact absurd hp hl
     · rename_i h; simpa using h
   have all : ∀ k ∈ [NodeKind.table, .view, .materializedView, .incremental], ∀ t ∈ [configFields .table, configFields .view, configFields .materializedView,
-      configFields .incremental, configFields (.other "model/table/python"), seedConfigFields, snapshotFields, functionConfigFields],
+      configFields .incremental, configFields (.other "model/table/python"), seedConfigFields, functionConfigFields],
       ∀ f ∈ t, f.key ∈ (configFields k).map (·.key) ∨ keysReadElsewhere.contains f.key = true := by decide +kernel
+  have own : ∀ f ∈ snapshotOwnFields, keysReadElsewhere.contains f.key = true := fun f hf => List.contains_iff_mem.2
+    (List.mem_append_left _ (List.mem_map_of_mem (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hf)))))
+  have one : ∀ f : Field, f.key = key → f ∉ laterFields ∧ ∀ t ∈ [configFields .table, configFields .view, configFields .materializedView,
+      configFields .incremental, configFields (.other "model/table/python"), seedConfigFields, functionConfigFields], f ∉ t := by
+    intro f hfk
+    refine ⟨fun h => List.any_eq_false.1 hq f h (by simp [hfk]), fun t ht hf => ?_⟩
+    rcases all k hk t ht f hf with h | h
+    · obtain ⟨g, hg, e⟩ := List.mem_map.1 h
+      exact List.find?_eq_none.1 hn g hg (by simp [e, hfk])
+    · rw [hfk, hr] at h; cases h
+  have conf : ∀ k' ∈ [NodeKind.table, .view, .materializedView, .incremental, .other "model/table/python"], ∀ f : Field, f.key = key → f ∉ configFields k' := by
+    intro k' hk' f hfk hf
+    refine (one f hfk).2 _ ?_ hf
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk' ⊢
+    rcases hk' with rfl | rfl | rfl | rfl | rfl <;> simp
   intro t ht
   refine List.find?_eq_none.2 fun f hf he => ?_
   have hfk : f.key = key := by simpa using he
-  rcases all k hk t ht f hf with h | h
-  · obtain ⟨g, hg, e⟩ := List.mem_map.1 h
-    exact List.find?_eq_none.1 hn g hg (by simp [e, hfk])
-  · rw [hfk, hr] at h; cases h
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
+  rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact conf .table (by simp) f hfk hf
+  · exact conf .view (by simp) f hfk hf
+  · exact conf .materializedView (by simp) f hfk hf
+  · exact conf .incremental (by simp) f hfk hf
+  · exact conf (.other "model/table/python") (by simp) f hfk hf
+  · exact (one f hfk).2 seedConfigFields (by simp) hf
+  · rcases List.mem_append.1 hf with h | h
+    · rcases List.mem_append.1 (List.mem_filter.1 h).1 with h | h
+      · exact conf .table (by simp) f hfk h
+      · exact (one f hfk).1 (List.mem_filter.1 h).1
+    · have := own f h; rw [hfk, hr] at this; cases this
+  · exact (one f hfk).2 functionConfigFields (by simp) hf
 
-/-- The table with the keys of `obj` that no rule knows, accepted when `custom` allows it.
+/-- **The one rule for a key that no table of the examined versions has**, in the configuration or in a column of a model. Where such keys are accepted
+(`customAllowed`), each is a key the project may have invented, and it is accepted with a fact to confirm, which says so if dbt 2 defines the name. Where they are
+not accepted, a name that dbt 2 defines is refused as a setting that is in use, and without a value it says nothing (`laterFields`); every other key is unknown.
 
-意味: `custom` が真のとき、オブジェクトに書かれた、表に無いキーを、確認する事実を伴うもの（`customField`）として
-加えた表。偽のときはもとの表。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。 -/
+意味: 調べた版の表に無いキーの扱い。`custom` が真のとき、オブジェクトに書かれた、表に無いキーを、確認する事実を伴うもの（`customField`）として
+加えた表。偽のときは、dbt 2 が定めている名前だけを、対応しない設定として加えた表（`withLater`）。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。 -/
 def withCustom (custom : Bool) (table : List Field) (obj : Json) : List Field :=
   if custom then table ++ (obj.keys.filter fun k => (findField table k).isNone).map customField
-  else table
+  else withLater table
+
+/-- 意味: 表に無いキーを、`withLater` の表で探すことは、`laterFields` で探すことと同じである。 -/
+theorem withLater_none {table : List Field} {k : String} (h : findField table k = none) :
+    findField (withLater table) k = findField laterFields k := by
+  have ht : table.find? (·.key == k) = none := h
+  show (table ++ laterFields.filter fun f => !table.any (·.key == f.key)).find? (·.key == k) = laterFields.find? (·.key == k)
+  rw [List.find?_append, ht, Option.none_or, List.find?_filter]
+  congr 1
+  funext f
+  by_cases hf : (f.key == k) = true
+  · have e : f.key = k := by simpa using hf
+    have : table.any (·.key == f.key) = false := by
+      rw [List.any_eq_false]; intro g hg; rw [e]; exact List.find?_eq_none.1 ht g hg
+    simp [this, hf]
+  · simp [hf]
+
+/-- 意味: 表にあるキーは、`withLater` の表でも、同じ定義になる。 -/
+theorem withLater_some {table : List Field} {k : String} {f : Field} (h : findField table k = some f) :
+    findField (withLater table) k = some f := by
+  have ht : table.find? (·.key == k) = some f := h
+  show (table ++ laterFields.filter fun f => !table.any (·.key == f.key)).find? (·.key == k) = some f
+  rw [List.find?_append, ht, Option.some_or]
 
 /-- What a definition found in the widened table is: the one of the table, or the premise. -/
 theorem withCustom_field {custom : Bool} {table : List Field} {obj : Json} {k : String} {g : Field}
     (hg : findField (withCustom custom table obj) k = some g) :
-    findField table k = some g ∨ (findField table k = none ∧ g.cls = .premise [] (unknownKeyPremise k)) := by
+    findField table k = some g ∨ (findField table k = none ∧
+      ((custom = true ∧ g.cls = .premise [] (unknownKeyPremise k)) ∨ (custom = false ∧ findField laterFields k = some g))) := by
   cases custom with
-  | false => exact .inl hg
+  | false =>
+    have hg' : findField (withLater table) k = some g := hg
+    cases ht : findField table k with
+    | some f => rw [withLater_some ht] at hg'; exact .inl hg'
+    | none => rw [withLater_none ht] at hg'; exact .inr ⟨rfl, .inr ⟨rfl, hg'⟩⟩
   | true =>
     have hg' : (table ++ (obj.keys.filter fun k => (findField table k).isNone).map customField).find?
         (·.key == k) = some g := hg
@@ -1396,13 +1572,13 @@ theorem withCustom_field {custom : Bool} {table : List Field} {obj : Json} {k : 
       obtain ⟨k', -, rfl⟩ := List.mem_map.1 hm
       have hk : k' = k := by simpa [customField] using List.find?_some hg'
       subst hk
-      exact .inr ⟨rfl, rfl⟩
+      exact .inr ⟨rfl, .inl ⟨rfl, rfl⟩⟩
 
 /-- A definition of the table is found in the widened table. -/
 theorem withCustom_some {table : List Field} {k : String} {f : Field} (custom : Bool) (obj : Json)
     (h : findField table k = some f) : findField (withCustom custom table obj) k = some f := by
   cases custom with
-  | false => exact h
+  | false => exact withLater_some h
   | true =>
     have ht : table.find? (·.key == k) = some f := h
     show (table ++ (obj.keys.filter fun k => (findField table k).isNone).map customField).find?
@@ -1428,14 +1604,23 @@ def configTable (custom : Bool) (e : Json) : List Field :=
 
 /-! ## What the settings mean -/
 
-/-- Keys of `config` of an ephemeral model. dbt only compiles it and puts its SQL into the SQL of the models that use it: it sends no
-statement for it, runs none of its hooks and reads none of the settings of a table. What a setting does can be only in the compiled code, which is read;
-a key that no rule knows is therefore a fact to confirm in every version.
+/-- 意味: 一時的なモデルの、規則の知らない設定のキーについて、外で確認する事実の文。 -/
+def ephemeralKeyPremise : String :=
+  "An ephemeral model sends no statement of its own (examined for dbt 1; for dbt 2 not examined, only concluded from what an ephemeral model is): dbt puts its SQL into the compiled code of the models that use it, and that code is what Flowtract reads. To be confirmed outside Flowtract: this key acts only through that code, or through something else the artifacts state."
 
-意味: 一時的なモデルの設定のキーの表。規則の知るキーは、どれも効果が無い。知らないキーは、確認する事実を伴う。 -/
+/-- Keys of `config` of an ephemeral model. dbt only compiles it and puts its SQL into the SQL of the models that use it: it sends no
+statement for it, runs none of its hooks and reads none of the settings of a table. What is verified is the compiled code of the models that use
+it, and that code already has its SQL. That dbt sends nothing for the model was examined for dbt 1 only; for dbt 2 it is an argument, also for the hooks, the
+header and the settings that the examined versions know, and the texts of the warnings say so. A key that the project or a later dbt added can therefore act only through that code, or through something
+the artifacts state elsewhere. That is the ground for accepting it as a fact to confirm in every version, not only in the line 1.x. The
+settings that the examined versions know are without effect here, also those that make a statement for a table (`grants`, `labels`, ...); hooks and
+`sql_header`, which are SQL that is not sent, are told (`ephemeralWarnings`).
+
+意味: 一時的なモデルの設定のキーの表。調べた版の知るキーは、どれも効果が無い。ほかのキーは、dbt 2 の定めるものも、確認する事実を伴う。 -/
 def ephemeralTable (e : Json) : List Field :=
-  withCustom true ((configFields .table).map fun f => if f.key = "materialized" then f else
-    { key := f.key, cls := .noEffect, record := true }) (configOf e)
+  let known := (configFields .table).map fun f => if f.key = "materialized" then f else
+    { key := f.key, cls := .noEffect, record := true }
+  known ++ ((configOf e).keys.filter fun k => (findField known k).isNone).map fun k => { key := k, cls := .premise [] ephemeralKeyPremise }
 
 /-- 意味: `nodes` の要素が、一時的なモデルであること。 -/
 def isEphemeral (e : Json) : Bool := e.getStr? "resource_type" == some "model" && (configOf e).getStr? "materialized" == some "ephemeral"
@@ -3016,7 +3201,7 @@ def functionTextProblems (e : Json) : List (String × String) :=
 /-- What dbt sends for a function besides its definition, or in its place, and what no rule knows. dbt runs the hooks before and after the definition, and they can write any
 table.
 
-意味: 節 `functions` の要素を、関数を定義するだけのものとは扱えない理由。フックと、別の方法で実体化する設定と、規則の知らないキー（最上位、設定、
+意味: 節 `functions` の要素を、関数を定義するだけのものとは扱えない理由。フックと、多重定義と、別の方法で実体化する設定と、それを作る文が決まらないこと（`functionText?`）と、規則の知らないキー（最上位、設定、
 `depends_on` の中）と、文にそのまま書かれて場所を終わらせうる文字列（`functionTextProblems`）。
 
 例: `pre-hook` に `delete from t where true` を持つ関数では、そのフック。 -/
@@ -3026,11 +3211,16 @@ def functionProblems (e : Json) : List (String × String) :=
     | none | some .null => []
     | some (.arr hs) => hs.map fun h => ("config." ++ k ++ " of a function: dbt sends this SQL when it makes the function", h.render)
     | some v => [("config." ++ k ++ " of a function: dbt sends this SQL when it makes the function", v.render)]) ++
+  (match e.get? "overloads" with
+    | none | some .null | some (.arr []) => []
+    | some v => [("a function with overloads: dbt sends one CREATE OR REPLACE FUNCTION for each, all under one name, and in BigQuery each of them replaces the one before; make every one a function with a name of its own", v.render)]) ++
   (if config.getStr? "materialized" == some "function" then []
   else [("a function that is not made in the standard way: config.materialized", ((config.get? "materialized").getD .null).render)]) ++
   (classify functionFields "" e ++ classifyAt functionConfigFields "" e "config" ++ classifyAt dependsOnFields "" e "depends_on").map
     (fun f => ("function: " ++ f.1, f.2)) ++
-  ((grantProblems e).map (fun f => ("function: " ++ f.1, f.2)) ++ functionTextProblems e)
+  ((grantProblems e).map (fun f => ("function: " ++ f.1, f.2)) ++
+    (if (functionText? e).isSome then [] else [("a function whose statement is not known: its name, an argument, its result, its compiled code or an option of a Python function is missing, or dbt has no statement for the language and the type", idOf e)]) ++
+    functionTextProblems e)
 
 /-- 意味: 関数の要素のうち、それを作る文とフックを決める部分。 -/
 def functionParts (e : Json) : List String :=
@@ -3044,12 +3234,12 @@ def functionVaries (other : Option Json) (e : Json) : Bool :=
 /-- 意味: 要素が作る関数の名前（引用符を除いた `relation_name`）。例: `p.mart.js_len`。 -/
 def functionPath (e : Json) : String := String.ofList (((e.getStr? "relation_name").getD "").toList.filter (· != '`'))
 
-/-- A function whose definition is not read as SQL sends nothing the formal model has; a call of it needs an external contract. It stays a node, so that
-what it depends on is in the closure too.
+/-- A function is an operation that sends the statement dbt writes for it, in every language. So its definition goes the way of every other: a body that is read replaces the call, and an external contract has to
+state this statement, whose body is looked into. It stays a node, so that what it depends on is in the closure too.
 
 意味: 補助の節（`exposures`、`unit_tests` など）の要素から読み取ったノード。名前（識別名）と
-依存先だけを持ち、種別は「その他（節の名前）」。関数は、定義することのほかに何も送らなければ「操作」とし、定義を SQL として読めるもの（`functionText?`）には、
-それを作る文を持たせる。フックがあれば、対応範囲の外とする（`functionProblems`）。 -/
+依存先だけを持ち、種別は「その他（節の名前）」。関数は、定義することのほかに何も送らず、それを作る文が決まれば（`functionText?`）「操作」とし、
+その文を持たせる。フックか多重定義があれば、対応範囲の外とする（`functionProblems`）。 -/
 def auxNode (ctx : Context) (inc fr : Option Json) (sec : String) (e : Json) : RawNode :=
   let n : RawNode := { name := idOf e, kind := .other sec, aliases := [], declaredDeps := depsOf ctx e, compiledSql := none }
   if sec = "functions" then
@@ -3057,7 +3247,7 @@ def auxNode (ctx : Context) (inc fr : Option Json) (sec : String) (e : Json) : R
     { n with
       defined := [functionPath e]
       kind := if alone then .operation else n.kind
-      compiledSql := if alone then some ((functionText? e).getD "") else none
+      compiledSql := if alone then functionText? e else none
       runs := if alone then Runs.always ((functionText? e).toList.map fun text => [.sql .operation text]) else n.runs
       declaredUnsupported := functionProblems e ++ if functionVaries inc e || functionVaries fr e then
         [("function", "the definition of the function is not the same in the compile results")] else [] }
@@ -3323,16 +3513,20 @@ def metadata (m : Json) : Json := (m.get? "metadata").getD (.obj [])
 /-- 意味: マニフェストに書かれた dbt の版。 -/
 def version (m : Json) : String := ((metadata m).getStr? "dbt_version").getD ""
 
-/-- Whether a key that no rule knows is accepted with a fact to confirm. The artifacts do not tell a key of the
-project from a key the adapter reads: `config` holds both in the same form, and the adapter reads
-most of its options in its program, not in a macro. Only for the examined version is the list of
-the keys that are read known.
+/-- Whether a version of dbt belongs to the line 1.x, to which the examined version belongs. Examined were dbt-core 1.12.8 and dbt-bigquery 1.12.5 only: the tables were made
+from them. Other versions 1 were not examined. A search with regular expressions for the ways a setting is read, in dbt-core 1.0.9, 1.3.8 and 1.5.12 to 1.12.8 and in dbt-bigquery
+1.0.0 to 1.11, found no key that a model on BigQuery reads and that is missing in the tables; names that are computed escape such a search. dbt 2 is another program with settings of its own.
 
-意味: 規則が知らない設定を、確認する事実（`unknownKeyPremise`）を付けて受け入れてよいか。調べた版では、dbt と、
-調べた dbt-bigquery がテーブル・ビュー・増分更新のモデルについて読む設定を、規則の表がすべて挙げている。調べていない
-版では、利用者が決めたキーか、新しい設定かを、成果物から見分けられないので、受け入れない。組み込みのマクロに取って代わりうる
-マクロが、作成・更新の文を変えないことは、そのマクロについての警告が確認を求める（`macroWarnings`）。 -/
-def customAllowed (m : Json) : Bool := confirmedVersions.contains (version m)
+意味: dbt の版の値 `v` が、1.x の系列のものか。調べたのは、その中の 1.12.8 だけである。 -/
+def isLineOne (v : String) : Bool := v.toList.take 2 == ['1', '.']
+
+/-- Whether a key that no rule knows is accepted with a fact to confirm (`withCustom`). The artifacts do not tell a key of the project from a setting of dbt: `config` holds both in the
+same form. In the line 1.x the tables name the settings of the examined version, so that another key is most probably one of the project, and what remains is the fact to confirm. In another
+line it may just as well be a setting that nobody examined.
+
+意味: 規則が知らない設定を、確認する事実（`unknownKeyPremise`）を付けて受け入れてよいか。1.x の系列（`isLineOne`）の版でだけ受け入れる。ほかの系列では、利用者が決めたキーか、調べていない設定かを、
+成果物から見分けられない。組み込みのマクロに取って代わりうるマクロが、作成・更新の文を変えないことは、そのマクロについての警告が確認を求める（`macroWarnings`）。 -/
+def customAllowed (m : Json) : Bool := isLineOne (version m)
 
 /-- What dbt writes for the declared `event_time` of a table in the filter. dbt quotes it if the entry of the column says so, or else the configuration of the
 source, and it does so with the general column class (`dbt.adapters.base.column`), not with that of BigQuery: the filter then has the name in double quotes, which
@@ -3768,7 +3962,7 @@ each node with `compiled_code`, the file whose path is the end of the node's
 `compiled_code` を持つどのノードと関数についても、`compiled_path`（`normalPath` で直したもの）の末尾が
 そのパスであるファイルがあり、
 内容が（改行の前の CR を除いて）一致すること。ファイルが無い、UTF-8 でない、内容が食い違う
-ときは、成果物が「使えない」。`compiled_path` を持たないノードは、対応している種別のモデル、プログラムがテーブルを作るモデル、定義を SQL として読む関数なら
+ときは、成果物が「使えない」。`compiled_path` を持たないノードは、対応している種別のモデル、プログラムがテーブルを作るモデル、作る文が決まる関数なら
 「使えない」とし、コードをどこにも使わないもの（フック、操作など）なら
 照らし合わせない。`snapshot` では、対応範囲の外にある理由になる（`snapshotUnsupported`）。 -/
 def textProblems (label : String) (m : Json) (texts : List (String × Option String)) :
@@ -4080,26 +4274,21 @@ def flagWarnings (m : Json) (fr : Option Json) : List Warning :=
              confirm := "The model is declared never to be rebuilt (full_refresh: false). Its compiled code was compared with ONE rendering under the full-refresh flag only; the state of the warehouse in which that compile result was made is not recorded, and for such a model the rendering under the flag also depends on whether its table exists. To be confirmed outside Flowtract: the SQL of this model does not depend on the full-refresh request of a run, in either state." }
     else none
 
-/-- 意味: 要素が、`on-run-start` のフックか、いつ動くかが書かれていないフックであること。どのモデルよりも先に動きうる。`on-run-end` だけのものは、除く。 -/
-def isStartHook (e : Json) : Bool :=
-  let turn (t : String) : Bool := match e.get? "tags" with | some (.arr ts) => ts.any fun x => x.same (.str t) | _ => false
-  isOperation e && (turn "on-run-start" || !turn "on-run-end")
+/-- 意味: マニフェスト `m` の、`on-run-start` と `on-run-end` のフックの名前の並び。 -/
+def projectHooks (m : Json) : List String := ((entries m "nodes").filter fun kv => isOperation kv.2).map fun kv => nameOf "alias" kv.2
 
-/-- 意味: マニフェスト `m` の、`on-run-start` のフックの名前の並び。 -/
-def startHooks (m : Json) : List String := ((entries m "nodes").filter fun kv => isStartHook kv.2).map fun kv => nameOf "alias" kv.2
-
-/-- 意味: 名前が `names` の `on-run-start` のフックの文を、渡されていないコンパイル結果のものとは比べていないことの警告。`inc` と `fr` は、増分の状態のものと、全件更新のもの。 -/
+/-- 意味: 名前が `names` の、プロジェクトのフックの文を、渡されていないコンパイル結果のものとは比べていないことの警告。`inc` と `fr` は、増分の状態のものと、全件更新のもの。 -/
 def hookUnseen (inc fr : Option Json) (names : List String) : Warning :=
   { code := "hook_text_not_compared", subject := ", ".intercalate names
-    confirm := "dbt renders the on-run-start hooks of the project anew for every run, and they run before every node. No compile result was given of " ++
+    confirm := "dbt renders the hooks of the project (on-run-start, on-run-end) anew for every run. What a hook does before the nodes concerns the same run, what it does after them the next one. No compile result was given of " ++
       " or of ".intercalate ((if inc.isNone then ["the incremental state (--compiled-incremental)"] else []) ++ if fr.isNone then ["the explicit full refresh (--compiled-full-refresh)"] else []) ++
-      ", so what these hooks send in such a run is not known and was not examined. To be confirmed outside Flowtract: in such a run they send what they send in the creation state, or at least make, change and drop the same functions, procedures, models and tables in the same way." }
+      ", so what these hooks send in such a run is not known and was not examined. To be confirmed outside Flowtract: in such a run they send what they send in the creation state, or at least make, change and drop the same functions, procedures, models, views and tables in the same way." }
 
-/-- **One warning for all hooks**, whatever their creation text says: a hook that only writes a log there can drop a function under the full-refresh flag.
+/-- **One warning for all hooks**, whatever their creation text says: a hook that only writes a log there can drop a function under the full-refresh flag. A hook after the nodes is named as well, since the next run meets what it left.
 
-意味: `on-run-start` のフックがあり、増分の状態か全件更新のコンパイル結果が渡されていないときの、1 つの警告。すべてのフックを挙げる。 -/
+意味: `on-run-start` か `on-run-end` のフックがあり、増分の状態か全件更新のコンパイル結果が渡されていないときの、1 つの警告。すべてのフックを挙げる。 -/
 def hookTextWarnings (m : Json) (inc fr : Option Json) : List Warning :=
-  if (inc.isSome && fr.isSome) || (startHooks m).isEmpty then [] else [hookUnseen inc fr (startHooks m)]
+  if (inc.isSome && fr.isSome) || (projectHooks m).isEmpty then [] else [hookUnseen inc fr (projectHooks m)]
 
 /-- 意味: バージョンのあるモデルの最新の版で、設定 `latest_version_pointer.enabled` が書かれていないこと。dbt は、このとき、
 版の付かない名前のビューを書くかどうかを、実行の指定から決める。 -/
@@ -4172,7 +4361,7 @@ def modelWarnings (custom : Bool) (e : Json) : List Warning :=
 
 /-- 意味: 一時的なモデルの `sql_header` について、外で確認する事実。 -/
 def headerPremise : String :=
-  "dbt does not send the sql_header of an ephemeral model: it only puts its SQL into the models that use it. To be confirmed outside Flowtract: nothing depends on this SQL having been run."
+  "dbt does not send the sql_header of an ephemeral model: it only puts its SQL into the models that use it. This was examined for dbt 1; for dbt 2 it is only concluded from what an ephemeral model is. To be confirmed outside Flowtract: nothing depends on this SQL having been run, and with dbt 2 also that dbt does not run it."
 
 /-- The warnings about an ephemeral model. It is no node of a closure, so that they belong to no node and are handed on for every target.
 
@@ -4184,9 +4373,11 @@ def ephemeralWarnings (e : Json) : List Warning :=
   (match (configOf e).get? "sql_header" with
   | none | some .null | some (.str "") => []
   | some h => [{ code := "header_not_sent", subject := nameOf "alias" e ++ ": config.sql_header " ++ h.render, confirm := headerPremise }]) ++
-  ["pre-hook", "post-hook"].flatMap fun key => (hooksOf key e).map fun h =>
-    { code := "hook_not_run", subject := nameOf "alias" e ++ ": config." ++ key ++ " " ++ ((h.get? "sql").getD .null).render
-      confirm := "dbt does not run the hooks of an ephemeral model: it only puts its SQL into the models that use it. To be confirmed outside Flowtract: nothing depends on this SQL having been run." }
+  ["pre-hook", "post-hook"].flatMap fun key => ((match (configOf e).get? key with
+    | none | some .null => []
+    | some v => (Json.items? v).getD [v]) : List Json).map fun h =>
+    { code := "hook_not_run", subject := nameOf "alias" e ++ ": config." ++ key ++ " " ++ ((h.get? "sql").getD h).render
+      confirm := "dbt does not run the hooks of an ephemeral model: it only puts its SQL into the models that use it. This was examined for dbt 1; for dbt 2 it is only concluded from what an ephemeral model is. To be confirmed outside Flowtract: nothing depends on this SQL having been run, and with dbt 2 also that dbt does not run it." }
 
 /-- 意味: 関数一つについての警告。設定が伴う確認する事実。 -/
 def functionWarnings (e : Json) : List Warning :=
@@ -4957,6 +5148,34 @@ theorem function_texts_alone (e : Json) (h : functionProblems e = []) :
     · rw [ite_eq_right (by rw [hl]; decide)]; exact quoted_body (lit ((List.append_assoc _ _ _).symm.trans hb))
     · cases hb
 
+/-- **No function of the project is passed over.** In every language: what a contract states, or a body that is read, is compared with this statement.
+
+題名: 節 `functions` のどの要素も、対応範囲の外とされるか、dbt がその関数を作るために送る文を持つ操作として読み取られる
+
+述べていないこと: `functionText?` が、dbt の送る文であること。dbt-bigquery のひな形を読んで書いた。
+
+変数:
+* `ctx` — マニフェストのほかの部分から読むこと
+* `inc`、`fr` — 増分の状態のマニフェスト、全件更新のもの（あれば）
+* `e` — 節 `functions` の要素。例: JavaScript の関数 -/
+theorem function_sent (ctx : Context) (inc fr : Option Json) (e : Json) :
+    let n := auxNode ctx inc fr "functions" e
+    n.unsupported ≠ [] ∨ (n.kind = .operation ∧ ∃ text, functionText? e = some text ∧ n.runs = Runs.always [[.sql .operation text]]) := by
+  dsimp only
+  by_cases h : functionProblems e = []
+  · refine .inr ⟨by simp [auxNode, h], ?_⟩
+    have h1 := h
+    unfold functionProblems at h1
+    have h2 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 h1).2).1).2
+    split at h2
+    · rename_i hs
+      obtain ⟨text, ht⟩ := Option.isSome_iff_exists.1 hs
+      exact ⟨text, ht, by simp [auxNode, h, ht]⟩
+    · cases h2
+  · refine .inl fun hu => ?_
+    simp only [auxNode, ↓reduceIte, RawNode.unsupported, List.append_eq_nil_iff] at hu
+    exact h hu.1.2.1
+
 /-- 題名: dbt のマニフェストの補助の節の要素は名前と依存先を保った対応範囲外のノードとして、ソースは宣言されたソースとして、どれも読み取られる
 
 **Every entry of the other sections and every source of the manifest is read.**
@@ -5285,23 +5504,26 @@ theorem model_nested_key_unsupported (ctx : Context) (inc fr : Option Json)
   intro hnil
   exact classifyObject_unaccepted _ _ _ h (List.flatMap_eq_nil_iff.1 hnil x hx)
 
-/-- 題名: 調べていない版の成果物では、規則が知らない設定を持つ dbt のモデルは対応範囲外の理由を持つ
+/-- 題名: 1.x でない系列の dbtの成果物では、規則が知らない設定を持つ dbt のモデルは、その名前を dbt 2 が定めていて値が空のときを除いて、対応範囲外の理由を持つ
 
-新しい版が加えた設定かもしれず、成果物からは見分けられないからである。調べた版では、名前を挙げた警告とともに
+調べていない設定かもしれず、成果物からは見分けられないからである。1.x の系列の版では、名前を挙げた警告とともに
 受け入れる（`custom_key_warned`）。
 
 変数:
-* `ctx` — ノードを読むときの文脈。例: 版が `1.13.0` のマニフェストから作ったもの
+* `ctx` — ノードを読むときの文脈。例: 版が `2.0.20` のマニフェストから作ったもの
 * `inc` — 増分の状態のマニフェスト（あれば）。例: 2 つ目の `manifest.json` の値
 * `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
 * `e` — `nodes` の要素。例: 設定 `my_key` を持つモデル
 * `k` — そのキー。例: `my_key`
 * `v` — その値。例: `"zzz"` -/
 theorem custom_key_unsupported (ctx : Context) (hc : ctx.custom = false) (inc fr : Option Json) (e : Json)
-    (k : String) (v : Json) (hkv : (k, v) ∈ (configOf e).fields) (h : findField (configFields (kindOf e)) k = none) :
-    (modelNode ctx inc fr e).unsupported ≠ [] :=
-  model_unknown_or_feature_unsupported ctx inc fr e _ _ _ (.inr ⟨rfl, rfl, rfl⟩) k v hkv
-    (.inl (by simpa [configTable, withCustom, hc] using h))
+    (k : String) (v : Json) (hkv : (k, v) ∈ (configOf e).fields) (h : findField (configFields (kindOf e)) k = none)
+    (hv : findField laterFields k = none ∨
+      ∃ f defaults, findField laterFields k = some f ∧ f.cls = .feature defaults ∧ defaults.any v.same = false) :
+    (modelNode ctx inc fr e).unsupported ≠ [] := by
+  have e1 : findField (configTable ctx.custom e) k = findField laterFields k := by
+    rw [hc]; exact withLater_none h
+  exact model_unknown_or_feature_unsupported ctx inc fr e _ _ _ (.inr ⟨rfl, rfl, rfl⟩) k v hkv (by rw [e1]; exact hv)
 
 /-- 題名: 送られる SQL を成果物から正確に決められない設定か、規則に合わないソースへの依存があれば、dbt のモデルは対応範囲外の理由を持つ
 
@@ -5790,7 +6012,7 @@ private theorem fieldsRead_expiry {custom : Bool} {e : Json} {g : Field} {ds : L
       unfold withCustom findField at *
       split
       · rw [List.find?_append, h]; rfl
-      · exact h
+      · exact withLater_some h
     unfold configTable at hg
     cases hk : kindOf e <;> rw [hk] at hg <;> (rw [hw (by rfl)] at hg; cases hg; cases hc) <;>
       exact ⟨.inr ⟨nofun, nofun⟩, rfl⟩
@@ -5856,11 +6078,12 @@ private theorem custom_premise {custom : Bool} {table : List Field} {pre : Strin
   cases hf : findField (withCustom true table obj) k with
   | none => exact absurd hf (withCustom_key (List.mem_map.2 ⟨(k, v), hkv, rfl⟩))
   | some g =>
-    rcases withCustom_field hf with h1 | ⟨-, h1⟩
+    rcases withCustom_field hf with h1 | ⟨-, ⟨-, h1⟩ | ⟨h1, -⟩⟩
     · rw [h] at h1; cases h1
     · exact premise_listed _ pre _ k v hkv g hf [] _ h1 rfl
+    · cases h1
 
-/-- 題名: 調べた版の成果物で受け入れる、規則の知らないキーは、どれも、モデルとキーの名前を挙げた警告になる
+/-- 題名: 1.x の系列の dbt の成果物で受け入れる、規則の知らないキーは、どれも、モデルとキーの名前を挙げた警告になる
 
 **A key that no rule knows is never accepted silently.** The warning names the model and the place of
 the key, in the configuration or in the description of a column.

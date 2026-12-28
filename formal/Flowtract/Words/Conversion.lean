@@ -101,10 +101,11 @@ reading_phrase treeEnvSpelling (e : Tree.Env) : "{e}にある、契約の相手�
 reading_phrase treeEnvOutside (e : Tree.Env) (n : String) (g : Tree.Sig) : "{e}のもとで、名前{n}、シグネチャ{g}の関数の呼び出しに契約が答えるかどうか" := e.outside n g
 reading_phrase treeEnvContracted (e : Tree.Env) (n : String) : "{e}のもとで、名前{n}が指しうる関数に、契約が宣言されているかどうか" := e.contracted n
 reading_phrase treeEnvClaims (e : Tree.Env) (m : Proto.Msg) : "{e}のもとで、解析器の答え{m}の中の呼び出しについて、契約に無い列と、計算のたびに変わりうる値のために外部で確認する前提の文" := e.claims m
-reading_phrase treeEnvCodes (e : Tree.Env) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
-    "{e}のもとで、ノード{n}が作る、契約の目印が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := e.codes n f c ps r
-reading_phrase treeCodeCall (d : Tree.Decls) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
-    "{d}のうち、ノード{n}が作る、契約の目印が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := d.codeCall n f c ps r
+reading_phrase treeSaysVaries (d : Option String) : "関数を作る文の、決まった結果を返すかどうかの指定{d}が、同じ引数でも結果が変わりうると述べているかどうか" := Tree.saysVaries d
+reading_phrase treeEnvCodes (e : Tree.Env) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) (v : Bool) :
+    "{e}のもとで、ノード{n}が作る、契約の目印が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、同じ結果を約束する契約を除くかどうか：{v}、契約が無ければ値なし）" := e.codes n f c ps r v
+reading_phrase treeCodeCall (d : Tree.Decls) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) (v : Bool) :
+    "{d}のうち、ノード{n}が作る、契約の目印が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、同じ結果を約束する契約を除くかどうか：{v}、契約が無ければ値なし）" := d.codeCall n f c ps r v
 reading_phrase treeTempCallee (n f c : String) : "ノード{n}が作る、契約の目印が{c}の JavaScript の一時的な関数{f}の、契約の相手" := Tree.tempCallee n f c
 reading_phrase treeRead (e : Tree.Env) (sql : String) (m : Proto.Msg) :
     "{e}のもとで、SQL：{sql}についての解析器の答え{m}を読んだ結果（解析木か、断る理由）" := Tree.read e sql m

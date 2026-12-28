@@ -241,7 +241,10 @@ private theorem commands_plain {s : Scope} {place : Option String} {joined : Lis
     cases h; exact ⟨relies_vars .., setless_append (setless_idle (beside_idle _ _)) (one rfl)⟩
   · obtain ⟨y, h0, h⟩ := bind_ok.1 h
     cases h; exact ⟨rfl, one rfl⟩
-  · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
+  · split at h
+    · have e := passOver_vars _ h
+      exact ⟨e, passOver_setless _ h⟩
+    obtain ⟨y, h1, rfl⟩ := map_ok.1 h
     exact ⟨createOf_vars y h1, createOf_setless y h1⟩
   · exact ⟨functionOf_vars r h, functionOf_nil r h ▸ setless_nil⟩
   · dsimp only at h
@@ -363,6 +366,7 @@ private theorem steps_variables {env : Env} {s : Scope} {it : Script.Item} {m : 
     · cases h
   · cases h
     exact ⟨by dsimp only; split <;> exact hs, nofun⟩
+  · cases h; exact ⟨hs, nofun⟩
   · cases h; exact ⟨hs, nofun⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h

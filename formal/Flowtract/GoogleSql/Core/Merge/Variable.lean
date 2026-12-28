@@ -1,5 +1,5 @@
 import Flowtract.GoogleSql.Core.Keeps
-import Flowtract.GoogleSql.Core.Merge.Batch
+import Flowtract.GoogleSql.Core.Merge.Partitions
 import Flowtract.GoogleSql.Core.Stored
 
 /-!
@@ -16,10 +16,36 @@ variable {w : World} {db : Database} {ch : Choice} {s : Site} {o : Row}
 /-- 意味: 値が配列なら、その要素に NULL は無いこと。NULL や、配列でない値は、いつもこれを満たす。 -/
 def Value.Solid (v : Value) : Prop := ∀ xs, v = some (.arr xs) → none ∉ xs
 
-/-- The query that puts the value of a query into a variable. The variable is a table with one column, a STRUCT with one field. -/
-def Rel.setTo (name : String) (t : SqlType) (sub : Rel) : Rel :=
-  .project [.ite (.call .isNull [.col 0]) (.lit (.struct [⟨name, .array t⟩]) none) (.call (.struct [name]) [.col 0])]
-    (.project [.col 0] (.apply .scalar 0 sub (.values [] [[]])))
+/-- **The query that puts the value of a query into a variable of an array type.** A variable is a table with one column, a STRUCT with the one field `value`. For a value that is NULL, the variable holds NULL or the
+empty array (`Partitions.structOf`).
+
+意味: 問い合わせ `sub` の値を、要素の型が `t` の配列の変数に入れる問い合わせ。 -/
+def Rel.setTo (t : SqlType) (sub : Rel) : Rel :=
+  Partitions.structOf t (.alone sub)
+
+/-- The same with the value taken out of a STRUCT, as dbt writes it: `SET (x) = (SELECT AS STRUCT …)`.
+
+意味: STRUCT の項目 1 つの値を、要素の型が `t` の配列の変数に入れる問い合わせ。 -/
+def Rel.setToField (t : SqlType) (sub : Rel) : Rel := Partitions.structOf t (.fieldOf sub)
+
+/-- 意味: 変数の行 `v` が、配列の値 `x` を入れたものであること。NULL の配列では、NULL か、空の配列を持つ。 -/
+def Value.HeldAs (x v : Value) : Prop := (x ≠ none ∧ v = some (.struct [x])) ∨ (x = none ∧ (v = none ∨ v = some (.struct [some (.arr [])])))
+
+/-- 題名: 失敗しない問い合わせの値を変数に入れる文は、失敗しない
+
+変数:
+* `sub` — 変数の値を求める副問い合わせ -/
+theorem Rel.setTo_risks {D : Decls} {t : SqlType} {sub : Rel} {c : Cells} (h : (Rel.alone sub).quiet = true := by decide) : (Rel.setTo t sub).Risks D w db ch s c :=
+  Partitions.structOf_risks (Rel.quiet_risks _ h _ _ _) fun c hc => by
+    obtain ⟨_, -, rfl⟩ := Rel.project_reach hc; exact ⟨_, rfl⟩
+
+/-- 題名: 失敗しない問い合わせの STRUCT の項目を変数に入れる文は、失敗しない
+
+変数:
+* `sub` — STRUCT に入れる値を求める問い合わせ -/
+theorem Rel.setToField_risks {D : Decls} {t : SqlType} {sub : Rel} {c : Cells} (h : (Rel.fieldOf sub).quiet = true := by decide) : (Rel.setToField t sub).Risks D w db ch s c :=
+  Partitions.structOf_risks (Rel.quiet_risks _ h _ _ _) fun c hc => by
+    obtain ⟨_, -, rfl⟩ := Rel.project_reach hc; exact ⟨_, rfl⟩
 
 private theorem firstCol_solid {rows : List Row} (h : ∀ r ∈ rows, r.headD none ≠ none) : none ∉ firstCol rows := fun hn => by
   obtain ⟨r, hr, e⟩ := List.mem_map.1 hn
@@ -84,64 +110,56 @@ theorem Row.write_struct {name : String} {t : SqlType} (ht : t.storedAsIs = true
     | _ => unfold Datum.write; rfl
   simp [Row.write, Datum.writeFields, Datum.write, hd]
 
+/-- What a variable holds is written as it is. -/
+theorem Value.HeldAs.write {t : SqlType} (ht : t.storedAsIs = true) {x v : Value} (hs : x.Solid) (h : x.HeldAs v) : Row.write [v] [.struct [("value", .array t)]] = some [v] := by
+  rcases h with ⟨hx, rfl⟩ | ⟨-, rfl | rfl⟩
+  · cases x with
+    | none => exact absurd rfl hx
+    | some d => exact Row.write_struct ht hs
+  · simp [Row.write, Datum.writeFields, SqlType.writtenNull]
+  · exact Row.write_struct ht (by rintro xs ⟨⟩; exact nofun)
+
 /-- 題名: 変数に入れる値は 1 つで、書き込みで変わらず、失敗もしない
+
+`x` is the value of the query. Where it is NULL (`ARRAY_AGG` over no row), the variable holds NULL or the empty array.
 
 変数:
 * `sub` — 変数の値を求める副問い合わせ。その値の配列に NULL が無いことは、`Rel.arrayAgg_ignoreNulls` か `Rel.arrayAgg_rows` から分かる -/
-theorem Rel.setTo_rows {name : String} {t : SqlType} {sub : Rel} (he : ((Rel.setTo name t sub).den w db ch s o.full).errs = [])
+theorem Rel.setTo_rows {t : SqlType} {sub : Rel} (he : ((Rel.setTo t sub).den w db ch s o.full).errs = [])
     (h : ∀ ch s, (sub.den w db ch s (Row.full [])).errs = [] → ∀ r ∈ (sub.den w db ch s (Row.full [])).rows, (r.headD none).Solid)
     (ht : t.storedAsIs = true := by decide) :
-    ∃ v : Value, ((Rel.setTo name t sub).den w db ch s o.full).rows = [[v]] ∧ Row.write [v] [.struct [(name, .array t)]] = some [v] := by
-  obtain ⟨h1, r1⟩ := Rel.project_rows he
-  obtain ⟨h2, r2⟩ := Rel.project_rows h1
-  obtain ⟨-, h3, r3⟩ := Rel.apply_rows h2
-  have h3 := h3 ([], 0) (List.mem_singleton.2 rfl)
-  have hs := h _ _ (subVal_errs h3)
-  have r3 := r3.trans (show _ = [[(Den.subVal .scalar
-    (sub.den w db (((ch.kid 0).kid 0).kid 2) ((((s.at 0).at 0).at 1).at 1) (Row.full []))).val]] from rfl)
-  have hv : (Den.subVal .scalar (sub.den w db (((ch.kid 0).kid 0).kid 2) ((((s.at 0).at 0).at 1).at 1) (Row.full []))).val.Solid := by
-    simp only [Den.subVal]
-    split
-    · exact nofun
-    · split
-      · exact nofun
-      · next r e => exact hs r (by simp only [Nat.zero_add]; rw [e]; exact .head _)
-      · exact nofun
-  generalize (Den.subVal .scalar _).val = v at r3 hv
-  unfold Rel.setTo
-  rw [r1, r2, r3]
-  rcases v with _ | v
-  · exact ⟨none, rfl, by simp [Row.write, Datum.writeFields, SqlType.writtenNull]⟩
-  · exact ⟨some (.struct [some v]), rfl, Row.write_struct ht hv⟩
-
-/-- The same with the value taken out of a STRUCT, as dbt writes it: `SET (x) = (SELECT AS STRUCT …)`.
-
-意味: STRUCT の項目 1 つの値を、変数に入れる問い合わせ。 -/
-def Rel.setToField (name : String) (t : SqlType) (sub : Rel) : Rel :=
-  .project [.ite (.call .isNull [.col 0]) (.lit (.struct [⟨name, .array t⟩]) none) (.call (.struct [name]) [.col 0])] (.fieldOf sub)
+    ∃ x v : Value, x.HeldAs v ∧ (∃ ch s, (sub.den w db ch s (Row.full [])).errs = [] ∧ x = ((sub.den w db ch s (Row.full [])).rows.headD []).headD none) ∧
+      ((Rel.setTo t sub).den w db ch s o.full).rows = [[v]] ∧ Row.write [v] [.struct [("value", .array t)]] = some [v] := by
+  obtain ⟨h1, h6⟩ := Partitions.structOf_rows he
+  obtain ⟨ch', s', h2, -, r2⟩ := Rel.alone_rows h1
+  have hv : (((sub.den w db ch' s' []).rows.headD []).headD none).Solid := by
+    have hs := h ch' s' h2
+    rw [show (Row.full [] : Cells) = [] from rfl] at hs
+    cases hr : (sub.den w db ch' s' []).rows with
+    | nil => exact nofun
+    | cons r _ => exact hs r (by rw [hr]; exact .head _)
+  obtain ⟨v, r3, h7⟩ := h6 _ r2
+  exact ⟨_, v, h7, ⟨ch', s', h2, rfl⟩, r3, Value.HeldAs.write ht hv h7⟩
 
 /-- 題名: STRUCT の項目から変数に入れる値は 1 つで、書き込みで変わらず、失敗もしない
 
 変数:
 * `sub` — STRUCT に入れる値を求める問い合わせ。条件は `Rel.setTo_rows` と同じ -/
-theorem Rel.setToField_rows {name : String} {t : SqlType} {sub : Rel} (he : ((Rel.setToField name t sub).den w db ch s o.full).errs = [])
+theorem Rel.setToField_rows {t : SqlType} {sub : Rel} (he : ((Rel.setToField t sub).den w db ch s o.full).errs = [])
     (h : ∀ ch s, (sub.den w db ch s (Row.full [])).errs = [] → ∀ r ∈ (sub.den w db ch s (Row.full [])).rows, (r.headD none).Solid)
     (ht : t.storedAsIs = true := by decide) :
-    ∃ v : Value, ((Rel.setToField name t sub).den w db ch s o.full).rows = [[v]] ∧ Row.write [v] [.struct [(name, .array t)]] = some [v] := by
-  obtain ⟨h1, r1⟩ := Rel.project_rows he
+    ∃ x v : Value, x.HeldAs v ∧ (∃ ch s, (sub.den w db ch s (Row.full [])).errs = [] ∧ x = ((sub.den w db ch s (Row.full [])).rows.headD []).headD none) ∧
+      ((Rel.setToField t sub).den w db ch s o.full).rows = [[v]] ∧ Row.write [v] [.struct [("value", .array t)]] = some [v] := by
+  obtain ⟨h1, h6⟩ := Partitions.structOf_rows he
   obtain ⟨ch', s', h2, -, r2⟩ := Rel.fieldOf_rows h1
-  have hs := h ch' s' h2
   have hv : (((sub.den w db ch' s' []).rows.headD []).headD none).Solid := by
+    have hs := h ch' s' h2
     rw [show (Row.full [] : Cells) = [] from rfl] at hs
     cases hr : (sub.den w db ch' s' []).rows with
     | nil => exact nofun
     | cons r _ => exact hs r (by rw [hr]; exact .head _)
-  generalize ((sub.den w db ch' s' []).rows.headD []).headD none = v at r2 hv
-  unfold Rel.setToField
-  rw [r1, r2]
-  rcases v with _ | v
-  · exact ⟨none, rfl, by simp [Row.write, Datum.writeFields, SqlType.writtenNull]⟩
-  · exact ⟨some (.struct [some v]), rfl, Row.write_struct ht hv⟩
+  obtain ⟨v, r3, h7⟩ := h6 _ r2
+  exact ⟨_, v, h7, ⟨ch', s', h2, rfl⟩, r3, Value.HeldAs.write ht hv h7⟩
 
 /-- 題名: 変数の値を読む問い合わせは、変数の行が 1 つなら失敗しない
 

@@ -93,15 +93,15 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     earlier := T.readingPremises.contains Translate.versionPremise
     stated := T.readingPremises }
 
-/-- 意味: 人に示す形。ビューの前後の文だけのノードは、ビューの名前で挙げる（`Adapter.shownNames`）。 -/
+/-- 意味: 人に示す形。ビューの前後の文だけのノードは、ビューの名前で挙げる（`Adapter.shownNames`）。マテリアライズドビューの作成と更新の計算も、ビューの名前で挙げる（`ownerOf`）。 -/
 def Rests.shown (r : Rests) : Rests :=
   { r with
     premises := r.premises.map fun p => (p.1, Adapter.shownNames p.2)
     clock := Adapter.shownNames r.clock
-    moment := Adapter.shownNames r.moment
-    session := Adapter.shownNames r.session
+    moment := Adapter.shownNames (r.moment.map GoogleSql.Core.ownerOf)
+    session := Adapter.shownNames (r.session.map GoogleSql.Core.ownerOf)
     unprotected := Adapter.shownNames r.unprotected
-    limits := r.limits.map fun p => (p.1, Adapter.shownNames p.2)
+    limits := r.limits.map fun p => (p.1, Adapter.shownNames (p.2.map GoogleSql.Core.ownerOf))
     keys := Adapter.shownNames r.keys
     openInputs := Adapter.shownNames r.openInputs
     statements := Adapter.shownNames r.statements }
@@ -172,7 +172,7 @@ def text : Mark → String
     "A table calls VECTOR_SEARCH, itself or in a table upstream, and the project states no contract for it. What is proved then rests on two properties taken from the BigQuery documentation (reference page \"Search functions\"): a row of the result pairs a row of the query table with a row of the base table, and a row of the query table gets at most top_k rows. The page does not say that a call succeeds, so normal execution cannot be proved: before flowtract verify can establish the verification of such a table, the project has to state an external contract for VECTOR_SEARCH that says when the call does not fail."
   | .contract =>
     "What is proved for the table holds only as far as the external processing it calls, itself or in a table upstream, behaves as the contract in the Lean project says. That it does is confirmed outside Flowtract."
-  | .size k => Translate.sizeStatement k ++ " Flowtract adds this premise about the capacity of the execution environment by itself, and shows it in the goals and the report."
+  | .size k => Translate.sizeStatement k ++ " Flowtract adds this premise by itself, and shows it in the goals and the report."
   | .clock => Translate.clockStatement ++ " Flowtract adds this premise about the moment of the run by itself, and shows it in the goals and the report. It says nothing about dates and times in the input data."
   | .moment =>
     "A cast of a text with FORMAT fills in the year, its upper digits or the month from the moment of the run where the text lacks them (CAST('03' AS DATE FORMAT 'DD')). The model permits a different value in every node and at a later reading, so nothing that needs the same value there can be proved. A format with a year of four digits and a month, for a text that begins with four digits, does not depend on the moment."

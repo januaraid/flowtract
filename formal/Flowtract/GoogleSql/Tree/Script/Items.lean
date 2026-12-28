@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Analyzer.Request
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Script.Flag
@@ -44,8 +45,8 @@ written that computes the value.
 * **A part that never belongs to a successful run is not read** (a branch or a handler that ends with RAISE): the text is an item without effect, and `skippedNote` says so. For the statements of a FOR that does not turn, `unturnedNote` does.
 * **Loops whose number of rounds is written in the script** are written out round by round (`Control.Prog.unroll`; `Control.unroll_ok`, `Control.loops_ok`): the text of a
   round is given to the analyzer once for every round.
-  * `FOR x IN (SELECT … FROM UNNEST([…])) DO`: the elements are constants (`constantRows`). Every round begins with `SELECT STRUCT(v AS n, …)`, the value of `x`. The documents say
-    that the order of a FOR is defined for a top-level UNNEST; that it is the order of the array is trusted. `WITH OFFSET o ORDER BY o` states this order in the query (`rounds_order`).
+  * `FOR x IN (SELECT … FROM UNNEST([…])) DO`: the elements are constants (`constantRows`). Every round begins with `SELECT STRUCT(v AS n, …)`, the value of `x`. No page
+    says in which order UNNEST gives the elements, so two or more rounds are accepted only with `WITH OFFSET o ORDER BY o`, which fixes the order in the query (`unordered`, `rounds_order`).
   * WHILE, REPEAT, and LOOP with one `IF c THEN BREAK; END IF;` among its own statements, where `c` compares variables and whole numbers. How many rounds they take is computed
     from the text (`withRounds`), knowing DECLARE and SET of whole numbers only. **No established verification rests on this number**: the condition is asked in every round, as an ASSERT, and with a
     wrong number one of them fails, so that normal execution cannot be proved. A postcondition that is proved while normal execution is not does rest on it.
@@ -154,6 +155,9 @@ inductive Cell where
   | number (i : Int)
   | null (type : String)
 
+/-- 意味: 関数の本体に書かれた名前。名前の指すものの種類と、名前の組（`bodyNames`）。例: `FROM p.raw.orders` では `table` と `p.raw.orders`。 -/
+abbrev BodyNames := List (String × String)
+
 /-- 意味: 文の種類。`declare` の `type` は書かれた型の場所、`value` は DEFAULT の式の場所。`fields` は `SET (a, b) = e`。
 
 * `change` — 行を変える文と、問い合わせ。INSERT、UPDATE、DELETE、MERGE、TRUNCATE、SELECT
@@ -169,6 +173,8 @@ inductive Cell where
 * `call` — スクリプトが作った手続きの呼び出しの始まり。`back` は、その終わり
 * `outside` — スクリプトが作っていない手続きの呼び出し。`args` は、引数の式の場所、`start` は、文の始まり
 * `defined` — 手続きを作る文。何もしない
+* `routine` — 関数を作る文（CREATE FUNCTION）。`body` は、その本体に書かれた名前（`bodyNames`）
+* `tableFunction` — 表関数を作る文。行も列も変えない。`body` は、その問い合わせに書かれた名前
 * `transaction` — `BEGIN TRANSACTION`（`begins` が真）か、`COMMIT` か `ROLLBACK`。`undone` は、`ROLLBACK` で終わるトランザクションで、元に戻すテーブル。`COMMIT` で終わるなら
   「なし」。構文木から取り出すときは、`ROLLBACK` だけを空の並びとし、`undoneTransactions` がテーブルを書き入れる
 * `zone` — `SET @@time_zone = e`。`value` は、式 `e` の場所
@@ -192,6 +198,8 @@ inductive Shape where
   | back (c : ProcCall)
   | outside (name : String) (args : List (Nat × Nat)) (start : Nat)
   | defined (name : String)
+  | routine (body : BodyNames)
+  | tableFunction (name : String) (body : BodyNames)
   | transaction (begins : Bool) (undone : Option (List String))
   | zone (value : Nat × Nat)
   | region
@@ -398,6 +406,14 @@ def executeOf (m : Msg) (start : Nat) : V Execute :=
 
 /-- 意味: 手続きを作る文の節。ほかの文では「なし」。`m` は、DDL の文の節の中身。 -/
 def procedureNode (m : Msg) : Option Msg := (oneMsg m "ast_create_statement_node").bind (oneMsg · "ast_create_procedure_statement_node")
+
+/-- 意味: 表関数を作る文の節（`CREATE TABLE FUNCTION`）の、関数に共通の部分。ほかの文では「なし」。`m` は、DDL の文の節の中身。 -/
+def tableFunctionNode (m : Msg) : Option Msg :=
+  (((oneMsg m "ast_create_statement_node").bind (oneMsg · "ast_create_function_stmt_base_node")).bind (oneMsg · "ast_create_table_function_statement_node")).bind (oneMsg · "parent")
+
+/-- 意味: 関数を作る文の節（`CREATE FUNCTION`）。ほかの文では「なし」。`m` は、DDL の文の節の中身。 -/
+def functionNode (m : Msg) : Option Msg :=
+  ((oneMsg m "ast_create_statement_node").bind (oneMsg · "ast_create_function_stmt_base_node")).bind (oneMsg · "ast_create_function_statement_node")
 
 /-- 意味: 手続きの引数の宣言 1 つ。 -/
 def paramOf : Val → V ProcParam
@@ -614,7 +630,7 @@ def orderedBy (q : Msg) : Option (Option String) :=
       | _ => none
     | _ => none
 
-/-- **The rows of `SELECT … FROM UNNEST([…])` over constants**, in the order of the array.
+/-- **The rows of `SELECT … FROM UNNEST([…])` over constants**, in the order of the array. That this is the order of the rounds has to come from an ORDER BY (`unordered`).
 
 意味: FOR の問い合わせが、定数の配列か、整数の定数についての `GENERATE_ARRAY` の UNNEST から列を選ぶだけのものなら、行ごとの、列の名前と、書かれた型の場所と、値。`WITH OFFSET` は、その列の昇順に並べるだけのときに限る。ほかの問い合わせでは「なし」。 -/
 def constantRows (q : Msg) : Option (List (List (String × Option (Nat × Nat) × Cell))) := do
@@ -660,6 +676,11 @@ def constantRows (q : Msg) : Option (List (List (String × Option (Nat × Nat) �
   let picks ← if star then some own.zipIdx else columns.mapM (pickedColumn own table structured)
   guard (picks.all (fun p => quotable p.1) && decide (picks.map fun p => p.1.map Char.toLower).Nodup)
   rows.mapM fun r => picks.mapM fun p => (r[p.2]?).map (p.1, ·)
+
+/-- What becomes of the rounds could depend on their order, and no page says which one it is.
+
+意味: 行が `rows` の FOR の問い合わせ `q` が、行が 2 つ以上あって、その順を決めないこと。 -/
+def unordered {β : Type} (q : Msg) (rows : List β) : Bool := decide (1 < rows.length) && (oneMsg q "order_by").isNone
 
 /-- 意味: 文が `IF c THEN BREAK; END IF` だけなら、IF の節、条件、BREAK の節。 -/
 def exitTest (v : Val) : Option (Msg × Msg × Msg) :=
@@ -715,12 +736,73 @@ def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String)
         | none => refuse (.value "script" "FOR" "a query whose rows are not written in the script"
             "SELECT * or names FROM UNNEST([…]) AS a over constants of one kind (strings, numbers, TRUE and FALSE, dates and times) and NULL, or over STRUCTs of them with names, or FROM UNNEST(GENERATE_ARRAY(…)) AS a over whole numbers, without anything else but WITH OFFSET AS o together with ORDER BY o, where o is not among the names")
         | some [] => do .ok (onePart (.unturned (← identifier x) (← spanOf 16 q)) (← spanOf 16 z) away)
-        | some rows => do
+        | some rows => if unordered q rows then refuse (.value "script" "FOR" "two or more rows FROM UNNEST in an order that nothing fixes"
+              "SELECT names FROM UNNEST([…]) AS a WITH OFFSET AS o ORDER BY o, which fixes the order of the rounds, or an array with at most one element") else do
           let name ← identifier x
           let start ← spanOf 16 z
           let stop ← spanOf 16 q
           .ok (.each (rows.zipIdx.map fun (fields, k) => ⟨.row name fields stop k rows.length, (start.1, stop.2), away⟩) ((← all body).append (onePart (.close [name]) (0, 0))) .done))
       | _, _, _, _, _ => refuse (.inconsistent z.type "a loop of an unknown form")
+
+mutual
+/-- `field` is the field in which the node stands; the fields that only choose a kind of node (`ast_…`) are passed over.
+
+意味: 節の中の名前。項目の名前と、そこに書かれた名前の組。`WITH` の付ける名前と、作る一時テーブル、一時関数の名前も、それぞれ `with`、`temp table`、`temp function` として入る。読めない名前は、入らない。 -/
+def namesWithin (field : String) : Msg → List (String × String)
+  | .mk t fs =>
+    let m := Msg.mk t fs
+    let made (kind : String) (name : Option Msg) : List (String × String) :=
+      if temporary m then ((pathText name).toOption.map (kind, ·)).toList else []
+    (match t with
+      | "googlesql.ASTPathExpressionProto" => ((pathText (some m)).toOption.map (field, ·)).toList
+      | "googlesql.ASTAliasedQueryProto" => (((oneMsg m "alias").bind fun i => (identifier i).toOption).map ("with", ·)).toList
+      | "googlesql.ASTCreateTableStmtBaseProto" => made "temp table" (oneMsg m "name")
+      | "googlesql.ASTCreateFunctionStmtBaseProto" => made "temp function" ((oneMsg m "function_declaration").bind (oneMsg · "name"))
+      | _ => []) ++ namesInFields field fs
+/-- 意味: 項目の並びについての `namesWithin`。 -/
+def namesInFields (field : String) : List (String × List Val) → List (String × String)
+  | [] => []
+  | (f, vs) :: fs => namesInValues (if f.startsWith "ast_" then field else f) vs ++ namesInFields field fs
+/-- 意味: 値の並びについての `namesWithin`。 -/
+def namesInValues (field : String) : List Val → List (String × String)
+  | [] => []
+  | .msg m :: vs => namesWithin field m ++ namesInValues field vs
+  | _ :: vs => namesInValues field vs
+end
+
+/-- 意味: 構文木の節 `x` に書かれた、テーブルの名前（`table`）、呼び出す関数と表関数の名前（`function`）、モデルの名前（`model`）。どの項目がそれを持つかは、`settledFields` による。
+知らない節（`NodeKind.unknown`）、文字列で書いたテーブル、読めない名前は、`unclear` として入る。 -/
+def nodeNames (x : Msg) : BodyNames :=
+  let k := fieldKey x.type
+  let held (u : FieldUse) (label : String) : BodyNames := ((placesOf u).filter (·.1 == k)).flatMap fun p => (namesAt x p.2).map fun w =>
+    match w.name with
+    | some n => (label, n)
+    | none => ("unclear", "a name that cannot be read")
+  (if nodeKind x = .unknown then [("unclear", "a part of the kind " ++ k ++ ", which Flowtract does not know to read no table")] else []) ++
+    (if nodeKind x = .table && (x.get? "string_literal").isSome then [("unclear", "a table that is written as a string")] else []) ++
+    held .table "table" ++ held .function "function" ++ held .model "model"
+
+/-- 意味: 構文木の節 `m` の、どの深さにある節も含めた、そこに書かれた名前（`nodeNames`）。 -/
+def partNames (m : Msg) : BodyNames := (subs m).flatMap nodeNames
+
+/-- The parser reads the whole statement, also where the analyzer resolves no body (a parameter of `ANY TYPE`, a table function). The code in another language is a text for it.
+
+意味: 関数か表関数を作る文の節 `m`（DDL の文の節の中身）の、引数の宣言と本体に書かれた名前（`partNames`）。
+別の言語かリモートの関数では、本体の中が見えないので、`language` とその言語だけ。本体が見つからなければ、`unclear` だけ。 -/
+def bodyNames (m : Msg) : BodyNames :=
+  let given (base : Option Msg) : BodyNames := (((base.bind (oneMsg · "function_declaration")).bind (oneMsg · "parameters")).map partNames).getD []
+  match functionNode m, tableFunctionNode m with
+  | some f, _ =>
+    let base := oneMsg f "parent"
+    match base.bind (oneMsg · "language"), oneMsg f "sql_function_body" with
+    | some l, _ => [("language", (identifier l).toOption.getD "that cannot be read")]
+    | none, some b => given base ++ partNames b
+    | none, none => if f.get? "is_remote" matches some [.bool true] then [("language", "of a remote service")] else [("unclear", "a body that the parser does not show")]
+  | none, some base =>
+    match (((oneMsg m "ast_create_statement_node").bind (oneMsg · "ast_create_function_stmt_base_node")).bind (oneMsg · "ast_create_table_function_statement_node")).bind (oneMsg · "query") with
+    | some q => given (some base) ++ partNames q
+    | none => [("unclear", "a query that the parser does not show")]
+  | none, none => [("unclear", "a statement that makes no function")]
 
 /-- 意味: 構文木の文 1 つを、分岐とハンドラーと繰り返しのあるスクリプトにする。ほかの扱わない種類の文は `Shape.other` にし、実行される所に
 あれば `Cut.allowed` が断る。`fuel` は入れ子の深さ。`w` は、知っている手続きと、いま本体を読んでいる手続き。`last` は、この文の後に、スクリプトの文が（手続きの本体を読んでいるときは、その本体の文が）何も
@@ -806,6 +888,15 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         match w.procedures.find? (·.start == p.1) with
         | some q => .ok (onePart (.defined q.name) p w.away)
         | none => refuse (.value "script" "CREATE PROCEDURE" "inside a block, a branch or another procedure" "CREATE OR REPLACE PROCEDURE as a statement of the script itself")
+      else if let some f := tableFunctionNode x then do
+        if w.away then refuse (.value "script" "CREATE TABLE FUNCTION" "in a procedure" "a table function made by the script itself")
+        if !((oneMsg f "parent").bind (·.get? "is_or_replace")) matches some [.bool true] then
+          refuse (.value "script" "CREATE TABLE FUNCTION" "without OR REPLACE" "CREATE OR REPLACE TABLE FUNCTION, so that every run leaves this definition")
+        let name ← pathText ((oneMsg f "function_declaration").bind (oneMsg · "name"))
+        if ':' ∈ name.toList || (Analyzer.nameParts? name).isNone then
+          refuse (.value "script" "CREATE TABLE FUNCTION" ("the function " ++ name) "a table function named project.dataset.name")
+        .ok (onePart (.tableFunction name (bodyNames x)) p w.away)
+      else if (functionNode x).isSome then .ok (onePart (.routine (bodyNames x)) p w.away)
       else .ok (onePart (if changingStatements.contains a then .change else if plainStatements.contains a then .statement (a == "ast_ddl_statement_node") else .other a) p w.away)
 
 /-- 意味: 文の並びの 1 つが、`DECLARE` であること。 -/
@@ -834,32 +925,6 @@ end
 
 BigQuery checks the body of a procedure when the procedure is made, unless `OPTIONS (strict_mode = false)` is written. The check fails for a temporary table, a temporary
 function or a procedure of the script that is made later, and also for a temporary table made before ("must be qualified with a dataset"; observed). -/
-
-mutual
-/-- `field` is the field in which the node stands; the fields that only choose a kind of node (`ast_…`) are passed over.
-
-意味: 節の中の名前。項目の名前と、そこに書かれた名前の組。`WITH` の付ける名前と、作る一時テーブル、一時関数の名前も、それぞれ `with`、`temp table`、`temp function` として入る。 -/
-def namesWithin (field : String) : Msg → List (String × String)
-  | .mk t fs =>
-    let m := Msg.mk t fs
-    let made (kind : String) (name : Option Msg) : List (String × String) :=
-      if temporary m then ((pathText name).toOption.map (kind, ·)).toList else []
-    (match t with
-      | "googlesql.ASTPathExpressionProto" => ((pathText (some m)).toOption.map (field, ·)).toList
-      | "googlesql.ASTAliasedQueryProto" => (((oneMsg m "alias").bind fun i => (identifier i).toOption).map ("with", ·)).toList
-      | "googlesql.ASTCreateTableStmtBaseProto" => made "temp table" (oneMsg m "name")
-      | "googlesql.ASTCreateFunctionStmtBaseProto" => made "temp function" ((oneMsg m "function_declaration").bind (oneMsg · "name"))
-      | _ => []) ++ namesInFields field fs
-/-- 意味: 項目の並びについての `namesWithin`。 -/
-def namesInFields (field : String) : List (String × List Val) → List (String × String)
-  | [] => []
-  | (f, vs) :: fs => namesInValues (if f.startsWith "ast_" then field else f) vs ++ namesInFields field fs
-/-- 意味: 値の並びについての `namesWithin`。 -/
-def namesInValues (field : String) : List Val → List (String × String)
-  | [] => []
-  | .msg m :: vs => namesWithin field m ++ namesInValues field vs
-  | _ :: vs => namesInValues field vs
-end
 
 /-- 意味: 手続きを作る文に、`strict_mode = false` と書いてあること。 -/
 def uncheckedBody (m : Msg) : Bool :=
@@ -967,9 +1032,10 @@ def Cut.allowed (c : Cut) : V Unit :=
   let needsChoice (what : String) : V Unit := refuse (.value "script" "IF or CASE" (what ++ " that is run on some paths only") statementsBehind)
   match c.duty, c.gate with
   | .plain (.other arm), _ => refuse (.node "AnyASTStatementProto" arm)
-  | .plain (.statement true), some _ => needsChoice "CREATE, DROP or ALTER"
+  | .plain (.statement true), some _ | .plain (.routine _), some _ => needsChoice "CREATE, DROP or ALTER"
   | .plain (.outside ..), some _ => needsChoice "CALL of a procedure that the script does not make"
   | .plain (.transaction ..), some _ => needsChoice "BEGIN TRANSACTION, COMMIT or ROLLBACK"
+  | .plain (.tableFunction ..), some _ => needsChoice "CREATE TABLE FUNCTION"
   | .plain (.zone _), some _ => refuse (.value "script" "IF or CASE" "SET @@time_zone that is run on some paths only"
       "one SET @@time_zone outside the branches, to the name of a time zone written as a constant, or the time zone written in each function that needs it, as in DATE(ts, zone)")
   | _, _ => .ok ()
@@ -1008,7 +1074,7 @@ structure Held where
 
 /-- 意味: スクリプトの文 1 つの種類。`statement` の `ddl` は、テーブルを作るか消す文かどうか。`declare` の `value` は、DEFAULT があるかどうか。`passed` は、
 何もしない文。`unread` は、成功する実行では実行されないので、読まずに飛ばした部分であること。`noted` は、何もしないが、
-モデルの外で確かめることがある文で、`made` は、その文が作る手続きの名前、`answered` は、契約の述べる効果で置き換えた処理の名前（手続きの名前か、書かれたままの EXECUTE IMMEDIATE の文）、`gives` は、その処理が書くテーブルで、代わりの CREATE が後に続く。`transaction` は、トランザクションの始まり（真）か終わり（偽）で、`undone` は、`ROLLBACK` で終わるトランザクションなら、元に戻すテーブル。
+モデルの外で確かめることがある文で、`made` は、その文が作る手続きの名前、`answered` は、契約の述べる効果で置き換えた処理の名前（手続きの名前か、書かれたままの EXECUTE IMMEDIATE の文）、`gives` は、その処理が書くテーブルで、代わりの CREATE が後に続く。`tableFunction` は、本体を読まない表関数を作る文。`transaction` は、トランザクションの始まり（真）か終わり（偽）で、`undone` は、`ROLLBACK` で終わるトランザクションなら、元に戻すテーブル。
 `zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。`into` は、問い合わせのただ 1 つの行の値を変数に入れる、Flowtract が書いた文。
 `place` があれば、その場所を読む。`listed` は、`rounds` 回繰り返す FOR の問い合わせで、すぐ後に、`round` 回目（0 から）の値を変数に入れる文が続く。`rounds` が 0 なら、行が無いことを確かめるだけで、文は続かない。
 何もしないが、その値が問い合わせの行と同じかどうかを確かめるために読む。`refill` は、契約の述べる処理が行だけを変えるテーブルの、いまの行をすべて除き、書かれた INSERT の行を入れる文で、
@@ -1021,6 +1087,7 @@ inductive ItemKind where
   | fields (names : List String)
   | passed (unread : Bool)
   | noted (note : String) (made answered gives : List String)
+  | tableFunction (name : String)
   | transaction (begins : Bool) (undone : Option (List String))
   | zone (name : Option String)
   | listed (round rounds : Nat)
@@ -1060,7 +1127,7 @@ def Spot.words (s : Spot) : String :=
 変数に値を入れる SELECT か、ASSERT。`hides` は、`sql` から見えない変数の名前（小文字）。文字列として
 実行する文からは、スクリプトの変数が見えず、手続きの本体からは、呼び出し側の変数が見えない。`gate` は、IF や CASE の分岐の中の文なら、実行するかどうかを決める
 変数の名前。その変数が TRUE のときだけ、文を実行する（`Script.Item.behind`）。`aim` は、Flowtract が条件のために書いた文なら、その役目。読んだ文がそのとおりの形でなければ断る。`spot` は、文の始まりの場所。
-`guesses` は、文が、Flowtract が計算したことを確かめる ASSERT（`guessed`）を書く所のものであること。 -/
+`guesses` は、文が、Flowtract が計算したことを確かめる ASSERT（`guessed`）を書く所のものであること。`body` は、関数を作る文なら、本体に書かれた名前。`EXECUTE IMMEDIATE` の文字列の中の文では、分からないので「なし」。 -/
 structure Script.Item where
   kind : ItemKind
   whole : String
@@ -1070,6 +1137,7 @@ structure Script.Item where
   aim : Option Aim
   spot : Option Spot
   guesses : Bool
+  body : Option BodyNames := none
   deriving DecidableEq, Repr
 
 /-- 意味: 文の始まりの場所を書いたもの。 -/
@@ -1080,7 +1148,7 @@ def Script.Item.changesScope (it : Script.Item) : Bool :=
   match it.kind with
   | .statement ddl => ddl
   | .declare .. | .zone _ => true
-  | .set _ | .fields _ | .into .. | .passed _ | .noted .. | .transaction .. | .listed .. | .refill _ | .fits _ => false
+  | .set _ | .fields _ | .into .. | .passed _ | .noted .. | .tableFunction _ | .transaction .. | .listed .. | .refill _ | .fits _ => false
 
 /-- 意味: `SELECT 式, …` の値を、1 つずつ別の変数に入れる文であること。 -/
 def ItemKind.assigns : ItemKind → Bool
@@ -1280,9 +1348,10 @@ def constantType (e : String) : Option String :=
 /-- 意味: 書かれた文 1 つの種類と、解析器に渡す文字列と、宣言された変数。条件の下の文でも同じである。 -/
 def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × String × Declared)
   | .statement ddl => .ok (.statement ddl, whole, known)
+  | .routine _ => .ok (.statement true, whole, known)
   | .change => .ok (.statement false, whole, known)
   | .leave | .close _ => .ok (.passed false, "SELECT 1", known)
-  | .execute _ | .call _ | .back _ | .outside .. | .defined _ | .transaction .. | .unturned .. => refuse (.inconsistent "script" "a statement that is written in another way")
+  | .execute _ | .call _ | .back _ | .outside .. | .defined _ | .tableFunction .. | .transaction .. | .unturned .. => refuse (.inconsistent "script" "a statement that is written in another way")
   | .region => .ok (.passed true, "SELECT 1", known)
   | .zone v => do
     let x := zoneItem (← spanText sql v)
@@ -1620,7 +1689,7 @@ def Execute.gives (sql : String) (st : Cutting) (x : Execute) (t : String) : Lis
 def effectNote (what : String) (tables made variables : List String) : String :=
   "The outside processing " ++ what ++ " has only the effects that the contracts of the project declare for it, each under the name of a function of the project: it changes the rows of the tables [" ++ ", ".intercalate tables ++
     "], makes or replaces the tables [" ++ ", ".intercalate made ++ "] and gives the variables [" ++ ", ".intercalate variables ++
-    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls, no other variable of the script and no system variable (a time zone set with @@time_zone would hold for the statements after it). The result of the function named with a table is every row that the table has after the processing, not only the rows that it adds: rows that were there before and stay are among them. The processing does not drop a table whose rows it changes, make it anew or alter it: the columns, generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, options and keys stay as they are. A table that it makes or replaces has the declared columns in the declared order afterwards, without generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, a required partition filter, an expiration or another option, and with no primary or foreign key that the SQL of the project does not declare. The tables that it reads can change while it runs, and the model gives each one content, those of all of them at one moment: confirm that what the contracts promise also holds then, for contents that all these tables had together at one moment of that time."
+    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls, no other variable of the script and no system variable (a time zone set with @@time_zone would hold for the statements after it). The result of the function named with a table is every row that the table has after the processing, not only the rows that it adds: rows that were there before and stay are among them. The processing does not drop a table whose rows it changes, make it anew or alter it: the columns, generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, options and keys stay as they are. A table that it makes or replaces has the declared columns in the declared order afterwards, without generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, a required partition filter, an expiration or another option, and with no primary or foreign key that the SQL of the project does not declare. The tables that it reads can change while it runs, and the model gives each one content, those of all of them at one moment: confirm that what the contracts promise also holds then, for contents that all these tables had together at one moment of that time. Confirm as well that every table or view that this pipeline writes and that the processing reads, also through what it calls, stands in the `reads` of each contract whose result depends on it: Flowtract does not see what the processing reads, and nothing may be assumed about data that the pipeline makes itself without naming the table."
 
 /-- 意味: 幅の並び `ws` のとおりに、名前の並びをテーブルごとに切ったもの。 -/
 def cutNames : List Nat → List String → List (List String)
@@ -1956,6 +2025,7 @@ def Shape.sets : Shape → List String
 
 /-- 意味: 書かれたままの文 `whole` が、関数を作る文であること。 -/
 def Shape.makesFunction : Shape → (whole : String) → Bool
+  | .routine _, _ => true
   | .statement true, t => Dynamic.makesRoutine (Lex.solid (Lex.lex t.toList))
   | _, _ => false
 
@@ -1996,6 +2066,7 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
       let after := if st.runs c.gate = some false then { y.2.2 with texts := (st.frames.head?.map (·.2.1)).getD [] } else y.2.2
       .ok (y.1, y.2.1, after.note c.gate (p.gives sql st.texts))
     | .plain (.defined name) => .ok (⟨.noted (procedureNote name) [name] [] [], "SELECT 1", []⟩, [], st)
+    | .plain (.tableFunction name _) => .ok (⟨.tableFunction name, "SELECT 1", []⟩, [], st)
     | .plain (.transaction begins undone) => .ok (⟨.transaction begins undone, "SELECT 1", []⟩, [], st)
     | .plain (.zone _) => do
       if c.away || !st.frames.isEmpty then
@@ -2079,10 +2150,16 @@ def Cut.guesses (c : Cut) (k : ItemKind) : Bool :=
   | .plain (.execute _), .statement false => true
   | _, _ => false
 
+/-- 意味: 切り出すもの `c` が関数か表関数を作る文なら、その本体に書かれた名前。 -/
+def Cut.body? (c : Cut) : Option BodyNames :=
+  match c.duty with
+  | .plain (.routine b) | .plain (.tableFunction _ b) => some b
+  | _ => none
+
 /-- 意味: 書いた文 `p` 1 つを、スクリプトの文にしたもの。もとの文が条件の下にあれば、同じ条件が付く。
 呼び出し側の変数の値を取っておく文と、戻す文には付かない（`Cut.always`）。その値は、呼び出しが行われない経路でも要る。 -/
 def Cut.itemFor (c : Cut) (whole : String) (place : Option Spot) (p : Piece) : Script.Item :=
-  ⟨p.kind, whole, p.sql, p.hides, if c.always p.kind then none else c.gate.map openName, c.aim?, place, c.guesses p.kind⟩
+  ⟨p.kind, whole, p.sql, p.hides, if c.always p.kind then none else c.gate.map openName, c.aim?, place, c.guesses p.kind, c.body?⟩
 
 /-- 意味: 作った文を、スクリプトの文にしたもの。書かれたままの文 `whole` は、最初の文が持つ。どの文の場所も、書かれた文の場所 `place`。 -/
 def Cut.items (c : Cut) (whole : String) (place : Option Spot) (p : Piece) (ps : List Piece) : List Script.Item :=
@@ -2106,6 +2183,10 @@ def Cut.outsideOnly? (sql : String) (c : Cut) : Option String :=
   | .plain (.execute _) => some "EXECUTE IMMEDIATE"
   | .plain (.outside ..) => some "CALL of a procedure that the script does not make"
   | .plain (.defined _) => some "CREATE PROCEDURE"
+  | .plain (.tableFunction ..) => some "CREATE TABLE FUNCTION"
+  | .plain (.routine _) =>
+    let ts := ((c.span.bind (textAt sql)).map fun t => Lex.solid (Lex.lex t.toList)).getD []
+    if Dynamic.makesTemporary ts then none else some "CREATE, DROP or ALTER of a table that stays"
   | _ => none
 
 /-- 意味: トランザクションの中で実行できる文だけがあり、どのトランザクションも閉じていることを確かめる。`inside` は、始まっていること。 -/
@@ -2315,7 +2396,7 @@ def Cut.written (sql : String) (c : Cut) : V (List String) :=
     | some ns => .ok ns
     | none => refuse (.value "script" "ROLLBACK" "a statement before it whose table cannot be read from the text" "statements that name their table by a path")
   match c.duty with
-  | .plain (.statement true) => refuse (.value "script" "ROLLBACK" "a transaction in which a table is made, changed or dropped" "statements that change rows, and queries")
+  | .plain (.statement true) | .plain (.routine _) => refuse (.value "script" "ROLLBACK" "a transaction in which a table is made, changed or dropped" "statements that change rows, and queries")
   | .plain (.statement false) | .plain .change => named
   | .plain (.back p) =>
     if p.params.all (·.mode = .given) then .ok []
@@ -2665,7 +2746,7 @@ theorem transactions_closed {sql : String} : ∀ {cs : List Cut} {inside : Bool}
 
 /-- 意味: トランザクションについて、外で確かめること。 -/
 def transactionNote : String :=
-  "A part of the script runs in a transaction. The formal model runs its statements in order, like others. A run in which the transaction is aborted (for example by a conflict with other processing) fails and is outside the model. Where one of its statements uses the current time, the moment meant is the beginning of the transaction for CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME, and the beginning of the statement for CURRENT_DATETIME."
+  "A part of the script runs in a transaction. The formal model runs its statements in order, like others. A run in which the transaction is aborted (for example by a conflict with other processing) fails and is outside the model. Where one of its statements uses the current time, the moment meant is the beginning of the transaction for CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME, and the beginning of the statement for CURRENT_DATETIME. That no row of a table disappears by its age between the statements of the transaction is taken from the snapshot isolation BigQuery states for transactions; its documentation does not name this case."
 
 /-! ## What the statements were made from -/
 

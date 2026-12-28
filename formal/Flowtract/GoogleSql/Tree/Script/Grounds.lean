@@ -101,12 +101,13 @@ def observed : List (Grounded String) :=
    { rule := "a table made from a query has its columns in the order of the query, nullable, an array REPEATED (`Translate.modeOf`)",
      grounds := [.states "data-definition-language#create_table_statement (names and types)", .seen "bigquery-d20, S4, once"] }]
 
-/-- No statement can try it: what a subquery reads while its statement changes the table is not visible outside.
+/-- No statement can try it: what a subquery reads while its statement changes the table is not visible outside. The rule is neither stated by a page nor on the safe side, so every answer
+of the tool prints it as a trust statement (`Translate.trustTitled`, the seven rules).
 
 意味: 文についての規則のうち、公式文書が一部の文についてだけ述べ、ほかの文にも当てはまるとみなしたもの。 -/
 def assumed : List (Grounded String) :=
   [{ rule := "all subqueries of one statement that changes rows read the tables as they were before it",
-     grounds := [.states "dml-syntax#merge_statement (matching is based on the state the tables are in when the query is started; no page says it of the subqueries of the other statements, for which it is concluded from this)"] }]
+     grounds := [.concluded "dml-syntax#merge_statement (says of the matching of a MERGE that it is based on the state the tables are in when the query is started; no page says it of a subquery, in a MERGE or in another statement)"] }]
 
 /-! ## Statements that are passed over -/
 

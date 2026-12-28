@@ -274,8 +274,9 @@ def writeEffects (operation : String) (j : Lean.Json) : Except String Lean.Json 
 def importSchema (constant : String) (input : ByteArray) : Except String String := do
   let j ← parseStrict "the metadata" input
   let tables ← Assess.Metadata.declare (plain j)
+  let notes := (Assess.Metadata.ofJson (plain j)).notes
   if !Schema.wellFormed tables then
     throw ("the declaration is not well formed (" ++ Schema.wellFormedRule ++ ")")
-  pure (Schema.render constant tables)
+  pure (Schema.render constant tables notes)
 
 end Translator

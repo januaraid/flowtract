@@ -1033,17 +1033,53 @@ def Signature.text (s : Signature) : String :=
     | .fresh => ""
   form ++ "(" ++ ", ".intercalate (s.written.map SqlType.text) ++ ") -> " ++ s.result.text
 
-/-- 意味: 変換が受け付けるが、`supportTable` には無い関数の、SQL での書き方。引数の型だけで意味が決まるもの（`typedNames`）と、`ANY_VALUE` に書き直して読む
-`MAX_BY`・`MIN_BY`（`byKind`）。 -/
-def untabledWords : List String := (typedNames ++ [maxByName, minByName]).map functionWord
+/-- 意味: 変換が受け付けるが、`supportTable` には無い関数の、SQL での書き方。引数の型から意味が決まるもの（`typedAll`）と、`ANY_VALUE` に書き直して読む
+`MAX_BY`・`MIN_BY`（`byKind`）のうち、表に無いもの。一覧は、変換の表から取り出す。 -/
+def untabledWords : List String :=
+  ((typedAll ++ [maxByName, minByName]).filter fun n => !(lazyNames ++ sqlNames ++ readerNames).contains n).map functionWord
+
+/-- 意味: 関数の別の名前と、括弧の中に元の名前。例: `CEILING (CEIL)`。 -/
+def aliasWords : List String := aliases.map fun x => x.1 ++ " (" ++ functionWord ("GoogleSQL:" ++ x.2) ++ ")"
+
+/-- **Every function with a meaning is named.** `GROUPING` is no call in the answer of the analyzer but a part of the aggregate scan, so it is outside this statement; the texts name it.
+
+題名: 変換が意味を与える関数は、読み取りだけが書き加えるものを除いて、どれも、シグネチャの表か、表に無い関数の一覧に、SQL での書き方で挙がっている
+
+変数:
+* `n` — 解析器が答える関数の名前。例: `GoogleSQL:max_by` -/
+theorem meant_named {n : String} (h : hasMeaning n = true) (hr : n ∉ readerNames) :
+    functionWord n ∈ (lazyNames ++ sqlNames).map functionWord ++ untabledWords := by
+  by_cases ht : n ∈ lazyNames ++ sqlNames
+  · exact List.mem_append_left _ (List.mem_map_of_mem ht)
+  refine List.mem_append_right _ (List.mem_map_of_mem (List.mem_filter.2 ⟨?_, ?_⟩))
+  · simp only [List.mem_append, not_or] at ht
+    have hs : n ∉ tableNames := fun h => ht.2 (mem_tableNames h hr)
+    simp only [tableNames, List.mem_eraseDups, List.mem_append, not_or] at hs
+    simp only [hasMeaning, Bool.or_eq_true, List.contains_iff_mem, isAgg, isPos, freshOf, lookup_mem] at h
+    rcases h with (((((h | h) | h) | h) | h) | h) | h
+    · exact absurd h ht.1
+    · obtain ⟨x, hx, e⟩ := List.any_eq_true.1 h
+      exact absurd (List.mem_map.2 ⟨x, hx, by simpa using e⟩) hs.1.1.1
+    · exact List.mem_append_left _ h
+    · exact absurd h hs.2
+    · exact absurd h hs.1.1.2
+    · exact absurd h hs.1.2
+    · unfold byKind at h
+      split at h
+      · rename_i e; simp [e]
+      · split at h
+        · rename_i e; simp [e]
+        · cases h
+  · simp only [List.mem_append, not_or] at ht
+    simp [ht.1, ht.2, hr]
 
 /-- The bounds of the table, said with it. -/
 def supportTableText : String :=
-  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ " and arrays of these; of the operators and functions that take many combinations (comparisons, IN, CONCAT, the conditional expressions and the older ones of the table) the calls with three or four arguments are listed only for " ++ ", ".intercalate (basicTypes.map SqlType.text) ++ "; AND, OR, COALESCE, CASE, IN, CONCAT, LIKE ANY, LIKE ALL and FORMAT take more in the same pattern, and MAKE_INTERVAL and DATETIME take six INT64. An aggregate function also takes the modifiers HAVING MAX, HAVING MIN, IGNORE NULLS, ORDER BY and LIMIT where GoogleSQL allows them, and where a window function stands with a frame, every ROWS and RANGE frame can be written; they do not change the types and are not listed. A type or a length that is not listed is not thereby unsupported: accepted without being listed are, for example, IS NULL and COUNT of a STRUCT, IF with STRUCT results, and IF with ARRAY<INT64> results. Accepted and in no row of the table are the functions " ++ ", ".intercalate untabledWords ++ ", and GROUPING beside GROUP BY. For such a call flowtract translate decides."
+  "The signatures the conversion accepts without a contract and SQL can write, per function: the types of the arguments and of the result. The types are those after the implicit conversions of GoogleSQL, which the analyzer has made before: an INT64 beside a FLOAT64 counts as FLOAT64, so i / f and i = f are accepted where only (FLOAT64, FLOAT64) is listed. Listed are calls with up to four arguments of the types " ++ ", ".intercalate (plainTypes.map SqlType.text) ++ " and arrays of these; of the operators and functions that take many combinations (comparisons, IN, CONCAT, the conditional expressions and the older ones of the table) the calls with three or four arguments are listed only for " ++ ", ".intercalate (basicTypes.map SqlType.text) ++ "; AND, OR, COALESCE, CASE, IN, CONCAT, LIKE ANY, LIKE ALL and FORMAT take more in the same pattern, and MAKE_INTERVAL and DATETIME take six INT64. An aggregate function also takes the modifiers HAVING MAX, HAVING MIN, IGNORE NULLS, ORDER BY and LIMIT where GoogleSQL allows them, and where a window function stands with a frame, every ROWS and RANGE frame can be written; they do not change the types and are not listed. A type or a length that is not listed is not thereby unsupported: accepted without being listed are, for example, IS NULL and COUNT of a STRUCT, IF with STRUCT results, and IF with ARRAY<INT64> results. Accepted and in no row of the table are the functions " ++ ", ".intercalate untabledWords ++ ", GROUPING beside GROUP BY, and the other names of functions of the table " ++ ", ".intercalate aliasWords ++ ". For such a call flowtract translate decides."
 
 /-- The same, for people (the reference of the catalog). -/
 def supportTableTextJa : String :=
-  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " か、その配列の呼び出しである。ただし、比較、IN、CONCAT、条件式など、組み合わせの多いものについては、引数が 3 つか 4 つの呼び出しを、型が " ++ "、".intercalate (basicTypes.map SqlType.text) ++ " の場合だけ載せる。集約関数には、GoogleSQL で書ける所で、HAVING MAX、HAVING MIN、IGNORE NULLS、ORDER BY、LIMIT も付けられ、「範囲の指定あり」のウィンドウ関数には、ROWS と RANGE のどの範囲も書ける。これらは型を変えないので、一覧には載せない。この範囲を超える型や長さは、載っていなくても、対応していないとは限らない。 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT、LIKE ANY、LIKE ALL、FORMAT、INT64 を 6 つ取る MAKE_INTERVAL と DATETIME は、載っていないが使える。関数 " ++ "、".intercalate untabledWords ++ " と、GROUP BY と一緒に書く GROUPING も、表に行が無いが使える。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
+  "契約を書かずに使える関数と、その引数と結果の型の組。型は、解析器が暗黙の型変換をした後のものである（FLOAT64 と並ぶ INT64 は FLOAT64 に数えるので、(FLOAT64, FLOAT64) だけが載る割り算や比較でも、整数と小数を混ぜて書ける）。載せるのは、引数が 4 つまでで型が " ++ "、".intercalate (plainTypes.map SqlType.text) ++ " か、その配列の呼び出しである。ただし、比較、IN、CONCAT、条件式など、組み合わせの多いものについては、引数が 3 つか 4 つの呼び出しを、型が " ++ "、".intercalate (basicTypes.map SqlType.text) ++ " の場合だけ載せる。集約関数には、GoogleSQL で書ける所で、HAVING MAX、HAVING MIN、IGNORE NULLS、ORDER BY、LIMIT も付けられ、「範囲の指定あり」のウィンドウ関数には、ROWS と RANGE のどの範囲も書ける。これらは型を変えないので、一覧には載せない。この範囲を超える型や長さは、載っていなくても、対応していないとは限らない。 例えば、STRUCT の IS NULL と COUNT、結果が STRUCT の IF、結果が ARRAY<INT64> の IF、項が 5 つ以上の AND、OR、COALESCE、CASE、IN、CONCAT、LIKE ANY、LIKE ALL、FORMAT、INT64 を 6 つ取る MAKE_INTERVAL と DATETIME は、載っていないが使える。関数 " ++ "、".intercalate untabledWords ++ " と、GROUP BY と一緒に書く GROUPING も、表に行が無いが使える。表の関数の別の名前 " ++ "、".intercalate aliasWords ++ " も使える（括弧の中が、表にある名前）。載っていない呼び出しが使えるかどうかは、flowtract translate で確かめる。"
 
 -- What the two texts say of calls beyond the table.
 #guard ([⟨"GoogleSQL:$is_null", .row [] false, [.struct [("a", .int64)]], .bool⟩,

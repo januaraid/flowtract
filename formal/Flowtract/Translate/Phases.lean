@@ -423,11 +423,11 @@ def statementKind? (text : String) : Option String :=
 def rejectedFeature (text : String) : String :=
   if let some k := statementKind? text then "the statement " ++ k ++ ", a kind of statement outside the supported range"
   else if ["Function not found: ", "Table-valued function not found: ", "Model not found: "].any (text.startsWith ·) then
-    "a function or a model that is not known here (external processing needs a contract in the Lean project, and so does a function of the project whose definition is not SQL or whose body reads a table; otherwise the name is unknown to this analyzer)"
+    "a function or a model that is not known here (external processing needs a contract in the Lean project, and so does a function of the project whose definition is not SQL, or whose body reads tables that no node of the project makes; otherwise the name is unknown to this analyzer)"
   else if refusedColumns text then
     "a table given to an external table function (a limit of Flowtract, not an error of the SQL: every column of that table needs a name, and none may have the name of another one or of an output column of the function, letter case ignored)"
   else if text.startsWith "Table not found: " then
-    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: then declare the table as a dependency of this node too, and write an external contract for the function, because Flowtract reads no body that reads a table; at a CALL or an EXECUTE IMMEDIATE that contracts describe, also a table whose rows a contract says it changes, `gives := .table`, and that is not there: write `.newTable` if the processing makes it (a temporary table cannot be declared so), and `.nothing` if the pipeline does not read it)"
+    "statement rejected by the analyzer: a table it reads is not known here (the node does not declare it as a dependency, it has no declared schema, or the body of a function of the project reads it: Flowtract reads no such body. If a node of the project makes the table, write the query of the function into the statement; if none does, declare the table as a dependency of this node too, and write an external contract for the function; at a CALL or an EXECUTE IMMEDIATE that contracts describe, also a table whose rows a contract says it changes, `gives := .table`, and that is not there: write `.newTable` if the processing makes it (a temporary table cannot be declared so), and `.nothing` if the pipeline does not read it)"
   else "statement rejected by the analyzer (invalid SQL, or SQL/schema this analyzer build does not accept" ++ (if (text.splitOn "Templated_SQL_Function:").length > 1 then
       "; in the message, Templated_SQL_Function:f is the function f of the script" else "") ++ ")"
 
@@ -537,9 +537,20 @@ theorem encodeAnalysis_ok {ds : Descriptors} {id rest : String} {m : Msg} {r : R
 
 /-! ## Round A: the declared dependencies against what the SQL mentions -/
 
+/-- 意味: 宣言されていない依存先 `x` を読むノードに見える内容（`Adapter.Sight`）を述べ、直し方を添える、断る文の続き。 -/
+def sightText (x : String) : Option Adapter.Sight → String
+  | some .before => ", which the declared order makes after it: the node finds what earlier runs left there, and no table at all in a first run. Reading the contents of earlier runs is not supported in this place"
+  | some (.either partway) => ", which is not among its declared dependencies, and no declared order says which of the two runs first: the node may find what earlier runs left there, no table, or what this run makes" ++
+      (if partway then ", also between two statements of the node that makes it" else "") ++ ". Declare " ++ x ++ " as a dependency of the node"
+  | _ => ", which is not among its declared dependencies"
+
+/-- 意味: プロジェクト `c` で、ノードがテーブルを読むときに見える内容。断る理由の文にだけ使う。 -/
+def seenIn (c : Content) (n t : String) : Option Adapter.Sight :=
+  (Adapter.Order.of c.nodes c.sources).sight n t (c.nodes.find? (·.name == t))
+
 /-- 意味: 依存閉包の検査（`Dependency.checkClosure`）が通らないとき、最初に見つかる食い違いを述べた文。
-判定には使わない（判定は検査そのもの）。 -/
-def closureDiagnosis (g : Dependency.Graph) (C : List String) : String :=
+判定には使わない（判定は検査そのもの）。`seen` は、ノードがテーブルを読むときに見える内容。 -/
+def closureDiagnosis (seen : String → String → Option Adapter.Sight) (g : Dependency.Graph) (C : List String) : String :=
   let perNode (n : String) : Option String :=
     match g.find? n with
     | none => some ("node " ++ n ++ " is not in the dependency graph")
@@ -557,7 +568,7 @@ def closureDiagnosis (g : Dependency.Graph) (C : List String) : String :=
             else some ("the SQL of node " ++ n ++ " reads " ++ x ++
               if (g.find? x).any (·.kind == .other "assertion") then
                 ", the view of an assertion that is disabled or not among the declared dependencies of the node"
-              else ", which is not among its declared dependencies")
+              else sightText x (seen n x))
   match C.findSome? perNode with
   | some m => m
   | none => "a declared dependency of the closure is the node itself, or neither a declared source nor an earlier node"

@@ -105,6 +105,11 @@ def plainWords : List (String × String) :=
     ("GoogleSQL:$timestamp_in", "a text taken for a TIMESTAMP"),
     ("GoogleSQL:$zone_name", "SET @@time_zone") ]
 
+/-- 意味: 1 つの関数の別の名前。解析器の答えには、いつも後ろの名前で現れる。 -/
+def aliases : List (String × String) :=
+  [("CEILING", "ceil"), ("POWER", "pow"), ("SUBSTRING", "substr"), ("CHARACTER_LENGTH", "char_length"), ("OCTET_LENGTH", "byte_length"),
+   ("STDDEV", "stddev_samp"), ("VARIANCE", "var_samp"), ("REGEXP_SUBSTR", "regexp_extract")]
+
 /-- 意味: 関数の、SQL での書き方。表に言葉があればそれ、無ければ、接頭辞の無い名前を大文字にしたもの（`GoogleSQL:safe_divide` は
 `SAFE_DIVIDE`）。 -/
 def functionWord (name : String) : String :=

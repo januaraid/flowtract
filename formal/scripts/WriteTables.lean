@@ -17,7 +17,7 @@ the definitions, in formal/:
 /-- Document, mark, text. -/
 def blocks : List (String × List (String × String)) :=
   [("CHANGELOG.md", [("steps", Flowtract.Setup.changelogSteps)]),
-    ("docs/settings.md", [("records", Flowtract.Help.Guides.records)]),
+    ("docs/settings.md", [("records", Flowtract.Help.Guides.records), ("later", Flowtract.Help.Guides.later)]),
     ("docs/script-forms.md", [("forms", Flowtract.Translate.formsTable)]),
     ("docs/requirements.md", [("purposes", Flowtract.Help.Guides.purposes)]),
     ("docs/reference.md", [("commands", Flowtract.Help.Guides.commands), ("exits", Flowtract.Help.Guides.exits),

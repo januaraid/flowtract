@@ -39,7 +39,8 @@ theorem besideNodes_other {files sources : List String} {writers : List Writer} 
 
 /-- 意味: 対応していない種別のノードは、読み取りの残りの段を通っても、送る文が変わらない。 -/
 theorem linkedNodes_other {r : Reading} {n : RawNode} (hn : n ∈ r.extraction.content.nodes) {s : String} (hk : n.kind = .other s) : ∃ k ∈ r.linkedNodes, k.SendsAs n := by
-  obtain ⟨k, hm, h⟩ := besideNodes_other (files := r.fileTables.map (·.name)) (sources := r.extraction.content.sources) (writers := r.writers) (linkFunctions_other hn hk) hk
+  obtain ⟨k, hm, h⟩ := besideNodes_other (files := r.fileTables.map (·.name)) (sources := r.extraction.content.sources) (writers := r.writers) (linkFunctions_other
+    (List.mem_map_of_mem hn : n.completed (Order.of r.extraction.content.nodes r.extraction.content.sources) ∈ impliedNodes r.extraction.content.sources r.extraction.content.nodes) hk) hk
   exact ⟨_, List.mem_map_of_mem hm, h⟩
 
 theorem Dbt.operation_kind {e : Json} (h : Dbt.isOperation e = true) : ∃ s, Dbt.kindOf e = .other s := by
@@ -148,7 +149,7 @@ theorem Dbt.hook_makes (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json}
       obtain ⟨e, h7, h8⟩ := Option.bind_eq_some_iff.1 hq
       exact ⟨e, s, h7, h8, h6⟩
 
-/-- 題名: 増分の状態か全件更新のコンパイル結果が渡されていなければ、読み取りの 1 つの警告が、`on-run-start` のフックのすべてを挙げる
+/-- 題名: 増分の状態か全件更新のコンパイル結果が渡されていなければ、読み取りの 1 つの警告が、`on-run-start` と `on-run-end` のフックのすべてを挙げる
 
 変数:
 * `c` — 作成の状態のコンパイル結果
@@ -156,14 +157,14 @@ theorem Dbt.hook_makes (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json}
 * `m` — 作成の状態のマニフェスト
 * `kv` — `nodes` の要素。例: `on-run-start` のフック -/
 theorem Dbt.hook_warned (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json} (hm : c.manifest = some m) {kv : String × Json} (hkv : kv ∈ Dbt.entries m "nodes")
-    (ho : Dbt.isStartHook kv.2 = true) (hn : (i.bind (·.manifest)).isNone = true ∨ (f.bind (·.manifest)).isNone = true) :
-    Dbt.nameOf "alias" kv.2 ∈ Dbt.startHooks m ∧ Dbt.hookUnseen (i.bind (·.manifest)) (f.bind (·.manifest)) (Dbt.startHooks m) ∈ (Dbt.read c i f).warnings := by
-  have hin : Dbt.nameOf "alias" kv.2 ∈ Dbt.startHooks m := List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, ho⟩, rfl⟩
+    (ho : Dbt.isOperation kv.2 = true) (hn : (i.bind (·.manifest)).isNone = true ∨ (f.bind (·.manifest)).isNone = true) :
+    Dbt.nameOf "alias" kv.2 ∈ Dbt.projectHooks m ∧ Dbt.hookUnseen (i.bind (·.manifest)) (f.bind (·.manifest)) (Dbt.projectHooks m) ∈ (Dbt.read c i f).warnings := by
+  have hin : Dbt.nameOf "alias" kv.2 ∈ Dbt.projectHooks m := List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, ho⟩, rfl⟩
   refine ⟨hin, List.mem_append_right _ ?_⟩
   simp only [hm, Option.getD_some]
   unfold Dbt.hookTextWarnings
-  have he : (Dbt.startHooks m).isEmpty = false := by
-    cases hs : Dbt.startHooks m with
+  have he : (Dbt.projectHooks m).isEmpty = false := by
+    cases hs : Dbt.projectHooks m with
     | nil => rw [hs] at hin; cases hin
     | cons _ _ => rfl
   rw [ite_eq_right (by rw [he]; rcases hn with e | e <;> simp [Option.isNone_iff_eq_none.1 e])]
@@ -193,11 +194,14 @@ theorem besideNodes_names (files sources : List String) (writers : List Writer) 
 
 /-- 意味: 読み取りの残りの段は、ノードの名前を減らさない。 -/
 theorem linkedNodes_names (r : Reading) : (r.extraction.content.nodes.map (·.name)).Sublist (r.linkedNodes.map (·.name)) := by
-  have h := besideNodes_names (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)
-  have e : (linkFunctions r.extraction.content.nodes).map (·.name) = r.extraction.content.nodes.map (·.name) := by
-    simpa [List.map_map, Function.comp_def] using congrArg (List.map (·.1)) (linkFunctions_same r.extraction.content.nodes)
+  have h := besideNodes_names (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes))
+  have e : (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes)).map (·.name) = r.extraction.content.nodes.map (·.name) := by
+    have hi : (impliedNodes r.extraction.content.sources r.extraction.content.nodes).map (·.name) = r.extraction.content.nodes.map (·.name) := by
+      simp only [impliedNodes, List.map_map]; rfl
+    rw [← hi]
+    simpa [List.map_map, Function.comp_def] using congrArg (List.map (·.1)) (linkFunctions_same (impliedNodes r.extraction.content.sources r.extraction.content.nodes))
   rw [e] at h
-  have e2 : r.linkedNodes.map (·.name) = (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map (·.name) := by
+  have e2 : r.linkedNodes.map (·.name) = (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes))).map (·.name) := by
     unfold Reading.linkedNodes; rw [List.map_map]; rfl
   rw [e2]; exact h
 

@@ -387,7 +387,10 @@ theorem commands_columned {s : Scope} {place : Option String} {joined : List (Co
   · obtain ⟨y, h0, h⟩ := bind_ok.1 h
     have ht := targetOf_columns h0
     cases h; exact columned_dml ht rfl
-  · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
+  · split at h
+    · have e := passOver_columned (n := n) _ h
+      exact e
+    obtain ⟨y, h1, rfl⟩ := map_ok.1 h
     exact createOf_columned hn y h1
   · exact functionOf_columned r h
   · rename_i object quiet path _
@@ -589,6 +592,7 @@ theorem steps_columned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {rea
     · cases h
   · cases h
     exact columned_idle (columnNames_of (by split <;> rfl) n) nofun
+  · cases h; exact columned_idle rfl nofun
   · cases h; exact columned_idle rfl nofun
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
@@ -879,7 +883,10 @@ private theorem commands_ended {s : Scope} {place : Option String} {joined : Lis
     cases h; exact same (relies_ended ..)
   · obtain ⟨y, h0, h⟩ := bind_ok.1 h
     cases h; exact hn
-  · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
+  · split at h
+    · have e := passOver_ended _ h
+      exact same e
+    obtain ⟨y, h1, rfl⟩ := map_ok.1 h
     exact fun h2 => hn (createOf_ended y h1 h2)
   · exact notEnded_out (functionOf_ended r h) hn
   · dsimp only at h
@@ -936,6 +943,7 @@ private theorem steps_ended {env : Env} {s : Scope} {it : Script.Item} {m : Msg}
     · exact set h
     · cases h
   · cases h; dsimp only; split <;> exact hn
+  · cases h; exact hn
   · cases h; exact hn
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h

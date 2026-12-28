@@ -10,7 +10,8 @@ hash of its words (no markup, no spaces). It reports a section that changed or i
 cites, and ends with 1 if there is any. After a report a person or an AI reads the section and the rules that cite it, and only then
 records it with --read. Without --read nothing is written.
 
-It is no check of a commit, a push or a phase, and a changed page changes no verdict: that a page says what a rule says is judged by
+It is run by hand only. It is no check of a commit, a push or a phase, no workflow and no stage of scripts/checks.py runs it, and making it a permanent
+check needs a decision of the owner. A changed page changes no verdict: that a page says what a rule says is judged by
 reading. A line says that the words were these on that day, not that somebody compared the rule with them. One page is fetched at a time.
 """
 import argparse, datetime, hashlib, html.parser, pathlib, re, sys, time, urllib.error, urllib.request
@@ -27,7 +28,7 @@ def cited():
     found = {}
     for path in sorted((ROOT / "formal" / "Flowtract").rglob("*.lean")):
         text = path.read_text(encoding="utf-8")
-        names = re.findall(r"\.(?:states|never|named) " + LITERAL, text)
+        names = re.findall(r"\.(?:states|never|named|concluded) " + LITERAL, text)
         # a name with a section is one wherever it stands: some are handed to a function that makes the ground
         names += [s for s in re.findall(LITERAL, text) if re.match(r"[A-Za-z][\w/-]{3,}#[A-Za-z]", s) and not s.startswith("bigquery#")]
         for name in names:

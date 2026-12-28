@@ -16,6 +16,7 @@ reading_phrase grNever (p : String) : "公式文書のページ{p}が、失敗�
 reading_phrase grNamed (p : String) : "公式文書のページ{p}が、失敗する場合を挙げていること" note "ページが、すべての場合を挙げているとは限らない。" := Ground.named p
 reading_phrase grSource (f : String) (v : String) : "公開されている{v}のファイル{f}のとおりであること（失敗しないことの根拠としては、挙げた場合のほかに失敗する経路が無いこと）" note "GoogleSQL の実装が、BigQuery の実装と同じとは限らない。" := Ground.source f v
 reading_phrase grSeen (w : String) : "実際の製品で観測したこと（{w}）" note "有限回の観測である。" := Ground.seen w
+reading_phrase grConcluded (p : String) : "公式文書のページ{p}が近い場合について述べていて、そこから推し量ったこと" note "規則そのものは、どのページにも書かれていない。" := Ground.concluded p
 reading_phrase grConservative (w : String) : "根拠が無いか、足りないか、食い違うので、広く許す側か断る側をとったこと（{w}）" := Ground.conservative w
 reading_phrase grGrounded (α : Type) : "根拠の付いた規則（{α}）" := Grounded α
 reading_phrase grRule {α : Type} (g : Grounded α) : "{g}の規則" := g.rule

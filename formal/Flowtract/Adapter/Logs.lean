@@ -575,7 +575,7 @@ def sentTarget (t : String) : String := "target " ++ t ++ " stands for the state
 def RawNode.apart (deps : List String) (n : RawNode) : List RawNode :=
   if !n.kind.computed || n.beside.isEmpty || !n.unsupported.isEmpty then [n] else
     [{ name := sentName n.name, kind := .table, aliases := [], declaredDeps := n.declaredDeps, compiledSql := some "SELECT 1 AS sent", relation := "`" ++ sentName n.name ++ "`"
-       runs := n.runs.each sentJobs, beside := n.beside, shared := n.shared, unlike := n.unlike, unseen := n.unseen, sharedBy := n.sharedBy.map fun x => (x.1, x.2.filter (· != n.name))
+       runs := n.runs.each sentJobs, standing := n.standing, beside := n.beside, shared := n.shared, unlike := n.unlike, unseen := n.unseen, sharedBy := n.sharedBy.map fun x => (x.1, x.2.filter (· != n.name))
        sentFor := some n.name, declaredUnsupported := n.declaredUnsupported ++ n.updateUnsupported },
      { n with runs := n.runs.each viewJobs, beside := [], shared := [], unlike := [], unseen := [], sharedBy := []
               declaredDeps := deps ++ [sentName n.name] }]
