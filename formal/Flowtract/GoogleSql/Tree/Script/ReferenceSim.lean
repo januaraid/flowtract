@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Script.ReferenceRun
+import Flowtract.GoogleSql.Tree.Script.ReferenceTables
 import Flowtract.GoogleSql.Tree.Script.Followed
 
 /-!
@@ -20,8 +20,9 @@ verification, which is established only with the proof that nothing fails, and i
   premise, and `written_permits` says nothing; `does_no_variable` shows it for a condition that is a variable.
 * `sim_permits` — from the written script to the list of statements, where that premise can be met (`Total`).
 
-**What the leaves assume.** The time does not matter to the statement (`World.Timeless`; `Script.ReferenceTime` derives it from the functions the statement calls). No view that was there before changes with what the
-script writes (`World.Still`): BigQuery evaluates a view when it is read, so of a script that writes a table and then reads an older view of it nothing is said here. No default time zone is set (`Like.zone`).
+**What the leaves assume.** The time does not matter to the statement (`World.Timeless`; `Script.ReferenceTime` derives it from the functions the statement calls). No view that the script
+reads depends on a table that it writes (`World.Still`, and `Code.Uses` for the names): BigQuery evaluates a view when it is read, so of a script that writes a table and then reads an older view of it nothing is
+said here. Views and tables the script does not read are not spoken of; they may change or depend on the time. No default time zone is set (`Like.zone`).
 The tables of variables have the written names (`Like`), not those the reader gives them.
 
 A run of the written script whose outcome is `unknown` is not spoken of: that it does not occur has to be shown apart, for every choice (`Reference`, "What has no meaning here").
@@ -320,11 +321,11 @@ def reads (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) :
 /-- 意味: 見える変数の、名前と、型と、型に書かれた制限。新しいものが先。 -/
 abbrev Scope := List (String × Ty × Core.Conv)
 
-/-- **The premise of this file about views.** A view that was there before and reads a table the script writes changes with it (`World.before`); the read statements take every table that was there before
-as unchanged.
+/-- The leaves are stated in such a world. It is no premise on BigQuery: `World.frozen` is such a world by definition, and `straight_sim` goes there from any world in which the names that are read are not changed by
+what is written (`World.Still`).
 
 意味: 前からあるどのテーブルとビューの内容も、スクリプトが何を書いても、`S` のままであること。 -/
-def World.Still (W : World) (S : Meaning → Tables) : Prop := ∀ st, W.before st = S
+def World.Fixed (W : World) (S : Meaning → Tables) : Prop := ∀ st, W.before st = S
 
 /-- **The premise of this file about the time**, for one statement `Q`. It is about the outcomes of that statement only, so that it can hold in a world with a clock.
 
@@ -401,7 +402,7 @@ theorem Like.reading (h : Like W S P V F m s) (hv : VarTypes.Sees τ V F) (M : M
     exact held_values (hv.1 _ (by rw [← h.scope]; exact List.mem_map_of_mem h6)) (h.vars x h6).2
   · exact hr
 
-theorem Like.eval (h : Like W S P V F m s) (hS : W.Still S) (hv : VarTypes.Sees τ V F) (hP : ∀ M n r, P n = true → ¬ S M n r) {M : Meaning} {e : Expr} {r} (he : W.Eval M m e r) :
+theorem Like.eval (h : Like W S P V F m s) (hS : W.Fixed S) (hv : VarTypes.Sees τ V F) (hP : ∀ M n r, P n = true → ¬ S M n r) {M : Meaning} {e : Expr} {r} (he : W.Eval M m e r) :
     Expr.Ev (M.reading (s.values τ)) (.mk (s.tables (S M)) []) .empty .empty e r := by
   unfold World.Eval at he
   rw [hS] at he
@@ -419,7 +420,7 @@ variable {R : Parts α}
 * `F` — 関数の定義
 * `R` — 読んだ部分
 * `c` — 読んだ条件 -/
-theorem test_like (hS : W.Still S) (hP : ∀ M n r, P n = true → ¬ S M n r) {c : α} (hW : W.Timeless F (R.meaning c) fun N m => W.Eval N m (R.cond c)) (hv : VarTypes.Sees (R.vars c) V F) :
+theorem test_like (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {c : α} (hW : W.Timeless F (R.meaning c) fun N m => W.Eval N m (R.cond c)) (hv : VarTypes.Sees (R.vars c) V F) :
     SimTest W (Like W S P V F) (reads R W.there S) (R.cond c) c := by
   rintro m s h N h1 b ⟨r, h2, h3⟩
   match r, h2, h3 with
@@ -452,7 +453,7 @@ theorem steps_one {N : Meaning} {c : Command} {st : State} {r : Except Err State
 * `R` — 読んだ部分
 * `a` — 読んだ文の場所
 * `c` — 文 -/
-theorem sim_tables (hS : W.Still S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {c : Command}
+theorem sim_tables (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {c : Command}
     (hW : W.Timeless F (R.meaning a) fun N m => Step.Ev (N.reading m.values) W.there (S N) m.tables c) (hv : VarTypes.Sees (R.vars a) V F)
     (hs : R.stmt a = .other c) (hw : ∀ n ∈ c.writes ++ c.dropped, P n = false) :
     Sim W (Like W S P V F) (Like W S P V F) (reads R W.there S) (.tables [c]) (.stmt a .done) := by
@@ -707,7 +708,7 @@ theorem giving_ok {T : Tables} {N : Meaning} {n : String} {c : Col} {e : Expr} {
     exact .set h2 (by rw [types]; exact hz)
 
 /-- The value of a written assignment is one that the read expression has, or the table of the variable refuses it. -/
-theorem takes_ok (h : Like W S P V F m s) (hS : W.Still S) (hv : VarTypes.Sees τ V F) (hP : ∀ M n r, P n = true → ¬ S M n r) {N : Meaning} {t : Ty} {l : Core.Conv} {e e' : Expr}
+theorem takes_ok (h : Like W S P V F m s) (hS : W.Fixed S) (hv : VarTypes.Sees τ V F) (hP : ∀ M n r, P n = true → ¬ S M n r) {N : Meaning} {t : Ty} {l : Core.Conv} {e e' : Expr}
     (ht : Takes N t l e e') {r : Except Err Value} (hg : W.Given N m t l e (some r)) :
     (∃ w, r = .ok w ∧ Expr.Ev (N.reading (s.values τ)) (.mk (s.tables (S N)) []) .empty .empty e' (.ok w)) ∨ Refused (N.reading (s.values τ)) (s.tables (S N)) t e' := by
   obtain ⟨x, h1, h2⟩ := hg
@@ -762,7 +763,7 @@ theorem one_type {β : Type} {n : String} {t u : β} : ∀ {l : List (String × 
     · exact one_type hd.2 h1 h2
 
 /-- **What an assignment asks of the read statement**, for SET and for DECLARE. -/
-theorem sim_giving (hS : W.Still S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} (hv : VarTypes.Sees (R.vars a) V F) {n : String} {c : Col} {l : Core.Conv} {e e' : Expr} {g : Head}
+theorem sim_giving (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} (hv : VarTypes.Sees (R.vars a) V F) {n : String} {c : Col} {l : Core.Conv} {e e' : Expr} {g : Head}
     (hs : R.stmt a = giving n c e' g) (ht : Takes (R.meaning a) c.type l e e') (hq : c.type.sql?.isSome = true) (hy : Steady c.type) (h : Like W S P V F m s) :
     (∀ v, W.Given (R.meaning a) m c.type l e (some (.ok v)) → (Flow.stmt a .done).Ends (reads R W.there S) s (.on ((n, some [[heldAs c.type v]]) :: s)) ∨
       ∃ u, (Flow.stmt a .done).Ends (reads R W.there S) s (.fail u)) ∧
@@ -814,7 +815,7 @@ theorem Like.nodup (h : Like W S P V F m s) : (m.vars.map (·.name)).Nodup := by
 * `e` — 書かれた式
 * `e'` — 読んだ式
 * `g` — 1 行だけの走査の、列 -/
-theorem sim_set (hS : W.Still S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {n : String} {c : Col} {l : Core.Conv} {e e' : Expr} {g : Head}
+theorem sim_set (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {n : String} {c : Col} {l : Core.Conv} {e e' : Expr} {g : Head}
     (hW : W.Timeless F (R.meaning a) fun N m r => W.Given N m c.type l e (some r)) (hv : VarTypes.Sees (R.vars a) V F)
     (hs : R.stmt a = giving n c e' g) (ht : Takes (R.meaning a) c.type l e e') (hn : (n, c.type, l) ∈ V) (hq : c.type.sql?.isSome = true) (hy : Steady c.type) :
     Sim W (Like W S P V F) (Like W S P V F) (reads R W.there S) (.set n e) (.stmt a .done) := by
@@ -879,7 +880,7 @@ def startValue (t : Ty) (value : Option Expr) : Expr := value.getD (.lit t .null
 * `value` — DEFAULT の式
 * `e'` — 読んだ式
 * `g` — 1 行だけの走査の、列 -/
-theorem sim_declare (hS : W.Still S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {n : String} {c : Col} {type : Option Ty} {l : Core.Conv} {value : Option Expr} {e' : Expr} {g : Head}
+theorem sim_declare (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {n : String} {c : Col} {type : Option Ty} {l : Core.Conv} {value : Option Expr} {e' : Expr} {g : Head}
     (hW : W.Timeless F (R.meaning a) fun N m r => W.Given N m c.type l (startValue c.type value) (some r)) (hv : VarTypes.Sees (R.vars a) V F)
     (hs : R.stmt a = giving n c e' g) (ht : Takes (R.meaning a) c.type l (startValue c.type value) e')
     (hc : type.or (value.map (·.type)) = some c.type) (hn : n ∉ V.map (·.1)) (hPn : P n = true) (hq : c.type.sql?.isSome = true) (hy : Steady c.type) :
@@ -972,24 +973,8 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (F 
       Takes (R.meaning a) c.type l (startValue c.type value) e' → type.or (value.map (·.type)) = some c.type → n ∉ V.map (·.1) → P n = true → c.type.sql?.isSome = true →
       Ty.steady c.type = true → Matched W S P F R V (.declare [n] type l value) (.stmt a .done) ((n, c.type, l) :: V)
 
-/-- **Everything a straight script can do, the statements read for it can do, or they can fail** — if the time does not matter to any of its statements, and no view that was there before changes with what it writes.
-What else is asked of the script is in `Matched`.
-
-題名: 文、変数を 1 つずつ扱う DECLARE と SET、IF、RAISE、ブロック、普通には終わらないハンドラーからなるスクリプトを、そのままの形で読み、変数の値がどれもそのまま保存される型で、代入を読んだ式が書かれた代入のすることを許し、
-既定の時間帯が無く、どの文の結果も時刻によらず、前からあるビューの内容がスクリプトの書くもので変わらないなら、書かれたスクリプトが普通に終わるとき、
-読んだものも、同じテーブルと変数の値で普通に終わりうるか、失敗しうる。書かれたスクリプトが失敗するとき、読んだものも失敗しうる
-
-変数:
-* `W` — スクリプトの周り
-* `S` — 前からあるものの内容
-* `P` — 変数のテーブルの名前であること
-* `F` — 関数の定義
-* `R` — 読んだ部分
-* `V` — 前に見える変数
-* `V'` — 後に見える変数
-* `p` — 書かれたスクリプト
-* `f` — 読んだスクリプト -/
-theorem straight_sim (hS : W.Still S) (hP : ∀ M n r, P n = true → ¬ S M n r) {V V' : Scope} {p : Code} {f : Flow α} (h : Matched W S P F R V p f V') :
+/-- A straight script in a world in which nothing that was there before changes. -/
+theorem fixed_sim (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {V V' : Scope} {p : Code} {f : Flow α} (h : Matched W S P F R V p f V') :
     Sim W (Like W S P V F) (Like W S P V' F) (reads R W.there S) p f := by
   induction h with
   | skip => exact .skip
@@ -1001,6 +986,36 @@ theorem straight_sim (hS : W.Still S) (hP : ∀ M n r, P n = true → ¬ S M n r
   | tables hW hv hs hw => exact sim_tables hS hP hW hv hs hw
   | set hW hv hs ht hn hq hy => exact sim_set hS hP hW hv hs ht hn hq (steady_ok hy)
   | declare hW hv hs ht hc hn hp hq hy => exact sim_declare hS hP hW hv hs ht hc hn hp hq (steady_ok hy)
+
+theorem Like.frozen {T : Meaning → Tables} {V : Scope} : Like W S P V F m s ↔ Like (W.frozen T) S P V F m s :=
+  ⟨fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.saved, h.zone⟩, fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.saved, h.zone⟩⟩
+
+/-- **Everything a straight script can do, the statements read for it can do, or they can fail** — if the time does not matter to any of its statements, and no view that it reads depends on a table that it writes
+(`World.Still`; `still_of_reads` derives it from the dependencies). What else is asked of the script is in `Matched`.
+
+題名: 文、変数を 1 つずつ扱う DECLARE と SET、IF、RAISE、ブロック、普通には終わらないハンドラーからなるスクリプトを、そのままの形で読み、変数の値がどれもそのまま保存される型で、代入を読んだ式が書かれた代入のすることを許し、
+既定の時間帯が無く、どの文の結果も時刻によらず、スクリプトが読むビューの内容がスクリプトの書くもので変わらないなら、書かれたスクリプトが普通に終わるとき、
+読んだものも、同じテーブルと変数の値で普通に終わりうるか、失敗しうる。書かれたスクリプトが失敗するとき、読んだものも失敗しうる
+
+変数:
+* `W` — スクリプトの周り
+* `rd` — スクリプトが読む名前
+* `wr` — スクリプトが書く名前
+* `S` — 前からあるものの内容
+* `P` — 変数のテーブルの名前であること
+* `F` — 関数の定義
+* `R` — 読んだ部分
+* `V` — 前に見える変数
+* `V'` — 後に見える変数
+* `p` — 書かれたスクリプト
+* `f` — 読んだスクリプト -/
+theorem straight_sim {rd wr : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {V V' : Scope} {p : Code} {f : Flow α} (hu : p.Uses rd wr)
+    (h : Matched (W.frozen S) S P F R V p f V') :
+    Sim W (fun m s => Like W S P V F m s ∧ m.Wrote wr) (fun m s => Like W S P V' F m s ∧ m.Wrote wr) (reads R W.there S) p f := by
+  intro n m s ⟨hm, hw⟩
+  have go := run_frozen hS n p hu m hw
+  obtain ⟨h1, h2⟩ := fixed_sim (W := W.frozen S) (fun _ => rfl) hP h n m s (Like.frozen.1 hm)
+  exact ⟨fun t ht => (h1 t (go _ ht).1).imp_left fun ⟨u, h3, h4⟩ => ⟨u, h3, Like.frozen.2 h4, (go _ ht).2⟩, fun t ht => h2 t (go _ ht).1⟩
 
 theorem Like.start : Like W S P [] F { funs := F } [] :=
   ⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl⟩
@@ -1078,11 +1093,12 @@ theorem does_no_variable {c : α} (hc : R.read c) {f : Fn} {n : String} {t : Ty}
 * `ws` — 並びの要素ごとに書いた文の、読んだもの
 * `b` — 始まりに分かっていること
 * `q` — 終わりに分かっていること
+* `L'` — 始まりの状態の対応
 * `L` — 終わりの状態の対応
 * `F` — 関数の定義
 * `n` — 追う深さ -/
 theorem sim_permits {name : Nat → String} {p : Code} {r : Flow α} {ops : List (Control.Op α)} {k : Nat} {ws : List (Meaning × VarTypes × Original)} {b q : Place}
-    {L : Memory → State → Prop} (hs : Sim W (Like W S P [] F) L (reads R W.there S) p r) (hR : Total R W.there S) (hF : ∀ i, P (name i) = true)
+    {L' L : Memory → State → Prop} (hs : Sim W L' L (reads R W.there S) p r) (h0 : L' { funs := F } []) (hR : Total R W.there S) (hF : ∀ i, P (name i) = true)
     (hN : ∀ i j, name i = name j → i = j) (hP : ∀ M n r, P n = true → ¬ S M n r) (hr : r.flat none 0 = .ok (ops, k)) (h : Control.Op.All R name P b ops ws q)
     (hb : b.flags = []) (hv : ∀ n, b.vars n = none) (ht : b.tables.Hold W.there S []) (n : Nat) :
     (∀ t, p.Run W n { funs := F } (.on t) → (∃ u u', L t u ∧ u.More P W.there S u' ∧ Original.Ev W.there S [] ws (u', none)) ∨
@@ -1091,7 +1107,7 @@ theorem sim_permits {name : Nat → String} {p : Code} {r : Flow α} {ops : List
   have hD : R.Does W.there S (reads R W.there S) :=
     ⟨fun a s t _ h1 => h1, fun a s t ha h1 => h1.2.resolve_right fun h2 => h2 (hR.1 a ha s), fun c s b hc h1 => h1.resolve_right fun h2 => h2.2 (hR.2 c hc s)⟩
   obtain ⟨h1, h2⟩ := written_permits hP hD hF hN hr h hb (fun _ _ => rfl) (.empty hv) ht
-  obtain ⟨h3, h4⟩ := hs n _ [] .start
+  obtain ⟨h3, h4⟩ := hs n _ [] h0
   refine ⟨fun t hk => ?_, fun t hk => ?_⟩
   · rcases h3 t hk with ⟨u, h5, h6⟩ | ⟨u, h5⟩
     · obtain ⟨u', h7, h8⟩ := h1 u h5
