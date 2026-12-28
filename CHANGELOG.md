@@ -27,6 +27,9 @@ query writes, the names of statements and the plans of the goals change. A proof
 
 ### Changed
 
+- `flowtract docs --results` reads a saved result of the present format (`flowtract-saved-result/6`) also when its trust statements or its notice are those of another
+  version of Flowtract. Until now it was refused as contradicting itself, and no catalog was written. It is shown as a record with its own statements, always as one that needs a
+  new verification; the comparison has a new row, `statements`. A result that does contradict itself stays refused (3), and the reason now names each place.
 - A write inside an `EXECUTE IMMEDIATE` whose text is made of constants counts where Flowtract looks for other entries of the project that write a table.
 - The premise about expirations says that no row leaves the target of a statement while the statement runs, and what follows if that is not so.
 - The texts of the refusals about tables that lose rows by age name the cause and what to write instead.

@@ -278,6 +278,8 @@ theorem into_hides {st : Cutting} {hides : List String} {start : Nat} {q : Strin
     intro p hp
     rcases List.mem_cons.1 hp with rfl | hp
     · rfl
+    rcases List.mem_cons.1 hp with rfl | hp
+    · rfl
     · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; rfl
 
 theorem Served.pieces_hides {s : Served} {what name q temp : String} {own : Bool} {hides : List String} {ps : List Piece × Piece} (h : s.pieces what name q temp own hides = .ok ps) :

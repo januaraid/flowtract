@@ -1368,6 +1368,7 @@ def kindShort : Saved.Kind → String
   | .projectSemantics => "the Flowtract semantics the project is built against"
   | .toolSemantics => "the Flowtract semantics of the tool"
   | .analyzer => "the GoogleSQL analyzer"
+  | .statements => "the statements of what a verification trusts and the notice to the reader (another version of Flowtract)"
 
 /-- 意味: 種類の一覧を、読点で区切った文にしたもの。 -/
 def kindsText (ks : List Saved.Kind) : String := ", ".intercalate (ks.map kindShort)
@@ -1410,6 +1411,7 @@ def kindShortJa : Saved.Kind → String
   | .projectSemantics => "プロジェクトがビルドされた Flowtract の意味論"
   | .toolSemantics => "ツールの Flowtract の意味論"
   | .analyzer => "GoogleSQL の解析器"
+  | .statements => "検証が信頼しているものと読み方の注意の文（Flowtract の版による）"
 
 /-- 意味: 識別の種類の一覧を、読点で区切った日本語の文にしたもの。 -/
 def kindsTextJa (ks : List Saved.Kind) : String := "、".intercalate (ks.map kindShortJa)

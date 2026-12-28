@@ -445,16 +445,16 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
         (alonePlaces n sql (payloadText payload)) := by
       simp only [prepared, h3, h4, hA, ok_bind, stopUnsupported, error_bind]
     exact ⟨_, _, by simp only [step, run, h1, h2, hp]; rfl, rfl⟩
-  · have hB : nodeStep sha ds i.responses f g p x =
-        stopUnsupported x.node.name
-          (rejectedFeature (payloadText payload))
-          (queryPlaces x.node x.sql (payloadText payload)) := by
-      simp only [nodeStep, hq, ite_true, h5, queryStep, h6, answerOf_rejected hf ha]; rfl
+  · -- a contract with another type than the column has is refused before the answer is looked at
+    have hB : ∃ feature say, nodeStep sha ds i.responses f g p x = stopUnsupported x.node.name feature say := by
+      simp only [nodeStep, hq, ite_true, h5, queryStep, h6, answerOf_rejected hf ha]
+      cases typeFault? f.contracts x.node (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).filterMap (foundTable p.tables)) with
+      | some t => exact ⟨_, _, rfl⟩
+      | none => exact ⟨_, _, rfl⟩
+    obtain ⟨feature, say, hB⟩ := hB
     have hF : (pre ++ x :: post).foldlM
         (nodeStep sha ds i.responses f g) ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ =
-        stopUnsupported x.node.name
-          (rejectedFeature (payloadText payload))
-          (queryPlaces x.node x.sql (payloadText payload)) := by
+        stopUnsupported x.node.name feature say := by
       rw [List.foldlM_append, h4, ok_bind, List.foldlM_cons, hB]; rfl
     exact ⟨_, _, by simp only [step, run, h1, h2, h3, hF]; rfl, rfl⟩
 
@@ -741,6 +741,8 @@ theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : 
   have pass : ∀ {α β : Type} {m : M α} {e : Stop}, Refuses k N m → m = .error e →
       Refuses k N (.error e : M β) := fun hm he _ h => by cases h; exact hm _ he
   unfold queryStep
+  split
+  · exact refuses_unsupported _ _ _ (hN _)
   split
   · refine pass ?_ ‹_›
     unfold request
@@ -1040,7 +1042,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     split at h
     · cases h
     · exact of_find (P := fun y : String × String × String => y.1 ∈ names) hd y h
-  · refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_)))
+  · refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_))))
     · unfold keyFault?
       refine of_or ?_ (of_or ?_ (of_or ?_ ?_))
       · unfold referenceFault?
@@ -1072,6 +1074,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
       · cases h
       · obtain ⟨d, h1, rfl⟩ := Option.map_eq_some_iff.1 h
         exact hd d (List.mem_of_find?_eq_some h1)
+    · exact of_find hd
 
 theorem cachedFaultsBy_named : ∀ (vs us : GoogleSql.Core.ViewMarks) (done : List Done) (cs : List GoogleSql.Tree.Converted) (y : String × String × String),
     cachedFaultsBy vs us done cs = some y → y.1 ∈ cs.map (·.name)
@@ -1124,6 +1127,28 @@ theorem pastFault_named {inputs : List Schema.Table} {nodes : List (String × Li
     repeat' split at h
     all_goals first | (cases h; exact hm) | cases h
 
+theorem refuses_besided {done : List Done} {m : M Delivered} (h : Refuses k N m) : Refuses k N (besided done m) := by
+  unfold besided
+  split
+  · split
+    · exact refuses_ok _
+    · exact refuses_failed _
+  · exact h
+
+theorem refuses_spanned {done : List Done} {m : M Delivered} (h : Refuses k N m) : Refuses k N (spanned done m) := by
+  unfold spanned
+  split
+  · split
+    · exact refuses_ok _
+    · exact refuses_failed _
+  · exact h
+
+theorem refuses_noticed {ages : List Schema.Table} {done : List Done} {m : M Delivered} (h : Refuses k N m) : Refuses k N (noticed ages done m) := by
+  unfold noticed
+  split
+  · exact refuses_ok _
+  · exact h
+
 theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (hd : ∀ d ∈ p.done, d.raw.name ∈ f.static.tr.closure)
     (ht : f.static.tr.name ∈ f.static.tr.closure) (placed : ∀ n ∈ f.static.tr.closure, ∀ g, N n g) (hp : ∀ r ∈ p.needed, ∀ a ∈ i.responses, a.id ≠ r.id) : Refuses i.responses N (finished sha i f p) := by
   unfold finished
@@ -1157,7 +1182,7 @@ theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed
                 (cachedFault_named hd hc) (crossFault_named hd) _ hq) _)
             · dsimp only
               split
-              · exact refuses_separated _ _ (placed _ ht)
+              · exact refuses_noticed (refuses_besided (refuses_spanned (refuses_separated _ _ (placed _ ht))))
               · exact refuses_failed _
 
 end

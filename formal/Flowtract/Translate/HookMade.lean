@@ -147,7 +147,7 @@ theorem hookFunctions_alone {ws : List Writer} {nodes : List RawNode} {h : HookF
 
 /-- 意味: 要素 `h.hook` が作る関数を、契約で使うことについての、外部で確認する前提の文。 -/
 def hookNote (hook name : String) : String :=
-  "The function " ++ name ++ " is made by the hook " ++ hook ++ ", which dbt runs before the models of a run (on-run-start). The external contract states the CREATE statement of this hook. Confirm outside that the run executes the hook and that it succeeds (dbt can go on with the models after a hook that failed), and that nothing replaces, alters or drops the function before the last statement that calls it."
+  "The function " ++ name ++ " is made by the hook " ++ hook ++ ", which dbt runs before the models of a run (on-run-start). An external contract about it has to state the CREATE statement of this hook. Confirm outside that the run executes the hook and that it succeeds (dbt can go on with the models after a hook that failed), and that nothing replaces, alters or drops the function before the last statement that calls it."
 
 /-- 意味: 成果物の要素が実行するもののうち、関数や手続きを作るかどうかを、Flowtract が見ていないものの理由。無ければ空。 -/
 def notLooked (w : Writer) : List String :=

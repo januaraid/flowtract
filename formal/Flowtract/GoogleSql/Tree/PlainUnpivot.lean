@@ -177,7 +177,7 @@ def fieldsIn (e : ColId) (r : Asn) : List Value := match r e with
 
 variable {D : Decls} {w : World} {node : String}
 
-theorem if_settled {f : Fn} (hf : f.name = "GoogleSQL:if") {t : Ty} {c a b : Expr} {u : Bool} {va vb : Value} (hc : Settled M x o r c (bv u)) (ha : Settled M x o r a va)
+theorem if_settled [hM : M.Whole] {f : Fn} (hf : f.name = "GoogleSQL:if") {t : Ty} {c a b : Expr} {u : Bool} {va vb : Value} (hc : Settled M x o r c (bv u)) (ha : Settled M x o r a va)
     (hb : Settled M x o r b vb) : Settled M x o r (.call f t [c, a, b]) (if u then va else vb) := by
   intro res
   constructor

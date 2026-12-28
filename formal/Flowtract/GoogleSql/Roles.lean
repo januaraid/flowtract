@@ -24,6 +24,8 @@ types of `grantKinds` at or above the lowest resource that the documentation nam
 
 意味: 与えてよい役割と、それを与えられる対象の種類。どの役割も、行のアクセス制御で絞られた行、行のアクセス制御のあるテーブルの過去の内容、列の保護を通した値を見せる権限を含まない。
 
+`dataOwner` は、行のアクセス制御とデータポリシーそのものを変えられる。それは、与えた相手の別の操作であり、与える文は、だれの見る行も変えない（`rolesGround`）。
+
 例: `roles/bigquery.jobUser` は、プロジェクトにだけ与えられる。 -/
 def roleTable : List (String × List String) :=
   ((["dataViewer", "dataEditor", "dataOwner", "metadataViewer"].map (·, grantKinds)) ++ [("user", ["SCHEMA", "PROJECT"])] ++

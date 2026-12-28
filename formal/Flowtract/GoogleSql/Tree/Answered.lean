@@ -104,6 +104,7 @@ private theorem still (n : String) (hn : n ∈ answerNames) {t : Ty} {as : List 
   cases hp with
   | extern h1 => exact nomatch (congrArg Option.isSome (leaf_of (h n hn))).symm.trans h1.2
   | call h1 h2 => exact ha _ (List.mem_filter.1 h1).1 _ h2
+  | inside h1 => exact h1.elim
 
 include h in
 /-- 題名: 書き加えた列の値は、もとの値か、それを保存した後に読んだ値のどちらかであり、どちらもありうる

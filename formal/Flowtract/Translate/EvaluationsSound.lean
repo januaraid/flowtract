@@ -139,7 +139,7 @@ theorem crossedIn_mem {same : Callee → Bool} {n : String} {x : Stage} {post : 
 
 private theorem premises_mem {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∀ x ∈ evaluationPremises d.contracts d.stages, x ∈ d.statementPremises := by
-  obtain ⟨f, p, cs, -, ⟨_, _, rfl⟩, -, hnames, -, -, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cs, -, ⟨_, _, _, rfl⟩, -, hnames, -, -, -⟩ := run_assembled (step_done h)
   have hs : (assembled sha i f p cs).stages = cs.map fun x => (x.name, x.stage) := assembled_stages hnames
   intro x hx
   replace hx : x ∈ evaluationPremises (usedContracts f.contracts p.done) (cs.map fun x => (x.name, x.stage)) :=

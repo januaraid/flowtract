@@ -242,8 +242,10 @@ theorem steps_log {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : M
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     split at h
-    · exact ⟨setOf_log h, nofun⟩
     · cases h
+    · split at h
+      · exact ⟨setOf_log h, nofun⟩
+      · cases h
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
     obtain ⟨_, _, _, hn, e⟩ := refilled_from h1
@@ -252,6 +254,11 @@ theorem steps_log {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : M
     dsimp only
     rw [e]
     exact same rfl rfl
+  · obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    split at h
+    · cases h; exact ⟨same rfl rfl, nofun⟩
+    · cases h
 
 /-- 題名: 関数を作る文を読んだ後には、その関数の名前と、書かれたままの文と、本体に書かれた名前が残り、それまでの文が残したものも、すべて残っている
 
