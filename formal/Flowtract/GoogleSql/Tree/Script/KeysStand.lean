@@ -528,7 +528,7 @@ theorem keys_follow {xs : List (Meaning × Command)} (hM : ∀ x ∈ xs, CheckMe
     (hk : KeysStand S T0 gone s st) (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone s' st' := by
   intro t ht k hk' hp hq st1 st3
   have st2 : ∀ r, k.refers = some r → Steady S T0 r.1 := fun r e => (st3 r e).2.1
-  have h1 := List.all_eq_true.1 (List.all_eq_true.1 h t ht) k (List.mem_eraseDups.2 hk')
+  have h1 := List.all_eq_true.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).2 t ht) k (List.mem_eraseDups.2 hk')
   obtain ⟨ask, ha⟩ := Option.isSome_iff_exists.1 hq
   simp only [hp, ha, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true, List.all_eq_true, List.map_map, List.mem_map, forall_exists_index, and_imp, forall_apply_eq_imp_iff₂, Function.comp] at h1
   obtain ⟨⟨-, h3⟩, h4⟩ := h1
@@ -625,6 +625,11 @@ theorem item_keys {env : Env} {it : Script.Item} {m : Proto.Msg} {x : List Comma
     (hM : ∀ x ∈ xs, CheckMeant x.1) (hv : ∀ n, ofVariable n = true → Steady S T0 n) (hk : KeysStand S T0 gone s st) (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone x.2 st' := by
   obtain ⟨_, _, _, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   exact (keys_follow hM hv (by rw [hx]; exact p.keyed) hk hr).unzoned.sees (fun t ht => ⟨t, ht, rfl, rfl⟩) rfl rfl rfl rfl fun _ _ => rfl
+
+theorem item_knows {env : Env} {it : Script.Item} {m : Proto.Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) : x.2.known = s.known := by
+  obtain ⟨_, _, _, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  have e : z.2.unzoned.known = z.2.known := by unfold Scope.unzoned; split <;> rfl
+  exact e.trans (of_decide_eq_true (Bool.and_eq_true_iff.1 p.keyed).1)
 
 /-! ## Before the first statement and after the last -/
 

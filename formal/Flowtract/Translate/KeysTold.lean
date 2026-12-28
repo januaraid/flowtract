@@ -8,7 +8,9 @@ What the statements of the pipeline leave satisfies the known keys because a che
 
 namespace Flowtract.Translate
 
+open Flowtract.Adapter (RawNode)
 open Flowtract.GoogleSql (TableKey)
+open Flowtract.GoogleSql.Tree (Scope Command State KeysStand CheckMeant Steady Firm KeepsKey Tables Meaning Stored)
 
 /-- 意味: テーブル `t` を作る、パイプラインのどのノードも、契約の述べるプログラムであること。パイプラインが読むだけのテーブルなら、作るノードは無い。 -/
 def OnlyOutside (done : List Done) (t : String) : Prop := ∀ e ∈ done, e.makes t = true → e.raw.external.isSome = true
@@ -101,6 +103,86 @@ theorem left_known {done : List Done} (h : keyFault? done = none) {d : Done} (hd
   have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) k hk
   simpa using this
 
+/-! ## What it means that a node asks a key -/
+
+theorem Jobs.known {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : s'.known = s.known :=
+  (List.mem_singleton.1 (h.carry (p := fun s => [s.known]) (fun h => by rw [GoogleSql.Tree.item_knows h]; exact fun _ h => h) (fun _ => rfl) (List.mem_singleton.2 rfl))).symm
+
+theorem Sent.known {desk : String → Desk} {n : RawNode} {tables : List Schema.Table} {path before texts} (h : Sent desk (aroundTables n tables) n path before texts) : before.known = n.knownFirst := by
+  cases h <;> rfl
+
+theorem lateOn_mem {n : RawNode} {l l' : List String} {t : String} {k : TableKey} (h : (t, k) ∈ n.lateOn l) (ht : t = n.name ∨ t ∈ l') : (t, k) ∈ n.lateOn l' := by
+  unfold Adapter.RawNode.lateOn at h ⊢
+  split at h
+  · cases h
+  · rename_i hc
+    rw [ite_eq_right hc]
+    obtain ⟨x, hx, e⟩ := List.mem_map.1 (List.mem_eraseDups.1 h)
+    obtain ⟨h1, h2⟩ := List.mem_filter.1 hx
+    refine List.mem_eraseDups.2 (List.mem_map.2 ⟨x, List.mem_filter.2 ⟨h1, ?_⟩, e⟩)
+    rw [e]
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at h2 ⊢
+    exact ⟨h2.1, ht⟩
+
+/-- 意味: ノード `raw` が送るどのスクリプトでも、文と最後の確認がどれもエラーなく終わり、最初の文の前に在ったキーをそのとき行が守っていたなら、終わりに見えるテーブル `t` の行が、キー `k` を守ること。
+操作では、文が書くテーブル（`others`）か、自分のテーブルについて言う。`t` と、`k` の指すテーブルに、`Tree.KeysStand` の挙げる条件（`Steady`、`Firm`）を求める。 -/
+def KeptAtEnd (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (raw : RawNode) (t : String) (k : TableKey) : Prop :=
+  ∀ path before texts, Sent desk there raw path before texts → ∃ cs s, Jobs (desk path) 0 before texts cs s ∧
+    ∀ others, (raw.kind = .operation → t = raw.name ∨ t ∈ others) →
+      ∀ (S : Meaning → Tables) (T0 : String → List Stored) (gone : List String) (E : String → Option Bool) (st st' : State) (xs : List (Meaning × Command)),
+        xs.map (·.2) = cs ++ s.lastChecks (if raw.kind = .operation then raw.lateOn others else raw.late) → (∀ x ∈ xs, CheckMeant x.1) →
+        (∀ n, GoogleSql.Tree.ofVariable n = true → Steady S T0 n) → KeysStand S T0 gone before st → GoogleSql.Tree.Script.Ev E S st xs (st', none) →
+        ∀ u, s.table? t = some u → Steady S T0 u.name → Firm S T0 gone k → KeepsKey T0 s u k st'
+
+/-- 題名: ノードが確かめると数えたキーは、そのノードのどの実行の終わりにも、残る行が守っている
+
+変数:
+* `desk` — 読み取りに渡すもの
+* `e` — 読み終えたノード
+* `tables` — 依存先のテーブル
+* `t` — テーブル
+* `k` — キー -/
+theorem asked_kept {desk : String → Desk} {e : Done} {tables : List Schema.Table} (hn : AllNoted desk (aroundTables e.raw tables) e.raw e) (hp : AllPass desk (aroundTables e.raw tables) e.raw tables)
+    {t : String} {k : TableKey} (ha : e.asks t k = true) : KeptAtEnd desk (aroundTables e.raw tables) e.raw t k := by
+  intro path before texts ht
+  obtain ⟨cs, s, hj, hk, -⟩ := hn.2 path before texts ht
+  obtain ⟨cs', s', own, hj', ⟨ex, extra, scopes, -, hm, hc⟩, -⟩ := hp path before texts ht
+  obtain ⟨rfl, rfl⟩ := hj.unique hj'
+  obtain ⟨-, -, -, -, hg, hs⟩ := checkScopes_ok hc hm
+  refine ⟨cs, s, hj, fun others ho S T0 gone E st st' xs hx hM hv hb hr u hu h1 h2 => ?_⟩
+  obtain ⟨x1, x2, rfl, e1, e2⟩ := List.map_eq_append_iff.1 hx
+  obtain ⟨st1, r1, r2⟩ := command_append hr
+  have stand := hj.keys S T0 gone E st st1 x1 e1 (fun x hx => hM x (List.mem_append_left _ hx)) hv hb r1
+  obtain ⟨k1, k2⟩ := GoogleSql.Tree.last_keys e2 (fun x hx => hM x (List.mem_append_right _ hx)) stand hg r2
+  have hut : u.name = t := by simpa using List.find?_some hu
+  have hum : u ∈ s.tables := List.mem_of_find?_eq_some hu
+  have hleft : u ∈ e.leaves.filter (·.name == t) := List.mem_filter.2 ⟨hk.tables hum, by simp [hut]⟩
+  unfold Done.asks at ha
+  simp only [Bool.and_eq_true] at ha
+  have h3 := List.all_eq_true.1 ha.2 _ hk.keys
+  rcases Bool.or_eq_true_iff.1 h3 with h3 | h3
+  · simp only [Bool.and_eq_true] at h3
+    have hcol := List.all_eq_true.1 h3.2 u hleft
+    have hl : (t, k) ∈ (if e.raw.kind = .operation then e.raw.lateOn others else e.raw.late) := by
+      have h4 := List.contains_iff_mem.1 h3.1.1
+      by_cases hop : e.raw.kind = .operation
+      · rw [ite_eq_left (by simpa using hop)] at h4
+        rw [ite_eq_left hop]
+        exact lateOn_mem h4 (ho hop)
+      · rw [ite_eq_right (by simpa using hop)] at h4
+        rw [ite_eq_right hop]
+        exact h4
+    have hl' : (t, k) ∈ e.raw.lateOn (s.tables.map (·.name)) := by
+      have h5 : t ∈ s.tables.map (·.name) := List.mem_map.2 ⟨u, hum, hut⟩
+      split at hl
+      · exact lateOn_mem hl (.inr h5)
+      · exact lateOn_mem hl (.inr h5)
+    exact k2 t k hl u hu hcol (late_seen hs hl' hu hcol) h1 h2
+  · have h4 : k ∈ GoogleSql.Tree.keysOf s.known true u.name [] [] s.keys := by
+      rw [hj.known, ht.known, hut]
+      exact List.contains_iff_mem.1 h3
+    exact k1 u hum k h4 (by simp [GoogleSql.Tree.Scope.pending, hg]) (left_seen hg hs u hum k h4) h1 h2
+
 /-- 題名: 渡された変換では、キーを行が守ることについての前提は、パイプラインの SQL が書かないテーブルだけのものである
 
 SQL が書くテーブルのキーは、モデルの中で確かめる（`step_keys`）。確かめられなければ、変換を断る。
@@ -108,6 +190,7 @@ SQL が書くテーブルのキーは、モデルの中で確かめる（`step_k
 * ほかの要素が宣言するキーは、テーブルを作るどのノードも確かめるか、在りえない。確かめずに挙げるのは、SQL の書かないテーブルのもので、パイプラインが作るテーブルを指さない
 * 外部キーの指すテーブルの主キーは、作るノードが残すか確かめる。行について前提を挙げるのは、SQL の書かないテーブルだけである
 * 実行の前から在りうるテーブルに文が残すキーは、最初の文の前から在りうるものとして数えてある
+* ノードが確かめると数えたキーは、そのノードのどの実行の終わりにも、残る行が守っている（`KeptAtEnd`）
 
 述べていないこと: Flowtract が見つけたもののほかにキーが無いこと。外で確認する前提として挙げる。プロジェクトの文から宣言を漏れなく見つけること（`Adapter.Writer.keysFound`）。
 
@@ -121,12 +204,22 @@ theorem step_told {sha : ByteArray → String} {i : StepInput} {format : Cli.For
       (∀ x ∈ strayKeys false done, OnlyOutside done x.2.2.1 ∧ ∀ r, x.2.2.2.refers = some r → ∀ e ∈ done, e.makes r.1 = false) ∧
       (∀ x ∈ outsideKeys done, ∀ e ∈ done, e.makes x.2.1 = true → e.raw.external = none → ∀ e' ∈ done, e'.makes x.2.1 = true → e'.asks x.2.1 x.2.2 = true ∨ e'.barsKey x.2.1 x.2.2 = true) ∧
       (∀ e ∈ done, ∀ x ∈ e.refersTo, keyKept done x.2.1 = true ∨ primaryAsked done x.2.1 x.2.2 = true ∨ OnlyOutside done x.2.1) ∧
+      (∀ e ∈ done, ∀ t k, e.asks t k = true → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw ∧
+        KeptAtEnd (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw t k) ∧
       ∀ e ∈ done, ∀ t ∈ e.there ++ (e.keys.flatMap (GoogleSql.Tree.tookKeys true)).map (·.2), ∀ k ∈ keysLeft done t, (t, k) ∈ e.raw.known := by
   obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
   have hk := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2
-  exact ⟨f, ds, done, hf.report, hd, fun _ hx => strayKeys_outside hk hx, fun _ hx _ he hm hs _ he' hm' => outsideKeys_asked hk hx he hm hs he' hm',
-    fun _ he _ hx => referred_asked hk he hx, fun _ he _ ht _ hk' => left_known hk he ht hk'⟩
+  refine ⟨f, ds, done, hf.report, hd, fun _ hx => strayKeys_outside hk hx, fun _ hx _ he hm hs _ he' hm' => outsideKeys_asked hk hx he hm hs he' hm',
+    fun _ he _ hx => referred_asked hk he hx, fun e he t k ha => ?_, fun _ he _ ht _ hk' => left_known hk he ht hk'⟩
+  cases hq : queryOnly e.raw with
+  | true =>
+    obtain ⟨_, _, hr, -⟩ := hd.read e he
+    obtain ⟨_, _, _, _, _, _, _, hn⟩ := hr.1 hq
+    simp [Done.asks, hn] at ha
+  | false =>
+    obtain ⟨tables, h1, -, h2⟩ := hd.free e he hq
+    exact ⟨tables, h1.1, asked_kept h1 h2 ha⟩
 
 end Flowtract.Translate

@@ -4199,9 +4199,9 @@ def endsAsked (ask : Command) (t : ScopeTable) (k : TableKey) : List Command →
 /-- **What was made of a statement leaves no known key open.** It looks at the commands themselves, whichever part of the reading wrote them: a statement, new rows of a contract, a ROLLBACK, a statement under a condition.
 
 意味: 文の後に見えるテーブルの、在るかもしれないどのキーも、`cs` の中で確かめてあるか、文の前から同じ形で在って、`cs` が破りえないこと。条件の付いた文があれば、どれも同じ変数 `f` の条件で、
-`cs` は `f` を変えず、条件が成り立つときも成り立たないときも、そうであること。契約の述べる処理の途中にあるキーは、除く。確認を作れないキーを、`cs` が破りうるなら、成り立たない。 -/
+`cs` は `f` を変えず、条件が成り立つときも成り立たないときも、そうであること。最初の文の前から在るかもしれないキー（`Scope.known`）は、文によって変わらない。契約の述べる処理の途中にあるキーは、除く。確認を作れないキーを、`cs` が破りうるなら、成り立たない。 -/
 def Scope.keysFollow (s s' : Scope) (cs : List Command) : Bool :=
-  s'.tables.all fun t => (keysOf s'.known true t.name [] [] s'.keys).eraseDups.all fun k => s'.pending t k || match s'.keyCheck t k with
+  decide (s'.known = s.known) && s'.tables.all fun t => (keysOf s'.known true t.name [] [] s'.keys).eraseDups.all fun k => s'.pending t k || match s'.keyCheck t k with
     | none => s.carriesKey s' t k && cs.all (·.sparesKey t k)
     | some ask => k.refers.all (fun r => (Analyzer.nameParts? r.1).isSome) &&
       ((s.carriesKey s' t k && (cs.map (·.bare)).all (·.sparesKey t k)) || endsAsked ask t k (cs.map (·.bare))) &&

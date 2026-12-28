@@ -57,6 +57,10 @@ reading_phrase kyThere (d : Translate.Done) : "ノード{d}の文が書くテー
 reading_phrase kyKeysLeft (ds : List Translate.Done) (t : String) : "ノード{ds}のどれかの文が、テーブル{t}に残すと分かるキーの一覧" := Translate.keysLeft ds t
 reading_phrase kyTookKeys (sure : Bool) (ks : List (String × Tree.KeyFact)) : "{ks}のうち、LIKE、COPY、CLONE の元のキーを知る必要があるテーブルと、元のテーブルの一覧（主キーも確かかどうかは{sure}）" := Tree.tookKeys sure ks
 
+reading_phrase kyKeptAtEnd (desk : String → Translate.Desk) (there : Tree.Surroundings) (n : Adapter.RawNode) (t : String) (k : TableKey) :
+    "ノード{n}のどのスクリプトの終わりにも、テーブル{t}に残る行が、キー{k}を守る（読み取りの材料：{desk}、最初の文から見えるもの：{there}）"
+  note "文と最後の確認が、どれもエラーなく終わったときのこと。最初の文の前に在ったキーは、そのとき守られていたとする。" := Translate.KeptAtEnd desk there n t k
+
 /-! ## Before the first statement -/
 
 reading_phrase kyKeptIn (s : Tree.Scope) (c : String → List Tree.Stored) (t : Tree.ScopeTable) (k : TableKey) : "行が{c}のとき、{s}に見えるテーブル{t}の行が、キー{k}を守る" := Translate.KeptIn s c t k
@@ -84,6 +88,7 @@ reading_names Flowtract.GoogleSql.Tree.last_keys : "S" => "スクリプト前の
 reading_names Flowtract.GoogleSql.Tree.keys_lost : "S" => "スクリプト前の内容", "T0" => "スクリプト前の行", "st" => "消える前の状態", "st'" => "消えた後の状態", "s" => "見える範囲", "gone" => "期限つきテーブル"
 reading_names Flowtract.Translate.step_keys : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換"
 reading_names Flowtract.Translate.step_told : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード"
+reading_names Flowtract.Translate.asked_kept : "desk" => "読み取りの材料", "e" => "読み終えたノード", "tables" => "依存先のテーブル", "t" => "テーブル", "k" => "キー"
 reading_names Flowtract.Translate.step_first : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換",
   "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト", "t" => "依存先テーブル"
 reading_names Flowtract.Translate.assert_lossy : "p" => "読むテーブルの名前", "D" => "解析木の宣言", "w" => "外部の答え", "node" => "ノードの名前", "es" => "行の消えるテーブル",
