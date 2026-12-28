@@ -3,7 +3,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceSim
 /-!
 # Flowtract.GoogleSql.Tree.Script.ReferenceTime — whether the time matters to a statement is seen from the functions it calls
 
-`World.Timeless` asks of a statement that what it can do at any time it can do under one meaning. This file derives it: if two meanings agree on every function but those of a set `p`, a statement that calls none of `p`
+A statement to which the time does not matter needs one meaning only. `World.Timeless` asks of a statement that what it can do at any time it can do under one meaning. This file derives it: if two meanings agree on every function but those of a set `p`, a statement that calls none of `p`
 has the same outcomes under both (`Expr.Ev.still` and `Command.Ev.still`, with the question `Asks.still`).
 
 * `Asks.still p rd` — the statement calls no function of `p`, at any depth, and reads tables of `rd` only.
@@ -11,7 +11,8 @@ has the same outcomes under both (`Expr.Ev.still` and `Command.Ev.still`, with t
   and month), and every function the script defines whose body calls one of these, through any number of definitions. `Reaches` is the same for any other set, so that functions known by a contract only can be
   added. A function of the engine that is in neither and yet depends on the time would contradict `World.Agrees`.
 * `World.Agrees p rd S` — the premise on the world: at any time the meaning differs only on `p`, and what is read of what was there before has the same content.
-* `timeless_eval`, `timeless_given`, `timeless_step` — for a condition, an assigned value and a statement on tables: the premises of `Matched`.
+* `timeless_eval`, `timeless_given`, `timeless_step` — for a condition, an assigned value and a statement on tables. With `World.Timeless.timely` they give the premises of `Matched`. A statement that calls one of `p` needs none
+  of this: all meanings of a time are open to its place (`timely_all`).
 -/
 
 namespace Flowtract.GoogleSql.Tree

@@ -651,7 +651,8 @@ def Meaning.Windowed (M : Meaning) (f : Fn) (t : Ty) (n : String) (b : Bool) : P
 
 /-- **Every value of the parts leads to an outcome.** A tree that meets this calls no function that could be left without one, whatever its arguments are: not for the values that occur, but for every list of values
 as long as the arguments. So the function that is not reached for one value of a condition counts, too: `IF(RAND() < 0.5, 1, g())` does not meet it where `g` has no meaning. AND, OR, IF, CASE and the like have rules of
-their own, and only their operands are asked.
+their own, and only their operands are asked. The values are not asked to be of the types of the arguments, so more is demanded than an outcome for well-typed values. What is done with the value afterwards, such as the
+conversion of an assignment (`Reference.Converts`), is not in the tree and has to be asked apart; the read expression has it as a CAST.
 
 意味: `M` で、関数、型変換、集約関数、窓関数、テーブル関数に、どの引数の値でも、許される結果があり、`T` で、読むテーブルに内容かエラーがあること。 -/
 def Asks.answered (M : Meaning) (T : Tables) : Asks where
@@ -740,5 +741,21 @@ theorem Stmt.Ev.answered {M : Meaning} {T : Tables} {q : Stmt} (hq : q.scan.Meet
 
 theorem Scan.Ev.answered {M : Meaning} {T : Tables} {s : Scan} (hs : s.Meets (.answered M T)) {o res} : Scan.Ev M.filled (.mk T.filled []) o s res ↔ Scan.Ev M (.mk T []) o s res :=
   ⟨fun h => h.still (M.filled_follows T) _ (.plain fun _ _ hn h => h.of hn) hs, fun h => h.still (M.follows_filled _) _ (.plain fun _ _ _ h => .inl h) hs⟩
+
+/-- 題名: 結果の無い呼び出しを引数に持つ関数の呼び出しは、その引数の値が要らない実行があっても、「どの値でも結果がある」という条件を満たさない
+
+`IF(RAND() < 0.5, 1, g())` で、`g` に意味が無いときがそうである。
+
+変数:
+* `M` — 関数の意味
+* `T` — 読めるテーブルの内容
+* `f` — 外側の関数
+* `t` — その型
+* `as` — その引数
+* `g` — 意味の無い関数
+* `u` — その型 -/
+theorem unanswered {M : Meaning} {T : Tables} {f g : Fn} {t u : Ty} {as : List Expr} (hg : g.name ∉ lazyNames) (h : ∀ ps vs r, ¬ M.scalar g ps u vs r) (ha : .call g u [] ∈ as) :
+    ¬ (Expr.call f t as).Meets (.answered M T) := fun ⟨_, h1⟩ =>
+  ((exprs_meet.1 h1 _ ha).1.resolve_left hg [] rfl).elim fun r h2 => h _ _ r h2
 
 end Flowtract.GoogleSql.Tree
