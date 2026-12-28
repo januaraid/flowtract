@@ -117,7 +117,7 @@ theorem held_some (m : Memory) (ns : List String) (vs : List Value) : ∃ r, Hel
 
 theorem listed_some (M : Meaning) (m : Memory) : ∀ rows : Rows, ∃ r, W.Listed M m rows r
   | .query _ false => told_some _
-  | .query _ true | .elements .. => next_some (told_some _) fun _ => ⟨_, rfl⟩
+  | .query _ true => next_some (told_some _) fun _ => ⟨_, rfl⟩
 
 theorem outs_some (M : Meaning) (m t : Memory) (l : List (String × String)) : ∃ r, Outs M m t l r := by
   unfold Outs

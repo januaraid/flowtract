@@ -66,7 +66,7 @@ def Prog.append : Prog α → Prog α → Prog α
 
 /-- 意味: 状態 `s` から始めた 1 回が、抜けずに状態 `v` で終わること。 -/
 def Loop.Round (W : World α σ) (d : Loop α) (A B : σ → Out σ → Prop) (s v : σ) : Prop :=
-  ∃ u, A s (.on u) ∧ W.test d.c u (some !d.want) ∧ B u (.on v)
+  ∃ u w, A s (.on u) ∧ W.test d.c u (some !d.want) w ∧ B w (.on v)
 
 /-- 意味: 状態 `s` から始めて、抜けずに `n` 回終えたときの状態が `t` でありうること。 -/
 def Loop.Goes (W : World α σ) (d : Loop α) (A B : σ → Out σ → Prop) : Nat → σ → σ → Prop
@@ -76,8 +76,8 @@ def Loop.Goes (W : World α σ) (d : Loop α) (A B : σ → Out σ → Prop) : N
 /-- 意味: 状態 `s` から始めた 1 回の中で、繰り返しが `o` で終わること。抜けるか、失敗する。 -/
 def Loop.Stops (W : World α σ) (d : Loop α) (A B : σ → Out σ → Prop) (s : σ) (o : Out σ) : Prop :=
   (∃ t, o = .fail t ∧ A s (.fail t)) ∨ ∃ u, A s (.on u) ∧
-    ((W.test d.c u none ∧ o = .fail u) ∨ (W.test d.c u (some d.want) ∧ W.step d.out u o) ∨
-      (W.test d.c u (some !d.want) ∧ ∃ t, o = .fail t ∧ B u (.fail t)))
+    ((∃ w, W.test d.c u none w ∧ o = .fail w) ∨ (∃ w, W.test d.c u (some d.want) w ∧ W.step d.out w o) ∨
+      (∃ w, W.test d.c u (some !d.want) w ∧ ∃ t, o = .fail t ∧ B w (.fail t)))
 
 /-- 意味: 状態 `s` から始めた繰り返しが、何回かの後に `o` で終わること。 -/
 def Loop.Ends (W : World α σ) (d : Loop α) (A B : σ → Out σ → Prop) (s : σ) (o : Out σ) : Prop :=
@@ -95,7 +95,7 @@ def Prog.Ends (W : World α σ) : Prog α → σ → Out σ → Prop
   | .done, s, o => o = .on s
   | .stmt a r, s, o => andThen (W.step a s) (fun t => Prog.Ends W r t) o
   | .raise _ _, s, o => o = .fail s
-  | .ifs c _ _ yes no r, s, o => andThen (choice W c (Prog.Ends W yes s) (Prog.Ends W no s) s) (fun t => Prog.Ends W r t) o
+  | .ifs c _ _ yes no r, s, o => andThen (choice W c (fun t => Prog.Ends W yes t) (fun t => Prog.Ends W no t) s) (fun t => Prog.Ends W r t) o
   | .guarded b _ h r, s, o => andThen (caught (Prog.Ends W b s) fun t => Prog.Ends W h t) (fun t => Prog.Ends W r t) o
   | .each rows b r, s, o => andThen (eachEnds W (fun t => Prog.Ends W b t) rows s) (fun t => Prog.Ends W r t) o
   | .loop _ d a b r, s, o => andThen (d.Ends W (fun t => Prog.Ends W a t) (fun t => Prog.Ends W b t) s) (fun t => Prog.Ends W r t) o
@@ -107,7 +107,7 @@ def eachOver (W : World α σ) (B : σ → Out σ → Prop) (V : σ → Prop) : 
 
 /-- 意味: 繰り返しが、見込みの `k` 回を超えて続くか、その中の文 `VA` か `VB` について `Prog.Over` のことが起こりうること。 -/
 def Loop.Over (W : World α σ) (d : Loop α) (A B : σ → Out σ → Prop) (VA VB : σ → Prop) (k : Nat) (s : σ) : Prop :=
-  (∃ t, d.Goes W A B (k + 1) s t) ∨ ∃ n t, d.Goes W A B n s t ∧ (VA t ∨ ∃ u, A t (.on u) ∧ W.test d.c u (some !d.want) ∧ VB u)
+  (∃ t, d.Goes W A B (k + 1) s t) ∨ ∃ n t, d.Goes W A B n s t ∧ (VA t ∨ ∃ u w, A t (.on u) ∧ W.test d.c u (some !d.want) w ∧ VB w)
 
 /-- **Some run starts more rounds than were counted.** A run without end is one of them: only a loop can go on for ever, and it then starts every round.
 
@@ -116,8 +116,8 @@ def Prog.Over (W : World α σ) : Prog α → σ → Prop
   | .done, _ => False
   | .stmt a r, s => False ∨ ∃ t, W.step a s (.on t) ∧ Prog.Over W r t
   | .raise _ _, _ => False
-  | .ifs c _ _ yes no r, s => ((W.test c s (some true) ∧ Prog.Over W yes s) ∨ (W.test c s (some false) ∧ Prog.Over W no s)) ∨
-      ∃ t, choice W c (Prog.Ends W yes s) (Prog.Ends W no s) s (.on t) ∧ Prog.Over W r t
+  | .ifs c _ _ yes no r, s => ((∃ t, W.test c s (some true) t ∧ Prog.Over W yes t) ∨ (∃ t, W.test c s (some false) t ∧ Prog.Over W no t)) ∨
+      ∃ t, choice W c (fun t => Prog.Ends W yes t) (fun t => Prog.Ends W no t) s (.on t) ∧ Prog.Over W r t
   | .guarded b _ h r, s => (Prog.Over W b s ∨ ∃ t, Prog.Ends W b s (.fail t) ∧ Prog.Over W h t) ∨
       ∃ t, caught (Prog.Ends W b s) (fun t => Prog.Ends W h t) (.on t) ∧ Prog.Over W r t
   | .each rows b r, s => eachOver W (fun t => Prog.Ends W b t) (fun t => Prog.Over W b t) rows s ∨
@@ -248,8 +248,8 @@ theorem ends_append {W : World α σ} : ∀ {p q : Flow α} {s : σ} {o : Out σ
     exact seq_append fun _ _ => ends_append
   | .raise _ _, q, s, _ => (fail_andThen (s := s) (Q := fun t => q.Ends W t)).symm
   | .ifs c _ _ yes no r, q, s, o => by
-    show andThen (choice W c (yes.Ends W s) (no.Ends W s) s) (fun t => (r.append q).Ends W t) o ↔
-      andThen (andThen (choice W c (yes.Ends W s) (no.Ends W s) s) fun t => r.Ends W t) (fun t => q.Ends W t) o
+    show andThen (choice W c (yes.Ends W) (no.Ends W) s) (fun t => (r.append q).Ends W t) o ↔
+      andThen (andThen (choice W c (yes.Ends W) (no.Ends W) s) fun t => r.Ends W t) (fun t => q.Ends W t) o
     exact seq_append fun _ _ => ends_append
   | .guarded b _ hd r, q, s, o => by
     show andThen (caught (b.Ends W s) fun t => hd.Ends W t) (fun t => (r.append q).Ends W t) o ↔
@@ -261,14 +261,14 @@ theorem stmt_ends {W : World α σ} {a : α} {s : σ} {o : Out σ} : (Flow.stmt 
   exact andThen_pure
 
 theorem test_ends {W : World α σ} {d : Loop α} {L G : Flow α} {t : σ} {o : Out σ} : (d.test L G).Ends W t o ↔
-    (W.test d.c t none ∧ o = .fail t) ∨ (W.test d.c t (some d.want) ∧ L.Ends W t o) ∨ (W.test d.c t (some !d.want) ∧ G.Ends W t o) := by
+    (∃ w, W.test d.c t none w ∧ o = .fail w) ∨ (∃ w, W.test d.c t (some d.want) w ∧ L.Ends W w o) ∨ (∃ w, W.test d.c t (some !d.want) w ∧ G.Ends W w o) := by
   obtain ⟨c, want, out, back⟩ := d
   cases want with
   | true =>
-    have h : andThen (choice W c (L.Ends W t) (G.Ends W t) t) (fun t => (Flow.done : Flow α).Ends W t) o ↔ choice W c (L.Ends W t) (G.Ends W t) t o := andThen_pure
+    have h : andThen (choice W c (L.Ends W) (G.Ends W) t) (fun t => (Flow.done : Flow α).Ends W t) o ↔ choice W c (L.Ends W) (G.Ends W) t o := andThen_pure
     exact h
   | false =>
-    have h : andThen (choice W c (G.Ends W t) (L.Ends W t) t) (fun t => (Flow.done : Flow α).Ends W t) o ↔ choice W c (G.Ends W t) (L.Ends W t) t o := andThen_pure
+    have h : andThen (choice W c (G.Ends W) (L.Ends W) t) (fun t => (Flow.done : Flow α).Ends W t) o ↔ choice W c (G.Ends W) (L.Ends W) t o := andThen_pure
     exact h.trans (or_congr Iff.rfl Or.comm)
 
 /-- A script that never ends successfully has a failure. -/
@@ -308,23 +308,23 @@ theorem same_seq {x : Bool} {R R' : Out σ → Prop} {V : Prop} {Q Q' : σ → O
     · exact .inl ⟨t, rfl, (e _).2 ht⟩
     · exact .inr ⟨t, (e _).2 ht, ((h2 t (a2 t ((e _).2 ht))).2 o).2 hq⟩
 
-theorem same_choice {x : Bool} {W : World α σ} {c : α} {s : σ} {Y Y' N N' : Out σ → Prop} {V V' : Prop} (hY : Same x Y Y' V) (hN : Same x N N' V') :
-    Same x (choice W c Y N s) (choice W c Y' N' s) ((W.test c s (some true) ∧ V) ∨ (W.test c s (some false) ∧ V')) := by
+theorem same_choice {x : Bool} {W : World α σ} {c : α} {s : σ} {Y Y' N N' : σ → Out σ → Prop} {V V' : σ → Prop} (hY : ∀ t, Same x (Y t) (Y' t) (V t)) (hN : ∀ t, Same x (N t) (N' t) (V' t)) :
+    Same x (choice W c Y N s) (choice W c Y' N' s) ((∃ t, W.test c s (some true) t ∧ V t) ∨ (∃ t, W.test c s (some false) t ∧ V' t)) := by
   intro h
-  have a : W.test c s (some true) → (x = true ∨ ∀ t, ¬ Y (.fail t)) := fun ht => h.imp (fun h => h) fun n t hy => n t (.inr (.inl ⟨ht, hy⟩))
-  have b : W.test c s (some false) → (x = true ∨ ∀ t, ¬ N (.fail t)) := fun ht => h.imp (fun h => h) fun n t hy => n t (.inr (.inr ⟨ht, hy⟩))
+  have a : ∀ {u}, W.test c s (some true) u → (x = true ∨ ∀ t, ¬ Y u (.fail t)) := fun ht => h.imp (fun h => h) fun n t hy => n t (.inr (.inl ⟨_, ht, hy⟩))
+  have b : ∀ {u}, W.test c s (some false) u → (x = true ∨ ∀ t, ¬ N u (.fail t)) := fun ht => h.imp (fun h => h) fun n t hy => n t (.inr (.inr ⟨_, ht, hy⟩))
   refine ⟨?_, fun o => ⟨?_, ?_⟩⟩
-  · rintro (⟨ht, hv⟩ | ⟨ht, hv⟩)
-    · exact (hY (a ht)).1 hv
-    · exact (hN (b ht)).1 hv
-  · rintro (h0 | ⟨ht, hy⟩ | ⟨ht, hn⟩)
+  · rintro (⟨_, ht, hv⟩ | ⟨_, ht, hv⟩)
+    · exact (hY _ (a ht)).1 hv
+    · exact (hN _ (b ht)).1 hv
+  · rintro (h0 | ⟨_, ht, hy⟩ | ⟨_, ht, hn⟩)
     · exact .inl h0
-    · exact .inr (.inl ⟨ht, ((hY (a ht)).2 o).1 hy⟩)
-    · exact .inr (.inr ⟨ht, ((hN (b ht)).2 o).1 hn⟩)
-  · rintro (h0 | ⟨ht, hy⟩ | ⟨ht, hn⟩)
+    · exact .inr (.inl ⟨_, ht, ((hY _ (a ht)).2 o).1 hy⟩)
+    · exact .inr (.inr ⟨_, ht, ((hN _ (b ht)).2 o).1 hn⟩)
+  · rintro (h0 | ⟨_, ht, hy⟩ | ⟨_, ht, hn⟩)
     · exact .inl h0
-    · exact .inr (.inl ⟨ht, ((hY (a ht)).2 o).2 hy⟩)
-    · exact .inr (.inr ⟨ht, ((hN (b ht)).2 o).2 hn⟩)
+    · exact .inr (.inl ⟨_, ht, ((hY _ (a ht)).2 o).2 hy⟩)
+    · exact .inr (.inr ⟨_, ht, ((hN _ (b ht)).2 o).2 hn⟩)
 
 /-- A block whose parts have no counted loop. -/
 theorem same_caught_exact {x : Bool} {B B' : Out σ → Prop} {H H' : σ → Out σ → Prop} {V : Prop} {V' : σ → Prop} (hB : Same true B B' V)
@@ -373,10 +373,10 @@ theorem same_turns {W : World α σ} {d : Loop α} {a b : Flow α} {A' B' : σ �
     have n : ∀ t, ¬ (a.append (d.test (.stmt d.out .done) (.raise d.back .done))).Ends W s (.fail t) := h.resolve_left (by decide)
     have fa : ∀ t, ¬ a.Ends W s (.fail t) := fun t ht => n t (ends_append.2 (.inl ⟨t, rfl, ht⟩))
     obtain ⟨va, ea⟩ := hA s (.inr fa)
-    have tn : ∀ u, A' s (.on u) → ¬ W.test d.c u none := fun u hu ht => n u (ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inl ⟨ht, rfl⟩)⟩))
-    have tg : ∀ u, A' s (.on u) → ¬ W.test d.c u (some !d.want) := fun u hu ht =>
-      n u (ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inr ⟨ht, rfl⟩))⟩))
-    have nr : ∀ v, ¬ d.Round W A' B' s v := fun _ ⟨u, hu, ht, _⟩ => tg u hu ht
+    have tn : ∀ u w, A' s (.on u) → ¬ W.test d.c u none w := fun u w hu ht => n w (ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inl ⟨w, ht, rfl⟩)⟩))
+    have tg : ∀ u w, A' s (.on u) → ¬ W.test d.c u (some !d.want) w := fun u w hu ht =>
+      n w (ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inr ⟨w, ht, rfl⟩))⟩))
+    have nr : ∀ v, ¬ d.Round W A' B' s v := fun _ ⟨u, _, hu, ht, _⟩ => tg u _ hu ht
     refine ⟨?_, fun o => ⟨fun ho => ?_, ?_⟩⟩
     · rintro (⟨t, v, hr, _⟩ | ⟨m, t, hg, hv⟩)
       · exact nr v hr
@@ -384,44 +384,44 @@ theorem same_turns {W : World α σ} {d : Loop α} {a b : Flow α} {A' B' : σ �
         | zero =>
           have hg : t = s := hg
           subst hg
-          rcases hv with hv | ⟨u, hu, ht, _⟩
+          rcases hv with hv | ⟨u, _, hu, ht, _⟩
           · exact va hv
-          · exact tg u hu ht
+          · exact tg u _ hu ht
         | succ m => obtain ⟨v, hr, _⟩ := hg; exact nr v hr
     · have ho : (a.append (d.test (.stmt d.out .done) (.raise d.back .done))).Ends W s o := ho
       rcases ends_append.1 ho with ⟨t, _, ht⟩ | ⟨u, hu, ht⟩
       · exact absurd ht (fa t)
       · have hu' := (ea _).1 hu
-        rcases test_ends.1 ht with ⟨ht, _⟩ | ⟨ht, hs⟩ | ⟨ht, _⟩
-        · exact absurd ht (tn u hu')
-        · exact ⟨0, s, rfl, .inr ⟨u, hu', .inr (.inl ⟨ht, stmt_ends.1 hs⟩)⟩⟩
-        · exact absurd ht (tg u hu')
+        rcases test_ends.1 ht with ⟨_, ht, _⟩ | ⟨w, ht, hs⟩ | ⟨_, ht, _⟩
+        · exact absurd ht (tn u _ hu')
+        · exact ⟨0, s, rfl, .inr ⟨u, hu', .inr (.inl ⟨w, ht, stmt_ends.1 hs⟩)⟩⟩
+        · exact absurd ht (tg u _ hu')
     · rintro ⟨m, t, hg, hs⟩
       show (a.append (d.test (.stmt d.out .done) (.raise d.back .done))).Ends W s o
       cases m with
       | zero =>
         have hg : t = s := hg
         subst hg
-        rcases hs with ⟨v, _, hv⟩ | ⟨u, hu, ⟨ht, _⟩ | ⟨ht, hs⟩ | ⟨ht, _⟩⟩
+        rcases hs with ⟨v, _, hv⟩ | ⟨u, hu, ⟨_, ht, _⟩ | ⟨w, ht, hs⟩ | ⟨_, ht, _⟩⟩
         · exact absurd ((ea _).2 hv) (fa v)
-        · exact absurd ht (tn u hu)
-        · exact ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inl ⟨ht, stmt_ends.2 hs⟩))⟩)
-        · exact absurd ht (tg u hu)
+        · exact absurd ht (tn u _ hu)
+        · exact ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inl ⟨w, ht, stmt_ends.2 hs⟩))⟩)
+        · exact absurd ht (tg u _ hu)
       | succ m => obtain ⟨v, hr, _⟩ := hg; exact absurd hr (nr v)
   | k + 1, s => by
     intro h
     have n : ∀ t, ¬ (a.append (d.test (.raise d.out .done) (b.append (d.turns a b k)))).Ends W s (.fail t) := h.resolve_left (by decide)
     have fa : ∀ t, ¬ a.Ends W s (.fail t) := fun t ht => n t (ends_append.2 (.inl ⟨t, rfl, ht⟩))
     obtain ⟨va, ea⟩ := hA s (.inr fa)
-    have tn : ∀ u, A' s (.on u) → ¬ W.test d.c u none := fun u hu ht => n u (ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inl ⟨ht, rfl⟩)⟩))
-    have tl : ∀ u, A' s (.on u) → ¬ W.test d.c u (some d.want) := fun u hu ht =>
-      n u (ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inl ⟨ht, rfl⟩))⟩))
-    have fb : ∀ u, A' s (.on u) → W.test d.c u (some !d.want) → ∀ t, ¬ b.Ends W u (.fail t) := fun u hu ht t hb =>
-      n t (ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inr ⟨ht, ends_append.2 (.inl ⟨t, rfl, hb⟩)⟩))⟩))
+    have tn : ∀ u w, A' s (.on u) → ¬ W.test d.c u none w := fun u w hu ht => n w (ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inl ⟨w, ht, rfl⟩)⟩))
+    have tl : ∀ u w, A' s (.on u) → ¬ W.test d.c u (some d.want) w := fun u w hu ht =>
+      n w (ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inl ⟨w, ht, rfl⟩))⟩))
+    have fb : ∀ u w, A' s (.on u) → W.test d.c u (some !d.want) w → ∀ t, ¬ b.Ends W w (.fail t) := fun u w hu ht t hb =>
+      n t (ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inr ⟨w, ht, ends_append.2 (.inl ⟨t, rfl, hb⟩)⟩))⟩))
     -- the rounds behind the first one
-    have later : ∀ v, d.Round W A' B' s v → ¬ d.Over W A' B' VA VB k v ∧ ∀ o, (d.turns a b k).Ends W v o ↔ d.Ends W A' B' v o := fun v ⟨u, hu, ht, hv⟩ =>
+    have later : ∀ v, d.Round W A' B' s v → ¬ d.Over W A' B' VA VB k v ∧ ∀ o, (d.turns a b k).Ends W v o ↔ d.Ends W A' B' v o := fun v ⟨u, w, hu, ht, hv⟩ =>
       same_turns hA hB k v (.inr fun t hk =>
-        n t (ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inr ⟨ht, ends_append.2 (.inr ⟨v, ((hB u (.inr (fb u hu ht))).2 _).2 hv, hk⟩)⟩))⟩)))
+        n t (ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inr ⟨w, ht, ends_append.2 (.inr ⟨v, ((hB w (.inr (fb u w hu ht))).2 _).2 hv, hk⟩)⟩))⟩)))
     refine ⟨?_, fun o => ⟨fun ho => ?_, ?_⟩⟩
     · rintro (⟨t, v, hr, hg⟩ | ⟨m, t, hg, hv⟩)
       · exact (later v hr).1 (.inl ⟨t, hg⟩)
@@ -429,20 +429,20 @@ theorem same_turns {W : World α σ} {d : Loop α} {a b : Flow α} {A' B' : σ �
         | zero =>
           have hg : t = s := hg
           subst hg
-          rcases hv with hv | ⟨u, hu, ht, hv⟩
+          rcases hv with hv | ⟨u, w, hu, ht, hv⟩
           · exact va hv
-          · exact (hB u (.inr (fb u hu ht))).1 hv
+          · exact (hB w (.inr (fb u w hu ht))).1 hv
         | succ m => obtain ⟨v, hr, hg⟩ := hg; exact (later v hr).1 (.inr ⟨m, t, hg, hv⟩)
     · have ho : (a.append (d.test (.raise d.out .done) (b.append (d.turns a b k)))).Ends W s o := ho
       rcases ends_append.1 ho with ⟨t, _, ht⟩ | ⟨u, hu, ht⟩
       · exact absurd ht (fa t)
       · have hu' := (ea _).1 hu
-        rcases test_ends.1 ht with ⟨ht, _⟩ | ⟨ht, _⟩ | ⟨ht, hs⟩
-        · exact absurd ht (tn u hu')
-        · exact absurd ht (tl u hu')
+        rcases test_ends.1 ht with ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨w, ht, hs⟩
+        · exact absurd ht (tn u _ hu')
+        · exact absurd ht (tl u _ hu')
         · rcases ends_append.1 hs with ⟨t, _, hb⟩ | ⟨v, hv, hk⟩
-          · exact absurd hb (fb u hu' ht t)
-          · have hr : d.Round W A' B' s v := ⟨u, hu', ht, ((hB u (.inr (fb u hu' ht))).2 _).1 hv⟩
+          · exact absurd hb (fb u w hu' ht t)
+          · have hr : d.Round W A' B' s v := ⟨u, w, hu', ht, ((hB w (.inr (fb u w hu' ht))).2 _).1 hv⟩
             obtain ⟨m, t, hg, hs⟩ := ((later v hr).2 o).1 hk
             exact ⟨m + 1, t, ⟨v, hr, hg⟩, hs⟩
     · rintro ⟨m, t, hg, hs⟩
@@ -451,16 +451,16 @@ theorem same_turns {W : World α σ} {d : Loop α} {a b : Flow α} {A' B' : σ �
       | zero =>
         have hg : t = s := hg
         subst hg
-        rcases hs with ⟨v, _, hv⟩ | ⟨u, hu, ⟨ht, _⟩ | ⟨ht, _⟩ | ⟨ht, v, _, hv⟩⟩
+        rcases hs with ⟨v, _, hv⟩ | ⟨u, hu, ⟨_, ht, _⟩ | ⟨_, ht, _⟩ | ⟨w, ht, v, _, hv⟩⟩
         · exact absurd ((ea _).2 hv) (fa v)
-        · exact absurd ht (tn u hu)
-        · exact absurd ht (tl u hu)
-        · exact absurd (((hB u (.inr (fb u hu ht))).2 _).2 hv) (fb u hu ht v)
+        · exact absurd ht (tn u _ hu)
+        · exact absurd ht (tl u _ hu)
+        · exact absurd (((hB w (.inr (fb u w hu ht))).2 _).2 hv) (fb u w hu ht v)
       | succ m =>
         obtain ⟨v, hr, hg⟩ := hg
         have hk := ((later v hr).2 o).2 ⟨m, t, hg, hs⟩
-        obtain ⟨u, hu, ht, hv⟩ := hr
-        exact ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inr ⟨ht, ends_append.2 (.inr ⟨v, ((hB u (.inr (fb u hu ht))).2 _).2 hv, hk⟩)⟩))⟩)
+        obtain ⟨u, w, hu, ht, hv⟩ := hr
+        exact ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inr ⟨w, ht, ends_append.2 (.inr ⟨v, ((hB w (.inr (fb u w hu ht))).2 _).2 hv, hk⟩)⟩))⟩)
 
 theorem unroll_same {W : World α σ} (hW : W.Total) : ∀ (p : Prog α), p.closed = true → ∀ (x : Bool), (x = true → p.loose = false) → ∀ s,
     Same x (p.unroll.Ends W s) (p.Ends W s) (p.Over W s)
@@ -472,7 +472,7 @@ theorem unroll_same {W : World α σ} (hW : W.Total) : ∀ (p : Prog α), p.clos
   | .ifs c _ _ yes no r, hc, x, hx, s => by
     simp only [Prog.closed, Bool.and_eq_true] at hc
     simp only [Prog.loose, Bool.or_eq_false_iff] at hx
-    have h := same_seq (same_choice (W := W) (c := c) (s := s) (unroll_same hW yes hc.1 x (fun e => (hx e).1) s) (unroll_same hW no hc.2.1 x (fun e => (hx e).2.1) s))
+    have h := same_seq (same_choice (W := W) (c := c) (s := s) (unroll_same hW yes hc.1 x (fun e => (hx e).1)) (unroll_same hW no hc.2.1 x (fun e => (hx e).2.1)))
       fun t => unroll_same hW r hc.2.2 x (fun e => (hx e).2.2) t
     exact same_of h (fun _ => Iff.rfl) (fun _ => Iff.rfl) (fun v => v)
   | .guarded b _ hd r, hc, x, hx, s => by
@@ -532,7 +532,7 @@ theorem unroll_exact {W : World α σ} (hW : W.Total) {p : Prog α} (hc : p.clos
 /-- 意味: `W` で許される結果は、`W'` でも許されること。 -/
 structure World.Within (W W' : World α σ) : Prop where
   step : ∀ {a s o}, W.step a s o → W'.step a s o
-  test : ∀ {c s b}, W.test c s b → W'.test c s b
+  test : ∀ {c s b t}, W.test c s b t → W'.test c s b t
 
 theorem World.within_filled (W : World α σ) : W.Within W.filled := ⟨.inl, .inl⟩
 
@@ -543,17 +543,17 @@ include hw
 theorem within_goes {d : Loop α} {A A' B B' : σ → Out σ → Prop} (hA : ∀ s o, A s o → A' s o) (hB : ∀ s o, B s o → B' s o) :
     ∀ {n : Nat} {s t : σ}, d.Goes W A B n s t → d.Goes W' A' B' n s t
   | 0, _, _, h => h
-  | _ + 1, _, _, ⟨v, ⟨u, h1, h2, h3⟩, h⟩ => ⟨v, ⟨u, hA _ _ h1, hw.test h2, hB _ _ h3⟩, within_goes hA hB h⟩
+  | _ + 1, _, _, ⟨v, ⟨u, w, h1, h2, h3⟩, h⟩ => ⟨v, ⟨u, w, hA _ _ h1, hw.test h2, hB _ _ h3⟩, within_goes hA hB h⟩
 
 theorem within_loop {d : Loop α} {A A' B B' : σ → Out σ → Prop} (hA : ∀ s o, A s o → A' s o) (hB : ∀ s o, B s o → B' s o) {s : σ} {o : Out σ}
     (h : d.Ends W A B s o) : d.Ends W' A' B' s o := by
   obtain ⟨n, t, h1, h2⟩ := h
   refine ⟨n, t, within_goes hw hA hB h1, ?_⟩
-  rcases h2 with ⟨u, e, h⟩ | ⟨u, h, ⟨h2, e⟩ | ⟨h2, h3⟩ | ⟨h2, v, e, h3⟩⟩
+  rcases h2 with ⟨u, e, h⟩ | ⟨u, h, ⟨w, h2, e⟩ | ⟨w, h2, h3⟩ | ⟨w, h2, v, e, h3⟩⟩
   · exact .inl ⟨u, e, hA _ _ h⟩
-  · exact .inr ⟨u, hA _ _ h, .inl ⟨hw.test h2, e⟩⟩
-  · exact .inr ⟨u, hA _ _ h, .inr (.inl ⟨hw.test h2, hw.step h3⟩)⟩
-  · exact .inr ⟨u, hA _ _ h, .inr (.inr ⟨hw.test h2, v, e, hB _ _ h3⟩)⟩
+  · exact .inr ⟨u, hA _ _ h, .inl ⟨w, hw.test h2, e⟩⟩
+  · exact .inr ⟨u, hA _ _ h, .inr (.inl ⟨w, hw.test h2, hw.step h3⟩)⟩
+  · exact .inr ⟨u, hA _ _ h, .inr (.inr ⟨w, hw.test h2, v, e, hB _ _ h3⟩)⟩
 
 omit hw in
 theorem within_then {R R' : Out σ → Prop} {Q Q' : σ → Out σ → Prop} (h1 : ∀ o, R o → R' o) (h2 : ∀ t o, Q t o → Q' t o) {o : Out σ} :
@@ -561,11 +561,11 @@ theorem within_then {R R' : Out σ → Prop} {Q Q' : σ → Out σ → Prop} (h1
   | .inl ⟨t, e, h⟩ => .inl ⟨t, e, h1 _ h⟩
   | .inr ⟨t, h, h3⟩ => .inr ⟨t, h1 _ h, h2 _ _ h3⟩
 
-theorem within_choice {c : α} {Y Y' N N' : Out σ → Prop} (h1 : ∀ o, Y o → Y' o) (h2 : ∀ o, N o → N' o) {s : σ} {o : Out σ} :
+theorem within_choice {c : α} {Y Y' N N' : σ → Out σ → Prop} (h1 : ∀ t o, Y t o → Y' t o) (h2 : ∀ t o, N t o → N' t o) {s : σ} {o : Out σ} :
     choice W c Y N s o → choice W' c Y' N' s o
-  | .inl ⟨h, e⟩ => .inl ⟨hw.test h, e⟩
-  | .inr (.inl ⟨h, h3⟩) => .inr (.inl ⟨hw.test h, h1 _ h3⟩)
-  | .inr (.inr ⟨h, h3⟩) => .inr (.inr ⟨hw.test h, h2 _ h3⟩)
+  | .inl ⟨t, h, e⟩ => .inl ⟨t, hw.test h, e⟩
+  | .inr (.inl ⟨t, h, h3⟩) => .inr (.inl ⟨t, hw.test h, h1 _ _ h3⟩)
+  | .inr (.inr ⟨t, h, h3⟩) => .inr (.inr ⟨t, hw.test h, h2 _ _ h3⟩)
 
 omit hw in
 theorem within_caught {B B' : Out σ → Prop} {H H' : σ → Out σ → Prop} (h1 : ∀ o, B o → B' o) (h2 : ∀ t o, H t o → H' t o) {o : Out σ} :
@@ -582,7 +582,7 @@ theorem within_ends : ∀ (p : Prog α) (s : σ) (o : Out σ), p.Ends W s o → 
   | .done, _, _, h => h
   | .stmt _ r, _, _, h => within_then (fun _ => hw.step) (within_ends r) h
   | .raise _ _, _, _, h => h
-  | .ifs _ _ _ yes no r, s, _, h => within_then (fun _ => within_choice hw (within_ends yes s) (within_ends no s)) (within_ends r) h
+  | .ifs _ _ _ yes no r, _, _, h => within_then (fun _ => within_choice hw (within_ends yes) (within_ends no)) (within_ends r) h
   | .guarded b _ hd r, s, _, h => within_then (fun _ => within_caught (within_ends b s) (within_ends hd)) (within_ends r) h
   | .each _ b r, _, _, h => within_then (fun _ => within_each hw (within_ends b)) (within_ends r) h
   | .loop _ _ a b r, _, _, h => within_then (fun _ => within_loop hw (within_ends a) (within_ends b)) (within_ends r) h
@@ -596,14 +596,14 @@ theorem within_over : ∀ (p : Prog α) (s : σ), p.Over W s → p.Over W' s
   | .done, _, h => h
   | .stmt _ r, _, h => h.imp id fun ⟨t, h1, h2⟩ => ⟨t, hw.step h1, within_over r t h2⟩
   | .raise _ _, _, h => h
-  | .ifs _ _ _ yes no r, s, h => h.imp (Or.imp (And.imp hw.test (within_over yes s)) (And.imp hw.test (within_over no s)))
-      fun ⟨t, h1, h2⟩ => ⟨t, within_choice hw (within_ends hw yes s) (within_ends hw no s) h1, within_over r t h2⟩
+  | .ifs _ _ _ yes no r, _, h => h.imp (Or.imp (fun ⟨t, h1, h2⟩ => ⟨t, hw.test h1, within_over yes t h2⟩) fun ⟨t, h1, h2⟩ => ⟨t, hw.test h1, within_over no t h2⟩)
+      fun ⟨t, h1, h2⟩ => ⟨t, within_choice hw (within_ends hw yes) (within_ends hw no) h1, within_over r t h2⟩
   | .guarded b _ hd r, s, h => h.imp (Or.imp (within_over b s) fun ⟨t, h1, h2⟩ => ⟨t, within_ends hw b s _ h1, within_over hd t h2⟩)
       fun ⟨t, h1, h2⟩ => ⟨t, within_caught (within_ends hw b s) (within_ends hw hd) h1, within_over r t h2⟩
   | .each _ b r, _, h => h.imp (within_each_over hw (within_ends hw b) (within_over b)) fun ⟨t, h1, h2⟩ => ⟨t, within_each hw (within_ends hw b) h1, within_over r t h2⟩
   | .loop _ _ a b r, _, h => h.imp
       (Or.imp (fun ⟨t, h1⟩ => ⟨t, within_goes hw (within_ends hw a) (within_ends hw b) h1⟩) fun ⟨n, t, h1, h2⟩ =>
-        ⟨n, t, within_goes hw (within_ends hw a) (within_ends hw b) h1, h2.imp (within_over a t) fun ⟨u, h3, h4, h5⟩ => ⟨u, within_ends hw a t _ h3, hw.test h4, within_over b u h5⟩⟩)
+        ⟨n, t, within_goes hw (within_ends hw a) (within_ends hw b) h1, h2.imp (within_over a t) fun ⟨u, w, h3, h4, h5⟩ => ⟨u, w, within_ends hw a t _ h3, hw.test h4, within_over b w h5⟩⟩)
       fun ⟨t, h1, h2⟩ => ⟨t, within_loop hw (within_ends hw a) (within_ends hw b) h1, within_over r t h2⟩
 
 end

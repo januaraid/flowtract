@@ -247,8 +247,8 @@ theorem step_live_run (h : step sha i = .done format toFile d) {cs : List Contra
     rcases GoogleSql.Tree.nodesAt_views hits rfl n s hx with h | ⟨y, hy, hy', rfl⟩
     · cases h
     · exact w2 y hy hy'
-  refine k5 con E U H g1 g2 g3 its hits T g4 g5 world hw normal x q hj hq W (fun _ => True) (· ∈ ws) hW (GoogleSql.Tree.still_of_apart hV out) hA r hr (fun a ha on => ?_) code Γ hs k
-  refine ⟨GoogleSql.Tree.Reference.expr_all _, fun c hc => ⟨GoogleSql.Tree.Reference.command_all c, fun w hw => ?_⟩, fun b _ => GoogleSql.Tree.Reference.scan_all _⟩
+  refine k5 con E U H g1 g2 g3 its hits T g4 g5 world hw normal x q hj hq W (fun _ => True) (fun n _ => n ∈ ws) hW (GoogleSql.Tree.still_of_apart hV out) hA r hr (fun a ha on => ?_) code Γ hs k
+  refine ⟨GoogleSql.Tree.Reference.expr_all _, fun c hc => ⟨GoogleSql.Tree.Reference.command_all c, GoogleSql.Tree.Reference.leaves_named (p := (· ∈ ws)) fun w hw => ?_⟩, fun b _ => GoogleSql.Tree.Reference.scan_all _⟩
   obtain ⟨e, he, e1⟩ := hr.of a ha on
   obtain ⟨c', hc', e2⟩ := hjobs.stmts_touched hj e (by
     simpa [GoogleSql.Tree.stmtsOf] using GoogleSql.Tree.meanings_read _ _ e he)

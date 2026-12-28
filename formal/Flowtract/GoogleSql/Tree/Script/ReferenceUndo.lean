@@ -6,10 +6,11 @@ import Flowtract.GoogleSql.Tree.Script.Undone
 
 * `sim_committed` — BEGIN TRANSACTION, statements and COMMIT are read as the statements. Inside, the current time is that of BEGIN (`Memory.clock`), and a statement on what is permanent fails.
 * `sim_undone` — with ROLLBACK, the rows of every table that is changed are kept before the first statement and put back behind the last one. What the documents leave open for variables, functions and the default time zone
-  (they are as they are, or as they were at BEGIN) makes no difference, because the reader accepts no statement inside that changes one that was there before (`Spares`, and the premises on `Γ'`).
+  (they are as they are, or as they were at BEGIN) makes no difference, because the reader accepts no statement inside that changes one that was there before (`Skirts`, and the premises on `Γ'`).
 
-**A premise on the tables** (`Undoes.rows`): the rows a table holds at BEGIN fit the columns by which it was read, or reading it fails. For a table from before the script this is the outside premise on its columns, and that it holds one certain
-content; for a table the script made it follows from the statement that made it.
+**A premise on the tables**: the rows a table holds at BEGIN fit the columns by which it was read, or reading it fails (`rows_begun`). For a table the script wrote before, this follows from the statement that wrote it: `Undoes.written` asks it of
+`Γ.holds`, the condition on the written tables at BEGIN, which every statement up to there has to keep (`Command.Leaves`, `Matched.holds`). For a table that the script may not have written by then it is the outside premise on its columns, and that it holds one certain content (`Undoes.before`). Neither is asked of states in which only the names
+of the written tables are right: no script comes to them, and there it is false.
 -/
 
 namespace Flowtract.GoogleSql.Tree.Reference
@@ -17,7 +18,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
   {Can : α → Nat → Meaning → Prop}
 
 /-! ## Copies of tables -/
@@ -47,6 +48,47 @@ def Fails (S : Meaning → Tables) (s : State) (t : Target) : Prop := ∀ M N, �
 
 theorem put_same {t : Target} {M : Meaning} {T T' : Tables} (h : ∀ r, T t.name r ↔ T' t.name r) {r} : Put t.types (Stmt.Ev M T t.all) r → Put t.types (Stmt.Ev M T' t.all) r :=
   fun ⟨x, h1, h2⟩ => ⟨x, Tree.all_same h h1, h2⟩
+
+/-- 意味: 行の並び `K` のどの行も、テーブル `t` の列の数の値を持ち、もう一度書き込んでも変わらないこと。 -/
+def _root_.Flowtract.GoogleSql.Tree.Target.Fits (t : Target) (K : List (List Value)) : Prop := ∀ r ∈ K, r.length = t.cols.length ∧ Core.Row.write r t.types = some r
+
+/-- **The outside premise on a table from before the script.**
+
+意味: スクリプトの前のテーブル `t` を読むと、いつも失敗しうるか、`t` が在って、内容がどの時刻にも同じ 1 つで、行が `t` の列に合うこと。 -/
+def Stood (W : World) (S : Meaning → Tables) (t : Target) : Prop :=
+  Fails S [] t ∨ ∃ K, t.Fits K ∧ W.there t.name = some true ∧ ∀ M r, S M t.name r ↔ r = .ok (K.map store)
+
+theorem store_inj {r r' : List Value} (h : store r = store r') : r = r' := List.ext_getElem? fun i => congrFun h i
+
+/-- 題名: スクリプトが書いた行がテーブルの列に合い、前からあるテーブルの行も合うなら、書かれたスクリプトに対応するどの状態でも、テーブルの行は列に合うか、読むと失敗しうる
+
+変数:
+* `W` — スクリプトの周り
+* `S` — 前からあるものの内容
+* `P` — 変数のテーブルの名前であること
+* `Γ` — 前に見えるものと、それまでに書いたテーブルの内容の条件
+* `m` — 書かれたスクリプトの状態
+* `s` — 読んだものの状態
+* `t` — テーブル -/
+theorem rows_begun {t : Target} (hm : Like W S P wr Γ m s) (hP : P t.name = false) (hw : ∀ K, Γ.holds t.name (some (some K)) → t.Fits K) (hb : Γ.holds t.name none → Stood W S t) :
+    Fails S s t ∨ ∃ K, t.Fits K ∧ (s.lookup t.name = some (some K) ∨ (s.lookup t.name = none ∧ W.there t.name = some true ∧ ∀ M r, S M t.name r ↔ r = .ok (K.map store))) := by
+  have old : (∀ M r, State.tables (S M) s t.name r ↔ S M t.name r) → Fails S [] t → Fails S s t := fun e h M N => (h M N).imp fun _ h => put_same (fun r => (e M r).symm) h
+  have hh := hm.holds t.name
+  rcases hm.tables t.name with e | ⟨_, h⟩ | ⟨h1, _, rows, h2, h3⟩
+  · cases h : m.tables.lookup t.name with
+    | none =>
+      rw [h] at e hh
+      exact (hb hh).imp (old fun M r => by unfold State.tables; rw [e]) fun ⟨K, h1, h2, h3⟩ => ⟨K, h1, .inr ⟨e, h2, h3⟩⟩
+    | some c =>
+      rw [h] at e hh
+      cases c with
+      | some K => exact .inr ⟨K, hw K hh, .inl e⟩
+      | none => exact .inl fun M N => ⟨.argument, .error .argument, .err (.tableErr (by simp [Ctx.tables, State.tables, e])), rfl⟩
+  · rw [hP] at h; cases h
+  · refine (hb (h1 ▸ hh)).imp (old fun M r => ?_) fun ⟨K, h4, _, h5⟩ => ⟨K, h4, .inl ?_⟩
+    · unfold State.tables; rw [h2]; exact (h3 M r).symm
+    · have e : rows.map store = K.map store := Except.ok.inj ((h5 (W.meaning 0 0 none) _).1 ((h3 _ _).2 rfl))
+      rw [h2, (List.map_inj_right fun _ _ => store_inj).1 e]
 
 /-- 題名: テーブルの行を別のテーブルに写す文を順に行うと、どの写し先も、始まりに読める行を持って終わりうるか、失敗しうる
 
@@ -107,7 +149,7 @@ theorem run_begun {p : Code} {n : Nat} {o : Outcome} (hs : m.saved = none) (h : 
 /-- The state behind BEGIN is one in which the statements inside begin. -/
 theorem Level.begun {s : State × Nat} (h : Level W S P wr Γ m s) {k : Nat} (hk : m.now ≤ k) :
     Level W S P wr { Γ with saved := (m.begun k).saved } (m.begun k) s :=
-  ⟨⟨h.1.tables, h.1.clean, h.1.scope, h.1.names, h.1.vars, h.1.funs, h.1.rest, rfl, h.1.zone, h.1.wrote.1, fun _ e => by cases e; exact h.1.wrote.1⟩,
+  ⟨⟨h.1.tables, h.1.clean, h.1.scope, h.1.names, h.1.vars, h.1.funs, h.1.rest, rfl, h.1.zone, ⟨h.1.wrote.1, fun _ e => by cases e; exact h.1.wrote.1⟩, h.1.holds⟩,
     Nat.le_trans h.2.1 (Nat.le_trans h.2.2 hk), Nat.le_refl _⟩
 
 /-- 題名: `COMMIT` で終わるトランザクションは、中の文を順に読んだものが、許すか、失敗しうる
@@ -132,7 +174,7 @@ theorem sim_committed {Γ' : Scene} {p : Code} {f : Flow α} (hs : Γ.saved = no
     rcases ((hp _).meets hb h1).1 t rfl with ⟨u, h3, h4⟩ | h3
     · rw [h4.1.saved] at h2
       subst h2
-      exact ⟨fun _ e => by cases e; exact .inl ⟨u, h3, ⟨h4.1.tables, h4.1.clean, h4.1.scope, h4.1.names, h4.1.vars, h4.1.funs, h4.1.rest, rfl, h4.1.zone, h4.1.wrote.1, nofun⟩,
+      exact ⟨fun _ e => by cases e; exact .inl ⟨u, h3, ⟨h4.1.tables, h4.1.clean, h4.1.scope, h4.1.names, h4.1.vars, h4.1.funs, h4.1.rest, rfl, h4.1.zone, ⟨h4.1.wrote.1, nofun⟩, h4.1.holds⟩,
         Nat.le_trans h4.2.1 h4.2.2, Nat.le_refl _⟩, fun h => h.elim⟩
     · exact .fail h3
   · exact ⟨fun t e => by subst e; exact h2.elim, fun h => ((hp _).meets hb h1).2 h⟩
@@ -149,19 +191,70 @@ theorem each_eq {β : Type} {Q : β → β → Prop} : ∀ {l l' : List β}, (�
   | [], [], _, _ => rfl
   | x :: l, y :: l', h, h' => by rw [h x List.mem_cons_self y h'.1, each_eq (fun x hx => h x (List.mem_cons_of_mem _ hx)) h'.2]
 
+/-- An arm that always fails is not looked at: what it did is behind no statement that runs. The reader leaves its statements unread.
+
+意味: 読んだスクリプト `f` が普通に終わるなら、どの文もテーブル `n` に書かず、`n` を消さないこと。必ず失敗する枝の文は問わない。 -/
+def Skirts (R : Parts α) (n : String) : Flow α → Prop
+  | .done | .raise .. => True
+  | .stmt a r => (R.stmt a).Spares n ∧ Skirts R n r
+  | .ifs _ _ _ yes no r => (yes.fails = true ∨ Skirts R n yes) ∧ (no.fails = true ∨ Skirts R n no) ∧ Skirts R n r
+  | .guarded b _ h r => Skirts R n b ∧ (h.fails = true ∨ (Spares R n b ∧ Skirts R n h)) ∧ Skirts R n r
+
+/-- 題名: 読んだスクリプトが普通に終わるなら、普通に終わりうる道のどの文も書かないテーブルの内容は、変わらない
+
+変数:
+* `R` — 読んだ部分
+* `Can` — 場所ごとの、選べる意味
+* `E` — テーブルが前からあるか
+* `S` — 前の内容
+* `n` — テーブルの名前
+* `f` — 読んだスクリプト
+* `s` — 始まりの状態
+* `u` — 終わりの状態 -/
+theorem ends_skirts {E : String → Option Bool} {n : String} : ∀ {f : Flow α} {s u : State × Nat}, Skirts R n f → (readsAny Can R E S).Ends f s (.on u) → u.1.lookup n = s.1.lookup n
+  | .done, _, _, _, h => by cases h; rfl
+  | .raise .., _, _, _, h => by cases h
+  | .stmt a r, s, u, hn, h => by
+    rcases h with ⟨t, e, _⟩ | ⟨t, ⟨k, M, x, _, _, h1, e⟩, h2⟩
+    · cases e
+    · cases x <;> cases e
+      exact (ends_skirts hn.2 h2).trans (step_spares hn.1 h1)
+  | .ifs c _ _ yes no r, s, u, hn, h => by
+    have test : ∀ {b t}, (readsAny Can R E S).test c s b t → t.1 = s.1 := by rintro _ _ ⟨_, _, _, _, _, rfl⟩; rfl
+    rcases h with ⟨t, e, _⟩ | ⟨t, h1, h2⟩
+    · cases e
+    · refine (ends_skirts hn.2.2 h2).trans ?_
+      rcases h1 with ⟨t, _, e⟩ | ⟨t, h1, h3⟩ | ⟨t, h1, h3⟩
+      · cases e
+      · rcases hn.1 with hf | hn
+        · exact absurd h3 (Walk.fails_never_on _ _ hf _ _)
+        · rw [ends_skirts hn h3, test h1]
+      · rcases hn.2.1 with hf | hn
+        · exact absurd h3 (Walk.fails_never_on _ _ hf _ _)
+        · rw [ends_skirts hn h3, test h1]
+  | .guarded b _ g r, s, u, hn, h => by
+    rcases h with ⟨t, e, _⟩ | ⟨t, h1, h2⟩
+    · cases e
+    · refine (ends_skirts hn.2.2 h2).trans ?_
+      rcases h1 with ⟨t, h1, e⟩ | ⟨t, h1, h3⟩
+      · cases e; exact ends_skirts hn.1 h1
+      · rcases hn.2.1 with hf | ⟨hb, hn⟩
+        · exact absurd h3 (Walk.fails_never_on _ _ hf _ _)
+        · exact (ends_skirts hn h3).trans (ends_keeps hb h1)
+
 /-- **What the reader adds to a transaction that ends with ROLLBACK.** `ss`: the tables that are put back.
 
-意味: 文 `as` が、`ss` のテーブルの行を控え、文 `bs` が、それを元に戻すもので、中の文 `f` が、`ss` のほかのテーブルにも、控えにも、前からある変数にも書かないこと。 -/
-structure Undoes (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (R : Parts α) (Γ : Scene) (ss : List Tree.Saved) (as bs : List α) (f : Flow α) : Prop where
+意味: 文 `as` が、`ss` のテーブルの行を控え、文 `bs` が、それを元に戻すもので、中の文 `f` が、`ss` のほかのテーブルにも、控えにも、前からある変数にも書かないこと。`BEGIN` までにスクリプトが `ss` のテーブルに書いた行は、`BEGIN` での列に合い、書いていないかもしれないテーブルでは、前からある行が合うこと。 -/
+structure Undoes (W : World) (S : Meaning → Tables) (P : String → Bool) (R : Parts α) (Γ : Scene) (ss : List Tree.Saved) (as bs : List α) (f : Flow α) : Prop where
   fine : Tree.Saved.Fine ss
   saves : Each (fun a x => R.stmt a = .other x.save) as ss
   backs : Each (fun a x => R.stmt a = .other x.back) bs ss
   held : ∀ x ∈ ss, P x.kept = true ∧ x.kept ∉ Γ.vars.map (·.1) ∧ P x.target.name = false
-  rows : ∀ m s, Like W S P wr Γ m s → ∀ x ∈ ss, Fails S s x.target ∨ ∃ K, (∀ r ∈ K, r.length = x.target.cols.length ∧ Core.Row.write r x.target.types = some r) ∧
-    (s.lookup x.target.name = some (some K) ∨ (s.lookup x.target.name = none ∧ W.there x.target.name = some true ∧ ∀ M r, S M x.target.name r ↔ r = .ok (K.map store)))
-  still : ∀ n, n ∉ ss.map (·.target.name) → P n = false → Spares R n f
-  kept : ∀ x ∈ ss, Spares R x.kept f
-  vars : ∀ x ∈ Γ.vars, Spares R x.1 f
+  written : ∀ x ∈ ss, ∀ K, Γ.holds x.target.name (some (some K)) → x.target.Fits K
+  before : ∀ x ∈ ss, Γ.holds x.target.name none → Stood W S x.target
+  still : ∀ n, n ∉ ss.map (·.target.name) → P n = false → Skirts R n f
+  kept : ∀ x ∈ ss, Skirts R x.kept f
+  vars : ∀ x ∈ Γ.vars, Skirts R x.1 f
 
 /-- 題名: `ROLLBACK` で終わるトランザクションは、変えるテーブルの行を控え、中の文を行い、控えた行を戻すと読んだものが、許すか、失敗しうる
 
@@ -178,16 +271,16 @@ structure Undoes (W : World) (S : Meaning → Tables) (P : String → Bool) (wr 
 * `bs` — 行を戻す文の場所
 * `p` — 中の文
 * `f` — その、読んだもの -/
-theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f : Flow α} {ss : List Tree.Saved} {as bs : List α} (hs : Γ.saved = none) (hu : Undoes W S P wr R Γ ss as bs f)
+theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f : Flow α} {ss : List Tree.Saved} {as bs : List α} (hs : Γ.saved = none) (hu : Undoes W S P R Γ ss as bs f)
     (hc : Γ.callers = []) (hc' : Γ'.callers = []) (hf : Γ'.funs = Γ.funs) (hz : Γ'.zone = Γ.zone)
     (hp : ∀ v, Sim W (Level W S P wr { Γ with saved := some v }) (Level W S P wr { Γ' with saved := some v }) (readsAny Can R W.there S) p f) :
-    Sim W (Level W S P wr Γ) (Level W S P wr { Γ' with saved := none }) (readsAny Can R W.there S) (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) :=
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ' with saved := none, holds := Γ.holds }) (readsAny Can R W.there S) (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) :=
     .of fun n m s hm o ho => by
   obtain ⟨k, hk, ho⟩ := run_begun (hm.1.saved.trans hs) ho
   -- the rows are kept
   rcases keeps_end (W := W) (S := S) (R := R) (src := fun x : Tree.Saved => x.target) (dst := fun x => x.kept) (temp := fun _ => true) (Q := fun x K => (∀ r ∈ K, r.length = x.target.cols.length ∧ Core.Row.write r x.target.types = some r) ∧
       (s.1.lookup x.target.name = some (some K) ∨ (s.1.lookup x.target.name = none ∧ W.there x.target.name = some true ∧ ∀ M r, S M x.target.name r ↔ r = .ok (K.map store)))) hC (s := s) hu.saves hu.fine.kepts hu.fine.apart
-      (fun x hx => (hu.rows m s.1 hm.1 x hx).imp id fun ⟨K, h1, h2⟩ => ⟨K, ⟨h1, h2⟩, fun M N => put_all (hu.fine.typed x hx) (hu.fine.ids x hx) (fun r => by
+      (fun x hx => (rows_begun hm.1 (hu.held x hx).2.2 (hu.written x hx) (hu.before x hx)).imp id fun ⟨K, h1, h2⟩ => ⟨K, ⟨h1, h2⟩, fun M N => put_all (hu.fine.typed x hx) (hu.fine.ids x hx) (fun r => by
         unfold State.tables
         rcases h2 with h2 | ⟨h2, _, h3⟩ <;> rw [h2]
         exact h3 M r) h1⟩) with ⟨u, h1, h2, h3, h4⟩ | ⟨u, h1⟩
@@ -221,7 +314,7 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
         obtain ⟨K, ⟨h9, h10⟩, h11⟩ := h3 x hx
         refine .inr ⟨K, h10, fun M N => put_all (t := x.held) (hu.fine.typed x hx) (hu.fine.ids x hx) (fun r => ?_) h9⟩
         unfold State.tables
-        rw [show w.1.lookup x.held.name = some (some K) from (ends_keeps (hu.kept x hx) h7).trans h11]) with ⟨z, h9, h10, h11, h12⟩ | ⟨z, h9⟩
+        rw [show w.1.lookup x.held.name = some (some K) from (ends_skirts (hu.kept x hx) h7).trans h11]) with ⟨z, h9, h10, h11, h12⟩ | ⟨z, h9⟩
   rotate_left
   · exact .fail ⟨z, Walk.ends_append.2 (.inr ⟨w, h7, h9⟩)⟩
   have h6 : RolledBack t o := by cases n <;> exact h6
@@ -242,7 +335,7 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
         have k1 : (v.name, v.type, v.limit) ∈ Γ.vars := hm.1.scope ▸ List.mem_map_of_mem (f := fun x : Var => (x.name, x.type, x.limit)) hv
         have k2 := (hm.1.vars v hv).2
         have k3 := (h8.1.vars x hx).2
-        rw [← b1, ends_keeps (hu.vars _ k1) h7, h4 _ (own v hv), k2, b2] at k3
+        rw [← b1, ends_skirts (hu.vars _ k1) h7, h4 _ (own v hv), k2, b2] at k3
         simp only [Option.some.injEq, List.cons.injEq, and_true] at k3
         exact b3.trans (heldAs_inj k3)
       cases x; cases y; simp_all
@@ -255,7 +348,7 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
     have := (h8.1.vars x hx).1
     rw [← e, (hu.held y hy).2.2] at this; cases this
   refine .inl ⟨z, Walk.ends_append.2 (.inr ⟨w, h7, h9⟩), ⟨fun n => ?_, hm.1.clean, h8.1.scope, nd, fun x hx => ⟨(h8.1.vars x hx).1, (h12 _ (out x hx)).trans (h8.1.vars x hx).2⟩, h8.1.funs, h8.1.rest, rfl, h8.1.zone,
-    hm.1.wrote.1, nofun⟩, h10 ▸ Nat.le_trans h8.2.1 h8.2.2, Nat.le_refl _⟩
+    ⟨hm.1.wrote.1, nofun⟩, hm.1.holds⟩, h10 ▸ Nat.le_trans h8.2.1 h8.2.2, Nat.le_refl _⟩
   show z.1.lookup n = m.tables.lookup n ∨ _
   by_cases hn : n ∈ ss.map (·.target.name)
   · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hn
@@ -275,7 +368,7 @@ theorem sim_undone (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {p : Code} {f 
       have h13 : n ∉ ss.map (·.kept) := fun h => by
         obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h
         rw [(hu.held y hy).1] at hP; cases hP
-      rw [h12 n hn, ends_keeps (hu.still n hn hP) h7, h4 n h13]
+      rw [h12 n hn, ends_skirts (hu.still n hn hP) h7, h4 n h13]
       have := hm.1.tables n
       rw [hP] at this; exact this
 

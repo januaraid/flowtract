@@ -79,8 +79,9 @@ theorem goal (b : Branch) : Closure.Goal ((program.at fun _ => b).decls []) (pro
     have now : (E.day staging).InService := ha.2.2.inService _ (by decide)
     have before : (E.day staging).now ≤ (E.day written).now := ha.2.2.ordered (staging, written) (by decide)
     -- the variable is declared, without a value
-    refine Closure.StoredSteps.table _ (fun ch => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun _ => ⟨fun r hr => ?_, fun t₀ _ => ?_⟩⟩) rfl
-    · obtain rfl := List.mem_singleton.1 hr; exact nofun
+    refine Partitions.declared_step fun db₀ same => ?_
+    replace he : db₀ raw = some events := (same _ (by decide)).trans he
+    replace hT : db₀ table = some old := (same _ (by decide)).trans hT
     -- the events read
     refine Closure.StoredSteps.table source (fun ch => ⟨⟨⟨trivial, ?_⟩, exprsSafe_static (by decide)⟩, fun h =>
       ⟨fun r _ => by simp [Row.write_asIs (ts := [.int64, .int64, .timestamp]) (by decide)], fun new hn => ?_⟩⟩) rfl
@@ -108,8 +109,8 @@ theorem goal (b : Branch) : Closure.Goal ((program.at fun _ => b).decls []) (pro
       rfl
     clear h hn
     -- the days to be replaced, in a variable
-    refine Closure.StoredSteps.table (.setToField "value" .timestamp days) (fun ch => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun h => ?_⟩) rfl
-    obtain ⟨v, e, wv⟩ := Rel.setToField_rows (o := []) h fun _ _ => days_solid
+    refine Closure.StoredSteps.table (.setToField .timestamp days) (fun ch => ⟨Rel.setToField_risks, fun h => ?_⟩) rfl
+    obtain ⟨-, v, -, -, e, wv⟩ := Rel.setToField_rows (o := []) h fun _ _ => days_solid
     rw [e]
     refine ⟨fun r hr => by rw [List.mem_singleton.1 hr, wv]; exact nofun, fun vs hv => ?_⟩
     rw [List.filterMap_cons, wv] at hv
@@ -132,7 +133,7 @@ theorem goal (b : Branch) : Closure.Goal ((program.at fun _ => b).decls []) (pro
     · exact fun a ha => Merge.deletes (hr' a ha).stored.typed.length
     · intro src t t₁ t₂ hS hp
       refine ⟨t, rfl, fun events' he' a b c t' hm hle => ?_⟩
-      cases (he.symm.trans he' : some events = some events')
+      cases (he.symm.trans ((same _ (by decide)).trans he') : some events = some events')
       refine hp.mem_iff.2 (List.mem_append_right _ ?_)
       rw [List.map_id]
       exact hS.mem_iff.2 (there a b c t' hm hle)

@@ -145,11 +145,11 @@ theorem nodes_permit {D : Decls} {E : RunWorld} {world : Nat → Nat → String 
     {t : Desk} {before : Scope} {texts : List String} {x : ReadJob Part} {p : Flow Part} (hj : t.readJobs 0 before texts = some [x]) (hp : FromTexts t 0 texts [p] [x])
     {start : GoogleSql.Tree.Names} {outs : List (String × String)} {U : Type} {T : Nat → FullTables U} {its : List (String × Item)} {ns : List Node}
     (hone : (∀ i < is.length, ∀ j < is.length, GoogleSql.Tree.statementOf (nodeOf names is i) = GoogleSql.Tree.statementOf (nodeOf names is j) → i = j) ∨ ∀ i j, T i = T j)
-    (hk : ∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → KeepsLines is names t before texts start outs (fun j => (T j).stored) (fun m => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m) ρ GoogleSql.Tree.noLoss its ns)
-    {W : GoogleSql.Tree.Reference.World} {P : String → Bool} {rd wr : String → Prop} (hW : W.there = (start.has.lookup ·)) (hS : W.Still rd wr (fun N => GoogleSql.Tree.before (T N.moment).stored its start N))
+    (hk : ∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → KeepsLines is names t before texts start outs (fun j => (T j).stored) (fun m => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m) ρ GoogleSql.Tree.noLoss (fun _ _ => False) its ns)
+    {W : GoogleSql.Tree.Reference.World} {P : String → Bool} {rd : String → Prop} {wr : GoogleSql.Tree.Reference.Writes} (hW : W.there = (start.has.lookup ·)) (hS : W.Still rd wr (fun N => GoogleSql.Tree.before (T N.moment).stored its start N))
     (hP : ∀ M n r, P n = true → ¬ GoogleSql.Tree.before (T M.moment).stored its start M n r) {r : Flow (GoogleSql.Tree.Reading Part)} (hr : p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r)
     {code : Code} {F : List (String × GoogleSql.Tree.FunDef)} {Γ' : Scene}
-    (h : Matched W (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) P rd wr (Placed (CanAt D world names is)) (places Part) { funs := F } code.trail r.numbered Γ') (k : Nat) :
+    (h : Matched W (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) P rd wr (Placed (CanAt D world names is)) (places Part) (.first F) code.trail r.numbered Γ') (k : Nat) :
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, code.Succeeds W k { funs := F } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
@@ -237,7 +237,7 @@ theorem nodes_permit {D : Decls} {E : RunWorld} {world : Nat → Nat → String 
         ⟨r', [], rfl, by rw [List.take_of_length_le (by simp [len])]; exact hr', rfl⟩
       cases GoogleSql.Tree.jobsRead_unique b4 mine
       rw [hW]
-      exact ⟨fun st new hst hleft => b5 st new ⟨_, GoogleSql.Tree.Reference.reads_does _ _ _ _, .inr ⟨st, hst, rfl⟩⟩ hleft, fun st hst => b6 st ⟨_, GoogleSql.Tree.Reference.reads_does _ _ _ _, .inl ⟨st, rfl, hst⟩⟩⟩
+      exact ⟨fun st new hst hleft => b5 st new ⟨_, GoogleSql.Tree.Reference.reads_does _ _ _ _, .inl ⟨_, _, rfl, .inr ⟨st, hst, rfl⟩, .refl⟩⟩ hleft, fun st hst => b6 st ⟨_, GoogleSql.Tree.Reference.reads_does _ _ _ _, .inr ⟨_, rfl, .inl ⟨st, rfl, hst⟩⟩⟩⟩
   obtain ⟨h3, h4⟩ := GoogleSql.Tree.Reference.job_permits (fun i j => ⟨_, 0, 0, rfl⟩) hS hP hr h (m := { funs := F }) (s := ([], 0)) GoogleSql.Tree.Reference.Like.start k
   refine ⟨fun m hm new hleft => ?_, fun m hm => ?_⟩
   · obtain ⟨κ, hκ, r', hr', h5⟩ := h3 m hm
@@ -269,10 +269,10 @@ def KeepsWritten (D : Decls) (E : RunWorld) (normal : RunWorld → (String → N
     (outs : List (String × String)) {U : Type} (T : Nat → FullTables U) (its : List (String × Item)) (ns : List Node) : Prop :=
   ∀ (world : Nat → Nat → String → GoogleSql.Core.World), (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular D (world j k n)) →
     (∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → normal (E.with names fun n => world (τ n) (σ n) n) ρ) → ∀ (x : ReadJob Part) (p : Flow Part), t.readJobs 0 before texts = some [x] → FromTexts t 0 texts [p] [x] →
-    ∀ (W : GoogleSql.Tree.Reference.World) (P : String → Bool) (rd wr : String → Prop), W.there = (start.has.lookup ·) → W.Still rd wr (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) →
+    ∀ (W : GoogleSql.Tree.Reference.World) (P : String → Bool) (rd : String → Prop) (wr : GoogleSql.Tree.Reference.Writes), W.there = (start.has.lookup ·) → W.Still rd wr (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) →
     (∀ M n r, P n = true → ¬ GoogleSql.Tree.before (T M.moment).stored its start M n r) → ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r →
     ∀ (code : Code) (F : List (String × GoogleSql.Tree.FunDef)) (Γ' : Scene),
-    Matched W (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) P rd wr (Placed (CanAt D world names is)) (places Part) { funs := F } code.trail r.numbered Γ' → ∀ k : Nat,
+    Matched W (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) P rd wr (Placed (CanAt D world names is)) (places Part) (.first F) code.trail r.numbered Γ' → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, code.Succeeds W k { funs := F } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
@@ -368,7 +368,7 @@ theorem step_written_run (h : step sha i = .done format toFile d) {cs : List Con
     · exact h2 _
     · exact h1 _
   refine (k5 con _ U (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (all_ (Q := fun F => F.Fits (d.inputs ++ d.present p)) g1 hT.fits) (all_ (Q := fun F => (d.declsAt con p).Fits F.kept) g2 hT.kept) (regular_with g3 fun m => (hw _ _ m).2) its (GoogleSql.Tree.nodesAt_as hits fun y hy => ⟨?_, 0, ?_⟩) T
-    { hT with same := fun i k m hv => ?_ }).2.2 ρ ⟨fun y hy => mine (List.mem_map_of_mem hy), fun x _ y _ e => ?_⟩ (normal τ σ ρ rises tied) _ .none
+    { hT with same := fun i k m hv => ?_ }).2.2 ρ ⟨fun y hy => mine (List.mem_map_of_mem hy), fun x _ y _ e => ?_⟩ (normal τ σ ρ rises tied) _ _ .none
   · exact congrArg FullTables.stored (ite_eq_right fun hx => by
       obtain ⟨z, hz, e⟩ := List.mem_map.1 hx
       exact far z hz (e ▸ List.mem_map_of_mem hy))

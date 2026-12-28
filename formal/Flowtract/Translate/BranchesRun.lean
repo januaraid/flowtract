@@ -127,9 +127,11 @@ theorem Starts.hold {Z : Meaning → Tables} {its : List (String × Item)} {befo
           | false => rfl
           | true => exact absurd hh hg
 
-/-- 意味: スクリプトの並び `rs` を、内容 `S` の上で、読んだとおりに実行した結果 `o` が許されること。`E` は、テーブルが前からあるか。`G` は、文の意味ごとの、その文の後、次の文までに、期限で消えていてよい行。 -/
-def AlongBranches (E : String → Option Bool) (S : Meaning → Tables) (G : Meaning → GoogleSql.Tree.Perish) (rs : List (Flow (GoogleSql.Tree.Reading Part))) (o : GoogleSql.Tree.Control.Out State) : Prop :=
-  ∃ W : World (GoogleSql.Tree.Reading Part) State, (GoogleSql.Tree.readings Part).Does E S G W ∧ GoogleSql.Tree.endsAll W rs [] o
+/-- 意味: スクリプトの並び `rs` を、内容 `S` の上で、読んだとおりに実行した結果 `o` が許されること。`E` は、テーブルが前からあるか。`G` は、文と条件の意味ごとの、その文や条件の始まる前に、期限で消えていてよい行。
+`last` は、最後の文の後に消えていてよい行。 -/
+def AlongBranches (E : String → Option Bool) (S : Meaning → Tables) (G : Meaning → GoogleSql.Tree.Perish) (last : GoogleSql.Tree.Perish) (rs : List (Flow (GoogleSql.Tree.Reading Part))) (o : GoogleSql.Tree.Control.Out State) : Prop :=
+  ∃ W : World (GoogleSql.Tree.Reading Part) State, (GoogleSql.Tree.readings Part).Does E S G W ∧
+    ((∃ t st, o = .on st ∧ GoogleSql.Tree.endsAll W rs [] (.on t) ∧ t.Worn last st) ∨ ∃ t, o = .fail t ∧ GoogleSql.Tree.endsAll W rs [] (.fail t))
 
 /-- The values of the variables are none of the rows that can be gone, where the names of the variables are not those of tables with such rows. -/
 theorem steady_values {G : Meaning → GoogleSql.Tree.Perish} (hG : ∀ N n r, G N n r → GoogleSql.Tree.ofVariable n = false) {σ : VarTypes} {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × GoogleSql.Tree.Command)}
@@ -150,7 +152,7 @@ theorem steady_values {G : Meaning → GoogleSql.Tree.Perish} (hG : ∀ N n r, G
     · exact ih (fun c hc => hs c (List.mem_cons_of_mem _ hc)) x hx n hn N r hg
 
 /-- **The nodes made of a script permit what the script does along its branches**, whatever tables it leaves, also with checks before and after the statements that were read, for statements `ws` that are the written ones and carry the meanings of the nodes. Which node a statement has the
-meaning of is what `ws` says. `Z N` is what the statement with the meaning `N` finds outside: every statement may find another content of the tables the script only reads. `G N` are the rows that can be gone behind the statement with the meaning `N`:
+meaning of is what `ws` says. `Z N` is what the statement with the meaning `N` finds outside: every statement may find another content of the tables the script only reads. `G N` are the rows that can be gone when the statement with the meaning `N` starts, `last` those that can be gone behind the last one:
 those that the list that is verified lets go there (`GoogleSql.Tree.MayGo`), and no value of a variable. -/
 theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs all : List GoogleSql.Tree.Command} (hv : before.vars = [])
     (hf : t.follows before texts = true) {M : String → Meaning} (hP : ∀ n, Helpers (M n)) (hT : ∀ n, GoogleSql.Tree.Truths (M n)) (M0 : Meaning) {Z : Meaning → Tables}
@@ -163,11 +165,12 @@ theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs all :
     {ws : List (Meaning × GoogleSql.Tree.VarTypes × GoogleSql.Tree.Original)} (h1 : Written t 0 before texts (ws.map (·.2))) (h2 : ∀ x ∈ ws, x.1 ∈ names.map M)
     (h3 : GoogleSql.Tree.Script.Reads (GoogleSql.Tree.typesOf before.types) ws (((GoogleSql.Tree.picksOf names is).map M).zip cs))
     {G : Meaning → GoogleSql.Tree.Perish} (hG : ∀ N n r, G N n r → GoogleSql.Tree.ofVariable n = false) (hset : GoogleSql.Tree.SetsVariables cs)
-    (hgo : GoogleSql.Tree.MayGo L W names all is (((GoogleSql.Tree.picksOf names is).map M).map G)) :
+    {last : GoogleSql.Tree.Perish}
+    (hgo : GoogleSql.Tree.MayGo L W names all is (GoogleSql.Tree.gapsOf G last (((GoogleSql.Tree.picksOf names is).map M).zip cs))) :
     ∃ js ps rs, t.readJobs 0 before texts = some js ∧ FromTexts t 0 texts ps js ∧ (ws.map (·.1)).length = (stmtsOf js).length ∧ GoogleSql.Tree.JobsRead M0 (ws.map (·.1)) ps js rs ∧
-      (∀ st new, AlongBranches (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) G rs (.on st) → GoogleSql.Tree.Left st outs new →
+      (∀ st new, AlongBranches (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) G last rs (.on st) → GoogleSql.Tree.Left st outs new →
         ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => Z (M n)) M its ns (.ok its') ∧ GoogleSql.Tree.SameRows outs st its') ∧
-      ∀ st, ¬ AlongBranches (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) G rs (.fail st) := by
+      ∀ st, ¬ AlongBranches (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) G last rs (.fail st) := by
   obtain ⟨may, others, target, final, s1, hsteps, -, hr⟩ := (hn anyMeaning).steps hi
   have hall : ∀ N ∈ names.map M, Helpers N := fun N hN => (by obtain ⟨n, -, rfl⟩ := List.mem_map.1 hN; exact hP n)
   obtain ⟨js, ps, a1, a2, a3⟩ := h1.readJobs
@@ -192,13 +195,13 @@ theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs all :
   -- a run of what was read is one of the whole list, which leaves the same
   have each : ((GoogleSql.Tree.picksOf names is).map M).length = cs.length := by simp [GoogleSql.Tree.picksOf, ha.each]
   have steady := steady_values hG h3 (by rw [List.map_snd_zip (Nat.le_of_eq each.symm)]; exact hset)
-  have carried := fun {res} h => ha.runs D W S hD hQ (shift.lives lives) (fun s e h => whole s e (shift.symm.ev h)) (gs := (((GoogleSql.Tree.picksOf names is).map M).zip cs).map (G ·.1)) (res := res)
-    (by simp [GoogleSql.Tree.picksOf, ha.each]) (by
-      have e : ∀ l : List (Meaning × GoogleSql.Tree.Command), l.map (fun x => G x.1) = (l.map Prod.fst).map G := fun l => List.map_map.symm
-      rw [e, List.map_fst_zip (Nat.le_of_eq each)]; exact hgo) (GoogleSql.Tree.SameButMoment.skips (.moments hM) h)
-  have key : ∀ res, Original.Wears (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) G [] ws res →
-      ∃ s, GoogleSql.Tree.Script.EvAt (start.has.lookup ·) [] (GoogleSql.Tree.withMoment S M names all) (s, res.2) ∧ GoogleSql.Tree.State.Like (start.has.lookup ·) S res.1 s := fun res hr => by
-    rcases Original.Wears.skips h3 (fun n ty hn => by simp [Scope.types, GoogleSql.Tree.typesOf, hv] at hn) (fun x hx => (hall _ (h2 x hx)).whole) (fun n ty hn => by simp [Scope.types, GoogleSql.Tree.typesOf, hv] at hn) steady hr with h | ⟨st', e, h⟩ <;> rw [← GoogleSql.Tree.moment_found] at h
+  have carried := fun {res} h => ha.runs D W S hD hQ (shift.lives lives) (fun s e h => whole s e (shift.symm.ev h)) (gs := GoogleSql.Tree.gapsOf G last (((GoogleSql.Tree.picksOf names is).map M).zip cs)) (res := res)
+    (by rw [GoogleSql.Tree.gapsOf_length]; simp [GoogleSql.Tree.picksOf, ha.each]) hgo (GoogleSql.Tree.SameButMoment.skips (.moments hM) h)
+  have key : ∀ res fin, Original.Wears (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) G [] ws res → GoogleSql.Tree.Outlived last res fin →
+      ∃ s, GoogleSql.Tree.Script.EvAt (start.has.lookup ·) [] (GoogleSql.Tree.withMoment S M names all) (s, fin.2) ∧ GoogleSql.Tree.State.Like (start.has.lookup ·) S fin.1 s := fun res fin hr hf => by
+    obtain ⟨st0, h0, h⟩ := Original.Wears.skips h3 (fun n ty hn => by simp [Scope.types, GoogleSql.Tree.typesOf, hv] at hn) (fun x hx => (hall _ (h2 x hx)).whole) (fun n ty hn => by simp [Scope.types, GoogleSql.Tree.typesOf, hv] at hn) steady hr hf
+    cases h0.nil
+    rcases h with h | ⟨st', e, h⟩ <;> rw [← GoogleSql.Tree.moment_found] at h
     · obtain ⟨s, c1, c2⟩ := carried h; exact ⟨s, shift.symm.ev c1, c2⟩
     · obtain ⟨s, c1, -⟩ := carried h; exact absurd (shift.symm.ev c1) (whole s e)
   refine ⟨js, ps, rs, a1, a2, by simpa using (congrArg List.length a3).symm, b1, ?_⟩
@@ -206,13 +209,15 @@ theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs all :
   have run := fun W hW => b2 (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) G W [] hW steady
     (fun M n r ha hb => let ⟨c1, c2⟩ := (hs M).own n (addedIn_own hf ha); c2 r ((seen_old c1).1 hb)) (fun _ _ => rfl) (Starts.hold hs (fun N => ((hn N).steps hi).choose_spec.choose_spec.choose_spec.choose_spec.choose_spec.2.2) hz a3 short h3 ha.keeps)
   refine ⟨fun st new ⟨W, hW, hst⟩ hleft => ?_, fun st ⟨W, hW, hst⟩ => ?_⟩
-  · obtain ⟨st', d1, d2⟩ := (run W hW).1 st hst
+  · rcases hst with ⟨t, _, e, hst, hlost⟩ | ⟨_, e, _⟩ <;> cases e
+    obtain ⟨st1, d1, d0⟩ := (run W hW).1 t hst
+    obtain ⟨st', d3, d2, -⟩ := d0.worn hlost
     have old : ∀ n rows, st.lookup n = some (some rows) → st'.lookup n = some (some rows) := fun n rows ht => by
       rcases d2 n with e | e | e
       · rw [e]; exact ht
       · rw [ht] at e; cases e.1
       · rw [ht] at e; cases e.1
-    obtain ⟨s, c1, c2⟩ := key _ d1
+    obtain ⟨s, c1, c2⟩ := key _ (st', none) d1 (.inl ⟨rfl, rfl, d3⟩)
     obtain ⟨its', h5, h6⟩ := same s (GoogleSql.Tree.Script.evAt_const.1 c1)
     refine ⟨its', h5, fun o ho => ?_⟩
     obtain ⟨rows, e1, e2⟩ := h6 o ho
@@ -220,8 +225,9 @@ theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs all :
     obtain ⟨y, -, rows', -, e3⟩ := GoogleSql.Core.Each.get hleft hi'
     cases (c2.own _ _ (old _ _ e3)).symm.trans e1
     exact ⟨rows, e3, e2⟩
-  · obtain ⟨st', e, d1⟩ := (run W hW).2 st hst
-    obtain ⟨s, c1, -⟩ := key _ d1
+  · rcases hst with ⟨_, _, e, _⟩ | ⟨_, e, hst⟩ <;> cases e
+    obtain ⟨st', e, d1⟩ := (run W hW).2 st hst
+    obtain ⟨s, c1, -⟩ := key _ _ d1 (.inr ⟨nofun, rfl⟩)
     exact whole s e c1
 
 /-! ## The scripts of a node -/

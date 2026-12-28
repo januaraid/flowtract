@@ -1402,6 +1402,177 @@ theorem step_references {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
   unfold crossFault? at hc
   exact ⟨f, ds, done, hf.made, hds, hd, fun e he r hr => references_fit (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).1 he hr⟩
 
+/-- 題名: 渡された変換で使った契約の相手が、既定のプロジェクトが何であれ、変換を作ったどれかのノードの文が作る、本体を読まない関数と同じなら、契約は、その関数を作った文そのものを述べていて、契約の形はその関数の種類（普通の関数、集計の関数、表関数）に合い、契約の型は、文の書いた型のすべてと合う
+
+述べていないこと: 関数が契約を満たすこと。文の本体が呼ぶ別の関数や、読むテーブルが変わったこと。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — 関数を作る文のあるノード
+* `g` — 関数の名前と、作った文
+* `c` — 使った契約
+* `e'` — 契約の相手を呼ぶノード
+* `p`、`q` — それぞれの文を実行するプロジェクト -/
+theorem step_defined {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ g ∈ e.unread, ∀ c ∈ f.contracts, ∀ e' ∈ done, c.callee ∈ e'.calls → ∀ p q, GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q g.1 →
+        ∃ text, g.2 = some text ∧ definitionOf? c.callee.variant = some text ∧ formFits c.form text = true ∧ TypesStated c text := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.made, hds, hd, fun e he g hg c hc e' he' hu p q hn => ?_⟩
+  obtain ⟨_, hx, -⟩ := hd.fits
+  unfold crossFault? at hx
+  exact contract_defined (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hx).2).2).2).2).2).1 he (List.mem_append_left _ hg) hc he' hu hn
+
+/-- **No contract about a function that reads what the pipeline makes.** This is on the path of the product, for every delivered translation. That no name in a body is missed is
+`GoogleSql.Tree.names_shown`; its premise about the descriptors is part of the conclusion here.
+
+題名: 渡された変換で使った契約の相手が、既定のプロジェクトが何であれ、変換を作ったどれかのノードの文が作る、本体を読まない関数と同じなら、その関数と、呼ぶ関数を何段でもたどって着くどの関数についても、変換を作ったノードの文が作る定義の本体は、何を読むかが決まり、プロジェクトのノードが書くテーブルやビューを読まず、依存閉包の外の要素が作るか、変えるか、消しうる関数を、受け付けるフックの関数を除いて、呼ばない
+
+SQL でない言語の関数やリモートの関数では、「何を読むかが決まる」とは言わない。`ns` は、その言語だけになる。その関数が読むものと、プロジェクトのどのノードも作らない関数が読むものは、外部で確認する前提に挙げる。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — 関数を作る文のあるノード
+* `g` — 関数の名前と、作った文
+* `c` — 使った契約
+* `e'` — 契約の相手を呼ぶノード
+* `p`、`q` — それぞれの文を実行するプロジェクト
+* `r` — 契約の相手から着く関数
+* `b` — その定義
+* `ns` — 定義の本体に書かれた名前
+* `t` — 本体に書かれたテーブルの名前
+* `w` — プロジェクトのノードが書くテーブルかビュー
+* `k` — 本体が呼ぶ関数
+* `x` — 依存閉包の外の作り手 -/
+theorem step_unwritten {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ds.syntaxKinds = GoogleSql.Analyzer.pinnedKinds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ g ∈ e.unread, ∀ c ∈ f.contracts, ∀ e' ∈ done, c.callee ∈ e'.calls → ∀ p q, GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q g.1 →
+        (∃ b ∈ bodiesOf (hookFunctions f.static.report.reading.writers f.static.content.nodes) done, b.1 = g.1) ∧
+        ∀ r, Reached (bodiesOf (hookFunctions f.static.report.reading.writers f.static.content.nodes) done) c.callee.fn r → ∀ b ∈ bodiesOf (hookFunctions f.static.report.reading.writers f.static.content.nodes) done, GoogleSql.mayName r b.1 = true →
+          ∃ ns, b.2 = some ns ∧ GoogleSql.Tree.unclear? ns = none ∧ (∀ t ∈ GoogleSql.Tree.bodyTables ns, ∀ w ∈ writtenTables f.static.content.nodes done, mayRead t w = false) ∧
+            ∀ k ∈ GoogleSql.Tree.routineNames ns, ∀ x ∈ makersOf f.static.report.reading.writers f.static.content.nodes done, x.Makes (.routine k) → (∀ e ∈ done, e.raw.origin ≠ x.entry.name) →
+              accepted (hookFunctions f.static.report.reading.writers f.static.content.nodes) x.entry (.routine k) = true := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.made, hds, fixed_kinds hf.made hds, hd, fun e he g hg c hc e' he' hu p q hn => ?_⟩
+  obtain ⟨_, hx, -⟩ := hd.fits
+  unfold crossFault? at hx
+  exact contract_reads (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hx).2).2).2).2).1 he (List.mem_append_left _ hg) hc he' hu
+    (GoogleSql.mayName_iff.2 (.inr ⟨p, q, hn⟩))
+
+/-- **No contract stands for a definition of the project that was not read.** `step_makers` says that whatever makes a function ends before the function is used. It leaves room for an entry that is not verified with the
+pipeline: a hook, or an operation behind an assertion. What such an entry makes is no matter of a contract, but for the hooks of `step_hooked`.
+
+題名: 渡された変換で、契約で読んだ関数と、契約の効果で置き換えた手続きを、依存閉包の外の要素（プロジェクト全体のフックも）が作るか、変えるか、消しうることは無い。例外は、契約で読んだ関数について、dbt がどのモデルよりも先に動かすフックのうち、受け付ける関数（`hookFunctions`）を作るだけのものである。それについては `step_hooked` が述べる
+
+作り手の一覧と、作りうることの述べ方は、`step_makers` と同じである。
+
+述べていないこと: 要素の文字列に無い作り方（`Adapter.Writer.unclear`）。それは、変換の警告が、要素の名前を挙げる（`step_told`）。プロジェクトの外で作られるもの。契約の前提として外部で確認する。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — 呼ぶノード
+* `n` — 呼ばれる関数か手続きの名前
+* `x` — 作り手
+* `e'` — 読み終えたノードの 1 つ -/
+theorem step_waits {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ n, n ∈ e.calls.map (·.fn) ∨ n ∈ e.answered → ∀ x ∈ makersOf f.static.report.reading.writers f.static.content.nodes done, x.Makes (.answered n) → (∀ e' ∈ done, e'.raw.origin ≠ x.entry.name) →
+        n ∈ e.calls.map (·.fn) ∧ accepted (hookFunctions f.static.report.reading.writers f.static.content.nodes) x.entry (.answered n) = true := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.made, hds, hd, fun e he n hn x hx hm ho => ?_⟩
+  obtain ⟨_, hc, -⟩ := hd.fits
+  unfold crossFault? at hc
+  exact contract_waits (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).2).1 he hn hx hm ho
+
+/-- **A function that a hook makes before the models is used by its statement only.** The hook is no node of the closure, so its statement is taken from the text of the artifact, by its words.
+
+題名: 渡された変換で使った契約の相手が、既定のプロジェクトが何であれ、受け付けるフックの作る関数と同じなら、契約は、フックのその文そのものを述べていて、契約の形は関数の種類に合い、契約の型は文の書いた型のすべてと合う。渡されたどのコンパイル結果でも、その関数を作りうる要素は、その文を持つそのフックだけである。本体に書かれた名前は、何を読むかが決まり、プロジェクトのノードが書くテーブルやビューではない。実行でフックが動くことは、外部で確認する前提に載っている
+
+どの種類の実行でもフックが関数を作ることは、`step_hooks` が述べる。
+
+述べていないこと: 渡されていないコンパイル結果で、フックの文が同じこと（`step_hooks_named` の警告が挙げる）。フックが成功すること。dbt は、フックが失敗しても、モデルを動かすことがある。本体に書かれた名前は、文字列の語から取り出したもので、構文解析器の答えではない。取り出しに漏れが無いことは、証明していない。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `x` — フックが先に作る関数
+* `c` — 使った契約
+* `e` — 契約の相手を呼ぶノード
+* `p`、`q` — それぞれの文を実行するプロジェクト
+* `y` — その関数を作りうる要素。例: 全件更新のコンパイル結果にある同じフック
+* `t` — 本体に書かれたテーブルの名前
+* `w` — プロジェクトのノードが書くテーブルかビュー -/
+theorem step_hooked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ x ∈ hookFunctions f.static.report.reading.writers f.static.content.nodes, ∀ c ∈ f.contracts, ∀ e ∈ done, c.callee ∈ e.calls → ∀ p q, GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q x.name →
+        definitionOf? c.callee.variant = some x.text ∧ formFits c.form x.text = true ∧ TypesStated c x.text ∧ (e.raw.name, hookNote x.hook x.name) ∈ d.statementPremises ∧
+          (∀ y ∈ makersOf f.static.report.reading.writers f.static.content.nodes done, y.Makes (.routine x.name) → x ∈ startFunctions y.entry ∧ y.entry.name = x.hook) ∧
+          GoogleSql.Tree.unclear? x.names = none ∧ ∀ t ∈ GoogleSql.Tree.bodyTables x.names, ∀ w ∈ writtenTables f.static.content.nodes done, mayRead t w = false := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.made, hds, hd, fun x hx c hc e he hu p q hn => ?_⟩
+  obtain ⟨_, hr, -⟩ := hd.fits
+  unfold crossFault? at hr
+  have hn' := GoogleSql.mayName_iff.2 (.inr ⟨p, q, hn⟩)
+  have hm : (x.name, some x.text) ∈ e.unreadFor (hookFunctions f.static.report.reading.writers f.static.content.nodes) c := by
+    unfold Done.unreadFor
+    rw [ite_eq_left (List.contains_iff_mem.2 hu)]
+    exact List.mem_append_right _ (List.mem_map.2 ⟨x, hx, rfl⟩)
+  have h1 := Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hr).2).2).2
+  obtain ⟨text, h2, h3, h7, h9⟩ := contract_defined (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 h1.2).2).1 he hm hc he hu hn
+  cases h2
+  have hb : (x.name, some x.names) ∈ bodiesOf (hookFunctions f.static.report.reading.writers f.static.content.nodes) done := List.mem_append_right _ (List.mem_map.2 ⟨x, hx, rfl⟩)
+  obtain ⟨ns, h4, h5, h6, -⟩ := (contract_reads (Option.or_eq_none_iff.1 h1.2).1 he hm hc he hu hn').2 _ .self _ hb hn'
+  cases h4
+  exact ⟨h3, h7, h9, hd.hooked (hook_told he hc hu hx hn'), (hookFunctions_alone hx).2, h5, h6⟩
+
+/-- 題名: 渡された変換で、関数を作る文を述べる契約を使ったなら、変換を作ったどれかのノードの文か、受け付けるフックの文が、その名前でありうる関数を作る
+
+一時的な関数は除く。相手が一時的な関数の契約は、関数のコードに結び付く。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `c` — 使った契約
+* `e'` — 契約の相手を呼ぶノード
+* `x` — フックが先に作る関数 -/
+theorem step_present {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ c ∈ f.contracts, ∀ e' ∈ done, c.callee ∈ e'.calls → isTempFunction c.callee.fn = false → (definitionOf? c.callee.variant).isSome = true →
+        (∃ e ∈ done, ∃ g ∈ e.unread, GoogleSql.mayName c.callee.fn g.1 = true) ∨ ∃ x ∈ hookFunctions f.static.report.reading.writers f.static.content.nodes, GoogleSql.mayName c.callee.fn x.name = true := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.made, hds, hd, fun c hc e' he' hu ht hv => ?_⟩
+  obtain ⟨_, hx, -⟩ := hd.fits
+  unfold crossFault? at hx
+  exact definition_present (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hx).2).2).2).2).2).2).1 hc he' hu ht hv
+
 /-- **No object the closure uses is made by the project after the node, or at an undeclared time.**
 
 題名: 渡された変換では、閉包のノードが使うことになりうる関数、手続き、モデル、ビューを、成果物のほかの要素が作るか、変えるか、消しうるなら、その要素は、宣言された依存から先に終わり、どの種類の実行でも作る。1 つの問い合わせだけを送るノード自身は、使うものを作らない
