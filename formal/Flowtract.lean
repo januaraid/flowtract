@@ -274,6 +274,8 @@ import Flowtract.Translate.Refusal
 import Flowtract.Verify.SameTime
 import Flowtract.Translate.CalledContracts
 import Flowtract.Translate.GoalNodes
+import Flowtract.Translate.OutsideRange
+import Flowtract.Translate.ReadTwice
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Histories
 import Flowtract.Translate.Sends

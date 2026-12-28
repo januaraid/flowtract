@@ -39,6 +39,8 @@ theorem separated_kept {cs : List ContractDecl} {d d' : Delivered} (h : separate
   dsimp only at h
   split at h
   · cases h
+  split at h
+  · cases h
   · rename_i rs hrs
     split at h
     · split at h

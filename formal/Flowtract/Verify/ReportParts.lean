@@ -1,6 +1,7 @@
 import Flowtract.Verify.PrintedReport
 import Flowtract.Verify.InputPremises
 import Flowtract.Verify.ProductRun
+import Flowtract.Translate.ReadTwice
 
 /-!
 # Flowtract.Verify.ReportParts — single pieces of the two reports
@@ -61,33 +62,25 @@ namespace Flowtract.Verify
 
 open Flowtract.Adapter (Json)
 
-/-- 題名: 報告は、REQUIRED であることに証明目標が依っている列と項目の 1 つ 1 つを、外部で確かめる前提の文の中で、外側からの名前の並びで挙げる
+/-- 題名: 報告は、REQUIRED であることに証明目標が依っている列と項目の 1 つ 1 つを、外部で確かめるそのテーブルの前提の文の中で、外側からの名前の並びで挙げる
 
-**Every place of `requiredNames` is in the text of the premise** of its table in the JSON report. The text report prints the columns of the table with their modes, down to the
-fields inside a STRUCT.
+**Every place of `requiredNames` is named by the premise of its table** in the JSON report: the sentence that asks for the mode REQUIRED ends with the list of these places. The text
+report prints the columns of the table with their modes, down to the fields inside a STRUCT.
 
 変数:
 * `i` — 検証の入力
 * `r` — 報告
 * `t` — 宣言された入力テーブル。例: `raw.customers`
-* `p` — REQUIRED の列か項目の、外側からの名前の並び。例: `address`、`city` -/
+* `p` — REQUIRED の列か項目の、外側からの名前の並び。例: `address`、`city`
+* `ps` — 文に並ぶ場所のすべて
+* `before`、`after` — 文の、残りの部分 -/
 theorem required_named (i : Input) (r : Report) (t : Schema.Table) (h : t ∈ i.translation.inputs ++ i.unread) (p : List String) (hp : p ∈ Translate.requiredNames t) :
-    ∃ l, itemsJson i r .outsidePremises = .arr l ∧ ∃ x ∈ l, ∃ before after, x.getStr? "text" = some (before ++ ".".intercalate p ++ after) := by
+    ∃ l, itemsJson i r .outsidePremises = .arr l ∧ premiseJson (.inputSchema t) ∈ l ∧ (premiseJson (.inputSchema t)).getStr? "table" = some t.table ∧
+      ∃ (ps : List (List String)) (before after : String), p ∈ ps ∧ (premiseJson (.inputSchema t)).getStr? "text" =
+        some (before ++ " This is a premise of every proof goal Flowtract generates from this model, for: " ++ ", ".intercalate (ps.map (".".intercalate ·)) ++
+          ". REQUIRED is an enforced constraint of BigQuery" ++ after) := by
   obtain ⟨l, hl, hx⟩ := inputSchema_listed i r t h
-  refine ⟨l, hl, _, hx, ?_⟩
-  have key : ∀ (sep : String) (x : String) (xs : List String), x ∈ xs → ∃ a b, sep.intercalate xs = a ++ x ++ b := by
-    intro sep x xs
-    induction xs with
-    | nil => exact nofun
-    | cons w l ih =>
-      intro hm
-      cases l with
-      | nil => cases List.mem_singleton.1 hm; exact ⟨"", "", by simp⟩
-      | cons y l =>
-        rw [String.intercalate_cons_cons]
-        rcases List.mem_cons.1 hm with rfl | hm
-        · exact ⟨"", sep ++ sep.intercalate (y :: l), by simp [String.append_assoc]⟩
-        · obtain ⟨a, b, e⟩ := ih hm; exact ⟨w ++ sep ++ a, b, by rw [e]; simp [String.append_assoc]⟩
+  refine ⟨l, hl, hx, rfl, Translate.requiredNames t, ?_⟩
   have full : ∀ (as : List Ask) (a : Ask), a ∈ as → ∃ x y, Ask.full as = x ++ a.text ++ y := by
     intro as
     induction as with
@@ -109,19 +102,19 @@ theorem required_named (i : Input) (r : Report) (t : Schema.Table) (h : t ∈ i.
     rw [ite_eq_right (by simp [List.ne_nil_of_mem hp])]
     exact .head _
   obtain ⟨x, y, e⟩ := full _ _ hm
-  obtain ⟨a, b, e'⟩ := key ", " _ _ (List.mem_map_of_mem (f := (".".intercalate ·)) hp)
   have ht : (Translate.requiredAsk names).text = (Translate.requiredAsk "").en ++ " This is a premise of every proof goal Flowtract generates from this model, for: " ++ names ++
       ". REQUIRED is an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise." := by
     unfold Ask.text
     rw [ite_eq_right (by simp [Translate.requiredAsk, String.isEmpty_iff])]
     simp only [Translate.requiredAsk, String.append_assoc]
     rfl
-  refine ⟨Translate.schemaLead t.table ++ x ++ (Translate.requiredAsk "").en ++ " This is a premise of every proof goal Flowtract generates from this model, for: " ++ a, b ++
-    ". REQUIRED is an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise." ++ y, ?_⟩
+  refine ⟨Translate.schemaLead t.table ++ x ++ (Translate.requiredAsk "").en, "; PRIMARY KEY and other constraints that are not enforced are not such a premise." ++ y, hp, ?_⟩
   have h1 : (premiseJson (.inputSchema t)).getStr? "text" = some (Translate.schemaLead t.table ++ Ask.full (Translate.schemaAsks t)) :=
     PrintedPremise.text_json (.premise (.inputSchema t))
-  rw [h1, e, ht, show names = _ from e']
-  simp only [String.append_assoc]
+  have cut : ". REQUIRED is an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise." =
+      ". REQUIRED is an enforced constraint of BigQuery" ++ "; PRIMARY KEY and other constraints that are not enforced are not such a premise." := by decide +kernel
+  rw [h1, e, ht, cut]
+  simp only [String.append_assoc, names]
 
 /-- What stands in the row of a proposition of an item of evidence that names it. -/
 theorem own_evidence_printed (i : Input) (row : ObligationRow) (en : Entry) (hen : en ∈ entries i) (hk : (en.evidence.proposition, en.evidence.kind) = row.key) :
@@ -135,35 +128,85 @@ theorem own_evidence_printed (i : Input) (row : ObligationRow) (en : Entry) (hen
     simp only [itemLines, runLines, List.mem_append, List.mem_flatMap]
     exact by first | exact .inr ⟨en, ho, hl⟩ | exact .inl (.inr ⟨en, ho, hl⟩)
 
-/-- 題名: 検査を通った証明と確認された反例の食い違う命題では、その行に、証明の証拠と反例の証拠が、どちらも、両方の報告に並び、JSON の報告には、その証明が受理されたことと、その反例が確認されたことが書かれる
+/-- **An item of evidence stands in the row of a proposition of the report**, in both forms of it.
 
-**Evidence that contradicts itself is printed, both sides of it**, in the row of the proposition. The proof and the counterexample that stand there name
-the theorems that were accepted for the goals of this proposition, and evidence so accepted is printed as such. (Where two propositions have the same statement and assumptions, the
-acceptance may be recorded at the evidence of the other: that is what `a'` and `b'` leave open.)
+意味: 証拠 `en` が、報告 `r` の、名前と種類が `k` の命題の行に、JSON の報告にも文の報告にも書かれること。 -/
+def InRow (i : Input) (r : Report) (k : String × ObligationKind) (en : Entry) : Prop :=
+  ∃ row ∈ r.obligations, row.key = k ∧ ∀ x, x = .proposition row ∨ x = .run row →
+    ∃ es, (itemJson i x).get? "evidence" = some (.arr es) ∧ entryJson i en ∈ es ∧ ∀ l ∈ entryLines i en, l ∈ itemLines i x
+
+theorem entry_in_row (i : Input) (L : Project) {q : PropSpec} (hq : q ∈ i.spec.propositions) {en : Entry} (hen : en ∈ entries i)
+    (hk : (en.evidence.proposition, en.evidence.kind) = q.key) : InRow i (mkReport (checkers i L) (request i)) q.key en :=
+  ⟨obligationRow (checkers i L) (request i) q, List.mem_map.2 ⟨q, hq, rfl⟩, rfl, own_evidence_printed i _ _ hen hk⟩
+
+/-- What an item of evidence with a goal is about. -/
+theorem entry_goal_prop (i : Input) {en : Entry} (hen : en ∈ entries i) {p : PropSpec} {used : AssumptionSet} (hg : en.goal = some (genGoal i.spec i.impl.version p used)) :
+    ∃ q ∈ i.spec.propositions, q.kind = p.kind ∧ q.statement = p.statement ∧ (en.evidence.proposition, en.evidence.kind) = q.key := by
+  simp only [entries, List.mem_map] at hen
+  obtain ⟨⟨e, k⟩, -, rfl⟩ := hen
+  simp only [Option.map_eq_some_iff] at hg
+  obtain ⟨q, hq, hg⟩ := hg
+  simp only [genGoal, Goal.mk.injEq] at hg
+  exact ⟨q, List.mem_of_find?_eq_some hq, hg.1, hg.2.2.2.1, (beq_iff_eq.1 (List.find?_some (p := fun p : PropSpec => p.key == (e.proposition, e.kind)) hq)).symm⟩
+
+/-- 題名: 要件の文が引く、宣言されたテーブルを、SQL のどの文も読まないなら、そのことが、テーブルの名前とともに、JSON の報告でも文の報告でも、その要件の行に書かれる
+
+変数:
+* `i` — 検証の入力
+* `row` — 報告の、命題の行
+* `x` — その命題の、要件体系での文
+* `t` — どの文も読まない、宣言されたテーブル。例: `raw.refunds`
+* `c` — 命題の文の定数について、引くテーブルの名前を挙げたもの
+* `ts` — 書かれるテーブルの名前のすべて
+* `note` — 書かれる文 -/
+theorem unread_printed (i : Input) (row : ObligationRow) {x : PropositionText} (hx : findText i.system row.key = some x) {t : Schema.Table} (ht : t ∈ i.unread)
+    {c : Spec.ConstInfo} (hc : c ∈ i.consts) (hn : c.name = x.proposition.statement) (hu : t.table ∈ c.tables) :
+    ∃ note, (itemJson i (.proposition row)).get? "unreadTables" = some (.str note) ∧ "      table not read: " ++ note ∈ itemLines i (.proposition row) ∧
+      ∃ ts, t.table ∈ ts ∧ note = ", ".intercalate ts ++ ": declared, but no statement of the dependency closure reads it. Is a join missing in the SQL? The requirement can be proved only if it holds whatever rows this table has; a counterexample lists its rows." := by
+  have hm : t.table ∈ unreadNames i x.proposition.statement.toString := by
+    unfold unreadNames
+    refine List.mem_filter.2 ⟨List.mem_map_of_mem ht, List.any_eq_true.2 ⟨c, hc, ?_⟩⟩
+    simp [hn, hu]
+  have hv : unreadNote i ((findText i.system row.key).map (·.proposition.statement.toString)) = some (unreadNamesText (unreadNames i x.proposition.statement.toString)) := by
+    rw [hx]
+    unfold unreadNote
+    dsimp only [Option.map_some, Option.elim_some]
+    split
+    · rename_i h; exact absurd (List.isEmpty_iff.1 h) (List.ne_nil_of_mem hm)
+    · rfl
+  refine ⟨_, ?_, ?_, _, hm, rfl⟩
+  · show some (optStr (unreadNote i _)) = _
+    rw [hv]; rfl
+  · simp only [itemLines, obligationLines, List.mem_append]
+    rw [hv]
+    exact .inl (.inl (.inl (.inl (.inl (.inl (.inr (List.mem_singleton.2 rfl)))))))
+
+/-- 題名: 検査を通った証明と確認された反例の食い違う命題では、報告に、受理されたと書かれた証明の証拠と、確認されたと書かれた反例の証拠が、どちらも並ぶ。並ぶ行は、その命題か、同じ文を述べる別の命題のものである
+
+**Evidence that contradicts itself is printed, both sides of it, each with what was decided of it.** `a` and `b` are the items given for the proposition and stand in its row. The proof that was
+accepted and the counterexample that was confirmed, `a'` and `b'`, prove and refute the statement of the proposition by the same theorems, and are printed as accepted and as confirmed. They are
+given for a proposition with the same statement of the same kind. If no other proposition has it, they stand in the same row.
 
 変数:
 * `i` — 検証の入力
 * `L` — プロジェクトの実際の定義
 * `p` — 要件体系の命題
-* `row` — その命題の行
-* `x` — その行を項目にしたもの
 * `a` — 命題に出された証明の証拠
-* `a'` — 受理された証明の証拠。ふつうは `a` と同じもの
+* `a'` — 受理された証明の証拠
 * `b` — 命題に出された反例の証拠
-* `b'` — 確認された反例の証拠。ふつうは `b` と同じもの
+* `b'` — 確認された反例の証拠
 * `used` — 証明が使う前提
-* `es` — JSON の報告の、その行の証拠の一覧
-* `l` — 証拠についての、文の報告の行 -/
+* `en` — 受理された証明か、確認された反例の証拠
+* `q` — それを出された命題。`p` と同じ種類の、同じ文を述べる -/
 theorem conflict_printed (i : Input) (L : Project) {p : PropSpec} (hp : p ∈ i.spec.propositions) (h : HasConflict (checkers i L) (request i) p) :
-    ∃ row ∈ (mkReport (checkers i L) (request i)).obligations, row.key = p.key ∧ ∃ a ∈ entries i, ∃ a' ∈ entries i, ∃ b ∈ entries i, ∃ b' ∈ entries i, ∃ used,
+    ∃ a ∈ entries i, ∃ a' ∈ entries i, ∃ b ∈ entries i, ∃ b' ∈ entries i, ∃ used,
       (a.evidence.counterexample = none ∧ a'.proofDigest = a.proofDigest ∧ a'.goal = some (genGoal i.spec i.impl.version p used) ∧
         (entryJson i a').get? "accepted" = some (.bool true)) ∧
       (b.evidence.counterexample.isSome = true ∧ b'.proofDigest = b.proofDigest ∧ b'.goal = some (genGoal i.spec i.impl.version p (i.spec.statedFor p)) ∧
         ((entryJson i b').get? "counterexample").bind (·.get? "confirmed") = some (.bool true)) ∧
-      ∀ e, e = a ∨ e = b → ∀ x, x = .proposition row ∨ x = .run row →
-        ∃ es, (itemJson i x).get? "evidence" = some (.arr es) ∧ entryJson i e ∈ es ∧ ∀ l ∈ entryLines i e, l ∈ itemLines i x := by
+      InRow i (mkReport (checkers i L) (request i)) p.key a ∧ InRow i (mkReport (checkers i L) (request i)) p.key b ∧
+      ∀ en, en = a' ∨ en = b' → ∃ q ∈ i.spec.propositions, q.kind = p.kind ∧ q.statement = p.statement ∧ InRow i (mkReport (checkers i L) (request i)) q.key en := by
   obtain ⟨-, ⟨e, he, hke, hcp⟩, f, hf, hkf, hv⟩ := h
-  refine ⟨obligationRow (checkers i L) (request i) p, List.mem_map.2 ⟨p, hp, rfl⟩, rfl, ?_⟩
   obtain ⟨prf, used, hart, -, hk, hau, -⟩ := (checkedProof_iff _ _ _ _ _).1 hcp
   obtain ⟨a, ha, rfl⟩ := List.mem_map.1 he
   obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hf
@@ -186,38 +229,77 @@ theorem conflict_printed (i : Input) (L : Project) {p : PropSpec} (hp : p ∈ i.
     simp only [checkers, List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at hcw
     obtain ⟨en, hen, ⟨hg, hd⟩, hr⟩ := hcw
     exact ⟨en, hen, hg, hd, hr⟩
-  refine ⟨a, ha, a', ha', b, hb, b', hb', used, ⟨hca.1, by rw [hda, hca.2], hga, ?_⟩, ⟨hcb.1, by rw [hdb, hcb.2], hgb, ?_⟩, ?_⟩
+  refine ⟨a, ha, a', ha', b, hb, b', hb', used, ⟨hca.1, by rw [hda, hca.2], hga, ?_⟩, ⟨hcb.1, by rw [hdb, hcb.2], hgb, ?_⟩, entry_in_row i L hp ha hke, entry_in_row i L hp hb hkf, ?_⟩
   · have hn : a'.evidence.counterexample = none := by
       simp only [Entry.proofAccepted, Bool.and_eq_true, Option.isNone_iff_eq_none] at hpa; exact hpa.1
     unfold entryJson; rw [hn, hpa, hcl]; rfl
   · have hs : b'.evidence.counterexample.isSome = true := by simp only [Entry.refutes, Bool.and_eq_true] at hrb; exact hrb.1
     obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hs
     unfold entryJson; rw [hc, hrb]; rfl
-  · rintro e (rfl | rfl)
-    · exact own_evidence_printed i _ _ ha hke
-    · exact own_evidence_printed i _ _ hb hkf
+  · rintro en (rfl | rfl)
+    · obtain ⟨q, hq, h1, h2, h3⟩ := entry_goal_prop i ha' hga
+      exact ⟨q, hq, h1, h2, entry_in_row i L hq ha' h3⟩
+    · obtain ⟨q, hq, h1, h2, h3⟩ := entry_goal_prop i hb' hgb
+      exact ⟨q, hq, h1, h2, entry_in_row i L hq hb' h3⟩
 
-/-- 題名: 1 つの文が 2 度以上読む入力は、どれも、文の中で行が変わらないことを確認する前提の一覧に、名前で入る
+/-- 題名: 報告の出る検証では、確認された反例は、終了コードや、命題の結果が何であっても、その命題の行に、確認されたと書かれて並ぶ
 
-**Every input a statement of the plan refers to twice is in the list** the premise prints (`inputsUnchanged_listed`). A view counts as what it refers to. The statement is the one the
-goals are about: a query of the formal model of the node.
+**A confirmed counterexample is in the row of its proposition, whatever else is wrong.** `confirmed_printed_anyway` says that it is among the counterexamples the report sets out, with the input and
+the violation, if nothing keeps the proposition from being decided. Here nothing is supposed: with a statement about other columns, an unsupported part or evidence that contradicts itself, the
+counterexample still stands in the row.
 
 変数:
+* `i` — 検証の入力
+* `L` — ライブラリ
+* `r` — その実行の報告
+* `en` — 確認された反例の証拠 -/
+theorem confirmed_in_row (i : Input) (L : Project) (r : Report) (ho : outcomeWith i L = .verified r) (en : Entry) (hen : en ∈ entries i) (hr : en.refutes = true) :
+    InRow i r (en.evidence.proposition, en.evidence.kind) en ∧ ((entryJson i en).get? "counterexample").bind (·.get? "confirmed") = some (.bool true) := by
+  have hrep : r = mkReport (checkers i L) (request i) := by
+    unfold outcomeWith at ho
+    cases h : fault i with
+    | none => rw [h] at ho; simpa only [Cli.verifyOutcome, Cli.Outcome.verified.injEq, eq_comm] using ho
+    | some o => rw [h] at ho; dsimp only at ho; subst ho; exact absurd rfl (fault_not_verified i _ h r)
+  have hr' := hr
+  simp only [Entry.refutes, Bool.and_eq_true] at hr'
+  obtain ⟨hc, hm⟩ := hr'
+  obtain ⟨q, hq, hk⟩ : ∃ q ∈ i.spec.propositions, (en.evidence.proposition, en.evidence.kind) = q.key := by
+    have hen' := hen
+    simp only [entries, List.mem_map] at hen'
+    obtain ⟨⟨e, k⟩, -, rfl⟩ := hen'
+    dsimp only at hm ⊢
+    cases hx : expected i.system e with
+    | none => rw [hx] at hm; split at hm <;> simp_all
+    | some x =>
+      simp only [expected, Option.map_eq_some_iff] at hx
+      obtain ⟨sp, hsp, -⟩ := hx
+      cases hp : i.propOf e with
+      | none => rw [propOf_propositionOf, hsp] at hp; cases hp
+      | some p => exact ⟨p, List.mem_of_find?_eq_some hp, (beq_iff_eq.1 (List.find?_some (p := fun p : PropSpec => p.key == (e.proposition, e.kind)) hp)).symm⟩
+  refine ⟨hrep ▸ hk ▸ entry_in_row i L hq hen hk, ?_⟩
+  obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hc
+  unfold entryJson; rw [hc, hr]; rfl
+
+/-- 題名: 1 つの文の問い合わせが、ビューを通して違う 2 つの場所で読む入力は、どれも、文の中で行が変わらないことを確認する前提の一覧に、名前で入る
+
+**Every input a statement reads at two places is in the list** the premise prints (`inputsUnchanged_listed`). A place is one at which the query asks for the content of the table
+(`Delivered.ReadAt`), a view being replaced by its query. The statement is the one the goals are about: a query of the formal model of the node.
+
+変数:
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
 * `i` — 検証の入力
 * `r` — 報告
 * `t` — 外部の入力テーブル。例: `raw.orders`
 * `n` — 閉包のノード。例: `mart.sales`
-* `q` — そのノードの問い合わせ -/
-theorem read_twice_listed (i : Input) (r : Report) (t : Schema.Table) (ht : t ∈ i.translation.inputs) (hp : ¬ (t.table.splitOn "@past:").length > 1)
-    (n : Translate.CoreNode) (hn : n ∈ i.translation.nodes) (q : GoogleSql.Core.Rel) (hq : q ∈ Translate.Delivered.plansOf n.stage)
-    (h2 : 1 < (Translate.Delivered.refers i.translation.viewRefers q).count t.table) :
-    t.table ∈ i.translation.repeated ∧ ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.inputsUnchanged i.translation.repeated).toJson ∈ l := by
-  have hm : t.table ∈ i.translation.repeated := by
-    unfold Translate.Delivered.repeated
-    refine List.mem_filter.2 ⟨List.mem_map_of_mem ht, ?_⟩
-    simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, List.any_eq_true, decide_eq_true_eq]
-    exact ⟨hp, n, hn, q, hq, h2⟩
-  exact ⟨hm, inputsUnchanged_listed i r (List.ne_nil_of_mem hm)⟩
+* `q` — そのノードの問い合わせ
+* `p`、`p'` — `t` を読む、違う 2 つの場所。例: 結合の左の中と、右の中 -/
+theorem read_twice_listed {sha : ByteArray → String} {si : Translate.StepInput} {format : Cli.Format} {toFile : Bool} (i : Input)
+    (hstep : Translate.step sha si = .done format toFile i.translation) (r : Report) (t : Schema.Table) (ht : t ∈ i.translation.inputs)
+    (hp : ¬ (t.table.splitOn "@past:").length > 1) (n : Translate.CoreNode) (hn : n ∈ i.translation.nodes) (q : GoogleSql.Core.Rel) (hq : q ∈ Translate.Delivered.plansOf n.stage)
+    {p p' : List Nat} (h1 : i.translation.ReadAt t.table q p) (h2 : i.translation.ReadAt t.table q p') (hne : p ≠ p') :
+    t.table ∈ i.translation.repeated ∧ ∃ l, itemsJson i r .outsidePremises = .arr l ∧ (PrintedPremise.inputsUnchanged i.translation.repeated).toJson ∈ l :=
+  have hm := Translate.read_twice_repeated hstep ht hp hn hq h1 h2 hne
+  ⟨hm, inputsUnchanged_listed i r (List.ne_nil_of_mem hm)⟩
 
 /-- 題名: 製品の検証が終了コード 0 で終わるのは、報告の前に終わる事情が無く、検証が成立する条件がすべて満たされているとき、かつそのときに限る
 

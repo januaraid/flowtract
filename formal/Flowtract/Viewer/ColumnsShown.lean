@@ -60,7 +60,7 @@ theorem columns_there (c : Ctx) (name title : String) (h : (name, title) ∈ (J.
       let line := fun n : String × String => el .li (when (n.2 != "") [tn (n.2 ++ " ")] ++ code n.1 :: c.outputColumns n.1)
       have h1 : Has (line (name, title)) y := has_el (List.mem_append_right _ (.tail _ hk)) hy
       have h2 := has_el (t := .ul) (cls := "plain") (as := []) (on := {}) (List.mem_map_of_mem (f := line) hb) h1
-      have h3 := has_el (t := .section) (kids := [el .h2 ["検証結果のない検証対象"], _]) (cls := "otr") (as := []) (on := {}) (.tail _ (.head _)) h2
+      have h3 := has_el (t := .section) (kids := [sect ["検証結果のない検証対象"], _]) (cls := "otr") (as := []) (on := {}) (.tail _ (.head _)) h2
       refine has_el ?_ h3
       iterate 5 refine List.mem_append_left _ ?_
       refine List.mem_append_right _ ?_

@@ -188,7 +188,7 @@ theorem names_reported (i : Input) (h1 : checkFailure i = none) (h2 : certificat
 
 /-! ## The schemas of all inputs of the goals -/
 
-/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、証明目標の入力のどのテーブルの列も、プロジェクトの定数の宣言のものである。SQL の読まないテーブルも、名前を分けた読み取りも、そうである
+/-- 題名: （カーネルの答えが正しいという仮定のもとで）終了コード 0 のとき、証明目標の入力のどのテーブルの列も、プロジェクトの定数の宣言のものである。SQL の読まないテーブルも、名前を分けた読み取りも、そうである。名前を分けた読み取りの列は、その読み取りが指すテーブルのものである
 
 `verified_schemas` は、閉包が読む入力について、宣言が 1 つであることも述べる。ここでは、要件の文だけが名前を挙げるテーブルに、その名前の宣言の全部がそのまま入ることと、
 証明目標の入力が、このどちらかのものか、その読み取りであることを述べる。
@@ -200,7 +200,7 @@ theorem names_reported (i : Input) (h1 : checkFailure i = none) (h2 : certificat
 * `u` — もとの入力。例: `raw.orders` -/
 theorem verified_schemas_all (i : Input) (L : Project) (hstep : step sha si = .done format toFile i.translation) (hf : FactsHold i L) (h : Cli.exitCode (outcomeWith i L) = 0) :
     (∀ t ∈ i.unread, (L.schemas.filter (·.table = t.table)).map (Translate.aged (Translate.agesOf L.schemas)) = i.unread.filter (·.table = t.table)) ∧
-    ∀ t ∈ i.model.inputs, ∃ u ∈ i.translation.inputs ++ i.unread, t = { u with table := t.table } := by
+    ∀ t ∈ i.model.inputs, ∃ u ∈ i.translation.inputs ++ i.unread, t = { u with table := t.table } ∧ (t = u ∨ (u.table, t.table) ∈ i.translation.readers.added) := by
   constructor
   · intro t ht
     have hd : deliverable i = true := by
@@ -225,14 +225,17 @@ theorem verified_schemas_all (i : Input) (L : Project) (hstep : step sha si = .d
     rcases List.mem_append.1 (show t ∈ i.translation.goal.inputs ++ i.unread from ht) with ht | ht
     · obtain ⟨cs, hcs, -⟩ := step_contracts hstep
       rcases (step_separate hstep hcs).goal with ⟨-, e⟩ | ⟨-, -, e, -⟩
-      · rw [e] at ht; exact ⟨t, List.mem_append_left _ ht, rfl⟩
+      · rw [e] at ht; exact ⟨t, List.mem_append_left _ ht, rfl, .inl rfl⟩
       · rw [e] at ht
         obtain ⟨u, hu, ht⟩ := List.mem_flatMap.1 ht
         refine ⟨u, List.mem_append_left _ hu, ?_⟩
         rcases List.mem_cons.1 ht with rfl | ht
-        · rfl
-        · obtain ⟨y, -, rfl⟩ := List.mem_map.1 ht; rfl
-    · exact ⟨t, List.mem_append_right _ ht, rfl⟩
+        · exact ⟨rfl, .inl rfl⟩
+        · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 ht
+          obtain ⟨z, hz, rfl⟩ := List.mem_map.1 (List.mem_eraseDups.1 hy)
+          obtain ⟨hz, he⟩ := List.mem_filter.1 hz
+          exact ⟨rfl, .inr (by rw [← beq_iff_eq.1 he]; exact hz)⟩
+    · exact ⟨t, List.mem_append_right _ ht, rfl, .inl rfl⟩
 
 /-! ## One row of the report -/
 
@@ -323,7 +326,7 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
       (∀ E, E.Conforms (((modelOf T ts).at c).contractsOf all) → (∀ E', E.Varies E' → ∀ st, ((modelOf T ts).at c).Fits E' F.kept st) → ((modelOf T ts).at c).ClockFits E →
         Setting T ts all c E F) ∧
       (∀ x ∈ (modelOf T ts).amongAt c, F x.1 = F (chosen x.1)) ∧ (∀ t ∈ ts, ∀ k, F t.table = H k t.table) ∧
-      ∀ a ∈ T.readers.added, a.1 ∈ T.inputs.map (·.table) → ∃ k, F a.2 = H k a.1 := by
+      (∀ t ∈ T.inputs ++ T.present c, ∃ k, F t.table = H k t.table) ∧ ∀ a ∈ T.readers.added, a.1 ∈ T.inputs.map (·.table) → ∃ k, F a.2 = H k a.1 := by
   obtain ⟨cs, hcs, -⟩ := step_contracts h
   have hs := step_separate h hcs
   have hnd := hs.tables (step_tables h)
@@ -457,7 +460,24 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
     rcases hs.goal with ⟨e3, -⟩ | ⟨-, -, -, -, -, -, e3⟩
     · rw [e3] at hr; cases hr
     · exact (e3 _ hr).1 (by rw [List.map_append]; exact List.mem_append_left _ (e2 ▸ hz'))
-  refine ⟨F', k1, fun E e1 e2 e3 => ⟨fun t ht => ?_, k2, fun t ht => ?_, e1, e2, e3, fun x hx => ⟨_, hc x hx, ?_⟩⟩, named, unread, fun a ha hi => ?_⟩
+  -- every table has a content some statement finds
+  have found : ∀ t ∈ T.inputs ++ T.present c, ∃ k, F' t.table = H k t.table := by
+    intro t ht
+    have ht' : t ∈ T.inputs ++ T.states := (List.mem_append.1 ht).elim (List.mem_append_left _) fun h => List.mem_append_right _ (List.mem_filter.1 h).1
+    by_cases hm : t.table ∈ T.among.map (·.1)
+    · obtain ⟨x, hx, e⟩ := List.mem_map.1 hm
+      have hr := (hs.among_added x hx).2.2 _ (among x hx)
+      obtain ⟨k, e2⟩ := g5 _ hr
+      refine ⟨k, ?_⟩
+      rw [← e, k4 x hx, off _ (by rw [List.map_append]; exact List.mem_append_left _ ((hs.among_goal x hx).2.2 _ (among x hx)))]
+      exact e2
+    · obtain ⟨k, e⟩ := g4 t ht'
+      refine ⟨k, (same _ hm ?_).trans e⟩
+      rw [List.map_append]
+      rcases List.mem_append.1 ht' with h | h
+      · exact List.mem_append_left _ (given t h)
+      · exact List.mem_append_right _ (states ▸ List.mem_map_of_mem h)
+  refine ⟨F', k1, fun E e1 e2 e3 => ⟨fun t ht => ?_, k2, fun t ht => ?_, e1, e2, e3, fun x hx => ⟨_, hc x hx, ?_⟩⟩, named, unread, found, fun a ha hi => ?_⟩
   · simp only [FullTables.kept, Option.isSome_map]; exact k3 t ht
   · simp only [Program.at, modelOf, List.mem_append] at ht
     rcases ht with (ht | ht) | ht
@@ -510,6 +530,7 @@ theorem verified_history (i : Input) (L : Project) (hstep : step sha si = .done 
     (hin : ∀ k, ∀ t ∈ i.translation.inputs ++ i.unread ++ i.translation.present c, schemaHolds t (H k).kept)
     (chosen : String → String) (hc : ∀ x ∈ i.model.amongAt c, chosen x.1 ∈ x.2) :
     ∃ F : FullTables U, i.translation.Holds c H F ∧ (∀ x ∈ i.model.amongAt c, F x.1 = F (chosen x.1)) ∧ (∀ t ∈ i.unread, ∀ k, F t.table = H k t.table) ∧
+      (∀ t ∈ i.translation.inputs ++ i.translation.present c, ∃ k, F t.table = H k t.table) ∧
       (∀ a ∈ i.translation.readers.added, a.1 ∈ i.translation.inputs.map (·.table) → ∃ k, F a.2 = H k a.1) ∧
       ∀ E, E.Conforms ((i.model.at c).contractsOf L.contracts) → (∀ E', E.Varies E' → ∀ st, (i.model.at c).Fits E' F.kept st) → (i.model.at c).ClockFits E →
         (∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds (i.model.moment E) F.kept) →
@@ -533,8 +554,8 @@ theorem verified_history (i : Input) (L : Project) (hstep : step sha si = .done 
     have := (List.mem_filter.1 hd).2
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq] at this
     exact this.1.2 u hu e
-  obtain ⟨F, f1, f2, f3, f4, f5⟩ := history_database hstep (hf.model h').typed hts hH hin chosen hc
-  exact ⟨F, f1, f3, f4, f5, fun E e1 e2 e3 ha => (verified_run i L hstep hshape hf h c E F (f2 E e1 e2 e3) f1 ha).2⟩
+  obtain ⟨F, f1, f2, f3, f4, f6, f5⟩ := history_database hstep (hf.model h').typed hts hH hin chosen hc
+  exact ⟨F, f1, f3, f4, f6, f5, fun E e1 e2 e3 ha => (verified_run i L hstep hshape hf h c E F (f2 E e1 e2 e3) f1 ha).2⟩
 
 /-! ## The whole input of a counterexample -/
 
