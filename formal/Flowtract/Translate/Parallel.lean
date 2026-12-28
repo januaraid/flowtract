@@ -20,20 +20,23 @@ inductive Delivered.Sees (d : Delivered) (n : CoreNode) : String → Prop
   | reads {t} : t ∈ n.reads → d.Sees n t
   | through {v : CoreNode} {t} : v ∈ d.nodes → d.Sees n v.name → t ∈ v.reads → d.Sees n t
 
-/-- What the statements of a node may do. Its temporary tables and the tables it only writes beside its own (`RawNode.beside`) are left out.
+/-- 意味: `js` のうち、`j` のほかのノードの文が、どれも、テーブル `t` を読みも書きもしないこと。例: 一時テーブル、ツールが更新の前に作る途中のテーブル。 -/
+def Private {V : Type} (js : List (Job V)) (j : Job V) (t : String) : Prop := ∀ k ∈ js, k.name ≠ j.name → ∀ u ∈ k.stmts, t ∉ u.reads ∧ t ∉ u.writes
+
+/-- What the statements of a node may do. The tables it only writes beside its own (`RawNode.beside`) are left out, if another node touches them.
 
 意味: 名前と依存先と文を持つ `j` が、変換のノード `n` を表すこと。名前と依存先が同じで、どの文も、書くのは、自分のテーブルと、自分が残すほかのテーブルだけで、読むのは、それらと、`n` の文がビューを開いて読むテーブル
-だけである。ほかのノードが触れない途中のテーブルは、挙げない。 -/
-structure Delivered.Plays {V : Type} (d : Delivered) (n : CoreNode) (j : Job V) : Prop where
+だけである。ほかに、並び `js` のどのノードも触れないテーブル（`Private`）は、読んでも書いてもよい。 -/
+structure Delivered.Plays {V : Type} (d : Delivered) (js : List (Job V)) (n : CoreNode) (j : Job V) : Prop where
   name : j.name = n.name
   deps : j.deps = n.dependencies
-  writes : ∀ u ∈ j.stmts, ∀ t ∈ u.writes, t = n.name ∨ t ∈ (n.source.others n.name).map (·.1)
-  reads : ∀ u ∈ j.stmts, ∀ t ∈ u.reads, d.Sees n t ∨ t = n.name ∨ t ∈ (n.source.others n.name).map (·.1)
+  writes : ∀ u ∈ j.stmts, ∀ t ∈ u.writes, (t = n.name ∨ t ∈ (n.source.others n.name).map (·.1)) ∨ Private js j t
+  reads : ∀ u ∈ j.stmts, ∀ t ∈ u.reads, (d.Sees n t ∨ t = n.name ∨ t ∈ (n.source.others n.name).map (·.1)) ∨ Private js j t
 
-/-- 意味: 変換のノードの並びを、同じ順に並ぶ、文の並びを持つノードが、1 つずつ表すこと（`Delivered.Plays`）。 -/
-inductive Delivered.Played {V : Type} (d : Delivered) : List CoreNode → List (Job V) → Prop
-  | nil : d.Played [] []
-  | cons {n ns j js} : d.Plays n j → d.Played ns js → d.Played (n :: ns) (j :: js)
+/-- 意味: 変換のノードの並びを、同じ順に並ぶ、文の並びを持つノードが、1 つずつ表すこと（`Delivered.Plays`）。`all` は、並行に動くもの全部。 -/
+inductive Delivered.Played {V : Type} (d : Delivered) (all : List (Job V)) : List CoreNode → List (Job V) → Prop
+  | nil : d.Played all [] []
+  | cons {n ns j js} : d.Plays all n j → d.Played all ns js → d.Played all (n :: ns) (j :: js)
 
 section
 variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d)
@@ -43,9 +46,9 @@ include h
 
 題名: 渡された変換のノードを、宣言された順序だけを守って並行に実行しても、終わりの内容は、並びのとおりに 1 つずつ実行して得られるもののどれかであり、並行な実行が失敗しうるなら、1 つずつの実行も失敗しうる
 
-前提とすること: 文は、始まった時点の内容を読み、書いたものは、終わったときに一度に現れる。文の結果は、読むテーブルの内容だけで決まる。
+前提とすること: 文は、始まった時点の内容を読み、書いたものは、終わったときに一度に現れる。文の結果は、読むテーブルの内容だけで決まる。文が値を読む変数も、ほかのノードが触れないテーブルとして数える。
 
-述べていないこと: ノードの前後の文が自分のテーブルのほかに書くテーブル（`RawNode.beside`）と、途中のテーブル。前者は、ほかの要素も書くなら、読むたびに、どの行が在ってもよいとして変換されている。閉包の外の
+述べていないこと: ノードの前後の文が自分のテーブルのほかに書くテーブル（`RawNode.beside`）で、ほかのノードも読むか書くもの。それは、読むたびに、どの行が在ってもよいとして変換されている。それぞれの文の計算することが、変換の言うとおりであること（証明目標についての定理が、1 つずつの実行について述べる）。閉包の外の
 ものが、閉包の読むテーブルに書かないこと（外部で確認する前提）。
 
 変数:
@@ -57,15 +60,15 @@ include h
 * `js` — 変換のノードを並びのとおりに表す、文の並びを持つノード
 * `s` — 実行の前の内容
 * `c` — 並行な実行のどこかの状態 -/
-theorem step_parallel {V : Type} {js : List (Job V)} (hj : d.Played d.nodes js) {s : Contents V} {c : State V} (hr : Reaches js s c) :
+theorem step_parallel {V : Type} {js : List (Job V)} (hj : d.Played js d.nodes js) {s : Contents V} {c : State V} (hr : Reaches js s c) :
     (c.complete js → Serial (inTurn js) s c.now) ∧ (c.breaks js → SerialFails (inTurn js) s) := by
   suffices hs : Settled js from ⟨parallel_serial hs hr, parallel_fails hs hr⟩
   obtain ⟨_, _, _, _, hread⟩ := step_reads_declared h
   obtain ⟨-, before⟩ := step_needed h
   have hnd : (d.nodes.map (·.name)).Nodup := (step_apart h).1
-  have back : ∀ {ns : List CoreNode} {js : List (Job V)}, d.Played ns js → js.map (fun j => (j.name, j.deps)) = ns.map (fun n => (n.name, n.dependencies)) ∧
-      ∀ j ∈ js, ∃ n ∈ ns, d.Plays n j := by
-    intro ns js h
+  have back : ∀ {ns : List CoreNode} {ks : List (Job V)}, d.Played js ns ks → ks.map (fun j => (j.name, j.deps)) = ns.map (fun n => (n.name, n.dependencies)) ∧
+      ∀ j ∈ ks, ∃ n ∈ ns, d.Plays js n j := by
+    intro ns ks h
     induction h with
     | nil => exact ⟨rfl, fun _ h => by cases h⟩
     | cons h1 _ ih =>
@@ -153,17 +156,21 @@ theorem step_parallel {V : Type} {js : List (Job V)} (hj : d.Played d.nodes js) 
     omega
   · obtain ⟨m, hm, pm⟩ := hplay a ha
     obtain ⟨n, hn, pn⟩ := hplay b hb
-    have hw := pm.writes u hu t ht
+    rcases pm.writes u hu t ht with hw | hw
+    case inr => exact absurd hv' (not_or.2 (hw b hb (Ne.symm hne) v hv))
     have hne' : m.name ≠ n.name := by rw [← pm.name, ← pn.name]; exact hne
     rw [pm.name, pn.name]
     have own : ¬(t = n.name ∨ t ∈ (n.source.others n.name).map (·.1)) := fun h2 => hne' (once hm hn hw h2)
     rcases hv' with hv' | hv'
-    · rcases pn.reads v hv t hv' with h1 | h1
+    · rcases pn.reads v hv t hv' with (h1 | h1) | h1
       · rcases sees hn h1 with h1 | ⟨w, hw', h1, h2⟩
         · exact .inl (left hm hn hw h1)
         · exact .inl ((left hm hw' hw h2).trans h1)
       · exact absurd h1 own
-    · exact absurd (pn.writes v hv t hv') own
+      · exact absurd ht (h1 a ha hne u hu).2
+    · rcases pn.writes v hv t hv' with h1 | h1
+      · exact absurd h1 own
+      · exact absurd ht (h1 a ha hne u hu).2
 
 end
 

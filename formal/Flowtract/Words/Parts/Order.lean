@@ -54,8 +54,8 @@ reading_phrase orSerialFails {V : Type} (us : List (Stmt V)) (s : Contents V) : 
 reading_phrase orPart {V : Type} (ps js : List (Job V)) : "{js}は{ps}の一部で、ほかのノードは、その一部が読み書きするテーブルに書かない"
   note "一部のどのノードも、全体と同じ文を送り、その依存先は、全体の宣言された順序で先に来る。" := Part ps js
 reading_phrase orAgrees {V : Type} (js : List (Job V)) (c d : State V) : "{c}と{d}は、{js}の進み具合と、それらが読み書きするテーブルの内容で同じである" := Agrees js c d
-reading_phrase orPlayed {V : Type} (d : Translate.Delivered) (ns : List Translate.CoreNode) (js : List (Job V)) : "{js}は、{d}のノードの並び{ns}を、順に 1 つずつ表す"
-  note "名前と依存先が同じで、どの文も、書くのは、そのノードが残すテーブルだけ、読むのは、それと、ビューを開いて読むテーブルだけである。" := d.Played ns js
+reading_phrase orPlayed {V : Type} (d : Translate.Delivered) (as : List (Job V)) (ns : List Translate.CoreNode) (js : List (Job V)) : "{js}は、{d}のノードの並び{ns}を、順に 1 つずつ表す（並行に動くもの：{as}）"
+  note "名前と依存先が同じで、どの文も、書くのは、そのノードが残すテーブルだけ、読むのは、それと、ビューを開いて読むテーブルだけである。ほかのノードが触れないテーブルは、読んでも書いてもよい。" := d.Played as ns js
 
 /-! ## Names in the theorems -/
 
@@ -90,6 +90,11 @@ reading_phrase orPastTable (n : String) : "前までの実行の内容を表す�
 reading_phrase orDoneBegun (d : Translate.Done) : "{d}のどのスクリプトも、読む前に、無ければ作るテーブル" := d.begun
 reading_phrase orRawBegun (n : Adapter.RawNode) : "{n}が、最初の実行では行の無いテーブルを表すかどうか"
   note "前までの実行が残した内容を表すノードだけが持つ。偽なら、最初の実行では、読む文が失敗する。" := n.begun
+reading_phrase orMayWrite (n : Adapter.RawNode) : "{n}のもとのテーブルに、読むノードより先に書くかもしれない要素" note "実行するもののすべてが、成果物から分からないもの。" := n.mayWrite
+reading_phrase orPastNodes (ss : List String) (ws : List Adapter.Writer) (ts : List Schema.Table) (ns : List Adapter.RawNode) :
+    "{ns}に、前までの実行の残した内容を表すノードを加えたもの（ソース：{ss}、要素の SQL：{ws}、作者の宣言：{ts}）" := Adapter.pastNodes ss ws ts ns
+reading_names Flowtract.Adapter.past_unclear : "sources" => "宣言されたソース", "writers" => "要素の送るSQL", "declared" => "作者の宣言", "nodes" => "プロジェクトのノード", "n0" => "読むノード",
+  "t" => "読むテーブル", "x" => "動くノード", "w" => "書く要素", "p" => "残した内容のノード"
 reading_phrase orDoneForm (d : Translate.Done) : "{d}の問い合わせの結果のテーブルの、分割とクラスタ化" := d.form
 reading_names Flowtract.GoogleSql.Tree.begun_script : "E" => "前の有無", "E'" => "別の始まりの有無", "S" => "前の内容", "S'" => "別の始まりの内容", "t" => "テーブル",
   "M" => "関数の意味", "cols" => "書かれた列", "cs1" => "前の文の並び", "cs2" => "後の文の並び", "x" => "前の文", "n" => "ほかのテーブル"

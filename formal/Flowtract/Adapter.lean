@@ -301,6 +301,8 @@ structure RawNode where
   past : List String := []
   /-- 意味: 前までの実行が残した内容を表すノード（`Adapter.pastNode`）で、テーブルが無い実行では、読むノードが先に、行の無いテーブルとして作るとしたこと。ほかのノードでは、偽。 -/
   begun : Bool := false
+  /-- 意味: 前までの実行が残した内容を表すノードで、実行するもののすべては成果物から分からず（`Writer.unclear`）、もとのテーブルに、読むノードより先に書かないとは言えない要素。ほかのノードでは、空。 -/
+  mayWrite : List String := []
   /-- 意味: ツールが SQL に書く、このノードのテーブルの名前（引用符を含む）。例: `` `p.mart.t` ``。 -/
   relation : String := ""
   /-- What the tool sends for the node, per path.

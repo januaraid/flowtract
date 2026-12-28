@@ -2617,7 +2617,7 @@ theorem Scope.beginOf_ok {s : Scope} {place : Option String} {c : RawTable} {r :
 
 /-- 意味: 必ず何もしない CREATE TABLE IF NOT EXISTS についての、外で確認する前提の文。`name` は、そのテーブル。 -/
 def idleText (name : String) : String :=
-  "On the table " ++ name ++ ": CREATE TABLE IF NOT EXISTS does nothing here, because the node that makes this table, which this node waits for, has run before it; nothing takes the table away in between."
+  "On the table " ++ name ++ ": CREATE TABLE IF NOT EXISTS does nothing here, because the node that makes this table, which this node waits for, has run before it; nothing takes the table away in between. A query that the statement holds is taken not to be evaluated."
 
 /-- **A statement that changes neither rows nor columns** gives no command.
 
