@@ -22,5 +22,10 @@ reading_phrase fdTrail (env : Tree.Env) (s : Tree.Scope) (zs : List Translate.Re
 reading_names Flowtract.Translate.step_calls_found : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_keys_found : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
   "e" => "見ているノード", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "zs" => "読んだ文の並び", "s" => "最後の範囲", "z" => "読んだ文", "t" => "テーブル", "k" => "キー", "e'" => "キーの伝わるノード"
+reading_phrase fdSpared (env : Tree.Env) (t : String) (k : TableKey) (zs : List Translate.ReadItem) : "文{zs}のどれも、テーブル{t}のキー{k}を無くしうるものでない（木の外に尋ねることは{env}）"
+  note "どの文の前でも、テーブルと、キーの指すテーブルが、消されたか、まだ無いと分かっているものでないことを含む。" := Translate.KeySpared env t k zs
+
+reading_names Flowtract.Translate.step_kept_keys_found : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
+  "e" => "見ているノード", "path" => "実行の種類", "before" => "最初の範囲", "texts" => "ジョブの文字列", "zs" => "読んだ文の並び", "s" => "最後の範囲", "z" => "読んだ文", "t" => "テーブル", "k" => "キー", "e'" => "キーの伝わるノード", "xs" => "前の文", "ys" => "後の文", "c" => "作る文", "p" => "書かれた主キー"
 
 end Flowtract.Words

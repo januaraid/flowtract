@@ -626,7 +626,8 @@ def theoremFactJson (f : TheoremFact) : Json :=
       | .yes => "yes" | .no => "no" | .failed _ => "checkFailed")),
     ("kernelAccepted", .str (match f.replayed with
       | .yes => "yes" | .no => "no" | .failed _ => "checkFailed")),
-    ("axioms", match f.axioms with | some l => strs (l.map (·.toString)) | none => .str "not listed"),
+    ("axioms", match f.axioms with | some l => strs (l.map (·.toString)) | none => strs ["not listed"]),
+    ("axiomsListed", .bool f.axioms.isSome),
     ("axiomsAllowed", .bool f.clean)]
 
 /-- 意味: 宣言されたテーブルの、値のモデルに残した列の名前（宣言の順）。反例のデータの行は、この列を

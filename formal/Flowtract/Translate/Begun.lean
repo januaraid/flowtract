@@ -71,7 +71,7 @@ theorem item_begins {env : GoogleSql.Tree.Env} {z : ReadItem} (h : z.item.read e
       obtain ⟨-, hf, more, e, hm⟩ := Scope.beginOf_ok h4
       obtain ⟨_, -, h5⟩ := GoogleSql.Tree.bind_ok.1 h5
       refine ⟨hg, c, joined, hr, rfl, Scope.opens_mode ho, hf, fun hn => ?_⟩
-      rcases hm with ⟨-, hm⟩ | ⟨o, form, rfl, hm⟩
+      rcases hm with ⟨-, hm, -⟩ | ⟨o, form, rfl, hm⟩
       · exact absurd (List.contains_iff_mem.1 hm) hn
       · refine ⟨o, form, hm, ?_⟩
         cases h5
