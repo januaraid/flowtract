@@ -18,6 +18,8 @@ any violation).
    without a proposition is never counted as formalized or proved. Then the Rust proof
    obligations (all open until a Rust implementation is translated and proved) — the
    unproven part of the product.
+4. **Every module is reached.** Each file below `Flowtract/` is imported, directly or not, by `Flowtract`. A module that no
+   root imports is compiled by no build and seen by none of the checks above, so an error in it stays unnoticed.
 -/
 
 open Lean Elab Command
@@ -40,6 +42,12 @@ open Lean Elab Command
     | _ => pure ()
     for a in ← Lean.collectAxioms n do
       unless allowed.contains a do bad := bad.push s!"{n} uses {a}"
+  -- modules that no root imports
+  let mut found : Array Name := #[`Flowtract]
+  for f in ← System.FilePath.walkDir "Flowtract" do
+    if f.extension == some "lean" then found := found.push ((f.withExtension "").components.foldl (fun n c => Name.str n c) .anonymous)
+  for m in found do
+    unless env.header.moduleNames.contains m do bad := bad.push s!"no root imports {m}"
   -- required theorems
   let reqs := Flowtract.Traceability.requirements
   let mut required := 0
@@ -59,6 +67,6 @@ open Lean Elab Command
   IO.println s!"requirements: {reqs.length}, conditions: {conds}, with formal propositions: {formal}, without: {conds - formal}"
   IO.println "== Rust proof obligations (open: no Rust implementation has been proved yet)"
   for o in Flowtract.Obligations.catalog do IO.println s!"{o.id}\t{o.rustItem}\t{o.leanRef}\topen"
-  IO.println s!"declarations checked: {checked}, theorems: {theorems}, required theorem references: {required}, violations: {bad.size}"
+  IO.println s!"declarations checked: {checked}, theorems: {theorems}, required theorem references: {required}, modules: {found.size}, violations: {bad.size}"
   unless bad.isEmpty do
     throwError s!"AUDIT FAILED:\n{String.intercalate "\n" bad.toList}"

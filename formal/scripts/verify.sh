@@ -54,14 +54,14 @@ s_dialect_boundary() {
 }
 s_audit_selftest() {
   # The audit is not formally verified: check that it rejects sorry, native_decide and a
-  # project axiom (the same audit code, with four bad declarations inserted).
+  # project axiom (the same audit code, with four bad declarations inserted), and a module no root imports.
   awk '{print} /^import Flowtract$/ {while ((getline l < "scripts/negative-control.txt") > 0) print l}' \
-    scripts/Audit.lean > "$OUT/NegControl.lean"
+    scripts/Audit.lean | sed 's/found : Array Name := #\[`Flowtract\]/found : Array Name := #[`Flowtract, `Flowtract.NegControl.Unreached]/' > "$OUT/NegControl.lean"
   if lake env lean "$OUT/NegControl.lean" > "$OUT/negcontrol.txt" 2>&1; then echo "NOT REJECTED"; return 1; fi
-  for w in "bySorry uses sorryAx" "byNative uses Flowtract.NegControl.byNative._native" "project axiom: Flowtract.NegControl.ax" "byAx uses Flowtract.NegControl.ax"; do
+  for w in "bySorry uses sorryAx" "byNative uses Flowtract.NegControl.byNative._native" "project axiom: Flowtract.NegControl.ax" "byAx uses Flowtract.NegControl.ax" "no root imports Flowtract.NegControl.Unreached"; do
     grep -q "$w" "$OUT/negcontrol.txt" || { echo "not reported: $w"; return 1; }
   done
-  echo "rejected with all four violations reported (expected)"
+  echo "rejected with all five violations reported (expected)"
 }
 s_page_module() {
   # The WebAssembly module in the repository is made from these definitions: SHA-256 of the module and of its

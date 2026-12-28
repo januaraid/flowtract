@@ -130,11 +130,33 @@ def Desk.stopsAt (t : Desk) (before : Scope) (texts : List String) : Option Goog
           | _ => none
   go 0 { tables := startTables before js } (texts.zip js)
 
-/-- The message for a script that the check of its shape does not cover. `why` is what stopped it. -/
+/-- What a user can do about each cause that `Desk.shapes` names, by a part of its text; the first that fits counts. -/
+def shapeWays : List (String × String) :=
+  [("ROLLBACK", "decide with IF, before anything is written, what ROLLBACK would undo, and end the transaction with COMMIT"),
+   ("transaction", "a transaction that only holds statements that BigQuery allows there, is not inside another one and ends with COMMIT, or no transaction"),
+   ("EXECUTE IMMEDIATE", "the statements of the text in the script itself"),
+   ("CREATE PROCEDURE", "the statements of the procedure in the script itself, in place of the CALL"),
+   ("CALL", "the statements of the procedure in the script itself, in place of the CALL"),
+   ("@@time_zone", "the time zone named in every function that depends on one, in place of the setting"),
+   ("ALTER TABLE", "CREATE OR REPLACE TABLE with a query that gives the columns the table is to have"),
+   ("TABLE FUNCTION", "the query of the function where it is called"),
+   ("FUNCTION", "the query of the function where it is called, or arguments with their types and a body without a query"),
+   ("a function that is made twice", "one CREATE OR REPLACE TEMP FUNCTION for every name, outside a transaction"),
+   ("ends a variable", "the variable declared at the beginning of the script, under a name of its own"),
+   ("already visible", "another name for the variable"),
+   ("leaves a variable", "the variable declared, and the function made, before the branch"),
+   ("conversion", "a CAST of the value to the type of the variable"),
+   ("type is not covered", "a CAST of the value to a type that is supported"),
+   ("without a type and a value", "DECLARE with a type or a DEFAULT"),
+   ("SET of several variables", "one SET for each variable"),
+   ("BREAK, CONTINUE or RETURN", "the condition that ends the loop or the script as an IF around the statements that follow"),
+   ("nested too deeply", "fewer blocks and branches inside each other")]
+
+/-- 意味: スクリプトを、書かれた形に戻して比べられなかったときの、断る文章。`why` は、比べるのが止まった理由。 -/
 def shapeText (why : String) : String :=
-  "a script whose statements Flowtract could not compare with the script as it is written, so that nothing would say that they do the same. What stopped the comparison: " ++ why ++
-    ". This is a limit of its own check and no error of the script. Ways out: write the script without the form that is named, for example the statements of a procedure or of a computed text in the script itself; where a node only makes one table, " ++
-    "write its query as a table without a script. That Flowtract compares this form as well is work that is still open"
+  "a script whose statements Flowtract could not put back into the shape of the script as it is written, so that nothing would say that they do the same. What stopped the comparison: " ++ why ++
+    ". This is a limit of its own check and no error of the script. Ways out: " ++ ((shapeWays.find? fun w => (why.splitOn w.1).length > 1).map (·.2)).getD "the script without the form that is named" ++
+    "; where a node only makes one table, its query as a table without a script. That Flowtract compares this form as well is work that is still open"
 
 /-- The message for a script whose branches or whose shape the check does not cover. -/
 def Desk.branchesText (t : Desk) (before : Scope) (texts : List String) : String :=

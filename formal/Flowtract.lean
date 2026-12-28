@@ -109,6 +109,7 @@ import Flowtract.Identity
 import Flowtract.Verification
 import Flowtract.TrustBoundary
 import Flowtract.Pipeline
+import Flowtract.Parallel
 import Flowtract.GoogleSql.Core.Closure
 import Flowtract.GoogleSql.Core.Cause
 import Flowtract.Examples.Counterexamples
@@ -186,6 +187,9 @@ import Flowtract.GoogleSql.Tree.Script.Said.Blocks
 import Flowtract.GoogleSql.Tree.Script.Said.Fields
 import Flowtract.GoogleSql.Tree.Script.Said.Checks
 import Flowtract.GoogleSql.Tree.Script.Said.Loops
+import Flowtract.GoogleSql.Tree.Script.Said.Altered
+import Flowtract.GoogleSql.Tree.Script.Said.Laid
+import Flowtract.GoogleSql.Tree.Script.Said.Answering
 import Flowtract.GoogleSql.Tree.Script.Said.Followed
 import Flowtract.Translate.Said.Shown
 import Flowtract.Translate.Said.Shape
@@ -322,6 +326,7 @@ import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.Translate
 import Flowtract.Translate.Delivered
 import Flowtract.Translate.StepSound
+import Flowtract.Translate.Parallel
 import Flowtract.Translate.BatchWindow
 import Flowtract.Translate.Contracts
 import Flowtract.Translate.Declare
@@ -407,6 +412,7 @@ import Flowtract.Verify.ModelConditions
 import Flowtract.Verify.Status
 import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.BranchesEstablished
+import Flowtract.Verify.WrittenEstablished
 import Flowtract.Verify.Lifted
 import Flowtract.Verify.ProductRun
 import Flowtract.Verify.PrintedReport
