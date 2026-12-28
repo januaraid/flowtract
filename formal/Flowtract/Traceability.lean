@@ -169,6 +169,7 @@ import Flowtract.Translate.Added
 import Flowtract.Translate.ColumnsRead
 import Flowtract.Translate.NamesColumns
 import Flowtract.Verify.SizePremises
+import Flowtract.Verify.Axioms
 import Flowtract.GoogleSql.Core.Ntile
 
 /-!
@@ -3269,9 +3270,9 @@ def requirements : List Entry := [
       summary := "証明の証拠に対する、カーネルの再確認と公理の監査の結果の扱い。"
       scope := [.list ["形式命題のある条件は、検査の結果と公理の記録を受け取ったあとの判定に限る。", "証明の見つけ方（外部の AI の手法、戦術、自動化）は制限しない。検査するのは、最終的な証明である。"]]
       outOfScope := [.list ["許可する公理を Lean の標準の 3 つとすることが妥当であること（古典論理を使う証明を受け付ける）。", "証明検査器そのものに誤りが無いこと。"]]
-      trust := [.list ["Lean のカーネルと、独立した証明検査器。", "公理の依存を調べる監査の処理と、許可する公理の一覧。"]]
+      trust := [.list ["Lean のカーネルと、独立した証明検査器。", "許可する公理の一覧と、検証器が、環境にある定数のそれぞれについて、公理であるかどうかと、どの定数を挙げるかを正しく読み取ること。"]]
       limits := [.list [
-        "形式命題が述べるのは、検証器が記録した検査の結果と公理の一覧から、証明済みかどうかを決めるところである。記録が正しいことは、信頼境界である。",
+        "形式命題が述べるのは、検証器が記録した検査の結果と公理の一覧から、証明済みかどうかを決めるところである。カーネルの確かめたことの記録が正しいことは、信頼境界である。",
         "カーネルの再確認と監査の結果は、判定では 1 つの真偽の値にまとめて扱い、どちらが失敗したかは区別しない。"]] },
     guarantees := [
       { title := "カーネルの再確認か監査に通らなかった証明は、エラーと判定し、証明済みにしない",
@@ -3298,11 +3299,9 @@ def requirements : List Entry := [
             who := "証明の検査を信頼してよいかを確かめるレビュー担当者"
             situation := "検証の成立は、公理の記録に許可した 3 つしか無いことに依っている"
             wants := "記録そのものを、何が確かめているかを知る" }
-          confirm := [
-            { what := "省略を含む証明、プロジェクトが足した公理、パッケージの公理に依る証明が、どれも成立しないこと"
-              how := "scripts/check_verify.py の omitted-proof、extra-axiom、package-axiom の場合を動かす" }]
-          notFormal := "公理を集めるのは、Lean の環境を読む検証器のプログラムである。形式仕様は、集めた結果を受け取る側である。定数の参照をたどる部分は、形式仕様の定義にして漏れが無いことを証明できるが、まだしていない。環境から定数の内容を読む部分は、信頼する。" },
-        statements := [] }],
+          technical := "検証器は、定数の参照をたどる定義 axiomsFrom を、そのまま実行する。環境の知らない定数に届いたときは、一覧を作らず、検査の失敗とする。"
+          trust := "環境にある定数のそれぞれについて、公理であるかどうかと、型と中身がどの定数を挙げるかを、検証器のプログラムが Lean の関数で正しく読み取ること。できた一覧を、そのまま事実に書くこと。" },
+        statements := [``Flowtract.Verify.axiomsFrom_exact, ``Flowtract.Verify.established_reaches] }],
     theorems := [] },
   { id := "REQ-14",
     title := "検証結果は、実際に検証した仕様・実装・ツールの版に結びつき、報告は、何についての結果かを特定する情報を持つ",

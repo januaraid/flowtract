@@ -94,6 +94,7 @@ import Flowtract.Words.Parts.TreeParts
 import Flowtract.Words.Parts.Liftb
 import Flowtract.Words.Parts.WindowsJson
 import Flowtract.Words.Parts.Assess
+import Flowtract.Words.Parts.Axioms
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc
@@ -408,6 +409,7 @@ import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.BranchesEstablished
 import Flowtract.Verify.Lifted
 import Flowtract.Verify.ProductRun
+import Flowtract.Verify.Axioms
 import Flowtract.Verify.PrintedReport
 import Flowtract.Verify.ReportParts
 import Flowtract.Verify.ExpectedSchema

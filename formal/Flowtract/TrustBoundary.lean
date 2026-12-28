@@ -1190,8 +1190,10 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Core.Closure.Established`), for every postcondition proposition. Not covered: the columns of the real table, what
   reads them, and a renaming after the SQL. **The fact table is trusted**: it is produced by the verifier
   program through Lean's programming interface — loading the compiled modules of the
-  project, asking the kernel, replaying the theorem and what it depends on, collecting
-  axioms. Since E3.5 the large model term the verifier builds (`toExpr`) is **not**
+  project, asking the kernel, replaying the theorem and what it depends on. Of the axioms only this is trusted: that the program says of each constant of the
+  re-checked environment whether it is an axiom and which constants it refers to (`Verifier.Kernel.constantOf`), and writes the list that is made of it into the fact. The list
+  is made by `Verify.axiomsFrom`, run as it is: it has every axiom the theorem reaches (`Verify.axiomsFrom_exact`, `Verify.established_reaches`), and there is none if a
+  constant is not in the environment. Since E3.5 the large model term the verifier builds (`toExpr`) is **not**
   trusted: the kernel must accept `Program.toTree P = T` for it (`P` is the model with all its cases), and a theorem counts
   only if the kernel type-checks it, through `Verify.certPost_intro` and its siblings,
   as a proof of the certified goal over `T`. Likewise the reading of the requirement
