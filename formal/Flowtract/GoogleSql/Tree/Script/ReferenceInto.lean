@@ -32,8 +32,9 @@ theorem Like.both {Γ' : Scene} {m m' : Memory} {vs : List Var} {s : State} {j :
   have h1 : s.Worn (W.Off P m'.clock) st := h1
   have own : ∀ n, P n = true → st.lookup n = s.lookup n := fun n hn => h1.same fun r hr => by rw [hr.1] at hn; cases hn
   have hw := h.wrote.ages ha
+  have hh := h.holds.ages ha
   obtain ⟨k, T, _, _, _, rfl⟩ := ha
-  exact ⟨st, ⟨h3.1, h1⟩, ⟨h2.tables, h2.clean, h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (own _ (h.vars x hx).1).trans (h.vars x hx).2⟩, h.funs, h.rest, h.saved, h.zone, hw⟩, h2, ⟨Nat.le_refl _, h3.2⟩⟩
+  exact ⟨st, ⟨h3.1, h1⟩, ⟨h2.tables, h2.clean, h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (own _ (h.vars x hx).1).trans (h.vars x hx).2⟩, h.funs, h.rest, h.saved, h.zone, hw, hh⟩, h2, ⟨Nat.le_refl _, h3.2⟩⟩
 
 /-- 題名: 対応する状態では、書かれた問い合わせの結果は、読んだ文での同じ問い合わせにも許される
 

@@ -157,7 +157,7 @@ theorem held_ends {a : α} {h : Handed} (ha : Hands W S P wr Can R Γ a h) (hm :
 theorem Like.beside (h : Like W S P wr Γ m s) {n : String} {c : Option (List (List Value))} (hn : P n = true) (hx : n ∉ Γ.vars.map (·.1)) : Like W S P wr Γ m ((n, c) :: s) :=
   ⟨More.over h.tables hn (h.clean n hn), h.clean, h.scope, h.names, fun x hm => ⟨(h.vars x hm).1, by
     have : x.name ≠ n := fun e => hx (by rw [← h.scope, List.map_map]; exact e ▸ List.mem_map_of_mem (f := fun x : Var => x.name) hm)
-    rw [List.lookup_cons, beq_false_of_ne this]; exact (h.vars x hm).2⟩, h.funs, h.rest, h.saved, h.zone, h.wrote⟩
+    rw [List.lookup_cons, beq_false_of_ne this]; exact (h.vars x hm).2⟩, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩
 
 /-- 題名: 値を引き渡す式について、式の値を、変えないか、テーブルに書くときと同じに扱ったものは、その式の型の変数に入れるときに許される値である
 
@@ -241,9 +241,9 @@ theorem _root_.Flowtract.GoogleSql.Tree.State.More.turn {st u u' : State} (h : s
 * `u` — 中の終わりの、読んだものの状態
 * `u'` — 変数のテーブルのほかは `u` と同じ状態 -/
 theorem Like.back {Γ' : Scene} {t : Memory} {u u' : State} {k z : Bool} (h : Like W S P wr Γ m s) (h' : Like W S P wr { Γ' with callers := m.vars :: Γ.callers } t u) (hf : Γ'.funs = Γ.funs) (hg : Γ'.saved = Γ.saved) (hz : z = true ∨ Γ'.zone = Γ.zone)
-    (hu : ∀ n, P n = false → u'.lookup n = u.lookup n) (hk : ∀ x ∈ Γ.vars, u'.lookup x.1 = s.lookup x.1) : Like W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone } (m.back k z t) u' := by
+    (hu : ∀ n, P n = false → u'.lookup n = u.lookup n) (hk : ∀ x ∈ Γ.vars, u'.lookup x.1 = s.lookup x.1) : Like W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone, holds := Γ'.holds } (m.back k z t) u' := by
   have h1 : t.callers = m.vars :: Γ.callers := congrArg (·.2.2) h'.rest
-  refine ⟨h'.tables.turn h'.clean hu, h'.clean, ?_, h.names, ?_, ?_, ?_, h'.saved.trans hg, ?_, h'.wrote⟩
+  refine ⟨h'.tables.turn h'.clean hu, h'.clean, ?_, h.names, ?_, ?_, ?_, h'.saved.trans hg, ?_, h'.wrote, h'.holds⟩
   · simp only [Memory.back, h1, List.headD_cons]; exact h.scope
   · simp only [Memory.back, h1, List.headD_cons]
     intro x hx
@@ -412,7 +412,7 @@ theorem execute_texts {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M 
     · cases h3
       -- inside
       have h9 : Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) (m'.vars :: Γ.callers)) (m'.enter (usingVars us vs)) u.1 := by
-        refine ⟨h6.tables, h6.clean, ?_, ?_, ?_, h6.funs, ?_, h6.saved, h6.zone, h6.wrote⟩
+        refine ⟨h6.tables, h6.clean, ?_, ?_, ?_, h6.funs, ?_, h6.saved, h6.zone, h6.wrote, h6.holds⟩
         · simp only [Memory.enter, usingVars, Scene.inside, List.map_map]
           have : ∀ {us : List (String × Expr)} {vs : List Value}, vs.length = us.length → (us.zip vs).map (fun u => (u.1.1, u.1.2.type, Core.Conv.keep)) = us.map fun u => (u.1, u.2.type, .keep) := by
             intro us
@@ -544,7 +544,7 @@ theorem sim_execute {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n 
     (hr : ∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .other p)
     (hp : ∀ C, Sim W (Level W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C)) (Level W S P wr { Γ' with callers := C }) (readsAny Can (W.Off P) R W.there S) p f)
     (hf : Γ'.funs = Γ.funs) (hg : Γ'.saved = Γ.saved) (hk : ∀ x ∈ Γ.vars, Spares R x.1 f) :
-    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone }) (readsAny Can (W.Off P) R W.there S) (.execute e [] us) (Flow.stmt a (Flow.append (as.foldr .stmt .done) f)) := .of fun n m s hm o ho => by
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone, holds := Γ'.holds }) (readsAny Can (W.Off P) R W.there S) (.execute e [] us) (Flow.stmt a (Flow.append (as.foldr .stmt .done) f)) := .of fun n m s hm o ho => by
   obtain ⟨below, hb, hr'⟩ := run_below W n
   rw [hr'] at ho
   show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append f) s o

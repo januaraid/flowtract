@@ -364,6 +364,7 @@ private theorem steps_variables {env : Env} {s : Scope} {it : Script.Item} {m : 
   · cases h
     exact ⟨by dsimp only; split <;> exact hs, nofun⟩
   · cases h; exact ⟨hs, nofun⟩
+  · cases h; exact ⟨hs, nofun⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h

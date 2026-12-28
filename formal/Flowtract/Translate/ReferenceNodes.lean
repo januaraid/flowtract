@@ -132,7 +132,7 @@ theorem nodes_permit {D : Decls} {E : RunWorld} {world : Nat → Nat → String 
     (hE : Elapsed Out Own (AtWorld D world) (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) S') (ho : Opened before Own (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) O) (hw : GoogleSql.Tree.Reference.Wrote wr O) (hS : W.Still rd wr S')
     (hP : ∀ M n r, P n = true → ¬ GoogleSql.Tree.before (T M.moment).stored its start M n r) {r : Flow (GoogleSql.Tree.Reading Part)} (hr : p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r)
     {code : Code} {F : List (String × GoogleSql.Tree.FunDef)} {Γ' : Scene}
-    (h : Matched W S' P rd wr (Placed (CanAt D world names is)) (places Part) { funs := F } code.trail r.numbered Γ') (k : Nat) :
+    (h : Matched W S' P rd wr (Placed (CanAt D world names is)) (places Part) (.first F O) code.trail r.numbered Γ') (k : Nat) :
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, code.Succeeds W k { funs := F, tables := O } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
@@ -293,7 +293,7 @@ def KeepsWritten (D : Decls) (E : RunWorld) (normal : RunWorld → (String → N
       Aged D world L Out before start (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) S' O → GoogleSql.Tree.Reference.Wrote wr O → W.Still rd wr S' →
     (∀ M n r, P n = true → ¬ GoogleSql.Tree.before (T M.moment).stored its start M n r) → ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r →
     ∀ (code : Code) (F : List (String × GoogleSql.Tree.FunDef)) (Γ' : Scene),
-    Matched W S' P rd wr (Placed (CanAt D world names is)) (places Part) { funs := F } code.trail r.numbered Γ' → ∀ k : Nat,
+    Matched W S' P rd wr (Placed (CanAt D world names is)) (places Part) (.first F O) code.trail r.numbered Γ' → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, code.Succeeds W k { funs := F, tables := O } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧

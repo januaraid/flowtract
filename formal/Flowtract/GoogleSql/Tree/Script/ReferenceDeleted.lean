@@ -70,7 +70,7 @@ theorem still (clock : Nat → Meaning) : (world clock).Still used used ((world 
 theorem changes (clock : Nat → Meaning) : ¬ (world clock).Still (fun _ => True) used ((world clock).before []) := by
   intro h
   have := (h [("kept", some [])] (fun n hn => by
-    simp only [List.lookup_cons, List.lookup_nil] at hn
+    rw [List.lookup_cons] at hn
     split at hn
     · rename_i e; exact (by simpa [used] using e)
     · exact absurd rfl hn) (clock 0) "latest" trivial rfl (.ok [])).1 (.inr ⟨rfl, [], rfl, rfl⟩)
@@ -100,7 +100,7 @@ theorem deleted_permits (clock : Nat → Meaning) (hL : ∀ k, (clock k).Limitin
         ∃ u, r'.Ends (Reference.losing noLoss (readings Bool) (world clock).there ((world clock).before [])) [] (.fail u)) := by
   have hs := says clock
   refine ((job_permits (W := world clock) (S := (world clock).before []) (P := held) (rd := used) (wr := used) (Can := fun _ k M => M = clock k) (fun _ _ _ _ _ _ ⟨_, _, _, h⟩ => h) (fun _ _ => ⟨_, rfl⟩) (still clock)
-    (fun M n r hn h => ?_) reads (code := code) (Γ := { vars := [] }) (hs.trail ▸ said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hs _ ?_ ?_) Like.start k).1 t h).imp fun _ h => ⟨h.1, h.2.imp fun _ h => ⟨h.1, h.2.imp_left fun ⟨u, h1, j, h2, _⟩ => ⟨u, h1, j, h2⟩⟩⟩
+    (fun M n r hn h => ?_) reads (code := code) (Γ := .first []) (hs.trail ▸ (said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hs (fun _ _ => trivial) _ ?_ ?_).weaker (Γ := .first []) fun _ _ _ => trivial) Like.start k).1 t h).imp fun _ h => ⟨h.1, h.2.imp fun _ h => ⟨h.1, h.2.imp_left fun ⟨u, h1, j, h2, _⟩ => ⟨u, h1, j, h2⟩⟩⟩
   · have hn : n = "gone" := by simpa [held] using hn
     subst hn
     rcases h with ⟨h, -⟩ | ⟨h, -⟩ <;> exact absurd h (by decide)

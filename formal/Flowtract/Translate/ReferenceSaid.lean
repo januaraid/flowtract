@@ -23,7 +23,7 @@ open Flowtract.GoogleSql.Tree.Control (Flow)
 
 /-- 意味: スクリプトの場所の役目。テーブルについての文と、IF、CASE WHEN の条件と、1 つの変数の SET と、DECLARE のほかは、証明が扱わない `other` である。 -/
 def partRole (a : Part) : Role := match a.shape with
-  | .statement _ | .change | .test none _ => .plain
+  | .statement _ | .routine _ | .change | .test none _ => .plain
   | .set .. => .sets
   | .declare names _ _ => .declares names.length
   | _ => .other
@@ -58,7 +58,7 @@ theorem KeepsWritten.said {D : Decls} {E : RunWorld} {normal : RunWorld → (Str
   intro world hw normal x p hj hp W rd wr S' O hg hW ha hwr hS hA r hr hu code Γ hc k
   refine h world hw normal x p hj hp W isScriptVar rd wr S' O hg hW ha hwr hS own r hr code [] Γ ?_ k
   rw [hc.trail]
-  refine GoogleSql.Tree.Reference.said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hc _ ?_ hu
+  refine (GoogleSql.Tree.Reference.said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hc (fun _ _ => trivial) _ ?_ hu).weaker (Γ := .first [] O) fun _ _ _ => trivial
   · unfold GoogleSql.Tree.Reference.Placed
     rw [ite_eq_left ha]
     exact ⟨⟨0, hA _ j k⟩, fun i _ => hA _ j k⟩

@@ -91,7 +91,7 @@ theorem sim_function {n : String} {mode : CreateMode} {temp : Bool} {d : FunDef}
       · rw [h2, h0.funs, h0.saved]
   exact ⟨fun t ht => by
     cases key _ ht
-    exact .inl ⟨s, rfl, hm.map rfl fun _ h1 => ⟨h1.tables, h1.clean, h1.scope, h1.names, h1.vars, by rw [h1.funs], h1.rest, h1.saved, h1.zone, h1.wrote⟩⟩, fun o ho h => by cases key _ ho; exact h.elim⟩
+    exact .inl ⟨s, rfl, hm.map rfl fun _ h1 => ⟨h1.tables, h1.clean, h1.scope, h1.names, h1.vars, by rw [h1.funs], h1.rest, h1.saved, h1.zone, h1.wrote, h1.holds⟩⟩, fun o ho h => by cases key _ ho; exact h.elim⟩
 
 /-- 題名: `CREATE OR REPLACE PROCEDURE` は、読んだ側に何も無くてよく、後の文からは、その手続きを呼び出せる
 
@@ -113,7 +113,7 @@ theorem sim_procedure {n : String} {d : Procedure} (hs : Γ.saved = none) (h : �
   exact ⟨fun t ht => by
     cases key _ ht
     have h2 := h0.rest
-    exact .inl ⟨s, rfl, hm.map rfl fun _ h1 => ⟨h1.tables, h1.clean, h1.scope, h1.names, h1.vars, h1.funs, by simp only [Prod.mk.injEq] at h2 ⊢; exact ⟨by rw [h2.1], h2.2⟩, h1.saved, h1.zone, h1.wrote⟩⟩,
+    exact .inl ⟨s, rfl, hm.map rfl fun _ h1 => ⟨h1.tables, h1.clean, h1.scope, h1.names, h1.vars, h1.funs, by simp only [Prod.mk.injEq] at h2 ⊢; exact ⟨by rw [h2.1], h2.2⟩, h1.saved, h1.zone, h1.wrote, h1.holds⟩⟩,
     fun o ho h => by cases key _ ho; exact h.elim⟩
 
 end Flowtract.GoogleSql.Tree.Reference

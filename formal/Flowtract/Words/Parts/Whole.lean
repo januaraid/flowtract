@@ -1,6 +1,7 @@
 import Flowtract.Words.Parts.Rewrites
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.Listed
+import Flowtract.GoogleSql.Tree.Script.Marked
 
 /-!
 # Flowtract.Words.Parts.Whole — words for a whole script with branches, and for the rounds of a FOR
@@ -55,6 +56,10 @@ reading_phrase whBlank (k : Tree.ItemKind) : "{k}が、DEFAULT の無い DECLARE
 reading_phrase whOutputTypes (m : Proto.Msg) : "解析器の答え{m}の、出力の列の名前と型の並び（無ければ値なし）" := Tree.outputColumns? m
 reading_phrase whSteps (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.Item) (m : Proto.Msg) (read : Proto.Msg → Tree.V (Tree.RawStmt × List (Tree.Col × String))) :
     "文{it}を、解析器の答え{m}から、読み方{read}で読んだ、することの並びと、その後に見えるもの（文の前に見えるもの：{s}、環境：{env}、読めなければ断る理由）" := it.steps env s m read
+reading_phrase whAsserted (c : Tree.Command) : "文{c}が ASSERT なら、その問い合わせ" := c.asserted
+reading_names Flowtract.GoogleSql.Tree.steps_keyed : "may" => "書いてよいテーブル", "others" => "ほかのテーブルの最後の版", "target" => "対象のテーブル", "final" => "最後の版の名前", "i" => "最初の文の番号",
+  "s" => "文の並びの前の状態", "s'" => "文の並びの後の状態", "cs" => "文の並び", "ns" => "作ったノード", "ms" => "計算のノードの名前", "x" => "ノード", "c" => "文", "q" => "問い合わせ", "σ" => "名前の付け替え"
+reading_names Flowtract.GoogleSql.Tree.commands_unkeyed : "s" => "文の前の範囲", "place" => "文の場所", "joined" => "変数の表", "st" => "著者の文", "r" => "読んだ結果", "c" => "文"
 reading_names Flowtract.GoogleSql.Tree.steps_blank : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "m'" => "別の答え", "read" => "読み方",
   "read'" => "別の読み方"
 reading_phrase whRow (x : String) (fs : List (String × Option (Nat × Nat) × Tree.Cell)) (q : Nat × Nat) (k n : Nat) :

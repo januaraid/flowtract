@@ -48,6 +48,78 @@ def World.frozen (W : World) (S : Meaning → Tables) : World := { W with before
 /-- 意味: 書いたテーブルの名前が、どれも `wr` に当たること。 -/
 def Wrote (wr : String → Prop) (st : State) : Prop := ∀ n, st.lookup n ≠ none → wr n
 
+/-- **What a statement leaves in the tables it writes**, by name and content.
+
+意味: 文 `c` が、書くテーブルに残しうるどの内容も、消すどのテーブル（内容は「なし」）も、`J` に当たること。 -/
+def _root_.Flowtract.GoogleSql.Tree.Command.Leaves (J : String → Option (List (List Value)) → Prop) (c : Command) : Prop :=
+  (∀ n ∈ c.dropped, J n none) ∧ ∀ (M : Meaning) (T : Tables) rs, Command.Ev M T c (.ok rs) → ∀ p ∈ c.writes.zip rs, J p.1 (some p.2)
+
+/-- **A condition on the tables at a place of the script**, by name. It is asked of every name, also of one the script has not written: whether it has is a part of what is known at the place. Rows can disappear by their age between any two
+statements (`World.Ages`), so it is one that the loss of rows cannot break (`fewer`).
+
+意味: テーブルの名前と、スクリプトがそこまでに書いた内容についての条件。書いていなければ「なし」、消したなら、内容が「なし」。行が消えても、成り立ったままである。
+
+フィールド:
+* `of` — 条件
+* `fewer` — 行が消えても成り立つこと -/
+structure AtPlace where
+  of : String → Option (Option (List (List Value))) → Prop
+  fewer : ∀ {n} {g : List Value → Prop} {l l'}, Thinned g l l' → of n (some (some l)) → of n (some (some l'))
+
+instance : CoeFun AtPlace fun _ => String → Option (Option (List (List Value))) → Prop := ⟨AtPlace.of⟩
+
+/-- 意味: いつも成り立つ条件。 -/
+def AtPlace.any : AtPlace := ⟨fun _ _ => True, fun _ _ => trivial⟩
+
+/-- 意味: 内容が `y` だったテーブルの、行がいくつか消えた後の内容が `x` でありうること。 -/
+def Since : Option (Option (List (List Value))) → Option (Option (List (List Value))) → Prop
+  | some (some l), x => ∃ l', x = some (some l') ∧ l'.Sublist l
+  | y, x => x = y
+
+theorem Since.refl : ∀ x, Since x x
+  | some (some l) => ⟨l, rfl, .refl l⟩
+  | some none | none => rfl
+
+theorem Thinned.sublist {g : List Value → Prop} {l l' : List (List Value)} (h : Thinned g l l') : l'.Sublist l := by
+  induction h with
+  | nil => exact .slnil
+  | keep _ ih => exact ih.cons_cons _
+  | lose _ _ ih => exact ih.cons _
+
+/-- Where the script starts with nothing, this says that it has written nothing yet.
+
+意味: スクリプトが、まだ何も書いておらず、状態は始まりの `O` のままか、そこから行が消えたものであること。 -/
+def AtPlace.since (O : State) : AtPlace := ⟨fun n x => Since (O.lookup n) x, fun {n g l l'} hg h => by
+  cases hO : O.lookup n with
+  | none => rw [hO] at h; cases h
+  | some y => cases y with
+    | none => rw [hO] at h; cases h
+    | some k => rw [hO] at h; obtain ⟨_, e, h⟩ := h; cases e; exact ⟨l', rfl, hg.sublist.trans h⟩⟩
+
+/-- 意味: 状態 `st` で、どの名前についても、条件が成り立つこと。 -/
+def AtPlace.Met (J : AtPlace) (st : State) : Prop := ∀ n, J n (st.lookup n)
+
+theorem AtPlace.since_met (O : State) : (AtPlace.since O).Met O := fun n => Since.refl (O.lookup n)
+
+/-- 意味: 条件のうち、文が書いた直後の内容についての部分。 -/
+def AtPlace.written (J : AtPlace) : String → Option (List (List Value)) → Prop := fun n c => J n (some c)
+
+/-- 補助定理: 時間がたって行が消えても、条件は成り立ったままである。 -/
+theorem AtPlace.Met.ages {J : AtPlace} {m m' : Memory} (h : J.Met m.tables) (h' : W.Ages m m') : J.Met m'.tables := fun n => by
+  obtain ⟨_, _, _, h2, _, rfl⟩ := h'
+  have h1 := h n
+  rcases lookup_aged (n := n) h2 with e | ⟨l, l', e1, e2, e3⟩
+  · exact e ▸ h1
+  · rw [e1] at h1; show J n (List.lookup n _); rw [e2]; exact J.fewer e3 h1
+
+/-- 補助定理: 書くものも消すものも無い文は、何も残さない。 -/
+theorem leaves_nothing {J : String → Option (List (List Value)) → Prop} {c : Command} (h : c.writes ++ c.dropped = []) : c.Leaves J := by
+  obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 h
+  exact ⟨fun n hn => (by rw [h2] at hn; cases hn), fun _ _ _ _ x hx => by rw [h1] at hx; cases hx⟩
+
+/-- 補助定理: どの内容にも当たる条件なら、どの文が残すものも当たる。 -/
+theorem leaves_any {J : String → Option (List (List Value)) → Prop} (h : ∀ n c, J n c) (c : Command) : c.Leaves J := ⟨fun _ _ => h _ _, fun _ _ _ _ _ _ => h _ _⟩
+
 /-- **The premise about views.**
 
 意味: スクリプトが `wr` の名前だけを書いているどの時点でも、`rd` の名前で、まだ書いていないものの内容が、`S` のとおりであること。 -/
@@ -72,7 +144,6 @@ theorem still_of_reads {dep : String → String → Prop} (hd : ∀ st st' M n, 
 /-- 意味: FOR の行の並びが読む名前が、どれも `rd` に当たること。 -/
 def Rows.Uses (rd : String → Prop) : Rows → Prop
   | .query q _ => q.scan.Meets (.within rd)
-  | .elements e _ => e.Meets (.within rd)
 
 /-- 意味: スクリプトのどの文と式も、`rd` の名前だけを読み、`wr` の名前だけを書くこと。CALL、EXECUTE IMMEDIATE、外の処理では、偽。 -/
 def Code.Uses (rd wr : String → Prop) : Code → Prop
@@ -170,7 +241,6 @@ theorem listed_same (hS : W.Still rd wr S) (hm : m.Wrote wr) : ∀ {rows : Rows}
     refine congrArg (fun R => Answer.next (told R) _) (funext fun _ => propext ⟨fun h1 => ?_, fun h1 => ?_⟩)
     · exact Scan.Ev.still (.refl _ _) h1 _ (.plain fun n r hn => (tables_same hS hm.1 M n r hn).1) h
     · exact Scan.Ev.still (.refl _ _) h1 _ (.plain fun n r hn => (tables_same hS hm.1 M n r hn).2) h
-  | .elements e fs, h => by unfold World.Listed; exact congrArg (fun R => Answer.next (told R) _) (eval_same hS hm h)
 
 theorem all_congr {α β : Type} {R R' : α → Answer β} {l : List α} (h : ∀ a ∈ l, ∀ r, R a r ↔ R' a r) : All R l = All R' l := by
   have go : ∀ {l : List α} {R R' : α → Answer β}, (∀ a ∈ l, ∀ r, R a r → R' a r) → ∀ {xs}, Each R l xs → Each R' l xs := by
@@ -220,6 +290,26 @@ theorem command_wrote {E : String → Option Bool} {N : Meaning} {T : Tables} {s
     split at hn
     · rename_i e; exact hw n (by simp [Command.dropped, beq_iff_eq.1 e])
     · exact hs n hn
+
+/-- 補助定理: 文が残す内容が条件に当たるなら、文の後にも条件が成り立つ。書かない名前の内容は、変わらない。 -/
+theorem command_met {J : AtPlace} {E : String → Option Bool} {N : Meaning} {T : Tables} {st t : State} (hs : J.Met st) {c : Command} (hw : c.Leaves J.written) (h : Step.Ev N E T st c (.ok t)) : J.Met t := by
+  intro n
+  cases h with
+  | run h1 h2 =>
+    rw [List.lookup_append]
+    cases e : (c.writes.zip _).lookup n with
+    | none => exact hs n
+    | some y =>
+      have h3 := mem_of_lookup e
+      rw [List.zip_map_right] at h3
+      obtain ⟨p, h4, h5⟩ := List.mem_map.1 h3
+      cases h5; exact hw.2 _ _ _ h2 p h4
+  | keep => exact hs n
+  | drop =>
+    rw [List.lookup_cons]
+    split
+    · rename_i e; exact hw.1 n (by simp [Command.dropped, beq_iff_eq.1 e])
+    · exact hs n
 
 theorem steps_same (hS : W.Still rd wr S) : ∀ (cs : List Command), (∀ c ∈ cs, c.Meets (.within rd) ∧ ∀ n ∈ c.writes ++ c.dropped, wr n) → ∀ st, Wrote wr st →
     ∀ r, W.Steps M m cs st r → (W.frozen S).Steps M m cs st r ∧ ∀ t, r = some (.ok t) → Wrote wr t

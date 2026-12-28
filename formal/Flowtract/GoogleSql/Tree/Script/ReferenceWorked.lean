@@ -77,7 +77,7 @@ theorem worked_matched (clock : Nat → Meaning) : Matched (world clock) empty h
   have any : ∀ {Γ : Scene} {β : Type} {Q : Meaning → Memory → β → Prop} (a : Bool), ((world clock).frozen empty).Timely Γ (can clock a) Q := fun a => timely_all (Can := can clock a) fun _ _ _ => rfl
   refine Matched.seq (f := .stmt false .done) (g := .stmt true .done)
     (.declare (as := [false]) (ns := ["x"]) (fun e he => by cases he; trivial) ⟨⟨any _, .flat nofun rfl flat_nil, start, one, rfl, rfl, rfl, .plain (by decide) rfl (by decide), fun _ M _ => ?_⟩, trivial⟩ rfl (by decide) (by simp) (by decide) rfl rfl)
-    (.tables (as := [true]) (cs := [make]) (cs' := [make]) (I := fun _ _ _ => True) (by simp [Code.Uses, make, rows, readX, Command.Meets, Expr.Meets, Exprs.Meets, Scan.Meets, Computed.Meets, Asks.within]) (fun _ _ _ _ => trivial) (.inl rfl) (timely_all fun _ _ _ _ _ => rfl) (.refl _) (fun _ _ _ _ => trivial) ⟨⟨.flat (fun x hx => ?_) rfl flat_nil, rfl, by decide⟩, trivial⟩)
+    (.tables (as := [true]) (cs := [make]) (cs' := [make]) (I := fun _ _ _ => True) (by simp [Code.Uses, make, rows, readX, Command.Meets, Expr.Meets, Exprs.Meets, Scan.Meets, Computed.Meets, Asks.within]) (fun _ _ => ⟨fun _ _ => trivial, leaves_any (fun _ _ => trivial) _⟩) (.inl rfl) (timely_all fun _ _ _ _ _ => rfl) (.refl _) (fun _ _ _ _ => trivial) ⟨⟨.flat (fun x hx => ?_) rfl flat_nil, rfl, by decide⟩, trivial⟩)
   · refine takes_taken (.inl rfl) (Limits.keep _) fun V T v hv => .inl ?_
     cases hv with | lit h => cases h; exact ⟨_, rfl, .inl rfl⟩
   · cases List.mem_singleton.1 hx; rfl
@@ -124,7 +124,7 @@ theorem worked_permits (clock : Nat → Meaning) {n : Nat} {t : Memory} (h : cod
       ∃ u' e, Original.Wears (world clock).there empty noLoss [] (written μ) (u', some e)) := by
   have hC : ∀ a k, ∃ M, can clock a k M := fun _ _ => ⟨_, rfl⟩
   have hs := straight_sim (W := world clock) (rd := fun _ => True) (wr := fun _ => True) (S := empty) (P := held) (R := parts clock) (Can := can clock) hC
-    (fun _ _ _ _ _ _ _ => Iff.rfl) (fun _ _ _ _ h => h) (worked_matched clock)
+    (fun _ _ _ _ _ _ _ => Iff.rfl) (fun _ _ _ _ h => h) ((worked_matched clock).weaker (Γ := .first []) fun _ _ _ => trivial)
   obtain ⟨τ, μ, h1, h2⟩ := (sim_permits (name := flag) (ops := [.run none false, .run none true]) (k := 0) (ws := written) (b := ⟨[], none', [], {}⟩) hs Like.start
     (by decide) (fun _ _ _ _ _ _ _ ⟨_, _, _, h⟩ => h) hC (fun i => by simp [held, flag, List.replicate_succ]) (fun _ _ => flag_apart) (fun _ _ _ _ h => h) rfl (fun _ μ _ => worked_all clock μ) (fun _ _ _ _ _ _ _ _ _ h => h) rfl (fun _ => rfl) ⟨nofun, nofun⟩ n).1 t (.inl h)
   exact ⟨τ, μ, h1, h2.imp_left fun ⟨u, u', h3, h4⟩ => ⟨u, u', h3, h4⟩⟩

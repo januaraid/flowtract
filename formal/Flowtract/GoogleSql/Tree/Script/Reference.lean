@@ -35,10 +35,10 @@ the pages do not contradict.
 | RETURN | stops the execution of the script | [PL] RETURN |
 | a call of a temporary function | the outcomes of its body on the values of the arguments; besides, a subquery or an external call in the body may fail although its place is not reached, as one in the statement itself may, also through functions that call functions (`Meaning.define`, `Meaning.inside`) | observed on 2026-12-28: `IF(k = 0, 0, f(k))` over an array with the row k = 0 failed with the error of a subquery in the body of f, directly and through a second function, and gave 0 over a temporary table |
 | CREATE FUNCTION, CREATE PROCEDURE | an existing name fails, is replaced (OR REPLACE) or is kept (IF NOT EXISTS); BigQuery checks the body and may refuse it (`Made`, `World.refuses`) | [DDL]; observed on 2026-12-28 |
-| GRANT, REVOKE, SET OPTIONS and the forms of ALTER that change neither rows nor columns | fail or do nothing; in a transaction they may always fail (`Code.passed`) | [DDL]; [DCL] |
+| GRANT, REVOKE, SET OPTIONS and the forms of ALTER that change neither rows nor columns | fail or do nothing; in a transaction they may always fail (`Code.passed`). **One exception is not said here**: SET OPTIONS with a time after which partitions or the table go away changes no row at once, but rows can be missing later. The premise for such a statement says so (`fadeNote`), and no run here loses a row by it | [DDL]; [DCL] |
 | CALL | the body sees its parameters and not the variables of the caller; OUT and INOUT are written when it ends without an error; no variable twice as OUT or INOUT; a variable whose type is not that of its parameter may be refused before the body runs (`Unmatched`); at most 50 frames | [PL] CALL; [DDL] CREATE PROCEDURE; observed on 2026-12-28 |
 | EXECUTE IMMEDIATE | the text sees the values of USING and no variable; INTO: no row NULL, one row its values, more an error | [PL] EXECUTE IMMEDIATE |
-| transactions | ROLLBACK, and an end without COMMIT, bring the tables back; COMMIT and ROLLBACK without BEGIN fail; they are not nested; DDL on what is permanent fails | [PL]; [TX] |
+| transactions | ROLLBACK, and an end without COMMIT, bring the tables back; COMMIT and ROLLBACK without BEGIN fail; they are not nested; DDL on what is permanent fails | [PL]; [TX]; that temporary tables come back too was observed on 2026-12-28 |
 | SET @@time_zone | the default zone of the statements behind it, also behind an EXECUTE IMMEDIATE whose text sets it ("If @@time_zone has been set earlier in the multi-statement query, the chosen time zone will apply to all date/time expressions"); it has to be the name of a zone | [SV]; observed on 2026-12-28 |
 | ALTER TABLE that adds, drops, renames or converts columns | `Altered` in ReferenceAlter.lean, with its own table of rules | [DDL] |
 | ASSERT | FALSE and NULL fail | [DBG]; `Command.Ev` |
@@ -104,10 +104,12 @@ inductive Argument where
   | value (e : Expr)
   | variable (name : String)
 
-/-- 意味: FOR の行。問い合わせの結果か、配列の要素（`UNNEST`）。問い合わせでは、`sorted` のとき（一番外側に ORDER BY があるとき）だけ順序が決まる。配列では、要素の順である。 -/
+/-- The order of the rounds "isn't defined, unless the table expression has a top-level ORDER BY clause or UNNEST array operator" ([PL] FOR...IN). Which order an `UNNEST` gives, no page says: the pages on the query syntax and on arrays
+say that `UNNEST` destroys the order of the elements, and that `WITH OFFSET` with ORDER BY restores it. So every order is permitted for `SELECT … FROM UNNEST(e)`, as for any query without ORDER BY.
+
+意味: FOR の行。問い合わせの結果。`sorted` のとき（一番外側に ORDER BY があるとき）だけ順序が決まる。ORDER BY の無い `UNNEST` では、公式文書が順序を述べないので、どの順も許す。 -/
 inductive Rows where
   | query (q : Stmt) (sorted : Bool)
-  | elements (e : Expr) (fields : List (String × Ty))
 
 /-- **A script as it is written.** A name of a variable is the written name in small letters (names do not depend on the case, [PL] DECLARE). An expression reads a variable by
 this name (`Fn.variable?`).
@@ -129,7 +131,7 @@ this name (`Fn.variable?`).
 * `start`、`commit`、`rollback` — トランザクション
 * `zone` — `SET @@time_zone = e`
 * `alter` — 列を加えるか、消すか、名前か型を変える `ALTER TABLE`。`before` は、文の前の列
-* `passed` — 行も列も変えない文（GRANT、`SET OPTIONS` など）。`what` は、文の言うこと、`name` は、その対象 -/
+* `passed` — 行も列もすぐには変えない文（GRANT、`SET OPTIONS` など）。`what` は、文の言うこと、`name` は、その対象。期限を付ける `SET OPTIONS` の後に、行が後から消えることは、ここには無い -/
 inductive Code where
   | skip
   | seq (p q : Code)
@@ -611,32 +613,21 @@ def World.Declared (ns : List String) (ms : List Memory) (type : Option Ty) (l :
 def Memory.declare (m : Memory) (t : Ty) (l : Core.Conv) (xs : List (String × Value)) : Memory :=
   { m with vars := (xs.map fun x => { name := x.1, type := t, limit := l, value := x.2 }).reverse ++ m.vars }
 
-/-- 意味: 配列の要素を、`UNNEST` の行の値にしたもの。`one` は、要素が STRUCT でなく、行の列が 1 つであること。 -/
-def elementRow (one : Bool) (n : Nat) (v : Value) : Option (List Value) := if one then some [v] else fieldValues n v
-
-/-- 意味: 配列の値から、`UNNEST` の行の並び。NULL の配列には、行が無い。 -/
-def elementRows (one : Bool) (n : Nat) : Value → Option (List (List Value))
-  | none => some []
-  | some (.arr xs) => xs.mapM (elementRow one n)
-  | some _ => none
-
 /-- 意味: FOR の行の並びでありうるものか、エラー。順序が決まっていない問い合わせでは、どの順の並びも許す。 -/
 def World.Listed (M : Meaning) (m : Memory) (rows : Rows) : Answer (List (List Value)) := match rows with
   | .query q false => told (W.Query M m q)
   | .query q true => Answer.next (told (Scan.Ev (m.meaning M) (.mk (m.tables.tables (W.before m.tables M)) []) .empty q.scan)) fun l r =>
       r = (l.mapM (Asn.vals · (q.output.map (·.2.id)))).map .ok
-  | .elements e fs => Answer.next (told (W.Eval M m e)) fun v r => r = (elementRows (match e.type with | .array (.struct _) => false | _ => true) fs.length v).map .ok
 
 /-- 意味: FOR の行の、項目の名前と型。 -/
 def Rows.fields : Rows → List (String × Ty)
   | .query q _ => q.output.map fun c => (c.1, c.2.type)
-  | .elements _ fs => fs
 
 /-- 意味: `ROLLBACK` の後の変数 `y` の値として許されるもの。いまの値か、トランザクションの始まりの値。 -/
 def Undone (l : List Var) (x y : Var) : Prop := y.name = x.name ∧ y.type = x.type ∧ y.limit = x.limit ∧
   (y.value = x.value ∨ ∃ z ∈ l, z.name = x.name ∧ z.type = x.type ∧ y.value = z.value)
 
-/-- 意味: `ROLLBACK` の終わり方。開いているトランザクションが無ければ、失敗。変数（呼び出した側のものも）、関数、既定の時間帯は、いまのものでも、始まりのものでもよい。 -/
+/-- 意味: `ROLLBACK` の終わり方。開いているトランザクションが無ければ、失敗。変数（呼び出した側のものも）、関数、既定の時間帯は、いまのものでも、始まりのものでもよい。テーブルは、一時テーブルも、始まりの中身に戻る（公式文書の一般の文と、観測による。research/googlesql-full/bigquery-d20/rollback-temporary-tables.md）。 -/
 def RolledBack (m : Memory) (o : Outcome) : Prop := match m.saved with
   | none => o = .failed m
   | some s => ∃ vs cs fs z, Each (Undone s.vars) m.vars vs ∧ Each (Each (Undone s.vars)) m.callers cs ∧ (fs = m.funs ∨ fs = s.funs) ∧ (z = m.zone ∨ z = s.zone) ∧

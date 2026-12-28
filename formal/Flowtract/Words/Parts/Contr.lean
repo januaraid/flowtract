@@ -33,6 +33,7 @@ reading_phrase ctCodeKeyOf (ns : List String) (os : List Tree.RawOption) (c : St
 reading_phrase ctKeyed (ps ns : List String) (c : List Char) : "ファイルの場所{ps}と引数の名前{ns}に改行が無く、コード{c}が、library か parameter の語と空白で始まらない" := Tree.Keyed ps ns c
 reading_phrase ctLoads (d : Translate.ContractDecl) : "{d}の相手が、ファイルを読み込む JavaScript の一時的な関数かどうか" := d.loads
 reading_noun ctNamedAsk : "契約が名前だけに結び付くことの確認" := Translate.namedAsk
+reading_noun ctDefinedAsk : "関数を作る文が同じまま、関数のすることが変わりうることの確認" := Translate.definedAsk
 reading_phrase ctByName (c : Translate.ContractDecl) : "{c}が、関数か手続きの名前だけに結び付くこと" := c.byName
 reading_noun ctLibraryAsk : "関数が読み込むファイルの内容が変わらないことの確認" := Translate.libraryAsk
 

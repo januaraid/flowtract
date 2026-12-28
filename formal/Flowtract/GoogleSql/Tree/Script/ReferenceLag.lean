@@ -154,6 +154,6 @@ theorem World.Lasting.off (h : W.Lasting) {k : Nat} {n : String} {r : List Value
 theorem Level.lasting {m : Memory} {s : State × Nat} (hL : W.Lasting) (h : Level W S P wr Γ m s) : Like W S P wr Γ m s.1 := by
   obtain ⟨⟨st, h1, h2⟩, _⟩ := h
   have e : ∀ n, s.1.lookup n = st.lookup n := fun n => (h1.same fun _ => hL.off).symm
-  exact ⟨fun n => e n ▸ h2.tables n, h2.clean, h2.scope, h2.names, fun x hx => ⟨(h2.vars x hx).1, (e _).trans (h2.vars x hx).2⟩, h2.funs, h2.rest, h2.saved, h2.zone, h2.wrote⟩
+  exact ⟨fun n => e n ▸ h2.tables n, h2.clean, h2.scope, h2.names, fun x hx => ⟨(h2.vars x hx).1, (e _).trans (h2.vars x hx).2⟩, h2.funs, h2.rest, h2.saved, h2.zone, h2.wrote, h2.holds⟩
 
 end Flowtract.GoogleSql.Tree.Reference

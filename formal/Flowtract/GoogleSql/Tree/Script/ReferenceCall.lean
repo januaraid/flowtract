@@ -212,7 +212,7 @@ structure Backs (W : World) (P : String → Bool) (Can : α → Nat → Meaning 
 
 theorem Like.turn {u : State} (h : Like W S P wr Γ m s) (hu : ∀ n, P n = false → u.lookup n = s.lookup n) (hv : ∀ x ∈ Γ.vars, u.lookup x.1 = s.lookup x.1) : Like W S P wr Γ m u :=
   ⟨h.tables.turn h.clean hu, h.clean, h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (hv _ (h.scope ▸ List.mem_map_of_mem (f := fun x : Var => (x.name, x.type, x.limit)) hx)).trans (h.vars x hx).2⟩,
-    h.funs, h.rest, h.saved, h.zone, h.wrote⟩
+    h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩
 
 /-- 題名: 引数の値を呼び出した側の変数に入れるときに許されるのは、型が同じで、書き込んでも変わらない値なら、引数の値だけである
 
@@ -265,7 +265,7 @@ theorem backs_meets {Γ' : Scene} {ps : List Param} {args : List Argument} {as :
     (hm : Like W S P wr Γ m s) (hf : Γ'.funs = Γ.funs) (hg : Γ'.saved = Γ.saved) (hz : Γ.zone = none) (hz' : Γ'.zone = none) {t : Memory} {u : State × Nat} (h' : Level W S P wr { Γ' with callers := m.vars :: Γ.callers } t u)
     (hn : ∀ x ∈ Γ.vars, P (save x.1) = true) (hk : ∀ x ∈ Γ.vars, u.1.lookup (save x.1) = s.lookup x.1) {k z : Bool} {o : Outcome}
     (h : W.During t (fun t' M => answered (Outs M (m.back k z t') t' (givesBack ps args)) (Assigned (m.back k z t') ((givesBack ps args).map (·.2)))) o) :
-    Meets (Level W S P wr { Γ with procs := Γ'.procs }) (readsAny Can (W.Off P) R W.there S) (as.foldr .stmt .done) u o := by
+    Meets (Level W S P wr { Γ with procs := Γ'.procs, holds := Γ'.holds }) (readsAny Can (W.Off P) R W.there S) (as.foldr .stmt .done) u o := by
   obtain ⟨t', N, hj, hN, h⟩ := h
   obtain ⟨st, hl0, h1, hpast, hown⟩ := h'.even hj
   refine Meets.lag (s0 := (st, t'.clock)) ?_ hl0
@@ -319,7 +319,7 @@ theorem backs_meets {Γ' : Scene} {ps : List Param} {args : List Argument} {as :
   cases e
   have hl : xs.length = outs.length := by simpa using congrArg List.length f2
   let cols : List Col := outs.map fun o => ⟨0, "", "", o.2.2⟩
-  have typed : Typed? Γ.vars (outs.map (·.2.1)) cols := t2.typed (Γ := { Γ with procs := Γ'.procs }) (by simp [cols])
+  have typed : Typed? Γ.vars (outs.map (·.2.1)) cols := t2.typed (Γ := { Γ with procs := Γ'.procs, holds := Γ'.holds }) (by simp [cols])
   have done := back.puts hc.names typed (fun n hn => by obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hn; exact (hc.types o ho).2.2.1) (vs := xs.map (·.value)) (by simp [cols, hl])
   have ct : cols.map (·.type) = outs.map (·.2.2) := by simp [cols]
   rw [ct] at done
@@ -390,7 +390,7 @@ theorem sim_call {rd : String → Prop} (hS : W.Still rd wr S) {Γ' : Scene} {n 
     (hu : ∀ a ∈ args, a.Uses rd) (hc : Calls (W.frozen S) S P wr Can R Γ as as' (p.params.zip args) hs cs save) (hb : Backs W P Can R Γ Γ' p.params args as'' cs' save outs)
     (hp : ∀ C, Sim W (Level W S P wr (Γ.called hs C)) (Level W S P wr { Γ' with callers := C }) (readsAny Can (W.Off P) R W.there S) p.body f)
     (hf : Γ'.funs = Γ.funs) (hg : Γ'.saved = Γ.saved) (hz' : Γ'.zone = none) (hk : ∀ x ∈ Γ.vars, Spares R (save x.1) f) :
-    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs }) (readsAny Can (W.Off P) R W.there S) (.call n args)
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs, holds := Γ'.holds }) (readsAny Can (W.Off P) R W.there S) (.call n args)
       (Flow.append (Flow.append (as.foldr .stmt .done) (as'.foldr .stmt .done)) (f.append (as''.foldr .stmt .done))) := .of fun j m s hm o ho => by
   obtain ⟨below, hbl, hr'⟩ := run_below W j
   rw [hr'] at ho
@@ -432,7 +432,7 @@ theorem sim_call {rd : String → Prop} (hS : W.Still rd wr S) {Γ' : Scene} {n 
   -- the body begins
   have h9 : Like W S P wr (Γ.called hs (m'.vars :: Γ.callers))
       { m'.enter ((hs.zip vs).map fun h => { name := h.1.2, type := h.1.1.type, value := h.2 }) with zone := none, depth := m'.depth + 1 } u.1 := by
-    refine ⟨hm'.tables.turn hm'.clean h6, hm'.clean, ?_, ?_, ?_, hm'.funs, ?_, hm'.saved, hz.symm, hm'.wrote⟩
+    refine ⟨hm'.tables.turn hm'.clean h6, hm'.clean, ?_, ?_, ?_, hm'.funs, ?_, hm'.saved, hz.symm, hm'.wrote, hm'.holds⟩
     · simp only [Memory.enter, Scene.called, List.map_map]
       have : ∀ {hs : List (Handed × String)} {vs : List Value}, vs.length = hs.length → (hs.zip vs).map (fun u => (u.1.2, u.1.1.type, Core.Conv.keep)) = hs.map fun u => (u.2, u.1.type, .keep) := by
         intro us
