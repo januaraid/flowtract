@@ -369,8 +369,8 @@ def completeRunAsks : List Ask :=
   [
     { en := "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies."
       ja := "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に実行される。"
-      more := "After a failure, a run of a part of the closure or a run in another order, the tables are not those of the formal model."
-      moreJa := "失敗の後、閉包の一部だけの実行の後、違う順の実行の後では、表は形式モデルのものではない。" } ]
+      more := "A new run of the whole closure after a failure is covered: it starts from the tables the failed run left, and the stated premises have to hold of them. A run of only the nodes that failed or were skipped (such as dbt retry), a run of another part of the closure and a run in another order are not covered: the tables are not those of the formal model."
+      moreJa := "失敗の後に、閉包の全体を新しく実行することは、検証の対象に含まれる。その実行は、失敗した実行が残した表から始まり、述べた前提は、その表について成り立たなければならない。失敗したノードと飛ばされたノードだけの実行（dbt retry など）、閉包のほかの一部だけの実行、違う順の実行は、対象に含まれない。表が、形式モデルのものではないからである。" } ]
 
 /-- 意味: 閉包の実行が、依存の順に、最後まで成功することを、外部で確認する前提として述べる文。 -/
 def completeRunPremise : String := Ask.full completeRunAsks

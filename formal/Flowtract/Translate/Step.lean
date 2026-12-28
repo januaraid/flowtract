@@ -19,6 +19,7 @@ import Flowtract.GoogleSql.Tree.Answered
 import Flowtract.GoogleSql.Tree.SignedAll
 import Flowtract.GoogleSql.Tree.Script.Plan
 import Flowtract.GoogleSql.Tree.Script.Shared
+import Flowtract.GoogleSql.Tree.Script.CopyLaid
 import Flowtract.GoogleSql.Tree.Script.Shown
 import Flowtract.GoogleSql.PartitionBy
 
@@ -858,11 +859,25 @@ def Script.readsSame (w : Script) (t : Desk) (s : GoogleSql.Tree.Scope) : Bool :
 
 意味: 分割を複製のジョブで置き換えるスクリプト（`source`）で、中間テーブルを作るジョブの後に、中間テーブルと対象のテーブルがどちらも在り、同じ列を、同じ型、同じ制限（NOT NULL、長さ、桁数、丸め方。列の中の欄と要素のものも）で、
 同じ順に持つこと。そのときの対象の分割とクラスタ化が、作成の後のテーブルと同じこと。ほかのスクリプトでは真。 -/
-def Script.copiesAlike (w : Script) (t : Desk) : Bool :=
+def Script.copiesColumns (w : Script) (t : Desk) : Bool :=
   w.source.all fun source => match t.jobs 0 w.before (w.texts.take (w.asked.getD 0 + 1)) with
     | .ok (.read _ m _) => (m.table? w.before.target).any fun x => ((m.table? source).any fun y => decide (x.cols = y.cols) && decide (x.limited = y.limited)) &&
       w.own.all fun own => decide (x.form = own.form)
     | _ => false
+
+/-- **The statements in place of the copy jobs are read as they are written.** Flowtract writes them itself, so nothing is taken for granted about how they are read.
+
+意味: 分割を複製のジョブで置き換えるスクリプト（`source`）で、中間テーブルを作るジョブの次の 1 つのジョブから読んだ文が、分割を置き換える文の決まった形（`GoogleSql.Tree.copyForm?`）で
+あり、置き換える分割が、対象のテーブルの分割と同じ（`GoogleSql.Tree.CopyKey.divides`）こと。ほかのスクリプトでは真。 -/
+def Script.copiesForm (w : Script) (t : Desk) : Bool :=
+  w.source.all fun source => match t.jobs 0 w.before (w.texts.take (w.asked.getD 0 + 1)) with
+    | .ok (.read _ m _) => match t.jobs (w.asked.getD 0 + 1) m ((w.texts.drop (w.asked.getD 0 + 1)).take 1) with
+      | .ok (.read cs _ _) => (GoogleSql.Tree.copyForm? t.env w.before.target source cs).any fun k => (m.table? w.before.target).any k.divides
+      | _ => false
+    | _ => false
+
+/-- 意味: 分割を複製のジョブで置き換えるスクリプトで、中間テーブルが対象と同じ列を持ち（`Script.copiesColumns`）、複製の代わりの文が、決まった形に読めること（`Script.copiesForm`）。 -/
+def Script.copiesAlike (w : Script) (t : Desk) : Bool := w.copiesColumns t && w.copiesForm t
 
 /-- 意味: スクリプトの後の対象のテーブルが、作成の後と同じ列に、同じ制限（NOT NULL、長さ、桁数、丸め方。列の中の欄と要素のものも）を持ち、既定の丸め方も同じこと。`s` は、最後の文の後に見えるもの。 -/
 def Script.keepsLimits (w : Script) (s : GoogleSql.Tree.Scope) : Bool :=
@@ -916,6 +931,8 @@ def Script.copiesText (w : Script) (t : Desk) : String :=
     | _ => (said none, said none)
   if w.movedForm t then
     "with copy_partitions dbt copies partitions into the table, and a statement before the copy jobs leaves it with another partitioning or clustering than its creation, or with one that is not known. Do not make the table anew in a hook or in sql_header"
+  else if w.copiesColumns t then
+    "with copy_partitions dbt replaces the partitions with copy jobs, and Flowtract writes statements in their place: the list of the partitions of the intermediate table, and a MERGE that replaces the partitions of the list. The analyzer's answer about them is not of the one form whose meaning is proved, or the partitions they replace are not those of the partitioning the table was created with, so it is not certain that exactly these partitions are replaced. Partition the table by a column of type DATE, DATETIME or TIMESTAMP with the granularity hour, day, month or year, declare no contract for the date functions, ARRAY_AGG or IN UNNEST, or remove copy_partitions from partition_by: dbt then replaces the partitions with a MERGE of its own"
   else "with copy_partitions dbt overwrites the partitions with copy jobs, which convert nothing and take the columns of the intermediate table. When they start, the table has the columns (" ++ target ++
     ") and the intermediate table, made from the query of the update, has (" ++ source ++
     "). Give both queries of the model the same columns, with the same types and in the same order, and do not change the columns in a hook"

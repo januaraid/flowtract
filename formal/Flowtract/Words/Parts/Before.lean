@@ -1,5 +1,6 @@
 import Flowtract.Words.Parts.Cases
 import Flowtract.Translate.Kept
+import Flowtract.Translate.Checked
 import Flowtract.Translate.QueryNames
 import Flowtract.Translate.Written
 import Flowtract.GoogleSql.Core.Fails
@@ -37,6 +38,14 @@ reading_phrase bfReadInTurn (i : Translate.StepInput) (d : Translate.Delivered) 
     "{done}のどのノードも、{i}から{d}を渡した変換が、その並びでそれより前にあるノードの後に、成果物のノードを読んだものであり、宣言した表、処理、書き加える前の計画は、渡された宣言と、解析器の答えと、前のノードの処理から決まる（契約：{cs}、メッセージの型の表：{ds}）"
   := Translate.ReadInTurn i d ds cs done
 
+reading_phrase bfConvertedBefore (D : Tree.Decls) (es : Tree.Stages) : "渡されたパイプラインの変換で、はじめの宣言{D}に{es}の結果を加えた、後のノードから見える宣言"
+  note "加わるのは、ノードの後に読む名前だけである。更新するノードでは、更新の後の内容の名前である。" := Translate.convertedBefore D es
+reading_phrase bfKeptNames (es : Tree.Stages) : "{es}のノードと、操作が自分の名前のほかに残すテーブルの、名前の一覧" := Translate.keptNames es
+reading_phrase bfPlainText (snap : Bool) (desk : String → Translate.Desk) (D : Tree.Decls) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String)
+    (s : Tree.Stmt) (pl : Option Rel) :
+    "{n}の渡された文{s}と、記録した計画{pl}は、解析器の答えを読んだ同じ 1 つの文から来ていて、渡された文には、行が期限で消えることの書き加え、更新されるテーブルを読む名前の替え、ビューとしての形のほかに違いが無い（記録が無ければ、検査は渡された計画そのものを見る）（解析した SQL：{sql}、読み取りの材料：{desk}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、文から見える宣言：{D}、読んだ時点の写し取りとして載るか：{snap}）"
+  note "ビューとしての形は、論理ビューでは読む時点の写し取り、マテリアライズドビューでは保存した値と計算した値の違いの書き加え。" := Translate.PlainText snap desk D ts moved n sql s pl
+
 /-! ## The place of a failure -/
 
 reading_phrase bfSiteAt (q : Rel) (s : Site) (p : List Nat) : "計算の場所が{s}の問い合わせ{q}の中の、位置{p}の演算の、計算の場所"
@@ -49,5 +58,8 @@ reading_phrase bfRunReaches (E : RunWorld) (c : Core.Closure) (st : Nat → Step
 
 reading_names Flowtract.Translate.step_kept_checked : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表",
   "ks" => "契約の一覧", "tr" => "対象の報告", "sources" => "外部の入力テーブル", "done" => "読み終えたノードの並び", "cs" => "変換の並び"
+reading_names Flowtract.Translate.step_view_plans : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "ds" => "型の表", "cs" => "契約の一覧",
+  "done" => "読み終えたノードの並び", "xs" => "変換の並び", "k" => "位置", "e" => "読み終えたノード", "x" => "変換したノード", "s" => "渡された文", "v" => "写し取りの印", "snap" => "読む時点の印",
+  "cols" => "出力の列", "q" => "渡された計画", "y" => "列の保存", "m" => "前のノードの残す名前", "n" => "名前"
 
 end Flowtract.Words

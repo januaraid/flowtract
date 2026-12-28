@@ -99,6 +99,11 @@ import Flowtract.SelfDescription.Notes
 import Flowtract.Translate.Refusal
 import Flowtract.Translate.Ends
 import Flowtract.Translate.Kept
+import Flowtract.Translate.Checked
+import Flowtract.Translate.PartCopied
+import Flowtract.Verify.Stopped
+import Flowtract.Translate.CopiesRead
+import Flowtract.Translate.CopiesSame
 import Flowtract.Translate.Lifted
 import Flowtract.Translate.QueryNames
 import Flowtract.Translate.Relations
@@ -1365,7 +1370,7 @@ def requirements : List Entry := [
           technical := [.list [
             "dbt のフックは 1 つずつ別のジョブなので、本体より前のジョブだけを読んだ後に見える対象のテーブルの列を、作成の後のテーブルの列と比べる（Script.readsSame）。渡された変換は、この確認を通っている（step_columns_read）。対象のテーブルが消えているときも断る。",
             "本体より前のジョブは、書かれたフックだけからなり、送る文字列の並びの初めにある（jobs_earlier）。",
-            "copy_partitions では、中間テーブルを作るジョブの後に、中間テーブルと対象のテーブルの列を、名前、型、制限（NOT NULL、長さ）、順序のすべてについて比べる（Script.copiesAlike）。そのときの対象の分割とクラスタ化も、作成の後のものと比べる。複製のジョブ（WRITE_TRUNCATE）は、元のテーブルのスキーマを使うからである。どちらかの列が分からないときも断る。フックがテーブルを作り直して、設定と違う分割を残すときも断る（copiesFit、step_copy_split）。",
+            "copy_partitions では、中間テーブルを作るジョブの後に、中間テーブルと対象のテーブルの列を、名前、型、制限（NOT NULL、長さ）、順序のすべてについて比べる（Script.copiesAlike。この定義は、複製の代わりの文が決まった形に読め、その分割が対象のものと同じことも確かめる）。そのときの対象の分割とクラスタ化も、作成の後のものと比べる。複製のジョブ（WRITE_TRUNCATE）は、元のテーブルのスキーマを使うからである。どちらかの列が分からないときも断る。フックがテーブルを作り直して、設定と違う分割を残すときも断る（copiesFit、step_copy_split）。",
             "`snapshot` では、テーブルを作るジョブの直後の列も比べる。post-hook がクエリの列を消すと、dbt は、次の実行で列を加え直し、すべての列を比べる check の方法では、すべての行を変わったものとするからである。",
             "列を比べる設定（on_schema_change が ignore のほか）では、更新の文のどれも対象の列を変えないことを、型も含めて、別に確かめる（step_update_shape）。Dataform は、何も送らないうちに列を読むので、この確認は無い。"]]
           limits := "copy_partitions のほかで比べるのは名前だけで、型と順序は比べない。文は列を名前で書き、値を対象の型に変換するからである。違うときに、dbt の送る文を書き直して検証することはせず、断る。"
@@ -1743,7 +1748,7 @@ def requirements : List Entry := [
             "問い合わせ 1 つで作るノードの解析木は、成果物にあるそのノードのコンパイル済み SQL（プログラムが作るテーブルでは、契約から書いた問い合わせ）から作った要求への答えを読んだものである。読むテーブルが増分更新のものなら、その名前だけを、更新後の内容の名前に替える（step_origin）。行が期限で消えるテーブルを読むか作るときだけ、消えうる行が欠けていてもよいことを書き加える。",
             "前後に文を実行するノードと増分更新のノードの解析木は、成果物から組み立てた、実行する文のそれぞれへの答えを読み、途中の内容ごとのノードに直したものである（step_origin）。前後に文を実行する論理ビューでは、直した並びに残るのは、ビューの問い合わせだけである。直したノードが文の列と同じ結果を許すことは、別の条件が述べる。行も列も変えないので読み飛ばした文は、外部で確認する前提に挙げる。",
             "テーブルを読む論理ビューが対象のときは、テーブルができた後に 1 回読んだ結果として扱う。対象の論理ビューの行は、保存するときの変換を受けない。NULL の配列は NULL のままである（step_view_rows）。"]]
-          limits := "実行する文の並びが、Dataform や dbt が実際に送るものと同じであることは、述べない。"
+          limits := "実行する文の並びが、Dataform や dbt が実際に送るものと同じであることは、述べない。step_origin は、問い合わせ 1 つで作るノードについて、答えを読む前に、値の意味を持たない列としてどの列の型を書き直したかを述べない。"
           outOfScope := "渡された答えが、その依頼に対する解析器の答えであること。" },
         statements := [``Flowtract.Translate.step_checked, ``Flowtract.Translate.step_origin, ``Flowtract.Translate.step_view_rows] },
       { title := "古い分割の行が期限で消えるテーブルは、読む場所ごとに、期限に達しうる分割の行が欠けていてもよいものとして変換され、期限に達しない分割の行は残り、そのようなテーブルを読みも作りもしないノードの文は変わらない",
@@ -2043,15 +2048,15 @@ def requirements : List Entry := [
       { title := "依存閉包の中のマテリアライズドビューは、作成と更新の計算と、読む文に見える問い合わせの結果との両方として変換され、作成と更新の失敗が無いことも正常実行に含まれる。対象のマテリアライズドビューは、読む時点についての前提とともに変換される",
         description := {
           summary := "マテリアライズドビューは、BigQuery が問い合わせの結果を持ち、もとのテーブルが変わると更新するビューである。読む文には、もとのテーブルのいまの内容での結果が見える。誰も読まなくても、作成と更新が失敗すれば実行は失敗するので、その計算もモデルに入る。"
-          technical := "変換したノードの形は step_materialized が、作成と更新の計算が失敗しないことは kept_never_fails が、断らなかったマテリアライズドビューの性質は cachedFault?_sound と step_cached が、古い行を返してよい対象の性質は cachedFault?_stale が、対象の列の性質は cachedFault?_reading が、保存した値と計算した値のどちらも許されることは answered_ev が述べる。渡された変換のノードは、この検査を、並びとしてそのまま通っている（step_kept_checked）。依存閉包の中のものは、古い行を返してよいと宣言されていない（step_kept_current）。"
-          limits := "answered_ev は、問い合わせの出力の列の型と、結果の行についての仮定の下で述べる。渡された変換のマテリアライズドビューがそれを満たすことは、定理になっていない。検査が見る計画は、期限で行が消えることか、保存した値と計算した値の違いを変換が書き加えたビューでは、同じ SQL への答えを読んだ、書き加えの無い文の計画であり、そのほかでは、渡された計画そのものである（step_kept_checked）。前者が、渡された計画と、書き加えのほかで同じであることは、定理になっていない。BigQuery が、保存した行と計算し直した行を合わせて、いつも問い合わせの結果のとおりに答えることは、文書による仮定である。古い行を返してよいと宣言されたもの（max_staleness など）が対象のときは、答えのもとになる内容の時点が、テーブルごと、パーティションごとに違いうることを含めて、外部で確認する前提として示し、パイプラインのテーブルの、どの 1 回の実行にも無い組み合わせがありうるものは断る。返る行が最新であることは述べない。保存すると、NULL の配列は空の配列に、FLOAT64 の -0.0 は 0.0 になる。列そのものが FLOAT64 か配列なら、どちらの値でも読まれうるものとして変換する。STRUCT や配列の中にそのような値がある列は、対象でも断る。依存閉包の中では、時刻、事実だけが分かっている関数、外部の処理を使うものと、古い行を返してよいと宣言されたものも、理由つきで断る。実行がもとのテーブルを作り直すのに、dbt がビューを作り直さないものも断る（kept_over_replaced_unsupported）。プロジェクトの外の処理がもとのテーブルを作り直していないことは、外部で確認する前提である。"
+          technical := "変換したノードの形は step_materialized が、作成と更新の計算が失敗しないことは kept_never_fails が、断らなかったマテリアライズドビューの性質は cachedFault?_sound と step_cached が、古い行を返してよい対象の性質は cachedFault?_stale が、対象の列の性質は cachedFault?_reading が、保存した値と計算した値のどちらも許されることは answered_ev が述べる。渡された変換のノードは、この検査を、並びとしてそのまま通っている（step_kept_checked）。検査が見る計画と渡された計画の関係は step_view_plans が述べる。依存閉包の中のものは、古い行を返してよいと宣言されていない（step_kept_current）。"
+          limits := "answered_ev は、問い合わせの出力の列の型と、結果の行についての仮定の下で述べる。渡された変換のマテリアライズドビューがそれを満たすことは、定理になっていない。検査が見る計画は、期限で行が消えることか、保存した値と計算した値の違いを変換が書き加えたビューでは、同じ SQL への答えを読んだ、書き加えの無い文の計画であり、そのほかでは、渡された計画そのものである（step_kept_checked）。前者と渡された計画の違いは、その書き加えと、更新されるテーブルを読む名前を更新の後の内容の名前に替えたことと、ビューとしての形だけで、2 つの文は、同じ内容を述べる宣言で変換される（step_view_plans）。宣言が同じ内容であることは、前のノードか、操作の残すテーブルの名前が @after で終わらないことを仮定する。解析器の答えを読む前に、値の意味を持たない列としてどの列の型を書き直したかは、述べない。BigQuery が、保存した行と計算し直した行を合わせて、いつも問い合わせの結果のとおりに答えることは、文書による仮定である。古い行を返してよいと宣言されたもの（max_staleness など）が対象のときは、答えのもとになる内容の時点が、テーブルごと、パーティションごとに違いうることを含めて、外部で確認する前提として示し、パイプラインのテーブルの、どの 1 回の実行にも無い組み合わせがありうるものは断る。返る行が最新であることは述べない。保存すると、NULL の配列は空の配列に、FLOAT64 の -0.0 は 0.0 になる。列そのものが FLOAT64 か配列なら、どちらの値でも読まれうるものとして変換する。STRUCT や配列の中にそのような値がある列は、対象でも断る。依存閉包の中では、時刻、事実だけが分かっている関数、外部の処理を使うものと、古い行を返してよいと宣言されたものも、理由つきで断る。実行がもとのテーブルを作り直すのに、dbt がビューを作り直さないものも断る（kept_over_replaced_unsupported）。プロジェクトの外の処理がもとのテーブルを作り直していないことは、外部で確認する前提である。"
           scene := some {
             who := "集計をマテリアライズドビューに置き、それを読むテーブルを作っているデータ開発者"
             situation := "そのテーブルの要件を検証したいが、途中にマテリアライズドビューがある"
             wants := "マテリアライズドビューがあっても検証でき、その更新の失敗が見落とされず、行の新しさについて何を確認すればよいかが分かる" } },
         statements := [``Flowtract.Translate.step_materialized, ``Flowtract.GoogleSql.Core.Stages.kept_never_fails,
           ``Flowtract.Translate.cachedFault?_sound, ``Flowtract.Translate.cachedFault?_stale, ``Flowtract.Translate.cachedFault?_reading, ``Flowtract.Translate.step_cached, ``Flowtract.GoogleSql.Tree.Stmt.answered_ev, ``Flowtract.Translate.answers_free,
-          ``Flowtract.Adapter.Dbt.kept_over_replaced_unsupported, ``Flowtract.Translate.step_kept_checked, ``Flowtract.Translate.step_kept_current] },
+          ``Flowtract.Adapter.Dbt.kept_over_replaced_unsupported, ``Flowtract.Translate.step_kept_checked, ``Flowtract.Translate.step_view_plans, ``Flowtract.Translate.step_kept_current] },
       { title := "SQL が読むテーブルが、宣言された依存先に無いか、ノード自身であれば、変換は終了コード 3 で断る。依存先に挙げた Dataform のアサーションのビューを読むクエリがあれば、終了コード 4 で断る",
         description := {
           summary := "それより前の判定（成果物、解析器、スキーマの宣言、ノードの種類）を通ったときのことである。どちらが正しいかを推測せず、食い違いとして断る。宣言された依存先を SQL が読まないことは、食い違いとしない。アサーションへの依存は実行の順序だけに使い、そのビューの行については何も分からないので、読むクエリは対応範囲の外である。"
@@ -2122,9 +2127,10 @@ def requirements : List Entry := [
           technical := "渡された変換のどのスクリプトでも、トランザクションの始まりから終わりまでの、どの 2 つの文も、使う時刻は同じ種類である。文が呼び出すスクリプトの関数の本体の中のものも数える（step_one_clock）。ビューの問い合わせは、読む文の一部として動くが、スクリプトの文には現れない。そこで、トランザクションを開くスクリプトが読むどのビューも、それが読むビューを開いた計画の全体で、値が実行の時刻によりうる関数を呼び出さない（step_clock_views）。"
           limits := [.list [
             "トランザクションの外の文が読むビューも、同じノードのスクリプトがトランザクションを開くなら断る。",
+            "検査が見るビューの計画は、期限で行が消えることか、保存した値と計算した値の違いを変換が書き加えたビューでは、書き加える前で、更新されるテーブルを読む名前を替える前のものである。それと渡された計画の違いが、その 2 つと、ビューとしての形だけであることは、step_view_plans が述べる。",
             "書式を指定した CAST がどちらの時点を使うかは、公式の文書に無いので、ほかのどの種類とも違うものとして扱う。"]]
           trust := "どの関数が、トランザクションの始まりと文の始まりのどちらの時点を使うか（GoogleSql.Tree.nowKind?）と、値が実行の時刻によりうる関数の見分け方が正しいこと。" },
-        statements := [``Flowtract.Translate.step_one_clock, ``Flowtract.Translate.step_clock_views, ``Flowtract.Translate.clockFault?_none] },
+        statements := [``Flowtract.Translate.step_one_clock, ``Flowtract.Translate.step_clock_views, ``Flowtract.Translate.step_view_plans, ``Flowtract.Translate.clockFault?_none] },
       { title := "列の既定の値に書かれた CURRENT_TIMESTAMP の値は、NULL ではない TIMESTAMP の値とだけされ、同じ文の CURRENT_TIMESTAMP と等しいとはされない",
         description := {
           summary := "BigQuery は、既定の値を、行を書く時に計算する。その時点は、文の始まりの時点とは違いうる。"
@@ -2386,7 +2392,7 @@ def requirements : List Entry := [
           confirm := [
             { what := "マテリアライズドビューの問い合わせと、読む文に渡る内容の対応"
               how := "translate の出力で、ビューの節の計画がそのビューの SQL のとおりであり、読む文が、そのビューの名前を読んでいることを見る。" }]
-          notFormal := "まだ証明していない。answered_ev の仮定を、変換の結果から示す証明が残っている。検査した計画が何の計画であるかは、step_kept_checked が述べる。そのどちらかを変換が書き加えたビュー（期限で行が消えること、保存した値と計算した値の違い）で、それが渡された計画と、書き加えのほかで同じであることの証明も残っている。" },
+          notFormal := "まだ証明していない。answered_ev の仮定を、変換の結果から示す証明が残っている。検査した計画が何の計画であるかは step_kept_checked が、それと渡された計画の違いが、期限で行が消えることと、保存した値と計算した値の違いの書き加え、更新されるテーブルを読む名前の替え、ビューとしての形だけであることは step_view_plans が述べる。" },
         statements := [] },
       { title := "EXECUTE IMMEDIATE で実行する文字列の文からは、その前にスクリプトが宣言したどの変数も見えない",
         description := {
@@ -4534,10 +4540,10 @@ def requirements : List Entry := [
           confirm := [
             { what := "既存のテーブルの分割と列の並びが宣言とクエリのとおりで、複製のジョブがすべて成功すること"
               how := "テーブルの定義と、dbt の実行結果で確かめる" }]
-          technical := "文を書くのが上の場合だけであることは dbtStatement_copied、1 つずつ置き換えた結果がまとめて置き換えた結果と同じ行を持つことは copyAll_replaces が、行の一覧とそのパーティションについて述べる。分割の値が NULL か 1000 年より前の行があると、dbt は複製のジョブを書けない。検証では、文に加えた ASSERT の失敗として現れ、正常な実行の証明で除く必要がある。"
-          limits := "送る文が、新しい行の属する分割だけを置き換えることは、変換のたびに形を確かめ、step_replaces が、成功する実行について述べる。分割の列と、新しい行の列の対応は、渡されたノードの出力の列の名前から決まる。その名前の元になる、最後の文の後に見えるテーブルの列は、読んだ文が作る列と、順序まで同じである（step_scope_columns）。ノードの最後の版の列の名前も、それと同じである（script_names_columns）。置き換える文の形が違えば、Flowtract 自身の失敗として止まる。その形は、Flowtract の書いた文に解析器が返す木で決まるので、違うことが無いとは証明していない。最初の文の前と最後の文の後にキーの確認が加わった並びも含む。期限で消える行と写しの文が加わったときの全体の結果は述べず、そのノードは答えの警告（statements_added）が挙げる（step_replaces の Extended）。分割が NULL の古い行は残る。ジョブの途中の、一部だけが置き換わった状態は扱わない。"
+          technical := "文を書くのが上の場合だけであることは dbtStatement_copied、1 つずつ置き換えた結果がまとめて置き換えた結果と同じ行を持つことは copyAll_replaces が、行の一覧とそのパーティションについて述べる。まとめて置き換える MERGE の残す行がそれと同じであることは merge_copies が述べる。渡された変換のどれでも、複製の代わりに書いた文が、その MERGE を持つ決まった形に読めていることは step_copies_read が述べ、その形の文が、中間テーブルの行の分割だけを、丸ごと置き換え、ほかの分割の行を前のまま残すことは copies_run が述べる。その分割が、対象のテーブルを作った文の、分割の句のものと同じ（同じ列を同じ単位に切り捨てる）ことも、step_copies_read が述べる。その文が、スクリプト全体についての定理（step_branches_run、step_live_run）の語る文の並びの一部であることは、OfJobs.copies が述べる。別の形に読めるか、分割が違えば、変換は断る。分割の値が NULL か 1000 年より前の行があると、dbt は複製のジョブを書けない。検証では、文に加えた ASSERT の失敗として現れ、正常な実行の証明で除く必要がある。"
+          limits := "送る文が、新しい行の属する分割だけを置き換えることは、変換のたびに形を確かめ、step_replaces が、成功する実行について述べる。分割の列と、新しい行の列の対応は、渡されたノードの出力の列の名前から決まる。その名前の元になる、最後の文の後に見えるテーブルの列は、読んだ文が作る列と、順序まで同じである（step_scope_columns）。ノードの最後の版の列の名前も、それと同じである（script_names_columns）。置き換える文の形が違えば、Flowtract 自身の失敗として止まる。その形は、Flowtract の書いた文に解析器が返す木で決まるので、違うことが無いとは証明していない。最初の文の前と最後の文の後にキーの確認が加わった並びも含む。期限で消える行と写しの文が加わったときの全体の結果は述べず、そのノードは答えの警告（statements_added）が挙げる（step_replaces の Extended）。分割が NULL の古い行は残る。copies_run は、中間テーブルが実行の状態に在り、文がエラー無く終わる実行について述べる。ジョブの途中で一部だけが置き換わった状態と、止まった後の次の実行は、別の条件が述べる。"
           trust := "複製のジョブが、名前の示すパーティションだけを、中間テーブルの同じパーティションで置き換えること。" },
-        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.Translate.step_replaces, ``Flowtract.Translate.step_scope_columns, ``Flowtract.Translate.script_names_columns] },
+        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.GoogleSql.Tree.merge_copies, ``Flowtract.GoogleSql.Tree.copies_run, ``Flowtract.Translate.step_copies_read, ``Flowtract.Translate.step_replaces, ``Flowtract.Translate.step_scope_columns, ``Flowtract.Translate.script_names_columns] },
       { title := "dbt の microbatch のモデルは、成果物に無い期間の条件を本文から組み立て、どの期間のバッチについても検証し、組み立てられなければ対応範囲外とする",
         description := {
           summary := "dbt は、microbatch のモデルを期間ごとのバッチに分け、バッチのたびに、event_time の宣言されたテーブルを、その期間の行だけに絞って読む。この条件も、どのバッチを実行するかも、コンパイル結果には無い。Flowtract は、書かれた本文から、条件の付いたクエリを組み立てる。条件を除くとコンパイル結果のコードと同じになることを確かめ、期間は、値の分からない変数とする。"
@@ -4563,7 +4569,7 @@ def requirements : List Entry := [
                                                                                        scene := some {
                                                                                          who := "毎日更新されるテーブルの要件の責任者"
                                                                                          situation := "「注文番号は重複しない」が、今日だけでなく、毎日の更新の後も続くことを求めている"
-                                                                                         wants := "初回の作成と日々の更新の、どちらの証明も欠かせないことを知って、要件の書き方を考えておく" }, technical := "製品が証明を求める目標そのものについて述べる。求めるのは、その目標が成り立つことと、要件の条件が、結果のテーブルが性質を満たすことを含むことである。ほかの入力と開始時刻は、実行ごとに変わってよい。", limits := [.paragraph "毎回の入力がほかの前提を満たすことと、テーブルがパイプラインの外から書き換えられないことは、証明されない。外部で確かめる。", .paragraph "要件の条件が性質を含むことは、検証は確かめない: 書く人が証明するか、レビューで判断する。述べているのは形式モデルの上の成功した実行の列についてであり、実在のテーブルの実行の履歴についてではない。失敗した実行の後のテーブルの状態を形式モデルは与えないので、実在のテーブルに当てはまるのは、各回の更新前の状態が直前の成功した実行の結果であるときに限る。", .paragraph "上流の増分更新のテーブルの更新前の内容は、性質を持ち越す対象ではなく、ほかの入力と同じに扱う。"], notes := "実行の列は定理の中の数学的な対象であり、Flowtract は実行の履歴を保存も管理もしない。" },
+                                                                                         wants := "初回の作成と日々の更新の、どちらの証明も欠かせないことを知って、要件の書き方を考えておく" }, technical := "製品が証明を求める目標そのものについて述べる。求めるのは、その目標が成り立つことと、要件の条件が、結果のテーブルが性質を満たすことを含むことである。ほかの入力と開始時刻は、実行ごとに変わってよい。", limits := [.paragraph "毎回の入力がほかの前提を満たすことと、テーブルがパイプラインの外から書き換えられないことは、証明されない。外部で確かめる。", .paragraph "要件の条件が性質を含むことは、検証は確かめない: 書く人が証明するか、レビューで判断する。述べているのは形式モデルの上の成功した実行の列についてであり、実在のテーブルの実行の履歴についてではない。失敗した実行の後のテーブルの状態を形式モデルは与えないので、実在のテーブルに当てはまるのは、各回の更新前の状態が直前の成功した実行の結果であるときに限る。止まった実行が残しうる内容を述べられるなら、それを含めた定理がある（after_stopped_runs。copy_partitions についての別の条件が挙げる）。", .paragraph "上流の増分更新のテーブルの更新前の内容は、性質を持ち越す対象ではなく、ほかの入力と同じに扱う。"], notes := "実行の列は定理の中の数学的な対象であり、Flowtract は実行の履歴を保存も管理もしない。" },
         statements := [``Flowtract.Verify.Program.after_every_run, ``Flowtract.Verify.Program.after_every_run_parts, ``Flowtract.Verify.Program.postGoal_parts, ``Flowtract.Verify.Program.runGoal_parts, ``Flowtract.Verify.Halves.creation_alone_insufficient, ``Flowtract.Verify.Halves.preservation_alone_insufficient] },
       { title := "全件更新の処理が作成の処理と同じなら、全件更新の実行は、テーブルが無いときの作成の実行と同じ処理になる", description := { summary := "同じであるとは、変換した後の処理が同じ形であることをいう。証明目標は、テーブルが既にあって全件更新をする場合についても述べる。処理が同じなら、更新前の内容も読まないので、作成の場合と同じ議論で示せる。処理が違っても、全件更新のどの実行にも結果の同じ作成の実行があることを、証明を書く人が示せば、作成の場合の証明目標から全件更新の場合の証明目標が出る。事後条件については、要件の条件が、このノードの更新前の内容を取り除いた入力で成り立てば元の入力でも成り立つことも要る。結果が同じだと示せないときは、全件更新の処理についての議論が別に要る。読み取りは、全件更新のクエリを、作成のクエリと同じであってもそのまま持つ。",
                                                                                          scene := some {
@@ -4668,7 +4674,7 @@ def requirements : List Entry := [
             situation := "テーブルの有無や、作り直しを許すかどうかによって、動く文が変わる"
             wants := "どの場合についても、形式モデルに足りない結果や余分な結果が無いことを確かめる" }
           technical := "どの処理が実行されうるかは Update.segment_iff が、文の並びとノードの一致は script_nodes が、渡された変換の文の並びが、成果物の宣言から組み立てた文への解析器の答えから来ることは step_origin が述べる。証明目標で示したことが、文の並びを直したノード（解析木）のどの実行でも成り立つことは step_preserved が述べる。"
-          limits := "script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。渡された変換の全体では、変換の検査からこれらを導いた step_statements が述べる。失敗について一致を述べるのは、失敗しうるかどうかだけで、エラーの種類と、途中で失敗した後のテーブルの内容は述べない。形式モデルに直せない文を含む処理は、対応範囲外として断る。比べる相手は、読み取った後の文の並びである。変数と、スクリプトで定義した関数の呼び出しの置き換えは、Jobs.reads と Jobs.nodes が、元の文に許される結果が失われないという向きだけで、エラーの一部を除いて述べる。分岐、繰り返し、EXECUTE IMMEDIATE、手続きの呼び出し、ROLLBACK を文に書き直すことが、元のスクリプトの意味を保つことは、REQ-07 の条件「書かれたスクリプトに許される結果とエラーは、渡された変換が形式モデルに直した文にも許される」が扱う。行も列も変えないので読み飛ばした文が成功することは、外部で確認する前提である。外部の処理の答えは、契約の範囲で、文と形式モデルに同じものを与える。"
+          limits := "step_origin は、問い合わせ 1 つで作るノードについて、答えを読む前に、値の意味を持たない列としてどの列の型を書き直したかを述べない。script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。渡された変換の全体では、変換の検査からこれらを導いた step_statements が述べる。失敗について一致を述べるのは、失敗しうるかどうかだけで、エラーの種類と、途中で失敗した後のテーブルの内容は述べない。形式モデルに直せない文を含む処理は、対応範囲外として断る。比べる相手は、読み取った後の文の並びである。変数と、スクリプトで定義した関数の呼び出しの置き換えは、Jobs.reads と Jobs.nodes が、元の文に許される結果が失われないという向きだけで、エラーの一部を除いて述べる。分岐、繰り返し、EXECUTE IMMEDIATE、手続きの呼び出し、ROLLBACK を文に書き直すことが、元のスクリプトの意味を保つことは、REQ-07 の条件「書かれたスクリプトに許される結果とエラーは、渡された変換が形式モデルに直した文にも許される」が扱う。行も列も変えないので読み飛ばした文が成功することは、外部で確認する前提である。外部の処理の答えは、契約の範囲で、文と形式モデルに同じものを与える。"
           trust := "枠組みが実際に、組み立てたとおりの文を送ること。" },
         statements := [``Flowtract.GoogleSql.Tree.script_nodes, ``Flowtract.Translate.step_statements, ``Flowtract.GoogleSql.Core.Update.segment_iff, ``Flowtract.Translate.step_origin, ``Flowtract.Translate.step_converts, ``Flowtract.Translate.step_preserved, ``Flowtract.Translate.Jobs.reads, ``Flowtract.Translate.Jobs.nodes] },
       { title := "作成・増分実行・全件更新のどの場合も、更新の後のテーブルの列は、読み取った出力の列と、名前・型・順序まで同じである",
@@ -4765,7 +4771,33 @@ def requirements : List Entry := [
             { what := "使っている関数が依るもの（実行する利用者、エンジンの版、タイムゾーンの規則など）が、2 回の実行で同じであること"
               how := "その関数の公式の説明を読み、2 回の実行の条件を見比べる" }]
           notFormal := "命題（run_unique）は、その関数の値が 2 回の実行で同じであることを仮定する。SESSION_USER のように、利用者やエンジンに依る関数では、時刻と入力が同じでも値が違いうるので、証明する根拠が無い。解消するには、依るもの（Rest）ごとに、それが 2 回の実行で同じならば値も同じであることを、関数の意味に加える。" },
-        statements := [] }],
+        statements := [] },
+      { title := "パーティションを 1 つずつ複製で置き換える更新が途中で止まっても、作成者の前提が、混ざった内容でも成り立ち、ほかの文がテーブルを変えないなら、次の実行は証明の対象であり、パーティション 1 つずつについての性質は保たれる",
+        description := {
+          summary := [.paragraph "copy_partitions のジョブは、1 つずつ終わる。途中と、途中で止まった後のテーブルでは、どのパーティションも、丸ごと新しい内容か、丸ごと元の内容である。どれがどちらであるかは決まらない。",
+            .paragraph "次の実行の証明は、前の実行が終わりまで行ったことを仮定しない。次の実行では、時刻も、読む元のテーブルも、上流の増分更新のテーブルも、止まった実行のときと違ってよい。Flowtract が実行の前の行について仮定するのは、列の型のような行の形だけで、混ざった内容でも成り立つ。作成者がその行について置いた前提は、混ざった内容でも成り立たなければならない。",
+            .paragraph "パーティション 1 つずつについての性質（どの行もある条件を満たす、同じ日の中でキーが重複しない）は、止まった実行を含めて、何回実行した後にも成り立つ。いくつかのパーティションにまたがる性質は、そうとは限らない。行のパーティションが変わると、同じキーの行が、元の日と新しい日の両方に在ることがある。"]
+          scene := some {
+            who := "大きなテーブルを、copy_partitions で日ごとに置き換えるデータ開発者"
+            situation := "夜の実行が、10 日分のうち 4 日分を置き換えたところで止まり、朝にもう一度実行する"
+            wants := "2 度目の実行の結果も、証明した要件を満たすかを知る" }
+          confirm := [
+            { what := "作成者が置いた、実行の前のテーブルの行についての前提が、途中で止まった実行の残した内容でも成り立つこと"
+              how := "前提がパーティション 1 つずつについてのものなら、前の内容と新しい内容で成り立てばよい。テーブル全体でのキーの一意性のような前提は、止まった実行の後に、次の実行の前にテーブルを調べる" },
+            { what := "次の実行を始める時に、止まった実行の複製のジョブが、まだ動いていないこと"
+              how := "BigQuery のジョブの一覧で、対象のテーブルへのコピーのジョブが、すべて終わっていることを見る" }]
+          technical := [.list [
+            "ジョブのどの一部が終わっても、残る内容がこの形であることは copyAll_part と copyAll_partly が、この形がそれより広くないことは partly_iff が、まとめて置き換える MERGE との関係は merge_copies が、渡された変換の、複製の代わりに書いた文との関係は copies_run と step_copies_read が述べる。",
+            "次の実行の入力が証明の対象であることは stopped_admissible が、終わりまで行った実行の残す行が、期待するスキーマに合うこと（だから、混ざった内容の行も合うこと）は left_fits が、何回かの実行の後の性質は after_stopped_runs と after_partial_copies が述べる。",
+            "閉包のノードが読むのは、宣言された依存先だけであり、並びでより前にあるノードの作った表か、宣言された入力である（step_reads_declared）。プロジェクトのモデルが作るテーブルを、source() で入力として読むモデルは、対応範囲外の理由を持つ（source_of_node_unsupported）。だから、copy_partitions で更新するテーブルについては、同じ実行の中で、置き換えの途中の内容を読むノードは無い。ほかの書き手が書くテーブルの、文と文の間の内容については、ここでは述べない。過去の時点の内容（FOR SYSTEM_TIME AS OF）を読むときは、別の入力として扱い、中身については行の形だけを仮定するので、途中の内容であってもよい。",
+            "またがる性質が崩れる例は partly_repeats_key が挙げる。"]]
+          limits := [.paragraph "パイプラインの外から読む人に、途中の内容が見えないことは、保証しない。",
+            .paragraph "止まった実行は、終わりまで行けば成功したものとする。止まる前の内容とは、ジョブの並びの直前と直後の内容である。同じテーブルを変える pre-hook や post-hook があれば、それらは実行の前と後の内容と違うので、after_partial_copies は当てはまらず、残りうる内容を after_stopped_runs に与える。",
+            .paragraph "定理が述べるのは、検証の対象のテーブルについてである。閉包の上流のテーブルが copy_partitions で更新され、その更新が止まったときの内容は、次の実行のほかの入力と同じに扱う。それが、期待するスキーマと作成者の前提に合うことは、stopped_admissible の仮定である。",
+            .paragraph "失敗したノードだけの再実行（dbt retry）は、含まない。閉包の全体の、新しい実行について述べる。"]
+          trust := "dbt が、ノードを依存の順に実行し、あるノードのすべてのジョブが終わってから、それを読むノードを始めること。複製のジョブが、名前の示すパーティションだけを置き換えること。1 つのジョブの書き込みが、終わる時に 1 度に起こることは、BigQuery の公式の文書（REST の Job の、テーブルのコピーの writeDisposition）による。" },
+        statements := [``Flowtract.Adapter.copyAll_part, ``Flowtract.Adapter.copyAll_partly, ``Flowtract.Adapter.partly_iff, ``Flowtract.GoogleSql.Tree.merge_copies, ``Flowtract.GoogleSql.Tree.copies_run, ``Flowtract.Translate.step_copies_read, ``Flowtract.Translate.step_reads_declared,
+          ``Flowtract.Adapter.Dbt.source_of_node_unsupported, ``Flowtract.Verify.Program.left_fits, ``Flowtract.Verify.stopped_admissible, ``Flowtract.Verify.Program.after_stopped_runs, ``Flowtract.Verify.Program.after_partial_copies, ``Flowtract.Adapter.partly_repeats_key] }],
     theorems := [``Flowtract.Adapter.dataformByKey_merge, ``Flowtract.Adapter.dbtByKey_merge, ``Flowtract.Examples.Interface.update_mapping, ``Flowtract.Examples.Interface.unknown_key_reported, ``Flowtract.verify_sound] },
   { id := "REQ-33",
     title := "対応している関数を、変換が実際に使う表から示し、根拠の無い「対応済み」を表示しない",
