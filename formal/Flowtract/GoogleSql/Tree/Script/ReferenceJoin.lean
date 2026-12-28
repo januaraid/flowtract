@@ -306,7 +306,8 @@ theorem marks_moved (μ : Nat → Meaning) (n : Nat) : (marks n).map (unmark μ)
 
 /-- The statements that have no place in the script get the time of the statement before them. -/
 theorem fill {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ M, Can i k M) {κ : Nat → Nat × Meaning} : ∀ {ls is : List Nat}, ls.Sublist is → is.Nodup → (∀ i ∈ ls, Can i (κ i).1 (κ i).2) →
-    ∀ {n : Nat}, (n :: ls.map fun i => (κ i).1).Pairwise (· ≤ ·) → ∃ κ' : Nat → Nat × Meaning, (∀ i, Can i (κ' i).1 (κ' i).2) ∧ (n :: is.map fun i => (κ' i).1).Pairwise (· ≤ ·) ∧ ∀ i ∈ ls, κ' i = κ i := by
+    ∀ {n : Nat}, (n :: ls.map fun i => (κ i).1).Pairwise (· ≤ ·) → ∃ κ' : Nat → Nat × Meaning, (∀ i, Can i (κ' i).1 (κ' i).2) ∧ (n :: is.map fun i => (κ' i).1).Pairwise (· ≤ ·) ∧ (∀ i ∈ ls, κ' i = κ i) ∧
+      ∀ B, n ≤ B → (∀ i ∈ ls, (κ i).1 ≤ B) → ∀ i ∈ is, (κ' i).1 ≤ B := by
   have put : ∀ {n : Nat} {x : Nat × Meaning} {i : Nat} {is : List Nat} {κ' : Nat → Nat × Meaning}, i ∉ is → n ≤ x.1 → (x.1 :: is.map fun j => (κ' j).1).Pairwise (· ≤ ·) →
       (n :: (i :: is).map fun j => (if j = i then x else κ' j).1).Pairwise (· ≤ ·) := fun {n x i is κ'} hi hx h => by
     have e : (is.map fun j => (if j = i then x else κ' j).1) = is.map fun j => (κ' j).1 :=
@@ -322,25 +323,29 @@ theorem fill {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ M, Can 
   induction h with
   | slnil =>
     intro _ _ n _
-    exact ⟨fun i => (n, (hC i n).choose), fun i => (hC i n).choose_spec, List.pairwise_singleton .., nofun⟩
+    exact ⟨fun i => (n, (hC i n).choose), fun i => (hC i n).choose_spec, List.pairwise_singleton .., nofun, nofun⟩
   | @cons ls is i h ih =>
     intro hd hc n hn
     obtain ⟨h1, h2⟩ := List.nodup_cons.1 hd
-    obtain ⟨κ', h3, h4, h5⟩ := ih h2 hc hn
-    refine ⟨fun j => if j = i then (n, (hC i n).choose) else κ' j, fun j => ?_, put h1 (Nat.le_refl _) h4, fun j hj => ?_⟩
+    obtain ⟨κ', h3, h4, h5, h8⟩ := ih h2 hc hn
+    refine ⟨fun j => if j = i then (n, (hC i n).choose) else κ' j, fun j => ?_, put h1 (Nat.le_refl _) h4, fun j hj => ?_, fun B hB hb j hj => ?_⟩
     · dsimp only
       split
       · rename_i e; rw [e]; exact (hC i n).choose_spec
       · exact h3 j
     · dsimp only
       rw [ite_eq_right fun e : j = i => h1 (e ▸ h.subset hj)]; exact h5 j hj
+    · dsimp only
+      split
+      · exact hB
+      · rename_i e; exact h8 B hB hb j ((List.mem_cons.1 hj).resolve_left e)
   | @cons_cons ls is i h ih =>
     intro hd hc n hn
     obtain ⟨h1, h2⟩ := List.nodup_cons.1 hd
     rw [List.map_cons] at hn
     obtain ⟨h6, h7⟩ := List.pairwise_cons.1 hn
-    obtain ⟨κ', h3, h4, h5⟩ := ih h2 (fun i hi => hc i (List.mem_cons_of_mem _ hi)) h7
-    refine ⟨fun j => if j = i then κ i else κ' j, fun j => ?_, put h1 (h6 _ List.mem_cons_self) h4, fun j hj => ?_⟩
+    obtain ⟨κ', h3, h4, h5, h8⟩ := ih h2 (fun i hi => hc i (List.mem_cons_of_mem _ hi)) h7
+    refine ⟨fun j => if j = i then κ i else κ' j, fun j => ?_, put h1 (h6 _ List.mem_cons_self) h4, fun j hj => ?_, fun B _ hb j hj => ?_⟩
     · dsimp only
       split
       · rename_i e; rw [e]; exact hc i List.mem_cons_self
@@ -349,8 +354,14 @@ theorem fill {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ M, Can 
       split
       · rename_i e; rw [e]
       · rename_i e; exact h5 j ((List.mem_cons.1 hj).resolve_left e)
+    · dsimp only
+      split
+      · exact hb i List.mem_cons_self
+      · rename_i e; exact h8 B (hb i List.mem_cons_self) (fun k hk => hb k (List.mem_cons_of_mem _ hk)) j ((List.mem_cons.1 hj).resolve_left e)
 
 /-! ## The script that was read, under one choice -/
+
+variable {g : Nat → String → List Value → Prop} {G : Meaning → String → List Value → Prop}
 
 /-- 意味: 場所 `a` に選べる意味。読んだ文の場所では、その番号の文に選べるもので、読まない場所では、読まない部分の印だけである。どの場所のものも、どれかの番号の文に選べる。 -/
 def Placed (Can : Nat → Nat → Meaning → Prop) (a : List Nat × Reading α) (k : Nat) (M : Meaning) : Prop :=
@@ -368,6 +379,12 @@ theorem placed_some {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ 
 
 /-- 意味: 場所を書き添えた、読んだ部分の読み方。 -/
 def places (α : Type) : Parts (List Nat × Reading α) := ⟨fun a => a.2.on = true, (·.2.meaning), (·.2.vars), (·.2.stmt), (·.2.cond)⟩
+
+theorem placed_drops {Can : Nat → Nat → Meaning → Prop} (hG : ∀ i k M, Can i k M → ∀ n r, g k n r → G M n r) : Drops (Placed Can) (places α) g G := fun a k M h hr n r hn => by
+  unfold Placed at h
+  rw [ite_eq_left (show a.2.on = true from hr)] at h
+  obtain ⟨⟨i, hi⟩, _⟩ := h
+  exact hG i k M hi n r hn
 
 theorem ends_same {σ : Type} {W W' : Control.World α σ} : ∀ (f : Flow α), (∀ a ∈ f.places, W.step a = W'.step a ∧ W.test a = W'.test a) → f.Ends W = f.Ends W'
   | .done, _ | .raise .., _ => rfl
@@ -426,8 +443,9 @@ structure Timed (Can : Nat → Nat → Meaning → Prop) (s n : Nat) (κ : Nat �
 * `o` — 終わり方 -/
 theorem chosen_list {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ M, Can i k M) {p : Flow α} {gs : List (List ReadStmt)} {n : Nat} {r : Flow (Reading α)}
     (hr : p.Reads (mark 0) false (withMeanings (marks n) gs) r) {t : Nat} {τ : List Nat × Reading α → Nat} {μ : List Nat × Reading α → Meaning} (h : Chosen (Placed Can) t r.numbered.places τ μ)
-    {E : String → Option Bool} {S : Meaning → Tables} {s : State} {o : Out State} (hs : r.numbered.Ends (reads (Parts.under (places α) μ) E S) s o) :
-    ∃ κ, Timed Can t n κ ∧ ∃ r', p.Reads (mark 0) false (withMeanings ((List.range n).map fun i => (κ i).2) gs) r' ∧ r'.Ends (reads (readings α) E S) s o := by
+    {E : String → Option Bool} {S : Meaning → Tables} {s : State} {o : Out State} (hs : r.numbered.Ends (losing G (Parts.under (places α) μ) E S) s o) :
+    ∃ κ, Timed Can t n κ ∧ ∃ r', p.Reads (mark 0) false (withMeanings ((List.range n).map fun i => (κ i).2) gs) r' ∧ r'.Ends (losing G (readings α) E S) s o ∧
+      ∀ B, t ≤ B → (∀ a ∈ r.numbered.places, τ a ≤ B) → ∀ i < n, (κ i).1 ≤ B := by
   classical
   obtain ⟨h1, h2⟩ := Reads.places hr
   have h1 := h1.trans (withMeanings_sublist gs (marks n))
@@ -465,8 +483,8 @@ theorem chosen_list {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ 
   have ho : (t :: ls.map fun i => (pick i).1).Pairwise (· ≤ ·) := by
     rw [← e2, List.map_map, List.map_congr_left (g := τ) fun a ha => by show (pick (idx a)).1 = _; rw [hp a ha]]
     exact h.ordered.sublist (.cons_cons _ (List.filter_sublist.map _))
-  obtain ⟨κ, h5, h6, h7⟩ := fill hC h3 List.nodup_range hc ho
-  refine ⟨κ, ⟨h5, h6⟩, r.map (Reading.move (unmark fun i => (κ i).2)), ?_, ?_⟩
+  obtain ⟨κ, h5, h6, h7, h9⟩ := fill hC h3 List.nodup_range hc ho
+  refine ⟨κ, ⟨h5, h6⟩, r.map (Reading.move (unmark fun i => (κ i).2)), ?_, ?_, fun B hB hb i hi => h9 B hB (fun j hj => ?_) i (List.mem_range.2 hi)⟩
   · have := Reads.moved (unmark fun i => (κ i).2) hr
     rwa [← withMeanings_moved, marks_moved, unmark_none] at this
   · rw [← numbered_map, ends_map]
@@ -482,9 +500,12 @@ theorem chosen_list {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ 
         unfold Placed at h8
         rw [hon] at h8
         rw [h2 a.2 (e0 ▸ List.mem_map_of_mem ha) hon, unmark_none]; exact h8.symm
-    have e3 : ∀ M, (a.2.move (unmark fun i => (κ i).2)).meaning = M → (reads (Parts.under (places α) fun _ => M) E S).step a = (reads (readings α) E S).step (a.2.move (unmark fun i => (κ i).2)) ∧
-        (reads (Parts.under (places α) fun _ => M) E S).test a = (reads (readings α) E S).test (a.2.move (unmark fun i => (κ i).2)) := fun M h => by subst h; exact ⟨rfl, rfl⟩
+    have e3 : ∀ M, (a.2.move (unmark fun i => (κ i).2)).meaning = M → (losing G (Parts.under (places α) fun _ => M) E S).step a = (losing G (readings α) E S).step (a.2.move (unmark fun i => (κ i).2)) ∧
+        (losing G (Parts.under (places α) fun _ => M) E S).test a = (losing G (readings α) E S).test (a.2.move (unmark fun i => (κ i).2)) := fun M h => by subst h; exact ⟨rfl, rfl⟩
     exact e3 _ e
+  · rw [← e2] at hj
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hj
+    rw [hp a ha]; exact hb a (List.mem_filter.1 ha).1
 
 /-! ## One job -/
 
@@ -507,24 +528,24 @@ theorem chosen_list {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ 
 * `m` — 始まりの状態
 * `s` — 読んだものの始まりの状態と時刻
 * `k` — 追う深さ -/
-theorem job_permits {W : World} {S : Meaning → Tables} {P : String → Bool} {rd : String → Prop} {wr : Writes} {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ M, Can i k M) (hS : W.Still rd wr S)
+theorem job_permits {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Can : Nat → Nat → Meaning → Prop} (hG : ∀ i k M, Can i k M → ∀ n r, W.Off P k n r → G M n r) (hC : ∀ i k, ∃ M, Can i k M) (hS : W.Still rd wr S)
     (hP : ∀ M n r, P n = true → ¬ S M n r) {p : Flow α} {gs : List (List ReadStmt)} {n : Nat} {r : Flow (Reading α)} (hr : p.Reads (mark 0) false (withMeanings (marks n) gs) r)
     {code : Code} {Γ Γ' : Scene} (h : Matched W S P rd wr (Placed Can) (places α) Γ code.trail r.numbered Γ') {m : Memory} {s : State × Nat} (h0 : Level W S P wr Γ m s) (k : Nat) :
     (∀ t, code.Succeeds W k m t → ∃ κ, Timed Can s.2 n κ ∧ ∃ r', p.Reads (mark 0) false (withMeanings ((List.range n).map fun i => (κ i).2) gs) r' ∧
-        ((∃ u, r'.Ends (reads (readings α) W.there S) s.1 (.on u) ∧ ∃ j, Level W S P wr Γ' t (u, j)) ∨ ∃ u, r'.Ends (reads (readings α) W.there S) s.1 (.fail u))) ∧
+        ((∃ u, r'.Ends (losing G (readings α) W.there S) s.1 (.on u) ∧ ∃ j, Level W S P wr Γ' t (u, j) ∧ s.2 ≤ j ∧ ∀ i < n, (κ i).1 ≤ j) ∨ ∃ u, r'.Ends (losing G (readings α) W.there S) s.1 (.fail u))) ∧
       ∀ t, code.Run W k m (.failed t) → ∃ κ, Timed Can s.2 n κ ∧ ∃ r', p.Reads (mark 0) false (withMeanings ((List.range n).map fun i => (κ i).2) gs) r' ∧
-        ∃ u, r'.Ends (reads (readings α) W.there S) s.1 (.fail u) := by
-  obtain ⟨h3, h4⟩ := straight_choice (straight_sim (placed_some hC) hS hP h) (placed_some hC) (numbered_nodup r) (n := k) h0
+        ∃ u, r'.Ends (losing G (readings α) W.there S) s.1 (.fail u) := by
+  obtain ⟨h3, h4⟩ := straight_choice (straight_sim (placed_some hC) hS hP h) (placed_drops hG) (placed_some hC) (numbered_nodup r) (n := k) h0
   have last : ∀ o, code.trail.Run W k m o → o.halts → ∃ κ, Timed Can s.2 n κ ∧ ∃ r', p.Reads (mark 0) false (withMeanings ((List.range n).map fun i => (κ i).2) gs) r' ∧
-      ∃ u, r'.Ends (reads (readings α) W.there S) s.1 (.fail u) := fun o ho hh => by
+      ∃ u, r'.Ends (losing G (readings α) W.there S) s.1 (.fail u) := fun o ho hh => by
     obtain ⟨τ, μ, h5, u, h6⟩ := h4 o ho hh
-    obtain ⟨κ, h7, r', h8, h9⟩ := chosen_list hC hr h5 h6
+    obtain ⟨κ, h7, r', h8, h9, _⟩ := chosen_list hC hr h5 h6
     exact ⟨κ, h7, r', h8, u, h9⟩
   refine ⟨fun t ht => ?_, fun t ht => last _ (failed_trail ht) trivial⟩
   rcases succeeds_trail ht with ht | ⟨o, ho, hh⟩
   · obtain ⟨τ, μ, h5, h6⟩ := h3 t ht
-    rcases h6 with ⟨u, h6, h10⟩ | ⟨u, h6⟩ <;> obtain ⟨κ, h7, r', h8, h9⟩ := chosen_list hC hr h5 h6
-    · exact ⟨κ, h7, r', h8, .inl ⟨u.1, h9, u.2, h10⟩⟩
+    rcases h6 with ⟨u, h6, h10, h11, h12⟩ | ⟨u, h6⟩ <;> obtain ⟨κ, h7, r', h8, h9, h13⟩ := chosen_list hC hr h5 h6
+    · exact ⟨κ, h7, r', h8, .inl ⟨u.1, h9, u.2, h10, h11, h13 _ h11 h12⟩⟩
     · exact ⟨κ, h7, r', h8, .inr ⟨u, h9⟩⟩
   · obtain ⟨κ, h7, r', h8, h9⟩ := last o ho hh
     exact ⟨κ, h7, r', h8, .inr h9⟩

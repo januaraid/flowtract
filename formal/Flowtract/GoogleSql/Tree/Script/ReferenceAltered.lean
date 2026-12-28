@@ -825,13 +825,13 @@ theorem alterOf_replaced {s : Tree.Scope} {place : Option String} {name : String
 * `name`、`before`、`acts` — テーブル、文の前の列、書かれた操作
 * `I` — 起こる意味と状態
 * `wr` — 書いてよい名前 -/
-theorem sim_altered {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {as : List α}
+theorem sim_altered {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {as : List α}
     {name : String} {before : List HeldColumn} {acts : List Alteration} {cs' : List Command} {I : Meaning → Meaning → State → Prop} (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r)
     (hs : Γ.saved = none) (hq : ∀ m, ¬ W.refuses m (.altered name acts))
     (hW : W.Timely Γ (fun k M => ∀ a ∈ as, Can a k M) fun N m => Altered (m.meaning N) (S N) name before acts m.tables)
     (hc : CoversBy S W.there I (fun M N st => Altered M (S N) name before acts st) cs')
-    (hi : ∀ {m s} k M, Like W S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) (hr : Reads R Γ P as cs') (hu : ∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds.written) :
-    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.alter name before acts) (as.foldr .stmt .done) := by
+    (hi : ∀ {m s} k M, Like W S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) (hr : Reads R Γ P as cs') (hu : ∀ c ∈ cs', (∀ n ∈ c.writes ++ c.dropped, wr n) ∧ c.Leaves Γ.holds.written) :
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.alter name before acts) (as.foldr .stmt .done) := by
   refine sim_covered (Q := fun m M => told (Altered (m.meaning M) (W.before m.tables M) name before acts m.tables)) hP (fun {n m _} hm => ?_) (fun {m N r} h => ?_) hW hc hi hr hu
   · have hk : ¬ (m.saved.isSome = true ∨ W.refuses m (.altered name acts)) := fun h => h.elim (fun h => by rw [hm, hs] at h; cases h) (hq m)
     cases n <;> exact fun ho => ho.elim (fun h => absurd h.1 hk) id

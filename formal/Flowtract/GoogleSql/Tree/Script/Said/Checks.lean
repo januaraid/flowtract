@@ -21,7 +21,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd : String → Prop} {wr : Writes} {Γ : Scene} {Can : List Nat × Reading α → Nat → Meaning → Prop}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Γ : Scene} {Can : List Nat × Reading α → Nat → Meaning → Prop}
 
 /-! ## Statements that are passed over -/
 
@@ -475,7 +475,7 @@ theorem Covers.checked {E : String → Option Bool} {I : Meaning → Meaning →
 * `S` — 前からあるものの内容
 * `P` — 書かれたテーブルのものでない名前
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ` — 文の前に見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `as` — 読んだ文の場所
@@ -483,13 +483,13 @@ theorem Covers.checked {E : String → Option Bool} {I : Meaning → Meaning →
 * `ks`、`ls` — 前と後の確かめ
 * `cs` — 書かれた文
 * `cs'` — 確かめのほかに読んだ文 -/
-theorem checked_matched {as : List (List Nat × Reading α)} {I : Meaning → Meaning → State → Prop} {ks cs cs' ls : List Command} (hu : (Code.tables cs).Uses rd wr) (hv : ∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds.written)
+theorem checked_matched {as : List (List Nat × Reading α)} {I : Meaning → Meaning → State → Prop} {ks cs cs' ls : List Command} (hu : (Code.tables cs).Uses rd wr) (hv : ∀ c ∈ cs', (∀ n ∈ c.writes ++ c.dropped, wr n) ∧ c.Leaves Γ.holds.written)
     (hb : Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) (hc : ∀ j k, (Γ.saved = none → j = k) → ∀ a ∈ as, Can a j (W.meaning j k Γ.zone)) (h : Covers S W.there I cs cs')
     (hi : ∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) (hk : ∀ M N st, I M N st → ∀ c ∈ ks, Weighs M (st.tables (S N)) c)
     (hl : ∀ M N st t, I M N st → Did W.there S M N st cs' (.ok t) → ∀ c ∈ ls, Weighs M (t.tables (S N)) c) (hks : ∀ c ∈ ks ++ ls, c.writes ++ c.dropped = []) (hr : Reads (places α) Γ P as (ks ++ (cs' ++ ls))) :
     Matched W S P rd wr Can (places α) Γ (.tables cs) (as.foldr .stmt .done) Γ :=
   .tables hu (fun c hc' => by
-      have no : c ∈ ks ++ ls → c.Leaves wr ∧ c.Leaves Γ.holds.written := fun h => ⟨leaves_nothing (hks c h), leaves_nothing (hks c h)⟩
+      have no : c ∈ ks ++ ls → (∀ n ∈ c.writes ++ c.dropped, wr n) ∧ c.Leaves Γ.holds.written := fun h => ⟨fun n hn => (by rw [hks c h] at hn; cases hn), leaves_nothing (hks c h)⟩
       rcases List.mem_append.1 hc' with h1 | h1
       · exact no (List.mem_append_left _ h1)
       · exact (List.mem_append.1 h1).elim (hv c) fun h2 => no (List.mem_append_right _ h2))
@@ -502,7 +502,7 @@ theorem checked_matched {as : List (List Nat × Reading α)} {I : Meaning → Me
 * `S` — 前からあるものの内容
 * `P` — 書かれたテーブルのものでない名前
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ` — 見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `as` — 読んだ文の場所
@@ -514,7 +514,7 @@ theorem idle_matched {as : List (List Nat × Reading α)} {ls : List Command} (h
     (fun _ h => absurd h List.not_mem_nil) nofun (.inl hs) hc (.refl _) hl (fun _ _ _ _ _ hc => absurd hc List.not_mem_nil) (fun M N st t hi hd => by cases hd; exact hi) hks hr
 
 theorem tables_nil {n : Nat} {m : Memory} : (Code.tables []).Run W n m (.on m) := by
-  cases n <;> exact .inr ⟨by simp, m.now, W.meaning (m.saved.elim m.now (·.time)) m.now m.zone, Nat.le_refl _, rfl, .inl ⟨.ok m.tables, rfl, rfl⟩⟩
+  cases n <;> exact .inr ⟨by simp, m, W.meaning (m.saved.elim m.now (·.time)) m.now m.zone, .refl, rfl, .inl ⟨.ok m.tables, rfl, rfl⟩⟩
 
 theorem idle_before {β : Type} {R : Parts β} {Can : β → Nat → Meaning → Prop} {Γ' : Scene} {p : Code} {f g : Flow β} (h : Matched W S P rd wr Can R Γ (.tables []) f Γ) (h' : Matched W S P rd wr Can R Γ p g Γ') :
     Matched W S P rd wr Can R Γ p (f.append g) Γ' := .alike (q := .seq (.tables []) p) (fun _ m _ h1 => run_seq.2 (.inl ⟨m, tables_nil, h1⟩)) (.seq h h')
@@ -535,7 +535,7 @@ theorem idle_after {β : Type} {R : Parts β} {Can : β → Nat → Meaning → 
 * `S` — 前からあるものの内容
 * `P` — 書かれたテーブルのものでない名前
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ` — 文の前に見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `ts` — 渡した前提の文の並び

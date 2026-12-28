@@ -11,7 +11,7 @@ import Flowtract.Translate.ReferenceNodes
   which it is run, which differ only inside a transaction (there `j` is its start). It is asked for all `j` and `k`, so that the forms of a transaction can be added to `Says`; for a script
   without one only `j = k` matters;
 * that no view the script reads depends on a table it writes (`World.Still`; `Translate.step_live_run` has it from the translation);
-* the premises of `step_written_run`: one job, a node that the answer does not name with `works_on_copy` (or to which only checks of keys were added), a pipeline that cannot fail, and the contents of the tables: an input that is only read may change between two statements (`Delivered.Moments`, the warning `statement_in_parts`).
+* the premises of `step_written_run`: one job, a node that the answer does not name with `works_on_copy` (or to which only checks of keys were added), a pipeline that cannot fail, rows that go by expiration only where a table has one and only past their age (`Overdue`), and the contents of the tables: an input that is only read may change between two statements (`Delivered.Moments`, the warning `statement_in_parts`).
 -/
 
 namespace Flowtract.Translate
@@ -29,11 +29,11 @@ def partRole (a : Part) : Role := match a.shape with
   | _ => .other
 
 /-- 意味: `KeepsWritten` のうち、`Says` の形のスクリプトについてのもの。`Matched` は求めない。 -/
-def KeepsSaid (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat) → Prop) (is : List Nat) (names : List String) (t : Desk) (before : Scope) (texts : List String) (start : GoogleSql.Tree.Names)
+def KeepsSaid (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat) → Prop) (L : String → Prop) (all : List GoogleSql.Tree.Command) (is : List Nat) (names : List String) (t : Desk) (before : Scope) (texts : List String) (start : GoogleSql.Tree.Names)
     (outs : List (String × String)) {U : Type} (T : Nat → FullTables U) (its : List (String × Item)) (ns : List Node) : Prop :=
   ∀ (world : Nat → Nat → String → GoogleSql.Core.World), (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular D (world j k n)) →
     (∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → normal (E.with names fun n => world (τ n) (σ n) n) ρ) → ∀ (x : ReadJob Part) (p : Flow Part), t.readJobs 0 before texts = some [x] → FromTexts t 0 texts [p] [x] →
-    ∀ (W : GoogleSql.Tree.Reference.World) (rd : String → Prop) (wr : GoogleSql.Tree.Reference.Writes), W.there = (start.has.lookup ·) → W.Still rd wr (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) →
+    ∀ (W : GoogleSql.Tree.Reference.World) (rd wr : String → Prop), Overdue L all world W.Gone → W.there = (start.has.lookup ·) → W.Still rd wr (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) →
     (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) →
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r → (∀ a ∈ r.places, a.Uses rd wr) →
     ∀ (code : Code) (Γ : GoogleSql.Tree.Reference.Scene), Says W partRole isScriptVar {} code p r Γ → ∀ k : Nat,
@@ -49,13 +49,13 @@ theorem case_limiting (d : Delivered) (cs : List ContractDecl) (p : String → G
   have key : ∀ s, GoogleSql.Tree.hasMeaning ("GoogleSQL:" ++ s) ≠ false → e.name ≠ "GoogleSQL:" ++ s := fun s hu hs => absurd (hs ▸ (externs_not_builtin cs e he s hs).2) hu
   exact ⟨key "$type_length" (by decide +kernel), key "$type_digits" (by decide +kernel)⟩
 
-theorem KeepsWritten.said {D : Decls} {E : RunWorld} {normal : RunWorld → (String → Nat) → Prop} {is : List Nat} {names : List String} {t : Desk} {before : Scope} {texts : List String} {start : GoogleSql.Tree.Names}
-    {outs : List (String × String)} {U : Type} {T : Nat → FullTables U} {its : List (String × Item)} {ns : List Node} (h : KeepsWritten D E normal is names t before texts start outs T its ns)
+theorem KeepsWritten.said {D : Decls} {E : RunWorld} {normal : RunWorld → (String → Nat) → Prop} {L : String → Prop} {all : List GoogleSql.Tree.Command} {is : List Nat} {names : List String} {t : Desk} {before : Scope} {texts : List String} {start : GoogleSql.Tree.Names}
+    {outs : List (String × String)} {U : Type} {T : Nat → FullTables U} {its : List (String × Item)} {ns : List Node} (h : KeepsWritten D E normal L all is names t before texts start outs T its ns)
     (own : ∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before (T M.moment).stored its start M n r)
     (limits : ∀ w m, (GoogleSql.Tree.meaning D w m).Limiting) :
-    KeepsSaid D E normal is names t before texts start outs T its ns := by
-  intro world hw normal x p hj hp W rd wr hW hS hA r hr hu code Γ hc k
-  refine h world hw normal x p hj hp W isScriptVar rd wr hW hS own r hr code [] Γ ?_ k
+    KeepsSaid D E normal L all is names t before texts start outs T its ns := by
+  intro world hw normal x p hj hp W rd wr hg hW hS hA r hr hu code Γ hc k
+  refine h world hw normal x p hj hp W isScriptVar rd wr hg hW hS own r hr code [] Γ ?_ k
   rw [hc.trail]
   refine (GoogleSql.Tree.Reference.said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hc (fun _ _ => trivial) _ ?_ hu).weaker (Γ := .first []) fun _ _ _ => trivial
   · unfold GoogleSql.Tree.Reference.Placed
@@ -76,7 +76,7 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 
 題名: 渡された変換のどのノードについても、テーブルについての文と、DECLARE と、1 つの変数の SET と、IF と、CASE WHEN と、RAISE だけのスクリプトでは、書かれたスクリプトのどの成功する実行も、検証の対象にした文の並びに許され、書かれたスクリプトは失敗しない
 
-書かれたスクリプト `code` は、構文木と、場所ごとに読んだ文から決まる（`Says`）。文から文の木への対応は、解析器の答えによる。変数を読む式は、答えの中の変数を、変数を読む関数に直したものである。変数に入れる値の式は、書かれた式か、その CAST か、その CAST に変数の型の長さか桁数の制限を当てはめたものとして読んだものに限る（`Assigns`）。
+書かれたスクリプト `code` は、構文木と、場所ごとに読んだ文から決まる（`Says`）。文から文の木への対応は、解析器の答えによる。変数を読む式は、答えの中の変数を、変数を読む関数に直したものである。変数に入れる値の式は、書かれた式か、その CAST か、その CAST に変数の型の長さか桁数の制限を当てはめたものとして読んだものに限る（`Assigns`）。書かれたスクリプトの書いた行が期限によって消えることは、`step_written_run` のとおりに含む。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -102,7 +102,7 @@ theorem step_said_run (h : step sha i = .done format toFile d) {cs : List Contra
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
             ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → (splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j) →
-              KeepsSaid (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) is names t before texts start outs T its (n.source.nodes n.name (p n.name)))) := by
+              KeepsSaid (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) all is names t before texts start outs T its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_written_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, k4⟩

@@ -320,7 +320,8 @@ inductive Judged where
 * `isZone` — 時間帯の名前であること
 * `read` — 計算した文字列を、BigQuery が、そのときの状態で何の文として読むか
 * `outside` — 外の処理が、引数の値と、始まる前のテーブルの内容から、してよいこと。テーブルごとの新しい内容（消すなら「なし」）と変数ごとの値か、失敗
-* `refuses` — BigQuery が、その状態で、その文を断るかもしれないこと。権限や、本体の検査のように、スクリプトの外で決まること -/
+* `refuses` — BigQuery が、その状態で、その文を断るかもしれないこと。権限や、本体の検査のように、スクリプトの外で決まること
+* `gone` — その時刻に、テーブルのその行が、期限によって消えていてよいこと -/
 structure World where
   there : String → Option Bool
   before : State → Meaning → Tables
@@ -329,6 +330,7 @@ structure World where
   read : Memory → String → Read
   outside : String → List Value → Tables → Except Err (List (Option (List (List Value))) × List Value) → Prop
   refuses : Memory → Judged → Prop
+  gone : Nat → String → List Value → Prop
 
 /-- 意味: 計算した文字列も、書かれたままの文として読むこと。`Code.Written` とともに、`EXECUTE IMMEDIATE` のあるスクリプトの前提になる。 -/
 def World.Written (W : World) : Prop := ∀ m s p, W.read m s = .other p → p.Written
@@ -373,17 +375,44 @@ def All {α β : Type} (R : α → Answer β) (l : List α) (r : Option (Except 
 /-- 意味: 許されるものが決まれば、続きは `Q`。「なし」なら `unknown`。 -/
 def answered {β : Type} (R : Option β → Prop) (Q : β → Outcome → Prop) (o : Outcome) : Prop := (∃ b, R (some b) ∧ Q b o) ∨ (R none ∧ o = .unknown)
 
+/-! ### Rows that disappear by their age
+
+A partition whose expiration has passed is deleted "after a delay" ([DDL] `partition_expiration_days`; the page on managing partitioned tables), so a row of a table can disappear at any moment, also between two
+statements and between a condition and the statements below it. What a table loses stays lost.
+
+**Not between the statements of an open transaction.** [TX] says that a transaction ensures "data integrity through snapshot isolation": its statements find the tables as they were when it began, with what the
+transaction wrote itself. That this holds of a partition that expires meanwhile, too, is what the word says, but no page names the case; `transactionNote` has it for confirmation. The rows can be gone when the
+transaction begins (`World.Started`) and as soon as it has ended. -/
+
+/-- 意味: 行の並びから、`gone` に当たる行のいくつかが消えて、残りが順のとおりに残ること。 -/
+inductive Thinned (gone : List Value → Prop) : List (List Value) → List (List Value) → Prop
+  | nil : Thinned gone [] []
+  | keep {r l l'} : Thinned gone l l' → Thinned gone (r :: l) (r :: l')
+  | lose {r l l'} : gone r → Thinned gone l l' → Thinned gone (r :: l) l'
+
+/-- 意味: 時刻 `k` までのどこかで、テーブル `n` の行 `r` が、期限によって消えていてよいこと。 -/
+def World.Gone (k : Nat) (n : String) (r : List Value) : Prop := ∃ j, j ≤ k ∧ W.gone j n r
+
+/-- 意味: テーブルの内容 `a` が、時刻 `k` に `b` になっていてよいこと。在るか無いかは変わらない。 -/
+def World.Aged (k : Nat) (a b : String × Option (List (List Value))) : Prop := a = b ∨ ∃ l l', a.2 = some l ∧ b = (a.1, some l') ∧ Thinned (W.Gone k a.1) l l'
+
+/-- 意味: 状態 `m` から時間がたって、`m'` になること。時刻は後戻りせず、期限によって消えてよい行のいくつかが消える。
+開いているトランザクションの中では、消えない（[TX] の snapshot isolation から）。ほかは変わらない。 -/
+def World.Ages (m m' : Memory) : Prop := ∃ s T, m.now ≤ s ∧ Each (W.Aged s) m.tables T ∧ (m.saved.isSome = true → T = m.tables) ∧ m' = { m with tables := T, now := s }
+
 /-- **The time is chosen first**, before it is asked whether anything is permitted at that time.
 
 **No statement starts before the one before it.** This is the premise of the goals about the clock (`Core.MomentsFit.ordered`), for the statements of one script, and no more than it: two statements may start at the same time.
 
-意味: 状態 `m` の次の文が、これまでに始まったどの文よりも早くない、ある時刻に始まるとして、その時刻の状態と、関数の意味について、`Q` であること。 -/
-def World.During (m : Memory) (Q : Memory → Meaning → Outcome → Prop) (o : Outcome) : Prop := ∃ s M, m.now ≤ s ∧ W.At (m.at s) M ∧ Q (m.at s) M o
+**Rows can have disappeared by then** (`World.Ages`): before every statement, every condition and every value that is computed at a time of its own.
 
-/-- 意味: `ss` が、時刻 `n` から始まって後戻りしない時刻の並びで、最後が `k` であること。空なら、`k` は `n`。 -/
-def Rises : Nat → List Nat → Nat → Prop
-  | n, [], k => k = n
-  | n, s :: ss, k => n ≤ s ∧ Rises s ss k
+意味: 状態 `m` の次の文が、これまでに始まったどの文よりも早くない、ある時刻に始まるとして、その時刻の状態と、関数の意味について、`Q` であること。その時刻までに、期限によって消えてよい行のいくつかが消えていてもよい。 -/
+def World.During (m : Memory) (Q : Memory → Meaning → Outcome → Prop) (o : Outcome) : Prop := ∃ m' M, W.Ages m m' ∧ W.At m' M ∧ Q m' M o
+
+/-- 意味: `ms` が、状態 `m` から時間がたつにつれて順にとる状態の並びで、最後が `k` であること。空なら、`k` は `m`。 -/
+def World.Passing : Memory → List Memory → Memory → Prop
+  | m, [], k => k = m
+  | m, s :: ss, k => W.Ages m s ∧ World.Passing s ss k
 
 /-! ### Values that are put into variables -/
 
@@ -574,11 +603,11 @@ def World.Choice (m : Memory) (e : Expr) (Y N : Memory → Outcome → Prop) : O
   | some false => N m o
   | none => o = .failed m
 
-/-- 意味: DECLARE の、変数ごとの値かエラー。DEFAULT が無ければ NULL。変数ごとに、別の時刻に計算してもよい。`ss` は、変数ごとの時刻。 -/
-def World.Declared (m : Memory) (ns : List String) (ss : List Nat) (type : Option Ty) (l : Core.Conv) (value : Option Expr) : Answer (List Value) :=
-  All (fun (a : String × Nat) r => match value with
+/-- 意味: DECLARE の、変数ごとの値かエラー。DEFAULT が無ければ NULL。変数ごとに、別の時刻に計算してもよい。`ms` は、変数ごとの、計算する時刻の状態。 -/
+def World.Declared (ns : List String) (ms : List Memory) (type : Option Ty) (l : Core.Conv) (value : Option Expr) : Answer (List Value) :=
+  All (fun (a : String × Memory) r => match value with
     | none => ∃ x, Stored (type.getD default) none x ∧ r = some x
-    | some e => ∃ M, W.At (m.at a.2) M ∧ W.Given M (m.at a.2) (type.getD e.type) l e r) (ns.zip ss)
+    | some e => ∃ M, W.At a.2 M ∧ W.Given M a.2 (type.getD e.type) l e r) (ns.zip ms)
 
 /-- 意味: DECLARE の後の状態。 -/
 def Memory.declare (m : Memory) (t : Ty) (l : Core.Conv) (xs : List (String × Value)) : Memory :=
@@ -604,10 +633,13 @@ def RolledBack (m : Memory) (o : Outcome) : Prop := match m.saved with
   | some s => ∃ vs cs fs z, Each (Undone s.vars) m.vars vs ∧ Each (Each (Undone s.vars)) m.callers cs ∧ (fs = m.funs ∨ fs = s.funs) ∧ (z = m.zone ∨ z = s.zone) ∧
       o = .on { m with tables := s.tables, vars := vs, callers := cs, funs := fs, zone := z, saved := none }
 
-/-- 意味: `BEGIN TRANSACTION` の終わり方。開いているものがあれば、失敗。始まりの時刻は、これまでに始まった文より早くない。 -/
-def Started (m : Memory) (o : Outcome) : Prop := match m.saved with
+/-- 意味: 状態 `m` から、その時刻に、トランザクションが始まった状態。 -/
+def Memory.begun (m : Memory) : Memory := { m with saved := some ⟨m.tables, m.vars ++ m.callers.flatten, m.funs, m.zone, m.now⟩ }
+
+/-- 意味: `BEGIN TRANSACTION` の終わり方。開いているものがあれば、失敗。始まりの時刻は、これまでに始まった文より早くない。その時刻までに、期限によって消えてよい行のいくつかが消えていてもよい。 -/
+def World.Started (m : Memory) (o : Outcome) : Prop := match m.saved with
   | some _ => o = .failed m
-  | none => ∃ t, m.now ≤ t ∧ o = .on { m with saved := some ⟨m.tables, m.vars ++ m.callers.flatten, m.funs, m.zone, t⟩, now := t }
+  | none => ∃ m', W.Ages m m' ∧ o = .on m'.begun
 
 /-- 意味: 型を確かめ終わった値 `vs` を、変数 `ns` に 1 つずつ入れるときの、許される値の並びかエラー。制限は、当てはめても、当てはめなくてもよい。 -/
 def Held (m : Memory) (ns : List String) (vs : List Value) : Answer (List Value) := match m.found ns with
@@ -775,9 +807,9 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
       if temp = false ∧ m.saved.isSome = true then o = .failed m
       else Made ((temp = false ∨ mode ≠ .new ∨ d.body.mentions ≠ [] ∨ ¬ d.body.Meets (.known m.funs)) ∧ W.refuses m (.function n d)) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs } o
   | .declare ns t l v, m => fun o => if IsLimit l = false then o = .unknown else if ns.any (fun n => (m.var? n).isSome) = true ∨ ¬ ns.Nodup then o = .failed m else
-      ∃ ss k, ss.length = ns.length ∧ Rises m.now ss k ∧ answered (W.Declared m ns ss t l v) (fun r o => match r with
-        | .ok vs => o = .on ((m.at k).declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
-        | .error _ => o = .failed (m.at k)) o
+      ∃ ms k, ms.length = ns.length ∧ W.Passing m ms k ∧ answered (W.Declared ns ms t l v) (fun r o => match r with
+        | .ok vs => o = .on (k.declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
+        | .error _ => o = .failed k) o
   | .set n e, m => fun o => match m.var? n with
       | none => o = .failed m
       | some x => W.During m (fun m M => answered (W.Given M m x.type x.limit e) fun r => Assigned m [n] (r.map fun v => [v])) o
@@ -805,7 +837,7 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
   | .call n as, m => W.Calls below m n as
   | .execute e ns us, m => W.Executes below m e ns us
   | .outside n as ts ns, m => W.Outside m n as ts ns
-  | .start, m => Started m
+  | .start, m => W.Started m
   | .commit, m => fun o => o = if m.saved.isSome then .on { m with saved := none } else .failed m
   | .rollback, m => RolledBack m
   | .alter n before as, m => fun o => ((m.saved.isSome = true ∨ W.refuses m (.altered n as)) ∧ o = .failed m) ∨
@@ -830,22 +862,24 @@ inductive Result where
   | error (tables : State)
   | unknown
 
-/-- 意味: スクリプトが終わったときのテーブル。開いたままのトランザクションは、元に戻る。 -/
-def Memory.settled (m : Memory) : State := match m.saved with
-  | some s => s.tables
-  | none => m.tables
+/-- 意味: スクリプトが終わったときの状態。開いたままのトランザクションは、元に戻る。 -/
+def Memory.settled (m : Memory) : Memory := match m.saved with
+  | some s => { m with tables := s.tables, saved := none }
+  | none => m
 
-/-- 意味: 一番外側での終わり方から、スクリプトの結果。RETURN は成功である。まだ終わっていなければ「なし」。 -/
-def Outcome.result : Outcome → Option Result
-  | .on m | .returned m => some (.ok m.settled)
-  | .failed m => some (.error m.settled)
-  | .broke _ | .again _ | .unknown => some .unknown
-  | .going => none
+/-- After the end the tables go on losing rows, so whoever reads them behind the script can find fewer.
+
+意味: 一番外側での終わり方から、スクリプトの結果。RETURN は成功である。テーブルは、終わりより後のある時刻のもので、それまでに、期限によって消えてよい行のいくつかが消えていてよい。まだ終わっていなければ、結果は無い。 -/
+def World.Leaves : Outcome → Result → Prop
+  | .on m, r | .returned m, r => ∃ m', W.Ages m.settled m' ∧ r = .ok m'.tables
+  | .failed m, r => ∃ m', W.Ages m.settled m' ∧ r = .error m'.tables
+  | .broke _, r | .again _, r | .unknown, r => r = .unknown
+  | .going, _ => False
 
 /-- **A run that ends.**
 
 意味: スクリプトが、状態 `m` から始めて、結果 `r` で終わりうること。 -/
-def Code.Ends (p : Code) (m : Memory) (r : Result) : Prop := ∃ n o, p.Run W n m o ∧ o.result = some r
+def Code.Ends (p : Code) (m : Memory) (r : Result) : Prop := ∃ n o, p.Run W n m o ∧ W.Leaves o r
 
 /-- For every depth there is a run that is still going there. That one single run goes on for ever is not said: the runs of different depths may be different ones.
 
