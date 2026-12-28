@@ -1,15 +1,21 @@
-import Flowtract.GoogleSql.Core.Early
-import Flowtract.GoogleSql.Core.Check
+import Flowtract.GoogleSql.Core.Handed
 import Flowtract.GoogleSql.Core.Closure
 
 /-!
 # Flowtract.GoogleSql.Core.Dropped — aggregates that rows the query drops could make fail
 
-The model computes an aggregate over the rows its own joins and conditions keep, and a window function over its frame. The documentation of BigQuery does not say whether an engine can meet an error of such a function on
-other rows. No such failure was seen (`Core.uncountedErrors`), so it is not modelled, and a report names the nodes where it is conceivable (`Translate.droppedPremise`).
+The model computes an aggregate over the rows its own joins and conditions keep, and a call with DISTINCT, HAVING MAX or a frame over the rows these leave. No page of the documentation and nothing in the source of GoogleSQL that was read names a plan
+that computes such a function on other rows (head of `Core.Early`); a plan without a ground is not modelled. As no page excludes it either, a report names the nodes where a failure of such a plan is conceivable (`Translate.droppedPremise`).
 
-* **What is conceivable** (`Rel.Uncounted`) is said over the plan of the semantics: the places of `Rel.Within`, the rows an operator may drop (`Rel.Loses`, on `Rel.restricts`), and the functions that fail on some rows (`AggFn.Safe`, `WinFn.Safe`).
+* **What is conceivable** (`Rel.Uncounted`) is said over the plan of the semantics: the places of `Rel.Within`, the operators that may drop rows (`Rel.Loses`), the calls that leave out rows of their group (`AggFn.Narrows`, `WinFn.Narrows`), and the functions that fail on some rows (`AggFn.Safe`, `WinFn.Safe`).
+  `Rel.uncounted_of`: wherever an operator below a function that can fail does not hand on everything its inputs give (`Rel.Keeps`, said of every operator without a default case), the plan is one of these.
 * **What the report tests** is `Rel.foldsDropped`, a computation on the form of the plan. `Rel.Uncounted.folds`: it finds every such plan. It may name a node where no such failure exists.
+
+**Outside of this statement**:
+
+* a function computed over the rows of several groups or partitions together. That GROUP BY and PARTITION BY divide the rows is not counted as dropping them; otherwise every grouped sum would be named;
+* other values of an argument on the same row, such as the branch an `IF` does not choose: expressions are computed row by row, and what can fail of them is counted by itself (`Rel.Fault.expr`);
+* the rows of earlier iterations of a recursion. The documentation forbids aggregates, window functions and table functions over the reference of a recursion to itself, and the conversion refuses them (`Rel.foldsOver`).
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -24,7 +30,11 @@ def AggFn.mayFail : AggFn → Bool
   | .sum | .ext _ _ => true
   | .of _ a => a.mayFail
   | .lib f => f.mayFail
-  | _ => false
+  | .countStar | .count | .countDistinct | .min | .max | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ => false
+
+theorem AggFn.mayFail_plain : ∀ a : AggFn, a.plain.mayFail = a.mayFail
+  | .of _ a => AggFn.mayFail_plain a
+  | .countStar | .count | .countDistinct | .sum | .min | .max | .anyValue | .arrayAgg | .arrayAggBy _ _ | .stringAgg _ _ _ | .ext _ _ | .lib _ => rfl
 
 /-- 題名: 失敗しうるとしない集約関数は、どの行の並びの上でも失敗しない
 
@@ -96,67 +106,72 @@ theorem WinFn.safe_of {D : Decls} {args : List Expr} {rows : List Row} (hr : ∀
 
 /-! ## What is conceivable -/
 
-/-- **The operator may drop rows, or pairs of rows, or fill in NULL**: it restricts an input (`Rel.restricts`: a condition other than TRUE, an inner join, the side an outer join does not keep, a join with the elements of an array), it is a join
-(a pair of rows that does not meet the condition, or a row filled with NULL), a LEFT JOIN with the elements of an array, a DISTINCT or a LIMIT. `FROM UNNEST(array)` alone joins nothing (`Rel.oneRow`).
-
-意味: 演算が、入力の行か、行の組を落としうるか、相手の無い側を NULL で埋めうること。条件、結合、UNNEST との結合、DISTINCT、LIMIT が、これに当たる。 -/
-inductive Rel.Loses : Rel → Prop
-  | restricts {q : Rel} (i : Nat) : q.restricts i = true → (∀ e outer p, q = .unnest e outer p → p.oneRow = false) → Loses q
-  | pairs {k wl wr on l r} : Loses (.join k wl wr on l r)
-  | fills {e q} : Loses (.unnest e true q)
-  | same {q} : Loses (.distinct q)
-  | rest {order m q} : Loses (.limit order m q)
-
-/-- 意味: 演算が、集約関数か窓関数を計算し、その関数が、ある引数の行の並びの上で失敗すること。窓関数の引数の行は、その引数の式の値である。 -/
+/-- 意味: 演算が、集約関数か、窓関数か、入力全体に対する外部の表関数を計算し、その関数が、ある引数の行の並びの上で失敗すること。窓関数の引数の行は、その引数の式の値である。表関数については、失敗を許す契約がありうることをいう。 -/
 def Rel.FailsOnSome : Rel → Prop
   | .agg _ as _ => ∃ a ∈ as, ∃ D rows, ¬ a.fn.Safe D rows
   | .window _ _ f args _ => ∃ D rows, (∀ r ∈ rows, ∃ env out c, r = (exprsOf env out args).map fun g => (g c).val) ∧ ¬ f.Safe D rows
-  | _ => False
+  | .table f consts _ => ∃ (D : Decls) (c : Contract) (rows : List Row), D.contract? f = some c ∧ c.fails ⟨consts, rows⟩
+  | .scan _ | .values _ _ | .filter _ _ | .project _ _ | .join _ _ _ _ _ _ | .unnest _ _ _ | .union _ _ | .distinct _ | .limit _ _ _ | .apply _ _ _ _ | .call _ _ _ _ | .rowwise _ _ _ _ _ | .recur _ _ _ => False
 
-/-- 意味: 演算が、範囲（ROWS、RANGE）の上の集約関数を計算し、その関数が、ある行の並びの上で失敗すること。 -/
-def Rel.FrameFails : Rel → Prop
-  | .window _ _ (.frame a _ _ _) _ _ => ∃ D rows, ¬ a.Safe D rows
-  | _ => False
+/-- 意味: 演算が計算する集約関数か窓関数の呼び出しに、行を除く指定（DISTINCT、HAVING MAX など）か範囲（ROWS、RANGE）が付いていて、その指定を外した関数が、ある行の並びの上で失敗すること。 -/
+def Rel.CallNarrows : Rel → Prop
+  | .agg _ as _ => ∃ a ∈ as, a.fn.Narrows ∧ ∃ D rows, ¬ a.fn.plain.Safe D rows
+  | .window _ _ f args _ => f.Narrows ∧ ∃ D rows, (∀ r ∈ rows, ∃ env out c, r = (exprsOf env out args).map fun g => (g c).val) ∧ ¬ f.plain.Safe D rows
+  | .scan _ | .values _ _ | .filter _ _ | .project _ _ | .join _ _ _ _ _ _ | .unnest _ _ _ | .union _ _ | .distinct _ | .limit _ _ _ | .apply _ _ _ _ | .call _ _ _ _ | .rowwise _ _ _ _ _ | .table _ _ _ | .recur _ _ _ => False
 
-/-- **A failure the model does not count is conceivable in the plan**: somewhere in it, also inside a subquery, stands an aggregate or a window function that fails on some rows, and somewhere below it, also inside a subquery, an operator that
-may drop rows; or the function reads a frame, and the other rows of the partition lie outside it.
+/-- **A failure the model does not count is conceivable in the plan**: somewhere in it, also inside a subquery, stands an aggregate, a window function or an external table function that fails on some rows, and somewhere below it, also inside a subquery, an operator that
+may drop rows or adds a value that rests on rows; or the call itself leaves out rows of its group or partition: DISTINCT, HAVING MAX, HAVING MIN, IGNORE NULLS, LIMIT, a frame.
 
-意味: 計画のどこか（サブクエリの中を含む）に、ある行の上では失敗する集約関数か窓関数があり、その下のどこかに、行を落としうる演算があること。または、その関数が範囲の上のもので、区画のほかの行が範囲の外にありうること。 -/
+An aggregate or window function over the reference of a recursion to itself does not occur: the documentation forbids it, and the conversion refuses it (`Rel.foldsOver`, `Tree.recursive_plain`).
+
+意味: 計画のどこか（サブクエリの中を含む）に、ある行の上では失敗する集約関数か窓関数か外部の表関数があり、その下のどこかに、行を落としうるか、サブクエリの値を足す演算があること。または、その呼び出しに、行を除く指定か範囲が付いていること。 -/
 def Rel.Uncounted (q : Rel) : Prop :=
-  ∃ s f t b, Rel.Within q s f t b ∧ (f.FrameFails ∨ f.FailsOnSome ∧ ∃ x ∈ f.inputs t, ∃ g u c, Rel.Within x.1 x.2.2 g u c ∧ g.Loses)
+  ∃ s f t b, Rel.Within q s f t b ∧ (f.CallNarrows ∨ f.FailsOnSome ∧ ∃ x ∈ f.inputs t, ∃ g u c, Rel.Within x.1 x.2.2 g u c ∧ g.Loses)
+
+/-- **Nothing is left out**: wherever the rows below a function that can fail are not everything the operators below could hand on, in some world, over some tables, with some choice of the engine, a failure the model does not count is conceivable, and so (`Rel.Uncounted.folds`) reported.
+
+題名: 失敗しうる集約関数の下に、入力の行、行の組、値のどれかを上に渡さない演算があれば、数えない失敗が考えられる計画とする
+
+変数:
+* `q` — ビューを開いた計画
+* `f`、`x` — その中の、集約関数か窓関数か外部の表関数の演算と、その入力
+* `g` — `x` の中のどこかの演算。例: `DISTINCT`
+* `w`、`db`、`ch`、`out` — 外部の答え、テーブルの内容、エンジンの選択、外側の行 -/
+theorem Rel.uncounted_of {q f g : Rel} {s t u : Site} {b c : Bool} {x : Rel × Nat × Site} {w : World} {db : Database} {ch : Choice} {out : Cells}
+    (hf : Rel.Within q s f t b) (fails : f.FailsOnSome) (hx : x ∈ f.inputs t) (hg : Rel.Within x.1 x.2.2 g u c)
+    (ok : (g.den w db ch u out).ok = true) (less : ¬ g.Keeps w db ch u out) : q.Uncounted :=
+  ⟨s, f, t, b, hf, .inr ⟨fails, x, hx, g, u, c, hg, Rel.loses_of ok less⟩⟩
 
 /-! ## What the report tests -/
 
-/-- 意味: 窓関数が、範囲の上の、失敗しうる集約関数であること。 -/
-def WinFn.frameFails : WinFn → Bool
-  | .frame a _ _ _ => a.mayFail
-  | _ => false
-
-/-- 意味: 計画についての 3 つの事実。`one` は、FROM の無い 1 行（`Rel.oneRow`）であること。`drops` は、サブクエリの中を含めて、行か、行の組を落としうる演算があること。`folds` は、計画のどこかで、失敗しうる集約関数か窓関数が、
-行を落としうる計画の上に立つか、範囲の上で計算されること。 -/
+/-- 意味: 計画についての 4 つの事実。`one` は、FROM の無い 1 行（`Rel.oneRow`）であること。`var` は、スクリプトの変数を読むだけのもの（`Rel.ofVariable`）であること。`drops` は、サブクエリの中を含めて、行か、行の組を落としうるか、サブクエリの値を足す演算があること。
+`folds` は、計画のどこかで、失敗しうる集約関数か窓関数か外部の表関数が、そのような計画の上に立つか、行を除く指定か範囲の付いた呼び出しであること。 -/
 structure Folded where
   one : Bool := false
+  var : Bool := false
   drops : Bool := false
   folds : Bool := false
 
 /-- 意味: 2 つの計画のどちらかについて成り立つ事実。 -/
-def Folded.or (a b : Folded) : Folded := ⟨false, a.drops || b.drops, a.folds || b.folds⟩
+def Folded.or (a b : Folded) : Folded := { drops := a.drops || b.drops, folds := a.folds || b.folds }
 
-/-- `Rel.drops` over the whole plan, with the joins, the DISTINCT, the LIMIT and the subqueries it leaves out (`Rel.drops_folded`). No aggregate and no window function may stand over the reference of a recursion to itself (query-syntax, rules of the recursive term), so nothing is said of its rows.
+/-- `Rel.drops` over the whole plan, with the joins, the DISTINCT, the LIMIT and the subqueries it leaves out (`Rel.drops_folded`, `Rel.Loses.drops`).
 
 意味: 計画の `Folded`。`m` が答える名前（ビュー）は、その答えを使う。 -/
 def Rel.folded (m : String → Option Folded) : Rel → Folded
-  | .scan n => (m n).getD {}
+  | .scan n => (m n).getD { var := isVariable n }
   | .values ts rows => { one := (Rel.values ts rows).oneRow }
-  | .filter p q => ⟨false, p.drops || (q.folded m).drops, (q.folded m).folds⟩
-  | .limit _ _ q | .distinct q => ⟨false, true, (q.folded m).folds⟩
-  | .join _ _ _ _ l r => ⟨false, true, (l.folded m).folds || (r.folded m).folds⟩
-  | .unnest _ outer q => ⟨false, outer || !(q.folded m).one || (q.folded m).drops, (q.folded m).folds⟩
-  | .agg _ as q => ⟨false, (q.folded m).drops, (as.any (·.fn.mayFail) && (q.folded m).drops) || (q.folded m).folds⟩
-  | .window _ _ f args q => ⟨false, (q.folded m).drops, f.frameFails || (f.mayFail args && (q.folded m).drops) || (q.folded m).folds⟩
-  | .apply _ _ l r | .union l r => (l.folded m).or (r.folded m)
-  | .recur _ b st => (b.folded m).or (st.folded fun n => if n = workName then none else m n)
-  | .project _ q | .call _ _ _ q | .rowwise _ _ _ _ q | .table _ _ q => ⟨false, (q.folded m).drops, (q.folded m).folds⟩
+  | .filter p q => { drops := p.drops || (q.folded m).drops, folds := (q.folded m).folds }
+  | .limit _ _ q | .distinct q | .rowwise _ _ _ _ q => { drops := true, folds := (q.folded m).folds }
+  | .join _ _ _ _ l r => { drops := true, folds := (l.folded m).folds || (r.folded m).folds }
+  | .unnest _ outer q => { drops := outer || !(q.folded m).one || (q.folded m).drops, folds := (q.folded m).folds }
+  | .agg _ as q => { drops := (q.folded m).drops, folds := as.any (fun a => a.fn.mayFail && (a.fn.narrows || (q.folded m).drops)) || (q.folded m).folds }
+  | .window _ _ f args q => { drops := (q.folded m).drops, folds := f.mayFail args && (f.narrows || (q.folded m).drops) || (q.folded m).folds }
+  | .table _ _ q => { drops := (q.folded m).drops, folds := (q.folded m).drops || (q.folded m).folds }
+  | .apply _ _ l r => { drops := !(l.folded m).var || (l.folded m).drops || (r.folded m).drops, folds := (l.folded m).folds || (r.folded m).folds }
+  | .union l r => (l.folded m).or (r.folded m)
+  | .recur d b st => { drops := d || (b.folded m).drops || (st.folded fun n => if n = workName then none else m n).drops, folds := (b.folded m).folds || (st.folded fun n => if n = workName then none else m n).folds }
+  | .project _ q | .call _ _ _ q => { drops := (q.folded m).drops, folds := (q.folded m).folds }
 
 /-- 題名: ビューをその場所に置いた計画の事実は、ビューごとの事実から求めたものと同じである
 
@@ -165,7 +180,7 @@ def Rel.folded (m : String → Option Folded) : Rel → Folded
 * `v` — ビューの名前から、その問い合わせへの対応 -/
 theorem Rel.folded_inline : ∀ (q : Rel) (v : String → Option Rel), (q.inline v).folded (fun _ => none) = q.folded fun n => (v n).map (Rel.folded fun _ => none)
   | .scan n, v => by
-    show ((v n).getD (.scan n)).folded _ = ((v n).map (Rel.folded fun _ => none)).getD {}
+    show ((v n).getD (.scan n)).folded _ = ((v n).map (Rel.folded fun _ => none)).getD { var := isVariable n }
     cases v n <;> rfl
   | .values .., _ => rfl
   | .filter _ q, v | .project _ q, v | .agg _ _ q, v | .window _ _ _ _ q, v | .unnest _ _ q, v | .distinct q, v | .limit _ _ q, v
@@ -173,19 +188,28 @@ theorem Rel.folded_inline : ∀ (q : Rel) (v : String → Option Rel), (q.inline
   | .join _ _ _ _ l r, v | .union l r, v | .apply _ _ l r, v => by simp only [Rel.inline, Rel.folded, Rel.folded_inline l, Rel.folded_inline r]
   | .recur _ l r, v => by
     simp only [Rel.inline, Rel.folded, ite_self, Rel.folded_inline l, Rel.folded_inline r]
-    refine congrArg (fun m => Folded.or _ (Rel.folded m r)) (funext fun n => ?_)
-    by_cases h : n = workName <;> simp only [h, ↓reduceIte, Option.map_none]
+    have e : (fun n => (if n = workName then none else v n).map (Rel.folded fun _ => none)) = fun n => if n = workName then none else (v n).map (Rel.folded fun _ => none) := funext fun n => by
+      by_cases h : n = workName <;> simp only [h, ↓reduceIte, Option.map_none]
+    rw [e]
 
-/-- 意味: `m` が、どの名前も FROM の無い 1 行とは言わないこと。ビューをその場所に置いた後は、名前はテーブルだけである。 -/
-def NoneOne (m : String → Option Folded) : Prop := ∀ n f, m n = some f → f.one = false
+/-- 意味: `m` が、どの名前も、FROM の無い 1 行とも、変数を読むだけのものとも言わないこと。ビューをその場所に置いた後は、名前はテーブルだけである。 -/
+def NoneOne (m : String → Option Folded) : Prop := ∀ n f, m n = some f → f.one = false ∧ f.var = false
 
 theorem Rel.folded_one {m : String → Option Folded} (hm : NoneOne m) : ∀ q : Rel, (q.folded m).one = q.oneRow
   | .scan n => by
-    show ((m n).getD {}).one = false
+    show ((m n).getD { var := isVariable n }).one = false
     cases h : m n with
     | none => rfl
-    | some f => exact hm n f h
+    | some f => exact (hm n f h).1
   | .values .. | .filter .. | .limit .. | .distinct _ | .join .. | .unnest .. | .agg .. | .window .. | .apply .. | .union .. | .recur .. | .project .. | .call .. | .rowwise .. | .table .. => rfl
+
+theorem Rel.folded_var {m : String → Option Folded} (hm : NoneOne m) : ∀ {q : Rel}, q.ofVariable = false → (q.folded m).var = false
+  | .scan n, hq => by
+    show ((m n).getD { var := isVariable n }).var = false
+    cases h : m n with
+    | none => exact hq
+    | some f => exact (hm n f h).2
+  | .values .., _ | .filter .., _ | .limit .., _ | .distinct _, _ | .join .., _ | .unnest .., _ | .agg .., _ | .window .., _ | .apply .., _ | .union .., _ | .recur .., _ | .project .., _ | .call .., _ | .rowwise .., _ | .table .., _ => rfl
 
 /-- 題名: 計画の中に行を落としうる条件か内部結合があれば、`Folded` も、落としうるとする
 
@@ -195,7 +219,7 @@ theorem Rel.folded_one {m : String → Option Folded} (hm : NoneOne m) : ∀ q :
 theorem Rel.drops_folded {m : String → Option Folded} (hm : NoneOne m) : ∀ {q : Rel}, q.drops = true → (q.folded m).drops = true
   | .scan _, h | .values .., h => by cases h
   | .filter p q, h => Bool.or_eq_true_iff.2 ((Bool.or_eq_true_iff.1 h).imp_right (Rel.drops_folded hm))
-  | .join .., _ | .distinct _, _ | .limit .., _ => rfl
+  | .join .., _ | .distinct _, _ | .limit .., _ | .rowwise .., _ => rfl
   | .unnest e outer q, h => by
     have h := Bool.or_eq_true_iff.1 h
     simp only [Rel.folded, Rel.folded_one hm, Bool.or_eq_true]
@@ -203,16 +227,17 @@ theorem Rel.drops_folded {m : String → Option Folded} (hm : NoneOne m) : ∀ {
     · exact .inl (.inr (Bool.and_eq_true_iff.1 h).2)
     · exact .inr (Rel.drops_folded hm h)
   | .union l r, h => Bool.or_eq_true_iff.2 ((Bool.or_eq_true_iff.1 h).imp (Rel.drops_folded hm) (Rel.drops_folded hm))
-  | .recur _ b st, h => Bool.or_eq_true_iff.2 ((Bool.or_eq_true_iff.1 h).imp (Rel.drops_folded hm) (Rel.drops_folded fun n f => by
+  | .recur _ b st, h => Bool.or_eq_true_iff.2 ((Bool.or_eq_true_iff.1 h).imp (fun h => Bool.or_eq_true_iff.2 (.inr (Rel.drops_folded hm h))) (Rel.drops_folded fun n f => by
       split
       · exact nofun
       · exact hm n f))
   | .apply _ _ _ q, h => Bool.or_eq_true_iff.2 (.inr (Rel.drops_folded hm (q := q) h))
-  | .project _ q, h | .agg _ _ q, h | .window _ _ _ _ q, h | .call _ _ _ q, h | .rowwise _ _ _ _ q, h | .table _ _ q, h => Rel.drops_folded hm (q := q) h
+  | .project _ q, h | .agg _ _ q, h | .window _ _ _ _ q, h | .call _ _ _ q, h | .table _ _ q, h => Rel.drops_folded hm (q := q) h
 
 theorem Rel.Loses.drops {m : String → Option Folded} (hm : NoneOne m) {q : Rel} (h : q.Loses) : (q.folded m).drops = true := by
   cases h with
-  | pairs | fills | same | rest => rfl
+  | pairs | fills | same | rest | answers | again => rfl
+  | value h => simp [Rel.folded, Rel.folded_var hm h]
   | restricts i h one =>
     cases q with
     | filter p q => exact Bool.or_eq_true_iff.2 (.inl h)
@@ -240,12 +265,12 @@ theorem Rel.Within.folded {q q' : Rel} {s s' : Site} {b : Bool} (h : Rel.Within 
     have up : (x.1.folded m).Up (q.folded m) := by
       cases q <;> simp only [Rel.inputs, List.mem_cons, List.not_mem_nil, or_false] at hx
       case join | union => rcases hx with rfl | rfl <;> constructor <;> intro h <;> simp [Rel.folded, Folded.or, h]
-      all_goals subst hx; constructor <;> intro h <;> simp [Rel.folded, Folded.or, h]
+      all_goals subst hx; constructor <;> intro h <;> simp [Rel.folded, h]
     exact ⟨up.1 ∘ u.1, up.2 ∘ u.2⟩
   | sub i _ ih =>
     intro m hm
     obtain ⟨m', hm', u⟩ := ih m hm
-    exact ⟨m', hm', fun h => Bool.or_eq_true_iff.2 (.inl (u.1 h)), fun h => Bool.or_eq_true_iff.2 (.inl (u.2 h))⟩
+    exact ⟨m', hm', fun h => Bool.or_eq_true_iff.2 (.inl (Bool.or_eq_true_iff.2 (.inr (u.1 h)))), fun h => Bool.or_eq_true_iff.2 (.inl (u.2 h))⟩
   | step i _ ih =>
     intro m hm
     obtain ⟨m', hm', u⟩ := ih (fun n => if n = workName then none else m n) fun n f => by
@@ -274,7 +299,7 @@ theorem Views.FoldAs.cons {vs : Views} {ms : ViewFolds} (h : vs.FoldAs ms) (n : 
   · rw [Rel.foldedBy_eq h]; rfl
   · exact h m
 
-/-- 意味: 計画のどこかで、失敗しうる集約関数か窓関数が、行を落としうる計画の上に立つか、範囲の上で計算されること。報告が調べるもの。 -/
+/-- 意味: 計画のどこかで、失敗しうる集約関数か窓関数が、行を落としうる計画の上に立つか、行を除く指定か範囲の付いた呼び出しであること。報告が調べるもの。 -/
 def Rel.foldsDropped (q : Rel) : Bool := (q.folded fun _ => none).folds
 
 theorem AggFn.mayFail_of {D : Decls} {a : AggFn} {rows : List Row} (h : ¬ a.Safe D rows) : a.mayFail = true :=
@@ -289,24 +314,32 @@ theorem Rel.Uncounted.folds {q : Rel} (h : q.Uncounted) : q.foldsDropped = true 
   obtain ⟨m, hm, u⟩ := hw.folded (fun _ => none) nofun
   refine u.2 ?_
   rcases hf with hf | ⟨hf, x, hx, g, v, c, hg, hl⟩
-  · unfold Rel.FrameFails at hf
-    split at hf
-    · obtain ⟨D, rows, hs⟩ := hf
-      simp [Rel.folded, WinFn.frameFails, AggFn.mayFail_of hs]
-    · exact hf.elim
+  · cases f with
+    | agg keys as q =>
+      obtain ⟨a, ha, hn, D, rows, hs⟩ := hf
+      have := AggFn.mayFail_plain a.fn ▸ AggFn.mayFail_of hs
+      exact Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨a, ha, by simp [this, hn.test]⟩))
+    | window part order f args q =>
+      obtain ⟨hn, D, rows, hr, hs⟩ := hf
+      have : f.mayFail args = true := Bool.not_eq_false _ ▸ fun e => hs (WinFn.safe_of hr (by
+        cases f <;> first | exact e | exact (AggFn.mayFail_plain _).trans e))
+      simp [Rel.folded, this, hn.test]
+    | _ => exact hf.elim
   · obtain ⟨m', hm', w⟩ := hg.folded m hm
     have hd := w.1 (hl.drops hm')
     cases f with
     | agg keys as q =>
       obtain ⟨a, ha, D, rows, hs⟩ := hf
       obtain rfl := List.mem_singleton.1 hx
-      have : as.any (·.fn.mayFail) = true := List.any_eq_true.2 ⟨a, ha, AggFn.mayFail_of hs⟩
-      simp only [Rel.folded, this, hd, Bool.and_self, Bool.true_or]
+      exact Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨a, ha, by simp [AggFn.mayFail_of hs, hd]⟩))
     | window part order f args q =>
       obtain ⟨D, rows, hr, hs⟩ := hf
       obtain rfl := List.mem_singleton.1 hx
       have : f.mayFail args = true := Bool.not_eq_false _ ▸ fun e => hs (WinFn.safe_of hr e)
-      simp only [Rel.folded, this, hd, Bool.and_self, Bool.true_or, Bool.or_true]
+      simp [Rel.folded, this, hd]
+    | table f consts q =>
+      obtain rfl := List.mem_singleton.1 hx
+      simp [Rel.folded, hd]
     | _ => exact hf.elim
 
 end Flowtract.GoogleSql.Core

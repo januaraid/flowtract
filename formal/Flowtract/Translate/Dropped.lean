@@ -5,8 +5,8 @@ import Flowtract.GoogleSql.Core.Nodes
 /-!
 # Flowtract.Translate.Dropped — the premise about aggregates and the rows a query drops
 
-A proof of normal execution covers a failure of an aggregate over the rows it is written over. Whether BigQuery can meet another one, on rows a condition or a join drops, its documentation does not say. None was seen, so the model has none (`Core.uncountedErrors`).
-Every translation in which one is conceivable says so, with the nodes (`droppedNodes`, `Translate.step_dropped`).
+A proof of normal execution covers a failure of an aggregate over the rows it is written over. No document and no source that was read names a plan that computes it over others, on rows a condition or a join drops, and a plan without a ground is not modelled (`Core.uncountedErrors`).
+No page excludes one either: every translation in which one is conceivable says so, with the nodes (`droppedNodes`, `Translate.step_dropped`).
 -/
 
 namespace Flowtract.Translate
@@ -16,15 +16,15 @@ open Flowtract.GoogleSql.Core (Rel ViewFolds)
 /-- 意味: `droppedPremise` が、外部で確認するよう求めること。 -/
 def droppedAsks : List Ask :=
   [
-    { en := "BigQuery reports no error of an aggregate or window function that comes only from rows, or pairs of rows, that a condition, a join, a DISTINCT or a LIMIT of the statement drops, from rows outside the frame of the function, or from a NULL that an outer join puts beside a row that has a partner."
-      ja := "BigQuery は、集約関数や窓関数の失敗のうち、文の条件や結合や DISTINCT や LIMIT が落とす行（か行の組）だけから生じるもの、窓関数の範囲（ROWS など）の外の行だけから生じるもの、外部結合が、相手のある行に NULL を補ったときだけに生じるものを、報告しない。"
-      more := "An example is a sum that overflows only if dropped rows are added too. The documentation of BigQuery does not say whether this can happen. No such failure was seen in 14 statements with SUM over INT64 that try it, run five times or more each on 2026-12-28; this is no proof. That is why the formal model does not have such an error, and a proof of normal execution does not exclude it. A sum of numbers far from the limits of its type cannot fail in this way."
-      moreJa := "例えば、落とす行も足したときだけあふれる合計。起こりうるかどうかを、BigQuery の文書は述べていない。これを試した、INT64 の SUM を使う 14 の文を、2026-12-28 に 5 回以上ずつ実行し、この失敗は無かった。証明ではない。そのため、形式モデルにはこの失敗が無く、正常な実行の証明は、これを除いていない。型の限界からずっと離れた数の合計では、起こりえない。" } ]
+    { en := "BigQuery reports no error of an aggregate function, a window function or an external table function that comes only from rows, or pairs of rows, that a condition, a join, a DISTINCT, a LIMIT or an external function called for each row leaves out, from rows that DISTINCT, HAVING MAX, HAVING MIN, IGNORE NULLS or LIMIT inside the call or its frame leaves out, from a NULL that an outer join puts beside a row that has a partner, or from a value that a subquery does not have for the row."
+      ja := "BigQuery は、集約関数、窓関数、外部の表関数の失敗のうち、次のものを報告しない。条件、結合、DISTINCT、LIMIT、行ごとに呼び出す外部の関数が除く行（か行の組）だけから生じるもの。呼び出しの中の DISTINCT、HAVING MAX、HAVING MIN、IGNORE NULLS、LIMIT か、窓関数の範囲（ROWS など）が除く行だけから生じるもの。外部結合が、相手のある行に NULL を補ったときだけに生じるもの。副問い合わせの、その行についてのものでない値だけから生じるもの。"
+      more := "An example is a sum that overflows only if rows are added that it is not written over. The formal model does not have such an error, because no document and no source that was read names a way of running a query that computes the sum so. No page excludes it either, so a proof of normal execution says nothing about it, and it is stated here. In addition, no such failure was seen in 14 statements with SUM over INT64 that try it, run five times or more each on 2026-12-28; this is no proof, and DISTINCT and HAVING MAX inside the call and external functions were not tried. A sum of numbers far from the limits of its type cannot fail in this way."
+      moreJa := "例えば、足すと書かれていない行も足したときだけあふれる合計。そのように計算する実行のしかたを、読んだ文書とソースのどれも挙げていないので、形式モデルにはこの失敗が無い。起こらないと述べるページも無い。正常な実行の証明は、この失敗について何も述べないので、ここに挙げる。補助として、これを試した、INT64 の SUM を使う 14 の文を、2026-12-28 に 5 回以上ずつ実行し、この失敗は無かった。証明ではない。呼び出しの中の DISTINCT と HAVING MAX、外部の関数は、試していない。型の限界からずっと離れた数の合計では、起こりえない。" } ]
 
 /-- 意味: 形式モデルの数えない、集約関数か窓関数の失敗が考えられるときの、外部で確認する前提の文。 -/
 def droppedPremise : String := Ask.full droppedAsks
 
-/-- 意味: 失敗しうる集約関数か窓関数が、行を落としうる計画の上に立つか、範囲の上で計算されるノードの名前。`ms` は、前のビューについて分かっていること。ビューは、どれも 1 回だけ見る。 -/
+/-- 意味: 失敗しうる集約関数か窓関数か外部の表関数が、行を落としうるか、サブクエリの値を足す計画の上に立つか、行を除く指定か範囲の付いた呼び出しであるノードの名前。`ms` は、前のビューについて分かっていること。ビューは、どれも 1 回だけ見る。 -/
 def droppedNodes : ViewFolds → GoogleSql.Core.Stages → List String
   | _, [] => []
   | ms, (n, x) :: es => (if (Delivered.plansOf x).any fun q => (q.foldedBy ms).folds then [n] else []) ++ match x with

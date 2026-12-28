@@ -868,6 +868,8 @@ def Scan.conv (D : Decls) (W : Withs) (o : Outer) : Scan → V Plan
     let ts ← h.cols.mapM fun c => sqlType c.type
     let p ← unionAll (← Inputs.conv D W o b)
     let q ← unionAll (← Inputs.conv (D.bind ts) W o st)
+    if q.foldsOver Core.workName then
+      refuse (.value "ResolvedRecursiveScan" "recursive_term" "an aggregate, a window function or a table function over the reference of the recursion to itself" "none, as the documentation asks")
     checked D o ⟨.recur false p q, h.cols⟩
   | .recursiveRef h => do
     let l ← orRefuse (.inconsistent "ResolvedRecursiveRefScan" "outside of a recursive term") (D.tables Core.workName)
@@ -1183,7 +1185,8 @@ def evaluatedOnce : Grounded String where
   rule := "A value once computed for a row, in an item of FROM, in the source of a MERGE or under an alias of the SELECT list, is the same wherever the statement reads it, and so is an operand that NULLIF, CASE, IN or BETWEEN uses more than once. Every reference to a WITH name or to a view is an evaluation of its own, whose values can differ."
   grounds := [.states "operators#comparison_operators (X BETWEEN Y AND Z: X is evaluated only once)", .source "docs/conditional_expressions.md (NULLIF evaluates expr only once; the page of BigQuery does not say it)",
     .source "reference_impl/algebrizer.cc", .seen "a value of a row, CASE and IN: with RAND and GENERATE_UUID, in a finite number of runs",
-    .states "query-syntax#with_clause (a non-recursive WITH query is executed once for each reference; for a recursive one, whose result is kept, more is permitted here)"]
+    .states "query-syntax#with_clause (a non-recursive WITH query is executed once for each reference; the results of a recursive one are materialized)",
+    .conservative "for a recursive one more is permitted here than the page says: every reference may give other values"]
 
 /-- 意味: `evaluatedOnce` の文。 -/
 def onceRule : String := evaluatedOnce.rule

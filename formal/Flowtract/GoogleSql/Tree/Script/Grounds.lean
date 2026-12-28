@@ -32,7 +32,7 @@ def _root_.Flowtract.GoogleSql.Tree.Command.grounds : Command → List Ground
   | .set _ _ => [.states "procedural-language#declare", .states "procedural-language#set", .states "procedural-language#execute_immediate (INTO: NULL for no row, an error for more than one, by position)"]
   | .assert _ => [.states "debugging-statements#assert (an error if the expression is not TRUE)"]
   -- a statement of the script whose rows nobody keeps, or a query the reader puts beside a statement for the errors it permits
-  | .query _ _ => [.states "multi-statement-queries (statements run in order)", .conservative "a new value or a condition may be evaluated on a row that does not need it"]
+  | .query _ _ => [.states "multi-statement-queries (statements in a sequence with shared state)", .conservative "a new value or a condition may be evaluated on a row that does not need it"]
   | .gated _ _ => [.states "procedural-language#if (the statements of the branch whose condition is TRUE)", .states "procedural-language#case"]
 
 /-- 意味: どの種類の文にも、根拠が 1 つは書いてある。 -/

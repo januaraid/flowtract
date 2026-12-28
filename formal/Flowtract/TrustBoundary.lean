@@ -160,9 +160,12 @@ External obligations (not established by Lean):
   together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
   MIN over the rows of a value that is not the greatest or least. Not counted: an aggregation over the pairs of rows
   of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
-  NULL although it has a partner, or over rows outside the frame of a window function — the documentation does not say whether BigQuery can fail there, no such failure was seen in the statements that
-  `GoogleSql.Core.uncountedErrors` lists, and so it is not modelled. Every translation in which one is conceivable, a function that fails on some rows over an operator that may drop rows, says so as an outside premise, with the nodes
-  (`Translate.droppedPremise`; that none is missed: `Translate.step_dropped`, over the plans of the semantics, `GoogleSql.Core.Rel.Uncounted`). Not counted, and assumed not to happen: an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
+  NULL although it has a partner, or over rows that a DISTINCT, a HAVING MAX or MIN inside the call or the frame of a window function leaves out. No document and no source that was read names a plan that
+  computes so, and a plan without a ground is not modelled; that none was seen in the statements `GoogleSql.Core.uncountedErrors` lists is an aid only. No page excludes it either, and so
+  every translation in which one is conceivable says so as an outside premise, with the nodes (`Translate.droppedPremise`). What is conceivable is `GoogleSql.Core.Rel.Uncounted`: a function that fails on some rows, over
+  an operator that may drop rows or adds the value of a subquery, or called so that rows of its group are left out. Of the nodes that run such a query none is missing (`Translate.step_dropped`), and wherever an
+  operator below such a function does not hand on all rows, pairs of rows and values its inputs give, the query is such a one (`GoogleSql.Core.Rel.uncounted_of`, `Rel.Keeps`). **Neither counted nor told**: a function computed
+  over the rows of several groups or partitions together. Not counted, and assumed not to happen: an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
   equality, and a join or a subquery it moves by a derived equality (so with `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by
   `b.k = d.k`: head of `GoogleSql.Core.Early`); EXISTS computed before a column is there that only its select list reads; a provisional TRUE of EXISTS
   or IN, before the condition or the comparison that decides it is applied; an expression over an input without rows;
@@ -1076,7 +1079,8 @@ formal model. What it rests on and does not establish:
   an operation replaces has its views created again after it: an operation that writes a table a view of the closure reads is accepted only where the view waits for it (`Translate.writeFault?`). That dbt's
   full refresh creates it again was read from its macros; that nothing else replaced a base table is an outside premise.
 * **Recursive queries** (WITH RECURSIVE with UNION ALL; `GoogleSql.Tree.Rounds.Ev`, `GoogleSql.Core.Rel.recur`). UNION DISTINCT, WITH
-  DEPTH and a recursion inside a recursion are refused. The meaning rests on the documentation: an iteration reads the new rows of the one before it
+  DEPTH and a recursion inside a recursion are refused, and so is an aggregate, a window function or a table function over the reference of the
+  recursion to itself, which the documentation forbids (`GoogleSql.Tree.recursive_plain`). The meaning rests on the documentation: an iteration reads the new rows of the one before it
   only, the recursion ends when an iteration gives no new row, and it fails after reaching 500 iterations. Whether the limit counts
   the base is not documented exactly; the failure is permitted from the first count that can be meant, and certain at the last.
   Assumed, because results of recursive queries are documented to be materialized: a row an iteration computes early

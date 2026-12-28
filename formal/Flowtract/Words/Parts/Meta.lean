@@ -94,16 +94,19 @@ reading_phrase pcKeeping (ts : List Schema.Table) (t : Schema.Table) : "{ts}に�
 
 reading_phrase pcHeldBy (names : List String) (n : String) : "内容の名前{n}の、もとのテーブルの名前（{names}のうち、処理の後の内容の名前がこれであるものか、過去の版の印を除いた名前）" := Translate.heldBy names n
 reading_phrase pcViewsAfter (vs : Core.Views) (es : Core.Stages) : "{vs}と、処理の並び{es}が作るビューとの、開いた定義" := Translate.viewsAfter vs es
-reading_phrase pcFoldsDropped (q : Rel) : "{q}のどこかで、失敗しうる集約関数か窓関数が、行を落としうる計画の上に立つか、範囲の上で計算されること"
-  note "行を落としうるのは、サブクエリの中を含めて、条件、結合、DISTINCT、LIMIT のある計画。" := Core.Rel.foldsDropped q
-reading_phrase pcMayLoseRows (q : Rel) : "{q}の演算が、入力の行か行の組を落としうるか、相手の無い側を NULL で埋めうる"
-  note "条件、結合、UNNEST との結合、DISTINCT、LIMIT。" := Core.Rel.Loses q
-reading_phrase pcFailsOnSome (q : Rel) : "{q}の演算が、引数の行の並びによっては失敗する集約関数か窓関数を計算する" := Core.Rel.FailsOnSome q
-reading_phrase pcFrameFails (q : Rel) : "{q}の演算が、行の並びによっては失敗する集約関数を、範囲（ROWS、RANGE）の上で計算する" := Core.Rel.FrameFails q
-reading_phrase pcUncounted (q : Rel) : "{q}で、形式モデルの数えない、集約関数か窓関数の失敗が考えられる"
-  note "行を落としうる演算の上に、失敗することのある集約関数か窓関数が立つとき。または、それが範囲の上で計算されるとき。" := Core.Rel.Uncounted q
+reading_phrase pcFoldsDropped (q : Rel) : "{q}のどこかで、失敗しうる集約関数か窓関数か外部の表関数が、行を落としうるか、サブクエリの値を足す計画の上に立つか、行を除く指定か範囲の付いた呼び出しであること"
+  note "行を落としうるのは、サブクエリの中を含めて、条件、結合、DISTINCT、LIMIT、行ごとの表関数のある計画。" := Core.Rel.foldsDropped q
+reading_phrase pcMayLoseRows (q : Rel) : "{q}の演算が、入力の行か行の組を落としうるか、相手の無い側を NULL で埋めうるか、サブクエリの値を足す"
+  note "条件、結合、UNNEST との結合、DISTINCT、LIMIT、サブクエリ、行ごとの表関数、UNION DISTINCT の再帰。" := Core.Rel.Loses q
+reading_phrase pcFailsOnSome (q : Rel) : "{q}の演算が、引数の行の並びによっては失敗する、集約関数か窓関数か外部の表関数を計算する" := Core.Rel.FailsOnSome q
+reading_phrase pcCallNarrows (q : Rel) : "{q}の演算が、行を除く指定（DISTINCT など）か範囲（ROWS、RANGE）の付いた、行の並びによっては失敗する集約関数か窓関数を計算する" := Core.Rel.CallNarrows q
+reading_phrase pcKeeps (q : Rel) (w : Core.World) (db : Core.Database) (ch : Core.Choice) (s : Core.Site) (out : Core.Cells) : "{q}の演算が、外部の答え {w}、テーブル {db}、選択 {ch}、場所 {s}、外側の行 {out} のとき、入力の行、行の組、値のすべてを上に渡す" := Core.Rel.Keeps w db ch s out q
+reading_phrase pcAggNarrows (a : Core.AggFn) : "集約関数の呼び出し {a} が、グループの行の一部だけを計算に使いうる" := Core.AggFn.Narrows a
+reading_phrase pcWinNarrows (f : Core.WinFn) : "窓関数の呼び出し {f} が、区画のどの行でも、区画の行の一部だけを計算に使いうる" := Core.WinFn.Narrows f
+reading_phrase pcUncounted (q : Rel) : "{q}で、形式モデルの数えない、集約関数か窓関数か外部の表関数の失敗が考えられる"
+  note "行を落としうるか、サブクエリの値を足す演算の上に、失敗することのある関数が立つとき。または、その呼び出しに、行を除く指定（DISTINCT、HAVING MAX など）か範囲が付いているとき。" := Core.Rel.Uncounted q
 reading_phrase pcDroppedPremise : "落とす行の上での集約の失敗について、外部で確認する前提の文"
-  note "BigQuery が、文の落とす行や行の組、範囲の外の行だけから生じる、集約関数や窓関数の失敗を報告しないこと。有限回の観察に基づく。" := Translate.droppedPremise
+  note "BigQuery が、関数に渡らない行、行の組、値だけから生じる、集約関数や窓関数や外部の表関数の失敗を報告しないこと。そのような実行のしかたを挙げる文書もソースも無く、起こらないと述べるページも無い。" := Translate.droppedPremise
 reading_phrase pcMomentsOf (names : List String) (vs : Core.Views) (q : Rel) : "問い合わせ{q}が、ビュー{vs}を通して 2 つ以上の時点で読むテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsOf names vs q
 reading_phrase pcMomentsIn (names : List String) (vs : Core.Views) (es : Core.Stages) : "処理の並び{es}のうち、ビュー（{vs}から始める）を通して、同じテーブルを 2 つ以上の時点で読む最初のノードと、そのテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsIn names vs es
 
