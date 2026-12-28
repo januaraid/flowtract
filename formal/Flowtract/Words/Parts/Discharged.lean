@@ -1,6 +1,7 @@
 import Flowtract.Words.Parts.Branches
 import Flowtract.Words.Parts.Added
 import Flowtract.Translate.StepBranches
+import Flowtract.Verify.BranchesEstablished
 import Flowtract.Translate.ProgramTables
 import Flowtract.Translate.Replaces
 import Flowtract.Translate.Spans
@@ -34,6 +35,8 @@ reading_phrase diTakenFrom (t : Schema.Table) (c : Translate.InputColumn) : "契
 reading_phrase diColumnPlace (t : Schema.Table) (c : String) : "テーブル{t}の宣言での、列{c}の位置（ちょうど 1 つに決まらなければ値なし）" := Translate.columnPlace t c
 reading_phrase diAlong (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (rs : List (Tree.Control.Flow (Tree.Reading Tree.Part))) (o : Tree.Control.Out Tree.State) :
     "スクリプトの並び{rs}を分岐に沿って、読んだとおりに実行した結果は、{o}でありうる（前からあるか：{E}、前の内容：{S}）" := Translate.AlongBranches E S rs o
+reading_phrase diOneQuery (snap : Bool) (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
+    "処理{s}は、{n}の送る 1 つの問い合わせだけから来る（SQL：{sql}、見えるテーブル：{ts}、後の内容へ替えた名前：{moved}、読み方：{desk}、写し取ったビューか：{snap}）" := Translate.OneQuery snap desk ts moved n sql s
 reading_phrase diScriptVar (n : String) : "{n}がスクリプトの変数を指す名前かどうか" := Translate.isScriptVar n
 reading_phrase diAddedWarning (n : String) : "ノード{n}に、文を書き加えうるという警告" := Translate.addedWarning n
 reading_phrase diHeldWarning (n w : String) : "ノード{n}が、テーブル{w}の実行の前の内容を読むという警告" := Translate.heldWarning n w
@@ -46,6 +49,7 @@ reading_names Flowtract.Translate.step_spans : "sha" => "SHA-256の計算", "for
 reading_names Flowtract.Translate.step_hands : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_replaces : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_branches_run : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Verify.verified_branches : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.GoogleSql.Tree.Parts.exactly_does : "α" => "文の名前", "R" => "書かれた内容", "E" => "前からあるか", "S" => "前の内容"
 
 end Flowtract.Words

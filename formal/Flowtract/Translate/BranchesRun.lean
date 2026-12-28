@@ -350,11 +350,27 @@ structure Standing (T : Tables) (its : List (String × Item)) (used : List Strin
 section
 variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
 
+/-- **A node that is one query, by what it sends.**
+
+意味: 検証の対象にした `source` が、ノード `n` の 1 つの問い合わせだけから来ていること。更新する宣言は無い。次のどちらかである。
+
+* ノードの送るものが、コンパイル済みのクエリだけで（`queryOnly`）、`source` は、そのクエリについての解析器の答えを読んだものである。
+* ビューで、送るジョブの文字列のうち、行と列にかかわる文は、ビューを作る問い合わせ 1 つだけであり（`OnlyQuery`）、`source` は、それを読んだものである。 -/
+def OneQuery (snap : Bool) (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (n : RawNode) (sql : String) (source : GoogleSql.Tree.Stage) : Prop :=
+  n.incremental = none ∧
+    ((queryOnly n = true ∧ ∃ stmt q, Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name (n.wholeText sql) stmt ∧
+        source = stageOf snap n.kind (reading moved q (losing n tables stmt))) ∨
+      (n.kind.computed = true ∧ ∃ stmt, OnlyQuery desk tables moved n stmt ∧ source = stageOf snap n.kind stmt))
+
+theorem queryOnly_steady {n : RawNode} (h : queryOnly n = true) : n.incremental = none := by
+  simp only [queryOnly, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+  exact h.1.1.1
+
 /-- What a node sends in a case is its query, or a script whose jobs were read and whose branches were checked. -/
 theorem node_scripts (h : step sha i = .done format toFile d) {desk : String → Desk} (hdesk : ∀ path, (desk path).tables = tables) {ages : List Schema.Table} {sql : String}
     {snap : Bool} {n : CoreNode} (hn : n ∈ d.nodes) (hname : raw.name = n.name) (ho : Origin snap desk ages tables moved raw sql n.source)
     (hbe : ∀ w ∈ raw.beside, w ∉ d.trees.names) (b : GoogleSql.Core.Branch) :
-    ((∃ ns, n.source.nodes n.name b = ns ∧ ∀ y ∈ ns, y.gate = none) ∧ ((∃ v s, n.source = .single v s) ∨ ∃ s, n.source = .cached s)) ∨
+    ((∃ ns, n.source.nodes n.name b = ns ∧ ∀ y ∈ ns, y.gate = none) ∧ OneQuery snap desk tables moved raw sql n.source) ∨
     ∃ t before texts cs start outs cs' names, OfJobs desk ages tables moved raw b t before texts cs (.script start outs cs' names) ∧ before.vars = [] ∧ t.follows before texts = true ∧
       outs.map (·.2) = n.source.left n.name ∧
       ∀ T its, Around.Held T its raw tables → (∀ m ∈ n.source.names n.name, its.lookup m = none) →
@@ -381,11 +397,19 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
       obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, hf, -⟩ := hg
       exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hj) h1, rfl, hf, rfl, fun T its hh hits _ =>
         ⟨.script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm), starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
-    | query | view => rw [← hS]; exact .inl ⟨⟨_, rfl, fun y hy => (by cases List.mem_singleton.1 hy; rfl)⟩, .inl ⟨_, _, rfl⟩⟩
+    | query hq ha => exact .inl ⟨⟨_, rfl, fun y hy => (by rw [← hS] at hy; cases List.mem_singleton.1 hy; rfl)⟩, queryOnly_steady hq, .inl ⟨hq, _, _, ha, rfl⟩⟩
+    | view _ hk hi ho => exact .inl ⟨⟨_, rfl, fun y hy => (by rw [← hS] at hy; cases List.mem_singleton.1 hy; rfl)⟩, hi, .inr ⟨hk, _, ho, rfl⟩⟩
     | script | update | operation | keeps => cases hS
-  | cached s => exact .inl ⟨⟨_, rfl, fun y hy => (by
-      simp only [GoogleSql.Tree.Stage.nodes, List.mem_cons, List.not_mem_nil, or_false] at hy
-      rcases hy with rfl | rfl <;> rfl)⟩, .inr ⟨_, rfl⟩⟩
+  | cached s =>
+    rw [hs] at ho
+    refine .inl ⟨⟨_, rfl, fun y hy => ?_⟩, ?_⟩
+    · simp only [GoogleSql.Tree.Stage.nodes, List.mem_cons, List.not_mem_nil, or_false] at hy
+      rcases hy with rfl | rfl <;> rfl
+    · generalize hS : GoogleSql.Tree.Stage.cached s = S at ho
+      cases ho with
+      | query hq ha => exact ⟨queryOnly_steady hq, .inl ⟨hq, _, _, ha, rfl⟩⟩
+      | view _ hk hi ho => exact ⟨hi, .inr ⟨hk, _, ho, rfl⟩⟩
+      | only | script | update | operation | keeps => cases hS
   | script ns outs =>
     rw [hs] at ho
     generalize hS : GoogleSql.Tree.Stage.script ns outs = S at ho

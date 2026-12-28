@@ -20,6 +20,18 @@ def Rel.tables : Rel → List String
   | .apply _ _ sub q => sub.tables ++ q.tables
   | .recur _ b st => b.tables ++ st.tables.filter fun n => decide (n ≠ workName)
 
+/-- **An aggregate, a window function or a table function stands over a reading of the table `n`.** Asked of the recursive term of a query and its reference to itself: "A subquery with a recursive table reference can't invoke aggregate functions", the same
+of window functions, and the reference "can't be used as an operand to a table-valued function" (query-syntax, recursive term rules). The numbering of the calls of `RAND` and the like (`PosFn.fresh`) is no window function of the SQL.
+
+意味: テーブル `n` を読む計画の上に、集約関数か窓関数か表関数が立つこと。`RAND` などの呼び出しに番号を付けるための窓関数は、SQL の窓関数ではないので除く。 -/
+def Rel.foldsOver (n : String) : Rel → Bool
+  | .agg _ _ q | .table _ _ q => q.tables.contains n || q.foldsOver n
+  | .window _ _ f _ q => (match f with | .pos (.fresh _) _ _ _ => false | _ => q.tables.contains n) || q.foldsOver n
+  | .scan _ | .values _ _ => false
+  | .filter _ q | .project _ q | .unnest _ _ q | .distinct q | .limit _ _ q | .call _ _ _ q | .rowwise _ _ _ _ q => q.foldsOver n
+  | .join _ _ _ _ l r | .union l r | .apply _ _ l r => l.foldsOver n || r.foldsOver n
+  | .recur _ b st => b.foldsOver n || (decide (n ≠ workName) && st.foldsOver n)
+
 theorem Rel.where_tables (cs : List Expr) (q : Rel) : (Rel.where cs q).tables = q.tables := by cases cs <;> rfl
 
 theorem Rel.push_tables (q : Rel) : ∀ cs, (q.push cs).tables = q.tables := by

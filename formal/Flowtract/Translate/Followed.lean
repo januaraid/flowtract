@@ -586,7 +586,7 @@ theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   obtain ⟨sql, hm, hq, h1, -⟩ := hd.read e hed
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun hx => ?_⟩
   obtain ⟨c, hc, b1, b2, -, b3, -⟩ := queryOf_contract hx (hf.nodes (e.raw, sql) hm).2.1
-  obtain ⟨tables, r, m, a1, a2, -, a4⟩ := hq.1 b3
+  obtain ⟨tables, r, m, a1, a2, -, a4, -⟩ := hq.1 b3
   exact ⟨c, hc, b1, sql, tables, r, m, b2, a1, a2, fun t ht => h1 t (a4 (by rwa [externalNotes_of hx]))
     (by simp [GoogleSql.Tree.toConfirm, externalTexts_apart t ht, externalTexts_shown t ht])⟩
 

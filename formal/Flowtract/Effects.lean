@@ -9,7 +9,7 @@ The permission (`allowed`) is stated **per operation**:
 
 | operation | reads | writes | runs |
 |---|---|---|---|
-| `describe` | nothing | nothing | nothing |
+| `describe` | nothing | nothing | translator (it prints the definitions) |
 | `instruct` | Lean project, specification, compiled artifacts | the generated Lean module and the work package, if an output directory is named; the build area | model generator, translator, analyzer, Lean build, proof checker, the question to `git` |
 | `check` | Lean project, specification, compiled artifacts | nothing but the build area | model generator, translator, analyzer, Lean build, proof checker, the question to `git` |
 | `verify` | Lean project, specification, compiled artifacts | the report, if an output directory is named; the saved result, if a directory for it is named; the build area | model generator, translator, analyzer, Lean build, proof checker, the question to `git` |
@@ -17,8 +17,8 @@ The permission (`allowed`) is stated **per operation**:
 | `assess` | compiled artifacts, metadata files, the Lean project if one is named | nothing; the build area of a named project | translator, analyzer; with a named project also model generator, Lean build, the question to `git` |
 | `docs` | project, specification, baseline, given saved results and, to compare them, compiled artifacts and the packages the project requires | the catalog; if saved results are given, a temporary file for the question to the build tool | model generator (reads the compiled modules of the project) and, if saved results are given, the proof checker's program, which reads them and is asked about no proof, and the questions to `git` and to the Lean build tool |
 | `docs-site` | generated catalog data | the assembled catalog | nothing |
-| `init` | nothing but whether its files are already in the output directory | the files of a new project, each only where no file is (`Flowtract.Setup.init_writes_nothing_over`) | nothing |
-| `upgrade` | `lakefile.toml`, `lakefile.lean` (whether it is there) and `lean-toolchain` of the project | with `--apply yes` only, `lakefile.toml` and `lean-toolchain` of the project (`amend_only_upgrade_apply`) | nothing |
+| `init` | nothing but whether its files are already in the output directory | the files of a new project, each only where no file is (`Flowtract.Setup.init_writes_nothing_over`) | translator (it runs `Flowtract.Setup`) |
+| `upgrade` | `lakefile.toml`, `lakefile.lean` (whether it is there) and `lean-toolchain` of the project | with `--apply yes` only, `lakefile.toml` and `lean-toolchain` of the project (`amend_only_upgrade_apply`) | translator (it runs `Flowtract.Setup`) |
 | `setup` | whether a toolchain, elan and curl are there, and whether the toolchain starts (`askToolchain`); an archive that is handed over | Flowtract's own directory for the user, or, through elan, one toolchain of elan (`setup_effects`, `Provision.writes_confined`) | elan or curl, for one toolchain, and not with `--plan yes` |
 
 Proved about the permission:
@@ -45,8 +45,9 @@ Proved about the permission:
   has these effects, they reach no other project and the files are a fixed list
   (`area_confined`, `area_only_when_building`); the clearing is permitted only for the
   named project (`removal_confined`).
-* **What is removed.** Two effects remove something (`Effect.removes`,
-  `removal_only`): the clearing of the build area, and — for the catalog operations, only
+* **What is removed.** Three effects remove something (`Effect.removes`,
+  `removal_only`): the clearing of the build area; three steps of `setup`, which remove what an earlier
+  `setup` made (`Provision.foreign_kept`); and — for the catalog operations, only
   with the explicit option `overwrite` and only in the output directory — the files of the
   catalog an earlier run wrote there (`Effect.removeRecorded`). Which files those are is read
   from the record that run left in the directory (`recordedFiles`): the record is taken only
@@ -97,16 +98,19 @@ Proved about the permission:
   requires by a local path, which its manifest names and the invocation does not, and the
   packages it requires at a fixed revision, which are looked at before the build tool is
   started (`Effect.lookAtPackages`; `docs` looks at both kinds, and only when saved results
-  are given). That the directories are those the manifest names is not part of the model.
+  are given). They are the directories the manifest names (`Grant.packages`); that the shell reads
+  the manifest as the build tool does is not part of the model.
 * **Untrusted input does not widen the permission.** The permission is a function of the
-  invocation only. No compiled artifact, SQL text, Lean source, proof artifact or other
+  invocation and, only for the reading of packages, of the directories the manifest of the named
+  project lists. No compiled artifact, SQL text, Lean source, proof artifact or other
   product appears in it. A file name derived from untrusted input is used only if it is a
   plain name (`write_confined`, `safeName_no_separator`).
 * **No arbitrary command.** The programs Flowtract starts are a fixed, closed list
-  (`Program`), each only by the operations that need it (`spawn_bound`). `git` is among
+  (`Program`), each only by the operations that need it (`spawn_bound`), and, for `setup` only,
+  elan, curl and the programs of the toolchain that was found (`start_bound`). `git` is among
   them with one question that only reads (`Program.repositoryQuery`).
 * **Resource limits.** Every operation that runs a program accepts the time limit and the
-  memory limit (`limits_cover_programs`), and every invocation has finite, positive
+  memory limit (`limits_cover_programs`, `limits_cover_starts`), and every invocation has finite, positive
   limits (`Cli.limits_positive`). A run stopped by a limit ends as interrupted, without a
   report (`Cli.exit_five_iff`). Whatever a run did before it was stopped is permitted if
   the whole run would have been (`permitted_prefix`): in particular nothing was written
@@ -202,13 +206,13 @@ ends. This happens also for `check` and `translate` and without an output direct
 `Effect.fillArea` reads directories the invocation does not name: those of the packages
 the manifest of the project names by a local path (the build tool reads the same
 directories when it builds the project). The effect carries them, and `reading_confined`
-says that beside the named places nothing else is read; no theorem bounds which
-directories a manifest can name.
+says that beside the named places and the directories the manifest names (`Grant.packages`) nothing
+else is read; no theorem bounds which directories a manifest can name.
 Proved: these effects are permitted only to the operations that build, only for the
 project the invocation names and only for the listed file (`area_confined`,
 `area_only_when_building`); the clearing is permitted only for the named project
-(`removal_confined`), and the only other removal is that of a recorded earlier catalog
-(`removal_only`). **Not covered,
+(`removal_confined`), and the only other removals are that of a recorded earlier catalog and
+those of `setup` (`removal_only`). **Not covered,
 and no theorem of this module says anything about it**: what the build tool writes — the
 compiled files in `.flowtract/build`, and whatever it builds for the packages at a fixed
 revision and for the formal package, in their own directories — is the effect
@@ -615,14 +619,17 @@ name; for `docs` also a path whose parts are plain names.
 def nameOk (op : Operation) (name : String) : Bool :=
   safeName name || ((op == .docs || op == .init) && safePath name)
 
-/-- The programs an operation may run. -/
+/-- The programs an operation may run. `describe`, `init` and `upgrade` start the translator, because
+what they print and write are definitions of this specification, which that program runs. `setup` starts
+programs that are none of these: `Effect.provision`, `Effect.askToolchain`. -/
 def programs : Operation → List Program
   | .check | .verify | .instruct =>
     [.modelGenerator, .translator, .analyzer, .leanElaborator, .proofChecker, .repositoryQuery]
   | .docs => [.modelGenerator, .proofChecker, .repositoryQuery, .buildStateQuery]
   | .read => [.artifactReader]
   | .translate | .assess => [.modelGenerator, .translator, .analyzer, .leanElaborator, .repositoryQuery]
-  | .describe | .docsSite | .init | .upgrade | .setup => []
+  | .describe | .init | .upgrade => [.translator]
+  | .docsSite | .setup => []
 
 /-- The operations that build the Lean project of the user, and therefore use the build
 area: those that may run the Lean build tool.
@@ -685,14 +692,18 @@ def upgradeFiles : List String := ["lakefile.toml", "lean-toolchain"]
 def readRoots (inv : Invocation) : List String :=
   (reads inv.operation).filterMap inv.get
 
-/-- What an invocation grants: it is determined by the invocation alone.
+/-- What an invocation grants: it is determined by the invocation and, for the reading of packages only,
+by the directories the manifest of the named project lists.
 
-意味: 一回のコマンド実行に与えられる許可の根拠。コマンドの呼び出し内容だけからなる。
+意味: 一回のコマンド実行に与えられる許可の根拠。コマンドの呼び出し内容と、（パッケージを読むことについてだけ）指定された
+プロジェクトのマニフェストが挙げるディレクトリからなる。
 
 例: 出力ディレクトリ `out` を指定した `verify` の呼び出し。 -/
 structure Grant where
   /-- 意味: 許可のもとになるコマンドの呼び出し（操作と、指定されたオプション）。 -/
   invocation : Invocation
+  /-- 意味: 指定されたプロジェクトのマニフェスト（lake-manifest.json）が挙げるパッケージのディレクトリ。 -/
+  packages : List String := []
 
 /-- The directories an invocation names for writing: the output directory and, for
 `verify`, the directory the result is saved into. No other option names a place to write.
@@ -733,11 +744,13 @@ def allowed (g : Grant) : Effect → Bool
       areaFiles.contains name
   | .clearArea project =>
     builds g.invocation.operation && g.invocation.get .project == some project
-  | .fillArea project _ =>
-    builds g.invocation.operation && g.invocation.get .project == some project
-  | .lookAtPackages project _ =>
+  | .fillArea project packages =>
+    builds g.invocation.operation && g.invocation.get .project == some project &&
+      packages.all g.packages.contains
+  | .lookAtPackages project packages =>
     looksAtPackages g.invocation &&
-      g.invocation.get (projectOption g.invocation.operation) == some project
+      g.invocation.get (projectOption g.invocation.operation) == some project &&
+      packages.all g.packages.contains
   | .handOver p => mayStart g.invocation p && p == .buildStateQuery
   | .network _ => false
   | .spawn p => mayStart g.invocation p
@@ -1012,21 +1025,21 @@ def Effect.readsFrom : Effect → List String
   | .lookAtPackages project packages => project :: packages
   | _ => []
 
-/-- 題名: Flowtract 自身が読むのは、読む場所・書く場所として指定されたディレクトリと、指定されたプロジェクトのパッケージとして一緒に写す・調べるディレクトリだけである
+/-- 題名: Flowtract 自身が読むのは、読む場所・書く場所として指定されたディレクトリと、指定されたプロジェクトと、そのマニフェストが挙げるパッケージのディレクトリだけである
 
 **Everything Flowtract itself reads is in one of four places**: a directory the
 invocation names for what the operation reads, a directory it names for writing (a file
 that is already there is looked at before it is replaced), or — for an operation that
 builds the named project — the project and the packages it requires by a local path, which
 are copied with it, or — for an invocation that may ask `git` about them — the packages of
-the named project that are looked at. Which directories the effect lists as the packages is not
-bounded here: the shell takes them from the manifest of the project, and no theorem says so.
+the named project that are looked at. The packages are among the directories the manifest of the project
+names (`Grant.packages`); that the shell reads the manifest rightly is not said here.
 
 変数:
 * `g` — 許可の根拠。例: `flowtract verify --project flowtract …` の呼び出しから作った許可の根拠
 * `e` — 許可された働きかけ。例: ソースの写しを置くこと
 * `dir` — 中のファイルが読まれるディレクトリ。例: 共有の定義のパッケージ
-* `project`、`packages` — 指定されたプロジェクトと、その働きかけが挙げるパッケージのディレクトリの一覧（製品はマニフェストから取る。この定理は、そのことを述べない） -/
+* `project`、`packages` — 指定されたプロジェクトと、その働きかけが挙げるパッケージのディレクトリの一覧 -/
 theorem reading_confined (g : Grant) (e : Effect) (h : allowed g e = true) (dir : String)
     (hd : dir ∈ e.readsFrom) :
     dir ∈ readRoots g.invocation ∨ dir ∈ outRoots g.invocation ∨
@@ -1034,7 +1047,7 @@ theorem reading_confined (g : Grant) (e : Effect) (h : allowed g e = true) (dir 
         (e = .fillArea project packages ∧ builds g.invocation.operation = true ∨
           e = .lookAtPackages project packages ∧ looksAtPackages g.invocation = true) ∧
         g.invocation.get (projectOption g.invocation.operation) = some project ∧
-        (dir = project ∨ dir ∈ packages) := by
+        (dir = project ∨ dir ∈ packages ∧ dir ∈ g.packages) := by
   cases e with
   | readFile d n =>
     simp only [Effect.readsFrom, List.mem_singleton] at hd
@@ -1045,14 +1058,14 @@ theorem reading_confined (g : Grant) (e : Effect) (h : allowed g e = true) (dir 
     subst hd
     exact Or.inr (Or.inl ((writable_iff g dir n).1 h).2.1)
   | fillArea p ps =>
-    simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
+    simp only [allowed, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.contains_iff_mem] at h
     have hp : projectOption g.invocation.operation = .project := by
-      have hb := h.1
+      have hb := h.1.1
       cases ho : g.invocation.operation <;> simp [builds, programs, projectOption, ho] at hb ⊢
-    exact Or.inr (Or.inr ⟨p, ps, .inl ⟨rfl, h.1⟩, hp ▸ h.2, List.mem_cons.1 hd⟩)
+    exact Or.inr (Or.inr ⟨p, ps, .inl ⟨rfl, h.1.1⟩, hp ▸ h.1.2, (List.mem_cons.1 hd).imp id fun m => ⟨m, h.2 _ m⟩⟩)
   | lookAtPackages p ps =>
-    simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
-    exact Or.inr (Or.inr ⟨p, ps, .inr ⟨rfl, h.1⟩, h.2, List.mem_cons.1 hd⟩)
+    simp only [allowed, Bool.and_eq_true, beq_iff_eq, List.all_eq_true, List.contains_iff_mem] at h
+    exact Or.inr (Or.inr ⟨p, ps, .inr ⟨rfl, h.1.1⟩, h.1.2, (List.mem_cons.1 hd).imp id fun m => ⟨m, h.2 _ m⟩⟩)
   | _ => simp [Effect.readsFrom] at hd
 
 /-- 題名: 許された働きかけの並びには、外部との通信が無い
@@ -1109,7 +1122,7 @@ theorem area_confined (g : Grant) (e : Effect) (he : e.cls = .buildArea)
     exact ⟨h.1, p, h.2, Or.inl rfl⟩
   | fillArea p ps =>
     simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
-    exact ⟨h.1, p, h.2, Or.inr (Or.inl ⟨ps, rfl⟩)⟩
+    exact ⟨h.1.1, p, h.1.2, Or.inr (Or.inl ⟨ps, rfl⟩)⟩
   | readFile _ _ | readOutput _ _ | removeRecorded _ _ | createFile _ _ | replaceFile _ _
   | replaceGenerated _ _ | network _ | spawn _ | lookAtPackages _ _ | handOver _
   | amendProject _ _ | provision _ | askToolchain => cases he
@@ -1159,19 +1172,21 @@ theorem removal_confined (g : Grant) (project : String)
 /-- Whether an effect removes something that was there before it. (The temporary file of `Effect.handOver`
 is made by the same effect.)
 
-意味: その働きかけの前からあるものを削除する働きかけかどうか。ビルド領域のビルド用ディレクトリの作り直しと、以前のカタログの
-ファイルの削除の 2 つ。プログラムに一覧を渡す働きかけ（`Effect.handOver`）が消すのは、その働きかけ自身が
+意味: その働きかけの前からあるものを削除する働きかけかどうか。ビルド領域のビルド用ディレクトリの作り直し、以前のカタログの
+ファイルの削除、以前の setup が作ったディレクトリを消す setup の手順の 3 つ。プログラムに一覧を渡す働きかけ（`Effect.handOver`）が消すのは、その働きかけ自身が
 作った一時ファイルなので、ここに入らない。 -/
 def Effect.removes : Effect → Bool
   | .clearArea _ | .removeRecorded .. => true
+  | .provision s => s.removes
   | _ => false
 
-/-- 題名: 既にあるもののうち削除が許されるのは、指定されたプロジェクトのビルド領域のビルド用ディレクトリと、--overwrite yes を指定してカタログを書き直すときの、出力先にある以前のカタログのファイルだけである
+/-- 題名: 既にあるもののうち削除が許されるのは、指定されたプロジェクトのビルド領域のビルド用ディレクトリと、--overwrite yes を指定してカタログを書き直すときの、出力先にある以前のカタログのファイルと、setup が自分の置き場所と作業用ディレクトリから消すものだけである
 
 **What an operation may remove**: the build directory of the build area of the named
 project, for an operation that builds; or a file of an earlier catalog, for an operation
 that writes a catalog, in the output directory it names, which is no place it reads, and
-only with the explicit option. Nothing else is removed by a permitted effect, apart from a
+only with the explicit option; or, for `setup` (not with `--plan yes`), what lies in Flowtract's own two
+places for the toolchain (`Provision.foreign_kept`: only what `setup` made). Nothing else is removed by a permitted effect, apart from a
 temporary file the run made itself to hand it over to a program (`hand_over_confined`).
 
 変数:
@@ -1183,15 +1198,21 @@ theorem removal_only (g : Grant) (e : Effect) (hr : e.removes = true)
     (h : allowed g e = true) :
     (∃ project, e = .clearArea project ∧ g.invocation.get .project = some project ∧
         builds g.invocation.operation = true) ∨
-      ∃ dir name, e = .removeRecorded dir name ∧ writesCatalog g.invocation.operation = true ∧
+      (∃ dir name, e = .removeRecorded dir name ∧ writesCatalog g.invocation.operation = true ∧
         dir ∈ outRoots g.invocation ∧ dir ∉ readRoots g.invocation ∧
-        g.invocation.get .overwrite = some "yes" := by
+        g.invocation.get .overwrite = some "yes") ∨
+      ∃ s, e = .provision s ∧ g.invocation.operation = .setup ∧ g.invocation.get .plan = none ∧
+        ∀ p ∈ s.writes, p = .ownToolchain ∨ p = .staging := by
   cases e with
   | clearArea p => exact Or.inl ⟨p, rfl, removal_confined g p h⟩
   | removeRecorded d n =>
     simp only [allowed, Bool.and_eq_true, beq_iff_eq] at h
     have hw := (writable_iff g d n).1 h.1.1
-    exact Or.inr ⟨d, n, rfl, h.1.2, hw.2.1, hw.2.2.1, h.2⟩
+    exact Or.inr (Or.inl ⟨d, n, rfl, h.1.2, hw.2.1, hw.2.2.1, h.2⟩)
+  | provision s =>
+    have hs := (provision_only_setup g s).1 h
+    refine Or.inr (Or.inr ⟨s, rfl, hs.1, hs.2, ?_⟩)
+    cases s <;> simp_all [Effect.removes, Provision.Step.removes, Provision.Step.writes]
   | _ => cases hr
 
 /-! ## Generated files -/
