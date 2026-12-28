@@ -53,9 +53,11 @@ theorem besideNodes_written {files sources : List String} {writers : List Writer
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem linked_written {r : Reading} {n : RawNode} (hn : n ∈ r.extraction.content.nodes) (hk : n.kind = .table) : ∃ m ∈ r.linked.extraction.content.nodes, m.WrittenAs n := by
-  obtain ⟨m1, h1, e1⟩ := linkFunctions_written hn hk
-  obtain ⟨m2, h2, e2⟩ := besideNodes_written (files := r.fileTables.map (·.name)) (sources := r.extraction.content.sources) (writers := r.writers) h1 (e1.kind.trans hk)
-  exact ⟨_, List.mem_map_of_mem h2, .trans (b := m2) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ (e2.trans e1)⟩
+  obtain ⟨m0, h0, e0⟩ : ∃ m ∈ impliedNodes r.extraction.content.sources r.extraction.content.nodes, m.WrittenAs n :=
+    ⟨_, List.mem_map_of_mem hn, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  obtain ⟨m1, h1, e1⟩ := linkFunctions_written h0 (e0.kind.trans hk)
+  obtain ⟨m2, h2, e2⟩ := besideNodes_written (files := r.fileTables.map (·.name)) (sources := r.extraction.content.sources) (writers := r.writers) h1 (e1.kind.trans (e0.kind.trans hk))
+  exact ⟨_, List.mem_map_of_mem h2, .trans (b := m2) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ (e2.trans (e1.trans e0))⟩
 
 /-- 題名: Dataform の通常のテーブルを作る文は、その要素に書かれた設定だけから書かれる
 

@@ -10,24 +10,24 @@
 
 ## 1. 独立の意味も定理も無いもの
 
-`Scan.Ev` の `keyed` と `grouping` の規則は、本体の意味をそのまま走査の意味とする。したがって次の 2 群では、本体の誤りをどの定理も見つけない。
+`Scan.Ev` の `keyed` と `grouping` の規則は、本体の意味をそのまま走査の意味とする。したがって次の表のものでは、本体の誤りをどの定理も見つけない。
 
 | 書くもの | いつ | 定義 | 在るもの | 要るもの |
 |---|---|---|---|---|
-| `GROUPING SETS`・`ROLLUP`・`CUBE`: 集合ごとの集約の `UNION ALL` | いつも | `groupingBody`（Tree/Grouping.lean） | 展開の例 4 つ | 公式の文書から書いた意味と、本体がそれを失わないこと。入力を集合ごとに計算し直すこと、行の無い総計（`openTotal`）を含む |
-| `GROUP BY`: 組を表す文字列をキーにし、列は `ANY_VALUE` | キーが FLOAT64・INTERVAL、またはそれを含む配列・STRUCT | `readAggregate`・`keyedAggregate`（Tree/Keys.lean） | 部品の定理 `key_same_group`・`shown_of_group`（KeysMean.lean） | 値の等しさ `sameGroup` で組にする意味と、本体がそれを失わないこと |
 | `UNION DISTINCT`: `UNION ALL` の `GROUP BY` | 同じ型の列がある | `readSetOp`・`keyedUnion` | 同上 | 同上 |
 | `INTERSECT DISTINCT`・`EXCEPT DISTINCT`: 入力の印を付けた `GROUP BY` | 同じ型の列がある | `keyedSources`・`bySource` | 印の書き方の定理 `plainSet_ev`（両方向）は、キーで組にできる列の場合だけ | 同上 |
 | `PIVOT`: 印を `HAVING MAX` にした `GROUP BY` | 使わない列に同じ型の列がある | `readPivot`・`Agg.marked` | `plainPivot_ev`（両方向）は、キーで組にできる列の場合だけ | 同上。`Agg.marked` の定理も要る |
 | ウィンドウ関数の `PARTITION BY`: 組を表す文字列の列 | INTERVAL の列で分ける | `readAnalytic`・`keyedAnalytic` | 同上の部品だけ | 同上 |
 
-下の 5 行は 1 つの意味（`sameGroup` で組にする集約）で足りる見込み。どの定理も `keyedAggregate`・`keyedUnion`・`keyedSources`・`keyedAnalytic`・`groupingBody` の名を挙げないことは、`theorem` の行の検索で確かめた。
+どれも、2 章の `KeyGroups.Ev`（値の等しさで組にする集約）を元にした意味で足りる見込み。
 
 ## 2. 独立の意味があるもの
 
 | 書くもの | 定義 | 独立の意味 | 定理 | 向き・残り |
 |---|---|---|---|---|
 | `WITH(x AS …, …)` の式 | `withBody`（WithExpr.lean） | `With.Ev` | `withExpr_sound`・`withExpr_read`・`withExpr_direct` | 失わない |
+| `GROUP BY`: 組を表す文字列をキーにし、列は `ANY_VALUE`（キーが FLOAT64・INTERVAL、またはそれを含む配列・STRUCT） | `readAggregate`・`keyedAggregate`（Keys.lean） | `KeyGroups.Ev`（KeyedMean.lean） | `keyedAggregate_all` | 失わない。前提: その型のキーは列そのもの、列の番号は互いに違う、足した 2 つの関数は契約として宣言されていない。**前提が製品の経路で成り立つことは未証明** |
+| `GROUPING SETS`・`ROLLUP`・`CUBE`: 集合ごとの集約の `UNION ALL` | `groupingBody`（Grouping.lean） | `GroupingSets.Ev`（GroupingMean.lean） | `grouping_all`、項目の表す集合の `rollup_sets`・`cube_sets` | 失わない。前提は上の行と同じものと、集合が 1 つ以上あること。**同じく未証明** |
 | 条件の付いた `UNNEST` の結合 | `arrayOn`（ArrayOn.lean） | `Unnest.Ev` | `UnnestOn.arrayOn_all`、逆向きの `arrayOn_ok`・`arrayOn_error` | 両方向（エラーは、要素の数が INT64 を超える場合だけ増える） |
 | 計算し直すと変わる項目の結合 | `againScan`・`againScanRule`（Again.lean、AgainPass.lean） | `Again.Ev` | `againScan_all`・`againJoin_all` | 失わない。書けない形は前提 `evaluationsPremise` |
 | `TO_JSON_STRING` の引数の、ゼロの符号 | `drawnArgs`・`jsonArgument`（Read.lean、Signed.lean） | `Meaning.zeros` | `signedCall_ev`・`json_written` | 失わない |
@@ -83,10 +83,9 @@
 
 ## 5. 順序の提案
 
-1. 組を表す文字列の 5 つ（1 章）。FLOAT64 の `GROUP BY`・`UNION DISTINCT` は実務に現れ、1 つの意味で 5 つとも済む見込みである。
-2. `GROUPING SETS`・`ROLLUP`・`CUBE`。本体が `keyedAggregate` を使うので、1 の後がよい。
-3. `stated` と `createdQuery`（3 章）。
-4. 4 章の太字。
+1. 組を表す文字列の残りの 4 つ（1 章）。
+2. 済んだものの前提を、製品の経路で成り立つことまで示す。
+3. 4 章の太字。
 
 ## 6. 番号で書かれる値
 

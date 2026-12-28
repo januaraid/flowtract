@@ -514,6 +514,10 @@ theorem commands_kept {r : RawStmt} {place : Option String} {joined : List (Col 
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     cases h; exact hk
   | create c =>
+    replace h := (show (if s.idle c then _ else _) = _ from h)
+    split at h
+    · have e := passOver_keys h
+      exact same e
     obtain ⟨y, -, rfl⟩ := map_ok.1 h
     show k ∈ keysOf known true t [] [] (s.madeKeys c)
     have written : ∀ y ∈ (c.1.2.2.2.1.toList.map fun p => (pathName c.1.1.2.1, KeyFact.key none (some p.2.2.2.2))), y.2 = .unsure ∨ ∃ cs, y.2 = .key none (some cs) := fun y hy => by
@@ -765,7 +769,7 @@ theorem commands_added {r : RawStmt} {place : Option String} {joined : List (Col
         obtain ⟨hc, -⟩ := refuse_passed h1
         exact absurd (combined_keys (by simpa using hc) hm) hall
   | @create c p hc hp =>
-    obtain ⟨y, -, rfl⟩ := map_ok.1 h
+    obtain ⟨y, -, rfl⟩ := map_ok.1 ((ite_eq_right fun hi => hc (Scope.idle_mode hi)).symm.trans h)
     show _ ∈ keysOf known true _ [] [] (s.madeKeys c)
     have hk : (c.1.1.2.2.2 == "CREATE_IF_NOT_EXISTS") = false := by simpa using hc
     unfold Scope.madeKeys
@@ -787,7 +791,7 @@ theorem commands_added {r : RawStmt} {place : Option String} {joined : List (Col
 theorem commands_taken {r : RawStmt} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope} {from_ : String} (h : r.commands s place joined = .ok x) (hg : t ∉ s.given)
     (ha : r.Takes t from_) (hk : k ∈ keysOf known true from_ [] [] s.keys) (hr : ∀ r, k.refers = some r → r.1 ≠ t) : k ∈ keysOf known true t [] [] x.2.keys := by
   obtain ⟨c, rfl, hc, rfl, hs⟩ := ha
-  obtain ⟨y, -, rfl⟩ := map_ok.1 h
+  obtain ⟨y, -, rfl⟩ := map_ok.1 ((ite_eq_right fun hi => hc (Scope.idle_mode hi)).symm.trans h)
   show _ ∈ keysOf known true _ [] [] (s.madeKeys c)
   have hk' : (c.1.1.2.2.2 == "CREATE_IF_NOT_EXISTS") = false := by simpa using hc
   have hf : (c.2.1.1.isNone && c.2.1.2.isNone && (c.1.2.2.2.2.2.1.bind (·.1)).isNone) = false := by
@@ -850,6 +854,10 @@ theorem commands_name_keys {r : RawStmt} {place : Option String} {joined : List 
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     cases h; exact .refl
   | create c =>
+    replace h := (show (if s.idle c then _ else _) = _ from h)
+    split at h
+    · have e := passOver_keys h
+      exact same e
     obtain ⟨y, -, rfl⟩ := map_ok.1 h
     show NewNamed _ s.keys (s.madeKeys c)
     have written : ∀ u n cs, (u, KeyFact.key n (some cs)) ∈ (c.1.2.2.2.1.toList.map fun p => (pathName c.1.1.2.1, KeyFact.key none (some p.2.2.2.2))) → (RawStmt.create c).Names n := fun u n cs hy => by

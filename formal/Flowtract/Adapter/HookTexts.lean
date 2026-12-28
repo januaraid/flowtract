@@ -39,7 +39,8 @@ theorem besideNodes_other {files sources : List String} {writers : List Writer} 
 
 /-- 意味: 対応していない種別のノードは、読み取りの残りの段を通っても、送る文が変わらない。 -/
 theorem linkedNodes_other {r : Reading} {n : RawNode} (hn : n ∈ r.extraction.content.nodes) {s : String} (hk : n.kind = .other s) : ∃ k ∈ r.linkedNodes, k.SendsAs n := by
-  obtain ⟨k, hm, h⟩ := besideNodes_other (files := r.fileTables.map (·.name)) (sources := r.extraction.content.sources) (writers := r.writers) (linkFunctions_other hn hk) hk
+  obtain ⟨k, hm, h⟩ := besideNodes_other (files := r.fileTables.map (·.name)) (sources := r.extraction.content.sources) (writers := r.writers) (linkFunctions_other
+    (List.mem_map_of_mem hn : n.completed (Order.of r.extraction.content.nodes r.extraction.content.sources) ∈ impliedNodes r.extraction.content.sources r.extraction.content.nodes) hk) hk
   exact ⟨_, List.mem_map_of_mem hm, h⟩
 
 theorem Dbt.operation_kind {e : Json} (h : Dbt.isOperation e = true) : ∃ s, Dbt.kindOf e = .other s := by
@@ -193,11 +194,14 @@ theorem besideNodes_names (files sources : List String) (writers : List Writer) 
 
 /-- 意味: 読み取りの残りの段は、ノードの名前を減らさない。 -/
 theorem linkedNodes_names (r : Reading) : (r.extraction.content.nodes.map (·.name)).Sublist (r.linkedNodes.map (·.name)) := by
-  have h := besideNodes_names (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)
-  have e : (linkFunctions r.extraction.content.nodes).map (·.name) = r.extraction.content.nodes.map (·.name) := by
-    simpa [List.map_map, Function.comp_def] using congrArg (List.map (·.1)) (linkFunctions_same r.extraction.content.nodes)
+  have h := besideNodes_names (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes))
+  have e : (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes)).map (·.name) = r.extraction.content.nodes.map (·.name) := by
+    have hi : (impliedNodes r.extraction.content.sources r.extraction.content.nodes).map (·.name) = r.extraction.content.nodes.map (·.name) := by
+      simp only [impliedNodes, List.map_map]; rfl
+    rw [← hi]
+    simpa [List.map_map, Function.comp_def] using congrArg (List.map (·.1)) (linkFunctions_same (impliedNodes r.extraction.content.sources r.extraction.content.nodes))
   rw [e] at h
-  have e2 : r.linkedNodes.map (·.name) = (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map (·.name) := by
+  have e2 : r.linkedNodes.map (·.name) = (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes))).map (·.name) := by
     unfold Reading.linkedNodes; rw [List.map_map]; rfl
   rw [e2]; exact h
 

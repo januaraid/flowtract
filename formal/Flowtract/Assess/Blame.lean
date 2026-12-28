@@ -151,8 +151,9 @@ theorem blamed_not_inRange {sha : ByteArray → String} (b : Base sha) (asked : 
   intro h
   obtain ⟨n, _, rfl⟩ := List.mem_map.1 ht
   simp only [Thunk.get] at h hb
-  obtain ⟨C, _, _, _, hC, _⟩ := inRange_translates b (b.once pool) asked pool s.done _ n h
-  have hname : (judgeOne b (b.once pool) asked pool s.done (isFinal s.done b.content.nodes n.name) n).name = n.name := by
+  obtain ⟨C, _, _, _, hC, _⟩ := inRange_translates b (b.once pool) asked pool _ _ n h
+  have hname : ∀ rs f, (judgeOne b (b.once pool) asked pool rs f n).name = n.name := by
+    intro rs f
     unfold judgeOne; rw [hC]
   rw [hname] at hb
   rw [b.shared_eq] at hC

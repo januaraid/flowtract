@@ -207,7 +207,7 @@ def prepared (sha : ByteArray → String) (ds : Descriptors) (responses : List R
   let mentioned ← roundA ds responses f.static.sqls asked
   let content := { f.static.content with nodes := f.static.content.nodes.map (tablesOnly f.external) }
   let g := graphOf sha content mentioned
-  if !Dependency.checkClosure g f.static.tr.name f.static.tr.closure then stopInput (closureDiagnosis g f.static.tr.closure)
+  if !Dependency.checkClosure g f.static.tr.name f.static.tr.closure then stopInput (closureDiagnosis (seenIn f.static.content) g f.static.tr.closure)
   pure (mentioned, g)
 
 /-! ## The names of the output columns -/
@@ -1269,6 +1269,7 @@ def aroundTables (n : RawNode) (tables : List Schema.Table) : GoogleSql.Tree.Sur
       let types := cols.map fun c => (c.1, c.2.bind (·.sql?))
       (k.columns, k.to, places.map Int.ofNat, places.map fun i => (types[i]?).bind (·.2), some types)
   known := n.knownFirst
+  stands := n.standing
   anytime := n.anytime
 where
   seenColumns (t : Schema.Table) : String × List (String × Option GoogleSql.Tree.Ty) := (t.table, t.columns.map fun c => (c.name, (columnType? c).map GoogleSql.Tree.plainTy))
@@ -1828,11 +1829,14 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
         checkScopes n tables none [s]
         scripted sha moved tables x (tableStage n tables ns) [(D, ns)] s.notes ex none [] [s]
 
+/-- 意味: `entry` が、ある要素の作る手続きを呼ぶもの（`Adapter.callerOf`）の名前なら、手続きを作る要素の名前。`keyed` は、`RawNode.keyedBy`。 -/
+def makerOf? {α : Type} (keyed : List (String × α)) (entry : String) : Option String := (keyed.find? fun x => Adapter.callerOf x.1 == entry).map (·.1)
+
 /-- 意味: ノードの文を 1 つずつ読む理由が、ほかの要素の宣言するキー（`RawNode.late`）だけのとき、断る文に添える、その要素の名前。ほかでは空。 -/
 def lateText (n : RawNode) : String :=
   if n.late.isEmpty || n.incremental.isSome || !n.runs.onlyMain || !n.contract.isEmpty then "" else
     " (the statements of " ++ n.name ++ " are read one by one, which has narrower limits, only because a key is declared on its table by " ++
-      ", ".intercalate (n.keyedBy.filterMap fun x => if n.late.contains x.2 && x.1 != n.sentFor.getD n.name then some x.1 else none).eraseDups ++ ")"
+      ", ".intercalate (n.keyedBy.filterMap fun x => if n.late.contains x.2 && x.1 != n.sentFor.getD n.name then some (match makerOf? n.keyedBy x.1 with | some m => "a procedure that " ++ m ++ " makes, and that any entry may call" | none => x.1) else none).eraseDups ++ ")"
 
 /-- 意味: 文を 1 つずつ読んだ結果 `m`。範囲の外として断るなら、理由に、そう読むことになった要素の名前（`lateText`）を添える。 -/
 def namingLate {α : Type} (n : RawNode) (m : M α) : M α := m.mapError fun e =>
@@ -2376,6 +2380,12 @@ def outsideKeys (done : List Done) : List (String × String × GoogleSql.TableKe
   let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
   ((done.head?.map (·.raw.keyedBy)).getD []).filter fun x => !inside.contains x.1 && done.any fun d => d.makes x.2.1 || d.tables.any (·.table == x.2.1)
 
+/-- 意味: 要素か、手続きを呼ぶもの（`Adapter.callerOf`）の名前 `entry` を、文の主語に書いたもの。手続きは、依存閉包の中の要素が作ることもある。 -/
+def declarer (done : List Done) (entry : String) : String :=
+  match makerOf? ((done.head?.map (·.raw.keyedBy)).getD []) entry with
+  | some x => "A procedure that the entry " ++ x ++ " of the project makes, and that any entry may call,"
+  | none => "The entry " ++ entry ++ " of the project, which is outside the dependency closure,"
+
 /-- 意味: テーブル `t` をパイプラインが作り、それを作るどのノードも、残る行がキー `k` を守ることを確かめるか、そのキーが在りえないこと。 -/
 def keyCovered (done : List Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
   let es := done.filter (·.makes t)
@@ -2411,7 +2421,7 @@ def strayKey? (done : List Done) : Option (String × String × String) :=
   (outsideKeys done).findSome? fun (entry, t, k) =>
     let es := done.filter (·.makes t)
     let why (w : String) := (((done.find? fun d => d.makes t || d.tables.any (·.table == t)).map (·.raw.name)).getD t, "a key that another entry declares",
-      "the entry " ++ entry ++ " of the project declares on the table " ++ t ++ " " ++ k.shown ++ ", and " ++ w)
+      declarer done entry ++ " declares on the table " ++ t ++ " " ++ k.shown ++ ", and " ++ w)
     if keyCovered done t k then none
     else if es.any (·.raw.external.isNone) then
       some (why "the rows that the node writes cannot be checked against it here. Declare the table the key refers to as a dependency of the node, or declare the key in the statements of the node itself")
@@ -2509,11 +2519,11 @@ def Done.asksFirst (d : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
 def Done.reaches (ages : String → Bool) (d : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
   !(d.raw.beside.contains t && d.raw.rewritten.contains t) && k.refers.all fun r => !(ages r.1 && d.writesTo r.1)
 
-/-- 意味: ノード `d` の実行の途中か、その前に、指すテーブルが作り直されるか、消されるか、主キーを失うために、無くなると扱う外部キーの、テーブルと、指すテーブルの組。このそれぞれについて、`GoogleSql.endedText` の前提を挙げる（`keyPremises`）。 -/
+/-- 意味: ノード `d` の実行の途中か、その前に、指すテーブルが作り直されるか、消されるか、主キーを失うために、無くなると扱う外部キーの、テーブルと、指すテーブルの組。順序の分からない要素が宣言するもの（`RawNode.anytime`）は、無くなるとは扱わず、ずっと確かめるので、入れない。このそれぞれについて、`GoogleSql.endedText` の前提を挙げる（`keyPremises`）。 -/
 def Done.endedKeys (d : Done) : List (String × String) :=
   ((d.keys.flatMap fun ks => (ks.map (·.1) ++ d.there).eraseDups.flatMap fun t =>
       let now := GoogleSql.Tree.keysOf d.raw.known true t [] [] ks
-      ((GoogleSql.Tree.keysOf d.raw.known false t [] [] ks).filter (!now.contains ·)).filterMap fun k => k.refers.map (t, ·.1)) ++
+      ((GoogleSql.Tree.keysOf d.raw.known false t [] [] ks).filter fun k => !now.contains k && !d.raw.anytime.contains (t, k)).filterMap fun k => k.refers.map (t, ·.1)) ++
     if d.source.isUpdate then d.raw.gone.filterMap fun k => k.refers.map (d.raw.name, ·.1) else []).eraseDups
 
 /-- **A key that is not there at the end.** The rows of a table that stays need not satisfy it, and nothing asks them to, until a statement declares it. Where it was there before and ended because the table it refers to was made anew,
@@ -2598,7 +2608,7 @@ that can be there before the first statement (`Adapter.RawNode.known`). **What t
 * LIKE、COPY、CLONE の元に、見つけたもののほかのキーが無いこと。元のキーがどれも分かっているときは無い
 * 外部キーの指すテーブルの行が、確認の後、読む前に期限で消えないこと。どちらのテーブルも、パイプラインが書かないものだけ（`agedPremises`） -/
 def keyPremises (done : List Done) : List (String × String) :=
-  (strayKeys false done).map (fun x => (x.1, GoogleSql.strayText x.2.1 x.2.2.1 x.2.2.2)) ++ (strayKeys true done).map (fun x => (x.1, GoogleSql.askedText x.2.1 x.2.2.1 x.2.2.2)) ++ unreadKeys done ++ agedPremises done ++ done.flatMap fun d =>
+  (strayKeys false done).map (fun x => (x.1, GoogleSql.strayText (declarer done x.2.1) x.2.2.1 x.2.2.2)) ++ (strayKeys true done).map (fun x => (x.1, GoogleSql.askedText (declarer done x.2.1) x.2.2.1 x.2.2.2)) ++ unreadKeys done ++ agedPremises done ++ done.flatMap fun d =>
     let known (t : String) := d.raw.known.filterMap fun x => if x.1 = t then some x.2 else none
     ((d.refersTo.filter fun x => !keyKept done x.2.1).map fun x => (d.raw.name, GoogleSql.foreignText x.1 x.2.1 x.2.2 (primaryAsked done x.2.1 x.2.2))) ++
     ((d.there.filter fun t => !(known t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t)) ++
@@ -3473,7 +3483,7 @@ def besideText? (all : List Done) (d : Done) (w : String) : Option String :=
   | some e => some ("which " ++ e.raw.name ++ " writes or creates too. That is supported where both nodes only change its rows (INSERT, UPDATE, DELETE, MERGE), or where one of them does nothing with it but create it if it is missing (CREATE TABLE IF NOT EXISTS) and does not read it; it is not supported where one of them gives the table a new content (CREATE OR REPLACE TABLE, or a TRUNCATE TABLE that its later statements rely on). Make it once, outside these nodes, and declare it")
   | none =>
   if relies d.raw.name d.source w && d.raw.shared.contains w then
-    some ("which it gives a new content (CREATE OR REPLACE TABLE, or TRUNCATE TABLE) and reads after that, while other entries of the project write it too, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
+    some ("which it gives a new content (CREATE OR REPLACE TABLE, or TRUNCATE TABLE) and reads after that, while others (entries of the project, or whoever calls a procedure that it makes, also one that this node makes) write it too, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
       shownNames (((d.raw.sharedBy.lookup w).getD []).filter (· != d.raw.name)) ++ ". The rows found need not be those this node left. Make the table once, outside the nodes that write it, and declare it")
   else if d.raw.unlike.contains w then
     some "which another entry of the project replaces with another partitioning or clustering: BigQuery refuses to replace a table with one that is partitioned or clustered in another way, so one of the two fails. Write the same PARTITION BY and CLUSTER BY in both"
@@ -3486,7 +3496,7 @@ def besideText? (all : List Done) (d : Done) (w : String) : Option String :=
 /-- 意味: ほかの要素も書くテーブルについて、実行の間に、書いたノードのほかに誰も変えないことに、どれかのノードの翻訳がよる（`relies`）ために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def looseFault? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => (d.raw.shared.find? fun w => done.any fun e => e.raw.beside.contains w && relies e.raw.name e.source w).map fun w =>
-    (d.raw.name, "SQL", "a statement around the query writes " ++ w ++ ", which other entries of the project write too, and " ++
+    (d.raw.name, "SQL", "a statement around the query writes " ++ w ++ ", which others (entries of the project, or whoever calls a procedure that it makes) write too, and " ++
       shownNames ((done.filter fun e => e.raw.beside.contains w && relies e.raw.name e.source w).map (·.raw.name)) ++
       " reads it after writing it: the rows found then need not be those it left. Write the table in one node only, or read it in a node that runs after all that write it")
 

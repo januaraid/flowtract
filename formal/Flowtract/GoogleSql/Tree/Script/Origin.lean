@@ -138,6 +138,11 @@ theorem commands_forms {s : Scope} {place : Option String} {joined : List (Col �
     ∀ y ∈ x.2.forms, (y ∈ s.forms ∧ Spares r y) ∨ ∃ c, r = .create c ∧ MakesForm s c y := by
   by_cases hc : ∃ c, r = .create c
   · obtain ⟨c, rfl⟩ := hc
+    unfold RawStmt.commands at h
+    dsimp only at h
+    split at h
+    · rename_i hi
+      exact fun y hy => .inl ⟨(passOver_forms (P := fun _ => False) _ h y hy).resolve_right id, fun _ e hm => by cases e; exact absurd (Scope.idle_mode hi) hm⟩
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact fun y hy => (createOf_forms h1 y hy).imp (fun ⟨a, b⟩ => ⟨a, fun _ e hm => by cases e; exact b hm⟩) fun h => ⟨c, rfl, h⟩
   suffices hf : Forms s.forms (fun _ => False) (r.commands s place joined) from
