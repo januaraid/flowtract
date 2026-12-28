@@ -396,6 +396,26 @@ private theorem classify_known (custom : Bool) (table : List Field) (pre : Strin
   unfold classifyKey
   rw [withCustom_some custom obj hf, hf]
 
+/-- The keys added to a table, for a project or as names of dbt 2, have no shape and are not required. -/
+private theorem shape_custom (b : Bool) (t : List Field) (loc : String) (obj : Json) : shapeProblems (withCustom b t obj) loc obj = shapeProblems t loc obj := by
+  have free : ∀ l : List Field, (∀ f ∈ l, f.required = false ∧ ∀ v, f.shape v = true) → shapeProblems (t ++ l) loc obj = shapeProblems t loc obj := by
+    intro l hl
+    simp only [shapeProblems, List.flatMap_append, List.append_right_eq_self, List.flatMap_eq_nil_iff]
+    intro f hf
+    obtain ⟨h1, h2⟩ := hl f hf
+    cases h : obj.get? f.key <;> simp [h1, h2]
+  cases b with
+  | false =>
+    refine free _ fun f hf => ?_
+    rcases List.mem_cons.1 (List.mem_filter.1 hf).1 with rfl | h
+    · exact ⟨rfl, fun _ => rfl⟩
+    · obtain ⟨k, -, rfl⟩ := List.mem_map.1 h
+      exact ⟨rfl, fun _ => rfl⟩
+  | true =>
+    refine free _ fun f hf => ?_
+    obtain ⟨k, -, rfl⟩ := List.mem_map.1 hf
+    exact ⟨rfl, fun _ => rfl⟩
+
 private theorem custom_eq (ctx : Context) (b : Bool) (inc fr : Option Json) (e : Json)
     (hm : supportedNodeKind (kindOf e) = true → KeysKnown e) :
     modelNode { ctx with custom := b } inc fr e = modelNode ctx inc fr e := by
@@ -409,7 +429,7 @@ private theorem custom_eq (ctx : Context) (b : Bool) (inc fr : Option Json) (e :
   have h2 : nestedUnsupported b e = nestedUnsupported ctx.custom e := by
     have hc : ∀ c : Bool, (columnEntries e).flatMap (fun kv => classifyObject (withCustom c columnFields kv.2) ("columns." ++ kv.1) kv.2) =
         (columnEntries e).flatMap fun kv => classifyObject columnFields ("columns." ++ kv.1) kv.2 := fun c =>
-      flatMap_congr fun kv hkv => by unfold classifyObject; rw [classify_known _ _ _ _ (h.2 kv hkv)]
+      flatMap_congr fun kv hkv => by unfold classifyObject; rw [classify_known _ _ _ _ (h.2 kv hkv), shape_custom]
     unfold nestedUnsupported nestedObjects
     simp only [List.flatMap_append, List.flatMap_map, hc]
   unfold modelNode
@@ -494,8 +514,11 @@ private theorem custom_nested (b b' : Bool) (e : Json) (x : String × String) (h
     unfold classifyObject at hx' put
     by_cases ho : d.2.isObj = true
     · rw [ite_eq_left ho] at hx' put
+      rw [shape_custom, List.mem_append] at hx' put
+      rcases hx' with hx' | hx'
+      case inr => exact .inl (put (.inr hx'))
       rcases custom_classify b b' _ _ _ _ hx' with h2 | ⟨kv, hkv, hn, h2⟩
-      · exact .inl (put h2)
+      · exact .inl (put (.inl h2))
       · exact Or.inr (show UnknownKeyReason e x from Or.inr ⟨d, hd, kv, hkv, hn, h2⟩)
     · rw [ite_eq_right ho] at hx' put
       exact .inl (put hx')

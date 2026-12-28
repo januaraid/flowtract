@@ -193,7 +193,7 @@ theorem one_project {M : Meaning} {h : Head} {d : Col} {e : Expr} {i : Scan} {l'
 
 /-! ## The list of the partitions -/
 
-/-- 意味: 値 `v` が、行 `rows` の分割の、NULL を除いた一覧 `ps`（重複は無い）を、1 つの項目の STRUCT に入れたものか、分割のある行が無いときの NULL であること。 -/
+/-- 意味: 値 `v` が、行 `rows` の分割の、NULL を除いた一覧 `ps`（重複は無い）を、1 つの項目の STRUCT に入れたものか、分割のある行が無いときの NULL であること。分割のある行が無ければ、空の一覧のこともある。 -/
 def ListsCopied (k : CopyKey) (rows : List (List Value)) (v : Value) (ps : List Value) : Prop :=
   (v = none ∧ ps = [] ∨ v = some (.struct [some (.arr ps)])) ∧ ps.Nodup ∧ (∀ p ∈ ps, Value.plain p = true) ∧ (∀ p, p ∈ ps ↔ p ≠ none ∧ ∃ r ∈ rows, k.part r = p) ∧
     ∀ r ∈ rows, k.part r = none → r[k.place]? = some none
@@ -395,16 +395,16 @@ theorem isNull_ev {f : Fn} {t : Ty} {c : Col} (h : isOp D.env f t 1 (.fn .isNull
   exact ⟨u, h3, h2⟩
 
 section
-variable {af ifF nullF : Fn} {at' nullT t1 t2 t3 t4 t5 t6 : Ty} {h8 h7 h6 h5 h4 h3 ht h0 : Head} {c8 d8 d7 d6 d5 d4 a b e g : Col} {n8 src al : String} {is : List Nat} {p : Expr}
-  {b1 b3 : Bool} {b2 : Int}
+variable {af : Fn} {at' et t4 t5 t6 : Ty} {h8 h7 h6 h5 h4 h3 ht h0 : Head} {c8 d8 d7 d6 d5 d4 a e g : Col} {n8 src al : String} {is : List Nat} {p : Expr}
+  {b3 : Bool}
 
 /-- 題名: 変数に入れる値は、中間テーブルの行の分割の、NULL を除いた、重複の無い一覧である -/
 theorem list_query {k : CopyKey} {T : Tables} {rows : List (List Value)} (hr : ReadsAt (.mk T []) src (ht.at is) rows)
     (hp : ∀ r ∈ rows, r.length = (ht.at is).length → ∀ v, Expr.Ev (meaning D w node) (.mk T []) .empty (Asn.of ht.ids r) p (.ok v) → v = k.part r ∧ (v = none ∨ v.plain = true) ∧ (k.part r = none → r[k.place]? = some none))
-    (n1 : ifF.name = "GoogleSQL:if") (n2 : isOp D.env nullF nullT 1 (.fn .isNull) = true) (n5 : D.env.outside af.name af.sig = false)
-    (n7 : at'.sql?.bind (aggOf af.name) = some .arrayAgg) (n8' : h5.ids = [d5.id]) (n9 : c8.id = d8.id) (n10 : a.id = d7.id) (n11 : b.id = d7.id) (n12 : e.id = d6.id) (n13 : g.id = d4.id)
+    (n2 : isOp D.env (Build.fn "GoogleSQL:$is_null") Build.boolT 1 (.fn .isNull) = true) (n5 : D.env.outside af.name af.sig = false)
+    (n7 : at'.sql?.bind (aggOf af.name) = some .arrayAgg) (n8' : h5.ids = [d5.id]) (n9 : c8.id = d8.id) (n10 : a.id = d7.id) (n12 : e.id = d6.id) (n13 : g.id = d4.id)
     {R : List (List Value)}
-    (he : Stmt.Ev (meaning D w node) T ⟨[(n8, c8)], .project h8 [(d8, .call ifF t1 [.call nullF nullT [.col a false], .lit t2 .null b1 b2, .makeStruct t3 [.col b false]])]
+    (he : Stmt.Ev (meaning D w node) T ⟨[(n8, c8)], .project h8 [(d8, heldValue (.array et) (.col a false))]
       (.project h7 [(d7, .getField t4 (.col e false) 0)]
         (.project h6 [(d6, .subquery t5 "SCALAR" [] none
           (.project h5 [(d5, .makeStruct t6 [.col g false])]
@@ -469,27 +469,19 @@ theorem list_query {k : CopyKey} {T : Tables} {rows : List (List Value)} (hr : R
         exact ⟨z, rfl, List.perm_singleton.1 k3⟩
     obtain ⟨z, hz, rfl⟩ := hv
     rcases h3 _ _ hz with ⟨-, rfl⟩ | ⟨h, -⟩
-    · rcases if_inv n1 h2 with ⟨h4, h5⟩ | ⟨u, h4, h5, h6⟩
-      · obtain ⟨u, h6, h7⟩ := isNull_ev n2 h4
-        obtain ⟨ps, h8, h9⟩ := h1 u (n10 ▸ h6)
-        have hu : u = none := by cases u <;> first | rfl | cases h7
-        subst hu
-        have hz : z = none := by
-          cases h5 with
-          | lit h => cases h; rfl
-        exact ⟨z, ps, rfl, .inl ⟨hz, (h8.resolve_right nofun).2⟩, h9⟩
-      · obtain ⟨u', h7, h8⟩ := isNull_ev n2 h4
-        cases h8
-        obtain ⟨ps, h8, h9⟩ := h1 u' (n10 ▸ h7)
-        rcases h8 with ⟨rfl, -⟩ | rfl
+    · obtain ⟨w', hw⟩ : ∃ u, a' a.id = some u := by
+        have := h2
+        unfold heldValue ifE at this
+        rcases if_inv rfl this with ⟨h4, -⟩ | ⟨u, h4, -, -⟩ <;> (obtain ⟨u, h6, -⟩ := isNull_ev n2 h4; exact ⟨u, h6⟩)
+      obtain ⟨ps, h8, h9⟩ := h1 w' (n10 ▸ hw)
+      rcases heldCol_ev hw (fun _ h => by obtain ⟨u, h6, h7⟩ := isNull_ev n2 h; rw [hw] at h6; cases h6; exact Except.ok.inj h7) h2 with ⟨rfl, h5⟩ | ⟨rfl, h5⟩
+      · rcases h8 with ⟨rfl, -⟩ | rfl
         · exact absurd rfl h5
-        cases h6 with
-        | makeStruct h6 =>
-          obtain ⟨y, h10, h11⟩ := bareCols_ev h6
-          cases h11
-          rw [n11, ← n10, h7] at h10
-          cases h10
-          exact ⟨_, ps, rfl, .inr rfl, h9⟩
+        · exact ⟨_, ps, rfl, .inr rfl, h9⟩
+      · obtain rfl := (h8.resolve_right nofun).2
+        rcases h5 with rfl | rfl
+        · exact ⟨_, [], rfl, .inl ⟨rfl, rfl⟩, h9⟩
+        · exact ⟨_, [], rfl, .inr rfl, h9⟩
     · exact absurd n9 h
 
 end
@@ -500,12 +492,15 @@ theorem list_ok {q : Stmt} {k : CopyKey} (h : copyList? D.env q = some k) {T : T
   split at h
   · split at h
     · rename_i hc
-      obtain ⟨n1, n2, rfl, rfl, n5, rfl, n7, -, n8, n9, n10, n11, n12, n13⟩ := hc
+      obtain ⟨n2, rfl, rfl, n5, rfl, n7, -, n8, n9, n10, n12, n13⟩ := hc
+      obtain ⟨a, ha, na⟩ := Option.map_eq_some_iff.1 n10
+      obtain ⟨et, he'⟩ := heldCol_eq ha
+      subst he'
       split at h
       · rename_i cut c hcut
         obtain ⟨j, hj, rfl⟩ := Option.map_eq_some_iff.1 h
         obtain ⟨h1, h2, -⟩ := keyPlace_ok hj
-        exact list_query hr (fun r hr hl v hv => let h := cut_part hcut (h1.trans hl.symm) h2 rfl hv; ⟨h.1, h.2.1, fun e => h.2.2.1 (h.1.trans e)⟩) n1 n2 n5 n7 n8 n9 n10 n11 n12 n13 he
+        exact list_query hr (fun r hr hl v hv => let h := cut_part hcut (h1.trans hl.symm) h2 rfl hv; ⟨h.1, h.2.1, fun e => h.2.2.1 (h.1.trans e)⟩) n2 n5 n7 n8 n9 na n12 n13 he
       · cases h
     · cases h
   · cases h

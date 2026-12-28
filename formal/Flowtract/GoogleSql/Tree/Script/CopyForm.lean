@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.Syntax
 import Flowtract.GoogleSql.Tree.Script.Translate
+import Flowtract.GoogleSql.Tree.Script.HeldCol
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.CopyForm — the statements written in place of copy jobs, as they are read
@@ -58,16 +59,16 @@ def isStruct (t : Ty) : Bool := match t.sql? with
   | some (.struct _) => true
   | _ => false
 
-/-- 意味: `SET` の値の問い合わせ `q` が、中間テーブルの行の分割を、NULL を除いて 1 つずつ集めた ARRAY を、1 つの項目の STRUCT に入れたものなら、その集め方。 -/
+/-- 意味: `SET` の値の問い合わせ `q` が、中間テーブルの行の分割を、NULL を除いて 1 つずつ集めた ARRAY を、変数に入れる形（`heldValue`）にしたものなら、その集め方。 -/
 def copyList? (q : Stmt) : Option CopyKey := match q with
-  | ⟨[(_, c8)], .project _ [(d8, .call ifF _ [.call nullF nullT [.col a false], .lit _ .null _ _, .makeStruct _ [.col b false]])]
+  | ⟨[(_, c8)], .project _ [(d8, y)]
       (.project _ [(d7, .getField _ (.col e false) i)]
         (.project _ [(d6, .subquery _ kind [] none
           (.project h5 [(d5, .makeStruct _ [.col g false])]
             (.project _ [] (.aggregate _ (.table ht src _ is) [] [(d4, .mk af at' [p] true nulls none [] none)]))))]
           (.singleRow _))), _⟩ =>
-    if ifF.name = "GoogleSQL:if" ∧ isOp env nullF nullT 1 (.fn .isNull) = true ∧ kind = "SCALAR" ∧ nulls = "IGNORE_NULLS" ∧ env.outside af.name af.sig = false ∧ i = 0 ∧
-        at'.sql?.bind (aggOf af.name) = some .arrayAgg ∧ isStruct c8.type = true ∧ h5.ids = [d5.id] ∧ c8.id = d8.id ∧ a.id = d7.id ∧ b.id = d7.id ∧ e.id = d6.id ∧ g.id = d4.id then
+    if isOp env (Build.fn "GoogleSQL:$is_null") Build.boolT 1 (.fn .isNull) = true ∧ kind = "SCALAR" ∧ nulls = "IGNORE_NULLS" ∧ env.outside af.name af.sig = false ∧ i = 0 ∧
+        at'.sql?.bind (aggOf af.name) = some .arrayAgg ∧ isStruct c8.type = true ∧ h5.ids = [d5.id] ∧ c8.id = d8.id ∧ y.heldCol?.map (·.id) = some d7.id ∧ e.id = d6.id ∧ g.id = d4.id then
       match cutOf? env p with
       | some (cut, c) => (keyPlace ht is c).map fun k => ⟨src, ht.at is, k, cut⟩
       | none => none

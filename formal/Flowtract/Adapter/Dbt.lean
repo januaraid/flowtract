@@ -2267,14 +2267,14 @@ def expiryOf (e : Json) : Schema.Expiry :=
   | _ => .anyRow
 
 /-- The materialization of a materialized view also runs the hooks with `transaction: false` (`materialized_view_setup` and
-`materialized_view_teardown` of dbt-adapters), before and after the others, and sends a statement `commit;` before each group. The jobs of
-a node (`runsOf`) have no place for them.
+`materialized_view_teardown` of dbt-adapters), before and after the others, and sends a statement `commit;` before each group. BigQuery fails
+with it, because no transaction is open (observed on 2026-12-28).
 
 意味: マテリアライズドビューの、`transaction: false` のフック。表・ビュー・増分更新と違って dbt が実行するので、断る理由になる。 -/
 def outsideHookProblems (e : Json) : List (String × String) :=
   if kindOf e = .materializedView then
     (["pre-hook", "post-hook"].flatMap fun key => ((hooksOf key e).filter (!hookRuns ·)).map fun h =>
-      ("hook with transaction: false, which dbt runs around a materialized view, after a statement `commit;`: config." ++ key, h.render))
+      ("a hook with transaction: false of a materialized view, before which dbt sends a statement `commit;` that BigQuery refuses, also when the hook is empty; remove the hook, or leave transaction: false out: config." ++ key, h.render))
   else []
 
 /-- 意味: 要素 `e` の `grants` のために dbt が送る GRANT の、対象の種類（dbt-bigquery 1.12.5 の `apply_grants.sql` は `on {{ relation.type }}` と書く）。 -/
@@ -3426,17 +3426,13 @@ def snapshotRefusal (e : Json) : List (String × String) :=
   | .ok _ => []
   | .error r => [r]
 
-/-- dbt runs the hooks with `transaction: false` of a snapshot, unlike those of a model on BigQuery, outside the part between the
-other hooks. Their place is not in the reading rules.
+/-- dbt runs the hooks with `transaction: false` of a snapshot, unlike those of a model on BigQuery. Before the first of them, before and after the run, it sends a job `commit;`, also when the
+hook is empty (`run_hooks` of dbt-adapters 1.25.0, hooks.sql, lines 3 to 7). BigQuery fails with it, because no transaction is open (observed on 2026-12-28).
 
-意味: `snapshot` のフックのうち、`transaction: false` のもの。dbt は `snapshot` ではこれを実行するが、読み取りの規則に、その場所が無い。
-空白だけのものは送られないので、除く。 -/
+意味: `snapshot` のフックのうち、`transaction: false` のもの。空のものも含む。1 つでもあれば、その `snapshot` のどの実行も失敗するので、断る理由になる。 -/
 def snapshotHooks (e : Json) : List (String × String) :=
-  ["pre-hook", "post-hook"].flatMap fun key => ((hooksOf key e).filter (!hookRuns ·)).filterMap fun h =>
-    match h.getStr? "sql" with
-    | some s => if blankText s then none
-        else some ("a hook with transaction: false of a snapshot: config." ++ key, h.render)
-    | none => some ("a hook with transaction: false of a snapshot: config." ++ key, h.render)
+  ["pre-hook", "post-hook"].flatMap fun key => ((hooksOf key e).filter (!hookRuns ·)).map fun h =>
+    ("a hook with transaction: false of a snapshot, before which dbt sends a statement `commit;` that BigQuery refuses, also when the hook is empty; remove the hook, or leave transaction: false out: config." ++ key, h.render)
 
 /-- 意味: `snapshot` が、対応範囲の外にある理由の一覧。宣言を読めないこと、知らないキーと対応していない設定、実行の場所を決めていない
 フック、送る SQL を決められない設定、値の型や必須のキーの欠陥、ほかのコンパイル結果と違うコード、強制される契約、規則に合わないソースとシード。 -/
@@ -5082,7 +5078,7 @@ theorem function_unknown_key (e : Json) (k : String) (v : Json)
     | some c =>
       rw [hc] at h1
       cases c with
-      | obj fs => exact classify_unknown functionConfigFields "config." (.obj fs) k v h1 h2
+      | obj fs => exact List.mem_append_left _ (classify_unknown functionConfigFields "config." (.obj fs) k v h1 h2)
       | _ => cases h1
 
 /-- 題名: フックのある dbt の関数、標準でない方法で作る関数、規則の知らないキーのある関数は、対応範囲の外のノードとして読み取られる
@@ -5498,11 +5494,11 @@ theorem unconfirmed_version_warned (c : Compiled) (i f : Option Compiled) (m : J
   · simp only [read, hm, Option.getD_some, warnings, h]
     exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl))))), rfl⟩
 
-/-- 題名: dbt のモデルの中のどのオブジェクトに、知らないキーか使われている機能のキーがあっても、そのノードは対応範囲外の理由を持つ
+/-- 題名: dbt のモデルの中のどのオブジェクトに、知らないキー、使われている機能のキー、型の違う値があっても、そのノードは対応範囲外の理由を持つ
 
 **モデルの `depends_on`、`columns` のどれかの列の記述、設定の `contract`・フック・`partition_by` に、規則が
-知らないキーか、既定値以外の値を持つ機能のキーがあれば、そのモデルは、対応しているノードとして読み取られない。**
-オブジェクトでない値も同じである。
+知らないキーか、既定値以外の値を持つ機能のキーか、キーの表の期待と違う型の値があれば、そのモデルは、対応しているノードとして読み取られない。**
+オブジェクトでない値も、必須のキーが無いときも同じである。例: フックの `transaction` の値が文字列 `"false"` か 0。
 
 変数:
 * `ctx` — ノードを読むときの文脈。例: マニフェストから作ったもの
@@ -6279,9 +6275,9 @@ theorem snapshot_unclassified_key (ctx : Context) (inc fr : Option Json) (e : Js
   snapshot_reason_kept (List.mem_append_right _ (List.mem_append_left _
     (classify_unknown snapshotFields "config." (configOf e) k v hkv hk)))
 
-/-- 題名: snapshot の、transaction が false のフックに SQL が書かれていれば、その snapshot は対応範囲外の理由を持つ
+/-- 題名: transaction が false のフックを持つ snapshot は、そのフックが空でも、対応範囲外の理由を持つ
 
-dbt は、モデルと違って、このフックを実行する。黙って除くことはしない。
+dbt は、モデルと違って、このフックを実行し、その前に `commit;` を送る。開いたトランザクションは無いので、BigQuery はそれを拒む。フックが空でも送る。
 
 変数:
 * `ctx` — ノードを読むときの文脈
@@ -6289,16 +6285,12 @@ dbt は、モデルと違って、このフックを実行する。黙って除�
 * `fr` — 全件更新のマニフェスト（あれば）
 * `e` — `nodes` の要素
 * `key` — フックの種類。例: `post-hook`
-* `h` — そのフック
-* `s` — 書かれた SQL。例: `delete from …` -/
+* `h` — そのフック。例: `{"sql": "", "transaction": false}` -/
 theorem snapshot_outside_hook (ctx : Context) (inc fr : Option Json) (e : Json) (key : String)
-    (hkey : key ∈ ["pre-hook", "post-hook"]) (h : Json) (hh : h ∈ hooksOf key e) (hr : hookRuns h = false)
-    (s : String) (hs : h.getStr? "sql" = some s) (hb : blankText s = false) :
-    (snapshotNode ctx inc fr e).unsupported ≠ [] := by
-  refine snapshot_reason_kept (r := ("a hook with transaction: false of a snapshot: config." ++ key, h.render)) ?_
-  refine List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ ?_)))
-  refine List.mem_flatMap.2 ⟨key, hkey, List.mem_filterMap.2 ⟨h, List.mem_filter.2 ⟨hh, by simp [hr]⟩, ?_⟩⟩
-  simp [hs, hb]
+    (hkey : key ∈ ["pre-hook", "post-hook"]) (h : Json) (hh : h ∈ hooksOf key e) (hr : hookRuns h = false) :
+    (snapshotNode ctx inc fr e).unsupported ≠ [] :=
+  snapshot_reason_kept (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _
+    (List.mem_flatMap.2 ⟨key, hkey, List.mem_map.2 ⟨h, List.mem_filter.2 ⟨hh, by simp [hr]⟩, rfl⟩⟩)))))
 
 /-- 題名: どの snapshot についても、外で確認する事実は、必ず、その snapshot の名前を付けた警告になる
 

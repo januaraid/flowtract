@@ -95,7 +95,7 @@ def Gave (Γ : Scene) (a : α) (u : Ty) (l : Core.Conv) (e : Expr) (n : String) 
 /-- **The written script, by the statements that were read.**
 
 意味: `code` が、構文木のスクリプト `p` を、場所ごとに読んだもの `r` の文と条件で書いたものであること。`Γ` と `Γ'` は、前と後に見えるもの（変数、関数、手続き、開いているトランザクション）。普通に終わらない分岐の中は、読まないので、そこの `code` は、普通に終わらない
-ことだけが求められる。RAISE の後ろは、行われないので、何も求めない。RAISE の伝える文言も問わない。 -/
+ことだけが求められる。RAISE の後ろは、行われないので、何も求めない。RAISE の伝える文言も問わない。必ず失敗する分岐には、書かれた RETURN も無い（RETURN のあるスクリプトは、`Code.trail` にしてから述べる）。 -/
 inductive Says (W : World) (role : α → Role) (P : String → Bool) : Scene → Code → Flow α → Flow (Reading α) → Scene → Prop
   | done {Γ} : Says W role P Γ .skip .done .done Γ
   | stmt {Γ Γ' a p x r c q} : role a = .plain → Stands Γ a x → x.stmt = .other c → c.bare = true → (Γ.saved = none ∨ c.barred = some false) → (∀ n ∈ c.writes ++ c.dropped, P n = false) → Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.tables [c]) q) (.stmt a p) (.stmt x r) Γ'
@@ -106,9 +106,9 @@ inductive Says (W : World) (role : α → Role) (P : String → Bool) : Scene �
   | raise {Γ Γ' e a p x r} : Says W role P Γ (.raise e) (.raise a p) (.raise x r) Γ'
   | ifs {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → Says W role P Γ y py ry Γ → Says W role P Γ n pn rn Γ → Says W role P Γ q p r Γ' →
       Says W role P Γ (.seq (.ifs x.cond y n) q) (.ifs a a1 a2 py pn p) (.ifs x x1 x2 ry rn r) Γ'
-  | failsYes {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → y.Stops W → ry.fails = true → (∀ b ∈ ry.places, b.on = false) → Says W role P Γ n pn rn Γ →
+  | failsYes {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → (y.Stops W ∧ y.returns = false) → ry.fails = true → (∀ b ∈ ry.places, b.on = false) → Says W role P Γ n pn rn Γ →
       Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.ifs x.cond y n) q) (.ifs a a1 a2 py pn p) (.ifs x x1 x2 ry rn r) Γ'
-  | failsNo {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → Says W role P Γ y py ry Γ → n.Stops W → rn.fails = true → (∀ b ∈ rn.places, b.on = false) →
+  | failsNo {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → Says W role P Γ y py ry Γ → (n.Stops W ∧ n.returns = false) → rn.fails = true → (∀ b ∈ rn.places, b.on = false) →
       Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.ifs x.cond y n) q) (.ifs a a1 a2 py pn p) (.ifs x x1 x2 ry rn r) Γ'
 
 /-- 意味: `Stands` の検査。`Γ` は、見える変数の名前と型。 -/
@@ -166,10 +166,25 @@ theorem fails_raise (W : World) (e : Option Expr) : (Code.raise e).Stops W := by
   rw [hr] at h
   cases h
 
-theorem Says.trail {role : α → Role} {Γ Γ' : Scene} {code : Code} {p : Flow α} {r : Flow (Reading α)} (h : Says W role P Γ code p r Γ') : code.trail = code := by
+theorem Says.returns {role : α → Role} {Γ Γ' : Scene} {code : Code} {p : Flow α} {r : Flow (Reading α)} (h : Says W role P Γ code p r Γ') : code.returns = false := by
   induction h with
   | done | raise => rfl
-  | stmt _ _ _ _ _ _ _ ih | set _ _ _ _ _ ih | declare _ _ _ _ _ _ _ _ ih | ifs _ _ _ _ _ _ _ ih | failsYes _ _ _ _ _ _ _ _ ih | failsNo _ _ _ _ _ _ _ _ ih => exact congrArg (Code.seq _) ih
+  | stmt _ _ _ _ _ _ _ ih | set _ _ _ _ _ ih | declare _ _ _ _ _ _ _ _ ih => simpa [Code.returns] using ih
+  | ifs _ _ _ _ _ i1 i2 ih => simp [Code.returns, i1, i2, ih]
+  | failsYes _ _ h _ _ _ _ i ih => simp [Code.returns, h.2, i, ih]
+  | failsNo _ _ _ h _ _ _ i ih => simp [Code.returns, h.2, i, ih]
+
+theorem Says.trail {role : α → Role} {Γ Γ' : Scene} {code : Code} {p : Flow α} {r : Flow (Reading α)} (h : Says W role P Γ code p r Γ') : code.trail = code := by
+  have go : ∀ {p q : Code}, p.returns = false → q.trail = q → (Code.seq p q).trail = .seq p q := fun {p q} hp hq => by
+    show (Code.seq p q).then none = _
+    unfold Code.then
+    rw [ite_self, hp, show q.then none = q from hq]; rfl
+  induction h with
+  | done | raise => rfl
+  | stmt _ _ _ _ _ _ _ ih | set _ _ _ _ _ ih | declare _ _ _ _ _ _ _ _ ih => exact go rfl ih
+  | ifs _ _ h1 h2 _ _ _ ih => exact go (by simp [Code.returns, h1.returns, h2.returns]) ih
+  | failsYes _ _ h _ _ h1 _ _ ih => exact go (by simp [Code.returns, h.2, h1.returns]) ih
+  | failsNo _ _ h1 h _ _ _ _ ih => exact go (by simp [Code.returns, h.2, h1.returns]) ih
 
 /-- 意味: 変数の名前と型から、制限の無い変数だけが見える所にしたもの。 -/
 def keeping (Γ : List (String × Ty)) : Scene := { vars := Γ.map fun y => (y.1, y.2, .keep) }
@@ -271,10 +286,10 @@ theorem covered_said [DecidableEq α] (W : World) {role : α → Role} : ∀ {p 
       · rename_i e1 e2; obtain ⟨y, hy⟩ := covered_said W (of_decide_eq_true e1); obtain ⟨n, hn⟩ := covered_said W (of_decide_eq_true e2); exact ⟨_, .ifs h1 h2 hy hn hq⟩
       · rename_i e1 _; obtain ⟨y, hy⟩ := covered_said W (of_decide_eq_true e1)
         simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h5
-        exact ⟨_, .failsNo h1 h2 hy (fails_raise W none) h5.1 h5.2 hq⟩
+        exact ⟨_, .failsNo h1 h2 hy ⟨fails_raise W none, rfl⟩ h5.1 h5.2 hq⟩
       · rename_i _ e2; obtain ⟨n, hn⟩ := covered_said W (of_decide_eq_true e2)
         simp only [Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at h5
-        exact ⟨_, .failsYes h1 h2 (fails_raise W none) h5.1 h5.2 hn hq⟩
+        exact ⟨_, .failsYes h1 h2 ⟨fails_raise W none, rfl⟩ h5.1 h5.2 hn hq⟩
       · cases h5
     · cases h
   | .guarded .., _, _, _, h | .done, .stmt .., _, _, h | .done, .raise .., _, _, h | .done, .ifs .., _, _, h | .done, .guarded .., _, _, h | .stmt .., .done, _, _, h | .stmt .., .raise .., _, _, h | .stmt .., .ifs .., _, _, h
@@ -522,13 +537,13 @@ theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat 
     intro f hf hu
     obtain ⟨c, a, b, f, g, r, rfl, rfl, rfl, rfl, rfl⟩ := map_ifs hf
     simp only [Flow.places, List.mem_cons, List.mem_append] at hu
-    exact .seq (f := .ifs c a b f g .done) (.ifs (hu _ (.inl rfl) h1.2.1).1 (test h1.2.1 h1.2.2.1) (sees h1) (.dead h5 (by rwa [map_fails] at h6) (unread_places h7)) (i2 hh _ rfl fun b hb => hu b (.inr (.inr (.inl hb)))))
+    exact .seq (f := .ifs c a b f g .done) (.ifs (hu _ (.inl rfl) h1.2.1).1 (test h1.2.1 h1.2.2.1) (sees h1) (.dead h5.1 (by rwa [map_fails] at h6) (unread_places h7)) (i2 hh _ rfl fun b hb => hu b (.inr (.inr (.inl hb)))))
       (i3 hh _ rfl fun b hb => hu b (.inr (.inr (.inr hb))))
   | failsNo _ h1 _ h5 h6 h7 _ i1 i3 =>
     intro f hf hu
     obtain ⟨c, a, b, f, g, r, rfl, rfl, rfl, rfl, rfl⟩ := map_ifs hf
     simp only [Flow.places, List.mem_cons, List.mem_append] at hu
-    exact .seq (f := .ifs c a b f g .done) (.ifs (hu _ (.inl rfl) h1.2.1).1 (test h1.2.1 h1.2.2.1) (sees h1) (i1 hh _ rfl fun b hb => hu b (.inr (.inl hb))) (.dead h5 (by rwa [map_fails] at h6) (unread_places h7)))
+    exact .seq (f := .ifs c a b f g .done) (.ifs (hu _ (.inl rfl) h1.2.1).1 (test h1.2.1 h1.2.2.1) (sees h1) (i1 hh _ rfl fun b hb => hu b (.inr (.inl hb))) (.dead h5.1 (by rwa [map_fails] at h6) (unread_places h7)))
       (i3 hh _ rfl fun b hb => hu b (.inr (.inr (.inr hb))))
 
 end Flowtract.GoogleSql.Tree.Reference
