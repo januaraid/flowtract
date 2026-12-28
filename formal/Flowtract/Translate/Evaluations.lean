@@ -1,5 +1,5 @@
 import Flowtract.Ask
-import Flowtract.GoogleSql.Core.Evaluations
+import Flowtract.GoogleSql.Core.Places
 import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Tree.Fault
 import Flowtract.Translate.Delivered
@@ -7,90 +7,136 @@ import Flowtract.Translate.Delivered
 /-!
 # Flowtract.Translate.Evaluations — one evaluation of a query of which several rows read one row is a premise
 
-The model computes each side of a join once, and so every query of which several rows can read one row (`GoogleSql.Core.Rel.shared`). The page on subqueries lets a volatile
-subquery be evaluated again for every row of the query around it. The two agree where an evaluation gives the same rows as another (`GoogleSql.Core.Rel.steady_rows`); where this is
-not known from the plan (`GoogleSql.Core.Rel.met`), the premise is stated for the node and names every such place.
+The model computes each side of a join once, and so every query of which several rows can read one row (`GoogleSql.Core.Rel.placesIn`). The page on subqueries lets a volatile
+subquery be evaluated again for every row of the query around it. The two agree where an evaluation gives the same values in the columns that are read
+(`GoogleSql.Core.Rel.steady_seen`); where this is not known from the plan (`GoogleSql.Core.Rel.loose`), the premise is stated for the node and names every such place.
 
 A side that calls a function with a new value at every call needs the premise only where the reading did not write it as computed again (`Tree.againJoin`).
 
-A subquery in an expression that reads nothing of the row needs no premise: the model gives it other choices for every row (`GoogleSql.Core.Rel.den`, `.apply`).
+A subquery in an expression that reads nothing of the row needs no premise for itself: the model gives it other choices for every row (`GoogleSql.Core.Rel.den`, `.apply`).
+Where several rows then read the value it gave for one row, that place is counted like any other.
 -/
 
 namespace Flowtract.Translate
 
-open Flowtract.GoogleSql.Core (Rel ViewMarks Views Stages Stage Beside)
+open Flowtract.GoogleSql.Core (Rel ViewMarks Views Stages Stage Beside Marks Columns Place Callee AggFn)
 
-/-- 意味: 問い合わせの行を、計算し直すと別の行になりうるものにする、演算と関数とビューの名前。`v` は、そうであるビューの名前。 -/
-def unfixed (v : String → Bool) : Rel → List String
-  | .scan n => if v n then ["VIEW " ++ n] else []
+/-- 意味: 集計関数の、SQL での名前。PIVOT や修飾の付いた集計は、もとの関数の名前で示す。 -/
+def aggName : AggFn → String
+  | .of _ a => aggName a
+  | a => GoogleSql.Tree.aggText a
+
+/-- 意味: 問い合わせの、読まれる列 `R` の行を、計算し直すと別になりうるものにする、演算と関数とビューの名前と、それが読むテーブル。`m` は、ビューと契約についての答え。 -/
+def unfixed (m : Marks) (R : Columns) : Rel → List (String × List String)
+  | .scan n => if m.view n then [("VIEW " ++ n, [])] else []
   | .values .. => []
-  | .filter _ q | .project _ q | .distinct q | .unnest _ _ q => unfixed v q
-  | .join _ _ _ _ l r | .union l r | .apply _ _ l r => unfixed v l ++ unfixed v r
-  | .agg _ aggs q => (aggs.filter (!·.fn.steady)).map (GoogleSql.Tree.aggText ·.fn) ++ unfixed v q
-  | .window _ _ f _ q => GoogleSql.Tree.winText f :: unfixed v q
-  | .limit _ _ q => "LIMIT" :: unfixed v q
-  | .call f _ _ q | .rowwise f _ _ _ q | .table f _ q => f.fn :: unfixed v q
-  | .recur _ b st => "WITH RECURSIVE" :: (unfixed v b ++ unfixed v st)
+  | .filter p q => unfixed m (fun i => R i || p.sees i) q
+  | .project es q => unfixed m (GoogleSql.Core.readBy es R) q
+  | .join _ wl _ on l r => unfixed m (fun i => R i || on.sees i) l ++ unfixed m (fun i => R (wl + i) || on.sees (wl + i)) r
+  | .agg keys aggs q => ((aggs.zipIdx.filter fun a => R (keys.length + a.2) && !a.1.fn.steady m.same).map fun a => (aggName a.1.fn, q.tables)) ++
+      unfixed m (GoogleSql.Core.readInGroups keys aggs R) q
+  | .window part _ f args q => (if f.steady m.same then [] else [(GoogleSql.Tree.winText f, q.tables)]) ++
+      unfixed m (fun i => R i || (GoogleSql.Core.Expr.seesAny i part || GoogleSql.Core.Expr.seesAny i args)) q
+  | .unnest e _ q => unfixed m (fun i => R i || e.sees i) q
+  | .union l r => unfixed m R l ++ unfixed m R r
+  | .distinct q => unfixed m .all q
+  | .limit _ _ q => [("LIMIT", q.tables)]
+  | .apply k n sub q => (if R n then unfixed m k.reads sub else []) ++ unfixed m (fun i => R i || (R n && sub.looks i)) q
+  | .call f _ args q => (if m.same f then [] else [(f.fn, q.tables)]) ++ unfixed m (fun i => R i || GoogleSql.Core.Expr.seesAny i args) q
+  | .rowwise f _ is _ q => (if m.same f then [] else [(f.fn, q.tables)]) ++ unfixed m (fun i => R i || is.contains i) q
+  | .table f _ q => (if m.same f then [] else [(f.fn, q.tables)]) ++ unfixed m .all q
+  | .recur _ b st => unfixed m .all b ++ unfixed m.working .all st
 
 /-- 題名: 計算し直すと別の行になりうる問い合わせには、そうするものの名前が 1 つはある
 
 変数:
-* `v` — そうであるビューの名前
+* `m` — ビューと契約についての答え
+* `R` — 読まれる列
 * `q` — 問い合わせ -/
-theorem unfixed_named {v : String → Bool} : ∀ {q : Rel}, q.loose v = true → unfixed v q ≠ []
-  | .scan n, h => by simp only [Rel.loose] at h; simp [unfixed, h]
-  | .values .., h => by simp [Rel.loose] at h
-  | .filter _ q, h | .project _ q, h | .distinct q, h | .unnest _ _ q, h => unfixed_named (q := q) h
-  | .join _ _ _ _ l r, h | .union l r, h | .apply _ _ l r, h => by
-    simp only [Rel.loose, Bool.or_eq_true] at h
+theorem unfixed_named : ∀ {q : Rel} {m : Marks} {R : Columns}, q.loose m R = true → unfixed m R q ≠ []
+  | .scan n, _, _, h => by simp only [Rel.loose] at h; simp [unfixed, h]
+  | .values .., _, _, h => by simp [Rel.loose] at h
+  | .filter _ q, _, _, h | .project _ q, _, _, h | .distinct q, _, _, h | .unnest _ _ q, _, _, h => unfixed_named (q := q) h
+  | .join _ _ _ _ l r, _, _, h | .union l r, _, _, h | .recur _ l r, _, _, h => by
+    simp only [Rel.loose] at h
     simp only [unfixed, ne_eq, List.append_eq_nil_iff, Classical.not_and_iff_not_or_not]
-    exact h.imp unfixed_named unfixed_named
-  | .agg _ aggs q, h => by
-    simp only [Rel.loose, Bool.or_eq_true, Bool.not_eq_true', List.all_eq_false] at h
+    exact (Bool.or_eq_true_iff.1 h).imp unfixed_named unfixed_named
+  | .agg keys aggs q, _, _, h => by
+    simp only [Rel.loose, Bool.or_eq_true (a := List.any _ _), List.any_eq_true] at h
     simp only [unfixed, ne_eq, List.append_eq_nil_iff, Classical.not_and_iff_not_or_not]
     refine h.imp (fun ⟨a, ha, hs⟩ e => ?_) unfixed_named
-    exact List.not_mem_nil (List.map_eq_nil_iff.1 e ▸ List.mem_filter.2 ⟨ha, by simpa using hs⟩)
-  | .window .., _ | .limit .., _ | .call .., _ | .rowwise .., _ | .table .., _ | .recur .., _ => List.cons_ne_nil _ _
+    exact List.not_mem_nil (List.map_eq_nil_iff.1 e ▸ List.mem_filter.2 ⟨ha, hs⟩)
+  | .window _ _ f _ q, m, _, h => by
+    simp only [Rel.loose] at h
+    simp only [unfixed, ne_eq, List.append_eq_nil_iff, Classical.not_and_iff_not_or_not]
+    exact (Bool.or_eq_true_iff.1 h).imp (fun h => by simp only [Bool.not_eq_true'] at h; simp [h]) unfixed_named
+  | .limit .., _, _, _ => List.cons_ne_nil _ _
+  | .call f _ _ q, m, _, h | .rowwise f _ _ _ q, m, _, h | .table f _ q, m, _, h => by
+    simp only [Rel.loose] at h
+    simp only [unfixed, ne_eq, List.append_eq_nil_iff, Classical.not_and_iff_not_or_not]
+    exact (Bool.or_eq_true_iff.1 h).imp (fun h => by simp only [Bool.not_eq_true'] at h; simp [h]) unfixed_named
+  | .apply k n sub q, _, _, h => by
+    simp only [Rel.loose] at h
+    simp only [unfixed, ne_eq, List.append_eq_nil_iff, Classical.not_and_iff_not_or_not]
+    refine (Bool.or_eq_true_iff.1 h).imp (fun h => ?_) unfixed_named
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
+    rw [ite_eq_left h1]; exact unfixed_named h2
 
-/-- 意味: 1 つの行をいくつもの行が読む所の種類の、SQL での名前。 -/
-def besideText : Beside → String
-  | .join => "JOIN"
+/-- 意味: `tables` のうち、読む人に示すもの。再帰の作業テーブルは示さない。 -/
+def tablesText (word : String) (tables : List String) : String := match (tables.filter (· ≠ GoogleSql.Core.workName)).eraseDups with
+  | [] => ""
+  | ts => word ++ ", ".intercalate ts
+
+/-- 意味: 1 つの行をいくつもの行が読む所の種類の、SQL での名前。並べて読むものが読むテーブルも示す。 -/
+def besideText (tables : List String) : Beside → String
+  | .join => "JOIN" ++ tablesText " with " tables
   | .unnest => "UNNEST"
-  | .subquery => "SELECT"
+  | .subquery => "subquery in an expression" ++ tablesText " FROM " tables
   | .rows f => f.fn
 
-/-- 意味: 1 つの行をいくつもの行が読む所 `x` を示す文。所の種類と、括弧の中に、行を変わりうるものにするものと、`FROM` の後に、読むテーブルと、そのほかのビュー。例: `JOIN (ANY_VALUE FROM p.d.t)` -/
-def placeText (v : String → Bool) (x : Beside × Rel) : String :=
-  let ts := (x.2.tables.filter fun n => n ≠ GoogleSql.Core.workName && !v n).eraseDups
-  besideText x.1 ++ " (" ++ ", ".intercalate (unfixed v x.2).eraseDups ++ (if ts.isEmpty then "" else " FROM " ++ ", ".intercalate ts) ++ ")"
+/-- 意味: 1 つの行をいくつもの行が読む所 `y` を示す文。所の種類の後に、読まれる行を変わりうるものにするものを、読むテーブルとともに挙げる。
+例: `JOIN with p.d.customers, of rows made by ANY_VALUE FROM p.d.orders` -/
+def placeText (m : Marks) (y : Place) : String :=
+  besideText y.beside y.how ++ ", of rows made by " ++ " and by ".intercalate ((unfixed m y.reads y.query).map fun x => x.1 ++ tablesText " FROM " x.2).eraseDups
 
-/-- 意味: `evaluationsPremise` が、外部で確認するよう求めること。`places` は、所の一覧の文。 -/
+/-- 意味: `evaluationsPremise` が、外部で確認するよう求めること。`places` は、番号を付けた所の一覧の文。 -/
 def evaluationsAsks (places : String) : List Ask :=
-  [ { en := "BigQuery evaluates the queries at these places of this node once, and not again for each row that reads them: " ++ places ++ ". At each place several rows read one row of a query whose rows can differ at another evaluation."
-      ja := "BigQuery は、このノードの次の所の問い合わせを、それぞれ 1 回だけ計算し、それを読む行ごとに計算し直すことはない：" ++ places ++ "。どの所でも、計算し直すと別の行になりうる問い合わせの 1 つの行を、いくつもの行が読む。"
-      more := "A place is written as how the row is read (JOIN, also that of a MERGE or UPDATE with its source; UNNEST, also a join of two queries that both call RAND or the like, one of which is computed again for each row of the other; SELECT, a subquery in an expression that reads a column of the row around it; or a table function called for each row) and, in brackets, what makes the rows differ, and after FROM the tables and the other views read. Such rows come from what the documentation does not fix: ANY_VALUE, an array or a text built from rows, a window function such as ROW_NUMBER, a sum or an average of FLOAT64, an approximate aggregate, LIMIT, a function with a new value at every call, an external function. The page Subqueries (https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/subqueries) says: \"A non-correlated, volatile subquery may be re-evaluated once per row, depending on your query plan.\" It does not say which subqueries are volatile; that these are among them is a reading of the page. The premise is stated by the form of the query, also where the rows are in fact the same. It is not needed if the rows are first stored in a table, and that table is read at the place."
-      moreJa := "所は、行の読まれ方（JOIN。MERGE や UPDATE の元の表との結合も。UNNEST。RAND などを呼ぶ問い合わせどうしの結合も、片方をもう片方の行ごとに計算し直すので、こう示す。SELECT は、外側の行の列を読む、式の中のサブクエリ。そのほかは、行ごとに呼ぶ表関数の名前）と、括弧の中に、行を変わりうるものにするものと、FROM の後に、読むテーブルとそのほかのビューで示す。そのような行は、文書が 1 つに決めていないものから生じる。ANY_VALUE、行から作る配列や文字列、ROW_NUMBER などのウィンドウ関数、FLOAT64 の合計と平均、近似の集計、LIMIT、呼ぶたびに新しい値を返す関数、外部の関数である。サブクエリのページ（https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/subqueries）は、外側の行に依らない volatile なサブクエリは、クエリの計画によって、行ごとに計算し直されうると述べている。どのサブクエリが volatile かは述べていない。上のものがそれに入るというのは、このページの読み方の 1 つである。この前提は、問い合わせの形だけから示すので、実際には同じ行になるときにも示される。行をいったんテーブルに保存し、その所でそのテーブルを読めば、この前提は要らない。" } ]
+  [ { en := "In this node, BigQuery computes each of the following rows once, and not again for each row that reads it: " ++ places ++ ". In each case several rows read one row whose values can differ when it is computed again."
+      ja := "このノードで、BigQuery は、次のそれぞれの行を 1 回だけ計算し、それを読む行ごとに計算し直すことはない：" ++ places ++ "。どの場合も、計算し直すと値の変わりうる 1 つの行を、いくつもの行が読む。"
+      more := "How to make sure: store the rows in a table first and read that table; or use a function whose result is fixed (MIN or MAX in place of ANY_VALUE, an ORDER BY without ties for ROW_NUMBER, LIMIT and arrays, NUMERIC in place of FLOAT64). Then this premise is no longer stated. Otherwise look at the query plan of the job (execution details in the BigQuery console, or EXPLAIN-like stages in INFORMATION_SCHEMA.JOBS): the stage that makes the rows has to stand there once, before the stage that reads them; a plan holds for that run only. How a case is written: first how the row is read (JOIN with the tables of the other side, also that of a MERGE or UPDATE with its source; UNNEST, also where a join of two queries that both call RAND or the like is computed for each row of one of them; a subquery in an expression that reads a column of the row around it; or a table function called for each row), then what makes its values differ, with the tables that this reads. Only columns that the statement reads count. The page Subqueries (https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/subqueries) says: \"A non-correlated, volatile subquery may be re-evaluated once per row, depending on your query plan.\" It does not say which subqueries are volatile; that these are among them is a reading of the page. The premise is stated by the form of the query, also where the values are in fact the same."
+      moreJa := "確かめ方：行をいったんテーブルに保存し、そのテーブルを読む。または、結果が 1 つに決まる関数を使う（ANY_VALUE の代わりに MIN か MAX、ROW_NUMBER、LIMIT、配列には同順位の無い ORDER BY、FLOAT64 の代わりに NUMERIC）。どちらでも、この前提は示されなくなる。そうしないなら、ジョブのクエリの計画（BigQuery のコンソールの実行の詳細、または INFORMATION_SCHEMA.JOBS のステージ）を見る。行を作るステージが、それを読むステージの前に 1 回だけあればよい。計画から分かるのは、その実行のことだけである。書き方：初めに、行の読まれ方（JOIN と相手のテーブル。MERGE や UPDATE の元の表との結合も。UNNEST。RAND などを呼ぶ問い合わせどうしの結合を、片方の行ごとに計算するときも、こう示す。外側の行の列を読む、式の中のサブクエリ。行ごとに呼ぶ表関数の名前）、次に、値を変わりうるものにするものと、それが読むテーブル。文が読む列だけを数える。サブクエリのページ（https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/subqueries）は、外側の行に依らない volatile なサブクエリは、クエリの計画によって、行ごとに計算し直されうると述べている。どのサブクエリが volatile かは述べていない。上のものがそれに入るというのは、このページの読み方の 1 つである。この前提は、問い合わせの形だけから示すので、実際には同じ値になるときにも示される。" } ]
 
-/-- 意味: いくつもの行が読む問い合わせが、計算し直すと別の行になりうるノードについての、外部で確認する前提の文。`places` は、その所（`placeText`）。 -/
-def evaluationsPremise (places : List String) : String := Ask.full (evaluationsAsks ("; ".intercalate places))
+/-- 意味: 所の一覧に、初めから順に番号を付けた文。例: `(1) UNNEST, of rows made by LIMIT` -/
+def numbered (places : List String) : String := "; ".intercalate (places.zipIdx.map fun x => "(" ++ toString (x.2 + 1) ++ ") " ++ x.1)
+
+/-- 意味: いくつもの行が読む行が、計算し直すと別のものになりうるノードについての、外部で確認する前提の文。`places` は、その所（`placeText`）。 -/
+def evaluationsPremise (places : List String) : String := Ask.full (evaluationsAsks (numbered places))
 
 /-- 意味: ビューごとの答え `us` のうち、`n` についてのもの。ビューでなければ「いいえ」。 -/
 def markOf (us : ViewMarks) (n : String) : Bool := (us.lookup n).getD false
 
-/-- 意味: ノードの処理 `x` の文の中の、`Rel.met` の所を示す文のすべて。`us` は、前のビューごとの、計算し直すと別の行になりうるかどうか。 -/
-def placesOf (us : ViewMarks) (x : Stage) : List String := ((runsOf x).flatten.flatMap fun q => (q.met (markOf us)).map (placeText (markOf us))).eraseDups
+/-- 意味: 問い合わせ `q` に書かれた、計算し直すと別になりうる行をいくつもの行が読む所のすべて。 -/
+def _root_.Flowtract.GoogleSql.Core.Rel.metBy (m : Marks) (q : Rel) : List Place := (q.placesIn .all).filter fun y => y.query.loose m y.reads
+
+/-- 意味: ノードの処理 `x` の文の中の、`Rel.metBy` の所を示す文のすべて。同じ所の並びを持つ文が 2 つ以上あれば、1 回だけ挙げる。`us` は、前のビューごとの、計算し直すと別の行になりうるかどうか。
+`same` は、契約が、同じ引数に同じ結果を約束する相手。 -/
+def placesOf (same : Callee → Bool) (us : ViewMarks) (x : Stage) : List String :=
+  ((runsOf x).flatten.map fun q => (q.metBy ⟨markOf us, same⟩).map (placeText ⟨markOf us, same⟩)).eraseDups.flatten
 
 /-- 意味: ノード `n` の処理 `x` の後の、ビューごとの答え。どのビューも、1 回だけ調べる。 -/
-def marked (us : ViewMarks) (n : String) : Stage → ViewMarks
-  | .view q _ | .cached q _ => (n, q.loose (markOf us)) :: us
+def marked (same : Callee → Bool) (us : ViewMarks) (n : String) : Stage → ViewMarks
+  | .view q _ | .cached q _ => (n, q.loose ⟨markOf us, same⟩ .all) :: us
   | _ => us
 
-/-- 意味: いくつもの行が読む問い合わせが、計算し直すと別の行になりうる文のあるノードの名前と、その所の一覧。`us` は、前のビューごとの、計算し直すと別の行になりうるかどうか。 -/
-def crossedIn : ViewMarks → Stages → List (String × List String)
+/-- 意味: 計算し直すと別になりうる行をいくつもの行が読む文のあるノードの名前と、その所の一覧。`us` は、前のビューごとの、計算し直すと別の行になりうるかどうか。 -/
+def crossedIn (same : Callee → Bool) : ViewMarks → Stages → List (String × List String)
   | _, [] => []
-  | us, (n, x) :: es => (if (placesOf us x).isEmpty then [] else [(n, placesOf us x)]) ++ crossedIn (marked us n x) es
+  | us, (n, x) :: es => (if (placesOf same us x).isEmpty then [] else [(n, placesOf same us x)]) ++ crossedIn same (marked same us n x) es
 
-/-- 意味: 変換したノード `es` のうち、`crossedIn` のものについての前提。ノードごとに 1 つ。 -/
-def evaluationPremises (es : Stages) : List (String × String) := (crossedIn [] es).map fun x => (x.1, evaluationsPremise x.2)
+/-- 意味: 契約 `cs` の中に、相手 `f` のもので、同じ引数に同じ結果を約束するものがあること。 -/
+def promises (cs : List ContractDecl) (f : Callee) : Bool := (cs.find? fun c => c.callee = f).any (·.same.isSome)
+
+/-- 意味: 変換したノード `es` のうち、`crossedIn` のものについての前提。ノードごとに 1 つ。`cs` は、閉包が呼ぶ相手の契約。 -/
+def evaluationPremises (cs : List ContractDecl) (es : Stages) : List (String × String) := (crossedIn (promises cs) [] es).map fun x => (x.1, evaluationsPremise x.2)
 
 end Flowtract.Translate

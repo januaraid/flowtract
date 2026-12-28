@@ -1,16 +1,15 @@
 import Flowtract.GoogleSql.Core.Early
 import Flowtract.GoogleSql.Core.Established
-import Flowtract.GoogleSql.Core.Evaluations
+import Flowtract.GoogleSql.Core.Places
 
 /-!
 # Flowtract.GoogleSql.Core.ReadSeveral — which rows several rows read, and what they read there
 
 Said of every constructor of a plan, without a default case: a constructor added later does not compile here before somebody has said who reads its rows.
 
-* `Rel.Once` — no row of an input is read by several rows, each together with something else.
-* `Rel.shared_of` — an operator for which this fails has every input among `Rel.shared`.
-* `Rel.Made` — a row of an input is a row of `Rel.base`, and values that were computed for this one row.
-* `Rel.read_again` — the values several rows read: those of `Rel.base` are the same in every evaluation, the others were computed for the row that is read.
+* `Rel.Once` — no row of one input is read by several rows, each together with something else.
+* `Rel.shared_of` — an input for which this fails is among `Rel.sharedIn`.
+* `Rel.read_again` — what several rows read at such a place: where the query is not `Rel.loose`, every other evaluation gives the same values.
 
 An expression needs no such statement: it is computed on one row, and no constructor of `Expr` holds a query (a subquery is the operator `Rel.apply`).
 -/
@@ -91,21 +90,22 @@ theorem Rel.den_alone {w : World} {o o' : Cells} : ∀ {q : Rel} {db : Database}
 
 /-! ## Who reads a row -/
 
-/-- **No row of an input is read by several rows, each together with something else.** Stated on the rows of the model, for each operator.
+/-- **No row of the input `i` is read by several rows, each together with something else.** Stated on the rows of the model, for each operator.
 
 * `scan`, `values` — no input. `filter`, `distinct`, `limit` — rows of the input. `project` — one row for each. `union` — the rows of both sides.
+* `join` — a row is read once for each partner: the other side has at most one row.
 * `agg` — the groups together hold every row once. `window`, `call` — one row for each, with a value. A function over a group or a partition reads rows of one evaluation and nothing beside them.
 * `apply` — one row for each, and the subquery does not depend on the row. A subquery that does is a query of whose rows several can read it.
 * `table` — the function is given all rows, once. `recur` — an iteration reads the rows found before as a table.
-* `join`, `unnest`, `rowwise` — a row can have several partners, elements or answers: never said to be read once.
+* `unnest`, `rowwise` — a row can have several elements or answers: never said to be read once.
 
-意味: 演算の入力の行を、いくつもの行が、それぞれ別のものと並べて読むことがないこと。 -/
-def Rel.Once (w : World) (db : Database) (ch : Choice) (s : Site) (out : Cells) : Rel → Prop
+意味: 演算の入力 `i` の行を、いくつもの行が、それぞれ別のものと並べて読むことがないこと。 -/
+def Rel.Once (w : World) (db : Database) (ch : Choice) (s : Site) (out : Cells) (i : Nat) : Rel → Prop
   | .scan n => ∀ t, db n = some t → ((Rel.scan n).kept w db ch s out).Perm t
   | .values ts rows => (Rel.values ts rows).kept w db ch s out = rows
   | .filter p q => ((Rel.filter p q).kept w db ch s out).Sublist (q.kept w db (ch.kid 0) (s.under p.drops) out)
   | .project es q => (Rel.project es q).kept w db ch s out = (q.kept w db (ch.kid 0) (s.at 0) out).map (rowOf (exprsOf w.env out es))
-  | .join _ _ _ _ _ _ => False
+  | .join k _ _ _ l r => if i = 0 then (r.kept w db (ch.kid 1) (s.right k) out).length ≤ 1 else (l.kept w db (ch.kid 0) (s.left k) out).length ≤ 1
   | .agg keys _ q => ((Den.keptGroups (exprsOf w.env out keys) (q.kept w db (ch.kid 0) (s.at 0) out)).flatMap (·.2)).Perm (q.kept w db (ch.kid 0) (s.at 0) out)
   | .window part order f args q => (((Rel.window part order f args q).kept w db ch s out).map (·.dropLast)).Perm (q.kept w db (ch.kid 0) (s.at 0) out)
   | .unnest _ _ _ => False
@@ -136,30 +136,37 @@ private theorem dedup_sublist : ∀ l : List Row, l.eraseDups.Sublist l
 termination_by l => l.length
 decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
 
-/-- 題名: 入力の行をいくつもの行が読みうる演算では、どの入力も、そう数えてある
+/-- 題名: 入力の行をいくつもの行が読みうる所は、どれも数えてある
 
 変数:
 * `p` — 演算。例: 結合、`UNNEST`
-* `w`、`db`、`ch`、`s`、`out` — 外部の答え、テーブルの内容、エンジンの選択、計画の中の場所、外側の行 -/
-theorem Rel.shared_of {p : Rel} {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} (ok : (p.den w db ch s out).ok = true)
-    (h : ¬ p.Once w db ch s out) : ∀ y ∈ p.inputs s, ∃ x ∈ p.shared, x.2 = y.1 ∨ x.2 = y.1.base := by
+* `R` — 演算の結果のうち、読まれる列
+* `w`、`db`、`ch`、`s`、`out` — 外部の答え、テーブルの内容、エンジンの選択、計画の中の場所、外側の行
+* `y` — 入力と、その番号と場所 -/
+theorem Rel.shared_of {p : Rel} (R : Columns) {w : World} {db : Database} {ch : Choice} {s : Site} {out : Cells} (ok : (p.den w db ch s out).ok = true) :
+    ∀ y ∈ p.inputs s, ¬ p.Once w db ch s out y.2.1 → ∃ x ∈ p.sharedIn R, x.query = y.1 := by
+  intro y hy h
   cases p with
   | join k wl wr on l r =>
-    intro y hy
     simp only [Rel.inputs, List.mem_cons, List.not_mem_nil, or_false] at hy
     rcases hy with rfl | rfl
-    · exact ⟨(.join, l), by simp [Rel.shared], .inl rfl⟩
-    · exact ⟨(.join, r), by simp [Rel.shared], .inl rfl⟩
-  | unnest e o q => intro y hy; rw [List.mem_singleton.1 hy]; exact ⟨_, List.mem_singleton.2 rfl, .inr rfl⟩
-  | rowwise f cs is n q => intro y hy; rw [List.mem_singleton.1 hy]; exact ⟨_, List.mem_singleton.2 rfl, .inr rfl⟩
+    · refine ⟨⟨.join, l, fun i => R i || on.sees i, r.tables⟩, List.mem_append_left _ ?_, rfl⟩
+      rw [ite_eq_right fun x => h ?_]
+      · exact List.mem_singleton.2 rfl
+      · simp only [Rel.Once, ↓reduceIte]; exact Rel.single_rows x
+    · refine ⟨⟨.join, r, fun i => R (wl + i) || on.sees (wl + i), l.tables⟩, List.mem_append_right _ ?_, rfl⟩
+      rw [ite_eq_right fun x => h ?_]
+      · exact List.mem_singleton.2 rfl
+      · simp only [Rel.Once, Nat.one_ne_zero, ↓reduceIte]; exact Rel.single_rows x
+  | unnest e o q => rw [List.mem_singleton.1 hy]; exact ⟨_, List.mem_singleton.2 rfl, rfl⟩
+  | rowwise f cs is n q => rw [List.mem_singleton.1 hy]; exact ⟨_, List.mem_singleton.2 rfl, rfl⟩
   | apply k n sub q =>
-    intro y hy
     rw [List.mem_singleton.1 hy]
     by_cases ha : sub.closed = true
     · refine (h ⟨?_, fun _ _ _ _ => Rel.den_alone ha⟩).elim
       simp only [Rel.kept, Rel.den, Den.apply] at ok ⊢
       exact append_front ok
-    · exact ⟨(.subquery, q.base), by simp [Rel.shared, ha], .inr rfl⟩
+    · exact ⟨⟨.subquery, q, sub.looks, sub.tables⟩, by simp [Rel.sharedIn, ha], rfl⟩
   | scan n =>
     refine (h fun t ht => ?_).elim
     simp only [Rel.kept, Rel.den, ht]
@@ -215,78 +222,34 @@ theorem Rel.shared_of {p : Rel} {w : World} {db : Database} {ch : Choice} {s : S
 
 /-! ## What is read there -/
 
-/-- **How a row of a query came to be**: `b` is a row of `Rel.base`, and `r` is `b` with the values of the subqueries behind it. The value for the row number `i` is that of an
-evaluation of its own: the choices `ch.kid (i + 1)` of the engine belong to this row only.
+theorem Rel.inputs_node {p : Rel} {s : Site} : ∀ y ∈ p.inputs s, y.2.2.node = s.node := by
+  intro y hy
+  cases p <;> simp only [Rel.inputs, List.mem_cons, List.not_mem_nil, or_false] at hy
+  case join | union => rcases hy with rfl | rfl <;> simp
+  all_goals (subst hy; simp)
 
-意味: `q` の行 `r` が、もとの問い合わせの行 `b` の後ろに、その行だけのために計算したサブクエリの値を足したものであること。 -/
-inductive Rel.Made (w : World) (db : Database) (o : Row) : Rel → Choice → Site → Row → Row → Prop
-  | base {q ch s b} : q.base = q → b ∈ (q.den w db ch s o.full).rows → Made w db o q ch s b b
-  | filter {p q ch s b r} : Made w db o q (ch.kid 0) (s.under p.drops) b r → Made w db o (.filter p q) ch s b r
-  | value {k n sub q ch s b r} (i : Nat) : (q.den w db (ch.kid 0) (s.at 0) o.full).rows[i]? = some r → Made w db o q (ch.kid 0) (s.at 0) b r →
-      Made w db o (.apply k n sub q) ch s b (r ++ [(Den.subVal k (sub.den w db (ch.kid (i + 1 + 1)) ((s.at 1).at (i + 1)) r.full)).val])
+/-- 題名: いくつもの行が読む所の問い合わせは、計算し直すと別の行になりうるものでなければ、何度計算しても、読まれる列に同じ値を持つ行を返す
 
-theorem Rel.made {w : World} {db : Database} {o : Row} : ∀ {q : Rel} {ch : Choice} {s : Site}, (q.den w db ch s o.full).errs = [] →
-    (∃ c t, (q.base.den w db c t o.full).errs = [] ∧ ∀ r ∈ (q.den w db ch s o.full).rows, ∃ b ∈ (q.base.den w db c t o.full).rows, q.Made w db o ch s b r)
-  | .filter p q, ch, s, h => by
-    obtain ⟨h1, h2⟩ := Rel.filter_rows h
-    obtain ⟨c, t, h3, h4⟩ := Rel.made (q := q) h1
-    refine ⟨c, t, h3, fun r hr => ?_⟩
-    rw [h2] at hr
-    obtain ⟨b, hb, hm⟩ := h4 r (List.mem_filter.1 hr).1
-    exact ⟨b, hb, .filter hm⟩
-  | .apply k n sub q, ch, s, h => by
-    obtain ⟨h1, -, h2⟩ := Rel.apply_rows h
-    obtain ⟨c, t, h3, h4⟩ := Rel.made (q := q) h1
-    refine ⟨c, t, h3, fun r hr => ?_⟩
-    rw [h2] at hr
-    obtain ⟨⟨r', i⟩, hx, rfl⟩ := List.mem_map.1 hr
-    obtain ⟨b, hb, hm⟩ := h4 r' (List.fst_mem_of_mem_zipIdx hx)
-    exact ⟨b, hb, .value i (List.mem_zipIdx_iff_getElem?.1 hx) hm⟩
-  | .scan _, ch, s, h | .values .., ch, s, h | .project .., ch, s, h | .join .., ch, s, h | .agg .., ch, s, h | .window .., ch, s, h | .unnest .., ch, s, h
-  | .union .., ch, s, h | .distinct _, ch, s, h | .limit .., ch, s, h | .call .., ch, s, h | .rowwise .., ch, s, h | .table .., ch, s, h | .recur .., ch, s, h =>
-    ⟨ch, s, h, fun r hr => ⟨r, hr, .base rfl hr⟩⟩
-
-theorem Rel.base_type {D : Decls} {os : List SqlType} : ∀ {q : Rel} {ts : List SqlType}, q.type? D os = some ts → ∃ us, q.base.type? D os = some us
-  | .filter _ q, _, h => by
-    simp only [Rel.type?] at h
-    split at h
-    · exact Rel.base_type (q := q) ‹_›
-    · cases h
-  | .apply _ _ _ q, _, h => by
-    simp only [Rel.type?] at h
-    split at h
-    · exact Rel.base_type (q := q) ‹_›
-    · cases h
-  | .scan _, _, h | .values .., _, h | .project .., _, h | .join .., _, h | .agg .., _, h | .window .., _, h | .unnest .., _, h
-  | .union .., _, h | .distinct _, _, h | .limit .., _, h | .call .., _, h | .rowwise .., _, h | .table .., _, h | .recur .., _, h => ⟨_, h⟩
-
-/-- 題名: 数えた所の無い計画では、いくつもの行が読む値は、何度計算しても同じ値か、読まれるその行のために計算し直した値である
-
-演算が、入力の 1 つの行を、いくつもの行に、それぞれ別のもの（結合の相手、配列の要素、サブクエリの行、関数の答え）と並べて読ませるなら（`Rel.Once` でないなら）、読まれるどの行も、
-もとの問い合わせの行 `b` と、その行だけのために計算したサブクエリの値からなる（`Rel.Made`）。`b` は、もとの問い合わせを、エンジンのほかの選択でもう 1 度計算しても、その結果の中にある。
+演算が、入力の 1 つの行を、いくつもの行に、それぞれ別のもの（結合の相手、配列の要素、サブクエリの行、関数の答え）と並べて読ませるなら（`Rel.Once` でないなら）、その入力は `Rel.placesIn` の所である。
+その問い合わせが `Rel.loose` でなければ、入力のどの行 `r` についても、その問い合わせを、エンジンのほかの選択で、同じ実行の同じノードの中でもう 1 度計算した結果の中に、読まれる列の値が `r` と同じ行がある。
 
 変数:
 * `q` — 計画。例: ビューを開き、条件を下の場所に置いた、文の計画
-* `p` — その中の演算
-* `y` — `p` の入力と、その場所
+* `R` — その結果のうち、読まれる列
+* `p` — その中の演算と、その結果のうち読まれる列
+* `y` — `p` の入力と、その番号と場所
+* `same` — 契約が、同じ引数に同じ結果を約束する外部の相手
 * `r` — 入力の行 -/
-theorem Rel.read_again {q p : Rel} (hq : (q.crossed fun _ => false) = false) (hp : p ∈ q.parts) {D : Decls} {w : World} {db : Database} (hw : w.Conforms D.contracts)
-    (hdb : D.Given db) {ch : Choice} {s : Site} {o : Row} {os ts : List SqlType} (ho : CellsTyped o.full os) (ok : (p.den w db ch s o.full).ok = true)
-    (hn : ¬ p.Once w db ch s o.full) {y : Rel × Nat × Site} (hy : y ∈ p.inputs s) (ht : y.1.type? D os = some ts)
-    (he : (y.1.den w db (ch.kid y.2.1) y.2.2 o.full).errs = []) :
-    ∀ r ∈ (y.1.den w db (ch.kid y.2.1) y.2.2 o.full).rows, ∃ b, y.1.Made w db o (ch.kid y.2.1) y.2.2 b r ∧
-      ∀ ch' s', (y.1.base.den w db ch' s' o.full).errs = [] → b ∈ (y.1.base.den w db ch' s' o.full).rows := by
-  obtain ⟨x, hx, e⟩ := Rel.shared_of ok hn y hy
-  have hl : (y.1.base.loose fun _ => false) = false := by
-    have := Rel.crossed_parts hq p hp x hx
-    rcases e with e | e
-    · exact Rel.base_loose (e ▸ this)
-    · exact e ▸ this
-  obtain ⟨us, hu⟩ := Rel.base_type ht
-  obtain ⟨c, t, h1, h2⟩ := Rel.made he
-  intro r hr
-  obtain ⟨b, hb, hm⟩ := h2 r hr
-  exact ⟨b, hm, fun ch' s' h' => (Rel.steady_rows hw hdb _ hl hu c ch' t s' o ho h1 h').mem_iff.1 hb⟩
+theorem Rel.read_again {q : Rel} {R : Columns} {p : Rel × Columns} (hp : p ∈ q.partsIn R) {D : Decls} {w : World} {db : Database} {same : Callee → Bool} (hw : w.Conforms D.contracts)
+    (hs : D.SameFor same) (hdb : D.Given db) {ch : Choice} {s : Site} {o : Row} {os ts : List SqlType} (ho : CellsTyped o.full os) (ok : (p.1.den w db ch s o.full).ok = true)
+    {y : Rel × Nat × Site} (hy : y ∈ p.1.inputs s) (hn : ¬ p.1.Once w db ch s o.full y.2.1) (ht : y.1.type? D os = some ts) :
+    ∃ x ∈ q.placesIn R, x.query = y.1 ∧ (x.query.loose ⟨fun _ => false, same⟩ x.reads = false →
+      (y.1.den w db (ch.kid y.2.1) y.2.2 o.full).errs = [] → ∀ r ∈ (y.1.den w db (ch.kid y.2.1) y.2.2 o.full).rows,
+        ∀ ch' s', s'.node = s.node → (y.1.den w db ch' s' o.full).errs = [] →
+          ∃ r' ∈ (y.1.den w db ch' s' o.full).rows, r.length = r'.length ∧ ∀ i, x.reads i = true → r[i]? = r'[i]?) := by
+  obtain ⟨x, hx, e⟩ := Rel.shared_of p.2 ok y hy hn
+  refine ⟨x, List.mem_flatMap.2 ⟨p, hp, hx⟩, e, fun hl he r hr ch' s' hn' h' => ?_⟩
+  exact Rel.steady_row hw hs hdb (e ▸ hl) ht ((Rel.inputs_node y hy).trans hn'.symm) ho he h' r hr
 
 /-! ## What has a type reads no row that is not there -/
 
