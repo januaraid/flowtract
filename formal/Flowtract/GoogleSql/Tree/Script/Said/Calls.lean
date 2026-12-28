@@ -10,10 +10,10 @@ that come back. Here the condition is stated on these statements as they were re
 
 * `Handing`, `Hand` — the value of one argument, and the statement that computes it.
 * `Copied` — a statement that puts the value of one variable into another.
-* `Enters`, `Leaves` — the statements before and after the body, with the names of the tables they use; the parts on names are computed (`entersB`, `leavesB`).
+* `Enters`, `Leaves` — the statements before and after the body, with the names of the tables they use; they are computed (`entersB`, `leavesB`).
 * `call_matched` — with them, the CALL corresponds to these statements around what was read for the body.
 
-An argument whose expression can have neither a value nor an error (a choice of the engine that no page describes) is outside: `Hand.value` asks for it, and `settledB` computes it for expressions without a query. An OUT or INOUT argument of an array type is refused by
+An argument whose expression can have neither a value nor an error (a choice of the engine that no page describes) is outside: `Hand.value` asks for it, and where the check cannot compute it, it is left to show. An OUT or INOUT argument of an array type is refused by
 the reader for now (`scalarOut`).
 -/
 
@@ -115,20 +115,6 @@ theorem total_given {M : Meaning} {m : Memory} {e : Expr} (h : ∃ r, W.Eval M m
     cases h3
     obtain ⟨_, _, h5⟩ := h4
     cases h5
-  | some (.error _), _, h2 => cases h2
-  | none, h1, _ => exact h1 h
-
-/-- 題名: 値かエラーのある式の値は、どの値の変換にも結果があるとき、別の型の変数に入れても、値かエラーを持つ -/
-theorem total_cast {M : Meaning} {m : Memory} {t : Ty} {e : Expr} (hc : e.coercion t = .cast) (h : ∃ r, W.Eval M m e r) (hM : ∀ v, ∃ r, M.cast e.type t false v r) : ¬ W.Given M m t .keep e none := by
-  rintro ⟨x, h1, h2⟩
-  match x, h1, h2 with
-  | some (.ok w), _, h2 =>
-    rw [hc] at h2
-    obtain ⟨y, h3, h4⟩ := h2
-    match y, h3, h4 with
-    | some (.ok _), _, h4 => obtain ⟨_, _, h5⟩ := h4; cases h5
-    | some (.error _), _, h4 => cases h4
-    | none, h3, _ => exact h3 (hM w)
   | some (.error _), _, h2 => cases h2
   | none, h1, _ => exact h1 h
 
@@ -289,28 +275,24 @@ def startsB (r : Bool) (v : String) (t : Ty) (e : Expr) : Bool := match r, e wit
   | false, .lit _ .null _ _ => true
   | false, _ => false
 
-/-- 意味: 引数 `a` のために読んだ `x` が `Hand` の形なら、値を入れるテーブル、型と、引数の名前。引数の式は、引数の型と同じか、文書が暗黙に変換すると述べる型で（`taken`）、`settledB` を通るものだけ。`n` は、式の深さの上限。 -/
-def handB (P : String → Bool) (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty → Ty → Bool → Bool) (Γ : Scene) (a : Param × Argument) (x : Reading α) : Option ((String × Ty) × String) :=
+/-- 意味: 引数 `a` のために読んだ `x` が `Hand` の形なら、値を入れるテーブル、型と、引数の名前。引数の式は、読んだ式と同じで、引数の型のもの。`n` は、式の深さの上限、`V` は、見える変数。 -/
+def handB (P : String → Bool) (n : Nat) (V : Scope) (a : Param × Argument) (x : Reading α) : Option ((String × Ty) × String) :=
   if x.on then
     match putsOf x.stmt with
     | some (d, t, e) =>
       if P d = true ∧ t.sql?.isSome = true ∧ Ty.steady t = true ∧ e.type = t then
         match a.2 with
         | .variable v =>
-          if a.1.gives = true ∧ a.1.type.getD t = t ∧ (Γ.vars.any fun y => decide (y.1 = v ∧ y.2.1 = t)) = true ∧
+          if a.1.gives = true ∧ a.1.type.getD t = t ∧ (V.any fun y => decide (y.1 = v ∧ y.2.1 = t)) = true ∧
               startsB a.1.reads v t e = true then some ((d, t), a.1.name) else none
-        | .value e0 => if a.1.gives = false ∧ Expr.same n (taken t e0) e = true ∧ a.1.type.getD e0.type = t ∧ (e0.coercion t = .same ∨ e0.coercion t = .cast) ∧ settledB ok okc (Γ.vars.map fun y => (y.1, y.2.1)) n e = true then some ((d, t), a.1.name) else none
+        | .value e0 => if a.1.gives = false ∧ Expr.same n e0 e = true ∧ a.1.type.getD t = t then some ((d, t), a.1.name) else none
       else none
     | none => none
   else none
 
-theorem handB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc : Ty → Ty → Bool → Bool} (hQ : ∀ M, Q M → M.Settles ok okc) {a : Param × Argument} {x : Reading α} {h : (String × Ty) × String} (hh : handB P n ok okc Γ a x = some h) (hv : VarTypes.Sees x.vars Γ) : Hand W S P wr Q Γ a x h := by
+theorem handB_ok {n : Nat} {a : Param × Argument} {x : Reading α} {h : (String × Ty) × String} (hh : handB P n Γ.vars a x = some h) (hv : VarTypes.Sees x.vars Γ)
+    (ht : ∀ e, a.2 = .value e → ∀ m s M, Like W S P wr Γ m s → Q M → ∃ r, W.Eval M m e r) : Hand W S P wr Q Γ a x h := by
   obtain ⟨p, v⟩ := a
-  have hn : ∀ {D : List (String × Ty)} {t : Ty} {a : Expr}, settledB ok okc D n (.cast t a false) = true → okc a.type t false = true ∧ settledB ok okc D (n - 1) a = true := by
-    intro D t a h
-    cases n with
-    | zero => cases h
-    | succ n => simpa only [settledB, Bool.and_eq_true, Nat.add_sub_cancel] using h
   unfold handB at hh
   split at hh
   · rename_i h0
@@ -345,18 +327,10 @@ theorem handB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc :
           split at hh
           · rename_i h5
             cases hh
-            obtain ⟨h5, h6, h7, h9, h8⟩ := h5
+            obtain ⟨h5, h6, h7⟩ := h5
             have h10 := Expr.same_eq _ _ _ h6
-            have h12 : Bounded e.type e0 .keep e := by have := Bounded.keep (u := e.type) (e := e0); rwa [h10] at this
-            refine ⟨h0, hv, h2, rfl, e0, e, .typed h5 h7, ⟨h3, h4, h9, h12⟩, putsOf_ok h1, fun m s M hm hM => ?_⟩
-            rcases h9 with h9 | h9
-            · rw [taken_same h9] at h10
-              subst h10
-              exact total_given (settledB_ok (hQ M hM) hm h8)
-            · have h11 : e = .cast e.type e0 false := by rw [← h10]; unfold taken; rw [ite_eq_left h9]; rfl
-              generalize e.type = t at h9 h11
-              subst h11
-              exact total_cast h9 (settledB_ok (hQ M hM) hm (hn h8).2) fun v => (hQ M hM).cast _ _ _ v (hn h8).1
+            subst h10
+            exact ⟨h0, hv, h2, rfl, e0, e0, .typed h5 h7, asg, putsOf_ok h1, fun m s M hm hM => total_given (ht e0 rfl m s M hm hM)⟩
           · cases hh
       · cases hh
     · cases hh
@@ -425,16 +399,16 @@ theorem soundB_ok : ∀ {cs : List Copy} {D : List (String × Ty)}, soundB D cs 
     simp only [soundB, Bool.and_eq_true, decide_eq_true_eq] at h
     exact ⟨h.1, soundB_ok h.2⟩
 
-/-- 意味: `Enters` の検査。通れば、引数の値のテーブルと名前、写す文。 -/
-def entersB (P : String → Bool) (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty → Ty → Bool → Bool) (Γ : Scene) (ps : List (Param × Argument)) (xs xs' : List (Reading α)) (save : String → String) : Option (List ((String × Ty) × String) × List Copy) :=
-  match pairedB (handB P n ok okc Γ) ps xs, xs'.mapM (copiedB P) with
+/-- 意味: `Enters` の検査。通れば、引数の値のテーブルと名前、写す文。`save` は、写す文から、呼び出した側の変数の値を本体の間に持つテーブルを決める。 -/
+def entersB (P : String → Bool) (n : Nat) (V : Scope) (ps : List (Param × Argument)) (xs xs' : List (Reading α)) (save : List ((String × Ty) × String) → List Copy → String → String) : Option (List ((String × Ty) × String) × List Copy) :=
+  match pairedB (handB P n V) ps xs, xs'.mapM (copiedB P) with
   | some hs, some cs =>
-    if (hs.map (·.1.1)).Nodup ∧ (∀ n ∈ hs.map (·.1.1), n ∉ Γ.vars.map (·.1)) ∧ soundB (Γ.vars.map (fun x => (x.1, x.2.1)) ++ hs.map fun h => (h.1.1, h.1.2)) cs = true ∧ (∀ h ∈ hs, trace cs h.2 = h.1.1) ∧
-        (∀ h ∈ hs, P h.2 = true) ∧ (hs.map (·.2)).Nodup ∧ ∀ x ∈ Γ.vars.map (·.1), trace cs (save x) = x then some (hs, cs) else none
+    if (hs.map (·.1.1)).Nodup ∧ (∀ n ∈ hs.map (·.1.1), n ∉ V.map (·.1)) ∧ soundB (V.map (fun x => (x.1, x.2.1)) ++ hs.map fun h => (h.1.1, h.1.2)) cs = true ∧ (∀ h ∈ hs, trace cs h.2 = h.1.1) ∧
+        (∀ h ∈ hs, P h.2 = true) ∧ (hs.map (·.2)).Nodup ∧ ∀ x ∈ V.map (·.1), trace cs (save hs cs x) = x then some (hs, cs) else none
   | _, _ => none
 
-theorem entersB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc : Ty → Ty → Bool → Bool} (hQ : ∀ M, Q M → M.Settles ok okc) {ps : List (Param × Argument)} {xs xs' : List (Reading α)} {save : String → String} {r : List ((String × Ty) × String) × List Copy} (h : entersB P n ok okc Γ ps xs xs' save = some r)
-    (hv : ∀ x ∈ xs, VarTypes.Sees x.vars Γ) : Enters W S P wr Q Γ ps xs xs' r.1 r.2 save := by
+theorem entersB_ok {n : Nat} {ps : List (Param × Argument)} {xs xs' : List (Reading α)} {save : List ((String × Ty) × String) → List Copy → String → String} {r : List ((String × Ty) × String) × List Copy} (h : entersB P n Γ.vars ps xs xs' save = some r)
+    (hv : ∀ x ∈ xs, VarTypes.Sees x.vars Γ) (ht : ∀ a ∈ ps, ∀ e, a.2 = .value e → ∀ m s M, Like W S P wr Γ m s → Q M → ∃ r, W.Eval M m e r) : Enters W S P wr Q Γ ps xs xs' r.1 r.2 (save r.1 r.2) := by
   unfold entersB at h
   split at h
   · rename_i h1 h2
@@ -443,21 +417,42 @@ theorem entersB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc
       cases h
       obtain ⟨h3, h4, h5, h6, h7, h8, h9⟩ := h3
       obtain ⟨h10, h11⟩ := pairedB_ok h1
-      exact ⟨each_imp (fun _ _ _ _ h => handB_ok hQ h.2 (hv _ h.1)) h11, h10, h3, h4, copiedB_all h2, soundB_ok h5, h6, ⟨h7, h8⟩, fun x hx => h9 _ (List.mem_map_of_mem hx)⟩
+      exact ⟨each_imp (fun _ h' _ _ h => handB_ok h.2 (hv _ h.1) (ht _ h')) h11, h10, h3, h4, copiedB_all h2, soundB_ok h5, h6, ⟨h7, h8⟩, fun x hx => h9 _ (List.mem_map_of_mem hx)⟩
     · cases h
   · cases h
 
+/-- 意味: 式 `e` を値とする引数について、読んだ文は、式 `e` を変数に入れる。 -/
+theorem handB_value {n : Nat} {V : Scope} {p : Param} {e : Expr} {x : Reading α} {h : (String × Ty) × String} (hh : handB P n V (p, .value e) x = some h) : x.on = true ∧ ∃ d t, Puts d t e x.stmt := by
+  unfold handB at hh
+  split at hh
+  · rename_i h0
+    split at hh
+    · rename_i h1
+      split at hh
+      · split at hh
+        · rename_i h2; cases h2
+        · rename_i h2; cases h2
+          split at hh
+          · rename_i h5
+            have h10 := Expr.same_eq _ _ _ h5.2.1
+            subst h10
+            exact ⟨h0, _, _, putsOf_ok h1⟩
+          · cases hh
+      · cases hh
+    · cases hh
+  · cases hh
+
 /-- 意味: `Leaves` の検査。`outs` は、値を返す引数、受け取る変数と、型。通れば、写す文。 -/
-def leavesB (P : String → Bool) (Γ Γ' : Scene) (ps : List Param) (args : List Argument) (xs : List (Reading α)) (save : String → String) (outs : List (String × String × Ty)) : Option (List Copy) :=
+def leavesB (P : String → Bool) (V V' : Scope) (ps : List Param) (args : List Argument) (xs : List (Reading α)) (save : String → String) (outs : List (String × String × Ty)) : Option (List Copy) :=
   match xs.mapM (copiedB P) with
   | some cs =>
-    if givesBack ps args = outs.map (fun o => (o.1, o.2.1)) ∧ (∀ o ∈ outs, (o.1, o.2.2, .keep) ∈ Γ'.vars ∧ (o.2.1, o.2.2, .keep) ∈ Γ.vars ∧ P o.2.1 = true ∧ o.2.2.sql?.any (·.storedAsIs) = true) ∧
-        (outs.map (·.2.1)).Nodup ∧ soundB (Γ.vars.map (fun x => (save x.1, x.2.1)) ++ outs.map fun o => (o.1, o.2.2)) cs = true ∧
-        (∀ x ∈ Γ.vars.map (·.1), x ∉ outs.map (·.2.1) → trace cs x = save x) ∧ ∀ o ∈ outs, trace cs o.2.1 = o.1 then some cs else none
+    if givesBack ps args = outs.map (fun o => (o.1, o.2.1)) ∧ (∀ o ∈ outs, (o.1, o.2.2, .keep) ∈ V' ∧ (o.2.1, o.2.2, .keep) ∈ V ∧ P o.2.1 = true ∧ o.2.2.sql?.any (·.storedAsIs) = true) ∧
+        (outs.map (·.2.1)).Nodup ∧ soundB (V.map (fun x => (save x.1, x.2.1)) ++ outs.map fun o => (o.1, o.2.2)) cs = true ∧
+        (∀ x ∈ V.map (·.1), x ∉ outs.map (·.2.1) → trace cs x = save x) ∧ ∀ o ∈ outs, trace cs o.2.1 = o.1 then some cs else none
   | none => none
 
 theorem leavesB_ok {Γ' : Scene} {ps : List Param} {args : List Argument} {xs : List (Reading α)} {save : String → String} {outs : List (String × String × Ty)} {cs : List Copy}
-    (h : leavesB P Γ Γ' ps args xs save outs = some cs) : Leaves P Γ Γ' ps args xs cs save outs := by
+    (h : leavesB P Γ.vars Γ'.vars ps args xs save outs = some cs) : Leaves P Γ Γ' ps args xs cs save outs := by
   unfold leavesB at h
   split at h
   · rename_i h1

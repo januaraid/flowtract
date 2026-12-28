@@ -40,17 +40,17 @@ variable {E : Nat → Part → Option GoogleSql.Tree.Reference.Effects} {D : Dec
 theorem shapeOf_ok {j : Nat} {s s' : Seen} {p : Prog Part} {x : ReadJob Part} {qs : List (Part × Fact)} {c : Code} {ms : List String} {os : List Owed} (h : shapeOf E j P s p x qs = .ok (c, ms, s', os)) (hS : ∀ M n r, lasts n = false → ¬ S M n r) (hr : c.returns = false)
     {Γ : Scene} (hb : Before lasts P s Γ) (ho : ∀ o ∈ os, o.Met W S P wr (AnyAt D world)) (hu : ∀ r, p.unroll.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks x.2.flatten.length) x.2) r → ∀ a ∈ r.every, a.Uses rd wr) :
     ∃ r Γ', p.unroll.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks x.2.flatten.length) x.2) r ∧ Told S P rd wr (AnyAt D world) (partKind E j) W Γ c.trail p.unroll r Γ' ∧
-      Γ'.saved = none ∧ Γ'.funs = s'.funs ∧ Γ'.procs = Γ.procs ∧ Γ'.holds = leftBy lasts ms := by
+      Γ'.saved = none ∧ Γ'.funs = s'.funs ∧ Γ'.holds = leftBy lasts ms := by
   simp only [shapeOf, GoogleSql.Tree.Reference.bind_ok, need_ok, orElse_ok, Except.ok.injEq, Prod.mk.injEq, Bool.and_eq_true, isDone_ok, Prod.exists, List.isEmpty_iff] at h
   obtain ⟨r, rest, h1, rfl, c', h2, s1, p1, r1, os1, h3, ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl⟩ := h
   obtain ⟨g, h4, h5⟩ := GoogleSql.Tree.readFlow_reads h1
   rw [List.append_nil] at h4
   subst h4
   have hi : s.Is false { Γ with holds := .any } := ⟨hb.vars, hb.funs, hb.zone, rfl, by simp [hb.saved], hb.depth⟩
-  obtain ⟨q, u, h6, h7, h8⟩ := GoogleSql.Tree.Reference.follow_ok (W := W) (S := S) (rd := rd) (wr := wr) (Any := AnyAt D world) 4096 h3 hi ho (hu r h5)
+  obtain ⟨F, q, u, h6, h7, h8⟩ := GoogleSql.Tree.Reference.followAll_ok (W := W) (S := S) (rd := rd) (wr := wr) (Any := AnyAt D world) h3 hi ⟨_, rfl⟩ ho (hu r h5)
   rw [append_done] at h6 h7
   subst h6 h7
-  refine ⟨_, { s1.on { Γ with holds := .any } with holds := leftBy lasts (GoogleSql.Tree.Reference.touchedOf r) }, h5, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨_, { s1.on { Γ with holds := .any } with procs := F, holds := leftBy lasts (GoogleSql.Tree.Reference.touchedOf r) }, h5, ?_, ?_, ?_, ?_⟩
   · rw [show c'.trail = c' from GoogleSql.Tree.Reference.then_none hr]
     refine .holds (J := leftBy lasts (GoogleSql.Tree.Reference.touchedOf r)) (.weaker (I := .any) (fun _ _ _ => trivial) h8) fun {n m t st u} hm _ hu' hn k hk hl => ?_
     refine Decidable.byContradiction fun hne => hk ?_
@@ -104,7 +104,7 @@ theorem shapesOf_ok (hS : ∀ M n r, P n = true ∨ lasts n = false → ¬ S M n
     obtain ⟨c, ms, s', os, h1, h3, rest, h4, rfl⟩ := h
     have hP : ∀ M n r, jobNames P used n = true → ¬ S M n r := fun M n r hn => hS M n r (by
       simp only [jobNames, Bool.or_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hn; exact hn.imp_right (hused n))
-    obtain ⟨r, Γ1, h5, h6, h7, h8, h9, h10⟩ := shapeOf_ok (W := W) (S := S) (D := D) (world := world) (rd := rd) h1 (fun M n r hn => hS M n r (.inr hn)) h3 hb (ho _ List.mem_cons_self) fun r hr => hQ r (hq x List.mem_cons_self _ _ r hr)
+    obtain ⟨r, Γ1, h5, h6, h7, h8, h10⟩ := shapeOf_ok (W := W) (S := S) (D := D) (world := world) (rd := rd) h1 (fun M n r hn => hS M n r (.inr hn)) h3 hb (ho _ List.mem_cons_self) fun r hr => hQ r (hq x List.mem_cons_self _ _ r hr)
     let used' := used ++ ms.filter (!lasts ·)
     have names : ∀ n, jobNames P used' n = true ↔ jobNames P used n = true ∨ (n ∈ ms ∧ lasts n = false) := fun n => by simp [jobNames, used', or_assoc]
     let Γ2 : Scene := { Γ1 with vars := [], funs := Γ1.funs.filter (lasts ·.1), procs := Γ1.procs.filter (lasts ·.1), zone := none, depth := 0, callers := [], saved := none, holds := ⟨fun n y => ∃ x, Γ1.holds n x ∧ y = if lasts n = true then x else none, fun {n _ _ _} hg ⟨x, hx, e⟩ => by

@@ -128,11 +128,12 @@ inductive ParamMode where
   | inout
   deriving DecidableEq, Repr
 
-/-- 意味: 手続きの引数の宣言。`type` は、書かれた型の場所。 -/
+/-- 意味: 手続きの引数の宣言。`type` は、書かれた型の場所、`kind` は、構文木だけから言う、書かれた型（`declaredKind`）。 -/
 structure ProcParam where
   name : String
   mode : ParamMode
   type : Nat × Nat
+  kind : StatementKind := .other ""
 
 /-- 意味: `EXECUTE IMMEDIATE`。`text` は文字列の式の場所、`into` は INTO の変数、`values` は、USING の値の場所と名前（無ければ順番で使う）。`start` は、文の始まり。 -/
 structure Execute where
@@ -141,12 +142,13 @@ structure Execute where
   values : List ((Nat × Nat) × Option String)
   start : Nat
 
-/-- 意味: スクリプトが作った手続きの呼び出し。`args` は、引数の式の場所。引数の宣言と同じ数。`locals` は、本体が宣言する変数の名前。 -/
+/-- 意味: スクリプトが作った手続きの呼び出し。`args` は、引数の式の場所。引数の宣言と同じ数。`locals` は、本体が宣言する変数の名前。`given` は、変数の名前だけを書いた引数では、その名前。構文木だけから取る。 -/
 structure ProcCall where
   name : String
   params : List ProcParam
   args : List (Nat × Nat)
   locals : List String
+  given : List (Option String) := []
 
 /-- 意味: 手続きの引数と、本体が宣言する変数の名前。 -/
 def ProcCall.names (c : ProcCall) : List String := c.params.map (·.name) ++ c.locals
@@ -174,7 +176,7 @@ abbrev BodyNames := List (String × String)
 * `execute` — `EXECUTE IMMEDIATE`
 * `call` — スクリプトが作った手続きの呼び出しの始まり。`back` は、その終わり
 * `outside` — スクリプトが作っていない手続きの呼び出し。`args` は、引数の式の場所、`start` は、文の始まり
-* `defined` — 手続きを作る文。何もしない
+* `defined` — 手続きを作る文。何もしない。`params` は、手続きの引数
 * `routine` — 関数を作る文（CREATE FUNCTION）。`body` は、その本体に書かれた名前（`bodyNames`）
 * `tableFunction` — 表関数を作る文。行も列も変えない。`body` は、その問い合わせに書かれた名前
 * `transaction` — `BEGIN TRANSACTION`（`begins` が真）か、`COMMIT` か `ROLLBACK`。`undone` は、`ROLLBACK` で終わるトランザクションで、元に戻すテーブル。`COMMIT` で終わるなら
@@ -199,7 +201,7 @@ inductive Shape where
   | call (c : ProcCall)
   | back (c : ProcCall)
   | outside (name : String) (args : List (Nat × Nat)) (start : Nat)
-  | defined (name : String)
+  | defined (name : String) (params : List ProcParam)
   | routine (body : BodyNames)
   | tableFunction (name : String) (body : BodyNames)
   | transaction (begins : Bool) (undone : Option (List String))
@@ -480,7 +482,7 @@ def paramOf : Val → V ProcParam
       | some [.enum "INOUT"] => .ok .inout
       | _ => refuse (.inconsistent m.type "an unknown mode")
     match oneMsg m "name", oneMsg m "type" with
-    | some i, some t => do .ok ⟨← identifier i, mode, ← spanIn 8 t⟩
+    | some i, some t => do .ok ⟨← identifier i, mode, ← spanIn 8 t, declaredKind m⟩
     | _, _ => refuse (.value "script" "CREATE PROCEDURE" "a parameter without a name or with ANY TYPE" "parameters with a name and a type")
   | _ => refuse (.inconsistent "ASTFunctionParametersProto" "a parameter that is no message")
 
@@ -530,6 +532,15 @@ def armNode (t arm : String) (m : Msg) : Option Msg :=
   match armOf t m with
   | .ok (a, x) => if a = arm then some x else none
   | .error _ => none
+
+/-- 意味: CALL の引数が、変数の名前だけなら、その名前。 -/
+def writtenVariable : Val → Option String
+  | .msg m => do
+    let g ← armNode "AnyASTExpressionProto" "ast_generalized_path_expression_node" (← oneMsg m "expr")
+    match ← nodesIn (← armNode "AnyASTGeneralizedPathExpressionProto" "ast_path_expression_node" g) "names" with
+    | [i] => (identifier i).toOption
+    | _ => none
+  | _ => none
 
 /-- 意味: 式の節 `e` が、`NULL` とだけ書いた定数であること。 -/
 def isNull (e : Msg) : Bool :=
@@ -926,7 +937,7 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
           else if q.params.length ≠ args.length then refuse (.value "script" "CALL" (name ++ " with " ++ toString args.length ++ " arguments") (toString q.params.length ++ " arguments"))
           else do
             let body ← listFlow (statementFlow n (w.enter q p.1)) true q.body
-            let c : ProcCall := ⟨name, q.params, args, everDeclared body⟩
+            let c : ProcCall := ⟨name, q.params, args, everDeclared body, ((x.get? "arguments").getD []).map writtenVariable⟩
             .ok ((onePart (.call c) p w.away).append ((blockEnd body).append (onePart (.back c) p true)))
       else if a = "ast_execute_immediate_statement_node" then do .ok (onePart (.execute (← executeOf x p.1)) p w.away)
       else if a = "ast_begin_statement_node" then .ok (onePart (.transaction true none) p w.away)
@@ -942,7 +953,7 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         | _, _ => refuse (.inconsistent x.type "no variable or no expression")
       else if (procedureNode x).isSome then
         match w.procedures.find? (·.start == p.1) with
-        | some q => .ok (onePart (.defined q.name) p w.away)
+        | some q => .ok (onePart (.defined q.name q.params) p w.away)
         | none => refuse (.value "script" "CREATE PROCEDURE" "inside a block, a branch or another procedure" "CREATE OR REPLACE PROCEDURE as a statement of the script itself")
       else if let some f := tableFunctionNode x then do
         if w.away then refuse (.value "script" "CREATE TABLE FUNCTION" "in a procedure" "a table function made by the script itself")
@@ -1407,7 +1418,7 @@ def itemOf (sql whole : String) (known : Declared) : Shape → V (ItemKind × St
   | .routine _ => .ok (.statement true, whole, known)
   | .change => .ok (.statement false, whole, known)
   | .leave | .close _ => .ok (.passed false, "SELECT 1", known)
-  | .execute _ | .call _ | .back _ | .outside .. | .defined _ | .tableFunction .. | .transaction .. | .unturned .. => refuse (.inconsistent "script" "a statement that is written in another way")
+  | .execute _ | .call _ | .back _ | .outside .. | .defined .. | .tableFunction .. | .transaction .. | .unturned .. => refuse (.inconsistent "script" "a statement that is written in another way")
   | .region => .ok (.passed true, "SELECT 1", known)
   | .zone v => do
     let x := zoneItem (← spanText sql v)
@@ -2121,7 +2132,7 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
       -- a CALL that is not run leaves the variables of the caller as they were
       let after := if st.runs c.gate = some false then { y.2.2 with texts := (st.frames.head?.map (·.2.1)).getD [] } else y.2.2
       .ok (y.1, y.2.1, after.note c.gate (p.gives sql st.texts))
-    | .plain (.defined name) => .ok (⟨.noted (procedureNote name) [name] [] [], "SELECT 1", []⟩, [], st)
+    | .plain (.defined name _) => .ok (⟨.noted (procedureNote name) [name] [] [], "SELECT 1", []⟩, [], st)
     | .plain (.tableFunction name _) => .ok (⟨.tableFunction name, "SELECT 1", []⟩, [], st)
     | .plain (.transaction begins undone) => .ok (⟨.transaction begins undone, "SELECT 1", []⟩, [], st)
     | .plain (.zone _) => do
@@ -2238,7 +2249,7 @@ def Cut.outsideOnly? (sql : String) (c : Cut) : Option String :=
       | some t => if ["GRANT", "REVOKE"].contains t.upper then some "GRANT or REVOKE" else none
   | .plain (.execute _) => some "EXECUTE IMMEDIATE"
   | .plain (.outside ..) => some "CALL of a procedure that the script does not make"
-  | .plain (.defined _) => some "CREATE PROCEDURE"
+  | .plain (.defined ..) => some "CREATE PROCEDURE"
   | .plain (.tableFunction ..) => some "CREATE TABLE FUNCTION"
   | .plain (.routine _) =>
     let ts := ((c.span.bind (textAt sql)).map fun t => Lex.solid (Lex.lex t.toList)).getD []

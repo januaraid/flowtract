@@ -9,6 +9,8 @@ visible afterwards, what is left of both, and a list of what no shape shows (`Ow
 
 A round of a loop is not compared with the round before it: the same written condition and body are followed through each. The depth is a number of steps; to run out of them is an answer "no", like every other error of `follow`.
 
+A procedure that the script makes is a definition `Q` of the test: `followAll` takes CREATE PROCEDURE among the statements of the script itself, and `follow` compares the body at every CALL, each time with what was read there.
+
 Not followed: what `Told` has no form for, and ROLLBACK.
 -/
 
@@ -51,7 +53,7 @@ theorem Seen.Is.self {s : Seen} {b : Bool} {Γ : Scene} (h : s.Is b Γ) : s.on �
 * `around` — 文 `cs` の前の確かめ `ks` と、後の確かめ `ls` に、結果があること
 * `accepted` — 行も列も変えない文を、BigQuery が断らないこと
 * `stands` — CREATE TABLE IF NOT EXISTS が作るはずのテーブル `n` が、その前に在ること
-* `makes` — 関数を作る文を、BigQuery が断らないこと
+* `makes`、`defines` — 関数を作る文と、手続きを作る文を、BigQuery が断らないこと
 * `total` — 外の処理に渡す式 `e` に、値かエラーのどちらかがあること
 * `keeps` — 外の処理 `name` が、契約 `C` の述べるとおりにすること
 * `reads` — `EXECUTE IMMEDIATE` の文字列 `t` を、BigQuery が `r` と読むこと。`s` は、文字列の中で見えるもの
@@ -63,6 +65,7 @@ inductive Owed where
   | accepted (what name : String)
   | stands (s : Seen) (b : Bool) (n : String)
   | makes (n : String) (d : FunDef)
+  | defines (n : String) (d : Procedure)
   | total (s : Seen) (b : Bool) (e : Expr)
   | keeps (name : String) (C : Claims)
   | reads (s : Seen) (b : Bool) (t : String) (r : Read)
@@ -77,6 +80,7 @@ def Owed.Met (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : St
   | .accepted what name => ∀ m, ¬ W.refuses m (.passed what name)
   | .stands s b n => ∀ Γ, s.Is b Γ → ∀ {m st} k M, Like (W.frozen S) S P wr Γ m st → Any k M → m.tables.has W.there n false = some true
   | .makes n d => ∀ m, ¬ W.refuses m (.function n d)
+  | .defines n d => ∀ m, ¬ W.refuses m (.procedure n d)
   | .total s b e => ∀ Γ, s.Is b Γ → ∀ {m st} k M, Like (W.frozen S) S P wr Γ m st → Any k M → ∃ r, (W.frozen S).Eval M m e r
   | .keeps name C => W.Keeps wr name C
   | .reads s b t r => ∀ Γ, s.Is b Γ → ∀ m st, Like (W.frozen S) S P wr Γ m st → W.read m t = r
@@ -665,43 +669,111 @@ def commitStep (go : Goer α) (c : Code) (s : Seen) (b : Bool) (p : Flow α) (r 
   let (z, p') ← oneOf p2
   need (decide (kind a = .begins) && decide (kind z = .commits) && !b) "a transaction inside a transaction" (.ok (s', p', r', os))
 
-/-- **The test of the shape.** `fuel`: how many steps deep it may go.
+/-! ### CREATE PROCEDURE and CALL -/
+
+/-- 意味: `p` の最初の場所が、手続き `name` の CREATE PROCEDURE であること。 -/
+def createsAt (name : String) : Flow α → Bool
+  | .stmt a _ => match kind a with
+    | .procedure n _ => decide (n = name)
+    | _ => false
+  | _ => false
+
+/-- 意味: スクリプトが一度も呼び出さない手続きを作る文。何も読まない。 -/
+def uncalledStep (what name : String) (s : Seen) (b : Bool) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
+  let (_, p') ← oneOf p
+  need (!b) "CREATE PROCEDURE inside a transaction" (.ok (s, p', r, [.accepted what name]))
+
+/-- 意味: 部分を続けた数。 -/
+def spine {β : Type} : Flow β → Nat
+  | .done => 0
+  | .stmt _ r | .raise _ r | .ifs _ _ _ _ _ r | .guarded _ _ _ r => spine r + 1
+
+/-- 意味: 流れの最初の `n` 個の部分。 -/
+def front {β : Type} : Nat → Flow β → Flow β
+  | 0, _ | _, .done => .done
+  | n + 1, .stmt a p => .stmt a (front n p)
+  | n + 1, .raise a p => .raise a (front n p)
+  | n + 1, .ifs a b c y z p => .ifs a b c y z (front n p)
+  | n + 1, .guarded a b c p => .guarded a b c (front n p)
+
+/-- 意味: CALL の前に読んだ、写す文 `cs` から、呼び出した側の変数の値を、本体の間に持つテーブルを決めたもの。引数でないテーブルに写してあれば、そのテーブル。例: 変数 `@0:x` を `@0:flowtract_arg_kept_0_0` に写してあれば、後者。 -/
+def keptIn (hs : List ((String × Ty) × String)) (cs : List Copy) (x : String) : String :=
+  ((cs.find? fun c => decide (c.src = x) && !(hs.map (·.2)).contains c.dst).map (·.dst)).getD x
+
+/-- 意味: 式で渡した引数の、式。 -/
+def valuesOf (args : List Argument) : List Expr := args.filterMap fun | .value e => some e | .variable _ => none
+
+/-- 意味: 値を返す引数と、それを受け取る変数と、型。型は、本体の終わりに見える変数 `V` から取る。 -/
+def outsIn (V : Scope) (ps : List Param) (args : List Argument) : List (String × String × Ty) :=
+  (givesBack ps args).filterMap fun o => (V.lookup o.1).map fun t => (o.1, o.2, t.1)
+
+/-- **CALL of a procedure that the script makes.** The body stands between two places; it is followed as it is written in CREATE PROCEDURE, whatever was read for it at another CALL.
+
+意味: 手続き `n` の CALL を、引数の値を入れる文、本体、値を戻す文として読んだものから確かめること。`go` は、本体をたどる関数、`Q` は、ここまでに作った手続き。 -/
+def callStep (go : Goer α) (Q : List (String × Procedure)) (n : String) (args : List Argument) (s : Seen) (b : Bool) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
+  let (a, p1) ← oneOf p
+  let d ← orElse "CALL of a procedure that the script has not made" (Q.lookup n)
+  need (decide (kind a = .calls n d.params (givesBack d.params args)) && decide (d.params.length = args.length) && decide (s.depth + 1 < depthLimit)) "CALL: another procedure, other parameters or other variables than the written ones, or nested too deeply" <| do
+    let y ← orElse "CALL: what was read before the body does not give the parameters the values of the arguments" (entersB P checkDepth s.vars (d.params.zip args) ((own a r).1.take args.length) ((own a r).1.drop args.length) keptIn)
+    need (((own a r).1.take args.length).all (standsAt T s a)) "CALL: an argument that sees another scope than the written one" <| do
+      let (s1, p2, r2, os) ← go d.body { s with vars := y.1.map fun h => (h.2, h.1.2, .keep), depth := s.depth + 1 } b p1 (own a r).2
+      let (z, p') ← oneOf p2
+      let _ ← orElse "CALL: what was read after the body does not give the variables of the caller their values" (leavesB P s.vars s1.vars d.params args (own z r2).1 (keptIn y.1 y.2) (outsIn s1.vars d.params args))
+      let ms := touchedOf (front (spine (own a r).2 - spine r2) (own a r).2)
+      need (decide (kind z = .backs n) && Seen.same { s with funs := s1.funs } s && s.vars.all fun v => !ms.contains (keptIn y.1 y.2 v.1)) "CALL: a body that makes a function, or changes a value that is kept for the caller"
+        (.ok (s, p', (own z r2).2, ((valuesOf args).filter (!surelyB s ·)).map (.total s b) ++ os))
+
+/-- **The test of the shape.** `fuel`: how many steps deep it may go, `Q`: the procedures that the script has made.
 
 意味: 書かれた部分 `c` を、見えるもの `s` から、構文木 `p` と、読んだもの `r` の先頭に沿ってたどったもの。`b` は、トランザクションが開いていること。扱わない形か、読んだものが書かれたものと違えば、理由。 -/
-def follow : (fuel : Nat) → Goer α
+def follow (Q : List (String × Procedure)) : (fuel : Nat) → Goer α
   | 0, _, _, _, _, _ => .error "a script that is nested too deeply"
   | n + 1, c, s, b, p, r => match c with
     | .skip => match p with
       | .stmt a p' => if kind a = .silent then .ok (s, p', r, []) else .ok (s, p, r, [])
       | _ => .ok (s, p, r, [])
-    | .seq .start (.seq c .commit) => commitStep kind (follow n) c s b p r
+    | .seq .start (.seq c .commit) => commitStep kind (follow Q n) c s b p r
     | .seq c d => do
-      let (s1, p1, r1, os) ← follow n c s b p r
-      let (s2, p2, r2, os') ← follow n d s1 b p1 r1
+      let (s1, p1, r1, os) ← follow Q n c s b p r
+      let (s2, p2, r2, os') ← follow Q n d s1 b p1 r1
       .ok (s2, p2, r2, os ++ os')
     | .tables cs => tablesStep T P kind cs s b p r
     | .function m mode temp d => functionStep kind m mode temp d s b p r
     | .declare ns type l value => declareStep T P kind ns type l value s p r
     | .set m e => setStep T P kind m e s p r
     | .fields ns e => fieldsStep T P kind ns e s b p r
-    | .ifs e c d => forkStep T kind (follow n) e c d s b p r
-    | .hold m e c => holdStep T P kind (follow n) m e c s b p r
+    | .ifs e c d => forkStep T kind (follow Q n) e c d s b p r
+    | .hold m e c => holdStep T P kind (follow Q n) m e c s b p r
     | .raise _ => raiseStep s p r
-    | .block c => blockStep (follow n) c s b p r
-    | .guarded c h => guardStep (follow n) c h s b p r
-    | .whilst e c => whilstStep T kind (follow n) e c s b p r
-    | .repeats c e => repeatsStep T kind (follow n) e c s b p r
-    | .loop (.seq c (.seq (.ifs e .leave .skip) d)) => loopStep T kind (follow n) e c d s b p r
-    | .each x (.query q sorted) c => eachStep T P kind (follow n) x q sorted c s b p r
-    | .passed what name => passedStep T P kind what name s b p r
+    | .block c => blockStep (follow Q n) c s b p r
+    | .guarded c h => guardStep (follow Q n) c h s b p r
+    | .whilst e c => whilstStep T kind (follow Q n) e c s b p r
+    | .repeats c e => repeatsStep T kind (follow Q n) e c s b p r
+    | .loop (.seq c (.seq (.ifs e .leave .skip) d)) => loopStep T kind (follow Q n) e c d s b p r
+    | .each x (.query q sorted) c => eachStep T P kind (follow Q n) x q sorted c s b p r
+    | .passed what name => if createsAt kind name p then uncalledStep what name s b p r else passedStep T P kind what name s b p r
     | .loop _ => .error "LOOP in another form"
     | .execute e ns us => textStep T P kind e ns us s b p r
-    | .call .. => .error "CALL"
+    | .call m args => callStep T P kind (follow Q n) Q m args s b p r
     | .outside name text args ts ns => outsideStep T P kind name text args ts ns s b p r
-    | .procedure .. => .error "CREATE PROCEDURE"
+    | .procedure .. => .error "CREATE PROCEDURE at another place than among the statements of the script itself"
     | .zone _ => .error "SET @@time_zone"
     | .alter .. => .error "ALTER TABLE of columns"
     | .start | .commit | .rollback => .error "a transaction that is not ended with COMMIT"
     | .leave | .next | .return => .error "BREAK, CONTINUE or RETURN"
+
+/-- 意味: 並んだ部分ごとに `follow` でたどること。CREATE PROCEDURE の後では、その手続きを呼び出せる。`Q` は、ここまでに作った手続き。 -/
+def followAll (fuel : Nat) : Code → List (String × Procedure) → Seen → Flow α → Flow (Reading α) → Except String (Reply α)
+  | .seq (.procedure n .replace ps body) d, Q, s, p, r => do
+    let (a, p1) ← oneOf p
+    need (decide (kind a = .procedure n ps)) "CREATE PROCEDURE of another procedure than the written one" <| do
+      let (s', p', r', os) ← followAll fuel d ((n, ⟨ps, body⟩) :: Q) s p1 r
+      .ok (s', p', r', .defines n ⟨ps, body⟩ :: os)
+  | .seq .start d, Q, s, p, r => follow T P kind Q fuel (.seq .start d) s false p r
+  | .seq c d, Q, s, p, r => do
+    let (s1, p1, r1, os) ← follow T P kind Q fuel c s false p r
+    let (s2, p2, r2, os') ← followAll fuel d Q s1 p1 r1
+    .ok (s2, p2, r2, os ++ os')
+  | c, Q, s, p, r => follow T P kind Q fuel c s false p r
 
 end Flowtract.GoogleSql.Tree.Reference

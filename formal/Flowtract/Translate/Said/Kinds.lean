@@ -13,8 +13,8 @@ function that writes the statements (`GoogleSql.Tree.effectPieces`).
 
 namespace Flowtract.Translate
 
-open Flowtract.GoogleSql.Tree (Part)
-open Flowtract.GoogleSql.Tree.Reference (PlaceKind Effect Effects)
+open Flowtract.GoogleSql.Tree (Part ProcParam ProcCall)
+open Flowtract.GoogleSql.Tree.Reference (PlaceKind Effect Effects Param)
 
 /-- 意味: ジョブ `j` の変数 `n` のテーブルの名前（`Scope.varTable`）。例: 0 番のジョブの `Cutoff` では `@0:cutoff`。 -/
 def varTableOf (j : Nat) (n : String) : String := "@" ++ toString j ++ ":" ++ GoogleSql.Tree.variableKey n
@@ -42,7 +42,19 @@ def Desk.effectsAt (t : Desk) (texts : List String) (j : Nat) (a : Part) : Optio
   | .execute x => (GoogleSql.Tree.textAt sql a.span).bind fun whole => t.declared j whole true x.values.length (x.into[·]?)
   | _ => none
 
-/-- 意味: ジョブ `j` のスクリプトの場所の、`Told` での役目。変数は、そのテーブルの名前で言う（`varTableOf`）。名前も、文の種類と対象も、書かれた型も、構文木だけから取る。`E` は、外の処理について契約の述べる効果（`Desk.effectsAt`）。`SET @@time_zone`、スクリプトが作った手続きの CALL、CREATE PROCEDURE、CREATE TABLE FUNCTION は、証明が扱わない `other` である。 -/
+/-- 意味: 手続きの引数の宣言。名前は、本体での変数のテーブルの名前で言う（`table`）。型が、長さか桁数の制限の無い、読める型でなければ「なし」。 -/
+def paramIn (table : String → String) (p : ProcParam) : Option Param := match p.kind with
+  | .declares (some (t, .keep)) => some ⟨table p.name, some t, p.mode != .out, p.mode != .given⟩
+  | _ => none
+
+/-- 意味: 手続きの引数の宣言の全部。1 つでも `paramIn` が「なし」なら「なし」。 -/
+def paramsIn (table : String → String) (ps : List ProcParam) : Option (List Param) := ps.mapM (paramIn table)
+
+/-- 意味: CALL の、値を返す引数と、書かれた、それを受け取る変数。変数の名前だけを書いた引数でなければ「なし」。 -/
+def outsWritten (j : Nat) (c : ProcCall) : Option (List (String × String)) :=
+  ((c.params.zip c.given).filter (·.1.mode != .given)).mapM fun x => x.2.map fun v => (varTableOf j x.1.name, varTableOf j v)
+
+/-- 意味: ジョブ `j` のスクリプトの場所の、`Told` での役目。変数は、そのテーブルの名前で言う（`varTableOf`）。名前も、文の種類と対象も、書かれた型も、構文木だけから取る。`E` は、外の処理について契約の述べる効果（`Desk.effectsAt`）。`SET @@time_zone`、CREATE TABLE FUNCTION と、型を読めない引数のある手続きは、証明が扱わない `other` である。 -/
 def partKind (E : Nat → Part → Option Effects) (j : Nat) (a : Part) : PlaceKind := match a.shape with
   | .statement _ | .routine _ | .change => .plain a.kind
   | .set name _ => .sets (varTableOf j name)
@@ -63,6 +75,13 @@ def partKind (E : Nat → Part → Option Effects) (j : Nat) (a : Part) : PlaceK
   | .outside .. => match E j a with
     | some e => .outside e
     | none => .other
-  | .defined _ | .tableFunction .. | .other _ | .call _ | .back _ | .zone _ => .other
+  | .call c => match paramsIn (varTableOf j) c.params, outsWritten j c with
+    | some ps, some outs => .calls c.name ps outs
+    | _, _ => .other
+  | .back c => .backs c.name
+  | .defined n ps => match paramsIn (varTableOf j) ps with
+    | some ps => .procedure n ps
+    | none => .other
+  | .tableFunction .. | .other _ | .zone _ => .other
 
 end Flowtract.Translate

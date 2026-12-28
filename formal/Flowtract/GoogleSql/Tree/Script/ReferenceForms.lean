@@ -76,7 +76,7 @@ def _root_.Flowtract.GoogleSql.Tree.Shape.forms : Shape → List Form
   | .execute _ => [.execute]
   | .call _ | .back _ => [.call]
   | .outside .. => [.outside]
-  | .defined _ => [.procedure]
+  | .defined .. => [.procedure]
   | .transaction .. => [.transaction]
   | .zone _ => [.zone]
   | .region => [.sequence]

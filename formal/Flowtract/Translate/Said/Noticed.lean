@@ -20,7 +20,7 @@ What is not compared here: the expressions and queries. They are those of the an
 namespace Flowtract.Translate.Noticed
 
 open Flowtract.GoogleSql.Tree
-open Flowtract.GoogleSql.Tree.Reference (Seen FunTest follow isDone)
+open Flowtract.GoogleSql.Tree.Reference (Seen FunTest followAll isDone)
 open Flowtract.GoogleSql.Tree.Control (Flow Prog)
 
 /-- 意味: 列 1 つ。 -/
@@ -45,7 +45,7 @@ def before : Seen := { vars := [("@0:a", boolTy, .keep), ("@0:b", boolTy, .keep)
 /-- 意味: 読んだもの `r` が、検査を通ること。書かれたスクリプトは、読んだものから組み立て直す。 -/
 def passes (r : Flow (GoogleSql.Tree.Reading Part)) : Bool :=
   match candidate (varTableOf 0) (fun _ => none) (fun _ => none) written r with
-  | .ok code => match follow FunTest.called isScriptVar (partKind (fun _ _ => none) 0) 64 code before false written.unroll r with
+  | .ok code => match followAll FunTest.called isScriptVar (partKind (fun _ _ => none) 0) 64 code [] before written.unroll r with
     | .ok (_, p, r, _) => isDone p && isDone r
     | .error _ => false
   | .error _ => false

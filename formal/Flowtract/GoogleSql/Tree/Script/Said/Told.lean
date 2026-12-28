@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Script.Said.Blocks
+import Flowtract.GoogleSql.Tree.Script.Said.Calls
 import Flowtract.GoogleSql.Tree.Script.Said.Checks
 import Flowtract.GoogleSql.Tree.Script.Said.Contracted
 import Flowtract.GoogleSql.Tree.Script.Said.Fields
@@ -9,14 +10,14 @@ import Flowtract.GoogleSql.Tree.Script.Said.Transaction
 # Flowtract.GoogleSql.Tree.Script.Said.Told — more forms of written scripts, by the statements that were read
 
 `Says` says of statements, DECLARE, SET, IF and RAISE which written script the statements that were read stand for. `Told` says it of these forms too, with rules of its own, and besides: blocks, handlers that always fail, CASE x WHEN, SET of several
-variables, statements that are read as several, functions, WHILE, REPEAT, LOOP, FOR, transactions, CALL and EXECUTE IMMEDIATE of processing for which the project has contracts, and EXECUTE IMMEDIATE of a text that was computed. `told_matched`: such a script is matched with what was read, place by place.
+variables, statements that are read as several, functions, WHILE, REPEAT, LOOP, FOR, transactions, CALL and EXECUTE IMMEDIATE of processing for which the project has contracts, EXECUTE IMMEDIATE of a text that was computed, and CREATE PROCEDURE with CALL of the procedure. `told_matched`: such a script is matched with what was read, place by place.
 
 A part of a script is followed by the next one by `Flow.append`, as the reader puts them together. What a place of the script is for says `PlaceKind`; the places at which nothing is read (the end of a block, BREAK, a RETURN, which is the last of its branch after what follows was moved) stand for nothing.
 
-Not here: CALL of a procedure of the script, `SET @@time_zone`, ALTER of columns, CREATE PROCEDURE, and a WHILE whose body always fails (its body is not read).
+Not here: `SET @@time_zone`, ALTER of columns, and a WHILE whose body always fails (its body is not read).
 
 Premises that no shape gives are written out in the constructors: that an expression has an outcome (`fields`, `picked`), that a check has one (`checked`, `passed`, `unturned`), what the tables hold where a ROLLBACK goes back to (`undone`), that BigQuery
-does not refuse a statement for a reason outside the script (`passed`, `function`), that processing outside the script does what its contracts say (`outside`), and that BigQuery reads a computed text as the statement that was read for it (`text`, `asked`, `askedInto`, `askedIntos`).
+does not refuse a statement for a reason outside the script (`passed`, `function`, `procedure`, `uncalled`), that processing outside the script does what its contracts say (`outside`), and that BigQuery reads a computed text as the statement that was read for it (`text`, `asked`, `askedInto`, `askedIntos`).
 -/
 
 namespace Flowtract.GoogleSql.Tree.Reference
@@ -25,6 +26,8 @@ open Core (Value Err Each)
 open Control (Flow)
 
 variable {α : Type}
+
+deriving instance DecidableEq for Param
 
 /-- 意味: スクリプトの場所の役目。
 
@@ -39,9 +42,12 @@ variable {α : Type}
 * `begins`、`commits`、`undoes` — BEGIN TRANSACTION、COMMIT、ROLLBACK
 * `outside` — 契約のある外の処理の CALL。`E` は、プロジェクトの契約の述べる効果
 * `text` — `EXECUTE IMMEDIATE`。`values` は USING の値の数、`into` は INTO の変数、`E` は、契約があれば、その述べる効果
+* `calls`、`backs` — スクリプトが作った手続き `n` の CALL の始まりと終わり。間に、本体の場所が並ぶ。`ps` は、手続きの引数、`outs` は、値を返す引数と、書かれた、それを受け取る変数
+* `procedure` — 手続き `n` の CREATE PROCEDURE。`ps` は、その引数
 * `other` — ほか -/
 inductive PlaceKind where
-  | plain (κ : StatementKind) | sets (n : String) | fields (ns : List String) | declares (ns : List String) (type : Option (Ty × Core.Conv)) | test | subject (n : String) | turn | row (x : String) | unturned (x : String) | silent | begins | commits | undoes | outside (E : Effects) | text (values : Nat) (into : List String) (E : Option Effects) | other
+  | plain (κ : StatementKind) | sets (n : String) | fields (ns : List String) | declares (ns : List String) (type : Option (Ty × Core.Conv)) | test | subject (n : String) | turn | row (x : String) | unturned (x : String) | silent | begins | commits | undoes | outside (E : Effects) | text (values : Nat) (into : List String) (E : Option Effects)
+  | calls (n : String) (ps : List Param) (outs : List (String × String)) | backs (n : String) | procedure (n : String) (ps : List Param) | other
   deriving DecidableEq
 
 /-- 意味: 契約のある外の処理の場所なら、契約の述べる効果。 -/
@@ -186,6 +192,12 @@ inductive Told (S : Meaning → Tables) (P : String → Bool) (rd wr : String �
   | unturned {W Γ a x xs q b t c ls} : kind a = .unturned x → q.scan.Meets (.within rd) → q.rounds = some [] → (Ty.struct (Rows.query q b).fields).sql? = some t → t.storedAsIs = true → x ∉ Γ.vars.map (·.1) → P x = true → Γ.saved = none →
       Lists P Γ a xs ls → (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → ∀ c ∈ ls, Weighs (m.meaning M) (m.tables.tables (S M)) c) → (∀ c ∈ ls, c.writes ++ c.dropped = []) →
       Told S P rd wr Any kind W Γ (.each x (.query q b) c) (.stmt a .done) (xs.foldr .stmt .done) Γ
+  | procedure {W Γ a n ps body} : kind a = .procedure n ps → Γ.saved = none → (∀ m, ¬ W.refuses m (.procedure n ⟨ps, body⟩)) → Told S P rd wr Any kind W Γ (.procedure n .replace ps body) (.stmt a .done) .done { Γ with procs := (n, ⟨ps, body⟩) :: Γ.procs }
+  | uncalled {W Γ a n ps what} : kind a = .procedure n ps → Γ.saved = none → (∀ m, ¬ W.refuses m (.passed what n)) → Told S P rd wr Any kind W Γ (.passed what n) (.stmt a .done) .done Γ
+  | called {W} {Γ Γ' : Scene} {a z n p args xs xs' xs'' hs cs cs' save outs q u} : kind a = .calls n p.params (givesBack p.params args) → kind z = .backs n → Γ.procs.lookup n = some p → Γ.depth + 1 < depthLimit → p.params.length = args.length → Γ.zone = none →
+      (∀ e ∈ args, e.Uses rd) → (∀ y ∈ xs ++ xs', y.part = a) → (∀ y ∈ xs'', y.part = z) → Enters (W.frozen S) S P wr (fun M => ∃ k, Any k M) Γ (p.params.zip args) xs xs' hs cs save → Leaves P Γ Γ' p.params args xs'' cs' save outs →
+      (∀ C, Told S P rd wr Any kind W { Γ with vars := hs.map fun h => (h.2, h.1.2, .keep), depth := Γ.depth + 1, callers := C } p.body q u { Γ' with callers := C }) → Γ'.funs = Γ.funs → Γ'.saved = Γ.saved → Γ'.zone = none → (∀ x ∈ Γ.vars, save x.1 ∉ touchedOf u) →
+      Told S P rd wr Any kind W Γ (.call n args) (.stmt a (q.append (.stmt z .done))) (Flow.append (Flow.append (xs.foldr .stmt .done) (xs'.foldr .stmt .done)) (Flow.append u (xs''.foldr .stmt .done))) { Γ with procs := Γ'.procs, holds := Γ'.holds }
   | committed {W} {Γ Γ' : Scene} {a b c p r} : kind a = .begins → kind b = .commits → Γ.saved = none → (∀ v, Told S P rd wr Any kind W { Γ with saved := some v } c p r { Γ' with saved := some v }) →
       Told S P rd wr Any kind W Γ (.seq .start (.seq c .commit)) (.stmt a (p.append (.stmt b .done))) r { Γ' with saved := none }
   | outside {W Γ a E name text args ts ns C as xs hs qs gs js r} : (kind a).effects? = some E → E.fits name text.isSome args.length ts ns C = true → W.Keeps wr name C → Γ.zone = none → Γ.saved = none →
@@ -539,6 +551,19 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
     obtain ⟨K, k1, k2⟩ := listed_rounds (W := World.frozen _ S) (hW.zones m N hN) h2 fun _ => Nat.zero_le _
     cases k1; exact k2 r hr
   | committed _ _ hs _ ih => exact fun f hf hu => committed_matched hs fun v => ih v hW f hf hu
+  | procedure _ hs h => exact fun f hf _ => by cases map_done hf; exact .procedure hs h
+  | uncalled _ hs h => exact fun f hf _ => by cases map_done hf; exact .passed hs h
+  | called _ _ hl hd ha hz hu1 _ _ he hb _ hf hg hz' hk ih =>
+    intro f hf0 hu
+    obtain ⟨f1, f2, rfl, h1, h2⟩ := map_append hf0
+    obtain ⟨g1, g2, rfl, e1, e2⟩ := map_append h1
+    obtain ⟨g3, g4, rfl, e3, e4⟩ := map_append h2
+    obtain ⟨as, rfl, rfl⟩ := map_run_done e1
+    obtain ⟨as', rfl, rfl⟩ := map_run_done e2
+    obtain ⟨as'', rfl, rfl⟩ := map_run_done e4
+    subst e3
+    exact call_matched (fun _ => rfl) hP hW.meets (fun a k M h1 h2 => ⟨hL k M (hA a k M h1 h2), k, hA a k M h1 h2⟩) hl hd ha hz hu1 he hb
+      (fun C => ih C hW g3 rfl fun b hb => hu b (by simp only [every_append, List.mem_append]; exact .inr (.inl hb))) hf hg hz' fun x hx => spares_marks (hk x hx)
   | outside _ _ hk hz hg hd hm _ hs hn he =>
     intro f hf hu
     obtain ⟨l, rfl, h1⟩ := map_run_done hf

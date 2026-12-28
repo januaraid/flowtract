@@ -102,7 +102,7 @@ theorem verified_written (i : Input) (L : Project)
 |---|---|---|
 | ROLLBACK | 組み立て（`candidate`）と、`Told.undone` の条件（`fresh`、`Stood`、`Calm`）の計算。`Told` と `Matched` の構成子はある | 書く前に `IF` で分ける |
 | 既定の時間帯を設定する文字列の EXECUTE IMMEDIATE | `SET @@time_zone` と同じ | 関数ごとに時間帯を書く |
-| CREATE PROCEDURE、スクリプトの手続きの CALL | `Told` の構成子（手続きの見える範囲と、引数の受け渡し）。`Matched.call`、`Matched.procedure` はある | 本体を直接書く |
+| 引数の型に長さか桁数のある手続き、本体で関数を作る手続き、一番外側でない所の CREATE PROCEDURE | 手続きと CALL は比べられるようになった（`Told.procedure`、`called`）。これらは、引数の制限、本体の後に残る関数、手続きの見える範囲についての計算が無い | 制限を書かない。一番外側で作る |
 | SET @@time_zone | 設定の後の文についての `Stands`（いまは、時間帯の設定が無い所だけを述べる）と、`Generates` | 関数ごとに時間帯を書く |
 | 列を変える ALTER | 書かれた操作から `Code.alter` を組み立てること。`Matched.alter` はある | `CREATE OR REPLACE TABLE … AS SELECT` |
 | 本体に問い合わせのある関数、ANY TYPE の引数を持つ関数 | 関数の定義についての条件（`Flat`、`outsideB`）を広げること | 本体を直接書く |

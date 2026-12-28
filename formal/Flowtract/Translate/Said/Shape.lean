@@ -14,7 +14,7 @@ left to show of each (`Reference.Owed`), or the reason why there is none.
 namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Tree
-open Flowtract.GoogleSql.Tree.Reference (Code Owed Seen FunTest follow need orElse isDone mark marks touchedOf Effects)
+open Flowtract.GoogleSql.Tree.Reference (Code Owed Seen FunTest followAll need orElse isDone mark marks touchedOf Effects)
 open Flowtract.GoogleSql.Tree.Control (Flow Prog)
 
 /-- 意味: ジョブの文字列から読んだスクリプト。繰り返しには、計算した回数が付いている（`withRounds`）。読めなければ「なし」。 -/
@@ -73,7 +73,7 @@ def shapeOf (E : Nat → Part → Option Effects) (j : Nat) (P : String → Bool
   let (r, rest) ← orElse "what was read is not in the order of the script" (GoogleSql.Tree.readFlow (mark 0) false p.unroll (withMeanings (marks x.2.flatten.length) x.2))
   need rest.isEmpty "more was read than the script has places" <| do
     let code ← candidate (varTableOf j) (E j) (fun a => qs.lookup a) p r
-    let (s', p', r', os) ← follow FunTest.called P (partKind E j) 4096 code s false p.unroll r
+    let (s', p', r', os) ← followAll FunTest.called P (partKind E j) 4096 code [] s p.unroll r
     need (isDone p' && isDone r') "a part of the script is left over" (.ok (code, touchedOf r, s', os))
 
 /-- 意味: `P` の名前と、`used` にある名前。 -/
