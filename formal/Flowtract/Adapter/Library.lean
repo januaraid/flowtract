@@ -138,6 +138,16 @@ def definedProcedures (s : String) : List String :=
 /-- 意味: 語の並びを、`;` で文に切ったもの。 -/
 def statementsOf (ws : List Word) : List (List Word) := (ws.splitOnP (· == .sign ';')).filter (· ≠ [])
 
+/-- A tool writes a query into a statement of its own, and what stands behind a `;` in the query is then a statement of its own as well: `create or replace view v as select 1; delete from t where true`.
+
+意味: `ss` のうち、文字列と注釈の外に `;` があって、2 つ以上の文に分かれるもの。語に分けられないものは、`;` があれば含む。終わりの `;` だけのものは含まない。
+
+例: `select 1; delete from t where true` は含む。`select ';'` と `select 1;` は含まない。 -/
+def severalAmong (ss : List String) : List String :=
+  ss.filter fun s => s.toList.contains ';' && (decide (1 < (statementsOf (wordsOf s)).length) || (GoogleSql.Lex.lex s.toList).any (·.kind == .broken))
+
+example : severalAmong ["select 1; delete from t where true", "select 1;", "select ';' -- ;\n;", "select 1 /* ; */", "select 1; select 'a"] = ["select 1; delete from t where true", "select 1; select 'a"] := by decide +kernel
+
 /-- 意味: 文字列のどの文も `CREATE [OR REPLACE] [TABLE] FUNCTION` で、1 つは在ること。 -/
 def onlyFunctions (s : String) : Bool :=
   let l := statementsOf (wordsOf s)

@@ -377,12 +377,16 @@ def retryPremise : String := Ask.full retryAsks
 意味: `emptyTablePremise` が、外部で確認するよう求めること。 -/
 def emptyTableAsks : List Ask :=
   [
+    { en := "Dataform, with onSchemaChange other than IGNORE: a table that is there before the run has its columns under exactly the names the SQL gives them, letter case included, and it is not partitioned by the time of ingestion."
+      ja := "Dataform で、onSchemaChange が IGNORE でないとき、実行の前に在るテーブルの列の名前は、SQL の作る列の名前と、大文字と小文字も含めて同じである。そのテーブルは、取り込みの時刻で分割したものではない。"
+      more := "Dataform compares the names with letter case, although BigQuery finds a column without it. If the table has ID where the SQL makes id, the update fails with FAIL and EXTEND; with SYNCHRONIZE Dataform drops ID and adds id, which is NULL in every row that was there. BigQuery lists the hidden column _PARTITIONTIME of a table partitioned by the time of ingestion as well, and Dataform takes it for a column that the SQL does not make. Read in Dataform " ++ Studied.Product.dataform.version ++ "."
+      moreJa := "BigQuery は、列を、大文字と小文字を区別せずに見つけるが、Dataform は、名前を、区別して比べる。SQL が id を作り、テーブルに ID が在れば、FAIL と EXTEND では、更新は失敗する。SYNCHRONIZE では、Dataform は、ID を消して id を足し、前から在る行の id は、どれも NULL になる。取り込みの時刻で分割したテーブルでは、BigQuery は、隠れた列 _PARTITIONTIME も挙げるので、Dataform は、SQL の作らない列とみなす。Dataform " ++ Studied.Product.dataform.version ++ " のソースで読んだことである。" },
     { en := "Dataform, with onSchemaChange other than IGNORE: an incremental run creates for a moment, in the dataset of the table, an empty table <table>_df_temp_<16 random hexadecimal digits>_empty and reads INFORMATION_SCHEMA.COLUMNS there. The account may create, read and drop such a table, and nothing else uses a table of this name."
       ja := "Dataform で、onSchemaChange が IGNORE でないとき、増分の実行は、テーブルのデータセットに、空のテーブル <テーブル>_df_temp_<16 桁の不規則な十六進数>_empty を一時的に作り、そこの INFORMATION_SCHEMA.COLUMNS を読む。実行するアカウントは、そのようなテーブルを作り、読み、消すことができ、ほかの何もこの名前のテーブルを使わない。"
       more := "Dataform replaces a table that has this name, and drops it. After an error in the script it drops the table too; a script that is cancelled can leave it behind. While it is there, a wildcard table whose name matches, and a list of the tables of the dataset, contain it: it has no rows, but a wildcard table can take its columns from it. Without the rights the run of the node fails before the table is updated. Read in Dataform " ++ Studied.Product.dataform.version ++ "; Flowtract does not write these steps into the statements it verifies."
       moreJa := "この名前のテーブルがすでに在れば、Dataform は、それを置き換えて、消す。スクリプトの中でエラーが起きても消すが、スクリプトが取り消されると、残ることがある。在る間は、名前の合うワイルドカードテーブルと、データセットのテーブルの一覧に含まれる。行は無いが、ワイルドカードテーブルの列が、このテーブルから取られることがある。権限が無ければ、ノードの実行は、テーブルを更新する前に失敗する。Dataform " ++ Studied.Product.dataform.version ++ " で読んだことである。Flowtract は、検証する文に、この手順を書かない。" } ]
 
-/-- 意味: Dataform が、列を比べるために空のテーブルを一時的に作ることについて、外部で確認する前提として述べる文。列を比べないノードには、当たらない。 -/
+/-- 意味: Dataform が、更新の前に列を比べることについて、外部で確認する前提として述べる文。列の名前の大文字と小文字と、そのために一時的に作る空のテーブルについて述べる。列を比べないノードには、当たらない。 -/
 def emptyTablePremise : String := Ask.full emptyTableAsks
 
 /-- 意味: `completeRunPremise` が、外部で確認するよう求めること。 -/

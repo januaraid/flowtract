@@ -538,6 +538,17 @@ External obligations (not established by Lean):
     analyzer resolves these names against the table; a name that denotes no column of it is refused. A run that overrides the declaration (Dataform `--override-protected`;
     `--full-refresh` on a `protected` table still runs the incremental statement) is
     outside the model;
+  - what the Dataform CLI 3.2.1 sends (`Whole.Cli`, docs/sent-dataform.md) is a reading of its source. Where the dataset of
+    the target was missing when the run began, the tool sends the first job that writes there as `create schema if not exists ...; begin ... end;`, and, where that job fails,
+    the next one that waited for it in the same way; Flowtract writes no such block. Trusted is that BigQuery takes this text to mean the statement that makes the dataset and then the script in a block, and
+    that making a dataset changes no table; what such a job does is `Whole.wrapped_ends` and `Whole.wrapped_can`;
+  - the words of the Dataform CLI and those that Flowtract writes in their place (`Whole.Cli.spellings`; the theorems `creation_agrees` and `update_agrees` say that nothing else differs).
+    Trusted is that BigQuery reads both alike, where the texts of the author beside them are closed. The 15 pairs, the tool first, a line break written as \n and a tab as \t:
+    "OPTIONS(" and "options ("; ")as " and ") as "; "=" and " = " between an option and its value; "," and ", " between options; ", " and "," between columns, where the tool compares them first; "\t\ninsert into " and "insert into ";
+    "\nmerge " and "merge "; blanks and line breaks between two words of a statement: "\n\n" and "\n", " \n\n" and "\n", " \n " and "\n ", "\n   " and "\n ", "\n  \n" and "\n",
+    " \n   " and "\n ", " \n  \n" and "\n"; the comment "-- Cleanup staging table\n" before the last "DROP TABLE IF EXISTS " and nothing in its place;
+  - the update of the Dataform CLI with `onSchemaChange` other than IGNORE (`Whole.Cli.comparing`, `compared_agrees`). Trusted is that `INFORMATION_SCHEMA.COLUMNS` lists the columns of a table; that `EXECUTE IMMEDIATE` runs the text it computes,
+    with a parameter as good as the variable whose value it carries; and that a carriage return in a condition of the author, which becomes a line feed in such a text, changes nothing;
   - the batches of a dbt `microbatch` model (`Adapter.batchCode`, `Adapter.windowDeclarations`): the filter that dbt puts around
     a table with `event_time`, and which batches run, are in no artifact. The filter was written from the source of dbt-core. Verified is
     one batch, for every time span between two neighbouring boundaries of the declared size in UTC (`Translate.step_spans`); that dbt computes the spans in this way was read

@@ -320,6 +320,7 @@ import Flowtract.GoogleSql.Tree.WithDirect
 import Flowtract.GoogleSql.Tree.WithQuery
 import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Lex
+import Flowtract.GoogleSql.LexCut
 import Flowtract.GoogleSql.Tree.Rule
 import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Tree.Syntax
@@ -452,7 +453,14 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceChanges
 import Flowtract.Whole.Slice
 import Flowtract.Whole.NotEmpty
 import Flowtract.Whole.Occurs
+import Flowtract.Whole.SentJobs
+import Flowtract.Whole.SentJob
+import Flowtract.Whole.Renamed
+import Flowtract.Whole.Reordered
+import Flowtract.Whole.SentCompared
 import Flowtract.Whole.Joined
+import Flowtract.Whole.Shut
+import Flowtract.Whole.SentJoined
 import Flowtract.Whole.SentDbt
 import Flowtract.Whole.SentDbtCreation
 import Flowtract.Whole.SentDbtEntry

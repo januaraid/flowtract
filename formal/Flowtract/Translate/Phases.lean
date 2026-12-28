@@ -950,8 +950,18 @@ theorem queryOnly_contract {n : RawNode} (h : queryOnly n = true) : n.contract =
 /-- 意味: ノードの宣言に、更新も、NULL を許さない列も無いこと。論理ビューとマテリアライズドビューには行を書き込まないので、どちらの宣言も扱わない。 -/
 def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)
 
+/-- **A query that is several statements.** The tool puts the text of the query into its own statement, `create or replace table t as select 1; delete from u where true`, and BigQuery
+runs both. For a node of one query the analyzer is asked about one statement; that it refuses a text with a second one is what it does, not something Flowtract
+proves. So such a text is refused before the analyzer is asked. The other nodes are read as scripts, statement by statement, and need no such rule.
+
+意味: クエリだけを送るノード（`queryOnly`）のクエリが、`;` で 2 つ以上の文に分かれること（`Adapter.severalAmong`。終わりの `;` は数えない）。操作は、文の並びを自分で書くので、含まない。 -/
+def severalInQuery (n : RawNode) : Bool := queryOnly n && n.kind != .operation && !(Adapter.severalAmong n.compiledSql.toList).isEmpty
+
+/-- 意味: クエリが 2 つ以上の文に分かれることの、断る理由の名前。 -/
+def severalFeature : String := "several statements in a query"
+
 /-- Step 5: a logical or materialized view that is declared like a table that is written is outside the supported range. Whether the SQL sent before and
-after its query can be passed over is judged when the statements are read (`viewStep`). A function that stays and that two nodes define is refused too. -/
+after its query can be passed over is judged when the statements are read (`viewStep`). A function that stays and that two nodes define is refused too, and so is a query that is several statements. -/
 def checkKinds (nodes : List RawNode) : M Unit :=
   match nodes.find? fun n => n.kind.computed && !plainView n with
   | some n =>
@@ -961,7 +971,12 @@ def checkKinds (nodes : List RawNode) : M Unit :=
     match Adapter.functionClash? nodes with
     | some (f, a, b) =>
       stopUnsupported b "CREATE FUNCTION" ("the function " ++ f ++ " is defined by " ++ a ++ " and by " ++ b ++ " (letter case ignored): which definition a call finds depends on the order of the run; define it in one place")
-    | none => .ok ()
+    | none =>
+      match nodes.find? severalInQuery with
+      | some n =>
+        stopUnsupported n.name severalFeature
+          "a statement stands behind a ; in the query. The tool writes the query into a statement of its own, so what follows is sent as a further statement; send it before or after the query (pre_operations, post_operations, hooks), where Flowtract reads it"
+      | none => .ok ()
 
 /-! ### Metadata as an input
 
@@ -1228,6 +1243,36 @@ theorem checkKinds_functions {nodes : List RawNode} (h : checkKinds nodes = .ok 
     · cases h
     · rename_i hf
       exact Adapter.functionClash_none hf
+
+/-- 意味: `checkKinds` が通さないときは、対応範囲の外として断る。 -/
+theorem checkKinds_refused {nodes : List RawNode} (h : checkKinds nodes ≠ .ok ()) : ∃ m f t, checkKinds nodes = stopUnsupported m f t := by
+  unfold checkKinds at h ⊢
+  split
+  · exact ⟨_, _, _, rfl⟩
+  · split
+    · exact ⟨_, _, _, rfl⟩
+    · split
+      · exact ⟨_, _, _, rfl⟩
+      · rename_i h1 _ h2 _ h3
+        simp only [h1, h2, h3] at h
+        exact absurd rfl h
+
+/-- 題名: 変換が始まる依存閉包では、クエリだけを送るどのノードのクエリも、2 つ以上の文に分かれない
+
+変数:
+* `nodes` — 依存閉包のノード
+* `n` — そのうちの 1 つ -/
+theorem checkKinds_single {nodes : List RawNode} (h : checkKinds nodes = .ok ()) : ∀ n ∈ nodes, severalInQuery n = false := by
+  unfold checkKinds at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · rename_i hf
+        intro n hn
+        simpa using List.find?_eq_none.1 hf n hn
 
 theorem mentioned_all : ∀ {answers : List (RawNode × String × Request × Option (List String × ByteArray))}, (∀ y ∈ answers, y.2.2.2.isSome) →
     (answers.filterMap fun (n, sql, r, a) => a.map fun (names, payload) => (⟨n, sql, r, names, payload⟩ : Mentioned)).map (fun m => (m.node, m.sql)) =

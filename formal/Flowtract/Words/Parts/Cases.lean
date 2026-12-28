@@ -43,7 +43,7 @@ reading_phrase pcScriptMk (p : String) (ts : List String) (b : Tree.Scope) (s : 
     "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、対象の期限で消えうる行：{e}、最初の文の前の対象：{l}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}、分割とクラスタ化の句が挙げる列：{lay}、対象の列を読むまでのジョブの数：{k}、複製の元になる途中のテーブル：{src}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f e l d own st lay k src
 reading_phrase pcScriptLeaks (w : Translate.Script) (c : Tree.Command) : "{w}の文{c}が、EXECUTE IMMEDIATE の中から見えない変数を読むかどうか" := w.leaks c
 reading_phrase pcScriptKeepsColumns (w : Translate.Script) (cs : List Tree.Command) : "{w}の文{cs}が作る途中のテーブルの列が、作成の後のテーブルの列と同じかどうか"
-  note "ツールが列を比べない設定なら、真。比べる設定では、途中のテーブルを作る文が在ることと、途中のテーブルか対象を作るどの文の列も同じことを確かめる。" := w.keepsColumns cs
+  note "ツールが列を比べない設定なら、真。比べる設定では、途中のテーブルを作る文が在ることと、途中のテーブルか対象を作るどの文の列も同じことと、途中のテーブルを作る文の前で、対象が在り、作成の後と同じ名前の列を持つことを確かめる。" := w.keepsColumns cs
 reading_phrase pcScriptKeepsLimits (w : Translate.Script) (s : Tree.Scope) : "{w}の最後の文の後に見える範囲{s}で、対象の列の制限と既定の丸め方が、作成の後と同じかどうか"
   note "NOT NULL と長さ。作成の後のテーブルを渡されていなければ、真。対象が無ければ、偽。" := w.keepsLimits s
 reading_phrase pcScriptLayout (w : Translate.Script) : "{w}の対象を作る文の、分割とクラスタ化の句が挙げる列" := w.layout

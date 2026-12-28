@@ -11,7 +11,7 @@ touches a temporary table of an earlier one.
 
 namespace Flowtract.Translate
 
-open GoogleSql.Tree (Scope Command NoSaved columnsAfter)
+open GoogleSql.Tree (Scope Command NoSaved columnsAfter columnsAfter_append named_alike)
 
 theorem Items.columns {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') {n : String} (hk : NoSaved n) :
     s'.columnNames n = columnsAfter n (s.columnNames n) cs := by
@@ -103,6 +103,99 @@ theorem step_ended {sha : ByteArray → String} {i : StepInput} {format : Cli.Fo
   refine ⟨a, b, s1, e, h4, by simpa using h5, fun m hm hk => ?_⟩
   have hg := h4.gone hk (fun h => absurd (none ▸ h) List.not_mem_nil) hm
   exact ⟨hg.2, h5.avoids hk hg⟩
+
+/-! ## Before a statement in the middle of a script -/
+
+theorem ItemIn.columns {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j k s its z) {n : String} (hk : NoSaved n) : ∀ {cs s'}, Items t j k s its cs s' →
+    ∃ a b, cs = a ++ (z.does.1 ++ b) ∧ z.before.columnNames n = columnsAfter n (s.columnNames n) a := by
+  induction hz with
+  | here h1 h2 h3 =>
+    intro _ _ h
+    cases h with
+    | cons a1 a2 a3 a4 =>
+      cases h1.symm.trans a1
+      cases answered_unique h2 a2
+      cases h3.symm.trans a3
+      exact ⟨[], _, rfl, rfl⟩
+  | later h1 h2 h3 _ ih =>
+    intro _ _ h
+    cases h with
+    | cons a1 a2 a3 a4 =>
+      cases h1.symm.trans a1
+      cases answered_unique h2 a2
+      cases h3.symm.trans a3
+      have h5 := Desk.reads_ok h3
+      obtain ⟨a, b, rfl, e⟩ := ih a4
+      exact ⟨_ ++ a, b, (List.append_assoc ..).symm, by rw [e, GoogleSql.Tree.item_columns h5 hk, columnsAfter_append]⟩
+
+theorem JobIn.columns {t : Desk} {j : Nat} {s : Scope} {texts z} (hz : JobIn t j s texts z) {n : String} (hk : NoSaved n) (hp : (GoogleSql.Analyzer.nameParts? n).isSome = true) :
+    ∀ {cs s'}, Jobs t j s texts cs s' → ∃ a b, cs = a ++ (z.does.1 ++ b) ∧ z.before.columnNames n = columnsAfter n (s.columnNames n) a := by
+  induction hz with
+  | here h1 h2 h3 hz =>
+    intro _ _ h
+    cases h with
+    | cons a1 a2 a3 a4 a5 =>
+      cases h1.symm.trans a1
+      cases answered_unique h2 a2
+      cases h3.symm.trans a3
+      obtain ⟨a, b, rfl, e⟩ := hz.columns hk a4
+      exact ⟨a, b ++ _, by simp only [List.append_assoc]; rfl, e⟩
+  | later h1 h2 h3 h4 _ ih =>
+    intro _ _ h
+    cases h with
+    | cons a1 a2 a3 a4 a5 =>
+      cases h1.symm.trans a1
+      cases answered_unique h2 a2
+      cases h3.symm.trans a3
+      cases h4.unique a4
+      obtain ⟨a, b, rfl, e⟩ := ih a5
+      exact ⟨_ ++ a, b, (List.append_assoc ..).symm, by rw [e, GoogleSql.Tree.nextJob_kept hp, a4.columns hk, columnsAfter_append]⟩
+
+/-- 意味: `namedAt` が、文の並び `a ++ c :: b` の、`t` を作る文 `c` について言うこと。 -/
+theorem namedAt_here {n t : String} {names : List String} {c : Command} {b : List Command} (hc : c.makes?.any (·.1 == t) = true) : ∀ {a : List Command} {now : Option (List String)}, namedAt n t names now (a ++ c :: b) = true →
+    ∃ l, columnsAfter n now a = some l ∧ ∀ x, x ∈ l ↔ x ∈ names
+  | [], now, h => by
+    simp only [List.nil_append, namedAt, hc, Bool.not_true, Bool.false_or, Bool.and_eq_true] at h
+    cases now with
+    | none => simp at h
+    | some l =>
+      have h2 := h.1.2
+      simp only [Option.any_some, Bool.and_eq_true, List.all_eq_true, List.contains_iff_mem] at h2
+      exact ⟨l, rfl, fun x => ⟨h2.1 x, h2.2 x⟩⟩
+  | d :: a, now, h => by
+    simp only [List.cons_append, namedAt, Bool.and_eq_true] at h
+    exact namedAt_here (a := a) hc h.2
+
+/-- 題名: ツールが列を比べる更新のスクリプトでは、途中のテーブルを作る文の前で、対象のテーブルが在り、その列の名前は、途中のテーブルの列の名前と、大文字と小文字も含めて同じである。順序は比べない
+
+作者の前の文が、対象に列を足すか、消すか、名前を変えるか、対象を消して作り直しても、この文の前で名前が戻っていなければ、変換は渡されない。条件によって列が変わるときも、渡されない。
+
+変数:
+* `w` — 更新のスクリプト
+* `desk` — 読み取りの材料
+* `ns`、`s` — 直した文の並びと、最後の文の後に見えるもの
+* `own` — 作成の後の対象のテーブル
+* `t`、`types` — 途中のテーブルの名前と、型も比べるかどうか
+* `z` — スクリプトの中の文。`pre` は、その文のすることのうち、途中のテーブルを作るより前のもので、対象の列に触れない
+* `cols` — 途中のテーブルの列 -/
+theorem Script.Ends.compared {w : Script} {desk : String → Desk} {ns s own t types} (h : w.Ends desk ns s) (ho : w.own = some own) (hs : w.staged = some (t, types))
+    (hk : NoSaved w.before.target) (hp : (GoogleSql.Analyzer.nameParts? w.before.target).isSome = true)
+    {z} (hz : JobIn (desk w.path) 0 w.before w.texts z) {pre post : List Command} {c : Command} (hd : z.does.1 = pre ++ c :: post) (hi : ∀ now, columnsAfter w.before.target now pre = now)
+    {cols} (hc : c.makes? = some (t, cols)) : ∃ l, z.before.columnNames w.before.target = some l ∧ ∀ x, x ∈ l ↔ x ∈ cols.map (·.1) := by
+  obtain ⟨cs, ms, hj, -, -, hkc, -⟩ := h
+  simp only [Script.keepsColumns, ho, hs, Bool.and_eq_true, List.all_eq_true] at hkc
+  obtain ⟨⟨-, h2⟩, h3⟩ := hkc
+  obtain ⟨a, b, rfl, e⟩ := hz.columns hk hp hj
+  rw [hd] at h2 h3
+  have hsame : GoogleSql.Tree.sameColumns types own.cols cols = true := by
+    have := h2 c (by simp)
+    rw [hc] at this
+    simpa using this
+  have h4 : namedAt w.before.target t (own.cols.map (·.1)) (w.before.columnNames w.before.target) ((a ++ pre) ++ c :: (post ++ b)) = true := by
+    simpa [List.append_assoc] using h3
+  obtain ⟨l, h5, h6⟩ := namedAt_here (by rw [hc]; simp) h4
+  rw [columnsAfter_append, hi] at h5
+  exact ⟨l, e.trans h5, fun x => (h6 x).trans (named_alike hsame x)⟩
 
 /-- **What Flowtract knows of the columns of a table is what the statements make.**
 

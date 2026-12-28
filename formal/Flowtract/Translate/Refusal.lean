@@ -245,28 +245,15 @@ theorem step_schema_missing_refused (sha : ByteArray → String) (i : StepInput)
       rw [he, error_bind]
     exact ⟨_, _, run_static_error (key _ hm'), rfl⟩
 
-/-- 題名: 閉包が読む外部の名前のどれにも、スキーマの宣言か契約があり、依存閉包に、更新か NULL を許さない列を宣言した論理ビューかマテリアライズドビューがあるとき、終了コード 4 で断る
-
-変数:
-* `sha` — SHA-256 の計算
-* `i` — 1 段の入力
-* `rep` — 読み取りの報告
-* `tr` — 対象の報告
-* `declared` — プロジェクトが宣言したテーブル
-* `cs` — プロジェクトの契約
-* `n` — 依存閉包の、更新か NULL を許さない列を宣言した論理ビューかマテリアライズドビュー
-* `s` — 依存閉包が読む外部テーブルの名前
-* `t` — 宣言されたテーブル
-* `m` — 依存閉包のノード名
-* `raw` — 成果物のノード -/
-theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput) (rep : ReadReport)
+/-- 意味: 閉包が読む外部の名前のどれにも、スキーマの宣言か契約があり、依存閉包のノード `n` のために `checkKinds` が断るとき、終了コード 4 で断る。 -/
+theorem step_kinds_refused (sha : ByteArray → String) (i : StepInput) (rep : ReadReport)
     (tr : TargetReport) (declared : List Schema.Table) (cs : List ContractDecl) (hr : SchemasRead sha i rep tr declared cs)
     (hs : ∀ s ∈ tr.sources, (∃ t ∈ declared, t.table = s) ∨ isExternal cs s = true)
     (hc : ∀ m ∈ tr.closure, ∃ raw,
       rep.reading.extraction.content.nodes.find? (·.name == m) = some raw)
     (n : RawNode) (hn : n.name ∈ tr.closure)
     (hf : rep.reading.extraction.content.nodes.find? (·.name == n.name) = some n)
-    (hv : n.kind.computed = true) (hi : plainView n = false) : (step sha i).EndsWith 4 := by
+    (hv : ∀ nodes, n ∈ nodes → checkKinds nodes ≠ .ok ()) : (step sha i).EndsWith 4 := by
   obtain ⟨hr, hb, ⟨dg, hd⟩, hcs⟩ := hr
   have ht := targetReading_of hr
   obtain ⟨⟨inv, h1, h2⟩, -⟩ := hr
@@ -291,12 +278,7 @@ theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput
     obtain ⟨y, hy, he⟩ := mapM_ok_reach _ _ _ hno _ hn
     simp only [hf] at he
     cases he; exact hy
-  have hk : ∃ m t, checkKinds nodes = stopUnsupported m "declaration on a view" t := by
-    unfold checkKinds
-    cases hx : nodes.find? fun n => n.kind.computed && !plainView n with
-    | some m => exact ⟨m.name, _, rfl⟩
-    | none => exact absurd (by simp [hv, hi]) (List.find?_eq_none.1 hx n hmem)
-  obtain ⟨m, t, hk⟩ := hk
+  obtain ⟨m, g, t, hk⟩ := checkKinds_refused (hv nodes hmem)
   cases hw : checkWildcards sources tr.closure with
   | error e =>
     obtain ⟨m, a, b, he⟩ : ∃ m a b, checkWildcards sources tr.closure = stopUnsupported m a b := by
@@ -308,7 +290,7 @@ theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput
       simp only [fixed, h1, h2, ht, hb, hd, hcs, hso, he, ok_bind, stopUnsupported, error_bind]
     exact ⟨_, _, run_static_error hst, rfl⟩
   | ok =>
-  have hst : fixed sha i = stopUnsupported m "declaration on a view" t := by
+  have hst : fixed sha i = stopUnsupported m g t := by
     simp only [fixed, h1, h2, ht, hb, hd, hcs, hso, hw, hno, hk, ok_bind, stopUnsupported, error_bind]
   exact ⟨_, _, run_static_error hst, rfl⟩
 where
@@ -324,6 +306,58 @@ where
       · exact ⟨y, by simp, hy⟩
       · obtain ⟨z, hz, he⟩ := mapM_ok_reach f l ys hys x hx
         exact ⟨z, by simp [hz], he⟩
+
+/-- 題名: 閉包が読む外部の名前のどれにも、スキーマの宣言か契約があり、依存閉包に、更新か NULL を許さない列を宣言した論理ビューかマテリアライズドビューがあるとき、終了コード 4 で断る
+
+変数:
+* `sha` — SHA-256 の計算
+* `i` — 1 段の入力
+* `rep` — 読み取りの報告
+* `tr` — 対象の報告
+* `declared` — プロジェクトが宣言したテーブル
+* `cs` — プロジェクトの契約
+* `n` — 依存閉包の、更新か NULL を許さない列を宣言した論理ビューかマテリアライズドビュー
+* `s` — 依存閉包が読む外部テーブルの名前
+* `t` — 宣言されたテーブル
+* `m` — 依存閉包のノード名
+* `raw` — 成果物のノード -/
+theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput) (rep : ReadReport)
+    (tr : TargetReport) (declared : List Schema.Table) (cs : List ContractDecl) (hr : SchemasRead sha i rep tr declared cs)
+    (hs : ∀ s ∈ tr.sources, (∃ t ∈ declared, t.table = s) ∨ isExternal cs s = true)
+    (hc : ∀ m ∈ tr.closure, ∃ raw,
+      rep.reading.extraction.content.nodes.find? (·.name == m) = some raw)
+    (n : RawNode) (hn : n.name ∈ tr.closure)
+    (hf : rep.reading.extraction.content.nodes.find? (·.name == n.name) = some n)
+    (hv : n.kind.computed = true) (hi : plainView n = false) : (step sha i).EndsWith 4 := by
+  refine step_kinds_refused sha i rep tr declared cs hr hs hc n hn hf fun nodes h e => ?_
+  rw [checkKinds_ok e n h hv] at hi
+  cases hi
+
+/-- 題名: 閉包が読む外部の名前のどれにも、スキーマの宣言か契約があり、依存閉包に、クエリだけを送り、そのクエリが 2 つ以上の文に分かれるノードがあるとき、終了コード 4 で断る
+
+変数:
+* `sha` — SHA-256 の計算
+* `i` — 1 段の入力
+* `rep` — 読み取りの報告
+* `tr` — 対象の報告
+* `declared` — プロジェクトが宣言したテーブル
+* `cs` — プロジェクトの契約
+* `n` — 依存閉包の、クエリが 2 つ以上の文に分かれるノード
+* `s` — 依存閉包が読む外部テーブルの名前
+* `t` — 宣言されたテーブル
+* `m` — 依存閉包のノード名
+* `raw` — 成果物のノード -/
+theorem step_several_refused (sha : ByteArray → String) (i : StepInput) (rep : ReadReport)
+    (tr : TargetReport) (declared : List Schema.Table) (cs : List ContractDecl) (hr : SchemasRead sha i rep tr declared cs)
+    (hs : ∀ s ∈ tr.sources, (∃ t ∈ declared, t.table = s) ∨ isExternal cs s = true)
+    (hc : ∀ m ∈ tr.closure, ∃ raw,
+      rep.reading.extraction.content.nodes.find? (·.name == m) = some raw)
+    (n : RawNode) (hn : n.name ∈ tr.closure)
+    (hf : rep.reading.extraction.content.nodes.find? (·.name == n.name) = some n)
+    (hv : severalInQuery n = true) : (step sha i).EndsWith 4 := by
+  refine step_kinds_refused sha i rep tr declared cs hr hs hc n hn hf fun nodes h e => ?_
+  rw [checkKinds_single e n h] at hv
+  cases hv
 
 /-- 題名: テーブル名の答えがそろい、SQL が読むテーブルと宣言された依存先が依存閉包の検査に通らないとき、終了コード 3 で断る
 
@@ -652,7 +686,10 @@ theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k i
     · split
       · rename_i hc
         exact refuses_unsupported _ _ _ (placed _ (functionClash_mem hc) _)
-      · exact refuses_ok _
+      · split
+        · rename_i n hn
+          exact refuses_unsupported _ _ _ (placed _ (List.mem_map_of_mem (List.mem_of_find?_eq_some hn)) _)
+        · exact refuses_ok _
   · refine refuses_mapM _ (fun n hn => ?_)
     split
     · exact refuses_ok _
