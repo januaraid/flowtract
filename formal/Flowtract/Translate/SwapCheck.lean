@@ -13,6 +13,7 @@ script of another shape is refused.
 namespace Flowtract.Translate
 
 open GoogleSql.Tree (Swapping Slicing Command)
+open GoogleSql.Core (RunWorld)
 
 /-- 意味: dbt の設定に書かれた、時刻を区切る大きさ。 -/
 def partitionPart : String → Option GoogleSql.Core.TimePart
@@ -90,5 +91,32 @@ theorem swapOf_ok {target : String} {names : List String} {p : Adapter.Partition
       · cases h6
     · cases h6
   · cases h3
+
+private theorem date_shared (R : RunWorld) (n m : String) (vs : List GoogleSql.Core.Value) :
+    (GoogleSql.Core.Fn.builtin (.typed ⟨.date, [.date]⟩)).app (R.env n) vs = (GoogleSql.Core.Fn.builtin (.typed ⟨.date, [.date]⟩)).app (R.env m) vs :=
+  R.shared n m rfl
+
+/-- 題名: 宣言された分割の値は、どのノードのどの文で求めても同じである
+
+変数:
+* `p` — 分割の宣言
+* `g` — それが定める、分割を決める仕方
+* `R` — 実行の世界
+* `n`、`m` — 2 つの文が使う、関数の意味を決める名前
+* `v` — 列の値 -/
+theorem slicingOf_shared {p : Adapter.PartitionSpec} {g : Slicing} (h : slicingOf p = some g) (R : RunWorld) (n m : String) (v : GoogleSql.Core.Value) :
+    g.value (R.env n) v = g.value (R.env m) v := by
+  unfold slicingOf at h
+  split at h
+  · split at h
+    · split at h
+      · cases h; rfl
+      · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+        obtain ⟨_, -, _, -, h⟩ := h
+        cases h; rfl
+    · cases h; rfl
+  · split at h
+    · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h; rfl
+    · cases h; exact date_shared R n m [v]
 
 end Flowtract.Translate

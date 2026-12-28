@@ -14,7 +14,7 @@ namespace Flowtract.GoogleSql.Tree
 
 open Core (Value Err Each SqlType)
 
-variable {D : Decls}
+variable {D : Decls} {K : Core.Env → Prop}
 
 /-- 意味: 分割の置き換えに使うもの。`target` は対象、`temp` は新しい行を置いたテーブル、`var` は分割の配列の変数、`place` は対象の分割の列の位置、`order` は対象の列ごとの、`temp` での位置、`source` は `temp` での分割の列の位置、`slicing` は列の値から分割を決める仕方。 -/
 structure Swapping where
@@ -106,8 +106,8 @@ theorem script_joined {E : String → Option Bool} {S : Meaning → Tables} {b :
   | [], _, _, h, h' => by cases h; exact h'
   | _ :: _, _, _, h, h' => by cases h with | next h1 h2 => exact .next h1 (script_joined h2 h')
 
-/-- 意味: 意味 `M` が、宣言 `D` のもとで、環境が `E` の世界のものであること。 -/
-def Meant (D : Decls) (M : Meaning) (E : Core.Env) : Prop := ∃ w n, M = meaning D w n ∧ w.env = E
+/-- 意味: 意味 `M` が、宣言 `D` のもとで、環境が `E` の世界のものであること。`E` は、`K` の環境の 1 つである。 -/
+def Meant (K : Core.Env → Prop) (D : Decls) (M : Meaning) (E : Core.Env) : Prop := K E ∧ ∃ w n, M = meaning D w n ∧ w.env = E
 
 /-- Statements that spare a table leave what a name holds. -/
 theorem spares_state {s : Swapping} {c : Command} (hc : s.spares c = true) {M : Meaning} {E : String → Option Bool} {T : Tables} {st st' : State}
@@ -147,16 +147,16 @@ theorem tables_of {T : Tables} {st st' : State} {n : String} (h : st'.lookup n =
 
 /-- The MERGE after the variable was set. -/
 theorem merges_run (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swapping} {E : String → Option Bool} {S : Meaning → Tables} {fin : State} {v u : Value} (hu : Holder v u) :
-    ∀ {cs : List (Meaning × Command)} {st : State}, s.merges (cs.map (·.2)) = true → (∀ c ∈ cs, ∃ E, Meant D c.1 E) → st.lookup s.var = some (some [[v]]) →
+    ∀ {cs : List (Meaning × Command)} {st : State}, s.merges (cs.map (·.2)) = true → (∀ c ∈ cs, ∃ E, Meant K D c.1 E) → st.lookup s.var = some (some [[v]]) →
       Script.Ev E S st cs (fin, none) → ∃ a M t d b st', cs = a ++ (M, .dml t d) :: b ∧ t.name = s.target ∧ Script.Ev E S st a (st, none) ∧
-        Step.Ev M E (S M) st (.dml t d) (.ok st') ∧ Script.Ev E S st' b (fin, none) ∧ ∃ E', Meant D M E' ∧
+        Step.Ev M E (S M) st (.dml t d) (.ok st') ∧ Script.Ev E S st' b (fin, none) ∧ ∃ E', Meant K D M E' ∧
         ∃ old new after, st.tables (S M) s.target (.ok old) ∧ st.tables (S M) s.temp (.ok new) ∧ st'.lookup s.target = some (some after) ∧
           Remade t.types t.cols.length s.order (Struck E' s.slicing s.place u) old new after
   | [], _, h, _, _, _ => by cases h
   | (M, c) :: cs, st, h, hM, hv, hr => by
     cases hr with | @next _ _ _ stn _ _ h1 h2 =>
     have skip : s.merges (cs.map (·.2)) = true → stn = st → ∃ a M t d b st', cs = a ++ (M, .dml t d) :: b ∧ t.name = s.target ∧ Script.Ev E S st a (st, none) ∧
-        Step.Ev M E (S M) st (.dml t d) (.ok st') ∧ Script.Ev E S st' b (fin, none) ∧ ∃ E', Meant D M E' ∧
+        Step.Ev M E (S M) st (.dml t d) (.ok st') ∧ Script.Ev E S st' b (fin, none) ∧ ∃ E', Meant K D M E' ∧
         ∃ old new after, st.tables (S M) s.target (.ok old) ∧ st.tables (S M) s.temp (.ok new) ∧ st'.lookup s.target = some (some after) ∧
           Remade t.types t.cols.length s.order (Struck E' s.slicing s.place u) old new after := fun hs e =>
       merges_run hD hu hs (fun c hc => hM c (List.mem_cons_of_mem _ hc)) hv (show Script.Ev E S st cs (fin, none) from e ▸ h2)
@@ -175,10 +175,10 @@ theorem merges_run (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swappin
       exact ⟨(M, .assert q) :: a, M', t, d, b', st', by rw [e']; rfl, h3, .next (e ▸ h1) h4, h5⟩
     | dml t d =>
       simp only [List.map_cons, Swapping.merges, Bool.and_eq_true, beq_iff_eq] at h
-      obtain ⟨_, w, n, hw, rfl⟩ := hM _ List.mem_cons_self
+      obtain ⟨_, hK, w, n, hw, rfl⟩ := hM _ List.mem_cons_self
       simp only at hw
       subst hw
-      refine ⟨[], _, t, d, cs, _, rfl, h.1, .done, h1, h2, _, ⟨w, n, rfl, rfl⟩, ?_⟩
+      refine ⟨[], _, t, d, cs, _, rfl, h.1, .done, h1, h2, _, ⟨hK, w, n, rfl, rfl⟩, ?_⟩
       cases h1 with
       | keep h1 => cases h1
       | run _ h1 =>
@@ -202,16 +202,16 @@ theorem merges_run (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swappin
 
 /-- The variable is given the partitions of the new rows, and the MERGE replaces them. -/
 theorem gathers_run (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swapping} (hs : s.var ≠ s.temp ∧ s.var ≠ s.target) {E : String → Option Bool} {S : Meaning → Tables} {fin : State} :
-    ∀ {cs : List (Meaning × Command)} {st : State}, s.gathers (cs.map (·.2)) = true → (∀ c ∈ cs, ∃ E, Meant D c.1 E) →
+    ∀ {cs : List (Meaning × Command)} {st : State}, s.gathers (cs.map (·.2)) = true → (∀ c ∈ cs, ∃ E, Meant K D c.1 E) →
       Script.Ev E S st cs (fin, none) → ∃ a M t d b st1 st2, cs = a ++ (M, .dml t d) :: b ∧ t.name = s.target ∧ Script.Ev E S st a (st1, none) ∧
         st1.lookup s.temp = st.lookup s.temp ∧ st1.lookup s.target = st.lookup s.target ∧
-        Step.Ev M E (S M) st1 (.dml t d) (.ok st2) ∧ Script.Ev E S st2 b (fin, none) ∧ ∃ M1 E1 E2, (∃ q, (M1, .set [s.var] q) ∈ a) ∧ Meant D M1 E1 ∧ Meant D M E2 ∧
+        Step.Ev M E (S M) st1 (.dml t d) (.ok st2) ∧ Script.Ev E S st2 b (fin, none) ∧ ∃ M1 E1 E2, (∃ q, (M1, .set [s.var] q) ∈ a) ∧ Meant K D M1 E1 ∧ Meant K D M E2 ∧
         ∃ new0 old new after, st1.tables (S M1) s.temp (.ok new0) ∧ st1.tables (S M) s.target (.ok old) ∧ st1.tables (S M) s.temp (.ok new) ∧ st2.lookup s.target = some (some after) ∧
           Remade t.types t.cols.length s.order (s.Met E1 E2 new0) old new after
   | [], _, h, _, _ => by cases h
   | (M, c) :: cs, st, h, hM, hr => by
     cases hr with | next h1 h2 =>
-    have hM' : ∀ c ∈ cs, ∃ E, Meant D c.1 E := fun c hc => hM c (List.mem_cons_of_mem _ hc)
+    have hM' : ∀ c ∈ cs, ∃ E, Meant K D c.1 E := fun c hc => hM c (List.mem_cons_of_mem _ hc)
     simp only [List.map_cons, Swapping.gathers, Bool.or_eq_true, Bool.and_eq_true] at h
     rcases h with h | ⟨h, h'⟩
     · split at h
@@ -220,7 +220,7 @@ theorem gathers_run (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swappi
       rename_i p q
       simp only [Bool.and_eq_true, beq_iff_eq] at h
       obtain ⟨⟨⟨rfl, h3⟩, h4⟩, h5⟩ := h
-      obtain ⟨E1, w, n, hw, hE⟩ := hM _ List.mem_cons_self
+      obtain ⟨E1, hK, w, n, hw, hE⟩ := hM _ List.mem_cons_self
       simp only at hw
       subst hw
       have h1' := h1
@@ -249,7 +249,7 @@ theorem gathers_run (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swappi
             rw [show (n == s.var) = false by simpa using hn]
           obtain ⟨a, M', t, d, b, st', e, g1, g2, g3, g4, E2, g5, old, new, after, g6, g7, g8, g9⟩ := merges_run hD k5 h5 hM'
             (by simp only [Command.writes, List.map_cons, List.map_nil, List.zip_cons_cons, List.zip_nil_right, List.cons_append]; exact List.lookup_cons_self) h2
-          refine ⟨_ :: a, M', t, d, b, _, st', by rw [e]; rfl, g1, .next h1' g2, lk _ hs.1.symm, lk _ hs.2.symm, g3, g4, _, E1, E2, ⟨q, List.mem_cons_self⟩, ⟨w, n, rfl, hE⟩, g5, new0, old, new, after, ?_, g6, g7, g8,
+          refine ⟨_ :: a, M', t, d, b, _, st', by rw [e]; rfl, g1, .next h1' g2, lk _ hs.1.symm, lk _ hs.2.symm, g3, g4, _, E1, E2, ⟨q, List.mem_cons_self⟩, ⟨hK, w, n, rfl, hE⟩, g5, new0, old, new, after, ?_, g6, g7, g8,
             g9.congr fun r => ?_⟩
           · rw [tables_of (lk _ hs.1.symm)]; exact k2
           · exact exists_congr fun a => exists_congr fun b => and_congr_right fun _ => and_congr_right fun _ => by rw [k6, k4, hE]
@@ -272,16 +272,16 @@ theorem gathers_run (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swappi
 * `E`、`S` — スクリプトの前に、テーブルが在るかどうかと、その内容
 * `st`、`fin` — スクリプトの最初と最後の状態 -/
 theorem script_swaps (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swapping} (hs : (s.var ≠ s.temp ∧ s.var ≠ s.target) ∧ s.temp ≠ s.target) {E : String → Option Bool} {S : Meaning → Tables}
-    {fin : State} : ∀ {cs : List (Meaning × Command)} {st : State}, s.stands (cs.map (·.2)) = true → (∀ c ∈ cs, ∃ E, Meant D c.1 E) → Script.Ev E S st cs (fin, none) →
+    {fin : State} : ∀ {cs : List (Meaning × Command)} {st : State}, s.stands (cs.map (·.2)) = true → (∀ c ∈ cs, ∃ E, Meant K D c.1 E) → Script.Ev E S st cs (fin, none) →
       ∃ a M0 p q b M t d c, ∃ st0 st1 st2 : State, ∃ new, cs = a ++ (M0, .create s.temp .replace p q) :: b ++ (M, .dml t d) :: c ∧ t.name = s.target ∧
         Script.Ev E S st a (st0, none) ∧ Put q.types (Stmt.Ev M0 (st0.tables (S M0)) q) (.ok new) ∧
         Script.Ev E S st ((a ++ (M0, .create s.temp .replace p q) :: b) ++ [(M, .dml t d)]) (st2, none) ∧ Script.Ev E S st2 c (fin, none) ∧ st1.lookup s.temp = some (some new) ∧
-        ∃ M1 E1 E2, (∃ q, (M1, .set [s.var] q) ∈ b) ∧ Meant D M1 E1 ∧ Meant D M E2 ∧ ∃ old after, st0.tables (S M) s.target (.ok old) ∧ st2.lookup s.target = some (some after) ∧
+        ∃ M1 E1 E2, (∃ q, (M1, .set [s.var] q) ∈ b) ∧ Meant K D M1 E1 ∧ Meant K D M E2 ∧ ∃ old after, st0.tables (S M) s.target (.ok old) ∧ st2.lookup s.target = some (some after) ∧
           Remade t.types t.cols.length s.order (s.Met E1 E2 (new.map store)) old (new.map store) after
   | [], _, h, _, _ => by cases h
   | (M, c) :: cs, st, h, hM, hr => by
     cases hr with | next h1 h2 =>
-    have hM' : ∀ c ∈ cs, ∃ E, Meant D c.1 E := fun c hc => hM c (List.mem_cons_of_mem _ hc)
+    have hM' : ∀ c ∈ cs, ∃ E, Meant K D c.1 E := fun c hc => hM c (List.mem_cons_of_mem _ hc)
     simp only [List.map_cons, Swapping.stands, Bool.or_eq_true] at h
     rcases h with h | h
     · split at h
@@ -310,5 +310,24 @@ theorem script_swaps (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swapp
         · rw [← tables_of (g4.trans l2)]; exact k2
     · obtain ⟨a, M0, p, q, b, M', t, d, c', st0, st1, st2, new, e, g1, g2, g3, g4, g5⟩ := script_swaps hD hs h hM' h2
       exact ⟨_ :: a, M0, p, q, b, M', t, d, c', st0, st1, st2, new, by rw [e]; rfl, g1, .next h1 g2, g3, .next h1 g4, g5⟩
+
+/-- **The script replaces exactly the partitions of its new rows.**
+
+意味: 成功して終わったスクリプト `cs` が、次のとおりであること。新しい行のテーブルを問い合わせから作る文があり、それが作った行 `new` は、問い合わせの結果を書き込んだものである。その後に、対象を変える文が 1 つあり、
+その直後の対象の行は、作る文の直前の対象の行のうち、分割がどの新しい行とも違うものと、すべての新しい行だけである（`Remade`、`Swapping.Met`）。`X` は、分割を求める環境、`fin` は、終わりの状態。 -/
+def Swapping.Replaces (s : Swapping) (X : Core.Env) (E : String → Option Bool) (S : Meaning → Tables) (st : State) (cs : List (Meaning × Command)) (fin : State) : Prop :=
+  ∃ a M0 p q b M t d c, ∃ st0 st2 : State, ∃ new, cs = a ++ (M0, .create s.temp .replace p q) :: b ++ (M, .dml t d) :: c ∧ t.name = s.target ∧
+    Script.Ev E S st a (st0, none) ∧ Put q.types (Stmt.Ev M0 (st0.tables (S M0)) q) (.ok new) ∧
+    Script.Ev E S st ((a ++ (M0, .create s.temp .replace p q) :: b) ++ [(M, .dml t d)]) (st2, none) ∧ Script.Ev E S st2 c (fin, none) ∧
+    ∃ old after, st0.tables (S M) s.target (.ok old) ∧ st2.lookup s.target = some (some after) ∧
+      Remade t.types t.cols.length s.order (s.Met X X (new.map store)) old (new.map store) after
+
+/-- 補助定理: 分割の値が、どの文の環境でも同じなら、`script_swaps` の 2 つの環境は 1 つでよい。 -/
+theorem script_replaces (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swapping} (hs : (s.var ≠ s.temp ∧ s.var ≠ s.target) ∧ s.temp ≠ s.target) {X : Core.Env}
+    (hX : ∀ E, K E → ∀ v, s.slicing.value E v = s.slicing.value X v) {E : String → Option Bool} {S : Meaning → Tables} {fin : State} {cs : List (Meaning × Command)} {st : State}
+    (h : s.stands (cs.map (·.2)) = true) (hM : ∀ c ∈ cs, ∃ E, Meant K D c.1 E) (hr : Script.Ev E S st cs (fin, none)) : s.Replaces X E S st cs fin := by
+  obtain ⟨a, M0, p, q, b, M, t, d, c, st0, st1, st2, new, h1, h2, h3, h4, h5, h6, -, M1, E1, E2, -, ⟨k1, -⟩, ⟨k2, -⟩, old, after, h7, h8, h9⟩ := script_swaps hD hs h hM hr
+  refine ⟨a, M0, p, q, b, M, t, d, c, st0, st2, new, h1, h2, h3, h4, h5, h6, old, after, h7, h8, h9.congr fun r => ?_⟩
+  simp only [Swapping.Met, SameSlice, hX _ k1, hX _ k2]
 
 end Flowtract.GoogleSql.Tree
