@@ -415,8 +415,8 @@ def operationAsks : List Ask :=
       ja := "依存閉包が読むビュー、外部テーブル、宣言されたほかの入力が、操作の書く表の行を見せない（操作を待ってから読むものを除く）。"
       more := "Flowtract compares only names and wildcards."
       moreJa := "Flowtract が比べるのは、名前とワイルドカードだけである。" },
-    { en := "A table that the operation leaves with an expiration time (expiration_timestamp) is still there when the last node of the closure that depends on it reads it."
-      ja := "操作がテーブルの期限（expiration_timestamp）を付けて残す表が、それに依存する閉包の最後のノードが読むときまで残っている。"
+    { en := "A table or an external table that the operation leaves with an expiration time (expiration_timestamp) is still there when the last node of the closure that depends on it reads it."
+      ja := "操作がテーブルの期限（expiration_timestamp）を付けて残す表か外部テーブルが、それに依存する閉包の最後のノードが読むときまで残っている。"
       more := "An expiration of partitions that the statements set is no such premise: in the model any row of that table can be gone, wherever it is read. Of a declared table that the operation leaves beside a table of its own name nothing is assumed for the time before the run: it is no input of the model, its declared columns were compared with the columns that the operation makes, by name, type and order, and no node of the closure reads what it held before."
       moreJa := "文が設定する分割の期限は、この前提に入らない。モデルでは、その表のどの行も、読むどの場所でも、消えていてよい。操作が自分の名前のほかに残す、宣言された表については、実行の前のことを何も仮定しない。モデルの入力ではなく、宣言した列は、操作が作る列と、名前・型・順序を比べてある。前にあった内容を読むノードは、閉包に無い。" } ]
 

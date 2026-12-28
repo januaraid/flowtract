@@ -3198,7 +3198,7 @@ def RawStmt.passedNotes (s : Scope) (place : Option String) : RawStmt → List S
   | _ => []
 
 /-- 意味: 外部テーブルを作る文に書かれていてもよい設定。どれも、どのファイルをどう読んで行にするかか、説明であり、行は入力としてどんな行でもよいものとするので、
-値は見ない。期限（`expiration_timestamp`）は入らない。 -/
+値は見ない。期限（`expiration_timestamp`）は入らない。新しいテーブルと同じに、今からの時間で書いたものだけを読む（`Scope.filesOf`）。残っていることは、操作の前提（`Translate.operationAsks`）に入る。 -/
 def filesOptions : List String :=
   describingOptions ++ ["allow_jagged_rows", "allow_quoted_newlines", "bigtable_options", "column_name_character_map", "compression", "date_format", "datetime_format",
     "decimal_target_types", "enable_list_inference", "enable_logical_types", "encoding", "enum_as_string", "field_delimiter", "file_set_spec_type", "format",
@@ -3245,7 +3245,7 @@ def Scope.filesOf (s : Scope) (c : RawFiles) : V (List Command × Scope) :=
   match s.objectFault? what name with
   | some (a, b) => notCovered what a b
   | none =>
-    withReasons ((options.filterMap fun o => if filesOptions.contains o.2.1 then valueReason o.2.1 o.2.2.1 else some (.value "ResolvedOptionProto" "name" o.2.1 (acceptedInstead filesOptions o.2.1))) ++ all.flatMap columnReasons) do
+    withReasons ((options.filterMap fun o => if o.2.1 == "expiration_timestamp" && (hoursFromNow o.2.2.1.msg || constantNull o.2.2.1.msg) then none else if filesOptions.contains o.2.1 then valueReason o.2.1 o.2.2.1 else some (.value "ResolvedOptionProto" "name" o.2.1 (acceptedInstead (filesOptions ++ ["expiration_timestamp as a number of hours from now"]) o.2.1))) ++ all.flatMap columnReasons) do
     if scope ≠ "CREATE_DEFAULT_SCOPE" then notCovered what "TEMP" "an external table that stays"
     else if mode ≠ "CREATE_DEFAULT" ∧ mode ≠ "CREATE_OR_REPLACE" ∧ mode ≠ "CREATE_IF_NOT_EXISTS" then refuse (.value "ResolvedCreateStatementProto" "create_mode" mode "a known mode")
     else if like.any (·.1.isSome) then notCovered what "LIKE" "a list of columns"
