@@ -1351,7 +1351,9 @@ where
 
 /-- 意味: スクリプトの文の答え（`AnalyzeResponse`）の規則。 -/
 @[irreducible] def rawRule (env : Env) : Rule Msg RawStmt :=
-  let (e, s) := rules env Proto.maxDepth
+  let (e₀, s₀) := rules env Proto.maxDepth
+  let e := e₀.comp (againExprRule env.varies)
+  let s := s₀.comp (againScanRule env.varies)
   message "local_service.AnalyzeResponse" (fMsg _ "resolved_statement"
     (choice "AnyResolvedStatementProto"
       [arm "resolved_query_stmt_node"
@@ -1403,7 +1405,7 @@ where
         (message "ResolvedAlterTableSetOptionsStmtProto" (fTexts _ "name_path" ** fMsgs _ "option_list" optionRule **
           (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterTableSetOptionsStmtProto" "is_if_exists"))))
         (fun (p, o, q) => .options p o q) (fun | .options p o q => some (p, o, q) | _ => none) (fun _ => rfl)]
-      rawTag (inside (reasonsOf env e s))))
+      rawTag (inside (reasonsOf env e₀ s₀))))
 
 /-! ## The commands -/
 

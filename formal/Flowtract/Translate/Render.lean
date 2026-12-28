@@ -368,7 +368,7 @@ def sameAsk (run : Bool) (names : Option String) : Ask :=
 
 /-- 意味: `GoogleSql.Tree.onceRule` の日本語。 -/
 def onceRuleJa : String :=
-  "FROM の項目、MERGE の元の表、SELECT の一覧の別名のどれかで、1 つの行について一度計算した値は、文のどこで読んでも同じである。NULLIF、CASE、IN、BETWEEN が 2 回以上使う値も、1 つである。WITH の名前やビューを参照する所は、それぞれ別に計算するので、値は違いうる。"
+  "FROM の項目、MERGE の元の表、SELECT の一覧の別名のどれかで、1 つの行について一度計算した値は、文のどこで読んでも同じである。NULLIF、CASE、IN、BETWEEN が 2 回以上使う値も、1 つである。WITH の名前やビューを参照する所は、それぞれ別に計算するので、値は違いうる。そのような関数を呼ぶ項目を結合すると、相手の行ごとに計算し直すので、値は行ごとに違いうる。ただし、1 回だけ計算することを、このノードの別の前提が述べているときを除く。"
 
 /-- 意味: `GoogleSql.Tree.onceGround` の日本語。 -/
 def onceGroundJa : String := "一度計算した値が同じであることを、このとおりに述べる BigQuery の文書は無い。RAND と GENERATE_UUID について、有限回の実行で見た。"

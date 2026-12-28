@@ -5,70 +5,33 @@ import Flowtract.GoogleSql.Tree.Keys
 /-!
 # Flowtract.GoogleSql.Tree.AgainPass — the joins of a statement with an item that may be computed again
 
-The analyzer's answer is read by rules (`Tree.Read`). Behind them this pass writes every join of which an item may give another result at every evaluation as
-`Tree.Again` does, inside `.keyed` beside the join as it was read. So the answer can still be written back: `Scan.original` undoes the pass (`original_again`), and what is
-proved of the reading of an answer holds with the pass, too. A join that cannot be written so is refused (`Scan.fixed`), never read as if its items were computed once.
+The analyzer's answer is read by rules (`Tree.Read`). Behind them this pass writes a join of which an item may give another result at every evaluation as `Tree.Again`
+does, inside `.keyed` beside the join as it was read. So the answer can still be written back: `Scan.original` undoes the pass (`original_again`), and what is proved of the
+reading of an answer holds with the pass, too.
 
-An UNNEST of an array that reads no column of the item before it is a join of that item with the elements, so it is treated in the same way.
+`vol` tells the functions that can give another value for the same arguments. Not written so: a join that `againFits` does not accept, an UNNEST beside such an item, and of two such items
+the one that the other is computed again for. These items are computed once, and the premise `Translate.evaluationsPremise` says so (`Core.Rel.crossed` finds them).
 -/
 
 namespace Flowtract.GoogleSql.Tree
 
 open Build
 
-/-! ## Either of two scans -/
-
-/-- 意味: `RAND() < 0.5`。どちらの値にもなりうる。 -/
-def tossed : Expr :=
-  .call (builtin "$less") boolT [.call (builtin "rand") (.simple "DOUBLE") [], .lit (.simple "DOUBLE") (.double 0x3FE0000000000000) false 0]
-
-/-- 意味: 走査 `s` か走査 `t` の、どちらか一方の行。どちらになるかは決まっていない。 -/
-def eitherScan (h : Head) (s t : Scan) : Scan :=
-  let i := freshId h.all
-  let m : Col := ⟨i, "$again", "which", boolT⟩
-  let c : Col := ⟨i + 1, "$again", "coin", boolT⟩
-  let tagged : List Col := h.cols ++ [m]
-  .project ⟨h.all, false, []⟩ [] (.filter ⟨tagged ++ [c], false, []⟩
-    (.join ⟨tagged ++ [c], false, []⟩ "INNER"
-      (.setOp ⟨tagged, false, []⟩ "UNION_ALL" [(.project ⟨tagged, false, []⟩ [(m, yes)] s, tagged), (.project ⟨tagged, false, []⟩ [(m, no)] t, tagged)])
-      (.project ⟨[c], false, []⟩ [(c, tossed)] (.singleRow ⟨[], false, []⟩)) none false)
-    (ifE boolT (at_ c) (at_ m) (ifE boolT (at_ m) no yes)))
-
 /-! ## One join -/
 
 /-- 意味: 結合が持つ、相手の無い行。左の行と、右の行。 -/
 def keepsOf (kind : String) : Bool × Bool := (kind = "LEFT" || kind = "FULL", kind = "RIGHT" || kind = "FULL")
 
-/-- **The join of `a` and `b` where an item may be computed again for every row of the other one.** `va` and `vb`: whether that item may give another result. An item
-that always gives the same result is the one computed once. Where both may give another one, either of them can be the one computed again; not both, because the rows
-that the evaluations of an item belong to are those of an evaluation of the other.
+/-- **The join of `a` and `b` where an item may be computed again for every row of the other one.** `vb`: whether `b` may give another result; it is then the one computed
+again. Otherwise it is `a`.
 
-意味: 計算し直すと結果が変わりうる項目のある結合。書き直せなければ「なし」。 -/
-def againJoin (va vb : Bool) (h : Head) (kind : String) (a b : Scan) (on : Option Expr) : Option Scan :=
+意味: 計算し直すと結果が変わりうる項目のある結合。書き直せなければ、読んだとおりの結合。 -/
+def againJoin (vb : Bool) (h : Head) (kind : String) (a b : Scan) (on : Option Expr) (u : Bool) : Scan :=
   let p := on.getD yes
   let (ka, kb) := keepsOf kind
   if ["INNER", "LEFT", "RIGHT", "FULL"].contains kind && againFits h a b p && againFits h b a p then
-    some (if !va then againScan h a b p ka kb else if !vb then againScan h b a p kb ka else eitherScan h (againScan h a b p ka kb) (againScan h b a p kb ka))
-  else none
-
-/-- 意味: 走査 `s` を、書き直したものを添えた走査にする。`t` は、書き直せないときの走査。 -/
-def noted (h : Head) (s t : Scan) : Option Scan → Scan
-  | some b => .keyed (h.marked false) s b
-  | none => .keyed (h.marked true) s t
-
-/-- 意味: `UNNEST` の配列が、前の項目の列を読まないか。 -/
-def standsAlone (i : Scan) (as : List Expr) : Bool := (as.flatMap Expr.around).all fun c => c.2 || !i.head.ids.contains c.1.id
-
-/-- 意味: 要素だけの表。 -/
-def elementTable (as : List Expr) (es : List Col) (off : Option Col) : Scan := .array ⟨es ++ off.toList, false, []⟩ none as es off none false
-
-/-- 意味: `UNNEST` で書かれた結合の、計算し直しうる項目を書き直したもの。`s` は、読んだとおりの走査。`i'`、`as'`、`on'` は、中を書き直した部品。 -/
-def againArray (vb : Bool) (s : Scan) (h : Head) (i' : Scan) (as' : List Expr) (es : List Col) (off : Option Col) (on' : Option Expr) (out : Bool) : Scan :=
-  noted h s (.array h (some i') as' es off on' out) (againJoin true vb h (if out then "LEFT" else "INNER") i' (elementTable as' es off) on')
-
-/-- 意味: 式の並びの値が、計算のたびに変わりうること。 -/
-def drawn (vol : Fn → Bool) (V : List String) (as : List Expr) : Bool := (elementTable as [] none).varies vol V
-
+    if vb then againScan h a b p ka kb else againScan h b a p kb ka
+  else .join h kind a b on u
 
 /-! ## The whole tree -/
 
@@ -136,25 +99,17 @@ def Scan.again (vol : Fn → Bool) (V : List String) : Scan → Scan
     let l' := l.again vol V
     let r' := r.again vol V
     let on' := Expr.again? vol V on
-    if l.varies vol V || r.varies vol V then noted h (.join h k l r on u) (.join h k l' r' on' u) (againJoin (l.varies vol V) (r.varies vol V) h k l' r' on')
+    if l.varies vol V || r.varies vol V then
+      .keyed h.marked (.join h k l r on u) (againJoin (r.varies vol V) h k l' r' on' u)
     else .join h k l' r' on' u
   | .aggregate h i ks as => .aggregate h (i.again vol V) (Computed.again vol V ks) (Aggs.again vol V as)
   | .grouping h i ks as gs cs b => .grouping h i ks as gs cs (b.again vol V)
   | .keyed h s b =>
-    if h.isMarked then .keyed (h.marked false) (.keyed h s b) (b.again vol V)
-    else match s with
-      | .array ha (some i) as es off on out =>
-        if i.varies vol V && standsAlone i as then
-          againArray (drawn vol V as) (.keyed h (.array ha (some i) as es off on out) b) h (i.again vol V) (Exprs.again vol V as) es off (Expr.again? vol V on) out
-        else .keyed h (.array ha (some i) as es off on out) (b.again vol V)
-      | s => .keyed h s (b.again vol V)
+    if h.isMarked then .keyed h.marked (.keyed h s b) (b.again vol V) else .keyed h s (b.again vol V)
   | .analytic h i gs => .analytic h (i.again vol V) (Groups.again vol V gs)
   | .setOp h k is => .setOp h k (Inputs.again vol V is)
   | .array h none as es off on out => .array h none (Exprs.again vol V as) es off (Expr.again? vol V on) out
-  | .array h (some i) as es off on out =>
-    if i.varies vol V && standsAlone i as then
-      againArray (drawn vol V as) (.array h (some i) as es off on out) h (i.again vol V) (Exprs.again vol V as) es off (Expr.again? vol V on) out
-    else .array h (some (i.again vol V)) (Exprs.again vol V as) es off (Expr.again? vol V on) out
+  | .array h (some i) as es off on out => .array h (some (i.again vol V)) (Exprs.again vol V as) es off (Expr.again? vol V on) out
   | .withs h es q => .withs h (Entries.again vol V es) (q.again vol (entriesVary vol V es))
   | .withRef h n => .withRef h n
   | .recursive h b st => .recursive h (Inputs.again vol V b) (Inputs.again vol V st)
@@ -239,21 +194,7 @@ def Scan.original : Scan → Scan
   | .limit h i c d => .limit h (i.original) c d
 end
 
-/-- 意味: 使うものの中に、書き直せなかった結合があるか。 -/
-def anyFixed (us : List Dep) : Bool := us.any fun | .fixed => true | _ => false
-
-/-- 意味: 書き直せなかった結合を断る理由。 -/
-def fixedRefusal : ReadRefusal := .value "ResolvedJoinScan" "input_scan"
-  "an item that may give another result each time it is computed, in a join that cannot be written with the item computed again for each row of the other one"
-  "a join of which the condition and the columns are those of its two items, or a table that the result of that item was written to before"
-
-theorem marked_isMarked (h : Head) (b : Bool) : (h.marked b).isMarked = true := by cases b <;> simp [Head.marked, Head.isMarked]
-
-theorem noted_original (h : Head) (s t : Scan) (b : Option Scan) : (noted h s t b).original = s := by
-  cases b <;> simp [noted, Scan.original, marked_isMarked]
-
-theorem againArray_original {vb : Bool} {s : Scan} {h : Head} {i' : Scan} {as' : List Expr} {es : List Col} {off : Option Col} {on' : Option Expr} {out : Bool} :
-    (againArray vb s h i' as' es off on' out).original = s := noted_original ..
+theorem marked_isMarked (h : Head) : h.marked.isMarked = true := by simp [Head.marked, Head.isMarked]
 
 section
 variable {vol : Fn → Bool}
@@ -308,7 +249,7 @@ theorem Scan.original_again : ∀ (s : Scan) (V : List String), (s.again vol V).
   | .join h k l r on u, V => by
     unfold Scan.again; dsimp only
     split
-    · exact noted_original ..
+    · simp only [Scan.original, marked_isMarked, ite_true]
     · simp only [Scan.original, Scan.original_again l V, Scan.original_again r V, Expr.original_again? on V]
   | .aggregate h i ks as, V => by simp only [Scan.again, Scan.original, Scan.original_again i V, Computed.original_again ks V, Aggs.original_again as V]
   | .grouping h i ks as gs cs b, V => by simp only [Scan.again, Scan.original, Scan.original_again b V]
@@ -318,19 +259,11 @@ theorem Scan.original_again : ∀ (s : Scan) (V : List String), (s.again vol V).
     split
     · simp only [Scan.original, marked_isMarked, ite_true]
     · rename_i hm
-      split
-      · split
-        · exact againArray_original
-        · simp only [Scan.original, hm, hb, Bool.false_eq_true, ite_false]
-      · simp only [Scan.original, hm, hb, Bool.false_eq_true, ite_false]
+      simp only [Scan.original, hm, hb, Bool.false_eq_true, ite_false]
   | .analytic h i gs, V => by simp only [Scan.again, Scan.original, Scan.original_again i V, Groups.original_again gs V]
   | .setOp h k is, V => by simp only [Scan.again, Scan.original, Inputs.original_again is V]
   | .array h none as es off on out, V => by simp only [Scan.again, Scan.original, Exprs.original_again as V, Expr.original_again? on V]
-  | .array h (some i) as es off on out, V => by
-    unfold Scan.again
-    split
-    · exact againArray_original
-    · simp only [Scan.original, Scan.original_again i V, Exprs.original_again as V, Expr.original_again? on V]
+  | .array h (some i) as es off on out, V => by simp only [Scan.again, Scan.original, Scan.original_again i V, Exprs.original_again as V, Expr.original_again? on V]
   | .withs h es q, V => by simp only [Scan.again, Scan.original, Entries.original_again es V, Scan.original_again q _]
   | .recursive h b st, V => by simp only [Scan.again, Scan.original, Inputs.original_again b V, Inputs.original_again st V]
   | .tvf h n a rs out as is sig, V => by simp only [Scan.again, Scan.original, TvfArgs.original_again as V]
@@ -346,18 +279,12 @@ end
 
 /-! ## The rules -/
 
-/-- 意味: 読んだ走査を `Scan.again` で書き直す規則。書き直せない結合があれば断る。 -/
+/-- 意味: 読んだ走査を `Scan.again` で書き直す規則。 -/
 def againScanRule (vol : Fn → Bool) : Rule Scan Scan :=
-  Rule.build (fun s => if anyFixed (s.again vol []).uses then refuse fixedRefusal else .ok (s.again vol [])) Scan.original fun s t h => by
-    split at h
-    · cases h
-    · cases h; exact Scan.original_again s []
+  Rule.build (fun s => .ok (s.again vol [])) Scan.original fun s _ h => by cases h; exact Scan.original_again s []
 
 /-- 意味: 読んだ式の中の問い合わせを、同じように書き直す規則。 -/
 def againExprRule (vol : Fn → Bool) : Rule Expr Expr :=
-  Rule.build (fun a => if anyFixed (a.again vol []).uses then refuse fixedRefusal else .ok (a.again vol [])) Expr.original fun a b h => by
-    split at h
-    · cases h
-    · cases h; exact Expr.original_again a []
+  Rule.build (fun a => .ok (a.again vol [])) Expr.original fun a _ h => by cases h; exact Expr.original_again a []
 
 end Flowtract.GoogleSql.Tree

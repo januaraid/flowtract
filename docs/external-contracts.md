@@ -69,6 +69,7 @@ Flowtract が厳密な意味論を持たない処理（機械学習・AI の関�
 | `SELECT` の一覧が、`GROUP BY` に書いた呼び出しを繰り返す | 引数の列もキーなら、別々の値になりうる。そうでなければ、グループのキーの値 | 解析器の答えのとおり。BigQuery での観察はしていない |
 | `WITH` の名前（再帰しないもの）を 2 回参照する | 別々の値になりうる | [Query syntax](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/query-syntax)：参照ごとに 1 回ずつ実行される |
 | 論理ビューを 2 回参照する | 別々の値になりうる | ビューの問い合わせを、参照する所に置いて実行するという扱い |
+| 結合の項目の、同じ行を、相手の複数の行と組にする | 組ごとに別々の値になりうる。ビューと `MERGE`・`UPDATE` の元の表では 1 つの値とし、それを前提として示す | [Subqueries](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/subqueries)：揮発性のサブクエリは、行ごとに計算し直されうる |
 | 式の中のサブクエリを、行ごとに計算する | 行ごとに別々の値になりうる | [Subqueries](https://docs.cloud.google.com/bigquery/docs/reference/standard-sql/subqueries)：揮発性のサブクエリは、行ごとに計算し直されうる |
 
 `same` を書けば、引数が同じなら、別々に計算した値も等しい。証明がそれに頼ることは、契約の前提が示す。

@@ -1180,7 +1180,7 @@ def unnamedNotes (E : List Extern) (spelling : Spellings) (m : Proto.Msg) : List
 
 /-- 意味: 1 つの行について一度計算した値を、文のどこで読んでも同じ値とみなすことと、参照ごとの計算は別であることを述べる文。 -/
 def onceRule : String :=
-  "A value once computed for a row, in an item of FROM, in the source of a MERGE or under an alias of the SELECT list, is the same wherever the statement reads it, and so is an operand that NULLIF, CASE, IN or BETWEEN uses more than once. Every reference to a WITH name or to a view is an evaluation of its own, whose values can differ."
+  "A value once computed for a row, in an item of FROM, in the source of a MERGE or under an alias of the SELECT list, is the same wherever the statement reads it, and so is an operand that NULLIF, CASE, IN or BETWEEN uses more than once. Every reference to a WITH name or to a view is an evaluation of its own, whose values can differ. An item of a join that calls such a function is computed again for every row of the other item, so its values can differ from row to row, except where another premise of this node says that it is computed once."
 
 /-- 意味: `onceRule` の根拠。 -/
 def onceGround : String := "No page of BigQuery says the first in these words; it was seen with RAND and GENERATE_UUID, in a finite number of runs."
@@ -1273,6 +1273,7 @@ def Decls.env (D : Decls) : Env where
   claims m := unnamedNotes D.externs D.spellings m ++ onceNotes m
   codes := D.codeCall
   contracted n := D.externs.any fun e => GoogleSql.mayName e.contract.callee.fn n
+  varies f := drawsAnew f.name || D.externs.any fun e => decide (e.name = f.name) && !e.repeats
 
 /-- 意味: 書き直した文の変換。結果は、出力の列の名前と、出力の列の順に並べた実行計画。文の変換は `Stmt.conv`。 -/
 def Stmt.convPlain (D : Decls) (s : Stmt) : V (List (String × SqlType) × Rel) := do

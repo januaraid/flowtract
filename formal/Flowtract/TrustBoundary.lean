@@ -887,7 +887,8 @@ formal model. What it rests on and does not establish:
   are keys, too); that BigQuery does the same was not observed. References are evaluations of their own: the same page
   says that a WITH query that is not recursive is executed once for each reference (two references of a WITH name gave different values in every row observed), and the page on subqueries
   that a volatile subquery may be evaluated again for every row; the model gives each of them its own choices (`GoogleSql.Tree.Scan.Ev`, `GoogleSql.Core.Rel.den`).
-  The model computes each side of a join once. Where the plan does not show that another evaluation gives the same rows (ANY_VALUE, ROW_NUMBER with ties, LIMIT, a sum of FLOAT64 and the
+  The model computes each side of a join once, except a side that calls a function with a new value at every call or one whose contract states no equal results: that side is computed again for
+  every row of the other one (`GoogleSql.Tree.againJoin_all`), where the join can be written so (`GoogleSql.Tree.againFits`) and not both sides are such. Where the plan does not show that another evaluation gives the same rows (ANY_VALUE, ROW_NUMBER with ties, LIMIT, a sum of FLOAT64 and the
   like, `GoogleSql.Core.Rel.loose`), that one evaluation is made is a stated premise of the node (`Translate.evaluationsPremise`); where no such premise is stated, a second evaluation changes
   nothing (`Translate.step_evaluated_once`). That "volatile" on the page on subqueries includes these cases is a reading of the page.
 * **Constants computed from a text.** The analyzer computes casts of constants, and its module does not always compute what BigQuery does (observed: a second with more than six digits

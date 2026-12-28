@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.AgainMean
+import Flowtract.GoogleSql.Tree.AgainPass
 
 /-!
 # Flowtract.GoogleSql.Tree.AgainOnce — a join whose items are computed once is one of the permitted ones
@@ -225,7 +226,7 @@ def Exact (M : Meaning) (x : Ctx) (o : Asn) (s : Scan) : Prop :=
 
 theorem Exact.item (h : Exact M x o a) (hn : a.head.ids.Nodup) {l : List Asn} (hl : Scan.Ev M x o a (.ok l)) : Item.Ev M x o a (.ok l) := by
   obtain ⟨vs, rfl⟩ := h l hl
-  exact .rows hl (rows_vals hn vs) (.of_eq (by rw [List.map_map]; rfl))
+  exact .rows hl (again_vals hn vs) (.of_eq (by rw [List.map_map]; rfl))
 
 theorem with_comm {is js : List ColId} (h : ∀ i ∈ is, i ∉ js) (u : List Value) (w : List Value) : (Asn.of is u).with (Asn.of js w) = (Asn.of js w).with (Asn.of is u) := by
   funext i
@@ -344,5 +345,35 @@ theorem again_once {on : Option Expr} {k : String} (hf : againFits h a b (on.get
     rcases hi with rfl | rfl
     · exact ⟨.itemErr (.err he), .restErr (.err he)⟩
     · exact ⟨.restErr (.err he), .itemErr (.err he)⟩
+
+/-- 題名: 計算し直すと値が変わる項目の結合について、相手の行ごとに計算し直した結果も、1 回だけ計算した結果も、許される結果に含める
+
+`Tree.AgainPass` は、`RAND` のような関数を呼ぶ項目のある結合を、項目を相手の行ごとに計算し直す形に書き直す。書き直した走査は、文書が許す結果（`Again.Ev`）をすべて持つ。
+読んだとおりの結合の結果も、失敗も、すべて持つので、書き直しで失われる結果は無い。
+
+述べていないこと: 書き直した走査の結果が、文書の許すものだけであること（許される結果が広い分には、検証の成立は正しい）。書き直せない結合（`againFits` が「いいえ」のもの）は、1 回だけ
+計算するものとして読み、その前提を示す。
+
+変数:
+* `M` — 関数や演算の意味
+* `x`、`o` — `WITH` の名前と、外側の行の値
+* `h`、`k`、`a`、`b`、`on`、`u` — 結合の列、種類、2 つの項目、条件、`USING` で書かれたか
+* `res` — 結果。行の並びかエラー -/
+theorem againJoin_all {on : Option Expr} {k : String} {u : Bool} (hk : k ∈ ["INNER", "LEFT", "RIGHT", "FULL"])
+    (hf : againFits h a b (on.getD yes) = true) (hf' : againFits h b a (on.getD yes) = true)
+    (ho : ∀ c ∈ (on.getD yes).around, c.2 = true → ∃ w, o c.1.id = some w) {res} :
+    (Again.Ev M x o h a b (on.getD yes) (k = "LEFT" ∨ k = "FULL") (k = "RIGHT" ∨ k = "FULL") res → Scan.Ev M x o (againJoin true h k a b on u) res) ∧
+      (Again.Ev M x o h b a (on.getD yes) (k = "RIGHT" ∨ k = "FULL") (k = "LEFT" ∨ k = "FULL") res → Scan.Ev M x o (againJoin false h k a b on u) res) ∧
+        (Exact M x o a → Exact M x o b → Scan.Ev M x o (.join h k a b on false) res → ∀ vb, Scan.Ev M x o (againJoin vb h k a b on u) res) := by
+  have hk' : ["INNER", "LEFT", "RIGHT", "FULL"].contains k = true := List.contains_iff_mem.2 hk
+  have e1 : againJoin true h k a b on u = againScan h a b (on.getD yes) (k = "LEFT" ∨ k = "FULL") (k = "RIGHT" ∨ k = "FULL") := by
+    simp only [againJoin, keepsOf, hk', hf, hf', Bool.and_self, ↓reduceIte, Bool.decide_or]
+  have e2 : againJoin false h k a b on u = againScan h b a (on.getD yes) (k = "RIGHT" ∨ k = "FULL") (k = "LEFT" ∨ k = "FULL") := by
+    simp only [againJoin, keepsOf, hk', hf, hf', Bool.and_self, ↓reduceIte, Bool.decide_or, Bool.false_eq_true]
+  refine ⟨fun hv => e1 ▸ againScan_all hf ho hv, fun hv => e2 ▸ againScan_all hf' ho hv, fun ha hb hv vb => ?_⟩
+  obtain ⟨h1, h2⟩ := again_once hf ha hb hv
+  cases vb
+  · exact e2 ▸ againScan_all hf' ho h2
+  · exact e1 ▸ againScan_all hf ho h1
 
 end Flowtract.GoogleSql.Tree

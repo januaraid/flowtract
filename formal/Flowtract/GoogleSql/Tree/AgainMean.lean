@@ -147,7 +147,7 @@ theorem Scan.off : ∀ (s : Scan) {x x' : Ctx}, Clear N s.uses → Ctx.Off M N x
   | .aggregate hd i ks as, _, _, c, h => by
     unfold Scan.uses at c; exact aggregate_same hd (Scan.off i c.left h) (Computed.off ks c.right.left h) (Aggs.off as c.right.right h)
   | .grouping hd i ks as gs cs b, _, _, c, h => by unfold Scan.uses at c; exact grouping_same hd i ks as gs cs (Scan.off b c h)
-  | .keyed hd s b, _, _, c, h => by unfold Scan.uses at c; exact keyed_same hd s (Scan.off b c.right h)
+  | .keyed hd s b, _, _, c, h => by unfold Scan.uses at c; exact keyed_same hd s (Scan.off b c h)
   | .analytic hd i gs, _, _, c, h => by unfold Scan.uses at c; exact analytic_same hd (Scan.off i c.left h) (Groups.off gs c.right h)
   | .setOp hd k is, _, _, c, h => by unfold Scan.uses at c; exact setOp_same hd k (Inputs.off is c h)
   | .array hd i as es off on out, _, _, c, h => by
@@ -399,12 +399,12 @@ theorem row_only {ids : List ColId} (e : Vals ids) : e.row.only ids = e.row := b
   · rfl
   · next h => exact (of_out h).symm
 
-theorem rows_vals {ids : List ColId} (hn : ids.Nodup) : ∀ ws : List (Vals ids), (ws.map (·.row)).mapM (Asn.vals · ids) = some (ws.map (·.1))
+theorem again_vals {ids : List ColId} (hn : ids.Nodup) : ∀ ws : List (Vals ids), (ws.map (·.row)).mapM (Asn.vals · ids) = some (ws.map (·.1))
   | [] => rfl
-  | w :: ws => by rw [List.map_cons, List.mapM_cons, of_vals hn w.2.symm, rows_vals hn ws]; rfl
+  | w :: ws => by rw [List.map_cons, List.mapM_cons, of_vals hn w.2.symm, again_vals hn ws]; rfl
 
 /-- What the pass has checked, and what the names of the two items stand for. `x`: the place of the join; `y`: that inside its WITH. -/
-structure Placed (M : Meaning) (x y : Ctx) (o : Asn) (a : Scan) (na : String) (b : Scan) (nb : String) (on : Expr) (v : Col) : Prop where
+structure AgainPlaced (M : Meaning) (x y : Ctx) (o : Asn) (a : Scan) (na : String) (b : Scan) (nb : String) (on : Expr) (v : Col) : Prop where
   left : ∀ {q res}, Item.Ev M x o a res → Scan.Ev M y q (a.named na) res
   right : ∀ {q res}, Item.Ev M x o b res → Scan.Ev M y q (b.named nb) res
   cond : Expr.Same M x y on on
@@ -418,12 +418,12 @@ structure Placed (M : Meaning) (x y : Ctx) (o : Asn) (a : Scan) (na : String) (b
 section
 variable {x y : Ctx} {o : Asn} {a b : Scan} {na nb : String} {on : Expr} {v : Col}
 
-theorem Placed.idsB (hp : Placed M x y o a na b nb on v) : b.head.ids.Nodup := (List.nodup_append.1 hp.ids).2.1
-theorem Placed.idsA (hp : Placed M x y o a na b nb on v) : a.head.ids.Nodup := (List.nodup_append.1 hp.ids).1
-theorem Placed.apart (hp : Placed M x y o a na b nb on v) {i : ColId} (h : i ∈ a.head.ids) : i ∉ b.head.ids :=
+theorem AgainPlaced.idsB (hp : AgainPlaced M x y o a na b nb on v) : b.head.ids.Nodup := (List.nodup_append.1 hp.ids).2.1
+theorem AgainPlaced.idsA (hp : AgainPlaced M x y o a na b nb on v) : a.head.ids.Nodup := (List.nodup_append.1 hp.ids).1
+theorem AgainPlaced.apart (hp : AgainPlaced M x y o a na b nb on v) {i : ColId} (h : i ∈ a.head.ids) : i ∉ b.head.ids :=
   fun h' => (List.nodup_append.1 hp.ids).2.2 i h i h' rfl
 
-theorem Placed.sql (hp : Placed M x y o a na b nb on v) : v.type.sql?.isSome = true := by
+theorem AgainPlaced.sql (hp : AgainPlaced M x y o a na b nb on v) : v.type.sql?.isSome = true := by
   rw [hp.type]; exact UnnestOn.elementRow_sql (List.all_eq_true.2 fun _ hc => (List.mem_filter.1 hc).2)
 
 theorem ids_and {cs : Head} {c : Col} (h : c.type.sql?.isSome = true) : Head.ids ⟨cs.cols ++ [c], false, []⟩ = cs.ids ++ [c.id] := by
@@ -433,7 +433,7 @@ theorem ids_and {cs : Head} {c : Col} (h : c.type.sql?.isSome = true) : Head.ids
 theorem ids_one {c : Col} (h : c.type.sql?.isSome = true) : Head.ids ⟨[c], false, []⟩ = [c.id] := by simp [Head.ids, Head.cols, kept, h]
 
 /-- The row of the other item hands over what the condition reads. -/
-theorem Placed.handedB (hp : Placed M x y o a na b nb on v) (r : Vals a.head.ids) : ∃ q, Params o r.row (condReads b.head.ids on) q :=
+theorem AgainPlaced.handedB (hp : AgainPlaced M x y o a na b nb on v) (r : Vals a.head.ids) : ∃ q, Params o r.row (condReads b.head.ids on) q :=
   params_there fun c hc ho => by
     have h := hp.reads c hc
     cases hb : c.2 with
@@ -443,7 +443,7 @@ theorem Placed.handedB (hp : Placed M x y o a na b nb on v) (r : Vals a.head.ids
       have ho : c.1.id ∉ b.head.ids := by simpa [outside, hb] using ho
       exact of_there r.2 ((List.mem_append.1 h).resolve_right ho)
 
-theorem Placed.handedA (hp : Placed M x y o a na b nb on v) (r : Vals b.head.ids) : ∃ q, Params o r.row (condReads a.head.ids on) q :=
+theorem AgainPlaced.handedA (hp : AgainPlaced M x y o a na b nb on v) (r : Vals b.head.ids) : ∃ q, Params o r.row (condReads a.head.ids on) q :=
   params_there fun c hc ho => by
     have h := hp.reads c hc
     cases hb : c.2 with
@@ -453,17 +453,17 @@ theorem Placed.handedA (hp : Placed M x y o a na b nb on v) (r : Vals b.head.ids
       have ho : c.1.id ∉ a.head.ids := by simpa [outside, hb] using ho
       exact of_there r.2 ((List.mem_append.1 h).resolve_left ho)
 
-theorem with_right {ids : List ColId} (r : Asn) (e : Vals ids) : (∀ i ∈ ids, (r.with e.row) i = e.row i) ∧ ∀ i, i ∉ ids → (r.with e.row) i = r i := by
+theorem with_of_right {ids : List ColId} (r : Asn) (e : Vals ids) : (∀ i ∈ ids, (r.with e.row) i = e.row i) ∧ ∀ i, i ∉ ids → (r.with e.row) i = r i := by
   refine ⟨fun i hi => ?_, fun i hi => ?_⟩
   · obtain ⟨w, hw⟩ := of_there e.2 hi
     simp [Asn.with, Vals.row, hw]
   · simp [Asn.with, Vals.row, of_out hi]
 
-theorem Placed.condB (hp : Placed M x y o a na b nb on v) {r : Vals a.head.ids} {q : Asn} (hq : Params o r.row (condReads b.head.ids on) q) (e : Vals b.head.ids) {res}
+theorem AgainPlaced.condB (hp : AgainPlaced M x y o a na b nb on v) {r : Vals a.head.ids} {q : Asn} (hq : Params o r.row (condReads b.head.ids on) q) (e : Vals b.head.ids) {res}
     (h : Expr.Ev M x o (r.row.with e.row) on res) : Expr.Ev M y q e.row (on.inside b.head.ids) res :=
-  cond_to hp.cond hq hp.readsB (with_right ..).1 (with_right ..).2 h
+  cond_to hp.cond hq hp.readsB (with_of_right ..).1 (with_of_right ..).2 h
 
-theorem Placed.condA (hp : Placed M x y o a na b nb on v) {r : Vals b.head.ids} {q : Asn} (hq : Params o r.row (condReads a.head.ids on) q) (e : Vals a.head.ids) {res}
+theorem AgainPlaced.condA (hp : AgainPlaced M x y o a na b nb on v) {r : Vals b.head.ids} {q : Asn} (hq : Params o r.row (condReads a.head.ids on) q) (e : Vals a.head.ids) {res}
     (h : Expr.Ev M x o (e.row.with r.row) on res) : Expr.Ev M y q e.row (on.inside a.head.ids) res :=
   cond_to hp.cond hq hp.readsA (fun i hi => by simp [Asn.with, Vals.row, of_out (hp.apart hi)]) (fun i hi => by simp [Asn.with, Vals.row, of_out hi]) h
 
@@ -475,7 +475,7 @@ theorem named_filter {q : Asn} {s : Scan} {n : String} {p : Expr} {l es : List (
   rw [cols_ids, List.map_map]
   exact List.map_congr_left fun e _ => (row_only e).symm
 
-theorem partners_ok (hp : Placed M x y o a na b nb on v) (r : Vals a.head.ids) {bs k : List Asn} (h1 : Item.Ev M x o b (.ok bs))
+theorem partners_ok (hp : AgainPlaced M x y o a na b nb on v) (r : Vals a.head.ids) {bs k : List Asn} (h1 : Item.Ev M x o b (.ok bs))
     (h2 : Keep.Ev M x o (some on) (bs.map r.row.with) (.ok k)) :
     ∃ es : List (Vals b.head.ids), k = es.map (fun e => r.row.with e.row) ∧
       Expr.Ev M y o r.row (partnersOf b nb on v) (.ok (some (.arr (es.map fun e => some (.struct e.1))))) := by
@@ -497,12 +497,12 @@ theorem partners_ok (hp : Placed M x y o a na b nb on v) (r : Vals a.head.ids) {
     | nil => rfl
     | cons e es ih => rw [List.map_cons, List.mapM_cons, ih]; simp [Asn.vals, Asn.of]
 
-theorem partners_item (hp : Placed M x y o a na b nb on v) (r : Vals a.head.ids) {e : Err} (h1 : Item.Ev M x o b (.error e)) :
+theorem partners_item (hp : AgainPlaced M x y o a na b nb on v) (r : Vals a.head.ids) {e : Err} (h1 : Item.Ev M x o b (.error e)) :
     Expr.Ev M y o r.row (partnersOf b nb on v) (.error e) := by
   obtain ⟨q, hq⟩ := hp.handedB r
   exact .subErr hq (.input (List.mem_singleton.2 rfl) (.input (List.mem_singleton.2 rfl) (hp.right h1)))
 
-theorem partners_cond (hp : Placed M x y o a na b nb on v) (r : Vals a.head.ids) {bs : List Asn} {e : Err} (h1 : Item.Ev M x o b (.ok bs))
+theorem partners_cond (hp : AgainPlaced M x y o a na b nb on v) (r : Vals a.head.ids) {bs : List Asn} {e : Err} (h1 : Item.Ev M x o b (.ok bs))
     (h2 : Keep.Ev M x o (some on) (bs.map r.row.with) (.error e)) : Expr.Ev M y o r.row (partnersOf b nb on v) (.error e) := by
   obtain ⟨ws, rfl⟩ := h1.vals
   obtain ⟨q, hq⟩ := hp.handedB r
@@ -525,7 +525,7 @@ abbrev Pair.packed (v : Col) (p : Pair a b) : Asn := p.1.row.with (.of [v.id] [(
 
 theorem Pair.all_row (hn : (a.head.ids ++ b.head.ids).Nodup) (p : Pair a b) : p.all.row = p.1.row.with (p.2.getD (nulls _)).row := of_join p.1.2 hn
 
-theorem driven_ok (hp : Placed M x y o a na b nb on v) {keep : Bool} : ∀ {rs : List (Vals a.head.ids)} {l}, Driven.Ev M x o b on keep (rs.map (·.row)) (.ok l) →
+theorem driven_ok (hp : AgainPlaced M x y o a na b nb on v) {keep : Bool} : ∀ {rs : List (Vals a.head.ids)} {l}, Driven.Ev M x o b on keep (rs.map (·.row)) (.ok l) →
     ∃ L : List (Pair a b), l = L.map (·.all.row) ∧ Unnest.Ev M y o (partnersOf b nb on v) [v.id] none keep (rs.map (·.row)) (.ok (L.map (·.packed v)))
   | [], _, h => by cases h; exact ⟨[], rfl, .nil⟩
   | r :: rs, _, h => by
@@ -548,7 +548,7 @@ theorem driven_ok (hp : Placed M x y o a na b nb on v) {keep : Bool} : ∀ {rs :
           funext fun e => by simp only [Function.comp, UnnestOn.of_one], ← List.map_map, List.zipIdx_map_fst, List.map_map, List.map_map]
         rfl
 
-theorem driven_error (hp : Placed M x y o a na b nb on v) {keep : Bool} {rs : List (Vals a.head.ids)} {e : Err} (h : Driven.Ev M x o b on keep (rs.map (·.row)) (.error e)) :
+theorem driven_error (hp : AgainPlaced M x y o a na b nb on v) {keep : Bool} {rs : List (Vals a.head.ids)} {e : Err} (h : Driven.Ev M x o b on keep (rs.map (·.row)) (.error e)) :
     Unnest.Ev M y o (partnersOf b nb on v) [v.id] none keep (rs.map (·.row)) (.error e) := by
   generalize hl : rs.map (·.row) = l at h ⊢
   cases h with
@@ -556,7 +556,7 @@ theorem driven_error (hp : Placed M x y o a na b nb on v) {keep : Bool} {rs : Li
   | onErr h1 h2 h3 => obtain ⟨r, -, rfl⟩ := List.mem_map.1 (hl ▸ h1); exact .err h1 (partners_cond hp r h2 h3)
 
 /-- The column of the STRUCT, read back. -/
-theorem packed_row (hp : Placed M x y o a na b nb on v) (p : Pair a b) :
+theorem packed_row (hp : AgainPlaced M x y o a na b nb on v) (p : Pair a b) :
     (((p.packed v).only (a.head.ids ++ [v.id])).with (.of b.head.ids (p.2.getD (nulls _)).1)).only (a.head.ids ++ b.head.ids) = p.all.row := by
   have hv := hp.new
   simp only [List.mem_append, not_or] at hv
@@ -570,7 +570,7 @@ theorem packed_row (hp : Placed M x y o a na b nb on v) (p : Pair a b) :
       simp [Asn.only, Asn.with, Vals.row, ha, of_out hb, Asn.of, this, Asn.empty]
     · simp [Asn.only, Asn.with, Vals.row, ha, hb, of_out hb, of_out ha]
 
-theorem drivenScan_ok (hp : Placed M x y o a na b nb on v) {keep : Bool} {as l : List Asn} (h1 : Item.Ev M x o a (.ok as)) (h2 : Driven.Ev M x o b on keep as (.ok l)) :
+theorem drivenScan_ok (hp : AgainPlaced M x y o a na b nb on v) {keep : Bool} {as l : List Asn} (h1 : Item.Ev M x o a (.ok as)) (h2 : Driven.Ev M x o b on keep as (.ok l)) :
     ∃ L : List (Vals (a.head.ids ++ b.head.ids)), l = L.map (·.row) ∧ Scan.Ev M y o (drivenScan a na b nb on keep v) (.ok l) := by
   obtain ⟨rs, rfl⟩ := h1.vals
   obtain ⟨L, rfl, h3⟩ := driven_ok hp h2
@@ -593,12 +593,12 @@ theorem drivenScan_ok (hp : Placed M x y o a na b nb on v) {keep : Bool} {as l :
   · rw [append_ids, List.map_map, hc]
     exact List.map_congr_left fun p _ => (packed_row hp p).symm
 
-theorem drivenScan_error (hp : Placed M x y o a na b nb on v) {keep : Bool} {as : List Asn} {e : Err} (h1 : Item.Ev M x o a (.ok as))
+theorem drivenScan_error (hp : AgainPlaced M x y o a na b nb on v) {keep : Bool} {as : List Asn} {e : Err} (h1 : Item.Ev M x o a (.ok as))
     (h2 : Driven.Ev M x o b on keep as (.error e)) : Scan.Ev M y o (drivenScan a na b nb on keep v) (.error e) := by
   obtain ⟨rs, rfl⟩ := h1.vals
   exact .input (List.mem_singleton.2 rfl) (.arrayErr (.some (hp.left h1)) (driven_error hp h2))
 
-theorem drivenScan_item (hp : Placed M x y o a na b nb on v) {keep : Bool} {e : Err} (h1 : Item.Ev M x o a (.error e)) :
+theorem drivenScan_item (hp : AgainPlaced M x y o a na b nb on v) {keep : Bool} {e : Err} (h1 : Item.Ev M x o a (.error e)) :
     Scan.Ev M y o (drivenScan a na b nb on keep v) (.error e) :=
   .input (List.mem_singleton.2 rfl) (.input (List.mem_singleton.2 rfl) (hp.left h1))
 
@@ -608,7 +608,7 @@ theorem drivenScan_item (hp : Placed M x y o a na b nb on v) {keep : Bool} {e : 
 abbrev metOf (a : Scan) (na : String) (on : Expr) : Expr :=
   .subquery boolT "EXISTS" (condReads a.head.ids on) none (.filter ⟨a.head.cols, false, []⟩ (a.named na) (on.inside a.head.ids))
 
-theorem lonely_ok (hp : Placed M x y o a na b nb on v) : ∀ {rs : List (Vals b.head.ids)} {l}, Lonely.Ev M x o a on (rs.map (·.row)) (.ok l) →
+theorem lonely_ok (hp : AgainPlaced M x y o a na b nb on v) : ∀ {rs : List (Vals b.head.ids)} {l}, Lonely.Ev M x o a on (rs.map (·.row)) (.ok l) →
     ∃ F : List (Vals b.head.ids × Bool), F.map (·.1) = rs ∧ l = (F.filter (!·.2)).map (fun p => (nullRow a.head).with p.1.row) ∧
       ∀ p ∈ F, Expr.Ev M y o p.1.row (metOf a na on) (.ok (some (.bool p.2)))
   | [], _, h => by cases h; exact ⟨[], rfl, rfl, fun _ h => by cases h⟩
@@ -627,7 +627,7 @@ theorem lonely_ok (hp : Placed M x y o a na b nb on v) : ∀ {rs : List (Vals b.
         rwa [List.isEmpty_map] at this
       · exact h4 p hm
 
-theorem lonely_error (hp : Placed M x y o a na b nb on v) {rs : List (Vals b.head.ids)} {e : Err} (h : Lonely.Ev M x o a on (rs.map (·.row)) (.error e)) :
+theorem lonely_error (hp : AgainPlaced M x y o a na b nb on v) {rs : List (Vals b.head.ids)} {e : Err} (h : Lonely.Ev M x o a on (rs.map (·.row)) (.error e)) :
     ∃ r ∈ rs.map (·.row), Expr.Ev M y o r (metOf a na on) (.error e) := by
   generalize hl : rs.map (·.row) = l at h ⊢
   cases h with
@@ -655,7 +655,7 @@ theorem keep_unmet {ι : Type} {q : Asn} {f : Col} {R : ι → Asn} {m : ι → 
     | false =>
       exact .yes (if_ok.2 (.inr ⟨some (.bool false), .col (by rw [h, hm]), by decide, .lit rfl⟩)) ih
 
-theorem lonelyScan_ok (hp : Placed M x y o a na b nb on v) {bs u : List Asn} {f : Col} (hf : f.id = v.id) (ht : f.type = boolT) (h1 : Item.Ev M x o b (.ok bs))
+theorem lonelyScan_ok (hp : AgainPlaced M x y o a na b nb on v) {bs u : List Asn} {f : Col} (hf : f.id = v.id) (ht : f.type = boolT) (h1 : Item.Ev M x o b (.ok bs))
     (h2 : Lonely.Ev M x o a on bs (.ok u)) :
     ∃ L : List (Vals (a.head.ids ++ b.head.ids)), u = L.map (·.row) ∧ Scan.Ev M y o (lonelyScan a na b nb on f) (.ok u) := by
   have hv := hp.new
@@ -702,16 +702,16 @@ theorem lonelyScan_ok (hp : Placed M x y o a na b nb on v) {bs u : List Asn} {f 
         simp [Asn.only, Asn.with, hb, hw, hR, this]
       · simp [Asn.only, Asn.with, ha, hb, hw, Vals.row, of_out hb]
 
-theorem lonelyScan_error (hp : Placed M x y o a na b nb on v) {bs : List Asn} {f : Col} {e : Err} (h1 : Item.Ev M x o b (.ok bs))
+theorem lonelyScan_error (hp : AgainPlaced M x y o a na b nb on v) {bs : List Asn} {f : Col} {e : Err} (h1 : Item.Ev M x o b (.ok bs))
     (h2 : Lonely.Ev M x o a on bs (.error e)) : Scan.Ev M y o (lonelyScan a na b nb on f) (.error e) := by
   obtain ⟨rs, rfl⟩ := h1.vals
   obtain ⟨r, h3, h4⟩ := lonely_error hp h2
   exact .input (List.mem_singleton.2 rfl) (.input (List.mem_singleton.2 rfl) (.projectErr (hp.right h1) (.err h3 (.err (List.mem_singleton.2 rfl) h4))))
 
-theorem lonelyScan_item (hp : Placed M x y o a na b nb on v) {f : Col} {e : Err} (h1 : Item.Ev M x o b (.error e)) : Scan.Ev M y o (lonelyScan a na b nb on f) (.error e) :=
+theorem lonelyScan_item (hp : AgainPlaced M x y o a na b nb on v) {f : Col} {e : Err} (h1 : Item.Ev M x o b (.error e)) : Scan.Ev M y o (lonelyScan a na b nb on f) (.error e) :=
   .input (List.mem_singleton.2 rfl) (.input (List.mem_singleton.2 rfl) (.input (List.mem_singleton.2 rfl) (hp.right h1)))
 
-theorem idleScan_ok (hp : Placed M x y o a na b nb on v) {bs : List Asn} (h1 : Item.Ev M x o b (.ok bs)) : Scan.Ev M y o (idleScan a b nb) (.ok []) := by
+theorem idleScan_ok (hp : AgainPlaced M x y o a na b nb on v) {bs : List Asn} (h1 : Item.Ev M x o b (.ok bs)) : Scan.Ev M y o (idleScan a b nb) (.ok []) := by
   have hn : ∀ l : List Asn, Keep.Ev M y o (some no) l (.ok []) := fun l => by
     induction l with
     | nil => exact .nil
@@ -719,7 +719,7 @@ theorem idleScan_ok (hp : Placed M x y o a na b nb on v) {bs : List Asn} (h1 : I
   exact .project (.filter (hp.right h1) (hn _) (.of_eq rfl)) .nil (.of_eq rfl)
 
 /-- The rows of `b` without a partner, kept or not. -/
-theorem rest_ok (hp : Placed M x y o a na b nb on v) {keep : Bool} {bs u : List Asn} {f : Col} (hf : f.id = v.id) (ht : f.type = boolT) (h1 : Item.Ev M x o b (.ok bs))
+theorem again_rest (hp : AgainPlaced M x y o a na b nb on v) {keep : Bool} {bs u : List Asn} {f : Col} (hf : f.id = v.id) (ht : f.type = boolT) (h1 : Item.Ev M x o b (.ok bs))
     (h2 : if keep then Lonely.Ev M x o a on bs (.ok u) else u = []) : ∃ L : List (Vals (a.head.ids ++ b.head.ids)), u = L.map (·.row) ∧
       Scan.Ev M y o (if keep then lonelyScan a na b nb on f else idleScan a b nb) (.ok u) := by
   cases keep with
@@ -729,7 +729,7 @@ theorem rest_ok (hp : Placed M x y o a na b nb on v) {keep : Bool} {bs u : List 
     exact ⟨[], rfl, idleScan_ok hp h1⟩
   | true => exact lonelyScan_ok hp hf ht h1 h2
 
-theorem idleScan_item (hp : Placed M x y o a na b nb on v) {e : Err} (h1 : Item.Ev M x o b (.error e)) : Scan.Ev M y o (idleScan a b nb) (.error e) :=
+theorem idleScan_item (hp : AgainPlaced M x y o a na b nb on v) {e : Err} (h1 : Item.Ev M x o b (.error e)) : Scan.Ev M y o (idleScan a b nb) (.error e) :=
   .input (List.mem_singleton.2 rfl) (.input (List.mem_singleton.2 rfl) (hp.right h1))
 
 end
@@ -774,7 +774,7 @@ variable {x : Ctx} {o : Asn} {h : Head} {a b : Scan} {on : Expr} {keepA keepB : 
 theorem placed_of (hf : againFits h a b on = true) (ho : ∀ c ∈ on.around, c.2 = true → ∃ w, o c.1.id = some w) :
     let na := longerName (a.uses ++ (b.uses ++ on.uses))
     let v : Col := ⟨freshId (a.head.cols ++ b.head.cols ++ h.all ++ on.around.map (·.1)), "$again", "row", elementRow b.head.cols⟩
-    Placed M x (x.addAll o [(na, a), (na ++ "#", b)]) o a na b (na ++ "#") on v ∧ h.ordered = false ∧ ∀ i ∈ h.ids, i ∈ a.head.ids ++ b.head.ids := by
+    AgainPlaced M x (x.addAll o [(na, a), (na ++ "#", b)]) o a na b (na ++ "#") on v ∧ h.ordered = false ∧ ∀ i ∈ h.ids, i ∈ a.head.ids ++ b.head.ids := by
   intro na v
   simp only [againFits, Bool.and_eq_true, Bool.not_eq_true', distinct_nodup, List.all_eq_true, List.map_map, List.contains_iff_mem] at hf
   obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := hf
@@ -826,8 +826,8 @@ theorem againScan_all (hf : againFits h a b on = true) (ho : ∀ c ∈ on.around
   cases hv with
   | rows h3 h4 h8 h5 h6 =>
     obtain ⟨L, rfl, h7⟩ := drivenScan_ok hp h3 h4
-    obtain ⟨U, rfl, h10⟩ := rest_ok hp (f := ⟨_, "$again", "partner", boolT⟩) rfl rfl h8 h5
-    refine shown_with (.unionAll (.cons h7 (by rw [hi]; exact rows_vals hp.ids L) (.cons h10 (by rw [hi]; exact rows_vals hp.ids U) .nil)) (.refl _)) (h6.trans (.of_eq ?_))
+    obtain ⟨U, rfl, h10⟩ := again_rest hp (f := ⟨_, "$again", "partner", boolT⟩) rfl rfl h8 h5
+    refine shown_with (.unionAll (.cons h7 (by rw [hi]; exact again_vals hp.ids L) (.cons h10 (by rw [hi]; exact again_vals hp.ids U) .nil)) (.refl _)) (h6.trans (.of_eq ?_))
     rw [show Head.ids _ = _ from append_ids a.head b.head, List.append_nil, List.map_append, List.map_append, List.map_append]
     simp only [List.map_map]; rfl
   | itemErr h3 => exact .withsErr (.input (List.mem_singleton.2 rfl) (.unionErr (.err (List.mem_cons_self ..) (drivenScan_item hp h3))))

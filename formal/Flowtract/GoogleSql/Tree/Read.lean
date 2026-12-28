@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.AgainPass
 import Flowtract.GoogleSql.Tree.ArrayOn
 import Flowtract.GoogleSql.Tree.Grouping
 import Flowtract.GoogleSql.Tree.WithExpr
@@ -51,7 +52,8 @@ inductive CallKind where
 * `spelling` — この名前と番号の、宣言した外部の関数とモデルの、文での名前。
 * `claims` — 答えの中の呼び出しについて、契約が黙って述べることになる事と、計算のたびに変わりうる値の扱いを、外部で確認する前提の文にしたもの。読み取りには使わない。
 * `codes` — スクリプトが作る JavaScript の関数（ノード、名前、本体、引数と結果の型）についての契約の、答えの中での関数の名前と番号。無ければ「なし」。
-* `contracted` — この名前が指しうる関数に、契約が宣言されているか。 -/
+* `contracted` — この名前が指しうる関数に、契約が宣言されているか。
+* `varies` — 関数が、同じ引数に違う値を返しうるか。そのような項目のある結合は、項目を計算し直す形で読む（`Tree.AgainPass`）。 -/
 structure Env where
   call : CallKind → String → Sig → List ReadRefusal
   type : Ty → Bool
@@ -60,6 +62,7 @@ structure Env where
   claims : Msg → List String := fun _ => []
   codes : String → String → String → List Ty → Ty → Option (String × Int) := fun _ _ _ _ _ => none
   contracted : String → Bool := fun _ => false
+  varies : Fn → Bool
 
 /-! ## Small parts -/
 
@@ -1277,7 +1280,7 @@ theorem delayed_eq {α β : Type} [Erase α] [Erase β] (r : Rule α β) : delay
         (message "ResolvedQueryStmtProto"
           (fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto"
               (fStr _ "name" ** fMsg _ "column" colRule)) **
-            fOnly _ "is_value_table" (.bool false) ** fMsg _ "query" s)).comp
+            fOnly _ "is_value_table" (.bool false) ** fMsg _ "query" (s.comp (againScanRule env.varies)))).comp
           (Rule.iso (fun (o, _, q) => (⟨o, q, false⟩ : Stmt)) (fun t => (t.output, (), t.scan))
             fun _ => rfl)⟩]
       (fun _ => "resolved_query_stmt_node") (inside (reasonsOf env e s))))

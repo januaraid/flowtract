@@ -7,6 +7,7 @@ import Flowtract.Reading.Quality
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Translate.Connected
 import Flowtract.Translate.EvaluationsSound
+import Flowtract.GoogleSql.Tree.AgainOnce
 import Flowtract.Translate.Moments
 import Flowtract.Translate.Names
 import Flowtract.Translate.Rights
@@ -1718,6 +1719,17 @@ def requirements : List Entry := [
           limits := "前提が示されたときに、行が実際に違いうることは述べない。同じ値になることを証明していても、前提は示される。片側の評価が失敗しうるときと、式の中のサブクエリ（モデルが、もともと、行ごとに別の値を許す）は、述べない。"
           trust := "上の値の決まらないものが、サブクエリのページの volatile に入るというのは、読み方であり、そのページは述べていない。" },
         statements := [``Flowtract.Translate.step_evaluated_once] },
+      { title := "RAND のように呼ぶたびに値の変わる関数を呼ぶ項目の結合では、相手の行ごとに計算し直した結果を、すべて許される結果に含める",
+        description := {
+          summary := "BigQuery の文書は、外側の行に依らない副問い合わせが、クエリの計画によって行ごとに計算し直されうると述べる。そこで、このような項目を結合する文は、項目を相手の行ごとに計算し直す形で読む。1 回だけ計算した結果も失われない。"
+          scene := some {
+            who := "無作為に選んだ行を配るデータ開発者"
+            situation := "RAND で選んだ顧客の副問い合わせを、日付の表に CROSS JOIN していて、どの日にも同じ顧客が並ぶという要件を証明しようとした"
+            wants := "文書がそれを保証していないので証明が成立しないと知り、選んだ行をテーブルに保存してから結合する" }
+          technical := "書き直した走査（againJoin）が、文書の許す結果（Again.Ev）と、読んだとおりの結合の結果をすべて持つことを述べる。"
+          limits := "1 つの結合についての命題である。書き直しは文の全体について行い、読んだとおりの文に戻せる（Scan.original_again）。両側がこのような項目のときの左側、UNNEST と並べた項目、列や条件の形から書き直せない結合、ビューの中の項目、MERGE と UPDATE の元の表は、1 回だけ計算するものとして読み、その前提を示す。"
+          trust := "副問い合わせが計算し直される単位が、結合の相手の行であるというのは、サブクエリのページの読み方である。" },
+        statements := [``Flowtract.GoogleSql.Tree.againJoin_all] },
       { title := "INFORMATION_SCHEMA のビューや __TABLES__ の行は、読む文ごとに違いうるものとして扱う",
         description := {
           summary := "これらの行は、パイプラインがテーブルを書くと変わる。2 つの文が読めば、違う行を見ることがあるので、どの文も同じ行を見るとは仮定しない。"
