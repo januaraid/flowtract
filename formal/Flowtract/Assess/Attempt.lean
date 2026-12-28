@@ -300,7 +300,7 @@ def prepared {sha : ByteArray → String} {ds : Proto.Descriptors} {cs : List Co
   let listed := Lookup.byName (fun m : Mentioned => m.node.name) mentioned
   if !Lookup.checkClosure s.names (nodeOf s.nodes.look f.external listed) f.static.tr.name f.static.tr.closure then
     let content := { f.static.content with nodes := f.static.content.nodes.map (Translate.tablesOnly f.external) }
-    Translate.stopInput (Translate.closureDiagnosis (Translate.graphOf sha content mentioned) f.static.tr.closure)
+    Translate.stopInput (Translate.closureDiagnosis (Translate.seenIn f.static.content) (Translate.graphOf sha content mentioned) f.static.tr.closure)
   pure (mentioned, s.names.resolve)
 
 /-- Every statement of the project, converted once in this run.

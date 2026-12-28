@@ -194,7 +194,7 @@ def prepared (sha : ByteArray → String) (ds : Descriptors) (responses : List R
   let mentioned ← roundA ds responses f.static.sqls asked
   let content := { f.static.content with nodes := f.static.content.nodes.map (tablesOnly f.external) }
   let g := graphOf sha content mentioned
-  if !Dependency.checkClosure g f.static.tr.name f.static.tr.closure then stopInput (closureDiagnosis g f.static.tr.closure)
+  if !Dependency.checkClosure g f.static.tr.name f.static.tr.closure then stopInput (closureDiagnosis (seenIn f.static.content) g f.static.tr.closure)
   pure (mentioned, g)
 
 /-! ## The names of the output columns -/

@@ -1189,7 +1189,7 @@ def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : 
     if Dependency.nodeOk g p.order n.name then bare
     else bare ++ [match Translate.assertionRead? n (node.sqlRefs ++ node.incrementalRefs.getD []) with
       | some r => ⟨.matter .nodeKind, none, .analysis, Translate.assertionReadText r⟩
-      | none => ⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
+      | none => ⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis (Translate.seenIn p.content) g [n.name]⟩]
 
 /-- 意味: 診断したクエリと、その前後の文から、ノードの診断を組み立てる。依存についての妨げは、クエリだけから判定する（前後の文の依存は、
 `Translate.scriptStep` が確かめる）。プログラムが作るテーブルでは、使っているものとして、契約の相手だけを挙げる（調べた問い合わせは
