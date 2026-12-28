@@ -1811,13 +1811,13 @@ def requirements : List Entry := [
             "ノードが作るテーブルから行が消えることは、問い合わせ 1 つのノードでは、結果から行を除いてよい走査（Scan.loseRows_ok）として、前後に文を実行するノードと増分更新のノードでは、文のそれぞれの後に挟む DELETE（Target.lose_some）として書き加える。",
             "CREATE TABLE の LIKE、COPY、CLONE は、元のテーブルの期限も引き継ぐ。期限のある依存先のテーブルか、期限つきで宣言されていて同じ操作が作ったテーブルを元にする文は断る（checkScopes）。",
             "操作の文が設定する分割の期限は、どの行も消えうるものとして、文に書き加える（operationCommands）。操作のほかのノードの、前後の文が設定する分割の期限は断る（checkScopes）。",
-            "期限つきで宣言されたテーブルを操作が作り直しても、その期限は残る。作った後の同じ操作の文にも、後のノードの文にも、消えうる行が欠けていてもよいことを書き加える。どのノードの文にも宣言の期限が届くことは step_ages が述べる。ツールの設定に書かれた期限を、読み取ったノードが必ず持つことは、2 つの expiry_carried が述べる。dbt の snapshot と、プログラムが作るテーブルも含む。",
+            "期限つきで宣言されたテーブルを操作が作り直しても、その期限は残る。作った後の同じ操作の文にも、後のノードの文にも、消えうる行が欠けていてもよいことを書き加える。どのノードの文にも宣言の期限が届くことは step_ages が述べる。クエリの前後の文が作り直し、後の文が読むテーブルには、期限が届かないので、期限が宣言されていれば変換を断る（agedBeside?、step_ages_beside。未完了）。ツールの設定に書かれた期限を、読み取ったノードが必ず持つことは、2 つの expiry_carried が述べる。dbt の snapshot と、プログラムが作るテーブルも含む。",
             "マテリアライズドビューがもとのテーブルとして読む表に期限があれば、作成と更新の計算でも、ビューを読む文のそれぞれでも、消えうる行が欠けていてもよい。"]]
           limits := [.list [
             "期限に達した分割の行が、いつ消えるかは述べない。NULL の分割と、1960 年から 2159 年までの外の分割が消えるかどうかは、公式の文書に書かれていないので、消えうるとする。"]]
           trust := "期限は行を消すだけで、ほかに何も変えないこと。UTC での分割の始まりから期限の長さが過ぎるまで、行が消えないこと。公式の文書は、期限を分割の始まりから数えるとも、終わりから数えるとも読めるので、早いほうを取る。行を変える文が、その対象のテーブルを文の中の問い合わせでも読むとき、問い合わせが読んだ行は、対象にもまだ在ること。"
           outOfScope := "宣言に書かれていない期限と、宣言と違う分割や、宣言より短い期限。どの文も始まってから 24 時間以内に行を読み終えることとともに、外部で確認する前提に挙げる。" },
-        statements := [``Flowtract.GoogleSql.Tree.Fading.scan_ok, ``Flowtract.GoogleSql.Tree.Stmt.losses_ev, ``Flowtract.GoogleSql.Tree.Dml.losses_ev, ``Flowtract.GoogleSql.Tree.Aging.stays_mono, ``Flowtract.GoogleSql.Tree.Scan.loseRows_ok, ``Flowtract.GoogleSql.Tree.Target.lose_some, ``Flowtract.Translate.losing_same, ``Flowtract.Translate.Script.commands_same, ``Flowtract.Translate.ages_free, ``Flowtract.Translate.expiring_full, ``Flowtract.Translate.step_ages, ``Flowtract.Adapter.Dataform.expiry_carried, ``Flowtract.Adapter.Dbt.expiry_carried] },
+        statements := [``Flowtract.GoogleSql.Tree.Fading.scan_ok, ``Flowtract.GoogleSql.Tree.Stmt.losses_ev, ``Flowtract.GoogleSql.Tree.Dml.losses_ev, ``Flowtract.GoogleSql.Tree.Aging.stays_mono, ``Flowtract.GoogleSql.Tree.Scan.loseRows_ok, ``Flowtract.GoogleSql.Tree.Target.lose_some, ``Flowtract.Translate.losing_same, ``Flowtract.Translate.Script.commands_same, ``Flowtract.Translate.ages_free, ``Flowtract.Translate.expiring_full, ``Flowtract.Translate.step_ages, ``Flowtract.Translate.step_ages_beside, ``Flowtract.Adapter.Dataform.expiry_carried, ``Flowtract.Adapter.Dbt.expiry_carried] },
       { title := "期限のあるテーブルを読む計画では、期限に達していない分割の行がすべて読まれることと、どの日の行が期限に達していないかを、作成者が証明に使える",
         description := {
           summary := "「直近の日の注文は、どれも出力に在る」という要件を、途中のテーブルの古い行が期限で消えても、証明できるようにする。日ごとの分割で期限が 30 日なら、文を始めた日と、その前の 28 日の行は消えていない。最終テーブルを作る文の時点で期限に達していない行は、それより前に始めた、途中のテーブルの文でも、消えていない。"

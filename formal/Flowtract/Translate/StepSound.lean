@@ -1707,7 +1707,17 @@ theorem noticed_ok {ages : List Schema.Table} {done : List Done} {m : M Delivere
     ∃ d', m = .ok d' ∧ d = { d' with warnings := d'.warnings ++ d'.notices ages done } := by
   unfold noticed at h
   split at h
-  · cases h; exact ⟨_, rfl, rfl⟩
+  · split at h
+    · cases h
+    · cases h; exact ⟨_, rfl, rfl⟩
+  · cases h
+
+theorem noticed_aged {ages : List Schema.Table} {done : List Done} {m : M Delivered} {d : Delivered} (h : noticed ages done m = .ok d) : agedBeside? ages done = none := by
+  unfold noticed at h
+  split at h
+  · split at h
+    · cases h
+    · assumption
   · cases h
 
 theorem goal_told (d : Delivered) (ws : List Adapter.Warning) : ({ d with warnings := ws } : Delivered).goal = { d.goal with warnings := ws } := by

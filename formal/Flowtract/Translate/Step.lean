@@ -4258,9 +4258,20 @@ def Delivered.notices (ages : List Schema.Table) (done : List Done) (d : Deliver
       ((done.filter (·.raw.manyJobs)).map (fun e => jobsWarning e.raw.name) ++ ((done.filter (d.copies done)).map (fun e => copyWarning e.raw.name) ++
         ((done.filter (·.splits)).map (fun e => splitWarning e.raw.name) ++ done.flatMap fun e => e.aloneToo.map (aloneWarning e.raw.name)))))
 
-/-- 意味: 変換に、`Delivered.notices` の警告を加えたもの。 -/
+/-- A stopgap: what is refused here is unfinished, not left out (docs/completion-plan.md 5.17). An operation takes such an expiration from the declarations (`operationAge`), a table that is there before the first statement brings it along (`Script.age`).
+A table that the statements around a query make anew is neither, and the rows that can go would be missing without a word.
+
+意味: ノードの前後の文が作り直し、後の文が読むテーブルについて、行が期限で消えうると、プロジェクトが宣言しているのに、変換がその期限を使っていないために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+def agedBeside? (ages : List Schema.Table) (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => (d.raw.beside.find? fun w => (declaredExpiry ages w).loses && relies d.raw.name d.source w && !d.tables.any fun t => t.table == w && t.expires.loses).map fun w =>
+    (d.raw.name, "partition expiration", "a statement around the query makes the table " ++ w ++ " anew and a later one reads it, and the project declares that rows of this table go away by age (expires); rows that go in between have no rule here. " ++
+      "Declare the table as a dependency of the node and write TRUNCATE TABLE and INSERT instead of making it anew, or send all these statements in an operation")
+
+/-- 意味: 変換に、`Delivered.notices` の警告を加えたもの。宣言された期限を使っていなければ（`agedBeside?`）、断る。 -/
 def noticed (ages : List Schema.Table) (done : List Done) : M Delivered → M Delivered
-  | .ok d => .ok { d with warnings := d.warnings ++ d.notices ages done }
+  | .ok d => match agedBeside? ages done with
+    | some (n, c, t) => stopUnsupported n c t
+    | none => .ok { d with warnings := d.warnings ++ d.notices ages done }
   | .error e => .error e
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
