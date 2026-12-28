@@ -365,11 +365,11 @@ end Dataform
 dbt の 2 つ目と 3 つ目は、それぞれ `--compiled-incremental` と `--compiled-full-refresh` で渡したものである。 -/
 inductive FromUsable (i : ReadInput) : Reading → Prop where
   | dataform {a : ArtifactIn} {f : FileIn} {j : Json} (ha : a ∈ i.artifacts) (ho : a.option = "compiled") (hf : a.files = [f]) (hj : f.json = some j)
-      (h : Dataform.Usable j) : FromUsable i (Dataform.read j).linked
+      (h : Dataform.Usable j) : FromUsable i ((Dataform.read j).linked i.declared)
   | dbt {a : ArtifactIn} {inc fr : Option Dbt.Compiled} (ha : a ∈ i.artifacts) (ho : a.option = "compiled")
       (hi : ∀ x, inc = some x → ∃ b ∈ i.artifacts, b.option = "compiled-incremental" ∧ x = compiledOf b)
       (hf : ∀ x, fr = some x → ∃ b ∈ i.artifacts, b.option = "compiled-full-refresh" ∧ x = compiledOf b)
-      (h : Dbt.Usable (compiledOf a) inc fr) : FromUsable i (Dbt.read (compiledOf a) inc fr).linked
+      (h : Dbt.Usable (compiledOf a) inc fr) : FromUsable i ((Dbt.read (compiledOf a) inc fr).linked i.declared)
 
 /-- A compile result that was taken from a directory without a defect has both of its files. -/
 theorem compiledOf_whole {a : ArtifactIn} (h : (compiledOf a).problems = []) : ∃ m rr, (compiledOf a).manifest = some m ∧ (compiledOf a).runResults = some rr := by

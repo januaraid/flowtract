@@ -1617,7 +1617,7 @@ node reads under another name; asked for when an answer is missing; otherwise re
 def nodeStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (g : Dependency.Graph)
     (p : Progress) (x : Mentioned) : M Progress :=
   let declared := x.node.declaredDeps.filter (¬ f.external.contains ·)
-  let deps := if queryOnly x.node then declared.filter (x.names.filterMap g.resolve).contains else declared
+  let deps := if queryOnly x.node then declared.filter (x.reads.filterMap g.resolve).contains else declared
   if !declared.all fun d => p.tables.any (·.table = d) then .ok p
   else
     let tables := deps.filterMap (foundTable p.tables)
@@ -2436,6 +2436,16 @@ def readInZone (target : String) (done : List Done) : Bool :=
   done.any fun d => d.raw.name == target && (d.raw.kind == .view || d.raw.kind == .materializedView) &&
     (GoogleSql.Tree.environmentPremises.any d.notes.contains || d.reads.any (viewsNoting GoogleSql.Tree.environmentPremises done).contains)
 
+/-- 意味: 前までの実行が残した内容について、外で確認する前提の文。`t` はテーブル。 -/
+def earlierNote (t : String) : String :=
+  "On " ++ Adapter.pastName t ++ ": it stands for what " ++ t ++ " holds when the run begins, written by earlier runs. The declared order makes the node that writes " ++ t ++
+    " wait for the nodes that read it here. Confirm that the table has the declared columns before each run and that nothing else writes it between the beginning of the run and those nodes. " ++
+    "Before the first run there is no such table"
+
+/-- 意味: 前までの実行が残した内容を読むノードがあるとき、その内容ごとの前提。 -/
+def earlierPremises (done : List Done) : List (String × String) :=
+  (done.filter (Adapter.isPastName ·.raw.name)).map fun d => (d.raw.name, earlierNote (Adapter.pastTable d.raw.name))
+
 /-- The translation of a finished run, from the converted nodes `cs`. -/
 def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (cs : List GoogleSql.Tree.Converted) : Delivered :=
   { framework := i.framework
@@ -2463,7 +2473,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change" } : Adapter.Warning)
-    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (keyPremises p.done ++ (viewPremises p.done ++ openPremises f.static.files p.done))))
+    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (keyPremises p.done ++ (earlierPremises p.done ++ viewPremises p.done ++ openPremises f.static.files p.done))))
     readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
@@ -3143,10 +3153,30 @@ def openFault? (done : List Done) : Option (String × String × String) :=
         (x.raw.name, "SQL", "it reads " ++ d.raw.name ++ ", which demands a partition filter (require_partition_filter), at a place with no condition on the partitioning column, so that BigQuery refuses the query. "
           ++ "Write a condition on the partitioning column" ++ (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " there")
 
+/-- 意味: 2 つの列の並びが、名前（大文字と小文字は区別しない）と型の、順も含めて同じこと。 -/
+def sameColumns (a b : List (String × SqlType)) : Bool := (a.map fun c => (fold c.1, c.2)) == b.map fun c => (fold c.1, c.2)
+
+/-- What earlier runs left in a table is a state of its own in the model, tied to nothing the pipeline makes. Where the table keeps its content, the two would be the
+same rows, which the goals do not say; where it is made anew, the columns the author declared are compared with those it has after this run.
+
+意味: 前までの実行が残した内容を読むノードがあるとき、閉包の中でそのテーブルを作るノードのために断る理由。作るノードが内容を持ち越すか、作る列が、宣言された列と違うこと。 -/
+def earlierFault? (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
+  done.findSome? fun d => if !Adapter.isPastName d.raw.name then none else
+    let t := Adapter.pastTable d.raw.name
+    match cs.find? fun x => x.name == t || x.name == d.raw.name && (treesOf done).leaves.contains t with
+    | none => none
+    | some x =>
+      if x.name = d.raw.name then
+        some (t, "the contents of earlier runs", "an operation of the pipeline writes " ++ t ++ ", whose earlier contents a node reads: this is not supported yet")
+      else if (treesOf done).stateNames.contains t then
+        some (t, "the contents of earlier runs", "it keeps its rows from run to run, and a node before it reads them as what earlier runs left: that both start from the same rows is not expressed yet")
+      else if cs.any fun y => y.name == d.raw.name && sameColumns y.cols x.cols then none
+      else some (t, "the contents of earlier runs", "it is made with other columns than those declared for " ++ d.raw.name ++ ", its contents left by earlier runs. Correct the declaration, or the SQL")
+
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or (keyFault? done))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or (earlierFault? done cs)))
 
 /-! ### Readings of an input at different moments
 

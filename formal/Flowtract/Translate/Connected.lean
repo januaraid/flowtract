@@ -249,7 +249,7 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
 * `rep` — 成果物の読み取りの報告 -/
 theorem step_compile_results {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧
-      Adapter.FromUsable { operation := Cli.Operation.read.name, options := readOptions i.read.options, artifacts := i.read.artifacts } rep.reading := by
+      Adapter.FromUsable i.readInput rep.reading := by
   obtain ⟨f, _, _, hf, -⟩ := run_noted (step_done h)
   exact ⟨_, hf.report, Adapter.delivered_usable hf.delivered hf.report⟩
 

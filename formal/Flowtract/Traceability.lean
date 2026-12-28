@@ -6,6 +6,7 @@ import Flowtract.Reading.Parts
 import Flowtract.Reading.Quality
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Translate.Connected
+import Flowtract.Translate.Parallel
 import Flowtract.Translate.Moments
 import Flowtract.Translate.Names
 import Flowtract.Translate.Rights
@@ -3608,7 +3609,38 @@ def requirements : List Entry := [
             wants := "宣言を消さずに検証でき、読まない依存先がどう扱われたかを報告で確かめる" }
           technical := "依存閉包の検査は、宣言された依存先を加えても、それがソースか、並びで前にある限り、結果を変えない（unread_dependency_accepted）。変換の結果は、宣言された依存先の全部を持つ（step_reads_declared）。外部の入力テーブルは、文が名前で挙げるものだけで（step_inputs_read）、どれも、前提が宣言してよい正当な入力である（inputs_legitimate）。参照されない WITH の中だけにあるテーブルは、文が名前で挙げるので、入力に入る。報告の項目は、文の報告と JSON の報告の両方に同じように書かれる（reports_same_items）。"
           limits := "Dataform のアサーションへの依存は、アサーションが形式モデルに無いので、依存閉包に含めず、順序だけの依存として別に挙げる。" },
-        statements := [``Flowtract.Dependency.unread_dependency_accepted, ``Flowtract.Translate.step_reads_declared, ``Flowtract.Translate.step_inputs_read, ``Flowtract.Verify.inputs_legitimate, ``Flowtract.Verify.readings_legitimate, ``Flowtract.Verify.unread_reported, ``Flowtract.Verify.reports_same_items] }],
+        statements := [``Flowtract.Dependency.unread_dependency_accepted, ``Flowtract.Translate.step_reads_declared, ``Flowtract.Translate.step_inputs_read, ``Flowtract.Verify.inputs_legitimate, ``Flowtract.Verify.readings_legitimate, ``Flowtract.Verify.unread_reported, ``Flowtract.Verify.reports_same_items] },
+      { title := "依存先に宣言されていないテーブルを SQL が読むとき、この実行の結果を読むとして変換するのは、宣言された依存をたどれば、それを作るノードが必ず先に終わる場合だけである",
+        description := {
+          summary := "上流のさらに上流のように、順序が宣言から決まっているテーブルと、宣言されたソースは、名前を直接書いて読んでもよい。どちらが先に動くかが宣言から決まらない読み取りは、理由を示して断る。ノードの文にある CREATE TABLE IF NOT EXISTS は、作るテーブルを、必ず先に終わる別のノードが残しているときに、何もしない文として扱う。"
+          scene := some {
+            who := "上流のテーブルの名前を、依存を宣言する書き方を使わずに書いている開発者"
+            situation := "そのテーブルは、宣言した依存先のさらに上流にある"
+            wants := "SQL を書き換えずに検証でき、順序の決まらない読み取りだけを指摘してほしい" }
+          technical := "依存先に加えたテーブルは、宣言された順序で必ず先に来るか、宣言されたソースである（implied_sound）。加えても、順序は増えない（implied_order）。必ず在るとするテーブルは、先に終わる、テーブルを残すノードのものである（standing_sound）。閉包の並びで前にあることは、理由にしない。"
+          limits := "順序の決まらない読み取りは、まだ対応していない。" },
+        statements := [``Flowtract.Adapter.implied_sound, ``Flowtract.Adapter.implied_order, ``Flowtract.Adapter.standing_sound] },
+      { title := "ノードが宣言された順序だけを守って並行に動いても、その結果も失敗も、検証が対象とする実行の中にある",
+        description := {
+          summary := "変換は、閉包のノードを 1 つずつ順に計算する。実際のツールは、依存の無いノードを同時に動かす。どのように重なって動いても、終わりの内容は、1 つずつ動かして得られるもののどれかで、失敗しうるなら、1 つずつ動かしても失敗しうる。"
+          scene := some {
+            who := "多くのテーブルを並行に作るパイプラインの開発者"
+            situation := "ノードの動く順序が、実行のたびに違う"
+            wants := "どの順序で動いた場合についても、検証の結果が当てはまることを知る" }
+          technical := "渡された変換のどれについても成り立つ（step_parallel）。プロジェクトの全体の実行は、閉包のノードについて見れば、閉包だけの実行である（part_reaches）。始まったノードの、宣言された順序で先に来るノードは、文をすべて終えている（ended_before）。"
+          limits := "ノードの前後の文が自分のテーブルのほかに書くテーブルと、途中のテーブルは、この命題の対象に入らない。"
+          trust := "文が、始まったときの内容を読み、書いたものが、終わったときに一度に現れること。ツールが、宣言された順序を守ること。" },
+        statements := [``Flowtract.Translate.step_parallel, ``Flowtract.Parallel.part_reaches, ``Flowtract.Parallel.ended_before] },
+      { title := "ノードが前までの実行の残した内容を読むとするのは、そのテーブルに書くものがすべて必ず後に動くときだけで、そのとき読む内容は、実行の始まりの内容である",
+        description := {
+          summary := "循環を避けるなどの理由で、自分より後に作られるテーブルを読むノードがある。その内容は、この実行が作るものではない。作者が、名前の後に「 (before)」を付けた別のテーブルとして列を宣言すれば、それについての前提のもとで検証する。前提は、外部で確認するものとして報告に載る。この実行がそのテーブルに作るものの性質は、前提にできない。最初の実行ではテーブルが無く、読むノードは失敗する。その場合も検証の対象に入る。"
+          scene := some {
+            who := "前日の結果を参照して今日の結果を作るパイプラインの開発者"
+            situation := "参照するテーブルを、参照するノードの後で、同じ実行が作り直す"
+            wants := "前日の内容について何を前提とし、何が証明されたのかを区別する" }
+          technical := "作るノードと、書くと読み取った要素のすべてが、宣言された順序で必ず後に来る（past_sound）。そのとき、読むノードが終わるまで、どのノードが並行に動いていても、テーブルの内容は実行の始まりのままである（past_untouched）。"
+          limits := [.list ["読むノードがビューのとき、読むテーブルがビューか、行が期限で消えるテーブルのとき、そのテーブルを作る閉包のノードが操作か、行を持ち越すノードのときは、まだ対応していない。", "何回もの実行にわたって前提が保たれることは、ここでは示さない。"]] },
+        statements := [``Flowtract.Adapter.past_sound, ``Flowtract.Translate.past_untouched] }],
     theorems := [``Flowtract.verify_sound] },
   { id := "REQ-28",
     title := "検証は、有限の時間と計算資源の上限のもとで動き、上限を超えたら、証明済みとせず、入力と既存の成果物を壊さずに、理由を報告して終わる",

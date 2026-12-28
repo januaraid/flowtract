@@ -646,7 +646,7 @@ def nodeStep {sha : ByteArray → String} (once : String → Option (Once ds cs)
     (steps : String → Option (OnceStep sha ds cs)) (look : String → Option Response)
     (responses : List Response) (f : Fixed) (resolve : String → Option String) (p : Partial ds cs) (x : Mentioned) : M (Partial ds cs) :=
   let declaredDeps := x.node.declaredDeps.filter (¬ f.external.contains ·)
-  let deps := if Translate.queryOnly x.node then declaredDeps.filter (x.names.filterMap resolve).contains else declaredDeps
+  let deps := if Translate.queryOnly x.node then declaredDeps.filter (x.reads.filterMap resolve).contains else declaredDeps
   if !declaredDeps.all fun d => p.tables.any (·.table = d) then .ok p
   else
     let tables := deps.filterMap (Translate.foundTable p.tables)

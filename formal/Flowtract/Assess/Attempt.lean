@@ -246,8 +246,7 @@ def sameWants (i : ReadInput) (wantInc wantFr : Bool) : Bool :=
 
 /-- The input of `read` that `Translate.StepInput.reading` hands over. -/
 def readInputOf (i : StepInput) : ReadInput :=
-  { operation := Cli.Operation.read.name, options := Translate.readOptions i.read.options
-    artifacts := i.read.artifacts }
+  i.readInput
 
 /-- `Translate.closureNodes` by the table of the nodes. -/
 def closureNodes (t : Nodes) (closure : List String) : M (List RawNode) :=
@@ -406,7 +405,7 @@ theorem prepared_eq {sha : ByteArray → String} {ds : Proto.Descriptors} {cs : 
         split <;> rfl
 
 theorem readAnswer_eq (sha : ByteArray → String) (i : StepInput) (wantInc wantFr : Bool) (ri : ReadInput)
-    (ha : ri.artifacts = i.read.artifacts) (hw : sameWants ri wantInc wantFr = true) :
+    (ha : ri.artifacts = i.read.artifacts) (hd : ri.declared = i.read.declared) (hw : sameWants ri wantInc wantFr = true) :
     readAnswer (Shared.of sha i wantInc wantFr) ri = Adapter.readAnswer ri := by
   unfold readAnswer Adapter.readAnswer
   unfold sameWants at hw
@@ -417,7 +416,7 @@ theorem readAnswer_eq (sha : ByteArray → String) (i : StepInput) (wantInc want
     simp only [Bool.and_eq_true, beq_iff_eq] at hw
     have hrec : Adapter.recognise ri wantInc wantFr = (Shared.of sha i wantInc wantFr).reading := by
       unfold Shared.of Shared.build Adapter.recognise
-      rw [ha]
+      rw [ha, hd]
     cases hr : (Shared.of sha i wantInc wantFr).reading with
     | error m => simp only [hw.1, hw.2, hrec, hr]; rfl
     | ok r =>
@@ -441,6 +440,7 @@ theorem readAnswer_eq (sha : ByteArray → String) (i : StepInput) (wantInc want
 形式、コマンドライン、解析器の答えは違ってよい。 -/
 structure SameProject (i j : StepInput) : Prop where
   artifacts : j.read.artifacts = i.read.artifacts
+  pasts : j.read.declared = i.read.declared
   schemas : j.schemas = i.schemas
   schemasSha256 : j.schemasSha256 = i.schemasSha256
   contracts : j.contracts = i.contracts
@@ -463,7 +463,7 @@ theorem fixed_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantFr 
     (same : SameProject i j) (hw : sameWants (readInputOf j) wantInc wantFr = true) :
     fixed (Shared.of sha i wantInc wantFr) j = Translate.fixed sha j := by
   have hread : readAnswer (Shared.of sha i wantInc wantFr) (readInputOf j) = j.reading :=
-    readAnswer_eq sha i wantInc wantFr (readInputOf j) same.artifacts hw
+    readAnswer_eq sha i wantInc wantFr (readInputOf j) same.artifacts same.pasts hw
   have hcontent := fun rep => @reading_content sha i wantInc wantFr (readInputOf j) rep
   rw [hread] at hcontent
   have hb : (Shared.of sha i wantInc wantFr).bundle = Translate.checkBundle sha j := by
@@ -474,7 +474,7 @@ theorem fixed_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantFr 
       Translate.declaredSchemas sha j (contentOf (Adapter.recognise i.read wantInc wantFr)) := by
     show Translate.declaredSchemas sha i _ = _
     unfold Translate.declaredSchemas
-    rw [same.schemas, same.schemasSha256]
+    rw [same.schemas, same.schemasSha256, same.pasts]
   have hn : (Shared.of sha i wantInc wantFr).nodes =
       Nodes.of (contentOf (Adapter.recognise i.read wantInc wantFr)) := rfl
   have hc : (Shared.of sha i wantInc wantFr).contracts = Translate.contractsOf sha j := by
@@ -526,7 +526,7 @@ theorem attempt_eq (sha : ByteArray → String) (i j : StepInput) (wantInc wantF
         rw [same.descriptor]
       have hg : contentOf (Adapter.recognise i.read wantInc wantFr) = f.static.content := by
         have hread : readAnswer (Shared.of sha i wantInc wantFr) (readInputOf j) = j.reading :=
-          readAnswer_eq sha i wantInc wantFr (readInputOf j) same.artifacts hw
+          readAnswer_eq sha i wantInc wantFr (readInputOf j) same.artifacts same.pasts hw
         have hrep : j.reading.report = some f.static.report := by
           have h := hst
           unfold Translate.fixed at h

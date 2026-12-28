@@ -826,7 +826,7 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `raw` — 読み取ったノードのうち、依存閉包にあるもの -/
 theorem step_entries {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ raw ∈ rep.reading.extraction.content.nodes, raw.name ∈ d.nodes.map (·.name) →
-      Adapter.EntrySettled { operation := Cli.Operation.read.name, options := readOptions i.read.options, artifacts := i.read.artifacts } raw := by
+      Adapter.EntrySettled i.readInput raw := by
   obtain ⟨hd, rep, hr, -, -, hu⟩ := step_closure h
   obtain ⟨inv, rep', -, -, hr', hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hd)
   cases hr.symm.trans hr'
@@ -1065,7 +1065,7 @@ dbt では `Adapter.Dbt.TextsAlone` と `Adapter.Dbt.FunctionTextsAlone` が述�
 * `raw` — 読み取ったノードのうち、依存閉包にあるもの -/
 theorem step_texts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ raw ∈ rep.reading.extraction.content.nodes, raw.name ∈ d.nodes.map (·.name) →
-      Adapter.TextsSettled { operation := Cli.Operation.read.name, options := readOptions i.read.options, artifacts := i.read.artifacts } raw := by
+      Adapter.TextsSettled i.readInput raw := by
   obtain ⟨rep, hr, hs⟩ := step_entries h
   exact ⟨rep, hr, fun raw hraw hn => Adapter.settled_texts (hs raw hraw hn)⟩
 

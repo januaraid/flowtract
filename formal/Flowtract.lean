@@ -41,6 +41,7 @@ import Flowtract.Words.Parts.Syntax
 import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Cases
+import Flowtract.Words.Parts.Order
 import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.Whole
 import Flowtract.Words.Parts.Branches

@@ -116,14 +116,40 @@ theorem implied_plain {sources : List String} {nodes : List RawNode} (hs : ∀ n
   obtain ⟨n0, h0, _, _, _, rfl⟩ := implied_from hn
   exact hs n0 h0
 
-theorem linked_from {r : Reading} (hs : ∀ n ∈ r.extraction.content.nodes, n.sentFor = none) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) (h : n.unsupported = []) :
-    ∃ n0 ∈ r.extraction.content.nodes, n0.unsupported = [] ∧ n.SettledBy n0 := by
-  obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
+/-- 意味: ノード `n` を、成果物の要素からではなく、前までの実行が残した内容の、作者の宣言から作ってあること（`pastNode`）。 -/
+def FromPast (declared : List Schema.Table) (n : RawNode) : Prop := ∃ t ∈ declared, isPastName t.table = true ∧ n.SettledBy (pastNode t)
+
+theorem past_plain {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes : List RawNode} (hs : ∀ n ∈ nodes, n.beside = [] ∧ n.sentFor = none) :
+    ∀ n ∈ pastNodes sources writers declared nodes, n.beside = [] ∧ n.sentFor = none := by
+  intro n hn
+  rcases pastNodes_from hn with ⟨n0, h0, rs, rfl⟩ | h | ⟨t, -, -, rfl⟩
+  · exact hs n0 h0
+  · exact hs n h
+  · exact ⟨rfl, rfl⟩
+
+theorem withPast_nil {rs : List (String × Schema.Table × Option String)} {n : RawNode} (h : (n.withPast rs).unsupported = []) : n.unsupported = [] := by
+  simp only [RawNode.unsupported, List.append_eq_nil_iff] at h ⊢
+  exact ⟨⟨h.1.1, (List.append_eq_nil_iff.1 h.1.2).1⟩, h.2⟩
+
+theorem implied_beside {sources : List String} {nodes : List RawNode} (hs : ∀ n ∈ nodes, n.beside = []) : ∀ n ∈ impliedNodes sources nodes, n.beside = [] := by
+  intro n hn
+  obtain ⟨n0, h0, _, _, _, rfl⟩ := implied_from hn
+  exact hs n0 h0
+
+theorem linked_from {r : Reading} {declared : List Schema.Table} (hs : ∀ n ∈ r.extraction.content.nodes, n.beside = [] ∧ n.sentFor = none) {n : RawNode}
+    (hn : n ∈ (r.linked declared).extraction.content.nodes) (h : n.unsupported = []) :
+    (∃ n0 ∈ r.extraction.content.nodes, n0.unsupported = [] ∧ n.SettledBy n0) ∨ FromPast declared n := by
+  obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes declared from hn)
   have h2 := withReasons_nil h
-  obtain ⟨n2, h3, h4, e'⟩ := besideNodes_from (fun _ hn => linkFunctions_sentFor (implied_plain hs) hn) h1 h2
+  obtain ⟨n2, h3, h4, e'⟩ := besideNodes_from (fun _ hn => linkFunctions_sentFor (fun n hn => (past_plain (fun n hn => ⟨implied_beside (fun n h => (hs n h).1) n hn, implied_plain (fun n h => (hs n h).2) n hn⟩) n hn).2) hn) h1 h2
   obtain ⟨n', h', h5, e, -⟩ := linkFunctions_from h3 h4
-  obtain ⟨n0, h0, _, _, _, rfl⟩ := implied_from h'
-  exact ⟨n0, h0, h5, RawNode.SettledBy.trans (a := n1) e' e h5⟩
+  rcases pastNodes_from h' with ⟨m, hm, rs, rfl⟩ | hm | ⟨t, ht, hp, rfl⟩
+  · obtain ⟨n0, h0, _, _, _, rfl⟩ := implied_from hm
+    have h5 := withPast_nil h5
+    exact .inl ⟨n0, h0, h5, RawNode.SettledBy.trans (a := n1) (c := n0) e' e h5⟩
+  · obtain ⟨n0, h0, _, _, _, rfl⟩ := implied_from hm
+    exact .inl ⟨n0, h0, h5, RawNode.SettledBy.trans (a := n1) e' e h5⟩
+  · exact .inr ⟨t, ht, hp, RawNode.SettledBy.trans (a := n1) e' e h5⟩
 
 theorem other_unsupported {n : RawNode} {s : String} (h : n.kind = .other s) : n.unsupported ≠ [] := by
   simp [RawNode.unsupported, h, supportedNodeKind]
@@ -161,9 +187,10 @@ def Dbt.EntrySettled (m : Json) (inc fr r : Option Json) (n : RawNode) : Prop :=
 def GivenAs (i : ReadInput) (opt : String) (x : Option Json) : Prop :=
   ∀ m, x = some m → ∃ b ∈ i.artifacts, b.option = opt ∧ (compiledOf b).manifest = some m
 
-/-- 意味: ノード `n` を、渡された成果物の要素から読み取ってあり、その要素に、対応範囲外の理由が 1 つも無いこと。 -/
+/-- 意味: ノード `n` を、渡された成果物の要素から読み取ってあり、その要素に、対応範囲外の理由が 1 つも無いこと。要素からでないのは、前までの実行が残した内容を表すノードだけで、作者の
+宣言から作ってある（`FromPast`）。 -/
 def EntrySettled (i : ReadInput) (n : RawNode) : Prop :=
-  ∃ a ∈ i.artifacts, a.option = "compiled" ∧
+  FromPast i.declared n ∨ ∃ a ∈ i.artifacts, a.option = "compiled" ∧
     ((∃ f ∈ a.files, ∃ j, f.json = some j ∧ Dataform.EntrySettled j n) ∨
       ∃ m inc fr, (compiledOf a).manifest = some m ∧ GivenAs i "compiled-incremental" inc ∧ GivenAs i "compiled-full-refresh" fr ∧ Dbt.EntrySettled m inc fr (compiledOf a).runResults n)
 
@@ -271,7 +298,7 @@ private theorem given_as {i : ReadInput} {want : Bool} {opt e1 : String} {e2 : A
       · cases h
   · cases h; cases hm
 
-theorem recognise_linked {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) : ∃ r0 : Reading, r = r0.linked := by
+theorem recognise_linked {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) : ∃ r0 : Reading, r = r0.linked i.declared := by
   unfold recognise at h
   dsimp only at h
   repeat' split at h
@@ -299,7 +326,7 @@ theorem settled_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recogn
   rename_i a hf
   have ha := List.mem_of_find?_eq_some hf
   have ho : a.option = "compiled" := by simpa using List.find?_some hf
-  refine ⟨a, ha, ho, ?_⟩
+  have side : ∀ {P : Prop}, P → a ∈ i.artifacts ∧ a.option = "compiled" ∧ P := fun h => ⟨ha, ho, h⟩
   split at h
   · split at h
     · rename_i f hf
@@ -308,7 +335,9 @@ theorem settled_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recogn
       · rename_i j hj
         split at h
         · cases h
-          obtain ⟨n0, h0, e0, e⟩ := linked_from (fun _ hn => (Dataform.nodes_plain hn).2) hn hu
+          rcases linked_from (fun _ hn => Dataform.nodes_plain hn) hn hu with ⟨n0, h0, e0, e⟩ | e
+          case inr => exact .inl e
+          refine .inr ⟨a, side ?_⟩
           exact .inl ⟨f, by rw [hf]; exact List.mem_singleton.2 rfl, j, hj, by unfold Dataform.EntrySettled; rw [e.2.1]; exact (Dataform.node_entry (j := j) h0 e0).mono fun m h => e.trans h.2 h.1⟩
         · cases h
     · cases h
@@ -320,7 +349,9 @@ theorem settled_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recogn
         · cases h
         · rename_i inc fr hi hr
           cases h
-          obtain ⟨n0, h0, e0, e⟩ := linked_from (fun _ hn => (Dbt.nodes_plain hn).2) hn hu
+          rcases linked_from (fun _ hn => Dbt.nodes_plain hn) hn hu with ⟨n0, h0, e0, e⟩ | e
+          case inr => exact .inl e
+          refine .inr ⟨a, side ?_⟩
           have h1 := Dbt.node_entry (m := (compiledOf a).manifest.getD (.obj [])) h0 e0
           cases hm : (compiledOf a).manifest with
           | some m =>
@@ -478,8 +509,9 @@ theorem Dbt.entry_texts {m : Json} {inc fr r : Option Json} {n : RawNode} (h : D
 /-! ## The reading -/
 
 /-- 意味: ノード `n` を読み取った、成果物の要素が `i` の中にあり、その設定のうちツールが文にそのまま書き入れる文字列が、どれも、書き入れる場所を終わらせないこと。Dataform の操作は、書かれた SQL のほかに何も
-送らないので、要素があることだけを言う。 -/
+送らないので、要素があることだけを言う。前までの実行が残した内容を表すノード（`FromPast`）には要素が無く、書き入れる設定も無い。 -/
 def TextsSettled (i : ReadInput) (n : RawNode) : Prop :=
+  FromPast i.declared n ∨
   (∃ a ∈ i.artifacts, ∃ f ∈ a.files, ∃ j, f.json = some j ∧
     ((∃ t ∈ Dataform.entries j "tables", Dataform.nameOf t = n.origin ∧ Dataform.TextsAlone t) ∨ ∃ o ∈ Dataform.entries j "operations", Dataform.nameOf o = n.origin)) ∨
   ∃ a ∈ i.artifacts, ∃ m, (compiledOf a).manifest = some m ∧
@@ -487,9 +519,10 @@ def TextsSettled (i : ReadInput) (n : RawNode) : Prop :=
       ∃ kv ∈ Dbt.entries m "functions", Dbt.idOf kv.2 = n.origin ∧ Dbt.FunctionTextsAlone kv.2)
 
 theorem settled_texts {i : ReadInput} {n : RawNode} (h : EntrySettled i n) : TextsSettled i n := by
-  obtain ⟨a, ha, -, ⟨f, hf, j, hj, h⟩ | ⟨m, inc, fr, hm, -, -, h⟩⟩ := h
-  · exact .inl ⟨a, ha, f, hf, j, hj, Dataform.entry_texts h⟩
-  · exact .inr ⟨a, ha, m, hm, Dbt.entry_texts h⟩
+  obtain h | ⟨a, ha, -, ⟨f, hf, j, hj, h⟩ | ⟨m, inc, fr, hm, -, -, h⟩⟩ := h
+  · exact .inl h
+  · exact .inr (.inl ⟨a, ha, f, hf, j, hj, Dataform.entry_texts h⟩)
+  · exact .inr (.inr ⟨a, ha, m, hm, Dbt.entry_texts h⟩)
 
 /-! ## Who else writes a table beside a node -/
 
@@ -514,13 +547,14 @@ theorem linkFunctions_beside {nodes : List RawNode} (h : ∀ n ∈ nodes, n.besi
 * `r` — 読み取り
 * `n` — そのノード -/
 theorem looked_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : n.Looked r.writers := by
-  have key : ∀ r0 : Reading, (∀ n ∈ r0.extraction.content.nodes, n.beside = [] ∧ n.sentFor = none) → ∀ n ∈ r0.linked.extraction.content.nodes, n.Looked r0.linked.writers := by
+  have key : ∀ r0 : Reading, (∀ n ∈ r0.extraction.content.nodes, n.beside = [] ∧ n.sentFor = none) → ∀ n ∈ (r0.linked i.declared).extraction.content.nodes,
+      n.Looked (r0.linked i.declared).writers := by
     intro r0 h0 n hn
-    obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r0.linkedNodes from hn)
-    have h1' : ∀ n ∈ impliedNodes r0.extraction.content.sources r0.extraction.content.nodes, n.beside = [] ∧ n.sentFor = none := by
+    obtain ⟨n1, h1, rfl⟩ := List.mem_map.1 (show n ∈ r0.linkedNodes i.declared from hn)
+    have h1' := past_plain (sources := r0.extraction.content.sources) (writers := r0.writers) (declared := i.declared) (nodes := impliedNodes r0.extraction.content.sources r0.extraction.content.nodes) (by
       intro n hn
       obtain ⟨n', h', _, _, _, rfl⟩ := implied_from hn
-      exact h0 n' h'
+      exact h0 n' h')
     exact fun w hw => besideNodes_looked (fun _ hn => ⟨linkFunctions_beside (fun n h => (h1' n h).1) hn, linkFunctions_sentFor (fun n h => (h1' n h).2) hn⟩) h1 w hw
   unfold recognise at h
   dsimp only at h

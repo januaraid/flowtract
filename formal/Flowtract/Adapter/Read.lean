@@ -2,7 +2,7 @@ import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.Copies
 import Flowtract.Adapter.Logs
-import Flowtract.Adapter.Order
+import Flowtract.Adapter.Past
 import Flowtract.Ask
 
 /-!
@@ -141,6 +141,8 @@ structure ReadInput where
   operation : String
   options : List (String × String)
   artifacts : List ArtifactIn
+  /-- 意味: 作者が Lean で宣言したスキーマ。前までの実行が残した内容を読むこと（`pastNodes`）を認めるのに使う。操作 `read` には渡されないので、空。 -/
+  declared : List Schema.Table := []
 
 /-- 意味: 成果物（ディレクトリ）から、dbt のコンパイル結果一つ分を取り出す。`manifest.json` と
 `run_results.json` が無い・JSON として解釈できないことは、欠陥として記録する。 -/
@@ -162,7 +164,7 @@ def Reading.made (r : Reading) : List (String × String) :=
   r.extraction.content.nodes.map (fun n => (n.name, n.name)) ++ r.pointers ++ r.fileTables.map fun t => (t.name, t.name)
 
 /-- 意味: `Reading.linked` のノード。 -/
-def Reading.linkedNodes (r : Reading) : List RawNode :=
+def Reading.linkedNodes (r : Reading) (declared : List Schema.Table) : List RawNode :=
   let ws := unsureTables r.made
   let made := (r.extraction.content.nodes.flatMap fun n => n.name :: n.writesBeside.map (·.1)).eraseDups
   let names := (made ++ r.extraction.content.sources).eraseDups
@@ -170,15 +172,17 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
   let procs := knownProcedures names made r.writers
   let unread := (r.writers.flatMap fun w => w.keysUnread names made procs).eraseDups
   let keys := (byEntry.map (·.2)).eraseDups
-  (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions (impliedNodes r.extraction.content.sources r.extraction.content.nodes))).map fun n =>
+  (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions
+      (pastNodes r.extraction.content.sources r.writers declared (impliedNodes r.extraction.content.sources r.extraction.content.nodes)))).map fun n =>
     (n.withKeys byEntry unread keys r.extraction.content.nodes).withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
 警告（`strayWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
 読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。
-SQL に名前のあるテーブルのうち、宣言が無くても順序の決まっているものを、依存先に加える（`impliedNodes`）。 -/
-def Reading.linked (r : Reading) : Reading :=
-  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := r.linkedNodes, sources := besideSources r.extraction.content.sources r.linkedNodes } }
+SQL に名前のあるテーブルのうち、宣言が無くても順序の決まっているものを、依存先に加える（`impliedNodes`）。前までの実行が残した内容を読むと
+作者が宣言したものには、それを表すノードを加える（`pastNodes`。`declared` は、作者の宣言したスキーマ）。 -/
+def Reading.linked (r : Reading) (declared : List Schema.Table) : Reading :=
+  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := (r.linkedNodes declared), sources := besideSources r.extraction.content.sources (r.linkedNodes declared) } }
            warnings := r.warnings ++ strayWarnings r.extraction.content.nodes ++
              pointerReads r.pointers r.extraction.content.sources (r.fileTables.map (·.name)) r.extraction.content.nodes }
 
@@ -188,10 +192,11 @@ def Reading.linked (r : Reading) : Reading :=
 
 変数:
 * `r` — 規則が成果物から作ったもの。例: dbt のコンパイル結果の読み取り
+* `declared` — 作者の宣言したスキーマ
 * `p` — ノードのほかに書かれるビューの名前と、もとのノード。例: `p.mart.orders` と `p.mart.orders_v2`
 * `n` — 読み取ったノード。例: 名前 `p.mart.orders` のモデル -/
-theorem pointer_taken_unsupported (r : Reading) (p : String × String) (hp : p ∈ r.pointers) (n : RawNode)
-    (hn : n ∈ r.linked.extraction.content.nodes) (h : p.1.toLower = n.name.toLower) : n.unsupported ≠ [] := by
+theorem pointer_taken_unsupported (r : Reading) (declared : List Schema.Table) (p : String × String) (hp : p ∈ r.pointers) (n : RawNode)
+    (hn : n ∈ (r.linked declared).extraction.content.nodes) (h : p.1.toLower = n.name.toLower) : n.unsupported ≠ [] := by
   obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
   have h1 : sameName p.1 n'.name = true := beq_iff_eq.2 h
   refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_append_left _ (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, ?_⟩, rfl⟩))))
@@ -203,11 +208,12 @@ theorem pointer_taken_unsupported (r : Reading) (p : String × String) (hp : p �
 
 変数:
 * `r` — 規則が成果物から作ったもの。例: dbt のコンパイル結果の読み取り
+* `declared` — 作者の宣言したスキーマ
 * `w` — 作られるテーブルの名前と、それを作るもの。例: `p.raw.order\x73`
 * `n` — 読み取ったノード
 * `d` — `n` か、`n` が依存すると宣言されたテーブルか、`n` のスクリプトが書いてよい途中のテーブルの名前。例: `p.raw.orders` -/
-theorem unsure_writer_unsupported (r : Reading) {w : String × String} (hw : w ∈ r.made) (hu : Schema.unsure w.1 = true) {n : RawNode}
-    (hn : n ∈ r.linked.extraction.content.nodes) {d : String} (hd : d = n.name ∨ d ∈ n.declaredDeps ∨ d ∈ n.helpers) (hne : d ≠ w.1)
+theorem unsure_writer_unsupported (r : Reading) (declared : List Schema.Table) {w : String × String} (hw : w ∈ r.made) (hu : Schema.unsure w.1 = true) {n : RawNode}
+    (hn : n ∈ (r.linked declared).extraction.content.nodes) {d : String} (hd : d = n.name ∨ d ∈ n.declaredDeps ∨ d ∈ n.helpers) (hne : d ≠ w.1)
     (h : Schema.mayStandFor (w.1.toList.map Char.toLower) (d.toList.map Char.toLower) = true) : n.unsupported ≠ [] := by
   obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
   refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ n' _).2 (.inr (List.mem_append_right _ (List.mem_append_left _
@@ -243,7 +249,7 @@ def recognise (i : ReadInput) (wantIncremental wantFullRefresh : Bool) : Except 
         match f.json with
         | none => .error ("--compiled: the file could not be read as JSON: " ++ f.error)
         | some j =>
-          if (j.get? "dataformCoreVersion").isSome then .ok (Dataform.read j).linked
+          if (j.get? "dataformCoreVersion").isSome then .ok ((Dataform.read j).linked i.declared)
           else .error "--compiled: the file is not recognised as a Dataform compile result (no dataformCoreVersion); a dbt compile result is given as a directory"
       | _ => .error "--compiled: exactly one file is expected"
     else if a.kind == "directory" then
@@ -254,7 +260,7 @@ def recognise (i : ReadInput) (wantIncremental wantFullRefresh : Bool) : Except 
             second wantFullRefresh "compiled-full-refresh" with
         | .error msg, _ => .error msg
         | .ok _, .error msg => .error msg
-        | .ok inc, .ok fr => .ok (Dbt.read (compiledOf a) inc fr).linked
+        | .ok inc, .ok fr => .ok ((Dbt.read (compiledOf a) inc fr).linked i.declared)
     else .error ("--compiled: cannot be read (" ++ a.kind ++
       (if a.detail == "" then "" else ": " ++ a.detail) ++ ")")
 
@@ -503,10 +509,10 @@ def RawNode.makesEmpty (n : RawNode) : Bool :=
 意味: 当たるノードがあるときだけ挙げる前提の文。 -/
 def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise]
 
-/-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文では、偽。 -/
+/-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文と、前までの実行が残した内容を表すノード（`pastNode`。何も送らない）では、偽。 -/
 def RawNode.concerned (n : RawNode) (p : String) : Bool :=
-  p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
-    p == emptyTablePremise && n.makesEmpty
+  !isPastName n.name && (p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
+    p == emptyTablePremise && n.makesEmpty)
 
 /-- 意味: 前提の文 `p` を、閉包のノード `nodes` に合わせたもの。一部のノードについての文（`nodePremises`）は、当たるノードがあるときだけ残す。ただし、
 dbt のコンパイル結果の状態についての文は、当たるノードが無ければ、SQL が変わらないことだけの文にする。期限についての文は、
@@ -1417,7 +1423,7 @@ theorem concernedNodes_mem {r : Reading} {nodes : List RawNode} {n : RawNode} {p
     (h : n.concerned p = true) : ∃ x ∈ concernedNodes r nodes, x.1 = p ∧ n.name ∈ x.2 := by
   have hm : p ∈ nodePremises := by
     simp only [RawNode.concerned, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-    rcases h with ((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
+    rcases h with ⟨-, ((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
   unfold concernedNodes
   exact ⟨_, List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hm, List.contains_iff_mem.2 hp⟩, rfl⟩, rfl, List.mem_map.2 ⟨n, List.mem_filter.2 ⟨hn, h⟩, rfl⟩⟩
 

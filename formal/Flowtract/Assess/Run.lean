@@ -267,7 +267,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
   | .ok inv =>
     let wantInc := (inv.get .compiledIncremental).isSome
     let wantFr := (inv.get .compiledFullRefresh).isSome
-    let read : ReadInput := { i.read with options := translateOptions inv "" }
+    let read : ReadInput := { i.read with options := translateOptions inv "", declared := (i.declared.map fun d => Translate.pastsIn d.2.1).getD [] }
     let bare : StepInput :=
       { framework := (inv.get .framework).getD "", dialect := (inv.get .dialect).getD ""
         engine := (inv.get .engine).getD "", target := "", format := "json", read
@@ -279,7 +279,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
     let answer := readAnswer (Shared.build sha bare recognised')
       { operation := Cli.Operation.read.name
         options := (Translate.readOptions read.options).filter (·.1 != Cli.Opt.target.name)
-        artifacts := read.artifacts }
+        artifacts := read.artifacts, declared := read.declared }
     match hr : recognised, answer.outcome with
     | .error _, _ => .error (.refused answer)
     | .ok _, .usage _ | .ok _, .input _ | .ok _, .unsupported (.combination _) => .error (.refused answer)
@@ -525,7 +525,7 @@ theorem inRange_translates {sha : ByteArray → String} (b : Base sha) (once : O
     unfold withoutDefects
     have : (split b.reading.extraction.content).defective.isEmpty = true := hsound
     rw [ite_eq_left this]
-  rw [attempt_of (j := targetInput b pool n.name C) hw once ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩] at hT
+  rw [attempt_of (j := targetInput b pool n.name C) hw once ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩] at hT
   have hstep : Translate.step sha (targetInput b pool n.name C) = .done f tf T := by
     unfold Translate.step; rw [hT]
   exact ⟨hstep, fun _ hc => Translate.step_converts hstep hc⟩
