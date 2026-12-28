@@ -1,9 +1,11 @@
+import Flowtract.GoogleSql.Core.Calls
 import Flowtract.Translate.StandIn
 import Flowtract.Translate.Dropped
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.Translate.BranchCheck
 import Flowtract.Translate.Readings
+import Flowtract.Translate.Evaluations
 import Flowtract.GoogleSql.Tree.PipelineSim
 import Flowtract.GoogleSql.Core.Exact
 import Flowtract.GoogleSql.Core.ViewReads
@@ -95,27 +97,6 @@ hands the same answers to every call of a run is trusted (`trustStatements`).
 namespace Flowtract.GoogleSql.Core
 
 /-! ### What a plan calls -/
-
-def AggFn.callees : AggFn → List Callee
-  | .ext f _ => [f]
-  | .of _ a => a.callees
-  | _ => []
-
-def WinFn.callees : WinFn → List Callee
-  | .ext f _ => [f]
-  | .whole a | .frame a .. => a.callees
-  | _ => []
-
-/-- 意味: 実行計画が呼ぶ、外部の処理の並び。 -/
-def Rel.callees : Rel → List Callee
-  | .scan _ | .values .. => []
-  | .filter _ q | .project _ q | .unnest _ _ q | .distinct q | .limit _ _ q => q.callees
-  | .join _ _ _ _ l r | .union l r => l.callees ++ r.callees
-  | .agg _ as q => as.flatMap (·.fn.callees) ++ q.callees
-  | .window _ _ f _ q => f.callees ++ q.callees
-  | .apply _ _ s q => s.callees ++ q.callees
-  | .call f _ _ q | .rowwise f _ _ _ q | .table f _ q => f :: q.callees
-  | .recur _ b st => b.callees ++ st.callees
 
 /-- 題名: ビューをその場所に置いた計画が外部の処理を呼び出すのは、問い合わせ自身か、読むビューが呼び出すときである -/
 theorem Rel.callees_inline : ∀ (q : Rel) (v : String → Option Rel),
@@ -2671,7 +2652,7 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change" } : Adapter.Warning)
-    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (keyPremises p.done ++ (viewPremises p.done ++ openPremises f.static.files p.done))))
+    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (keyPremises p.done ++ (viewPremises p.done ++ (openPremises f.static.files p.done ++ evaluationPremises (usedContracts f.contracts p.done) (cs.map fun x => (x.name, x.stage)))))))
     readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
