@@ -75,9 +75,9 @@ def notOfThisRun (what : String) : String :=
 
 /-- **What the judgement is given from outside itself**: how a run that cannot be judged ends (`unusable`: the text, the word of its
 cause and a path; `failed`: the text), and the two questions whether the Lean distribution and the formal package a project
-loads are those this program was built with. The answers to these rest on tables made when the program is built, which differ from
-system to system, and the ends are wording; neither is a rule by which a result is accepted, and so neither is reached by the
-identification of these rules (`Verifier.Acceptance`). -/
+loads are those this program was built with. The ends are wording, no rule by which a result is accepted, and so the identification of
+these rules (`Verifier.Acceptance`) does not reach them. The two questions are rules and are identified as roots of their own, without the
+tables they compare with, which are made when the program is built and differ from system to system. -/
 structure Host (E : Type) where
   bad : String → String → String → E
   failed : String → E

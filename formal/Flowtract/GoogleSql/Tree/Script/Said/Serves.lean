@@ -277,34 +277,76 @@ theorem apartB_ok : ∀ {l : List (Job α)}, apartB l = true → Apart l
     rw [ht] at this
     exact of_decide_eq_true (by simpa using this)
 
+/-- 意味: `NotNull` の検査。NULL でないことを確かめる式を返す。 -/
+def notNullB : Expr → Option Expr
+  | .call f _ [.call h _ [e]] => if (f.name = "GoogleSQL:$not" ∧ f.safe = false) ∧ (h.name = "GoogleSQL:$is_null" ∧ h.safe = false) ∧ (partOf e).isNone = true then some e else none
+  | _ => none
+
+theorem notNullB_ok {b e : Expr} (h : notNullB b = some e) : NotNull b e := by
+  unfold notNullB at h
+  split at h
+  · split at h
+    · rename_i h0; cases h; exact ⟨Option.isNone_iff_eq_none.1 h0.2.2, _, _, _, _, rfl, h0.1, h0.2.1⟩
+    · cases h
+  · cases h
+
+/-- 意味: `Wording` のうち、読んだ文から計算できるもの。 -/
+def wordingB (n : Nat) : Option Expr → List (List Nat × Reading α) → Bool
+  | none, [] => true
+  | some e, [a] => a.2.on && match a.2.stmt with
+    | .other cmd => match (Original.other cmd).value?.bind fun y => notNullB y.2 with
+      | some e' => Expr.same n e e'
+      | none => false
+    | _ => false
+  | _, _ => false
+
+theorem wordingB_ok {n : Nat} {text : Option Expr} {as : List (List Nat × Reading α)} (h : wordingB n text as = true) (hv : ∀ x ∈ as, VarTypes.Sees x.2.vars Γ)
+    (ht : ∀ e, text = some e → ∀ m s M, Like W S P wr Γ m s → Q M → ∃ r, W.Eval M m e r) : Wording W S P wr Q Γ text as := by
+  unfold wordingB at h
+  split at h
+  · exact .call
+  · rename_i e a
+    obtain ⟨h0, h⟩ := Bool.and_eq_true_iff.1 h
+    split at h
+    · rename_i cmd h1
+      split at h
+      · rename_i e' h2
+        obtain ⟨⟨k, b⟩, h3, h4⟩ := Option.bind_eq_some_iff.1 h2
+        cases Expr.same_eq _ _ _ h
+        exact .text h0 (hv a List.mem_cons_self) ⟨cmd, k, b, h1, h3, notNullB_ok h4⟩ (ht e rfl)
+      · cases h
+    · cases h
+  · cases h
+
 /-- 意味: 契約の述べることのうち、読んだ文が使うもの。 -/
 def claimsOf (qs : List (Quiet α)) (gs : List (Get α)) (js : List (Job α)) : Claims := ⟨qs.map (·.asked), gs.map (fun x => (x.asked, x.index)), js.map fun j => (j.asked, j.pos, j.types)⟩
 
-/-- 意味: `Serves` のうち、読んだ文から計算できるもの。`xs` は引数、`ys` は効果の無い処理の確認、`zs` は変数への代入、`ts` はテーブルごとの文。 -/
-def servesB (P : String → Bool) (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty → Ty → Bool → Bool) (Γ : Scene) (args : List Expr) (xs ys zs : List (List Nat × Reading α))
+/-- 意味: `Serves` のうち、読んだ文から計算できるもの。`text` は `EXECUTE IMMEDIATE` の文字列の式、`as` はその確認、`xs` は引数、`ys` は効果の無い処理の確認、`zs` は変数への代入、`ts` はテーブルごとの文。 -/
+def servesB (P : String → Bool) (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty → Ty → Bool → Bool) (Γ : Scene) (text : Option Expr) (args : List Expr) (as xs ys zs : List (List Nat × Reading α))
     (ts : List (List (List Nat × Reading α) × List (List Nat × Reading α))) : Option (List (String × Ty) × List (Quiet α) × List (Get α) × List (Job α)) :=
   match pairedB (fun e (x : List Nat × Reading α) => arguedB P n ok okc Γ e x.2) args xs with
   | none => none
   | some hs => match ys.mapM (quietB hs n), zs.mapM (getB P Γ hs n), ts.mapM (jobB P Γ hs n) with
     | some qs, some gs, some js =>
-      if (hs.map (·.1)).Nodup ∧ (∀ h ∈ hs, h.1 ∉ Γ.vars.map (·.1)) ∧ (temps js).Nodup ∧ (js.map (·.table)).Nodup ∧ apartB js = true ∧
+      if wordingB n text as = true ∧ (hs.map (·.1)).Nodup ∧ (∀ h ∈ hs, h.1 ∉ Γ.vars.map (·.1)) ∧ (temps js).Nodup ∧ (js.map (·.table)).Nodup ∧ apartB js = true ∧
           ∀ a ∈ (claimsOf qs gs js).asked, ∀ k ∈ (Source.asked a).names, P k = false then some (hs, qs, gs, js) else none
     | _, _, _ => none
 
 /-- 題名: 検査を通った文は、契約の述べることをするものである
 
 変数:
-* `args` — 外の処理の引数の式
-* `xs`、`ys`、`zs`、`ts` — 読んだ文。引数、効果の無い処理の確認、変数への代入、テーブルごと
+* `text`、`args` — 外の処理の文字列の式と、引数の式
+* `as`、`xs`、`ys`、`zs`、`ts` — 読んだ文。文字列の確認、引数、効果の無い処理の確認、変数への代入、テーブルごと
 * `r` — 検査の答え
+* `ht` — 文字列の式に、値かエラーのどちらかがあること。問い合わせを含まない式については `settledB_ok` が示す
 * `hr`、`hw` — 契約の関数が読むテーブルと、書くテーブルが、スクリプトの読み書きするテーブルのうちにあること
 * `hf` — 書かれる行が、テーブルの内容について分かっていることに反しないこと -/
-theorem servesB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc : Ty → Ty → Bool → Bool} (hQ : ∀ M, Q M → M.Settles ok okc) {args : List Expr} {xs ys zs : List (List Nat × Reading α)}
-    {ts : List (List (List Nat × Reading α) × List (List Nat × Reading α))} {r : List (String × Ty) × List (Quiet α) × List (Get α) × List (Job α)} (h : servesB P n ok okc Γ args xs ys zs ts = some r)
-    (hv : ∀ x ∈ xs, VarTypes.Sees x.2.vars Γ) (hr : ∀ a ∈ (claimsOf r.2.1 r.2.2.1 r.2.2.2).asked, ∀ k ∈ (Source.asked a).names, rd k) (hw : ∀ j ∈ r.2.2.2, wr j.table)
+theorem servesB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc : Ty → Ty → Bool → Bool} (hQ : ∀ M, Q M → M.Settles ok okc) {text : Option Expr} {args : List Expr} {as xs ys zs : List (List Nat × Reading α)}
+    {ts : List (List (List Nat × Reading α) × List (List Nat × Reading α))} {r : List (String × Ty) × List (Quiet α) × List (Get α) × List (Job α)} (h : servesB P n ok okc Γ text args as xs ys zs ts = some r)
+    (ht : ∀ e, text = some e → ∀ m s M, Like (W.frozen S) S P wr Γ m s → Q M → ∃ r, (W.frozen S).Eval M m e r) (hv : ∀ x ∈ as ++ xs, VarTypes.Sees x.2.vars Γ) (hr : ∀ a ∈ (claimsOf r.2.1 r.2.2.1 r.2.2.2).asked, ∀ k ∈ (Source.asked a).names, rd k) (hw : ∀ j ∈ r.2.2.2, wr j.table)
     (hf : ∀ j ∈ r.2.2.2, ∀ c, Even j.types c → Γ.holds j.table (some (some c))) :
-    Serves W S P rd wr Q Γ args (r.2.2.2.map (·.table)) (r.2.2.1.map (·.name)) (claimsOf r.2.1 r.2.2.1 r.2.2.2) xs r.1 r.2.1 r.2.2.1 r.2.2.2 ∧
-      served xs r.2.1 r.2.2.1 r.2.2.2 = xs ++ (ys ++ (zs ++ (ts.flatMap (·.1) ++ ts.flatMap (·.2)))) := by
+    Serves W S P rd wr Q Γ text args (r.2.2.2.map (·.table)) (r.2.2.1.map (·.name)) (claimsOf r.2.1 r.2.2.1 r.2.2.2) as xs r.1 r.2.1 r.2.2.1 r.2.2.2 ∧
+      served as xs r.2.1 r.2.2.1 r.2.2.2 = as ++ (xs ++ (ys ++ (zs ++ (ts.flatMap (·.1) ++ ts.flatMap (·.2))))) := by
   unfold servesB at h
   split at h
   · cases h
@@ -314,7 +356,7 @@ theorem servesB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc
     split at h
     · rename_i h5
       cases h
-      obtain ⟨h5, h6, h7, h8, h9, h10⟩ := h5
+      obtain ⟨h0, h5, h6, h7, h8, h9, h10⟩ := h5
       obtain ⟨e1, e2⟩ := pairedB_ok h1
       replace h2 := mapM_some.1 h2
       replace h3 := mapM_some.1 h3
@@ -339,8 +381,8 @@ theorem servesB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc
             obtain ⟨c1, c2⟩ := ih _ (fun j hj => hw j (List.mem_cons_of_mem _ hj)) (fun j hj => hf j (List.mem_cons_of_mem _ hj)) b
             obtain ⟨c3, c4, -⟩ := jobB_ok a (hw q List.mem_cons_self) (hf q List.mem_cons_self)
             simp only [List.flatMap_cons, c1, c2, c3, c4, and_self]
-      refine ⟨⟨?_, e1, h5, h6, fun q hq => ?_, fun g hg => ?_, fun j hj => ?_, h7, h8, apartB_ok h9, fun a ha k hk => ⟨hr a ha k hk, h10 a ha k hk⟩, rfl, rfl, rfl⟩, ?_⟩
-      · exact Each.flip (each_imp (fun _ _ _ _ h => arguedB_ok hQ h.2 (hv _ h.1)) e2)
+      refine ⟨⟨wordingB_ok h0 (fun x hx => hv x (List.mem_append_left _ hx)) ht, ?_, e1, h5, h6, fun q hq => ?_, fun g hg => ?_, fun j hj => ?_, h7, h8, apartB_ok h9, fun a ha k hk => ⟨hr a ha k hk, h10 a ha k hk⟩, rfl, rfl, rfl⟩, ?_⟩
+      · exact Each.flip (each_imp (fun _ _ _ _ h => arguedB_ok hQ h.2 (hv _ (List.mem_append_right _ h.1))) e2)
       · obtain ⟨_, _, h⟩ := Each.of_mem h2 q hq; exact (quietB_ok h).2
       · obtain ⟨_, _, h⟩ := Each.of_mem h3 g hg; exact (getB_ok h).2
       · obtain ⟨_, _, h⟩ := Each.of_mem h4 j hj; exact (jobB_ok h (hw j hj) (hf j hj)).2.2

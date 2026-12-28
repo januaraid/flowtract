@@ -253,8 +253,13 @@ theorem step_calm (hc : c.1.isSome = true) (hp : ∀ n q, c.2.lookup n = some q 
         split
         · exact .returns hc hm (hb p (hx h _ _ _ hr) _ hm)
         · exact .fails hm))
-  | .outside n as ts ns, _, m, hm => .or (by rintro _ ⟨h1, rfl⟩; exact ⟨⟨h1, rfl⟩, hm⟩) (.during hc hm fun m hm M => by
+  | .outside n e as ts ns, _, m, hm => .or (by rintro _ ⟨h1, rfl⟩; exact ⟨⟨h1, rfl⟩, hm⟩) (.during hc hm fun m hm M => by
     have spoilt : Hushed c (Spoilt m ts ns) (Spoilt m ts ns) := .self fun _ ⟨_, _, h, e⟩ => by subst e; have := Hushed.touched hm h; exact this
+    refine .answered fun r _ => ?_
+    match r with
+    | .error _ => exact .fails hm
+    | .ok false => exact .or (.fails hm) (.or (by rintro _ rfl; exact ⟨rfl, hm⟩) (.answered fun r _ => .assigned hm r))
+    | .ok true =>
     refine .answered fun r _ => ?_
     cases r with
     | error _ => exact .fails hm

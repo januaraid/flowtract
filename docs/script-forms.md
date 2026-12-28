@@ -20,17 +20,17 @@
 | WHILE、LOOP、REPEAT | 条件を仮定して済 |  |
 | DECLARE | 渡された変換について済 | 名前 1 つに、値を入れる文を 1 つ読む。配列の変数も含む（NULL の配列は、NULL のままと空の配列の両方を許す）。配列や STRUCT の中の長さや桁数の制限、変数の型と違う型の定数は、条件を仮定して済。FLOAT64 を含む変数は、断る（0 の符号が失われるため） |
 | SET x = e | 渡された変換について済 | DECLARE と同じ |
-| SET (x, y) = e | 条件を仮定して済 |  |
+| SET (x, y) = e | 条件を仮定して済 | `(SELECT AS STRUCT …)` は、いつも 1 行のもの（FROM が無いか、GROUP BY の無い集計）だけ。変数のテーブルと結合したものは、まだ |
 | CASE x の x | 条件を仮定して済 |  |
 | CASE x WHEN v の比較 | 条件を仮定して済 |  |
 | 繰り返しの条件 | 条件を仮定して済 |  |
 | FOR の 1 回分の行 | 条件を仮定して済 |  |
 | 行の無い FOR | 条件を仮定して済 |  |
 | BEGIN … END の終わり | 条件を仮定して済 |  |
-| EXECUTE IMMEDIATE | 条件を仮定して済 | 計算できる文字列だけ。INTO の列は、変数と同じ型だけ（違えば断る）。契約によるものは、未証明 |
-| スクリプトの作る手続きの CALL の始まり | 条件を仮定して済 | 既定の時間帯を設定した後のものと、OUT か INOUT の引数が配列のものは、断る |
+| EXECUTE IMMEDIATE | 条件を仮定して済 | 計算できる文字列だけ。INTO の列は、変数と同じ型だけ（違えば断る）。契約によるもの（計算できない文字列）は、文字列が NULL なら失敗することも含めて、下の、外の手続きの CALL と同じ条件 |
+| スクリプトの作る手続きの CALL の始まり | 条件を仮定して済 | 既定の時間帯を設定した後のものと、OUT か INOUT の引数が配列のものは、断る。引数の値に、値かエラーのどちらかがあることを仮定する（検査が示すのは、定数、変数と、モデルに意味のある関数と型の変換からなる式だけ。引数の型と違う型は、暗黙に変換されるものを含む） |
 | その終わり | 条件を仮定して済 |  |
-| 外の手続きの CALL（契約による） | 未証明 | 契約の効果を、書かれた処理と比べる定理が無い |
+| 外の手続きの CALL（契約による） | 条件を仮定して済 | 契約の 1 つの効果を持つ処理として比べる。処理が契約のとおりにすること（外で確認）、トランザクションが開いていないこと、既定の時間帯が設定されていないことを仮定する |
 | CREATE OR REPLACE PROCEDURE | 条件を仮定して済 |  |
 | CREATE TABLE FUNCTION | 未証明 | 行も列も変えない文として読み飛ばし、成功を外部の確認とする。書かれたスクリプトの対応する形と比べる定理が無い |
 | BEGIN TRANSACTION と COMMIT | 条件を仮定して済 | 中の CREATE と DROP は、一時テーブルのものだけ（ほかは断る） |
@@ -90,7 +90,7 @@
 | `DECLARE x, y …` | `Shape.declare` | 済\* | 名前 1 つに、値を入れる文を 1 つ読む（`Stmt.only`、`Reference.GivesOne`）。名前ごとに、値も時刻も違ってよい |
 | 繰り返しの回ごとに書き直された、同じ `DECLARE`（ほかの同名の `DECLARE` は断る） | `Scope.holdsAll` | 葉 | ブロックを出た変数と同じ名前の表が残ること |
 | `SET x = e` | `Shape.set` | 済\* | |
-| `SET (x, y) = (e, f)`、`STRUCT(…)`、`(SELECT AS STRUCT …)` | `Shape.fields`、`Scope.fieldsQuery` | 済\* | 葉は `fields_matched`（`(e, f)`、`STRUCT(…)`）と `picked_matched`（`(SELECT AS STRUCT …)`）、検査は `laysB` と `picksB`（`Said/Fields.lean`）。残る前提は、前者では、変数に入るどの式にも結果があること（`Ready`。`Expr.outcome` から示す）、後者では、STRUCT が NULL にならないこと（FROM の無いものは `struct_never`。集計と変数のテーブルとの結合は、まだ） |
+| `SET (x, y) = (e, f)`、`STRUCT(…)`、`(SELECT AS STRUCT …)` | `Shape.fields`、`Scope.fieldsQuery` | 済\* | 葉は `fields_matched`（`(e, f)`、`STRUCT(…)`）と `picked_matched`（`(SELECT AS STRUCT …)`）、検査は `laysB` と `picksB`（`Said/Fields.lean`）。残る前提は、前者では、変数に入るどの式にも結果があること（`Ready`。`Expr.outcome` から示す）、後者では、STRUCT が NULL にならないこと（いつも 1 行のもの、つまり FROM が無いか GROUP BY の無い集計は、`struct_never`。変数のテーブルとの結合は、まだ） |
 | `SET @@time_zone = e` | `Shape.zone`、`Scope.inZone` | 済\* | 定数だけ。前提は、その名前を BigQuery が知っていること（`World.isZone`）。計算した時間帯は、一時的に断る（下の「一時的に断る形」） |
 
 ## EXECUTE IMMEDIATE と CALL
@@ -102,8 +102,8 @@
 | `INTO x` | `intoPieces`、`ItemKind.into` | 済\* | 列の型は、変数の型と同じでなければ断る（4）。公式文書は同じ型を求め、違う型のとき、変換するか失敗するかを述べていない（観測では、INT64 から FLOAT64 は変換し、試したほかの組は失敗した） |
 | `INTO x, y` | 同上 | 済\* | 同上。変数に配列と FLOAT64 が無いこと（どちらも読み取りが断る） |
 | 文字列が `SET @@time_zone` | `zoneItem` | 済\* | `SET` と同じ。時間帯は、その後に残る。公式文書が、同じスクリプトの中で前に設定した時間帯は、すべての日付と時刻の式に及ぶと述べる（観測も同じ） |
-| 計算できない文字列（契約） | `effectPieces` | 済\* | 書かれた文を、契約の 1 つの効果（`World.outside`）を持つ処理として述べる。補題 `outside_matched` と、読んだ文から条件を計算する検査 `servesB`（`Said/Outside.lean`、`Said/Serves.lean`）。前提は、処理が契約のとおりにすること（`World.Keeps`。外で確かめる）、トランザクションが開いていないこと、既定の時間帯が設定されていないこと。引数と、値を受け取る変数に、配列と FLOAT64 が無いこと。書かれる行が、そこまでにテーブルの内容について分かっていること（`Scene.holds`）に反しないこと。残り: 渡された変換が `servesB` に合うこと。`Says` の構成子。`flowtract_into_…` の名前の一時テーブルを、変数のテーブルと同じに扱うこと |
-| スクリプトの作る手続きの `CALL` | `Shape.call`、`back` | 済\* | 既定の時間帯が設定されていないこと（本体が、設定する前の時間帯で始まることも、参照は許す）。設定した後の CALL と、手続きの中の設定は、読み取りが断る（4）。本体が関数を作らず、時間帯を変えないこと。`OUT` と `INOUT` に配列が無いこと |
+| 計算できない文字列（契約） | `effectPieces` | 済\* | 書かれた文を、契約の 1 つの効果（`World.outside`）を持つ処理として述べる。文字列の式も書かれた側にあり、読む側では、NULL でないことを確かめる ASSERT が先頭に付く。補題 `outside_matched` と、読んだ文から条件を計算する検査 `servesB`（`Said/Outside.lean`、`Said/Serves.lean`）。前提は、文字列に値かエラーがあること（変数と定数からなる式は `settledB_ok` が示す。サブクエリの文字列では前提として残る）、処理が契約のとおりにすること（`World.Keeps`。外で確かめる）、トランザクションが開いていないこと、既定の時間帯が設定されていないこと。引数と、値を受け取る変数に、配列と FLOAT64 が無いこと。書かれる行が、そこまでにテーブルの内容について分かっていること（`Scene.holds`）に反しないこと。残り: 渡された変換が `servesB` に合うこと。`Says` の構成子。`flowtract_into_…` の名前の一時テーブルを、変数のテーブルと同じに扱うこと |
+| スクリプトの作る手続きの `CALL` | `Shape.call`、`back` | 済\* | 既定の時間帯が設定されていないこと（本体が、設定する前の時間帯で始まることも、参照は許す）。設定した後の CALL と、手続きの中の設定は、読み取りが断る（4）。本体が関数を作らず、時間帯を変えないこと。`OUT` と `INOUT` に配列が無いこと。引数の式は、引数の型と同じ型か、暗黙に変換される型のもの。引数の値に、値かエラーのどちらかがあること（検査 `handB` が示すのは `settledB` を通る式だけで、サブクエリの引数では前提として残る） |
 | 外の手続きの `CALL`（契約） | `Shape.outside`、`effectPieces` | 済\* | 契約のある EXECUTE IMMEDIATE と同じ |
 | `CREATE OR REPLACE PROCEDURE` | `Shape.defined` | 済\* | 前提は、本体の検査で断られないこと（`World.refuses`）。下の「失敗の扱い」 |
 
@@ -192,7 +192,7 @@
 形ごとに付ける所は、次のとおり。
 
 - **トランザクション**: `Matched.committed` と `Matched.undone`。`Says` の構成子は、中の並びについて `∀ v, Says … { Γ with saved := some v } … { Γ' with saved := some v }` を求める。`Says.stmt` は、開いている中では、禁じられていない文（`Command.barred` が `some false`）だけを受け入れるので、変えなくてよい。時計を読む時刻 `j` と行う時刻 `k` が違うことは、`KeepsSaid` の前提と `said_matched` の `hC` が、もう扱う。
-- **契約による `CALL` と `EXECUTE IMMEDIATE`**: `Matched.outside`。前提は、読んだ並びについての `Sim` 1 つで、形の補題が、契約が満たされることから示す。
+- **契約による `CALL` と `EXECUTE IMMEDIATE`**: `Matched.outside`。前提は、読んだ並びについての `Sim` 1 つで、`outside_matched` が、契約が満たされること（`World.Keeps`）から示す。計算できない文字列は、その式も書かれた側に持ち、NULL かエラーなら失敗する。
 - **JavaScript の関数と、性質だけの分かる関数**: 構成子は足さない。`Stands` の `VarTypes.Sees`（読んだ定義が、書かれた定義に許される結果を許す）と、場所で選べる意味 `Can` で述べる。
 - **中の制限と、型付きの定数**: 構成子は足さない。`Gave` の中の `Assigns` を、`Assigns ∨ AssignsMore` にする。
 - **`CREATE FUNCTION`、`CREATE PROCEDURE`、`CALL`**: `Matched.function`、`Matched.procedure`、`Matched.call`。`Scene` の `funs` と `procs` を変える構成子を足す。
@@ -233,5 +233,5 @@
 | トランザクション | `committed`、`undone` | `Undoes`。`written` は、`BEGIN` までに書いた行が、読む列に合うこと、`before` は、書いたとは限らないテーブルの、スクリプトの前の中身についての前提。`undone` の `Calm` は、`Code.Plain.calm` から | `committed_matched`、`undone_matched`、`made_restored`、`Matched.made`、`Matched.altered`、`step_rollbacks`、`WrittenItems.rollback`、`ReferenceUndo.lean` | はい |
 | JavaScript の関数、性質だけの分かる関数 | （どの構成子でも、式の意味） | 関数の答えが、選んだ意味の答えの 1 つであること。`World.Agrees` は使わない。答えを 1 つの世界にまとめること | `timely_all`、`ReferenceTime.lean`、`case_limiting` の形 | はい |
 | 中の制限、型付きの定数 | `set`、`declare` | `Assigns` の `type`、`coerced`、`Bounded` を広げること。結論は `Takes`、`Ty.steady`、`Computes`。配列の変数は済み（`settled_steady`。NULL の配列は、NULL のままと空の配列の両方を許す）。残りは、中の制限と、型付きの定数 | `ReferenceAssign.lean`、`ReferenceLimits.lean` | はい。`Assigns` は変えず、`AssignsMore` を足す |
-| 契約による `CALL` と `EXECUTE IMMEDIATE` | `outside`（条件は `Sim` のまま） | 契約の 1 つの効果（`World.outside`）を、読んだ文の並びが許すこと。`outside` の求める `Sim` を、`sim_tables` と同じ形の補題で示す | `step_effects`、`item_refilled`、`refilled_keeps` | はい |
+| 契約による `CALL` と `EXECUTE IMMEDIATE` | `outside`（条件は `outside_matched` が示す） | 契約の 1 つの効果（`World.outside`）を、読んだ文の並びが許すこと。残るのは、渡された変換が検査 `servesB` を通ること | `outside_matched`、`servesB_ok` | はい |
 

@@ -346,9 +346,15 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
     exact ⟨o, .inr h⟩
   | .call n as, m => calls_some hb m n as
   | .execute e ns us, m => executes_some hb m e ns us
-  | .outside n as ts ns, m => by
+  | .outside n e as ts ns, m => by
     have spoilt : ∀ m, ∃ o, Spoilt m ts ns o := fun m => ⟨_, [], m, touched_self ns m, rfl⟩
-    exact (during_some (W := W) (m := m) fun m _ => answered_some (all_some (fun _ => told_some _) _) fun
+    have worded : ∀ M m, ∃ r, W.Worded M m e r := fun M m => match e with
+      | none => ⟨_, rfl⟩
+      | some _ => next_some (told_some _) fun _ => ⟨_, rfl⟩
+    exact (during_some (W := W) (m := m) fun m M => answered_some (worded M m) fun
+      | .error _ => ⟨_, rfl⟩
+      | .ok false => ⟨_, .inl rfl⟩
+      | .ok true => answered_some (all_some (fun _ => told_some _) _) fun
       | .error _ => ⟨_, rfl⟩
       | .ok _ => answered_some (told_some _) fun
         | .ok x => answered_some (held_some m ns x.2) fun
@@ -601,6 +607,13 @@ theorem step_ended {below : Code → Memory → Outcome → Prop} : ∀ (p : Cod
     rintro (⟨_, e⟩ | h)
     · cases e
     · exact ended_during (fun _ _ => ended_answered fun
+        | .error _ => nofun
+        | .ok false => by
+          rintro (e | e | h)
+          · cases e
+          · cases e
+          · exact ended_answered ended_assigned h
+        | .ok true => ended_answered fun
         | .error _ => nofun
         | .ok _ => ended_answered fun
           | .ok _ => ended_answered fun

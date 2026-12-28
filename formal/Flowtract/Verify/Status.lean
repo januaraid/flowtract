@@ -1404,7 +1404,7 @@ def provenanceText (saved current : Saved.Identities) : String :=
   | .corresponds => "This result matches the present object. Nothing was verified again."
   | .needsReverification =>
     if onlyStatementsDiffer saved current then "Re-verification is needed. The saved result is about the present object, but its statements of the limits of a verification differ from those of this version."
-    else if onlyRulesDiffer saved current then "Re-verification is needed. The saved result is about the present object, but the rules by which Flowtract accepted its proofs differ from those of this version."
+    else if onlyRulesDiffer saved current then "Re-verification is needed. The saved result is about the present object, but the rules by which Flowtract accepted its proofs, or their program code, differ from those of this version."
     else "Re-verification is needed. The saved verification result does not match the present object."
   | .cannotBeConfirmed => "Whether the verification result is valid cannot be confirmed. Information needed to compare it with the present object is missing."
 
@@ -1445,7 +1445,7 @@ def provenanceTextJa (saved current : Saved.Identities) : String :=
   | .corresponds => "保存された検証結果は、現在の検証対象と一致します。検証をやり直したものではありません。"
   | .needsReverification =>
     if onlyStatementsDiffer saved current then "再検証が必要です。検証対象は一致しますが、検証の限界について、保存された結果にある文と、この版の文が違います。"
-    else if onlyRulesDiffer saved current then "再検証が必要です。検証対象は一致しますが、証明を受理する規則が、保存された結果とこの版とで違います。"
+    else if onlyRulesDiffer saved current then "再検証が必要です。検証対象は一致しますが、証明を受理する規則か、そのプログラムのコードが、保存された結果とこの版とで違います。"
     else "再検証が必要です。保存された検証結果は、現在の検証対象と一致しません。"
   | .cannotBeConfirmed => "検証結果の有効性を確認できません。現在の検証対象との照合に必要な情報が不足しています。"
 

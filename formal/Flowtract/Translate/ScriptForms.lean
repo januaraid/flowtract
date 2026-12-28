@@ -83,8 +83,8 @@ def progForm : GoogleSql.Tree.Control.Prog Part → Option ScriptForm
 
 def ScriptForm.state : ScriptForm → FormState
   | .change | .ddl | .plain | .condition | .raise | .choice | .declare | .set => .delivered
-  | .handler | .listLoop | .loop | .fields | .subject | .caseTest | .turn | .row | .unturned | .close | .execute | .call | .back | .procedure | .commit | .rollback | .zone | .leave | .region => .matched
-  | .outside | .tableFunction => .unproved
+  | .handler | .listLoop | .loop | .fields | .subject | .caseTest | .turn | .row | .unturned | .close | .execute | .call | .back | .procedure | .commit | .rollback | .zone | .leave | .region | .outside => .matched
+  | .tableFunction => .unproved
   | .other => .refused
 
 /-- 意味: 形の説明と、状態に付く条件か、足りないもの。 -/
@@ -100,17 +100,17 @@ def ScriptForm.words : ScriptForm → String × String
   | .loop => ("WHILE、LOOP、REPEAT", "")
   | .declare => ("DECLARE", "名前 1 つに、値を入れる文を 1 つ読む。配列の変数も含む（NULL の配列は、NULL のままと空の配列の両方を許す）。配列や STRUCT の中の長さや桁数の制限、変数の型と違う型の定数は、条件を仮定して済。FLOAT64 を含む変数は、断る（0 の符号が失われるため）")
   | .set => ("SET x = e", "DECLARE と同じ")
-  | .fields => ("SET (x, y) = e", "")
+  | .fields => ("SET (x, y) = e", "`(SELECT AS STRUCT …)` は、いつも 1 行のもの（FROM が無いか、GROUP BY の無い集計）だけ。変数のテーブルと結合したものは、まだ")
   | .subject => ("CASE x の x", "")
   | .caseTest => ("CASE x WHEN v の比較", "")
   | .turn => ("繰り返しの条件", "")
   | .row => ("FOR の 1 回分の行", "")
   | .unturned => ("行の無い FOR", "")
   | .close => ("BEGIN … END の終わり", "")
-  | .execute => ("EXECUTE IMMEDIATE", "計算できる文字列だけ。INTO の列は、変数と同じ型だけ（違えば断る）。契約によるものは、未証明")
-  | .call => ("スクリプトの作る手続きの CALL の始まり", "既定の時間帯を設定した後のものと、OUT か INOUT の引数が配列のものは、断る")
+  | .execute => ("EXECUTE IMMEDIATE", "計算できる文字列だけ。INTO の列は、変数と同じ型だけ（違えば断る）。契約によるもの（計算できない文字列）は、文字列が NULL なら失敗することも含めて、下の、外の手続きの CALL と同じ条件")
+  | .call => ("スクリプトの作る手続きの CALL の始まり", "既定の時間帯を設定した後のものと、OUT か INOUT の引数が配列のものは、断る。引数の値に、値かエラーのどちらかがあることを仮定する（検査が示すのは、定数、変数と、モデルに意味のある関数と型の変換からなる式だけ。引数の型と違う型は、暗黙に変換されるものを含む）")
   | .back => ("その終わり", "")
-  | .outside => ("外の手続きの CALL（契約による）", "契約の効果を、書かれた処理と比べる定理が無い")
+  | .outside => ("外の手続きの CALL（契約による）", "契約の 1 つの効果を持つ処理として比べる。処理が契約のとおりにすること（外で確認）、トランザクションが開いていないこと、既定の時間帯が設定されていないことを仮定する")
   | .procedure => ("CREATE OR REPLACE PROCEDURE", "")
   | .tableFunction => ("CREATE TABLE FUNCTION", "行も列も変えない文として読み飛ばし、成功を外部の確認とする。書かれたスクリプトの対応する形と比べる定理が無い")
   | .commit => ("BEGIN TRANSACTION と COMMIT", "中の CREATE と DROP は、一時テーブルのものだけ（ほかは断る）")

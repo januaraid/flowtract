@@ -112,7 +112,7 @@ D. Premises against hypotheses (today all premises are strings; `PrintedPremise.
 | input / existing schema | `schemaHolds`, `Fits` | tied in `verified_history` |
 | input holds still inside a statement | `History.one` | not tied; also holds by construction (one moment per statement) |
 | rows visible to the account | none | `Means` = the content read is the content stored |
-| contracts | `Conforms` | tied for the model, not for `World.outside` |
+| contracts | `Conforms` | tied for the model; for the written script `World.Keeps`, from which `outside_matched` shows `Matched.outside`. That a delivered translation passes `servesB` is not proved |
 | sizes ("every number .. in this run") , clock | `Setting.sizes` (every plan), `.clock` | A4: the hypothesis asks more than the sentence says |
 | SQL valid | none | "the engine accepts": `refuses` never true |
 | no default collation; "dropped" (no error from left-out rows); "evaluations" (a row computed once) | none | each says that the engine does nothing beyond the meaning `Stmt.Ev`. No hypothesis can say it while `Stmt.Ev` lacks the behaviour. Either the reference meaning permits it and the premise excludes it, or it is declared a trust statement of the meaning (my recommendation; then `Means q = True` with that ground) |
@@ -161,7 +161,7 @@ Checked by one small invented sample each with `translate` (Dataform, preOps of 
 Candidates for refusal under P1-10 unless a session takes them (requirement kept, reason and way out written down):
 | | construct | observed | missing | way out |
 |---|---|---|---|---|
-| 1 | CALL of an outside procedure and EXECUTE IMMEDIATE, both by contract | without a contract 4; with one not tried here (accepted by `Shape.outside`, `effectPieces`) | `Matched.outside` asks for the simulation itself | "the contract is met" gives the effect the pieces permit |
+| 1 | CALL of an outside procedure and EXECUTE IMMEDIATE, both by contract | without a contract 4; with one not tried here (accepted by `Shape.outside`, `effectPieces`) | `outside_matched` gives the simulation from "the contract is kept" (`World.Keeps`), the test is `servesB` | done, up to: a delivered translation passes `servesB`; a constructor in `Told` |
 | 2 | contract that changes only the rows of a table (`ItemKind.refill`) | not tried | same | same, `item_refilled` |
 | 3 | a function of the script whose body calls another function | 0 | `VarTypes.Sees` for nested calls | induction over the order of definition |
 | 4 | a function with a result that is not fixed, or by contract, in SET/DECLARE or in a body | 0 (GENERATE_UUID in a body; contract function in SET) | `World.Agrees` cannot be used | `timely_all`; belongs to W9 |
