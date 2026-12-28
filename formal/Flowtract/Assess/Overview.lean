@@ -28,18 +28,21 @@ def datasetOf (table : String) : Option (String × String) :=
   | _ => none
 
 /-- The statement that asks for the columns of the given tables; none if no name can be written
-into it. It reads `INFORMATION_SCHEMA.COLUMNS` only, no row of a table.
+into it. It reads `INFORMATION_SCHEMA` only, no row of a table. The second view states the collation of the texts inside a STRUCT.
 
-意味: 挙げたテーブルの列を、`INFORMATION_SCHEMA.COLUMNS` から取り出す問い合わせの行。テーブルの行は読まない。名前を書ける
+意味: 挙げたテーブルの列と、STRUCT の中の文字の照合順序を、`INFORMATION_SCHEMA` から取り出す問い合わせの行。テーブルの行は読まない。名前を書ける
 テーブルが無ければ空。Flowtract はこれを表示するだけで、実行しない。 -/
 def metadataQuery (tables : List String) : List String :=
   let known := tables.filterMap datasetOf
   let sets := (known.map (·.1)).eraseDups
   sets.zipIdx.flatMap fun (d, k) =>
     (if k = 0 then [] else ["UNION ALL"]) ++
-      ["SELECT table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type, collation_name",
-       "FROM `" ++ d ++ ".INFORMATION_SCHEMA.COLUMNS`",
-       "WHERE table_name IN (" ++ ", ".intercalate ((known.filter (·.1 == d)).map fun x => "'" ++ x.2 ++ "'") ++ ")"]
+      ["SELECT c.table_catalog, c.table_schema, c.table_name, c.column_name, c.ordinal_position, c.is_nullable, c.data_type, c.collation_name, f.field_collations",
+       "FROM `" ++ d ++ ".INFORMATION_SCHEMA.COLUMNS` AS c",
+       "LEFT JOIN (SELECT table_name, column_name, ARRAY_AGG(STRUCT(field_path, collation_name)) AS field_collations",
+       "  FROM `" ++ d ++ ".INFORMATION_SCHEMA.COLUMN_FIELD_PATHS` WHERE field_path != column_name AND data_type LIKE '%STRING%' GROUP BY table_name, column_name) AS f",
+       "ON f.table_name = c.table_name AND f.column_name = c.column_name",
+       "WHERE c.table_name IN (" ++ ", ".intercalate ((known.filter (·.1 == d)).map fun x => "'" ++ x.2 ++ "'") ++ ")"]
 
 /-- A step the reader can take now.
 
@@ -217,11 +220,11 @@ structure ContractNeed where
 def callsFor (n : NodeReport) (o : Obstacle) : List Provisional.Call :=
   n.parts.flatMap fun p => p.calls.filter fun c => o.part == some p.part && (ofUnknown p.part c.path).detail == o.detail
 
-/-- 意味: 妨げ `o` のあるクエリの中の、契約を書ける呼び出し。妨げの文に名前が出る関数のものがあれば、それだけ。無ければ（モデルが分からない
+/-- 意味: 妨げ `o` のあるクエリの中の、契約を書ける呼び出し。妨げの文に、関数かモデルの名前が出るものがあれば、それだけ。無ければ（モデルが分からない
 など）、そのクエリのもののすべて。 -/
 def formsFor (n : NodeReport) (o : Obstacle) : List Wanted :=
   let ws := n.parts.flatMap fun p => if o.part == some p.part then p.wanted else []
-  let named := ws.filter fun w => ((Feature.upper o.detail).splitOn (Feature.upper w.function)).length > 1
+  let named := ws.filter fun w => (w.function :: w.models).any fun x => ((Feature.upper o.detail).splitOn (Feature.upper x)).length > 1
   if named.isEmpty then ws else named
 
 /-- 意味: ノードに、契約では除けない妨げがあるか。冒頭の件数（`standing`）と同じく、契約が無いことの結果にすぎないもの（`Obstacle.follows`）は数えない。 -/

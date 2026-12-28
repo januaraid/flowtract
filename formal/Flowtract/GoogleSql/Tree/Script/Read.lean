@@ -2399,6 +2399,9 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   if let (true, some why) := (lasting, opaqueFunction? language names code signature.msg body) then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
                          notes := s.notes ++ ["CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why.1 ++ "), not rows or columns. Confirm outside that the statement succeeds."] })
+  if let some o := options.find? (fun o => isJavaScript language && o.2.1 != "description") then
+    notCovered "CREATE FUNCTION" ("the option " ++ o.2.1 ++ " of the temporary JavaScript function " ++ name ++ "; an external contract does not help here, because it is about the code in the statement only")
+      "the option description (instead of library, put the code of the library into the function)"
   if isJavaScript language then refuse (.external "temporary JavaScript function" (tempCallee s.target name "").fn)
   if language ≠ "SQL" then
     notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL, or JavaScript with an external contract; what other code does can be declared for a function project.dataset.name only"

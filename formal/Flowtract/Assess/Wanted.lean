@@ -52,6 +52,18 @@ structure Wanted where
   unknown : List String
   deriving DecidableEq
 
+/-- 意味: 語の並びの初めに書かれた名前（大文字）。引用符の無い名前の中の `-` も含める。名前が無ければ空。 -/
+def nameAt : List Token → String
+  | .word w :: .sign c :: rest => if c = '.' || c = '-' then w ++ c.toString ++ nameAt rest else w
+  | .word w :: _ => w
+  | _ => ""
+
+/-- 意味: 引数がモデルなら、その名前。 -/
+def Param.model? (p : Param) : Option String := p.type.bind (Feature.after? "MODEL ")
+
+/-- 意味: 呼び出しが引数に取るモデルの名前。 -/
+def Wanted.models (w : Wanted) : List String := w.params.filterMap (·.model?)
+
 namespace Wanted
 
 /-! ## From the words of the SQL -/
@@ -83,6 +95,12 @@ def callsNamed (fn : String) : List Token → List Token → List (List Param)
     let n := GoogleSql.Tree.nameBefore before
     (if (Feature.after? "SAFE." n).getD n = fn then [(arguments 0 [] ts).map paramOf] else []) ++ callsNamed fn (.sign '(' :: before) ts
   | before, t :: ts => callsNamed fn (t :: before) ts
+
+/-- 意味: 文の中の呼び出しが `MODEL` の後に挙げる、モデルの名前（大文字）。 -/
+def modelsIn : List Token → List String
+  | .sign c :: .word "MODEL" :: ts => (if c = '(' || c = ',' then [nameAt ts] else []) ++ modelsIn ts
+  | _ :: ts => modelsIn ts
+  | [] => []
 
 /-- What no answer of the analyzer and no word of the SQL can say. -/
 def clauses : String :=

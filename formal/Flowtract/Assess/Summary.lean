@@ -163,9 +163,15 @@ def contractedInputs {sha : ByteArray → String} (b : Base sha) (r : Result) : 
   let missing := Lookup.setOf (withoutSchema b r)
   (externalInputs b).filter fun s => Translate.isExternal b.project.contracts s && !b.project.schemas.contains s && !missing.contains s
 
-/-- 意味: 外部の入力テーブル。契約が名前を挙げるモデルとルーチンは含めない。 -/
+/-- 意味: 外部の入力として宣言されたもののうち、SQL がモデルとして挙げ、どのクエリもテーブルとしては読まないもので、契約もスキーマも無いもの。 -/
+def uncontractedModels {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let models := Lookup.setOf (r.nodes.flatMap (·.models))
+  let missing := Lookup.setOf (withoutSchema b r)
+  (externalInputs b).filter fun s => models.contains s && !missing.contains s
+
+/-- 意味: 外部の入力テーブル。契約が名前を挙げるモデルとルーチン、SQL がモデルとして挙げるものは含めない。 -/
 def inputTables {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
-  let named := Lookup.setOf (contractedInputs b r)
+  let named := Lookup.setOf (contractedInputs b r ++ uncontractedModels b r)
   (externalInputs b).filter fun s => !named.contains s
 
 /-! ## What has to be confirmed for some tables only

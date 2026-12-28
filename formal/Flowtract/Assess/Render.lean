@@ -103,16 +103,21 @@ def targetJson (t : TargetReport) : Json :=
       .obj [("node", .str n), ("features", strs
         (((t.below.filter (·.1 == n)).map (·.2.feature.name)).eraseDups))]))]
 
-/-- 意味: 入力テーブルのスキーマの出所。`contract` は、テーブルではなく、契約が名前を挙げるモデルかルーチンで、スキーマが要らないもの。 -/
-def schemaState {sha : ByteArray → String} (b : Base sha) (contracted : List String) (s : String) : String :=
+/-- 意味: 入力テーブルのスキーマの出所。`contract` は、テーブルではなく、契約が名前を挙げるモデルかルーチンで、スキーマが要らないもの。`models` は、SQL がモデルとして挙げるもので、要るのはスキーマではなく契約であるもの。 -/
+def schemaState {sha : ByteArray → String} (b : Base sha) (contracted models : List String) (s : String) : String :=
   if b.schemaUse.declared.contains s then "declared"
   else if b.schemaUse.metadata.contains s then "metadata"
   else if contracted.contains s then "contract"
+  else if models.contains s then "model"
   else "missing"
 
 /-- 意味: メタデータから列を得たテーブルのうち、文字の照合順序がメタデータからは分からないもの。照合順序は無いものとして診断する。 -/
 def collationUnknown {sha : ByteArray → String} (b : Base sha) : List String :=
   b.schemaUse.metadata.filter b.schemaUse.collationUnknown.contains
+
+/-- 意味: メタデータから列を得たテーブルについて、メタデータが述べ、列からは分からないこと。 -/
+def metadataNotes {sha : ByteArray → String} (b : Base sha) : List (String × String) :=
+  b.schemaUse.notes.filter fun n => b.schemaUse.metadata.contains n.1
 
 /-- 意味: 欠陥のあるノードがある成果物についての注意。無ければ空。 -/
 def defectsNote {sha : ByteArray → String} (b : Base sha) : List String :=
@@ -127,6 +132,7 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
   let x := b.reading
   let read := readTables r
   let contracted := contractedInputs b r
+  let models := uncontractedModels b r
   .obj [("schema", .str format), ("message", .str deliveredMessage), ("verification", .str Adapter.verificationState),
     ("framework", .str (frameworkName x.extraction.framework)),
     ("producer", .obj [("name", .str x.extraction.producer.1), ("version", .str x.extraction.producer.2),
@@ -140,8 +146,9 @@ def json {sha : ByteArray → String} (b : Base sha) (r : Result) : Json :=
     ("contractsNeeded", .arr ((contractsNeeded r).map needJson)),
     ("metadataQuery", match metadataQuery (toFetch b r) with | [] => .null | q => .str ("\n".intercalate q)),
     ("externalInputs", .arr ((externalInputs b).map fun s =>
-      .obj [("table", .str s), ("schemaFrom", .str (schemaState b contracted s)), ("read", .bool (read.contains s))])),
+      .obj [("table", .str s), ("schemaFrom", .str (schemaState b contracted models s)), ("read", .bool (read.contains s))])),
     ("collationUnknown", strs (collationUnknown b)),
+    ("metadataNotes", .arr ((metadataNotes b).map fun n => .obj [("table", .str n.1), ("text", .str n.2)])),
     ("metadataNotUsed", .obj [("unrelatedTables", nat b.schemaUse.unrelated),
       ("refused", .arr (b.schemaUse.refused.map fun p => .obj [("table", .str p.1), ("reason", .str p.2)]))]),
     ("tables", .arr (r.targets.map targetJson)),
@@ -263,8 +270,7 @@ def nextLines (x : NextStep) : List String :=
           "    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json",
           "  (in PowerShell inside cmd /c \"…\"; the query can cost money; datasets in different locations need one query each,",
           "  the results put together as one JSON array). Another way, table by table: bq show --format=json <project>:<dataset>.<table>",
-          "  For a table (not a view) with a STRING inside a STRUCT take bq show at once: the query does not give the collation of such a",
-          "  field, and flowtract import-bq-schema, which later makes the declarations in the Lean project from the same file, asks for it.",
+          "  The same file later gives the declarations in the Lean project (flowtract import-bq-schema).",
           "  Without bq, the user can run the query in the BigQuery console and save the result as a JSON file."] ++
           q.map ("    " ++ ·)
     | .declareMade ts => ts.map fun s => "      " ++ oneLine s
@@ -314,8 +320,10 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
     ["", "Metadata that was not used:"] ++ b.schemaUse.refused.map fun p => "  " ++ oneLine (p.1 ++ ": " ++ p.2)) ++
   (match collationUnknown b with
     | [] => []
-    | ts => ["", "The metadata do not say the collation of every STRING in these tables: the member collation_name is missing, or the STRING stands inside a STRUCT, of which that member says nothing (bq show does). They were taken as having none; translate and verify refuse to read a table with a collated column:"] ++
+    | ts => ["", "The metadata do not say the collation of every STRING in these tables: the member collation_name is missing, or the STRING stands inside a STRUCT and the member field_collations does not name it (the query under WHAT TO DO NEXT and bq show state it). They were taken as having none; translate and verify refuse to read a table with a collated column:"] ++
       ts.map fun x => "  " ++ oneLine x) ++
+  (if (metadataNotes b).isEmpty then [] else
+    ["", "What the metadata say and the columns do not show:"] ++ (metadataNotes b).map fun n => "  " ++ oneLine (n.1 ++ ": " ++ n.2)) ++
   contractLines r ++
   (if blocking.isEmpty then [] else
     ["", "What stands in the way of a final table (feature — class — nodes, final tables; the obstacles of every other node stand in the list of the nodes below):"] ++

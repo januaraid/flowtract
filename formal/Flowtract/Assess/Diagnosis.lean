@@ -357,6 +357,20 @@ structure Project where
 def Project.externalsOf (p : Project) (n : RawNode) : List String :=
   n.declaredDeps.eraseDups.filter fun d => Translate.isExternal p.contracts d && (p.look d).isNone && (p.schemas[d]?).isNone
 
+/-- 意味: ノードの SQL の呼び出しが `MODEL` の後に挙げる名前（大文字）。 -/
+def modelNames (n : RawNode) : List String :=
+  ((n.compiledSql.toList ++ ((n.incremental.bind (·.query)).toList ++ (n.incremental.bind (·.refresh)).toList) ++ n.runs.sqls.map (·.2)).flatMap fun s =>
+    Wanted.modelsIn (GoogleSql.Tree.tokensSeen s.toList)).eraseDups
+
+/-- A model has no columns, so a schema is never what is missing. What is missing is a contract of the function that is called with it.
+
+意味: 宣言された依存先のうち、ノードの SQL がモデルとして挙げるもので、契約もスキーマも無いもの。契約のあるものは `Project.externalsOf` に入る。 -/
+def Project.modelsOf (p : Project) (n : RawNode) : List String :=
+  match n.declaredDeps.eraseDups.filter fun d => (p.look d).isNone && (p.schemas[d]?).isNone && !Translate.isExternal p.contracts d with
+  | [] => []
+  | ds => let ms := modelNames n
+    ds.filter fun d => ms.any (GoogleSql.mayName d)
+
 /-- 意味: クエリの変換に見せるテーブル。クエリが読むテーブルと、その過去の版の宣言。解析器には、版を渡さない。 -/
 def Project.visible (p : Project) (tables : List Schema.Table) : List Schema.Table :=
   tables ++ p.versions.filter fun v => tables.any (·.table = GoogleSql.Tree.current v.table)
@@ -418,6 +432,8 @@ structure NodeReport where
   unread : List String := []
   /-- The tables that statements around the query write and that no query reads. -/
   beside : List String := []
+  /-- The declared dependencies the SQL names as a model, without a contract. -/
+  models : List String := []
   parts : List PartReport
   /-- Obstacles that belong to no single query. -/
   own : List Obstacle
@@ -431,9 +447,9 @@ structure NodeReport where
 def listed (parts : List PartReport) : Bool :=
   !parts.isEmpty && parts.all fun q => !(q.basis == .syntaxOnly && q.reads.isEmpty)
 
-/-- 意味: ノードが読むテーブル。クエリから分からなければ、宣言された依存先のすべて。 -/
+/-- 意味: ノードが読むテーブル。クエリから分からなければ、宣言された依存先のうち、モデルでないもののすべて。 -/
 def NodeReport.reads (r : NodeReport) : List String :=
-  if listed r.parts then r.parts.flatMap (·.reads) else r.deps
+  if listed r.parts then r.parts.flatMap (·.reads) else r.deps.filter (!r.models.contains ·)
 
 /-- 意味: 変換が列を求めるテーブル。クエリが読むもの、読まれずに依存先に宣言されたもの、前後の文だけが書くもの。 -/
 def NodeReport.needsColumns (r : NodeReport) : List String := r.reads ++ r.unread ++ r.beside
@@ -533,19 +549,25 @@ def safeObstacles (part : Part) (sql : String) : List Obstacle :=
   (Wanted.safeNames [] ts).eraseDups.map fun n => ⟨.matter .safeCall, some part, .syntaxOnly,
     "SAFE. stands before " ++ Wanted.writtenIn sql.toList n ++ ", a function whose meaning only an external contract can give; Flowtract takes no call with SAFE. under a contract, so a contract does not help here: call the function without SAFE."⟩
 
+/-- 意味: 契約の無い呼び出しの説明に加える、モデルの名前。 -/
+def withModels (ms : List String) : String :=
+  if ms.isEmpty then "" else "; it is called with the model " ++ ", ".intercalate ms ++ ", and the contract has to name the function and the model"
+
 /-- 意味: 解析できなかったクエリの診断。字面から分かることと、解析できない理由 `why`。字面に、意味を
 外から与える必要のある関数か、変換の規則の無い構文・関数があれば、それも妨げとして挙げる。契約 `cs` のある関数は
 挙げない。ノードの文が自分で作る関数 `made` も挙げない。 -/
 def unanalysed (made : List String) (cs : List ContractDecl) (part : Part) (sql : String) (reads : List String) (why : List Obstacle) : PartReport :=
   let used := Tokens.features sql made
   let declared := cs.map fun c => Feature.ofSqlFunction c.callee.fn
+  let wanted := Wanted.ofWords (cs.map (·.callee.fn) ++ made) sql
   let seen := (used.filter fun f => !why.any (·.feature == f) && !declared.contains f).filterMap fun f =>
     let found (detail : String) : Option Obstacle := some ⟨f, some part, .syntaxOnly, detail⟩
     if f.cls == .additionalDefinition then
-      found "a function whose meaning has to be given from outside, by an external contract"
+      found ("a function whose meaning has to be given from outside, by an external contract" ++
+        withModels ((wanted.filter fun w => Feature.ofSqlFunction w.function == f).flatMap (·.models)).eraseDups)
     else if withoutRule f then found "in the words of the SQL; no rule exists for it"
     else none
-  { part, used, basis := .syntaxOnly, reads, obstacles := why ++ safeObstacles part sql ++ seen, converted := false, columns := none, wanted := Wanted.ofWords (cs.map (·.callee.fn)) sql }
+  { part, used, basis := .syntaxOnly, reads, obstacles := why ++ safeObstacles part sql ++ seen, converted := false, columns := none, wanted }
 
 /-- The name in a message of the analyzer that says that a function is not found:
 `Function not found: <name> [at l:c]`, `Table-valued function not found: <name> [at l:c]`.
@@ -613,10 +635,9 @@ def ofAnswerStop (part : Part) : Stop → List Obstacle
       ((match notFound? m with
         | some name => [ofUnknown part (Provisional.pathOf name)]
         | none => []) ++
-      if l.any fun x => (Feature.after? "Model not found: " x.2.2).isSome then
-        [⟨.matter .missingContract, some part, .analysis,
-          "the model is not known: a call that uses a model needs an external contract of the function with this model"⟩]
-      else []) ++
+      (l.filterMap fun x => Feature.after? "Model not found: " x.2.2).map fun rest => ⟨.matter .missingContract, some part, .analysis,
+          "the model " ++ String.ofList ((rest.toList.takeWhile fun c => c != ' ' && c != ';').filter (· != '`')) ++
+            " is not known: a call that uses a model needs an external contract of the function with this model"⟩) ++
       if unmatched m then [⟨.matter .contractMismatch, some part, .analysis,
           "the function has an external contract, but none for a call with these arguments: a contract of its own is needed for each set of arguments"⟩]
       else []
@@ -860,8 +881,8 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
     | none => .done (unanalysed made p.contracts part sql []
         [⟨.matter .toolFailure, some part, .analysis, "the answer of the analyzer is not a list of table names"⟩])
     | some names =>
-      let made := (names.filter (Translate.madeByNode n)).eraseDups
-      let reads := ((names.filter (!made.contains ·)).map fun r => (p.graph.resolve r).getD r).eraseDups
+      let before := (names.filter (Translate.madeByNode n)).eraseDups
+      let reads := ((names.filter (!before.contains ·)).map fun r => (p.graph.resolve r).getD r).eraseDups
       let ordered := n.declaredDeps.eraseDups.filter reads.contains ++
         reads.filter (!n.declaredDeps.contains ·)
       let found := ordered.map fun t =>
@@ -872,7 +893,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
               "the columns of the table before the update are not known, because the creation query could not be analysed"⟩
           | _, _ => .missing ⟨.matter .dependencies, some part, .analysis, "the query reads its own table"⟩
         else known p done left part t
-      let missing := (found.filterMap fun | .missing o => some o | _ => none) ++ made.map fun t =>
+      let missing := (found.filterMap fun | .missing o => some o | _ => none) ++ before.map fun t =>
         (⟨.matter .notExamined, some part, .analysis, "the query reads " ++ t ++
           ", a table that only a statement before the query can make; the query could not be examined on its own"⟩ : Obstacle)
       let tables := found.filterMap fun | .table t => some t | _ => none
@@ -949,29 +970,38 @@ def unreadJob (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List Strin
         | .inr s' => unreadJob t (j + 1) s'.nextJob texts
     | _ => none
 
+/-- 意味: JavaScript の一時的な関数 `fn` を断った理由を、`fn` についての契約があるときに述べ直したもの。契約の目印（`variant`）が今のコードと違うか、コードは同じで
+型が違うかを分ける。`m` は、関数を作る文についての解析器の答え。契約が無ければ「なし」。 -/
+def otherCode? (cs : List GoogleSql.Core.Contract) (m : Proto.Msg) (fn : String) : Option Obstacle :=
+  let mine := cs.filter (·.callee.fn = fn)
+  if mine.isEmpty then none else
+  let code := ((Walk.firstOf "googlesql.ResolvedCreateFunctionStmtProto" m).bind (·.get? "code")).bind fun | [.str s] => some s | _ => none
+  some ⟨.matter .contractMismatch, some .statements, .analysis, "the project has an external contract for " ++ fn ++ ", the temporary JavaScript function, but " ++
+    (if mine.any fun c => some c.callee.variant = code then "with other types of the parameters or of the result than the function declares: correct its form"
+      else "for another code: its variant is not the text behind AS as it is now, every space and line break included. Check what the code does now, and declare a contract with this text")⟩
+
 /-- 意味: ノードの文が断られた理由による妨げ。断られた文が分かれば、その文の理由のすべてを挙げる。 -/
 def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals)) : List Obstacle :=
   match found with
-  | some (m, e) => (e.all.flatMap fun e => (featuresOfReason D m e).map fun f => (⟨f, some .statements, .analysis, e.describe⟩ : Obstacle)).eraseDups
+  | some (m, e) => (e.all.flatMap fun e =>
+      match (match e with | .external _ n => otherCode? D.contracts m n | _ => none) with
+      | some o => [o]
+      | none => (featuresOfReason D m e).map fun f => (⟨f, some .statements, .analysis, e.describe⟩ : Obstacle)).eraseDups
   | none =>
     match stop with
     | .stopped (.unsupported (.artifact l)) _ =>
       if l.any fun x => (Feature.after? "a function or a model" x.2.1).isSome || (Feature.after? "a table given to" x.2.1).isSome ||
           (Feature.after? "statement rejected" x.2.1).isSome || (Translate.statementKind? x.2.2).isSome || x.2.1 == Translate.nestingFeature || x.2.1 == Translate.unprintableFeature
       then ofAnswerStop .statements stop
-      else l.map fun x => ⟨.matter .surroundingSql, some .statements, .conversion, x.2.2⟩
+      else l.map fun x => ⟨match Feature.after? (Translate.uncontractedFeature "") x.2.1 with
+        | some fn => Feature.ofSqlFunction fn
+        | none => .matter .surroundingSql, some .statements, .conversion, x.2.2⟩
     | _ => [ofStop (some .statements) stop]
-
-/-- 意味: 語の並びの初めに書かれたテーブルの名前。引用符の無い名前の中の `-` も含める。 -/
-def tableAt : List GoogleSql.Tree.Token → String
-  | .word w :: .sign c :: rest => if c = '.' || c = '-' then w ++ c.toString ++ tableAt rest else w
-  | .word w :: _ => w
-  | _ => ""
 
 /-- 意味: 文の初めの語から分かる、その文が行を書くテーブルの名前（大文字）。書く文でなければ空。 -/
 def writtenAt : List GoogleSql.Tree.Token → List String
   | .word "INSERT" :: .word "INTO" :: ts | .word "DELETE" :: .word "FROM" :: ts | .word "MERGE" :: .word "INTO" :: ts
-  | .word "TRUNCATE" :: .word "TABLE" :: ts | .word "INSERT" :: ts | .word "DELETE" :: ts | .word "MERGE" :: ts | .word "UPDATE" :: ts => [tableAt ts]
+  | .word "TRUNCATE" :: .word "TABLE" :: ts | .word "INSERT" :: ts | .word "DELETE" :: ts | .word "MERGE" :: ts | .word "UPDATE" :: ts => [nameAt ts]
   | _ => []
 
 /-- 意味: 語の並びの中の文が、行を書くテーブルの名前（大文字）。`start` は、文の初めにいるか。 -/
@@ -1063,15 +1093,19 @@ def statementTrees (ds : Proto.Descriptors) (pool : Pool) (n : String) (added : 
         | _ => none
 
 /-- 意味: 作者がクエリの前後に書いた SQL を、変換できなかったときの報告。字面から分かることだけを述べ、読むテーブルは挙げない
-（分からないので、宣言された依存先のすべてを読むとみなす）。そのような SQL が無ければ空。 -/
-def unreadStatements (n : RawNode) : List PartReport :=
+（分からないので、宣言された依存先のすべてを読むとみなす）。契約 `cs` の無い呼び出しも、字面から挙げる。そのような SQL が無ければ空。 -/
+def unreadStatements (cs : List ContractDecl) (n : RawNode) : List PartReport :=
   if n.runs.sqls.isEmpty then [] else
-    [{ part := .statements, used := (n.runs.sqls.flatMap fun x => Tokens.features (Adapter.withoutAdded x.2) (Tokens.made (n.runs.sqls.map (·.2)))).eraseDups, basis := .syntaxOnly
+    let made := Tokens.made (n.runs.sqls.map (·.2))
+    let sqls := n.runs.sqls.map fun x => Adapter.withoutAdded x.2
+    [{ part := .statements, used := (sqls.flatMap (Tokens.features · made)).eraseDups, basis := .syntaxOnly
+       wanted := (sqls.flatMap (Wanted.ofWords (cs.map (·.callee.fn) ++ made))).eraseDups
        reads := [], obstacles := [], converted := false, columns := none : PartReport }]
 
-/-- 意味: 文を読むときに見える依存先。契約が名前を挙げるものと、出力を宣言しない操作を除く。 -/
+/-- 意味: 文を読むときに見える依存先。契約が名前を挙げるものと、SQL がモデルとして挙げるものと、出力を宣言しない操作を除く。 -/
 def statementDeps (p : Project) (n : RawNode) : List String :=
-  n.declaredDeps.filter fun d => !(p.externalsOf n).contains d && !(p.look d).any fun m => m.kind == .operation && m.relation == ""
+  let external := p.externalsOf n ++ p.modelsOf n
+  n.declaredDeps.filter fun d => !external.contains d && !(p.look d).any fun m => m.kind == .operation && m.relation == ""
 
 /-- 意味: 文を読むときに見えるテーブル。列の分からない依存先は除く。 -/
 def statementTables (p : Project) (done : Std.HashMap String NodeReport) (n : RawNode) : List Schema.Table :=
@@ -1101,7 +1135,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
     let deps := statementDeps p n
     let tables := statementTables p done n
     let unknown := deps.filter fun d => match known p done [] .statements d with | .table _ => false | .missing _ => true
-    if !unknown.isEmpty then .done (parts ++ unreadStatements n, [skipped ("the columns of " ++ ", ".intercalate unknown ++ ", which it depends on, are not known")])
+    if !unknown.isEmpty then .done (parts ++ unreadStatements p.contracts n, [skipped ("the columns of " ++ ", ".intercalate unknown ++ ", which it depends on, are not known")])
     else
       let moved := deps.filter fun d => ((p.look d).bind (·.incremental)).isSome || done[d]?.any fun r => r.parts.any (·.keeps)
       let D := tables.foldl (init := Translate.treeDecls (p.visible tables) p.contracts) fun D t =>
@@ -1148,19 +1182,19 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
         let reasons := (refusedStatement D stop found).map (procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
         .done ((parts.map fun q => { q with
           converted := false
-          obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++ unreadStatements n, reasons)
+          obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++ unreadStatements p.contracts n, reasons)
 
 /-- 意味: 宣言された依存先のうち、どのクエリも読まないもの。前後の文が書くテーブルと、ビューの前後の文だけのノードは、利用者の宣言ではないので含めない。契約が名前を挙げるモデルとルーチンは含めない。妨げではない。クエリが
 読むテーブルが分からないときは空。プログラムが作るテーブルでは、契約がどの依存先の行も受け取るので、空。 -/
 def unread (p : Project) (n : RawNode) (parts : List PartReport) : List String :=
   let reads := parts.flatMap (·.reads)
-  let external := p.externalsOf n
+  let external := p.externalsOf n ++ p.modelsOf n
   let written := n.beside ++ (n.declaredDeps.filter Adapter.isSentName).flatMap fun d => ((p.look d).map (·.beside)).getD []
   if listed parts && n.external.isNone then n.declaredDeps.eraseDups.filter fun d => d != n.name && !reads.contains d && !external.contains d && !written.contains d && !Adapter.isSentName d else []
 
 /-- 意味: ノードの前後の文が書き、前の内容が要るテーブルのうち、どのクエリも読まないもの。契約が名前を挙げるモデルとルーチンは含めない（`unread` と同じ）。読むテーブルが分からないときは空。 -/
 def unreadBeside (p : Project) (n : RawNode) (parts : List PartReport) : List String :=
-  if listed parts then n.beside.filter fun d => n.declaredDeps.contains d && !(parts.flatMap (·.reads)).contains d && !(p.externalsOf n).contains d else []
+  if listed parts then n.beside.filter fun d => n.declaredDeps.contains d && !(parts.flatMap (·.reads)).contains d && !(p.externalsOf n ++ p.modelsOf n).contains d else []
 
 /-- 意味: どのクエリも読まないのに、変換がスキーマの宣言を求め、その宣言もメタデータも無い外部の入力テーブル。ビューの前後の文だけのノードでは、文が書くテーブルだけ。 -/
 def schemaAsked (p : Project) (n : RawNode) (parts : List PartReport) : List String :=
@@ -1191,15 +1225,27 @@ def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : 
       | some r => ⟨.matter .nodeKind, none, .analysis, Translate.assertionReadText r⟩
       | none => ⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
 
+/-- One missing contract is one obstacle: where another one already names the model, nothing is added.
+
+意味: 宣言された依存先 `models` のそれぞれがモデルであり、要るのは契約であることを述べる妨げ。`found` の、契約が無いことによる妨げのどれかが名前を挙げるモデルは除く。 -/
+def modelObstacles (models : List String) (parts : List PartReport) (found : List Obstacle) : List Obstacle :=
+  let names (t d : String) : Bool := ((Feature.upper t).splitOn (Feature.upper d)).length > 1
+  (models.filter fun d => !found.any fun o => o.cls == .additionalDefinition && names o.detail d).map fun d =>
+    ⟨.matter .missingContract, (parts.find? fun q => q.wanted.any (·.models.any (GoogleSql.mayName d))).map (·.part), .artifact,
+      "the declared dependency " ++ d ++ " is a model: the SQL names it behind MODEL. It has no columns to declare. What is needed is an external contract of the function that is called with it, which names the function and the model"⟩
+
 /-- 意味: 診断したクエリと、その前後の文から、ノードの診断を組み立てる。依存についての妨げは、クエリだけから判定する（前後の文の依存は、
 `Translate.scriptStep` が確かめる）。プログラムが作るテーブルでは、使っているものとして、契約の相手だけを挙げる（調べた問い合わせは
 Flowtract が書いたもので、利用者の SQL ではない）。 -/
 def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements : List Obstacle) : NodeReport :=
   let sort := NodeSort.of n.kind
   let parts := if n.external.isSome then parts.map fun q => { q with used := q.underContract } else parts
+  let read := parts.flatMap (·.reads)
+  let models := (p.modelsOf n).filter (!read.contains ·)
   let found := artifactObstacles n ++ externalObstacles p n ++ dependencyObstacles p n (parts.filter (·.part != .statements)) ++ statements
+  let found := found ++ modelObstacles models parts (found ++ parts.flatMap (·.obstacles))
   let derived := ((parts.find? (·.part == .create)).bind (·.columns)).or ((parts.find? (·.part == .statements)).bind (·.columns))
-  { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, beside := unreadBeside p n (parts.filter (·.part != .statements)), parts
+  { name := n.name, sort, kind := Adapter.kindName n.kind, deps := n.declaredDeps, unread := unread p n parts, beside := unreadBeside p n (parts.filter (·.part != .statements)), models, parts
     own := found
     table := match derived.filter fun t => Schema.wellFormed [t] with
       | some t => some t
@@ -1220,6 +1266,7 @@ theorem schemaAsked_needed (p : Project) (n : RawNode) (parts : List PartReport)
   have hb : (assemble p n parts statements).beside = unreadBeside p n ((assemble p n parts statements).parts.filter (·.part != .statements)) := rfl
   have hu : (assemble p n parts statements).unread = unread p n (assemble p n parts statements).parts := rfl
   have hd : (assemble p n parts statements).deps = n.declaredDeps := rfl
+  have hm' : ∀ x ∈ (assemble p n parts statements).models, x ∈ p.modelsOf n := fun x hx => (List.mem_filter.1 hx).1
   generalize assemble p n parts statements = r at *
   unfold schemaAsked at h
   replace h := (List.mem_filter.1 h).1
@@ -1249,7 +1296,10 @@ theorem schemaAsked_needed (p : Project) (n : RawNode) (parts : List PartReport)
       · refine .inl (.inl ?_)
         unfold NodeReport.reads
         rw [ite_eq_right hl, hd]
-        exact List.mem_eraseDups.1 hm
+        refine List.mem_filter.2 ⟨List.mem_eraseDups.1 hm, ?_⟩
+        have hx := hk.1.1.2
+        simp only [Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not, List.mem_append, not_or] at hx ⊢
+        exact fun h => hx.2 (hm' d h)
     · cases h
   · exact .inr (beside h)
 
@@ -1261,13 +1311,13 @@ theorem schemaAsked_plain {p : Project} {n : RawNode} {parts : List PartReport} 
   simp only [Bool.and_eq_true] at hk
   obtain ⟨⟨hl, hs⟩, -⟩ := hk
   refine ⟨hs, ?_⟩
-  have key : d ∈ n.declaredDeps → (p.externalsOf n).contains d = false → Translate.isExternal p.contracts d = false := by
+  have key : d ∈ n.declaredDeps → (p.externalsOf n ++ p.modelsOf n).contains d = false → Translate.isExternal p.contracts d = false := by
     intro hd hn
     cases he : Translate.isExternal p.contracts d with
     | false => rfl
     | true =>
       have : d ∈ p.externalsOf n := List.mem_filter.2 ⟨List.mem_eraseDups.2 hd, by simp [he, hl, hs]⟩
-      rw [List.contains_iff_mem.2 this] at hn
+      rw [List.contains_iff_mem.2 (List.mem_append_left _ this)] at hn
       cases hn
   have beside : d ∈ unreadBeside p n parts → Translate.isExternal p.contracts d = false := by
     intro h

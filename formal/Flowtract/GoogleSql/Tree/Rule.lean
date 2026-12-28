@@ -94,7 +94,7 @@ def ReadRefusal.describe : ReadRefusal → String
   | .external form n => if "FlowtractScript:".toList.isPrefixOf n.toList then
       "the function " ++ String.ofList (n.toList.drop 16) ++ ", whose definition is in the pipeline, is called in a form that Flowtract does not replace by the body: with SAFE. before the name, or with a hint. Only a plain call has a meaning here"
     else if "temp:".toList.isPrefixOf n.toList then
-      "Flowtract does not read the code of the " ++ form ++ " " ++ String.ofList (n.toList.reverse.takeWhile (· != ':')).reverse ++ ", and no external contract is declared for it. Declare one with the callee fn := \"" ++ n ++
+      "Flowtract does not read the code of the " ++ form ++ " " ++ String.ofList (n.toList.reverse.takeWhile (· != ':')).reverse ++ ", and no external contract is declared for it with exactly this code and these types. Declare one with the callee fn := \"" ++ n ++
       "\", variant := the code (the value of the string behind AS, every space and line break included), and the form .scalar with the types of the parameters and of the result as the function declares them. Changed code needs a contract with the new code"
     else "the " ++ form ++ " " ++ n ++ " has no usable contract in the specification"
   | .constant t => (if t = "" then "a constant whose place in the statement is not known" else "the constant " ++ t) ++

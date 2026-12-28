@@ -102,6 +102,8 @@ structure SchemaUse where
   unrelated : Nat := 0
   /-- Tables of the metadata, used or not, of which the collation of a column is not known. -/
   collationUnknown : List String := []
+  /-- What the metadata of a table say and its columns do not show (`Schema.notesOfTable`). -/
+  notes : List (String × String) := []
 
 /-- 意味: 欠陥のあるノードを除いた読み取り。欠陥が無ければ、読み取りそのもの。成果物が使えない理由のうち、
 除いたノードの空の SQL についてのもの（`emptySqlMessages`）も除く。 -/
@@ -223,7 +225,7 @@ def addMetadata (content : Content) (declared : List Schema.Table) (m : Metadata
         if u = t then acc
         else (used, nodes, { use with refused := use.refused ++ [(t.table, "the table is given twice with different columns; the first is used")] })
       | none => (used ++ [t], nodes, { use with metadata := use.metadata ++ [t.table] })
-  m.tables.foldl step ([], ∅, { declared := declaredNames, refused := m.refused, collationUnknown := m.collationUnknown })
+  m.tables.foldl step ([], ∅, { declared := declaredNames, refused := m.refused, collationUnknown := m.collationUnknown, notes := m.notes })
 
 /-- 意味: スキーマの文書と、その識別値（`translate` が確かめるもの）。 -/
 def schemaDocument (sha : ByteArray → String) (tables : List Schema.Table) : Json × String :=

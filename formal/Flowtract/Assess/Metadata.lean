@@ -12,6 +12,8 @@ obtained from BigQuery before, in one of two forms:
 * the rows of `INFORMATION_SCHEMA.COLUMNS` as a JSON array of objects with the members
   `table_catalog`, `table_schema`, `table_name`, `column_name`, `ordinal_position`,
   `is_nullable`, `data_type`, `collation_name`: one query lists all tables and views of a dataset.
+  A row says nothing about the collation of a text inside a STRUCT, unless it has the member `field_collations`: the entries of
+  `INFORMATION_SCHEMA.COLUMN_FIELD_PATHS` for the column, as the query the diagnosis prints asks for them.
   Rows that leave the collation of a text open are used, and the tables are named (`Read.collationUnknown`).
 
 `flowtract import-bq-schema` writes the Lean declarations from the same reading (`declare`); there an entry that
@@ -117,18 +119,50 @@ structure Row where
   /-- The type holds texts and the row does not say with which collation. -/
   collationUnknown : Bool
 
-/-- 意味: 型が `ty` である列の行 `j` が、文字の照合順序を述べていないか。項目 `collation_name` が無いか、STRUCT の中に文字があるとき
-（`collation_name` は、STRUCT の項目の照合順序を述べない）。型の文字の中の語だけを見るので、述べているのに真になることはある。 -/
-def leavesCollationOpen (j : Json) (ty : String) : Bool :=
-  let has (w : String) : Bool := decide (1 < (ty.splitOn w).length)
-  has "STRING" && ((j.get? "collation_name").isNone || has "STRUCT")
+/-- 意味: 照合順序の名前。無いことは、JSON の null か、空の文字か、文字の `NULL` で書かれる。 -/
+def collationName? (j : Json) : Option String := (j.getStr? "collation_name").filter fun s => s != "" && s != "NULL"
+
+/-- 意味: 列の行 `j` が、STRUCT の中の、場所 `path`（例: `address.city`）の文字について述べる照合順序。述べていなければ「なし」、無いと述べていれば `some none`。
+項目 `field_collations` は、`INFORMATION_SCHEMA.COLUMN_FIELD_PATHS` の `field_path` と `collation_name` の一覧である。 -/
+def nestedCollation? (j : Json) (path : String) : Option (Option String) :=
+  match j.get? "field_collations" with
+  | some (.arr xs) => (xs.find? fun x => (x.getStr? "field_path").any (·.toLower == path.toLower)).map collationName?
+  | _ => none
+
+mutual
+/-- 意味: 場所 `path` の型 `t` の中の STRUCT の文字のそれぞれに、`find` の答える照合順序を書いたもの（`Schema.collated`）。 -/
+def withCollations (find : String → Option (Option String)) (path : String) : ColType → ColType
+  | .struct fs => .struct (withCollationsIn find path fs)
+  | t => t
+def withCollationsIn (find : String → Option (Option String)) (path : String) : List Schema.Field → List Schema.Field
+  | [] => []
+  | .mk n t m :: fs =>
+    let here := path ++ "." ++ n
+    .mk n (if t = .string then Schema.collated t (find here).join else withCollations find here t) m :: withCollationsIn find path fs
+end
+
+mutual
+/-- 意味: 場所 `path` の型 `t` の中の STRUCT の文字のうち、照合順序を `find` が答えないものの場所。 -/
+def openCollations (find : String → Option (Option String)) (path : String) : ColType → List String
+  | .struct fs => openCollationsIn find path fs
+  | _ => []
+def openCollationsIn (find : String → Option (Option String)) (path : String) : List Schema.Field → List String
+  | [] => []
+  | .mk n t _ :: fs =>
+    let here := path ++ "." ++ n
+    (if t = .string then (if (find here).isNone then [here] else []) else openCollations find here t) ++ openCollationsIn find path fs
+end
+
+/-- 意味: 名前が `n`、型が `t` の列の行 `j` が、文字の照合順序を述べていないか。文字の列では項目 `collation_name` が、STRUCT の中の文字ではその場所の `field_collations` が無いとき。 -/
+def leavesCollationOpen (j : Json) (n : String) (t : ColType) : Bool :=
+  if t = .string then (j.get? "collation_name").isNone else !(openCollations (nestedCollation? j) n t).isEmpty
 
 /-- 意味: 取り込み時刻で分割したテーブルの疑似列の名前。 -/
 def partitionNames : List String := ["_PARTITIONTIME", "_PARTITIONDATE"]
 
 /-- 意味: `INFORMATION_SCHEMA.COLUMNS` の 1 行を読む。テーブルの名前か列の位置が無ければ、行として
 読めない。取り込み時刻で分割したテーブルの疑似列には、位置が無い。ほかのすべての列の後に置き、NULL もあり得るとする。型が読めないときは、そのことを列の代わりに持つ。
-照合順序（`collation_name`）は、無ければ、JSON の null か、文字の `NULL` で書かれる。それだけでは分からない場合は、`leavesCollationOpen` が決める。 -/
+文字の照合順序が分からない場合は、`leavesCollationOpen` が決める。 -/
 def row? (j : Json) : Option Row := do
   let c ← j.getStr? "table_catalog"
   let s ← j.getStr? "table_schema"
@@ -143,11 +177,11 @@ def row? (j : Json) : Option Row := do
       column :=
         match ofTypeText ty with
         | some (type, mode, ps) =>
-          .ok { name := n, type := type, params := ps, pseudo := pseudo.isSome
+          .ok { name := n, type := withCollations (nestedCollation? j) n type, params := ps, pseudo := pseudo.isSome
                 mode := if pseudo.isSome then mode else if j.getStr? "is_nullable" = some "NO" ∧ mode = .nullable then .required else mode
-                collation := (j.getStr? "collation_name").filter fun s => s != "" && s != "NULL" }
+                collation := collationName? j }
         | none => .error ("the type " ++ ty ++ " of column " ++ n ++ " cannot be read")
-      collationUnknown := leavesCollationOpen j ty }
+      collationUnknown := (ofTypeText ty).any fun x => leavesCollationOpen j n x.1 }
 
 /-- Insertion by position. -/
 def insertRow (r : Row) : List Row → List Row
@@ -163,6 +197,8 @@ structure Read where
   refused : List (String × String) := []
   /-- Tables of which some row does not say the collation of its texts. -/
   collationUnknown : List String := []
+  /-- What a table resource says and a declaration has no place for (`Schema.notesOfTable`), with the table. -/
+  notes : List (String × String) := []
 
 /-- 意味: 行 1 つを、そのテーブルの組に加える。組は、新しいものほど前にある（同じテーブルの行は続いて
 いることが多いので、先頭で見つかる）。行の順は問わない。 -/
@@ -218,8 +254,9 @@ def ofJson (j : Json) : Read :=
   others.foldl (fun r x =>
     let ref := (x.get? "tableReference").getD .null
     let part (k : String) : String := (ref.getStr? k).getD "?"
-    one r (Schema.ofBigQueryTableJson x)
-      (if ref.isObj then part "projectId" ++ "." ++ part "datasetId" ++ "." ++ part "tableId" else "")) r
+    let name := if ref.isObj then part "projectId" ++ "." ++ part "datasetId" ++ "." ++ part "tableId" else ""
+    let t := Schema.ofBigQueryTableJson x
+    one { r with notes := r.notes ++ if t matches .ok _ then (Schema.notesOfTable x).map (name, ·) else [] } t name) r
 
 /-- 意味: メタデータの値から、Lean の宣言にするテーブルの一覧を作る。読み方は、診断の `--metadata` と同じ（`ofJson`）。診断は、読めないものを
 除いて続けるが、宣言は、そのまま検証の前提になるので、読めないものか、照合順序の分からないテーブルが 1 つでもあれば、理由を示して断る。 -/
@@ -228,7 +265,7 @@ def declare (j : Json) : Except String (List Table) :=
   match r.refused, r.collationUnknown with
   | (t, e) :: _, _ => .error ((if t = "" then "" else t ++ ": ") ++ e)
   | [], t :: ts => .error ("the rows of INFORMATION_SCHEMA.COLUMNS do not say the collation of every STRING in these tables: " ++
-      ", ".intercalate (t :: ts) ++ " (the member collation_name is missing, or the STRING stands inside a STRUCT, of which that member says nothing); a declaration would say that there is none. Give these tables as the output of `bq show --format=json <project>:<dataset>.<table>` instead of their rows; both forms can stand in one JSON array. Where that form is refused as well (a view, a type parameter inside a STRUCT), write the declaration of the table by hand (docs/translate-guide.md, chapter 2), once it is confirmed that no STRING in it has a collation")
+      ", ".intercalate (t :: ts) ++ " (the member collation_name is missing, or the STRING stands inside a STRUCT and the member field_collations does not name it); a declaration would say that there is none. Take the rows with the query that flowtract assess prints, or give these tables as the output of `bq show --format=json <project>:<dataset>.<table>` instead of their rows; both forms can stand in one JSON array")
   | [], [] => .ok r.tables
 
 /-- 題名: 宣言が作られるのは、メタデータに読めないものも照合順序の分からないテーブルも無いときに限り、その宣言は、診断が同じメタデータから読むテーブルと同じである

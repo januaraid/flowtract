@@ -57,23 +57,22 @@ FT_STATE=exists dbt compile --full-refresh && cp -r target ../out/full-refresh
 どちらか、または両方を使える。同じテーブルが両方にあれば、Lean の宣言を使う。
 
 - `--metadata <ファイル>`: テーブルのメタデータの JSON。次のどちらかの形で、利用者が自分の環境で取得する。**Flowtract は取得しない。**
-  - データセットのすべての列を 1 回で取る（問い合わせなので、利用料の対象になりうる）:
+  - `INFORMATION_SCHEMA` への問い合わせの結果。問い合わせは、`--metadata` を付けずに 1 度動かすと、要るテーブルについて `WHAT TO DO NEXT`（JSON では `metadataQuery`）に出る。それを `metadata.sql` に保存し、次のように動かす（利用料の対象になりうる）:
 
     ```sh
-    bq query --use_legacy_sql=false --format=json --max_rows=1000000 \
-      'SELECT table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type, collation_name
-       FROM `my-project.raw.INFORMATION_SCHEMA.COLUMNS`' > metadata.json
+    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json
     ```
 
-    `--max_rows` を省くと 100 行で切れ、列の足りないスキーマになる。データセットが複数あるときは、`UNION ALL` でまとめる。`collation_name`（照合順序）の無い古いファイルも使えるが、照合順序は無いものとして診断し、そのテーブルの名前を挙げる（JSON では `collationUnknown`）。STRUCT の中の STRING の照合順序は `collation_name` には出ないので、そのようなテーブルの名前も挙がる。`bq show` の形なら分かる。照合順序のある列を持つテーブルを読む文は、`translate` が断る。
-  - テーブル 1 つの `bq show --format=json my-project:raw.orders` の出力、またはその配列。
+    `--max_rows` を省くと 100 行で切れ、列の足りないスキーマになる。問い合わせは、STRUCT の中の文字の照合順序も `field_collations` として取り出す。`collation_name` や `field_collations` の無いファイルも使えるが、照合順序は無いものとして診断し、分からないテーブルの名前を挙げる（JSON では `collationUnknown`）。照合順序のある列を持つテーブルを読む文は、`translate` が断る。
+  - テーブル 1 つの `bq show --format=json my-project:raw.orders` の出力、またはその配列。テーブル、スナップショット、ビュー、マテリアライズドビュー、外部テーブルを読む。モデルには列が無いので、渡さなくてよい（要るのは契約である）。
+  - メタデータが述べていて、列の宣言には書く所の無いこと（既定値、STRUCT の中の文字の長さ、列へのアクセス制御、ビューであることなど）は、確かめるべきことを添えて挙げる（JSON では `metadataNotes`）。
   - 使わないテーブルが入っていても構わない（使わなかった数が示される）。読めない項目や、列の番号（`ordinal_position`）が重なっているテーブルは、そのテーブルだけを使わず、理由を示して続ける。番号が抜けているのは正常である（列を消しても、BigQuery は残りの番号を詰めない）。番号は、列の順序としてだけ使う。
   - 取り込み時刻で分割したテーブルの一覧には、番号の無い隠れた列 `_PARTITIONTIME` が出る。`SELECT *` に現れない疑似列として、テーブルの宣言に加える（`_PARTITIONDATE` も同じ。`flowtract import-bq-schema` も加える）。ほかの隠れた列は加えない。
   - ワイルドカードテーブル（`events_*`）は、テーブルの名前を `events_*` に書き換えた行か資源を渡すと、読める（`docs/translate-guide.md` 3 章）。
   - PowerShell が書いた UTF-16 のファイルも読む。
 - `--project <ディレクトリ>`: スキーマを宣言した Lean のプロジェクト（`docs/translate-guide.md` 2 章）。外部の処理（`ML.PREDICT`、利用者の関数など）の契約を宣言していれば（`flowtract.toml` の `[catalog]` の `contracts`。`docs/external-contracts.md`）、診断はそれも使う。契約が名前を挙げるモデルやルーチンには、スキーマは要らない（JSON の `externalInputs` では `schemaFrom` が `contract` になり、入力テーブルの数には入らない）。契約はメタデータのファイルでは渡せない。契約の無い外部の処理は、「追加の定義が必要」として挙がる。
 
-メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（同じファイルを `flowtract import-bq-schema` に渡して作れる。ただし、STRUCT の中に STRING があるテーブルは、問い合わせの結果では照合順序が分からないので断られる。初めから `bq show` の形で取得する。ビューのように `bq show` の形でも断られるものは、手で宣言する。`docs/translate-guide.md` 3 章）。
+メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（同じファイルを `flowtract import-bq-schema` に渡して作れる。`docs/translate-guide.md` 3 章）。
 
 ## 2. 実行する
 

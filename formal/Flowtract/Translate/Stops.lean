@@ -26,10 +26,15 @@ def stopReasons {α : Type} (node : String) (r : Refusals) (more : List String :
     .error (.stopped (.unsupported (.artifact ((t :: ts).map (node, "SQL", ·))))
       ("outside the supported range: " ++ node ++ ": SQL: " ++ "; ".intercalate (t :: ts) ++ "." ++ moreText ++ GoogleSql.unsupportedAdvice))
 
+/-- 意味: 契約の無い関数 `fn` のために断ったときの、理由の見出し。 -/
+def uncontractedFeature (fn : String) : String := "a function without an external contract: " ++ fn
+
 /-- The analyzer cannot be asked. -/
 def stopAsk {α : Type} (node : String) (l : List AskRefusal) : M α :=
   let text := "; ".intercalate (l.map (·.describe))
-  if l.any fun | .uncontracted _ => true | _ => false then stopUnsupported node "a function without an external contract" text else
+  match l.findSome? fun | .uncontracted fn => some fn | _ => none with
+  | some fn => stopUnsupported node (uncontractedFeature fn) text
+  | none =>
   if l.any fun | .table (.unknownType ..) => true | .contract r => r.beyond | _ => false then
     stopUnsupported node "a declaration the analyzer does not take" text
   else stopInput text
