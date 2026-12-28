@@ -728,6 +728,9 @@ theorem aged_same (ages : List Schema.Table) (t : Schema.Table) : (aged ages t).
   · exact ⟨rfl, rfl, .inr rfl⟩
   · exact ⟨rfl, rfl, .inl rfl⟩
 
+theorem aged_external (ages : List Schema.Table) (t : Schema.Table) : (aged ages t).external = t.external := by
+  unfold aged; split <;> rfl
+
 /-- 題名: 行が期限で消えると宣言されたテーブルを名前で含むか、それに含まれるテーブルは、宣言に期限が無くても、どの行も消えうるものとして扱う
 
 変数:

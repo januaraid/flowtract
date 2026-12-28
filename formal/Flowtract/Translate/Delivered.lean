@@ -131,10 +131,10 @@ def nestedRequiredAsk : Ask :=
 
 意味: 配列か FLOAT64 の列があるときに確認すること。保存されたテーブルでは、いつも成り立つ。 -/
 def viewInputAsk : Ask :=
-  { en := "If the table is in fact a view, no array in its rows is NULL, has a NULL element or has more elements than INT64 can count, and no FLOAT64 value in them is -0.0."
-    ja := "表が実際にはビューであるなら、その行のどの配列も、NULL でなく、NULL の要素を持たず、要素の数は INT64 に収まる。また、どの FLOAT64 の値も -0.0 でない。"
-    more := "The proofs use this of every input. BigQuery stores none of these in a table, so of a table nothing has to be looked at."
-    moreJa := "証明は、どの入力についてもこれを使う。BigQuery は、テーブルにこれらを保存しない。だから、テーブルなら、何も確かめなくてよい。" }
+  { en := "If the table is in fact a view or an external table, no array in its rows is NULL, has a NULL element or has more elements than INT64 can count, and no FLOAT64 value in them is -0.0."
+    ja := "表が実際にはビューか外部テーブルであるなら、その行のどの配列も、NULL でなく、NULL の要素を持たず、要素の数は INT64 に収まる。また、どの FLOAT64 の値も -0.0 でない。"
+    more := "The proofs use this of every input. BigQuery stores none of these in a table, so of a table that is neither, nothing has to be looked at. Of the rows of a file it ensures nothing of the kind."
+    moreJa := "証明は、どの入力についてもこれを使う。BigQuery は、テーブルにこれらを保存しない。だから、どちらでもないテーブルなら、何も確かめなくてよい。ファイルの行については、BigQuery は、このようなことを保証しない。" }
 
 /-- 意味: 疑似列があるときに確認すること。 -/
 def pseudoAsk : Ask :=
@@ -176,9 +176,18 @@ def unenforcedAsk : Ask :=
     more := "By the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model. Flowtract read no real table: the schema is the one declared in Lean."
     moreJa := "BigQuery の文書によれば、それらに違反するデータに対する問合せは誤った結果を返し得るが、それは形式モデルの外である。Flowtract は実際の表を読んでいない。スキーマは Lean で宣言されたものである。" }
 
-/-- 意味: 疑似列、ワイルドカードテーブル、行が期限で消えるテーブルについて、確認すること。どれも無ければ空。 -/
+/-- **What has to be confirmed of an external table.** The model reads the table in every statement, with rows of its own for each, and has no failure of the reading.
+
+意味: 外部テーブルについて確認すること。 -/
+def externalAsk : Ask :=
+  { en := "This is an external table. Whenever a statement of the pipeline reads it, its files, or the other system behind it, can be read, every row fits the columns listed here, and nothing changes there while the statement reads."
+    ja := "これは外部テーブルである。パイプラインの文が読むときには、いつも、そのファイルか、もとになるほかのシステムを読むことができ、どの行もここに挙げた列に合い、文が読んでいる間は変わらない。"
+    more := "BigQuery stores no row of it. A file that is missing, or that does not fit, makes the statement fail; the formal model has no such failure. BigQuery promises no consistent result while the files change under a query. Between two statements they may change; the model covers that. If the table allows bad records or ignores unknown values, rows and values can be left out without an error, and no proof says anything about those."
+    moreJa := "BigQuery は、この表の行を保存していない。ファイルが無いか、列に合わなければ、文は失敗する。形式モデルに、その失敗は無い。問い合わせの途中でファイルが変わるとき、BigQuery は、矛盾の無い結果を約束しない。文と文の間では変わってよい。モデルは、その場合を含む。表の設定が、読めない行を許すか、知らない値を無視するなら、行や値がエラーにならずに落ちうる。落ちたものについては、どの証明も何も述べない。" }
+
+/-- 意味: 外部テーブル、疑似列、ワイルドカードテーブル、行が期限で消えるテーブルについて、確認すること。どれも無ければ空。 -/
 def specialAsks (t : Schema.Table) : List Ask :=
-  (if t.columns.any (·.pseudo) then [pseudoAsk] else []) ++ (if t.wildcard then wildcardAsks else []) ++
+  (if t.fromOutside then [externalAsk] else []) ++ (if t.columns.any (·.pseudo) then [pseudoAsk] else []) ++ (if t.wildcard then wildcardAsks else []) ++
   match t.expires with
   | .never => []
   | .anyRow => [anyRowAsk]
@@ -193,6 +202,14 @@ def schemaAsks (t : Schema.Table) : List Ask :=
   columnsAsks ++ (if hasStruct t then [structAsk] else []) ++
     (if names.isEmpty then [] else requiredAsk (", ".intercalate (names.map (".".intercalate ·))) :: (if names.any (·.length > 1) then [nestedRequiredAsk] else [])) ++
     (if (modelColumns t).any (·.2.viewDiffers) then [viewInputAsk] else []) ++ specialAsks t ++ [unenforcedAsk]
+
+/-- 題名: 外部テーブルの宣言と、疑似列 `_FILE_NAME` を持つ宣言には、ファイルを読めて行が列に合うことの確認を、いつも示す
+
+変数:
+* `t` — 宣言。例: `p.raw.rates` -/
+theorem external_asked {t : Schema.Table} (h : t.fromOutside = true) : externalAsk ∈ schemaAsks t := by
+  unfold schemaAsks specialAsks
+  simp [h]
 
 /-- 意味: 入力テーブルの前提の文の、書き出し。 -/
 def schemaLead (table : String) : String := "The table " ++ table ++ " of the environment in which the pipeline runs: "

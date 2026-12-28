@@ -181,6 +181,7 @@ import Flowtract.Translate.Added
 import Flowtract.Translate.ColumnsRead
 import Flowtract.Translate.NamesColumns
 import Flowtract.Verify.SizePremises
+import Flowtract.Verify.Axioms
 import Flowtract.GoogleSql.Core.Ntile
 
 /-!
@@ -1952,6 +1953,17 @@ def requirements : List Entry := [
             situation := "外部の入力テーブルのうち 1 つを、Lean で宣言し忘れた"
             wants := "直すのが SQL ではなく、入力テーブルの宣言だと分かる" } },
         statements := [``Flowtract.Translate.step_schema_missing_refused] },
+      { title := "外部テーブルの宣言は、BigQuery がファイルの行について保証しないことを述べず、読めることと、行が列に合うことは、外部で確認する前提として示す",
+        description := {
+          summary := "外部テーブルの行は、BigQuery に保存されておらず、読む文のたびに、ファイル（Google スプレッドシート、CSV、JSON、Parquet など）かほかのシステムから読まれる。宣言には、REQUIRED の列も、STRUCT の中の REQUIRED の項目も書けない。BigQuery のメタデータから宣言を作るときは、外部テーブルであると書き、行を読んだファイルを表す疑似列 _FILE_NAME を、形式がそれを持つときだけ加える。"
+          scene := some {
+            who := "取引先の置くファイルを読むパイプラインを検証するデータ開発者"
+            situation := "列を BigQuery に自動で見つけさせた外部テーブルを、宣言して検証する"
+            wants := "検証が成立しても、ファイルが列に合わずに失敗することは別に確かめるべきだと分かる" }
+          technical := "前提は、読む文のたびに、ファイルかほかのシステムを読むことができ、どの行も宣言の列に合い、文が読んでいる間は変わらないこと（Translate.externalAsk）。文と文の間で行が変わる場合は、モデルが含む。"
+          limits := "読むことの失敗は、形式モデルに無い。外部テーブルだと宣言に書かず、_FILE_NAME も宣言しなければ、この前提は出ない。メタデータが種別を述べないときは、作った宣言の注釈が、確かめるように述べる。読めない行を捨てる設定のもとで落ちた行については、何も述べない。次のことは、BigQuery で確かめていない。どの場合も、断るか確認を求める側にしてある。BigQuery が見つけた列と分割の列を、メタデータがすべて述べること。ICEBERG、DELTA_LAKE、オブジェクトテーブルで _FILE_NAME が読めること。INFORMATION_SCHEMA.COLUMNS に _FILE_NAME の行があること。外部テーブルの列が NOT NULL と示され、値の無い行で失敗すること。"
+          trust := "メタデータが、実環境のテーブルのものであること。どの形式が疑似列 _FILE_NAME を持つかの一覧（Schema.namingFormats）は、公式の文書による。" }
+        statements := [``Flowtract.Schema.ofBigQuery_external, ``Flowtract.Schema.wellFormed_external, ``Flowtract.Translate.external_asked] },
       { title := "変換の結果を出すのは、どの文も、ビューを通して、同じテーブルを 2 つ以上の時点で読むことが無いときだけである",
         description := {
           summary := "文が読む論理ビューやマテリアライズドビューが、テーブルを過去の時点（FOR SYSTEM_TIME AS OF）で読み、同じ文がそのテーブルの今の内容も読むような変換は、結果として出さない。"
@@ -3297,9 +3309,9 @@ def requirements : List Entry := [
       summary := "証明の証拠に対する、カーネルの再確認と公理の監査の結果の扱い。"
       scope := [.list ["形式命題のある条件は、検査の結果と公理の記録を受け取ったあとの判定に限る。", "証明の見つけ方（外部の AI の手法、戦術、自動化）は制限しない。検査するのは、最終的な証明である。"]]
       outOfScope := [.list ["許可する公理を Lean の標準の 3 つとすることが妥当であること（古典論理を使う証明を受け付ける）。", "証明検査器そのものに誤りが無いこと。"]]
-      trust := [.list ["Lean のカーネルと、独立した証明検査器。", "公理の依存を調べる監査の処理と、許可する公理の一覧。"]]
+      trust := [.list ["Lean のカーネルと、独立した証明検査器。", "許可する公理の一覧と、検証器が、環境にある定数のそれぞれについて、公理であるかどうかと、どの定数を挙げるかを正しく読み取ること。"]]
       limits := [.list [
-        "形式命題が述べるのは、検証器が記録した検査の結果と公理の一覧から、証明済みかどうかを決めるところである。記録が正しいことは、信頼境界である。",
+        "形式命題が述べるのは、検証器が記録した検査の結果と公理の一覧から、証明済みかどうかを決めるところである。カーネルの確かめたことの記録が正しいことは、信頼境界である。",
         "カーネルの再確認と監査の結果は、判定では 1 つの真偽の値にまとめて扱い、どちらが失敗したかは区別しない。"]] },
     guarantees := [
       { title := "カーネルの再確認か監査に通らなかった証明は、エラーと判定し、証明済みにしない",
@@ -3326,11 +3338,9 @@ def requirements : List Entry := [
             who := "証明の検査を信頼してよいかを確かめるレビュー担当者"
             situation := "検証の成立は、公理の記録に許可した 3 つしか無いことに依っている"
             wants := "記録そのものを、何が確かめているかを知る" }
-          confirm := [
-            { what := "省略を含む証明、プロジェクトが足した公理、パッケージの公理に依る証明が、どれも成立しないこと"
-              how := "scripts/check_verify.py の omitted-proof、extra-axiom、package-axiom の場合を動かす" }]
-          notFormal := "公理を集めるのは、Lean の環境を読む検証器のプログラムである。形式仕様は、集めた結果を受け取る側である。定数の参照をたどる部分は、形式仕様の定義にして漏れが無いことを証明できるが、まだしていない。環境から定数の内容を読む部分は、信頼する。" },
-        statements := [] }],
+          technical := "検証器は、定数の参照をたどる定義 axiomsFrom を、そのまま実行する。環境の知らない定数に届いたときは、一覧を作らず、検査の失敗とする。"
+          trust := "環境にある定数のそれぞれについて、公理であるかどうかと、型と中身がどの定数を挙げるかを、検証器のプログラムが Lean の関数で正しく読み取ること。できた一覧を、そのまま事実に書くこと。" },
+        statements := [``Flowtract.Verify.axiomsFrom_exact, ``Flowtract.Verify.established_reaches] }],
     theorems := [] },
   { id := "REQ-14",
     title := "検証結果は、実際に検証した仕様・実装・ツールの版に結びつき、報告は、何についての結果かを特定する情報を持つ",

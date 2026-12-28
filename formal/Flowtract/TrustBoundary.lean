@@ -1011,7 +1011,9 @@ formal model. What it rests on and does not establish:
   without a collation has none and that no field inside a STRUCT has one: a declaration has
   no place to state a collation there (`Schema.Field`). No real table is read. A
   declaration converted from table metadata (`Schema.ofBigQueryTableJson`) is as good as
-  the metadata it was given. The mode `REQUIRED` of a column the value model keeps is a
+  the metadata it was given. Of an external table (`Schema.Table.external`) BigQuery stores no row: that its files, or the system behind it, can be read whenever a
+  statement reads them, that every row fits the declared columns, and that nothing changes there while the statement reads, are outside premises
+  (`Translate.externalAsk`); the model has no failure of the reading. Which formats have the pseudo column `_FILE_NAME` is a list taken from the documentation (`Schema.namingFormats`). The mode `REQUIRED` of a column the value model keeps is a
   premise of every proof goal (`Verify.InputRow`, `Verify.inputsConform`) and
   of the theorems about the run (`Verify.Setting`): if a real table holds NULL in
   such a column, a verification says nothing about it. BigQuery enforces that mode when a
@@ -1202,8 +1204,10 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Core.Closure.Established`), for every postcondition proposition. Not covered: the columns of the real table, what
   reads them, and a renaming after the SQL. **The fact table is trusted**: it is produced by the verifier
   program through Lean's programming interface — loading the compiled modules of the
-  project, asking the kernel, replaying the theorem and what it depends on, collecting
-  axioms. Since E3.5 the large model term the verifier builds (`toExpr`) is **not**
+  project, asking the kernel, replaying the theorem and what it depends on. Of the axioms only this is trusted: that the program says of each constant of the
+  re-checked environment whether it is an axiom and which constants it refers to (`Verifier.Kernel.constantOf`), and writes the list that is made of it into the fact. The list
+  is made by `Verify.axiomsFrom`, run as it is: it has every axiom the theorem reaches (`Verify.axiomsFrom_exact`, `Verify.established_reaches`), and there is none if a
+  constant is not in the environment. Since E3.5 the large model term the verifier builds (`toExpr`) is **not**
   trusted: the kernel must accept `Program.toTree P = T` for it (`P` is the model with all its cases), and a theorem counts
   only if the kernel type-checks it, through `Verify.certPost_intro` and its siblings,
   as a proof of the certified goal over `T`. Likewise the reading of the requirement

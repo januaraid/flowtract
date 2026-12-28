@@ -392,8 +392,8 @@ def completeRunAsks : List Ask :=
       ja := "実行は、依存閉包のすべてのノードを、依存の順に実行する。ノードが、アサーションを通してだけほかのノードを待つなら、そのアサーションも実行される。"
       more := "A new run of the whole closure after a failure is covered: it starts from the tables the failed run left, and the stated premises have to hold of them. A run of only the nodes that failed or were skipped (such as dbt retry), a run of another part of the closure and a run in another order are not covered: the tables are not those of the formal model."
       moreJa := "失敗の後に、閉包の全体を新しく実行することは、検証の対象に含まれる。その実行は、失敗した実行が残した表から始まり、述べた前提は、その表について成り立たなければならない。失敗したノードと飛ばされたノードだけの実行（dbt retry など）、閉包のほかの一部だけの実行、違う順の実行は、対象に含まれない。表が、形式モデルのものではないからである。" },
-    { en := "No statement of the closure fails for a reason that the formal model does not have: a missing right, a quota, a limit or a failure of the service, a cancelled job, or something already in the warehouse that a statement cannot replace or change (such as a materialized view or an external table under the name of a node)."
-      ja := "依存閉包のどの文も、形式モデルに無い理由では失敗しない。権限の不足、割り当て、サービスの上限や障害、ジョブの取り消し、文が置き換えることも変えることもできないものが倉庫にすでに在ること（ノードの名前のマテリアライズドビューや外部テーブルなど）である。"
+    { en := "No statement of the closure fails for a reason that the formal model does not have: a missing right, a quota, a limit or a failure of the service, a cancelled job, an input that cannot be read (files of an external table that are missing or do not fit its columns, a view whose own query fails), or something already in the warehouse that a statement cannot replace or change (such as a materialized view or an external table under the name of a node)."
+      ja := "依存閉包のどの文も、形式モデルに無い理由では失敗しない。権限の不足、割り当て、サービスの上限や障害、ジョブの取り消し、読めない入力（ファイルが無いか列に合わない外部テーブル、それ自身の問い合わせが失敗するビュー）、文が置き換えることも変えることもできないものが倉庫にすでに在ること（ノードの名前のマテリアライズドビューや外部テーブルなど）である。"
       more := "Errors of the SQL itself that depend on the data are no part of this premise: that none occurs is what a verification has to prove."
       moreJa := "データに依存する、SQL そのもののエラーは、この前提に含まれない。それが起きないことは、検証が証明しなければならないことである。" } ]
 

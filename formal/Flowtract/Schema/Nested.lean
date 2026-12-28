@@ -236,18 +236,6 @@ inductive RequiredAt : List Field → List String → Prop
       (hp : RequiredAt gs p) : RequiredAt fs (n :: p)
 
 mutual
-/-- 意味: 型の中の、REQUIRED と宣言された項目の一覧。項目ごとに、外側からの名前の並び。STRUCT でない型には無い。 -/
-def ColType.requiredPaths : ColType → List (List String)
-  | .struct fs => Field.requiredPaths fs
-  | _ => []
-/-- 意味: STRUCT の項目の並びの中の、REQUIRED と宣言された項目の一覧（入れ子の中を含む）。 -/
-def Field.requiredPaths : List Field → List (List String)
-  | [] => []
-  | .mk n t m :: fs =>
-    (if m = .required then [[n]] else []) ++ t.requiredPaths.map (n :: ·) ++ Field.requiredPaths fs
-end
-
-mutual
 /-- 意味: 型の中の REQUIRED の項目を、どの深さでも NULLABLE にしたもの。 -/
 def ColType.optional : ColType → ColType
   | .struct fs => .struct (Field.optionalList fs)

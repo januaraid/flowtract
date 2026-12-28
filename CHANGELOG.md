@@ -23,9 +23,13 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Added
 
+- **External tables are declared as such** (`external := true` in `Flowtract.Schema.Table`): tables over Google Sheets, CSV, JSON, Parquet and other files or systems. `flowtract import-bq-schema` and
+  `flowtract assess --metadata` take over what the metadata say, with the pseudo column `_FILE_NAME` where the format has one; if BigQuery finds the columns by itself and the metadata do not state them, declare them by hand. Add the flag to the declarations you already have of such tables: without it no report asks you to confirm that the files can be read.
+  A new premise says that the files can be read, fit the columns and do not change while a statement reads them. `REQUIRED` is refused in such a declaration. The query that `assess` prints also asks for `table_type`.
+  The short form `⟨name, columns, expires⟩` of a declaration needs a fourth part now; `{ table := …, columns := … }` stays as it is (`docs/translate-guide.md`, chapter 3).
 - **Diagnosing again**: `flowtract assess --help` (step 12) and `docs/assess-guide.md` (chapter 4) say what to keep, and what to repeat after another version of Flowtract, more
   metadata, a changed project or a declared contract. The other steps now also say how to put several results of metadata queries together (one flat array), which options the compile
-  needs, and what to do about a table the project does not declare.
+  needs, what to do about a table the project does not declare (metadata of it are enough for the diagnosis), and that fetching packages of others needs the user's consent, also in a copy.
 - **`flowtract assess` uses the result types that the project writes.** Where a function without an external contract is made by a `CREATE FUNCTION`, `CREATE AGGREGATE FUNCTION` or
   `CREATE TABLE FUNCTION` statement of the project (an operation, a dbt function, a hook) that writes its result type, the query is examined with that type instead of a guessed one, and its
   output columns are passed on, so that the tables behind it are examined too. The missing contract stays an obstacle, and nothing becomes in range by it. In the JSON form: a new

@@ -269,7 +269,7 @@ structure Program.WellTyped (P : Program) (all : List GoogleSql.Core.Contract) :
 def knownOf : List Schema.Table → NameTree Known
   | [] => .leaf
   -- The name is taken from the declaration by matching: the kernel then computes its number once for the tree and the queries that read it.
-  | ⟨n, cols, e⟩ :: rest => (knownOf rest).insert n ⟨true, (modelColumns ⟨n, cols, e⟩).map (·.2)⟩
+  | ⟨n, cols, e, o⟩ :: rest => (knownOf rest).insert n ⟨true, (modelColumns ⟨n, cols, e, o⟩).map (·.2)⟩
 
 theorem knownOf_eq : ∀ ts : List Schema.Table, knownOf ts = .ofList (ts.map fun t => (t.table, ⟨true, (modelColumns t).map (·.2)⟩))
   | [] => rfl
