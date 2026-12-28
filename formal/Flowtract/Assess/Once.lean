@@ -823,7 +823,8 @@ theorem stagesConv_cons (D : GoogleSql.Tree.Decls) (C : GoogleSql.Core.Decls) (v
       · rfl
       · split
         · rfl
-        · split <;> rfl
+        · split <;> try rfl
+          split <;> rfl
 
 /-- What later nodes read is declared in the tables alone. -/
 theorem declared_grow (uses : Callee → Bool) : ∀ (outs : List (String × List (String × SqlType))) (visible : String → Option Layout),
