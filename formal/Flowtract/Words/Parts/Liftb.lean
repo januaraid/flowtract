@@ -25,7 +25,8 @@ namespace Flowtract.Words
 reading_phrase lbPlaced (i : Translate.StepInput) (n f : String) : "理由の名指しする{n}（見出し：{f}）が、{i}の対象の依存閉包のノードか、宣言されたスキーマか契約の文書である" := i.Placed n f
 reading_phrase lbSettingsIn (t : List Adapter.Field) (p : String) (o : Adapter.Json) : "{o}に書かれた設定を、表{t}で読んだ一覧（名前の前に付ける文字：{p}）"
   note "何も設定していない値の項目と、ほかの項目をまとめるだけの項目は、入らない。" := Adapter.settingsIn t p o
-reading_phrase lbDfHolds (t : Adapter.Json) (fs : List Adapter.Field) (p : String) (o : Adapter.Json) : "{o}が、Dataform のテーブル{t}の、設定の書かれる場所（名前の前に付ける文字：{p}、キーの表：{fs}）のオブジェクトである" := Adapter.Dataform.Holds t fs p o
+reading_phrase lbDfHolds (own : List Adapter.Field) (t : Adapter.Json) (fs : List Adapter.Field) (p : String) (o : Adapter.Json) : "{o}が、Dataform のテーブルか操作{t}の、設定の書かれる場所（名前の前に付ける文字：{p}、キーの表：{fs}、全体のキーの表：{own}）のオブジェクトである" := Adapter.Dataform.Holds own t fs p o
+reading_phrase lbDfAction (j : Adapter.Json) (n : String) (fs : List Adapter.Field) (t : Adapter.Json) : "{t}が、成果物{j}の、名前{n}のテーブルか操作である（その種類のキーの表：{fs}）" := Adapter.Dataform.ActionOf j n fs t
 reading_phrase lbDbtHolds (b : Bool) (e : Adapter.Json) (fs : List Adapter.Field) (p : String) (o : Adapter.Json) : "{o}が、dbt のモデル{e}の、設定の書かれる場所（名前の前に付ける文字：{p}、キーの表：{fs}）のオブジェクトである（利用者の決めたキーの受け入れ：{b}）" := Adapter.Dbt.Holds b e fs p o
 reading_phrase lbCustomAllowed (m : Adapter.Json) : "マニフェスト{m}で、利用者の決めたキーを受け入れるかどうか" := Adapter.Dbt.customAllowed m
 reading_phrase lbProgramTable (e : Adapter.Json) : "dbt のモデル{e}が、プログラムの作るテーブルかどうか" := Adapter.Dbt.isProgramTable e
@@ -45,8 +46,8 @@ reading_names Flowtract.Translate.step_contracted : "sha" => "SHA-256の計算",
 reading_names Flowtract.Adapter.setting_shown : "table" => "設定の表", "pre" => "接頭辞", "obj" => "設定の入れ物", "kv" => "書かれた項目", "f" => "表の項目"
 reading_names Flowtract.Adapter.Dataform.settings_answered : "j" => "成果物の値", "info" => "ノードの説明", "s" => "使っている設定", "table" => "設定の表", "f" => "表の項目", "pre" => "接頭辞"
 reading_names Flowtract.Adapter.Dbt.settings_answered : "c" => "作成のコンパイル結果", "i" => "増分のコンパイル結果", "fr" => "全件更新のコンパイル結果", "info" => "ノードの説明",
-  "s" => "使っている設定", "table" => "設定の表", "f" => "表の項目", "pre" => "接頭辞", "k" => "利用者のキーの名前"
-reading_names Flowtract.Adapter.Dataform.written_shown : "j" => "成果物の値", "info" => "ノードの説明", "t" => "テーブルの値", "table" => "設定の表", "pre" => "接頭辞", "obj" => "設定の入れ物", "kv" => "書かれた項目", "f" => "表の項目"
+  "s" => "使っている設定", "table" => "設定の表", "f" => "表の項目", "pre" => "接頭辞", "k" => "利用者のキーの名前", "kv" => "モデルの項目", "obj" => "設定の入れ物"
+reading_names Flowtract.Adapter.Dataform.written_shown : "j" => "成果物の値", "info" => "ノードの説明", "t" => "テーブルか操作の値", "fields" => "種類のキーの表", "table" => "設定の表", "pre" => "接頭辞", "obj" => "設定の入れ物", "kv" => "書かれた項目", "f" => "表の項目"
 reading_names Flowtract.Adapter.Dbt.written_shown : "c" => "作成のコンパイル結果", "i" => "増分のコンパイル結果", "fr" => "全件更新のコンパイル結果", "kv" => "モデルの項目", "info" => "ノードの説明",
   "table" => "設定の表", "pre" => "接頭辞", "obj" => "設定の入れ物", "x" => "書かれた項目", "f" => "表の項目"
 reading_names Flowtract.Translate.reading_outside : "sha" => "SHA-256の計算", "w" => "断った結果", "k" => "対象外の組合せ", "ds" => "理由の一覧", "d" => "理由", "rep" => "読み取りの報告", "tr" => "対象の報告"
@@ -84,7 +85,7 @@ reading_phrase lbUnavailable (u : Assist.Unavailable) : "欠けている情報{u
 reading_phrase lbFnOpen (f : Core.Fn) : "{f}が、値を定めきっていない組み込み関数かどうか" := f.isOpen
 
 reading_names Flowtract.Verify.unformalized_printed : "x" => "命題の無い条件"
-reading_names Flowtract.Verify.required_named : "t" => "入力テーブル", "p" => "列の名前の並び", "ps" => "書かれる場所の一覧", "l" => "確認事項のJSONの一覧", "before" => "前の文字", "after" => "後の文字"
+reading_names Flowtract.Verify.required_named : "t" => "入力テーブル", "p" => "列の名前の並び", "l" => "確認事項のJSONの一覧", "before" => "前の文字", "after" => "後の文字"
 reading_names Flowtract.Verify.read_twice_listed : "sha" => "SHA-256の計算", "si" => "変換の段の入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "p" => "一つ目の場所", "p'" => "二つ目の場所", "t" => "入力テーブル", "n" => "ノード", "q" => "問い合わせの計画", "l" => "確認事項のJSONの一覧"
 reading_names Flowtract.Verify.notes_scope : "en" => "対象の証拠", "cx" => "反例"
 reading_names Flowtract.coverage_success_creation : "p" => "対象の命題", "cv" => "証明の及ぶ範囲", "rd" => "要件の文", "w" => "実行の環境", "sem" => "実装の版の意味"
