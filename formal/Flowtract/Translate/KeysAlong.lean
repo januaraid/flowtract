@@ -171,17 +171,15 @@ theorem Trail.follows {env : GoogleSql.Tree.Env} {first : String → TableKey �
     exact ih (hy.item h1)
   | job _ ih => exact fun hy => ih ⟨hy.found, hy.named⟩
 
-/-- 意味: 成果物が宣言する、ノード `n` の最初の文の前から在りうるキー。自分のテーブルの外部キーのうち、指すテーブルが、この実行で先に作り直されるもの（`RawNode.renewed`）は、そのときに無くなっているので除く。 -/
-def StartsWith (n : RawNode) (t : String) (k : TableKey) : Prop := (t, k) ∈ n.known ∧ ∀ r, k.refers = some r → t = n.name → r.1 ∉ n.renewed
+/-- 意味: 成果物が宣言する、ノード `n` の最初の文の前から在りうるキー。自分のテーブルの外部キーのうち、もう無いと扱うもの（`RawNode.gone`）は除く。除いてよいのがどれかは、`linked_gone` が述べる。 -/
+def StartsWith (n : RawNode) (t : String) (k : TableKey) : Prop := (t, k) ∈ n.known ∧ ¬ (t = n.name ∧ k ∈ n.gone)
 
 theorem starts_known {n : RawNode} {t : String} {k : TableKey} (h : StartsWith n t k) : k ∈ keysOf n.knownFirst true t [] [] [] := by
   have : (t, k) ∈ n.knownFirst := by
     refine List.mem_filter.2 ⟨h.1, ?_⟩
     simp only [Bool.not_eq_true', Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
     by_cases e : t = n.name
-    · refine .inr (Bool.eq_false_iff.2 fun hc => ?_)
-      obtain ⟨r, hr, hm⟩ := Option.any_eq_true _ _ |>.1 hc
-      exact h.2 r hr e (List.contains_iff_mem.1 hm)
+    · exact .inr (Bool.eq_false_iff.2 fun hc => h.2 ⟨e, List.contains_iff_mem.1 hc⟩)
     · exact .inl e
   exact List.mem_filterMap.2 ⟨(t, k), this, by simp⟩
 

@@ -685,12 +685,26 @@ def Writer.writes (x : Writer) (w : String) : Bool :=
   let d := (ps.drop 1).headD []
   x.runs.any fun text => anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text)
 
+/-- 意味: 名前が `a` の要素が在って、そのすべてについて `p` が成り立つこと。 -/
+def everyNamed (writers : List Writer) (p : Writer → Bool) (a : String) : Bool := writers.any (·.name == a) && writers.all fun x => x.name != a || p x
+
+/-- 意味: 要素 `a` が、別の要素 `b` より先に動くと分かること。`down` は、成果物の述べる順序（`Reading.order`）を、先の要素ごとにまとめたもの（`edges`）。 -/
+def knownBefore (writers : List Writer) (down : Std.HashMap String (List String)) (a b : String) : Bool :=
+  a != b && ((everyNamed writers (·.first) a && !everyNamed writers (·.first) b) || (everyNamed writers (·.last) b && !everyNamed writers (·.last) a) || (reached down (down.size + 1) [a] {}).contains b)
+
+/-- **An entry whose place is not known counts as one between.** The key then can stand at the first statement, and the rows are checked there.
+
+意味: ノード `n` のテーブルの外部キー `k` が、`n` の始まりには、もう無いと扱えること。指すテーブルは、`n` の依存先で、`remade`（どの実行でも、作るノードが作り直すテーブル）にある。`k` を宣言するほかの要素のどれもが、その作り直しより先に動くか、`n` より後に動くと分かる。指すテーブルを作る要素が自分で宣言するなら、作り直した後でありうるので、「いいえ」。 -/
+def renews (byEntry : List (String × String × GoogleSql.TableKey)) (writers : List Writer) (remade : List String) (down : Std.HashMap String (List String)) (n : RawNode) (k : GoogleSql.TableKey) : Bool :=
+  k.refers.any fun r => n.declaredDeps.contains r.1 && remade.contains r.1 &&
+    byEntry.all fun x => x.2 != (n.name, k) || x.1 == n.origin || knownBefore writers down x.1 r.1 || knownBefore writers down n.origin x.1
+
 /-- A key is checked in the node that makes its table, and the check reads the table a foreign key refers to. Where no node makes that table it is an outside input of the node, whether or not its query reads it.
 
-意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、外部キーの指すテーブルのうち、もう無いキーのもの（`RawNode.renewed`）と、ほかの要素も書くもの（`RawNode.rewritten`）と、読むだけのテーブルの、確かめるキー（`RawNode.readKeys`）を加えたもの。
-ノードの書くテーブルの外部キーが指す、どのノードも作らないテーブル（`RawNode.refersOutside`）は、依存先に加える。`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`writers` は、成果物のすべての要素が送る SQL、`nodes` は、プロジェクトのノード、`beside` は、ノードが自分のもののほかに書くテーブルのすべて。 -/
+意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、ノードの始まりにはもう無いと扱う外部キー（`RawNode.gone`）と、ほかの要素も書くもの（`RawNode.rewritten`）と、読むだけのテーブルの、確かめるキー（`RawNode.readKeys`）を加えたもの。
+ノードの書くテーブルの外部キーが指す、どのノードも作らないテーブル（`RawNode.refersOutside`）は、依存先に加える。`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`writers` は、成果物のすべての要素が送る SQL、`nodes` は、プロジェクトのノード、`remade` と `down` は、`renews` のもの、`beside` は、ノードが自分のもののほかに書くテーブルのすべて。 -/
 def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (unread : List UnreadStatement) (writers : List Writer) (beside : List String) (keys : List (String × GoogleSql.TableKey))
-    (nodes : List RawNode) (n : RawNode) : RawNode :=
+    (nodes : List RawNode) (remade : List String) (down : Std.HashMap String (List String)) (n : RawNode) : RawNode :=
   let made (t : String) : Bool := nodes.any (·.name == t) || beside.contains t
   let reads (t : String) : Bool := n.declaredDeps.contains t && t != n.name && !n.beside.contains t
   { n with
@@ -698,8 +712,7 @@ def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (
     known := keys, keyedBy := byEntry, keysUnread := unread
     rewritten := (keys.map (·.1)).eraseDups.filter fun t => (t == n.name || n.beside.contains t) && writers.any fun x => x.name != n.origin && x.writes t
     readKeys := if n.kind.computed || n.external.isSome then [] else keys.filter fun k => reads k.1 && !made k.1 && k.2.refers.any fun r => reads r.1 && made r.1
-    renewed := (keys.filterMap fun k => if k.1 == n.name then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
-      n.declaredDeps.contains p && nodes.any fun m => m.name == p && m.remakes }
+    gone := (keys.filterMap fun k => if k.1 == n.name then some k.2 else none).eraseDups.filter (renews byEntry writers remade down n) }
 
 /-- 意味: 要素の SQL の文字列のどこかに、`AS` の無い `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
 def Writer.fills (x : Writer) (w : String) : Bool :=

@@ -79,6 +79,10 @@ reading_phrase kyBetween (n : Adapter.RawNode) (a b : String → List Tree.Store
 reading_phrase kyRestores (ts : List Schema.Table) (ws : List String) (ks : List (String × TableKey)) (s : Tree.Scope) (asks : List Tree.Command) (a b : String → List Tree.Stored) :
     "確認{asks}がすべて通れば、行が{b}のとき、{s}に見えるテーブルのどのキーも、読むだけのテーブルの外部キー{ks}も守られている（依存先は{ts}、ほかの要素も書くテーブルは{ws}、前の行は{a}）"
   note "ほかの要素が書かないテーブルの主キーは、前の行が守っていたとする。確認を作れない外部キーは除く。" := Translate.Restores ts ws ks s asks a b
+reading_phrase kyEndsBefore (ns : List Adapter.RawNode) (ws : List Adapter.Writer) (order : List (String × String)) (n : Adapter.RawNode) :
+    "{n}の始まりにもう無いと扱うどの外部キーも、参照先を{ns}のどれかがどの実行でも作り直し、それからそのノードまでの間に、ほかのどの要素も宣言し直さないことが、要素{ws}と、待ち合わせの順序{order}から分かる" := n.EndsBefore ns ws order
+reading_phrase kyGone (n : Adapter.RawNode) : "{n}の始まりに、もう無いと扱う外部キー" := n.gone
+reading_phrase kyOrder (r : Adapter.Reading) : "{r}の述べる、先に終わる要素とそれを待つ要素の組" := r.order
 reading_phrase kyWatched (ws : List Adapter.Writer) (n : Adapter.RawNode) : "{n}が書く、キーのあるテーブルを、プロジェクトのほかの要素も書くかどうかが、すべての要素の送る SQL {ws}のとおりに書かれている" := n.Watched ws
 reading_phrase kyLeading (ws ns : List String) (age : String → Schema.Expiry) (es : List Tree.Fading) (k : Tree.Known) (asks : List Tree.Command) :
     "確認{asks}を、行が欠けていてもよい形にして並べたもの（スクリプトの書くテーブルは{ns}、その期限は{age}、読むだけのテーブルの消えうる行は{es}、ほかの要素も書くテーブルは{ws}、前に分かっていることは{k}）" := Translate.leading ws ns age es k asks
@@ -123,8 +127,8 @@ reading_phrase kyHoldsMeanwhile (D : Tree.Decls) (desk : String → Translate.De
 reading_phrase kyEndsMeanwhile (D : Tree.Decls) (desk : String → Translate.Desk) (n : Adapter.RawNode) (path : String) (before : Tree.Scope) (texts : List String) (t : String) (k : TableKey) :
     "行が期限でどこで消えても、ノード{n}の、道筋{path}の文{texts}の終わりに、テーブル{t}に残る行が、指すテーブルの消える前の行について、キー{k}を守る（宣言は{D}、読み取りの材料は{desk}、最初の文から見えるものは{before}）" := Translate.EndsMeanwhile D desk n path before texts t k
 reading_phrase kyKeyEnded (desk : String → Translate.Desk) (n : Adapter.RawNode) (path : String) (before : Tree.Scope) (texts : List String) (t : String) (k : TableKey) :
-    "ノード{n}の、道筋{path}の文{texts}の終わりに、テーブル{t}の外部キー{k}が、もう無い（読み取りの材料は{desk}、最初の文から見えるものは{before}）"
-  note "指すテーブルが先に作り直され、どの文もほかの要素も宣言し直さない。作り直すとキーが無くなることは、外部で確認する前提である。" := Translate.KeyEnded desk n path before texts t k
+    "ノード{n}の、道筋{path}の文{texts}の終わりに、テーブル{t}にキー{k}が無い（読み取りの材料は{desk}、最初の文から見えるものは{before}）"
+  note "始まりにも在りえないか、文が無くし、どの文もほかの要素も宣言しない。始まりに、もう無いと扱った外部キーについては、参照先を作り直すとキーが無くなることが、外部で確認する前提である。" := Translate.KeyEnded desk n path before texts t k
 reading_phrase kyKeysMet (done : List Translate.Done) : "読み終えたノード{done}の読むか作るテーブルに在りうるキーの、テーブルの名前との一覧" := Translate.keysMet done
 reading_phrase kyAgesIn (done : List Translate.Done) (t : String) : "読み終えたノード{done}のどれかから見て、テーブル{t}の行が期限で消えうるかどうか" := Translate.agesIn done t
 reading_phrase kyWritesTo (e : Translate.Done) (t : String) : "{e}の文が、テーブル{t}を作るか、行を書きうるかどうか" := e.writesTo t
