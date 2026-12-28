@@ -528,7 +528,7 @@ FLOAT64 の値を持つ変数（STRUCT のフィールドや配列の要素に�
 | いま断る形 | 逃げ道 |
 |---|---|
 | `ROLLBACK TRANSACTION` | 戻す条件を先に調べ、書く前に `IF` で分ける。`COMMIT` で終わるトランザクションは扱う |
-| 文字列を計算できる `EXECUTE IMMEDIATE`（契約があっても） | 文字列の中の文を、スクリプトに直接書く |
+| `SET @@time_zone` を文字列で実行する `EXECUTE IMMEDIATE` | 下の `SET @@time_zone` と同じ |
 | `CREATE PROCEDURE` と、スクリプトの作った手続きの `CALL` | 本体を、呼ぶ所に直接書く |
 | `SET @@time_zone` | 関数ごとに `DATE(ts, 'Asia/Tokyo')` のように時間帯を書く |
 | 列を足すか、消すか、名前か型を変える `ALTER TABLE` | `CREATE OR REPLACE TABLE … AS SELECT` で書く |

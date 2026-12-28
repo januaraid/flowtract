@@ -27,7 +27,7 @@
 | FOR の 1 回分の行 | 変換のときに確かめて済 |  |
 | 行の無い FOR | 変換のときに確かめて済 |  |
 | BEGIN … END の終わり | 変換のときに確かめて済 |  |
-| EXECUTE IMMEDIATE | いまは断る（条件を仮定した証明はある） | 計算できる文字列だけ。INTO の列は、変数と同じ型だけ（違えば断る）。契約によるもの（計算できない文字列）は、変換のときに確かめて済で、下の、外の手続きの CALL と同じ条件が付く。計算できる文字列は、契約があっても、いまは断る。文字列が NULL のときに何が起きるかは、公式文書に無い（BigQuery で 1 回試したときは失敗した）ので、書かれた文の意味は、失敗、何もしないこと、INTO の変数が NULL になることのどれも許し、読んだ文は失敗する |
+| EXECUTE IMMEDIATE | 変換のときに確かめて済 | 計算できる文字列は、文字列の式、USING の値、INTO の変数と、中の文を比べる。その文字列を BigQuery が、読んだ文と読むことは、別に示すこととして残る。中の文の種類は、文字列の構文木とは比べない。INTO の列は、変数と同じ型だけ（違えば断る）。文字列が既定の時間帯を設定するものは、いまは断る。契約によるもの（計算できない文字列）には、下の、外の手続きの CALL と同じ条件が付く。文字列が NULL のときに何が起きるかは、公式文書に無い（BigQuery で 1 回試したときは失敗した）ので、書かれた文の意味は、失敗、何もしないこと、INTO の変数が NULL になることのどれも許し、読んだ文は失敗する |
 | スクリプトの作る手続きの CALL の始まり | いまは断る（条件を仮定した証明はある） | 既定の時間帯を設定した後のものと、OUT か INOUT の引数が配列のものは、断る。引数の値に、値かエラーのどちらかがあることを仮定する（検査が示すのは、定数、変数と、モデルに意味のある関数と型の変換からなる式だけ。引数の型と違う型は、暗黙に変換されるものを含む） |
 | その終わり | いまは断る（条件を仮定した証明はある） |  |
 | 外の手続きの CALL（契約による） | 変換のときに確かめて済 | 契約の述べる効果の全部を、読んだ文と比べる。書くテーブル、入れる変数、契約の関数、関数の読むテーブル、引数の数である。列の対応と、引数の式の中身は、比べない（解析器の答え）。処理が契約のとおりにすること（外で確認）と、引数と文字列の式に値かエラーのどちらかがあることは、別に示すこととして残る。開いたトランザクションの中と、既定の時間帯を設定した後のものは、断る |
@@ -229,7 +229,7 @@
 | キーや既定の値の検査が付く文 | `tables` | `Covers`。検査が、条件を満たす実行で何も変えないこと | `checked_matched`、`passed_checked_matched`、`keyChecks_weigh`、`tried_weighs`（`Said/Checks.lean`） | はい |
 | 列を変える `ALTER` | `alter` | `Altered` を読んだもの。`W.refuses` は `World.Alterable` から | `altered_read`、`alterOf_replaced`、`alter_told`、`alter_exact`。文の前の列が報告の挙げる列であることは `step_columns_before`、`known_schema_of_run` | P1-7 の担当 |
 | 落とす行の上の計算が付く `UPDATE`、`MERGE` | `tables`（場所が 2 つ以上） | `Covers`。加えた問い合わせが何も変えず、どれも同じ時点を読むこと | `Target.beside`、`Matched.tables` は、場所の並びに 1 つの意味を選ばせる | P1-7 の担当 |
-| 計算できる `EXECUTE IMMEDIATE` | `execute`、`lookup`、`into`、`intos` | `Prologue`（`Texts`、`Tests`）。計算した文字列と、解析器に渡した文字列が等しいこと。`World.read` は、解析器の答えが表すもの（信頼境界）で、計算は証明する | `textPieces`、`item_into`、`ReferenceInto.lean` | はい |
+| 計算できる `EXECUTE IMMEDIATE` | `execute`、`lookup`、`into`、`intos` | 済み（`Told` の側。`Said/Texts.lean`）。残るのは、`Prologue`（`Texts`、`Tests`）のうち、計算した文字列と、解析器に渡した文字列が等しいこと。`World.read` は、解析器の答えが表すもの（信頼境界）で、計算は証明する | `textPieces`、`item_into`、`ReferenceInto.lean` | はい |
 | スクリプトの手続きの `CALL` | `call` | `Calls`、`Backs`。写しの並びが、引数と変数の値を保つこと | `sound_opened`、`ReferenceCall.lean` | はい |
 | `CREATE PROCEDURE`、`CREATE FUNCTION` | `procedure`、`function` | `Creates`。本体の検査で断られないことを、示す前提に結び付けること。後の呼び出しを本体に置き換えること（`VarTypes.Sees`） | `Tree.item_rewritten`、`item_inner` | はい |
 | トランザクション | `committed`、`undone` | `Undoes`。`written` は、`BEGIN` までに書いた行が、読む列に合うこと、`before` は、書いたとは限らないテーブルの、スクリプトの前の中身についての前提。`undone` の `Calm` は、`Code.Plain.calm` から | `committed_matched`、`undone_matched`、`made_restored`、`Matched.made`、`Matched.altered`、`step_rollbacks`、`WrittenItems.rollback`、`ReferenceUndo.lean` | はい |

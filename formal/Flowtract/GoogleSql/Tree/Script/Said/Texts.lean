@@ -294,19 +294,18 @@ end
 
 /-! ## The check -/
 
-/-- 意味: 読んだ文 `x` が、`TextOf` の形なら、確かめる文字列の式と文字列。式は、`settledB` を通るものだけ。 -/
-def toldB (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty → Ty → Bool → Bool) (Γ : Scene) (x : Reading α) : Option (Expr × String) :=
+/-- 意味: 読んだ文 `x` が、`TextOf` の形なら、確かめる文字列の式と文字列。 -/
+def toldB (x : Reading α) : Option (Expr × String) :=
   if x.on then
     match x.stmt with
     | .other c => match (Original.other c).value? with
       | some (_, .call f _ [e, .lit _ (.string t) _ _]) =>
-        if (f.name = "GoogleSQL:$equal" ∧ f.safe = false) ∧ partOf e = none ∧ (e.type.sql?.any (·.storedAsIs)) = true ∧ settledB ok okc (Γ.vars.map fun y => (y.1, y.2.1)) n e = true then some (e, t) else none
+        if (f.name = "GoogleSQL:$equal" ∧ f.safe = false) ∧ partOf e = none ∧ (e.type.sql?.any (·.storedAsIs)) = true then some (e, t) else none
       | _ => none
     | _ => none
   else none
 
-theorem toldB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc : Ty → Ty → Bool → Bool} (hQ : ∀ M, Q M → M.Settles ok okc) {x : Reading α} {y : Expr × String} (h : toldB n ok okc Γ x = some y)
-    (hv : VarTypes.Sees x.vars Γ) : TextOf W S P wr Q Γ x y.1 y.2 := by
+theorem toldB_ok {x : Reading α} {y : Expr × String} (h : toldB x = some y) (hv : VarTypes.Sees x.vars Γ) (ht : ∀ m s M, Like W S P wr Γ m s → Q M → ∃ r, W.Eval M m y.1 r) : TextOf W S P wr Q Γ x y.1 y.2 := by
   unfold toldB at h
   split at h
   · rename_i h0
@@ -317,24 +316,23 @@ theorem toldB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc :
         split at h
         · rename_i h3
           cases h
-          obtain ⟨h3, h4, h5, h6⟩ := h3
+          obtain ⟨h3, h4, h5⟩ := h3
           obtain ⟨q, h5, h7⟩ := (Option.any_eq_true _ _).1 h5
-          exact ⟨h0, hv, ⟨q, h5, h7⟩, fun _ _ M hm hM => settledB_ok (hQ M hM) hm h6, c, _, _, h1, h2, _, _, _, _, _, _, rfl, h3, rfl, h4, rfl⟩
+          exact ⟨h0, hv, ⟨q, h5, h7⟩, ht, c, _, _, h1, h2, _, _, _, _, _, _, rfl, h3, rfl, h4, rfl⟩
         · cases h
       · cases h
     · cases h
   · cases h
 
-/-- 意味: 読んだ文 `x` が、`Used` の形なら、値の変数の名前と、値の式。式の型は、変数の型と同じで、式は、`settledB` を通るものだけ。 -/
-def usedB (P : String → Bool) (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty → Ty → Bool → Bool) (Γ : Scene) (x : Reading α) : Option (String × Expr) :=
+/-- 意味: 読んだ文 `x` が、`Used` の形なら、値の変数の名前と、値の式。式の型は、変数の型と同じ。 -/
+def usedB (P : String → Bool) (x : Reading α) : Option (String × Expr) :=
   if x.on then
     match putsOf x.stmt with
-    | some (d, t, e) => if P d = true ∧ t.sql?.isSome = true ∧ Ty.steady t = true ∧ e.type = t ∧ settledB ok okc (Γ.vars.map fun y => (y.1, y.2.1)) n e = true then some (d, e) else none
+    | some (d, t, e) => if P d = true ∧ t.sql?.isSome = true ∧ Ty.steady t = true ∧ e.type = t then some (d, e) else none
     | none => none
   else none
 
-theorem usedB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc : Ty → Ty → Bool → Bool} (hQ : ∀ M, Q M → M.Settles ok okc) {x : Reading α} {u : String × Expr} (h : usedB P n ok okc Γ x = some u)
-    (hv : VarTypes.Sees x.vars Γ) : Used W S P wr Q Γ x u := by
+theorem usedB_ok {x : Reading α} {u : String × Expr} (h : usedB P x = some u) (hv : VarTypes.Sees x.vars Γ) (ht : ∀ m s M, Like W S P wr Γ m s → Q M → ∃ r, W.Eval M m u.2 r) : Used W S P wr Q Γ x u := by
   unfold usedB at h
   split at h
   · rename_i h0
@@ -343,28 +341,36 @@ theorem usedB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc :
       split at h
       · rename_i h2
         cases h
-        obtain ⟨h2, h3, h4, rfl, h5⟩ := h2
-        exact ⟨h0, hv, h2, ⟨_, ⟨h3, h4, .inl (coercion_own _), taken_keep (coercion_own _)⟩, putsOf_ok h1⟩, fun _ _ M hm hM => settledB_ok (hQ M hM) hm h5⟩
+        obtain ⟨h2, h3, h4, rfl⟩ := h2
+        exact ⟨h0, hv, h2, ⟨_, ⟨h3, h4, .inl (coercion_own _), taken_keep (coercion_own _)⟩, putsOf_ok h1⟩, ht⟩
       · cases h
     · cases h
   · cases h
 
-/-- 意味: 読んだ文 `x` が、`Tried` の形であること。`vars` は、見える変数の名前と型。 -/
-def triedB (n : Nat) (ok : Fn → List Int → Ty → Nat → Bool) (okc : Ty → Ty → Bool → Bool) (vars : List (String × Ty)) (x : Reading α) : Bool :=
-  x.on && match x.stmt with
-    | .other c => ((Original.other c).value?).any fun y => settledB ok okc vars n y.2
-    | _ => false
+/-- 意味: 読んだ文 `x` が、`Tried` の形なら、その条件。 -/
+def triedB (x : Reading α) : Option Expr :=
+  if x.on then
+    match x.stmt with
+    | .other c => ((Original.other c).value?).map (·.2)
+    | _ => none
+  else none
 
-theorem triedB_ok {n : Nat} {ok : Fn → List Int → Ty → Nat → Bool} {okc : Ty → Ty → Bool → Bool} (hQ : ∀ M, Q M → M.Settles ok okc) {x : Reading α}
-    (h : triedB n ok okc (Γ.vars.map fun y => (y.1, y.2.1)) x = true) (hv : VarTypes.Sees x.vars Γ) : Tried W S P wr Q Γ x := by
+theorem triedB_ok {x : Reading α} {b : Expr} (h : triedB x = some b) (hv : VarTypes.Sees x.vars Γ) (ht : ∀ m s M, Like W S P wr Γ m s → Q M → ∃ r, W.Eval M m b r) : Tried W S P wr Q Γ x := by
   unfold triedB at h
-  rw [Bool.and_eq_true] at h
-  obtain ⟨h0, h⟩ := h
   split at h
-  · rename_i c h1
-    obtain ⟨⟨k, b⟩, h2, h3⟩ := (Option.any_eq_true _ _).1 h
-    exact ⟨h0, hv, c, k, b, h1, h2, fun _ _ M hm hM => settledB_ok (hQ M hM) hm h3⟩
+  · rename_i h0
+    split at h
+    · rename_i c h1
+      obtain ⟨⟨k, b'⟩, h2, rfl⟩ := Option.map_eq_some_iff.1 h
+      exact ⟨h0, hv, c, k, _, h1, h2, ht⟩
+    · cases h
   · cases h
+
+/-- 意味: 式の中の、値を取り出す副問い合わせの走査。CAST と、型の制限を当てはめる関数の中も見る。 -/
+def scanOf : Expr → Option Scan
+  | .subquery _ "SCALAR" [] none s => some s
+  | .cast _ e _ | .call _ _ (e :: _) => scanOf e
+  | _ => none
 
 end Reference
 

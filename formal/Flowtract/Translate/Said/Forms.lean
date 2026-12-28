@@ -53,7 +53,7 @@ def KeepsTold (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat)
 theorem generates_on {M : Meaning} (h : Generates M) (u : Nat) : Generates (M.on u) := ⟨h.1, h.2, h.3⟩
 
 /-- What a check says does not depend on the moment either. -/
-theorem judging_on {M : Meaning} (h : M.Judging) (u : Nat) : (M.on u).Judging := ⟨h.1, h.2⟩
+theorem judging_on {M : Meaning} (h : M.Judging) (u : Nat) : (M.on u).Judging := ⟨h.1, h.2, h.3⟩
 
 /-- GENERATE_ARRAY and arrays written out have their meaning in every world: no contract of the project has their names. -/
 theorem case_makes (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (w : GoogleSql.Core.World) (m : String) : Generates (GoogleSql.Tree.meaning (d.caseDecls cs p) w m) :=
@@ -72,7 +72,7 @@ theorem told_places {Es : Nat → Part → Option GoogleSql.Tree.Reference.Effec
     (hA : ∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) (hZ : ∀ j k z, z ≠ none → Generates (W.meaning j k z)) (o : Nat) {r : Flow (GoogleSql.Tree.Reading Part)} (hu : ∀ a ∈ r.every, a.Uses rd wr)
     {code : Code} {p : Flow Part} {Γ Γ' : Scene} {j : Nat} (hc : Told S' P rd wr (AnyAt D world) (partKind Es j) W Γ code p r Γ') :
     Matched W S' P rd wr (Placed fun i => CanAt D world names is (o + i)) (places Part) Γ code r.numbered Γ' := by
-  refine GoogleSql.Tree.Reference.told_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) (fun k M hM => ?_) (fun m N hN => ?_)
+  refine GoogleSql.Tree.Reference.told_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) (fun k M hM => ?_) (fun k M hM => ?_) (fun m N hN => ?_)
     (GoogleSql.Tree.Reference.placed_some fun _ _ => ⟨_, 0, 0, rfl⟩) hS (fun j k => let ⟨_, u, e⟩ := hA "" j k; e ▸ judging_on (judges _ _) u) hP hc _ ?_ hu
   · unfold GoogleSql.Tree.Reference.Placed
     rw [ite_eq_left ha]
@@ -84,6 +84,8 @@ theorem told_places {Es : Nat → Part → Option GoogleSql.Tree.Reference.Effec
   · obtain ⟨k', n, u, rfl⟩ := hM
     have := limits (world k k' n) n
     exact ⟨this.same, this.fits⟩
+  · obtain ⟨k', n, u, rfl⟩ := hM
+    exact (judging_on (judges _ _) u).compares
   · unfold GoogleSql.Tree.Reference.World.At at hN
     subst hN
     by_cases hz : m.zone = none

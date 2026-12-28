@@ -114,7 +114,7 @@ variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} 
 * `f` — 読んだ文 -/
 theorem Matched.anew {p : Code} {f : Flow α} {I J : AtPlace} (hw : ∀ n x, Γ.holds n x → I n x) (h : Matched W S P rd wr Can R { Γ with holds := I } p f Γ')
     (hj : ∀ {n m t}, p.Run W n m (.on t) → I.Met m.tables → J.Met t.tables) : Matched W S P rd wr Can R Γ p f { Γ' with holds := J } :=
-  .holds (h.weaker hw) fun hm hr _ => hj hr fun n => hw n _ (hm.holds n)
+  .holds (h.weaker hw) fun hm hr _ _ => hj hr fun n => hw n _ (hm.holds n)
 
 theorem steps_one {M : Meaning} {m : Memory} {c : Command} {st t : State} (h : W.Steps M m [c] st (some (.ok t))) : Step.Ev (m.meaning M) W.there (W.before st M) st c (.ok t) := by
   obtain ⟨x, h1, h2⟩ := h

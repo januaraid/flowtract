@@ -5,20 +5,20 @@ import Flowtract.GoogleSql.Tree.Script.Said.Meanings
 # Flowtract.GoogleSql.Tree.Script.Said.Serves — the check that statements serve the contracts of processing outside the script
 
 `servesB` computes, from the trees the analyzer gave, what `outside_matched` asks of the statements that were read for a CALL or a computed text: the claims of the contracts and the parts of `Serves`. What it does not decide are the
-sets of tables that are read and written (`rd`, `wr`), which are hypotheses of `servesB_ok`. `judging_meaning`: the meaning of a node knows IS NULL and NOT.
+sets of tables that are read and written (`rd`, `wr`), which are hypotheses of `servesB_ok`. `judging_meaning`: the meaning of a node knows IS NULL, NOT and =.
 -/
 
 namespace Flowtract.GoogleSql.Tree.Reference
 
 open Core (Value Err Each SqlType)
 
-/-- 題名: 契約が宣言していなければ、`IS NULL` と `NOT` は、どの世界でもその意味を持つ
+/-- 題名: 契約が宣言していなければ、`IS NULL`、`NOT` と `=` は、どの世界でもその意味を持つ
 
 変数:
 * `D` — 登録された宣言
 * `w` — 世界
 * `node` — ノード -/
-theorem judging_meaning {D : Decls} {w : Core.World} {node : String} (hD : ∀ e ∈ D.externs, e.name ≠ "GoogleSQL:$is_null" ∧ e.name ≠ "GoogleSQL:$not") : (meaning D w node).Judging := by
+theorem judging_meaning {D : Decls} {w : Core.World} {node : String} (hD : ∀ e ∈ D.externs, e.name ≠ "GoogleSQL:$is_null" ∧ e.name ≠ "GoogleSQL:$not" ∧ e.name ≠ "GoogleSQL:$equal") : (meaning D w node).Judging := by
   constructor
   · intro f t v hf hs
     have h1 : scalarCallee D f = none := leaf_of (List.all_eq_true.2 fun e he => decide_eq_true (by rw [hf]; exact (hD e he).1))
@@ -35,7 +35,7 @@ theorem judging_meaning {D : Decls} {w : Core.World} {node : String} (hD : ∀ e
     rw [h3, hf, hs]
     rfl
   · intro f t b hf hs
-    have h1 : scalarCallee D f = none := leaf_of (List.all_eq_true.2 fun e he => decide_eq_true (by rw [hf]; exact (hD e he).2))
+    have h1 : scalarCallee D f = none := leaf_of (List.all_eq_true.2 fun e he => decide_eq_true (by rw [hf]; exact (hD e he).2.1))
     have h2 : freshOf f.name = none := by rw [hf]; decide +kernel
     have h3 : typedOf f = none := by
       unfold typedOf
@@ -48,6 +48,7 @@ theorem judging_meaning {D : Decls} {w : Core.World} {node : String} (hD : ∀ e
     unfold calledFor
     rw [h3, hf, hs]
     rfl
+  · exact comparing_meaning fun e he => (hD e he).2.2
 
 variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Γ : Scene} {Q : Meaning → Prop} {hs : List (String × Ty)}
 

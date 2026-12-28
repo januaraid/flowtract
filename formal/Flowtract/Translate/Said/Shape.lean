@@ -1,4 +1,3 @@
-import Flowtract.GoogleSql.Tree.Script.Said.Marks
 import Flowtract.GoogleSql.Tree.Script.Said.Plain
 import Flowtract.Translate.Said.Candidate
 import Flowtract.Translate.Said.Kinds
@@ -15,7 +14,7 @@ left to show of each (`Reference.Owed`), or the reason why there is none.
 namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Tree
-open Flowtract.GoogleSql.Tree.Reference (Code Owed Seen FunTest follow need orElse isDone mark marks Effects)
+open Flowtract.GoogleSql.Tree.Reference (Code Owed Seen FunTest follow need orElse isDone mark marks touchedOf Effects)
 open Flowtract.GoogleSql.Tree.Control (Flow Prog)
 
 /-- 意味: ジョブの文字列から読んだスクリプト。繰り返しには、計算した回数が付いている（`withRounds`）。読めなければ「なし」。 -/
@@ -69,13 +68,13 @@ def Desk.factsOf (t : Desk) : Nat → Scope → List String → Option (List (Li
               | _ => none) :: rest
       | _ => none
 
-/-- 意味: ジョブ `j` の検査。`E` は、外の処理について契約の述べる効果、`s` は、ジョブの前に見えるもの、`P` は、Flowtract がスクリプトの中に作るテーブルの名前であること。返すのは、書かれたスクリプト、後に見えるもの、別に示すこと。 -/
-def shapeOf (E : Nat → Part → Option Effects) (j : Nat) (P : String → Bool) (s : Seen) (p : Prog Part) (x : ReadJob Part) (qs : List (Part × Fact)) : Except String (Code × Seen × List (Owed)) := do
+/-- 意味: ジョブ `j` の検査。`E` は、外の処理について契約の述べる効果、`s` は、ジョブの前に見えるもの、`P` は、Flowtract がスクリプトの中に作るテーブルの名前であること。返すのは、書かれたスクリプト、読んだ文が書くか消すテーブルの名前、後に見えるもの、別に示すこと。 -/
+def shapeOf (E : Nat → Part → Option Effects) (j : Nat) (P : String → Bool) (s : Seen) (p : Prog Part) (x : ReadJob Part) (qs : List (Part × Fact)) : Except String (Code × List String × Seen × List (Owed)) := do
   let (r, rest) ← orElse "what was read is not in the order of the script" (GoogleSql.Tree.readFlow (mark 0) false p.unroll (withMeanings (marks x.2.flatten.length) x.2))
   need rest.isEmpty "more was read than the script has places" <| do
     let code ← candidate (varTableOf j) (E j) (fun a => qs.lookup a) p r
     let (s', p', r', os) ← follow FunTest.called P (partKind E j) 4096 code s false p.unroll r
-    need (isDone p' && isDone r') "a part of the script is left over" (.ok (code, s', os))
+    need (isDone p' && isDone r') "a part of the script is left over" (.ok (code, touchedOf r, s', os))
 
 /-- 意味: `P` の名前と、`used` にある名前。 -/
 def jobNames (P : String → Bool) (used : List String) (n : String) : Bool := P n || used.contains n
@@ -94,9 +93,9 @@ structure ShapedJob where
 def shapesOf (E : Nat → Part → Option Effects) (P lasts : String → Bool) : List String → Nat → Seen → List (Prog Part) → List (ReadJob Part) → List (List (Part × Fact)) → Except String (List ShapedJob)
   | _, _, _, [], [], _ => .ok []
   | used, j, s, p :: ps, x :: js, qs => do
-    let (c, s', os) ← shapeOf E j (jobNames P used) s p x (qs.headD [])
-    need (c.plain && !c.returns) "a part of the script calls another text, or returns" do
-      let rest ← shapesOf E P lasts (used ++ c.marks.filter (!lasts ·)) (j + 1) { vars := [], funs := s'.funs.filter (lasts ·.1) } ps js qs.tail
+    let (c, ms, s', os) ← shapeOf E j (jobNames P used) s p x (qs.headD [])
+    need (!c.returns) "a part of the script returns" do
+      let rest ← shapesOf E P lasts (used ++ ms.filter (!lasts ·)) (j + 1) { vars := [], funs := s'.funs.filter (lasts ·.1) } ps js qs.tail
       .ok (⟨c, used, os⟩ :: rest)
   | _, _, _, _, _, _ => .error "the jobs that were read are not the jobs of the node"
 

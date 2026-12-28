@@ -86,7 +86,7 @@ theorem verified_written (i : Input) (L : Project)
 | トランザクションの中で、期限により行が消えない（`Calm`） | `Told.undone`、`Matched.undone` | 目標の側は、開いているトランザクションの文の間にも行が消えることを許す（`plannedOf` が、どの文の後にも置く）。だから、`COMMIT` の形では要らない | `ROLLBACK` の形にだけ残る。いまは断る |
 | ROLLBACK が戻すテーブルが、BEGIN の前に在って列が合う（`Stood`） | `Told.undone` | 変換が計算する | 残る。いまは断る |
 | 時間帯を設定した後の、GENERATE_ARRAY の意味（`Generates`） | `step_told_run` | 定理 | 残る。`SET @@time_zone` は、それまで断る |
-| 計算した EXECUTE IMMEDIATE の文字列の構文木が、その文字列を表す | `Prologue` の `W.read m t` | 定理か、断る。この計算は Flowtract のものなので、信頼境界には入れない | 残る |
+| 計算した EXECUTE IMMEDIATE の文字列を、BigQuery が、読んだ文と読む（`reads`、`picks`） | `Owed.Met`、`Prologue` の `W.read m t` | 定理。確かめる文と中の文を同じ文字列から書くことは `EffectsDeclared` にあり、USING の値を書き込むことと、解析器の答えにつなぐことが要る。書き込みは Flowtract のものなので、信頼境界には入れない | **残る。報告に載っていない** |
 | 後の文の時刻が、前の文の時刻より早くならない | `World.Ages` | 示す前提（公式文書に無い。答えの文に名前を挙げた） | 済 |
 | 構文木と、解析器の答えが、書かれた文字列を表す | `Says`、`t.parsed` | 信頼境界 | 述べてある |
 | 送る文が、枠組みの標準の文である。閉包の外の者が書かない。ノードがどれも成功する順に実行される | 示す前提 | 示す前提 | 済 |
@@ -101,7 +101,7 @@ theorem verified_written (i : Input) (L : Project)
 | 形 | 足りないもの | 利用者の逃げ道 |
 |---|---|---|
 | ROLLBACK | 組み立て（`candidate`）と、`Told.undone` の条件（`fresh`、`Stood`、`Calm`）の計算。`Told` と `Matched` の構成子はある | 書く前に `IF` で分ける |
-| 計算できる文字列の EXECUTE IMMEDIATE | `Told` の構成子と、文字列の構文木が文字列を表すこと。`Matched.execute` などはある | 文を直接書く |
+| 既定の時間帯を設定する文字列の EXECUTE IMMEDIATE | `SET @@time_zone` と同じ | 関数ごとに時間帯を書く |
 | CREATE PROCEDURE、スクリプトの手続きの CALL | `Told` の構成子（手続きの見える範囲と、引数の受け渡し）。`Matched.call`、`Matched.procedure` はある | 本体を直接書く |
 | SET @@time_zone | 設定の後の文についての `Stands`（いまは、時間帯の設定が無い所だけを述べる）と、`Generates` | 関数ごとに時間帯を書く |
 | 列を変える ALTER | 書かれた操作から `Code.alter` を組み立てること。`Matched.alter` はある | `CREATE OR REPLACE TABLE … AS SELECT` |

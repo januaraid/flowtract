@@ -42,7 +42,7 @@ def Desk.effectsAt (t : Desk) (texts : List String) (j : Nat) (a : Part) : Optio
   | .execute x => (GoogleSql.Tree.textAt sql a.span).bind fun whole => t.declared j whole true x.values.length (x.into[·]?)
   | _ => none
 
-/-- 意味: ジョブ `j` のスクリプトの場所の、`Told` での役目。変数は、そのテーブルの名前で言う（`varTableOf`）。名前も、文の種類と対象も、書かれた型も、構文木だけから取る。`E` は、外の処理について契約の述べる効果（`Desk.effectsAt`）。`SET @@time_zone`、スクリプトが作った手続きの CALL、契約の無い EXECUTE IMMEDIATE、CREATE PROCEDURE、CREATE TABLE FUNCTION は、証明が扱わない `other` である。 -/
+/-- 意味: ジョブ `j` のスクリプトの場所の、`Told` での役目。変数は、そのテーブルの名前で言う（`varTableOf`）。名前も、文の種類と対象も、書かれた型も、構文木だけから取る。`E` は、外の処理について契約の述べる効果（`Desk.effectsAt`）。`SET @@time_zone`、スクリプトが作った手続きの CALL、CREATE PROCEDURE、CREATE TABLE FUNCTION は、証明が扱わない `other` である。 -/
 def partKind (E : Nat → Part → Option Effects) (j : Nat) (a : Part) : PlaceKind := match a.shape with
   | .statement _ | .routine _ | .change => .plain a.kind
   | .set name _ => .sets (varTableOf j name)
@@ -59,7 +59,8 @@ def partKind (E : Nat → Part → Option Effects) (j : Nat) (a : Part) : PlaceK
   | .transaction true _ => .begins
   | .transaction false none => .commits
   | .transaction false (some _) => .undoes
-  | .execute _ | .outside .. => match E j a with
+  | .execute x => .text x.values.length (x.into.map (varTableOf j)) (E j a)
+  | .outside .. => match E j a with
     | some e => .outside e
     | none => .other
   | .defined _ | .tableFunction .. | .other _ | .call _ | .back _ | .zone _ => .other

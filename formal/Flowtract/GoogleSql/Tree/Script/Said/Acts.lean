@@ -11,10 +11,11 @@ namespace Flowtract.GoogleSql.Tree
 
 open Core (Value Err Each)
 
-/-- 意味: `M` で、`IS NULL` と `NOT` が、値から決まる結果を持つこと。 -/
+/-- 意味: `M` で、`IS NULL`、`NOT` と `=` が、値から決まる結果を持つこと。 -/
 structure Meaning.Judging (M : Meaning) : Prop where
   isNull : ∀ (f : Fn) (t : Ty) (v : Value), f.name = "GoogleSQL:$is_null" → f.safe = false → M.scalar f [] t [v] (.ok (some (.bool v.isNone)))
   negates : ∀ (f : Fn) (t : Ty) (b : Bool), f.name = "GoogleSQL:$not" → f.safe = false → M.scalar f [] t [some (.bool b)] (.ok (some (.bool !b)))
+  compares : M.Comparing
 
 namespace Reference
 

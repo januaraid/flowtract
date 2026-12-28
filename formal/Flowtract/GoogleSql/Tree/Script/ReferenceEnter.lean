@@ -45,6 +45,42 @@ def Spares (R : Parts α) (n : String) : Flow α → Prop
   | .ifs _ _ _ yes no r => Spares R n yes ∧ Spares R n no ∧ Spares R n r
   | .guarded b _ h r => Spares R n b ∧ Spares R n h ∧ Spares R n r
 
+/-- What every statement keeps that spares `n`, and every loss of rows, the whole script keeps. -/
+theorem ends_carry {n : String} {ρ : State → State → Prop} (h0 : ∀ s, ρ s s) (h1 : ∀ {s t u}, ρ s t → ρ t u → ρ s u) {g : Nat → String → List Value → Prop} (hw : ∀ {k s t}, s.Worn (g k) t → ρ s t)
+    (ho : ∀ {s t : State}, t.lookup n = s.lookup n → ρ s t) : ∀ {f : Flow α} {s : State × Nat} {o : Out (State × Nat)}, Spares R n f → (readsAny Can g R E S).Ends f s o → match o with | .on u | .fail u => ρ s.1 u.1
+  | .done, _, _, _, h | .raise .., _, _, _, h => by cases h; exact h0 _
+  | .stmt a r, s, o, hn, h => by
+    have one : ∀ {x}, (readsAny Can g R E S).step a s x → match x with | .on u | .fail u => ρ s.1 u.1 := by
+      rintro _ ⟨k, M, st, x, _, _, hs, h, rfl⟩
+      cases x with
+      | on t => exact h1 (hw hs) (ho (step_spares hn.1 h))
+      | fail t => obtain ⟨rfl, _⟩ := h; exact hw hs
+    rcases h with ⟨t, rfl, h2⟩ | ⟨t, h2, h3⟩
+    · exact one h2
+    · have := ends_carry h0 h1 hw ho hn.2 h3
+      cases o <;> exact h1 (one h2) this
+  | .ifs c _ _ yes no r, s, o, hn, h => by
+    have test : ∀ {b t}, (readsAny Can g R E S).test c s b t → ρ s.1 t.1 := by
+      rintro _ _ ⟨k, _, _, _, _, hs, _, rfl⟩; exact hw hs
+    have go : ∀ {x}, (readsAny Can g R E S).choice c ((readsAny Can g R E S).Ends yes) ((readsAny Can g R E S).Ends no) s x → match x with | .on u | .fail u => ρ s.1 u.1 := by
+      rintro x (⟨t, h2, rfl⟩ | ⟨t, h2, h3⟩ | ⟨t, h2, h3⟩)
+      · exact test h2
+      · have := ends_carry h0 h1 hw ho hn.1 h3; cases x <;> exact h1 (test h2) this
+      · have := ends_carry h0 h1 hw ho hn.2.1 h3; cases x <;> exact h1 (test h2) this
+    rcases h with ⟨t, rfl, h2⟩ | ⟨t, h2, h3⟩
+    · exact go h2
+    · have := ends_carry h0 h1 hw ho hn.2.2 h3
+      cases o <;> exact h1 (go h2) this
+  | .guarded b _ q r, s, o, hn, h => by
+    have go : ∀ {x}, Control.caught ((readsAny Can g R E S).Ends b s) ((readsAny Can g R E S).Ends q) x → match x with | .on u | .fail u => ρ s.1 u.1 := by
+      rintro x (⟨t, h2, rfl⟩ | ⟨t, h2, h3⟩)
+      · exact ends_carry h0 h1 hw ho hn.1 h2
+      · have := ends_carry h0 h1 hw ho hn.2.1 h3; cases x <;> exact h1 (ends_carry h0 h1 hw ho (o := .fail t) hn.1 h2) this
+    rcases h with ⟨t, rfl, h2⟩ | ⟨t, h2, h3⟩
+    · exact go h2
+    · have := ends_carry h0 h1 hw ho hn.2.2 h3
+      cases o <;> exact h1 (go h2) this
+
 /-- 題名: 読んだスクリプトが普通に終わっても失敗しても、どの文も書かず、期限で行も消えないテーブルの内容は、変わらない
 
 変数:
@@ -57,41 +93,29 @@ def Spares (R : Parts α) (n : String) : Flow α → Prop
 * `f` — 読んだスクリプト
 * `s` — 始まりの状態
 * `o` — 終わり方 -/
-theorem ends_keeps {n : String} {g : Nat → String → List Value → Prop} (hg : ∀ k r, ¬ g k n r) : ∀ {f : Flow α} {s : State × Nat} {o : Out (State × Nat)}, Spares R n f → (readsAny Can g R E S).Ends f s o →
-    match o with | .on u | .fail u => u.1.lookup n = s.1.lookup n
-  | .done, _, _, _, h | .raise .., _, _, _, h => by cases h; rfl
-  | .stmt a r, s, o, hn, h => by
-    have one : ∀ {x}, (readsAny Can g R E S).step a s x → match x with | .on u | .fail u => u.1.lookup n = s.1.lookup n := by
-      rintro _ ⟨k, M, st, x, _, _, hw, h, rfl⟩
-      have hw := hw.same (n := n) (hg k)
-      cases x with
-      | on t => exact (step_spares hn.1 h).trans hw
-      | fail t => obtain ⟨rfl, _⟩ := h; exact hw
-    rcases h with ⟨t, rfl, h1⟩ | ⟨t, h1, h2⟩
-    · exact one h1
-    · have := ends_keeps hg hn.2 h2
-      cases o <;> exact this.trans (one h1)
-  | .ifs c _ _ yes no r, s, o, hn, h => by
-    have test : ∀ {b t}, (readsAny Can g R E S).test c s b t → t.1.lookup n = s.1.lookup n := by
-      rintro _ _ ⟨k, _, _, _, _, hw, _, rfl⟩; exact hw.same (hg k)
-    have go : ∀ {x}, (readsAny Can g R E S).choice c ((readsAny Can g R E S).Ends yes) ((readsAny Can g R E S).Ends no) s x → match x with | .on u | .fail u => u.1.lookup n = s.1.lookup n := by
-      rintro x (⟨t, h1, rfl⟩ | ⟨t, h1, h2⟩ | ⟨t, h1, h2⟩)
-      · exact test h1
-      · have := ends_keeps hg hn.1 h2; cases x <;> exact this.trans (test h1)
-      · have := ends_keeps hg hn.2.1 h2; cases x <;> exact this.trans (test h1)
-    rcases h with ⟨t, rfl, h1⟩ | ⟨t, h1, h2⟩
-    · exact go h1
-    · have := ends_keeps hg hn.2.2 h2
-      cases o <;> exact this.trans (go h1)
-  | .guarded b _ q r, s, o, hn, h => by
-    have go : ∀ {x}, Control.caught ((readsAny Can g R E S).Ends b s) ((readsAny Can g R E S).Ends q) x → match x with | .on u | .fail u => u.1.lookup n = s.1.lookup n := by
-      rintro x (⟨t, h1, rfl⟩ | ⟨t, h1, h2⟩)
-      · exact ends_keeps hg hn.1 h1
-      · have := ends_keeps hg hn.2.1 h2; cases x <;> exact this.trans (ends_keeps hg (o := .fail t) hn.1 h1)
-    rcases h with ⟨t, rfl, h1⟩ | ⟨t, h1, h2⟩
-    · exact go h1
-    · have := ends_keeps hg hn.2.2 h2
-      cases o <;> exact this.trans (go h1)
+theorem ends_keeps {n : String} {g : Nat → String → List Value → Prop} (hg : ∀ k r, ¬ g k n r) {f : Flow α} {s : State × Nat} {o : Out (State × Nat)} (hn : Spares R n f) (h : (readsAny Can g R E S).Ends f s o) :
+    match o with | .on u | .fail u => u.1.lookup n = s.1.lookup n := by
+  have := ends_carry (ρ := fun s t => t.lookup n = s.lookup n) (fun _ => rfl) (fun h h' => h'.trans h) (fun {k _ _} h => h.same (hg k)) id hn h
+  cases o <;> exact this
+
+theorem worn_none {g : String → List Value → Prop} {s t : State} (h : s.Worn g t) {n : String} : t.lookup n = none ↔ s.lookup n = none := by
+  rcases h n with e | ⟨_, _, h1, h2, _⟩
+  · rw [e]
+  · rw [h1, h2]; exact ⟨nofun, nofun⟩
+
+/-- 題名: 読んだスクリプトの持たないテーブルは、どの文も書かなければ、普通に終わった後にも無い。期限で行が消えても、テーブルは現れない
+
+変数:
+* `R` — 読んだ部分
+* `Can` — 場所ごとの、選べる意味
+* `E` — テーブルが前からあるか
+* `S` — 前の内容
+* `n` — テーブルの名前
+* `g` — 時刻ごとの、消えていてよい行
+* `f` — 読んだスクリプト
+* `s`、`u` — 始まりと終わりの状態 -/
+theorem ends_none {n : String} {g : Nat → String → List Value → Prop} {f : Flow α} {s u : State × Nat} (hn : Spares R n f) (h : (readsAny Can g R E S).Ends f s (.on u)) (hs : s.1.lookup n = none) : u.1.lookup n = none :=
+  ends_carry (ρ := fun s t => s.lookup n = none → t.lookup n = none) (fun _ h => h) (fun h h' => h' ∘ h) (fun h => (worn_none h).2) (fun e h => e.trans h) hn h hs
 
 theorem World.Off.own {n : String} (h : P n = true) (k : Nat) (r : List Value) : ¬ W.Off P k n r := fun h' => by rw [h'.1] at h; cases h
 

@@ -53,7 +53,9 @@ theorem Seen.Is.self {s : Seen} {b : Bool} {Γ : Scene} (h : s.Is b Γ) : s.on �
 * `stands` — CREATE TABLE IF NOT EXISTS が作るはずのテーブル `n` が、その前に在ること
 * `makes` — 関数を作る文を、BigQuery が断らないこと
 * `total` — 外の処理に渡す式 `e` に、値かエラーのどちらかがあること
-* `keeps` — 外の処理 `name` が、契約 `C` の述べるとおりにすること -/
+* `keeps` — 外の処理 `name` が、契約 `C` の述べるとおりにすること
+* `reads` — `EXECUTE IMMEDIATE` の文字列 `t` を、BigQuery が `r` と読むこと。`s` は、文字列の中で見えるもの
+* `picks` — `EXECUTE IMMEDIATE … INTO` の文字列 `t` を、BigQuery が、走査が `q` で、列の型が `us` の問い合わせと読むこと -/
 inductive Owed where
   | ready (s : Seen) (b : Bool) (τ : VarTypes) (ls : List Lay)
   | weighs (s : Seen) (b : Bool) (cs : List Command)
@@ -63,6 +65,8 @@ inductive Owed where
   | makes (n : String) (d : FunDef)
   | total (s : Seen) (b : Bool) (e : Expr)
   | keeps (name : String) (C : Claims)
+  | reads (s : Seen) (b : Bool) (t : String) (r : Read)
+  | picks (s : Seen) (b : Bool) (t : String) (q : Scan) (us : List Ty)
 
 /-- 意味: 別に示すことが、周り `W` で成り立つこと。`Any k M` は、`M` が、時刻 `k` に始まる文の、選べる意味であること。 -/
 def Owed.Met (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Any : Nat → Meaning → Prop) : Owed → Prop
@@ -75,6 +79,8 @@ def Owed.Met (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : St
   | .makes n d => ∀ m, ¬ W.refuses m (.function n d)
   | .total s b e => ∀ Γ, s.Is b Γ → ∀ {m st} k M, Like (W.frozen S) S P wr Γ m st → Any k M → ∃ r, (W.frozen S).Eval M m e r
   | .keeps name C => W.Keeps wr name C
+  | .reads s b t r => ∀ Γ, s.Is b Γ → ∀ m st, Like (W.frozen S) S P wr Γ m st → W.read m t = r
+  | .picks s b t q us => ∃ q' : Stmt, q'.scan = q ∧ q'.output.map (·.2.type) = us ∧ q'.output.map (·.2.id) = q.head.ids ∧ ∀ Γ, s.Is b Γ → ∀ m st, Like (W.frozen S) S P wr Γ m st → W.read m t = .query q'
 
 /-- 意味: 読んだ文の定義 `ds` が、見える関数 `F` に許される結果をどれも許すことの検査。`test` が真なら、そうである。 -/
 structure FunTest where
@@ -358,13 +364,19 @@ def plainAt : PlaceKind → Except String StatementKind
 
 theorem plainAt_ok {k : PlaceKind} {κ : StatementKind} : plainAt k = .ok κ ↔ k = .plain κ := by cases k <;> simp [plainAt]
 
+/-- 意味: 場所 `a` のために読んだ `xs` から、書かれた文 `cs` を見つけること。前後には、確かめだけが残る。 -/
+def tablesAt (cs : List Command) (s : Seen) (b : Bool) (a : α) (xs : List (Reading α)) : Except String (List Owed) := do
+  let ds ← commandsOf T P s a xs
+  let (ks, ls) ← orElse "statements that were read, among which the written one is not found" (aroundOf cs ds)
+  need (!xs.isEmpty && (!b || cs.all fun c => decide (c.barred = some false)) && (ks ++ ls).all fun c => (c.writes ++ c.dropped).isEmpty)
+    "a statement that BigQuery does not accept inside a transaction, or a check that changes a table" (.ok (if (ks ++ ls).isEmpty then [] else [.around s b ks cs ls]))
+
 def tablesStep (cs : List Command) (s : Seen) (b : Bool) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
   let (a, p') ← oneOf p
-  let ds ← commandsOf T P s a (own a r).1
-  let (ks, ls) ← orElse "statements that were read, among which the written one is not found" (aroundOf cs ds)
   let κ ← plainAt (kind a)
-  need (κ.fits cs) "what was read is a statement of another kind than the written one, or about another table, or nothing" <| need (!(own a r).1.isEmpty && (!b || cs.all fun c => decide (c.barred = some false)) && (ks ++ ls).all fun c => (c.writes ++ c.dropped).isEmpty)
-    "a statement that BigQuery does not accept inside a transaction, or a check that changes a table" (.ok (s, p', (own a r).2, if (ks ++ ls).isEmpty then [] else [.around s b ks cs ls]))
+  need (κ.fits cs) "what was read is a statement of another kind than the written one, or about another table, or nothing" do
+    let os ← tablesAt T P cs s b a (own a r).1
+    .ok (s, p', (own a r).2, os)
 
 def setStep (n : String) (e : Expr) (s : Seen) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
   let (a, p') ← oneOf p
@@ -450,11 +462,7 @@ def passedStep (what name : String) (s : Seen) (b : Bool) (p : Flow α) (r : Flo
     (.ok (s, p', (own a r).2, .accepted what name :: (ws ++ if ds.isEmpty then [] else [.weighs s b ds])))
 
 /-- 意味: 契約のある外の処理の場所の、契約の述べる効果。 -/
-def outsideAt : PlaceKind → Except String Effects
-  | .outside E => .ok E
-  | _ => .error "processing by a contract where another statement is written"
-
-theorem outsideAt_ok {k : PlaceKind} {E : Effects} : outsideAt k = .ok E ↔ k = .outside E := by cases k <;> simp [outsideAt]
+def outsideAt (k : PlaceKind) : Except String Effects := orElse "processing by a contract where another statement is written" k.effects?
 
 /-- 意味: どの関数と CAST にも、結果のあることを当てにせずに、式に結果があることの検査。定数と、変数だけの式である。 -/
 def surelyB (s : Seen) (e : Expr) : Bool := settledB (fun _ _ _ _ => false) (fun _ _ _ => false) (s.vars.map fun y => (y.1, y.2.1)) checkDepth e
@@ -472,6 +480,118 @@ def outsideStep (name : String) (text : Option Expr) (args : List Expr) (ts ns :
     need (!b && (text.isNone || decide (s.depth + 1 < depthLimit))) "processing by a contract, inside a transaction or nested too deeply" <|
     need ((y.as ++ y.xs).all fun x => standsAt T s a x.2) "processing by a contract: a value that sees another scope than the written one"
     (.ok (s, p', (own a r).2, .keeps name C :: ((text.toList ++ args).filter (!surelyB s ·)).map (.total s b)))
+
+/-! ### EXECUTE IMMEDIATE of a text that was computed -/
+
+/-- 意味: `EXECUTE IMMEDIATE` の場所の、USING の値の数と、INTO の変数。 -/
+def textAt : PlaceKind → Except String (Nat × List String)
+  | .text n ns _ => .ok (n, ns)
+  | _ => .error "EXECUTE IMMEDIATE where another statement is written"
+
+theorem textAt_ok {k : PlaceKind} {x : Nat × List String} (h : textAt k = .ok x) : ∃ E, k = .text x.1 x.2 E := by
+  cases k <;> cases h; exact ⟨_, rfl⟩
+
+/-- 意味: `s` で実行する文字列の中で見えるもの。USING の値だけが見える。 -/
+def Seen.told (s : Seen) (us : List (String × Expr)) : Seen := { s with vars := us.map fun u => (u.1, u.2.type, .keep) }
+
+theorem Seen.Is.told {s : Seen} {b : Bool} {Γ : Scene} (h : s.Is b Γ) (us : List (String × Expr)) (C : List (List Var)) : (s.told us).Is b (Γ.told us C) :=
+  ⟨by simp [Seen.told, Scene.told, Scene.inside], h.funs, h.zone, h.holds, h.saved, h.depth⟩
+
+/-- 意味: 先頭から続く、条件の ASSERT と、その後。最後の 1 つは、後のものとする。 -/
+def checksOf : List (Reading α) → List (Reading α × Expr) × List (Reading α)
+  | x :: y :: r => match triedB x with
+    | some c => ((x, c) :: (checksOf (y :: r)).1, (checksOf (y :: r)).2)
+    | none => ([], x :: y :: r)
+  | r => ([], r)
+
+omit [DecidableEq α] in
+theorem checksOf_ok : ∀ {xs : List (Reading α)}, xs = (checksOf xs).1.map (·.1) ++ (checksOf xs).2 ∧ ∀ y ∈ (checksOf xs).1, triedB y.1 = some y.2
+  | [] => ⟨rfl, nofun⟩
+  | [_] => ⟨rfl, nofun⟩
+  | x :: y :: r => by
+    unfold checksOf
+    split
+    · rename_i c h
+      obtain ⟨h1, h2⟩ := checksOf_ok (xs := y :: r)
+      exact ⟨congrArg (x :: ·) h1, fun z hz => (List.mem_cons.1 hz).elim (fun e => e ▸ h) (h2 z)⟩
+    · exact ⟨rfl, nofun⟩
+
+/-- 意味: 文字列を実行する前に読んだものを、`EXECUTE IMMEDIATE` の文字列の式 `e` と USING の値 `us` に比べること。返すのは、文字列、加えた検査、文字列のために読んだもの、別に示すこと。 -/
+def openStep (e : Expr) (us : List (String × Expr)) (s : Seen) (b : Bool) (a : α) : List (Reading α) → Except String (String × List (Reading α × Expr) × List (Reading α) × List Owed)
+  | [] => .error "EXECUTE IMMEDIATE: nothing was read"
+  | x :: r => do
+    let (e', t) ← orElse "EXECUTE IMMEDIATE: what was read does not check the text" (toldB x)
+    let us' ← orElse "EXECUTE IMMEDIATE: what was read gives a value of USING to no variable" ((r.take us.length).mapM (usedB P))
+    let y := checksOf (r.drop us.length)
+    need (sameE e' e && sameAll (samePair sameAs (Expr.same checkDepth)) us' us) "EXECUTE IMMEDIATE: the text or the values of USING that were read are not the written ones" <|
+      need (((x :: r.take us.length).all fun x => standsAt T s a x) && y.1.all fun x => standsAt T (s.told us) a x.1) "EXECUTE IMMEDIATE: a value that sees another scope than the written one" <|
+      need (decide ((us.map (·.1)).Nodup) && us.all (fun u => !(s.vars.map (·.1)).contains u.1) && s.vars.all (fun v => P v.1) && decide (s.depth + 1 < depthLimit)) "EXECUTE IMMEDIATE: values of USING under names that are visible, or nested too deeply"
+      (.ok (t, y.1, y.2, ((e :: us.map (·.2)).filter (!surelyB s ·)).map (.total s b) ++ y.1.map fun x => .total (s.told us) b x.2))
+
+/-- 意味: 検査（ASSERT）でないこと。 -/
+def changes : Command → Bool
+  | .assert _ => false
+  | _ => true
+
+/-- 意味: 文の場所のために読んだ文から、書かれた文だけを取り出したもの。前と後の検査を除く。 -/
+def writtenOf (cs : List Command) : Except String (List Command) :=
+  match cs with
+  | [c] => .ok [c]
+  | cs =>
+    let inner := ((cs.dropWhile (!changes ·)).reverse.dropWhile (!changes ·)).reverse
+    if inner.isEmpty then .error "only checks were read for one statement, as for a computed text that sets @@time_zone"
+    else if inner.all changes then .ok inner else .error "a check between two parts of one statement"
+
+/-- 意味: 読んだものが、結果を返すだけの問い合わせなら、それ。 -/
+def queryOf : List (Reading α) → Option Stmt
+  | [x] => match x.stmt with
+    | .other (.query _ q) => some q
+    | _ => none
+  | _ => none
+
+/-- 意味: `Receives` の検査。 -/
+def receivesB (V : Scope) (n : String) (w i : Nat) (x : Reading α) (y : String × Ty × Core.Conv) : Bool :=
+  x.on && P y.1 && decide (y ∈ V) && decide (heldIn y.2.1 = y.2.1) && (putsOf x.stmt).any fun z => decide (z.1 = y.1) && decide (z.2.1 = y.2.1) &&
+    (scanOf z.2.2).any fun q => q.isHeld ⟨n, i, w⟩ && assignsB y.2.1 y.2.2 (.subquery y.2.1 "SCALAR" [] none q) z.2.2
+
+/-- 意味: 文字列の問い合わせのために読んだもの `xs` を、INTO の変数 `ns` に比べること。返すのは、別に示すこと。 -/
+def intoAt (ns : List String) (us : List (String × Expr)) (t : String) (s : Seen) (b : Bool) (a : α) (xs : List (Reading α)) : Except String (List Owed) := do
+  let ys ← orElse "INTO a variable that is not visible" (ns.mapM fun n => s.vars.find? (·.1 == n))
+  match ys, xs with
+  | [y], [x] => do
+    let z ← orElse "INTO: what was read gives the variable no value" (putsOf x.stmt)
+    let q ← orElse "INTO: what was read gives the variable no value of a query" (scanOf z.2.2)
+    need (standsAt T (s.told us) a x && P y.1 && decide (z.1 = y.1) && decide (z.2.1 = y.2.1) && assignsB y.2.1 y.2.2 (.subquery y.2.1 "SCALAR" [] none q) z.2.2) "INTO: the value that was read is not that of the query, or its conversion is not covered"
+      (.ok [.picks (s.told us) b t q [y.2.1]])
+  | y :: ys, x :: xs => match x.stmt with
+    | .other (.create n .replace _ q) =>
+      need (standsAt T (s.told us) a x && P n && !(s.vars.map (·.1)).contains n && decide (q.output.map (·.2.id) = q.scan.head.ids) && decide (q.types = ((y :: ys).map (·.2.1)).filterMap Ty.sql?) && decide (((y :: ys).map (·.1)).Nodup) &&
+          decide (xs.length = (y :: ys).length) && (xs.zip (y :: ys)).zipIdx.all fun z => receivesB P s.vars n (y :: ys).length z.2 z.1.1 z.1.2) "INTO several variables: what was read does not hand on the row of the query"
+        (.ok [.picks (s.told us) b t q.scan ((y :: ys).map (·.2.1))])
+    | _ => .error "INTO several variables: no table for the row of the query was read"
+  | _, _ => .error "INTO: more or fewer statements were read than the form has"
+
+/-- 意味: 文字列 `t` の文のために読んだもの `xs` を確かめること。INTO がなければ、問い合わせか、テーブルについての文。返すのは、別に示すこと。 -/
+def bodyAt (ns : List String) (us : List (String × Expr)) (t : String) (s : Seen) (b : Bool) (a : α) (xs : List (Reading α)) : Except String (List Owed) :=
+  match ns, queryOf xs with
+  | [], some q => need (xs.all (standsAt T (s.told us) a)) "EXECUTE IMMEDIATE: a query that sees another scope than the values of USING" (.ok [.reads (s.told us) b t (.query q)])
+  | [], none => do
+    let ds ← commandsOf T P (s.told us) a xs
+    let cs ← writtenOf ds
+    let os ← tablesAt T P cs (s.told us) b a xs
+    .ok (.reads (s.told us) b t (.other (.tables cs)) :: os)
+  | n :: ns, _ => intoAt T P (n :: ns) us t s b a xs
+
+/-- **EXECUTE IMMEDIATE of a text that was computed.** That BigQuery reads the text as the statement that was read is owed (`Owed.reads`, `Owed.picks`), with the text as it was checked.
+
+意味: 計算した文字列の `EXECUTE IMMEDIATE` を、その場所のために読んだ文から確かめること。 -/
+def textStep (e : Expr) (ns : List String) (us : List (String × Expr)) (s : Seen) (b : Bool) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
+  let (a, p') ← oneOf p
+  let k ← textAt (kind a)
+  need (decide (k.1 = us.length) && decide (k.2 = ns)) "EXECUTE IMMEDIATE with other values of USING, or other variables of INTO, than the written ones" do
+    let y ← openStep T P e us s b a (own a r).1
+    let os ← bodyAt T P ns us y.1 s b a y.2.2.1
+    .ok (s, p', (own a r).2, y.2.2.2 ++ os)
 
 /-- 意味: 繰り返しの、行わずに終わる側。`no` は、その後に何も無い、読まない場所である。 -/
 def endsAt (o : α) (q : Flow α) (r : Flow (Reading α)) : Bool := (match q with | .stmt o' .done => decide (o' = o) && decide (kind o = .silent) | _ => false) && isDone r
@@ -575,7 +695,7 @@ def follow : (fuel : Nat) → Goer α
     | .each x (.query q sorted) c => eachStep T P kind (follow n) x q sorted c s b p r
     | .passed what name => passedStep T P kind what name s b p r
     | .loop _ => .error "LOOP in another form"
-    | .execute .. => .error "EXECUTE IMMEDIATE"
+    | .execute e ns us => textStep T P kind e ns us s b p r
     | .call .. => .error "CALL"
     | .outside name text args ts ns => outsideStep T P kind name text args ts ns s b p r
     | .procedure .. => .error "CREATE PROCEDURE"

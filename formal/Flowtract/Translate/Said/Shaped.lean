@@ -24,8 +24,8 @@ structure Before (lasts P : String → Bool) (s : Seen) (Γ : Scene) : Prop wher
   saved : Γ.saved = none
   holds : ∀ n x, Γ.holds n (some x) → lasts n = false → P n = true
 
-/-- 意味: ジョブ `c` の後に持っているテーブルは、残るものか、`c` が書いたものであること。 -/
-def leftBy (lasts : String → Bool) (c : Code) : AtPlace := ⟨fun n x => x ≠ none → lasts n = false → n ∈ c.marks, fun _ h _ => h nofun⟩
+/-- 意味: ジョブの後に持っているテーブルは、残るものか、ジョブの文が書いたか消したもの（`ms`）であること。 -/
+def leftBy (lasts : String → Bool) (ms : List String) : AtPlace := ⟨fun n x => x ≠ none → lasts n = false → n ∈ ms, fun _ h _ => h nofun⟩
 
 theorem append_done {β : Type} : ∀ {p : Flow β}, p.append .done = p
   | .done => rfl
@@ -37,12 +37,12 @@ theorem append_done {β : Type} : ∀ {p : Flow β}, p.append .done = p
 variable {E : Nat → Part → Option GoogleSql.Tree.Reference.Effects} {D : Decls} {world : Nat → Nat → String → GoogleSql.Core.World} {W : GoogleSql.Tree.Reference.World} {S : GoogleSql.Tree.Meaning → Tables} {rd wr : String → Prop} {lasts P : String → Bool} {Q : Flow (GoogleSql.Tree.Reading Part) → Prop}
 
 /-- One job. -/
-theorem shapeOf_ok {j : Nat} {s s' : Seen} {p : Prog Part} {x : ReadJob Part} {qs : List (Part × Fact)} {c : Code} {os : List Owed} (h : shapeOf E j P s p x qs = .ok (c, s', os)) (hc : c.plain = true) (hr : c.returns = false)
+theorem shapeOf_ok {j : Nat} {s s' : Seen} {p : Prog Part} {x : ReadJob Part} {qs : List (Part × Fact)} {c : Code} {ms : List String} {os : List Owed} (h : shapeOf E j P s p x qs = .ok (c, ms, s', os)) (hS : ∀ M n r, lasts n = false → ¬ S M n r) (hr : c.returns = false)
     {Γ : Scene} (hb : Before lasts P s Γ) (ho : ∀ o ∈ os, o.Met W S P wr (AnyAt D world)) (hu : ∀ r, p.unroll.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks x.2.flatten.length) x.2) r → ∀ a ∈ r.every, a.Uses rd wr) :
     ∃ r Γ', p.unroll.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks x.2.flatten.length) x.2) r ∧ Told S P rd wr (AnyAt D world) (partKind E j) W Γ c.trail p.unroll r Γ' ∧
-      Γ'.saved = none ∧ Γ'.funs = s'.funs ∧ Γ'.procs = Γ.procs ∧ Γ'.holds = leftBy lasts c := by
+      Γ'.saved = none ∧ Γ'.funs = s'.funs ∧ Γ'.procs = Γ.procs ∧ Γ'.holds = leftBy lasts ms := by
   simp only [shapeOf, GoogleSql.Tree.Reference.bind_ok, need_ok, orElse_ok, Except.ok.injEq, Prod.mk.injEq, Bool.and_eq_true, isDone_ok, Prod.exists, List.isEmpty_iff] at h
-  obtain ⟨r, rest, h1, rfl, c', h2, s1, p1, r1, os1, h3, ⟨rfl, rfl⟩, rfl, rfl, rfl⟩ := h
+  obtain ⟨r, rest, h1, rfl, c', h2, s1, p1, r1, os1, h3, ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl⟩ := h
   obtain ⟨g, h4, h5⟩ := GoogleSql.Tree.readFlow_reads h1
   rw [List.append_nil] at h4
   subst h4
@@ -50,14 +50,28 @@ theorem shapeOf_ok {j : Nat} {s s' : Seen} {p : Prog Part} {x : ReadJob Part} {q
   obtain ⟨q, u, h6, h7, h8⟩ := GoogleSql.Tree.Reference.follow_ok (W := W) (S := S) (rd := rd) (wr := wr) (Any := AnyAt D world) 4096 h3 hi ho (hu r h5)
   rw [append_done] at h6 h7
   subst h6 h7
-  refine ⟨_, { s1.on { Γ with holds := .any } with holds := leftBy lasts c' }, h5, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨_, { s1.on { Γ with holds := .any } with holds := leftBy lasts (GoogleSql.Tree.Reference.touchedOf r) }, h5, ?_, ?_, ?_, ?_, ?_⟩
   · rw [show c'.trail = c' from GoogleSql.Tree.Reference.then_none hr]
-    refine .holds (J := leftBy lasts c') (.weaker (I := .any) (fun _ _ _ => trivial) h8) fun {n m t st u} hm hrun _ k hk hl => ?_
-    refine (GoogleSql.Tree.Reference.run_marks hc (hm.saved.trans hb.saved) hrun hk).resolve_left fun hne => ?_
-    obtain ⟨y, hy⟩ := Option.ne_none_iff_exists'.1 hne
-    have := hm.holds k
-    rw [hy] at this
-    exact hne (hm.clean k (hb.holds k y this hl))
+    refine .holds (J := leftBy lasts (GoogleSql.Tree.Reference.touchedOf r)) (.weaker (I := .any) (fun _ _ _ => trivial) h8) fun {n m t st u} hm _ hu' hn k hk hl => ?_
+    refine Decidable.byContradiction fun hne => hk ?_
+    have h0 : m.tables.lookup k = none := by
+      cases hy : m.tables.lookup k with
+      | none => rfl
+      | some y =>
+        have := hm.holds k
+        rw [hy] at this
+        exact hy ▸ hm.clean k (hb.holds k y this hl)
+    have h1 : P k = true ∨ st.lookup k = none := by
+      rcases hm.tables k with e | ⟨-, e⟩ | ⟨-, -, rows, -, e⟩
+      · exact .inr (e.trans h0)
+      · exact .inl e
+      · exact absurd ((e (GoogleSql.Tree.meaning D (world 0 0 "") "") _).2 rfl) (hS _ _ _ hl)
+    rcases h1 with h1 | h1
+    · exact hu'.clean k h1
+    · rcases hu'.tables k with e | ⟨e, -⟩ | ⟨e, -⟩
+      · exact e.symm.trans (hn k hne h1)
+      · exact e
+      · exact e
   · exact hb.saved
   all_goals rfl
 
@@ -86,13 +100,13 @@ theorem shapesOf_ok (hS : ∀ M n r, P n = true ∨ lasts n = false → ¬ S M n
   | [], _ :: _, _, _, _, _, _, h, _, _, _, _, _ => by cases h
   | _ :: _, [], _, _, _, _, _, h, _, _, _, _, _ => by cases h
   | p :: ps, x :: js, used, j, s, qs, ys, h, hused, Γ, hb, ho, hq => by
-    simp only [shapesOf, GoogleSql.Tree.Reference.bind_ok, need_ok, Except.ok.injEq, Bool.and_eq_true, Bool.not_eq_true', Prod.exists] at h
-    obtain ⟨c, s', os, h1, ⟨h2, h3⟩, rest, h4, rfl⟩ := h
+    simp only [shapesOf, GoogleSql.Tree.Reference.bind_ok, need_ok, Except.ok.injEq, Bool.not_eq_true', Prod.exists] at h
+    obtain ⟨c, ms, s', os, h1, h3, rest, h4, rfl⟩ := h
     have hP : ∀ M n r, jobNames P used n = true → ¬ S M n r := fun M n r hn => hS M n r (by
       simp only [jobNames, Bool.or_eq_true, List.contains_eq_mem, decide_eq_true_eq] at hn; exact hn.imp_right (hused n))
-    obtain ⟨r, Γ1, h5, h6, h7, h8, h9, h10⟩ := shapeOf_ok (W := W) (S := S) (D := D) (world := world) (rd := rd) h1 h2 h3 hb (ho _ List.mem_cons_self) fun r hr => hQ r (hq x List.mem_cons_self _ _ r hr)
-    let used' := used ++ c.marks.filter (!lasts ·)
-    have names : ∀ n, jobNames P used' n = true ↔ jobNames P used n = true ∨ (n ∈ c.marks ∧ lasts n = false) := fun n => by simp [jobNames, used', or_assoc]
+    obtain ⟨r, Γ1, h5, h6, h7, h8, h9, h10⟩ := shapeOf_ok (W := W) (S := S) (D := D) (world := world) (rd := rd) h1 (fun M n r hn => hS M n r (.inr hn)) h3 hb (ho _ List.mem_cons_self) fun r hr => hQ r (hq x List.mem_cons_self _ _ r hr)
+    let used' := used ++ ms.filter (!lasts ·)
+    have names : ∀ n, jobNames P used' n = true ↔ jobNames P used n = true ∨ (n ∈ ms ∧ lasts n = false) := fun n => by simp [jobNames, used', or_assoc]
     let Γ2 : Scene := { Γ1 with vars := [], funs := Γ1.funs.filter (lasts ·.1), procs := Γ1.procs.filter (lasts ·.1), zone := none, depth := 0, callers := [], saved := none, holds := ⟨fun n y => ∃ x, Γ1.holds n x ∧ y = if lasts n = true then x else none, fun {n _ _ _} hg ⟨x, hx, e⟩ => by
       by_cases hl : lasts n = true
       · rw [ite_eq_left hl] at e; subst e; exact ⟨_, Γ1.holds.fewer hg hx, by rw [ite_eq_left hl]⟩
@@ -183,7 +197,7 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 
 書かれたスクリプトの形についての仮定は無い。残る仮定は次のとおりで、確かめたものとしては扱わない。
 
-* 検査が、別に示すこととして返したもの（`Owed.Met`）。確かめの文に結果があること、行も列も変えない文と、関数を作る文を、BigQuery が断らないことと、CREATE TABLE IF NOT EXISTS のために何も読まなかった所で、そのテーブルが既に在ること、外の処理に渡す式に、値かエラーのどちらかがあること、外の処理が、契約の述べるとおりにすることである
+* 検査が、別に示すこととして返したもの（`Owed.Met`）。確かめの文に結果があること、行も列も変えない文と、関数を作る文を、BigQuery が断らないことと、CREATE TABLE IF NOT EXISTS のために何も読まなかった所で、そのテーブルが既に在ること、外の処理に渡す式に、値かエラーのどちらかがあること、外の処理が、契約の述べるとおりにすること、計算した `EXECUTE IMMEDIATE` の文字列を、BigQuery が、読んだ文と読むことである。変換が、文字列を確かめる文と中の文とを、同じ文字列から書くことは、`EffectsDeclared` が述べる。この仮定には、まだつないでいない
 * 場所のために読んだ文、条件、式が、その場所の文字列への解析器の答えであること。`Told` が場所と比べるのは、構文木だけから分かるもの、つまり、変数の名前、宣言の型、文の種類、書くテーブルの名前である（`StatementKind.fits`、`partKind`）。式と、文のほかの中身は比べない。答えを場所に結び付ける定理は別にある（`AnswerFor`、`item_change`、`item_makes`）。この定理には、まだつないでいない
 * 宣言された入力とノード自身のテーブルのほかに、名前の部分が 3 つでないテーブルが、実行の前に無いこと。BigQuery のテーブルの名前についての前提で、報告には載っていない
 * そのほかの、`step_shown_run` の仮定

@@ -178,7 +178,7 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
   | outside {Γ : Scene} {name : String} {text : Option Expr} {args : List Expr} {ts ns : List String} {f : Flow α} :
       Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.outside name text args ts ns) f → Matched W S P rd wr Can R Γ (.outside name text args ts ns) f Γ
   | holds {Γ Γ' : Scene} {p : Code} {f : Flow α} {J : AtPlace} : Matched W S P rd wr Can R Γ p f Γ' →
-      (∀ {n m t s u}, Like (W.frozen S) S P wr Γ m s → p.Run W n m (.on t) → Like (W.frozen S) S P wr Γ' t u → J.Met t.tables) → Matched W S P rd wr Can R Γ p f { Γ' with holds := J }
+      (∀ {n m t s u}, Like (W.frozen S) S P wr Γ m s → p.Run W n m (.on t) → Like (W.frozen S) S P wr Γ' t u → (∀ k, Spares R k f → s.lookup k = none → u.lookup k = none) → J.Met t.tables) → Matched W S P rd wr Can R Γ p f { Γ' with holds := J }
   | alike {Γ Γ' : Scene} {p q : Code} {f : Flow α} : (∀ n m o, p.Run W n m o → q.Run W n m o) → Matched W S P rd wr Can R Γ q f Γ' → Matched W S P rd wr Can R Γ p f Γ'
 
 /-- The conditions of `test_like` are asked where nothing that was there before changes. -/
@@ -246,8 +246,8 @@ theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS
   | procedure hs h => exact sim_procedure hs h
   | outside h => exact h
   | holds _ hj h1 =>
-    exact fun n m s hm => ⟨fun t ht => ((h1 n m s hm).1 t ht).imp_left fun ⟨u, h2, h3⟩ => ⟨u, h2, h3.map rfl fun _ h3 => ⟨h3.tables, h3.clean, h3.scope, h3.names, h3.vars, h3.funs, h3.rest, h3.saved, h3.zone, h3.wrote,
-      hj (Like.frozen.1 hm.1.choose_spec.2) ht (Like.frozen.1 h3)⟩⟩, (h1 n m s hm).2⟩
+    exact fun n m s hm => ⟨fun t ht => ((h1 n m s hm).1 t ht).imp_left fun ⟨u, h2, ⟨⟨st, hw, h3⟩, h4⟩⟩ => ⟨u, h2, ⟨⟨st, hw, ⟨h3.tables, h3.clean, h3.scope, h3.names, h3.vars, h3.funs, h3.rest, h3.saved, h3.zone, h3.wrote,
+      hj (Like.frozen.1 hm.1.choose_spec.2) ht (Like.frozen.1 h3) fun k hk e => (worn_none hw).2 (ends_none hk h2 ((worn_none hm.1.choose_spec.1).1 e))⟩⟩, h4⟩⟩, (h1 n m s hm).2⟩
   | alike hq _ h1 => exact fun n m s hm => ⟨fun t ht => (h1 n m s hm).1 t (hq _ _ _ ht), fun o ho => (h1 n m s hm).2 o (hq _ _ _ ho)⟩
 
 /-! ### One meaning for every place -/
@@ -519,7 +519,7 @@ theorem run_skip {n : Nat} {m : Memory} {o : Outcome} : Code.skip.Run W n m o �
 * `p` — 書かれた文
 * `f` — 読んだ文 -/
 theorem Matched.weaker {rd : String → Prop} {Can : α → Nat → Meaning → Prop} {R : Parts α} {Γ Γ' : Scene} {p : Code} {f : Flow α} {I : AtPlace} (hw : ∀ n x, Γ.holds n x → I n x) (h : Matched W S P rd wr Can R { Γ with holds := I } p f Γ') : Matched W S P rd wr Can R Γ p f Γ' := by
-  have h1 : Matched W S P rd wr Can R Γ .skip .done { Γ with holds := I } := .holds .skip fun hm hr _ => by
+  have h1 : Matched W S P rd wr Can R Γ .skip .done { Γ with holds := I } := .holds .skip fun hm hr _ _ => by
     have := hm.holds
     cases (run_skip.1 hr)
     exact fun n => hw n _ (this n)

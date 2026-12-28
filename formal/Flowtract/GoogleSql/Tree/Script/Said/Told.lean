@@ -9,14 +9,14 @@ import Flowtract.GoogleSql.Tree.Script.Said.Transaction
 # Flowtract.GoogleSql.Tree.Script.Said.Told — more forms of written scripts, by the statements that were read
 
 `Says` says of statements, DECLARE, SET, IF and RAISE which written script the statements that were read stand for. `Told` says it of these forms too, with rules of its own, and besides: blocks, handlers that always fail, CASE x WHEN, SET of several
-variables, statements that are read as several, functions, WHILE, REPEAT, LOOP, FOR, transactions, and CALL and EXECUTE IMMEDIATE of processing for which the project has contracts. `told_matched`: such a script is matched with what was read, place by place.
+variables, statements that are read as several, functions, WHILE, REPEAT, LOOP, FOR, transactions, CALL and EXECUTE IMMEDIATE of processing for which the project has contracts, and EXECUTE IMMEDIATE of a text that was computed. `told_matched`: such a script is matched with what was read, place by place.
 
 A part of a script is followed by the next one by `Flow.append`, as the reader puts them together. What a place of the script is for says `PlaceKind`; the places at which nothing is read (the end of a block, BREAK, a RETURN, which is the last of its branch after what follows was moved) stand for nothing.
 
-Not here: EXECUTE IMMEDIATE of a text that can be computed, CALL of a procedure of the script, `SET @@time_zone`, ALTER of columns, CREATE PROCEDURE, and a WHILE whose body always fails (its body is not read).
+Not here: CALL of a procedure of the script, `SET @@time_zone`, ALTER of columns, CREATE PROCEDURE, and a WHILE whose body always fails (its body is not read).
 
 Premises that no shape gives are written out in the constructors: that an expression has an outcome (`fields`, `picked`), that a check has one (`checked`, `passed`, `unturned`), what the tables hold where a ROLLBACK goes back to (`undone`), that BigQuery
-does not refuse a statement for a reason outside the script (`passed`, `function`), and that processing outside the script does what its contracts say (`outside`).
+does not refuse a statement for a reason outside the script (`passed`, `function`), that processing outside the script does what its contracts say (`outside`), and that BigQuery reads a computed text as the statement that was read for it (`text`, `asked`, `askedInto`, `askedIntos`).
 -/
 
 namespace Flowtract.GoogleSql.Tree.Reference
@@ -37,11 +37,18 @@ variable {α : Type}
 * `row`、`unturned` — 変数が `x` の FOR の 1 回分の行と、行の無い FOR
 * `silent` — 何も読まない所（ブロックの終わり、BREAK、RETURN。後の文は続く分岐に移してあるので、RETURN はその分岐の最後にある）
 * `begins`、`commits`、`undoes` — BEGIN TRANSACTION、COMMIT、ROLLBACK
-* `outside` — 契約のある外の処理の CALL か `EXECUTE IMMEDIATE`。`E` は、プロジェクトの契約の述べる効果
+* `outside` — 契約のある外の処理の CALL。`E` は、プロジェクトの契約の述べる効果
+* `text` — `EXECUTE IMMEDIATE`。`values` は USING の値の数、`into` は INTO の変数、`E` は、契約があれば、その述べる効果
 * `other` — ほか -/
 inductive PlaceKind where
-  | plain (κ : StatementKind) | sets (n : String) | fields (ns : List String) | declares (ns : List String) (type : Option (Ty × Core.Conv)) | test | subject (n : String) | turn | row (x : String) | unturned (x : String) | silent | begins | commits | undoes | outside (E : Effects) | other
+  | plain (κ : StatementKind) | sets (n : String) | fields (ns : List String) | declares (ns : List String) (type : Option (Ty × Core.Conv)) | test | subject (n : String) | turn | row (x : String) | unturned (x : String) | silent | begins | commits | undoes | outside (E : Effects) | text (values : Nat) (into : List String) (E : Option Effects) | other
   deriving DecidableEq
+
+/-- 意味: 契約のある外の処理の場所なら、契約の述べる効果。 -/
+def PlaceKind.effects? : PlaceKind → Option Effects
+  | .outside E => some E
+  | .text _ _ E => E
+  | _ => none
 
 /-- 意味: FOR の 1 回。`a` は行の場所、`p` は本体の構文木、`x` と `r` は、それぞれのために読んだもの。`row` は行の値、`before` と `after` は、行の変数の見える前と、本体の後に見えるもの。 -/
 structure Lap (α : Type) where
@@ -75,6 +82,50 @@ def Laps (Γ' : Scene) : Scene → List (Lap α) → Prop
 def Lists (P : String → Bool) (Γ : Scene) (a : α) (xs : List (Reading α)) (cs : List Command) : Prop :=
   Each (fun x c => Stands Γ a x ∧ x.stmt = .other c ∧ ∀ n ∈ c.writes ++ c.dropped, P n = false) xs cs
 
+/-- 意味: 場所 `a` のために読んだ `xs` が、テーブルについての書かれた文 `cs` と、その前後の、結果のある確かめであること。 -/
+inductive Checked (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Any : Nat → Meaning → Prop) (W : World) (Γ : Scene) (a : α) (xs : List (Reading α)) (cs : List Command) : Prop
+  | mk {cs' ks ls : List Command} {I : Meaning → Meaning → State → Prop} : xs ≠ [] → Lists P Γ a xs (ks ++ (cs' ++ ls)) → (Code.tables cs).Uses rd wr → (∀ c ∈ cs', (∀ n ∈ c.writes ++ c.dropped, wr n) ∧ c.Leaves Γ.holds.written) →
+      (Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) → Covers S W.there I cs cs' → (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → I (m.meaning M) M m.tables) →
+      (∀ M N st, I M N st → ∀ c ∈ ks, Weighs M (st.tables (S N)) c) → (∀ M N st t, I M N st → Did W.there S M N st cs' (.ok t) → ∀ c ∈ ls, Weighs M (t.tables (S N)) c) → (∀ c ∈ ks ++ ls, c.writes ++ c.dropped = []) → Checked S P rd wr Any W Γ a xs cs
+
+/-- 意味: `EXECUTE IMMEDIATE` の場所 `a` のために、文字列 `t` を実行する前に読んだもの。`x` は、文字列の式 `e` の値が `t` であることを、`as` は、USING の値 `us` を、`bs` は、加えた検査を読んだものである。 -/
+structure Opens (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Any : Nat → Meaning → Prop) (W : World) (Γ : Scene) (a : α) (x : Reading α) (as bs : List (Reading α)) (e : Expr) (us : List (String × Expr)) (t : String) : Prop where
+  before : Before (W.frozen S) S P wr (fun M => ∃ k, Any k M) Γ x as bs e us t
+  parts : ∀ y ∈ x :: (as ++ bs), y.part = a
+  zone : Γ.zone = none
+  depth : Γ.depth + 1 < depthLimit
+  text : e.Meets (.within rd)
+  values : ∀ u ∈ us, u.2.Meets (.within rd)
+
+/-- 意味: `Γ` で実行した文字列の中で見えるもの。USING の値だけが見える。`C` は、呼び出した側の変数。 -/
+abbrev Scene.told (Γ : Scene) (us : List (String × Expr)) (C : List (List Var)) : Scene := Γ.inside (us.map fun u => (u.1, u.2.type)) C
+
+/-- 意味: `Γ` の中で実行する文字列 `t` を、BigQuery が `r` と読むこと。 -/
+def ReadsAs (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (us : List (String × Expr)) (t : String) (r : Read) : Prop :=
+  ∀ C m s, Like (W.frozen S) S P wr (Γ.told us C) m s → W.read m t = r
+
+/-- 意味: 読んだものの文が書くか消すテーブルの名前。変数のテーブルも含む。 -/
+def _root_.Flowtract.GoogleSql.Tree.Original.marks : Original → List String
+  | .set b | .setIf _ b => b.tables
+  | .other c => c.writes ++ c.dropped
+
+/-- 意味: 読んだスクリプト `f` の文が書くか消すテーブルの名前。変数のテーブルも含む。 -/
+def touchedOf : Flow (Reading α) → List String
+  | .done | .raise .. => []
+  | .stmt a r => a.stmt.marks ++ touchedOf r
+  | .ifs _ _ _ y n r | .guarded y _ n r => touchedOf y ++ (touchedOf n ++ touchedOf r)
+
+theorem spares_marks {k : String} : ∀ {f : Flow (List Nat × Reading α)}, k ∉ touchedOf (f.map (·.2)) → Spares (places α) k f
+  | .done, _ | .raise .., _ => trivial
+  | .stmt a r, h => by
+    simp only [Flow.map, touchedOf, List.mem_append, not_or] at h
+    refine ⟨?_, spares_marks h.2⟩
+    show a.2.stmt.Spares k
+    cases e : a.2.stmt <;> rw [e] at h <;> exact h.1
+  | .ifs _ _ _ y n r, h | .guarded y _ n r, h => by
+    simp only [Flow.map, touchedOf, List.mem_append, not_or] at h
+    exact ⟨spares_marks h.1, spares_marks h.2.1, spares_marks h.2.2⟩
+
 /-- **The written script, by the statements that were read: every form of this module.** `Any k M`: `M` is a meaning a statement that starts at the time `k` may have.
 
 意味: `code` が、構文木のスクリプト `p` を、場所ごとに読んだもの `r` の文と条件で書いたものであること。`Γ` と `Γ'` は、前と後に見えるもの。`Says` の述べる形のほかに、ブロック、必ず失敗するハンドラー、CASE x WHEN、
@@ -82,7 +133,7 @@ def Lists (P : String → Bool) (Γ : Scene) (a : α) (xs : List (Reading α)) (
 inductive Told (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Any : Nat → Meaning → Prop) (kind : α → PlaceKind) : World → Scene → Code → Flow α → Flow (Reading α) → Scene → Prop
   | weaker {W Γ Γ' c p r} {I : AtPlace} : (∀ n x, Γ.holds n x → I n x) → Told S P rd wr Any kind W { Γ with holds := I } c p r Γ' → Told S P rd wr Any kind W Γ c p r Γ'
   | holds {W Γ Γ' c p r} {J : AtPlace} : Told S P rd wr Any kind W Γ c p r Γ' →
-      (∀ {n m t s u}, Like (W.frozen S) S P wr Γ m s → c.Run W n m (.on t) → Like (W.frozen S) S P wr Γ' t u → J.Met t.tables) → Told S P rd wr Any kind W Γ c p r { Γ' with holds := J }
+      (∀ {n m t s u}, Like (W.frozen S) S P wr Γ m s → c.Run W n m (.on t) → Like (W.frozen S) S P wr Γ' t u → (∀ k, k ∉ touchedOf r → s.lookup k = none → u.lookup k = none) → J.Met t.tables) → Told S P rd wr Any kind W Γ c p r { Γ' with holds := J }
   | skip {W Γ} : Told S P rd wr Any kind W Γ .skip .done .done Γ
   | silent {W Γ a} : kind a = .silent → Told S P rd wr Any kind W Γ .skip (.stmt a .done) .done Γ
   | seq {W Γ Γ1 Γ2 c d p q r s} : Told S P rd wr Any kind W Γ c p r Γ1 → Told S P rd wr Any kind W Γ1 d q s Γ2 → Told S P rd wr Any kind W Γ (.seq c d) (p.append q) (r.append s) Γ2
@@ -107,10 +158,7 @@ inductive Told (S : Meaning → Tables) (P : String → Bool) (rd wr : String �
   | picked {W Γ a x b ns e c cs us} : kind a = .fields ns → Stands Γ a x → x.stmt = .set b → Picks b e c cs us → b.tables = ns → ns.Nodup → Holds Γ.vars ns (us.map fun u => (u, .keep)) → (∀ n ∈ ns, P n = true) →
       (∀ u ∈ us, Ty.steady u = true ∧ u.sql?.isSome = true) → (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → ¬ Expr.Ev (M.reading (s.values x.vars)) (.mk (s.tables (S M)) []) .empty .empty e (.ok none)) →
       Told S P rd wr Any kind W Γ (.fields ns e) (.stmt a .done) (.stmt x .done) Γ
-  | checked {W Γ a xs cs cs' ks ls κ} {I : Meaning → Meaning → State → Prop} : kind a = .plain κ → κ.fits cs = true → xs ≠ [] → Lists P Γ a xs (ks ++ (cs' ++ ls)) → (Code.tables cs).Uses rd wr → (∀ c ∈ cs', (∀ n ∈ c.writes ++ c.dropped, wr n) ∧ c.Leaves Γ.holds.written) →
-      (Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) → Covers S W.there I cs cs' → (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → I (m.meaning M) M m.tables) →
-      (∀ M N st, I M N st → ∀ c ∈ ks, Weighs M (st.tables (S N)) c) → (∀ M N st t, I M N st → Did W.there S M N st cs' (.ok t) → ∀ c ∈ ls, Weighs M (t.tables (S N)) c) → (∀ c ∈ ks ++ ls, c.writes ++ c.dropped = []) →
-      Told S P rd wr Any kind W Γ (.tables cs) (.stmt a .done) (xs.foldr .stmt .done) Γ
+  | checked {W Γ a xs cs κ} : kind a = .plain κ → κ.fits cs = true → Checked S P rd wr Any W Γ a xs cs → Told S P rd wr Any kind W Γ (.tables cs) (.stmt a .done) (xs.foldr .stmt .done) Γ
   | passed {W Γ a xs ls what name κ} : kind a = .plain κ → (κ = .passes ∨ ∃ n, κ = .creates .keep false n ∧ ∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → m.tables.has W.there n false = some true) → Γ.saved = none → (∀ m, ¬ W.refuses m (.passed what name)) → Lists P Γ a xs ls →
       (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Any k M → ∀ c ∈ ls, Weighs (m.meaning M) (m.tables.tables (S M)) c) → (∀ c ∈ ls, c.writes ++ c.dropped = []) →
       Told S P rd wr Any kind W Γ (.passed what name) (.stmt a .done) (xs.foldr .stmt .done) Γ
@@ -140,9 +188,20 @@ inductive Told (S : Meaning → Tables) (P : String → Bool) (rd wr : String �
       Told S P rd wr Any kind W Γ (.each x (.query q b) c) (.stmt a .done) (xs.foldr .stmt .done) Γ
   | committed {W} {Γ Γ' : Scene} {a b c p r} : kind a = .begins → kind b = .commits → Γ.saved = none → (∀ v, Told S P rd wr Any kind W { Γ with saved := some v } c p r { Γ' with saved := some v }) →
       Told S P rd wr Any kind W Γ (.seq .start (.seq c .commit)) (.stmt a (p.append (.stmt b .done))) r { Γ' with saved := none }
-  | outside {W Γ a E name text args ts ns C as xs hs qs gs js r} : kind a = .outside E → E.fits name text.isSome args.length ts ns C = true → W.Keeps wr name C → Γ.zone = none → Γ.saved = none →
+  | outside {W Γ a E name text args ts ns C as xs hs qs gs js r} : (kind a).effects? = some E → E.fits name text.isSome args.length ts ns C = true → W.Keeps wr name C → Γ.zone = none → Γ.saved = none →
       (text.isSome = true → Γ.depth + 1 < depthLimit) → (∀ e ∈ text.toList ++ args, e.Meets (.within rd)) → (∀ y ∈ served as xs qs gs js, y.2.part = a) → Serves W S P rd wr (fun M => ∃ k, Any k M) Γ text args ts ns C as xs hs qs gs js →
       ((served as xs qs gs js).map (·.1)).Nodup → (served as xs qs gs js).map (·.2) = r → Told S P rd wr Any kind W Γ (.outside name text args ts ns) (.stmt a .done) (r.foldr .stmt .done) Γ
+  | text {W Γ a E x as bs xs e us t cs} : kind a = .text us.length [] E → Opens S P rd wr Any W Γ a x as bs e us t → ReadsAs W S P wr Γ us t (.other (.tables cs)) → (∀ C, Checked S P rd wr Any W (Γ.told us C) a xs cs) → (∀ v ∈ Γ.vars, P v.1 = true) →
+      Told S P rd wr Any kind W Γ (.execute e [] us) (.stmt a .done) ((x :: ((as ++ bs) ++ xs)).foldr .stmt .done) Γ
+  | asked {W Γ a E x as bs y e us t q b} : kind a = .text us.length [] E → Opens S P rd wr Any W Γ a x as bs e us t → ReadsAs W S P wr Γ us t (.query q) → y.part = a → y.on = true → y.stmt = .other (.query b q) → (∀ C, VarTypes.Sees y.vars (Γ.told us C)) →
+      Told S P rd wr Any kind W Γ (.execute e [] us) (.stmt a .done) ((x :: ((as ++ bs) ++ [y])).foldr .stmt .done) Γ
+  | askedInto {W Γ a E x as bs y e us t q n u l e'} : kind a = .text us.length [n] E → Opens S P rd wr Any W Γ a x as bs e us t → ReadsAs W S P wr Γ us t (.query q) → y.part = a → y.on = true → (∀ C, VarTypes.Sees y.vars (Γ.told us C)) →
+      (n, u, l) ∈ Γ.vars → P n = true → q.output.map (·.2.type) = [u] → q.output.map (·.2.id) = q.scan.head.ids → Assigns u l (.subquery u "SCALAR" [] none q.scan) e' → Puts n u e' y.stmt →
+      Told S P rd wr Any kind W Γ (.execute e [n] us) (.stmt a .done) ((x :: ((as ++ bs) ++ [y])).foldr .stmt .done) Γ
+  | askedIntos {W Γ a E x as bs d zs ys e us t q q' n b} : kind a = .text us.length (ys.map (·.1)) E → Opens S P rd wr Any W Γ a x as bs e us t → ReadsAs W S P wr Γ us t (.query q) → (∀ z ∈ d :: zs, z.part = a) → d.on = true →
+      (∀ C, VarTypes.Sees d.vars (Γ.told us C)) → d.stmt = .other (.create n .replace b q') → (q'.scan = q.scan ∧ q'.output.map (·.2.id) = q.output.map (·.2.id)) → q.output.map (·.2.type) = ys.map (·.2.1) → q'.types = (ys.map (·.2.1)).filterMap Ty.sql? →
+      P n = true → n ∉ Γ.vars.map (·.1) → ys ≠ [] → (ys.map (·.1)).Nodup → zs.length = ys.length → (∀ i c y, zs[i]? = some c → ys[i]? = some y → Receives P Γ n ys.length i c y) →
+      Told S P rd wr Any kind W Γ (.execute e (ys.map (·.1)) us) (.stmt a .done) ((x :: ((as ++ bs) ++ d :: zs)).foldr .stmt .done) Γ
   | undone {W Γ a b c p r xs ys ss} {V : Scope} {J : AtPlace} : kind a = .begins → kind b = .undoes → Restored P Γ.vars ss xs r ys → Γ.saved = none → Γ.callers = [] →
       (∀ s ∈ ss, ∀ K, Γ.holds s.target.name (some (some K)) → s.target.Fits K) → (∀ s ∈ ss, Γ.holds s.target.name none → Stood W S s.target) →
       c.Calm W Γ.procs → (∀ v, Told S P rd wr Any kind W.still { Γ with saved := some v } c p r { Γ with vars := V, saved := some v, holds := J }) →
@@ -259,6 +318,30 @@ theorem map_laps : ∀ {ts : List (Lap α)} {f : Flow (List Nat × Reading α)} 
 
 variable {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Any : Nat → Meaning → Prop} {kind : α → PlaceKind}
 
+theorem opened_flow {β : Type} {a : β} {l m : List β} : ((a :: (l ++ m)).foldr Flow.stmt .done) = .stmt a (Flow.append (l.foldr .stmt .done) (m.foldr .stmt .done)) := by
+  rw [List.foldr_cons, List.foldr_append]
+  exact congrArg (Flow.stmt a) (List.recOn l rfl fun x _ ih => congrArg (Flow.stmt x) ih)
+
+/-- Where the statements read for an EXECUTE IMMEDIATE stand: the text, the values, the checks, and the rest. -/
+theorem opened {f : Flow (List Nat × Reading α)} {x : Reading α} {as bs xs : List (Reading α)} (h : f.map (·.2) = (x :: ((as ++ bs) ++ xs)).foldr .stmt .done) :
+    ∃ a l1 l2 l3, f = (a :: ((l1 ++ l2) ++ l3)).foldr .stmt .done ∧ a.2 = x ∧ l1.map (·.2) = as ∧ l2.map (·.2) = bs ∧ l3.map (·.2) = xs := by
+  obtain ⟨l, rfl, h'⟩ := map_run_done h
+  cases l with
+  | nil => cases h'
+  | cons a l =>
+    obtain ⟨h1, h2⟩ := List.cons.inj h'
+    obtain ⟨l1, l3, rfl, h3, h4⟩ := List.map_eq_append_iff.1 h2
+    obtain ⟨l1, l2, rfl, h5, h6⟩ := List.map_eq_append_iff.1 h3
+    exact ⟨a, l1, l2, l3, rfl, h1, h5, h6, h4⟩
+
+theorem lists_touched {Γ : Scene} {b : α} : ∀ {xs : List (Reading α)} {cs : List Command}, Lists P Γ b xs cs → ∀ n ∈ touchedOf (xs.foldr .stmt .done), P n = false
+  | [], _, _, _, hn => by cases hn
+  | _ :: _, [], h, _, _ => h.elim
+  | x :: xs, c :: cs, ⟨⟨_, h1, h2⟩, h3⟩, n, hn => by
+    rcases List.mem_append.1 hn with hn | hn
+    · rw [h1] at hn; exact h2 n hn
+    · exact lists_touched h3 n hn
+
 /-- What `told_matched` asks of the world, together: it holds as well of the world in which nothing expires.
 
 意味: 周り `W` について、どの場所でも、どの時刻の意味も選べること、時刻の生成が決まること、読むものが、書かれた内容によらず `S` のものであること、NULL の検査と NOT が、その意味を持つこと。 -/
@@ -287,7 +370,7 @@ structure Suits (W : World) (S : Meaning → Tables) (rd wr : String → Prop) (
 * `Γ`、`Γ'` — 前と後に見えるもの
 * `f` — `r` に、場所の印を付けたもの -/
 theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop} (hC : ∀ a j k, a.2.on = true → Can a j (W.meaning j k none)) (hA : ∀ a k M, a.2.on = true → Can a k M → Any k M)
-    (hL : ∀ k M, Any k M → M.Limiting) (hG : ∀ m N, W.At m N → Generates N) (hE : ∀ a k, ∃ M, Can a k M) (hS : W.Still rd wr S) (hJ : ∀ j k, (W.meaning j k none).Judging) (hP : ∀ M n r, P n = true → ¬ S M n r) {code : Code} {p : Flow α} {r : Flow (Reading α)} {Γ Γ' : Scene}
+    (hL : ∀ k M, Any k M → M.Limiting) (hK : ∀ k M, Any k M → M.Comparing) (hG : ∀ m N, W.At m N → Generates N) (hE : ∀ a k, ∃ M, Can a k M) (hS : W.Still rd wr S) (hJ : ∀ j k, (W.meaning j k none).Judging) (hP : ∀ M n r, P n = true → ¬ S M n r) {code : Code} {p : Flow α} {r : Flow (Reading α)} {Γ Γ' : Scene}
     (h : Told S P rd wr Any kind W Γ code p r Γ') : ∀ f : Flow (List Nat × Reading α), f.map (·.2) = r → (∀ a ∈ r.every, a.Uses rd wr) → Matched W S P rd wr Can (places α) Γ code f Γ' := by
   have at_ : ∀ {W : World} {Γ : Scene} {b : α} {a : List Nat × Reading α}, Suits W S rd wr Can → Stands Γ b a.2 → At W Γ Can a := fun hW h => h.at_scene fun j k => hW.meets _ j k h.2.1
   have limits : ∀ {Γ : Scene} {b : α} {a : List Nat × Reading α}, Stands Γ b a.2 → ∀ k M, Can a k M → M.Limiting := fun h k M hM => hL k M (hA _ k M h.2.1 hM)
@@ -303,11 +386,18 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
       | nil => cases hc
       | cons => exact h1.elim
     | cons a as => exact h2 k M hm (hA a k M ((listed h1).2 a List.mem_cons_self).2.1 (hM a List.mem_cons_self)) c hc
+  have table_ : ∀ {W : World} {Γ : Scene} {b : α} {as : List (List Nat × Reading α)} {cs : List Command}, Suits W S rd wr Can → Checked S P rd wr Any W Γ b (as.map (·.2)) cs → Matched W S P rd wr Can (places α) Γ (.tables cs) (as.foldr .stmt .done) Γ := by
+    intro W Γ b as cs hW h
+    obtain ⟨hne, hr, hu1, hv, hb, hc, hi, hk, hl, hks⟩ := h
+    obtain ⟨r1, r2⟩ := listed hr
+    obtain ⟨a, ha⟩ := List.exists_mem_of_ne_nil as (fun e => hne (by rw [e]; rfl))
+    exact checked_matched hu1 hv hb (cans hW r2) hc (fun k M hm hM => hi k M hm (hA a k M (r2 a ha).2.1 (hM a ha))) hk hl hks r1
+  have told_ : ∀ (a : List Nat × Reading α) (k : Nat) (M : Meaning), a.2.on = true → Can a k M → M.Limiting ∧ M.Comparing ∧ ∃ k, Any k M := fun a k M h h' => ⟨hL k M (hA a k M h h'), hK k M (hA a k M h h'), k, hA a k M h h'⟩
   have hW : Suits W S rd wr Can := ⟨hC, hG, hS, hJ⟩
   clear hC hG hS hJ
   induction h with
   | weaker hw _ ih => exact fun f hf hu => (ih hW f hf hu).weaker hw
-  | holds _ hj ih => exact fun f hf hu => .holds (ih hW f hf hu) hj
+  | holds _ hj ih => exact fun f hf hu => .holds (ih hW f hf hu) fun h1 h2 h3 h4 => hj h1 h2 h3 fun k hk => h4 k (spares_marks (hf ▸ hk))
   | skip => exact fun f hf _ => by cases map_done hf; exact .skip
   | silent => exact fun f hf _ => by cases map_done hf; exact .skip
   | seq _ _ i1 i2 =>
@@ -366,12 +456,10 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
     obtain ⟨a, g, rfl, rfl, hg⟩ := map_stmt hf
     cases map_done hg
     exact picked_matched (at_ hW h1) (hu _ List.mem_cons_self) h2 h3 h4 h5 h6 h7 h8 fun k M hm hM => h9 k M hm (hA _ k M h1.2.1 hM)
-  | checked _ _ hne hr hu1 hv hb hc hi hk hl hks =>
+  | checked _ _ h1 =>
     intro f hf hu
     obtain ⟨as, rfl, rfl⟩ := map_run_done hf
-    obtain ⟨r1, r2⟩ := listed hr
-    obtain ⟨a, ha⟩ := List.exists_mem_of_ne_nil as (fun e => hne (by rw [e]; rfl))
-    exact checked_matched hu1 hv hb (cans hW r2) hc (fun k M hm hM => hi k M hm (hA a k M (r2 a ha).2.1 (hM a ha))) hk hl hks r1
+    exact table_ hW h1
   | passed _ _ hs hw hr hl hks =>
     intro f hf hu
     obtain ⟨as, rfl, rfl⟩ := map_run_done hf
@@ -457,6 +545,35 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
     obtain ⟨g, rfl⟩ := retagged hn (h1.trans he.symm)
     rw [← served_tag]
     exact outside_matched hW.still hP (fun a j k => hW.meets a j k) (fun a k M h1 h2 => ⟨hL k M (hA a k M h1 h2), k, hA a k M h1 h2⟩) hW.judges hk hz hg hd hm (hs.tag g)
+  | @text _ Γ _ _ _ _ _ _ _ us _ _ _ ho hr hc hv =>
+    intro f hf hu
+    obtain ⟨a, l1, l2, xs, rfl, rfl, rfl, rfl, rfl⟩ := opened hf
+    rw [opened_flow]
+    refine text_matched (Γ' := Γ.told us []) (fun _ => rfl) hP hW.meets told_ ho.zone ho.depth ho.text ho.values ho.before (fun C m s hm => hr C m s (Like.frozen.1 hm)) (fun C => table_ hW (hc C)) rfl rfl fun v hv' => spares_marks fun h => ?_
+    rw [map_stmts] at h
+    obtain ⟨_, h1, _⟩ := hc []
+    exact Bool.noConfusion ((hv v hv').symm.trans (lists_touched h1 _ h))
+  | asked _ ho hr _ h1 h2 h3 =>
+    intro f hf hu
+    obtain ⟨a, l1, l2, xs, rfl, rfl, rfl, rfl, hx⟩ := opened hf
+    obtain ⟨b, rfl, rfl⟩ := List.map_eq_singleton_iff.1 hx
+    rw [opened_flow]
+    exact text_query_matched (fun _ => rfl) hP hW.meets told_ ho.zone ho.depth ho.text ho.values ho.before (fun C m s hm => hr C m s (Like.frozen.1 hm)) ((hu b.2 (stmts_every _ (by simp)) h1).2.1 _ h2).1 h1 h2 h3
+  | askedInto _ ho hr _ h1 h2 h3 h4 h5 h6 h7 h8 =>
+    intro f hf hu
+    obtain ⟨a, l1, l2, xs, rfl, rfl, rfl, rfl, hx⟩ := opened hf
+    obtain ⟨b, rfl, rfl⟩ := List.map_eq_singleton_iff.1 hx
+    rw [opened_flow]
+    obtain ⟨b', hb⟩ := h8.assign
+    have hq := h7.reads ((hb ▸ h8).reads ((hu b.2 (stmts_every _ (by simp)) h1).2.2 _ hb))
+    exact text_into_matched (fun _ => rfl) hP hW.meets told_ ho.zone ho.depth ho.text ho.values ho.before (fun C m s hm => hr C m s (Like.frozen.1 hm)) hq.2 h1 h2 h3 h4 h5 h6 h7 h8
+  | askedIntos _ ho hr _ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 =>
+    intro f hf hu
+    obtain ⟨a, l1, l2, xs, rfl, rfl, rfl, rfl, hx⟩ := opened hf
+    obtain ⟨d, zs, rfl, rfl, rfl⟩ := List.map_eq_cons_iff.1 hx
+    rw [opened_flow]
+    have hq := ((hu d.2 (stmts_every _ (by simp)) h1).2.1 _ h3).1
+    exact text_intos_matched (fun _ => rfl) hP hW.meets told_ ho.zone ho.depth ho.text ho.values ho.before (fun C m s hm => hr C m s (Like.frozen.1 hm)) (h4.1 ▸ hq) h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 (by simpa using h11) fun i c y hc hy => h12 i c.2 y (by rw [List.getElem?_map, hc]; rfl) hy
   | undone _ _ hr hs hc hw hb hq _ ih =>
     intro f hf hu
     obtain ⟨f1, f2, rfl, h1, h2⟩ := map_append hf

@@ -17,7 +17,7 @@ What the made script leaves open, because no statement was read for it: what sta
 namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Tree
-open Flowtract.GoogleSql.Tree.Reference (Code Rows orElse oneOf need own putsOf laysB picksB shutB notNullB Effects)
+open Flowtract.GoogleSql.Tree.Reference (Code Rows orElse oneOf need own putsOf laysB picksB shutB notNullB toldB usedB writtenOf Effects)
 open Flowtract.GoogleSql.Tree.Control (Flow Prog Loop)
 
 deriving instance DecidableEq for Cell, ProcParam, ProcCall, Execute, Shape, Part
@@ -99,20 +99,6 @@ where
   digits (t : Ty) (n s : Nat) : Option GoogleSql.Core.Conv :=
     [false, true].findSome? fun b => if t.sql? = some (GoogleSql.Core.TypeLimit.digits b).type then some (.limited (.digits b) false n s) else none
 
-/-- 意味: 検査（ASSERT）でないこと。 -/
-def changes : Command → Bool
-  | .assert _ => false
-  | _ => true
-
-/-- 意味: 文の場所のために読んだ文から、書かれた文だけを取り出したもの。前と後の検査を除く。 -/
-def writtenOf (cs : List Command) : Except String (List Command) :=
-  match cs with
-  | [c] => .ok [c]
-  | cs =>
-    let inner := ((cs.dropWhile (!changes ·)).reverse.dropWhile (!changes ·)).reverse
-    if inner.isEmpty then .error "several ASSERTs for one statement"
-    else if inner.all changes then .ok inner else .error "a check between two parts of one statement"
-
 /-- 意味: 契約の述べる効果 `E` のある処理を、その場所のために読んだ文 `xs` から組み立てたもの。`EXECUTE IMMEDIATE` では、最初の文が、文字列の式が NULL でないことを確かめている。その後に、引数の値を取っておく文が並ぶ。 -/
 def outsideOf (E : Effects) (xs : List (Reading Part)) : Except String Code := do
   let text ← match E.computed, xs with
@@ -123,6 +109,12 @@ def outsideOf (E : Effects) (xs : List (Reading Part)) : Except String Code := d
     | true, [] => .error "EXECUTE IMMEDIATE: nothing was read"
   let args ← orElse "an argument for processing outside the script has no value in what was read" ((((if E.computed then xs.drop 1 else xs).take E.args).mapM fun x => (putsOf x.stmt).map (·.2.2)))
   .ok (.outside E.process text args (E.writes.map (·.2)) (E.gets.map (·.2)))
+
+/-- 意味: 計算した文字列の `EXECUTE IMMEDIATE` を、その場所のために読んだ文 `xs` から組み立てたもの。最初の文が、文字列の式を確かめ、その後に、USING の値 `values` 個を取っておく文が並ぶ。`into` は、INTO の変数。 -/
+def textOf (P : String → Bool) (values : Nat) (into : List String) (xs : List (Reading Part)) : Except String Code := do
+  let (e, _) ← orElse "EXECUTE IMMEDIATE: what was read does not check the text" (xs.head?.bind toldB)
+  let us ← orElse "EXECUTE IMMEDIATE: what was read gives a value of USING to no variable" (((xs.drop 1).take values).mapM (usedB P))
+  .ok (.execute e into us)
 
 /-- 意味: FOR の場所の問い合わせ。 -/
 def queryAt (qs : Part → Option Fact) (a : Part) : Except String Stmt := match qs a with
@@ -221,8 +213,14 @@ def pieces (table : String → String) (es : Part → Option Effects) (qs : Part
     | .routine _ => match qs a with
       | some (.made n d) => on (.code (.function n (if staysAfter n then .replace else .new) (!staysAfter n) d)) r
       | _ => .error "CREATE FUNCTION whose body has a query, or takes an argument of ANY TYPE, or could not be read once more"
-    | .execute _ | .outside .. => match es a with
-      | none => .error (if a.shape matches .execute _ then "EXECUTE IMMEDIATE" else "CALL by a contract")
+    | .execute x => do
+      let xs := (own a r).1
+      let c ← match xs.head?.bind toldB, es a with
+        | none, some E => outsideOf E xs
+        | _, _ => textOf (fun _ => true) x.values.length (x.into.map table) xs
+      on (.code c) (own a r).2
+    | .outside .. => match es a with
+      | none => .error "CALL by a contract"
       | some E => do
         let c ← outsideOf E (own a r).1
         on (.code c) (own a r).2

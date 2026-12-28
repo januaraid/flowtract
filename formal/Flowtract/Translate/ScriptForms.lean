@@ -86,8 +86,8 @@ def progForm : GoogleSql.Tree.Control.Prog Part → Option ScriptForm
 
 def ScriptForm.state : ScriptForm → FormState
   | .change | .ddl | .plain | .condition | .raise | .choice | .declare | .set => .delivered
-  | .handler | .listLoop | .loop | .fields | .subject | .caseTest | .turn | .row | .unturned | .close | .commit | .leave | .region | .outside => .checked
-  | .execute | .call | .back | .procedure | .rollback | .zone => .matched
+  | .handler | .listLoop | .loop | .fields | .subject | .caseTest | .turn | .row | .unturned | .close | .commit | .leave | .region | .outside | .execute => .checked
+  | .call | .back | .procedure | .rollback | .zone => .matched
   | .tableFunction => .unproved
   | .other => .refused
 
@@ -111,7 +111,7 @@ def ScriptForm.words : ScriptForm → String × String
   | .row => ("FOR の 1 回分の行", "")
   | .unturned => ("行の無い FOR", "")
   | .close => ("BEGIN … END の終わり", "")
-  | .execute => ("EXECUTE IMMEDIATE", "計算できる文字列だけ。INTO の列は、変数と同じ型だけ（違えば断る）。契約によるもの（計算できない文字列）は、変換のときに確かめて済で、下の、外の手続きの CALL と同じ条件が付く。計算できる文字列は、契約があっても、いまは断る。文字列が NULL のときに何が起きるかは、公式文書に無い（BigQuery で 1 回試したときは失敗した）ので、書かれた文の意味は、失敗、何もしないこと、INTO の変数が NULL になることのどれも許し、読んだ文は失敗する")
+  | .execute => ("EXECUTE IMMEDIATE", "計算できる文字列は、文字列の式、USING の値、INTO の変数と、中の文を比べる。その文字列を BigQuery が、読んだ文と読むことは、別に示すこととして残る。中の文の種類は、文字列の構文木とは比べない。INTO の列は、変数と同じ型だけ（違えば断る）。文字列が既定の時間帯を設定するものは、いまは断る。契約によるもの（計算できない文字列）には、下の、外の手続きの CALL と同じ条件が付く。文字列が NULL のときに何が起きるかは、公式文書に無い（BigQuery で 1 回試したときは失敗した）ので、書かれた文の意味は、失敗、何もしないこと、INTO の変数が NULL になることのどれも許し、読んだ文は失敗する")
   | .call => ("スクリプトの作る手続きの CALL の始まり", "既定の時間帯を設定した後のものと、OUT か INOUT の引数が配列のものは、断る。引数の値に、値かエラーのどちらかがあることを仮定する（検査が示すのは、定数、変数と、モデルに意味のある関数と型の変換からなる式だけ。引数の型と違う型は、暗黙に変換されるものを含む）")
   | .back => ("その終わり", "")
   | .outside => ("外の手続きの CALL（契約による）", "契約の述べる効果の全部を、読んだ文と比べる。書くテーブル、入れる変数、契約の関数、関数の読むテーブル、引数の数である。列の対応と、引数の式の中身は、比べない（解析器の答え）。処理が契約のとおりにすること（外で確認）と、引数と文字列の式に値かエラーのどちらかがあることは、別に示すこととして残る。開いたトランザクションの中と、既定の時間帯を設定した後のものは、断る")
