@@ -137,14 +137,17 @@ def Code.StepWalk (W : World) (below : Code → Place → Memory → Walks) : Co
       W.DuringAt π m (fun m M => answeredBy (W.Listed M m rows) (eachRowBy (fun π u => Code.StepWalk W below p π u) π n rows.fields m)) o l
   | .call n as, π, m => W.CallsAt below π m n as
   | .execute e ns us, π, m => W.ExecutesAt below π m e ns us
-  | .outside n as ts ns, π, m => fun o l => (m.saved.isSome = true ∧ o = .failed m ∧ l = []) ∨
-      W.DuringAt π m (fun m M => idle (answered (All (fun e => told (W.Eval M m e)) as) fun r o => match r with
+  | .outside n e as ts ns, π, m => fun o l => (m.saved.isSome = true ∧ o = .failed m ∧ l = []) ∨
+      W.DuringAt π m (fun m M => idle (answered (W.Worded M m e) fun r o => match r with
         | .error _ => o = .failed m
-        | .ok vs => answered (told (W.outside n vs (m.tables.tables (W.before m.tables M)))) (fun x o => match x with
-          | .ok x => answered (Held m ns x.2) (fun r o => match r with
-            | .ok vs => o = .on ({ m with tables := ts.zip x.1 ++ m.tables }.put (ns.zip vs))
-            | .error _ => Spoilt m ts ns o) o
-          | .error _ => Spoilt m ts ns o) o)) o l
+        | .ok false => o = .failed m ∨ o = .on m ∨ answered (Held m ns (ns.map fun _ => none)) (Assigned m ns) o
+        | .ok true => answered (All (fun e => told (W.Eval M m e)) as) (fun r o => match r with
+          | .error _ => o = .failed m
+          | .ok vs => answered (told (W.outside n vs (m.tables.tables (W.before m.tables M)))) (fun x o => match x with
+            | .ok x => answered (Held m ns x.2) (fun r o => match r with
+              | .ok vs => o = .on ({ m with tables := ts.zip x.1 ++ m.tables }.put (ns.zip vs))
+              | .error _ => Spoilt m ts ns o) o
+            | .error _ => Spoilt m ts ns o) o) o)) o l
   | .start, π, m => fun o l => match m.saved with
       | some _ => o = .failed m ∧ l = []
       | none => ∃ m', W.Ages m m' ∧ o = .on m'.begun ∧ l = [(π, m'.now)]
@@ -372,7 +375,7 @@ theorem Forgets.step (hb : ∀ c π m, Forgets (belowAt c π m) (below c m)) : �
       (fun o l => by simp only [Code.StepWalk, and_assoc]) fun o => Iff.rfl
   | .call .., _, _ => .calls hb _ _ _ _
   | .execute .., _, _ => .executes hb _ _ _ _ _
-  | .outside n as ts ns, π, m => .congr (.first (A := fun o => m.saved.isSome = true ∧ o = .failed m) (.during fun _ _ => .idle _)) (fun o l => by simp only [Code.StepWalk, and_assoc]; rfl) fun o => Iff.rfl
+  | .outside n e as ts ns, π, m => .congr (.first (A := fun o => m.saved.isSome = true ∧ o = .failed m) (.during fun _ _ => .idle _)) (fun o l => by simp only [Code.StepWalk, and_assoc]; rfl) fun o => Iff.rfl
   | .start, π, m => fun o => by
     simp only [Code.StepWalk, Code.Step, World.Started]
     cases m.saved with
