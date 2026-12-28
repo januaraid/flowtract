@@ -39,14 +39,14 @@
 
 **Flowtract での扱い。** 「文書が挙げる関数なら、ほかの引数が定数であれば、どれも要求を満たす」という読み方は、P27 と P28 で否定された。関数、列の型、引数の数と順、単位、書式は、受け付けるのを観察したものだけを認める（`formal/Flowtract/GoogleSql/Tree/Pruned.lean` の `columnForms`）。O と Q の部で受け付けた条件は、文書に無いので、観察だけを根拠に認める。`IS NULL`、`IS NOT NULL`、`!=`、`NOT IN` は、列そのものについてのものに限る（`Expr.columnAlone?`）。`OR` は、どの側も、同じ列だけについての認める条件であるときに限る（`Expr.restricts`）。どの条件の組も試したわけではない。入力テーブルの INT64 の列の条件は、宣言が分割のしかたを書けないので、前提を残す。C6 の形は、文書に無いので、断ったままにする。
 
-**MERGE のソース。** 絞り込みと認めるかどうかは、MERGE ではソースにもよる。どの条件も、`s.v = t.v` と `AND` でつないだ。文は残していない（形は [partition-forms.sql](partition-forms.sql) の M の部）。どの `WHEN` の句を持つ文だったかは、報告に無い。
+**MERGE のソース。** 絞り込みと認めるかどうかは、MERGE ではソースにもよる。どの条件も、`s.v = t.v` と `AND` でつないだ。文は残していない（形は [partition-forms.sql](partition-forms.sql) の M の部）。どの MERGE も、句は `WHEN MATCHED THEN UPDATE` と `WHEN NOT MATCHED THEN INSERT` の 2 つで、`WHEN NOT MATCHED BY SOURCE` は無い。`UPDATE` は、分割の列を書き換えるものと、2 つだけ、ほかの列 `v` を書き換えるもの（`_PARTITIONTIME` のものと、テーブルをソースに dbt の条件を TIMESTAMP の列で試したものの 1 つ）である。
 
 | ソース | 条件 | 答え |
 |---|---|---|
 | テーブルを読む問い合わせ | dbt が加える `(c IS NULL OR c IS NOT NULL)` を DATE、TIMESTAMP、DATETIME の列で。TIMESTAMP の列では、`ts >=`、`DATE(ts) >=`、`TIMESTAMP_TRUNC(ts, DAY) >=`、`IS NULL`、`IS NOT NULL`、`=` か `IS NULL` も | どれも受け付けた |
 | 定数の行 | dbt が加える条件を、DATE、TIMESTAMP、DATETIME、INT64 の列と `_PARTITIONTIME` で。ほかの条件は試していない | どれも断られた |
 
-dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP の列）は、受け付けた。2026-12-26 に受け付けた、`INSERT` の無い MERGE のソースが何だったかは、記録に無い。そのため、`ON` の絞り込みは、ソースの行がどれもテーブルから来ると分かるときだけ数え、`ON FALSE` は、ソースがテーブルを読むときだけ数える。ほかでは前提を残す。
+dbt の条件の DELETE（TIMESTAMP と DATETIME の列）と UPDATE（TIMESTAMP の列）は、受け付けた。定数の行をソースにして `INSERT` の無い MERGE は、試していない。2026-12-26 に受け付けた、`INSERT` の無い MERGE のソースが何だったかは、記録に無い。そのため、`ON` の絞り込みは、ソースの行がどれもテーブルから来ると分かるときだけ数え、`ON FALSE` は、ソースがテーブルを読むときだけ数える。ほかでは前提を残す。`INSERT` の無い MERGE で前提を残すのは、拒まれたからではなく、確かめていないからである。
 
 **MERGE の `WHEN NOT MATCHED BY SOURCE`。** DATE の列 `d` で分割したテーブルと、ふつうのテーブルのソースで、1 回ずつ試した（形は partition-forms.sql の S の部）。
 

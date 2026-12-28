@@ -4228,7 +4228,7 @@ def Dml.pruned (n : String) (key : Option String) : Dml → Bool
 /-- **Which changes of a table BigQuery accepts where the table demands a filter.** A closed list (observed 2026-12-26, a finite number of statements). A filter in ON does not
 cover `WHEN NOT MATCHED BY SOURCE`, which needs one of its own. Beside `WHEN NOT MATCHED [BY TARGET]` it was enough where the rows and the join
 key of the source come from tables, and not where constants supply them. A comparison with a column of the source is no filter.
-On 2026-12-28 the condition that dbt adds was refused in every MERGE whose source was a row of constants. Which source stood in the statements of 2026-12-26 without an INSERT is not recorded. So a filter in
+On 2026-12-28 the condition that dbt adds was refused in every MERGE whose source was a row of constants; each of them had an INSERT clause. Which source stood in the statements of 2026-12-26 without an INSERT is not recorded. So a filter in
 ON counts only where the rows of the source come from tables, whatever the clauses, and ON FALSE only where the source reads some table.
 On the same day a MERGE that has both an INSERT clause and WHEN NOT MATCHED BY SOURCE was refused wherever its filters stood, unless ON was FALSE; and in the condition of WHEN NOT MATCHED BY SOURCE the
 conditions with IS NULL and IS NOT NULL were refused (`Expr.nullTests`), again unless ON was FALSE.

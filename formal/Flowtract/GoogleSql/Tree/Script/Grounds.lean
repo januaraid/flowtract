@@ -45,6 +45,7 @@ theorem _root_.Flowtract.GoogleSql.Tree.Command.grounded (c : Command) : c.groun
 def filterForms : List (Grounded String) :=
   [{ rule := "INSERT and TRUNCATE need no filter; UPDATE and DELETE need one in their condition (`Dml.filters`)",
      grounds := [.seen "2026-12-26, single statements"] },
+   -- the statements of 2026-12-28 had WHEN MATCHED and an INSERT clause: without INSERT, a source of constants was not tried, and the premise there is the safe side
    { rule := "a filter on the target in ON is enough for a MERGE with WHEN MATCHED whose source rows come from tables (`Dml.filters`)", grounds := [.seen "2026-12-26; 2026-12-28 with a table as the source: seven conditions on a TIMESTAMP column and the one of dbt on DATE and DATETIME columns; the page using-dml-with-partitioned-tables says of this filter that it prunes, not that the demand is met", .seen "2026-12-28: the condition of dbt was refused with a row of constants as the source, for five kinds of columns", .conservative "any other source leaves the premise, whatever the condition"] },
    { rule := "ON FALSE without WHEN MATCHED needs no filter for the rows it inserts, where the source reads a table (`Dml.filters`)",
      grounds := [.states "dml-syntax#merge_statement (constant false predicate: no join is made)", .seen "2026-12-26", .conservative "a source that reads no table leaves the premise: whether one was tried is not recorded"] },

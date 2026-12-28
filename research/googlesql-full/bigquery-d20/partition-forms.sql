@@ -276,7 +276,9 @@ DELETE FROM ds.d20f_d WHERE d IS NOT NULL AND v = 99;
 UPDATE ds.d20f_d SET v = v WHERE d != DATE '2026-12-11';
 
 -- Part M: the source of a MERGE. Run on 2026-12-28, one run each; reported as shapes, so no statements stand here. Every condition was joined by AND with s.v = t.v.
---   Which WHEN clauses the statements had was not reported.
+--   Every MERGE had exactly two clauses, and none had WHEN NOT MATCHED BY SOURCE: WHEN MATCHED THEN UPDATE SET <partitioning column> = s.<column>, and
+--   WHEN NOT MATCHED THEN INSERT (<both columns>) VALUES (...). Two of them had UPDATE SET v = s.v instead: the one on _PARTITIONTIME, and one with a table as the source and the condition of dbt on a TIMESTAMP column.
+--   So a row of constants as the source was tried only beside an INSERT clause.
 --   source (SELECT ... FROM a table): accepted with (c IS NULL OR c IS NOT NULL) on a DATE, a TIMESTAMP and a DATETIME column, and on a TIMESTAMP column with ts >= a constant,
 --     DATE(ts) >=, TIMESTAMP_TRUNC(ts, DAY) >=, ts IS NULL, ts IS NOT NULL, ts = a constant OR ts IS NULL.
 --   source (SELECT DATE '...' d, 1 v), a row of constants: refused with (c IS NULL OR c IS NOT NULL) on a DATE, a TIMESTAMP, a DATETIME and an INT64 column and on _PARTITIONTIME.
