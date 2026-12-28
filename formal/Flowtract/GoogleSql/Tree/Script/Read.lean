@@ -391,6 +391,7 @@ inductive ObjectKind where
   | view
   | model
   | schema
+  deriving DecidableEq
 
 /-- 意味: 種類を、文に書く語で表したもの。 -/
 def ObjectKind.said : ObjectKind → String
@@ -404,6 +405,7 @@ structure ScopeObject where
   name : String
   kind : ObjectKind
   there : Bool := true
+  deriving DecidableEq
 
 /-- **What a statement of a script sees.**
 
@@ -439,7 +441,7 @@ structure ScopeObject where
 * `wrote` — 同じ処理が書くテーブルのうち、代わりの文をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の文の後に確かめる（`Scope.keyChecks`）
 * `seen`、`owed`、`known` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキー（`Surroundings`）
 * `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものの、文に書かれた名前と、その文（`Scope.visitsOf`）
-* `objects` — ここまでの文が作った、保存した行を持たないもの（外部テーブルとモデル） -/
+* `objects` — ここまでの文が作ったか消した、保存した行を持たないもの（外部テーブル、ビュー、モデル、データセット）についての記録。新しいものが先 -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -499,11 +501,16 @@ def Scope.outer (s : Scope) : Bool := s.present.any fun o => match o.kind with |
 /-- 意味: 外部テーブルかビューを作る文があったこと。どちらも、読む文ごとに計算する。 -/
 def Scope.shows (s : Scope) : Bool := s.present.any fun o => match o.kind with | .files .. | .view => true | _ => false
 
+/-- 意味: 前の文が作ったか消したものの名前のうち、`name` とは違う書き方で、同じものを指しうるもの。例: データセットの `mart` と `p.mart`、大文字と小文字だけが違うモデルの名前。 -/
+def Scope.alias? (s : Scope) (name : String) (apart : Bool) : Option String :=
+  (s.objects.find? fun o => o.kind.apart == apart && o.name != name && if apart then mayName (o.name ++ ".x") (name ++ ".x") else mayName o.name name).map (·.name)
+
 /-- **Making what is there already fails**, unless the statement says OR REPLACE or IF NOT EXISTS (`Script.Objects`). The statements before it in the script tell what is there; of a name that none of them
 speaks of nothing is known, and the note of the statement asks to confirm that it succeeds.
 
 意味: 種類 `kind` のもの `name` を作る文（`mode` は、その作り方）を断る理由。前の文が同じ名前のものを作っていて、文がいつも失敗するか、別の種類のものについて言っていること。 -/
 def Scope.makeFault? (s : Scope) (kind : ObjectKind) (name mode : String) : Option (String × String) :=
+  if let some other := s.alias? name kind.apart then some (name ++ ", which can be the same as " ++ other ++ " of a statement before it", "one way to write the name") else
   match s.object? name kind.apart with
   | none => none
   | some o =>
@@ -1156,11 +1163,12 @@ def noteRule : Rule Msg RawNote :=
 /-- A column of a new table: name, type, limits, the column itself, and its default value. -/
 abbrev RawColumn := String × Ty × Option RawNote × Option Unit × Col × Option RawDefault
 
-def columnRule (e : Rule Msg Expr) : Rule Msg RawColumn :=
-  message "ResolvedColumnDefinitionProto"
-    (fStr _ "name" ** fMsg _ "type" ty **
-      fMsg? _ "annotations" noteRule **
-      fIdle _ "is_hidden" (.bool false) ** fMsg _ "column" colRule ** fMsg? _ "default_value" (defaultRule e))
+def columnFields (e : Rule Msg Expr) : FRule "ResolvedColumnDefinitionProto" RawColumn :=
+  fStr _ "name" ** fMsg _ "type" ty **
+    fMsg? _ "annotations" noteRule **
+    fIdle _ "is_hidden" (.bool false) ** fMsg _ "column" colRule ** fMsg? _ "default_value" (defaultRule e)
+
+def columnRule (e : Rule Msg Expr) : Rule Msg RawColumn := message _ (columnFields e)
 
 /-- The table of LIKE: its name, its number in the catalog, its full name. Without LIKE the answer has an empty message. -/
 abbrev RawLike := Option String × Int × Option String
@@ -1314,9 +1322,11 @@ def actionRule (e : Rule Msg Expr) : Rule Msg RawAction :=
 /-- The parts of an ALTER: the name, the actions, IF EXISTS. -/
 abbrev RawAlter := List String × List RawAction × Option Bool
 
-def alterRule (e : Rule Msg Expr) : Rule Msg RawAlter :=
-  message "ResolvedAlterObjectStmtProto" (fTexts _ "name_path" ** fMsgs _ "alter_action_list" (actionRule e) **
-    (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterObjectStmtProto" "is_if_exists")))
+def alterFields (e : Rule Msg Expr) : FRule "ResolvedAlterObjectStmtProto" RawAlter :=
+  fTexts _ "name_path" ** fMsgs _ "alter_action_list" (actionRule e) **
+    (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedAlterObjectStmtProto" "is_if_exists"))
+
+def alterRule (e : Rule Msg Expr) : Rule Msg RawAlter := message _ (alterFields e)
 
 /-- What CREATE TABLE says beside the query; after the columns the primary key. A foreign key is not read (`foreign_key_list`). -/
 abbrev RawCreate := (Option Unit × List String × String × String) × List RawOption × List RawColumn × Option RawPrimary × Option Unit × Option RawLike × Option Unit
@@ -1443,18 +1453,25 @@ def dropIndexRule : Rule Msg Kept := keep "ResolvedDropIndexStmtProto" ["parent"
 /-- What every CREATE says first: its name, its scope, its mode. -/
 abbrev RawNamed := Option Unit × List String × String × String
 
-def namedRule : Rule Msg RawNamed :=
-  message "ResolvedCreateStatementProto" (fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" ** fEnum _ "create_scope" ** fEnum _ "create_mode")
+def namedFields : FRule "ResolvedCreateStatementProto" RawNamed :=
+  fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" ** fEnum _ "create_scope" ** fEnum _ "create_mode"
+
+def namedRule : Rule Msg RawNamed := message _ namedFields
 
 /-- The answer for a CREATE EXTERNAL TABLE: name, options, columns, connection, and the columns of WITH PARTITION COLUMNS. -/
 abbrev RawFiles := RawNamed × List RawOption × List RawColumn × Option Unit × Option RawLike × Option Unit × Option Kept × Option (List RawColumn)
 
+def filesBaseFields (e : Rule Msg Expr) : FRule "ResolvedCreateTableStmtBaseProto" (RawNamed × List RawOption × List RawColumn × Option Unit × Option RawLike × Option Unit × Option Kept) :=
+  fMsg _ "parent" namedRule ** fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" (columnRule e) ** fIdle _ "is_value_table" (.bool false) **
+    fMsg? _ "like_table" likeRule ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto") ** fMsg? _ "connection_list" keepAll
+
+def partColumnFields (e : Rule Msg Expr) : FRule "ResolvedWithPartitionColumnsProto" (List RawColumn) := fMsgs _ "column_definition_list" (columnRule e)
+
+def filesFields (e : Rule Msg Expr) : FRule "ResolvedCreateExternalTableStmtProto" ((RawNamed × List RawOption × List RawColumn × Option Unit × Option RawLike × Option Unit × Option Kept) × Option (List RawColumn)) :=
+  fMsg _ "parent" (message _ (filesBaseFields e)) ** fMsg? _ "with_partition_columns" (message _ (partColumnFields e))
+
 def filesRule (e : Rule Msg Expr) : Rule Msg RawFiles :=
-  (message "ResolvedCreateExternalTableStmtProto"
-    (fMsg _ "parent" (message "ResolvedCreateTableStmtBaseProto"
-      (fMsg _ "parent" namedRule ** fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" (columnRule e) ** fIdle _ "is_value_table" (.bool false) **
-        fMsg? _ "like_table" likeRule ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto") ** fMsg? _ "connection_list" keepAll)) **
-      fMsg? _ "with_partition_columns" (message "ResolvedWithPartitionColumnsProto" (fMsgs _ "column_definition_list" (columnRule e))))).comp
+  (message _ (filesFields e)).comp
     (Rule.build (fun ((n, o, c, v, l, t, k), p) => .ok (n, o, c, v, l, t, k, p)) (fun (n, o, c, v, l, t, k, p) => ((n, o, c, v, l, t, k), p))
       (by intro ⟨⟨n, o, c, v, l, t, k⟩, p⟩ b h; cases h; rfl))
 
@@ -1462,14 +1479,15 @@ def filesRule (e : Rule Msg Expr) : Rule Msg RawFiles :=
 the columns of INPUT and OUTPUT. -/
 abbrev RawModel := RawNamed × List RawOption × List (String × Col) × Option Scan × List Kept × (List Kept × List Kept × List Kept × List Kept) × Option Bool × Option Kept × List Kept × List Kept
 
-def modelRule (s : Rule Msg Scan) : Rule Msg RawModel :=
-  message "ResolvedCreateModelStmtProto"
-    (fMsg _ "parent" namedRule ** fMsgs _ "option_list" optionRule ** fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto" (fStr _ "name" ** fMsg _ "column" colRule)) **
-      fMsg? _ "query" s ** fMsgs _ "aliased_query_list" keepAll **
-      (fMsgs _ "transform_input_column_list" keepAll ** fMsgs _ "transform_list" keepAll ** fMsgs _ "transform_output_column_list" keepAll **
-        fMsgs _ "transform_analytic_function_group_list" keepAll) **
-      (fOpt _ "is_remote").andThen (Rule.opt (vBool "ResolvedCreateModelStmtProto" "is_remote")) ** fMsg? _ "connection_list" keepAll **
-      fMsgs _ "input_column_definition_list" keepAll ** fMsgs _ "output_column_definition_list" keepAll)
+def modelFields (s : Rule Msg Scan) : FRule "ResolvedCreateModelStmtProto" RawModel :=
+  fMsg _ "parent" namedRule ** fMsgs _ "option_list" optionRule ** fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto" (fStr _ "name" ** fMsg _ "column" colRule)) **
+    fMsg? _ "query" s ** fMsgs _ "aliased_query_list" keepAll **
+    (fMsgs _ "transform_input_column_list" keepAll ** fMsgs _ "transform_list" keepAll ** fMsgs _ "transform_output_column_list" keepAll **
+      fMsgs _ "transform_analytic_function_group_list" keepAll) **
+    (fOpt _ "is_remote").andThen (Rule.opt (vBool "ResolvedCreateModelStmtProto" "is_remote")) ** fMsg? _ "connection_list" keepAll **
+    fMsgs _ "input_column_definition_list" keepAll ** fMsgs _ "output_column_definition_list" keepAll
+
+def modelRule (s : Rule Msg Scan) : Rule Msg RawModel := message _ (modelFields s)
 
 /-- 意味: テーブルでなく、保存した行を持たないものを作る文を、解析器の答えのまま写したもの。 -/
 inductive RawObject where
@@ -1507,11 +1525,12 @@ inductive RawAside where
   | model (c : RawModelExport)
   | data (c : RawDataExport)
 
-def schemaRule : Rule Msg RawSchema :=
-  oneArm "AnyResolvedCreateSchemaStmtBaseProto" "resolved_create_schema_stmt_node"
-    (message "ResolvedCreateSchemaStmtProto"
-      (fMsg _ "parent" (message "ResolvedCreateSchemaStmtBaseProto" (fMsg _ "parent" namedRule ** fMsgs _ "option_list" optionRule)) **
-        fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto")))
+def schemaBaseFields : FRule "ResolvedCreateSchemaStmtBaseProto" (RawNamed × List RawOption) := fMsg _ "parent" namedRule ** fMsgs _ "option_list" optionRule
+
+def schemaFields : FRule "ResolvedCreateSchemaStmtProto" RawSchema :=
+  fMsg _ "parent" (message _ schemaBaseFields) ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto")
+
+def schemaRule : Rule Msg RawSchema := oneArm "AnyResolvedCreateSchemaStmtBaseProto" "resolved_create_schema_stmt_node" (message _ schemaFields)
 
 def modelExportRule : Rule Msg RawModelExport :=
   message "ResolvedExportModelStmtProto" (fTexts _ "model_name_path" ** fMsg? _ "connection_list" keepAll ** fMsgs _ "option_list" optionRule)
@@ -1520,6 +1539,66 @@ def dataExportRule (s : Rule Msg Scan) : Rule Msg RawDataExport :=
   message "ResolvedExportDataStmtProto"
     (fMsg? _ "connection_list" keepAll ** fMsgs _ "option_list" optionRule **
       fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto" (fStr _ "name" ** fMsg _ "column" colRule)) ** fIdle _ "is_value_table" (.bool false) ** fMsg _ "query" s)
+
+/-- The answer for a DROP: the kind of the object, IF EXISTS, its name, and a mode that BigQuery does not have. -/
+def dropFields : FRule "ResolvedDropStmtProto" (String × Option Bool × List String × Option Unit) :=
+  fStr _ "object_type" ** (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedDropStmtProto" "is_if_exists")) **
+    fTexts _ "name_path" ** fIdle _ "drop_mode" (.enum "DROP_MODE_UNSPECIFIED")
+
+/-! ### Every field of the statements about external tables, models and datasets -/
+
+/-- 意味: 外部テーブル、モデル、データセットの文の項目 1 つを、Flowtract がどう扱うか。
+
+* `read` — 文の意味に入る
+* `asked` — モデルに入らない。文についての前提の文が、外で確かめることとして挙げる
+* `plain` — 文に書かれていれば（既定のほかの値なら）、断る -/
+inductive FieldUse where
+  | read
+  | asked
+  | plain
+  deriving DecidableEq, Repr
+
+/-- **Every field of the answers for these statements, with what becomes of it.** A field that is not here is refused (`message_named`), and the build compares the list with the rules that read the answers
+(`fieldUses_named`): a field that a rule begins to read without a line here ends the build.
+
+意味: 解析器の答えのメッセージの型と、その項目と、扱い。 -/
+def fieldUses : List (String × List (String × FieldUse)) :=
+  [("ResolvedCreateStatementProto", [("parent", .plain), ("name_path", .read), ("create_scope", .plain), ("create_mode", .read)]),
+   ("ResolvedCreateTableStmtBaseProto", [("parent", .read), ("option_list", .read), ("column_definition_list", .read), ("is_value_table", .plain), ("like_table", .plain), ("collation_name", .plain), ("connection_list", .asked)]),
+   ("ResolvedWithPartitionColumnsProto", [("column_definition_list", .read)]),
+   ("ResolvedColumnDefinitionProto", [("name", .read), ("type", .read), ("annotations", .read), ("is_hidden", .plain), ("column", .read), ("default_value", .plain)]),
+   ("ResolvedCreateExternalTableStmtProto", [("parent", .read), ("with_partition_columns", .read)]),
+   ("ResolvedCreateModelStmtProto", [("parent", .read), ("option_list", .read), ("output_column_list", .read), ("query", .read), ("aliased_query_list", .plain),
+     ("transform_input_column_list", .asked), ("transform_list", .asked), ("transform_output_column_list", .asked), ("transform_analytic_function_group_list", .asked),
+     ("is_remote", .asked), ("connection_list", .asked), ("input_column_definition_list", .asked), ("output_column_definition_list", .asked)]),
+   ("ResolvedCreateSchemaStmtBaseProto", [("parent", .read), ("option_list", .read)]),
+   ("ResolvedCreateSchemaStmtProto", [("parent", .read), ("collation_name", .plain)]),
+   ("ResolvedAlterObjectStmtProto", [("name_path", .read), ("alter_action_list", .read), ("is_if_exists", .read)]),
+   ("ResolvedDropStmtProto", [("object_type", .read), ("is_if_exists", .read), ("name_path", .read), ("drop_mode", .plain)])]
+
+/-- 意味: 解析器の答えのメッセージの型と、読む規則（`filesRule`、`modelRule`、`schemaRule`、`alterRule`、DROP の規則）が名前を挙げる項目。 -/
+def fieldNames (e : Rule Msg Expr) (s : Rule Msg Scan) : List (String × List String) :=
+  [("ResolvedCreateStatementProto", namedFields.names), ("ResolvedCreateTableStmtBaseProto", (filesBaseFields e).names), ("ResolvedWithPartitionColumnsProto", (partColumnFields e).names),
+   ("ResolvedColumnDefinitionProto", (columnFields e).names), ("ResolvedCreateExternalTableStmtProto", (filesFields e).names), ("ResolvedCreateModelStmtProto", (modelFields s).names),
+   ("ResolvedCreateSchemaStmtBaseProto", schemaBaseFields.names), ("ResolvedCreateSchemaStmtProto", schemaFields.names), ("ResolvedAlterObjectStmtProto", (alterFields e).names),
+   ("ResolvedDropStmtProto", dropFields.names)]
+
+/-- 題名: 外部テーブル、モデル、データセットの文を読む規則の項目は、扱いを決めた一覧（`fieldUses`）の項目と、ちょうど同じである -/
+theorem fieldUses_named (e : Rule Msg Expr) (s : Rule Msg Scan) : fieldNames e s = fieldUses.map fun x => (x.1, x.2.map (·.1)) := rfl
+
+/-- 題名: メッセージの規則が読むのは、規則が名前を挙げる項目だけを持つメッセージである。ほかの項目があれば断る
+
+変数:
+* `t`、`f` — メッセージの型と、その項目の規則
+* `m`、`b` — 解析器の答えのメッセージと、読んだ結果 -/
+theorem message_named {β : Type} [Erase β] {t : String} {f : FRule t β} {m : Msg} {b : β} (h : (message t f).parse m = .ok b) : ∀ x ∈ m.fields, x.1 ∈ f.names := by
+  unfold message at h
+  dsimp only at h
+  split at h
+  · cases h
+  · intro x hx
+    have := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 (withReasons_ok.1 h).1) x hx
+    simpa using this
 
 /-- 意味: 解析器の答えを、そのまま写した文。文の意味に使わない項目も残す。 -/
 inductive RawStmt where
@@ -1647,9 +1726,7 @@ where
         (fun | .create c => some (.inl (.inl c)) | .unstored o => some (.inl (.inr o)) | .function f => some (.inr (.inl f)) | .index (.create k) => some (.inr (.inr (.inl k))) | .aside (.schema c) => some (.inr (.inr (.inr c))) | _ => none)
         (fun c => by rcases c with (c | c) | c | c | c <;> rfl),
       arm "resolved_drop_stmt_node"
-        (message "ResolvedDropStmtProto"
-          (fStr _ "object_type" ** (fOpt _ "is_if_exists").andThen (Rule.opt (vBool "ResolvedDropStmtProto" "is_if_exists")) **
-            fTexts _ "name_path" ** fIdle _ "drop_mode" (.enum "DROP_MODE_UNSPECIFIED")))
+        (message _ dropFields)
         (fun (o, q, p, m) => .drop o q p m) (fun | .drop o q p m => some (o, q, p, m) | _ => none) (fun _ => rfl),
       arm "resolved_assert_stmt_node"
         (message "ResolvedAssertStmtProto"
@@ -3269,19 +3346,53 @@ def RawAside.queries : RawAside → List Command
   | .data (_, _, out, _, q) => [.query false ⟨out, q, false⟩]
   | _ => []
 
-/-- 意味: データセットとモデルなどの文に書かれていてもよい設定。データセットの既定の期限、照合順序、丸め方、過去を読める時間の長さは、後の文の結果を変えるので入らない。 -/
+/-- 意味: 説明と札のうち、テーブルでないものにも付けられる設定の名前。 -/
+def plainOptions : List String := describingOptions.filter (!ofTablesOnly ·)
+
+/-- **Every option of a dataset that the documentation lists (`schema_option_list`)**, with what it does to later statements. An option that does something is refused, and so is one that is not here.
+
+意味: データセットの設定のうち、説明と札のほかのもの。2 つ目は、後の文に及ぼすこと。無ければ、読み飛ばす。`location` は、データセットを作る文だけに書ける。ほかの場所のジョブで失敗することは、文が成功するという前提に入る。 -/
+def datasetSettings : List (String × Option String) :=
+  [ ("location", none),
+    ("storage_billing_model", none),
+    ("default_kms_key_name", some "a later statement needs the right to use the key"),
+    ("default_partition_expiration_days", some "the rows of old partitions of tables made later disappear"),
+    ("default_rounding_mode", some "tables made later round the values written to them in another way"),
+    ("default_table_expiration_days", some "tables made later are gone after that time"),
+    ("failover_reservation", some "the dataset can be written in another region from some time on, and a statement here then fails"),
+    ("is_case_insensitive", some "names that differ in the case of letters then mean the same table"),
+    ("is_primary", some "the dataset can be written in another region from then on, and a statement here then fails"),
+    ("max_time_travel_hours", some "how far back a later statement can read the earlier rows of a table changes"),
+    ("primary_replica", some "the dataset can be written in another region from then on, and a statement here then fails"),
+    ("tags", some "rights can depend on tags, and a query over a wildcard table fails unless all its tables have the same tags") ]
+
+/-- 意味: データセットとモデルなどの文に書かれていてもよい設定。データセットの設定は `datasetSettings` による。 -/
 def RawAside.options : RawAside → List String
-  | .alter .schema _ => describingOptions ++ ["storage_billing_model"]
-  | .alter _ _ => describingOptions
-  | .schema _ => describingOptions ++ ["location", "storage_billing_model"]
+  | .alter .schema _ => plainOptions ++ ((datasetSettings.filter fun o => o.2.isNone && o.1 != "location").map (·.1))
+  | .alter _ _ => plainOptions
+  | .schema _ => plainOptions ++ (datasetSettings.filter (·.2.isNone)).map (·.1)
   | .model _ | .data _ => []
+
+/-- 意味: 設定 `n` を断るときに、`RawAside` の文に受け付けるものとして挙げる文。データセットの設定なら、`n` が後の文に及ぼすことも述べる。 -/
+def RawAside.instead (x : RawAside) (n : String) : String :=
+  match x, datasetSettings.lookup n with
+  | .schema _, some (some why) | .alter .schema _, some (some why) => ", ".intercalate x.options ++ " (" ++ n ++ ": " ++ why ++ ")"
+  | _, _ => acceptedInstead x.options n
+
+/-- 意味: 種類 `kind` のもの `name` を変えるか書き出す文が、前の文のためにいつも失敗することの理由。前の文が、それを消したか、別の種類のものとして作っていること。`quiet` は、IF EXISTS と書かれていること。 -/
+def Scope.otherwise? (s : Scope) (kind name : String) (apart quiet : Bool) : Option (String × String) :=
+  match s.object? name apart with
+  | none => none
+  | some o =>
+    if o.there then if o.kind.said = kind then none else some (name ++ ", which a statement before it makes as " ++ o.kind.said, "the kind of object that it is")
+    else if quiet then none else some (name ++ ", which a statement before it drops", "an object that is there")
 
 /-- 意味: `RawAside` の文を断る理由。 -/
 def RawAside.fault? (s : Scope) (x : RawAside) : Option (String × String) :=
-  let named (os : List RawOption) := (os.find? fun o => !(x.options.contains o.2.1 && o.2.2.1.isConstant)).map fun o => ("the option " ++ o.2.1, acceptedInstead x.options o.2.1)
+  let named (os : List RawOption) := (os.find? fun o => !(x.options.contains o.2.1 && o.2.2.1.isConstant)).map fun o => ("the option " ++ o.2.1, x.instead o.2.1)
   match x with
-  | .alter k (path, actions, _) =>
-    if (s.object? (pathName path)).any (!·.there) then some (pathName path ++ ", which a statement before it drops", "an object that is there")
+  | .alter k (path, actions, quiet) =>
+    if let some r := s.otherwise? k.said (pathName path) (k = .schema) (quiet.getD false) then some r
     else if k ≠ .schema && ((Analyzer.nameParts? (pathName path)).isNone || (s.table? (pathName path)).isSome) then some ("the name " ++ pathName path, "a name project.dataset.name that is not the name of a table here")
     else actions.findSome? fun
       | .options os => named os
@@ -3290,7 +3401,7 @@ def RawAside.fault? (s : Scope) (x : RawAside) : Option (String × String) :=
     if n.2.2.1 ≠ "CREATE_DEFAULT_SCOPE" then some ("a scope", "a dataset that stays")
     else if n.2.2.2 ≠ "CREATE_DEFAULT" ∧ n.2.2.2 ≠ "CREATE_IF_NOT_EXISTS" then some ("OR REPLACE", "CREATE SCHEMA IF NOT EXISTS")
     else (s.makeFault? .schema (pathName n.2.1) n.2.2.2).or (named os)
-  | .model c => if (s.object? (pathName c.1)).any (!·.there) then some (pathName c.1 ++ ", which a statement before it drops", "a model that is there") else none
+  | .model c => s.otherwise? "MODEL" (pathName c.1) false false
   | .data _ => none
 
 /-- 意味: 保存した行を持たないものの種類で、DROP の対象になるもの。 -/
@@ -3336,7 +3447,7 @@ def filesSettings : List (String × FilesRole) :=
   ["expiration_timestamp", "format", "hive_partition_uri_prefix", "max_staleness", "metadata_cache_mode", "null_marker", "null_markers", "object_metadata", "require_hive_partition_filter", "uris"].map (·, .checked)
 
 /-- 意味: 外部テーブルを作る文に書かれていてもよい設定の名前。 -/
-def filesOptions : List String := describingOptions ++ filesSettings.map (·.1)
+def filesOptions : List String := plainOptions ++ filesSettings.map (·.1)
 
 /-- 意味: 設定 `n` に書かれた値が、定数の FALSE であること。 -/
 def saysFalse (o : RawOption) : Bool := (hoursFromNow.literal? o.2.2.1.msg >>= (·.get? "bool_value")) == some [.bool false]
@@ -3369,7 +3480,7 @@ Flowtract has nothing of this: that CREATE MODEL succeeds is a premise that is s
 
 意味: モデルを作る文の設定の名前。 -/
 def modelOptions : List String :=
-  ["ACTIVATION_FN", "ADJUST_STEP_CHANGES", "APPROX_GLOBAL_FEATURE_CONTRIB", "AUTO_ARIMA", "AUTO_ARIMA_MAX_ORDER", "AUTO_ARIMA_MIN_ORDER", "AUTO_CLASS_WEIGHTS", "BATCH_NORM", "BATCH_SIZE",
+  ["ACCELERATOR_TYPE", "ACTIVATION_FN", "ADJUST_STEP_CHANGES", "APPROX_GLOBAL_FEATURE_CONTRIB", "AUTO_ARIMA", "AUTO_ARIMA_MAX_ORDER", "AUTO_ARIMA_MIN_ORDER", "AUTO_CLASS_WEIGHTS", "BATCH_NORM", "BATCH_SIZE",
     "BOOSTER_TYPE", "BUDGET_HOURS", "CALCULATE_P_VALUES", "CATEGORY_ENCODING_METHOD", "CLASS_WEIGHTS", "CLEAN_SPIKES_AND_DIPS", "COLSAMPLE_BYLEVEL", "COLSAMPLE_BYNODE", "COLSAMPLE_BYTREE",
     "CONTRIBUTION_METRIC", "DART_NORMALIZE_TYPE", "DATA_FREQUENCY", "DATA_SPLIT_COL", "DATA_SPLIT_EVAL_FRACTION", "DATA_SPLIT_METHOD", "DATA_SPLIT_TEST_FRACTION", "DECOMPOSE_TIME_SERIES",
     "DIMENSION_ID_COLS", "DISTANCE_TYPE", "DOCUMENT_PROCESSOR", "DROPOUT", "EARLY_STOP", "ENABLE_GLOBAL_EXPLAIN", "ENDPOINT", "ENDPOINT_IDLE_TTL", "EVALUATION_TASK", "FEEDBACK_TYPE",
@@ -3409,8 +3520,9 @@ def Scope.dropObject (s : Scope) (kind : ObjectKind) (name : String) (quiet : Bo
   | some (a, b) => notCovered what a b
   | none =>
     if kind.said ≠ "MODEL" ∧ name ≠ s.target then notCovered what name "the view or the external table that the same operation makes again under its own name"
+    else if let some other := s.alias? name false then notCovered what (name ++ ", which can be the same as " ++ other ++ " of a statement before it") "one way to write the name"
     else match s.object? name with
-    | none => gone
+    | none => if s.dropped.contains name && !quiet then notCovered what (name ++ ", which a statement before it drops as a table, so that this statement fails in every run") "IF EXISTS" else gone
     | some o =>
       if o.kind.said ≠ kind.said then notCovered what (name ++ ", which a statement before it makes or drops as " ++ o.kind.said) "one kind of object for a name"
       else if !o.there && !quiet then notCovered what (name ++ ", which a statement before it drops, so that this statement fails in every run") "IF EXISTS"
@@ -3563,6 +3675,115 @@ theorem modelOf_ok {s : Scope} {c : RawModel} {r : List Command × Scope} (h : s
   · repeat' split at h
     all_goals cases h
     rfl
+
+theorem filesFaults_nil {os : List RawOption} {parted : Bool} (h : filesFaults os parted = []) :
+    (∀ o ∈ os, o.2.1 ∈ filesOptions ∧ (o.2.1 = "require_hive_partition_filter" → saysFalse o = true) ∧ o.2.1 ≠ "max_staleness" ∧ o.2.1 ≠ "metadata_cache_mode") ∧
+      ((∃ o ∈ os, o.2.1 = "hive_partition_uri_prefix") → parted = true) := by
+  unfold filesFaults at h
+  dsimp only at h
+  simp only [List.append_eq_nil_iff] at h
+  obtain ⟨⟨⟨⟨⟨h1, -⟩, -⟩, -⟩, h2⟩, -⟩ := h
+  constructor
+  · intro o ho
+    have h := List.flatMap_eq_nil_iff.1 h1 o ho
+    split at h
+    · rename_i e; rw [beq_iff_eq] at e; rw [e]; decide
+    split at h
+    · rename_i e; rw [beq_iff_eq] at e; rw [e]
+      split at h
+      · rename_i hf; exact ⟨by decide, fun _ => hf, by decide, by decide⟩
+      · cases h
+    split at h
+    · cases h
+    rename_i h3 h4
+    split at h
+    · rename_i hc
+      simp only [Bool.or_eq_true, beq_iff_eq, not_or] at h3 h4
+      exact ⟨by simpa using hc, fun e => absurd e h3, h4.1, h4.2⟩
+    · cases h
+  · rintro ⟨o, ho, e⟩
+    have : (os.any (·.2.1 == "hive_partition_uri_prefix")) = true := List.any_eq_true.2 ⟨o, ho, by simp [e]⟩
+    rw [this] at h2
+    cases parted with
+    | true => rfl
+    | false => simp at h2
+
+/-- 題名: 読めた CREATE EXTERNAL TABLE の設定は、どれも扱いを決めた一覧（`filesSettings`、説明と札）にある。分割の列での絞り込みを求める設定は FALSE だけで、古いファイルの一覧を使わせる設定は無い
+
+意味: 一覧に無い設定を持つ文は、読まれない。一部の行や値を落としうる設定（`filesDrops`）は、前提の文が名前を挙げる。
+
+変数:
+* `s` — 文の前に見えるもの
+* `c` — 読んだ文。例: `CREATE EXTERNAL TABLE p.d.f (a INT64) OPTIONS (format = 'CSV', uris = ['gs://b/*'])`
+* `r` — 文を読んだ結果 -/
+theorem filesOf_options {s : Scope} {c : RawFiles} {r : List Command × Scope} (h : s.filesOf c = .ok r) :
+    (∀ o ∈ c.2.1, o.2.1 ∈ filesOptions ∧ (o.2.1 = "require_hive_partition_filter" → saysFalse o = true) ∧ o.2.1 ≠ "max_staleness" ∧ o.2.1 ≠ "metadata_cache_mode") ∧
+      ((∃ o ∈ c.2.1, o.2.1 = "hive_partition_uri_prefix") → c.2.2.2.2.2.2.2.isSome = true) := by
+  unfold Scope.filesOf at h
+  dsimp only at h
+  split at h
+  · cases h
+  · exact filesFaults_nil (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
+
+/-- 題名: 読めた CREATE MODEL の設定は、どれも公式の文書が挙げるもの（`modelOptions`）で、値は定数である
+
+変数:
+* `s` — 文の前に見えるもの
+* `c` — 読んだ文。例: `CREATE MODEL p.d.m OPTIONS (model_type = 'linear_reg') AS SELECT …`
+* `r` — 文を読んだ結果 -/
+theorem modelOf_options {s : Scope} {c : RawModel} {r : List Command × Scope} (h : s.modelOf c = .ok r) :
+    ∀ o ∈ c.2.1, o.2.1.map Char.toUpper ∈ modelOptions ∧ o.2.2.1.isConstant = true := by
+  unfold Scope.modelOf at h
+  dsimp only at h
+  intro o ho
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  rename_i hn
+  split at h
+  · cases h
+  rename_i hk
+  exact ⟨by simpa using List.find?_eq_none.1 (Option.eq_none_iff_forall_ne_some.2 fun x hx => hn x hx) o ho, by simpa using fun hf => hk (List.any_eq_true.2 ⟨o, ho, by simp [hf]⟩)⟩
+
+/-- 題名: 読めた CREATE SCHEMA と、データセット、モデル、マテリアライズドビューの SET OPTIONS の設定は、どれも、後の文の結果に関わらないと決めた一覧（`RawAside.options`）にあり、値は定数である
+
+変数:
+* `s` — 文の前に見えるもの
+* `x` — 読んだ文。例: `CREATE SCHEMA IF NOT EXISTS`
+* `r` — 文を読んだ結果
+* `os` — 文に書かれた設定の並び -/
+theorem asideOf_options {s : Scope} {x : RawAside} {r : List Command × Scope} (h : s.asideOf x = .ok r) {os : List RawOption}
+    (ho : (∃ c, x = .schema c ∧ os = c.1.2) ∨ ∃ k a, x = .alter k a ∧ .options os ∈ a.2.1) : ∀ o ∈ os, o.2.1 ∈ x.options ∧ o.2.2.1.isConstant = true := by
+  unfold Scope.asideOf at h
+  split at h
+  · cases h
+  rename_i hf
+  have named (hn : (os.find? fun o => !(x.options.contains o.2.1 && o.2.2.1.isConstant)) = none) : ∀ o ∈ os, o.2.1 ∈ x.options ∧ o.2.2.1.isConstant = true := by
+    intro o ho
+    simpa using List.find?_eq_none.1 hn o ho
+  apply named
+  unfold RawAside.fault? at hf
+  dsimp only at hf
+  rcases ho with ⟨c, rfl, rfl⟩ | ⟨k, a, rfl, ha⟩
+  · dsimp only at hf
+    split at hf
+    · cases hf
+    split at hf
+    · cases hf
+    exact Option.map_eq_none_iff.1 (Option.or_eq_none_iff.1 hf).2
+  · dsimp only at hf
+    split at hf
+    · cases hf
+    split at hf
+    · cases hf
+    exact Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 hf _ ha)
 
 /-- For a property of a scope that a statement about something without rows does not touch: it changes `notes` and `objects` only. -/
 macro "unstored" : tactic => `(tactic| (intro r h; first
@@ -4742,14 +4963,14 @@ structure Scope.Holds (s s' : Scope) : Prop where
   within : s'.within = s.within
   undoing : s'.undoing = s.undoing
   keys : s'.keys = s.keys
-  objects : s'.objects.length = s.objects.length
+  objects : s'.objects = s.objects
 
 /-- 意味: `Scope.Holds` の検査。 -/
 def Scope.holdsB (s s' : Scope) : Bool :=
   sameAll ScopeTable.sameB s'.tables s.tables && decide (s'.target = s.target) && decide (s'.dropped = s.dropped) && decide (s'.ended = s.ended) && decide (s'.funs = s.funs) &&
     decide (s'.templates = s.templates) && decide (s'.functions = s.functions) && decide (s'.procedures = s.procedures) && decide (s'.job = s.job) && decide (s'.copied = s.copied) &&
     decide (s'.fading = s.fading) && decide (s'.replaced = s.replaced) && decide (s'.zone = s.zone) && decide (s'.folded = s.folded) && decide (s'.within = s.within) &&
-    decide (s'.undoing = s.undoing) && decide (s'.keys = s.keys) && decide (s'.objects.length = s.objects.length)
+    decide (s'.undoing = s.undoing) && decide (s'.keys = s.keys) && decide (s'.objects = s.objects)
 
 theorem Scope.holdsB_ok {s s' : Scope} (h : s.holdsB s' = true) : s.Holds s' := by
   simp only [Scope.holdsB, Bool.and_eq_true, decide_eq_true_eq] at h
