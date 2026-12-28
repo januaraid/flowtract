@@ -452,6 +452,15 @@ inductive Effect where
   意味: ディレクトリ `project` の Lean プロジェクトのファイル `name` を、更新した内容で置き換えること。
   `lakefile.toml` と `lean-toolchain` だけで、`upgrade` が `--apply yes` のときだけ許される。 -/
   | amendProject (project name : String)
+  /-- Place the compiled modules of the formal package that the release carries in the packages directory of the Lean
+  project in directory `project` (`Flowtract.Setup.placement`): only `init` for the project it makes, and `upgrade` with
+  `--apply yes`. The files that lie beside the programs of the release are read; what is compiled there already for an
+  earlier release is moved to another name in the same directory, and nothing is replaced or removed.
+
+  意味: リリースに入っている、形式パッケージのコンパイル済みのモジュールを、ディレクトリ `project` の Lean プロジェクトのパッケージの
+  ディレクトリに置くこと。`init` が作るプロジェクトと、`--apply yes` を付けた `upgrade` だけに許される。以前のリリースのために
+  コンパイルされたものが既にあれば、同じディレクトリの別の名前に移す。置き換えも削除もしない。 -/
+  | placePackage (project : String)
   /-- Carry out the step `step` of the plan of `setup` (`Flowtract.Provision.plan`): start elan or curl
   for the toolchain of this release, or write in the places `Provision.Step.writes` names.
 
@@ -484,6 +493,8 @@ inductive EffectClass where
   | handOver
   /-- 意味: `upgrade` が、指定されたプロジェクトの `lakefile.toml` と `lean-toolchain` を書き換えるという分類。 -/
   | projectAmend
+  /-- 意味: `init` と `upgrade` が、形式パッケージのコンパイル済みのモジュールをプロジェクトに置くという分類。 -/
+  | packagePlace
   /-- 意味: `setup` が、ツールチェーンを用意するという分類。 -/
   | provisioning
   deriving DecidableEq, Repr
@@ -507,6 +518,7 @@ def Effect.cls : Effect → EffectClass
   | .network _ => .externalCommunication
   | .spawn .. => .execution
   | .amendProject .. => .projectAmend
+  | .placePackage _ => .packagePlace
   | .provision _ => .provisioning
   | .askToolchain => .execution
 
@@ -744,6 +756,10 @@ def allowed (g : Grant) : Effect → Bool
   | .amendProject project name =>
     g.invocation.operation == .upgrade && g.invocation.get .apply == some "yes" &&
       g.invocation.get .project == some project && upgradeFiles.contains name
+  | .placePackage project =>
+    (g.invocation.operation == .init && g.invocation.get .out == some project) ||
+      (g.invocation.operation == .upgrade && g.invocation.get .apply == some "yes" &&
+        g.invocation.get .project == some project)
   | .provision _ => g.invocation.operation == .setup && g.invocation.get .plan == none
   | .askToolchain => g.invocation.operation == .setup
 
@@ -772,6 +788,20 @@ theorem amend_only_upgrade_apply (g : Grant) (project name : String)
       g.invocation.get .project = some project ∧ name ∈ upgradeFiles := by
   simp only [allowed, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
   exact ⟨h.1.1.1, h.1.1.2, h.1.2, h.2⟩
+
+/-- 題名: 形式パッケージのコンパイル済みのモジュールを置いてよいのは、init が作るプロジェクトと、--apply yes を付けた upgrade のプロジェクトだけである
+
+**Only `init`, in the project it makes, and `upgrade --apply yes`, in the project it names, place compiled modules.**
+
+変数:
+* `g` — 許可の根拠
+* `project` — モジュールを置くプロジェクトのディレクトリ。例: `flowtract` -/
+theorem place_only_init_upgrade (g : Grant) (project : String)
+    (h : allowed g (.placePackage project) = true) :
+    (g.invocation.operation = .init ∧ g.invocation.get .out = some project) ∨
+      (g.invocation.operation = .upgrade ∧ g.invocation.get .apply = some "yes" ∧
+        g.invocation.get .project = some project) := by
+  simpa [allowed, and_assoc] using h
 
 /-- 題名: ツールチェーンを用意する手順（取得するプログラムの起動を含む）が許されるのは、--plan の無い setup だけである
 
@@ -834,7 +864,7 @@ theorem write_writable (g : Grant) (e : Effect) (he : e.cls = .localWrite)
     simp only [allowed, Bool.and_eq_true] at h
     exact ⟨d, n, h.1, Or.inr (Or.inr rfl)⟩
   | readFile _ _ | readOutput _ _ | removeRecorded _ _ | network _ | spawn _ | writeArea _ _
-  | clearArea _ | fillArea _ _ | lookAtPackages _ _ | handOver _ | amendProject _ _ | provision _ | askToolchain => cases he
+  | clearArea _ | fillArea _ _ | lookAtPackages _ _ | handOver _ | amendProject _ _ | placePackage _ | provision _ | askToolchain => cases he
 
 /-- 題名: （ビルド領域の外の）手元のファイルへの許される書き込みは、呼び出しが指定した出力先か保存先のディレクトリへの、通常のファイル名（docs では、通常の名前だけからなる相対パスも）での作成・置き換えだけである
 
@@ -1071,7 +1101,7 @@ theorem permitted_safe (g : Grant) (trace : List Effect) (h : Permitted g trace)
   | network d => cases this
   | readFile _ _ | createFile _ _ | replaceFile _ _ | replaceGenerated _ _ | spawn _
   | readOutput _ _ | removeRecorded _ _ | writeArea _ _ | clearArea _ | fillArea _ _
-  | lookAtPackages _ _ | handOver _ | amendProject _ _ | provision _ | askToolchain =>
+  | lookAtPackages _ _ | handOver _ | amendProject _ _ | placePackage _ | provision _ | askToolchain =>
     simp [Effect.cls]
 
 /-! ## The build area -/
@@ -1112,7 +1142,7 @@ theorem area_confined (g : Grant) (e : Effect) (he : e.cls = .buildArea)
     exact ⟨h.1, p, h.2, Or.inr (Or.inl ⟨ps, rfl⟩)⟩
   | readFile _ _ | readOutput _ _ | removeRecorded _ _ | createFile _ _ | replaceFile _ _
   | replaceGenerated _ _ | network _ | spawn _ | lookAtPackages _ _ | handOver _
-  | amendProject _ _ | provision _ | askToolchain => cases he
+  | amendProject _ _ | placePackage _ | provision _ | askToolchain => cases he
 
 /-- 題名: ビルド領域への働きかけが許されるのは、verify・check・instruct・translate・assess だけである
 
