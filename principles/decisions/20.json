@@ -1628,6 +1628,300 @@
    ],
    "covers": [],
    "paths": []
+  },
+  {
+   "id": "D20-P17",
+   "title": "自分のテーブルを読む作成の問い合わせと、前の実行の内容を読む文について、テーブルがまだ無い実行も検証の対象に含める",
+   "choice": "計画の段階の判断で、まだ何も作っていない。テーブルが実行の前から在るという前提は、設けない。前の文が先にそのテーブルを作れば、無い状態からの実行も成り立ちうる。作らなければ、その実行は必ず失敗するので、検証は成立しない。診断は、成果物から分かる範囲でその理由と直し方を示し、実際の環境にテーブルが在るかは述べない。テーブルが在るときの全件更新は、前の行を読む処理として扱う。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "初回の作成と全件更新の両方を対象にする、いまの範囲を保つ"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "変換と証明目標で、全件更新を、テーブルが在る場合と無い場合に分ける"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": true,
+     "why": "初回の作成と全件更新を検証の対象とすることは、オーナーの決定である"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "自分のテーブルを読む作成の問い合わせを、SQL の欠陥と対応の不足とに分けて示し、正しいものを検証するために要る。読むのは SQL を直す人と、証明目標"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "証明目標と変換は、多くの機能が頼る（種類 4）"
+    },
+    "costStated": {
+     "is": true,
+     "why": "まだ判断していない。作り方が決まっていないためで、20 回目の指示の作業で、作り方を決めるときに置くかどうかを決める"
+    }
+   },
+   "untouched": [
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "covers": [],
+   "paths": [],
+   "records": [
+    {
+     "for": "covered",
+     "file": "docs/requirements.md",
+     "quote": "増分更新のテーブルは、次の両方を検証の対象とする: (1) 初回作成・全件更新によって要件が成立すること。"
+    }
+   ]
+  },
+  {
+   "id": "D20-P18",
+   "title": "文に書かれた名前・呼び出し・定数・型の変換を、文字からの推測でなく、公式の構文解析の答えから読む",
+   "choice": "計画の段階の判断で、まだ何も作っていない。解析の答えに残らない書き方の情報を、構文の木から場所つきで取り出し、検査をその上に移す。検査が保証することは変えず、同じ強さで証明し直す。できなければ、弱めずに断り続ける。あわせて、検査とは別に定義した正しい書き方を、検査が断らないことを証明する。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "検査が保証することは、同じ強さで証明し直す"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "構文解析は、既に信頼境界である解析器が行い、いまも製品の経路で使っている"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "名前と定数の検査と、診断の機能の一覧が使う入力が変わる"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "要求と保証を変えない、検査の作り方の選択である"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "正しい文を誤って断ることと、誤った原因を示すことを無くすために要る。使うのは、変換の検査と診断"
+    },
+    "costMatters": {
+     "is": true,
+     "why": "すべての文で動き、多くの機能が頼る（種類 4）"
+    },
+    "costStated": {
+     "is": true,
+     "why": "まだ判断していない。作り方が決まっていないためで、20 回目の指示の作業で、作り方を決めるときに置くかどうかを決める"
+    }
+   },
+   "untouched": [
+    "premise",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "covers": [],
+   "paths": [],
+   "records": []
+  },
+  {
+   "id": "D20-P19",
+   "title": "診断は、途中のテーブルの列を補って先まで調べ、成果物は書き換えない",
+   "choice": "計画の段階の判断で、まだ何も作っていない。利用者が、列の情報だけを読む問い合わせを実行し、その答えを診断に渡す。製品は、何にも接続しない。補った列に頼った結果は、そのことを示して別に数え、範囲内の数を増やさない。宣言の無い読み取りは障壁のまま残し、列が分かれば、その先も調べる。成果物を書き換えて調べる方法は、製品に入れない。",
+   "answers": {
+    "losesGuarantee": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "widensTrust": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "removesFeature": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userFlow": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "breaksCompat": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsMechanism": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "addsLimit": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "limitForSpeed": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPart": {
+     "is": true,
+     "why": "診断が、途中のテーブルの列の出どころを区別し、別に数える"
+    },
+    "overclaims": {
+     "is": false,
+     "why": "補った列に頼った結果は、そのことを示し、範囲内に数えない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": true,
+     "why": "診断の要求を保った、調べ方の選択である"
+    },
+    "differs": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "partNeeded": {
+     "is": true,
+     "why": "1 つの障壁の奥にある障壁を、直す前に知るために要る。読むのは、導入の範囲を決める人"
+    },
+    "costMatters": {
+     "is": false,
+     "why": "診断だけが使い、調べる文の数はいまと同じである"
+    }
+   },
+   "untouched": [
+    "premise",
+    "requirement",
+    "policy",
+    "operation",
+    "checks",
+    "progress"
+   ],
+   "covers": [],
+   "paths": [],
+   "records": []
   }
  ]
 }
