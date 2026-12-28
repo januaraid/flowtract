@@ -45,8 +45,9 @@ reading_phrase raComputes (es fs : Stages) (n m : String) (q r : Rel) :
 reading_phrase raPlaceAt (R : Columns) (i : Nat) (q : Rel) : "演算{q}の{i}番目（先頭が 0）の入力を読む所（結果のうち読まれる列は{R}）" := Rel.placeAt R i q
 reading_phrase raMask (R : Columns) (r : Row) : "行{r}の、列{R}の値だけを残したもの" := mask R r
 reading_phrase raMaskCells (R : Columns) (c : Cells) : "早く計算される行{c}の、列{R}の値だけを残したもの" := mask R c
-reading_phrase raNumbered (q : Rel) (ch : Choice) :
-  "計画{q}の中の、外部の処理を呼ぶサブクエリを、選択{ch}が、早く計算されるどの 2 つの行についても、別の番号の場所で計算する" := Rel.Numbered q ch
+reading_phrase raVaries (w v : World) : "外部の答え{v}では、どの呼び出しも、{w}での同じノードのどこかの呼び出しと同じ答えをし、実行の環境は同じ" := World.Varies w v
+reading_phrase raPaired (k : JoinKind) (wr : Nat) (on : CellFn) (ls : List Row) (rs : Nat → List Row) :
+  "左の行{ls}のそれぞれを、その番号に対する右の行{rs}と、条件{on}で結合{k}した行（右の列は{wr}個）" := Rel.pairedWith k wr on ls rs
 reading_phrase raOther (y : Core.Place) : "{y}で並べて読むもの" := y.other
 reading_phrase raHow (y : Core.Place) : "{y}での読まれ方" := y.how
 reading_phrase raQuery (y : Core.Place) : "{y}で読まれる問い合わせ" := y.query
