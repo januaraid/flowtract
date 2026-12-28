@@ -163,6 +163,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceWorked
 import Flowtract.GoogleSql.Tree.Script.ReferenceDeleted
 import Flowtract.GoogleSql.Tree.Script.ReferenceFit
 import Flowtract.GoogleSql.Tree.Script.ReferenceWorkedForms
+import Flowtract.Translate.OwnForms
 import Flowtract.GoogleSql.Tree.Script.ReferenceQuery
 import Flowtract.GoogleSql.Tree.Script.ReferenceTime
 import Flowtract.GoogleSql.Tree.Script.ReferenceWhole
