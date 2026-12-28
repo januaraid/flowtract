@@ -1,0 +1,171 @@
+import Flowtract.Translate.ReferenceLive
+import Flowtract.Translate.Said.Forms
+
+/-!
+# Flowtract.Translate.Said.Shown — the forms of `Told`, with every view evaluated when it is read
+
+`step_told_run` asks that no view the script reads depends on a table it writes (`World.Still`) and which names it reads and writes. Here both come from the translation, as in `step_live_run`: a node of which this is not so is refused (`viewsFault?`), and
+the names written are those that the commands of the node touch. `Told` is asked for with these names.
+-/
+
+namespace Flowtract.GoogleSql.Tree
+
+open Reference (Writes Wrote)
+
+/-- The premise about views, for fewer names that are read and written. -/
+theorem Reference.World.Still.mono {W : Reference.World} {rd rd' : String → Prop} {wr wr' : Writes} {S : Meaning → Tables} (h : W.Still rd' wr' S) (hr : ∀ n, rd n → rd' n) (hw : ∀ n rows, wr n rows → wr' n rows) :
+    W.Still rd wr S := fun st hs M n hn => h st (fun m c x => hw m c (hs m c x)) M n (hr n hn)
+
+theorem every_stmts {β : Type} (r : Control.Flow β) : ∀ ls : List β, (ls.foldr Control.Flow.stmt r).every = ls ++ r.every
+  | [] => rfl
+  | a :: ls => congrArg (a :: ·) (every_stmts r ls)
+
+theorem off_every {α : Type} {M : Meaning} {es : List ReadStmt} : ∀ p : Control.Flow α, ∀ a ∈ (p.map (Reading.off M)).every, a.Of es
+  | .done, _, h => by cases h
+  | .stmt _ r, _, h | .raise _ r, _, h => (List.mem_cons.1 h).elim (fun e => e ▸ nofun) (off_every r _)
+  | .ifs _ _ _ yes no r, _, h => by
+    rcases List.mem_cons.1 h with rfl | h
+    · exact nofun
+    · rcases List.mem_append.1 h with h | h
+      · exact off_every yes _ h
+      · exact (List.mem_append.1 h).elim (off_every no _) (off_every r _)
+  | .guarded b _ hd r, _, h => by
+    rcases List.mem_append.1 h with h | h
+    · exact off_every b _ h
+    · exact (List.mem_append.1 h).elim (off_every hd _) (off_every r _)
+
+/-- As `Control.Flow.Reads.of`, for the places behind a RAISE too. -/
+theorem Control.Flow.Reads.of_every {α : Type} {M : Meaning} {u : Bool} {p : Control.Flow α} {gs} {r : Control.Flow (Reading α)} (h : p.Reads M u gs r) : ∀ a ∈ r.every, a.Of (readAll gs) := by
+  induction h with
+  | done => exact nofun
+  | stmt _ ih =>
+    intro a ha
+    rw [every_stmts] at ha
+    rcases List.mem_append.1 ha with ha | ha
+    · exact (partsRead_of a ha).more fun e he => by simp only [readAll, List.flatten_cons, List.map_append, List.mem_append]; exact .inl he
+    · exact (ih a ha).more fun e he => by simp only [readAll, List.flatten_cons, List.map_append, List.mem_append]; exact .inr he
+  | raise _ ih =>
+    intro a ha
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact condRead_of.more fun e he => by simp only [readAll, List.flatten_cons, List.map_append, List.mem_append]; exact .inl he
+    · exact (ih a ha).more fun e he => by simp only [readAll, List.flatten_cons, List.map_append, List.mem_append]; exact .inr he
+  | ifs _ _ _ _ _ i1 i2 i3 =>
+    intro a ha
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact condRead_of.more fun e he => by simp only [readAll, List.cons_append, List.flatten_cons, List.map_append, List.mem_append]; exact .inl he
+    · rcases List.mem_append.1 ha with ha | ha
+      · exact (i1 a ha).more fun e he => by simp only [readAll, List.cons_append, List.flatten_cons, List.flatten_append, List.map_append, List.mem_append]; exact .inr (.inl (.inl he))
+      · rcases List.mem_append.1 ha with ha | ha
+        · exact (i2 a ha).more fun e he => by simp only [readAll, List.cons_append, List.flatten_cons, List.flatten_append, List.map_append, List.mem_append]; exact .inr (.inl (.inr he))
+        · exact (i3 a ha).more fun e he => by simp only [readAll, List.cons_append, List.flatten_cons, List.flatten_append, List.map_append, List.mem_append]; exact .inr (.inr he)
+  | failsYes _ _ _ i2 i3 =>
+    intro a ha
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact condRead_of.more fun e he => by simp only [readAll, List.cons_append, List.flatten_cons, List.map_append, List.mem_append]; exact .inl he
+    · rcases List.mem_append.1 ha with ha | ha
+      · exact off_every _ a ha
+      · rcases List.mem_append.1 ha with ha | ha
+        · exact (i2 a ha).more fun e he => by simp only [readAll, List.cons_append, List.flatten_cons, List.flatten_append, List.map_append, List.mem_append]; exact .inr (.inr (.inl he))
+        · exact (i3 a ha).more fun e he => by simp only [readAll, List.cons_append, List.flatten_cons, List.flatten_append, List.map_append, List.mem_append]; exact .inr (.inr (.inr he))
+  | failsNo _ _ _ _ i1 i3 =>
+    intro a ha
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact condRead_of.more fun e he => by simp only [readAll, List.cons_append, List.flatten_cons, List.map_append, List.mem_append]; exact .inl he
+    · rcases List.mem_append.1 ha with ha | ha
+      · exact (i1 a ha).more fun e he => by simp only [readAll, List.cons_append, List.flatten_cons, List.flatten_append, List.map_append, List.mem_append]; exact .inr (.inl (.inl he))
+      · rcases List.mem_append.1 ha with ha | ha
+        · exact off_every _ a ha
+        · exact (i3 a ha).more fun e he => by simp only [readAll, List.cons_append, List.flatten_cons, List.flatten_append, List.map_append, List.mem_append]; exact .inr (.inr he)
+  | guarded _ _ _ i1 i3 =>
+    intro a ha
+    rcases List.mem_append.1 ha with ha | ha
+    · exact (i1 a ha).more fun e he => by simp only [readAll, List.flatten_append, List.map_append, List.mem_append]; exact .inl (.inl he)
+    · rcases List.mem_append.1 ha with ha | ha
+      · exact off_every _ a ha
+      · exact (i3 a ha).more fun e he => by simp only [readAll, List.flatten_append, List.map_append, List.mem_append]; exact .inr he
+
+end Flowtract.GoogleSql.Tree
+
+namespace Flowtract.Translate
+
+open Flowtract.GoogleSql.Tree (Part Scope Tables Item Meaning Decls Node SameRows Left ReadJob Original Command Generates)
+open Flowtract.GoogleSql.Tree.Reference (Code Told Scene mark marks)
+open GoogleSql.Core (RunWorld)
+open Flowtract.GoogleSql.Tree.Control (Flow)
+
+/-- 意味: `KeepsTold` のうち、前からあるものを読むとビューがそのたびに計算される世界（`World.Views`）についてのもの。書く名前は、ノードの文 `cmds` が触るテーブルの名前である。 -/
+def KeepsShown (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat) → Prop) (is : List Nat) (names : List String) (t : Desk) (before : Scope) (texts : List String) (cmds : List Command) (start : GoogleSql.Tree.Names)
+    (outs : List (String × String)) {U : Type} (T : Nat → FullTables U) (its : List (String × Item)) (ns : List Node) : Prop :=
+  let S := fun N : Meaning => GoogleSql.Tree.before (T N.moment).stored its start N
+  ∀ (world : Nat → Nat → String → GoogleSql.Core.World), (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular D (world j k n)) →
+    (∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → normal (E.with names fun n => world (τ n) (σ n) n) ρ) → ∀ (x : ReadJob Part) (p : Flow Part), t.readJobs 0 before texts = some [x] → FromTexts t 0 texts [p] [x] →
+    ∀ (W : GoogleSql.Tree.Reference.World) (P : String → Bool), W.there = (start.has.lookup ·) → W.Views (fun N => (T N.moment).stored) its start → (∀ M n r, P n = true → ¬ S M n r) →
+    (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) → (∀ j k z, z ≠ none → Generates (W.meaning j k z)) →
+    ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r →
+    ∀ (code : Code) (F : List (String × GoogleSql.Tree.FunDef)) (Γ : Scene),
+      Told W S P (fun _ => True) (fun n _ => ∃ c ∈ cmds, n ∈ c.touched) (AnyAt D world) partRole partKind (.first F) code.trail p r Γ → ∀ k : Nat,
+    let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
+    (∀ m, code.Succeeds W k { funs := F } m → ∀ new, Left m.tables outs new →
+        ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
+      ∀ m, ¬ code.Run W k { funs := F } (.failed m)
+
+section
+variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
+
+/-- **The nodes of a delivered translation permit the script as it is written**, for the forms of `Told`, with every view evaluated when it is read.
+
+題名: 渡された変換のどのノードについても、ビューを読むたびに計算する世界でも、`Told` の形のスクリプトでは、書かれたスクリプトのどの成功する実行も、検証の対象にした文の並びに許され、書かれたスクリプトは失敗しない
+
+ほかの仮定は、`step_told_run` のとおりである。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `p` — 場合。例: どのテーブルも既に在り、全件更新は求められていない
+* `n` — ノード
+* `l`、`r` — その前のノードと、後のノード -/
+theorem step_shown_run (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) {n : CoreNode}
+    {l r : List CoreNode} (hl : d.nodes = l ++ n :: r) :
+    ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql snap tables moved fades, queryOf cs raw = .ok sql ∧
+      OriginWith snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧
+      (((∀ y ∈ n.source.nodes n.name (p n.name), y.gate = none) ∧ OneQuery snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
+      ∃ t before texts cmds start outs all names,
+        OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
+        t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
+        GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
+        ((copyWarning n.name ∉ d.warnings ∨ ∃ k, GoogleSql.Tree.Asserted k cmds all) → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
+        ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
+          (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
+          ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
+            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → (splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j) →
+              KeepsShown (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) is names t before texts cmds start outs T its (n.source.nodes n.name (p n.name)))) := by
+  obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_told_run h hc p hl
+  refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
+  rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, k4⟩
+  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun hall => ?_⟩
+  obtain ⟨is, i1, i2, k5⟩ := k4 hall
+  refine ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T g4 g5 => ?_⟩
+  obtain ⟨ws, w1, w2⟩ := k8
+  obtain ⟨s', hjobs⟩ := k1.jobs
+  intro world hw normal x q hj hq W P hW hV hP hA hZ r hr code F Γ hs k
+  have out : GoogleSql.Tree.ViewsOut its ws := fun n s hx => by
+    rcases GoogleSql.Tree.nodesAt_views hits rfl n s hx with h | ⟨y, hy, hy', rfl⟩
+    · cases h
+    · exact w2 y hy hy'
+  have still := (GoogleSql.Tree.still_of_apart hV out).mono (rd := fun _ => True) (fun _ _ => trivial) (wr := fun n _ => ∃ c ∈ cmds, n ∈ c.touched) fun n _ h => by
+    obtain ⟨c, hc, hn⟩ := h
+    exact w1 c hc n hn
+  refine k5 con E U H g1 g2 g3 its hits T g4 g5 world hw normal x q hj hq W P _ _ hW still hP hA hZ r hr (fun a ha on => ?_) code F Γ hs k
+  refine ⟨GoogleSql.Tree.Reference.expr_all _, fun c hc => ⟨GoogleSql.Tree.Reference.command_all c, GoogleSql.Tree.Reference.leaves_named (p := fun n => ∃ c ∈ cmds, n ∈ c.touched) fun w hw => ?_⟩, fun b _ => GoogleSql.Tree.Reference.scan_all _⟩
+  obtain ⟨e, he, e1⟩ := hr.of_every a ha on
+  obtain ⟨c', hc', e2⟩ := hjobs.stmts_touched hj e (by
+    simpa [GoogleSql.Tree.stmtsOf] using GoogleSql.Tree.meanings_read _ _ e he)
+  refine ⟨c', hc', ?_⟩
+  rw [e2, ← e1, hc]; exact hw
+
+end
+
+end Flowtract.Translate
