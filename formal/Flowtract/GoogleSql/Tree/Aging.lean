@@ -118,9 +118,11 @@ def reached (a : Aging) : Expr :=
 def start (a : Aging) (c : Col) : Expr :=
   .call (builtin "datetime_trunc") dtTy [.call (builtin "datetime") dtTy [.col c false], part a.unit]
 
-/-- 意味: 列 `c` の値が `Aging.stays` を満たす行では `b` だけ、そのほかの行では、TRUE か FALSE のどちらにもなりうる条件。 -/
+/-- The day of a value is `SAFE.DATE(c)`: so the condition has a value for every row, and what Flowtract adds for an expiration can never fail (`cond_ev`).
+
+意味: 列 `c` の値が `Aging.stays` を満たす行では `b` だけ、そのほかの行では、TRUE か FALSE のどちらにもなりうる条件。 -/
 def cond (a : Aging) (c : Col) (b : Bool) : Expr :=
-  let day := .call (builtin "date") dTy [.col c false]
+  let day := .call { builtin "date" with safe := true } dTy [.col c false]
   when (le (.lit dTy (.date firstDay) false 0) day)
     (when (le day (.lit dTy (.date lastDay) false 0))
       (when (lt a.reached (a.start c)) (boolLit b) coin) coin) coin
@@ -255,25 +257,44 @@ theorem reached_settled (h : Free D) {a : Aging} (ha : a.fits = true) : Settled 
     · rename_i hm; exact Core.hasType_some.2 hm
     · exact Core.Value.null_hasType _
 
-/-- 意味: 日付か時刻の値の属する日。 -/
-def dayOf : Value → Value
-  | some (.date d) => some (.date d)
-  | some (.datetime t) | some (.timestamp t) => some (.date (t / Core.dayMicros))
-  | _ => none
+/-- 意味: 日付か時刻の値の属する日。DATE の範囲の外の日と、日付でも時刻でもない値では NULL。 -/
+def dayOf (v : Value) : Option Int := (moment v).bind fun t => if Core.dateMin ≤ t / Core.dayMicros ∧ t / Core.dayMicros ≤ Core.dateMax then some (t / Core.dayMicros) else none
 
 /-- 意味: 列の値 `v` が、NULL か、DATE、DATETIME、TIMESTAMP の、範囲の中の値であること。 -/
 def Timed (v : Value) : Prop := v.HasType .date ∨ v.HasType .datetime ∨ v.HasType .timestamp
 
-theorem day_settled (h : Free D) {c : Col} {v : Value} (hc : r c.id = some v) (hv : Timed v) :
-    Settled (meaning D w node) x o r (.call (builtin "date") dTy [.col c false]) (dayOf v) := by
-  refine call_settled (op := .fn (.lib (.time .dateOf))) (vs := [v]) (by decide) (h.of "date" (by decide)) (by decide +kernel) (by rfl)
-    (by show calledOp "GoogleSQL:date" [] false (some .date) 1 = _; decide +kernel) (fun _ _ => id) ⟨col_settled hc, trivial⟩ ?_
-  rcases hv with hv | hv | hv
-  all_goals
-    refine one_value (w := w) rfl rfl ?_ hv
-    cases v with
-    | none => rfl
-    | some d => cases d <;> first | exact (Core.hasType_some.1 hv).elim | (rintro _ ⟨⟩; rfl)
+theorem date_made (v : Value) : made (Core.Fn.app w.env (.lib (.time .dateOf)) [v]) = .ok ((dayOf v).map .date) := by
+  cases v with
+  | none => rfl
+  | some d =>
+    cases d <;> first
+      | rfl
+      | (rename_i t
+         show made (if Core.dateMin ≤ _ ∧ _ ≤ Core.dateMax then _ else _) = _
+         simp only [dayOf, moment, Option.bind_some, Int.mul_ediv_cancel _ (show Core.dayMicros ≠ 0 by decide)]
+         split <;> rfl)
+
+theorem day_settled (h : Free D) {c : Col} {v : Value} (hc : r c.id = some v) :
+    Settled (meaning D w node) x o r (.call { builtin "date" with safe := true } dTy [.col c false]) ((dayOf v).map .date) :=
+  call_settled (op := .safe (.lib (.time .dateOf))) (vs := [v]) (by decide) (h.of "date" (by decide) true) (by decide +kernel) (by rfl)
+    (by show calledOp "GoogleSQL:date" [] true (some .date) 1 = _; decide +kernel) (fun _ _ => id) ⟨col_settled hc, trivial⟩ (date_made v)
+
+/-- 題名: 日が 1960-01-01 から 2159-12-31 までにある値は、日付か時刻である -/
+theorem timed_of {v : Value} {t : Int} (hm : moment v = some t) (h1 : firstDay ≤ t / Core.dayMicros) (h2 : t / Core.dayMicros ≤ lastDay) : Timed v := by
+  cases v with
+  | none => cases hm
+  | some d =>
+    cases d <;> first
+      | (cases hm; done)
+      | (cases hm
+         first
+          | (refine .inl (Core.hasType_some.2 ?_)
+             rw [Int.mul_ediv_cancel _ (by decide)] at h1 h2
+             simp only [Core.Datum.HasType, firstDay, lastDay, Core.dateMin, Core.dateMax] at *; omega)
+          | (refine .inr (.inl (Core.hasType_some.2 ?_))
+             simp only [Core.Datum.HasType, firstDay, lastDay, Core.dateMin, Core.dateMax, Core.timestampMin, Core.timestampMax, Core.dayMicros] at *; omega)
+          | (refine .inr (.inr (Core.hasType_some.2 ?_))
+             simp only [Core.Datum.HasType, firstDay, lastDay, Core.dateMin, Core.dateMax, Core.timestampMin, Core.timestampMax, Core.dayMicros] at *; omega))
 
 theorem moment_settled (h : Free D) {c : Col} {v : Value} (hc : r c.id = some v) (hv : Timed v) :
     Settled (meaning D w node) x o r (.call (builtin "datetime") dtTy [.col c false]) ((moment v).map .datetime) := by
@@ -328,8 +349,8 @@ private theorem still_lt {a b : Expr} (ha : ∀ p, ¬ Apart (meaning D w node) a
     ∀ p, ¬ Apart (meaning D w node) (lt a b) p := still_call (still_of h "$less" (by decide)) (still_two ha hb)
 
 include h in
-private theorem still_day {c : Col} : ∀ p, ¬ Apart (meaning D w node) (.call (builtin "date") dTy [.col c false]) p :=
-  still_call (still_of h "date" (by decide)) (still_one nofun)
+private theorem still_day {c : Col} : ∀ p, ¬ Apart (meaning D w node) (.call { builtin "date" with safe := true } dTy [.col c false]) p :=
+  still_call (still_of h "date" (by decide) true) (still_one nofun)
 
 include h in
 private theorem still_moment {c : Col} : ∀ p, ¬ Apart (meaning D w node) (.call (builtin "datetime") dtTy [.col c false]) p :=
@@ -361,11 +382,6 @@ private theorem still_when {c a b : Expr} (hc : ∀ p, ¬ Apart (meaning D w nod
     · exact still_two ha hb x hx
 end
 
-private theorem dayOf_eq {v : Value} : dayOf v = (moment v).map fun t => .date (t / Core.dayMicros) := by
-  cases v with
-  | none => rfl
-  | some d => cases d <;> first | rfl | (simp only [dayOf, moment, Option.map_some]; rw [Int.mul_ediv_cancel _ (by decide)])
-
 private theorem boolish (p : Option Bool) : Value.isBoolish (p.map .bool) = true := by cases p <;> rfl
 
 private theorem cmp_dates (p q : Option Int) :
@@ -378,30 +394,28 @@ private theorem cmp_moments (p q : Option Int) :
 
 /-- 題名: 条件 `Aging.cond` は、期限に達していない分割の行では決めた真偽だけ、そのほかの行では TRUE と FALSE のどちらにもなりうる
 
+列の値については何も仮定しない。日付でも時刻でもない値でも、条件は失敗しない。
+
 変数:
 * `a` — 分割の期限。例: 日ごとの分割で 30 日
 * `c` — 分割の列
 * `b` — 期限に達していない行での真偽
 * `v` — その列の値 -/
-theorem cond_ev (h : Free D) {a : Aging} (ha : a.fits = true) {c : Col} {b : Bool} {v : Value} (hc : r c.id = some v) (hv : Timed v) {res : Except Err Value} :
+theorem cond_ev (h : Free D) {a : Aging} (ha : a.fits = true) {c : Col} {b : Bool} {v : Value} (hc : r c.id = some v) {res : Except Err Value} :
     Expr.Ev (meaning D w node) x o r (a.cond c b) res ↔ ∃ d, res = .ok (some (.bool d)) ∧ (a.stays w.env.now v = true → d = b) := by
   have hcoin : ∀ {res}, Expr.Ev (meaning D w node) x o r coin res ↔ res = .ok (some (.bool true)) ∨ res = .ok (some (.bool false)) :=
     coin_ev (h "$less" (by decide)) (h "rand" (by decide))
   have hcoin : ∀ {res}, Expr.Ev (meaning D w node) x o r coin res ↔ ∃ d, res = .ok (some (.bool d)) := fun {res} =>
     hcoin.trans ⟨fun h => h.elim (⟨_, ·⟩) (⟨_, ·⟩), fun ⟨d, h⟩ => by cases d; exact .inr h; exact .inl h⟩
   have hlit : ∀ d, Settled (meaning D w node) x o r (.lit dTy (.date d) false 0) ((some d : Option Int).map .date) := fun d => lit_settled rfl
-  have hday := day_settled (w := w) (node := node) (x := x) (o := o) h hc hv
-  rw [dayOf_eq, show (fun t => Core.Datum.date (t / Core.dayMicros)) = Core.Datum.date ∘ (· / Core.dayMicros) from rfl, ← Option.map_map] at hday
+  have hday := day_settled (w := w) (node := node) (x := x) (o := o) h hc
   have hst : a.reachedValue w.env.now = (if Core.timestampMin ≤ w.env.now + (slack - a.kept) ∧ w.env.now + (slack - a.kept) ≤ Core.timestampMax
       then some (w.env.now + (slack - a.kept)) else none).map .datetime := by
     simp only [reachedValue]; split <;> rfl
   have hreach := reached_settled (w := w) (node := node) (x := x) (o := o) (r := r) h ha
   rw [hst] at hreach
-  have hstart := start_settled (w := w) (node := node) (x := x) (o := o) h ha hc hv
-  rw [show (fun t => Core.Datum.datetime (Core.truncMicros a.unit t)) = Core.Datum.datetime ∘ Core.truncMicros a.unit from rfl, ← Option.map_map] at hstart
   have c1 := le_settled h rfl rfl (hlit firstDay) hday (cmp_dates _ _)
   have c2 := le_settled h rfl rfl hday (hlit lastDay) (cmp_dates _ _)
-  have c3 := lt_settled h rfl rfl hreach hstart (cmp_moments _ _)
   have s1 := still_day (w := w) (node := node) h (c := c)
   have sc := still_coin (w := w) (node := node) h
   have st : ∀ p, ¬ Apart (meaning D w node) (boolLit b) p := nofun
@@ -411,13 +425,27 @@ theorem cond_ev (h : Free D) {a : Aging} (ha : a.fits = true) {c : Col} {b : Boo
   rw [cond, when, if_ev_settled rfl (still_le h (a := .lit dTy (.date firstDay) false 0) nofun s1 _) (i2 _) (sc _) c1 (boolish _)]
   unfold stays
   cases hm : moment v with
-  | none => simp [hcoin]
+  | none => simp [dayOf, hm, hcoin]
   | some t =>
+    by_cases h0 : Core.dateMin ≤ t / Core.dayMicros ∧ t / Core.dayMicros ≤ Core.dateMax
+    case neg =>
+      have : ¬ (firstDay * Core.dayMicros ≤ t ∧ t < (lastDay + 1) * Core.dayMicros) := by
+        simp only [firstDay, lastDay, Core.dateMin, Core.dateMax, Core.dayMicros] at *; omega
+      simp only [dayOf, hm, Option.bind_some, ite_eq_right h0, Option.map_none]
+      rw [ite_eq_right (by simp), hcoin]
+      refine exists_congr fun d => ⟨fun h8 => ⟨h8, fun h9 => absurd ?_ this⟩, (·.1)⟩
+      have := of_decide_eq_true h9
+      exact ⟨this.1, this.2.1⟩
+    have hd : dayOf v = some (t / Core.dayMicros) := by simp only [dayOf, hm, Option.bind_some, ite_eq_left h0]
+    rw [hd] at c2 ⊢
     simp only [Option.map_some, Option.bind_some]
     by_cases h1 : firstDay ≤ t / Core.dayMicros
     · rw [ite_eq_left (by simp [h1]), when, if_ev_settled rfl (still_le h s1 (b := .lit dTy (.date lastDay) false 0) nofun _) (i3 _) (sc _) c2 (boolish _)]
       by_cases h2 : t / Core.dayMicros ≤ lastDay
-      · simp only [hm, Option.map_some, Option.bind_some]
+      · have hstart := start_settled (w := w) (node := node) (x := x) (o := o) h ha hc (timed_of hm h1 h2)
+        rw [show (fun t => Core.Datum.datetime (Core.truncMicros a.unit t)) = Core.Datum.datetime ∘ Core.truncMicros a.unit from rfl, ← Option.map_map] at hstart
+        have c3 := lt_settled h rfl rfl hreach hstart (cmp_moments _ _)
+        simp only [Option.map_some, Option.bind_some]
         rw [ite_eq_left (by simp [h2]), when, if_ev_settled rfl (still_lt h (still_reached h) (still_start h) _) (st _) (sc _) c3 (boolish _)]
         have h1' : firstDay * Core.dayMicros ≤ t := by simp only [Core.dayMicros] at *; omega
         have h2' : t < (lastDay + 1) * Core.dayMicros := by simp only [Core.dayMicros] at *; omega
@@ -427,7 +455,7 @@ theorem cond_ev (h : Free D) {a : Aging} (ha : a.fits = true) {c : Col} {b : Boo
           · simp [hm, h3, h4, hcoin]
         · simp [h3, hcoin]
       · have h2' : ¬ t < (lastDay + 1) * Core.dayMicros := by simp only [Core.dayMicros] at *; omega
-        simp [hm, h2, h2', hcoin]
+        simp [h2, h2', hcoin]
     · have h1' : ¬ firstDay * Core.dayMicros ≤ t := by simp only [Core.dayMicros] at *; omega
       simp [h1, h1', hcoin]
 

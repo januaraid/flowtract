@@ -125,7 +125,7 @@ reading_phrase sxUnitPart (u : Schema.PartitionUnit) : "分割の単位{u}" := T
 reading_phrase sxFadingOf (n : String) (cs : List (String × Tree.Ty)) (e : Schema.Expiry) : "列が{cs}のテーブル{n}の、期限{e}で消えうる行（消えなければ値なし）"
   note "分割の列が無いか、日付か時刻の列でなければ、どの行も消えうる。" := Tree.Fading.of n cs e
 reading_phrase sxFadingGone (f : Tree.Fading) (cs : List Tree.Col) (now : Int) (r : Tree.Asn) : "時点{now}に始まる文から見て、列{cs}の行{r}が、{f}で消えていてよい" := Tree.Fading.Gone f cs now r
-reading_phrase sxFadingShown (f : Tree.Fading) (cs : List Tree.Col) (r : Tree.Asn) : "列{cs}の行{r}が、{f}の分割の列に、日付か時刻の値（NULL でもよい）を持つ" := Tree.Fading.Shown f cs r
+reading_phrase sxFadingShown (f : Tree.Fading) (cs : List Tree.Col) (r : Tree.Asn) : "列{cs}の行{r}が、{f}の分割の列に、値（NULL でもよい）を持つ" := Tree.Fading.Shown f cs r
 reading_phrase sxFadingTest (f : Tree.Fading) (cs : List Tree.Col) (b : Bool) : "列{cs}の行が、{f}で消えてはならないとき{b}、ほかのときは TRUE か FALSE のどちらにもなりうる条件" := Tree.Fading.test f cs b
 reading_phrase sxScanLoseRows (f : Tree.Fading) (cs : List Tree.Col) (s : Tree.Scan) : "{s}の行から、{f}で消えうる行のいくつかが欠けていてもよい走査（テーブルの列：{cs}）" := Tree.Scan.loseRows f cs s
 reading_phrase sxStmtLoseRows (e : Schema.Expiry) (s : Tree.Stmt) : "{s}の結果から、期限{e}で消えうる行のいくつかが欠けていてもよい問い合わせ文" := Tree.Stmt.loseRows e s
@@ -217,7 +217,7 @@ reading_phrase fdTable (f : Tree.Fading) : "{f}の名前" := f.table
 reading_phrase fdPlaces (f : Tree.Fading) : "{f}の、値を持つ列の位置" := f.places
 reading_phrase fdAging (f : Tree.Fading) : "{f}の分割と期限（分からなければ値なし）" := f.aging
 reading_phrase fdMay (f : Tree.Fading) (now : Int) (r : Nat → Option Value) : "時点{now}に始まる文が読むときに、{f}の行{r}が、期限で消えていてよい" := f.May now r
-reading_phrase fdFull (f : Tree.Fading) (t : List (Nat → Option Value)) : "{t}のどの行も、{f}の値を持つ列のすべてに値を持ち、分割の列の値が日付か時刻である" := f.Full t
+reading_phrase fdFull (f : Tree.Fading) (t : List (Nat → Option Value)) : "{t}のどの行も、{f}の値を持つ列のすべてに、そしてそれだけに、値を持つ" := f.Full t
 reading_phrase fdLosses (es : List Tree.Fading) : "{es}のテーブルを読む走査のそれぞれを、消えうる行が欠けていてもよいものに替えること" := Tree.losses es
 reading_phrase fdFound (p : String → Bool) (f : String → String) (es : List Tree.Fading) (now : Int) (T U : Tree.Tables) :
     "条件{p}を満たす名前の場所のそれぞれが、{U}で見つけるものが、名前を{f}で戻したテーブルの{T}での内容から、{es}の消えうる行（時点{now}）のいくつかを除いたものである"

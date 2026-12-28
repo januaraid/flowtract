@@ -191,7 +191,7 @@ structure Turn where
 /-- 意味: 文が、`ws` のテーブルの行を変えるなら、その対象。 -/
 def Turn.shared (ws : List String) (t : Turn) : Option Target := t.main.read.target?.filter fun u => ws.contains u.name
 
-/-- 意味: 文が `ws` のテーブルの行を変えるなら、状態 `st` で、その文のどの計算も、対象の、1 つの同じ内容（`t.moment` の内容）を見つけること。行は、対象の列の型の値で、期限のあるテーブルでは、分割の列に日付か時刻の値を持つ（`Fading.Full`）。 -/
+/-- 意味: 文が `ws` のテーブルの行を変えるなら、状態 `st` で、その文のどの計算も、対象の、1 つの同じ内容（`t.moment` の内容）を見つけること。行は、対象の列の型の値で、期限のあるテーブルでは、値を持つ列のすべてに値を持つ（`Fading.Full`）。 -/
 def Turn.Finds (S : String → Tables) (ws : List String) (t : Turn) (st : State) : Prop :=
   ∀ u, t.shared ws = some u → ∃ rows, HeldBy u.types (st.tables (S t.moment) u.name) rows ∧ (∀ b ∈ t.parts ++ [t.main], ∀ r, st.tables (S b.node) u.name r ↔ st.tables (S t.moment) u.name r) ∧
     ∀ f ∈ t.main.within.flatten, f.table = u.name → f.Full (rows.map store)

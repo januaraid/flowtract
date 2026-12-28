@@ -2152,7 +2152,7 @@ def requirements : List Entry := [
             "前後の文が変える、期限つきで宣言されたテーブルを、プロジェクトのほかの要素が書かないなら、そのノードの後の文は、書いた内容から、消えうる行のいくつかを除いたものを読む。",
             "テーブルについての性質を、どの文も保ち、行が消えることでも失われないなら、その実行の後にも成り立つ（Script.Free.carry）。行が減っても失われない性質なら、文が保つことだけでよい（Script.Free.keeps）。",
             "行が消える時点は、文の中の走査のそれぞれと、最初の文の前と、文のそれぞれの後である。1 つの文を 2 つの問い合わせで表すときの、その間は含まない。行を変える文の対象は、その文の間は行を失わないとする。これは推論で、公式の文書には書かれていない。"]]
-          limits := "step_meanwhile の向きは、読んだとおりの文の実行が、渡した変換に許されることだけである。どのエラーかは述べない。分割の列が日付か時刻の値を持つことを、実行の側に求める。宣言のとおりの内容のテーブルには求めない。入力のテーブルは、どの文が見つける内容も宣言のとおりである（declared_conforms）。ほかの文が読むビューでは、渡した木をそのまま使う。論理ビューの問い合わせがどの走査で行を欠いてもよいことは view_permitted が述べ、マテリアライズドビューと、ほかの文も実行するビューについては、1 つの文についての Stmt.losses_ev だけがある。分岐のあるスクリプトを、行が消える実行でたどる定理は無い。並びでは、分岐は、文ごとの条件である。"
+          limits := "step_meanwhile の向きは、読んだとおりの文の実行が、渡した変換に許されることだけである。どのエラーかは述べない。期限つきのテーブルの行が、列の数だけ値を持つことを、実行の側に求める。どの値かは問わない。宣言のとおりの内容のテーブルには求めない。入力のテーブルは、どの文が見つける内容も宣言のとおりである（declared_conforms）。ほかの文が読むビューでは、渡した木をそのまま使う。論理ビューの問い合わせがどの走査で行を欠いてもよいことは view_permitted が述べ、マテリアライズドビューと、ほかの文も実行するビューについては、1 つの文についての Stmt.losses_ev だけがある。分岐のあるスクリプトを、行が消える実行でたどる定理は無い。並びでは、分岐は、文ごとの条件である。"
           outOfScope := "文を読むときの書き直し（変数、関数の本体、分岐、繰り返し、手続きの呼び出し、ROLLBACK など）が、書かれたスクリプトの実行を落とさないこと。" },
         statements := [``Flowtract.Translate.step_meanwhile, ``Flowtract.Translate.Origin.view_permitted, ``Flowtract.Translate.declared_conforms, ``Flowtract.GoogleSql.Tree.Script.Free.carry, ``Flowtract.GoogleSql.Tree.Script.Free.keeps,
           ``Flowtract.Translate.Given.goes, ``Flowtract.Translate.goes_target, ``Flowtract.Translate.Script.age_found, ``Flowtract.Translate.operationAge_found, ``Flowtract.Translate.goes_only] },

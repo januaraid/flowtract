@@ -97,7 +97,7 @@ inductive Step.Free (st : State) (C : Shapes) (x : Timed) : Except Err (State ×
   | idle {st'} : ¬ x.read.runs E st → Step.Ev (meaning D (W x.node) x.node) E (S x.node) st x.read (.ok st') → Step.Free st C x (.ok (st', C))
   | refused {e} : ¬ x.read.runs E st → Step.Ev (meaning D (W x.node) x.node) E (S x.node) st x.read (.error e) → Step.Free st C x (.error e)
 
-/-- 意味: 行が消えうるテーブルが、どれも、分割の列に日付か時刻（NULL でもよい）を持ち、値を持つ列のすべてに値を持つこと。`A.given` のテーブルが、スクリプトの前のままなら、求めない。ほかから分かるからである。 -/
+/-- 意味: 行が消えうるテーブルの行が、どれも、値を持つ列のすべてに、そしてそれだけに、値を持つこと。`A.given` のテーブルが、スクリプトの前のままなら、求めない。ほかから分かるからである。 -/
 def Wear.Dated (C : Shapes) (st : State) (T : Tables) : Prop :=
   ∀ n f t, (st.lookup n = none → ¬ A.given n) → A.now C st n = some f → st.tables T n (.ok t) → f.Full t
 

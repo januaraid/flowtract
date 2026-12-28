@@ -103,7 +103,7 @@ variable {M : Meaning} {now : Int} {L : String → Option Fading} {T : Tables} {
 * `L` — テーブルごとの、消えうる行
 * `ess` — 書き加えたもの
 * `h1` — 読むテーブルのどれについても、書き加えたものは、消えうる行と同じである
-* `h2` — 行は、分割の列に日付か時刻を持つ -/
+* `h2` — 行は、値を持つ列のすべてに値を持つ -/
 theorem Command.Free.worn {res} (h : c.Free M now L T res) {q : String → Bool} (hq : c.only q = true) (h1 : ∀ n t, q n = true → T n (.ok t) →
       (∀ g ∈ ess.flatten, g.table = n → L n = some g) ∧ ∀ f, L n = some f → f ∈ ess.flatten ∧ f.table = n)
     (h2 : ∀ n t f, q n = true → L n = some f → T n (.ok t) → f.Full t) (h3 : ∀ g ∈ ess.flatten, g.table ≠ Core.workName) : c.Worn M now ess T res := by
@@ -523,7 +523,7 @@ theorem Loss.Meets.leaves {D : Decls} {T : Tables} {l : Loss} {rows rows' : List
   have len : ∀ u ∈ rows, u.length = l.table.cols.length := by
     intro u hu
     have hi : ∀ i : Nat, i < u.length ↔ i < l.table.cols.length := fun i => by
-      have := (full u hu).1 i
+      have := full u hu i
       rw [hp, Bool.eq_iff_iff] at this
       simpa [store] using this
     have a := hi u.length
@@ -541,10 +541,9 @@ theorem Loss.Meets.leaves {D : Decls} {T : Tables} {l : Loss} {rows rows' : List
     rw [table_at h.sound.types, ← len u hu]; exact store_range
   · obtain ⟨u, hu, rfl⟩ := List.mem_map.1 hr
     rw [at_ u hu a c ha hc]
-    have h1 := (full u hu).1 a.at
+    have h1 := full u hu a.at
     rw [hp, decide_eq_true (List.getElem?_eq_some_iff.1 hc).1] at h1
-    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 h1
-    exact ⟨v, hv, (full u hu).2 a ha v hv⟩
+    exact h1
   · rw [at_ u hu a c ha hc] at hv
     exact hm a ha v hv
   · refine mapM_some.1 (mapM_back fun u hu => ?_)

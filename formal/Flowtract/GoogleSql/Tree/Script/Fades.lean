@@ -152,7 +152,7 @@ theorem Command.lossyAll_placed {p : String → Bool} {base : String → String}
 /-- **What the places of a statement find, where rows go at any moment.** `Found` for one list of tables; here each of several lists can name the same table.
 
 意味: 名前 `n` の場所が見つけるもの `T' n` が、テーブル `base n` の内容か、`ess` のどれかに在るテーブルなら、その行から、消えうる行のいくつかを除いたもの、または同じエラーであること。
-どの場所も、ほかの場所とは違う行を欠いていてよい。行を失うテーブルの行は、`ess` のそれを挙げるもののどれについても、値を持つ列のすべてに値を持ち、分割の列には日付か時刻を持つ（`Fading.Full`）。
+どの場所も、ほかの場所とは違う行を欠いていてよい。行を失うテーブルの行は、`ess` のそれを挙げるもののどれについても、値を持つ列のすべてに値を持つ（`Fading.Full`）。
 消えうる行は、`ess` の中で、そのテーブルを最初に挙げるものによる。 -/
 structure Places (p : String → Bool) (base : String → String) (ess : List (List Fading)) (now : Int) (T T' : Tables) : Prop where
   tables : ∀ n, p n = true → ∀ r, T' n r → match ess.flatten.find? (·.table = base n), r with
@@ -425,7 +425,7 @@ structure Loss where
   table : Target
   fading : Fading
 
-/-- 意味: テーブルの内容が `T` のとき、行が消えて、`rows` が残ること。どの行も、分割の列に日付か時刻の値を持ち（`Fading.Shown`）、消える行は、`x.world` の時点に始まる文から見て消えていてよいものだけで
+/-- 意味: テーブルの内容が `T` のとき、行が消えて、`rows` が残ること。どの行も、分割の列に値を持ち（`Fading.Shown`）、消える行は、`x.world` の時点に始まる文から見て消えていてよいものだけで
 （`Fading.Gone`）、残る行は、テーブルの列の値のとおりに残る。1 行も消えないことも、すべて消えることもある。残る行の値は、もう一度書き込んでも変わらない（書き込んだ行はどれもそうである。`Core.Row.write_again`）。 -/
 def Loss.Leaves (D : Decls) (x : Loss) (T : Tables) (rows : List (List Value)) : Prop :=
   ∃ ts ks, Scan.Ev (meaning D x.world x.node) (.mk T []) .empty x.table.scan (.ok ts) ∧ (∀ r ∈ ts, x.fading.Shown x.table.cols r) ∧
