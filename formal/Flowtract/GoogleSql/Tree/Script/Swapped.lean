@@ -2,14 +2,15 @@ import Flowtract.GoogleSql.Tree.Handed
 import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.GoogleSql.Tree.Script.Limits
 import Flowtract.GoogleSql.Tree.Script.HeldCol
+import Flowtract.GoogleSql.Tree.Script.Keyed
 import Flowtract.GoogleSql.Core.Merge.Grouped
 
 /-!
 # The statements that replace partitions
 
-dbt replaces the partitions the new rows are of in two statements: one collects the partitions of
-the new rows in a variable, one deletes the old rows of these partitions and inserts the new rows
-(a MERGE whose condition is FALSE). What the two do is proved here from the meaning of the
+dbt and Dataform replace the partitions the new rows are of in two statements: one collects the partitions of
+the new rows in a variable (dbt with `ARRAY_AGG(DISTINCT … IGNORE NULLS)`, Dataform with `ARRAY(SELECT DISTINCT … WHERE … IS NOT NULL)`), one deletes
+the old rows of these partitions and inserts the new rows (a MERGE whose condition is FALSE). What the two do is proved here from the meaning of the
 statements, for statements a computable test recognises: `collects_ev` and `swaps_ev`.
 -/
 
@@ -20,7 +21,7 @@ open Core (Value Err Each SqlType)
 /-- 意味: 分割を置き換える文が使う関数の、解析器での名前。 -/
 def swapNames : List String :=
   ["GoogleSQL:date", "GoogleSQL:date_trunc", "GoogleSQL:datetime_trunc", "GoogleSQL:timestamp_trunc", "GoogleSQL:$subtract", "GoogleSQL:mod", "GoogleSQL:$in_array",
-    "GoogleSQL:array_agg", "GoogleSQL:$is_null", "GoogleSQL:if"]
+    "GoogleSQL:array_agg", "GoogleSQL:$is_null", "GoogleSQL:if", "GoogleSQL:range_bucket", "GoogleSQL:generate_array", "GoogleSQL:$not"]
 
 /-- 意味: 呼び出し `f` が、GoogleSQL の関数 `g` を、値の引数 `n` 個で計算するものであること。 -/
 def Fn.plays (f : Fn) (parts : List Int) (t : Ty) (n : Nat) (g : Core.Fn) : Bool :=
@@ -65,15 +66,35 @@ theorem plays_value (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {f : Fn} {t
 
 * `whole` — 列の値のまま
 * `by_ g` — 関数 `g` の値（`DATE(x)` か、`TIMESTAMP_TRUNC(x, MONTH)` のような、時刻の切り捨て）
-* `range start step` — `x - MOD(x - start, step)` -/
+* `range start step` — `x - MOD(x - start, step)`
+* `bucket bounds` — `RANGE_BUCKET(x, GENERATE_ARRAY(…))`。`bounds` は、作った配列の整数 -/
 inductive Slicing where
   | whole
   | by_ (g : Core.Fn)
   | range (start step : Int)
+  | bucket (bounds : List Int)
   deriving DecidableEq
 
 def minusFn : Core.Fn := .lib (.number .sub)
 def modFn : Core.Fn := .lib (.number .mod)
+def bucketFn : Core.Fn := .builtin (.twofold (.rangeBucket .int64))
+def boundsFn : Core.Fn := .builtin (.arr .generateArray)
+
+/-- 意味: 整数の並びの、配列の値。 -/
+def boundsValue (bs : List Int) : Value := some (.arr (bs.map fun b => some (.int b)))
+
+/-- 意味: `GENERATE_ARRAY` に書かれた整数の並びが作る配列。幅が書かれていなければ 1。引数の数が違うか、作れなければ「なし」。 -/
+def writtenBounds? : List Int → Option (List Int)
+  | [s, e] => Core.ArrFact.steps s e 1
+  | [s, e, d] => Core.ArrFact.steps s e d
+  | _ => none
+
+/-- 意味: 式が整数の定数なら、その値。 -/
+def Expr.int? : Expr → Option Int
+  | .lit _ l _ _ => match l.value? with
+    | some (some (.int i)) => some i
+    | _ => none
+  | _ => none
 
 /-- 意味: 値 `v` を持つ行の、分割を表す値。 -/
 def Slicing.value (env : Core.Env) : Slicing → Value → Except Err Value
@@ -83,6 +104,7 @@ def Slicing.value (env : Core.Env) : Slicing → Value → Except Err Value
     let a ← minusFn.app env [v, some (.int s)]
     let b ← modFn.app env [a, some (.int k)]
     minusFn.app env [v, b]
+  | .bucket bs, v => bucketFn.app env [v, boundsValue bs]
 
 /-- 意味: 式 `e` が、番号 `c` の列の値から、仕方 `k` で分割を表す値を作る式であること。 -/
 def Slicing.reads (c : ColId) (k : Slicing) (e : Expr) : Bool :=
@@ -91,7 +113,48 @@ def Slicing.reads (c : ColId) (k : Slicing) (e : Expr) : Bool :=
   | .by_ g, .call f t (.col d false :: as) => d.id == c && (valueArgs as).isEmpty && f.plays (as.filterMap partOf) t 1 g
   | .range s k, .call f t [.col d false, .call f' t' [.call f'' t'' [.col d' false, .lit _ l _ _], .lit _ l' _ _]] =>
     d.id == c && d'.id == c && decide (l.value? = some (some (.int s))) && decide (l'.value? = some (some (.int k))) && f.plays [] t 2 minusFn && f'.plays [] t' 2 modFn && f''.plays [] t'' 2 minusFn
+  | .bucket bs, .call f t [.col d false, .call f' t' as] =>
+    d.id == c && f.plays [] t 2 bucketFn && f'.plays [] t' as.length boundsFn && decide ((as.mapM Expr.int?).bind writtenBounds? = some bs)
   | _, _ => false
+
+theorem int?_some {a : Expr} {i : Int} (h : a.int? = some i) : ∃ ty l b f, a = .lit ty l b f ∧ l.value? = some (some (.int i)) := by
+  cases a with
+  | lit ty l b f =>
+    refine ⟨ty, l, b, f, rfl, ?_⟩
+    rcases hv : l.value? with _ | _ | d
+    · simp [Expr.int?, hv] at h
+    · simp [Expr.int?, hv] at h
+    · cases d <;> simp [Expr.int?, hv] at h
+      rw [h]
+  | _ => cases h
+
+theorem ints_ev {M : Meaning} : ∀ {as : List Expr} {is : List Int}, as.mapM Expr.int? = some is → as.filterMap partOf = [] ∧ valueArgs as = as ∧
+    ∀ {vs}, Exprs.Ev M x o r as (.ok vs) → vs = is.map fun i => some (.int i)
+  | [], _, h => by cases h; exact ⟨rfl, rfl, fun h => by cases h; rfl⟩
+  | a :: as, is, h => by
+    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq] at h
+    obtain ⟨i, h1, js, h2, rfl⟩ := h
+    obtain ⟨e1, e2, e3⟩ := ints_ev h2
+    obtain ⟨ty, l, b, f, rfl, hl⟩ := int?_some h1
+    have hp : partOf (.lit ty l b f) = none := by cases l <;> first | rfl | (cases hl; done)
+    refine ⟨by rw [List.filterMap_cons, hp, e1], by rw [valueArgs, List.filter_cons, hp]; exact congrArg (Expr.lit ty l b f :: ·) e2, fun hv => ?_⟩
+    cases hv with | cons h3 h4 =>
+    cases h3 with | lit h3 =>
+    rw [hl] at h3; cases h3
+    rw [e3 h4]; rfl
+
+/-- 補助定理: `GENERATE_ARRAY` の値は、整数の引数では、どの実行でも決まっている。 -/
+theorem bounds_app {env : Core.Env} {is bs : List Int} (h : writtenBounds? is = some bs) : boundsFn.app env (is.map fun i => some (.int i)) = .ok (boundsValue bs) := by
+  have key : ∀ {vs : List Value}, (Core.BuiltinFn.arr .generateArray).entry.known vs = some (.ok (boundsValue bs)) → boundsFn.app env vs = .ok (boundsValue bs) := fun h => by
+    show env.fns.value (.arr .generateArray) _ = _
+    unfold Core.Fns.value; rw [h]
+  apply key
+  show Core.ArrFact.generateArray.spec.entry.known _ = _
+  unfold writtenBounds? at h
+  split at h
+  · simp [Core.Spec.entry, Core.ArrFact.spec, Core.ArrFact.val, Core.ArrFact.generated, h, boundsValue]
+  · simp [Core.Spec.entry, Core.ArrFact.spec, Core.ArrFact.val, Core.ArrFact.generated, h, boundsValue]
+  · cases h
 
 theorem reads_value (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {c : ColId} {k : Slicing} {e : Expr} {v : Value} (h : k.reads c e = true)
     (hv : Expr.Ev (meaning D w n) x o r e (.ok v)) : ∃ u, r c = some u ∧ k.value w.env u = .ok v := by
@@ -147,6 +210,18 @@ theorem reads_value (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {c : ColId}
     show (Core.Fn.app w.env modFn _ >>= fun b => _) = _
     rw [h10]
     exact h7
+  · rename_i bs f t d f' t' as
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Option.bind_eq_some_iff] at h
+    obtain ⟨⟨⟨h1, h2⟩, h3⟩, is, h4, h5⟩ := h
+    obtain ⟨e1, e2, e3⟩ := ints_ev (M := meaning D w n) (x := x) (o := o) (r := r) h4
+    obtain ⟨vs, h6, h7⟩ := plays_value hD (g := bucketFn) (as := [.col d false, .call f' t' as]) h2 hv
+    cases h6 with | cons h6 h8 =>
+    obtain ⟨a, rfl, h11⟩ := exprs_one.1 (show Exprs.Ev (meaning D w n) x o r [.call f' t' as] _ from h8)
+    obtain ⟨us, h9, h10⟩ := plays_value hD (g := boundsFn) (by rw [e1, e2]; exact h3) h11
+    rw [e2] at h9
+    rw [e3 h9, bounds_app h5] at h10
+    cases h10
+    cases h6 with | col h6 => exact ⟨_, h1 ▸ h6, show bucketFn.app w.env [_, boundsValue bs] = _ from h7⟩
   · cases h
 
 /-- `e IN UNNEST(array)` is TRUE exactly where a value of the array is equal to that of `e`. -/
@@ -389,7 +464,193 @@ theorem scalar_ev {M : Meaning} {t : Ty} {ps : List (Col × Bool)} {s : Scan} {v
   | scalarOne _ h h' => exact .inr ⟨_, _, h, h'⟩
   | _ => exact absurd hk (by decide)
 
-/-- 意味: 問い合わせが、テーブル `t` の新しい行の分割（位置 `k` の列から仕方 `g` で作る値）を集めた配列を、変数に入れる形（`heldValue`）で 1 行で返すものであること。集めたものが NULL なら、NULL か、空の配列。 -/
+/-! ### `ARRAY(SELECT DISTINCT e FROM t WHERE e IS NOT NULL)` -/
+
+/-- 意味: 走査が、テーブル `t` の行のうち、式 `e` も条件の式も、位置 `k` の列から仕方 `g` で作る分割の値で、それが NULL でないものだけを残すものであること。 -/
+def Scan.divided (t : String) (k : Nat) (g : Slicing) (e : Expr) : Scan → Bool
+  | .filter _ i (.call f ty [.call f' ty' [e']]) =>
+    f.plays [] ty 1 .not && f'.plays [] ty' 1 .isNull && (partOf e').isNone &&
+      (i.plainOf?.any fun p => p.1 == t && p.2.any fun q => decide (p.2.lookup q.1 = some (.at k)) && g.reads q.1 e && g.reads q.1 e')
+  | _ => false
+
+/-- 意味: 走査の列 `y` の値を計算する式と、その式を計算する行の走査。計算していない列なら、列そのもの。 -/
+def Scan.given (y : Col) : Scan → Expr × Scan
+  | .project h [(d, e)] i => if d.id = y.id ∧ y.id ∈ h.ids then (e, i) else (.col y false, .project h [(d, e)] i)
+  | s => (.col y false, s)
+
+/-- 意味: 走査が、テーブル `t` の位置 `k` の列から仕方 `g` で作った分割の値を、NULL を除いて重複なく、列 `out` に 1 行に 1 つずつ返すものであること。 -/
+def Scan.lists (t : String) (k : Nat) (g : Slicing) (out : ColId) : Scan → Bool
+  | .aggregate h i [(c, .col y false)] [] => h.ids.contains out && c.id == out && (i.given y).2.divided t k g (i.given y).1
+  | _ => false
+
+theorem one_arg {M : Meaning} {e : Expr} {vs : List Value} (hp : partOf e = none) (h : Exprs.Ev M x o r (valueArgs [e]) (.ok vs)) : ∃ v, vs = [v] ∧ Expr.Ev M x o r e (.ok v) :=
+  exprs_one.1 (by rwa [show valueArgs [e] = [e] by simp [valueArgs, hp]] at h)
+
+theorem divided_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {t : String} {k : Nat} {g : Slicing} {e : Expr} {s : Scan} {l : List Asn}
+    (h : s.divided t k g e = true) (hl : Scan.Ev (meaning D w n) x o s (.ok l)) :
+    ∃ rows, x.tables t (.ok rows) ∧ (∀ a ∈ l, ∀ v, Expr.Ev (meaning D w n) x o a e (.ok v) → v ≠ none ∧ ∃ s ∈ rows, ∃ u, s k = some u ∧ g.value w.env u = .ok v) ∧
+      ∀ s ∈ rows, ∀ u p, s k = some u → g.value w.env u = .ok (some p) → ∃ a ∈ l, ∀ v, Expr.Ev (meaning D w n) x o a e (.ok v) → v = some p := by
+  unfold Scan.divided at h
+  split at h
+  rotate_left
+  · cases h
+  rename_i hd i f ty f' ty' e'
+  simp only [Bool.and_eq_true, beq_iff_eq, Option.any_eq_true, List.any_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at h
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, ⟨t', cs⟩, h4, rfl, ⟨q, _⟩, -, ⟨h5, h6⟩, h7⟩ := h
+  cases hl with | @filter _ _ _ _ _ base kept _ g1 g2 g3 =>
+  obtain ⟨rows, L, r1, r2, r3⟩ := plainOf_ev h4 g1
+  obtain ⟨vs, k1, rfl⟩ := keep_ok.1 g2
+  -- the condition asks the value of the partition
+  have test : ∀ {a v}, Expr.Ev (meaning D w n) x o a (.call f ty [.call f' ty' [e']]) (.ok v) → ∃ u p, a q = some u ∧ g.value w.env u = .ok p ∧ (v = some (.bool true) ↔ p ≠ none) := fun hv => by
+    obtain ⟨us, a1, a2⟩ := plays_value hD (g := .not) (as := [.call f' ty' [e']]) h1 hv
+    obtain ⟨b, rfl, a3⟩ := one_arg rfl a1
+    obtain ⟨us, a4, a5⟩ := plays_value hD (g := .isNull) (as := [e']) (by simpa [valueArgs, h3] using h2) a3
+    obtain ⟨p, rfl, a6⟩ := one_arg h3 a4
+    obtain ⟨u, a7, a8⟩ := reads_value hD h7 a6
+    refine ⟨u, p, a7, a8, ?_⟩
+    cases p <;> cases a5 <;> cases a2 <;> simp
+  have fed : ∀ a ∈ base, ∃ s ∈ rows, FedBy cs s a := fun a ha => by
+    obtain ⟨s, hs, -, h⟩ := each_mem (Each.flip r3) a (r2.mem_iff.1 ha); exact ⟨s, hs, h⟩
+  have back : ∀ s ∈ rows, ∃ a ∈ base, FedBy cs s a := fun s hs => by
+    obtain ⟨a, ha, -, h⟩ := each_mem r3 s hs; exact ⟨a, r2.mem_iff.2 ha, h⟩
+  have out := delivered_each g3 (.refl _)
+  refine ⟨rows, r1, fun a ha v hv => ?_, fun s hs u p hu hp => ?_⟩
+  · obtain ⟨b, hb, rfl⟩ := List.mem_map.1 (out.mem_iff.1 ha)
+    unfold held at hb
+    obtain ⟨⟨b', v'⟩, hb', rfl⟩ := List.mem_map.1 hb
+    obtain ⟨hb, hv'⟩ := List.mem_filter.1 hb'
+    obtain ⟨u, p, c1, c2, c3⟩ := test (each_zip k1 _ hb)
+    obtain ⟨u', c4, c5⟩ := reads_value hD h6 hv
+    have c4 : (if q ∈ hd.ids then b' q else none) = some u' := c4
+    split at c4
+    · cases c1.symm.trans c4
+      cases c2.symm.trans c5
+      obtain ⟨s, hs, hf⟩ := fed b' (List.of_mem_zip hb).1
+      exact ⟨c3.1 (by simpa using hv'), s, hs, u, (hf _ _ h5).symm.trans c1, c2⟩
+    · cases c4
+  · obtain ⟨b, hb, hf⟩ := back s hs
+    obtain ⟨v', -, hz, hv'⟩ := each_mem k1 b hb
+    obtain ⟨u', p', c1, c2, c3⟩ := test hv'
+    cases ((hf _ _ h5).symm.trans c1).symm.trans hu
+    cases c2.symm.trans hp
+    refine ⟨b.only hd.ids, out.mem_iff.2 (List.mem_map_of_mem (List.mem_map.2 ⟨(b, v'), List.mem_filter.2 ⟨hz, by simpa using c3.2 nofun⟩, rfl⟩)), fun v hv => ?_⟩
+    obtain ⟨u'', c4, c5⟩ := reads_value hD h6 hv
+    have c4 : (if q ∈ hd.ids then b q else none) = some u'' := c4
+    split at c4
+    · cases c1.symm.trans c4
+      cases c2.symm.trans c5
+      rfl
+    · cases c4
+
+theorem given_ev {M : Meaning} {y : Col} {s : Scan} {l : List Asn} (hl : Scan.Ev M x o s (.ok l)) (hy : ∀ a ∈ l, ∃ v, a y.id = some v) : ∃ l', Scan.Ev M x o (s.given y).2 (.ok l') ∧
+    (∀ a ∈ l, ∀ v, a y.id = some v → ∃ a' ∈ l', Expr.Ev M x o a' (s.given y).1 (.ok v)) ∧ (∀ a' ∈ l', ∃ a ∈ l, ∃ v, a y.id = some v ∧ Expr.Ev M x o a' (s.given y).1 (.ok v)) := by
+  have plain : ∃ l', Scan.Ev M x o s (.ok l') ∧ (∀ a ∈ l, ∀ v, a y.id = some v → ∃ a' ∈ l', Expr.Ev M x o a' (.col y false) (.ok v)) ∧
+      (∀ a' ∈ l', ∃ a ∈ l, ∃ v, a y.id = some v ∧ Expr.Ev M x o a' (.col y false) (.ok v)) :=
+    ⟨l, hl, fun a ha v hv => ⟨a, ha, .col hv⟩, fun a ha => have ⟨v, hv⟩ := hy a ha; ⟨a, ha, v, hv, .col hv⟩⟩
+  unfold Scan.given
+  split
+  · rename_i h d e i
+    split
+    · rename_i hc
+      cases hl with | project g1 g2 g3 =>
+      rename_i l1 l2
+      have out := delivered_each g3 (.refl _)
+      have both : Each (fun r a => ∃ v, Expr.Ev M x o r e (.ok v) ∧ a y.id = some v) l1 (l2.map (Asn.only h.ids)) := by
+        clear out g3 g1
+        induction l1 generalizing l2 with
+        | nil => cases g2; trivial
+        | cons r l1 ih =>
+          cases g2 with | cons g2 g4 =>
+          obtain ⟨v, rfl, g5⟩ := exprs_one.1 g2
+          exact ⟨⟨v, g5, by simp [Asn.only, hc.2, Asn.with, Asn.of, hc.1]⟩, ih g4⟩
+      refine ⟨l1, g1, fun a ha v hv => ?_, fun r hr => ?_⟩
+      · obtain ⟨r, hr, -, v', h1, h2⟩ := each_mem (Each.flip both) a (out.mem_iff.1 ha)
+        cases h2.symm.trans hv
+        exact ⟨r, hr, h1⟩
+      · obtain ⟨a, ha, -, v, h1, h2⟩ := each_mem both r hr
+        exact ⟨a, out.mem_iff.2 ha, v, h2, h1⟩
+    · exact plain
+  · exact plain
+
+theorem lists_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {t : String} {k : Nat} {g : Slicing} {out : ColId} {s : Scan} {l : List Asn} {vs : List Value}
+    (h : s.lists t k g out = true) (hl : Scan.Ev (meaning D w n) x o s (.ok l)) (hv : l.mapM (Asn.vals · [out]) = some (vs.map fun v => [v])) :
+    ∃ rows, x.tables t (.ok rows) ∧ none ∉ vs ∧ ∀ b, HoldsSlice (some (.arr vs)) b ↔ ∃ s ∈ rows, SameSlice w.env g k b s := by
+  unfold Scan.lists at h
+  split at h
+  rotate_left
+  · cases h
+  rename_i hd i c y
+  simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
+  obtain ⟨⟨h1, rfl⟩, h2⟩ := h
+  cases hl with | @aggregate _ _ _ _ _ _ li kv ks gs _ g1 g2 g3 g4 g5 =>
+  have g2 := slice_args g2
+  obtain ⟨lj, j1, j2, j3⟩ := given_ev (y := y) g1 fun a ha => by
+    obtain ⟨u, -, -, h⟩ := each_mem g2 a ha
+    obtain ⟨v, -, h⟩ := exprs_one.1 h
+    cases h with | col h => exact ⟨v, h⟩
+  obtain ⟨rows, r1, r2, r3⟩ := divided_ev hD h2 j1
+  obtain ⟨-, g3⟩ : ks.Nodup ∧ ∀ k, k ∈ ks ↔ k ∈ kv := by simpa using g3
+  have keys : ∀ v, [v] ∈ kv ↔ ∃ a ∈ li, a y.id = some v := fun v => by
+    constructor
+    · intro hm
+      obtain ⟨a, ha, -, h⟩ := each_mem (Each.flip g2) _ hm
+      obtain ⟨v', e, h⟩ := exprs_one.1 h
+      cases e
+      cases h with | col h => exact ⟨a, ha, h⟩
+    · rintro ⟨a, ha, h⟩
+      obtain ⟨u, hu, -, h'⟩ := each_mem g2 a ha
+      obtain ⟨v', rfl, h2'⟩ := exprs_one.1 h'
+      cases h2' with | col h2' => cases h2'.symm.trans h; exact hu
+  have made : ∀ {ks : List (List Value)} {gs : List Asn}, Groups.Ev (meaning D w n) x o [c.id] [] (li.zip kv) ks (.ok gs) → Each (fun k a => a = (Asn.of [c.id] k).with (.of [] [])) ks gs := by
+    intro ks
+    induction ks with
+    | nil => intro gs h; cases h; trivial
+    | cons k ks ih =>
+      intro gs h
+      cases h with | cons h h' =>
+      cases h
+      exact ⟨rfl, ih h'⟩
+  have made := made g4
+  have out := delivered_each g5 (.refl _)
+  have mem : ∀ v, v ∈ vs ↔ ∃ a ∈ li, a y.id = some v := fun v => by
+    rw [← keys, ← g3]
+    have hv := each_mapM.1 hv
+    constructor
+    · intro hm
+      obtain ⟨a, ha, -, h⟩ := each_mem (Each.flip hv) [v] (List.mem_map_of_mem hm)
+      obtain ⟨a', ha', rfl⟩ := List.mem_map.1 (out.mem_iff.1 ha)
+      obtain ⟨k', hk, -, rfl⟩ := each_mem (Each.flip made) a' ha'
+      obtain ⟨a0, -, -, h0⟩ := each_mem (Each.flip g2) k' ((g3 _).1 hk)
+      obtain ⟨v', rfl, -⟩ := exprs_one.1 h0
+      simp [Asn.vals, Asn.only, h1, Asn.with, Asn.of, Asn.empty] at h
+      exact h ▸ hk
+    · intro hk
+      obtain ⟨a, ha, -, rfl⟩ := each_mem made _ hk
+      obtain ⟨u, hu, -, h⟩ := each_mem hv _ (out.mem_iff.2 (List.mem_map_of_mem ha))
+      obtain ⟨v', hv', rfl⟩ := List.mem_map.1 hu
+      simp [Asn.vals, Asn.only, h1, Asn.with, Asn.of, Asn.empty] at h
+      exact h ▸ hv'
+  refine ⟨rows, r1, fun hm => ?_, fun b => ?_⟩
+  · obtain ⟨a, ha, h⟩ := (mem _).1 hm
+    obtain ⟨a', ha', h'⟩ := j2 a ha _ h
+    exact (r2 a' ha' _ h').1 rfl
+  · constructor
+    · rintro ⟨_, e, p, hp, hb⟩
+      cases e
+      obtain ⟨a, ha, h⟩ := (mem _).1 hp
+      obtain ⟨a', ha', h'⟩ := j2 a ha _ h
+      obtain ⟨-, s, hs, u, h3, h4⟩ := r2 a' ha' _ h'
+      exact ⟨s, hs, u, p, h3, h4, hb⟩
+    · rintro ⟨s, hs, u, p, h3, h4, hb⟩
+      cases p with
+      | none => exact absurd hb equal?_null
+      | some p =>
+        obtain ⟨a', ha', h5⟩ := r3 s hs u p h3 h4
+        obtain ⟨a, ha, v, h6, h7⟩ := j3 a' ha'
+        cases h5 _ h7
+        exact ⟨vs, rfl, _, (mem _).2 ⟨a, ha, h6⟩, hb⟩
+
+/-- 意味: 問い合わせが、テーブル `t` の新しい行の分割（位置 `k` の列から仕方 `g` で作る値）を集めた配列を、変数に入れる形（`heldValue`）で 1 行で返すものであること。集め方は、`ARRAY_AGG` による dbt の形か、`ARRAY(SELECT DISTINCT …)` による Dataform の形。集めたものが NULL なら、NULL か、空の配列。 -/
 def Stmt.collects (t : String) (k : Nat) (g : Slicing) (q : Stmt) : Bool := match q.output with
   | [(_, out)] =>
     (match q.scan.column? out.id with
@@ -404,6 +665,10 @@ def Stmt.collects (t : String) (k : Nat) (g : Slicing) (q : Stmt) : Bool := matc
                     | _ => false)
                   | _ => false)
               | _ => false)
+          | some (.subquery _ "ARRAY" [] none s, .singleRow _) =>
+            (match s.head.ids with
+              | [m] => s.lists t k g m
+              | _ => false)
           | _ => false)
         | none => false)
       | none => false)
@@ -411,6 +676,79 @@ def Stmt.collects (t : String) (k : Nat) (g : Slicing) (q : Stmt) : Bool := matc
 
 /-- 意味: 変数の値 `v` が、分割の配列 `u` を持つこと。 -/
 def Holder (v u : Value) : Prop := v = some (.struct [u]) ∨ v = none ∧ u = none
+
+/-- 意味: `T` のテーブル `t` の行の分割を、もれなく集めた配列であること。 -/
+def Gathered (E : Core.Env) (T : Tables) (t : String) (k : Nat) (g : Slicing) (u : Value) : Prop :=
+  ∃ rows, T t (.ok rows) ∧ (u = none ∨ ∃ xs, u = some (.arr xs) ∧ none ∉ xs) ∧ ∀ b, HoldsSlice u b ↔ ∃ s ∈ rows, SameSlice E g k b s
+
+theorem gathered_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {t : String} {k : Nat} {g : Slicing} {i i' : Scan} {a : ColId} {ty : Ty} {c : Col} {l : List Asn}
+    (hc' : i.column? a = some (.getField ty (.col c false) 0, i'))
+    (h : (match i'.column? c.id with
+      | some (.subquery _ "SCALAR" [] none s, .singleRow _) =>
+        (match s.head.ids with
+          | [m] => (match s.column? m with
+            | some (.makeStruct _ [.col u false], s') => s'.collected t k g u.id
+            | _ => false)
+          | _ => false)
+      | _ => false) = true)
+    (hl : Scan.Ev (meaning D w n) (.mk T []) .empty i (.ok l)) : ∃ r, l = [r] ∧ ∃ u, r a = some u ∧ Gathered w.env T t k g u := by
+  split at h
+  rotate_left
+  · cases h
+  rename_i _ s _ hc''
+  split at h
+  rotate_left
+  · cases h
+  rename_i m hm
+  split at h
+  rotate_left
+  · cases h
+  rename_i _ u0 s' hs
+  -- the array
+  have inner : ∀ {p l}, Scan.Ev (meaning D w n) (.mk T []) p s (.ok l) → ∃ a u rows, l = [a] ∧ a.vals s.head.ids = some [some (.struct [u])] ∧ T t (.ok rows) ∧
+      (u = none ∨ ∃ xs, u = some (.arr xs) ∧ none ∉ xs) ∧ ∀ b, HoldsSlice u b ↔ ∃ s ∈ rows, SameSlice w.env g k b s := fun hl => by
+    obtain ⟨r, v, a, ⟨u, rows, p1, p2⟩, p3, p4, p5⟩ := column_ev hs hl
+      (P := fun a => ∃ u rows, a u0.id = some u ∧ T t (.ok rows) ∧ (u = none ∨ ∃ xs, u = some (.arr xs) ∧ none ∉ xs) ∧ ∀ b, HoldsSlice u b ↔ ∃ s ∈ rows, SameSlice w.env g k b s)
+      fun l hl => by obtain ⟨a, u, rows, p1, p2⟩ := collected_ev hD h hl; exact ⟨a, p1, u, rows, p2⟩
+    cases p3 with | makeStruct p3 =>
+    obtain ⟨v, rfl, p6⟩ := exprs_one.1 p3
+    cases p6 with | col p6 =>
+    cases p1.symm.trans p6
+    exact ⟨a, u, rows, p4, by rw [hm]; simp [Asn.vals, p5], p2⟩
+  obtain ⟨r, v, a1, ⟨u, p1, p2⟩, p3, rfl, p5⟩ := column_ev hc' hl (P := fun r => ∃ u, r c.id = some (some (.struct [u])) ∧ Gathered w.env T t k g u) fun l hl => by
+    obtain ⟨r, v, a1, -, p3, rfl, p5⟩ := column_ev hc'' hl (P := fun _ => True) fun l hl => by cases (single_ok.1 hl); exact ⟨_, rfl, trivial⟩
+    rcases scalar_ev p3 with ⟨_, p3, -⟩ | ⟨_, _, p3, p4⟩
+    · obtain ⟨_, _, _, p6, _⟩ := inner p3; cases p6
+    · obtain ⟨_, u, rows, p6, p7, p8⟩ := inner p3
+      cases p6
+      cases p7.symm.trans p4
+      exact ⟨a1, rfl, u, p5, rows, p8⟩
+  cases p3 with
+  | getField p3 p4 =>
+    cases p3 with | col p3 =>
+    cases p1.symm.trans p3
+    cases p4
+    exact ⟨a1, rfl, _, p5, p2⟩
+  | getNull p3 =>
+    cases p3 with | col p3 =>
+    cases p1.symm.trans p3
+
+theorem listed_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {t : String} {k : Nat} {g : Slicing} {i : Scan} {a : ColId} {ty : Ty} {s : Scan} {hd : Head} {l : List Asn}
+    (hc : i.column? a = some (.subquery ty "ARRAY" [] none s, .singleRow hd)) (h : (match s.head.ids with | [m] => s.lists t k g m | _ => false) = true)
+    (hl : Scan.Ev (meaning D w n) (.mk T []) .empty i (.ok l)) : ∃ r, l = [r] ∧ ∃ u, r a = some u ∧ Gathered w.env T t k g u := by
+  split at h
+  rotate_left
+  · cases h
+  rename_i m hm
+  obtain ⟨r, v, a1, -, p3, rfl, p5⟩ := column_ev hc hl (P := fun _ => True) fun l hl => by cases (single_ok.1 hl); exact ⟨_, rfl, trivial⟩
+  generalize he : Expr.subquery ty "ARRAY" [] none s = e at p3
+  cases p3 with
+  | array _ p3 p4 =>
+    cases he
+    rw [hm] at p4
+    obtain ⟨rows, p6, p7, p8⟩ := lists_ev hD h p3 p4
+    exact ⟨a1, rfl, _, p5, rows, p6, .inr ⟨_, rfl, p7⟩, p8⟩
+  | _ => simp at he
 
 theorem collects_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {t : String} {k : Nat} {g : Slicing} {q : Stmt} {res : List (List Value)}
     (h : q.collects t k g = true) (hq : Stmt.Ev (meaning D w n) T q (.ok res)) :
@@ -430,53 +768,15 @@ theorem collects_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables
   · cases h
   rename_i a ha
   obtain ⟨et, rfl⟩ := heldCol_eq ha
-  split at h
-  rotate_left
-  · cases h
-  rename_i _ c i' hc'
-  split at h
-  rotate_left
-  · cases h
-  rename_i _ s _ hc''
-  split at h
-  rotate_left
-  · cases h
-  rename_i m hm
-  split at h
-  rotate_left
-  · cases h
-  rename_i _ u0 s' hs
   cases hq with | rows e1 e2 e3 =>
-  -- the array
-  have inner : ∀ {p l}, Scan.Ev (meaning D w n) (.mk T []) p s (.ok l) → ∃ a u rows, l = [a] ∧ a.vals s.head.ids = some [some (.struct [u])] ∧ T t (.ok rows) ∧
-      (u = none ∨ ∃ xs, u = some (.arr xs) ∧ none ∉ xs) ∧ ∀ b, HoldsSlice u b ↔ ∃ s ∈ rows, SameSlice w.env g k b s := fun hl => by
-    obtain ⟨r, v, a, ⟨u, rows, p1, p2⟩, p3, p4, p5⟩ := column_ev hs hl
-      (P := fun a => ∃ u rows, a u0.id = some u ∧ T t (.ok rows) ∧ (u = none ∨ ∃ xs, u = some (.arr xs) ∧ none ∉ xs) ∧ ∀ b, HoldsSlice u b ↔ ∃ s ∈ rows, SameSlice w.env g k b s)
-      fun l hl => by obtain ⟨a, u, rows, p1, p2⟩ := collected_ev hD h hl; exact ⟨a, p1, u, rows, p2⟩
-    cases p3 with | makeStruct p3 =>
-    obtain ⟨v, rfl, p6⟩ := exprs_one.1 p3
-    cases p6 with | col p6 =>
-    cases p1.symm.trans p6
-    exact ⟨a, u, rows, p4, by rw [hm]; simp [Asn.vals, p5], p2⟩
-  let Q (u : Value) : Prop := ∃ rows, T t (.ok rows) ∧ (u = none ∨ ∃ xs, u = some (.arr xs) ∧ none ∉ xs) ∧ ∀ b, HoldsSlice u b ↔ ∃ s ∈ rows, SameSlice w.env g k b s
-  obtain ⟨r, v, a0, ⟨u, p1, p2⟩, p3, rfl, p5⟩ := column_ev hc e1 (P := fun r => ∃ u, r a.id = some u ∧ Q u) fun l hl => by
-    obtain ⟨r, v, a1, ⟨u, p1, p2⟩, p3, rfl, p5⟩ := column_ev hc' hl (P := fun r => ∃ u, r c.id = some (some (.struct [u])) ∧ Q u) fun l hl => by
-      obtain ⟨r, v, a1, -, p3, rfl, p5⟩ := column_ev hc'' hl (P := fun _ => True) fun l hl => by cases (single_ok.1 hl); exact ⟨_, rfl, trivial⟩
-      rcases scalar_ev p3 with ⟨_, p3, -⟩ | ⟨_, _, p3, p4⟩
-      · obtain ⟨_, _, _, p6, _⟩ := inner p3; cases p6
-      · obtain ⟨_, u, rows, p6, p7, p8⟩ := inner p3
-        cases p6
-        cases p7.symm.trans p4
-        exact ⟨a1, rfl, u, p5, rows, p8⟩
-    cases p3 with
-    | getField p3 p4 =>
-      cases p3 with | col p3 =>
-      cases p1.symm.trans p3
-      cases p4
-      exact ⟨a1, rfl, _, p5, p2⟩
-    | getNull p3 =>
-      cases p3 with | col p3 =>
-      cases p1.symm.trans p3
+  have held : ∀ {l}, Scan.Ev (meaning D w n) (.mk T []) .empty i (.ok l) → ∃ r, l = [r] ∧ ∃ u, r a.id = some u ∧ Gathered w.env T t k g u := by
+    clear e1 e2 e3
+    intro l hl
+    split at h
+    · exact gathered_ev hD (by assumption) h hl
+    · exact listed_ev hD (by assumption) h hl
+    · cases h
+  obtain ⟨r, v, a0, ⟨u, p1, p2⟩, p3, rfl, p5⟩ := column_ev hc e1 (P := fun r => ∃ u, r a.id = some u ∧ Gathered w.env T t k g u) fun l hl => held hl
   obtain ⟨rows, p2⟩ := p2
   have null : ∀ v, Expr.Ev (meaning D w n) (.mk T []) .empty r (.call (Build.fn "GoogleSQL:$is_null") Build.boolT [.col a false]) (.ok v) → v = some (.bool u.isNone) := fun _ hv => by
     obtain ⟨vs, q1, q2⟩ := plays_value hD (g := .isNull) (as := [.col a false]) (show (Build.fn "GoogleSQL:$is_null").plays [] Build.boolT 1 .isNull = true by decide +kernel) hv
@@ -560,6 +860,40 @@ theorem asksHeld_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables
   subst arr
   exact inArray_app h7
 
+/-- 意味: 行 `s` の分割が、配列 `u` にあること。 -/
+def Struck (env : Core.Env) (g : Slicing) (k : Nat) (u : Value) (s : Stored) : Prop := ∃ a b, s k = some a ∧ g.value env a = .ok b ∧ HoldsSlice u b
+
+/-- 意味: 行を消す条件 `e` が、行の分割が変数 `p` の配列にあることを求めるものであること。`narrowed` が真なら、AND でほかの条件が続いてもよい。 -/
+def Expr.strikes (narrowed : Bool) (cs : List (ColId × Fed)) (k : Nat) (g : Slicing) (p : String) (e : Expr) : Bool :=
+  e.asksHeld cs k g p || narrowed && match e with
+    | .call f _ (a :: _) => f.name == "GoogleSQL:$and" && a.asksHeld cs k g p
+    | _ => false
+
+theorem strikes_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {cs : List (ColId × Fed)} {k : Nat} {g : Slicing} {p : String} {narrowed : Bool} {e : Expr}
+    {pv u v : Value} {s : Stored} (h : e.strikes narrowed cs k g p = true) (hT : ∀ l, T p (.ok l) → l = [store [pv]]) (hu : Holder pv u)
+    (hr : ∀ i c, cs.lookup i = some c → r i = c.of s) (hv : Expr.Ev (meaning D w n) (.mk T []) o r e (.ok v)) :
+    (v = some (.bool true) → Struck w.env g k u s) ∧ (narrowed = false → Struck w.env g k u s → v = some (.bool true)) := by
+  have asks : ∀ {e v}, e.asksHeld cs k g p = true → Expr.Ev (meaning D w n) (.mk T []) o r e (.ok v) → (v = some (.bool true) ↔ Struck w.env g k u s) := fun h hv => by
+    obtain ⟨x1, x2, e1, e2, e3⟩ := asksHeld_ev hD h hT hu hr hv
+    rw [e3]
+    exact ⟨fun h => ⟨x1, x2, e1, e2, h⟩, fun ⟨y1, y2, f1, f2, f3⟩ => by
+      cases e1.symm.trans f1; cases e2.symm.trans f2; exact f3⟩
+  unfold Expr.strikes at h
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · exact ⟨(asks h hv).1, fun _ => (asks h hv).2⟩
+  · obtain ⟨rfl, h⟩ := Bool.and_eq_true_iff.1 h
+    refine ⟨fun ht => ?_, nofun⟩
+    split at h
+    rotate_left
+    · cases h
+    rename_i f ty a as
+    simp only [Bool.true_and, Bool.and_eq_true, beq_iff_eq] at h
+    rcases and_inv h.1 hv with ⟨rs, h1, h2⟩ | ⟨_, h1⟩
+    · cases h1 with | cons h1 h3 =>
+      cases (and_allTrue h2).1 ht _ List.mem_cons_self
+      exact (asks h.2 h1).1 rfl
+    · cases h1
+
 /-- 意味: 式の並びが、位置 `is` の列を、順に 1 つずつ読むものであること。 -/
 def readsWhole (cs : List (ColId × Fed)) (is : List Nat) (es : List Expr) : Bool :=
   decide ((es.map fun | .col d false => cs.lookup d.id | _ => none) = is.map fun i => some (Fed.at i))
@@ -567,29 +901,30 @@ def readsWhole (cs : List (ColId × Fed)) (is : List Nat) (es : List Expr) : Boo
 /-- 意味: 行 `s` の、位置 `is` の列の値の並びが `v` であること。 -/
 def RowAt (is : List Nat) (s : Stored) (v : List Value) : Prop := is.mapM s = some v
 
-/-- 意味: 文が、テーブル `t` の `m` 個の列を持つ行のうち、分割（位置 `k` の列から仕方 `g` で作る値）が変数 `p` の配列にあるものをすべて消し、テーブル `temp` のすべての行を、列を `order` の位置の順に並べて加えるだけの MERGE であること。 -/
-def Dml.swaps (t : Target) (temp p : String) (m : Nat) (order : List Nat) (k : Nat) (g : Slicing) : Dml → Bool
+/-- 意味: 文が、テーブル `t` の `m` 個の列を持つ行のうち、分割（位置 `k` の列から仕方 `g` で作る値）が変数 `p` の配列にあるものをすべて（`narrowed` が真なら、そのうち、AND で続くほかの条件も満たすものだけを）消し、テーブル `temp` のすべての行を、列を `order` の位置の順に並べて加えるだけの MERGE であること。 -/
+def Dml.swaps (narrowed : Bool) (t : Target) (temp p : String) (m : Nat) (order : List Nat) (k : Nat) (g : Slicing) : Dml → Bool
   | .merge s (.lit _ l _ _) [⟨.target, c, none⟩, ⟨.source, .lit _ l' _ _, some es⟩] =>
     decide (l.value? = some (some (.bool false))) && decide (l'.value? = some (some (.bool true))) &&
       (match t.scan.plainOf?, s.plainOf? with
         | some (n, ts), some (n', ss) => n == t.name && n' == temp && readsWhole ts (List.range m) (t.ids.map fun i => .col ⟨i, "", "", .simple ""⟩ false) && readsWhole ss order es &&
-            c.asksHeld ts k g p && (ts.all fun q => !s.head.ids.contains q.1) &&
+            c.strikes narrowed ts k g p && (ts.all fun q => !s.head.ids.contains q.1) &&
             ss.all fun q => !t.scan.head.ids.contains q.1 && s.head.ids.contains q.1
         | _, _ => false)
   | _ => false
 
-/-- 意味: 行 `s` の分割が、配列 `u` にあること。 -/
-def Struck (env : Core.Env) (g : Slicing) (k : Nat) (u : Value) (s : Stored) : Prop := ∃ a b, s k = some a ∧ g.value env a = .ok b ∧ HoldsSlice u b
-
-theorem each_filter {α β : Type} {R : α → β → Prop} {p : α → Bool} {q : β → Bool} (h : ∀ a b, R a b → p a = q b) : ∀ {l : List α} {m : List β}, Each R l m →
-    Each R (l.filter p) (m.filter q)
-  | [], [], _ => trivial
-  | a :: l, b :: m, ⟨h1, h2⟩ => by
-    have h3 := each_filter h h2
-    rw [List.filter_cons, List.filter_cons, h a b h1]
-    split
-    · exact ⟨h1, h3⟩
-    · exact h3
+/-- A list in pairs with another splits as the other is filtered. -/
+theorem each_sift {α β : Type} {R : α → β → Prop} {q : β → Bool} : ∀ {l : List α} {m : List β}, Each R l m →
+    ∃ a b, l.Perm (a ++ b) ∧ Each R a (m.filter q) ∧ ∀ x ∈ b, ∃ y ∈ m, q y = false ∧ R x y
+  | [], [], _ => ⟨[], [], .refl _, trivial, nofun⟩
+  | x :: l, y :: m, ⟨h1, h2⟩ => by
+    obtain ⟨a, b, h3, h4, h5⟩ := each_sift (q := q) h2
+    cases hq : q y with
+    | true => exact ⟨x :: a, b, h3.cons x, by rw [List.filter_cons, hq]; exact ⟨h1, h4⟩, fun z hz => have ⟨y, h6, h7⟩ := h5 z hz; ⟨y, List.mem_cons_of_mem _ h6, h7⟩⟩
+    | false =>
+      refine ⟨a, x :: b, (h3.cons x).trans List.perm_middle.symm, by rw [List.filter_cons, hq]; exact h4, fun z hz => ?_⟩
+      rcases List.mem_cons.1 hz with rfl | hz
+      · exact ⟨y, List.mem_cons_self, hq, h1⟩
+      · have ⟨y, h6, h7⟩ := h5 z hz; exact ⟨y, List.mem_cons_of_mem _ h6, h7⟩
   | [], _ :: _, h | _ :: _, [], h => h.elim
 
 theorem readsWhole_vals {cs : List (ColId × Fed)} {s : Stored} {a : Asn} (ha : ∀ i c, cs.lookup i = some c → a i = c.of s) : ∀ {is : List Nat} {ids : List ColId} {vs : List Value},
@@ -616,13 +951,13 @@ theorem readsWhole_exprs {M : Meaning} {cs : List (ColId × Fed)} {s : Stored} {
     · cases h1 with | col h1 => exact ⟨_, (ha _ _ h3).symm.trans h1, _, readsWhole_exprs ha h.2 h2, rfl⟩
     · cases h3
 
-open Classical in
-/-- **What the MERGE leaves**: the old rows of no partition named in the variable, and all new rows. -/
-theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {t : Target} {temp p : String} {m k : Nat} {order : List Nat} {g : Slicing} {d : Dml}
-    {pv u : Value} {res : List (List Value)} (h : d.swaps t temp p m order k g = true) (hT : ∀ l, T p (.ok l) → l = [store [pv]]) (hu : Holder pv u)
+/-- **What the MERGE leaves**: all new rows, and the old rows but some of the partitions named in the variable — but all of them, if the condition asks nothing more. -/
+theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {t : Target} {temp p : String} {m k : Nat} {order : List Nat} {g : Slicing} {narrowed : Bool} {d : Dml}
+    {pv u : Value} {res : List (List Value)} (h : d.swaps narrowed t temp p m order k g = true) (hT : ∀ l, T p (.ok l) → l = [store [pv]]) (hu : Holder pv u)
     (hd : Dml.Ev (meaning D w n) (.mk T []) t d (.ok res)) :
-    ∃ old new kept added, T t.name (.ok old) ∧ T temp (.ok new) ∧ res.Perm (kept ++ added) ∧
-      Each (RowAt (List.range m)) (old.filter fun s => decide (¬ Struck w.env g k u s)) kept ∧ Each (RowAt order) new added := by
+    ∃ old new left gone kept added, T t.name (.ok old) ∧ T temp (.ok new) ∧ res.Perm (kept ++ added) ∧ old.Perm (left ++ gone) ∧
+      (∀ s ∈ gone, Struck w.env g k u s) ∧ (narrowed = false → ∀ s ∈ left, ¬ Struck w.env g k u s) ∧
+      Each (RowAt (List.range m)) left kept ∧ Each (RowAt order) new added := by
   unfold Dml.swaps at h
   split at h
   rotate_left
@@ -701,22 +1036,17 @@ theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {
   have l1 := Core.Each.length c1
   -- which clause applies to a row of the table
   have cond : ∀ {a : Asn × Nat} {q : Nat} {s' : Stored}, FedBy cs s' a.1 → Chosen.Ev (meaning D w n) (.mk T []) (left a).row
-      (clausesFor .target [⟨.target, c, none⟩, ⟨.source, .lit ty' l' b' f', some es⟩]) (.ok q) → (q = 0 ∨ q = 1) ∧ (q = 0 ↔ ¬ Struck w.env g k u s') := by
+      (clausesFor .target [⟨.target, c, none⟩, ⟨.source, .lit ty' l' b' f', some es⟩]) (.ok q) → (q = 0 ∨ q = 1) ∧ (q ≠ 0 → Struck w.env g k u s') ∧ (narrowed = false → q = 0 → ¬ Struck w.env g k u s') := by
     intro a q s' ha hq
     have row : ∀ i c, cs.lookup i = some c → (left a).row i = c.of s' := fun i c hi => by
       show Asn.with a.1 (nullRow s.head) i = _
       rw [Asn.with, free (h4 _ (fed_found hi)), Option.none_or]; exact ha i c hi
-    have iff : ∀ {v}, Expr.Ev (meaning D w n) (.mk T []) .empty (left a).row c (.ok v) → (v = some (.bool true) ↔ Struck w.env g k u s') := fun hv => by
-      obtain ⟨x1, x2, e1, e2, e3⟩ := asksHeld_ev hD h3 hT hu row hv
-      rw [e3]
-      exact ⟨fun h => ⟨x1, x2, e1, e2, h⟩, fun ⟨y1, y2, f1, f2, f3⟩ => by
-        cases e1.symm.trans f1; cases e2.symm.trans f2; exact f3⟩
     rw [show clausesFor .target [⟨.target, c, none⟩, ⟨.source, .lit ty' l' b' f', some es⟩] = [(1, ⟨.target, c, none⟩)] from rfl] at hq
     cases hq with
-    | hit hq => exact ⟨.inr rfl, by simp [(iff hq).1 rfl]⟩
+    | hit hq => exact ⟨.inr rfl, fun _ => (strikes_ev hD h3 hT hu row hq).1 rfl, nofun⟩
     | miss hq hv hr =>
       cases hr
-      exact ⟨.inl rfl, by simp only [true_iff]; exact fun hs => hv ((iff hq).2 hs)⟩
+      exact ⟨.inl rfl, fun h => absurd rfl h, fun hn _ hs => hv ((strikes_ev hD h3 hT hu row hq).2 hn hs)⟩
   -- a source row is written
   have write : ∀ {b : Asn} {q : Nat}, Chosen.Ev (meaning D w n) (.mk T []) (right b).row (clausesFor .source [⟨.target, c, none⟩, ⟨.source, .lit ty' l' b' f', some es⟩]) (.ok q) → q = 2 := by
     intro b q hq
@@ -770,35 +1100,31 @@ theorem swaps_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables} {
   have pairs : Each (fun (s' : Stored) (a : Asn × Nat) => FedBy cs s' a.1 ∧ a ∈ ts.zipIdx) old1 ts.zipIdx := by
     have : Each (fun (s' : Stored) (a : Asn × Nat) => FedBy cs s' a.1) old1 ts.zipIdx := Each.map_right.2 (by rw [List.zipIdx_map_fst]; exact o4)
     exact Each.with_mem this
-  have stay : Each (fun (s' : Stored) (a : Asn × Nat) => FedBy cs s' a.1 ∧ a ∈ ts.zipIdx) (old1.filter fun s => decide (¬ Struck w.env g k u s))
-      (ts.zipIdx.filter fun a => ((ts.zipIdx.map left ++ ss.map right).zip (m1 ++ m2)).all fun p => decide (p.1.target = some a.2 → p.2 = 0)) := by
-    refine each_filter (fun s' a ⟨hs', ha⟩ => ?_) pairs
-    rw [Bool.eq_iff_iff, List.all_eq_true]
-    simp only [decide_eq_true_eq]
-    constructor
-    · rintro hn ⟨j, q⟩ hp hj
-      have hc := each_zip a6 _ hp
-      rcases List.mem_append.1 (List.of_mem_zip hp).1 with hm | hm
-      · obtain ⟨a', ha', rfl⟩ := List.mem_map.1 hm
-        have : a' = a := by
-          have e1 : a'.2 = a.2 := Option.some.inj hj
-          have e2 := List.mem_zipIdx_iff_getElem?.1 ha'
-          have e3 := List.mem_zipIdx_iff_getElem?.1 ha
-          rw [e1, e3] at e2
-          exact Prod.ext (Option.some.inj e2).symm e1
-        subst this
-        exact (cond hs' hc).2.2 hn
-      · obtain ⟨b, -, rfl⟩ := List.mem_map.1 hm
-        cases hj
-    · intro hall
-      obtain ⟨q, -, hz, hc⟩ := each_mem a6 (left a) (List.mem_append_left _ (List.mem_map_of_mem ha))
-      exact (cond hs' hc).2.1 (hall _ hz rfl)
-  have kept1 : Each (RowAt (List.range m)) (old1.filter fun s => decide (¬ Struck w.env g k u s)) old' := by
-    refine fed_trans (P := fun (s' : Stored) (a : Asn) => FedBy cs s' a) (Q := fun r v => r.vals t.ids = some v) (fun s' r v hs' hv => ?_) (Each.map_right.1 (fed_mono (fun h => h.1) stay)) a10
+  have same : ∀ {a a' : Asn × Nat}, a ∈ ts.zipIdx → a' ∈ ts.zipIdx → a'.2 = a.2 → a' = a := fun {a a'} ha ha' e1 => by
+    have e2 := List.mem_zipIdx_iff_getElem?.1 ha'
+    have e3 := List.mem_zipIdx_iff_getElem?.1 ha
+    rw [e1, e3] at e2
+    exact Prod.ext (Option.some.inj e2).symm e1
+  obtain ⟨stay, gone', o6, s1, s2⟩ := each_sift (q := fun a => ((ts.zipIdx.map left ++ ss.map right).zip (m1 ++ m2)).all fun p => decide (p.1.target = some a.2 → p.2 = 0)) pairs
+  have kept1 : Each (RowAt (List.range m)) stay old' := by
+    refine fed_trans (P := fun (s' : Stored) (a : Asn) => FedBy cs s' a) (Q := fun r v => r.vals t.ids = some v) (fun s' r v hs' hv => ?_) (Each.map_right.1 (fed_mono (fun h => h.1) s1)) a10
     exact readsWhole_vals hs' (by simpa [Function.comp_def] using h1) hv
-  obtain ⟨kept, k1, k2⟩ := each_perm (o5.symm.filter fun s => decide (¬ Struck w.env g k u s)) kept1
   obtain ⟨added, k3, k4⟩ := each_perm n5.symm news
-  refine ⟨old, new, kept, added, o1, n1, ?_, k1, k3⟩
-  rw [List.filterMap_append, gone, List.nil_append] at a11
-  exact a11.trans (k2.symm.append k4.symm)
+  refine ⟨old, new, stay, gone', old', added, o1, n1, ?_, o5.symm.trans o6, fun s' hs => ?_, fun hn s' hs => ?_, kept1, k3⟩
+  · rw [List.filterMap_append, gone, List.nil_append] at a11
+    exact a11.trans (List.Perm.append (.refl _) k4.symm)
+  · obtain ⟨a, -, hq, hs', ha⟩ := s2 s' hs
+    obtain ⟨⟨j, q⟩, hp, hq⟩ := List.all_eq_false.1 hq
+    simp only [decide_eq_true_eq, Classical.not_imp] at hq
+    have hc := each_zip a6 _ hp
+    rcases List.mem_append.1 (List.of_mem_zip hp).1 with hm | hm
+    · obtain ⟨a', ha', rfl⟩ := List.mem_map.1 hm
+      cases same ha ha' (Option.some.inj hq.1)
+      exact (cond hs' hc).2.1 hq.2
+    · obtain ⟨b, -, rfl⟩ := List.mem_map.1 hm
+      cases hq.1
+  · obtain ⟨a, hm, -, hs', ha⟩ := each_mem s1 s' hs
+    have hall := List.all_eq_true.1 (List.mem_filter.1 hm).2
+    obtain ⟨q, -, hz, hc⟩ := each_mem a6 (left a) (List.mem_append_left _ (List.mem_map_of_mem ha))
+    exact (cond hs' hc).2.2 hn (by simpa [left] using hall _ hz)
 end Flowtract.GoogleSql.Tree

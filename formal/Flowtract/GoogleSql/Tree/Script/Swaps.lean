@@ -5,9 +5,9 @@ import Flowtract.GoogleSql.Core.Merge.Variable
 /-!
 # A script that replaces partitions
 
-`script_swaps`: in a run of a script that holds the statements of dbt's dynamic partition
-replacement, the table has afterwards the old rows of the partitions no new row is of, and all new
-rows, and no others.
+`script_swaps`: in a run of a script that holds the statements with which dbt and Dataform replace the partitions of the new rows, the table has
+afterwards the old rows of the partitions no new row is of, and all new rows, and no others. Where the user narrows the condition that
+deletes rows (`incrementalPredicates` of Dataform), old rows of these partitions may stay as well.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -16,7 +16,7 @@ open Core (Value Err Each SqlType)
 
 variable {D : Decls} {K : Core.Env → Prop}
 
-/-- 意味: 分割の置き換えに使うもの。`target` は対象、`temp` は新しい行を置いたテーブル、`var` は分割の配列の変数、`place` は対象の分割の列の位置、`order` は対象の列ごとの、`temp` での位置、`source` は `temp` での分割の列の位置、`slicing` は列の値から分割を決める仕方。 -/
+/-- 意味: 分割の置き換えに使うもの。`target` は対象、`temp` は新しい行を置いたテーブル、`var` は分割の配列の変数、`place` は対象の分割の列の位置、`order` は対象の列ごとの、`temp` での位置、`source` は `temp` での分割の列の位置、`slicing` は列の値から分割を決める仕方。`narrowed` は、消す条件に、利用者がほかの条件を加えたか。 -/
 structure Swapping where
   target : String
   temp : String
@@ -25,6 +25,7 @@ structure Swapping where
   order : List Nat
   source : Nat
   slicing : Slicing
+  narrowed : Bool := false
 
 /-- 意味: 文が、対象も、新しい行のテーブルも、変えないこと。 -/
 def Swapping.spares (s : Swapping) : Command → Bool
@@ -39,7 +40,7 @@ def arrayInStruct : List SqlType → Bool
 /-- 意味: 何も書かない文のほかは、すぐに、分割を置き換える MERGE が続くこと。 -/
 def Swapping.merges (s : Swapping) : List Command → Bool
   | .query _ _ :: cs | .assert _ :: cs => s.merges cs
-  | .dml t d :: _ => t.name == s.target && d.swaps t s.temp s.var t.cols.length s.order s.place s.slicing
+  | .dml t d :: _ => t.name == s.target && d.swaps s.narrowed t s.temp s.var t.cols.length s.order s.place s.slicing
   | _ => false
 
 /-- 意味: 対象と新しい行のテーブルを変えない文の後に、新しい行の分割を変数に集める文と、置き換える MERGE が続くこと。 -/
@@ -56,10 +57,10 @@ def Swapping.stands (s : Swapping) : List Command → Bool
       | .create n .replace _ _ => n == s.temp && s.gathers cs
       | _ => false) || s.stands cs
 
-open Classical in
-/-- 意味: テーブルの行 `old` のうち `gone` でない行と、すべての新しい行 `new` だけを書き込んだものが、`after` であること。`types` は列の型、`m` は列の数、`order` は、列ごとの、新しい行での位置。書き込みは、NULL の配列を空の配列にするなど、どの表への書き込みとも同じである。 -/
-def Remade (types : List SqlType) (m : Nat) (order : List Nat) (gone : Stored → Prop) (old new : List Stored) (after : List (List Value)) : Prop :=
-  ∃ rows kept added, writeAll types rows = some after ∧ rows.Perm (kept ++ added) ∧ Each (RowAt (List.range m)) (old.filter fun r => decide (¬ gone r)) kept ∧ Each (RowAt order) new added
+/-- 意味: テーブルの行 `old` から、`gone` である行だけを消し、すべての新しい行 `new` を加えて書き込んだものが、`after` であること。`narrowed` が真でなければ、`gone` である行はすべて消える。真なら、残るものもありうる。`types` は列の型、`m` は列の数、`order` は、列ごとの、新しい行での位置。書き込みは、NULL の配列を空の配列にするなど、どの表への書き込みとも同じである。 -/
+def Remade (types : List SqlType) (m : Nat) (order : List Nat) (narrowed : Bool) (gone : Stored → Prop) (old new : List Stored) (after : List (List Value)) : Prop :=
+  ∃ rows kept added left removed, writeAll types rows = some after ∧ rows.Perm (kept ++ added) ∧ old.Perm (left ++ removed) ∧ (∀ r ∈ removed, gone r) ∧
+    (narrowed = false → ∀ r ∈ left, ¬ gone r) ∧ Each (RowAt (List.range m)) left kept ∧ Each (RowAt order) new added
 
 /-- **The partition of an old row is one of a new row.**
 
@@ -68,8 +69,8 @@ def Remade (types : List SqlType) (m : Nat) (order : List Nat) (gone : Stored �
 def Swapping.Met (s : Swapping) (E E' : Core.Env) (new : List Stored) (r : Stored) : Prop :=
   ∃ a b, r s.place = some a ∧ s.slicing.value E' a = .ok b ∧ ∃ u ∈ new, SameSlice E s.slicing s.source b u
 
-theorem Remade.congr {types : List SqlType} {m : Nat} {order : List Nat} {g g' : Stored → Prop} {old new : List Stored} {after : List (List Value)} (h : ∀ r, g r ↔ g' r)
-    (hr : Remade types m order g old new after) : Remade types m order g' old new after := by
+theorem Remade.congr {types : List SqlType} {m : Nat} {order : List Nat} {narrowed : Bool} {g g' : Stored → Prop} {old new : List Stored} {after : List (List Value)} (h : ∀ r, g r ↔ g' r)
+    (hr : Remade types m order narrowed g old new after) : Remade types m order narrowed g' old new after := by
   rwa [show g = g' from funext fun r => propext (h r)] at hr
 
 theorem writeElems_none {t : SqlType} : ∀ {xs ys : List (Option Core.Datum)}, Core.Datum.writeElems xs t = some ys → none ∉ xs
@@ -151,14 +152,14 @@ theorem merges_run (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swappin
       Script.Ev E S st cs (fin, none) → ∃ a M t d b st', cs = a ++ (M, .dml t d) :: b ∧ t.name = s.target ∧ Script.Ev E S st a (st, none) ∧
         Step.Ev M E (S M) st (.dml t d) (.ok st') ∧ Script.Ev E S st' b (fin, none) ∧ ∃ E', Meant K D M E' ∧
         ∃ old new after, st.tables (S M) s.target (.ok old) ∧ st.tables (S M) s.temp (.ok new) ∧ st'.lookup s.target = some (some after) ∧
-          Remade t.types t.cols.length s.order (Struck E' s.slicing s.place u) old new after
+          Remade t.types t.cols.length s.order s.narrowed (Struck E' s.slicing s.place u) old new after
   | [], _, h, _, _, _ => by cases h
   | (M, c) :: cs, st, h, hM, hv, hr => by
     cases hr with | @next _ _ _ stn _ _ h1 h2 =>
     have skip : s.merges (cs.map (·.2)) = true → stn = st → ∃ a M t d b st', cs = a ++ (M, .dml t d) :: b ∧ t.name = s.target ∧ Script.Ev E S st a (st, none) ∧
         Step.Ev M E (S M) st (.dml t d) (.ok st') ∧ Script.Ev E S st' b (fin, none) ∧ ∃ E', Meant K D M E' ∧
         ∃ old new after, st.tables (S M) s.target (.ok old) ∧ st.tables (S M) s.temp (.ok new) ∧ st'.lookup s.target = some (some after) ∧
-          Remade t.types t.cols.length s.order (Struck E' s.slicing s.place u) old new after := fun hs e =>
+          Remade t.types t.cols.length s.order s.narrowed (Struck E' s.slicing s.place u) old new after := fun hs e =>
       merges_run hD hu hs (fun c hc => hM c (List.mem_cons_of_mem _ hc)) hv (show Script.Ev E S st cs (fin, none) from e ▸ h2)
     cases c with
     | query b q =>
@@ -189,8 +190,8 @@ theorem merges_run (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swappin
         | ok rows =>
           have hT : ∀ l, st.tables (S (meaning D w n)) s.var (.ok l) → l = [store [v]] := fun l hl => by
             unfold State.tables at hl; rw [hv] at hl; cases hl; rfl
-          obtain ⟨old, new, kept, added, k1, k2, k3, k4, k5⟩ := swaps_ev hD h.2 hT hu h3
-          refine ⟨old, new, after, h.1 ▸ k1, k2, ?_, rows, kept, added, ?_, k3, k4, k5⟩
+          obtain ⟨old, new, left, gone, kept, added, k1, k2, k3, k4⟩ := swaps_ev hD h.2 hT hu h3
+          refine ⟨old, new, after, h.1 ▸ k1, k2, ?_, rows, kept, added, left, gone, ?_, k3, k4⟩
           · simp only [Command.writes, List.map_cons, List.map_nil, List.zip_cons_cons, List.zip_nil_right, List.cons_append, List.nil_append, h.1]
             exact List.lookup_cons_self
           · change _ = stored t.types rows at h4
@@ -207,7 +208,7 @@ theorem gathers_run (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swappi
         st1.lookup s.temp = st.lookup s.temp ∧ st1.lookup s.target = st.lookup s.target ∧
         Step.Ev M E (S M) st1 (.dml t d) (.ok st2) ∧ Script.Ev E S st2 b (fin, none) ∧ ∃ M1 E1 E2, (∃ q, (M1, .set [s.var] q) ∈ a) ∧ Meant K D M1 E1 ∧ Meant K D M E2 ∧
         ∃ new0 old new after, st1.tables (S M1) s.temp (.ok new0) ∧ st1.tables (S M) s.target (.ok old) ∧ st1.tables (S M) s.temp (.ok new) ∧ st2.lookup s.target = some (some after) ∧
-          Remade t.types t.cols.length s.order (s.Met E1 E2 new0) old new after
+          Remade t.types t.cols.length s.order s.narrowed (s.Met E1 E2 new0) old new after
   | [], _, h, _, _ => by cases h
   | (M, c) :: cs, st, h, hM, hr => by
     cases hr with | next h1 h2 =>
@@ -263,6 +264,7 @@ theorem gathers_run (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swappi
 
 スクリプトが、新しい行のテーブルを問い合わせから作り、その分割を変数に集め、MERGE で置き換える文を含み、エラー無く終わったとする。新しい行 `new` は、そのテーブルの問い合わせの結果である。MERGE の直後の対象の行は、
 テーブルを作る直前の対象の行のうち、分割がどの新しい行とも違うものと、すべての新しい行だけである（`Remade`、`Swapping.Met`）。分割が NULL の古い行は残る。
+消す条件に利用者がほかの条件を加えていれば（`Swapping.narrowed`）、消えるのは新しい行と同じ分割の行だけであることまでを言い、それがすべて消えるとは言わない。
 
 述べていないこと: MERGE の後の文が対象を変えること。分割の複製を 1 つずつ行うときの、途中の状態。範囲の外の整数を BigQuery が 1 つの分割にまとめること。式が分ける値と、テーブルの宣言の分割が同じであること。
 
@@ -277,7 +279,7 @@ theorem script_swaps (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swapp
         Script.Ev E S st a (st0, none) ∧ Put q.types (Stmt.Ev M0 (st0.tables (S M0)) q) (.ok new) ∧
         Script.Ev E S st ((a ++ (M0, .create s.temp .replace p q) :: b) ++ [(M, .dml t d)]) (st2, none) ∧ Script.Ev E S st2 c (fin, none) ∧ st1.lookup s.temp = some (some new) ∧
         ∃ M1 E1 E2, (∃ q, (M1, .set [s.var] q) ∈ b) ∧ Meant K D M1 E1 ∧ Meant K D M E2 ∧ ∃ old after, st0.tables (S M) s.target (.ok old) ∧ st2.lookup s.target = some (some after) ∧
-          Remade t.types t.cols.length s.order (s.Met E1 E2 (new.map store)) old (new.map store) after
+          Remade t.types t.cols.length s.order s.narrowed (s.Met E1 E2 (new.map store)) old (new.map store) after
   | [], _, h, _, _ => by cases h
   | (M, c) :: cs, st, h, hM, hr => by
     cases hr with | next h1 h2 =>
@@ -314,13 +316,13 @@ theorem script_swaps (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swapp
 /-- **The script replaces exactly the partitions of its new rows.**
 
 意味: 成功して終わったスクリプト `cs` が、次のとおりであること。新しい行のテーブルを問い合わせから作る文があり、それが作った行 `new` は、問い合わせの結果を書き込んだものである。その後に、対象を変える文が 1 つあり、
-その直後の対象の行は、作る文の直前の対象の行のうち、分割がどの新しい行とも違うものと、すべての新しい行だけである（`Remade`、`Swapping.Met`）。`X` は、分割を求める環境、`fin` は、終わりの状態。 -/
+その直後の対象の行は、作る文の直前の対象の行のうち、分割がどの新しい行とも違うものと、すべての新しい行だけである（`Remade`、`Swapping.Met`。消す条件に利用者の条件が加わっていれば、新しい行と同じ分割の行も残りうる）。`X` は、分割を求める環境、`fin` は、終わりの状態。 -/
 def Swapping.Replaces (s : Swapping) (X : Core.Env) (E : String → Option Bool) (S : Meaning → Tables) (st : State) (cs : List (Meaning × Command)) (fin : State) : Prop :=
   ∃ a M0 p q b M t d c, ∃ st0 st2 : State, ∃ new, cs = a ++ (M0, .create s.temp .replace p q) :: b ++ (M, .dml t d) :: c ∧ t.name = s.target ∧
     Script.Ev E S st a (st0, none) ∧ Put q.types (Stmt.Ev M0 (st0.tables (S M0)) q) (.ok new) ∧
     Script.Ev E S st ((a ++ (M0, .create s.temp .replace p q) :: b) ++ [(M, .dml t d)]) (st2, none) ∧ Script.Ev E S st2 c (fin, none) ∧
     ∃ old after, st0.tables (S M) s.target (.ok old) ∧ st2.lookup s.target = some (some after) ∧
-      Remade t.types t.cols.length s.order (s.Met X X (new.map store)) old (new.map store) after
+      Remade t.types t.cols.length s.order s.narrowed (s.Met X X (new.map store)) old (new.map store) after
 
 /-- 補助定理: 分割の値が、どの文の環境でも同じなら、`script_swaps` の 2 つの環境は 1 つでよい。 -/
 theorem script_replaces (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {s : Swapping} (hs : (s.var ≠ s.temp ∧ s.var ≠ s.target) ∧ s.temp ≠ s.target) {X : Core.Env}

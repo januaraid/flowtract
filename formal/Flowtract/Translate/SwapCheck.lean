@@ -1,13 +1,17 @@
+import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Sent
+import Flowtract.GoogleSql.Tree.Script.Lossy
 import Flowtract.GoogleSql.Tree.Script.Swaps
 
 /-!
 # The check of the statements that replace partitions
 
-For a dbt model whose update replaces the partitions its new rows are of (`insert_overwrite` without
-`partitions`, `microbatch`, with or without `copy_partitions`), the statements as they were read have
+For an update that replaces the partitions its new rows are of (dbt: `insert_overwrite` without
+`partitions`, `microbatch`, with or without `copy_partitions`; Dataform: `INSERT_OVERWRITE`), the statements as they were read have
 to be of the shape `Tree.script_swaps` speaks about, with the partition the declaration names. A
-script of another shape is refused.
+script of another shape ends as a failure of Flowtract's own, because it wrote these statements. The exception is an update whose condition for
+deleting rows the user extended (`incrementalPredicates` of Dataform): that text is the user's, so a shape that is not recognised is no failure, and
+nothing is claimed of it beyond the meaning of the statements themselves.
 -/
 
 namespace Flowtract.Translate
@@ -35,13 +39,39 @@ def slicingOf (p : Adapter.PartitionSpec) : Option Slicing :=
 def placeOf (names : List String) (n : String) : Option Nat :=
   names.findIdx? fun c => GoogleSql.Tree.sameColumn c (String.ofList (n.toList.filter (· != '`')))
 
-/-- 意味: 更新が、新しい行の属する分割を置き換えるものであるときの、分割の宣言。ほかでは「なし」。 -/
-def _root_.Flowtract.Adapter.RawNode.swapped (n : Adapter.RawNode) : Option Adapter.PartitionSpec :=
-  match (n.incremental.map (·.statement) : Option Adapter.UpdateStatement) with
-  | some (.dbt d) => match d.method with
-    | .overwriteDynamic p => some p
+/-- 意味: 新しい行の属する分割を置き換える更新の、宣言。`field` は分割の列、`slicing` はその値から分割を決める仕方（読めなければ「なし」）。`narrowed` は、消す行を絞る条件を、利用者が加えたか。 -/
+structure Replacing where
+  field : String
+  slicing : Option Slicing
+  narrowed : Bool := false
+  deriving DecidableEq
+
+/-- 意味: Dataform の `partitionBy` の文字列が定める、分割の列と、その値から分割を決める仕方。列だけの式ではその値、`DATE(列)` では日付、単位のある式ではその単位の始まり、整数の範囲では、作った配列での位置。
+配列を作れないか、小さい順でなければ、仕方は「なし」。 -/
+def writtenSlicing (text : String) : Option (String × Option Slicing) :=
+  (Adapter.Dataform.partitionBy? text).map fun p => (p.1,
+    match Adapter.Dataform.rangeWritten? text, p.2 with
+    | some (a, b, i), _ => do
+      let bs ← GoogleSql.Tree.writtenBounds? [← a.toInt?, ← b.toInt?, ← i.toInt?]
+      if GoogleSql.Core.ascending (bs.map fun b => some (.int b)) then some (.bucket bs) else none
+    | none, some u => match Adapter.clauseWords false [] text.toList with
+      | some [_] => some .whole
+      | some [_, _, _, _] => some (.by_ (.lib (.time .dateOf)))
+      | _ => some (.by_ (.lib (.time (.trunc (GoogleSql.Tree.unitPart u)))))
+    | none, none => none)
+
+/-- 意味: 更新が、新しい行の属する分割を置き換えるものであるときの、その宣言。ほかでは「なし」。 -/
+def replacingOf : Adapter.UpdateStatement → Option Replacing
+  | .dbt d => match d.method with
+    | .overwriteDynamic p => some ⟨p.field, slicingOf p, false⟩
+    | _ => none
+  | .dataform d => match d.method with
+    | .overwrite by_ => (writtenSlicing by_).map fun x => ⟨x.1, x.2, d.restriction != ""⟩
     | _ => none
   | _ => none
+
+/-- 意味: ノードの更新についての `replacingOf`。 -/
+def _root_.Flowtract.Adapter.RawNode.swapped (n : Adapter.RawNode) : Option Replacing := (n.incremental.map (·.statement)).bind replacingOf
 
 /-- 意味: 置き換えに使う名前が互いに違い、文の並び `cs` が、`s` のとおりに分割を置き換える文を含むこと。 -/
 def swapHolds (s : Swapping) (cs : List Command) : Bool := s.var != s.temp && s.var != s.target && s.temp != s.target && s.stands cs
@@ -50,8 +80,8 @@ def swapHolds (s : Swapping) (cs : List Command) : Bool := s.var != s.temp && s.
 
 意味: 列が `names` の対象 `target` について、文の並び `cs` が、分割の宣言 `p` のとおりに分割を置き換えるときの、置き換えに使うもの。新しい行のテーブルは、`cs` が問い合わせから作るもの、変数は、`cs` が値を入れるものから探す。
 新しい行のどの列が対象のどの列になるかは、列の名前で決まる。見つからなければ「なし」。 -/
-def swapOf (target : String) (names : List String) (p : Adapter.PartitionSpec) (cs : List Command) : Option Swapping := do
-  let slicing ← slicingOf p
+def swapOf (target : String) (names : List String) (p : Replacing) (cs : List Command) : Option Swapping := do
+  let slicing ← p.slicing
   let place ← placeOf names p.field
   cs.findSome? fun
     | .create temp .replace _ q => do
@@ -60,7 +90,7 @@ def swapOf (target : String) (names : List String) (p : Adapter.PartitionSpec) (
       let order ← names.mapM (placeOf made)
       cs.findSome? fun
         | .set [var] _ =>
-          let s : Swapping := ⟨target, temp, var, place, order, source, slicing⟩
+          let s : Swapping := ⟨target, temp, var, place, order, source, slicing, p.narrowed⟩
           if swapHolds s cs then some s else none
         | _ => none
     | _ => none
@@ -72,8 +102,8 @@ def swapOf (target : String) (names : List String) (p : Adapter.PartitionSpec) (
 * `p` — 分割の宣言
 * `cs` — 文の並び
 * `s` — 見つかった置き換え -/
-theorem swapOf_ok {target : String} {names : List String} {p : Adapter.PartitionSpec} {cs : List Command} {s : Swapping} (h : swapOf target names p cs = some s) :
-    s.target = target ∧ slicingOf p = some s.slicing ∧ placeOf names p.field = some s.place ∧
+theorem swapOf_ok {target : String} {names : List String} {p : Replacing} {cs : List Command} {s : Swapping} (h : swapOf target names p cs = some s) :
+    s.target = target ∧ p.slicing = some s.slicing ∧ s.narrowed = p.narrowed ∧ placeOf names p.field = some s.place ∧
       (∃ t q, .create s.temp .replace t q ∈ cs ∧ names.mapM (placeOf (q.output.map (·.1))) = some s.order ∧ placeOf (q.output.map (·.1)) p.field = some s.source) ∧
       swapHolds s cs = true := by
   unfold swapOf at h
@@ -87,10 +117,29 @@ theorem swapOf_ok {target : String} {names : List String} {p : Adapter.Partition
     split at h6
     · split at h6
       · rename_i h7; cases h6
-        exact ⟨rfl, h1, h2, ⟨_, _, hc, h5, h4⟩, h7⟩
+        exact ⟨rfl, h1, rfl, h2, ⟨_, _, hc, h5, h4⟩, h7⟩
       · cases h6
     · cases h6
   · cases h3
+
+/-- 題名: 小さい順の整数の配列での位置は、どのノードのどの文で求めても同じである
+
+変数:
+* `bs` — 配列の整数
+* `R` — 実行の世界
+* `n`、`m` — 2 つの文が使う、関数の意味を決める名前
+* `v` — 列の値 -/
+theorem bucket_shared {bs : List Int} (h : GoogleSql.Core.ascending (bs.map fun b => some (.int b)) = true) (R : RunWorld) (n m : String) (v : GoogleSql.Core.Value) :
+    (Slicing.bucket bs).value (R.env n) v = (Slicing.bucket bs).value (R.env m) v := by
+  have other : (GoogleSql.Core.TwofoldFact.rangeBucket .int64).other [v, GoogleSql.Tree.boundsValue bs] = none := by
+    simp [GoogleSql.Core.TwofoldFact.other, GoogleSql.Core.TwofoldFact.second, GoogleSql.Tree.boundsValue, h]
+  have known : (GoogleSql.Core.BuiltinFn.twofold (.rangeBucket .int64)).entry.known [v, GoogleSql.Tree.boundsValue bs] = some ((GoogleSql.Core.TwofoldFact.rangeBucket .int64).first [v, GoogleSql.Tree.boundsValue bs]) := by
+    show (GoogleSql.Core.TwofoldFact.rangeBucket .int64).known _ = _
+    simp [GoogleSql.Core.TwofoldFact.known, GoogleSql.Core.TwofoldFact.strict, other]
+  have fixed : ∀ E : GoogleSql.Core.Env, (Slicing.bucket bs).value E v = (GoogleSql.Core.TwofoldFact.rangeBucket .int64).first [v, GoogleSql.Tree.boundsValue bs] := fun E => by
+    show E.fns.value (.twofold (.rangeBucket .int64)) _ = _
+    unfold GoogleSql.Core.Fns.value; rw [known]
+  rw [fixed, fixed]
 
 /-- 題名: 宣言された分割の値は、どのノードのどの文で求めても同じである
 
@@ -114,5 +163,42 @@ theorem slicingOf_shared {p : Adapter.PartitionSpec} {g : Slicing} (h : slicingO
   · split at h
     · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h; rfl
     · cases h; rfl
+
+theorem writtenSlicing_shared {text f : String} {g : Slicing} (h : writtenSlicing text = some (f, some g)) (R : RunWorld) (n m : String) (v : GoogleSql.Core.Value) :
+    g.value (R.env n) v = g.value (R.env m) v := by
+  unfold writtenSlicing at h
+  obtain ⟨p, -, h⟩ := Option.map_eq_some_iff.1 h
+  have h := (Prod.mk.inj h).2
+  split at h
+  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+    obtain ⟨_, -, _, -, _, -, bs, -, h⟩ := h
+    split at h
+    · rename_i h1; cases h; exact bucket_shared h1 R n m v
+    · cases h
+  · split at h <;> cases h <;> rfl
+  · cases h
+
+/-- 題名: 分割を置き換える更新の、宣言された分割の値は、どのノードのどの文で求めても同じである
+
+変数:
+* `n` — 成果物のノード
+* `q` — その更新の宣言
+* `g` — それが定める、分割を決める仕方
+* `R` — 実行の世界
+* `a`、`b` — 2 つの文が使う、関数の意味を決める名前
+* `v` — 列の値 -/
+theorem swapped_shared {n : Adapter.RawNode} {q : Replacing} {g : Slicing} (h : n.swapped = some q) (hg : q.slicing = some g) (R : RunWorld) (a b : String) (v : GoogleSql.Core.Value) :
+    g.value (R.env a) v = g.value (R.env b) v := by
+  obtain ⟨u, -, h⟩ := Option.bind_eq_some_iff.1 h
+  unfold replacingOf at h
+  split at h
+  · split at h <;> cases h
+    exact slicingOf_shared hg R a b v
+  · split at h
+    · obtain ⟨⟨f, x⟩, h1, rfl⟩ := Option.map_eq_some_iff.1 h
+      cases hg
+      exact writtenSlicing_shared h1 R a b v
+    · cases h
+  · cases h
 
 end Flowtract.Translate

@@ -26,9 +26,10 @@ reading_phrase diBesideNames (d : Translate.Delivered) (w : String) : "{d}の証
 reading_phrase diSpanNodes (p : TimePart) (H B N : String) : "大きさ{p}のバッチの、任意の時間{H}、始まり{B}、終わり{N}を作る 3 つの文" := Translate.spanNodes p H B N
 reading_phrase diSpanned (s : List String) (B N : String) : "{s}の中で、バッチの始まりの変数を持つのは{B}だけで、終わりの変数を持つのは{N}だけである" := Translate.Spanned s B N
 reading_phrase diIsStart (p : TimePart) (t : Int) : "{t}は、UTC での{p}の区切りの時刻である" note "0001 年から 9998 年の終わりまで。" := Batch.IsStart p t
-reading_noun diSwapping : "分割の置き換えに使うもの" note "対象、新しい行のテーブル、分割の配列の変数、分割の列の位置と分け方。" := Tree.Swapping
+reading_noun diSwapping : "分割の置き換えに使うもの" note "対象、新しい行のテーブル、分割の配列の変数、分割の列の位置と分け方、消す条件に利用者の条件が加わったか。" := Tree.Swapping
 reading_phrase diReplaces (s : Tree.Swapping) (X : Env) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (cs : List (Tree.Meaning × Tree.Command)) (fin : Tree.State) :
-    "状態{st}から{cs}を実行した後の{fin}では、{s}の対象の行のうち、新しい行のどれとも分割の違う行だけが残り、新しい行がすべて入っている（環境：{X}、前からあるか：{E}、前の内容：{S}）" := s.Replaces X E S st cs fin
+    "状態{st}から{cs}を実行した後の{fin}では、{s}の対象の行のうち、新しい行のどれかと分割の同じ行だけが消え、新しい行がすべて入っている（環境：{X}、前からあるか：{E}、前の内容：{S}）"
+    note "消す条件に利用者の条件が加わっていなければ、そのような行はすべて消える。" := s.Replaces X E S st cs fin
 reading_phrase diHanded (T : Tree.Tables) (ps : List (String × List Tree.Fed)) (rows : List (List Value)) :
     "{rows}は、{ps}の挙げるテーブルごとに、{T}でのそのすべての行から 1 行ずつ作ったものを、つなげたものである" := Tree.HandedRows T ps rows
 reading_noun diInputColumn : "契約の入力の列" note "名前、型、値を取るテーブル、その列。" := Translate.InputColumn

@@ -844,7 +844,7 @@ structure Script where
   shared : List String
   first : List GoogleSql.Tree.Command
   late : List (String × GoogleSql.TableKey)
-  swap : Option Adapter.PartitionSpec
+  swap : Option Replacing
 
 /-- 意味: `EXECUTE IMMEDIATE` で実行される文 `c` が、スクリプトの変数を読むこと。そこからは、ツールが渡すもののほかは見えない。 -/
 def Script.leaks (w : Script) (c : GoogleSql.Tree.Command) : Bool :=
@@ -1136,9 +1136,10 @@ def lossText (tables : List Schema.Table) (own names : List String) (has : Strin
 def Script.lossText (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : String :=
   Translate.lossText t.tables (w.changing t cs) (if w.expires.loses then w.names t cs else w.changing t cs) (w.start.has.lookup ·) cs
 
-/-- 意味: 新しい行の属する分割を置き換えるスクリプト（`swap`）の、読んだ文 `cs` が、宣言した分割をそのとおりに置き換える文を含むこと（`swapOf`）。ほかのスクリプトでは真。 -/
+/-- 意味: 新しい行の属する分割を置き換えるスクリプト（`swap`）の、読んだ文 `cs` が、宣言した分割をそのとおりに置き換える文を含むこと（`swapOf`）。ほかのスクリプトでは真。
+利用者が、消す行を絞る条件を加えていれば、その条件の書き方で文の形が変わりうるので、問わない。 -/
 def Script.swapsRight (w : Script) (cs : List GoogleSql.Tree.Command) : Bool :=
-  w.swap.all fun p => (swapOf w.before.target ((w.own.map fun t => t.cols.map (·.1)).getD []) p cs).isSome
+  w.swap.all fun p => p.narrowed || (swapOf w.before.target ((w.own.map fun t => t.cols.map (·.1)).getD []) p cs).isSome
 
 /-- 意味: `swapsRight` でないときの、断る理由。 -/
 def Script.swapText (w : Script) : String :=

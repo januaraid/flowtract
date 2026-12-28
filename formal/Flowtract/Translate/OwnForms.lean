@@ -30,6 +30,7 @@ structure Kind where
   spec : Adapter.PartitionSpec
   type : Ty
   cut : GoogleSql.Tree.Expr → GoogleSql.Tree.Expr
+  value : Ty
 
 /-- 意味: 日時の部分の型。 -/
 def unitTy : Ty := .enum "googlesql.functions.DateTimestampPart" "googlesql/public/functions/datetime.proto"
@@ -39,13 +40,13 @@ def timed (type unit : String) : Kind :=
   let t : Ty := .simple (String.ofList (type.toList.map Char.toUpper))
   let p : Adapter.PartitionSpec := { field := "at", dataType := type, granularity := unit }
   ⟨p, t, fun e => .call (builtin (cutName p) (if p.truncated then [t, unitTy] else [t]) t) t
-    (e :: if p.truncated then ((partitionPart unit).map fun u => Expr.lit unitTy (.enum u.num) false 0).toList else [])⟩
+    (e :: if p.truncated then ((partitionPart unit).map fun u => Expr.lit unitTy (.enum u.num) false 0).toList else []), t⟩
 
 /-- 意味: 整数の列を、`start` から `step` ずつに分ける宣言。 -/
 def ranged (start step : Int) : Kind :=
   let minus := builtin "$subtract" [int, int] int
   ⟨{ field := "at", dataType := "int64", range := some (toString start, "1000", toString step) }, int, fun e =>
-    if step = 1 then e else .call minus int [e, .call (builtin "mod" [int, int] int) int [.call minus int [e, .lit int (.int start) false 0], .lit int (.int step) false 0]]⟩
+    if step = 1 then e else .call minus int [e, .call (builtin "mod" [int, int] int) int [.call minus int [e, .lit int (.int start) false 0], .lit int (.int step) false 0]], int⟩
 
 /-- 意味: 受け付ける時刻の分割。 -/
 def times : List Kind := (["timestamp", "datetime"].flatMap fun t => ["hour", "day", "month", "year"].map (timed t)) ++ ["day", "month", "year"].map (timed "date")
@@ -88,23 +89,23 @@ def bool : Ty := .simple "BOOL"
 def env : GoogleSql.Tree.Env := ({ tables := fun _ => none } : GoogleSql.Tree.Decls).env
 
 /-- 意味: 変数を読む式。解析器の答えでは、変数は定数の節になる（`answer`）。 -/
-def var (t : Ty) : GoogleSql.Tree.Expr := .call ⟨variablePrefix ++ held, ⟨[], ⟨"ARG_KIND_EXPR_FIXED", some t, 1, none⟩, 0, none⟩, false⟩ t []
+def var (t : Ty) (name : String := held) : GoogleSql.Tree.Expr := .call ⟨variablePrefix ++ name, ⟨[], ⟨"ARG_KIND_EXPR_FIXED", some t, 1, none⟩, 0, none⟩, false⟩ t []
 
 /-- 意味: `var` の答えであること。 -/
-def isVar : Msg → Bool
+def isVar (name : String) : Msg → Bool
   | .mk _ [("resolved_function_call_base_node", [.msg (.mk _ [(_, [.msg c])])])] =>
-    (match ((oneMsg c "parent").bind (oneMsg · "function")).bind (·.get? "name") with | some [.str n] => n == variablePrefix ++ held | _ => false)
+    (match ((oneMsg c "parent").bind (oneMsg · "function")).bind (·.get? "name") with | some [.str n] => n == variablePrefix ++ name | _ => false)
   | _ => false
 
 /-- 意味: 文 `r` の、解析器の答え。変数は、型 `t` の定数の節。 -/
-def answer (t : Ty) (r : RawStmt) : Msg :=
+def answer (t : Ty) (r : RawStmt) (name : String := held) : Msg :=
   let c := exprMsg "resolved_constant_node" (.mk "googlesql.ResolvedConstantProto"
-    [("parent", [.msg (typedMsg (ty.write t))]), ("constant", [.msg (.mk "googlesql.ConstantRefProto" [("name", [.str held])])])])
-  (swap (fun _ => false) (fun _ y => if isVar y then some c else none) ((rawRule env.withVariables).write r) 0).1
+    [("parent", [.msg (typedMsg (ty.write t))]), ("constant", [.msg (.mk "googlesql.ConstantRefProto" [("name", [.str name])])])])
+  (swap (fun _ => false) (fun _ y => if isVar name y then some c else none) ((rawRule env.withVariables).write r) 0).1
 
 def cols (k : Kind) (i : Nat) (n : String) : List Col := [⟨i, n, "id", int⟩, ⟨i + 1, n, "at", k.type⟩]
 def scan (k : Kind) (i : Nat) : GoogleSql.Tree.Scan := .table (hd (cols k i temp)) temp "" [0, 1]
-def list (k : Kind) : Ty := .array k.type
+def list (k : Kind) : Ty := .array k.value
 
 /-- 意味: `declare … array<…>` のために解析する `SELECT (CAST(NULL AS …))`。 -/
 def declared (k : Kind) : RawStmt :=
@@ -130,12 +131,13 @@ def collected (k : Kind) : RawStmt :=
     (.project (hd [days]) [] (.aggregate (hd [days]) (scan k 1) []
       [(days, .mk (builtin "array_agg" [k.type] (list k)) (list k) [k.cut (.col ⟨2, temp, "at", k.type⟩ false)] true "IGNORE_NULLS" none [] none)]))))] (.singleRow (hd [])), false⟩
 
-/-- 意味: `merge into … on FALSE when not matched by source and … in unnest(…) then delete when not matched then insert …`。 -/
-def merged (k : Kind) : RawStmt :=
+/-- 意味: `merge into … on FALSE when not matched by source and … in unnest(…) then delete when not matched then insert …`。`more` は、消す条件に続く条件。 -/
+def merged (k : Kind) (name : String := held) (more : List GoogleSql.Tree.Expr := []) : RawStmt :=
   let d := cols k 1 target
   let s := cols k 3 temp
+  let asked : GoogleSql.Tree.Expr := .call (builtin "$in_array" [k.value, list k] bool) bool [k.cut (.col ⟨2, target, "at", k.type⟩ false), var (list k) name]
   .merge (hd d, target, [0, 1], "DBT_INTERNAL_DEST", (), ()) ["READ", "READ_WRITE"] (.project (hd s) [] (scan k 3)) (.lit bool (.bool false) false 0)
-    [("NOT_MATCHED_BY_SOURCE", some (.call (builtin "$in_array" [k.type, list k] bool) bool [k.cut (.col ⟨2, target, "at", k.type⟩ false), var (list k)]), "DELETE", [], none, []),
+    [("NOT_MATCHED_BY_SOURCE", some (if more.isEmpty then asked else .call (builtin "$and" (List.replicate (more.length + 1) bool) bool) bool (asked :: more)), "DELETE", [], none, []),
      ("NOT_MATCHED_BY_TARGET", none, "INSERT", d, some (s.map fun c => .inr (.col c false)), [])]
 
 /-! ## Reading them -/
@@ -167,13 +169,66 @@ def made (k : Kind) : Command :=
   .create temp .replace false ⟨[("id", ⟨1, "src", "id", int⟩), ("at", ⟨2, "src", "at", k.type⟩)], .table (hd c) "src" "" [0, 1], false⟩
 
 /-- 意味: 分割の置き換えの検査（`swapOf`）が、文を認めること。 -/
-def swaps (k : Kind) (first : Option Lit) : Bool := (commands k first).any fun cs => (swapOf target ["id", "at"] k.spec (made k :: cs)).isSome
+def swaps (k : Kind) (first : Option Lit) : Bool := (commands k first).any fun cs => (swapOf target ["id", "at"] ⟨k.spec.field, slicingOf k.spec, false⟩ (made k :: cs)).isSome
 
 /-- 意味: `copy_partitions` の文の検査（`copyForm?`）が、文を認めること。 -/
 def copies (k : Kind) (first : Lit) : Bool := (commands k (some first)).any fun cs => (copyForm? env target temp cs).isSome
 
 #guard kinds.all fun k => swaps k none
 #guard times.all fun k => swaps k (some .null) && copies k .null
+
+/-! ## The replacement of partitions by Dataform
+
+The array of the partitions is `ARRAY(SELECT DISTINCT … WHERE … IS NOT NULL)`, and the expression is the one the project wrote, in every form `partitionForms` lists. -/
+
+/-- 意味: `partitionBy` に書ける分割の式のすべてと、その式の木。列は `at`。 -/
+def byText : List (String × Kind) := partitionForms.rule.flatMap fun f => f.types.flatMap fun t =>
+  let T : Ty := .simple t
+  let spec : Adapter.PartitionSpec := { field := "at", dataType := t }
+  let fn (n : String) := String.ofList (n.toList.map Char.toLower)
+  match f.fn, f.arg with
+  | none, _ => [("at", ⟨spec, T, id, T⟩)]
+  | some n, .alone => [(n ++ "(at)", ⟨spec, T, fun e => .call (builtin (fn n) [T] (.simple "DATE")) (.simple "DATE") [e], .simple "DATE"⟩)]
+  | some n, .unit us => us.map fun u =>
+    (n ++ "(at, " ++ u.name ++ ")", ⟨spec, T, fun e => .call (builtin (fn n) [T, unitTy] T) T [e, .lit unitTy (.enum (unitPart u).num) false 0], T⟩)
+  | some n, .range => [("0, 1000, 10", [0, 1000, 10]), ("-10, 1000", [-10, 1000])].map fun (x, is) =>
+    (n ++ "(at, GENERATE_ARRAY(" ++ x ++ "))", ⟨spec, T, fun e => .call (builtin (fn n) [T, .array T] T) T
+      [e, .call (builtin "generate_array" (is.map fun _ => T) (.array T)) (.array T) (is.map fun i => .lit T (.int i) false 0)], T⟩)
+
+def heldByDataform : String := "dataform_partitions_for_replacement"
+
+/-- 意味: `declare … default (array(select distinct … from … where … is not null))`。列だけの式では、計算する列は無い。 -/
+def distinct (k : Kind) (name : String) : RawStmt :=
+  let at' : Col := ⟨2, temp, "at", k.type⟩
+  let y : Col := ⟨3, "$distinct", "$col1", k.value⟩
+  let c : Col := ⟨4, "$distinct", "$col1", k.value⟩
+  let out : Col := ⟨5, "$query", "$col1", list k⟩
+  let e := k.cut (.col at' false)
+  let rows : GoogleSql.Tree.Scan := .filter (hd (cols k 1 temp)) (scan k 1) (.call (builtin "$not" [bool] bool) bool [.call (builtin "$is_null" [k.value] bool) bool [e]])
+  let own := if name == "at" then GoogleSql.Tree.Scan.aggregate (hd [c]) rows [(c, e)] []
+    else .aggregate (hd [c]) (.project (hd (cols k 1 temp ++ [y])) [(y, e)] rows) [(c, .col y false)] []
+  .query ⟨[("$col1", out)], .project (hd [out]) [(out, .subquery (list k) "ARRAY" [] none own)] (.singleRow (hd [])), false⟩
+
+/-- 意味: Dataform が分割を置き換えるスクリプトを読んだ文の並び。 -/
+def commandsOfDataform (x : String × Kind) (more : List GoogleSql.Tree.Expr) : Option (List Command) :=
+  readAll [(item (.declare [heldByDataform] true) "SELECT", answer (list x.2) (distinct x.2 x.1) heldByDataform),
+    (item (.statement false) "MERGE", answer (list x.2) (merged x.2 heldByDataform more) heldByDataform)] (start x.2)
+
+/-- 意味: 分割の式 `by_` を書いた Dataform のテーブルの更新。 -/
+def replaced (by_ : String) (more : Option String) : Adapter.DataformUpdate := { method := .overwrite by_, partitionFilter := more }
+
+/-- 意味: Dataform の置き換えの検査が、文を認めること。`more` は、消す行を絞る条件と、その木。 -/
+def swapsOfDataform (x : String × Kind) (more : Option (String × GoogleSql.Tree.Expr)) : Bool :=
+  (commandsOfDataform x (more.map (·.2)).toList).any fun cs =>
+    (replacingOf (.dataform (replaced x.1 (more.map (·.1))))).any fun p => p.narrowed == more.isSome && (swapOf target ["id", "at"] p (made x.2 :: cs)).isSome
+
+#guard ((replaced "DATE(at)" none).statements { table := "`p`.`d`.`t`", temp := "`p`.`d`.`t__dbt_tmp`", columns := ["id", "at"] } "select 1") =
+  ["CREATE OR REPLACE TEMP TABLE `p`.`d`.`t__dbt_tmp` AS (\n  select 1\n)",
+   "BEGIN\n  DECLARE dataform_partitions_for_replacement DEFAULT (\n    ARRAY(\n      SELECT DISTINCT DATE(at)\n      FROM `p`.`d`.`t__dbt_tmp`\n      WHERE DATE(at) IS NOT NULL\n    )\n  );\n\n" ++
+     "  MERGE `p`.`d`.`t` DATAFORM_DEST\n  USING `p`.`d`.`t__dbt_tmp` DATAFORM_SOURCE\n  ON FALSE\n  WHEN NOT MATCHED BY SOURCE AND DATE(at) IN UNNEST(dataform_partitions_for_replacement)\n  THEN\n    DELETE\n" ++
+     "  WHEN NOT MATCHED BY TARGET THEN\n    INSERT (`id`,`at`) VALUES (`id`,`at`);\nEND",
+   "DROP TABLE IF EXISTS `p`.`d`.`t__dbt_tmp`"]
+#guard !byText.isEmpty && byText.all fun x => swapsOfDataform x none && swapsOfDataform x (some ("at IS NOT NULL", .call (builtin "$not" [bool] bool) bool [.call (builtin "$is_null" [x.2.type] bool) bool [.col ⟨2, target, "at", x.2.type⟩ false]]))
 
 /-! ## The time span of a batch -/
 
