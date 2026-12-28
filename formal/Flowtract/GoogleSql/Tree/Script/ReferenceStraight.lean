@@ -489,8 +489,11 @@ theorem straight_choice {E : String → Option Bool} {L L' : Memory → State ×
     cases x <;> cases e
     exact ⟨_, _, ⟨h5, h6.sorted⟩, _, h7⟩
 
-theorem Like.start {F : List (String × FunDef)} : Level W S P wr { funs := F } { funs := F } ([], 0) :=
-  Like.level (s := (_, _)) ⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl, rfl, .start F⟩ ⟨Nat.le_refl _, Nat.le_refl _⟩
+/-- The script may start with tables in its state: those of its own from before, whose rows can go (`Translate.Opened`). -/
+theorem Like.opened {F : List (String × FunDef)} {O : State} (hO : ∀ n, P n = true → O.lookup n = none) (hw : Wrote wr O) : Level W S P wr { funs := F } { funs := F, tables := O } (O, 0) :=
+  Like.level (s := (_, _)) ⟨fun _ => .inl rfl, hO, rfl, .nil, nofun, rfl, rfl, rfl, rfl, hw, nofun⟩ ⟨Nat.le_refl _, Nat.le_refl _⟩
+
+theorem Like.start {F : List (String × FunDef)} : Level W S P wr { funs := F } { funs := F } ([], 0) := Like.opened (fun _ _ => rfl) fun _ h => absurd rfl h
 
 /-! ## The list without branches -/
 
