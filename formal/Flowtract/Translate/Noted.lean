@@ -1095,16 +1095,17 @@ def Scripted (i : StepInput) (d : Delivered) (ds : Descriptors) (cs : List Contr
 * `made` — `done` のそれぞれは、渡されたノードの 1 つと、名前と、木と、読むものと、過去の版と、呼ぶ外部の処理が同じである
 * `once` — `done` に、同じ名前のノードは 2 つ無い
 * `calls` — 渡されたどのノードの、呼ぶ外部の処理の一覧も、`done` のどれかのものである
-* `facts` — `done` のそれぞれの木は、`Done.tables` を宣言して得た答えから来る。何を宣言して読んだかは、`done` でそれより前にあるノードから決まる（`NodeFacts`） -/
+* `facts` — `done` のそれぞれの木は、`Done.tables` を宣言して得た答えから来る。何を宣言して読んだかは、`done` でそれより前にあるノードから決まる（`NodeFacts`）
+* `aged` — どれかのノードの読むか、作るか、変えるテーブルの行が期限で消えうるなら、期限についての前提が挙がっている（`losesSome`） -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
-  fits : ∃ cs, crossFault? f.static.tr.name f.static.drops f.static.files f.static.report.reading.writers f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map (fun x => (x.name, x.stage)) ∧
+  fits : ∃ cs, crossFault? f.ages f.static.tr.name f.static.drops f.static.files f.static.report.reading.writers f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map (fun x => (x.name, x.stage)) ∧
     cachedFault? (f.static.sources.map (·.table)) done cs = none ∧ d.trees = done.map (fun e => (e.raw.name, e.source)) ∧ d.inputs ⊆ f.static.sources
   told : ∀ w ∈ f.static.report.reading.warnings, w.node ∈ f.static.tr.closure → w.code ≠ "disabled_table_is_input" →
     w ∈ d.warnings ∨ ∀ v, filterSettled done w = some v → v.placed f.static.tr.closure ∈ d.warnings
   taken : takenPremises done ⊆ d.statementPremises
   opened : openPremises f.static.files done ⊆ d.statementPremises
   hooked : hookPremises f.static.report.reading.writers f.static.content.nodes f.contracts done ⊆ d.statementPremises
-  keyed : keyPremises done ⊆ d.statementPremises
+  keyed : keyPremises f.ages done ⊆ d.statementPremises
   named : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name
   same : d.nodes.map (fun n => (n.name, n.kind, n.reads)) = done.map fun e => (e.raw.name, Adapter.kindName e.raw.kind, e.reads)
   read : ∀ e ∈ done, ∃ sql, (e.raw, sql) ∈ f.static.sqls ∧ ReadAs f.ages ds rs f.contracts (d.treeDecls f.contracts).env e.raw sql e ∧
@@ -1126,6 +1127,7 @@ structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Deli
   once : (done.map (·.raw.name)).Nodup
   calls : ∀ n ∈ d.nodes, ∃ e ∈ done, n.calls = e.calls
   facts : ∀ k e, done[k]? = some e → ∃ g x snap, (x.node, x.sql) ∈ f.static.sqls ∧ NodeFacts snap ds rs f (d.treeDecls f.contracts).env g (done.take k) x e
+  aged : ∀ e ∈ done, losesSome f.ages e.raw e.tables e.fading = true → Adapter.expirationPremise ∈ d.readingPremises
 
 /-- The delivered nodes have the names, the kinds and the readings of the finished ones, in their order. -/
 theorem assembled_same {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (h : cs.length = p.done.length) :
@@ -1151,8 +1153,8 @@ theorem assembled_stages {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Co
       simp only [List.map_cons, List.cons.injEq] at h
       simpa [coreNode, h.1] using ih h.2
 
-theorem views_apart {x : Option (String × String × String)} {target : String} {drops : Bool} {files : List String} {ws : List Adapter.Writer} {nodes : List RawNode} {cs : List ContractDecl} {done : List Done} {L : List GoogleSql.Tree.Converted}
-    (h : x.or (crossFault? target drops files ws nodes cs done L) = none) {e : Done} (he : e ∈ done) : viewsBefore done e = true := by
+theorem views_apart {x : Option (String × String × String)} {ages : List Schema.Table} {target : String} {drops : Bool} {files : List String} {ws : List Adapter.Writer} {nodes : List RawNode} {cs : List ContractDecl} {done : List Done} {L : List GoogleSql.Tree.Converted}
+    (h : x.or (crossFault? ages target drops files ws nodes cs done L) = none) {e : Done} (he : e ∈ done) : viewsBefore done e = true := by
   have hc := (Option.or_eq_none_iff.1 h).2
   unfold crossFault? at hc
   simp only [Option.or_eq_none_iff] at hc
@@ -1228,7 +1230,8 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                           fun e he hm => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, rfl⟩))))),
                           fun e he hm => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, rfl⟩)))))),
                           fun e he w hw => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, List.mem_map_of_mem hw⟩)))))),
-                          fun e he => ?_, ?_, fun n hn => ?_, fun k e he => ?_⟩
+                          fun e he => ?_, ?_, fun n hn => ?_, fun k e he => ?_,
+                          fun e he hl => assembled_expiration (sha := sha) (i := i) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨e, he, hl⟩)))⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
                           simp only [List.length_zipWith] at hk

@@ -16,11 +16,30 @@ namespace Flowtract.Translate
 open Adapter (RawNode)
 open GoogleSql.Tree (Adds Command Due Extended Scope)
 
+theorem never_of {e : Schema.Expiry} (h : e.loses = false) : e = .never := by simpa [Schema.Expiry.loses] using h
+
+theorem losesSome_mem {ages tables : List Schema.Table} {n : RawNode} {fading : List String} (h : losesSome ages n tables fading = false) :
+    ∀ x, x = n.name ∨ x ∈ fading ∨ x ∈ tables.map (·.table) ∨ x ∈ n.helpers ++ n.beside → canLose ages n tables fading x = false := by
+  intro x hx
+  refine Bool.eq_false_iff.2 (List.any_eq_false.1 (Bool.or_eq_false_iff.1 h).1 x ?_)
+  simpa only [List.mem_cons, List.mem_append] using hx
+
+/-- What a table has none of, where its rows cannot go. -/
+theorem canLose_none {ages tables : List Schema.Table} {n : RawNode} {fading : List String} {x : String} (h : canLose ages n tables fading x = false) :
+    x ∉ fading ∧ (x = n.name → n.expires = .never) ∧ (∀ t ∈ tables, t.table = x → t.expires = .never) ∧ (declaredExpiry ages x).loses = false := by
+  simp only [canLose, Bool.or_eq_false_iff, List.contains_eq_mem, decide_eq_false_iff_not, Bool.and_eq_false_iff, beq_eq_false_iff_ne, List.any_eq_false, Bool.and_eq_true, beq_iff_eq, not_and, Bool.not_eq_true] at h
+  exact ⟨h.1.1.1, fun e => never_of (h.1.1.2.resolve_left fun f => f e), fun t ht e => never_of (h.1.2 t ht e), h.2⟩
+
 theorem mayAdd_none {ages tables : List Schema.Table} {n : RawNode} {fading : List String} (h : mayAdd ages n tables fading = false) (hq : queryOnly n = false) :
     n.expires = .never ∧ expiring tables = [] ∧ n.shared = [] ∧ fading = [] ∧ (n.kind = .operation → ages = []) ∧ ∀ w ∈ n.helpers ++ n.beside, (declaredExpiry ages w).loses = false := by
-  simp only [mayAdd, hq, Bool.not_false, Bool.true_and, Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, Bool.or_eq_true, bne_iff_ne, Bool.not_eq_true', List.any_eq_false, Bool.not_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := h
-  exact ⟨h1, h2, h3, h4, fun hk => h5.resolve_left (fun x => x hk), h6⟩
+  simp only [mayAdd, hq, Bool.not_false, Bool.true_and, Bool.or_eq_false_iff, Bool.not_eq_false', List.isEmpty_iff] at h
+  obtain ⟨h, h3⟩ := h
+  have known := losesSome_mem h
+  have h1 : n.expires = .never := (canLose_none (known _ (.inl rfl))).2.1 rfl
+  refine ⟨h1, List.filterMap_eq_nil_iff.2 fun t ht => ?_, h3, List.eq_nil_iff_forall_not_mem.2 fun x hx => (canLose_none (known _ (.inr (.inl hx)))).1 hx, fun hk => ?_, fun w hw => (canLose_none (known _ (.inr (.inr (.inr hw))))).2.2.2⟩
+  · rw [fadingOf, (canLose_none (known _ (.inr (.inr (.inl (List.mem_map_of_mem ht)))))).2.2.1 t ht rfl]; rfl
+  · have := (Bool.or_eq_false_iff.1 h).2
+    simpa [hk] using this
 
 /-! ## What is added -/
 

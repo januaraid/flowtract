@@ -469,7 +469,7 @@ External obligations (not established by Lean):
     changes rows loses none while the statement runs is an inference, no page says it, and it is listed for confirmation (`Adapter.expirationAsks`): if it is not so, a MERGE could insert where a match would have updated, and no proof covers that run; that the partition column holds a date or a time is asked of the run, except of an input whose content is as declared; that no row goes before the declared time has
     passed since the start of its partition in UTC is taken from the documents. They do not agree on more: the page on managing partitioned tables counts "from the partition
     boundary in UTC", and its example is a day whose rows go after the day is over, while the flags of the command line tool add the time to "the partition's date". The model
-    takes the earlier moment, and never says that a row is gone. An expiration that is declared for a table stays with it where an operation makes the table anew
+    takes the earlier moment, and never says that a row is gone. An expiration that is declared for a table stays with it where any statement of a node, of an operation or around a query, makes the table anew
     (`Translate.step_ages`), because the documents do not say whether the new table takes the default of its dataset. That an input table without the member `expires` has no such
     setting is an outside confirmation;
   - the tables of keys: that every setting is in the right class with a true reason

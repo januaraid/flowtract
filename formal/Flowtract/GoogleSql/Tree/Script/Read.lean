@@ -4849,6 +4849,12 @@ def Command.unfiltered (n : String) (key : Option String) (c : Command) : Bool :
     | .dml t d => t.name == n && d.unfiltered t key
     | _ => false) || !(c.openReads n (key.map ([·.toLower]))).isEmpty
 
+/-- **A read of an earlier point in time is a read of the table**: it has a name of its own in the tree (`current`), and the demand of the table is the same.
+
+意味: 文が、列 `key` での絞り込みを要求するテーブル `n` か、その過去の版（`FOR SYSTEM_TIME AS OF`）について、`Command.unfiltered` に当たること。 -/
+def Command.unfilteredEver (n : String) (key : Option String) (c : Command) : Bool :=
+  c.unfiltered n key || c.mentions.any fun m => current m == n && c.unfiltered m key
+
 /-- 意味: 文が、宣言されたキーを確かめるために Flowtract が加えた ASSERT（`noneBreaks`）であること。著者の文では、出力の列の名前が違う（`RawStmt.commands`）。 -/
 def Command.checksKey (c : Command) : Bool := match c.ungated with
   | .assert q => q.checksKey
@@ -4958,8 +4964,8 @@ def ScopeTable.splitColumn (t : ScopeTable) : Option String :=
 
 意味: 文のすること `cs` のどれかが、絞り込みを要求すると分かっているテーブルを、BigQuery が断るとみなす形で読むか変えるとき（`Command.unfiltered`）、断る理由。`cs` は、BigQuery に送られるもの（`Script.Item.sent`）。`s` は、文の前に見えるもの。 -/
 def Scope.demandFault? (s : Scope) (cs : List Command) : Option ReadRefusal :=
-  (s.tables.find? fun t => t.filtered == some true && cs.any fun c => c.unfiltered t.name t.splitColumn).map fun t =>
-    .value "script" "a partition filter" ((match cs.find? fun c => c.unfiltered t.name t.splitColumn with | some c => c.kindText | none => "a statement") ++ ", which reads or changes " ++ t.name ++ ", a table that demands a partition filter (require_partition_filter), without a filter on the partitioning column that Flowtract recognises there: BigQuery refused statements of this form, or the form was not tried") filterAdvice
+  (s.tables.find? fun t => t.filtered == some true && cs.any fun c => c.unfilteredEver t.name t.splitColumn).map fun t =>
+    .value "script" "a partition filter" ((match cs.find? fun c => c.unfilteredEver t.name t.splitColumn with | some c => c.kindText | none => "a statement") ++ ", which reads or changes " ++ t.name ++ ", a table that demands a partition filter (require_partition_filter), without a filter on the partitioning column that Flowtract recognises there: BigQuery refused statements of this form, or the form was not tried") filterAdvice
 
 /-- **Clause by clause: which MERGE counts as filtered.**
 
@@ -5442,7 +5448,7 @@ theorem item_touched {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : L
 * `t` — スクリプトの CREATE TABLE が要求を付けたテーブル
 * `c` — 文のすることのうち、BigQuery に送られるもの -/
 theorem item_filtered {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) {t : ScopeTable} (ht : t ∈ s.tables)
-    (hf : t.filtered = some true) {c : Command} (hc : c ∈ it.sent env s m x.1) : c.unfiltered t.name t.splitColumn = false := by
+    (hf : t.filtered = some true) {c : Command} (hc : c ∈ it.sent env s m x.1) : c.unfilteredEver t.name t.splitColumn = false := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h

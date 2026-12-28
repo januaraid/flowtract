@@ -221,10 +221,10 @@ theorem ran_holds {D : Decls} {cs : List ContractDecl} (hD : D.externs = externs
     (hc : Ran desk ages tables moved raw b w all) : HoldsMeanwhile D desk raw w := (ran_along hc).meanwhile hD
 
 /-- 意味: 証明したこと（`HoldsMeanwhile`、`EndsMeanwhile`）が、ノード `a` の書くテーブル `t` のキー `k` に及ぶこと。`t` が前後の文の書くテーブルなら、ほかの要素が書かない。`done` のどれかから見て行が期限で消えうる参照先のテーブルを、`a` は書かない。 -/
-def InReach (done : List Done) (a : Done) (t : String) (k : TableKey) : Prop :=
-  (t ∈ a.raw.beside → t ∉ a.raw.rewritten) ∧ ∀ r, k.refers = some r → agesIn done r.1 = true → a.writesTo r.1 = false
+def InReach (ages : List Schema.Table) (done : List Done) (a : Done) (t : String) (k : TableKey) : Prop :=
+  (t ∈ a.raw.beside → t ∉ a.raw.rewritten) ∧ ∀ r, k.refers = some r → agesIn ages done r.1 = true → a.writesTo r.1 = false
 
-theorem reaches_ok {done : List Done} {a : Done} {t : String} {k : TableKey} (h : a.reaches (agesIn done) t k = true) : InReach done a t k := by
+theorem reaches_ok {ages : List Schema.Table} {done : List Done} {a : Done} {t : String} {k : TableKey} (h : a.reaches (agesIn ages done) t k = true) : InReach ages done a t k := by
   simp only [Done.reaches, Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, List.contains_eq_mem, decide_eq_false_iff_not, Option.all_eq_true] at h
   exact ⟨fun hb => h.1.resolve_left fun hn => hn hb, fun r hr ha => (h.2 r hr).resolve_left (by rw [ha]; decide)⟩
 
@@ -261,8 +261,8 @@ theorem ends_gone {desk : String → Desk} {e : Done} {tables : List Schema.Tabl
     · obtain ⟨r, hr, h4⟩ := Option.any_eq_true _ _ |>.1 h3
       exact ⟨r, hr, List.contains_iff_mem.1 h4⟩
 
-theorem askedLast_ok {done : List Done} {t : String} {k : TableKey} : ∀ {ds : List Done}, askedLast (agesIn done) t k ds = true → ∃ later a earlier, ds = later ++ a :: earlier ∧ a.writesTo t = true ∧
-    (a.barsKey t k = true ∨ (a.settles t k = true ∧ InReach done a t k)) ∧ ∀ x ∈ later, x.writesTo t = false ∧ ∀ r, k.refers = some r → x.writesTo r.1 = false
+theorem askedLast_ok {ages : List Schema.Table} {done : List Done} {t : String} {k : TableKey} : ∀ {ds : List Done}, askedLast (agesIn ages done) t k ds = true → ∃ later a earlier, ds = later ++ a :: earlier ∧ a.writesTo t = true ∧
+    (a.barsKey t k = true ∨ (a.settles t k = true ∧ InReach ages done a t k)) ∧ ∀ x ∈ later, x.writesTo t = false ∧ ∀ r, k.refers = some r → x.writesTo r.1 = false
   | [], h => by cases h
   | a :: ds, h => by
     unfold askedLast at h
@@ -301,13 +301,13 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
     ∃ f ds done, i.reading.report = some f.static.report ∧ Finished ds i.responses f d done ∧
       ∀ t k, (t, k) ∈ keysMet done → pipelined done t k = true → ∀ before e after, done = before ++ e :: after → leansOn (e.nears done) t k = true →
         leansOnOld (e.olds done) t k = false ∧
-        ((e.writesTo t = true ∧ InReach done e t k ∧
+        ((e.writesTo t = true ∧ InReach i.ages done e t k ∧
           ∀ p w, Runs (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables e.raw w →
             HoldsMeanwhile (d.caseDecls f.contracts p) (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.raw w) ∨
         (e.writesTo t = false ∧ (∀ r, k.refers = some r → e.writesTo r.1 = false) ∧
           ((∀ p w, Runs (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables e.raw w → ReadsMeanwhile (d.caseDecls f.contracts p) w t k) ∨
           ∃ earlier a later, before = earlier ++ a :: later ∧ a.writesTo t = true ∧ (∀ x ∈ later, x.writesTo t = false ∧ ∀ r, k.refers = some r → x.writesTo r.1 = false) ∧
-            (a.barsKey t k = true ∨ (InReach done a t k ∧
+            (a.barsKey t k = true ∨ (InReach i.ages done a t k ∧
               (∀ p w, Runs (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.tables a.raw w →
                 HoldsMeanwhile (d.caseDecls f.contracts p) (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw w) ∧
               Sending (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw ∧
@@ -319,6 +319,7 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
   have h1 := hf.report
   have hages := hf.ages.1
   obtain ⟨_, hc, -⟩ := h2.fits
+  rw [hages] at hc
   unfold crossFault? at hc
   have h4 := (outside_or (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).1).2.2.2
   refine ⟨f, ds, done, h1, h2, fun t k hk hw before e after hd hn => ?_⟩
@@ -369,7 +370,7 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
       obtain ⟨g1, g⟩ := ends_gone hs hj h
       refine ⟨g1, fun e1 hk => ?_⟩
       obtain ⟨r, g2, g3⟩ := g e1 hk
-      have told := ended_told hm g3
+      have told := ended_told (ages := f.ages) hm g3
       dsimp only at told
       exact ⟨r, g2, h2.keyed told⟩
 

@@ -1017,9 +1017,9 @@ theorem of_map {α β : Type} {P : β → Prop} {o : Option α} {g : α → β} 
   exact h a
 
 /-- Every reason that is found only when the whole pipeline is known names a node of it. -/
-theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d ∈ done, d.raw.name ∈ names) {target : String} (ht : target ∈ names) {drops : Bool} {files : List String}
+theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d ∈ done, d.raw.name ∈ names) {ages : List Schema.Table} {target : String} (ht : target ∈ names) {drops : Bool} {files : List String}
     {ws : List Adapter.Writer} {nodes : List RawNode} {cs : List ContractDecl} {L : List GoogleSql.Tree.Converted} :
-    ∀ y, crossFault? target drops files ws nodes cs done L = some y → y.1 ∈ names := by
+    ∀ y, crossFault? ages target drops files ws nodes cs done L = some y → y.1 ∈ names := by
   unfold crossFault?
   refine of_or (of_or (of_or (of_or (of_or (of_or ?_ ?_) ?_) ?_) ?_) ?_) (of_or ?_ ?_)
   · unfold viewFault?

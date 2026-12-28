@@ -1696,6 +1696,18 @@ theorem assembled_concerned {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree
       simp only [Adapter.RawNode.concerned, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h1
       rcases h1 with ⟨-, ((((⟨e, -⟩ | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩⟩ <;> rw [e] <;> simp only [Adapter.nodePremises, List.mem_cons, true_or, or_true]) Adapter.expiration_general
 
+/-- Each ground alone is enough. -/
+theorem losesSome_of {ages tables : List Schema.Table} {n : RawNode} {fading : List String}
+    (h : n.expires.loses = true ∨ (n.kind = .operation ∧ ages ≠ []) ∨ tables.any (·.expires.loses) = true ∨ ∃ t, t ∈ fading) : losesSome ages n tables fading = true := by
+  have found : ∀ x, (x = n.name ∨ x ∈ fading ∨ x ∈ tables.map (·.table) ∨ x ∈ n.helpers ++ n.beside) → canLose ages n tables fading x = true → losesSome ages n tables fading = true := fun x h1 h2 =>
+    Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨x, by simpa only [List.mem_cons, List.mem_append] using h1, h2⟩))
+  rcases h with h | ⟨h1, h2⟩ | h | ⟨t, h⟩
+  · exact found _ (.inl rfl) (by simp [canLose, h])
+  · exact Bool.or_eq_true_iff.2 (.inr (by simp [h1, h2]))
+  · obtain ⟨t, ht, h⟩ := List.any_eq_true.1 h
+    exact found _ (.inr (.inr (.inl (List.mem_map_of_mem ht)))) (by simp only [canLose, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, beq_iff_eq]; exact .inl (.inr ⟨t, ht, rfl, h⟩))
+  · exact found _ (.inr (.inl h)) (by simp [canLose, h])
+
 /-- 題名: 閉包に分割の期限の宣言があれば、宣言に頼る事項を含む文が、渡される変換の前提に必ず載る -/
 theorem assembled_expiration {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted}
     (h : declaresExpiry f.ages (usedInputs f p.done) p.done = true) : Adapter.expirationPremise ∈ (assembled sha i f p cs).readingPremises := by
@@ -2098,9 +2110,9 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         rw [this, hK.origin.isView (by rw [hK.raw]; exact hxv)]
                       rw [List.getElem_zipWith]
                       refine ⟨rfl, hv, rfl, rfl, rfl, rfl, rfl, ?_, assembled_concerned (sha := sha) (i := i) (f := f) (cs := cs) (List.getElem_mem hk),
-                        fun h1 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1]⟩))),
-                        fun h1 h2 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp [h1, h2]⟩))),
-                        fun h1 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, by simp only [h1, Bool.or_true, Bool.true_or]⟩))),
+                        fun h1 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, losesSome_of (.inl h1)⟩))),
+                        fun h1 h2 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, losesSome_of (.inr (.inl ⟨h1, h2⟩))⟩))),
+                        fun h1 => assembled_expiration (sha := sha) (i := i) (cs := cs) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.getElem_mem hk, losesSome_of (.inr (.inr (.inl h1)))⟩))),
                         fun w hw => ⟨(congrArg (fun t : GoogleSql.Tree.Stages => w ∉ t.names) h2).mpr (besideFault_none hbeside (List.getElem_mem hk) hw).1,
                           (besideFault_alone hbeside (List.getElem_mem hk) hw).1, (besideFault_alone hbeside (List.getElem_mem hk) hw).2, fun m hm' hne => ?_⟩, by rw [goal_told]; exact spans _ (List.getElem_mem hk), fun w hw hs => by
                           obtain ⟨y, hy, hm⟩ := List.mem_flatMap.1 hs
@@ -3961,7 +3973,7 @@ theorem step_premises_kept : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
     exact ⟨raw, a1, a2, p1, p2, p3, snap, sql, tables, a4, aw, a5, p4⟩
   · obtain ⟨t, ht⟩ := List.exists_mem_of_ne_nil _ hne
     obtain ⟨e, he, hte⟩ := List.mem_flatMap.1 ht
-    exact assembled_expiration (sha := sha) (i := i) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨e, he, by simp [List.ne_nil_of_mem hte]⟩)))
+    exact assembled_expiration (sha := sha) (i := i) (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨e, he, losesSome_of (.inr (.inr (.inr ⟨t, hte⟩)))⟩)))
 
 /-- 題名: 渡された変換が呼ぶどの外部の処理にも、プロジェクトの契約があり、契約が閉包の中で使われないなら、前提には現れない
 

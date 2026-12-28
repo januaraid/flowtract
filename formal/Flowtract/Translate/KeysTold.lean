@@ -15,7 +15,7 @@ open Flowtract.GoogleSql.Tree (Scope Command State KeysStand CheckMeant Lasting 
 /-- 意味: テーブル `t` を作る、パイプラインのどのノードも、契約の述べるプログラムであること。パイプラインが読むだけのテーブルなら、作るノードは無い。 -/
 def OnlyOutside (done : List Done) (t : String) : Prop := ∀ e ∈ done, e.makes t = true → e.raw.external.isSome = true
 
-theorem outside_or {done : List Done} (h : keyFault? done = none) : strayKey? done = none ∧ lateKey? done = none ∧ referredKey? done = none ∧ looseKey? done = none := by
+theorem outside_or {ages : List Schema.Table} {done : List Done} (h : keyFault? ages done = none) : strayKey? done = none ∧ lateKey? done = none ∧ referredKey? done = none ∧ looseKey? ages done = none := by
   simp only [keyFault?, Option.or_eq_none_iff] at h
   exact ⟨h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2⟩
 
@@ -24,7 +24,7 @@ theorem outside_or {done : List Done} (h : keyFault? done = none) : strayKey? do
 変数:
 * `done` — 読み終えたノード
 * `x` — 前提を挙げるノード、宣言する要素、テーブル、キー -/
-theorem strayKeys_outside {done : List Done} (h : keyFault? done = none) {x} (hx : x ∈ strayKeys false done) :
+theorem strayKeys_outside {ages : List Schema.Table} {done : List Done} (h : keyFault? ages done = none) {x} (hx : x ∈ strayKeys false done) :
     OnlyOutside done x.2.2.1 ∧ ∀ r, x.2.2.2.refers = some r → ∀ e ∈ done, e.makes r.1 = false := by
   obtain ⟨⟨entry, t, k⟩, h1, h2⟩ := List.mem_filterMap.1 hx
   dsimp only at h2
@@ -54,7 +54,7 @@ theorem strayKeys_outside {done : List Done} (h : keyFault? done = none) {x} (hx
 * `x` — 宣言する要素、テーブル、キー
 * `e` — テーブルを作る、契約の述べるプログラムでないノード
 * `e'` — テーブルを作るノード -/
-theorem outsideKeys_asked {done : List Done} (h : keyFault? done = none) {x} (hx : x ∈ outsideKeys done) {e : Done} (he : e ∈ done) (hm : e.makes x.2.1 = true) (hs : e.raw.external = none)
+theorem outsideKeys_asked {ages : List Schema.Table} {done : List Done} (h : keyFault? ages done = none) {x} (hx : x ∈ outsideKeys done) {e : Done} (he : e ∈ done) (hm : e.makes x.2.1 = true) (hs : e.raw.external = none)
     {e' : Done} (he' : e' ∈ done) (hm' : e'.makes x.2.1 = true) : e'.asks x.2.1 x.2.2 = true ∨ e'.barsKey x.2.1 x.2.2 = true := by
   obtain ⟨entry, t, k⟩ := x
   have h3 := List.findSome?_eq_none_iff.1 (outside_or h).1 _ hx
@@ -75,7 +75,7 @@ theorem outsideKeys_asked {done : List Done} (h : keyFault? done = none) {x} (hx
 * `done` — 読み終えたノード
 * `d` — 外部キーを宣言するノード
 * `x` — 宣言するもの、指すテーブル、参照先の列 -/
-theorem referred_asked {done : List Done} (h : keyFault? done = none) {d : Done} (hd : d ∈ done) {x} (hx : x ∈ d.refersTo) :
+theorem referred_asked {ages : List Schema.Table} {done : List Done} (h : keyFault? ages done = none) {d : Done} (hd : d ∈ done) {x} (hx : x ∈ d.refersTo) :
     keyKept done x.2.1 = true ∨ primaryAsked done x.2.1 x.2.2 = true ∨ OnlyOutside done x.2.1 := by
   have h1 := List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (outside_or h).2.2.1 d hd)).2 x hx
   obtain ⟨w, to, cols⟩ := x
@@ -98,7 +98,7 @@ theorem referred_asked {done : List Done} (h : keyFault? done = none) {d : Done}
 * `r` — 指すテーブルと、その列
 * `e` — 指すテーブルを作るノード
 * `d` — 両方のテーブルを読むノード -/
-theorem outsideKeys_read {done : List Done} (h : keyFault? done = none) {x} (hx : x ∈ outsideKeys done) (ho : OnlyOutside done x.2.1) (hc : keyCovered done x.2.1 x.2.2 = false) {r} (hr : x.2.2.refers = some r)
+theorem outsideKeys_read {ages : List Schema.Table} {done : List Done} (h : keyFault? ages done = none) {x} (hx : x ∈ outsideKeys done) (ho : OnlyOutside done x.2.1) (hc : keyCovered done x.2.1 x.2.2 = false) {r} (hr : x.2.2.refers = some r)
     {e : Done} (he : e ∈ done) (hm : e.makes r.1 = true) {d : Done} (hd : d ∈ done) (h1 : x.2.1 ∈ d.touchable done) (h2 : r.1 ∈ d.touchable done) : d.asksFirst x.2.1 x.2.2 = true := by
   obtain ⟨entry, t, k⟩ := x
   have h3 := List.findSome?_eq_none_iff.1 (outside_or h).1 _ hx
@@ -119,7 +119,7 @@ theorem outsideKeys_read {done : List Done} (h : keyFault? done = none) {x} (hx 
 * `d` — その 1 つ
 * `t` — 前の実行から残るテーブルか、LIKE、COPY、CLONE の元
 * `k` — どれかのノードの文が残すキー -/
-theorem left_known {done : List Done} (h : keyFault? done = none) {d : Done} (hd : d ∈ done) {t : String} (ht : t ∈ d.there ++ (d.keys.flatMap (GoogleSql.Tree.tookKeys true)).map (·.2)) {k : TableKey}
+theorem left_known {ages : List Schema.Table} {done : List Done} (h : keyFault? ages done = none) {d : Done} (hd : d ∈ done) {t : String} (ht : t ∈ d.there ++ (d.keys.flatMap (GoogleSql.Tree.tookKeys true)).map (·.2)) {k : TableKey}
     (hk : k ∈ keysLeft done t) : (t, k) ∈ d.raw.known ∨ (d.asks t k = true ∧ d.leavesUnread done t = true) := by
   have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (outside_or h).2.1 d hd) t ht
   have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) k hk
@@ -147,7 +147,7 @@ theorem lateOn_mem {n : RawNode} {l l' : List String} {t : String} {k : TableKey
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at h2 ⊢
     exact ⟨h2.1, ht⟩
 
-theorem ended_told {done : List Done} {d : Done} (hd : d ∈ done) {x : String × String} (h : x ∈ d.endedKeys) : (d.raw.name, GoogleSql.endedText x.1 x.2) ∈ keyPremises done :=
+theorem ended_told {ages : List Schema.Table} {done : List Done} {d : Done} (hd : d ∈ done) {x : String × String} (h : x ∈ d.endedKeys) : (d.raw.name, GoogleSql.endedText x.1 x.2) ∈ keyPremises ages done :=
   List.mem_append_right _ (List.mem_flatMap.2 ⟨d, hd, List.mem_append_left _ (List.mem_append_right _ (List.mem_map.2 ⟨x, h, rfl⟩))⟩)
 
 /-- 意味: ノード `raw` の、道筋 `path` で送るスクリプト（`before` から見えるものと、文 `texts`）について、走査が行を欠き、文のあいだに行が消える実行も含めて（`Tree.Script.Near`）、文と最後の確認がどれもエラーなく終わり、最初の文の前に在ったキーをそのとき行が守っていたなら、終わりに見えるテーブル `t` の行が、キー `k` を守ること。
@@ -249,9 +249,10 @@ theorem step_keys_told {sha : ByteArray → String} {i : StepInput} {format : Cl
       (∀ e ∈ done, ∀ t k, e.asks t k = true → Sending (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw ∧
         KeptAtEnd (deskOf i.ages ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw t k) ∧
       (∀ e ∈ done, ∀ t ∈ e.there ++ (e.keys.flatMap (GoogleSql.Tree.tookKeys true)).map (·.2), ∀ k ∈ keysLeft done t, (t, k) ∈ e.raw.known ∨ (e.asks t k = true ∧ e.leavesUnread done t = true)) ∧
-      looseKey? done = none := by
+      looseKey? i.ages done = none := by
   obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
+  rw [hf.ages.1] at hc
   unfold crossFault? at hc
   have hk := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).1
   refine ⟨f, ds, done, hf.report, hd, fun _ hx => strayKeys_outside hk hx, fun _ hx _ he hm hs _ he' hm' => outsideKeys_asked hk hx he hm hs he' hm',

@@ -101,7 +101,7 @@ theorem step_columns_before {format : Cli.Format} {toFile : Bool} {d : Delivered
   obtain ⟨k, hk⟩ := List.getElem?_of_mem hed
   obtain ⟨g, x, snap, hx, hN⟩ := hd.facts k e hk
   have hb := hN.began
-  rw [← es] at hb
+  rw [← es, hf.ages.1] at hb
   obtain ⟨y, hy, hy1, hy2, hy3, hy4⟩ := step_made h m hn (fun e => by cases hs : m.source <;> rw [hs] at hup e <;> first | (cases hup; done) | (simp [GoogleSql.Tree.Stage.own?] at e; done)) fun _ => ⟨false, false⟩
   rw [hup, ite_eq_left rfl] at hy2
   -- the table that the creation leaves has the names and the types of the node

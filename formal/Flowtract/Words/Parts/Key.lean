@@ -2,6 +2,7 @@ import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Translate.KeysTold
 import Flowtract.Translate.KeysAsked
+import Flowtract.Translate.AgesTold
 import Flowtract.Words.Parts.Meanwhile
 
 /-!
@@ -145,15 +146,15 @@ reading_phrase kyKeyEnded (desk : String → Translate.Desk) (n : Adapter.RawNod
     "ノード{n}の、道筋{path}の文{texts}の終わりに、テーブル{t}のキー{k}を、在りうるものに数えない（読み取りの材料は{desk}、最初の文から見えるものは{before}）"
   note "キーが無いことそのものではなく、数えていないことを述べる。始まりにも在りえないか、文が無くし、どの文もほかの要素も宣言しない。始まりに、もう無いと扱った外部キーについては、参照先を作り直すとキーが無くなることが、外部で確認する前提である。" := Translate.KeyEnded desk n path before texts t k
 reading_phrase kyKeysMet (done : List Translate.Done) : "読み終えたノード{done}の読むか作るテーブルに在りうるキーの、テーブルの名前との一覧" := Translate.keysMet done
-reading_phrase kyAgesIn (done : List Translate.Done) (t : String) : "読み終えたノード{done}のどれかから見て、テーブル{t}の行が期限で消えうるかどうか" := Translate.agesIn done t
+reading_phrase kyAgesIn (ages : List Schema.Table) (done : List Translate.Done) (t : String) : "期限つきで宣言されたテーブル{ages}と、読み終えたノード{done}のどれかから見て、テーブル{t}の行が期限で消えうるかどうか" := Translate.agesIn ages done t
 reading_phrase kyWritesTo (e : Translate.Done) (t : String) : "{e}の文が、テーブル{t}を作るか、行を書きうるかどうか" := e.writesTo t
 reading_phrase kyNears (done : List Translate.Done) (d : Translate.Done) : "{done}の 1 つである{d}が、ビューを通すものも含めて、読むか書くテーブル" := d.nears done
 reading_phrase kyOlds (done : List Translate.Done) (d : Translate.Done) : "{done}の 1 つである{d}が、ビューを通すものも含めて、この実行の書く前の内容を読みうるテーブル"
   note "作者の宣言した、前までの実行の内容か、順序の決まっていない読み取りの見る内容を読むもの。" := d.olds done
 reading_phrase kyLeansOnOld (olds : List String) (t : String) (k : TableKey) : "この実行の書く前の内容を読むテーブル{olds}の中に、テーブル{t}か、キー{k}の指すテーブルがあるかどうか" := Translate.leansOnOld olds t k
 reading_phrase kyLeansOn (near : List String) (t : String) (k : TableKey) : "テーブル{near}を読むか書くノードの文が、テーブル{t}のキー{k}に頼りうるかどうか" := Translate.leansOn near t k
-reading_phrase kyInReach (done : List Translate.Done) (a : Translate.Done) (t : String) (k : TableKey) :
-    "ノード{a}の書くテーブル{t}のキー{k}に、スクリプトについて証明したことが及ぶ（読み終えたノードは{done}）" note "ほかの要素も書く、前後の文のテーブルと、行が期限で消えうる参照先を自分で書く場合は除く。" := Translate.InReach done a t k
+reading_phrase kyInReach (ages : List Schema.Table) (done : List Translate.Done) (a : Translate.Done) (t : String) (k : TableKey) :
+    "ノード{a}の書くテーブル{t}のキー{k}に、スクリプトについて証明したことが及ぶ（読み終えたノードは{done}、期限つきの宣言は{ages}）" note "ほかの要素も書く、前後の文のテーブルと、行が期限で消えうる参照先を自分で書く場合は除く。" := Translate.InReach ages done a t k
 reading_phrase kyPipelined (done : List Translate.Done) (t : String) (k : TableKey) : "テーブル{t}を{done}のどれかの SQL が書くか、キー{k}の指すテーブルをどれかが作るかどうか" := Translate.pipelined done t k
 reading_phrase kyReadsMeanwhile (D : Tree.Decls) (w : Translate.Script) (t : String) (k : TableKey) :
     "スクリプト{w}が最初の確認を越えて進むなら、行が期限でどこで消えても、書かないテーブル{t}の行が、消える前の行について、キー{k}を守る（宣言は{D}）" := Translate.ReadsMeanwhile D w t k
@@ -183,5 +184,11 @@ reading_names Flowtract.Translate.step_keys_asked : "sha" => "SHA-256の計算",
   "e" => "見ているノード", "t" => "テーブル", "k" => "キー", "n" => "渡されたノード", "b" => "実行の場合", "w" => "実行するもの", "start" => "始まりの名前", "outs" => "残すテーブル", "all" => "送る文の並び", "ms" => "作り直すテーブル", "v" => "スクリプト", "p" => "前からあるかの場合"
 reading_names Flowtract.Translate.assert_lossy : "p" => "読むテーブルの名前", "D" => "解析木の宣言", "w" => "外部の答え", "node" => "ノードの名前", "es" => "行の消えるテーブル",
   "T" => "消える前の内容", "T'" => "消えた後の内容", "q" => "確認の問い合わせ", "res" => "確認の結果"
+
+reading_phrase kyLetsGo (desk : String → Translate.Desk) (ages : List Schema.Table) (ts : List Schema.Table) (n : Adapter.RawNode) (fs : List String) (x : String) :
+    "ノード{n}の証明目標が、テーブル{x}の行を、期限で消えうるものとしている（依存先：{ts}、期限つきの宣言：{ages}、文が期限を設定するテーブル：{fs}、読み取りの材料：{desk}）"
+  note "渡されたテーブル、ノードのテーブル、操作の書くテーブル、前後の文が作るか変えるテーブルのどれかである。" := Translate.LetsGo desk ages ts n fs x
+reading_names Flowtract.Translate.step_ages_told : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
+  "e" => "見ているノード", "x" => "期限付きテーブル", "a" => "書き手のノード", "t" => "キーのあるテーブル", "k" => "外部キー", "r" => "指す先の列"
 
 end Flowtract.Words
