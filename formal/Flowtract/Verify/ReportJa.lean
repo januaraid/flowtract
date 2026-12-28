@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Json
 import Flowtract.Adapter.Script
+import Flowtract.Translate.Evaluations
 import Flowtract.Translate.Render
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Inline
@@ -596,6 +597,9 @@ def onceTemplate : Template where
   en := ["These functions can give another value at every evaluation: [", GoogleSql.Tree.onceEnding]
   ja := ["次の関数の値は、計算のたびに変わりうる：[", "]。" ++ Translate.onceRuleJa ++ "SQL の関数に渡した値も、本体が何度使っても 1 つである（RAND で、有限回の実行で見た）。" ++ Translate.onceGroundJa]
 
+/-- 意味: いくつもの行が読む問い合わせを 1 回だけ計算するという前提（`Translate.evaluationsPremise`）。入るのは、その所の一覧。 -/
+def evaluationsTemplate : Template := ofAsks "" "" (Translate.evaluationsAsks hole)
+
 /-- 意味: 外部の処理の契約についての前提の文のすべて（`Translate.contractAsks`）。 -/
 def contractTemplates : List Template :=
   (choices [[[Translate.contractAsk hole hole hole], [Translate.madeAsk hole]], [Translate.typesAsk hole] ::
@@ -755,7 +759,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates ++
   [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
-    historyTemplate, filterTemplate, openInputTemplate, columnInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, unreadFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
+    historyTemplate, filterTemplate, openInputTemplate, columnInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, unreadFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, evaluationsTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.
