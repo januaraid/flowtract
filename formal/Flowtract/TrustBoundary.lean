@@ -310,14 +310,14 @@ External obligations (not established by Lean):
     `on-run-start` / `on-run-end` hooks of dbt are processing outside the closure, and
     that they do not interfere is an outside confirmation (owner decision 2026-12-13,
     eighth directive). A real
-    dbt artifact with `on-run-start` / `on-run-end` hooks was examined (dbt-core 1.12.8 on
-    Windows): the hooks are nodes of resource type `operation`, and their `compiled_path`
+    dbt artifact with `on-run-start` / `on-run-end` hooks was examined (the version of
+    `Flowtract.Studied`, on Windows): the hooks are nodes of resource type `operation`, and their `compiled_path`
     is written with a `.` segment, which the comparison with the compiled files
     normalises (`Dbt.normalPath`: separators and `.` segments only; `..` is never
     resolved). The form of that path on Linux or macOS was not examined;
   - **dbt snapshots** (implementer's work, not approved): the statements of the creation and of the update
-    (`SnapshotUpdate.creation`, `SnapshotUpdate.jobs`) were written from the macros of dbt-core 1.12.8 and dbt-bigquery
-    1.12.5. Those of the strategy `check` with all columns, one key, `dbt_valid_to_current` and `hard_deletes: invalidate`
+    (`SnapshotUpdate.creation`, `SnapshotUpdate.jobs`) were written from the macros of dbt-core and dbt-bigquery
+    (`Flowtract.Studied`). Those of the strategy `check` with all columns, one key, `dbt_valid_to_current` and `hard_deletes: invalidate`
     were also compared with the statements of one run; those of the strategy `timestamp`, of a list of keys and of
     `hard_deletes: new_record` were read in the macros only. That the existing table has the columns of the creation, the place of the
     snapshot in the order of a run, and that no macro replaces the standard ones are listed as warnings (`Dbt.snapshotFacts`). Whether
@@ -438,12 +438,12 @@ External obligations (not established by Lean):
     node does, that the fact named for a setting is all that has to be confirmed, and that the
     listed default values mean "not used". A key a project invented in the `config` or in a column entry
     of a dbt node is accepted for the examined version with a warning that names it
-    (`Dbt.custom_key_warned`): dbt-core 1.12.8 and dbt-bigquery 1.12.5 do not read it there, but the version of
+    (`Dbt.custom_key_warned`): the examined versions (`Flowtract.Studied`) do not read it there, but the version of
     dbt-bigquery is not in the artifacts, so that the installed one and the macros that run do not read
     it is an outside confirmation. For another version it is refused, because the artifacts do not tell such
     a key from a setting of the adapter. The tables are the implementer's
-    judgement from the artifacts of Dataform core 3.2.1, dbt-core 1.12.8 and dbt-bigquery
-    1.12.5; some keys that were not in those artifacts are classified from their
+    judgement from the artifacts of the versions of Dataform core, dbt-core and dbt-bigquery
+    that `Flowtract.Studied` names; some keys that were not in those artifacts are classified from their
     documented meaning (Dataform `tags`, `projectConfig.vars`; dbt top-level `disabled`),
     with the reason in the table. The value of a key classified as "no effect" is not
     looked into. **Versions** (owner decision 2026-12-13, seventh directive): no artifact
@@ -464,14 +464,14 @@ External obligations (not established by Lean):
     readers read the rows that are there. That the object is a table with the declared schema, and that its rows satisfy what is assumed of them
     whenever a statement reads them, are outside confirmations, listed for each one (`Dataform.resting_read`, `Translate.step_input_warned`); its query is not used. Where an
     operation of the closure makes the table, it is no input and is what the operation leaves. That the tool
-    sends nothing for a disabled action was read in the source of the Dataform command line 3.2.1; the managed service was not examined;
+    sends nothing for a disabled action was read in the source of the Dataform command line (`Flowtract.Studied`); the managed service was not examined;
   - a dbt seed is an external input, not a node: dbt loads its rows from a CSV file, and Flowtract reads neither the
     file nor the table. That the table holds the rows of the file, when it was loaded, and the types dbt inferred are
     outside confirmations, listed for every seed (`Dbt.seedPremise`, `Dbt.seed_read`, `Translate.step_input_warned`).
     A seed that is read only through a wildcard table its name matches is listed as well (`Translate.step_covered_input_warned`).
     Checked is only that the declared schema does not contradict the artifact (`Translate.step_seed_declared`). That dbt
     loads every column as NULLABLE (a file without rows is not loaded: the table is created empty) and what each setting of a seed does (`Dbt.seedConfigFields`) were read in the
-    source of dbt-core 1.12.8 and dbt-bigquery 1.12.5;
+    source of dbt-core and dbt-bigquery (`Flowtract.Studied`);
   - for dbt: which compile result was compiled in the creation state and which in the
     incremental state is the caller's statement; the artifacts do not record the state of
     the warehouse. Two results given the wrong way round, or a second one that was
@@ -488,8 +488,8 @@ External obligations (not established by Lean):
     version and behaviour flags of dbt-bigquery are not in the artifacts;
   - the mapping from the declared update to the statement the tool sends
     (`Adapter.dataformStatement`, `Adapter.dbtStatement`): it was written from the source of the
-    Dataform CLI and the macros of dbt-bigquery. For the examined versions (Dataform core
-    3.2.1, dbt-core 1.12.8 with dbt-bigquery 1.12.5) the generated statements and the
+    Dataform CLI and the macros of dbt-bigquery. For the examined versions
+    (`Flowtract.Studied`) the generated statements and the
     resulting tables were compared with real runs on a BigQuery development project and
     agreed with the rule; that is a finite comparison of the cases that were run, not a
     proof, and other versions were not compared. Not observed: failures inside
@@ -498,7 +498,7 @@ External obligations (not established by Lean):
     `--full-refresh` on a `protected` table still runs the incremental statement) is
     outside the model;
   - the batches of a dbt `microbatch` model (`Adapter.batchCode`, `Adapter.windowDeclarations`): the filter that dbt puts around
-    a table with `event_time`, and which batches run, are in no artifact. The filter was written from the source of dbt-core 1.12.8. Verified is
+    a table with `event_time`, and which batches run, are in no artifact. The filter was written from the source of dbt-core. Verified is
     one batch, for every aligned time span; that dbt adds this filter and nothing else, that every batch succeeds, and
     that parallel batches act as if one after another is confirmed outside (`Dbt.batchPremise`);
   - declared dependencies: they are what the artifact lists. dbt computes them with the
@@ -671,7 +671,7 @@ formal model. What it rests on and does not establish:
   names of their types (`Translate.namedTypes`); that it reads a name so wherever a type is written, and nowhere else, is assumed.
   The statement a tool writes around a query is given to it as Flowtract writes it from the settings (`RawNode.wholeText`), and the query is read out of
   the answer unchanged (`Tree.createdQuery_keeps`). For an enforced contract of dbt two options are added to that statement for the comparison of the columns
-  (`Adapter.contractOptions`); that dbt compares the columns as `Tree.dbtDifferences` says was read in the source of dbt-bigquery 1.12.5. That BigQuery refuses no other setting than the module and the rules for new tables do was compared
+  (`Adapter.contractOptions`); that dbt compares the columns as `Tree.dbtDifferences` says was read in the source of dbt-bigquery. That BigQuery refuses no other setting than the module and the rules for new tables do was compared
   with some statements and is assumed.
 * **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
   version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it
