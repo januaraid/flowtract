@@ -1,5 +1,5 @@
 import Flowtract.Adapter.PartCopies
-import Flowtract.Verify.Unheld
+import Flowtract.Verify.KeptRows
 
 /-!
 # Flowtract.Verify.Stopped — the run after one that stopped
@@ -13,45 +13,92 @@ namespace Flowtract.Verify
 
 open Flowtract.GoogleSql.Core
 open Flowtract.Adapter (Partly partly_mem partly_each)
+open Flowtract.Translate (StepInput Delivered step outputTable)
 
-/-- 題名: 更新が途中で止まり、一部のパーティションだけが置き換わった内容から始まる実行も、作成者の前提がその内容で成り立つ限り、証明の対象になる入力である
+private theorem node_once {α β : Type} {f : α → β} : ∀ {l : List α}, (l.map f).Nodup → ∀ {a b}, a ∈ l → b ∈ l → f a = f b → a = b
+  | _ :: _, h, a, b, ha, hb, e => by
+    obtain ⟨h1, h2⟩ := List.nodup_cons.1 h
+    rcases List.mem_cons.1 ha with rfl | ha' <;> rcases List.mem_cons.1 hb with rfl | hb'
+    · rfl
+    · exact absurd (List.mem_map.2 ⟨b, hb', e.symm⟩) h1
+    · exact absurd (List.mem_map.2 ⟨a, ha', e⟩) h1
+    · exact node_once h2 ha' hb' e
 
-入力テーブルと実行の前の状態が宣言に合うという前提は、行の形だけを述べるので、更新の前の行と後の行が混ざっていても成り立つ。残るのは、作成者がそのテーブルについて置いた前提だけで、それは混ざった内容についても成り立たなければならない。
+/-- The columns of a delivered node are of types BigQuery has. -/
+theorem step_types {sha : ByteArray → String} {si : StepInput} {format : Cli.Format} {toFile : Bool} {T : Delivered} (h : step sha si = .done format toFile T) :
+    ∀ n ∈ T.nodes, ∀ c ∈ n.columns, c.2.exists = true := by
+  obtain ⟨f, ds, me, -, -, -, -, -, -, -, -, -, hn⟩ := Translate.run_facts (Translate.step_done h)
+  intro n hn' c hc
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hf, -⟩ := hn n hn'
+  unfold Translate.columnFault? at hf
+  split at hf
+  · cases hf
+  · have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 hf) c hc
+    simpa using this
 
-述べていないこと: 更新の後の行が宣言に合うこと（`ht`）。作成者の前提が、混ざった内容で成り立つこと（`ha`）。大きさと時点についての前提は、次の実行についての前提なので、ここには現れない。
+theorem step_goal_states {sha : ByteArray → String} {si : StepInput} {format : Cli.Format} {toFile : Bool} {T : Delivered} (h : step sha si = .done format toFile T) :
+    T.goal.states = T.states ∧ ((T.goal.inputs ++ T.goal.states).map (·.table)).Nodup := by
+  obtain ⟨cs, hcs, -⟩ := Translate.step_contracts h
+  have hs := Translate.step_separate h hcs
+  refine ⟨?_, hs.tables (Translate.step_tables h)⟩
+  rcases hs.goal with ⟨-, e⟩ | ⟨-, -, -, -, -, e, -⟩
+  · rw [e]
+  · exact e
+
+/-- 題名: 更新が途中で止まり、一部のパーティションだけが置き換わった内容から始まる次の実行は、作成者の前提がその内容で成り立つ限り、証明の対象になる実行である
+
+次の実行は、別の時点の、別の内容の入力を読んでよい。対象のテーブルのほかは、上流の増分更新のテーブルも含めて、どの内容でもよい。対象の行が、期待するスキーマに合うことは、仮定ではない。止まった実行の
+前の行は、その実行の入力だったので合い、終わりまで行ったなら残した行は、対象を作る文の出力の列に合う（`Program.left_fits`）。残るのは、ほかの入力が宣言に合うことと、作成者の前提で、前提は、混ざった
+内容についても成り立たなければならない。
+
+述べていないこと: 作成者の前提が、混ざった内容で成り立つこと（`ha`）。大きさと時点についての前提は、次の実行についての前提なので、ここには現れない。対象でない、上流のテーブルの更新が止まったときに、
+その行が期待するスキーマに合うことは、ほかの入力と同じく仮定である（`hi`）。
 
 変数:
-* `m` — 形式モデル
+* `sha`、`si`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `T` — 渡された変換
+* `ts` — 要件の文だけが名前を挙げる、宣言されたテーブル
+* `all` — プロジェクトの契約の定数
 * `as` — 作成者の前提
-* `n` — 更新が途中で止まったテーブル。例: `mart.daily_sales`
-* `db` — 止まった実行の前の入力
 * `part` — 行のパーティション
-* `s`、`t` — 止まった実行の前の内容と、終わりまで行ったなら残した内容
-* `now` — 止まったときの内容 -/
-theorem stopped_admissible [RunMoment] {β : Type} [DecidableEq β] {part : Row → β} {m : Model} {as : List AssumptionDef} {n : String} {db : Database}
-    {s t now : Table} (h : Admissible m as db) (hs : db n = some s) (ht : ∀ u ∈ m.inputs, u.table = n → ∀ r ∈ t, InputRow u r) (hp : Partly part s t now)
-    (ha : ∀ a ∈ as, n ∈ a.tables → a.holds (holding db n (some now))) : Admissible m as (holding db n (some now)) := by
-  refine ⟨fun u hu => ?_, fun a hm => ?_⟩
-  · obtain ⟨rows, h1, h2⟩ := h.1 u hu
-    by_cases e : u.table = n
-    · refine ⟨now, by simp only [holding, e, ↓reduceIte], fun r hr => ?_⟩
-      rw [e, hs] at h1; cases h1
-      exact (partly_mem hp r hr).elim (h2 r) (ht u hu e r)
-    · exact ⟨rows, by simp only [holding, e, ↓reduceIte]; exact h1, h2⟩
-  · by_cases e : n ∈ a.tables
-    · exact ha a hm e
-    · have same : ∀ x ∈ a.tables, holding db n (some now) x = db x := fun x hx => by
-        have : x ≠ n := fun h => e (h ▸ hx)
-        simp only [holding, this, ↓reduceIte]
-      have e1 : restrictTo (holding db n (some now)) a.tables = restrictTo db a.tables := by
-        funext x
-        unfold restrictTo
-        split
-        · exact same x ‹_›
-        · rfl
-      unfold AssumptionDef.holds
-      rw [e1]
-      exact fun there => h.2 a hm fun x hx => by have := there x hx; rwa [same x hx] at this
+* `db`、`s` — 止まった実行の前の入力と、そのときの対象の内容
+* `t` — 止まった実行が、終わりまで行ったなら残した内容
+* `now` — 止まったときの内容
+* `db'`、`p` — 次の実行の入力と、その場合 -/
+theorem stopped_admissible {sha : ByteArray → String} {si : StepInput} {format : Cli.Format} {toFile : Bool} {T : Delivered} (h : step sha si = .done format toFile T)
+    {ts : List Schema.Table} {all : List GoogleSql.Core.Contract} (hw : (modelOf T ts).WellTyped all) (hts : ∀ u ∈ ts, u.table ∉ (T.goal.inputs ++ T.goal.states).map (·.table))
+    {as : List AssumptionDef} {β : Type} [DecidableEq β] {part : Row → β} {db db' : Database} {s t now : Table} (hk : T.target ∈ T.states.map (·.table))
+    (hl : (modelOf T ts).Leaves all as db t) (hs : db T.target = some s) (hp : Partly part s t now) {p : Case} [RunMoment]
+    (hi : ∀ u ∈ ((modelOf T ts).at p).inputs, u.table ≠ T.target → schemaHolds u db') (hn : db' T.target = some now) (ha : ∀ a ∈ as, a.holds db') :
+    Admissible ((modelOf T ts).at p) as db' := by
+  obtain ⟨hst, hnd⟩ := step_goal_states h
+  obtain ⟨u, hu, hut⟩ := List.mem_map.1 hk
+  have hu' : u ∈ (modelOf T ts).states := by show u ∈ T.goal.states; rw [hst]; exact hu
+  have cols : ∃ cols, u = outputTable u.table cols ∧ ∀ c ∈ cols, c.2.exists = true := by
+    obtain ⟨n, hn, rfl⟩ := List.mem_map.1 hu
+    exact ⟨n.columns, rfl, step_types h n (List.mem_filter.1 hn).1⟩
+  have ht := Program.left_fits hw hu' hut cols hl
+  have hs : ∀ r ∈ s, InputRow u r := by
+    obtain ⟨q, E, st, hm, hr, -, -⟩ := hl
+    have : u ∈ ((modelOf T ts).at q).inputs := List.mem_append_right _ (List.mem_filter.2 ⟨hu', by rw [hm u hu', hut, hs]; rfl⟩)
+    obtain ⟨rows, h1, h2⟩ := hr.input.1 u this
+    rw [hut, hs] at h1; cases h1; exact h2
+  refine ⟨fun v hv => ?_, ha⟩
+  by_cases e : v.table = T.target
+  · have : v = u := by
+      rcases List.mem_append.1 hv with h1 | h1
+      · exfalso
+        have hg : T.target ∈ T.goal.states.map (·.table) := hst ▸ hk
+        rcases List.mem_append.1 h1 with h1 | h1
+        · rw [List.map_append] at hnd
+          exact (List.nodup_append.1 hnd).2.2 _ (List.mem_map_of_mem h1) _ hg e
+        · exact hts v h1 (by rw [e, List.map_append]; exact List.mem_append_right _ hg)
+      · have h1 := (List.mem_filter.1 h1).1
+        have hnd' : (T.goal.states.map (·.table)).Nodup := by rw [List.map_append] at hnd; exact (List.nodup_append.1 hnd).2.1
+        exact node_once hnd' h1 hu' (e.trans hut.symm)
+    subst this
+    exact ⟨now, by rw [e]; exact hn, fun r hr => (partly_mem hp r hr).elim (hs r) (ht r)⟩
+  · exact hi v hv e
 
 /-- **What a table can hold after some runs, of which some stopped in the middle.** `stop s t now`: a run that found `s` and would have left `t` may leave `now` when it stops.
 

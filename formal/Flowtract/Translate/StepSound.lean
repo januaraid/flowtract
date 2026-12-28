@@ -749,7 +749,8 @@ theorem Script.Ends.copied {w : Script} {desk : String → Desk} {ns s k source 
     ∃ cs m t f, Jobs (desk w.path) 0 w.before (w.texts.take (k + 1)) cs m ∧ m.table? w.before.target = some t ∧ m.table? source = some f ∧
       t.cols = f.cols ∧ t.limited = f.limited ∧ t.form = own.form := by
   obtain ⟨-, -, -, -, -, -, -, -, -, h, -⟩ := h
-  simp only [Script.copiesAlike, hk, hs, ho, Option.all_some, Option.getD_some] at h
+  have h := (Bool.and_eq_true_iff.1 h).1
+  simp only [Script.copiesColumns, hk, hs, ho, Option.all_some, Option.getD_some] at h
   split at h
   · rename_i cs m ex hj
     obtain ⟨t, ht, h⟩ := (Option.any_eq_true _ _).1 h
@@ -757,6 +758,22 @@ theorem Script.Ends.copied {w : Script} {desk : String → Desk} {ns s k source 
     obtain ⟨f, hf, h⟩ := (Option.any_eq_true _ _).1 h
     rw [Bool.and_eq_true, decide_eq_true_iff, decide_eq_true_iff] at h
     exact ⟨cs, m, t, f, Desk.jobs_ok hj, ht, hf, h.1, h.2, of_decide_eq_true h2⟩
+  · cases h
+
+/-- 意味: 分割を複製のジョブで置き換えるスクリプトでは、中間テーブルを作るジョブの次のジョブから読んだ文が、分割を置き換える文の決まった形であること。 -/
+theorem Script.Ends.copyForm {w : Script} {desk : String → Desk} {ns s k source} (h : w.Ends desk ns s) (hk : w.asked = some k) (hs : w.source = some source) :
+    ∃ cs m cs' m' key, Jobs (desk w.path) 0 w.before (w.texts.take (k + 1)) cs m ∧ Jobs (desk w.path) (k + 1) m ((w.texts.drop (k + 1)).take 1) cs' m' ∧
+      GoogleSql.Tree.copyForm? (desk w.path).env w.before.target source cs' = some key := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, h, -⟩ := h
+  have h := (Bool.and_eq_true_iff.1 h).2
+  simp only [Script.copiesForm, hk, hs, Option.all_some, Option.getD_some] at h
+  split at h
+  · rename_i hj
+    split at h
+    · rename_i hj'
+      obtain ⟨key, h⟩ := Option.isSome_iff_exists.1 h
+      exact ⟨_, _, _, _, key, Desk.jobs_ok hj, Desk.jobs_ok hj', h⟩
+    · cases h
   · cases h
 
 theorem convertedAll_columns {node : String} : ∀ {ns : List GoogleSql.Tree.Node} {D : GoogleSql.Tree.Decls} {rs}, convertedAll node D ns = .ok rs →
