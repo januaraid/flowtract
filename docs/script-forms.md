@@ -105,8 +105,8 @@
 
 | 形 | 読み取り側 | 状態 | 足りないもの |
 |---|---|---|---|
-| `BEGIN`、`COMMIT` | `Shape.transaction _ none` | 済\* | 始まりと終わりが同じ並びにあるもの。中の現在時刻は始まりのもの。中の、永続するものへの DDL は、読み取りが断る。`DROP TABLE` は、1 つの部分だけの名前（一時テーブル）のものだけを受け入れる |
-| `BEGIN … ROLLBACK` | `Shape.transaction _ (some _)` | 済\* | 上に加えて、始まりにテーブルにある行が、読み取った列に合うこと（`Undoes.rows`）と、前からある変数、関数、既定の時間帯を中で変えないこと。後の二つは読み取りが確かめる |
+| `BEGIN`、`COMMIT` | `Shape.transaction _ none` | 済\* | 始まりと終わりが同じ並びにあるもの。中の現在時刻は始まりのもの。中の、永続するものへの DDL は、読み取りが断る。`DROP TABLE` は、1 つの部分だけの名前（一時テーブル）のものだけを受け入れる。葉は `committed_matched`、中の文は `inside_matched`（`Said/Transaction.lean`） |
+| `BEGIN … ROLLBACK` | `Shape.transaction _ (some _)` | 済\* | 葉は `undone_matched`、形の条件は `Restored`（検査は `restoredB`）。渡された変換が条件を満たすことは `made_restored`（`Translate/Said/Transaction.lean`）。残る条件: (1) 元に戻すテーブルに書くどの行も、その列に合うこと（`wr` の条件。以前の `Undoes.rows` は、どの状態にも求めていて、満たせなかった）。(2) スクリプトの前のそのテーブルに、列に合う行があり、内容が 1 つに決まること（`Stood`。モデルの外の前提）。(3) 中の文が、前からある変数を変えないこと（`made_restored` の `fresh`。書かれた文については、読み取りが断ることを `kept_variables` で示した。読んだ文までのつながりは、まだ述べていない）。(4) 行を控えるテーブルの名前のテーブルが、前に無いこと（`heldName`。`isScriptVar` は、この名前に当たらない） |
 
 ## テーブルについての文
 
