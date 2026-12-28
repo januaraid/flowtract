@@ -1,4 +1,4 @@
-import Flowtract.Viewer.Requirement
+import Flowtract.Viewer.Only
 
 /-!
 # Flowtract.Viewer.Overview — the projects, the overview of one with its purpose tree, the list of its requirements
@@ -87,7 +87,7 @@ def Ctx.goalRow (c : Ctx) : Nat → Json → Node
     let word := goalWord (J.s g "kind")
     let left := (P.goalStatus[id]?.map fun s => J.n s "notCounted").getD 0
     row (goalKey id) (c.kept (goalKey id) (J.s g "parent" == "")) (goalLevel g)
-      (when (word != "") [el .span [word] "gk"] ++ [el .span (tx (J.s g "title")) "gtt" [.title id]] ++ counts (goalCounts P id) ("g|" ++ id)
+      (when (word != "") [el .span [word] "gk"] ++ [el .span (tx (J.s g "title")) "gtt" [.title id]] ++ when (goalDepth g != 0) [el .span [.text id] "gid"] ++ counts (goalCounts P id) ("g|" ++ id)
         ++ when (left != 0) [el .span [tn s!"（数に入れていない要件 {left}）"] "meta"]
         ++ when (kids.isEmpty && rs.isEmpty) [el .span ["要件が挙がっていない"] "warn-i"])
       fun _ =>
@@ -142,7 +142,7 @@ def Ctx.targetBlock (c : Ctx) (name title : String) (confirm : List PremiseRow) 
   let ds := sqlDifferences sr
   let present := isPresent (some ts)
   let record := c.kfold ("rec|" ++ name) [if present then "検証の記録" else "保存された検証の記録"] fun _ => c.recordView ts sr
-  el .section ([el .h2 (when (title != "") [tn title, " "] ++ [code name]),
+  el .section ([sect (when (title != "") [tn title, " "] ++ [code name]),
       el .p [match sign with | some s => icon s | none => el .span ["⚠"] "ic" [.silent], " ", .text (J.s ts "headlineJa")]
         ("hline " ++ (sign.map (·.cls)).getD "ng") [.mark .of ("e|" ++ name), .mark .st headline]]
     ++ when (corresponds ts && !ds.isEmpty) [columnDifferences ds "仕様" "SQL"]
@@ -215,7 +215,7 @@ present result name the contracts themselves. -/
 def Ctx.declaredContracts (c : Ctx) : H :=
   let s := J.get c.P.cat "contracts"
   let xs := J.l s "contracts"
-  let title := el .h2 ["宣言した外部の処理の契約"] "" [.id "contracts"]
+  let title := sect ["宣言した外部の処理の契約"] "" [.id "contracts"]
   if J.has s "why" then [title, warn ["宣言した契約を読み取れませんでした。", tn (J.s s "why")]]
   else when (!xs.isEmpty) [title,
     el .p ["これらの処理を呼び出す検証対象の前提です。どの検証対象が呼び出すかは SQL で決まり、検証結果に示されます。実際の処理が契約を満たすことは、外部で確認します。"],
@@ -244,40 +244,44 @@ def Ctx.projectPage (c : Ctx) : Node :=
     ++ when (old.contains "project") [warn ["このカタログの内容は、現在の Lean のソースより古い可能性があります。"]]
     ++ when (old.contains "baseline") [warn ["比較元の内容は、比較元の現在の Lean のソースと違う可能性があります。"]]
     ++ (names.filter (hasResult ·.1)).map (fun n => c.targetBlock n.1 n.2 confirm)
-    ++ when (!lost.isEmpty) [el .section [el .h2 ["使えない検証結果のファイル"], el .ul (lost.map fun u =>
+    ++ when (!lost.isEmpty) [el .section [sect ["使えない検証結果のファイル"], el .ul (lost.map fun u =>
         el .li (code (J.s u "file") :: when (J.has u "target") ["（", code (J.s u "target"), "）"] ++ [tn ": ", tn (J.s u "textJa"),
           c.fold ("lost/" ++ J.s u "file") ["英語の原文"] (fun _ => [el .p [J.s u "text"] "meta" [.english]]) "sm"]))] "otr"]
-    ++ when (!bare.isEmpty) [el .section [el .h2 ["検証結果のない検証対象"], el .ul (bare.map fun n =>
+    ++ when (!bare.isEmpty) [el .section [sect ["検証結果のない検証対象"], el .ul (bare.map fun n =>
         el .li (when (n.2 != "") [tn (n.2 ++ " ")] ++ code n.1 :: c.outputColumns n.1)) "plain"] "otr"]
-    ++ when (!confirm.isEmpty) [el .h2 ["外部で確認する前提"] "" [.id "prem"], el .p [premiseSay P confirm], premiseTable confirm]
-    ++ when (!unused.isEmpty) [el .h2 ["証明に使用されなかった前提"], el .p ["この前提が必要か、関連する要件に不足がないかを確認してください。"], premiseTable unused]
+    ++ when (!confirm.isEmpty) [sect ["外部で確認する前提"] "" [.id "prem"], el .p [premiseSay P confirm], premiseTable confirm]
+    ++ when (!unused.isEmpty) [sect ["証明に使用されなかった前提"], el .p ["この前提が必要か、関連する要件に不足がないかを確認してください。"], premiseTable unused]
     ++ when (names.isEmpty || names.any fun n => !isPresent P.targetStatus[n.1]?) c.declaredContracts
-    ++ when (!goals.isEmpty) (el .h2 ["目的ツリー"] "" [.id "tree"] :: (if marks.isEmpty then [el .p []] else marks)
+    ++ when (!goals.isEmpty) (sect ["目的ツリー"] "" [.id "tree"] :: (if marks.isEmpty then [el .p []] else marks)
         ++ when (J.has status "goalsUnread") [warn [J.s (J.get status "goalsUnread") "textJa"]]
         ++ (J.l status "targets").flatMap (fun t => when (isPresent (some t) && J.s t "normalExecution" != "proved") (normalNote P (J.s t "target")))
         ++ c.treeView)
-    ++ when (!un.isEmpty) [el .h2 [tn s!"形式化していない条件（{un.length} 件）"] "" [.id "unf"], c.unformalizedView un]) "over"
+    ++ (when (!un.isEmpty) [sect [tn s!"形式化していない条件（{un.length} 件）"] "" [.id "unf"], c.unformalizedView un]
+    ++ [c.kfold "made" ["カタログを作った環境"] fun _ => [dl [kv "Lean の版" (textOr (J.s pj "lean") "記録されていない")]]])) "over"
 
 /-! ## The list of requirements -/
 
-def reqsPage (P : Project) : Node :=
+/-- The list; with `only`, of the requirements the difference names. -/
+def reqsPage (P : Project) (only : Bool := false) : Node :=
   let goals := !(J.l P.cat "goals").isEmpty
-  let line (r : Req) : H :=
+  let shown := P.listed only
+  let line (r : Req) (before : Option String) : H :=
     let it := r.item
     let here : Route := .project P.id (.req r.n none)
     let target := J.s it "target"
-    let before := if r.n == 0 then none else P.reqs[r.n - 1]?.map fun q => J.s q.item "target"
     let gs := goalsOf P r
-    when (before != some target && target != "") [el .tr [el .td ([tn "検証対象 ", code target, " "] ++ staleMark P it) "" [.colspan 5]] "catrow"]
+    when (before != some target && (target != "" || before.isSome))
+        [el .tr [el .td (if target = "" then ["対象を持たない要件"] else [tn "検証対象 ", code target, " "] ++ staleMark P it) "" [.colspan 5]] "catrow"]
     ++ [el .tr ([el .td [if isCommon it then "共通" else link here [J.s it "id"]] "rid",
         el .td (link here (if J.has it "title" then tx (J.s it "title") else ["（題名なし）"]) :: commonMark it)]
       ++ when goals [el .td (if gs.isEmpty then ["—"] else gs.map fun g => el .div [el .span [goalWord (J.s g "kind")] "gk", " ",
             link (.project P.id (.overview (.goal (J.s g "id")))) [if J.has g "title" then J.s g "title" else J.s g "id"]] "" [.title (J.s g "id")]) "meta glist"]
       ++ [el .td (orNone (counts (reqCounts P r) s!"q|{r.n}") "なし")]
-      ++ when P.delta.isSome [el .td (match P.mark? it with | some m => [markSpan m] | none => [])])]
+      ++ when P.delta.isSome [el .td (match P.mark? it with | some m => [markSpan m] | none => []) "mk"])]
   el .article (crumb P [" › 要件一覧"] :: el .h1 ["要件一覧"] :: legend (P.reqs.toList.map (reqCounts P))
     ++ (P.results.map (J.s · "target")).flatMap (contractNote P)
+    ++ onlyBar P only
     ++ [table' "st reqs" (["要件", "題名"] ++ (if goals then ["関連する目的・目標・手段"] else []) ++ ["条件"] ++ if P.delta.isSome then ["差分"] else [])
-      (P.reqs.toList.flatMap line)])
+      ((shown.zip (none :: shown.map fun q => some (J.s q.item "target"))).flatMap fun x => line x.1 x.2)])
 
 end Flowtract.Viewer
