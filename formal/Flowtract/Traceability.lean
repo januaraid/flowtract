@@ -29,7 +29,7 @@ import Flowtract.Verify.Shown
 import Flowtract.TrustBoundary
 import Flowtract.GoogleSql.Tree.NeverFails
 import Flowtract.Whole.Slice
-import Flowtract.Whole.Occurs
+import Flowtract.Whole.NotEmpty
 import Flowtract.Pipeline
 import Flowtract.Core.Examples
 import Flowtract.Examples.Fixtures
@@ -2899,7 +2899,7 @@ def requirements : List Entry := [
               how := "名前を書き誤った要件の写しで instruct を実行し、終了コードと理由を、verify のものと見比べる。" }]
           notFormal := "instruct は、検証と同じ判定（Verify.fault）の結果をそのまま返すが、そうしているのは検証器のプログラムのコードで、形式仕様の定義ではない。解消するには、instruct の終わり方を、検証の結果（Verify.outcome）と同じように形式仕様の定義にして、プログラムがそれを実行するようにする。" },
         statements := [] }],
-    theorems := [``Flowtract.Whole.one_table_verified, ``Flowtract.Whole.premises_met, ``Flowtract.Whole.concerned_printed, ``Flowtract.GoogleSql.Tree.agg_never, ``Flowtract.GoogleSql.Tree.place_never, ``Flowtract.GoogleSql.Tree.unstamped, ``Flowtract.Whole.run_of_order, ``Flowtract.Verify.unaccepted_not_established, ``Flowtract.Verify.no_proposition_not_established, ``Flowtract.Verify.established_denotes, ``Flowtract.Verify.established_deliverable, ``Flowtract.Verify.goal_post_iff, ``Flowtract.Verify.goal_success_iff, ``Flowtract.Verify.sat_iff, ``Flowtract.Verify.goals_iff, ``Flowtract.Verify.established, ``Flowtract.GoogleSql.Core.Closure.Goal.tables, ``Flowtract.Verify.outcome_lib_irrelevant, ``Flowtract.Verify.satGoal_nil, ``Flowtract.verify_isSound, ``Flowtract.classify_conditional_iff, ``Flowtract.type_mismatch_rejected, ``Flowtract.denote_weaken, ``Flowtract.correct_of_stronger_assumptions, ``Flowtract.observeWith_proved, ``Flowtract.Examples.EndToEnd.pipeline_goal, ``Flowtract.Examples.EndToEnd.pipeline_correct, ``Flowtract.Examples.EndToEnd.c_sound, ``Flowtract.Examples.EndToEnd.real_run_correct, ``Flowtract.Examples.EndToEnd.assumption_needed, ``Flowtract.legitimateInput_iff, ``Flowtract.assumptionsScopedOk_iff, ``Flowtract.typesOk_iff, ``Flowtract.verify_sound] },
+    theorems := [``Flowtract.Whole.one_table_verified, ``Flowtract.Whole.premises_met, ``Flowtract.Whole.established_occurs, ``Flowtract.Whole.concerned_printed, ``Flowtract.GoogleSql.Tree.agg_never, ``Flowtract.GoogleSql.Tree.place_never, ``Flowtract.GoogleSql.Tree.unstamped, ``Flowtract.Whole.run_of_order, ``Flowtract.Verify.unaccepted_not_established, ``Flowtract.Verify.no_proposition_not_established, ``Flowtract.Verify.established_denotes, ``Flowtract.Verify.established_deliverable, ``Flowtract.Verify.goal_post_iff, ``Flowtract.Verify.goal_success_iff, ``Flowtract.Verify.sat_iff, ``Flowtract.Verify.goals_iff, ``Flowtract.Verify.established, ``Flowtract.GoogleSql.Core.Closure.Goal.tables, ``Flowtract.Verify.outcome_lib_irrelevant, ``Flowtract.Verify.satGoal_nil, ``Flowtract.verify_isSound, ``Flowtract.classify_conditional_iff, ``Flowtract.type_mismatch_rejected, ``Flowtract.denote_weaken, ``Flowtract.correct_of_stronger_assumptions, ``Flowtract.observeWith_proved, ``Flowtract.Examples.EndToEnd.pipeline_goal, ``Flowtract.Examples.EndToEnd.pipeline_correct, ``Flowtract.Examples.EndToEnd.c_sound, ``Flowtract.Examples.EndToEnd.real_run_correct, ``Flowtract.Examples.EndToEnd.assumption_needed, ``Flowtract.legitimateInput_iff, ``Flowtract.assumptionsScopedOk_iff, ``Flowtract.typesOk_iff, ``Flowtract.verify_sound] },
   { id := "REQ-11",
     title := "要件が成り立たないとき、検査器が確認した反例だけを、形式モデル上の反例として示す",
     category := "証明と判定",

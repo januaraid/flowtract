@@ -421,6 +421,7 @@ import Flowtract.Assess.Collect
 import Flowtract.Assess.Refused
 import Flowtract.GoogleSql.Tree.Script.ReferenceChanges
 import Flowtract.Whole.Slice
+import Flowtract.Whole.NotEmpty
 import Flowtract.Whole.Occurs
 import Flowtract.Assess.Cause
 import Flowtract.Assess.Roots
