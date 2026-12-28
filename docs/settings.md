@@ -256,7 +256,7 @@ SQL に自分で書いた `CREATE TEMP TABLE` には、`OPTIONS` を付けられ
 | `sql_header` | 断る。dbt は、テーブルを書く前に、同じクエリを `sql_header` なしでもう一度実行するので、`sql_header` の要るクエリは必ず失敗する |
 | `partition_by`、`cluster_by` | 列と型を確認する事実として挙げる。中間テーブルにも付く |
 | `require_partition_filter`、`snapshot_table_column_names`、強制される `contract` | 断る |
-| `transaction: false` のフック | SQL が書かれていれば断る。モデルと違って、dbt が実行する |
+| `transaction: false` のフック | 断る。空のフックでも同じである。モデルと違って、dbt が実行し、その前に `commit;` を送る。開いたトランザクションが無いので、BigQuery が拒む（2026-12-28 に観察した） |
 | `target_schema`、`target_database`、`full_refresh` | 影響しない |
 
 クエリが、dbt の加える列と同じ名前の列や、`dbt_change_type`、`dbt_unique_key` で始まる名前の列を出力すれば、断る。
