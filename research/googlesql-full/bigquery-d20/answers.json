@@ -489,10 +489,12 @@
     "answer": "different = 0"
    },
    "R4/R5": {
+    "runs": 1,
     "statements": 6,
     "answer": "accepted"
    },
    "R6": {
+    "runs": 1,
     "statements": 35,
     "answer": "accepted"
    },
@@ -511,6 +513,7 @@
    },
    "control": {
     "tries": "SUM(v) over the whole table",
+    "runs": 1,
     "answer": "fails",
     "message": "integer overflow"
    }
