@@ -1,6 +1,6 @@
 import Flowtract.Words.Parts.Connected
 import Flowtract.Verify.SameTime
-import Flowtract.Translate.Called
+import Flowtract.Translate.CalledContracts
 import Flowtract.Adapter.SettingsShown
 import Flowtract.SelfDescription.Shown
 import Flowtract.Verify.Lifted

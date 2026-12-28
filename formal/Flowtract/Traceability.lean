@@ -62,7 +62,7 @@ import Flowtract.Viewer.ColumnsShown
 import Flowtract.SelfDescription.Shown
 import Flowtract.Verify.PackageShown
 import Flowtract.Verify.ExpectedSchema
-import Flowtract.Translate.Called
+import Flowtract.Translate.CalledContracts
 import Flowtract.Verify.SameTime
 import Flowtract.Adapter.SettingsShown
 import Flowtract.Viewer.CounterexampleShown

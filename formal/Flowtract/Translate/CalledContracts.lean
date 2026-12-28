@@ -1,7 +1,7 @@
 import Flowtract.Translate.StepSound
 
 /-!
-# Flowtract.Translate.Called — every external processing that a delivered translation calls has a contract
+# Flowtract.Translate.CalledContracts — every external processing that a delivered translation calls has a contract
 
 The check of types gives no type to a call without a contract. So in a delivered translation, whose queries have types in every case, each called processing
 is one of the contracts that the translation carries.
