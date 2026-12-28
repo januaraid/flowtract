@@ -1045,7 +1045,7 @@ theorem assembled_concerned {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree
     (q : String) (h2 : q ∈ Adapter.outsidePremises f.static.report.reading) (h1 : e.raw.concerned q = true) :
     q ∈ (assembled sha i f p cs).readingPremises ∧ e.raw.name ∈ (assembled sha i f p cs).concerning q := by
   obtain ⟨x, hx, hxq, hn⟩ := Adapter.concernedNodes_mem (List.mem_map_of_mem he) h2 h1
-  refine ⟨?_, List.mem_flatMap.2 ⟨x, List.mem_filter.2 ⟨List.mem_append_left _ hx, beq_iff_eq.2 hxq⟩, hn⟩⟩
+  refine ⟨?_, List.mem_flatMap.2 ⟨x, List.mem_filter.2 ⟨List.mem_append_left _ (List.mem_append_left _ hx), beq_iff_eq.2 hxq⟩, hn⟩⟩
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ ?_))
   rcases Adapter.closurePremises_spec _ (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) _ h2 with h | ⟨-, h, -⟩ | ⟨h, -⟩
   · exact h
@@ -2641,12 +2641,17 @@ theorem step_versions : ∀ n ∈ d.nodes, ∀ v ∈ pastReads n.stage,
   simpa [Delivered.stages, Function.comp_def] using (pastFault?_none hp).2 (n.name, n.columns, n.stage) (List.mem_map.2 ⟨n, hn, rfl⟩) v hv
 
 omit h in
-theorem droppedNodes_mem {n : String} {x : GoogleSql.Core.Stage} {post : GoogleSql.Core.Stages} {q : Rel} (hq : q ∈ Delivered.plansOf x) :
+theorem named_concerned {l : List (String × List String)} {p n : String} {ns : List String} (h : (p, ns) ∈ l) (hn : n ∈ ns) :
+    n ∈ (l.filter (·.1 == p)).flatMap (·.2) :=
+  List.mem_flatMap.2 ⟨(p, ns), List.mem_filter.2 ⟨h, beq_self_eq_true p⟩, hn⟩
+
+omit h in
+theorem droppedNodes_mem {n : String} {x : GoogleSql.Core.Stage} {post : GoogleSql.Core.Stages} {q : GoogleSql.Core.Rel} (hq : q ∈ Delivered.plansOf x) :
     ∀ {pre : GoogleSql.Core.Stages} {vs : GoogleSql.Core.Views} {ms : GoogleSql.Core.ViewFolds}, vs.FoldAs ms →
       ((viewsAfter vs pre).plan q).foldsDropped = true → n ∈ droppedNodes ms (pre ++ (n, x) :: post)
   | [], vs, ms, h, hf => by
     refine List.mem_append_left _ ?_
-    rw [ite_eq_left (List.any_eq_true.2 ⟨q, hq, by rw [Rel.foldedBy_eq h]; exact hf⟩)]
+    rw [ite_eq_left (List.any_eq_true.2 ⟨q, hq, by rw [GoogleSql.Core.Rel.foldedBy_eq h]; exact hf⟩)]
     exact List.mem_singleton.2 rfl
   | (m, y) :: pre, vs, ms, h, hf => by
     refine List.mem_append_right _ ?_
@@ -2671,7 +2676,7 @@ theorem step_dropped : ∀ pre n x post, d.stages = pre ++ (n, x) :: post → �
   obtain ⟨f, p, cs, -, ⟨_, _, rfl⟩, -, hnames, -, -, -⟩ := run_assembled (step_done h)
   intro pre n x post e q hq hf
   have es : (assembled sha i f p cs).stages = cs.map fun x => (x.name, x.stage) := by
-    have := congrArg (List.map fun x : String × List (String × SqlType) × GoogleSql.Core.Stage => (x.1, x.2.2)) (assembled_nodes (sha := sha) (i := i) (f := f) hnames).1
+    have := congrArg (List.map fun x : String × List (String × GoogleSql.Core.SqlType) × GoogleSql.Core.Stage => (x.1, x.2.2)) (assembled_nodes (sha := sha) (i := i) (f := f) hnames).1
     simpa [Delivered.stages, List.map_map, Function.comp_def] using this
   have hm : n ∈ droppedNodes [] (cs.map fun x => (x.name, x.stage)) := by
     rw [← es]
@@ -2680,7 +2685,7 @@ theorem step_dropped : ∀ pre n x post, d.stages = pre ++ (n, x) :: post → �
   · refine List.mem_append_right _ (List.mem_append_right _ ?_)
     rw [ite_eq_right (by simp only [List.isEmpty_iff]; exact List.ne_nil_of_mem hm)]
     exact List.mem_singleton.2 rfl
-  · refine List.mem_flatMap.2 ⟨(droppedPremise, droppedNodes [] (cs.map fun x => (x.name, x.stage))), List.mem_filter.2 ⟨List.mem_append_right _ (List.mem_append_right _ ?_), beq_self_eq_true _⟩, hm⟩
+  · refine named_concerned (List.mem_append_right _ ?_) hm
     split
     · rename_i hn; rw [hn] at hm; cases hm
     · exact List.mem_singleton.2 rfl
