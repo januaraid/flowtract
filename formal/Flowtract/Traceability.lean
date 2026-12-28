@@ -95,6 +95,7 @@ import Flowtract.SelfDescription.Notes
 import Flowtract.Translate.Refusal
 import Flowtract.Translate.Ends
 import Flowtract.Translate.Kept
+import Flowtract.Translate.Checked
 import Flowtract.Translate.Lifted
 import Flowtract.Translate.QueryNames
 import Flowtract.Translate.Relations
@@ -1675,7 +1676,7 @@ def requirements : List Entry := [
             "問い合わせ 1 つで作るノードの解析木は、成果物にあるそのノードのコンパイル済み SQL（プログラムが作るテーブルでは、契約から書いた問い合わせ）から作った要求への答えを読んだものである。読むテーブルが増分更新のものなら、その名前だけを、更新後の内容の名前に替える（step_origin）。行が期限で消えるテーブルを読むか作るときだけ、消えうる行が欠けていてもよいことを書き加える。",
             "前後に文を実行するノードと増分更新のノードの解析木は、成果物から組み立てた、実行する文のそれぞれへの答えを読み、途中の内容ごとのノードに直したものである（step_origin）。前後に文を実行する論理ビューでは、直した並びに残るのは、ビューの問い合わせだけである。直したノードが文の列と同じ結果を許すことは、別の条件が述べる。行も列も変えないので読み飛ばした文は、外部で確認する前提に挙げる。",
             "テーブルを読む論理ビューが対象のときは、テーブルができた後に 1 回読んだ結果として扱う。対象の論理ビューの行は、保存するときの変換を受けない。NULL の配列は NULL のままである（step_view_rows）。"]]
-          limits := "実行する文の並びが、Dataform や dbt が実際に送るものと同じであることは、述べない。"
+          limits := "実行する文の並びが、Dataform や dbt が実際に送るものと同じであることは、述べない。step_origin は、問い合わせ 1 つで作るノードについて、答えを読む前に、値の意味を持たない列としてどの列の型を書き直したかを述べない。"
           outOfScope := "渡された答えが、その依頼に対する解析器の答えであること。" },
         statements := [``Flowtract.Translate.step_checked, ``Flowtract.Translate.step_origin, ``Flowtract.Translate.step_view_rows] },
       { title := "古い分割の行が期限で消えるテーブルは、読む場所ごとに、期限に達しうる分割の行が欠けていてもよいものとして変換され、期限に達しない分割の行は残り、そのようなテーブルを読みも作りもしないノードの文は変わらない",
@@ -1920,15 +1921,15 @@ def requirements : List Entry := [
       { title := "依存閉包の中のマテリアライズドビューは、作成と更新の計算と、読む文に見える問い合わせの結果との両方として変換され、作成と更新の失敗が無いことも正常実行に含まれる。対象のマテリアライズドビューは、読む時点についての前提とともに変換される",
         description := {
           summary := "マテリアライズドビューは、BigQuery が問い合わせの結果を持ち、もとのテーブルが変わると更新するビューである。読む文には、もとのテーブルのいまの内容での結果が見える。誰も読まなくても、作成と更新が失敗すれば実行は失敗するので、その計算もモデルに入る。"
-          technical := "変換したノードの形は step_materialized が、作成と更新の計算が失敗しないことは kept_never_fails が、断らなかったマテリアライズドビューの性質は cachedFault?_sound と step_cached が、古い行を返してよい対象の性質は cachedFault?_stale が、対象の列の性質は cachedFault?_reading が、保存した値と計算した値のどちらも許されることは answered_ev が述べる。渡された変換のノードは、この検査を、並びとしてそのまま通っている（step_kept_checked）。依存閉包の中のものは、古い行を返してよいと宣言されていない（step_kept_current）。"
-          limits := "answered_ev は、問い合わせの出力の列の型と、結果の行についての仮定の下で述べる。渡された変換のマテリアライズドビューがそれを満たすことは、定理になっていない。検査が見る計画は、期限で行が消えることか、保存した値と計算した値の違いを変換が書き加えたビューでは、同じ SQL への答えを読んだ、書き加えの無い文の計画であり、そのほかでは、渡された計画そのものである（step_kept_checked）。前者が、渡された計画と、書き加えのほかで同じであることは、定理になっていない。BigQuery が、保存した行と計算し直した行を合わせて、いつも問い合わせの結果のとおりに答えることは、文書による仮定である。古い行を返してよいと宣言されたもの（max_staleness など）が対象のときは、答えのもとになる内容の時点が、テーブルごと、パーティションごとに違いうることを含めて、外部で確認する前提として示し、パイプラインのテーブルの、どの 1 回の実行にも無い組み合わせがありうるものは断る。返る行が最新であることは述べない。保存すると、NULL の配列は空の配列に、FLOAT64 の -0.0 は 0.0 になる。列そのものが FLOAT64 か配列なら、どちらの値でも読まれうるものとして変換する。STRUCT や配列の中にそのような値がある列は、対象でも断る。依存閉包の中では、時刻、事実だけが分かっている関数、外部の処理を使うものと、古い行を返してよいと宣言されたものも、理由つきで断る。実行がもとのテーブルを作り直すのに、dbt がビューを作り直さないものも断る（kept_over_replaced_unsupported）。プロジェクトの外の処理がもとのテーブルを作り直していないことは、外部で確認する前提である。"
+          technical := "変換したノードの形は step_materialized が、作成と更新の計算が失敗しないことは kept_never_fails が、断らなかったマテリアライズドビューの性質は cachedFault?_sound と step_cached が、古い行を返してよい対象の性質は cachedFault?_stale が、対象の列の性質は cachedFault?_reading が、保存した値と計算した値のどちらも許されることは answered_ev が述べる。渡された変換のノードは、この検査を、並びとしてそのまま通っている（step_kept_checked）。検査が見る計画と渡された計画の関係は step_view_plans が述べる。依存閉包の中のものは、古い行を返してよいと宣言されていない（step_kept_current）。"
+          limits := "answered_ev は、問い合わせの出力の列の型と、結果の行についての仮定の下で述べる。渡された変換のマテリアライズドビューがそれを満たすことは、定理になっていない。検査が見る計画は、期限で行が消えることか、保存した値と計算した値の違いを変換が書き加えたビューでは、同じ SQL への答えを読んだ、書き加えの無い文の計画であり、そのほかでは、渡された計画そのものである（step_kept_checked）。前者と渡された計画の違いは、その書き加えと、更新されるテーブルを読む名前を更新の後の内容の名前に替えたことと、ビューとしての形だけで、2 つの文は、同じ内容を述べる宣言で変換される（step_view_plans）。宣言が同じ内容であることは、前のノードか、操作の残すテーブルの名前が @after で終わらないことを仮定する。解析器の答えを読む前に、値の意味を持たない列としてどの列の型を書き直したかは、述べない。BigQuery が、保存した行と計算し直した行を合わせて、いつも問い合わせの結果のとおりに答えることは、文書による仮定である。古い行を返してよいと宣言されたもの（max_staleness など）が対象のときは、答えのもとになる内容の時点が、テーブルごと、パーティションごとに違いうることを含めて、外部で確認する前提として示し、パイプラインのテーブルの、どの 1 回の実行にも無い組み合わせがありうるものは断る。返る行が最新であることは述べない。保存すると、NULL の配列は空の配列に、FLOAT64 の -0.0 は 0.0 になる。列そのものが FLOAT64 か配列なら、どちらの値でも読まれうるものとして変換する。STRUCT や配列の中にそのような値がある列は、対象でも断る。依存閉包の中では、時刻、事実だけが分かっている関数、外部の処理を使うものと、古い行を返してよいと宣言されたものも、理由つきで断る。実行がもとのテーブルを作り直すのに、dbt がビューを作り直さないものも断る（kept_over_replaced_unsupported）。プロジェクトの外の処理がもとのテーブルを作り直していないことは、外部で確認する前提である。"
           scene := some {
             who := "集計をマテリアライズドビューに置き、それを読むテーブルを作っているデータ開発者"
             situation := "そのテーブルの要件を検証したいが、途中にマテリアライズドビューがある"
             wants := "マテリアライズドビューがあっても検証でき、その更新の失敗が見落とされず、行の新しさについて何を確認すればよいかが分かる" } },
         statements := [``Flowtract.Translate.step_materialized, ``Flowtract.GoogleSql.Core.Stages.kept_never_fails,
           ``Flowtract.Translate.cachedFault?_sound, ``Flowtract.Translate.cachedFault?_stale, ``Flowtract.Translate.cachedFault?_reading, ``Flowtract.Translate.step_cached, ``Flowtract.GoogleSql.Tree.Stmt.answered_ev, ``Flowtract.Translate.answers_free,
-          ``Flowtract.Adapter.Dbt.kept_over_replaced_unsupported, ``Flowtract.Translate.step_kept_checked, ``Flowtract.Translate.step_kept_current] },
+          ``Flowtract.Adapter.Dbt.kept_over_replaced_unsupported, ``Flowtract.Translate.step_kept_checked, ``Flowtract.Translate.step_view_plans, ``Flowtract.Translate.step_kept_current] },
       { title := "SQL が読むテーブルが、宣言された依存先に無いか、ノード自身であれば、変換は終了コード 3 で断る。依存先に挙げた Dataform のアサーションのビューを読むクエリがあれば、終了コード 4 で断る",
         description := {
           summary := "それより前の判定（成果物、解析器、スキーマの宣言、ノードの種類）を通ったときのことである。どちらが正しいかを推測せず、食い違いとして断る。宣言された依存先を SQL が読まないことは、食い違いとしない。アサーションへの依存は実行の順序だけに使い、そのビューの行については何も分からないので、読むクエリは対応範囲の外である。"
@@ -1999,9 +2000,10 @@ def requirements : List Entry := [
           technical := "渡された変換のどのスクリプトでも、トランザクションの始まりから終わりまでの、どの 2 つの文も、使う時刻は同じ種類である。文が呼び出すスクリプトの関数の本体の中のものも数える（step_one_clock）。ビューの問い合わせは、読む文の一部として動くが、スクリプトの文には現れない。そこで、トランザクションを開くスクリプトが読むどのビューも、それが読むビューを開いた計画の全体で、値が実行の時刻によりうる関数を呼び出さない（step_clock_views）。"
           limits := [.list [
             "トランザクションの外の文が読むビューも、同じノードのスクリプトがトランザクションを開くなら断る。",
+            "検査が見るビューの計画は、期限で行が消えることか、保存した値と計算した値の違いを変換が書き加えたビューでは、書き加える前で、更新されるテーブルを読む名前を替える前のものである。それと渡された計画の違いが、その 2 つと、ビューとしての形だけであることは、step_view_plans が述べる。",
             "書式を指定した CAST がどちらの時点を使うかは、公式の文書に無いので、ほかのどの種類とも違うものとして扱う。"]]
           trust := "どの関数が、トランザクションの始まりと文の始まりのどちらの時点を使うか（GoogleSql.Tree.nowKind?）と、値が実行の時刻によりうる関数の見分け方が正しいこと。" },
-        statements := [``Flowtract.Translate.step_one_clock, ``Flowtract.Translate.step_clock_views, ``Flowtract.Translate.clockFault?_none] },
+        statements := [``Flowtract.Translate.step_one_clock, ``Flowtract.Translate.step_clock_views, ``Flowtract.Translate.step_view_plans, ``Flowtract.Translate.clockFault?_none] },
       { title := "列の既定の値に書かれた CURRENT_TIMESTAMP の値は、NULL ではない TIMESTAMP の値とだけされ、同じ文の CURRENT_TIMESTAMP と等しいとはされない",
         description := {
           summary := "BigQuery は、既定の値を、行を書く時に計算する。その時点は、文の始まりの時点とは違いうる。"
@@ -2227,7 +2229,7 @@ def requirements : List Entry := [
           confirm := [
             { what := "マテリアライズドビューの問い合わせと、読む文に渡る内容の対応"
               how := "translate の出力で、ビューの節の計画がそのビューの SQL のとおりであり、読む文が、そのビューの名前を読んでいることを見る。" }]
-          notFormal := "まだ証明していない。answered_ev の仮定を、変換の結果から示す証明が残っている。検査した計画が何の計画であるかは、step_kept_checked が述べる。そのどちらかを変換が書き加えたビュー（期限で行が消えること、保存した値と計算した値の違い）で、それが渡された計画と、書き加えのほかで同じであることの証明も残っている。" },
+          notFormal := "まだ証明していない。answered_ev の仮定を、変換の結果から示す証明が残っている。検査した計画が何の計画であるかは step_kept_checked が、それと渡された計画の違いが、期限で行が消えることと、保存した値と計算した値の違いの書き加え、更新されるテーブルを読む名前の替え、ビューとしての形だけであることは step_view_plans が述べる。" },
         statements := [] },
       { title := "EXECUTE IMMEDIATE で実行する文字列の文からは、その前にスクリプトが宣言したどの変数も見えない",
         description := {
@@ -4509,7 +4511,7 @@ def requirements : List Entry := [
             situation := "テーブルの有無や、作り直しを許すかどうかによって、動く文が変わる"
             wants := "どの場合についても、形式モデルに足りない結果や余分な結果が無いことを確かめる" }
           technical := "どの処理が実行されうるかは Update.segment_iff が、文の並びとノードの一致は script_nodes が、渡された変換の文の並びが、成果物の宣言から組み立てた文への解析器の答えから来ることは step_origin が述べる。証明目標で示したことが、文の並びを直したノード（解析木）のどの実行でも成り立つことは step_preserved が述べる。"
-          limits := "script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。渡された変換の全体では、変換の検査からこれらを導いた step_statements が述べる。失敗について一致を述べるのは、失敗しうるかどうかだけで、エラーの種類と、途中で失敗した後のテーブルの内容は述べない。形式モデルに直せない文を含む処理は、対応範囲外として断る。比べる相手は、読み取った後の文の並びである。変数と、スクリプトで定義した関数の呼び出しの置き換えは、Jobs.reads と Jobs.nodes が、元の文に許される結果が失われないという向きだけで、エラーの一部を除いて述べる。分岐、繰り返し、EXECUTE IMMEDIATE、手続きの呼び出し、ROLLBACK を文に書き直すことが、元のスクリプトの意味を保つことは、REQ-07 の条件「書かれたスクリプトに許される結果とエラーは、渡された変換が形式モデルに直した文にも許される」が扱う。行も列も変えないので読み飛ばした文が成功することは、外部で確認する前提である。外部の処理の答えは、契約の範囲で、文と形式モデルに同じものを与える。"
+          limits := "step_origin は、問い合わせ 1 つで作るノードについて、答えを読む前に、値の意味を持たない列としてどの列の型を書き直したかを述べない。script_nodes と one_statement は、翻訳が書き加える関数（ROW_NUMBER など）が GoogleSQL の意味を持つことと、更新前の内容が列の型のテーブルに保存された値であることを仮定する。渡された変換の全体では、変換の検査からこれらを導いた step_statements が述べる。失敗について一致を述べるのは、失敗しうるかどうかだけで、エラーの種類と、途中で失敗した後のテーブルの内容は述べない。形式モデルに直せない文を含む処理は、対応範囲外として断る。比べる相手は、読み取った後の文の並びである。変数と、スクリプトで定義した関数の呼び出しの置き換えは、Jobs.reads と Jobs.nodes が、元の文に許される結果が失われないという向きだけで、エラーの一部を除いて述べる。分岐、繰り返し、EXECUTE IMMEDIATE、手続きの呼び出し、ROLLBACK を文に書き直すことが、元のスクリプトの意味を保つことは、REQ-07 の条件「書かれたスクリプトに許される結果とエラーは、渡された変換が形式モデルに直した文にも許される」が扱う。行も列も変えないので読み飛ばした文が成功することは、外部で確認する前提である。外部の処理の答えは、契約の範囲で、文と形式モデルに同じものを与える。"
           trust := "枠組みが実際に、組み立てたとおりの文を送ること。" },
         statements := [``Flowtract.GoogleSql.Tree.script_nodes, ``Flowtract.Translate.step_statements, ``Flowtract.GoogleSql.Core.Update.segment_iff, ``Flowtract.Translate.step_origin, ``Flowtract.Translate.step_converts, ``Flowtract.Translate.step_preserved, ``Flowtract.Translate.Jobs.reads, ``Flowtract.Translate.Jobs.nodes] },
       { title := "作成・増分実行・全件更新のどの場合も、更新の後のテーブルの列は、読み取った出力の列と、名前・型・順序まで同じである",
