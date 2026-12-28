@@ -188,6 +188,22 @@ def endsStatement (s : String) : Bool :=
 /-- 意味: 空白だけの文字列かどうか。ツールは、空白だけの SQL を送らない。 -/
 def blankText (s : String) : Bool := s.toList.all Char.isWhitespace
 
+/-- BigQuery answers a job whose text is only a comment, only `;`, or both, with a syntax error (tried once for each form, 2026-12-28; an observation, not a statement of the documentation). A comment beside a statement is harmless.
+
+意味: 空白だけではないが、文を 1 つも含まない文字列であること。注釈と `;` だけからなる。これだけを 1 つのジョブとして送る実行は、いつも失敗する。
+
+例: `-- note`、`/* note */ ;`。 -/
+def noStatement (s : String) : Bool := !blankText s && (GoogleSql.Lex.solid (GoogleSql.Lex.lex s.toList)).all (·.is ';')
+
+/-- The grammar of GoogleSQL has no empty statement, so that a semicolon without one is a mistake also beside other statements. Neither tool takes such a semicolon away.
+
+意味: 注釈のほかには `;` しか含まない文字列であること。ほかの文と同じジョブで送られても、その `;` の前に文が無い。
+
+例: `; -- note`。 -/
+def emptyStatement (s : String) : Bool := noStatement s && !(GoogleSql.Lex.solid (GoogleSql.Lex.lex s.toList)).isEmpty
+
+#guard ["-- note", "/* note */", ";", "-- note\n;"].all noStatement && !noStatement "-- note\nselect 1" && !noStatement " \n" && emptyStatement "/* a */ ;" && !emptyStatement "-- note"
+
 /-- What `str.isspace` of Python says of one character; `str.strip`, by which dbt trims a hook, takes these off.
 
 意味: Python が空白とみなす文字。`Char.isWhitespace` のほかに、改行しない空白（U+00A0）や全角の空白（U+3000）を含む。 -/

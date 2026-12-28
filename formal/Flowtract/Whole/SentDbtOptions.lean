@@ -112,7 +112,7 @@ theorem escaped_json (s : String) : Adapter.Dbt.jsonEscaped s = escaped s := by
 theorem pairs_text {l : List (String × Json)} {t : String} (h : pythonPairs l = some t) :
     ∃ r : List (String × String), l = r.map (fun x => (x.1, Json.str x.2)) ∧ t = "[" ++ ", ".intercalate (r.map pairText) ++ "]" := by
   have all : ∀ (l : List (String × Json)) (ps : List String), (l.mapM fun kv => do
-      let one (s : String) : Option String := if s.toList.all fun c => ' ' ≤ c && c ≤ '~' && c != '\'' && c != '\\' then some ("'" ++ s ++ "'") else none
+      let one (s : String) : Option String := if s.toList.all printedAlone then some ("'" ++ s ++ "'") else none
       some ("(" ++ (← one kv.1) ++ ", " ++ (← kv.2.str?.bind one) ++ ")")) = some ps →
       ∃ r : List (String × String), l = r.map (fun x => (x.1, Json.str x.2)) ∧ ps = r.map pairText := by
     intro l

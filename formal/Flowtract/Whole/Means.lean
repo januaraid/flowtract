@@ -187,7 +187,7 @@ def Upon (k k' : Option String) : Prop := k = k' ∨ k' = none ∨ ∃ a b, k = 
 
 /-- 意味: 前提 `q` が、起きないことのほかに、この実行について述べること。`all` は、プロジェクトの契約の定数。`i` は検証の入力、`c` は実行の場合で、対象の名前のほかは、大きさについての前提だけが使う（ファイルの初めに書いた、ただ 1 つの例外）。
 
-* `reading` — 名前に在るものについての 2 つの文は、挙げたノードの名前に、実行の前に在ったものを述べる。ほかの文は、起きないことだけを述べる
+* `reading` — 名前に在るものについての 4 つの文は、挙げたノードの名前に、実行の前に在ったものを述べる。ほかの文は、起きないことだけを述べる。マテリアライズドビューの名前についての文は、`Thing` に形が無いので、まだ何も述べない
 * `existingSchema` — 実行の前にテーブルが在れば、その列は、期待する列のとおりで、行は、その型の値を持つ
 * `inputSchema` — `Kept`
 * `contract` — この実行で行われたどの文の時刻でも、外部の処理は、契約に従う。対象がビューなら、読む者の時刻でも
@@ -197,7 +197,9 @@ def Upon (k k' : Option String) : Prop := k = k' ∨ k' = none ∨ ∃ a b, k = 
 def States (i : Input) (all : List GoogleSql.Core.Contract) (c : Case) : PrintedPremise → Prop
   | .premise (.noInterference _) | .premise .standardUpdate | .sqlValidity | .statementSuccess _ _ | .rowsVisible _ => True
   | .reading text ns => (text = Adapter.plainObjectsPremise → ∀ n ∈ ns, S.site.start (.table n) ≠ some (some .other)) ∧
-      (text = Adapter.viewOverViewPremise → ∀ n ∈ ns, ∀ x, S.site.start (.table n) = some (some x) → (∃ q, x = .view q) ∨ S.look.asked = true)
+      (text = Adapter.viewOverViewPremise → ∀ n ∈ ns, ∀ x, S.site.start (.table n) = some (some x) → (∃ q, x = .view q) ∨ S.look.asked = true) ∧
+      (text = Adapter.incrementalOverPremise → ∀ n ∈ ns, S.site.start (.table n) ≠ some (some .other)) ∧
+      (text = Adapter.snapshotOverPremise → ∀ n ∈ ns, ∀ x, S.site.start (.table n) = some (some x) → ∃ cs l, x = .rows cs l)
   | .premise (.existingSchema e) => ∀ cs l, S.site.start (.table e.table) = some (some (.rows cs l)) → cs.Meet e.columns ∧ ∀ r ∈ l, GoogleSql.Core.Row.Typed r (e.columns.map (·.type))
   | .premise (.inputSchema t) => S.Kept t
   | .contract _ reader x => ∀ y, (x.apart reader).of? all = some y → ∀ k u, S.Stands k u → (S.answers k u).Conforms [(x.apart reader).seen y]

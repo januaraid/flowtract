@@ -70,6 +70,7 @@ import Flowtract.Words.Parts.Sizes
 import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
+import Flowtract.Words.Parts.WordsRead
 import Flowtract.Words.Parts.Before
 import Flowtract.Words.Parts.PartCopies
 import Flowtract.Words.Parts.Names

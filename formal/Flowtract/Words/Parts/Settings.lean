@@ -358,6 +358,9 @@ reading_noun dataformPlainFields : "Dataform の増分更新をしないテー�
 reading_noun dataformOperationFields : "Dataform の操作のキーの表" := Adapter.Dataform.operationFields
 reading_phrase dataformSent (texts : List String) : "{texts}から、空白だけのものを除いた SQL の一覧" note "空白だけの SQL は、ツールが送らない。" := Adapter.Dataform.sent texts
 reading_phrase dataformScriptJob (before after : List String) : "前の SQL {before}、本体の文、後の SQL {after}の順に並べた 1 つのジョブ" := Adapter.Dataform.scriptJob before after
+reading_phrase dataformIdleTexts (r : Adapter.Runs) : "{r}の SQL のうち、文を含まないので実行がいつも失敗するものの一覧" := Adapter.Dataform.idleTexts r
+reading_phrase scriptNoStatement (s : String) : "{s}が、空白だけではないが、文を 1 つも含まないかどうか" := Adapter.noStatement s
+reading_phrase scriptEmptyStatement (s : String) : "{s}が、注釈のほかに `;` しか含まないかどうか" := Adapter.emptyStatement s
 reading_phrase dataformOpenTexts (r : Adapter.Runs) : "{r}の SQL のうち、注釈か引用符が閉じないまま終わるものの一覧" := Adapter.Dataform.openTexts r
 reading_phrase dataformOtherNodes (kind : String) (a : Adapter.Json) : "種別{kind}の Dataform のアクション{a}から読み取ったノードの一覧"
   note "ノートブック、データ準備、プロパティグラフなど。target と targets の名前ごとに 1 つ。" := Adapter.Dataform.otherNodes kind a
@@ -428,10 +431,10 @@ reading_phrase dbtWithCustom (custom : Bool) (table : List Adapter.Field) (obj :
   note "加えないときは、dbt 2 の定める名前のキーだけを、対応しない設定として加える。dbt は、利用者が決めた名前のキーを設定と列の記述に書くことを許す。" := Adapter.Dbt.withCustom custom table obj
 reading_phrase dbtHookProblems (c : Adapter.Dbt.Context) (key : String) (e : Adapter.Json) :
     "dbt のモデル{e}の、名前{key}のフックのうち実行されるもので、送られる SQL を成果物から決められないものの一覧（文脈は{c}）"
-  note "SQL が無いもの、値の決まらない Jinja が残るもの、注釈か引用符が閉じないまま終わるもの。" := Adapter.Dbt.hookProblems c key e
+  note "SQL が無いもの、値の決まらない Jinja が残るもの、注釈か引用符が閉じないまま終わるもの、文を含まないもの。" := Adapter.Dbt.hookProblems c key e
 reading_phrase dbtHeaderProblems (what : String) (e : Adapter.Json) :
     "dbt のモデル{e}の sql_header が、後ろに続く文と分けられない理由の一覧（報告に添えるコンパイル結果の説明は{what}）"
-  note "セミコロンで終わらないものと、文字列でないもの。無いか空白だけなら空。" := Adapter.Dbt.headerProblems what e
+  note "セミコロンで終わらないもの、文字列でないもの、注釈のほかにセミコロンしか無いもの。無いか空白だけなら空。" := Adapter.Dbt.headerProblems what e
 reading_phrase dbtEnforced (e : Adapter.Json) : "dbt のモデル{e}が契約の強制を宣言しているかどうか" := Adapter.Dbt.enforced e
 reading_phrase dbtHasConstraint (kind : String) (c : Adapter.Json) : "{c}の制約の一覧に、種類{kind}の制約があるかどうか" := Adapter.Dbt.hasConstraint kind c
 reading_phrase dbtConstraintOk (x : Adapter.Json) : "制約{x}が、契約の意味を変えない形で書かれているかどうか"

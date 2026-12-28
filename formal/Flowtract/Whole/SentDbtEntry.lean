@@ -62,11 +62,21 @@ def escaped (s : String) : String := String.join (s.toList.map escapedChar)
 
 #guard escaped "a\"b\\\n注\x7f😀" == "a\\\"b\\\\\\n\\u6ce8\\u007f\\ud83d\\ude00"
 
-/-- 意味: Python が、名前と値の組の一覧を書いたもの。引用符、`\`、ASCII の外の文字を含むものは「なし」。 -/
+/-- 意味: Python が、単引用符の中に、そのまま書く文字（CPython 3.13、`Objects/unicodeobject.c` の `unicode_repr`）。ASCII の、引用符と `\` のほかの印字できる文字と、印字できる文字だけからなる、次の範囲の文字。
+ラテン文字とギリシャ文字（U+00A1 から。U+00AD を除く）、キリル文字、ヘブライ文字、アラビア文字、デーバナーガリー、タイ文字、日本語の記号とかな、漢字、ハングル。印字できるほかの文字は、ここには挙げない。 -/
+def printedAlone (c : Char) : Bool :=
+  (' ' ≤ c && c ≤ '~' && c != '\'' && c != '\\') ||
+    [(0xa1, 0xac), (0xae, 0x377), (0x400, 0x52f), (0x5d0, 0x5ea), (0x621, 0x64a), (0x904, 0x939), (0xe01, 0xe3a), (0x1e00, 0x1eff), (0x3001, 0x303f), (0x3041, 0x3096), (0x3099, 0x30ff), (0x4e00, 0x9fef), (0xac00, 0xd7a3)].any
+      fun r => decide (r.1 ≤ c.toNat) && decide (c.toNat ≤ r.2)
+
+/-- 意味: Python が、名前と値の組の一覧を書いたもの。`printedAlone` でない文字を含むものは「なし」。 -/
 def pythonPairs (l : List (String × Json)) : Option String := do
-  let one (s : String) : Option String := if s.toList.all fun c => ' ' ≤ c && c ≤ '~' && c != '\'' && c != '\\' then some ("'" ++ s ++ "'") else none
+  let one (s : String) : Option String := if s.toList.all printedAlone then some ("'" ++ s ++ "'") else none
   let ps ← l.mapM fun kv => do some ("(" ++ (← one kv.1) ++ ", " ++ (← kv.2.str?.bind one) ++ ")")
   some ("[" ++ ", ".intercalate ps ++ "]")
+
+#guard pythonPairs [("部署", .str "営業")] == some "[('部署', '営業')]"
+#guard pythonPairs [("team", .str "a\u00adb")] == none
 
 /-- 意味: 値が無ければ、書いていない場合 `why`。 -/
 def need {α : Type} (why : String) : Option α → Read α

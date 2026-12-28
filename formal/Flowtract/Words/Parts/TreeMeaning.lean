@@ -63,6 +63,7 @@ reading_phrase tgStageSingle (v : Bool) (s : Tree.Stmt) : "1 つの問い合わ�
 reading_phrase tgStageScript (s : List Tree.Node) (outs : List (String × String)) :
     "文の並び{s}を順に実行する処理（後のノードが読めるテーブルの名前と、最後の内容の名前：{outs}）"
   note "後のノードが読めるテーブルが無ければ、文が成功することだけに意味がある。" := Tree.Stage.script s outs
+reading_phrase tgReadsOf (x : Core.Stage) : "処理{x}の、作成と全件更新の文が、それまでの文の作っていないテーブルとして読む名前" note "更新の処理が読む名前は含まない。" := Core.Stages.readsOf x
 reading_phrase tgStageOwn (n : String) (x : Tree.Stage) : "ノード{n}の処理{x}が作る、ノードの名前のテーブルかビューが、文の並びの中で持つ名前（作らなければ値なし）" := x.own? n
 reading_phrase tgStageUpdate (c u : List Tree.Node) (r : Option (List Tree.Node)) :
     "実行の前の状態に応じて変わる処理（テーブルが無いとき：{c}、あるとき：{u}、全件更新のとき：{r}）"

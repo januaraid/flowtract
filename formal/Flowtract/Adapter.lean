@@ -348,6 +348,9 @@ structure RawNode where
   rounds : Bool := false
   /-- 意味: マテリアライズドビューが、どの時点の行を返してよいか。ほかの種別では、いつも `current`。 -/
   serves : Freshness := .current
+  /-- 意味: ツールが、増分更新の方法で作るノードであること。種別が増分更新のモデルのほか、常に作り直すので表として読む dbt のモデルでも真である。
+  前から名前に在るものの扱いが、種別が表のモデルと違う（`incrementalOverPremise`）。 -/
+  updates : Bool := false
   /-- 意味: このノードが作る、ジョブの後にも残る関数のうち、成果物が名前を述べているもの（dbt の節 `functions`）。操作の SQL が定義する関数は、
   ここではなく、その SQL から見つける（`RawNode.defines`）。例: `p.mart.js_len`。 -/
   defined : List String := []

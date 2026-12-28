@@ -328,7 +328,11 @@ External obligations (not established by Lean):
     statement the conversion does not support, makes the target unsupported; none is set aside silently. The
     `on-run-start` / `on-run-end` hooks of dbt are processing outside the closure, and
     that they do not interfere is an outside confirmation (owner decision 2026-12-13,
-    eighth directive). A real
+    eighth directive). Which functions a hook of `on-run-start` makes, and which types the text of a function writes for its arguments and its result, is read from the words of the text, not
+    from an answer of the analyzer. That nothing written is passed over is proved: every statement of such a hook either makes a function that is taken whole or holds none of the words FUNCTION, ROUTINE, PROCEDURE, IMMEDIATE, CALL, BEGIN
+    (`Translate.startFunctions_whole`), every dotted path of a body is in the list of what it reads (`Translate.wordNames_path`), and types that are read are written so, by a grammar of its own (`Translate.signature_written`); a hook or a statement
+    of any other form is not read, and the contract is refused. Trusted is what this says of the language: that a statement without those words makes, changes and drops no function, that the text is cut into words as BigQuery cuts it, that BigQuery gives a
+    text of that grammar these types, and that a body names a stored table by two words or more. A real
     dbt artifact with `on-run-start` / `on-run-end` hooks was examined (the version of
     `Flowtract.Studied`, on Windows): the hooks are nodes of resource type `operation`, and their `compiled_path`
     is written with a `.` segment, which the comparison with the compiled files
@@ -1544,6 +1548,9 @@ What it supposes of the outside is written as definitions, so that it can be rea
 * `Whole.Lawful`: the surroundings of a run — what functions mean, that a statement sees the rows of a table whose content is settled, that rows go by age only where a node declares it, that the tool found what was there.
 * `Whole.Departure`: what an ordinary run does not do. None of it is trusted not to happen; a printed premise has to exclude it (`Whole.concerned_printed`). For whom a premise is printed rests in one place on trust: that a call of a function does not use the default time zone is taken from the table made from the pages of the GoogleSQL reference (`GoogleSql.Tree.zoneTable`),
   as said above under the default time zone. What else is not proved about when a premise is printed is open work and no trust; it is listed in `docs/whole-run-design.md`, "Open in the statement".
+* **What stands under the name of a node before the run.** What each tool does with it was read in its source and is trusted; what it cannot handle is a printed premise per kind of node (`Adapter.plainObjectsPremise`,
+  `Adapter.viewOverViewPremise`, `Adapter.incrementalOverPremise`, `Adapter.snapshotOverPremise`, `Adapter.materializedOverPremise`). **Open**, and relied on today: no premise covers a Dataform materialized view under whose name an external
+  table or a snapshot of BigQuery stands; such a run fails.
 * `Whole.Setup.Behind`: whoever reads the table afterwards reads it when every node has ended, and finds there what the record of the run says stands at that moment.
 -/
 

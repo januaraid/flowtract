@@ -630,6 +630,35 @@ def runsOf (t : Json) : Runs :=
 def openTexts (r : Runs) : List (String × String) :=
   (r.sqls.filter (!wholeText ·.2)).map fun x => ("SQL with an unterminated comment or quotation: " ++ x.1.name, Json.quote x.2)
 
+/-- **SQL without a statement** (Dataform CLI 3.2.1, `createOperationTasks`, `concatenateQueries`, `terminateStatements`). The tool leaves out blank texts only. It joins the texts of a node to one job, puts no semicolon behind a text of
+comments, and takes no semicolon away. So a text of comments is harmless beside a statement, and fails where the job holds nothing else; the job of a table always holds the statement of the table.
+
+意味: 送る SQL のうち、実行がいつも失敗するもの。注釈のほかに `;` しか無い文字列と、本体の文の無いジョブで、どの文字列も文を含まないもの。 -/
+def idleTexts (r : Runs) : List (String × String) :=
+  ((r.sqls.filter (emptyStatement ·.2)).map fun x => ("SQL with a semicolon and no statement: " ++ x.1.name, Json.quote x.2)) ++
+    ((r.create ++ r.refresh ++ r.incremental).filter fun job => !job.isEmpty && job.all fun | .main => false | .sql _ s => noStatement s).map fun _ =>
+      ("SQL that holds only comments", "BigQuery refuses a job without a statement; remove the action or write a statement into it")
+
+/-- 題名: Dataform の、断る理由の無いノードでは、本体の文の無いどのジョブにも、文を含む文字列がある
+
+変数:
+* `r` — ノードの送るジョブ。例: 操作の SQL 2 つを 1 つにつないだもの
+* `job` — その中の 1 つのジョブ -/
+theorem idle_free {r : Runs} (h : idleTexts r = []) {path : RunPath} {job : List Piece} (hj : job ∈ r.on path) (hne : job ≠ []) : .main ∈ job ∨ ∃ role s, .sql role s ∈ job ∧ noStatement s = false := by
+  have h2 := List.map_eq_nil_iff.1 (List.append_eq_nil_iff.1 h).2
+  have hm : job ∈ r.create ++ r.refresh ++ r.incremental := by
+    simp only [List.mem_append]
+    cases path
+    · exact .inl (.inl hj)
+    · exact .inl (.inr hj)
+    · exact .inr hj
+  have h3 := List.filter_eq_nil_iff.1 h2 job hm
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff, ne_eq, hne, not_false_eq_true, true_and, List.all_eq_true, Classical.not_forall] at h3
+  obtain ⟨p, hp, h4⟩ := h3
+  cases p with
+  | main => exact .inl hp
+  | sql role s => exact .inr ⟨role, s, hp, by simpa using h4⟩
+
 /-- JavaScript's `trim`, by which the tool decides what it leaves out, removes more characters than `blankText`, such as U+00A0. No SQL consists of characters outside visible ASCII alone, so such a text is
 refused and it need not be said which characters `trim` knows.
 
@@ -1027,7 +1056,7 @@ def tableNode (t : Json) : RawNode :=
     serves := servesOf t
     declaredUnsupported :=
       if supportedNodeKind kind then
-        classify (fieldsFor kind) "" t ++ nestedUnsupported t ++ openTexts (runsOf t) ++ (namePartProblems t ++ (valueProblems t ++ restingExpiry t))
+        classify (fieldsFor kind) "" t ++ nestedUnsupported t ++ (openTexts (runsOf t) ++ idleTexts (runsOf t)) ++ (namePartProblems t ++ (valueProblems t ++ restingExpiry t))
       else [] }
 
 /-- 意味: 操作（`operations` の要素）から読み取ったノード。種別は「操作」で、SQL は一つのジョブとして
@@ -1041,7 +1070,7 @@ def operationNode (a : Json) : RawNode :=
     relation := if (a.get? "hasOutput").bind Json.bool? = some true then backquoted (nameOf a) else ""
     runs := runs
     declaredUnsupported :=
-      classify operationFields "" a ++ nestedUnsupported a ++ openTexts runs ++ namePartProblems a ++ labelProblems a ++ oddTexts a ["queries"] }
+      classify operationFields "" a ++ nestedUnsupported a ++ (openTexts runs ++ idleTexts runs) ++ namePartProblems a ++ labelProblems a ++ oddTexts a ["queries"] }
 
 /-- 題名: Dataform のテーブルと、出力を宣言した操作について、送る文にテーブルの名前として書く文字列は、読み取った名前を逆引用符で囲んだものである
 

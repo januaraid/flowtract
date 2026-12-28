@@ -1,5 +1,6 @@
 import Flowtract.Words.EngineArtifact
 import Flowtract.Translate.Faithful
+import Flowtract.Translate.OwnUnread
 import Flowtract.GoogleSql.Tree.Script.Keyed
 
 /-!
@@ -320,6 +321,7 @@ reading_names Flowtract.Translate.step_target_own : "sha" => "SHA-256の計算",
 reading_names Flowtract.GoogleSql.Tree.script_tables : "M" => "式の意味", "T" => "入力テーブルの内容", "others" => "書いてよいテーブル", "start" => "始まりの状況", "target" => "途中の版の名前", "cs" => "文の並び", "ns" => "直したノード", "ms" => "計算用ノード", "s'" => "終わりの状況", "its" => "前の内容"
 reading_names Flowtract.Translate.step_names : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_layout : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード"
+reading_names Flowtract.Translate.step_own_unread : "sha" => "SHA-256の計算", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "n" => "ノード"
 reading_names Flowtract.Translate.step_reads_declared : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "cs" => "契約の一覧", "raw" => "成果物のノード"
 reading_names Flowtract.Translate.step_seed_declared : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "x" => "ファイルから読み込まれるテーブル", "t" => "入力テーブルの宣言"
 reading_names Flowtract.Translate.step_input_warned : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "w" => "読み取りの警告"

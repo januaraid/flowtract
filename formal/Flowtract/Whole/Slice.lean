@@ -81,7 +81,7 @@ theorem one_table_verified {i : Input} {L : Verify.Project} {r : Report} {c : Ca
       noted := h4
       inputs := fun m hm => ⟨(h7 m hm).1, (h7 m hm).2.2⟩ }
   rw [hnodes] at hl hh
-  have hfound : S.site.start (.table i.translation.target) ≠ some (some .other) := (hm _ (names_printed (.inl rfl) h8)).2.1 rfl _ h9
+  have hfound : S.site.start (.table i.translation.target) ≠ some (some .other) := (hm _ (names_printed (by simp only [List.mem_cons, true_or]) h8)).2.1 rfl _ h9
   obtain ⟨hrun, -, -⟩ := ordinary hstep hcs (fun p hp => (hm p hp).1) hnode hh
   obtain ⟨g1, t, g2, g3, g4⟩ := one_verified (n := Dataform.node speech i.translation.target sql) hstep hcs hshape hf h0 h5 rfl h6 (fun m hm => ⟨(h7 m hm).1, (h7 m hm).2.1⟩) hp.lasts rfl he hs hnodes hu hbehind hl hfound hrun
     (fun p hp => (hm p hp).2) hn ha

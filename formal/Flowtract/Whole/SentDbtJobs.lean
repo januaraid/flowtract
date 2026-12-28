@@ -107,7 +107,7 @@ theorem update_ends {d : DbtUpdate} {s : Settings} (h : Agrees d s) {w : World} 
 
 題名: 受け付けた増分更新のモデルの、更新の実行で、Flowtract が書くジョブは、フックも含めて、dbt の送るジョブと、途中のテーブルの `OPTIONS` と権限のほかは同じ文字列からなる
 
-述べていないこと: `entry_written` の述べていないこと。フックの両端の空白と、Jinja の値（`hpre`、`hpost`）。文を 1 つのジョブにつなぐときの、空白と `;`。
+述べていないこと: `entry_written` の述べていないこと。フックの文字列が同じこと（`hpre`、`hpost`。受け付けたモデルでは `node_updated` が示す）。文を 1 つのジョブにつなぐときの、空白と `;`。
 
 変数:
 * `ctx`、`inc`、`fr`、`e` — 読み取りの文脈、ほかのコンパイル結果、モデルの記録

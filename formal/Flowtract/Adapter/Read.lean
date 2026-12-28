@@ -497,6 +497,45 @@ def viewOverViewAsks : List Ask :=
 /-- 意味: dbt の作る論理ビューの名前に、ビューでないものが無いという前提の文。 -/
 def viewOverViewPremise : String := Ask.full viewOverViewAsks
 
+/-- 意味: `incrementalOverPremise` が、外部で確認するよう求めること。 -/
+def incrementalOverAsks : List Ask :=
+  [
+    { en := "dbt: if something stands under the name of an incremental model of the closure when the run starts, before any hook, it is an ordinary table or a logical view."
+      ja := "dbt：実行の始まり（どのフックよりも前）に、依存閉包の増分更新のモデルの名前に何かが在れば、それは通常のテーブルか論理ビューである。"
+      more := "A materialized view, an external table or a snapshot of BigQuery there is treated as if it were the table of the model: dbt sends the statements that update or replace a table (read in dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ")."
+      moreJa := "そこにマテリアライズドビュー、外部テーブル、BigQuery のスナップショットが在ると、dbt は、それをモデルのテーブルとして扱い、テーブルを更新する文か、置き換える文を送る（dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ " で読んだこと）。" } ]
+
+/-- dbt drops only a logical view, or, where it builds the table anew, what has another partitioning or clustering (macros/materializations/incremental.sql:109-126); anything else it takes for a table. A model of the kind `table` needs no such sentence: whatever is no table is dropped there (macros/materializations/table.sql:20-22).
+
+意味: dbt の増分更新のモデルの名前に、テーブルでも論理ビューでもないものが無いという前提の文。 -/
+def incrementalOverPremise : String := Ask.full incrementalOverAsks
+
+/-- 意味: `snapshotOverPremise` が、外部で確認するよう求めること。 -/
+def snapshotOverAsks : List Ask :=
+  [
+    { en := "dbt: if something stands under the name of a dbt snapshot of the closure when the run starts, it is an ordinary table."
+      ja := "dbt：実行の始まりに、依存閉包の dbt の snapshot の名前に何かが在れば、それは通常のテーブルである。"
+      more := "Otherwise, also over a logical view, dbt reports that what stands there has the wrong type and stops at this snapshot before it sends anything (read in dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ")."
+      moreJa := "そうでなければ、論理ビューが在るときも、dbt は、そこに在るものの種類が違うと報告し、この snapshot について何も送らずに止まる（dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ " で読んだこと）。" } ]
+
+/-- dbt stops before the first hook (dbt-adapters, macros/materializations/snapshots/snapshot.sql:16-18).
+
+意味: dbt の `snapshot` の名前に、テーブルでないものが無いという前提の文。 -/
+def snapshotOverPremise : String := Ask.full snapshotOverAsks
+
+/-- 意味: `materializedOverPremise` が、外部で確認するよう求めること。 -/
+def materializedOverAsks : List Ask :=
+  [
+    { en := "dbt: if something stands under the name of a materialized view of the closure when the run starts, it is an ordinary table, a logical view or a materialized view."
+      ja := "dbt：実行の始まりに、依存閉包のマテリアライズドビューの名前に何かが在れば、それは通常のテーブルか、論理ビューか、マテリアライズドビューである。"
+      more := "Over an external table or a snapshot of BigQuery dbt writes a statement that BigQuery does not know, and the run fails (read in dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ")."
+      moreJa := "外部テーブルか BigQuery のスナップショットが在ると、dbt は BigQuery の知らない文を書き、実行は失敗する（dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ " で読んだこと）。" } ]
+
+/-- For any other kind dbt writes `drop` with its own name for the kind, which is no statement of GoogleSQL (dbt-adapters, macros/relations/replace.sql and macros/relations/drop.sql).
+
+意味: dbt のマテリアライズドビューの名前に、dbt の置き換えられないものが無いという前提の文。 -/
+def materializedOverPremise : String := Ask.full materializedOverAsks
+
 /-- The premises of every later verification result about a target that the reading cannot
 establish and that have to be confirmed outside Flowtract.
 
@@ -518,7 +557,10 @@ def outsidePremises (r : Reading) : List String :=
   (if r.extraction.framework = .dbt then
     [ compileStatePremise,
       fullRefreshPremise,
-      viewOverViewPremise ]
+      viewOverViewPremise,
+      incrementalOverPremise,
+      snapshotOverPremise,
+      materializedOverPremise ]
    else [ emptyTablePremise,
       plainObjectsPremise ]) ++
   (if r.versionConfirmed then [] else
@@ -545,15 +587,23 @@ def RawNode.makesEmpty (n : RawNode) : Bool :=
 /-- 意味: ツールが、名前に在るものを見てから、そこにテーブルか論理ビューを作るノードであること（操作と、マテリアライズドビューのほか）。 -/
 def RawNode.standsByName (n : RawNode) : Bool := n.kind == .table || n.kind == .view || n.kind == .incremental
 
+/-- 意味: dbt の `snapshot` を読み取ったノードであること。 -/
+def RawNode.isSnapshot (n : RawNode) : Bool :=
+  match (n.incremental.map (·.statement) : Option UpdateStatement) with
+  | some (.snapshot _) => true
+  | _ => false
+
 /-- The premises that speak about some nodes only.
 
 意味: 当たるノードがあるときだけ挙げる前提の文。 -/
-def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise, plainObjectsPremise, viewOverViewPremise]
+def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise, plainObjectsPremise, viewOverViewPremise,
+  incrementalOverPremise, snapshotOverPremise, materializedOverPremise]
 
 /-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文では、偽。 -/
 def RawNode.concerned (n : RawNode) (p : String) : Bool :=
   p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
-    p == emptyTablePremise && n.makesEmpty || p == plainObjectsPremise && n.standsByName || p == viewOverViewPremise && n.kind == .view
+    p == emptyTablePremise && n.makesEmpty || p == plainObjectsPremise && n.standsByName || p == viewOverViewPremise && n.kind == .view ||
+    p == incrementalOverPremise && n.updates || p == snapshotOverPremise && n.isSnapshot || p == materializedOverPremise && n.kind == .materializedView
 
 /-- 意味: 前提の文 `p` を、閉包のノード `nodes` に合わせたもの。一部のノードについての文（`nodePremises`）は、当たるノードがあるときだけ残す。ただし、
 dbt のコンパイル結果の状態についての文は、当たるノードが無ければ、SQL が変わらないことだけの文にする。期限についての文は、
@@ -1458,13 +1508,13 @@ theorem expiration_listed (r : Reading) : expirationPremise ∈ outsidePremises 
 set_option maxRecDepth 4000 in
 theorem expiration_general : expirationPremise ∉ nodePremises := by
   simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false, not_or]
-  exact ⟨Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl⟩
+  exact ⟨Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl⟩
 
 theorem concernedNodes_mem {r : Reading} {nodes : List RawNode} {n : RawNode} {p : String} (hn : n ∈ nodes) (hp : p ∈ outsidePremises r)
     (h : n.concerned p = true) : ∃ x ∈ concernedNodes r nodes, x.1 = p ∧ n.name ∈ x.2 := by
   have hm : p ∈ nodePremises := by
     simp only [RawNode.concerned, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-    rcases h with ((((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
+    rcases h with (((((((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
   unfold concernedNodes
   exact ⟨_, List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hm, List.contains_iff_mem.2 hp⟩, rfl⟩, rfl, List.mem_map.2 ⟨n, List.mem_filter.2 ⟨hn, h⟩, rfl⟩⟩
 
@@ -1475,7 +1525,7 @@ theorem noInterference_kept (r : Reading) (nodes : List RawNode) (declared : Boo
   rcases closurePremises_spec r nodes declared noInterferencePremise (noInterference_listed r) with h | ⟨h, -⟩ | ⟨h, -⟩
   · exact h
   · simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with h | h | h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
+    rcases h with h | h | h | h | h | h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
   · exact absurd h (Ask.full_ne rfl)
 
 /-- 題名: 操作 read が答えを届けたときの文は、どの報告でも、読み取りだけが成功し検証は行われていないことを述べる文で始まる

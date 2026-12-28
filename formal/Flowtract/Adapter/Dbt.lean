@@ -1713,7 +1713,9 @@ def hookProblems (ctx : Context) (key : String) (e : Json) : List (String × Str
           ++ "{{ model.name }} and the like, '{{ invocation_id }}' as a whole string, {{ target.project }}, {{ target.schema }}, {{ target.name }}, if no macro or package of the project is named this, ref, source, target, model or invocation_id. Of target only what the artifact shows is read: "
           ++ "the project and the schema where the project writes a model or a seed without its own, or a model with schema: s is in <target schema>_s; the name if the compile was made with --target; "
           ++ "call a macro inside config() of the model file, where its text is written into the manifest (post_hook=my_macro(), without quotation marks), or move the statement into the model)", Json.quote raw)
-      | some s => if wholeText s then none else some ("SQL with an unterminated comment or quotation: config." ++ key, Json.quote raw)
+      | some s => if wholeText s then
+          if noStatement s then some ("hook without a statement: config." ++ key ++ " (dbt sends every hook as a job of its own, and BigQuery refuses a job that holds only comments or semicolons; remove the hook or write a statement into it)", Json.quote raw) else none
+        else some ("SQL with an unterminated comment or quotation: config." ++ key, Json.quote raw)
 
 /-- 意味: 契約を強制すると宣言されていること。 -/
 def enforced (e : Json) : Bool := (((configOf e).get? "contract").bind (·.get? "enforced")).bind Json.bool? == some true
@@ -1817,7 +1819,8 @@ def headerProblems (what : String) (e : Json) : List (String × String) :=
   match (configOf e).get? "sql_header" with
   | none | some .null => []
   | some (.str s) =>
-    if blankText s || endsStatement s then []
+    if blankText s || endsStatement s then
+      if emptyStatement s then [("config.sql_header holds a semicolon and no statement, which BigQuery refuses" ++ what, Json.quote s)] else []
     else [("config.sql_header does not end with a semicolon, so it becomes part of the statement that follows" ++ what, Json.quote s)]
   | some v => [("config.sql_header is not a text" ++ what, v.render)]
 
@@ -3054,6 +3057,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     filterOn := if ((configOf e).get? "require_partition_filter").bind Json.bool? == some true then (partitionOf e).map partitionColumn else none
     expires := if kind = .table ∨ kind = .incremental then expiryOf e else .never
     serves := servesOf e
+    updates := (configOf e).getStr? "materialized" == some "incremental"
     declaredUnsupported :=
       if supportedNodeKind kind then
         classify nodeFields "" e ++ classify (configTable ctx.custom e) "config." (configOf e) ++
@@ -5916,6 +5920,32 @@ theorem hookSql_sent {ctx : Context} {key : String} {e : Json} (h : hookProblems
   | cons x l ih =>
     obtain ⟨s, hs⟩ := h x List.mem_cons_self
     rw [List.filterMap_cons_some (f := fun h : Json => (h.getStr? "sql").bind (hookSent ctx e)) hs, List.map_cons, List.map_cons, hs, ih fun y hy => h y (List.mem_cons_of_mem _ hy)]
+
+/-- **Every hook that is sent holds a statement**, and none ends inside a comment or a quotation.
+
+題名: 断る理由の無いフックは、送られるどの文字列も文を含み、注釈や引用符の途中で終わらない
+
+注釈だけのフックも、dbt は 1 つのジョブとして送り、BigQuery はそれを誤りとする。
+
+述べていないこと: 含まれる文が、正しい SQL であること。
+
+変数:
+* `ctx`、`e` — 読み取りの文脈と、モデルの記録
+* `key` — `pre-hook` か `post-hook`
+* `s` — 送られる文字列。例: `insert into t values (1)` -/
+theorem hook_states {ctx : Context} {key : String} {e : Json} (h : hookProblems ctx key e = []) : ∀ s ∈ hookSql ctx key e, wholeText s = true ∧ noStatement s = false := by
+  intro s hs
+  obtain ⟨y, hy, hx⟩ := List.mem_filterMap.1 (List.mem_filter.1 hs).1
+  obtain ⟨raw, h1, h2⟩ := Option.bind_eq_some_iff.1 hx
+  have := List.filterMap_eq_nil_iff.1 h y hy
+  rw [h1] at this
+  simp only [h2] at this
+  split at this
+  · rename_i hw
+    split at this
+    · cases this
+    · rename_i hn; exact ⟨hw, by simpa using hn⟩
+  · cases this
 
 /-- **No hook is left out in silence.**
 

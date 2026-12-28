@@ -339,7 +339,7 @@ private theorem typed_segment {D D₀ D' : Decls} {vs : Views} {s : Segment} {ou
   rw [Segment.typed_append, Bool.and_eq_true]
   exact ⟨Closure.typed_within _ h0 ht, h (Decls.sets_within outs base fun o hm => Segment.decls_made (out := o.1) (cols := o.2) hn (ho o hm))⟩
 
-private theorem out_mem {D : Decls} {vs : Views} {s : Segment} {outs : List (String × List SqlType)} (ok : s.ok D vs outs = true) :
+theorem out_mem {D : Decls} {vs : Views} {s : Segment} {outs : List (String × List SqlType)} (ok : s.ok D vs outs = true) :
     ∀ m ∈ outs.map (·.1), m ∈ s.map (·.1) := by
   intro m hm
   obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hm

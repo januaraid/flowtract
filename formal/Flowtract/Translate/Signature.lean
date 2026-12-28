@@ -109,11 +109,11 @@ def paramsAt : Nat → List Word → Option (List (String × WrittenType) × Lis
 /-- 意味: 関数を作る文の、結果の型の後に続きうる語。 -/
 def afterReturns : List String := ["as", "language", "not", "deterministic", "options", "remote", "sql"]
 
-/-- 意味: 引数の後の語の並びに書かれた、結果の型。書いていなければ、内側が「なし」。読めなければ、外側が「なし」。 -/
+/-- 意味: 引数の後の語の並びに書かれた、結果の型。書いていなければ、内側が「なし」。読めなければ、外側が「なし」。すぐ後でなく、`AS` より前の別の場所に `RETURNS` があるものも、読めないものとする。 -/
 def returnsAt (n : Nat) (ws : List Word) : Option (Option WrittenType) :=
   let ends (r : List Word) : Bool := r.head?.all fun w => afterReturns.any w.is
   match ws with
-  | w :: r => if !w.is "returns" then (if ends ws then some none else none) else
+  | w :: r => if !w.is "returns" then (if ends ws && !(ws.takeWhile (!·.is "as")).any (·.is "returns") then some none else none) else
     match writtenAt n r with
     | some (.any, _) | none => none
     | some (t, r) => if ends r then some (some t) else none

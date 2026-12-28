@@ -113,7 +113,17 @@ another environment is a run in which the departure happened.
     - **Computed again (`WrittenForm.again`): open.** Which functions give another value when computed again, and which rows are read by several, is decided by a definition that nothing compares with the meaning. Way out: a theorem that a statement with `again = false` has the same outcomes when its rows are drawn anew for each reader.
     - **Behind `SET @@time_zone`: open.** Whether a constant or a cast names its zone still decides there whether a script is refused (`Scope.leftOpen?`, `Translate.zoneFault?`), by tests that are not proved (`literalDepends`, `castDepends`, `structDepends`). `one_table_verified` speaks of no script.
 11. **What stands under the name of a node.** The report says for Dataform tables and logical views that nothing, a table or a logical view stands there (`Adapter.plainObjectsPremise`; not for nodes that are materialized views themselves), and for dbt views that a view stands there or the run is a full refresh (`Adapter.viewOverViewPremise`). `Setup.States` turns both into what stood
-    at the start. No sentence covers dbt tables over a materialized view, an external table or a snapshot, nor dbt views over such an object in a full refresh. A materialized view as a node has no form in the claim (`Thing.other` has no content and no act makes it), so nothing is said of a pipeline that contains one. Way out: a `Thing` and an `Act` of its own.
+    at the start. Decided per kind from the source of dbt (dbt-bigquery 1.12.5, dbt-adapters 1.25.0, read, not run):
+
+    | dbt node | over a materialized view, an external table or a snapshot of BigQuery | what the report says |
+    |---|---|---|
+    | table (SQL or Python) | dropped through the API, then created (`Dbt.table_drops`; `Sending.delete` takes away whatever stands there) | nothing needed |
+    | view | stops; dropped and created in a full refresh | `Adapter.viewOverViewPremise` |
+    | incremental model, also one with `full_refresh: true` | taken for the table of the model | `Adapter.incrementalOverPremise`: a table or a logical view stands there |
+    | dbt snapshot | stops before it sends anything, over a logical view too (`Dbt.snapshot_stops`) | `Adapter.snapshotOverPremise`: a table stands there |
+    | materialized view | replaces a table, a view, a materialized view; over the other two it writes `drop external if exists …`, which is no statement | `Adapter.materializedOverPremise` |
+
+    That the sentences for dbt are printed for every node they concern is proved for the reading (`Adapter.concernedNodes_mem`), and in the claim for every kind of the table (`objects_printed`). **Open:** a Dataform materialized view over an external table or a snapshot has no sentence. A materialized view as a node has no form in the claim (`Thing.other` has no content and no act makes it), so `Setup.States` gives `materializedOverPremise` no meaning and nothing is said of a pipeline that contains one. Way out: a `Thing` and an `Act` of its own.
 12. A ROLLBACK anywhere in a text makes the columns of every table of that text open. Way out: keep the columns with the saved state, as the rows are kept.
 ## 2. The chain that exists
 

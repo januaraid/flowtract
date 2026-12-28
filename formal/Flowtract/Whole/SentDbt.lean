@@ -659,6 +659,36 @@ theorem view_goes_on {s : Settings} {w : World} (q : String) (h : w.stands = .ab
   unfold view
   simp [e, Plan.stops_append, hooksInside, only, when_, hg, docs]
 
+/-- **A model of the kind `table` needs no premise about what stands under its name** (MAT/table.sql:20-22): whatever is no table is dropped, a materialized view, an external table or a snapshot of BigQuery too, and dbt goes on.
+
+題名: 種類が `table` のモデルでは、同じ名前にテーブルでないものがあれば、dbt は、それを消してから進む
+
+変数:
+* `s` — モデルの設定
+* `w` — 倉庫。例: 同じ名前の外部テーブルがある
+* `q` — クエリ -/
+theorem table_drops {s : Settings} {w : World} (q : String) (h1 : w.stands ≠ .absent) (h2 : w.stands ≠ .table) : .drop s.this ∈ (table s w q).steps ∧ (table s w q).stops = none := by
+  have hg : ∀ b, (grants s w "table" b).stops = none := fun b => by unfold grants; split <;> rfl
+  have e : (w.stands != Stands.absent && w.stands != Stands.table) = true := by simp [h1, h2]
+  unfold table create
+  constructor
+  · simp [e, Plan.steps_append, Plan.stops_append, hooksInside, only, when_]
+  · simp [Plan.stops_append, hooksInside, only, when_, hg, docs]
+
+/-- **A snapshot stops before it sends anything** over whatever is no table (GL/materializations/snapshots/snapshot.sql:16-18). So the report asks that nothing of the kind stands there (`Adapter.snapshotOverPremise`).
+
+題名: `snapshot` では、同じ名前にテーブルでないものがあれば、dbt は、何も送らずに止まる
+
+変数:
+* `s`、`u` — `snapshot` の設定
+* `w` — 倉庫。例: 同じ名前のビューがある
+* `source`、`q` — クエリの列とクエリ -/
+theorem snapshot_stops {s : Settings} {u : SnapshotSettings} {w : World} (source : List String) (q : String) (h1 : w.stands ≠ .absent) (h2 : w.stands ≠ .table) :
+    (snapshot s u w source q).steps = [] ∧ (snapshot s u w source q).stops.isSome = true := by
+  have e : (w.stands != Stands.absent && w.stands != Stands.table) = true := by simp [h1, h2]
+  unfold snapshot
+  simp [e, Plan.steps_append, Plan.stops_append, stopping]
+
 /-- **What a run of a view model needs to find.** A statement about what earlier runs left, so one to confirm outside. It speaks of the start of the run, before every hook: dbt looks once, before
 `on-run-start` (dbt/task/run.py:1308-1319). So a pre-hook of the model that drops a table of its name does not help: dbt still stops, and the run fails.
 

@@ -685,14 +685,7 @@ theorem hooks_closed {ctx : Adapter.Dbt.Context} {key : String} {e : Json} (h : 
   unfold Adapter.Dbt.hookSql at hx
   obtain ⟨hx, hb⟩ := List.mem_filter.1 hx
   refine ⟨?_, by simpa using hb⟩
-  obtain ⟨y, hy, hx⟩ := List.mem_filterMap.1 hx
-  obtain ⟨raw, h1, h2⟩ := Option.bind_eq_some_iff.1 hx
-  have := List.filterMap_eq_nil_iff.1 h y hy
-  rw [h1] at this
-  simp only [h2] at this
-  split at this
-  · rename_i hw; exact unopened_whole hw
-  · cases this
+  exact unopened_whole (Adapter.Dbt.hook_states h x (by unfold Adapter.Dbt.hookSql; exact List.mem_filter.2 ⟨hx, hb⟩)).1
 
 theorem Accepted.hooks {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) :
     ∀ x ∈ hookTexts s.pre ++ hookTexts s.post, Unopened x ∧ blankText x = false := by
@@ -829,6 +822,29 @@ theorem Accepted.rebuilds {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e 
           · exfalso; rcases h2 with h2 | h2 <;> rw [h2] at h1 <;> simp at h1
           · simp [h2]
 
+/-- **The update run of an accepted model.** `node_update` with what `Accepted` gives put in: the declaration, the texts of the hooks and the absence of refusals are no hypotheses any more.
+
+題名: 受け付けた増分更新のモデルの、更新の実行で、Flowtract が書くジョブは、フックも含めて、dbt の送るジョブと、途中のテーブルの `OPTIONS` と権限のほかは同じ文字列からなる
+
+述べていないこと: `entry_written` の述べていないこと。`copy_partitions`（`hp`）。空白だけの `sql_header`（`hh`）。文を 1 つのジョブにつなぐときの、空白と `;`。
+
+変数:
+* `ctx`、`inc`、`fr`、`e` — 読み取りの文脈、ほかのコンパイル結果、モデルの記録
+* `s` — dbt の規則で読んだ設定
+* `w` — 倉庫。テーブルがあり、全件更新を求めていないもの
+* `q` — 更新のクエリ -/
+theorem node_updated {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental)
+    (hi : (Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = Adapter.Dbt.headerOf e) (hh : ∀ t, s.header = some t → Adapter.blankText t = false) :
+    ∃ d, Adapter.Dbt.statementOf inc e = .dbt d ∧ (d.copied = false →
+      ∀ {t : Adapter.Destination} {w : World}, t.table = s.this → t.temp = s.temp → t.nullsMatch = some w.nulls → t.columns = (if (s.onChange != .ignore) && !w.made.isEmpty then w.made else w.columns) →
+        w.stands = .table → refreshes s w = false → (reconciled s w).stops = none → ∀ {q : String}, Adapter.Dbt.incrementalCode inc (Adapter.Dbt.idOf e) = some q →
+          (Adapter.Dbt.modelNode ctx inc fr e).jobs t .incremental =
+              some (scripts ((hookTexts s.pre).map ([·]) ++ (update s w (Adapter.optionsText (Adapter.contractOptions d.contract q)) q).jobs ++ (hookTexts s.post).map ([·]))) ∧
+            (incremental s w q).jobs =
+              (hookTexts s.pre).map ([·]) ++ (update s w (optionsClause s.tempOptions) q).jobs ++ (hookTexts s.post).map ([·]) ++ (grants s w "table" true).jobs) := by
+  obtain ⟨d, hd⟩ := statement_some hk h.supported
+  exact ⟨d, hd, fun hp _ _ h1 h2 hn hl hw hf hs _ hq => node_update h.read (h.full.trans hk) hd h.problems h.batches hp h.keys hi hh h.pre h.post h1 h2 hn hl hw hf hs hq⟩
+
 /-- **The first creation of the table of an incremental model.** The two right-hand sides differ in the clause `OPTIONS` of the statement that makes the table, and in the grants, which are not written (I7).
 
 題名: 受け付けた増分更新のモデルの、最初の作成で、Flowtract が書くスクリプトは、フックも含めて、dbt の送るものと、`OPTIONS` の書き方、権限、API での削除のほかは、空白と空の文を除いて同じである
@@ -837,7 +853,7 @@ theorem Accepted.rebuilds {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e 
 
 dbt は、前のフックと作る文の間に、その名前のもの（ビュー、分割かクラスタ化の違うテーブル）を API で消す（`making` の `gone`）。Flowtract は、これを書かない。消した後、作る文が終わるまで、その名前には何も無い。
 
-述べていないこと: 作る文のジョブが、消された名前を読まないこと（API での削除は I7）。`translate` は、作成のスクリプトを、自分のテーブルの無い状態から始め、それを読む文を対応範囲外とするが、ここでは示していない。`microbatch`、列に書かれた主キー、外部キー、フックの Jinja の値（`Accepted`）。ラベルのキーか値に ASCII の外の文字があるモデル（`h.read` が成り立たない）。文字列が閉じていること（`hc`、`hj`）。dbt だけが答えを読む問い合わせ（契約の列）と、途中で止まること。
+述べていないこと: 作る文のジョブが、消された名前を読まないこと（API での削除は I7）。これは、渡された変換について `Translate.step_own_unread` が述べる。`microbatch`、列に書かれた主キー、外部キー、フックの Jinja の値（`Accepted`）。ラベルのキーか値に `printedAlone` でない文字があるモデル（`h.read` が成り立たない）。文字列が閉じていること（`hc`、`hj`）。dbt だけが答えを読む問い合わせ（契約の列）と、途中で止まること。
 
 変数:
 * `ctx`、`inc`、`fr`、`e` — 読み取りの文脈、ほかのコンパイル結果、モデルの記録

@@ -157,7 +157,8 @@ theorem run_occurs (cs : List ContractDecl) {n : Node} (hn : n.after = []) (C : 
 def Suits (i : Input) (all : List GoogleSql.Core.Contract) (c : Case) (w : GoogleSql.Core.World) (E : RunWorld) (H : FullTables U) (T : String) (st : Option Thing) (look : Look) : PrintedPremise → Prop
   | .premise (.existingSchema e) => e.table = T → ∀ cs l, st = some (.rows cs l) → cs.Meet e.columns ∧ ∀ r ∈ l, GoogleSql.Core.Row.Typed r (e.columns.map (·.type))
   | .premise (.inputSchema t) => ∃ rows, H t.table = some rows ∧ (∀ r ∈ rows, r.Fits t.columns) ∧ Verify.schemaHolds t H.kept
-  | .reading text ns => text = Adapter.viewOverViewPremise → T ∈ ns → ∀ x, st = some x → (∃ q, x = .view q) ∨ look.asked = true
+  | .reading text ns => (text = Adapter.viewOverViewPremise → T ∈ ns → ∀ x, st = some x → (∃ q, x = .view q) ∨ look.asked = true) ∧
+      (text = Adapter.snapshotOverPremise → T ∈ ns → ∀ x, st = some x → ∃ cs l, x = .rows cs l)
   | .contract _ reader x => ∀ y, (x.apart reader).of? all = some y → w.Conforms [(x.apart reader).seen y]
   | .environment kind _ => ∀ E', E.Varies E' → ∀ s, GoogleSql.Core.Closure.SizeFits E' (i.model.at c).nodes (i.model.at c).target H.kept s kind
   | .clock _ => w.env.toClock.InService
@@ -214,13 +215,17 @@ theorem premises_met {i : Input} {L : Verify.Project} {r : Report} {c : Case} {s
       exact fun k v _ => ⟨rows, by rw [(h8 v).1]; exact a, b, by rw [(h8 v).1]; exact e⟩
   | sqlValidity | statementSuccess _ _ | rowsVisible _ => trivial
   | reading text ns =>
-    refine ⟨fun _ m _ e => ?_, fun e m hm x hx => ?_⟩
-    · obtain ⟨m', hm', e'⟩ := (h4.placed _).1 (by rw [e]; exact nofun)
+    have known : ∀ m, S.site.start (.table m) ≠ some (some .other) := fun m e => by
+      obtain ⟨m', hm', e'⟩ := (h4.placed _).1 (by rw [e]; exact nofun)
       cases List.mem_singleton.1 hm'; cases Key.table.inj e'
       cases h7.symm.trans e; exact hst
-    · obtain ⟨m', hm', e'⟩ := (h4.placed _).1 (by rw [hx]; exact nofun)
+    have only : ∀ {m x}, S.site.start (.table m) = some (some x) → m = T ∧ st = some x := fun {m x} hx => by
+      obtain ⟨m', hm', e'⟩ := (h4.placed _).1 (by rw [hx]; exact nofun)
       cases List.mem_singleton.1 hm'; cases Key.table.inj e'
-      cases h7.symm.trans hx; exact h e hm x rfl
+      exact ⟨rfl, Option.some.inj (h7.symm.trans hx)⟩
+    refine ⟨fun _ m _ => known m, fun e m hm x hx => ?_, fun _ m _ => known m, fun e m hm x hx => ?_⟩
+    · obtain ⟨rfl, hx⟩ := only hx; exact h.1 e hm x hx
+    · obtain ⟨rfl, hx⟩ := only hx; exact h.2 e hm x hx
   | contract _ reader x => exact fun y hy k v _ => by rw [(h8 v).2.2]; exact h y hy
   | environment kind _ => exact fun E' hE s => h E' (by rw [← h9]; exact hE) s
   | clock ns => exact ⟨fun k v _ => by rw [(h8 v).2.1]; exact h, fun _ _ u v _ _ _ _ => by rw [(h8 u).2.1, (h8 v).2.1]; exact Int.le_refl _⟩

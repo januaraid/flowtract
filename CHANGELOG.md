@@ -71,10 +71,16 @@ Verify the targets concerned again, and write the proofs over such variables aga
 - **Dataform settings that make the creating statement fail are refused (4):** `partitionBy` and `clusterBy` of a view that is not materialized, and `partitionExpirationDays` of a partitioned
   materialized view. Dataform writes them into the statement, and BigQuery refuses it. Until now they were passed over, and a target that reads such a view could be established. Remove
   the setting, or make a view with `partitionBy` or `clusterBy` a table.
+- **A hook or operation without a statement is refused (4)**: a `pre-hook` or `post-hook` of dbt, or a Dataform operation, that holds only comments or semicolons. The tools send it as a job of its own, and
+  BigQuery refuses such a job, so that the run always fails. Until now it was accepted. The same holds for a semicolon without a statement in the SQL that Dataform sends around a query, and in `sql_header`. A comment beside a statement is fine.
+  Remove the hook or the operation, or write a statement into it.
+- **A `CREATE FUNCTION` statement whose `RETURNS` does not stand right behind its parameters is not read by its words any more**: such a function, made before the run and covered by a contract, is refused. Write `RETURNS` right behind the parameters.
+- **Three new premises to confirm outside, for dbt**: what may stand under the name of an incremental model (a table or a logical view), of a dbt snapshot (a table) and of a materialized view (a table, a logical view or a materialized view) when the run
+  starts. Over anything else, such as an external table, dbt stops or sends statements that do not fit. A model of the kind `table` needs no such premise: dbt drops what is there.
 - **A dbt snapshot with a hook that has `transaction: false` is refused (4), also when the text of the hook is empty.** dbt sends `commit;` before the first such hook, and
   BigQuery fails with it, because no transaction is open. Until now an empty hook was passed over, and the snapshot was accepted. Remove the hook, or let it run inside the transaction.
 - **A `description` of a dbt materialized view longer than 16,384 characters is refused (4) where `persist_docs.relation` is on**, as for the other kinds: dbt sends it to BigQuery
-  after it created the view, and BigQuery refuses it. Shorten the description or switch `persist_docs.relation` off. The number 0 as a switch of `persist_docs` counts as off, as in dbt.
+  after it created the view. BigQuery refuses a longer one in `OPTIONS` (tried once); that it refuses it here too, where dbt sends it through the API, was not tried. Shorten the description or switch `persist_docs.relation` off. The number 0 as a switch of `persist_docs` counts as off, as in dbt.
 - **A `FOR` over an array with two or more rounds needs an ORDER BY** (`FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i`); without it, it is refused (4), also for
   `GENERATE_ARRAY`. `v0.1.0-dev.6` accepted it and took the elements in their order. The documentation of BigQuery does not say that `UNNEST` keeps this order, so a
   verification of a script whose result depends on the order of the rounds rested on something that is not guaranteed. Results of such scripts have to be verified again.
