@@ -194,6 +194,7 @@ import Flowtract.Adapter.Read
 import Flowtract.Adapter.Settled
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Adapter.Refused
+import Flowtract.Adapter.Once
 import Flowtract.Effects
 import Flowtract.Proto.Wire
 import Flowtract.Proto.Descriptor

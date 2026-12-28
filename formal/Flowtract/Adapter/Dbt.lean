@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Option
+import Flowtract.Adapter.Once
 import Flowtract.GoogleSql.Roles
 import Flowtract.LetterCase
 import Flowtract.Adapter.Refused
@@ -518,44 +519,9 @@ def throughEphemeral (ephemeral : List (String × List String)) : Nat → String
     | none => [id]
     | some ds => (ds.flatMap (throughEphemeral ephemeral n)).eraseDups
 
-/-- One more replacement for every ephemeral model at once, from the table of the replacements so far. -/
-private def behindNext (ephemeral found : List (String × List String)) : List (String × List String) :=
-  ephemeral.map fun x => (x.1, (x.2.flatMap fun d => (found.lookup d).getD [d]).eraseDups)
-
-private def behindUpTo (ephemeral : List (String × List String)) : Nat → List (String × List String) → List (String × List String)
-  | 0, found => found
-  | n + 1, found =>
-    let next := behindNext ephemeral found
-    if next == found then found else behindUpTo ephemeral n next
-
-/-- 意味: 一時的なモデルのすべてを、いちどに 1 段ずつ、変わらなくなるまで置き換えた表。段は、多くともモデルの数に 1 を加えた数である。
-一時的なモデルの依存が循環しているときだけ使う（`behindTable`）。 -/
-def behindRounds (ephemeral : List (String × List String)) : List (String × List String) := behindUpTo ephemeral (ephemeral.length + 1) []
-
-/-- Depth first, with the list of what is left to do: every call does one step and `n` is the most steps, so the number the caller gives is a bound on
-the work. The dependencies of a model are followed only while the table does not have the model, and its entry is made when all of them are done.
-
-意味: 一時的なモデルとその依存先を順に調べて、一時的なモデルを通った先の依存先の表を作ること。`n` は手順の数の上限で、足りなければ「なし」。
-残りの仕事の一覧で、`(id, なし)` は識別名 `id` を調べること、`(id, ds)` は、依存先 `ds` を調べ終えた後に、モデル `id` を表に加えることである。
-表 `done` にあるモデルは、もう調べない。 -/
-def settleAll (ephemeral : List (String × List String)) : Nat → List (String × Option (List String)) → List (String × List String) →
-    Option (List (String × List String))
-  | _, [], done => some done
-  | 0, _ :: _, _ => none
-  | n + 1, (id, none) :: todo, done =>
-    if (done.lookup id).isSome then settleAll ephemeral n todo done else
-    match ephemeral.lookup id with
-    | none => settleAll ephemeral n todo done
-    | some ds => settleAll ephemeral n (ds.map (·, none) ++ (id, some ds) :: todo) done
-  | n + 1, (id, some ds) :: todo, done =>
-    settleAll ephemeral n todo ((id, (ds.flatMap fun d => (done.lookup d).getD [d]).eraseDups) :: done)
-
-/-- 意味: 一時的なモデルの識別名と、一時的なモデルを通った先の依存先の表。どのモデルも 1 回だけ置き換える（`behindTable_once`）。
-手順の数の上限は、依存の数に、モデルの数の 2 倍を加えたものである。循環があって終わらなければ、段ごとに置き換える（`behindRounds`）。 -/
+/-- 意味: 一時的なモデルの識別名と、一時的なモデルを通った先の依存先の表。どのモデルも 1 回だけ置き換える（`Once.table`）。 -/
 def behindTable (ephemeral : List (String × List String)) : List (String × List String) :=
-  match settleAll ephemeral ((ephemeral.map (·.2.length)).sum + 2 * ephemeral.length) (ephemeral.map (·.1, none)) [] with
-  | some done => if done.length ≤ ephemeral.length then done else behindRounds ephemeral
-  | none => behindRounds ephemeral
+  Once.table ephemeral (fun ds => (ds.flatMap fun d => d.2.getD [d.1]).eraseDups) (ephemeral.length + 1)
 
 /-- 意味: 一時的なモデルのそれぞれについて、`throughEphemeral` で置き換えたもの（`behindAll_eq`）。
 
@@ -564,152 +530,14 @@ def behindAll (ephemeral : List (String × List String)) : List (String × List 
   let found := behindTable ephemeral
   ephemeral.map fun x => (x.1, (found.lookup x.1).getD [x.1])
 
-private theorem lookup_values {α β : Type} (f : α → β) (k : String) : ∀ l : List (String × α), (l.map fun x => (x.1, f x.2)).lookup k = (l.lookup k).map f
-  | [] => rfl
-  | (a, b) :: l => by
-    simp only [List.map_cons, List.lookup_cons]
-    cases k == a
-    · exact lookup_values f k l
-    · rfl
-
-private theorem behindNext_through {ephemeral found : List (String × List String)} {n : Nat}
-    (h : ∀ id, (found.lookup id).getD [id] = throughEphemeral ephemeral n id) (id : String) :
-    ((behindNext ephemeral found).lookup id).getD [id] = throughEphemeral ephemeral (n + 1) id := by
-  simp only [behindNext, throughEphemeral, h]
-  refine (congrArg (·.getD [id]) (lookup_values (fun ds => (ds.flatMap (throughEphemeral ephemeral n)).eraseDups) id ephemeral)).trans ?_
-  cases ephemeral.lookup id <;> rfl
-
-private theorem through_stays {ephemeral found : List (String × List String)} {n : Nat}
-    (h : ∀ id, (found.lookup id).getD [id] = throughEphemeral ephemeral n id) (hs : behindNext ephemeral found = found) :
-    ∀ (m : Nat) (id : String), (found.lookup id).getD [id] = throughEphemeral ephemeral (n + m) id
-  | 0, id => h id
-  | m + 1, id => by
-    have := behindNext_through (through_stays h hs m) id
-    rwa [hs] at this
-
-private theorem behindUpTo_through {ephemeral : List (String × List String)} : ∀ (m : Nat) {found : List (String × List String)} {n : Nat},
-    (∀ id, (found.lookup id).getD [id] = throughEphemeral ephemeral n id) →
-      ∀ id, ((behindUpTo ephemeral m found).lookup id).getD [id] = throughEphemeral ephemeral (n + m) id
-  | 0, _, _, h, id => h id
-  | m + 1, found, n, h, id => by
-    simp only [behindUpTo]
-    split
-    · rename_i hs
-      exact through_stays h (eq_of_beq hs) (m + 1) id
-    · rw [behindUpTo_through m (behindNext_through h) id]
-      congr 1
-      omega
-
-private theorem behindRounds_through (ephemeral : List (String × List String)) (id : String) :
-    ((behindRounds ephemeral).lookup id).getD [id] = throughEphemeral ephemeral (ephemeral.length + 1) id := by
-  rw [behindRounds, behindUpTo_through (n := 0) (ephemeral.length + 1) (fun _ => rfl) id, Nat.zero_add]
-
-/-! That `behindAll` is what `throughEphemeral` gives, for every list, with its order, with models listed twice and with cycles. `Known`: nothing is left to
-do for a name. `Ready`: what is left to do has the dependencies of a model before the model. `Final`: no further replacement changes an entry. -/
-
-private def Known (eph done : List (String × List String)) (id : String) : Prop := (done.lookup id).isSome = true ∨ eph.lookup id = none
-
-private def Ready (eph : List (String × List String)) : (String → Prop) → List (String × Option (List String)) → Prop
-  | _, [] => True
-  | K, (id, none) :: todo => Ready eph (fun x => K x ∨ x = id) todo
-  | K, (id, some ds) :: todo => eph.lookup id = some ds ∧ (∀ d ∈ ds, K d) ∧ Ready eph (fun x => K x ∨ x = id) todo
-
-private theorem Ready.mono {eph : List (String × List String)} : ∀ {todo : List (String × Option (List String))} {K L : String → Prop},
-    (∀ x, K x → L x) → Ready eph K todo → Ready eph L todo
-  | [], _, _, _, _ => trivial
-  | (id, none) :: _, K, L, h, hr => Ready.mono (K := fun x => K x ∨ x = id) (L := fun x => L x ∨ x = id) (fun x hx => hx.imp_left (h x)) hr
-  | (_, some _) :: _, _, _, h, hr => ⟨hr.1, fun d hd => h d (hr.2.1 d hd), Ready.mono (fun x hx => hx.imp_left (h x)) hr.2.2⟩
-
-private theorem Ready.looks {eph : List (String × List String)} {todo : List (String × Option (List String))} :
-    ∀ {ds : List String} {K : String → Prop}, Ready eph (fun x => K x ∨ x ∈ ds) todo → Ready eph K (ds.map (·, none) ++ todo)
-  | [], _, h => Ready.mono (fun _ hx => hx.elim (fun h => h) fun hx => absurd hx List.not_mem_nil) h
-  | d :: _, K, h => show Ready eph (fun x => K x ∨ x = d) _ from
-    Ready.looks (Ready.mono (fun _ hx => hx.elim (.inl ∘ .inl) fun hx => (List.mem_cons.1 hx).elim (.inl ∘ .inr) .inr) h)
-
-private theorem known_cons {eph done : List (String × List String)} {id x : String} {v : List String} (h : Known eph done x ∨ x = id) :
-    Known eph ((id, v) :: done) x := by
-  unfold Known at *
-  rw [List.lookup_cons]
-  by_cases hx : x = id
-  · subst hx; simp
-  · simp only [beq_eq_false_iff_ne.2 hx]; exact h.resolve_right hx
-
-/-- Every value is final once there were as many replacements as there are entries. -/
-private def Final (eph done : List (String × List String)) : Prop :=
-  ∀ id v, done.lookup id = some v → ∀ m, done.length ≤ m → throughEphemeral eph m id = v
-
-private theorem final_cons {eph done : List (String × List String)} {id : String} {ds : List String} (hf : Final eph done)
-    (hl : eph.lookup id = some ds) (hk : ∀ d ∈ ds, Known eph done d) :
-    Final eph ((id, (ds.flatMap fun d => (done.lookup d).getD [d]).eraseDups) :: done) := by
-  intro x v hx m hm
-  rw [List.lookup_cons] at hx
-  by_cases h : x = id
-  · subst h
-    simp only [beq_self_eq_true, Option.some.injEq] at hx
-    obtain ⟨m, rfl⟩ : ∃ k, m = k + 1 := ⟨m - 1, by simp at hm; omega⟩
-    simp only [throughEphemeral, hl, ← hx]
-    rw [List.flatMap_def, List.flatMap_def]
-    congr 2
-    refine List.map_congr_left fun d hd => ?_
-    cases hd' : done.lookup d with
-    | some w => exact hf d w hd' m (by simp at hm; omega)
-    | none =>
-      have := (hk d hd).resolve_left (by simp [hd'])
-      cases m <;> simp [throughEphemeral, this]
-  · simp only [beq_eq_false_iff_ne.2 h] at hx
-    exact hf x v hx m (by simp at hm; omega)
-
-private theorem settleAll_final {eph : List (String × List String)} : ∀ (n : Nat) {todo : List (String × Option (List String))} {done t : List (String × List String)},
-    settleAll eph n todo done = some t → Final eph done → Ready eph (Known eph done) todo →
-      Final eph t ∧ ∀ id, (Known eph done id ∨ ∃ o, (id, o) ∈ todo) → Known eph t id
-  | n, [], done, t, h, hf, _ => by
-    have : done = t := by cases n <;> simpa [settleAll] using h
-    subst this
-    exact ⟨hf, fun id hid => hid.elim (fun h => h) fun ⟨_, h⟩ => absurd h List.not_mem_nil⟩
-  | 0, _ :: _, _, _, h, _, _ => by simp [settleAll] at h
-  | n + 1, (id, none) :: todo, done, t, h, hf, hr => by
-    have skip (hk : Known eph done id) (h : settleAll eph n todo done = some t) := settleAll_final n h hf
-      (Ready.mono (fun x hx => hx.elim (fun h => h) fun e => e ▸ hk) (show Ready eph (fun x => Known eph done x ∨ x = id) todo from hr))
-    have fin (hk : Known eph done id) (h : settleAll eph n todo done = some t) :
-        Final eph t ∧ ∀ x, (Known eph done x ∨ ∃ o, (x, o) ∈ (id, none) :: todo) → Known eph t x := by
-      obtain ⟨h1, h2⟩ := skip hk h
-      refine ⟨h1, fun x hx => h2 x ?_⟩
-      rcases hx with hx | ⟨o, hx⟩
-      · exact .inl hx
-      · rcases List.mem_cons.1 hx with e | hx
-        · cases e; exact .inl hk
-        · exact .inr ⟨o, hx⟩
-    unfold settleAll at h
-    split at h
-    · next hs => exact fin (.inl hs) h
-    · split at h
-      · next hl => exact fin (.inr hl) h
-      · next ds hl =>
-        obtain ⟨h1, h2⟩ := settleAll_final n h hf (Ready.looks ⟨hl, fun d hd => .inr hd,
-          Ready.mono (fun x hx => hx.imp_left .inl) (show Ready eph (fun x => Known eph done x ∨ x = id) todo from hr)⟩)
-        refine ⟨h1, fun x hx => h2 x (hx.imp_right fun ⟨o, hx⟩ => ?_)⟩
-        rcases List.mem_cons.1 hx with e | hx
-        · cases e; exact ⟨some ds, by simp⟩
-        · exact ⟨o, by simp [hx]⟩
-  | n + 1, (id, some ds) :: todo, done, t, h, hf, hr => by
-    unfold settleAll at h
-    obtain ⟨h1, h2⟩ := settleAll_final n h (final_cons hf hr.1 hr.2.1) (Ready.mono (fun x hx => known_cons hx) hr.2.2)
-    refine ⟨h1, fun x hx => h2 x ?_⟩
-    rcases hx with hx | ⟨o, hx⟩
-    · exact .inl (known_cons (.inl hx))
-    · rcases List.mem_cons.1 hx with e | hx
-      · cases e; exact .inl (known_cons (.inr rfl))
-      · exact .inr ⟨o, hx⟩
-
-private theorem settleAll_all {eph t : List (String × List String)} {n : Nat} (h : settleAll eph n (eph.map (·.1, none)) [] = some t) :
-    Final eph t ∧ ∀ x ∈ eph, (t.lookup x.1).isSome = true := by
-  obtain ⟨h1, h2⟩ := settleAll_final n h (fun _ _ h => by cases h) (by
-    have := Ready.looks (eph := eph) (todo := []) (ds := eph.map (·.1)) (K := Known eph []) trivial
-    rwa [List.append_nil, List.map_map] at this)
-  refine ⟨h1, fun x hx => (h2 x.1 (.inr ⟨none, List.mem_map.2 ⟨x, hx, rfl⟩⟩)).resolve_right fun hl => ?_⟩
-  have := List.lookup_isSome_iff.2 ⟨x, hx, beq_self_eq_true x.1⟩
-  rw [hl] at this
-  cases this
+private theorem level_through (ephemeral : List (String × List String)) : ∀ (n : Nat) (id : String),
+    (Once.level ephemeral (fun ds => (ds.flatMap fun d => d.2.getD [d.1]).eraseDups) n id).getD [id] = throughEphemeral ephemeral n id
+  | 0, _ => rfl
+  | n + 1, id => by
+    unfold Once.level throughEphemeral
+    cases ephemeral.lookup id with
+    | none => rfl
+    | some ds => simp only [Option.map_some, Option.getD_some, List.flatMap_map, level_through ephemeral n]
 
 /-- 題名: 一時的なモデルの置き換えの結果は、モデルごとに依存先を 1 段ずつたどった結果と、順序も含めて同じである
 
@@ -719,18 +547,8 @@ No premise: a list with a cycle or with a model twice is included.
 * `ephemeral` — 一時的なモデルの識別名と、その依存先の識別名 -/
 theorem behindAll_eq (ephemeral : List (String × List String)) :
     behindAll ephemeral = ephemeral.map fun x => (x.1, throughEphemeral ephemeral (ephemeral.length + 1) x.1) := by
-  refine List.map_congr_left fun x hx => congrArg (x.1, ·) ?_
-  unfold behindTable
-  split
-  · next done h =>
-    split
-    · next hn =>
-      obtain ⟨h1, h2⟩ := settleAll_all h
-      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 (h2 x hx)
-      rw [hv]
-      exact (h1 x.1 v hv _ (Nat.le_succ_of_le hn)).symm
-    · exact behindRounds_through ephemeral x.1
-  · exact behindRounds_through ephemeral x.1
+  refine List.map_congr_left fun x _ => congrArg (x.1, ·) ?_
+  rw [behindTable, Once.table_level _ _ (Nat.le_succ _), level_through]
 
 /-- 題名: 一時的なモデルの表を引くことは、識別名を、一時的なモデルならその依存先に置き換えることと同じである
 
@@ -858,158 +676,6 @@ theorem ephemeralProblems_covers {ctx : Context} {e : Json} {id x : String} {rs 
   split
   · next h => rw [List.isEmpty_iff.1 h] at hb; cases hb
   · exact List.mem_flatMap.2 ⟨x, withEphemerals_covers hx _ _ hid, by rw [hb]; exact hr⟩
-
-/-! ### Each ephemeral model once
-
-`settleAll` does one step per call, and the number of calls is at most its first argument. What is proved is that a number that grows with the models and
-dependencies, not with the paths through them, is enough, and that the table then has every model exactly once: an entry is made by the one step that replaces a
-model, and no step removes one. -/
-
-/-- `x` is a dependency of `id`, or of an ephemeral model inside it. -/
-private inductive Inside (ephemeral : List (String × List String)) : String → String → Prop where
-  | here {id d : String} {ds : List String} (h : ephemeral.lookup id = some ds) (hd : d ∈ ds) : Inside ephemeral id d
-  | step {id d x : String} {ds : List String} (h : ephemeral.lookup id = some ds) (hd : d ∈ ds) (hx : Inside ephemeral d x) : Inside ephemeral id x
-
-private theorem Inside.through {eph : List (String × List String)} {a b : String} (h : Inside eph a b) (hb : (eph.lookup b).isSome = true) :
-    ∃ ds d, eph.lookup a = some ds ∧ d ∈ ds ∧ ThroughEphemeral eph d b := by
-  induction h with
-  | here h hd => exact ⟨_, _, h, hd, .here hb⟩
-  | step h hd _ ih =>
-    obtain ⟨_, _, h1, h2, h3⟩ := ih hb
-    exact ⟨_, _, h, hd, .step h1 h2 h3⟩
-
-private theorem Inside.then {eph : List (String × List String)} {a b c : String} (h : Inside eph a b) (g : Inside eph b c) : Inside eph a c := by
-  induction h with
-  | here h hd => exact .step h hd g
-  | step h hd _ ih => exact .step h hd (ih g)
-
-/-- The steps the entries of a table cost. -/
-private def spent (eph : List (String × List String)) (ids : List String) : Nat := (ids.map fun x => ((eph.lookup x).getD []).length + 1).sum
-
-private theorem spent_le : ∀ {eph : List (String × List String)} {ids : List String}, ids.Nodup → (∀ x ∈ ids, x ∈ eph.map (·.1)) →
-    spent eph ids ≤ (eph.map (·.2.length)).sum + eph.length
-  | [], [], _, _ => Nat.le_refl _
-  | [], x :: _, _, h => absurd (h x List.mem_cons_self) List.not_mem_nil
-  | (a, ds) :: eph, ids, hn, h => by
-    have rest : ∀ l : List String, a ∉ l → spent ((a, ds) :: eph) l = spent eph l := fun l hl => by
-      unfold spent
-      congr 1
-      refine List.map_congr_left fun x hx => ?_
-      have hne : (x == a) = false := beq_eq_false_iff_ne.2 fun e => hl (by rw [← e]; exact hx)
-      simp only [List.lookup_cons, hne]
-    have sub : ∀ l : List String, a ∉ l → (∀ x ∈ l, x ∈ ids) → ∀ x ∈ l, x ∈ eph.map (·.1) := fun l hl hs x hx =>
-      (List.mem_cons.1 (h x (hs x hx))).resolve_left fun e => hl (by have e : x = a := e; exact e ▸ hx)
-    simp only [List.map_cons, List.sum_cons, List.length_cons]
-    by_cases ha : a ∈ ids
-    · have hna := hn.not_mem_erase (a := a)
-      have := spent_le (hn.erase a) (sub _ hna fun x hx => List.mem_of_mem_erase hx)
-      have e : spent ((a, ds) :: eph) ids = (ds.length + 1) + spent ((a, ds) :: eph) (ids.erase a) := by
-        unfold spent
-        rw [((List.perm_cons_erase ha).map _).sum_nat]
-        simp
-      rw [e, rest _ hna]; omega
-    · have := spent_le hn (sub ids ha fun _ hx => hx)
-      rw [rest _ ha]; omega
-
-private theorem settleAll_look {eph : List (String × List String)} (hc : ∀ id, ¬ Inside eph id id) :
-    ∀ (f : Nat) (path : List String), path.length + f = eph.length + 1 → path.Nodup → (∀ p ∈ path, p ∈ eph.map (·.1)) →
-    ∀ (ids : List String), (∀ p ∈ path, ∀ id ∈ ids, Inside eph p id) →
-    ∀ (done : List (String × List String)), (done.map (·.1)).Nodup → (∀ x ∈ done.map (·.1), x ∈ eph.map (·.1)) →
-      ∃ (c : Nat) (t : List (String × List String)), (∀ k todo, settleAll eph (c + k) (ids.map (·, none) ++ todo) done = settleAll eph k todo t) ∧
-        c + spent eph (done.map (·.1)) ≤ ids.length + spent eph (t.map (·.1)) ∧ (t.map (·.1)).Nodup ∧ (∀ x ∈ t.map (·.1), x ∈ eph.map (·.1)) ∧
-        ∀ x ∈ t.map (·.1), x ∈ done.map (·.1) ∨ ∃ id ∈ ids, x = id ∨ Inside eph id x
-  | 0, path, hl, hn, hp, _, _, _, _, _ => by
-    have := hn.length_le_of_subset hp
-    simp only [List.length_map] at this
-    omega
-  | _ + 1, _, _, _, _, [], _, done, h1, h2 => ⟨0, done, fun k _ => by simp, by simp, h1, h2, fun x hx => .inl hx⟩
-  | f + 1, path, hl, hn, hp, id :: ids, hi, done, h1, h2 => by
-    have hid : ∀ p ∈ path, Inside eph p id := fun p hp' => hi p hp' id List.mem_cons_self
-    have hids : ∀ p ∈ path, ∀ d ∈ ids, Inside eph p d := fun p hp' d hd => hi p hp' d (List.mem_cons_of_mem _ hd)
-    -- the first one
-    have first : ∃ (c : Nat) (t : List (String × List String)), (∀ k todo, settleAll eph (c + k) ((id, none) :: todo) done = settleAll eph k todo t) ∧
-        c + spent eph (done.map (·.1)) ≤ 1 + spent eph (t.map (·.1)) ∧ (t.map (·.1)).Nodup ∧ (∀ x ∈ t.map (·.1), x ∈ eph.map (·.1)) ∧
-        ∀ x ∈ t.map (·.1), x ∈ done.map (·.1) ∨ x = id ∨ Inside eph id x := by
-      by_cases hs : (done.lookup id).isSome = true
-      · exact ⟨1, done, fun k _ => by rw [Nat.add_comm, settleAll, ite_eq_left hs], Nat.le_refl _, h1, h2, fun x hx => .inl hx⟩
-      cases hlk : eph.lookup id with
-      | none => exact ⟨1, done, fun k _ => by rw [Nat.add_comm, settleAll, ite_eq_right hs, hlk], Nat.le_refl _, h1, h2, fun x hx => .inl hx⟩
-      | some ds =>
-        have hm : id ∈ eph.map (·.1) := by
-          obtain ⟨l, r, rfl, -⟩ := List.lookup_eq_some_iff.1 hlk
-          simp
-        have hnew : id ∉ path := fun h => hc id (hid id h)
-        obtain ⟨c, t, e, hcost, hn', hsub, hfrom⟩ := settleAll_look hc f (id :: path) (by simp only [List.length_cons]; omega)
-          (List.nodup_cons.2 ⟨hnew, hn⟩) (fun p hp' => (List.mem_cons.1 hp').elim (fun h => h ▸ hm) (hp p)) ds
-          (fun p hp' d hd => (List.mem_cons.1 hp').elim (fun h => h ▸ .here hlk hd) fun h => (hid p h).then (.here hlk hd)) done h1 h2
-        have hfresh : id ∉ t.map (·.1) := fun h => by
-          rcases hfrom id h with h | ⟨d, hd, rfl | h⟩
-          · exact hs (List.lookup_isSome_iff.2 (by
-              obtain ⟨y, hy, he⟩ := List.mem_map.1 h
-              exact ⟨y, hy, by simp [he]⟩))
-          · exact hc _ (.here hlk hd)
-          · exact hc _ (.step hlk hd h)
-        refine ⟨c + 2, (id, (ds.flatMap fun d => (t.lookup d).getD [d]).eraseDups) :: t, fun k todo => ?_, ?_, ?_, ?_, ?_⟩
-        · rw [show c + 2 + k = (c + (k + 1)) + 1 by omega, settleAll, ite_eq_right hs, hlk]
-          simp only []
-          rw [e, settleAll]
-        · simp only [spent, List.map_cons, List.sum_cons, hlk, Option.getD_some] at hcost ⊢
-          omega
-        · exact List.nodup_cons.2 ⟨hfresh, hn'⟩
-        · exact fun x hx => (List.mem_cons.1 hx).elim (fun h => h ▸ hm) (hsub x)
-        · intro x hx
-          rcases List.mem_cons.1 hx with h | hx
-          · exact .inr (.inl h)
-          · rcases hfrom x hx with h | ⟨d, hd, rfl | h⟩
-            · exact .inl h
-            · exact .inr (.inr (.here hlk hd))
-            · exact .inr (.inr (.step hlk hd h))
-    obtain ⟨c1, t1, e1, hc1, hn1, hs1, hf1⟩ := first
-    obtain ⟨c2, t2, e2, hc2, hn2, hs2, hf2⟩ := settleAll_look hc (f + 1) path hl hn hp ids hids t1 hn1 hs1
-    refine ⟨c1 + c2, t2, fun k todo => ?_, by simp only [List.length_cons]; omega, hn2, hs2, fun x hx => ?_⟩
-    · rw [List.map_cons, List.cons_append, Nat.add_assoc, e1, e2]
-    · rcases hf2 x hx with h | ⟨d, hd, h⟩
-      · exact (hf1 x h).imp_right fun h => ⟨id, List.mem_cons_self, h⟩
-      · exact .inr ⟨d, List.mem_cons_of_mem _ hd, h⟩
-  termination_by f _ _ _ _ ids => (f, ids.length)
-
-/-- 題名: 一時的なモデルの依存に循環が無ければ、どのモデルもちょうど 1 回だけ置き換えられ、手順の数は、依存の数とモデルの数の 2 倍の和を超えない
-
-The first part is about the call `behindTable` itself makes; its first argument is the bound on the steps. With a cycle, which dbt refuses, that call ends within the same number
-of steps and `behindRounds` follows: every model once per round, in at most one round more than there are models.
-
-変数:
-* `ephemeral` — 一時的なモデルの識別名と、その依存先の識別名
-* `id` — 一時的なモデルの識別名。例: `model.shop.eph`
-* `ds` — その依存先の識別名
-* `d` — そのうちの一つ -/
-theorem behindTable_once (ephemeral : List (String × List String))
-    (hc : ∀ id ds d, ephemeral.lookup id = some ds → d ∈ ds → ¬ ThroughEphemeral ephemeral d id) :
-    settleAll ephemeral ((ephemeral.map (·.2.length)).sum + 2 * ephemeral.length) (ephemeral.map (·.1, none)) [] = some (behindTable ephemeral) ∧
-      ((behindTable ephemeral).map (·.1)).Nodup ∧ ∀ id, id ∈ (behindTable ephemeral).map (·.1) ↔ id ∈ ephemeral.map (·.1) := by
-  have hi : ∀ id, ¬ Inside ephemeral id id := fun id h => by
-    have hs : (ephemeral.lookup id).isSome = true := by cases h <;> simp only [*, Option.isSome_some]
-    obtain ⟨ds, d, h1, h2, h3⟩ := h.through hs
-    exact hc id ds d h1 h2 h3
-  obtain ⟨c, t, e, hcost, hn, hs, -⟩ := settleAll_look hi (ephemeral.length + 1) [] (by simp) List.nodup_nil (fun _ h => absurd h List.not_mem_nil)
-    (ephemeral.map (·.1)) (fun _ h => absurd h List.not_mem_nil) [] List.nodup_nil (fun _ h => absurd h List.not_mem_nil)
-  have hb := spent_le hn hs
-  simp only [List.length_map, List.map_nil, spent, List.sum_nil] at hcost hb
-  obtain ⟨k, hk⟩ : ∃ k, (ephemeral.map (·.2.length)).sum + 2 * ephemeral.length = c + k := ⟨_, (Nat.add_sub_of_le (by omega)).symm⟩
-  have run : settleAll ephemeral ((ephemeral.map (·.2.length)).sum + 2 * ephemeral.length) (ephemeral.map (·.1, none)) [] = some t := by
-    have := e k []
-    rw [List.append_nil, List.map_map] at this
-    rw [hk]
-    exact this.trans (by cases k <;> rfl)
-  have ht : behindTable ephemeral = t := by
-    have hl := hn.length_le_of_subset hs
-    simp only [List.length_map] at hl
-    simp only [behindTable, run, hl, ite_true]
-  rw [ht]
-  refine ⟨run, hn, fun id => ⟨hs id, fun hid => ?_⟩⟩
-  obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hid
-  obtain ⟨y, hy, he⟩ := List.lookup_isSome_iff.1 ((settleAll_all run).2 x hx)
-  exact List.mem_map.2 ⟨y, hy, (beq_iff_eq.1 he).symm⟩
 
 /-! ## The tables of keys -/
 
@@ -3846,16 +3512,14 @@ The chain from the reading: `Adapter.recognise` calls `read`, `read` calls `node
 変数:
 * `m` — 作成の状態のマニフェスト
 * `r` — その `run_results.json`（あれば）
-* `id` — 一時的なモデルの識別名。例: `model.shop.eph`
-* `ds` — その依存先の識別名
-* `d` — そのうちの一つ -/
-theorem context_behind_once (m : Json) (r : Option Json)
-    (hc : ∀ id ds d, (contextOf m r).ephemeral.lookup id = some ds → d ∈ ds → ¬ ThroughEphemeral (contextOf m r).ephemeral d id) :
+* `id` — 一時的なモデルの識別名。例: `model.shop.eph` -/
+theorem context_behind_once (m : Json) (r : Option Json) (hc : ∀ id, ¬ Once.Below (contextOf m r).ephemeral id id) :
     let eph := (contextOf m r).ephemeral
+    let make := fun ds : List (String × Option (List String)) => (ds.flatMap fun d => d.2.getD [d.1]).eraseDups
     (contextOf m r).behind = eph.map (fun x => (x.1, ((behindTable eph).lookup x.1).getD [x.1])) ∧
-      settleAll eph ((eph.map (·.2.length)).sum + 2 * eph.length) (eph.map (·.1, none)) [] = some (behindTable eph) ∧
+      Once.settle eph make ((eph.map (·.2.length)).sum + 2 * eph.length) (eph.map (·.1, none)) [] = some (behindTable eph) ∧
       ((behindTable eph).map (·.1)).Nodup ∧ ∀ id, id ∈ (behindTable eph).map (·.1) ↔ id ∈ eph.map (·.1) :=
-  ⟨rfl, behindTable_once _ hc⟩
+  ⟨rfl, Once.table_once _ _ _ hc⟩
 
 /-- 意味: マニフェストから読み取ったノードの一覧。シードを除く `nodes` の要素、補助の節の要素の順。シードは入力テーブルである（`sources`）。 -/
 def nodes (m : Json) (inc fr : Option Json) (r : Option Json := none) : List RawNode :=

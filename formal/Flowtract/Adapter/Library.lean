@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Sent
 import Flowtract.Adapter.Policy
+import Flowtract.Adapter.Once
 import Flowtract.GoogleSql.Routine
 
 /-!
@@ -173,15 +174,110 @@ def reaches (called : List (List String)) (f : String) : Bool :=
   let l := GoogleSql.routineParts f
   called.any (GoogleSql.mayParts · l)
 
+/-- 意味: `defs` の操作のうち、依存先 `deps` を待つ側が待ち、`callers` の SQL が呼びうる関数を定義するもの。 -/
+def reached (nodes : List RawNode) (deps callers : List String) : RawNode × List String → Bool :=
+  let before := waitsFor nodes nodes.length deps.eraseDups
+  let called := calledIn callers
+  fun d => before.contains d.1.name && d.1.defines.any (reaches called)
+
 /-- 意味: `callers` の SQL が呼びうる関数を定義する操作の SQL を、呼ばれるものが先に来るように並べたもの。`defs` は、関数を定義する操作（プロジェクトのもの）、
-`deps` は、それを待つ側の宣言された依存先。定義の中の呼び出しも、その操作が待つ操作についてたどる。 -/
+`deps` は、それを待つ側の宣言された依存先。定義の中の呼び出しも、その操作が待つ操作についてたどる。
+経路ごとに作り直すので、意味を述べるためだけに使う。動くのは `libraryFrom` である（`libraryFrom_eq`）。 -/
 def libraryOf (nodes : List RawNode) (defs : List (RawNode × List String)) : Nat → List String → List String → List (List String)
   | 0, _, _ => []
-  | fuel + 1, deps, callers =>
-    let before := waitsFor nodes nodes.length deps.eraseDups
-    let called := calledIn callers
-    (defs.filter fun d => before.contains d.1.name && d.1.defines.any (reaches called)).flatMap (fun d =>
-      libraryOf nodes defs fuel d.1.declaredDeps d.2 ++ [d.2]) |>.eraseDups
+  | fuel + 1, deps, callers => ((defs.filter (reached nodes deps callers)).flatMap fun d => libraryOf nodes defs fuel d.1.declaredDeps d.2 ++ [d.2]).eraseDups
+
+/-- 意味: `reached` に当たる操作の、`defs` の中の位置。 -/
+def reachedAt (nodes : List RawNode) (defs : List (RawNode × List String)) (deps callers : List String) : List Nat :=
+  let p := reached nodes deps callers
+  (defs.zipIdx.filter fun x => p x.1).map (·.2)
+
+/-- 意味: 呼ばれる操作の位置と、その前に置く SQL から、呼ぶ側の前に置く SQL を並べたもの。 -/
+def placed (defs : List (RawNode × List String)) (ds : List (Nat × Option (List (List String)))) : List (List String) :=
+  (ds.flatMap fun d => d.2.getD [] ++ (defs[d.1]?.map (·.2)).toList).eraseDups
+
+/-- 意味: 関数を定義する操作の位置と、その操作が呼ぶ操作の位置。 -/
+def libraryGraph (nodes : List RawNode) (defs : List (RawNode × List String)) : List (Nat × List Nat) :=
+  defs.zipIdx.map fun x => (x.2, reachedAt nodes defs x.1.1.declaredDeps x.1.2)
+
+/-- 意味: 関数を定義する操作の位置と、その前に置く SQL の表。どの操作についても 1 回だけ作る（`Once.table`）。 -/
+def libraryTable (nodes : List RawNode) (defs : List (RawNode × List String)) : List (Nat × List (List String)) :=
+  Once.table (libraryGraph nodes defs) (placed defs) defs.length
+
+/-- 意味: `libraryOf` を、プロジェクトに 1 つの表 `found` から作ること。 -/
+def libraryFrom (nodes : List RawNode) (defs : List (RawNode × List String)) (found : List (Nat × List (List String))) (deps callers : List String) : List (List String) :=
+  placed defs ((reachedAt nodes defs deps callers).map fun i => (i, found.lookup i))
+
+private theorem lookup_zipIdx {α β : Type} (f : α → β) (i : Nat) : ∀ (l : List α) (k : Nat),
+    ((l.zipIdx k).map fun x => (x.2, f x.1)).lookup (k + i) = l[i]?.map f := by
+  induction i with
+  | zero => intro l k; cases l <;> simp [List.zipIdx_cons]
+  | succ i ih =>
+    intro l k
+    cases l with
+    | nil => rfl
+    | cons a l =>
+      have h : (k + (i + 1) == k) = false := beq_eq_false_iff_ne.2 (by omega)
+      simp only [List.zipIdx_cons, List.map_cons, List.lookup_cons, h, List.getElem?_cons_succ]
+      rw [show k + (i + 1) = k + 1 + i by omega]
+      exact ih l (k + 1)
+
+/-- One level: the operations as positions in the list say what the operations themselves say. -/
+private theorem placed_eq (nodes : List RawNode) (defs : List (RawNode × List String)) (deps callers : List String)
+    {get : Nat → Option (List (List String))} {f : RawNode × List String → List (List String)}
+    (h : ∀ i d, defs[i]? = some d → (get i).getD [] = f d) :
+    placed defs ((reachedAt nodes defs deps callers).map fun i => (i, get i)) =
+      ((defs.filter (reached nodes deps callers)).flatMap fun d => f d ++ [d.2]).eraseDups := by
+  have hd : defs.filter (reached nodes deps callers) = (defs.zipIdx.filter fun x => reached nodes deps callers x.1).map (·.1) := by
+    conv => lhs; rw [← List.zipIdx_map_fst 0 defs]
+    rw [List.filter_map]; rfl
+  rw [hd, placed, reachedAt]
+  simp only [List.flatMap_map]
+  rw [List.flatMap_def, List.flatMap_def]
+  congr 2
+  refine List.map_congr_left fun x hx => ?_
+  have hi : defs[x.2]? = some x.1 := List.mem_zipIdx_iff_getElem?.1 (List.mem_filter.1 hx).1
+  rw [h _ _ hi, hi]; rfl
+
+private theorem level_library (nodes : List RawNode) (defs : List (RawNode × List String)) : ∀ (n i : Nat) (d : RawNode × List String), defs[i]? = some d →
+    (Once.level (libraryGraph nodes defs) (placed defs) n i).getD [] = libraryOf nodes defs n d.1.declaredDeps d.2
+  | 0, _, _, _ => rfl
+  | n + 1, i, d, h => by
+    have hl : (libraryGraph nodes defs).lookup i = some (reachedAt nodes defs d.1.declaredDeps d.2) := by
+      have := lookup_zipIdx (fun d : RawNode × List String => reachedAt nodes defs d.1.declaredDeps d.2) i defs 0
+      rw [Nat.zero_add, h] at this
+      exact this
+    rw [Once.level, hl]
+    exact placed_eq nodes defs _ _ (level_library nodes defs n)
+
+/-- 題名: 表から作った、前に置く SQL の並びは、呼び出しを経路ごとにたどって作った並びと、順序も含めて同じである
+
+No premise: operations that call each other in a circle, and several operations of one name, are included.
+
+変数:
+* `nodes` — プロジェクトのノード
+* `defs` — 関数を定義する操作と、その SQL
+* `deps` — 呼ぶ側の、宣言された依存先
+* `callers` — 呼ぶ側の SQL -/
+theorem libraryFrom_eq (nodes : List RawNode) (defs : List (RawNode × List String)) (deps callers : List String) :
+    libraryFrom nodes defs (libraryTable nodes defs) deps callers = libraryOf nodes defs (defs.length + 1) deps callers := by
+  refine placed_eq nodes defs deps callers fun i d h => ?_
+  rw [libraryTable, Once.table_level _ _ (by simp [libraryGraph])]
+  exact level_library nodes defs _ i d h
+
+/-- 題名: 関数を定義する操作が互いに循環して呼ばなければ、前に置く SQL は、どの操作についてもちょうど 1 回だけ作られる
+
+`linkFunctions` makes the table once for a project. The numbers are positions in `defs`.
+
+変数:
+* `nodes` — プロジェクトのノード
+* `defs` — 関数を定義する操作と、その SQL
+* `i` — 操作の位置 -/
+theorem libraryTable_once (nodes : List RawNode) (defs : List (RawNode × List String)) (hc : ∀ i, ¬ Once.Below (libraryGraph nodes defs) i i) :
+    let graph := libraryGraph nodes defs
+    Once.settle graph (placed defs) ((graph.map (·.2.length)).sum + 2 * graph.length) (graph.map (·.1, none)) [] = some (libraryTable nodes defs) ∧
+      ((libraryTable nodes defs).map (·.1)).Nodup ∧ ∀ i, i ∈ (libraryTable nodes defs).map (·.1) ↔ i ∈ graph.map (·.1) :=
+  Once.table_once _ _ _ hc
 
 /-- 意味: ノードのどの実行でも、`texts` を、それぞれ 1 つのジョブとして先に送るもの。 -/
 def Runs.behind (r : Runs) (texts : List (List String)) : Runs :=
@@ -278,10 +374,11 @@ theorem quotedReasons_nil {n : RawNode} (hu : n.unsupported = []) (h : quotedRea
 def linkFunctions (nodes : List RawNode) : List RawNode :=
   let defs := nodes.filterMap fun n => n.library?.map (n, ·)
   if nodes.all fun n => n.defines.isEmpty then nodes else
+  let found := libraryTable nodes defs
   nodes.map fun n =>
     let n := if n.kind == .operation && n.defines.contains n.name then { n with relation := "" } else n
     if n.external.isSome || !supportedNodeKind n.kind then n
-    else { n.withReasons (strayReasons nodes n) with runs := n.runs.behind (libraryOf nodes defs (defs.length + 1) n.declaredDeps n.callers) }
+    else { n.withReasons (strayReasons nodes n) with runs := n.runs.behind (libraryFrom nodes defs found n.declaredDeps n.callers) }
 
 /-- 意味: ノードの名前、種別、SQL、依存先、宣言された更新を、関数の定義の追加は変えない。 -/
 theorem linkFunctions_same (nodes : List RawNode) :
