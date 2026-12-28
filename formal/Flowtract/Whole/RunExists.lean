@@ -220,6 +220,7 @@ theorem of_later {s : Site} {look : Look} {ns : List Node} {r : Record} {k : Str
   from_ := h.from_
   forward := h.forward
   sees i x := shown_later hk (fun e l h' => Nat.lt_of_le_of_lt (ht i) (hc e l h')) (h.sees i x)
+  still := h.still
   did := h.did
 
 /-- One more node: it ends, or the run ends here. -/
@@ -234,7 +235,7 @@ theorem Reached.step {s : Site} {look : Look} {ns past : List Node} {r : Record}
   have of (c : Course) (hb : c.begins = t) (hcl : c.clock = fun _ => t) (hf : c.finds = fun _ => w) (he : ∀ e l, c.fate = .ended e l → t < e)
       (hd : match c.fate with | .ended e l => ∃ i, n.Did s look c (some (l, i)) ∧ c.clock i ≤ e | .stopped => n.Did s look c none | .underway => True) :
       c.Of s look ns (r.with n.name c) n := by
-    refine ⟨fun m hm => ?_, by rw [hb, hcl]; exact Nat.le_refl _, fun i j _ => by rw [hcl]; exact Nat.le_refl _, fun i x => ?_, hd⟩
+    refine ⟨fun m hm => ?_, by rw [hb, hcl]; exact Nat.le_refl _, fun i j _ => by rw [hcl]; exact Nat.le_refl _, fun i x => ?_, fun _ _ _ i => by rw [hcl, hf]; exact ⟨rfl, rfl⟩, hd⟩
     · obtain ⟨x, hx, rfl⟩ := hafter m hm
       obtain ⟨c', e, l, h1, h2, h3⟩ := h.ran x hx
       exact ⟨c', e, l, by rwa [Record.with_other (hnew x hx)], h2, hb ▸ h3⟩

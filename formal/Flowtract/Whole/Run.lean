@@ -257,6 +257,10 @@ def Record.Last (r : Record) (start : Store) (u : Nat) (x : Key) (h : Option (Op
 /-- 意味: ノードの送るものが、どの場合も、テーブルについての文 1 つか、それより少ないこと。このノードは、終わるまで、何も残さない。 -/
 def Single (js : Option (List (List Act))) : Prop := js = some [] ∨ js = some [[]] ∨ (∃ c : Command, js = some [[.code (.tables [c])]]) ∨ ∃ n q, js = some [[.view n q]]
 
+/-- 意味: 働きの並び `js` の中に、テーブルを消す文のほかには、テーブルについての文 1 つかビューを作る文 1 つしか、無いこと。このノードについては、「その文」と言えば、どの文かが決まる。 -/
+def Once (js : List (List Act)) : Prop :=
+  (∃ c : Command, js.flatten.filter (fun | .drop .. => false | _ => true) = [.code (.tables [c])]) ∨ ∃ n q, js.flatten.filter (fun | .drop .. => false | _ => true) = [.view n q]
+
 /-- 意味: 時刻 `u` に、ノード `m` が途中であること。始まっていて、終わっていない。普通に終わらなかったノードは、いつまでも途中とみなす。 -/
 def Course.Open (c : Course) (u : Nat) : Prop := c.begins ≤ u ∧ ∀ e l, c.fate = .ended e l → u < e
 
@@ -284,12 +288,14 @@ def Node.Did (s : Site) (look : Look) (n : Node) (c : Course) (o : Option (Store
 * `ready` — 先に終わっているべきノードは、どれも、始まる前に普通に終わっている
 * `from`、`forward` — 文の時刻は、始まりより早くなく、番号の順に後戻りしない
 * `sees` — どの文も、その時刻に見つけてよいものを見つける
+* `still` — 消す文のほかには文が 1 つしか無いノード（`Once`）では、どの番号も、その文の時刻と、その文が見つけたものを指す。だから、その文が失敗しても、記録は、いつ、何を読んだかを述べる。その前の消す文が見るのは、自分のテーブルの名前だけで、それを変える者はほかにいない
 * `did` — 普通に終わったなら、残したものは、ジョブが残したもので、終わりは、最後の文より早くない。普通に終わらなかったなら、ジョブにそういう実行がある -/
 structure Course.Of (s : Site) (look : Look) (ns : List Node) (r : Record) (n : Node) (c : Course) : Prop where
   ready : ∀ m ∈ n.after, ∃ c' e l, r m = some c' ∧ c'.fate = .ended e l ∧ e ≤ c.begins
   from_ : c.begins ≤ c.clock 0
   forward : ∀ i j, i ≤ j → c.clock i ≤ c.clock j
   sees : ∀ i x, r.Shown s look ns n.name (c.clock i) x (c.finds i x)
+  still : ∀ js, n.sends look = some js → Once js → ∀ i, c.clock i = c.clock 0 ∧ c.finds i = c.finds 0
   did : match c.fate with
     | .ended e l => ∃ i, n.Did s look c (some (l, i)) ∧ c.clock i ≤ e
     | .stopped => n.Did s look c none
