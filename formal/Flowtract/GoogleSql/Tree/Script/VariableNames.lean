@@ -84,7 +84,7 @@ private theorem createOf_vars {s : Scope} {c : RawTable} : Yields (fun y => y.2.
   refine yields_bind fun src hsrc => yields_bind fun temp ht => yields_bind fun mode' hmode => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-  refine yields_bind fun _ _ => yields_bind fun written1 _ => ?_
+  refine yields_bind fun _ _ => yields_bind fun _ _ => yields_bind fun written1 _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   split
   · exact yields_bind nofun
@@ -128,11 +128,6 @@ private theorem setless_cons {c : Command} {cs : List Command} (h : c.valued = [
 private theorem setless_append {a b : List Command} (ha : Setless a) (hb : Setless b) : Setless (a ++ b) := fun c hc => (List.mem_append.1 hc).elim (ha c) (hb c)
 
 private theorem setless_idle {cs : List Command} (h : ∀ c ∈ cs, c.idle = true) : Setless cs := fun c hc => idle_sets (h c hc)
-
-private theorem setless_drop {b : Prop} [Decidable b] {n : String} {q : Bool} : Setless (if b then [Command.drop n q] else []) := by
-  split
-  · exact setless_cons rfl setless_nil
-  · exact setless_nil
 
 private theorem passOver_setless {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} : Yields (fun y => Setless y.1) (s.passOver what name notes kind quiet) := by
   intro r h
@@ -179,11 +174,10 @@ private theorem createOf_setless {s : Scope} {c : RawTable} : Yields (fun y => S
   dsimp only
   generalize RawTable.laidAfter _ = laid
   generalize RawTable.splitAfter _ = split
-  have key : ∀ {b : Prop} [Decidable b] {n : String} {cs : List Command} {a : Scope}, Setless cs → Setless ((if b then [Command.drop n true] else []) ++ cs, a).1 := fun h => setless_append setless_drop h
   refine yields_bind fun src hsrc => yields_bind fun temp ht => yields_bind fun mode' hmode => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-  refine yields_bind fun _ _ => yields_bind fun written1 _ => ?_
+  refine yields_bind fun _ _ => yields_bind fun _ _ => yields_bind fun written1 _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   split
   · exact yields_bind nofun
@@ -191,13 +185,13 @@ private theorem createOf_setless {s : Scope} {c : RawTable} : Yields (fun y => S
   · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => ?_
     split
     · refine yields_ite (fun _ => nofun) fun _ => yields_bind fun y hy => yields_bind fun u _ => yields_ok ?_
-      exact key (setless_cons rfl setless_nil)
+      exact setless_cons rfl setless_nil
     · nofun
   · refine yields_bind fun y hy => yields_bind fun u _ => ?_
     split
-    · exact yields_ok (key (setless_cons rfl setless_nil))
-    · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => yields_ok (key (setless_cons rfl setless_nil))) fun _ => ?_
-      exact yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => yields_ok (key (setless_cons rfl (setless_cons rfl setless_nil)))
+    · exact yields_ok (setless_cons rfl setless_nil)
+    · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => yields_ok (setless_cons rfl setless_nil)) fun _ => ?_
+      exact yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => yields_ok (setless_cons rfl (setless_cons rfl setless_nil))
 
 private theorem functionOf_vars {s : Scope} {f : RawFunction} : Yields (fun y => y.2.vars = s.vars) (s.functionOf f) := by
   intro r h
@@ -255,8 +249,8 @@ private theorem commands_plain {s : Scope} {place : Option String} {joined : Lis
     · cases h
     split at h
     · cases h
-    · cases h
-      exact ⟨rfl, setless_append setless_drop (one rfl)⟩
+    · obtain ⟨_, -, h⟩ := bind_ok.1 h
+      cases h; exact ⟨rfl, one rfl⟩
   · cases h; exact ⟨rfl, one rfl⟩
   · cases h
   · dsimp only at h

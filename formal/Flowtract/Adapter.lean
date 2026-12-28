@@ -1,6 +1,7 @@
 import Flowtract.Cli
 import Flowtract.Rejections
 import Flowtract.Schema
+import Flowtract.Assess.Lookup
 import Flowtract.Adapter.Update
 import Flowtract.GoogleSql.Settings
 
@@ -665,6 +666,86 @@ about it rests on that check alone, not on how it was found.
 def dependencyOrder (e : Content) : Option (List String) :=
   if orderOk e (orderCandidate e) then some (orderCandidate e) else none
 
+/-! ### The same order, by tables
+
+The definitions above search lists, which is what a reader checks. What runs keeps the names already placed in a set and the places in a table, and is proved equal (`dependencyOrder_run`). -/
+
+/-- 意味: 名前が、集合 `sources` にあって、集合 `names` に無いこと。 -/
+def outsideOf (sources names : Std.HashSet String) (x : String) : Bool := sources.contains x && !names.contains x
+
+theorem outsideOf_eq (e : Content) : outsideOf (Assess.Lookup.setOf e.sources) (Assess.Lookup.setOf e.names) = e.external := funext fun x => by
+  show ((Assess.Lookup.setOf e.sources).contains x && !(Assess.Lookup.setOf e.names).contains x) = _
+  rw [Assess.Lookup.setOf_contains, Assess.Lookup.setOf_contains]; rfl
+
+/-- 意味: `orderPass` と同じ走査。並べたものを、後ろが先の並びと、集合で持つ。 -/
+def orderPassBy (outside : String → Bool) (nodes : List RawNode) (s : List String × Std.HashSet String) : List String × Std.HashSet String :=
+  nodes.foldl (fun s n => if !s.2.contains n.name && n.declaredDeps.all (fun d => s.2.contains d || outside d) then (n.name :: s.1, s.2.insert n.name) else s) s
+
+/-- 意味: `orderLoop` と同じ繰り返し。 -/
+def orderLoopBy (outside : String → Bool) (nodes : List RawNode) : Nat → List String × Std.HashSet String → List String
+  | 0, s => s.1.reverse
+  | fuel + 1, s =>
+    let next := orderPassBy outside nodes s
+    if next.1.length = s.1.length then s.1.reverse else orderLoopBy outside nodes fuel next
+
+/-- 意味: `dependencyOrder` と同じもの（`dependencyOrder_run`）。 -/
+def dependencyOrderBy (e : Content) : Option (List String) :=
+  let outside := outsideOf (Assess.Lookup.setOf e.sources) (Assess.Lookup.setOf e.names)
+  let S := orderLoopBy outside e.nodes e.nodes.length ([], ∅)
+  let at_ := Assess.Lookup.places S
+  if e.nodes.all fun n => at_.contains n.name && n.declaredDeps.all fun d =>
+      (match at_[d]?, at_[n.name]? with | some i, some j => decide (i < j) | _, _ => false) || outside d then some S else none
+
+/-- 意味: 並びと集合の組 `s` が、並び `acc` を表すこと。 -/
+private def Placed (s : List String × Std.HashSet String) (acc : List String) : Prop := s.1.reverse = acc ∧ ∀ x, s.2.contains x = acc.contains x
+
+private theorem orderPassBy_eq (e : Content) : ∀ (nodes : List RawNode) {s : List String × Std.HashSet String} {acc : List String}, Placed s acc →
+    Placed (orderPassBy e.external nodes s) (nodes.foldl (fun acc n => if !acc.contains n.name && n.declaredDeps.all (fun d => acc.contains d || e.external d) then acc ++ [n.name] else acc) acc)
+  | [], _, _, h => h
+  | n :: nodes, s, acc, h => by
+    unfold orderPassBy
+    simp only [List.foldl_cons, h.2]
+    refine orderPassBy_eq e nodes ?_
+    split
+    · refine ⟨by simp [h.1], fun x => ?_⟩
+      rw [Std.HashSet.contains_insert, h.2, List.contains_append, Bool.or_comm]
+      congr 1
+      rw [List.contains_cons, List.contains_nil, Bool.or_false]; exact Bool.beq_comm
+    · exact h
+
+private theorem orderLoopBy_eq (e : Content) : ∀ (fuel : Nat) {s : List String × Std.HashSet String} {acc : List String}, Placed s acc → orderLoopBy e.external e.nodes fuel s = orderLoop e fuel acc
+  | 0, _, _, h => h.1
+  | fuel + 1, s, acc, h => by
+    have hp : Placed (orderPassBy e.external e.nodes s) (orderPass e acc) := orderPassBy_eq e e.nodes h
+    have hl : (orderPassBy e.external e.nodes s).1.length = (orderPass e acc).length := by rw [← hp.1, List.length_reverse]
+    have hl' : s.1.length = acc.length := by rw [← h.1, List.length_reverse]
+    simp only [orderLoopBy, orderLoop, hl, hl', orderLoopBy_eq e fuel hp, h.1]
+
+/-- 題名: 表で求めた依存の順は、定義どおりの依存の順と同じである -/
+@[csimp] theorem dependencyOrder_run : @dependencyOrder = @dependencyOrderBy := by
+  funext e
+  unfold dependencyOrderBy dependencyOrder
+  dsimp only
+  rw [outsideOf_eq, orderLoopBy_eq e e.nodes.length (acc := []) ⟨rfl, fun _ => by simp⟩]
+  change (if orderOk e (orderCandidate e) then _ else _) = _
+  congr 1
+  refine congrArg (· = true) ?_
+  rw [orderCandidate]
+  generalize orderLoop e e.nodes.length [] = S
+  have hc : ∀ x, (Assess.Lookup.places S).contains x = S.contains x := fun x => by
+    rw [Std.HashMap.contains_eq_isSome_getElem?, Assess.Lookup.places_get]; split <;> simp_all
+  rw [Bool.eq_iff_iff]
+  simp only [orderOk, Content.names, List.all_map, Bool.and_eq_true, List.all_eq_true, hc, Function.comp_def]
+  have key : ∀ (n d : String), S.contains n = true → ((match (Assess.Lookup.places S)[d]?, (Assess.Lookup.places S)[n]? with | some i, some j => decide (i < j) | _, _ => false) =
+      (S.contains d && decide (S.idxOf d < S.idxOf n))) := fun n d h => by
+    rw [Assess.Lookup.places_get, Assess.Lookup.places_get, ite_eq_left h]
+    cases S.contains d <;> simp
+  constructor
+  · rintro ⟨h1, h2⟩ n hn
+    exact ⟨h1 n hn, fun d hd => by rw [key _ _ (h1 n hn)]; exact h2 n hn d hd⟩
+  · intro h
+    exact ⟨fun n hn => (h n hn).1, fun n hn d hd => by rw [← key _ _ (h n hn).1]; exact (h n hn).2 d hd⟩
+
 /-- 題名: 依存の順が得られたなら、どのノードもその並びにあり、宣言された依存先はどれも並びの中でより前にあるか、ノードでないソースである
 
 **依存の順が得られたなら、すべてのノードがその並びにあり、どのノードの宣言された依存先も、
@@ -1214,6 +1295,30 @@ def targetClosure (e : Content) (target : String) : Option (List String) :=
     if closureOk e target (closureCandidate e target S) then
       some (closureCandidate e target S)
     else none
+
+/-- 意味: `targetClosure` と同じもの。依存先と位置を、表で引く（`targetClosure_run`）。 -/
+def targetClosureBy (e : Content) (target : String) : Option (List String) :=
+  let map := Assess.Lookup.byName (·.name) e.nodes
+  let deps (x : String) : List String := (map[x]?.map (·.declaredDeps)).getD []
+  let names := Assess.Lookup.setOf e.names
+  let outside := outsideOf (Assess.Lookup.setOf e.sources) names
+  (dependencyOrder e).bind fun S =>
+    let C := Assess.Lookup.closure deps target S
+    if Assess.Lookup.closureOk deps names.contains outside target C then some C else none
+
+/-- 題名: 表で求めた依存閉包は、定義どおりの依存閉包と同じである -/
+@[csimp] theorem targetClosure_run : @targetClosure = @targetClosureBy := by
+  funext e target
+  have hd : (fun x => (((Assess.Lookup.byName (·.name) e.nodes)[x]?).map fun n : RawNode => n.declaredDeps).getD []) = e.depsOf := by
+    funext x; rw [Assess.Lookup.byName_get]; rfl
+  have hn : (Assess.Lookup.setOf e.names).contains = e.names.contains := funext fun x => Assess.Lookup.setOf_contains _ x
+  unfold targetClosureBy targetClosure
+  dsimp only
+  rw [hd, hn, outsideOf_eq]
+  congr 1
+  funext S
+  rw [Assess.Lookup.closureOk_eq, Assess.Lookup.closure_eq]
+  rfl
 
 /-- 題名: 読み取りの時点で得た対象の依存閉包は、対象を含み重複が無く、依存先が先に並び（ノードでないソースを除く）、どの要素も対象自身か閉包内のノードの依存先である
 

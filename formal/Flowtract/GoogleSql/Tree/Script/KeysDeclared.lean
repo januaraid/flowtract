@@ -573,6 +573,7 @@ theorem commands_kept {r : RawStmt} {place : Option String} {joined : List (Col 
     · cases h
     split at h
     · cases h
+    obtain ⟨_, -, h⟩ := bind_ok.1 h
     cases h
     exact keysOf_cons hk (spares_made (fun e => hn (.drop (.inl e))) fun r hr e => hn (.drop (.inr ⟨r, hr, e⟩)))
   | assert => cases h; exact hk
@@ -917,6 +918,7 @@ theorem commands_name_keys {r : RawStmt} {place : Option String} {joined : List 
     · cases h
     split at h
     · cases h
+    obtain ⟨_, -, h⟩ := bind_ok.1 h
     cases h
     exact .cons fun _ _ e => by cases e
   | assert => cases h; exact .refl

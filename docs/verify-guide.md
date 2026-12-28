@@ -1458,7 +1458,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | `Compiled artifacts`（成果物） | 検証した成果物が、実行するプロジェクトを、実行と同じ設定でコンパイルしたもの | 実行と同じコミット、同じ変数と対象で、公式 CLI がコンパイルしたものを渡す。報告のファイルの SHA-256 で、どれを検証したかが分かる | 共通 |
 | `Compile results of dbt`（コンパイル時の状態） | 結果を、申告した状態で作った。SQL が、時刻や環境やコンパイル中のクエリの結果で変わらない | `docs/assess-guide.md` 1 章の「dbt の 3 つの結果」の手順で作る。モデルとマクロを `run_query`・`env_var`・`run_started_at`・`target` で検索する | 共通 |
 | `Tool version`（ツールのバージョン） | 調べていない版でも、形式と送る文が同じ | 報告の警告に出る版の変更履歴を見るか、調べた版を使う | 共通 |
-| `Other writers`（ほかの処理からの書き込み） | 検証したテーブルに、ほかの何も書き込まない | 報告が挙げる、閉包の外のノードの SQL を見る。ほかのプロジェクトや手作業は、テーブルに書ける人とサービスアカウントの一覧と、ジョブの履歴（`INFORMATION_SCHEMA.JOBS` の `destination_table`）で見る | 共通 |
+| `Other writers`（ほかの処理からの書き込み） | 検証したテーブルに、ほかの何も書き込まない。SQL の使う関数、手続き、モデルも、ほかの何も変えない。契約の述べるものは、実行の前から在り、実行の間とビューを読む間に変わらなければよい | 報告が挙げる、閉包の外のノードの SQL を見る。ほかのプロジェクトや手作業は、テーブルに書ける人とサービスアカウントの一覧と、ジョブの履歴（`INFORMATION_SCHEMA.JOBS` の `destination_table`）で見る。関数と手続きは、`INFORMATION_SCHEMA.ROUTINES` の `last_altered`、モデルは、`bq show --model` の `lastModifiedTime` と、再学習の予定が実行の時間と重ならないことで見る。どちらも最後の変更しか分からないので、変えられる人の一覧も見る | 共通 |
 | `The run`（ノードの実行） | SQL が BigQuery で有効で、全部のノードが、依存の順に成功する。並ぶ `GRANT` などの文も成功する。並ぶノードで、集約関数が、落とす行のために失敗することが無い | 落とす行も足した合計が型の限界からずっと離れていれば、集約の項目は満たされる。ほかは、前もってなら、ドライラン（`dataform run --dry-run`、`bq query --dry_run`）。後なら、実行の記録 | 共通 |
 | `Statements of the framework`（作成・更新の処理） | フレームワークが送る文が、Flowtract の書いた文と同じ | 信頼するもの。疑うときだけ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 共通 |
 | `Macros of the project`（プロジェクトのマクロ。dbt） | 警告 `macro_may_replace_builtin` が挙げるマクロが、dbt の送る文を変えない | 挙がったマクロの本体を読み、組み込みのものと比べる。分からなければ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 個別 |

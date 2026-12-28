@@ -448,12 +448,44 @@ theorem strayFunctions_eq (nodes : List RawNode) (n : RawNode) :
 /-- 意味: ノードが、実行の種類ごとに違う文を送る、dbt の `on-run-start` などのフックであること（`Dbt.operationRuns`）。 -/
 def RawNode.isHook (n : RawNode) : Bool := n.kind != .operation && n.runs.sqls.any (·.1 == .operation)
 
+/-- 意味: 対応範囲の外にあるノードで、`on-run-start` などのフックでないこと。 -/
+def RawNode.strays (d : RawNode) : Bool := !d.unsupported.isEmpty && !d.isHook
+
 /-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。`on-run-start` などのフックは除く。フックは、待つと宣言されなくても先に動くので、
 使うものを、どの種類の実行でも先に作るかを、変換が調べる（`Adapter.Provides`、`Translate.step_makers`）。 -/
 def strayReasons (waits : Waits) (made : List (RawNode × List String)) (n : RawNode) : List (String × String) :=
-  ((strayFunctions waits made n).filter fun x => !x.2.unsupported.isEmpty && !x.2.isHook).map fun x =>
+  ((strayFunctions waits made n).filter (·.2.strays)).map fun x =>
     ("the SQL calls or defines the function or procedure " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
       ", ".intercalate (x.2.unsupported.map fun r => r.1 ++ ": " ++ r.2))
+
+/-- 題名: 待たないノードが作る関数による断る理由は、断る理由になりうるノードだけを見て求めても、同じである
+
+So a project asks only these nodes (`linkFunctions`); most have none.
+
+変数:
+* `waits` — 待つものを引く表
+* `made` — ノードと、それが作る関数
+* `n` — 関数を呼ぶノード -/
+theorem strayReasons_only (waits : Waits) (made : List (RawNode × List String)) (n : RawNode) : strayReasons waits (made.filter (·.1.strays)) n = strayReasons waits made n := by
+  have key : ∀ l : List (RawNode × List String), (strayFunctions waits l n).filter (·.2.strays) =
+      ((l.filter (·.1.name != n.name)).flatMap fun d => (d.2.filter (reaches (calledIn n.callers))).map (·, d.1)).filter fun x => !(waits.before n.declaredDeps).contains x.2.name && x.2.strays := by
+    intro l
+    unfold strayFunctions
+    dsimp only
+    split
+    · rename_i h; rw [List.isEmpty_iff.1 h]; rfl
+    · rw [List.filter_filter]; exact List.filter_congr fun _ _ => Bool.and_comm _ _
+  unfold strayReasons
+  rw [key, key]
+  congr 1
+  induction made with
+  | nil => rfl
+  | cons d l ih =>
+    cases hs : d.1.strays <;> cases hn : d.1.name != n.name <;>
+      simp only [List.filter_cons, hs, hn, Bool.false_eq_true, ite_false, ite_true, List.flatMap_cons, List.filter_append, ih]
+    have h0 : ((d.2.filter (reaches (calledIn n.callers))).map (·, d.1)).filter (fun x => !(waits.before n.declaredDeps).contains x.2.name && x.2.strays) = [] :=
+      List.filter_eq_nil_iff.2 fun x hx => by obtain ⟨f, -, rfl⟩ := List.mem_map.1 hx; simp [hs]
+    rw [h0, List.nil_append]
 
 /-! ## Views written beside a node
 
@@ -513,13 +545,13 @@ theorem quotedReasons_nil {n : RawNode} (hu : n.unsupported = []) (h : quotedRea
 (`hasOutput: true` with the name of the function) declares no table.
 
 意味: ノードごとに、呼ぶ関数を定義する操作の SQL を、送るものの前に加えたもの。待つと宣言されていない、対応範囲の外のノードが作る関数を呼ぶノードには、断る理由も
-加える（`strayReasons`）。プログラムが作るテーブルのノードは変えない。自分の名前の
+加える（`strayReasons`）。それには、対応範囲の外のノードだけを渡す。どのノードを渡しても同じ理由になることは、`strayReasons_only` が述べる。プログラムが作るテーブルのノードは変えない。自分の名前の
 関数を定義する操作は、自分の名前のテーブルを宣言していないものとする。 -/
 def linkFunctions (nodes : List RawNode) : List RawNode :=
   let defs := nodes.filterMap fun n => n.library?.map (n, ·)
   if nodes.all fun n => n.defines.isEmpty then nodes else
   let waits := waitsOf nodes
-  let made := madeBy nodes
+  let made := (madeBy nodes).filter fun d => d.1.strays
   let found := libraryTable waits defs
   nodes.map fun n =>
     let n := if n.kind == .operation && n.defines.contains n.name then { n with relation := "" } else n

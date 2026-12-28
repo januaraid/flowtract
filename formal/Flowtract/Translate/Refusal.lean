@@ -776,6 +776,8 @@ theorem refuses_items (t : Desk) (j : Nat) (hN : ∀ f, N t.node f) : ∀ (its :
       split
       · exact refuses_unsupported _ _ _ (hN _)
       · exact refuses_unsupported _ _ _ (hN _)
+      split
+      · exact refuses_unsupported _ _ _ (hN _)
       · split
         · exact refuses_ask _ _ hN
         · split
@@ -1146,8 +1148,8 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
             · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_or (of_find hd) (of_find hd)) y h
         · unfold aheadFault?
           exact of_findSome fun d hm => of_map fun _ => hd d (List.mem_filter.1 hm).1
-      · unfold viewsFault?
-        exact of_find hd
+      · unfold viewsFault? calledFault?
+        exact of_or (of_find hd) (of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm)
 
 theorem cachedFaultsBy_named : ∀ (vs us : GoogleSql.Core.ViewMarks) (done : List Done) (cs : List GoogleSql.Tree.Converted) (y : String × String × String),
     cachedFaultsBy vs us done cs = some y → y.1 ∈ cs.map (·.name)

@@ -194,6 +194,70 @@ def Delivered.WrittenLater (d : Delivered) (r : Adapter.Reading) (t : String) (p
 def Delivered.KeptLater (d : Delivered) (r : Adapter.Reading) (n : String) : Prop :=
   ∀ m ∈ r.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.name = n → ∀ x, d.Outside r x → x.writes n = true → Adapter.After r.extraction.content.nodes m x ∧ x.shows n = false
 
+/-- More texts, more statements that are run. -/
+theorem _root_.Flowtract.Adapter.withImmediate_mono : ∀ {d : Nat} {a b : List String}, a ⊆ b → Adapter.withImmediate d a ⊆ Adapter.withImmediate d b
+  | 0, _, _, h => h
+  | d + 1, a, b, h => by
+    intro x hx
+    have hs : (a.flatMap fun t => Adapter.immediateIn t.toList) ⊆ b.flatMap fun t => Adapter.immediateIn t.toList := fun y hy => by
+      obtain ⟨t, ht, hy⟩ := List.mem_flatMap.1 hy; exact List.mem_flatMap.2 ⟨t, h ht, hy⟩
+    simp only [Adapter.withImmediate] at hx ⊢
+    generalize (a.flatMap fun t => Adapter.immediateIn t.toList) = u at hs hx
+    generalize (b.flatMap fun t => Adapter.immediateIn t.toList) = v at hs ⊢
+    refine (List.mem_append.1 hx).elim (fun hx => List.mem_append_left _ (h hx)) fun hx => List.mem_append_right _ ?_
+    cases u with
+    | nil => cases hx
+    | cons c u =>
+      cases v with
+      | nil => exact absurd (hs List.mem_cons_self) List.not_mem_nil
+      | cons e v => exact Adapter.withImmediate_mono hs hx
+
+/-- What a contract says that an entry writes is added to its texts, so nothing its texts say is lost. -/
+theorem withDeclaredWrites_texts (cs : List ContractDecl) (x : Adapter.Writer) : ∃ ts, withDeclaredWrites cs x = { x with texts := x.texts ++ ts } := by
+  unfold withDeclaredWrites
+  split
+  · exact ⟨[], by simp⟩
+  · exact ⟨_, rfl⟩
+
+/-- Whoever may send a statement is found again when the writes that contracts state are added. -/
+theorem senders_declared {cs : List ContractDecl} {ws : List Adapter.Writer} {x : Adapter.Writer} (hx : x ∈ Adapter.senders ws) :
+    ∃ y ∈ Adapter.senders (ws.map (withDeclaredWrites cs)), y.name = x.name ∧ y.last = x.last ∧ x.texts ⊆ y.texts := by
+  rcases List.mem_append.1 hx with h | h
+  · obtain ⟨ts, e⟩ := withDeclaredWrites_texts cs x
+    exact ⟨_, List.mem_append_left _ (List.mem_map_of_mem h), by rw [e], by rw [e], by rw [e]; exact List.subset_append_left _ _⟩
+  · obtain ⟨h, hne⟩ := List.mem_filter.1 h
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.1 h
+    obtain ⟨ts, e⟩ := withDeclaredWrites_texts cs z
+    have hs : z.called.texts ⊆ (withDeclaredWrites cs z).called.texts := by
+      rw [e]
+      unfold Adapter.Writer.called Adapter.Writer.deferred
+      dsimp only
+      split
+      · rename_i h1
+        rw [ite_eq_left (by rw [List.any_append, h1]; rfl), List.flatMap_append, List.map_append]
+        exact List.subset_append_left _ _
+      · exact List.nil_subset _
+    refine ⟨_, List.mem_append_right _ (List.mem_filter.2 ⟨List.mem_map_of_mem (List.mem_map_of_mem hz), ?_⟩), by rw [e]; rfl, rfl, hs⟩
+    cases h2 : z.called.texts with
+    | nil => rw [h2] at hne; cases hne
+    | cons a l =>
+      cases h3 : (withDeclaredWrites cs z).called.texts with
+      | nil => rw [h2, h3] at hs; exact absurd (hs List.mem_cons_self) List.not_mem_nil
+      | cons => rfl
+
+theorem _root_.Flowtract.Adapter.Writer.writes_mono {x y : Adapter.Writer} (h : x.texts ⊆ y.texts) {t : String} (hw : x.writes t = true) : y.writes t = true := by
+  obtain ⟨a, ha, hw⟩ := List.any_eq_true.1 hw
+  exact List.any_eq_true.2 ⟨a, Adapter.withImmediate_mono h ha, hw⟩
+
+theorem _root_.Flowtract.Adapter.Writer.shows_mono {x y : Adapter.Writer} (h : x.texts ⊆ y.texts) {t : String} (hw : y.shows t = false) : x.shows t = false := by
+  refine Bool.eq_false_iff.2 fun hx => ?_
+  obtain ⟨a, ha, hx⟩ := List.any_eq_true.1 hx
+  exact Bool.eq_false_iff.1 hw (List.any_eq_true.2 ⟨a, Adapter.withImmediate_mono h ha, hx⟩)
+
+private theorem after_as {nodes : List Adapter.RawNode} {n : Adapter.RawNode} {x y : Adapter.Writer} (h1 : y.name = x.name) (h2 : y.last = x.last) (h : Adapter.After nodes n y) : Adapter.After nodes n x := by
+  unfold Adapter.After at h ⊢
+  rwa [h1, h2] at h
+
 /-- **An assumption that is accepted is about rows from before the run.** The hypothesis on the name is what `verify`, `instruct` and `check` ask of every name an assumption declares
 (`Verify.fault_none_given`; joined in `Verify.accepted_before`).
 
@@ -222,7 +286,7 @@ theorem step_written_later {format : Cli.Format} {toFile : Bool} {d : Delivered}
   have er := Option.some.inj (hf'.report.symm.trans hf.report)
   have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
   have hcl : d.nodes.map (·.name) = f.static.tr.closure := by rw [← et]; exact hcl
-  have hshared : d.sharedBy = Adapter.writersBeside f.static.report.reading.writers f.static.report.reading.extraction.content.nodes f.static.tr.closure
+  have hshared : d.sharedBy = Adapter.writersBeside (f.static.report.reading.writers.map (withDeclaredWrites f.contracts)) f.static.report.reading.extraction.content.nodes f.static.tr.closure
       ((f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups) GoogleSql.Tree.readerName := by rw [hd]; rfl
   have hin : ∀ t ∈ d.inputs.map (·.table), GoogleSql.Tree.current t ∈ (f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups := by
     intro t ht
@@ -264,7 +328,8 @@ theorem step_written_later {format : Cli.Format} {toFile : Bool} {d : Delivered}
         | false => cases hb : (d.around.waits c.1).contains e.1 with
           | true => exact List.contains_iff_mem.1 hb
           | false => exact (gone h1.2 (List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_filter.2 ⟨hm, by simp only [ha, hb]; rfl⟩)))).elim
-    · obtain ⟨k1, k2⟩ := Adapter.writersBeside_all (closure := f.static.tr.closure) (reader := GoogleSql.Tree.readerName) hx hw (fun m hm hmc => hc m hm (hcl ▸ hmc))
+    · obtain ⟨y, hy1, hy2, hy3, hy4⟩ := senders_declared (cs := f.contracts) hx
+      obtain ⟨k1, k2⟩ := Adapter.writersBeside_all (closure := f.static.tr.closure) (reader := GoogleSql.Tree.readerName) hy1 (Adapter.Writer.writes_mono hy4 hw) (fun m hm hmc => hy2 ▸ hc m hm (hcl ▸ hmc))
       have hread : e.1 = GoogleSql.Tree.readerName ∨ e.1 ∈ d.nodes.map (·.name) := by
         have hnm : ∀ {z}, z ∈ d.trees → z.1 ∈ d.nodes.map (·.name) := fun hz => by
           obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hz; exact List.mem_map_of_mem hq
@@ -282,12 +347,13 @@ theorem step_written_later {format : Cli.Format} {toFile : Bool} {d : Delivered}
           rw [hcl, ← hf.names] at hr
           obtain ⟨q, hq, e⟩ := List.mem_map.1 hr
           exact ⟨q.1, (hf.nodes q hq).1, e⟩
-        refine ⟨m, hm, hme, (k2 m hm (by rw [hme, ← hcl]; exact hr) (.inl (hin t ht))).resolve_right ?_⟩
+        refine ⟨m, hm, hme, (((k2 m hm (by rw [hme, ← hcl]; exact hr) (.inl (hin t ht))).resolve_right ?_).imp (after_as hy2 hy3) (Adapter.Writer.shows_mono hy4))⟩
         rintro ⟨b, hb, e4, h5⟩
         rw [← hshared, hme] at hb
         exact (out hb e4 h5).elim (hout _).1 (hout _).2
-  · refine ((Adapter.writersBeside_all (inputs := (f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups) (closure := f.static.tr.closure) (reader := GoogleSql.Tree.readerName) hx hw
-      (fun m hm hmc => hc m hm (hcl ▸ hmc))).2 m hm (hcl ▸ hmc) (.inr hmn.symm)).resolve_right ?_
+  · obtain ⟨y, hy1, hy2, hy3, hy4⟩ := senders_declared (cs := f.contracts) hx
+    refine And.imp (after_as hy2 hy3) (Adapter.Writer.shows_mono hy4) <| ((Adapter.writersBeside_all (inputs := (f.static.sources.map fun t => GoogleSql.Tree.current t.table).eraseDups) (closure := f.static.tr.closure) (reader := GoogleSql.Tree.readerName) hy1 (Adapter.Writer.writes_mono hy4 hw)
+      (fun m hm hmc => hy2 ▸ hc m hm (hcl ▸ hmc))).2 m hm (hcl ▸ hmc) (.inr hmn.symm)).resolve_right ?_
     rintro ⟨b, hb, e4, h5⟩
     rw [← hshared, hmn] at hb
     have := none (hu _ (List.mem_append_right _ (List.mem_map.2 ⟨_, List.mem_filter.2 ⟨List.mem_map_of_mem (f := fun x : String × Adapter.BesideWriters => (x.1, ({ earlier := x.2.before, perhaps := x.2.perhaps, unseen := x.2.unseen } : WrittenInRun)))

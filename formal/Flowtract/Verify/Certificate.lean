@@ -592,11 +592,11 @@ def effectTree (e : OutsideEffect) : Tree :=
     | .table t => .node [.nat 0, .str t]
     | .result i => .node [.nat 1, .nat i]
     | .nothing => .node [.nat 2]
-    | .newTable t => .node [.nat 3, .str t]]
+    | .newTable t => .node [.nat 3, .str t], Tree.ofList (fun x => .node [.str x.1, .str x.2]) e.ignores]
 
 theorem effectTree_inj (a b : OutsideEffect) : effectTree a = effectTree b ↔ a = b := by
-  obtain ⟨_, _, x⟩ := a; obtain ⟨_, _, y⟩ := b
-  cases x <;> cases y <;> simp [effectTree, Tree.ofList_inj (f := Tree.str) (by simp)]
+  obtain ⟨_, _, x, _⟩ := a; obtain ⟨_, _, y, _⟩ := b
+  cases x <;> cases y <;> simp [effectTree, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj (f := fun x : String × String => Tree.node [.str x.1, .str x.2]) (by simp [Prod.ext_iff])]
 
 def fixedTree (x : Fixed) : Tree :=
   .node [.nat x.arg, .str x.field, match x.value with

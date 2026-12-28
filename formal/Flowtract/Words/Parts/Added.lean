@@ -221,6 +221,8 @@ reading_phrase nwClash {ι : Type} [DecidableEq ι] (cs : List Tree.Clause) (js 
     "結合の結果{js}と、それぞれに当てはまる句の番号{ns}について、句{cs}が値を書くテーブルの行に、句が当てはまる組が 2 つ以上ある" note "このとき、MERGE は必ずエラーになる。" := Tree.Clash cs js ns
 reading_phrase nwLeaks (s own : String) (c : Tree.Command) : "{c}が、テーブル{s}を読む DML で、{own}のほかの変数も読むかどうか" := Tree.Command.leaks s own c
 reading_phrase nwLimitNotes (t : Tree.ScopeTable) : "前からあるテーブル{t}の列の制限について、外部で確認する前提の文の一覧" note "文が書いた制限より厳しい制限が無いこと。制限が無ければ空。" := t.limitNotes
+reading_phrase nwAsksLimits (a : Tree.RawAction) : "操作{a}を BigQuery が受け付けるかどうかを、列のいまの長さか NOT NULL が決めるかどうか" := a.asksLimits
+reading_phrase nwExactNote (n : String) (ls : List String) : "前から在るテーブル{n}の列の制限が、作成の文の残すもの{ls}とちょうど同じであることを、外部で確認する文章" := Tree.exactNote n ls
 reading_phrase nwHeldIn (t : Tree.Ty) : "型{t}の変数の値を、変数のテーブルに持つときの型" note "配列は、欄が 1 つの STRUCT に入れる。NULL の配列を、空の配列と区別するため。" := Tree.heldIn t
 reading_phrase nwHeldValue (t : Tree.Ty) (e : Tree.Expr) : "型{t}の式{e}の値を、変数のテーブルに持つ形にした式"
   note "値が NULL の配列なら、NULL のままか、空の配列になる。どちらになるかは、値を入れるたびに決まる。" := Tree.heldValue t e
@@ -380,6 +382,12 @@ reading_phrase nwContractAsks (h : String) (r : Option String) (c : Translate.Co
 reading_noun nwCollationAsk : "結果の文字列に照合順序が無いこと" := Translate.collationAsk
 reading_noun nwResultColumnsAsk : "結果の列の名前と順序が、契約の挙げたとおりであること" := Translate.resultColumnsAsk
 reading_phrase nwSameAsk (b : Bool) (ns : Option String) : "同じ結果を返すという約束の求めること（実行の全体についての約束か：{b}、結果を決める列：{ns}）" := Translate.sameAsk b ns
+reading_phrase nwUnseenAsk (b : Bool) : "同じ結果を返すという約束について、契約に見えないものの確認（ウィンドウの形か：{b}）" := Translate.unseenAsk b
+reading_phrase nwIgnoredAsk (n : Option String) : "同じ結果を返すという約束について、処理が読むテーブルの、渡さない列の確認（影響しないと述べる列：{n}）" := Translate.ignoredAsk n
+reading_phrase nwIgnoredNames (e : GoogleSql.Core.OutsideEffect) : "{e}が、結果に影響しないと述べる列の一覧" := Translate.ignoredNames e
+reading_phrase nwColumnsSeen (l : List Schema.Table) (s : GoogleSql.Tree.Scope) (n : String) : "依存先{l}と{s}に見えるテーブル{n}の、列の名前（見えなければ値なし）" := Translate.columnsSeen l s n
+reading_phrase nwIgnoredOf (e : GoogleSql.Core.OutsideEffect) (t : String) : "{e}が、テーブル{t}について、結果に影響しないと述べる列" := Translate.ignoredOf e t
+reading_phrase nwReadParts (c : Translate.ContractDecl) (e : GoogleSql.Core.OutsideEffect) : "{e}の読むテーブルと、{c}がそのテーブルから渡す列の組の並び" := Translate.ContractDecl.readParts c e
 reading_phrase nwTakesTyped (c : Translate.ContractDecl) : "{c}の相手が、引数の型を宣言した関数かどうか" := c.takesTyped
 reading_phrase nwTypesAsk (ts : String) : "関数の宣言した型か、呼び出しの渡す型が{ts}であることの確認" := Translate.typesAsk ts
 reading_phrase nwRowwiseAsk (p : Option GoogleSql.Core.Placement) : "行ごとの表関数の結果の列が、入力の列と契約の新しい列だけであることの確認（置き場所：{p}）" := Translate.rowwiseAsk p
@@ -457,6 +465,7 @@ reading_noun nwJaExecutionContext : "反例の実行時の文脈の文の日本�
 reading_noun nwExpiredRowsText : "期限で消える行について、反例の実行時の文脈に加える文" := Verify.expiredRowsText
 reading_phrase nwExpiringTables (i : Verify.Input) : "{i}の閉包が読むか作るテーブルのうち、行が期限で消えうるものの名前" := Verify.expiringTables i
 reading_phrase nwContextText (i : Verify.Input) : "{i}の反例に付ける、実行時の文脈の文" := Verify.Input.contextText i
+reading_noun nwJaExact : "ALTER TABLE と複製のジョブが当てにする、前からあるテーブルの制限についての、日英の定型文" := Verify.ReportJa.exactTemplate
 reading_noun nwJaLimit : "前からあるテーブルの列の制限についての、日英の定型文" := Verify.ReportJa.limitTemplate
 reading_noun nwJaPartitionFilter : "パーティションの条件を求めるテーブルについての、日英の定型文" := Verify.ReportJa.partitionFilterTemplate
 reading_phrase nwJaPassedOver (en ja : String) : "行も列も変えない文が成功するという前提の、日英の定型文（その文が変えるもの、英語：{en}、日本語：{ja}）" := Verify.ReportJa.passedOverTemplate en ja

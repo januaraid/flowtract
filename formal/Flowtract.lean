@@ -37,6 +37,7 @@ import Flowtract.Words.Trees
 import Flowtract.Words.Rest
 import Flowtract.Words.Help
 import Flowtract.Words.Parts.Added
+import Flowtract.Words.Parts.Keyed
 import Flowtract.Words.Parts.Key
 import Flowtract.Words.Parts.Premview
 import Flowtract.Words.Parts.Placed
@@ -176,6 +177,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceQuery
 import Flowtract.GoogleSql.Tree.Script.ReferenceTime
 import Flowtract.GoogleSql.Tree.Script.ReferenceWhole
 import Flowtract.GoogleSql.Tree.Script.ReferenceClock
+import Flowtract.GoogleSql.Tree.Script.ReferenceChain
 import Flowtract.Translate.ReferenceNodes
 import Flowtract.Translate.ReferenceSaid
 import Flowtract.Translate.ReferenceLive
@@ -191,6 +193,7 @@ import Flowtract.GoogleSql.Tree.Script.Said.Checks
 import Flowtract.GoogleSql.Tree.Script.Said.Loops
 import Flowtract.GoogleSql.Tree.Script.Said.Returns
 import Flowtract.GoogleSql.Tree.Script.ReferenceOnward
+import Flowtract.GoogleSql.Tree.Script.ReferenceStatements
 import Flowtract.Translate.Said.Transaction
 import Flowtract.Translate.ViewsApart
 import Flowtract.GoogleSql.Tree.Script.ReferenceViews
@@ -339,6 +342,7 @@ import Flowtract.Translate.ReadTwice
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Histories
 import Flowtract.Translate.Sends
+import Flowtract.Translate.ColumnsBefore
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.KeysAlong
@@ -389,6 +393,15 @@ import Flowtract.Verify.Toolbox
 import Flowtract.Verify.ReadNames
 import Flowtract.Verify.Unheld
 import Flowtract.GoogleSql.Tree.Reads
+import Flowtract.GoogleSql.Tree.Say.Read
+import Flowtract.GoogleSql.Tree.Say.Numbers
+import Flowtract.GoogleSql.Tree.Say.Raw
+import Flowtract.GoogleSql.Tree.Say.RawOnly
+import Flowtract.GoogleSql.Tree.KeyedSet
+import Flowtract.GoogleSql.Tree.KeyedPivot
+import Flowtract.GoogleSql.Tree.KeyedWindows
+import Flowtract.GoogleSql.Tree.GroupingMean
+import Flowtract.Translate.AnswerSays
 import Flowtract.Verify.LibShape
 import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample
@@ -431,6 +444,16 @@ import Flowtract.Assess.Refused
 import Flowtract.GoogleSql.Tree.Script.ReferenceChanges
 import Flowtract.Whole.Slice
 import Flowtract.Whole.Occurs
+import Flowtract.Whole.Joined
+import Flowtract.Whole.SentDbt
+import Flowtract.Whole.SentDbtCreation
+import Flowtract.Whole.SentDbtEntry
+import Flowtract.Whole.SentDbtJobs
+import Flowtract.Whole.SentDbtOptions
+import Flowtract.Whole.SentDbtRead
+import Flowtract.Whole.SentDbtWritten
+import Flowtract.Whole.Texts
+import Flowtract.Whole.Independent
 import Flowtract.Assess.Cause
 import Flowtract.Assess.Roots
 import Flowtract.Purposes
