@@ -20,7 +20,7 @@ open Flowtract.GoogleSql.Tree (Part Scope State Tables Item Helpers)
 
 * ジョブの文字列は、読んだ文 `js` に分けてあり、分岐のあるスクリプト `ps` は、その文字列から来る（`FromTexts`）。`rs` は、`ps` の文と条件を、読んだものに置き換えたものである（`JobsRead`）。
 * 分岐に沿って成功して終わりうるなら、`ns` も成功して終わりえて、残すテーブルの行は同じである。
-* 分岐に沿って失敗しうるなら、それは、どの文も読まない、残さない変数か一時テーブルへの書き込みの失敗である（`Original.Idle`）。それ以外の失敗は無い。 -/
+* 分岐に沿って失敗しうるなら、それは、読んだ文 `js` のどれかの、書かれた文だけに起きうる失敗である（`Idles`）。UPDATE、DELETE、MERGE が無ければ、それも無い（`no_idles`）。それ以外の失敗は無い。 -/
 def KeepsBranches (t : Desk) (before : Scope) (texts : List String) (start : GoogleSql.Tree.Names) (outs : List (String × String)) (T : Tables) (M : String → Meaning)
     (its : List (String × Item)) (ns : List GoogleSql.Tree.Node) : Prop :=
   ∀ M0 : Meaning, ∃ js ps rs, ∃ ms : List Meaning, t.readJobs 0 before texts = some js ∧ FromTexts t 0 texts ps js ∧ ms.length = (GoogleSql.Tree.stmtsOf js).length ∧ (∀ N ∈ ms, ∃ n, N = M n) ∧
@@ -28,7 +28,7 @@ def KeepsBranches (t : Desk) (before : Scope) (texts : List String) (start : Goo
     (∀ st new, AlongBranches (start.has.lookup ·) (GoogleSql.Tree.before T its start) rs (.on st) → GoogleSql.Tree.Left st outs new →
       ∃ its', GoogleSql.Tree.Nodes.Ev T M its ns (.ok its') ∧ GoogleSql.Tree.SameRows outs st its') ∧
     ∀ st, AlongBranches (start.has.lookup ·) (GoogleSql.Tree.before T its start) rs (.fail st) →
-      ∃ M' τ w st' e, GoogleSql.Tree.Original.Idle M' τ (GoogleSql.Tree.before T its start M') st' w e
+      GoogleSql.Tree.Idles (GoogleSql.Tree.before T its start) (GoogleSql.Tree.entries ms (GoogleSql.Tree.stmtsOf js))
 
 /-- **As `KeepsBranches`, with the node of every statement.**
 
@@ -40,7 +40,7 @@ def KeepsLines (is : List Nat) (names : List String) (t : Desk) (before : Scope)
     (∀ st new, AlongBranches (start.has.lookup ·) (GoogleSql.Tree.before T its start) rs (.on st) → GoogleSql.Tree.Left st outs new →
       ∃ its', GoogleSql.Tree.Nodes.Ev T M its ns (.ok its') ∧ GoogleSql.Tree.SameRows outs st its') ∧
     ∀ st, AlongBranches (start.has.lookup ·) (GoogleSql.Tree.before T its start) rs (.fail st) →
-      ∃ M' τ w st' e, GoogleSql.Tree.Original.Idle M' τ (GoogleSql.Tree.before T its start M') st' w e
+      GoogleSql.Tree.Idles (GoogleSql.Tree.before T its start) (GoogleSql.Tree.entries (is.map fun i => M (names.getD i "")) (GoogleSql.Tree.stmtsOf js))
 
 theorem KeepsLines.branches {is : List Nat} {names : List String} {t : Desk} {before : Scope} {texts : List String} {start : GoogleSql.Tree.Names} {outs : List (String × String)} {T : Tables}
     {M : String → Meaning} {its : List (String × Item)} {ns : List GoogleSql.Tree.Node} (h : KeepsLines is names t before texts start outs T M its ns) : KeepsBranches t before texts start outs T M its ns :=
@@ -243,7 +243,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
       rw [← e, e3]; exact List.mem_map.2 ⟨i, List.mem_range.2 (i2 i hi), rfl⟩)
     (by have := i5 (fun i => M (names.getD i "")) fun i => case_helpers d cs p E _
         rw [e3]; exact this)
-  rw [e1] at b3 b4
+  rw [e1] at b3 b4 b5
   exact ⟨js, ps, rs, b1, b2, by simpa using b3, b4, b5⟩
 
 /-- **The nodes of a delivered translation permit what the scripts do along their branches.**

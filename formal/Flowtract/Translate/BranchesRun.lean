@@ -134,7 +134,7 @@ theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs : Lis
       (∀ st new, AlongBranches (start.has.lookup ·) (GoogleSql.Tree.before T its start) rs (.on st) → GoogleSql.Tree.Left st outs new →
         ∃ its', GoogleSql.Tree.Nodes.Ev T M its ns (.ok its') ∧ GoogleSql.Tree.SameRows outs st its') ∧
       ∀ st, AlongBranches (start.has.lookup ·) (GoogleSql.Tree.before T its start) rs (.fail st) →
-        ∃ M' τ w st' e, Original.Idle M' τ (GoogleSql.Tree.before T its start M') st' w e := by
+        GoogleSql.Tree.Idles (GoogleSql.Tree.before T its start) (entries (ws.map (·.1)) (stmtsOf js)) := by
   obtain ⟨may, others, target, final, s1, hsteps, -, hr⟩ := hn.steps hi
   have hlen : (names.map M).length = cs.length := by rw [List.length_map]; exact GoogleSql.Tree.steps_names hsteps
   have hall : ∀ N ∈ names.map M, Helpers N := fun N hN => (by obtain ⟨n, -, rfl⟩ := List.mem_map.1 hN; exact hP n)
@@ -145,7 +145,8 @@ theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs : Lis
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hM
     obtain ⟨n, -, h5⟩ := List.mem_map.1 (h2 x hx)
     rw [← h5]; exact hT n
-  rw [entries_of a3] at b2
+  have ents := entries_of a3
+  rw [ents] at b2
   obtain ⟨-, same, fails⟩ := hn.same hP hi
   have free := hn.free hP hi hg
   have key := fun res (hr : Original.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] ws res) => hr.reads h3 (fun n ty hn => by
@@ -177,11 +178,11 @@ theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs : Lis
     · exact absurd h4 free
     · cases h4
   · obtain ⟨st', e, d1⟩ := (run W hW).2 st hst
-    rcases key _ d1 with h4 | ⟨st'', e', h4⟩ | h4 | ⟨M', τ, w, _, _, h4, h5, h6⟩
+    rcases key _ d1 with h4 | ⟨st'', e', h4⟩ | h4 | ⟨M', τ, w, _, _, h4, -, h6⟩
     · exact absurd h4 (fine st' e)
     · exact absurd h4 (fine st'' e')
     · exact absurd h4 free
-    · exact ⟨M', τ, w, _, _, h6⟩
+    · rw [ents]; exact ⟨_, h4, _, _, h6⟩
 
 /-- **The nodes made of a script permit what the script does along its branches**, whatever tables it leaves. -/
 theorem turned_branches {t : Desk} {before : Scope} {texts : List String} {cs : List GoogleSql.Tree.Command} {s' : Scope} (h : Jobs t 0 before texts cs s') (hv : before.vars = [])
@@ -194,7 +195,7 @@ theorem turned_branches {t : Desk} {before : Scope} {texts : List String} {cs : 
       (∀ st new, AlongBranches (start.has.lookup ·) (GoogleSql.Tree.before T its start) rs (.on st) → GoogleSql.Tree.Left st outs new →
         ∃ its', GoogleSql.Tree.Nodes.Ev T M its ns (.ok its') ∧ GoogleSql.Tree.SameRows outs st its') ∧
       ∀ st, AlongBranches (start.has.lookup ·) (GoogleSql.Tree.before T its start) rs (.fail st) →
-        ∃ M' τ w st' e, Original.Idle M' τ (GoogleSql.Tree.before T its start M') st' w e := by
+        GoogleSql.Tree.Idles (GoogleSql.Tree.before T its start) (entries ms (stmtsOf js)) := by
   obtain ⟨_, _, _, _, _, hsteps, -, -⟩ := hn.steps hi
   obtain ⟨ws, h1, h2, h3⟩ := h.original (ms := names.map M) (by rw [List.length_map]; exact GoogleSql.Tree.steps_names hsteps)
     fun N hN => (by obtain ⟨n, -, rfl⟩ := List.mem_map.1 hN; exact hP n)

@@ -39,6 +39,9 @@ reading_phrase svStuck (E : String → Option Bool) (S : Tree.Meaning → Tree.T
 reading_phrase svIdle (M : Tree.Meaning) (τ : Tree.VarTypes) (T : Tree.Tables) (st : Tree.State) (w : Tree.Original) (e : Err) :
     "{M}と見える変数{τ}のもとで、状態{st}で行を変える文{w}が、その中のサブクエリか外部の呼び出しが何かの行の上で起こしうるエラー{e}で終わりうる（スクリプトの前の内容：{T}）"
   := Tree.Original.Idle M τ T st w e
+reading_phrase svIdles (S : Tree.Meaning → Tree.Tables) (ws : List (Tree.Meaning × Tree.VarTypes × Tree.Original)) :
+    "文の並び{ws}のどれかの、行を変える文が、その中のサブクエリか外部の呼び出しが何かの行の上で起こしうるエラーで終わりうる（スクリプトの前の内容：{S}）"
+  := Tree.Idles S ws
 reading_phrase svWrittenItems (t : Translate.Desk) (j k : Nat) (s : Tree.Scope) (its : List Tree.Script.Item) (ws : List (Tree.VarTypes × Tree.Original)) :
     "{ws}は、ジョブ{j}の{k}番目からの文{its}を、変数と関数の呼び出しを残したまま順に読んだものである（最初の文の前に見えるもの：{s}、読み取りに渡すもの：{t}）"
   note "番号は 0 から数える。文ごとに、見える変数の型と、呼ぶ関数の定義が付く。" := Translate.WrittenItems t j k s its ws

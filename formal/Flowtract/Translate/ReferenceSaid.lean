@@ -10,6 +10,8 @@ import Flowtract.Translate.ReferenceNodes
 * that the times and the answers of the outside of the written script are those of a world of the product (`hA`);
 * that no view the script reads depends on a table it writes (`World.Still`);
 * the premises of `step_written_run`: one job, no statement added by Flowtract, a pipeline that cannot fail.
+
+The conclusion leaves out a run where a statement read from this script is an UPDATE, a DELETE or a MERGE that can fail as `Original.Idle` says (`Idles`); a script without such a statement has none (`no_idles`).
 -/
 
 namespace Flowtract.Translate
@@ -36,10 +38,10 @@ def KeepsSaid (D : Decls) (E : RunWorld) (normal : RunWorld → Prop) (is : List
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r → (∀ a ∈ r.places, a.Uses rd wr) →
     ∀ (code : Code) (Γ : GoogleSql.Tree.Reference.Scope), Says W partRole isScriptVar [] code p r Γ → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
-    let Idles := ∃ M' vs w st e, GoogleSql.Tree.Original.Idle M' vs (GoogleSql.Tree.before T its start M') st w e
+    let Idles := fun (τ σ : String → Nat) => GoogleSql.Tree.Idles (GoogleSql.Tree.before T its start) (GoogleSql.Tree.entries (is.map fun i => M τ σ (names.getD i "")) (GoogleSql.Tree.stmtsOf [x]))
     (∀ m, code.Succeeds W k {} m → ∀ new, Left m.tables outs new →
-        ∃ τ σ, Rising is names τ ∧ ((∃ its', GoogleSql.Tree.Nodes.Ev T (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∨ Idles)) ∧
-      ∀ m, code.Run W k {} (.failed m) → Idles
+        ∃ τ σ, Rising is names τ ∧ ((∃ its', GoogleSql.Tree.Nodes.Ev T (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∨ Idles τ σ)) ∧
+      ∀ m, code.Run W k {} (.failed m) → ∃ τ σ, Rising is names τ ∧ Idles τ σ
 
 /-- The functions for the length and the digits of a type have their meaning in every world: no contract of the project has their names. -/
 theorem case_limiting (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (w : GoogleSql.Core.World) (m : String) : (GoogleSql.Tree.meaning (d.caseDecls cs p) w m).Limiting := by
@@ -72,7 +74,7 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 
 /-- **The nodes of a delivered translation permit the script as it is written**, for scripts of statements on tables, DECLARE, SET of one variable, IF, CASE WHEN and RAISE.
 
-題名: 渡された変換のどのノードについても、テーブルについての文と、DECLARE と、1 つの変数の SET と、IF と、CASE WHEN と、RAISE だけのスクリプトでは、書かれたスクリプトのどの実行も、検証の対象にした文の並びに許される
+題名: 渡された変換のどのノードについても、テーブルについての文と、DECLARE と、1 つの変数の SET と、IF と、CASE WHEN と、RAISE だけのスクリプトでは、書かれたスクリプトのどの実行も、検証の対象にした文の並びに許されるか、読んだ UPDATE、DELETE、MERGE だけに起きうる失敗を伴う
 
 書かれたスクリプト `code` は、構文木と、場所ごとに読んだ文から決まる（`Says`）。文から文の木への対応は、解析器の答えによる。変数を読む式は、答えの中の変数を、変数を読む関数に直したものである。変数に入れる値の式は、書かれた式か、その CAST か、その CAST に変数の型の長さか桁数の制限を当てはめたものとして読んだものに限る（`Assigns`）。
 

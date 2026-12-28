@@ -288,7 +288,7 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
       ∀ W : World (GoogleSql.Tree.Reading Part) State, (GoogleSql.Tree.readings Part).Does (start.has.lookup ·) (GoogleSql.Tree.before T its start) W →
         (∀ st rows, GoogleSql.Tree.endsAll W rs [] (.on st) → st.lookup target = some (some rows) →
           ∃ its', GoogleSql.Tree.Nodes.Ev T M its ns (.ok its') ∧ its'.lookup final = some (.table rows)) ∧
-        ∀ st, GoogleSql.Tree.endsAll W rs [] (.fail st) → ∃ M' τ w st' e, Original.Idle M' τ (GoogleSql.Tree.before T its start M') st' w e := by
+        ∀ st, GoogleSql.Tree.endsAll W rs [] (.fail st) → GoogleSql.Tree.Idles (GoogleSql.Tree.before T its start) (entries ms (stmtsOf js)) := by
   obtain ⟨ws, h1, h2, h3, h4⟩ := h.nodes hs hP hn hr safe free
   obtain ⟨js', ps, a1, a2, a3⟩ := h1.readJobs
   cases hj.symm.trans a1
@@ -296,7 +296,8 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hM
     obtain ⟨n, -, h5⟩ := h2 x hx
     rw [h5]; exact hT n
-  rw [entries_of a3] at b2
+  have ents := entries_of a3
+  rw [ents] at b2
   refine ⟨ps, rs, ws.map (·.1), a2, ⟨by simpa using (congrArg List.length a3).symm, fun N hN => ?_⟩, b1, fun W hW => ?_⟩
   · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hN; exact h2 x hx
   obtain ⟨c1, c2⟩ := b2 _ _ W [] hW (fun M n r ha => own M n r (addedIn_own hf ha)) (fun _ _ => rfl) fits
@@ -308,8 +309,9 @@ theorem Jobs.branches {t : Desk} {s : Scope} {texts : List String} {cs : List Go
     · rw [ht] at e; cases e.1
     · rw [ht] at e; cases e.1
   · obtain ⟨st', e, d1⟩ := c2 st hst
-    obtain ⟨M', τ, w, -, d2⟩ := h4 st' e d1
-    exact ⟨M', τ, w, st', e, d2⟩
+    obtain ⟨M', τ, w, d3, d2⟩ := h4 st' e d1
+    rw [ents]
+    exact ⟨_, d3, st', e, d2⟩
 
 /-- 題名: 渡された変換のどのスクリプトでも、分岐のために書いた文の並びは検査を通っていて、分岐のあるスクリプトに許される結果は、その並びにも許される
 

@@ -561,6 +561,21 @@ theorem stmt_reads [M.Whole] {st : State} (h : st.Held τ) (hw : τ Core.workNam
 def Original.Idle (M : Meaning) (τ : VarTypes) (T : Tables) (st : State) (w : Original) (e : Err) : Prop :=
   ∃ t d, (w = .other (.dml t d) ∨ ∃ f, w = .other (.gated f (.dml t d))) ∧ Dml.Idle (M.reading (st.values τ)) (.mk (st.tables T) []) d e
 
+/-- The statement is one of `ws`. Without that the claim would hold of every script: some statement somewhere always fails in this way.
+
+意味: 文の並び `ws` のどれかの文が、その文に付いた意味 `x.1` で、`Original.Idle` の失敗をしうること。`S` は、前からあるものの内容。 -/
+def Idles (S : Meaning → Tables) (ws : List (Meaning × VarTypes × Original)) : Prop := ∃ x ∈ ws, ∃ st e, x.2.2.Idle x.1 x.2.1 (S x.1) st e
+
+/-- 題名: UPDATE、DELETE、MERGE の無い文の並びには、書かれた文だけに起きうる失敗は無い
+
+変数:
+* `S` — 前からあるものの内容
+* `ws` — 文の並び。例: DECLARE と INSERT だけ -/
+theorem no_idles {S : Meaning → Tables} {ws : List (Meaning × VarTypes × Original)}
+    (h : ∀ x ∈ ws, ∀ t d, (x.2.2 = .other (.dml t d) ∨ ∃ f, x.2.2 = .other (.gated f (.dml t d))) → (∃ src, d = .insert src) ∨ d = .truncate) : ¬ Idles S ws := by
+  rintro ⟨x, hx, st, e, t, d, h1, h2⟩
+  rcases h x hx t d h1 with ⟨src, rfl⟩ | rfl <;> cases h2
+
 theorem kept_runs {E : String → Option Bool} {st : State} : ∀ {c : Command}, c.kept.isSome = true → c.runs E st
   | .dml .., _ | .set .., _ | .assert _, _ | .query .., _ => trivial
   | .create .., h | .empty .., h | .drop .., h | .gated .., h => by cases h
