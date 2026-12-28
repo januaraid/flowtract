@@ -12,7 +12,9 @@ computed on. As this holds for every part, no rule of an evaluation around it la
 
 `define_outcome`, `define_answered`: a call of a function of the script has an outcome where the bodies fit (`WholeDefs`), so such a call meets `Asks.answered`.
 
-What it does not say: that a statement that changes rows (INSERT, UPDATE, DELETE, MERGE) has an outcome, although its queries and expressions do; that every outcome BigQuery has is among those of a part. That is the trusted correspondence of the rules with BigQuery.
+A statement that changes rows: `Dml.outcome` (`Script.ReferenceChanges`).
+
+What it does not say: that every outcome BigQuery has is among those of a part. That is the trusted correspondence of the rules with BigQuery.
 -/
 
 namespace Flowtract.GoogleSql.Tree

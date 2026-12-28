@@ -171,8 +171,8 @@ External obligations (not established by Lean):
   computes so, and a plan without a ground is not modelled; that none was seen in the statements `GoogleSql.Core.uncountedErrors` lists is an aid only. No page excludes it either, and so
   every translation in which one is conceivable says so as an outside premise, with the nodes (`Translate.droppedPremise`). What is conceivable is `GoogleSql.Core.Rel.Uncounted`: a function that fails on some rows, over
   an operator that may drop rows or adds the value of a subquery or of a call that leaves out rows of its group or partition, or itself called so that rows of its group are left out. Of the nodes that run such a query none is missing (`Translate.step_dropped`), and wherever an
-  operator below such a function does not hand on all rows, pairs of rows and values its inputs give, the query is such a one (`GoogleSql.Core.Rel.uncounted_of`, `Rel.Keeps`). **Not counted, and told only in general, by a sentence of that premise that names no node**: a function computed
-  over the rows of several groups or partitions together. Not counted, and assumed not to happen: an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
+  operator below such a function does not hand on all rows, pairs of rows and values its inputs give, the query is such a one (`GoogleSql.Core.Rel.uncounted_of`, `Rel.Keeps`). A function computed over the rows of several
+  groups, partitions or outer rows together is not in `Uncounted`; the nodes with such a function are found in the statement as it is written (`GoogleSql.Tree.WrittenForm.folds`, `Translate.step_written_forms`). Not counted, and assumed not to happen: an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
   equality, and a join or a subquery it moves by a derived equality (so with `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by
   `b.k = d.k`: head of `GoogleSql.Core.Early`); EXISTS computed before a column is there that only its select list reads; a provisional TRUE of EXISTS
   or IN, before the condition or the comparison that decides it is applied; an expression over an input without rows;
@@ -1533,6 +1533,17 @@ formal model. What it rests on and does not establish:
 * **The Lean rendering.** That the Lean source of `Delivered.render` elaborates to the
   model it was rendered from is checked by building the rendering of the fixture, not
   proved.
+
+## The run of a pipeline, from the artifact to the tables (`Flowtract.Whole`)
+
+`Whole.one_table_verified` connects an established verification with what is in the warehouse after a run, for a Dataform table that one query makes anew from external inputs. For every other pipeline no such theorem exists yet, and what stands above is trusted without a connection.
+What it supposes of the outside is written as definitions, so that it can be read and judged:
+
+* `Whole.Sent`: which texts the tool sends for an entry of the artifact. Not covered: the first job that writes to a dataset that does not exist, which the tool wraps in a block that creates the dataset.
+* `Whole.Spoken`: that the official analyzer reads a text as BigQuery does. What its answer says is a parameter of the theorem (`Says`). **Open:** as long as nothing but the reading of Flowtract (`Whole.readAs`) is known to satisfy it, that this reading gives every part of an answer the right meaning is trusted, too.
+* `Whole.Lawful`: the surroundings of a run — what functions mean, that a statement sees the rows of a table whose content is settled, that rows go by age only where a node declares it, that the tool found what was there.
+* `Whole.Departure`: what an ordinary run does not do. None of it is trusted not to happen; a printed premise has to exclude it (`Whole.concerned_printed`). **Trusted, and not proved**, is that the tests by which a departure is said not to concern a statement are wide enough (`Whole.Departure.Concerns`):
+  which casts, functions, constants and settings depend on the default time zone (`GoogleSql.Tree.ZoneUse`), which texts write a DATETIME, which calls use a key under `SAFE.`, and which functions can fail or give another value when computed again (`GoogleSql.Tree.WrittenForm`). The product uses the same tests, so an error in one stands on both sides.
 -/
 
 namespace Flowtract

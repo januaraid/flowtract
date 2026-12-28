@@ -217,8 +217,8 @@ def existingRowsJa : String :=
 /-- 意味: 実行の前からあるテーブルの列について、外部で確認すること。 -/
 def existingAsks : List Ask :=
   [
-    { en := "If the table is there before the run, it is a table with exactly the columns listed here, in this order."
-      ja := "表が実行の前に在るなら、それは、ちょうどここに挙げた列を、この順序で持つ表である。"
+    { en := "If the table is there before the run, it is a table with exactly the columns listed here, in this order, with their names in the same upper and lower case."
+      ja := "表が実行の前に在るなら、それは、ちょうどここに挙げた列を、この順序で、列名の大文字と小文字も同じに、持つ表である。"
       more := "This is what the SQL of the node makes; the real table was not looked at."
       moreJa := "これは、ノードの SQL が作る列である。実際の表は見ていない。" },
     { en := "Every column of it is NULLABLE, an array is REPEATED, and so are the fields inside a column. No column, and no field or element inside one, has a length, a precision or a scale of its own. Excepted are the limits that the statements creating the table write."
