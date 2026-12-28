@@ -662,7 +662,7 @@ def migrations : List Migration :=
 意味: `stepsSince` より前の開発ビルドのものかもしれないプロジェクトについて、`upgrade` が添える文。 -/
 def olderText (build : Option Nat) : String :=
   if build.any (stepsSince ≤ ·) then "" else
-    " No steps are listed for what changed before v0.1.0-dev." ++ toString stepsSince ++ ": in a project of an earlier development build, correct by hand what is still reported after the steps (CHANGELOG.md says what changed in each build)."
+    " No steps are listed for what changed before v0.1.0-dev." ++ toString stepsSince ++ ": the steps for a project of an earlier development build stand in CHANGELOG.md (and in the source, formal/Flowtract/Setup.lean) of the repository of Flowtract at the tag v0.1.0-dev." ++ toString stepsSince ++ ". Follow them, and correct by hand what is still reported. One change is reported by nothing: an input table whose partitions expire needs `expires` in its declaration, for example `expires := .partitions \"day\" .day 2592000000` (the partitioning column, its unit, the expiration in milliseconds), or `expires := .anyRow` if these are not known; without it, the proofs take it that the table loses no rows."
 
 /-- **The steps a project needs**, by the development build it was written for; all of them if that is not known.
 
@@ -767,7 +767,7 @@ def upgradeReport (r : Release) (inv : Cli.Invocation) (p : ProjectFiles) (found
     if (formalBlock ls).isEmpty then
       stop 3 "noFormalPackage" ("unusable input: lakefile.toml does not require the package " ++ packageName ++ "; nothing was changed")
     else if localPath ls then
-      stop 0 "localPath" "the formal package is required by a local path; upgrade changes nothing (the path is the project's own choice). The steps of migrating a project are in CHANGELOG.md of the release. NOTHING WAS CHANGED."
+      stop 0 "localPath" ("the formal package is required by a local path; upgrade changes nothing (the path is the project's own choice). The steps of migrating a project are in CHANGELOG.md of the release. NOTHING WAS CHANGED." ++ olderText none)
     else match r.tag with
     | none =>
       if apply then stop 4 "notARelease" "not supported: this executable was built from source and is no release, so there is no revision to upgrade to; nothing was changed"

@@ -112,7 +112,10 @@ External obligations (not established by Lean):
   `digest_sensitive` says no more than: different closures give different values provided
   the hash does not collide on them. Deliberately outside the roots: the generation of
   proof goals and the decisions of acceptance (goals are generated anew and compared at
-  every run); the concrete goals a run of `verify` checks proofs against
+  every run; for a saved result, which was made by the rules of the version that wrote it, these rules have
+  an identification of their own, `Verify.Saved.Kind.acceptance`: that it covers what decides — the roots
+  `Verifier.Acceptance.roots`, not the reports, the command line or the shell — and that it was computed from the
+  environment the verifier was built from is trusted); the concrete goals a run of `verify` checks proofs against
   (`Verify.postGoal`, `Verify.successGoal`, `Verify.runGoal`, `Verify.satGoal`), their
   certified forms (`Verify.certPost`, `certSuccess`, `certRun`, `certSat`) and the trees
   of the reading (`Spec.systemsTree`, `Spec.evidenceTree`) are roots. The conversion from SQL to the formal model is among the roots as

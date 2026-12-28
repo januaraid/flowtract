@@ -26,7 +26,9 @@ for users; it is not what identifies the semantics.
   location of a typing fault, the classification of an assumption) are not reachable from
   the roots and are not meant to be: a goal is generated anew at every run and compared
   with the goal an evidence item declares, so a change of the generation or of an
-  acceptance decision cannot make old evidence count as a proof of the present goal.
+  acceptance decision cannot make old evidence count as a proof of the present goal. A **saved result**
+  is another matter: it was made by the rules of the version that wrote it, and these are identified by a
+  value of their own, beside this one (`Verify.Saved.Kind.acceptance`, computed by `Verifier.Acceptance`).
 * **The conversion from SQL to the formal model** is in the scope as far as it is a Lean
   definition: the roots `Translate.step` (what is asked of the analyzer, the pinned analyzer
   build, its settings and the limits of its runtime — the digests of the module and of the
@@ -122,7 +124,8 @@ file is compiled, so a renamed or deleted root breaks the build.
 
 意図して一覧の外に置くもの: 証明目標の生成（`genGoal`）と受理の判定（`verify`、`classify`、証拠の
 判定、型・前提の範囲・版・実行環境の検査など）。証明目標は毎回生成し直して、証拠が宣言する目標と
-照合するので、これらが変わっても、古い証拠が現在の目標の証明として数えられることは無い。
+照合するので、これらが変わっても、古い証拠が現在の目標の証明として数えられることは無い。保存した検証結果は、それを書いた版の
+受理の規則で得られたものなので、規則の側を別の値で識別して比べる（`Verify.Saved.Kind.acceptance`）。
 
 SQL から形式モデルへの変換は、Lean の定義である範囲で対象に入る: `Translate.step`（解析器への要求、固定した
 解析器のビルドとその設定・上限、答えの復号と読み取り、中核の形式への変換、契約の対応付け、渡す前の検査、判定）と、

@@ -31,8 +31,11 @@ query writes, the names of statements and the plans of the goals change. A proof
 
 - `flowtract docs --results` reads a saved result of the present format (`flowtract-saved-result/6`) also when its sentences are worded as another
   version of Flowtract words them. Until now it was refused as contradicting itself, and no catalog was written. Only facts are compared now. Where the statements of what a
-  verification trusts differ, the result needs a new verification, and the page says that the object agrees and these statements changed; the comparison has a new row,
+  verification trusts differ, the result needs a new verification, and the page says that the object agrees and these statements differ; the comparison has a new row,
   `statements`. The sentences of the saved run stay in the data of the catalog; the page shows its message, and its trust statements only where the result corresponds. A result that does contradict itself stays refused (3), and the reason now names each place.
+  Where the message of the saved run is not the one its facts give, the page says so and shows the computed one.
+- A saved result is also compared by the rules by which the verifier accepted its proofs (`acceptance`), identified by the content of these rules. A result of
+  `v0.1.0-dev.6` does not record them, so it is never shown as agreeing; verify again to renew it.
 - A write inside an `EXECUTE IMMEDIATE` whose text is made of constants counts where Flowtract looks for other entries of the project that write a table.
 - The premise about expirations says that no row leaves the target of a statement while the statement runs, and what follows if that is not so.
 - The texts of the refusals about tables that lose rows by age name the cause and what to write instead.
@@ -41,6 +44,11 @@ query writes, the names of statements and the plans of the goals change. A proof
   has a line `parameter <name>` for every parameter now (`docs/translate-guide.md` chapter 5). A contract in the earlier form is not used; the refusal (4) prints the
   form to write.
 - The premise of a contract for a function, table function or procedure of a dataset says that the contract is tied to the name only: when the definition changes, confirm the contract again.
+
+**A project of a build before `v0.1.0-dev.6`**: its steps are no longer listed by `flowtract upgrade`. They stand in this file at
+the tag `v0.1.0-dev.6`, and in the source there (`formal/Flowtract/Setup.lean`). One of these changes is reported by nothing: **an input table whose partitions
+expire needs `expires` in its declaration** — `expires := .partitions "day" .day 2592000000` (the partitioning column, its unit, the expiration in milliseconds), or
+`expires := .anyRow` if these are not known. Without it, the proofs take it that the table loses no rows.
 
 What to change in a project that comes from `v0.1.0-dev.6`, in this order (`flowtract upgrade --project <dir>` prints it too):
 

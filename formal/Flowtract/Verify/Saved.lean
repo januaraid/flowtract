@@ -46,7 +46,8 @@ existing trust boundary of the code of the project.
 definition both sides are identified by): the framework, dialect and engine; the specification of
 the target — its requirements, conditions and propositions by identifier and place, the statements
 and assumptions by name and content (`Spec.specificationIdentity`) —; the declared schemas; the
-contracts of external processing, each by its whole content; the implementation; the proofs; the formal semantics of the project and of the tool; the analyzer; the files of the project that are not Lean
+contracts of external processing, each by its whole content; the implementation; the proofs; the formal semantics of the project and of the tool; the rules by which the tool
+accepts a proof and calls a verification established (`acceptance`: a later version may have corrected one); the analyzer; the files of the project that are not Lean
 sources (`otherFiles`); and the statements a result carries of what it trusts
 (`statements`): a result whose limits are stated otherwise than this version states them is not shown
 as a result of the present object. **Not compared**, because no
@@ -140,6 +141,9 @@ inductive Kind where
   | projectSemantics
   /-- 意味: 検証した Flowtract に組み込まれた形式意味論。 -/
   | toolSemantics
+  /-- 意味: 検証した Flowtract が、証明を受理し、検証を成立と認める規則。目標と定理の照合、公理の監査、成立の条件などの、
+  仕様の定義と検証器のプログラムの両方。内容から計算し、手で付ける番号は無い。例: 許す公理を 1 つ減らした版では、値が違う。 -/
+  | acceptance
   /-- 意味: 固定した GoogleSQL の解析器（モジュールと記述子集合）。 -/
   | analyzer
   /-- 意味: 検証が信頼しているものを述べる決まった文。保存した側は文書に書かれている文、現在の
@@ -149,7 +153,7 @@ inductive Kind where
 
 def Kind.all : List Kind :=
   [.configuration, .otherFiles, .specification, .schemas, .contracts, .implementation, .proofs, .projectSemantics,
-   .toolSemantics, .analyzer, .statements]
+   .toolSemantics, .acceptance, .analyzer, .statements]
 
 /-- 意味: 文書が項目 `identity` に書く識別の種類。決まった文の識別は、書かれている文から計算するので、書かない。 -/
 def Kind.recorded : List Kind := Kind.all.filter (· != .statements)
@@ -166,6 +170,7 @@ def Kind.name : Kind → String
   | .proofs => "proofs"
   | .projectSemantics => "projectSemantics"
   | .toolSemantics => "toolSemantics"
+  | .acceptance => "acceptance"
   | .analyzer => "analyzer"
   | .statements => "statements"
 
@@ -180,6 +185,7 @@ def Kind.text : Kind → String
   | .proofs => "the evidence and the theorems it names, with the content of the proofs"
   | .projectSemantics => "the formal semantics of the Flowtract package the project is built against"
   | .toolSemantics => "the formal semantics built into the Flowtract tool"
+  | .acceptance => "the rules by which the Flowtract tool accepts a proof and calls a verification established: the definitions of the specification and the program code of the verifier, by their content; a result saved by a version that did not record them has none"
   | .analyzer => "the GoogleSQL analyzer module and its descriptor set"
   | .statements => "the statements of Flowtract about what a verification trusts: those written in the saved result, and those of this version of Flowtract"
 
@@ -194,6 +200,7 @@ def Kind.textJa : Kind → String
   | .proofs => "証拠と、それが挙げる定理（証明の内容を含む）"
   | .projectSemantics => "プロジェクトがビルドされた Flowtract パッケージの形式意味論"
   | .toolSemantics => "Flowtract のツールに組み込まれた形式意味論"
+  | .acceptance => "Flowtract のツールが証明を受理し、検証を成立と認める規則（仕様の定義と、検証器のプログラムの、内容）。これを記録しない版が保存した結果には無い"
   | .analyzer => "GoogleSQL の解析器のモジュールと、その記述子の集合"
   | .statements => "検証が信頼しているものを述べる、Flowtract の決まった文。保存された結果に書かれている文と、この版の Flowtract の文"
 
@@ -530,6 +537,8 @@ structure Object where
   proofs : Except String String
   projectSemantics : Except String String
   toolSemantics : Except String String
+  /-- 意味: ツールが証明を受理し、検証を成立と認める規則の識別。 -/
+  acceptance : Except String String
   analyzer : Except String String
 
 /-- One identification of the present object per kind: the value, or why there is none.
@@ -589,6 +598,7 @@ def Object.current (sha : ByteArray → String) (o : Object) : Current
   | .proofs => o.proofs
   | .projectSemantics => o.projectSemantics
   | .toolSemantics => o.toolSemantics
+  | .acceptance => o.acceptance
   | .analyzer => o.analyzer
   | .statements => .ok (Statements.present.digest sha)
 
@@ -800,7 +810,7 @@ private theorem toOption_some {α : Type} {e : Except String α} {v : α} (h : e
   | error _ => cases h
   | ok _ => simp only [Except.toOption, Option.some.injEq] at h; rw [h]
 
-/-- 題名: 2 つの対象が「一致する」なら、要約関数が衝突しない限り、仕様は命題のある条件について表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・契約・証明・意味論・解析器の識別も同じである
+/-- 題名: 2 つの対象が「一致する」なら、要約関数が衝突しない限り、仕様は命題のある条件について表示用の情報を除いて同じで、実装、Lean のソースでないファイル、スキーマ・契約・証明・意味論・受理の規則・解析器の識別も同じである
 
 **What "corresponds" means about the two objects.** Let the identifications of the saved result be
 those of the object `a` and the present ones those of `b`. If they correspond, then, unless the
@@ -808,7 +818,7 @@ hash collides on two of the byte strings concerned: the requirement systems are 
 their display data and their conditions without a proposition, with the same content of every statement and assumption they name; the
 implementations are the same (every node with its SQL, kind and dependencies, the input tables);
 the files that are no Lean sources are the same; and the framework, dialect and engine, the
-declared schemas, the contracts, the proofs, the semantics of the project and of the tool and the analyzer
+declared schemas, the contracts, the proofs, the semantics of the project and of the tool, the rules of acceptance and the analyzer
 are equal as identified. (The trust statements are compared too; they belong to the version of Flowtract and not
 to the object.) So leaving out titles and texts opens no way by which the result of one
 object is shown as the result of another. The verdict of a verification is the same for
@@ -816,7 +826,7 @@ requirement systems that differ in their display data only (`Verify.outcome_same
 
 **「一致する」と判定された 2 つの対象は、要約関数が衝突しない限り、題名や説明などの表示用の情報と、命題の無い条件を除いて同じ
 要件体系（文と前提の内容を含む）、同じ実装、同じ「Lean のソースでないファイル」を持ち、フレームワークなどの構成、
-スキーマ、契約、証明、プロジェクトとツールの意味論、解析器の識別も同じである。** 題名や説明を比べないことによって、別の
+スキーマ、契約、証明、プロジェクトとツールの意味論、ツールの受理の規則、解析器の識別も同じである。** 題名や説明を比べないことによって、別の
 対象の結果が現在の対象の結果として示されることは無い。
 
 変数:
@@ -830,7 +840,7 @@ theorem corresponds_same_object (sha : ByteArray → String) (a b : Object)
         x.2.formalized.withoutDisplay = y.2.formalized.withoutDisplay ∧ x.2.refs x.1 = y.2.refs y.1) ∧
       (∃ x, a.implementation = .ok x ∧ b.implementation = .ok x) ∧
       (∃ x y, a.files = .ok x ∧ b.files = .ok y ∧ otherFiles x = otherFiles y) ∧
-      ∀ k ∈ [Kind.configuration, .schemas, .contracts, .proofs, .projectSemantics, .toolSemantics, .analyzer],
+      ∀ k ∈ [Kind.configuration, .schemas, .contracts, .proofs, .projectSemantics, .toolSemantics, .acceptance, .analyzer],
         ∃ v, a.current sha k = .ok v ∧ b.current sha k = .ok v := by
   have key : ∀ k, ∃ v, a.current sha k = .ok v ∧ b.current sha k = .ok v := fun k => by
     obtain ⟨v, -, h1, h2⟩ := (corresponds_iff _ _).1 h k
@@ -1672,13 +1682,13 @@ def comparisonsJson (saved : Identities) (c : Current) : Json :=
 意味: 対応の状態の意味。状態に必ず添えて示す。 -/
 def Correspondence.text : Correspondence → String
   | .corresponds => "Every identification listed is equal in the saved result and in the present object as docs computed it when this catalog was generated. Titles, purposes, condition texts and descriptions are not compared: they affect no proof, and a change of them is shown in the requirement difference. This is a match of what was recorded with what was found at that moment, not a verification: nothing was verified again, and it is not known whether Flowtract wrote the file."
-  | .needsReverification => "At least one identification differs: the saved result is about another object than the present one, or it states what it trusts otherwise than this version of Flowtract does. Run `flowtract verify` for the present specification, implementation and proofs; nothing of the saved result is a result about them."
+  | .needsReverification => "At least one identification differs: the saved result is about another object than the present one, or it was made by a version of Flowtract that accepts proofs by other rules or states what it trusts otherwise. Which of these it is stands in the comparison. Nothing of it is shown as a present result; run `flowtract verify` for the present specification, implementation and proofs."
   | .cannotBeConfirmed => "No identification that could be compared differs, but at least one could not be compared, for the reason given with it. Whether the saved result is about the present object is not known."
 
 /-- 意味: 対応の状態の意味を日本語で言う文（`Correspondence.text` と同じ内容。画面に示す）。 -/
 def Correspondence.textJa : Correspondence → String
   | .corresponds => "比べた識別は、保存された結果と、このカタログを生成した時点で docs が求めた現在の対象とで、すべて等しい。題名・目的・条件の文・説明は、証明に影響しないので比べていない（変更は要件の差分に示す）。これは記録されたものと、その時点で見つかったものの照合で、検証ではない。検証をやり直してはおらず、ファイルを Flowtract が書いたことも確かめていない。"
-  | .needsReverification => "違う識別が 1 つ以上ある。保存された結果は、現在の対象とは別の対象についての結果であるか、検証が信頼しているものを、この版の Flowtract とは違う文で述べている。現在の仕様・実装・証明については flowtract verify を実行し直す。保存された結果のどの内容も、現在の対象についての結果ではない。"
+  | .needsReverification => "違う識別が 1 つ以上ある。保存された結果は、現在の対象とは別の対象についての結果であるか、証明を受理する規則か、検証が信頼しているものを述べる文が、この版とは違う Flowtract によるものである。どれであるかは、照合の表に示す。保存された結果のどの内容も、現在の検証結果としては示さない。現在の仕様・実装・証明については flowtract verify を実行し直す。"
   | .cannotBeConfirmed => "比べられた識別に違うものは無いが、比べられなかった識別が 1 つ以上ある（理由は識別ごとに示す）。保存された結果が現在の対象についてのものかどうかは分からない。"
 
 /-- **The columns a counterexample does not show**: per counterexample of the document (in its
@@ -1746,6 +1756,23 @@ Japanese, the build stops here. -/
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++
   " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails.")).isSome
 
+/-- **The first line the facts of a document give**, in the words of this version: from its target, its summary and the contracts it
+rests on, as `verify` makes it (`verifiedHeadline`). `none`: they cannot be read.
+
+意味: 文書の事実（対象、要約、頼る契約）から、この版が作る最初の行。 -/
+def messageFrom (j : Json) : Option String := do
+  pure (verifiedHeadline (← j.getStr? "target") (← summaryIn j) (contractsHeadline (← contractsIn j)))
+
+/-- **The mark of a message that is not the one the facts give**: the computed line, where the document has another one; `null`
+where it is the same. The reading does not refuse such a document, because another version may word the line otherwise; so the page
+has to show that the words are not backed by the facts.
+
+意味: 文書のメッセージが、事実から作った行と違うときの、作った行。同じなら `null`。 -/
+def messageMark (j : Json) : Json :=
+  match messageFrom j with
+  | some m => if j.getStr? "message" = some m then .null else .str m
+  | none => .null
+
 /-- **A saved result as the catalog carries it**: the state and every comparison beside the
 document, so that no result is given without what it was matched to.
 
@@ -1756,7 +1783,7 @@ def shownJson (file : String) (d : Document) (c : Current) : Json :=
   let s := correspondence d.identities c.identities
   .obj [("file", .str file), ("target", .str d.target), ("correspondence", .str s.name),
     ("correspondenceText", .str s.text), ("correspondenceTextJa", .str s.textJa),
-    ("comparisons", comparisonsJson d.identities c),
+    ("comparisons", comparisonsJson d.identities c), ("messageComputed", messageMark d.content),
     ("result", d.content),
     -- the Japanese of the fixed English texts of the document, each with the exact English it translates
     ("textsJa", .arr ((ReportJa.pairs d.content).map fun (e, j) => .arr [.str e, .str j])),

@@ -223,7 +223,7 @@ reading_noun vvTrustStatements : "検証の信頼境界の文の一覧"
 reading_noun vvSavedIdentities : "種類ごとの識別"
   note "1 つの対象の識別。比べる識別の種類ごとに、識別の値、または値なし。空の文字列も値なしとして扱う。" := Verify.Saved.Identities
 reading_noun vvSavedKind : "比べる識別の種類"
-  note "実行設定、Lean のソースでないファイル、仕様（表示用の文を除く）、スキーマ、実装、証明、プロジェクトの意味論、ツールの意味論、解析器、契約と、検証が信頼しているものの文の 11 種類。これ以外は比べない。" := Verify.Saved.Kind
+  note "実行設定、Lean のソースでないファイル、仕様（表示用の文を除く）、スキーマ、実装、証明、プロジェクトの意味論、ツールの意味論、ツールの受理の規則、解析器、契約と、検証が信頼しているものの文の 12 種類。これ以外は比べない。" := Verify.Saved.Kind
 reading_noun vvSavedKindAll : "比べる識別の種類の全一覧" := Verify.Saved.Kind.all
 reading_noun vvSavedKindConfiguration : "実行設定の識別の種類" note "フレームワーク、SQL の方言、実行エンジンの組。" := Verify.Saved.Kind.configuration
 reading_noun vvSavedKindOtherFiles : "Lean のソースでないファイルの識別の種類"
@@ -232,6 +232,8 @@ reading_noun vvSavedKindSchemas : "スキーマの識別の種類" := Verify.Sav
 reading_noun vvSavedKindProofs : "証明の識別の種類" note "証拠と、それが挙げる定理（証明の中身を含む）。" := Verify.Saved.Kind.proofs
 reading_noun vvSavedKindProjectSemantics : "プロジェクトの意味論の識別の種類" := Verify.Saved.Kind.projectSemantics
 reading_noun vvSavedKindToolSemantics : "ツールの意味論の識別の種類" := Verify.Saved.Kind.toolSemantics
+reading_noun vvSavedKindAcceptance : "受理の規則の識別の種類"
+  note "ツールが証明を受理し、検証を成立と認める規則。仕様の定義と、検証器のプログラムの、内容。" := Verify.Saved.Kind.acceptance
 reading_noun vvSavedKindAnalyzer : "解析器の識別の種類" := Verify.Saved.Kind.analyzer
 reading_noun vvSavedKindStatements : "信頼境界の文の識別の種類"
   note "検証が信頼しているものの文。保存した側は文書に書かれている文、現在の側はこの版の文から計算する。" := Verify.Saved.Kind.statements
