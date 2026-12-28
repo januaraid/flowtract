@@ -165,6 +165,7 @@ import Flowtract.Translate.Added
 import Flowtract.Translate.ColumnsRead
 import Flowtract.Translate.NamesColumns
 import Flowtract.Verify.SizePremises
+import Flowtract.GoogleSql.Core.Ntile
 
 /-!
 # Flowtract.Traceability — requirements, their conditions and the propositions that state them
@@ -1566,14 +1567,15 @@ def requirements : List Entry := [
       { title := "Flowtract が加える前提は、証明の対象に入るものと過不足なく同じで、どれも、もとになったノードとともに示される",
         description := {
           summary := "行数や、文字列と配列の長さが INT64 に収まるという前提は、それを測る処理を使うときだけ加わる。加えた前提を隠すことも、使わない前提を挙げることも無い。前提の文は、実行環境が計算しうるどの所についても述べ、大きさを測るどの関数も名指しする。増分更新のテーブルがあるときは、どれかの場合に測るものをすべて挙げる。"
-          technical := "どの場合に測る種類も、挙げた種類の中にある（Stages.sizes_all）。1 つの場合だけを見ると、挙げた種類のうち、その場合には測らないものがありうる。証明目標が大きさについて仮定することは、挙げた前提の全体と同じで（fits_iff_listed）、報告はそのどれをも、文とともに印字する（sizes_printed）。大きさを測るどの関数も、文の中に名前がある（size_named）。"
-          limits := "ここで言う前提は、大きさについてのものである。スキーマ、契約、論理ビューを読む時点についての前提は、別に挙げる。"
+          technical := "どの場合に測る種類も、挙げた種類の中にある（Stages.sizes_all）。NTILE は大きさを測らない。返す番号は組の番号そのもので、組の数を超えない（WinFn.ntile_run、Den.window_congr）。1 つの場合だけを見ると、挙げた種類のうち、その場合には測らないものがありうる。証明目標が大きさについて仮定することは、挙げた前提の全体と同じで（fits_iff_listed）、報告はそのどれをも、文とともに印字する（sizes_printed）。大きさを測るどの関数も、文をつなぐ部分の 1 つとして、名前がある（size_named）。許された 2 つの実行の違いうるところは、計算の順と所、落とす行、許された結果のどれになるか、外部の処理の答えで尽きていて（Freedom.complete）、文はそのそれぞれを述べる（size_everywhere）。"
+          limits := "ここで言う前提は、大きさについてのものである。ARRAY(副問い合わせ)、列の長さの制限、MERGE のような文で行に付ける番号が文に書いてあることは、命題の外にある。スキーマ、契約、論理ビューを読む時点についての前提は、別に挙げる。"
           scene := some {
             who := "検証の結果をレビューする人"
             situation := "自分が書いていない前提が、報告に挙がっている"
             wants := "それがどのテーブルの処理のために必要なのかを知り、受け入れられるかを判断する" } },
         statements := [``Flowtract.Translate.Delivered.premises_kinds, ``Flowtract.Translate.Delivered.premises_origin, ``Flowtract.GoogleSql.Core.Stages.sizes_all,
-          ``Flowtract.Verify.fits_iff_listed, ``Flowtract.Verify.sizes_printed, ``Flowtract.Verify.size_named] },
+          ``Flowtract.Verify.fits_iff_listed, ``Flowtract.Verify.sizes_printed, ``Flowtract.Verify.size_named, ``Flowtract.Verify.size_everywhere,
+          ``Flowtract.GoogleSql.Core.Freedom.complete, ``Flowtract.GoogleSql.Core.WinFn.ntile_run, ``Flowtract.GoogleSql.Core.Den.window_congr] },
       { title := "型検査は健全で、変換した形式モデルのどの問い合わせにも、示した列の型が付く",
         description := {
           summary := "問い合わせの結果の行は、型検査が求めた列の型に合う。列が無い、型が合わないといった、実行計画の不備を表すエラーは、どの実行でも起こらない。"
@@ -1982,9 +1984,9 @@ def requirements : List Entry := [
             who := "売上の小計と総計を 1 つの表に出すデータ開発者"
             situation := "GROUP BY ROLLUP(店舗) で作る表に、売上の無い日にも総計の行があることを要件に書いた"
             wants := "その要件が文書どおりに保証されるとは限らないことを、証明が成立しないことから知る" }
-          technical := "総計の走査（openTotal）に許される結果は、入力か、作成者の書いた集約のエラーと、集約の 1 行と、入力に行が無いときの空の結果である（openTotal_iff）。MIN(1) は、行のあるグループで 1、無いグループで NULL である（totalMark_iff）。そこで使う関数が外部の処理でないことは、変換のどの場合にも成り立つ（case_totals）。"
-          limits := "集合 1 つの、キーの無い集約についての命題である。集合ごとの結果を UNION ALL でつなぐことが GROUPING SETS の意味であることは、公式文書の説明による。" },
-        statements := [``Flowtract.GoogleSql.Tree.openTotal_iff, ``Flowtract.GoogleSql.Tree.totalMark_iff, ``Flowtract.Translate.case_totals] },
+          technical := "キーの無い集合について渡す結果は、入力か、作成者の書いた集約のエラーと、総計の 1 行と、入力に行が無いときの空の結果である（groupedTotal_iff）。総計の行は、集約の値と、NULL のキーと、GROUPING の値から成る。MIN(1) は、行のあるグループで 1、無いグループで NULL である（totalMark_iff）。そこで使う関数が外部の処理でないことは、変換のどの場合にも成り立つ（case_totals）。"
+          limits := "UNION ALL の、キーの無い集合 1 つの分についての命題である。集合ごとの結果を UNION ALL でつなぐことが GROUPING SETS の意味であることは、公式文書の説明による。" },
+        statements := [``Flowtract.GoogleSql.Tree.groupedTotal_iff, ``Flowtract.GoogleSql.Tree.totalMark_iff, ``Flowtract.Translate.case_totals] },
       { title := "RAND のように呼ぶたびに値の変わる関数を呼ぶ項目の結合のうち、書き直した結合では、相手の行ごとに計算し直した結果を、すべて許される結果に含める",
         description := {
           summary := "BigQuery の文書は、外側の行に依らない副問い合わせが、クエリの計画によって行ごとに計算し直されうると述べる。そこで、このような項目を結合する文は、書き直せるなら、項目を相手の行ごとに計算し直す形で読む。1 回だけ計算した結果も失われない。書き直せない結合では、1 回だけ計算するものとして読み、その前提を示す。"
@@ -2579,7 +2581,7 @@ def requirements : List Entry := [
             who := "日中も注文が入り続けるパイプラインのデータ開発者"
             situation := "朝の文が売上を、昼の文が顧客の一覧を、同じ注文のテーブルから作る"
             wants := "証明済みの要件が、その間に注文が入っても成り立つことを当てにする" }
-          technical := "終了コード 0 なら、文ごとの内容が宣言に合い、外部の前提が成り立つかぎり、どの変わり方の実行も成功し、要件を満たす（verified_history）。そのデータベースがあることは、仮定ではなく、示してある（history_database）。その中の、どの入力と更新前のテーブルの内容も、実行のいずれかの時点のそのテーブルの内容である。文を始める時点についての前提は、その場合に実行する文についてだけ求める。要件が、実行しない文の時点に触れるときは、この実行のどれかの文の時点と解する（Program.world_of_run、sqlRun_at）。文ごとに違う内容の入力を見つける実行の意味（Delivered.EvAt）と、読み取りごとに名前を分けた 1 つのデータベースの上の意味とが、同じ結果を許す。どの変わり方にもそのデータベースがあり、証明目標の語るどのデータベースも、ある変わり方である。1 つの SQL の文がいくつかの問い合わせになるとき（`MERGE` など）は、どれも同じ内容を見つける。どの問い合わせが 1 つの文のものかは、名前が示し、確かめてある（Tree.nodes_together、Tree.item_closed）。変数を読む所は、入力の副問い合わせより、起こりうる値が少ない。入力とその読み取り、スクリプトが作るテーブルの名前は、変数のテーブルの名前にはならない（inputs_not_variables、Tree.Scope.createOf_not_variable、Tree.Scope.varTable_isVariable）。"
+          technical := "終了コード 0 なら、文ごとの内容が宣言に合い、外部の前提が成り立つかぎり、どの変わり方の実行も成功し、要件を満たす（verified_history）。そのデータベースがあることは、仮定ではなく、示してある（history_database）。その中の、どの入力と更新前のテーブルの内容も、実行のいずれかの時点のそのテーブルの内容である。文を始める時点についての前提は、その場合に実行する文についてだけ求める。要件が、実行しない文の時点に触れるときは、その時点が前提を満たすどの世界についても述べる。実行した文の時点がそのまま前提を満たすなら、実際の世界についても述べている。そのような世界は、実行しない文にこの実行のどれかの文の時点を与えれば、いつもある（Program.world_of_run、sqlRun_at）。文ごとに違う内容の入力を見つける実行の意味（Delivered.EvAt）と、読み取りごとに名前を分けた 1 つのデータベースの上の意味とが、同じ結果を許す。どの変わり方にもそのデータベースがあり、証明目標の語るどのデータベースも、ある変わり方である。1 つの SQL の文がいくつかの問い合わせになるとき（`MERGE` など）は、どれも同じ内容を見つける。どの問い合わせが 1 つの文のものかは、名前が示し、確かめてある（Tree.nodes_together、Tree.item_closed）。変数を読む所は、入力の副問い合わせより、起こりうる値が少ない。入力とその読み取り、スクリプトが作るテーブルの名前は、変数のテーブルの名前にはならない（inputs_not_variables、Tree.Scope.createOf_not_variable、Tree.Scope.varTable_isVariable）。"
           limits := "1 つの文の中では、入力の行は変わらないとする。実行の前の状態と、1 つに決まった過去の時点の版は、どの文にも同じである。" },
         statements := [``Flowtract.Translate.step_separate, ``Flowtract.Translate.Delivered.Separate.ev, ``Flowtract.Translate.Delivered.Separate.covers, ``Flowtract.Translate.Delivered.Separate.history, ``Flowtract.GoogleSql.Tree.nodes_together, ``Flowtract.GoogleSql.Tree.tables_together, ``Flowtract.GoogleSql.Tree.item_closed, ``Flowtract.GoogleSql.Tree.Script.numbers_apart, ``Flowtract.Verify.inputs_not_variables, ``Flowtract.GoogleSql.Tree.Scope.createOf_not_variable, ``Flowtract.GoogleSql.Tree.Scope.varTable_isVariable, ``Flowtract.Verify.history_database, ``Flowtract.Verify.Program.world_of_run, ``Flowtract.Verify.sqlRun_at, ``Flowtract.Verify.verified_history] },
       { title := "複数の文が読む入力をテーブル名だけで書いた要件は、どの読み取りの内容と解しても成り立つときに限って証明でき、後からノードを加えても、既に書いた名前が別の読み取りを指すようにはならない",
@@ -6404,7 +6406,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.Translate.contracts_text_injective, ``Flowtract.Verify.Saved.corresponds_iff] },
       { title := "実行環境について Flowtract が自分から加える前提は、使っている操作に必要な、容量と実行の時点についての、決まった種類のものだけである",
         description := {
-          summary := "行数を数えた結果や行の番号や長さが、許されたどの計算の順でも、条件が落とす行の上でも、INT64 に収まることと、現在の日付や時刻を使う文が 2000 年から 2099 年まで（UTC）に、実行の順に始まることは、書かれていなくても前提とし、報告に示す。0 で割らないことや、金額の合計が桁あふれしないことは、加えない。"
+          summary := "行数を数えた結果や行の番号や長さが、許されたどの計算の順でも、条件や結合が落とす行の上でも、許されたどの結果を選んでも、外部の処理のどの答えについても、INT64 に収まることと、現在の日付や時刻を使う文が 2000 年から 2099 年まで（UTC）に、実行の順に始まることは、書かれていなくても前提とし、報告に示す。0 で割らないことや、金額の合計が桁あふれしないことは、加えない。"
           scene := some {
             who := "検証の前提を確かめる審査者"
             situation := "自分が書いた覚えの無い前提が、報告に載っている"

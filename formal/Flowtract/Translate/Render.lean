@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Core.Freedom
 import Flowtract.GoogleSql.Tree.Script.Flag
 import Flowtract.Schema.Import
 import Flowtract.Translate.Contracts
@@ -289,16 +290,23 @@ def sizeName : SizeKind → String
   | .rowNumber => "rowNumber"
   | .length => "length"
 
-/-- 意味: 容量の前提が当てはまる所。実行環境が計算しうるどの所でもよく、許されたどの順でも、条件や結合が落とす行の上でも、外部の処理のどの答えについてもである。
+/-- 意味: 許された実行の違いうるところのそれぞれを、前提の文が述べる句（英語、日本語）。種類は、`GoogleSql.Core.Freedom` が挙げる。 -/
+def freedomText : GoogleSql.Core.Freedom → String × String
+  | .order => ("in whatever permitted order it evaluates the parts of a statement", "文の部分をどの許された順で計算しても")
+  | .dropped => ("also on rows that a condition or a join drops", "条件や結合が落とす行の上で計算しても")
+  | .result => ("whichever permitted result it chooses (RAND, ANY_VALUE, LIMIT without a total order)", "許されたどの結果を選んでも（RAND、ANY_VALUE、全順序の無い LIMIT など）")
+  | .external => ("whichever permitted answer an external call gives", "外部の処理が許されたどの答えを返しても")
+
+/-- 意味: 容量の前提が当てはまる所を述べる文を、つなぐ順に並べたもの（英語、日本語）。実行環境が計算しうるどの所でもよく、許された実行の違いうるところの、どれについてもである。
 証明目標の仮定（`GoogleSql.Core.Closure.SizeFits`）は、許されたどの実行についても、その中で計算しうるどの大きさについても述べるので、文もそう述べる。 -/
-def everywhere : String × String :=
-  (", wherever the engine may evaluate it in this run: in whatever permitted order it evaluates the parts of a statement, also on rows that a condition or a join drops, and whichever permitted answer an external call gives.",
-    "この実行の中で、実行環境が計算しうるどの所でも成り立つものとする。文の部分をどの許された順で計算しても、条件や結合が落とす行の上で計算しても、外部の処理が許されたどの答えを返しても、である。")
+def everywhere : List String × List String :=
+  (", wherever the engine may evaluate it in this run: " :: (GoogleSql.Core.Freedom.all.map fun f => (freedomText f).1).intersperse ", " ++ ["."],
+    "この実行の中で、実行環境が計算しうるどの所でも成り立つものとする。" :: (GoogleSql.Core.Freedom.all.map fun f => (freedomText f).2).intersperse "、" ++ ["、である。"])
 
 /-- 意味: 1 種類の大きさについての、容量の前提。`en` と `ja` は、何が INT64 に収まるかを、つなぐ順に並べたもの。大きさを測る関数の名前は、1 つの要素にする。 -/
 def capacityAsk (en ja : List String) : Ask :=
-  { en := String.join en ++ everywhere.1
-    ja := String.join ja ++ everywhere.2
+  { en := String.join (en ++ everywhere.1)
+    ja := String.join (ja ++ everywhere.2)
     more := "This is a premise about the capacity of the execution environment. It says nothing about the business data."
     moreJa := "これは実行環境の容量についての前提であり、業務のデータについては何も述べない。" }
 

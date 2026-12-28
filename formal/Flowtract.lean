@@ -135,6 +135,8 @@ import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.AggRows
 import Flowtract.GoogleSql.Core.Nodes
+import Flowtract.GoogleSql.Core.Ntile
+import Flowtract.GoogleSql.Core.Freedom
 import Flowtract.GoogleSql.Core.Keeps
 import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Asserts

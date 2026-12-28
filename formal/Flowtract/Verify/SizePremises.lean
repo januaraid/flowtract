@@ -6,7 +6,7 @@ import Flowtract.Verify.InputPremises
 
 A goal speaks about runs in which no size exceeds INT64 (`Model.Fits`). `fits_iff_listed`: this hypothesis is, for every run, the
 conjunction over the premises that the translation lists, so that no hypothesis on a size is without a printed sentence. `size_named`: the
-sentence of a kind names every function whose size it is about; there is no operation that measures and that its sentence leaves out.
+sentence of a kind names every function whose size it is about. `size_everywhere`: it says every way in which two permitted runs can differ.
 -/
 
 namespace Flowtract.Verify
@@ -41,28 +41,26 @@ theorem fits_iff_listed {T : Delivered} {ts : List Schema.Table} {all : List Goo
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h1
     exact h x hx
 
-/-- 意味: 種類 `k` の容量の前提の文が、英語でも日本語でも、`name` を含むこと。 -/
-def NamedIn (k : SizeKind) (name : String) : Prop :=
-  (∃ a b, (sizeAsk k).en = a ++ name ++ b) ∧ ∃ a b, (sizeAsk k).ja = a ++ name ++ b
+/-- 意味: 種類 `k` の容量の前提の文をつないで作る部分の中に、英語でも日本語でも、ちょうど `name` という部分があること。 -/
+def NamedIn (k : SizeKind) (name : String) : Prop := name ∈ (Translate.sizeParts k).1 ∧ name ∈ (Translate.sizeParts k).2
 
-private theorem join_mem {x : String} : ∀ {l : List String}, x ∈ l → ∃ a b, String.join l = a ++ x ++ b := by
-  have cons : ∀ (y : String) l, String.join (y :: l) = y ++ String.join l := fun y l => by simp [String.join_cons]
-  intro l h
-  induction l with
-  | nil => cases h
-  | cons y l ih =>
-    rw [cons]
-    rcases List.mem_cons.1 h with rfl | h
-    · exact ⟨"", String.join l, by simp⟩
-    · obtain ⟨a, b, e⟩ := ih h
-      exact ⟨y ++ a, b, by rw [e]; simp only [String.append_assoc]⟩
+private theorem named {k : SizeKind} {n : String} (h : n ∈ (Translate.sizeParts k).1 ∧ n ∈ (Translate.sizeParts k).2) : NamedIn k n := h
 
-/-- The names are parts that the sentence is joined of. -/
-private theorem named {k : SizeKind} {n : String} (h : n ∈ (Translate.sizeParts k).1 ∧ n ∈ (Translate.sizeParts k).2) : NamedIn k n := by
-  obtain ⟨a, b, e⟩ := join_mem h.1
-  obtain ⟨c, d, f⟩ := join_mem h.2
-  exact ⟨⟨a, b ++ Translate.everywhere.1, by simp only [sizeAsk, Translate.capacityAsk, e, String.append_assoc]⟩,
-    ⟨c, d ++ Translate.everywhere.2, by simp only [sizeAsk, Translate.capacityAsk, f, String.append_assoc]⟩⟩
+/-- 題名: 容量の前提の文は、英語でも日本語でも、許された実行の違いうるところのすべてについて、ひとことずつ述べる
+
+**The sentence says every way in which two permitted runs can differ.** It is joined of its parts, and the phrase of each `Freedom` is one of them. That these are all the ways is
+`GoogleSql.Core.Freedom.complete`.
+
+述べていないこと: 句の言葉が、その違いを正しく言い表していること。これは人が読んで確かめる。
+
+変数:
+* `k` — 大きさの種類
+* `f` — 許された実行の違いうるところ。例: 外部の処理の答え -/
+theorem size_everywhere (k : SizeKind) : (sizeAsk k).en = String.join ((Translate.sizeParts k).1 ++ Translate.everywhere.1) ∧
+    (sizeAsk k).ja = String.join ((Translate.sizeParts k).2 ++ Translate.everywhere.2) ∧
+    ∀ f : GoogleSql.Core.Freedom, (Translate.freedomText f).1 ∈ Translate.everywhere.1 ∧ (Translate.freedomText f).2 ∈ Translate.everywhere.2 := by
+  refine ⟨rfl, rfl, fun f => ?_⟩
+  cases f <;> exact ⟨by simp [Translate.everywhere, GoogleSql.Core.Freedom.all], by simp [Translate.everywhere, GoogleSql.Core.Freedom.all]⟩
 
 private theorem fn_named {f : Fn} {k : SizeKind} (h : f.measures = some k) : NamedIn k (GoogleSql.Tree.fnText f) := by
   cases f with
@@ -98,7 +96,8 @@ private theorem agg_named : ∀ {a : AggFn} {k : SizeKind}, k ∈ a.sizes → Na
 /-- 題名: 大きさを測るどの関数も、その種類の前提の文に、SQL での名前で書かれている
 
 **No operation measures a size that its sentence does not name**: the functions, the aggregates, the numberings, and the aggregates in a window. The sizes of a plan
-are composed of these alone (`GoogleSql.Core.Rel.sizes`).
+come from these and from three more, which no list of functions has: `ARRAY(subquery)`, the length limit of a column, and the numbers the model gives to the rows of a
+statement such as MERGE. The sentences say these by hand.
 
 変数:
 * `k` — 大きさの種類 -/

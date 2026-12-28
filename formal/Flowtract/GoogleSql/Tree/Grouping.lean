@@ -77,15 +77,23 @@ def openTotal (cols : List Col) (input : Scan) (aggs : List (Col × Agg)) : Scan
   let some_ : Col := ⟨(aggs.map (·.1.id)).foldl max 0 + 1, "$grouping", "$some", .simple "INT64"⟩
   .filter ⟨cols, false, []⟩ (.aggregate ⟨cols ++ [some_], false, []⟩ input [] (aggs ++ [(some_, totalMark)])) (openKeep some_)
 
+/-- 意味: 集合 `set` による集約で、集約の入力から計算しない列と、その値。集合に無いキーは NULL、`GROUPING(k)` は `k` が集合にあれば 0、無ければ 1。 -/
+def outsideSet (h : Head) (keys : List (Col × Expr)) (calls : List (Col × Col)) (set : List Col) : List (Col × Option Int) :=
+  h.all.filterMap fun c => match calls.find? (·.2 = c) with
+    | some k => some (c, some (if set.contains k.1 then 0 else 1))
+    | none => if (keys.map (·.1)).contains c && !set.contains c then some (c, none) else none
+
+/-- 意味: `outsideSet` の 1 つの列を、定数の式として書いたもの。 -/
+def outsideExpr : Col × Option Int → Expr
+  | (_, some n) => .lit (.simple "INT64") (.int n) false 0
+  | (c, none) => .lit c.type .null false 0
+
 /-- 意味: 1 つの集合 `set` による集約。集合に無いキーは NULL、`GROUPING(k)` は `k` が集合にあれば 0、無ければ 1。 -/
 def groupedBy (h : Head) (input : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) (calls : List (Col × Col))
     (set : List Col) : Scan :=
   let here := keys.filter (set.contains ·.1)
   let cols := h.all.filter (here.map (·.1) ++ aggs.map (·.1)).contains
-  let added := h.all.filterMap fun c => match calls.find? (·.2 = c) with
-    | some k => some (c, .lit (.simple "INT64") (.int (if set.contains k.1 then 0 else 1)) false 0)
-    | none => if (keys.map (·.1)).contains c && !set.contains c then some (c, .lit c.type .null false 0) else none
-  .project ⟨h.all, false, []⟩ added
+  .project ⟨h.all, false, []⟩ ((outsideSet h keys calls set).map fun c => (c.1, outsideExpr c))
     (if here.isEmpty then openTotal cols input aggs else keyedAggregate ⟨cols, false, []⟩ input here aggs)
 
 /-- 意味: `GROUPING SETS`・`ROLLUP`・`CUBE` の付いた集約を、集合ごとの集約の `UNION ALL` として書いたもの。 -/

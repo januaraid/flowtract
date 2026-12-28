@@ -167,7 +167,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 |---|---|
 | `rests on an external contract` | 対象か、その上流のどこかが、契約のある外部の処理を呼ぶ。証明は、実際の処理が契約のとおりに振る舞う範囲でだけ成り立つ。それは外で確かめる。契約の相手の名前も並ぶ |
 | `rests on properties taken from the BigQuery documentation` | 対象か、その上流のどこかが `VECTOR_SEARCH` を呼び、プロジェクトがその契約を述べていない。BigQuery の文書から取った 2 つの性質（`docs/translate-guide.md` 2 章）だけを仮定するので、変換はできる。文書は、呼び出しが成功するとは述べていないので、正常実行は証明できない。**`verify` で検証を成立させるには、`VECTOR_SEARCH` の外部契約をプロジェクトに書く必要がある** |
-| `premise added by Flowtract: …` | 件数（`COUNT`）、行番号（`ROW_NUMBER`）、文字列や配列の長さが、許されたどの計算の順でも INT64 に収まることや、現在の日付・時刻を使う文が 2000 年から 2099 年まで（UTC）に、実行の順に始まることを、Flowtract が前提として加える。もとになったノードも並ぶ |
+| `premise added by Flowtract: …` | 件数（`COUNT`）、行番号（`ROW_NUMBER`）、文字列や配列の長さが、許されたどの計算の順でも、許されたどの結果を選んでも INT64 に収まることや、現在の日付・時刻を使う文が 2000 年から 2099 年まで（UTC）に、実行の順に始まることを、Flowtract が前提として加える。もとになったノードも並ぶ |
 | `a condition that does not protect a subquery or an external call` | `IF`、`CASE`、`COALESCE`、`IFNULL`、`AND`、`OR` の中に、副問い合わせか外部の呼び出しがある。モデルでは、条件が何であってもそれを計算する。それが失敗しうるなら、条件で避けているように見えても、正常実行の証明でその失敗を除く必要がある。失敗が実際に起きるという意味ではない |
 | `fails for some data: …` | データによっては BigQuery の上限を超えて失敗する呼び出しがある。STRING に書いた JSON を読むこと（入れ子が 1,000 段を超える文字列）、JSON を含みうる値から JSON を作ることや定数でない場所を書き換えること（500 段を超える結果）、定数でないパターンの `LIKE`（非常に長いパターン）の 3 種類である。正常実行の証明では、列についての前提などで除く必要がある。ノードの名前も並ぶ。例は `docs/translate-guide.md` の 5 章「深い JSON と長いパターンについて」 |
 | `a logical or materialized view that is read after its tables were built` | 対象が、プロジェクトのテーブルを読む論理ビューか、マテリアライズドビューである。証明は、1 回の実行でテーブルができた後、ビューが直接読む外部の入力も変わらないうちに読んだときのことを述べる。それ以外の時点に何が見えるかは、述べない |

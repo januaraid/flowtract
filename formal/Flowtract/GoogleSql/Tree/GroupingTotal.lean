@@ -467,6 +467,99 @@ theorem openTotal_iff {D : Decls} (hD : D.TotalsOwn) {w : Core.World} {node : St
         rw [← shown h2]; exact List.Perm.refl _
       · exact .filter ha (.no ((keep h2).2 (.inr ⟨rfl, rfl⟩)) (by simp) .nil) (List.Perm.refl _)
 
+/-- 意味: 総計の行。集約の値 `vs` と、集約の入力から計算しない列の値（`outsideSet`）を、渡す列にそろえたもの。 -/
+def totalRow (h : Head) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) (calls : List (Col × Col)) (set : List Col) (vs : List Value) : Asn :=
+  (((Asn.of (aggs.map (·.1.id)) vs).only (⟨h.all.filter (aggs.map (·.1)).contains, false, []⟩ : Head).ids).with
+    (.of ((outsideSet h keys calls set).map (·.1.id)) ((outsideSet h keys calls set).map fun c => c.2.map .int))).only (⟨h.all, false, []⟩ : Head).ids
+
+/-- 題名: キーの無い集合による集約が渡すのは、入力に行があれば必ず総計の 1 行で、入力に行が無ければ、総計の 1 行のことも、行の無いこともある
+
+**What `GROUPING SETS`, `ROLLUP` and `CUBE` deliver for the empty set**, with the keys as NULL and the values of `GROUPING`: `openTotal_iff`, said of the query that the union has for it.
+
+変数:
+* `D` — 宣言
+* `w`、`node` — 世界と、ノードの名前
+* `x`、`o` — 走査の外側
+* `h` — 集約の渡す列
+* `input` — 集約の入力
+* `keys`、`aggs`、`calls` — キー、作成者の書いた集約、`GROUPING` の呼び出し
+* `set` — グループ化の集合。キーを含まない
+* `res` — 許される結果 -/
+theorem groupedTotal_iff {D : Decls} (hD : D.TotalsOwn) {w : Core.World} {node : String} {h : Head} {input : Scan} {keys : List (Col × Expr)} {aggs : List (Col × Agg)}
+    {calls : List (Col × Col)} {set : List Col} (hk : ∀ k ∈ keys, k.1 ∉ set) {res : Except Core.Err (List Asn)} :
+    Scan.Ev (meaning D w node) x o (groupedBy h input keys aggs calls set) res ↔
+      (∃ e, res = .error e ∧ (Scan.Ev (meaning D w node) x o input (.error e) ∨
+        ∃ rows, Scan.Ev (meaning D w node) x o input (.ok rows) ∧ Aggs.Ev (meaning D w node) x o aggs rows (.error e))) ∨
+      ∃ rows vs, Scan.Ev (meaning D w node) x o input (.ok rows) ∧ Aggs.Ev (meaning D w node) x o aggs rows (.ok vs) ∧
+        (res = .ok [totalRow h keys aggs calls set vs] ∨ (rows = [] ∧ res = .ok [])) := by
+  have h0 : keys.filter (set.contains ·.1) = [] := List.filter_eq_nil_iff.2 fun k hm => by simpa using hk k hm
+  have hs : groupedBy h input keys aggs calls set = .project ⟨h.all, false, []⟩ ((outsideSet h keys calls set).map fun c => (c.1, outsideExpr c))
+      (openTotal (h.all.filter (aggs.map (·.1)).contains) input aggs) := by
+    unfold groupedBy
+    dsimp only
+    rw [h0]; rfl
+  have hc : ∀ c ∈ h.all.filter (aggs.map (·.1)).contains, c.id ∈ aggs.map (·.1.id) := fun c hm => by
+    obtain ⟨a, ha, rfl⟩ := List.mem_map.1 (List.contains_iff_mem.1 (List.mem_filter.1 hm).2)
+    exact List.mem_map_of_mem ha
+  have lits : ∀ (l : List (Col × Option Int)) (r : Asn), Core.Each (Is (meaning D w node) x o r) (l.map outsideExpr) (l.map fun c => c.2.map .int) := fun l r => by
+    induction l with
+    | nil => trivial
+    | cons c l ih =>
+      refine ⟨?_, ih⟩
+      obtain ⟨c, v⟩ := c
+      cases v <;> exact is_lit rfl
+  have outs : ∀ (r : Asn) (y : Except Core.Err (List Value)), Exprs.Ev (meaning D w node) x o r (((outsideSet h keys calls set).map fun c => (c.1, outsideExpr c)).map (·.2)) y ↔
+      y = .ok ((outsideSet h keys calls set).map fun c => c.2.map .int) := fun r y => by
+    rw [List.map_map]
+    exact exprs_is (lits _ r) y
+  have idsEq : ((outsideSet h keys calls set).map fun c => (c.1, outsideExpr c)).map (·.1.id) = (outsideSet h keys calls set).map (·.1.id) := by rw [List.map_map]; rfl
+  rw [hs]
+  cases res with
+  | error e =>
+    rw [project_err, openTotal_iff hD hc]
+    constructor
+    · rintro (h1 | ⟨l, -, r, -, h2⟩)
+      · rcases h1 with h1 | ⟨_, _, _, _, h1 | ⟨_, h1⟩⟩
+        · exact .inl h1
+        · cases h1
+        · cases h1
+      · cases (outs r _).1 h2
+    · rintro (h1 | ⟨_, _, _, _, h1 | ⟨_, h1⟩⟩)
+      · exact .inl (.inl h1)
+      · cases h1
+      · cases h1
+  | ok l' =>
+    have deliv : ∀ k : List Asn, Delivered ⟨h.all, false, []⟩ k l' ↔ l'.Perm (k.map (Asn.only (⟨h.all, false, []⟩ : Head).ids)) := fun k => Iff.rfl
+    constructor
+    · intro h1
+      cases h1 with
+      | project h1 h2 h3 =>
+        have h2 := computed_ok.1 h2
+        rw [deliv] at h3
+        rcases (openTotal_iff hD hc).1 h1 with ⟨_, h4, _⟩ | ⟨rows, vs, h4, h5, h6 | ⟨h7, h6⟩⟩
+        · cases h4
+        · cases h6
+          refine .inr ⟨rows, vs, h4, h5, .inl ?_⟩
+          rename_i k
+          cases k with
+          | cons r k =>
+            cases k with
+            | nil =>
+              obtain ⟨⟨_, h8, h9⟩, -⟩ := h2
+              cases (outs _ _).1 h8
+              rw [List.perm_singleton.1 h3, h9, idsEq]; rfl
+        · cases h6
+          rename_i k
+          cases k with
+          | nil => rw [List.perm_nil.1 h3]; exact .inr ⟨rows, vs, h4, h5, .inr ⟨h7, rfl⟩⟩
+    · rintro (⟨_, h1, _⟩ | ⟨rows, vs, h3, h4, h1 | ⟨h5, h1⟩⟩)
+      · cases h1
+      · cases h1
+        refine .project ((openTotal_iff hD hc).2 (.inr ⟨rows, vs, h3, h4, .inl rfl⟩)) (computed_ok.2 (each_one ⟨_, (outs _ _).2 rfl, rfl⟩)) ((deliv _).2 ?_)
+        rw [idsEq]; exact .refl _
+      · cases h1
+        exact .project ((openTotal_iff hD hc).2 (.inr ⟨rows, vs, h3, h4, .inr ⟨h5, rfl⟩⟩)) .nil ((deliv _).2 (.refl _))
+
 end
 
 end Flowtract.GoogleSql.Tree

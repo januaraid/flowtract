@@ -93,15 +93,15 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     earlier := T.readingPremises.contains Translate.versionPremise
     stated := T.readingPremises }
 
-/-- 意味: 人に示す形。ビューの前後の文だけのノードは、ビューの名前で挙げる（`Adapter.shownNames`）。 -/
+/-- 意味: 人に示す形。ビューの前後の文だけのノードは、ビューの名前で挙げる（`Adapter.shownNames`）。マテリアライズドビューの作成と更新の計算も、ビューの名前で挙げる（`ownerOf`）。 -/
 def Rests.shown (r : Rests) : Rests :=
   { r with
     premises := r.premises.map fun p => (p.1, Adapter.shownNames p.2)
     clock := Adapter.shownNames r.clock
-    moment := Adapter.shownNames r.moment
-    session := Adapter.shownNames r.session
+    moment := Adapter.shownNames (r.moment.map GoogleSql.Core.ownerOf)
+    session := Adapter.shownNames (r.session.map GoogleSql.Core.ownerOf)
     unprotected := Adapter.shownNames r.unprotected
-    limits := r.limits.map fun p => (p.1, Adapter.shownNames p.2)
+    limits := r.limits.map fun p => (p.1, Adapter.shownNames (p.2.map GoogleSql.Core.ownerOf))
     keys := Adapter.shownNames r.keys
     openInputs := Adapter.shownNames r.openInputs
     statements := Adapter.shownNames r.statements }
