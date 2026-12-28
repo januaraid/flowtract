@@ -1342,9 +1342,10 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
   let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
   let start := GoogleSql.Tree.Scope.start n.name none (Translate.aroundTables n tables)
   let creation := texts [] .create
-  let stop (path : String) (s : GoogleSql.Tree.Scope) (texts : List String) : List ((String × Place) × List Translate.Request) :=
-    ((stopJobs (desk responses path) 0 s texts).map fun x => ((path, x.1), x.2)).toList
-  let found : List ((String × Place) × List Translate.Request) := match stop "create" start creation with
+  let stop (path : String) (s : GoogleSql.Tree.Scope) (texts : List String) : List (Stopped × List Translate.Request) :=
+    let x := stopJobs (desk responses path) 0 s texts []
+    (x.1.map fun y => (⟨path, y.1, x.2⟩, y.2)).toList
+  let found : List (Stopped × List Translate.Request) := match stop "create" start creation with
     | [] =>
       match (desk responses "create").jobs 0 start creation with
       | .ok (.read cs s _) =>
