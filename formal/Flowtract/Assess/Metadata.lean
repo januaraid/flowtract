@@ -124,7 +124,7 @@ def leavesCollationOpen (j : Json) (ty : String) : Bool :=
   has "STRING" && ((j.get? "collation_name").isNone || has "STRUCT")
 
 /-- 意味: 取り込み時刻で分割したテーブルの疑似列の名前。 -/
-def partitionNames : List String := ["_PARTITIONTIME", "_PARTITIONDATE"]
+def partitionNames : List String := GoogleSql.ingestionColumns.rule
 
 /-- 意味: `INFORMATION_SCHEMA.COLUMNS` の 1 行を読む。テーブルの名前か列の位置が無ければ、行として
 読めない。取り込み時刻で分割したテーブルの疑似列には、位置が無い。ほかのすべての列の後に置き、NULL もあり得るとする。型が読めないときは、そのことを列の代わりに持つ。

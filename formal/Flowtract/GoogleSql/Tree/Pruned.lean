@@ -13,15 +13,19 @@ statement has one is written in the statement, so it is decided here and is no p
 `Scan.pruned` says yes only for a closed list of forms (`Expr.onlyColumn?`), compared with a value that is fixed before the query runs (`Expr.beforehand`). For another form it says no,
 which means that it is not known: the premise stays. Each entry of the lists carries its ground. In more detail:
 
-* **The page**, as it was read on 2026-12-28, names the column alone and functions of the column that keep the pruning of partitions; that they also satisfy a demanded filter is observed, not written.
+* **The page**, as it was read on 2026-12-28, names the column alone and functions of the column that support partition pruning "if their additional arguments are constant". It calls pruning the
+  mechanism "to eliminate unnecessary partitions", and demands a filter "that can be used for partition elimination", which "only references a partitioning column". So a named function with constant further
+  arguments is taken as such a filter, whatever the unit or the time zone. This reading joins two sections; no sentence says it for each function. The forms below were accepted without exception where they were tried.
 * **Observation** (BigQuery with `require_partition_filter`, a finite number of single statements, no proof). On 2026-12-28 every form of `columnForms` the page names, 37 functions of `settledFns` and nine units
   were accepted (`research/googlesql-full/bigquery-d20`). Before, on 2026-12-26 and 2026-12-27, accepted were also `DATE(c)` of a DATETIME, `DATE(c, zone)` and `CAST(c AS DATE)` of a TIMESTAMP, `BETWEEN`, a list with
   `IN`, the constant on the left, and as the value `CAST(NULL AS TIMESTAMP)`, `SAFE_CAST('x' AS DATE)`, `CAST(FORMAT_DATE(…) AS DATE)` and `STRUCT(… AS x).x`.
   Accepted too were six conditions that put these forms into other comparisons, one with a variable as the argument (R4/R5), and the statements of C1 to C14 and U4 to U9 on tables partitioned by hour or by month, 35 in all (R6).
   Refused were `CAST(c AS DATE)` and `DATETIME_TRUNC(c, …)` of a DATETIME (by hour, day, month and year), `SAFE_CAST(c AS DATE)` and `SAFE.DATE(c)` of a TIMESTAMP, `RANGE_BUCKET(c, …)` of an INT64, and a
   comparison with `RAND()` or a scalar subquery.
-* **Not tried, so not accepted**: `WEEK` with another day than MONDAY, a truncation to a second or shorter, the other units of the additions and differences, a difference with the column second, and a time zone as a
-  further argument (but for `DATE(c, zone)`).
+* **On the page alone, not tried** (the questions are in `research/googlesql-full/bigquery-d20/partition-forms.sql`): `WEEK` with another day than MONDAY, a truncation to a second or shorter, the units of the additions and
+  differences but DAY, and a time zone as a further argument (but for `DATE(c, zone)`, which was tried).
+* **Left open by the page, so not accepted**: a difference with the column second (its first argument is no "additional" one), `c IS NULL`, `c IS NOT NULL`, conditions on the column joined by OR, `!=`,
+  `IS NOT DISTINCT FROM`, `DATE_TRUNC` of a TIMESTAMP, and every function of an INT64 column. They are questions of the same file.
 
 So `CAST(c AS DATE)` and `DATE(c)` differ for a DATETIME, and the resolved tree tells them apart. A function or a cast of the column with `SAFE` does not count. No other argument counts: `DATE` of a DATE or of a number.
 -/
@@ -81,25 +85,35 @@ structure ColumnForm where
   type : String
   args : List Slot
 
-/-- 意味: 分割の列の絞り込みと BigQuery が認める、列の関数の形の一覧と、それぞれの根拠。関数、列の型、引数の形、単位、書式は、試したものだけである。`settled` の引数には、試した値に限らず、値が実行の前に決まっているどの式も入る。
+/-- 意味: 日付についての関数が取る単位。1 日より短くないもののすべて。 -/
+def dateUnits : List Core.TimePart := Core.TimePart.all.filter (·.isDate)
+
+/-- 意味: 時刻についての関数が取る単位のすべて。どの関数がどれを取るかは、解析器が決める。 -/
+def timeUnits : List Core.TimePart := Core.TimePart.all.filter fun p => p.isTime || p.isDate
+
+/-- 意味: 分割の列の絞り込みと BigQuery が認める、列の関数の形の一覧と、それぞれの根拠。関数、列の型、引数の順、書式は、文書が挙げるか試したものだけである。単位と時間帯は、文書が「ほかの引数が定数なら」とだけ述べるので限らず、試したものを根拠に書く。`settled` の引数には、試した値に限らず、値が実行の前に決まっているどの式も入る。
 どの比較に使うかと、テーブルの分割の単位は、ここでは限らない（いくつかを試した。bigquery-d20 の C と R4 から R6）。 -/
 def columnForms : List (Grounded ColumnForm) :=
   [{ rule := ⟨"date", "TIMESTAMP", [.column]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "DATE(c) = a date and IN UNNEST of a computed array (C14)"] },
    { rule := ⟨"date", "DATETIME", [.column]⟩, grounds := [.seen "DATE(c) of a DATETIME; CAST(c AS DATE) and DATETIME_TRUNC of one were refused, and the page names none of the three"] },
    { rule := ⟨"date", "TIMESTAMP", [.column, .settled]⟩, grounds := [.seen "DATE(c, zone); the page names DATE only without a zone"] },
-   { rule := ⟨"date_trunc", "DATE", [.column, .unit [.day, .week .sunday, .week .monday, .isoweek, .month, .quarter, .year, .isoyear]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (DAY, WEEK(MONDAY) and ISOYEAR: U1 to U3); WEEK with another day was not tried"] },
-   { rule := ⟨"timestamp_trunc", "TIMESTAMP", [.column, .unit [.minute, .hour, .day, .week .sunday, .week .monday, .isoweek, .month, .quarter, .year, .isoyear]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each of these units (HOUR, WEEK, MONTH and YEAR before; the others: U4 to U9); a second and shorter, WEEK with another day and a zone were not tried"] },
-   { rule := ⟨"date_add", "DATE", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C1, and R4/R5 with a variable for the number, by DAY; no other unit was tried"] },
-   { rule := ⟨"date_diff", "DATE", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C2, and R4/R5 with CURRENT_DATE(), by DAY with the column first; no other unit or order was tried"] },
-   { rule := ⟨"date_sub", "DATE", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C3, by DAY; no other unit was tried"] },
+   { rule := ⟨"date_trunc", "DATE", [.column, .unit dateUnits]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each unit (DAY, WEEK(MONDAY) and ISOYEAR: U1 to U3) but WEEK with another day than MONDAY, which was not tried"] },
+   { rule := ⟨"timestamp_trunc", "TIMESTAMP", [.column, .unit timeUnits]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "each unit from MINUTE on (U4 to U9; HOUR, WEEK, MONTH and YEAR before) but WEEK with another day than MONDAY; that and SECOND and shorter were not tried"] },
+   { rule := ⟨"timestamp_trunc", "TIMESTAMP", [.column, .unit timeUnits, .settled]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions"] },
+   { rule := ⟨"date_add", "DATE", [.column, .settled, .unit dateUnits]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C1, and R4/R5 with a variable for the number, by DAY; other units were not tried"] },
+   { rule := ⟨"date_diff", "DATE", [.column, .settled, .unit dateUnits]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C2, and R4/R5 with CURRENT_DATE(), by DAY with the column first; other units were not tried, and the other order is not accepted"] },
+   { rule := ⟨"date_sub", "DATE", [.column, .settled, .unit dateUnits]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C3, by DAY; other units were not tried"] },
    { rule := ⟨"$extract", "DATE", [.column, .unit [.year]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C4; the page names no other part"] },
-   { rule := ⟨"datetime_diff", "DATETIME", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C5, by DAY with the column first; no other unit or order was tried"] },
-   { rule := ⟨"timestamp_add", "TIMESTAMP", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C6, by DAY; no other unit was tried"] },
-   { rule := ⟨"timestamp_diff", "TIMESTAMP", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C7, by DAY with the column first; no other unit or order was tried"] },
-   { rule := ⟨"timestamp_sub", "TIMESTAMP", [.column, .settled, .unit [.day]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C8, by DAY; no other unit was tried"] },
-   { rule := ⟨"$extract_date", "TIMESTAMP", [.column]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C9; with a zone it was not tried"] },
-   { rule := ⟨"$extract", "TIMESTAMP", [.column, .unit [.year]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C10; the page names no other part but DATE; with a zone it was not tried"] },
-   { rule := ⟨"format_timestamp", "TIMESTAMP", [.text ["%F", "%Y-%m-%d", "%Y%m%d"], .column]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C11 to C13; the page names no other format; with a zone it was not tried"] }]
+   { rule := ⟨"datetime_diff", "DATETIME", [.column, .settled, .unit timeUnits]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C5, by DAY with the column first; other units were not tried, and the other order is not accepted"] },
+   { rule := ⟨"timestamp_add", "TIMESTAMP", [.column, .settled, .unit timeUnits]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C6, by DAY; other units were not tried"] },
+   { rule := ⟨"timestamp_diff", "TIMESTAMP", [.column, .settled, .unit timeUnits]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C7, by DAY with the column first; other units were not tried, and the other order is not accepted"] },
+   { rule := ⟨"timestamp_sub", "TIMESTAMP", [.column, .settled, .unit timeUnits]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C8, by DAY; other units were not tried"] },
+   { rule := ⟨"$extract_date", "TIMESTAMP", [.column]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C9"] },
+   { rule := ⟨"$extract_date", "TIMESTAMP", [.column, .settled]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions"] },
+   { rule := ⟨"$extract", "TIMESTAMP", [.column, .unit [.year]]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C10; the page names no other part but DATE"] },
+   { rule := ⟨"$extract", "TIMESTAMP", [.column, .unit [.year], .settled]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions"] },
+   { rule := ⟨"format_timestamp", "TIMESTAMP", [.text ["%F", "%Y-%m-%d", "%Y%m%d"], .column]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "C11 to C13; the page names no other format"] },
+   { rule := ⟨"format_timestamp", "TIMESTAMP", [.text ["%F", "%Y-%m-%d", "%Y%m%d"], .column, .settled]⟩, grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions"] }]
 
 /-- 意味: 分割の列の型変換のうち、BigQuery が絞り込みと認めるもの（変換の前と後の型）と、その根拠。 -/
 def columnCast : Grounded (String × String) where

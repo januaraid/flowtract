@@ -18,6 +18,7 @@ import Flowtract.GoogleSql.Tree.Script.Placed
 import Flowtract.GoogleSql.Settings
 import Flowtract.GoogleSql.Tree.Pruned
 import Flowtract.GoogleSql.Added
+import Flowtract.GoogleSql.PartitionBy
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -2116,21 +2117,22 @@ def boundNumbers? (a : Msg) : Option (Int × Int × Int) :=
 def namedType? (m : Msg) : Option Ty := do
   ((ty.parse (← oneMsg (← oneMsg (← oneMsg m "resolved_column_ref_node") "column") "type")).toOption)
 
-/-- The description of `partition_expression` in the reference of `CREATE TABLE`, as `Adapter.Dataform.partitionBy?` has it for a text. A unit is a number of
-`DateTimestampPart`: 1 YEAR, 2 MONTH, 3 DAY, 7 HOUR. The analyzer accepts any type that can be grouped by; BigQuery does not (observed 2026-12-26 for a STRING column).
+/-- The analyzer accepts any type that can be grouped by; BigQuery does not (observed 2026-12-26 for a STRING column).
 
-意味: 分割の式が、BigQuery の文書にある形のどれかで、列の型もそのとおりであること。DATE の列、`DATE(TIMESTAMP か DATETIME の列)`、`DATE_TRUNC(DATE の列, 月か年)`、
-`DATETIME_TRUNC` と `TIMESTAMP_TRUNC`（時、日、月、年）、`RANGE_BUCKET(INT64 の列, …)`。解析器の答えのままの式について言う（`partitionReasons`）。 -/
+意味: 分割の式が、BigQuery の文書にある形（`partitionForms`）のどれかで、列の型もそのとおりであること。解析器の答えのままの式について言う（`partitionReasons`）。 -/
 def partitionForm (m : Msg) : Bool :=
-  let unit (p : Msg) (us : List Int) : Bool := match hoursFromNow.literal? p >>= (·.get? "enum_value") with | some [.int i] => us.contains i | _ => false
-  match namedType? m, hoursFromNow.call? m with
-  | some t, _ => t == .simple "DATE"
-  | _, some ("GoogleSQL:date", [c]) => [some (.simple "TIMESTAMP"), some (.simple "DATETIME")].contains (namedType? c)
-  | _, some ("GoogleSQL:date_trunc", [c, p]) => namedType? c == some (.simple "DATE") && unit p [1, 2]
-  | _, some ("GoogleSQL:datetime_trunc", [c, p]) => namedType? c == some (.simple "DATETIME") && unit p [1, 2, 3, 7]
-  | _, some ("GoogleSQL:timestamp_trunc", [c, p]) => namedType? c == some (.simple "TIMESTAMP") && unit p [1, 2, 3, 7]
-  | _, some ("GoogleSQL:range_bucket", [c, _]) => namedType? c == some (.simple "INT64")
-  | _, _ => false
+  let typed (x : PartitionForm) (c : Msg) : Bool := x.types.any fun t => namedType? c == some (.simple t)
+  let unit (p : Msg) (us : List Schema.PartitionUnit) : Bool := match hoursFromNow.literal? p >>= (·.get? "enum_value") with
+    | some [.int i] => us.any fun u => Core.TimePart.all.any fun q => i == q.num && q.text == u.name
+    | _ => false
+  partitionForms.rule.any fun x => match x.fn with
+    | none => typed x m
+    | some f => match hoursFromNow.call? m with
+      | some (g, c :: rest) => g == "GoogleSQL:" ++ f.toLower && typed x c && (match x.arg, rest with
+        | .alone, [] | .range, [_] => true
+        | .unit us, [p] => unit p us
+        | _, _ => false)
+      | _ => false
 
 /-- 意味: `CLUSTER BY` に書ける型（`Adapter.clusterTypes` と同じ、BigQuery の文書の一覧）。 -/
 def clusterable : Ty → Bool
@@ -4320,7 +4322,7 @@ def undeclarableReasons (m : Msg) : List ReadRefusal :=
 def partitionReasons (m : Msg) : List ReadRefusal :=
   if tally (fun _ => false) (fun x => createTableTypes.contains x.type && !(msgsOf "partition_by_list" x).all partitionForm) m == 0 then [] else
     [.value "script" "PARTITION BY" "none of the partition expressions of BigQuery, or a column of another type"
-      "a DATE column, DATE of a TIMESTAMP or DATETIME column, DATE_TRUNC, DATETIME_TRUNC or TIMESTAMP_TRUNC of a column of that type by a documented unit, RANGE_BUCKET of an INT64 column; without a time zone"]
+      (partitionTexts ++ "; without a time zone, and not by the time of ingestion")]
 
 /-- 意味: 文が使う、列の既定の値（`RawStmt.takes`）。読めない文では、無い。 -/
 def Script.Item.takes (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : List Default := match it.raw env s m with

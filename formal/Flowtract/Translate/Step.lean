@@ -12,6 +12,7 @@ import Flowtract.GoogleSql.Tree.Pruned
 import Flowtract.GoogleSql.Tree.Answered
 import Flowtract.GoogleSql.Tree.SignedAll
 import Flowtract.GoogleSql.Tree.Script.Shared
+import Flowtract.GoogleSql.PartitionBy
 
 /-!
 # Flowtract.Translate.Step — the operation `translate`, one step at a time
@@ -2166,13 +2167,14 @@ def textPremises (done : List Done) : List (String × String) :=
 /-- BigQuery partitions a table by a column of type DATE, DATETIME or TIMESTAMP, by the time of ingestion, or by a range of an INT64 column. A condition on an INT64 column is mostly one
 on an identifier, so it does not silence the premise.
 
-意味: 入力テーブル `t` を分割しているかもしれない列。宣言に分割の期限があり、列が書かれていれば、その列だけ。取り込みの時刻の疑似列（`_PARTITIONTIME`、`_PARTITIONDATE`）が宣言されていれば、それだけ。
-どちらも無ければ、DATE、DATETIME、TIMESTAMP のどの列も。INT64 の範囲の分割は、数えない。 -/
-def splitColumns (t : Schema.Table) : List String := match t.expires with
-  | .partitions c .. => [c]
-  | _ =>
-    let ingested := t.columns.filter fun c => c.pseudo && ["_partitiontime", "_partitiondate"].contains (fold c.name)
-    (if ingested.isEmpty then t.columns.filter fun c => [Schema.ColType.date, .datetime, .timestamp].contains c.type && c.mode != .repeated else ingested).map (·.name)
+意味: 入力テーブル `t` のありうる分割と、それぞれで分割を表す列の名前。宣言に分割の期限があり、列が書かれていれば、その列の分割だけ。取り込みの時刻の疑似列が宣言されていれば、取り込みの時刻の分割だけ。
+どちらも無ければ、DATE、DATETIME、TIMESTAMP のどの列の分割も。取り込みの時刻の分割を表す名前は 2 つ（`GoogleSql.ingestionColumns`）、ほかの分割では、その列の 1 つである。INT64 の範囲の分割は、数えない。 -/
+def splitColumns (t : Schema.Table) : List (List String) :=
+  let ingested := GoogleSql.ingestionColumns.rule
+  match t.expires with
+  | .partitions c .. => [if GoogleSql.isIngestionColumn c then ingested else [c]]
+  | _ => if t.columns.any fun c => c.pseudo && GoogleSql.isIngestionColumn c.name then [ingested]
+    else (t.columns.filter fun c => [Schema.ColType.date, .datetime, .timestamp].contains c.type && c.mode != .repeated).map ([·.name])
 
 /-- 意味: ノード `x` のほかのノードのスクリプトが、テーブル `t` を作って残すこと。 -/
 def handed (done : List Done) (x : Done) (t : String) : Bool := done.any fun e => e.raw.name != x.raw.name && e.leaves.any fun u => u.name == t && u.made
@@ -2188,10 +2190,10 @@ def viewColumns (done : List Done) : List (String × Option (List String)) :=
     | .single true s | .cached s => (x.raw.name, s.tableOutput vs) :: vs
     | _ => vs) []
 
-/-- 意味: ノード `x` の、入力テーブル `t` を読むか変えるどの文も、`t` を分割しているかもしれない同じ 1 つの列を絞っているか、条件が要らないこと（`GoogleSql.Tree.Command.sure`）。 -/
+/-- 意味: ノード `x` の、入力テーブル `t` を読むか変えるどの文も、`t` の同じ 1 つのありうる分割を表す列を絞っているか、条件が要らないこと（`GoogleSql.Tree.Command.sure`）。 -/
 def Done.sureOf (vs : List (String × Option (List String))) (done : List Done) (x : Done) (t : Schema.Table) : Bool :=
   let open_ := (x.visitsTo done (GoogleSql.Tree.current t.table)).filter fun a => !a.2.sure vs a.1 none
-  open_.isEmpty || (splitColumns t).any fun c => open_.all fun a => a.2.sure vs a.1 (some c)
+  open_.isEmpty || (splitColumns t).any fun cs => open_.all fun a => cs.any fun c => a.2.sure vs a.1 (some c)
 
 /-- 意味: ノード `x` が、論理ビューであること。 -/
 def Done.isView (x : Done) : Bool := match x.source with
