@@ -136,7 +136,7 @@ theorem step_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
   · obtain ⟨ts, os, es, ht, he, -, ha⟩ := hk.2 hw hc
     exact ⟨ts, os, es, keep _ ht rfl (.inr (.inl rfl)), he, ha⟩
 
-/-- **Whoever writes a table of the pipeline is named.** The tables that a node writes beside its own are left out here; of these the names of the readings say who writes them, and when (`step_unwritten`).
+/-- **Whoever writes a table of the pipeline is named.** The tables that a node writes beside its own are left out here; of these the names of the readings say who writes them, and when (`step_written_later`).
 
 題名: 渡された変換では、依存閉包のノードの読むか作るテーブルに書きうる、プロジェクトの要素のうち、ノードが依存先として読まないものは、変換の警告がテーブルと要素を挙げる
 
@@ -205,7 +205,7 @@ def Delivered.KeptLater (d : Delivered) (r : Adapter.Reading) (n : String) : Pro
 * `n` — 前提の宣言する名前。例: `p.raw.log`
 * `t` — 入力のテーブル。例: `p.raw.log`
 * `y` — 読み取りの名前と場所 -/
-theorem step_unwritten {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+theorem step_written_later {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ n, (∀ w ∈ rowsBefore d.readings d.keptWritten n, w.untouched = true) →
       (∀ t y, d.PointsTo n t y → d.WrittenLater rep.reading t y.2) ∧ d.KeptLater rep.reading n := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)

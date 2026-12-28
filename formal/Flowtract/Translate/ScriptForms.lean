@@ -33,12 +33,12 @@ def FormState.words : FormState → String
 
 /-- 意味: スクリプトの部分の形。`Shape` の構成子と、制御の構成子（`Control.Prog`）から来る。 -/
 inductive ScriptForm where
-  | change | ddl | plain | condition | raise | choice | handler | listLoop | loop | declare | set | fields | subject | caseTest | turn | row | unturned | close | execute | call | back | outside | procedure
+  | change | ddl | plain | condition | raise | choice | handler | listLoop | loop | declare | set | fields | subject | caseTest | turn | row | unturned | close | execute | call | back | outside | procedure | tableFunction
   | commit | rollback | zone | leave | region | other
   deriving DecidableEq
 
 def ScriptForm.all : List ScriptForm :=
-  [.change, .ddl, .plain, .condition, .raise, .choice, .handler, .listLoop, .loop, .declare, .set, .fields, .subject, .caseTest, .turn, .row, .unturned, .close, .execute, .call, .back, .outside, .procedure,
+  [.change, .ddl, .plain, .condition, .raise, .choice, .handler, .listLoop, .loop, .declare, .set, .fields, .subject, .caseTest, .turn, .row, .unturned, .close, .execute, .call, .back, .outside, .procedure, .tableFunction,
    .commit, .rollback, .zone, .leave, .region, .other]
 
 theorem ScriptForm.mem_all (f : ScriptForm) : f ∈ ScriptForm.all := by cases f <;> decide
@@ -46,7 +46,7 @@ theorem ScriptForm.mem_all (f : ScriptForm) : f ∈ ScriptForm.all := by cases f
 /-- 意味: 文か条件の場所の形。 -/
 def shapeForm : Shape → ScriptForm
   | .change => .change
-  | .statement true => .ddl
+  | .statement true | .routine _ => .ddl
   | .statement false => .plain
   | .declare .. => .declare
   | .set .. => .set
@@ -65,6 +65,7 @@ def shapeForm : Shape → ScriptForm
   | .back _ => .back
   | .outside .. => .outside
   | .defined _ => .procedure
+  | .tableFunction .. => .tableFunction
   | .transaction _ none => .commit
   | .transaction _ (some _) => .rollback
   | .zone _ => .zone
@@ -83,7 +84,7 @@ def progForm : GoogleSql.Tree.Control.Prog Part → Option ScriptForm
 def ScriptForm.state : ScriptForm → FormState
   | .change | .ddl | .plain | .condition | .raise | .choice | .declare | .set => .delivered
   | .handler | .listLoop | .loop | .fields | .subject | .caseTest | .turn | .row | .unturned | .close | .execute | .call | .back | .procedure | .commit | .rollback | .zone | .leave | .region => .matched
-  | .outside => .unproved
+  | .outside | .tableFunction => .unproved
   | .other => .refused
 
 /-- 意味: 形の説明と、状態に付く条件か、足りないもの。 -/
@@ -111,6 +112,7 @@ def ScriptForm.words : ScriptForm → String × String
   | .back => ("その終わり", "")
   | .outside => ("外の手続きの CALL（契約による）", "契約の効果を、書かれた処理と比べる定理が無い")
   | .procedure => ("CREATE OR REPLACE PROCEDURE", "")
+  | .tableFunction => ("CREATE TABLE FUNCTION", "行も列も変えない文として読み飛ばし、成功を外部の確認とする。書かれたスクリプトの対応する形と比べる定理が無い")
   | .commit => ("BEGIN TRANSACTION と COMMIT", "中の CREATE と DROP は、一時テーブルのものだけ（ほかは断る）")
   | .rollback => ("BEGIN TRANSACTION と ROLLBACK", "同上")
   | .zone => ("SET @@time_zone = e", "定数だけ。計算した時間帯は、証明ができるまで断る")

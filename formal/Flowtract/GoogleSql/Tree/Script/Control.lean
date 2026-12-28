@@ -50,25 +50,26 @@ inductive Out (σ : Type) where
   | on (s : σ)
   | fail (s : σ)
 
-/-- 意味: 文と条件がすること。`step` は文の結果、`test` は条件の値（TRUE なら `some true`、FALSE か NULL なら `some false`、エラーなら `none`）。
+/-- 意味: 文と条件がすること。`step` は文の結果、`test` は条件の値（TRUE なら `some true`、FALSE か NULL なら `some false`、エラーなら `none`）と、値を求めた後の状態。
+条件は何も書かないが、その前に、行が期限で消えることがある。
 結果の無い状態があってもよい。例えば、変数にまだ値の無い状態で、変数を読む条件。 -/
 structure World (α σ : Type) where
   step : α → σ → Out σ → Prop
-  test : α → σ → Option Bool → Prop
+  test : α → σ → Option Bool → σ → Prop
 
 /-- 意味: `W` で、どの文と条件にも、どの状態でも何かの結果があること。 -/
 structure World.Total {α σ : Type} (W : World α σ) : Prop where
   step : ∀ a s, ∃ o, W.step a s o
-  test : ∀ c s, ∃ b, W.test c s b
+  test : ∀ c s, ∃ b t, W.test c s b t
 
 /-- 意味: `W` で結果の無い状態を、失敗とみなしたもの。結果のある状態では、`W` と同じ。 -/
 def World.filled {α σ : Type} (W : World α σ) : World α σ where
   step a s o := W.step a s o ∨ ((¬ ∃ o, W.step a s o) ∧ o = .fail s)
-  test c s b := W.test c s b ∨ ((¬ ∃ b, W.test c s b) ∧ b = none)
+  test c s b t := W.test c s b t ∨ ((¬ ∃ b t, W.test c s b t) ∧ b = none ∧ t = s)
 
 theorem World.filled_total {α σ : Type} (W : World α σ) : W.filled.Total where
   step a s := (Classical.em (∃ o, W.step a s o)).elim (fun ⟨o, h⟩ => ⟨o, .inl h⟩) fun h => ⟨_, .inr ⟨h, rfl⟩⟩
-  test c s := (Classical.em (∃ b, W.test c s b)).elim (fun ⟨b, h⟩ => ⟨b, .inl h⟩) fun h => ⟨_, .inr ⟨h, rfl⟩⟩
+  test c s := (Classical.em (∃ b t, W.test c s b t)).elim (fun ⟨b, t, h⟩ => ⟨b, t, .inl h⟩) fun h => ⟨_, _, .inr ⟨h, rfl, rfl⟩⟩
 
 /-- 題名: どの文と条件にもどの状態でも結果があるなら、結果の無い状態を失敗とみなしても、何も変わらない
 
@@ -78,15 +79,15 @@ theorem World.Total.filled {α σ : Type} {W : World α σ} (h : W.Total) : W.fi
   obtain ⟨step, test⟩ := W
   simp only [World.filled, World.mk.injEq]
   refine ⟨funext fun a => funext fun s => funext fun o => propext ⟨fun h1 => h1.resolve_right fun h2 => h2.1 (h.step a s), .inl⟩,
-    funext fun c => funext fun s => funext fun b => propext ⟨fun h1 => h1.resolve_right fun h2 => h2.1 (h.test c s), .inl⟩⟩
+    funext fun c => funext fun s => funext fun b => funext fun t => propext ⟨fun h1 => h1.resolve_right fun h2 => h2.1 (h.test c s), .inl⟩⟩
 
 /-- 意味: `R` の結果が成功なら、その状態から `Q` を続ける。失敗なら、そこで終わる。 -/
 def andThen (R : Out σ → Prop) (Q : σ → Out σ → Prop) (o : Out σ) : Prop :=
   (∃ t, o = .fail t ∧ R (.fail t)) ∨ ∃ t, R (.on t) ∧ Q t o
 
-/-- 意味: 条件 `c` が TRUE なら `Y` の結果、FALSE か NULL なら `N` の結果、エラーなら失敗。 -/
-def choice (W : World α σ) (c : α) (Y N : Out σ → Prop) (s : σ) (o : Out σ) : Prop :=
-  (W.test c s none ∧ o = .fail s) ∨ (W.test c s (some true) ∧ Y o) ∨ (W.test c s (some false) ∧ N o)
+/-- 意味: 条件 `c` が TRUE なら `Y` の結果、FALSE か NULL なら `N` の結果、エラーなら失敗。どちらも、条件の値を求めた後の状態から始める。 -/
+def choice (W : World α σ) (c : α) (Y N : σ → Out σ → Prop) (s : σ) (o : Out σ) : Prop :=
+  (∃ t, W.test c s none t ∧ o = .fail t) ∨ (∃ t, W.test c s (some true) t ∧ Y t o) ∨ (∃ t, W.test c s (some false) t ∧ N t o)
 
 /-- 意味: `B` の結果が成功ならそのまま。失敗なら、失敗したときの状態からの `H` の結果。 -/
 def caught (B : Out σ → Prop) (H : σ → Out σ → Prop) (o : Out σ) : Prop :=
@@ -99,7 +100,7 @@ def Flow.Ends (W : World α σ) : Flow α → σ → Out σ → Prop
   | .done, s => fun o => o = .on s
   | .stmt a r, s => andThen (W.step a s) fun t => Flow.Ends W r t
   | .raise _ _, s => fun o => o = .fail s
-  | .ifs c _ _ yes no r, s => andThen (choice W c (Flow.Ends W yes s) (Flow.Ends W no s) s) fun t => Flow.Ends W r t
+  | .ifs c _ _ yes no r, s => andThen (choice W c (Flow.Ends W yes) (Flow.Ends W no) s) fun t => Flow.Ends W r t
   | .guarded b _ h r, s => andThen (caught (Flow.Ends W b s) fun t => Flow.Ends W h t) fun t => Flow.Ends W r t
 
 /-- 意味: スクリプトの形から、決して成功して終わらないと分かること。どの道も RAISE に行き着く。 -/
@@ -153,13 +154,13 @@ def Op.Ends (W : World α σ) : Op α → σ × Flags → Option (σ × Flags) �
     | true => ∃ t, Reach (W.step a x.1) t ∧ o = t.map fun s => (s, x.2)
     | false => o = some x
   | .ask g c want, x, o => match opened x.2 g with
-    | true => (W.test c x.1 (some want) ∧ o = some x) ∨ ((∃ b, b ≠ some want ∧ W.test c x.1 b) ∧ o = none)
+    | true => (∃ t, W.test c x.1 (some want) t ∧ o = some (t, x.2)) ∨ ((∃ b t, b ≠ some want ∧ W.test c x.1 b t) ∧ o = none)
     | false => o = some x
   | .raise g _, x, o => match opened x.2 g with
     | true => o = none
     | false => o = some x
   | .flag g k c, x, o => match opened x.2 g with
-    | true => (W.test c x.1 none ∧ o = none) ∨ ∃ b, W.test c x.1 (some b) ∧ o = some (x.1, marked x.2 k b !b)
+    | true => ((∃ t, W.test c x.1 none t) ∧ o = none) ∨ ∃ b t, W.test c x.1 (some b) t ∧ o = some (t, marked x.2 k b !b)
     | false => o = some (x.1, marked x.2 k false false)
   | .skip _, x, o => o = some x
 
@@ -252,17 +253,17 @@ theorem reach_andThen {R : Out σ → Prop} {Q : σ → Out σ → Prop} {o : Op
       | on u => cases e; exact ⟨y, .inr ⟨_, h1, h2⟩, rfl⟩
       | fail u => cases e
 
-theorem reach_choice {W : World α σ} {c : α} {Y N : Out σ → Prop} {s : σ} {o : Option σ} : Reach (choice W c Y N s) o ↔
-    (W.test c s none ∧ o = none) ∨ (W.test c s (some true) ∧ Reach Y o) ∨ (W.test c s (some false) ∧ Reach N o) := by
+theorem reach_choice {W : World α σ} {c : α} {Y N : σ → Out σ → Prop} {s : σ} {o : Option σ} : Reach (choice W c Y N s) o ↔
+    ((∃ t, W.test c s none t) ∧ o = none) ∨ (∃ t, W.test c s (some true) t ∧ Reach (Y t) o) ∨ (∃ t, W.test c s (some false) t ∧ Reach (N t) o) := by
   constructor
-  · rintro ⟨x, ⟨h, rfl⟩ | ⟨h, h2⟩ | ⟨h, h2⟩, rfl⟩
-    · exact .inl ⟨h, rfl⟩
-    · exact .inr (.inl ⟨h, _, h2, rfl⟩)
-    · exact .inr (.inr ⟨h, _, h2, rfl⟩)
-  · rintro (⟨h, rfl⟩ | ⟨h, x, h2, rfl⟩ | ⟨h, x, h2, rfl⟩)
-    · exact ⟨.fail s, .inl ⟨h, rfl⟩, rfl⟩
-    · exact ⟨x, .inr (.inl ⟨h, h2⟩), rfl⟩
-    · exact ⟨x, .inr (.inr ⟨h, h2⟩), rfl⟩
+  · rintro ⟨x, ⟨t, h, rfl⟩ | ⟨t, h, h2⟩ | ⟨t, h, h2⟩, rfl⟩
+    · exact .inl ⟨⟨t, h⟩, rfl⟩
+    · exact .inr (.inl ⟨t, h, _, h2, rfl⟩)
+    · exact .inr (.inr ⟨t, h, _, h2, rfl⟩)
+  · rintro (⟨⟨t, h⟩, rfl⟩ | ⟨t, h, x, h2, rfl⟩ | ⟨t, h, x, h2, rfl⟩)
+    · exact ⟨.fail t, .inl ⟨t, h, rfl⟩, rfl⟩
+    · exact ⟨x, .inr (.inl ⟨t, h, h2⟩), rfl⟩
+    · exact ⟨x, .inr (.inr ⟨t, h, h2⟩), rfl⟩
 
 /-! ## A part that always fails -/
 
@@ -288,11 +289,11 @@ theorem ends_some {W : World α σ} (hW : W.Total) : ∀ (p : Flow α) (s : σ),
   | .ifs c y n yes no r, s => by
     simp only [Flow.Ends]
     refine andThen_some ?_ (ends_some hW r)
-    obtain ⟨b, h⟩ := hW.test c s
+    obtain ⟨b, t, h⟩ := hW.test c s
     match b, h with
-    | none, h => exact ⟨.fail s, .inl ⟨h, rfl⟩⟩
-    | some true, h => obtain ⟨o, h2⟩ := ends_some hW yes s; exact ⟨o, .inr (.inl ⟨h, h2⟩)⟩
-    | some false, h => obtain ⟨o, h2⟩ := ends_some hW no s; exact ⟨o, .inr (.inr ⟨h, h2⟩)⟩
+    | none, h => exact ⟨.fail t, .inl ⟨t, h, rfl⟩⟩
+    | some true, h => obtain ⟨o, h2⟩ := ends_some hW yes t; exact ⟨o, .inr (.inl ⟨t, h, h2⟩)⟩
+    | some false, h => obtain ⟨o, h2⟩ := ends_some hW no t; exact ⟨o, .inr (.inr ⟨t, h, h2⟩)⟩
   | .guarded b _ hd r, s => by
     simp only [Flow.Ends]
     refine andThen_some ?_ (ends_some hW r)
@@ -327,7 +328,7 @@ theorem fails_never_on (W : World α σ) : ∀ (p : Flow α), p.fails = true →
     simp only [Flow.fails, Bool.or_eq_true, Bool.and_eq_true] at h
     obtain ⟨u, h1, h2⟩ := andThen_on h'
     rcases h with ⟨hy, hn⟩ | hr
-    · rcases h1 with ⟨_, e⟩ | ⟨_, h1⟩ | ⟨_, h1⟩
+    · rcases h1 with ⟨_, _, e⟩ | ⟨_, _, h1⟩ | ⟨_, _, h1⟩
       · cases e
       · exact fails_never_on W yes hy _ _ h1
       · exact fails_never_on W no hn _ _ h1
@@ -542,7 +543,7 @@ theorem raise_means {W : World α σ} {k f s} {g : Option Nat} {a : α} : Means 
 
 /-- The results of a condition that has to be `want`. -/
 def Asked (W : World α σ) (c : α) (want : Bool) (s : σ) (o : Option σ) : Prop :=
-  (W.test c s (some want) ∧ o = some s) ∨ ((∃ b, b ≠ some want ∧ W.test c s b) ∧ o = none)
+  (∃ t, W.test c s (some want) t ∧ o = some t) ∨ ((∃ b t, b ≠ some want ∧ W.test c s b t) ∧ o = none)
 
 theorem ask_means {W : World α σ} {k f s} {g : Option Nat} {c : α} {want : Bool} :
     Means W k f [.ask g c want] (Under (opened f g) (Asked W c want s) s) s := by
@@ -555,38 +556,38 @@ theorem ask_means {W : World α σ} {k f s} {g : Option Nat} {c : α} {want : Bo
   | true =>
     refine .one (fun o ho => ?_) fun o ho => ?_
     · simp only [Op.Ends, h] at ho
-      rcases ho with ⟨h1, rfl⟩ | ⟨h1, rfl⟩
-      · exact ⟨.inl ⟨h1, rfl⟩, fun y e => by cases e; exact fun _ _ => rfl⟩
+      rcases ho with ⟨t, h1, rfl⟩ | ⟨h1, rfl⟩
+      · exact ⟨.inl ⟨t, h1, rfl⟩, fun y e => by cases e; exact fun _ _ => rfl⟩
       · exact ⟨.inr ⟨h1, rfl⟩, fun y e => by cases e⟩
-    · rcases ho with ⟨h1, rfl⟩ | ⟨h1, rfl⟩
-      · exact ⟨some (s, f), by simp only [Op.Ends, h]; exact .inl ⟨h1, trivial⟩, rfl⟩
+    · rcases ho with ⟨t, h1, rfl⟩ | ⟨h1, rfl⟩
+      · exact ⟨some (t, f), by simp only [Op.Ends, h]; exact .inl ⟨t, h1, rfl⟩, rfl⟩
       · exact ⟨none, by simp only [Op.Ends, h]; exact .inr ⟨h1, trivial⟩, rfl⟩
 
 /-- `F` is the branch that always fails, `Q` the other one. -/
-theorem asked_follow {W : World α σ} {c : α} {want : Bool} {s : σ} {F : Option σ → Prop} {Q : σ → Option σ → Prop} (hF : F none) {o : Option σ} :
-    follow (Asked W c want s) Q o → (W.test c s none ∧ o = none) ∨ (W.test c s (some !want) ∧ F o) ∨ (W.test c s (some want) ∧ Q s o) := by
-  rintro (⟨rfl, ⟨_, e⟩ | ⟨⟨b, hb, h⟩, _⟩⟩ | ⟨t, ⟨h, e⟩ | ⟨_, e⟩, h2⟩)
+theorem asked_follow {W : World α σ} {c : α} {want : Bool} {s : σ} {F Q : σ → Option σ → Prop} (hF : ∀ t, F t none) {o : Option σ} :
+    follow (Asked W c want s) Q o → ((∃ t, W.test c s none t) ∧ o = none) ∨ (∃ t, W.test c s (some !want) t ∧ F t o) ∨ (∃ t, W.test c s (some want) t ∧ Q t o) := by
+  rintro (⟨rfl, ⟨_, _, e⟩ | ⟨⟨b, u, hb, h⟩, _⟩⟩ | ⟨t, ⟨_, h, e⟩ | ⟨_, e⟩, h2⟩)
   · cases e
   · cases b with
-    | none => exact .inl ⟨h, rfl⟩
+    | none => exact .inl ⟨⟨u, h⟩, rfl⟩
     | some b =>
       have : b = !want := by cases b <;> cases want <;> simp_all
       subst this
-      exact .inr (.inl ⟨h, hF⟩)
-  · cases e; exact .inr (.inr ⟨h, h2⟩)
+      exact .inr (.inl ⟨u, h, hF u⟩)
+  · cases e; exact .inr (.inr ⟨_, h, h2⟩)
   · cases e
 
-theorem follow_asked {W : World α σ} {c : α} {want : Bool} {s : σ} {F : Option σ → Prop} {Q : σ → Option σ → Prop} (hF : ∀ o, F o → o = none) {o : Option σ} :
-    (W.test c s none ∧ o = none) ∨ (W.test c s (some !want) ∧ F o) ∨ (W.test c s (some want) ∧ Q s o) → follow (Asked W c want s) Q o := by
-  rintro (⟨h, rfl⟩ | ⟨h, h2⟩ | ⟨h, h2⟩)
-  · exact .inl ⟨rfl, .inr ⟨⟨none, by simp, h⟩, rfl⟩⟩
-  · obtain rfl := hF _ h2
-    exact .inl ⟨rfl, .inr ⟨⟨some !want, by cases want <;> simp, h⟩, rfl⟩⟩
-  · exact .inr ⟨s, .inl ⟨h, rfl⟩, h2⟩
+theorem follow_asked {W : World α σ} {c : α} {want : Bool} {s : σ} {F Q : σ → Option σ → Prop} (hF : ∀ t o, F t o → o = none) {o : Option σ} :
+    ((∃ t, W.test c s none t) ∧ o = none) ∨ (∃ t, W.test c s (some !want) t ∧ F t o) ∨ (∃ t, W.test c s (some want) t ∧ Q t o) → follow (Asked W c want s) Q o := by
+  rintro (⟨⟨t, h⟩, rfl⟩ | ⟨t, h, h2⟩ | ⟨t, h, h2⟩)
+  · exact .inl ⟨rfl, .inr ⟨⟨none, t, by simp, h⟩, rfl⟩⟩
+  · obtain rfl := hF _ _ h2
+    exact .inl ⟨rfl, .inr ⟨⟨some !want, t, by cases want <;> simp, h⟩, rfl⟩⟩
+  · exact .inr ⟨t, .inl ⟨t, h, rfl⟩, h2⟩
 
-theorem flag_means {W : World α σ} {k f s} {g : Option Nat} {c : α} {rest : List (Op α)} {R : Bool → Option σ → Prop}
-    (ho : ∀ b, Means W k (marked f k b !b) rest (R b) s) (hc : Means W k (marked f k false false) rest (fun o => o = some s) s) :
-    Means W k f (.flag g k c :: rest) (Under (opened f g) (fun o => (W.test c s none ∧ o = none) ∨ ∃ b, W.test c s (some b) ∧ R b o) s) s := by
+theorem flag_means {W : World α σ} {k f s} {g : Option Nat} {c : α} {rest : List (Op α)} {R : Bool → σ → Option σ → Prop}
+    (ho : ∀ b t, Means W k (marked f k b !b) rest (R b t) t) (hc : Means W k (marked f k false false) rest (fun o => o = some s) s) :
+    Means W k f (.flag g k c :: rest) (Under (opened f g) (fun o => ((∃ t, W.test c s none t) ∧ o = none) ∨ ∃ b t, W.test c s (some b) t ∧ R b t o) s) s := by
   cases h : opened f g with
   | false =>
     have start : ∀ {o}, Op.Run W (.flag g k c :: rest) (s, f) o → Op.Run W rest (s, marked f k false false) o := fun {o} h' => by
@@ -601,29 +602,29 @@ theorem flag_means {W : World α σ} {k f s} {g : Option Nat} {c : α} {rest : L
     obtain ⟨x, hx, e⟩ := hc.complete o h'
     exact ⟨x, .inr ⟨(s, marked f k false false), by simp only [Op.Ends, h], hx⟩, e⟩
   | true =>
-    have start : ∀ {o}, Op.Run W (.flag g k c :: rest) (s, f) o → (W.test c s none ∧ o = none) ∨ ∃ b, W.test c s (some b) ∧ Op.Run W rest (s, marked f k b !b) o := fun {o} h' => by
+    have start : ∀ {o}, Op.Run W (.flag g k c :: rest) (s, f) o → ((∃ t, W.test c s none t) ∧ o = none) ∨ ∃ b t, W.test c s (some b) t ∧ Op.Run W rest (t, marked f k b !b) o := fun {o} h' => by
       have h' : follow (Op.Ends W (.flag g k c) (s, f)) (fun y => Op.Run W rest y) o := h'
       rcases h' with ⟨rfl, h1⟩ | ⟨y, h1, h2⟩
       · simp only [Op.Ends, h] at h1
-        rcases h1 with ⟨h1, _⟩ | ⟨b, _, e⟩
+        rcases h1 with ⟨h1, _⟩ | ⟨b, _, _, e⟩
         · exact .inl ⟨h1, rfl⟩
         · cases e
       · simp only [Op.Ends, h] at h1
-        rcases h1 with ⟨_, e⟩ | ⟨b, hb, e⟩
+        rcases h1 with ⟨_, e⟩ | ⟨b, t, hb, e⟩
         · cases e
         · cases e
-          exact .inr ⟨b, hb, h2⟩
+          exact .inr ⟨b, t, hb, h2⟩
     refine ⟨fun hW o h' => ?_, fun y h' => ?_, fun o h' => ?_⟩
-    · rcases start h' with ⟨h1, rfl⟩ | ⟨b, hb, h2⟩
+    · rcases start h' with ⟨h1, rfl⟩ | ⟨b, t, hb, h2⟩
       · exact .inl ⟨h1, rfl⟩
-      · exact .inr ⟨b, hb, (ho b).sound hW _ h2⟩
-    · rcases start h' with ⟨_, e⟩ | ⟨b, _, h2⟩
+      · exact .inr ⟨b, t, hb, (ho b t).sound hW _ h2⟩
+    · rcases start h' with ⟨_, e⟩ | ⟨b, t, _, h2⟩
       · cases e
-      · exact marked_agree.trans ((ho b).agree y h2)
-    · rcases h' with ⟨h1, rfl⟩ | ⟨b, hb, hr⟩
+      · exact marked_agree.trans ((ho b t).agree y h2)
+    · rcases h' with ⟨h1, rfl⟩ | ⟨b, t, hb, hr⟩
       · exact ⟨none, .inl ⟨rfl, by simp only [Op.Ends, h]; exact .inl ⟨h1, trivial⟩⟩, rfl⟩
-      · obtain ⟨x, hx, e⟩ := (ho b).complete o hr
-        exact ⟨x, .inr ⟨(s, marked f k b !b), by simp only [Op.Ends, h]; exact .inr ⟨b, hb, rfl⟩, hx⟩, e⟩
+      · obtain ⟨x, hx, e⟩ := (ho b t).complete o hr
+        exact ⟨x, .inr ⟨(t, marked f k b !b), by simp only [Op.Ends, h]; exact .inr ⟨b, t, hb, rfl⟩, hx⟩, e⟩
 
 theorem run_unfilled {W : World α σ} : ∀ {ops : List (Op α)} {x y : σ × Flags}, Op.Run W.filled ops x (some y) → Op.Run W ops x (some y)
   | [], _, _, h => h
@@ -643,17 +644,17 @@ theorem run_unfilled {W : World α σ} : ∀ {ops : List (Op α)} {x y : σ × F
     | ask g c want =>
       simp only [Op.Ends] at h1 ⊢
       split at h1
-      · rcases h1 with ⟨h1, e⟩ | ⟨_, e⟩
-        · exact .inl ⟨h1.resolve_right (fun h => nomatch h.2), e⟩
+      · rcases h1 with ⟨t, h1, e⟩ | ⟨_, e⟩
+        · exact .inl ⟨t, h1.resolve_right (fun h => nomatch h.2.1), e⟩
         · cases e
       · exact h1
     | raise => exact h1
     | flag g k c =>
       simp only [Op.Ends] at h1 ⊢
       split at h1
-      · rcases h1 with ⟨_, e⟩ | ⟨b, h1, e⟩
+      · rcases h1 with ⟨_, e⟩ | ⟨b, t, h1, e⟩
         · cases e
-        · exact .inr ⟨b, h1.resolve_right (fun h => nomatch h.2), e⟩
+        · exact .inr ⟨b, t, h1.resolve_right (fun h => nomatch h.2.1), e⟩
       · exact h1
     | skip => exact h1
 
@@ -698,11 +699,11 @@ theorem flat_means {W : World α σ} : ∀ (p : Flow α) {g : Option Nat} {k : N
       cases h
       obtain ⟨hk, hn⟩ := flat_means no hb hg
       obtain ⟨hk', hr⟩ := flat_means r hx fun i e => Nat.lt_of_lt_of_le (hg i e) hk
-      refine ⟨Nat.le_trans hk hk', fun s f => Means.andThen (R := choice W c (yes.Ends W s) (no.Ends W s) s) ?_ hg fun t f' => (hr t f').mono hk⟩
+      refine ⟨Nat.le_trans hk hk', fun s f => Means.andThen (R := choice W c (yes.Ends W) (no.Ends W) s) ?_ hg fun t f' => (hr t f').mono hk⟩
       refine (Means.append (Q := fun t => Under (opened f g) (Reach (no.Ends W t)) t) ask_means fun t f' ha => .skip_left (by rw [← opened_agree ha hg]; exact hn t f')).change
         (fun hW o h => ?_) fun o h => ?_
-      · exact under_mono (fun o h => reach_choice.2 (asked_follow ((reach_of_fails hW hy).2 rfl) h)) o (under_follow.1 h)
-      · exact under_follow.2 (under_mono (fun o h => follow_asked (fun _ => reach_fails hy) (reach_choice.1 h)) o h)
+      · exact under_mono (fun o h => reach_choice.2 (asked_follow (F := fun t => Reach (yes.Ends W t)) (fun _ => (reach_of_fails hW hy).2 rfl) h)) o (under_follow.1 h)
+      · exact under_follow.2 (under_mono (fun o h => follow_asked (F := fun t => Reach (yes.Ends W t)) (fun _ _ => reach_fails hy) (reach_choice.1 h)) o h)
     · split at h
       · rename_i hf
         obtain ⟨⟨a, m⟩, ha, h⟩ := bind_ok.1 h
@@ -710,12 +711,12 @@ theorem flat_means {W : World α σ} : ∀ (p : Flow α) {g : Option Nat} {k : N
         cases h
         obtain ⟨hk, hm⟩ := flat_means yes ha hg
         obtain ⟨hk', hr⟩ := flat_means r hx fun i e => Nat.lt_of_lt_of_le (hg i e) hk
-        refine ⟨Nat.le_trans hk hk', fun s f => Means.andThen (R := choice W c (yes.Ends W s) (no.Ends W s) s) ?_ hg fun t f' => (hr t f').mono hk⟩
+        refine ⟨Nat.le_trans hk hk', fun s f => Means.andThen (R := choice W c (yes.Ends W) (no.Ends W) s) ?_ hg fun t f' => (hr t f').mono hk⟩
         refine (Means.append (Q := fun t => Under (opened f g) (Reach (yes.Ends W t)) t) ask_means fun t f' ha => .skip_right (by rw [← opened_agree ha hg]; exact hm t f')).change
           (fun hW o h => ?_) fun o h => ?_
-        · exact under_mono (fun o h => reach_choice.2 ((or_congr Iff.rfl Or.comm).1 (asked_follow (Q := fun t => Reach (yes.Ends W t)) ((reach_of_fails hW hf).2 rfl) h))) o
+        · exact under_mono (fun o h => reach_choice.2 ((or_congr Iff.rfl Or.comm).1 (asked_follow (F := fun t => Reach (no.Ends W t)) (Q := fun t => Reach (yes.Ends W t)) (fun _ => (reach_of_fails hW hf).2 rfl) h))) o
             (under_follow.1 h)
-        · exact under_follow.2 (under_mono (fun o h => follow_asked (Q := fun t => Reach (yes.Ends W t)) (fun _ => reach_fails hf) ((or_congr Iff.rfl Or.comm).1 (reach_choice.1 h))) o h)
+        · exact under_follow.2 (under_mono (fun o h => follow_asked (F := fun t => Reach (no.Ends W t)) (Q := fun t => Reach (yes.Ends W t)) (fun _ _ => reach_fails hf) ((or_congr Iff.rfl Or.comm).1 (reach_choice.1 h))) o h)
       · obtain ⟨⟨a, m⟩, ha, h⟩ := bind_ok.1 h
         obtain ⟨⟨b, m'⟩, hb, h⟩ := bind_ok.1 h
         obtain ⟨⟨x, m''⟩, hx, h⟩ := bind_ok.1 h
@@ -724,37 +725,37 @@ theorem flat_means {W : World α σ} : ∀ (p : Flow α) {g : Option Nat} {k : N
         obtain ⟨hk', hn⟩ := flat_means (W := W) no hb fun i e => by cases e; exact Nat.lt_of_lt_of_le (Nat.lt_succ_self (k + 1)) hk
         have hkm : k ≤ m' := Nat.le_trans (Nat.le_trans (Nat.le_add_right k 2) hk) hk'
         obtain ⟨hk'', hr⟩ := flat_means r hx fun i e => Nat.lt_of_lt_of_le (hg i e) hkm
-        refine ⟨Nat.le_trans hkm hk'', fun s f => Means.andThen (R := choice W c (yes.Ends W s) (no.Ends W s) s) ?_ hg fun t f' => (hr t f').mono hkm⟩
+        refine ⟨Nat.le_trans hkm hk'', fun s f => Means.andThen (R := choice W c (yes.Ends W) (no.Ends W) s) ?_ hg fun t f' => (hr t f').mono hkm⟩
         -- both branches, whatever the flags are
-        have both : ∀ f1 : Flags, Means W k f1 (a ++ b)
-            (follow (Under (f1 k) (Reach (yes.Ends W s)) s) fun t => Under (f1 (k + 1)) (Reach (no.Ends W t)) t) s := fun f1 =>
+        have both : ∀ (s : σ) (f1 : Flags), Means W k f1 (a ++ b)
+            (follow (Under (f1 k) (Reach (yes.Ends W s)) s) fun t => Under (f1 (k + 1)) (Reach (no.Ends W t)) t) s := fun s f1 =>
           ((hy s f1).append fun t f' h => by
             have e : f' (k + 1) = f1 (k + 1) := h (k + 1) (by omega)
             have := (hn t f').mono hk
             simp only [opened, e] at this
             exact this).mono (Nat.le_add_right k 2)
-        refine (flag_means (R := fun b => cond b (Reach (yes.Ends W s)) (Reach (no.Ends W s))) (fun b => ?_) ?_).congr (under_congr fun o => ?_)
-        · refine (both _).congr fun o => ?_
+        refine (flag_means (R := fun b t => cond b (Reach (yes.Ends W t)) (Reach (no.Ends W t))) (fun b t => ?_) ?_).congr (under_congr fun o => ?_)
+        · refine (both _ _).congr fun o => ?_
           have e1 : marked f k b (!b) k = b := by simp [marked]
           have e2 : marked f k b (!b) (k + 1) = !b := by simp [marked]
           rw [e1, e2]
           exact under_either
-        · refine (both _).congr fun o => ?_
+        · refine (both _ _).congr fun o => ?_
           have e1 : marked f k false false k = false := by simp [marked]
           have e2 : marked f k false false (k + 1) = false := by simp [marked]
           rw [e1, e2]
           exact pure_follow
         · refine Iff.trans ?_ reach_choice.symm
           constructor
-          · rintro (h | ⟨b, h⟩)
+          · rintro (h | ⟨b, t, h⟩)
             · exact .inl h
             · cases b with
-              | true => exact .inr (.inl h)
-              | false => exact .inr (.inr h)
-          · rintro (h | h | h)
+              | true => exact .inr (.inl ⟨t, h⟩)
+              | false => exact .inr (.inr ⟨t, h⟩)
+          · rintro (h | ⟨t, h⟩ | ⟨t, h⟩)
             · exact .inl h
-            · exact .inr ⟨true, h⟩
-            · exact .inr ⟨false, h⟩
+            · exact .inr ⟨true, t, h⟩
+            · exact .inr ⟨false, t, h⟩
   | .guarded b' h' hd r, g, k, ops, n, h, hg => by
     simp only [Flow.flat] at h
     split at h

@@ -453,6 +453,7 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     · exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
     · exact .inr ⟨same, fun _ => rfl⟩
   · cases h; exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
+  · cases h; exact .inr ⟨⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h

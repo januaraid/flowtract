@@ -4,7 +4,7 @@ import Flowtract.Verify.Run
 /-!
 # Flowtract.Verify.Before — an accepted assumption is about rows from before the run
 
-`Translate.step_unwritten` speaks about a name for which no writer is recorded; `fault_none_given` says that every name of an assumption is such a name wherever `verify`, `instruct` or `check` go on. Here
+`Translate.step_written_later` speaks about a name for which no writer is recorded; `fault_none_given` says that every name of an assumption is such a name wherever `verify`, `instruct` or `check` go on. Here
 the two are one statement about the translation of the run.
 -/
 
@@ -34,7 +34,7 @@ table, or a table or view as a whole), and whether the write is certain to come 
 theorem accepted_before {sha : ByteArray → String} {si : StepInput} {format : Cli.Format} {toFile : Bool} (i : Input) (hstep : step sha si = .done format toFile i.translation) (h : fault i = none)
     {a : Lean.Name} (ha : a ∈ i.system.assumptions) {c : Spec.ConstInfo} (hc : Spec.lookup i.consts a = some c) {ts : List String} (hs : c.shape = .assumption ts) :
     ∃ rep, si.reading.report = some rep ∧ ∀ n ∈ ts, (∀ t y, i.translation.PointsTo n t y → i.translation.WrittenLater rep.reading t y.2) ∧ i.translation.KeptLater rep.reading n := by
-  obtain ⟨rep, hrep, hk⟩ := step_unwritten hstep
+  obtain ⟨rep, hrep, hk⟩ := step_written_later hstep
   exact ⟨rep, hrep, fun n hn => hk n (fault_none_given i h ha hc hs n hn).2⟩
 
 end Flowtract.Verify

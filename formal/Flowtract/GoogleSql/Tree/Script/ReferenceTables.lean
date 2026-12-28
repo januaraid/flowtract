@@ -48,6 +48,54 @@ def World.frozen (W : World) (S : Meaning → Tables) : World := { W with before
 /-- 意味: 書いたテーブルの名前が、どれも `wr` に当たること。 -/
 def Wrote (wr : String → Prop) (st : State) : Prop := ∀ n, st.lookup n ≠ none → wr n
 
+/-- **What a statement leaves in the tables it writes**, by name and content.
+
+意味: 文 `c` が、書くテーブルに残しうるどの内容も、消すどのテーブル（内容は「なし」）も、`J` に当たること。 -/
+def _root_.Flowtract.GoogleSql.Tree.Command.Leaves (J : String → Option (List (List Value)) → Prop) (c : Command) : Prop :=
+  (∀ n ∈ c.dropped, J n none) ∧ ∀ (M : Meaning) (T : Tables) rs, Command.Ev M T c (.ok rs) → ∀ p ∈ c.writes.zip rs, J p.1 (some p.2)
+
+/-- **A condition on the tables at a place of the script**, by name. It is asked of every name, also of one the script has not written: whether it has is a part of what is known at the place. Rows can disappear by their age between any two
+statements (`World.Ages`), so it is one that the loss of rows cannot break (`fewer`).
+
+意味: テーブルの名前と、スクリプトがそこまでに書いた内容についての条件。書いていなければ「なし」、消したなら、内容が「なし」。行が消えても、成り立ったままである。
+
+フィールド:
+* `of` — 条件
+* `fewer` — 行が消えても成り立つこと -/
+structure AtPlace where
+  of : String → Option (Option (List (List Value))) → Prop
+  fewer : ∀ {n} {g : List Value → Prop} {l l'}, Thinned g l l' → of n (some (some l)) → of n (some (some l'))
+
+instance : CoeFun AtPlace fun _ => String → Option (Option (List (List Value))) → Prop := ⟨AtPlace.of⟩
+
+/-- 意味: いつも成り立つ条件。 -/
+def AtPlace.any : AtPlace := ⟨fun _ _ => True, fun _ _ => trivial⟩
+
+/-- 意味: スクリプトが、まだ何も書いていないこと。 -/
+def AtPlace.nothing : AtPlace := ⟨fun _ x => x = none, fun _ h => nomatch h⟩
+
+/-- 意味: 状態 `st` で、どの名前についても、条件が成り立つこと。 -/
+def AtPlace.Met (J : AtPlace) (st : State) : Prop := ∀ n, J n (st.lookup n)
+
+/-- 意味: 条件のうち、文が書いた直後の内容についての部分。 -/
+def AtPlace.written (J : AtPlace) : String → Option (List (List Value)) → Prop := fun n c => J n (some c)
+
+/-- 補助定理: 時間がたって行が消えても、条件は成り立ったままである。 -/
+theorem AtPlace.Met.ages {J : AtPlace} {m m' : Memory} (h : J.Met m.tables) (h' : W.Ages m m') : J.Met m'.tables := fun n => by
+  obtain ⟨_, _, _, h2, _, rfl⟩ := h'
+  have h1 := h n
+  rcases lookup_aged (n := n) h2 with e | ⟨l, l', e1, e2, e3⟩
+  · exact e ▸ h1
+  · rw [e1] at h1; show J n (List.lookup n _); rw [e2]; exact J.fewer e3 h1
+
+/-- 補助定理: 書くものも消すものも無い文は、何も残さない。 -/
+theorem leaves_nothing {J : String → Option (List (List Value)) → Prop} {c : Command} (h : c.writes ++ c.dropped = []) : c.Leaves J := by
+  obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 h
+  exact ⟨fun n hn => (by rw [h2] at hn; cases hn), fun _ _ _ _ x hx => by rw [h1] at hx; cases hx⟩
+
+/-- 補助定理: どの内容にも当たる条件なら、どの文が残すものも当たる。 -/
+theorem leaves_any {J : String → Option (List (List Value)) → Prop} (h : ∀ n c, J n c) (c : Command) : c.Leaves J := ⟨fun _ _ => h _ _, fun _ _ _ _ _ _ => h _ _⟩
+
 /-- **The premise about views.**
 
 意味: スクリプトが `wr` の名前だけを書いているどの時点でも、`rd` の名前で、まだ書いていないものの内容が、`S` のとおりであること。 -/
@@ -72,7 +120,6 @@ theorem still_of_reads {dep : String → String → Prop} (hd : ∀ st st' M n, 
 /-- 意味: FOR の行の並びが読む名前が、どれも `rd` に当たること。 -/
 def Rows.Uses (rd : String → Prop) : Rows → Prop
   | .query q _ => q.scan.Meets (.within rd)
-  | .elements e _ => e.Meets (.within rd)
 
 /-- 意味: スクリプトのどの文と式も、`rd` の名前だけを読み、`wr` の名前だけを書くこと。CALL、EXECUTE IMMEDIATE、外の処理では、偽。 -/
 def Code.Uses (rd wr : String → Prop) : Code → Prop
@@ -91,6 +138,9 @@ def Code.Uses (rd wr : String → Prop) : Code → Prop
 
 /-- 意味: 書いたテーブルの名前が、開いているトランザクションの始まりのものも含めて、どれも `wr` に当たること。 -/
 def Memory.Wrote (wr : String → Prop) (m : Memory) : Prop := Reference.Wrote wr m.tables ∧ ∀ s, m.saved = some s → Reference.Wrote wr s.tables
+
+theorem Memory.Wrote.ages {W : World} {m m' : Memory} (h : m.Wrote wr) (h' : W.Ages m m') : m'.Wrote wr :=
+  ⟨fun n hn => h.1 n fun e => hn ((h'.lookup n).2 e), by obtain ⟨_, _, _, _, _, rfl⟩ := h'; exact h.2⟩
 
 /-- 意味: 終わり方の状態で書いたテーブルの名前が、どれも `wr` に当たること。 -/
 def Outcome.Wrote (wr : String → Prop) : Outcome → Prop
@@ -167,16 +217,25 @@ theorem listed_same (hS : W.Still rd wr S) (hm : m.Wrote wr) : ∀ {rows : Rows}
     refine congrArg (fun R => Answer.next (told R) _) (funext fun _ => propext ⟨fun h1 => ?_, fun h1 => ?_⟩)
     · exact Scan.Ev.still (.refl _ _) h1 _ (.plain fun n r hn => (tables_same hS hm.1 M n r hn).1) h
     · exact Scan.Ev.still (.refl _ _) h1 _ (.plain fun n r hn => (tables_same hS hm.1 M n r hn).2) h
-  | .elements e fs, h => by unfold World.Listed; exact congrArg (fun R => Answer.next (told R) _) (eval_same hS hm h)
 
-theorem declared_same (hS : W.Still rd wr S) (hm : m.Wrote wr) {ns : List String} {ss : List Nat} {t : Option Ty} {l : Core.Conv} : ∀ {v : Option Expr}, (∀ e ∈ v, e.Meets (.within rd)) →
-    W.Declared m ns ss t l v = (W.frozen S).Declared m ns ss t l v
+theorem all_congr {α β : Type} {R R' : α → Answer β} {l : List α} (h : ∀ a ∈ l, ∀ r, R a r ↔ R' a r) : All R l = All R' l := by
+  have go : ∀ {l : List α} {R R' : α → Answer β}, (∀ a ∈ l, ∀ r, R a r → R' a r) → ∀ {xs}, Each R l xs → Each R' l xs := by
+    intro l R R' h
+    induction l with
+    | nil => intro xs h1; cases xs <;> exact h1
+    | cons a l ih => intro xs h1; cases xs with
+      | nil => exact h1
+      | cons x xs => exact ⟨h a List.mem_cons_self x h1.1, ih (fun a ha => h a (List.mem_cons_of_mem _ ha)) h1.2⟩
+  exact funext fun r => propext ⟨fun ⟨xs, h1, h2⟩ => ⟨xs, go (fun a ha r => (h a ha r).1) h1, h2⟩, fun ⟨xs, h1, h2⟩ => ⟨xs, go (fun a ha r => (h a ha r).2) h1, h2⟩⟩
+
+theorem declared_same (hS : W.Still rd wr S) {ns : List String} {ms : List Memory} (hm : ∀ m ∈ ms, m.Wrote wr) {t : Option Ty} {l : Core.Conv} : ∀ {v : Option Expr}, (∀ e ∈ v, e.Meets (.within rd)) →
+    W.Declared ns ms t l v = (W.frozen S).Declared ns ms t l v
   | none, _ => rfl
   | some e, h => by
     unfold World.Declared
-    have key : ∀ k M, W.Given M (m.at k) (t.getD e.type) l e = (W.frozen S).Given M (m.at k) (t.getD e.type) l e := fun k M => given_same hS (m := m.at k) hm (h e rfl)
-    exact congrArg (All · _) (funext fun a => funext fun r => propext ⟨fun ⟨M, h1, h2⟩ => ⟨M, h1, congrFun (key a.2 M) r ▸ h2⟩,
-      fun ⟨M, h1, h2⟩ => ⟨M, h1, congrFun (key a.2 M) r ▸ h2⟩⟩)
+    have key : ∀ k ∈ ms, ∀ M, W.Given M k (t.getD e.type) l e = (W.frozen S).Given M k (t.getD e.type) l e := fun k hk M => given_same hS (hm k hk) (h e rfl)
+    exact all_congr fun a ha r => ⟨fun ⟨M, h1, h2⟩ => ⟨M, h1, congrFun (key a.2 (List.of_mem_zip ha).2 M) r ▸ h2⟩,
+      fun ⟨M, h1, h2⟩ => ⟨M, h1, congrFun (key a.2 (List.of_mem_zip ha).2 M) r ▸ h2⟩⟩
 
 theorem command_same (hS : W.Still rd wr S) {st : State} (hs : Wrote wr st) {c : Command} (hc : c.Meets (.within rd)) :
     Step.Ev (m.meaning M) W.there (W.before st M) st c = Step.Ev (m.meaning M) W.there (S M) st c := by
@@ -207,6 +266,26 @@ theorem command_wrote {E : String → Option Bool} {N : Meaning} {T : Tables} {s
     split at hn
     · rename_i e; exact hw n (by simp [Command.dropped, beq_iff_eq.1 e])
     · exact hs n hn
+
+/-- 補助定理: 文が残す内容が条件に当たるなら、文の後にも条件が成り立つ。書かない名前の内容は、変わらない。 -/
+theorem command_met {J : AtPlace} {E : String → Option Bool} {N : Meaning} {T : Tables} {st t : State} (hs : J.Met st) {c : Command} (hw : c.Leaves J.written) (h : Step.Ev N E T st c (.ok t)) : J.Met t := by
+  intro n
+  cases h with
+  | run h1 h2 =>
+    rw [List.lookup_append]
+    cases e : (c.writes.zip _).lookup n with
+    | none => exact hs n
+    | some y =>
+      have h3 := mem_of_lookup e
+      rw [List.zip_map_right] at h3
+      obtain ⟨p, h4, h5⟩ := List.mem_map.1 h3
+      cases h5; exact hw.2 _ _ _ h2 p h4
+  | keep => exact hs n
+  | drop =>
+    rw [List.lookup_cons]
+    split
+    · rename_i e; exact hw.1 n (by simp [Command.dropped, beq_iff_eq.1 e])
+    · exact hs n
 
 theorem steps_same (hS : W.Still rd wr S) : ∀ (cs : List Command), (∀ c ∈ cs, c.Meets (.within rd) ∧ ∀ n ∈ c.writes ++ c.dropped, wr n) → ∀ st, Wrote wr st →
     ∀ r, W.Steps M m cs st r → (W.frozen S).Steps M m cs st r ∧ ∀ t, r = some (.ok t) → Wrote wr t
@@ -242,7 +321,7 @@ theorem answered {β : Type} {A : Option β → Prop} {Q Q' : β → Outcome →
   · exact ⟨.inr ⟨h1, rfl⟩, trivial⟩
 
 theorem during {Q Q' : Memory → Meaning → Outcome → Prop} (hm : m.Wrote wr) (h : ∀ m, m.Wrote wr → ∀ M, Carried wr (Q m M) (Q' m M)) : Carried wr (W.During m Q) ((W.frozen S).During m Q') :=
-  fun o ⟨s, M, h0, h1, h2⟩ => ⟨⟨s, M, h0, h1, (h (m.at s) hm M o h2).1⟩, (h (m.at s) hm M o h2).2⟩
+  fun o ⟨m', M, h0, h1, h2⟩ => ⟨⟨m', M, h0, h1, (h m' (hm.ages h0) M o h2).1⟩, (h m' (hm.ages h0) M o h2).2⟩
 
 theorem bound {u : Ty} {v : Value} {K K' : Value → Outcome → Prop} (hm : m.Wrote wr) (h : ∀ w, Carried wr (K w) (K' w)) : Carried wr (bound u v K m) (bound u v K' m) := by
   rintro o (⟨w, h1, h2⟩ | ⟨e, h1, rfl⟩)
@@ -314,12 +393,13 @@ theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome �
     rintro o (⟨h1, h2, rfl⟩ | ⟨h1, h2⟩)
     · exact ⟨.inl ⟨h1, h2, rfl⟩, hm⟩
     · obtain ⟨s, M, h0, h3, h4⟩ := h2
-      have key := fun r => steps_same (m := m.at s) (M := M) hS cs h m.tables hm.1 r
+      have h7 := hm.ages h0
+      have key := fun r => steps_same (m := s) (M := M) hS cs h s.tables h7.1 r
       rcases h4 with ⟨r, h5, rfl⟩ | ⟨h5, rfl⟩
       · refine ⟨.inr ⟨h1, s, M, h0, h3, .inl ⟨r, (key _ h5).1, rfl⟩⟩, ?_⟩
         cases r with
-        | ok t => exact ⟨(key _ h5).2 t rfl, hm.2⟩
-        | error e => exact hm
+        | ok t => exact ⟨(key _ h5).2 t rfl, h7.2⟩
+        | error e => exact h7
       · exact ⟨.inr ⟨h1, s, M, h0, h3, .inr ⟨(key _ h5).1, rfl⟩⟩, trivial⟩
   | .function .., _, m, hm | .procedure .., _, m, hm => by
     have made : ∀ {b k mode t o}, Memory.Wrote wr t → Made b k mode m t o → o.Wrote wr := by
@@ -334,15 +414,21 @@ theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome �
     · cases ho; exact hm
     · refine made ?_ ho; exact ⟨hm.1, hm.2⟩
   | .declare ns t l v, h, m, hm => by
-    simp only [Code.Step, ← declared_same hS hm h]
-    refine .self fun o ho => ?_
+    intro o ho
+    simp only [Code.Step] at ho ⊢
     split at ho
-    · cases ho; trivial
+    · rename_i h1; rw [ite_eq_left h1]; cases ho; exact ⟨rfl, trivial⟩
     split at ho
-    · cases ho; exact hm
-    · obtain ⟨_, _, _, _, ho⟩ := ho
+    · rename_i h1 h2; rw [ite_eq_right h1, ite_eq_left h2]; cases ho; exact ⟨rfl, hm⟩
+    · rename_i h1 h2
+      rw [ite_eq_right h1, ite_eq_right h2]
+      obtain ⟨ms, k, h3, h4, ho⟩ := ho
+      obtain ⟨h5, h6⟩ := h4.ages
+      rw [declared_same hS (fun x hx => hm.ages (h5 x hx)) h] at ho
+      refine ⟨⟨ms, k, h3, congrFun (congrFun (congrFun (World.Passing.same (W := W) (W' := W.frozen S) rfl) m) ms) k ▸ h4, ho⟩, ?_⟩
+      have h7 := hm.ages h6
       rcases ho with ⟨r, _, ho⟩ | ⟨_, rfl⟩
-      · cases r <;> cases ho <;> exact hm
+      · cases r <;> cases ho <;> exact h7
       · trivial
   | .set n e, h, m, hm => by
     simp only [Code.Step]
@@ -387,10 +473,10 @@ theorem step_frozen (hS : W.Still rd wr S) {B B' : Code → Memory → Outcome �
     | ok l => exact .rounds (fun _ _ ht => .bound ht fun _ => .withVar ht (step_frozen hS hb p h.2)) l hm
     | error e => rintro _ rfl; exact ⟨rfl, hm⟩
   | .start, _, m, hm => .self fun o ho => by
-    simp only [Code.Step, Started] at ho
+    simp only [Code.Step, World.Started] at ho
     split at ho
     · cases ho; exact hm
-    · obtain ⟨t, _, rfl⟩ := ho; exact ⟨hm.1, fun s hs => by cases hs; exact hm.1⟩
+    · obtain ⟨t, h1, rfl⟩ := ho; have h2 := hm.ages h1; exact ⟨h2.1, fun s hs => by cases hs; exact h2.1⟩
   | .alter n before as, h, m, hm => by
     refine .or (by rintro _ ⟨h1, rfl⟩; exact ⟨⟨h1, rfl⟩, hm⟩) (.during hm fun m hm M => ?_)
     rw [altered_same hS hm.1 h.1]

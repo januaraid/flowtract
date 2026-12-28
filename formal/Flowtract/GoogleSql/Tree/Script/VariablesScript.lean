@@ -486,7 +486,7 @@ def Original.gates : Original → Bool
 /-- **One statement of a script with variables.** `τ`: the variables it may read, with their types.
 
 意味: 変数を置き換える前の文 1 つの後の状態か、エラー。変数を読む式の値は、そのときの変数の値である。変数に入れる値は、テーブルに書き込むときと同じ形になる
-（配列に NULL の要素があれば、エラー）。ただし NULL の配列は NULL のままである。条件の付いた代入は、条件の変数が TRUE でなければ、何も計算せず、変数の値を変えない。 -/
+（配列に NULL の要素があれば、エラー）。ただし NULL の配列は、NULL のままか、空の配列になる（`Rests`）。条件の付いた代入は、条件の変数が TRUE でなければ、何も計算せず、変数の値を変えない。 -/
 inductive Original.Step (M : Meaning) (τ : VarTypes) (E : String → Option Bool) (T : Tables) (st : State) : Original → Except Err State → Prop
   | set {a vs us ws} : Stmt.Ev (M.reading (st.values τ)) (st.tables T) a.query (.ok [vs]) → RestAll (a.cols.map (·.type)) vs us →
       Core.Row.write (List.zipWith heldAs (a.cols.map (·.type)) us) a.held.types = some ws →
@@ -530,10 +530,12 @@ def Original.Known (τ : VarTypes) : Original → Prop
   | .setIf _ a => ∀ p ∈ a.tables.zip (a.cols.map (·.type)), τ p.1 = some p.2
   | _ => True
 
-/-- 意味: 結果を誰も読まない問い合わせであること。条件が付いていてもよい。 -/
+/-- 意味: Flowtract が、次の文の一部として加えた、結果を誰も読まない問い合わせであること。条件が付いていてもよい。 -/
 inductive Command.Made : Command → Prop
-  | query {b q} : Command.Made (.query b q)
-  | gated {f b q} : Command.Made (.gated f (.query b q))
+  | query {q} : Command.Made (.query true q)
+  | gated {f q} : Command.Made (.gated f (.query true q))
+
+theorem Command.Made.isBeside {c : Command} (h : c.Made) : c.isBeside = true := by cases h <;> rfl
 
 /-- A query that nobody reads changes nothing. -/
 theorem Command.Made.stays {c : Command} (hc : c.Made) {M : Meaning} {E T} {st st' : State} (h : Step.Ev M E T st c (.ok st')) : st' = st := by

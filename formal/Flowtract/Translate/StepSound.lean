@@ -96,6 +96,17 @@ theorem mapM_ok_of_mem {α β ε : Type} (f : α → Except ε β) :
     · obtain ⟨y, hy, he⟩ := mapM_ok_of_mem f l bs hbs x hx
       exact ⟨y, List.mem_cons_of_mem _ hy, he⟩
 
+/-- 題名: 変換を始めたときの記述子では、構文木の種類と、名前や値を持ちうる項目が、`pinnedKinds` のとおりである -/
+theorem fixed_kinds {f : Fixed} (h : fixed sha i = .ok f) {ds : Proto.Descriptors} (hd : Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds) :
+    ds.syntaxKinds = GoogleSql.Analyzer.pinnedKinds := by
+  unfold fixed at h
+  obtain ⟨_, -, h⟩ := bind_ok h
+  obtain ⟨_, -, h⟩ := bind_ok h
+  obtain ⟨_, -, h⟩ := bind_ok h
+  obtain ⟨⟨⟩, hb, -⟩ := bind_ok h
+  obtain ⟨ds', h1, h2⟩ := checkBundle_kinds hb
+  rw [hd] at h1; cases h1; exact h2
+
 theorem fixed_facts {f : Fixed} (h : fixed sha i = .ok f) : FixedFacts sha i f := by
   have h0 := h
   unfold fixed at h

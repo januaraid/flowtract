@@ -52,8 +52,8 @@ open Flowtract.Proto (Msg Val)
 
 /-! ## Names -/
 
-/-- 意味: BigQuery の関数の名前空間。ここに無い `x.f` の形の名前は、データセット `x` のルーチンとみなす。 -/
-def namespaces : List String := ["ML", "AI", "OBJ", "NET", "KEYS", "AEAD", "HLL_COUNT", "KLL_QUANTILES", "VECTOR_INDEX"]
+/-- 意味: `GoogleSql.functionSpaces`。 -/
+def namespaces : List String := GoogleSql.functionSpaces
 
 /-- 意味: 解析器のカタログの中での、登録の場所 1 つ。`path` はカタログの名前の並び、`name` はその中での名前。 -/
 structure Place where
@@ -240,6 +240,53 @@ def declarableFields : List (String × SqlType) → Bool
   | [] => true
   | (_, t) :: fs => declarable t && declarableFields fs
 end
+
+/-! ### The definition a contract was written for
+
+A function that stays after the job is found by its name. If a statement of the closure makes it, the contract states the statement in its `variant`, behind a line that ends with the word
+`definition`; what stands before the word tells two contracts of one function apart. The whole statement is taken, so that no option and no type of the definition can be forgotten. -/
+
+/-- 意味: 目印を、最初の行と、その後に分けたもの。改行が無ければ「なし」。 -/
+def headLine? (cs : List Char) : Option (List Char × List Char) :=
+  match cs with
+  | [] => none
+  | c :: cs => if c = '\n' then some ([], cs) else (headLine? cs).map fun x => (c :: x.1, x.2)
+
+/-- 意味: 目印の最初の行が、語 `definition` だけか、空白とその語で終わること。 -/
+def defines (line : List Char) : Bool := line == "definition".toList || " definition".toList.isSuffixOf line
+
+/-- 意味: 契約の目印 `variant` が述べる、関数を作る文。述べていなければ「なし」。 -/
+def definitionOf? (variant : String) : Option String :=
+  (headLine? variant.toList).bind fun x => if defines x.1 then some (String.ofList x.2) else none
+
+/-- 意味: `text` で作る関数の契約の、目印。 -/
+def definitionKey (text : String) : String := String.ofList ("definition".toList ++ '\n' :: text.toList)
+
+/-- 意味: 契約の `callee` に書き足す、関数を作る文 `text` の書き出し。 -/
+def definitionPart (text : String) : String := ", variant := " ++ (definitionKey text).quote
+
+theorem headLine?_line : ∀ {line : List Char} (cs : List Char), '\n' ∉ line → headLine? (line ++ '\n' :: cs) = some (line, cs)
+  | [], _, _ => by simp [headLine?]
+  | c :: line, cs, h => by
+    have h1 : c ≠ '\n' := fun e => h (e ▸ .head _)
+    rw [List.cons_append, headLine?, ite_eq_right h1, headLine?_line cs fun e => h (.tail _ e)]
+    rfl
+
+/-- **The statement is read back from the variant, whatever stands before the word.** So a variant names one definition only.
+
+題名: 目印の最初の行が語 definition で終わっていれば、その後の全体が、契約の書かれた、関数を作る文である
+
+変数:
+* `label` — 語 definition の前に書いたもの。空か、空白で終わる
+* `text` — 関数を作る文。例: `CREATE OR REPLACE FUNCTION p.d.f(…) …` -/
+theorem definitionOf?_key {label : List Char} (text : String) (hn : '\n' ∉ label) (hl : label = [] ∨ ∃ l, label = l ++ [' ']) :
+    definitionOf? (String.ofList (label ++ "definition".toList ++ '\n' :: text.toList)) = some text := by
+  have h1 : '\n' ∉ label ++ "definition".toList := by simp [hn]
+  have h2 : defines (label ++ "definition".toList) = true := by
+    rcases hl with rfl | ⟨l, rfl⟩
+    · rfl
+    · rw [defines, Bool.or_eq_true]; exact .inr (List.isSuffixOf_iff_suffix.2 ⟨l, by simp⟩)
+  simp only [definitionOf?, String.toList_ofList, headLine?_line _ h1, Option.bind_some, h2, ite_true, String.ofList_toList]
 
 /-- 意味: 契約が、行ごとの値を返す関数か、集約関数か、窓関数か、表関数（行ごとか、表の全体か）か。 -/
 inductive Kind where
@@ -606,7 +653,7 @@ theorem group_not_builtin (p : Place) (s : String) {q : String} (hq : q ∈ ["Go
   simp only [String.toList_append] at h
   have key : ∀ g ∈ "routine" :: "BigQuery" :: namespaces, g.toList ++ ":".toList ++ s.toList ≠ q.toList ++ t.toList := by
     intro g hg e
-    simp only [namespaces, List.mem_cons, List.not_mem_nil, or_false] at hg hq
+    simp only [namespaces, GoogleSql.functionSpaces, List.mem_cons, List.not_mem_nil, or_false] at hg hq
     rcases hq with rfl | rfl <;>
     rcases hg with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp at e
   refine key (groupOf p) ?_ h
@@ -768,7 +815,7 @@ theorem tvf_registered {cs : List ContractDecl} {D : Tree.Decls} (hD : D.externs
   obtain ⟨d, h5, h6, h7⟩ := answers_call h1 h4
   exact ⟨d, h5, h6, by rw [h6] at h3; exact h3, h8, h11, h9, h10, h7⟩
 
-/-- 題名: JavaScript の一時的な関数の代わりになるのは、そのノードの、その名前の関数について、その本体、引数の名前と順序、読み込むファイルの場所を書いた目印と、その型で宣言された契約だけである
+/-- 題名: JavaScript の一時的な関数の代わりになるのは、そのノードの、その名前の関数について、その本体、引数の名前と順序、読み込むファイルの場所を書いた目印と、その型で宣言された契約だけである。文が、同じ引数でも結果が変わると述べていれば、同じ結果を約束する契約は代わりにならない
 
 変数:
 * `tables` — 宣言された表
@@ -778,14 +825,21 @@ theorem tvf_registered {cs : List ContractDecl} {D : Tree.Decls} (hD : D.externs
 * `code` — 関数の契約の目印。本体の前に、読み込むファイルの場所と引数の名前を置いたもの（`Tree.codeKey?`）
 * `ps` — 引数の型
 * `r` — 結果の型
+* `v` — 文が、同じ引数でも結果が変わる（NOT DETERMINISTIC）と述べていること
 * `x` — 答えの中での関数の名前と番号 -/
-theorem code_declared {tables : List Schema.Table} {cs : List ContractDecl} {node name code : String} {ps : List Tree.Ty} {r : Tree.Ty} {x : String × Int}
-    (h : (treeDecls tables cs).env.codes node name code ps r = some x) :
-    ∃ d ∈ cs, d.callee = Tree.tempCallee node name code ∧ ∃ is o, d.form = .scalar is o ∧ ps.map Tree.Ty.sql? = is.map some ∧ r.sql? = some o := by
-  obtain ⟨e, he, -, -, h1, is, o, h2, h3⟩ := Tree.codeCall_some h
-  obtain ⟨d, hd, e1⟩ := externs_declared he
+theorem code_declared {tables : List Schema.Table} {cs : List ContractDecl} {node name code : String} {ps : List Tree.Ty} {r : Tree.Ty} {v : Bool} {x : String × Int}
+    (h : (treeDecls tables cs).env.codes node name code ps r v = some x) :
+    ∃ d ∈ cs, d.callee = Tree.tempCallee node name code ∧ (v = true → d.same = none) ∧ ∃ is o, d.form = .scalar is o ∧ ps.map Tree.Ty.sql? = is.map some ∧ r.sql? = some o := by
+  obtain ⟨e, he, -, h0, h1, hv, is, o, h2, h3⟩ := Tree.codeCall_some h
+  obtain ⟨d, hd, e1, e2⟩ : ∃ d ∈ cs, e.contract = d.contract ∧ e.repeats = d.same.isSome := by
+    rcases List.mem_append.1 he with h | h
+    · obtain ⟨r, hr, h⟩ := List.mem_flatMap.1 h
+      obtain ⟨d, hd, rfl⟩ := List.mem_map.1 h
+      exact ⟨d, ((registered hr).2 d hd).1, rfl, rfl⟩
+    · obtain ⟨d, -, rfl⟩ := List.mem_map.1 h
+      cases h0
   rw [e1] at h1 h2
-  exact ⟨d, hd, h1, is, o, h2, h3⟩
+  exact ⟨d, hd, h1, fun hs => by have := hv hs; rw [e2] at this; simpa using this, is, o, h2, h3⟩
 
 /-! ## The messages -/
 

@@ -273,7 +273,8 @@ theorem step_shown_now {format : Cli.Format} {toFile : Bool} {d : Delivered} (h 
   refine ⟨f, hf.report, fun v hv t ht => ?_⟩
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  have hc := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).2).1).2).1).1
+  simp only [Option.or_eq_none_iff] at hc
+  obtain ⟨-, -, -, -, -, -, -, ⟨-, ⟨hc, -⟩, -⟩, -⟩ := hc
   unfold shownFault? at hc
   dsimp only at hc
   split at hc

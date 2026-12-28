@@ -35,10 +35,10 @@ the pages do not contradict.
 | RETURN | stops the execution of the script | [PL] RETURN |
 | a call of a temporary function | the outcomes of its body on the values of the arguments; besides, a subquery or an external call in the body may fail although its place is not reached, as one in the statement itself may, also through functions that call functions (`Meaning.define`, `Meaning.inside`) | observed on 2026-12-28: `IF(k = 0, 0, f(k))` over an array with the row k = 0 failed with the error of a subquery in the body of f, directly and through a second function, and gave 0 over a temporary table |
 | CREATE FUNCTION, CREATE PROCEDURE | an existing name fails, is replaced (OR REPLACE) or is kept (IF NOT EXISTS); BigQuery checks the body and may refuse it (`Made`, `World.refuses`) | [DDL]; observed on 2026-12-28 |
-| GRANT, REVOKE, SET OPTIONS and the forms of ALTER that change neither rows nor columns | fail or do nothing; in a transaction they may always fail (`Code.passed`) | [DDL]; [DCL] |
+| GRANT, REVOKE, SET OPTIONS and the forms of ALTER that change neither rows nor columns | fail or do nothing; in a transaction they may always fail (`Code.passed`). **One exception is not said here**: SET OPTIONS with a time after which partitions or the table go away changes no row at once, but rows can be missing later. The premise for such a statement says so (`fadeNote`), and no run here loses a row by it | [DDL]; [DCL] |
 | CALL | the body sees its parameters and not the variables of the caller; OUT and INOUT are written when it ends without an error; no variable twice as OUT or INOUT; a variable whose type is not that of its parameter may be refused before the body runs (`Unmatched`); at most 50 frames | [PL] CALL; [DDL] CREATE PROCEDURE; observed on 2026-12-28 |
 | EXECUTE IMMEDIATE | the text sees the values of USING and no variable; INTO: no row NULL, one row its values, more an error | [PL] EXECUTE IMMEDIATE |
-| transactions | ROLLBACK, and an end without COMMIT, bring the tables back; COMMIT and ROLLBACK without BEGIN fail; they are not nested; DDL on what is permanent fails | [PL]; [TX] |
+| transactions | ROLLBACK, and an end without COMMIT, bring the tables back; COMMIT and ROLLBACK without BEGIN fail; they are not nested; DDL on what is permanent fails | [PL]; [TX]; that temporary tables come back too was observed on 2026-12-28 |
 | SET @@time_zone | the default zone of the statements behind it, also behind an EXECUTE IMMEDIATE whose text sets it ("If @@time_zone has been set earlier in the multi-statement query, the chosen time zone will apply to all date/time expressions"); it has to be the name of a zone | [SV]; observed on 2026-12-28 |
 | ALTER TABLE that adds, drops, renames or converts columns | `Altered` in ReferenceAlter.lean, with its own table of rules | [DDL] |
 | ASSERT | FALSE and NULL fail | [DBG]; `Command.Ev` |
@@ -104,10 +104,12 @@ inductive Argument where
   | value (e : Expr)
   | variable (name : String)
 
-/-- 意味: FOR の行。問い合わせの結果か、配列の要素（`UNNEST`）。問い合わせでは、`sorted` のとき（一番外側に ORDER BY があるとき）だけ順序が決まる。配列では、要素の順である。 -/
+/-- The order of the rounds "isn't defined, unless the table expression has a top-level ORDER BY clause or UNNEST array operator" ([PL] FOR...IN). Which order an `UNNEST` gives, no page says: the pages on the query syntax and on arrays
+say that `UNNEST` destroys the order of the elements, and that `WITH OFFSET` with ORDER BY restores it. So every order is permitted for `SELECT … FROM UNNEST(e)`, as for any query without ORDER BY.
+
+意味: FOR の行。問い合わせの結果。`sorted` のとき（一番外側に ORDER BY があるとき）だけ順序が決まる。ORDER BY の無い `UNNEST` では、公式文書が順序を述べないので、どの順も許す。 -/
 inductive Rows where
   | query (q : Stmt) (sorted : Bool)
-  | elements (e : Expr) (fields : List (String × Ty))
 
 /-- **A script as it is written.** A name of a variable is the written name in small letters (names do not depend on the case, [PL] DECLARE). An expression reads a variable by
 this name (`Fn.variable?`).
@@ -129,7 +131,7 @@ this name (`Fn.variable?`).
 * `start`、`commit`、`rollback` — トランザクション
 * `zone` — `SET @@time_zone = e`
 * `alter` — 列を加えるか、消すか、名前か型を変える `ALTER TABLE`。`before` は、文の前の列
-* `passed` — 行も列も変えない文（GRANT、`SET OPTIONS` など）。`what` は、文の言うこと、`name` は、その対象 -/
+* `passed` — 行も列もすぐには変えない文（GRANT、`SET OPTIONS` など）。`what` は、文の言うこと、`name` は、その対象。期限を付ける `SET OPTIONS` の後に、行が後から消えることは、ここには無い -/
 inductive Code where
   | skip
   | seq (p q : Code)
@@ -318,7 +320,8 @@ inductive Judged where
 * `isZone` — 時間帯の名前であること
 * `read` — 計算した文字列を、BigQuery が、そのときの状態で何の文として読むか
 * `outside` — 外の処理が、引数の値と、始まる前のテーブルの内容から、してよいこと。テーブルごとの新しい内容（消すなら「なし」）と変数ごとの値か、失敗
-* `refuses` — BigQuery が、その状態で、その文を断るかもしれないこと。権限や、本体の検査のように、スクリプトの外で決まること -/
+* `refuses` — BigQuery が、その状態で、その文を断るかもしれないこと。権限や、本体の検査のように、スクリプトの外で決まること
+* `gone` — その時刻に、テーブルのその行が、期限によって消えていてよいこと -/
 structure World where
   there : String → Option Bool
   before : State → Meaning → Tables
@@ -327,6 +330,7 @@ structure World where
   read : Memory → String → Read
   outside : String → List Value → Tables → Except Err (List (Option (List (List Value))) × List Value) → Prop
   refuses : Memory → Judged → Prop
+  gone : Nat → String → List Value → Prop
 
 /-- 意味: 計算した文字列も、書かれたままの文として読むこと。`Code.Written` とともに、`EXECUTE IMMEDIATE` のあるスクリプトの前提になる。 -/
 def World.Written (W : World) : Prop := ∀ m s p, W.read m s = .other p → p.Written
@@ -371,17 +375,44 @@ def All {α β : Type} (R : α → Answer β) (l : List α) (r : Option (Except 
 /-- 意味: 許されるものが決まれば、続きは `Q`。「なし」なら `unknown`。 -/
 def answered {β : Type} (R : Option β → Prop) (Q : β → Outcome → Prop) (o : Outcome) : Prop := (∃ b, R (some b) ∧ Q b o) ∨ (R none ∧ o = .unknown)
 
+/-! ### Rows that disappear by their age
+
+A partition whose expiration has passed is deleted "after a delay" ([DDL] `partition_expiration_days`; the page on managing partitioned tables), so a row of a table can disappear at any moment, also between two
+statements and between a condition and the statements below it. What a table loses stays lost.
+
+**Not between the statements of an open transaction.** [TX] says that a transaction ensures "data integrity through snapshot isolation": its statements find the tables as they were when it began, with what the
+transaction wrote itself. That this holds of a partition that expires meanwhile, too, is what the word says, but no page names the case; `transactionNote` has it for confirmation. The rows can be gone when the
+transaction begins (`World.Started`) and as soon as it has ended. -/
+
+/-- 意味: 行の並びから、`gone` に当たる行のいくつかが消えて、残りが順のとおりに残ること。 -/
+inductive Thinned (gone : List Value → Prop) : List (List Value) → List (List Value) → Prop
+  | nil : Thinned gone [] []
+  | keep {r l l'} : Thinned gone l l' → Thinned gone (r :: l) (r :: l')
+  | lose {r l l'} : gone r → Thinned gone l l' → Thinned gone (r :: l) l'
+
+/-- 意味: 時刻 `k` までのどこかで、テーブル `n` の行 `r` が、期限によって消えていてよいこと。 -/
+def World.Gone (k : Nat) (n : String) (r : List Value) : Prop := ∃ j, j ≤ k ∧ W.gone j n r
+
+/-- 意味: テーブルの内容 `a` が、時刻 `k` に `b` になっていてよいこと。在るか無いかは変わらない。 -/
+def World.Aged (k : Nat) (a b : String × Option (List (List Value))) : Prop := a = b ∨ ∃ l l', a.2 = some l ∧ b = (a.1, some l') ∧ Thinned (W.Gone k a.1) l l'
+
+/-- 意味: 状態 `m` から時間がたって、`m'` になること。時刻は後戻りせず、期限によって消えてよい行のいくつかが消える。
+開いているトランザクションの中では、消えない（[TX] の snapshot isolation から）。ほかは変わらない。 -/
+def World.Ages (m m' : Memory) : Prop := ∃ s T, m.now ≤ s ∧ Each (W.Aged s) m.tables T ∧ (m.saved.isSome = true → T = m.tables) ∧ m' = { m with tables := T, now := s }
+
 /-- **The time is chosen first**, before it is asked whether anything is permitted at that time.
 
 **No statement starts before the one before it.** This is the premise of the goals about the clock (`Core.MomentsFit.ordered`), for the statements of one script, and no more than it: two statements may start at the same time.
 
-意味: 状態 `m` の次の文が、これまでに始まったどの文よりも早くない、ある時刻に始まるとして、その時刻の状態と、関数の意味について、`Q` であること。 -/
-def World.During (m : Memory) (Q : Memory → Meaning → Outcome → Prop) (o : Outcome) : Prop := ∃ s M, m.now ≤ s ∧ W.At (m.at s) M ∧ Q (m.at s) M o
+**Rows can have disappeared by then** (`World.Ages`): before every statement, every condition and every value that is computed at a time of its own.
 
-/-- 意味: `ss` が、時刻 `n` から始まって後戻りしない時刻の並びで、最後が `k` であること。空なら、`k` は `n`。 -/
-def Rises : Nat → List Nat → Nat → Prop
-  | n, [], k => k = n
-  | n, s :: ss, k => n ≤ s ∧ Rises s ss k
+意味: 状態 `m` の次の文が、これまでに始まったどの文よりも早くない、ある時刻に始まるとして、その時刻の状態と、関数の意味について、`Q` であること。その時刻までに、期限によって消えてよい行のいくつかが消えていてもよい。 -/
+def World.During (m : Memory) (Q : Memory → Meaning → Outcome → Prop) (o : Outcome) : Prop := ∃ m' M, W.Ages m m' ∧ W.At m' M ∧ Q m' M o
+
+/-- 意味: `ms` が、状態 `m` から時間がたつにつれて順にとる状態の並びで、最後が `k` であること。空なら、`k` は `m`。 -/
+def World.Passing : Memory → List Memory → Memory → Prop
+  | m, [], k => k = m
+  | m, s :: ss, k => W.Ages m s ∧ World.Passing s ss k
 
 /-! ### Values that are put into variables -/
 
@@ -572,51 +603,43 @@ def World.Choice (m : Memory) (e : Expr) (Y N : Memory → Outcome → Prop) : O
   | some false => N m o
   | none => o = .failed m
 
-/-- 意味: DECLARE の、変数ごとの値かエラー。DEFAULT が無ければ NULL。変数ごとに、別の時刻に計算してもよい。`ss` は、変数ごとの時刻。 -/
-def World.Declared (m : Memory) (ns : List String) (ss : List Nat) (type : Option Ty) (l : Core.Conv) (value : Option Expr) : Answer (List Value) :=
-  All (fun (a : String × Nat) r => match value with
+/-- 意味: DECLARE の、変数ごとの値かエラー。DEFAULT が無ければ NULL。変数ごとに、別の時刻に計算してもよい。`ms` は、変数ごとの、計算する時刻の状態。 -/
+def World.Declared (ns : List String) (ms : List Memory) (type : Option Ty) (l : Core.Conv) (value : Option Expr) : Answer (List Value) :=
+  All (fun (a : String × Memory) r => match value with
     | none => ∃ x, Stored (type.getD default) none x ∧ r = some x
-    | some e => ∃ M, W.At (m.at a.2) M ∧ W.Given M (m.at a.2) (type.getD e.type) l e r) (ns.zip ss)
+    | some e => ∃ M, W.At a.2 M ∧ W.Given M a.2 (type.getD e.type) l e r) (ns.zip ms)
 
 /-- 意味: DECLARE の後の状態。 -/
 def Memory.declare (m : Memory) (t : Ty) (l : Core.Conv) (xs : List (String × Value)) : Memory :=
   { m with vars := (xs.map fun x => { name := x.1, type := t, limit := l, value := x.2 }).reverse ++ m.vars }
-
-/-- 意味: 配列の要素を、`UNNEST` の行の値にしたもの。`one` は、要素が STRUCT でなく、行の列が 1 つであること。 -/
-def elementRow (one : Bool) (n : Nat) (v : Value) : Option (List Value) := if one then some [v] else fieldValues n v
-
-/-- 意味: 配列の値から、`UNNEST` の行の並び。NULL の配列には、行が無い。 -/
-def elementRows (one : Bool) (n : Nat) : Value → Option (List (List Value))
-  | none => some []
-  | some (.arr xs) => xs.mapM (elementRow one n)
-  | some _ => none
 
 /-- 意味: FOR の行の並びでありうるものか、エラー。順序が決まっていない問い合わせでは、どの順の並びも許す。 -/
 def World.Listed (M : Meaning) (m : Memory) (rows : Rows) : Answer (List (List Value)) := match rows with
   | .query q false => told (W.Query M m q)
   | .query q true => Answer.next (told (Scan.Ev (m.meaning M) (.mk (m.tables.tables (W.before m.tables M)) []) .empty q.scan)) fun l r =>
       r = (l.mapM (Asn.vals · (q.output.map (·.2.id)))).map .ok
-  | .elements e fs => Answer.next (told (W.Eval M m e)) fun v r => r = (elementRows (match e.type with | .array (.struct _) => false | _ => true) fs.length v).map .ok
 
 /-- 意味: FOR の行の、項目の名前と型。 -/
 def Rows.fields : Rows → List (String × Ty)
   | .query q _ => q.output.map fun c => (c.1, c.2.type)
-  | .elements _ fs => fs
 
 /-- 意味: `ROLLBACK` の後の変数 `y` の値として許されるもの。いまの値か、トランザクションの始まりの値。 -/
 def Undone (l : List Var) (x y : Var) : Prop := y.name = x.name ∧ y.type = x.type ∧ y.limit = x.limit ∧
   (y.value = x.value ∨ ∃ z ∈ l, z.name = x.name ∧ z.type = x.type ∧ y.value = z.value)
 
-/-- 意味: `ROLLBACK` の終わり方。開いているトランザクションが無ければ、失敗。変数（呼び出した側のものも）、関数、既定の時間帯は、いまのものでも、始まりのものでもよい。 -/
+/-- 意味: `ROLLBACK` の終わり方。開いているトランザクションが無ければ、失敗。変数（呼び出した側のものも）、関数、既定の時間帯は、いまのものでも、始まりのものでもよい。テーブルは、一時テーブルも、始まりの中身に戻る（公式文書の一般の文と、観測による。research/googlesql-full/bigquery-d20/rollback-temporary-tables.md）。 -/
 def RolledBack (m : Memory) (o : Outcome) : Prop := match m.saved with
   | none => o = .failed m
   | some s => ∃ vs cs fs z, Each (Undone s.vars) m.vars vs ∧ Each (Each (Undone s.vars)) m.callers cs ∧ (fs = m.funs ∨ fs = s.funs) ∧ (z = m.zone ∨ z = s.zone) ∧
       o = .on { m with tables := s.tables, vars := vs, callers := cs, funs := fs, zone := z, saved := none }
 
-/-- 意味: `BEGIN TRANSACTION` の終わり方。開いているものがあれば、失敗。始まりの時刻は、これまでに始まった文より早くない。 -/
-def Started (m : Memory) (o : Outcome) : Prop := match m.saved with
+/-- 意味: 状態 `m` から、その時刻に、トランザクションが始まった状態。 -/
+def Memory.begun (m : Memory) : Memory := { m with saved := some ⟨m.tables, m.vars ++ m.callers.flatten, m.funs, m.zone, m.now⟩ }
+
+/-- 意味: `BEGIN TRANSACTION` の終わり方。開いているものがあれば、失敗。始まりの時刻は、これまでに始まった文より早くない。その時刻までに、期限によって消えてよい行のいくつかが消えていてもよい。 -/
+def World.Started (m : Memory) (o : Outcome) : Prop := match m.saved with
   | some _ => o = .failed m
-  | none => ∃ t, m.now ≤ t ∧ o = .on { m with saved := some ⟨m.tables, m.vars ++ m.callers.flatten, m.funs, m.zone, t⟩, now := t }
+  | none => ∃ m', W.Ages m m' ∧ o = .on m'.begun
 
 /-- 意味: 型を確かめ終わった値 `vs` を、変数 `ns` に 1 つずつ入れるときの、許される値の並びかエラー。制限は、当てはめても、当てはめなくてもよい。 -/
 def Held (m : Memory) (ns : List String) (vs : List Value) : Answer (List Value) := match m.found ns with
@@ -784,9 +807,9 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
       if temp = false ∧ m.saved.isSome = true then o = .failed m
       else Made ((temp = false ∨ mode ≠ .new ∨ d.body.mentions ≠ [] ∨ ¬ d.body.Meets (.known m.funs)) ∧ W.refuses m (.function n d)) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs } o
   | .declare ns t l v, m => fun o => if IsLimit l = false then o = .unknown else if ns.any (fun n => (m.var? n).isSome) = true ∨ ¬ ns.Nodup then o = .failed m else
-      ∃ ss k, ss.length = ns.length ∧ Rises m.now ss k ∧ answered (W.Declared m ns ss t l v) (fun r o => match r with
-        | .ok vs => o = .on ((m.at k).declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
-        | .error _ => o = .failed (m.at k)) o
+      ∃ ms k, ms.length = ns.length ∧ W.Passing m ms k ∧ answered (W.Declared ns ms t l v) (fun r o => match r with
+        | .ok vs => o = .on (k.declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
+        | .error _ => o = .failed k) o
   | .set n e, m => fun o => match m.var? n with
       | none => o = .failed m
       | some x => W.During m (fun m M => answered (W.Given M m x.type x.limit e) fun r => Assigned m [n] (r.map fun v => [v])) o
@@ -814,7 +837,7 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
   | .call n as, m => W.Calls below m n as
   | .execute e ns us, m => W.Executes below m e ns us
   | .outside n as ts ns, m => W.Outside m n as ts ns
-  | .start, m => Started m
+  | .start, m => W.Started m
   | .commit, m => fun o => o = if m.saved.isSome then .on { m with saved := none } else .failed m
   | .rollback, m => RolledBack m
   | .alter n before as, m => fun o => ((m.saved.isSome = true ∨ W.refuses m (.altered n as)) ∧ o = .failed m) ∨
@@ -839,22 +862,24 @@ inductive Result where
   | error (tables : State)
   | unknown
 
-/-- 意味: スクリプトが終わったときのテーブル。開いたままのトランザクションは、元に戻る。 -/
-def Memory.settled (m : Memory) : State := match m.saved with
-  | some s => s.tables
-  | none => m.tables
+/-- 意味: スクリプトが終わったときの状態。開いたままのトランザクションは、元に戻る。 -/
+def Memory.settled (m : Memory) : Memory := match m.saved with
+  | some s => { m with tables := s.tables, saved := none }
+  | none => m
 
-/-- 意味: 一番外側での終わり方から、スクリプトの結果。RETURN は成功である。まだ終わっていなければ「なし」。 -/
-def Outcome.result : Outcome → Option Result
-  | .on m | .returned m => some (.ok m.settled)
-  | .failed m => some (.error m.settled)
-  | .broke _ | .again _ | .unknown => some .unknown
-  | .going => none
+/-- After the end the tables go on losing rows, so whoever reads them behind the script can find fewer.
+
+意味: 一番外側での終わり方から、スクリプトの結果。RETURN は成功である。テーブルは、終わりより後のある時刻のもので、それまでに、期限によって消えてよい行のいくつかが消えていてよい。まだ終わっていなければ、結果は無い。 -/
+def World.Leaves : Outcome → Result → Prop
+  | .on m, r | .returned m, r => ∃ m', W.Ages m.settled m' ∧ r = .ok m'.tables
+  | .failed m, r => ∃ m', W.Ages m.settled m' ∧ r = .error m'.tables
+  | .broke _, r | .again _, r | .unknown, r => r = .unknown
+  | .going, _ => False
 
 /-- **A run that ends.**
 
 意味: スクリプトが、状態 `m` から始めて、結果 `r` で終わりうること。 -/
-def Code.Ends (p : Code) (m : Memory) (r : Result) : Prop := ∃ n o, p.Run W n m o ∧ o.result = some r
+def Code.Ends (p : Code) (m : Memory) (r : Result) : Prop := ∃ n o, p.Run W n m o ∧ W.Leaves o r
 
 /-- For every depth there is a run that is still going there. That one single run goes on for ever is not said: the runs of different depths may be different ones.
 

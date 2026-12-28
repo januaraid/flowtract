@@ -596,6 +596,7 @@ theorem steps_columned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {rea
   · cases h
     exact columned_idle (columnNames_of (by split <;> rfl) n) nofun
   · cases h; exact columned_idle rfl nofun
+  · cases h; exact columned_idle rfl nofun
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
@@ -949,6 +950,7 @@ private theorem steps_ended {env : Env} {s : Scope} {it : Script.Item} {m : Msg}
     · exact set h
     · cases h
   · cases h; dsimp only; split <;> exact hn
+  · cases h; exact hn
   · cases h; exact hn
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h

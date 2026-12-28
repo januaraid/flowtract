@@ -194,7 +194,7 @@ theorem roundsFrom_names {out : List (String × Col)} {hs : List Head} {cs : Lis
 theorem rounds_names {q : Stmt} {rs : List RoundRow} (h : q.rounds = some rs) : ∀ r ∈ rs, r.map (·.1) = q.output.map fun o => variableKey o.1 := by
   unfold Stmt.rounds at h
   split at h
-  · exact roundsFrom_names h
+  · exact roundsFrom_names (Option.filter_eq_some_iff.1 h).1
   · split at h
     · exact roundsFrom_names h
     · cases h
