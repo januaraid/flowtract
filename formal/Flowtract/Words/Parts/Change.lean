@@ -1,0 +1,25 @@
+import Flowtract.GoogleSql.Tree.Say.ItemDoes
+import Flowtract.GoogleSql.Tree.WindowsValued
+import Flowtract.Words.Parts.Keyed
+
+/-! # Flowtract.Words.Parts.Change — words for what a statement changes, by the answer for it -/
+
+open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
+
+namespace Flowtract.Words
+
+reading_phrase chSaysChange (env : Tree.Env) (s : Tree.Scope) (it : Tree.Script.Item) (m : Proto.Msg) (q : Tree.RawStmt) :
+    "解析器の答え{m}が、文{it}として、公式の名前で{q}を言う（見えるものは{s}、木の外に尋ねることは{env}）"
+  note "比べる答えは、関数の本体、変数のテーブル、スクリプトの決めたタイムゾーンを書き入れた後のもの。" := Tree.Change.SaysChange env s it m q
+reading_phrase chTable (r : Tree.RawStmt) : "{r}が行を変えるテーブル（行を変える文でなければ、値なし）" := Tree.Change.table? r
+reading_phrase chOfTable (r : Tree.RawTarget) (x : Tree.ScopeTable) (t : Tree.Target) : "文に書かれたテーブル{r}が、見えるテーブル{x}のすべての列を宣言の順に持ち、変えるテーブル{t}がそれである" := Tree.Change.OfTable r x t
+reading_phrase chGates (s : Tree.Scope) (it : Tree.Script.Item) : "文{it}に付いた条件の変数のテーブル（見えるもの：{s}）" note "条件が無ければ、空。" := Tree.Change.gates s it
+reading_phrase chOfCommand (c : Tree.Command) : "コマンド{c}がテーブルの行を変えるときの、条件の変数、変えるテーブル、変更（行を変えなければ、値なし）" := Tree.Change.ofCommand c
+reading_phrase chDefaultIs (t : Tree.Target) (ds : List Tree.Default) (c : Tree.Col) (e : Tree.Expr) :
+    "{t}の、列ごとの既定の値について分かっていること{ds}のもとで、文が値を与えない列{c}に、式{e}の値が書かれる" := Tree.Change.DefaultIs t ds c e
+reading_phrase chDoes (t : Tree.Target) (d : Tree.Col → Tree.Expr → Prop) (vs : List (Tree.Col × String)) (r : Tree.RawStmt) (c : Tree.Dml) :
+    "{r}が、{t}の行を、変更{c}のとおりに変える（文が値を与えない列に書かれる式：{d}、読む変数：{vs}）"
+  note "列と値の対応、MERGE の句の当たる行、書かれていない条件の意味を、公式の文書から述べたもの。" := Tree.Change.Does t d vs r c
+reading_phrase chPartsValued (gs : List Tree.WinGroup) (l : List Tree.Asn) : "窓関数{gs}の区画の列で、組を表す文字列に置き換えるものに、{l}のどの行も値を持つ" := Tree.PartsValued gs l
+
+end Flowtract.Words

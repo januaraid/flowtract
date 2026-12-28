@@ -34,6 +34,8 @@ import Flowtract.Whole.Independent
 import Flowtract.GoogleSql.Tree.KeyedPivot
 import Flowtract.GoogleSql.Tree.KeyedWindows
 import Flowtract.GoogleSql.Tree.Say.RawOnly
+import Flowtract.GoogleSql.Tree.Say.ItemDoes
+import Flowtract.GoogleSql.Tree.WindowsValued
 import Flowtract.Pipeline
 import Flowtract.Core.Examples
 import Flowtract.Examples.Fixtures
@@ -1653,6 +1655,19 @@ def requirements : List Entry := [
           limits := "読み取った木から書き戻せるのは、この 3 つの書き直しの後の答えである。書き直しが変える所は、その定義が決め、この条件は述べない。前後に実行する文と増分更新の文について、読み取った文を、実行する処理に直すときに使わない項目（行の置き方など）があること、変数の宣言のうち値を書かないものは型だけを読むことは、この条件に含まれない。公式の名前で言うということ（AnswerSays）は、答えの言わない部分が、読み取りの定義（Stmt.Written）の作るものであることを求める。その部分の意味は、別の条件が扱う。"
           outOfScope := "既定値の表（GoogleSql.Tree.defaults）が、記述子の既定値と同じであること。書き方だけを表す印が、問い合わせの意味を変えないこと。どちらも手で確かめたものである。" },
         statements := [``Flowtract.GoogleSql.Tree.read_written, ``Flowtract.GoogleSql.Tree.read_determines, ``Flowtract.GoogleSql.Tree.raw_written, ``Flowtract.Translate.step_reads, ``Flowtract.Translate.step_items_checked, ``Flowtract.Translate.step_answers_say, ``Flowtract.GoogleSql.Tree.answer_unique] },
+      { title := "スクリプトの INSERT、UPDATE、DELETE、MERGE、TRUNCATE は、解析器の答えの言うとおりに、テーブルを 1 度だけ変える",
+        description := {
+          summary := "どの列にどの値が入るか、どの行が変わるか、MERGE のどの句がどの行に当たるかを、答えの言うとおりにモデルへ写す。IF の中の文は、その条件のもとでだけテーブルを変える。"
+          scene := some {
+            who := "MERGE で表を更新するスクリプトを検証するデータ開発者"
+            situation := "INSERT の列を、テーブルと違う順で書き、一部の列を省いている"
+            wants := "値が別の列に入ったり、省いた列が書いたものと違う値になったりしたまま、検証が成立していないと分かる" }
+          technical := "文のすること（Change.Does）は、公式の文書と、解析器の項目の説明から、読み取りの定義（RawStmt.commands など）を使わずに述べる。答えの言う文は 1 つだけであり、既定の値が決まっていれば、その文のすることも 1 つだけである。同じ文から作るほかのコマンドは、確かめるだけか、結果を誰も読まない問い合わせである。"
+          limits := [.list [
+            "文が値を与えない列に何が入るかは、この文への答えには無い。テーブルを作った文や、その後の ALTER について分かっている既定の値を使う（Change.DefaultIs）。その既定の値が正しく読まれていることは、この条件に含まれない。",
+            "比べる答えは、関数の本体と、変数のテーブルと、スクリプトの決めたタイムゾーンを書き入れた後のものである。",
+            "CREATE TABLE、ALTER TABLE、DROP TABLE、ASSERT、DECLARE、SET については述べない。値を列の桁数や丸め方に合わせる計算（Limit.rounded）は、読み取りと同じ定義を使う。"]] },
+        statements := [``Flowtract.GoogleSql.Tree.Change.item_change] },
       { title := "受け付けた文の中の定数は、どれも、値の読み違えが起こらないと分かっている書き方をしている",
         description := {
           summary := "解析器は、文字列から日付や時刻への変換を、答える前に計算してしまうことがある。時間帯の扱いが BigQuery と違うと、誤った定数が入る。そこで、日付か時刻の関わる定数は、UTC と、その時刻での UTC との差が確かな時間帯のほかを名指ししえない書き方のものだけを、計算された値のまま受け入れる。確かでない TIMESTAMP の定数は、文字列の変換に戻して読み、ほかは断る。"
@@ -2004,9 +2019,9 @@ def requirements : List Entry := [
             situation := "同じ組に、1 か月と書いた行と、30 日と書いた行がある"
             wants := "どちらの値が表示されても要件が成り立つことが、検証されていると知る" }
           technical := "書き直す前の意味を、書き直した形を使わずに、値の等しさで述べる（KeyGroups.Ev、SetGroups.Ev、PivotGroups.Ev、Windows.Ev、GroupingSets.Ev）。組のどの行の値が表示されるかは、列ごとに、どの行の値も許す。足した関数に契約が無いことは、変換のどの場合にも成り立つ（case_keys、case_flags、case_marks）。列を番号で見分けられない答えは、断る。"
-          limits := "どの命題も、走査 1 つについて、同じ入力の上で述べる。問い合わせの全体について、書き直した形が、書き直す前の意味に許される結果をすべて許すことは、まだ 1 つの定理になっていない。書き直した形が余分な結果を許さないことは述べない。余分な結果があれば、証明できるはずの要件が証明できないことはありうる。窓関数の命題は、区画の列に、どの行も値を持つ場合について述べる。"
+          limits := "どの命題も、走査 1 つについて、同じ入力の上で述べる。問い合わせの全体について、書き直した形が、書き直す前の意味に許される結果をすべて許すことは、まだ 1 つの定理になっていない。書き直した形が余分な結果を許さないことは述べない。余分な結果があれば、証明できるはずの要件が証明できないことはありうる。窓関数の命題（Windows.Ev）は、区画の列に、どの行も値を持つ場合について述べる。変換できた入力では、計画がエラーに会わない限り、いつもそうである（partsValued_converted）。"
           trust := "表示される値が、組の中のどれかの行の値であり、それと等しい別の値ではないことは、公式の文書に無く、有限回の観察による。" },
-        statements := [``Flowtract.GoogleSql.Tree.keyedAggregate_all, ``Flowtract.GoogleSql.Tree.keyedSet_all, ``Flowtract.GoogleSql.Tree.keyedPivot_all, ``Flowtract.GoogleSql.Tree.keyedWindows_all, ``Flowtract.GoogleSql.Tree.grouping_all] },
+        statements := [``Flowtract.GoogleSql.Tree.keyedAggregate_all, ``Flowtract.GoogleSql.Tree.keyedSet_all, ``Flowtract.GoogleSql.Tree.keyedPivot_all, ``Flowtract.GoogleSql.Tree.keyedWindows_all, ``Flowtract.GoogleSql.Tree.partsValued_converted, ``Flowtract.GoogleSql.Tree.grouping_all] },
       { title := "RAND のように呼ぶたびに値の変わる関数を呼ぶ項目の結合のうち、書き直した結合では、相手の行ごとに計算し直した結果を、すべて許される結果に含める",
         description := {
           summary := "BigQuery の文書は、外側の行に依らない副問い合わせが、クエリの計画によって行ごとに計算し直されうると述べる。そこで、このような項目を結合する文は、書き直せるなら、項目を相手の行ごとに計算し直す形で読む。1 回だけ計算した結果も失われない。書き直せない結合では、1 回だけ計算するものとして読み、その前提を示す。"
@@ -2505,7 +2520,7 @@ def requirements : List Entry := [
               how := "translate の出力で、FOR の変数に入れる STRUCT の定数を上から順に見て、配列の要素と、順も数も同じであることを確かめる。" }]
           notFormal := "まだ証明していない。証明してあるのは、行の数と、1 回分ごとの変数の値である。並び全体についての証明が残っている。" },
         statements := [] }],
-    theorems := [``Flowtract.GoogleSql.Tree.raw_says, ``Flowtract.GoogleSql.Tree.raw_as_written, ``Flowtract.GoogleSql.Tree.raw_only, ``Flowtract.GoogleSql.Tree.read_only, ``Flowtract.Assess.collected_step, ``Flowtract.Translate.ask_aliases, ``Flowtract.Schema.typeOfName_alias, ``Flowtract.GoogleSql.Tree.respelled_none, ``Flowtract.GoogleSql.Tree.measured_assignable, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.step_versions, ``Flowtract.Translate.step_dropped, ``Flowtract.GoogleSql.Core.Rel.uncounted_of, ``Flowtract.GoogleSql.Core.Rel.loses_of, ``Flowtract.GoogleSql.Tree.current_version, ``Flowtract.GoogleSql.Tree.read_times, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
+    theorems := [``Flowtract.GoogleSql.Tree.Change.dml_does, ``Flowtract.GoogleSql.Tree.Change.does_unique, ``Flowtract.GoogleSql.Tree.raw_says, ``Flowtract.GoogleSql.Tree.raw_as_written, ``Flowtract.GoogleSql.Tree.raw_only, ``Flowtract.GoogleSql.Tree.read_only, ``Flowtract.Assess.collected_step, ``Flowtract.Translate.ask_aliases, ``Flowtract.Schema.typeOfName_alias, ``Flowtract.GoogleSql.Tree.respelled_none, ``Flowtract.GoogleSql.Tree.measured_assignable, ``Flowtract.GoogleSql.Tree.Pipeline.preserved, ``Flowtract.GoogleSql.Tree.Pipeline.run, ``Flowtract.GoogleSql.Tree.Scan.run, ``Flowtract.GoogleSql.Tree.TablesOk.unmodelled, ``Flowtract.GoogleSql.Tree.fitted_conforms, ``Flowtract.GoogleSql.Tree.fitted_typed, ``Flowtract.Translate.FullTables.run, ``Flowtract.Translate.step_inputs, ``Flowtract.Translate.step_versions, ``Flowtract.Translate.step_dropped, ``Flowtract.GoogleSql.Core.Rel.uncounted_of, ``Flowtract.GoogleSql.Core.Rel.loses_of, ``Flowtract.GoogleSql.Tree.current_version, ``Flowtract.GoogleSql.Tree.read_times, ``Flowtract.Translate.registered, ``Flowtract.GoogleSql.Tree.isWritten_sound, ``Flowtract.GoogleSql.Tree.names_ok, ``Flowtract.GoogleSql.Tree.Examples.where_drops_false_and_null, ``Flowtract.GoogleSql.Tree.Examples.left_join_keeps_rows, ``Flowtract.GoogleSql.Tree.Examples.aggregate_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.group_by_of_nothing, ``Flowtract.GoogleSql.Tree.Examples.if_does_not_protect_subquery, ``Flowtract.Proto.decode_encodes, ``Flowtract.Proto.decode_injective, ``Flowtract.Proto.WireEquiv.same_elements, ``Flowtract.Proto.Wire.parseRange_sound, ``Flowtract.Proto.Descriptors.ofFileDescriptorSet_wf, ``Flowtract.GoogleSql.Core.Fn.app_typed, ``Flowtract.GoogleSql.Core.Fn.app_total, ``Flowtract.GoogleSql.Core.EDen.safeCall_spec, ``Flowtract.GoogleSql.Core.Rel.den_typed, ``Flowtract.GoogleSql.Core.Rel.no_errors, ``Flowtract.Translate.example_contracts_roundtrip, ``Flowtract.Schema.example_roundtrip, ``Flowtract.Schema.example_refusals, ``Flowtract.Schema.example_import, ``Flowtract.Schema.example_import_refusals] },
   { id := "REQ-08",
     title := "証明する目標は要件から機械的に生成し、命題を弱めた証明や、仕様に明示されていない前提を使った証明ではなく、その目標の証明だけを証明済みと判定する",
     category := "証明と判定",
