@@ -231,11 +231,47 @@ def ContractDecl.ofJson (i : Nat) (j : Json) : Except String ContractDecl := do
       pure (some (⟨← strOf what "statement" g, reads, gives⟩ : GoogleSql.Core.OutsideEffect))
   pure { index := i, callee := ⟨← strOf what "fn" fs, model, ← strOf what "variant" fs⟩, form, inputs, placement, consts := ← types "consts", options, rows, same, digest := ← strOf what "digest" fs, effect, fixed }
 
-/-- 意味: 受け渡しの文書から、契約の並びを読む。形の違う文書は断る。 -/
+/-- 意味: 受け渡しの文書から、契約の並びを読む。形の違う文書は断る。読んだ契約は、どれもプロジェクトのものであり、Flowtract が作ったものではない（`contractsOfJson_declared`）。 -/
 def contractsOfJson (j : Json) : Except String (List ContractDecl) := do
   let fs ← membersOf "contracts" ["schema", "contracts"] j
   if (← strOf "contracts" "schema" fs) ≠ contractsFormat then .error "contracts: unknown format"
-  (← arrOf "contracts" "contracts" fs).zipIdx.mapM fun x => ContractDecl.ofJson x.2 x.1
+  (← arrOf "contracts" "contracts" fs).zipIdx.mapM fun x => do pure { ← ContractDecl.ofJson x.2 x.1 with made := false }
+
+theorem mapM_all {α β : Type} {P : β → Prop} {f : α → Except String β} (h : ∀ a b, f a = .ok b → P b) : ∀ {l : List α} {r : List β}, l.mapM f = .ok r → ∀ b ∈ r, P b
+  | [], r, e => by rw [List.mapM_nil] at e; cases e; simp
+  | a :: l, r, e => by
+    rw [List.mapM_cons] at e
+    cases ha : f a with
+    | error => rw [ha] at e; cases e
+    | ok b =>
+      cases hl : l.mapM f with
+      | error => rw [ha, hl] at e; cases e
+      | ok r' =>
+        rw [ha, hl] at e
+        cases e
+        exact List.forall_mem_cons.2 ⟨h a b ha, mapM_all h hl⟩
+
+/-- 意味: 受け渡しの文書から読んだ契約に、Flowtract が作った印は無い。 -/
+theorem contractsOfJson_declared {j : Json} {cs : List ContractDecl} (h : contractsOfJson j = .ok cs) : ∀ c ∈ cs, c.made = false := by
+  have one : ∀ (x : Json × Nat) (c : ContractDecl), (do pure { ← ContractDecl.ofJson x.2 x.1 with made := false } : Except String ContractDecl) = .ok c → c.made = false := by
+    intro x c e
+    cases hx : ContractDecl.ofJson x.2 x.1 with
+    | error => rw [hx] at e; cases e
+    | ok d => rw [hx] at e; cases e; rfl
+  unfold contractsOfJson at h
+  cases h1 : membersOf "contracts" ["schema", "contracts"] j with
+  | error => rw [h1] at h; cases h
+  | ok fs =>
+    cases h2 : strOf "contracts" "schema" fs with
+    | error => simp only [h1, h2, bind, Except.bind] at h; cases h
+    | ok s =>
+      cases h3 : arrOf "contracts" "contracts" fs with
+      | error => simp only [h1, h2, h3, bind, Except.bind] at h; split at h <;> cases h
+      | ok l =>
+        simp only [h1, h2, h3, bind, Except.bind] at h
+        split at h
+        · cases h
+        · exact mapM_all one h
 
 /-! ## An example -/
 

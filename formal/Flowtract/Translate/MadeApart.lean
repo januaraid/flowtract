@@ -1,5 +1,6 @@
 import Flowtract.Translate.Made
 import Flowtract.Translate.Declare
+import Flowtract.Translate.Step
 
 /-!
 # Flowtract.Translate.MadeApart — the contracts made from different shapes never fit one call
@@ -60,16 +61,8 @@ theorem givenBy_shape {s : Searched} {i : Nat} (h : s.listed = true) : givenBy (
     · rfl
   simp [givenBy, ho, vectorOptions, Tree.Template.vectorOptionsRule]
 
-/-- 題名: 1 つの `VECTOR_SEARCH` の呼び出しに、違う形から作った 2 つの契約が合うことはない
-
-**No made contract takes another one's call away.** A call is converted only if exactly one contract fits it, so that otherwise a table upstream with other columns could have a statement refused.
-
-変数:
-* `cs` — プロジェクトの契約
-* `made` — 答えの中の、`VECTOR_SEARCH` の呼び出しの形
-* `e`、`e'` — 契約と関数の対応で、作った契約のもの 2 つ
-* `name`、`sig`、`model`、`rs`、`vs` — 呼び出しの、関数の名前、シグネチャ、モデル、渡した引数、定数の引数の値 -/
-theorem made_one {cs : List ContractDecl} {made : List Searched} (hp : ∀ x ∈ cs, x.made = false) {e e' : Tree.Extern}
+/-- 意味: プロジェクトの契約 `cs` のどれにも、Flowtract が作った印が無いなら、呼び出しの形から作った契約のうち、1 つの呼び出しに合うものは、1 つだけである。 -/
+theorem made_apart {cs : List ContractDecl} {made : List Searched} (hp : ∀ x ∈ cs, x.made = false) {e e' : Tree.Extern}
     (h : e ∈ externs (withSearches cs made)) (h' : e' ∈ externs (withSearches cs made)) (x : e.exact = true) (x' : e'.exact = true)
     {name : String} {sig : Tree.Sig} {model : Option String} {rs : List Tree.Kept} {vs : Core.Row}
     (t : e.takes name sig model rs vs = true) (t' : e'.takes name sig model rs vs = true) : e.contract = e'.contract := by
@@ -135,5 +128,31 @@ theorem made_one {cs : List ContractDecl} {made : List Searched} (hp : ∀ x ∈
     obtain ⟨p', q'⟩ := List.getElem?_eq_some_iff.1 hs'
     exact hn.getElem_inj.1 (q.trans q'.symm)
   rw [h1, h1', this]
+
+/-- 題名: 1 つの `VECTOR_SEARCH` の呼び出しに、違う形から作った 2 つの契約が合うことはない
+
+**No made contract takes another one's call away.** A call is converted only if exactly one contract fits it, so that otherwise a table upstream with other columns could have a statement refused.
+
+変数:
+* `sha` — SHA-256 の計算
+* `i` — 変換に渡されたもの
+* `cs` — 変換が使う契約のすべて。プロジェクトの契約と、呼び出しの形から作った契約
+* `e`、`e'` — 契約と関数の対応で、作った契約のもの 2 つ
+* `name`、`sig`、`model`、`rs`、`vs` — 呼び出しの、関数の名前、シグネチャ、モデル、渡した引数、定数の引数の値 -/
+theorem made_one {sha : ByteArray → String} {i : StepInput} {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) {e e' : Tree.Extern}
+    (h : e ∈ externs cs) (h' : e' ∈ externs cs) (x : e.exact = true) (x' : e'.exact = true)
+    {name : String} {sig : Tree.Sig} {model : Option String} {rs : List Tree.Kept} {vs : Core.Row}
+    (t : e.takes name sig model rs vs = true) (t' : e'.takes name sig model rs vs = true) : e.contract = e'.contract := by
+  unfold contractsOf at hc
+  split at hc
+  · cases hc
+    exact made_apart (by simp) h h' x x' t t'
+  · split at hc
+    · split at hc <;> cases hc
+    · rename_i hd
+      split at hc
+      · cases hc
+      · cases hc
+        exact made_apart (contractsOfJson_declared hd) h h' x x' t t'
 
 end Flowtract.Translate

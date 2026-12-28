@@ -59,7 +59,7 @@ reading_names Flowtract.Translate.withSearches_only : "cs" => "プロジェク�
 reading_names Flowtract.Translate.ContractDecl.builtin_realizable : "d" => "作った契約のデータ"
 reading_names Flowtract.GoogleSql.Core.searched_rows : "ts" => "探される表の型", "us" => "検索の表の型", "B" => "探される表", "Q" => "検索の表", "options" => "引数の名前", "a" => "引数",
   "t" => "結果", "k" => "上限", "x" => "検索の行", "y" => "探される行", "r" => "結果の行"
-reading_names Flowtract.Translate.made_one : "cs" => "プロジェクトの契約", "made" => "呼び出しの形", "e" => "前の対応", "e'" => "後の対応", "name" => "答えの関数名", "sig" => "答えのシグネチャ",
+reading_names Flowtract.Translate.made_one : "sha" => "SHA-256の計算", "i" => "変換の入力", "cs" => "使う契約", "e" => "前の対応", "e'" => "後の対応", "name" => "答えの関数名", "sig" => "答えのシグネチャ",
   "model" => "渡したモデル", "rs" => "渡した表の形", "vs" => "定数の値", "x" => "述べられた契約"
 reading_phrase ctExternExact (e : Tree.Extern) : "{e}の契約が、1 つの呼び出しの形から作ったもので、その形とまったく同じ呼び出しにだけ使われるかどうか" := e.exact
 reading_phrase ctColumnsFit (c : Core.Contract) (rs : List Tree.Kept) : "渡した引数の形{rs}の中の、表の列の型が、{c}の述べるとおりかどうか"

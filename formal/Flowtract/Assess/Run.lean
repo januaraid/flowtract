@@ -715,8 +715,8 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
     have hk := Rests.contract_marked hm
     have hd := Rests.mem_documented (cs := targetContracts b pool t.name t.closure) (T := T) (f := g)
     refine ⟨⟨_, hr, hm⟩, fun h => ?_, fun h => ?_⟩ <;> rw [TargetReport.marks, hr]
-    · rwa [if_pos (hd.2 ⟨⟨n, hn, hg⟩, h⟩)] at hk
-    · rwa [if_neg fun x => h (hd.1 x).2] at hk
+    · rwa [ite_eq_left (hd.2 ⟨⟨n, hn, hg⟩, h⟩)] at hk
+    · rwa [ite_eq_right fun x => h (hd.1 x).2] at hk
   · rw [TargetReport.marks, hr]; exact Rests.size_marked hp
   · rw [TargetReport.marks, hr]; exact Rests.clock_marked hc
   · rw [TargetReport.marks, hr]; exact Rests.varying_marked hx hq
