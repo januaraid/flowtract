@@ -1,5 +1,6 @@
 import Flowtract.Proto.Decode
 import Flowtract.GoogleSql.PlainWords
+import Flowtract.GoogleSql.Analyzer.FieldOrder
 
 /-!
 # Flowtract.GoogleSql.Tree.Rule — reading rules that report every obstacle
@@ -746,8 +747,8 @@ end
 /-! ## Messages -/
 
 /-- 意味: 型 `t` のメッセージ 1 つの規則。規則の無い項目をすべて挙げ、残りの項目を記述の順に `f` で読み、
-読み残しがあれば断る。 -/
-def message {β : Type} [Erase β] (t : String) (f : FRule t β) : Rule Msg β where
+読み残しがあれば断る。`f` の項目が記述子の順に並ぶことの証明を求める（`Analyzer.placed`）。 -/
+def message {β : Type} [Erase β] (t : String) (f : FRule t β) (_placed : Analyzer.placed t f.names = true := by rfl) : Rule Msg β where
   parse m :=
     if m.type ≠ "googlesql." ++ t then refuse (.inconsistent m.type ("not a " ++ t))
     else
