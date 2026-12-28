@@ -1504,9 +1504,11 @@ theorem step_waits {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 
 /-- **A function that a hook makes before the models is used by its statement only.** The hook is no node of the closure, so its statement is taken from the text of the artifact, by its words.
 
-題名: 渡された変換で使った契約の相手が、既定のプロジェクトが何であれ、受け付けるフックの作る関数と同じなら、契約は、フックのその文そのものを述べていて、契約の形は関数の種類に合い、契約の型は文の書いた型のすべてと合う。本体に書かれた名前は、何を読むかが決まり、プロジェクトのノードが書くテーブルやビューではない。実行でフックが動くことは、外部で確認する前提に載っている
+題名: 渡された変換で使った契約の相手が、既定のプロジェクトが何であれ、受け付けるフックの作る関数と同じなら、契約は、フックのその文そのものを述べていて、契約の形は関数の種類に合い、契約の型は文の書いた型のすべてと合う。渡されたどのコンパイル結果でも、その関数を作りうる要素は、その文を持つそのフックだけである。本体に書かれた名前は、何を読むかが決まり、プロジェクトのノードが書くテーブルやビューではない。実行でフックが動くことは、外部で確認する前提に載っている
 
-述べていないこと: フックが成功すること。dbt は、フックが失敗しても、モデルを動かすことがある。本体に書かれた名前は、文字列の語から取り出したもので、構文解析器の答えではない。取り出しに漏れが無いことは、証明していない。
+どの種類の実行でもフックが関数を作ることは、`step_hooks` が述べる。
+
+述べていないこと: 渡されていないコンパイル結果で、フックの文が同じこと（`step_hooks_named` の警告が挙げる）。フックが成功すること。dbt は、フックが失敗しても、モデルを動かすことがある。本体に書かれた名前は、文字列の語から取り出したもので、構文解析器の答えではない。取り出しに漏れが無いことは、証明していない。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -1520,12 +1522,14 @@ theorem step_waits {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `c` — 使った契約
 * `e` — 契約の相手を呼ぶノード
 * `p`、`q` — それぞれの文を実行するプロジェクト
+* `y` — その関数を作りうる要素。例: 全件更新のコンパイル結果にある同じフック
 * `t` — 本体に書かれたテーブルの名前
 * `w` — プロジェクトのノードが書くテーブルかビュー -/
 theorem step_hooked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
       ∀ x ∈ hookFunctions f.static.report.reading.writers f.static.content.nodes, ∀ c ∈ f.contracts, ∀ e ∈ done, c.callee ∈ e.calls → ∀ p q, GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q x.name →
         definitionOf? c.callee.variant = some x.text ∧ formFits c.form x.text = true ∧ TypesStated c x.text ∧ (e.raw.name, hookNote x.hook x.name) ∈ d.statementPremises ∧
+          (∀ y ∈ makersOf f.static.report.reading.writers f.static.content.nodes done, y.Makes (.routine x.name) → x ∈ startFunctions y.entry ∧ y.entry.name = x.hook) ∧
           GoogleSql.Tree.unclear? x.names = none ∧ ∀ t ∈ GoogleSql.Tree.bodyTables x.names, ∀ w ∈ writtenTables f.static.content.nodes done, mayRead t w = false := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.made, hds, hd, fun x hx c hc e he hu p q hn => ?_⟩
@@ -1542,7 +1546,7 @@ theorem step_hooked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   have hb : (x.name, some x.names) ∈ bodiesOf (hookFunctions f.static.report.reading.writers f.static.content.nodes) done := List.mem_append_right _ (List.mem_map.2 ⟨x, hx, rfl⟩)
   obtain ⟨ns, h4, h5, h6, -⟩ := (contract_reads (Option.or_eq_none_iff.1 h1.2).1 he hm hc he hu hn').2 _ .self _ hb hn'
   cases h4
-  exact ⟨h3, h7, h9, hd.hooked (hook_told he hc hu hx hn'), h5, h6⟩
+  exact ⟨h3, h7, h9, hd.hooked (hook_told he hc hu hx hn'), (hookFunctions_alone hx).2, h5, h6⟩
 
 /-- 題名: 渡された変換で、関数を作る文を述べる契約を使ったなら、変換を作ったどれかのノードの文か、受け付けるフックの文が、その名前でありうる関数を作る
 

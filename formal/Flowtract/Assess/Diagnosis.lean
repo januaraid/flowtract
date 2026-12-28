@@ -368,6 +368,36 @@ def Project.outside? (p : Project) (n : RawNode) (fn : String) : Option String :
   | [] => none
   | ms => let before := p.waits.before n.declaredDeps; (ms.find? fun x => !before.contains x.entry.name).map (·.entry.name)
 
+/-- 意味: ノード `n` の部分 `part` より前に、ある種類の実行で送る文字列。問い合わせの後の文は、入らない。文の全体の部分では、その種類の実行で送るすべて。 -/
+def sentBefore (n : RawNode) (part : Part) (path : Adapter.RunPath) : List String :=
+  if part == .statements then n.textsOn path else
+    ((n.runs.on path).flatten.takeWhile fun x => !(x matches .main)).filterMap fun | .sql _ s => some s | _ => none
+
+/-- 意味: 部分 `part` を送る実行の種類。 -/
+def pathsOf : Part → List Adapter.RunPath
+  | .create => [.create]
+  | .incremental => [.incremental]
+  | .fullRefresh => [.refresh]
+  | _ => Adapter.RunPath.all
+
+/-- **No contract is asked for where the conversion would refuse the next moment.** The conversion asks `Translate.makerFault?` when every node is read; a node that lacks a contract is not read yet, so the
+two parts of it that need no answer of the analyzer are asked here, by the same definitions (`Adapter.provides`, `Adapter.isSettled`).
+
+意味: ノード `n` の部分 `part` が呼ぶ関数 `fn` について、契約があっても変換が断ると、作る文の字面から分かる理由。先に終わる作り手が、どの種類の実行でも作るとは分からないか、ノード自身が作りうるのに、呼ぶ前の文が確かには作らないこと。無ければ「なし」。
+関数の本体や、読むビューが、また使うものは、ここでは調べない。 -/
+def Project.loose? (p : Project) (n : RawNode) (part : Part) (fn : String) : Option String :=
+  let o : Adapter.Made := .answered fn
+  let ms := p.makers.filter (·.makes o)
+  ((ms.find? fun x => x.entry.name != n.origin && !Adapter.provides p.content.nodes x o).map fun x => Translate.looseMakerText o x.entry.name).or <|
+    if ms.any (·.entry.name == n.origin) && !((pathsOf part).any fun path =>
+        let l := Adapter.sentStatements (sentBefore n part path)
+        if part == .statements then (List.range (l.length + 1)).any fun k => Adapter.isSettled o (l.take k) else Adapter.isSettled o l)
+      then some (Translate.ownMakerText o) else none
+
+/-- 意味: ノード `n` の部分 `part` が呼ぶ関数 `fn` に、契約を勧めない理由。作るものが依存閉包の外にあるか（`Project.outside?`）、使う前に確かに作られるとは分からないか（`Project.loose?`）。 -/
+def Project.blocked? (p : Project) (n : RawNode) (part : Part) (fn : String) : Option String :=
+  ((p.outside? n fn).map fun m => "the call " ++ Translate.elsewhereText fn m (p.turns.contains m)).or (p.loose? n part fn)
+
 /-- 意味: これまでの答えの中の `VECTOR_SEARCH` の呼び出しの形 `made` から作った契約を、加えたもの。 -/
 def Project.with (p : Project) (made : List Translate.Searched) : Project := { p with contracts := Translate.withSearches p.contracts made }
 
@@ -1217,26 +1247,31 @@ def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : 
       | some r => ⟨.matter .nodeKind, none, .analysis, Translate.assertionReadText r⟩
       | none => ⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis g [n.name]⟩]
 
-/-- 意味: 解析器が知らないと述べた関数による妨げのうち、`outside` がその関数を作ると言うものを、契約でなく依存の宣言が要るものとして述べ直したもの。`turns` は、プロジェクト全体のフックの名前。文は、変換のもの（`Translate.elsewhereText`）である。 -/
-def functionElsewhere (turns : List String) (outside : String → Option String) (o : Obstacle) : Obstacle :=
+/-- 意味: 解析器が知らないと述べた関数による妨げのうち、`blocked` が契約を勧めない理由を述べるものを、その理由で述べ直したもの。文は、変換のもの（`Project.blocked?`）である。 -/
+def functionElsewhere (blocked : String → Option String) (o : Obstacle) : Obstacle :=
   match ((Feature.after? "the function " o.detail).map (·.splitOn " is not known to the analyzer")) with
-  | some (f :: _ :: _) => match outside f with
-    | some m => { o with feature := .matter .dependencies, detail := "the call " ++ Translate.elsewhereText f m (turns.contains m) }
+  | some (f :: _ :: _) => match blocked f with
+    | some t => { o with feature := .matter .dependencies, detail := t }
     | none => o
   | _ => o
 
-/-- 意味: クエリか文の診断のうち、契約についての部分を、変換が受け付けるものに合わせたもの。待たない要素が作る関数には、契約を勧めない。フックが作る関数には、その文を述べる契約を勧める。 -/
-def PartReport.steered (p : Project) (n : RawNode) (q : PartReport) : PartReport := { q with
-  wanted := (q.wanted.filter fun w => (p.outside? n w.function).isNone).map (Wanted.withDefinition (p.hooked.map fun h => (h.name, h.text)))
-  obstacles := q.obstacles.map (functionElsewhere p.turns (p.outside? n)) }
+/-- 意味: クエリか文の診断のうち、契約についての部分を、変換が受け付けるものに合わせたもの。待たない要素が作る関数と、使う前に確かに作られるとは分からない関数には、契約を勧めない。フックが作る関数には、その文を述べる契約を勧める。 -/
+def PartReport.steered (blocked : Part → String → Option String) (p : Project) (q : PartReport) : PartReport := { q with
+  wanted := (q.wanted.filter fun w => (blocked q.part w.function).isNone).map (Wanted.withDefinition (p.hooked.map fun h => (h.name, h.text)))
+  obstacles := q.obstacles.map (functionElsewhere (blocked q.part)) }
+
+/-- 意味: `Project.blocked?`。文の全体の部分では、その関数を呼ぶクエリの部分について先に調べる。クエリの後の文が作る関数は、クエリが呼ぶときには、まだ無い。 -/
+def Project.blockedIn? (p : Project) (n : RawNode) (parts : List PartReport) (part : Part) (fn : String) : Option String :=
+  (if part == .statements then (parts.filter fun q => q.part != .statements && q.wanted.any (·.function == fn)).findSome? fun q => p.blocked? n q.part fn else none).or (p.blocked? n part fn)
 
 /-- 意味: 診断したクエリと、その前後の文から、ノードの診断を組み立てる。依存についての妨げは、クエリだけから判定する（前後の文の依存は、
 `Translate.scriptStep` が確かめる）。プログラムが作るテーブルでは、使っているものとして、契約の相手だけを挙げる（調べた問い合わせは
 Flowtract が書いたもので、利用者の SQL ではない）。 -/
 def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements : List Obstacle) : NodeReport :=
   let sort := NodeSort.of n.kind
-  let parts := parts.map (·.steered p n)
-  let statements := statements.map (functionElsewhere p.turns (p.outside? n))
+  let blocked := p.blockedIn? n parts
+  let parts := parts.map (·.steered blocked p)
+  let statements := statements.map (functionElsewhere (blocked .statements))
   let parts := if n.external.isSome then parts.map fun q => { q with used := q.underContract } else parts
   let found := artifactObstacles n ++ externalObstacles p n ++ dependencyObstacles p n (parts.filter (·.part != .statements)) ++ statements
   let derived := ((parts.find? (·.part == .create)).bind (·.columns)).or ((parts.find? (·.part == .statements)).bind (·.columns))
