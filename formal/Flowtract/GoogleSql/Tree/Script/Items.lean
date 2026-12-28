@@ -2679,11 +2679,12 @@ theorem items_transactions {served : List Served} {w : JobTexts} {sql : String} 
   let ⟨p, ops, cuts, hm⟩ := items_made h
   ⟨p, ops, cuts, hm, transactions_closed hm.transactions⟩
 
-/-- 意味: 文の並び `its` が、書き並べたもの `ops` から作ってあり、文と条件の働き `W` がどうであっても、`ops` が失敗しえないなら、繰り返しのあるスクリプト `p` は、計算した回数を超えて続かず、失敗せず、
-`ops` と同じ状態で終わること。 -/
+/-- 意味: 文の並び `its` が、書き並べたもの `ops` から作ってあり、文と条件の働き `W` がどうであっても、`ops` が失敗しえず、結果の無い文にも行き着かないなら、繰り返しのあるスクリプト `p` は、計算した回数を超えて続かず、
+失敗せず、`ops` も終わる状態で終わること。どの文と条件にもどの状態でも結果があるなら、`ops` も、`p` の終わる状態でだけ終わる。 -/
 def LoopsWritten (served : List Served) (w : JobTexts) (sql : String) (m : Msg) (its : List Script.Item) : Prop :=
-  ∃ p ops cuts, Script.Made served w sql m its p ops cuts ∧ ∀ (σ : Type) (W : Control.World Part σ) (s : σ) (f : Control.Flags), ¬ Control.Op.Run W ops (s, f) none →
-    ¬ p.Over W s ∧ (∀ t, ¬ p.Ends W s (.fail t)) ∧ ∀ t, (∃ f', Control.Op.Run W ops (s, f) (some (t, f'))) ↔ p.Ends W s (.on t)
+  ∃ p ops cuts, Script.Made served w sql m its p ops cuts ∧ ∀ (σ : Type) (W : Control.World Part σ) (s : σ) (f : Control.Flags), ¬ Control.Op.Run W.filled ops (s, f) none →
+    ¬ p.Over W s ∧ (∀ t, ¬ p.Ends W s (.fail t)) ∧ (∀ t, p.Ends W s (.on t) → ∃ f', Control.Op.Run W ops (s, f) (some (t, f'))) ∧
+      (W.Total → ∀ t f', Control.Op.Run W ops (s, f) (some (t, f')) → p.Ends W s (.on t))
 
 theorem items_loops {served : List Served} {w : JobTexts} {sql : String} {m : Msg} {its : List Script.Item} (h : Script.items served w sql m = .ok its) :
     LoopsWritten served w sql m its :=

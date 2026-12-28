@@ -6,10 +6,13 @@ import Flowtract.GoogleSql.Tree.Script.WiderStep
 /-!
 # Flowtract.GoogleSql.Tree.Script.Followed — a whole script with IF, and the statements written for it
 
-`Control.flat_ok` is about statements that are abstract, `Aim.permits` and `when_open` are about one statement each. Here they are put together:
+`Control.flat_permits` is about statements that are abstract, `Aim.permits` and `when_open` are about one statement each. Here they are put together:
 whatever a script with branches can do, the list of statements can do that has a variable for every condition (`written_permits`). The script knows none of these
 variables, so its states and those of the list differ (`State.More`): the list also holds the variables of the conditions, a variable declared in a branch that is not
 taken (it is NULL there), and the rows of a table that a branch that is not taken would have changed, written as they were.
+
+What the statements do is a `Control.World` with `Parts.Does`. It may have no outcome in a state, as a condition has none that reads a variable without a value; there is
+one for every script, `Parts.exactly`.
 
 What is asked of the list is said by `Control.Op.For`, statement by statement. It is about the statements as they were read.
 -/
@@ -35,6 +38,30 @@ structure Parts.Does {α : Type} (R : Parts α) (E : String → Option Bool) (S 
   on : ∀ a s t, R.read a → W.step a s (.on t) → Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.ok t)
   fail : ∀ a s t, R.read a → W.step a s (.fail t) → ∃ e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.error e)
   test : ∀ c s b, R.read c → W.test c s b → ∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b
+
+/-- 意味: 読んだ文と条件が、読んだとおりにすることだけをする動作。文の結果は、その文に許される結果、条件の値は、その式に許される値である。結果の無い状態では、何もしない。
+`E` は、テーブルが前からあるか、`S` は、前の内容。 -/
+def Parts.exactly {α : Type} (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) : World α State where
+  step a s o := match o with
+    | .on t => Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.ok t)
+    | .fail t => t = s ∧ ∃ e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.error e)
+  test c s b := ∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b
+
+/-- **What the statements do, and nothing else, is a behaviour that `Parts.Does` accepts**, whatever the script is: also where a condition is a variable, which has no value in
+some states. So a theorem with the premise `R.Does E S W` speaks about every script, and about all that its statements can do.
+
+題名: 読んだ文と条件に許されることだけをし、許されることはどれもする動作は、どのスクリプトにもあり、読んだとおりの動作として認められる
+
+変数:
+* `R` — 書かれた文と条件の、読んだもの
+* `E` — テーブルが前からあるか
+* `S` — 前の内容 -/
+theorem Parts.exactly_does {α : Type} (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) : R.Does E S (R.exactly E S) ∧
+    (∀ a s t, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.ok t) → (R.exactly E S).step a s (.on t)) ∧
+    (∀ a s e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.error e) → (R.exactly E S).step a s (.fail s)) ∧
+    ∀ c s r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r →
+      (R.exactly E S).test c s (tested r) :=
+  ⟨⟨fun _ _ _ _ h => h, fun _ _ _ _ h => h.2, fun _ _ _ _ h => h⟩, fun _ _ _ h => h, fun _ _ e h => ⟨rfl, e, h⟩, fun _ _ r h => ⟨r, h, rfl⟩⟩
 
 /-! ## What is known between two statements -/
 
@@ -998,11 +1025,11 @@ theorem written_permits (hR : R.Does E S W) (hF : ∀ i, P (name i) = true) (hN 
     (hs : ∀ n, P n = true → s.lookup n = none) (hv : s.Settled p.vars) (ht : p.tables.Hold E S s) :
     (∀ t, r.Ends W s (.on t) → ∃ t', Original.Ev E S s ws (t', none) ∧ t.More P E S t') ∧
       ∀ t, r.Ends W s (.fail t) → ∃ t' e, Original.Ev E S s ws (t', some e) := by
-  obtain ⟨h1, h2⟩ := Control.flat_ok (W := W) hr s fun _ => false
+  obtain ⟨h1, h2⟩ := Control.flat_permits (W := W) hr s fun _ => false
   have hi : p.Now name P E S s s fun _ => false :=
     ⟨fun _ => .inl rfl, fun i => hs _ (hF i), fun n hn _ => hs n hn, fun i h => (by rw [hp] at h; cases h), hv, ht⟩
-  refine ⟨fun t he => ?_, fun t he => h.ok hP hF hR hN hi (h2.2 ⟨t, he⟩)⟩
-  obtain ⟨f', he⟩ := (h1 t).2 he
+  refine ⟨fun t he => ?_, fun t he => h.ok hP hF hR hN hi (h2 ⟨t, he⟩)⟩
+  obtain ⟨f', he⟩ := h1 t he
   obtain ⟨t', h3, h4⟩ := h.ok hP hF hR hN hi he
   exact ⟨t', h3, h4.more⟩
 

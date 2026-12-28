@@ -272,8 +272,8 @@ theorem test_ends {W : World α σ} {d : Loop α} {L G : Flow α} {t : σ} {o : 
     exact h.trans (or_congr Iff.rfl Or.comm)
 
 /-- A script that never ends successfully has a failure. -/
-theorem fail_of_fails {W : World α σ} {p : Flow α} (h : p.fails = true) (t : σ) : ∃ u, p.Ends W t (.fail u) := by
-  obtain ⟨o, ho⟩ := ends_some W p t
+theorem fail_of_fails {W : World α σ} (hW : W.Total) {p : Flow α} (h : p.fails = true) (t : σ) : ∃ u, p.Ends W t (.fail u) := by
+  obtain ⟨o, ho⟩ := ends_some hW p t
   cases o with
   | on u => exact absurd ho (fails_never_on W p h t u)
   | fail u => exact ⟨u, ho⟩
@@ -462,18 +462,18 @@ theorem same_turns {W : World α σ} {d : Loop α} {a b : Flow α} {A' B' : σ �
         obtain ⟨u, hu, ht, hv⟩ := hr
         exact ends_append.2 (.inr ⟨u, (ea _).2 hu, test_ends.2 (.inr (.inr ⟨ht, ends_append.2 (.inr ⟨v, ((hB u (.inr (fb u hu ht))).2 _).2 hv, hk⟩)⟩))⟩)
 
-theorem unroll_same (W : World α σ) : ∀ (p : Prog α), p.closed = true → ∀ (x : Bool), (x = true → p.loose = false) → ∀ s,
+theorem unroll_same {W : World α σ} (hW : W.Total) : ∀ (p : Prog α), p.closed = true → ∀ (x : Bool), (x = true → p.loose = false) → ∀ s,
     Same x (p.unroll.Ends W s) (p.Ends W s) (p.Over W s)
   | .done, _, _, _, _ => fun _ => ⟨fun h => h, fun _ => Iff.rfl⟩
   | .raise _ _, _, _, _, _ => fun _ => ⟨fun h => h, fun _ => Iff.rfl⟩
   | .stmt a r, hc, x, hx, s => by
-    have h := same_seq (same_refl (x := x) (R := W.step a s)) fun t => unroll_same W r hc x hx t
+    have h := same_seq (same_refl (x := x) (R := W.step a s)) fun t => unroll_same hW r hc x hx t
     exact same_of h (fun _ => Iff.rfl) (fun _ => Iff.rfl) (fun v => v)
   | .ifs c _ _ yes no r, hc, x, hx, s => by
     simp only [Prog.closed, Bool.and_eq_true] at hc
     simp only [Prog.loose, Bool.or_eq_false_iff] at hx
-    have h := same_seq (same_choice (W := W) (c := c) (s := s) (unroll_same W yes hc.1 x (fun e => (hx e).1) s) (unroll_same W no hc.2.1 x (fun e => (hx e).2.1) s))
-      fun t => unroll_same W r hc.2.2 x (fun e => (hx e).2.2) t
+    have h := same_seq (same_choice (W := W) (c := c) (s := s) (unroll_same hW yes hc.1 x (fun e => (hx e).1) s) (unroll_same hW no hc.2.1 x (fun e => (hx e).2.1) s))
+      fun t => unroll_same hW r hc.2.2 x (fun e => (hx e).2.2) t
     exact same_of h (fun _ => Iff.rfl) (fun _ => Iff.rfl) (fun v => v)
   | .guarded b _ hd r, hc, x, hx, s => by
     simp only [Prog.closed, Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hc
@@ -483,18 +483,18 @@ theorem unroll_same (W : World α σ) : ∀ (p : Prog α), p.closed = true → �
         (b.Over W s ∨ ∃ t, b.Ends W s (.fail t) ∧ hd.Over W t) := by
       have exact_ (h1 : b.loose = false) (h2 : hd.loose = false) : Same x (caught (b.unroll.Ends W s) fun t => hd.unroll.Ends W t)
           (caught (b.Ends W s) fun t => hd.Ends W t) (b.Over W s ∨ ∃ t, b.Ends W s (.fail t) ∧ hd.Over W t) :=
-        same_caught_exact (unroll_same W b hb true (fun _ => h1) s) fun t => unroll_same W hd hh true (fun _ => h2) t
+        same_caught_exact (unroll_same hW b hb true (fun _ => h1) s) fun t => unroll_same hW hd hh true (fun _ => h2) t
       rcases hf with hf | hf
       · cases x with
         | true => exact exact_ (hx rfl).1 (hx rfl).2.1
-        | false => exact same_caught_fails (unroll_same W b hb false (fun e => by cases e) s) (fail_of_fails hf)
+        | false => exact same_caught_fails (unroll_same hW b hb false (fun e => by cases e) s) (fail_of_fails hW hf)
       · exact exact_ hf.1 hf.2
-    have h := same_seq key fun t => unroll_same W r hr x (fun e => (hx e).2.2) t
+    have h := same_seq key fun t => unroll_same hW r hr x (fun e => (hx e).2.2) t
     exact same_of h (fun _ => Iff.rfl) (fun _ => Iff.rfl) (fun v => v)
   | .each rows b r, hc, x, hx, s => by
     simp only [Prog.closed, Bool.and_eq_true] at hc
     simp only [Prog.loose, Bool.or_eq_false_iff] at hx
-    have h := same_seq (same_each (fun t => unroll_same W b hc.1 x (fun e => (hx e).1) t) rows s) fun t => unroll_same W r hc.2 x (fun e => (hx e).2) t
+    have h := same_seq (same_each (fun t => unroll_same hW b hc.1 x (fun e => (hx e).1) t) rows s) fun t => unroll_same hW r hc.2 x (fun e => (hx e).2) t
     exact same_of h (fun _ => ends_append (p := copies b.unroll rows) (q := r.unroll)) (fun _ => Iff.rfl) (fun v => v)
   | .loop k d a b r, hc, x, hx, s => by
     simp only [Prog.closed, Bool.and_eq_true] at hc
@@ -502,35 +502,117 @@ theorem unroll_same (W : World α σ) : ∀ (p : Prog α), p.closed = true → �
     | true => exact absurd (hx rfl) (by simp [Prog.loose])
     | false =>
       have no {p : Prog α} : false = true → p.loose = false := fun e => by cases e
-      have h := same_seq (same_turns (d := d) (fun t => unroll_same W a hc.1 false no t) (fun t => unroll_same W b hc.2.1 false no t) k s)
-        fun t => unroll_same W r hc.2.2 false no t
+      have h := same_seq (same_turns (d := d) (fun t => unroll_same hW a hc.1 false no t) (fun t => unroll_same hW b hc.2.1 false no t) k s)
+        fun t => unroll_same hW r hc.2.2 false no t
       exact same_of h (fun _ => ends_append (p := d.turns a.unroll b.unroll k) (q := r.unroll)) (fun _ => Iff.rfl) (fun v => v)
 
-/-- 題名: 見込みの回数だけ並べて書いたスクリプトが失敗しえないなら、どの繰り返しも見込みの回数を超えて続かず、書いたスクリプトの結果は、元のスクリプトの結果と同じである
+/-- 題名: どの文と条件にもどの状態でも結果があり、見込みの回数だけ並べて書いたスクリプトが失敗しえないなら、どの繰り返しも見込みの回数を超えて続かず、書いたスクリプトの結果は、元のスクリプトの結果と同じである
 
 変数:
 * `W` — 文と条件がすること
 * `p` — 繰り返しのあるスクリプト
 * `s` — 始まりの状態 -/
-theorem unroll_ok {W : World α σ} {p : Prog α} (hc : p.closed = true) {s : σ} (hn : ∀ t, ¬ p.unroll.Ends W s (.fail t)) :
+theorem unroll_ok {W : World α σ} (hW : W.Total) {p : Prog α} (hc : p.closed = true) {s : σ} (hn : ∀ t, ¬ p.unroll.Ends W s (.fail t)) :
     ¬ p.Over W s ∧ ∀ o, p.unroll.Ends W s o ↔ p.Ends W s o :=
-  unroll_same W p hc false (fun e => by cases e) s (.inr hn)
+  unroll_same hW p hc false (fun e => by cases e) s (.inr hn)
 
-/-- 題名: 繰り返しが定数の配列についての FOR だけなら、並べて書いたスクリプトの結果は、失敗も含めて、元のスクリプトの結果と同じである
+/-- 題名: どの文と条件にもどの状態でも結果があり、繰り返しが定数の配列についての FOR だけなら、並べて書いたスクリプトの結果は、失敗も含めて、元のスクリプトの結果と同じである
 
 変数:
 * `W` — 文と条件がすること
 * `p` — 繰り返しのあるスクリプト
 * `s` — 始まりの状態
 * `o` — 結果 -/
-theorem unroll_exact {W : World α σ} {p : Prog α} (hc : p.closed = true) (hl : p.loose = false) (s : σ) (o : Out σ) :
+theorem unroll_exact {W : World α σ} (hW : W.Total) {p : Prog α} (hc : p.closed = true) (hl : p.loose = false) (s : σ) (o : Out σ) :
     p.unroll.Ends W s o ↔ p.Ends W s o :=
-  (unroll_same W p hc true (fun _ => hl) s (.inl rfl)).2 o
+  (unroll_same hW p hc true (fun _ => hl) s (.inl rfl)).2 o
 
-/-- **The list of statements and the script with loops.** Whoever proves that the list cannot fail has proved that the script ends, that it does not fail, and that its
-results are those of the list.
+/-! ## Statements without an outcome in some state -/
 
-題名: 繰り返しのあるスクリプトから作った文の並びが失敗しえないなら、元のスクリプトは、見込みの回数を超えて続かず、失敗せず、文の並びと同じ状態で終わる
+/-- 意味: `W` で許される結果は、`W'` でも許されること。 -/
+structure World.Within (W W' : World α σ) : Prop where
+  step : ∀ {a s o}, W.step a s o → W'.step a s o
+  test : ∀ {c s b}, W.test c s b → W'.test c s b
+
+theorem World.within_filled (W : World α σ) : W.Within W.filled := ⟨.inl, .inl⟩
+
+section
+variable {W W' : World α σ} (hw : W.Within W')
+include hw
+
+theorem within_goes {d : Loop α} {A A' B B' : σ → Out σ → Prop} (hA : ∀ s o, A s o → A' s o) (hB : ∀ s o, B s o → B' s o) :
+    ∀ {n : Nat} {s t : σ}, d.Goes W A B n s t → d.Goes W' A' B' n s t
+  | 0, _, _, h => h
+  | _ + 1, _, _, ⟨v, ⟨u, h1, h2, h3⟩, h⟩ => ⟨v, ⟨u, hA _ _ h1, hw.test h2, hB _ _ h3⟩, within_goes hA hB h⟩
+
+theorem within_loop {d : Loop α} {A A' B B' : σ → Out σ → Prop} (hA : ∀ s o, A s o → A' s o) (hB : ∀ s o, B s o → B' s o) {s : σ} {o : Out σ}
+    (h : d.Ends W A B s o) : d.Ends W' A' B' s o := by
+  obtain ⟨n, t, h1, h2⟩ := h
+  refine ⟨n, t, within_goes hw hA hB h1, ?_⟩
+  rcases h2 with ⟨u, e, h⟩ | ⟨u, h, ⟨h2, e⟩ | ⟨h2, h3⟩ | ⟨h2, v, e, h3⟩⟩
+  · exact .inl ⟨u, e, hA _ _ h⟩
+  · exact .inr ⟨u, hA _ _ h, .inl ⟨hw.test h2, e⟩⟩
+  · exact .inr ⟨u, hA _ _ h, .inr (.inl ⟨hw.test h2, hw.step h3⟩)⟩
+  · exact .inr ⟨u, hA _ _ h, .inr (.inr ⟨hw.test h2, v, e, hB _ _ h3⟩)⟩
+
+omit hw in
+theorem within_then {R R' : Out σ → Prop} {Q Q' : σ → Out σ → Prop} (h1 : ∀ o, R o → R' o) (h2 : ∀ t o, Q t o → Q' t o) {o : Out σ} :
+    andThen R Q o → andThen R' Q' o
+  | .inl ⟨t, e, h⟩ => .inl ⟨t, e, h1 _ h⟩
+  | .inr ⟨t, h, h3⟩ => .inr ⟨t, h1 _ h, h2 _ _ h3⟩
+
+theorem within_choice {c : α} {Y Y' N N' : Out σ → Prop} (h1 : ∀ o, Y o → Y' o) (h2 : ∀ o, N o → N' o) {s : σ} {o : Out σ} :
+    choice W c Y N s o → choice W' c Y' N' s o
+  | .inl ⟨h, e⟩ => .inl ⟨hw.test h, e⟩
+  | .inr (.inl ⟨h, h3⟩) => .inr (.inl ⟨hw.test h, h1 _ h3⟩)
+  | .inr (.inr ⟨h, h3⟩) => .inr (.inr ⟨hw.test h, h2 _ h3⟩)
+
+omit hw in
+theorem within_caught {B B' : Out σ → Prop} {H H' : σ → Out σ → Prop} (h1 : ∀ o, B o → B' o) (h2 : ∀ t o, H t o → H' t o) {o : Out σ} :
+    caught B H o → caught B' H' o
+  | .inl ⟨t, h, e⟩ => .inl ⟨t, h1 _ h, e⟩
+  | .inr ⟨t, h, h3⟩ => .inr ⟨t, h1 _ h, h2 _ _ h3⟩
+
+theorem within_each {B B' : σ → Out σ → Prop} (h : ∀ t o, B t o → B' t o) : ∀ {rows : List α} {s : σ} {o : Out σ}, eachEnds W B rows s o → eachEnds W' B' rows s o
+  | [], _, _, h1 => h1
+  | _ :: _, _, _, h1 => within_then (fun _ => hw.step) (fun _ _ => within_then (h _) fun _ _ => within_each h) h1
+
+/-- What a script can do, it can do where more is permitted. -/
+theorem within_ends : ∀ (p : Prog α) (s : σ) (o : Out σ), p.Ends W s o → p.Ends W' s o
+  | .done, _, _, h => h
+  | .stmt _ r, _, _, h => within_then (fun _ => hw.step) (within_ends r) h
+  | .raise _ _, _, _, h => h
+  | .ifs _ _ _ yes no r, s, _, h => within_then (fun _ => within_choice hw (within_ends yes s) (within_ends no s)) (within_ends r) h
+  | .guarded b _ hd r, s, _, h => within_then (fun _ => within_caught (within_ends b s) (within_ends hd)) (within_ends r) h
+  | .each _ b r, _, _, h => within_then (fun _ => within_each hw (within_ends b)) (within_ends r) h
+  | .loop _ _ a b r, _, _, h => within_then (fun _ => within_loop hw (within_ends a) (within_ends b)) (within_ends r) h
+
+theorem within_each_over {B B' : σ → Out σ → Prop} {V V' : σ → Prop} (h : ∀ t o, B t o → B' t o) (hv : ∀ t, V t → V' t) :
+    ∀ {rows : List α} {s : σ}, eachOver W B V rows s → eachOver W' B' V' rows s
+  | [], _, h1 => h1
+  | _ :: _, _, ⟨t, h1, h2⟩ => ⟨t, hw.step h1, h2.imp (hv t) fun ⟨u, h3, h4⟩ => ⟨u, h _ _ h3, within_each_over h hv h4⟩⟩
+
+theorem within_over : ∀ (p : Prog α) (s : σ), p.Over W s → p.Over W' s
+  | .done, _, h => h
+  | .stmt _ r, _, h => h.imp id fun ⟨t, h1, h2⟩ => ⟨t, hw.step h1, within_over r t h2⟩
+  | .raise _ _, _, h => h
+  | .ifs _ _ _ yes no r, s, h => h.imp (Or.imp (And.imp hw.test (within_over yes s)) (And.imp hw.test (within_over no s)))
+      fun ⟨t, h1, h2⟩ => ⟨t, within_choice hw (within_ends hw yes s) (within_ends hw no s) h1, within_over r t h2⟩
+  | .guarded b _ hd r, s, h => h.imp (Or.imp (within_over b s) fun ⟨t, h1, h2⟩ => ⟨t, within_ends hw b s _ h1, within_over hd t h2⟩)
+      fun ⟨t, h1, h2⟩ => ⟨t, within_caught (within_ends hw b s) (within_ends hw hd) h1, within_over r t h2⟩
+  | .each _ b r, _, h => h.imp (within_each_over hw (within_ends hw b) (within_over b)) fun ⟨t, h1, h2⟩ => ⟨t, within_each hw (within_ends hw b) h1, within_over r t h2⟩
+  | .loop _ _ a b r, _, h => h.imp
+      (Or.imp (fun ⟨t, h1⟩ => ⟨t, within_goes hw (within_ends hw a) (within_ends hw b) h1⟩) fun ⟨n, t, h1, h2⟩ =>
+        ⟨n, t, within_goes hw (within_ends hw a) (within_ends hw b) h1, h2.imp (within_over a t) fun ⟨u, h3, h4, h5⟩ => ⟨u, within_ends hw a t _ h3, hw.test h4, within_over b u h5⟩⟩)
+      fun ⟨t, h1, h2⟩ => ⟨t, within_loop hw (within_ends hw a) (within_ends hw b) h1, within_over r t h2⟩
+
+end
+
+/-- **The list of statements and the script with loops.** Whoever proves that the list cannot fail, and that every statement it reaches has a result, has proved that the
+script ends, that it does not fail, and that its results are those of the list. No statement and no condition has to have a result in every state.
+
+題名: 繰り返しのあるスクリプトから作った文の並びが、失敗しえず、結果の無い文にも行き着かないなら、元のスクリプトは、見込みの回数を超えて続かず、失敗せず、
+文の並びも終わる状態で終わる。どの文と条件にもどの状態でも結果があるなら、文の並びも、元のスクリプトの終わる状態でだけ終わる
 
 変数:
 * `W` — 文と条件がすること
@@ -540,11 +622,18 @@ results are those of the list.
 * `s` — 始まりの状態
 * `f` — 始まりのフラグの値 -/
 theorem loops_ok {W : World α σ} {p : Prog α} {ops : List (Op α)} {n : Nat} (hc : p.closed = true) (h : p.unroll.flat none 0 = .ok (ops, n)) (s : σ) (f : Flags)
-    (hn : ¬ Op.Run W ops (s, f) none) :
-    ¬ p.Over W s ∧ (∀ t, ¬ p.Ends W s (.fail t)) ∧ ∀ t, (∃ f', Op.Run W ops (s, f) (some (t, f'))) ↔ p.Ends W s (.on t) := by
-  obtain ⟨h1, h2⟩ := flat_ok h s f
-  have hf : ∀ t, ¬ p.unroll.Ends W s (.fail t) := fun t ht => hn (h2.2 ⟨t, ht⟩)
-  obtain ⟨hv, e⟩ := unroll_ok hc hf
-  exact ⟨hv, fun t ht => hf t ((e _).2 ht), fun t => (h1 t).trans (e _)⟩
+    (hn : ¬ Op.Run W.filled ops (s, f) none) :
+    ¬ p.Over W s ∧ (∀ t, ¬ p.Ends W s (.fail t)) ∧ (∀ t, p.Ends W s (.on t) → ∃ f', Op.Run W ops (s, f) (some (t, f'))) ∧
+      (W.Total → ∀ t f', Op.Run W ops (s, f) (some (t, f')) → p.Ends W s (.on t)) := by
+  have hw := W.within_filled
+  have hW := W.filled_total
+  obtain ⟨h1, h2⟩ := flat_ok hW h s f
+  have hf : ∀ t, ¬ p.unroll.Ends W.filled s (.fail t) := fun t ht => hn (h2.2 ⟨t, ht⟩)
+  obtain ⟨hv, e⟩ := unroll_ok hW hc hf
+  refine ⟨fun h => hv (within_over hw p s h), fun t ht => hf t ((e _).2 (within_ends hw p s _ ht)), fun t ht => ?_, fun hT t f' ht => ?_⟩
+  · obtain ⟨f', h3⟩ := (h1 t).2 ((e _).2 (within_ends hw p s _ ht))
+    exact ⟨f', run_unfilled h3⟩
+  · rw [hT.filled] at h1 e
+    exact (e _).1 ((h1 t).1 ⟨f', ht⟩)
 
 end Flowtract.GoogleSql.Tree.Control
