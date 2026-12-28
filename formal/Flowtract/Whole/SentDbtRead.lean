@@ -352,6 +352,7 @@ theorem beside_read {x : Json} (ho : Adapter.Dbt.constraintOk x = true) (h1 : x.
     (h : besideColumn x = .ok y) : y = if x.getStr? "type" == some "not_null" then ["not null"] else [] := by
   unfold besideColumn at h
   unfold Adapter.Dbt.constraintOk at ho
+  replace ho := (Bool.and_eq_true_iff.1 ho).2
   cases ht : x.getStr? "type" with
   | none => rw [ht] at ho; simp at ho
   | some t =>
@@ -371,6 +372,7 @@ theorem after_read {x : Json} (ho : Adapter.Dbt.constraintOk x = true) (h2 : x.g
       [(match x.getStr? "name" with | none | some "" => "" | some n => "constraint " ++ n ++ " ") ++ "primary key (" ++ ", ".intercalate (((x.get? "columns").bind Json.strs?).getD []) ++ ") not enforced"] else [] := by
   unfold afterColumns at h
   unfold Adapter.Dbt.constraintOk at ho
+  replace ho := (Bool.and_eq_true_iff.1 ho).2
   cases ht : x.getStr? "type" with
   | none => rw [ht] at ho; simp at ho
   | some t =>

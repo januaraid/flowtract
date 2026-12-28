@@ -43,7 +43,7 @@ def Dbt.settingGrounds : List (Grounded (List Field)) :=
     { rule := topFields, grounds := [core "artifacts/schemas/manifest/v12/manifest.py", core "parser/manifest.py"] },
     { rule := metadataFields, grounds := [core "artifacts/schemas/manifest/v12/manifest.py", core "artifacts/schemas/base.py"] },
     { rule := sourceFields, grounds := [core "parser/sources.py", core "parser/manifest.py"] }, { rule := dependsOnFields, grounds := [core "compilation.py"] },
-    { rule := columnFields, grounds := [core "jsonschemas/resources/latest.json", core "parser/manifest.py"] }, { rule := seedFields, grounds := nodes },
+    { rule := columnFields, grounds := [core "jsonschemas/resources/latest.json", core "parser/manifest.py"] }, { rule := constraintFields, grounds := [core "jsonschemas/resources/latest.json"] }, { rule := seedFields, grounds := nodes },
     { rule := seedConfigFields, grounds := [written, bq] }, { rule := snapshotFields, grounds := [written, bq, core "artifacts/resources/v1/snapshot.py"] }, { rule := functionFields, grounds := nodes },
     { rule := functionConfigFields, grounds := [written, bq] }]
 

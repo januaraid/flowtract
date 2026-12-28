@@ -49,6 +49,8 @@ reading_noun dbtConfirmedVersions : "調べた dbt の版の一覧" := Adapter.D
 reading_noun dataformAllFields : "Dataform の読み取りが使うキーの表のすべて" := Adapter.Dataform.allFields
 reading_noun dbtAllFields : "dbt の読み取りが使うキーの表のすべて" := Adapter.Dbt.allFields
 reading_phrase fieldKeyOf (f : Adapter.Field) : "{f}のキーの名前" := f.key
+reading_phrase fieldTypedOf (f : Adapter.Field) : "{f}が、規則が値を読むキーなら、違う型の値を断るかどうか" := f.typed
+reading_noun dbtJudgedApart : "型を別の関数が確かめる、dbt のキーの名前の一覧" := Adapter.Dbt.judgedApart
 reading_phrase fieldRecordOf (f : Adapter.Field) : "{f}がツールの記録（設定ではないもの）かどうか" := f.record
 reading_phrase fieldWhyOf (f : Adapter.Field) : "{f}の分類の理由" := f.why
 reading_phrase fieldSettingOf (f : Adapter.Field) : "{f}の分類（影響なし・結果・実行・拒否のどれか）" := f.setting
@@ -198,6 +200,8 @@ reading_names Flowtract.Adapter.Dataform.steps_handed_over : "j" => "文書", "a
 reading_names Flowtract.Adapter.DeclaredUpdate.settled_plain : "u" => "宣言から決めた更新", "v" => "確定した更新", "s" => "更新の文の宣言", "cols" => "キーの列名"
 reading_names Flowtract.Adapter.DeclaredUpdate.settled_unknown : "u" => "宣言から決めた更新", "reason" => "拒否の理由", "r" => "答えの理由"
 reading_names Flowtract.Adapter.Dataform.settings_classified : "table" => "キーの表", "f" => "キーの定義"
+reading_names Flowtract.Adapter.Dataform.read_typed : "table" => "キーの表", "f" => "キーの定義"
+reading_names Flowtract.Adapter.Dbt.read_typed : "table" => "キーの表", "f" => "キーの定義"
 reading_names Flowtract.Adapter.Dataform.declaration_unsupported : "j" => "文書", "d" => "ソースの宣言", "ds" => "依存先の一覧", "n" => "読み取ったノード"
 reading_names Flowtract.Adapter.Dataform.sends_written : "t" => "テーブルの要素", "a" => "操作の要素", "path" => "実行の種類"
 reading_names Flowtract.Adapter.Dataform.premise_warned : "j" => "文書", "t" => "テーブルの要素", "x" => "確認する事実", "w" => "警告"

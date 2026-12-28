@@ -34,8 +34,12 @@ Verify the targets concerned again, and write the proofs over such variables aga
 ### Changed
 
 - **A value of the wrong type inside a setting is refused (4)**, where it could be read as a missing one: the text `"false"` or the number 0 as `transaction` of a dbt hook,
-  the text `"true"` as `enforced` of a contract, a hook without `sql`, and every other member with a declared type inside an object of a dbt or Dataform artifact. dbt itself
-  refuses such a `transaction` and `enforced` when it parses a project.
+  the text `"true"` as `enforced` of a contract or as `quote` of a column, a hook without `sql`, a primary key with `columns: "id"`, and every other member that is read inside
+  an object of a dbt or Dataform artifact. dbt itself refuses such a `transaction` and `enforced` when it parses a project. A `full_refresh` of a materialized view that is
+  neither true, false nor null is unusable input (3).
+- **dbt `persist_docs.columns` on a materialized view with described columns is refused (4)**: dbt changes the schema of the view after it created it, and BigQuery refuses that for a
+  materialized view. Switch `persist_docs.columns` off for the model. For the other kinds, a value written as a text (`"true"`) counts as switched on, as in dbt, also for the fact to
+  confirm about descriptions and policy tags.
 - **A `FOR` over an array with two or more rounds needs an ORDER BY** (`FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i`); without it, it is refused (4), also for
   `GENERATE_ARRAY`. `v0.1.0-dev.6` accepted it and took the elements in their order. The documentation of BigQuery does not say that `UNNEST` keeps this order, so a
   verification of a script whose result depends on the order of the rounds rested on something that is not guaranteed. Results of such scripts have to be verified again.

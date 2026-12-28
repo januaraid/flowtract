@@ -718,7 +718,7 @@ def isDependsOn (j : Json) : Bool :=
 def isDependsOnOpt (j : Json) : Bool :=
   match j.get? "nodes" with
   | some ns => isStrs ns
-  | none => true
+  | none => isObjOrNull j
 
 /-- Keys of a model of a supported kind.
 
@@ -983,7 +983,7 @@ def configFields (k : NodeKind) : List Field :=
         why := "not used: the model is not incremental" },
       { key := "on_schema_change", cls := .noEffect, initial := [.str "ignore"]
         why := "not used: the model is not incremental" },
-      { key := "full_refresh", cls := if k = .materializedView then .read else .noEffect
+      { key := "full_refresh", cls := if k = .materializedView then .read else .noEffect, shape := if k = .materializedView then isBoolOrNull else fun _ => true
         why := if k = .materializedView then "with true every run creates the view anew; otherwise dbt keeps the existing one"
           else "a table or view is replaced at every run" } ]) ++
   -- A table made by a model in Python (`isProgramTable`).
@@ -1027,8 +1027,8 @@ def hookFields : List Field :=
 
 意味: 設定の `partition_by` のキーの表。 -/
 def partitionFields : List Field :=
-  [ { key := "field", cls := .read, record := true }, { key := "data_type", cls := .read, record := true },
-    { key := "granularity", cls := .read, record := true }, { key := "range", cls := .read, record := true },
+  [ { key := "field", cls := .read, shape := isStr, record := true }, { key := "data_type", cls := .read, shape := isStr, record := true },
+    { key := "granularity", cls := .read, shape := isStr, record := true }, { key := "range", cls := .read, shape := isObjOrNull, record := true },
     { key := "time_ingestion_partitioning", cls := .feature [.null, .bool false]
       why := "the column is taken out of the table and becomes the ingestion time of its rows" },
     { key := "copy_partitions", cls := .premise [.null, .bool false]
@@ -1120,8 +1120,8 @@ constraints change what is run only with an enforced contract (`contractOf`).
 意味: 対応している種別のモデルの、列の記述（`columns` の要素）のキーの表。名前・型・引用・制約は、契約を
 強制するときだけ、実行に影響する。 -/
 def columnFields : List Field :=
-  [ { key := "name", cls := .read, record := true }, { key := "data_type", cls := .read, record := true },
-    { key := "quote", cls := .read, record := true },
+  [ { key := "name", cls := .read, shape := isStr, record := true }, { key := "data_type", cls := .read, shape := isStrOrNull, record := true },
+    { key := "quote", cls := .read, shape := isBoolOrNull, record := true },
     { key := "constraints", cls := .read, shape := isArr, carried := .execution
       why := "sent only with an enforced contract: not_null makes a run fail on a NULL; the other kinds are not enforced by BigQuery and are never a premise" },
     { key := "description", cls := .noEffect, record := true }, { key := "doc_blocks", cls := .noEffect, record := true },
@@ -1131,6 +1131,15 @@ def columnFields : List Field :=
     { key := "policy_tags", cls := .premise [.null, .arr []]
         "The account that runs the pipeline may read the column unmasked: the policy tags of a column change what other queries are allowed to see, not the rows that are stored."
       why := "column access control: the stored rows are unchanged, a reader can be refused or see masked values" } ]
+
+/-- Keys of a constraint, beside a column or of the model: `ColumnLevelConstraint` and `ModelLevelConstraint` of dbt-common 1.39.0.
+
+意味: 強制される契約の、制約 1 つのキーの表。`constraintOk` が、この表に照らす。 -/
+def constraintFields : List Field :=
+  [ { key := "type", cls := .read, shape := isStr, required := true, record := true }, { key := "name", cls := .read, shape := isStrOrNull, record := true },
+    { key := "expression", cls := .read, shape := isStrOrNull, record := true }, { key := "to", cls := .read, shape := isStrOrNull, record := true },
+    { key := "to_columns", cls := .read, shape := isStrs, record := true }, { key := "columns", cls := .read, shape := isStrs, record := true },
+    { key := "warn_unenforced", cls := .noEffect, record := true }, { key := "warn_unsupported", cls := .noEffect, record := true } ]
 
 /-- Keys of a seed.
 
@@ -1325,7 +1334,7 @@ def functionConfigFields : List Field :=
 def allFields : List (List Field) :=
   [nodeFields, configFields .table, configFields .view, configFields .materializedView, configFields .incremental, configFields (.other "model/table/python"),
     contractFields,
-    hookFields, partitionFields, topFields, metadataFields, sourceFields, dependsOnFields, columnFields,
+    hookFields, partitionFields, topFields, metadataFields, sourceFields, dependsOnFields, columnFields, constraintFields,
     seedFields, seedConfigFields, snapshotFields, functionFields, functionConfigFields]
 
 /-- 題名: dbt のどのキーの表でも、同じキーは一度だけ現れ、受け入れる・断る設定には必ず理由がある
@@ -1337,6 +1346,27 @@ def allFields : List (List Field) :=
 * `f` — その中の、キー一つの定義。例: `tags` の定義 -/
 theorem settings_classified : ∀ table ∈ allFields,
     (table.map (·.key)).Nodup ∧ ∀ f ∈ table, f.record = true ∨ f.why ≠ "" := by
+  decide +kernel
+
+/-- The read members whose tables name no type, because a function of their own refuses a value of the wrong type with a reason that names the forms: `headerProblems`;
+`DeclaredKey.ofJson` (`dbtStatement`); `listProblems`; `optionProblems`; for a snapshot `snapshotOf`; for a function `functionText?`, `functionTextProblems` and `grantProblems`.
+
+意味: 規則が読み、型を、キーの表でなく、そのための関数が確かめるキー。 -/
+def judgedApart : List String :=
+  ["sql_header", "unique_key", "predicates", "incremental_predicates", "partitions", "merge_update_columns", "merge_exclude_columns", "enable_refresh", "max_staleness",
+    "strategy", "updated_at", "check_cols", "hard_deletes", "invalidate_hard_deletes", "dbt_valid_to_current", "snapshot_meta_column_names",
+    "runtime_version", "entry_point", "packages", "grants"]
+
+/-- **No read member without a type.**
+
+題名: dbt のどのキーの表でも、規則が値を読むキーは、違う型の値を断る。例外は、型を確かめる関数の名前とともに挙げたキーだけである
+
+述べていないこと: 効果が無いと分類したキー（`description` など）の値を、説明のために読む所。例外のキーを、挙げた関数が本当に断ること。
+
+変数:
+* `table` — キーの表。例: 契約の制約のキーの表
+* `f` — その中の、キー一つの定義。例: `columns` の定義 -/
+theorem read_typed : ∀ table ∈ allFields, ∀ f ∈ table, f.typed = true ∨ f.key ∈ judgedApart := by
   decide +kernel
 
 /-- What has to be confirmed about a key that no rule knows.
@@ -1647,11 +1677,12 @@ def contractOf (e : Json) : List ContractColumn :=
 /-- dbt writes `not_null`, `primary_key` and `foreign_key` into the statement, `unique` and `check` not at all for BigQuery. The primary key is analysed with the creating
 statement (`keysOf`), a foreign key is not, because that needs the other table (`foreignProblems`). Nothing but names may stand in them.
 
-意味: 制約一つが、契約の意味を変えない形で書かれていること。文に書かれる主キーと外部キーでは、名前、列、参照先のどれも、名前だけからなる。 -/
+意味: 制約一つが、キーの表（`constraintFields`）に合い、契約の意味を変えない形で書かれていること。文に書かれる主キーと外部キーでは、名前、列、参照先のどれも、名前だけからなる。 -/
 def constraintOk (x : Json) : Bool :=
   let text (k : String) := (x.getStr? k).getD ""
   let names (k : String) := ((x.get? k).bind Json.strs?).getD []
   let plain := (text "name" == "" || nameText (text "name")) && (names "columns").all nameText
+  (classifyObject constraintFields "" x).isEmpty &&
   match x.getStr? "type" with
   | some "not_null" => (text "expression").isEmpty
   | some "primary_key" => plain && (text "expression").isEmpty
@@ -1967,6 +1998,11 @@ def switchedOn (key : String) (c : Json) : Bool :=
   | none | some .null | some (.bool false) | some (.str "") | some (.arr []) | some (.obj []) => false
   | some _ => true
 
+/-- dbt asks for the truth of the value, as Python has it, so that the text `"true"`, and `"false"` too, switches it on (`persist_column_docs`, dbt-core 1.12.8).
+
+意味: dbt が、列の説明を書き込むこと。`persist_docs.columns` が空でなく、記述された列がある。 -/
+def writesColumnDocs (e : Json) : Bool := ((configOf e).get? "persist_docs").any (switchedOn "columns") && !(columnEntries e).isEmpty
+
 /-- For a materialized view dbt takes the `description` of `config` only, if `persist_docs` is not empty. The description of an ordinary view and of a table is that of the model.
 
 意味: dbt が、テーブルかビューを作る文の `OPTIONS` に書く説明。書かなければ「なし」。 -/
@@ -1990,11 +2026,15 @@ def jsonEscaped (s : String) : String :=
 
 /-- The analyzer refuses the halves of a surrogate pair too; the rule stands here so that the reason names the setting and the way out.
 
-意味: `persist_docs` が書き込む説明のうち、BigQuery が許す長さを超えるものと、dbt が GoogleSQL の文字列として書けない文字（U+FFFF より後ろの文字。絵文字など）のあるもの。列の説明は API で付くので、どの文字でもよい。 -/
+意味: `persist_docs` が書き込む説明のうち、BigQuery が許す長さを超えるものと、dbt が GoogleSQL の文字列として書けない文字（U+FFFF より後ろの文字。絵文字など）のあるもの。列の説明は API で付くので、どの文字でもよい。
+マテリアライズドビューの列の説明も挙げる。dbt は、どの種類でも、作ったあとに `update_table` でスキーマを送る（`persist_docs`、`update_columns`、dbt-bigquery 1.12.5）が、BigQuery は、マテリアライズドビューではそれを拒む
+（2026-12-28 に、API で 1 度観測した）。 -/
 def docProblems (e : Json) : List (String × String) :=
   let columns := if ((configOf e).get? "persist_docs").any (switchedOn "columns") then (columnEntries e).filterMap (·.2.getStr? "description") else []
   (((writtenDescription e).toList.filter (GoogleSql.descriptionTooLong false)).map fun s =>
       ("the description is longer than the 16,384 characters BigQuery allows for a table, and persist_docs writes it", toString s.length)) ++
+  (if kindOf e == .materializedView && writesColumnDocs e then
+    [("config.persist_docs.columns of a materialized view with described columns: dbt writes the descriptions and policy tags by changing the schema after it created the view, and BigQuery refuses that for a materialized view (\"Schema update for materialized views is not supported.\"); switch persist_docs.columns off for this model", "")] else []) ++
   ((columns.filter (GoogleSql.descriptionTooLong true)).map fun s =>
       ("the description of a column is longer than the 1,024 characters BigQuery allows, and persist_docs.columns writes it", toString s.length)) ++
   ((writtenDescription e).toList.filter fun s => s.toList.any fun c => decide (0xFFFF < c.val)).map fun s =>
@@ -2215,9 +2255,9 @@ def grantPremises (e : Json) : List (String × String) :=
 def columnDocsPremise : String :=
   "After the table or view is written, dbt writes the descriptions of the documented columns and with them their policy tags: those that policy_tags names, and none where it names none. The stored rows are unchanged, but which values a reader sees can change. Confirm outside that BigQuery accepts this, and that the readers, the later models among them, can read the columns unmasked."
 
-/-- 意味: `persist_docs` が列の説明を書き込み、記述された列があるときの、外で確認する事実。 -/
+/-- 意味: `persist_docs` が列の説明を書き込み、記述された列があるときの、外で確認する事実。マテリアライズドビューでは、前提にせず断る（`docProblems`）。 -/
 def columnDocsPremises (e : Json) : List (String × String) :=
-  if (((configOf e).get? "persist_docs").bind (·.get? "columns")).bind Json.bool? = some true ∧ !(columnEntries e).isEmpty then
+  if kindOf e != .materializedView && writesColumnDocs e then
     [("config.persist_docs", columnDocsPremise)] else []
 
 /-- 意味: 最新の版のために dbt が書くビューの、テーブル名の部分。設定 `latest_version_pointer` の `alias`、書かれていなければモデルの名前。 -/
@@ -4183,13 +4223,10 @@ def keptPremise : String :=
 def readableAtStartPremise : String :=
   "BigQuery refuses every read of a materialized view after a table it reads was deleted or replaced, until the view is created again. To be confirmed outside Flowtract: when a run starts, an existing view can be read, that is, since it was created nothing deleted or replaced a source it reads, a seed (`dbt seed` and `dbt build` delete and load it again), or an incremental table or snapshot of the project (a run with `--full-refresh` that selects such a table also has to select the view)."
 
-/-- 意味: マテリアライズドビューのモデルについて、外で確認する事実。問い合わせと列の説明を BigQuery が受け付けることと、dbt が既にあるビューを残すときの 2 つの前提。 -/
+/-- 意味: マテリアライズドビューのモデルについて、外で確認する事実。問い合わせを BigQuery が受け付けることと、dbt が既にあるビューを残すときの 2 つの前提。 -/
 def materializedPremises (e : Json) : List (String × String) :=
   if kindOf e = .materializedView then
     [("config.materialized", "BigQuery accepts the query for a materialized view.")] ++
-    (if (((configOf e).get? "persist_docs").bind (·.get? "columns")).bind Json.bool? = some true ∧ !(columnEntries e).isEmpty then
-      [("config.persist_docs", "The descriptions of the columns are written after the creation; that BigQuery accepts this for a materialized view was not confirmed.")]
-      else []) ++
     (if viewKept e then
       [("config.full_refresh", keptPremise), ("depends_on", readableAtStartPremise)]
       else [])
