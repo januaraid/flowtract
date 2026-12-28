@@ -109,12 +109,12 @@ def calledNames : List Token → List Token → List String
     (if n = "" || Tokens.notCalls.contains n || (wordBehind before).any Tokens.namesNoCall.contains then [] else [n]) ++ calledNames (.sign '(' :: before) ts
   | before, t :: ts => calledNames (t :: before) ts
 
-/-- 意味: 直前に `SAFE.` の付いた呼び出しのうち、契約でしか意味を与えられない関数の名前（大文字）。`before` は、読んだ語（後ろから）。 -/
+/-- 意味: 直前に `SAFE.` の付いた呼び出しのうち、契約を書いても変換が受け付けない関数の名前（大文字）。解析器が初めから持つ関数は、契約があれば受け付けるので、入らない。`before` は、読んだ語（後ろから）。 -/
 def safeNames : List Token → List Token → List String
   | _, [] => []
   | before, .sign '(' :: ts =>
     (match Feature.after? "SAFE." (GoogleSql.Tree.nameBefore before) with
-    | some n => if contractible n then [n] else []
+    | some n => if contractible n && !Translate.isOwn n then [n] else []
     | none => []) ++ safeNames (.sign '(' :: before) ts
   | before, t :: ts => safeNames (t :: before) ts
 

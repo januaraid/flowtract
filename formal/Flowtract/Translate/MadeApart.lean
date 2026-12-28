@@ -180,7 +180,6 @@ theorem made_one {sha : ByteArray → String} {i : StepInput} {cs : List Contrac
       split at hc
       · cases hc
       · cases hc
-        exact made_apart (fun c hc => by
-          obtain ⟨c', h1, rfl⟩ := List.mem_map.1 hc; exact contractsOfJson_declared hd c' h1) h h' x x' t t'
+        exact made_apart (withKnown_all (contractsOfJson_declared hd) (fun _ _ h => h) fun _ h => h) h h' x x' t t'
 
 end Flowtract.Translate

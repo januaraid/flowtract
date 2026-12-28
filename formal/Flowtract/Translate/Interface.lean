@@ -78,7 +78,8 @@ def requiredColumns (t : Schema.Table) : List Nat :=
 * `digest` — 契約の全体（条項の命題と、それが参照する定義を含む）の識別値。
 * `effect` — 契約が、スクリプトの呼び出す処理の効果を述べるなら、その処理と、結果の行き先。
 * `made` — プロジェクトの定数にはなく、Flowtract が呼び出しの形と参照文書から作った契約であること（`ContractDecl.builtin`）。そのとき `index` は何も指さない。
-* `knows` — 相手が、値を定めきっていない組み込み関数なら、その関数。相手の名前と引数の型から決まり（`knownFn?`）、プロジェクトの契約には書かれていない。 -/
+* `knows` — 相手が、値を定めきっていない組み込み関数なら、その関数。相手の名前と引数の型から決まり（`knownFn?`）、プロジェクトの契約には書かれていない。
+* `guarded` — プロジェクトの契約そのものでなく、それから Flowtract が作った、`SAFE.` を付けた呼び出しの契約であること（`Core.Contract.guarded`）。`index` は、元の契約を指す。 -/
 structure ContractDecl where
   index : Nat
   callee : Callee
@@ -94,6 +95,7 @@ structure ContractDecl where
   fixed : List Core.Fixed := []
   made : Bool := false
   knows : Option Core.BuiltinFn := none
+  guarded : Bool := false
   deriving DecidableEq
 
 /-- 意味: 契約 `c` のデータの部分が、読み取ったとおりであること。 -/
@@ -116,20 +118,24 @@ def ContractDecl.builtin (d : ContractDecl) : Core.Contract :=
       | .tables ts _ => Core.Clause.searched (ts.map (·.length)) d.options
       | _ => fun _ _ => True }
 
-/-- 意味: 契約のデータの部分 `d` が指す契約。プロジェクトの契約の定数 `all` にあるものか、Flowtract が作ったもの。 -/
+/-- 意味: 契約のデータの部分 `d` が指す契約。プロジェクトの契約の定数 `all` にあるものか、それから作った `SAFE.` を付けた呼び出しの契約か、文書から作ったもの。 -/
 def ContractDecl.of? (d : ContractDecl) (all : List Core.Contract) : Option Core.Contract :=
-  if d.made then some d.builtin else all[d.index]?
+  if d.made then some d.builtin else (all[d.index]?).map fun x => if d.guarded then x.guarded else x
 
 /-- 題名: Flowtract が作る契約は、いつも満たせる
 
 It permits a failure for every argument, so it never makes a goal vacuous. -/
 theorem ContractDecl.builtin_realizable (d : ContractDecl) : d.builtin.Realizable := Core.Contract.realizable_of_fails fun _ _ => trivial
 
-theorem ContractDecl.of?_mem {d : ContractDecl} {all : List Core.Contract} {x : Core.Contract} (h : d.of? all = some x) : x ∈ all ∨ (d.made = true ∧ x = d.builtin) := by
+theorem ContractDecl.of?_mem {d : ContractDecl} {all : List Core.Contract} {x : Core.Contract} (h : d.of? all = some x) : (x ∈ all ∨ ∃ y ∈ all, x = y.guarded) ∨ (d.made = true ∧ x = d.builtin) := by
   unfold of? at h
   split at h
   · rename_i hm; exact .inr ⟨hm, (Option.some.inj h).symm⟩
-  · exact .inl (List.mem_of_getElem? h)
+  · obtain ⟨y, h1, rfl⟩ := Option.map_eq_some_iff.1 h
+    have h1 := List.mem_of_getElem? h1
+    split
+    · exact .inl (.inr ⟨y, h1, rfl⟩)
+    · exact .inl (.inl h1)
 
 /-- 意味: 契約 `c` のデータを、ノード `reader` が実行の後の読み取りである証明目標に置く形にしたもの。そのようなノードが無ければ、そのまま。 -/
 def ContractDecl.apart (reader : Option String) (c : ContractDecl) : ContractDecl :=

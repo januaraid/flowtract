@@ -389,8 +389,28 @@ def knownFn? (c : ContractDecl) : Option Core.BuiltinFn := match c.form with
     | _ => none
   | _ => none
 
-/-- 意味: 契約の並びに、相手が、値を定めきっていない組み込み関数なら、その関数を書き加えたもの。 -/
-def withKnown (cs : List ContractDecl) : List ContractDecl := cs.map fun c => { c with knows := knownFn? c }
+/-- 意味: 契約の相手が、解析器が初めから持ち、Flowtract が意味を与えていない、値を 1 つ返す組み込み関数であること。`SAFE.` を付けた呼び出しの契約を作れるのは、これだけである。
+BigQuery は、利用者の関数、集約関数、窓関数に `SAFE.` を付けることを認めない。 -/
+def guardable (c : ContractDecl) : Bool :=
+  isOwn c.callee.fn && (match c.form with | .scalar .. => true | _ => false) && c.knows.isNone && c.consts = []
+
+/-- 意味: 契約 `c` から作った、`SAFE.` を付けた呼び出しの契約のデータ。 -/
+def ContractDecl.guard (c : ContractDecl) : ContractDecl := { c with callee := c.callee.guarded, digest := "SAFE. " ++ c.digest, guarded := true }
+
+/-- 意味: 契約の並びに、相手が、値を定めきっていない組み込み関数なら、その関数を書き加え、`SAFE.` を付けた呼び出しの契約（`guardable`）を加えたもの。 -/
+def withKnown (cs : List ContractDecl) : List ContractDecl :=
+  let ks := cs.map fun c => { c with knows := knownFn? c }
+  ks ++ (ks.filter guardable).map (·.guard)
+
+/-- What is true of every contract as the project declares it, and rests on neither of the two things added here, is true of all. -/
+theorem withKnown_all {P : ContractDecl → Prop} {cs : List ContractDecl} (h : ∀ c ∈ cs, P c) (h1 : ∀ c f, P c → P { c with knows := f }) (h2 : ∀ c, P c → P c.guard) :
+    ∀ c ∈ withKnown cs, P c := by
+  intro c hc
+  rcases List.mem_append.1 hc with hc | hc
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc; exact h1 _ _ (h x hx)
+  · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hc
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 (List.mem_filter.1 hy).1
+    exact h2 _ (h1 _ _ (h x hx))
 
 /-- 意味: 契約 1 つを断る理由。 -/
 def refusal (c : ContractDecl) : List DeclareRefusal :=
@@ -557,9 +577,25 @@ def Registration.extern (r : Registration) (c : ContractDecl) : Tree.Extern wher
   repeats := c.same.isSome
   exact := c.made
 
+/-- 意味: 解析器が初めから持つ関数についての契約 `c` が答える呼び出しの名前。`SAFE.` を付けた呼び出しの契約では、目印（`Tree.safeMark`）を前に付ける。 -/
+def ownName (c : ContractDecl) : String := if c.guarded then Tree.safeMark ++ ownAnswered c.callee.fn else ownAnswered c.callee.fn
+
+/-- No such name counts as one with a meaning: the mark is in no name the analyzer or the reader gives. -/
+theorem ownName_unknown {c : ContractDecl} (h : isOwn c.callee.fn = true) : Tree.hasMeaning (ownName c) = false := by
+  unfold ownName
+  split
+  · cases hm : Tree.hasMeaning (Tree.safeMark ++ ownAnswered c.callee.fn) with
+    | false => rfl
+    | true =>
+      obtain ⟨q, hq, s, e⟩ := Tree.hasMeaning_own hm
+      have e := congrArg (fun x : String => x.toList.head?) e
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+      rcases hq with rfl | rfl <;> simp [Tree.safeMark] at e
+  · exact (of_decide_eq_true h).2
+
 /-- 意味: 解析器が初めから持つ関数についての契約 `c` の対応。名前と、引数と結果の型で見分ける。 -/
 def ownExtern (c : ContractDecl) : Tree.Extern where
-  name := ownAnswered c.callee.fn
+  name := ownName c
   context := none
   contract := c.contract
   spelling := none
@@ -629,8 +665,8 @@ theorem extern_not_added (tables : List Schema.Table) (cs : List ContractDecl) (
     omega
   · obtain ⟨d, hd, rfl⟩ := List.mem_map.1 he
     obtain ⟨-, h4⟩ := List.mem_filter.1 hd
-    have h5 := (of_decide_eq_true h4).2
-    rw [show ownAnswered d.callee.fn = n from h1, hn] at h5
+    have h5 := ownName_unknown h4
+    rw [show ownName d = n from h1, hn] at h5
     cases h5
 
 theorem place_of {fn : String} {p : Place} (h : p ∈ (names fn).getD []) : ':' ∉ p.name.toList ∨ p.name.toList.head? = some 'n' ∨ p.name.toList.head? = some 't' := by
@@ -744,9 +780,7 @@ theorem externs_not_builtin (cs : List ContractDecl) :
     obtain ⟨c, _, rfl⟩ := List.mem_map.1 he
     exact absurd hs (answered_not_builtin hr (.head _) s)
   · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 he
-    have := (List.mem_filter.1 hc).2
-    simp only [isOwn, decide_eq_true_eq] at this
-    exact ⟨rfl, this.2⟩
+    exact ⟨rfl, ownName_unknown (List.mem_filter.1 hc).2⟩
 
 /-- No contract answers a function whose name has a meaning. -/
 theorem known_no_contract (tables : List Schema.Table) (cs : List ContractDecl) {f : Tree.Fn} (hk : Tree.hasMeaning f.name = true) :
@@ -761,7 +795,7 @@ theorem known_no_contract (tables : List Schema.Table) (cs : List ContractDecl) 
     obtain ⟨q, hq, s, hs⟩ := Tree.hasMeaning_own hk
     exact answered_not_builtin hr hq s hs
   · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 he
-    have := (of_decide_eq_true (List.mem_filter.1 hc).2).2
+    have := ownName_unknown (List.mem_filter.1 hc).2
     exact absurd (hk.symm.trans this) nofun
 
 /-- 題名: 変換が契約なしで意味を与える呼び出しに、契約が結び付くことは無い
@@ -786,10 +820,10 @@ theorem externs_declared {cs : List ContractDecl} {e : Tree.Extern} (h : e ∈ e
     exact ⟨d, (List.mem_filter.1 hd).1, rfl⟩
 
 /-- 意味: 解析器の答えの中の名前 `n` とシグネチャ `g` の呼び出しが、契約 `d` の関数の呼び出しであること。宣言した関数では、答えが述べる番号が、その関数の
-登録の番号である。解析器が初めから持つ関数では、名前がその関数の名前で、引数と結果の型が契約のとおりであり、Flowtract はその関数に意味を与えていない。 -/
+登録の番号である。解析器が初めから持つ関数では、名前がその関数の名前（`SAFE.` を付けた呼び出しの契約では、その前に目印を付けたもの）で、引数と結果の型が契約のとおりであり、Flowtract はその関数に意味を与えていない。 -/
 def IsCallOf (cs : List ContractDecl) (n : String) (g : Tree.Sig) (d : ContractDecl) : Prop :=
   (∃ r ∈ registrations cs, (r.context : Int) = g.context ∧ r.answered = n ∧ d ∈ r.decls ∧ d.callee.fn = r.fn) ∨
-    (n = ownAnswered d.callee.fn ∧ Tree.hasMeaning n = false ∧ Tree.Extern.answers.expandedTypes g = d.form.input.map some ∧
+    (n = ownName d ∧ Tree.hasMeaning n = false ∧ Tree.Extern.answers.expandedTypes g = d.form.input.map some ∧
       g.ret.type.bind Tree.Ty.sql? = d.form.output.head?)
 
 theorem answers_call {cs : List ContractDecl} {e : Tree.Extern} (h : e ∈ externs cs) {g : Tree.Sig} (ha : e.answers g = true) :
@@ -802,9 +836,8 @@ theorem answers_call {cs : List ContractDecl} {e : Tree.Extern} (h : e ∈ exter
     exact of_decide_eq_true ha
   · obtain ⟨d, hd, rfl⟩ := List.mem_map.1 h
     obtain ⟨h1, h2⟩ := List.mem_filter.1 hd
-    simp only [isOwn, decide_eq_true_eq] at h2
     obtain ⟨h3, h4⟩ := of_decide_eq_true ha
-    exact ⟨d, h1, rfl, .inr ⟨rfl, h2.2, h3, h4⟩⟩
+    exact ⟨d, h1, rfl, .inr ⟨rfl, ownName_unknown h2, h3, h4⟩⟩
 
 /-- 題名: 表関数でない呼び出しに対して見つかる契約は、答えが述べた関数についての契約である
 
@@ -825,6 +858,60 @@ theorem extern_registered {cs : List ContractDecl} {D : Tree.Decls} (hD : D.exte
   obtain ⟨⟨rfl, h3⟩, h4⟩ := h2
   obtain ⟨d, h5, h6, h7⟩ := answers_call (List.mem_of_find?_eq_some h1) h4
   exact ⟨d, h5, h6, by rw [h6] at h3; exact h3, h7⟩
+
+/-- The name of a registration does not begin with the mark. -/
+theorem answered_no_mark {cs : List ContractDecl} {r : Registration} (hr : r ∈ registrations cs) (s : String) : r.answered ≠ Tree.safeMark ++ s := by
+  intro hs
+  unfold Registration.answered at hs
+  split at hs
+  · have h1 := place_of (registered hr).1
+    rw [hs, String.toList_append] at h1
+    simp [Tree.safeMark] at h1
+  · have hs := congrArg String.toList hs
+    simp only [String.toList_append] at hs
+    have key : ∀ g ∈ "routine" :: "BigQuery" :: namespaces, g.toList ++ ":".toList ++ r.place.name.toList ≠ Tree.safeMark.toList ++ s.toList := by
+      intro g hg e
+      simp only [namespaces, GoogleSql.functionSpaces, List.mem_cons, List.not_mem_nil, or_false] at hg
+      rcases hg with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp [Tree.safeMark] at e
+    refine key (groupOf r.place) ?_ hs
+    unfold groupOf
+    split
+    · split <;> simp
+    · split
+      · rename_i h1; exact .tail _ (.tail _ h1)
+      · exact .head _
+    · exact .head _
+
+/-- **A call with `SAFE.` gets the contract made for it**, and only a function the analyzer has itself has one.
+
+題名: `SAFE.` を付けた外部の関数の呼び出しは、その関数の契約から、`SAFE.` を付けた呼び出しのために作った契約だけに結び付く
+
+変数:
+* `cs` — 契約の並び
+* `D` — 変換が使う宣言
+* `f` — 解析器の答えの中の、`SAFE.` を付けて呼ばれた関数
+* `g` — 変換が選んだ、呼び出しの相手 -/
+theorem safe_callee {cs : List ContractDecl} {D : Tree.Decls} (hD : D.externs = externs cs) {f : Tree.Fn} (hf : f.safe = true) {g : Core.Callee}
+    (h : Tree.scalarCallee D f = some g) : ∃ d ∈ cs, d.guarded = true ∧ f.name = ownAnswered d.callee.fn ∧ g = d.callee := by
+  unfold Tree.scalarCallee at h
+  simp only [hf, ↓reduceIte, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨-, -, c, h1, h2⟩ := h
+  obtain ⟨d, hd, rfl, -, hc⟩ := extern_registered hD h1
+  have hg : g = d.callee := by
+    split at h2
+    · split at h2 <;> cases h2; rfl
+    · cases h2
+  rcases hc with ⟨r, hr, -, h3, -⟩ | ⟨h3, -⟩
+  · exact absurd h3 (answered_no_mark hr _)
+  · unfold ownName at h3
+    split at h3
+    · rename_i hy
+      refine ⟨d, hd, hy, ?_, hg⟩
+      have h3 := congrArg String.toList h3
+      simp only [String.toList_append, List.append_cancel_left_eq] at h3
+      exact String.toList_inj.1 h3
+    · have h3 := congrArg (fun x : String => x.toList.head?) h3
+      simp [ownAnswered, Tree.safeMark] at h3
 
 /-- 題名: 表関数の呼び出しに対して見つかる契約は、答えが述べた関数と、渡されたモデル、列、定数の引数の型と値についての契約である
 
@@ -1176,7 +1263,7 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
     Except (List AskRefusal) Msg := do
   let ts ← (tableEntries tables).mapError fun r => [.table r]
   let es := ts ++ ownFunctions sql ++ contractEntries (declaredIn cs sql) sql
-  let bad := (refusals (cs.filter (!·.made))).map .contract ++
+  let bad := (refusals (cs.filter fun c => !c.made && !c.guarded)).map .contract ++
     (tables.filter fun t => !distinctNames (t.columns.map (·.name))).map (.columns ·.table) ++
     (confused es).map fun x => .confused x.1 x.2
   if bad ≠ [] then .error bad

@@ -1736,7 +1736,7 @@ def reportItems (i : Input) (r : Report) : ItemKind → List ReportItem
   | .unmatchedEvidence => r.unmatched.map .unmatched
   | .outsidePremises => (printedPremises i r).map .premise
   | .readingWarnings => i.translation.warnings.map .warning
-  | .unusedContracts => (i.translation.unusedContracts.filter (!·.made)).map .unusedContract
+  | .unusedContracts => (i.translation.unusedContracts.filter (i.translation.unusedShown)).map .unusedContract
   | .ordering => i.translation.ordering.map .ordering
   | .unreadDependencies => i.translation.unread.map fun x => .unread x.1 x.2
   | .readings => (i.translation.readings.filter (·.apart)).map .reading
@@ -2776,7 +2776,7 @@ def contractLean (c : ContractDecl) : String :=
     (match c.effect with
       | none => ""
       | some e => ",\n      effect := some ⟨" ++ leanStr e.statement ++ ", " ++ (match e.reads with | [] => "[]" | ts => "[" ++ ", ".intercalate (ts.map leanStr) ++ "]") ++ ", " ++
-          (match e.gives with | .table t => ".table " ++ leanStr t | .newTable t => ".newTable " ++ leanStr t | .result i => ".result " ++ toString i | .nothing => ".nothing") ++ "⟩") ++ (if c.made then ", made := true" else "") ++ " }"
+          (match e.gives with | .table t => ".table " ++ leanStr t | .newTable t => ".newTable " ++ leanStr t | .result i => ".result " ++ toString i | .nothing => ".nothing") ++ "⟩") ++ (if c.made then ", made := true" else "") ++ (if c.guarded then ", guarded := true" else "") ++ " }"
 
 /-- 意味: 複数の文が読む入力の名前と、その読み取りの名前の一覧を、Lean のソースにしたもの。無ければ空文字列。 -/
 def amongLean (ms : List (String × List String)) : String :=

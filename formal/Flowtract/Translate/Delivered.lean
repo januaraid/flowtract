@@ -941,6 +941,10 @@ def states (d : Delivered) : List Schema.Table := (d.nodes.filter (·.hasState))
 /-- 意味: 場合 `p` に、実行の前に在るテーブル。 -/
 def present (d : Delivered) (p : String → Branch) : List Schema.Table := d.states.filter fun t => (p t.table).present
 
+/-- 意味: 閉包が呼ばない契約のうち、報告に「呼ばない」と挙げるもの。Flowtract が作った契約は挙げない。`SAFE.` を付けた呼び出しだけがある関数の契約は、それから作った契約が
+前提になっているので、挙げない。 -/
+def unusedShown (d : Delivered) (c : ContractDecl) : Bool := !c.made && !c.guarded && !d.contracts.any fun x => x.guarded && x.index == c.index
+
 /-- 意味: 対象が、パイプラインのテーブルを読む論理ビューか、マテリアライズドビューであるときの、その名前。実行の後に読むノードである（`Translate.settled`）。 -/
 def reader (d : Delivered) : Option String :=
   if d.nodes.any fun n => n.name = d.target && (n.kind = Adapter.kindName .view || n.kind = Adapter.kindName .materializedView) && !n.view then some d.target else none
@@ -1098,7 +1102,7 @@ private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, c.
 * `all` — プロジェクトの契約の定数
 * `n` — 対象のビュー
 * `k` — 契約の相手が、値を定めきっていない組み込み関数なら、その関数 -/
-theorem reader_contracts (ha : d.ContractsOk all) {n : String} (hr : d.reader = some n) : ∀ c ∈ d.contractsOf all, ∃ x, (x ∈ all ∨ ∃ y ∈ d.goalContracts, y.made = true ∧ x = y.builtin) ∧ ∃ k, c = Core.Contract.apart n { x with about := fun _ => k } := by
+theorem reader_contracts (ha : d.ContractsOk all) {n : String} (hr : d.reader = some n) : ∀ c ∈ d.contractsOf all, ∃ x, ((x ∈ all ∨ ∃ y ∈ all, x = y.guarded) ∨ ∃ y ∈ d.goalContracts, y.made = true ∧ x = y.builtin) ∧ ∃ k, c = Core.Contract.apart n { x with about := fun _ => k } := by
   intro c hc
   obtain ⟨z, hz, h1⟩ := List.mem_filterMap.1 hc
   obtain ⟨x, h2, rfl⟩ := Option.map_eq_some_iff.1 h1

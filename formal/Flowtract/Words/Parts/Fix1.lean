@@ -48,7 +48,17 @@ reading_phrase fxSuits (c : Core.Contract) (vs : Row) (r : Except Err Value) : "
 reading_phrase fxAnswered (r : Except Err Value) : "値か失敗{r}を、契約の述べる形（1 行 1 列の表か、失敗）にしたもの" := answered r
 reading_phrase fxCalled (cs : List Core.Contract) (qs : List Rel) : "計画{qs}のどれかが使う、契約{cs}の相手と外部の処理の一覧" := called cs qs
 reading_phrase fxKnownFn (c : Translate.ContractDecl) : "契約のデータ{c}の相手である、性質だけが分かっている組み込み関数（そうでなければ値なし）" := Translate.knownFn? c
-reading_phrase fxWithKnown (cs : List Translate.ContractDecl) : "契約のデータ{cs}に、相手である、性質だけが分かっている組み込み関数を書き加えたもの" := Translate.withKnown cs
+reading_phrase fxWithKnown (cs : List Translate.ContractDecl) : "契約のデータ{cs}に、相手である、性質だけが分かっている組み込み関数を書き加え、SAFE. を付けた呼び出しの契約を加えたもの" := Translate.withKnown cs
+reading_phrase fxGuardedCallee (f : Callee) : "SAFE. を付けた{f}" := f.guarded
+reading_phrase fxGuardedAnswer (o : Except Err Table) : "{o}の失敗を、値が NULL の 1 行 1 列に替えたもの" := Answer.guarded o
+reading_phrase fxGuardedContract (c : Core.Contract) : "{c}から作った、SAFE. を付けた呼び出しの契約" := c.guarded
+reading_phrase fxGuardedDecl (c : Translate.ContractDecl) : "{c}が、SAFE. を付けた呼び出しのために作ったものであること" := c.guarded
+reading_phrase fxOwnAnswered (fn : String) : "GoogleSQL の関数{fn}の、解析器での名前" := Translate.ownAnswered fn
+reading_noun fxGuardedAsk : "SAFE. を付けた呼び出しのために作った契約について、確認すること" := Translate.guardedAsk
+reading_names Flowtract.GoogleSql.Core.Contract.guarded_permits : "c" => "関数の契約", "ps" => "引数の型", "t" => "結果の型", "a" => "引数", "o" => "元の答え", "o'" => "SAFE付きの答え"
+reading_names Flowtract.GoogleSql.Core.Contract.guarded_answers : "c" => "関数の契約", "w" => "世界", "s" => "呼び出しの場所", "a" => "引数", "t" => "結果"
+reading_names Flowtract.GoogleSql.Core.Contract.guarded_realizable : "c" => "関数の契約", "ps" => "引数の型", "t" => "結果の型"
+reading_names Flowtract.Translate.safe_callee : "cs" => "契約の一覧", "D" => "変換の宣言", "f" => "呼ばれた関数", "g" => "呼び出しの相手", "d" => "契約の1つ"
 reading_phrase fxNoCapitals (w : RunWorld) (db : Database) (t : Table) : "{w}と入力{db}について、{t}のどの行も 2 つの値を持ち、どちらの文字列にも A から Z の大文字が無い" := Cases.KnownFunction.NoCapitals w db t
 reading_noun fxKnownDecls : "国名の列だけを持つ顧客テーブルと、LOWER の契約" := Cases.KnownFunction.decls
 reading_noun fxKnownNodes : "国名を LOWER と SAFE.LOWER で小文字にした表だけのパイプライン" := Cases.KnownFunction.nodes

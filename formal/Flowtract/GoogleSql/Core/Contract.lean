@@ -474,6 +474,84 @@ end Contract
 /-- 意味: 契約 `c` のうち、1 回の実行の全体についての約束から、実行の後の読み取りであるノード `n` を除いたもの。ほかの条項は、そのままである。 -/
 def Contract.apart (n : String) (c : Contract) : Contract := { c with same := c.same.map (·.apart n) }
 
+/-- 意味: `SAFE.` を付けて呼ぶ関数 `f` を、付けない呼び出しと見分ける相手。 -/
+def Callee.guarded (f : Callee) : Callee := { f with variant := "SAFE." ++ f.variant }
+
+/-- 意味: `SAFE.` を付けた呼び出しの答え。付けない呼び出しが失敗すれば、値が NULL の 1 行 1 列。成功すれば、その答えのまま。 -/
+def Answer.guarded : Except Err Table → Except Err Table
+  | .ok t => .ok t
+  | .error _ => .ok [[none]]
+
+/-- **The contract of a call written with `SAFE.`**, made from the contract of the function: NULL exactly where the contract permits a failure, and otherwise what it permits. The function
+without `SAFE.` and with it are two callees; that both give the same value for the same argument is not said, which only makes a goal ask for more.
+
+意味: 値を 1 つ返す関数の契約 `c` から作った、`SAFE.` を付けた呼び出しの契約。`c` が失敗を許す引数では、結果が NULL でもよい。そのほかに返りうるのは、`c` が許す値だけである。
+この呼び出しは失敗しない。 -/
+def Contract.guarded (c : Contract) : Contract :=
+  { c with
+    callee := c.callee.guarded
+    allows := fun a t => c.allows a t ∨ (c.fails a ∧ t = [[none]])
+    fails := fun _ => False }
+
+/-- 題名: `SAFE.` を付けた呼び出しの契約は、付けない呼び出しの答えの、失敗だけを NULL に替えたものを許し、それだけを許す
+
+**Exactly in place of a permitted failure**: the made contract permits what a permitted answer becomes when its failure is NULL, and nothing else.
+
+変数:
+* `c` — 値を 1 つ返す関数の契約
+* `a` — 引数
+* `o` — 付けない呼び出しの答え
+* `o'` — `SAFE.` を付けた呼び出しの答え -/
+theorem Contract.guarded_permits {c : Contract} (hf : ∃ ps t, c.form = .scalar ps t) (a : Args) (o' : Except Err Table) :
+    c.guarded.Permits a o' ↔ ∃ o, c.Permits a o ∧ o' = Answer.guarded o := by
+  obtain ⟨ps, u, hf⟩ := hf
+  have hs : c.Shape a [[none]] := by
+    unfold Contract.Shape
+    rw [hf]
+    exact ⟨fun r hr => by cases List.mem_singleton.1 hr; exact ⟨trivial, trivial⟩, rfl⟩
+  constructor
+  · intro h
+    match o', h with
+    | .error _, h => exact h.2.elim
+    | .ok t, ⟨h1, .inl h2⟩ => exact ⟨.ok t, ⟨h1, h2⟩, rfl⟩
+    | .ok _, ⟨_, .inr ⟨h2, h3⟩⟩ => exact ⟨.error .external, ⟨rfl, h2⟩, by rw [h3]; rfl⟩
+  · rintro ⟨o, h, rfl⟩
+    match o, h with
+    | .ok t, ⟨h1, h2⟩ => exact ⟨h1, .inl h2⟩
+    | .error _, ⟨_, h2⟩ => exact ⟨hs, .inr ⟨h2, rfl⟩⟩
+
+/-- 題名: `SAFE.` を付けた呼び出しの契約に従う世界では、その呼び出しは失敗せず、結果は、関数の契約が許す値か、関数の契約が失敗を許す引数での NULL である
+
+変数:
+* `c` — 値を 1 つ返す関数の契約
+* `w` — 外部の処理の世界
+* `s` — 呼び出しの場所
+* `a` — 引数 -/
+theorem Contract.guarded_answers {c : Contract} {w : World} (h : c.guarded.Holds w) (s : Site) {a : Args} (ha : c.TypedArgs a) :
+    ∃ t, w.ext s c.callee.guarded a = .ok t ∧ (c.Permits a (.ok t) ∨ (c.fails a ∧ t = [[none]])) := by
+  have h := h.permits s a ha
+  change c.guarded.Permits a (w.ext s c.callee.guarded a) at h
+  cases hr : w.ext s c.callee.guarded a with
+  | error e => rw [hr] at h; exact h.2.elim
+  | ok t => rw [hr] at h; exact ⟨t, rfl, h.2.imp_left fun x => ⟨h.1, x⟩⟩
+
+/-- 題名: 関数の契約が満たせるなら、`SAFE.` を付けた呼び出しの契約も満たせる
+
+変数:
+* `c` — 値を 1 つ返す関数の契約 -/
+theorem Contract.guarded_realizable {c : Contract} (hf : ∃ ps t, c.form = .scalar ps t) (hk : c.knows = none) (h : c.Realizable) : c.guarded.Realizable := by
+  have hk' : c.guarded.knows = none := hk
+  unfold Contract.Realizable at h ⊢
+  rw [hk] at h
+  rw [hk']
+  have go : ∀ {a o}, c.Permits a o → c.guarded.Permits a (Answer.guarded o) := fun h => (guarded_permits hf _ _).2 ⟨_, h, rfl⟩
+  have hs : c.guarded.same = c.same := rfl
+  dsimp only at h ⊢
+  rw [hs]
+  split at h
+  · exact fun a ha => let ⟨o, ho⟩ := h a ha; ⟨_, go ho⟩
+  · exact fun a ha => let ⟨o, ho⟩ := h a ha; ⟨_, fun b hb hab => go (ho b hb hab)⟩
+
 /-- 意味: 世界が、宣言されたすべての契約に従うこと。 -/
 def World.Conforms (w : World) (cs : List Contract) : Prop := ∀ c ∈ cs, c.Holds w
 

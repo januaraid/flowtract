@@ -6354,6 +6354,21 @@ def requirements : List Entry := [
             "LOWER の例では、結果に大文字が残らないことが、契約と、分かっていることから証明され、検証が成立する（established）。SAFE. を付けた呼び出しも含む。"]]
           limits := "契約がどの関数についてのものかは、変換が、名前と引数の型から、呼び出しに使うのと同じ表で決める。そのことを述べる命題は無い。扱うのは、値を 1 つ返し、引数がすべて値である関数だけである。未完了のもの: 日付の部分や正規化の形式のように、値でない引数を取る関数、集約関数、窓関数、同じ関数についての、引数の型の違う 2 つの契約は断る。" },
         statements := [``Flowtract.GoogleSql.Core.Contract.Holds.value, ``Flowtract.GoogleSql.Core.Fns.exists_suiting, ``Flowtract.GoogleSql.Core.Cases.KnownFunction.no_capitals, ``Flowtract.GoogleSql.Core.Cases.KnownFunction.established] },
+      { title := "SAFE. を付けて呼ぶ組み込み関数の契約は、関数の契約から作られる。契約が失敗を許す引数では結果が NULL になりえ、そのほかの結果は、関数の契約が許すものだけである",
+        description := {
+          summary := "BigQuery の SAFE. は、値を 1 つ返す関数の、引数の値によるエラーを NULL に替える。Flowtract が意味を与えていない関数（ST_GEOGFROMKML など）に契約を宣言すると、同じ関数を SAFE. を付けて呼ぶ文も変換される。書く人は、もう 1 つの契約を書かなくてよい。引数を計算するときのエラーは、SAFE. があっても残る。"
+          scene := some {
+            who := "店舗の位置を KML の文字列から読むパイプラインの開発者"
+            situation := "形の崩れた文字列で文が止まらないように、ST_GEOGFROMKML を SAFE. を付けて呼んでいる"
+            wants := "形の崩れた文字列の行では位置が NULL になりうることまで含めて、要件を証明する" }
+          technical := [.list [
+            "作った契約が許す答えは、関数の契約が許す答えの失敗を NULL に替えたものと、ちょうど同じである（guarded_permits）。",
+            "その契約に従う世界では、呼び出しは失敗しない（guarded_answers）。",
+            "関数の契約が満たせるなら、作った契約も満たせる（guarded_realizable）。",
+            "変換が SAFE. を付けた呼び出しに使うのは、こうして作った契約だけである（safe_callee）。"]]
+          limits := "SAFE. を付けた呼び出しと付けない呼び出しが、同じ引数で同じ値を返すことは、述べない。証明目標は、違う値を返す場合も含む。名前を宣言して初めて解析器が知る関数（AI の関数、利用者の関数）、集約関数、窓関数に SAFE. を付けた呼び出しは断る。"
+          trust := "契約が許す失敗が、SAFE. が NULL に替えるエラーであること。内部エラーやシステムの障害は、SAFE. を付けても残る。このことは、外部で確認する前提として報告する。" },
+        statements := [``Flowtract.GoogleSql.Core.Contract.guarded_permits, ``Flowtract.GoogleSql.Core.Contract.guarded_answers, ``Flowtract.GoogleSql.Core.Contract.guarded_realizable, ``Flowtract.Translate.safe_callee] },
       { title := "許される結果の無い契約や、同じ処理についての 2 つの契約から、検証が成立することは無い",
         description := {
           summary := "守れない契約のもとでは、どんな要件も形の上では証明できてしまう。検証の成立には、すべての契約に従う世界と、前提を満たす入力と、そのときに許される結果が、実際にあることの証明を求める。"

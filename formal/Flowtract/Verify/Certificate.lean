@@ -613,10 +613,10 @@ def contractTree (c : ContractDecl) : Tree :=
   .node [.nat c.index, calleeTree c.callee, formTree c.form, Tree.ofList Tree.str c.inputs, Tree.ofOption placementTree c.placement,
     Tree.ofList sqlTypeTree c.consts, Tree.ofList Tree.str c.options,
     .nat c.rows.min, limitTree c.rows.max, Tree.ofOption sameTree c.same, .str c.digest, Tree.ofOption effectTree c.effect, Tree.ofList fixedTree c.fixed, Tree.ofBool c.made,
-    Tree.ofOption (fun f => fnTree (.builtin f)) c.knows]
+    Tree.ofOption (fun f => fnTree (.builtin f)) c.knows, Tree.ofBool c.guarded]
 
 theorem contractTree_inj (a b : ContractDecl) : contractTree a = contractTree b ↔ a = b := by
-  obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _, _, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _, _, _, _⟩ := b
+  obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _, _, _, _, _⟩ := b
   simp [contractTree, Tree.ofOption_inj (f := fun f => fnTree (.builtin f)) (fun a b => by rw [fnTree_inj, Fn.builtin.injEq]), Tree.ofBool_inj, Tree.ofOption_inj effectTree_inj, Tree.ofList_inj fixedTree_inj, calleeTree_inj, formTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj sqlTypeTree_inj,
     limitTree_inj, Tree.ofOption_inj sameTree_inj, Tree.ofOption_inj placementTree_inj, and_assoc]
 

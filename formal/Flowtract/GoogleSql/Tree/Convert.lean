@@ -496,10 +496,14 @@ def badCall (f : Fn) (distinct : Bool := false) : ReadRefusal :=
 
 def bareFn (f : Fn) : ReadRefusal := badCall f
 
-/-- 意味: 契約を宣言した行ごとの関数の相手。 -/
+/-- 意味: 契約の対応の中で、`SAFE.` を付けた呼び出しの名前の前に付ける目印。解析器の答えの名前は、`:` で始まらない。 -/
+def safeMark : String := ":SAFE:"
+
+/-- 意味: 契約を宣言した行ごとの関数の相手。`SAFE.` を付けた呼び出しでは、それ用に作った契約（`Core.Contract.guarded`）の相手。無ければ「なし」。 -/
 def scalarCallee (D : Decls) (f : Fn) : Option Callee := do
   let c ← D.extern? f.name f.sig
-  if f.safe then none else match c.form with
+  let c ← if f.safe then D.extern? (safeMark ++ f.name) f.sig else some c
+  match c.form with
     | .scalar .. => if c.consts = [] then some c.callee else none
     | _ => none
 

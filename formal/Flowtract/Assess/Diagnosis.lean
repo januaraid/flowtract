@@ -282,8 +282,8 @@ def ofReason (D : GoogleSql.Tree.Decls) : GoogleSql.Tree.ReadRefusal → Feature
     | x => x
   | .exprType k | .noValueRead _ _ k => ofKind (kindWord k)
   | .function n _ => Walk.ofCalled D n
-  -- a contract is there and does not help: the conversion takes no call with `SAFE.` under a contract
-  | .call n form => if D.externs.any (·.name = n) && (form.splitOn "written with SAFE.").length > 1 then .matter .safeCall else Walk.ofCalled D n
+  -- a contract is there and does not help: the conversion takes a call with `SAFE.` only of a scalar function that the analyzer has itself
+  | .call n form => if D.externs.any (·.name = n) && !D.externs.any (·.name = GoogleSql.Tree.safeMark ++ n) && (form.splitOn "written with SAFE.").length > 1 then .matter .safeCall else Walk.ofCalled D n
   | .code n .. => Walk.ofCalled D n
   | .external form n => if form = "model" then .matter .missingContract else Walk.ofCalled D n
   | .constant _ | .folded _ => .matter .constantForm
@@ -583,12 +583,12 @@ def withoutRule (f : Feature) : Bool :=
   | .operator _ | .otherFunction | .unknownFunction => !names.any fun n => Feature.ofAnalyzerFunction n == f
   | _ => false
 
-/-- 意味: 契約でしか意味を与えられない関数の前に `SAFE.` を書いた呼び出しによる妨げ。変換は、契約のある関数を `SAFE.` 付きで呼ぶ文を断るので、
+/-- 意味: 契約でしか意味を与えられない関数の前に `SAFE.` を書いた呼び出しによる妨げ。解析器が初めから持つ関数でなければ、変換は、契約があっても `SAFE.` 付きの呼び出しを断るので、
 契約を書いても範囲に入らない。契約を書く前に言うために、字面から見つける。 -/
 def safeObstacles (part : Part) (sql : String) : List Obstacle :=
   let ts := GoogleSql.Tree.tokensSeen sql.toList
   (Wanted.safeNames [] ts).eraseDups.map fun n => ⟨.matter .safeCall, some part, .syntaxOnly,
-    "SAFE. stands before " ++ Wanted.writtenIn sql.toList n ++ ", a function whose meaning only an external contract can give; Flowtract takes no call with SAFE. under a contract, so a contract does not help here: call the function without SAFE."⟩
+    "SAFE. stands before " ++ Wanted.writtenIn sql.toList n ++ ", a function whose meaning only an external contract can give; Flowtract takes a call with SAFE. under a contract only of a function that GoogleSQL itself has and that is no aggregate or window function, so a contract does not help here: call the function without SAFE."⟩
 
 /-- 意味: 解析できなかったクエリの診断。字面から分かることと、解析できない理由 `why`。字面に、意味を
 外から与える必要のある関数か、変換の規則の無い構文・関数があれば、それも妨げとして挙げる。契約 `cs` のある関数は
