@@ -68,12 +68,16 @@ theorem answer_nothing (a b : App) (h : Same a b) (cmds : List Cmd) (pr : Bool) 
 
 theorem Same.rfl (a : App) : Same a a := ⟨Eq.refl _, Eq.refl _, Eq.refl _⟩
 
+/-- What the shell is to measure is no part of the change. -/
+theorem Sound.reading {a : App} {r : App × Answer} (h : Sound a r) (x : Option Path) : Sound a (r.1, { r.2 with reading := x }) := ⟨h.1, h.2⟩
+
 theorem choose_sound (a b : App) (h : Same a b) (p : Path) (pr : Bool) : Sound a (b.choose p pr) := by
   unfold App.choose
   dsimp only
   split
   · exact answer_nothing a b h _ _ _
-  · refine answer_again a _ ?_ .page (by simp) _ _ _
+  · refine .reading ?_ _
+    refine answer_again a _ ?_ .page (by simp) _ _ _
     rw [← h.1]; exact acts_shown _ _ _ _
 
 theorem page_drawn (b : App) (cmds : List Cmd) (pr : Bool) (ho : Option Path) : (b.answer .page cmds pr ho).1.Drawn := by

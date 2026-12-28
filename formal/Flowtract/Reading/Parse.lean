@@ -463,26 +463,91 @@ theorem fill_fits (G : Grammar) : ∀ (ks : Kids) (scope : List Txt) (hs : List 
     rw [hq]
     exact fits_more hs q _ (fill_fits G ks _ hs h.2)
 
+/-! Most rules do not fit a text because a word of theirs does not stand in it at all, and `fits` finds that out only
+at the end of the text, for every rule again. So the pairs of neighbouring characters of the text are noted once, and
+a rule with a pair the text does not have is left out before (`wordsIn`). -/
+
+/-- The pairs of neighbouring characters. -/
+def pairs : Txt → List (Char × Char)
+  | x :: y :: cs => (x, y) :: pairs (y :: cs)
+  | _ => []
+
+theorem pairs_append_right : ∀ (a b : Txt), ∀ q ∈ pairs b, q ∈ pairs (a ++ b)
+  | [], _, _, h => h
+  | [_], [], _, h => by simp [pairs] at h
+  | [x], y :: b, q, h => by simp only [List.cons_append, List.nil_append, pairs]; exact .tail _ h
+  | x :: y :: a, b, q, h => by
+    simp only [List.cons_append, pairs]
+    exact .tail _ (pairs_append_right (y :: a) b q h)
+
+theorem pairs_append_left : ∀ (a b : Txt), ∀ q ∈ pairs a, q ∈ pairs (a ++ b)
+  | [], _, _, h => by simp [pairs] at h
+  | [_], _, _, h => by simp [pairs] at h
+  | x :: y :: a, b, q, h => by
+    simp only [List.cons_append, pairs, List.mem_cons] at h ⊢
+    exact h.imp id fun h => pairs_append_left (y :: a) b q h
+
+/-- Whether `has` knows every pair of the words between the places. -/
+def wordsIn (has : Char × Char → Bool) (hs : List (Cat × Txt)) : Bool := hs.all fun p => (pairs p.2).all has
+
+/-- A rule that fits a text has no pair of characters which the text has not. -/
+theorem fits_wordsIn {has : Char × Char → Bool} : ∀ {hs : List (Cat × Txt)} {cs : Txt},
+    (∀ q ∈ pairs cs, has q = true) → fits hs cs = true → wordsIn has hs = true
+  | [], _, _, _ => rfl
+  | (_, a) :: hs, cs, hh, h => by
+    simp only [fits] at h
+    cases hd : dropTo a cs with
+    | none => simp [hd] at h
+    | some r =>
+      simp only [hd] at h
+      obtain ⟨u, rfl⟩ := dropTo_spec hd
+      have ih := fits_wordsIn (fun q hq => hh q (pairs_append_right u _ q (pairs_append_right a r q hq))) h
+      simp only [wordsIn, List.all_cons, Bool.and_eq_true, List.all_eq_true] at ih ⊢
+      exact ⟨fun q hq => hh q (pairs_append_right u _ q (pairs_append_left a r q hq)), ih⟩
+
 structure WritersEntry (G : Grammar) where
   cat : Cat
   last : Option Char
   rules : { l : List Rule // l = writers G cat last }
 
 /-- A table of `writers`, only there for speed: an entry carries its key and proof. -/
-abbrev Index (G : Grammar) := Std.HashMap (Cat × Option Char) (WritersEntry G)
+structure Index (G : Grammar) where
+  map : Std.HashMap (Cat × Option Char) (WritersEntry G) := {}
+  /-- The characters a rule can end with. -/
+  lasts : { s : Std.HashSet Char // ∀ r ∈ G.rules, ∀ x, r.last = some x → s.contains x = true }
 
-def Index.get {G : Grammar} (ix : Index G) (c : Cat) (ch : Option Char) :
+/-- A character no rule ends with leaves the rules whose last character is open. -/
+theorem writers_other {G : Grammar} (c : Cat) {x : Char} (h : ∀ r ∈ G.rules, r.last ≠ some x) :
+    writers G c none = writers G c (some x) := by
+  refine List.filter_congr fun r hr => ?_
+  have := h r hr
+  cases hl : r.last <;> simp_all
+
+def Index.entry {G : Grammar} (ix : Index G) (c : Cat) (ch : Option Char) :
     { l : List Rule // l = writers G c ch } :=
-  match ix[(c, ch)]? with
+  match ix.map[(c, ch)]? with
   | some ⟨c', ch', l⟩ =>
     if h : c' = c ∧ ch' = ch then ⟨l.1, by rw [← h.1, ← h.2]; exact l.2⟩ else ⟨_, rfl⟩
   | none => ⟨_, rfl⟩
 
+/-- The rules of a kind that can write a text ending with `ch`. For a character no rule ends with (most digits and
+letters) the table has no entry of its own: without `writers_other` all rules would be gone through every time. -/
+def Index.get {G : Grammar} (ix : Index G) (c : Cat) (ch : Option Char) :
+    { l : List Rule // l = writers G c ch } :=
+  if h : ch.all ix.lasts.1.contains = true then ix.entry c ch else
+    ⟨(ix.entry c none).1, by
+      rw [(ix.entry c none).2]
+      cases ch with
+      | none => rfl
+      | some x => exact writers_other c fun r hr e => h (ix.lasts.2 r hr x e)⟩
+
 def Index.build (G : Grammar) : Index G :=
   let cats := [Cat.line, .clause, .phrase, .phrases, .binders, .binder, .changes, .change, .field, .branches, .branch]
-  let lasts := (G.rules.filterMap Rule.last).eraseDups
-  cats.foldl (init := {}) fun ix c =>
-    (none :: lasts.map some).foldl (init := ix) fun ix ch => ix.insert (c, ch) ⟨c, ch, ⟨_, rfl⟩⟩
+  let lasts := G.rules.filterMap Rule.last
+  { map := cats.foldl (init := {}) fun ix c =>
+      (none :: lasts.eraseDups.map some).foldl (init := ix) fun ix ch => ix.insert (c, ch) ⟨c, ch, ⟨_, rfl⟩⟩
+    lasts := ⟨Std.HashSet.ofList lasts, fun r hr x hx => by
+      rw [Std.HashSet.contains_ofList, List.contains_iff_mem]; exact List.mem_filterMap.2 ⟨r, hr, hx⟩⟩ }
 
 /-! ## The search -/
 
@@ -539,12 +604,14 @@ theorem at_iff {G : Grammar} {scope : List Txt} {c : Cat} {after : Txt} {hs : Li
 variable {G : Grammar}
 
 /-- The first tree takes exactly the first `i` characters. `pr`: whether they can be the words of a tree of
-this kind at all, as far as the caller (`splits`) sees it, which looks at each character once for all `i`. -/
+this kind at all, as far as the caller (`splits`) sees it, which looks at each character once for all `i`.
+Whether the text ends with the words after the last place is asked without the length of `rest`: `splits` asks it
+at every `i`, and `Tab.work` counts a text once, not once for every `i`. -/
 def atSplit (rec : Rec G) {hs : List (Cat × Txt)} (recK : RecK G hs) (c : Cat) (after : Txt)
     (scope : List Txt) (cs : Txt) (i : Nat) (hi : i ≤ cs.length) (rest : Txt) (hrest : rest = cs.drop i)
     (pr : Bool) (hpr : ∀ t, Cand G scope c (cs.take i) t → pr = true) (tab : Tab G) :
     { r : Res Kids // r.Says (At G scope c after hs cs i) } × Tab G :=
-  if hp : pr = true ∧ after <+: rest ∧ (hs = [] → after.length = rest.length) then
+  if hp : pr = true ∧ after <+: rest ∧ (hs = [] → rest.drop after.length = []) then
     match rec scope c (cs.take i) tab with
     | (⟨.none, h⟩, tab) =>
       (⟨.none, fun ks hk => by
@@ -728,15 +795,16 @@ def places (rec : Rec G) : (hs : List (Cat × Txt)) → RecK G hs
       | nil => exact absurd h.1 (by simp [Kids.Ok])
       | cons t r => exact ⟨t, r, rfl, Nat.zero_le _⟩⟩, tab)
 
-/-- The trees that begin with one of the rules `rs`. -/
-def byRules (rec : Rec G) (scope : List Txt) (c : Cat) (cs : Txt) :
+/-- The trees that begin with one of the rules `rs`. `has`: the pairs of the text (`wordsIn`), only there for speed. -/
+def byRules (rec : Rec G) (scope : List Txt) (c : Cat) (cs : Txt) (has : Char × Char → Bool)
+    (hhas : ∀ q ∈ pairs cs, has q = true) :
     (rs : List Rule) → (∀ r ∈ rs, r ∈ G.rules ∧ r.cat = c) → Tab G →
     { r : Res Tree // r.Says (fun t => Cand G scope c cs t ∧ ∃ r ks, t = .node r ks ∧ r ∈ rs) } × Tab G
   | [], _, tab => (⟨.none, by rintro t ⟨_, r, ks, _, h⟩; cases h⟩, tab)
   | r :: rs, hrs, tab =>
     have hr := hrs r (.head _)
     let first : { x : Res Tree // x.Says (fun t => Cand G scope c cs t ∧ ∃ ks, t = .node r ks) } × Tab G :=
-      if hp : r.head <+: cs ∧ r.hidden scope = false ∧ fits r.holes (cs.drop r.head.length) = true then
+      if hp : r.head <+: cs ∧ r.hidden scope = false ∧ wordsIn has r.holes = true ∧ fits r.holes (cs.drop r.head.length) = true then
         let (k, tab) := places rec r.holes scope (cs.drop r.head.length) tab
         have key : ∀ ks, Cand G scope c cs (.node r ks) ↔ CandK G scope r.holes (cs.drop r.head.length) ks := by
           intro ks
@@ -750,11 +818,13 @@ def byRules (rec : Rec G) (scope : List Txt) (c : Cat) (cs : Txt) :
             rintro t ⟨ht, ks', rfl⟩; rw [h.2 ks' ((key ks').1 ht)]⟩, tab)
       else (⟨.none, by
         rintro t ⟨⟨ho, ht⟩, ks, rfl⟩
-        refine hp ⟨⟨_, ht⟩, ho.1.2, ?_⟩
-        rw [← ht]
-        simpa [Tree.text] using fill_fits G ks _ _ ho.2.2⟩, tab)
+        have hf : fits r.holes (cs.drop r.head.length) = true := by
+          rw [← ht]
+          simpa [Tree.text] using fill_fits G ks _ _ ho.2.2
+        exact hp ⟨⟨_, ht⟩, ho.1.2, fits_wordsIn (fun q hq => hhas q (by
+          rw [← List.take_append_drop r.head.length cs]; exact pairs_append_right _ _ q hq)) hf, hf⟩⟩, tab)
     let (a, tab) := first
-    let (b, tab) := byRules rec scope c cs rs (fun r' h' => hrs r' (.tail _ h')) tab
+    let (b, tab) := byRules rec scope c cs has hhas rs (fun r' h' => hrs r' (.tail _ h')) tab
     (⟨a.1.or b.1, Res.or_says a.2 b.2 (fun t => by
       constructor
       · rintro ⟨h, r', ks, rfl, hm⟩
@@ -796,7 +866,9 @@ def parse (ix : Index G) : Nat → Rec G
       if tab.work > workLimit then (⟨.unsure, trivial⟩, tab) else
       let a := byTokens G scope c cs c.tokens (fun _ h => h)
       let rs := ix.get c cs.getLast?
-      let (b, tab) := byRules (parse ix fuel) scope c cs rs.1 (fun r h => by
+      let ps := Std.HashSet.ofList (pairs cs)
+      let (b, tab) := byRules (parse ix fuel) scope c cs ps.contains (fun q hq => by
+        simpa [ps, Std.HashSet.contains_ofList] using hq) rs.1 (fun r h => by
         rw [rs.2] at h
         simp only [writers, List.mem_filter, Bool.and_eq_true, beq_iff_eq] at h
         exact ⟨h.1, h.2.1⟩) tab

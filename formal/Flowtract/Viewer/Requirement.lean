@@ -220,6 +220,7 @@ def Ctx.condition (c : Ctx) (r : Req) (i : Nat) (x : Json) (folded : Bool) (chos
   let inplace := ["notFormal", "outOfScope", "limits", "confirm"]
   let head := el .h2 (el .span ([if folded then link (.project P.id (.req r.n (some (i + 1)))) [num] else .text num, " "]
       ++ if formal then (match cs with | some s => [stWord (signOf s) (ofCond it i)] | none => []) else [factMark true]) "cn" :: tx (J.s x "title"))
+    "" (if folded then [] else [.tab false])
   let notes := problemsOf P [J.s it "group", J.s it "target", J.s it "id", toString (i + 1)] ++ changedCondition ts cs x
   let gist : H := if desc.isEmpty then when (J.has x "about") [el .p [J.s x "about"] "summary pre"]
     else (desc.filter fun s => GIST.contains (role s)).map fun s => el .div (blocks (J.get s "blocks")) "summary"
