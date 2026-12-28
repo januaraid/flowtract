@@ -4053,7 +4053,7 @@ def Done.meets (nodes : List RawNode) (done : List Done) (d : Done) : List (Adap
 
 /-- 意味: プロジェクトの外で作り、契約で述べるものについて、確かめることの説明。`Adapter.noInterferencePremise` が求めることと同じ。 -/
 def madeOutsideText : String :=
-  ". It then has to be there before every run, the first included, must not be replaced or dropped during a run, and every version of it, each retrained model included, has to satisfy the contract: the output columns, the types and whatever else the contract promises"
+  ". It then has to be there before every run, the first included, must not be replaced, altered or dropped during a run or while a view of the closure is read, nor may what it uses in turn, and every version of it, each retrained model included, has to satisfy the contract: the output columns, the types and whatever else the contract promises"
 
 /-- 意味: 使うものを作る要素が、ノードより先に終わると決まっていないことの説明。 -/
 def lateMakerText (o : Adapter.Made) (name : String) (t : Adapter.Turn) : String := (match t with

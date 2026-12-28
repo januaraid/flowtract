@@ -23,6 +23,9 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Added
 
+- **Diagnosing again**: `flowtract assess --help` (step 12) and `docs/assess-guide.md` (chapter 4) say what to keep, and what to repeat after another version of Flowtract, more
+  metadata, a changed project or a declared contract. The other steps now also say how to put several results of metadata queries together (one flat array), which options the compile
+  needs, and what to do about a table the project does not declare.
 - **`flowtract assess` uses the result types that the project writes.** Where a function without an external contract is made by a `CREATE FUNCTION`, `CREATE AGGREGATE FUNCTION` or
   `CREATE TABLE FUNCTION` statement of the project (an operation, a dbt function, a hook) that writes its result type, the query is examined with that type instead of a guessed one, and its
   output columns are passed on, so that the tables behind it are examined too. The missing contract stays an obstacle, and nothing becomes in range by it. In the JSON form: a new
@@ -61,10 +64,13 @@ Verify the targets concerned again, and write the proofs over such variables aga
   materialized view. Switch `persist_docs.columns` off for the model, or make it a table. For the other kinds, a value written as a text (`"true"`) counts as switched on, as in dbt, also for the fact to
   confirm about descriptions and policy tags.
 - **A dbt hook made only of white space that SQL does not know (U+00A0, U+3000, …) is refused (4)**: dbt sends nothing for it. Remove the hook.
-- The outside premise that nothing interferes with a run no longer forbids replacing, **between runs**, a function, a procedure or a model that an external contract describes, such as
-  a model that is trained again; as it was worded, it was false after every retraining. To confirm instead: the object is there before every run, the first included, it is
-  not replaced or dropped during a run, and every version of it satisfies the contract. Goals and proofs do not change, because no contract promises equal results in two
-  runs. For tables, and for objects without a contract, the premise is as before.
+- The outside premise that nothing interferes with a run no longer forbids replacing, **between runs**, a function, a procedure or a model that an external contract describes and the
+  pipeline does not make itself, such as a model that is trained again, nor what the SQL reaches only through such an object; as it was worded, it was false after every
+  retraining. To confirm instead: the object is there before every run, the first included; neither it nor what it uses is replaced, altered or dropped during a run or while a
+  view of the pipeline is read; and every version of it satisfies the contract. A function that a dbt hook `on-run-start` makes need not be there before, and that
+  hook may replace it; the premise that names the hook asks that it does. Goals and proofs do not change, because no contract promises equal results in two runs. For tables, and for objects without a contract, the premise is as before.
+  A result saved before this change is shown as one that needs re-verification, because the texts of the premises are part of the content by which the semantics and the rules of
+  acceptance are identified: verify again to renew it.
 - The premises about contracts say more: variables handed to processing that no contract gives a value, transactions, and, with `same`, who runs the processing, system variables, temporary tables,
   the arguments of an aggregate function for a group without rows, and the order a window function sees.
 - New warning `table_written_by_contract`: an entry outside the closure calls processing whose contract says that it writes a table which a node of the closure uses or writes. Refused (4) where the node reads the table after writing it.
