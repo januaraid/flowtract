@@ -67,7 +67,7 @@ theorem step_claims {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
   obtain ⟨e, hed, he⟩ := hd.named n hn
   obtain ⟨sql, hm, hq, h2, -⟩ := hd.read e hed
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun h => ?_, fun h => ?_⟩
-  · obtain ⟨⟨r, m, a1, a2, -, -, a3, blind, a4⟩, -⟩ := hq.1 h
+  · obtain ⟨⟨r, m, a1, a2, -, -, -, a3, blind, a4⟩, -⟩ := hq.1 h
     exact ⟨sql, e.tables, r, m, hd.readWith hf hed, (hf.nodes (e.raw, sql) hm).2.1, a1, a2, fun t ht => he ▸ h2 t (a3 ht) (claims_toConfirm _ _ t ht),
       GoogleSql.Tree.passedAsWritten_blind (b := blind) fun c hc n k hn i v hs hv => GoogleSql.Tree.unconverted_ok a4 hc hn hs hv⟩
   · obtain ⟨h1, -, h3⟩ := hd.scripted hf hed h

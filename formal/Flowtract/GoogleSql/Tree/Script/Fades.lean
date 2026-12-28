@@ -48,6 +48,13 @@ theorem Dml.rename_id (d : Dml) : d.rename (id : String → String) = d := by
       cases e <;> simp [Clause.rename, Expr.rename_id, Expr.renames_id]
     simp only [Dml.rename, Scan.rename_id, Expr.rename_id, this, List.map_id]
 
+theorem Command.rename_id : ∀ c : Command, c.rename (id : String → String) = c
+  | .dml t d => by simp only [Command.rename, Dml.rename_id]; rfl
+  | .create .. | .assert _ | .query .. => by simp only [Command.rename, Stmt.rename, Scan.rename_id]
+  | .set .. => by simp only [Command.rename, Stmt.rename, Scan.rename_id, List.map_id]
+  | .empty .. | .drop .. => rfl
+  | .gated f c => by simp only [Command.rename, Command.rename_id c]; rfl
+
 theorem Dml.lossy_eq (es : List Fading) (d : Dml) : d.lossy es = d.rename (losses es) := by
   unfold Dml.lossy
   split

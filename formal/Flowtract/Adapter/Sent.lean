@@ -312,6 +312,14 @@ def RawNode.snapshotFault? (n : RawNode) (columns : List String) (path : RunPath
 def RawNode.written (n : RawNode) : List String :=
   n.compiledSql.toList ++ (n.incremental.toList.flatMap fun i => i.query.toList ++ i.refresh.toList) ++ n.conditions
 
+/-- 意味: 作者の書いた、1 つの種類の実行の文に入る問い合わせと、更新の文に書き込まれる条件や式（`RawNode.mainJobs` の選ぶ問い合わせと同じ）。更新の無いノードでは、いつも同じ。 -/
+def RawNode.writtenOn (n : RawNode) : RunPath → List String
+  | .create => n.compiledSql.toList
+  | .refresh => ((n.incremental.bind (·.refresh)).orElse fun _ => n.compiledSql).toList
+  | .incremental => match n.incremental with
+    | some i => i.query.toList ++ n.conditions
+    | none => n.compiledSql.toList
+
 /-- 意味: 作者の書いた SQL の中にある、ツールか Flowtract が文に書き加える名前。あれば、取り違えるので断る。大文字と小文字は区別しない。 -/
 def RawNode.taken? (n : RawNode) : Option String :=
   let texts := n.written ++ n.runs.sqls.map (·.2) ++ n.updateHeader
