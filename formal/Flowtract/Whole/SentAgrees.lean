@@ -282,11 +282,11 @@ theorem options_same {t : Json} (hn : Adapter.Dataform.nestedUnsupported t = [])
       | none => rw [e] at hkv; cases hkv
       | some o =>
         rw [e] at hkv
-        have h5 : Adapter.classify (Adapter.Dataform.optionsOf t) "bigquery.additionalOptions." o = [] := by
+        have h5 : Adapter.classify (Adapter.Dataform.optionsOf t) ("bigquery." ++ "additionalOptions" ++ ".") o = [] := by
           unfold Adapter.classifyAt at h1
           rw [e] at h1
           cases o with
-          | obj fs => exact h1
+          | obj fs => exact (List.append_eq_nil_iff.1 h1).1
           | _ => cases hkv
         obtain ⟨f, hf, -⟩ := Adapter.classify_nil _ _ _ h5 kv.1 kv.2 hkv
         have hm := List.mem_of_find?_eq_some hf

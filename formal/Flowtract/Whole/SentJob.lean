@@ -32,7 +32,7 @@ def enclosed (what d : String) (c : Code) : Code := .seq (.passed what d) (.bloc
 def Mark.enclosed (x : Mark) : Mark := { x with place := [1, 0] ++ x.place }
 
 section
-variable {s : Site} {k : String} {clock : Nat → Nat} {finds : Nat → Store} {f w : Store} {j a : Nat} {m : Memory} {c : Code} {what d : String} {r : Option (Store × Nat)} {S : Marks}
+variable {s : Site} {k : String} {clock : Nat → Nat} {finds : Nat → Store} {f w : Store} {j a : Nat} {K : String → Option Columns} {m : Memory} {c : Code} {what d : String} {r : Option (Store × Nat)} {S : Marks}
 
 theorem enclosed_walk {W : World} {n : Nat} {o : Outcome} {l : Trail} : (enclosed what d c).Walk W n [] m o l ↔
     ((m.saved.isSome = true ∨ W.refuses m (.passed what d)) ∧ o = .failed m ∧ l = []) ∨ ∃ x l0, c.Walk W n [] m x l0 ∧ o = x.map (Memory.within m.vars.length) ∧ l = Trail.under [1, 0] l0 := by
@@ -60,7 +60,7 @@ theorem marks_enclosed {l0 : Trail} {x : Mark} {i : Nat} : marks j a (Trail.unde
   · rintro ⟨h1, h2, ⟨p, u⟩, h3, rfl, rfl⟩; exact ⟨h1, h2, h3⟩
   · rintro ⟨h1, h2, h3⟩; exact ⟨h1, h2, _, h3, rfl, rfl⟩
 
-theorem enclosed_writes {W : World} {known : String → Code → Prop} {n : String} : Writes W known (enclosed what d c) n ↔ Writes W known c n := by
+theorem enclosed_within {W : World} {known : String → Code → Prop} {p : Code} : Within W known (enclosed what d c) p ↔ Within W known c p := by
   constructor
   · intro h
     cases h with
@@ -68,14 +68,35 @@ theorem enclosed_writes {W : World} {known : String → Code → Prop} {n : Stri
     | seq₂ h => cases h with | block h => exact h
   · exact fun h => .seq₂ (.block h)
 
+theorem enclosed_writes {W : World} {known : String → Code → Prop} {n : String} : Writes W known (enclosed what d c) n ↔ Writes W known c n :=
+  exists_congr fun _ => and_congr_left fun _ => enclosed_within
+
+theorem enclosed_columns {W : World} {known : String → Code → Prop} {n : String} {b b' : Option Columns} : Code.columns W known n (enclosed what d c) b b' ↔ Code.columns W known n c b b' := by
+  have h1 : Code.unbroken (enclosed what d c) = Code.unbroken c := by simp [enclosed, Code.unbroken]
+  have h2 : Code.through n (enclosed what d c) b b' ↔ Code.through n c b b' :=
+    show (∃ m, m = b ∧ Code.through n c m b') ↔ _ from ⟨fun ⟨_, e, h⟩ => e ▸ h, fun h => ⟨b, rfl, h⟩⟩
+  have h3 : Reaches W known n (enclosed what d c) b b' ↔ Reaches W known n c b b' := by
+    clear h1 h2
+    constructor <;> intro h <;> induction h with
+      | refl => exact .refl
+      | step _ h2 h3 ih => first | exact .step ih (enclosed_within.1 h2) h3 | exact .step ih (enclosed_within.2 h2) h3
+  unfold Code.columns
+  rw [enclosed_within, h1]
+  split
+  · rw [h2]
+  · rw [h3]
+
+theorem enclosed_carries {W : World} {known : String → Code → Prop} {found : Nat → Store} {m m' : Memory} {K K' : String → Option Columns} : Carries W known found m m' K K' (enclosed what d c) ↔ Carries W known found m m' K K' c :=
+  forall_congr' fun _ => exists_congr fun _ => and_congr_right fun _ => enclosed_columns
+
 /-- Which variables there are does not matter to the time that passes behind a script. -/
 theorem ages_beside {W : World} {m m' n : Memory} (h : W.Ages m m') (h1 : n.tables = m.tables) (h2 : n.now = m.now) (h3 : n.saved = m.saved) : ∃ n', W.Ages n n' ∧ n'.tables = m'.tables ∧ n'.now = m'.now := by
   obtain ⟨u, T, a, b, c, rfl⟩ := h
   exact ⟨{ n with tables := T, now := u }, ⟨u, T, by rw [h2]; exact a, by rw [h1]; exact b, by rw [h1, h3]; exact c, rfl⟩, rfl, rfl⟩
 
 /-- What a job leaves, without the marks. The two ends `x` and `y` differ in their variables only. -/
-theorem left_beside {W : World} {x y x' : Memory} (h : W.Ages x.settled x') (h1 : y.tables = x.tables) (h2 : y.now = x.now) (h3 : y.saved = x.saved) (h4 : y.funs = x.funs) (h5 : y.procs = x.procs) :
-    ∃ y', W.Ages y.settled y' ∧ ((written y'.tables).over ((routines f y).over w), y'.now) = ((written x'.tables).over ((routines f x).over w), x'.now) := by
+theorem left_beside {W : World} {C : String → Columns} {x y x' : Memory} (h : W.Ages x.settled x') (h1 : y.tables = x.tables) (h2 : y.now = x.now) (h3 : y.saved = x.saved) (h4 : y.funs = x.funs) (h5 : y.procs = x.procs) :
+    ∃ y', W.Ages y.settled y' ∧ ((written C y'.tables).over ((routines f y).over w), y'.now) = ((written C x'.tables).over ((routines f x).over w), x'.now) := by
   have st : ∀ z : Memory, z.settled.tables = z.saved.elim z.tables (·.tables) ∧ z.settled.now = z.now ∧ z.settled.saved = none := fun z => by unfold Memory.settled; cases h : z.saved <;> simp [h]
   obtain ⟨y', a, b, c⟩ := ages_beside (n := y.settled) h (by rw [(st y).1, (st x).1, h1, h3]) (by rw [(st y).2.1, (st x).2.1, h2]) (by rw [(st y).2.2, (st x).2.2])
   refine ⟨y', a, ?_⟩
@@ -100,33 +121,34 @@ the script has stood.
 * `j` — ジョブの番号
 * `a` — ジョブの中の番号
 * `w` — それまでに書いたもの
+* `K` — ジョブがそれまでに書いたテーブルの列
 * `m` — 始まりの状態
 * `c` — 中のスクリプト
 * `what` — データセットを作る文の種類の名前
 * `d` — データセット
 * `r` — 結果
 * `S` — いつどの文が行われたか -/
-theorem wrapped_ends (h : Job s k clock finds f j a w m [.code (enclosed what d c)] r S) :
+theorem wrapped_ends (h : Job s k clock finds f j a w K m [.code (enclosed what d c)] r S) :
     (r = none ∧ (m.saved.isSome = true ∨ (s.around k clock finds w).refuses m (.passed what d)) ∧ ∀ x i, ¬ S x i) ∨
-      ∃ S0, Job s k clock finds f j a w m [.code c] r S0 ∧ ∀ (x : Mark) i, S0 x i ↔ S x.enclosed i := by
+      ∃ S0, Job s k clock finds f j a w K m [.code c] r S0 ∧ ∀ (x : Mark) i, S0 x i ↔ S x.enclosed i := by
   have both : ∀ {A A' : Marks}, (∀ (x : Mark) i, A' x i ↔ A x.enclosed i) → ∀ (x : Mark) i, (A'.and .none) x i ↔ (A.and .none) x.enclosed i := fun h x i => by simp [Marks.and, Marks.none, h]
   cases h with
-  | next g hr =>
+  | next g hc hr =>
     rcases enclosed_walk.1 g with ⟨-, e, -⟩ | ⟨x, l0, g0, e, rfl⟩
     · cases e
     · obtain ⟨u, rfl, rfl⟩ := map_on e.symm
       cases hr with
-      | done ha =>
+      | done ha hC =>
         obtain ⟨y', a1, a2⟩ := left_beside (f := f) (w := w) (y := u) ha rfl rfl rfl rfl rfl
-        have z := Job.next (f := f) (j := j) (a := a) g0 (.done a1)
+        have z := Job.next (f := f) (j := j) (a := a) g0 (enclosed_carries.1 hc) (.done a1 hC)
         rw [a2] at z
         exact .inr ⟨_, z, both fun _ _ => marks_enclosed.symm⟩
-  | returned g ha =>
+  | returned g hc hC ha =>
     rcases enclosed_walk.1 g with ⟨-, e, -⟩ | ⟨x, l0, g0, e, rfl⟩
     · cases e
     · obtain ⟨u, rfl, rfl⟩ := map_returned e.symm
       obtain ⟨y', a1, a2⟩ := left_beside (f := f) (w := w) (y := u) ha rfl rfl rfl rfl rfl
-      have z := Job.returned (j := j) (a := a) (cs := []) (f := f) g0 a1
+      have z := Job.returned (j := j) (a := a) (cs := []) (f := f) g0 (enclosed_carries.1 hc) hC a1
       rw [a2] at z
       exact .inr ⟨_, z, fun _ _ => marks_enclosed.symm⟩
   | stops g h1 h2 =>
@@ -153,27 +175,28 @@ theorem wrapped_ends (h : Job s k clock finds f j a w m [.code (enclosed what d 
 * `j` — ジョブの番号
 * `a` — ジョブの中の番号
 * `w` — それまでに書いたもの
+* `K` — ジョブがそれまでに書いたテーブルの列
 * `m` — 始まりの状態
 * `c` — 中のスクリプト
 * `what` — データセットを作る文の種類の名前
 * `d` — データセット
 * `r` — 結果
 * `S` — いつどの文が行われたか -/
-theorem wrapped_can (what d : String) (h : Job s k clock finds f j a w m [.code c] r S) :
-    ∃ S', Job s k clock finds f j a w m [.code (enclosed what d c)] r S' ∧ ∀ (x : Mark) i, S x i ↔ S' x.enclosed i := by
+theorem wrapped_can (what d : String) (h : Job s k clock finds f j a w K m [.code c] r S) :
+    ∃ S', Job s k clock finds f j a w K m [.code (enclosed what d c)] r S' ∧ ∀ (x : Mark) i, S x i ↔ S' x.enclosed i := by
   have both : ∀ {A A' : Marks}, (∀ (x : Mark) i, A' x i ↔ A x.enclosed i) → ∀ (x : Mark) i, (A'.and .none) x i ↔ (A.and .none) x.enclosed i := fun h x i => by simp [Marks.and, Marks.none, h]
   have to : ∀ {n x l}, c.Walk (s.around k clock finds w) n [] m x l → (enclosed what d c).Walk (s.around k clock finds w) n [] m (x.map (Memory.within m.vars.length)) (Trail.under [1, 0] l) := fun h => enclosed_walk.2 (.inr ⟨_, _, h, rfl, rfl⟩)
   cases h with
-  | next g hr =>
+  | next g hc hr =>
     cases hr with
-    | @done _ _ _ _ ha =>
+    | done ha hC =>
       obtain ⟨y', a1, a2⟩ := left_beside (f := f) (w := w) (y := Memory.within m.vars.length _) ha rfl rfl rfl rfl rfl
-      have z := Job.next (f := f) (j := j) (a := a) (to g) (.done a1)
+      have z := Job.next (f := f) (j := j) (a := a) (to g) (enclosed_carries.2 hc) (.done a1 hC)
       rw [a2] at z
       exact ⟨_, z, both fun _ _ => marks_enclosed.symm⟩
-  | returned g ha =>
+  | returned g hc hC ha =>
     obtain ⟨y', a1, a2⟩ := left_beside (f := f) (w := w) (y := Memory.within m.vars.length _) ha rfl rfl rfl rfl rfl
-    have z := Job.returned (j := j) (a := a) (cs := []) (f := f) (to g) a1
+    have z := Job.returned (j := j) (a := a) (cs := []) (f := f) (to g) (enclosed_carries.2 hc) hC a1
     rw [a2] at z
     exact ⟨_, z, fun _ _ => marks_enclosed.symm⟩
   | stops g h1 h2 =>
@@ -190,10 +213,10 @@ end
 /-! ## An object of another kind -/
 
 section
-variable {s : Site} {k : String} {clock : Nat → Nat} {finds : Nat → Store} {f w : Store} {j a : Nat} {m : Memory} {T : String} {q : Stmt} {cs : List Act} {l : Store} {e : Nat} {S : Marks}
+variable {s : Site} {k : String} {clock : Nat → Nat} {finds : Nat → Store} {f w : Store} {j a : Nat} {K : String → Option Columns} {m : Memory} {T : String} {q : Stmt} {cs : List Act} {l : Store} {e : Nat} {S : Marks}
 
-/-- 意味: 書いたもの `w` と状態 `m` のジョブが、`f` を見つけた後に、置いてあるもの。 -/
-def standing (f w : Store) (m : Memory) : Store := ((written m.tables).over w).over f
+/-- 意味: 書いたもの `w` と状態 `m` のジョブが、`f` を見つけた後に、置いてあるもの。`C` は、ジョブが書いたテーブルの列。 -/
+def standing (f w : Store) (C : String → Columns) (m : Memory) : Store := ((written C m.tables).over w).over f
 
 /-- 意味: テーブルを作り直す文が、番号 `i` に読むテーブルの内容。 -/
 def reading (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Store) (w : Store) (m : Memory) (i : Nat) : Tables :=
@@ -213,7 +236,7 @@ theorem lookup_lasts {m m' : Memory} {n : String} (hn : Lasts s (.table n)) (h :
   · show List.lookup n _ = _
     rw [e2, h3.same fun r _ ⟨j, _, h⟩ => hn (clock j) r h, e1]
 
-theorem standing_lasts {m m' : Memory} {x : Key} (hx : Lasts s x) (h : (s.around k clock finds w).Ages m m') : standing f w m' x = standing f w m x := by
+theorem standing_lasts {C : String → Columns} {m m' : Memory} {x : Key} (hx : Lasts s x) (h : (s.around k clock finds w).Ages m m') : standing f w C m' x = standing f w C m x := by
   cases x with
   | table n => simp only [standing, Store.over, written, lookup_lasts hx h]
   | function | procedure => rfl
@@ -256,16 +279,17 @@ theorem create_goes_on {W : World} {n : Nat} {t : Memory} {tr : Trail} (hs : m.s
   · cases ho
 
 /-- The statement that makes the table, in a job that ends normally. -/
-theorem made_next (hs : m.saved = none) (h : Job s k clock finds f j a w m (.code (.tables [.create T .replace false q]) :: cs) (some (l, e)) S) :
-    ∃ m' rows S', (s.around k clock finds w).Ages m m' ∧ Put q.types (Stmt.Ev (m'.meaning ((s.around k clock finds w).meaning m'.now m'.now m'.zone)) (reading s k clock finds w m' m'.now) q) (.ok rows) ∧
-      Job s k clock finds f j (a + 1) w { m' with tables := (T, some rows) :: m'.tables } cs (some (l, e)) S' := by
+theorem made_next (hs : m.saved = none) (h : Job s k clock finds f j a w K m (.code (.tables [.create T .replace false q]) :: cs) (some (l, e)) S) :
+    ∃ m' rows K' S', (s.around k clock finds w).Ages m m' ∧ K' T = some q.shown ∧ Put q.types (Stmt.Ev (m'.meaning ((s.around k clock finds w).meaning m'.now m'.now m'.zone)) (reading s k clock finds w m' m'.now) q) (.ok rows) ∧
+      Job s k clock finds f j (a + 1) w K' { m' with tables := (T, some rows) :: m'.tables } cs (some (l, e)) S' := by
   cases h with
-  | next g hr =>
+  | next g hc hr =>
     obtain ⟨m', rows, h1, h2, rfl⟩ := create_aged hs g
-    exact ⟨m', rows, _, h1, h2, hr⟩
+    obtain ⟨_, -, h3⟩ := hc T
+    exact ⟨m', rows, _, _, h1, columns_made h3, h2, hr⟩
   | returned g => exact absurd g (create_goes_on hs)
 
-theorem standing_made {rows : Table} (hl : lasting T = true) : standing f w { m with tables := (T, some rows) :: m.tables } = (standing f w m).put (.table T) (some (.rows rows)) := by
+theorem standing_made {C : String → Columns} {rows : Table} (hl : lasting T = true) : standing f w C { m with tables := (T, some rows) :: m.tables } = (standing f w C m).put (.table T) (some (.rows (C T) rows)) := by
   funext x
   cases x with
   | table n =>
@@ -288,18 +312,18 @@ theorem lookup_kept {n : String} : ∀ {st : State}, List.lookup n (st.filter fu
 def Memory.moved (m : Memory) : Memory := { m with tables := m.tables.filter fun x => !lasting x.1 }
 
 /-- The drop of an object of another kind, in a job that ends normally. -/
-theorem dropped_next {v : Bool} (h : Job s k clock finds f j a w m (.drop v T :: cs) (some (l, e)) S) :
-    ∃ m', (s.around k clock finds w).Ages m m' ∧ m.saved = none ∧ Job s k clock finds f j (a + 1) (((written m'.tables).over w).put (.table T) none) (Memory.moved m') cs (some (l, e)) S := by
+theorem dropped_next {v : Bool} (h : Job s k clock finds f j a w K m (.drop v T :: cs) (some (l, e)) S) :
+    ∃ C m', (s.around k clock finds w).Ages m m' ∧ m.saved = none ∧ Keeps m K C ∧ Job s k clock finds f j (a + 1) (((written C m'.tables).over w).put (.table T) none) K (Memory.moved m') cs (some (l, e)) S := by
   cases h with
-  | drop h1 h2 _ h4 => exact ⟨_, h2, h1, h4⟩
+  | drop h1 h2 h3 _ h4 => exact ⟨_, _, h2, h1, h3, h4⟩
 
 /-- The making of a view, in a job that ends normally. -/
-theorem viewed_next (h : Job s k clock finds f j a w m (.view T q :: cs) (some (l, e)) S) :
-    ∃ m', (s.around k clock finds w).Ages m m' ∧ m.saved = none ∧ Job s k clock finds f j (a + 1) (((written m'.tables).over w).put (.table T) (some (.view q))) (Memory.moved m') cs (some (l, e)) S := by
+theorem viewed_next (h : Job s k clock finds f j a w K m (.view T q :: cs) (some (l, e)) S) :
+    ∃ C m', (s.around k clock finds w).Ages m m' ∧ m.saved = none ∧ Keeps m K C ∧ Job s k clock finds f j (a + 1) (((written C m'.tables).over w).put (.table T) (some (.view q))) K (Memory.moved m') cs (some (l, e)) S := by
   cases h with
-  | view h1 h2 h3 => exact ⟨_, h2, h1, h3⟩
+  | view h1 h2 h3 h4 => exact ⟨_, _, h2, h1, h3, h4⟩
 
-theorem standing_moved {x : Option Thing} : standing f (((written m.tables).over w).put (.table T) x) (Memory.moved m) = (standing f w m).put (.table T) x := by
+theorem standing_moved {C C' : String → Columns} {x : Option Thing} : standing f (((written C m.tables).over w).put (.table T) x) C' (Memory.moved m) = (standing f w C m).put (.table T) x := by
   funext y
   cases y with
   | table n =>
@@ -321,6 +345,7 @@ theorem standing_moved {x : Option Thing} : standing f (((written m.tables).over
 * `j` — ジョブの番号
 * `a` — ジョブの中の番号
 * `w` — それまでに書いたもの
+* `K` — ジョブがそれまでに書いたテーブルの列
 * `m` — 始まりの状態
 * `v` — 消すものがビューであること
 * `T` — テーブル
@@ -329,23 +354,25 @@ theorem standing_moved {x : Option Thing} : standing f (((written m.tables).over
 * `l` — ジョブが残したもの
 * `e` — 終わりの番号
 * `S` — いつどの文が行われたか -/
-theorem dropped_made {v : Bool} (hl : lasting T = true) (h : Job s k clock finds f j a w m (.drop v T :: .code (.tables [.create T .replace false q]) :: cs) (some (l, e)) S) :
-    ∃ rows w1 m1 m2 S', m.now ≤ m1.now ∧ (∀ x, Lasts s x → standing f w1 m1 x = (standing f w m).put (.table T) none x) ∧
+theorem dropped_made {v : Bool} (hl : lasting T = true) (h : Job s k clock finds f j a w K m (.drop v T :: .code (.tables [.create T .replace false q]) :: cs) (some (l, e)) S) :
+    ∃ C rows w1 m1 K2 m2 S', Keeps m K C ∧ m.now ≤ m1.now ∧ (∀ C' x, Lasts s x → standing f w1 C' m1 x = (standing f w C m).put (.table T) none x) ∧
       Put q.types (Stmt.Ev (m1.meaning ((s.around k clock finds w1).meaning m1.now m1.now m1.zone)) (reading s k clock finds w1 m1 m1.now) q) (.ok rows) ∧
-      standing f w1 m2 (.table T) = some (some (.rows rows)) ∧ (∀ x, x ≠ .table T → Lasts s x → standing f w1 m2 x = standing f w m x) ∧ Job s k clock finds f j (a + 2) w1 m2 cs (some (l, e)) S' := by
-  obtain ⟨m0, h0, hs, h⟩ := dropped_next h
+      (∀ C', Keeps m2 K2 C' → standing f w1 C' m2 (.table T) = some (some (.rows q.shown rows)) ∧ ∀ x, x ≠ .table T → Lasts s x → standing f w1 C' m2 x = standing f w C m x) ∧
+      Job s k clock finds f j (a + 2) w1 K2 m2 cs (some (l, e)) S' := by
+  obtain ⟨C, m0, h0, hs, hC, h⟩ := dropped_next h
   have hs0 : (Memory.moved m0).saved = none := by obtain ⟨_, _, _, _, _, rfl⟩ := h0; exact hs
-  obtain ⟨m1, rows, S', h1, hr, h⟩ := made_next hs0 h
+  obtain ⟨m1, rows, K2, S', h1, hK, hr, h⟩ := made_next hs0 h
+  have hs1 : m1.saved = none := by obtain ⟨_, _, _, _, _, rfl⟩ := h1; exact hs0
   have t0 : m.now ≤ m0.now := by obtain ⟨_, _, t, _, _, rfl⟩ := h0; exact t
   have t1 : m0.now ≤ m1.now := by obtain ⟨_, _, t, _, _, rfl⟩ := h1; exact t
-  have hk : ∀ x, Lasts s x → standing f (((written m0.tables).over w).put (.table T) none) m1 x = (standing f w m).put (.table T) none x := fun x hx => by
+  have hk : ∀ C' x, Lasts s x → standing f (((written C m0.tables).over w).put (.table T) none) C' m1 x = (standing f w C m).put (.table T) none x := fun C' x hx => by
     rw [standing_lasts hx h1, standing_moved]
     simp only [Store.put]; split
     · rfl
     · exact standing_lasts hx h0
-  refine ⟨rows, _, m1, _, S', Nat.le_trans t0 t1, hk, hr, ?_, fun x hx hs => ?_, h⟩
-  · rw [standing_made hl]; simp [Store.put]
-  · rw [standing_made hl]; simp only [Store.put, hx, ite_false]; rw [hk x hs]; simp [Store.put, hx]
+  refine ⟨C, rows, _, m1, _, _, S', hC, Nat.le_trans t0 t1, hk, hr, fun C' hC' => ⟨?_, fun x hx hs => ?_⟩, h⟩
+  · rw [standing_made hl, hC' hs1 T _ hK]; simp [Store.put]
+  · rw [standing_made hl]; simp only [Store.put, hx, ite_false]; rw [hk C' x hs]; simp [Store.put, hx]
 
 /-- 題名: 別の種類のものを消してからビューを作り直す 2 つの文の後には、その名前に問い合わせのビューがあり、期限で行を失わないほかの名前には、前と同じものがある
 
@@ -358,6 +385,7 @@ theorem dropped_made {v : Bool} (hl : lasting T = true) (h : Job s k clock finds
 * `j` — ジョブの番号
 * `a` — ジョブの中の番号
 * `w` — それまでに書いたもの
+* `K` — ジョブがそれまでに書いたテーブルの列
 * `m` — 始まりの状態
 * `v` — 消すものがビューであること
 * `T` — ビュー
@@ -366,13 +394,14 @@ theorem dropped_made {v : Bool} (hl : lasting T = true) (h : Job s k clock finds
 * `l` — ジョブが残したもの
 * `e` — 終わりの番号
 * `S` — いつどの文が行われたか -/
-theorem dropped_viewed {v : Bool} (h : Job s k clock finds f j a w m (.drop v T :: .view T q :: cs) (some (l, e)) S) :
-    ∃ w2 m2, m.now ≤ m2.now ∧ standing f w2 m2 (.table T) = some (some (.view q)) ∧ (∀ x, x ≠ .table T → Lasts s x → standing f w2 m2 x = standing f w m x) ∧ Job s k clock finds f j (a + 2) w2 m2 cs (some (l, e)) S := by
-  obtain ⟨m0, h0, -, h⟩ := dropped_next h
-  obtain ⟨m1, h1, -, h⟩ := viewed_next h
+theorem dropped_viewed {v : Bool} (h : Job s k clock finds f j a w K m (.drop v T :: .view T q :: cs) (some (l, e)) S) :
+    ∃ C w2 K2 m2, Keeps m K C ∧ m.now ≤ m2.now ∧ (∀ C', standing f w2 C' m2 (.table T) = some (some (.view q)) ∧ ∀ x, x ≠ .table T → Lasts s x → standing f w2 C' m2 x = standing f w C m x) ∧
+      Job s k clock finds f j (a + 2) w2 K2 m2 cs (some (l, e)) S := by
+  obtain ⟨C, m0, h0, -, hC, h⟩ := dropped_next h
+  obtain ⟨C1, m1, h1, -, -, h⟩ := viewed_next h
   have t0 : m.now ≤ m0.now := by obtain ⟨_, _, t, _, _, rfl⟩ := h0; exact t
   have t1 : m0.now ≤ m1.now := by obtain ⟨_, _, t, _, _, rfl⟩ := h1; exact t
-  refine ⟨_, Memory.moved m1, Nat.le_trans t0 t1, ?_, fun x hx hs => ?_, h⟩
+  refine ⟨C, _, _, Memory.moved m1, hC, Nat.le_trans t0 t1, fun C' => ⟨?_, fun x hx hs => ?_⟩, h⟩
   · rw [standing_moved]; simp [Store.put]
   · rw [standing_moved]; simp only [Store.put, hx, ite_false]
     rw [standing_lasts hs h1, standing_moved]; simp only [Store.put, hx, ite_false]
@@ -390,14 +419,15 @@ theorem dropped_viewed {v : Bool} (h : Job s k clock finds f j a w m (.drop v T 
 * `f` — ジョブが始めに見つけたもの
 * `j` — ジョブの番号
 * `w` — それまでに書いたもの
+* `K` — ジョブがそれまでに書いたテーブルの列
 * `m` — 始まりの状態
 * `T` — ビュー
 * `q` — ビューの問い合わせ
 * `l` — ジョブが残したもの
 * `e` — 終わりの番号
 * `S` — いつどの文が行われたか -/
-theorem view_alone (hm : m.tables = []) (h : Job s k clock finds f j a w m [.view T q] (some (l, e)) S) : l (.table T) = some (some (.view q)) ∧ ∀ n, n ≠ T → l (.table n) = w (.table n) := by
-  obtain ⟨m0, h1, hs, h⟩ := viewed_next h
+theorem view_alone (hm : m.tables = []) (h : Job s k clock finds f j a w K m [.view T q] (some (l, e)) S) : l (.table T) = some (some (.view q)) ∧ ∀ n, n ≠ T → l (.table n) = w (.table n) := by
+  obtain ⟨C, m0, h1, hs, -, h⟩ := viewed_next h
   have nil : ∀ {W : World} {m m' : Memory}, m.tables = [] → W.Ages m m' → m'.tables = [] := by
     rintro W m m' e ⟨_, T, _, h, _, rfl⟩
     rw [e] at h
@@ -406,13 +436,13 @@ theorem view_alone (hm : m.tables = []) (h : Job s k clock finds f j a w m [.vie
     | cons => exact h.elim
   have e1 := nil hm h1
   cases h with
-  | done h2 =>
+  | done h2 _ =>
     have e2 : (Memory.moved m0).settled.tables = [] := by
       have h3 : m0.saved = none := by obtain ⟨_, _, _, _, _, rfl⟩ := h1; exact hs
       unfold Memory.settled Memory.moved
       simp [h3, e1]
     have e3 := nil e2 h2
-    have nothing : ∀ {st : State}, st = [] → ∀ n, written st (.table n) = none := by rintro _ rfl n; simp [written]
+    have nothing : ∀ {C : String → Columns} {st : State}, st = [] → ∀ n, written C st (.table n) = none := by rintro _ _ rfl n; simp [written]
     refine ⟨?_, fun n hn => ?_⟩
     · simp [Store.over, nothing e3, routines, Store.put]
     · simp [Store.over, nothing e3, nothing e1, routines, Store.put, hn]
@@ -426,7 +456,7 @@ structure Apart (rd : String → Prop) (T : String) (st : Store) : Prop where
 
 /-- 意味: 名前 `n` に、`a` と `st` が述べるものと、`b` と `st'` が述べるものが、同じであること。書いた行は、置いてあるものの方（`a`）にあってもよい。 -/
 def Beside (a b : Store) (st st' : State) (n : String) : Prop :=
-  (st.lookup n = st'.lookup n ∧ a (.table n) = b (.table n)) ∨ (st.lookup n = none ∧ ∃ x, st'.lookup n = some x ∧ a (.table n) = some (x.map .rows))
+  (st.lookup n = st'.lookup n ∧ a (.table n) = b (.table n)) ∨ (st.lookup n = none ∧ ∃ x c, st'.lookup n = some x ∧ a (.table n) = some (x.map (.rows c)))
 
 theorem seen_beside {rd : String → Prop} {outer : Tables} {a b : Store} {st st' : State} {M : Meaning} (h : Apart rd T b) (hs : ∀ n, rd n → Beside a b st st' n) :
     ∀ d n r, rd n → (st.tables (seen outer a st M d) n r → st'.tables (seen outer b st' M d) n r) ∧ (st'.tables (seen outer b st' M d) n r → st.tables (seen outer a st M (d + 1)) n r) := by
@@ -435,7 +465,7 @@ theorem seen_beside {rd : String → Prop} {outer : Tables} {a b : Store} {st st
   | zero =>
     intro n r hn
     unfold State.tables
-    rcases hs n hn with ⟨e, -⟩ | ⟨e1, x, e2, e3⟩
+    rcases hs n hn with ⟨e, -⟩ | ⟨e1, x, c, e2, e3⟩
     · rw [← e]; cases st.lookup n with
       | none => exact ⟨False.elim, False.elim⟩
       | some x => cases x <;> exact ⟨id, id⟩
@@ -444,7 +474,7 @@ theorem seen_beside {rd : String → Prop} {outer : Tables} {a b : Store} {st st
   | succ d ih =>
     intro n r hn
     unfold State.tables
-    rcases hs n hn with ⟨e, e'⟩ | ⟨e1, x, e2, e3⟩
+    rcases hs n hn with ⟨e, e'⟩ | ⟨e1, x, c, e2, e3⟩
     · rw [← e]
       cases st.lookup n with
       | some x => cases x <;> exact ⟨id, id⟩
@@ -462,7 +492,7 @@ theorem seen_beside {rd : String → Prop} {outer : Tables} {a b : Store} {st st
             | none => exact h1
             | some x => cases x with
               | view q => obtain ⟨res, h2, h3⟩ := h1; exact ⟨res, h2.still (.refl rd M) (fun n r hn h4 => (ih n r hn).1 h4) (h.views n q hn e), h3⟩
-              | rows | function | procedure => exact h1
+              | rows | function | procedure | other => exact h1
         · intro h1
           unfold seen at h1 ⊢
           rw [e']
@@ -474,7 +504,7 @@ theorem seen_beside {rd : String → Prop} {outer : Tables} {a b : Store} {st st
             | none => exact h1
             | some x => cases x with
               | view q => obtain ⟨res, h2, h3⟩ := h1; exact ⟨res, h2.still (.refl rd M) (fun n r hn h4 => (ih n r hn).2 h4) (h.views n q hn e), h3⟩
-              | rows | function | procedure => exact h1
+              | rows | function | procedure | other => exact h1
     · rw [e1, e2]
       constructor <;> intro h1
       · replace h1 : seen outer a st M (d + 1) n r := h1
@@ -487,7 +517,19 @@ theorem tables_sees {outer : Tables} {a : Store} {st st' : State} {M : Meaning} 
   | none => exact Iff.rfl
   | some x => cases x <;> exact ⟨fun h => ⟨0, h⟩, fun ⟨_, h⟩ => h⟩
 
-/-- 題名: 作り直す問い合わせが、そのテーブルを、ビューを通しても読まないなら、別の種類のものを先に消しても消さなくても、問い合わせに許される結果は同じである
+/-- What the jobs before have left does not change with time where no row goes. -/
+theorem aged_lasts {u : Nat} {x : Key} (hx : Lasts s x) : s.aged u w x = w x := by
+  cases x with
+  | table n =>
+    unfold Site.aged
+    dsimp only
+    split
+    · rename_i cs l e
+      rw [e, (s.left u n l).2.same fun r _ ⟨j, _, h⟩ => hx j r h]
+    · rfl
+  | function | procedure => rfl
+
+/-- 題名: 作り直す問い合わせが、そのテーブルを、ビューを通しても読まず、読むテーブルの行が期限で消えることも無いなら、別の種類のものを先に消しても消さなくても、問い合わせに許される結果は同じである
 
 変数:
 * `s` — 実行の周り
@@ -495,6 +537,7 @@ theorem tables_sees {outer : Tables} {a : Store} {st st' : State} {M : Meaning} 
 * `clock` — 文の番号ごとの時刻
 * `finds` — 文の番号ごとの、見つけるもの
 * `w` — それまでに書いたもの
+* `C` — ジョブがそれまでに書いたテーブルの列
 * `m` — 消す前の状態
 * `T` — テーブル
 * `q` — 問い合わせ
@@ -503,23 +546,25 @@ theorem tables_sees {outer : Tables} {a : Store} {st st' : State} {M : Meaning} 
 * `m'` — 消した後、作り直す文が始まるときの状態
 * `i` — 文の番号
 * `res` — 問い合わせの結果 -/
-theorem drop_unread {rd : String → Prop} {M : Meaning} {i : Nat} {res} (hq : q.scan.Meets (.within rd)) (h : Apart rd T (w.over (finds i)))
+theorem drop_unread {C : String → Columns} {rd : String → Prop} {M : Meaning} {i : Nat} {res} (hq : q.scan.Meets (.within rd)) (h : Apart rd T (w.over (finds i))) (hg : ∀ n, rd n → Lasts s (.table n))
     {m' : Memory} (hm : m'.zone = m.zone) (hr : ∀ n, rd n → m'.tables.lookup n = (Memory.moved m).tables.lookup n) :
-    Stmt.Ev M (reading s k clock finds (((written m.tables).over w).put (.table T) none) m' i) q res ↔ Stmt.Ev M (reading s k clock finds w m i) q res := by
-  have hs : ∀ n, rd n → Beside ((((written m.tables).over w).put (.table T) none).over (finds i)) (w.over (finds i)) m'.tables m.tables n := fun n hn => by
+    Stmt.Ev M (reading s k clock finds (((written C m.tables).over w).put (.table T) none) m' i) q res ↔ Stmt.Ev M (reading s k clock finds w m i) q res := by
+  have hs : ∀ n, rd n → Beside ((s.aged (clock i) (((written C m.tables).over w).put (.table T) none)).over (finds i)) ((s.aged (clock i) w).over (finds i)) m'.tables m.tables n := fun n hn => by
     have h1 : n ≠ T := fun e => h.not (e ▸ hn)
     unfold Beside
     rw [hr n hn]
+    simp only [Store.over, aged_lasts (hg n hn)]
     simp only [Memory.moved, lookup_kept, Store.over, Store.put, written, Key.table.injEq, h1]
     cases lasting n with
     | false => simp
     | true =>
       cases e : m.tables.lookup n with
       | none => simp
-      | some x => exact .inr ⟨by simp, x, rfl, by simp⟩
+      | some x => exact .inr ⟨by simp, x, C n, rfl, by simp⟩
+  have h' : Apart rd T ((s.aged (clock i) w).over (finds i)) := ⟨h.not, fun n q hn e => h.views n q hn (by simpa only [Store.over, aged_lasts (hg n hn)] using e)⟩
   unfold reading World.before Site.around
   rw [hm]
-  have key := seen_beside (outer := s.outer (clock i)) (M := { (s.world k).meaning (clock i) (clock i) m.zone with moment := i }) h hs
+  have key := seen_beside (outer := s.outer (clock i)) (M := { (s.world k).meaning (clock i) (clock i) m.zone with moment := i }) h' hs
   constructor <;> intro h1 <;> refine h1.still (.refl rd M) (fun n r hn h2 => ?_) hq
   · obtain ⟨d, h2⟩ := tables_sees.1 h2; exact tables_sees.2 ⟨d, (key d n r hn).1 h2⟩
   · obtain ⟨d, h2⟩ := tables_sees.1 h2; exact tables_sees.2 ⟨d + 1, (key d n r hn).2 h2⟩

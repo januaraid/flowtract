@@ -106,11 +106,11 @@ theorem step_ended {sha : ByteArray → String} {i : StepInput} {format : Cli.Fo
 
 /-! ## Before a statement in the middle of a script -/
 
-theorem ItemIn.columns {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j k s its z) {n : String} (hk : NoSaved n) : ∀ {cs s'}, Items t j k s its cs s' → n ∉ s.ended →
+theorem ItemIn.columns {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j k s its z) {n : String} (hk : NoSaved n) : ∀ {cs s'}, Items t j k s its cs s' →
     ∃ a b, cs = a ++ (z.does.1 ++ b) ∧ z.before.columnNames n = columnsAfter n (s.columnNames n) a := by
   induction hz with
   | here h1 h2 h3 =>
-    intro _ _ h _
+    intro _ _ h
     cases h with
     | cons a1 a2 a3 a4 =>
       cases h1.symm.trans a1
@@ -118,40 +118,38 @@ theorem ItemIn.columns {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t
       cases h3.symm.trans a3
       exact ⟨[], _, rfl, rfl⟩
   | later h1 h2 h3 _ ih =>
-    intro _ _ h hn
+    intro _ _ h
     cases h with
     | cons a1 a2 a3 a4 =>
       cases h1.symm.trans a1
       cases answered_unique h2 a2
       cases h3.symm.trans a3
       have h5 := Desk.reads_ok h3
-      obtain ⟨a, b, rfl, e⟩ := ih a4 (GoogleSql.Tree.item_ended h5 hn)
-      exact ⟨_ ++ a, b, (List.append_assoc ..).symm, by rw [e, GoogleSql.Tree.item_columns h5 hn hk, columnsAfter_append]⟩
+      obtain ⟨a, b, rfl, e⟩ := ih a4
+      exact ⟨_ ++ a, b, (List.append_assoc ..).symm, by rw [e, GoogleSql.Tree.item_columns h5 hk, columnsAfter_append]⟩
 
 theorem JobIn.columns {t : Desk} {j : Nat} {s : Scope} {texts z} (hz : JobIn t j s texts z) {n : String} (hk : NoSaved n) (hp : (GoogleSql.Analyzer.nameParts? n).isSome = true) :
-    ∀ {cs s'}, Jobs t j s texts cs s' → n ∉ s.ended → ∃ a b, cs = a ++ (z.does.1 ++ b) ∧ z.before.columnNames n = columnsAfter n (s.columnNames n) a := by
+    ∀ {cs s'}, Jobs t j s texts cs s' → ∃ a b, cs = a ++ (z.does.1 ++ b) ∧ z.before.columnNames n = columnsAfter n (s.columnNames n) a := by
   induction hz with
   | here h1 h2 h3 hz =>
-    intro _ _ h hn
+    intro _ _ h
     cases h with
     | cons a1 a2 a3 a4 a5 =>
       cases h1.symm.trans a1
       cases answered_unique h2 a2
       cases h3.symm.trans a3
-      obtain ⟨a, b, rfl, e⟩ := hz.columns hk a4 hn
+      obtain ⟨a, b, rfl, e⟩ := hz.columns hk a4
       exact ⟨a, b ++ _, by simp only [List.append_assoc]; rfl, e⟩
   | later h1 h2 h3 h4 _ ih =>
-    intro _ _ h hn
+    intro _ _ h
     cases h with
     | cons a1 a2 a3 a4 a5 =>
       cases h1.symm.trans a1
       cases answered_unique h2 a2
       cases h3.symm.trans a3
       cases h4.unique a4
-      obtain ⟨h5, h6⟩ := a4.columns hk hn
-      obtain ⟨h7, h8⟩ := GoogleSql.Tree.nextJob_kept hp h6
-      obtain ⟨a, b, rfl, e⟩ := ih a5 h8
-      exact ⟨_ ++ a, b, (List.append_assoc ..).symm, by rw [e, h7, h5, columnsAfter_append]⟩
+      obtain ⟨a, b, rfl, e⟩ := ih a5
+      exact ⟨_ ++ a, b, (List.append_assoc ..).symm, by rw [e, GoogleSql.Tree.nextJob_kept hp, a4.columns hk, columnsAfter_append]⟩
 
 /-- 意味: `namedAt` が、文の並び `a ++ c :: b` の、`t` を作る文 `c` について言うこと。 -/
 theorem namedAt_here {n t : String} {names : List String} {c : Command} {b : List Command} (hc : c.makes?.any (·.1 == t) = true) : ∀ {a : List Command} {now : Option (List String)}, namedAt n t names now (a ++ c :: b) = true →
@@ -181,13 +179,13 @@ theorem namedAt_here {n t : String} {names : List String} {c : Command} {b : Lis
 * `z` — スクリプトの中の文。`pre` は、その文のすることのうち、途中のテーブルを作るより前のもので、対象の列に触れない
 * `cols` — 途中のテーブルの列 -/
 theorem Script.Ends.compared {w : Script} {desk : String → Desk} {ns s own t types} (h : w.Ends desk ns s) (ho : w.own = some own) (hs : w.staged = some (t, types))
-    (hk : NoSaved w.before.target) (hp : (GoogleSql.Analyzer.nameParts? w.before.target).isSome = true) (hn : w.before.target ∉ w.before.ended)
+    (hk : NoSaved w.before.target) (hp : (GoogleSql.Analyzer.nameParts? w.before.target).isSome = true)
     {z} (hz : JobIn (desk w.path) 0 w.before w.texts z) {pre post : List Command} {c : Command} (hd : z.does.1 = pre ++ c :: post) (hi : ∀ now, columnsAfter w.before.target now pre = now)
     {cols} (hc : c.makes? = some (t, cols)) : ∃ l, z.before.columnNames w.before.target = some l ∧ ∀ x, x ∈ l ↔ x ∈ cols.map (·.1) := by
   obtain ⟨cs, ms, hj, -, -, hkc, -⟩ := h
   simp only [Script.keepsColumns, ho, hs, Bool.and_eq_true, List.all_eq_true] at hkc
   obtain ⟨⟨-, h2⟩, h3⟩ := hkc
-  obtain ⟨a, b, rfl, e⟩ := hz.columns hk hp hj hn
+  obtain ⟨a, b, rfl, e⟩ := hz.columns hk hp hj
   rw [hd] at h2 h3
   have hsame : GoogleSql.Tree.sameColumns types own.cols cols = true := by
     have := h2 c (by simp)

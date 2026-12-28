@@ -8,7 +8,8 @@ order, and with the statement of the tool between them.
 
 **What differs is named in the theorems**: the drop of an object of another kind (`dropping`; what it does: `Whole/SentJob.lean`), the block for a missing dataset (`home?`; the same file), and the name of the staging table.
 **The other actions**: `operation_jobs`, `assertion_jobs`. **Which run it is**: `run_of`.
-**Not compared**: how the texts of one job are put together (`scriptText` here, a `;` before trailing comments in the tool), a view, which is written as a table for the analyzer, and an update that compares the columns first.
+**How the texts of one job are put together**: `joined_same` (`Whole/SentJoined.lean`).
+**Not compared**: a view, which is written as a table for the analyzer, and an update that compares the columns first.
 -/
 
 namespace Flowtract.Whole.Cli

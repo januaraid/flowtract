@@ -11,7 +11,7 @@ It says what is sent and nothing of success or of values. It is total: for every
 
 * What the tool looks at: once before the run, for the entries of `tables` (`commands/build.ts` 16-27). A materialized view, an external table or a snapshot is of a kind the tool does not know, and it goes on as if the name were free (BQ 324-365, `commands/state.ts` 11-13):
   `Found.unknown`
-* The texts of a job are given one by one. How the tool joins them (`;` in front of trailing comments, line breaks; QT 71-114) is not described
+* The texts of a job are given one by one. How the tool joins them (`;` in front of trailing comments, line breaks; QT 71-152): `Cli.Job.script` (`Whole/SentJoined.lean`)
 * Dataform on Google Cloud is another program. This source says nothing about it
 -/
 
