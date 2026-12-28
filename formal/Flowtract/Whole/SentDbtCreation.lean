@@ -83,22 +83,22 @@ theorem maxPartition_read {e : Json} {s : Settings} (hp : Adapter.Dbt.partitionO
   · rfl
   · cases s.partition <;> rfl
 
-/-- 意味: テーブルを作るジョブの始めの、`_dbt_max_partition` の宣言。種類が `table` のモデルでは無い（MAT/table.sql）。 -/
-def declared (s : Settings) (q : String) : List Part := if s.kind == .table then [] else maxPartition s q
+/-- 意味: テーブルを作るジョブの始めの、`_dbt_max_partition` の宣言。種類が `incremental` のモデルだけにある（MAT/incremental.sql）。 -/
+def declared (s : Settings) (q : String) : List Part := if s.kind == .incremental then maxPartition s q else []
 
 /-- 意味: テーブルを作るジョブで、作る文の前に置かれる文字列。 -/
 def madeBefore (s : Settings) (header : Option String) (q : String) : List String := (declared s q).map (·.text ++ ";") ++ header.toList
 
-theorem creation_pieces {e : Json} {s : Settings} (hm : Adapter.Dbt.microbatch e = false) (hi : ((Adapter.Dbt.configOf e).getStr? "materialized" == some "incremental") = !(s.kind == .table))
+theorem creation_pieces {e : Json} {s : Settings} (hm : Adapter.Dbt.microbatch e = false) (hi : ((Adapter.Dbt.configOf e).getStr? "materialized" == some "incremental") = (s.kind == .incremental))
     (hp : Adapter.Dbt.partitionOf e = s.partition.map Partition.spec) (ht : Adapter.Dbt.relationOf e = s.this) (header : Option String) (q w : String) :
     Piece.fill [[w]] (Adapter.Dbt.creationJob e header (some q)) = [madeBefore s header q ++ [w]] := by
   unfold Adapter.Dbt.creationJob Adapter.Dbt.batchDeclarations
-  have hd : (if (!(s.kind == .table)) = true then (Adapter.maxPartition (Adapter.Dbt.partitionOf e) (Adapter.Dbt.relationOf e) q).toList.map fun s => Piece.sql .declaration (s ++ ";") else []) =
+  have hd : (if (s.kind == .incremental) = true then (Adapter.maxPartition (Adapter.Dbt.partitionOf e) (Adapter.Dbt.relationOf e) q).toList.map fun s => Piece.sql .declaration (s ++ ";") else []) =
       ((declared s q).map (·.text ++ ";")).map (Piece.sql .declaration) := by
     unfold declared
-    cases s.kind == .table
-    · simp [maxPartition_read hp ht, Function.comp_def]
+    cases s.kind == .incremental
     · rfl
+    · simp [maxPartition_read hp ht, Function.comp_def]
   simp only [hm, hi, Bool.false_eq_true, ite_false, List.map_nil, List.nil_append, Option.getD_some]
   rw [hd, fill_before]
   · unfold madeBefore Adapter.textsOfPieces
@@ -112,41 +112,39 @@ theorem creation_pieces {e : Json} {s : Settings} (hm : Adapter.Dbt.microbatch e
 /-- 意味: Flowtract の書く、テーブルを作る文の `OPTIONS` の組。設定のものと、強制される契約の列を比べるためのもの。後のものは、dbt は送らない。 -/
 def writtenOptions (e : Json) (q : String) : List (String × String) := Adapter.Dbt.optionsOf e ++ Adapter.contractOptions (Adapter.Dbt.plainContract e) q
 
-/-- 題名: テーブルを持つモデルから読んだノードは、契約、キー、句、設定、包み方を、モデルの記録から取る
-
-変数:
-* `ctx`、`inc`、`fr`、`e` — 読み取りの文脈、ほかのコンパイル結果、モデルの記録 -/
-theorem node_fields (ctx : Adapter.Dbt.Context) {inc fr : Option Json} {e : Json} (hk : Adapter.Dbt.nodeKind inc fr e = Adapter.Dbt.kindOf e) (hs : Stores e) :
-    (Adapter.Dbt.modelNode ctx inc fr e).contract = Adapter.Dbt.contractOf e ∧ (Adapter.Dbt.modelNode ctx inc fr e).keys = Adapter.Dbt.keysOf e ∧
-      (Adapter.Dbt.modelNode ctx inc fr e).compared = Adapter.Dbt.plainContract e ∧ (Adapter.Dbt.modelNode ctx inc fr e).clauses = Adapter.Dbt.clausesOf e ∧
-      (Adapter.Dbt.modelNode ctx inc fr e).options = Adapter.Dbt.optionsOf e ∧ (Adapter.Dbt.modelNode ctx inc fr e).wrapped = true := by
-  unfold Adapter.Dbt.modelNode
-  rw [hk]
-  rcases hs with hs | hs <;> rw [hs] <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-
 /-- 意味: つなぐ文字列が、閉じていること。フックと `sql_header` については、断る理由の無いことから分かるので、ここには無い。`w` は Flowtract の、`c` は dbt の、テーブルを作る文。 -/
 structure ClosedJob (s : Settings) (w c q : String) : Prop where
   declared : ∀ p ∈ declared s q, Whole p.text
   written : Unopened w ∧ blankText w = false
   made : Whole c
 
-/-- **The statement that makes the table of an accepted model.**
+/-- 意味: ノード `n` の、テーブルを作る文を決める項目が、記録 `e` から読んだものであること。 -/
+structure FieldsOf (n : RawNode) (e : Json) : Prop where
+  contract : n.contract = Adapter.Dbt.contractOf e
+  keys : n.keys = Adapter.Dbt.keysOf e
+  compared : n.compared = Adapter.Dbt.plainContract e
+  clauses : n.clauses = Adapter.Dbt.clausesOf e
+  options : n.options = Adapter.Dbt.optionsOf e
+  wrapped : n.wrapped = true
+  relation : n.relation = Adapter.Dbt.relationOf e
 
-題名: 受け付けたモデルのテーブルを作る文で、Flowtract の書くものは、`OPTIONS` の句のほかは、空白を除いて、dbt の送るものと同じである
+/-- **The statement that makes a table**, for a node of any kind that is no view and whose fields are read from its entry.
+
+題名: 受け付けた記録から読んだノードの、テーブルを作る文で、Flowtract の書くものは、`OPTIONS` の句のほかは、空白を除いて、dbt の送るものと同じである
 
 述べていないこと: 契約の外部キー（`Settings.withoutReferences`）。`OPTIONS` の違い。
 
 変数:
-* `ctx`、`inc`、`fr`、`e` — 読み取りの文脈、ほかのコンパイル結果、モデルの記録
+* `ctx`、`e` — 読み取りの文脈と、マニフェストの記録
+* `n` — その記録から読んだノード
 * `s` — dbt の規則で読んだ設定
-* `q` — コンパイルされたクエリ -/
-theorem made_text {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s)
-    (hk : Adapter.Dbt.nodeKind inc fr e = Adapter.Dbt.kindOf e) (hkind : Stores e) (ha : Adapter.Dbt.settingProblems ctx e = [])
-    {q : String} (hq : Unopened q) :
-    SameText ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s.withoutReferences (Adapter.optionsText (writtenOptions e q)) s.this q) ∧
-      ClosedJob s.withoutReferences ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q))
-        (creation s.withoutReferences (Adapter.optionsText (writtenOptions e q)) s.this q) q := by
-  have hw := joined_closed hkind ha
+* `q` — テーブルを作るクエリ -/
+theorem table_text {ctx : Adapter.Dbt.Context} {n : RawNode} {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s)
+    (hn : FieldsOf n e) (hkind : Adapter.Dbt.kindOf e ≠ .view) (ha : Adapter.Dbt.settingProblems ctx e = []) {q : String} (hq : Unopened q) :
+    SameText (n.wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s.withoutReferences (Adapter.optionsText (writtenOptions e q)) s.this q) ∧
+      ClosedJob s.withoutReferences (n.wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s.withoutReferences (Adapter.optionsText (writtenOptions e q)) s.this q) q := by
+  have hv : (Adapter.Dbt.kindOf e == Dependency.NodeKind.view) = false := beq_eq_false_iff_ne.2 hkind
+  have hw := joined_closed ha
   have P := Settings.parts h
   unfold Adapter.Dbt.settingProblems at ha
   simp only [List.append_eq_nil_iff] at ha
@@ -154,7 +152,7 @@ theorem made_text {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} 
   have hcp : Adapter.Dbt.clauseProblems e = [] := by simp_all
   have hcon : SameContract s.withoutReferences.contract _ _ := contract_both P.contract hkind (by simp_all)
   obtain ⟨ht, hne⟩ := this_read P.this
-  have hpart : Adapter.Dbt.partitionOf e = s.withoutReferences.partition.map Partition.spec := (partition_read P.partition hkind.not_view).1
+  have hpart : Adapter.Dbt.partitionOf e = s.withoutReferences.partition.map Partition.spec := (partition_read P.partition hkind).1
   have hcluster : Adapter.Dbt.clusterOf e = s.withoutReferences.cluster := cluster_read P.cluster
   have husual : ∀ p, s.withoutReferences.partition = some p → p.Usual := fun p hx => usual_read (e := e) (by rw [hpart, hx]; rfl) hpp
   change SameText _ (creation _ _ s.withoutReferences.this q) ∧ ClosedJob _ _ (creation _ _ s.withoutReferences.this q) q
@@ -179,7 +177,6 @@ theorem made_text {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} 
       simp only [Adapter.contractColumns, hf, Option.map_some, Option.getD_some, c']; rfl
   have hcl : Adapter.Dbt.clausesOf e = Adapter.storedAs (s.partition.map (·.clause)) s.cluster := by
     unfold Adapter.Dbt.clausesOf
-    have hv : (Adapter.Dbt.kindOf e == Dependency.NodeKind.view) = false := by rcases hkind with hk | hk <;> rw [hk] <;> rfl
     unfold Adapter.Dbt.clauseProblems Adapter.clusterProblems at hcp
     simp only [hv, Bool.false_eq_true, ite_false, List.append_eq_nil_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff] at hcp
     simp only [hv, Bool.false_eq_true, ite_false, hpp, List.isEmpty_nil, ite_true]
@@ -191,24 +188,23 @@ theorem made_text {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} 
     · rw [List.filter_eq_self.2 fun x hx => by have := hcp.1.1.1.1.1 x hx; simpa [Option.isSome_iff_ne_none] using this]
       exact hcluster
   rw [hQ]
-  obtain ⟨n1, n2, n3, n4, n5, n6⟩ := node_fields ctx hk hkind
-  have n0 : (Adapter.Dbt.modelNode ctx inc fr e).relation = s.this := ht
-  generalize Adapter.Dbt.modelNode ctx inc fr e = n at n0 n1 n2 n3 n4 n5 n6 ⊢
+  obtain ⟨n1, n2, n3, n4, n5, n6, n0⟩ := hn
+  replace n0 : n.relation = s.this := n0.trans ht
   have hnode : n.wholeText (wrapped s.contract q) = ({ n with options := writtenOptions e q } : RawNode).textWith [] (wrapped s.contract q) := by
     unfold RawNode.wholeText RawNode.comparison RawNode.textWith writtenOptions
     rw [n1, n3, n5, ← hQ, Adapter.contractInner_query]
     simp only [List.append_nil]
   have c1 : Whole ("create or replace table " ++ s.this ++ Adapter.contractColumns (Adapter.Dbt.contractOf e) (Adapter.Dbt.keysOf e)) := by
-    rw [← ht]; exact hw _ (by simp [Adapter.Dbt.joinedTexts])
+    rw [← ht]; exact hw _ (by simp [Adapter.Dbt.joinedTexts, hv])
   have c2 : ∀ p ∈ s.partition, Whole p.clause := fun p hp => by
     have hp : s.partition = some p := hp
     rw [← Partition.spec_clause (husual p hp)]
-    exact hw _ (by simp [Adapter.Dbt.joinedTexts, hpart, hp])
-  have c3 : Whole ("cluster by " ++ ", ".intercalate s.cluster) := by rw [← hcluster]; exact hw _ (by simp [Adapter.Dbt.joinedTexts])
-  have c4 : Whole (optionsBody (writtenOptions e q)) := options_closed (hw _ (by simp [Adapter.Dbt.joinedTexts])) hq
+    exact hw _ (by simp [Adapter.Dbt.joinedTexts, hpart, hp, hv])
+  have c3 : Whole ("cluster by " ++ ", ".intercalate s.cluster) := by rw [← hcluster]; exact hw _ (by simp [Adapter.Dbt.joinedTexts, hv])
+  have c4 : Whole (optionsBody (writtenOptions e q)) := options_closed (hw _ (by simp [Adapter.Dbt.joinedTexts, hv])) hq
   have c5 : ∀ x, s.contract = some x → Whole ("select " ++ ", ".intercalate x.selected) := fun x hx => by
     rw [hx] at hcon
-    rw [hcon.2.1]; exact hw _ (by simp [Adapter.Dbt.joinedTexts])
+    rw [hcon.2.1]; exact hw _ (by simp [Adapter.Dbt.joinedTexts, hv])
   have made : Whole (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) := creation_closed (by rw [← hcols]; exact c1) c2 c3 c4 c5 hq
   have same : SameText (n.wholeText (wrapped s.contract q)) (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) := by
     rw [hnode]
@@ -220,18 +216,47 @@ theorem made_text {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} 
   refine ⟨same, fun p hp => ?_, ⟨same_open same made, ?_⟩, made⟩
   · unfold declared at hp
     split at hp
-    · cases hp
-    · have hm : p.text ∈ (Adapter.maxPartition (Adapter.Dbt.partitionOf e) (Adapter.Dbt.relationOf e) q).toList := by
+    case isFalse => cases hp
+    case isTrue =>
+      have hm : p.text ∈ (Adapter.maxPartition (Adapter.Dbt.partitionOf e) (Adapter.Dbt.relationOf e) q).toList := by
         rw [maxPartition_read hpart ht]; exact List.mem_map_of_mem hp
       obtain ⟨y, hy, hx⟩ := maxPartition_mem hm
       rw [hx]
-      exact hw _ (by simp only [Adapter.Dbt.joinedTexts, List.mem_append, List.mem_flatMap]; exact .inr ⟨y, hy, by simp⟩)
+      exact hw _ (by simp only [Adapter.Dbt.joinedTexts, hv, Bool.false_eq_true, ite_false, List.mem_append, List.mem_cons, List.mem_flatMap]; exact .inr (.inr ⟨y, hy, by simp⟩))
   · rw [hnode]
     unfold RawNode.textWith
     rw [show ({ n with options := writtenOptions e q } : RawNode).relation = s.this from n0, hne]
     simp only [Bool.false_eq_true, ite_false, String.append_assoc]
     unfold Adapter.blankText
     rw [String.toList_append]; rfl
+
+/-- 題名: テーブルを持つモデルから読んだノードは、契約、キー、句、設定、包み方を、モデルの記録から取る
+
+変数:
+* `ctx`、`inc`、`fr`、`e` — 読み取りの文脈、ほかのコンパイル結果、モデルの記録 -/
+theorem node_fields (ctx : Adapter.Dbt.Context) {inc fr : Option Json} {e : Json} (hk : Adapter.Dbt.nodeKind inc fr e = Adapter.Dbt.kindOf e) (hs : Stores e) :
+    FieldsOf (Adapter.Dbt.modelNode ctx inc fr e) e := by
+  unfold Adapter.Dbt.modelNode
+  rw [hk]
+  rcases hs with hs | hs <;> rw [hs] <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- **The statement that makes the table of an accepted model.**
+
+題名: 受け付けたモデルのテーブルを作る文で、Flowtract の書くものは、`OPTIONS` の句のほかは、空白を除いて、dbt の送るものと同じである
+
+述べていないこと: 契約の外部キー（`Settings.withoutReferences`）。`OPTIONS` の違い。
+
+変数:
+* `ctx`、`inc`、`fr`、`e` — 読み取りの文脈、ほかのコンパイル結果、モデルの記録
+* `s` — dbt の規則で読んだ設定
+* `q` — コンパイルされたクエリ -/
+theorem made_text {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Settings.ofEntry e render = .ok s)
+    (hk : Adapter.Dbt.nodeKind inc fr e = Adapter.Dbt.kindOf e) (hkind : Stores e) (ha : Adapter.Dbt.settingProblems ctx e = [])
+    {q : String} (hq : Unopened q) :
+    SameText ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s.withoutReferences (Adapter.optionsText (writtenOptions e q)) s.this q) ∧
+      ClosedJob s.withoutReferences ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q))
+        (creation s.withoutReferences (Adapter.optionsText (writtenOptions e q)) s.this q) q :=
+  table_text h (node_fields ctx hk hkind) hkind.not_view ha hq
 
 /-! ## The whole run -/
 
@@ -286,6 +311,18 @@ def EndedHeader (header : Option String) : Prop := ∀ t, header = some t → bl
 /-- 意味: `sql_header` のうち、Flowtract の書くもの。空白だけのものは書かない。 -/
 def written? (header : Option String) : Option String := header.filter (!blankText ·)
 
+theorem blank_core {g b : String} (hg : ∀ c ∈ g.toList, GoogleSql.Lex.isBlank c = true) : core (g ++ b) = core b := by
+  have e : lex (g ++ b).toList = g.toList.map (fun c => ⟨.blank, [c]⟩) ++ lex b.toList := by rw [String.toList_append]; exact lex_blank hg
+  unfold core
+  have hv : ∀ p ∈ g.toList.map (fun c => (⟨.blank, [c]⟩ : GoogleSql.Lex.Piece)), p.isGap = true := fun p hp => by obtain ⟨c, _, rfl⟩ := List.mem_map.1 hp; rfl
+  rw [e, apart_append, (Flowtract.Whole.apart_gaps _ _ hv :)]
+  have ha : ∀ (l : List GoogleSql.Lex.Piece) (gap : Bool), (∀ p ∈ l, p.isGap = true) → (after none gap l).1 = none := by
+    intro l; induction l with
+    | nil => intro _ _; rfl
+    | cons p l ih => intro gap h; simp only [after, h p (by simp), ite_true]; exact ih true fun q hq => h q (by simp [hq])
+  rw [List.nil_append, ha _ _ hv]
+  exact apart_start _ _ _
+
 /-- 題名: 空白だけの文字列を前に置いても、比べる部分は同じで、文字列は終わったままである -/
 theorem blank_before {g b : String} (hg : ∀ c ∈ g.toList, GoogleSql.Lex.isBlank c = true) (hb : Finished b) (hne : lex b.toList ≠ []) : Finished (g ++ b) ∧ core (g ++ b) = core b := by
   have e : lex (g ++ b).toList = g.toList.map (fun c => ⟨.blank, [c]⟩) ++ lex b.toList := by rw [String.toList_append]; exact lex_blank hg
@@ -294,16 +331,7 @@ theorem blank_before {g b : String} (hg : ∀ c ∈ g.toList, GoogleSql.Lex.isBl
     cases h : (lex b.toList).getLast? with
     | none => simp at h; exact absurd h hne
     | some p => rfl
-  have hc : core (g ++ b) = core b := by
-    unfold core
-    have hv : ∀ p ∈ g.toList.map (fun c => (⟨.blank, [c]⟩ : GoogleSql.Lex.Piece)), p.isGap = true := fun p hp => by obtain ⟨c, _, rfl⟩ := List.mem_map.1 hp; rfl
-    rw [e, apart_append, (Flowtract.Whole.apart_gaps _ _ hv :)]
-    have ha : ∀ (l : List GoogleSql.Lex.Piece) (gap : Bool), (∀ p ∈ l, p.isGap = true) → (after none gap l).1 = none := by
-      intro l; induction l with
-      | nil => intro _ _; rfl
-      | cons p l ih => intro gap h; simp only [after, h p (by simp), ite_true]; exact ih true fun q hq => h q (by simp [hq])
-    rw [List.nil_append, ha _ _ hv]
-    exact apart_start _ _ _
+  have hc := blank_core (b := b) hg
   refine ⟨⟨?_, fun p hp => hb.gap p (by rw [← hlast]; exact hp), by rw [hc]; exact hb.ends⟩, hc⟩
   have hw := hb.whole
   unfold Whole GoogleSql.Lex.isSealed at hw ⊢
@@ -410,8 +438,9 @@ theorem made_scripts {s : Settings} {header : Option String} {w o q : String} (h
     have h1 := hc.declared p hp
     unfold declared at hp
     split at hp
-    · cases hp
-    · unfold maxPartition at hp
+    case isFalse => cases hp
+    case isTrue =>
+      unfold maxPartition at hp
       split at hp
       · cases hp
       · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; exact h1
@@ -547,6 +576,12 @@ theorem strip_blank {s : String} (h : blankText (strip s) = true) : strip s = ""
 /-- 意味: フックの Jinja を評価する `render` が、Flowtract の決める文字列と同じ値を与えること。Flowtract が値を決めないものについては、何も言わない。 -/
 def Renders (ctx : Adapter.Dbt.Context) (e : Json) (render : String → String) : Prop := ∀ raw x, Adapter.hookText (Adapter.Dbt.hookNames ctx e) raw = some x → render raw = x
 
+theorem hooks_listed (e : Json) (key : String) : ((setting e key).bind Json.items?).getD [] = Adapter.Dbt.hooksOf key e := by
+  rw [setting_config]; unfold Adapter.Dbt.hooksOf
+  cases (Adapter.Dbt.configOf e).get? key with
+  | none => rfl
+  | some v => cases v <;> rfl
+
 /-- **The hooks are the same texts.**
 
 題名: 受け付けたモデルで、Flowtract が実行すると読むフックの文字列は、dbt が送るものと、順も含めて等しい
@@ -559,11 +594,7 @@ def Renders (ctx : Adapter.Dbt.Context) (e : Json) (render : String → String) 
 * `render` — dbt が Jinja を評価すること -/
 theorem hooks_read {ctx : Adapter.Dbt.Context} {key : String} {e : Json} {render : String → String} (h : Adapter.Dbt.hookProblems ctx key e = []) (hr : Renders ctx e render) :
     Adapter.Dbt.hookSql ctx key e = hookTexts (hooksOf e key render) := by
-  have hl : ((setting e key).bind Json.items?).getD [] = Adapter.Dbt.hooksOf key e := by
-    rw [setting_config]; unfold Adapter.Dbt.hooksOf
-    cases (Adapter.Dbt.configOf e).get? key with
-    | none => rfl
-    | some v => cases v <;> rfl
+  have hl := hooks_listed e key
   unfold Adapter.Dbt.hookProblems at h
   unfold Adapter.Dbt.hookSql hookTexts hooksOf
   rw [hl]
@@ -680,7 +711,7 @@ theorem Accepted.options {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e :
   have ho := (Settings.parts h.read).options
   have hk : (s.kind == .view) = false := by rcases stores_kind h.stores (Settings.parts h.read).kind with h | h <;> rw [h.1] <;> rfl
   rw [hk] at ho
-  exact options_read h.stores ho (by simp_all) (by simp_all) (by simp_all) (by simp_all) h.once
+  exact options_read h.stores.not_view (by rcases h.stores with hk | hk <;> rw [hk] <;> decide) ho (by simp_all) (by simp_all) (by simp_all) (by simp_all) h.once
 
 theorem Accepted.pre {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) :
     Adapter.Dbt.hookSql ctx "pre-hook" e = hookTexts s.pre := by

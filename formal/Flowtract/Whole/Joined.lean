@@ -266,4 +266,129 @@ theorem script_joined {as bs : List String} (ha : ∀ a ∈ as, Unopened a ∧ b
   · rw [← h, List.map_map]
     exact List.map_congr_left fun a hm => (sent_same (ha a hm).1).2
 
+/-! ## The last statement
+
+A tool puts `;` directly behind the statement it sends last. Where the statement ends with a comment up to the end of the line, the `;` belongs to the comment. Nothing follows, so that the script is the same. -/
+
+theorem comment_reads {c : Char} {r : List Char} (hk : (GoogleSql.Lex.first (c :: r)).1 = .comment) (hs : c ≠ '/') (t : List Char) :
+    (GoogleSql.Lex.first (c :: r)).2 = GoogleSql.Lex.lineAt (c :: r) ∧ GoogleSql.Lex.first (c :: r ++ t) = (.comment, GoogleSql.Lex.lineAt (c :: r ++ t)) := by
+  have quoted : ∀ n cs, (GoogleSql.Lex.quoted n cs).1 ≠ .comment := fun n cs h => by
+    have := GoogleSql.Lex.quoted_kind (n := n) (cs := cs) (by rw [h]; simp)
+    rw [h] at this; cases this
+  by_cases h1 : GoogleSql.Lex.isBlank c = true
+  · simp [GoogleSql.Lex.first, h1] at hk
+  by_cases h2 : GoogleSql.Lex.isNameChar c = true
+  · rw [GoogleSql.Lex.first_word (by simpa using h1) h2] at hk
+    split at hk
+    · exact absurd hk (quoted _ _)
+    · cases hk
+  by_cases h3 : (c == '#' || ['-', '-'].isPrefixOf (c :: r)) = true
+  · have h3' : (c == '#' || ['-', '-'].isPrefixOf (c :: (r ++ t))) = true := by
+      rw [Bool.or_eq_true] at h3 ⊢
+      refine h3.imp id fun h => ?_
+      rw [List.isPrefixOf_iff_prefix] at h ⊢
+      exact h.trans ⟨t, by simp⟩
+    have e : ∀ x, (c == '#' || ['-', '-'].isPrefixOf (c :: x)) = true → GoogleSql.Lex.first (c :: x) = (.comment, GoogleSql.Lex.lineAt (c :: x)) := fun x hx => by
+      simp only [GoogleSql.Lex.first, h1, h2, hx, ite_true, Bool.false_eq_true, ite_false]
+    exact ⟨by rw [e r h3], by rw [List.cons_append, e _ h3']⟩
+  · exfalso
+    have h4 : ['/', '*'].isPrefixOf (c :: r) = false := by
+      rw [← Bool.not_eq_true, List.isPrefixOf_iff_prefix]; rintro ⟨t, ht⟩; simp at ht; exact hs ht.1.symm
+    simp only [GoogleSql.Lex.first, h1, h2, h3, h4, Bool.false_eq_true, ite_false] at hk
+    split at hk
+    · exact quoted _ _ hk
+    · split at hk
+      · split at hk <;> cases hk
+      · cases hk
+
+/-- 意味: 行末までの注釈の後に `;` と改行を続けたとき、注釈は、それらを含むか、`\r` で終わっていて前のまま終わる。 -/
+theorem line_ends {a : List Char} (h : GoogleSql.Lex.lineAt a = a.length) (hl : a.getLast? ≠ some '\n') :
+    GoogleSql.Lex.lineAt (a ++ [';', '\n']) = a.length + 2 ∨ GoogleSql.Lex.lineAt (a ++ [';', '\n']) = a.length := by
+  obtain ⟨h1, h2⟩ := GoogleSql.Lex.take_takeWhile (!GoogleSql.Lex.isBreak ·) a
+  have hs := List.takeWhile_append_dropWhile (p := (!GoogleSql.Lex.isBreak ·)) (l := a)
+  have hw : ∀ c ∈ a.takeWhile (!GoogleSql.Lex.isBreak ·), (!GoogleSql.Lex.isBreak c) = true := fun c hc => GoogleSql.Lex.mem_takeWhile (p := (!GoogleSql.Lex.isBreak ·)) hc
+  unfold GoogleSql.Lex.lineAt at h ⊢
+  simp only [h2] at h
+  generalize a.takeWhile (!GoogleSql.Lex.isBreak ·) = w at *
+  generalize a.dropWhile (!GoogleSql.Lex.isBreak ·) = d at *
+  subst hs
+  have hb : GoogleSql.Lex.breakAt d = d.length := by rw [List.length_append] at h; omega
+  have hd' : d = [] ∨ d = ['\r'] := by
+    revert hb
+    fun_cases GoogleSql.Lex.breakAt d with
+    | case1 r => intro hb; cases r with | nil => simp at hl | cons => simp at hb
+    | case2 r _ => intro hb; cases r with | nil => exact .inr rfl | cons => simp at hb
+    | case3 r => intro hb; cases r with | nil => simp at hl | cons => simp at hb
+    | case4 => intro hb; exact .inl (List.length_eq_zero_iff.1 hb.symm)
+  rcases hd' with rfl | rfl
+  · left
+    have ht : (w ++ [] ++ [';', '\n']).takeWhile (!GoogleSql.Lex.isBreak ·) = w ++ [';'] := by
+      rw [List.append_assoc, List.takeWhile_append_of_pos hw]; simp [GoogleSql.Lex.isBreak]
+    simp only [ht]
+    rw [show w ++ [] ++ [';', '\n'] = (w ++ [';']) ++ ['\n'] by simp, List.drop_left]
+    simp [GoogleSql.Lex.breakAt]
+  · right
+    have ht : (w ++ ['\r'] ++ [';', '\n']).takeWhile (!GoogleSql.Lex.isBreak ·) = w := by
+      rw [List.append_assoc, List.takeWhile_append_of_pos hw]; simp [GoogleSql.Lex.isBreak]
+    simp only [ht]
+    rw [List.append_assoc, List.drop_left]
+    simp [GoogleSql.Lex.breakAt]
+
+theorem lex_last : ∀ (k : Nat) {a : List Char}, a.length ≤ k → GoogleSql.Lex.isOpen (lex a) = false →
+    lex (a ++ [';', '\n']) = lex a ++ lex [';', '\n'] ∨ ∃ u v w, lex a = u ++ v ∧ lex (a ++ [';', '\n']) = u ++ w ∧ (∀ p ∈ v, p.isGap = true) ∧ ∀ p ∈ w, p.isGap = true
+  | _, [], _, _ => .inl rfl
+  | 0, _ :: _, h, _ => by simp at h
+  | k + 1, c :: r, h, ho => by
+    have hle := GoogleSql.Lex.first_le (c :: r)
+    have e := GoogleSql.Lex.lex_cons c r
+    rw [e] at ho
+    have hk : (GoogleSql.Lex.first (c :: r)).1 ≠ .broken := by intro hk; simp [GoogleSql.Lex.isOpen, hk] at ho
+    by_cases hn : (GoogleSql.Lex.first (c :: r)).2 = (c :: r).length
+    · have e1 : lex (c :: r) = [⟨(GoogleSql.Lex.first (c :: r)).1, c :: r⟩] := by rw [e, hn, List.drop_length, List.take_length]; rfl
+      by_cases hs : isSealed (lex (c :: r)) = true
+      · left
+        refine GoogleSql.Lex.lex_append _ (Nat.le_refl _) hs ?_
+        intro p d _ hd
+        have : d = ';' := by simpa using hd.symm
+        subst this
+        unfold GoogleSql.Lex.Piece.endsBefore
+        split <;> simp [GoogleSql.Lex.isNameChar] <;> decide
+      · rw [e1] at hs
+        simp only [isSealed, GoogleSql.Lex.isOpen, List.any_cons, List.any_nil, Bool.or_false, List.getLast?_singleton, List.head?_cons, Bool.and_eq_true, Bool.not_eq_true', beq_eq_false_iff_ne, ne_eq, hk,
+          not_false_eq_true, true_and, Bool.or_eq_true, bne_iff_ne, beq_iff_eq, Option.some.injEq, not_or, Decidable.not_not] at hs
+        obtain ⟨⟨hc, hh⟩, hl⟩ := hs
+        obtain ⟨f1, f2⟩ := comment_reads hc hh [';', '\n']
+        rcases line_ends (f1.symm.trans hn) hl with hf | hf
+        · right
+          refine ⟨[], [⟨(GoogleSql.Lex.first (c :: r)).1, c :: r⟩], [⟨.comment, c :: r ++ [';', '\n']⟩], e1, ?_, by simp [Piece.isGap, hc], by simp [Piece.isGap]⟩
+          rw [List.cons_append, GoogleSql.Lex.lex_cons, ← List.cons_append, f2, hf, List.take_of_length_le (by simp), List.drop_eq_nil_of_le (by simp)]; rfl
+        · left
+          rw [e1, List.cons_append, GoogleSql.Lex.lex_cons, ← List.cons_append, f2, hf, List.take_left, List.drop_left, hc]; rfl
+    · have hf : GoogleSql.Lex.first (c :: r ++ [';', '\n']) = GoogleSql.Lex.first (c :: r) := GoogleSql.Lex.first_append (by simp) hk fun hl => absurd hl hn
+      have g := lex_last k (a := (c :: r).drop (GoogleSql.Lex.first (c :: r)).2) (by simp only [List.length_drop, List.length_cons] at h ⊢; have := GoogleSql.Lex.first_reads c r; omega)
+        (by simp only [GoogleSql.Lex.isOpen, List.any_cons, Bool.or_eq_false_iff] at ho ⊢; exact ho.2)
+      have e2 : lex (c :: r ++ [';', '\n']) = ⟨(GoogleSql.Lex.first (c :: r)).1, (c :: r).take (GoogleSql.Lex.first (c :: r)).2⟩ :: lex ((c :: r).drop (GoogleSql.Lex.first (c :: r)).2 ++ [';', '\n']) := by
+        rw [List.cons_append, GoogleSql.Lex.lex_cons, ← List.cons_append, hf, List.take_append_of_le_length hle, List.drop_append_of_le_length hle]
+      rcases g with g | ⟨u, v, w, g1, g2, g3, g4⟩
+      · left; rw [e2, g, e, List.cons_append]
+      · right; exact ⟨⟨(GoogleSql.Lex.first (c :: r)).1, (c :: r).take (GoogleSql.Lex.first (c :: r)).2⟩ :: u, v, w, by rw [e, g1, List.cons_append], by rw [e2, g2, List.cons_append], g3, g4⟩
+
+/-- 題名: 引用符と `/*` の閉じた文を、スクリプトの最後に `;` を付けて送っても、同じスクリプトである。文が行末までの注釈で終わり、`;` が注釈に入るときも、そうである
+
+変数:
+* `a` — 文。例: `create or replace view v as select 1 -- 終わり` -/
+theorem last_ended {a : String} (ha : Unopened a) : SameScript (a ++ ";\n") a := by
+  unfold SameScript
+  rcases lex_last _ (Nat.le_refl _) ha with h | ⟨u, v, w, h1, h2, h3, h4⟩
+  · have hc : core (a ++ ";\n") = core a ++ [separator] := by
+      unfold core
+      rw [String.toList_append, show ";\n".toList = [';', '\n'] from rfl, h, show lex [';', '\n'] = [⟨.sign, [';']⟩, ⟨.blank, ['\n']⟩] by decide, apart_append]
+      have : ∀ last : Option Piece, last.any (tight · ⟨.sign, [';']⟩) = false := by intro last; cases last <;> simp [tight, show closed ⟨.sign, [';']⟩ = true from by decide]
+      simp [apart, Piece.isGap, separator, this]
+    rw [hc, statements_append [] (core a) true (apart_semicolon (lex a.toList) none false)]
+    simp [glued, statements]
+  · refine congrArg _ ?_
+    unfold core
+    rw [String.toList_append, show ";\n".toList = [';', '\n'] from rfl, h2, h1, apart_append, apart_append, apart_gaps _ _ h3, apart_gaps _ _ h4]
+
 end Flowtract.Whole

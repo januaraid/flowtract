@@ -277,6 +277,51 @@ theorem unshaped_read {e : Json} {k : String} (hm : ∀ x ∈ Adapter.Dbt.option
     have : ((Adapter.Dbt.optionShapes e).any fun x => x.1 == k && x.2.1 v) = false := List.any_eq_false.2 fun x hx => by simp [hm x hx]
     simp [Option.filter, this]
 
+/-- 意味: `labels` と `tags` の値の、Flowtract の書く文字列。 -/
+def listedText (l : List (String × Json)) : String := "[" ++ ", ".intercalate (l.map fun kv => "('" ++ kv.1 ++ "', '" ++ plainText kv.2 ++ "')") ++ "]"
+
+theorem listed_same {k : String} {l l' : List (String × Json)} {o : List (String × String)} (hp : l.Perm l') (h : listedAs k l' = .ok o) : SameOptions (if l.isEmpty then [] else [(k, listedText l)]) o := by
+  unfold listedAs at h
+  have he : l.isEmpty = l'.isEmpty := by rw [Bool.eq_iff_iff, List.isEmpty_iff, List.isEmpty_iff]; exact ⟨fun h => (h ▸ hp).nil_eq.symm, fun h => (h ▸ hp).eq_nil⟩
+  rw [he]
+  split at h
+  · cases h; simp only [‹l'.isEmpty = true›, ite_true]; exact .none
+  · rename_i hn
+    rw [ite_eq_right hn]
+    cases ht : pythonPairs l' with
+    | none => simp [ht, need, Except.map] at h
+    | some t =>
+      simp only [ht, need, Except.map, Except.ok.injEq] at h
+      subst h
+      obtain ⟨r, rfl, rfl⟩ := pairs_text ht
+      obtain ⟨r', hr, rfl⟩ : ∃ r' : List (String × String), r'.Perm r ∧ l = r'.map fun x => (x.1, Json.str x.2) := by
+        refine ⟨l.map fun x => (x.1, (x.2.str?).getD ""), ?_, ?_⟩
+        · simpa [Function.comp_def, Json.str?] using hp.map fun x : String × Json => (x.1, (x.2.str?).getD "")
+        · rw [List.map_map]
+          refine (List.map_id' _).symm.trans (List.map_congr_left fun x hx => ?_)
+          obtain ⟨y, -, rfl⟩ := List.mem_map.1 (hp.mem_iff.1 hx)
+          rfl
+      have : listedText (r'.map fun x => (x.1, Json.str x.2)) = "[" ++ ", ".intercalate (r'.map pairText) ++ "]" := by
+        simp only [listedText, List.map_map]; rfl
+      rw [this]
+      exact .one (.pairs k hr)
+
+theorem labels_same {e : Json} (hm : (Adapter.Dbt.kindOf e == .materializedView) = false) (hk : KeysOnce e) : ((Adapter.Dbt.labelsOf e).map (·.2)).Perm (labelled e) := by
+  unfold Adapter.Dbt.labelsOf labelled
+  simp only [← fields_config, ← truthy_switched, bne, hm, Bool.not_false, Bool.true_or, Bool.and_true, List.map_append, List.map_map]
+  cases truthy (setting e "labels_from_meta") with
+  | false => simp [Function.comp_def]
+  | true => simpa [Function.comp_def] using merged_perm hk.1 hk.2
+
+theorem description_same {e : Json} (hm : (Adapter.Dbt.kindOf e == .materializedView) = false) : SameOptions ((Adapter.Dbt.writtenDescription e).map ("\"\"\"" ++ Adapter.Dbt.jsonEscaped · ++ "\"\"\"") |>.toList.map ("description", ·)) ((describedOf e).map ("description", ·)).toList := by
+  unfold Adapter.Dbt.writtenDescription
+  rw [hm, ← persists_switched]
+  unfold describedOf
+  simp only [Bool.false_eq_true, ite_false]
+  cases (if persists e "relation" then e.getStr? "description" else none) with
+  | none => exact .none
+  | some d => simp only [Option.map_some, escaped_json]; exact .one (.same _)
+
 /-- **The content of OPTIONS.** Flowtract writes for a table exactly the options dbt writes: none is lost, none is added, and each has the same value.
 
 題名: 受け付けた、テーブルを持つモデルでは、Flowtract の読む `OPTIONS` は、dbt の書くものと、設定の名前と値が 1 つずつ同じである。違ってよいのは、並ぶ順と、`true` と `True` の綴りだけである
@@ -288,10 +333,10 @@ theorem unshaped_read {e : Json} {k : String} (hm : ∀ x ∈ Adapter.Dbt.option
 変数:
 * `e` — モデルの記録
 * `o` — dbt の書く設定の、名前と値 -/
-theorem options_read {e : Json} {o : List (String × String)} (hs : Stores e) (h : optionsOf e false false = .ok o) (hd : Adapter.Dbt.docProblems e = []) (hl : Adapter.Dbt.labelProblems e = [])
+theorem options_read {e : Json} {o : List (String × String)} (hs : Adapter.Dbt.kindOf e ≠ .view) (hs' : Adapter.Dbt.kindOf e ≠ .materializedView) (h : optionsOf e false false = .ok o) (hd : Adapter.Dbt.docProblems e = []) (hl : Adapter.Dbt.labelProblems e = [])
     (ho : Adapter.Dbt.optionProblems e = []) (hx : Adapter.Dbt.expiryProblems e = []) (hk : KeysOnce e) : SameOptions (Adapter.Dbt.optionsOf e) o := by
-  have hv : (Adapter.Dbt.kindOf e == .view) = false := by rcases hs with h | h <;> rw [h] <;> rfl
-  have hm : (Adapter.Dbt.kindOf e == .materializedView) = false := by rcases hs with h | h <;> rw [h] <;> rfl
+  have hv : (Adapter.Dbt.kindOf e == .view) = false := beq_eq_false_iff_ne.2 hs
+  have hm : (Adapter.Dbt.kindOf e == .materializedView) = false := beq_eq_false_iff_ne.2 hs'
   unfold optionsOf at h
   obtain ⟨hours, h1, h⟩ := bind_ok h
   obtain ⟨labels, h3, h⟩ := bind_ok h
@@ -338,47 +383,8 @@ theorem options_read {e : Json} {o : List (String × String)} (hs : Stores e) (h
     rintro v hs b rfl
     have := shaped_holds ho (f := f2) (why := w2) (by rw [shapes]; simp) hs
     rw [b2] at this; cases this
-  let listed (l : List (String × Json)) : String := "[" ++ ", ".intercalate (l.map fun kv => "('" ++ kv.1 ++ "', '" ++ plainText kv.2 ++ "')") ++ "]"
-  have hlist : ∀ {k : String} {l l' : List (String × Json)} {o : List (String × String)}, l.Perm l' → listedAs k l' = .ok o → SameOptions (if l.isEmpty then [] else [(k, listed l)]) o := by
-    intro k l l' o hp h
-    unfold listedAs at h
-    have he : l.isEmpty = l'.isEmpty := by rw [Bool.eq_iff_iff, List.isEmpty_iff, List.isEmpty_iff]; exact ⟨fun h => (h ▸ hp).nil_eq.symm, fun h => (h ▸ hp).eq_nil⟩
-    rw [he]
-    split at h
-    · cases h; simp only [‹l'.isEmpty = true›, ite_true]; exact .none
-    · rename_i hn
-      rw [ite_eq_right hn]
-      cases ht : pythonPairs l' with
-      | none => simp [ht, need, Except.map] at h
-      | some t =>
-        simp only [ht, need, Except.map, Except.ok.injEq] at h
-        subst h
-        obtain ⟨r, rfl, rfl⟩ := pairs_text ht
-        obtain ⟨r', hr, rfl⟩ : ∃ r' : List (String × String), r'.Perm r ∧ l = r'.map fun x => (x.1, Json.str x.2) := by
-          refine ⟨l.map fun x => (x.1, (x.2.str?).getD ""), ?_, ?_⟩
-          · simpa [Function.comp_def, Json.str?] using hp.map fun x : String × Json => (x.1, (x.2.str?).getD "")
-          · rw [List.map_map]
-            refine (List.map_id' _).symm.trans (List.map_congr_left fun x hx => ?_)
-            obtain ⟨y, -, rfl⟩ := List.mem_map.1 (hp.mem_iff.1 hx)
-            rfl
-        have : listed (r'.map fun x => (x.1, Json.str x.2)) = "[" ++ ", ".intercalate (r'.map pairText) ++ "]" := by
-          simp only [listed, List.map_map]; rfl
-        rw [this]
-        exact .one (.pairs k hr)
-  have hlab : ((Adapter.Dbt.labelsOf e).map (·.2)).Perm (labelled e) := by
-    unfold Adapter.Dbt.labelsOf labelled
-    simp only [← fields_config, ← truthy_switched, bne, hm, Bool.not_false, Bool.true_or, Bool.and_true, List.map_append, List.map_map]
-    cases truthy (setting e "labels_from_meta") with
-    | false => simp [Function.comp_def]
-    | true => simpa [Function.comp_def] using merged_perm hk.1 hk.2
-  have hdesc : SameOptions ((Adapter.Dbt.writtenDescription e).map ("\"\"\"" ++ Adapter.Dbt.jsonEscaped · ++ "\"\"\"") |>.toList.map ("description", ·)) ((describedOf e).map ("description", ·)).toList := by
-    unfold Adapter.Dbt.writtenDescription
-    rw [hm, ← persists_switched]
-    unfold describedOf
-    simp only [Bool.false_eq_true, ite_false]
-    cases (if persists e "relation" then e.getStr? "description" else none) with
-    | none => exact .none
-    | some d => simp only [Option.map_some, escaped_json]; exact .one (.same _)
+  have hlab := labels_same hm hk
+  have hdesc := description_same hm
   have hfil : SameOptions (((if (setting e "partition_by").isSome then setting e "require_partition_filter" else none).map plainText).toList.map ("require_partition_filter", ·)) (filter.map ("require_partition_filter", ·)).toList := by
     unfold filterOf at h6
     split at h6
@@ -391,18 +397,72 @@ theorem options_read {e : Json} {o : List (String × String)} (hs : Stores e) (h
   have flow : Adapter.Dbt.optionsOf e =
       (((setting e "hours_to_expiration").map plainText).map ("TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL " ++ · ++ " hour)")).toList.map ("expiration_timestamp", ·) ++
       ((Adapter.Dbt.writtenDescription e).map ("\"\"\"" ++ Adapter.Dbt.jsonEscaped · ++ "\"\"\"")).toList.map ("description", ·) ++
-      ((if ((Adapter.Dbt.labelsOf e).map (·.2)).isEmpty then [] else [("labels", listed ((Adapter.Dbt.labelsOf e).map (·.2)))]) ++ if (fieldsOf e "resource_tags").isEmpty then [] else [("tags", listed (fieldsOf e "resource_tags"))]) ++
+      ((if ((Adapter.Dbt.labelsOf e).map (·.2)).isEmpty then [] else [("labels", listedText ((Adapter.Dbt.labelsOf e).map (·.2)))]) ++ if (fieldsOf e "resource_tags").isEmpty then [] else [("tags", listedText (fieldsOf e "resource_tags"))]) ++
       (((setting e "kms_key_name").map plainText).map ("'" ++ · ++ "'")).toList.map ("kms_key_name", ·) ++
       ((setting e "partition_expiration_days").map plainText).toList.map ("partition_expiration_days", ·) ++
       (((if (setting e "partition_by").isSome then setting e "require_partition_filter" else none).map plainText).toList.map ("require_partition_filter", ·) ++
         ((setting e "enable_change_history").map plainText).toList.map ("enable_change_history", ·)) := by
     unfold Adapter.Dbt.optionsOf
     simp only [r1, r2, r3, r4, r5 "enable_refresh" (by simp), r5 "refresh_interval_minutes" (by simp), r5 "max_staleness" (by simp), r5 "expiration_timestamp" (by simp), r6, hd, hl, hx, hm, bne, hv, List.flatMap_cons, List.flatMap_nil, fields_config]
-    simp [listed, Function.comp_def]
+    simp [listedText, Function.comp_def]
     rfl
   rw [flow]
-  have all := ((((hhours.append hdesc).append ((hlist hlab h3).append (hlist (.refl _) h4))).append hkey).append (hfil.append (by simpa only [Option.map_id, id] using hdays))).append (by simpa only [Option.map_id, id] using hchange)
+  have all := ((((hhours.append hdesc).append ((listed_same hlab h3).append (listed_same (.refl _) h4))).append hkey).append (hfil.append (by simpa only [Option.map_id, id] using hdays))).append (by simpa only [Option.map_id, id] using hchange)
   simp only [List.append_assoc] at all ⊢
   exact .of_perm (((((List.perm_append_comm_assoc _ _ _).append_left _).append_left _).append_left _).append_left _ |>.append_left _) all
+
+/-- **The options of a view.** A view has an expiration, a description, labels and tags, and nothing else.
+
+題名: 受け付けたビューのモデルでは、Flowtract の読む `OPTIONS` は、dbt の書くものと、設定の名前と値が 1 つずつ同じである
+
+変数:
+* `e` — モデルの記録
+* `o` — dbt の書く設定の、名前と値 -/
+theorem view_options_read {e : Json} {o : List (String × String)} (hs : Adapter.Dbt.kindOf e = .view) (h : optionsOf e true false = .ok o) (hd : Adapter.Dbt.docProblems e = []) (hl : Adapter.Dbt.labelProblems e = [])
+    (ho : Adapter.Dbt.optionProblems e = []) (hk : KeysOnce e) : SameOptions (Adapter.Dbt.optionsOf e) o := by
+  have hv : (Adapter.Dbt.kindOf e == .view) = true := by rw [hs]; rfl
+  have hm : (Adapter.Dbt.kindOf e == .materializedView) = false := by rw [hs]; rfl
+  unfold optionsOf at h
+  obtain ⟨hours, h1, h⟩ := bind_ok h
+  obtain ⟨labels, h3, h⟩ := bind_ok h
+  obtain ⟨tags, h4, h⟩ := bind_ok h
+  simp only [Bool.false_eq_true, ite_false, ite_true] at h
+  cases h
+  have shapes : ∃ f w, (∀ b, f (.bool b) = false) ∧ Adapter.Dbt.optionShapes e = [("hours_to_expiration", f, w)] := by
+    unfold Adapter.Dbt.optionShapes
+    simp only [hv, ite_true]
+    exact ⟨_, _, fun _ => rfl, rfl⟩
+  obtain ⟨f, w, b1, shapes⟩ := shapes
+  have r1 := shaped_read ho (k := "hours_to_expiration") (f := f) (why := w) (by rw [shapes]; simp)
+  have r2 : ∀ k, (k == "hours_to_expiration") = false →
+      (((Adapter.Dbt.configOf e).get? k).filter fun v => !v.isNull && (Adapter.Dbt.optionShapes e).any fun x => x.1 == k && x.2.1 v) = none := by
+    intro k hk
+    refine unshaped_read ?_
+    rw [shapes]
+    intro x hx
+    rw [List.mem_singleton.1 hx]
+    exact beq_eq_false_iff_ne.2 fun h => (beq_eq_false_iff_ne.1 hk) h.symm
+  have n1 : ∀ v, setting e "hours_to_expiration" = some v → ∀ b, v ≠ .bool b := by
+    rintro v hs b rfl
+    have := shaped_holds ho (f := f) (why := w) (by rw [shapes]; simp) hs
+    rw [b1] at this; cases this
+  have hhours := value_same (name := "expiration_timestamp") (f := ("TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL " ++ · ++ " hour)")) (fun v t hs h => between_same ("TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL " ++ · ++ " hour)") (n1 v hs) h) h1
+  have k1 := r2 "kms_key_name" (by decide)
+  have k2 := r2 "require_partition_filter" (by decide)
+  have k3 := r2 "enable_change_history" (by decide)
+  have k4 := r2 "enable_refresh" (by decide)
+  have k5 := r2 "refresh_interval_minutes" (by decide)
+  have k6 := r2 "max_staleness" (by decide)
+  have k7 := r2 "expiration_timestamp" (by decide)
+  have flow : Adapter.Dbt.optionsOf e =
+      (((setting e "hours_to_expiration").map plainText).map ("TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL " ++ · ++ " hour)")).toList.map ("expiration_timestamp", ·) ++
+      ((Adapter.Dbt.writtenDescription e).map ("\"\"\"" ++ Adapter.Dbt.jsonEscaped · ++ "\"\"\"")).toList.map ("description", ·) ++
+      ((if ((Adapter.Dbt.labelsOf e).map (·.2)).isEmpty then [] else [("labels", listedText ((Adapter.Dbt.labelsOf e).map (·.2)))]) ++ if (fieldsOf e "resource_tags").isEmpty then [] else [("tags", listedText (fieldsOf e "resource_tags"))]) := by
+    unfold Adapter.Dbt.optionsOf
+    simp only [r1, k1, k2, k3, k4, k5, k6, k7, hd, hl, hm, bne, hv, Bool.not_true, Bool.and_false, Bool.false_and, Bool.false_eq_true, ite_false, List.isEmpty_nil, ite_true, List.flatMap_cons, List.flatMap_nil, fields_config, Option.map_none, Option.toList_none, List.map_nil, List.append_nil, List.isEmpty_map]
+    rfl
+  rw [flow]
+  have all := (hhours.append (description_same hm)).append ((listed_same (labels_same hm hk) h3).append (listed_same (.refl _) h4))
+  simpa only [List.append_assoc] using all
 
 end Flowtract.Whole.Dbt

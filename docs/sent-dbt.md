@@ -123,13 +123,12 @@ The texts of `RawNode.jobs` are made to be analysed. Equality up to white space 
 
 | | difference | place |
 |---|---|---|
-| I1 | a view is written as `create or replace table`. **Not the same in general**: a table stores a NULL array as the empty one and `-0.0` as `0.0`, and fails on an array with a NULL element; a view keeps all three | `RawNode.textWith` |
+| I1 | a view is written as `create or replace table`. **Not the same in general**: a table stores a NULL array as the empty one and `-0.0` as `0.0`, and fails on an array with a NULL element; a view keeps all three | `RawNode.textWith`; the model reads the node as a view again (`Translate.queryStage`) |
 | I2 | settings added for the analysis (`contractOptions`), and `OPTIONS` of the intermediate table left out | `wholeText`, `DbtUpdate.temporary` |
 | I3 | `options (…)` in small letters, its entries in another order, `true` for `True`, and left out when empty | `optionsText`, `Dbt.optionsOf` |
 | I4 | foreign keys are left out of the statement; their columns and the tables they name are read apart (since 2026-12-28 the primary key of a column stands beside the column, as dbt writes it) | `contractColumns`, `Dbt.foreignKeys` |
 | I5 | copy_partitions is written as an `assert` and the merge of insert_overwrite in one job, instead of a query and copy jobs | `DbtUpdate.jobs`, `copyRows` |
 | I6 | declarations added by Flowtract: the time span of a batch, the unknown flag about NULL keys | `windowDeclarations`, `nullsFlagDeclaration` |
-| I8 | the creation of a snapshot is written without the parentheses around its query | `RawNode.wrapped` |
 | I7 | not written: grants, queries for the columns of a contract, the view without the version, API drops, docs. The drop is in the compared list of creation and full refresh (chapter 4, point 3) | head of `Script.lean` |
 
 ## 4. The definition and what is proved
@@ -145,6 +144,9 @@ Implementer's work, not reviewed and not approved.
 | the jobs that update an incremental model: append, merge, insert_overwrite dynamic and static, with and without comparison of the columns | the same jobs, statements and order, letter by letter, but for the `OPTIONS` of the intermediate table; the columns are those dbt lists | `update_written` |
 | the jobs that update a snapshot | the same, with the same exception and the same condition; the columns of the query and of `check_cols` are in the table | `SameSnapshot.jobs_written` |
 | the query that creates a snapshot | letter by letter | `SameSnapshot.creation_written` |
+| the scripts of the creation and of an update of an accepted snapshot, hooks included | the same up to white space, comments and empty statements, with one `OPTIONS` clause in both; the update text by text | `snapshot_created`, `snapshot_updated` |
+| the script of an accepted view, hooks included | the same script with the first words `create or replace table` in place of `create or replace view` and one `OPTIONS` clause (I1) | `node_viewed` |
+| nothing for a seed; its table is an input | everything dbt does for an accepted seed is directed at the table of the seed only | `accepted_seed_only` |
 | the statement that creates the table of a model | `SameText`, with one and the same `OPTIONS` clause in both; its parts are closed texts by hypothesis here, which the refusals discharge (`made_text`) | `creation_written` |
 
 **The entry** (`Whole/SentDbtEntry.lean`): `Settings.ofEntry` reads the settings from an entry of the manifest with rules written anew from the source, and names what it does not read (materialized views, Python, another catalog, nested contract columns, letters outside ASCII in a label, …). `answer` puts the three compile results, the state of the warehouse and `sends` together; the Jinja of the hooks is a parameter. A seed is taken to have rows.
@@ -153,7 +155,7 @@ Implementer's work, not reviewed and not approved.
 
 - I2: the expiration of the intermediate table, the settings for the columns of a contract; I5: `copy_partitions`.
 - I3 has one more part: Flowtract writes `require_partition_filter = true`, dbt `True`.
-- New, I8: Flowtract writes the creation of a snapshot as `as select …`, dbt as `as ( select … )`. Same query, no defect.
+- The creation of a snapshot: Flowtract wrote `as select …`, dbt writes `as ( select … )`. Gone since: Flowtract writes the parentheses too.
 - The Jinja of a hook, which the comparison did not evaluate.
 - A model with `full_refresh: false`, and a table whose SQL depends on the flag, in a run with `--full-refresh`: dbt sends the text rendered under the flag. Flowtract has no place for it; that the SQL does not depend on the flag is an outside premise of the product, which is printed.
 
@@ -167,7 +169,7 @@ Also proved of the definition: over something that is no view and without full r
    - I4, the foreign keys of an enforced contract: dbt writes them, Flowtract reads them apart. They are no hypothesis but part of what is said: the texts are compared with those of dbt without its foreign keys (`Settings.withoutReferences`), which are those of dbt itself where the contract has none (`references_free`). BigQuery does not enforce them. No lemma says that the statement with them leaves the same rows. The difference about a `primary_key` beside a column is gone (I9).
    - I10, a `sql_header` of white space only: dbt sends it, Flowtract writes none. For creation and full refresh this is proved to change nothing (`blank_header`), so it is no hypothesis there; for update runs it still is.
    - The header of the update is read from the compile result of the update, the rest from that of the creation. The theorem is for one entry with equal headers; that the other settings are equal is what `changedProblems` checks, with no theorem here.
-   - `microbatch`, `copy_partitions`, and snapshots (`SameSnapshot`) are open.
+   - `microbatch` and `copy_partitions` are open.
    - The definition covers a range of `partition_by` only as three numbers; anything else is named as not covered.
 2. **From the update to the run of a node: done for update runs** (`Whole/SentDbtJobs.lean`, `node_update`). For a table that is there, without a full refresh: the texts that `RawNode.jobs` of the node `modelNode` reads joins are the pre-hooks, the update and the post-hooks, job by job; dbt sends the same, but for `OPTIONS` of the intermediate table (I2) and the grants (I7). Hypotheses beside those of point 1:
    - I11, the texts of the hooks: **the same since 2026-12-28**. dbt takes blanks off both ends (the `strip` of Python, which also takes U+00A0 and U+3000), and Flowtract now writes the text without them too (`hookSent`); a hook of nothing but blanks is left out on both sides. `hooks_read` proves the two lists equal, for the hooks dbt runs, under one hypothesis: that the Jinja of a hook has the value Flowtract determines (`Renders`). `node_update` takes the equality as a hypothesis (`hpre`, `hpost`); `node_updated` discharges it, and those about the declaration and the refusals, for an accepted model. A hook that holds only comments or semicolons is sent as a job of its own and BigQuery refuses it (tried once per form): it is refused, and every hook that is left holds a statement (`Dbt.hook_states`).
@@ -183,8 +185,10 @@ Also proved of the definition: over something that is no view and without full r
    **That the joined texts are closed is proved, no hypothesis** (`Whole/SentDbtClosed.lean`, `made_text`): a model whose compiled query leaves a comment or a quotation mark open is refused (`Dbt.openQuery`), and so is one whose settings do, asked of the texts as they stand joined (`Dbt.joinedProblems`). All hypotheses that can be computed hold together on two invented entries with an enforced contract, a primary key beside a column and a foreign key (`Whole/SentDbtExample.lean`, an evaluation at build time, not a proof). That a table's SQL is the same under the full-refresh flag is an outside premise of the product, as before.
 4. Of the named differences only F3 (as a condition), I2 and I6 (NULL keys) are dealt with in the theorems. No lemma about what a reader of the target finds exists for I1, I3, I4, I5, the time span of I6, and I7. For I1 there is none without a condition on the rows (table above). A lemma about the API drop may ask only of the target and of
    the tables the query reads that their rows do not fade, not of every table.
-5. Seeds and materialized views are defined, not compared by a theorem.
-6. **Open: a view written as a table (I1).** *Effect*: nothing proved says that a reader of the view finds what a reader of the table `RawNode.jobs` writes would find; it is false for a NULL array, an array with a NULL element and `-0.0`. *Way out*: compare the view with the node of the model that `translate` makes of it, which is read as a query and not as a stored table, and state the lemma there; or keep a condition on the columns of the view.
+5. **Snapshots: done** (`Whole/SentDbtSnapshot.lean`). A snapshot whose settings leave a comment or a quotation mark open is refused now, as a model is (`Dbt.snapshotRefusal`). Not said: columns of `check_cols` that are missing from the table.
+   **Seeds** (`Whole/SentDbtSeed.lean`): dbt loads the rows with a call that is no SQL; Flowtract writes nothing, and the seed is an input whose rows are confirmed outside. Proved is that all dbt does for it, the grants included, is directed at its own table. A seed with hooks that run is not accepted (`seed_unhooked`). Materialized views are defined, not compared by a theorem.
+6. **A view written as a table (I1): the text is done, the reader is open.** `node_viewed` (`Whole/SentDbtView.lean`) says for every accepted view, first creation and later runs, that what Flowtract writes and what dbt sends are one text but for the word `table` or `view` and the clause `OPTIONS`; dbt also drops what stands there and is no view, under a full refresh. The query of dbt
+   stands without parentheses, so that a comment at its end takes the `;` behind it with it; that this changes nothing is `last_ended`. That the analyzer resolves the query alike in both statements is trusted. *Effect of what is open*: nothing proved says that a reader of the view finds what a reader of the table `RawNode.jobs` writes would find; it is false for a NULL array, an array with a NULL element and `-0.0`. *Way out*: compare the view with the node of the model that `translate` makes of it, which is read as a query and not as a stored table, and state the lemma there; or keep a condition on the columns of the view.
 
 **What "the same text" means here.** `SameText` ignores white space and comments between the parts of a text, and nothing else (`same_parts`): names, words and strings are the same character by character, letter case included, and a blank is compared where it decides the reading (`my-project`, `>=`). The query, the header and the hooks of the author
 stand in both texts as they are; what may differ are the words of the tool and the blanks around them. Names are never folded.

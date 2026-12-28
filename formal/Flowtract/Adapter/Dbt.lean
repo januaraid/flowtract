@@ -2504,16 +2504,16 @@ def overwriteProblems (e : Json) : List (String × String) :=
 
 /-- **The texts that the settings give, joined as they stand in the statement**, up to the place where the query begins. Each setting is refused for a form of its own; here the result is asked, whatever the settings are.
 
-意味: モデルのテーブルを作るジョブの、設定から組み立てる部分。前から、作る文の始めと列、`partition by`、`cluster by`、`OPTIONS` の括弧の中、クエリを包む `select`、`_dbt_max_partition` の宣言。 -/
+意味: テーブルかビューを作るジョブの、設定から組み立てる部分。前から、作る文の始め、`OPTIONS` の括弧の中。ビューのほかは、さらに、契約の列、クエリを包む `select`、`cluster by`、`partition by`、`_dbt_max_partition` の宣言。 -/
 def joinedTexts (e : Json) : List String :=
   let compared := if (plainContract e).isEmpty then [] else [("dbt_contract", contractTypes (plainContract e)), ("dbt_query", "(select as struct * from")]
-  ["create or replace table " ++ relationOf e ++ contractColumns (contractOf e) (keysOf e), "cluster by " ++ ", ".intercalate (clusterOf e),
-    "options (" ++ ", ".intercalate ((optionsOf e ++ compared).map fun o => o.1 ++ " = " ++ o.2), "select " ++ ", ".intercalate ((contractOf e).map (·.name))] ++
-  (partitionOf e).toList.flatMap fun p => [p.clause, p.maxDeclaration (relationOf e)]
+  let options := "options (" ++ ", ".intercalate ((optionsOf e ++ compared).map fun o => o.1 ++ " = " ++ o.2)
+  if kindOf e == .view then ["create or replace table " ++ relationOf e, options] else
+    ["create or replace table " ++ relationOf e ++ contractColumns (contractOf e) (keysOf e), options, "select " ++ ", ".intercalate ((contractOf e).map (·.name))] ++
+      ("cluster by " ++ ", ".intercalate (clusterOf e)) :: (partitionOf e).toList.flatMap fun p => [p.clause, p.maxDeclaration (relationOf e)]
 
 /-- 意味: モデルのテーブルを作るジョブの、設定から組み立てる部分（`joinedTexts`）のうち、引用符か注釈が閉じないもの。閉じなければ、後に続くクエリの意味が変わる。 -/
 def joinedProblems (e : Json) : List (String × String) :=
-  if kindOf e != .table && kindOf e != .incremental then [] else
   ((joinedTexts e).filter fun s => !GoogleSql.Lex.isSealed (GoogleSql.Lex.lex s.toList)).map fun s =>
     ("the settings, joined as dbt writes them into the statement that creates the table, leave a comment or a quotation mark open", Json.quote s)
 
@@ -3503,10 +3503,11 @@ def snapshotOf (e : Json) : Option SnapshotUpdate :=
   | .ok u => some u
   | .error _ => none
 
-/-- 意味: `snapshot` の宣言を読めない理由。読めれば空。 -/
+/-- 意味: `snapshot` の宣言を読めない理由。読めても、設定から組み立てる列の一覧の引用符か注釈が閉じなければ、それが理由になる。どちらでもなければ空。 -/
 def snapshotRefusal (e : Json) : List (String × String) :=
   match snapshotRead e with
-  | .ok _ => []
+  | .ok u => if GoogleSql.Lex.isSealed (GoogleSql.Lex.lex u.selected.toList) then [] else
+      [("the settings of a snapshot, joined as dbt writes them into the query that creates the table, leave a comment or a quotation mark open", Json.quote u.selected)]
   | .error r => [r]
 
 /-- dbt runs the hooks with `transaction: false` of a snapshot, unlike those of a model on BigQuery. Before the first of them, before and after the run, it sends a job `commit;`, also when the
@@ -3552,7 +3553,7 @@ def snapshotNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
         { query := some q, strategy := (configOf e).getStr? "strategy"
           uniqueKey := DeclaredKey.ofJson ((configOf e).get? "unique_key")
           update := .byStatement, fullRefresh := .never, refresh := none, statement := .snapshot u }
-      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e, clauses := clausesOf e, options := optionsOf e, layout := layoutOf e
+      relation := relationOf e, runs := snapshotRuns ctx e, expires := expiryOf e, clauses := clausesOf e, options := optionsOf e, layout := layoutOf e, wrapped := true
       declaredUnsupported := snapshotUnsupported ctx inc fr e }
   | code, _ =>
     { name := nameOf "alias" e, kind := .other "snapshot", aliases := [], declaredDeps := (depsOf ctx e).eraseDups

@@ -221,13 +221,9 @@ def plainColumn (s : String) : Bool := match s.toList with
   | [] => false
   | c :: r => (c.isAlpha || c == '_') && r.all fun x => x.isAlphanum || x == '_'
 
-/-- 意味: `snapshot` の設定（GL/materializations/snapshots/strategies.sql:51-190、helpers.sql:1-35）。 -/
-def snapshotOf (e : Json) : Read SnapshotSettings := do
-  let isList := ((setting e "unique_key").bind Json.items?).isSome
-  let keys ← oneOrMore e "unique_key"
-  if keys.isEmpty then throw "a snapshot without unique_key"
-  let at_ ← textSetting e "updated_at"
-  let (updatedAt, check) ← match setting e "strategy" with
+/-- 意味: 方法の設定。左は、行の更新時刻の式、右は、比べる列（`check` のとき）。`at_` は `updated_at`（GL/materializations/snapshots/strategies.sql:51-190）。 -/
+def comparing (e : Json) (at_ : Option String) : Read (String × Option (Option (List String))) :=
+  match setting e "strategy" with
     | some (.str "timestamp") => (need "a snapshot without updated_at" at_).map fun a => (a, none)
     | some (.str "check") => match setting e "check_cols" with
       | some (.str "all") => .ok (at_.getD clock, some none)
@@ -235,11 +231,22 @@ def snapshotOf (e : Json) : Read SnapshotSettings := do
         | .ok l => if l.all plainColumn then .ok (at_.getD clock, some (some l)) else .error "check_cols with more than plain names: dbt takes the names from the result of a query"
         | .error why => .error why
     | _ => .error "a snapshot with a strategy of the project"
-  let deletes ← match (setting e "hard_deletes"), (setting e "invalidate_hard_deletes").bind Json.bool? with
-    | some (.str s), none => .ok s
-    | none, some true => .ok "invalidate"
-    | none, _ => .ok "ignore"
-    | _, _ => .error "hard_deletes beside invalidate_hard_deletes"
+
+/-- 意味: クエリの返さなくなった行の扱い。`ignore`、`invalidate`、`new_record` のどれか（GL/materializations/snapshots/helpers.sql:1-35）。 -/
+def removing (e : Json) : Read String := match (setting e "hard_deletes"), (setting e "invalidate_hard_deletes").bind Json.bool? with
+  | some (.str s), none => .ok s
+  | none, some true => .ok "invalidate"
+  | none, _ => .ok "ignore"
+  | _, _ => .error "hard_deletes beside invalidate_hard_deletes"
+
+/-- 意味: `snapshot` の設定（GL/materializations/snapshots/strategies.sql:51-190、helpers.sql:1-35）。 -/
+def snapshotOf (e : Json) : Read SnapshotSettings := do
+  let isList := ((setting e "unique_key").bind Json.items?).isSome
+  let keys ← oneOrMore e "unique_key"
+  if keys.isEmpty then throw "a snapshot without unique_key"
+  let at_ ← textSetting e "updated_at"
+  let (updatedAt, check) ← comparing e at_
+  let deletes ← removing e
   let names := (setting e "snapshot_meta_column_names").getD .null
   let named (k : String) : String := ((names.getStr? k).filter (!·.isEmpty)).getD k
   return { keys, isList, updatedAt, check, invalidates := deletes == "invalidate", recordsDeletes := deletes == "new_record", currentEnd := ← textSetting e "dbt_valid_to_current",

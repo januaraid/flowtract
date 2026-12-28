@@ -12,8 +12,8 @@ The texts by which Flowtract updates the table of a dbt model (`Adapter.DbtUpdat
 * the columns are written in the order Flowtract was given; dbt writes those of the intermediate table, where it made one (`Destination.columns` is the list dbt uses, by hypothesis)
 * whether NULL keys are equal is a flag no artifact records: the theorems speak of both values, and the text with the unknown flag is not dbt's
 
-**Open.** That the settings of dbt and the declaration Flowtract read come from one entry of the manifest (`Agrees` and `SameSnapshot` are hypotheses, and no theorem says that they hold for what `Adapter.Dbt` reads); that the parts of the creating statement are closed texts, which `creation_written` takes as hypotheses;
-`copy_partitions`; seeds, views and materialized views, whose texts Flowtract writes as those of a table; hooks; the joining of the statements of a job into one text.
+What is a hypothesis here is discharged elsewhere: that the settings of dbt and the declaration Flowtract read come from one entry of the manifest (`Agrees` in `SentDbtRead`, `SameSnapshot` in `SentDbtSnapshot`), that the parts of the creating statement are closed texts (`SentDbtClosed`). Hooks and the joining of the statements of a job are in
+`SentDbtCreation`, views in `SentDbtView`, seeds in `SentDbtSeed`. **Open**: `copy_partitions`, `microbatch`, materialized views.
 -/
 
 namespace Flowtract.Whole.Dbt
@@ -443,7 +443,7 @@ theorem records : u.recordsDeletes = v.recordsDeletes := h.recordsDeletes.symm
 変数:
 * `q` — 書かれたクエリ -/
 theorem creation_written (q : String) : u.creation q = v.built q := by
-  unfold SnapshotUpdate.creation SnapshotSettings.built
+  unfold SnapshotUpdate.creation SnapshotUpdate.selected SnapshotSettings.built
   rw [h.scd, h.openEnd, h.updatedAt, h.records, h.names]
 
 /-- 題名: 行が変わったという条件は、比べる列がどれもテーブルにあれば、dbt の書くものと 1 文字も違わない

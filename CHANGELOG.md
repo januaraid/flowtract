@@ -75,6 +75,9 @@ Verify the targets concerned again, and write the proofs over such variables aga
   written after the columns before. What is accepted and which keys a proof has to show stay the same; the entry of a contract column in the JSON of `read` has a new member `constraints`.
 - **A dbt model whose compiled query leaves a comment or a quotation mark open is refused (4)**, and so is one whose settings do (a type of the contract, the name of a column, the partitioning,
   an option). dbt puts such texts into the middle of a statement, and what follows would be read as a part of them. Close it with `*/` or the quotation mark.
+- **The settings of a dbt view and of a dbt snapshot must not leave a comment or a quotation mark open either** (4), for the same reason: a description, a label, the name of a column. Close it
+  with `*/` or the quotation mark.
+- The statement that creates the table of a dbt snapshot is written with parentheses around its query, as dbt writes it. The query is the same.
 - **A hook or operation without a statement is refused (4)**: a `pre-hook` or `post-hook` of dbt, or a Dataform operation, that holds only comments or semicolons. The tools send it as a job of its own, and
   BigQuery refuses such a job, so that the run always fails. Until now it was accepted. The same holds for a semicolon without a statement in the SQL that Dataform sends around a query, and in `sql_header`. A comment beside a statement is fine.
   Remove the hook or the operation, or write a statement into it.

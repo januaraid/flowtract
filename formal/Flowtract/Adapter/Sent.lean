@@ -30,7 +30,7 @@ def RawNode.comparison (n : RawNode) (q : String) : List (String × String) :=
   contractOptions n.compared (contractInner n.contract q)
 
 /-- 意味: ツールが、クエリ `q` から、ノード `n` のテーブルかビューを作る文に、設定 `added` を書き足したもの。ツールが送る文には、`added` は無い。契約の列と主キー、分割とクラスタ化の句、`OPTIONS` を、設定から書く。ビューとマテリアライズドビューも、テーブルを
-作る文として書く。クエリは、dbt のテーブルでは括弧で囲む。クエリを 1 行目から始めるので、解析器の述べる行の番号は、クエリの中の行の番号である。成果物に無い名前のノードでは、`q` のまま。
+作る文として書く。クエリは、dbt のモデルと `snapshot` のテーブルでは括弧で囲む。クエリを 1 行目から始めるので、解析器の述べる行の番号は、クエリの中の行の番号である。成果物に無い名前のノードでは、`q` のまま。
 
 例: ``create or replace table `p.mart.t` partition by day as select …``。 -/
 def RawNode.textWith (n : RawNode) (added : List (String × String)) (q : String) : String :=

@@ -89,12 +89,11 @@ theorem query_closed {what : String} {e : Json} {q : String} (h : Adapter.Dbt.he
   exact unopened_whole (by simpa using h)
 
 /-- 題名: 断る理由の無いモデルでは、設定から組み立てる部分は、どれも引用符と注釈が閉じている -/
-theorem joined_closed {ctx : Adapter.Dbt.Context} {e : Json} (hk : Stores e) (h : Adapter.Dbt.settingProblems ctx e = []) : ∀ t ∈ Adapter.Dbt.joinedTexts e, Whole t := by
+theorem joined_closed {ctx : Adapter.Dbt.Context} {e : Json} (h : Adapter.Dbt.settingProblems ctx e = []) : ∀ t ∈ Adapter.Dbt.joinedTexts e, Whole t := by
   unfold Adapter.Dbt.settingProblems at h
   simp only [List.append_eq_nil_iff] at h
   have h : Adapter.Dbt.joinedProblems e = [] := by simp_all
   unfold Adapter.Dbt.joinedProblems at h
-  rw [ite_eq_right (by rcases hk with hk | hk <;> rw [hk] <;> decide)] at h
   intro t ht
   have := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 h) t ht
   simpa [Whole] using this

@@ -836,15 +836,18 @@ def SnapshotUpdate.scdId (u : SnapshotUpdate) : String := snapshotHash (u.key.ex
 def SnapshotUpdate.openEnd (u : SnapshotUpdate) : String :=
   "coalesce(nullif(" ++ u.strategy.updated ++ ", " ++ u.strategy.updated ++ "), " ++ u.validToCurrent.getD "null" ++ ")"
 
+/-- 意味: `snapshot` のテーブルを作るクエリの、`select` から `from` の前までの部分。設定から組み立てる。 -/
+def SnapshotUpdate.selected (u : SnapshotUpdate) : String :=
+  "select *,\n  " ++ u.scdId ++ " as " ++ u.names.scdId ++ ",\n  " ++ u.strategy.updated ++ " as " ++ u.names.updatedAt ++
+    ",\n  " ++ u.strategy.updated ++ " as " ++ u.names.validFrom ++ ",\n  " ++ u.openEnd ++ " as " ++ u.names.validTo ++
+    (if u.recordsDeletes then ",\n  'False' as " ++ u.names.isDeleted else "")
+
 /-- The query of the statement that creates the table of a snapshot.
 
 意味: `snapshot` のテーブルを作る文のクエリ。書かれたクエリ `query` の行に、識別子と時刻の列を加える。
 
 例: ``select *, to_hex(…) as dbt_scd_id, updated_at as dbt_updated_at, … from (…) sbq``。 -/
-def SnapshotUpdate.creation (u : SnapshotUpdate) (query : String) : String :=
-  "select *,\n  " ++ u.scdId ++ " as " ++ u.names.scdId ++ ",\n  " ++ u.strategy.updated ++ " as " ++ u.names.updatedAt ++
-    ",\n  " ++ u.strategy.updated ++ " as " ++ u.names.validFrom ++ ",\n  " ++ u.openEnd ++ " as " ++ u.names.validTo ++
-    (if u.recordsDeletes then ",\n  'False' as " ++ u.names.isDeleted else "") ++ "\nfrom (\n" ++ query ++ "\n) sbq"
+def SnapshotUpdate.creation (u : SnapshotUpdate) (query : String) : String := u.selected ++ "\nfrom (\n" ++ query ++ "\n) sbq"
 
 /-- 意味: 開いている記録と、同じキーのクエリの行が違うという条件。`source` は、クエリの列。 -/
 def SnapshotUpdate.changed (u : SnapshotUpdate) (source : List String) : String :=

@@ -505,7 +505,7 @@ theorem column_read {kv : String × Json} (ho : ∀ x ∈ constraints kv.2, Adap
 変数:
 * `e` — マニフェストの、モデルの記録
 * `c` — dbt の規則で読んだ契約 -/
-theorem contract_read {e : Json} {c : Contract} (h : contractOf e = .ok (some c)) (hk : Stores e) (ha : Adapter.Dbt.contractProblems e = []) :
+theorem contract_read {e : Json} {c : Contract} (h : contractOf e = .ok (some c)) (hk : Adapter.Dbt.kindOf e ≠ .view) (ha : Adapter.Dbt.contractProblems e = []) :
     Adapter.Dbt.contractOf e ≠ [] ∧ c.selected = (Adapter.Dbt.contractOf e).map (·.name) ∧ c.bare = (Adapter.Dbt.contractOf e).map (·.text) ++ Adapter.Dbt.keysOf e := by
   have hen : Adapter.Dbt.enforced e = true := by
     rw [← flag_contract]
@@ -513,7 +513,7 @@ theorem contract_read {e : Json} {c : Contract} (h : contractOf e = .ok (some c)
     split at h
     · cases h
     · rename_i hb; simpa [bne] using hb
-  have hview : (Adapter.Dbt.kindOf e == Dependency.NodeKind.view) = false := by rcases hk with hk | hk <;> rw [hk] <;> rfl
+  have hview : (Adapter.Dbt.kindOf e == Dependency.NodeKind.view) = false := beq_eq_false_iff_ne.2 hk
   unfold contractOf at h
   have hb : (((setting e "contract").bind (·.get? "enforced")).bind Json.bool? != some true) = false := by unfold bne; rw [flag_contract, hen]; rfl
   simp only [hb, Bool.false_eq_true, ite_false] at h
@@ -621,7 +621,7 @@ def SameContract (c : Option Contract) (cs : List Adapter.ContractColumn) (keys 
 変数:
 * `e` — マニフェストの、モデルの記録
 * `c` — dbt の規則で読んだ契約。強制されなければ「なし」 -/
-theorem contract_both {e : Json} {c : Option Contract} (hct : contractOf e = .ok c) (hk : Stores e) (hc1 : Adapter.Dbt.contractProblems e = []) :
+theorem contract_both {e : Json} {c : Option Contract} (hct : contractOf e = .ok c) (hk : Adapter.Dbt.kindOf e ≠ .view) (hc1 : Adapter.Dbt.contractProblems e = []) :
     SameContract (c.map fun c => { c with declared := c.bare }) (Adapter.Dbt.contractOf e) (Adapter.Dbt.keysOf e) := by
   cases c with
   | none =>
@@ -660,7 +660,7 @@ theorem statement_read {e : Json} {render : String → String} {s : Settings} (h
   have hkind : s.kind = .incremental := by have := P.kind; rw [kind_read hk] at this; exact (Except.ok.inj this).symm
   obtain ⟨p1, p2⟩ := partition_read P.partition (Stores.not_view (.inl hk))
   have hst := strategy_read (hkind ▸ P.strategy) hm
-  have hcon := contract_both P.contract (.inl hk) hc1
+  have hcon := contract_both P.contract (by rw [hk]; decide) hc1
   have hmb : Adapter.Dbt.microbatch e = false := by
     unfold Adapter.Dbt.microbatch
     rcases hst with ⟨_, h | h⟩ | ⟨_, h⟩ <;> simp [h]

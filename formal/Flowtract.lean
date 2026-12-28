@@ -430,6 +430,9 @@ import Flowtract.Whole.Occurs
 import Flowtract.Whole.Joined
 import Flowtract.Whole.SentDbt
 import Flowtract.Whole.SentDbtClosed
+import Flowtract.Whole.SentDbtSnapshot
+import Flowtract.Whole.SentDbtSeed
+import Flowtract.Whole.SentDbtView
 import Flowtract.Whole.SentDbtCreation
 import Flowtract.Whole.SentDbtEntry
 import Flowtract.Whole.SentDbtExample
