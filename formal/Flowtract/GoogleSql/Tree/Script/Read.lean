@@ -3982,11 +3982,11 @@ def RawStmt.takes (s : Scope) (r : RawStmt) : List Default :=
 /-- An unknown text of EXECUTE IMMEDIATE can set `@@time_zone` for the statements after it (observed 2026-12-26). The contracts say nothing of it. The default value of a column is
 computed by the statement that uses it, in the zone that holds there, though nothing of it is written in that statement.
 
-意味: 契約の述べる処理（`Scope.unsettled`）の後の文 `m` の値が、既定のタイムゾーンによりうるとき、`zoneKeptNote`。値には、文が使う列の既定の値（`uses`）も入る。処理の後の文が読むか書く
+意味: 契約の述べる処理（`Scope.unsettled`）の後の文 `m` の値が、既定のタイムゾーンによりうるとき（`zonePremises` のどちらかが要るとき）、`zoneKeptNote`。値には、文が使う列の既定の値（`uses`）も入る。処理の後の文が読むか書く
 テーブルには、`behindOutside` の記録を残す。 -/
 def Scope.zoneKept (s : Scope) (blank : Bool) (place : Option String) (sql : String) (m : Msg) (uses : List Default) : List String :=
   if s.unsettled.isEmpty then [] else
-    (if !blank && (({ s with zone := none }.environment sql m).contains zonePremise || uses.any Default.mayMove) then [zoneKeptNote place s.unsettled.eraseDups] else []) ++
+    (if !blank && (zonePremises.any ({ s with zone := none }.environment sql m).contains || uses.any Default.mayMove) then [zoneKeptNote place s.unsettled.eraseDups] else []) ++
       ((tablesOf m).filterMap tableNamed).map behindOutside
 
 /-- 意味: `ROLLBACK` で元に戻すテーブル `ts` の、いまの列と、行を控えるテーブル。どれも、文が書いてよいテーブルとして見えなければならない。 -/
@@ -5913,11 +5913,12 @@ theorem read_unzoned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : L
 * `m` — 解析器の答え
 * `r` — 読んだ結果 -/
 theorem read_kept {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (hb : it.kind.blank = false)
-    (ha : s.unsettled ≠ []) (hd : zonePremise ∈ ({ s with zone := none } : Scope).environment it.sql m ∨ ∃ d ∈ it.takes env s m, d.mayMove = true) :
+    (ha : s.unsettled ≠ []) (hd : (∃ p ∈ zonePremises, p ∈ ({ s with zone := none } : Scope).environment it.sql m) ∨ ∃ d ∈ it.takes env s m, d.mayMove = true) :
     zoneKeptNote it.place s.unsettled.eraseDups ∈ r.2.notes := by
   have hk : zoneKeptNote it.place s.unsettled.eraseDups ∈ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m) := by
-    have e : (({ s with zone := none } : Scope).environment it.sql m).contains zonePremise || (it.takes env s m).any Default.mayMove := by
-      rw [Bool.or_eq_true, List.contains_iff_mem, List.any_eq_true]; exact hd
+    have e : zonePremises.any (({ s with zone := none } : Scope).environment it.sql m).contains || (it.takes env s m).any Default.mayMove := by
+      rw [Bool.or_eq_true, List.any_eq_true, List.any_eq_true]
+      exact hd.imp_left fun ⟨p, h1, h2⟩ => ⟨p, h1, List.contains_iff_mem.2 h2⟩
     have ha : s.unsettled.isEmpty = false := by cases hs : s.unsettled with
       | nil => exact absurd hs ha
       | cons _ _ => rfl

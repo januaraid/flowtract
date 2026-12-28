@@ -3093,7 +3093,7 @@ def viewKeptNote (view : String) (whats : List String) : String :=
 
 意味: 契約の述べる処理の後で、値が既定のタイムゾーンによりうるビューを読むノードについての前提（`viewKeptNote`）。 -/
 def viewPremises (done : List Done) : List (String × String) :=
-  let vs := viewsNoting [GoogleSql.Tree.zonePremise] done
+  let vs := viewsNoting GoogleSql.Tree.zonePremises done
   done.flatMap fun d => (vs.filter fun v => d.notes.contains (GoogleSql.Tree.behindOutside v)).map fun v => (d.raw.name, viewKeptNote v d.answered.eraseDups)
 
 /-- 意味: 名前で指定した対象が、論理ビューかマテリアライズドビューで、値が既定のタイムゾーンの設定によりうるか。そのようなビューを読むときも、そうである。 -/

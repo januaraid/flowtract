@@ -1553,7 +1553,7 @@ processing the closure calls, the premises on the execution environment, and the
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
   (r.outsidePremises ++ (i.translation.inputs ++ i.unread).map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
     [.sqlValidity] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
-    generatedPremises i.translation ++ (i.translation.readingPremises.filter fun t => !(saidByKind r).contains t).map (fun t => PrintedPremise.reading t (i.translation.concerning t)) ++
+    generatedPremises i.translation ++ (i.translation.toldPremises.filter fun t => !(saidByKind r).contains t).map (fun t => PrintedPremise.reading t (i.translation.concerning t)) ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
 
 def PrintedPremise.toJson : PrintedPremise → Json

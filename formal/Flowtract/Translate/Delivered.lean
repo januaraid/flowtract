@@ -1354,6 +1354,23 @@ theorem premises_origin (d : Delivered) : ∀ p ∈ d.premises, p.2 ≠ [] := by
       List.mem_map_of_mem (List.mem_filter.2 ⟨hx, by simpa using hkx⟩)
     exact List.ne_nil_of_mem (List.mem_eraseDups.2 (List.mem_map_of_mem this))
 
+/-- The weaker of the two sentences on the default time zone asks for nothing that the stronger one does not ask for.
+
+意味: 読み取りの前提の文のうち、報告に書くもの。既定のタイムゾーンについての 2 つの文がどちらもあるときは、弱い方（`Tree.stampPremise`）を書かない。 -/
+def toldPremises (d : Delivered) : List String :=
+  d.readingPremises.filter fun t => !(t == GoogleSql.Tree.stampPremise && t != GoogleSql.Tree.zonePremise && d.readingPremises.contains GoogleSql.Tree.zonePremise)
+
+/-- 題名: 読み取りの前提の文は、既定のタイムゾーンについての弱い方の文のほかは、どれも報告に書く。それを書かないのは、強い方の文を書くときだけである -/
+theorem toldPremises_all (d : Delivered) {t : String} (h : t ∈ d.readingPremises) :
+    t ∈ d.toldPremises ∨ t = GoogleSql.Tree.stampPremise ∧ GoogleSql.Tree.zonePremise ∈ d.toldPremises := by
+  by_cases e : (t == GoogleSql.Tree.stampPremise && t != GoogleSql.Tree.zonePremise && d.readingPremises.contains GoogleSql.Tree.zonePremise) = true
+  · simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at e
+    exact .inr ⟨e.1.1, List.mem_filter.2 ⟨e.2, by rw [bne_self_eq_false, Bool.and_false, Bool.false_and]; rfl⟩⟩
+  · exact .inl (List.mem_filter.2 ⟨h, by rw [Bool.eq_false_iff.2 e]; rfl⟩)
+
+theorem toldPremises_mem (d : Delivered) {t : String} (h : t ∈ d.readingPremises) (ht : t ≠ GoogleSql.Tree.stampPremise) : t ∈ d.toldPremises :=
+  (d.toldPremises_all h).resolve_right fun e => ht e.1
+
 end Delivered
 
 end Flowtract.Translate

@@ -17,7 +17,8 @@ script sets itself with `SET @@time_zone` (`Script.Zoned`). The premise is shown
 * a read of `@@time_zone`;
 * a constant that may have been computed from a text without a zone (`textDepends`, and for constants inside `STRUCT(…)` `structDepends`).
 
-Where these tests find nothing, a statement that writes or converts a TIMESTAMP at all (`writesStamp`) still gets a sentence, `stampPremise`: that the tests on constants and casts overlook nothing is not proved.
+Where these tests find nothing, a statement can still get a sentence, `stampPremise`: that the tests on constants and casts overlook nothing is not proved. Only where every TIMESTAMP of a statement is a constant whose text names its offset or zone, and nothing converts one, there is none (`writesStamp`); that the value of such a
+text is the same whatever the default is, is proved (`zoneNamed_same`).
 
 The test may answer "depends" where nothing does: a function for which `zoneGrounds` states no reason counts as dependent. That the reasons are right is a
 matter of review, not of proof.
@@ -54,13 +55,18 @@ def stampAsks : List Ask :=
       ja := "文を実行するプロジェクトにも、その組織にも、オプション default_time_zone で UTC のほかのタイムゾーンが設定されていない。" },
     { en := "The tool that sends the statements sets no other default time zone for the job or the session."
       ja := "文を送るツールは、ジョブやセッションに、別の既定のタイムゾーンを設定していない。"
-      more := "This matters only if some TIMESTAMP in the SQL is written, or converted, without its time zone. Flowtract found a time zone in each of these places, but that it overlooks none is not proved."
-      moreJa := "これが結果に関わるのは、SQL に、タイムゾーンを書かずに TIMESTAMP を書くか変換するところがあるときだけである。Flowtract は、そうしたところのどれにもタイムゾーンを見つけたが、見落としが無いことは証明していない。" } ]
+      more := "This matters only if some TIMESTAMP in the SQL is written, or converted, without its time zone. Flowtract found no place where the time zone is missing, except possibly in the body of a function; that it overlooks none is not proved."
+      moreJa := "これが結果に関わるのは、SQL に、タイムゾーンを書かずに TIMESTAMP を書くか変換するところがあるときだけである。Flowtract は、関数の本体の中を除いて、タイムゾーンの欠けたところを見つけなかったが、見落としが無いことは証明していない。" } ]
 
 /-- The tests that say of a constant or a cast that its zone is written (`literalDepends`, `castDepends`, `structDepends`) are not proved against the meaning of the statement. So where a statement has such a place at all and they find nothing, the setting is still named, with this sentence.
 
 意味: TIMESTAMP を定数で書くか変換する文で、タイムゾーンの書かれていないところが見つからないときに、既定のタイムゾーンについて、外部で確認する前提の文。 -/
 def stampPremise : String := Ask.full stampAsks
+
+/-- The stronger and the weaker sentence. What reacts to a statement whose value may depend on the default time zone reacts to both.
+
+意味: 既定のタイムゾーンが UTC であることを、外部で確認する前提の文。 -/
+def zonePremises : List String := [zonePremise, stampPremise]
 
 /-- 意味: `datetimePremise` が、外部で確認するよう求めること。 -/
 def datetimeAsks : List Ask :=
@@ -296,11 +302,54 @@ end
 /-- 意味: 文の答えの、定数のほかのところが、既定のタイムゾーンによりうること。 -/
 def codeDepends (m : Msg) : Bool := (callsOf m).any callDepends || (castsOf m).any castDepends || readsZone m
 
-/-- **Every way in which a time zone could be left out of a TIMESTAMP that is written or converted.** Nothing is asked about how the zone is written, so nothing here can be mistaken about it: a cast with a TIMESTAMP anywhere in it, a constant of the type TIMESTAMP, or the word TIMESTAMP in the text, without which
-no constant has gone through a TIMESTAMP (or a text that cannot be taken apart).
+/-- 意味: 文字列 `b` が、日付と時刻のほかに、UTC との差か、タイムゾーンの名前まで書いてあって、時刻として読めること。 -/
+def zoneNamed (b : List Char) : Bool :=
+  (match Core.readDatetime b with | .fails => true | _ => false) &&
+    ((match Core.readTimestamp b with | .value _ => true | _ => false) || (Core.namedText (String.ofList b)).any fun x => Core.isZone x.2)
 
-意味: 文が、TIMESTAMP を定数で書くか、TIMESTAMP から、または TIMESTAMP へ、型を変換すること。タイムゾーンが書かれているかは問わない。 -/
-def writesStamp (sql : String) (m : Msg) : Bool := (castsOf m).any hasTimestamp || (literals m).any hasTimestamp || textDepends false sql
+/-- **A text that names its offset or zone is the same moment under every default.** `timestampIn` is the reading of a text in a given default zone.
+
+題名: UTC との差かタイムゾーンの名前まで書いてある文字列は、どの既定のタイムゾーンで読んでも、同じ時刻になるか、同じく失敗しうる
+
+変数:
+* `b` — 書かれた文字列。例: 2026-01-01 00:00:00+09
+* `z`、`z'` — 2 つのタイムゾーン -/
+theorem zoneNamed_same {b : List Char} (h : zoneNamed b = true) {z z' : String} (hz : Core.isZone z = true) (hz' : Core.isZone z' = true) :
+    Core.TimeFact.answer .timestampIn [.str (String.ofList b), .str z] = Core.TimeFact.answer .timestampIn [.str (String.ofList b), .str z'] ∧
+      Core.TimeFact.fails .timestampIn [some (.str (String.ofList b)), some (.str z)] = Core.TimeFact.fails .timestampIn [some (.str (String.ofList b)), some (.str z')] := by
+  have h1 : Core.readDatetime b = .fails := by
+    unfold zoneNamed at h
+    split at h
+    · assumption
+    · cases h
+  constructor
+  · simp only [Core.TimeFact.answer, String.toList_ofList, h1]
+  · simp only [Core.TimeFact.fails, String.toList_ofList, h1, hz, hz']
+
+/-- 意味: 字句の並びに、タイムゾーンまで書いた定数の始まりでも、変数や列の既定の値の前の型でもない、TIMESTAMP の語があること。`last` は、直前の語が AS であること。 -/
+def looseStamp (last : Bool) : List Token → Bool
+  | .word "TIMESTAMP" :: .quoted b :: ts => !zoneNamed b || looseStamp false ts
+  | .word "TIMESTAMP" :: .word "DEFAULT" :: ts => last || looseStamp false ts
+  | t :: ts => t == .word "TIMESTAMP" || looseStamp (t == .word "AS") ts
+  | [] => false
+
+/-- 意味: 型に TIMESTAMP のある定数 `l` が、NULL か、タイムゾーンまで書いた文字列 1 つで書かれていること。 -/
+def stampNamed (sql : String) (l : Msg) : Bool :=
+  nullLiteral l || match (placeOf l).bind (textAt sql) |>.bind (tokens ·.toList) with
+    | some [.quoted b] | some [.word "TIMESTAMP", .quoted b] => zoneNamed b
+    | _ => false
+
+/-- **Every way in which a time zone could be left out of a TIMESTAMP that is written or converted**, except a constant that is written as one text with its offset or zone: a cast with a TIMESTAMP anywhere in it, a constant with a TIMESTAMP in its type, or the word TIMESTAMP in the text, without which no constant has gone
+through a TIMESTAMP (or a text that cannot be taken apart). The word before `DEFAULT` is the type of a variable or a column; a constant there has the type itself.
+
+意味: 文に、TIMESTAMP の型の変換か、タイムゾーンまで書いた文字列 1 つではない TIMESTAMP の定数か、そのような定数の始まりでない TIMESTAMP の語があること。 -/
+def writesStamp (sql : String) (m : Msg) : Bool :=
+  (castsOf m).any hasTimestamp || (literals m).any (fun l => hasTimestamp l && !stampNamed sql l) || ((tokens sql.toList).map (looseStamp false)).getD true
+
+example : ["ts < TIMESTAMP '2024-01-31 00:00:00+09'", "SELECT TIMESTAMP '2024-01-31 00:00:00 UTC'", "DECLARE x TIMESTAMP DEFAULT f()"].all (fun s => ((tokens s.toList).map (looseStamp false)) == some false) ∧
+    ["TIMESTAMP '2024-01-31'", "TIMESTAMP ''", "TIMESTAMP '2024-01-31 00:00:0\\x30'", "CAST('2024-01-31' AS TIMESTAMP)", "CAST('2024-01-31' AS TIMESTAMP) default", "TIMESTAMP(x)"].all
+      (fun s => ((tokens s.toList).map (looseStamp false)) == some true) := by
+  decide +kernel
 
 /-- 意味: 文のどこかに DATETIME があること。答えのどこかの型か、文に書かれた語による。引用符か注釈の閉じていない文では、あるものとする。 -/
 def writesDatetime (sql : String) (m : Msg) : Bool :=
@@ -367,7 +416,7 @@ theorem unnoted {sql : String} {m : Msg} (h : zonePremise ∉ environmentNotes s
   simp only [Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h1
   exact ⟨h1.1.1, h1.1.2, h1.2, constantsDepend_none h2⟩
 
-/-- 題名: 既定のタイムゾーンの前提がどちらも挙がらない文には、TIMESTAMP の定数も、TIMESTAMP のある型の変換も、TIMESTAMP の語も無い
+/-- 題名: 既定のタイムゾーンの前提がどちらも挙がらない文には、TIMESTAMP のある型の変換が無く、TIMESTAMP の定数も TIMESTAMP の語も、タイムゾーンまで書いた文字列 1 つの定数のものだけである
 
 変数:
 * `sql` — 解析した文
