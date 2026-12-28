@@ -223,7 +223,7 @@ reading_noun vvTrustStatements : "検証の信頼境界の文の一覧"
 reading_noun vvSavedIdentities : "種類ごとの識別"
   note "1 つの対象の識別。比べる識別の種類ごとに、識別の値、または値なし。空の文字列も値なしとして扱う。" := Verify.Saved.Identities
 reading_noun vvSavedKind : "比べる識別の種類"
-  note "実行設定、Lean のソースでないファイル、仕様（表示用の文を除く）、スキーマ、実装、証明、プロジェクトの意味論、ツールの意味論、解析器、契約と、結果に添える決まった文の 11 種類。これ以外は比べない。" := Verify.Saved.Kind
+  note "実行設定、Lean のソースでないファイル、仕様（表示用の文を除く）、スキーマ、実装、証明、プロジェクトの意味論、ツールの意味論、解析器、契約と、検証が信頼しているものの文の 11 種類。これ以外は比べない。" := Verify.Saved.Kind
 reading_noun vvSavedKindAll : "比べる識別の種類の全一覧" := Verify.Saved.Kind.all
 reading_noun vvSavedKindConfiguration : "実行設定の識別の種類" note "フレームワーク、SQL の方言、実行エンジンの組。" := Verify.Saved.Kind.configuration
 reading_noun vvSavedKindOtherFiles : "Lean のソースでないファイルの識別の種類"
@@ -233,13 +233,13 @@ reading_noun vvSavedKindProofs : "証明の識別の種類" note "証拠と、�
 reading_noun vvSavedKindProjectSemantics : "プロジェクトの意味論の識別の種類" := Verify.Saved.Kind.projectSemantics
 reading_noun vvSavedKindToolSemantics : "ツールの意味論の識別の種類" := Verify.Saved.Kind.toolSemantics
 reading_noun vvSavedKindAnalyzer : "解析器の識別の種類" := Verify.Saved.Kind.analyzer
-reading_noun vvSavedKindStatements : "結果に添える決まった文の識別の種類"
-  note "読み手への注意と、検証が信頼しているものの文。保存した側は文書に書かれている文、現在の側はこの版の文から計算する。" := Verify.Saved.Kind.statements
-reading_noun vvSavedStatements : "結果に添える決まった文" note "読み手への注意と、検証が信頼しているもの（信頼境界）の文。" := Verify.Saved.Statements
-reading_noun vvSavedStatementsPresent : "この版の Flowtract が結果に添える決まった文" := Verify.Saved.Statements.present
-reading_phrase vvSavedStatementsTree (x : Verify.Saved.Statements) : "決まった文{x}の木" := x.tree
-reading_phrase vvSavedStatementsDigest (sha : ByteArray → String) (x : Verify.Saved.Statements) : "{sha}で計算した、決まった文{x}の識別" := x.digest sha
-reading_phrase vvSavedStatementsIn (j : Adapter.Json) : "{j}に書かれている決まった文（読めなければ値なし）" := Verify.Saved.statementsIn j
+reading_noun vvSavedKindStatements : "信頼境界の文の識別の種類"
+  note "検証が信頼しているものの文。保存した側は文書に書かれている文、現在の側はこの版の文から計算する。" := Verify.Saved.Kind.statements
+reading_noun vvSavedStatements : "結果に添える信頼境界の文" note "検証が信頼しているものを述べる文の並び。" := Verify.Saved.Statements
+reading_noun vvSavedStatementsPresent : "この版の Flowtract が結果に添える信頼境界の文" := Verify.Saved.Statements.present
+reading_phrase vvSavedStatementsTree (x : Verify.Saved.Statements) : "信頼境界の文{x}の木" := x.tree
+reading_phrase vvSavedStatementsDigest (sha : ByteArray → String) (x : Verify.Saved.Statements) : "{sha}で計算した、信頼境界の文{x}の識別" := x.digest sha
+reading_phrase vvSavedStatementsIn (j : Adapter.Json) : "{j}に書かれている信頼境界の文（読めなければ値なし）" := Verify.Saved.statementsIn j
 reading_noun vvSavedMembers : "保存結果の形式が決める項目の名前と形の一覧" := Verify.Saved.members
 reading_noun vvSavedKindImplementation : "実装の識別の種類"
   note "対象と、その依存閉包のノードの名前、種別、コンパイル済みの SQL、依存先。" := Verify.Saved.Kind.implementation
@@ -332,8 +332,8 @@ reading_phrase vvSavedExpected (j : Adapter.Json) : "{j}の残りの内容から
 reading_phrase vvSavedConsistent (j : Adapter.Json) : "{j}は、確かめる範囲で自分自身と矛盾しないと判定される"
   note "持つべき項目がどれも残りの内容から計算したとおりに書かれ、成立と書いた文書では命題が 1 つ以上あり、命題と正常実行がすべて証明済みで反例の一覧が空であること。読み手への注意と信頼境界の文がこの版のものと違うことは、矛盾に数えない。" := Verify.Saved.consistent j = true
 reading_phrase vvSavedConsistentValue (j : Adapter.Json) : "{j}が自分自身と矛盾しないかの判定" := Verify.Saved.consistent j
-reading_phrase vvSavedSameJson (a : Adapter.Json) (b : Adapter.Json) : "{a}と{b}が、オブジェクトの項目の順を除いて同じ書き方かの判定" := Verify.Saved.sameJson a b
-reading_phrase vvSavedCanonical (j : Adapter.Json) : "{j}のオブジェクトの項目を、どの深さでも名前の順に並べ直した値" := Verify.Saved.canonical j
+reading_phrase vvSavedSameFacts (a : Adapter.Json) (b : Adapter.Json) : "{a}と{b}が、説明の文とオブジェクトの項目の順を除いて同じ書き方かの判定" := Verify.Saved.sameFacts a b
+reading_phrase vvSavedCanonical (j : Adapter.Json) : "{j}から説明の文を除き、オブジェクトの項目を、どの深さでも名前の順に並べ直した値" := Verify.Saved.canonical j
 reading_phrase vvSavedRowsProvedValue (j : Adapter.Json) : "{j}に命題が少なくとも 1 つあり、命題と正常実行の各結果が証明済みで、反例の一覧が空であるかの判定"
   note "命題の一覧が無いか空なら偽。反例の一覧が書かれていなければ偽。" := Verify.Saved.rowsProved j
 reading_noun vvSavedNotice : "保存結果の読み手への注意の文"
