@@ -18,6 +18,7 @@ import Flowtract.GoogleSql.Tree.Script.Placed
 import Flowtract.GoogleSql.Settings
 import Flowtract.GoogleSql.Tree.Pruned
 import Flowtract.GoogleSql.Added
+import Flowtract.GoogleSql.PartitionBy
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Read — reading the statements of a script
@@ -1948,6 +1949,22 @@ def openInputStart : String :=
 def openInputEnding : String :=
   "]. Confirm outside that none of them demands one (require_partition_filter), or that each such place has the condition on the partitioning column: BigQuery refuses a statement without it. If this node is a view, the places are the queries that read it."
 
+/-- 意味: `columnInputNote` の、テーブルの一覧の前の文。 -/
+def columnInputStart : String :=
+  "This node reads or changes these tables, which the pipeline does not make, under a condition on the column named after each, and their declarations do not say how they are partitioned: ["
+
+/-- 意味: `columnInputNote` の、テーブルの一覧の後の文。 -/
+def columnInputEnding : String :=
+  "]. Confirm outside that each of them that demands a partition filter (require_partition_filter) is partitioned by the column named, or by one of them where there are several: BigQuery refuses a statement whose conditions are on other columns only."
+
+/-- 意味: テーブル `t` と、それを絞っている列 `cs` を並べた、`columnInputNote` の一覧の 1 項目。 -/
+def columnInput (t : String) (cs : List String) : String := t ++ " (" ++ " or ".intercalate cs ++ ")"
+
+/-- A business condition on another date than the partitioning one, `cancelled_on IS NULL`, looks like a filter where the declaration does not name the partitioning column. So the column is named, and not taken silently.
+
+意味: 宣言から分割の列が分からない入力テーブルを、日付か時刻の列で絞ってだけ読むか変えるとき、外で確かめること。`ts` は、テーブルとその列（`columnInput`）の一覧。 -/
+def columnInputNote (ts : List String) : String := columnInputStart ++ ", ".intercalate ts ++ columnInputEnding
+
 /-- The declaration of an input table cannot say that the table demands a partition filter.
 
 意味: パイプラインの作らないテーブル `ts` を読むか変えるところに、絞り込みの要求を満たすと分かる条件が無いとき、外で確かめること。 -/
@@ -2116,21 +2133,22 @@ def boundNumbers? (a : Msg) : Option (Int × Int × Int) :=
 def namedType? (m : Msg) : Option Ty := do
   ((ty.parse (← oneMsg (← oneMsg (← oneMsg m "resolved_column_ref_node") "column") "type")).toOption)
 
-/-- The description of `partition_expression` in the reference of `CREATE TABLE`, as `Adapter.Dataform.partitionBy?` has it for a text. A unit is a number of
-`DateTimestampPart`: 1 YEAR, 2 MONTH, 3 DAY, 7 HOUR. The analyzer accepts any type that can be grouped by; BigQuery does not (observed 2026-12-26 for a STRING column).
+/-- The analyzer accepts any type that can be grouped by; BigQuery does not (observed 2026-12-26 for a STRING column).
 
-意味: 分割の式が、BigQuery の文書にある形のどれかで、列の型もそのとおりであること。DATE の列、`DATE(TIMESTAMP か DATETIME の列)`、`DATE_TRUNC(DATE の列, 月か年)`、
-`DATETIME_TRUNC` と `TIMESTAMP_TRUNC`（時、日、月、年）、`RANGE_BUCKET(INT64 の列, …)`。解析器の答えのままの式について言う（`partitionReasons`）。 -/
+意味: 分割の式が、`partitionForms` の形（BigQuery の文書にある形のうち、取り込みの時刻のものを除いたもの）のどれかで、列の型もそのとおりであること。解析器の答えのままの式について言う（`partitionReasons`）。 -/
 def partitionForm (m : Msg) : Bool :=
-  let unit (p : Msg) (us : List Int) : Bool := match hoursFromNow.literal? p >>= (·.get? "enum_value") with | some [.int i] => us.contains i | _ => false
-  match namedType? m, hoursFromNow.call? m with
-  | some t, _ => t == .simple "DATE"
-  | _, some ("GoogleSQL:date", [c]) => [some (.simple "TIMESTAMP"), some (.simple "DATETIME")].contains (namedType? c)
-  | _, some ("GoogleSQL:date_trunc", [c, p]) => namedType? c == some (.simple "DATE") && unit p [1, 2]
-  | _, some ("GoogleSQL:datetime_trunc", [c, p]) => namedType? c == some (.simple "DATETIME") && unit p [1, 2, 3, 7]
-  | _, some ("GoogleSQL:timestamp_trunc", [c, p]) => namedType? c == some (.simple "TIMESTAMP") && unit p [1, 2, 3, 7]
-  | _, some ("GoogleSQL:range_bucket", [c, _]) => namedType? c == some (.simple "INT64")
-  | _, _ => false
+  let typed (x : PartitionForm) (c : Msg) : Bool := x.types.any fun t => namedType? c == some (.simple t)
+  let unit (p : Msg) (us : List Schema.PartitionUnit) : Bool := match hoursFromNow.literal? p >>= (·.get? "enum_value") with
+    | some [.int i] => us.any fun u => Core.TimePart.all.any fun q => i == q.num && q.text == u.name
+    | _ => false
+  partitionForms.rule.any fun x => match x.fn with
+    | none => typed x m
+    | some f => match hoursFromNow.call? m with
+      | some (g, c :: rest) => g == "GoogleSQL:" ++ f.toLower && typed x c && (match x.arg, rest with
+        | .alone, [] | .range, [_] => true
+        | .unit us, [p] => unit p us
+        | _, _ => false)
+      | _ => false
 
 /-- 意味: `CLUSTER BY` に書ける型（`Adapter.clusterTypes` と同じ、BigQuery の文書の一覧）。 -/
 def clusterable : Ty → Bool
@@ -2211,7 +2229,7 @@ def createMode : String → V CreateMode
 /-- 意味: 置き換えるテーブルの分割とクラスタ化が同じことを求める文（`asks`）で、`name` という名前のテーブルがあるなら、`new` がその分割とクラスタ化と同じであることを確かめる。 -/
 def Scope.replaces (s : Scope) (asks : Bool) (name : String) (new : Option SplitForm) : V Unit :=
   match asks, (s.table? name).bind (splitReason · new) with
-  | true, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement)"
+  | true, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement; for a declared table whose rows expire, which has to stay, write TRUNCATE TABLE and INSERT instead of the statement)"
   | _, _ => .ok ()
 
 /-- 意味: CREATE TABLE の文の後で、覚えておくものを加えた範囲。文が、置き換えるテーブルの分割とクラスタ化が同じことを求め（`asks`）、テーブル `name` が、一時テーブルでも、スクリプトが作ったか消したものでもなければ、
@@ -4210,14 +4228,19 @@ def Dml.pruned (n : String) (key : Option String) : Dml → Bool
 /-- **Which changes of a table BigQuery accepts where the table demands a filter.** A closed list (observed 2026-12-26, a finite number of statements). A filter in ON does not
 cover `WHEN NOT MATCHED BY SOURCE`, which needs one of its own. Beside `WHEN NOT MATCHED [BY TARGET]` it was enough where the rows and the join
 key of the source come from tables, and not where constants supply them. A comparison with a column of the source is no filter.
+On 2026-12-28 the condition that dbt adds was refused in every MERGE whose source was a row of constants; each of them had an INSERT clause. Which source stood in the statements of 2026-12-26 without an INSERT is not recorded. So a filter in
+ON counts only where the rows of the source come from tables, whatever the clauses, and ON FALSE only where the source reads some table.
+On the same day a MERGE that has both an INSERT clause and WHEN NOT MATCHED BY SOURCE was refused wherever its filters stood, unless ON was FALSE; and in the condition of WHEN NOT MATCHED BY SOURCE the
+conditions with IS NULL and IS NOT NULL were refused (`Expr.nullTests`), again unless ON was FALSE.
 
 意味: 行を変える文 `d` が、変えるテーブル `t` の列 `key` を、要求を満たすと分かる形で絞っていること。INSERT と TRUNCATE には、条件が要らない。UPDATE と DELETE では、条件が絞る。
-MERGE では、`ON` が絞るか、`ON FALSE` で `WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞るとき。`ON FALSE` でなければ、`WHEN NOT MATCHED [BY TARGET]` の
-句があるのは、ソースの行がどれもテーブルの行から作られ、`ON` が読むソースの列（変数の値を足した列を除く）がどれもテーブルの列から計算したもので（`Scan.tableColumns`）、
+MERGE では、`ON` が絞っていて、ソースの行がどれもテーブルの行から作られる（`Scan.tableColumns`）か、ソースがテーブルを読み、`ON FALSE` で `WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句も自分の条件が絞るとき。`ON FALSE` でなければ、
+その句の条件に数えるのは、列そのものについての `IS NULL`、`IS NOT NULL`、`NOT IN` を部分に持たないもの（`Expr.nullTests`）だけで、`WHEN NOT MATCHED [BY TARGET]` の句があるのは、`WHEN NOT MATCHED BY SOURCE` の句が無く、`ON` が読むソースの列（変数の値を足した列を除く）がどれもテーブルの列から計算したもので（`Scan.tableColumns`）、
 `ON` の `AND` でつないだ条件に、その 1 つと `t` の列が等しいというものがあるとき（`Expr.joined`）に限る。
 `vs` は、パイプラインのビューと、その列のうち、テーブルの列から計算したもの。 -/
 def Dml.filters (vs : List (String × Option (List String))) (t : Target) (key : Option String) (d : Dml) : Bool :=
-  let by_ (e : Expr) := t.cols.any fun c => e.prunes.contains c.id && some c.name.toLower == key.map (·.toLower)
+  let on_ (free : Bool) (e : Expr) := t.cols.any fun c => e.prunes.contains c.id && (free || !e.nullTests.contains c.id) && some c.name.toLower == key.map (·.toLower)
+  let by_ := on_ true
   match d with
   | .insert _ | .truncate => true
   | .update e _ | .delete e => by_ e
@@ -4227,10 +4250,11 @@ def Dml.filters (vs : List (String × Option (List String))) (t : Target) (key :
       | _ => false
     let keys := ((on.around.map (·.1)).filter fun c => !Core.isVariable c.table && !t.cols.any (·.id == c.id)).map (·.id)
     let meets (a b : ColId) := t.cols.any (·.id == a) && keys.contains b
-    (never || by_ on) && cs.all fun c => match c.side with
+    let tables := s.mentions.any fun n => !Core.isVariable n && vs.lookup (current n) != some none
+    (if never then tables else by_ on && (s.tableColumns vs []).isSome) && cs.all fun c => match c.side with
       | .both => !never
-      | .source => never || (s.tableColumns vs []).any fun is => keys.all is.contains && on.joined.any fun p => meets p.1 p.2 || meets p.2 p.1
-      | .target => by_ c.cond
+      | .source => never || !(cs.any fun c => c.side matches .target) && (s.tableColumns vs []).any fun is => keys.all is.contains && on.joined.any fun p => meets p.1 p.2 || meets p.2 p.1
+      | .target => on_ never c.cond
 
 /-- BigQuery refused a MERGE whose condition on the target was `k > 1`, for another column than the partitioning one (2026-12-27, once), and conditions by `DATETIME_TRUNC` and
 `RANGE_BUCKET` with `IN UNNEST`. Any other condition that has to do with the partitioning column is not judged here.
@@ -4319,8 +4343,8 @@ def undeclarableReasons (m : Msg) : List ReadRefusal :=
 意味: 解析した文 `m` がテーブルを作り、その分割の式が BigQuery の文書にある形（`partitionForm`）でなければ、断る理由。 -/
 def partitionReasons (m : Msg) : List ReadRefusal :=
   if tally (fun _ => false) (fun x => createTableTypes.contains x.type && !(msgsOf "partition_by_list" x).all partitionForm) m == 0 then [] else
-    [.value "script" "PARTITION BY" "none of the partition expressions of BigQuery, or a column of another type"
-      "a DATE column, DATE of a TIMESTAMP or DATETIME column, DATE_TRUNC, DATETIME_TRUNC or TIMESTAMP_TRUNC of a column of that type by a documented unit, RANGE_BUCKET of an INT64 column; without a time zone"]
+    [.value "script" "PARTITION BY" "not a partition expression that Flowtract reads, or a column of another type"
+      (partitionTexts ++ "; without a time zone. Partitions by the time of ingestion (_PARTITIONDATE, _PARTITIONTIME) are not read, also in a CREATE TABLE without a query, where BigQuery has them")]
 
 /-- 意味: 文が使う、列の既定の値（`RawStmt.takes`）。読めない文では、無い。 -/
 def Script.Item.takes (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : List Default := match it.raw env s m with

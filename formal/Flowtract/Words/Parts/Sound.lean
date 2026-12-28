@@ -62,8 +62,20 @@ reading_phrase soDoneUses (ns : List Adapter.RawNode) (ds : List Translate.Done)
   note "契約が答えたもの、SQL の字面が挙げるもの、読むビュー。" := d.usesNow ns ds
 reading_phrase soMakersOf (ws : List Adapter.Writer) (ns : List Adapter.RawNode) (ds : List Translate.Done) : "成果物の要素{ws}と、ノード{ns}を合わせた、作り手の一覧（読み終えたノード{ds}について契約が答えたものを含む）" := Translate.makersOf ws ns ds
 reading_phrase soMakerFault (xs : List Adapter.Writer) (ns : List Adapter.RawNode) (ds : List Translate.Done) :
-    "ノード{ds}の使うことになりうるものを、成果物の要素{xs}のどれかが作りえて、先に終わるとも、ノード自身の使う文より前にあるとも、{ns}から決まらないための、断る理由" note "無ければ値なし。" := Translate.makerFault? xs ns ds
+    "ノード{ds}の使うことになりうるものを、成果物の要素{xs}のどれかが作りえて、先に終わるとも、ノード自身の使う文より前にあるとも、{ns}から決まらないか、テーブルかビューと、モデルとが、1 つの名前を持つための、断る理由" note "無ければ値なし。" := Translate.makerFault? xs ns ds
 
+reading_phrase soTablesOf (ms : List Adapter.Maker) (ns : List Adapter.RawNode) : "{ms}と{ns}が作るテーブルとビューの名前"
+  note "操作でないノードの名前と、CREATE の文に書かれた名前。" := Adapter.tablesOf ms ns
+reading_phrase soTablesMade (n : Adapter.RawNode) : "{n}が作るテーブルとビューの名前" note "操作では、CREATE の文に書かれたものだけ。" := n.tablesMade
+reading_phrase soModelsMade (ms : List Adapter.Maker) : "{ms}が CREATE MODEL で作るモデルの名前" := Adapter.modelsMade ms
+reading_phrase soAfterCreate (ws : List Adapter.Word) : "近い順に並べた前の語{ws}が、スクリプトの後にも残るものを作る CREATE の続きかどうか" := Adapter.afterCreate ws
+reading_phrase soTwoKinds {ms : List Adapter.Maker} (i : Adapter.Index ms) (ts os : List String) (n : Adapter.RawNode) (own : List Adapter.Made) :
+    "{own}を使う{n}に関わるモデルと、テーブルかビューで、1 つの名前を持つもの（作り手は表{i}で探し、作られるテーブルとビューは{ts}、作られるモデルは{os}）" note "無ければ値なし。" := Adapter.twoKinds? i ts os n own
+
+reading_names Flowtract.Adapter.kinds_apart : "ms" => "作り手", "i" => "作り手の表", "nodes" => "プロジェクトのノード", "n" => "ノード", "own" => "直接使うもの", "m" => "モデルの名前", "t" => "テーブルの名前"
+reading_names Flowtract.Adapter.created_listed : "ms" => "作り手", "nodes" => "プロジェクトのノード", "x" => "作り手の一つ", "a" => "前の語の並び", "w" => "種類の語", "b" => "後の語の並び", "t" => "書かれた名前", "r" => "名前の残り", "n" => "ノード"
+reading_names Flowtract.Translate.step_kinds_apart : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード",
+  "e" => "ノード", "m" => "モデルの名前", "t" => "テーブルの名前"
 reading_names Flowtract.Adapter.makers_before : "ms" => "作り手", "m" => "作り手の表", "nodes" => "プロジェクトのノード", "n" => "使うノード", "own" => "直接使うもの", "known" => "変換の知ったもの", "o" => "使うもの", "x" => "作り手の一つ"
 reading_names Flowtract.Adapter.makers_cover : "writers" => "成果物の要素", "nodes" => "プロジェクトのノード", "known" => "契約の答えたもの", "w" => "要素", "x" => "作り手の一つ", "n" => "ノード", "f" => "関数の名前"
 reading_names Flowtract.Adapter.makers_told : "writers" => "成果物の要素", "sources" => "外部の入力テーブル", "nodes" => "プロジェクトのノード", "n" => "使うノード", "x" => "作り手の一つ", "o" => "使うもの", "t" => "動く順",

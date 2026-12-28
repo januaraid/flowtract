@@ -296,7 +296,7 @@ External obligations (not established by Lean):
     executed by `run_query` / `statement` calls of a macro while a model is rendered or
     run, and `dbt run-operation`, are in **no** list of nodes of the artifact. The statements around a view that write a table are a node of their own, which the model runs before the
     view (`Adapter.RawNode.apart`): that a statement which does not name the view has the same effect before and after the view is made is trusted. For a table that a node writes beside its own, the SQL of every
-    other entry is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
+    other entry, the constant texts of its EXECUTE IMMEDIATE included, is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
     time, one with an unknown key, a model whose own code says `run_query`, `statement` or `adapter.`; the macros themselves are not read. Trusted there: that the words
     listed in `readingWords`, a sign that ends no hint, and another name before it show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
     BigQuery does, and what `mayChangeAll` says of statements about a whole dataset. An entry whose SQL can make, change or drop a function, a procedure or a model that a node of the closure uses, itself or through a view it reads or the body of a function it calls, is
@@ -304,7 +304,9 @@ External obligations (not established by Lean):
     as a warning. An entry that can do what its SQL does not show (`Writer.unclear`: a statement built at run time, the call of a procedure, a program) is not refused: a warning names it for every node that does not depend on it, with the
     objects and tables of the node, and that it touches none of them is confirmed outside. An entry that runs before the node and is not verified with it (a hook before all models, an entry reached through an assertion only) and can make such an object is named in the same way (`Translate.step_told`). Trusted there: the word before the name of a new object (`Adapter.Made.word`: MODEL, FUNCTION, PROCEDURE), and that
     `ALTER … RENAME TO` is seen as unclear only; how a name is read (`pathAt`), where a statement uses an object (`Made.useAt`) and when two names can be one (`Made.named`); that the words in `Adapter.onlyUsed` before MODEL, FUNCTION or PROCEDURE show that the object is only used; the names of
-    `Adapter.builtInRoutines`, which BigQuery resolves to its own functions; and that a dependency through an action that is itself disabled still puts the two ends in order. The SQL that is
+    `Adapter.builtInRoutines`, which BigQuery resolves to its own functions; and that a dependency through an action that is itself disabled still puts the two ends in order. A table or view made by the project under the name of a model that a node of the closure uses, and a model made by the project under the name of a table or view
+    of the closure, are refused (`Translate.step_kinds_apart`): BigQuery kept no table beside a model of one name in one dataset (observed on 2026-12-28 with CREATE TABLE, CREATE OR REPLACE TABLE, CREATE MODEL and CREATE OR REPLACE MODEL, each run once; a view was not
+    tried). Seen are the nodes and what CREATE statements name, not LOAD DATA, a change of a name or a program. The SQL that is
     part of the processing of a node **of the closure itself** (statements before or after
     its query, its hooks, its header) is delivered with the node, word for word and in its
     order (`Dataform.sends_written`, `Dbt.sends_written`); in a dbt hook `this`, `ref` and `source` are replaced by
@@ -437,7 +439,11 @@ External obligations (not established by Lean):
     inside it reads from the same table, and
     that every other scan of such a table delivers the rows of the state the last run left, but for rows whose partition can have reached
     the declared age 24 hours after the statement began (`Tree.Aging.stays`; any rows where partition or age are not known). That these scans cover every run of a
-    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`); that no row goes before the declared time has
+    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`), and of the whole list of statements that a node with a script or an operation sends, as they were read, that every run
+    in which such rows go, wherever Flowtract writes a loss, is among what the delivered trees permit (`Translate.step_meanwhile`): in every scan by itself, before the first statement and after every
+    statement, from every such table that is there. Which rows can go is stated by the declarations and settings alone (`Translate.Goes`), and proved is that every such row is one these runs let go (`Translate.Given.goes`, `Translate.goes_target`,
+    `Translate.Script.age_found`, `Translate.operationAge_found`); shared by both sides, and so trusted, are the calendar, the 24 hours and where one written statement ends (`Tree.Command.isBeside`). The same is proved of a node of one query and of a logical view (`Translate.Origin.view_permitted`); of a materialized view, and of a view sent with other statements, only for the statement by itself. That the target of a statement that
+    changes rows loses none while the statement runs is an inference, no page says it, and it is listed for confirmation (`Adapter.expirationAsks`): if it is not so, a MERGE could insert where a match would have updated, and no proof covers that run; that the partition column holds a date or a time is asked of the run, except of an input whose content is as declared; that no row goes before the declared time has
     passed since the start of its partition in UTC is taken from the documents. They do not agree on more: the page on managing partitioned tables counts "from the partition
     boundary in UTC", and its example is a day whose rows go after the day is over, while the flags of the command line tool add the time to "the partition's date". The model
     takes the earlier moment, and never says that a row is gone. An expiration that is declared for a table stays with it where an operation makes the table anew
@@ -827,8 +833,9 @@ formal model. What it rests on and does not establish:
   provided that they permit no error (the proof of normal execution shows it), that the script reaches no statement without any result, and that the rows of a table that is changed fit its columns (`Translate.Jobs.branches`; the premises on the
   input tables and on the tables that are there before the run say this of their rows, `Verify.InputRow`, `Verify.statePremise`, and no theorem joins the two; that a table which the script makes with
   CREATE TABLE IF NOT EXISTS is missing in the case that is read as the one without it is assumed there too, `Translate.startTables`; that no table has the name of a variable
-  is checked, `Translate.readers?`). This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). No theorem joins it
-  with what is added where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
+  is checked, `Translate.readers?`). This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). Where something is added,
+  every run of the list of the statements as they were read, with rows that expire wherever they can and with others that write its tables, is covered (`Translate.step_meanwhile`), and no theorem follows the script along its
+  branches in such a run: where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
   declare, or foreign keys, are checked before the first or behind the last statement. A run along the branches can still fail then with an error that only a statement as it is
   written permits (`GoogleSql.Tree.Original.Idle`).
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
@@ -1280,13 +1287,13 @@ formal model. What it rests on and does not establish:
   removed, and these modules are compiled from the copy of their sources in a directory
   of the run that is new, empty and named as no directory of an earlier run was. Used as
   `lake` finds them, and not copied: the packages the manifest names at a fixed revision
-  of a repository, and the formal package of Flowtract (a part of the tool, which a
-  project names by a local path; its cold build was measured at 35 s and 158 MB on one
+  of a repository, and the formal package of Flowtract (a part of the tool; its cold build was measured at 35 s and 158 MB on one
   machine against about 11 s for a whole run, which is why it is not copied; that
   exemption is the implementer's judgement). The name of a package identifies nothing:
-  a package named by a local path under the name of the formal package is used as found
-  only when every compiled module the project loads from it has the size and the 64-bit
-  hash of the compiled module the loading program was built with
+  however the project obtains it, every compiled module it loads that has the name of a
+  module of the formal package has to have the size and the 64-bit
+  hash of the compiled module the loading program was built with, and a package named by a local
+  path under the name of the formal package may hold no other module
   (`Generator.Formal.check`, in the verifier and in the model generator; otherwise
   unusable input, `formalPackageNotOfThisTool`). The verifier refuses a loaded module that
   was read neither from the directory of the run nor from one of these places. (From
@@ -1441,6 +1448,22 @@ formal model. What it rests on and does not establish:
   basis `syntaxOnly`), and that the obstacles seen after a provisional declaration of an unknown
   function (basis `provisional`) are those of the statement with the real function. None of
   these can put a target within the range.
+* **The compiled modules a release carries (`flowtract init`, `flowtract upgrade --apply yes`).** A release holds the
+  compiled modules of the formal package a verification reads, and both operations place them where `lake` keeps what
+  it compiled for the package (`Setup.placement`). `lake` uses such a module when its record names the hash of the
+  source, options, toolchain and imports it finds, and unpacks it without compiling; it does not compile it to compare.
+  So **that these modules are what the published source compiles to is no longer re-derived on the user's computer** at
+  the first run, as it was while every project compiled them; it rests on the build of the release, like the programs of
+  the release itself, which were compiled from the same modules. Unchanged, in every run: every loaded module of the
+  package has the size and the 64-bit hash of the one the verifier was built with (`Generator.Formal.check`; not a
+  cryptographic hash), the semantics digest is computed from what was loaded and compared with the tool's, the kernel
+  checks again every declaration a theorem or a goal refers to, and the axioms are collected. A file damaged on the way is found
+  when it is placed, by the digest the file VERSION of the release states (computed by the shell); one damaged later, by the build or, for what the
+  verification loads (the `.olean` files), by that comparison; a changed file no verification reads is not found. Anyone can derive the
+  modules again: remove `.lake/packages/flowtract-formal/.lake/build` of a project and run `lake build` there — `lake`
+  then compiles the package from the source at its tag —, and the next `flowtract verify` accepts them only if they are,
+  by size and hash, the modules the tool was built with. The shell copies them under another name and renames that when
+  all are there; that it looks at the paths and moves the directories as `Setup` says is trusted.
 * **The toolchain (`flowtract setup`).** `Provision` proves what follows from the facts and from the steps as
   modelled. Trusted: that the shell finds the facts as they are (a toolchain is ready if the `lean` and the
   `lake` in its directory start and answer with its version; another damaged file is not seen), that a directory

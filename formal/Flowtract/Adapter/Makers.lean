@@ -76,12 +76,10 @@ def Made.dataset (o : Made) : List Char := match (GoogleSql.routineParts o.name)
 /-- 意味: 語の並びに、`Made` のものか、データセットを変える文がありうること。 -/
 def concerns (ws : List Word) : Bool := ws.any fun w => w.is "model" || w.is "function" || w.is "procedure" || w.is "schema"
 
-/-- 意味: 要素の送る文の、語の並び。SQL の文字列のそれぞれと、その中の、定数だけから作る `EXECUTE IMMEDIATE` の文（`keyStatements`）。 -/
-def Writer.sent (x : Writer) : List (List Word) := x.texts.flatMap fun t =>
-  let ws := wordsOf t
-  ws :: if ws.any (·.is "immediate") then (keyStatements 2 t).flatMap fun s => s.2.drop 1 else []
+/-- 意味: 要素の送る文の、語の並び。SQL の文字列のそれぞれと、その中の、定数だけから作る `EXECUTE IMMEDIATE` の文（`Writer.runs`）。 -/
+def Writer.sent (x : Writer) : List (List Word) := x.runs.map wordsOf
 
-theorem Writer.sent_text {x : Writer} {t : String} (h : t ∈ x.texts) : wordsOf t ∈ x.sent := List.mem_flatMap.2 ⟨t, h, List.mem_cons_self⟩
+theorem Writer.sent_text {x : Writer} {t : String} (h : t ∈ x.texts) : wordsOf t ∈ x.sent := List.mem_map_of_mem (withImmediate_all h)
 
 /-- 意味: 要素の送る文の、語の並びのうち、`concerns` を満たすもの。 -/
 def Writer.wordLists (x : Writer) : List (List Word) := x.sent.filter concerns
@@ -132,7 +130,8 @@ def setsDataset (ts : List String) : Bool := ts.any fun t => (wordsOf t).any (·
 
 意味: 要素かノードの送る文 `texts` の字面が使うもの。定数だけから作る `EXECUTE IMMEDIATE` の文も読む。文がデータセットを決めうるなら、1 つの部分だけの名前も、プロジェクトの作るものでありうる（`.answered`）とする。 -/
 def usesOfTexts (texts : List String) : List Made :=
-  let os := texts.flatMap fun t => usesIn t ++ if (wordsOf t).any (·.is "immediate") then (keyStatements 2 t).flatMap fun s => (s.2.drop 1).flatMap usesOfWords else []
+  let texts := withImmediate 3 texts
+  let os := texts.flatMap usesIn
   if setsDataset texts then os.map fun | .routine f => if (GoogleSql.routineParts f).length = 1 then .answered f else .routine f | o => o else os
 
 /-- 意味: 要素の SQL の字面が使うもの。関数の本体も読む。 -/
@@ -216,7 +215,7 @@ def Before (nodes : List RawNode) (n : RawNode) (x : Maker) : Prop :=
 A node can make an object itself and use it. Then the names of the nodes say nothing, and the places of the statements decide. The places are those of `RawNode.runs`, for every kind of run. -/
 
 /-- 意味: SQL の文字列の文を、送る順に並べたもの。1 つの要素は、1 つの文と、その中の、定数だけから作る `EXECUTE IMMEDIATE` の文（`keyStatements`）の、語の並び。 -/
-def sentAt (t : String) : List (List (List Word)) := (keyStatements 2 t).map (·.2)
+def sentAt (t : String) : List (List (List Word)) := (keyStatements 3 t).map (·.2)
 
 /-- 意味: 語の並びの後の、開いたままの `BEGIN` と `CASE` の数。`d` は、並びの前の数。多く数えることはあっても、少なく数えることは無い（`BEGIN TRANSACTION` も数える）。 -/
 def openBlocks : (d : Nat) → List Word → Nat
@@ -700,7 +699,7 @@ def casePremise : String :=
 
 /-- 意味: 名前の最後の部分（小文字）から、それを語の終わりに持つ要素と語の並びへの表。どの名前でもありうる語か、データセットを変える文のある並びは、もう一方の一覧に入る。 -/
 def mentions (writers : List Writer) : Std.HashMap (List Char) (List (Writer × List Word)) × List (Writer × List Word) :=
-  writers.foldl (fun acc x => x.texts.foldl (fun acc t =>
+  writers.foldl (fun acc x => x.runs.foldl (fun acc t =>
     let ws := wordsOf t
     if ws.any fun w => w.hides || w.is "schema" then (acc.1, (x, ws) :: acc.2) else
       ((Std.HashSet.ofList (ws.filterMap (·.parts.getLast?))).fold (fun m k => m.insert k ((x, ws) :: m.getD k [])) acc.1, acc.2)) acc) ({}, [])

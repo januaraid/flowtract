@@ -1,7 +1,5 @@
 import Flowtract.Adapter.Library
 import Flowtract.GoogleSql.Roles
-import Std.Data.HashMap
-import Std.Data.HashSet
 
 /-!
 # Flowtract.Adapter.Logs — tables that a node writes beside its own
@@ -672,17 +670,34 @@ abbrev writesIn (w : String) (ws : List Word) : Bool :=
   let d := (ps.drop 1).headD []
   anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] ws
 
+/-- 意味: SQL の文字の並びの中の `EXECUTE IMMEDIATE` が実行する、定数だけからできた文。 -/
+def immediateIn (cs : List Char) : List String := ((GoogleSql.Lex.solid (GoogleSql.Lex.lex cs)).splitOnP (·.is ';')).flatMap fun ps => (immediateTexts ps).filterMap id
+
+/-- 意味: 文字列の並び `ts` と、その中の `EXECUTE IMMEDIATE` が実行する、定数だけからできた文（`immediateIn`）。`depth` は、その文の中の `EXECUTE IMMEDIATE` も見る深さ。 -/
+def withImmediate : (depth : Nat) → List String → List String
+  | 0, ts => ts
+  | d + 1, ts => ts ++ match ts.flatMap fun t => immediateIn t.toList with
+    | [] => []
+    | us => withImmediate d us
+
+theorem withImmediate_all : ∀ {d : Nat} {ts : List String}, ts ⊆ withImmediate d ts
+  | 0, _ => fun _ h => h
+  | _ + 1, _ => List.subset_append_left _ _
+
+/-- 意味: 要素の送る SQL の文字列と、その中の定数の `EXECUTE IMMEDIATE` が実行する文。 -/
+def Writer.runs (x : Writer) : List String := withImmediate 3 x.texts
+
 /-- 意味: 要素の SQL の文字列のどこかに、テーブル `w` の名前でありうるものがあり、そこで読まれるだけとは分からないこと。名前は、大文字と小文字、書かれたプロジェクトを区別しない。データセットを省いた名前も
-数える。そのデータセットを、中のテーブルごと変えうる文も数える。文字列から見つけられない書き込みは、`Writer.unclear` が述べる。 -/
-def Writer.writes (x : Writer) (w : String) : Bool := x.texts.any fun text => writesIn w (wordsOf text)
+数える。そのデータセットを、中のテーブルごと変えうる文も、定数だけからできた `EXECUTE IMMEDIATE` の文の中の名前も数える（`Writer.runs`）。ほかの、文字列から見つけられない書き込みは、`Writer.unclear` が述べる。 -/
+def Writer.writes (x : Writer) (w : String) : Bool := x.runs.any fun text => writesIn w (wordsOf text)
 
 /-- 意味: 要素の SQL の文字列のどこかに、`AS` の無い `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
 def Writer.fills (x : Writer) (w : String) : Bool :=
   let t := (Word.name w).parts.getLast?.getD []
-  x.texts.any fun text => anyPlace (fun before v after => v.mayEnd t && keepsRows before after) [] (wordsOf text)
+  x.runs.any fun text => anyPlace (fun before v after => v.mayEnd t && keepsRows before after) [] (wordsOf text)
 
 /-- 意味: 要素の SQL の文字列のどこかに、`DROP` か `RENAME` があること。テーブルの無い間がありうる。 -/
-def Writer.drops (x : Writer) : Bool := x.texts.any fun t => (wordsOf t).any fun w => w.is "drop" || w.is "rename"
+def Writer.drops (x : Writer) : Bool := x.runs.any fun t => (wordsOf t).any fun w => w.is "drop" || w.is "rename"
 
 /-- 意味: 要素の実行するもののすべては、文字列から分からないこと。成果物に文が無いもの（`hidden`）のほか、手続きを呼びうるもの、実行時に文を作るもの、テーブルの名前を変えるものと、語に分けられないもの。
 `CALL` と `EXECUTE` は、文の初めでなくても数える。 -/
@@ -717,11 +732,11 @@ def Names (w : String) (path : List Word) : Prop :=
 
 変数:
 * `x` — 成果物の要素
-* `text` — それが送る SQL の文字列の 1 つ。例: ``REPEAT UPDATE `p.log.audit` SET v = 1 WHERE TRUE; UNTIL TRUE END REPEAT``
+* `text` — それが送る SQL の文字列か、その中の `EXECUTE IMMEDIATE` が実行する定数の文の 1 つ。例: ``REPEAT UPDATE `p.log.audit` SET v = 1 WHERE TRUE; UNTIL TRUE END REPEAT``
 * `a`、`b` — 名前の前と後の語
 * `path` — 名前。例: `` `p.log.audit` ``
 * `w` — テーブル。例: `p.log.audit`。`ha`: 名前の途中からではない -/
-theorem Writer.writes_named {x : Writer} {text : String} (ht : text ∈ x.texts) {a path b : List Word} (h : wordsOf text = a ++ path ++ b) {w : String} (hp : Names w path)
+theorem Writer.writes_named {x : Writer} {text : String} (ht : text ∈ x.runs) {a path b : List Word} (h : wordsOf text = a ++ path ++ b) {w : String} (hp : Names w path)
     (ha : a.getLast? ≠ some (.sign '.')) (hr : onlyRead a.reverse b = false) : x.writes w = true := by
   obtain ⟨p, d, t, hw, v, hp⟩ := hp
   refine List.any_eq_true.2 ⟨text, ht, ?_⟩
@@ -802,13 +817,18 @@ example : let x : Writer := { name := "m", texts := ["LOAD DATA INTO p.l.a FROM 
 
 /-- For the examples: the kernel gets the characters of each SQL text (`Flowtract.Ask`, "Telling two texts apart"). -/
 private theorem writes_text {n w : String} {l : List Char} : ({ name := n, texts := [String.ofList l] } : Writer).writes w =
-    anyPlace (fun before v after => mayChange (((Word.name w).parts.reverse.drop 1).headD []) ((Word.name w).parts.reverse.headD []) before v after ||
-      mayChangeAll (((Word.name w).parts.reverse.drop 1).headD []) before v after) [] (wordsIn l) := by
-  simp only [Writer.writes, List.any_cons, List.any_nil, Bool.or_false, wordsOf_text]
+    let p := anyPlace (fun before v after => mayChange (((Word.name w).parts.reverse.drop 1).headD []) ((Word.name w).parts.reverse.headD []) before v after ||
+      mayChangeAll (((Word.name w).parts.reverse.drop 1).headD []) before v after) []
+    (p (wordsIn l) || (match immediateIn l with | [] => [] | us => withImmediate 2 us).any fun t => p (wordsOf t)) := by
+  simp only [Writer.writes, Writer.runs, withImmediate, List.flatMap_cons, List.flatMap_nil, List.append_nil, String.toList_ofList, List.cons_append, List.nil_append, List.any_cons, wordsOf_text]
 
 private theorem all_text {p : String → Bool} {q : List Char → Bool} (h : ∀ l, p (String.ofList l) = q l) {l : List Char} {L : List String} (hl : q l = true)
     (hL : L.all p = true) : (String.ofList l :: L).all p = true := by
   rw [List.all_cons, h, hl, hL]; rfl
+
+#guard ["begin execute immediate 'delete from p.log.a where true'; end", "execute immediate \"execute immediate 'insert into log.a (v) values (1)'\"", "execute immediate concat('truncate table ', 'p.log.a')",
+    "select 1", "execute immediate 'select v from p.log.a' into x", "execute immediate 'insert into p.log.b (v) values (1)'"].map (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") =
+  [true, true, true, false, false, false]
 
 -- a long text is one term per character
 set_option maxRecDepth 4000 in
@@ -817,19 +837,19 @@ example : ["drop schema if exists p.log cascade", "select 1; DROP SCHEMA `p.log`
       "set @@dataset_project_id = 'p'; merge log.a using p.x.b on true when matched then delete", "delete from `p`.log.`A` where true", "alter table p.log.b rename to a", "delete @{x = 1} from p.log.a where true",
       "some new statement on my-proj-1.log.a", "create table if not exists p.log.a as select 1 as v", "create table p.log.a (v int64)", "create row access policy r on p.log.a grant to ('x') filter using (true)",
       "update @{x = 1} p.log.a set v = 1 where true", "update @5 p.log.a set v = 1 where true", "update my-1-proj.log.a set v = 1 where true", "delete a where true", "begin select 1 as x; update a set v = 1 where true; end",
-      "insert into p.x.b with c as (select 1 as v) select v from c; insert p.log.a (v) values (1)"].all (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") ∧
-    ["drop schema p.other cascade", "drop schema p.log; select 1 as cascade", "create schema if not exists p.log", "insert into p.log.b select a from p.log.a", "insert into p.other.a (a, b) select x.a, 1 from p.log.a x",
+      "insert into p.x.b with c as (select 1 as v) select v from c; insert p.log.a (v) values (1)"].all (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") := by
+  repeat (refine all_text (p := fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") (fun l => writes_text (n := "m") (w := "p.log.a") (l := l)) ?_ ?_; · decide +kernel)
+  exact List.all_nil
+
+set_option maxRecDepth 4000 in
+example : ["drop schema p.other cascade", "drop schema p.log; select 1 as cascade", "create schema if not exists p.log", "insert into p.log.b select a from p.log.a", "insert into p.other.a (a, b) select x.a, 1 from p.log.a x",
       "insert into p.other.a (b) select 1 -- p.log.a", "insert into p.x.b (c) values ('p.log.a')", "merge p.x.b using p.log.a on true when matched then update set a = 1", "create table if not exists `p.log.a` (v int64, w string) partition by date(w)", "grant `r` on table p.log.a to 'x'",
       "update p.x.b set v = 1 where a.v = 2 and x > a.v", "insert into p.a.b (v) values (1)",
       "insert into p.x.b with a as (select 1 as v) select * from a", "select 1 as v from p.x.b where b.v > a or b.v || a = 'x' or b.v in unnest(a)", "select case when true then a else a end a from `p.x.b` a",
       "select b.v a, f(b.v) a, f(b.v) - a, v a from p.x.b a"].all
         fun t => !{ name := "m", texts := [t] : Writer }.writes "p.log.a" := by
-  have h (l : List Char) := writes_text (n := "m") (w := "p.log.a") (l := l)
-  constructor
-  · repeat (refine all_text h ?_ ?_; · decide +kernel)
-    exact List.all_nil
-  · repeat (refine all_text (fun l => congrArg not (h l)) ?_ ?_; · decide +kernel)
-    exact List.all_nil
+  repeat (refine all_text (p := fun t => !{ name := "m", texts := [t] : Writer }.writes "p.log.a") (fun l => congrArg not (writes_text (n := "m") (w := "p.log.a") (l := l))) ?_ ?_; · decide +kernel)
+  exact List.all_nil
 
 example : ["repeat call p.x.f(); until true end repeat", "if true then execute immediate 'x'; end if", "select 'open", "alter table p.l.c rename to d"].all fun t => { name := "m", texts := [t] : Writer }.unclear := by
   decide +kernel
@@ -838,16 +858,6 @@ example : ["repeat call p.x.f(); until true end repeat", "if true then execute i
 宣言されたソースと、ほかのノードの書くテーブルの名前。`others` にある名前と同じなら、大文字と小文字まで同じであること。 -/
 def clearName (taken others : List String) (t : String) : Bool :=
   !taken.any (sameName t) && others.all fun s => !sameName t s || s == t
-
-/-- 意味: 名前から、辺 `m` をたどって着く名前のすべて。`front` は、いま着いたばかりの名前、`seen` は、もう着いた名前、`fuel` は、たどる段数。 -/
-def reached (m : Std.HashMap String (List String)) : Nat → List String → Std.HashSet String → Std.HashSet String
-  | 0, _, seen => seen
-  | fuel + 1, front, seen =>
-    let next := front.foldl (fun acc x => (m.getD x []).foldl (fun acc y => if acc.2.contains y then acc else (y :: acc.1, acc.2.insert y)) acc) (([] : List String), seen)
-    if next.1.isEmpty then seen else reached m fuel next.1 next.2
-
-/-- 意味: 辺の一覧を、始まりの名前ごとにまとめたもの。 -/
-def edges (es : List (String × String)) : Std.HashMap String (List String) := es.foldl (fun m e => m.insert e.1 (e.2 :: m.getD e.1 [])) {}
 
 /-- 意味: 名前の重なるものを除いた、要素の名前。初めのものを残す。 -/
 def namesOnce (ws : List Writer) : List String :=
@@ -988,7 +998,7 @@ theorem apart_looked {writers : List Writer} {deps : List String} {m n : RawNode
 
 題名: 前後の文が書くほかのテーブルを、プロジェクトのほかにだれが書くかは、成果物のすべての要素の SQL の文字列を調べたとおりに、ノードに書かれている
 
-述べていないこと: 文字列から見つけられない書き込み（EXECUTE IMMEDIATE、手続きの中の文）が無いこと。成果物の要素のすべてが `writers` にあること。
+述べていないこと: 文字列から見つけられない書き込み（定数だけからできていない EXECUTE IMMEDIATE、手続きの中の文）が無いこと。成果物の要素のすべてが `writers` にあること。
 
 変数:
 * `files`、`sources` — ツールが読み込むファイルのテーブルと、宣言されたソース

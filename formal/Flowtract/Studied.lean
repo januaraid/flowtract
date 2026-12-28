@@ -15,7 +15,7 @@ namespace Flowtract.Studied
 
 /-- 意味: 公開されているソースか、書き出した成果物を調べて、ふるまいを定めた製品。 -/
 inductive Product where
-  | dataform | dbtCore | dbtAdapters | dbtBigquery | googleSql
+  | dataform | dbtCore | dbtAdapters | dbtBigquery | googleSql | lean
   deriving DecidableEq, Repr
 
 /-- 意味: 製品の名前。 -/
@@ -25,6 +25,7 @@ def Product.name : Product → String
   | .dbtAdapters => "dbt-adapters"
   | .dbtBigquery => "dbt-bigquery"
   | .googleSql => "GoogleSQL"
+  | .lean => "Lean (Lake and leantar included)"
 
 /-- 意味: 調べた版。GoogleSQL では、解析器を作ったソースのタグ。
 
@@ -35,6 +36,7 @@ def Product.version : Product → String
   | .dbtAdapters => "1.25.0"
   | .dbtBigquery => "1.12.5"
   | .googleSql => GoogleSql.studiedVersion
+  | .lean => "4.36.0"
 
 /-- 意味: 製品の名前と、調べた版。例: `dbt-core 1.12.8`。 -/
 def Product.text (p : Product) : String := p.name ++ " " ++ p.version
