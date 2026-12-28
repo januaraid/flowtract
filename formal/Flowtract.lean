@@ -409,6 +409,7 @@ import Flowtract.Whole.Slice
 import Flowtract.Whole.Occurs
 import Flowtract.Whole.SentDbt
 import Flowtract.Whole.SentDbtEntry
+import Flowtract.Whole.SentDbtJobs
 import Flowtract.Whole.SentDbtRead
 import Flowtract.Whole.SentDbtWritten
 import Flowtract.Whole.Texts

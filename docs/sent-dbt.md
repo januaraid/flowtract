@@ -169,7 +169,10 @@ Also proved of the definition: over something that is no view and without full r
    - The header of the update is read from the compile result of the update, the rest from that of the creation. The theorem is for one entry with equal headers; that the other settings are equal is what `changedProblems` checks, with no theorem here.
    - `microbatch`, `copy_partitions`, and snapshots (`SameSnapshot`) are open.
    - The definition covers a range of `partition_by` only as three numbers; anything else is named as not covered.
-2. No theorem from `DbtUpdate.jobs` to `RawNode.jobs` (hooks, joining the statements of a job).
+2. **From the update to the run of a node: done for update runs** (`Whole/SentDbtJobs.lean`, `node_update`). For a table that is there, without a full refresh: the texts that `RawNode.jobs` of the node `modelNode` reads joins are the pre-hooks, the update and the post-hooks, job by job; dbt sends the same, but for `OPTIONS` of the intermediate table (I2) and the grants (I7). Hypotheses beside those of point 1:
+   - I11, the texts of the hooks: dbt takes blanks off both ends, Flowtract does not; the value of the Jinja is a parameter of the definition (`hpre`, `hpost`).
+   - The statements of a job are compared as a list of texts. That joining them (`scriptText`, and dbt's own line ends and `;`) gives the same script (`SameScript`) is not proved.
+   - Creation and full refresh have `creation_written` for the statement only, not the step to `RawNode.jobs`.
 3. Of the named differences only F3 (as a condition), I2 and I6 (NULL keys) are dealt with in the theorems. No lemma about what a reader of the target finds exists for I1 (views; `Core.Stage` keeps a view as its query and not as a table), I3, I4, I5, the time span of I6, and I7.
 4. Seeds and materialized views are defined, not compared by a theorem.
 
