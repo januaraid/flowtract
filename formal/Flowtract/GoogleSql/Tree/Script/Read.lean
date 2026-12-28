@@ -2520,7 +2520,7 @@ def openText (name : String) : String :=
     "Whether the tool then sends the statements for a missing or for an existing table depends on when it looks; the goals are about both."
 
 /-- 意味: 文が、作るテーブルに、行か、ほかのテーブルの作り方を与えること（問い合わせ、LIKE、COPY、CLONE）。 -/
-def RawTable.fills (c : RawTable) : Bool := c.2.2.2.2.isSome || c.1.2.2.2.2.2.1.isSome || c.copies
+def RawTable.fills (c : RawTable) : Bool := c.2.2.2.2.isSome || c.copies
 
 /-- 意味: 文 `c` を、最初の実行のためにテーブルを作る文として読めない理由と、代わりの書き方。`past` は、前までの実行が残した内容の名前。 -/
 def Scope.openFault? (s : Scope) (c : RawTable) (past : String) : Option (String × String) :=

@@ -171,7 +171,12 @@ theorem item_copied {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
 /-- A statement that makes a table from its columns alone has no source. -/
 theorem unfilled_source {c : RawTable} (h : c.fills = false) : c.source? = none := by
   simp only [RawTable.fills, RawTable.copies, Bool.or_eq_false_iff, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none] at h
-  simp [RawTable.source?, h, likeWritten]
+  obtain ⟨-, ⟨h1, h2⟩, h3⟩ := h
+  simp only [RawTable.source?, h2, h3, Option.or_none]
+  unfold likeWritten
+  split
+  · rename_i e; rw [e] at h1; cases h1
+  · rfl
 
 /-- 題名: LIKE、COPY、CLONE で作る文を読み終えると、文に書かれた元のテーブルの名前が、引き継ぐものを調べるテーブルに入っている
 
