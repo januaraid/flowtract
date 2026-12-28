@@ -47,6 +47,10 @@ Verify the targets concerned again, and write the proofs over such variables aga
   materialized view. Switch `persist_docs.columns` off for the model, or make it a table. For the other kinds, a value written as a text (`"true"`) counts as switched on, as in dbt, also for the fact to
   confirm about descriptions and policy tags.
 - **A dbt hook made only of white space that SQL does not know (U+00A0, U+3000, …) is refused (4)**: dbt sends nothing for it. Remove the hook.
+- The outside premise that nothing interferes with a run no longer forbids replacing, **between runs**, a function, a procedure or a model that an external contract describes, such as
+  a model that is trained again; as it was worded, it was false after every retraining. To confirm instead: the object is there before every run, the first included, it is
+  not replaced or dropped during a run, and every version of it satisfies the contract. Goals and proofs do not change, because no contract promises equal results in two
+  runs. For tables, and for objects without a contract, the premise is as before.
 - **Dataform settings that make the creating statement fail are refused (4):** `partitionBy` and `clusterBy` of a view that is not materialized, and `partitionExpirationDays` of a partitioned
   materialized view. Dataform writes them into the statement, and BigQuery refuses it. Until now they were passed over, and a target that reads such a view could be established. Remove
   the setting, or make a view with `partitionBy` or `clusterBy` a table.

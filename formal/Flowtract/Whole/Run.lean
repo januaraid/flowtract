@@ -87,11 +87,14 @@ def Columned : Option (Option Thing) → Option Columns → Prop
 
 * `code` — テーブルについての文と、手続きの言語の文
 * `view` — 名前 `name` のビューを、問い合わせ `q` として作り直す文
-* `drop` — 名前 `name` の、ビュー（`view` が真のとき）かテーブルを、あれば消す文 -/
+* `drop` — 名前 `name` の、ビュー（`view` が真のとき）かテーブルを、あれば消す文
+* `delete` — 文ではなく、BigQuery の API を呼んで、名前 `name` の下にあるものを、種類を問わずに消すこと。無ければ、何もしない。dbt が、モデルの名前にあるものを消すときの方法である
+  （dbt-bigquery 1.12.5、`dbt/adapters/bigquery/impl.py` 274-284 行、`delete_table(…, not_found_ok=True)`） -/
 inductive Act where
   | code (c : Code)
   | view (name : String) (q : Stmt)
   | drop (view : Bool) (name : String)
+  | delete (name : String)
 
 /-- 意味: 名前の下にあるものの種類。`other` は、マテリアライズドビュー、外部テーブル、スナップショットなど。 -/
 inductive Object where
@@ -255,7 +258,7 @@ def Seen (W : World) (base : String → Code → Prop) (as : List Act) (x : Stri
 /-- 意味: ジョブの働きが、名前 `n` のテーブルかビューを変えること。 -/
 def Act.writes (W : World) (known : String → Code → Prop) : Act → String → Prop
   | .code c, n => Writes W known c n
-  | .view x _, n | .drop _ x, n => x = n
+  | .view x _, n | .drop _ x, n | .delete x, n => x = n
 
 /-- 意味: スクリプトの一部 `c` を、状態 `m` から `m'` まで行ったとき、書いたテーブルの列が、`K` から `K'` になっていてよいこと。まだ書いていないテーブルの列は、その間のどれかの番号で見つけたものとする。`found` は、番号ごとの、見つけるもの。 -/
 def Carries (W : World) (known : String → Code → Prop) (found : Nat → Store) (m m' : Memory) (K K' : String → Option Columns) (c : Code) : Prop :=
@@ -314,6 +317,9 @@ inductive Job (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Sto
       Job s k clock finds f j a w K m (.drop v n :: cs) r S
   | other {a w K C m v n cs i} : m.now ≤ i → ¬ (((written C m.tables).over w).over (finds i)) (.table n) = some none →
       ¬ (if v then (((written C m.tables).over w).over (finds i)).isView n else (((written C m.tables).over w).over (finds i)).isTable n) → Job s k clock finds f j a w K m (.drop v n :: cs) none .none
+  | delete {a w K C m m' n cs r S} : m.saved = none → (s.around k clock finds w).Ages m m' → Keeps m K C →
+      Job s k clock finds f j (a + 1) (((written C m'.tables).over w).put (.table n) none) K { m' with tables := m'.tables.filter fun x => !lasting x.1 } cs r S →
+      Job s k clock finds f j a w K m (.delete n :: cs) r S
   | open {a w K m x cs} : m.saved.isSome = true → (∀ c, x ≠ .code c) → Job s k clock finds f j a w K m (x :: cs) none .none
 
 /-- **What the tool does for a node, from its `j`-th job on**, over what the jobs before have left (`w`), from the number `t` on.
@@ -369,7 +375,7 @@ def Sending.Single (p : Sending) : Prop := ∀ js, p.Path js → js = [] ∨ ∃
 
 /-- 意味: 決まった形の、テーブルやビューを消す文でないこと。 -/
 def Act.more : Act → Bool
-  | .drop .. => false
+  | .drop .. | .delete _ => false
   | .code _ | .view .. => true
 
 /-- 意味: 送るものの働きが、どの場合も、消す文のほかには、`a` 1 つだけであること。 -/
