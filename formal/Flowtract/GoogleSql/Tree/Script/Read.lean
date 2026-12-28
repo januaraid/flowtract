@@ -2726,13 +2726,13 @@ are no rows (`begun_script`), and that is what the pipeline says of them where t
 are declared for these contents. A limit or a default value would hold for the rows that a later statement adds, so there may be none. The partitioning is remembered like that of a table
 that is replaced, because the node that makes the table replaces this one.
 
-意味: 前までの実行が残した内容を読むテーブルを、無ければ、行の無いテーブルとして作る文。何も残さず、分割とクラスタ化を、作り直すテーブルのもの（`Scope.replaced`）と同じく覚える。もう作ってあるなら、何もしない。 -/
+意味: 前までの実行が残した内容を読むテーブルを、無ければ、行の無いテーブルとして作る文。何も残さず、分割とクラスタ化を、作り直すテーブルのもの（`Scope.replaced`）と同じく覚える。もう作ってあり、その後に消していなければ、何もしない。 -/
 def Scope.beginOf (s : Scope) (place : Option String) (c : RawTable) : V (List Command × Scope) :=
   let s1 : Scope := { s with notes := s.notes ++ (openText c.name :: describedNotes place c), kinds := s.kinds ++ [(c.name, "TABLE")] }
   match s.opening.find? (·.name == c.name) with
   | none => refuse (.inconsistent "script" "a table whose earlier contents are not declared")
   | some o =>
-    if s.begun.contains c.name && !c.fills then .ok ([], s1)
+    if (s.begun.contains c.name && !(s.dropped ++ s.ended).contains c.name) && !c.fills then .ok ([], s1)
     else match s.openFault? c o.past with
     | some (why, way) => notCovered "CREATE TABLE IF NOT EXISTS" ("of " ++ c.name ++ ", whose contents from earlier runs this node reads, " ++ why) way
     | none => match s.createOf c with
@@ -2761,7 +2761,7 @@ structure Scope.Makes (s : Scope) (c : RawTable) (o : Opening) (form : Option Sp
 /-- 補助定理: 最初の実行のためにテーブルを作る文は、実行する文を何も残さず、2 度目からは何も変えない。 -/
 theorem Scope.beginOf_ok {s : Scope} {place : Option String} {c : RawTable} {r : List Command × Scope} (h : s.beginOf place c = .ok r) :
     r.1 = [] ∧ c.fills = false ∧ ∃ more, r.2 = { s with notes := s.notes ++ (openText c.name :: describedNotes place c), kinds := s.kinds ++ [(c.name, "TABLE")], replaced := s.replaced ++ more } ∧
-      ((more = [] ∧ s.begun.contains c.name = true) ∨ ∃ o form, more = [(c.name, form)] ∧ s.Makes c o form) := by
+      ((more = [] ∧ s.begun.contains c.name = true ∧ (s.dropped ++ s.ended).contains c.name = false) ∨ ∃ o form, more = [(c.name, form)] ∧ s.Makes c o form) := by
   unfold Scope.beginOf at h
   dsimp only at h
   split at h
@@ -2771,7 +2771,7 @@ theorem Scope.beginOf_ok {s : Scope} {place : Option String} {c : RawTable} {r :
   · rename_i hb
     cases h
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hb
-    exact ⟨rfl, hb.2, [], by simp, .inl ⟨rfl, hb.1⟩⟩
+    exact ⟨rfl, hb.2, [], by simp, .inl ⟨rfl, hb.1.1, hb.1.2⟩⟩
   split at h
   · exact absurd h (by simp [notCovered])
   rename_i hf

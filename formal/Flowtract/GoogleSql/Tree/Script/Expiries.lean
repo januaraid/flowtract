@@ -199,8 +199,8 @@ theorem only_options {actions : List RawAction} : ExpiryWritten (RawStmt.tableOp
   refine ⟨o, List.mem_flatMap.2 ⟨a, ha, ?_⟩, e⟩
   cases a <;> first | exact ho | cases ho
 
-/-- 意味: CREATE TABLE の文 `c` が、何もしない CREATE TABLE IF NOT EXISTS ではないこと。何もしないのは、テーブルが必ず在るとき（`Scope.idle`）と、前までの実行が残した内容を読むテーブルを、同じスクリプトの前の文がもう作ったとき（`Scope.opens`、`Scope.begun`）。 -/
-def Scope.does (s : Scope) (c : RawTable) : Prop := s.idle c = false ∧ ¬ (s.opens c = true ∧ s.begun.contains c.name = true)
+/-- 意味: CREATE TABLE の文 `c` が、何もしない CREATE TABLE IF NOT EXISTS ではないこと。何もしないのは、テーブルが必ず在るとき（`Scope.idle`）と、前までの実行が残した内容を読むテーブルを、同じスクリプトの前の文がもう作り、その後に消していないとき（`Scope.opens`、`Scope.begun`）。 -/
+def Scope.does (s : Scope) (c : RawTable) : Prop := s.idle c = false ∧ ¬ (s.opens c = true ∧ s.begun.contains c.name = true ∧ (s.dropped ++ s.ended).contains c.name = false)
 
 /-- **A statement that writes an expiration of partitions leaves it noticed.** Nothing that was noticed before is lost.
 
