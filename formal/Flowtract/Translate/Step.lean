@@ -3753,7 +3753,7 @@ def ownMakerText (o : Adapter.Made) : String :=
 /-- 意味: 使うものの作り手が、ノードより先に終わるが、どの種類の実行でも作るとは分からないことの説明。 -/
 def looseMakerText (o : Adapter.Made) (name : String) : String :=
   o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), is made, changed or dropped by " ++ name ++ " of the project before the node, but it does not follow from the statements of " ++ name ++
-    " that every kind of its run (creation, full refresh, incremental update) makes it: for that, CREATE or CREATE OR REPLACE with this very name (also in letter case, and with the dataset) has to stand outside IF, CASE, loops, BEGIN blocks and procedures (closed blocks before it are no matter), " ++
+    " that every kind of its run (creation, full refresh, incremental update; a dbt hook is read from the compile result of each) makes it: for that, CREATE or CREATE OR REPLACE with this very name (also in letter case, and with the dataset) has to stand outside IF, CASE, loops, BEGIN blocks and procedures (closed blocks before it are no matter), " ++
     "without IF NOT EXISTS; no statement before it may contain RETURN or an EXCEPTION handler, and nothing after it may change or drop the object. Otherwise the node can meet the object of an earlier run, or none in a first run. Make it with an unconditional CREATE OR REPLACE, in an operation of its own or in every kind of run (an on-run-start hook: CREATE OR REPLACE as a statement of its own, and no DROP behind it), or make it outside the project and state it in a contract"
 
 /-- 意味: 閉包のノードの作るか読むテーブルと、大文字と小文字だけが違う名前のテーブルを、プロジェクトの別のノードが作り、データセットを `is_case_insensitive` を真にして作る文が、成果物に在るために断る理由。無ければ「なし」。 -/

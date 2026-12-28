@@ -218,6 +218,7 @@ import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.DbtVersion
 import Flowtract.Adapter.Read
 import Flowtract.Adapter.Settled
+import Flowtract.Adapter.HookTexts
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Adapter.Refused
 import Flowtract.Adapter.Once
@@ -332,6 +333,7 @@ import Flowtract.Translate.RolledBack
 import Flowtract.Translate.Uses
 import Flowtract.Translate.Written
 import Flowtract.Translate.Told
+import Flowtract.Translate.Hooks
 import Flowtract.Translate.MadeFirst
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
