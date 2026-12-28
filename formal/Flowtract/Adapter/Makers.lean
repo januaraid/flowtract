@@ -296,13 +296,19 @@ def bodiesIn : (d : Nat) → List (List (List Word)) → List (List (List Word))
 example : (bodiesIn 0 (sentAt "create procedure d.p() begin if a then select case when b then 1 end; end if; select 2; end; create function d.f() as (1); create procedure d.q() begin select 3; end; call d.p()")).map
     (fun g => (g.headD []).head?) = ["begin", "end", "select", "end", "begin", "end"].map (some ∘ Word.word) := by decide +kernel
 
-/-- 意味: ノードが、1 つの種類の実行で送る文を、送る順に並べたもの。本体の文の場所には、増分更新なら更新の文の前の `sql_header`（`RawNode.updateHeader`）の文と、クエリと書き込まれる条件（`RawNode.writtenOn`）を
-1 つの文として置く。クエリと条件は、その種類の実行の文に入るものだけである。手続きの本体の文は、書かれた所のほかに、すべての文の後にも置く（`bodiesIn`）。ほかの操作の定義（`Role.library`）は、このノードの文ではないので、除く。 -/
-def RawNode.sends (n : RawNode) (path : RunPath) : List (List (List Word)) :=
-  let texts := (n.runs.on path).flatten.filterMap fun | .main => none | .sql r s => if r = .library then none else some s
-  ((n.runs.on path).flatten.flatMap fun
-    | .main => (match path with | .incremental => n.updateHeader.flatMap sentAt | .create | .refresh => []) ++ [(n.writtenOn path).map wordsOf]
-    | .sql r s => if r = .library then [] else sentAt s) ++ texts.flatMap fun t => bodiesIn 0 (sentAt t)
+/-- **The one way from texts to statements.** Nodes, hooks and every other entry go through it, so that no text of several statements counts as one.
+
+意味: 送る SQL の文字列の並びの文を、送る順に並べたもの（`sentAt`）。手続きの本体の文は、書かれた所のほかに、すべての文の後にも置く（`bodiesIn`）。 -/
+def sentStatements (texts : List String) : List (List (List Word)) := texts.flatMap sentAt ++ texts.flatMap fun t => bodiesIn 0 (sentAt t)
+
+/-- 意味: ノードが、1 つの種類の実行で送る SQL の文字列を、送る順に並べたもの。本体の文の場所には、増分更新なら更新の文の前の `sql_header`（`RawNode.updateHeader`）と、作者の書いたものでその種類の実行の文に入るもの（`RawNode.writtenOn`）を置く。
+`on-run-start` のフックのように、書かれた文をそのまま送るノードでは、それが文の並びである。ほかの操作の定義（`Role.library`）は、このノードの文ではないので、除く。 -/
+def RawNode.textsOn (n : RawNode) (path : RunPath) : List String := (n.runs.on path).flatten.flatMap fun
+  | .main => (match path with | .incremental => n.updateHeader | .create | .refresh => []) ++ n.writtenOn path
+  | .sql r s => if r = .library then [] else [s]
+
+/-- 意味: ノードが、1 つの種類の実行で送る文を、送る順に並べたもの。 -/
+def RawNode.sends (n : RawNode) (path : RunPath) : List (List (List Word)) := sentStatements (n.textsOn path)
 
 /-- 意味: 語の並び `ws` のどこかで、`o` を作るか、変えるか、消しうること。`o` を名指すか、`o` のデータセットを中のものごと変えうること。 -/
 def MadeIn (o : Made) (ws : List Word) : Prop := NamedIn o ws ∨ ∃ a w b, ws = a ++ w :: b ∧ (∀ v, o ≠ .view v) ∧ mayChangeAll o.dataset a.reverse w b = true
@@ -360,8 +366,8 @@ def Settled (o : Made) (l : List (List (List Word))) : Prop :=
 /-- 意味: 名前 `o` のものを、ノードが、どの種類の実行でも作ること。ツールが定義するもの（dbt の `functions`）か、作成、全件更新、増分更新のそれぞれで送る文の後に、`Settled` であるもの。 -/
 def RawNode.Leaves (n : RawNode) (o : Made) : Prop := (∃ f ∈ n.defined, o.spelt f = true) ∨ ∀ path, Settled o (n.sends path)
 
-/-- 意味: 要素の送る文を、送る順に並べたもの（`sentAt`）。手続きの本体の文は、すべての文の後にも置く（`bodiesIn`）。 -/
-def Writer.sends (x : Writer) : List (List (List Word)) := x.texts.flatMap sentAt ++ x.texts.flatMap fun t => bodiesIn 0 (sentAt t)
+/-- 意味: 要素の送る文を、送る順に並べたもの。 -/
+def Writer.sends (x : Writer) : List (List (List Word)) := sentStatements x.texts
 
 /-- **A maker that ends before the node has made the object in this run.** Which kind of run of the maker goes with which kind of run of the user is not known, so every kind counts.
 

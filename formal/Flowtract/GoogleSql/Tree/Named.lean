@@ -90,11 +90,14 @@ def calledName (c : Msg) : Option (String × Int) := do
   | some [.str n], some [.int k] => some (n, k)
   | _, _ => none
 
+/-- 意味: モデルを名前で挙げる所 `x` の、宣言した名前。宣言に無いモデルでは、空の名前。 -/
+def modelNamed (spelling : Spellings) (x : Msg) : String := ((oneMsg x "model").bind fun m => match m.get? "name", m.get? "serialization_id" with
+  | some [.str n], some [.int i] => spelling.model n i
+  | _, _ => none).getD ""
+
 /-- 意味: 呼び出しの引数の中のモデルの、宣言した名前。宣言に無いモデルは、空の名前になり、どの書き方とも合わない。 -/
-def modelsOf (spelling : Spellings) (c : Msg) : List String := ((c.get? "argument_list").getD []).filterMap fun
-  | .msg a => (oneMsg a "model").map fun x => ((oneMsg x "model").bind fun m => match m.get? "name", m.get? "serialization_id" with
-    | some [.str n], some [.int i] => spelling.model n i
-    | _, _ => none).getD ""
+def modelsOf (spelling : Spellings) (c : Msg) : List String := ((c.get? "argument_list").getD [] ++ (c.get? "generic_argument_list").getD []).filterMap fun
+  | .msg a => (oneMsg a "model").map (modelNamed spelling)
   | _ => none
 
 /-- A name that the analyzer can have taken for another one: it does not look at letter case, and it takes `SAFE.` off.
@@ -451,10 +454,54 @@ def unreadBody (c : Msg) : List Needed :=
     | some [.str code] => [.body code]
     | _ => []
 
+/-- 意味: 組み込みの関数の呼び出しであること。答えの名前が、GoogleSQL の関数のグループで始まる。 -/
+def OfGoogleSql (c : Msg) : Prop := ∃ n, (oneMsg c (if c.type = "googlesql.ResolvedTVFScanProto" then "tvf" else "function")).bind (·.get? "name") = some [.str n] ∧ "GoogleSQL:".toList.isPrefixOf n.toList = true
+
+/-- 意味: 答えの 1 つの所 `x` が、名前で使うもの。関数の呼び出し、表関数、モデル、テーブルを挙げる所と、関数を作る文である。モデルは、どの項目に置かれていても数える。 -/
+def neededAt (spelling : Spellings) (x : Msg) : List Needed :=
+  (if x.type = "googlesql.ResolvedFunctionCallBaseProto" ∨ x.type = "googlesql.ResolvedTVFScanProto" then calleeOf spelling x else []) ++
+  (if x.type = "googlesql.ResolvedModelProto" then [.model (if modelNamed spelling x = "" then unknownName else modelNamed spelling x)] else []) ++
+  (if namesTable x then [.table ((tableNamed x).getD unknownName)] else []) ++
+  if x.type = "googlesql.ResolvedCreateFunctionStmtProto" then unreadBody x else []
+
 /-- 意味: 文の答え `m` が、どの深さかで使うもののすべて。関数、表関数、モデル、テーブルと、解析していない本体。 -/
-def neededOf (spelling : Spellings) (m : Msg) : List Needed :=
-  (callsOf m).flatMap (fun c => calleeOf spelling c ++ (modelsOf spelling c).map fun n => .model (if n = "" then unknownName else n)) ++ (tablesOf m).map (fun c => .table ((tableNamed c).getD unknownName)) ++
-    (creationsOf m).flatMap unreadBody
+def neededOf (spelling : Spellings) (m : Msg) : List Needed := (subs m).flatMap (neededAt spelling)
+
+/-- **Nothing that the answer names is left out.** The check and `Translate.step_made_first` take the uses of a statement from the same list, so a gap in it would be seen by neither.
+
+題名: 答えのどの深さにある、関数と表関数の呼び出し、モデル、テーブルも、組み込みの関数の呼び出しを除いて、文の使うものの一覧に入る。答えが本体を解析していない関数では、本体の文字列が入る
+
+手続きの呼び出し（CALL）は、答えには現れない。手続きは、本体の文で置き換えて読むか、契約の効果として読み、契約を引いた名前を `Script.Item.uses` が加える。ほかの CALL は、読み取りが断る。
+
+変数:
+* `spelling` — 答えの中の名前から、宣言した名前を得る対応
+* `m` — 文への答え
+* `x` — 答えの中の 1 つの所。例: `f(a)` の呼び出し
+* `u` — 文の使うもの
+* `code` — 関数の本体の文字列 -/
+theorem needed_all (spelling : Spellings) {m x : Msg} (h : Within x m) :
+    (x.type = "googlesql.ResolvedFunctionCallBaseProto" ∨ x.type = "googlesql.ResolvedTVFScanProto" → OfGoogleSql x ∨ ∃ u, calleeOf spelling x = [u] ∧ u ∈ neededOf spelling m) ∧
+    (x.type = "googlesql.ResolvedModelProto" → .model (if modelNamed spelling x = "" then unknownName else modelNamed spelling x) ∈ neededOf spelling m) ∧
+    (namesTable x = true → .table ((tableNamed x).getD unknownName) ∈ neededOf spelling m) ∧
+    ∀ code, x.type = "googlesql.ResolvedCreateFunctionStmtProto" → oneMsg x "function_expression" = none → x.get? "code" = some [.str code] → .body code ∈ neededOf spelling m := by
+  have key : ∀ {u}, u ∈ neededAt spelling x → u ∈ neededOf spelling m := fun hu => List.mem_flatMap.2 ⟨x, subs_all h, hu⟩
+  refine ⟨fun ht => ?_, fun ht => key ?_, fun ht => key ?_, fun code ht he hc => key ?_⟩
+  · have : OfGoogleSql x ∨ ∃ u, calleeOf spelling x = [u] := by
+      unfold calleeOf OfGoogleSql
+      generalize (oneMsg x (if x.type = "googlesql.ResolvedTVFScanProto" then "tvf" else "function")).bind (·.get? "name") = o
+      split
+      · rename_i n
+        by_cases hg : "GoogleSQL:".toList.isPrefixOf n.toList = true
+        · exact .inl ⟨n, rfl, hg⟩
+        · rw [ite_eq_right hg]
+          split <;> exact .inr ⟨_, rfl⟩
+      · exact .inr ⟨_, rfl⟩
+    refine this.imp id fun ⟨u, hu⟩ => ⟨u, hu, key ?_⟩
+    simp only [neededAt, ite_eq_left ht, hu]
+    simp
+  · simp [neededAt, ht]
+  · simp [neededAt, ht]
+  · simp [neededAt, ht, unreadBody, he, hc]
 
 /-! ## What is written right is not refused
 

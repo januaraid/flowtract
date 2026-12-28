@@ -103,6 +103,11 @@ reading_phrase soSurelyMakes (z : Translate.ReadItem) (f : String) : "{z}が、�
   note "条件が付いておらず、その名前の、IF NOT EXISTS の無い CREATE FUNCTION か、CREATE PROCEDURE である。" := Translate.SurelyMakes z f
 reading_phrase soPathOrder (t : Translate.Desk) (j : Nat) (s : Tree.Scope) (texts : List String) (zs : List Translate.ReadItem) :
     "{zs}は、番号{j}からのジョブ{texts}のすべての文を、実行する順に並べたものである（最初の文の前に見えるもの：{s}、読み取りに渡すもの：{t}）" := Translate.PathOrder t j s texts zs
+reading_phrase soOfGoogleSql (c : Proto.Msg) : "{c}が、GoogleSQL の組み込みの関数の呼び出しであること" := Tree.OfGoogleSql c
+reading_phrase soCallee (p : Tree.Spellings) (c : Proto.Msg) : "{p}で、呼び出し{c}の相手（組み込みの関数では、空）" := Tree.calleeOf p c
+reading_phrase soNeededOf (p : Tree.Spellings) (m : Proto.Msg) : "{p}で、答え{m}の挙げる、文の使うもののすべて" note "どの深さにあるものも、解析していない関数の本体の文字列も入る。" := Tree.neededOf p m
+reading_phrase soModelNamed (p : Tree.Spellings) (x : Proto.Msg) : "{p}で、モデルを挙げる所{x}の、宣言した名前（宣言に無ければ、空）" := Tree.modelNamed p x
+reading_names Flowtract.GoogleSql.Tree.needed_all : "spelling" => "名前の対応", "m" => "文への答え", "x" => "答えの中の所", "u" => "使うもの", "code" => "本体の文字列"
 reading_names Flowtract.Translate.step_made_first : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード",
   "e" => "使うノード", "path" => "実行の種類", "start" => "初めの範囲", "texts" => "送る文字列", "zs" => "文の並び", "z" => "使う文", "before" => "前の文", "after" => "後の文", "u" => "文の使うもの", "p" => "直接使うもの",
   "o" => "使うもの", "x" => "作り手の一つ", "made" => "作った名前", "y" => "作る文"

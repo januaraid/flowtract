@@ -106,7 +106,7 @@ theorem met_uses {nodes : List RawNode} {done : List Done} {d : Done} {u : Googl
 解析器が本体を解析しない関数（SQL でない言語など）では、本体の文字列に書かれた、2 つ以上の部分から成る名前のどれもを、作る文が使うとする。
 
 述べていないこと: 一時的な関数。それは、使う文と同じスクリプトが作る（`step_called`）。実行時に作られる文字列の EXECUTE IMMEDIATE の使うもの（`textPremises`）。
-解析器の答えが、文の使うものをすべて挙げること。
+解析器の答えが挙げないものは、BigQuery も解決しないこと（使われない名前付きの窓の中の関数など）。答えが挙げるものを、一覧が漏らさないことは、`GoogleSql.Tree.needed_all` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
