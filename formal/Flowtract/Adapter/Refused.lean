@@ -1,3 +1,5 @@
+import Flowtract.Studied
+
 /-!
 # Flowtract.Adapter.Refused — settings that the tool or BigQuery itself refuses
 
@@ -24,12 +26,14 @@ def Refuser.word : Refuser → String
 /-- A setting that never works, whatever Flowtract supports.
 
 意味: Flowtract の対応範囲によらず、受け付けられない設定。`reason` は、読み取りが断る理由の書き出し、`kinds` は当てはまるノードの種別（空なら、すべて）、
-`by_` は受け付けない相手、`ground` はその根拠を述べた文。 -/
+`by_` は受け付けない相手、`ground` はその根拠を述べた文、`grounds` はその文の根拠。 -/
 structure Never where
   reason : String
   kinds : List String := []
   by_ : Refuser
   ground : String
+  grounds : List Ground
+  held : grounds ≠ [] := by exact List.cons_ne_nil _ _
   deriving DecidableEq
 
 /-- 意味: 規則が、書かれた値について断る理由（名前と値）。 -/
@@ -37,32 +41,47 @@ def Never.on (n : Never) (value : String) : String × String := (n.reason, value
 
 namespace Never
 
+/-- 意味: dbt の、調べた版のソースのファイル。`dbt/` からの場所。 -/
+def dbt (file : String) (p : Studied.Product) : Ground := .source file p.text
+
+/-- 意味: 種別 `kind` のノードのオプションを挙げている、公式文書の項目。 -/
+def optionList (kind : String) : Ground :=
+  .states ("data-definition-language#" ++ if kind = "materialized view" then "materialized_view_option_list" else "view_option_list")
+
 def mergeColumns : Never :=
   { reason := "merge_update_columns together with merge_exclude_columns", kinds := ["incremental"], by_ := .dbt
-    ground := "dbt accepts one of the two settings and stops with an error when both are written" }
+    ground := "dbt accepts one of the two settings and stops with an error when both are written"
+    grounds := [dbt "include/global_project/macros/materializations/models/incremental/column_helpers.sql (get_merge_update_columns)" .dbtAdapters] }
 def clusterEmpty : Never :=
   { reason := "config.cluster_by is not a list with at least one column name: dbt writes a clause that BigQuery rejects", kinds := ["table", "incremental"], by_ := .bigQuery
-    ground := "CLUSTER BY needs at least one column, and dbt writes the clause without one" }
+    ground := "CLUSTER BY needs at least one column, and dbt writes the clause without one"
+    grounds := [.states "data-definition-language#clustering_column_list", dbt "include/bigquery/macros/relations/cluster.sql" .dbtBigquery] }
 def partitionEmpty : Never :=
   { reason := "config.partition_by is empty: dbt fails", kinds := ["table", "incremental"], by_ := .dbt
-    ground := "dbt needs the member field of partition_by and stops without it" }
+    ground := "dbt needs the member field of partition_by and stops without it"
+    grounds := [dbt "adapters/bigquery/relation_configs/_partition.py (PartitionConfig.parse)" .dbtBigquery] }
 def dateByHour : Never :=
   { reason := "config.partition_by: a column of type date cannot be partitioned by hour", by_ := .bigQuery
-    ground := "a DATE has no hour; BigQuery partitions a DATE column by day, month or year" }
+    ground := "a DATE has no hour; BigQuery partitions a DATE column by day, month or year"
+    grounds := [.states "data-definition-language#partition_expression"] }
 def batchGranularity : Never :=
   { reason := "config.partition_by.granularity of a microbatch model is not written or is not its batch_size: dbt stops", by_ := .dbt
-    ground := "dbt compares the granularity of partition_by with batch_size and stops when they differ" }
+    ground := "dbt compares the granularity of partition_by with batch_size and stops when they differ"
+    grounds := [dbt "include/bigquery/macros/materializations/incremental_strategy/microbatch.sql" .dbtBigquery] }
 def viewHistory : Never :=
   { reason := "config.enable_change_history", kinds := ["view"], by_ := .dbt
-    ground := "dbt stops with the message that enable_change_history is not supported for views, before it sends a statement" }
+    ground := "dbt stops with the message that enable_change_history is not supported for views, before it sends a statement"
+    grounds := [dbt "adapters/bigquery/impl.py (get_view_options)" .dbtBigquery] }
 def materializedFilter : Never :=
   { reason := "bigquery.requirePartitionFilter is no option of a materialized view: the statement fails", by_ := .bigQuery
-    ground := "the documented options of a materialized view do not contain require_partition_filter" }
+    ground := "the documented options of a materialized view do not contain require_partition_filter"
+    grounds := [.states "data-definition-language#materialized_view_option_list"] }
 
 /-- 意味: ビューには無いオプションの規則。`key` は設定の書かれた場所。 -/
 def option (key name : String) (kinds : List String) : Never :=
   { reason := key, kinds, by_ := .bigQuery
-    ground := "the documented options of a " ++ " or a ".intercalate kinds ++ " do not contain " ++ name ++ ", and the tool writes it into the statement" }
+    ground := "the documented options of a " ++ " or a ".intercalate kinds ++ " do not contain " ++ name ++ ", and the tool writes it into the statement"
+    grounds := .source "bundle.js (additionalOptions)" Studied.Product.dataform.text :: kinds.map optionList }
 
 end Never
 

@@ -174,6 +174,10 @@ reading_phrase dbtUpdateContract (d : Adapter.DbtUpdate) : "{d}の強制され�
 reading_phrase dbtUpdateKeys (d : Adapter.DbtUpdate) : "{d}の強制される契約の主キーを、文に書く形にしたもの" := d.keys
 reading_phrase dbtUpdateCluster (d : Adapter.DbtUpdate) : "{d}の中間テーブルのクラスタ列" := d.clusterBy
 reading_phrase dbtUpdateCopied (d : Adapter.DbtUpdate) : "{d}がパーティションを複製のジョブで置き換えるか" note "設定 copy_partitions。" := d.copied
+reading_phrase dbtCopyRows (p : Adapter.PartitionSpec) (temp : String) : "中間テーブル{temp}に、複製のジョブを書けない行が無いことを確かめる文についての、根拠の付いた規則（分割は{p}）" := Adapter.copyRows p temp
+reading_noun dbtCopyColumns : "複製の元の中間テーブルの名前に付く語尾の、根拠の付いた規則" := Adapter.copyColumns
+reading_noun dbtCopyNumbers : "整数の範囲で分割したモデルの複製を断る理由の、根拠の付いた規則" := Adapter.copyOfNumbers
+reading_phrase copiesJob {α β : Type} [DecidableEq β] (part : α → β) (new : List α) : "中間テーブルの行{new}から複製するジョブについての、根拠の付いた規則（パーティションの決め方：{part}）" := Adapter.copyJob part new
 reading_phrase dbtCopyable (p : Adapter.PartitionSpec) (temp : String) :
     "中間テーブル{temp}に、複製のジョブを書けない行が無いことを確かめる文（分割は{p}）" note "分割の値が NULL の行と、1000 年より前の行。" := Adapter.copyable p temp
 reading_phrase copiesOne {α β : Type} [DecidableEq β] (part : α → β) (new old : List α) (p : β) :

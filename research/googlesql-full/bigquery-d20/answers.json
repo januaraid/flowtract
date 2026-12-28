@@ -1,0 +1,573 @@
+{
+ "date": "2026-12-28",
+ "runsPerStatement": 1,
+ "answers": {
+  "K1": {
+   "tries": "no condition",
+   "sql": "SELECT v FROM ds.d20_d;",
+   "answer": "refused",
+   "message": "Cannot query over table ... without a filter over column(s) ... that can be used for partition elimination"
+  },
+  "K2": {
+   "tries": "no condition",
+   "sql": "SELECT v FROM ds.d20_dt;",
+   "answer": "refused",
+   "message": "Cannot query over table ... without a filter over column(s) ... that can be used for partition elimination"
+  },
+  "K3": {
+   "tries": "no condition",
+   "sql": "SELECT v FROM ds.d20_ts;",
+   "answer": "refused",
+   "message": "Cannot query over table ... without a filter over column(s) ... that can be used for partition elimination"
+  },
+  "K4": {
+   "tries": "a constant",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= DATE '2026-12-01';",
+   "answer": "accepted"
+  },
+  "K5": {
+   "tries": "a constant",
+   "sql": "SELECT v FROM ds.d20_dt WHERE dt >= DATETIME '2026-12-01 00:00:00';",
+   "answer": "accepted"
+  },
+  "K6": {
+   "tries": "a constant",
+   "sql": "SELECT v FROM ds.d20_ts WHERE ts >= TIMESTAMP '2026-12-01 00:00:00+00';",
+   "answer": "accepted"
+  },
+  "V1": {
+   "tries": "current_datetime",
+   "sql": "SELECT v FROM ds.d20_dt WHERE dt >= CURRENT_DATETIME();",
+   "answer": "accepted"
+  },
+  "V2": {
+   "tries": "current_timestamp (page example)",
+   "sql": "SELECT v FROM ds.d20_ts WHERE ts >= CURRENT_TIMESTAMP();",
+   "answer": "accepted"
+  },
+  "V3": {
+   "tries": "date (uses 2; page example)",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= DATE(CURRENT_TIMESTAMP());",
+   "answer": "accepted"
+  },
+  "V4": {
+   "tries": "datetime",
+   "sql": "SELECT v FROM ds.d20_dt WHERE dt >= DATETIME(CURRENT_DATE());",
+   "answer": "accepted"
+  },
+  "V5": {
+   "tries": "timestamp (page example)",
+   "sql": "SELECT v FROM ds.d20_ts WHERE ts >= TIMESTAMP(CURRENT_DATE());",
+   "answer": "accepted"
+  },
+  "V6": {
+   "tries": "date_add",
+   "sql": "SELECT v FROM ds.d20_d WHERE d <= DATE_ADD(CURRENT_DATE(), INTERVAL 3 DAY);",
+   "answer": "accepted"
+  },
+  "V7": {
+   "tries": "date_diff",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= DATE_FROM_UNIX_DATE(DATE_DIFF(CURRENT_DATE(), DATE '1971-01-01', DAY));",
+   "answer": "accepted"
+  },
+  "V8": {
+   "tries": "datetime_add (uses 1)",
+   "sql": "SELECT v FROM ds.d20_dt WHERE dt <= DATETIME_ADD(CURRENT_DATETIME(), INTERVAL 3 DAY);",
+   "answer": "accepted"
+  },
+  "V9": {
+   "tries": "datetime_sub (uses 1)",
+   "sql": "SELECT v FROM ds.d20_dt WHERE dt >= DATETIME_SUB(CURRENT_DATETIME(), INTERVAL 3 DAY);",
+   "answer": "accepted"
+  },
+  "V10": {
+   "tries": "datetime_trunc (uses 1)",
+   "sql": "SELECT v FROM ds.d20_dt WHERE dt >= DATETIME_TRUNC(CURRENT_DATETIME(), DAY);",
+   "answer": "accepted"
+  },
+  "V11": {
+   "tries": "timestamp_add (uses 2; page example)",
+   "sql": "SELECT v FROM ds.d20_ts WHERE ts <= TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 1 DAY);",
+   "answer": "accepted"
+  },
+  "V12": {
+   "tries": "timestamp_sub (uses 2; page example)",
+   "sql": "SELECT v FROM ds.d20_ts WHERE ts >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL 1 DAY);",
+   "answer": "accepted"
+  },
+  "V13": {
+   "tries": "timestamp_trunc (uses 2; page example)",
+   "sql": "SELECT v FROM ds.d20_ts WHERE ts >= TIMESTAMP_TRUNC(CURRENT_TIMESTAMP(), DAY);",
+   "answer": "accepted"
+  },
+  "V14": {
+   "tries": "timestamp_millis",
+   "sql": "SELECT v FROM ds.d20_ts WHERE ts >= TIMESTAMP_MILLIS(DIV(3533068800000, 2));",
+   "answer": "accepted"
+  },
+  "V15": {
+   "tries": "timestamp_micros",
+   "sql": "SELECT v FROM ds.d20_ts WHERE ts >= TIMESTAMP_MICROS(DIV(3533068800000000, 2));",
+   "answer": "accepted"
+  },
+  "V16": {
+   "tries": "parse_datetime",
+   "sql": "SELECT v FROM ds.d20_dt WHERE dt >= PARSE_DATETIME('%Y-%m-%d', FORMAT_DATE('%Y-%m-%d', CURRENT_DATE()));",
+   "answer": "accepted"
+  },
+  "V17": {
+   "tries": "parse_timestamp",
+   "sql": "SELECT v FROM ds.d20_ts WHERE ts >= PARSE_TIMESTAMP('%Y-%m-%d', FORMAT_DATE('%Y-%m-%d', CURRENT_DATE()));",
+   "answer": "accepted"
+  },
+  "V18": {
+   "tries": "format_datetime (uses 1)",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= PARSE_DATE('%Y-%m-%d', FORMAT_DATETIME('%Y-%m-%d', CURRENT_DATETIME()));",
+   "answer": "accepted"
+  },
+  "V19": {
+   "tries": "format_timestamp (uses 2)",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= PARSE_DATE('%Y-%m-%d', FORMAT_TIMESTAMP('%Y-%m-%d', CURRENT_TIMESTAMP()));",
+   "answer": "accepted"
+  },
+  "V20": {
+   "tries": "$extract",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= DATE_FROM_UNIX_DATE(EXTRACT(YEAR FROM CURRENT_DATE()));",
+   "answer": "accepted"
+  },
+  "V21": {
+   "tries": "$extract_date (uses 2)",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= EXTRACT(DATE FROM CURRENT_TIMESTAMP());",
+   "answer": "accepted"
+  },
+  "V22": {
+   "tries": "$add",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= DATE_FROM_UNIX_DATE(DIV(40000, 2) + 1);",
+   "answer": "accepted"
+  },
+  "V23": {
+   "tries": "$subtract",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= DATE_FROM_UNIX_DATE(DIV(40000, 2) - 1);",
+   "answer": "accepted"
+  },
+  "V24": {
+   "tries": "$multiply",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= DATE_FROM_UNIX_DATE(DIV(20000, 2) * 2);",
+   "answer": "accepted"
+  },
+  "V25": {
+   "tries": "$unary_minus",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= DATE_FROM_UNIX_DATE(-DIV(40000, 2));",
+   "answer": "accepted"
+  },
+  "V26": {
+   "tries": "mod",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= DATE_FROM_UNIX_DATE(MOD(DIV(80000, 2), 21000));",
+   "answer": "accepted"
+  },
+  "V27": {
+   "tries": "concat",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= PARSE_DATE('%Y-%m-%d', CONCAT(FORMAT_DATE('%Y', CURRENT_DATE()), '-01-01'));",
+   "answer": "accepted"
+  },
+  "V28": {
+   "tries": "$concat_op",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= PARSE_DATE('%Y-%m-%d', FORMAT_DATE('%Y', CURRENT_DATE()) || '-01-01');",
+   "answer": "accepted"
+  },
+  "V29": {
+   "tries": "ifnull",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= IFNULL(CURRENT_DATE(), DATE '2026-01-01');",
+   "answer": "accepted"
+  },
+  "V30": {
+   "tries": "least",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= LEAST(CURRENT_DATE(), DATE '2026-12-01');",
+   "answer": "accepted"
+  },
+  "V31": {
+   "tries": "$equal",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= IF(CURRENT_DATE() = DATE '2026-12-28', DATE '2026-12-01', DATE '2026-11-01');",
+   "answer": "accepted"
+  },
+  "V32": {
+   "tries": "$not_equal",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= IF(CURRENT_DATE() != DATE '2026-12-28', DATE '2026-12-01', DATE '2026-11-01');",
+   "answer": "accepted"
+  },
+  "V33": {
+   "tries": "$less",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= IF(CURRENT_DATE() < DATE '2026-12-28', DATE '2026-12-01', DATE '2026-11-01');",
+   "answer": "accepted"
+  },
+  "V34": {
+   "tries": "$less_or_equal",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= IF(CURRENT_DATE() <= DATE '2026-12-28', DATE '2026-12-01', DATE '2026-11-01');",
+   "answer": "accepted"
+  },
+  "V35": {
+   "tries": "$greater",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= IF(CURRENT_DATE() > DATE '2026-12-28', DATE '2026-12-01', DATE '2026-11-01');",
+   "answer": "accepted"
+  },
+  "V36": {
+   "tries": "$greater_or_equal",
+   "sql": "SELECT v FROM ds.d20_d WHERE d >= IF(CURRENT_DATE() >= DATE '2026-12-28', DATE '2026-12-01', DATE '2026-11-01');",
+   "answer": "accepted"
+  },
+  "V37": {
+   "tries": "$interval (uses 2 and 23, here on a TIMESTAMP; page example)",
+   "sql": "SELECT v FROM ds.d20_ts WHERE ts >= CURRENT_TIMESTAMP() - INTERVAL 1 DAY;",
+   "answer": "accepted"
+  },
+  "C1": {
+   "tries": "DATE_ADD of a DATE",
+   "sql": "SELECT v FROM ds.d20_d WHERE DATE_ADD(d, INTERVAL 1 DAY) >= DATE '2026-12-01';",
+   "answer": "accepted"
+  },
+  "C2": {
+   "tries": "DATE_DIFF of a DATE",
+   "sql": "SELECT v FROM ds.d20_d WHERE DATE_DIFF(d, DATE '2026-12-01', DAY) >= 1;",
+   "answer": "accepted"
+  },
+  "C3": {
+   "tries": "DATE_SUB of a DATE",
+   "sql": "SELECT v FROM ds.d20_d WHERE DATE_SUB(d, INTERVAL 1 DAY) >= DATE '2026-12-01';",
+   "answer": "accepted"
+  },
+  "C4": {
+   "tries": "EXTRACT(YEAR) of a DATE",
+   "sql": "SELECT v FROM ds.d20_d WHERE EXTRACT(YEAR FROM d) = 2026;",
+   "answer": "accepted"
+  },
+  "C5": {
+   "tries": "DATETIME_DIFF of a DATETIME",
+   "sql": "SELECT v FROM ds.d20_dt WHERE DATETIME_DIFF(dt, DATETIME '2026-12-01 00:00:00', DAY) >= 1;",
+   "answer": "accepted"
+  },
+  "C6": {
+   "tries": "TIMESTAMP_ADD of a TIMESTAMP",
+   "sql": "SELECT v FROM ds.d20_ts WHERE TIMESTAMP_ADD(ts, INTERVAL 1 DAY) >= TIMESTAMP '2026-12-01 00:00:00+00';",
+   "answer": "accepted"
+  },
+  "C7": {
+   "tries": "TIMESTAMP_DIFF of a TIMESTAMP",
+   "sql": "SELECT v FROM ds.d20_ts WHERE TIMESTAMP_DIFF(ts, TIMESTAMP '2026-12-01 00:00:00+00', DAY) >= 1;",
+   "answer": "accepted"
+  },
+  "C8": {
+   "tries": "TIMESTAMP_SUB of a TIMESTAMP",
+   "sql": "SELECT v FROM ds.d20_ts WHERE TIMESTAMP_SUB(ts, INTERVAL 1 DAY) >= TIMESTAMP '2026-12-01 00:00:00+00';",
+   "answer": "accepted"
+  },
+  "C9": {
+   "tries": "EXTRACT(DATE) of a TIMESTAMP",
+   "sql": "SELECT v FROM ds.d20_ts WHERE EXTRACT(DATE FROM ts) = DATE '2026-12-10';",
+   "answer": "accepted"
+  },
+  "C10": {
+   "tries": "EXTRACT(YEAR) of a TIMESTAMP",
+   "sql": "SELECT v FROM ds.d20_ts WHERE EXTRACT(YEAR FROM ts) = 2026;",
+   "answer": "accepted"
+  },
+  "C11": {
+   "tries": "FORMAT_TIMESTAMP with %F",
+   "sql": "SELECT v FROM ds.d20_ts WHERE FORMAT_TIMESTAMP('%F', ts) = '2026-12-10';",
+   "answer": "accepted"
+  },
+  "C12": {
+   "tries": "FORMAT_TIMESTAMP with %Y-%m-%d",
+   "sql": "SELECT v FROM ds.d20_ts WHERE FORMAT_TIMESTAMP('%Y-%m-%d', ts) = '2026-12-10';",
+   "answer": "accepted"
+  },
+  "C13": {
+   "tries": "FORMAT_TIMESTAMP with %Y%m%d",
+   "sql": "SELECT v FROM ds.d20_ts WHERE FORMAT_TIMESTAMP('%Y%m%d', ts) = '20261210';",
+   "answer": "accepted"
+  },
+  "C14": {
+   "tries": "DATE of a TIMESTAMP, IN UNNEST of a computed array",
+   "sql": "SELECT v FROM ds.d20_ts WHERE DATE(ts) IN UNNEST(GENERATE_DATE_ARRAY(DATE '2026-12-01', CURRENT_DATE(), INTERVAL 1 DAY));",
+   "answer": "accepted"
+  },
+  "U1": {
+   "tries": "DATE_TRUNC by DAY",
+   "sql": "SELECT v FROM ds.d20_d WHERE DATE_TRUNC(d, DAY) >= DATE '2026-01-01';",
+   "answer": "accepted"
+  },
+  "U2": {
+   "tries": "DATE_TRUNC by WEEK(MONDAY)",
+   "sql": "SELECT v FROM ds.d20_d WHERE DATE_TRUNC(d, WEEK(MONDAY)) >= DATE '2026-01-01';",
+   "answer": "accepted"
+  },
+  "U3": {
+   "tries": "DATE_TRUNC by ISOYEAR",
+   "sql": "SELECT v FROM ds.d20_d WHERE DATE_TRUNC(d, ISOYEAR) >= DATE '2026-01-01';",
+   "answer": "accepted"
+  },
+  "U4": {
+   "tries": "TIMESTAMP_TRUNC by MINUTE",
+   "sql": "SELECT v FROM ds.d20_ts WHERE TIMESTAMP_TRUNC(ts, MINUTE) >= TIMESTAMP '2026-01-01 00:00:00+00';",
+   "answer": "accepted"
+  },
+  "U5": {
+   "tries": "TIMESTAMP_TRUNC by DAY",
+   "sql": "SELECT v FROM ds.d20_ts WHERE TIMESTAMP_TRUNC(ts, DAY) >= TIMESTAMP '2026-01-01 00:00:00+00';",
+   "answer": "accepted"
+  },
+  "U6": {
+   "tries": "TIMESTAMP_TRUNC by WEEK(MONDAY)",
+   "sql": "SELECT v FROM ds.d20_ts WHERE TIMESTAMP_TRUNC(ts, WEEK(MONDAY)) >= TIMESTAMP '2026-01-01 00:00:00+00';",
+   "answer": "accepted"
+  },
+  "U7": {
+   "tries": "TIMESTAMP_TRUNC by ISOWEEK",
+   "sql": "SELECT v FROM ds.d20_ts WHERE TIMESTAMP_TRUNC(ts, ISOWEEK) >= TIMESTAMP '2026-01-01 00:00:00+00';",
+   "answer": "accepted"
+  },
+  "U8": {
+   "tries": "TIMESTAMP_TRUNC by QUARTER",
+   "sql": "SELECT v FROM ds.d20_ts WHERE TIMESTAMP_TRUNC(ts, QUARTER) >= TIMESTAMP '2026-01-01 00:00:00+00';",
+   "answer": "accepted"
+  },
+  "U9": {
+   "tries": "TIMESTAMP_TRUNC by ISOYEAR",
+   "sql": "SELECT v FROM ds.d20_ts WHERE TIMESTAMP_TRUNC(ts, ISOYEAR) >= TIMESTAMP '2026-01-01 00:00:00+00';",
+   "answer": "accepted"
+  }
+ },
+ "grounds": {
+  "date": "2026-12-28",
+  "file": "grounds.sql",
+  "answers": {
+   "E1": {
+    "runs": 5,
+    "answer": "1 row: g = 1, s = 2"
+   },
+   "E2": {
+    "runs": 5,
+    "answer": "1 row: g = 1, s = 2"
+   },
+   "E3": {
+    "runs": 5,
+    "answer": "2 rows: s = 1 and 1"
+   },
+   "E4": {
+    "runs": 5,
+    "answer": "10 rows, s = 20000 in each"
+   },
+   "E5": {
+    "runs": 5,
+    "answer": "9223372036854775807"
+   },
+   "E6": {
+    "runs": 5,
+    "answer": "9223372036854775807"
+   },
+   "E7": {
+    "runs": 5,
+    "answer": "2"
+   },
+   "E8": {
+    "runs": 5,
+    "answer": "200000"
+   },
+   "X1": {
+    "runs": 5,
+    "answer": "no row"
+   },
+   "X2": {
+    "runs": 5,
+    "answer": "10 rows, s = 20000 in each"
+   },
+   "X3": {
+    "runs": 5,
+    "answer": "(200000, 1)"
+   },
+   "X4": {
+    "runs": 5,
+    "answer": "2"
+   },
+   "X5": {
+    "runs": 5,
+    "answer": "(0, NULL)"
+   },
+   "X6": {
+    "runs": 5,
+    "answer": "10 rows, s = 20000 in each"
+   },
+   "X7": {
+    "runs": 5,
+    "answer": "no row"
+   },
+   "S1": {
+    "runs": 5,
+    "answer": "1"
+   },
+   "S2": {
+    "runs": 5,
+    "answer": "1"
+   },
+   "S3": {
+    "runs": 5,
+    "answer": "succeeds"
+   },
+   "E9": {
+    "answer": "fails",
+    "message": "Error in SUM aggregation: integer overflow"
+   },
+   "E10": {
+    "answer": "fails",
+    "message": "Error in SUM aggregation: integer overflow"
+   },
+   "F1": {
+    "runs": 1,
+    "answer": "different = 0"
+   },
+   "F2": {
+    "runs": 1,
+    "answer": "different = 0"
+   },
+   "F3": {
+    "runs": 1,
+    "answer": "different = 0"
+   },
+   "F4": {
+    "runs": 1,
+    "answer": "different = 1000"
+   },
+   "O1": {
+    "runs": 1,
+    "answer": "different = 0"
+   },
+   "O2": {
+    "runs": 1,
+    "answer": "1000 groups, 633 shown"
+   },
+   "O2b": {
+    "runs": 1,
+    "answer": "(1000, 1000), GROUP BY f"
+   },
+   "O2c": {
+    "runs": 1,
+    "answer": "(1000, 1000), GROUP BY 1"
+   },
+   "S4": {
+    "runs": 1,
+    "answer": "1 b INT64 YES, 2 a STRING YES, 3 c ARRAY<INT64> NO"
+   },
+   "Z1": {
+    "runs": 1,
+    "answer": "{\"a\":-0.0} in both columns"
+   },
+   "Z2": {
+    "runs": 1,
+    "answer": "[-0.0] in both columns"
+   },
+   "Z3": {
+    "runs": 1,
+    "answer": "[-0.0] in both columns"
+   }
+  }
+ },
+ "later": {
+  "date": "2026-12-28",
+  "reason": "after an independent review",
+  "answers": {
+   "R1": {
+    "runs": 1,
+    "rows": 1000,
+    "answer": "different = 0"
+   },
+   "R2": {
+    "runs": 1,
+    "rows": 100,
+    "answer": "1"
+   },
+   "R3": {
+    "runs": 1,
+    "answer": "different = 0"
+   },
+   "R4/R5": {
+    "runs": 1,
+    "statements": 6,
+    "answer": "accepted"
+   },
+   "R6": {
+    "runs": 1,
+    "statements": 35,
+    "answer": "accepted"
+   },
+   "R7": {
+    "runs": 5,
+    "rows": 2,
+    "answer": "9223372036854775807 in both rows"
+   },
+   "R8a": {
+    "runs": "5 with 2 rows, 5 with 200000",
+    "answer": "9223372036854775807"
+   },
+   "R8b": {
+    "runs": "5 with 2 rows, 5 with 200000",
+    "answer": "the sum of the values, no overflow"
+   },
+   "control": {
+    "tries": "SUM(v) over the whole table",
+    "runs": 1,
+    "answer": "fails",
+    "message": "integer overflow"
+   }
+  }
+ },
+ "second": {
+  "date": "2026-12-28",
+  "reason": "for the second re-review",
+  "answers": {
+   "T1": {
+    "tries": "SUM(DISTINCT v) over equal largest INT64 values",
+    "runs": "5 with 3 rows, 5 with 200000",
+    "answer": "the value, no overflow"
+   },
+   "T2": {
+    "tries": "an aggregate over a subquery value below a filter on the group key",
+    "runs": "5 with 3 rows, 5 with 200000",
+    "answer": "the value"
+   },
+   "T3": {
+    "tries": "SUM(v HAVING MAX d)",
+    "runs": "5 with 3 rows, 5 with 200000",
+    "answer": "refused",
+    "message": "Unsupported having modifier in the aggregate function sum"
+   },
+   "U1": {
+    "tries": "MAX over the self-reference of a recursion",
+    "runs": 1,
+    "answer": "refused",
+    "message": "unsupported query pattern using WITH RECURSIVE"
+   },
+   "U2": {
+    "tries": "ROW_NUMBER() OVER () over the self-reference of a recursion",
+    "runs": 1,
+    "answer": "refused",
+    "message": "unsupported query pattern using WITH RECURSIVE"
+   },
+   "U3": {
+    "tries": "SELECT DISTINCT over the self-reference of a recursion",
+    "runs": 1,
+    "answer": "refused",
+    "message": "unsupported query pattern using WITH RECURSIVE"
+   },
+   "U4": {
+    "tries": "GROUP BY over the self-reference of a recursion",
+    "runs": 1,
+    "answer": "refused",
+    "message": "unsupported query pattern using WITH RECURSIVE"
+   },
+   "U5": {
+    "tries": "a comma join of the self-reference with UNNEST",
+    "runs": 1,
+    "answer": "accepted"
+   }
+  }
+ }
+}
