@@ -2,13 +2,15 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceRun
 import Flowtract.GoogleSql.Tree.Script.Items
 
 /-!
-# Flowtract.GoogleSql.Tree.Script.ReferenceForms — every form the reader accepts has a rule, and the rules say what the documentation says
+# Flowtract.GoogleSql.Tree.Script.ReferenceForms — the forms the reader accepts, and consequences of the rules to compare with the documentation
 
 * `Shape.forms` — which forms of a written script stand behind what the reader takes from the syntax tree. The match names every case, so a new shape has to say here what it is. RAISE,
-  a block with a handler, FOR and the other loops are no shapes but constructors of `Control.Prog` (`raise`, `guarded`, `each`, `loop`); their forms are `Form.raise`, `.handler`, `.each`, `.loop`.
-* `accepted_runs` — every shape but the refused one (`.other`) has a form with a rule, and a run.
-* The rest are consequences of the rules, to compare with the text of the documentation: RETURN, RAISE and BREAK pass over what follows, a condition that is NULL is not met, ROLLBACK and an
-  end without COMMIT bring the tables back, `LOOP END LOOP` never ends.
+  a block with a handler, FOR and the other loops are no shapes but constructors of `Control.Prog` (`raise`, `guarded`, `each`, `loop`); their forms are `Form.raise`, `.handler`, `.each`, `.loop`. It is a table
+  for people: that a form has a rule is seen from `Code.Step`, which has one for every constructor of `Code`, and that every script has a run is `run_some`. Nothing here says that the reader rewrites a form
+  according to its rule.
+* The rest are consequences of the rules, to compare with the text of the documentation: RETURN, RAISE and BREAK pass over what follows, a condition that is NULL is not met, ROLLBACK and an end without COMMIT
+  bring the tables back, `LOOP END LOOP` never ends, a statement
+  for which one possible time permits nothing may be `unknown` (`tables_unknown`), and DDL on what is permanent fails in a transaction (`barred_fails`).
 -/
 
 namespace Flowtract.GoogleSql.Tree.Reference
@@ -29,8 +31,8 @@ inductive Form where
 def Form.Is : Form → Code → Prop
   | .sequence, p => p = .skip ∨ ∃ a b, p = .seq a b
   | .table, p => ∃ cs, p = .tables cs
-  | .function, p => ∃ n d, p = .function n d
-  | .declare, p => ∃ ns t v, p = .declare ns t v
+  | .function, p => ∃ n mode temp d, p = .function n mode temp d
+  | .declare, p => ∃ ns t l v, p = .declare ns t l v
   | .set, p => ∃ n e, p = .set n e
   | .fields, p => ∃ ns e, p = .fields ns e
   | .conditional, p => ∃ c a b, p = .ifs c a b
@@ -45,7 +47,7 @@ def Form.Is : Form → Code → Prop
   | .leave, p => p = .leave
   | .next, p => p = .next
   | .return, p => p = .return
-  | .procedure, p => ∃ n ps a, p = .procedure n ps a
+  | .procedure, p => ∃ n mode ps a, p = .procedure n mode ps a
   | .call, p => ∃ n as, p = .call n as
   | .execute, p => ∃ e ns us, p = .execute e ns us
   | .outside, p => ∃ n as ts ns, p = .outside n as ts ns
@@ -78,8 +80,8 @@ def _root_.Flowtract.GoogleSql.Tree.Shape.forms : Shape → List Form
 theorem form_is : ∀ f : Form, ∃ p, f.Is p
   | .sequence => ⟨_, .inl rfl⟩
   | .table => ⟨_, [], rfl⟩
-  | .function => ⟨_, "", ⟨[], default, .lit default .null false 0⟩, rfl⟩
-  | .declare => ⟨_, [], none, none, rfl⟩
+  | .function => ⟨_, "", .new, true, ⟨[], default, .lit default .null false 0⟩, rfl⟩
+  | .declare => ⟨_, [], none, .keep, none, rfl⟩
   | .set => ⟨_, "", .lit default .null false 0, rfl⟩
   | .fields => ⟨_, [], .lit default .null false 0, rfl⟩
   | .conditional => ⟨_, .lit default .null false 0, .skip, .skip, rfl⟩
@@ -94,28 +96,12 @@ theorem form_is : ∀ f : Form, ∃ p, f.Is p
   | .leave => ⟨_, rfl⟩
   | .next => ⟨_, rfl⟩
   | .return => ⟨_, rfl⟩
-  | .procedure => ⟨_, "", [], .skip, rfl⟩
+  | .procedure => ⟨_, "", .new, [], .skip, rfl⟩
   | .call => ⟨_, "", [], rfl⟩
   | .execute => ⟨_, .lit default .null false 0, [], [], rfl⟩
   | .outside => ⟨_, "", [], [], [], rfl⟩
   | .transaction => ⟨_, .inl rfl⟩
   | .zone => ⟨_, .lit default .null false 0, rfl⟩
-
-/-- 題名: 読み取りが断る種類のほかは、構文木から取り出すどの部分にも、書かれた文としての形があり、その形のスクリプトには、どの状態からも許される終わり方がある
-
-形の対応は、定義 `Shape.forms` が述べるもので、読み取りがその文をその意味どおりに書き直すことは、ここでは述べない。
-
-変数:
-* `s` — 構文木から取り出した部分の種類 -/
-theorem accepted_runs (s : Shape) (h : ∀ arm, s ≠ .other arm) : ∃ f ∈ s.forms, (∃ p, f.Is p) ∧ ∀ p, f.Is p → ∀ (W : World) n m, ∃ o, p.Run W n m o := by
-  have key : ∃ f, f ∈ s.forms := by
-    match s, h with
-    | .other arm, h => exact absurd rfl (h arm)
-    | .statement true, _ | .statement false, _ | .test none _, _ | .test (some _) _, _ => exact ⟨_, List.mem_cons_self⟩
-    | .change, _ | .declare .., _ | .set .., _ | .fields .., _ | .leave, _ | .subject _, _ | .turn _, _ | .row .., _ | .unturned .., _ | .close _, _ | .execute _, _
-    | .call _, _ | .back _, _ | .outside .., _ | .defined _, _ | .transaction .., _ | .zone _, _ | .region, _ => exact ⟨_, List.mem_cons_self⟩
-  obtain ⟨f, hf⟩ := key
-  exact ⟨f, hf, form_is f, fun p _ W n m => run_some W n p m⟩
 
 /-! ## What the rules say -/
 
@@ -170,8 +156,8 @@ theorem raise_ends {x : Option Expr} : (Code.seq (.raise x) q).Run W n m o ↔ o
 * `o` — 終わり方 -/
 theorem unmet_else {c : Expr} {M : Meaning} {v : Value} (hM : W.At m M) (h : W.Eval M m c (.ok v)) (hv : v = none ∨ v = some (.bool false)) (hq : q.Run W n m o) :
     (Code.ifs c p q).Run W n m o := by
-  have ht : W.Test m c (some false) := ⟨M, hM, .inl ⟨v, h, by rcases hv with rfl | rfl <;> rfl, by rcases hv with rfl | rfl <;> rfl⟩⟩
-  have key : W.Choice m c (p.Run W n m) (q.Run W n m) o := .inl ⟨some false, ht, hq⟩
+  have ht : W.Test M m c (some (some false)) := ⟨some (.ok v), h, by rcases hv with rfl | rfl <;> rfl⟩
+  have key : W.Choice m c (p.Run W n m) (q.Run W n m) o := ⟨M, hM, .inl ⟨some false, ht, hq⟩⟩
   cases n <;> exact key
 
 /-- 題名: ROLLBACK の後のテーブルは、トランザクションの始まりのものである。始まりが無ければ、失敗する
@@ -186,7 +172,35 @@ theorem rollback_tables (h : Code.rollback.Run W n m o) : (∃ s t, m.saved = so
   unfold RolledBack at key
   split at key
   · rename_i e; exact .inr ⟨e, key⟩
-  · rename_i s e; obtain ⟨vs, _, rfl⟩ := key; exact .inl ⟨s, _, e, rfl, rfl, rfl⟩
+  · rename_i s e; obtain ⟨_, _, _, _, _, _, _, _, rfl⟩ := key; exact .inl ⟨s, _, e, rfl, rfl, rfl⟩
+
+/-- **A choice without an outcome is not hidden by one that has some.**
+
+題名: 時刻としてありうるもののどれか 1 つで、テーブルについての文に、どの結果も許されないなら、文が `unknown` で終わることも許される
+
+変数:
+* `W` — スクリプトの周り
+* `n` — 追う深さ
+* `m` — 始まりの状態
+* `M` — その時刻の、関数の意味
+* `c` — 文 -/
+theorem tables_unknown {M : Meaning} {c : Command} (hs : m.saved = none) (hM : W.At m M) (h : ∀ r, ¬ Step.Ev (M.reading m.values) W.there (W.before m.tables M) m.tables c r) :
+    (Code.tables [c]).Run W n m .unknown := by
+  have key : W.During m (fun M => answered (W.Steps M m [c] m.tables) fun r o => o = wrote m r) .unknown :=
+    ⟨M, hM, .inr ⟨⟨none, fun ⟨r, hr⟩ => h r hr, rfl⟩, rfl⟩⟩
+  cases n <;> exact .inr ⟨fun hk => (by rw [hs] at hk; cases hk.1), key⟩
+
+/-- 題名: トランザクションの中では、一時的でないテーブルを作る文は、必ず失敗する
+
+変数:
+* `W` — スクリプトの周り
+* `n` — 追う深さ
+* `m` — 始まりの状態
+* `c` — 文
+* `o` — 終わり方 -/
+theorem barred_fails {c : Command} (hs : m.saved.isSome = true) (hc : c.barred = some true) (h : (Code.tables [c]).Run W n m o) : o = .failed m := by
+  have hb : [c].any (fun c => c.barred == some true) = true := by simp [hc]
+  cases n <;> exact h.elim (·.2.2) fun h => absurd ⟨hs, hb⟩ h.1
 
 /-- 題名: 何もしない LOOP は、終わらない
 

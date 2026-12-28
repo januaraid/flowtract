@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Script.VariablesScript
+import Flowtract.GoogleSql.Tree.Script.Read
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Reference — the meaning of a script as it is written
@@ -7,47 +8,67 @@ import Flowtract.GoogleSql.Tree.Script.VariablesScript
 counted beforehand, no body of a procedure in the place of its CALL, no guess of a computed text. The files that rewrite are compared with this one; this one is compared
 with the documentation only. A statement on tables has the meaning of `Step.Ev`, an expression that of `Expr.Ev`: those are about one statement and are the same everywhere.
 
-**Sources.** [PL] GoogleSQL, "Procedural language" (googlesql/docs/procedural-language.md). [DDL] "Data definition language", CREATE PROCEDURE. [DBG] "Debugging
-statements". [EX] the public script executor (googlesql/scripting/script_executor_impl.cc, control_flow_graph.cc), which is used where the text is silent and only where it
-is named below. The pages of BigQuery itself could not be opened when this file was written; [PL] is the text of the open source project for the same language.
+**The rule of this file**: a run that BigQuery can make must be permitted. Where its pages do not say what happens, the definitions permit every behaviour in question.
+
+**Sources**, all below docs.cloud.google.com/bigquery/docs (read in December 2026): [PL] reference/standard-sql/procedural-language. [TX] transactions. [DDL]
+reference/standard-sql/data-definition-language. [DT] reference/standard-sql/data-types. [CR] reference/standard-sql/conversion_rules. [SV] reference/system-variables. [DBG]
+reference/standard-sql/debugging-statements. [EX] is the public script executor (googlesql/scripting/script_executor_impl.cc, control_flow_graph.cc); it is used only where it is named, and only for something
+the pages do not contradict.
 
 | Form | Rule | Ground |
 |---|---|---|
 | sequence | the next statement runs only if the one before ended normally | [PL] |
-| DECLARE | DEFAULT, otherwise NULL; a visible name cannot be declared again | [PL] DECLARE |
-| SET | one value, or the fields of a STRUCT "at the same time": all values are computed before any is assigned | [PL] SET; a NULL STRUCT gives NULLs [EX] |
+| DECLARE | DEFAULT, otherwise NULL; a name of this block or a containing one cannot be declared again | [PL] DECLARE |
+| an assigned value | it is coerced to the type of the variable (`Coercion`), and the length, precision and scale of a parameterized type are enforced (`fitted`) | [PL] DECLARE; [CR] Coercion; [DT] Parameterized data types |
+| SET | one value, or several "at the same time": all values are computed before any is assigned | [PL] SET |
 | IF, ELSEIF, CASE | the first list whose condition is TRUE; FALSE and NULL are not | [PL] IF, CASE |
 | CASE x | x is evaluated once (`hold`) | [PL] CASE search_expression |
-| LOOP, WHILE, REPEAT | WHILE tests before every round, REPEAT behind it, "until the condition is TRUE" | [PL] |
-| FOR | the query is evaluated once at the start; the variable is a STRUCT of the columns and lives in the body; its name must not be visible already | [PL] FOR...IN; the name: [EX] |
+| LOOP, WHILE, REPEAT | WHILE tests before every round, REPEAT behind it | [PL] |
+| FOR | the query is evaluated once at the start; the variable is a STRUCT of the columns and lives in the body | [PL] FOR...IN |
 | BREAK, CONTINUE | leave the loop; go on with the next round | [PL] |
 | BEGIN...END | the variables end with the block | [PL] BEGIN |
 | EXCEPTION | the rest of the block is passed over, and the handler runs without the variables of the block | [PL] BEGIN...EXCEPTION |
 | RAISE | always fails | [PL] RAISE |
-| RETURN | ends the script; in a procedure it ends the procedure, and OUT arguments are given back | [PL] RETURN; the procedure: [EX] |
-| CALL | the body sees its parameters and not the variables of the caller; OUT begins as NULL; OUT and INOUT are written when it ends without an error | [DDL]; [EX] |
-| EXECUTE IMMEDIATE | the text sees the values of USING and no variable; NULL fails; INTO: no row NULL, one row its values, more an error | [PL]; NULL: [EX] |
-| transactions | ROLLBACK, and an end without COMMIT, bring the tables back; COMMIT and ROLLBACK without BEGIN fail | [PL] |
+| RETURN | stops the execution of the script | [PL] RETURN |
+| CREATE FUNCTION, CREATE PROCEDURE | an existing name fails, is replaced (OR REPLACE) or is kept (IF NOT EXISTS) | [DDL] |
+| CALL | the body sees its parameters and not the variables of the caller; OUT and INOUT are written when it ends without an error; no variable twice as OUT or INOUT; at most 50 frames | [PL] CALL; [DDL] CREATE PROCEDURE |
+| EXECUTE IMMEDIATE | the text sees the values of USING and no variable; INTO: no row NULL, one row its values, more an error | [PL] EXECUTE IMMEDIATE |
+| transactions | ROLLBACK, and an end without COMMIT, bring the tables back; COMMIT and ROLLBACK without BEGIN fail; they are not nested; DDL on what is permanent fails | [PL]; [TX] |
+| SET @@time_zone | the default zone of the statements behind it; it has to be the name of a zone | [SV] |
 | ASSERT | FALSE and NULL fail | [DBG]; `Command.Ev` |
 
-**Where the sources are silent, everything is permitted.**
+**Where the pages are silent**, each of these is permitted by a definition:
 * The order of the rows of FOR, unless the query fixes it ([PL]: "isn't defined, unless").
-* The conversion of an assigned value: every result, and every error, that the meaning of the cast permits (`Converts`).
-* An array with a NULL element in a variable: it may be kept or be an error.
+* A conversion of which [CR] does not say whether it is a coercion, STRUCT and ARRAY among them: the converted value or an error (`Coercion.open`).
+* An array with a NULL element in a variable: it is kept or an error. A NULL array: it stays NULL or becomes empty (`Stored`).
 * How often the DEFAULT of `DECLARE a, b` is computed: each variable may have a value of its own.
+* SET of several variables from a NULL STRUCT: NULL for each, or an error (`World.Fields`).
 * What variables hold after an assignment that failed (`Touched`); only a handler could see it.
-* What ROLLBACK does to a variable: the value of now or that of BEGIN.
-* CONTINUE in REPEAT: [PL] says "the start of the loop", [EX] tests the condition first.
-* Whether a temporary function made in a procedure or a computed text is there behind it.
+* The name of a FOR variable is visible already: an error, or the new one hides the old one.
+* CONTINUE in REPEAT: the condition is tested first, or not.
+* RETURN in a procedure: it ends the procedure, or the whole script (`World.Returns`).
+* The limit of a variable that is given for OUT or INOUT: it is enforced or not (`Outs`).
+* `@@time_zone` in a procedure and behind it, and whether a temporary function made in a procedure or a computed text is there behind it (`World.Calls`, `Memory.back`).
+* A transaction that is open when the procedure ends in which it began: it stays open, is rolled back, or the CALL fails (`World.Returns`).
+* What ROLLBACK does to variables, those of the callers included, to temporary functions and to `@@time_zone`: what they are now, or what they were at BEGIN (`RolledBack`).
+* DROP in a transaction, where the command does not say whether the table is temporary: it runs or fails (`Command.barred`).
+* A temporary function with OR REPLACE or IF NOT EXISTS: as written, or an error.
+* EXECUTE IMMEDIATE of NULL: an error, or nothing is run. INTO with one variable twice: an error, or the last value stays. EXECUTE IMMEDIATE in the last permitted frame: it may fail.
 * The time of a statement, except that a transaction has one time of its beginning.
 * What external processing did before it failed, within what its contract names.
 
 **Runs that do not end.** `Code.Run n` follows a script for `n` rounds, calls and computed texts deep; what is still running then has the outcome `going`. `Code.Ends` is a run
-that ends, `Code.Forever` one that never does. **What has no meaning**: where the meaning of an expression or statement permits no outcome at all (a column that does not exist),
-the outcome is `unknown`. It is neither success nor failure, and no handler catches it.
+that ends.
 
-**Left out**, because the reader refuses it: labels, `@@row_count`, `@@error`. RAISE without a text is a failure like any other: the kind of an error is not kept.
-Failures of the environment (quota, rights, a conflict at COMMIT) are not here, as everywhere in the model.
+**What has no meaning here** has the outcome `unknown`: an expression or statement whose meaning permits no outcome (a column that does not exist), a CALL of a procedure the script did
+not make, a computed text for which there is no form. It is neither success nor failure, and no handler catches it. Every choice — the time, a value, a content, the order of rows — is made first, and
+`unknown` is permitted if there is **one** choice after which nothing is permitted (`told`, `World.During`), also where another choice has an outcome. A statement about all runs therefore has to show an outcome for each of
+them. **This ends at a single expression**: inside `Expr.Ev`, `Stmt.Ev` and `Step.Ev`, a value of a part for which the rest has no outcome is still dropped silently beside one for which it has. What is proved
+about the reading of a script has to show there, too, that every value of the parts leads to an outcome.
+
+**Left out**, because the reader refuses it or it belongs to the environment: labels; `@@row_count`, `@@error`, `@@script` and the other system variables that a script reads or sets (`@@dataset_id`,
+`@@dataset_project_id`, `@@location`, `@@max_staleness_override`, `@@query_label` among them) other than `@@time_zone`; RAISE without a text is a failure like any other, because the kind of an error is not kept; bodies of stored procedures and functions
+(`unknown`, or the meaning of the function in `World.meaning`); sessions, so that every script starts anew; the size limits of variables and the nesting limit of blocks; quota, rights, cancellation and conflicts with other transactions.
 -/
 
 namespace Flowtract.GoogleSql.Tree.Reference
@@ -79,8 +100,8 @@ this name (`Fn.variable?`).
 意味: 書かれたままのスクリプト。
 
 * `tables` — テーブルについての文 1 つ（問い合わせ、DML、DDL、ASSERT）。1 つの文が複数の働きを持つときは、その並び
-* `function` — 一時的な関数を作る文
-* `declare` — `type` は書かれた型。無ければ値の型になる
+* `function` — 関数を作る文。`temp` は、一時的なもの。`mode` は、OR REPLACE、IF NOT EXISTS の別。`temp` でない関数の名前は、データセットの名前を含む
+* `declare` — `type` は書かれた型で、無ければ値の型になる。`limit` は、型に書かれた長さ、桁数の制限。無ければ `keep`
 * `set`、`fields` — `SET x = e` と `SET (x, y) = e`
 * `ifs` — ELSEIF と、値の無い CASE は、`no` の中の `ifs` になる
 * `hold` — `CASE x`。`x` の値を 1 度だけ計算し、`body` の間、名前 `name` で読めるようにする
@@ -96,8 +117,8 @@ inductive Code where
   | skip
   | seq (p q : Code)
   | tables (cs : List Command)
-  | function (name : String) (d : FunDef)
-  | declare (names : List String) (type : Option Ty) (value : Option Expr)
+  | function (name : String) (mode : CreateMode) (temp : Bool) (d : FunDef)
+  | declare (names : List String) (type : Option Ty) (limit : Core.Conv) (value : Option Expr)
   | set (name : String) (e : Expr)
   | fields (names : List String) (e : Expr)
   | ifs (c : Expr) (yes no : Code)
@@ -112,7 +133,7 @@ inductive Code where
   | leave
   | next
   | return
-  | procedure (name : String) (params : List Param) (body : Code)
+  | procedure (name : String) (mode : CreateMode) (params : List Param) (body : Code)
   | call (name : String) (args : List Argument)
   | execute (text : Expr) (into : List String) (values : List (Option String × Expr))
   | outside (name : String) (args : List Expr) (tables vars : List String)
@@ -123,10 +144,11 @@ inductive Code where
 
 /-! ## The state of a run -/
 
-/-- 意味: 変数 1 つ。 -/
+/-- 意味: 変数 1 つ。`limit` は、宣言した型に書かれた長さ、桁数の制限。 -/
 structure Var where
   name : String
   type : Ty
+  limit : Core.Conv := .keep
   value : Value
 
 /-- 意味: 手続き。 -/
@@ -134,17 +156,20 @@ structure Procedure where
   params : List Param
   body : Code
 
-/-- 意味: トランザクションの始まりのもの。`time` は、始まった時刻の番号。 -/
+/-- 意味: トランザクションの始まりのもの。`vars` は、そのときの変数で、呼び出した側のものも含む。`time` は、始まった時刻の番号。 -/
 structure Saved where
   tables : State
   vars : List Var
+  funs : List (String × FunDef)
+  zone : Value
   time : Nat
 
-/-- 意味: 実行の途中の状態。`tables` は、スクリプトが書いたテーブル。`vars` は、見える変数で、新しいものが先。`funs` と `procs` は、作った関数と手続き。`zone` は、既定の
-時間帯。`saved` は、開いているトランザクション。`depth` は、呼び出しの深さ。 -/
+/-- 意味: 実行の途中の状態。`tables` は、スクリプトが書いたテーブル。`vars` は、見える変数で、新しいものが先。`callers` は、呼び出した側の、ここからは見えない変数で、近いものが先。`funs` と
+`procs` は、作った関数と手続き。`zone` は、既定の時間帯で、設定していなければ「なし」。`saved` は、開いているトランザクション。`depth` は、呼び出しの深さ。 -/
 structure Memory where
   tables : State := []
   vars : List Var := []
+  callers : List (List Var) := []
   funs : List (String × FunDef) := []
   procs : List (String × Procedure) := []
   zone : Value := none
@@ -170,7 +195,7 @@ def Memory.within (k : Nat) (m : Memory) : Memory := { m with vars := m.vars.dro
 
 /-- 意味: `m'` が `m` から、`ns` の名前の変数の値だけで違いうること。 -/
 def Touched (ns : List String) (m m' : Memory) : Prop :=
-  ∃ vs, m' = { m with vars := vs } ∧ Each (fun a b => b.name = a.name ∧ b.type = a.type ∧ (a.name ∉ ns → b.value = a.value)) m.vars vs
+  ∃ vs, m' = { m with vars := vs } ∧ Each (fun a b => b.name = a.name ∧ b.type = a.type ∧ b.limit = a.limit ∧ (a.name ∉ ns → b.value = a.value)) m.vars vs
 
 /-- 意味: 実行の終わり方。
 
@@ -215,25 +240,32 @@ def Outcome.open : Outcome → Prop
 
 /-! ## The world around a script -/
 
-/-- 意味: 計算した文字列を、文として読んだもの。結果の列を持つ問い合わせか、ほかの文。 -/
+/-- 意味: 計算した文字列を、文として読んだもの。
+
+* `query` — 結果の列を持つ問い合わせ
+* `other` — ほかの文
+* `refused` — BigQuery が、文として受け付けない
+* `unknown` — 何の文か、ここでは分からない -/
 inductive Read where
   | query (q : Stmt)
   | other (p : Code)
+  | refused
+  | unknown
 
 /-- 意味: スクリプトの周り。
 
 * `there` — テーブルが前からあるか（分からなければ「なし」）
-* `before` — 前からあるテーブルの内容。ビューは読む文の意味で決まる
+* `before` — スクリプトがテーブルを `State` のように書いた時点での、前からあるテーブルとビューの内容。前からあるビューは、スクリプトが書いたテーブルを読むことがあるので、書いたものによって変わりうる
 * `meaning` — 関数の意味。トランザクションの始まりの時刻、文の始まりの時刻、既定の時間帯で決まる
 * `isZone` — 時間帯の名前であること
-* `read` — 計算した文字列を、BigQuery が、そのときの状態で何の文として読むか。読めなければ「なし」
+* `read` — 計算した文字列を、BigQuery が、そのときの状態で何の文として読むか
 * `outside` — 外の処理が、引数の値と、始まる前のテーブルの内容から、してよいこと。テーブルごとの新しい内容（消すなら「なし」）と変数ごとの値か、失敗 -/
 structure World where
   there : String → Option Bool
-  before : Meaning → Tables
+  before : State → Meaning → Tables
   meaning : (transaction statement : Nat) → Value → Meaning
   isZone : Value → Prop
-  read : Memory → String → Option Read
+  read : Memory → String → Read
   outside : String → List Value → Tables → Except Err (List (Option (List (List Value))) × List Value) → Prop
 
 variable (W : World)
@@ -243,42 +275,171 @@ def World.At (m : Memory) (M : Meaning) : Prop := ∃ t s, (∀ x, m.saved = som
 
 /-- 意味: 状態 `m` で、式 `e` に許される結果。 -/
 def World.Eval (M : Meaning) (m : Memory) (e : Expr) (r : Except Err Value) : Prop :=
-  Expr.Ev (M.reading m.values) (.mk (m.tables.tables (W.before M)) []) .empty .empty e r
+  Expr.Ev (M.reading m.values) (.mk (m.tables.tables (W.before m.tables M)) []) .empty .empty e r
 
 /-- 意味: 状態 `m` で、問い合わせ `q` に許される結果。 -/
 def World.Query (M : Meaning) (m : Memory) (q : Stmt) (r : Except Err (List (List Value))) : Prop :=
-  Stmt.Ev (M.reading m.values) (m.tables.tables (W.before M)) q r
+  Stmt.Ev (M.reading m.values) (m.tables.tables (W.before m.tables M)) q r
 
-/-- 意味: 結果が決まるものは、その結果。どの結果も許されなければ `unknown`。 -/
-def answered {β : Type} (R : β → Prop) (Q : β → Outcome → Prop) (o : Outcome) : Prop := (∃ b, R b ∧ Q b o) ∨ ((¬ ∃ b, R b) ∧ o = .unknown)
+/-! ### Choices, and choices without an outcome -/
 
-/-- **The conversion of a value that is assigned.** [PL]: the value must be coercible to the type of the variable. Which cast the engine carries out is not said.
+/-- **What is permitted, or that nothing is.**
 
-意味: 型 `t` の値 `v` を、型 `u` の変数に入れるときの、許される値かエラー。型が同じなら、そのままの値。型が違えば、型変換に許される結果。配列に NULL の要素があれば、
-エラーになってもよい。 -/
-def Converts (M : Meaning) (t u : Ty) (v : Value) (r : Except Err Value) : Prop :=
-  (t = u ∧ r = .ok v) ∨ (t ≠ u ∧ M.cast t u false v r) ∨ (t = u ∧ (heldIn u).sql?.any (fun s => (Core.Row.write [heldAs u v] [s]).isNone) = true ∧ r = .error .nullElement)
+意味: `R` が許すもののどれか。`R` が何も許さなければ「なし」。 -/
+def told {β : Type} (R : β → Prop) : Option β → Prop
+  | some b => R b
+  | none => ¬ ∃ b, R b
 
-/-- 意味: 式 `e` の値を、型 `u` の変数に入れるときの、許される値かエラー。 -/
-def World.Given (M : Meaning) (m : Memory) (u : Ty) (e : Expr) (r : Except Err Value) : Prop :=
-  (∃ v, W.Eval M m e (.ok v) ∧ Converts M e.type u v r) ∨ ∃ x, W.Eval M m e (.error x) ∧ r = .error x
+/-- 意味: 値かエラーで、許されるもの。「なし」は、意味がどの結果も許さない選び方があること。 -/
+abbrev Answer (α : Type) := Option (Except Err α) → Prop
 
-/-- 意味: 1 つの文の中で、並びのどれにも許される値を選んだものか、どれかのエラー。 -/
-def All {α β : Type} (R : α → Except Err β → Prop) (l : List α) (r : Except Err (List β)) : Prop :=
-  (∃ vs, Each (fun a v => R a (.ok v)) l vs ∧ r = .ok vs) ∨ ∃ a ∈ l, ∃ x, R a (.error x) ∧ r = .error x
+/-- 意味: `R` の値のそれぞれについて `F` を続けたもの。エラーと「なし」は、そのまま。 -/
+def Answer.next {α β : Type} (R : Answer α) (F : α → Answer β) (r : Option (Except Err β)) : Prop := ∃ x, R x ∧ match x with
+  | some (.ok v) => F v r
+  | some (.error e) => r = some (.error e)
+  | none => r = none
+
+/-- 意味: 並びのそれぞれについて許されるものを 1 つずつ選んだ結果。どれも値なら、値の並び。どれかがエラーなら、そのエラー。どれかが「なし」なら「なし」。 -/
+def All {α β : Type} (R : α → Answer β) (l : List α) (r : Option (Except Err (List β))) : Prop := ∃ xs, Each R l xs ∧
+  ((∃ vs, xs = vs.map (fun v => some (.ok v)) ∧ r = some (.ok vs)) ∨ (∃ e, some (.error e) ∈ xs ∧ r = some (.error e)) ∨ (none ∈ xs ∧ r = none))
+
+/-- 意味: 許されるものが決まれば、続きは `Q`。「なし」なら `unknown`。 -/
+def answered {β : Type} (R : Option β → Prop) (Q : β → Outcome → Prop) (o : Outcome) : Prop := (∃ b, R (some b) ∧ Q b o) ∨ (R none ∧ o = .unknown)
+
+/-- **The time is chosen first**, before it is asked whether anything is permitted at that time.
+
+意味: 状態 `m` で始まる文の、時刻ごとの関数の意味のどれか 1 つについて、`Q` であること。 -/
+def World.During (m : Memory) (Q : Meaning → Outcome → Prop) (o : Outcome) : Prop := ∃ M, W.At m M ∧ Q M o
+
+/-! ### Values that are put into variables -/
+
+/-- 意味: ある型の値を、別の型の変数に入れるときの扱い。
+
+* `same` — 値をそのまま入れる
+* `cast` — 文書が、暗黙に変換すると述べる
+* `never` — 文書が、暗黙に変換すると述べるものに入っていない。エラーになる
+* `unlike` — `never` と同じだが、値が NULL なら入りうる。「同じ型の値」を求める所で使う
+* `open` — 文書からは決まらない。変換した値と、エラーの、どちらも許す -/
+inductive Coercion where
+  | same | cast | never | unlike | open
+  deriving DecidableEq, Repr
+
+/-- [CR], the column "Coerce to".
+
+意味: 暗黙に変換される型の組。 -/
+def coercions : List (String × String) :=
+  [("INT64", "NUMERIC"), ("INT64", "BIGNUMERIC"), ("INT64", "FLOAT64"), ("NUMERIC", "BIGNUMERIC"), ("NUMERIC", "FLOAT64"), ("BIGNUMERIC", "FLOAT64"), ("DATE", "DATETIME")]
+
+/-- [CR] Literal coercion, and Query parameter coercion for STRING.
+
+意味: 定数だけが、暗黙に変換される型の組。 -/
+def literalCoercions : List (String × String) :=
+  [("FLOAT64", "NUMERIC"), ("STRING", "DATE"), ("STRING", "DATETIME"), ("STRING", "TIME"), ("STRING", "TIMESTAMP")]
+
+/-- 意味: 型 `t` の値を、型 `u` の変数に入れるときの扱い。STRUCT や ARRAY などを含む組は、文書からは決まらない。 -/
+def coercion (t u : Ty) : Coercion := if t = u then .same else match t, u with
+  | .simple a, .simple b => if (a, b) ∈ coercions then .cast else .never
+  | _, _ => .open
+
+/-- FLOAT64 literals coerce to BIGNUMERIC in the analyzer too; [CR] names NUMERIC only, so that pair is open for a literal.
+
+意味: 定数の、型 `a` から型 `b` への扱い。 -/
+def literalCoercion (a b : String) : Option Coercion :=
+  if (a, b) ∈ literalCoercions then some .cast else if (a, b) = ("FLOAT64", "BIGNUMERIC") then some .open else none
+
+/-- 意味: 式 `e` の値を、型 `u` の変数に入れるときの扱い。型を書かない NULL は、どの型の変数にも入る。定数だけの変換は、定数であると言い切れない式（型を書いた定数、定数だけからなる呼び出し、
+`EXECUTE IMMEDIATE` の引数）では、決まらない。 -/
+def _root_.Flowtract.GoogleSql.Tree.Expr.coercion (e : Expr) (u : Ty) : Coercion := match e, e.type, u with
+  | .lit _ .null false _, _, _ => .same
+  | .lit _ _ typed _, .simple a, .simple b => match literalCoercion a b with
+    | some k => if typed then .open else k
+    | none => Reference.coercion e.type u
+  | .call f _ as, .simple a, .simple b =>
+    let constant : Bool := match f.variable? with
+      | some n => n.startsWith "@" || n.startsWith "?"
+      | none => as.all fun | .lit .. => true | _ => false
+    if constant && (literalCoercion a b).isSome then .open else Reference.coercion e.type u
+  | _, _, _ => Reference.coercion e.type u
+
+/-- [PL]: the values for INTO must be "of the same type", a variable for OUT or INOUT "must have the proper GoogleSQL type". Whether a type that is coerced counts is not said.
+
+意味: 同じ型の値を求める所での扱い。 -/
+def sameType (t u : Ty) : Coercion := match coercion t u with
+  | .cast => .open
+  | .never => .unlike
+  | k => k
+
+/-- 意味: STRUCT の値のフィールドを 1 つずつ変数に入れるときの扱い。フィールドの元の式は見えないので、変換しないとは言い切れない。 -/
+def fieldCoercion (t u : Ty) : Coercion := match coercion t u with
+  | .never => .open
+  | k => k
+
+/-- 意味: 型 `t` の値 `v` を、型 `u` にしたもの。`k` は、その扱い。 -/
+def Coerced (M : Meaning) (k : Coercion) (t u : Ty) (v : Value) (r : Option (Except Err Value)) : Prop := match k with
+  | .same => r = some (.ok v)
+  | .cast => told (M.cast t u false v) r
+  | .never => r = some (.error .argument)
+  | .unlike => r = some (.error .argument) ∨ (v = none ∧ r = some (.ok none))
+  | .open => told (M.cast t u false v) r ∨ r = some (.error .argument) ∨ ((v = none ∨ t.nameless = u.nameless) ∧ r = some (.ok v))
+
+/-- **The limit of a parameterized type** ([DT]): a STRING or BYTES that is too long is an error, a NUMERIC or BIGNUMERIC is rounded to its scale and is an error where it has too many digits. NULL fits.
+
+意味: 値 `v` に、変数の型に書かれた制限 `l` を当てはめた結果。 -/
+def fitted (l : Core.Conv) (v : Value) : Except Err Value := Core.strict1 l.run [v]
+
+/-- 意味: 型 `u` の値 `v` を、テーブルに書き込むときと同じに扱った結果。NULL の配列は空の配列になり、NULL の要素のある配列はエラーになる。 -/
+def writtenAs (u : Ty) (v : Value) : Except Err Value := match u.sql? with
+  | none => .ok v
+  | some s => match Core.Row.write [v] [s] with
+    | some vs => .ok (vs.headD v)
+    | none => .error .nullElement
+
+/-- The pages say what becomes of a NULL array and of a NULL element in a result and in a table ([DT] "NULLs and the ARRAY type"), and not what a variable holds.
+
+意味: 型 `u` の変数に入れた値 `v` が、変数の中でなっていてよいもの。そのままか、テーブルに書き込むときと同じか。 -/
+def Stored (u : Ty) (v : Value) (r : Except Err Value) : Prop := r = .ok v ∨ r = writtenAs u v
+
+/-- 意味: 値 `v` に制限 `l` を当てはめ、型 `u` の変数に入れたもの。 -/
+def Kept (u : Ty) (l : Core.Conv) (v : Value) (r : Except Err Value) : Prop := match fitted l v with
+  | .ok w => Stored u w r
+  | .error e => r = .error e
+
+/-- **The conversion of a value that is assigned.**
+
+意味: 型 `t` の値 `v` を、型 `u`、制限 `l` の変数に入れるときの、許される値かエラー。先に型を変換し、次に制限を当てはめる。 -/
+def Converts (M : Meaning) (k : Coercion) (t u : Ty) (l : Core.Conv) (v : Value) : Answer Value :=
+  Answer.next (Coerced M k t u v) fun w r => ∃ x, Kept u l w x ∧ r = some x
+
+/-- 意味: 式 `e` の値を、型 `u`、制限 `l` の変数に入れるときの、許される値かエラー。 -/
+def World.Given (M : Meaning) (m : Memory) (u : Ty) (l : Core.Conv) (e : Expr) : Answer Value :=
+  Answer.next (told (W.Eval M m e)) (Converts M (e.coercion u) e.type u l)
 
 /-! ## Statements without other statements inside -/
 
 /-- 意味: 書かれた文 1 つの、テーブルについての働きを順に行った結果。どれかが失敗すれば、文の全体が何も変えない。 -/
-def World.Steps (M : Meaning) (m : Memory) : List Command → State → Except Err State → Prop
-  | [], st, r => r = .ok st
-  | c :: cs, st, r => (∃ t, Step.Ev (M.reading m.values) W.there (W.before M) st c (.ok t) ∧ World.Steps M m cs t r) ∨
-      ∃ e, Step.Ev (M.reading m.values) W.there (W.before M) st c (.error e) ∧ r = .error e
+def World.Steps (M : Meaning) (m : Memory) : List Command → State → Answer State
+  | [], st => fun r => r = some (.ok st)
+  | c :: cs, st => Answer.next (told (Step.Ev (M.reading m.values) W.there (W.before st M) st c)) fun t => World.Steps M m cs t
+
+/-- [TX]: "Transactions can't use DDL statements that affect permanent entities"; CREATE TEMP TABLE, DROP TABLE of a temporary table and DML with TRUNCATE are supported.
+
+意味: 開いているトランザクションの中で、失敗する文であること。どちらとも分からない文では「なし」。 -/
+def _root_.Flowtract.GoogleSql.Tree.Command.barred : Command → Option Bool
+  | .create _ _ temp _ | .empty _ _ temp _ => some !temp
+  | .drop .. => none
+  | .gated _ c => c.barred
+  | .dml .. | .set .. | .assert _ | .query .. => some false
 
 /-- 意味: テーブルについての結果から、文の終わり方。 -/
 def wrote (m : Memory) : Except Err State → Outcome
   | .ok st => .on { m with tables := st }
   | .error _ => .failed m
+
+/-- 意味: 関数か手続きを作る文の終わり方。`t` は、作った後の状態。`known` は、その名前のものがすでにあるか（分からなければ「なし」）。 -/
+def Made (known : Option Bool) (mode : CreateMode) (m t : Memory) (o : Outcome) : Prop := match mode with
+  | .new => (known ≠ some false ∧ o = .failed m) ∨ (known ≠ some true ∧ o = .on t)
+  | .replace => o = .on t
+  | .keep => (known ≠ some false ∧ o = .on m) ∨ (known ≠ some true ∧ o = .on t)
 
 /-- 意味: 変数 `ns` に入れる値が `r` のときの、文の終わり方。失敗したとき `ns` の変数が何を持つかは、決めない。 -/
 def Assigned (m : Memory) (ns : List String) : Except Err (List Value) → Outcome → Prop
@@ -296,47 +457,64 @@ def fieldTypes : Ty → List Ty
   | .struct fs => fs.map (·.2)
   | _ => []
 
+/-- 意味: STRUCT の式 `e` の、フィールドごとの型と、変数の型ごとの扱い。`(x, y)` と書かれていれば、それぞれの式で決まる。 -/
+def fieldKinds (e : Expr) : List (Ty × (Ty → Coercion)) := match e with
+  | .makeStruct _ es => es.map fun a => (a.type, a.coercion)
+  | _ => (fieldTypes e.type).map fun t => (t, fieldCoercion t)
+
 /-- 意味: `ns` の名前の変数が、どれも見えて、`xs` であること。 -/
 def Memory.found (m : Memory) (ns : List String) : Option (List Var) := ns.mapM m.var?
 
-/-- 意味: 型 `ts` の値 `vs` を、変数 `xs` に入れるときの、許される値の並びかエラー。 -/
-def AllConvert (M : Meaning) (ts : List Ty) (vs : List Value) (xs : List Var) (r : Except Err (List Value)) : Prop :=
-  All (fun (a : (Ty × Value) × Var) => Converts M a.1.1 a.2.type a.1.2) ((ts.zip vs).zip xs) r
+/-- 意味: 値 `vs` を、変数 `xs` に 1 つずつ入れるときの、許される値の並びかエラー。`ks` は、値ごとの型と扱い。 -/
+def AllConvert (M : Meaning) (ks : List (Ty × (Ty → Coercion))) (vs : List Value) (xs : List Var) : Answer (List Value) :=
+  All (fun (a : ((Ty × (Ty → Coercion)) × Value) × Var) => Converts M (a.1.1.2 a.2.type) a.1.1.1 a.2.type a.2.limit a.1.2) ((ks.zip vs).zip xs)
 
-/-- 意味: `SET (x, y) = e` の、変数ごとの値かエラー。値は、どの変数にも入れないうちに、すべて計算する。 -/
-def World.Fields (m : Memory) (ns : List String) (e : Expr) (r : Except Err (List Value)) : Prop := ∃ M, W.At m M ∧
-  ((∃ x, W.Eval M m e (.error x) ∧ r = .error x) ∨
-    ∃ v vs xs, W.Eval M m e (.ok v) ∧ fieldValues ns.length v = some vs ∧ m.found ns = some xs ∧ AllConvert M (fieldTypes e.type) vs xs r)
+/-- 意味: `SET (x, y) = e` の、変数ごとの値かエラー。値は、どの変数にも入れないうちに、すべて計算する。NULL の STRUCT では、どれも NULL になるか、エラーになる。 -/
+def World.Fields (M : Meaning) (m : Memory) (ns : List String) (e : Expr) : Answer (List Value) := Answer.next (told (W.Eval M m e)) fun v r =>
+  (v = none ∧ r = some (.error .argument)) ∨ match fieldValues ns.length v, m.found ns with
+    | some vs, some xs => AllConvert M (fieldKinds e) vs xs r
+    | _, _ => r = none
 
-/-- 意味: 条件 `e` の値を、条件として見たもの。TRUE なら真、FALSE か NULL なら偽、エラーなら「なし」。BOOL でない値の条件は無い。 -/
-def World.Test (m : Memory) (e : Expr) (b : Option Bool) : Prop := ∃ M, W.At m M ∧
-  ((∃ v, W.Eval M m e (.ok v) ∧ v.isBoolish = true ∧ b = some (decide (v = some (.bool true)))) ∨ ∃ x, W.Eval M m e (.error x) ∧ b = none)
+/-- 意味: 条件の値から分かること。TRUE なら真、FALSE か NULL なら偽、エラーなら内側の「なし」。BOOL でない値と、許される結果が無いときは、外側の「なし」。 -/
+def metBy : Option (Except Err Value) → Option (Option Bool)
+  | some (.ok v) => if v.isBoolish = true then some (some (decide (v = some (.bool true)))) else none
+  | some (.error _) => some none
+  | none => none
+
+/-- 意味: 条件 `e` の値を、条件として見たもの。 -/
+def World.Test (M : Meaning) (m : Memory) (e : Expr) (b : Option (Option Bool)) : Prop := ∃ r, told (W.Eval M m e) r ∧ b = metBy r
 
 /-- 意味: 条件 `e` が真なら `Y`、偽なら `N`、エラーなら失敗。 -/
-def World.Choice (m : Memory) (e : Expr) (Y N : Outcome → Prop) : Outcome → Prop := answered (W.Test m e) fun b o => match b with
+def World.Choice (m : Memory) (e : Expr) (Y N : Outcome → Prop) : Outcome → Prop := W.During m fun M => answered (W.Test M m e) fun b o => match b with
   | some true => Y o
   | some false => N o
   | none => o = .failed m
 
-/-- 意味: DECLARE の、変数ごとの型と値かエラー。DEFAULT が無ければ NULL。 -/
-def World.Declared (m : Memory) (ns : List String) (type : Option Ty) (value : Option Expr) (r : Except Err (List Value)) : Prop := match value with
-  | none => r = .ok (ns.map fun _ => none)
-  | some e => ∃ M, W.At m M ∧ All (fun (_ : String) => W.Given M m (type.getD e.type) e) ns r
+/-- 意味: DECLARE の、変数ごとの値かエラー。DEFAULT が無ければ NULL。 -/
+def World.Declared (M : Meaning) (m : Memory) (ns : List String) (type : Option Ty) (l : Core.Conv) (value : Option Expr) : Answer (List Value) :=
+  All (fun (_ : String) => match value with
+    | none => fun r => ∃ x, Stored (type.getD default) none x ∧ r = some x
+    | some e => W.Given M m (type.getD e.type) l e) ns
 
 /-- 意味: DECLARE の後の状態。 -/
-def Memory.declare (m : Memory) (t : Ty) (l : List (String × Value)) : Memory := { m with vars := (l.map fun x => ⟨x.1, t, x.2⟩).reverse ++ m.vars }
+def Memory.declare (m : Memory) (t : Ty) (l : Core.Conv) (xs : List (String × Value)) : Memory :=
+  { m with vars := (xs.map fun x => { name := x.1, type := t, limit := l, value := x.2 }).reverse ++ m.vars }
 
 /-- 意味: 配列の要素を、`UNNEST` の行の値にしたもの。`one` は、要素が STRUCT でなく、行の列が 1 つであること。 -/
 def elementRow (one : Bool) (n : Nat) (v : Value) : Option (List Value) := if one then some [v] else fieldValues n v
 
+/-- 意味: 配列の値から、`UNNEST` の行の並び。NULL の配列には、行が無い。 -/
+def elementRows (one : Bool) (n : Nat) : Value → Option (List (List Value))
+  | none => some []
+  | some (.arr xs) => xs.mapM (elementRow one n)
+  | some _ => none
+
 /-- 意味: FOR の行の並びでありうるものか、エラー。順序が決まっていない問い合わせでは、どの順の並びも許す。 -/
-def World.Listed (m : Memory) (rows : Rows) (r : Except Err (List (List Value))) : Prop := ∃ M, W.At m M ∧ match rows with
-  | .query q false => W.Query M m q r
-  | .query q true =>
-    (∃ l vs, Scan.Ev (M.reading m.values) (.mk (m.tables.tables (W.before M)) []) .empty q.scan (.ok l) ∧ l.mapM (Asn.vals · (q.output.map (·.2.id))) = some vs ∧ r = .ok vs) ∨
-      ∃ e, W.Query M m q (.error e) ∧ r = .error e
-  | .elements e fs => (∃ x, W.Eval M m e (.error x) ∧ r = .error x) ∨ (W.Eval M m e (.ok none) ∧ r = .ok []) ∨
-      ∃ xs vs, W.Eval M m e (.ok (some (.arr xs))) ∧ xs.mapM (elementRow (match e.type with | .array (.struct _) => false | _ => true) fs.length) = some vs ∧ r = .ok vs
+def World.Listed (M : Meaning) (m : Memory) (rows : Rows) : Answer (List (List Value)) := match rows with
+  | .query q false => told (W.Query M m q)
+  | .query q true => Answer.next (told (Scan.Ev (M.reading m.values) (.mk (m.tables.tables (W.before m.tables M)) []) .empty q.scan)) fun l r =>
+      r = (l.mapM (Asn.vals · (q.output.map (·.2.id)))).map .ok
+  | .elements e fs => Answer.next (told (W.Eval M m e)) fun v r => r = (elementRows (match e.type with | .array (.struct _) => false | _ => true) fs.length v).map .ok
 
 /-- 意味: FOR の行の、項目の名前と型。 -/
 def Rows.fields : Rows → List (String × Ty)
@@ -344,67 +522,90 @@ def Rows.fields : Rows → List (String × Ty)
   | .elements _ fs => fs
 
 /-- 意味: `ROLLBACK` の後の変数 `y` の値として許されるもの。いまの値か、トランザクションの始まりの値。 -/
-def Undone (l : List Var) (x y : Var) : Prop := y.name = x.name ∧ y.type = x.type ∧
+def Undone (l : List Var) (x y : Var) : Prop := y.name = x.name ∧ y.type = x.type ∧ y.limit = x.limit ∧
   (y.value = x.value ∨ ∃ z ∈ l, z.name = x.name ∧ z.type = x.type ∧ y.value = z.value)
 
-/-- 意味: `ROLLBACK` の終わり方。開いているトランザクションが無ければ、失敗。 -/
+/-- 意味: `ROLLBACK` の終わり方。開いているトランザクションが無ければ、失敗。変数（呼び出した側のものも）、関数、既定の時間帯は、いまのものでも、始まりのものでもよい。 -/
 def RolledBack (m : Memory) (o : Outcome) : Prop := match m.saved with
   | none => o = .failed m
-  | some s => ∃ vs, Each (Undone s.vars) m.vars vs ∧ o = .on { m with tables := s.tables, vars := vs, saved := none }
+  | some s => ∃ vs cs fs z, Each (Undone s.vars) m.vars vs ∧ Each (Each (Undone s.vars)) m.callers cs ∧ (fs = m.funs ∨ fs = s.funs) ∧ (z = m.zone ∨ z = s.zone) ∧
+      o = .on { m with tables := s.tables, vars := vs, callers := cs, funs := fs, zone := z, saved := none }
 
 /-- 意味: `BEGIN TRANSACTION` の終わり方。開いているものがあれば、失敗。始まりの時刻は、どれでもよい。 -/
 def Started (m : Memory) (o : Outcome) : Prop := match m.saved with
   | some _ => o = .failed m
-  | none => ∃ t, o = .on { m with saved := some ⟨m.tables, m.vars, t⟩ }
+  | none => ∃ t, o = .on { m with saved := some ⟨m.tables, m.vars ++ m.callers.flatten, m.funs, m.zone, t⟩ }
 
 /-- 意味: 外の処理の終わり方。結果は、始まる前の内容から決まり、すべて一緒に書かれる。失敗したときは、契約が述べるテーブルと変数の内容を決めない。 -/
 def World.Outside (m : Memory) (name : String) (args : List Expr) (ts ns : List String) : Outcome → Prop :=
-  answered (fun r => ∃ M, W.At m M ∧ ((∃ e, All (W.Eval M m) args (.error e) ∧ r = .error (some e)) ∨
-      ∃ vs x, All (W.Eval M m) args (.ok vs) ∧ W.outside name vs (m.tables.tables (W.before M)) x ∧ r = x.mapError fun _ => none)) fun r o =>
-    match r with
-    | .ok x => o = .on ({ m with tables := ts.zip x.1 ++ m.tables }.put (ns.zip x.2))
-    | .error (some _) => o = .failed m
-    | .error none => ∃ (cs : List (Option (List (List Value)))) (t : Memory), Touched ns m t ∧ o = .failed { t with tables := ts.zip cs ++ m.tables }
+  W.During m fun M => answered (All (fun e => told (W.Eval M m e)) args) fun r o => match r with
+    | .error _ => o = .failed m
+    | .ok vs => answered (told (W.outside name vs (m.tables.tables (W.before m.tables M)))) (fun x o => match x with
+      | .ok x => o = .on ({ m with tables := ts.zip x.1 ++ m.tables }.put (ns.zip x.2))
+      | .error _ => ∃ (cs : List (Option (List (List Value)))) (t : Memory), Touched ns m t ∧ o = .failed { t with tables := ts.zip cs ++ m.tables }) o
 
 /-! ## Procedures and computed texts -/
 
-/-- 意味: 引数 1 つの、手続きの始まりの値かエラー。OUT は NULL。変数を渡した INOUT は、その変数の値を、引数の型にしたもの。 -/
-def World.Passes (M : Meaning) (m : Memory) (a : Param × Argument) (r : Except Err Var) : Prop := match a.2 with
-  | .value e => a.1.gives = false ∧ ((∃ v, W.Given M m (a.1.type.getD e.type) e (.ok v) ∧ r = .ok ⟨a.1.name, a.1.type.getD e.type, v⟩) ∨
-      ∃ x, W.Given M m (a.1.type.getD e.type) e (.error x) ∧ r = .error x)
-  | .variable n => ∃ y, m.var? n = some y ∧
-      if a.1.reads then (∃ v, Converts M y.type (a.1.type.getD y.type) y.value (.ok v) ∧ r = .ok ⟨a.1.name, a.1.type.getD y.type, v⟩) ∨
-        ∃ x, Converts M y.type (a.1.type.getD y.type) y.value (.error x) ∧ r = .error x
-      else r = .ok ⟨a.1.name, a.1.type.getD y.type, none⟩
+/-- 意味: 引数 1 つの、手続きの始まりの値かエラー。OUT は NULL。変数を渡した INOUT は、その変数の値を、引数の型にしたもの。OUT と INOUT に変数でない式を渡すことと、見えない変数を渡すことには、意味を
+定めない。 -/
+def World.Passes (M : Meaning) (m : Memory) (a : Param × Argument) : Answer Var := match a.2 with
+  | .value e => if a.1.gives then fun r => r = none else
+      let t := a.1.type.getD e.type
+      Answer.next (W.Given M m t .keep e) fun v r => r = some (.ok { name := a.1.name, type := t, value := v })
+  | .variable n => match m.var? n with
+    | none => fun r => r = none
+    | some y =>
+      let t := a.1.type.getD y.type
+      Answer.next (if a.1.reads then Converts M (sameType y.type t) y.type t .keep y.value else fun r => ∃ x, Stored t none x ∧ r = some x) fun v r =>
+        r = some (.ok { name := a.1.name, type := t, value := v })
 
 /-- 意味: 手続きが値を返す引数と、受け取る変数の名前。 -/
 def givesBack (ps : List Param) (as : List Argument) : List (String × String) := (ps.zip as).filterMap fun a => match a.2 with
   | .variable n => if a.1.gives then some (a.1.name, n) else none
   | .value _ => none
 
-/-- 意味: 手続きが状態 `t` で終わった後、呼び出した側 `m` に戻った状態。変数は呼び出した側のもの。手続きの中で作った一時的な関数は、`k` が真なら残り、偽なら終わる。 -/
-def Memory.back (k : Bool) (m t : Memory) : Memory := { t with vars := m.vars, funs := if k then t.funs else m.funs, depth := m.depth }
+/-- 意味: 呼び出した側 `m` から、変数が `vs` だけの所に入った状態。 -/
+def Memory.enter (m : Memory) (vs : List Var) : Memory := { m with vars := vs, callers := m.vars :: m.callers }
 
-/-- 意味: 手続きの引数の終わりの値を、呼び出した側の変数に入れるときの、許される値の並びかエラー。 -/
-def World.Outs (m t : Memory) (l : List (String × String)) (r : Except Err (List Value)) : Prop := ∃ M xs ys, W.At t M ∧
-  t.found (l.map (·.1)) = some xs ∧ m.found (l.map (·.2)) = some ys ∧ AllConvert M (xs.map (·.type)) (xs.map (·.value)) ys r
+/-- 意味: 手続きが状態 `t` で終わった後、呼び出した側 `m` に戻った状態。変数は呼び出した側のもの。手続きの中で作った一時的な関数は、`k` が真なら残り、偽なら終わる。既定の時間帯は、`z` が真なら手続きの
+終わりのもの、偽なら呼び出したときのもの。 -/
+def Memory.back (k z : Bool) (m t : Memory) : Memory :=
+  { t with vars := t.callers.headD m.vars, callers := t.callers.tail, funs := if k then t.funs else m.funs, zone := if z then t.zone else m.zone, depth := m.depth }
 
-/-- 意味: 手続きの本体が `R` のように終わるときの、CALL の終わり方。RETURN は、普通の終わりと同じ。失敗したときは、値を返さない。中で作った関数が後に残るかどうかは、
-決めない。 -/
-def World.Returns (m : Memory) (l : List (String × String)) (R : Outcome → Prop) (o : Outcome) : Prop :=
-  ∃ k, (∃ t, (R (.on t) ∨ R (.returned t)) ∧ answered (W.Outs m t l) (Assigned (m.back k t) (l.map (·.2))) o) ∨ (∃ t, R (.failed t) ∧ o = .failed (m.back k t)) ∨
-    (∃ t, (R (.broke t) ∨ R (.again t)) ∧ o = .unknown) ∨ (R o ∧ o.open)
+/-- 意味: 状態 `t` の手続きの引数の終わりの値を、呼び出した側 `m` の変数に入れるときの、許される値の並びかエラー。受け取る変数の制限は、当てはめても、当てはめなくてもよい。 -/
+def Outs (M : Meaning) (m t : Memory) (l : List (String × String)) : Answer (List Value) := match t.found (l.map (·.1)), m.found (l.map (·.2)) with
+  | some xs, some ys => All (fun (a : Var × Var) r => ∃ b : Bool, Converts M (sameType a.1.type a.2.type) a.1.type a.2.type (if b then a.2.limit else .keep) a.1.value r) (xs.zip ys)
+  | _, _ => fun r => r = none
+
+/-- 意味: 状態 `t` に、`m` から始まった手続きの中で始まったトランザクションが、開いたままであること。 -/
+def Unclosed (m t : Memory) : Prop := t.saved.isSome = true ∧ t.saved ≠ m.saved
+
+/-- 意味: `m` から始まった手続きが状態 `t` で終わった後の状態。中で始まったトランザクションが開いていれば、開いたままでも、元に戻ってもよい。 -/
+def Closes (m t t' : Memory) : Prop := t' = t ∨ (Unclosed m t ∧ RolledBack t (.on t'))
+
+/-- 意味: 手続きの本体が `R` のように終わるときの、CALL の終わり方。
+
+* 普通に終われば、値を返して続く。RETURN は、普通の終わりと同じでも、スクリプトの全体を終えてもよい
+* 失敗すれば、値を返さずに失敗する
+* 中で始まったトランザクションが開いていれば、CALL が失敗してもよい -/
+def World.Returns (m : Memory) (l : List (String × String)) (R : Outcome → Prop) (o : Outcome) : Prop := ∃ k z,
+  (∃ t t', (R (.on t) ∨ R (.returned t)) ∧ Closes m t t' ∧ W.During t' (fun M => answered (Outs M (m.back k z t') t' l) (Assigned (m.back k z t') (l.map (·.2)))) o) ∨
+    (∃ t t', (R (.on t) ∨ R (.returned t)) ∧ Unclosed m t ∧ Closes m t t' ∧ o = .failed (m.back k z t')) ∨ (∃ t, R (.returned t) ∧ o = .returned (m.back k z t)) ∨
+    (∃ t t', R (.failed t) ∧ Closes m t t' ∧ o = .failed (m.back k z t')) ∨ (∃ t, (R (.broke t) ∨ R (.again t)) ∧ o = .unknown) ∨ (R o ∧ o.open)
 
 /-- 意味: 呼び出しの深さの上限。[PL] CALL: 50。 -/
 def depthLimit : Nat := 50
 
-/-- 意味: CALL の終わり方。`below` は、本体のすること。無い手続きと、深すぎる呼び出しは、失敗する。一番外側を数えるかどうかは書かれていないので、上限の 1 つ手前では、どちらも許す。 -/
+/-- A procedure the script did not make may be a stored one, so a CALL of it is `unknown` and not a failure, which a handler would turn into a success.
+
+意味: CALL の終わり方。`below` は、本体のすること。深すぎる呼び出しは失敗する。一番外側を数えるかどうかは書かれていないので、上限の 1 つ手前では、どちらも許す。スクリプトが作っていない手続きの
+することは、分からない。既定の時間帯は、呼び出した側のものでも、設定する前のものでもよい。 -/
 def World.Calls (below : Code → Memory → Outcome → Prop) (m : Memory) (name : String) (args : List Argument) (o : Outcome) : Prop :=
   (depthLimit ≤ m.depth + 1 ∧ o = .failed m) ∨ (m.depth < depthLimit ∧ match m.procs.lookup name with
-    | none => o = .failed m
-    | some p => if p.params.length = args.length then
-        answered (fun r => ∃ M, W.At m M ∧ All (W.Passes M m) (p.params.zip args) r) (fun r o => match r with
-          | .ok vs => W.Returns m (givesBack p.params args) (below p.body { m with vars := vs, depth := m.depth + 1 }) o
+    | none => o = .unknown
+    | some p => if p.params.length = args.length ∧ ((givesBack p.params args).map (·.2)).Nodup then
+        W.During m (fun M => answered (All (W.Passes M m) (p.params.zip args)) fun r o => match r with
+          | .ok vs => ∃ z, (z = m.zone ∨ z = none) ∧ W.Returns m (givesBack p.params args) (below p.body { m.enter vs with zone := z, depth := m.depth + 1 }) o
           | .error _ => o = .failed m) o
       else o = .failed m)
 
@@ -413,35 +614,44 @@ def usingName (i : Nat) : Option String → String
   | some n => "@" ++ n
   | none => "?" ++ toString i
 
-/-- 意味: `EXECUTE IMMEDIATE` の、文字列と USING の値かエラー。文字列が NULL なら「なし」。 -/
-def World.Text (m : Memory) (e : Expr) (us : List (Option String × Expr)) (r : Except Err (Option String × List Var)) : Prop := ∃ M, W.At m M ∧
-  ((∃ x, W.Eval M m e (.error x) ∧ r = .error x) ∨ (∃ x, All (fun (u : Option String × Expr) => W.Eval M m u.2) us (.error x) ∧ r = .error x) ∨
-    ∃ s vs, All (fun (u : Option String × Expr) => W.Eval M m u.2) us (.ok vs) ∧ (W.Eval M m e (.ok none) ∧ s = none ∨ ∃ t, W.Eval M m e (.ok (some (.str t))) ∧ s = some t) ∧
-      r = .ok (s, (us.zipIdx.zip vs).map fun u => ⟨usingName (u.1.2 + 1) u.1.1.1, u.1.1.2.type, u.2⟩))
+/-- 意味: USING の値 `vs` を持つ、文字列から見える変数。 -/
+def usingVars (us : List (Option String × Expr)) (vs : List Value) : List Var :=
+  (us.zipIdx.zip vs).map fun u => { name := usingName (u.1.2 + 1) u.1.1.1, type := u.1.1.2.type, value := u.2 }
+
+/-- 意味: `EXECUTE IMMEDIATE` の、文字列と USING の値かエラー。文字列が NULL なら、内側の「なし」。 -/
+def World.Text (M : Meaning) (m : Memory) (e : Expr) (us : List (Option String × Expr)) : Answer (Option String × List Var) :=
+  Answer.next (All (fun (a : Expr) => Answer.next (told (W.Eval M m a)) fun v r => ∃ x, Stored a.type v x ∧ r = some x) (e :: us.map (·.2))) fun vs r => match vs with
+    | none :: vs => r = some (.ok (none, usingVars us vs))
+    | some (.str t) :: vs => r = some (.ok (some t, usingVars us vs))
+    | _ => r = none
 
 /-- 意味: INTO のある `EXECUTE IMMEDIATE` の問い合わせの、変数ごとの値かエラー。`f` は、文字列から見える状態。行が無ければ NULL、1 行ならその値、2 行以上はエラー。 -/
-def World.Into (m f : Memory) (q : Stmt) (ns : List String) (r : Except Err (List Value)) : Prop := ∃ M, W.At f M ∧
-  ((∃ e, W.Query M f q (.error e) ∧ r = .error e) ∨ (W.Query M f q (.ok []) ∧ r = .ok (ns.map fun _ => none)) ∨
-    (∃ vs xs, W.Query M f q (.ok [vs]) ∧ m.found ns = some xs ∧ AllConvert M (q.output.map (·.2.type)) vs xs r) ∨
-    ∃ rows, W.Query M f q (.ok rows) ∧ 2 ≤ rows.length ∧ r = .error .manyRows)
+def World.Into (M : Meaning) (m f : Memory) (q : Stmt) (ns : List String) : Answer (List Value) := Answer.next (told (W.Query M f q)) fun rows r => match rows, m.found ns with
+  | [], _ => r = some (.ok (ns.map fun _ => none))
+  | [vs], some xs => AllConvert M (q.output.map fun c => (c.2.type, sameType c.2.type)) vs xs r
+  | [_], none => r = none
+  | _ :: _ :: _, _ => r = some (.error .manyRows)
 
-/-- 意味: `EXECUTE IMMEDIATE` の終わり方。文字列は、USING の値と一時テーブルだけを見て、変数を見ない。NULL と、読めない文字列は、失敗する。INTO があるのに問い合わせでなければ、失敗する。 -/
-def World.Executes (below : Code → Memory → Outcome → Prop) (m : Memory) (e : Expr) (ns : List String) (us : List (Option String × Expr)) : Outcome → Prop :=
-  answered (W.Text m e us) fun r o => match r with
+/-- 意味: `EXECUTE IMMEDIATE` の終わり方。文字列は、USING の値と一時テーブルだけを見て、変数を見ない。NULL では、失敗するか、何も行わない。文として読めない文字列は、失敗する。INTO があるのに問い合わせで
+なければ、失敗する。 -/
+def World.Executes (below : Code → Memory → Outcome → Prop) (m : Memory) (e : Expr) (ns : List String) (us : List (Option String × Expr)) (o : Outcome) : Prop :=
+  (depthLimit ≤ m.depth + 1 ∧ o = .failed m) ∨ (¬ ns.Nodup ∧ o = .failed m) ∨ W.During m (fun M => answered (W.Text M m e us) fun r o => match r with
     | .error _ => o = .failed m
-    | .ok (none, _) => o = .failed m
-    | .ok (some s, vs) =>
-      let f := { m with vars := vs }
-      match W.read f s with
-      | none => o = .failed m
-      | some (.query q) => if ns.length = 0 then answered (fun r => ∃ M, W.At f M ∧ W.Query M f q r) (fun r o => o = match r with
+    | .ok (none, _) => o = .failed m ∨ o = .on m ∨ o = .on (m.put (ns.map fun n => (n, none)))
+    | .ok (some s, vs) => match W.read (m.enter vs) s with
+      | .refused => o = .failed m
+      | .unknown => o = .unknown
+      | .query q => W.During (m.enter vs) (fun N => if ns.length = 0 then answered (told (W.Query N (m.enter vs) q)) fun r o => o = match r with
             | .ok _ => .on m
-            | .error _ => .failed m) o
-          else if ns.length = q.output.length then answered (W.Into m f q ns) (Assigned m ns) o
-          else o = .failed m
-      | some (.other p) => if ns.length = 0 then W.Returns m [] (below p f) o else o = .failed m
+            | .error _ => .failed m
+          else if ns.length = q.output.length then answered (W.Into N m (m.enter vs) q ns) (Assigned m ns)
+          else fun o => o = .failed m) o
+      | .other p => if ns.length = 0 then W.Returns m [] (below p (m.enter vs)) o else o = .failed m) o
 
 /-! ## Statements with other statements inside -/
+
+/-- 意味: 値 `v` を持つ、型 `u` の変数について、変数の中の値で `K` を行うこと。変数に入れられなければ、失敗。 -/
+def bound (u : Ty) (v : Value) (K : Value → Outcome → Prop) (m : Memory) (o : Outcome) : Prop := (∃ w, Stored u v (.ok w) ∧ K w o) ∨ ∃ e, Stored u v (.error e) ∧ o = .failed m
 
 /-- 意味: `R` が普通に終われば `Q` を続ける。ほかの終わり方なら、そこで終わる。 -/
 def andThen (R : Outcome → Prop) (Q : Memory → Outcome → Prop) (o : Outcome) : Prop := (∃ t, R (.on t) ∧ Q t o) ∨ (R o ∧ o.stops)
@@ -470,19 +680,22 @@ def withVar (R : Memory → Outcome → Prop) (x : Var) (m : Memory) : Outcome �
 def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory → Outcome → Prop
   | .skip, m => fun o => o = .on m
   | .seq p q, m => andThen (Code.Step below p m) fun t => Code.Step below q t
-  | .tables cs, m => answered (fun r => ∃ M, W.At m M ∧ W.Steps M m cs m.tables r) fun r o => o = wrote m r
-  | .function n d, m => fun o => o = .on { m with funs := (n, d) :: m.funs }
-  | .declare ns t v, m => fun o => if ns.any (fun n => (m.var? n).isSome) then o = .failed m else
-      answered (W.Declared m ns t v) (fun r o => match r with
-        | .ok vs => o = .on (m.declare ((t.or (v.map (·.type))).getD default) (ns.zip vs))
+  | .tables cs, m => fun o => (m.saved.isSome = true ∧ cs.any (fun c => c.barred != some false) = true ∧ o = .failed m) ∨
+      (¬ (m.saved.isSome = true ∧ cs.any (fun c => c.barred == some true) = true) ∧ W.During m (fun M => answered (W.Steps M m cs m.tables) fun r o => o = wrote m r) o)
+  | .function n mode temp d, m => fun o => (temp = true ∧ mode ≠ .new ∧ o = .failed m) ∨
+      if temp = false ∧ m.saved.isSome = true then o = .failed m
+      else Made (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs } o
+  | .declare ns t l v, m => fun o => if ns.any (fun n => (m.var? n).isSome) = true ∨ ¬ ns.Nodup then o = .failed m else
+      W.During m (fun M => answered (W.Declared M m ns t l v) fun r o => match r with
+        | .ok vs => o = .on (m.declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
         | .error _ => o = .failed m) o
   | .set n e, m => fun o => match m.var? n with
       | none => o = .failed m
-      | some x => answered (fun r => ∃ M, W.At m M ∧ W.Given M m x.type e r) (fun r => Assigned m [n] (r.map fun v => [v])) o
-  | .fields ns e, m => fun o => if ns.Nodup then answered (W.Fields m ns e) (Assigned m ns) o else o = .failed m
+      | some x => W.During m (fun M => answered (W.Given M m x.type x.limit e) fun r => Assigned m [n] (r.map fun v => [v])) o
+  | .fields ns e, m => fun o => if ns.Nodup then W.During m (fun M => answered (W.Fields M m ns e) (Assigned m ns)) o else o = .failed m
   | .ifs c yes no, m => W.Choice m c (Code.Step below yes m) (Code.Step below no m)
-  | .hold n e p, m => answered (fun r => ∃ M, W.At m M ∧ W.Eval M m e r) fun r o => match r with
-      | .ok v => withVar (fun t => Code.Step below p t) ⟨n, e.type, v⟩ m o
+  | .hold n e p, m => W.During m fun M => answered (told (W.Eval M m e)) fun r o => match r with
+      | .ok v => bound e.type v (fun w => withVar (fun t => Code.Step below p t) { name := n, type := e.type, value := w } m) m o
       | .error _ => o = .failed m
   | .raise _, m => fun o => o = .failed m
   | .block p, m => after (Memory.within m.vars.length) (Code.Step below p m)
@@ -491,20 +704,22 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
   | .repeats p c, m => fun o => turn (after (Memory.within m.vars.length) (Code.Step below p m)) (fun t => W.Choice t c (fun o => o = .on t) (below (.repeats p c) t)) o ∨
       ∃ t, after (Memory.within m.vars.length) (Code.Step below p m) (.again t) ∧ below (.repeats p c) t o
   | .loop p, m => turn (after (Memory.within m.vars.length) (Code.Step below p m)) (below (.loop p))
-  | .each n rows p, m => fun o => if (m.var? n).isSome then o = .failed m else answered (W.Listed m rows) (fun r o => match r with
-      | .ok l => rounds (fun vs t => withVar (fun u => Code.Step below p u) ⟨n, .struct rows.fields, some (.struct vs)⟩ t) l m o
+  | .each n rows p, m => fun o => ((m.var? n).isSome = true ∧ o = .failed m) ∨ W.During m (fun M => answered (W.Listed M m rows) fun r o => match r with
+      | .ok l => rounds (fun vs t => bound (.struct rows.fields) (some (.struct vs))
+          (fun w => withVar (fun u => Code.Step below p u) { name := n, type := .struct rows.fields, value := w } t) t) l m o
       | .error _ => o = .failed m) o
   | .leave, m => fun o => o = .broke m
   | .next, m => fun o => o = .again m
   | .return, m => fun o => o = .returned m
-  | .procedure n ps p, m => fun o => o = .on { m with procs := (n, ⟨ps, p⟩) :: m.procs }
+  | .procedure n mode ps p, m => fun o => if m.saved.isSome then o = .failed m
+      else Made (if (m.procs.lookup n).isSome then some true else none) mode m { m with procs := (n, ⟨ps, p⟩) :: m.procs } o
   | .call n as, m => W.Calls below m n as
   | .execute e ns us, m => W.Executes below m e ns us
   | .outside n as ts ns, m => W.Outside m n as ts ns
   | .start, m => Started m
   | .commit, m => fun o => o = if m.saved.isSome then .on { m with saved := none } else .failed m
   | .rollback, m => RolledBack m
-  | .zone e, m => answered (fun r => ∃ M, W.At m M ∧ W.Eval M m e r) fun r o => match r with
+  | .zone e, m => W.During m fun M => answered (told (W.Eval M m e)) fun r o => match r with
       | .ok v => (W.isZone v ∧ o = .on { m with zone := v }) ∨ (¬ W.isZone v ∧ o = .failed m)
       | .error _ => o = .failed m
 
@@ -540,7 +755,9 @@ def Outcome.result : Outcome → Option Result
 意味: スクリプトが、状態 `m` から始めて、結果 `r` で終わりうること。 -/
 def Code.Ends (p : Code) (m : Memory) (r : Result) : Prop := ∃ n o, p.Run W n m o ∧ o.result = some r
 
-/-- 意味: どれだけ追っても終わらない実行が許されること。 -/
+/-- For every depth there is a run that is still going there. That one single run goes on for ever is not said: the runs of different depths may be different ones.
+
+意味: どの深さまで追っても、まだ終わっていない実行が許されること。 -/
 def Code.Forever (p : Code) (m : Memory) : Prop := ∀ n, p.Run W n m .going
 
 end Flowtract.GoogleSql.Tree.Reference
