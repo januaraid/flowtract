@@ -380,12 +380,16 @@ def emptyTablePremise : String := Ask.full emptyTableAsks
 /-- 意味: `completeRunPremise` が、外部で確認するよう求めること。 -/
 def completeRunAsks : List Ask :=
   [
-    { en := "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies. Where a node waits for another only through an assertion, the run executes the assertion too."
-      ja := "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に実行される。ノードが、アサーションを通してだけほかのノードを待つなら、そのアサーションも実行される。"
+    { en := "A run executes every node of the dependency closure, in the order of their dependencies. Where a node waits for another only through an assertion, the run executes the assertion too."
+      ja := "実行は、依存閉包のすべてのノードを、依存の順に実行する。ノードが、アサーションを通してだけほかのノードを待つなら、そのアサーションも実行される。"
       more := "A new run of the whole closure after a failure is covered: it starts from the tables the failed run left, and the stated premises have to hold of them. A run of only the nodes that failed or were skipped (such as dbt retry), a run of another part of the closure and a run in another order are not covered: the tables are not those of the formal model."
-      moreJa := "失敗の後に、閉包の全体を新しく実行することは、検証の対象に含まれる。その実行は、失敗した実行が残した表から始まり、述べた前提は、その表について成り立たなければならない。失敗したノードと飛ばされたノードだけの実行（dbt retry など）、閉包のほかの一部だけの実行、違う順の実行は、対象に含まれない。表が、形式モデルのものではないからである。" } ]
+      moreJa := "失敗の後に、閉包の全体を新しく実行することは、検証の対象に含まれる。その実行は、失敗した実行が残した表から始まり、述べた前提は、その表について成り立たなければならない。失敗したノードと飛ばされたノードだけの実行（dbt retry など）、閉包のほかの一部だけの実行、違う順の実行は、対象に含まれない。表が、形式モデルのものではないからである。" },
+    { en := "No statement of the closure fails for a reason that the formal model does not have: a missing right, a quota, a limit or a failure of the service, a cancelled job, or something already in the warehouse that a statement cannot replace or change (such as a materialized view or an external table under the name of a node)."
+      ja := "依存閉包のどの文も、形式モデルに無い理由では失敗しない。権限の不足、割り当て、サービスの上限や障害、ジョブの取り消し、文が置き換えることも変えることもできないものが倉庫にすでに在ること（ノードの名前のマテリアライズドビューや外部テーブルなど）である。"
+      more := "Errors of the SQL itself that depend on the data are no part of this premise: that none occurs is what a verification has to prove."
+      moreJa := "データに依存する、SQL そのもののエラーは、この前提に含まれない。それが起きないことは、検証が証明しなければならないことである。" } ]
 
-/-- 意味: 閉包の実行が、依存の順に、最後まで成功することを、外部で確認する前提として述べる文。 -/
+/-- 意味: 閉包のすべてのノードが、依存の順に実行され、形式モデルに無い理由では失敗しないことを、外部で確認する前提として述べる文。SQL のエラーが起きないことは、含まない。 -/
 def completeRunPremise : String := Ask.full completeRunAsks
 
 /-- 意味: `compileStatePremise` が、外部で確認するよう求めること。 -/
@@ -471,6 +475,28 @@ def fullRefreshAsks : List Ask :=
 /-- 意味: dbt で、テーブル、ビュー、作り直さないモデルの SQL が、全件更新の指定に依存しないという前提の文。 -/
 def fullRefreshPremise : String := Ask.full fullRefreshAsks
 
+/-- 意味: `plainObjectsPremise` が、外部で確認するよう求めること。 -/
+def plainObjectsAsks : List Ask :=
+  [
+    { en := "Dataform: before the run there is, under the name of each table and each logical view of the closure, nothing, a table or a logical view."
+      ja := "Dataform：実行の前に、依存閉包の表と論理ビューのどの名前にも、何も無いか、表か論理ビューが在る。"
+      more := "Under such a name there is no materialized view, external table or snapshot. The tool does not know these kinds and goes on as if the name were free."
+      moreJa := "そうした名前に、マテリアライズドビュー、外部テーブル、スナップショットは無い。ツールは、これらの種類を知らず、名前に何も無いものとして進む。" } ]
+
+/-- 意味: Dataform の作るテーブルとビューの名前に、ツールの知らない種類のものが無いという前提の文。 -/
+def plainObjectsPremise : String := Ask.full plainObjectsAsks
+
+/-- 意味: `viewOverViewPremise` が、外部で確認するよう求めること。 -/
+def viewOverViewAsks : List Ask :=
+  [
+    { en := "dbt: if something stands under the name of a logical view of the closure when the run starts, before any hook, it is a logical view, or the run asks for a full refresh."
+      ja := "dbt：実行の始まり（どのフックよりも前）に、依存閉包の論理ビューの名前に何かが在れば、それは論理ビューであるか、実行が全件再作成を求めている。"
+      more := "Otherwise dbt stops at this model."
+      moreJa := "そうでなければ、dbt は、このモデルで止まる。" } ]
+
+/-- 意味: dbt の作る論理ビューの名前に、ビューでないものが無いという前提の文。 -/
+def viewOverViewPremise : String := Ask.full viewOverViewAsks
+
 /-- The premises of every later verification result about a target that the reading cannot
 establish and that have to be confirmed outside Flowtract.
 
@@ -478,7 +504,7 @@ establish and that have to be confirmed outside Flowtract.
 外で確認しなければならないことの一覧（決まった文）。成果物が、実行されるプロジェクトの公式の
 コンパイル結果そのものであること。依存閉包の外の処理（閉包の外のアクション・フック、ほかの
 プロジェクト、手作業の変更）が、閉包のテーブルに干渉しないこと。テーブルを作る・更新する処理が、
-枠組みの標準のものであること。途中で止まったジョブが送り直されないこと。Dataform が列を比べるために一時的に作る空のテーブルが、ほかの何にも使われないこと。閉包のノードが、依存の順に、すべて成功すること。期限によって行やテーブルが
+枠組みの標準のものであること。途中で止まったジョブが送り直されないこと。Dataform が列を比べるために一時的に作る空のテーブルが、ほかの何にも使われないこと。ノードの名前に、ツールが扱えない種類のものが無いこと。閉包のすべてのノードが、依存の順に実行され、形式モデルに無い理由では失敗しないこと。期限によって行やテーブルが
 消えないこと。dbt では、どのコンパイル結果がどの状態のものかという申告が正しい
 こと。ツールの版が調べた版でなければ、互換性。組み込みのマクロに取って代わりうるマクロがあれば、それが文を変えないこと。ノードごとに挙げる具体的な事項（設定、マクロ、版など）は
 `Reading.warnings` にある。これらは、成り立つことを Flowtract が確かめた事項ではない。 -/
@@ -491,8 +517,10 @@ def outsidePremises (r : Reading) : List String :=
     expirationPremise ] ++
   (if r.extraction.framework = .dbt then
     [ compileStatePremise,
-      fullRefreshPremise ]
-   else [ emptyTablePremise ]) ++
+      fullRefreshPremise,
+      viewOverViewPremise ]
+   else [ emptyTablePremise,
+      plainObjectsPremise ]) ++
   (if r.versionConfirmed then [] else
     [ versionPremise ]) ++
   if r.ownMacros then [ ownMacrosPremise ] else []
@@ -514,15 +542,18 @@ def RawNode.makesEmpty (n : RawNode) : Bool :=
   | some (.dataform d) => d.compared
   | _ => false
 
+/-- 意味: ツールが、名前に在るものを見てから、そこにテーブルか論理ビューを作るノードであること（操作と、マテリアライズドビューのほか）。 -/
+def RawNode.standsByName (n : RawNode) : Bool := n.kind == .table || n.kind == .view || n.kind == .incremental
+
 /-- The premises that speak about some nodes only.
 
 意味: 当たるノードがあるときだけ挙げる前提の文。 -/
-def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise]
+def nodePremises : List String := [retryPremise, compileStatePremise, fullRefreshPremise, emptyTablePremise, plainObjectsPremise, viewOverViewPremise]
 
 /-- 意味: `nodePremises` の文 `p` が、ノード `n` に当たるかどうか。ほかの文では、偽。 -/
 def RawNode.concerned (n : RawNode) (p : String) : Bool :=
   p == retryPremise && !n.sendsOne || p == compileStatePremise && n.incremental.isSome || p == fullRefreshPremise && n.refreshMatters ||
-    p == emptyTablePremise && n.makesEmpty
+    p == emptyTablePremise && n.makesEmpty || p == plainObjectsPremise && n.standsByName || p == viewOverViewPremise && n.kind == .view
 
 /-- 意味: 前提の文 `p` を、閉包のノード `nodes` に合わせたもの。一部のノードについての文（`nodePremises`）は、当たるノードがあるときだけ残す。ただし、
 dbt のコンパイル結果の状態についての文は、当たるノードが無ければ、SQL が変わらないことだけの文にする。期限についての文は、
@@ -1427,13 +1458,13 @@ theorem expiration_listed (r : Reading) : expirationPremise ∈ outsidePremises 
 set_option maxRecDepth 4000 in
 theorem expiration_general : expirationPremise ∉ nodePremises := by
   simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false, not_or]
-  exact ⟨Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl⟩
+  exact ⟨Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl, Ask.full_ne rfl⟩
 
 theorem concernedNodes_mem {r : Reading} {nodes : List RawNode} {n : RawNode} {p : String} (hn : n ∈ nodes) (hp : p ∈ outsidePremises r)
     (h : n.concerned p = true) : ∃ x ∈ concernedNodes r nodes, x.1 = p ∧ n.name ∈ x.2 := by
   have hm : p ∈ nodePremises := by
     simp only [RawNode.concerned, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
-    rcases h with ((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
+    rcases h with ((((⟨h, -⟩ | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩) | ⟨h, -⟩ <;> simp only [nodePremises, List.mem_cons, h, true_or, or_true]
   unfold concernedNodes
   exact ⟨_, List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hm, List.contains_iff_mem.2 hp⟩, rfl⟩, rfl, List.mem_map.2 ⟨n, List.mem_filter.2 ⟨hn, h⟩, rfl⟩⟩
 
@@ -1444,7 +1475,7 @@ theorem noInterference_kept (r : Reading) (nodes : List RawNode) (declared : Boo
   rcases closurePremises_spec r nodes declared noInterferencePremise (noInterference_listed r) with h | ⟨h, -⟩ | ⟨h, -⟩
   · exact h
   · simp only [nodePremises, List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
+    rcases h with h | h | h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
   · exact absurd h (Ask.full_ne rfl)
 
 /-- 題名: 操作 read が答えを届けたときの文は、どの報告でも、読み取りだけが成功し検証は行われていないことを述べる文で始まる
