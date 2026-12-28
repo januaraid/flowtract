@@ -50,6 +50,7 @@ def json (content : Json) : Json :=
 
 /-! The Japanese of the premises with names in them is found by templates built from the same asks. -/
 #guard (ReportJa.ja (existingSchemaText ⟨"p.d.t", [⟨some "a", .int64⟩, ⟨some "b", .string⟩]⟩)).isSome
+#guard (ReportJa.ja (Translate.evaluationsPremise ["JOIN (ANY_VALUE FROM p.d.t, p.d.u)", "UNNEST (LIMIT, RAND)"])).isSome
 #guard [Schema.Expiry.never, .anyRow, .partitions "day" .day 1000].all fun e =>
   (ReportJa.ja (Translate.inputSchemaStatement
     { table := "p.d.t_*", expires := e

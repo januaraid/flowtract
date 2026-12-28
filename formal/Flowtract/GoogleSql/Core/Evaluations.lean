@@ -6,8 +6,8 @@ import Flowtract.GoogleSql.Core.ViewReads
 # Flowtract.GoogleSql.Core.Evaluations — items of a join that may give other rows when they are computed again
 
 A join gives every row of one side the same evaluation of the other. The documentation lets the engine evaluate a volatile subquery once per row. Where both evaluations
-give the same rows, nothing is assumed; `Rel.loose` finds, from the form of the plan, the queries of which this is not known, and `Rel.crossed` the plans in which a join reads
-one. `Rel.steady_rows` and `Rel.crossed_sides` say what is known where there is none.
+give the same rows, nothing is assumed. `Rel.loose` finds, from the form of the plan, the queries of which this is not known; `Rel.shared` says for every operator of which inputs
+several rows may read one row; `Rel.met` lists the places of a plan where both come together, and `Rel.crossed` says whether there is one.
 -/
 
 namespace Flowtract.GoogleSql.Core
@@ -142,33 +142,84 @@ def Rel.base : Rel → Rel
   | .filter _ q | .apply _ _ _ q => q.base
   | q => q
 
-/-- 意味: 式 `e` が、いまの行の列を読まないこと。外側の問い合わせの列は読んでよい。 -/
-def Expr.standsAlone (e : Expr) : Bool := e.colsAll fun _ => false
+/-- 意味: サブクエリ `q` が、外側の行の列を読まないこと。 -/
+def Rel.closed (q : Rel) : Bool := q.outersAll fun _ => false
 
-/-- An UNNEST of an array that does not read the item before it joins the item with the elements. A subquery that can give other rows, computed for the rows of an item, is
-what a join looks like of which one side is computed again (`Tree.againScan`); the item is then the side that is computed once.
+/-- 意味: 1 つの行を、いくつもの行が読む所の種類。結合、`UNNEST`、外側の行を読む式の中のサブクエリ、1 つの行にいくつもの行を答えうる外部の表関数。 -/
+inductive Beside where
+  | join
+  | unnest
+  | subquery
+  | rows (f : Callee)
+  deriving DecidableEq, Repr
 
-意味: 計画の中のどこかで、`Rel.loose` の問い合わせが、結合の片側になっていること。その列を読まない配列の `UNNEST` の相手であるものと、`Rel.loose` のサブクエリを行ごとに計算するもとの
-問い合わせも、片側と数える。`v` は、`Rel.loose` であるビューの名前。ビューの中の結合は数えない。 -/
-def Rel.crossed (v : String → Bool) : Rel → Bool
-  | .scan _ | .values .. => false
-  | .join _ _ _ _ l r => (l.loose v || r.loose v) || (l.crossed v || r.crossed v)
-  | .apply _ _ l r => (l.loose v && r.base.loose v) || (l.crossed v || r.crossed v)
-  | .union l r => l.crossed v || r.crossed v
-  | .recur _ b st => b.crossed v || st.crossed fun n => !decide (n = workName) && v n
-  | .unnest e _ q => (e.standsAlone && q.loose v) || q.crossed v
-  | .filter _ q | .project _ q | .distinct q | .agg _ _ q | .window _ _ _ _ q | .limit _ _ q | .call _ _ _ q
-  | .rowwise _ _ _ _ q | .table _ _ q => q.crossed v
+/-- **The inputs of an operator of which several rows may read one row**, each together with something else: the partners of the row, the elements of an array, the rows of a
+subquery, the answers of a function. Said of every constructor, without a default case; `Rel.shared_of` (Core.ReadSeveral) proves that no other input is read so.
 
-/-- 意味: 計画の中で、結合の片側になっている問い合わせのすべて。片側の数え方は `Rel.crossed` と同じ。 -/
-def Rel.sides : Rel → List Rel
+What a subquery gave for the row (`Rel.base`) was computed again for that row and is not looked at. The rows a recursion found are a table when the next iteration reads them (query
+syntax: "GoogleSQL only materializes the results of recursive CTEs").
+
+意味: 演算の入力のうち、その 1 つの行を、いくつもの行が、それぞれ別のものと並べて読みうるもの。並べるものは、結合の相手の行、配列の要素、サブクエリの行、関数の答えの行である。行ごとに計算したサブクエリの列は除く。 -/
+def Rel.shared : Rel → List (Beside × Rel)
+  | .join _ _ _ _ l r => [(.join, l), (.join, r)]
+  | .unnest _ _ q => [(.unnest, q.base)]
+  | .apply _ _ sub q => if sub.closed then [] else [(.subquery, q.base)]
+  | .rowwise f _ _ _ q => [(.rows f, q.base)]
+  | .scan _ | .values .. | .filter _ _ | .project _ _ | .agg _ _ _ | .window _ _ _ _ _ | .union _ _ | .distinct _ | .limit _ _ _ | .call _ _ _ _
+  | .table _ _ _ | .recur _ _ _ => []
+
+/-- 意味: 計画の中の、1 つの行をいくつもの行が読む所のうち、読まれる側が `Rel.loose` であるもの。`v` は、`Rel.loose` であるビューの名前。ビューの中は含まない。 -/
+def Rel.met (v : String → Bool) : Rel → List (Beside × Rel)
   | .scan _ | .values .. => []
-  | .join _ _ _ _ l r => l :: r :: (l.sides ++ r.sides)
-  | .apply _ _ l r => (if l.loose fun _ => false then [r.base] else []) ++ (l.sides ++ r.sides)
-  | .union l r | .recur _ l r => l.sides ++ r.sides
-  | .unnest e _ q => (if e.standsAlone then [q] else []) ++ q.sides
-  | .filter _ q | .project _ q | .distinct q | .agg _ _ q | .window _ _ _ _ q | .limit _ _ q | .call _ _ _ q
-  | .rowwise _ _ _ _ q | .table _ _ q => q.sides
+  | .join k wl wr on l r => (Rel.join k wl wr on l r).shared.filter (·.2.loose v) ++ (l.met v ++ r.met v)
+  | .unnest e o q => (Rel.unnest e o q).shared.filter (·.2.loose v) ++ q.met v
+  | .apply k n sub q => (Rel.apply k n sub q).shared.filter (·.2.loose v) ++ (sub.met v ++ q.met v)
+  | .rowwise f cs is n q => (Rel.rowwise f cs is n q).shared.filter (·.2.loose v) ++ q.met v
+  | .union l r => l.met v ++ r.met v
+  | .recur _ b st => b.met v ++ st.met fun n => !decide (n = workName) && v n
+  | .filter _ q | .project _ q | .distinct q | .agg _ _ q | .window _ _ _ _ q | .limit _ _ q | .call _ _ _ q | .table _ _ q => q.met v
+
+/-- **Whether a query that may give other rows is read so somewhere.** Not counted are a loose query that is the only item of its FROM and a subquery in an expression that reads
+nothing of the row. Two reasons, one for each: beside a lone item there is no other row for which it could be computed again, so every row is read once; and the model already gives
+such a subquery other choices for every row (`Rel.den`, `.apply`), so its value is computed again for the row, also where the rows behind it (an `UNNEST` of the value) then read it.
+
+意味: 計画の中のどこかで、`Rel.loose` の問い合わせの 1 つの行を、いくつもの行が読みうること（`Rel.met` が空でないこと）。 -/
+def Rel.crossed (v : String → Bool) (q : Rel) : Bool := !(q.met v).isEmpty
+
+/-- 意味: 計画の中のすべての部分。計画そのものと、入力、サブクエリ、再帰の繰り返し、またその中のもの。 -/
+def Rel.parts : Rel → List Rel
+  | .scan n => [.scan n]
+  | .values ts rows => [.values ts rows]
+  | .join k wl wr on l r => .join k wl wr on l r :: (l.parts ++ r.parts)
+  | .apply k n sub q => .apply k n sub q :: (sub.parts ++ q.parts)
+  | .union l r => .union l r :: (l.parts ++ r.parts)
+  | .recur d b st => .recur d b st :: (b.parts ++ st.parts)
+  | .unnest e o q => .unnest e o q :: q.parts
+  | .filter p q => .filter p q :: q.parts
+  | .project es q => .project es q :: q.parts
+  | .distinct q => .distinct q :: q.parts
+  | .agg ks as q => .agg ks as q :: q.parts
+  | .window ps os f as q => .window ps os f as q :: q.parts
+  | .limit os n q => .limit os n q :: q.parts
+  | .call f cs as q => .call f cs as q :: q.parts
+  | .rowwise f cs is n q => .rowwise f cs is n q :: q.parts
+  | .table f cs q => .table f cs q :: q.parts
+
+section
+variable {v : String → Bool}
+private theorem none_met {α : Type} {a b : List α} : (!(a ++ b).isEmpty) = (!a.isEmpty || !b.isEmpty) := by cases a <;> simp
+theorem crossed_join {k wl wr on l r} : (Rel.join k wl wr on l r).crossed v = ((l.loose v || r.loose v) || (l.crossed v || r.crossed v)) := by
+  simp only [Rel.crossed, Rel.met, Rel.shared, List.filter]; cases l.loose v <;> cases r.loose v <;> simp [none_met]
+theorem crossed_unnest {e o q} : (Rel.unnest e o q).crossed v = (q.base.loose v || q.crossed v) := by
+  simp only [Rel.crossed, Rel.met, Rel.shared, List.filter]; cases q.base.loose v <;> simp
+theorem crossed_apply {k n sub q} : (Rel.apply k n sub q).crossed v = ((!sub.closed && q.base.loose v) || (sub.crossed v || q.crossed v)) := by
+  simp only [Rel.crossed, Rel.met, Rel.shared]; cases sub.closed <;> cases h : q.base.loose v <;> simp [List.filter, h, none_met]
+theorem crossed_rowwise {f cs is n q} : (Rel.rowwise f cs is n q).crossed v = (q.base.loose v || q.crossed v) := by
+  simp only [Rel.crossed, Rel.met, Rel.shared, List.filter]; cases q.base.loose v <;> simp
+theorem crossed_union {l r} : (Rel.union l r).crossed v = (l.crossed v || r.crossed v) := by exact none_met
+theorem crossed_recur {d b st} : (Rel.recur d b st).crossed v = (b.crossed v || st.crossed fun n => !decide (n = workName) && v n) := by
+  exact none_met
+end
 
 theorem aggTypes?_mem {D : Decls} {os ts : List SqlType} : ∀ {aggs : List AggCall} {us : List SqlType}, aggTypes? D os ts aggs = some us →
     ∀ a ∈ aggs, ∃ as t, Expr.types? os ts a.args = some as ∧ a.fn.type? D as = some t
@@ -390,50 +441,64 @@ theorem Rel.steady_rows {D : Decls} {w : World} {db : Database} (hw : w.Conforms
   | .rowwise .., _, _, hq, _, _, _, _, _, _, _, _, _ | .table .., _, _, hq, _, _, _, _, _, _, _, _, _
   | .recur .., _, _, hq, _, _, _, _, _, _, _, _, _ => by simp [Rel.loose] at hq
 
-theorem Rel.crossed_sides : ∀ {q : Rel}, (q.crossed fun _ => false) = false → ∀ r ∈ q.sides, (r.loose fun _ => false) = false
-  | .scan _, _, _, hr | .values .., _, _, hr => nomatch hr
-  | .join _ _ _ _ l r, h, x, hx => by
-    simp only [Rel.crossed, Bool.or_eq_false_iff] at h
-    simp only [Rel.sides, List.mem_cons, List.mem_append] at hx
-    rcases hx with rfl | rfl | hx | hx
-    · exact h.1.1
-    · exact h.1.2
-    · exact Rel.crossed_sides h.2.1 x hx
-    · exact Rel.crossed_sides h.2.2 x hx
-  | .apply _ _ l r, h, x, hx => by
-    simp only [Rel.crossed, Bool.or_eq_false_iff] at h
-    simp only [Rel.sides, List.mem_append] at hx
-    rcases hx with hx | hx | hx
-    · split at hx
-      · rename_i hl
-        rw [List.mem_singleton.1 hx]
-        simpa [hl] using h.1
+theorem Rel.self_parts (q : Rel) : q ∈ q.parts := by cases q <;> simp [Rel.parts]
+
+theorem Rel.crossed_parts : ∀ {q : Rel}, (q.crossed fun _ => false) = false → ∀ p ∈ q.parts, ∀ x ∈ p.shared, (x.2.loose fun _ => false) = false
+  | .scan _, _, p, hp, x, hx | .values .., _, p, hp, x, hx => by simp only [Rel.parts, List.mem_singleton] at hp; subst hp; cases hx
+  | .join k wl wr on l r, h, p, hp, x, hx => by
+    simp only [crossed_join, Bool.or_eq_false_iff] at h
+    simp only [Rel.parts, List.mem_cons, List.mem_append] at hp
+    rcases hp with rfl | hp | hp
+    · simp only [Rel.shared, List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl
+      · exact h.1.1
+      · exact h.1.2
+    · exact Rel.crossed_parts h.2.1 p hp x hx
+    · exact Rel.crossed_parts h.2.2 p hp x hx
+  | .apply k n l r, h, p, hp, x, hx => by
+    simp only [crossed_apply, Bool.or_eq_false_iff] at h
+    simp only [Rel.parts, List.mem_cons, List.mem_append] at hp
+    rcases hp with rfl | hp | hp
+    · simp only [Rel.shared] at hx
+      split at hx
       · cases hx
-    · exact Rel.crossed_sides h.2.1 x hx
-    · exact Rel.crossed_sides h.2.2 x hx
-  | .unnest e _ q, h, x, hx => by
-    simp only [Rel.crossed, Bool.or_eq_false_iff] at h
-    simp only [Rel.sides, List.mem_append] at hx
-    rcases hx with hx | hx
-    · split at hx
-      · rename_i he
+      · rename_i ha
         rw [List.mem_singleton.1 hx]
-        simpa [he] using h.1
-      · cases hx
-    · exact Rel.crossed_sides h.2 x hx
-  | .union l r, h, x, hx => by
-    simp only [Rel.crossed, Bool.or_eq_false_iff] at h
-    rcases List.mem_append.1 hx with hx | hx
-    · exact Rel.crossed_sides h.1 x hx
-    · exact Rel.crossed_sides h.2 x hx
-  | .recur _ l r, h, x, hx => by
-    simp only [Rel.crossed, Bool.or_eq_false_iff, Bool.and_false] at h
-    rcases List.mem_append.1 hx with hx | hx
-    · exact Rel.crossed_sides h.1 x hx
-    · exact Rel.crossed_sides h.2 x hx
-  | .filter _ q, h, x, hx | .project _ q, h, x, hx | .distinct q, h, x, hx | .agg _ _ q, h, x, hx
-  | .window _ _ _ _ q, h, x, hx | .limit _ _ q, h, x, hx | .call _ _ _ q, h, x, hx | .rowwise _ _ _ _ q, h, x, hx | .table _ _ q, h, x, hx =>
-    Rel.crossed_sides (q := q) h x hx
+        simpa [ha] using h.1
+    · exact Rel.crossed_parts h.2.1 p hp x hx
+    · exact Rel.crossed_parts h.2.2 p hp x hx
+  | .unnest e o q, h, p, hp, x, hx => by
+    simp only [crossed_unnest, Bool.or_eq_false_iff] at h
+    simp only [Rel.parts, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · rw [List.mem_singleton.1 hx]; exact h.1
+    · exact Rel.crossed_parts h.2 p hp x hx
+  | .rowwise f cs is n q, h, p, hp, x, hx => by
+    simp only [crossed_rowwise, Bool.or_eq_false_iff] at h
+    simp only [Rel.parts, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · rw [List.mem_singleton.1 hx]; exact h.1
+    · exact Rel.crossed_parts h.2 p hp x hx
+  | .union l r, h, p, hp, x, hx => by
+    simp only [crossed_union, Bool.or_eq_false_iff] at h
+    simp only [Rel.parts, List.mem_cons, List.mem_append] at hp
+    rcases hp with rfl | hp | hp
+    · cases hx
+    · exact Rel.crossed_parts h.1 p hp x hx
+    · exact Rel.crossed_parts h.2 p hp x hx
+  | .recur d l r, h, p, hp, x, hx => by
+    simp only [crossed_recur, Bool.or_eq_false_iff, Bool.and_false] at h
+    simp only [Rel.parts, List.mem_cons, List.mem_append] at hp
+    rcases hp with rfl | hp | hp
+    · cases hx
+    · exact Rel.crossed_parts h.1 p hp x hx
+    · exact Rel.crossed_parts h.2 p hp x hx
+  | .filter _ q, h, p, hp, x, hx | .project _ q, h, p, hp, x, hx | .distinct q, h, p, hp, x, hx | .agg _ _ q, h, p, hp, x, hx
+  | .window _ _ _ _ q, h, p, hp, x, hx | .limit _ _ q, h, p, hp, x, hx | .call _ _ _ q, h, p, hp, x, hx | .table _ _ q, h, p, hp, x, hx => by
+    simp only [Rel.parts, List.mem_cons] at hp
+    rcases hp with rfl | hp
+    · cases hx
+    · exact Rel.crossed_parts (q := q) h p hp x hx
 
 /-! ## Views in their places -/
 
@@ -464,46 +529,78 @@ theorem Rel.base_inline {w v : String → Bool} {m : String → Option Rel} (hv 
   | .project _ _, h | .join .., h | .agg .., h | .window .., h | .unnest .., h | .union .., h | .distinct _, h | .limit .., h | .call .., h
   | .rowwise .., h | .table .., h | .recur .., h => Rel.base_loose ((Rel.loose_inline hv _).trans h)
 
-/-- A plan with the views in their places is crossed only where the query is, or a view. -/
+theorem Rel.outers_inline {p : Nat → Bool} : ∀ {m : String → Option Rel} (q : Rel), (∀ n r, m n = some r → r.outersAll p = true) → q.outersAll p = true →
+    (q.inline m).outersAll p = true
+  | m, .scan n, hm, _ => by
+    show ((m n).getD (.scan n)).outersAll p = true
+    cases h : m n with
+    | none => rfl
+    | some r => exact hm n r h
+  | _, .values .., _, _ => rfl
+  | _, .filter _ q, hm, h | _, .project _ q, hm, h | _, .unnest _ _ q, hm, h | _, .agg _ _ q, hm, h | _, .window _ _ _ _ q, hm, h | _, .limit _ _ q, hm, h
+  | _, .call _ _ _ q, hm, h => by
+    simp only [Rel.outersAll, Bool.and_eq_true, Rel.inline] at h ⊢
+    exact ⟨h.1, Rel.outers_inline q hm h.2⟩
+  | _, .distinct q, hm, h | _, .apply _ _ _ q, hm, h | _, .rowwise _ _ _ _ q, hm, h | _, .table _ _ q, hm, h => Rel.outers_inline q hm h
+  | _, .join _ _ _ _ l r, hm, h => by
+    simp only [Rel.outersAll, Bool.and_eq_true, Rel.inline] at h ⊢
+    exact ⟨⟨h.1.1, Rel.outers_inline l hm h.1.2⟩, Rel.outers_inline r hm h.2⟩
+  | _, .union l r, hm, h => by
+    simp only [Rel.outersAll, Bool.and_eq_true, Rel.inline] at h ⊢
+    exact ⟨Rel.outers_inline l hm h.1, Rel.outers_inline r hm h.2⟩
+  | m, .recur _ l r, hm, h => by
+    simp only [Rel.outersAll, Bool.and_eq_true, Rel.inline] at h ⊢
+    refine ⟨Rel.outers_inline l hm h.1, Rel.outers_inline r (fun n x hx => ?_) h.2⟩
+    by_cases hn : n = workName
+    · simp [hn] at hx
+    · exact hm n x (by simpa [hn] using hx)
+
+/-- A plan with the views in their places is crossed only where the query is, or a view. `hc`: no view reads a row outside it. -/
 theorem Rel.crossed_inline : ∀ {w v : String → Bool} {m : String → Option Rel} (q : Rel), (∀ n, v n = ((m n).map (·.loose w)).getD (w n)) →
-    (∀ n r, m n = some r → r.crossed w = false) → w workName = false → q.crossed v = false → (q.inline m).crossed w = false
-  | w, v, m, .scan n, _, hm, _, _ => by
+    (∀ n r, m n = some r → r.crossed w = false) → (∀ n r, m n = some r → r.closed = true) → w workName = false → q.crossed v = false → (q.inline m).crossed w = false
+  | w, v, m, .scan n, _, hm, _, _, _ => by
     show ((m n).getD (.scan n)).crossed w = false
     cases h : m n with
     | none => rfl
     | some r => exact hm n r h
-  | _, _, _, .values .., _, _, _, _ => rfl
-  | _, _, _, .join _ _ _ _ l r, hv, hm, hw, h => by
-    simp only [Rel.crossed, Bool.or_eq_false_iff] at h
-    simp only [Rel.inline, Rel.crossed, Rel.loose_inline hv, h.1.1, h.1.2, Rel.crossed_inline l hv hm hw h.2.1, Rel.crossed_inline r hv hm hw h.2.2, Bool.or_self]
-  | w, v, m, .apply _ _ l r, hv, hm, hw, h => by
-    simp only [Rel.crossed, Bool.or_eq_false_iff] at h
-    have h0 : (l.loose v && (r.inline m).base.loose w) = false := by
-      cases hl : l.loose v with
-      | false => rfl
-      | true => simpa using Rel.base_inline hv (by simpa [hl] using h.1)
-    simp only [Rel.inline, Rel.crossed, Rel.loose_inline hv, h0, Rel.crossed_inline l hv hm hw h.2.1, Rel.crossed_inline r hv hm hw h.2.2, Bool.or_self]
-  | _, _, _, .unnest e _ q, hv, hm, hw, h => by
-    simp only [Rel.crossed, Bool.or_eq_false_iff] at h
-    simp only [Rel.inline, Rel.crossed, Rel.loose_inline hv, h.1, Rel.crossed_inline q hv hm hw h.2, Bool.or_self]
-  | _, _, _, .union l r, hv, hm, hw, h => by
-    simp only [Rel.crossed, Bool.or_eq_false_iff] at h
-    simp only [Rel.inline, Rel.crossed, Rel.crossed_inline l hv hm hw h.1, Rel.crossed_inline r hv hm hw h.2, Bool.or_self]
-  | w, v, m, .recur _ b st, hv, hm, hw, h => by
-    simp only [Rel.crossed, Bool.or_eq_false_iff] at h
+  | _, _, _, .values .., _, _, _, _, _ => rfl
+  | _, _, _, .join _ _ _ _ l r, hv, hm, hc, hw, h => by
+    simp only [crossed_join, Bool.or_eq_false_iff] at h
+    simp only [Rel.inline, crossed_join, Rel.loose_inline hv, h.1.1, h.1.2, Rel.crossed_inline l hv hm hc hw h.2.1, Rel.crossed_inline r hv hm hc hw h.2.2, Bool.or_self]
+  | w, v, m, .apply _ _ l r, hv, hm, hc, hw, h => by
+    simp only [crossed_apply, Bool.or_eq_false_iff] at h
+    have h0 : (!(l.inline m).closed && (r.inline m).base.loose w) = false := by
+      cases hl : l.closed with
+      | true => rw [show (l.inline m).closed = true from Rel.outers_inline l hc hl]; rfl
+      | false => rw [Rel.base_inline hv (by simpa [hl] using h.1), Bool.and_false]
+    simp only [Rel.inline, crossed_apply, h0, Rel.crossed_inline l hv hm hc hw h.2.1, Rel.crossed_inline r hv hm hc hw h.2.2, Bool.or_self]
+  | _, _, _, .unnest e _ q, hv, hm, hc, hw, h => by
+    simp only [crossed_unnest, Bool.or_eq_false_iff] at h
+    simp only [Rel.inline, crossed_unnest, Rel.base_inline hv h.1, Rel.crossed_inline q hv hm hc hw h.2, Bool.or_self]
+  | _, _, _, .rowwise _ _ _ _ q, hv, hm, hc, hw, h => by
+    simp only [crossed_rowwise, Bool.or_eq_false_iff] at h
+    simp only [Rel.inline, crossed_rowwise, Rel.base_inline hv h.1, Rel.crossed_inline q hv hm hc hw h.2, Bool.or_self]
+  | _, _, _, .union l r, hv, hm, hc, hw, h => by
+    simp only [crossed_union, Bool.or_eq_false_iff] at h
+    simp only [Rel.inline, crossed_union, Rel.crossed_inline l hv hm hc hw h.1, Rel.crossed_inline r hv hm hc hw h.2, Bool.or_self]
+  | w, v, m, .recur _ b st, hv, hm, hc, hw, h => by
+    simp only [crossed_recur, Bool.or_eq_false_iff] at h
     have e : (fun n => !decide (n = workName) && w n) = w := funext fun n => by by_cases hn : n = workName <;> simp [hn, hw]
-    simp only [Rel.inline, Rel.crossed, Rel.crossed_inline b hv hm hw h.1, Bool.false_or, e]
-    refine Rel.crossed_inline st (fun n => ?_) (fun n r hr => ?_) hw h.2
+    simp only [Rel.inline, crossed_recur, Rel.crossed_inline b hv hm hc hw h.1, Bool.false_or, e]
+    refine Rel.crossed_inline st (fun n => ?_) (fun n r hr => ?_) (fun n r hr => ?_) hw h.2
     · by_cases hn : n = workName
       · simp [hn, hw]
       · simp [hn, hv n]
     · by_cases hn : n = workName
       · simp [hn] at hr
       · exact hm n r (by simpa [hn] using hr)
-  | _, _, _, .filter _ q, hv, hm, hw, h | _, _, _, .project _ q, hv, hm, hw, h | _, _, _, .distinct q, hv, hm, hw, h
-  | _, _, _, .agg _ _ q, hv, hm, hw, h | _, _, _, .window _ _ _ _ q, hv, hm, hw, h
-  | _, _, _, .limit _ _ q, hv, hm, hw, h | _, _, _, .call _ _ _ q, hv, hm, hw, h | _, _, _, .rowwise _ _ _ _ q, hv, hm, hw, h
-  | _, _, _, .table _ _ q, hv, hm, hw, h => Rel.crossed_inline q hv hm hw h
+    · by_cases hn : n = workName
+      · simp [hn] at hr
+      · exact hc n r (by simpa [hn] using hr)
+  | _, _, _, .filter _ q, hv, hm, hc, hw, h | _, _, _, .project _ q, hv, hm, hc, hw, h | _, _, _, .distinct q, hv, hm, hc, hw, h
+  | _, _, _, .agg _ _ q, hv, hm, hc, hw, h | _, _, _, .window _ _ _ _ q, hv, hm, hc, hw, h
+  | _, _, _, .limit _ _ q, hv, hm, hc, hw, h | _, _, _, .call _ _ _ q, hv, hm, hc, hw, h
+  | _, _, _, .table _ _ q, hv, hm, hc, hw, h => Rel.crossed_inline q hv hm hc hw h
 
 /-! ## Conditions at their places -/
 
@@ -528,15 +625,108 @@ theorem Rel.push_base {v : String → Bool} : ∀ (q : Rel) (cs : List Expr), (q
   | .scan _, cs | .values .., cs | .window .., cs | .limit .., cs | .call .., cs | .rowwise .., cs | .table .., cs | .recur .., cs => by
     simp only [Rel.push, Rel.where_base, Rel.base, Rel.loose]
 
-/-- Placing the conditions changes nothing: the plan that is run is crossed where the query is. -/
-theorem Rel.push_crossed : ∀ {v : String → Bool} (q : Rel) (cs : List Expr), (q.push cs).crossed v = q.crossed v
-  | _, .filter _ q, cs => by simp only [Rel.push, Rel.push_crossed q, Rel.crossed]
-  | _, .join .inner _ _ _ l r, cs | _, .join .left _ _ _ l r, cs | _, .join .full _ _ _ l r, cs | _, .union l r, cs | _, .apply _ _ l r, cs
-  | _, .recur _ l r, cs => by
-    simp only [Rel.push, Rel.where_crossed, Rel.crossed, Rel.push_loose, Rel.push_base, Rel.push_crossed l, Rel.push_crossed r]
-  | _, .scan _, cs | _, .values .., cs => by simp only [Rel.push, Rel.where_crossed]
-  | _, .project _ q, cs | _, .distinct q, cs | _, .unnest _ _ q, cs | _, .agg _ _ q, cs | _, .window _ _ _ _ q, cs | _, .limit _ _ q, cs
-  | _, .call _ _ _ q, cs | _, .rowwise _ _ _ _ q, cs | _, .table _ _ q, cs => by
-    simp only [Rel.push, Rel.where_crossed, Rel.crossed, Rel.push_loose, Rel.push_crossed q]
+mutual
+theorem Expr.conjs_outers {p : Nat → Bool} : ∀ {e : Expr}, e.outersAll p = true → ∀ c ∈ e.conjs, c.outersAll p = true
+  | .conn false es, h, c, hc => Expr.conjsAll_outers (es := es) h c hc
+  | .conn true _, h, _, hc | .col _, h, _, hc | .outer _, h, _, hc | .call .., h, _, hc | .safe .., h, _, hc | .ite .., h, _, hc | .ifNull .., h, _, hc => by
+    simp only [Expr.conjs, List.mem_singleton] at hc; rw [hc]; exact h
+  | .lit _ _, _, _, hc => by
+    unfold Expr.conjs at hc
+    split at hc
+    · rename_i e; cases e
+    · cases hc
+    · rw [List.mem_singleton.1 hc]; rfl
+theorem Expr.conjsAll_outers {p : Nat → Bool} : ∀ {es : List Expr}, Expr.outersAllList p es = true → ∀ c ∈ Expr.conjsAll es, c.outersAll p = true
+  | [], _, _, hc => nomatch hc
+  | e :: es, h, c, hc => by
+    simp only [Expr.outersAllList, Bool.and_eq_true] at h
+    rcases List.mem_append.1 hc with hc | hc
+    · exact Expr.conjs_outers h.1 c hc
+    · exact Expr.conjsAll_outers h.2 c hc
+end
+
+mutual
+theorem Expr.drop_outers {p : Nat → Bool} {n : Nat} : ∀ e : Expr, (e.drop n).outersAll p = e.outersAll p
+  | .col _ | .outer _ | .lit _ _ => rfl
+  | .call _ as | .safe _ as | .conn _ as => Expr.dropList_outers as
+  | .ite c a b => by simp only [Expr.drop, Expr.outersAll, Expr.drop_outers c, Expr.drop_outers a, Expr.drop_outers b]
+  | .ifNull a b => by simp only [Expr.drop, Expr.outersAll, Expr.drop_outers a, Expr.drop_outers b]
+theorem Expr.dropList_outers {p : Nat → Bool} {n : Nat} : ∀ es : List Expr, Expr.outersAllList p (Expr.dropList n es) = Expr.outersAllList p es
+  | [] => rfl
+  | e :: es => by simp only [Expr.dropList, Expr.outersAllList, Expr.drop_outers e, Expr.dropList_outers es]
+end
+
+theorem Expr.outersList_iff {p : Nat → Bool} : ∀ {es : List Expr}, Expr.outersAllList p es = true ↔ ∀ e ∈ es, e.outersAll p = true
+  | [] => by simp [Expr.outersAllList]
+  | e :: es => by simp [Expr.outersAllList, Expr.outersList_iff (es := es)]
+
+theorem Rel.where_outers {p : Nat → Bool} {cs : List Expr} {q : Rel} (hc : ∀ c ∈ cs, c.outersAll p = true) (h : q.outersAll p = true) :
+    (Rel.where cs q).outersAll p = true := by
+  cases cs with
+  | nil => exact h
+  | cons c cs => exact Bool.and_eq_true_iff.2 ⟨Expr.outersList_iff.2 hc, h⟩
+
+/-- A condition is moved, and reads the same outer columns at its place. -/
+theorem Rel.push_outers {p : Nat → Bool} : ∀ (q : Rel) (cs : List Expr), (∀ c ∈ cs, c.outersAll p = true) → q.outersAll p = true → (q.push cs).outersAll p = true
+  | .filter e q, cs, hc, h => by
+    simp only [Rel.outersAll, Bool.and_eq_true] at h
+    exact Rel.push_outers q _ (fun c hm => (List.mem_append.1 hm).elim (Expr.conjs_outers h.1 c) (hc c)) h.2
+  | .join .inner wl wr on l r, cs, hc, h => by
+    simp only [Rel.outersAll, Bool.and_eq_true] at h
+    have all : ∀ c ∈ on.conjs ++ cs, c.outersAll p = true := fun c hm => (List.mem_append.1 hm).elim (Expr.conjs_outers h.1.1 c) (hc c)
+    simp only [Rel.push, Rel.outersAll, Bool.and_eq_true]
+    refine ⟨⟨Expr.outersList_iff.2 fun c hm => all c ?_, Rel.push_outers l _ (fun c hm => all c ?_) h.1.2⟩, Rel.push_outers r _ (fun c hm => ?_) h.2⟩
+    · exact (List.mem_filter.1 hm).1
+    · exact (List.mem_filter.1 hm).1
+    · obtain ⟨d, hd, rfl⟩ := List.mem_map.1 hm
+      rw [Expr.drop_outers]; exact all d (List.mem_filter.1 hd).1
+  | .join .left _ _ _ l r, cs, hc, h | .join .full _ _ _ l r, cs, hc, h => by
+    simp only [Rel.outersAll, Bool.and_eq_true] at h
+    refine Rel.where_outers hc ?_
+    simp only [Rel.outersAll, Bool.and_eq_true]
+    exact ⟨⟨h.1.1, Rel.push_outers l [] nofun h.1.2⟩, Rel.push_outers r [] nofun h.2⟩
+  | .union l r, cs, hc, h | .recur _ l r, cs, hc, h => by
+    simp only [Rel.outersAll, Bool.and_eq_true] at h
+    refine Rel.where_outers hc ?_
+    simp only [Rel.outersAll, Bool.and_eq_true]
+    exact ⟨Rel.push_outers l [] nofun h.1, Rel.push_outers r [] nofun h.2⟩
+  | .scan _, _, hc, _ | .values .., _, hc, _ => Rel.where_outers hc rfl
+  | .project _ q, cs, hc, h | .unnest _ _ q, cs, hc, h | .agg _ _ q, cs, hc, h | .window _ _ _ _ q, cs, hc, h | .limit _ _ q, cs, hc, h | .call _ _ _ q, cs, hc, h => by
+    simp only [Rel.outersAll, Bool.and_eq_true] at h
+    refine Rel.where_outers hc ?_
+    simp only [Rel.outersAll, Bool.and_eq_true]
+    exact ⟨h.1, Rel.push_outers q [] nofun h.2⟩
+  | .distinct q, _, hc, h | .apply _ _ _ q, _, hc, h | .rowwise _ _ _ _ q, _, hc, h | .table _ _ q, _, hc, h =>
+    Rel.where_outers hc (Rel.push_outers q [] nofun h)
+
+/-- The plan that is run, with the conditions at their places, is crossed only where the query is. -/
+theorem Rel.push_crossed : ∀ {v : String → Bool} (q : Rel) (cs : List Expr), q.crossed v = false → (q.push cs).crossed v = false
+  | _, .filter _ q, _, h => Rel.push_crossed q _ h
+  | _, .join .inner _ _ _ l r, cs, h | _, .join .left _ _ _ l r, cs, h | _, .join .full _ _ _ l r, cs, h => by
+    simp only [crossed_join, Bool.or_eq_false_iff] at h
+    simp only [Rel.push, Rel.where_crossed, crossed_join, Rel.push_loose, h.1.1, h.1.2, Rel.push_crossed l _ h.2.1, Rel.push_crossed r _ h.2.2, Bool.or_self]
+  | v, .apply _ _ l r, cs, h => by
+    simp only [crossed_apply, Bool.or_eq_false_iff] at h
+    have h0 : (!(l.push []).closed && (r.push []).base.loose v) = false := by
+      rw [Rel.push_base]
+      cases hl : l.closed with
+      | true => rw [show (l.push []).closed = true from Rel.push_outers l [] nofun hl]; rfl
+      | false => rw [show r.base.loose v = false by simpa [hl] using h.1, Bool.and_false]
+    simp only [Rel.push, Rel.where_crossed, crossed_apply, h0, Rel.push_crossed l _ h.2.1, Rel.push_crossed r _ h.2.2, Bool.or_self]
+  | _, .union l r, cs, h => by
+    simp only [crossed_union, Bool.or_eq_false_iff] at h
+    simp only [Rel.push, Rel.where_crossed, crossed_union, Rel.push_crossed l _ h.1, Rel.push_crossed r _ h.2, Bool.or_self]
+  | _, .recur _ l r, cs, h => by
+    simp only [crossed_recur, Bool.or_eq_false_iff] at h
+    simp only [Rel.push, Rel.where_crossed, crossed_recur, Rel.push_crossed l _ h.1, Rel.push_crossed r _ h.2, Bool.or_self]
+  | _, .unnest _ _ q, cs, h => by
+    simp only [crossed_unnest, Bool.or_eq_false_iff] at h
+    simp only [Rel.push, Rel.where_crossed, crossed_unnest, Rel.push_base, h.1, Rel.push_crossed q _ h.2, Bool.or_self]
+  | _, .rowwise _ _ _ _ q, cs, h => by
+    simp only [crossed_rowwise, Bool.or_eq_false_iff] at h
+    simp only [Rel.push, Rel.where_crossed, crossed_rowwise, Rel.push_base, h.1, Rel.push_crossed q _ h.2, Bool.or_self]
+  | _, .scan _, cs, _ | _, .values .., cs, _ => by simp only [Rel.push, Rel.where_crossed]; rfl
+  | _, .project _ q, cs, h | _, .distinct q, cs, h | _, .agg _ _ q, cs, h | _, .window _ _ _ _ q, cs, h | _, .limit _ _ q, cs, h
+  | _, .call _ _ _ q, cs, h | _, .table _ _ q, cs, h => (Rel.where_crossed cs _).trans (Rel.push_crossed q [] h)
 
 end Flowtract.GoogleSql.Core
