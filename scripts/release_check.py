@@ -8,7 +8,7 @@ For every archive (flowtract-<version>-<target>.zip or .tar.gz, with its file <a
   1. the SHA-256 of the archive is the one its .sha256 file states;
   2. the archive unpacks to exactly one top directory named like the archive, has no link, no absolute
      path and no path that leaves that directory;
-  3. what a release has to contain is there: the five executables, the compiled formal package, LICENSE,
+  3. what a release has to contain is there: the five executables, LICENSE,
      NOTICE, THIRD-PARTY-NOTICES.md, the licence directories of the analyzer module, of the Lean runtime and of
      the Rust packages (with every licence file analyzer/THIRD-PARTY-NOTICES.md names), VERSION, README.txt, the
      sample; and nothing is there that this list does not know (a file in an unexpected place fails). LICENSE,
@@ -182,7 +182,7 @@ def check(archive, allow_git, listing, facts):
                 print(f"  {p.stat().st_size:>12}  {r}")
 
         # 3. what has to be there, and nothing unknown
-        required = {f"bin/{e}{suffix}" for e in EXECUTABLES} | TOP_FILES | {"lib/lean/Flowtract.olean"}
+        required = {f"bin/{e}{suffix}" for e in EXECUTABLES} | TOP_FILES
         required |= {f"licenses/lean/{f}" for f in LEAN_LICENCES}
         required |= {"licenses/viewer-module/NOTICES.txt", "licenses/analyzer-module/THIRD-PARTY-NOTICES.md", "licenses/rust-crates/PACKAGES.md",
                      "licenses/rust-crates/rust-std/COPYRIGHT-library.html"}
@@ -198,7 +198,6 @@ def check(archive, allow_git, listing, facts):
             known = (
                 (len(parts) == 1 and r in TOP_FILES)
                 or (parts[0] == "bin" and r in {f"bin/{e}{suffix}" for e in EXECUTABLES})
-                or (parts[:2] == ["lib", "lean"] and r.endswith(".olean") and (parts[2] == "Flowtract.olean" or parts[2] == "Flowtract"))
                 or (parts[0] == "licenses" and len(parts) > 2 and parts[1] in ("analyzer-module", "viewer-module", "lean", "rust-crates"))
                 or (parts[:2] == ["examples", "shop"] and len(parts) > 3 and parts[2] in ("dataform", "dbt", "artifacts"))
                 or (parts[:3] == ["examples", "shop", "artifacts"] and len(parts) == 4)
@@ -207,8 +206,6 @@ def check(archive, allow_git, listing, facts):
             )
             if not known:
                 problems.append(f"{r}: a file this check does not expect in a release")
-        if len([r for r in relative if r.startswith("lib/lean/Flowtract/")]) < 50:
-            problems.append("lib/lean/Flowtract has fewer than 50 compiled modules: the formal package is not complete")
         # the licence files the analyzer notices name are the ones shipped, byte for byte the ones of this checkout
         for f in named_licence_files():
             shipped = relative.get(f"licenses/analyzer-module/LICENSES/{f}")

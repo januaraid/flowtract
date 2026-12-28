@@ -35,74 +35,74 @@ def Head.isMarked (h : Head) : Bool := h.notes.head? = some "$again"
 
 mutual
 /-- 意味: 式の値に関わる、式の中の関数と `WITH` の名前の一覧。 -/
-def Expr.uses : Expr → List Dep
+def Expr.deps : Expr → List Dep
   | .lit .. | .col .. => []
-  | .call f _ as => .fn f :: Exprs.uses as
-  | .cast _ a _ => a.uses
-  | .makeStruct _ as => Exprs.uses as
-  | .getField _ a _ => a.uses
-  | .withExpr _ _ _ b => b.uses
-  | .subquery _ _ _ none s => s.uses
-  | .subquery _ _ _ (some a) s => a.uses ++ s.uses
-def Exprs.uses : List Expr → List Dep
+  | .call f _ as => .fn f :: Exprs.deps as
+  | .cast _ a _ => a.deps
+  | .makeStruct _ as => Exprs.deps as
+  | .getField _ a _ => a.deps
+  | .withExpr _ _ _ b => b.deps
+  | .subquery _ _ _ none s => s.deps
+  | .subquery _ _ _ (some a) s => a.deps ++ s.deps
+def Exprs.deps : List Expr → List Dep
   | [] => []
-  | a :: as => a.uses ++ Exprs.uses as
-def Expr.uses? : Option Expr → List Dep
+  | a :: as => a.deps ++ Exprs.deps as
+def Expr.deps? : Option Expr → List Dep
   | none => []
-  | some a => a.uses
-def Computed.uses : List (Col × Expr) → List Dep
+  | some a => a.deps
+def Computed.deps : List (Col × Expr) → List Dep
   | [] => []
-  | (_, a) :: as => a.uses ++ Computed.uses as
-def Aggs.uses : List (Col × Agg) → List Dep
+  | (_, a) :: as => a.deps ++ Computed.deps as
+def Aggs.deps : List (Col × Agg) → List Dep
   | [] => []
-  | (_, .mk f _ as _ _ _ _ _) :: rest => .fn f :: (Exprs.uses as ++ Aggs.uses rest)
-def Calls.uses : List Agg → List Dep
+  | (_, .mk f _ as _ _ _ _ _) :: rest => .fn f :: (Exprs.deps as ++ Aggs.deps rest)
+def Calls.deps : List Agg → List Dep
   | [] => []
-  | .mk f _ as _ _ _ _ _ :: rest => .fn f :: (Exprs.uses as ++ Calls.uses rest)
-def Wins.uses : List (Col × Win) → List Dep
+  | .mk f _ as _ _ _ _ _ :: rest => .fn f :: (Exprs.deps as ++ Calls.deps rest)
+def Wins.deps : List (Col × Win) → List Dep
   | [] => []
-  | (_, .mk f _ as _ _ _) :: rest => .fn f :: (Exprs.uses as ++ Wins.uses rest)
-def Groups.uses : List WinGroup → List Dep
+  | (_, .mk f _ as _ _ _) :: rest => .fn f :: (Exprs.deps as ++ Wins.deps rest)
+def Groups.deps : List WinGroup → List Dep
   | [] => []
-  | .mk _ _ fs :: rest => Wins.uses fs ++ Groups.uses rest
-def TvfArgs.uses : List TvfArg → List Dep
+  | .mk _ _ fs :: rest => Wins.deps fs ++ Groups.deps rest
+def TvfArgs.deps : List TvfArg → List Dep
   | [] => []
-  | .scalar e :: as => e.uses ++ TvfArgs.uses as
-  | .relation s _ :: as => s.uses ++ TvfArgs.uses as
-  | .model .. :: as => TvfArgs.uses as
-def Entries.uses : List (String × Scan) → List Dep
+  | .scalar e :: as => e.deps ++ TvfArgs.deps as
+  | .relation s _ :: as => s.deps ++ TvfArgs.deps as
+  | .model .. :: as => TvfArgs.deps as
+def Entries.deps : List (String × Scan) → List Dep
   | [] => []
-  | (_, s) :: es => s.uses ++ Entries.uses es
-def Inputs.uses : List (Scan × List Col) → List Dep
+  | (_, s) :: es => s.deps ++ Entries.deps es
+def Inputs.deps : List (Scan × List Col) → List Dep
   | [] => []
-  | (s, _) :: is => s.uses ++ Inputs.uses is
-def Scan.uses? : Option Scan → List Dep
+  | (s, _) :: is => s.deps ++ Inputs.deps is
+def Scan.deps? : Option Scan → List Dep
   | none => []
-  | some s => s.uses
+  | some s => s.deps
 /-- 意味: 走査の結果に関わる、走査の中の関数、`WITH` の名前、`TABLESAMPLE` の一覧。 -/
-def Scan.uses : Scan → List Dep
+def Scan.deps : Scan → List Dep
   | .singleRow _ | .table .. | .recursiveRef _ => []
-  | .filter _ i p => i.uses ++ p.uses
-  | .project _ cs i => i.uses ++ Computed.uses cs
-  | .join _ _ l r on _ => l.uses ++ (r.uses ++ Expr.uses? on)
-  | .aggregate _ i ks as => i.uses ++ (Computed.uses ks ++ Aggs.uses as)
-  | .grouping _ _ _ _ _ _ b => b.uses
-  | .keyed _ _ b => b.uses
-  | .analytic _ i gs => i.uses ++ Groups.uses gs
-  | .setOp _ _ is => Inputs.uses is
-  | .array _ i as _ _ on _ => Scan.uses? i ++ (Exprs.uses as ++ Expr.uses? on)
-  | .withs _ es q => Entries.uses es ++ q.uses
+  | .filter _ i p => i.deps ++ p.deps
+  | .project _ cs i => i.deps ++ Computed.deps cs
+  | .join _ _ l r on _ => l.deps ++ (r.deps ++ Expr.deps? on)
+  | .aggregate _ i ks as => i.deps ++ (Computed.deps ks ++ Aggs.deps as)
+  | .grouping _ _ _ _ _ _ b => b.deps
+  | .keyed _ _ b => b.deps
+  | .analytic _ i gs => i.deps ++ Groups.deps gs
+  | .setOp _ _ is => Inputs.deps is
+  | .array _ i as _ _ on _ => Scan.deps? i ++ (Exprs.deps as ++ Expr.deps? on)
+  | .withs _ es q => Entries.deps es ++ q.deps
   | .withRef _ n => [.name n]
-  | .recursive _ b st => Inputs.uses b ++ Inputs.uses st
-  | .tvf _ n _ _ _ as _ sig => .fn ⟨n, sig, false⟩ :: TvfArgs.uses as
-  | .pivot _ i ks calls t vs _ => i.uses ++ (Computed.uses ks ++ (Calls.uses calls ++ (t.uses ++ Exprs.uses vs)))
-  | .unpivot _ i _ _ _ _ ps _ => i.uses ++ Computed.uses ps
-  | .sample _ i _ _ _ => .sample :: i.uses
-  | .orderBy _ i _ | .limit _ i _ _ => i.uses
+  | .recursive _ b st => Inputs.deps b ++ Inputs.deps st
+  | .tvf _ n _ _ _ as _ sig => .fn ⟨n, sig, false⟩ :: TvfArgs.deps as
+  | .pivot _ i ks calls t vs _ => i.deps ++ (Computed.deps ks ++ (Calls.deps calls ++ (t.deps ++ Exprs.deps vs)))
+  | .unpivot _ i _ _ _ _ ps _ => i.deps ++ Computed.deps ps
+  | .sample _ i _ _ _ => .sample :: i.deps
+  | .orderBy _ i _ | .limit _ i _ _ => i.deps
 end
 
 /-- 意味: 走査が、計算のたびに違う結果になりうること。`vol` は、同じ引数に違う値を返しうる関数。`V` は、そのような問い合わせに付いた `WITH` の名前。 -/
-def Scan.varies (vol : Fn → Bool) (V : List String) (s : Scan) : Bool := s.uses.any fun
+def Scan.varies (vol : Fn → Bool) (V : List String) (s : Scan) : Bool := s.deps.any fun
   | .fn f => vol f
   | .name n => V.contains n
   | .sample => true
@@ -151,7 +151,7 @@ def longerName (us : List Dep) : String := String.ofList (List.replicate (longes
 
 /-- 意味: 項目 `a` の行ごとに項目 `b` を計算し直す結合。`keepA` と `keepB` は、相手の無い行を残すかどうか。 -/
 def againScan (h : Head) (a b : Scan) (on : Expr) (keepA keepB : Bool) : Scan :=
-  let na := longerName (a.uses ++ (b.uses ++ on.uses))
+  let na := longerName (a.deps ++ (b.deps ++ on.deps))
   let nb := na ++ "#"
   let v : Col := ⟨freshId (a.head.cols ++ b.head.cols ++ h.all ++ on.around.map (·.1)), "$again", "row", elementRow b.head.cols⟩
   let f : Col := ⟨v.id, "$again", "partner", boolT⟩

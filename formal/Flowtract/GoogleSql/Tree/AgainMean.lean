@@ -87,86 +87,86 @@ theorem Clear.right {us vs : List Dep} (h : Clear N (us ++ vs)) : Clear N vs := 
 theorem Clear.tail {u : Dep} {us : List Dep} (h : Clear N (u :: us)) : Clear N us := fun n hn => h n (List.mem_cons_of_mem _ hn)
 
 mutual
-theorem Expr.off : ∀ (a : Expr) {x x' : Ctx}, Clear N a.uses → Ctx.Off M N x x' → Expr.Same M x x' a a
+theorem Expr.off : ∀ (a : Expr) {x x' : Ctx}, Clear N a.deps → Ctx.Off M N x x' → Expr.Same M x x' a a
   | .lit t l e i, _, _, _, _ => lit_same t l e i
   | .col c b, _, _, _, _ => col_same c b
-  | .call f t as, _, _, c, h => call_same f t (Exprs.off as (by unfold Expr.uses at c; exact c.tail) h)
-  | .cast t a s, _, _, c, h => cast_same t s (Expr.off a (by unfold Expr.uses at c; exact c) h)
-  | .makeStruct t as, _, _, c, h => makeStruct_same t (Exprs.off as (by unfold Expr.uses at c; exact c) h)
-  | .getField t a i, _, _, c, h => getField_same t i (Expr.off a (by unfold Expr.uses at c; exact c) h)
-  | .withExpr t vs a b, _, _, c, h => withExpr_same t vs a (Expr.off b (by unfold Expr.uses at c; exact c) h)
-  | .subquery t k ps none s, _, _, c, h => subquery_same t k ps (i := none) (i' := none) trivial (Scan.off s (by unfold Expr.uses at c; exact c) h)
+  | .call f t as, _, _, c, h => call_same f t (Exprs.off as (by unfold Expr.deps at c; exact c.tail) h)
+  | .cast t a s, _, _, c, h => cast_same t s (Expr.off a (by unfold Expr.deps at c; exact c) h)
+  | .makeStruct t as, _, _, c, h => makeStruct_same t (Exprs.off as (by unfold Expr.deps at c; exact c) h)
+  | .getField t a i, _, _, c, h => getField_same t i (Expr.off a (by unfold Expr.deps at c; exact c) h)
+  | .withExpr t vs a b, _, _, c, h => withExpr_same t vs a (Expr.off b (by unfold Expr.deps at c; exact c) h)
+  | .subquery t k ps none s, _, _, c, h => subquery_same t k ps (i := none) (i' := none) trivial (Scan.off s (by unfold Expr.deps at c; exact c) h)
   | .subquery t k ps (some a) s, _, _, c, h =>
-    subquery_same t k ps (i := some a) (i' := some a) (Expr.off a (by unfold Expr.uses at c; exact c.left) h) (Scan.off s (by unfold Expr.uses at c; exact c.right) h)
-theorem Exprs.off : ∀ (as : List Expr) {x x' : Ctx}, Clear N (Exprs.uses as) → Ctx.Off M N x x' → Each (Expr.Same M x x') as as
+    subquery_same t k ps (i := some a) (i' := some a) (Expr.off a (by unfold Expr.deps at c; exact c.left) h) (Scan.off s (by unfold Expr.deps at c; exact c.right) h)
+theorem Exprs.off : ∀ (as : List Expr) {x x' : Ctx}, Clear N (Exprs.deps as) → Ctx.Off M N x x' → Each (Expr.Same M x x') as as
   | [], _, _, _, _ => trivial
-  | a :: as, _, _, c, h => ⟨Expr.off a (by unfold Exprs.uses at c; exact c.left) h, Exprs.off as (by unfold Exprs.uses at c; exact c.right) h⟩
-theorem Expr.off? : ∀ (a : Option Expr) {x x' : Ctx}, Clear N (Expr.uses? a) → Ctx.Off M N x x' → OptSame (Expr.Same M x x') a a
+  | a :: as, _, _, c, h => ⟨Expr.off a (by unfold Exprs.deps at c; exact c.left) h, Exprs.off as (by unfold Exprs.deps at c; exact c.right) h⟩
+theorem Expr.off? : ∀ (a : Option Expr) {x x' : Ctx}, Clear N (Expr.deps? a) → Ctx.Off M N x x' → OptSame (Expr.Same M x x') a a
   | none, _, _, _, _ => trivial
-  | some a, _, _, c, h => Expr.off a (by unfold Expr.uses? at c; exact c) h
-theorem Computed.off : ∀ (cs : List (Col × Expr)) {x x' : Ctx}, Clear N (Computed.uses cs) → Ctx.Off M N x x' → ComputedSame M x x' cs cs
+  | some a, _, _, c, h => Expr.off a (by unfold Expr.deps? at c; exact c) h
+theorem Computed.off : ∀ (cs : List (Col × Expr)) {x x' : Ctx}, Clear N (Computed.deps cs) → Ctx.Off M N x x' → ComputedSame M x x' cs cs
   | [], _, _, _, _ => trivial
-  | (_, a) :: as, _, _, c, h => ⟨⟨rfl, Expr.off a (by unfold Computed.uses at c; exact c.left) h⟩, Computed.off as (by unfold Computed.uses at c; exact c.right) h⟩
-theorem Aggs.off : ∀ (as : List (Col × Agg)) {x x' : Ctx}, Clear N (Aggs.uses as) → Ctx.Off M N x x' → AggsSame M x x' as as
+  | (_, a) :: as, _, _, c, h => ⟨⟨rfl, Expr.off a (by unfold Computed.deps at c; exact c.left) h⟩, Computed.off as (by unfold Computed.deps at c; exact c.right) h⟩
+theorem Aggs.off : ∀ (as : List (Col × Agg)) {x x' : Ctx}, Clear N (Aggs.deps as) → Ctx.Off M N x x' → AggsSame M x x' as as
   | [], _, _, _, _ => trivial
   | (_, .mk f t as d n hv is l) :: rest, _, _, c, h =>
-    ⟨⟨rfl, agg_same f t d n hv is l (Exprs.off as (by unfold Aggs.uses at c; exact c.tail.left) h)⟩, Aggs.off rest (by unfold Aggs.uses at c; exact c.tail.right) h⟩
-theorem Calls.off : ∀ (as : List Agg) {x x' : Ctx}, Clear N (Calls.uses as) → Ctx.Off M N x x' → Each (Agg.Alike M x x') as as
+    ⟨⟨rfl, agg_same f t d n hv is l (Exprs.off as (by unfold Aggs.deps at c; exact c.tail.left) h)⟩, Aggs.off rest (by unfold Aggs.deps at c; exact c.tail.right) h⟩
+theorem Calls.off : ∀ (as : List Agg) {x x' : Ctx}, Clear N (Calls.deps as) → Ctx.Off M N x x' → Each (Agg.Alike M x x') as as
   | [], _, _, _, _ => trivial
   | .mk _ _ as _ _ _ _ _ :: rest, _, _, c, h =>
-    ⟨⟨_, rfl, Exprs.off as (by unfold Calls.uses at c; exact c.tail.left) h⟩, Calls.off rest (by unfold Calls.uses at c; exact c.tail.right) h⟩
-theorem Wins.off : ∀ (as : List (Col × Win)) {x x' : Ctx}, Clear N (Wins.uses as) → Ctx.Off M N x x' → WinsSame M x x' as as
+    ⟨⟨_, rfl, Exprs.off as (by unfold Calls.deps at c; exact c.tail.left) h⟩, Calls.off rest (by unfold Calls.deps at c; exact c.tail.right) h⟩
+theorem Wins.off : ∀ (as : List (Col × Win)) {x x' : Ctx}, Clear N (Wins.deps as) → Ctx.Off M N x x' → WinsSame M x x' as as
   | [], _, _, _, _ => trivial
   | (_, .mk _ _ as _ _ _) :: rest, _, _, c, h =>
-    ⟨⟨rfl, _, rfl, Exprs.off as (by unfold Wins.uses at c; exact c.tail.left) h⟩, Wins.off rest (by unfold Wins.uses at c; exact c.tail.right) h⟩
-theorem Groups.off : ∀ (gs : List WinGroup) {x x' : Ctx}, Clear N (Groups.uses gs) → Ctx.Off M N x x' → Each (WinGroup.Same M x x') gs gs
+    ⟨⟨rfl, _, rfl, Exprs.off as (by unfold Wins.deps at c; exact c.tail.left) h⟩, Wins.off rest (by unfold Wins.deps at c; exact c.tail.right) h⟩
+theorem Groups.off : ∀ (gs : List WinGroup) {x x' : Ctx}, Clear N (Groups.deps gs) → Ctx.Off M N x x' → Each (WinGroup.Same M x x') gs gs
   | [], _, _, _, _ => trivial
-  | .mk _ _ fs :: rest, _, _, c, h => ⟨⟨rfl, rfl, Wins.off fs (by unfold Groups.uses at c; exact c.left) h⟩, Groups.off rest (by unfold Groups.uses at c; exact c.right) h⟩
-theorem TvfArgs.off : ∀ (as : List TvfArg) {x x' : Ctx}, Clear N (TvfArgs.uses as) → Ctx.Off M N x x' → Each (TvfArg.Same M x x') as as
+  | .mk _ _ fs :: rest, _, _, c, h => ⟨⟨rfl, rfl, Wins.off fs (by unfold Groups.deps at c; exact c.left) h⟩, Groups.off rest (by unfold Groups.deps at c; exact c.right) h⟩
+theorem TvfArgs.off : ∀ (as : List TvfArg) {x x' : Ctx}, Clear N (TvfArgs.deps as) → Ctx.Off M N x x' → Each (TvfArg.Same M x x') as as
   | [], _, _, _, _ => trivial
-  | .scalar a :: as, _, _, c, h => ⟨Expr.off a (by unfold TvfArgs.uses at c; exact c.left) h, TvfArgs.off as (by unfold TvfArgs.uses at c; exact c.right) h⟩
-  | .relation s _ :: as, _, _, c, h => ⟨⟨Scan.off s (by unfold TvfArgs.uses at c; exact c.left) h, rfl⟩, TvfArgs.off as (by unfold TvfArgs.uses at c; exact c.right) h⟩
-  | .model _ _ :: as, _, _, c, h => ⟨⟨rfl, rfl⟩, TvfArgs.off as (by unfold TvfArgs.uses at c; exact c) h⟩
-theorem Entries.off : ∀ (es : List (String × Scan)) {x x' : Ctx}, Clear N (Entries.uses es) → Ctx.Off M N x x' → ∀ o, Ctx.Off M N (x.addAll o es) (x'.addAll o es)
+  | .scalar a :: as, _, _, c, h => ⟨Expr.off a (by unfold TvfArgs.deps at c; exact c.left) h, TvfArgs.off as (by unfold TvfArgs.deps at c; exact c.right) h⟩
+  | .relation s _ :: as, _, _, c, h => ⟨⟨Scan.off s (by unfold TvfArgs.deps at c; exact c.left) h, rfl⟩, TvfArgs.off as (by unfold TvfArgs.deps at c; exact c.right) h⟩
+  | .model _ _ :: as, _, _, c, h => ⟨⟨rfl, rfl⟩, TvfArgs.off as (by unfold TvfArgs.deps at c; exact c) h⟩
+theorem Entries.off : ∀ (es : List (String × Scan)) {x x' : Ctx}, Clear N (Entries.deps es) → Ctx.Off M N x x' → ∀ o, Ctx.Off M N (x.addAll o es) (x'.addAll o es)
   | [], _, _, _, h, _ => h
-  | (n, s) :: es, _, _, c, h, o => Entries.off es (by unfold Entries.uses at c; exact c.right) (h.add n (Scan.off s (by unfold Entries.uses at c; exact c.left) h) o) o
-theorem Inputs.off : ∀ (is : List (Scan × List Col)) {x x' : Ctx}, Clear N (Inputs.uses is) → Ctx.Off M N x x' → InputsSame M x x' is is
+  | (n, s) :: es, _, _, c, h, o => Entries.off es (by unfold Entries.deps at c; exact c.right) (h.add n (Scan.off s (by unfold Entries.deps at c; exact c.left) h) o) o
+theorem Inputs.off : ∀ (is : List (Scan × List Col)) {x x' : Ctx}, Clear N (Inputs.deps is) → Ctx.Off M N x x' → InputsSame M x x' is is
   | [], _, _, _, _ => trivial
-  | (s, _) :: is, _, _, c, h => ⟨⟨Scan.off s (by unfold Inputs.uses at c; exact c.left) h, rfl⟩, Inputs.off is (by unfold Inputs.uses at c; exact c.right) h⟩
-theorem Scan.off? : ∀ (s : Option Scan) {x x' : Ctx}, Clear N (Scan.uses? s) → Ctx.Off M N x x' → OptSame (Scan.Same M x x') s s
+  | (s, _) :: is, _, _, c, h => ⟨⟨Scan.off s (by unfold Inputs.deps at c; exact c.left) h, rfl⟩, Inputs.off is (by unfold Inputs.deps at c; exact c.right) h⟩
+theorem Scan.off? : ∀ (s : Option Scan) {x x' : Ctx}, Clear N (Scan.deps? s) → Ctx.Off M N x x' → OptSame (Scan.Same M x x') s s
   | none, _, _, _, _ => trivial
-  | some s, _, _, c, h => Scan.off s (by unfold Scan.uses? at c; exact c) h
+  | some s, _, _, c, h => Scan.off s (by unfold Scan.deps? at c; exact c) h
 /-- **A scan means the same under other queries of names it does not use.** -/
-theorem Scan.off : ∀ (s : Scan) {x x' : Ctx}, Clear N s.uses → Ctx.Off M N x x' → Scan.Same M x x' s s
+theorem Scan.off : ∀ (s : Scan) {x x' : Ctx}, Clear N s.deps → Ctx.Off M N x x' → Scan.Same M x x' s s
   | .singleRow hd, _, _, _, h => singleRow_same hd h.1
   | .table hd n a is, _, _, _, h => table_same hd n a is h.1
-  | .filter hd i p, _, _, c, h => by unfold Scan.uses at c; exact filter_same hd (Scan.off i c.left h) (Expr.off p c.right h)
-  | .project hd cs i, _, _, c, h => by unfold Scan.uses at c; exact project_same hd (Scan.off i c.left h) (Computed.off cs c.right h)
+  | .filter hd i p, _, _, c, h => by unfold Scan.deps at c; exact filter_same hd (Scan.off i c.left h) (Expr.off p c.right h)
+  | .project hd cs i, _, _, c, h => by unfold Scan.deps at c; exact project_same hd (Scan.off i c.left h) (Computed.off cs c.right h)
   | .join hd k l r on u, _, _, c, h => by
-    unfold Scan.uses at c; exact joined_same hd k u (Scan.off l c.left h) (Scan.off r c.right.left h) (Expr.off? on c.right.right h)
+    unfold Scan.deps at c; exact joined_same hd k u (Scan.off l c.left h) (Scan.off r c.right.left h) (Expr.off? on c.right.right h)
   | .aggregate hd i ks as, _, _, c, h => by
-    unfold Scan.uses at c; exact aggregate_same hd (Scan.off i c.left h) (Computed.off ks c.right.left h) (Aggs.off as c.right.right h)
-  | .grouping hd i ks as gs cs b, _, _, c, h => by unfold Scan.uses at c; exact grouping_same hd i ks as gs cs (Scan.off b c h)
-  | .keyed hd s b, _, _, c, h => by unfold Scan.uses at c; exact keyed_same hd s (Scan.off b c h)
-  | .analytic hd i gs, _, _, c, h => by unfold Scan.uses at c; exact analytic_same hd (Scan.off i c.left h) (Groups.off gs c.right h)
-  | .setOp hd k is, _, _, c, h => by unfold Scan.uses at c; exact setOp_same hd k (Inputs.off is c h)
+    unfold Scan.deps at c; exact aggregate_same hd (Scan.off i c.left h) (Computed.off ks c.right.left h) (Aggs.off as c.right.right h)
+  | .grouping hd i ks as gs cs b, _, _, c, h => by unfold Scan.deps at c; exact grouping_same hd i ks as gs cs (Scan.off b c h)
+  | .keyed hd s b, _, _, c, h => by unfold Scan.deps at c; exact keyed_same hd s (Scan.off b c h)
+  | .analytic hd i gs, _, _, c, h => by unfold Scan.deps at c; exact analytic_same hd (Scan.off i c.left h) (Groups.off gs c.right h)
+  | .setOp hd k is, _, _, c, h => by unfold Scan.deps at c; exact setOp_same hd k (Inputs.off is c h)
   | .array hd i as es off on out, _, _, c, h => by
-    unfold Scan.uses at c; exact array_same hd es off out (Scan.off? i c.left h) (Exprs.off as c.right.left h) (Expr.off? on c.right.right h)
-  | .withs hd es q, _, _, c, h => by unfold Scan.uses at c; exact withs_same hd fun o => Scan.off q c.right (Entries.off es c.left h o)
-  | .withRef hd n, _, _, c, h => by unfold Scan.uses at c; exact withRef_off hd h (c n (List.mem_singleton_self _))
+    unfold Scan.deps at c; exact array_same hd es off out (Scan.off? i c.left h) (Exprs.off as c.right.left h) (Expr.off? on c.right.right h)
+  | .withs hd es q, _, _, c, h => by unfold Scan.deps at c; exact withs_same hd fun o => Scan.off q c.right (Entries.off es c.left h o)
+  | .withRef hd n, _, _, c, h => by unfold Scan.deps at c; exact withRef_off hd h (c n (List.mem_singleton_self _))
   | .recursive hd b st, _, _, c, h => by
-    unfold Scan.uses at c; exact recursive_same hd (Inputs.off b c.left h) fun rows => Inputs.off st c.right (h.bind rows)
+    unfold Scan.deps at c; exact recursive_same hd (Inputs.off b c.left h) fun rows => Inputs.off st c.right (h.bind rows)
   | .recursiveRef hd, _, _, _, h => recursiveRef_same hd h.1
-  | .tvf hd n a rs out as is sig, _, _, c, h => by unfold Scan.uses at c; exact tvf_same hd n a rs out is sig (TvfArgs.off as c.tail h)
+  | .tvf hd n a rs out as is sig, _, _, c, h => by unfold Scan.deps at c; exact tvf_same hd n a rs out is sig (TvfArgs.off as c.tail h)
   | .pivot hd i ks calls t vs cs, _, _, c, h => by
-    unfold Scan.uses at c
+    unfold Scan.deps at c
     exact pivot_same hd cs (Scan.off i c.left h) (Computed.off ks c.right.left h) (Calls.off calls c.right.right.left h) (Expr.off t c.right.right.right.left h)
       (Exprs.off vs c.right.right.right.right h)
   | .unpivot hd i vs c' ls as ps n, _, _, c, h => by
-    unfold Scan.uses at c; exact unpivot_same hd vs c' ls as n (Scan.off i c.left h) (Computed.off ps c.right h)
-  | .sample hd i m z u, _, _, c, h => by unfold Scan.uses at c; exact sample_same hd m z u (Scan.off i c.tail h)
-  | .orderBy hd i is, _, _, c, h => by unfold Scan.uses at c; exact orderBy_same hd is (Scan.off i c h)
-  | .limit hd i c' d, _, _, c, h => by unfold Scan.uses at c; exact limit_same hd c' d (Scan.off i c h)
+    unfold Scan.deps at c; exact unpivot_same hd vs c' ls as n (Scan.off i c.left h) (Computed.off ps c.right h)
+  | .sample hd i m z u, _, _, c, h => by unfold Scan.deps at c; exact sample_same hd m z u (Scan.off i c.tail h)
+  | .orderBy hd i is, _, _, c, h => by unfold Scan.deps at c; exact orderBy_same hd is (Scan.off i c h)
+  | .limit hd i c' d, _, _, c, h => by unfold Scan.deps at c; exact limit_same hd c' d (Scan.off i c h)
 end
 
 /-! ## What the documentation permits -/
@@ -772,15 +772,15 @@ variable {x : Ctx} {o : Asn} {h : Head} {a b : Scan} {on : Expr} {keepA keepB : 
 
 /-- What `againFits` establishes, in the place inside the WITH that is written. -/
 theorem placed_of (hf : againFits h a b on = true) (ho : ∀ c ∈ on.around, c.2 = true → ∃ w, o c.1.id = some w) :
-    let na := longerName (a.uses ++ (b.uses ++ on.uses))
+    let na := longerName (a.deps ++ (b.deps ++ on.deps))
     let v : Col := ⟨freshId (a.head.cols ++ b.head.cols ++ h.all ++ on.around.map (·.1)), "$again", "row", elementRow b.head.cols⟩
     AgainPlaced M x (x.addAll o [(na, a), (na ++ "#", b)]) o a na b (na ++ "#") on v ∧ h.ordered = false ∧ ∀ i ∈ h.ids, i ∈ a.head.ids ++ b.head.ids := by
   intro na v
   simp only [againFits, Bool.and_eq_true, Bool.not_eq_true', distinct_nodup, List.all_eq_true, List.map_map, List.contains_iff_mem] at hf
   obtain ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩ := hf
-  have hc : Clear (fun n => n = na ∨ n = na ++ "#") (a.uses ++ (b.uses ++ on.uses)) := by
+  have hc : Clear (fun n => n = na ∨ n = na ++ "#") (a.deps ++ (b.deps ++ on.deps)) := by
     refine Clear.or (N := (· = na)) (N' := (· = na ++ "#")) ?_ (longer_clear _ _)
-    have := longer_clear (a.uses ++ (b.uses ++ on.uses)) ""
+    have := longer_clear (a.deps ++ (b.deps ++ on.deps)) ""
     rwa [String.append_empty] at this
   have hne : na ≠ na ++ "#" := fun e => by simpa [String.length_append] using congrArg String.length e
   have o1 : Ctx.Off M (fun n => n = na ∨ n = na ++ "#") x (x.add na a o) :=

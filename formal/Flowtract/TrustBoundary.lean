@@ -819,17 +819,22 @@ formal model. What it rests on and does not establish:
   declare, or foreign keys, are checked before the first or behind the last statement. A run along the branches can still fail then with an error that only a statement as it is
   written permits (`GoogleSql.Tree.Original.Idle`).
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
-  (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Trusted of these two: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
-  read (no theorem joins the statements), that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does where its type is coerced to that type or it is a constant that takes that type (any other value is refused, `GoogleSql.Tree.Stmt.measured`), and that the tree of the
+  (`GoogleSql.Tree.fields_permits`, `GoogleSql.Tree.layered_permits`). Not proved yet of Flowtract's own statements: that the table kept for `INTO` with several variables holds the rows of the query when the variables are
+  read (no theorem joins the statements). Trusted of these two: that `INTO` gives NULL without a row and fails with more than one, that a value is converted to the type of its variable as CAST does where its type is coerced to that type or it is a constant that takes that type (any other value is refused, `GoogleSql.Tree.Stmt.measured`), and that the tree of the
   query or the expression in the text Flowtract wrote is the one BigQuery gives it.
   Every statement is given to the analyzer by itself, with the tables, variables and functions made before it. `DECLARE` and `SET` are
   given to it as a query with a CAST to the type of the variable: that this means the same is trusted. A variable is read from a table of one row, and a call of a function
   that the script, or an operation before it, defines in SQL is replaced by its body. Proved: what a script permits whose variables are values and whose calls compute the arguments first
   and then the body on their values (`GoogleSql.Tree.Original.Ev`), the rewritten statements permit, or they permit an error (`Translate.Jobs.reads`, with its exceptions); a statement of a
   branch that changes rows stands under its flag (`GoogleSql.Tree.Command.gated`), and nothing of it is computed where that is not TRUE, which these theorems contain; every statement is
-  checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. So is, that BigQuery means this by a call, that the body stated for a call (`GoogleSql.Tree.CallSite`) means what the script
-  wrote although it has new column numbers and the default time zone in force at the call written in (observed in a few calls; not documented; that replacing the calls inside the body loses nothing it
-  permits is checked when the function is made, `GoogleSql.Tree.item_inner`), that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
+  checked for this when it is read (`GoogleSql.Tree.item_rewritten`), and refused if the check fails. The other direction is trusted. That the body stated for a call (`GoogleSql.Tree.CallSite`), with its
+  new column numbers and the default time zone of the script written in, has exactly the outcomes of the function on the values of the arguments is proved for every call that the rules of this
+  specification replace (`Translate.step_calls_mean`; not for the functions the analyzer expands itself, those with an argument of ANY TYPE or a query in the body). The zone is read by
+  `GoogleSql.Tree.Meaning.under`, which writes down what the documentation says of `@@time_zone` (page "System variables"); a body for which this cannot be confirmed is refused. The body meant is the one whose TIMESTAMP
+  constants were turned back into calls (`GoogleSql.Tree.Scope.placed`), a step outside this theorem. That the body has no outcome beside those of the function is said, where `TIMESTAMP_BUCKET` stands in it without an
+  origin, for a zone in which that origin can be computed; every name of a zone that is accepted in `SET @@time_zone` is one (`Translate.named_origin_holds`). Proved is also that replacing the calls inside the body loses nothing it permits, checked when the function is made (`GoogleSql.Tree.item_inner`, for the same body: `GoogleSql.Tree.item_written`). The two replacements are joined in one theorem
+  only where the script sets no time zone (`GoogleSql.Tree.item_inner_called`); under a zone that is not proved yet.
+  Trusted is, that BigQuery means this by a call, that a function uses the default time zone in force at its call (observed in a few calls; not documented), that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
   that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write (a variable of the caller whose name the procedure uses too is kept and declared anew behind the call,
   `GoogleSql.Tree.call_restores`; that nothing between them changes the kept value rests on its name), that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
   `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back what the tables held at `BEGIN` and does nothing else (proved: the
@@ -908,8 +913,10 @@ formal model. What it rests on and does not establish:
   `GoogleSql.Core.zoneNames` are time zones, of which no rule is stated; that a conversion
   with a valid zone fails only for a result outside the years 1 to 9999. Where neither the SQL names a time zone nor the script sets one, UTC is used. That it is the
   default is no trust but an outside premise, listed when a statement may depend on it (`GoogleSql.Tree.zonePremise`); which functions do
-  not depend on it, and why, is a written list (`GoogleSql.Tree.zoneGrounds`). After `SET @@time_zone` the zone is written into the analyzer's answer
-  (`GoogleSql.Tree.inZone`; for `TIMESTAMP_BUCKET` without an origin, the start of 1950-01-01 in that zone); trusted is that a call with the zone as its argument means what the call without it means under that default, and that the
+  not depend on it, and why, is a written list (`GoogleSql.Tree.zoneGrounds`), and it is proved to agree, for every call of a built-in function with a meaning in the model, with a table made from the pages of the documentation alone (`GoogleSql.Tree.zoneTable`,
+  `GoogleSql.Tree.callDepends_documented`), which is the one that the meaning of bodies of functions uses. Trusted is that the table says what the pages say, and where they say nothing, what it notes as its ground. After `SET @@time_zone` the zone is written into the analyzer's answer
+  (`GoogleSql.Tree.inZone`; for `TIMESTAMP_BUCKET` without an origin, the start of 1950-01-01 in that zone); trusted is that a call with the zone as its argument means what the call without it means under that default (for the body of a function of the script this reading is written down, `GoogleSql.Tree.Meaning.under`, with its ground: the page on `@@time_zone`, because the entries of FORMAT_TIMESTAMP,
+  STRING, EXTRACT, CURRENT_DATETIME and CURRENT_TIME say nothing of a call without a zone), that the origin `TIMESTAMP_BUCKET` takes if none is given, documented as 1950-01-01 00:00:00 without a zone, is that time in the default zone (observed, finitely often: Asia/Tokyo in a call, Asia/Tokyo and America/New_York inside a temporary function), and that the
   setting lasts from the statement to the end of the script, that the expression of PARTITION BY in CREATE TABLE goes by UTC in spite of it (documented is that partition boundaries are based on UTC; that the setting
   changes nothing there was observed in two forms: `GoogleSql.Tree.partitionZone`), and that the body of a SQL function, temporary or one that stays, uses the setting at its call
   (observed in a few calls; not documented).
@@ -935,7 +942,8 @@ formal model. What it rests on and does not establish:
   included, and only the failure for an array with a NULL element, which a query that returns the rows directly has, is taken for possible at every reading
   (`GoogleSql.Core.Row.give`, `Translate.step_view_rows`). Trusted, therefore: that an external input that is a view holds no -0.0; and that no requirement,
   assumption or contract tells 0.0 and -0.0 apart. A computed zero keeps its sign within a statement, and no value that depends on it is settled (`Core/Stored.lean`).
-  `TO_JSON_STRING` may write it as `-0` or as `0`, another way in every call (`GoogleSql.Tree.jsonArgument_ev`). On finite observation only rests: that all zeros in the argument of one
+  `TO_JSON_STRING` may write it as `-0` or as `0`, another way in every call (`GoogleSql.Tree.jsonArgument_ev`). That no call of a delivered translation is left out, in a plain query or in a script, is proved
+  (`Translate.step_signs`; which arguments hold a FLOAT64 is read from the types the analyzer states, and a pipeline that does not pass the check is refused). On finite observation only rests: that all zeros in the argument of one
   such call are written in one way; and that CAST to STRING, `FORMAT`, CAST with a format, `TO_JSON`, `JSON_ARRAY` and `JSON_OBJECT` have one result for one argument that holds
   -0.0, and `TO_JSON_STRING` one for a JSON value that holds it. That `x + 0.0`, `0.0 + x` and `ABS(x)` have no sign in BigQuery either was observed too. One result is trusted of `JSON_SET`, `JSON_ARRAY_APPEND` and `JSON_ARRAY_INSERT`, which were not observed. A script variable of BigQuery keeps the sign too (observed),
   so a variable that holds a FLOAT64 is refused (`GoogleSql.Tree.arrayInside`). The premise on arrays is one about the external input tables and about the

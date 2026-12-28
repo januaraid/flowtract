@@ -457,6 +457,8 @@ partial def phrasesIn : A → Std.HashSet Name → Std.HashSet Name
 data of the vocabulary, the counts as a line, and what the quality check needs
 (`Flowtract.Reading.Quality`). -/
 structure All where
+  /-- Whether they were made at all; the rest is empty where they were not. -/
+  made : Bool := true
   readings : Std.HashMap String String := {}
   vocabulary : String := "null"
   counts : String := ""
@@ -500,7 +502,7 @@ def all (basics : Array Entry) (env : Environment) (names : List (String × Name
     (systems : List (String × List Name) := []) (keep : String → Bool := fun _ => true) : IO All := do
   let cat ← match ← catalogOf basics env (names.map (·.2)) with
     | .ok c => pure c
-    | .error e => return { counts := e }
+    | .error e => return { counts := e, made := false }
   let cx : Context :=
     { vocabulary := cat.vocabulary
       phrases := Id.run do

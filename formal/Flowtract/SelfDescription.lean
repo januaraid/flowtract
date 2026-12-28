@@ -16,7 +16,7 @@ Flowtract goes, before anything else is run: the operations with their options, 
 with their classes, the default resource limits and the notes (`Flowtract.Cli.describe`), and
 the description of the work (`Flowtract.Assist.workDescription`: every task with its products and
 its rules, the steps of the work, what Flowtract does not judge). It reads nothing, writes
-nothing and starts nothing; the document is a function of the tool alone.
+nothing and fetches nothing; the document is a function of the tool alone.
 
 Both forms are renderings of these two values, defined here and run as they are (the executable
 `flowtract-translate`, mode `--describe`). That the description lists every operation with exactly
