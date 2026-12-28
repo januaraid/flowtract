@@ -515,6 +515,12 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
       · exact hc _ hm
       · exact hi y hy x hxy
       · exact hf y hy x hxy
+  have hoi : ∀ x, orderIn (addMacro kv x) = orderIn x := fun x => by unfold orderIn; rw [addMacro_entries kv x "nodes" (by decide)]
+  have ho : order (addMacro kv m) ((Option.map (addMacro kv) (i.bind (·.manifest))).toList ++ (Option.map (addMacro kv) (f.bind (·.manifest))).toList) =
+      order m ((i.bind (·.manifest)).toList ++ (f.bind (·.manifest)).toList) := by
+    unfold order
+    rw [hoi]
+    cases i.bind (·.manifest) <;> cases f.bind (·.manifest) <;> simp [hoi]
   unfold read
   -- The name of the general statement, for this macro and this manifest.
   have addMacro_nodes := fun a b => addMacro_nodes kv hkv m (hc m hm) a b c.runResults
@@ -522,7 +528,7 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
   rw [hmal, hbind, hbind, hmc, hm]
   simp only [Option.getD_some]
   rw [hrr] at hptr ⊢
-  rw [addMacro_nodes, hw, hsrc, hptr, hseeds, hver, addMacro_metadata, huns, hn, hsb, hnotes, addMacro_customAllowed,
+  rw [addMacro_nodes, hw, ho, hsrc, hptr, hseeds, hver, addMacro_metadata, huns, hn, hsb, hnotes, addMacro_customAllowed,
     addMacro_aux kv m fun _ es => es.map fun kv => ({ name := idOf kv.2, id := kv.1, columns := none } : NodeInfo)]
 
 /-- 題名: 組み込み以外のパッケージのマクロを足しても、成果物の読み取りの判定は、どの呼び出しでも変わらない

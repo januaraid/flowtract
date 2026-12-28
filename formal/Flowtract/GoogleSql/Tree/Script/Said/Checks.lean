@@ -402,7 +402,7 @@ theorem checkOf_weighs (hM : Totals M) {s : Tree.Scope} {n : String} {cols : Lis
 
 意味: `s` で見える、キーのあるテーブルと、そのキーの指すテーブルの、どの行にも、見える列のうち値の意味を持つどの列の値もあること。 -/
 def Tree.Scope.Full (s : Tree.Scope) (T : Tables) : Prop :=
-  ∀ t ∈ s.tables, ∀ k ∈ (keysOf s.known true t.name [] [] s.keys).eraseDups,
+  ∀ t ∈ s.tables, ∀ k ∈ (s.mayHave t).eraseDups,
     Stocked T t.name (t.cols.map fun c => (c.1, some c.2)) ∧ ∀ r ∈ k.refers, ∀ cols, s.columns? r.1 = some cols → Stocked T r.1 cols
 
 /-- **Where `Stocked` comes from**: a condition on what the script has written up to there (`Scene.holds`, which `Like.holds` gives for every state of the place), and the declared columns of what was there before.

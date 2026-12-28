@@ -1565,6 +1565,12 @@ def writers (j : Json) : List Writer :=
     [("notebooks", "notebook"), ("dataPreparations", "data preparation")].flatMap fun s => (running (entries j s.1)).flatMap fun a =>
       (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true, unseen := ["are notebooks or data preparations"] }
 
+/-- What is disabled runs nothing and waits for nothing, so no order is taken from it.
+
+意味: 成果物のアクションの順序。無効でないアクションのそれぞれについて、`dependencyTargets` に書かれた依存先と、それ自身の名前の組。 -/
+def order (j : Json) : List (String × String) :=
+  ["tables", "operations", "assertions", "notebooks", "dataPreparations"].flatMap fun s => (running (entries j s)).flatMap fun a => (depsOf a).map (·, nameOf a)
+
 /-- An assertion with a query runs nothing else; with a key that is not known, it is named. -/
 example : (writers (.obj [("assertions", .arr ([[("query", .str "select 1")], [("query", .str "select 1"), ("preOps", .arr [.str "x"])]].map .obj))])).map (·.hidden) = [true] := by decide +kernel
 
@@ -1593,7 +1599,8 @@ def read (j : Json) : Reading :=
     notes := notes j
     warnings := warnings j
     restingTables := restingNames j
-    writers := writers j }
+    writers := writers j
+    order := order j }
 
 /-! ## What the rule guarantees -/
 

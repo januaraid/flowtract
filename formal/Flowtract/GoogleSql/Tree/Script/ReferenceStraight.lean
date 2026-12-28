@@ -191,7 +191,7 @@ theorem test_still {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r
 dependencies). A statement may ask for the current time: it runs under one of the meanings its place may have (`readsAny`), and `straight_choice` gives one meaning for every place of the run. What else is asked of the
 script is in `Matched`.
 
-題名: 文、DECLARE、SET、IF、RAISE、ブロック、普通には終わらないハンドラー、繰り返し、`EXECUTE IMMEDIATE`、CALL、トランザクション、行も列も変えない文からなるスクリプトを、繰り返しは回数だけ並べ、文字列の文と手続きの本体はその場所に書いて読み、変数の値がどれもそのまま保存される型で、代入を読んだ式が書かれた代入のすることを許し、
+題名: 文、DECLARE、SET、IF、RAISE、ブロック、普通には終わらないハンドラー、繰り返し、`EXECUTE IMMEDIATE`、CALL、トランザクション、行も列も変えない文からなるスクリプトを、繰り返しは回数だけ並べ、文字列の文と手続きの本体はその場所に書いて読み、変数の値がどれもそのまま保存される型で、代入を読んだ式が書かれた代入のすることを許し、契約で扱う文の書かれたとおりにすることを読んだ文が許し（これは示さずに仮定する。`Matched.outside`）、
 どの文にも、どの時刻の結果を許す意味もあり、スクリプトが読むビューの内容がスクリプトの書くもので変わらないなら、書かれたスクリプトが普通に終わるとき、
 読んだものも、同じテーブルと変数の値で普通に終わりうるか、失敗しうる。書かれたスクリプトが失敗するとき、読んだものも失敗しうる
 
