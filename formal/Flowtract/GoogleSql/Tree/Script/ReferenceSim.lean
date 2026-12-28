@@ -389,7 +389,7 @@ def reads (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) :
   step a s o := match o with
     | .on t => Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.ok t)
     | .fail t => t = s ∧ ((∃ e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.error e)) ∨ ¬ R.read a)
-  test c s b := (∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b) ∨ (b = none ∧ ¬ R.read c)
+  test c s b t := t = s ∧ ((∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b) ∨ (b = none ∧ ¬ R.read c))
 
 /-- 題名: 読んだ文と条件に許されることをし、読まないものを失敗とする動作は、どのスクリプトでも、読んだとおりの動作として認められる
 
@@ -397,9 +397,9 @@ def reads (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) :
 * `R` — 読んだ部分
 * `E` — テーブルが前からあるか
 * `S` — 前の内容
-* `G` — 文の後に消えていてよい行。`reads` では、何も消えない -/
+* `G` — 文と条件の始まる前に消えていてよい行。`reads` では、何も消えない -/
 theorem reads_does (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) (G : Meaning → String → List Value → Prop) : R.Does E S G (reads R E S) :=
-  ⟨fun _ _ _ _ h => ⟨_, h, .refl⟩, fun _ _ _ ha h => h.2.resolve_right fun h1 => h1 ha, fun _ _ _ hc h => h.resolve_right fun h1 => h1.2 hc⟩
+  ⟨fun _ _ _ _ h => ⟨_, .refl, h⟩, fun _ _ _ ha h => (h.2.resolve_right fun h1 => h1 ha).elim fun e h => ⟨_, e, .refl, h⟩, fun _ _ _ _ hc h => by obtain ⟨rfl, h⟩ := h; exact ⟨.refl, h.resolve_right fun h1 => h1.2 hc⟩⟩
 
 /-- 意味: 見える変数の、名前と、型と、型に書かれた制限。新しいものが先。 -/
 abbrev Scope := List (String × Ty × Core.Conv)
@@ -479,7 +479,7 @@ choice of one time and one meaning for every place.
 意味: 読んだ文と条件が、前の文より早くない時刻に始まり、その時刻に `Can` に当たる意味のどれかの下ですること。状態は、テーブルと、最後の文の時刻。 -/
 def readsAny (Can : α → Nat → Meaning → Prop) (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) : Walk α (State × Nat) where
   step a s o := ∃ k M x, s.2 ≤ k ∧ Can a k M ∧ (reads (Parts.under R fun _ => M) E S).step a s.1 x ∧ o = x.at k
-  test c s b t := ∃ k M, s.2 ≤ k ∧ Can c k M ∧ (reads (Parts.under R fun _ => M) E S).test c s.1 b ∧ t = (s.1, k)
+  test c s b t := ∃ k M, s.2 ≤ k ∧ Can c k M ∧ (reads (Parts.under R fun _ => M) E S).test c s.1 b t.1 ∧ t = (s.1, k)
 
 theorem ends_stmt {a : α} {W : Control.World α σ} {s : σ} {o : Out σ} : (Flow.stmt a .done).Ends W s o ↔ W.step a s o := on_pure
 
@@ -655,9 +655,9 @@ theorem test_like (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {
     split at h3
     · rename_i h4
       cases h3
-      exact .inl ⟨_, M, hk.1, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), by simp [tested, h4]⟩, rfl⟩
+      exact .inl ⟨_, M, hk.1, hM, ⟨rfl, .inl ⟨_, h.eval hS hv hP (hW _ h2), by simp [tested, h4]⟩⟩, rfl⟩
     · cases h3
-  | some (.error x), h2, h3 => cases h3; exact .inl ⟨_, M, hk.1, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), rfl⟩, rfl⟩
+  | some (.error x), h2, h3 => cases h3; exact .inl ⟨_, M, hk.1, hM, ⟨rfl, .inl ⟨_, h.eval hS hv hP (hW _ h2), rfl⟩⟩, rfl⟩
   | none, _, h3 => cases h3
 
 /-! ### Variables that get a value -/

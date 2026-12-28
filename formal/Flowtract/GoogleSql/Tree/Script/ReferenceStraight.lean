@@ -58,7 +58,7 @@ theorem unread_fails {Can : α → Nat → Meaning → Prop} (hC : ∀ a k, ∃ 
     | done => exact fun u _ => ⟨_, rfl⟩
     | raise => exact fun u _ => ⟨_, rfl⟩
     | stmt a r => exact fun u h => ⟨.fail u, .inl ⟨u, rfl, (hC a u.2).elim fun M hM => ⟨u.2, M, .fail u.1, Nat.le_refl _, hM, ⟨rfl, .inr (h a (by simp [Flow.places]))⟩, rfl⟩⟩⟩
-    | ifs c _ _ _ _ _ => exact fun u h => ⟨.fail u, .inl ⟨u, rfl, .inl ⟨u, (hC c u.2).elim fun M hM => ⟨u.2, M, Nat.le_refl _, hM, .inr ⟨rfl, h c (by simp [Flow.places])⟩, rfl⟩, rfl⟩⟩⟩
+    | ifs c _ _ _ _ _ => exact fun u h => ⟨.fail u, .inl ⟨u, rfl, .inl ⟨u, (hC c u.2).elim fun M hM => ⟨u.2, M, Nat.le_refl _, hM, ⟨rfl, .inr ⟨rfl, h c (by simp [Flow.places])⟩⟩, rfl⟩, rfl⟩⟩⟩
     | guarded b h0 hd r ih1 ih2 ih3 =>
       intro u h
       have h1 : ∀ a ∈ b.places, ¬ R.read a := fun a ha => h a (by simp [Flow.places, ha])
@@ -254,10 +254,10 @@ theorem ends_congr {E : String → Option Bool} {μ ν : α → Meaning} : ∀ (
   | .ifs c _ _ yes no r, he, s, o, h => by
     have e : (reads (Parts.under R μ) E S).test c = (reads (Parts.under R ν) E S).test c := by
       simp only [reads, Parts.under, he c List.mem_cons_self]
-    have go : ∀ {o}, Control.choice (reads (Parts.under R μ) E S) c (yes.Ends (reads (Parts.under R μ) E S) s) (no.Ends (reads (Parts.under R μ) E S) s) s o →
-        Control.choice (reads (Parts.under R ν) E S) c (yes.Ends (reads (Parts.under R ν) E S) s) (no.Ends (reads (Parts.under R ν) E S) s) s o := fun h1 =>
-      h1.imp (fun h2 => ⟨e ▸ h2.1, h2.2⟩) fun h1 => h1.imp (fun h2 => ⟨e ▸ h2.1, ends_congr yes (fun a h => he a (by simp [Flow.places, h])) h2.2⟩)
-        fun h2 => ⟨e ▸ h2.1, ends_congr no (fun a h => he a (by simp [Flow.places, h])) h2.2⟩
+    have go : ∀ {o}, Control.choice (reads (Parts.under R μ) E S) c (yes.Ends (reads (Parts.under R μ) E S)) (no.Ends (reads (Parts.under R μ) E S)) s o →
+        Control.choice (reads (Parts.under R ν) E S) c (yes.Ends (reads (Parts.under R ν) E S)) (no.Ends (reads (Parts.under R ν) E S)) s o := fun h1 =>
+      h1.imp (fun ⟨t, h2, h3⟩ => ⟨t, e ▸ h2, h3⟩) fun h1 => h1.imp (fun ⟨t, h2, h3⟩ => ⟨t, e ▸ h2, ends_congr yes (fun a h => he a (by simp [Flow.places, h])) h3⟩)
+        fun ⟨t, h2, h3⟩ => ⟨t, e ▸ h2, ends_congr no (fun a h => he a (by simp [Flow.places, h])) h3⟩
     exact h.imp (fun ⟨t, h1, h2⟩ => ⟨t, h1, go h2⟩) fun ⟨t, h1, h2⟩ => ⟨t, go h1, ends_congr r (fun a h => he a (by simp [Flow.places, h])) h2⟩
   | .guarded b _ g r, he, s, o, h => by
     have go : ∀ {o}, Control.caught (b.Ends (reads (Parts.under R μ) E S) s) (fun t => g.Ends (reads (Parts.under R μ) E S) t) o →
@@ -368,8 +368,8 @@ theorem ends_choice (hC : ∀ a k, ∃ M, Can a k M) {E : String → Option Bool
     have dr : ∀ a ∈ (c :: yes.places) ++ no.places, a ∉ r.places := fun a ha hb => h1r a ha a hb rfl
     have dn : ∀ a ∈ c :: yes.places, a ∉ no.places := fun a ha hb => h2n a ha a hb rfl
     have dy : ∀ a ∈ [c], a ∉ yes.places := fun a ha hb => hcy (List.mem_singleton.1 ha ▸ hb)
-    have test : ∀ {κ : α → Nat × Meaning} {M s b}, (κ c).2 = M → (reads (Parts.under R fun _ => M) E S).test c s b → (reads (Parts.under R fun a => (κ a).2) E S).test c s b := by
-      intro κ M s b e h; simp only [reads, Parts.under, e] at h ⊢; exact h
+    have test : ∀ {κ : α → Nat × Meaning} {M s b t}, (κ c).2 = M → (reads (Parts.under R fun _ => M) E S).test c s b t → (reads (Parts.under R fun a => (κ a).2) E S).test c s b t := by
+      intro κ M s b t e h; simp only [reads, Parts.under, e] at h ⊢; exact h
     -- the condition and the branch
     have go : ∀ {o}, (readsAny Can R E S).choice c ((readsAny Can R E S).Ends yes) ((readsAny Can R E S).Ends no) s o →
         ∃ k z, o = z.at k ∧ Got Can s.2 (Flow.ifs c x y yes no .done).places k fun κ => (Flow.ifs c x y yes no .done).Ends (reads (Parts.under R fun a => (κ a).2) E S) s.1 z := by
@@ -378,16 +378,16 @@ theorem ends_choice (hC : ∀ a k, ∃ M, Can a k M) {E : String → Option Bool
       have head : ∀ {k M}, s.2 ≤ k → Can c k M → Got Can s.2 ([c] ++ yes.places) k fun κ => (κ c).2 = M := fun hk hM =>
         ((Got.one hC hk hM).append (Got.fill hC _ yes.places) dy rests_one rests_true).mono fun _ h => h.1
       have rests_head : ∀ {M : Meaning}, Rests ([c] ++ yes.places) fun κ => (κ c).2 = M := fun κ κ' h h1 => by show (κ' c).2 = _; rw [← h c (by simp)]; exact h1
-      rintro o (⟨t, ⟨k, M, hk, hM, h1, rfl⟩, rfl⟩ | ⟨t, ⟨k, M, hk, hM, h1, rfl⟩, h2⟩ | ⟨t, ⟨k, M, hk, hM, h1, rfl⟩, h2⟩)
+      rintro o (⟨⟨t, k⟩, ⟨j, M, hk, hM, h1, e'⟩, rfl⟩ | ⟨⟨t, k⟩, ⟨j, M, hk, hM, h1, e'⟩, h2⟩ | ⟨⟨t, k⟩, ⟨j, M, hk, hM, h1, e'⟩, h2⟩) <;> cases e'
       · refine ⟨k, .fail s.1, rfl, ?_⟩
-        exact ((head hk hM).append (Got.fill hC k no.places) dn rests_head rests_true).mono fun κ h => on_pure.2 (.inl ⟨test h.1 h1, rfl⟩)
+        exact ((head hk hM).append (Got.fill hC k no.places) dn rests_head rests_true).mono fun κ h => on_pure.2 (.inl ⟨_, test h.1 h1, rfl⟩)
       · obtain ⟨j, z, rfl, h3⟩ := ends_choice hC yes hy h2
         refine ⟨j, z, rfl, ?_⟩
-        refine (((Got.one hC hk hM).append h3 dy rests_one rests_ends).append (Got.fill hC j no.places) dn ?_ rests_true).mono fun κ h => on_pure.2 (.inr (.inl ⟨test h.1.1 h1, h.1.2⟩))
+        refine (((Got.one hC hk hM).append h3 dy rests_one rests_ends).append (Got.fill hC j no.places) dn ?_ rests_true).mono fun κ h => on_pure.2 (.inr (.inl ⟨_, test h.1.1 h1, h.1.2⟩))
         exact fun _ _ h h1 => ⟨rests_one _ _ (fun a ha => h a (List.mem_append_left _ ha)) h1.1, rests_ends _ _ (fun a ha => h a (List.mem_append_right _ ha)) h1.2⟩
       · obtain ⟨j, z, rfl, h3⟩ := ends_choice hC no hn h2
         refine ⟨j, z, rfl, ?_⟩
-        exact ((head hk hM).append h3 dn rests_head rests_ends).mono fun κ h => on_pure.2 (.inr (.inr ⟨test h.1 h1, h.2⟩))
+        exact ((head hk hM).append h3 dn rests_head rests_ends).mono fun κ h => on_pure.2 (.inr (.inr ⟨_, test h.1 h1, h.2⟩))
     have e : (Flow.ifs c x y yes no r).places = (Flow.ifs c x y yes no .done).places ++ r.places := by simp [Flow.places]
     have dr : ∀ a ∈ (Flow.ifs c x y yes no .done).places, a ∉ r.places := by simpa [Flow.places] using dr
     rw [e]
