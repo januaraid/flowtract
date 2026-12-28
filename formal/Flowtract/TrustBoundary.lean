@@ -499,7 +499,8 @@ External obligations (not established by Lean):
     outside the model;
   - the batches of a dbt `microbatch` model (`Adapter.batchCode`, `Adapter.windowDeclarations`): the filter that dbt puts around
     a table with `event_time`, and which batches run, are in no artifact. The filter was written from the source of dbt-core 1.12.8. Verified is
-    one batch, for every aligned time span; that dbt adds this filter and nothing else, that every batch succeeds, and
+    one batch, for every time span between two neighbouring boundaries of the declared size in UTC (`Translate.step_spans`); that dbt computes the spans in this way was read
+    in the source of dbt-core 1.12.8 and dbt-bigquery 1.12.5 and is trusted; that dbt adds this filter and nothing else, that every batch succeeds, and
     that parallel batches act as if one after another is confirmed outside (`Dbt.batchPremise`);
   - declared dependencies: they are what the artifact lists. dbt computes them with the
     creation branch (they can miss a `source()` used only in the incremental branch and
@@ -797,9 +798,10 @@ formal model. What it rests on and does not establish:
   `GoogleSql.Tree.Script.items` cuts it at the places the analyzer states. Proved: the statements stand in the text in their order, and nothing but
   white space, comments, `;` and the words of IF, CASE, loops and blocks stands around them and the conditions (`GoogleSql.Tree.items_cover`; the rounds of a loop
   behind the first one have no text of their own); a script with IF, CASE, RAISE or
-  a handler that ends with RAISE and the list of statements written for it succeed in the same states and fail in the same cases
-  (`GoogleSql.Tree.Control.flat_ok`, for any statements and conditions); a loop is written out for a number of rounds computed from the script, and if what is written cannot
-  fail, no loop goes on for longer, the script cannot fail, and both succeed in the same states (`GoogleSql.Tree.Control.loops_ok`). No established verification rests on the number, because it needs the
+  a handler that ends with RAISE is written as a list of statements that can end in every state the script can end in, and can fail where the script can
+  (`GoogleSql.Tree.Control.flat_permits`, for any statements and conditions; the list does nothing else where every statement and condition has a result in every state, `GoogleSql.Tree.Control.flat_ok`);
+  a loop is written out for a number of rounds computed from the script, and if what is written cannot fail and comes to no statement without any result, no loop goes on for longer, the script
+  cannot fail, and the list can end in every state the script can end in (`GoogleSql.Tree.Control.loops_ok`). No established verification rests on the number, because it needs the
   proof that nothing fails; a counterexample, and a postcondition proved while normal execution is not, rest on it (`GoogleSql.Tree.withRounds`), and that it is right is trusted, and so is that FOR takes the elements of an array in their order. Trusted: that these places are the ends of
   the statements, that the kind of a node and the structure of the syntax tree are right, and that BigQuery divides the text in the same way.
   The query of a FOR is given to the analyzer too, before every round: there are as many rounds as it has rows, and a round gives the variable the row at its place, or the script is
@@ -807,7 +809,8 @@ formal model. What it rests on and does not establish:
   the tree that was read is compared with what the statement is for (`GoogleSql.Tree.item_aimed`), and such a statement permits what the condition decides (`GoogleSql.Tree.Aim.permits`).
   A statement in a branch is read as it is written and gets its condition afterwards: where the condition is met it permits what it permits without it (`GoogleSql.Tree.when_open`), where it is
   not met no part of it is computed and nothing is changed (`GoogleSql.Tree.set_shut`, `GoogleSql.Tree.gated_shut`), and the list of such statements permits what the script with its branches permits, as they were read (`GoogleSql.Tree.written_permits`).
-  Nothing is asked for in states no run reaches, so this covers scripts with variables and with tables they make. For scripts of DECLARE and SET of one variable, statements on tables, IF, RAISE, blocks and handlers that
+  No statement and no condition has to have a result in every state, so this speaks of scripts with variables too; that its premise can be met for every script is `GoogleSql.Tree.Parts.exactly_does`.
+  For scripts of DECLARE and SET of one variable, statements on tables, IF, RAISE, blocks and handlers that
   never end normally, and for read statements that meet `GoogleSql.Tree.Reference.Matched`, everything the script can do as it is written the list permits, or it permits a failure (`GoogleSql.Tree.Reference.straight_sim`,
   `GoogleSql.Tree.Reference.sim_permits`), with one time for every statement and no statement before the one ahead of it; that a delivered translation meets `Matched` is not proved. What a script means as it is written is `GoogleSql.Tree.Reference.Code.Run`; that the whole reading of a script agrees with it is not proved.
   Trusted of `Code.Run`: that its rules say what the pages of BigQuery say, and that where these are silent it permits everything BigQuery does (the head of `Tree.Script.Reference` lists both). It gives a choice without
@@ -816,10 +819,8 @@ formal model. What it rests on and does not establish:
   replaced by what they run: this is the script that is compared, and it contains the checks Flowtract adds for declared keys. Every run computes whether the list `GoogleSql.Tree.Script.items` makes is one of
   which `written_permits` speaks, and refuses the script otherwise (`Translate.followed`). So the list permits what the script permits along its branches, each statement and
   condition of the script being what was read for it (`Translate.step_branches`, `GoogleSql.Tree.jobsRead_unique`), and the nodes made of the script permit every table that such a run leaves,
-  provided that they permit no error (the proof of normal execution shows it), that the script reaches no statement without any result, and that the rows of a table that is changed fit its columns (`Translate.Jobs.branches`; the premises on the
-  input tables and on the tables that are there before the run say this of their rows, `Verify.InputRow`, `Verify.statePremise`, and no theorem joins the two; that a table which the script makes with
-  CREATE TABLE IF NOT EXISTS is missing in the case that is read as the one without it is assumed there too, `Translate.startTables`; that no table has the name of a variable
-  is checked, `Translate.readers?`). This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). No theorem joins it
+  provided that they permit no error (the proof of normal execution shows it), that the rows of the inputs, of the tables that are there before the run and of those that statements around a query write fit
+  their declared columns, and that no table has the name of a variable that Flowtract adds (`Translate.step_branches_run`). About a run along the branches that comes to a statement without any result nothing is said. This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). No theorem joins it
   with what is added where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
   declare, or foreign keys, are checked before the first or behind the last statement. A run along the branches can still fail then with an error that only a statement as it is
   written permits (`GoogleSql.Tree.Original.Idle`).
@@ -849,7 +850,8 @@ formal model. What it rests on and does not establish:
   contract is refused (`GoogleSql.Tree.undeclared_refused`). A `DECLARE` or `SET` in which only CAST
   would convert is refused (`GoogleSql.Tree.Stmt.measured`, `GoogleSql.Tree.measured_assignable`); which constants, and which fields of a STRUCT that lists them, take the type of their variable (`GoogleSql.Tree.Lit.adapts`, `GoogleSql.Tree.Expr.assignable`), and that a computed STRUCT goes by the places of its fields and not by their names (`GoogleSql.Tree.alike`), was observed in finitely many statements, and that no statement BigQuery refuses is accepted is not claimed for other forms. That a variable ends with its block or its procedure is taken from the documentation; that every statement behind it is analysed without it is proved (`GoogleSql.Tree.ended_hidden`, `GoogleSql.Tree.call_hidden`, `GoogleSql.Tree.hidden_unseen`). The body of a procedure that the script makes and no call runs is not read: that BigQuery accepts it is part of the outside premise that the SQL is valid, and the answer says so (`GoogleSql.Tree.procedureNote`). Statements that no later statement depends on
   (`GRANT` of a role in `GoogleSql.Tree.plainRoles`, or of one that the organisation or the project defines, whose permissions are an outside premise, `GoogleSql.Tree.rolesNotes`; `ALTER … SET OPTIONS` of descriptions, labels and the change history) are passed over; which kinds these are is taken from the documentation (`GoogleSql.Tree.settings`,
-  `GoogleSql.Tree.grantRefusal`) and trusted. Their success is no part of normal execution and a stated premise (`Translate.Delivered.statementPremises`).
+  `GoogleSql.Tree.grantRefusal`) and trusted. The section for each kind, and whether its text or only its existence was confirmed, is recorded in `GoogleSql.Tree.RawAction.grounds`, `GoogleSql.Tree.settingGround` and
+  `GoogleSql.Tree.grantGround`. Their success is no part of normal execution and a stated premise (`Translate.Delivered.statementPremises`).
 * **Built-in functions.** Two kinds. Of some the specification gives the value for every argument (`GoogleSql.Core.Lib`): that BigQuery gives
   the same value is trusted, from the documentation and a finite number of comparisons. Of the others it gives only **facts**
   (`GoogleSql.Core.Entry`, `GoogleSql.Core.BuiltinFn`; aggregates: `GoogleSql.Core.Agg.Open`): the types; for some arguments the value or the error; whether NULL gives NULL
@@ -1005,8 +1007,8 @@ formal model. What it rests on and does not establish:
   that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
   not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that a statement around a query which makes partitions expire is
   noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); that every key a table can have is found (`Adapter.declaredKeys`) and asked for at every point where its rows, or those of the table it refers to, can have come to break it, by a query that means the key
-  (`GoogleSql.Tree.Scope.keyChecks`, `GoogleSql.Tree.Scope.firstChecks`, `GoogleSql.Tree.Scope.lastChecks`; proved is what the queries `Rel.keyAsked` and `Rel.refAsked` say when they answer TRUE); and that the query written for a table that a program makes hands on exactly the rows of its dependencies
-  (`Translate.standIn`).
+  (`GoogleSql.Tree.Scope.keyChecks`, `GoogleSql.Tree.Scope.firstChecks`, `GoogleSql.Tree.Scope.lastChecks`; proved is what the queries `Rel.keyAsked` and `Rel.refAsked` say when they answer TRUE). That the query written for a table that a program makes hands on exactly the rows of its dependencies
+  is not trusted: its tree is checked, and `Translate.step_hands` says it.
 * **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a
   query that reads it is run as one statement with the query of the view in its place (`GoogleSql.Core.Closure`). So an
   expression of the reader may be evaluated on a row the view drops, and two references to a view are two evaluations. That

@@ -914,7 +914,8 @@ theorem Free.same {names : List String} {ds : Descriptors} {rs : List Response} 
 * `same` — 渡されたノードの、名前と、種別と、読むものは、`done` のものと、順も同じである
 * `read` — `done` のそれぞれは、成果物のノードを読んだもので、文ごとの前提と、実行環境の全体についての前提が、渡された前提に載っている
 * `free` — スクリプトを送るどのノードでも、ツールと Flowtract の使う名前は、プロジェクトのテーブルの名前や、読むテーブルの列の名前と重ならない
-* `said` — 前後の文が書くほかのテーブルについて外で確認することが、`done` のそれぞれの記録にある -/
+* `said` — 前後の文が書くほかのテーブルについて外で確認することが、`done` のそれぞれの記録にある
+* `beside` — そのテーブルを、書かないノードは、証明目標のパイプラインでどの名前でも読まない -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
   fits : ∃ cs, crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map fun x => (x.name, x.stage)
   taken : takenPremises done ⊆ d.statementPremises
@@ -927,6 +928,7 @@ structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Deli
   free : ∀ e ∈ done, Free f.around.names ds rs f.contracts (d.treeDecls f.contracts).env e.raw e
   said : ∀ e ∈ done, e.Said
   steady : ∀ w ∈ d.steady, ∃ e ∈ done, w ∈ e.raw.beside ∧ e.raw.kind ≠ .operation ∧ ofStatements e.source = true ∧ relies e.raw.name e.source w = true
+  beside : d.keepsBeside (done.map fun e => (e.raw.name, e.raw.beside)) = true
 
 /-- The delivered nodes have the names, the kinds and the readings of the finished ones, in their order. -/
 theorem assembled_same {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (h : cs.length = p.done.length) :
@@ -993,13 +995,14 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                         dsimp only at hfin
                         split at hfin
                         case isFalse => cases hfin
-                        obtain ⟨_, _, rfl, -⟩ := separated_facts (spanned_ok hfin).1
+                        have kb := (besided_ok hfin).2
+                        obtain ⟨_, _, rfl, -⟩ := separated_facts (spanned_ok (besided_ok hfin).1).1
                         obtain ⟨hm, -, -⟩ := prepared_ok hprep
                         obtain ⟨added, hd, -, hN⟩ := rounds_of (P := fun env x d => Carried f.around.names ds i.responses f.contracts env x d) (I := fun _ => True)
                           (fun _ _ => trivial) (fun _ h => nodeStep_noted h) _ _ _ trivial hfold
                         have hd : p0.done = added := by simpa using hd
                         refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, ⟨cs, (Option.or_eq_none_iff.1 hcross).2, assembled_stages (sha := sha) (i := i) (f := f) hnames⟩, fun _ hx => List.mem_append_right _ (List.mem_append_left _ hx), fun _ hx => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ hx)))), fun n hn => ?_, assembled_same (sha := sha) (i := i) (f := f) hlen, fun e he => ?_, fun e he => ?_,
-                          fun e he => settled_said (fun e' h' => (hN e' (hd ▸ h')).elim fun _ hx => hx.2.2.2.2) he, fun w hw => ?_⟩
+                          fun e he => settled_said (fun e' h' => (hN e' (hd ▸ h')).elim fun _ hx => hx.2.2.2.2) he, fun w hw => ?_, kb⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
                           simp only [List.length_zipWith] at hk

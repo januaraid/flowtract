@@ -484,7 +484,7 @@ def FromArtifact (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds 
 
 述べていないこと: 写しに替えた文の並びが、書かれた文の並びと同じ結果を許すこと（文 1 つについては `Tree.Command.copy_ev` が述べる）。起きるエラーの種類。解析木の意味が GoogleSQL の意味であること。枠組みが、実際にその文字列を送ること。行も列も変えないために
 読み飛ばした文が成功すること。変数と、SQL で定義した関数を、文を読むときに本体に置き換えることが、意味を変えないこと。文の並びは、制御文、`EXECUTE IMMEDIATE`、
-手続きの呼び出し、`ROLLBACK`、宣言された外部の処理を書き直した後のものである。その書き直しについては、分岐を `Control.flat_ok` が、繰り返しを
+手続きの呼び出し、`ROLLBACK`、宣言された外部の処理を書き直した後のものである。その書き直しについては、分岐を `Control.flat_permits` が、繰り返しを
 `Control.loops_ok` が、`ROLLBACK` を `WrittenItems.rollback` が述べる。条件と `INTO` のために書いた文は、形を確かめる（`item_aimed`、`item_into`）。ほかと、これらをつなぐことは信頼する。
 
 変数:

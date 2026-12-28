@@ -13,7 +13,7 @@ with the documentation only. A statement on tables has the meaning of `Step.Ev`,
 
 **Sources**, all below docs.cloud.google.com/bigquery/docs (read in December 2026): [PL] reference/standard-sql/procedural-language. [TX] transactions. [DDL]
 reference/standard-sql/data-definition-language. [DT] reference/standard-sql/data-types. [CR] reference/standard-sql/conversion_rules. [SV] reference/system-variables. [DBG]
-reference/standard-sql/debugging-statements. [EX] is the public script executor (googlesql/scripting/script_executor_impl.cc, control_flow_graph.cc); it is used only where it is named, and only for something
+reference/standard-sql/debugging-statements. [FN] the pages of the date, time and timestamp functions below reference/standard-sql. [EX] is the public script executor (googlesql/scripting/script_executor_impl.cc, control_flow_graph.cc); it is used only where it is named, and only for something
 the pages do not contradict.
 
 | Form | Rule | Ground |
@@ -282,7 +282,7 @@ structure World where
 
 variable (W : World)
 
-/-- Outside a transaction every statement is one of its own, and all functions of the current time give its start ([TIMESTAMP], [DATE], [DATETIME], [TIME]).
+/-- Outside a transaction every statement is one of its own, and all functions of the current time give its start ([FN] CURRENT_TIMESTAMP, CURRENT_DATE, CURRENT_DATETIME, CURRENT_TIME).
 
 意味: 時刻 `m.now` に始まる文の、関数の意味。トランザクションの中では、始まりの時刻は 1 つに決まっている。外では、文の始まりの時刻である。 -/
 def World.At (m : Memory) (M : Meaning) : Prop := M = W.meaning (m.saved.elim m.now (·.time)) m.now m.zone

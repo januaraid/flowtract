@@ -1,6 +1,7 @@
 import Flowtract.Translate.HandedOver
 import Flowtract.Translate.SwapCheck
 import Flowtract.Translate.SpanCheck
+import Flowtract.Translate.BesideCheck
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.Translate.BranchCheck
@@ -3253,6 +3254,14 @@ def spanned (done : List Done) : M Delivered → M Delivered
     else stopFailed "the statements that draw the time span of a batch were not converted into the plans they stand for"
   | .error e => .error e
 
+/-- No node but the ones that write a table beside the pipeline reads it in the goals, under any name.
+
+意味: 前後の文が書くほかのテーブルを、それを書かないノードが、証明目標のパイプラインで、どの名前でも読まないことを確かめる（`Delivered.keepsBeside`）。`done` は、読み終えたノード。 -/
+def besided (done : List Done) : M Delivered → M Delivered
+  | .ok d => if d.keepsBeside (done.map fun e => (e.raw.name, e.raw.beside)) then .ok d
+    else stopFailed "a table that statements around a query write is read by another node of the converted pipeline"
+  | .error e => .error e
+
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
   if !p.needed.isEmpty then stopNeed i.responses p.needed
@@ -3271,7 +3280,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs
-          if d.Checked then spanned p.done (separated f.contracts d) else stopFailed "the converted pipeline does not pass its own checks"
+          if d.Checked then besided p.done (spanned p.done (separated f.contracts d)) else stopFailed "the converted pipeline does not pass its own checks"
 
 /-- 意味: 1 段の判定。成功した変換か、それ以外の終わり。 -/
 def run (sha : ByteArray → String) (i : StepInput) : M (Cli.Format × Bool × Delivered) :=

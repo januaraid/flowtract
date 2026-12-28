@@ -48,6 +48,7 @@ import Flowtract.Words.Parts.Cases
 import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.Whole
 import Flowtract.Words.Parts.Branches
+import Flowtract.Words.Parts.Discharged
 import Flowtract.Words.Parts.Incr
 import Flowtract.Words.Parts.JoinErr
 import Flowtract.Words.Parts.Clauses
