@@ -42,7 +42,7 @@ reading_names Flowtract.Translate.step_calls_mean : "sha" => "SHA-256の計算",
 reading_names Flowtract.Translate.casts_plain : "D" => "宣言", "cs" => "契約の一覧", "w" => "実行の世界", "node" => "ノード名"
 reading_names Flowtract.Translate.origin_holds : "D" => "宣言", "cs" => "契約の一覧", "w" => "実行の世界", "node" => "ノード名", "z" => "タイムゾーン"
 reading_names Flowtract.GoogleSql.Tree.item_inner_called : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果", "kept" => "書かれた本体", "c" => "後の呼び出し",
-  "d" => "置いた定義", "k" => "書かれたとおりの定義", "ds" => "中の呼び出しの定義", "M" => "関数の意味", "vs" => "引数の値", "res" => "実行の結果"
+  "d" => "置いた定義", "k" => "書かれた定義", "ds" => "中の呼び出しの定義", "M" => "関数の意味", "vs" => "引数の値", "res" => "実行の結果"
 reading_names Flowtract.GoogleSql.Tree.item_written : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果", "f" => "関数", "kept" => "書かれた本体"
 
 /-! ## The signs of zeros in a whole pipeline (`GoogleSql.Tree.SignedAll`, `Translate.Signs`) -/
