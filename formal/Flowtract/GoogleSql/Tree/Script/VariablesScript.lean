@@ -530,10 +530,12 @@ def Original.Known (τ : VarTypes) : Original → Prop
   | .setIf _ a => ∀ p ∈ a.tables.zip (a.cols.map (·.type)), τ p.1 = some p.2
   | _ => True
 
-/-- 意味: 結果を誰も読まない問い合わせであること。条件が付いていてもよい。 -/
+/-- 意味: Flowtract が、次の文の一部として加えた、結果を誰も読まない問い合わせであること。条件が付いていてもよい。 -/
 inductive Command.Made : Command → Prop
-  | query {b q} : Command.Made (.query b q)
-  | gated {f b q} : Command.Made (.gated f (.query b q))
+  | query {q} : Command.Made (.query true q)
+  | gated {f q} : Command.Made (.gated f (.query true q))
+
+theorem Command.Made.isBeside {c : Command} (h : c.Made) : c.isBeside = true := by cases h <;> rfl
 
 /-- A query that nobody reads changes nothing. -/
 theorem Command.Made.stays {c : Command} (hc : c.Made) {M : Meaning} {E T} {st st' : State} (h : Step.Ev M E T st c (.ok st')) : st' = st := by

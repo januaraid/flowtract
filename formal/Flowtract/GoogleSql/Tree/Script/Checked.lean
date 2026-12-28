@@ -961,7 +961,7 @@ def endsAll {σ : Type} (W : World α σ) : List (Flow α) → σ → Out σ →
 /-- **What the jobs can do, the statements written for them can do.** `P`: the names that only the list uses. `start`: what is known of the tables before the first job.
 
 意味: 文と条件がすること `W` が、読んだものの結果であり、`P` の名前のテーブルが前に無く、テーブルについて `start` の言うとおり（`KnownTables.Hold`）なら、スクリプトの並び `rs` が成功して終わる結果は、
-読んだ文の並び `ws` でも許され、`rs` が失敗しうるなら、`ws` も失敗しうること。成功した後の状態の違いは、`State.More` のとおりである。どちらでも、文の後、次の文までに、
+読んだ文の並び `ws` でも許され、`rs` が失敗しうるなら、`ws` も失敗しうること。成功した後の状態の違いは、`State.More` のとおりである。どちらでも、文と条件のそれぞれの始まる前に、
 `G` の許す行が消えていてよい。`ws` が値を入れる変数の値は、`G` の許す行ではない（`SteadyValues`）。 -/
 def JobsPermit (P : String → Bool) (start : KnownTables) (rs : List (Flow (Reading α))) (ws : List (Meaning × VarTypes × Original)) : Prop :=
   ∀ (E : String → Option Bool) (S : Meaning → Tables) (G : Meaning → String → List Core.Value → Prop) (W : World (Reading α) State) (s : State), (readings α).Does E S G W →
@@ -1122,7 +1122,7 @@ theorem straight_stmts (a : α) (k : List (Control.Op (Reading α))) (us : List 
     obtain ⟨t, ⟨y, h3, rfl⟩, rfl⟩ := ho
     cases y with
     | on t => obtain ⟨u, h4, h5⟩ := hR.on _ _ _ one h3; exact .next h4 h5 .done
-    | fail t => obtain ⟨d, h4⟩ := hR.fail _ _ _ one h3; exact ⟨_, d, .stop h4⟩
+    | fail t => obtain ⟨u, d, h4, h5⟩ := hR.fail _ _ _ one h3; exact ⟨u, d, .stop h4 h5⟩
 
 theorem straight_length {β : Type} : ∀ {ops : List (Control.Op α)} {gs : List (List β)}, straight ops gs = true → gs.length = ops.length
   | [], [], _ => rfl
