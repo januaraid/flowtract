@@ -1,12 +1,12 @@
 import Flowtract.GoogleSql.Tree.Script.Zoned
 import Flowtract.GoogleSql.Tree.Say.Created
-import Flowtract.GoogleSql.Tree.Say.Reads
 
 /-!
 # Flowtract.GoogleSql.Tree.Say.Stated — what is written anew in an answer before it is read
 
 Before an answer is read, `Tree.stated` changes it on purpose at a few kinds of places. They are no reading but a conversion, so they do not belong to what
-the answer says; here they are listed one by one (`Restated`), and it is proved that nothing else of the answer is changed (`stated_rewritten`).
+the answer says; here they are listed one by one (`Restated`), and it is proved that nothing else of the answer is changed (`stated_rewritten`). Where this has to be done and
+what stands there afterwards is said in `Say.Anew`.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -222,11 +222,6 @@ theorem Rewritten.has {m m' : Msg} (h : Rewritten sql m m') : ∀ {ps : List Str
         · exact ⟨x, List.mem_append_right _ (.tail _ hx), h⟩
       · exact ⟨g, List.mem_append_right _ (.tail _ hg), e, x, hx, h⟩
 
-/-- 意味: 文 `sql` への解析器の答え `m` が、問い合わせ `q` を言うこと。`m` か、`m` がテーブルを作る文の答えならその中の問い合わせ（`AsksFor`）が、一覧にある所を書き直して
-（`Rewritten`）、公式のノード、項目、列挙の名前で述べたとおりに（`Says`）、`q` を言う。`q` のうち答えの言わない部分は、どれも、その定義が答えの言う部分から作るものである（`Stmt.Written`）。
-`vol` は、同じ引数に違う値を返しうる関数。 -/
-def AnswerSays (vol : Option (Fn → Bool)) (sql : String) (m : Msg) (q : Stmt) : Prop := ∃ y y', AsksFor m y ∧ Rewritten sql y y' ∧ Says leftOut y' q ∧ q.Written vol
-
 /-- Neither what is left out by name nor what is left out by its value can take a field away that no list names. -/
 theorem has_unplaced : ∀ {ps : List String} {m : Msg}, (∀ p ∈ ps, leftOut.named p = false ∧ p ≠ "parent") → Along ps m → Along ps (unplaced m)
   | [], _, _, _ => trivial
@@ -348,7 +343,7 @@ theorem createdQuery_asks (m : Msg) : AsksFor m (createdQuery m) ∨ createdQuer
       (hn : ∀ f ∈ fs', createdParts.contains f.1 || queryParts.contains f.1) (ht : ∀ f ∈ fs', f.1 ≠ "parent" → queryParts.contains f.1 = false → tablesOfV f.2 = []) :
       AsksFor m (.mk w.type (("resolved_statement", [.msg (.mk "googlesql.AnyResolvedStatementProto" [("resolved_query_stmt_node",
         [.msg (.mk "googlesql.ResolvedQueryStmtProto" (fs.filter fun f => queryParts.contains f.1))])])]) :: (w.get? syntaxField).toList.map (syntaxField, ·))) := by
-    refine .inr ⟨t, fs', hu, fun f hf => ?_, fun f hf h => ?_, ?_⟩
+    refine .inr ⟨hw, t, fs', hu, fun f hf => ?_, fun f hf h => ?_, ?_⟩
     · simpa [createdParts, queryParts, besideQuery] using hn f hf
     · refine ht f hf ?_ ?_ <;> rcases h with h | h <;> rw [h] <;> decide
     · rw [hq]
@@ -390,32 +385,5 @@ theorem createdQuery_asks (m : Msg) : AsksFor m (createdQuery m) ∨ createdQuer
         exact made rfl (alone_under ha) rfl hc.1.1 fun f hf _ hq => tablesOfF_nil hc.2 f (List.mem_filter.2 ⟨hf, by rw [hq]; rfl⟩)
       · exact .inl rfl
     · exact .inl rfl
-
-/-- 題名: 書き直してから問い合わせとして読めた答えは、その問い合わせを言う
-
-変数:
-* `env` — 読み取りが木の外に尋ねること
-* `sql` — 解析した文
-* `blind` — テーブルの、値の意味を持たない列の位置
-* `m` — 解析器の答え
-* `q` — 読んだ問い合わせ -/
-theorem stated_says {env : Env} {sql : String} {blind : String → List Nat} {m : Msg} {q : Stmt} (h : read env sql (stated blind sql false (createdQuery m)) = .ok q) :
-    AnswerSays env.varies sql m q := by
-  have hs := read_says h
-  have hw := read_as_written h
-  obtain ⟨y, hy, e⟩ := stated_rewritten blind sql (createdQuery m)
-  have hq : Says leftOut y q := by
-    rcases e with e | e
-    · rwa [e] at hs
-    · rw [e] at hs; exact says_beside hs
-  rcases createdQuery_asks m with ha | ⟨e, ho⟩
-  · exact ⟨_, y, ha, hy, hq, hw⟩
-  · refine absurd (hy.has (by decide +kernel) ?_) (says_query hq)
-    rw [e]
-    obtain ⟨o, hmem, -⟩ := List.any_eq_true.1 ho
-    obtain ⟨m', hm', hh⟩ := has_of_folded hmem
-    cases List.mem_singleton.1 hm'
-    have : Along (createdPath ++ ["parent"]) (undecorated m) := has_mapAt (qs := []) (by simpa using Along.start (qs := ["option_list"]) (by simpa using hh))
-    exact Along.start (qs := createdPath.drop 2 ++ ["parent"]) this
 
 end Flowtract.GoogleSql.Tree

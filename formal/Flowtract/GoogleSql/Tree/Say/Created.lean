@@ -32,7 +32,7 @@ def besideQuery : List String := ["parent", "partition_by_list", "cluster_by_lis
 3 つの項目（出力の列、値の並びの表かどうか、問い合わせ）が、そのまま `y` の問い合わせ文の項目であり、文のほかの項目は `besideQuery` に挙げたものだけである。`y` が答えに添えた印
 （`syntaxField`）は、比べない。 -/
 def AsksFor (whole y : Msg) : Prop :=
-  y = whole ∨ ∃ t fs, Under ["resolved_statement", "resolved_create_statement_node", "resolved_create_table_stmt_base_node", "resolved_create_table_as_select_stmt_base_node",
+  y = whole ∨ y.type = whole.type ∧ ∃ t fs, Under ["resolved_statement", "resolved_create_statement_node", "resolved_create_table_stmt_base_node", "resolved_create_table_as_select_stmt_base_node",
       "resolved_create_table_as_select_stmt_node", "parent"] whole (.mk t fs) ∧
     (∀ f ∈ fs, f.1 ∈ besideQuery ∨ f.1 ∈ ["output_column_list", "is_value_table", "query"]) ∧
     (∀ f ∈ fs, f.1 = "partition_by_list" ∨ f.1 = "cluster_by_list" → tablesOfV f.2 = []) ∧

@@ -53,7 +53,7 @@
 
 | 変えるもの | 定義 | 在るもの | 残り |
 |---|---|---|---|
-| 文字列から計算された TIMESTAMP の定数、`FOR SYSTEM_TIME AS OF` の時刻、`PARTITION BY` のタイムゾーン | `stated`・`statedMsg`・`pastExpr`（Script/Zoned.lean） | `stated_tables`・`stated_structs`・`stated_congr`、変える所の一覧 `Restated` と、ほかを変えないこと `stated_rewritten` | 一覧の書き直しがもとの SQL と同じ意味であることは、公式の文書を根拠とする信頼 |
+| 文字列から計算された TIMESTAMP の定数、`FOR SYSTEM_TIME AS OF` の時刻、`PARTITION BY` のタイムゾーン | `stated`・`statedMsg`・`pastExpr`（Script/Zoned.lean） | `stated_tables`・`stated_structs`・`stated_congr`、変える所の一覧 `Restated` と、ほかを変えないこと `stated_rewritten` | 書き直した所に立つものは `AnewFrom` が述べる。それがもとの SQL と同じ意味であることは、公式の文書を根拠とする信頼 |
 | 値の意味を持たない列の型 | `blinded`（Script/Blind.lean） | `blinded_same` | 漏れた列は、変換が断る |
 | CREATE・INSERT などから問い合わせを取り出す | `createdQuery`（Created.lean） | 読むテーブルについての `createdQuery_tables`・`createdQuery_keeps`、取り出したものの関係 `AsksFor` と `stated_says` | |
 | 場所、名前、設定などの、意味に使わない項目を外す | `unplaced`・`uncompared`・`undecorated` | 規則の表に根拠、名前の一覧 `leftOut` | |
@@ -64,8 +64,13 @@
 - 読んだ木は、どれもこの条件を満たす（`read_as_written`）。グループ化の走査は、どの深さのものも、検査 `groupingReasons` を通っている。
 - この条件のもとで、1 つの答えの言う問い合わせは 1 つしか無い（`says_unique`）。それは読んだ木である（`read_only`）。
 
-**残り:** 読む前の書き直し（上の表の `stated`）は、関係の中に、書き直す関数がそのまま現れる（`Restated`）。書き直してよい所を述べるだけで、どこを書き直さなければならないかは
-述べないので、そのような所のある答えでは、問い合わせは 1 つに決まらない。関数ごとに、意味を変えない定理が要る。
+読む前の書き直し（上の表の `stated`）は、書き直す所のすべてと、そこに立つものを述べる関係 `AnewFrom` で述べる（`Anew`・`Hidden`、Say/Anew.lean）。書き直した定数は、メッセージを作る
+関数ではなく、木の式 `zonedCall` で述べる。値の意味を持たない列の型は、型の上の定義 `fineTy` と一致する（`finer_said`）。読み取りの行う書き直しは、この関係のとおりで（`anewFrom_iff`）、
+1 つの答えの言う問い合わせは 1 つしか無く、読んだ木がそれである（`answer_unique`・`answer_only`）。テーブルを作る文の答えでも成り立つ。
+
+**読み取りと共有するもの:** 文の字句の切り方（`textTokens`）、書き直さなくてよい文字列の判定（`harmless`）、値の意味を持たない列の行き先（`blindOf`・`links`）、定数でない
+`FOR SYSTEM_TIME AS OF` の時点と `PARTITION BY` に使う `inZone`。後の 2 つは問い合わせの値ではない。`Answers` は、どの列を値の意味を持たない列としたかを述べないので、
+`AnswerFor` も述べない。
 
 ## 4. スクリプトの文を読むときに書くもの
 
@@ -93,7 +98,7 @@
 ## 5. 順序の提案
 
 1. 組を表す文字列の残りの 4 つ（1 章）。
-2. 読む前の書き直しの意味（3 章の最後）。
+2. 読む前の書き直しで、読み取りと共有するもの（3 章の最後）。
 3. 4 章の太字。
 
 ## 6. 番号で書かれる値

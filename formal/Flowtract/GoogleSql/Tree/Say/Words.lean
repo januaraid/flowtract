@@ -16,8 +16,8 @@ What is left out of the comparison is a list by name (`leftOut`): fields of the 
 A form of the second kind is undone here only if the list names it (`Omitted.rewrites`).
 
 Shared with the reader, so that an error there is not noticed here: the names of the functions the reader writes, `current` (the name of the table of an earlier
-version), `opaqueMark`, `Agg.takesMode`, and the parts that are kept as the analyzer wrote them (`Kept`, `Encoded`). What is written anew before the answer is read (`Restated`, in `Say.Stated`) is
-described by the functions that do it: `stampText`, `callMsg`, `pastExpr`, `finerV`, `inZone`, `zonedText`.
+version), `opaqueMark`, `Agg.takesMode`, and the parts that are kept as the analyzer wrote them (`Kept`, `Encoded`). What is written anew before the answer is read is said in `Say.Anew`, which
+names what it shares with the reader.
 
 The message does not say the parts the reader adds, although the meaning of the tree depends on them: the last arguments of an aggregate, which are the keys of its ORDER BY (`Agg.join`), the
 types of the inner CAST and of the numbers of a CAST with a length or digits, and a body beside a scan or an expression (`Rewrite.groupingBody`, `.scanBody`, `.withBody`). That each of them is
