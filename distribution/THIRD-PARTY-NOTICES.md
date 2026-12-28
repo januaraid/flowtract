@@ -62,11 +62,6 @@ pin; the commit e3d18511f is the one the MSYS2 recipe named when Lean 4.36.0 was
 inference and not a record of that build. The licence file is the same at that commit and at 14.0.0; the one of
 releases before 14 lacks one notice.
 
-## `lib/lean/`
-
-The compiled modules of Flowtract's own formal specification (Lean; Apache-2.0, `LICENSE`). No third-party
-software.
-
 ## `examples/`
 
 Fictional sample projects of Flowtract's own repository (Apache-2.0, `LICENSE`); the compiled artifacts in

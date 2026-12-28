@@ -9,7 +9,6 @@ It builds nothing. It expects, in this checkout, what the release workflow (or a
     target/release/flowtract                 built with FLOWTRACT_RELEASE_TAG and FLOWTRACT_RELEASE_COMMIT set to
                                              the values given here, and with the analyzer bundle
     formal/.lake/build/bin/flowtract-{model,read,translate,verify}
-    formal/.lake/build/lib/lean/Flowtract.olean and Flowtract/**/*.olean
 
 and it needs `lean`, `cargo` and `rustc` on PATH (the toolchains the executables were built with): the
 licence files of the Lean distribution and of the Rust standard library are copied from them, and the list
@@ -434,14 +433,6 @@ def main():
                 fail(f"{source.relative_to(ROOT)} {problem}")
         copy(source, stage / "bin" / (file + suffix))
         os.chmod(stage / "bin" / (file + suffix), 0o755)
-
-    # --- the compiled formal package (read by flowtract-model for `translate`)
-    library = ROOT / "formal" / ".lake" / "build" / "lib" / "lean"
-    modules = [library / "Flowtract.olean"] + sorted((library / "Flowtract").rglob("*.olean"))
-    if not all(m.is_file() for m in modules) or len(modules) < 2:
-        fail("formal/.lake/build/lib/lean has no compiled formal package: run `lake build` in formal/ first")
-    for m in modules:
-        copy(m, stage / "lib" / "lean" / m.relative_to(library))
 
     # --- licences and notices
     prefix = lean_prefix()

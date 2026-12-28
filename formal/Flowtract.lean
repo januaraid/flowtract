@@ -1,12 +1,16 @@
 import Flowtract.Notation
 import Flowtract.Words
 import Flowtract.Words.Viewer
+import Flowtract.Words.Parts.ViewNav
 import Flowtract.Viewer.Screen
 import Flowtract.Viewer.Results
 import Flowtract.Viewer.Operations
+import Flowtract.Viewer.Ways
 import Flowtract.Viewer.EncodeSound
 import Flowtract.Viewer.DiffSound
+import Flowtract.Viewer.ChangeSound
 import Flowtract.Viewer.Entry
+import Flowtract.Words.Parts.ViewDiff
 import Flowtract.Words.Sql
 import Flowtract.Words.Goals
 import Flowtract.Words.Engine
@@ -41,6 +45,7 @@ import Flowtract.Words.Parts.Rest
 import Flowtract.Words.Parts.Syntax
 import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates
+import Flowtract.Words.Parts.Bodies
 import Flowtract.Words.Parts.Cases
 import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.Whole
@@ -272,6 +277,8 @@ import Flowtract.Translate.Branches
 import Flowtract.Translate.KeysTold
 import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses
+import Flowtract.Translate.Called
+import Flowtract.Translate.Signs
 import Flowtract.Reach
 import Flowtract.Assist
 import Flowtract.Applicability
