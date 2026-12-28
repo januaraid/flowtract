@@ -102,14 +102,14 @@ def KeepsShown (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat
     (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) → (∀ j k z, z ≠ none → Generates (W.meaning j k z)) →
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r →
     ∀ (code : Code) (F : List (String × GoogleSql.Tree.FunDef)) (Γ : Scene),
-      Told S' P (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) (AnyAt D world) partRole partKind W (.first F O) code.trail p r Γ → ∀ k : Nat,
+      Told S' P (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) (AnyAt D world) partRole (partKind 0) W (.first F O) code.trail p r Γ → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, code.Succeeds W k { funs := F, tables := O } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
       ∀ m, ¬ code.Run W k { funs := F, tables := O } (.failed m)
 
 /-- 意味: `KeepsJobsTold` のうち、`KeepsShown` と同じ世界についてのもの。 -/
-def KeepsJobsShown (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat) → Prop) (L : String → Prop) (Out : GoogleSql.Tree.Fading → Prop) (all : List Command) (is : List Nat) (names : List String) (t : Desk) (before : Scope) (texts : List String) (cmds : List Command) (start : GoogleSql.Tree.Names)
+def KeepsJobsShown (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat) → Prop) (L : String → Prop) (Out : GoogleSql.Tree.Fading → Prop) (all : List Command) (names : List String) (t : Desk) (before : Scope) (texts : List String) (cmds : List Command) (start : GoogleSql.Tree.Names)
     (outs : List (String × String)) {U : Type} (T : Nat → FullTables U) (its : List (String × Item)) (ns : List Node) : Prop :=
   let S := fun N : Meaning => GoogleSql.Tree.before (T N.moment).stored its start N
   ∀ (world : Nat → Nat → String → GoogleSql.Core.World), (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular D (world j k n)) →
@@ -118,7 +118,7 @@ def KeepsJobsShown (D : Decls) (E : RunWorld) (normal : RunWorld → (String →
       Aged D world L Out before start S S' O → W.ViewsBut (fun N => (T N.moment).stored) its start (fun n => ∃ f, Out f ∧ f.table = n) S' → (∀ M n r, P n = true → ¬ S M n r) →
     (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) → (∀ j k z, z ≠ none → Generates (W.meaning j k z)) →
     ∀ (lasts : String → Bool) (codes : List Code) (F : List (String × GoogleSql.Tree.FunDef)),
-      JobsTold D world W S' (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) lasts (fun _ => True) P (.first F O) codes ps js →
+      JobsTold D world W S' (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) lasts (fun _ => True) 0 P (.first F O) codes ps js →
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, Chained W lasts codes { funs := F, tables := O } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
@@ -157,7 +157,7 @@ theorem step_shown_run (h : step sha i = .done format toFile d) {cs : List Contr
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
             ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → (splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j) →
               KeepsShown (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) (fun f => copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) all is names t before texts cmds start outs T its (n.source.nodes n.name (p n.name)) ∧
-              KeepsJobsShown (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) (fun f => copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) all is names t before texts cmds start outs T its (n.source.nodes n.name (p n.name)))) := by
+              KeepsJobsShown (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) (fun f => copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) all names t before texts cmds start outs T its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_told_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, k4⟩
@@ -170,9 +170,9 @@ theorem step_shown_run (h : step sha i = .done format toFile d) {cs : List Contr
     rcases GoogleSql.Tree.nodesAt_views hits rfl n s hx with h | ⟨y, hy, hy', rfl⟩
     · cases h
     · exact w2 y hy hy'
-  have still : ∀ {world : Nat → Nat → String → GoogleSql.Core.World} {W : GoogleSql.Tree.Reference.World} {S' : Meaning → Tables} {O : GoogleSql.Tree.State},
-      Aged (d.caseDecls cs p) world _ _ before start (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) S' O →
-      W.ViewsBut (fun N => (T N.moment).stored) its start (fun n => ∃ f, (copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) ∧ f.table = n) S' →
+  have still : ∀ {world : Nat → Nat → String → GoogleSql.Core.World} {L : String → Prop} {W : GoogleSql.Tree.Reference.World} {S' : Meaning → Tables} {O : GoogleSql.Tree.State},
+      Aged (d.caseDecls cs p) world L (fun f => copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) before start (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) S' O →
+      W.ViewsBut (fun N => (T N.moment).stored) its start (fun m => ∃ f, (copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) ∧ f.table = m) S' →
       W.Still (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) S' := fun ha hV =>
     (GoogleSql.Tree.still_of_but hV out fun m hm M r => ((ha.found m).resolve_right fun ⟨_, _, f, hf, e, _⟩ => hm ⟨f, hf, e⟩) M r).mono (rd := fun _ => True) (fun _ _ => trivial) (wr := fun n => ∃ c ∈ cmds, n ∈ c.touched) fun n h => by
       obtain ⟨c, hc, hn⟩ := h

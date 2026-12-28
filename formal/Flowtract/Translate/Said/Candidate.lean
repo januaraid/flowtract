@@ -93,27 +93,27 @@ def writtenOf (cs : List Command) : Except String (List Command) :=
     if inner.isEmpty then .error "several ASSERTs for one statement"
     else if inner.all changes then .ok inner else .error "a check between two parts of one statement"
 
-/-- 意味: 書かれたスクリプト `p` と、その場所ごとに読んだものから、書かれた部分を組み立てたもの。`ps` は、ここまでの部分を、後のものから並べたもの。`qs` は、FOR の場所の問い合わせ。`limits` は、変数の制限。 -/
-def pieces (qs : Part → Option Stmt) (limits : List (String × GoogleSql.Core.Conv)) : Prog Part → List Piece → Flow (Reading Part) → Except String (List Piece × Flow (Reading Part))
+/-- 意味: 書かれたスクリプト `p` と、その場所ごとに読んだものから、書かれた部分を組み立てたもの。`ps` は、ここまでの部分を、後のものから並べたもの。`table` は、変数のテーブルの名前、`qs` は、FOR の場所の問い合わせ。`limits` は、変数の制限。 -/
+def pieces (table : String → String) (qs : Part → Option Stmt) (limits : List (String × GoogleSql.Core.Conv)) : Prog Part → List Piece → Flow (Reading Part) → Except String (List Piece × Flow (Reading Part))
   | .done, ps, r => .ok (ps, r)
   | .raise _ p, ps, r => match r with
-    | .raise _ r => pieces qs limits p (.code (.raise none) :: ps) r
+    | .raise _ r => pieces table qs limits p (.code (.raise none) :: ps) r
     | _ => .error "no RAISE was read where one is written"
   | .ifs _ _ _ yes no p, ps, r => match r with
     | .ifs x _ _ u v r => do
-      let c ← if shutB u then .ok (.raise none) else (pieces qs limits yes [] u).map fun y => joinPieces y.1
-      let d ← if shutB v then .ok (.raise none) else (pieces qs limits no [] v).map fun y => joinPieces y.1
-      pieces qs limits p (.code (.ifs x.cond c d) :: ps) r
+      let c ← if shutB u then .ok (.raise none) else (pieces table qs limits yes [] u).map fun y => joinPieces y.1
+      let d ← if shutB v then .ok (.raise none) else (pieces table qs limits no [] v).map fun y => joinPieces y.1
+      pieces table qs limits p (.code (.ifs x.cond c d) :: ps) r
     | _ => .error "no branch was read where one is written"
   | .guarded b _ _ p, ps, r => match r with
     | .guarded u _ _ r => do
-      let c ← (pieces qs limits b [] u).map fun y => joinPieces y.1
-      pieces qs limits p (.code (.guarded c (.raise none)) :: ps) r
+      let c ← (pieces table qs limits b [] u).map fun y => joinPieces y.1
+      pieces table qs limits p (.code (.guarded c (.raise none)) :: ps) r
     | _ => .error "no handler was read where one is written"
   | .each rows b p, ps, r => do
     let round (_ : Part) (r : Flow (Reading Part)) : Except String (Code × Flow (Reading Part)) := do
       let (_, r) ← oneOf r
-      let y ← pieces qs limits b [] r
+      let y ← pieces table qs limits b [] r
       .ok (joinPieces y.1, y.2)
     match rows with
     | [] => .error "a FOR without a row"
@@ -121,27 +121,28 @@ def pieces (qs : Part → Option Stmt) (limits : List (String × GoogleSql.Core.
       let (c, r) ← round a r
       let r ← more.foldlM (fun r a => (round a r).map (·.2)) r
       let q ← orElse "FOR: the query is not known" (qs a)
-      let name := match a.shape with | .row n .. => n | _ => ""
-      pieces qs limits p (.code (.each name (.query q (q.scan matches .orderBy ..)) c) :: ps) r
+      let name := match a.shape with | .row n .. => table n | _ => ""
+      pieces table qs limits p (.code (.each name (.query q (q.scan matches .orderBy ..)) c) :: ps) r
   | .loop k d a b p, ps, r => do
-    let (c, r) ← pieces qs limits a [] r
+    let (c, r) ← pieces table qs limits a [] r
     match r with
     | .ifs x _ _ u v r => do
-      let e ← if k = 0 then .ok .skip else (pieces qs limits b [] (if d.want then v else u)).map fun y => joinPieces y.1
+      let e ← if k = 0 then .ok .skip else (pieces table qs limits b [] (if d.want then v else u)).map fun y => joinPieces y.1
       let code : Code := if !d.want then .whilst x.cond e
         else if d.out.shape matches .leave then .loop (.seq (joinPieces c) (.seq (.ifs x.cond .leave .skip) e))
         else .repeats (joinPieces c) x.cond
-      pieces qs limits p (.code code :: ps) r
+      pieces table qs limits p (.code code :: ps) r
     | _ => .error "no condition was read where a loop is written"
   | .stmt a p, ps, r => do
     let one : Except String (Reading Part × Flow (Reading Part)) := oneOf r
-    let on (c : Piece) (r : Flow (Reading Part)) := pieces qs limits p (c :: ps) r
+    let on (c : Piece) (r : Flow (Reading Part)) := pieces table qs limits p (c :: ps) r
     match a.shape with
     | .leave | .region => on (.code .skip) r
-    | .close ns => match (if ns.isEmpty then none else closePieces ns [] ps) with
-      | some ps' => pieces qs limits p (match ps' with | c :: ps'' => .code .skip :: c :: ps'' | [] => []) r
+    | .close ns => match (if ns.isEmpty then none else closePieces (ns.map table) [] ps) with
+      | some ps' => pieces table qs limits p (match ps' with | c :: ps'' => .code .skip :: c :: ps'' | [] => []) r
       | none => on (.code .skip) r
-    | .declare ns type value => do
+    | .declare names type value => do
+      let ns := names.map table
       let (x, _) ← one
       let (n, u, e) ← orElse "DECLARE: what was read gives a variable no value" (putsOf x.stmt)
       let l := (limits.lookup n).getD .keep
@@ -152,7 +153,8 @@ def pieces (qs : Part → Option Stmt) (limits : List (String × GoogleSql.Core.
       let (x, r) ← one
       let (n, _, e) ← orElse "SET: what was read gives a variable no value" (putsOf x.stmt)
       on (.code (.set n (match limitOf e with | some (_, e) => e | none => e))) r
-    | .fields ns _ => do
+    | .fields names _ => do
+      let ns := names.map table
       let (x, r) ← one
       match x.stmt with
       | .set z => match laysB z, picksB z with
@@ -171,10 +173,10 @@ def pieces (qs : Part → Option Stmt) (limits : List (String × GoogleSql.Core.
       if cs.isEmpty then on (.code (.passed "statement" (toString a.span.1))) r else on (.code (.tables (← writtenOf cs))) r
     | .unturned name _ => do
       let q ← orElse "FOR: the query is not known" (qs a)
-      on (.code (.each name (.query q (q.scan matches .orderBy ..)) .skip)) (own a r).2
+      on (.code (.each (table name) (.query q (q.scan matches .orderBy ..)) .skip)) (own a r).2
     | .transaction true _ => on .begins r
     | .transaction false none => match commitPieces [] ps with
-      | some ps => pieces qs limits p ps r
+      | some ps => pieces table qs limits p ps r
       | none => .error "COMMIT without BEGIN TRANSACTION"
     | .transaction false (some _) => .error "ROLLBACK"
     | .routine _ => .error "CREATE FUNCTION"
@@ -188,8 +190,8 @@ def pieces (qs : Part → Option Stmt) (limits : List (String × GoogleSql.Core.
     | .test .. | .turn _ | .row .. => .error "a condition where a statement is written"
 
 /-- 意味: 書かれたスクリプト全体を組み立てたもの。 -/
-def candidate (qs : Part → Option Stmt) (p : Prog Part) (r : Flow (Reading Part)) : Except String Code := do
-  let (ps, r') ← pieces qs (limitsIn r) p [] r
+def candidate (table : String → String) (qs : Part → Option Stmt) (p : Prog Part) (r : Flow (Reading Part)) : Except String Code := do
+  let (ps, r') ← pieces table qs (limitsIn r) p [] r
   match r' with
   | .done => .ok (joinPieces ps)
   | _ => .error "statements that were read for no place"

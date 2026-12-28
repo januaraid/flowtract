@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.Said.Plain
 import Flowtract.Translate.Said.Candidate
+import Flowtract.Translate.Said.Kinds
 import Flowtract.Translate.Scripts
 
 /-!
@@ -59,38 +60,21 @@ def Desk.queriesOf (t : Desk) : Nat → Scope → List String → Option (List (
               | _ => none) :: rest
       | _ => none
 
-/-- 意味: スクリプトの場所の、`Told` での役目（`Translate.partKind`）。 -/
-def shapeKind (a : Part) : GoogleSql.Tree.Reference.PlaceKind := match a.shape with
-  | .statement _ | .routine _ | .change => .plain
-  | .set .. => .sets
-  | .fields names _ => .fields names
-  | .declare names _ _ => .declares names.length
-  | .test .. => .test
-  | .subject _ => .subject
-  | .turn _ => .turn
-  | .row name .. => .row name
-  | .unturned name _ => .unturned name
-  | .leave | .close _ | .region => .silent
-  | .transaction true _ => .begins
-  | .transaction false none => .commits
-  | .transaction false (some _) => .undoes
-  | .defined _ | .tableFunction .. | .other _ | .execute _ | .call _ | .back _ | .outside .. | .zone _ => .other
-
-/-- 意味: 1 つのジョブの検査。`s` は、ジョブの前に見えるもの、`P` は、Flowtract がスクリプトの中に作るテーブルの名前であること。返すのは、書かれたスクリプト、後に見えるもの、別に示すこと。 -/
-def shapeOf (P : String → Bool) (s : Seen) (p : Prog Part) (x : ReadJob Part) (qs : List (Part × Stmt)) : Except String (Code × Seen × List (Owed)) := do
+/-- 意味: ジョブ `j` の検査。`s` は、ジョブの前に見えるもの、`P` は、Flowtract がスクリプトの中に作るテーブルの名前であること。返すのは、書かれたスクリプト、後に見えるもの、別に示すこと。 -/
+def shapeOf (j : Nat) (P : String → Bool) (s : Seen) (p : Prog Part) (x : ReadJob Part) (qs : List (Part × Stmt)) : Except String (Code × Seen × List (Owed)) := do
   let (r, rest) ← orElse "what was read is not in the order of the script" (GoogleSql.Tree.readFlow (mark 0) false p.unroll (withMeanings (marks x.2.flatten.length) x.2))
   need rest.isEmpty "more was read than the script has places" <| do
-    let code ← candidate (fun a => qs.lookup a) p r
-    let (s', p', r', os) ← follow FunTest.plain P shapeKind 4096 code s false p.unroll r
+    let code ← candidate (varTableOf j) (fun a => qs.lookup a) p r
+    let (s', p', r', os) ← follow FunTest.plain P (partKind j) 4096 code s false p.unroll r
     need (isDone p' && isDone r') "a part of the script is left over" (.ok (code, s', os))
 
 /-- 意味: ジョブを順に検査したもの（`shapeOf`）。`lasts` は、名前がジョブの後に残ること。 -/
-def shapesOf (P lasts : String → Bool) : Seen → List (Prog Part) → List (ReadJob Part) → List (List (Part × Stmt)) → Except String (List (Code × List Owed))
-  | _, [], [], _ => .ok []
-  | s, p :: ps, x :: js, qs => do
-    let (c, s', os) ← shapeOf P s p x (qs.headD [])
-    let rest ← shapesOf P lasts { vars := [], funs := s'.funs.filter (lasts ·.1) } ps js qs.tail
+def shapesOf (P lasts : String → Bool) : Nat → Seen → List (Prog Part) → List (ReadJob Part) → List (List (Part × Stmt)) → Except String (List (Code × List Owed))
+  | _, _, [], [], _ => .ok []
+  | j, s, p :: ps, x :: js, qs => do
+    let (c, s', os) ← shapeOf j P s p x (qs.headD [])
+    let rest ← shapesOf P lasts (j + 1) { vars := [], funs := s'.funs.filter (lasts ·.1) } ps js qs.tail
     .ok ((c, os) :: rest)
-  | _, _, _, _ => .error "the jobs that were read are not the jobs of the node"
+  | _, _, _, _, _ => .error "the jobs that were read are not the jobs of the node"
 
 end Flowtract.Translate
