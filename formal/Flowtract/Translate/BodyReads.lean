@@ -131,9 +131,9 @@ theorem reached_apart {written : List String} {made outside : String → Option 
   obtain ⟨ns, h1, h2, h3, h4⟩ := key g hin b hb hn
   exact ⟨ns, h1, h2, h3, fun h hh => (h4 h hh).2⟩
 
-/-- 題名: 読みうると判定しないテーブルの名前は、既定のプロジェクトが何であっても、別のテーブルを指す。ワイルドカードの名前なら、その始まりは、テーブルの名前の始まりではない
+/-- 題名: 読みうると判定しないテーブルの名前は、既定のプロジェクトと、名前の中の別の文字を表す書き方の値が何であっても、別のテーブルを指す。ワイルドカードの名前なら、その始まりは、テーブルの名前の始まりではない
 
-述べていないこと: 値の分からない文字のある名前（`GoogleSql.hidden`）が、別の文字で何を表すか。そのような名前は、同じでありうると判定すれば断る（`GoogleSql.hiddenName`）。
+述べていないこと: 値の分からない文字のあるワイルドカードの名前（`GoogleSql.hidden`）の、始まりが何を表すか。
 
 変数:
 * `t` — 本体に書かれたテーブルの名前。例: `p.raw.events_*`
@@ -143,12 +143,12 @@ theorem reached_apart {written : List String} {made outside : String → Option 
 * `n`、`n'` — 名前の最後の部分
 * `pre` — ワイルドカードの `*` より前 -/
 theorem apart_resolved {t w : String} (h : mayRead t w = false) (p q : String) :
-    GoogleSql.resolved p (tableBase t) ≠ GoogleSql.resolved q w ∧
+    ¬ GoogleSql.Meet (tableBase t) w ∧
     ∀ a d n n' : String, ∀ pre, GoogleSql.resolved p t = [a, d, n] → n.toList = pre ++ ['*'] → GoogleSql.resolved q w = [a, d, n'] → ¬ pre <+: n'.toList := by
   unfold mayRead at h
   rw [Bool.or_eq_false_iff] at h
   refine ⟨fun he => ?_, fun a d n n' pre h1 h2 h3 h4 => ?_⟩
-  · rw [GoogleSql.mayName_iff.2 (.inr ⟨p, q, he⟩)] at h; exact absurd h.1 (by simp)
+  · rw [GoogleSql.mayName_met he] at h; exact absurd h.1 (by simp)
   · have h5 := h.2
     unfold wildOver at h5
     unfold GoogleSql.resolved at h1 h3

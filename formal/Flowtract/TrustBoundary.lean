@@ -1078,9 +1078,9 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.Tree.Scope.momentsAfter`, `Translate.clockFault?`); that compile results of
   dbt or Dataform of another project, state or flag are noticed (`Adapter.Dbt.runProblems` and the like); that the statements of an update are read over the columns the creation leaves
   (`Translate.madeAs`); that what a copied table inherits is noticed (`Translate.copiedLimit`); that a call which BigQuery resolves to another function than the one read, because of letter case
-  or a missing project, is noticed (`Translate.miswritten?`, `Translate.declaredTwice?`); that a name written with an escape, whose value Flowtract does not decide, is noticed: a script of
-  the closure that holds one is refused (`GoogleSql.Tree.ownNames`), and the search in the texts of the other nodes takes it for every name that agrees with it before the escape
-  (`GoogleSql.mayName`, `Schema.mayStandFor`);
+  or a missing project, is noticed (`Translate.miswritten?`, `Translate.declaredTwice?`); that every name
+  in the texts of the nodes outside the closure is compared (proved is that a script of the closure holds no name with an escape, `Translate.step_plain_names`, and that the comparison takes a name with an escape for every name it can denote, if an escape changes nothing before it:
+  `GoogleSql.mayName_met`, `Schema.mayStandFor_denotes`);
   that BigQuery allows in a transaction the kinds of statements that are accepted there (`GoogleSql.Tree.allowedInside`; proved is that only these stand there, by the answer of the analyzer:
   `Translate.step_only_allowed`, as it is proved that a computed text of `EXECUTE IMMEDIATE` makes no function and no procedure: `Translate.step_foreseen`); that a statement around a query which makes partitions expire is
   noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); that every key a statement or a setting of the project declares is found in the texts (`Adapter.declaredKeys`; a key found only by computing a text is refused where it could be there earlier: `Translate.lateKey?`).

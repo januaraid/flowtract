@@ -2905,6 +2905,28 @@ theorem items_made {served : List Served} {w : JobTexts} {sql : String} {m : Msg
     · assumption
     · cases h3
 
+/-- 意味: スクリプトの文字列 `sql` の、逆引用符で囲んだどの名前にも、別の文字を表す書き方の始まり（`\`）が無いこと。 -/
+def PlainNames (sql : String) : Prop := ∀ t ∈ Lex.lex sql.toList, t.kind = .name → '\\' ∉ t.chars
+
+theorem items_plain {served : List Served} {w : JobTexts} {sql : String} {m : Msg} {its : List Script.Item} (h : Script.items served w sql m = .ok its) : PlainNames sql := by
+  obtain ⟨x, h, -⟩ := map_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, -, h⟩ := bind_ok.1 h
+  obtain ⟨_, h1, -⟩ := bind_ok.1 h
+  unfold ownNames at h1
+  split at h1
+  · cases h1
+  rename_i h2
+  intro t ht hk hc
+  refine h2 (List.any_eq_true.2 ⟨t, ht, ?_⟩)
+  unfold Dynamic.maybeOwn
+  rw [hk, List.contains_iff_mem.2 hc]; rfl
+
 /-- 意味: スクリプトから切り出したものの並びで、トランザクションの始まりと終わりが交互に現れ、どれも並びの中で終わること（`Closed`）。 -/
 def TransactionsEnd (served : List Served) (w : JobTexts) (sql : String) (m : Msg) (its : List Script.Item) : Prop :=
   ∃ p ops cuts, Script.Made served w sql m its p ops cuts ∧ Closed false (cuts.filterMap Cut.begins?)
