@@ -130,9 +130,9 @@ theorem Like.puts (h : Like W S P wr Γ m s) {ns : List String} {cs : List Col} 
 
 /-! ## What the read statement does -/
 
-/-- 意味: 書かれた代入の値かエラーが `r` のとき、読んだ代入 `a` が、同じ値を入れるか、失敗しうること。 -/
+/-- 意味: 書かれた代入の値かエラーが `r` のとき、読んだ代入 `a` が、同じ値を持たせうるか、失敗しうること。 -/
 def Gives (N : Meaning) (T : Tables) (a : Assign) (r : Except Err (List Value)) : Prop :=
-  (∃ vs, r = .ok vs ∧ vs.length = a.cols.length ∧ Stmt.Ev N T a.query (.ok [vs])) ∨ (∃ x, Stmt.Ev N T a.query (.error x)) ∨
+  (∃ vs us, r = .ok vs ∧ vs.length = a.cols.length ∧ Stmt.Ev N T a.query (.ok [us]) ∧ RestAll (a.cols.map (·.type)) us vs) ∨ (∃ x, Stmt.Ev N T a.query (.error x)) ∨
     ∃ vs, Stmt.Ev N T a.query (.ok [vs]) ∧ Core.Row.write (List.zipWith heldAs (a.cols.map (·.type)) vs) a.held.types = none
 
 /-- **What the query of a read assignment has to do**, whatever it looks like: it computes the expressions `es`, one for each variable. An error of one of them has to be seen only where the others have a result, since
@@ -162,15 +162,15 @@ theorem gives_ends {a : α} {b : Assign} (hs : R.stmt a = .set b) (hc : ∀ c �
       ∃ u, (Flow.stmt a .done).Ends (reads R W.there S) s (.fail u) := by
   have fail : ∀ {x}, Original.Step (R.meaning a) (R.vars a) W.there (S (R.meaning a)) s (.set b) (.error x) → ∃ u, (Flow.stmt a .done).Ends (reads R W.there S) s (.fail u) :=
     fun h => ⟨s, ends_stmt.2 ⟨rfl, .inl ⟨_, by rw [hs]; exact h⟩⟩⟩
-  rcases h with ⟨vs, rfl, hl, h1⟩ | ⟨x, h1⟩ | ⟨vs, h1, h2⟩
+  rcases h with ⟨vs, us, rfl, hl, h1, h0⟩ | ⟨x, h1⟩ | ⟨vs, h1, h2⟩
   · cases hw : Core.Row.write (List.zipWith heldAs (b.cols.map (·.type)) vs) b.held.types with
-    | none => exact .inr (fail (.unfit h1 hw))
+    | none => exact .inr (fail (.unfit h1 h0 hw))
     | some ws =>
       have e := write_held hc hl (held_types b ▸ hw)
       subst e
-      exact .inl ⟨vs, rfl, hl, ends_stmt.2 (show Original.Step _ _ _ _ _ _ _ by rw [hs]; exact .set h1 hw)⟩
+      exact .inl ⟨vs, rfl, hl, ends_stmt.2 (show Original.Step _ _ _ _ _ _ _ by rw [hs]; exact .set h1 h0 hw)⟩
   · exact .inr (fail (.setErr h1))
-  · exact .inr (fail (.unfit h1 h2))
+  · exact .inr (fail (.unfit h1 (restAll_same _ _) h2))
 
 /-- **The leaf of every assignment.** The written statement takes a time, gets values or an error (`Q`), and puts the values in (`f`); the read statement gives the same (`Gives`).
 
@@ -328,8 +328,8 @@ theorem GivesOne.ends {u : Ty} {l : Core.Conv} {e : Expr} {n : String} {a : α} 
   have hbl : b.cols.length = 1 := by simpa using congrArg List.length hbc
   have hbu : ∀ c ∈ b.cols, c.type = u := fun c hm => by simpa using (hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm : c.type ∈ [u])
   have key : Gives (M.reading (s.1.values (R.vars a))) (s.1.tables (S M)) b (x.map fun v => [v]) := by
-    rcases takes_ok (hL.at j) hS h.sees hP (hT _ M hM) (hW x h1) with ⟨w, rfl, h2⟩ | h2
-    · exact .inl ⟨[w], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil)⟩
+    rcases takes_ok (hL.at j) hS h.sees hP (hT _ M hM) (hW x h1) with ⟨w, y, rfl, h2, h0⟩ | h2
+    · exact .inl ⟨[w], [y], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil), hbc ▸ restAll_one h0⟩
     · match hbs : b.cols, hbl with
       | [c], _ =>
         refine gives_refused hb (fun c hm => by rw [hbu c hm]; exact hq) (by simp [hbl]) (fun e he => ?_) (c := c) (e := e') (by simp [hbs]) (by rw [hbu c (by simp [hbs])]; exact h2) _
@@ -588,8 +588,8 @@ theorem sim_sets (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a
   · rintro m s h k _ ⟨x, rfl, N, hN, h1⟩
     obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs hN
     refine ⟨M, hM, ?_⟩
-    rcases takes_ok (h.at k) hS hv hP (hT _ M hM) (hW x h1) with ⟨w, rfl, h2⟩ | h2
-    · exact .inl ⟨[w], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil)⟩
+    rcases takes_ok (h.at k) hS hv hP (hT _ M hM) (hW x h1) with ⟨w, y, rfl, h2, h0⟩ | h2
+    · exact .inl ⟨[w], [y], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil), hbc ▸ restAll_one h0⟩
     · match hbs : b.cols, hbl with
       | [c], _ =>
         refine gives_refused hb (fun c hm => by rw [hbu c hm]; exact hq) (by simp [hbl]) (fun e he => ?_) (c := c) (e := e') (by simp [hbs]) (by rw [hbu c (by simp [hbs])]; exact h2) _

@@ -17,7 +17,7 @@ open Build
 
 /-- 意味: スクリプトの翻訳が、自分で書き加える関数の名前。 -/
 def helperNames : List String :=
-  ["GoogleSQL:row_number", "GoogleSQL:$is_null", "GoogleSQL:$greater", "GoogleSQL:length", "GoogleSQL:if", "GoogleSQL:$case_with_value", "GoogleSQL:error"]
+  ["GoogleSQL:row_number", "GoogleSQL:$is_null", "GoogleSQL:$greater", "GoogleSQL:length", "GoogleSQL:if", "GoogleSQL:$case_with_value", "GoogleSQL:error", "GoogleSQL:rand", "GoogleSQL:$less"]
 
 /-- 題名: スクリプトの翻訳が使う関数は、外部の処理として宣言されていなければ、GoogleSQL の意味を持つ
 
@@ -40,7 +40,7 @@ theorem helpers_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e �
     rw [show (fn m).name = m from rfl, hf]
     simp only [show ∀ t k, calledFor (fn m) [] t k = some op from fun t k => (show _ = calledOp m [] false t k from rfl).trans (ho t k), Option.some.injEq, exists_eq_left']
   have error : opOf "GoogleSQL:error" [] = some (.fn (.builtin (.other .raise))) := by decide +kernel
-  refine ⟨fun s res hs => ?_, ?_, fun t v res => ?_, fun t a b res => ?_, fun t b res => ?_, fun t v res => ?_, fun t v res => ?_, ?_, ?_, meaning_whole ..⟩
+  refine ⟨fun s res hs => ?_, ?_, fun t v res => ?_, fun t a b res => ?_, fun t b res => ?_, fun t v res => ?_, fun t v res => ?_, ?_, ?_, meaning_whole .., fun b v hv => ?_⟩
   · have h0 : ∀ v, (Core.PosFn.rowNumber.run v s).Out res ↔
         if Core.InInt64 (s.row + 1 : Nat) then res = .ok (some (.int (s.row + 1 : Nat))) else res = .error (.size .rowNumber) := fun v => by
       rw [Core.PosFn.run, hs, ite_eq_left (show Core.PosFn.rowNumber.fits [] = true from rfl)]
@@ -75,6 +75,16 @@ theorem helpers_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e �
   · refine fun m hm => ⟨fun ⟨_, h⟩ => ?_, fun _ h => h⟩
     rw [callee (by simp only [List.mem_cons, List.not_mem_nil, or_false] at hm; simp only [helperNames, List.mem_cons]; rcases hm with h | h | h | h | h | h <;> simp [h])] at h
     cases h
+  · have rand : ∀ m, Core.FreshFn.rand.Allows (some (.float m)) = true → (meaning D w n).scalar (fn "GoogleSQL:rand") [] (.simple "DOUBLE") [] (.ok (some (.float m))) := fun m hm => by
+      simp only [meaning, callee (m := "GoogleSQL:rand") (by decide)]
+      rw [show freshOf (fn "GoogleSQL:rand").name = some .rand by decide +kernel]
+      exact ⟨_, hm, rfl⟩
+    have op : opOf "GoogleSQL:$less" [] = some (.fn .lt) := by decide +kernel
+    have less := fun m => scalar (m := "GoogleSQL:$less") (op := .fn .lt) (by decide) rfl (fun _ _ => by rw [calledOp, op]; rfl) boolT [some (.float m), v] (.ok (some (.bool b)))
+    cases hv
+    cases b
+    · exact ⟨_, rand (.ofBits 0x3FE0000000000000) (by decide +kernel), (less _).2 (congrArg (fun b => Except.ok (some (Core.Datum.bool b))) (show false = (Float.Model.ofBits 0x3FE0000000000000).lt (.ofBits 0x3FE0000000000000) by decide +kernel))⟩
+    · exact ⟨_, rand (.ofInt 0) (by decide +kernel), (less _).2 (congrArg (fun b => Except.ok (some (Core.Datum.bool b))) (show true = (Float.Model.ofInt 0).lt (.ofBits 0x3FE0000000000000) by decide +kernel))⟩
 
 /-! ## The start of a script -/
 

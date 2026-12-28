@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Tree.Script.Carried
 import Flowtract.GoogleSql.Tree.Script.LivesAt
 import Flowtract.GoogleSql.Tree.Script.VariablesScript
+import Flowtract.GoogleSql.Tree.Script.Followed
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.SkipsReads — what the statements as they were read do, passing over what the reading added
@@ -56,7 +57,7 @@ theorem SameButMoment.ev (h : SameButMoment l l') : ∀ {st}, Script.EvAt E st l
     | next a b => exact .next ((h3 ..).1 a) (ih b)
     | stop a => exact .stop ((h3 ..).1 a)
 
-theorem SameButMoment.skips (h : SameButMoment l l') : ∀ {st}, Script.Skips E st l res → Script.Skips E st l' res := by
+theorem SameButMoment.skips (h : SameButMoment l l') : ∀ {st gs}, Script.Skips E st l gs res → Script.Skips E st l' gs res := by
   induction h with
   | nil => exact id
   | @cons x y _ _ h _ ih =>
@@ -65,9 +66,9 @@ theorem SameButMoment.skips (h : SameButMoment l l') : ∀ {st}, Script.Skips E 
     obtain ⟨h1, h2, h3⟩ := h
     dsimp only at h1 h2 h3
     subst h1 h2
-    intro st h
+    intro st gs h
     cases h with
-    | next a b => exact .next ((h3 ..).1 a) (ih b)
+    | next a g b => exact .next ((h3 ..).1 a) g (ih b)
     | stop a => exact .stop ((h3 ..).1 a)
     | pass a b => exact .pass a (ih b)
 
@@ -113,20 +114,56 @@ theorem Script.Lives.found {S : Meaning → Tables} {cs : List (Meaning × Comma
   obtain ⟨y, b, rfl, rfl, rfl⟩ := List.map_eq_cons_iff.1 e2
   exact h a b y.1 y.2 st' rfl (back hev)
 
-/-- **The script over the tables of the variables permits what the script with variables permits**, or it permits an error; statements that change no table are passed over.
+/-- A computation that Flowtract adds stays one when its variables are tables. -/
+theorem Original.Reads.beside {τ : VarTypes} {w : Original} {c : Command} (h : Original.Reads τ w c) : c.isBeside = w.isBeside := by
+  induction h with
+  | setIf h => cases h; rfl
+  | gated _ _ ih => exact ih
+  | _ => rfl
 
-題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。書き直しが加えた、テーブルを変えない問い合わせは、飛ばす -/
-theorem Original.Ev.skips {S : Meaning → Tables} : ∀ {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × Command)} {σ : VarTypes} {st : State} {res : State × Option Err}, Script.Reads σ ws cs →
-    st.Settled σ → (∀ w ∈ ws, w.1.Whole) → Original.Ev E S st ws res → Script.Skips E st (found S cs) res ∨ ∃ st' e, Script.Skips E st (found S cs) (st', some e)
-  | _, _, _, st, res, .nil, _, _, he => by cases he; exact .inl .done
-  | _, _, _, st, res, .beside hc hr, hh, hM, he => (Original.Ev.skips hr hh hM he).imp (.pass hc.quiet) fun ⟨st', e, h⟩ => ⟨st', e, .pass hc.quiet h⟩
-  | _, _, _, st, res, .cons hP hw hs h1 hn hk hr, hh, hM, he => by
+theorem Original.Reads.fades {τ : VarTypes} {w : Original} {c : Command} (h : Original.Reads τ w c) {g : Perish} {st st' : State} (hf : w.Fades g st st') : c.Fades g st st' := by
+  unfold Command.Fades; rw [h.beside]; exact hf
+
+theorem State.Settled.worn {σ : VarTypes} {g : Perish} {st st' : State} (h : st.Settled σ) (hw : st.Worn g st') (hs : ∀ n t, σ n = some t → ∀ r, ¬ g n r) : st'.Settled σ := fun n t hn => by
+  rw [hw.same (hs n t hn)]; exact h n t hn
+
+/-- What a statement leaves of the variables has no value that can be gone. -/
+theorem Original.Leaves.steady {G : Meaning → Perish} {σ σ' : VarTypes} {w : Original} (h : w.Leaves σ σ') (hp : σ.Steady G) (hw : ∀ n ∈ w.valued, ∀ M r, ¬ G M n r) : σ'.Steady G := fun n t hn => by
+  have h1 := h n t hn
+  cases w with
+  | set a | setIf _ a =>
+    rcases h1 with h1 | h1
+    · exact hw n (List.of_mem_zip (mem_of_lookup h1)).1
+    · exact hp n t h1.2
+  | other => exact hp n t h1.2.2
+
+/-- **The script over the tables of the variables permits what the script with variables permits**, or it permits an error; statements that change no table are passed over. What is gone between two
+statements of the one is gone in the other: `G M` says which rows can be gone behind a statement with the meaning `M`, and the value of a variable is none of them.
+
+題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。書き直しが加えた、テーブルを変えない問い合わせは、飛ばす。文と文の間に消える行も、同じである
+
+変数:
+* `G` — 文の意味ごとの、文の後に消えていてよい行
+* `ws` — 変数を残したままのスクリプト
+* `cs` — 変数をテーブルに置き換えたスクリプト
+* `σ` — 値を持つ変数
+* `st` — 始まりの状態
+* `res` — 終わりの状態と、エラー -/
+theorem Original.Wears.skips {S : Meaning → Tables} {G : Meaning → Perish} : ∀ {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × Command)} {σ : VarTypes} {st : State} {res : State × Option Err}, Script.Reads σ ws cs →
+    st.Settled σ → (∀ w ∈ ws, w.1.Whole) → σ.Steady G → SteadyValues G ws → Original.Wears E S G st ws res →
+      Script.Skips E st (found S cs) (cs.map (G ·.1)) res ∨ ∃ st' e, Script.Skips E st (found S cs) (cs.map (G ·.1)) (st', some e)
+  | _, _, _, st, res, .nil, _, _, _, _, he => by cases he; exact .inl .done
+  | _, _, _, st, res, .beside hc hr, hh, hM, hs, hv, he => (Original.Wears.skips hr hh hM hs hv he).imp (.pass hc.quiet) fun ⟨st', e, h⟩ => ⟨st', e, .pass hc.quiet h⟩
+  | _, _, _, st, res, .cons hP hw hs h1 hn hk hr, hh, hM, hσ, hv, he => by
     haveI := hM _ List.mem_cons_self
     have h0 := hh.held.within hs
     cases he with
-    | next h2 h3 =>
+    | next h2 hf h3 =>
       rcases h2.reads hP hh h0 hw h1 hn with h4 | ⟨e, h4⟩
-      · exact (Original.Ev.skips hr (h2.settled hh h1.holds hn hk) (fun w h => hM w (List.mem_cons_of_mem _ h)) h3).imp (.next h4) fun ⟨st', e, h⟩ => ⟨st', e, .next h4 h⟩
+      · have hσ' := hk.steady hσ (hv _ (by simp))
+        have hf' := h1.fades hf
+        exact (Original.Wears.skips hr ((h2.settled hh h1.holds hn hk).worn hf.worn fun n t h r => hσ' n t h _ r) (fun w h => hM w (List.mem_cons_of_mem _ h)) hσ'
+          (fun w h => hv w (List.mem_cons_of_mem _ h)) h3).imp (.next h4 hf') fun ⟨st', e, h⟩ => ⟨st', e, .next h4 hf' h⟩
       · exact .inr ⟨_, _, .stop h4⟩
     | stop h2 => exact (h2.reads hP hh h0 hw h1 hn).imp .stop fun ⟨e, h⟩ => ⟨_, e, .stop h⟩
 

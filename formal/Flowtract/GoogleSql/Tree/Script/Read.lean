@@ -29,7 +29,7 @@ import Flowtract.GoogleSql.PartitionBy
 1. **A variable is a table.** The analyzer is told the variables as constants without a value (`Scope.extend`) and answers a
    `ResolvedConstant` where one is read. This is replaced by a scalar subquery over the variable's table, which has one row and one
    column. An array is held there as the only field of a STRUCT (`heldIn`): writing a table makes an empty array of a NULL one, and a
-   variable can hold a NULL array. In an expression that reads two variables, or a variable beside a subquery, and in the conditions of joins and the ON of a MERGE
+   variable may hold a NULL array. Whether it holds it or an empty one the pages do not say, so either is permitted, settled when the value is given (`Rests`, `heldValue`). In an expression that reads two variables, or a variable beside a subquery, and in the conditions of joins and the ON of a MERGE
    the variable's table is instead joined to the rows that the expression is computed for
    (`Scope.addReads`, `Scope.ownRow`, `stmtFields`), not in the clauses of a MERGE, whose expressions may meet a row without a source; it has exactly one row, so that those rows stay what they are.
    Where there is no FROM, the variables are added to the one row by a projection each (`addVariables`): a join could drop the row in the model.
@@ -423,7 +423,7 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、`target` の、文に書かれた名前と、その文（`Scope.visitsOf`）
 * `sure` — ここまでの文が、どの道でも作った関数と手続きの名前（`Script.Item.makes`）
 * `met` — ここまでの文が使うもののそれぞれと、その文より前の `sure`（`Script.Item.uses`）
-* `touched` — ここまでの文が書くか、作るか、消すテーブルの名前。同じ名前が何度入ってもよい（`Command.touched`） -/
+* `commands` — ここまでの文のすること。順に並ぶ -/
 structure Scope where
   target : String
   tables : List ScopeTable := []
@@ -458,7 +458,7 @@ structure Scope where
   visits : List (String × Command) := []
   sure : List String := []
   met : List (Needed × List String) := []
-  touched : List String := []
+  commands : List Command := []
 
 /-- 意味: いま使える、本体を読む関数の名前。 -/
 def Scope.callable (s : Scope) : List String := s.funs.map (·.name) ++ s.templates.map (·.name)
@@ -3684,18 +3684,12 @@ def Default.beforeZone : Default → Default
 def Scope.inZone (s : Scope) (z : ZoneSet) : Scope :=
   Scope.unzoned { s with zone := some z, unsettled := [], tables := s.tables.map fun t => { t with defaults := t.defaults.map Default.beforeZone } }
 
-/-- 意味: 計算した値 `q` を既定のタイムゾーンにする文。名前でない文字列では失敗する（`TimeFact.zoneName`）。値は、変数 `zoneVariable` のテーブルに持つ。 -/
-def Scope.holdZone (s : Scope) (q : Stmt) : V (List Original × Scope) :=
-  let text : Ty := .simple "STRING"
-  match q.output with
-  | [(_, c)] =>
-    if c.type ≠ text then notCovered "SET" ("@@time_zone to " ++ (if c.type.show = "INT64" then "NULL or to a value of type INT64" else "a value of type " ++ c.type.show)) "a STRING"
-    else
-      let v : ScopeVar := ⟨zoneVariable, text, s.varTable zoneVariable⟩
-      let a := assignOf [v.table] [zoneVariable] [text] q
-      .ok ([.set { a with values := a.values.map fun e => .call (Build.fn "GoogleSQL:$zone_name") text [e] }],
-        Scope.inZone { s with vars := v :: s.vars.filter (·.name != zoneVariable) } .held)
-  | _ => refuse (.inconsistent "local_service.AnalyzeResponse" "not one value for @@time_zone")
+/-- Refused for now: there is no theorem that the statements behind it mean what is written. `ZoneSet.held` and its theorems stay for it; until then no statement
+that is read has it, so on the path of the product they say nothing.
+
+意味: 計算した値を既定のタイムゾーンにする文を断る理由。 -/
+def zoneComputed : ReadRefusal := .value "script" "SET" "@@time_zone to a value that is not the name of a time zone written as a constant; Flowtract has no proof yet for a time zone that is computed"
+  "SET @@time_zone = 'Asia/Tokyo' with the name written as a constant, or the time zone written in each function that needs it, as in DATE(ts, zone)"
 
 /-- 意味: `SET @@time_zone` の後の文か関数で、既定のタイムゾーンによりうるまま残ったもの。`m` は、解析器の答え、`p` は、`Scope.placed` の答え。`STRUCT(…)` の中の定数は、`placed` が
 書き換える前のものを見る。書き換えると、STRUCT の型の変換が途中で変えた値（日付への切り捨てなど）が失われるからである。無ければ「なし」。 -/
@@ -4162,7 +4156,7 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
       | _, _, _ => refuse (.inconsistent "script" "the beginning and the end of a transaction")
     .ok (os, { s with notes := s.notes ++ [transactionNote], within := if begins then some [] else none })
   | .zone (some z) => .ok ([], s.inZone (.named z))
-  | .zone none => do s.holdZone (← (← read m).1.asQuery)
+  | .zone none => refuse zoneComputed
   | .statement _ => do
     let (r, joined) ← read m
     let x ← ((r.coded env s.target).told it.guesses).commands s it.place joined
@@ -4356,7 +4350,7 @@ theorem ScopeTable.sameB_eq (a b : ScopeTable) (h : a.sameB b = true) : a = b :=
 change with it: a later statement would be read as if it had run on every path. Only what is added to what has to be confirmed, the variables, and the notes on passed-over statements can differ.
 
 意味: 文の前に見えるもの `s` と、後に見えるもの `s'` で、テーブル（列、制限、既定の値、分割）、消したテーブル、関数、手続き、既定のタイムゾーンなど、後の文の読み方を決めるものが同じであること。
-違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`、`unsettled`）、読むか書くテーブルの記録（`visits`、`touched`）、どの道でも作った関数と手続き（`sure`。条件の付いた文は、加えない）、使うもの（`met`）、FOR の次の行（`awaited`）だけである。 -/
+違ってよいのは、変数、外で確かめること（`notes`、`assumed`、`kinds`、`answered`、`unsettled`）、読むか書くテーブルの記録（`visits`、`commands`）、どの道でも作った関数と手続き（`sure`。条件の付いた文は、加えない）、使うもの（`met`）、FOR の次の行（`awaited`）だけである。 -/
 structure Scope.Holds (s s' : Scope) : Prop where
   target : s'.target = s.target
   tables : s'.tables = s.tables
@@ -4814,6 +4808,9 @@ theorem Dml.filters_clauses {vs : List (String × Option (List String))} {t : Ta
 /-- 意味: 文 `c` が書くか、作るか、消すテーブルの名前。 -/
 def Command.touched (c : Command) : List String := c.writes ++ c.dropped
 
+/-- 意味: ここまでの文が書くか、作るか、消すテーブルの名前。同じ名前が何度入ってもよい。 -/
+def Scope.touched (s : Scope) : List String := s.commands.flatMap Command.touched
+
 /-- 意味: 文 `c` が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、パイプラインのテーブル（`Scope.target`）の名前と、`c` の組。次の文の一部である計算は、次の文が同じ式を持つので、除く。`s` は、文の前に見えるもの。 -/
 def Scope.visitsOf (s : Scope) (c : Command) : List (String × Command) :=
   if c.isBeside then [] else (c.mentions.eraseDups.filter fun n => n == s.target || !(s.table? n).any (·.made)).map (·, c)
@@ -4907,7 +4904,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           visits := s.visits ++ x.1.flatMap s.visitsOf
           sure := s.sure ++ it.makes m
           met := s.met ++ (it.uses env s m).map (·, s.sure)
-          touched := s.touched ++ x.1.flatMap Command.touched
+          commands := s.commands ++ x.1
           notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ (if it.added then [] else env.claims m) ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m)) ++
             (match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
               | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
@@ -5027,7 +5024,7 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
     ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes folded templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
       within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates, visits := s.visits ++ (z.1.map Original.command).flatMap s.visitsOf, sure := s.sure ++ it.makes m, met := s.met ++ (it.uses env s m).map (·, s.sure)
-      touched := s.touched ++ (z.1.map Original.command).flatMap Command.touched }) := by
+      commands := s.commands ++ z.1.map Original.command }) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -5069,8 +5066,8 @@ theorem item_met {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List 
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   exact ⟨rfl, rfl⟩
 
-theorem item_touched {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    x.2.touched = s.touched ++ x.1.flatMap Command.touched := by
+theorem item_adds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
+    x.2.commands = s.commands ++ x.1 := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   rfl
 

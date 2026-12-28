@@ -99,18 +99,6 @@ theorem setOf_functions {s : Scope} {declared : Bool} {names : List String} {q :
   dsimp only
   draws
 
-theorem holdZone_functions {s : Scope} {q : Stmt} : Draws s.readables (s.holdZone q) := by
-  unfold Scope.holdZone
-  dsimp only
-  split
-  · split
-    · exact draws_notCovered
-    · refine draws_ok ?_
-      unfold Scope.inZone
-      rw [unzoned_functions]
-      exact fun _ h => h
-  · exact draws_refuse
-
 theorem begun_functions (s : Scope) (n : String) (os : List RawOption) :
     (if demandsFilter os then { s.fades n os with notes := (s.fades n os).notes ++ [filterNote n] } else s.fades n os).readables = s.readables := by
   split <;> exact fades_functions s n os
@@ -257,7 +245,7 @@ theorem item_functions {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r :
     unfold Scope.inZone
     rw [unzoned_functions]
     exact fun _ h => h
-  · exact (draws_bind fun _ _ => draws_bind fun _ _ => holdZone_functions).gains
+  · exact draws_refuse.gains
   · refine gains_bind fun a ha => gains_bind fun b hb => ?_
     obtain ⟨cs, hb, -⟩ := told_commands hb
     have hc : ∀ g ∈ b.2.readables, g ∈ s.readables ∨ ∃ st f joined, it.raw env s m = .ok (st, joined) ∧ st.coded env s.target = .function f ∧ Defines f g := fun g hg =>
