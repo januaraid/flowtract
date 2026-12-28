@@ -120,7 +120,7 @@ this name (`Fn.variable?`).
 * `whilst`、`repeats`、`loop`、`each` — WHILE、REPEAT、LOOP、FOR
 * `leave`、`next`、`return` — BREAK、CONTINUE、RETURN
 * `procedure`、`call` — 手続きを作る文と、呼び出す文
-* `execute` — `EXECUTE IMMEDIATE text INTO into USING values`。名前の無い値は、順番で使う
+* `execute` — `EXECUTE IMMEDIATE text INTO into USING values`。値には、文字列を読んだ文がそれを読む名前（`usingVars`）を付ける
 * `outside` — スクリプトの外の処理。`tables` と `vars` は、契約が、書くと述べるテーブルと変数
 * `start`、`commit`、`rollback` — トランザクション
 * `zone` — `SET @@time_zone = e` -/
@@ -146,7 +146,7 @@ inductive Code where
   | return
   | procedure (name : String) (mode : CreateMode) (params : List Param) (body : Code)
   | call (name : String) (args : List Argument)
-  | execute (text : Expr) (into : List String) (values : List (Option String × Expr))
+  | execute (text : Expr) (into : List String) (values : List (String × Expr))
   | outside (name : String) (args : List Expr) (tables vars : List String)
   | start
   | commit
@@ -684,17 +684,15 @@ def World.Calls (below : Code → Memory → Outcome → Prop) (m : Memory) (nam
           | .error _ => o = .failed m) o
       else o = .failed m)
 
-/-- 意味: USING の値を読む名前。名前の無い値は、順番で読む。 -/
-def usingName (i : Nat) : Option String → String
-  | some n => "@" ++ n
-  | none => "?" ++ toString i
+/-- The name in the code is the one by which the answer for the text (`World.read`) reads the value: which `?` or `@name` that is belongs to the parse, like every other name. It begins with `@` or `?`, which is how
+`Expr.coercion` knows a parameter.
 
-/-- 意味: USING の値 `vs` を持つ、文字列から見える変数。 -/
-def usingVars (us : List (Option String × Expr)) (vs : List Value) : List Var :=
-  (us.zipIdx.zip vs).map fun u => { name := usingName (u.1.2 + 1) u.1.1.1, type := u.1.1.2.type, value := u.2 }
+意味: USING の値 `vs` を持つ、文字列から見える変数。名前は、文字列を読んだ文が、その値を読む名前。 -/
+def usingVars (us : List (String × Expr)) (vs : List Value) : List Var :=
+  (us.zip vs).map fun u => { name := u.1.1, type := u.1.2.type, value := u.2 }
 
 /-- 意味: `EXECUTE IMMEDIATE` の、文字列と USING の値かエラー。文字列が NULL なら、内側の「なし」。 -/
-def World.Text (M : Meaning) (m : Memory) (e : Expr) (us : List (Option String × Expr)) : Answer (Option String × List Var) :=
+def World.Text (M : Meaning) (m : Memory) (e : Expr) (us : List (String × Expr)) : Answer (Option String × List Var) :=
   Answer.next (All (fun (a : Expr) => Answer.next (told (W.Eval M m a)) fun v r => ∃ x, Stored a.type v x ∧ r = some x) (e :: us.map (·.2))) fun vs r => match vs with
     | none :: vs => r = some (.ok (none, usingVars us vs))
     | some (.str t) :: vs => r = some (.ok (some t, usingVars us vs))
@@ -709,7 +707,7 @@ def World.Into (M : Meaning) (m f : Memory) (q : Stmt) (ns : List String) : Answ
 
 /-- 意味: `EXECUTE IMMEDIATE` の終わり方。文字列は、USING の値と一時テーブルだけを見て、変数を見ない。NULL では、失敗するか、何も行わない。文として読めない文字列は、失敗する。INTO があるのに問い合わせで
 なければ、失敗する。 -/
-def World.Executes (below : Code → Memory → Outcome → Prop) (m : Memory) (e : Expr) (ns : List String) (us : List (Option String × Expr)) (o : Outcome) : Prop :=
+def World.Executes (below : Code → Memory → Outcome → Prop) (m : Memory) (e : Expr) (ns : List String) (us : List (String × Expr)) (o : Outcome) : Prop :=
   (depthLimit ≤ m.depth + 1 ∧ o = .failed m) ∨ (¬ ns.Nodup ∧ o = .failed m) ∨ W.During m (fun m M => answered (W.Text M m e us) fun r o => match r with
     | .error _ => o = .failed m
     | .ok (none, _) => o = .failed m ∨ o = .on m ∨ answered (Held m ns (ns.map fun _ => none)) (Assigned m ns) o

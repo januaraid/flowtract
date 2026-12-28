@@ -17,7 +17,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
   {Can : α → Nat → Meaning → Prop}
 
 /-! ## The state after an assignment -/
@@ -100,10 +100,10 @@ theorem lookup_zip_none {β : Type} : ∀ {ns : List String} {vs : List β} {n :
 /-- 意味: 変数 `ns` が、どれも見えて、列 `cs` の型であること。 -/
 def Typed? (V : Scope) (ns : List String) (cs : List Col) : Prop := cs.length = ns.length ∧ ∀ n t, (ns.zip (cs.map (·.type))).lookup n = some t → ∃ l, (n, t, l) ∈ V
 
-theorem Like.puts (h : Like W S P Γ m s) {ns : List String} {cs : List Col} {vs : List Value} (hd : ns.Nodup) (hs : Typed? Γ.vars ns cs) (hp : ∀ n ∈ ns, P n = true) (hl : vs.length = cs.length) :
-    Like W S P Γ (m.put (ns.zip vs)) (cells ns (cs.map (·.type)) vs ++ s) := by
+theorem Like.puts (h : Like W S P wr Γ m s) {ns : List String} {cs : List Col} {vs : List Value} (hd : ns.Nodup) (hs : Typed? Γ.vars ns cs) (hp : ∀ n ∈ ns, P n = true) (hl : vs.length = cs.length) :
+    Like W S P wr Γ (m.put (ns.zip vs)) (cells ns (cs.map (·.type)) vs ++ s) := by
   have hln : vs.length = ns.length := hl.trans hs.1
-  refine ⟨More.overAll h.clean h.tables fun x hx => hp _ (List.of_mem_zip hx).1, h.clean, (put_scope _ m.vars).trans h.scope, h.names, fun y hy => ?_, h.funs, h.rest, h.saved, h.zone⟩
+  refine ⟨More.overAll h.clean h.tables fun x hx => hp _ (List.of_mem_zip hx).1, h.clean, (put_scope _ m.vars).trans h.scope, h.names, fun y hy => ?_, h.funs, h.rest, h.saved, h.zone, h.wrote⟩
   obtain ⟨x, h1, h2, h3, h4⟩ := put_mem (by rw [List.map_fst_zip (by omega)]; exact hd) h.nodup y hy
   obtain ⟨h5, h6⟩ := h.vars x h1
   refine ⟨by rw [h2]; exact h5, ?_⟩
@@ -192,11 +192,11 @@ theorem gives_ends {a : α} {b : Assign} (hs : R.stmt a = .set b) (hc : ∀ c �
 * `f` — 値を入れた後の状態 -/
 theorem sim_assign {Γ' : Scene} {a : α} {b : Assign} {c : Code} {Q : Nat → Memory → Except Err (List Value) → Prop} {f : Memory → List Value → Memory} (hs : R.stmt a = .set b)
     (hc : ∀ c ∈ b.cols, c.type.sql?.isSome = true ∧ Steady c.type)
-    (run : ∀ {m s}, Like W S P Γ m s → ∀ n o, ((∀ t, o ≠ .on t) ∧ ¬ o.halts) ∨ (c.Run W n m o → ∃ k, m.now ≤ k ∧ ∃ r, Q k m r ∧
+    (run : ∀ {m s}, Like W S P wr Γ m s → ∀ n o, ((∀ t, o ≠ .on t) ∧ ¬ o.halts) ∨ (c.Run W n m o → ∃ k, m.now ≤ k ∧ ∃ r, Q k m r ∧
       ((∃ vs, r = .ok vs ∧ o = .on (f (m.at k) vs)) ∨ ∃ x t, r = .error x ∧ t.now = k ∧ o = .failed t)))
-    (gives : ∀ {m s}, Like W S P Γ m s → ∀ k r, Q k m r → ∃ M, Can a k M ∧ Gives (M.reading (s.values (R.vars a))) (s.tables (S M)) b r)
-    (keep : ∀ {m s}, Like W S P Γ m s → ∀ k vs, vs.length = b.cols.length → Like W S P Γ' (f (m.at k) vs) (cells b.tables (b.cols.map (·.type)) vs ++ s) ∧ (f (m.at k) vs).now = k) :
-    Sim W (Level W S P Γ) (Level W S P Γ') (readsAny Can R W.there S) c (.stmt a .done) := by
+    (gives : ∀ {m s}, Like W S P wr Γ m s → ∀ k r, Q k m r → ∃ M, Can a k M ∧ Gives (M.reading (s.values (R.vars a))) (s.tables (S M)) b r)
+    (keep : ∀ {m s}, Like W S P wr Γ m s → ∀ k vs, vs.length = b.cols.length → Like W S P wr Γ' (f (m.at k) vs) (cells b.tables (b.cols.map (·.type)) vs ++ s) ∧ (f (m.at k) vs).now = k) :
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ') (readsAny Can R W.there S) c (.stmt a .done) := by
   rintro n m s ⟨h, hl⟩
   have ends : ∀ k r, m.now ≤ k → Q k m r → (∃ vs, r = .ok vs ∧ vs.length = b.cols.length ∧
       (readsAny Can R W.there S).Ends (.stmt a .done) s (.on (cells b.tables (b.cols.map (·.type)) vs ++ s.1, k))) ∨ ∃ u, (readsAny Can R W.there S).Ends (.stmt a .done) s (.fail u) := by
@@ -345,7 +345,7 @@ theorem sim_declares (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r
     (hW : W.Together Γ (Can a) ns.length fun N m r => W.Given N m u l (startValue u value) (some r)) (hv : VarTypes.Sees (R.vars a) Γ) (hs : R.stmt a = .set b) (hbt : b.tables = ns)
     (hbc : b.cols.map (·.type) = ns.map fun _ => u) (hb : Computes b (ns.map fun _ => e')) (hT : ∀ k M, Can a k M → Takes M u l (startValue u value) e')
     (hc : type.or (value.map (·.type)) = some u) (hd : ns.Nodup) (hn : ∀ n ∈ ns, n ∉ Γ.vars.map (·.1)) (hPn : ∀ n ∈ ns, P n = true) (hq : u.sql?.isSome = true) (hy : Steady u) :
-    Sim W (Level W S P Γ) (Level W S P { Γ with vars := (ns.map fun n => (n, u, l)).reverse ++ Γ.vars }) (readsAny Can R W.there S) (.declare ns type l value) (.stmt a .done) := by
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with vars := (ns.map fun n => (n, u, l)).reverse ++ Γ.vars }) (readsAny Can R W.there S) (.declare ns type l value) (.stmt a .done) := by
   have hbl : b.cols.length = ns.length := by simpa using congrArg List.length hbc
   have hbu : ∀ c ∈ b.cols, c.type = u := fun c hm => by
     have : c.type ∈ ns.map fun _ => u := hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm
@@ -449,7 +449,7 @@ theorem sim_declares (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r
       · cases h7
   · intro m s h k vs hl
     subst hbt
-    refine ⟨⟨More.overAll h.clean h.tables fun x hx => hPn _ (List.of_mem_zip hx).1, h.clean, ?_, ?_, ?_, h.funs, h.rest, h.saved, h.zone⟩, rfl⟩
+    refine ⟨⟨More.overAll h.clean h.tables fun x hx => hPn _ (List.of_mem_zip hx).1, h.clean, ?_, ?_, ?_, h.funs, h.rest, h.saved, h.zone, h.wrote⟩, rfl⟩
     · have hl' : b.tables.length ≤ vs.length := by omega
       simp only [Memory.declare, List.map_append, List.map_reverse, List.map_map, Memory.at]
       rw [h.scope]
@@ -499,7 +499,7 @@ theorem Holds.typed : ∀ {ns : List String} {us : List (Ty × Core.Conv)} {cs :
         · exact ih us h2 n t h3
 
 /-- What is found under names that are visible has their types. -/
-theorem Like.found (h : Like W S P Γ m s) : ∀ {ns : List String} {us : List (Ty × Core.Conv)}, Holds Γ.vars ns us → ∃ xs, m.found ns = some xs ∧ xs.map (fun x => (x.type, x.limit)) = us
+theorem Like.found (h : Like W S P wr Γ m s) : ∀ {ns : List String} {us : List (Ty × Core.Conv)}, Holds Γ.vars ns us → ∃ xs, m.found ns = some xs ∧ xs.map (fun x => (x.type, x.limit)) = us
   | [], [], _ => ⟨[], rfl, rfl⟩
   | n :: ns, u :: us, ⟨h1, h2⟩ => by
     obtain ⟨xs, h3, h4⟩ := h.found h2
@@ -532,7 +532,7 @@ theorem Like.found (h : Like W S P Γ m s) : ∀ {ns : List String} {us : List (
 theorem sim_sets (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {n : String} {b : Assign} {u : Ty} {l : Core.Conv} {e e' : Expr}
     (hW : W.Timely Γ (Can a) fun N m r => W.Given N m u l e (some r)) (hv : VarTypes.Sees (R.vars a) Γ) (hs : R.stmt a = .set b) (hbt : b.tables = [n]) (hbc : b.cols.map (·.type) = [u])
     (hb : Computes b [e']) (hT : ∀ k M, Can a k M → Takes M u l e e') (hn : (n, u, l) ∈ Γ.vars) (hPn : P n = true) (hq : u.sql?.isSome = true) (hy : Steady u) :
-    Sim W (Level W S P Γ) (Level W S P Γ) (readsAny Can R W.there S) (.set n e) (.stmt a .done) := by
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.set n e) (.stmt a .done) := by
   have hbl : b.cols.length = 1 := by simpa using congrArg List.length hbc
   have hbu : ∀ c ∈ b.cols, c.type = u := fun c hm => by simpa using (hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm : c.type ∈ [u])
   have hh : Holds Γ.vars [n] [(u, l)] := ⟨hn, trivial⟩
@@ -597,7 +597,7 @@ def Splits (M : Meaning) (us : List (Ty × Core.Conv)) (e : Expr) (b : Assign) :
 theorem sim_fields (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {ns : List String} {b : Assign} {us : List (Ty × Core.Conv)} {e : Expr}
     (hW : W.Timely Γ (Can a) fun N m r => W.Fields N m ns e (some r)) (hv : VarTypes.Sees (R.vars a) Γ) (hs : R.stmt a = .set b) (hbt : b.tables = ns) (hbc : b.cols.map (·.type) = us.map (·.1))
     (hT : ∀ k M, Can a k M → Splits M us e b) (hd : ns.Nodup) (hn : Holds Γ.vars ns us) (hPn : ∀ n ∈ ns, P n = true) (hq : ∀ u ∈ us, u.1.sql?.isSome = true ∧ Steady u.1) :
-    Sim W (Level W S P Γ) (Level W S P Γ) (readsAny Can R W.there S) (.fields ns e) (.stmt a .done) := by
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.fields ns e) (.stmt a .done) := by
   refine sim_assign (Q := fun k m r => ∃ N, W.At (m.at k) N ∧ W.Fields N (m.at k) ns e (some r)) (f := fun m vs => m.put (ns.zip vs)) hs (fun c hm => ?_) ?_ ?_ ?_
   · obtain ⟨u, h1, h2⟩ := List.mem_map.1 (hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm : c.type ∈ us.map (·.1))
     rw [← h2]; exact hq u h1

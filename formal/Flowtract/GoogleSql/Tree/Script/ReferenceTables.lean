@@ -8,7 +8,7 @@ A view that was there before is evaluated when it is read, so what a script writ
 on a table that is written**; views nobody reads do not matter, whatever they are.
 
 * `Code.Uses rd wr` — every statement and expression of the script reads names of `rd` only and writes names of `wr` only. It is about forms whose statements are in the script; for CALL, EXECUTE IMMEDIATE and external
-  processing it is false, because what they read is not in their text.
+  processing it is false, because what they read is not in their text: `Reference.Matched` asks the same of the arguments, of the text, and of the body and the statement of the text.
 * `World.Still rd wr S` — whatever is written among `wr`, the content of a name of `rd` is `S`. `still_of_reads` derives this from what each name depends on.
 * `run_frozen` — then every run of the script is also a run in the world in which everything that was there before keeps its content `S` (`World.frozen`).
 -/
@@ -117,11 +117,47 @@ theorem eval_same (hS : W.Still rd wr S) (hm : m.Wrote wr) {e : Expr} (he : e.Me
 theorem query_same (hS : W.Still rd wr S) (hm : m.Wrote wr) {q : Stmt} (hq : q.scan.Meets (.within rd)) : W.Query M m q = (W.frozen S).Query M m q :=
   funext fun _ => propext ⟨fun h => Stmt.Ev.still (.refl _ _) (fun n r hn => (tables_same hS hm.1 M n r hn).1) h hq, fun h => Stmt.Ev.still (.refl _ _) (fun n r hn => (tables_same hS hm.1 M n r hn).2) h hq⟩
 
+theorem all_same {β γ : Type} {A B : β → Answer γ} {l : List β} (h : ∀ a ∈ l, A a = B a) : All A l = All B l := by
+  have key : ∀ {l : List β} {A B : β → Answer γ}, (∀ a ∈ l, A a = B a) → ∀ rs, Each A l rs → Each B l rs := by
+    intro l
+    induction l with
+    | nil => exact fun _ rs h => by cases rs <;> exact h
+    | cons a l ih =>
+      intro A B h rs h1
+      cases rs with
+      | nil => exact h1
+      | cons r rs => exact ⟨h a List.mem_cons_self ▸ h1.1, ih (fun b hb => h b (List.mem_cons_of_mem _ hb)) rs h1.2⟩
+  exact funext fun r => propext ⟨fun ⟨rs, h1, h2⟩ => ⟨rs, key h rs h1, h2⟩, fun ⟨rs, h1, h2⟩ => ⟨rs, key (fun a ha => (h a ha).symm) rs h1, h2⟩⟩
+
 theorem test_same (hS : W.Still rd wr S) (hm : m.Wrote wr) {e : Expr} (he : e.Meets (.within rd)) : W.Test M m e = (W.frozen S).Test M m e := by
   unfold World.Test; rw [eval_same hS hm he]
 
 theorem given_same (hS : W.Still rd wr S) (hm : m.Wrote wr) {u : Ty} {l : Core.Conv} {e : Expr} (he : e.Meets (.within rd)) : W.Given M m u l e = (W.frozen S).Given M m u l e := by
   unfold World.Given; rw [eval_same hS hm he]
+
+theorem text_same (hS : W.Still rd wr S) (hm : m.Wrote wr) {e : Expr} {us : List (String × Expr)} (he : e.Meets (.within rd)) (hu : ∀ u ∈ us, u.2.Meets (.within rd)) :
+    W.Text M m e us = (W.frozen S).Text M m e us := by
+  unfold World.Text
+  refine congrArg (fun A => Answer.next A _) (all_same fun a ha => ?_)
+  have : a.Meets (.within rd) := by
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact he
+    · obtain ⟨u, hu', rfl⟩ := List.mem_map.1 ha; exact hu u hu'
+  rw [eval_same hS hm this]
+
+/-- 意味: CALL の引数の式が、`rd` の名前だけを読むこと。 -/
+def Argument.Uses (rd : String → Prop) : Argument → Prop
+  | .value e => e.Meets (.within rd)
+  | .variable _ => True
+
+theorem passes_same (hS : W.Still rd wr S) (hm : m.Wrote wr) {ps : List Param} {as : List Argument} (ha : ∀ a ∈ as, a.Uses rd) :
+    All (W.Passes M m) (ps.zip as) = All ((W.frozen S).Passes M m) (ps.zip as) := all_same fun a h => by
+  obtain ⟨q, a⟩ := a
+  have h1 := ha a (List.of_mem_zip h).2
+  unfold World.Passes
+  match a, h1 with
+  | .value e, h1 => simp only [given_same hS hm (show e.Meets (.within rd) from h1)]
+  | .variable _, _ => rfl
 
 theorem listed_same (hS : W.Still rd wr S) (hm : m.Wrote wr) : ∀ {rows : Rows}, rows.Uses rd → W.Listed M m rows = (W.frozen S).Listed M m rows
   | .query q false, h => by unfold World.Listed; exact congrArg told (query_same hS hm h)

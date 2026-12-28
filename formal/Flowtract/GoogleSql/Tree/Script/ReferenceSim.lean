@@ -482,8 +482,8 @@ theorem ends_any {Can : α → Nat → Meaning → Prop} {R : Parts α} {E : Str
 the newest first, and what else is there.
 
 意味: 書かれたスクリプトの途中の状態 `m` と、読んだ文の途中の状態 `s` の対応。テーブルの内容は同じで、見える変数は `Γ` のもので、どれも `s` の変数のテーブルに同じ値を持つ。関数、手続き、既定の時間帯、呼び出しの深さ、呼び出した側の変数も、`Γ` のとおりである。`s` には、
-終わったブロックの変数が残っていてもよい。開いているトランザクションは無い。 -/
-structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (Γ : Scene) (m : Memory) (s : State) : Prop where
+終わったブロックの変数が残っていてもよい。開いているトランザクションは無い。書かれたテーブルの名前は、どれも `wr` に当たる。 -/
+structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (m : Memory) (s : State) : Prop where
   tables : m.tables.More P W.there S s
   clean : ∀ n, P n = true → m.tables.lookup n = none
   scope : m.vars.map (fun x => (x.name, x.type, x.limit)) = Γ.vars
@@ -493,14 +493,15 @@ structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (Γ : 
   rest : (m.procs, m.depth, m.callers) = (Γ.procs, Γ.depth, Γ.callers)
   saved : m.saved = none
   zone : m.zone = Γ.zone
+  wrote : m.Wrote wr
 
-theorem Like.at {S : Meaning → Tables} {P : String → Bool} {Γ : Scene} {m : Memory} {s : State} (h : Like W S P Γ m s) (k : Nat) : Like W S P Γ (m.at k) s :=
-  ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone⟩
+theorem Like.at {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} (h : Like W S P wr Γ m s) (k : Nat) : Like W S P wr Γ (m.at k) s :=
+  ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote⟩
 
 /-- The read script may stand at an earlier time: a statement for which nothing is read takes time, and what was read does not.
 
 意味: `Like` のように対応し、読んだものの最後の文の時刻が、書かれたものより遅くないこと。 -/
-def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (Γ : Scene) (m : Memory) (s : State × Nat) : Prop := Like W S P Γ m s.1 ∧ s.2 ≤ m.now
+def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (m : Memory) (s : State × Nat) : Prop := Like W S P wr Γ m s.1 ∧ s.2 ≤ m.now
 
 /-- **The definitions that were read permit what the written ones permit.** `Γ.funs` are the written definitions, whose bodies may call one another; those of `τ` may have the calls in their bodies replaced.
 
@@ -516,7 +517,7 @@ def VarTypes.Sees (τ : VarTypes) (Γ : Scene) : Prop :=
 theorem VarTypes.Sees.flat {τ : VarTypes} {Γ : Scene} (hV : ∀ x ∈ Γ.vars, τ x.1 = some x.2.1) (hd : τ.defs = Γ.funs) (hF : Flat Γ.funs) : VarTypes.Sees τ Γ :=
   ⟨hV, fun M v => hd ▸ define_wider hF M v⟩
 
-variable {S : Meaning → Tables} {P : String → Bool} {Γ : Scene} {τ : VarTypes} {m : Memory} {s : State}
+variable {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {τ : VarTypes} {m : Memory} {s : State}
 
 /-- 題名: ブロックの終わりに変数が終わると、読んだ文の状態は、ブロックの前の変数だけが見える状態に対応する
 
@@ -529,21 +530,46 @@ variable {S : Meaning → Tables} {P : String → Bool} {Γ : Scene} {τ : VarTy
 * `s` — ブロックの前の、読んだ文の状態
 * `t` — ブロックの中の終わりの、書かれたスクリプトの状態
 * `u` — ブロックの中の終わりの、読んだ文の状態 -/
-theorem Like.leave {Γ' : Scene} {N : Scope} {t : Memory} {u : State} (h : Like W S P Γ m s) (h' : Like W S P Γ' t u) (hN : Γ'.vars = N ++ Γ.vars) :
-    Like W S P { Γ' with vars := Γ.vars } (t.within m.vars.length) u := by
+theorem Like.leave {Γ' : Scene} {N : Scope} {t : Memory} {u : State} (h : Like W S P wr Γ m s) (h' : Like W S P wr Γ' t u) (hN : Γ'.vars = N ++ Γ.vars) :
+    Like W S P wr { Γ' with vars := Γ.vars } (t.within m.vars.length) u := by
   have hl : m.vars.length = Γ.vars.length := by rw [← h.scope, List.length_map]
   have hk : t.vars.length - m.vars.length = N.length := by
     have := congrArg List.length (h'.scope.trans hN)
     simp only [List.length_map, List.length_append] at this
     omega
   exact ⟨h'.tables, h'.clean, by simp only [Memory.within, hk, List.map_drop, h'.scope, hN, List.drop_left], h.names,
-    fun x hx => h'.vars x (List.mem_of_mem_drop hx), h'.funs, h'.rest, h'.saved, h'.zone⟩
+    fun x hx => h'.vars x (List.mem_of_mem_drop hx), h'.funs, h'.rest, h'.saved, h'.zone, h'.wrote⟩
+
+/-- A correspondence does not depend on what was there before. -/
+theorem Like.frozen {T : Meaning → Tables} : Like W S P wr Γ m s ↔ Like (W.frozen T) S P wr Γ m s :=
+  ⟨fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote⟩, fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote⟩⟩
+
+/-- **A leaf may be shown where nothing that was there before changes**, if it reads only names of `rd` and writes only names of `wr`.
+
+題名: 前からあるものが変わらない所で成り立つ、文 1 つの対応は、文が読むものの内容がスクリプトの書くもので変わらない所でも成り立つ
+
+変数:
+* `W` — スクリプトの周り
+* `S` — 前からあるものの内容
+* `P` — 変数のテーブルの名前であること
+* `rd` — 読む名前
+* `wr` — 書く名前
+* `Γ` — 前に見えるもの
+* `Γ'` — 後に見えるもの
+* `X` — 読んだもののすること
+* `p` — 書かれた文
+* `f` — 読んだもの -/
+theorem Sim.leaf {rd : String → Prop} (hS : W.Still rd wr S) {Γ' : Scene} {X : Walk α (State × Nat)} {p : Code} {f : Flow α} (hu : p.Uses rd wr)
+    (h : Sim (W.frozen S) (Level (W.frozen S) S P wr Γ) (Level (W.frozen S) S P wr Γ') X p f) : Sim W (Level W S P wr Γ) (Level W S P wr Γ') X p f := fun n m s hm => by
+  have go := run_frozen hS n p hu m hm.1.wrote
+  obtain ⟨h1, h2⟩ := h n m s ⟨Like.frozen.1 hm.1, hm.2⟩
+  exact ⟨fun t ht => (h1 t (go _ ht).1).imp_left fun ⟨u, h3, h4⟩ => ⟨u, h3, Like.frozen.2 h4.1, h4.2⟩, fun t ht ho => h2 t (go _ ht).1 ho⟩
 
 theorem var_name {n : String} {x : Var} (h : m.var? n = some x) : x ∈ m.vars ∧ x.name = n := by
   unfold Memory.var? at h
   exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
 
-theorem Like.unseen {n : String} (h : Like W S P Γ m s) (hn : n ∉ Γ.vars.map (·.1)) : m.var? n = none := by
+theorem Like.unseen {n : String} (h : Like W S P wr Γ m s) (hn : n ∉ Γ.vars.map (·.1)) : m.var? n = none := by
   cases e : m.var? n with
   | none => rfl
   | some y => exact absurd (by rw [← h.scope, List.map_map]; exact (var_name e).2 ▸ List.mem_map_of_mem (f := fun x : Var => x.name) (var_name e).1) hn
@@ -557,7 +583,7 @@ theorem Like.unseen {n : String} (h : Like W S P Γ m s) (hn : n ∉ Γ.vars.map
 * `m` — 書かれたスクリプトの状態
 * `s` — 読んだ文の状態
 * `M` — 関数の意味 -/
-theorem Like.reading (h : Like W S P Γ m s) (hv : VarTypes.Sees τ Γ) (M : Meaning) : (m.meaning M).Wider (M.reading (s.values τ)) := by
+theorem Like.reading (h : Like W S P wr Γ m s) (hv : VarTypes.Sees τ Γ) (M : Meaning) : (m.meaning M).Wider (M.reading (s.values τ)) := by
   have h0 : (m.meaning M).Wider (M.reading ⟨m.values.value, τ.defs⟩) := by
     have := hv.2 M m.values.value
     rw [← h.funs] at this; exact this
@@ -573,7 +599,7 @@ theorem Like.reading (h : Like W S P Γ m s) (hv : VarTypes.Sees τ Γ) (M : Mea
     exact held_values (hv.1 _ (by rw [← h.scope]; exact List.mem_map_of_mem h6)) (h.vars x h6).2
   · exact hr
 
-theorem Like.eval (h : Like W S P Γ m s) (hS : W.Fixed S) (hv : VarTypes.Sees τ Γ) (hP : ∀ M n r, P n = true → ¬ S M n r) {M : Meaning} {e : Expr} {r} (he : W.Eval M m e r) :
+theorem Like.eval (h : Like W S P wr Γ m s) (hS : W.Fixed S) (hv : VarTypes.Sees τ Γ) (hP : ∀ M n r, P n = true → ¬ S M n r) {M : Meaning} {e : Expr} {r} (he : W.Eval M m e r) :
     Expr.Ev (M.reading (s.values τ)) (.mk (s.tables (S M)) []) .empty .empty e r := by
   unfold World.Eval at he
   rw [hS] at he
@@ -592,7 +618,7 @@ variable {R : Parts α} {Can : α → Nat → Meaning → Prop}
 * `Can` — 場所ごとの、選べる意味
 * `c` — 読んだ条件 -/
 theorem test_like (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {c : α} (hW : W.Timely Γ (Can c) fun N m => W.Eval N m (R.cond c)) (hv : VarTypes.Sees (R.vars c) Γ) :
-    SimTest W (Level W S P Γ) (readsAny Can R W.there S) (R.cond c) c := by
+    SimTest W (Level W S P wr Γ) (readsAny Can R W.there S) (R.cond c) c := by
   rintro m s ⟨h, hn⟩ k N hk h1 b ⟨r, h2, h3⟩
   have h := h.at k
   have hk := Nat.le_trans hn hk
@@ -808,7 +834,7 @@ theorem settled_array {t : Ty} {s : Core.SqlType} (hs : t.sql? = some s) (ha : s
     exact .inl (by simp only [writtenAs, h1, Core.Row.write, Core.Datum.writeFields, hw]; rfl)
 
 /-- The value of a written assignment is one that the read expression has, or the table of the variable refuses it. -/
-theorem takes_ok (h : Like W S P Γ m s) (hS : W.Fixed S) (hv : VarTypes.Sees τ Γ) (hP : ∀ M n r, P n = true → ¬ S M n r) {N : Meaning} {t : Ty} {l : Core.Conv} {e e' : Expr}
+theorem takes_ok (h : Like W S P wr Γ m s) (hS : W.Fixed S) (hv : VarTypes.Sees τ Γ) (hP : ∀ M n r, P n = true → ¬ S M n r) {N : Meaning} {t : Ty} {l : Core.Conv} {e e' : Expr}
     (ht : Takes N t l e e') {r : Except Err Value} (hg : W.Given N m t l e (some r)) :
     (∃ w, r = .ok w ∧ Expr.Ev (N.reading (s.values τ)) (.mk (s.tables (S N)) []) .empty .empty e' (.ok w)) ∨ Refused (N.reading (s.values τ)) (s.tables (S N)) t e' := by
   obtain ⟨x, h1, h2⟩ := hg
@@ -862,7 +888,7 @@ theorem one_type {β : Type} {n : String} {t u : β} : ∀ {l : List (String × 
     · rw [← h2] at hd; exact absurd (List.mem_map_of_mem (f := (·.1)) h1) hd.1
     · exact one_type hd.2 h1 h2
 
-theorem Like.nodup (h : Like W S P Γ m s) : (m.vars.map (·.name)).Nodup := by
+theorem Like.nodup (h : Like W S P wr Γ m s) : (m.vars.map (·.name)).Nodup := by
   have := h.names
   rw [← h.scope, List.map_map] at this
   exact this

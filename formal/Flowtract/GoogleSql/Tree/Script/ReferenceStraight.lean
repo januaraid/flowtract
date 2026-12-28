@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceMany
 import Flowtract.GoogleSql.Tree.Script.ReferenceRows
 import Flowtract.GoogleSql.Tree.Script.ReferenceHold
 import Flowtract.GoogleSql.Tree.Script.ReferenceTrail
+import Flowtract.GoogleSql.Tree.Script.ReferenceCall
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.ReferenceStraight — a script that was read in its own shape
@@ -13,7 +14,9 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceTrail
 
 What `Matched` asks besides the shape: variables of a type whose values are stored as they are (`Ty.steady`); read assignments that compute the written values (`Computes` with `Takes`, or `Splits`); one time for
 several names of one DECLARE (`World.Together`); handlers that never end normally; a FOR over rows that are the same at every time; a LOOP with one `IF … THEN BREAK; END IF;` among its own statements;
-a default time zone that is a constant and that BigQuery knows (`World.isZone`); no default time zone, no variable, function or procedure from outside at the start (`Like.start`). The times do not go back along the
+a default time zone that is a constant and that BigQuery knows (`World.isZone`); a computed text that the read script asserts and whose parse is the statement read for it (`Texts`, and the premise on
+`World.read`); a CALL of a procedure of the script that copies arguments and variables without changing them (`Calls`, `Backs`), outside a scene with a default time zone; texts and bodies that make no function and set no
+default time zone; below the limit of the depth of calls; no default time zone, no variable, function or procedure from outside at the start (`Like.start`). The times do not go back along the
 places: this is `Core.MomentsFit.ordered`, for the statements of the script. What is assumed of the world stands in `Script.ReferenceSim`.
 -/
 
@@ -22,7 +25,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
   {Can : α → Nat → Meaning → Prop}
 
 /-! ## Straight scripts -/
@@ -72,79 +75,119 @@ theorem unread_fails {Can : α → Nat → Meaning → Prop} (hC : ∀ a k, ∃ 
 
 /-- **A straight script and what was read for it.** `Γ`: what is visible before it, `Γ'` behind it.
 
-意味: 文、DECLARE、SET、IF、CASE、RAISE、ブロック、普通には終わらないハンドラー、回数だけ並べた WHILE、REPEAT、LOOP、FOR、定数の `SET @@time_zone` からなるスクリプトの、書かれたものと、読んだものが、形が同じで、文と条件が同じで、代入の式が、変換と制限を当てはめたものであること。`Can` は、
-場所ごとの、選べる意味で、どの時刻の結果にも、選べる意味があること。`Γ` は、前と後の、見えるもの。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
-inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (Can : α → Nat → Meaning → Prop) (R : Parts α) : Scene → Code → Flow α → Scene → Prop
-  | skip {Γ : Scene} : Matched W S P Can R Γ .skip .done Γ
-  | seq {Γ Γ1 Γ2 : Scene} {p q : Code} {f g : Flow α} : Matched W S P Can R Γ p f Γ1 → Matched W S P Can R Γ1 q g Γ2 → Matched W S P Can R Γ (.seq p q) (f.append g) Γ2
-  | raise {Γ Γ' : Scene} {x : Option Expr} {a : α} : Matched W S P Can R Γ (.raise x) (.raise a .done) Γ'
-  | ifs {Γ Γ' : Scene} {p q : Code} {f g : Flow α} {c a b : α} : W.Timely Γ (Can c) (fun N m => W.Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ →
-      Matched W S P Can R Γ p f Γ' → Matched W S P Can R Γ q g Γ' → Matched W S P Can R Γ (.ifs (R.cond c) p q) (.ifs c a b f g .done) Γ'
-  | block {Γ Γ' : Scene} {N : Scope} {p : Code} {f : Flow α} : Matched W S P Can R Γ p f Γ' → Γ'.vars = N ++ Γ.vars → Matched W S P Can R Γ (.block p) f { Γ' with vars := Γ.vars }
-  | guarded {Γ Γ' : Scene} {N : Scope} {p h : Code} {f g : Flow α} {a : α} : Matched W S P Can R Γ p f Γ' → Γ'.vars = N ++ Γ.vars → h.Fails W → g.fails = true → (∀ a ∈ g.places, ¬ R.read a) → Matched W S P Can R Γ (.guarded p h) (.guarded f a g .done) { Γ' with vars := Γ.vars }
-  | dead {Γ Γ' : Scene} {p : Code} {f : Flow α} : p.Fails W → f.fails = true → (∀ a ∈ f.places, ¬ R.read a) → Matched W S P Can R Γ p f Γ'
-  | tables {Γ : Scene} {as : List α} {cs cs' : List Command} {I : Meaning → Meaning → State → Prop} : W.Timely Γ (fun k M => ∀ a ∈ as, Can a k M) (fun N m => Did W.there S (m.meaning N) N m.tables cs) → Covers S W.there I cs cs' →
-      (∀ {m s} k M, Like W S P Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) → Reads R Γ P as cs' → Matched W S P Can R Γ (.tables cs) (as.foldr .stmt .done) Γ
-  | set {Γ : Scene} {a : α} {n : String} {b : Assign} {u : Ty} {l : Core.Conv} {e e' : Expr} : W.Timely Γ (Can a) (fun N m r => W.Given N m u l e (some r)) →
+意味: 文、DECLARE、SET、IF、CASE、RAISE、ブロック、普通には終わらないハンドラー、回数だけ並べた WHILE、REPEAT、LOOP、FOR、定数の `SET @@time_zone`、INTO の無い `EXECUTE IMMEDIATE`、CALL からなるスクリプトの、書かれたものと、読んだものが、形が同じで、文と条件が同じで、代入の式が、変換と制限を当てはめたものであること。`Can` は、
+場所ごとの、選べる意味で、どの時刻の結果にも、選べる意味があること。`Γ` は、前と後の、見えるもの。`rd` は、読んでよい名前、`wr` は、書いてよい名前。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
+inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) : Scene → Code → Flow α → Scene → Prop
+  | skip {Γ : Scene} : Matched W S P rd wr Can R Γ .skip .done Γ
+  | seq {Γ Γ1 Γ2 : Scene} {p q : Code} {f g : Flow α} : Matched W S P rd wr Can R Γ p f Γ1 → Matched W S P rd wr Can R Γ1 q g Γ2 → Matched W S P rd wr Can R Γ (.seq p q) (f.append g) Γ2
+  | raise {Γ Γ' : Scene} {x : Option Expr} {a : α} : Matched W S P rd wr Can R Γ (.raise x) (.raise a .done) Γ'
+  | ifs {Γ Γ' : Scene} {p q : Code} {f g : Flow α} {c a b : α} : (R.cond c).Meets (.within rd) → (W.frozen S).Timely Γ (Can c) (fun N m => (W.frozen S).Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ →
+      Matched W S P rd wr Can R Γ p f Γ' → Matched W S P rd wr Can R Γ q g Γ' → Matched W S P rd wr Can R Γ (.ifs (R.cond c) p q) (.ifs c a b f g .done) Γ'
+  | block {Γ Γ' : Scene} {N : Scope} {p : Code} {f : Flow α} : Matched W S P rd wr Can R Γ p f Γ' → Γ'.vars = N ++ Γ.vars → Matched W S P rd wr Can R Γ (.block p) f { Γ' with vars := Γ.vars }
+  | guarded {Γ Γ' : Scene} {N : Scope} {p h : Code} {f g : Flow α} {a : α} : Matched W S P rd wr Can R Γ p f Γ' → Γ'.vars = N ++ Γ.vars → h.Fails W → g.fails = true → (∀ a ∈ g.places, ¬ R.read a) → Matched W S P rd wr Can R Γ (.guarded p h) (.guarded f a g .done) { Γ' with vars := Γ.vars }
+  | dead {Γ Γ' : Scene} {p : Code} {f : Flow α} : p.Fails W → f.fails = true → (∀ a ∈ f.places, ¬ R.read a) → Matched W S P rd wr Can R Γ p f Γ'
+  | tables {Γ : Scene} {as : List α} {cs cs' : List Command} {I : Meaning → Meaning → State → Prop} : (Code.tables cs).Uses rd wr → (∀ c ∈ cs', ∀ n ∈ c.writes ++ c.dropped, wr n) →
+      (W.frozen S).Timely Γ (fun k M => ∀ a ∈ as, Can a k M) (fun N m => Did W.there S (m.meaning N) N m.tables cs) → Covers S W.there I cs cs' →
+      (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) → Reads R Γ P as cs' → Matched W S P rd wr Can R Γ (.tables cs) (as.foldr .stmt .done) Γ
+  | set {Γ : Scene} {a : α} {n : String} {b : Assign} {u : Ty} {l : Core.Conv} {e e' : Expr} : e.Meets (.within rd) → (W.frozen S).Timely Γ (Can a) (fun N m r => (W.frozen S).Given N m u l e (some r)) →
       VarTypes.Sees (R.vars a) Γ → R.stmt a = .set b → b.tables = [n] → b.cols.map (·.type) = [u] → Computes b [e'] → (∀ k M, Can a k M → Takes M u l e e') → (n, u, l) ∈ Γ.vars → P n = true →
-      u.sql?.isSome = true → Ty.steady u = true → Matched W S P Can R Γ (.set n e) (.stmt a .done) Γ
-  | fields {Γ : Scene} {a : α} {ns : List String} {b : Assign} {us : List (Ty × Core.Conv)} {e : Expr} : W.Timely Γ (Can a) (fun N m r => W.Fields N m ns e (some r)) →
+      u.sql?.isSome = true → Ty.steady u = true → Matched W S P rd wr Can R Γ (.set n e) (.stmt a .done) Γ
+  | fields {Γ : Scene} {a : α} {ns : List String} {b : Assign} {us : List (Ty × Core.Conv)} {e : Expr} : e.Meets (.within rd) → (W.frozen S).Timely Γ (Can a) (fun N m r => (W.frozen S).Fields N m ns e (some r)) →
       VarTypes.Sees (R.vars a) Γ → R.stmt a = .set b → b.tables = ns → b.cols.map (·.type) = us.map (·.1) → (∀ k M, Can a k M → Splits M us e b) → ns.Nodup → Holds Γ.vars ns us →
-      (∀ n ∈ ns, P n = true) → (∀ u ∈ us, u.1.sql?.isSome = true ∧ Ty.steady u.1 = true) → Matched W S P Can R Γ (.fields ns e) (.stmt a .done) Γ
+      (∀ n ∈ ns, P n = true) → (∀ u ∈ us, u.1.sql?.isSome = true ∧ Ty.steady u.1 = true) → Matched W S P rd wr Can R Γ (.fields ns e) (.stmt a .done) Γ
   | declare {Γ : Scene} {a : α} {ns : List String} {b : Assign} {u : Ty} {type : Option Ty} {l : Core.Conv} {value : Option Expr} {e' : Expr} :
-      W.Together Γ (Can a) ns.length (fun N m r => W.Given N m u l (startValue u value) (some r)) → VarTypes.Sees (R.vars a) Γ → R.stmt a = .set b → b.tables = ns →
+      (∀ e ∈ value, e.Meets (.within rd)) → (W.frozen S).Together Γ (Can a) ns.length (fun N m r => (W.frozen S).Given N m u l (startValue u value) (some r)) → VarTypes.Sees (R.vars a) Γ → R.stmt a = .set b → b.tables = ns →
       b.cols.map (·.type) = ns.map (fun _ => u) → Computes b (ns.map fun _ => e') → (∀ k M, Can a k M → Takes M u l (startValue u value) e') → type.or (value.map (·.type)) = some u → ns.Nodup →
       (∀ n ∈ ns, n ∉ Γ.vars.map (·.1)) → (∀ n ∈ ns, P n = true) → u.sql?.isSome = true → Ty.steady u = true →
-      Matched W S P Can R Γ (.declare ns type l value) (.stmt a .done) { Γ with vars := (ns.map fun n => (n, u, l)).reverse ++ Γ.vars }
-  | whilstLast {Γ : Scene} {p : Code} {g : Flow α} {c a b r : α} : W.Timely Γ (Can c) (fun N m => W.Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ → 
-      (∀ v, (readsAny Can R W.there S).Ends g v (.on v)) → Matched W S P Can R Γ (.whilst (R.cond c) p) (.ifs c a b (.raise r .done) g .done) Γ
-  | whilstTurn {Γ Γ1 Γ' : Scene} {N : Scope} {p : Code} {f g : Flow α} {c a b r : α} : W.Timely Γ (Can c) (fun N m => W.Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ → 
-      Matched W S P Can R Γ p f Γ1 → Γ1.vars = N ++ Γ.vars → Matched W S P Can R { Γ1 with vars := Γ.vars } (.whilst (R.cond c) p) g Γ' →
-      Matched W S P Can R Γ (.whilst (R.cond c) p) (.ifs c a b (f.append g) (.raise r .done) .done) Γ'
-  | repeatsLast {Γ Γ1 : Scene} {N : Scope} {p : Code} {f g : Flow α} {c a b r : α} : Matched W S P Can R Γ p f Γ1 → Γ1.vars = N ++ Γ.vars →
-      W.Timely { Γ1 with vars := Γ.vars } (Can c) (fun N m => W.Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) { Γ1 with vars := Γ.vars } → (∀ v, (readsAny Can R W.there S).Ends g v (.on v)) →
-      Matched W S P Can R Γ (.repeats p (R.cond c)) (f.append (.ifs c a b g (.raise r .done) .done)) { Γ1 with vars := Γ.vars }
-  | repeatsTurn {Γ Γ1 Γ' : Scene} {N : Scope} {p : Code} {f g : Flow α} {c a b r : α} : Matched W S P Can R Γ p f Γ1 → Γ1.vars = N ++ Γ.vars →
-      W.Timely { Γ1 with vars := Γ.vars } (Can c) (fun N m => W.Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) { Γ1 with vars := Γ.vars } →
-      Matched W S P Can R { Γ1 with vars := Γ.vars } (.repeats p (R.cond c)) g Γ' → Matched W S P Can R Γ (.repeats p (R.cond c)) (f.append (.ifs c a b (.raise r .done) g .done)) Γ'
-  | loopLast {Γ Γ1 : Scene} {N : Scope} {p q : Code} {f g : Flow α} {c a b r : α} : Matched W S P Can R Γ p f Γ1 → Γ1.vars = N ++ Γ.vars →
-      W.Timely Γ1 (Can c) (fun N m => W.Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ1 → (∀ v, (readsAny Can R W.there S).Ends g v (.on v)) →
-      Matched W S P Can R Γ (.loop (.seq p (.seq (.ifs (R.cond c) .leave .skip) q))) (f.append (.ifs c a b g (.raise r .done) .done)) { Γ1 with vars := Γ.vars }
-  | loopTurn {Γ Γ1 Γ2 Γ' : Scene} {N : Scope} {p q : Code} {f f' g : Flow α} {c a b r : α} : Matched W S P Can R Γ p f Γ1 →
-      W.Timely Γ1 (Can c) (fun N m => W.Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ1 → Matched W S P Can R Γ1 q f' Γ2 → Γ2.vars = N ++ Γ.vars →
-      Matched W S P Can R { Γ2 with vars := Γ.vars } (.loop (.seq p (.seq (.ifs (R.cond c) .leave .skip) q))) g Γ' →
-      Matched W S P Can R Γ (.loop (.seq p (.seq (.ifs (R.cond c) .leave .skip) q))) (f.append (.ifs c a b (.raise r .done) (f'.append g) .done)) Γ'
-  | each {Γ Γ' : Scene} {x : String} {rows : Rows} {t : Core.SqlType} {p : Code} {rs : List (Round α)} : (∀ N m r, W.Listed N m rows (some r) → r = .ok (rs.map (·.row))) →
+      Matched W S P rd wr Can R Γ (.declare ns type l value) (.stmt a .done) { Γ with vars := (ns.map fun n => (n, u, l)).reverse ++ Γ.vars }
+  | whilstLast {Γ : Scene} {p : Code} {g : Flow α} {c a b r : α} : (R.cond c).Meets (.within rd) → (W.frozen S).Timely Γ (Can c) (fun N m => (W.frozen S).Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ → 
+      (∀ v, (readsAny Can R W.there S).Ends g v (.on v)) → Matched W S P rd wr Can R Γ (.whilst (R.cond c) p) (.ifs c a b (.raise r .done) g .done) Γ
+  | whilstTurn {Γ Γ1 Γ' : Scene} {N : Scope} {p : Code} {f g : Flow α} {c a b r : α} : (R.cond c).Meets (.within rd) → (W.frozen S).Timely Γ (Can c) (fun N m => (W.frozen S).Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ → 
+      Matched W S P rd wr Can R Γ p f Γ1 → Γ1.vars = N ++ Γ.vars → Matched W S P rd wr Can R { Γ1 with vars := Γ.vars } (.whilst (R.cond c) p) g Γ' →
+      Matched W S P rd wr Can R Γ (.whilst (R.cond c) p) (.ifs c a b (f.append g) (.raise r .done) .done) Γ'
+  | repeatsLast {Γ Γ1 : Scene} {N : Scope} {p : Code} {f g : Flow α} {c a b r : α} : Matched W S P rd wr Can R Γ p f Γ1 → Γ1.vars = N ++ Γ.vars →
+      (R.cond c).Meets (.within rd) → (W.frozen S).Timely { Γ1 with vars := Γ.vars } (Can c) (fun N m => (W.frozen S).Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) { Γ1 with vars := Γ.vars } → (∀ v, (readsAny Can R W.there S).Ends g v (.on v)) →
+      Matched W S P rd wr Can R Γ (.repeats p (R.cond c)) (f.append (.ifs c a b g (.raise r .done) .done)) { Γ1 with vars := Γ.vars }
+  | repeatsTurn {Γ Γ1 Γ' : Scene} {N : Scope} {p : Code} {f g : Flow α} {c a b r : α} : Matched W S P rd wr Can R Γ p f Γ1 → Γ1.vars = N ++ Γ.vars →
+      (R.cond c).Meets (.within rd) → (W.frozen S).Timely { Γ1 with vars := Γ.vars } (Can c) (fun N m => (W.frozen S).Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) { Γ1 with vars := Γ.vars } →
+      Matched W S P rd wr Can R { Γ1 with vars := Γ.vars } (.repeats p (R.cond c)) g Γ' → Matched W S P rd wr Can R Γ (.repeats p (R.cond c)) (f.append (.ifs c a b (.raise r .done) g .done)) Γ'
+  | loopLast {Γ Γ1 : Scene} {N : Scope} {p q : Code} {f g : Flow α} {c a b r : α} : Matched W S P rd wr Can R Γ p f Γ1 → Γ1.vars = N ++ Γ.vars →
+      (R.cond c).Meets (.within rd) → (W.frozen S).Timely Γ1 (Can c) (fun N m => (W.frozen S).Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ1 → (∀ v, (readsAny Can R W.there S).Ends g v (.on v)) →
+      Matched W S P rd wr Can R Γ (.loop (.seq p (.seq (.ifs (R.cond c) .leave .skip) q))) (f.append (.ifs c a b g (.raise r .done) .done)) { Γ1 with vars := Γ.vars }
+  | loopTurn {Γ Γ1 Γ2 Γ' : Scene} {N : Scope} {p q : Code} {f f' g : Flow α} {c a b r : α} : Matched W S P rd wr Can R Γ p f Γ1 →
+      (R.cond c).Meets (.within rd) → (W.frozen S).Timely Γ1 (Can c) (fun N m => (W.frozen S).Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ1 → Matched W S P rd wr Can R Γ1 q f' Γ2 → Γ2.vars = N ++ Γ.vars →
+      Matched W S P rd wr Can R { Γ2 with vars := Γ.vars } (.loop (.seq p (.seq (.ifs (R.cond c) .leave .skip) q))) g Γ' →
+      Matched W S P rd wr Can R Γ (.loop (.seq p (.seq (.ifs (R.cond c) .leave .skip) q))) (f.append (.ifs c a b (.raise r .done) (f'.append g) .done)) Γ'
+  | each {Γ Γ' : Scene} {x : String} {rows : Rows} {t : Core.SqlType} {p : Code} {rs : List (Round α)} : rows.Uses rd → (∀ N m r, (W.frozen S).Listed N m rows (some r) → r = .ok (rs.map (·.row))) →
       (Ty.struct rows.fields).sql? = some t → t.storedAsIs = true → x ∉ Γ.vars.map (·.1) → P x = true → Linked Γ' Γ rs → (∀ r ∈ rs, Fills R x (.struct rows.fields) r) →
-      (∀ r ∈ rs, Matched W S P Can R (r.scene x (.struct rows.fields)) p r.f r.after) → Matched W S P Can R Γ (.each x rows p) (turnsOf rs) Γ'
-  | hold {Γ Γ' : Scene} {n : String} {e : Expr} {p : Code} {f : Flow α} : n ∉ Γ.vars.map (·.1) → Matched W S P Can R Γ (.block (.seq (.declare [n] none .keep (some e)) p)) f Γ' →
-      Matched W S P Can R Γ (.hold n e p) f Γ'
-  | zone {Γ : Scene} {e : Expr} {z : Value} : (∀ N m r, W.Eval N m e r → r = .ok z) → W.isZone z → Matched W S P Can R Γ (.zone e) .done { Γ with zone := z }
+      (∀ r ∈ rs, Matched W S P rd wr Can R (r.scene x (.struct rows.fields)) p r.f r.after) → Matched W S P rd wr Can R Γ (.each x rows p) (turnsOf rs) Γ'
+  | hold {Γ Γ' : Scene} {n : String} {e : Expr} {p : Code} {f : Flow α} : n ∉ Γ.vars.map (·.1) → Matched W S P rd wr Can R Γ (.block (.seq (.declare [n] none .keep (some e)) p)) f Γ' →
+      Matched W S P rd wr Can R Γ (.hold n e p) f Γ'
+  | zone {Γ : Scene} {e : Expr} {z : Value} : e.Meets (.within rd) → (∀ N m r, (W.frozen S).Eval N m e r → r = .ok z) → W.isZone z → Matched W S P rd wr Can R Γ (.zone e) .done { Γ with zone := z }
+  | execute {Γ Γ' : Scene} {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String} {p : Code} {f : Flow α} : e.Meets (.within rd) → (∀ u ∈ us, u.2.Meets (.within rd)) →
+      Texts (W.frozen S) S P wr Can R Γ a as e us t → Γ.depth + 1 < depthLimit → (∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .other p) →
+      (∀ C, Matched W S P rd wr Can R (Γ.inside (us.map fun u => (u.1, u.2.type)) C) p f { Γ' with callers := C }) → Γ'.funs = Γ.funs → Γ'.zone = Γ.zone → (∀ x ∈ Γ.vars, Spares R x.1 f) →
+      Matched W S P rd wr Can R Γ (.execute e [] us) (.stmt a (Flow.append (as.foldr .stmt .done) f)) { Γ with procs := Γ'.procs }
+  | call {Γ Γ' : Scene} {n : String} {p : Procedure} {args : List Argument} {as as' as'' : List α} {hs : List (Handed × String)} {cs cs' : List Copy} {save : String → String}
+      {outs : List (String × String × Ty)} {f : Flow α} : Γ.procs.lookup n = some p → Γ.depth + 1 < depthLimit → p.params.length = args.length → Γ.zone = none → (∀ a ∈ args, a.Uses rd) →
+      Calls (W.frozen S) S P wr Can R Γ as as' (p.params.zip args) hs cs save → Backs W P Can R Γ Γ' p.params args as'' cs' save outs →
+      (∀ C, Matched W S P rd wr Can R (Γ.called hs C) p.body f { Γ' with callers := C }) → Γ'.funs = Γ.funs → Γ'.zone = none → (∀ x ∈ Γ.vars, Spares R (save x.1) f) →
+      Matched W S P rd wr Can R Γ (.call n args) (Flow.append (Flow.append (as.foldr .stmt .done) (as'.foldr .stmt .done)) (f.append (as''.foldr .stmt .done))) { Γ with procs := Γ'.procs }
 
-/-- A straight script in a world in which nothing that was there before changes. -/
-theorem fixed_sim (hC : ∀ a k, ∃ M, Can a k M) (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {Γ Γ' : Scene} {p : Code} {f : Flow α} (h : Matched W S P Can R Γ p f Γ') :
-    Sim W (Level W S P Γ) (Level W S P Γ') (readsAny Can R W.there S) p f := by
+/-- The conditions of `test_like` are asked where nothing that was there before changes. -/
+theorem test_still {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {c : α} (hu : (R.cond c).Meets (.within rd))
+    (hW : (W.frozen S).Timely Γ (Can c) fun N m => (W.frozen S).Eval N m (R.cond c)) (hv : VarTypes.Sees (R.vars c) Γ) : SimTest W (Level W S P wr Γ) (readsAny Can R W.there S) (R.cond c) c := by
+  intro m s hm k M hk hM b hb
+  rw [test_same hS (m := m.at k) hm.1.wrote hu] at hb
+  obtain ⟨t, h1, h2⟩ := test_like (W := W.frozen S) (fun _ => rfl) hP hW hv m s ⟨Like.frozen.1 hm.1, hm.2⟩ k M hk hM b hb
+  exact ⟨t, ⟨Like.frozen.2 h1.1, h1.2⟩, h2⟩
+
+/-- **Everything a straight script can do, the statements read for it can do, or they can fail** — if no view that it reads depends on a table that it writes (`World.Still`; `still_of_reads` derives it from the
+dependencies). A statement may ask for the current time: it runs under one of the meanings its place may have (`readsAny`), and `straight_choice` gives one meaning for every place of the run. What else is asked of the
+script is in `Matched`.
+
+題名: 文、DECLARE、SET、IF、RAISE、ブロック、普通には終わらないハンドラー、繰り返し、INTO の無い `EXECUTE IMMEDIATE`、CALL からなるスクリプトを、繰り返しは回数だけ並べ、文字列の文と手続きの本体はその場所に書いて読み、変数の値がどれもそのまま保存される型で、代入を読んだ式が書かれた代入のすることを許し、
+どの文にも、どの時刻の結果を許す意味もあり、スクリプトが読むビューの内容がスクリプトの書くもので変わらないなら、書かれたスクリプトが普通に終わるとき、
+読んだものも、同じテーブルと変数の値で普通に終わりうるか、失敗しうる。書かれたスクリプトが失敗するとき、読んだものも失敗しうる
+
+変数:
+* `W` — スクリプトの周り
+* `rd` — スクリプトが読む名前
+* `wr` — スクリプトが書く名前
+* `S` — 前からあるものの内容
+* `P` — 変数のテーブルの名前であること
+* `R` — 読んだ部分
+* `Can` — 場所ごとの、選べる意味
+* `Γ` — 前に見えるもの
+* `Γ'` — 後に見えるもの
+* `p` — 書かれたスクリプト
+* `f` — 読んだスクリプト -/
+theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {Γ Γ' : Scene} {p : Code} {f : Flow α}
+    (h : Matched W S P rd wr Can R Γ p f Γ') : Sim W (Level W S P wr Γ) (Level W S P wr Γ') (readsAny Can R W.there S) p f := by
+  have same : (W.frozen S).Fixed S := fun _ => rfl
   induction h with
   | skip => exact .skip
   | seq _ _ h1 h2 => exact h1.seq h2
   | raise => exact .raise
-  | ifs hW hv _ _ h1 h2 => exact .ifs (test_like hS hP hW hv) h1 h2
+  | ifs hu hW hv _ _ h1 h2 => exact .ifs (test_still hS hP hu hW hv) h1 h2
   | block _ hN h1 => exact .block (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h1
   | guarded _ hN hh hg hr h1 => exact .guarded (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h1 hh (unread_fails hC hg hr)
   | dead hp hf hr => exact fun _ _ s _ => ⟨fun _ ht => absurd ht (hp _ _ _), fun _ _ _ => unread_fails hC hf hr s⟩
-  | tables hW hc hi hr => exact sim_many hS hP hW hc hi hr
-  | set hW hv hs hbt hbc hb hT hn hP' hq hy => exact sim_sets hS hP hW hv hs hbt hbc hb hT hn hP' hq (steady_ok hy)
-  | fields hW hv hs hbt hbc hT hd hn hP' hq => exact sim_fields hS hP hW hv hs hbt hbc hT hd hn hP' fun u hu => ⟨(hq u hu).1, steady_ok (hq u hu).2⟩
-  | declare hW hv hs hbt hbc hb hT hc hd hn hP' hq hy => exact sim_declares hS hP hW hv hs hbt hbc hb hT hc hd hn hP' hq (steady_ok hy)
-  | whilstLast hW hv hg => exact .whilst_last (test_like hS hP hW hv) hg
-  | whilstTurn hW hv _ hN _ h1 h2 => exact .whilst_turn (test_like hS hP hW hv) h1 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h2
-  | repeatsLast _ hN hW hv hg h1 => exact .repeats_last (test_like hS hP hW hv) hg h1 fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩
-  | repeatsTurn _ hN hW hv _ h1 h2 => exact .repeats_turn (test_like hS hP hW hv) h1 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h2
-  | loopLast _ hN hW hv hg h1 => exact .loop_last (test_like hS hP hW hv) h1 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) hg
-  | loopTurn _ hW hv _ hN _ h1 h2 h3 => exact .loop_turn (test_like hS hP hW hv) h1 h2 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h3
-  | each hrow hq hy hx hP' hl hf _ h1 => exact sim_each hC hrow hq hy hx hP' hl hf h1
+  | tables hu hu' hW hc hi hr => exact .leaf hS hu (sim_many same hP hW hc hi hr hu')
+  | set hu hW hv hs hbt hbc hb hT hn hP' hq hy => exact .leaf hS hu (sim_sets same hP hW hv hs hbt hbc hb hT hn hP' hq (steady_ok hy))
+  | fields hu hW hv hs hbt hbc hT hd hn hP' hq => exact .leaf hS hu (sim_fields same hP hW hv hs hbt hbc hT hd hn hP' fun u hu => ⟨(hq u hu).1, steady_ok (hq u hu).2⟩)
+  | declare hu hW hv hs hbt hbc hb hT hc hd hn hP' hq hy => exact .leaf hS hu (sim_declares same hP hW hv hs hbt hbc hb hT hc hd hn hP' hq (steady_ok hy))
+  | whilstLast hu hW hv hg => exact .whilst_last (test_still hS hP hu hW hv) hg
+  | whilstTurn hu hW hv _ hN _ h1 h2 => exact .whilst_turn (test_still hS hP hu hW hv) h1 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h2
+  | repeatsLast _ hN hu hW hv hg h1 => exact .repeats_last (test_still hS hP hu hW hv) hg h1 fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩
+  | repeatsTurn _ hN hu hW hv _ h1 h2 => exact .repeats_turn (test_still hS hP hu hW hv) h1 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h2
+  | loopLast _ hN hu hW hv hg h1 => exact .loop_last (test_still hS hP hu hW hv) h1 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) hg
+  | loopTurn _ hu hW hv _ hN _ h1 h2 h3 => exact .loop_turn (test_still hS hP hu hW hv) h1 h2 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h3
+  | each hu hrow hq hy hx hP' hl hf _ h1 => exact sim_each hC (fun N m r hw h => hrow N m r (listed_same hS hw hu ▸ h)) hq hy hx hP' hl hf h1
   | hold hn _ h1 => exact .hold (fun _ _ h => h.1.unseen hn) h1
-  | zone he hz => exact .zone he hz fun m s k h hk => ⟨⟨h.1.tables, h.1.clean, h.1.scope, h.1.names, h.1.vars, h.1.funs, h.1.rest, h.1.saved, rfl⟩, Nat.le_trans h.2 hk⟩
+  | zone hu he hz => exact .leaf hS hu (.zone he hz fun m s k h hk => ⟨⟨h.1.tables, h.1.clean, h.1.scope, h.1.names, h.1.vars, h.1.funs, h.1.rest, h.1.saved, rfl, h.1.wrote⟩, Nat.le_trans h.2 hk⟩)
+  | execute he hu ht hd hr _ hf hz hk h1 => exact sim_execute hS hP ht he hu hd hr h1 hf hz hk
+  | call hl hd ha hz hu hc hb _ hf hz' hk h1 => exact sim_call hS hl hd ha hz hu hc hb h1 hf hz' hk
 
 /-! ### One meaning for every place -/
 
@@ -332,37 +375,6 @@ theorem ends_choice (hC : ∀ a k, ∃ M, Can a k M) {E : String → Option Bool
 
 /-! ### The theorem -/
 
-theorem Like.frozen {T : Meaning → Tables} {Γ : Scene} : Like W S P Γ m s ↔ Like (W.frozen T) S P Γ m s :=
-  ⟨fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone⟩, fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone⟩⟩
-
-/-- **Everything a straight script can do, the statements read for it can do, or they can fail** — if no view that it reads depends on a table that it writes (`World.Still`; `still_of_reads` derives it from the
-dependencies). A statement may ask for the current time: it runs under one of the meanings its place may have (`readsAny`), and `straight_choice` gives one meaning for every place of the run. What else is asked of the
-script is in `Matched`.
-
-題名: 文、DECLARE、SET、IF、RAISE、ブロック、普通には終わらないハンドラー、繰り返しからなるスクリプトを、そのままの形で、繰り返しは回数だけ並べて読み、変数の値がどれもそのまま保存される型で、代入を読んだ式が書かれた代入のすることを許し、
-どの文にも、どの時刻の結果を許す意味もあり、スクリプトが読むビューの内容がスクリプトの書くもので変わらないなら、書かれたスクリプトが普通に終わるとき、
-読んだものも、同じテーブルと変数の値で普通に終わりうるか、失敗しうる。書かれたスクリプトが失敗するとき、読んだものも失敗しうる
-
-変数:
-* `W` — スクリプトの周り
-* `rd` — スクリプトが読む名前
-* `wr` — スクリプトが書く名前
-* `S` — 前からあるものの内容
-* `P` — 変数のテーブルの名前であること
-* `R` — 読んだ部分
-* `Can` — 場所ごとの、選べる意味
-* `Γ` — 前に見えるもの
-* `Γ'` — 後に見えるもの
-* `p` — 書かれたスクリプト
-* `f` — 読んだスクリプト -/
-theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd wr : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {Γ Γ' : Scene} {p : Code} {f : Flow α} (hu : p.Uses rd wr)
-    (h : Matched (W.frozen S) S P Can R Γ p f Γ') :
-    Sim W (fun m s => Level W S P Γ m s ∧ m.Wrote wr) (fun m s => Level W S P Γ' m s ∧ m.Wrote wr) (readsAny Can R W.there S) p f := by
-  intro n m s ⟨hm, hw⟩
-  have go := run_frozen hS n p hu m hw
-  obtain ⟨h1, h2⟩ := fixed_sim (Can := Can) (W := W.frozen S) hC (fun _ => rfl) hP h n m s ⟨Like.frozen.1 hm.1, hm.2⟩
-  exact ⟨fun t ht => (h1 t (go _ ht).1).imp_left fun ⟨u, h3, h4⟩ => ⟨u, h3, ⟨Like.frozen.2 h4.1, h4.2⟩, (go _ ht).2⟩, fun t ht ho => h2 t (go _ ht).1 ho⟩
-
 /-- **One time and one meaning for every place.** The times do not go back along the places `l` as they stand in the script: this is what the goals ask of the clock (`Core.MomentsFit.ordered`), when the clock at a later
 index is not earlier (`World.meaning`).
 
@@ -401,8 +413,8 @@ theorem straight_choice {E : String → Option Bool} {L L' : Memory → State ×
     cases x <;> cases e
     exact ⟨_, _, ⟨h5, h6.sorted⟩, _, h7⟩
 
-theorem Like.start {F : List (String × FunDef)} : Level W S P { funs := F } { funs := F } ([], 0) :=
-  ⟨⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl, rfl⟩, Nat.le_refl _⟩
+theorem Like.start {F : List (String × FunDef)} : Level W S P wr { funs := F } { funs := F } ([], 0) :=
+  ⟨⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl, rfl, .start F⟩, Nat.le_refl _⟩
 
 /-! ## The list without branches -/
 

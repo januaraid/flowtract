@@ -141,7 +141,7 @@ theorem passes_some (M : Meaning) (m : Memory) : ∀ a : Param × Argument, ∃ 
       | true => exact converts_some ..
       | false => exact ⟨_, _, .inl rfl, rfl⟩
 
-theorem text_some (M : Meaning) (m : Memory) (e : Expr) (us : List (Option String × Expr)) : ∃ r, W.Text M m e us r :=
+theorem text_some (M : Meaning) (m : Memory) (e : Expr) (us : List (String × Expr)) : ∃ r, W.Text M m e us r :=
   next_some (all_some (fun _ => next_some (told_some _) fun _ => ⟨_, _, .inl rfl, rfl⟩) _) fun vs => by split <;> exact ⟨_, rfl⟩
 
 theorem into_some (M : Meaning) (m f : Memory) (q : Stmt) (ns : List String) : ∃ r, W.Into M m f q ns r := next_some (told_some _) fun rows => by
@@ -248,7 +248,7 @@ theorem calls_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m,
   · exact ⟨_, .inl ⟨by omega, rfl⟩⟩
 
 theorem executes_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, ∃ o, below p m o) (m : Memory) (e : Expr) (ns : List String)
-    (us : List (Option String × Expr)) : ∃ o, W.Executes below m e ns us o := by
+    (us : List (String × Expr)) : ∃ o, W.Executes below m e ns us o := by
   have key := during_some (W := W) (m := m) fun m M => answered_some (text_some (W := W) M m e us) (Q := fun r o => match r with
     | .error _ => o = .failed m
     | .ok (none, _) => o = .failed m ∨ o = .on m ∨ answered (Held m ns (ns.map fun _ => none)) (Assigned m ns) o

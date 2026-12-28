@@ -7,6 +7,7 @@
 状態の記号:
 
 - **済**: `Matched` に構成子があり、`straight_sim` が述べる（下の「どの形にも付く条件」のもとで）
+- **済\***: `Matched` に構成子があるが、足りないものの欄の条件のもとでだけ述べる
 - **葉**: 参照の意味（`Code`）には規則があるが、`Matched` に構成子が無い
 - **定義**: 参照の側に、書かれたままの文を表す定義が無い。いまの `Code` では、Flowtract が作り直した後の `Command` を書くしかない
 
@@ -21,14 +22,14 @@
 | `BEGIN … EXCEPTION WHEN ERROR` で、ハンドラーが必ず失敗するもの | `Prog.guarded` | 済 | |
 | 普通に終わりうるハンドラー | `Flow.flat` が断る | 断る | 受け付けていないので、証明するものは無い |
 | `IF`、`ELSEIF`、`ELSE`、`CASE WHEN c` | `Prog.ifs`、`Shape.test none` | 済 | |
-| `CASE x WHEN v` | `Shape.subject`、`Shape.test (some _)` | 葉 | `Code.hold` と、`x` を入れる変数への代入。条件は `x = v` に書き直される |
+| `CASE x WHEN v` | `Shape.subject`、`Shape.test (some _)` | 済 | 条件は、`x` を入れた変数と `v` の比較 |
 | `RAISE`（`USING MESSAGE` も） | `Prog.raise` | 済 | |
-| `RETURN`（最後に実行する文だけ） | `Shape.leave` | 葉 | `Code.return` の終わり方 `returned` を、並びの普通の終わりに対応させる規則 |
-| `WHILE c DO` | `Prog.loop`、`Shape.turn` | 葉 | 回数を確かめる ASSERT との対応。回数が足りなければ並びが失敗しうることは `Control.loops_ok` にある |
-| `LOOP`（中に `IF c THEN BREAK; END IF` が 1 つ） | 同上、`exitIn` | 葉 | 同上と、`Code.leave` |
-| `REPEAT … UNTIL c` | 同上 | 葉 | 同上。UNTIL の条件は否定で読む |
-| `FOR x IN (SELECT … FROM UNNEST([…]))`、`GENERATE_ARRAY` | `Prog.each`、`Shape.row` | 葉 | 行の並びと順序が `Rows` と同じこと、`x` の宣言と終わり。部品に `Tree.for_round` |
-| 行が 0 の `FOR` | `Shape.unturned` | 葉 | 本体を行わないこと |
+| `RETURN`（最後に実行する文だけ） | `Shape.leave` | 済\* | 一番外側だけ（`Code.trail`）。手続きの中の RETURN は、参照ではスクリプトの全体を終えてもよく、読んだ側にはそれが無い |
+| `WHILE c DO` | `Prog.loop`、`Shape.turn` | 済 | 書いた回数で足りなければ、読んだ側が失敗しうる |
+| `LOOP`（中に `IF c THEN BREAK; END IF` が 1 つ） | 同上、`exitIn` | 済 | 同上 |
+| `REPEAT … UNTIL c` | 同上 | 済 | 同上 |
+| `FOR x IN (SELECT … FROM UNNEST([…]))`、`GENERATE_ARRAY` | `Prog.each`、`Shape.row` | 済\* | 行の並びが、どの時刻にも同じこと。行に FLOAT64 が無いこと。渡された変換について行の並びを示す部品は `Tree.for_round` |
+| 行が 0 の `FOR` | `Shape.unturned` | 済 | |
 | ラベル、ほかの `BREAK`、`CONTINUE` | — | 断る | |
 
 ## 変数とシステム変数
@@ -36,25 +37,25 @@
 | 形 | 読み取り側 | 状態 | 足りないもの |
 |---|---|---|---|
 | `DECLARE x …`（型、既定の値の有無によらない） | `Shape.declare [x]` | 済 | |
-| `DECLARE x, y …` | `Shape.declare` | 葉 | 書き直した文は、値の式を変数の数だけ並べた 1 つの問い合わせである（`itemOf`）。1 つの問い合わせの中の `RAND()` や時刻の値が、参照の許すものを全部含むことを確かめる |
+| `DECLARE x, y …` | `Shape.declare` | 済\* | 値が時刻によらないこと（`World.Together`）。`DECLARE a, b TIMESTAMP DEFAULT CURRENT_TIMESTAMP()` では、参照は変数ごとに別の時刻を許し、読んだ 1 つの問い合わせでは、いつも同じ値になる。このため、いまの読み方のままでは証明できない |
 | 繰り返しの回ごとに書き直された、同じ `DECLARE`（ほかの同名の `DECLARE` は断る） | `Scope.holdsAll` | 葉 | ブロックを出た変数と同じ名前の表が残ること |
 | `SET x = e` | `Shape.set` | 済 | |
-| `SET (x, y) = (e, f)`、`STRUCT(…)`、`(SELECT AS STRUCT …)` | `Shape.fields`、`Scope.fieldsQuery` | 葉 | 部品に `Tree.fields_permits` |
-| `SET @@time_zone = e` | `Shape.zone`、`Scope.inZone`、`holdZone` | 葉 | `Code.zone` と、後の文の意味がその時間帯のものになること。確かな名前の定数でなければ、読んだ文は `e` を計算し、NULL か名前でない値で失敗する |
+| `SET (x, y) = (e, f)`、`STRUCT(…)`、`(SELECT AS STRUCT …)` | `Shape.fields`、`Scope.fieldsQuery` | 済\* | 読んだ問い合わせが値を分けること（`Splits`）を、渡された変換について示すこと。部品に `Tree.fields_permits` |
+| `SET @@time_zone = e` | `Shape.zone`、`Scope.inZone`、`holdZone` | 済\* | 定数だけ。前提は、その名前を BigQuery が知っていること（`World.isZone`）。計算した時間帯（`holdZone`）は葉 |
 
 ## EXECUTE IMMEDIATE と CALL
 
 | 形 | 読み取り側 | 状態 | 足りないもの |
 |---|---|---|---|
-| 計算できる文字列 | `textPieces` | 葉 | 文字列を確かめる ASSERT と、`World.read` の答えが、読んだ文であること。文字列から文への対応は、解析器の答えとしてしか与えられない |
-| `USING`（`?`、`@名前`） | `holders` | 葉 | 値を入れる変数。`LIMIT` の数を確かめる ASSERT |
+| 計算できる文字列 | `textPieces` | 済\* | 問い合わせだけの文字列は葉。前提は、`World.read` の答えが、読んだ文であること（文字列から文への対応は、解析器の答えとしてしか与えられない）。文字列の中で関数を作るか時間帯を変えるときは、後に残るかどうかが書かれていないので、含まれない |
+| `USING`（`?`、`@名前`） | `holders` | 済\* | `LIMIT` の数を確かめる ASSERT は葉 |
 | `INTO x` | `intoPieces`、`ItemKind.into` | 葉 | 部品に `Tree.item_into`、`picks_permits` |
 | `INTO x, y` | 同上 | 葉 | 一時テーブルを通すこと。部品に `held_permits` |
-| 文字列が `SET @@time_zone` | `zoneItem` | 葉 | 上の 2 つ |
+| 文字列が `SET @@time_zone` | `zoneItem` | 葉 | 時間帯が EXECUTE IMMEDIATE の後に残るかどうかは、書かれていない。参照はどちらも許し、読んだ側は残るとだけ読む |
 | 計算できない文字列（契約） | `effectPieces` | 葉 | 参照は、`World.read` か `World.outside` の 1 つの効果。読んだ側は、ASSERT、代入、`CREATE OR REPLACE`、中身の入れ替えの並び。契約が満たされることから、並びが効果を許すことを導く |
-| スクリプトの作る手続きの `CALL` | `Shape.call`、`back` | 葉 | `Code.call` と、引数、同じ名前の変数の取り置き、`OUT`、`INOUT`。部品に `call_hides`、`call_restores` |
+| スクリプトの作る手続きの `CALL` | `Shape.call`、`back` | 済\* | 既定の時間帯が設定されていないこと（本体が、設定する前の時間帯で始まることも、参照は許す）。本体が関数を作らず、時間帯を変えないこと。`OUT` と `INOUT` に配列が無いこと |
 | 外の手続きの `CALL`（契約） | `Shape.outside`、`effectPieces` | 葉 | 契約のある EXECUTE IMMEDIATE と同じ |
-| `CREATE OR REPLACE PROCEDURE` | `Shape.defined` | 葉 | 読んだ文は無い。参照は、手続きを作る文が失敗しうるとする（本体の検査）。読んだ側には、その失敗が無い |
+| `CREATE OR REPLACE PROCEDURE` | `Shape.defined` | 葉 | 下の「失敗の扱い」 |
 
 ## トランザクション
 
@@ -72,8 +73,8 @@
 | `CREATE TABLE … AS`、列だけの `CREATE TABLE`（`TEMP`、`OR REPLACE`、`IF NOT EXISTS`） | `create` | 済 | `IF NOT EXISTS` も `Step.Ev` にある |
 | `CREATE TABLE LIKE`、`COPY`、`CLONE` | `create` | 済 | 問い合わせに直した後の `Command` について |
 | `DROP TABLE [IF EXISTS]` | `drop` | 済 | |
-| 前のジョブで終わった一時テーブルと同じ名前を作るか消す文 | `Scope.ended` | 葉 | 先に付く静かな DROP |
-| 1 つの文から複数の `Command` になるもの（キーの検査、既定の値の検査が付く文） | `keyChecks`、`RawStmt.checks` | 葉 | Flowtract の加える ASSERT が、通れば何も変えないこと |
+| 前のジョブで終わった一時テーブルと同じ名前を作るか消す文 | `Scope.ended` | 済\* | 先に付く静かな DROP について、同上 |
+| 1 つの文から複数の `Command` になるもの（キーの検査、既定の値の検査が付く文） | `keyChecks`、`RawStmt.checks` | 済\* | 読んだ文の並びが書かれた文のすることをすること（`Covers`）を、渡された変換について示すこと |
 | `CREATE FUNCTION`（SQL、一時的なものも） | `function`、`Scope.functionOf` | 葉 | `Code.function` と、呼び出しを本体に置き換えること。部品に `Tree.item_rewritten`、`item_inner` |
 | `CREATE TEMP FUNCTION … LANGUAGE js`（契約） | 同上 | 葉 | 契約の関数としての意味 |
 | `ALTER TABLE` の列の追加、削除、改名、型の変更 | `alter`、`Scope.alterOf` | 定義 | 読んだ側は、内容を作り直す `CREATE OR REPLACE TABLE` にする。`ALTER` そのものの意味が要る。部品に `remake_rows` |
@@ -94,11 +95,10 @@
 7. 参照に結果の無い文に行き着く実行（`Outcome.unknown`）。
 8. 期限で消える行、ほかの者も書くテーブルの写し（P1-3 で扱う）。
 
-## 失敗の扱いで決めることが要る所
+## 失敗の扱い
 
-参照が許す失敗を、読んだ文がまったく持たない形がある。このままでは、「書かれた文の実行は、失敗も含めて、どれも許される」は偽である。
+参照が許す失敗を、読んだ文がまったく持たない形がある。扱いは次のとおりで、まだどれも証明していない。
 
-- 読んだ文が無く、参照にも定義が無いもの: `GRANT`、`SET OPTIONS`、`ALTER` の一部
-- 読んだ文が無く、参照は作るときの失敗を許すもの: `CREATE PROCEDURE` と、`CREATE FUNCTION` のうち、残るもの、`OR REPLACE` か `IF NOT EXISTS` の付くもの、本体がテーブルや、スクリプトの作っていない関数を名指しするもの（`Made`）
-
-文が失敗しうることを読んだ側に加えると、これらを使うスクリプトは検証が成立しなくなる。もう 1 つの道は、成功を定理の前提として名指しし、同じことを外部確認として報告することである。実装者の案は後者である。どの文について、成功がいまもう報告されているかは、文ごとに確かめる。関数を作る文については、まだ確かめていない。
+- 行も列も変えないので読まない文（`GRANT`、`REVOKE`、`SET OPTIONS`、`ALTER` の一部）: 参照では「失敗するか、何もしない」とする。定理の前提は、`Delivered.statementPremises` に挙がる文がどれも成功することで、渡された一覧に結び付ける。一覧に無い文があれば、その文について定理は成り立たない。
+- `CREATE PROCEDURE`、`CREATE FUNCTION`: 一般の前提にしない。スクリプト自身が決めること（すでに作った名前の普通の CREATE、合わない本体、先に消した名前）は、意味の側で述べる。実行の前の状態が決めることは、「手続き p は、実行の前に無い」のように、名前を挙げた前提にする。前の実行が残したために 2 回目の実行が必ず失敗するときは、前提の中に隠さない。
+- 行を変える文の成功は、前提にしない。

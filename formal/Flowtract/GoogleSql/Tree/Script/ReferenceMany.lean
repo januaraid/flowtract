@@ -14,7 +14,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
   {Can : α → Nat → Meaning → Prop} {E : String → Option Bool} {M N : Meaning} {cs cs' : List Command}
 
 /-- 意味: 文 `cs` を、関数の意味 `M` で、順に行った結果。前からあるものの内容は、`N` のときのもの。どれかが失敗すれば、そのエラー。 -/
@@ -110,27 +110,29 @@ theorem Covers.behind {ks : List Command} (hk : ∀ M N st t, I M N st → Did E
 def Reads (R : Parts α) (Γ : Scene) (P : String → Bool) (as : List α) (cs : List Command) : Prop :=
   Each (fun a c => VarTypes.Sees (R.vars a) Γ ∧ R.stmt a = .other c ∧ ∀ n ∈ c.writes ++ c.dropped, P n = false) as cs
 
-theorem Like.same (h : Like W S P Γ m s) {st : State} (he : ∀ n, st.lookup n = m.tables.lookup n) : Like W S P Γ { m with tables := st } s :=
-  ⟨fun n => by show s.lookup n = st.lookup n ∨ _; rw [he n]; exact h.tables n, fun n hn => (he n).trans (h.clean n hn), h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone⟩
+theorem Like.same (h : Like W S P wr Γ m s) {st : State} (he : ∀ n, st.lookup n = m.tables.lookup n) : Like W S P wr Γ { m with tables := st } s :=
+  ⟨fun n => by show s.lookup n = st.lookup n ∨ _; rw [he n]; exact h.tables n, fun n hn => (he n).trans (h.clean n hn), h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone,
+    ⟨fun n hn => h.wrote.1 n (he n ▸ hn), h.wrote.2⟩⟩
 
 /-- The statements that were read, one after the other, from a state that corresponds. -/
 theorem did_ends {as : List α} (hP : ∀ M n r, P n = true → ¬ S M n r) {k : Nat} (hM : ∀ a ∈ as, Can a k M) : ∀ {as' : List α} {cs : List Command} {st : State} {s : State × Nat}, (∀ a ∈ as', a ∈ as) →
-    Reads R Γ P as' cs → Like W S P Γ { m with tables := st } s.1 → s.2 ≤ k →
-    (∀ t, Did W.there S (m.meaning M) M st cs (.ok t) → ∃ u, (readsAny Can R W.there S).Ends (as'.foldr .stmt .done) s (.on u) ∧ Like W S P Γ { m with tables := t } u.1 ∧ u.2 ≤ k) ∧
+    Reads R Γ P as' cs → (∀ c ∈ cs, ∀ n ∈ c.writes ++ c.dropped, wr n) → Like W S P wr Γ { m with tables := st } s.1 → s.2 ≤ k →
+    (∀ t, Did W.there S (m.meaning M) M st cs (.ok t) → ∃ u, (readsAny Can R W.there S).Ends (as'.foldr .stmt .done) s (.on u) ∧ Like W S P wr Γ { m with tables := t } u.1 ∧ u.2 ≤ k) ∧
       ∀ e, Did W.there S (m.meaning M) M st cs (.error e) → ∃ u, (readsAny Can R W.there S).Ends (as'.foldr .stmt .done) s (.fail u)
-  | [], [], st, s, _, _, h, hs => ⟨fun t ht => by cases ht; exact ⟨s, rfl, h, hs⟩, fun _ he => by cases he⟩
-  | a :: as', c :: cs, st, s, ha, ⟨⟨hv, hc, hw⟩, hr⟩, h, hs => by
+  | [], [], st, s, _, _, _, h, hs => ⟨fun t ht => by cases ht; exact ⟨s, rfl, h, hs⟩, fun _ he => by cases he⟩
+  | a :: as', c :: cs, st, s, ha, ⟨⟨hv, hc, hw⟩, hr⟩, hu, h, hs => by
     have one : ∀ {x : Out State}, (reads (Parts.under R fun _ => M) W.there S).step a s.1 x → (readsAny Can R W.there S).step a s (x.at k) := fun h1 => ⟨k, M, _, hs, hM a (ha a List.mem_cons_self), h1, rfl⟩
     have wide := step_wider (h.reading hv M) h.tables hP M hw
-    have next : ∀ {t}, Step.Ev (m.meaning M) W.there (S M) st c (.ok t) → ∃ v : State, (readsAny Can R W.there S).step a s (.on (v, k)) ∧ Like W S P Γ { m with tables := t } v := fun {t} h1 => by
+    have next : ∀ {t}, Step.Ev (m.meaning M) W.there (S M) st c (.ok t) → ∃ v : State, (readsAny Can R W.there S).step a s (.on (v, k)) ∧ Like W S P wr Γ { m with tables := t } v := fun {t} h1 => by
       obtain ⟨l, rfl, h4, h5⟩ := wide.1 t h1
       have hl : ∀ n, P n = true → l.lookup n = none := fun n hn => Classical.byContradiction fun hc => by rw [hw n (h5 n hc)] at hn; cases hn
-      refine ⟨l ++ s.1, one (x := .on _) (show Original.Step _ _ _ _ _ (R.stmt a) _ by rw [hc]; exact .other h4), h.tables.app l, fun n hn => ?_, h.scope, h.names, fun x hx => ?_, h.funs, h.rest, h.saved, h.zone⟩
+      refine ⟨l ++ s.1, one (x := .on _) (show Original.Step _ _ _ _ _ (R.stmt a) _ by rw [hc]; exact .other h4), h.tables.app l, fun n hn => ?_, h.scope, h.names, fun x hx => ?_, h.funs, h.rest, h.saved, h.zone,
+        ⟨command_wrote h.wrote.1 (hu c List.mem_cons_self) h1, h.wrote.2⟩⟩
       · show (l ++ st).lookup n = none
         rw [lookup_app, hl n hn]; exact h.clean n hn
       · obtain ⟨h6, h8⟩ := h.vars x hx
         exact ⟨h6, by rw [lookup_app, hl _ h6]; exact h8⟩
-    have ih := fun {t} {u : State × Nat} (h1 : Like W S P Γ { m with tables := t } u.1) (h2 : u.2 ≤ k) => did_ends hP hM (fun a h => ha a (List.mem_cons_of_mem _ h)) hr h1 h2
+    have ih := fun {t} {u : State × Nat} (h1 : Like W S P wr Γ { m with tables := t } u.1) (h2 : u.2 ≤ k) => did_ends hP hM (fun a h => ha a (List.mem_cons_of_mem _ h)) hr (fun c h => hu c (List.mem_cons_of_mem _ h)) h1 h2
     constructor
     · rintro t (⟨u, h1, h2⟩ | ⟨_, h1, _⟩)
       · obtain ⟨v, h3, h4⟩ := next h1
@@ -156,20 +158,22 @@ theorem did_ends {as : List α} (hP : ∀ M n r, P n = true → ¬ S M n r) {k :
 * `as` — 読んだ文の場所
 * `cs` — 書かれた文がテーブルに行うこと
 * `cs'` — 読んだ文
-* `I` — 起こる意味と状態 -/
+* `I` — 起こる意味と状態
+* `wr` — 書いてよい名前 -/
 theorem sim_many (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {as : List α}
     (hW : W.Timely Γ (fun k M => ∀ a ∈ as, Can a k M) fun N m => Did W.there S (m.meaning N) N m.tables cs) (hc : Covers S W.there I cs cs')
-    (hi : ∀ {m s} k M, Like W S P Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) (hr : Reads R Γ P as cs') :
-    Sim W (Level W S P Γ) (Level W S P Γ) (readsAny Can R W.there S) (.tables cs) (as.foldr .stmt .done) := by
+    (hi : ∀ {m s} k M, Like W S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) (hr : Reads R Γ P as cs')
+    (hu : ∀ c ∈ cs', ∀ n ∈ c.writes ++ c.dropped, wr n) :
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.tables cs) (as.foldr .stmt .done) := by
   rintro n m s ⟨h, hn⟩
   have key : ∀ o, (Code.tables cs).Run W n m o → W.During m (fun m M => answered (W.Steps M m cs m.tables) fun r o => o = wrote m r) o := by
     have hk : ¬ m.saved.isSome = true := by rw [h.saved]; nofun
     cases n <;> exact fun _ ho => ho.elim (fun h => absurd h.1 hk) (·.2)
   have go : ∀ {k N r}, m.now ≤ k → W.At (m.at k) N → W.Steps N (m.at k) cs m.tables (some r) → (∃ t u, r = .ok t ∧ (readsAny Can R W.there S).Ends (as.foldr .stmt .done) s (.on u) ∧
-      Like W S P Γ { m with tables := t } u.1 ∧ u.2 ≤ k) ∨ ∃ u, (readsAny Can R W.there S).Ends (as.foldr .stmt .done) s (.fail u) := fun {k N r} hk h1 h2 => by
+      Like W S P wr Γ { m with tables := t } u.1 ∧ u.2 ≤ k) ∨ ∃ u, (readsAny Can R W.there S).Ends (as.foldr .stmt .done) s (.fail u) := fun {k N r} hk h1 h2 => by
     obtain ⟨M, hM, h3⟩ := hW (m.at k) N h.zone h.saved h.funs h1
     have h4 := h3 _ (steps_did hS h2)
-    obtain ⟨h5, h6⟩ := did_ends hP hM (m := m) (st := m.tables) (fun _ h => h) hr h (Nat.le_trans hn hk)
+    obtain ⟨h5, h6⟩ := did_ends hP hM (m := m) (st := m.tables) (fun _ h => h) hr hu h (Nat.le_trans hn hk)
     obtain ⟨h7, h8⟩ := hc (m.meaning M) M m.tables (hi k M h hM)
     cases r with
     | ok t =>

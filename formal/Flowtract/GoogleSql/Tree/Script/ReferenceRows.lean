@@ -13,7 +13,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {m : Memory} {s : State × Nat}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {m : Memory} {s : State × Nat}
 
 /-- 意味: FOR の 1 回分の、読んだもの。
 
@@ -48,8 +48,8 @@ def Fills (R : Parts α) (x : String) (u : Ty) (r : Round α) : Prop :=
 
 /-- The statement that gives the variable its row. -/
 theorem fills_ends (hC : ∀ a k, ∃ M, Can a k M) {x : String} {fs : List (String × Ty)} {q : Core.SqlType} {r : Round α} (hr : Fills R x (.struct fs) r)
-    (hq : (Ty.struct fs).sql? = some q) (hy : q.storedAsIs = true) (hx : x ∉ r.before.vars.map (·.1)) (hP : P x = true) (hm : Level W S P r.before m s) :
-    (∀ w, Stored (.struct fs) (some (.struct r.row)) (.ok w) → (∃ z, (readsAny Can R W.there S).Ends (.stmt r.a .done) s (.on z) ∧ Level W S P (r.scene x (.struct fs)) (m.turned x (.struct fs) w) z) ∨
+    (hq : (Ty.struct fs).sql? = some q) (hy : q.storedAsIs = true) (hx : x ∉ r.before.vars.map (·.1)) (hP : P x = true) (hm : Level W S P wr r.before m s) :
+    (∀ w, Stored (.struct fs) (some (.struct r.row)) (.ok w) → (∃ z, (readsAny Can R W.there S).Ends (.stmt r.a .done) s (.on z) ∧ Level W S P wr (r.scene x (.struct fs)) (m.turned x (.struct fs) w) z) ∨
         ∃ z, (readsAny Can R W.there S).Ends (.stmt r.a .done) s (.fail z)) ∧
       ∀ e, Stored (.struct fs) (some (.struct r.row)) (.error e) → ∃ z, (readsAny Can R W.there S).Ends (.stmt r.a .done) s (.fail z) := by
   obtain ⟨b, hs, hbt, hbc, hb⟩ := hr
@@ -65,7 +65,7 @@ theorem fills_ends (hC : ∀ a k, ∃ M, Can a k M) {x : String} {fs : List (Str
     exact ⟨by rw [hq]; rfl, steady_ok (by simp [Ty.steady, hq, hy])⟩
   rcases gives_ends (W := W) (R := Parts.under R fun _ => M) (s := s.1) hs hbu (r := .ok [some (.struct r.row)]) (.inl ⟨_, rfl, hbl.symm, hb _ _⟩) with ⟨vs, h1, _, h2⟩ | ⟨u, h2⟩
   · cases h1
-    refine .inl ⟨_, ends_any hM (Nat.le_refl _) h2, ⟨?_, ?_, ?_, ?_, ?_, hm.1.funs, hm.1.rest, hm.1.saved, hm.1.zone⟩, hm.2⟩
+    refine .inl ⟨_, ends_any hM (Nat.le_refl _) h2, ⟨?_, ?_, ?_, ?_, ?_, hm.1.funs, hm.1.rest, hm.1.saved, hm.1.zone, hm.1.wrote⟩, hm.2⟩
     · exact More.overAll hm.1.clean hm.1.tables fun y hy => by
         have := (List.of_mem_zip hy).1
         rw [hbt] at this; rw [List.mem_singleton.1 this]; exact hP
@@ -100,30 +100,30 @@ theorem fills_ends (hC : ∀ a k, ∃ M, Can a k M) {x : String} {fs : List (Str
 * `p` — 書かれた本体
 * `rs` — 読んだ回の並び -/
 theorem sim_each (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {x : String} {rows : Rows} {q : Core.SqlType} {p : Code} {rs : List (Round α)}
-    (hrow : ∀ N m r, W.Listed N m rows (some r) → r = .ok (rs.map (·.row))) (hq : (Ty.struct rows.fields).sql? = some q) (hy : q.storedAsIs = true)
+    (hrow : ∀ N m r, m.Wrote wr → W.Listed N m rows (some r) → r = .ok (rs.map (·.row))) (hq : (Ty.struct rows.fields).sql? = some q) (hy : q.storedAsIs = true)
     (hx : x ∉ Γ.vars.map (·.1)) (hP : P x = true) (hl : Linked Γ' Γ rs) (hf : ∀ r ∈ rs, Fills R x (.struct rows.fields) r)
-    (hp : ∀ r ∈ rs, Sim W (Level W S P (r.scene x (.struct rows.fields))) (Level W S P r.after) (readsAny Can R W.there S) p r.f) :
-    Sim W (Level W S P Γ) (Level W S P Γ') (readsAny Can R W.there S) (.each x rows p) (turnsOf rs) := .of fun n m s hm o ho => by
+    (hp : ∀ r ∈ rs, Sim W (Level W S P wr (r.scene x (.struct rows.fields))) (Level W S P wr r.after) (readsAny Can R W.there S) p r.f) :
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ') (readsAny Can R W.there S) (.each x rows p) (turnsOf rs) := .of fun n m s hm o ho => by
   obtain ⟨below, _, hr⟩ := run_below W n
   rw [hr] at ho
   have go : ∀ (rs : List (Round α)) (Γ : Scene) (m : Memory) (s : State × Nat) (o : Outcome), x ∉ Γ.vars.map (·.1) → Linked Γ' Γ rs → (∀ r ∈ rs, Fills R x (.struct rows.fields) r) →
-      (∀ r ∈ rs, Sim W (Level W S P (r.scene x (.struct rows.fields))) (Level W S P r.after) (readsAny Can R W.there S) p r.f) → Level W S P Γ m s →
+      (∀ r ∈ rs, Sim W (Level W S P wr (r.scene x (.struct rows.fields))) (Level W S P wr r.after) (readsAny Can R W.there S) p r.f) → Level W S P wr Γ m s →
       rounds (fun vs t => bound (.struct rows.fields) (some (.struct vs)) (fun w => withVar (fun u => p.Step W below u) { name := x, type := .struct rows.fields, value := w } t) t) (rs.map (·.row)) m o →
-      Meets (Level W S P Γ') (readsAny Can R W.there S) (turnsOf rs) s o := by
+      Meets (Level W S P wr Γ') (readsAny Can R W.there S) (turnsOf rs) s o := by
     intro rs
     induction rs with
     | nil => intro Γ m s o _ hl _ _ hm ho; cases hl; cases ho; exact idle_meets (fun _ => rfl) hm
     | cons r rs ih =>
       rintro Γ m s o hx ⟨h1, ⟨N, h2⟩, h3⟩ hf hp hm ho
       subst h1
-      refine each_turn (L := Level W S P r.before) (L0 := Level W S P (r.scene x (.struct rows.fields))) (L1 := Level W S P r.after) (L2 := Level W S P { r.after with vars := r.before.vars })
+      refine each_turn (L := Level W S P wr r.before) (L0 := Level W S P wr (r.scene x (.struct rows.fields))) (L1 := Level W S P wr r.after) (L2 := Level W S P wr { r.after with vars := r.before.vars })
         (fun m s hm => fills_ends hC (hf r List.mem_cons_self) hq hy hx hP hm) hr (hp r List.mem_cons_self) (fun m s t u hm h => ⟨hm.1.leave h.1 h2, h.2⟩)
         (fun m s o hm h => ih { r.after with vars := r.before.vars } m s o hx h3 (fun r h => hf r (List.mem_cons_of_mem _ h)) (fun r h => hp r (List.mem_cons_of_mem _ h)) hm h) hm ho
   rcases ho with ⟨h1, _⟩ | ⟨k, M, hk, hM, ⟨r, h1, h2⟩ | ⟨_, h2⟩⟩
   · obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1 h1
     obtain ⟨h2, h3⟩ := var_name hy
     exact absurd (by rw [← hm.1.scope, List.map_map]; exact h3 ▸ List.mem_map_of_mem (f := fun x : Var => x.name) h2) hx
-  · have := hrow _ _ _ h1
+  · have := hrow _ _ _ hm.1.wrote h1
     subst this
     exact go rs Γ (m.at k) s o hx hl hf hp ⟨hm.1.at k, Nat.le_trans hm.2 hk⟩ h2
   · subst h2; exact .quiet nofun id
