@@ -200,7 +200,9 @@
 | REQ-08 の 18 | 検証が成立したなら、作成者の前提はどれも定義されていて、検証対象の正当な入力だけを宣言している | 12 | 覆っている | 利用シーンを書いた | 証明済み |  | `verify_assumptions_scoped`、`verify_assumptions_inputs_only` |
 | REQ-08 の 19 | 正当な入力でないテーブルを宣言した前提を持つ仕様の検証は成立せず、ほかに先に終わる事情が無ければ、入力が使えない（終了コード 3）として終わる | 13 | 覆っている（限界あり） | 文を、命題が述べる範囲に合わせた | 証明済み | どの前提のどのテーブルかを挙げる診断の一覧（assumptionScopeViolations）は定義にあるだけで、その内容を述べる命題は挙げていない。 | `assumption_outside_inputs_rejected`、`assumption_scope_unusable` |
 | REQ-08 の 20 | 検証が成立したなら、証明目標が置いた外部入力テーブルの宣言は、期限のほかは、プロジェクトがそのテーブルについて書いた宣言と同じである | 無し | ― | 新しい条件。独立レビューが見つけた、宣言の読み取りへの信頼を無くした | 証明済み |  | ＋`Verify.verified_schemas`、＋`Translate.aged_lost`、＋`Verify.deliverable_of_step`、＋`Verify.schemasTree_injective`、＋`Verify.uncertified_exit` |
-| REQ-08 の 21 | 宣言された主キーと外部キーの確認が通れば、テーブルの行は、そのキーを守る | 無し | ― | 新しい条件。キーを守ることを、外で確認する前提から証明する義務に改めた | 証明済み | 命題が述べるのは、確認の問い合わせ（Rel.keyAsked と Rel.refAsked）が TRUE を返すことの意味である。 | ＋`GoogleSql.Core.key_checked`、＋`GoogleSql.Core.reference_checked` |
+| REQ-08 の 21 | 宣言された主キーと外部キーの確認が通れば、テーブルの行は、そのキーを守る | 無し | ― | 新しい条件。キーを守ることを、外で確認する前提から証明する義務に改めた | 証明済み | 命題が述べるのは、確認の問い合わせ（Rel.keyAsked と Rel.refAsked）が TRUE を返すことの意味である。 | ＋`GoogleSql.Core.key_checked`、＋`GoogleSql.Core.reference_checked`、＋`GoogleSql.Tree.declared_key_asked`、＋`Translate.step_keys`、＋`Translate.step_first`、＋`Translate.step_told` ほか |
+| REQ-08 の 22 | プロジェクトの文と設定が宣言するキーは、書かれた形によらず、漏れなく見つける | 無し | ― | 新しい条件。未完了のものを、要求として残した（完了計画 5.17 節） | 形式命題なし | 閉包の外の要素の文から見つける規則に漏れが無いことは、証明していない。 | ― |
+| REQ-08 の 23 | 計算した文字列の中にだけ現れるキーも、定数の文に書かれたキーと同じように確かめる | 無し | ― | 新しい条件。未完了のものを、要求として残した（完了計画 5.17 節） | 形式命題なし | 前の実行から在りうるときは、変換を断る（`Translate.lateKey?`）。断ることは、完了ではない。 | ― |
 
 ### REQ-11
 

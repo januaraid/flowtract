@@ -1050,7 +1050,7 @@ def aroundTables (n : RawNode) (tables : List Schema.Table) : GoogleSql.Tree.Sur
 where
   seenColumns (t : Schema.Table) : String × List (String × Option GoogleSql.Tree.Ty) := (t.table, t.columns.map fun c => (c.name, (columnType? c).map GoogleSql.Tree.plainTy))
 
-/-- 意味: スクリプトの前に分かっていること。`names` は、依存先の名前と、文が書いてよい、前からあるテーブルの名前。`there` は、文が、対象のほかのテーブルについて見るもの。`changed` は、外部キーが指すテーブルのうち、ほかのノードがこの実行で作るか変えたもの。 -/
+/-- 意味: スクリプトの前に分かっていること。`names` は、依存先の名前と、文が書いてよい、前からあるテーブルの名前。`there` は、文が、対象のほかのテーブルについて見るもの。`changed` は、外部キーが指すテーブルのうち、前の実行の後に行が変わりうるもの。ほかのノードが作るか変えたものと、`changedBeside` のものである。 -/
 structure Start where
   names : GoogleSql.Tree.Names
   there : GoogleSql.Tree.Surroundings := {}
@@ -1059,7 +1059,7 @@ structure Start where
 /-- Between two runs the table of the node itself can lose rows by age, so that a foreign key to it, on another table that the statements write, holds no more although every statement of the last run
 was followed by a check.
 
-意味: 最初の文の前に確かめる外部キー。`existing` は、最初の文の前に在ると分かっている、ノード `n` のテーブル。ほかのノードが変えたテーブルを指すものと、期限で行が消えるなら、`n` のテーブルを指すもの。 -/
+意味: 最初の文の前に確かめる外部キー。`existing` は、最初の文の前に在ると分かっている、ノード `n` のテーブル。行が変わりうるテーブル（`Start.changed`）を指すものと、期限で行が消えるなら、`n` のテーブルを指すもの。これで足りることは、`step_first` が述べる。 -/
 def Start.first (start : Start) (n : RawNode) (existing : Option GoogleSql.Tree.ScopeTable) : List GoogleSql.Tree.Command :=
   (GoogleSql.Tree.Scope.start n.name existing start.there).firstChecks (start.changed ++ if n.expires.loses then [n.name] else [])
 
@@ -1094,9 +1094,15 @@ def besideNames (there : List GoogleSql.Tree.ScopeTable) (s : GoogleSql.Tree.Nam
   { s with cur := there.map (fun t => (t.name, t.name)) ++ s.cur, has := there.map (fun t => (t.name, true)) ++ s.has
            types := there.map (fun t => (t.name, t.cols.filterMap (·.2.sql?))) ++ s.types, used := there.map (·.name) ++ s.used }
 
+/-- No node of the project makes such a table, and yet its rows change between two runs: they go away by age, or another entry writes them.
+
+意味: `n` の文が書くほかのテーブルのうち、期限で行が消えうるか、プロジェクトのほかの要素も書くもの。 -/
+def changedBeside (n : RawNode) (tables : List Schema.Table) : List String :=
+  (tables.filter fun t => n.beside.contains t.table && (t.expires.loses || n.shared.contains t.table)).map (·.table)
+
 /-- 意味: ノード `n` のスクリプトの前に分かっていること。`moved` は、更新した後の内容を読むノード、`tables` は、宣言された依存先。 -/
 def startOf (n : RawNode) (moved : List String) (tables : List Schema.Table) : Start :=
-  ⟨besideNames (besideTables n tables) (startNames moved (tables.map (·.table))), aroundTables n tables, n.refilled ++ (tables.map (·.table)).filter moved.contains⟩
+  ⟨besideNames (besideTables n tables) (startNames moved (tables.map (·.table))), aroundTables n tables, n.refilled ++ changedBeside n tables ++ (tables.map (·.table)).filter moved.contains⟩
 
 /-- 意味: ノードが自分の書いたほかのテーブル `w` を後で読むとき、実行の間にほかの誰もそれを書かず、書いた行と値が実行するアカウントから隠されていないという、
 外部で確認する前提の文。`unseen` は、プロジェクトのほかの要素のうち、実行するもののすべては成果物から分からないものの名前。 -/

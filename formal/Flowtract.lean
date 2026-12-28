@@ -274,6 +274,7 @@ import Flowtract.Translate.Faithful
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
+import Flowtract.Translate.KeysFirst
 import Flowtract.Translate.KeysTold
 import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses

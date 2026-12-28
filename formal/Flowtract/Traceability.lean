@@ -43,6 +43,7 @@ import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.KeysTold
+import Flowtract.Translate.KeysFirst
 import Flowtract.Translate.Rollback
 import Flowtract.GoogleSql.Tree.Script.Aim
 import Flowtract.GoogleSql.Tree.Script.Fields
@@ -2290,12 +2291,39 @@ def requirements : List Entry := [
             situation := "取り込みの失敗で同じ注文が 2 度届き、宣言した主キーに反する行を書くかもしれない"
             wants := "BigQuery が気付かないまま違う集計を返す前に、自分の SQL がキーを守ることを確かめる" }
           technical := [.list [
-            "確認は、テーブルに行を加えるか行を変える文、参照先のテーブルを変える文、キーを宣言する文の後に置く（Scope.keyChecks）。前から在るテーブルの外部キーの参照先を、ほかのノードがこの実行で作るか変えたか、参照先が、行に期限のある自分のテーブルなら、最初の文の前にも置く（Scope.firstChecks）。ほかの要素の文が宣言するキーは、最後の文の後にも確かめる（Scope.lastChecks）。契約の述べる処理が書いたテーブルでは、前のキーが残りうるものとする（Scope.given）。プロジェクトのどれかの文か、強制される契約が宣言するキーは、前の実行から在るものとして扱う（RawNode.known）。",
-            "文の間のどこでもキーが守られることは、1 つの文について言え（item_keys）、スクリプトのどの文にも続く（step_keys）。最初の文の前と、ほかの要素が宣言するキーについては、確認が通ることから言う（first_keys、last_keys）。確かめる問い合わせを作れない外部キーを破りうる文と、行がキーを守ることを確かめられないテーブルは、断る（Scope.unseenRefs、strayKey?、lateKey?、referredKey?）。",
+            "確認は、テーブルに行を加えるか行を変える文、参照先のテーブルを変える文、キーを宣言する文の後に置く（Scope.keyChecks）。前から在るテーブルの外部キーの参照先を、ほかのノードがこの実行で作るか変えたか、参照先が、ノードの書くテーブルで、行に期限があるか、ほかの要素も書くなら、最初の文の前にも置く（Scope.firstChecks）。ほかの要素の文が宣言するキーは、最後の文の後にも確かめる（Scope.lastChecks）。契約の述べる処理が書いたテーブルでは、前のキーが残りうるものとする（Scope.given）。プロジェクトのどれかの文か、強制される契約が宣言するキーは、前の実行から在るものとして扱う（RawNode.known）。",
+            "文の間のどこでもキーが守られることは、1 つの文について言え（item_keys）、スクリプトのどの文にも続く（step_keys）。最初の文の前と、ほかの要素が宣言するキーについては、確認が通ることから言う（first_keys、last_keys）。実行と実行の間に破られうるキーは、どれも最初の文の前に確かめる（step_first）。その確認は、行が欠けていてもよい形で置き、実際に行が消えた後の確認の結果を、どれも許す（assert_lossy）。確かめる問い合わせを作れない外部キーを破りうる文と、行がキーを守ることを確かめられないテーブルは、断る（Scope.unseenRefs、strayKey?、lateKey?、referredKey?）。",
             "行がキーを守るなら確認が通ることは、証明を書くための補題（Closure.Steps.primaryKey と foreignKey）が述べる。"]]
-          limits := "文の並びについての命題は、読んだ文の並びを述べる。期限で行が消えることと、行の写しの上で行う文を書き加えた後の並びのことは述べない。行が消えても守られるのは、指すテーブルの行が消えないキーである（keys_lost）。契約の述べる処理の途中にあるキーと、一時的に列が見えないテーブルのキーは除く（KeysStand）。プロジェクトの文から、キーの宣言を漏れなく見つけることは、命題では述べない。前の実行から残る行も確認の対象であり、守っているとは仮定しない。証明に要るなら、作成者が前提として書く。指すテーブルが作り直されると外部キーは無くなるものとし、宣言し直すまで確かめない。依存閉包の外の要素が宣言するキーは、読めれば、確かめないものをテーブルとともに、外部で確認する前提に挙げる。読めない形のキーと、依存先でないテーブルを指す外部キーも、前提に挙げる。成果物に文が見えない要素の宣言するキーは、分からない。"
+          limits := "文の並びについての命題は、読んだ文の並びを述べる。期限で行が消えることと、行の写しの上で行う文を書き加えた後の並びのことは述べない。行が消えても守られるのは、指すテーブルの行が消えないキーである（keys_lost）。契約の述べる処理の途中にあるキーと、一時的に列が見えないテーブルのキーは除く（KeysStand）。キーの宣言を漏れなく見つけることは、別の条件が扱う。最初の文の前の確認についての命題は、プロジェクトのどのノードも作らず、このノードも書かないテーブルの行が、間に変わらないことを仮定する。外部で確認する前提に挙げるものである。前の実行から残る行も確認の対象であり、守っているとは仮定しない。証明に要るなら、作成者が前提として書く。指すテーブルが作り直されると外部キーは無くなるものとし、宣言し直すまで確かめない。依存閉包の外の要素が宣言するキーは、読めれば、確かめないものをテーブルとともに、外部で確認する前提に挙げる。読めない形のキーと、依存先でないテーブルを指す外部キーも、前提に挙げる。成果物に文が見えない要素の宣言するキーは、分からない。"
           trust := "BigQuery の最適化が頼るのが、宣言されたキーだけであること。" },
-        statements := [``Flowtract.GoogleSql.Core.key_checked, ``Flowtract.GoogleSql.Core.reference_checked, ``Flowtract.GoogleSql.Tree.declared_key_asked, ``Flowtract.Translate.step_keys, ``Flowtract.GoogleSql.Tree.first_keys, ``Flowtract.GoogleSql.Tree.last_keys, ``Flowtract.GoogleSql.Tree.keys_lost, ``Flowtract.Translate.step_told] }],
+        statements := [``Flowtract.GoogleSql.Core.key_checked, ``Flowtract.GoogleSql.Core.reference_checked, ``Flowtract.GoogleSql.Tree.declared_key_asked, ``Flowtract.Translate.step_keys, ``Flowtract.GoogleSql.Tree.first_keys, ``Flowtract.GoogleSql.Tree.last_keys, ``Flowtract.GoogleSql.Tree.keys_lost, ``Flowtract.Translate.step_told, ``Flowtract.Translate.step_first, ``Flowtract.Translate.assert_lossy] },
+      { title := "プロジェクトの文と設定が宣言するキーは、書かれた形によらず、漏れなく見つける",
+        description := {
+          summary := "見つけなかったキーについては、確認も、前提も、断りも出ない。いまは、文字列に決まった形で書かれたキーを読み、読み切れない文を要素とともに挙げるが、それで漏れが無いことは証明していない。"
+          scene := some {
+            who := "主キーを、共通の部品の SQL で宣言しているデータ開発者"
+            situation := "宣言は、検証するテーブルのファイルではなく、別の操作の中にある"
+            wants := "その宣言も見つかり、行がキーを守ることが証明の対象になると知る" }
+          confirm := [
+            { what := "プロジェクトの主キーと外部キーの宣言が、どれも、名前が #keyed で終わる確認か、外部で確認する前提に現れること"
+              how := "プロジェクトの SQL と設定を PRIMARY KEY、FOREIGN KEY、REFERENCES で検索し、見つけた宣言のそれぞれを、作業パッケージの目標と、報告の前提の並びに照らす" }]
+          technical := [.list [
+            "証明していないのは、次の 3 つである。要素の文字列を文と語に分け、キーの形を見つけること（keysIn、copiesIn）。書かれた名前から、宣言するテーブルと指すテーブルを決めること（KeyNames.tables、KeyNames.parentsOf）。読み切れない文を、どれも挙げること（Writer.keysUnread）。",
+            "依存閉包の中の文は、解析器の答えからも読む。前の実行から残るテーブルに、答えにだけ現れるキーが在れば断る（lateKey?）。閉包の外の要素の文は、解析器に渡していないので、この照合が無い。"]]
+          notFormal := "閉包の外の文について、宣言されたキーが何であるかを、見つける規則とは別に述べる定義が無い。規則そのもので述べれば、何も保証しない。閉包の外の要素の文も解析器に渡し、答えに現れるどのキーも見つけたものの中にあることを確かめて、答えの読み取りとつなげれば、命題にできる。" },
+        statements := [] },
+      { title := "計算した文字列の中にだけ現れるキーも、定数の文に書かれたキーと同じように確かめる",
+        description := {
+          summary := "EXECUTE IMMEDIATE の文字列などを計算して初めて分かるキーが、前の実行から残るテーブルか、LIKE、COPY、CLONE の元に在りうるなら、いまは変換を断る。断ることは、この条件を満たしたことにはならない。"
+          scene := some {
+            who := "テーブルの名前を変数から組み立てて、主キーを宣言しているデータ開発者"
+            situation := "増分更新のテーブルの後の処理が、組み立てた ALTER TABLE を実行している"
+            wants := "SQL を書き換えずに、キーを守ることの証明へ進む" }
+          confirm := [
+            { what := "断られたキーが、定数の文に書けば、実行の最初から確かめられること"
+              how := "断る理由の挙げる文を定数の ALTER TABLE に書き直し、もう一度 flowtract translate を動かして、名前が #keyed で終わるノードを見る" }]
+          notFormal := "まだ作っていない。キーは文を読んだ後に分かるが、確かめる所は、文を読む前に知っているキーから決まる。見つけたキーを加えて読み直す繰り返しと、それが終わること、適用の診断が同じ繰り返しをすることの証明が要る。" },
+        statements := [] }],
     theorems := [``Flowtract.Verify.unaccepted_not_established, ``Flowtract.Verify.no_proposition_not_established, ``Flowtract.Verify.established_denotes, ``Flowtract.Verify.established_deliverable, ``Flowtract.Verify.goal_post_iff, ``Flowtract.Verify.goal_success_iff, ``Flowtract.Verify.sat_iff, ``Flowtract.Verify.goals_iff, ``Flowtract.Verify.established, ``Flowtract.GoogleSql.Core.Closure.Goal.tables, ``Flowtract.Verify.outcome_lib_irrelevant, ``Flowtract.Verify.satGoal_nil, ``Flowtract.verify_isSound, ``Flowtract.classify_conditional_iff, ``Flowtract.type_mismatch_rejected, ``Flowtract.denote_weaken, ``Flowtract.correct_of_stronger_assumptions, ``Flowtract.observeWith_proved, ``Flowtract.Examples.EndToEnd.pipeline_goal, ``Flowtract.Examples.EndToEnd.pipeline_correct, ``Flowtract.Examples.EndToEnd.c_sound, ``Flowtract.Examples.EndToEnd.real_run_correct, ``Flowtract.Examples.EndToEnd.assumption_needed, ``Flowtract.legitimateInput_iff, ``Flowtract.assumptionsScopedOk_iff, ``Flowtract.typesOk_iff, ``Flowtract.verify_sound] },
   { id := "REQ-11",
     title := "要件が成り立たないとき、検査器が確認した反例だけを、形式モデル上の反例として示す",

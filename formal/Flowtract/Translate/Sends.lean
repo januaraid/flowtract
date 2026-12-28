@@ -466,9 +466,10 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
         simp only [Bool.false_eq_true, ↓reduceIte]
         exact .script h3 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)
 
-/-- 意味: 渡された変換のノード `n` が、場合 `b` に実行するものが `w` であること。成果物にあるそのノードの SQL と、枠組みが送るジョブの文字列から来る。 -/
+/-- 意味: 渡された変換のノード `n` が、場合 `b` に実行するものが `w` であること。成果物にあるそのノードの SQL と、枠組みが送るジョブの文字列から来る。読むときに見えるほかのテーブルは、
+宣言された依存先だけである。 -/
 def FromArtifact (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds : Proto.Descriptors) (cs : List ContractDecl) (n : CoreNode) (b : GoogleSql.Core.Branch) (w : Work) : Prop :=
-  ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ tables moved,
+  ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ tables moved, (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧
     Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw n.source b w
 
 /-- **The delivered trees permit what the statements of this run permit.**
@@ -521,9 +522,9 @@ theorem step_statements (h : step sha i = .done format toFile d) {cs : List Cont
       intro hl
       obtain ⟨ws, h1⟩ := ih fun m hm => hl m (List.mem_cons_of_mem _ hm)
       have hnd := hl n List.mem_cons_self
-      obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, -, a5, -, -, -, -, -, -, -, -, a6⟩ := hn n hnd
+      obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, -, a5, -, a7, -, -, -, -, -, -, a6⟩ := hn n hnd
       obtain ⟨w, b1, b2, b3⟩ := node_piece h hnd a2 a5 (p n.name)
-      exact ⟨w :: ws, ⟨⟨raw, a1, a2, tables, moved, b1⟩, b2, besideOf raw tables, fun m hm => (by
+      exact ⟨w :: ws, ⟨⟨raw, a1, a2, tables, moved, fun t ht => a7 _ (List.mem_map_of_mem ht), b1⟩, b2, besideOf raw tables, fun m hm => (by
         obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hm
         exact (a6 _ (besideTables_stored ht).2).1), b3⟩, h1⟩
   obtain ⟨ws, hws⟩ := pick d.nodes fun _ h => h
