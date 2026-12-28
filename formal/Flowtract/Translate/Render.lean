@@ -440,6 +440,15 @@ def constantsAsk (constants : String) : Ask :=
   { en := "The contract fixes the types of the constant arguments, and a value only where one is written after the type: [" ++ constants ++ "]. What it says has to hold for all the values that the SQL gives where no value is written: with another value, the function can return other rows, columns or types."
     ja := "契約が決めているのは、定数の引数の型と、型の後に書いてある値だけである：[" ++ constants ++ "]。値を書いていない引数については、契約が述べることは、SQL が書いた値について成り立たなければならない。値が違えば、関数の返す行、列、型は違いうる。" }
 
+/-- Observed once (2026-12-28): a table function that returns its parameter in two columns, called with `RAND()`, had one value in all its rows. The documentation does not say so.
+
+意味: 引数の値を表の 1 行として受け取る表関数の契約について、加えて確認すること。計算するたびに値が変わりうる引数も、1 回の呼び出しの中では 1 つの値であること。 -/
+def rowValueAsk : Ask :=
+  { en := "Where an argument can have another value each time it is computed (RAND(), a subquery with ANY_VALUE or LIMIT without an order), one call of the function uses one value of it, wherever and for however many rows its body reads the parameter. Arguments whose value is settled, such as constants and variables, need no check."
+    ja := "計算するたびに値が変わりうる引数（RAND()、ANY_VALUE や順序の無い LIMIT のある副問い合わせ）でも、関数の 1 回の呼び出しは、本体が引数をどこで、何行について読んでも、1 つの値を使う。定数や変数のように値が決まっている引数では、確認は要らない。"
+    more := "The model computes the arguments once per call and hands them over as one row. The documentation of BigQuery does not say this. To need no check, put the value into a variable of the script first and pass the variable."
+    moreJa := "モデルは、引数を呼び出しごとに 1 回計算し、1 行として渡す。BigQuery の文書は、このことを述べていない。確認を要らなくするには、値を先にスクリプトの変数に入れ、その変数を渡す。" }
+
 /-- 意味: ファイルを読み込む JavaScript の関数の契約について、加えて確認すること。 -/
 def libraryAsk : Ask :=
   { en := "The function loads files (OPTIONS (library = …)), of which only the addresses are known. In every run each address holds the file the contract was written for: whoever can write there can change what the function does, and neither the SQL nor the contract changes then."
@@ -494,14 +503,14 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
   (if c.made then shapeAsk c else
     contractAsk (c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
       (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")")) (toString c.index) constant) ::
-    ((if c.takesTyped then [typesAsk (", ".intercalate (c.form.input.map (·.text)))] else if takesRow c then [typesAsk c.parameterTexts] else []) ++ (if c.consts = [] then [] else [constantsAsk c.constantTexts]) ++
+    ((if c.takesTyped then [typesAsk (", ".intercalate (c.form.input.map (·.text)))] else if takesRow c then [typesAsk c.parameterTexts, rowValueAsk] else []) ++ (if c.consts = [] then [] else [constantsAsk c.constantTexts]) ++
       (match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++
       (if c.form.whole?.isSome && c.effect.isNone then [resultColumnsAsk] else []) ++
       (if c.form.output.any (·.hasText) then [collationAsk] else []) ++
       (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.knows.isSome then [knownAsk (", ".intercalate (c.form.input.map (·.text)))] else if c.effect.isNone then [onceAsk] else []) ++ (if c.guarded then [guardedAsk] else []) ++ (if c.byName then [namedAsk] else []) ++ (if (definitionOf? c.callee.variant).isSome then [definedAsk] else []) ++ (if c.openTypes = [] then [] else [openTypesAsk ("; ".intercalate c.openTypes)]) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
 
-/-- 題名: 契約についての前提は、式の中で呼ぶ関数か、引数の値を表の 1 行として受け取る表関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを、名前だけに結び付くなら、そのことを、ファイルを読み込む関数なら、その内容が変わらないことを、SAFE. を付けた呼び出しのために作った契約なら、NULL に替わる失敗が何であるかを、文書から作った契約なら、そのことと、仮定していないことを述べる
+/-- 題名: 契約についての前提は、式の中で呼ぶ関数か、引数の値を表の 1 行として受け取る表関数なら宣言した引数の型を、後者では引数が 1 回の呼び出しの中で 1 つの値であることも、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを、名前だけに結び付くなら、そのことを、ファイルを読み込む関数なら、その内容が変わらないことを、SAFE. を付けた呼び出しのために作った契約なら、NULL に替わる失敗が何であるかを、文書から作った契約なら、そのことと、仮定していないことを述べる
 
 変数:
 * `h` — 契約の一覧の定数。例: Shop.contracts
@@ -512,7 +521,7 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
 * `i`、`o` — 行ごとの表関数の、入力の列の型と、結果の新しい列 -/
 theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (c.takesTyped = true → typesAsk (", ".intercalate (c.form.input.map (·.text))) ∈ contractAsks h r c) ∧
-    (c.takesTyped = false → takesRow c = true → typesAsk c.parameterTexts ∈ contractAsks h r c) ∧
+    (c.takesTyped = false → takesRow c = true → typesAsk c.parameterTexts ∈ contractAsks h r c ∧ rowValueAsk ∈ contractAsks h r c) ∧
     ((∃ t ∈ c.form.output, t.hasText = true) → collationAsk ∈ contractAsks h r c) ∧
     (c.form.whole?.isSome = true → c.effect = none → resultColumnsAsk ∈ contractAsks h r c) ∧
     (∀ s, c.same = some s → sameAsk (s.scope != .statement) (s.columns.map c.columnNames) ∈ contractAsks h r c) ∧

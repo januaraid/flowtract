@@ -386,6 +386,7 @@ reading_phrase nwRowwiseAsk (p : Option GoogleSql.Core.Placement) : "行ごと�
 reading_phrase nwConstantsAsk (cs : String) : "定数の引数{cs}について、契約が値を見ないことの確認" := Translate.constantsAsk cs
 reading_phrase nwConstantTexts (c : Translate.ContractDecl) : "{c}の定数の引数の名前と型" := c.constantTexts
 reading_phrase nwTakesRow (c : Translate.ContractDecl) : "{c}が、引数の値を、最後の入力の表の 1 行として受け取るかどうか" := Translate.takesRow c
+reading_noun nwRowValueAsk : "計算するたびに値が変わりうる引数でも、1 回の呼び出しの中では 1 つの値であることの確認" := Translate.rowValueAsk
 reading_phrase nwParameterTexts (c : Translate.ContractDecl) : "{c}の引数の名前と型" := c.parameterTexts
 reading_phrase nwMayConvert (b : Bool) (t u : Option GoogleSql.Core.SqlType) : "型{t}と型{u}が違い、間で変換がありうるかどうか（渡す値が型の書かれていない NULL でありうるか：{b}）" := Tree.mayConvert b t u
 reading_phrase nwNamespaceNote : "名前空間と同じ名前のデータセットの書き方の説明" := Translate.namespaceNote

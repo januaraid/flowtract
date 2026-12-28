@@ -167,6 +167,7 @@ def notCalls : List String :=
 * `type` — 解析器に見せられない型がある（配列の配列）。
 * `callee` — 同じ相手の契約が 2 つある。1 つの関数に 2 つ以上の契約を書くときは、目印（`variant`）で見分ける。
 * `twice` — 1 つの関数の 2 つの契約を、呼び出しから見分けられない。引数の数と型と名前、または入力の列と定数の引数が同じである。
+* `rowTwice` — 1 つの表関数に 2 つの契約があり、その一方か両方が、引数の値を表の 1 行として受け取る（`takesRow`）。列の名前では見分けない。
 * `fixed` — 表関数の契約が述べる、定数の引数の値が、無い引数か、無い項目か、型の違う値である。
 * `undecided` — 結果の列か行数を決める定数の引数があるのに、契約がその値を述べていない。例: `ML.GENERATE_TEXT` の `flatten_json_output`。
 * `letterCase` — 2 つの契約が、同じ関数かモデルを、大文字と小文字だけが違う名前で書いている。
@@ -193,6 +194,7 @@ inductive DeclareRefusal where
   | type (fn : String)
   | callee (fn : String)
   | twice (fn : String)
+  | rowTwice (fn : String)
   | fixed (fn : String)
   | undecided (fn item : String)
   | letterCase (a b : String)
@@ -228,6 +230,7 @@ def DeclareRefusal.describe : DeclareRefusal → String
   | .outputNames f => "the contract of " ++ f ++ ": the columns of the output need one name each, all different, also from those of the input that it keeps"
   | .type f => "the contract of " ++ f ++ ": it has an array of arrays, which GoogleSQL does not have"
   | .callee f => "two contracts have the same callee " ++ f ++ ": give each a variant of its own"
+  | .rowTwice f => "two contracts are about " ++ f ++ ", and at least one takes the values of the arguments as a row (options without consts). Such a contract has to be the only one for its function: write one contract that holds for every call"
   | .twice f => "two contracts are about " ++ f ++ " and nothing in a call tells them apart (letter case is ignored; the types of the input columns tell two contracts of a table function apart only if their results have the same columns). For a table function: give the columns of one of the tables other names in the SQL (AS) and in its contract (inputs), or write one contract if both say the same; for any other function, write one contract that holds for every call"
   | .fixed f => "the contract of " ++ f ++ ": fixed states a value for a constant argument it does not have, for a field that the STRUCT does not have, or of another type than the argument"
   | .undecided f x => "the contract of " ++ f ++ ": the value of " ++ x ++ " decides the columns or the number of the rows of the result, and the contract does not say for which value it is meant; state it in fixed"
@@ -456,7 +459,7 @@ def clash (c c' : ContractDecl) : List DeclareRefusal :=
   let same := fold c.callee.fn = fold c'.callee.fn
   let sameModel := c.callee.model.map fold = c'.callee.model.map fold
   (if c.callee = c'.callee then [.callee c.callee.fn] else []) ++
-  (if same ∧ (takesRow c || takesRow c') = true then [.twice c.callee.fn] else []) ++
+  (if same ∧ (takesRow c || takesRow c') = true then [.rowTwice c.callee.fn] else []) ++
   (if same ∧ sameModel ∧ c.inputs.map fold = c'.inputs.map fold ∧
       (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold ∧ c.consts = c'.consts ∧ valuesApart c c' = false ∧ (tablesOf c.form = tablesOf c'.form ∨ outOf c.form ≠ outOf c'.form) else c.form.input = c'.form.input) ∧
       ¬(isTempFunction c.callee.fn = true ∧ c.callee.variant ≠ c'.callee.variant)
