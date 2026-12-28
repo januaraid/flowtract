@@ -193,9 +193,9 @@ structure StepInput where
   述べることは変わらない。 -/
   made : List Searched := []
 
-/-- 意味: 答えの中の `VECTOR_SEARCH` の呼び出しの形を、答えから読んで書き入れたもの。変換の 1 段（`step`）の前に行う。 -/
-def StepInput.searched (i : StepInput) : StepInput :=
-  { i with made := searchesIn i.descriptor (i.responses.filterMap fun r => match r.reply with | .answer 0 p => some p | _ => none) }
+/-- 意味: 答えの中の `VECTOR_SEARCH` の呼び出しの形を、答えから読んで書き入れたもの。変換の 1 段（`step`）の前に行う。読めない答えがあれば、道具の失敗。 -/
+def StepInput.searched (i : StepInput) : Except String StepInput :=
+  (searchesIn i.descriptor (i.responses.filterMap fun r => match r.reply with | .answer 0 p => some p | _ => none)).map fun made => { i with made }
 
 /-- What the shell prints at the end of a run.
 

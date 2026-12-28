@@ -198,6 +198,8 @@ def SameState (st st' : State) : Prop := ∀ n, st'.lookup n = st.lookup n
 section
 variable {D : Decls} {W : String → World} {E : String → Option Bool} {S : String → Tables} {A : Wear} {st st' : State} {C : Shapes}
 
+theorem SameState.trans' {st st1 st2 : State} (h : SameState st st1) (h1 : SameState st1 st2) : SameState st st2 := fun n => (h1 n).trans (h n)
+
 theorem SameState.tables (h : SameState st st') (T : Tables) : st'.tables T = st.tables T := by
   funext n r; simp only [State.tables, h n]
 

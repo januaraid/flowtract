@@ -47,14 +47,18 @@ theorem NoReads.of_wider {M M' : Meaning} (h : NoReads M) (hw : M'.Wider M) : No
 
 variable {S : Setup U} {cs : List ContractDecl} {n : Node} {q : Stmt}
 
-theorem Lawful.view_iff {look : Look} {s : Site} {x : Nature U} (hl : Lawful cs look [n] s x) (hf : ¬ x.departs .failure) : s.start.isView n.name ↔ look.object n.name = .view := by
-  have h := hl.looked hf n (List.mem_singleton.2 rfl)
+theorem Lawful.view_iff {look : Look} {s : Site} {x : Nature U} (hl : Lawful cs look [n] s x) : s.start.isView n.name ↔ look.object n.name = .view := by
+  have h := hl.looked n.name
+  have hp := (hl.placed (.table n.name)).2 ⟨n, List.mem_singleton.2 rfl, rfl⟩
   unfold Store.isView
   cases e : s.start (.table n.name) with
-  | none => rw [e] at h; exact h.elim
+  | none => exact absurd e hp
   | some t => cases t with
     | none => rw [e] at h; dsimp only at h; rw [h]; simp
-    | some t => cases t <;> rw [e] at h <;> dsimp only at h <;> first | (rw [h]; simp) | exact h.elim
+    | some t => cases t with
+      | rows => rw [e] at h; dsimp only at h; rw [h.1]; simp
+      | view | other => rw [e] at h; dsimp only at h; rw [h]; simp
+      | function | procedure => exact (hl.kinded _ _ e).elim
 
 theorem lasting_work {T : String} (h : lasting T = true) : T ≠ GoogleSql.Core.workName := by
   rintro rfl; revert h; decide +kernel
@@ -78,16 +82,19 @@ theorem Same.put {q q' : Stmt} (h : Same q q') {M : Meaning} {x : GoogleSql.Tree
   exact ⟨GoogleSql.Tree.Put.mono fun r h' => (h.rows M x r).1 h', GoogleSql.Tree.Put.mono fun r h' => (h.rows M x r).2 h'⟩
 
 /-- A node that makes its table anew in one statement makes no view. -/
-theorem not_viewed {q' : Stmt} {view : Bool} (hnodes : S.nodes = [n]) (hs : n.sends S.look = some [making view n.name q']) : ¬ S.Viewed := by
-  rintro ⟨m, hm, js, q, h1, h2⟩
+theorem not_viewed {q' : Stmt} (hnodes : S.nodes = [n]) (hs : n.Anew S.look q') : ¬ S.Viewed := by
+  rintro ⟨m, hm, q, js, as, h1, h2, h3⟩
   rw [hnodes] at hm
   cases List.mem_singleton.1 hm
-  rw [hs] at h1; cases h1
-  cases view <;> simp [making] at h2
+  obtain ⟨as', h4, h5⟩ := hs.only js h1
+  cases h2.symm.trans h4
+  have : Act.view S.target q ∈ as.filter Act.more := List.mem_filter.2 ⟨h3, rfl⟩
+  rw [h5] at this
+  cases List.mem_singleton.1 this
 
 /-- The only moment of a run of one node with one statement is the one of that statement, and every name of the model has it. -/
-theorem one_moment {q' : Stmt} {look : Look} {s : Site} (hnodes : S.nodes = [n]) (hr : IsRun s look [n] S.record) (hs : n.sends S.look = some [making (decide (S.look.object n.name = .view)) n.name q'])
-    (ht : S.Timed) {co : Course} {i : Nat} (h1 : S.record n.name = some co) (h2 : ∀ x u, co.stood x u ↔ x = maker (decide (S.look.object n.name = .view)) ∧ u = i) :
+theorem one_moment {q' : Stmt} {look : Look} {s : Site} (hnodes : S.nodes = [n]) (hr : IsRun s look [n] S.record) (hs : n.Anew S.look q')
+    {places} (ht : S.Timed places) {co : Course} {i : Nat} (h1 : S.record n.name = some co) (h2 : ∀ x u, co.stood x u ↔ x = maker (decide (S.look.object n.name = .view)) ∧ u = i) :
     (∀ k u, S.Stands k u ↔ k = some n.name ∧ u = co.clock i) ∧ ∀ k, S.speak k = (some n.name, co.clock i) := by
   have h : ∀ k u, S.Stands k u ↔ k = some n.name ∧ u = co.clock i := by
     intro k u
@@ -127,16 +134,16 @@ theorem world_const {k : String} {u : Nat} (h : ∀ m, S.speak m = (some k, u)) 
 * `sha`、`si` — 変換の段の引数
 * `c` — 実行の場合 -/
 theorem one_run {sha : ByteArray → String} {si : StepInput} {d : Delivered} (hc : contractsOf sha si = .ok cs) (c : Case) (hnodes : S.nodes = [n])
-    (hl : Lawful cs S.look [n] S.site S.nature) (hf : ¬ S.nature.departs .failure) (hr : IsRun S.site S.look [n] S.record) (hn : lasting n.name = true) (hfade : n.fades = false) (hu : S.Timed)
-    {q' : Stmt} (he : Same q q') (hs : n.sends S.look = some [making (decide (S.look.object n.name = .view)) n.name q'])
+    (hl : Lawful cs S.look [n] S.site S.nature) (hf : S.site.start (.table n.name) ≠ some (some .other)) (hr : IsRun S.site S.look [n] S.record) (hn : lasting n.name = true) (hfade : n.fades = false) {places} (hu : S.Timed places)
+    {q' : Stmt} (he : Same q q') (hs : n.Anew S.look q')
     (ht : d.trees = [(n.name, .single false q)]) (htarget : d.target = n.name) (hq : q.asRead = false) :
     ∃ co u, S.record n.name = some co ∧ (∀ k v, S.Stands k v ↔ k = some n.name ∧ v = u) ∧ (∀ k, S.speak k = (some n.name, u)) ∧ ((∀ m ∈ q.scan.mentions, m ≠ n.name ∧ (S.nature.full u m).isSome = true) →
       let R := SqlRun sha si d c S.world fun _ => S.nature.full u
-      (∃ rows l e, R (.ok rows) ∧ co.fate = .ended e l ∧ l (.table n.name) = some (some (.rows rows))) ∨ (co.fate = .stopped ∧ ((∃ e, R (.error e)) ∨ ¬ ∃ x, R x))) := by
+      (∃ rows l e, R (.ok rows) ∧ co.fate = .ended e l ∧ l (.table n.name) = some (some (.rows q'.shown rows))) ∨ (co.fate = .stopped ∧ ((∃ e, R (.error e)) ∨ ¬ ∃ x, R x))) := by
   have hg : ∀ j x r, ¬ S.site.gone j x r := fun j x r h => by
     obtain ⟨m, hm, -, h⟩ := hl.fades _ _ _ h
     cases List.mem_singleton.1 hm; rw [hfade] at h; cases h
-  obtain ⟨co, i, h1, -, -, hmark, m, st, hv, hfun, hst, h⟩ := one_remade hg hr hn hs (hl.view_iff hf)
+  obtain ⟨co, i, h1, -, -, hmark, m, st, hv, hfun, hst, h⟩ := one_remade hg hr hn hs hl.view_iff hf
   obtain ⟨hstands, hspeak⟩ := one_moment hnodes hr hs hu h1 hmark
   refine ⟨co, co.clock i, h1, hstands, hspeak, fun hin => ?_⟩
   have hworld := world_const hspeak

@@ -115,7 +115,7 @@ theorem list_types {D : Decls} {q : Stmt} {k : CopyKey} (h : copyList? D.env q =
   split at h
   · split at h
     · rename_i hc
-      obtain ⟨-, -, -, -, -, -, -, h1, -⟩ := hc
+      obtain ⟨-, -, -, -, -, -, h1, -⟩ := hc
       unfold isStruct at h1
       split at h1
       · rename_i fs h2; exact ⟨fs, by simp [Stmt.types, h2]⟩

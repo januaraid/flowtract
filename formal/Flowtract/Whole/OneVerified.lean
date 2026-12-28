@@ -209,21 +209,20 @@ theorem setting_of {r : Report} {c : Case} (hstep : step sha si = .done format t
     have hn : n ∈ i.model.clocks := hn
     have h1 : i.translation.clockNodes ≠ [] := by
       intro e
-      have h2 : i.translation.stages.clocked i.translation.target = [] := by
+      have h2 : i.translation.goal.stages.clocked i.translation.target = [] := by
         unfold Delivered.clockNodes at e
-        rw [hgoal] at e
         refine List.eq_nil_iff_forall_not_mem.2 fun x hx => ?_
         have := List.mem_eraseDups.2 (List.mem_map_of_mem (f := GoogleSql.Core.ownerOf) (List.mem_map_of_mem (f := (·.1)) hx))
         rw [e] at this; cases this
       have h3 : i.model.clocks = [] := Verify.Program.clocks_nil.2 (by
         show i.translation.goal.stages.clocked i.translation.target = []
-        rw [hgoal]; exact h2)
+        exact h2)
       rw [h3] at hn; cases hn
     rw [hworld]
-    exact hm (.clock i.translation.clockNodes) (by
+    exact (hm (.clock i.translation.clockNodes) (by
       unfold printedPremises Verify.generatedPremises
       simp only [List.mem_append]
-      exact .inl (.inl (.inr (.inr (by rw [ite_eq_right (by simpa using h1)]; exact List.mem_singleton.2 rfl))))) (some T) _ (fun _ e => .inr ((Option.some.inj e).symm.trans htarget.symm)) hb
+      exact .inl (.inl (.inr (.inr (by rw [ite_eq_right (by simpa using h1)]; exact List.mem_singleton.2 rfl)))))).1 (some T) _ ⟨fun _ e => .inr ((Option.some.inj e).symm.trans htarget.symm), hb⟩
   · refine Verify.named_nil ?_
     unfold Verify.Program.amongAt
     split
@@ -243,17 +242,17 @@ theorem setting_of {r : Report} {c : Case} (hstep : step sha si = .done format t
 
 /-- 意味: 問い合わせ `q` の出力の列が、名前・型・順序のとおり `cs` であること。`CREATE TABLE … AS q` の作るテーブルの列である。 -/
 def _root_.Flowtract.GoogleSql.Tree.Stmt.Columns (q : Stmt) (cs : List OutputColumn) : Prop :=
-  q.output.map (·.1) = cs.map (·.name) ∧ q.output.mapM (fun c => GoogleSql.Tree.sqlType c.2.type) = .ok (cs.map (·.type))
+  q.shown.Are cs
 
 theorem columns_one {d : Delivered} {cs : List OutputColumn} (ht : d.trees = [(T, .single false q)]) (h : Verify.SqlColumns d T cs) : q.Columns cs := by
   obtain ⟨y, hy, -, h1, h2⟩ := h fun _ => ⟨true, false⟩
   rw [ht] at hy
   simp [GoogleSql.Tree.Stages.nodes, GoogleSql.Tree.Stage.nodes] at hy
   subst hy
-  exact ⟨h1, h2⟩
+  exact ⟨by simpa [Stmt.shown, Function.comp_def] using h1, by simpa [Stmt.shown, List.mapM_map, Function.comp_def] using h2⟩
 
-theorem finds_rows {s : Site} {h : Store} {u : Nat} {rows : List (List GoogleSql.Core.Value)} {out : Except Err (List GoogleSql.Tree.Stored)}
-    (e : h (.table T) = some (some (.rows rows))) : s.Finds h u T out ↔ out = .ok (rows.map GoogleSql.Tree.store) := by
+theorem finds_rows {s : Site} {h : Store} {u : Nat} {cols : Columns} {rows : List (List GoogleSql.Core.Value)} {out : Except Err (List GoogleSql.Tree.Stored)}
+    (e : h (.table T) = some (some (.rows cols rows))) : s.Finds h u T out ↔ out = .ok (rows.map GoogleSql.Tree.store) := by
   constructor
   · rintro ⟨k, h1⟩
     cases k with
@@ -279,14 +278,14 @@ theorem one_verified {r : Report} {c : Case} {n : Node} (hstep : step sha si = .
     (hshape : L.toReqLib.shape = (Verify.libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h0 : Cli.exitCode (outcome i) = 0)
     (ht : i.translation.trees = [(n.name, .single false q)]) (htarget : i.translation.target = n.name) (hq : q.asRead = false)
     (hin : ∀ m ∈ q.scan.mentions, m ∈ i.translation.inputs.map (·.table) ∧ m ≠ n.name) (hlast : lasting n.name = true) (hfade : n.fades = false)
-    {q' : Stmt} (he : Same q q') (hs : n.sends S.look = some [making (decide (S.look.object n.name = .view)) n.name q'])
-    (hnodes : S.nodes = [n]) (hu : S.Timed) (hbehind : S.Behind)
-    (hl : Lawful cs S.look [n] S.site S.nature) (hfail : ¬ S.nature.departs .failure) (hr : IsRun S.site S.look [n] S.record)
+    {q' : Stmt} (he : Same q q') (hs : n.Anew S.look q')
+    (hnodes : S.nodes = [n]) {places} (hu : S.Timed places) (hbehind : S.Behind)
+    (hl : Lawful cs S.look [n] S.site S.nature) (hfound : S.site.start (.table n.name) ≠ some (some .other)) (hr : IsRun S.site S.look [n] S.record)
     (hm : ∀ p ∈ printedPremises i r, S.States i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] [])
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds S.moment S.tables.kept) :
-    S.record.Ended n.name ∧ ∃ t, (∀ out, S.site.Finds S.house S.read n.name out ↔ out = .ok (t.map GoogleSql.Tree.store)) ∧
+    S.record.Ended n.name ∧ ∃ t, S.house (.table n.name) = some (some (.rows q'.shown t)) ∧ (∀ out, S.site.Finds S.house S.read n.name out ↔ out = .ok (t.map GoogleSql.Tree.store)) ∧
       ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧ q.Columns rd.columns ∧ @rd.post S.moment S.tables.kept t := by
-  obtain ⟨co, u, h1, hstands, hspeak, h⟩ := one_run hcs c hnodes hl hfail hr hlast hfade hu he hs ht htarget hq
+  obtain ⟨co, u, h1, hstands, hspeak, h⟩ := one_run hcs c hnodes hl hfound hr hlast hfade hu he hs ht htarget hq
   have hwork : S.nature.full u GoogleSql.Core.workName = none := by
     cases e : S.nature.full u GoogleSql.Core.workName with
     | none => rfl
@@ -307,7 +306,8 @@ theorem one_verified {r : Report} {c : Case} {n : Node} (hstep : step sha si = .
     obtain ⟨m, hm, -, h⟩ := hl.fades _ _ _ h
     cases List.mem_singleton.1 hm; rw [hfade] at h; cases h
   rcases h found with ⟨rows, l, e, h2, h3, h4⟩ | ⟨-, h⟩
-  · refine ⟨⟨co, e, l, h1, h3⟩, rows, fun out => finds_rows (last_one hr h1 h3 h4 (hbehind.over _ _ h1 _ _ h3) (unfaded hg (hbehind.holds _))), fun p hp hk => ?_⟩
+  · have hhouse := last_one hr h1 h3 h4 (hbehind.over _ _ h1 _ _ h3) (unfaded hg (hbehind.holds _))
+    refine ⟨⟨co, e, l, h1, h3⟩, rows, hhouse, fun out => finds_rows hhouse, fun p hp hk => ?_⟩
     obtain ⟨rd, h5, h6, h7⟩ := hpost p hp hk
     obtain ⟨t, h8, h9⟩ := h7 _ h2
     cases h8

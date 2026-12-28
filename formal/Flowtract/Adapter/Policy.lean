@@ -343,10 +343,30 @@ theorem premise_from {table : List Field} {pre : String} {obj : Json} {k c : Str
 theorem ofDays_loses (p : Option (String × Schema.PartitionUnit)) (d : Option String) : (Schema.Expiry.ofDays p d).loses = true := by
   unfold Schema.Expiry.ofDays; split <;> rfl
 
-/-- 意味: 入れ子の値 `v`（場所の名前 `loc`）を、オブジェクトとしてキーの表に照らす。オブジェクトで
-なければ、そのこと自体を、対応範囲の外にある理由として挙げる（読み飛ばさない）。 -/
+/-- The defects of shape of an object, by its table: a required key that is missing, and a
+key whose value has not the expected type. `at` says where, for the message.
+
+意味: オブジェクト `obj` の形の欠陥の一覧（キーの表に照らして）。必須のキーが無い、値の型が規則の
+期待と違う。こうした成果物は「使えない」とし、そのキーが無いものとして読むことはしない。
+`loc` は、メッセージに書く場所。
+
+例: `protected` の値が文字列 `"yes"` なら、`… key protected has an unexpected type`。 -/
+def shapeProblems (table : List Field) (loc : String) (obj : Json) : List String :=
+  table.flatMap fun f =>
+    match obj.get? f.key with
+    | none => if f.required then [loc ++ ": required key " ++ f.key ++ " is missing"] else []
+    | some v =>
+      if f.shape v then [] else [loc ++ ": key " ++ f.key ++ " has an unexpected type"]
+
+/-- **The shapes a table declares are checked in every nested object.** Where a value is read with a function for one type, a value of another type
+would else count as a missing one.
+
+意味: 入れ子の値 `v`（場所の名前 `loc`）を、オブジェクトとしてキーの表に照らす。オブジェクトで
+なければ、そのこと自体を、対応範囲の外にある理由として挙げる（読み飛ばさない）。値の型が表の期待と違うことと、必須のキーが無いことも挙げる（`shapeProblems`）。
+
+例: フックの `transaction` の値が文字列 `"false"` なら、挙げる。 -/
 def classifyObject (table : List Field) (loc : String) (v : Json) : List (String × String) :=
-  if v.isObj then classify table (loc ++ ".") v else [("not an object: " ++ loc, v.render)]
+  if v.isObj then classify table (loc ++ ".") v ++ (shapeProblems table loc v).map (·, v.render) else [("not an object: " ++ loc, v.render)]
 
 /-- 意味: オブジェクト `parent` のキー `key` の値（入れ子のオブジェクト）を、キーの表に照らす。
 そのキーが無ければ何も挙げない。`pre` は、親の場所を表す接頭辞。
@@ -397,22 +417,7 @@ theorem classifyAt_unknown (table : List Field) (pre : String) (parent : Json) (
     (hkx : (k, x) ∈ v.fields) (hk : findField table k = none) :
     ("unknown key: " ++ (pre ++ key ++ ".") ++ k, x.render) ∈ classifyAt table pre parent key := by
   simp only [classifyAt, hv, classifyObject, hobj, ↓reduceIte]
-  exact classify_unknown table _ v k x hkx hk
-
-/-- The defects of shape of an object, by its table: a required key that is missing, and a
-key whose value has not the expected type. `at` says where, for the message.
-
-意味: オブジェクト `obj` の形の欠陥の一覧（キーの表に照らして）。必須のキーが無い、値の型が規則の
-期待と違う。こうした成果物は「使えない」とし、そのキーが無いものとして読むことはしない。
-`loc` は、メッセージに書く場所。
-
-例: `protected` の値が文字列 `"yes"` なら、`… key protected has an unexpected type`。 -/
-def shapeProblems (table : List Field) (loc : String) (obj : Json) : List String :=
-  table.flatMap fun f =>
-    match obj.get? f.key with
-    | none => if f.required then [loc ++ ": required key " ++ f.key ++ " is missing"] else []
-    | some v =>
-      if f.shape v then [] else [loc ++ ": key " ++ f.key ++ " has an unexpected type"]
+  exact List.mem_append_left _ (classify_unknown table _ v k x hkx hk)
 
 /-- 意味: 値が文字列であること。 -/
 def isStr (j : Json) : Bool := j.str?.isSome
@@ -950,15 +955,16 @@ def Reading.config (r : Reading) : ExecConfig :=
   else ⟨false, "", r.warehouse⟩
 
 /-- 意味: 入れ子の値 `v` に、キーの表 `table` に照らして受け付けられないものがあること。オブジェクトで
-ないか、表に無いキーを持つか、意味を定めていない機能のキーが既定値以外の値を持つ。
+ないか、表に無いキーを持つか、意味を定めていない機能のキーが既定値以外の値を持つか、キーの値の型が表の期待と違うか、必須のキーが無い。
 
 例: 表に無いキー `region` を持つ `target`。 -/
 def Unaccepted (table : List Field) (v : Json) : Prop :=
-  v.isObj = false ∨ ∃ k x, (k, x) ∈ v.fields ∧ (findField table k = none ∨
+  v.isObj = false ∨ (∃ k x, (k, x) ∈ v.fields ∧ (findField table k = none ∨
     ∃ f defaults, findField table k = some f ∧ f.cls = .feature defaults ∧
-      defaults.any x.same = false)
+      defaults.any x.same = false)) ∨
+  ∃ f ∈ table, (v.get? f.key = none ∧ f.required = true) ∨ ∃ x, v.get? f.key = some x ∧ f.shape x = false
 
-/-- 題名: 入れ子の値に、オブジェクトでない・知らないキー・使われている機能のどれかがあれば、分類は必ず理由を挙げる
+/-- 題名: 入れ子の値に、オブジェクトでない・知らないキー・使われている機能・型の違う値・必須のキーの欠けのどれかがあれば、分類は必ず理由を挙げる
 
 補助定理: 入れ子の値に受け付けられないもの（`Unaccepted`）があれば、その分類は空でない。
 
@@ -974,7 +980,8 @@ theorem classifyObject_unaccepted (table : List Field) (loc : String) (v : Json)
   | false => simp [ho] at hnil
   | true =>
     simp only [ho, ↓reduceIte] at hnil
-    rcases h with h | ⟨k, x, hkx, h⟩
+    obtain ⟨hnil, hshape⟩ := List.append_eq_nil_iff.1 hnil
+    rcases h with h | ⟨k, x, hkx, h⟩ | ⟨f, hf, h⟩
     · rw [ho] at h; cases h
     · obtain ⟨f, hf, hd⟩ := classify_nil _ _ _ hnil k x hkx
       rcases h with h | ⟨f', ds, hf', hc, hany⟩
@@ -983,5 +990,7 @@ theorem classifyObject_unaccepted (table : List Field) (loc : String) (v : Json)
         cases hf'
         rw [hd ds hc] at hany
         cases hany
+    · have h1 := List.flatMap_eq_nil_iff.1 (List.map_eq_nil_iff.1 hshape) f hf
+      rcases h with ⟨h2, h3⟩ | ⟨x, h2, h3⟩ <;> simp [h2, h3] at h1
 
 end Flowtract.Adapter

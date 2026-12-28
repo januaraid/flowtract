@@ -250,6 +250,15 @@ theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Sc
     rfl
   exact hac.keeps S T0 gone still st1 st' x2 e2 (fun x hx => hM x (List.mem_append_right _ hx)) hv k1 r2 t htc k hfound hp (GoogleSql.Tree.check_seen.2 hr) hs hf
 
+theorem ran_along {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {raw : RawNode} {b : GoogleSql.Core.Branch} {w : Script} {all : List Command}
+    (h : Ran desk ages tables moved raw b w all) : HoldsAlong desk raw w := by
+  cases h with
+  | operation => exact holds_along rfl rfl rfl rfl rfl
+  | script h =>
+    cases h with
+    | table | create | update | refresh => exact holds_along rfl rfl rfl rfl rfl
+    | first | again => exact holds_along rfl rfl rfl rfl rfl
+
 /-- **From the first statement to the last, every declared key holds wherever a statement reads the table.**
 
 題名: 渡された変換のどのスクリプトでも、前の実行から在る行が、途中で消えも変わりもせず、外で確認する主キーを守っていれば、宣言されたキーは、在ると数える間、どの文の前でも、最後の文の後でも、テーブルの行が守っているか、実行がそこまで進まない
@@ -266,12 +275,9 @@ theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Sc
 * `d` — 渡された変換 -/
 theorem step_keys_hold {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
-      ∀ raw ∈ rep.reading.extraction.content.nodes, ∀ tables moved b w,
-        Chosen (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw b w → HoldsAlong (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw w := by
+      ∀ raw ∈ rep.reading.extraction.content.nodes, ∀ ages tables moved b w all,
+        Ran (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) ages tables moved raw b w all → HoldsAlong (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) raw w := by
   obtain ⟨rep, ds, cs, h1, h2, h3, -⟩ := step_passes h
-  refine ⟨rep, ds, cs, h1, h2, h3, fun raw _ tables moved b w hc => ?_⟩
-  cases hc with
-  | table | create | update | refresh => exact holds_along rfl rfl rfl rfl rfl
-  | first | again => exact holds_along rfl rfl rfl rfl rfl
+  refine ⟨rep, ds, cs, h1, h2, h3, fun raw _ _ tables moved b w _ hc => ran_along hc⟩
 
 end Flowtract.Translate

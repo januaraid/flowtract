@@ -29,6 +29,33 @@ theorem reading_printed {t : String} (ht : t ∈ i.translation.readingPremises) 
       simp only [printedPremises, List.mem_append]
       exact .inl (.inr (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by simpa using hk⟩, rfl⟩)), fun d hd h => ⟨h, hd⟩⟩
 
+-- a long text is one term per character
+set_option maxRecDepth 4000 in
+/-- What the reading says of the names of some nodes is printed with these nodes. -/
+theorem names_printed {t : String} (h : t = Adapter.plainObjectsPremise ∨ t = Adapter.viewOverViewPremise) (ht : t ∈ i.translation.readingPremises) : .reading t (i.translation.concerning t) ∈ printedPremises i r := by
+  have hk : t ∉ saidByKind r := fun hk => by
+    obtain ⟨p, -, e⟩ := List.mem_filterMap.1 hk
+    cases p <;> cases e <;> (rcases h with h | h <;> exact absurd h (Ask.full_ne rfl))
+  simp only [printedPremises, List.mem_append]
+  exact .inl (.inr (List.mem_map.2 ⟨t, List.mem_filter.2 ⟨ht, by simpa using hk⟩, rfl⟩))
+
+set_option maxRecDepth 4000 in
+/-- **What stands under a name is asked wherever the tool looks before it writes.** For every delivered translation, of any shape: the names of the nodes stand beside the sentence.
+
+題名: ツールが名前に在るものを見てから作るどのノードについても、在ってよいものを述べる文が、ノードの名前とともに報告に載る -/
+theorem objects_printed {sha : ByteArray → String} {si : StepInput} {format toFile} (h : Translate.step sha si = .done format toFile i.translation) :
+    ∃ rep, si.reading.report = some rep ∧ ∀ n ∈ i.translation.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧
+      (rep.reading.extraction.framework ≠ .dbt → raw.standsByName = true → ∃ ns, .reading Adapter.plainObjectsPremise ns ∈ printedPremises i r ∧ n.name ∈ ns) ∧
+      (rep.reading.extraction.framework = .dbt → raw.kind = .view → ∃ ns, .reading Adapter.viewOverViewPremise ns ∈ printedPremises i r ∧ n.name ∈ ns) := by
+  obtain ⟨rep, _, _, h1, -, -, -, h2, -⟩ := Translate.step_premises_kept h
+  refine ⟨rep, h1, fun n hn => ?_⟩
+  obtain ⟨raw, a1, a2, a3, -⟩ := h2 n hn
+  refine ⟨raw, a1, a2, fun hf hs => ?_, fun hf hs => ?_⟩
+  · obtain ⟨b1, b2⟩ := a3 Adapter.plainObjectsPremise (by simp only [Adapter.outsidePremises, ite_eq_right hf, List.mem_append, List.mem_cons, true_or, or_true]) (by simp only [Adapter.RawNode.concerned, hs, beq_self_eq_true, Bool.and_self, Bool.or_true, Bool.true_or])
+    exact ⟨_, names_printed (.inl rfl) b1, a2 ▸ b2⟩
+  · obtain ⟨b1, b2⟩ := a3 Adapter.viewOverViewPremise (by simp only [Adapter.outsidePremises, ite_eq_left hf, List.mem_append, List.mem_cons, true_or, or_true]) (by simp only [Adapter.RawNode.concerned, hs, beq_self_eq_true, Bool.and_self, Bool.or_true])
+    exact ⟨_, names_printed (.inr rfl) b1, a2 ▸ b2⟩
+
 theorem statement_printed {n t : String} (h : (n, t) ∈ i.translation.statementPremises) : .statementSuccess n t ∈ printedPremises i r :=
   List.mem_append_right _ (List.mem_map.2 ⟨_, h, rfl⟩)
 
@@ -54,7 +81,7 @@ theorem always_read {sha : ByteArray → String} {si : StepInput} {format toFile
     rcases h1 t hl with h2 | ⟨h2, -⟩ | ⟨h2, -⟩
     · exact h2
     · simp only [Adapter.nodePremises, List.mem_cons, List.not_mem_nil, or_false] at ht h2
-      rcases ht with rfl | rfl | rfl | rfl <;> rcases h2 with h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
+      rcases ht with rfl | rfl | rfl | rfl <;> rcases h2 with h | h | h | h | h | h <;> exact absurd h (Ask.full_ne rfl)
     · simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
       rcases ht with rfl | rfl | rfl | rfl <;> exact absurd h2 (Ask.full_ne rfl)
   · rcases h1 _ (Adapter.expiration_listed _) with h2 | ⟨h2, -⟩ | ⟨-, h2⟩
@@ -65,8 +92,9 @@ theorem always_read {sha : ByteArray → String} {si : StepInput} {format toFile
 /-! ## What concerns a run is printed -/
 
 theorem Node.Only.unique {look : Look} {n : Node} {a b : Act} (h : n.Only look a) (h' : n.Only look b) : a = b := by
-  obtain ⟨js, h1, h2⟩ := h
-  obtain ⟨js', h3, h4⟩ := h'
+  obtain ⟨js, hj⟩ := (n.sends look).path_some
+  obtain ⟨as, h1, h2⟩ := h js hj
+  obtain ⟨as', h3, h4⟩ := h' js hj
   cases h1.symm.trans h3
   exact List.singleton_inj.1 (h2.symm.trans h4)
 
@@ -76,16 +104,15 @@ theorem Node.Makes.no_view {look : Look} {n : Node} {q : GoogleSql.Tree.Stmt} (h
 
 意味: 変換 `d` が、ただ 1 つのノード `n` のものであること。ツールの送る文は `text`、BigQuery の受け取る問い合わせは `q'`、変換の木は `q`、`m` は、`text` を BigQuery がどう解くかを正しく述べる答え。
 
-* `once`、`makes` — 送る文は、消す文のほかには、自分のテーブルを `q'` から作り直す 1 つだけである
-* `written` — 送る文のうち、決まった形でないのは `text` だけであり、`m` は、それを正しく述べる
+* `makes` — 送る文は、消す文のほかには、自分のテーブルを `q'` から作り直す 1 つだけである
+* `written` — 送るどの文字列も、解く名前も値も無いか、`text` であって、`m` がそれを正しく述べる
 * `same` — `q'` は `q` と同じ問い合わせである
 * `trees`、`kinds` — 変換は `q` 1 つから成り、ビューを作らない
 * `noted` — `m` が実行環境に求めることは、どれも前提にある
 * `inputs` — `q` の挙げるテーブルは、どれも入力として宣言されている -/
 structure OneNode (d : Delivered) (look : Look) (n : Node) (text : String) (m : Proto.Msg) (q q' : GoogleSql.Tree.Stmt) : Prop where
-  once : ∃ js, n.sends look = some js ∧ Once js
   makes : n.Makes look q'
-  written : ∃ P : Proto.Msg → Prop, n.written look = [(text, P)] ∧ P m
+  written : ∀ js, (n.sends look).Path js → ∀ ls ∈ js, ∀ l ∈ ls, l.resolves [] ∨ l.resolves [(text, m)]
   same : Same q q'
   trees : d.trees = [(n.name, .single false q)]
   kinds : ∀ x ∈ d.nodes, x.kind = Adapter.kindName .table
@@ -94,11 +121,10 @@ structure OneNode (d : Delivered) (look : Look) (n : Node) (text : String) (m : 
   inputs : ∀ m ∈ q.scan.mentions, m ∈ d.inputs.map (·.table) ∧ GoogleSql.Tree.current m = m
 
 theorem OneNode.has {d : Delivered} {look : Look} {n : Node} {text m q q'} (h : OneNode d look n text m q q') {P : String → Proto.Msg → Prop} (hp : P text (GoogleSql.Tree.createdQuery m)) : n.Written look P := by
-  obtain ⟨R, h1, h2⟩ := h.written
-  intro x hx
-  rw [h1] at hx
-  cases List.mem_singleton.1 hx
-  exact ⟨m, h2, hp⟩
+  intro js hj ls hls l hl
+  rcases h.written js hj ls hls l hl with h1 | h1
+  · exact ⟨_, h1, nofun⟩
+  · exact ⟨_, h1, fun x hx => by cases List.mem_singleton.1 hx; exact hp⟩
 
 /-- 意味: ノードが 1 つなら、その文の書き方を、ビューの無い表で読めばよいこと。 -/
 theorem OneNode.forms {d : Delivered} {look : Look} {n : Node} {text m q q'} (h : OneNode d look n text m q q') {cs : List Translate.ContractDecl} {P : String → Prop} {Q : GoogleSql.Tree.WrittenForm → Prop}
@@ -145,9 +171,7 @@ theorem concerned_printed {sha : ByteArray → String} {si : StepInput} {format 
   | others => exact read _ (h1 Adapter.noInterferencePremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
   | artifact => exact read _ (h1 Adapter.unmodifiedPremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
   | statements => exact read _ (h1 Adapter.standardStatementsPremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
-  | resent | scratch =>
-    obtain ⟨js, h3, h4⟩ := hn.once
-    exact absurd h4 (one h js h3)
+  | resent | scratch => exact absurd (.inl ⟨_, hn.makes⟩) (one h)
   | partly | failure => exact read _ (h1 Adapter.completeRunPremise (by simp)) nofun (by simp [Departure.Sentence, Departure.Sentence.sentences])
   | invalid => exact ⟨.sqlValidity, by simp [printedPremises], by simp [Excludes, Departure.Sentence, Departure.Sentence.sentences]⟩
   | aged =>

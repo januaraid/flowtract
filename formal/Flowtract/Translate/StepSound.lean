@@ -423,8 +423,8 @@ inductive OriginWith (snap : Bool) (desk : String → Desk) (ages tables : List 
       (inc.fullRefresh = .allowed → refresh.isSome) → OriginWith snap desk ages tables moved n sql [] (.update c u refresh)
   | operation {texts cs s ws ns ms t} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
-      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
-      operationPlaced ages n tables s.fading ((startOf n moved tables).names.has.lookup ·) (cs ++ s.lastChecks (n.lateOn ws)) = true →
+      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (operationAll n (startOf n moved tables) ws s cs)) = .ok (ns, ms, t) →
+      operationPlaced ages n tables s.fading ((startOf n moved tables).names.has.lookup ·) (operationAll n (startOf n moved tables) ws s cs) = true →
       (t.kept (operationOuts n ws)).lookup n.name = ownName? n → (desk "create").follows (.start n.name none (aroundTables n tables)) texts = true →
       (∀ w ∈ GoogleSql.Tree.Script.outside [] cs, some w = ownName? n ∨ w ∈ ws) → OriginWith snap desk ages tables moved n sql s.fading (.script ns (t.kept (operationOuts n ws)))
   | keeps {texts fading c s own u s'} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
@@ -1663,7 +1663,7 @@ theorem assembled_concerned {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree
   · subst h
     exact absurd (by
       simp only [Adapter.RawNode.concerned, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h1
-      rcases h1 with ((⟨e, -⟩ | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩ <;> rw [e] <;> simp only [Adapter.nodePremises, List.mem_cons, true_or, or_true]) Adapter.expiration_general
+      rcases h1 with ((((⟨e, -⟩ | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩) | ⟨e, -⟩ <;> rw [e] <;> simp only [Adapter.nodePremises, List.mem_cons, true_or, or_true]) Adapter.expiration_general
 
 /-- 題名: 閉包に分割の期限の宣言があれば、宣言に頼る事項を含む文が、渡される変換の前提に必ず載る -/
 theorem assembled_expiration {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted}
@@ -1798,7 +1798,17 @@ theorem noticed_ok {ages : List Schema.Table} {done : List Done} {m : M Delivere
     ∃ d', m = .ok d' ∧ d = { d' with warnings := d'.warnings ++ d'.notices ages done } := by
   unfold noticed at h
   split at h
-  · cases h; exact ⟨_, rfl, rfl⟩
+  · split at h
+    · cases h
+    · cases h; exact ⟨_, rfl, rfl⟩
+  · cases h
+
+theorem noticed_aged {ages : List Schema.Table} {done : List Done} {m : M Delivered} {d : Delivered} (h : noticed ages done m = .ok d) : agedBeside? ages done = none := by
+  unfold noticed at h
+  split at h
+  · split at h
+    · cases h
+    · assumption
   · cases h
 
 theorem goal_told (d : Delivered) (ws : List Adapter.Warning) : ({ d with warnings := ws } : Delivered).goal = { d.goal with warnings := ws } := by

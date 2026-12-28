@@ -19,8 +19,10 @@ With this an answer says one query, and it is the one that is read (`answer_uniq
 Shared with the reader, so that an error there is not noticed here:
 
 * what is said of the SQL text and not of the answer: how a text is cut into words (`textTokens`), and which texts are settled (`harmless`);
-* where the columns of a table and of a query of WITH stand (`blindOf`, `links`, `columnId`). A column that is missed keeps the type the analyzer gave it;
-* `inZone`, for the time of FOR SYSTEM_TIME AS OF that is no constant, and for PARTITION BY. Neither is a value of the query. The value of the first is used only if it is a call with two texts
+* where a constant stands and what the text has there (`placeOf`, `textAt`), and which types a constant names (`enumsIn`);
+* what is left out of the answer before anything else (`withoutSyntax`);
+* where the columns of a table and of a query of WITH stand (`tablesOf`, `blindOf`, `links`, `columnId`). A column that is missed keeps the type the analyzer gave it;
+* `inZone` and `statedExpr`, for the time of FOR SYSTEM_TIME AS OF that is no constant, and for PARTITION BY. Neither is a value of the query. The value of the first is used only if it is a call with two texts
   (`momentOf`), and what `inZone` writes for a cast of a text is said by `castIn_zone`; any other time is not known, and at most one statement of a run may read it. The second stands beside
   the query (`besideQuery`).
 -/

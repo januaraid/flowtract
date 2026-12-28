@@ -54,11 +54,11 @@ theorem answered_one {sha : ByteArray → String} {si : StepInput} {format toFil
     (hc : Dataform.Compiled si.read j) (ht : t ∈ Dataform.section j "tables") (hp : Dataform.Plain t T sql) (hone : d.nodes.map (·.name) = [T]) (hv : ∀ n ∈ d.nodes, n.versions = [])
     (hx : Adapter.expirationPremise ∉ d.readingPremises)
     (hq : ∀ rep, si.reading.report = some rep → ∀ raw ∈ rep.reading.extraction.content.nodes, raw.name = T → Translate.queryOnly raw = true) :
-    ∃ cs q blind m, Translate.contractsOf sha si = .ok cs ∧ Heard sha si cs T (Dataform.creating T sql) blind m ∧ readAs cs blind (Dataform.creating T sql) m q ∧
+    ∃ cs q blind m, Translate.contractsOf sha si = .ok cs ∧ (∀ before, (∀ b ∈ before, b = dropping T) → Heard sha si cs T before (Dataform.creating T sql) blind [(Dataform.creating T sql, m)]) ∧ readAs cs blind (Dataform.creating T sql) m q ∧
       (∀ t ∈ GoogleSql.Tree.environmentNotes (Dataform.creating T sql) (GoogleSql.Tree.createdQuery m),
         (t ∈ GoogleSql.Tree.environmentPremises → t ∈ d.readingPremises) ∧ (GoogleSql.Tree.toConfirm t = true → (T, t) ∈ d.statementPremises)) ∧
       (d.trees = [(T, .single false q)] ∧ ∀ n ∈ d.nodes, n.kind = Adapter.kindName .table) ∧ d.target = T ∧ q.asRead = false ∧
-      ∀ m ∈ q.scan.mentions, m ∈ d.inputs.map (·.table) ∧ m ≠ T ∧ GoogleSql.Tree.current m = m := by
+      (Adapter.plainObjectsPremise ∈ d.readingPremises ∧ T ∈ d.concerning Adapter.plainObjectsPremise) ∧ ∀ m ∈ q.scan.mentions, m ∈ d.inputs.map (·.table) ∧ m ≠ T ∧ GoogleSql.Tree.current m = m := by
   obtain ⟨n, hn, rfl⟩ : ∃ n, d.nodes = [n] ∧ n.name = T := by
     match h : d.nodes, hone with
     | [n], h1 => exact ⟨n, rfl, by simpa using h1⟩
@@ -80,7 +80,7 @@ theorem answered_one {sha : ByteArray → String} {si : StepInput} {format toFil
   obtain ⟨inv, rep', -, -, b1, b2, b3, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 h1)
   cases Option.some.inj (h2.symm.trans b1)
   obtain ⟨p1, p2, p3, p4, p5, p6, p7⟩ := hp.read
-  obtain ⟨raw', c1, c2⟩ := Adapter.Dataform.table_written b2 (j := j) (t := t) a1 a2 a3 a4 ht (p4 j) (by unfold Adapter.Dataform.isJitTable; rw [p1]; rfl) p2
+  obtain ⟨hfw, raw', c1, c2⟩ := Adapter.Dataform.table_written b2 (j := j) (t := t) a1 a2 a3 a4 ht (p4 j) (by unfold Adapter.Dataform.isJitTable; rw [p1]; rfl) p2
   obtain ⟨-, -, hcons, -⟩ := Adapter.judge_delivered inv rep.reading b3
   have e : raw' = raw := by
     have u := Adapter.find_by_name _ hcons.unique
@@ -118,7 +118,7 @@ theorem answered_one {sha : ByteArray → String} {si : StepInput} {format toFil
   obtain ⟨_, -, -, -, h11, h16⟩ := h10 n hm
   rw [r2, k4] at q2
   rw [k4] at q4 q5
-  refine ⟨cs, stmt, blind, m, h4, ⟨ds, ts, r, h3, q1, fun t ht => ?_, q2, q3⟩, q4, fun t ht => q7 t (q5 ht), ⟨by rw [trees, h8], fun k hk => ?_⟩, target, ?_, fun m hm' => ?_⟩
+  refine ⟨cs, stmt, blind, m, h4, fun before hb => .query hb h3 q1 (fun t ht => ?_) q2 q3, q4, fun t ht => q7 t (q5 ht), ⟨by rw [trees, h8], fun k hk => ?_⟩, target, ?_, ?_, fun m hm' => ?_⟩
   · obtain ⟨u, h12, h13⟩ := r4 t ht
     unfold Translate.foundTable at h12
     split at h12
@@ -130,6 +130,14 @@ theorem answered_one {sha : ByteArray → String} {si : StepInput} {format toFil
     · cases h12
   · rw [hn] at hk; cases List.mem_singleton.1 hk; rw [r6, k1]
   · exact GoogleSql.Tree.read_stored q4
+  · obtain ⟨rep', _, _, e1, -, -, -, e2, -⟩ := Translate.step_premises_kept hstep
+    cases Option.some.inj (h2.symm.trans e1)
+    obtain ⟨raw, d1, d2, d3, -⟩ := e2 n hm
+    have e : raw = raw' := by
+      have u := Adapter.find_by_name _ hcons.unique
+      exact Option.some.inj ((u raw d1).symm.trans ((congrArg (fun x => List.find? (fun m : Adapter.RawNode => m.name == x) _) (d2.trans r2.symm)).trans (u raw' r1)))
+    have hs : raw.standsByName = true := by rw [e]; unfold Adapter.RawNode.standsByName; rw [k1]; rfl
+    exact r2 ▸ e ▸ d3 Adapter.plainObjectsPremise (by simp [Adapter.outsidePremises, hfw]) (by simp only [Adapter.RawNode.concerned, hs, beq_self_eq_true, Bool.and_self, Bool.or_true, Bool.true_or])
   · obtain ⟨h12, h13⟩ := h9 m hm'
     have e : GoogleSql.Tree.current m = m := by
       by_cases e : GoogleSql.Tree.current m = m

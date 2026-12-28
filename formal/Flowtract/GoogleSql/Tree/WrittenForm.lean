@@ -17,7 +17,7 @@ namespace Flowtract.GoogleSql.Tree
 意味: 走査の書き方から分かること。
 
 * `drops` — 走査か、その下のどこかに、行か行の組を除きうるもの、または、サブクエリの値を足すものがあること
-* `folds` — 走査の中のどこかで、失敗しうる集約関数か窓関数か外部の表関数が、そのような走査の上に立つか、一部の行だけを使うこと
+* `folds` — 走査の中のどこかで、失敗しうる集約関数か窓関数か外部の表関数が、そのような走査の上に立つか、一部の行だけを使うこと。グループ、区画、外側の行ごとの計算も、一部の行だけを使う
 * `single` — 行が高々 1 つであること
 * `rows` — 計算し直すと、行の数か、行の組み合わせが変わりうること
 * `cols` — 計算し直すと、値が変わりうる列の番号
@@ -118,6 +118,8 @@ structure FormEnv where
   same : Fn → Bool
   views : String → Option NamedForm
   names : List (String × NamedForm) := []
+  /-- 意味: 外側の行ごとに計算する問い合わせの中であること。 -/
+  perRow : Bool := false
 
 /-- 意味: スクリプトの変数を読む走査。値が 1 つに決まっているので、サブクエリとして数えない。 -/
 def Scan.isVariable : Scan → Bool
@@ -136,11 +138,11 @@ def Expr.form (E : FormEnv) (L : List ColId) (row : Bool) : Expr → ExprForm
   | .withExpr _ _ _ b => b.form E L row
   -- `x IN (…)`: the subquery reads `x`, a column of the row around it
   | .subquery _ _ _ (some a) s =>
-    let x := a.form E L row; let y := s.form E L
+    let x := a.form E L row; let y := s.form { E with perRow := true } L
     ⟨x.loose || y.rows || !y.cols.isEmpty, x.row || y.rows || !y.cols.isEmpty, true, x.folds || y.folds, x.again || y.again || x.row || x.loose⟩
   | .subquery _ kind ps none s =>
     if s.isVariable then { row := row } else
-    let y := s.form E L
+    let y := s.form { E with perRow := E.perRow || !ps.isEmpty } L
     -- the elements of an array may come in any order
     let l := y.rows || (kind != "EXISTS" && !y.cols.isEmpty) || kind == "ARRAY"
     ⟨l, row || l, true, y.folds, y.again || (row && !ps.isEmpty)⟩
@@ -187,7 +189,8 @@ def Groups.form (E : FormEnv) (L : List ColId) (row drops : Bool) : List WinGrou
   | [] => ({ row := row }, [], false)
   | .mk p o fs :: rest =>
     let keys := (p.getD []).any (fun c => L.contains c.1.id) || (o.getD []).any fun i => L.contains i.col.id
-    let x := Wins.form E L row drops keys fs
+    -- an engine that adds up the rows of two partitions fails on rows the function is not given
+    let x := Wins.form E L row (drops || !(p.getD []).isEmpty || E.perRow) keys fs
     let y := Groups.form E L x.1.row drops rest
     (x.1.or y.1, x.2.1 ++ y.2.1, x.2.2 || y.2.2)
 /-- 意味: テーブル関数の引数の書き方。渡すテーブルのどの列も読む。 -/
@@ -237,7 +240,8 @@ def Scan.form (E : FormEnv) (L : List ColId) : Scan → WrittenForm
   | .aggregate _ i ks as =>
     let x := i.form E L; let k := Computed.form E (x.cols ++ L) (x.loose i.head.ids) ks
     let drops := x.drops || k.1.adds
-    let a := Aggs.form E (x.cols ++ L) k.1.row drops as
+    -- so does one that adds up the rows of two groups, or of two rows around the subquery
+    let a := Aggs.form E (x.cols ++ L) k.1.row (drops || !ks.isEmpty || E.perRow) as
     { drops := drops || a.1.adds || a.2.2, folds := x.folds || k.1.folds || a.1.folds, single := ks.isEmpty, rows := x.rows || k.1.loose, cols := k.2 ++ a.2.1, again := x.again || k.1.again || a.1.again }
   | .analytic _ i gs =>
     let x := i.form E L; let g := Groups.form E (x.cols ++ L) (x.loose i.head.ids) x.drops gs
