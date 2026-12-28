@@ -174,23 +174,22 @@ def reaches (called : List (List String)) (f : String) : Bool :=
   let l := GoogleSql.routineParts f
   called.any (GoogleSql.mayParts · l)
 
-/-- 意味: `defs` の操作のうち、依存先 `deps` を待つ側が待ち、`callers` の SQL が呼びうる関数を定義するもの。 -/
-def reached (nodes : List RawNode) (deps callers : List String) : RawNode × List String → Bool :=
-  let before := waitsFor nodes nodes.length deps.eraseDups
-  let called := calledIn callers
-  fun d => before.contains d.1.name && d.1.defines.any (reaches called)
-
 /-- 意味: `callers` の SQL が呼びうる関数を定義する操作の SQL を、呼ばれるものが先に来るように並べたもの。`defs` は、関数を定義する操作（プロジェクトのもの）、
 `deps` は、それを待つ側の宣言された依存先。定義の中の呼び出しも、その操作が待つ操作についてたどる。
 経路ごとに作り直すので、意味を述べるためだけに使う。動くのは `libraryFrom` である（`libraryFrom_eq`）。 -/
 def libraryOf (nodes : List RawNode) (defs : List (RawNode × List String)) : Nat → List String → List String → List (List String)
   | 0, _, _ => []
-  | fuel + 1, deps, callers => ((defs.filter (reached nodes deps callers)).flatMap fun d => libraryOf nodes defs fuel d.1.declaredDeps d.2 ++ [d.2]).eraseDups
+  | fuel + 1, deps, callers =>
+    let before := waitsFor nodes nodes.length deps.eraseDups
+    let called := calledIn callers
+    (defs.filter fun d => before.contains d.1.name && d.1.defines.any (reaches called)).flatMap (fun d =>
+      libraryOf nodes defs fuel d.1.declaredDeps d.2 ++ [d.2]) |>.eraseDups
 
-/-- 意味: `reached` に当たる操作の、`defs` の中の位置。 -/
-def reachedAt (nodes : List RawNode) (defs : List (RawNode × List String)) (deps callers : List String) : List Nat :=
-  let p := reached nodes deps callers
-  (defs.zipIdx.filter fun x => p x.1).map (·.2)
+/-- 意味: `defs` の操作のうち、`deps` を待つ側が待ち、`callers` の SQL が呼びうる関数を定義するものの、`defs` の中の位置。 -/
+def candidatesAt (nodes : List RawNode) (defs : List (RawNode × List String)) (deps callers : List String) : List Nat :=
+  let before := waitsFor nodes nodes.length deps.eraseDups
+  let called := calledIn callers
+  (defs.zipIdx.filter fun x => before.contains x.1.1.name && x.1.1.defines.any (reaches called)).map (·.2)
 
 /-- 意味: 呼ばれる操作の位置と、その前に置く SQL から、呼ぶ側の前に置く SQL を並べたもの。 -/
 def placed (defs : List (RawNode × List String)) (ds : List (Nat × Option (List (List String)))) : List (List String) :=
@@ -198,7 +197,7 @@ def placed (defs : List (RawNode × List String)) (ds : List (Nat × Option (Lis
 
 /-- 意味: 関数を定義する操作の位置と、その操作が呼ぶ操作の位置。 -/
 def libraryGraph (nodes : List RawNode) (defs : List (RawNode × List String)) : List (Nat × List Nat) :=
-  defs.zipIdx.map fun x => (x.2, reachedAt nodes defs x.1.1.declaredDeps x.1.2)
+  defs.zipIdx.map fun x => (x.2, candidatesAt nodes defs x.1.1.declaredDeps x.1.2)
 
 /-- 意味: 関数を定義する操作の位置と、その前に置く SQL の表。どの操作についても 1 回だけ作る（`Once.table`）。 -/
 def libraryTable (nodes : List RawNode) (defs : List (RawNode × List String)) : List (Nat × List (List String)) :=
@@ -206,7 +205,7 @@ def libraryTable (nodes : List RawNode) (defs : List (RawNode × List String)) :
 
 /-- 意味: `libraryOf` を、プロジェクトに 1 つの表 `found` から作ること。 -/
 def libraryFrom (nodes : List RawNode) (defs : List (RawNode × List String)) (found : List (Nat × List (List String))) (deps callers : List String) : List (List String) :=
-  placed defs ((reachedAt nodes defs deps callers).map fun i => (i, found.lookup i))
+  placed defs ((candidatesAt nodes defs deps callers).map fun i => (i, found.lookup i))
 
 private theorem lookup_zipIdx {α β : Type} (f : α → β) (i : Nat) : ∀ (l : List α) (k : Nat),
     ((l.zipIdx k).map fun x => (x.2, f x.1)).lookup (k + i) = l[i]?.map f := by
@@ -226,12 +225,13 @@ private theorem lookup_zipIdx {α β : Type} (f : α → β) (i : Nat) : ∀ (l 
 private theorem placed_eq (nodes : List RawNode) (defs : List (RawNode × List String)) (deps callers : List String)
     {get : Nat → Option (List (List String))} {f : RawNode × List String → List (List String)}
     (h : ∀ i d, defs[i]? = some d → (get i).getD [] = f d) :
-    placed defs ((reachedAt nodes defs deps callers).map fun i => (i, get i)) =
-      ((defs.filter (reached nodes deps callers)).flatMap fun d => f d ++ [d.2]).eraseDups := by
-  have hd : defs.filter (reached nodes deps callers) = (defs.zipIdx.filter fun x => reached nodes deps callers x.1).map (·.1) := by
+    placed defs ((candidatesAt nodes defs deps callers).map fun i => (i, get i)) =
+      ((defs.filter fun d => (waitsFor nodes nodes.length deps.eraseDups).contains d.1.name && d.1.defines.any (reaches (calledIn callers))).flatMap
+        fun d => f d ++ [d.2]).eraseDups := by
+  have hd (p : RawNode × List String → Bool) : defs.filter p = (defs.zipIdx.filter fun x => p x.1).map (·.1) := by
     conv => lhs; rw [← List.zipIdx_map_fst 0 defs]
     rw [List.filter_map]; rfl
-  rw [hd, placed, reachedAt]
+  rw [hd, placed, candidatesAt]
   simp only [List.flatMap_map]
   rw [List.flatMap_def, List.flatMap_def]
   congr 2
@@ -243,8 +243,8 @@ private theorem level_library (nodes : List RawNode) (defs : List (RawNode × Li
     (Once.level (libraryGraph nodes defs) (placed defs) n i).getD [] = libraryOf nodes defs n d.1.declaredDeps d.2
   | 0, _, _, _ => rfl
   | n + 1, i, d, h => by
-    have hl : (libraryGraph nodes defs).lookup i = some (reachedAt nodes defs d.1.declaredDeps d.2) := by
-      have := lookup_zipIdx (fun d : RawNode × List String => reachedAt nodes defs d.1.declaredDeps d.2) i defs 0
+    have hl : (libraryGraph nodes defs).lookup i = some (candidatesAt nodes defs d.1.declaredDeps d.2) := by
+      have := lookup_zipIdx (fun d : RawNode × List String => candidatesAt nodes defs d.1.declaredDeps d.2) i defs 0
       rw [Nat.zero_add, h] at this
       exact this
     rw [Once.level, hl]
