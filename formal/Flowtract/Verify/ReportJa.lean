@@ -1,3 +1,4 @@
+import Flowtract.Translate.HookMade
 import Flowtract.Adapter.Json
 import Flowtract.Adapter.Script
 import Flowtract.Translate.Evaluations
@@ -551,6 +552,26 @@ def unreadFunctionTemplate : Template where
   en := (GoogleSql.Tree.unreadNote hole hole).splitOn hole
   ja := ["関数 ", " を作る CREATE FUNCTION の文は、Flowtract が本体を読まない関数を定義する（理由：", "）。この文は、行も列も変えない。この文が成功することを、外部で確認する。"]
 
+/-- 意味: 表関数を作る文についての前提（`GoogleSql.Tree.tableFunctionNote`）。入る名前は、関数。 -/
+def tableFunctionTemplate : Template where
+  en := (GoogleSql.Tree.tableFunctionNote hole).splitOn hole
+  ja := ["", " を作る CREATE TABLE FUNCTION の文は、表関数を定義する。Flowtract はその問い合わせに意味を与えず、呼び出しには契約が要る。この文が成功することを、外部で確認する。"]
+
+/-- 意味: 本体に名前の書かれたテーブルと関数のある関数の、契約についての前提（`GoogleSql.Tree.bodyNote`）。入るのは、関数の名前、テーブルの一覧、関数の一覧。 -/
+def bodyTemplate : Template where
+  en := (GoogleSql.Tree.bodyNote hole hole hole).splitOn hole
+  ja := ["関数 ", " の本体は、テーブル [", "]（2 語の名前は、別名の列のこともある）を読み、関数 [", "] を呼ぶ。Flowtract は、本体ではなく、この関数についての外部の契約を使う。この実行でこれらのテーブルが持つ内容について、関数が契約のとおりの結果を返すことと、2 つ目の一覧の関数のうち、このプロジェクトが定義しないものが、このパイプラインの書くテーブルやビューを読まないことを、外部で確認する。"]
+
+/-- 意味: 本体の中が見えない関数の、契約についての前提（`GoogleSql.Tree.closedBodyNote`）。入るのは、関数の名前と、言語。 -/
+def closedBodyTemplate : Template where
+  en := (GoogleSql.Tree.closedBodyNote hole hole).splitOn hole
+  ja := ["関数 ", " の本体の中は見えない（言語 ", "）。この関数が、接続やほかのサービスを通す場合も含めて、このパイプラインの書くテーブルやビューを読まないことを、外部で確認する。読む関数の結果は、パイプラインが自分で作るデータに依存し、それについて契約を述べることはできないためである。"]
+
+/-- 意味: フックが先に作る関数を契約で使うことについての前提（`Translate.hookNote`）。入るのは、関数の名前と、フックの名前。 -/
+def hookTemplate : Template where
+  en := (Translate.hookNote hole hole).splitOn hole
+  ja := ["関数 ", " は、フック ", " が作る。dbt は、このフックを、実行のどのモデルよりも先に動かす（on-run-start）。この関数についての外部の契約は、このフックの CREATE 文を述べる必要がある。実行でこのフックが動き、成功することと（dbt は、フックが失敗しても、モデルを動かすことがある）、この関数を呼ぶ最後の文まで、何もこの関数を置き換えず、変えず、消さないことを、外部で確認する。"]
+
 /-- 意味: スクリプトの作る手続きについての前提（`GoogleSql.Tree.procedureNote`）。入る名前は、手続き。 -/
 def procedureTemplate : Template where
   en := ["The script creates or replaces the procedure ",
@@ -568,9 +589,9 @@ def textCallsTemplate : Template where
 def effectTemplate : Template where
   en := ["The outside processing ", " has only the effects that the contracts of the project declare for it, each under the name of a function of the project: it changes the rows of the tables [",
     "], makes or replaces the tables [", "] and gives the variables [",
-    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls, no other variable of the script and no system variable (a time zone set with @@time_zone would hold for the statements after it). The result of the function named with a table is every row that the table has after the processing, not only the rows that it adds: rows that were there before and stay are among them. The processing does not drop a table whose rows it changes, make it anew or alter it: the columns, generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, options and keys stay as they are. A table that it makes or replaces has the declared columns in the declared order afterwards, without generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, a required partition filter, an expiration or another option, and with no primary or foreign key that the SQL of the project does not declare. The tables that it reads can change while it runs, and the model gives each one content, those of all of them at one moment: confirm that what the contracts promise also holds then, for contents that all these tables had together at one moment of that time."]
+    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls, no other variable of the script and no system variable (a time zone set with @@time_zone would hold for the statements after it). The result of the function named with a table is every row that the table has after the processing, not only the rows that it adds: rows that were there before and stay are among them. The processing does not drop a table whose rows it changes, make it anew or alter it: the columns, generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, options and keys stay as they are. A table that it makes or replaces has the declared columns in the declared order afterwards, without generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, a required partition filter, an expiration or another option, and with no primary or foreign key that the SQL of the project does not declare. The tables that it reads can change while it runs, and the model gives each one content, those of all of them at one moment: confirm that what the contracts promise also holds then, for contents that all these tables had together at one moment of that time. Confirm as well that every table or view that this pipeline writes and that the processing reads, also through what it calls, stands in the `reads` of each contract whose result depends on it: Flowtract does not see what the processing reads, and nothing may be assumed about data that the pipeline makes itself without naming the table."]
   ja := ["外部の処理 ", " の効果は、プロジェクトの契約が宣言したもの（それぞれに、プロジェクトの関数の名前を付けてある）だけである。行だけを変えるテーブル：[", "]、作るか作り直すテーブル：[", "]、新しい値を受け取る変数：[",
-    "]。この一覧が全部であることを、外部で確認する。つまり、この処理が、パイプラインの読むもの、呼び出すもの、スクリプトの変数、システム変数（@@time_zone を設定すれば、後の文にも効く）を、ほかに何も変えないことである。テーブルに付けた名前の関数の結果は、処理の後にそのテーブルに在る行の全部であり、加えた行だけではないこと（前から在って残る行も入る）を確認する。行だけを変えるテーブルでは、処理がそれを消しも、作り直しも、ALTER で変えもせず、列、生成列、NOT NULL、長さ、桁数、既定の値、丸め方、照合順序、分割、クラスタ化、設定、キーは、処理の前のままであることを確認する。作るか作り直すテーブルでは、処理の後に、宣言した列を宣言した順序で持ち、生成列、NOT NULL、長さ、桁数、既定の値、丸め方、照合順序、分割、クラスタ化、パーティションの条件の要求、期限、ほかの設定と、プロジェクトの SQL が宣言しない主キーと外部キーを持たないことを確認する。この処理が読むテーブルは、処理の間に変わりうるが、モデルは、そのどれにも 1 つの内容だけを与え、それらはどれも同じ 1 つの時点のものである。変わったときにも、その間のどれか 1 つの時点に、それらのテーブルがそろって持っていた内容について、契約の約束が成り立つことも確認する。"]
+    "]。この一覧が全部であることを、外部で確認する。つまり、この処理が、パイプラインの読むもの、呼び出すもの、スクリプトの変数、システム変数（@@time_zone を設定すれば、後の文にも効く）を、ほかに何も変えないことである。テーブルに付けた名前の関数の結果は、処理の後にそのテーブルに在る行の全部であり、加えた行だけではないこと（前から在って残る行も入る）を確認する。行だけを変えるテーブルでは、処理がそれを消しも、作り直しも、ALTER で変えもせず、列、生成列、NOT NULL、長さ、桁数、既定の値、丸め方、照合順序、分割、クラスタ化、設定、キーは、処理の前のままであることを確認する。作るか作り直すテーブルでは、処理の後に、宣言した列を宣言した順序で持ち、生成列、NOT NULL、長さ、桁数、既定の値、丸め方、照合順序、分割、クラスタ化、パーティションの条件の要求、期限、ほかの設定と、プロジェクトの SQL が宣言しない主キーと外部キーを持たないことを確認する。この処理が読むテーブルは、処理の間に変わりうるが、モデルは、そのどれにも 1 つの内容だけを与え、それらはどれも同じ 1 つの時点のものである。変わったときにも、その間のどれか 1 つの時点に、それらのテーブルがそろって持っていた内容について、契約の約束が成り立つことも確認する。この処理が（呼び出すものを通しても）読む、このパイプラインの書くテーブルやビューが、結果がそれによって変わる契約のどの `reads` にも挙がっていることも、外部で確認する。処理が何を読むかは Flowtract には見えず、パイプラインが自分で作るデータについては、テーブルを挙げずに何かを前提にすることはできないためである。"]
 
 /-- 意味: 契約の述べる処理が、後の文のタイムゾーンを変えないことの前提（`GoogleSql.Tree.zoneKeptNote`）。入るのは、処理の一覧と、文の場所。 -/
 def zoneKeptTemplate : Template where
@@ -608,7 +629,7 @@ def contractTemplates : List Template :=
   (choices [[[Translate.contractAsk hole hole hole], [Translate.madeAsk hole]], [Translate.typesAsk hole] ::
       ([] :: [Translate.resultColumnsAsk] :: [some .before, some .after, none].map (fun p => [Translate.rowwiseAsk p])).flatMap fun x => [x, Translate.constantsAsk hole :: x],
     [[], [Translate.collationAsk]], [] :: [Translate.onceAsk] :: [false, true].flatMap (fun run => [none, some hole].map fun ns => [Translate.sameAsk run ns]),
-    [[], [Translate.namedAsk], [Translate.projectAsk], [Translate.namedAsk, Translate.projectAsk], [Translate.libraryAsk]],
+    [[], [Translate.namedAsk], [Translate.definedAsk], [Translate.projectAsk], [Translate.definedAsk, Translate.openTypesAsk hole], [Translate.namedAsk, Translate.projectAsk], [Translate.definedAsk, Translate.projectAsk], [Translate.definedAsk, Translate.openTypesAsk hole, Translate.projectAsk], [Translate.libraryAsk]],
     [[], [Translate.readingAsk false], [Translate.readingAsk true]]]).map (ofAsks "" "")
 
 /-- 意味: 行も列も変えないので変換しなかった文（権限や説明を変える文）が成功するという前提の文（`GoogleSql.Tree.Scope.passOver`）。入るのは、対象と、
@@ -762,7 +783,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates ++
   [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
-    historyTemplate, filterTemplate, openInputTemplate, columnInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, unreadFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, evaluationsTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
+    historyTemplate, filterTemplate, openInputTemplate, columnInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, unreadFunctionTemplate, tableFunctionTemplate, hookTemplate, bodyTemplate, closedBodyTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, evaluationsTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.

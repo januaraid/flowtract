@@ -23,7 +23,7 @@ open Flowtract.GoogleSql.Tree.Control (Flow)
 
 /-- 意味: スクリプトの場所の役目。テーブルについての文と、IF、CASE WHEN の条件と、1 つの変数の SET と、DECLARE のほかは、証明が扱わない `other` である。 -/
 def partRole (a : Part) : Role := match a.shape with
-  | .statement _ | .change | .test none _ => .plain
+  | .statement _ | .routine _ | .change | .test none _ => .plain
   | .set .. => .sets
   | .declare names _ _ => .declares names.length
   | _ => .other
