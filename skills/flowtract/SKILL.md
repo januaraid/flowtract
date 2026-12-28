@@ -80,7 +80,8 @@ file disagrees with them, they win.
   replaces a file); then run `lake update flowtract-formal` and `lake build` in it. For an existing
   project, `flowtract upgrade --project <dir>` reports how to bring it to the installed release and
   prints the steps of migrating it: do them in that order (the project does not compile before they
-  are done). Run it with `--apply yes` only when the user agrees, because it changes their
+  are done). There are no steps for what changed before the development build it names: in an older
+  project correct by hand what is still reported (`CHANGELOG.md` says what changed). Run it with `--apply yes` only when the user agrees, because it changes their
   `lakefile.toml` and `lean-toolchain`.
 - **Declare the schemas of the external input tables**: get the table metadata with the user's
   permission (`bq show --format=json <table>`), convert it with
