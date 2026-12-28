@@ -13,7 +13,11 @@
 `Scan.Ev` の `keyed` と `grouping` の規則は、本体の意味をそのまま走査の意味とする。したがって、独立の意味と定理が無ければ、本体の誤りをどの定理も見つけない。
 この 2 つの規則を使うもののうち、`FOR SYSTEM_TIME AS OF` の版の名前（`timed`、3 章）には、独立の意味も定理も無い。ほかのものには、2 章の定理がある。
 
-**2 章の定理は、どれも、走査 1 つについて、同じ入力の上で述べる。** 問い合わせの全体について、書いた本体での意味が、本体の無い意味に許される結果をすべて許すことは、まだ 1 つの定理になっていない。足した関数に契約が無いこと（`case_keys`・`case_flags`・`case_marks`）も、その定理につながっていない。
+**問い合わせの全体について 1 つの定理がある**（`Translate.read_means`。前提を製品の変換から出したもの。もとは `Stmt.Ev.of_meant`・`Scan.Ev.of_meant`）。2 章の定理は、走査 1 つについて、同じ入力の上で述べる。この定理は、それらを組み合わせて、読んだ文が、本体を使わずに述べた意味で許される結果をすべて許すことを述べる。書いた形が互いの入力や副問い合わせの中に重なっていてもよい。
+
+- 本体の無い意味は `Meant.Scan.Ev`（Tree/Meant.lean）。`Sem.lean` の規則は書き写さず、コマンド `meant_block` が複写し、本体を評価する規則だけを、独立の意味の規則に置き換える。`Sem.lean` は変えていない。`Meaning` に項目を足す案は、`Meaning` の全体について述べる多くの定理に場合を足すので、採らなかった。
+- 前提は、木の中の本体が読み取りの定義のとおりであること（`Scan.Apt`。読んだ木では `Scan.Written.apt`）と、足した関数に契約が無いこと（`case_bodies`）。
+- 残り: 計算し直しうる項目のある結合を書き直した文、テーブルの過去の版の意味、`IF` などの引数にある WITH 式の中の副問い合わせが必要とされない行で失敗しうること。逆の向きは述べない。
 
 ## 2. 独立の意味があるもの
 
@@ -23,7 +27,7 @@
 | `GROUP BY`: 組を表す文字列をキーにし、列は `ANY_VALUE`（キーが FLOAT64・INTERVAL、またはそれを含む配列・STRUCT） | `readAggregate`・`keyedAggregate`（Keys.lean） | `KeyGroups.Ev`（KeyedMean.lean） | `keyedAggregate_all` | 失わない。列そのものでないキーも含む（`keyedOnce`）。列の番号を見分けられることは、読み取りが確かめる（`keysApart`。違えば断る）。足した 2 つの関数に契約が無いことは `Translate.case_keys`。組のどの値が表示されるかは観察に基づく仮定。読んだ木の中のどの走査も検査を通っていることは `read_as_written` |
 | `UNION DISTINCT`・`INTERSECT DISTINCT`・`EXCEPT DISTINCT`: 入力の行を合わせた `GROUP BY`（同じ型の列があるとき） | `readSetOp`・`keyedUnion`・`keyedSources`（Keys.lean） | `SetGroups.Ev`（KeyedSet.lean） | `keyedSet_all` | 失わない。前提は、読み取りの検査 `setApart`（違えば断る）と、足した関数に契約が無いこと（`Translate.case_keys`・`case_flags`）。どの行の値が表示されるかは、同じ仮定 |
 | `PIVOT`: 印を `HAVING MAX` にした `GROUP BY`（キーに同じ型の列があるとき） | `readPivot`・`Agg.marked`（Keys.lean） | `PivotGroups.Ev`（KeyedPivot.lean） | `keyedPivot_all` | 失わない。前提は、読み取りの検査 `pivotApart`（違えば断る）と、`Translate.case_keys`・`case_marks`。どの行の値が表示されるかは、同じ仮定 |
-| ウィンドウ関数の `PARTITION BY`: 組を表す文字列の列（同じ型の列で分けるとき） | `readAnalytic`・`keyedAnalytic`（Keys.lean） | `Windows.Ev`（KeyedWindows.lean） | `keyedWindows_all` | 失わない。前提は、読み取りの検査 `windowsApart`（違えば断る）と、`Translate.case_keys`。独立の意味は、区画の列に、どの行も値を持つことを求める（値の無い列は、どの式からも読めない） |
+| ウィンドウ関数の `PARTITION BY`: 組を表す文字列の列（同じ型の列で分けるとき） | `readAnalytic`・`keyedAnalytic`（Keys.lean） | `Windows.Ev`（KeyedWindows.lean） | `keyedWindows_all` | 失わない。前提は、読み取りの検査 `windowsApart`（違えば断る）と、`Translate.case_keys`。独立の意味は、区画の列に、どの行も値を持つことを求める。変換できた入力ではいつもそうである（`partsValued_converted`。計画がエラーに会わないとき） |
 | `GROUPING SETS`・`ROLLUP`・`CUBE`: 集合ごとの集約の `UNION ALL` | `groupingBody`（Grouping.lean） | `GroupingSets.Ev`（GroupingMean.lean） | `grouping_all`、項目の表す集合の `rollup_sets`・`cube_sets` | 失わない。前提は、読み取りの検査 `groupingReasons` が理由を挙げないことだけで、読んだ木では `read_as_written` が満たす |
 | 条件の付いた `UNNEST` の結合 | `arrayOn`（ArrayOn.lean） | `Unnest.Ev` | `UnnestOn.arrayOn_all`、逆向きの `arrayOn_ok`・`arrayOn_error` | 両方向（エラーは、要素の数が INT64 を超える場合だけ増える） |
 | 計算し直すと変わる項目の結合 | `againScan`・`againScanRule`（Again.lean、AgainPass.lean） | `Again.Ev` | `againScan_all`・`againJoin_all` | 失わない。書けない形は前提 `evaluationsPremise` |
@@ -77,9 +81,14 @@
 
 - 1 段目: 読めた文の答えは、その写しを公式の名前で言う（`raw_says`、規則についての `rawRule_says`。Say/Raw.lean）。INSERT・UPDATE・DELETE・MERGE・TRUNCATE・CREATE TABLE・CREATE FUNCTION・DROP・ASSERT・GRANT・REVOKE・ALTER の
   すべての項目について述べる。比べる答えは、下の表のうち、読む前に答えへ書き入れるもの（関数の本体、変数のテーブル、既定のタイムゾーン）を入れた後のもの。設定の値、既定の値、関数の署名と本体は、写しのまま述べる。
-- **2 段目: 写しから `Command` を作る定義（列の対応、既定の値の意味、MERGE の句など）を、その定義を使わずに述べる関係は、まだ無い。**
+- 2 段目: INSERT・UPDATE・DELETE・MERGE・TRUNCATE について、文のすること（列と値の対応、MERGE の句の当たる行、書かれていない条件）を、読み取りの定義を使わずに述べ（`Change.Does`。Say/Does.lean）、読み取りの作るコマンドがそれであり、
+  ほかに無いことを示した（`dml_does`・`does_unique`。文 1 つの読み取りの全体について `item_change`。Say/ItemDoes.lean）。文が値を与えない列の既定の値は、テーブルについて分かっているもの（`ScopeTable.defaults`）を使う（`DefaultIs`）。
+  どの既定の値と制限がどの列のものかは、列の位置で述べる（`At`・`LimitIs`）。共有しているのは、値を列の桁数や丸め方に合わせる `Limit.rounded` と、変数の 1 行を足す `sourceWith`。CREATE TABLE・DROP TABLE・ASSERT も同じ（`Change.Makes`・`created`・`makes_unique`・`item_makes`。Say/Makes.lean）。作ったテーブルの列と、NOT NULL・長さ・桁数が、宣言のとおりに後の文から見えることも述べる。共有しているのは、列 1 つの制限の読み取り（`columnLimit`・`roundingOf`）、
+  `Limit.rounded`、`pathName`、`likeWritten`、`Schema.reservedName`、`Scan.only`。
+  文の後に覚えておくもののうち、既定の値、分割、クラスタ化、絞り込みの必須化、期限は `item_leaves`（Say/Stands.lean）、キーは `commands_added`・`item_keysLeft`（Script/KeysDeclared.lean）。列 1 つの制限は `columnLimit_said`（Say/Limits.lean）。
+  列を変える ALTER TABLE は `item_alters`（Say/Alters.lean。文の前に見えるテーブルについて）、DECLARE と SET は `item_sets`・`item_declares`・`item_declares_null`（Say/Assigns.lean。値の問い合わせが `Laid` であることのもとで）。**`Laid` であることと、書かれた SET から値を尋ねる文を作るところは、まだ示していない。**
 - 1 つの答えの言う写しは、既定の値の意味を除いて 1 つだけで、読んだものがそれである（`raw_unique`・`raw_as_written`・`raw_only`。Say/RawOnly.lean）。答えの言わない部分は、問い合わせと同じく、読み取りの定義の作るものであることを求める
-  （`RawStmt.Written`）。既定の値の写しは CREATE TABLE と ALTER の答えにあり、その意味は、読み取りの定義 `readDefault` が作る。**写し 1 つに意味が 1 つであることは示していない。**
+  （`RawStmt.Written`）。既定の値の写しは CREATE TABLE と ALTER の答えにあり、その意味は、読み取りの定義 `readDefault` が作り、それが、答えの式の現在の時刻をどの時点の値でもよいとしたものであることは `default_said`（Say/Defaults.lean）が述べる。**写し 1 つに意味が 1 つであることは示していない。**
 
 | 書くもの | 定義 | 定理 | 残り |
 |---|---|---|---|
