@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Tree.Script.Inside
 
 `Say/RawOnly.lean` ends at the copy of a statement: the parts of the answer by their official names. `Does` says what INSERT, UPDATE, DELETE, MERGE and TRUNCATE in this form do: which column of the table gets which value, which rows a
 clause is about, what a clause without a condition means. It is written from the comments of `ResolvedInsertStmt`, `ResolvedUpdateStmt`, `ResolvedDeleteStmt`, `ResolvedMergeStmt` and `ResolvedMergeWhen` in the source of the analyzer and from the page "Data manipulation language (DML)
-statements in GoogleSQL" of BigQuery (both read 2026-12-28), and it uses none of the definitions by which the reader makes a command (`RawStmt.commands`, `Scope.rowOf`, `setsOf`, `Scope.clauseOf`, `newRow`).
+statements in GoogleSQL" of BigQuery (both read 2026-12-28), and it uses none of the definitions by which the reader makes a command (`RawStmt.commands`, `Scope.rowOf`, `setsOf`, `Scope.clauseOf`, `newRow`) or finds what is known of a column (`defaultAt`, `Target.limitOf`; `At` says it by the place of the column).
 
 * `dml_does`: the command the reader makes is one the statement does.
 * `does_unique`: there is no other one. With `raw_only` an answer determines the change (`item_change`, Say/ItemDoes.lean).
@@ -25,13 +25,63 @@ namespace Flowtract.GoogleSql.Tree.Change
 
 open Core (Each)
 
+/-- What is known of the columns of a table stands in a list beside them, one entry for each column in the same order.
+
+意味: 列 `cols` と同じ順に並ぶ `xs` のうち、列 `c` のものが `x` であること。`c` が `cols` の `i` 番目（それより前には無い）なら、`xs` の `i` 番目が `x`。 -/
+def At {α : Type} (cols : List Col) (xs : List α) (c : Col) (x : α) : Prop := ∃ i : Nat, cols[i]? = some c ∧ (∀ j < i, cols[j]? ≠ some c) ∧ xs[i]? = some x
+
+theorem at_lookup {α : Type} {c : Col} {x : α} : ∀ {cols : List Col} {xs : List α}, At cols xs c x ↔ (cols.zip xs).lookup c = some x
+  | [], xs => by simp [At]
+  | d :: cols, [] => by simp [At]
+  | d :: cols, y :: xs => by
+    rw [List.zip_cons_cons, List.lookup_cons]
+    by_cases hd : c = d
+    · subst hd
+      simp only [beq_self_eq_true]
+      constructor
+      · rintro ⟨i, -, h2, h3⟩
+        cases i with
+        | zero => exact h3
+        | succ i => exact absurd rfl (h2 0 (Nat.succ_pos i))
+      · intro h; exact ⟨0, rfl, nofun, h⟩
+    · rw [show (c == d) = false from beq_eq_false_iff_ne.2 hd, ← at_lookup]
+      constructor
+      · rintro ⟨i, h1, h2, h3⟩
+        cases i with
+        | zero => exact absurd (Option.some.inj h1).symm hd
+        | succ i => exact ⟨i, h1, fun j hj => h2 (j + 1) (Nat.succ_lt_succ hj), h3⟩
+      · rintro ⟨i, h1, h2, h3⟩
+        refine ⟨i + 1, h1, fun j hj => ?_, h3⟩
+        cases j with
+        | zero => exact fun e => hd (Option.some.inj e).symm
+        | succ j => exact h2 j (Nat.lt_of_succ_lt_succ hj)
+
+/-- 意味: テーブル `t` の列 `c` の制限（NOT NULL、長さ、桁数）が `l` であること。並び `t.limits` に `c` のものが無ければ、制限は無い。 -/
+def LimitIs (t : Target) (c : Col) (l : Limit) : Prop := At t.cols t.limits c l ∨ (∀ l', ¬ At t.cols t.limits c l') ∧ l = {}
+
+theorem limitIs_limitOf {t : Target} {c : Col} : LimitIs t c (t.limitOf c) := by
+  unfold LimitIs Target.limitOf
+  cases h : (t.cols.zip t.limits).lookup c with
+  | some l => exact .inl (at_lookup.2 h)
+  | none => exact .inr ⟨fun l' h' => by (cases h.symm.trans (at_lookup.1 h')), rfl⟩
+
+theorem limitIs_only {t : Target} {c : Col} {l : Limit} (h : LimitIs t c l) : l = t.limitOf c := by
+  unfold Target.limitOf
+  rcases h with h | ⟨h, rfl⟩
+  · rw [at_lookup.1 h]; rfl
+  · cases e : (t.cols.zip t.limits).lookup c with
+    | some l => exact absurd (at_lookup.2 e) (h l)
+    | none => rfl
+
 /-- 意味: テーブル `t` の、列ごとの既定の値について分かっていること `ds` のもとで、文が値を与えない列 `c` に書かれる式が `e` であること。既定の値が無ければ NULL、あれば、その式を列の制限に合わせたもの。
 分からないときは、どの式も当てはまらない。 -/
 def DefaultIs (t : Target) (ds : List Default) (c : Col) (e : Expr) : Prop :=
-  (defaultAt t ds c = .none ∧ e = nullOf c.type) ∨ ∃ k v, defaultAt t ds c = .expr k v ∧ v.type = c.type ∧ e = (t.limitOf c).rounded c.type v
+  (At t.cols ds c .none ∧ e = nullOf c.type) ∨ ∃ k v l, At t.cols ds c (.expr k v) ∧ LimitIs t c l ∧ v.type = c.type ∧ e = l.rounded c.type v
 
 theorem defaultIs_only {t : Target} {ds : List Default} (c : Col) (e e' : Expr) (h : DefaultIs t ds c e) (h' : DefaultIs t ds c e') : e = e' := by
-  rcases h with ⟨h, rfl⟩ | ⟨k, v, h, -, rfl⟩ <;> rcases h' with ⟨h', rfl⟩ | ⟨k', v', h', -, rfl⟩ <;> rw [h] at h' <;> cases h' <;> rfl
+  rcases h with ⟨h, rfl⟩ | ⟨k, v, l, h, hl, -, rfl⟩ <;> rcases h' with ⟨h', rfl⟩ | ⟨k', v', l', h', hl', -, rfl⟩ <;> have := (at_lookup.1 h).symm.trans (at_lookup.1 h') <;> cases this
+  · rfl
+  · rw [limitIs_only hl, limitIs_only hl']
 
 section
 variable (t : Target) (dflt : Col → Expr → Prop)
@@ -39,7 +89,7 @@ variable (t : Target) (dflt : Col → Expr → Prop)
 /-- 意味: 列 `c` に、書かれた値 `x` を与えると、式 `e` の値が書かれること。`DEFAULT` と書かれていれば既定の値、式なら、それを列の制限に合わせたもの。 -/
 def Writes (c : Col) : RawValue → Expr → Prop
   | .inl _, e => dflt c e
-  | .inr x, e => x.type = c.type ∧ e = (t.limitOf c).rounded c.type x
+  | .inr x, e => x.type = c.type ∧ ∃ l, LimitIs t c l ∧ e = l.rounded c.type x
 
 /-- "The columns in the `row_list` match positionally with `insert_column_list`" (`ResolvedInsertStmt`; its `query_output_column_list` does so too). "Duplicate names are not allowed in the list of target columns. […] If an omitted column
 has a default value, then that value is used. […] Otherwise, the column value is NULL" (the page).
@@ -143,7 +193,10 @@ include hd
 theorem gives_only {c : Col} {x : RawValue} {e e' : Expr} (h : Writes t dflt c x e) (h' : Writes t dflt c x e') : e = e' := by
   cases x with
   | inl _ => exact hd c e e' h h'
-  | inr x => exact h.2.trans h'.2.symm
+  | inr x =>
+    obtain ⟨-, l, hl, rfl⟩ := h
+    obtain ⟨-, l', hl', rfl⟩ := h'
+    rw [limitIs_only hl, limitIs_only hl']
 
 theorem newRow_unique {cols : List Col} {vals : List RawValue} {row row' : List Expr} (h : NewRow t dflt cols vals row) (h' : NewRow t dflt cols vals row') : row = row' :=
   each_only (fun c _ e e' h1 h2 => by
@@ -223,13 +276,22 @@ end
 
 /-! ## The reader's command is what the statement does -/
 
-theorem defaultValue_is {t : Target} {ds : List Default} {c : Col} {e : Expr} (h : defaultValue t ds c = .ok e) : DefaultIs t ds c e := defaultValue_ok.1 h
+theorem defaultValue_is {t : Target} {ds : List Default} {c : Col} {e : Expr} (h : defaultValue t ds c = .ok e) : DefaultIs t ds c e := by
+  have known {d : Default} (hd : defaultAt t ds c = d) (hn : ∀ w, d ≠ .unknown w) : At t.cols ds c d := by
+    unfold defaultAt at hd
+    refine at_lookup.2 ?_
+    cases e : (t.cols.zip ds).lookup c with
+    | some x => rw [e] at hd; exact congrArg some hd
+    | none => rw [e] at hd; exact absurd hd.symm (hn _)
+  rcases defaultValue_ok.1 h with ⟨h1, rfl⟩ | ⟨k, v, h1, h2, rfl⟩
+  · exact .inl ⟨known h1 nofun, rfl⟩
+  · exact .inr ⟨k, v, _, known h1 nofun, limitIs_limitOf, h2, rfl⟩
 
 theorem givenValue_gives {t : Target} {ds : List Default} {c : Col} {x : RawValue} {e : Expr} (ht : c.type = valueType x) (h : givenValue t ds c x = .ok e) :
     Writes t (DefaultIs t ds) c x e := by
   cases x with
   | inl _ => exact defaultValue_is h
-  | inr x => cases h; exact ⟨ht.symm, rfl⟩
+  | inr x => cases h; exact ⟨ht.symm, _, limitIs_limitOf, rfl⟩
 
 theorem mapV_each {α β : Type} {f : α → V β} : ∀ {l : List α} {m : List β}, mapV f l = .ok m → Each (fun a b => f a = .ok b) l m
   | [], _, h => by cases h; trivial
