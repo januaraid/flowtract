@@ -26,7 +26,7 @@ written that computes the value.
   analyzer. `SET (a, b) = e` is refused for such a variable. Where `e` lists its fields it is computed with a CAST to the STRUCT of the types, and every
   field is coerced by itself (`Expr.assignable`); any other `e` is computed without one.
 * `SET @@time_zone = e` changes the default time zone for the statements behind it (`Script.Zoned`). Written as one text that is certainly a name it is read from the text;
-  every other `e` is computed by a SELECT into a variable of Flowtract, and NULL fails there. An EXECUTE IMMEDIATE whose text is such a SET is read as this SET. It is refused in a procedure, and so is a CALL of a procedure of the script behind it: the
+  every other `e` is refused for now (`zoneComputed`): no theorem says yet that the statements behind it mean what is written. An EXECUTE IMMEDIATE whose text is such a SET is read as this SET. It is refused in a procedure, and so is a CALL of a procedure of the script behind it: the
   documents do not say which zone holds inside and afterwards. Every other system variable is refused.
 * `DECLARE x T` gives NULL; the SELECT is asked for the type only.
 * `DECLARE x, y T DEFAULT e` computes `e` once for every variable. The documents do not say how often it is computed; for an
@@ -1779,8 +1779,8 @@ def outsOf (ps : List (ProcParam × String)) : V (List (ProcParam × String)) :=
     | some v => .ok (x.1, v)
     | none => refuse (.value "script" "CALL" ("the argument for " ++ x.1.name) "a variable, because the parameter is OUT or INOUT")) (ps.filter (·.1.mode != .given))
 
-/-- Refused for now. The documentation does not say whether a variable keeps a NULL array or holds an empty one, so the written script permits both (`Reference.Stored`); what is read for the end of a CALL
-copies the array as it is, and no theorem says yet that this covers both.
+/-- Refused for now. The documentation does not say whether a variable keeps a NULL array or holds an empty one, so both are permitted, for the written script (`Reference.Stored`) and for what is read (`Rests`). At the end of a CALL
+the array is copied from one variable to another, and no theorem says yet that what is read for it permits what the written CALL does.
 
 意味: OUT と INOUT の引数の型が、配列でないこと。配列なら断る。 -/
 def scalarOut (sql : String) (p : ProcParam) : V Unit := do
@@ -1973,7 +1973,7 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
           let y ← textPieces sql st c.gate x e t
           -- a time zone has no condition
           if c.gate.isSome && y.2.1.any (·.kind.setsZone) then
-            refuse (.value "script" "IF or CASE" "SET @@time_zone in EXECUTE IMMEDIATE that is run on some paths only" "SET @@time_zone without EXECUTE IMMEDIATE")
+            refuse (.value "script" "IF or CASE" "SET @@time_zone in EXECUTE IMMEDIATE that is run on some paths only" "one SET @@time_zone outside the branches, to the name of a time zone written as a constant, or the time zone written in each function that needs it, as in DATE(ts, zone)")
           .ok (y.1, y.2.1, y.2.2.note c.gate (x.gives sql st t))
       | none => do
         if c.gate.isSome || !(served.any (·.effect.statement == whole)) && st.unknown e != "" then
@@ -2665,7 +2665,7 @@ theorem transactions_closed {sql : String} : ∀ {cs : List Cut} {inside : Bool}
 
 /-- 意味: トランザクションについて、外で確かめること。 -/
 def transactionNote : String :=
-  "A part of the script runs in a transaction. The formal model runs its statements in order, like others. A run in which the transaction is aborted (for example by a conflict with other processing) fails and is outside the model. Where one of its statements uses the current time, the moment meant is the beginning of the transaction for CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME, and the beginning of the statement for CURRENT_DATETIME."
+  "A part of the script runs in a transaction. The formal model runs its statements in order, like others. A run in which the transaction is aborted (for example by a conflict with other processing) fails and is outside the model. Where one of its statements uses the current time, the moment meant is the beginning of the transaction for CURRENT_TIMESTAMP, CURRENT_DATE and CURRENT_TIME, and the beginning of the statement for CURRENT_DATETIME. That no row of a table disappears by its age between the statements of the transaction is taken from the snapshot isolation BigQuery states for transactions; its documentation does not name this case."
 
 /-! ## What the statements were made from -/
 

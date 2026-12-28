@@ -1,3 +1,5 @@
+import Std.Data.HashMap
+import Std.Data.HashSet
 import Flowtract.Adapter.Option
 import Flowtract.Adapter.Once
 import Flowtract.GoogleSql.Roles
@@ -1004,7 +1006,7 @@ def partitionFields : List Field :=
     { key := "time_ingestion_partitioning", cls := .feature [.null, .bool false]
       why := "the column is taken out of the table and becomes the ingestion time of its rows" },
     { key := "copy_partitions", cls := .premise [.null, .bool false]
-        "dbt replaces the partitions by one copy job each. The formal model has all copy jobs of a run as one replacement of these partitions. To be confirmed: the existing table has the partitioning declared here and the columns of the query, in the same order, and every copy job of a run succeeds. Not covered by the verification: a run in which a copy job fails, and what a reader sees during the run; there some partitions are the new ones and some the old ones."
+        "dbt replaces the partitions by one copy job each. The formal model has all copy jobs of a run as one replacement of these partitions. To be confirmed: the existing table has the partitioning declared here and the columns of the query, in the same order, and every copy job of a run succeeds. No copy job of an earlier run, such as one that stopped, is still running when a run starts. While the copy jobs run, and after a run that stopped among them, some partitions are the new ones and the others the old ones. There a requirement about every partition by itself holds if it holds before and after the copy jobs; one about several partitions together, such as a total, keys that are unique in the whole table, or two days that agree, can be broken. The nodes of this pipeline that read the table wait for all copy jobs. Readers outside it can meet such a state, and what they see is not covered by the verification. The next run after such a stop is covered if the assumptions about the rows of the table before the run hold of such a state too; that is to be confirmed."
       why := "partitions are replaced by one copy job each instead of one statement; how that is written as statements: DbtUpdate.jobs" } ]
 
 /-- Keys of the manifest.
@@ -4273,18 +4275,33 @@ def writerOf (ctx : Context) (e : Json) : Writer :=
     hidden := !unseen.isEmpty || hooks.any (·.2.isNone) || (run && code.isNone)
     unseen }
 
-/-- 意味: 渡されたコンパイル結果のマニフェストのどれかにある、要素のそれぞれが送る SQL。シードも含む。テスト、関数、知らない種類の要素は、書き出すときに SQL を実行しうるか、種類が分からないときだけ、実行するものの分からない要素として含む。分析は実行されず、
-テストと関数の文は、自分のもののほかに何も書かない。 -/
+/-- 意味: 渡されたコンパイル結果のマニフェストのどれかにある、要素のそれぞれが送る SQL。シードと、関数（ツールの作る文が定義する名前と、本体の SQL を持つ。`Writer.defines`）も含む。テストと、知らない種類の要素は、書き出すときに SQL を実行しうるか、種類が分からないときだけ、
+実行するものの分からない要素として含む。分析は実行されず、テストの文は、自分のもののほかに何も書かない。 -/
 def writers (ms : List Json) (r : Option Json := none) : List Writer :=
   ms.flatMap fun m =>
     let ctx := contextOf m r
     ((entries m "nodes" ++ entries m "functions").filter fun kv => match kv.2.getStr? "resource_type" with
       | some "analysis" => false
-      | some "test" | some "function" => runsWhileRendered kv.2
+      | some "test" => runsWhileRendered kv.2
       | _ => true).map fun kv =>
         let w := writerOf ctx kv.2
-        let known := (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains
+        let routine := kv.2.getStr? "resource_type" == some "function"
+        let body := if kv.2.getStr? "language" == some "sql" then (kv.2.getStr? "compiled_code").toList else []
+        let bare := routine && kv.2.getStr? "language" == some "sql" && body.isEmpty
+        let w := if routine then { w with name := idOf kv.2, defines := [functionPath kv.2], bodies := body, hidden := w.hidden || bare, unseen := w.unseen ++ if bare then ["have a body that the artifact does not show"] else [] } else w
+        let known := (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains || (routine && !runsWhileRendered kv.2)
         { w with hidden := w.hidden || !known, unseen := if known then w.unseen else w.unseen ++ ["have a kind or an update that Flowtract does not read"] }
+
+/-- 意味: マニフェスト 1 つの述べる順序。`nodes` の要素のそれぞれについて、`depends_on.nodes` に書かれた依存先と、それ自身の名前の組。一時的なモデルも、待たれる要素として含む。シードは、`dbt run` が動かさないので、含まない。 -/
+def orderIn (m : Json) : List (String × String) :=
+  let es := (entries m "nodes").filter fun kv => !isSeed kv.2
+  let names : Std.HashMap String String := .ofList (es.map fun kv => (kv.1, nameOf "alias" kv.2))
+  es.flatMap fun kv => (dependsOn kv.2).filterMap fun id => names[id]?.map (·, nameOf "alias" kv.2)
+
+/-- 意味: 渡されたコンパイル結果のマニフェストのどれもが述べる順序。 -/
+def order (m : Json) (rest : List Json) : List (String × String) :=
+  let others := rest.map fun x => Std.HashSet.ofList (orderIn x)
+  (orderIn m).filter fun p => others.all (·.contains p)
 
 /-- The reading of the compile results of dbt.
 
@@ -4313,7 +4330,8 @@ def read (c : Compiled) (i f : Option Compiled) : Reading :=
     warnings := warnings m fr c.runResults
     fileTables := seedTables m
     pointers := pointers m c.runResults
-    writers := writers (m :: (inc.toList ++ fr.toList)) c.runResults }
+    writers := writers (m :: (inc.toList ++ fr.toList)) c.runResults
+    order := order m (inc.toList ++ fr.toList) }
 
 /-! ## What the rule guarantees -/
 

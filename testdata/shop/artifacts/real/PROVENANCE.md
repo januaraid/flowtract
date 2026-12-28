@@ -3,7 +3,7 @@
 Everything in this directory is the **unmodified output of the official CLIs**, run on the
 fixture projects `../../dataform` and `../../dbt`, for `contracts/` on
 `../../contracts/dataform` and `../../contracts/dbt`, for `history/` on `../../history/dbt`, for `storage/` on `../../storage/dataform`,
-for `views/` on `../../views/dataform`, for `readings/` on `../../readings/dataform` and `../../readings/dbt`, and for `keys/` on `../../keys/dataform` and `../../keys/dbt`. Nothing was edited afterwards. The
+for `views/` on `../../views/dataform`, for `copies/` on `../../copies/dbt`, for `readings/` on `../../readings/dataform` and `../../readings/dbt`, and for `keys/` on `../../keys/dataform` and `../../keys/dbt`. Nothing was edited afterwards. The
 negative cases that were made by rewriting these files are generated into `../altered/`
 (not committed; listed in `../ALTERED-CASES.md`), never here.
 
@@ -209,3 +209,18 @@ environment above. Two models are incremental, so that there are three compile r
 | `keys/dbt/creation/` | the stub with `--state none`, then `dbt compile --no-populate-cache --profiles-dir profiles-offline` (in a copy of the project, `S:\dbt`) | 0 |
 | `keys/dbt/incremental/` | the stub with `--state all`, then the same command | 0 |
 | `keys/dbt/full-refresh/` | the stub with `--state all`, then the same command with `--full-refresh` | 0 |
+
+## copies/
+
+Generated on 2026-12-28 from `../../copies/dbt`, with dbt-core 1.12.8 and dbt-bigquery 1.12.5 (dbt-adapters 1.25.0, dbt-common 1.39.0,
+Python 3.13.18), on Linux, with the environment variables above, in a copy of the project at the neutral path `/mnt`. The stub was started
+with `--datasets raw,mart` and without `--schemas`.
+
+| Directory | Command | Exit code |
+| --- | --- | --- |
+| `copies/dbt/creation/` | the stub with `--state none`, then `dbt compile --no-populate-cache --profiles-dir profiles-offline` | 0 |
+| `copies/dbt/incremental/` | the stub with `--state all`, then the same command | 0 |
+| `copies/dbt/full-refresh/` | the stub with `--state all`, then the same command with `--full-refresh` | 0 |
+
+`dbt compile` writes neither the copy jobs nor the statement that creates the intermediate table; the setting `copy_partitions` stands in the
+manifest. The query of a model is the same in all three results.

@@ -443,7 +443,7 @@ def amountsPositiveAfter : ReqDef :=
   SQL を変えてよければ、`WHERE d IS NULL OR d >= COALESCE(DATE_SUB((SELECT MAX(d) FROM {{ this }}), INTERVAL 3 DAY), DATE '0001-01-01')` で、この 2 つは起こらない。日付が NULL の行は実行のたびに読まれるので、キーで更新しなければ重なっていく。この形に `Rel.daysBack_mem` は使えない。
 - 報告は、実行の前の行についての前提を区別する。確認すべき前提の行に `About the rows of <テーブル> before the run` と書かれ（JSON では `stateBeforeRun`）、命題の `runs covered` は、テーブルが在る実行での証明が、そうした前提を使うかを述べる。その性質が要件にもなっているかは、報告は判定しない。
 
-**何回も実行した後のこと。** 1 回の検証が示すのは、1 回の実行についてである。対象のテーブルの内容だけについての性質で、前提が「前の内容は性質を満たす」、要件が「後の内容も同じ性質を満たす」なら、定理 `Flowtract.Verify.Program.after_every_run` によって、成功した実行を何回重ねた後にも性質が成り立つことを導ける。それには、次のことも要る。
+**何回も実行した後のこと。** 1 回の検証が示すのは、1 回の実行についてである。対象のテーブルの内容だけについての性質で、前提が「前の内容は性質を満たす」、要件が「後の内容も同じ性質を満たす」なら、定理 `Flowtract.Verify.Program.after_every_run` によって、成功した実行を何回重ねた後にも性質が成り立つことを導ける。それには、次のことも要る。 dbt の `copy_partitions` のように、途中で止まると一部のパーティションだけが置き換わる更新では、止まった実行を含めた定理 `Flowtract.Verify.Program.after_partial_copies` を使う（`Flowtract.Verify.Stopped`）。導けるのは、検証の対象のテーブルの、パーティション 1 つずつについての性質だけである。同じテーブルの行を変える `pre-hook` や `post-hook` があるときは、途中の内容がこの形にならないので、この定理は使えない。そのときは、残りうる内容を自分で述べて `Flowtract.Verify.Program.after_stopped_runs` を使う。上流のテーブルが `copy_partitions` で更新されるときの、その途中の内容についても、この定理は述べない。止まった実行のコピーのジョブが、次の実行の始まる時に、まだ動いていないことは、外部で確認する。失敗したノードだけの再実行（`dbt retry`）は対象に含まれず、閉包の全体を新しく実行する。テーブル全体でのキーの一意性は、止まった実行の後に崩れていることがあるので、それを前提に置くなら、次の実行の前に確かめる。
 
 - どの実行も、検証したのと同じ SQL によること。SQL を変える前の実行については、何も述べない。
 - 数え始める実行の前にテーブルが在ったなら、その内容が性質を満たすこと。SQL を変えた後の最初の実行でも同じである。
@@ -793,7 +793,7 @@ theorem run_proof : Shop.Goals.normalExecution := by
 結合の結果に届く行は `Rel.join_reach`、`LEFT JOIN` のどの行にも相手があることは `Rel.left_join_paired` が述べる。
 実行計画を書き出した骨組みは、`instruct` が作る説明の文章にある。証明の例は `testdata/shop/dataform/flowtract/Shop/Proofs.lean` と、形式パッケージの `Flowtract/Examples/TwoTables.lean` である。
 
-- **パイプラインが主キーか外部キーを宣言するとき。** 正常実行は、書く行がキーを守ることも含む（`docs/translate-guide.md` の、キーの宣言の項）。モデルには、名前が `#keyed` で終わるノードとその前のノードの 2 つが、確認ごとに並ぶ。
+- **パイプラインが主キーか外部キーを宣言するとき。** 正常実行は、書く行がキーを守ることも含む（`docs/translate-guide.md` の、キーの宣言の項）。モデルには、名前が `#keyed` で終わるノードとその前のノードの 2 つが、確認ごとに並ぶ。外部キーの参照先の行が、確認の後に期限で消えうるときは、キーが、確認が見つけた行について守られていることまでを証明している。読む前に確かめたと言えないキーがあれば、変換を断る（4）。BigQuery が、消えた行がまだ在るとみなして返す結果が、モデルの許す結果に入ることは、まだ証明していない。
   主キーは `Closure.Steps.primaryKey <テーブル> <列の数> <キーの列の位置>`、外部キーは `Closure.Steps.foreignKey <テーブル> <参照先> <列の数> <列> <参照先の列>` が、この 2 つを 1 度に進める。示すのは、行がキーを守ること（`KeyHolds`、`RefHolds`）である。
   `GROUP BY` の列が重ならないことは `Rel.agg_nodup` が述べる。エラーの有無を問わず、結果の行のキーが入力の行のものであることは `Rel.agg_source`。契約の NOT NULL の検査は `Rel.checked_risks` と `Rel.checked_rows` で通す。入力から行をそのまま写す SQL では、入力についての前提（重複と NULL が無い）が要る。増分更新では、実行の前から残る行についての前提も要る。キーを使わないなら、宣言を外せば義務は無くなる。例は `testdata/shop/keys/` にある（Dataform の文と、dbt の契約。キーを破る SQL と、その反例も）。
 - **モジュールに `program` があるとき**（場合のある証明）。目標は、すべての場合 `p` についての命題で、`program.at p` がその場合のモデルである。
@@ -1165,7 +1165,7 @@ MERGE では、上から順に見て、最初に合うものを使う。
 宣言されたキーの確認（`#keyed`）は、MERGE の後に来る。MERGE の補題の `next` の中で、`Closure.Steps.primaryKey` か `Closure.Steps.foreignKey` を使う（この章の初めの、キーを宣言するときの項）。
 
 ON FALSE の MERGE になるのは、パーティションを入れ替える `insert_overwrite` と、`unique_key` の無い dbt の増分更新（行を足すだけで、DELETE は無い）である。
-`insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。変数に一覧を入れる文は、Dataform なら `Rel.setTo_rows`、STRUCT から取り出す dbt なら `Rel.setToField_rows` で進む（`Flowtract.GoogleSql.Core.Merge.Variable`）。`copy_partitions` では、分割の値が NULL か 1000 年より前の行が無いことを確かめる ASSERT が、その前に加わる。この ASSERT は、条件の値のノードと、それを確かめるノードの 2 つになる。条件のノードは `Rel.askedNone_risks` と、中間テーブルにそのような行が無いことを使う `Rel.askedNone_rows`（値が TRUE になる）で、確かめるノードは `Rel.holds_risks` で進む（`Flowtract.GoogleSql.Core.Merge.Asserts`）。
+`insert_overwrite` では、入れ替えるパーティションの一覧が変数のテーブルに入る。その値（`vs`）は、前の段の証明で分かったものを渡す。変数に一覧を入れる文は、Dataform なら `Rel.setTo` と `Rel.setTo_risks`・`Rel.setTo_rows`、STRUCT から取り出す dbt なら `Rel.setToField` と `Rel.setToField_risks`・`Rel.setToField_rows` で進む（`Flowtract.GoogleSql.Core.Merge.Variable`）。`_rows` の補題は、一覧の値 `x` と、変数の行 `v` を渡す。`x` が NULL のとき（`IFNULL` の無い `ARRAY_AGG` に行が無かったときなど）、`v` は NULL か、空の配列である（`Value.HeldAs`）。証明は、どちらの場合にも成り立たなければならない。変数を宣言するだけの文は `Partitions.declared_step` で進む。`copy_partitions` では、分割の値が NULL か 1000 年より前の行が無いことを確かめる ASSERT が、その前に加わる。この ASSERT は、条件の値のノードと、それを確かめるノードの 2 つになる。条件のノードは `Rel.askedNone_risks` と、中間テーブルにそのような行が無いことを使う `Rel.askedNone_rows`（値が TRUE になる）で、確かめるノードは `Rel.holds_risks` で進む（`Flowtract.GoogleSql.Core.Merge.Asserts`）。
 BigQuery は NULL の要素を持つ配列を書き込めないので、一覧に NULL が無いことを示す（`Rel.arrayAgg_ignoreNulls`、`Rel.arrayAgg_rows`）。変数を読む文が失敗しないことは `Rel.reads_variable` で分かる。
 配列の列があるので、場合ごとの証明は `Goal.storedTables` で始める。例は `OverwriteTest/` にある。
 

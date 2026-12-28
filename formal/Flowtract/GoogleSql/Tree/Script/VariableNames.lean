@@ -380,15 +380,20 @@ private theorem steps_variables {env : Env} {s : Scope} {it : Script.Item} {m : 
       obtain ⟨y, -, rfl⟩ := List.mem_map.1 ho
       rfl
     · obtain ⟨os, h1, h⟩ := bind_ok.1 h
-      unfold Scope.backs at h1
-      split at h1
-      · cases h1
+      obtain ⟨bs, h2, e⟩ := map_ok.1 h1
+      unfold Scope.backs at h2
+      split at h2
+      · cases h2
         cases h
+        subst e
         refine ⟨hs, setless_variables fun c hc => ?_⟩
         obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hc
-        obtain ⟨y, -, rfl⟩ := List.mem_map.1 ho
-        rfl
-      · cases h1
+        rcases List.mem_append.1 ho with ho | ho
+        · obtain ⟨y, -, rfl⟩ := List.mem_map.1 ho; rfl
+        · obtain ⟨y, h3, rfl⟩ := List.mem_map.1 ho
+          obtain ⟨q, rfl⟩ := keyChecks_asks h3
+          rfl
+      · cases h2
     · cases h
   · cases h; exact ⟨inZone_held hs _, nofun⟩
   · cases h

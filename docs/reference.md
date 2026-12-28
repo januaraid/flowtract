@@ -500,7 +500,8 @@ Limits, all refused or reported, never guessed around:
   dbt Cloud.
 - **Update methods.** Append, merge by key and replacement of partitions, with conditions on the
   update; dbt `microbatch` and snapshots. `copy_partitions` is read as one statement that replaces the
-  partitions together, on the premise that every copy job succeeds. Other methods (`delete+insert`) are outside
+  partitions together, on the premise that every copy job succeeds; a run that starts from a table in which only
+  some partitions were replaced is covered, what readers outside the pipeline see meanwhile is not. Other methods (`delete+insert`) are outside
   the supported range. A dbt `unique_key` written as a string is read; whether two NULL keys match is
   recorded in no artifact, so both are treated as possible. Hooks and operations before and
   after a query are read here and translated by `translate`, which refuses a statement it does not know.

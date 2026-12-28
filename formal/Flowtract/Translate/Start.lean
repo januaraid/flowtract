@@ -31,7 +31,7 @@ variable {sha : ByteArray → String} {i : StepInput}
 * `n` — 変換したノード
 * `raw` — 成果物から読み取った、同じ名前のノード
 * `c`、`u`、`refresh` — 作成、更新、全件更新の文の並び
-* `fading` — 操作の文が、分割の期限を設定するテーブル。操作のほかでは空
+* `fading` — 操作の文が、分割の期限を設定するテーブル。操作の SQL を、期限を知らずに一度読んで求める（`x0`、`s0`）。操作のほかでは空
 * `tables` — 解析のときに宣言した表
 * `own` — 作成の後のテーブル
 * `creation`、`texts` — 成果物から組み立てた、作成と更新で送るジョブの文字列。操作では、どちらも同じ
@@ -40,7 +40,9 @@ variable {sha : ByteArray → String} {i : StepInput}
 theorem step_update_start {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ c u refresh, n.source = .update c u refresh →
-        ∃ fading tables own creation texts s1 s2, (fading = [] ∨ raw.kind = .operation) ∧
+        ∃ fading tables own creation texts s1 s2,
+          (fading = [] ∨ raw.kind = .operation ∧ ∃ x0 s0, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0
+            (.start raw.name none (startOf raw (movedBefore (d.trees.before n.name)) tables).there) creation x0 s0 ∧ fading = s0.fading) ∧
           (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧ ShownTables i (d.trees.before n.name) tables ∧ jobsOf raw [] .create = .ok creation ∧
           (if raw.incremental.isSome then jobsOf raw (own.cols.map (·.1)) .incremental = .ok texts else texts = creation) ∧
           (createScript (fadingNode fading raw) (startOf raw (movedBefore (d.trees.before n.name)) tables) creation).Ends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) c s1 ∧ s1.table? raw.name = some own ∧
@@ -63,8 +65,8 @@ theorem step_update_start {format : Cli.Format} {toFile : Bool} {d : Delivered} 
     cases hs
     obtain ⟨s2, hu⟩ := hu
     exact ⟨[], tables, _, _, _, _, s2, .inl rfl, fun t ht => a6 _ (List.mem_map_of_mem ht), aw, hj, by rw [hi, ← e]; exact hj', hc, ho, hu, made hm⟩
-  | keeps _ hk hi hj hc ho hm hu =>
+  | keeps _ hk hi hj hc ho hm hu _ _ hf =>
     cases hs
-    exact ⟨_, tables, _, _, _, _, _, .inr hk, fun t ht => a6 _ (List.mem_map_of_mem ht), aw, hj, by rw [hi]; rfl, hc, ho, hu, made hm⟩
+    exact ⟨_, tables, _, _, _, _, _, .inr ⟨hk, hf⟩, fun t ht => a6 _ (List.mem_map_of_mem ht), aw, hj, by rw [hi]; rfl, hc, ho, hu, made hm⟩
 
 end Flowtract.Translate

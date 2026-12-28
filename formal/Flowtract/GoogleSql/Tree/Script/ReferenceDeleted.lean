@@ -46,6 +46,7 @@ def world (clock : Nat → Meaning) : World where
   read _ _ := .refused
   outside _ _ _ _ := False
   refuses _ _ := False
+  gone _ _ _ := False
 /-- 意味: DECLARE を読んだ文。 -/
 def start : Assign := ⟨["gone"], [⟨1, "", "gone", boolTy⟩], [.col ⟨2, "", "gone", boolTy⟩ false], .project ⟨[⟨2, "", "gone", boolTy⟩], false, []⟩ [(⟨2, "", "gone", boolTy⟩, yes)] (.singleRow ⟨[], false, []⟩)⟩
 /-- 意味: 読んだ文。要素ごとに 1 つ。 -/
@@ -80,10 +81,10 @@ theorem changes (clock : Nat → Meaning) : ¬ (world clock).Still (fun _ => Tru
 theorem reads : flow.Reads (mark 0) false (withMeanings (marks 2) read) places :=
   .stmt (.stmt .done)
 
-theorem says (clock : Nat → Meaning) : Says (world clock) role held [] code flow places [("gone", boolTy, .keep)] := by
-  refine .declare (ns := ["gone"]) (u := boolTy) (type := some boolTy) (l := .keep) (value := some yes) (xs := [_]) rfl (by decide) ⟨⟨⟨rfl, rfl, rfl, nofun⟩, yes, ⟨by decide +kernel, .inl (by decide +kernel), taken_keep (by decide +kernel)⟩, .same rfl (by decide +kernel)⟩, trivial⟩ rfl
+theorem says (clock : Nat → Meaning) : Says (world clock) role held {} code flow places { vars := [("gone", boolTy, .keep)] } := by
+  refine .declare (ns := ["gone"]) (u := boolTy) (type := some boolTy) (l := .keep) (value := some yes) (xs := [_]) rfl (by decide) ⟨⟨⟨rfl, rfl, rfl, .bare nofun rfl⟩, yes, ⟨by decide +kernel, by decide +kernel, .inl (by decide +kernel), taken_keep (by decide +kernel)⟩, .same rfl (by decide +kernel)⟩, trivial⟩ rfl
     (by decide) (by simp) (by decide) ?_
-  exact .stmt rfl ⟨rfl, rfl, rfl, fun y hy => by cases List.mem_singleton.1 hy; rfl⟩ rfl rfl (by decide) .done
+  exact .stmt rfl ⟨rfl, rfl, rfl, .bare (fun y hy => by cases List.mem_singleton.1 hy; rfl) rfl⟩ rfl rfl (.inl rfl) (by decide) .done
 
 /-- **The premises of `job_permits` are met together by a script with a DELETE.**
 
@@ -95,11 +96,11 @@ theorem says (clock : Nat → Meaning) : Says (world clock) role held [] code fl
 * `t` — 書かれたスクリプトの終わりの状態 -/
 theorem deleted_permits (clock : Nat → Meaning) (hL : ∀ k, (clock k).Limiting) {k : Nat} {t : Memory} (h : code.Succeeds (world clock) k {} t) :
     ∃ κ, Timed (fun _ k M => M = clock k) 0 2 κ ∧ ∃ r', flow.Reads (mark 0) false (withMeanings ((List.range 2).map fun i => (κ i).2) read) r' ∧
-      ((∃ u, r'.Ends (Reference.reads (readings Bool) (world clock).there ((world clock).before [])) [] (.on u) ∧ ∃ j, Level (world clock) ((world clock).before []) held used { vars := [("gone", boolTy, .keep)] } t (u, j)) ∨
-        ∃ u, r'.Ends (Reference.reads (readings Bool) (world clock).there ((world clock).before [])) [] (.fail u)) := by
+      ((∃ u, r'.Ends (Reference.losing noLoss (readings Bool) (world clock).there ((world clock).before [])) [] (.on u) ∧ ∃ j, Level (world clock) ((world clock).before []) held used { vars := [("gone", boolTy, .keep)] } t (u, j)) ∨
+        ∃ u, r'.Ends (Reference.losing noLoss (readings Bool) (world clock).there ((world clock).before [])) [] (.fail u)) := by
   have hs := says clock
-  refine (job_permits (W := world clock) (S := (world clock).before []) (P := held) (rd := used) (wr := used) (Can := fun _ k M => M = clock k) (fun _ _ => ⟨_, rfl⟩) (still clock)
-    (fun M n r hn h => ?_) reads (code := code) (Γ := { vars := [] }) (hs.trail ▸ said_matched (fun a k ha => ?_) (fun a k M ha hM => ?_) hs _ ?_ ?_) Like.start k).1 t h
+  refine ((job_permits (W := world clock) (S := (world clock).before []) (P := held) (rd := used) (wr := used) (Can := fun _ k M => M = clock k) (fun _ _ _ _ _ _ ⟨_, _, _, h⟩ => h) (fun _ _ => ⟨_, rfl⟩) (still clock)
+    (fun M n r hn h => ?_) reads (code := code) (Γ := { vars := [] }) (hs.trail ▸ said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hs _ ?_ ?_) Like.start k).1 t h).imp fun _ h => ⟨h.1, h.2.imp fun _ h => ⟨h.1, h.2.imp_left fun ⟨u, h1, j, h2, _⟩ => ⟨u, h1, j, h2⟩⟩⟩
   · have hn : n = "gone" := by simpa [held] using hn
     subst hn
     rcases h with ⟨h, -⟩ | ⟨h, -⟩ <;> exact absurd h (by decide)
@@ -129,7 +130,7 @@ theorem deleted_runs (clock : Nat → Meaning) (n : Nat) : ∃ t, code.Run (worl
     exact ⟨{ m1 with tables := [("kept", some [])] }, by cases n <;> exact h _, rfl⟩
   intro below
   refine .inl ⟨m1, ?_, .inl ⟨_, ?_, rfl⟩⟩
-  · refine (ite_eq_right (by decide)).mpr ((ite_eq_right (by decide)).mpr ⟨[0], 0, rfl, ⟨Nat.le_refl _, rfl⟩, .inl ⟨.ok [some (.bool true)], ⟨[some (.ok (some (.bool true)))], ?_, .inl ⟨[_], rfl, rfl⟩⟩, rfl⟩⟩)
+  · refine (ite_eq_right (by decide)).mpr ((ite_eq_right (by decide)).mpr ⟨[{}], {}, rfl, passing_self _ 1, .inl ⟨.ok [some (.bool true)], ⟨[some (.ok (some (.bool true)))], ?_, .inl ⟨[_], rfl, rfl⟩⟩, rfl⟩⟩)
     exact ⟨⟨clock 0, rfl, some (.ok (some (.bool true))), .lit rfl, some (.ok (some (.bool true))), rfl, .ok (some (.bool true)), .inl rfl, rfl⟩, trivial⟩
   · have hx : ∀ r x, Expr.Ev (m1.meaning (clock 0)) x .empty r readGone (.ok (some (.bool true))) := fun r x => by
       refine .call (by decide +kernel) .nil ?_
@@ -137,7 +138,7 @@ theorem deleted_runs (clock : Nat → Meaning) (n : Nat) : ∃ t, code.Run (worl
       simp only [Memory.meaning, Meaning.reading]
       rw [show Fn.variable? _ = some "gone" from hv]
       exact .inl ⟨trivial, _, rfl, rfl⟩
-    refine .inr ⟨fun h => (by cases h.1), 0, clock 0, Nat.le_refl _, rfl, .inl ⟨.ok _, ⟨some (.ok _), ?_, rfl⟩, rfl⟩⟩
+    refine .inr ⟨fun h => (by cases h.1), _, clock 0, .refl, rfl, .inl ⟨.ok _, ⟨some (.ok _), ?_, rfl⟩, rfl⟩⟩
     refine .run (c := delete) (rs := [[]]) trivial (.dml ⟨.ok [], .delete (ts := [Asn.of [1] [some (.int 1)]]) (vs := [some (.bool true)]) (kept := []) ?_ ⟨hx _ _, trivial⟩ trivial (.refl _), rfl⟩)
     exact .table (.inl ⟨rfl, rfl⟩) rfl (.refl _)
 

@@ -29,11 +29,10 @@ theorem lastChecks_adds {s : GoogleSql.Tree.Scope} {late} : ∀ d ∈ s.lastChec
   intro d hd
   unfold GoogleSql.Tree.Scope.lastChecks at hd
   obtain ⟨x, -, hd⟩ := List.mem_filterMap.1 hd
+  obtain ⟨t, -, hd⟩ := Option.bind_eq_some_iff.1 hd
   split at hd
   · cases hd
-  · obtain ⟨t, -, hd⟩ := Option.bind_eq_some_iff.1 hd
-    unfold GoogleSql.Tree.Scope.keyCheck at hd
-    dsimp only at hd
+  · unfold GoogleSql.Tree.Scope.keyCheck GoogleSql.Tree.Scope.checkOf at hd
     split at hd
     · cases hd; exact ⟨rfl, rfl⟩
     · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 hd; exact ⟨rfl, rfl⟩

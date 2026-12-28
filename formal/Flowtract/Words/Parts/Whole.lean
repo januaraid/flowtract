@@ -21,7 +21,7 @@ reading_phrase whVars {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、{a
 reading_phrase whStmt {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、文{a}を読んだもの" := R.stmt a
 reading_phrase whCond {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、条件{a}の式" := R.cond a
 reading_phrase whDoes {α : Type} (R : Tree.Parts α) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (G : Tree.Meaning → String → List Value → Prop) (W : Tree.Control.World α Tree.State) :
-    "{W}がすることは、{R}で読んだ部分については、その文と式に許されることと、文の後に{G}の許す行が消えることに限る（前からあるか：{E}、前の内容：{S}）" := R.Does E S G W
+    "{W}がすることは、{R}で読んだ部分については、その文と式に許されることと、文と条件のそれぞれの始まる前に{G}の許す行が消えることに限る（前からあるか：{E}、前の内容：{S}）" := R.Does E S G W
 reading_noun whPlace : "並びの途中で分かっていること" note "値の入った条件の変数、値を持つ変数、条件の下で宣言する変数のうち、もう値が入っているかもしれないもの、テーブルについて分かっていること。" := Tree.Place
 reading_phrase whFlags (p : Tree.Place) : "{p}のうち、値の入った条件の変数の番号" := p.flags
 reading_phrase whPlaceVars (p : Tree.Place) : "{p}のうち、値を持つ変数" := p.vars

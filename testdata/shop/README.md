@@ -16,6 +16,7 @@ offline, without any warehouse (see "Offline artifacts and the later comparison"
     dbt/                 the dbt project (dbt-bigquery)
     contracts/           three tables that call BigQuery ML, as Dataform and dbt projects, with
                          external contracts  -> contracts/README.md
+    copies/              four dbt models that replace partitions with copy jobs, without requirements  -> copies/README.md
     history/             a microbatch model and a snapshot of dbt, with proofs  -> history/README.md
     keys/                a declared primary key, in a statement of Dataform and in a contract of dbt, with
                          proofs and a counterexample  -> keys/README.md

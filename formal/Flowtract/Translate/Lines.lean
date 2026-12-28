@@ -1,4 +1,5 @@
 import Flowtract.Translate.Variables
+import Flowtract.GoogleSql.Tree.Script.SkipsReads
 
 /-!
 # Flowtract.Translate.Lines — which command a statement of a script became
@@ -19,7 +20,7 @@ def placedAt {β : Type} (μ : Nat → Meaning) (is : List Nat) (ws : List β) :
 * `ws` — 変数と関数の呼び出しを残したまま読んだ文
 * `cs` — それから作った文 -/
 theorem Script.Reads.placed {σ : VarTypes} {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × Command)} (h : Script.Reads σ ws cs) :
-    ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < cs.length) ∧ is.length = ws.length ∧
+    ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, ∃ x, cs[i]? = some x ∧ x.2.isBeside = false) ∧ is.length = ws.length ∧
       ∀ μ : Nat → Meaning, (∀ i, Helpers (μ i)) → Script.Reads σ (placedAt μ is (ws.map (·.2))) (placedAt μ (List.range cs.length) (cs.map (·.2))) := by
   have next : ∀ (μ : Nat → Meaning) {β : Type} (is : List Nat) (l : List β), placedAt μ (is.map (· + 1)) l = placedAt (fun i => μ (i + 1)) is l := fun μ _ is l => by
     unfold placedAt; rw [List.map_map]; rfl
@@ -31,8 +32,8 @@ theorem Script.Reads.placed {σ : VarTypes} {ws : List (Meaning × VarTypes × O
     refine ⟨0 :: is.map (· + 1), List.pairwise_cons.2 ⟨fun j hj => ?_, up a1⟩, fun i hi => ?_, by simp [a3], fun μ hμ => ?_⟩
     · obtain ⟨k, _, rfl⟩ := List.mem_map.1 hj; exact Nat.succ_pos k
     · rcases List.mem_cons.1 hi with rfl | hi
-      · exact Nat.succ_pos _
-      · obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hi; exact Nat.succ_lt_succ (a2 k hk)
+      · exact ⟨_, rfl, Original.Reads.apart ‹_›⟩
+      · obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hi; exact a2 k hk
     · rw [List.length_cons, List.range_succ_eq_map]
       have := Script.Reads.cons (hμ 0) hw h1 h2 h0 h3 (a4 (fun i => μ (i + 1)) fun i => hμ _)
       rw [← next, ← next] at this
@@ -40,7 +41,7 @@ theorem Script.Reads.placed {σ : VarTypes} {ws : List (Meaning × VarTypes × O
   | beside hc _ ih =>
     obtain ⟨is, a1, a2, a3, a4⟩ := ih
     refine ⟨is.map (· + 1), up a1, fun i hi => ?_, by simp [a3], fun μ hμ => ?_⟩
-    · obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hi; exact Nat.succ_lt_succ (a2 k hk)
+    · obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hi; exact a2 k hk
     · rw [List.length_cons, List.range_succ_eq_map]
       have := Script.Reads.beside (M := μ 0) hc (a4 (fun i => μ (i + 1)) fun i => hμ _)
       rw [← next, ← next] at this
@@ -79,14 +80,14 @@ open Flowtract.GoogleSql.Tree (Command Scope Meaning Original VarTypes Helpers t
 * `s'` — 最後の文の後に見えるもの
 * `M` — どれか 1 つの、関数の意味 -/
 theorem Jobs.placed {t : Desk} {j : Nat} {s : Scope} {texts : List String} {cs : List Command} {s' : Scope} (h : Jobs t j s texts cs s') {M : Meaning} (hP : Helpers M) :
-    ∃ (is : List Nat) (vs : List (VarTypes × Original)), is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < cs.length) ∧ is.length = vs.length ∧ Written t j s texts vs ∧
+    ∃ (is : List Nat) (vs : List (VarTypes × Original)), is.Pairwise (· < ·) ∧ (∀ i ∈ is, ∃ c, cs[i]? = some c ∧ c.isBeside = false) ∧ is.length = vs.length ∧ Written t j s texts vs ∧
       ∀ μ : Nat → Meaning, (∀ i, Helpers (μ i)) → GoogleSql.Tree.Script.Reads (typesOf s.types) (placedAt μ is vs) (placedAt μ (List.range cs.length) cs) := by
   obtain ⟨ws, h1, -, h3⟩ := h.original (ms := List.replicate cs.length M) List.length_replicate fun N hN => (List.eq_of_mem_replicate hN).symm ▸ hP
   obtain ⟨is, a1, a2, a3, a4⟩ := h3.placed
   have e : ((List.replicate cs.length M).zip cs).length = cs.length := by simp
   have e' : ((List.replicate cs.length M).zip cs).map (·.2) = cs := List.map_snd_zip (by simp)
-  rw [e] at a2 a4
+  rw [e] at a4
   rw [e'] at a4
-  exact ⟨is, ws.map (·.2), a1, a2, by simpa using a3, h1, a4⟩
+  exact ⟨is, ws.map (·.2), a1, fun i hi => (a2 i hi).elim fun x hx => ⟨x.2, by rw [← e', List.getElem?_map, hx.1]; rfl, hx.2⟩, by simpa using a3, h1, a4⟩
 
 end Flowtract.Translate

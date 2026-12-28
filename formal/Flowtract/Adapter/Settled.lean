@@ -503,6 +503,170 @@ theorem linkFunctions_beside {nodes : List RawNode} (h : ∀ n ∈ nodes, n.besi
     have := h n0 h0
     split <;> split <;> exact this
 
+/-- 意味: `n` が書くテーブルのうち、宣言されたキーがあって `rewritten` に無いものの名前は、`n` を読み取った要素（`RawNode.origin`）のほかの、どの要素の SQL の文字列 `writers` でも、読まれるだけの所にしか無く（`Writer.writes`）、どの要素の作る手続きの本体（`Writer.called`）でも、そうであること。`n` を読み取った要素の作る手続きも、ほかの要素が呼びうる。 -/
+def RawNode.Watched (writers : List Writer) (n : RawNode) : Prop :=
+  ∀ w k, (w, k) ∈ n.known → (w = n.name ∨ w ∈ n.beside) → w ∉ n.rewritten → (∀ x ∈ writers, x.name ≠ n.origin → x.writes w = false) ∧ ∀ x ∈ writers, x.called.writes w = false
+
+theorem linked_watched (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) : n.Watched r.linked.writers := by
+  obtain ⟨n1, -, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
+  intro w k hk hw hs
+  refine ⟨fun x hx hne => ?_, fun x hx => ?_⟩
+  all_goals refine Bool.eq_false_iff.2 fun hc => hs (List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_map.2 ⟨_, hk, rfl⟩), Bool.and_eq_true_iff.2 ⟨?_, List.any_eq_true.2 ⟨x, hx, ?_⟩⟩⟩)
+  · rcases hw with rfl | hw
+    · rw [Bool.or_eq_true]; exact .inl (beq_self_eq_true _)
+    · rw [Bool.or_eq_true]; exact .inr (List.contains_iff_mem.2 hw)
+  · exact Bool.or_eq_true_iff.2 (.inl (Bool.and_eq_true_iff.2 ⟨bne_iff_ne.2 hne, hc⟩))
+  · rcases hw with rfl | hw
+    · rw [Bool.or_eq_true]; exact .inl (beq_self_eq_true _)
+    · rw [Bool.or_eq_true]; exact .inr (List.contains_iff_mem.2 hw)
+  · exact Bool.or_eq_true_iff.2 (.inr hc)
+
+/-- 題名: 読み取ったどのノードでも、キーのある書くテーブルを、プロジェクトのほかの要素も書くかどうかは、成果物のすべての要素の SQL の文字列を調べたとおりである
+
+述べていないこと: 知っているキーが、プロジェクトの宣言するキーのすべてであること（`declaredKeys`）。文字列から見つけられない書き込みが無いこと。
+
+変数:
+* `i` — シェルが渡した成果物
+* `wi`、`wf` — 増分更新と全件更新のコンパイル結果を求めるかどうか
+* `r` — 読み取り
+* `n` — そのノード -/
+theorem watched_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : n.Watched r.writers := by
+  unfold recognise at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first | (cases h; done) | (cases h; exact linked_watched _ hn)
+
+theorem reached_leads {es : List (String × String)} {a : String} : ∀ (fuel : Nat) (front : List String) (seen : Std.HashSet String), (∀ y ∈ front, y = a ∨ Relation.TransGen (fun x y => (x, y) ∈ es) a y) →
+    (∀ y ∈ seen, Relation.TransGen (fun x y => (x, y) ∈ es) a y) → ∀ y ∈ reached (edges es) fuel front seen, Relation.TransGen (fun x y => (x, y) ∈ es) a y
+  | 0, _, _, _, hs, y, hy => hs y hy
+  | fuel + 1, front, seen, hf, hs, y, hy => by
+    unfold reached at hy
+    dsimp only at hy
+    have inner : ∀ (ds : List String) (acc : List String × Std.HashSet String), (∀ y ∈ ds, Relation.TransGen (fun x y => (x, y) ∈ es) a y) →
+        ((∀ y ∈ acc.1, Relation.TransGen (fun x y => (x, y) ∈ es) a y) ∧ ∀ y ∈ acc.2, Relation.TransGen (fun x y => (x, y) ∈ es) a y) →
+        (∀ y ∈ (ds.foldl (fun acc y => if acc.2.contains y then acc else (y :: acc.1, acc.2.insert y)) acc).1, Relation.TransGen (fun x y => (x, y) ∈ es) a y) ∧
+          ∀ y ∈ (ds.foldl (fun acc y => if acc.2.contains y then acc else (y :: acc.1, acc.2.insert y)) acc).2, Relation.TransGen (fun x y => (x, y) ∈ es) a y := by
+      intro ds
+      induction ds with
+      | nil => exact fun _ _ h => h
+      | cons d ds ih =>
+        intro acc hd h
+        rw [List.foldl_cons]
+        refine ih _ (fun y hy => hd y (List.mem_cons_of_mem _ hy)) ?_
+        split
+        · exact h
+        · refine ⟨fun y hy => ?_, fun y hy => ?_⟩
+          · rcases List.mem_cons.1 hy with rfl | hy
+            · exact hd _ List.mem_cons_self
+            · exact h.1 y hy
+          · rcases Std.HashSet.mem_insert.1 hy with e | hy
+            · rw [← eq_of_beq e]; exact hd _ List.mem_cons_self
+            · exact h.2 y hy
+    have outer : ∀ (fs : List String) (acc : List String × Std.HashSet String), (∀ y ∈ fs, y = a ∨ Relation.TransGen (fun x y => (x, y) ∈ es) a y) →
+        ((∀ y ∈ acc.1, Relation.TransGen (fun x y => (x, y) ∈ es) a y) ∧ ∀ y ∈ acc.2, Relation.TransGen (fun x y => (x, y) ∈ es) a y) →
+        (∀ y ∈ (fs.foldl (fun acc x => ((edges es).getD x []).foldl (fun acc y => if acc.2.contains y then acc else (y :: acc.1, acc.2.insert y)) acc) acc).1, Relation.TransGen (fun x y => (x, y) ∈ es) a y) ∧
+          ∀ y ∈ (fs.foldl (fun acc x => ((edges es).getD x []).foldl (fun acc y => if acc.2.contains y then acc else (y :: acc.1, acc.2.insert y)) acc) acc).2, Relation.TransGen (fun x y => (x, y) ∈ es) a y := by
+      intro fs
+      induction fs with
+      | nil => exact fun _ _ h => h
+      | cons f fs ih =>
+        intro acc hf h
+        rw [List.foldl_cons]
+        refine ih _ (fun y hy => hf y (List.mem_cons_of_mem _ hy)) (inner _ _ (fun y hy => ?_) h)
+        have he := (mem_edges f y es).1 hy
+        rcases hf f List.mem_cons_self with rfl | h1
+        · exact .single he
+        · exact .tail h1 he
+    have h1 := outer front ([], seen) hf ⟨fun _ h => (List.not_mem_nil h).elim, hs⟩
+    split at hy
+    · exact hs y hy
+    · exact reached_leads fuel _ _ (fun y hy => .inr (h1.1 y hy)) h1.2 y hy
+
+/-- 意味: 成果物の述べることから、要素 `a` が、別の要素 `b` より先に動くこと。`order` の述べる待ち合わせをたどって `a` から `b` に着くか、`a` だけがすべてのモデルより先に動く要素であるか、`b` だけがすべてのモデルより後に動く要素である。 -/
+def Precedes (writers : List Writer) (order : List (String × String)) (a b : String) : Prop :=
+  a ≠ b ∧ (Relation.TransGen (fun x y => (x, y) ∈ order) a b ∨ (everyNamed writers (·.first) a = true ∧ everyNamed writers (·.first) b = false) ∨
+    (everyNamed writers (·.last) b = true ∧ everyNamed writers (·.last) a = false))
+
+/-- 意味: ノード `n` の始まりにもう無いと扱うどの外部キー（`RawNode.gone`）も、指すテーブルは `n` の依存先で、`nodes` のどれかがどの実行でも作り直し、同じキーを宣言するほかのどの要素も、その作り直しより先に動くか、`n` より後に動くこと（`Precedes`）。 -/
+def RawNode.EndsBefore (nodes : List RawNode) (writers : List Writer) (order : List (String × String)) (n : RawNode) : Prop :=
+  ∀ k ∈ n.gone, ∃ r, k.refers = some r ∧ r.1 ∈ n.declaredDeps ∧ (∃ m ∈ nodes, m.name = r.1 ∧ m.remakes = true) ∧
+    ∀ x ∈ n.keyedBy, x.2 = (n.name, k) → x.1 = n.origin ∨ Precedes writers order x.1 r.1 ∨ Precedes writers order n.origin x.1
+
+theorem knownBefore_ok {writers : List Writer} {order : List (String × String)} {a b : String} (h : knownBefore writers (edges order) a b = true) : Precedes writers order a b := by
+  simp only [knownBefore, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, Bool.not_eq_true'] at h
+  refine ⟨h.1, ?_⟩
+  rcases h.2 with (h | h) | h
+  · exact .inr (.inl h)
+  · exact .inr (.inr h)
+  · exact .inl (reached_leads _ _ _ (fun y hy => .inl (List.mem_singleton.1 hy)) (fun y hy => absurd hy Std.HashSet.not_mem_empty) b (Std.HashSet.mem_iff_contains.2 h))
+
+theorem linked_gone (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) : n.EndsBefore r.linked.extraction.content.nodes r.linked.writers r.linked.order := by
+  obtain ⟨n1, -, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
+  intro k hk
+  obtain ⟨q, hq, h⟩ := Option.any_eq_true _ _ |>.1 (List.mem_filter.1 hk).2
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨⟨h1, h2⟩, h3⟩ := h
+  refine ⟨q, hq, List.mem_eraseDups.2 (List.mem_append_left _ (List.contains_iff_mem.1 h1)), ?_, fun x hx e => ?_⟩
+  · obtain ⟨m, hm, e⟩ := List.mem_map.1 (List.contains_iff_mem.1 h2)
+    obtain ⟨hm, hr⟩ := List.mem_filter.1 hm
+    exact ⟨_, show _ ∈ r.linkedNodes from List.mem_map.2 ⟨m, hm, rfl⟩, e, hr⟩
+  · have := List.all_eq_true.1 h3 x hx
+    simp only [Bool.or_eq_true, bne_iff_ne, beq_iff_eq] at this
+    rcases this with ((h | h) | h) | h
+    · exact absurd e h
+    · exact .inl h
+    · exact .inr (.inl (knownBefore_ok h))
+    · exact .inr (.inr (knownBefore_ok h))
+
+/-- **A key counts as ended at the beginning of a node only where nothing can have declared it again in between.**
+
+題名: どのノードの始まりにも、外部キーをもう無いと扱うのは、指すテーブルがこの実行で先に作り直され、同じキーの宣言が文字列にあるほかの要素はどれも、その作り直しより先か、そのノードより後に動くと、成果物の述べる順序から分かるときだけである
+
+ほかの要素には、依存閉包の外のものも含む。順序が分からない要素が同じキーを宣言するなら、もう無いとは扱わず、最初の文の前に行を確かめる。手続きの本体の宣言は、手続きを作る要素のほかに、呼ぶもの（`callerOf`）の宣言としても数える。どの要素が呼ぶかは調べず、順序の分からないものとするので、ノードが自分で作る手続きの宣言でも、もう無いとは扱わない。
+
+述べていないこと: 作り直すと外部キーが無くなること（`GoogleSql.endedText` の前提）。実行が、成果物の述べる順序で進むこと。文字列から見つけられない宣言が無いこと。指すテーブルを作るノード自身の文は、作り直した後の宣言でありうるので、順序が分からないものと同じに扱う。
+
+変数:
+* `i` — シェルが渡した成果物
+* `wi`、`wf` — 増分更新と全件更新のコンパイル結果を求めるかどうか
+* `r` — 読み取り
+* `n` — そのノード -/
+theorem ended_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : n.EndsBefore r.extraction.content.nodes r.writers r.order := by
+  unfold recognise at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first | (cases h; done) | (cases h; exact linked_gone _ hn)
+
+/-- 意味: `keyedBy` のどのキーについても、宣言する要素が、`n` を読み取った要素であるか、`n` より先に動くか、後に動くか（`Precedes`）、または、キーが `anytime` にあること。手続きの本体の宣言には、呼ぶもの（`callerOf`）も、要素として数える。 -/
+def RawNode.Meanwhile (writers : List Writer) (order : List (String × String)) (n : RawNode) : Prop :=
+  ∀ x ∈ n.keyedBy, x.1 = n.origin ∨ Precedes writers order x.1 n.origin ∨ Precedes writers order n.origin x.1 ∨ x.2 ∈ n.anytime
+
+theorem linked_anytime (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) : n.Meanwhile r.linked.writers r.linked.order := by
+  obtain ⟨n1, -, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
+  intro x hx
+  refine Classical.byContradiction fun hc => ?_
+  simp only [not_or] at hc
+  refine hc.2.2.2 (List.mem_eraseDups.2 (List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, ?_⟩, rfl⟩))
+  simp only [Bool.not_eq_true', Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
+  exact ⟨⟨hc.1, Bool.eq_false_iff.2 fun h => hc.2.1 (knownBefore_ok h)⟩, Bool.eq_false_iff.2 fun h => hc.2.2.1 (knownBefore_ok h)⟩
+
+/-- 題名: 読み取ったどのノードでも、キーを宣言するほかのどの要素も、成果物の述べる順序から、そのノードより先か後に動くと分かるか、そのキーが、ノードの文のどの間にも現れうるものに数えられている
+
+数えたキーを、どの文の前でも行が守っていることは、`Translate.step_keys_hold` が述べる。
+
+述べていないこと: 実行が、成果物の述べる順序で進むこと。文字列から見つけられない宣言が無いこと。
+
+変数:
+* `i` — シェルが渡した成果物
+* `wi`、`wf` — 増分更新と全件更新のコンパイル結果を求めるかどうか
+* `r` — 読み取り
+* `n` — そのノード -/
+theorem anytime_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : n.Meanwhile r.writers r.order := by
+  unfold recognise at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first | (cases h; done) | (cases h; exact linked_anytime _ hn)
+
 /-- 題名: 読み取ったどのノードでも、前後の文が書くほかのテーブルを、プロジェクトのほかにだれが書くかは、成果物のすべての要素の SQL の文字列を調べたとおりに書かれている
 
 ノードとして読まない要素、対応範囲の外にある要素、プログラムが作るテーブルの前後の文も調べる。
