@@ -11,7 +11,7 @@ and from the run of the nodes before.
 namespace Flowtract.Translate
 
 open Adapter (RawNode)
-open GoogleSql.Tree (Item Meaning Tables Stmt Node Nodes.EvAt Scope)
+open Flowtract.GoogleSql.Tree (Item Meaning Tables Stmt Node Nodes.EvAt Scope)
 open GoogleSql.Core (Value Branch)
 
 section
@@ -220,13 +220,5 @@ theorem wears_full {U : Type} {inputs : List Schema.Table} {es : GoogleSql.Tree.
     have := (c3 x' hx' y hy).resolve_left fun h => h d1
     exact wide_full e (List.all_eq_true.2 c2) fun r hr => (d3 r hr).trans this
   · exact outside u c2 (h2 m fun x hx h => c3 x hx h) (fun t' h' => (by cases List.mem_singleton.1 h'; exact hi _ hu)) c1
-
-/-- The tables that a script finds before its first statement hold the same rows at every moment, as they were written. -/
-theorem Starts.heldBy {Z : Meaning → Tables} {its : List (String × Item)} {before : Scope} {start : GoogleSql.Tree.Names} (h : ∀ N, Starts (Z N) its before start) (hr : ∀ N, start.Right (Z N) its)
-    (hz : Settles Z before start) {n : String} {x : GoogleSql.Tree.ScopeTable} (hx : before.table? n = some x) :
-    ∃ rows, ∀ N, GoogleSql.Tree.HeldBy (x.cols.filterMap (·.2.sql?)) (GoogleSql.Tree.before (Z N) its start N n) rows := by
-  obtain ⟨-, a2, a3, K, a4, a5⟩ := (h anyMeaning).there _ _ hx
-  refine ⟨K, fun N => ⟨fun r => (seen_old a3).trans ((hz _ _ hx N anyMeaning r).trans (a4 r)), fun r hrow => ⟨a5 r hrow, ?_⟩⟩⟩
-  exact (hr anyMeaning _ _ a2).2 anyMeaning (K.map GoogleSql.Tree.store) ((seen_old a3).2 ((a4 _).2 rfl)) (GoogleSql.Tree.store r) (List.mem_map_of_mem hrow) r (a5 r hrow) fun i _ => rfl
 
 end Flowtract.Translate

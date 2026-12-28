@@ -41,7 +41,7 @@ def Rel.grounds : Rel → List Ground
   | .agg _ _ _ => [.states "query-syntax#group_by_clause", .states "data-types#groupable_data_types"]
   | .window _ _ _ _ _ => [.states "window-function-calls#def_over_clause", .states "window-function-calls#def_window_frame"]
   | .unnest _ _ _ => [.states "query-syntax#unnest_operator", .states "query-syntax#unnest_and_nulls",
-      .states "query-syntax#correlated_join (the right item is computed again for each row of the left one; that the array is read once for a row, and not again for each element, is concluded from it)"]
+      .concluded "query-syntax#correlated_join (the right item is computed again for each row of the left one; not said: that the array is read once for a row, and not again for each element)" .array]
   | .union _ _ => [.states "query-syntax#union"]
   | .distinct _ => [.states "query-syntax#select_distinct", .states "data-types#groupable_data_types"]
   | .limit _ _ _ => [.states "query-syntax#limit_and_offset_clause", .states "query-syntax#order_by_clause", .states "data-types#orderable_nulls"]
@@ -49,7 +49,7 @@ def Rel.grounds : Rel → List Ground
   | .apply .scalar _ _ _ => [.states "subqueries#scalar_subquery_concepts (NULL for no row, an error for more than one)", .states "subqueries#evaluation_rules_subqueries"]
   -- what an external function gives is what its contract says
   | .rowwise _ _ _ _ _ => [.conservative "whatever the declared contract permits for one input row, at every evaluation anew where the contract promises no equal results",
-      .states "bigqueryml-syntax-predict#output (as many rows as the input table, with its columns; that a call reads its arguments once for a row, and not again for each row of the answer, is concluded from it, also for the other functions called so)"]
+      .concluded "bigqueryml-syntax-predict#output (as many rows as the input table, with its columns; not said: that a call reads its arguments once for a row, and not again for each row of the answer, nor anything of the other functions called so)" .arguments]
   | .call _ _ _ _ | .table _ _ _ => [.conservative "whatever the declared contract permits, at every evaluation anew where the contract promises no equal results"]
   | .recur _ _ _ => [.states "query-syntax#recursive_cte", .states "query-syntax#recursive_keyword"]
 
@@ -99,8 +99,8 @@ def impossibleErrors : List (Grounded String) :=
    { rule := "an expression over an input without rows", grounds := [.seen "q06, q06f, q06z"] },
    { rule := "more than one row of a correlated scalar subquery where no outer row asks for them", grounds := [.seen "r11, c01 to c03, c06, g01, g02 (also with 200,000 rows)"] },
    { rule := "a provisional value of EXISTS or IN before its condition is applied", grounds := [.seen "a finite number of queries, on small tables and with 200,000 rows (head of `Core.Early`)"] },
-   { rule := "a condition around a recursion applied inside it", grounds := [.states "query-syntax#with_clause (the results of recursive CTEs are materialized; that a condition around one is applied only afterwards is concluded from it)"] },
-   { rule := "a join on the optional side of an outer join made after the outer join", grounds := [.states "query-syntax#sequences_of_joins (the order in which joins are bound; that another order gives another result here is concluded from the meaning of outer joins)"] }]
+   { rule := "a condition around a recursion applied inside it", grounds := [.concluded "query-syntax#with_clause (the results of recursive CTEs are materialized; not said: that a condition around one is applied only afterwards)" .recursion] },
+   { rule := "a join on the optional side of an outer join made after the outer join", grounds := [.concluded "query-syntax#sequences_of_joins (the order in which joins are bound; not said: that they are computed so. Another order gives another result here, by the meaning of outer joins)" .joins] }]
 
 /-- 意味: 数えない失敗を、形式モデルに入れず、報告に挙げる理由。 -/
 def noPlan : Ground :=

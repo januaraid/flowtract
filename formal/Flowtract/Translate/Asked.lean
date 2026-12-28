@@ -256,7 +256,7 @@ theorem waits_updateStep (hd : ∀ p, (desk p).responses = rs) (D moved x start 
 
 theorem waits_scriptStep (ds cs a D moved ts x) : AsksOpen rs (scriptStep sha ds rs cs a D moved ts x) := by
   unfold scriptStep; dsimp only
-  generalize hk : (fun path => (⟨ds, rs, ts, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node, x.node.ordering⟩ : Desk)) = desk
+  generalize hk : (fun path => (⟨ds, rs, ts, cs, D.env, x.node.name, path, jobPlaces x.node path, x.node.creations, authored x.node, x.node.ordering, x.node.kind.computed⟩ : Desk)) = desk
   have hd : ∀ p, (desk p).responses = rs := fun _ => hk ▸ rfl
   refine waits_bind fun _ _ => waits_bind fun _ _ => waits_bind fun _ _ => ?_
   split

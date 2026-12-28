@@ -77,6 +77,20 @@ def materializedFilter : Never :=
     ground := "the documented options of a materialized view do not contain require_partition_filter"
     grounds := [.states "data-definition-language#materialized_view_option_list"] }
 
+def materializedExpiration : Never :=
+  { reason := "bigquery.partitionExpirationDays is no option of a materialized view: the statement fails. Remove it", kinds := ["materialized view"], by_ := .bigQuery
+    ground := "the documented options of a materialized view do not contain partition_expiration_days, and the tool writes it into the statement"
+    grounds := [optionList "materialized view", .source "cli/api/dbadapters/execution_sql.ts (createOrReplace)" Studied.Product.dataform.text] }
+
+/-- 意味: 論理ビューに書かれた、行の置き方の設定 `key` の規則。`clause` は、それが文に加える句。 -/
+def viewLayout (key clause : String) : Never :=
+  { reason := "bigquery." ++ key ++ " on a view: the tool writes " ++ clause ++ " into CREATE VIEW, which has no such clause, and the statement fails. Remove it, or make the action a table or a materialized view"
+    kinds := ["view"], by_ := .bigQuery
+    ground := "the documented syntax of CREATE VIEW has no " ++ clause ++ ", and the tool writes it into the statement"
+    grounds := [.states "data-definition-language#create_view_statement", .source "cli/api/dbadapters/execution_sql.ts (createOrReplace)" Studied.Product.dataform.text] }
+def viewPartition : Never := viewLayout "partitionBy" "PARTITION BY"
+def viewCluster : Never := viewLayout "clusterBy" "CLUSTER BY"
+
 /-- 意味: ビューには無いオプションの規則。`key` は設定の書かれた場所。 -/
 def option (key name : String) (kinds : List String) : Never :=
   { reason := key, kinds, by_ := .bigQuery
@@ -92,8 +106,8 @@ def viewLacks : List String :=
 
 /-- 意味: 受け付けられない設定の規則の一覧。 -/
 def nevers : List Never :=
-  [.mergeColumns, .clusterEmpty, .partitionEmpty, .dateByHour, .batchGranularity, .materializedFilter,
-    .viewHistory] ++
+  [.mergeColumns, .clusterEmpty, .partitionEmpty, .dateByHour, .batchGranularity, .materializedFilter, .materializedExpiration,
+    .viewPartition, .viewCluster, .viewHistory] ++
   (["require_partition_filter", "partition_expiration_days", "default_rounding_mode", "enable_change_history"].map fun k =>
     .option ("bigquery.additionalOptions." ++ k) k ["materialized view"]) ++
   viewLacks.map fun k => .option ("bigquery.additionalOptions." ++ k) k ["view"]

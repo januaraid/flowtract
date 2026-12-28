@@ -188,6 +188,7 @@ def SelfRead.statement : SelfRead → Matter
 
 /-- 意味: ノードがクエリの前後に送る文が、まだ在ると分からない所で自分のテーブルを読むか変えることについて、分かること。 -/
 def ownStatementText (n : RawNode) (c : SelfRead) : String :=
+  if n.kind.computed then Translate.ownViewNamed n.name else
   "a statement that is sent before or after the query of " ++ n.name ++ " reads or changes this table itself, " ++
     (match c with
     | .absentFails => "and nothing in the artifact is seen to make the table first. In a run without the table it always fails; where the table is there, it finds the rows of earlier runs. Whether the table exists is not known from the artifact."

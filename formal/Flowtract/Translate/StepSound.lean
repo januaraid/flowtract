@@ -641,7 +641,7 @@ theorem Origin.own {snap : Bool} {desk : String → Desk} {ages tables : List Sc
 
 /-- 意味: ノードの読み取りに渡すもの。 -/
 def deskOf (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table) (n : RawNode) : String → Desk :=
-  fun path => ⟨ds, rs, tables, cs, env, n.name, path, jobPlaces n path, n.creations, authored n, n.ordering⟩
+  fun path => ⟨ds, rs, tables, cs, env, n.name, path, jobPlaces n path, n.creations, authored n, n.ordering, n.kind.computed⟩
 
 /-- 意味: 1 つのテーブルについての宣言が、`tables` の中に 2 通り無いこと。 -/
 def Sole (tables : List Schema.Table) : Prop := ∀ t ∈ tables, ∀ u ∈ tables, t.table = u.table → t = u

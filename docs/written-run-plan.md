@@ -58,7 +58,7 @@ theorem verified_written (i : Input) (L : Project)
 | 1 つの文を、いくつもの問い合わせとして読んだとき、どれも同じ時点を読む | `splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j` | 定理（そのような文を `Says` の形に加え、時点を共有させる） | 残る。警告 `statement_in_parts` がノードの名前を挙げる |
 | 期限で消える行のために加えた文が、書かれたスクリプトの結果を失わせない | 仮定ではなくなった | 済み：`WearPlan.conveys`。期限つきの依存先の内容の形は、変換が `wearsKnown` を計算する | 済。形の分からないノードは、警告 `works_on_copy` が名前を挙げる |
 | ほかの者も書くテーブルの写しで働かない | `copyWarning n.name ∉ d.warnings` | 定理（写しを加える形。3 の 3 の残り） | 残る。それまで、警告 `works_on_copy` がノードの名前を挙げる |
-| 前のノードの書いた行と、スクリプトの前から在る行が、文と文の間に期限で消えない | `W.Still`、`W.Views`。前のノードの内容 `its` は、文の間で変わらない | 時点ごとの内容の違いとして述べ、走査ごとに欠けてよい行と、最初の文の前の DELETE に含める | 残る（6 の段 3）。スクリプト自身の書いた行は済：`Code.Run`（`World.gone`）から `step_said_run`、`step_live_run` まで。前提は `Overdue` |
+| 前のノードの書いた行と、スクリプトの前から在る行が、文と文の間に期限で消えない | 仮定ではなくなった | 済み：読むだけのテーブルは `Elapsed`、前から在る対象のテーブルは `Opened`、書かれたスクリプトの側は 2 つを合わせた `Aged`（`step_written_run` から `step_live_run` まで）。行が期限を過ぎていることは `Elapsed` の中と `Overdue` が述べる | 済。写しで働きうるノード（警告 `works_on_copy`）では、行の消えない実行だけを述べる |
 | 1 つの文が、行の消える前と後の両方を見ることはない | `History.one` | 信頼境界（BigQuery の文は 1 つの時点を読む） | 述べてある |
 | スクリプトの読むビューが、書くテーブルに依存しない | `World.Still` | 済み：変換が `viewsBefore` を計算し、`step_live_run` が証明する | 無くなった。ビューが書くテーブルを指すノードは、断る（`viewsFault?`） |
 | ノードの送るジョブが 1 つである | `texts.length ≤ 1` | なくす（ジョブを順につなぐ） | 残る。それまで、警告 `several_jobs` がノードの名前を挙げる（`step_one_job`） |
@@ -73,6 +73,7 @@ theorem verified_written (i : Input) (L : Project)
 | 後の文の時刻が、前の文の時刻より早くならない | `Rises` | 示す前提（公式文書に無い。答えの文に名前を挙げた） | 済 |
 | 構文木と、解析器の答えが、書かれた文字列を表す | `Says`、`t.parsed` | 信頼境界 | 述べてある |
 | 送る文が、枠組みの標準の文である。閉包の外の者が書かない。ノードがどれも成功する順に実行される | 示す前提 | 示す前提 | 済 |
+| 1 つの式や文の中で、終わり方が黙って消えない | `Reference.lean` の頭書き（`Expr.Ev`、`Stmt.Ev`、`Step.Ev` の中では、部分の値のうち、残りに終わり方が無いものは、終わり方のある値と並べば、`unknown` にならずに消える。INSERT、UPDATE、DELETE、MERGE も同じ） | 定理（受け付ける形では、部分のどの値にも、残りの終わり方がある）か、参照の側で `unknown` にする規則 | 残る。形ごとの「`unknown` が無い、終わらない実行が無い」（`docs/whole-run-design.md` の X1）と一緒に扱う |
 
 引き受けるものの決まっていない仮定は、`Outcome.unknown` のうち、定理の無い形のものである。新しい仮定が要ると分かったら、この表に、引き受けるものとともに加える。
 
@@ -91,7 +92,7 @@ BigQuery は、スクリプト自身か前のノードの書いた行が、文�
 
 1. 読んだ文の並び（`Script.Skips`）の文のそれぞれの後に、行の損失（`Command.Fades`）を許し、検証の対象の並びがそれを含むことを示す（済。`Script.read_written`、`script_read`、`Conveys.runs`）。どの行が消えていてよいかは、書き加えた DELETE が消してよいことで述べる（`MayGo`）。
 2. 変数と分岐のある並び（`Original.Ev`、`Parts.Does`、`written_permits`、`JobsRead`）に、同じ損失を足す。変数のテーブルからは、行は消えない（済。`Original.Wears`、`Original.Wears.skips`）。
-3. ノードまで（`turned_lines`、`KeepsLines`、`step_branches_run`、`verified_branches`）。スクリプトの書いたテーブルについては済（`Lapsing`、`LossPlaces`。消えうるテーブルは `Lapses` が述べる）。前のノードと、スクリプトの前からある対象の行が消えることは、時点ごとの内容の違いとして述べ、走査ごとに欠けてよい行（`Finds`）と、最初の文の前の DELETE に含める。
+3. ノードまで（`turned_lines`、`KeepsLines`、`step_branches_run`、`verified_branches`）。（済。スクリプトの書いたテーブルは `Lapsing`、`LossPlaces` で、消えうるテーブルは `Lapses` が述べる。前のノードの書いたテーブルと入力の行が消えることは、文の意味ごとの内容の違い `Elapsed` として述べ、走査ごとに欠けてよい行に含める。スクリプトの前から在る対象の行は、最初から状態に置き（`Opened`）、最初の文の前の DELETE に含める。）
 4. 参照の意味。`World.During` の前に、その時刻までに消えていてよい行の損失を置く。どの行が消えていてよいかは `World` の新しい欄で、宣言した期限との対応は、示す前提である。葉の証明は、損失の前後で `Like` が保たれることを 1 度使う。（済。`World.gone`、`Level`、`lapsing_gone`）
 5. 時刻。書き加えた DELETE の時点は、次に実行する文の時点とする（`Rising` を保つ）。（済。`timeAt`、最後の文の後は、書かれた実行の終わりの時刻）
 
@@ -105,5 +106,9 @@ BigQuery は、スクリプト自身か前のノードの書いた行が、文�
 - 開いているトランザクションの中では、行は消えない。始まりの前（`World.Started`）と、終わりの後に消える。根拠は、公式文書のスナップショット分離で、期限の場合を名指しする文は無いので、`transactionNote` が挙げる。`ROLLBACK` で終わるものは、中の実行を、消えない周り（`World.still`）の実行に移して証明する（`ReferenceCalm.lean`）。
 - `gone` は、文の時刻で引く。トランザクションの外では、現在の時刻を返す関数の時刻と、文の始まる時刻は同じなので、時刻は場所ごとに 1 つで足りる。
 - `Lapsing` の `MayGo` は、書き加えた DELETE の時点で期限を過ぎていることを求める。その時点を、次の文の時刻とする（段 5）。
+
+前から在る対象の行を、外の内容ではなく状態に置く理由: 外の内容の違いは、読むたびに独立に欠けてよい、としか言えない。対象の行は、消えたら戻らず、後の文が書き足す行と合わせて残るので、書いた行と同じ扱いが要る。
+
+期限つきのテーブルの上のビュー: ビューの問い合わせは、読む文の時点で計算され、その走査は、消えうる行が欠けてよいものに替えてある（`Stmt.lossy`）。だから、ビューについて新しい仮定は要らない（`World.ViewsBut`）。読んだ時点の結果を写し取ったビューは対象だけで、それを読むノードは無い。
 
 これらは、`ReferenceSim.lean`、`ReferenceStraight.lean`、`ReferenceJoin.lean`、`ReferenceNodes.lean` と、葉の証明のファイルに触れる。`docs/script-forms.md` の表で「独立」とした形の、新しいファイルには触れない。

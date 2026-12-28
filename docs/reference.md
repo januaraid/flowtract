@@ -161,7 +161,8 @@ rev = "lean-v<version of your flowtract>"     # flowtract init writes it, flowtr
 ```
 
 `flowtract upgrade --project <dir>` reports what to change for the
-release you run (and the steps for the specification, the contracts and the proofs), and changes
+release you run (and the steps for the specification, the contracts and the proofs, for what changed
+since the development build before it; of older projects the remaining errors are corrected by hand), and changes
 `lakefile.toml` and `lean-toolchain` only with `--apply yes`.
 
 The revision must be the release your `flowtract` comes from: `verify` compares the
@@ -396,7 +397,7 @@ itself is valid.
 - `init` writes `flowtract.toml`, `lakefile.toml`, which requires the Lean package of the release,
   `lean-toolchain` and empty modules, and places the compiled modules of the package that the release
   carries. It overwrites nothing.
-- `upgrade` also reports how the writing of specifications changed. With `--apply yes` it changes the
+- `upgrade` also reports the steps for what changed since the development build before it. With `--apply yes` it changes the
   requirement of the Lean package and `lean-toolchain`, and places the compiled modules of the package;
   what was compiled for the earlier release is moved aside, never deleted; nothing else is changed.
 - `check`: exit code 0 means that no problem was found, never a verification. A confirmed
@@ -989,7 +990,7 @@ same numbers in `trustBoundary` of `--format json`:
 6. That the real external functions, models and services satisfy their contracts
 7. That a program that makes a table (Python, own materialization, compiled at run time) satisfies the contract of that table
 8. That BigQuery stores no NULL array, no array with a NULL element and no -0.0 in a table (a view can show them), and that no requirement needs 0.0 and -0.0 told apart
-9. That seven rules on which the documentation says nothing are what BigQuery does: rounding of AVG, rows without a partner used as values, the value shown for a group, arguments of SQL functions, their time zone, the rounding of elements of an array, what the subqueries of a statement that changes rows read
+9. That nine rules on which the documentation says nothing are what BigQuery does: rounding of AVG, rows without a partner used as values, the value shown for a group, arguments of SQL functions, their time zone, the rounding of elements of an array, what the subqueries of a statement that changes rows read, how often the array of UNNEST and the arguments of a function for each row are computed
 10. That BigQuery treats INTERVAL values finer than a microsecond as it was observed to: which calculations cut them, and which fail
 11. That the framework sends the statements that were translated, which no compiled artifact holds
 12. That dbt adds the filter of a microbatch as Flowtract writes it; which batches ran is not known

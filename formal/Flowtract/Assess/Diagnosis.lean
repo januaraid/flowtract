@@ -1181,7 +1181,7 @@ def writtenElsewhere (p : Project) (n : RawNode) (o : Obstacle) : Obstacle :=
     let sqls := n.runs.sqls.map (·.2) ++ (if n.kind == .operation then n.compiledSql.toList else [])
     if t == n.name && n.kind != .operation then
       let c := selfRead (p.runsAfter n.name) p.writers n .create
-      { o with feature := .matter c.statement, detail := ownStatementText n c }
+      { o with feature := .matter (if n.kind.computed then .statement else c.statement), detail := ownStatementText n c }
     else if sqls.any fun s => (writtenTables true (GoogleSql.Tree.tokensSeen s.toList)).contains (Feature.upper t) then
       if t == n.name then { o with feature := .matter .statement, detail := Translate.ownAbsent n.name }
       else if n.kind == .operation then { o with feature := .matter .unknownTable, detail := "the operation writes the table " ++ t ++ ", which the project neither makes nor declares: declare it, with its schema" }
@@ -1308,7 +1308,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
           let sent := if n.kind.computed then { n with contract := [] } else n
           let run : Adapter.RunPath × List String := if path = "create" || n.incremental.isNone then (.create, []) else (if path = "incremental" then .incremental else .refresh, cols.map (·.1))
           (((sent.jobs (sent.destination run.2) run.1).getD [])[j]?).elim [] (addedItems
-            ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering⟩ j)
+            ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering, n.kind.computed⟩ j)
         let stated := ((statementTrees p.descriptors pool n.name added).flatMap (Walk.features D)).eraseDups
         let called := (d.calls.map fun c => Feature.ofSqlFunction c.fn).eraseDups
         .done ((parts.map fun q => { q with
@@ -1321,7 +1321,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
              leaves := (Translate.leftTables n.name d.source).map (Translate.faded d.fading) : PartReport }],
           wronglyDeclared p n.name d.source ++ ((Translate.otherDefinition? p.hooked p.contracts [d]).map fun x => (⟨.matter .missingContract, some .statements, .analysis, x.2.2, []⟩ : Obstacle)).toList)
       | .error stop =>
-        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering⟩
+        let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering, n.kind.computed⟩
         let sent := if n.kind.computed then { n with contract := [] } else n
         let texts (cols : List String) (path : Adapter.RunPath) : List String := (sent.jobs (sent.destination cols) path).getD []
         let start := GoogleSql.Tree.Scope.start n.name none (Translate.aroundTables n tables)
@@ -1942,7 +1942,7 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
   if Translate.queryOnly n then none else
   let tables := statementTables p done n
   let env := (Translate.treeDecls (p.visible tables) p.contracts).env
-  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering⟩
+  let desk (responses : List Response) (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering, n.kind.computed⟩
   let responses := scriptAnswers pool n.name
   let asked (r : Translate.Request) := (r.id, r.entry, r.payload)
   let sent := if n.kind.computed then { n with contract := [] } else n

@@ -1047,6 +1047,13 @@ def ownReadWays (name : String) : String :=
     "Or make an empty table first, in a statement before the query (pre_operations of Dataform, a pre-hook of dbt): CREATE TABLE IF NOT EXISTS " ++ name ++
     ", with the columns the query gives, in their order, and the PARTITION BY and CLUSTER BY that the table has. Flowtract then reads the statements for a run without the table and for a run with it"
 
+/-- Neither way out of `ownReadWays` fits a view: it has no update, and an empty table under its name would stand in its way.
+
+意味: ビュー `name` の、クエリより前に送る文が、そのビュー自身を読むか変えることを述べる、断る理由の見出し。 -/
+def ownViewNamed (name : String) : String :=
+  "a statement sent before the query of " ++ name ++ ", which is a view, reads or changes the view itself: in the first run there is no view yet, and the statement fails; later it would find the view of an earlier run. " ++
+    "A statement before the query of a view must not name the view: let it read the tables that the query of the view reads, or leave it out"
+
 /-- 意味: 自分のテーブルを読むクエリを断る理由。 -/
 def ownReadText (name : String) : String :=
   "the query reads " ++ name ++ ", the table of this node itself. That is valid once the table is there, but nothing makes it before the query in the first run, which fails. " ++ ownReadWays name
