@@ -49,6 +49,11 @@ def InSight.addAll (S : InSight) (es : List (String × Scan)) : InSight := es.fo
 /-- 意味: 並べ替えの項目の列が、外側の行か、いまの行にあること。 -/
 def OrderItem.In (O C : List ColId) (i : OrderItem) : Prop := if i.correlated then i.col.id ∈ O else i.col.id ∈ C
 
+/-- 意味: 窓関数の並べ替えの列が、外側の行の列 `O` か、そこまでに在る列 `C` であること。窓関数は、書いた順に 1 列ずつ加わる。 -/
+def OrdersIn (O : List ColId) : List ColId → List WinSpec → Prop
+  | _, [] => True
+  | C, (_, is, c, _) :: ws => (∀ i ∈ is, i.In O C) ∧ OrdersIn O (C ++ [c.id]) ws
+
 /-- 意味: IF と CASE の引数の数が、書き方に合うこと。値の無い CASE は、WHEN と THEN の組と ELSE で奇数、値のある CASE は、その前に値が 1 つ。 -/
 def lazyShape (f : Fn) (n : Nat) : Prop :=
   (f.name = "GoogleSQL:if" → n = 3) ∧ (f.name = "GoogleSQL:$case_no_value" → n % 2 = 1) ∧ (f.name = "GoogleSQL:$case_with_value" → n % 2 = 0 ∧ 0 < n)
@@ -101,7 +106,7 @@ def Wins.Fits (M : Meaning) (is : List OrderItem) : InSight → List ColId → L
   | S, O, C, (_, .mk f t as d n fr) :: ws => ((Win.mk f t as d n fr).Shaped M is ∧ Exprs.Fits M True S O C as) ∧ Wins.Fits M is S O C ws
 def Groups.Fits (M : Meaning) : InSight → List ColId → List ColId → List WinGroup → Prop
   | _, _, _, [] => True
-  | S, O, C, .mk _ is fs :: gs => ((∀ i ∈ is.getD [], i.In O C) ∧ Wins.Fits M (is.getD []) S O C fs) ∧ Groups.Fits M S O C gs
+  | S, O, C, .mk _ is fs :: gs => Wins.Fits M (is.getD []) S O C fs ∧ Groups.Fits M S O C gs
 def Args.Fits (M : Meaning) : InSight → List ColId → List TvfArg → Prop
   | _, _, [] => True
   | S, O, .scalar a :: as => a.Fits M S O [] ∧ Args.Fits M S O as
@@ -134,7 +139,7 @@ def Scan.Fits (M : Meaning) : InSight → List ColId → Scan → Prop
   | S, O, .project h cs i => (i.Fits M S O ∧ Computed.Fits M S O i.head.ids cs) ∧ h.ids ⊆ i.head.ids ++ cs.map (·.1.id)
   | S, O, .join h k l r on _ => (l.Fits M S O ∧ r.Fits M S O ∧ Expr.Fits? M S O (l.head.ids ++ r.head.ids) on) ∧ k ∈ ["INNER", "LEFT", "RIGHT", "FULL"] ∧ h.ids ⊆ l.head.ids ++ r.head.ids
   | S, O, .aggregate h i ks as => (i.Fits M S O ∧ Computed.Fits M S O i.head.ids ks ∧ Aggs.Fits M S O i.head.ids as) ∧ h.ids ⊆ ks.map (·.1.id) ++ as.map (·.1.id)
-  | S, O, .analytic h i gs => (i.Fits M S O ∧ Groups.Fits M S O i.head.ids gs) ∧ h.ids ⊆ i.head.ids ++ (gs.flatMap WinGroup.flat).map (·.2.2.1.id)
+  | S, O, .analytic h i gs => (i.Fits M S O ∧ Groups.Fits M S O i.head.ids gs ∧ OrdersIn O i.head.ids (gs.flatMap WinGroup.flat)) ∧ h.ids ⊆ i.head.ids ++ (gs.flatMap WinGroup.flat).map (·.2.2.1.id)
   | S, O, .setOp h k is => Inputs.Fits M h.cols.length S O is ∧ (k = "UNION_ALL" ∨ k = "UNION_DISTINCT" ∨ ((k = "INTERSECT_DISTINCT" ∨ k = "EXCEPT_DISTINCT") ∧ is ≠ []))
   | S, O, .recursive h b st => Inputs.Fits M h.cols.length S O b ∧ Inputs.Fits M h.cols.length (S.bind h.cols.length) O st
   | S, O, .array h i as cs off on _ => (Scan.Fits? M S O i ∧ Exprs.Fits M True S O (i.elim [] (·.head.ids)) as ∧
@@ -320,13 +325,13 @@ theorem framed_run {is : List OrderItem} {f : Fn} {t : Ty} {as : List Expr} {d :
         · exact ⟨_, .placeErr h1 hg hi h3 h4⟩
       · obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1 e; exact framed y hy hf
 
-theorem windows_run (ho : Supplied O o) : ∀ {ws : List (List (Col × Bool) × List OrderItem × Col × Win)} {A : List ColId} {l : List Asn}, C ⊆ A → (∀ r ∈ l, Supplied A r) →
-    (∀ w ∈ ws, (∀ i ∈ w.2.1, i.In O C) ∧ ∀ part : List Asn, (∀ r ∈ part, Supplied C r) → ∃ res, Win.Ev M x o w.2.1 w.2.2.2 part res) →
+theorem windows_run (ho : Supplied O o) : ∀ {ws : List (List (Col × Bool) × List OrderItem × Col × Win)} {A : List ColId} {l : List Asn}, C ⊆ A → (∀ r ∈ l, Supplied A r) → OrdersIn O A ws →
+    (∀ w ∈ ws, ∀ part : List Asn, (∀ r ∈ part, Supplied C r) → ∃ res, Win.Ev M x o w.2.1 w.2.2.2 part res) →
     ∃ res, Wins.Ev M x o ws l res ∧ ∀ k, res = .ok k → ∀ r ∈ k, Supplied (A ++ ws.map (·.2.2.1.id)) r
-  | [], _, _, _, hl, _ => ⟨_, .nil, by rintro _ ⟨⟩; simpa using hl⟩
-  | (p, is, c, f) :: ws, A, l, hA, hl, h => by
-    obtain ⟨hi, hw⟩ := h _ (.head _)
-    obtain ⟨parts, hp⟩ := partitioned_exists (P := Supplied C) (fun l hl => arranged_supplied ho hi hl) p fun r hr => (hl r hr).mono hA
+  | [], _, _, _, hl, _, _ => ⟨_, .nil, by rintro _ ⟨⟩; simpa using hl⟩
+  | (p, is, c, f) :: ws, A, l, hA, hl, hi, h => by
+    have hw := h _ (.head _)
+    obtain ⟨parts, hp⟩ := partitioned_exists (P := Supplied A) (fun l hl => arranged_supplied ho hi.1 hl) p hl
     have hm : ∀ q ∈ parts, ∀ r ∈ q, r ∈ l := fun q hq r hr => hp.1.mem_iff.1 (List.mem_flatten.2 ⟨q, hq, hr⟩)
     obtain ⟨res, h5, h6⟩ := parts_run (M := M) (x := x) (o := o) (is := is) (c := c) (f := f) (parts := parts) fun q hq => hw q fun r hr => (hl r (hm q hq r hr)).mono hA
     cases res with
@@ -334,7 +339,7 @@ theorem windows_run (ho : Supplied O o) : ∀ {ws : List (List (Col × Bool) × 
     | ok l' =>
       obtain ⟨res, h7, h8⟩ := windows_run ho (ws := ws) (A := A ++ [c.id]) (l := l') (fun i hi => List.mem_append_left _ (hA hi)) (fun r hr => by
         obtain ⟨q, hq, a, ha, v, rfl⟩ := h6 l' rfl r hr
-        exact (hl a (hm q hq a ha)).append (.of (by simp))) fun w hw => h w (.tail _ hw)
+        exact (hl a (hm q hq a ha)).append (.of (by simp))) hi.2 fun w hw => h w (.tail _ hw)
       exact ⟨_, .cons hp h5 h7, by simpa using h8⟩
 
 theorem case_shape {r : Asn} (v : Value) : ∀ {as : List Expr}, as.length % 2 = 1 → (∀ a ∈ as, ∃ res, Expr.Ev M x o r a res) → ∃ res, Case.Ev M x o r v as res
@@ -772,13 +777,13 @@ termination_by structural a => a
 
 theorem Groups.outcome {S : InSight} {x : Ctx} (hS : S.At M x) {O C : List ColId} {o : Asn} (ho : Supplied O o) :
     ∀ (gs : List WinGroup), Groups.Meets (.answered M T) gs → Groups.Fits M S O C gs → ∀ w ∈ gs.flatMap WinGroup.flat,
-      (∀ i ∈ w.2.1, i.In O C) ∧ ∀ part : List Asn, (∀ r ∈ part, Supplied C r) → ∃ res, Win.Ev M x o w.2.1 w.2.2.2 part res
+      ∀ part : List Asn, (∀ r ∈ part, Supplied C r) → ∃ res, Win.Ev M x o w.2.1 w.2.2.2 part res
   | .mk p is fs :: gs, hm, h, w, hw => by
     simp only [Groups.Meets] at hm
     simp only [Groups.Fits] at h
     rcases List.mem_append.1 (by simpa only [List.flatMap_cons] using hw) with hw | hw
     · obtain ⟨f, hf, rfl⟩ := List.mem_map.1 hw
-      exact ⟨h.1.1, fun part hr => Wins.outcome hS ho fs hm.1 h.1.2 f hf part hr⟩
+      exact fun part hr => Wins.outcome hS ho fs hm.1 h.1 f hf part hr
     · exact Groups.outcome hS ho gs hm.2 h.2 w hw
 termination_by structural a => a
 
@@ -905,7 +910,7 @@ theorem Scan.outcome {S : InSight} {x : Ctx} (hS : S.At M x) {O : List ColId} {o
     simp only [Scan.Meets] at hm
     simp only [Scan.Fits] at h
     refine .sub (.head _) (Scan.outcome hS ho i hm.1 h.1.1) fun l h4 h5 => ?_
-    obtain ⟨res, h6, h7⟩ := windows_run (M := M) (x := x) ho (fun _ h => h) h5 (Groups.outcome hS ho gs hm.2 h.1.2)
+    obtain ⟨res, h6, h7⟩ := windows_run (M := M) (x := x) ho (fun _ h => h) h5 h.1.2.2 (Groups.outcome hS ho gs hm.2 h.1.2.1)
     cases res with
     | error e => exact .err (.analyticErr h4 h6)
     | ok k => exact .pass (fun l' => .analytic h4 h6) h.2 (h7 k rfl)

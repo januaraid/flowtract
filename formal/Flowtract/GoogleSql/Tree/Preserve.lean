@@ -83,13 +83,13 @@ theorem subquery_ok {W : Withs} {O : Outer} {cur : Slots} {t : Ty} {kind : Strin
 theorem sorted_order_ok {W : Withs} {O : Outer} {hd : Head} {i : Scan} {is : List OrderItem} {P : OrderedPlan} (h : (Scan.orderBy hd i is).sorted D W O = .ok P) :
     hd.ordered = true ∧ ∃ q, i.conv D W O = .ok q ∧ ∃ os, orderExprs O (slots q.cols) is = .ok os ∧ P = ⟨shown hd.cols (slots q.cols), q.rel, os⟩ := by
   simp only [Scan.sorted, bind_ok, bad_else, Except.ok.injEq] at h
-  obtain ⟨h1, q, h2, os, h3, rfl⟩ := h
+  obtain ⟨h1, q, h2, os, h3, -, rfl⟩ := h
   exact ⟨by simpa using h1, q, h2, os, h3, rfl⟩
 
 theorem sorted_limit_ok {W : Withs} {O : Outer} {hd : Head} {i : Scan} {c off : Option Expr} {P : OrderedPlan} (h : (Scan.limit hd i c off).sorted D W O = .ok P) :
     hd.ordered = true ∧ ∃ n r, limitSpan c off = .ok n ∧ i.sorted D W O = .ok r ∧ P = ⟨shown hd.cols r.cur, .limit r.order n r.rel, r.order⟩ := by
   simp only [Scan.sorted, bind_ok, bad_else, Except.ok.injEq] at h
-  obtain ⟨h1, n, h3, r, h4, rfl⟩ := h
+  obtain ⟨h1, n, h3, r, h4, -, rfl⟩ := h
   exact ⟨by simpa using h1, n, r, h3, h4, rfl⟩
 
 theorem sorted_project_ok {W : Withs} {O : Outer} {hd : Head} {i : Scan} {cs : List (Col × Expr)} {P : OrderedPlan} (h : (Scan.project hd cs i).sorted D W O = .ok P) :
@@ -97,9 +97,36 @@ theorem sorted_project_ok {W : Withs} {O : Outer} {hd : Head} {i : Scan} {cs : L
       separateIds (r.cur.filterMap id) (cs.map (·.1)) = true ∧
       P = ⟨shown hd.cols (r.cur ++ slots (cs.map (·.1))), .project ((List.range r.cur.length).map .col ++ es) (hoist hs r.cur.length r.rel), r.order⟩ := by
   simp only [Scan.sorted, bind_ok, bad_else, Except.ok.injEq] at h
-  obtain ⟨h1, r, h2, ⟨es, hs⟩, h3, h4, rfl⟩ := h
+  obtain ⟨h1, r, h2, ⟨es, hs⟩, h3, h4, -, rfl⟩ := h
   simp only [Bool.or_eq_true, Bool.not_eq_eq_eq_not, Bool.not_true, not_or, Bool.not_eq_false] at h4
   exact ⟨by simpa using h1, r, es, hs, h2, h3, h4.1, h4.2, rfl⟩
+
+/-! The columns such a scan passes on are among those it has. -/
+
+theorem headIn_iff {cols : List Col} {cur : Slots} : headIn cols cur = true ↔ ∀ c ∈ cols, some c ∈ cur := by simp [headIn]
+
+theorem sorted_order_in {W : Withs} {O : Outer} {hd : Head} {i : Scan} {is : List OrderItem} {P : OrderedPlan} (h : (Scan.orderBy hd i is).sorted D W O = .ok P) :
+    ∀ c ∈ hd.cols, some c ∈ slots i.head.cols := by
+  simp only [Scan.sorted, bind_ok, bad_else, Except.ok.injEq] at h
+  obtain ⟨_, q, h2, _, _, h3, _⟩ := h
+  rw [conv_cols h2] at h3
+  exact headIn_iff.1 (by simpa using h3)
+
+theorem sorted_limit_in {W : Withs} {O : Outer} {hd : Head} {i : Scan} {c off : Option Expr} {P : OrderedPlan} (h : (Scan.limit hd i c off).sorted D W O = .ok P) :
+    ∀ r, i.sorted D W O = .ok r → ∀ c ∈ hd.cols, some c ∈ r.cur := by
+  simp only [Scan.sorted, bind_ok, bad_else, Except.ok.injEq] at h
+  obtain ⟨_, _, _, r, h2, h3, _⟩ := h
+  intro r' h'
+  obtain rfl := Except.ok.inj (h2.symm.trans h')
+  exact headIn_iff.1 (by simpa using h3)
+
+theorem sorted_project_in {W : Withs} {O : Outer} {hd : Head} {i : Scan} {cs : List (Col × Expr)} {P : OrderedPlan} (h : (Scan.project hd cs i).sorted D W O = .ok P) :
+    ∀ r, i.sorted D W O = .ok r → ∀ c ∈ hd.cols, some c ∈ r.cur ++ slots (cs.map (·.1)) := by
+  simp only [Scan.sorted, bind_ok, bad_else, Except.ok.injEq] at h
+  obtain ⟨_, r, h2, _, _, _, h3, _⟩ := h
+  intro r' h'
+  obtain rfl := Except.ok.inj (h2.symm.trans h')
+  exact headIn_iff.1 (by simpa using h3)
 
 theorem joinOf_ok {kind : String} {p q : Plan} {j : Core.JoinKind × Plan × Plan} (h : joinOf kind p q = .ok j) :
     (∃ k, j = (k, p, q) ∧ ((kind = "INNER" ∧ k = .inner) ∨ (kind = "LEFT" ∧ k = .left) ∨ (kind = "FULL" ∧ k = .full))) ∨

@@ -333,6 +333,14 @@ def looseStamp (last : Bool) : List Token → Bool
   | t :: ts => t == .word "TIMESTAMP" || looseStamp (t == .word "AS") ts
   | [] => false
 
+/-- **The expression of a value for a TIMESTAMP variable.** Flowtract writes `SELECT CAST(e AS TIMESTAMP), (e)` for it (`Script.valueText`, `measuredText`). Nothing reads the outer cast but the column itself, so the answer shows whatever it does: as a cast, or as a constant of the
+type TIMESTAMP. Its word says nothing more, and only the words of `e` are asked.
+
+意味: 字句の並び `ts` が、式 1 つを TIMESTAMP に変換した列と、同じ式の列だけを選ぶ文なら、その式の字句。ほかの文では、`ts` のまま。 -/
+def assignedValue (ts : List Token) : List Token :=
+  let e := (ts.drop 3).take ((ts.length - 9) / 2)
+  if ts = [.word "SELECT", .word "CAST", .sign '('] ++ e ++ [.word "AS", .word "TIMESTAMP", .sign ')', .sign ',', .sign '('] ++ e ++ [.sign ')'] then e else ts
+
 /-- 意味: 型に TIMESTAMP のある定数 `l` が、NULL か、タイムゾーンまで書いた文字列 1 つで書かれていること。 -/
 def stampNamed (sql : String) (l : Msg) : Bool :=
   nullLiteral l || match (placeOf l).bind (textAt sql) |>.bind (tokens ·.toList) with
@@ -342,13 +350,17 @@ def stampNamed (sql : String) (l : Msg) : Bool :=
 /-- **Every way in which a time zone could be left out of a TIMESTAMP that is written or converted**, except a constant that is written as one text with its offset or zone: a cast with a TIMESTAMP anywhere in it, a constant with a TIMESTAMP in its type, or the word TIMESTAMP in the text, without which no constant has gone
 through a TIMESTAMP (or a text that cannot be taken apart). The word before `DEFAULT` is the type of a variable or a column; a constant there has the type itself.
 
-意味: 文に、TIMESTAMP の型の変換か、タイムゾーンまで書いた文字列 1 つではない TIMESTAMP の定数か、そのような定数の始まりでない TIMESTAMP の語があること。 -/
+意味: 文に、TIMESTAMP の型の変換か、タイムゾーンまで書いた文字列 1 つではない TIMESTAMP の定数か、そのような定数の始まりでない TIMESTAMP の語があること。変数に入れる値を計算する文では、語は、書かれた式にあるものだけを見る。 -/
 def writesStamp (sql : String) (m : Msg) : Bool :=
-  (castsOf m).any hasTimestamp || (literals m).any (fun l => hasTimestamp l && !stampNamed sql l) || ((tokens sql.toList).map (looseStamp false)).getD true
+  (castsOf m).any hasTimestamp || (literals m).any (fun l => hasTimestamp l && !stampNamed sql l) || ((tokens sql.toList).map fun ts => looseStamp false (assignedValue ts)).getD true
 
 example : ["ts < TIMESTAMP '2024-01-31 00:00:00+09'", "SELECT TIMESTAMP '2024-01-31 00:00:00 UTC'", "DECLARE x TIMESTAMP DEFAULT f()"].all (fun s => ((tokens s.toList).map (looseStamp false)) == some false) ∧
     ["TIMESTAMP '2024-01-31'", "TIMESTAMP ''", "TIMESTAMP '2024-01-31 00:00:0\\x30'", "CAST('2024-01-31' AS TIMESTAMP)", "CAST('2024-01-31' AS TIMESTAMP) default", "TIMESTAMP(x)"].all
       (fun s => ((tokens s.toList).map (looseStamp false)) == some true) := by
+  decide +kernel
+
+example : [("SELECT CAST((SELECT MAX(ts) FROM t) AS TIMESTAMP), ((SELECT MAX(ts) FROM t))", false), ("SELECT CAST(TIMESTAMP(d) AS TIMESTAMP), (TIMESTAMP(d))", true), ("SELECT CAST(a AS TIMESTAMP), (b)", true)].all
+    (fun s => ((tokens s.1.toList).map fun ts => looseStamp false (assignedValue ts)) == some s.2) := by
   decide +kernel
 
 /-- 意味: 文のどこかに DATETIME があること。答えのどこかの型か、文に書かれた語による。引用符か注釈の閉じていない文では、あるものとする。 -/

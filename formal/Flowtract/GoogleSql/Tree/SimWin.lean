@@ -20,12 +20,6 @@ variable {D : Decls} {w : World} {db : Source} {node : String} {ρo : Row} {M : 
   split
   · rename_i h; exact ⟨fun h' => by rw [bind_ok] at h'; obtain ⟨_, h', _⟩ := h'; simp at h', fun h' => absurd h h'.1⟩
   · rename_i h; exact ⟨fun h' => ⟨h, h'⟩, fun h' => h'.2⟩
-@[simp] theorem bad_else {c : Prop} [Decidable c] {r r' : String} {β γ : Type} {f : γ → V β} {y : V β} {b : β} :
-    (if c then (bad r r' >>= f) else y) = .ok b ↔ ¬ c ∧ y = .ok b := by
-  split
-  · rename_i h; exact ⟨fun h' => by rw [bind_ok] at h'; obtain ⟨_, h', _⟩ := h'; simp at h', fun h' => absurd h h'.1⟩
-  · rename_i h; exact ⟨fun h' => ⟨h, h'⟩, fun h' => h'.2⟩
-
 /-- The call of a function that gives a new value at every call has no arguments. -/
 theorem fresh_ok {D : Decls} {W : Withs} {O : Outer} {cur : Slots} {f : Fn} {as : List Expr} {es : List Core.Expr} {hs hs' : List Hoist} {g : Core.FreshFn}
     {s : Core.SqlType} {e : Core.Expr} (h1 : Exprs.conv D W O cur as = .ok (es, hs))
