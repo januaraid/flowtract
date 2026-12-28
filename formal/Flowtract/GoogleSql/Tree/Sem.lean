@@ -215,7 +215,8 @@ inductive ArgVal where
 * `tvf` — テーブル関数。名前と、シグネチャで決まる。3 つ目は、解析器が引数を述べたもので、渡された表の列の名前を持つ。
 * `apart` — 外部の処理が答える、行ごとの関数。式の中にあっても、式とは別に計算される。
 * `inside` — 関数の中に、呼び出しを囲む式とは別に計算される部分があり、その部分が、これらの位置の引数だけを使うこと。スクリプトの関数の本体に副問い合わせがあるとき。その部分の失敗は、関数
-  `Fn.inside` の結果として `scalar` が述べる。エンジンの関数には無い。 -/
+  `Fn.inside` の結果として `scalar` が述べる。エンジンの関数には無い。
+* `moment` — 文が、スクリプトの外のテーブルをいつの内容で見つけるかの番号。関数の意味ではなく、どの評価も読まない（`Meaning.Wider.moment`）。 -/
 structure Meaning where
   scalar : Fn → List Int → Ty → List Value → Except Err Value → Prop
   form : Fn → List Int → List (Except Err Value) → Except Err Value → Prop
@@ -226,6 +227,7 @@ structure Meaning where
   tvf : String → Sig → List Kept → List ArgVal → Except Err (List (List Value)) → Prop
   apart : Fn → Prop
   inside : Fn → List Nat → Prop := fun _ _ => False
+  moment : Nat := 0
 
 /-- The name begins like that of a read of a variable (`variablePrefix`), so no statement calls it.
 

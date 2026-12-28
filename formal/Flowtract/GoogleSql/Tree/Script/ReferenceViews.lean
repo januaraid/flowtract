@@ -32,9 +32,9 @@ def live (st : State) (T : Tables) (M : Meaning) : List (String × Item) → Tab
       | .view s => ∃ res, Stmt.Ev M (st.over (live st T M its)) s res ∧ r = res.map (·.map store)
     else live st T M its n r
 
-/-- 意味: 世界 `W` で、前からあるものを読むと、ビューはその時点で書いてあるものから計算されること。 -/
-def Reference.World.Views (W : Reference.World) (T : Tables) (its : List (String × Item)) (start : Names) : Prop :=
-  ∀ st M n, st.lookup n = none → ∀ r, W.before st M n r ↔ live st T M its (start.now n) r
+/-- 意味: 世界 `W` で、前からあるものを読むと、ビューはその時点で書いてあるものから計算されること。`T M` は、意味 `M` の文が見つける、外部の入力の内容。 -/
+def Reference.World.Views (W : Reference.World) (T : Meaning → Tables) (its : List (String × Item)) (start : Names) : Prop :=
+  ∀ st M n, st.lookup n = none → ∀ r, W.before st M n r ↔ live st (T M) M its (start.now n) r
 
 /-- 意味: 内容 `its` のどのビューも、テーブル `ws` のどれも指さないこと。 -/
 def ViewsOut (its : List (String × Item)) (ws : List String) : Prop := ∀ n s, (n, Item.view s) ∈ its → s.scan.only (unshown ws) = true ∧ unshown ws Core.workName = true
@@ -76,31 +76,11 @@ theorem live_same {ws : List String} {st : State} (hs : Reference.Wrote (· ∈ 
 
 変数:
 * `W` — スクリプトの周り
-* `T` — 外部の入力の内容
+* `T` — 文の意味ごとの、外部の入力の内容
 * `its` — 前のノードの内容
 * `start` — スクリプトの前に分かっていること
 * `ws` — スクリプトが書くテーブルの名前 -/
-theorem still_of_apart {W : Reference.World} {T : Tables} {its : List (String × Item)} {start : Names} {ws : List String} (hW : W.Views T its start) (h : ViewsOut its ws) :
-    W.Still (fun _ => True) (· ∈ ws) (before T its start) := fun st hs M n _ hn r => (hW st M n hn r).trans (live_same hs h _ r)
-
-/-- The views that a run leaves are those of its nodes. -/
-theorem Nodes.Ev.views {T : Tables} {M : String → Meaning} {its ns res} (h : Nodes.Ev T M its ns res) : ∀ {its'}, res = .ok its' → ∀ n s, (n, Item.view s) ∈ its' → (n, Item.view s) ∈ its ∨ ∃ y ∈ ns, y.isView = true ∧ y.stmt = s := by
-  induction h with
-  | nil => intro _ e n s hx; cases e; exact .inl hx
-  | view _ ih =>
-    intro _ e n s hx
-    rcases ih e n s hx with h | ⟨y, hy, h⟩
-    · rcases List.mem_cons.1 h with h | h
-      · cases h; exact .inr ⟨_, List.mem_cons_self, rfl, rfl⟩
-      · exact .inl h
-    · exact .inr ⟨y, List.mem_cons_of_mem _ hy, h⟩
-  | table _ _ ih =>
-    intro _ e n s hx
-    rcases ih e n s hx with h | ⟨y, hy, h⟩
-    · rcases List.mem_cons.1 h with h | h
-      · cases h
-      · exact .inl h
-    · exact .inr ⟨y, List.mem_cons_of_mem _ hy, h⟩
-  | fail => intro _ e; cases e
+theorem still_of_apart {W : Reference.World} {T : Meaning → Tables} {its : List (String × Item)} {start : Names} {ws : List String} (hW : W.Views T its start) (h : ViewsOut its ws) :
+    W.Still (fun _ => True) (· ∈ ws) (fun M => before (T M) its start M) := fun st hs M n _ hn r => (hW st M n hn r).trans (live_same hs h _ r)
 
 end Flowtract.GoogleSql.Tree

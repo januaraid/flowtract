@@ -14,6 +14,16 @@ def Asserted (k : Nat) (cs all : List Command) : Prop := ∃ a b, all = a ++ (cs
 
 theorem Asserted.same (cs : List Command) : Asserted 0 cs cs := ⟨[], [], by simp, rfl, nofun⟩
 
+/-- A check of a key is no part of the statement behind it. -/
+theorem Asserted.none_beside {k : Nat} {cs all : List Command} (h : Asserted k cs all) (hc : ∀ c ∈ cs, c.isBeside = false) : ∀ c ∈ all, c.isBeside = false := by
+  obtain ⟨a, b, rfl, -, hq⟩ := h
+  intro c hx
+  rcases List.mem_append.1 hx with hx | hx
+  · obtain ⟨q, rfl⟩ := hq c (List.mem_append_left _ hx); rfl
+  · rcases List.mem_append.1 hx with hx | hx
+    · exact hc c hx
+    · obtain ⟨q, rfl⟩ := hq c (List.mem_append_right _ hx); rfl
+
 open Core (Err)
 
 variable {E : String → Option Bool} {S : Meaning → Tables}

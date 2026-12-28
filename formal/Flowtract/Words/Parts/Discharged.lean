@@ -1,6 +1,7 @@
 import Flowtract.Words.Parts.Branches
 import Flowtract.Words.Parts.Added
 import Flowtract.Translate.StepBranches
+import Flowtract.Translate.ReferenceNodes
 import Flowtract.Verify.BranchesEstablished
 import Flowtract.Translate.ProgramTables
 import Flowtract.Translate.Replaces
@@ -64,6 +65,10 @@ reading_names Flowtract.Translate.step_scope_columns : "sha" => "SHA-256の計�
 reading_names Flowtract.Translate.step_spans : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_hands : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_replaces : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_phrase dcMoments (d : Translate.Delivered) (con : List GoogleSql.Core.Contract) (p : String → GoogleSql.Core.Branch) (raw : Adapter.RawNode) (tables : List Schema.Table) {U : Type} (H : String → Translate.FullTables U) (T : Nat → Translate.FullTables U) :
+    "時点ごとのテーブルの内容{T}が、契約{con}の下で、変換{d}の{raw}の文の見つけうるものであり、文から見えるテーブルが{tables}、パイプラインの文ごとの内容が{H}、テーブルの有無が{p}であること"
+  note "どの時点の内容も宣言のとおりで、前後の文が書くほかのテーブルは、そのノードの文の間、ほかの者に変えられない。読むだけの入力は、時点ごとに違ってよい。" := Translate.Delivered.Moments d con p raw tables H T
+reading_phrase dcOnePerStatement {β : Type} (cs : List GoogleSql.Tree.Command) (T : Nat → β) : "{cs}のどれもが、書かれた文の 1 つであるか、{T}がどの時点でも同じであること" := Translate.OnePerStatement cs T
 reading_names Flowtract.Translate.step_branches_run : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Verify.verified_branches : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.GoogleSql.Tree.Parts.exactly_does : "α" => "文の名前", "R" => "書かれた内容", "E" => "前からあるか", "S" => "前の内容"
