@@ -2211,29 +2211,24 @@ def addViewReads (d : Done) (vs : List (String × List (List String))) (x : Done
 意味: `ds` の論理ビューとマテリアライズドビュー（操作の作るビューも入る）ごとに、`d` のテーブルを絞らずに読むところ（ビューのビューを通すものも）と、その 1 つずつの、分割の列を持つビューの列の名前。読み手が、それらの列のどれかを絞らなければ、その読み取りは絞られない。`ds` は、依存先が先に並ぶ。 -/
 def viewReads (d : Done) (ds : List Done) : List (String × List (List String)) := ds.foldl (addViewReads d) []
 
-theorem viewReads_mem {d x : Done} {ds : List Done} {s : GoogleSql.Tree.Stmt} {ks : List String} (hx : x ∈ ds) (hs : x.asked? = some s)
-    (hk : ks ∈ s.openColumns d.raw.name (d.raw.filterOn.map ([·.toLower]))) : ∃ rs, (x.raw.name, rs) ∈ viewReads d ds ∧ ks ∈ rs := by
-  unfold viewReads
-  generalize ([] : List (String × List (List String))) = vs0
-  have keep : ∀ (l : List Done) (vs : List (String × List (List String))), vs ⊆ l.foldl (addViewReads d) vs := by
-    intro l
-    induction l with
-    | nil => exact fun _ _ h => h
-    | cons y l ih =>
-      refine fun vs p hp => ih _ ?_
-      unfold addViewReads
-      split
-      · exact List.mem_cons_of_mem _ hp
-      · exact hp
-  induction ds generalizing vs0 with
-  | nil => cases hx
-  | cons y l ih =>
-    rcases List.mem_cons.1 hx with rfl | hx
-    · refine ⟨((statesOf d.raw.name).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++ vs0.flatMap fun v => v.2.flatMap fun ks => s.openColumns v.1 (some ks)).eraseDups, keep l _ ?_, ?_⟩
-      · rw [addViewReads, hs]
-        exact List.mem_cons_self
-      · exact List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_flatMap.2 ⟨_, List.mem_cons_self, hk⟩))
-    · exact ih hx _
+theorem viewReads_last {d x : Done} {ds : List Done} : viewReads d (ds ++ [x]) = addViewReads d (viewReads d ds) x := by simp [viewReads]
+
+theorem viewReads_keeps {d x : Done} {ds : List Done} {p : String × List (List String)} (h : p ∈ viewReads d ds) : p ∈ viewReads d (ds ++ [x]) := by
+  rw [viewReads_last]
+  unfold addViewReads
+  split
+  · exact List.mem_cons_of_mem _ h
+  · exact h
+
+theorem viewReads_table {d x : Done} {ds : List Done} {s : GoogleSql.Tree.Stmt} {ks : List String} {m : String} (hs : x.asked? = some s) (hm : m ∈ statesOf d.raw.name) (hk : ks ∈ s.openColumns m (d.raw.filterOn.map ([·.toLower]))) :
+    ∃ rs, (x.raw.name, rs) ∈ viewReads d (ds ++ [x]) ∧ ks ∈ rs := by
+  rw [viewReads_last, addViewReads, hs]
+  exact ⟨_, List.mem_cons_self, List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_flatMap.2 ⟨m, hm, hk⟩))⟩
+
+theorem viewReads_view {d x : Done} {ds : List Done} {s : GoogleSql.Tree.Stmt} {ks ks' : List String} {v : String × List (List String)} (hv : v ∈ viewReads d ds) (hks : ks ∈ v.2) (hs : x.asked? = some s)
+    (hk : ks' ∈ s.openColumns v.1 (some ks)) : ∃ rs, (x.raw.name, rs) ∈ viewReads d (ds ++ [x]) ∧ ks' ∈ rs := by
+  rw [viewReads_last, addViewReads, hs]
+  exact ⟨_, List.mem_cons_self, List.mem_eraseDups.2 (List.mem_append_right _ (List.mem_flatMap.2 ⟨v, hv, List.mem_flatMap.2 ⟨ks, hks, hk⟩⟩))⟩
 
 /-- 意味: `ds` の論理ビューとマテリアライズドビューごとに、読み手がその列だけを絞れば、ビューの中の `d` のテーブルの読み取りが、どれも、絞っていると分かる（`Scan.pruned`）列の名前。 -/
 def viewPasses (d : Done) (ds : List Done) : List (String × List String) :=
@@ -4078,7 +4073,7 @@ def kindSaid? : Dependency.NodeKind → Option String
   | .operation => none
 
 /-- 意味: `name` という名前で、実行の後に在るものの、プロジェクトから分かる種類。`besides` は、ツールがノードのほかに作るもの（`Adapter.Reading.besides`）。`nodes` は、依存閉包の外のものも含む、プロジェクトのノード。
-操作については、読み終えた文（`done`）が残すものにより、モデルは、作り手 `ms` の作るもの（`Adapter.modelsMade`）による。分からなければ「なし」。 -/
+操作については、読み終えた文（`done`）が残すものにより、モデルは、作り手 `ms` の作るもの（`Adapter.modelsMade`）のうち、同じ名前と分かるもの（`Adapter.Made.spelt`）による。分からなければ「なし」。 -/
 def kindOf? (besides : List (String × String)) (nodes : List RawNode) (ms : List Adapter.Maker) (done : List Done) (name : String) : Option String :=
   match ((nodes.find? (·.name == name)).bind (kindSaid? ·.kind)).or (besides.lookup name) with
   | some k => some k
@@ -4086,7 +4081,7 @@ def kindOf? (besides : List (String × String)) (nodes : List RawNode) (ms : Lis
     if done.any fun d => d.raw.name == name && d.seenAs == .files then some "EXTERNAL TABLE"
     else if done.any fun d => d.raw.name == name && d.shown then some "VIEW"
     else if done.any fun d => d.leaves.any (·.name == name) then some "TABLE"
-    else if (Adapter.modelsMade ms).any (Adapter.Made.model name).named then some "MODEL" else none
+    else if (Adapter.modelsMade ms).any (Adapter.Made.model name).spelt then some "MODEL" else none
 
 /-- 意味: モデルの名前 `m` と同じものを指しうる名前の、モデルでないもの。ノード自身のテーブルかビュー（読んでいない操作のものも）、ツールがノードのほかに作るもの（`besides`）、作り手 `ms` の作るテーブルとビュー（`Adapter.tablesOf`）、読み終えた文が残すテーブル。 -/
 def otherThan? (besides : List (String × String)) (nodes : List RawNode) (ms : List Adapter.Maker) (done : List Done) (m : String) : Option String :=
@@ -4407,7 +4402,8 @@ def ownMakerText (o : Adapter.Made) : String :=
 def looseMakerText (o : Adapter.Made) (name : String) : String :=
   o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), is made, changed or dropped by " ++ name ++ " of the project before the node, but it does not follow from the statements of " ++ name ++
     " that every kind of its run (creation, full refresh, incremental update; a dbt hook is read from the compile result of each) makes it: for that, CREATE or CREATE OR REPLACE with this very name (also in letter case, and with the dataset) has to stand outside IF, CASE, loops, BEGIN blocks and procedures (closed blocks before it are no matter), " ++
-    "without IF NOT EXISTS; no statement before it may contain RETURN or an EXCEPTION handler, and nothing after it may change or drop the object. Otherwise the node can meet the object of an earlier run, or none in a first run. Behind the CREATE of a model, ALTER MODEL may set description, friendly_name and labels only; write every other option into the OPTIONS of CREATE MODEL. Make it with an unconditional CREATE OR REPLACE, in an operation of its own or in every kind of run (an on-run-start hook: CREATE OR REPLACE as a statement of its own, and no DROP behind it), or make it outside the project and state it in a contract"
+    "without IF NOT EXISTS; no statement before it may contain RETURN or an EXCEPTION handler, and nothing after it may change or drop the object. Otherwise the node can meet the object of an earlier run, or none in a first run. " ++
+      (match o with | .model _ => "Behind the CREATE, ALTER MODEL may only set description, friendly_name and labels, to constants; write every other option into the OPTIONS of CREATE MODEL. " | _ => "") ++ "Make it with an unconditional CREATE OR REPLACE, in an operation of its own or in every kind of run (an on-run-start hook: CREATE OR REPLACE as a statement of its own, and no DROP behind it), or make it outside the project and state it in a contract"
 
 /-- 意味: 閉包のノードの作るか読むテーブルと、大文字と小文字だけが違う名前のテーブルを、プロジェクトの別のノードが作り、データセットを `is_case_insensitive` を真にして作る文が、成果物に在るために断る理由。無ければ「なし」。 -/
 def caseFault? (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=

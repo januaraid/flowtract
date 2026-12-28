@@ -357,8 +357,29 @@ Refusals of models that are stopgaps (implementer's judgement, not approved; non
 
 - `CREATE MODEL IF NOT EXISTS`, where another node uses the model. Reason: the model of an earlier run can stay, made from other data or by another statement, and the contract speaks about the model of this statement. Missing: a premise, shown for outside confirmation, that the contract holds of whichever model is there. Way out: `CREATE OR REPLACE MODEL`.
 - `ALTER MODEL` behind the `CREATE` with another option than description, friendly_name and labels, where another node uses the model. Reason: nothing says yet which options leave the answers of the model as they are. Missing: a decision per option from the documentation. Way out: write the option into `OPTIONS` of `CREATE OR REPLACE MODEL`.
+- A view or an external table that a later statement of the same operation drops, also where only another statement of the operation reads it in between. Reason: an operation that makes a view has to leave exactly this view (`Translate.shownStep`), and nothing says yet what a statement in between reads. Missing: the view as a node of the script with an end, as temporary tables have it. Way out: a temporary table, or the query itself in the statement that reads the view.
 
-What readers find under the name of a node is decided once, `Translate.Done.seenAs` (rows, a query, files), after its statements are read; the kind that the artifact gives (`RawNode.kind`) is asked only before that, for how the node is sent. An operation can make a view, so that a check that asked the kind overlooked it.
+What readers find under the name of a node is decided by one definition, `Translate.Done.seenAs` (rows, a query, files), after its statements are read; the kind that the artifact gives (`RawNode.kind`) is asked only before that, for how the node is sent. An operation can make a view, so that a check that asked the kind overlooked it. The delivered nodes say the same once more (`CoreNode.shown`); `Translate.step_zone_views` ties the two.
+
+### Designs that wait for a decision (nothing of this is built)
+
+**`DROP SCHEMA`** (now refused with 4).
+
+- What it does: with RESTRICT, the default, it fails unless the dataset is empty; with CASCADE it removes everything in the dataset. In both cases nothing is left in the dataset when it succeeded, so one rule serves both.
+- Rule: accepted where no name that the closure makes, reads or uses (tables, views, files, models, functions, procedures) lies in the dataset, compared without regard to letter case; a name whose dataset is not written counts as lying in it. Otherwise 4, with the name. That it succeeds is a premise for outside confirmation, as for `CREATE SCHEMA`.
+- Order: a dataset is an object of the script like a view or a model (`Scope.objects`), so that `CREATE SCHEMA` behind `DROP SCHEMA`, and a second `DROP SCHEMA` without IF EXISTS, are judged by the rules that exist.
+- Outside the closure nothing changes: `mayChangeAll` counts CASCADE as a write of every table of the dataset. For models and functions the same holds. RESTRICT is no write.
+- To prove: a delivered translation with a `DROP SCHEMA` has no input, node, further output, model or callee in that dataset.
+- Work: `dropFields` has to read `drop_mode` (it refuses every value but the default now), one kind of object more, the check beside `Translate.kindFault?`, the diagnosis of `assess`.
+
+**A view, an external table or a model together with a written table in one operation** (now refused with 4; the common case is an operation that builds a table and then a view over it).
+
+- What is in the way: a node has one answer to what its readers find (`Done.seenAs`), and here every name has its own. A view inside a script reads versions of the tables, while its readers after the script have to find the last ones.
+- First step: accept objects that stand after every statement that writes a table, that no statement of the operation reads, and that are made without condition. Then every table the view reads has its last content already, and the script splits into the part that writes tables and one query per view. `Tree.Stage.script` can hold the view as a node of its own (`Tree.Node` tells views from tables), and it is listed among the outputs.
+- `Done.seenAs` and `Done.asked?` get the name as an argument, and every check that uses them goes over the outputs of a node instead of its name (`readThrough`, `viewReads`, `viewPasses`, `barsKey`, `primaries`, `surelyBound`). This is the larger part of the work.
+- To prove: the split permits exactly what the statements permit (`Tree.Script.tables` has it for tables); a reading of the view is a reading of its query with the last contents; `Translate.step_through` and `Translate.step_view_filtered` for outputs instead of nodes.
+- Stays refused after the first step: a view that a later statement of the operation reads, changes, replaces or drops, and a write behind the view to a table that it reads.
+- An external table needs the same split, and its files as an input. A model leaves no rows: only `shownStep` and the rule about what is left have to allow it beside tables, so that it can come first.
 
 What the rule about kinds rests on (`Translate.kindFault?`, `Translate.step_drops`, `Translate.step_creates`): in BigQuery, `DROP VIEW IF EXISTS` on a table, `DROP TABLE IF EXISTS` on a view and on a materialized view, `DROP EXTERNAL TABLE IF EXISTS` on a table, and `DROP MATERIALIZED VIEW IF EXISTS` on a table and on a view failed (2026-12-28, single runs, invented data); `DROP SNAPSHOT TABLE` could not be tried. The documentation does not state it. That Dataform and dbt send the statements before a query in every run is read from their documentation, not observed. In one script, `CREATE OR REPLACE VIEW`, then `CREATE TEMP FUNCTION` and a query that uses both succeeded (same day, one run); a view made after the temporary function stays refused. These are finite observations and no proofs.
 

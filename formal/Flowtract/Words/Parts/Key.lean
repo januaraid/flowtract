@@ -177,9 +177,10 @@ reading_phrase kyFirstKeys (d : Translate.Done) : "ノード{d}が、最初の�
 reading_phrase kyViewLike (d : Translate.Done) : "ノード{d}が、ビューかマテリアライズドビューかどうか" note "操作の作るビューも入る。外部テーブルは入らない。" := d.shown
 reading_phrase kyComputes (d : Translate.Done) : "ノード{d}の行が、読むたびに計算する問い合わせの結果で、ファイルの行ではない" := d.Computes
 reading_phrase kyPassing (vs : List Translate.Done) (n t : String) : "ノード{vs}のうちのビューを 0 個以上通して、名前{n}から{t}に至る" := Translate.Passing vs n t
+reading_phrase kyShowsOpen (d : Translate.Done) (ds : List Translate.Done) (v : Translate.Done) (ks : List String) : "ノード{ds}のうちのビュー{v}を通すと、ノード{d}のテーブルが、分割の列を絞らずに見え、その値を渡す出力の列は{ks}である" := Translate.ShowsOpen d ds v ks
 reading_names Flowtract.Translate.step_through : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
   "views" => "通るビュー", "v" => "ビュー", "e" => "読むノード", "u" => "読むテーブル", "t" => "至るテーブル"
 reading_names Flowtract.Translate.step_view_filtered : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
-  "e" => "要求のあるノード", "v" => "ビュー", "s" => "ビューの問い合わせ", "ks" => "分割の列の出力", "x" => "読むノード", "a" => "読む文"
+  "e" => "要求のあるノード", "v" => "ビュー", "ks" => "分割の列の出力", "x" => "読むノード", "a" => "読む文"
 
 end Flowtract.Words
