@@ -8,15 +8,16 @@ The functions of `Flowtract.Assess.Paused` hand on the list of the answers they 
 property of that list, so nothing has to be counted beside the computation:
 
 * `Rounds.read_once`: no answer stands in the list twice, and each is one that was given;
+* `Stopped.next_keeps`: the list keeps what earlier rounds read, so that it counts all of them;
 * `Rounds.read_size`: the bytes read in all rounds together are at most the bytes of the answers given. Reading from the first statement in every round would break this.
 * `Rounds.read_whole`: when the script ends, the list is what one reading of `Translate.Desk.jobs`, the function `Translate.step` runs, takes from the answers.
-* `Place.next_open` and `Place.tail_unread`: where a script stops, the requests of the statements that can be asked for together are collected without any answer.
+* `Place.next_open` and `tail_unread`: where a script stops, the requests of the statements that can be asked for together are collected without any answer.
 
 **From the operation to these theorems.** `flowtract translate`, `verify`, `instruct` and `assess` ask the analyzer in one conversation: `Session.next`, `round`, `advance`,
 `Paused.next`, `Stopped.next`, `Place.stop`. `Translate.step` itself keeps nothing between two calls; the conversation runs it once, with all answers.
 
 **What is not said here.** How often a node is read as a whole (when one of its scripts ends or is refused, and in `Translate.step`); time; the size of the requests; the search for
-an answer by its name; the way in rounds, in which every call of `Translate.step` reads the scripts from the first statement.
+an answer by its name; that a waiting script is in fact gone on from (`advance` does it by its definition); the way in rounds, in which every call of `Translate.step` reads the scripts from the first statement.
 -/
 
 namespace Flowtract.Assess
@@ -269,6 +270,59 @@ theorem Rounds.stop_size {t : Desk} {s texts rs rs' x l} (h : Rounds t s texts r
   have := stopJobs_once (t := { t with responses := rs' }) (texts := texts) (j := 0) (s := s) (.inr rfl)
   rw [stopJobs_resume (t := { t with responses := rs }) hm h.eq_first] at this
   exact this.bytes
+
+theorem stopItems_keeps {t : Desk} {j : Nat} {texts : List String} : ∀ {its : List GoogleSql.Tree.Script.Item} {k : Nat} {s : Scope} {read : List ReadAnswer},
+    read <:+ (stopItems t j texts k s its read).2
+  | [], _, _, _ => List.suffix_refl _
+  | it :: its, k, s, read => by
+    unfold stopItems
+    split
+    · split
+      · exact (List.suffix_cons _ _).trans stopItems_keeps
+      · exact List.suffix_cons _ _
+    · split <;> exact List.suffix_refl _
+    · exact List.suffix_refl _
+
+theorem stopJobs_keeps {t : Desk} : ∀ {texts : List String} {j : Nat} {s : Scope} {read : List ReadAnswer}, read <:+ (stopJobs t j s texts read).2
+  | [], _, _, _ => List.suffix_refl _
+  | text :: texts, j, s, read => by
+    unfold stopJobs
+    split
+    · exact List.suffix_refl _
+    · split
+      · rename_i payload _
+        split
+        · exact List.suffix_cons _ _
+        · rename_i its _
+          have h := (List.suffix_cons (parseId t.node t.path j, payload) read).trans (stopItems_keeps (t := t) (j := j) (texts := texts) (its := its) (k := 0) (s := s))
+          split
+          · rename_i e; rw [e] at h; exact h
+          · rename_i e; rw [e] at h; exact h.trans stopJobs_keeps
+      · exact List.suffix_refl _
+      · exact List.suffix_refl _
+
+/-- 題名: 読んだ答えの一覧は、段を重ねても、前の段までの分を失わない
+
+The list counts all rounds, not only the last one: a round adds to it and drops nothing.
+
+変数:
+* `t` — スクリプトの読み取りに渡すもの
+* `x`、`x'` — 前の段と、この段で止まったもの
+* `l` — そこで要る要求 -/
+theorem Stopped.next_keeps {t : Desk} {x x' : Stopped} {l : List Translate.Request} (h : x.next t = some (x', l)) : x.read <:+ x'.read := by
+  have hs : x.read <:+ (x.place.stop t x.read).2 := by
+    unfold Place.stop
+    split
+    · exact stopJobs_keeps
+    · rename_i j k s its texts _
+      have := stopItems_keeps (t := t) (j := j) (texts := texts) (its := its) (k := k) (s := s) (read := x.read)
+      split
+      · rename_i e; rw [e] at this; exact this
+      · rename_i e; rw [e] at this; exact this.trans stopJobs_keeps
+  unfold Stopped.next at h
+  split at h
+  · rename_i e; cases h; rw [e] at hs; exact hs
+  · cases h
 
 /-! ## One reading of the whole script -/
 
