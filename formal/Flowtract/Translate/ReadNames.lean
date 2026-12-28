@@ -51,6 +51,9 @@ def WrittenInRun.before (w : WrittenInRun) : Bool := w.own || !w.earlier.isEmpty
 /-- 意味: 読む前に書いているかが、順序からは分からないこと。 -/
 def WrittenInRun.open? (w : WrittenInRun) : Bool := !w.before && !(w.perhaps.isEmpty && w.unseen.isEmpty)
 
+/-- 意味: 先に書いたかが分からない要素で、書くことは文に見えるもの。先に書いたと分かるものがあれば、空。 -/
+def WrittenInRun.maybe (w : WrittenInRun) : List String := if w.before then [] else w.perhaps
+
 /-- 意味: 名前を並べた文字列。多ければ、初めの 5 つと、残りの数。 -/
 def shownNames (ns : List String) : String := if ns.length ≤ 5 then ", ".intercalate ns else ", ".intercalate (ns.take 5) ++ " and " ++ toString (ns.length - 5) ++ " more"
 

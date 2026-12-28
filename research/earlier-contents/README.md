@@ -44,6 +44,13 @@
 | `db_reader`、`db_maker` | 片方だけが依存する | `translate` 4（理由と道を示す） |
 | `db_part` | 作るノードと違う分割で作る | `translate` 4 |
 
+ログのテーブル `raw.log` に、対象のノードと、順序の決まらない `mart.g` の両方が書くもの（`logs.py`。`raw.log` をスキーマに宣言し、それについての前提を要件に書いた）。
+
+| 入力 | 内容 | `instruct` |
+|---|---|---|
+| `l_pre` | 対象のノードの前の文が、自分が書く前に `raw.log` を読む | 3（先に書いたかもしれない行についての前提を断る） |
+| `l_op` | 対象は `raw.log` を読むだけで、別の操作が書く | 0。**この形は、まだ断れていない。** 対象のノードが書かないテーブルについては、ほかに書くものの順序を、変換が前提の検査に渡していない |
+
 ## もう一度行うとき
 
 `Day/` に `Inputs.lean`、`Requirements.lean`、`Proofs.lean` を置いた Lean のプロジェクトを作り、`flowtract instruct --task prove` で `Day/Goals.lean` を作ってから、`flowtract verify` を動かす。対象は `demo-shop.mart.final`、定数は `Day.inputs`、`Day.systems`、`Day.evidence`。

@@ -42,6 +42,9 @@ reading_phrase rdNumbers (i : Nat) (cs : List Tree.Command) : "スクリプト�
 reading_phrase rdIsBeside (c : Tree.Command) : "{c}が、次の文の一部である計算かどうか" := c.isBeside
 reading_phrase rdGivenNames (i : Verify.Input) : "{i}のパイプラインに与えられるテーブルの名前の一覧" note "どれかの文が読む入力とその読み取り、実行の前の状態。" := Verify.givenNames i
 reading_phrase rdUnreadFault (hs ns : List String) : "前提の宣言{ns}のうち、与えられる名前{hs}に無いものの誤り（無ければ値なし）" := Verify.unreadFault? hs ns
+reading_phrase rdMaybeFault (is : List Translate.InputNames) (ns : List String) : "前提の宣言{ns}のうち、同じ実行のほかの要素が先に書いたかもしれない読み取りを指しうるものの誤り（無ければ値なし）（入力とその読み取り：{is}）" := Verify.maybeFault? is ns
+reading_phrase rdMaybe (w : Translate.WrittenInRun) : "{w}の、書くと分かるが、先に書いたかは分からない要素の一覧" := w.maybe
+reading_phrase rdWrittenBefore (is : List Translate.InputNames) (n : String) : "名前{n}の指しうる読み取りの、文の場所と、同じ実行の文がその前に書いていることの組の一覧（入力とその読み取り：{is}）" := Translate.writtenBefore is n
 reading_phrase rdRefreshReads (rs : List String) (n : String) (ms : Core.ViewBases) (es : Core.Stages) :
     "{es}のノード{n}の全件更新の文は、名前{rs}のうち、作成の文と同じものを読む（先のビューのもとのテーブルは{ms}）" := es.refreshReads rs n ms = true
 reading_phrase rdReaders (d : Translate.Delivered) : "{d}の文ごとの、読むものと、その名前" := d.readers
