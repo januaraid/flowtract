@@ -1038,10 +1038,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
   · unfold besideFault? looseFault?
     exact of_or (of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm) (of_findSome fun d hm => of_map fun _ => hd d hm)
   · unfold openFault?
-    refine of_findSome fun d _ y h => ?_
-    split at h
-    · cases h
-    · exact of_find (P := fun y : String × String × String => y.1 ∈ names) hd y h
+    exact of_findSome fun _ _ y h => of_find (P := fun y : String × String × String => y.1 ∈ names) hd y h
   · refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_))))
     · unfold keyFault?
       refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_)))))))

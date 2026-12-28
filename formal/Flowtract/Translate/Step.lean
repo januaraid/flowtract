@@ -1991,10 +1991,10 @@ def statesOf (n : String) : List String := [n, GoogleSql.Core.after n, GoogleSql
 
 /-- **A view is looked into like a subquery.** BigQuery refused a read through a view without a filter, and accepted one with a filter on the column that the view passes on (2026-12-28, once each); so it did for a materialized view, which it let be created without a filter.
 
-意味: `ds` の論理ビューとマテリアライズドビューごとに、`d` のテーブルを絞らずに読むところ（ビューのビューを通すものも）と、その 1 つずつの、分割の列を持つビューの列の名前。読み手が、それらの列のどれかを絞らなければ、その読み取りは絞られない。`ds` は、依存先が先に並ぶ。 -/
-def viewReads (d : Done) (ds : List Done) : List (String × List (List String)) :=
+意味: `ds` の論理ビューとマテリアライズドビューごとに、パーティションの条件を要求するテーブル `r`（名前と、分割の列）を絞らずに読むところ（ビューのビューを通すものも）と、その 1 つずつの、分割の列を持つビューの列の名前。読み手が、それらの列のどれかを絞らなければ、その読み取りは絞られない。`ds` は、依存先が先に並ぶ。 -/
+def viewReads (r : String × Option String) (ds : List Done) : List (String × List (List String)) :=
   ds.foldl (fun vs x => match x.raw.kind, x.source with
-    | .view, .single _ s | .materializedView, .cached s => (x.raw.name, ((statesOf d.raw.name).flatMap (s.openColumns · (d.raw.filterOn.map ([·.toLower]))) ++
+    | .view, .single _ s | .materializedView, .cached s => (x.raw.name, ((statesOf r.1).flatMap (s.openColumns · (r.2.map ([·.toLower]))) ++
         vs.flatMap fun v => v.2.flatMap fun ks => s.openColumns v.1 (some ks)).eraseDups) :: vs
     | _, _ => vs) []
 
@@ -2204,10 +2204,30 @@ def Done.handsOn (e : Done) (s : String) (own : Bool) : Option String :=
       | _ => true then some (over "whose columns have default values")
     else none
 
-/-- 意味: パイプラインが作るテーブル `s` が、パーティションの条件を要求すること。設定か文に書かれているか、高々 `k` 回の LIKE、COPY、CLONE で引き継いだもの。FALSE と書いた文のテーブルは、引き継がない。名前は、大文字と小文字を区別せずに比べる。 -/
-def demandsFilter (done : List Done) : Nat → String → Bool
-  | 0, _ => false
-  | k + 1, s => done.any fun e => fold e.raw.name == fold s && e.raw.filterOn.isSome || e.leaves.any fun t => fold t.name == fold s && t.filtered.getD (t.laid.2.any (demandsFilter done k))
+/-- 意味: スクリプトの後に残るテーブル `t` が、パーティションの条件を要求するなら、その分割の列（分からなければ「なし」）。文に要求が書かれていれば、それによる。書かれていなければ、分割を引き継いだ元のテーブルによる。
+`up` は、元のテーブルが要求するかどうかを引くもの。 -/
+def demandLeft (up : String → Option (Option String)) (t : GoogleSql.Tree.ScopeTable) : Option (Option String) :=
+  match t.filtered with
+  | some true => some t.splitColumn
+  | some false => none
+  | none => t.laid.2.bind up
+
+/-- 意味: パイプラインが作るテーブル `s` が、パーティションの条件を要求するなら、その分割の列（分からなければ「なし」）。設定か文に書かれているか、高々 `k` 回の LIKE、COPY、CLONE で引き継いだもの。FALSE と書いた文のテーブルは、引き継がない。名前は、大文字と小文字を区別せずに比べる。 -/
+def demanded (done : List Done) : Nat → String → Option (Option String)
+  | 0, _ => none
+  | k + 1, s => done.findSome? fun e => if fold e.raw.name == fold s && e.raw.filterOn.isSome then some e.raw.filterOn else
+      e.leaves.findSome? fun t => if fold t.name == fold s then demandLeft (demanded done k) t else none
+
+/-- 意味: パイプラインが作るテーブル `s` が、パーティションの条件を要求すること（`demanded`）。 -/
+def demandsFilter (done : List Done) (k : Nat) (s : String) : Bool := (demanded done k s).isSome
+
+/-- **The one place that says which tables of the pipeline demand a partition filter**, whoever makes them: the settings of a node, a statement of an operation, a statement around a query, or LIKE, COPY and CLONE of a table that demands one.
+An ALTER TABLE that sets the option is refused when it is read, so no other statement can add the demand.
+
+意味: 読み終えたノードが作って残すテーブルのうち、パーティションの条件を要求するものの名前と、分割の列（分からなければ「なし」）。 -/
+def demands (done : List Done) : List (String × Option String) :=
+  done.flatMap fun e => (if e.raw.filterOn.isSome then [(e.raw.name, e.raw.filterOn)] else []) ++
+    e.leaves.filterMap fun t => (demandLeft (demanded done (done.length + 1)) t).map (t.name, ·)
 
 /-- 意味: ノード `d` のスクリプトの後に残るテーブルのうち、テーブル `s` の分割と、パーティションの条件の要求を引き継いだものの名前。 -/
 def Done.takers (d : Done) (s : String) : List String := (d.leaves.filter fun t => t.laid.2 == some s && t.filtered.isNone).map (·.name)
@@ -3999,23 +4019,26 @@ theorem definition_present {hs : List HookFunction} {cs : List ContractDecl} {do
     · exact .inr (List.any_eq_true.1 h2)
   · exact absurd hm (by simpa using List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) e he)
 
-/-- 意味: 文 `a`（文に書かれたテーブルの名前と、文）が、`d` のテーブルの要求する絞り込みを、していないこと。テーブルを直接に読むか変えるなら `Command.unfiltered` で、ビューを通すなら、
+/-- 意味: 文 `a`（文に書かれたテーブルの名前と、文）が、テーブル `r`（名前と、分割の列）の要求する絞り込みを、していないこと。テーブルを直接に読むか変えるなら `Command.unfiltered` で、ビューを通すなら、
 ビューの中の絞らない読み取りのどれか（`viewReads`）の、分割の列を絞らないこと。 -/
-def breaksDemand (done : List Done) (d : Done) (a : String × GoogleSql.Tree.Command) : Bool :=
-  a.1 == d.raw.name && a.2.unfiltered d.raw.name d.raw.filterOn ||
-    ((viewReads d done).lookup a.1).any fun rs => rs.any fun ks => !(a.2.openReads a.1 (some ks)).isEmpty
+def breaksDemand (done : List Done) (r : String × Option String) (a : String × GoogleSql.Tree.Command) : Bool :=
+  a.1 == r.1 && a.2.unfiltered r.1 r.2 ||
+    ((viewReads r done).lookup a.1).any fun rs => rs.any fun ks => !(a.2.openReads a.1 (some ks)).isEmpty
 
 /-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a statement of which this is known
-or in which Flowtract recognises no filter (`Command.unfiltered`); where it recognises one, at a place of which no trial was made, the premise stays and names the statement (`filterSettled`). A view, also a materialized one, may leave the condition to its reader, which is refused if it has none (`viewReads`). A node may also make its own table and then read or change it.
+or in which Flowtract recognises no filter (`Command.unfiltered`); where it recognises one, at a place of which no trial was made, the premise stays (`filterSettled`, `GoogleSql.Tree.filterNote`). A view, also a materialized one, may leave the condition to its reader, which is refused if it has none (`viewReads`). A node may also make its own table and then read or change it.
 
-意味: 設定が絞り込みを要求するテーブルを、BigQuery が断るとみなす形で読むか変えるノードと、断る理由。無ければ「なし」。 -/
+**From when on the demand holds.** The table keeps the option between the runs, so a statement that reads the table before the run makes it anew meets the demand of the run before, and is refused too, whatever the order of the nodes. Only a statement
+behind one of the same script that has made the table meets what that statement wrote: `Done.visits` leaves it out, and it was judged when it was read (`GoogleSql.Tree.Scope.demandFault?`).
+
+意味: 絞り込みを要求するテーブル（`demands`）を、BigQuery が断るとみなす形で読むか変えるノードと、断る理由。無ければ「なし」。 -/
 def openFault? (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => if d.raw.filterOn.isNone then none else
-    (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView && x.visits.any fun a => breaksDemand done d a).map fun x =>
-      let which := ((countedOn (fun n => n == d.raw.name || ((viewReads d done).lookup n).any (!·.isEmpty)) x.visits).find? fun a => breaksDemand done d a.2).map fun a =>
-        a.1 ++ " that read or change " ++ d.raw.name ++ ", " ++ a.2.2.kindText ++ (if a.2.1 == d.raw.name then "," else throughText done a.2.1 ++ ",")
+  (demands done).findSome? fun r =>
+    (done.find? fun x => x.raw.kind != .view && x.raw.kind != .materializedView && x.visits.any fun a => breaksDemand done r a).map fun x =>
+      let which := ((countedOn (fun n => n == r.1 || ((viewReads r done).lookup n).any (!·.isEmpty)) x.visits).find? fun a => breaksDemand done r a.2).map fun a =>
+        a.1 ++ " that read or change " ++ r.1 ++ ", " ++ a.2.2.kindText ++ (if a.2.1 == r.1 then "," else throughText done a.2.1 ++ ",")
       (x.raw.name, "SQL", which.getD "a statement" ++ " has no filter on the partitioning column" ++
-        (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " of " ++ d.raw.name ++ " that Flowtract recognises there. The settings of the table demand one (require_partition_filter), and BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
+        (match r.2 with | some c => " " ++ c | none => "") ++ " of " ++ r.1 ++ " that Flowtract recognises there. The table demands one (require_partition_filter, in its settings, in the statement that makes it, or in a table that it is copied from), and keeps the demand between the runs. BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
         ". In a MERGE that the tool writes, bigquery.updatePartitionFilter or bigquery.incrementalPredicates add a condition to ON")
 
 /-- **No view of a node before `e` shows a table that a script of `e` writes**, so that evaluating a view when it is read gives what it gave before the script (`GoogleSql.Tree.still_of_apart`).

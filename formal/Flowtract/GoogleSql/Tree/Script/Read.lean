@@ -4791,7 +4791,7 @@ theorem Dml.unfiltered_clauses {t : Target} {key : Option String} {s : Scan} {on
 def ScopeTable.splitColumn (t : ScopeTable) : Option String :=
   (t.laid.1.1.flatMap (namesIn ·.msg)).find? fun n => t.cols.any fun c => sameName c.1 n
 
-/-- The demand is known here from a CREATE TABLE of the script with the option. The demand of a setting is judged by the same rule after all nodes are read (`Translate.openFault?`).
+/-- The demand is known here from a CREATE TABLE of the script with the option. Every other demand (`Translate.demands`) is judged by the same rule after all nodes are read (`Translate.openFault?`).
 
 意味: 文のすること `cs` のどれかが、絞り込みを要求すると分かっているテーブルを、BigQuery が断るとみなす形で読むか変えるとき（`Command.unfiltered`）、断る理由。`cs` は、BigQuery に送られるもの（`Script.Item.sent`）。`s` は、文の前に見えるもの。 -/
 def Scope.demandFault? (s : Scope) (cs : List Command) : Option ReadRefusal :=
@@ -4872,9 +4872,10 @@ def Command.touched (c : Command) : List String := c.writes ++ c.dropped
 /-- 意味: ここまでの文が書くか、作るか、消すテーブルの名前。同じ名前が何度入ってもよい。 -/
 def Scope.touched (s : Scope) : List String := s.commands.flatMap Command.touched
 
-/-- 意味: 文 `c` が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、パイプラインのテーブル（`Scope.target`）の名前と、`c` の組。`s` は、文の前に見えるもの。 -/
+/-- 意味: 文 `c` が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、パイプラインのテーブル（`Scope.target`）と、パーティションの条件の要求を、スクリプトの外のテーブルから引き継いだかもしれないものの名前と、`c` の組。
+`s` は、文の前に見えるもの。 -/
 def Scope.visitsOf (s : Scope) (c : Command) : List (String × Command) :=
-  (c.mentions.eraseDups.filter fun n => n == s.target || !(s.table? n).any (·.made)).map (·, c)
+  (c.mentions.eraseDups.filter fun n => n == s.target || !(s.table? n).any fun t => t.made && !(t.filtered.isNone && t.laid.2.isSome)).map (·, c)
 
 /-- 意味: 解析した文 `m` のどこかの `OPTIONS` の一覧に、同じ設定（大文字と小文字を区別しない）が 2 度書かれていれば、断る理由。 -/
 def twiceReasons (m : Msg) : List ReadRefusal :=
@@ -5183,7 +5184,7 @@ theorem item_touched {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : L
 
 行を変える文の形は、`Dml.unfiltered_clauses` が句ごとに述べる。
 
-述べていないこと: 設定だけが要求を書くテーブル。それについては、すべてのノードを読んだ後に調べる（`Translate.step_merge_filtered`）。Flowtract が書いた、BigQuery に送られない文（`Script.Item.sent`）。
+述べていないこと: 設定か、ほかのノードの文が要求を書くテーブルと、要求をスクリプトの外のテーブルから引き継いだテーブル。それらについては、すべてのノードを読んだ後に調べる（`Translate.step_merge_filtered`）。Flowtract が書いた、BigQuery に送られない文（`Script.Item.sent`）。
 
 変数:
 * `env` — 読み取りが木の外に尋ねること

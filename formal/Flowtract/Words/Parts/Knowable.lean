@@ -146,11 +146,11 @@ reading_phrase knLeftOpen (ds : List Translate.Done) (d : Translate.Done) (a : S
 reading_phrase knOpenViews (ds : List Translate.Done) (d : Translate.Done) : "ノード{ds}のうち、{d}のテーブルを絞らずに読む、論理ビューとマテリアライズドビューの名前" := Translate.openViews ds d
 reading_phrase knStatesOf (n : String) : "ノード{n}のテーブルの、モデルの中での名前のすべて" := Translate.statesOf n
 reading_phrase knCountedOn (p : String → Bool) (vs : List (String × Tree.Command)) : "文の一覧{vs}のうち、テーブルの名前が条件{p}に合うものと、それが何番目かを述べる文字列" := Translate.countedOn p vs
-reading_phrase knViewReads (d : Translate.Done) (ds : List Translate.Done) : "ノード{ds}のうちの論理ビューとマテリアライズドビューの名前と、それが{d}のテーブルを絞らずに読むところごとの、分割の列を持つビューの列の名前" := Translate.viewReads d ds
+reading_phrase knViewReads (r : String × Option String) (ds : List Translate.Done) : "ノード{ds}のうちの論理ビューとマテリアライズドビューの名前と、それが、絞り込みを要求するテーブル{r}を絞らずに読むところごとの、分割の列を持つビューの列の名前" := Translate.viewReads r ds
 reading_phrase knViewPasses (d : Translate.Done) (ds : List Translate.Done) : "ノード{ds}のうちの論理ビューとマテリアライズドビューの名前と、読み手がその列だけを絞れば{d}のテーブルを絞っていると分かる、ビューの列の名前" := Translate.viewPasses d ds
 reading_phrase knNarrows (ps : List (String × List String)) (x : Translate.Done) (v : String) : "ノード{x}のどの文も、ビュー{v}を、{ps}が挙げるその列のどれかで絞って読むかどうか" := x.narrows ps v
-reading_phrase knBreaksDemand (ds : List Translate.Done) (d : Translate.Done) (a : String × Tree.Command) :
-    "文とそのテーブルの名前の組{a}が、{d}のテーブルの要求する絞り込みを、していないかどうか（すべてのノード：{ds}）" := Translate.breaksDemand ds d a
+reading_phrase knBreaksDemand (ds : List Translate.Done) (r : String × Option String) (a : String × Tree.Command) :
+    "文とそのテーブルの名前の組{a}が、テーブル{r}（名前と分割の列）の要求する絞り込みを、していないかどうか（すべてのノード：{ds}）" := Translate.breaksDemand ds r a
 reading_phrase knUnsettledText (ds : List Translate.Done) (d : Translate.Done) (xs : List Translate.Done) : "ノード{xs}の文のうち、{d}のテーブルの絞り込みを、していると分からないものを名指す句（すべてのノード：{ds}）" := Translate.unsettledText ds d xs
 reading_phrase knDmlUnfiltered (t : Tree.Target) (k : Option String) (d : Tree.Dml) : "行を変える文{d}が、列{k}での絞り込みを要求するテーブル{t}の行を選ぶ条件に、その絞り込みが無いとみなすかどうか" := d.unfiltered t k
 reading_phrase knDmlOpen (n : String) (k : Option (List String)) (d : Tree.Dml) : "行を変える文{d}が、式とソースの行の中でテーブル{n}を読むところのうち、名前が{k}の列についての絞り込みの無いもの" := d.openReads n k
@@ -174,7 +174,7 @@ reading_phrase knVisitsTo (ds : List Translate.Done) (x : Translate.Done) (t : S
 reading_phrase knHanded (ds : List Translate.Done) (x : Translate.Done) (t : String) : "ノード{ds}のうち、{x}のほかのもののスクリプトが、テーブル{t}を作って残すかどうか" := Translate.handed ds x t
 reading_phrase knNamesOf (x : Translate.Done) (n : String) : "ノード{x}の文が、{n}という名前のテーブルかビューを名前で挙げるかどうか" := x.names n
 reading_phrase knVisits (x : Translate.Done) : "ノード{x}の文が読むか変えるテーブルの、文に書かれた名前と、その文の一覧" := x.visits
-reading_phrase knScopeVisits (s : Tree.Scope) : "{s}のうち、ここまでの文が読むか変える、スクリプトがそれまでに作ったものでないものと、パイプラインのテーブルの、名前と、その文の一覧" := s.visits
+reading_phrase knScopeVisits (s : Tree.Scope) : "{s}のうち、ここまでの文が読むか変える、スクリプトがそれまでに作ったものでないものと、パイプラインのテーブルと、パーティションの条件の要求を外のテーブルから引き継いだかもしれないものの、名前と、その文の一覧" := s.visits
 reading_phrase knTouched (x : Translate.Done) : "ノード{x}のスクリプトの文が書くか、作るか、消すテーブルの名前の一覧" := x.touched
 reading_phrase knScopeTouched (s : Tree.Scope) : "{s}のうち、ここまでの文が書くか、作るか、消すテーブルの名前の一覧" := s.touched
 reading_phrase knScopeCommands (s : Tree.Scope) : "{s}のうち、ここまでの文のすることの一覧" := s.commands
@@ -200,7 +200,7 @@ reading_phrase knOpenInputNote (ts : List String) : "絞っていると分から
 reading_phrase knThereTakenNote (s : String) (w : Bool) : "文が書きもする、LIKE、COPY、CLONE の元{s}に、期限が無いという前提の文（絞り込みの要求も引き継ぐか：{w}）" := Tree.thereTakenNote s w
 reading_phrase knCommandMentions (c : Tree.Command) : "文{c}が読むか、その行を変えるテーブルの、文に書かれた名前の一覧" := c.mentions
 reading_phrase knCommandSure (vs : List (String × Option (List String))) (n : String) (k : Option String) (c : Tree.Command) : "文{c}が、名前{n}のテーブルを読むか変えるどのところでも、列{k}についての絞り込みの要求を満たすと分かるかどうか（ビューの列のうちテーブルから来るもの：{vs}）" note "列の値が無ければ、条件が要らないと分かるかどうか。" := c.sure vs n k
-reading_phrase knVisitsOf (s : Tree.Scope) (c : Tree.Command) : "文{c}が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、パイプラインのテーブルの、名前と、その文の一覧（文の前に見えるもの：{s}）" := s.visitsOf c
+reading_phrase knVisitsOf (s : Tree.Scope) (c : Tree.Command) : "文{c}が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、パイプラインのテーブルと、パーティションの条件の要求を外のテーブルから引き継いだかもしれないものの、名前と、その文の一覧（文の前に見えるもの：{s}）" := s.visitsOf c
 reading_phrase knDmlMentions (d : Tree.Dml) : "行を変える文{d}が、式とソースの行の中で名前で挙げるテーブルの一覧" := d.mentions
 reading_phrase knDmlPruned (n : String) (k : Option String) (d : Tree.Dml) : "行を変える文{d}の中の式とソースの行が、名前{n}のテーブルを、列{k}を絞ってだけ読むかどうか" := d.pruned n k
 reading_phrase knDmlFilters (vs : List (String × Option (List String))) (t : Tree.Target) (k : Option String) (d : Tree.Dml) : "行を変える文{d}が、変えるテーブル{t}の列{k}を、絞り込みの要求を満たすと分かる形で絞っているかどうか（ビューの列のうちテーブルから来るもの：{vs}）" := d.filters vs t k
@@ -208,6 +208,9 @@ reading_phrase knOpenInputs (os : List (String × List String)) (ds : List Trans
 reading_phrase knOpenTables (fs : List String) (ds : List Translate.Done) : "ノード{ds}の作らない、ファイル{fs}のものでもないテーブルの名前と、それを、絞っていると分からない形で読むか変えるノードの名前の組の一覧" := Translate.openTables fs ds
 reading_phrase knOpenPremises (fs : List String) (ds : List Translate.Done) : "入力テーブルの絞り込みについての、ノード{ds}の名前と前提の文の一覧（ファイルから作るテーブル：{fs}）" := Translate.openPremises fs ds
 reading_phrase knColumnText (d : Translate.Done) : "{d}のテーブルの分割の列を名指す句（分からなければ空）" := Translate.columnText d
+reading_phrase knDemands (ds : List Translate.Done) : "ノード{ds}の残すテーブルのうち、パーティションの条件を要求するものの名前と、分割の列（分からなければ値なし）の一覧" := Translate.demands ds
+reading_phrase knDemanded (ds : List Translate.Done) (k : Nat) (s : String) : "ノード{ds}の作るテーブル{s}が、パーティションの条件を要求するときの、分割の列（引き継ぎは{k}回まで、要求しなければ値なし）" := Translate.demanded ds k s
+reading_phrase knDemandLeft (up : String → Option (Option String)) (t : Tree.ScopeTable) : "スクリプトの後に残るテーブル{t}が、パーティションの条件を要求するときの、分割の列（元のテーブルの要求は{up}による、要求しなければ値なし）" := Translate.demandLeft up t
 reading_phrase knDemandsFilter (ds : List Translate.Done) (k : Nat) (s : String) : "ノード{ds}の作るテーブル{s}が、パーティションの条件を要求するかどうか（引き継ぎは{k}回まで）" := Translate.demandsFilter ds k s
 reading_phrase knTakers (d : Translate.Done) (s : String) : "{d}のスクリプトの後に残るテーブルのうち、テーブル{s}の分割と、パーティションの条件の要求を引き継いだものの名前" := d.takers s
 reading_phrase knLostFilter (ds : List Translate.Done) (d : Translate.Done) (s : Tree.Taken) : "ノード{ds}の作る元のテーブル{s}がパーティションの条件を要求し、それを引き継ぐ{d}のテーブルが残っていないときの、断る理由（無ければ値なし）" := Translate.lostFilter? ds d s

@@ -882,12 +882,13 @@ theorem step_merge_named {format : Cli.Format} {toFile : Bool} {d : Delivered} (
     · obtain ⟨h6, h7, -⟩ := GoogleSql.Tree.Dml.filters_clauses (key _ h5)
       refine ⟨h7 hs hg, .inr ⟨ks, hks, k, hk, fun c hc hc' => (h6 c hc hc').imp id fun ⟨v, hv, h8, h9⟩ => ⟨v, hv, h8, Option.some.inj h9⟩⟩⟩
 
-/-- 題名: 渡された変換では、設定が絞り込みを要求するノードのテーブルを変える MERGE の、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も、FALSE か、分割の列を絞っている。INSERT の句があれば、`ON FALSE` か、`ON` が絞り、`WHEN NOT MATCHED BY SOURCE` の句が無い。
+/-- 題名: 渡された変換では、どのノードの文も、絞り込みを要求するテーブルを、分割の列を絞らずには読まない。そのテーブルを変える MERGE の、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も、FALSE か、分割の列を絞っている。INSERT の句があれば、`ON FALSE` か、`ON` が絞り、`WHEN NOT MATCHED BY SOURCE` の句が無い。
 `WHEN MATCHED` があれば、`ON` が FALSE か絞っているか、INSERT の句が無くて、`WHEN MATCHED` のどの句の条件も FALSE か絞っているか、`WHEN NOT MATCHED BY SOURCE` の句もある。UPDATE と DELETE の条件も、FALSE か、分割の列を絞っている
 
+絞り込みを要求するテーブル（`demands`）は、設定が要求するもの、操作か前後の文が `OPTIONS` で要求を付けたもの、それらを LIKE、COPY、CLONE の元にして要求を引き継いだものである。作るノードより前のノードの文も、前の実行が残したテーブルを読むので、入る。
 ノードが自分で作ったテーブルを、その後の文で変えるときも入る（`step_open_inputs`）。一部の道でだけ実行する文も入る。
 
-述べていないこと: スクリプトの CREATE TABLE が要求を付けた、設定に要求の無いテーブル。それについては、文を読むときに同じ規則で断る（`item_filtered`）。文が問い合わせの中でそのテーブルを読むところ（`GoogleSql.Tree.Command.unfiltered` が同じに調べて断るが、渡された変換についての命題は無い）。残った文を BigQuery が受け付けること。
+述べていないこと: スクリプトの CREATE TABLE が要求を付けたテーブルを、同じスクリプトのその後の文が読むか変えるところ。それについては、文を読むときに同じ規則で断る（`item_filtered`）。残った文を BigQuery が受け付けること。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -897,8 +898,8 @@ theorem step_merge_named {format : Cli.Format} {toFile : Bool} {d : Delivered} (
 * `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
 * `ds` — 記述子
 * `done` — 読み終えたノードの並び
-* `e` — 絞り込みを要求するテーブルのノード。例: `p.mart.events` のもの
-* `x` — 文を送るノード。`e` 自身でもよい
+* `r` — 絞り込みを要求するテーブルの名前と、分割の列（分からなければ「なし」）。例: `p.mart.events` と `d`
+* `x` — 文を送るノード。テーブルを作るノードでもよい
 * `a` — 文と、文に書かれたテーブルの名前
 * `u` — 変えるテーブルと、その列
 * `s` — ソース
@@ -908,28 +909,31 @@ theorem step_merge_named {format : Cli.Format} {toFile : Bool} {d : Delivered} (
 * `sets` — UPDATE が列に入れる値 -/
 theorem step_merge_filtered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, fixed sha i = .ok f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ e ∈ done, e.raw.filterOn.isSome = true → ∀ x ∈ done, x.raw.kind ≠ .view → x.raw.kind ≠ .materializedView → ∀ a ∈ x.visits, a.1 = e.raw.name →
+      ∀ r ∈ demands done, ∀ x ∈ done, x.raw.kind ≠ .view → x.raw.kind ≠ .materializedView → ∀ a ∈ x.visits, a.1 = r.1 →
+        a.2.openReads r.1 (r.2.map ([·.toLower])) = [] ∧
         (∀ u s on cs, a.2.ungated = .dml u (.merge s on cs) → u.name = a.1 →
-          (∀ c ∈ cs, c.side = .target → u.Filtered e.raw.filterOn c.cond ∧ (on.isNever = true ∨ c.cond.nullOnly (u.splits e.raw.filterOn) = false)) ∧
-          ((∃ c ∈ cs, c.side = .source) → on.isNever = true ∨ u.Filtered e.raw.filterOn on ∧ (∃ n ∈ s.mentions, GoogleSql.Core.isVariable n = false) ∧ ∀ c ∈ cs, c.side ≠ .target) ∧
-          ((∃ c ∈ cs, c.side = .both) → u.Filtered e.raw.filterOn on ∨
-            (∀ c ∈ cs, c.side ≠ .source) ∧ ((∃ c ∈ cs, c.side = .target) ∨ ∀ c ∈ cs, c.side = .both → u.Filtered e.raw.filterOn c.cond))) ∧
-        ∀ u w, (a.2.ungated = .dml u (.delete w) ∨ ∃ sets, a.2.ungated = .dml u (.update w sets)) → u.name = a.1 → u.Filtered e.raw.filterOn w := by
+          (∀ c ∈ cs, c.side = .target → u.Filtered r.2 c.cond ∧ (on.isNever = true ∨ c.cond.nullOnly (u.splits r.2) = false)) ∧
+          ((∃ c ∈ cs, c.side = .source) → on.isNever = true ∨ u.Filtered r.2 on ∧ (∃ n ∈ s.mentions, GoogleSql.Core.isVariable n = false) ∧ ∀ c ∈ cs, c.side ≠ .target) ∧
+          ((∃ c ∈ cs, c.side = .both) → u.Filtered r.2 on ∨
+            (∀ c ∈ cs, c.side ≠ .source) ∧ ((∃ c ∈ cs, c.side = .target) ∨ ∀ c ∈ cs, c.side = .both → u.Filtered r.2 c.cond))) ∧
+        ∀ u w, (a.2.ungated = .dml u (.delete w) ∨ ∃ sets, a.2.ungated = .dml u (.update w sets)) → u.name = a.1 → u.Filtered r.2 w := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
-  refine ⟨f, ds, done, hf.made, hds, hd, fun e he hq x hx hv hm a ha hn => ?_⟩
-  have key : a.2.unfiltered e.raw.name e.raw.filterOn = false := Bool.eq_false_iff.2 fun hu => by
+  refine ⟨f, ds, done, hf.made, hds, hd, fun r hr x hx hv hm a ha hn => ?_⟩
+  have key : a.2.unfiltered r.1 r.2 = false := Bool.eq_false_iff.2 fun hu => by
     obtain ⟨_, hc, -⟩ := hd.fits
     unfold crossFault? at hc
     have hc := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).1
-    have hc := List.findSome?_eq_none_iff.1 hc e he
-    rw [ite_eq_right (by simp [Option.isSome_iff_ne_none.1 hq])] at hc
+    have hc := List.findSome?_eq_none_iff.1 hc r hr
     refine List.find?_eq_none.1 (Option.map_eq_none_iff.1 hc) x hx ?_
     simp only [Bool.and_eq_true, bne_iff_ne]
     exact ⟨⟨hv, hm⟩, List.any_eq_true.2 ⟨a, ha, by unfold breaksDemand; simp [hn, hu]⟩⟩
-  have own : ∀ u y, a.2.ungated = .dml u y → u.name = a.1 → GoogleSql.Tree.Dml.unfiltered u e.raw.filterOn y = false := fun u y hy hu => by
+  have own : ∀ u y, a.2.ungated = .dml u y → u.name = a.1 → GoogleSql.Tree.Dml.unfiltered u r.2 y = false := fun u y hy hu => by
     unfold GoogleSql.Tree.Command.unfiltered at key
     simpa [hy, hu, hn] using (Bool.or_eq_false_iff.1 key).1
-  refine ⟨fun u s on cs hu hn => GoogleSql.Tree.Dml.unfiltered_clauses (own u _ hu hn), fun u w hu hn => u.filtered_of ?_⟩
+  have reads : a.2.openReads r.1 (r.2.map ([·.toLower])) = [] := by
+    unfold GoogleSql.Tree.Command.unfiltered at key
+    simpa using (Bool.or_eq_false_iff.1 key).2
+  refine ⟨reads, fun u s on cs hu hn => GoogleSql.Tree.Dml.unfiltered_clauses (own u _ hu hn), fun u w hu hn => u.filtered_of ?_⟩
   rcases hu with hu | ⟨sets, hu⟩ <;> exact own u _ hu hn
 
 /-- 題名: 渡された変換では、文が、LIKE、COPY、CLONE の元の分割とクラスタ化に求めることに、引き継ぎをどれだけたどった先でも、パイプラインのノードのテーブルは反しない。先が、分割を求められる、パイプラインの外のテーブルなら、それが、外部で確認する前提に挙がっている
