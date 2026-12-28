@@ -529,8 +529,8 @@ theorem Expr.dropList_sees {i n : Nat} : ∀ {es : List Expr}, Expr.colsAllList 
     exact h.imp (Expr.drop_sees hn.1) (Expr.dropList_sees hn.2)
 end
 
-/-- What is read of a query under conditions. -/
-private def under (R : Columns) (cs : List Expr) : Columns := fun i => R i || Expr.seesAny i cs
+/-- 意味: 条件 `cs` の下にある問い合わせの列のうち、読まれるもの。`R` の列と、条件が読む列。 -/
+def under (R : Columns) (cs : List Expr) : Columns := fun i => R i || Expr.seesAny i cs
 
 private theorem under_where {R : Columns} {cs : List Expr} {q : Rel} : ∃ S, S.Sub (under R cs) ∧ (∀ m, (Rel.where cs q).loose m R = q.loose m S) ∧ (Rel.where cs q).placesIn R = q.placesIn S := by
   cases cs with
@@ -567,7 +567,7 @@ private theorem under_right {R R' : Columns} {wl : Nat} {on : Expr} {cs : List E
     have := List.mem_filter.1 hd
     exact .inr ⟨d, this.1, Expr.drop_sees (Bool.and_eq_true_iff.1 this.2).2 e⟩
 
-private theorem under_nil {R R' : Columns} (h : R.Sub R') : Columns.Sub (under R []) R' := fun i hi => h i (by simpa [under, Expr.seesAny] using hi)
+theorem under_nil {R R' : Columns} (h : R.Sub R') : Columns.Sub (under R []) R' := fun i hi => h i (by simpa [under, Expr.seesAny] using hi)
 
 theorem looks_push {q : Rel} : Columns.Sub (q.push []).looks q.looks := fun i hi => by
   cases h : q.looks i with
