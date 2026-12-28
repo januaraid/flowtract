@@ -25,7 +25,7 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 - **Diagnosing again**: `flowtract assess --help` (step 12) and `docs/assess-guide.md` (chapter 4) say what to keep, and what to repeat after another version of Flowtract, more
   metadata, a changed project or a declared contract. The other steps now also say how to put several results of metadata queries together (one flat array), which options the compile
-  needs, and what to do about a table the project does not declare.
+  needs, what to do about a table the project does not declare (metadata of it are enough for the diagnosis), and that fetching packages of others needs the user's consent, also in a copy.
 - **`flowtract assess` uses the result types that the project writes.** Where a function without an external contract is made by a `CREATE FUNCTION`, `CREATE AGGREGATE FUNCTION` or
   `CREATE TABLE FUNCTION` statement of the project (an operation, a dbt function, a hook) that writes its result type, the query is examined with that type instead of a guessed one, and its
   output columns are passed on, so that the tables behind it are examined too. The missing contract stays an obstacle, and nothing becomes in range by it. In the JSON form: a new

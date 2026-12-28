@@ -16,7 +16,7 @@
 1. **`assess` を含む Flowtract**（`v0.1.0-dev.5` 以降）。`README.md` の「Installation and a first run」のとおりにインストールし、`flowtract setup` を 1 回実行する（Lean のツールチェーンが無ければ取得する。`flowtract setup --plan yes` で、行うことだけを先に見られる）。
    ここまでと、次の依存の導入・コンパイルは、ネットワークを使う。診断そのものは使わない。`flowtract assess --help` は、成果物を取ってから結果を報告するまでの手順（もう 1 度診断するときのことも）、オプション、最終テーブルの区分を表示する。結果の細かい読み方（3 章）と、うまくいかないときのことは、この文書だけにある。
 2. **コンパイル成果物。** `flowtract read` と同じものである。
-   - どちらも、**リポジトリの外に作ったプロジェクトの写しの中でコンパイルする**（`flowtract assess --help` の手順 2 から 6）。依存の導入とコンパイルは、`node_modules`・`dbt_packages`・`target`・`logs` を書くからである。
+   - どちらも、**リポジトリの外に作ったプロジェクトの写しの中でコンパイルする**（`flowtract assess --help` の手順 2 から 6）。導入は、他者のパッケージを取得し、そのコードを動かすことがあるので、AI は先に利用者に尋ねる。依存の導入とコンパイルは、`node_modules`・`dbt_packages`・`target`・`logs` を書くからである。
    - Dataform: `dataform compile --json` の出力をそのまま保存する。`workflow_settings.yaml` に `dataformCoreVersion` があるプロジェクトでは、何も導入しない（`dataform install` は断られ、`package.json`・`package-lock.json`・`node_modules` があるとコンパイルが失敗する）。コンパイルのたびに、その版の `@dataform/core` を npm から取得する。`package.json` のあるプロジェクトでは、先に `npm ci` か `dataform install` を実行する。PowerShell では `cmd /c "dataform compile --json > compiled.json"` とする（PowerShell 5.1 の `>` は UTF-16 で書き、成果物としては断られる）。
    - dbt: `dbt compile` の `target` ディレクトリ。**`dbt compile` は、dbt が BigQuery に接続する。`run_query`、`statement`、`dbt_utils.get_column_values` のようなマクロがあると、コンパイルのあいだに、テーブルの行を読む問い合わせも実行される。** 先にモデル・マクロ・パッケージを検索し、あれば、何を読むかを利用者に示して許しを得る。
      増分更新のモデルがあれば、結果が 3 つ要る。次の「dbt の 3 つの結果」のとおりに作る。
@@ -268,7 +268,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 
 11. もう 1 度診断する見込みがあれば、作業用のディレクトリを組織の中に残す（次の節）。無ければ消す。
 
-外部の AI に任せるときは、次のことを、診断を頼んだだけでは許したことにしない: プロジェクトの変更、パイプラインの実行、利用者のアカウントでの倉庫への接続（`dbt compile` とメタデータの取得を含む）、テーブルの行の読み取り、認証情報の扱い、外への送信、管理者の権限の使用。AI はその都度、利用者に尋ねる。同じ一覧が `flowtract --help`、`flowtract describe`、Agent Skill にある。
+外部の AI に任せるときは、次のことを、診断を頼んだだけでは許したことにしない: プロジェクトの変更、他者のパッケージの取得と実行（写しの中でも。`npm ci`、`dataform install`、`dbt deps`、`npx @dataform/cli`、`@dataform/core` を取得する `dataform compile`）、パイプラインの実行、利用者のアカウントでの倉庫への接続（`dbt compile` とメタデータの取得を含む）、テーブルの行の読み取り、認証情報の扱い、外への送信、管理者の権限の使用。AI はその都度、利用者に尋ねる。同じ一覧が `flowtract --help`、`flowtract describe`、Agent Skill にある。
 
 ### もう 1 度診断する（再診断）
 
@@ -278,7 +278,7 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 |---|---|
 | Flowtract の版 | 新しい版をインストールし、`flowtract setup` を動かす。**同じ成果物とメタデータで**、同じコマンドを動かす。コンパイルもメタデータの取得も、やり直さない。`--project` を使っているなら、その Lean のプロジェクトを `flowtract upgrade` で新しい版に合わせる |
 | 足りなかった列の情報 | 前の `metadata.json` に行を足し（1 つの平らな配列のまま）、同じ成果物で動かす |
-| 足りなかった宣言（`declareSource`） | 宣言を足してコンパイルし直す。診断のためだけなら、利用者の許しを得て、写しの中だけに足す。次の診断が、その列を取り出す問い合わせを出す |
+| 足りなかった宣言（`declareSource`） | 診断を先へ進めるだけなら、そのテーブルの `bq show --format=json` の出力を `metadata.json` に足し、同じ成果物で動かす（写しは変えない）。宣言が無いことは、妨げとして残る。除くには、プロジェクトがテーブルを宣言し、読むノードもそれを `ref()`、`source()` か `dependencies` で参照して、コンパイルし直す |
 | プロジェクトの SQL や設定 | 写しを作り直し、**前と同じオプションで**コンパイルし直す。列の変わった入力テーブルのメタデータも取り直す |
 | 契約 | Lean のプロジェクトに契約を宣言し（下）、同じ成果物とメタデータに `--project` を加えて動かす |
 

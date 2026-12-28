@@ -299,7 +299,11 @@ def nextLines (x : NextStep) : List String :=
           "  The same file later gives the declarations in the Lean project (flowtract import-bq-schema).",
           "  Without bq, the user can run the query in the BigQuery console and save the result as a JSON file."] ++
           q.map ("    " ++ ·)
-    | .nodeColumns ts => ts.map (fun s => "      " ++ oneLine s) ++ (metadataQuery ts).map ("    " ++ ·)
+    | .nodeColumns ts => ts.map (fun s => "      " ++ oneLine s) ++ match metadataQuery ts with
+      | [] => []
+      | q => ["  One way: save this query as columns.sql, outside the repository, run",
+          "    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < columns.sql > columns.json",
+          "  and put its rows into the same flat JSON array as those of the external input tables."] ++ q.map ("    " ++ ·)
     | .declareMade ts => ts.map fun s => "      " ++ oneLine s
     | _ => (x.names.take 10).map (fun s => "      " ++ oneLine s) ++
       (if 10 < x.names.length then ["      … " ++ toString x.names.length ++ " in all; --format json lists them"] else [])
