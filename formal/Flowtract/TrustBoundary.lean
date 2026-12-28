@@ -149,6 +149,12 @@ External obligations (not established by Lean):
   that is a finite comparison, not a proof, and it did not cover failures inside multi-statement scripts
   or the atomicity of `CREATE OR REPLACE TABLE … AS`. An update for which the tool's statements cannot be written from the
   artifact is UNSUPPORTED (`Adapter.UpdateStatement.unknown`).
+* **Nodes that run at the same time.** The tools start a node when its dependencies have ended, and nodes without an order between them may overlap. That evaluating them one after another
+  loses nothing is proved (`Translate.step_parallel`), of statements that read what the tables hold when the statement begins and whose writes appear together when it ends, and of a tool
+  that keeps the declared order. Both are trusted; the first is what BigQuery documents of a query and of a DML statement, the second what Dataform and dbt document of dependencies.
+* **What earlier runs left** (`Adapter.pastName`). A node that reads a table which is written only after it, by the declared order, finds what the table held when the run began: proved of the
+  elements of the project (`Adapter.past_sound`, `Translate.past_untouched`). Which elements write the table is read from their SQL (`Adapter.Writer`). That nothing outside the project writes it in
+  between, that it has the declared columns, and every assumption about its rows are confirmed outside; nothing about them is derived from the SQL of this run, since earlier SQL may have written them.
 * **Which errors are possible.** BigQuery is trusted to return the result the SQL means; which errors a run
   may meet on the way is documented in part only. The model (`GoogleSql.Core.EDen`, `GoogleSql.Core.Den`)
   counts as possible: an error of any argument of an ordinary call; an error of an operand of AND and OR, although

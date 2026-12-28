@@ -71,4 +71,6 @@ reading_names Flowtract.Parallel.part_reaches : "V" => "内容の型", "ps" => "
 
 reading_names Flowtract.Translate.step_shown_now : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "共通の材料", "v" => "計算するビュー", "t" => "読むもの"
 
+reading_names Flowtract.Verify.Program.InCase.same : "n" => "名前", "m" => "指されるもの", "p" => "場合", "db" => "入力"
+
 end Flowtract.Words

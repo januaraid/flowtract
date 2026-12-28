@@ -938,6 +938,22 @@ def repeatedBy (d : Delivered) : List String :=
 意味: 実行の前の状態を持つテーブルの、期待するスキーマ。列は、そのノードの出力の列。実際のテーブルがこのとおりであることは、外部で確認する。 -/
 def states (d : Delivered) : List Schema.Table := (d.nodes.filter (·.hasState)).map fun n => outputTable n.name n.columns
 
+/-- Where the table keeps its rows from run to run, what a node reads of it before it is written and what its own statements find are the same rows.
+
+意味: 前までの実行が残した内容の名前と、それを残したテーブルの名前。そのテーブルが閉包にあって、行を持ち越すものだけ。 -/
+def tied (d : Delivered) : List (String × List String) :=
+  d.states.filterMap fun t => if Adapter.isPastName t.table && d.states.any (·.table == Adapter.pastTable t.table) then some (t.table, [Adapter.pastTable t.table]) else none
+
+theorem tied_states (d : Delivered) : ∀ x ∈ d.tied, x.1 ∈ d.states.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ d.states.map (·.table) := by
+  intro x hx
+  obtain ⟨t, ht, hx⟩ := List.mem_filterMap.1 hx
+  split at hx
+  · rename_i hc
+    cases hx
+    obtain ⟨u, hu, e⟩ := List.any_eq_true.1 (Bool.and_eq_true_iff.1 hc).2
+    exact ⟨List.mem_map_of_mem ht, List.cons_ne_nil _ _, fun r hr => List.mem_map.2 ⟨u, hu, (beq_iff_eq.1 e).trans (List.mem_singleton.1 hr).symm⟩⟩
+  · cases hx
+
 /-- 意味: 場合 `p` に、実行の前に在るテーブル。 -/
 def present (d : Delivered) (p : String → Branch) : List Schema.Table := d.states.filter fun t => (p t.table).present
 

@@ -317,7 +317,7 @@ structure Input where
 of the closure, the expected schemas of the tables that keep their content, and what every node runs in every case.
 
 意味: 変換の結果から作る形式モデル。対象、宣言された外部入力テーブル、実行の前の状態に期待するスキーマ、閉包が呼ぶ相手の契約、依存閉包の
-各ノードが、場合ごとに実行する処理。文ごとに内容の違いうる入力は、読み取りの名前ごとに 1 つの入力になる（`Delivered.goal`）。`unread` は、要件の文だけが名前を挙げる、宣言されたテーブルで、これも入力になる。だから、読み忘れた
+各ノードが、場合ごとに実行する処理。行を持ち越すテーブルに前までの実行が残した内容の名前は、そのテーブルの実行の前の状態と同じものを指す（`Delivered.tied`）。文ごとに内容の違いうる入力は、読み取りの名前ごとに 1 つの入力になる（`Delivered.goal`）。`unread` は、要件の文だけが名前を挙げる、宣言されたテーブルで、これも入力になる。だから、読み忘れた
 テーブルに行がある場合も、目標と反例の対象に入る。 -/
 def modelOf (t : Delivered) (unread : List Schema.Table := []) : Program :=
   { target := t.target
@@ -325,7 +325,7 @@ def modelOf (t : Delivered) (unread : List Schema.Table := []) : Program :=
     states := t.goal.states
     contracts := t.goal.goalContracts
     nodes := t.goal.stages
-    among := t.among }
+    among := t.among ++ t.goal.tied }
 
 /-- The reference of the schema premise of a declared input table: the name `schema:`
 followed by the table name, and the SHA-256 of the declared schemas of this run.

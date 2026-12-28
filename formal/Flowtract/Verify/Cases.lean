@@ -108,6 +108,29 @@ def Program.Matches (P : Program) (p : Case) (db : Database) : Prop := ∀ t ∈
 名前は、その場合に起こる読み取りのどれか 1 つの内容を指す。 -/
 def Program.InCase (P : Program) (p : Case) (db : Database) : Prop := P.Matches p db ∧ NamedBy (P.amongAt p) db
 
+/-- 題名: 指すものが 1 つに決まっている名前は、どの場合の入力でも、それと同じ内容を持つ
+
+前までの実行が残した内容の名前は、行を持ち越すテーブルでは、こうしてそのテーブルの実行の前の状態に結び付く。
+
+変数:
+* `n` — 名前。例: `mart.final (before)`
+* `m` — それが指すもの。例: `mart.final`
+* `p`、`db` — 場合と、入力のデータベース -/
+theorem Program.InCase.same {P : Program} {n m : String} (hx : (n, [m]) ∈ P.among) {p : Case} {db : Database} (h : P.InCase p db) : db n = db m := by
+  have : (n, [m]) ∈ P.amongAt p := by
+    unfold Program.amongAt
+    split
+    · exact hx
+    · refine List.mem_map.2 ⟨_, hx, ?_⟩
+      dsimp only [readingsIn]
+      split
+      · rfl
+      · rename_i he
+        rw [List.filter_cons] at he ⊢
+        split <;> simp_all
+  obtain ⟨r, hr, e⟩ := h.2 _ this
+  exact List.mem_singleton.1 hr ▸ e
+
 /-- **The names of the refresh.** Only the statements of `n` are compared, so it does not matter how many other tables keep their content.
 
 題名: 全件更新の文が、作成の文と同じ読み取りをするなら、テーブル名だけの名前が全件更新で指せる読み取りは、作成でも指せる
@@ -179,11 +202,11 @@ def Program.decls (P : Program) (all : List GoogleSql.Core.Contract) : Decls :=
   Model.decls { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := [] } all
 
 /-- 意味: パイプラインの形が整っていること。どの場合の問い合わせにも型が付き、期待するスキーマの一覧は、実行の前の状態を持つノードと
-その列に、過不足なく対応する。複数の文が読む入力も、その読み取りも、宣言された入力で、読み取りは 1 つ以上ある。 -/
+その列に、過不足なく対応する。`among` の名前も、それが指しうる名前も、宣言された入力か、実行の前の状態を持つテーブルのもので、指しうる名前は 1 つ以上ある。 -/
 structure Program.WellTyped (P : Program) (all : List GoogleSql.Core.Contract) : Prop where
   nodes : Stages.WellTyped (P.decls all) P.nodes
   states : P.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = P.nodes.states.map fun x => (x.1, x.2.cols)
-  among : ∀ x ∈ P.among, x.1 ∈ P.inputs.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ P.inputs.map (·.table)
+  among : ∀ x ∈ P.among, x.1 ∈ (P.inputs ++ P.states).map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ (P.inputs ++ P.states).map (·.table)
 
 /-- 意味: 入力テーブルの宣言を、名前から引ける木にしたもの。同じ名前が 2 度あれば、先のものが残る。 -/
 def knownOf : List Schema.Table → NameTree Known
@@ -208,17 +231,25 @@ theorem Program.known_isSome {n : String} : (P.known.find n).isSome = true ↔ n
   rw [knownOf_eq, NameTree.find_ofList]
   simp [List.find?_isSome]
 
+/-- 意味: 名前 `n` が、宣言された入力か、実行の前の状態を持つテーブルのものであること。入力は、木から引く。 -/
+def Program.holdsName (P : Program) (T : NameTree Known) (n : String) : Bool := (T.find n).isSome || P.states.any (·.table == n)
+
+theorem Program.holdsName_iff {n : String} : P.holdsName P.known n = true ↔ n ∈ (P.inputs ++ P.states).map (·.table) := by
+  unfold Program.holdsName
+  rw [Bool.or_eq_true, Program.known_isSome, List.map_append, List.mem_append]
+  simp [List.any_eq_true]
+
 /-- 意味: `Program.WellTyped` の判定。どの名前も、入力テーブルの木から引く。 -/
 def Program.wellTypedB (P : Program) (all : List GoogleSql.Core.Contract) : Bool :=
   let T := P.known
   P.nodes.wellTypedIn (P.decls all) T &&
     decide (P.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = P.nodes.states.map fun x => (x.1, x.2.cols)) &&
-    P.among.all fun x => (T.find x.1).isSome && !x.2.isEmpty && x.2.all fun r => (T.find r).isSome
+    P.among.all fun x => P.holdsName T x.1 && !x.2.isEmpty && x.2.all (P.holdsName T)
 
 /-- 題名: 名前を木から引く判定が真であることは、パイプラインの形が整っていることと同じである -/
 theorem Program.wellTypedB_iff : P.wellTypedB all = true ↔ P.WellTyped all := by
   unfold Program.wellTypedB
-  simp only [Bool.and_eq_true, Stages.wellTypedIn_iff (P.known_find (all := all)), decide_eq_true_eq, List.all_eq_true, Program.known_isSome,
+  simp only [Bool.and_eq_true, Stages.wellTypedIn_iff (P.known_find (all := all)), decide_eq_true_eq, List.all_eq_true, Program.holdsName_iff,
     Bool.not_eq_true', and_assoc]
   have e (l : List String) : l.isEmpty = false ↔ l ≠ [] := by cases l <;> simp
   simp only [e]
@@ -278,7 +309,7 @@ theorem Program.at_decls (h : P.WellTyped all) (p : Case) : (P.at p).decls all =
     _ = P.nodes.stateDecls p (P.decls all) := by rw [this]; rfl
 
 theorem Program.WellTyped.amongAt (h : P.WellTyped all) (p : Case) :
-    ∀ x ∈ P.amongAt p, x.1 ∈ P.inputs.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ P.inputs.map (·.table) := by
+    ∀ x ∈ P.amongAt p, x.1 ∈ (P.inputs ++ P.states).map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ (P.inputs ++ P.states).map (·.table) := by
   intro y hy
   obtain ⟨x, hx, e, h1, h2⟩ := Program.mem_amongAt hy
   obtain ⟨a, b, c⟩ := h.among x hx

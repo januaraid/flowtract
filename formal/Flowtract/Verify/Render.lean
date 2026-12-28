@@ -1120,8 +1120,8 @@ def readBy (i : Input) (c : Case) (n : String) : Option String :=
         else "the plain name; its rows are those of a reading whose statement this run carries out (a statement in a branch that is not taken is none; if none of them is carried out, the rows of any of the readings). The readings of this case: " ++ ", ".intercalate happen)
     else if x.names.contains n then some ((x.statement branch n).getD "no statement of this case reads the table under this name, so its rows have no influence on the run") else none
 
-/-- 意味: 前提の行に書くテーブル。入力のスキーマの前提は、その入力だけを書く。複数の文が読む入力では、名前の定めがほかのテーブルにもよるが、確認することではない。 -/
-def askedTables (a : AssumptionRow) : List String := if a.origin = some .inputSchema then a.declared.take 1 else a.declared
+/-- 意味: 前提の行に書くテーブル。入力と、実行の前の状態のスキーマの前提は、そのテーブルだけを書く。複数の文が読む入力と、前までの実行が残した内容では、名前の定めがほかのテーブルにもよるが、確認することではない。 -/
+def askedTables (a : AssumptionRow) : List String := if a.origin = some .inputSchema || a.origin = some .stateSchema then a.declared.take 1 else a.declared
 
 /-- **A confirmed counterexample in the report**: what is violated (requirement, condition,
 formal proposition), the final table and the tables upstream, the concrete input, the
@@ -2842,7 +2842,8 @@ def goalsModule (i : Input) (namespaceName : Lean.Name) (imports : List Lean.Nam
   (if i.model.contracts.isEmpty then "" else ", that external processing satisfies its contracts") ++
   (if i.translation.premises.isEmpty then "" else ", that the sizes the SQL measures fit INT64") ++
   (if i.model.clocks.isEmpty then "" else ", that the statements that\nuse the current time, and the one that makes the target, begin from 2000-01-01 on and before 2100-01-01 (UTC), in the order of the run") ++ ".\n" ++
-  (if i.model.among.isEmpty then "" else "Several statements read an input that `among` lists. Each reading has a name of its own; the plain name of the input\nstands for one of them, and it is not said which.\n") ++
+  (if i.translation.goal.tied.isEmpty then "" else "What earlier runs left in a table that keeps its rows has a name of its own, and `among` ties it to the table: before the run both\nhave the same rows (" ++ ", ".intercalate (i.translation.goal.tied.map fun x => inComment x.1) ++ "). An assumption about one is one about the other.\n") ++
+  (if i.translation.among.isEmpty then "" else "Several statements read an input that `among` lists. Each reading has a name of its own; the plain name of the input\nstands for one of them, and it is not said which.\n") ++
   (if made.isEmpty then "" else "NOT VERIFIED is the processing that makes the rows of these input tables (a dbt seed, or a Dataform table\ndeclared disabled): " ++
     ", ".intercalate (made.map inComment) ++ ".\nWhat a proof needs of their rows has to be a stated assumption.\n") ++
   (match i.model.nodes.flatMap Translate.conditionLines with

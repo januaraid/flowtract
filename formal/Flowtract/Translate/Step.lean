@@ -3156,10 +3156,10 @@ def openFault? (done : List Done) : Option (String × String × String) :=
 /-- 意味: 2 つの列の並びが、名前（大文字と小文字は区別しない）と型の、順も含めて同じこと。 -/
 def sameColumns (a b : List (String × SqlType)) : Bool := (a.map fun c => (fold c.1, c.2)) == b.map fun c => (fold c.1, c.2)
 
-/-- What earlier runs left in a table is a state of its own in the model, tied to nothing the pipeline makes. Where the table keeps its content, the two would be the
-same rows, which the goals do not say; where it is made anew, the columns the author declared are compared with those it has after this run.
+/-- What earlier runs left in a table has a name of its own in the model, tied to nothing the pipeline makes. Where the table keeps its content, the goals say that it is the
+state its own statements start from (`Delivered.tied`). The columns the author declared are compared with those the table has after this run.
 
-意味: 前までの実行が残した内容を読むノードがあるとき、閉包の中でそのテーブルを作るノードのために断る理由。作るノードが内容を持ち越すか、作る列が、宣言された列と違うこと。 -/
+意味: 前までの実行が残した内容を読むノードがあるとき、閉包の中でそのテーブルを作るノードのために断る理由。操作が書くか、作る列が、宣言された列と違うこと。 -/
 def earlierFault? (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
   done.findSome? fun d => if !Adapter.isPastName d.raw.name then none else
     let t := Adapter.pastTable d.raw.name
@@ -3168,8 +3168,6 @@ def earlierFault? (done : List Done) (cs : List GoogleSql.Tree.Converted) : Opti
     | some x =>
       if x.name = d.raw.name then
         some (t, "the contents of earlier runs", "an operation of the pipeline writes " ++ t ++ ", whose earlier contents a node reads: this is not supported yet")
-      else if (treesOf done).stateNames.contains t then
-        some (t, "the contents of earlier runs", "it keeps its rows from run to run, and a node before it reads them as what earlier runs left: that both start from the same rows is not expressed yet")
       else if cs.any fun y => y.name == d.raw.name && sameColumns y.cols x.cols then none
       else some (t, "the contents of earlier runs", "it is made with other columns than those declared for " ++ d.raw.name ++ ", its contents left by earlier runs. Correct the declaration, or the SQL")
 

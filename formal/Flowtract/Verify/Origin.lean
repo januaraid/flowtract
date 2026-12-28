@@ -214,7 +214,8 @@ theorem SameContent.model {t t' : Delivered} (h : SameContent t t') (ts : List S
     split
     · exact ⟨h.target, h.nodes, h.inputs, h.contracts⟩
     · exact ⟨h.target, rfl, rfl, h.contracts⟩
-  simp only [modelOf, Delivered.among, h.apart, Delivered.goalContracts, Delivered.reader, Delivered.stages, Delivered.states, h.target, e.1, e.2.1, e.2.2.1, e.2.2.2]
+  have e' : t'.goal.tied = t.goal.tied := by unfold Delivered.tied Delivered.states; rw [e.2.1]
+  simp only [modelOf, e', Delivered.among, h.apart, Delivered.goalContracts, Delivered.reader, Delivered.stages, Delivered.states, h.target, e.1, e.2.1, e.2.2.1, e.2.2.2]
 
 private theorem SameContent.unreadOf {t t' : Delivered} (h : SameContent t t') (ds : List Schema.Table) (ns : List String) :
     unreadOf t' ds ns = unreadOf t ds ns := by
