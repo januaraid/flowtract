@@ -37,6 +37,11 @@ structure Searched where
   options : List String := []
   deriving DecidableEq
 
+/-- 意味: 形 `s` を書いた文。契約の識別値の代わりに使う。 -/
+def Searched.text (s : Searched) : String :=
+  let columns (l : List (String × SqlType)) := "[" ++ ", ".intercalate (l.map fun x => x.1.quote ++ " " ++ x.2.text) ++ "]"
+  "base " ++ columns s.base ++ ", query " ++ columns s.query ++ ", constants " ++ columns (s.options.zip s.consts)
+
 /-- 意味: 形 `s` の呼び出しの契約のデータの部分。結果の列は、参照文書のとおり、検索の行（`query`）、探される行（`base`）、距離（`distance`）。
 結果の行について述べることは、`ContractDecl.builtin` が加える。`i` は、同じ関数のほかの形と見分けるための番号。 -/
 def Searched.contract (s : Searched) (i : Nat) : ContractDecl where
@@ -48,7 +53,7 @@ def Searched.contract (s : Searched) (i : Nat) : ContractDecl where
   options := s.options
   rows := {}
   same := none
-  digest := ""
+  digest := s.text
   made := true
 
 /-- 意味: プロジェクトの契約 `cs` に、形 `made` から作った契約を加えたもの。プロジェクトが `VECTOR_SEARCH` の契約を述べていれば、加えない。 -/

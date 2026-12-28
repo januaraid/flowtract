@@ -2890,13 +2890,15 @@ def unavailableJson : Assist.Unavailable → Json
 def materialJson (m : Assist.Material) : Json :=
   .obj [("digest", .str m.digest), ("lean", optStr m.text)]
 
-/-- 意味: 要件の作成者が書いたのではなく、実行が自分で置く前提の、作業パッケージに入れる Lean の文。実行環境の容量と実行の時点についての前提。
+/-- 意味: 要件の作成者が書いたのではなく、実行が自分で置く前提の、作業パッケージに入れる Lean の文。実行環境の容量と実行の時点についての前提と、Flowtract が作った契約。
 入力テーブルのスキーマのように、プロジェクトの定義が元になるものは、その定義の文を読むので、ここには無い。 -/
 def ownPremiseText (i : Input) (d : Digest) : Option String :=
   if i.model.sizes ≠ [] ∧ d = i.model.environmentRef.2 then
     some "-- added by Flowtract: every size this run measures (row counts, row numbers, lengths) is within INT64\nFlowtract.Verify.Program.environmentPremise program"
   else if i.model.clocks ≠ [] ∧ d = i.model.clockRef.2 then
     some "-- added by Flowtract: every statement that uses the current date or time, and the one that makes the target, begins from 2000-01-01 on and before 2100-01-01 (UTC), in the order of the run\nFlowtract.Verify.Program.clockPremise program"
+  else if i.model.contracts.any fun c => c.made && c.digest = d then
+    some "-- made by Flowtract from the shape of a call of VECTOR_SEARCH for which the project states no contract; the entry of `contracts` in the model gives its data\nFlowtract.Translate.ContractDecl.builtin"
   else none
 
 /-- **The context of a work package of a run**: what `Assist.package` needs from the
