@@ -69,10 +69,10 @@
 | `CASE x WHEN v` | `Shape.subject`、`Shape.test (some _)` | 済 | 条件は、`x` を入れた変数と `v` の比較。葉は `hold_matched` と `choice_matched`、`x` を読んだ文の条件は `Keeps`（検査は `keepsB`） |
 | `RAISE`（`USING MESSAGE` も） | `Prog.raise` | 済 | |
 | `RETURN`（最後に実行する文だけ） | `Shape.leave` | 済\* | 一番外側だけ（`Code.trail`）。手続きの中の RETURN は、参照ではスクリプトの全体を終えてもよく、読んだ側にはそれが無いので、断る。両方を扱うことは、未完了 |
-| `WHILE c DO` | `Prog.loop`、`Shape.turn` | 済 | 書いた回数で足りなければ、読んだ側が失敗しうる |
+| `WHILE c DO` | `Prog.loop`、`Shape.turn` | 済 | 書いた回数で足りなければ、読んだ側が失敗しうる。葉は `whilst_matched`、`repeats_matched`、`loop_matched`（`Said/Loops.lean`） |
 | `LOOP`（中に `IF c THEN BREAK; END IF` が 1 つ） | 同上、`exitIn` | 済 | 同上 |
 | `REPEAT … UNTIL c` | 同上 | 済 | 同上 |
-| `FOR x IN (SELECT … FROM UNNEST([…]))`、`GENERATE_ARRAY` | `Prog.each`、`Shape.row` | 済\* | 行の並びが、どの時刻にも同じこと。行に FLOAT64 があるものは、断る。渡された変換について行の並びを示す部品は `Tree.for_round` |
+| `FOR x IN (SELECT … FROM UNNEST([…]))`、`GENERATE_ARRAY` | `Prog.each`、`Shape.row` | 済\* | 行の並びが、どの時刻にも同じこと。行に FLOAT64 があるものは、断る。渡された変換について行の並びを示す部品は `Tree.for_round`。葉は `each_matched`（行の無いものは `unturned_matched`）で、行の並びは `listed_elements`（配列の要素）と `listed_sorted`（`WITH OFFSET` の順）。**STRUCT の一部の項目だけを選び、ORDER BY の無いもの**（`SELECT b FROM UNNEST([STRUCT(1 AS a, 2 AS b), …])`）は、参照の `Rows.query q false` がどの順の並びも許すので、行が 1 つ以下のとき（`listed_short`）のほかは示せない。要るのは、選ぶ項目を持つ、順序のある `Rows` の形である |
 | 行が 0 の `FOR` | `Shape.unturned` | 済 | |
 | ラベル、ほかの `BREAK`、`CONTINUE` | — | 断る | |
 
@@ -183,8 +183,8 @@
 | `CASE x`、比較、`BEGIN … END` | `hold`、`ifs`、`block` | 値を持つ変数が新しい名前であること、比較の式が `x = v` を読んだものであること | `ReferenceHold.lean` | はい |
 | 必ず失敗するハンドラー | `guarded` | ハンドラーが失敗すること（`Code.Fails`）。ハンドラーの中は読まないこと | `Says.failsYes` と同じ形 | はい |
 | 最後の `RETURN` | （`Code.trail`） | 後に行う文が無いこと。`Says.trail` を、RETURN のあるものに広げる | `ReferenceTrail.lean` | P1-7 の担当（`Says` の外側） |
-| `WHILE`、`REPEAT`、`LOOP` | `whilstLast`、`whilstTurn` など | 回ごとに読んだものが、同じ `code` を読んだものであること。最後の回の後に行き着かないこと | `ReferenceLoops.lean` | はい |
-| `FOR` | `each` | `Rows` の並びが、どの時刻にも、読んだ回の行であること（`Fills`、`Linked`） | `Tree.for_round`、`ReferenceRows.lean` | はい |
+| `WHILE`、`REPEAT`、`LOOP` | `whilstLast`、`whilstTurn` など | 回ごとに読んだものが、同じ `code` を読んだものであること。最後の回の後に行き着かないこと | `whilst_matched`、`repeats_matched`、`loop_matched`、`turns_whilst`、`turns_repeats`、`turns_loop`（`Said/Loops.lean`） | はい |
+| `FOR` | `each` | `Rows` の並びが、どの時刻にも、読んだ回の行であること（`Fills`、`Linked`） | `each_matched`、`unturned_matched`、検査は `filled?`（`Said/Loops.lean`）、`Tree.for_round` | はい |
 | 回ごとの同じ `DECLARE` | `block` の中の `declare` | 前の回の変数の表が残っていても、入れ直した値だけが読まれること。読んだ側の `Like` に、使わない表が残ることを許す | `Scope.holdsAll` | いいえ（`Like` に触れる） |
 | キーや既定の値の検査が付く文 | `tables` | `Covers`。検査が、条件を満たす実行で何も変えないこと | `checked_matched`、`passed_checked_matched`、`keyChecks_weigh`、`tried_weighs`（`Said/Checks.lean`） | はい |
 | 列を変える `ALTER` | `alter` | `Altered` を読んだもの。`W.refuses` は `World.Alterable` から | `altered_read`、`alterOf_replaced`、`alter_told` | P1-7 の担当 |

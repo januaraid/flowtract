@@ -127,7 +127,7 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
       (R.cond c).Meets (.within rd) → (W.frozen S).Timely Γ1 (Can c) (fun N m => (W.frozen S).Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ1 → Matched W S P rd wr Can R Γ1 q f' Γ2 → Γ2.vars = N ++ Γ.vars →
       Matched W S P rd wr Can R { Γ2 with vars := Γ.vars } (.loop (.seq p (.seq (.ifs (R.cond c) .leave .skip) q))) g Γ' →
       Matched W S P rd wr Can R Γ (.loop (.seq p (.seq (.ifs (R.cond c) .leave .skip) q))) (f.append (.ifs c a b (.raise r .done) (f'.append g) .done)) Γ'
-  | each {Γ Γ' : Scene} {x : String} {rows : Rows} {t : Core.SqlType} {p : Code} {rs : List (Round α)} : rows.Uses rd → (∀ N m r, (W.frozen S).Listed N m rows (some r) → r = .ok (rs.map (·.row))) →
+  | each {Γ Γ' : Scene} {x : String} {rows : Rows} {t : Core.SqlType} {p : Code} {rs : List (Round α)} : rows.Uses rd → (∀ N m r, W.At m N → (W.frozen S).Listed N m rows (some r) → r = .ok (rs.map (·.row))) →
       (Ty.struct rows.fields).sql? = some t → t.storedAsIs = true → x ∉ Γ.vars.map (·.1) → P x = true → Linked Γ' Γ rs → (∀ r ∈ rs, Fills R x (.struct rows.fields) r) →
       (∀ r ∈ rs, Matched W S P rd wr Can R (r.scene x (.struct rows.fields)) p r.f r.after) → Matched W S P rd wr Can R Γ (.each x rows p) (turnsOf rs) Γ'
   | hold {Γ Γ' : Scene} {n : String} {e : Expr} {p : Code} {f : Flow α} : n ∉ Γ.vars.map (·.1) → Matched W S P rd wr Can R Γ (.block (.seq (.declare [n] none .keep (some e)) p)) f Γ' →
@@ -223,7 +223,7 @@ theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS
   | repeatsTurn _ hN hu hW hv _ h1 h2 => exact .repeats_turn (test_still hS hP hu hW hv) h1 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h2
   | loopLast _ hN hu hW hv hg h1 => exact .loop_last (test_still hS hP hu hW hv) h1 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) hg
   | loopTurn _ hu hW hv _ hN _ h1 h2 h3 => exact .loop_turn (test_still hS hP hu hW hv) h1 h2 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h3
-  | each hu hrow hq hy hx hP' hl hf _ h1 => exact sim_each hC (fun N m r hw h => hrow N m r (listed_same hS hw hu ▸ h)) hq hy hx hP' hl hf h1
+  | each hu hrow hq hy hx hP' hl hf _ h1 => exact sim_each hC (fun N m r hw hM h => hrow N m r hM (listed_same hS hw hu ▸ h)) hq hy hx hP' hl hf h1
   | hold hn _ h1 => exact .hold (fun _ _ h => h.1.unseen hn) h1
   | zone hu he hz => exact .leaf hS hu (.zone he hz fun m s k h hk => ⟨⟨h.1.tables, h.1.clean, h.1.scope, h.1.names, h.1.vars, h.1.funs, h.1.rest, h.1.saved, rfl, h.1.wrote⟩, (Memory.later h.2 hk : (m.at k).Past s.2)⟩)
   | execute he hu ht hd hr _ hf hg hk h1 => exact sim_execute hS hP ht he hu hd hr h1 hf hg hk
