@@ -169,9 +169,10 @@ end
 
 /-- **What a node reads as left by earlier runs is what the run began with.** The order is the one of the whole project, so that the node that writes the table may lie outside the closure.
 
-題名: 前までの実行が残した内容を読むとされるノードの文を実行するノードが終わるまで、プロジェクトのどのノードを並行に実行していても、そのテーブルの内容は、実行の始まりの内容のままである
+題名: 前までの実行が残した内容を読むとされるノードの文を実行するノードが終わるまで、プロジェクトのどのノードを並行に実行していても、そのテーブルの内容は、実行の始まりの内容か、無いテーブルを行の無いものとして作っただけのものである。作る文がどれか 1 つでも終わっていれば、必ず、作った後のものである
 
-前提とすること: ツールが、宣言された順序を守ること。テーブルへ書くプロジェクトの要素が、テーブルを作るノードか、書くと読み取った要素（`writers`）であること。
+前提とすること: ツールが、宣言された順序を守ること。テーブルへ書くプロジェクトの要素が、テーブルを作るノードか、書くと読み取った要素（`writers`）であること。読むノードを待たない要素の、`AS` の無い CREATE TABLE IF NOT EXISTS が、
+無いテーブルを行の無いものとして作るだけのこと（閉包の中では、変換が確かめる。`GoogleSql.Tree.begun_script`）。
 
 述べていないこと: プロジェクトの外の何かがテーブルに書き込まないこと（外部で確認する前提に挙げる）。始まりの内容がどのようなものか（作者の前提による）。
 
@@ -183,25 +184,29 @@ end
 * `n` — 読むノード。ビューでもよい
 * `t` — 読むテーブル。例: `p.d.t`
 * `V` — テーブルの内容の型
+* `f` — 無いテーブルを、行の無いテーブルにし、在るテーブルをそのままにする変え方
 * `js` — プロジェクトのノードを表す、文の並びを持つノード
 * `j` — そのうち、`n` の問い合わせを実行するもの（`RunsFor`）。`n` がビューでなければ、`n` を表すもの
 * `s` — 実行の前の内容
-* `c` — 並行な実行のどこかの状態 -/
+* `c` — 並行な実行のどこかの状態
+* `m`、`k`、`u` — 書くノードと、その文の番号と、その文 -/
 theorem past_untouched {sources : List String} {writers : List Adapter.Writer} {declared : List Schema.Table} {nodes : List Adapter.RawNode} {n : Adapter.RawNode} {t : String}
     (h : t ∈ (n.withPast (n.pastReads (Adapter.Order.of nodes sources) writers nodes declared)).past)
-    {V : Type} {js : List (Job V)} (hn : (js.map (·.name)).Nodup) (hedge : ∀ e ∈ Adapter.orderEdges nodes, e ∈ waits js)
-    (hw : ∀ m ∈ js, (∃ u ∈ m.stmts, t ∈ u.writes) → m.name = t ∨ ∃ w ∈ writers, w.name = m.name ∧ (w.writes t || w.fills t) = true)
+    {V : Type} {f : V → V} (hf : ∀ v, f (f v) = f v) {js : List (Job V)} (hn : (js.map (·.name)).Nodup) (hedge : ∀ e ∈ Adapter.orderEdges nodes, e ∈ waits js)
+    (hw : ∀ m ∈ js, ∀ u ∈ m.stmts, t ∈ u.writes → m.name = t ∨ (∃ w ∈ writers, w.name = m.name ∧ w.writes t = true) ∨
+      ∃ w ∈ writers, w.name = m.name ∧ w.fills t = true ∧ ∀ r o, u.run r o → o t = f (r t))
     {j : Job V} (hj : j ∈ js) (hrun : Adapter.RunsFor nodes n j.name) {s : Contents V} {c : State V} (hr : Reaches js s c) (hx : c.ended j.name ≠ j.stmts.length) :
-    c.now t = s t := by
+    (c.now t = s t ∨ c.now t = f (s t)) ∧ ∀ m ∈ js, ∀ k < c.ended m.name, ∀ u, m.stmts[k]? = some u → t ∈ u.writes → c.now t = f (s t) := by
   obtain ⟨h1, h2⟩ := (Adapter.past_sound h).1 _ hrun
   have more : ∀ {a b}, Earlier (Adapter.orderEdges nodes) a b → Earlier (waits js) a b := by
     intro a b h
     induction h with
     | dep h => exact .dep (hedge _ h)
     | step h _ ih => exact .step (hedge _ h) ih
-  refine untouched hn hr hj (fun m hm hu => ?_) hx
-  rcases hw m hm hu with e | ⟨w, hw, e, ht⟩
-  · exact e ▸ more h1
-  · exact e ▸ more (h2 w hw ht)
+  refine filled hn hr hj hf (fun m hm u hu ht => ?_) hx
+  rcases hw m hm u hu ht with e | ⟨w, hw, e, h3⟩ | ⟨w, -, -, -, h4⟩
+  · exact .inl (e ▸ more h1)
+  · exact .inl (e ▸ more ((h2 w hw).1 h3))
+  · exact .inr h4
 
 end Flowtract.Translate

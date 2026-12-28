@@ -456,39 +456,64 @@ theorem ended_before {js : List (Job V)} (hn : (js.map (·.name)).Nodup) {s : Co
         obtain rfl := job_unique hn hm hj e; omega
       simpa [put, e] using hm'
 
-/-- **What is surely later has changed nothing.**
+/-- **What is surely later has changed nothing, and what may be earlier has only filled the gap.** `f` is what `CREATE TABLE IF NOT EXISTS` does with a table: one that is missing
+becomes one without rows, any other one stays as it is.
 
-題名: テーブルを書くどのノードも、あるノードが終わるのを待つなら、そのノードが終わるまで、テーブルの内容は実行の前のままである
+題名: テーブルを書くどの文も、あるノードが終わるのを待つノードのものか、内容を `f` で変えるだけのものなら、そのノードが終わるまで、内容は、実行の前のままか、それを `f` で変えたものである。後のほうの文がどれか 1 つでも終わっていれば、必ず `f` で変えたものである
 
 変数:
 * `js` — ノードの並び
 * `s` — 実行の前の内容
 * `c` — 実行のどこかの状態
 * `j` — テーブルを読むノード
-* `t` — テーブル -/
-theorem untouched {js : List (Job V)} (hn : (js.map (·.name)).Nodup) {s : Contents V} {c : State V} (h : Reaches js s c) {j : Job V} (hj : j ∈ js) {t : String}
-    (hw : ∀ m ∈ js, (∃ u ∈ m.stmts, t ∈ u.writes) → Earlier (waits js) j.name m.name) (hx : c.ended j.name ≠ j.stmts.length) : c.now t = s t := by
+* `t` — テーブル
+* `f` — 内容の変え方。2 度変えても、1 度変えたのと同じ。例: 無いテーブルを、行の無いテーブルにし、在るテーブルはそのままにする
+* `m`、`k`、`u` — 書くノードと、その文の番号と、その文 -/
+theorem filled {js : List (Job V)} (hn : (js.map (·.name)).Nodup) {s : Contents V} {c : State V} (h : Reaches js s c) {j : Job V} (hj : j ∈ js) {t : String} {f : V → V}
+    (hf : ∀ v, f (f v) = f v) (hw : ∀ m ∈ js, ∀ u ∈ m.stmts, t ∈ u.writes → Earlier (waits js) j.name m.name ∨ ∀ r o, u.run r o → o t = f (r t))
+    (hx : c.ended j.name ≠ j.stmts.length) :
+    (c.now t = s t ∨ c.now t = f (s t)) ∧ ∀ m ∈ js, ∀ k < c.ended m.name, ∀ u, m.stmts[k]? = some u → t ∈ u.writes → c.now t = f (s t) := by
+  suffices key : (c.now t = s t ∨ c.now t = f (s t)) ∧ (∀ m ∈ js, ∀ k < c.ended m.name, ∀ u, m.stmts[k]? = some u → t ∈ u.writes → c.now t = f (s t)) ∧
+      ∀ x r, c.running x = some r → r t = s t ∨ r t = f (s t) from ⟨key.1, key.2.1⟩
   induction h with
-  | start => rfl
+  | start => exact ⟨.inl rfl, fun _ _ _ hk => absurd hk (Nat.not_lt_zero _), fun _ _ h => by cases h⟩
   | @step c c' h' hstep ih =>
     cases hstep with
-    | begins => exact ih hx
-    | @finishes m r o u hm hr hu hrun =>
-      have hu' : t ∉ u.writes := fun ht => by
-        have ho := hw m hm ⟨u, List.mem_of_getElem? hu, ht⟩
-        have hb : c.begun m.name := .inr (by rw [hr]; rfl)
-        have hd := ended_before hn h' hj ho hb
-        refine hx ?_
-        by_cases e : j.name = m.name
-        · have := (List.getElem?_eq_some_iff.1 hu).1
-          obtain rfl := job_unique hn hj hm e
-          omega
-        · simpa [put, e] using hd
-      refine (write_other hu').trans (ih fun hd => hx ?_)
+    | @begins i hi _ _ _ =>
+      obtain ⟨h1, h2, h3⟩ := ih hx
+      refine ⟨h1, h2, fun x r hr => ?_⟩
+      by_cases e : x = i.name
+      · simp only [put, e, ite_true, Option.some.injEq] at hr; exact hr ▸ h1
+      · simp only [put, e, ite_false] at hr; exact h3 x r hr
+    | @finishes i r o u hi hr hu hrun =>
       have hlt := (List.getElem?_eq_some_iff.1 hu).1
-      have e : j.name ≠ m.name := fun e => by
-        obtain rfl := job_unique hn hj hm e; omega
-      simpa [put, e] using hd
+      have hx' : c.ended j.name ≠ j.stmts.length := fun hd => hx (by
+        have e : j.name ≠ i.name := fun e => by
+          obtain rfl := job_unique hn hj hi e; omega
+        simpa [put, e] using hd)
+      obtain ⟨h1, h2, h3⟩ := ih hx'
+      have wrote : t ∈ u.writes → u.write c.now o t = f (s t) := fun ht => by
+        have h4 := (hw i hi u (List.mem_of_getElem? hu) ht).resolve_left fun ho => hx' (ended_before hn h' hj ho (.inr (by rw [hr]; rfl)))
+        rw [show u.write c.now o t = o t by simp [Stmt.write, ht], h4 r o hrun]
+        rcases h3 _ _ hr with e | e <;> rw [e]
+        exact hf _
+      refine ⟨?_, fun m hm k hk v hv ht => ?_, fun x r' hr' => ?_⟩
+      · by_cases ht : t ∈ u.writes
+        · exact .inr (wrote ht)
+        · rw [show State.now _ t = c.now t from write_other ht]; exact h1
+      · by_cases ht' : t ∈ u.writes
+        · exact wrote ht'
+        · rw [show State.now _ t = c.now t from write_other ht']
+          by_cases e : m.name = i.name
+          · obtain rfl := job_unique hn hm hi e
+            simp only [put, ite_true] at hk
+            by_cases hk' : k = c.ended m.name
+            · subst hk'; cases hu.symm.trans hv; exact absurd ht ht'
+            · exact h2 m hm k (by omega) v hv ht
+          · simp only [put, e, ite_false] at hk; exact h2 m hm k hk v hv ht
+      · by_cases e : x = i.name
+        · simp [put, e] at hr'
+        · simp only [put, e, ite_false] at hr'; exact h3 x r' hr'
 
 /-! ## A part of a project -/
 

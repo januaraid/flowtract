@@ -164,6 +164,8 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
     intro r h
     split at h
     · exact fun t ht => passOver_retains _ h ht
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h; rw [e]; exact fun t ht => List.mem_append_left _ ht
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht)))))
   case h_8 => exact functionOf_noted
@@ -278,6 +280,13 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
     rename_i hi
     dsimp only at ht
     rw [ite_eq_right hi] at ht
+    split at h
+    · rename_i ho
+      rw [ite_eq_left ho] at ht
+      obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h
+      simp only at e; rw [e]; exact List.mem_append_right _ ht
+    rename_i ho
+    rw [ite_eq_right ho] at ht
     obtain ⟨b, -, h2⟩ := map_ok.1 h
     cases h2
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ht))
@@ -341,6 +350,10 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
     split at h
     · rename_i hi
       exact .inr ⟨by simp only [RawStmt.silentNotes, RawStmt.passedNotes, hi, ite_true]; exact List.cons_ne_nil _ _, by simpa [RawStmt.silentNotes] using hp⟩
+    rename_i hi
+    split at h
+    · rename_i ho
+      exact .inr ⟨by simp only [RawStmt.silentNotes, RawStmt.passedNotes, hi, ho, ite_true, Bool.false_eq_true, ite_false]; exact List.cons_ne_nil _ _, by simpa [RawStmt.silentNotes] using hp⟩
     obtain ⟨b, h1, h2⟩ := map_ok.1 h
     exact absurd (congrArg Prod.fst h2) (createOf_acts b h1)
   case h_8 => exact .inl ⟨_, rfl⟩
@@ -590,6 +603,8 @@ theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col �
     intro r h
     split at h
     · exact passOver_kinds (s' := r.2) (cs := r.1) h ▸ List.subset_append_left _ _
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h; rw [e]; exact List.subset_append_left _ _
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact createOf_kinds b h1
   case h_8 => exact functionOf_kinds
@@ -951,6 +966,16 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
     · split at ht
       · cases List.mem_singleton.1 ht
         unfold idleText
+        rw [show "On the table " = "On " ++ "the table " from rfl]
+        simp only [String.append_assoc]
+        exact on_toConfirm _
+      rename_i c _ _
+      have more : t = openText c.name ∨ t ∈ describedNotes place c := by
+        split at ht
+        · exact List.mem_cons.1 ht
+        · exact .inr ht
+      rcases more with rfl | ht
+      · unfold openText
         rw [show "On the table " = "On " ++ "the table " from rfl]
         simp only [String.append_assoc]
         exact on_toConfirm _

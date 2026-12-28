@@ -145,7 +145,7 @@ theorem past_relation {sources : List String} {writers : List Writer} {declared 
   have base : ∀ n ∈ impliedNodes sources nodes, n.unsupported = [] → n.RelationNames := fun n hn h => by
     obtain ⟨n0, h0, _, _, _, rfl⟩ := implied_from hn
     exact (hs n0 h0 h).of_eq rfl rfl rfl
-  rcases pastNodes_from hn with ⟨n0, h0, rs, rfl⟩ | h0 | ⟨t, -, -, rfl⟩
+  rcases pastNodes_from hn with ⟨n0, h0, rs, rfl⟩ | h0 | ⟨t, -, -, _, rfl⟩
   · exact (base n0 h0 (withPast_nil h)).of_eq rfl rfl rfl
   · exact base n h0 h
   · exact .inr (.inl rfl)

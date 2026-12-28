@@ -191,9 +191,13 @@ theorem item_source {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
   cases h0
   obtain ⟨y, h4, h5⟩ := bind_ok.1 h1
   have hz : n ∈ y.2.copied := by
-    replace h4 := (show (if s.idle c then _ else _) = _ from h4)
+    replace h4 := (show (if s.idle c then _ else if s.opens c then _ else _) = _ from h4)
     split at h4
     · exact passOver_copied (s := { s with copied := _ }) _ h4 (List.mem_append_right _ (by rw [hn]; exact List.mem_singleton.2 rfl))
+    split at h4
+    · obtain ⟨-, hf, -⟩ := Scope.beginOf_ok h4
+      simp only [RawTable.fills, RawTable.copies, Bool.or_eq_false_iff] at hf
+      simp [RawTable.source?, hf] at hn
     · obtain ⟨z, h6, rfl⟩ := map_ok.1 h4
       exact createOf_copied z h6 (List.mem_append_right _ (by rw [hn]; exact List.mem_singleton.2 rfl))
   obtain ⟨_, -, h5⟩ := bind_ok.1 h5

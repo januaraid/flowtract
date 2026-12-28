@@ -117,12 +117,12 @@ theorem implied_plain {sources : List String} {nodes : List RawNode} (hs : ∀ n
   exact hs n0 h0
 
 /-- 意味: ノード `n` を、成果物の要素からではなく、前までの実行が残した内容の、作者の宣言から作ってあること（`pastNode`）。 -/
-def FromPast (declared : List Schema.Table) (n : RawNode) : Prop := ∃ t ∈ declared, isPastName t.table = true ∧ n.SettledBy (pastNode t)
+def FromPast (declared : List Schema.Table) (n : RawNode) : Prop := ∃ t ∈ declared, isPastName t.table = true ∧ ∃ begun, n.SettledBy (pastNode t begun)
 
 theorem past_plain {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes : List RawNode} (hs : ∀ n ∈ nodes, n.beside = [] ∧ n.sentFor = none) :
     ∀ n ∈ pastNodes sources writers declared nodes, n.beside = [] ∧ n.sentFor = none := by
   intro n hn
-  rcases pastNodes_from hn with ⟨n0, h0, rs, rfl⟩ | h | ⟨t, -, -, rfl⟩
+  rcases pastNodes_from hn with ⟨n0, h0, rs, rfl⟩ | h | ⟨t, -, -, _, rfl⟩
   · exact hs n0 h0
   · exact hs n h
   · exact ⟨rfl, rfl⟩
@@ -143,13 +143,13 @@ theorem linked_from {r : Reading} {declared : List Schema.Table} (hs : ∀ n ∈
   have h2 := withReasons_nil h
   obtain ⟨n2, h3, h4, e'⟩ := besideNodes_from (fun _ hn => linkFunctions_sentFor (fun n hn => (past_plain (fun n hn => ⟨implied_beside (fun n h => (hs n h).1) n hn, implied_plain (fun n h => (hs n h).2) n hn⟩) n hn).2) hn) h1 h2
   obtain ⟨n', h', h5, e, -⟩ := linkFunctions_from h3 h4
-  rcases pastNodes_from h' with ⟨m, hm, rs, rfl⟩ | hm | ⟨t, ht, hp, rfl⟩
+  rcases pastNodes_from h' with ⟨m, hm, rs, rfl⟩ | hm | ⟨t, ht, hp, b, rfl⟩
   · obtain ⟨n0, h0, _, _, _, rfl⟩ := implied_from hm
     have h5 := withPast_nil h5
     exact .inl ⟨n0, h0, h5, RawNode.SettledBy.trans (a := n1) (c := n0) e' e h5⟩
   · obtain ⟨n0, h0, _, _, _, rfl⟩ := implied_from hm
     exact .inl ⟨n0, h0, h5, RawNode.SettledBy.trans (a := n1) e' e h5⟩
-  · exact .inr ⟨t, ht, hp, RawNode.SettledBy.trans (a := n1) e' e h5⟩
+  · exact .inr ⟨t, ht, hp, b, RawNode.SettledBy.trans (a := n1) e' e h5⟩
 
 theorem other_unsupported {n : RawNode} {s : String} (h : n.kind = .other s) : n.unsupported ≠ [] := by
   simp [RawNode.unsupported, h, supportedNodeKind]
