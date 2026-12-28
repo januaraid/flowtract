@@ -182,6 +182,62 @@ def Decls.tvf? (D : Decls) (name : String) (sig : Sig) (model : Option String) (
   | [e] => some e.contract
   | _ => none
 
+mutual
+/-- The type of the analyzer's tree for a type of the model of values. -/
+def plainTy : SqlType → Ty
+  | .bool => .simple "BOOL" | .int64 => .simple "INT64" | .float64 => .simple "DOUBLE" | .string => .simple "STRING"
+  | .date => .simple "DATE" | .timestamp => .simple "TIMESTAMP" | .json => .simple "JSON" | .numeric => .simple "NUMERIC"
+  | .bignumeric => .simple "BIGNUMERIC" | .bytes => .simple "BYTES" | .time => .simple "TIME" | .datetime => .simple "DATETIME"
+  | .interval => .simple "INTERVAL" | .geography => .simple "GEOGRAPHY"
+  | .range .date => .range (.simple "DATE") | .range .datetime => .range (.simple "DATETIME") | .range .timestamp => .range (.simple "TIMESTAMP")
+  | .array t => .array (plainTy t)
+  | .struct fs => .struct (plainTys fs)
+def plainTys : List (String × SqlType) → List (String × Ty)
+  | [] => []
+  | (n, t) :: rest => (n, plainTy t) :: plainTys rest
+end
+
+/-! ### Arguments handed over as a table
+
+A contract about a function of the project may name the parameters of the function (`options`) and state no constants. The arguments need not be
+constants then: the external processing receives their values as the one row of its last table. -/
+
+/-- 意味: 契約が、引数の値を、最後の入力の表のただ 1 行として受け取ると述べていること。引数の名前（`options`）を書き、定数の引数の型（`consts`）を書かない契約である。
+このとき、引数は定数でなくてよい。 -/
+def byRow (c : Contract) : Bool := decide (c.options ≠ [] ∧ c.consts = [] ∧ c.callee.model = none) && c.form.whole?.isSome
+
+/-- 意味: 名前 `name`、シグネチャ `sig` の呼び出しの、引数の値を表の 1 行として受け取る契約。その呼び出しに結び付く契約がちょうど 1 つで、それがそう述べているときだけ。 -/
+def rowContract? (E : List Extern) (name : String) (sig : Sig) : Option Contract :=
+  match E.filter fun e => decide (e.name = name) && e.answers sig with
+  | [e] => if e.given = [] ∧ byRow e.contract = true then some e.contract else none
+  | _ => none
+
+/-- 意味: 引数の値の表の、列の名前と型。契約の最後の入力の表のものである。 -/
+def rowColumns (c : Contract) : List (String × SqlType) :=
+  let types := match c.form with
+    | .tables is _ => is.getLast?.getD []
+    | f => f.input
+  (c.inputs.drop (c.inputs.length - types.length)).zip types
+
+/-- 意味: 渡された引数を述べる部分に、引数の値の表の列を加えたもの。解析器が、その表を渡す呼び出しについて述べる形と同じに書く。 -/
+def withRow (c : Contract) (resolved : List Kept) : List Kept :=
+  resolved ++ [⟨.mk "googlesql.TVFArgumentProto" [("relation_argument", [.msg (.mk "googlesql.TVFRelationProto"
+    [("column", (rowColumns c).map fun x => .msg (.mk "googlesql.TVFRelationColumnProto" [("name", [.str x.1]), ("type", [.msg (ty.write (plainTy x.2))])]))])])]⟩]
+
+/-- 意味: 型のある引数（値の引数）を除いたシグネチャ。 -/
+def Sig.withoutValues (sig : Sig) : Sig := { sig with args := sig.args.filter (·.type.isNone) }
+
+def TvfArg.value? : TvfArg → Option Expr
+  | .scalar e => some e
+  | _ => none
+
+def ArgVal.value? : ArgVal → Option Value
+  | .scalar v => some v
+  | _ => none
+
+/-- 意味: 引数の値の、値でない引数（表とモデル）の後に、値の引数を 1 行に並べた表を置いたもの。 -/
+def asRow (vs : List ArgVal) : List ArgVal := vs.filter (·.value?.isNone) ++ [.relation [vs.filterMap (·.value?)]]
+
 /-- 題名: 表関数の呼び出しに使う契約は、プロジェクトの契約と Flowtract が呼び出しの形から作った契約の中で、その呼び出しに合うただ 1 つのものである -/
 theorem Decls.tvf_only {D : Decls} {name : String} {sig : Sig} {model : Option String} {resolved : List Kept} {vs : Row} {c : Contract}
     (h : D.tvf? name sig model resolved vs = some c) : ∃ e ∈ D.externs, e.contract = c ∧ e.takes name sig model resolved vs = true ∧
@@ -1079,7 +1135,7 @@ def Inputs.conv (D : Decls) (W : Withs) (o : Outer) : List (Scan × List Col) �
 def TvfArgs.conv (D : Decls) (W : Withs) (o : Outer) : List TvfArg → V (Row × Option String × List (Rel × Nat))
   | [] => .ok ([], none, [])
   | .scalar e :: as => do
-    let v ← orRefuse (.value "ResolvedTVFScan" "argument_list" "an argument that is not constant" "a constant (BigQuery itself takes the top_k of VECTOR_SEARCH only as a literal or a query parameter; for the settings of other functions its pages do not say whether a variable is allowed)") (constOf e)
+    let v ← orRefuse (.value "ResolvedTVFScan" "argument_list" "an argument that is not constant" "a constant (BigQuery itself takes the top_k of VECTOR_SEARCH only as a literal or a query parameter; for the settings of other functions its pages do not say whether a variable is allowed). For a table function of a dataset, the contract can take the values as the one row of its last input table: leave consts empty and list the columns of that table in options") (constOf e)
     let (vs, m, q) ← TvfArgs.conv D W o as
     .ok (v :: vs, m, q)
   | .model n i :: as => do

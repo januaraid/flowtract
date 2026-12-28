@@ -24,7 +24,11 @@ theorem meaning_externs {D D0 : Decls} (h : D.externs = D0.externs ∧ D.models 
     induction as with
     | nil => rfl
     | cons a as ih => cases a <;> simp only [meaning.Given, ih] <;> rfl
-  simp only [meaning, hg]
+  have ha : ∀ f sig rs as res, meaning.Answered ⟨t, e, c, m, n⟩ w node f sig rs as res = meaning.Answered ⟨t', e, c', m, n'⟩ w node f sig rs as res := by
+    intro f sig rs as res
+    simp only [meaning.Answered, hg]
+    rfl
+  simp only [meaning, ha]
   rfl
 
 theorem meaning_bind : meaning (D.bind ts) w node = meaning D w node :=

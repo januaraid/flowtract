@@ -530,8 +530,12 @@ private theorem given_tables (D : GoogleSql.Tree.Decls) (T) : ∀ args, GoogleSq
 /-- What a function means does not depend on which tables are declared. -/
 theorem meaning_tables (D : GoogleSql.Tree.Decls) (T) (w : GoogleSql.Core.World) (n : String) :
     GoogleSql.Tree.meaning { D with tables := T } w n = GoogleSql.Tree.meaning D w n := by
+  have : GoogleSql.Tree.meaning.Answered { D with tables := T } w n = GoogleSql.Tree.meaning.Answered D w n := by
+    unfold GoogleSql.Tree.meaning.Answered
+    rw [show GoogleSql.Tree.meaning.Given { D with tables := T } = GoogleSql.Tree.meaning.Given D from funext (given_tables D T)]
+    rfl
   unfold GoogleSql.Tree.meaning
-  rw [show GoogleSql.Tree.meaning.Given { D with tables := T } = GoogleSql.Tree.meaning.Given D from funext (given_tables D T)]
+  rw [this]
   rfl
 
 /-- 題名: 証明目標の形式モデルの表す SQL は、入力が文ごとに変わってよい、この実行の SQL と、同じ結果を許す

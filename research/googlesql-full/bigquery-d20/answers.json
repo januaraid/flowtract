@@ -705,5 +705,33 @@
     "message": "Value returned by Dynamic SQL has type X which is not assignable to variable v of type Y"
    }
   }
+ },
+ "tableFunctionArguments": {
+  "date": "2026-12-29",
+  "reason": "what the arguments of a table function of a dataset may be",
+  "runs": "1 each",
+  "statements": "written down from the report of the run; the function is t3(n INT64) AS SELECT n AS a",
+  "answers": {
+   "T1": {
+    "tries": "t3(v) with DECLARE v DEFAULT 2",
+    "answer": "2"
+   },
+   "T2": {
+    "tries": "t3(v + 1) with DECLARE v DEFAULT 2",
+    "answer": "3"
+   },
+   "T3": {
+    "tries": "t3(1 + 1)",
+    "answer": "2"
+   },
+   "T4": {
+    "tries": "t3((SELECT MAX(x) FROM UNNEST([1, 5]) AS x))",
+    "answer": "5"
+   },
+   "T5": {
+    "tries": "t3(CAST(RAND() AS INT64))",
+    "answer": "accepted"
+   }
+  }
  }
 }

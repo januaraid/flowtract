@@ -380,7 +380,7 @@ theorem tvf_run {n : String} {k : Sig} {c : Contract} {vs : Row} {rs : List Kept
             Each.map_right.1 (Each.self (fun r => ⟨_, rfl, rfl⟩) rows)
           by_cases h2 : ∃ e, Except.error e ∈ out
           · obtain ⟨e, h2⟩ := h2
-            exact ⟨.error .external, ⟨(.top node), c, vs, us', rows, rfl, he, ha, ⟨_, h0, .refl _⟩, by simp only [hform]; exact ⟨p, is, hp, his, out, hE, .inl ⟨e, h2, trivial⟩⟩⟩, nofun⟩
+            exact ⟨.error .external, (tvf_answered he ha).2 ⟨(.top node), c, vs, us', rows, rfl, he, ha, ⟨_, h0, .refl _⟩, by simp only [hform]; exact ⟨p, is, hp, his, out, hE, .inl ⟨e, h2, trivial⟩⟩⟩, nofun⟩
           · have h3 : ∀ l : List (Except Err Table), (¬ ∃ e, Except.error e ∈ l) → ∃ ts : List Table, l = ts.map .ok := by
               intro l h
               induction l with
@@ -391,7 +391,7 @@ theorem tvf_run {n : String} {k : Sig} {c : Contract} {vs : Row} {rs : List Kept
                 | error e => exact absurd ⟨e, .head _⟩ h
                 | ok t => exact ⟨t :: ts, rfl⟩
             obtain ⟨tts, h3⟩ := h3 out h2
-            refine ⟨_, ⟨(.top node), c, vs, us', rows, rfl, he, ha, ⟨_, h0, .refl _⟩, by simp only [hform]; exact ⟨p, is, hp, his, out, hE, .inr ⟨tts, h3, rfl⟩⟩⟩, ?_⟩
+            refine ⟨_, (tvf_answered he ha).2 ⟨(.top node), c, vs, us', rows, rfl, he, ha, ⟨_, h0, .refl _⟩, by simp only [hform]; exact ⟨p, is, hp, his, out, hE, .inr ⟨tts, h3, rfl⟩⟩⟩, ?_⟩
             intro t e r hr
             cases e
             obtain ⟨l, hl', hr⟩ := List.mem_flatten.1 hr
@@ -426,7 +426,7 @@ theorem tvf_run {n : String} {k : Sig} {c : Contract} {vs : Row} {rs : List Kept
         split at ht
         · split at ht
           · cases ht
-            refine ⟨by simp [hn], (w.ext (.top node) c.callee ⟨givenOf vs, rows⟩).mapError fun _ => .external, ⟨(.top node), c, vs, us', rows, rfl, he, ha, ⟨_, h0, .refl _⟩, by
+            refine ⟨by simp [hn], (w.ext (.top node) c.callee ⟨givenOf vs, rows⟩).mapError fun _ => .external, (tvf_answered he ha).2 ⟨(.top node), c, vs, us', rows, rfl, he, ha, ⟨_, h0, .refl _⟩, by
               split
               · rename_i e; rw [e] at hform; cases hform
               · exact ⟨by simp [hform], rfl⟩⟩, fun t h r hr => ?_⟩

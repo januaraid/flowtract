@@ -76,6 +76,21 @@ def plainOn : Option Expr → Option Expr
   | some (.lit _ (.bool true) _ _) => none
   | on => on
 
+/-! ## Arguments of a table function -/
+
+/-- 意味: 引数の式の値を並べる列。番号は 1 から順。 -/
+def argCols (es : List Expr) : List Col := es.zipIdx.map fun x => ⟨x.2 + 1, "$arguments", "", x.1.type⟩
+
+/-- 意味: 引数の式の値を並べた、1 行だけの表。 -/
+def argScan (es : List Expr) : Scan := .project ⟨argCols es, false, []⟩ ((argCols es).zip es) (.singleRow ⟨[], false, []⟩)
+
+/-- 意味: テーブル関数の呼び出し。契約が、引数の値を表の 1 行として受け取る（`rowContract?`）なら、値の引数を、その 1 行の表で書く。 -/
+def plainTvf (E : List Extern) (h : Head) (n a : String) (rs : List Kept) (out : List (String × Ty)) (as : List TvfArg) (is : List Nat) (sig : Sig) : Scan :=
+  let es := as.filterMap (·.value?)
+  match (if es ≠ [] ∧ es.all (·.type.sql?.isSome) = true then rowContract? E n sig else none) with
+  | some c => .tvf h n a (withRow c rs) out (as.filter (·.value?.isNone) ++ [.relation (argScan es) (argCols es)]) is sig.withoutValues
+  | none => .tvf h n a rs out as is sig
+
 /-! ## The whole tree -/
 
 mutual
@@ -142,7 +157,7 @@ def Scan.plain (E : List Extern) : Scan → Scan
   | .withRef h n => .withRef h n
   | .recursive h b st => .recursive h (Inputs.plain E b) (Inputs.plain E st)
   | .recursiveRef h => .recursiveRef h
-  | .tvf h n a rs out as is sig => .tvf h n a rs out (TvfArgs.plain E as) is sig
+  | .tvf h n a rs out as is sig => plainTvf E h n a rs out (TvfArgs.plain E as) is sig
   | .pivot h i ks calls t vs cs => plainPivot E h (i.plain E) (Computed.plain E ks) (Calls.plain E calls) (t.plain E) (Exprs.plain E vs) cs
   | .unpivot h i vs c ls as ps n => plainUnpivot E h (i.plain E) vs c ls as (Computed.plain E ps) n
   | .sample h i m z u => plainSample E h (i.plain E) m z u

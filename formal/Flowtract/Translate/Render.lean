@@ -421,6 +421,9 @@ def ContractDecl.constantTexts (c : ContractDecl) : String :=
     String.join ((c.fixed.filter (·.arg = i)).map fun x =>
       if x.field = "" then " = " ++ x.value.show else " (" ++ x.field ++ " = " ++ x.value.show ++ ")"))
 
+/-- 意味: 引数の値を表の 1 行として受け取る契約の、引数の名前と型の並び。例: `n INT64, since DATE` -/
+def ContractDecl.parameterTexts (c : ContractDecl) : String := ", ".intercalate ((GoogleSql.Tree.rowColumns c.contract).map fun x => x.1 ++ " " ++ x.2.text)
+
 /-- 意味: 定数の引数のある表関数の契約について、加えて確認すること。契約 `constants` は、定数の型と、書いてある値のほかは決めないこと。 -/
 def constantsAsk (constants : String) : Ask :=
   { en := "The contract fixes the types of the constant arguments, and a value only where one is written after the type: [" ++ constants ++ "]. What it says has to hold for all the values that the SQL gives where no value is written: with another value, the function can return other rows, columns or types."
@@ -456,14 +459,14 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
   (if c.made then madeAsk c.callee.variant else
     contractAsk (c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
       (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")")) (toString c.index) constant) ::
-    ((if c.takesTyped then [typesAsk (", ".intercalate (c.form.input.map (·.text)))] else []) ++ (if c.consts = [] then [] else [constantsAsk c.constantTexts]) ++
+    ((if c.takesTyped then [typesAsk (", ".intercalate (c.form.input.map (·.text)))] else if takesRow c then [typesAsk c.parameterTexts] else []) ++ (if c.consts = [] then [] else [constantsAsk c.constantTexts]) ++
       (match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++
       (if c.form.whole?.isSome && c.effect.isNone then [resultColumnsAsk] else []) ++
       (if c.form.output.any (·.hasText) then [collationAsk] else []) ++
       (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.byName then [namedAsk] else []) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
 
-/-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを、名前だけに結び付くなら、そのことを、ファイルを読み込む関数なら、その内容が変わらないことを、Flowtract が作った契約なら、そのことと、仮定していないことを述べる
+/-- 題名: 契約についての前提は、式の中で呼ぶ関数か、引数の値を表の 1 行として受け取る表関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを、名前だけに結び付くなら、そのことを、ファイルを読み込む関数なら、その内容が変わらないことを、Flowtract が作った契約なら、そのことと、仮定していないことを述べる
 
 変数:
 * `h` — 契約の一覧の定数。例: Shop.contracts
@@ -474,6 +477,7 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
 * `i`、`o` — 行ごとの表関数の、入力の列の型と、結果の新しい列 -/
 theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (c.takesTyped = true → typesAsk (", ".intercalate (c.form.input.map (·.text))) ∈ contractAsks h r c) ∧
+    (c.takesTyped = false → takesRow c = true → typesAsk c.parameterTexts ∈ contractAsks h r c) ∧
     ((∃ t ∈ c.form.output, t.hasText = true) → collationAsk ∈ contractAsks h r c) ∧
     (c.form.whole?.isSome = true → c.effect = none → resultColumnsAsk ∈ contractAsks h r c) ∧
     (∀ s, c.same = some s → sameAsk (s.scope != .statement) (s.columns.map c.columnNames) ∈ contractAsks h r c) ∧
@@ -483,7 +487,7 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (c.byName = true → namedAsk ∈ contractAsks h r c) ∧
     (c.loads = true → libraryAsk ∈ contractAsks h r c) ∧
     (c.made = true → madeAsk c.callee.variant ∈ contractAsks h r c) := by
-  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
+  refine ⟨fun ht => ?_, fun ht hr => by simp [contractAsks, ht, hr], fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
   · simp [contractAsks, ht]
   · have hc := List.any_eq_true.2 hc
     simp [contractAsks, hc]

@@ -28,21 +28,6 @@ def callExpr (name : String) (parts : List Int) (safe : Bool) (t : SqlType) (es 
   else (calledOp name parts safe (some t) es.length).bind (·.expr t es)
 
 mutual
-/-- The type of the analyzer's tree for a type of the model of values. -/
-def plainTy : SqlType → Ty
-  | .bool => .simple "BOOL" | .int64 => .simple "INT64" | .float64 => .simple "DOUBLE" | .string => .simple "STRING"
-  | .date => .simple "DATE" | .timestamp => .simple "TIMESTAMP" | .json => .simple "JSON" | .numeric => .simple "NUMERIC"
-  | .bignumeric => .simple "BIGNUMERIC" | .bytes => .simple "BYTES" | .time => .simple "TIME" | .datetime => .simple "DATETIME"
-  | .interval => .simple "INTERVAL" | .geography => .simple "GEOGRAPHY"
-  | .range .date => .range (.simple "DATE") | .range .datetime => .range (.simple "DATETIME") | .range .timestamp => .range (.simple "TIMESTAMP")
-  | .array t => .array (plainTy t)
-  | .struct fs => .struct (plainTys fs)
-def plainTys : List (String × SqlType) → List (String × Ty)
-  | [] => []
-  | (n, t) :: rest => (n, plainTy t) :: plainTys rest
-end
-
-mutual
 theorem plainTy_sql : ∀ t : SqlType, (plainTy t).sql? = some t
   | .bool | .int64 | .float64 | .string | .date | .timestamp | .json | .numeric | .bignumeric | .bytes | .time | .datetime | .interval | .geography
   | .range .date | .range .datetime | .range .timestamp => rfl

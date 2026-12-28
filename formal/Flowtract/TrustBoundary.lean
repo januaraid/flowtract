@@ -1147,7 +1147,9 @@ formal model. What it rests on and does not establish:
   types a function declares, and passes the value unchanged to a parameter of ANY TYPE (observed, one run each: a function that writes its argument as text gives `1` for the INT64 1 and
   `1.0` for the FLOAT64 1, and names the fields as the call does; declared with FLOAT64 it gives `1.0` for both). So the premise of each such contract names the declared types (`Translate.typesAsk`). Trusted: that GoogleSQL converts no typed value between a STRUCT and a type that is none (`GoogleSql.Tree.mayConvert`); a NULL without a type becomes any type.
   The analyzer and the model give the result of a table function the columns of its contract, and nothing else, so that a column the function returns and the contract leaves out is seen by nobody;
-  the premise asks for it (`Translate.rowwiseAsk`, `Translate.resultColumnsAsk`), and for the values of the constant arguments, of which a contract states the types (`Translate.constantsAsk`). Where
+  the premise asks for it (`Translate.rowwiseAsk`, `Translate.resultColumnsAsk`), and for the values of the constant arguments, of which a contract states the types (`Translate.constantsAsk`).
+  A contract about a table function of a dataset may take the values of the arguments as the one row of its last table (`GoogleSql.Tree.byRow`); BigQuery takes variables, expressions, subqueries and
+  RAND() there (observed, one run each). Trusted: that such an argument has one value in a call, however often the body uses it. Where
   contracts of one function differ in the type of an argument, an argument that may have been converted is refused (`GoogleSql.Tree.convertedReasons`); trusted there: that the analyzer converts
   an argument only by a cast around it, in a constant, or inside `STRUCT(…)`, and never makes a constant of type INT64, STRING or BOOL from another one.
   Where the project states no contract for `VECTOR_SEARCH`, two properties are taken from its reference page (`GoogleSql.Core.searchedRule`, `Translate.withSearches`) and trusted like those of a contract: each row pairs a row of either table, and a row of the query table is in at most `top_k`

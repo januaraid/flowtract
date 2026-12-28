@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.PlainOn
 import Flowtract.GoogleSql.Tree.PlainPivot
 import Flowtract.GoogleSql.Tree.PlainSample
 import Flowtract.GoogleSql.Tree.PlainSet
+import Flowtract.GoogleSql.Tree.PlainTvf
 import Flowtract.GoogleSql.Tree.PlainUnpivot
 import Flowtract.GoogleSql.Tree.Same
 
@@ -94,7 +95,9 @@ theorem Scan.plain_same : ∀ (s : Scan) {x x' : Ctx}, Ctx.Same (meaning D w nod
   | .withRef hd n, _, _, h => withRef_same hd n h
   | .recursive hd b st, _, _, h => recursive_same hd (Inputs.plain_same b h) fun rows => Inputs.plain_same st (h.bind rows)
   | .recursiveRef hd, _, _, h => recursiveRef_same hd h.1
-  | .tvf hd n a rs out as is sig, _, _, h => tvf_same hd n a rs out is sig (TvfArgs.plain_same as h)
+  | .tvf hd n a rs out as is sig, _, _, h =>
+    have h1 := tvf_same hd n a rs out is sig (TvfArgs.plain_same as h)
+    ⟨h1.head.trans (plainTvf_head _ hd n a rs out _ is sig).symm, fun o res => (h1.ev o res).trans (plainTvf_ev hd n a rs out _ is sig res)⟩
   | .pivot hd i ks calls t vs cs, _, _, h =>
     have h1 := pivot_same hd cs (Scan.plain_same i h) (Computed.plain_same ks h) (Calls.plain_same calls h) (Expr.plain_same t h) (Exprs.plain_same vs h)
     ⟨h1.head.trans (plainPivot_head _ hd _ _ _ _ _ cs).symm, fun o res => (h1.ev o res).trans (plainPivot_ev hd _ _ _ _ _ cs res)⟩

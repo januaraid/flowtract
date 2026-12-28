@@ -73,17 +73,22 @@ theorem meaning_local {D : Decls} {w w' : World} {node : String} (he : w'.env = 
     refine propext (exists_congr fun s => exists_congr fun sh => exists_congr fun fn => and_congr_right fun hs => and_congr_right fun hf => ?_)
     obtain ⟨c, -, rfl⟩ := hf
     simp only [Core.WinFn.run, hx s hs]
-  · funext n sig resolved args res
-    refine propext (exists_congr fun s => exists_congr fun c => exists_congr fun consts => exists_congr fun tables => exists_congr fun rows => and_congr_right fun hs => and_congr_right fun _ =>
-      and_congr_right fun _ => and_congr_right fun _ => ?_)
+  · have same : ∀ n sig resolved args res, meaning.Answered D w' node n sig resolved args res ↔ meaning.Answered D w node n sig resolved args res := by
+      intro n sig resolved args res
+      refine (exists_congr fun s => exists_congr fun c => exists_congr fun consts => exists_congr fun tables => exists_congr fun rows => and_congr_right fun hs => and_congr_right fun _ =>
+        and_congr_right fun _ => and_congr_right fun _ => ?_)
+      split
+      · refine exists_congr fun p => exists_congr fun is => and_congr_right fun _ => and_congr_right fun _ => exists_congr fun out => and_congr_left fun _ => ?_
+        have : (fun (r : List Value) (a : Except Err Core.Table) => ∃ s' : Site, s'.node = node ∧ a = w'.ext s' c.callee ⟨givenOf consts, [Core.Den.argRow is r]⟩) =
+            fun r a => ∃ s' : Site, s'.node = node ∧ a = w.ext s' c.callee ⟨givenOf consts, [Core.Den.argRow is r]⟩ := by
+          funext r a
+          exact propext (exists_congr fun s' => and_congr_right fun hs => by rw [hx s' hs])
+        rw [this]
+      · rw [hx s hs]
+    funext n sig resolved args res
     split
-    · refine exists_congr fun p => exists_congr fun is => and_congr_right fun _ => and_congr_right fun _ => exists_congr fun out => and_congr_left fun _ => ?_
-      have : (fun (r : List Value) (a : Except Err Core.Table) => ∃ s' : Site, s'.node = node ∧ a = w'.ext s' c.callee ⟨givenOf consts, [Core.Den.argRow is r]⟩) =
-          fun r a => ∃ s' : Site, s'.node = node ∧ a = w.ext s' c.callee ⟨givenOf consts, [Core.Den.argRow is r]⟩ := by
-        funext r a
-        exact propext (exists_congr fun s' => and_congr_right fun hs => by rw [hx s' hs])
-      rw [this]
-    · rw [hx s hs]
+    · exact propext (same ..)
+    · exact propext (same ..)
 
 /-- 題名: ノードごとの世界をまとめた 1 つの世界で、どのノードの関数の意味も、そのノードの世界での意味である
 

@@ -153,7 +153,7 @@ def notCalls : List String :=
 * `constsOfScalar` — 表関数でない関数の契約に、定数の引数が書かれている。
 * `inputNames` — 表関数の契約の、入力の列の名前と型の数が違う。または、1 つの表に同じ名前の列がある。
 * `paramNames` — 表関数でない関数の引数の名前の数が、引数の数と違う。同じ名前があるか、名前の無い引数が、名前のある引数の後にある。
-* `optionNames` — 表関数の定数の引数の名前の数が、定数の引数の数と違う。同じ名前があるか、名前の無い引数が、名前のある引数の後にある。
+* `optionNames` — 表関数の定数の引数の名前の数が、定数の引数の数と違う。引数の値を表の 1 行として受け取る契約で、名前が、その表の列の名前と違う。同じ名前があるか、名前の無い引数が、名前のある引数の後にある。
 * `optionOrder` — 1 つの表関数の契約どうしで、定数の引数の順序が違う。`VECTOR_SEARCH` では、名前と順序が決まっている。
 * `outputNames` — 出力の列に、名前が無いか、同じ名前がある。
 * `type` — 解析器に見せられない型がある（配列の配列）。
@@ -210,7 +210,7 @@ def DeclareRefusal.describe : DeclareRefusal → String
   | .constsOfScalar f => "the contract of " ++ f ++ ": constant arguments are declared for table functions only; they are ordinary parameters of any other function"
   | .inputNames f => "the contract of " ++ f ++ ": the columns of the input table need one name each, all different (inputs)"
   | .paramNames f => "the contract of " ++ f ++ ": inputs names the parameters, one name each, all different, in their order; the parameters without a name (\"\") come first"
-  | .optionNames f => "the contract of " ++ f ++ ": options names the constant arguments, one name each, all different; the ones without a name (\"\") come first"
+  | .optionNames f => "the contract of " ++ f ++ ": options names the constant arguments, one name each, all different; the ones without a name (\"\") come first. For arguments that need not be constant, a contract about a table function of a dataset leaves consts empty, takes the values as the one row of its last input table, and lists the columns of that table in options"
   | .optionOrder f => "the contracts of " ++ f ++ " list their constant arguments (options) in different orders" ++
       (if f = vectorSearch then "; the order of VECTOR_SEARCH is " ++ ", ".intercalate vectorOptions ++ ", and the first one is always given" else "")
   | .outputNames f => "the contract of " ++ f ++ ": the columns of the output need one name each, all different, also from those of the input that it keeps"
@@ -268,8 +268,14 @@ def outOf : Form → List (String × SqlType)
   | .rowwise _ o | .table _ o | .tables _ o => o
   | _ => []
 
+/-- 意味: データセットの中の表関数の契約が、引数の値を、最後の入力の表の 1 行として受け取ると述べていること（`Tree.byRow`）。 -/
+def takesRow (c : ContractDecl) : Bool := !c.made && (routine? c.callee.fn).isSome && Tree.byRow c.contract
+
 /-- 意味: 契約の、表関数の定数の引数の名前。書かれていなければ、どれも名前が無い。 -/
-def optionsOf (c : ContractDecl) : List String := if c.options = [] then List.replicate c.consts.length "" else c.options
+def optionsOf (c : ContractDecl) : List String := if takesRow c = true then [] else if c.options = [] then List.replicate c.consts.length "" else c.options
+
+/-- 意味: 解析器に、表の引数として宣言する、契約の入力の表の列の型。引数の値の表は、表の引数ではない。 -/
+def relationsOf (c : ContractDecl) : List (List SqlType) := if takesRow c = true then (tablesOf c.form).dropLast else tablesOf c.form
 
 /-- Names of parameters: the ones without a name first, the others all different. -/
 def wellNamed (l : List String) : Bool :=
@@ -331,7 +337,7 @@ def refusal (c : ContractDecl) : List DeclareRefusal :=
     (let ns := (tablesOf c.form).map (·.length)
      if c.inputs.length = ns.sum ∧ (cutInto c.inputs ns).all distinctNames ∧ "" ∉ c.inputs then [] else [.inputNames f]) ++
     (let ns := optionsOf c
-     if ns.length = c.consts.length ∧ wellNamed ns then [] else [.optionNames f]) ++
+     if (takesRow c = true → c.options = (Tree.rowColumns c.contract).map (·.1) ∧ c.options.all isIdent = true) ∧ ns.length = c.consts.length ∧ wellNamed ns then [] else [.optionNames f]) ++
     (if c.fixed.all (fixedOk c) then [] else [.fixed f]) ++ (undecided c).map (.undecided f) ++
     (let out := (outOf c.form).map (·.1)
      if distinctNames ((if kindOf c.form = .rowwise then c.inputs else []) ++ out) ∧ "" ∉ out then [] else [.outputNames f])
@@ -355,6 +361,7 @@ def clash (c c' : ContractDecl) : List DeclareRefusal :=
   let same := fold c.callee.fn = fold c'.callee.fn
   let sameModel := c.callee.model.map fold = c'.callee.model.map fold
   (if c.callee = c'.callee then [.callee c.callee.fn] else []) ++
+  (if same ∧ (takesRow c || takesRow c') = true then [.twice c.callee.fn] else []) ++
   (if same ∧ sameModel ∧ c.inputs.map fold = c'.inputs.map fold ∧
       (if (kindOf c.form).isTable then (optionsOf c).map fold = (optionsOf c').map fold ∧ c.consts = c'.consts ∧ valuesApart c c' = false ∧ (tablesOf c.form = tablesOf c'.form ∨ outOf c.form ≠ outOf c'.form) else c.form.input = c'.form.input) ∧
       ¬(isTempFunction c.callee.fn = true ∧ c.callee.variant ≠ c'.callee.variant)
@@ -896,13 +903,14 @@ def caseMsg (cs : List ContractDecl) (r : Registration) (ret : ContractDecl → 
 def tableFunctionMsg (cs : List ContractDecl) (r : Registration) (c : ContractDecl) : Msg :=
   let model := c.callee.model.isSome
   let relation := argMsg "ARG_KIND_RELATION" "REQUIRED" none [("extra_relation_input_columns_allowed", [.bool true])]
-  let relations := (tablesOf c.form).map fun _ => relation
+  let relations := (relationsOf c).map fun _ => relation
   let options := declaredOptions r.fn r.decls
   let option := fun (n : String) (byPosition : Bool) => argMsg "ARG_KIND_EXPR_ARBITRARY" "OPTIONAL" none (named n byPosition ++ omittedOptions)
   let args := (if model then [argMsg "ARG_KIND_MODEL" "REQUIRED" none []] else []) ++
     if r.fn = vectorSearch then
       relations.take 1 ++ [argMsg "ARG_KIND_EXPR_ARBITRARY" "REQUIRED" none []] ++ relations.drop 1 ++ (options.drop 1).map fun n => option n (n = "query_column_to_search")
-    else relations ++ options.map (option · false)
+    else relations ++ options.map (option · false) ++
+      if takesRow c = true then (Tree.rowColumns c.contract).map fun x => argMsg "ARG_KIND_EXPR_FIXED" "REQUIRED" (some x.2) (named x.1 true) else []
   let ret (d : ContractDecl) : Msg :=
     let whole (i : Nat) (name : String) : Val :=
       .msg (.mk "googlesql.TVFRelationColumnProto" [("name", [.str (toString i ++ ":" ++ name)]), ("is_passthrough_column", [.bool true])])
@@ -918,7 +926,7 @@ def tableFunctionMsg (cs : List ContractDecl) (r : Registration) (c : ContractDe
             ((if cols.isEmpty then [] else [("column", cols)]) ++ [("is_value_table", [.bool false])]))])])])]
   .mk "googlesql.TableValuedFunctionProto"
     [("name_path", [.str r.place.name]), ("type", [.enum "BASIS_TVF"]),
-     ("signatures", (signatureMsg args (ret c) r.context :: (r.decls.filter (!·.made)).flatMap (caseMsg cs r ret)).map .msg)]
+     ("signatures", (signatureMsg args (ret c) r.context :: if takesRow c = true then [] else (r.decls.filter (!·.made)).flatMap (caseMsg cs r ret)).map .msg)]
 
 /-- 意味: カタログに載せるもの 1 つ。`path` のカタログの、項目 `field` に置く。 -/
 structure Entry where

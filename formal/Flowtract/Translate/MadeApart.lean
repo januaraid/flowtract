@@ -53,7 +53,9 @@ theorem zip_inj {α β : Type _} : ∀ {l l' : List (α × β)}, l.map (·.1) = 
 theorem givenBy_shape {s : Searched} {i : Nat} (h : s.listed = true) : givenBy (s.contract i) vectorOptions = vectorOptions.map fun n => decide (n ∈ s.options) := by
   simp only [Searched.listed, Bool.and_eq_true, decide_eq_true_eq] at h
   have ho : optionsOf (s.contract i) = s.options := by
-    unfold optionsOf Searched.contract
+    unfold optionsOf
+    rw [ite_eq_right (show ¬ takesRow (s.contract i) = true by simp [takesRow, Searched.contract])]
+    unfold Searched.contract
     split
     · rename_i h0
       rw [show s.options = [] from h0] at h ⊢

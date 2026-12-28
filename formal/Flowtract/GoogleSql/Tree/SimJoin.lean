@@ -164,6 +164,7 @@ theorem tvf_sim {n : String} {k : Sig} {c : Contract} {vs : Row} {rs : List Kept
     (he : D.tvf? n k c.callee.model rs vs = some c) (hr : tvfRel c (givenOf vs) rs nout q m = some r) (hu : c.form.handed us = some t0) (hq : q.Doc w db node ρo t0) (hm : ∀ ρ ∈ t0, ρ.length = m) (hc : r.DocClean w db node ρo)
     (ha : meaning.Given D ags = some (vs, c.callee.model, us)) (hv : (meaning D w node).tvf n k rs ags res) :
     ∃ t, res = .ok t ∧ ((∀ v ∈ t, v.length = nout) → r.Doc w db node ρo t) := by
+  replace hv := (tvf_answered he ha).1 hv
   obtain ⟨s, c', consts, us', rows, hs, h1, h2, ⟨t1, h0, hp0⟩, h3⟩ := hv
   have h2' := h2
   rw [ha, Option.some.injEq, Prod.mk.injEq, Prod.mk.injEq] at h2'
