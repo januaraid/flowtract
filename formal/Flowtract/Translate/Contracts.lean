@@ -90,7 +90,7 @@ def ContractDecl.toJson (c : ContractDecl) : Json :=
       | none => .null
       | some s => .obj [("scope", .str (match s.scope with | .statement => "statement" | .run => "run" | .apart n => "run, apart from the later reading of " ++ n)),
           ("columns", (s.columns.map fun l => .arr (l.map fun n => .num (toString n))).getD .null)]),
-    ("digest", .str c.digest)] ++ effectJson c.effect)
+    ("digest", .str c.digest)] ++ effectJson c.effect ++ if c.made then [("made", .bool true)] else [])
 
 /-- 意味: 契約の並びを、受け渡しの文書として書いたもの。 -/
 def contractsJson (cs : List ContractDecl) : Json :=

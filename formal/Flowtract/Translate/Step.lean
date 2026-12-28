@@ -143,10 +143,10 @@ open Flowtract.GoogleSql.Tree (ReadRefusal Refusals)
 
 /-! ## The contracts of the project -/
 
-/-- 意味: 契約の文書を読み、識別値を計算し直して確かめる。 -/
+/-- 意味: 契約の文書を読み、識別値を計算し直して確かめる。契約の無い `VECTOR_SEARCH` の呼び出しがあれば、その契約を加える。 -/
 def contractsOf (sha : ByteArray → String) (i : StepInput) : M (List ContractDecl) :=
   match i.contracts with
-  | none => .ok []
+  | none => .ok (withSearches [] i.made)
   | some (_, doc, digest) =>
     match contractsOfJson doc with
     | .error e =>
@@ -154,7 +154,7 @@ def contractsOf (sha : ByteArray → String) (i : StepInput) : M (List ContractD
       else stopFailed ("the document of the contracts cannot be read: " ++ e)
     | .ok cs =>
       if sha ((contractsJson cs).render ++ "\n").toUTF8 ≠ digest then stopFailed "the contracts handed over do not have the digest stated for them"
-      else .ok cs
+      else .ok (withSearches cs i.made)
 
 
 /-- 意味: 解析器の答えを見る前に決まること。`external` は、契約が名前を挙げる、表でない依存先（モデルとルーチン）。 -/

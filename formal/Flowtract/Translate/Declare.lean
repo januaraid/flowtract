@@ -3,6 +3,7 @@ import Flowtract.GoogleSql.Analyzer.OwnNames
 import Flowtract.GoogleSql.Tree.Support
 import Flowtract.GoogleSql.Tree.Template
 import Flowtract.GoogleSql.Analyzer.Request
+import Flowtract.Translate.Made
 
 /-!
 # Flowtract.Translate.Declare — the contracts of a project as declarations for the analyzer
@@ -141,9 +142,6 @@ def notCalls : List String :=
    "GROUPING", "COLLATE", "GRAPH_TABLE", "MATCH_RECOGNIZE", "PIVOT", "UNPIVOT", "TABLESAMPLE"]
 
 /-! ## What cannot be declared -/
-
-/-- The table function with a fixed place for its first constant argument. -/
-def vectorSearch : String := "VECTOR_SEARCH"
 
 /-- 意味: 契約を解析器に宣言できない理由。
 
@@ -900,9 +898,12 @@ def tableFunctionMsg (cs : List ContractDecl) (r : Registration) (c : ContractDe
       relations.take 1 ++ [argMsg "ARG_KIND_EXPR_ARBITRARY" "REQUIRED" none []] ++ relations.drop 1 ++ (options.drop 1).map fun n => option n (n = "query_column_to_search")
     else relations ++ options.map (option · false)
   let ret (d : ContractDecl) : Msg :=
+    let whole (i : Nat) (name : String) : Val :=
+      .msg (.mk "googlesql.TVFRelationColumnProto" [("name", [.str (toString i ++ ":" ++ name)]), ("is_passthrough_column", [.bool true])])
     let table := if kindOf d.form = .rowwise then [copied (if model then 1 else 0)] else []
     let new := columnMsgs "googlesql.TVFRelationColumnProto" (outOf d.form)
-    let cols := if d.contract.place = .before then new ++ table else table ++ new
+    let cols := if d.made then [whole 2 "query", whole 0 "base"] ++ columnMsgs "googlesql.TVFRelationColumnProto" [("distance", .float64)]
+      else if d.contract.place = .before then new ++ table else table ++ new
     .mk "googlesql.FunctionArgumentTypeProto"
       [("kind", [.enum "ARG_KIND_RELATION"]), ("num_occurrences", [.int (-1)]),
        ("options", [.msg (.mk "googlesql.FunctionArgumentTypeOptionsProto"
@@ -911,7 +912,7 @@ def tableFunctionMsg (cs : List ContractDecl) (r : Registration) (c : ContractDe
             ((if cols.isEmpty then [] else [("column", cols)]) ++ [("is_value_table", [.bool false])]))])])])]
   .mk "googlesql.TableValuedFunctionProto"
     [("name_path", [.str r.place.name]), ("type", [.enum "BASIS_TVF"]),
-     ("signatures", (signatureMsg args (ret c) r.context :: r.decls.flatMap (caseMsg cs r ret)).map .msg)]
+     ("signatures", (signatureMsg args (ret c) r.context :: (r.decls.filter (!·.made)).flatMap (caseMsg cs r ret)).map .msg)]
 
 /-- 意味: カタログに載せるもの 1 つ。`path` のカタログの、項目 `field` に置く。 -/
 structure Entry where
@@ -1045,8 +1046,6 @@ inductive AskRefusal where
   | confused (a b : String)
   /-- Two columns of one table with the same name, letter case ignored. -/
   | columns (table : String)
-  /-- A function the analyzer cannot resolve without its contract is called, and no contract is about it. -/
-  | uncontracted (fn : String)
   deriving DecidableEq, Repr
 
 def AskRefusal.describe : AskRefusal → String
@@ -1054,7 +1053,6 @@ def AskRefusal.describe : AskRefusal → String
   | .contract r => r.describe
   | .confused a b => "the names " ++ a ++ " and " ++ b ++ " are the same for the analyzer, which ignores letter case"
   | .columns t => "table " ++ t ++ ": two columns have the same name (letter case is ignored)"
-  | .uncontracted fn => "the function " ++ fn ++ " has no external contract in the Lean project, and its meaning can only be given by one"
 
 /-- 意味: 語の並びの中に、名前が `fn`（大文字）の関数の呼び出しがあること。`before` は、読んだ語（後ろから）。 -/
 def callsFn (fn : String) : List Tree.Token → List Tree.Token → Bool
@@ -1062,14 +1060,14 @@ def callsFn (fn : String) : List Tree.Token → List Tree.Token → Bool
   | before, .sign '(' :: ts => Tree.nameBefore before = fn || callsFn fn (.sign '(' :: before) ts
   | before, t :: ts => callsFn fn (t :: before) ts
 
-/-- The feature a statement is refused with that calls a function of `uncontracted`. -/
-def withoutContract : String := "a function without an external contract"
+/-- **What a request declares**: the contracts of the project and, where the statement calls `VECTOR_SEARCH` and the project has no contract for it, the function
+with the columns the reference page gives its result. The contracts made from the answers (`ContractDecl.made`) change no request. Their number is that of this
+declaration, because it comes last in both lists; were it another, no contract would be found for the call.
 
-/-- 意味: 文が呼ぶのに契約の無い関数のうち、解析器に聞く前に断るもの。解析器は、自分の持つ `VECTOR_SEARCH` を、省いた引数があると解決できず、
-内部の失敗で終わる。Flowtract はこの関数に意味を与えないので、契約が無ければ、どのみち断る。 -/
-def uncontracted (cs : List ContractDecl) (sql : String) : List AskRefusal :=
-  if callsFn vectorSearch [] (Tree.tokensSeen sql.toList) && !cs.any (·.callee.fn = vectorSearch) then
-    [.uncontracted vectorSearch] else []
+意味: 文 `sql` を解析する要求に載せる契約。プロジェクトの契約と、文が呼ぶのに契約の無い `VECTOR_SEARCH` の、列の決まらない宣言。 -/
+def declaredIn (cs : List ContractDecl) (sql : String) : List ContractDecl :=
+  let own := cs.filter (!·.made)
+  if callsFn vectorSearch [] (Tree.tokensSeen sql.toList) && !own.any (·.callee.fn = vectorSearch) then own ++ [({} : Searched).contract 0] else own
 
 /-- A type of the root catalog is looked up only where a type is written, whatever the letter case, and after the names the analyzer has itself; tables, columns, functions and variables
 of the same name are kept apart from it (`SimpleCatalog::GetType`).
@@ -1083,16 +1081,15 @@ def namedTypes : List Msg := Schema.typeAliases.filterMap fun x =>
 def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List ContractDecl) (sql : String) :
     Except (List AskRefusal) Msg := do
   let ts ← (tableEntries tables).mapError fun r => [.table r]
-  let es := ts ++ ownFunctions sql ++ contractEntries cs sql
-  let bad := (refusals cs).map .contract ++
+  let es := ts ++ ownFunctions sql ++ contractEntries (declaredIn cs sql) sql
+  let bad := (refusals (cs.filter (!·.made))).map .contract ++
     (tables.filter fun t => !distinctNames (t.columns.map (·.name))).map (.columns ·.table) ++
     (confused es).map fun x => .confused x.1 x.2
   if bad ≠ [] then .error bad
-  if uncontracted cs sql ≠ [] then .error (uncontracted cs sql)
   let lang := Analyzer.languageOptions s
   let cat := catalogMsg 3 "root" [("builtin_function_options", [.msg (.mk "googlesql.GoogleSQLBuiltinFunctionOptionsProto"
     ([("language_options", [.msg lang])] ++
-      (match (functions cs).flatMap Analyzer.excluded with | [] => [] | l => [("exclude_function_ids", l.map .enum)])))]),
+      (match (functions (declaredIn cs sql)).flatMap Analyzer.excluded with | [] => [] | l => [("exclude_function_ids", l.map .enum)])))]),
     ("named_type", namedTypes.map .msg)] es
   .ok (.mk "googlesql.local_service.AnalyzeRequest"
     [("options", [.msg (.mk "googlesql.AnalyzerOptionsProto"
@@ -1126,8 +1123,6 @@ theorem ask_aliases {s : Analyzer.Settings} {tables : List Schema.Table} {cs : L
     exact ⟨t, ht, List.mem_map_of_mem (List.mem_filterMap.2 ⟨x, hx, by simp [ht]⟩)⟩
   unfold ask at h
   simp only [bind, Except.bind] at h
-  split at h
-  · cases h
   split at h
   · cases h
   split at h

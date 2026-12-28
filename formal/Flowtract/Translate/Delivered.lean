@@ -949,7 +949,7 @@ def reader (d : Delivered) : Option String :=
 def goalContracts (d : Delivered) : List ContractDecl := d.contracts.map (·.apart d.reader)
 
 /-- 意味: 契約の定数 `all` のうち、閉包が呼ぶ相手の契約を、証明目標に置く形にしたもの。 -/
-def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.goalContracts.filterMap fun c => (all[c.index]?).map c.seen
+def contractsOf (d : Delivered) (all : List Core.Contract) : List Core.Contract := d.goalContracts.filterMap fun c => (c.of? all).map c.seen
 
 /-- 意味: 名前 `t` のテーブルを作るノード。閉包の操作が、自分の名前のほかに `t` を残すなら、その操作。ほかの名前は、そのまま。 -/
 def maker (d : Delivered) (t : String) : String :=
@@ -1001,7 +1001,7 @@ def required (d : Delivered) (n : String) : List Nat := ((d.inputs.find? (·.tab
 
 /-- 意味: 読み取った契約が、プロジェクトの定数にある契約と同じであること。 -/
 def ContractsOk (d : Delivered) (all : List Core.Contract) : Prop :=
-  ∀ c ∈ d.goalContracts, ∃ x, all[c.index]? = some x ∧ c.Describes x
+  ∀ c ∈ d.goalContracts, ∃ x, c.of? all = some x ∧ c.Describes x
 
 /-- The declarations with contracts that promise nothing: what a run of the tool can compute with. -/
 def data (d : Delivered) : Core.Decls := { d.decls [] with contracts := d.contracts.map (·.contract) }
@@ -1067,9 +1067,9 @@ instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff
 section
 variable {d : Delivered} {all : List Core.Contract}
 
-private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, all[c.index]? = some x ∧ c.Describes x) →
-    (l.filterMap fun c => (all[c.index]?).map c.seen).map (·.callee) = l.map (·.callee) ∧
-    ∀ f, ((l.filterMap fun c => (all[c.index]?).map c.seen).find? fun c => c.callee = f).map (fun c => (c.form, c.consts)) =
+private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, c.of? all = some x ∧ c.Describes x) →
+    (l.filterMap fun c => (c.of? all).map c.seen).map (·.callee) = l.map (·.callee) ∧
+    ∀ f, ((l.filterMap fun c => (c.of? all).map c.seen).find? fun c => c.callee = f).map (fun c => (c.form, c.consts)) =
       ((l.map (·.contract)).find? fun c => c.callee = f).map fun c => (c.form, c.consts)
   | [], _ => ⟨rfl, fun _ => rfl⟩
   | c :: l, hl => by
@@ -1084,16 +1084,16 @@ private theorem describes : ∀ {l : List ContractDecl}, (∀ c ∈ l, ∃ x, al
 
 /-- 題名: 対象が、テーブルを読むビューであるとき、証明目標の契約では、実行の全体についての約束が、そのビューを後で読むことに及ばない
 
-**The contracts of the goals of a view over tables**: each is one of the project, with the reading apart (`Core.RunWorld.reading_free`).
+**The contracts of the goals of a view over tables**: each is one of the project or made by Flowtract from the documentation, with the reading apart (`Core.RunWorld.reading_free`).
 
 変数:
 * `all` — プロジェクトの契約の定数
 * `n` — 対象のビュー -/
-theorem reader_contracts (ha : d.ContractsOk all) {n : String} (hr : d.reader = some n) : ∀ c ∈ d.contractsOf all, ∃ x ∈ all, c = x.apart n := by
+theorem reader_contracts (ha : d.ContractsOk all) {n : String} (hr : d.reader = some n) : ∀ c ∈ d.contractsOf all, ∃ x, (x ∈ all ∨ ∃ y ∈ d.goalContracts, y.made = true ∧ x = y.builtin) ∧ c = x.apart n := by
   intro c hc
   obtain ⟨z, hz, h1⟩ := List.mem_filterMap.1 hc
   obtain ⟨x, h2, rfl⟩ := Option.map_eq_some_iff.1 h1
-  refine ⟨x, List.mem_of_getElem? h2, ?_⟩
+  refine ⟨x, (ContractDecl.of?_mem h2).imp_right fun h => ⟨z, hz, h⟩, ?_⟩
   obtain ⟨x', h3, h4⟩ := ha z hz
   obtain rfl : x = x' := Option.some.inj (h2.symm.trans h3)
   obtain ⟨y, -, rfl⟩ := List.mem_map.1 hz

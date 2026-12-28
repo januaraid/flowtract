@@ -612,11 +612,11 @@ theorem fixedTree_inj (a b : Fixed) : fixedTree a = fixedTree b ↔ a = b := by
 def contractTree (c : ContractDecl) : Tree :=
   .node [.nat c.index, calleeTree c.callee, formTree c.form, Tree.ofList Tree.str c.inputs, Tree.ofOption placementTree c.placement,
     Tree.ofList sqlTypeTree c.consts, Tree.ofList Tree.str c.options,
-    .nat c.rows.min, limitTree c.rows.max, Tree.ofOption sameTree c.same, .str c.digest, Tree.ofOption effectTree c.effect, Tree.ofList fixedTree c.fixed]
+    .nat c.rows.min, limitTree c.rows.max, Tree.ofOption sameTree c.same, .str c.digest, Tree.ofOption effectTree c.effect, Tree.ofList fixedTree c.fixed, Tree.ofBool c.made]
 
 theorem contractTree_inj (a b : ContractDecl) : contractTree a = contractTree b ↔ a = b := by
-  obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _, _⟩ := b
-  simp [contractTree, Tree.ofOption_inj effectTree_inj, Tree.ofList_inj fixedTree_inj, calleeTree_inj, formTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj sqlTypeTree_inj,
+  obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _, _, _⟩ := b
+  simp [contractTree, Tree.ofBool_inj, Tree.ofOption_inj effectTree_inj, Tree.ofList_inj fixedTree_inj, calleeTree_inj, formTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj sqlTypeTree_inj,
     limitTree_inj, Tree.ofOption_inj sameTree_inj, Tree.ofOption_inj placementTree_inj, and_assoc]
 
 /-! ## The declared schemas -/
@@ -780,21 +780,21 @@ assumption, not data of the run. -/
 
 例: 契約を使わないパイプラインでは、型が付くことだけを言う。 -/
 structure Declared (P : Program) (all : List GoogleSql.Core.Contract) : Prop where
-  describes : ∀ c ∈ P.contracts, ∃ x, all[c.index]? = some x ∧ c.Describes x
+  describes : ∀ c ∈ P.contracts, ∃ x, c.of? all = some x ∧ c.Describes x
   distinct : ((P.decls all).contracts.map (·.callee)).Nodup
   typed : P.WellTyped all
 
 /-- 意味: `Declared` の判定。検査のプログラムは、この計算の結果が true であることを、カーネルに確かめさせる。 -/
 def declaredB (P : Program) (all : List GoogleSql.Core.Contract) : Bool :=
-  (P.contracts.all fun c => match all[c.index]? with | some x => decide (c.Describes x) | none => false) &&
+  (P.contracts.all fun c => match c.of? all with | some x => decide (c.Describes x) | none => false) &&
     decide ((P.decls all).contracts.map (·.callee)).Nodup && decide (P.WellTyped all)
 
 theorem declaredB_iff (P : Program) (all : List GoogleSql.Core.Contract) : declaredB P all = true ↔ Declared P all := by
-  have h : (P.contracts.all fun c => match all[c.index]? with | some x => decide (c.Describes x) | none => false) = true ↔
-      ∀ c ∈ P.contracts, ∃ x, all[c.index]? = some x ∧ c.Describes x := by
+  have h : (P.contracts.all fun c => match c.of? all with | some x => decide (c.Describes x) | none => false) = true ↔
+      ∀ c ∈ P.contracts, ∃ x, c.of? all = some x ∧ c.Describes x := by
     simp only [List.all_eq_true]
     refine forall_congr' fun c => forall_congr' fun _ => ?_
-    cases all[c.index]? <;> simp
+    cases c.of? all <;> simp
   simp only [declaredB, Bool.and_eq_true, h, decide_eq_true_eq]
   exact ⟨fun h => ⟨h.1.1, h.1.2, h.2⟩, fun h => ⟨⟨h.1, h.2⟩, h.3⟩⟩
 

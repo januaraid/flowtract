@@ -1195,7 +1195,7 @@ def afterTranslation (p : Plan) (doc : StepDoc) (translation : Option Delivered)
       match here with
       | .error e => return unusable p.shape ("the contracts: " ++ e)
       | .ok cs =>
-        if !(t.contracts ++ t.unusedContracts).all cs.contains then
+        if !(t.contracts ++ t.unusedContracts).all (fun c => c.made || cs.contains c) then
           return unusable p.shape ("the contracts that this run loaded for its judgement (the constant " ++ cfg.contracts ++ ") are not the ones the SQL was converted with: they were changed in between. Nothing was verified") "specificationChanged"
     -- and so are the schemas of the input tables; that what is read here is what the constant says is asked of the kernel
     if t.constants.schemas != cfg.schemas then

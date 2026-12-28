@@ -332,7 +332,6 @@ reading_names Flowtract.Assess.refusal_grounded : "kind" => "ノードの種別"
 reading_phrase asSafeNames (before ts : List GoogleSql.Tree.Token) : "読んだ語が{before}（後ろから）のとき、続く語{ts}の中で、直前に SAFE. の付いた、契約でしか意味を与えられない関数の名前の一覧" := Wanted.safeNames before ts
 reading_phrase asSafeObstacles (p : Part) (s : String) : "{p}の SQL {s}の中で、契約でしか意味を与えられない関数の前に SAFE. を書いた呼び出しによる妨げの一覧" := safeObstacles p s
 reading_phrase asStatementKind (t : String) : "解析器のメッセージ{t}が述べる、対応していない文の種類（述べていなければ値なし）" := Translate.statementKind? t
-reading_phrase asUncontracted (cs : List Translate.ContractDecl) (s : String) : "SQL {s}が呼ぶのに契約{cs}の中に無く、解析器に聞く前に断る関数の一覧" := Translate.uncontracted cs s
 reading_phrase asMakerOf (p : Project) (done : Std.HashMap String NodeReport) (t : String) : "{p}の、診断の済んだ操作{done}の中で、テーブル{t}を作るもの（無ければ値なし）" := makerOf? p done t
 reading_phrase asWrittenElsewhere (n : Adapter.RawNode) (o : Obstacle) : "{o}が、{n}の文がほかのテーブルへ書くことによるものなら、そのとおりに述べ直したもの" := writtenElsewhere n o
 reading_phrase asReadInFunction (cs : List String) (n : Adapter.RawNode) (o : Obstacle) : "{o}が、{n}の呼ぶ関数の本体がほかのテーブルを読むことによるものなら、そのとおりに述べ直したもの（契約のある関数は{cs}）" := readInFunction cs n o

@@ -318,6 +318,13 @@ def contractAsk (callee index constant : String) : Ask :=
     more := "The contract is a declaration of the project. Nothing about the real processing was looked at, and nothing the contract does not say is assumed."
     moreJa := "契約はプロジェクトの宣言である。実際の処理については何も調べておらず、契約が述べていないことは何も仮定していない。" }
 
+/-- 意味: Flowtract が呼び出しの形から作った `VECTOR_SEARCH` の契約（`ContractDecl.builtin`）について確認すること。`callee` は契約の名前。 -/
+def madeAsk (callee : String) : Ask :=
+  { en := "The project states no contract for VECTOR_SEARCH, so this call (" ++ callee ++ ") is taken as the reference page of BigQuery describes it, and no further. Every row of its result pairs one row of the query table (query) with one row of the base table (base), with all their columns unchanged, and has a FLOAT64 distance. One row of the query table is in at most top_k rows: 10 where the call does not give it; where its value is no constant of 1 or more, no limit is taken. Below, \"the contract\" means this description."
+    ja := "プロジェクトは VECTOR_SEARCH の契約を述べていないので、この呼び出し（" ++ callee ++ "）を、BigQuery の参照文書が述べるとおりのものとして扱い、それ以上は仮定しない。結果のどの行も、検索の表の 1 行（query）と、探される表の 1 行（base）とを、すべての列が変わらないまま組にしたもので、FLOAT64 の distance を持つ。検索の表の 1 行が現れるのは、多くても top_k 行である。呼び出しに書いていなければ 10 行とし、値が 1 以上の定数でなければ、上限を仮定しない。以下で「契約」というのは、この記述のことである。"
+    more := "Flowtract made this from the shape of the call; the project did not declare it. Not taken: that the rows are the nearest ones (a search that uses a vector index is approximate, and only one by brute force is exact), how many rows there are at least, what the distance is, that equal calls give equal rows, and that a call succeeds. What needs one of these needs a contract of the project."
+    moreJa := "これは、Flowtract が呼び出しの形から作ったもので、プロジェクトの宣言ではない。次のことは仮定していない：最も近い行であること（ベクトル索引を使う検索は近似であり、正確なのは総当たりの検索だけである）、行数の下限、distance の値、同じ呼び出しが同じ行を返すこと、呼び出しが成功すること。これらが要るなら、プロジェクトの契約が要る。" }
+
 /-- 意味: 行ごとの表関数の契約について、加えて確認すること。結果にほかの列が無いこと、列の順序、入力の列の写し、1 行あたりの行数。 -/
 def rowwiseAsk (p : Option GoogleSql.Core.Placement) : Ask :=
   { en := "This processing is called for every row of the table on its own. Every row of its result is that row, with all its columns unchanged, and the new columns that the contract lists, with exactly these names, upper and lower case included, and no other column, " ++
@@ -438,8 +445,9 @@ def ContractDecl.shortNamed (c : ContractDecl) : Bool :=
 
 /-- 意味: 契約 1 つについて、外部で確認すること。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
 def contractAsks (constant : String) (reader : Option String) (c : ContractDecl) : List Ask :=
-  contractAsk (c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
-      (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")")) (toString c.index) constant ::
+  (if c.made then madeAsk c.callee.variant else
+    contractAsk (c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++
+      (if c.callee.variant = "" then "" else " (" ++ c.callee.variant ++ ")")) (toString c.index) constant) ::
     ((if c.takesTyped then [typesAsk (", ".intercalate (c.form.input.map (·.text)))] else []) ++ (if c.consts = [] then [] else [constantsAsk c.constantTexts]) ++
       (match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++
       (if c.form.whole?.isSome && c.effect.isNone then [resultColumnsAsk] else []) ++
@@ -447,7 +455,7 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
       (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
 
-/-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを、ファイルを読み込む関数なら、その内容が変わらないことを述べる
+/-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを、ファイルを読み込む関数なら、その内容が変わらないことを、Flowtract が作った契約なら、そのことと、仮定していないことを述べる
 
 変数:
 * `h` — 契約の一覧の定数。例: Shop.contracts
@@ -464,8 +472,9 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (c.same = none → c.effect = none → onceAsk ∈ contractAsks h r c) ∧
     (∀ i o, c.form = .rowwise i o → rowwiseAsk c.placement ∈ contractAsks h r c) ∧
     (c.consts ≠ [] → constantsAsk c.constantTexts ∈ contractAsks h r c) ∧
-    (c.loads = true → libraryAsk ∈ contractAsks h r c) := by
-  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hl => by simp [contractAsks, hl]⟩
+    (c.loads = true → libraryAsk ∈ contractAsks h r c) ∧
+    (c.made = true → madeAsk c.callee.variant ∈ contractAsks h r c) := by
+  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
   · simp [contractAsks, ht]
   · have hc := List.any_eq_true.2 hc
     simp [contractAsks, hc]
@@ -601,7 +610,7 @@ def Delivered.toJson (d : Delivered) : Json :=
     ("sources", .arr (d.inputs.map sourceJson)),
     ("states", .arr (d.states.map sourceJson)),
     ("contracts", .arr (d.contracts.map (·.toJson))),
-    ("unusedContracts", .arr (d.unusedContracts.map (·.toJson))),
+    ("unusedContracts", .arr ((d.unusedContracts.filter (!·.made)).map (·.toJson))),
     ("generatedPremises", .arr <| (d.premises.map fun p =>
       .obj [("kind", .str (sizeName p.1)), ("nodes", strs p.2), ("text", .str (sizeStatement p.1))]) ++
       if d.clockNodes.isEmpty then [] else [.obj [("kind", .str "currentTime"), ("nodes", strs d.clockNodes), ("text", .str clockStatement)]]),

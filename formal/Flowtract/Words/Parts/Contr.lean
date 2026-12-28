@@ -2,6 +2,7 @@ import Flowtract.Words.Conversion
 import Flowtract.Words.Assess
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Translate.Render
+import Flowtract.Translate.Made
 
 /-!
 # Words for the choice of a contract, and for `ML.DISTANCE`
@@ -37,5 +38,25 @@ reading_names Flowtract.GoogleSql.Tree.Decls.tvf_only : "D" => "宣言の全体"
   "resolved" => "渡した表の形", "vs" => "定数の値", "c" => "見つかった契約", "e" => "登録", "e'" => "ほかの登録"
 reading_names Flowtract.GoogleSql.Tree.Decls.tvf_added : "D" => "加える前の宣言", "a" => "前の登録", "b" => "後の登録", "e" => "加える登録",
   "name" => "答えの関数名", "sig" => "答えのシグネチャ", "model" => "渡したモデル", "resolved" => "渡した表の形", "vs" => "定数の値"
+
+reading_phrase ctMade (d : Translate.ContractDecl) : "{d}が、プロジェクトの宣言ではなく、Flowtract が呼び出しの形から作ったものかどうか" := d.made
+reading_phrase ctBuiltin (d : Translate.ContractDecl) : "{d}のデータに、参照文書が VECTOR_SEARCH の結果の行について述べることだけを加えた契約"
+  note "呼び出しは失敗しうる。最も近い行であること、行数の下限、距離の値、同じ結果を返すことは、述べない。" := d.builtin
+reading_phrase ctOf (d : Translate.ContractDecl) (all : List Core.Contract) : "プロジェクトの契約{all}と、道具の作る契約とのうち、{d}が指すもの（無ければ値なし）" := d.of? all
+reading_noun ctSearched : "VECTOR_SEARCH の呼び出しの形" note "2 つの表の列の名前と型、渡した定数の引数の型と名前。値は含まない。" := Translate.Searched
+reading_phrase ctSearchedContract (s : Translate.Searched) (i : Nat) : "{s}から作った、番号{i}の契約のデータ" := s.contract i
+reading_phrase ctWithSearches (cs : List Translate.ContractDecl) (made : List Translate.Searched) :
+    "プロジェクトの契約{cs}に、呼び出しの形{made}から作った契約を加えたもの" note "プロジェクトが VECTOR_SEARCH の契約を述べていれば、加えない。" := Translate.withSearches cs made
+reading_noun ctVectorSearch : "VECTOR_SEARCH" := Translate.vectorSearch
+reading_phrase ctTopK (os : List String) (vs : Row) : "名前が{os}、値が{vs}の定数の引数から決まる、検索の 1 行に対する行数の上限（述べなければ値なし）"
+  note "top_k を渡さなければ 10、1 以上の定数なら、その値。" := topKOf os vs
+reading_phrase ctSearchedClause (w : List Nat) (os : List String) (a : Args) (t : Table) :
+    "結果{t}の行が、引数{a}について、参照文書の述べるとおりである（表の列の数は{w}、定数の引数の名前は{os}）"
+  note "どの行も、検索の行と探される行の組であり、検索の 1 行に対しては、多くても top_k 行である。" := Clause.searched w os a t
+reading_phrase ctMadeAsk (c : String) : "Flowtract が作った契約{c}についての確認" := Translate.madeAsk c
+
+reading_names Flowtract.Translate.withSearches_only : "cs" => "プロジェクトの契約", "made" => "呼び出しの形", "c" => "使う契約", "x" => "述べられた契約", "s" => "その形", "i" => "その番号"
+reading_names Flowtract.Translate.ContractDecl.builtin_realizable : "d" => "作った契約のデータ"
+reading_names Flowtract.GoogleSql.Core.searched_bound : "widths" => "表の列の数", "options" => "引数の名前", "a" => "引数", "t" => "結果", "k" => "上限", "x" => "検索の行"
 
 end Flowtract.Words

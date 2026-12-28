@@ -315,9 +315,7 @@ def ofAskRefusal (part : Part) (x : Translate.AskRefusal) : Obstacle :=
     | .table (.unknownType ..) => .unknownType
     | .contract r => if r.beyond then .declaration else .unusableInput
     | _ => .unusableInput
-  match x with
-  | .uncontracted fn => ⟨Feature.ofSqlFunction fn, some part, .conversion, x.describe⟩
-  | _ => ⟨.matter feature, some part, .conversion, x.describe⟩
+  ⟨.matter feature, some part, .conversion, x.describe⟩
 
 /-- 意味: 変換が変換を渡さずに終わったときの、妨げ。 -/
 def ofStop (part : Option Part) : Stop → Obstacle
@@ -352,6 +350,12 @@ structure Project where
   graph : Dependency.Graph
   /-- 意味: 1 つの対象の変換に要る答えを集めるだけの実行か（`Assess.Collect`）。診断の報告は作らない。 -/
   collecting : Bool := false
+  /-- 意味: `VECTOR_SEARCH` の名前を書いているノード。プロジェクトがこの関数の契約を述べていれば、空。答えの中の呼び出しの形（`Translate.Searched`）は、これらのノードが
+  あるときだけ調べる。 -/
+  searching : Std.HashSet String := ∅
+
+/-- 意味: これまでの答えの中の `VECTOR_SEARCH` の呼び出しの形 `made` から作った契約を、加えたもの。 -/
+def Project.with (p : Project) (made : List Translate.Searched) : Project := { p with contracts := Translate.withSearches p.contracts made }
 
 /-- 意味: 宣言された依存先のうち、表ではなく、契約が名前を挙げるモデルかルーチンであるもの（`Translate.Fixed.external` と
 同じ決め方）。 -/
@@ -370,6 +374,12 @@ def partsOf (n : RawNode) : List (Part × String) :=
     (n.compiledSql.map (Part.create, ·)).toList ++
       ((n.incremental.bind (·.query)).map (Part.incremental, ·)).toList ++
       (((n.incremental.bind (·.refresh)).filter fun s => n.compiledSql ≠ some s).map (Part.fullRefresh, ·)).toList
+
+/-- 意味: 契約が `cs` のとき、`VECTOR_SEARCH` の呼び出しの形を調べるノード（`Project.searching`）。 -/
+def searchingNodes (cs : List ContractDecl) (nodes : List RawNode) : Std.HashSet String :=
+  if cs.any (·.callee.fn = Translate.vectorSearch) then ∅
+  else Lookup.setOf ((nodes.filter fun n => (n.runs.sqls.map (·.2) ++ (partsOf n).map (·.2)).any fun s =>
+    Translate.callsFn Translate.vectorSearch [] (GoogleSql.Tree.tokensSeen s.toList)).map (·.name))
 
 /-- 意味: 診断で SQL として調べるものを、変換と同じにしたノード。プログラムが作るテーブルでは、契約から書いた問い合わせ（`Translate.queryOf`）が
 SQL の代わりになる。それを書けなければ、元のまま（調べる SQL は無い）。 -/
@@ -962,8 +972,7 @@ def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (P
       if l.any fun x => (Feature.after? "a function or a model" x.2.1).isSome || (Feature.after? "a table given to" x.2.1).isSome ||
           (Feature.after? "statement rejected" x.2.1).isSome || (Translate.statementKind? x.2.2).isSome || x.2.1 == Translate.nestingFeature || x.2.1 == Translate.unprintableFeature
       then ofAnswerStop .statements stop
-      -- the only function a statement is refused for before the analyzer is asked (`Translate.uncontracted`)
-      else l.map fun x => ⟨if x.2.1 == Translate.withoutContract then .ofSqlFunction Translate.vectorSearch else .matter .surroundingSql, some .statements, .conversion, x.2.2⟩
+      else l.map fun x => ⟨.matter .surroundingSql, some .statements, .conversion, x.2.2⟩
     | _ => [ofStop (some .statements) stop]
 
 /-- 意味: 語の並びの初めに書かれたテーブルの名前。引用符の無い名前の中の `-` も含める。 -/
