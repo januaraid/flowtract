@@ -4,7 +4,8 @@ import Flowtract.GoogleSql.Tree.Rule
 # Flowtract.GoogleSql.Tree.Script.Control — a script with IF and handlers as a list of statements
 
 `Flow` is a script with branches and handlers, `Flow.Ends` its meaning. `Op` is a statement of a list without branches: each one may have a flag that says whether it is
-run. `Flow.flat` turns the first into the second, and `flat_ok` says that both end successfully in the same states and fail in the same cases.
+run. `Flow.flat` turns the first into the second. `flat_permits` says that the list can do whatever the script can do, whether or not every statement has a result in every
+state; `flat_ok` says that it does nothing else, where every statement and condition has a result in every state (`World.Total`).
 
 The statements themselves are abstract (`α`), and so is what they do (`World`): `Script.Items` puts the pieces of the text there. Three rules:
 
@@ -50,12 +51,34 @@ inductive Out (σ : Type) where
   | fail (s : σ)
 
 /-- 意味: 文と条件がすること。`step` は文の結果、`test` は条件の値（TRUE なら `some true`、FALSE か NULL なら `some false`、エラーなら `none`）。
-どちらも、必ず何かの結果がある。 -/
+結果の無い状態があってもよい。例えば、変数にまだ値の無い状態で、変数を読む条件。 -/
 structure World (α σ : Type) where
   step : α → σ → Out σ → Prop
   test : α → σ → Option Bool → Prop
-  step_some : ∀ a s, ∃ o, step a s o
-  test_some : ∀ c s, ∃ b, test c s b
+
+/-- 意味: `W` で、どの文と条件にも、どの状態でも何かの結果があること。 -/
+structure World.Total {α σ : Type} (W : World α σ) : Prop where
+  step : ∀ a s, ∃ o, W.step a s o
+  test : ∀ c s, ∃ b, W.test c s b
+
+/-- 意味: `W` で結果の無い状態を、失敗とみなしたもの。結果のある状態では、`W` と同じ。 -/
+def World.filled {α σ : Type} (W : World α σ) : World α σ where
+  step a s o := W.step a s o ∨ ((¬ ∃ o, W.step a s o) ∧ o = .fail s)
+  test c s b := W.test c s b ∨ ((¬ ∃ b, W.test c s b) ∧ b = none)
+
+theorem World.filled_total {α σ : Type} (W : World α σ) : W.filled.Total where
+  step a s := (Classical.em (∃ o, W.step a s o)).elim (fun ⟨o, h⟩ => ⟨o, .inl h⟩) fun h => ⟨_, .inr ⟨h, rfl⟩⟩
+  test c s := (Classical.em (∃ b, W.test c s b)).elim (fun ⟨b, h⟩ => ⟨b, .inl h⟩) fun h => ⟨_, .inr ⟨h, rfl⟩⟩
+
+/-- 題名: どの文と条件にもどの状態でも結果があるなら、結果の無い状態を失敗とみなしても、何も変わらない
+
+変数:
+* `W` — 文と条件がすること -/
+theorem World.Total.filled {α σ : Type} {W : World α σ} (h : W.Total) : W.filled = W := by
+  obtain ⟨step, test⟩ := W
+  simp only [World.filled, World.mk.injEq]
+  refine ⟨funext fun a => funext fun s => funext fun o => propext ⟨fun h1 => h1.resolve_right fun h2 => h2.1 (h.step a s), .inl⟩,
+    funext fun c => funext fun s => funext fun b => propext ⟨fun h1 => h1.resolve_right fun h2 => h2.1 (h.test c s), .inl⟩⟩
 
 /-- 意味: `R` の結果が成功なら、その状態から `Q` を続ける。失敗なら、そこで終わる。 -/
 def andThen (R : Out σ → Prop) (Q : σ → Out σ → Prop) (o : Out σ) : Prop :=
@@ -249,33 +272,34 @@ theorem andThen_some {R : Out σ → Prop} {Q : σ → Out σ → Prop} (h1 : �
   | on t => obtain ⟨o, h3⟩ := h2 t; exact ⟨o, .inr ⟨t, h, h3⟩⟩
   | fail t => exact ⟨.fail t, .inl ⟨t, rfl, h⟩⟩
 
-/-- 題名: どのスクリプトの実行にも、成功か失敗の結果がある
+/-- 題名: どの文と条件にも、どの状態でも結果があるなら、どのスクリプトの実行にも、成功か失敗の結果がある
 
 変数:
 * `W` — 文と条件がすること
+* `hW` — どの文と条件にも、どの状態でも結果があること
 * `p` — スクリプト
 * `s` — 始まりの状態 -/
-theorem ends_some (W : World α σ) : ∀ (p : Flow α) (s : σ), ∃ o, p.Ends W s o
+theorem ends_some {W : World α σ} (hW : W.Total) : ∀ (p : Flow α) (s : σ), ∃ o, p.Ends W s o
   | .done, s => ⟨_, rfl⟩
   | .stmt a r, s => by
     simp only [Flow.Ends]
-    exact andThen_some (W.step_some a s) (ends_some W r)
+    exact andThen_some (hW.step a s) (ends_some hW r)
   | .raise a r, s => ⟨_, rfl⟩
   | .ifs c y n yes no r, s => by
     simp only [Flow.Ends]
-    refine andThen_some ?_ (ends_some W r)
-    obtain ⟨b, h⟩ := W.test_some c s
+    refine andThen_some ?_ (ends_some hW r)
+    obtain ⟨b, h⟩ := hW.test c s
     match b, h with
     | none, h => exact ⟨.fail s, .inl ⟨h, rfl⟩⟩
-    | some true, h => obtain ⟨o, h2⟩ := ends_some W yes s; exact ⟨o, .inr (.inl ⟨h, h2⟩)⟩
-    | some false, h => obtain ⟨o, h2⟩ := ends_some W no s; exact ⟨o, .inr (.inr ⟨h, h2⟩)⟩
+    | some true, h => obtain ⟨o, h2⟩ := ends_some hW yes s; exact ⟨o, .inr (.inl ⟨h, h2⟩)⟩
+    | some false, h => obtain ⟨o, h2⟩ := ends_some hW no s; exact ⟨o, .inr (.inr ⟨h, h2⟩)⟩
   | .guarded b _ hd r, s => by
     simp only [Flow.Ends]
-    refine andThen_some ?_ (ends_some W r)
-    obtain ⟨o, h⟩ := ends_some W b s
+    refine andThen_some ?_ (ends_some hW r)
+    obtain ⟨o, h⟩ := ends_some hW b s
     match o, h with
     | .on t, h => exact ⟨.on t, .inl ⟨t, h, rfl⟩⟩
-    | .fail t, h => obtain ⟨o, h2⟩ := ends_some W hd t; exact ⟨o, .inr ⟨t, h, h2⟩⟩
+    | .fail t, h => obtain ⟨o, h2⟩ := ends_some hW hd t; exact ⟨o, .inr ⟨t, h, h2⟩⟩
 
 theorem andThen_on {R : Out σ → Prop} {Q : σ → Out σ → Prop} {t : σ} (h : andThen R Q (.on t)) : ∃ u, R (.on u) ∧ Q u (.on t) := by
   rcases h with ⟨u, e, _⟩ | h
@@ -318,31 +342,35 @@ theorem fails_never_on (W : World α σ) : ∀ (p : Flow α), p.fails = true →
       · exact fails_never_on W hd hh _ _ h1
     · exact fails_never_on W r hr _ _ h2
 
-theorem reach_of_fails {W : World α σ} {p : Flow α} (h : p.fails = true) {s : σ} {o : Option σ} : Reach (p.Ends W s) o ↔ o = none := by
-  constructor
-  · rintro ⟨x, hx, rfl⟩
-    cases x with
-    | on t => exact absurd hx (fails_never_on W p h s t)
-    | fail t => rfl
-  · rintro rfl
-    obtain ⟨x, hx⟩ := ends_some W p s
-    cases x with
-    | on t => exact absurd hx (fails_never_on W p h s t)
-    | fail t => exact ⟨_, hx, rfl⟩
+theorem reach_fails {W : World α σ} {p : Flow α} (h : p.fails = true) {s : σ} {o : Option σ} : Reach (p.Ends W s) o → o = none := by
+  rintro ⟨x, hx, rfl⟩
+  cases x with
+  | on t => exact absurd hx (fails_never_on W p h s t)
+  | fail t => rfl
+
+theorem reach_of_fails {W : World α σ} (hW : W.Total) {p : Flow α} (h : p.fails = true) {s : σ} {o : Option σ} : Reach (p.Ends W s) o ↔ o = none := by
+  refine ⟨reach_fails h, ?_⟩
+  rintro rfl
+  obtain ⟨x, hx⟩ := ends_some hW p s
+  cases x with
+  | on t => exact absurd hx (fails_never_on W p h s t)
+  | fail t => exact ⟨_, hx, rfl⟩
 
 theorem reach_caught {W : World α σ} {b hd : Flow α} (hf : hd.fails = true) {s : σ} {o : Option σ} :
-    Reach (caught (b.Ends W s) (fun t => hd.Ends W t)) o ↔ Reach (b.Ends W s) o := by
-  constructor
-  · rintro ⟨x, ⟨t, h, rfl⟩ | ⟨t, h, h2⟩, rfl⟩
-    · exact ⟨_, h, rfl⟩
-    · have e : x.kept = none := (reach_of_fails hf).1 ⟨x, h2, rfl⟩
-      exact ⟨.fail t, h, e.symm⟩
-  · rintro ⟨x, h, rfl⟩
-    cases x with
-    | on t => exact ⟨.on t, .inl ⟨t, h, rfl⟩, rfl⟩
-    | fail t =>
-      obtain ⟨y, hy, e⟩ := (reach_of_fails (W := W) hf (s := t)).2 rfl
-      exact ⟨y, .inr ⟨t, h, hy⟩, e⟩
+    Reach (caught (b.Ends W s) (fun t => hd.Ends W t)) o → Reach (b.Ends W s) o := by
+  rintro ⟨x, ⟨t, h, rfl⟩ | ⟨t, h, h2⟩, rfl⟩
+  · exact ⟨_, h, rfl⟩
+  · have e : x.kept = none := reach_fails hf ⟨x, h2, rfl⟩
+    exact ⟨.fail t, h, e.symm⟩
+
+theorem reach_of_caught {W : World α σ} (hW : W.Total) {b hd : Flow α} (hf : hd.fails = true) {s : σ} {o : Option σ} :
+    Reach (b.Ends W s) o → Reach (caught (b.Ends W s) (fun t => hd.Ends W t)) o := by
+  rintro ⟨x, h, rfl⟩
+  cases x with
+  | on t => exact ⟨.on t, .inl ⟨t, h, rfl⟩, rfl⟩
+  | fail t =>
+    obtain ⟨y, hy, e⟩ := (reach_of_fails hW hf (s := t)).2 rfl
+    exact ⟨y, .inr ⟨t, h, hy⟩, e⟩
 
 /-! ## Lists -/
 
@@ -369,32 +397,44 @@ theorem opened_agree {k : Nat} {f f' : Flags} {g : Option Nat} (h : Agree k f f'
   | none => rfl
   | some i => exact h i (hg i rfl)
 
-/-- The list `ops`, started in `s` with the flags `f`, has the results `R` and changes no flag below `k`. -/
+/-- The list `ops`, started in `s` with the flags `f`, has the results `R` and changes no flag below `k`. That it has no other results is said only where every
+statement and condition has a result: a part that always fails is left out of the list, and without a result in it the script ends nowhere. -/
 structure Means (W : World α σ) (k : Nat) (f : Flags) (ops : List (Op α)) (R : Option σ → Prop) (s : σ) : Prop where
-  sound : ∀ o, Op.Run W ops (s, f) o → R (o.map Prod.fst) ∧ ∀ y, o = some y → Agree k f y.2
+  sound : W.Total → ∀ o, Op.Run W ops (s, f) o → R (o.map Prod.fst)
+  agree : ∀ y, Op.Run W ops (s, f) (some y) → Agree k f y.2
   complete : ∀ o, R o → ∃ x, Op.Run W ops (s, f) x ∧ x.map Prod.fst = o
 
+theorem Means.change {W : World α σ} {k f ops s} {R R' : Option σ → Prop} (h : Means W k f ops R s) (e1 : W.Total → ∀ o, R o → R' o) (e2 : ∀ o, R' o → R o) :
+    Means W k f ops R' s :=
+  ⟨fun hW o ho => e1 hW _ (h.sound hW o ho), h.agree, fun o ho => h.complete o (e2 o ho)⟩
+
 theorem Means.congr {W : World α σ} {k f ops s} {R R' : Option σ → Prop} (h : Means W k f ops R s) (e : ∀ o, R o ↔ R' o) : Means W k f ops R' s :=
-  ⟨fun o ho => ⟨(e _).1 (h.sound o ho).1, (h.sound o ho).2⟩, fun o ho => h.complete o ((e o).2 ho)⟩
+  h.change (fun _ o => (e o).1) fun o => (e o).2
 
 theorem Means.mono {W : World α σ} {k k' f ops s} {R : Option σ → Prop} (h : Means W k' f ops R s) (hk : k ≤ k') : Means W k f ops R s :=
-  ⟨fun o ho => ⟨(h.sound o ho).1, fun y e i hi => (h.sound o ho).2 y e i (Nat.lt_of_lt_of_le hi hk)⟩, h.complete⟩
+  ⟨h.sound, fun y ho i hi => h.agree y ho i (Nat.lt_of_lt_of_le hi hk), h.complete⟩
 
 theorem Means.nil {W : World α σ} {k f} {s : σ} : Means W k f ([] : List (Op α)) (fun o => o = some s) s where
-  sound o h := by
+  sound _ o h := by
     have h : o = some (s, f) := h
     subst h
-    exact ⟨rfl, fun y e => by cases e; exact fun _ _ => rfl⟩
+    rfl
+  agree y h := by
+    have h : some y = some (s, f) := h
+    cases h; exact fun _ _ => rfl
   complete o h := ⟨some (s, f), rfl, h.symm⟩
 
 theorem Means.append {W : World α σ} {k f a b s} {R : Option σ → Prop} {Q : σ → Option σ → Prop} (ha : Means W k f a R s)
     (hb : ∀ t f', Agree k f f' → Means W k f' b (Q t) t) : Means W k f (a ++ b) (follow R Q) s where
-  sound o h := by
+  sound hW o h := by
     rcases run_append.1 h with ⟨rfl, h1⟩ | ⟨⟨t, f'⟩, h1, h2⟩
-    · exact ⟨.inl ⟨rfl, (ha.sound _ h1).1⟩, fun y e => by cases e⟩
-    · have a1 : Agree k f f' := (ha.sound _ h1).2 _ rfl
-      have m := (hb t f' a1).sound _ h2
-      exact ⟨.inr ⟨t, (ha.sound _ h1).1, m.1⟩, fun y e => a1.trans (m.2 y e)⟩
+    · exact .inl ⟨rfl, ha.sound hW _ h1⟩
+    · exact .inr ⟨t, ha.sound hW _ h1, (hb t f' (ha.agree _ h1)).sound hW _ h2⟩
+  agree y h := by
+    rcases run_append.1 h with ⟨e, _⟩ | ⟨⟨t, f'⟩, h1, h2⟩
+    · cases e
+    · have a1 : Agree k f f' := ha.agree _ h1
+      exact a1.trans ((hb t f' a1).agree y h2)
   complete o h := by
     rcases h with ⟨rfl, h⟩ | ⟨t, h1, h2⟩
     · obtain ⟨x, h3, e⟩ := ha.complete _ h
@@ -407,18 +447,20 @@ theorem Means.append {W : World α σ} {k f a b s} {R : Option σ → Prop} {Q :
       | some y =>
         obtain ⟨u, f'⟩ := y
         cases e
-        obtain ⟨z, h4, e2⟩ := (hb _ f' ((ha.sound _ h3).2 _ rfl)).complete _ h2
+        obtain ⟨z, h4, e2⟩ := (hb _ f' (ha.agree _ h3)).complete _ h2
         exact ⟨z, run_append.2 (.inr ⟨_, h3, h4⟩), e2⟩
 
 /-- One operation from what it does. -/
 theorem Means.one {W : World α σ} {k f s} {p : Op α} {R : Option σ → Prop}
     (h1 : ∀ o, p.Ends W (s, f) o → R (o.map Prod.fst) ∧ ∀ y, o = some y → Agree k f y.2)
     (h2 : ∀ o, R o → ∃ x, p.Ends W (s, f) x ∧ x.map Prod.fst = o) : Means W k f [p] R s where
-  sound o h := h1 o (follow_pure.1 h)
+  sound _ o h := (h1 o (follow_pure.1 h)).1
+  agree y h := (h1 _ (follow_pure.1 h)).2 y rfl
   complete o h := let ⟨x, h3, e⟩ := h2 o h; ⟨x, follow_pure.2 h3, e⟩
 
 theorem Means.skip_left {W : World α σ} {k f ops s} {a : α} {R : Option σ → Prop} (h : Means W k f ops R s) : Means W k f (.skip a :: ops) R s where
-  sound o ho := h.sound o (pure_follow.1 ho)
+  sound hW o ho := h.sound hW o (pure_follow.1 ho)
+  agree y ho := h.agree y (pure_follow.1 ho)
   complete o ho := let ⟨x, h1, e⟩ := h.complete o ho; ⟨x, pure_follow.2 h1, e⟩
 
 theorem run_skip_right {W : World α σ} {ops : List (Op α)} {a : α} {x o} : Op.Run W (ops ++ [Op.skip a]) x o ↔ Op.Run W ops x o := by
@@ -426,7 +468,8 @@ theorem run_skip_right {W : World α σ} {ops : List (Op α)} {a : α} {x o} : O
   exact (follow_congr (fun _ => Iff.rfl) fun y _ => pure_follow (s := y) (Q := fun z => Op.Run W ([] : List (Op α)) z)).trans follow_pure
 
 theorem Means.skip_right {W : World α σ} {k f ops s} {a : α} {R : Option σ → Prop} (h : Means W k f ops R s) : Means W k f (ops ++ [Op.skip a]) R s where
-  sound o ho := h.sound o (run_skip_right.1 ho)
+  sound hW o ho := h.sound hW o (run_skip_right.1 ho)
+  agree y ho := h.agree y (run_skip_right.1 ho)
   complete o ho := let ⟨x, h1, e⟩ := h.complete o ho; ⟨x, run_skip_right.2 h1, e⟩
 
 /-! ## A part under a flag -/
@@ -440,6 +483,11 @@ theorem under_congr {b : Bool} {R R' : Option σ → Prop} {s : σ} (h : ∀ o, 
   cases b with
   | true => exact h o
   | false => exact Iff.rfl
+
+theorem under_mono {b : Bool} {R R' : Option σ → Prop} {s : σ} (h : ∀ o, R o → R' o) (o : Option σ) : Under b R s o → Under b R' s o := by
+  cases b with
+  | true => exact h o
+  | false => exact id
 
 theorem under_follow {b : Bool} {R : Option σ → Prop} {Q : σ → Option σ → Prop} {s : σ} {o : Option σ} :
     follow (Under b R s) (fun t => Under b (Q t) t) o ↔ Under b (follow R Q) s o := by
@@ -515,57 +563,99 @@ theorem ask_means {W : World α σ} {k f s} {g : Option Nat} {c : α} {want : Bo
       · exact ⟨none, by simp only [Op.Ends, h]; exact .inr ⟨h1, trivial⟩, rfl⟩
 
 /-- `F` is the branch that always fails, `Q` the other one. -/
-theorem asked_follow {W : World α σ} {c : α} {want : Bool} {s : σ} {F : Option σ → Prop} {Q : σ → Option σ → Prop} (hF : ∀ o, F o ↔ o = none) {o : Option σ} :
-    follow (Asked W c want s) Q o ↔ (W.test c s none ∧ o = none) ∨ (W.test c s (some !want) ∧ F o) ∨ (W.test c s (some want) ∧ Q s o) := by
-  constructor
-  · rintro (⟨rfl, ⟨_, e⟩ | ⟨⟨b, hb, h⟩, _⟩⟩ | ⟨t, ⟨h, e⟩ | ⟨_, e⟩, h2⟩)
-    · cases e
-    · cases b with
-      | none => exact .inl ⟨h, rfl⟩
-      | some b =>
-        have : b = !want := by cases b <;> cases want <;> simp_all
-        subst this
-        exact .inr (.inl ⟨h, (hF _).2 rfl⟩)
-    · cases e; exact .inr (.inr ⟨h, h2⟩)
-    · cases e
-  · rintro (⟨h, rfl⟩ | ⟨h, h2⟩ | ⟨h, h2⟩)
-    · exact .inl ⟨rfl, .inr ⟨⟨none, by simp, h⟩, rfl⟩⟩
-    · obtain rfl := (hF _).1 h2
-      exact .inl ⟨rfl, .inr ⟨⟨some !want, by cases want <;> simp, h⟩, rfl⟩⟩
-    · exact .inr ⟨s, .inl ⟨h, rfl⟩, h2⟩
+theorem asked_follow {W : World α σ} {c : α} {want : Bool} {s : σ} {F : Option σ → Prop} {Q : σ → Option σ → Prop} (hF : F none) {o : Option σ} :
+    follow (Asked W c want s) Q o → (W.test c s none ∧ o = none) ∨ (W.test c s (some !want) ∧ F o) ∨ (W.test c s (some want) ∧ Q s o) := by
+  rintro (⟨rfl, ⟨_, e⟩ | ⟨⟨b, hb, h⟩, _⟩⟩ | ⟨t, ⟨h, e⟩ | ⟨_, e⟩, h2⟩)
+  · cases e
+  · cases b with
+    | none => exact .inl ⟨h, rfl⟩
+    | some b =>
+      have : b = !want := by cases b <;> cases want <;> simp_all
+      subst this
+      exact .inr (.inl ⟨h, hF⟩)
+  · cases e; exact .inr (.inr ⟨h, h2⟩)
+  · cases e
+
+theorem follow_asked {W : World α σ} {c : α} {want : Bool} {s : σ} {F : Option σ → Prop} {Q : σ → Option σ → Prop} (hF : ∀ o, F o → o = none) {o : Option σ} :
+    (W.test c s none ∧ o = none) ∨ (W.test c s (some !want) ∧ F o) ∨ (W.test c s (some want) ∧ Q s o) → follow (Asked W c want s) Q o := by
+  rintro (⟨h, rfl⟩ | ⟨h, h2⟩ | ⟨h, h2⟩)
+  · exact .inl ⟨rfl, .inr ⟨⟨none, by simp, h⟩, rfl⟩⟩
+  · obtain rfl := hF _ h2
+    exact .inl ⟨rfl, .inr ⟨⟨some !want, by cases want <;> simp, h⟩, rfl⟩⟩
+  · exact .inr ⟨s, .inl ⟨h, rfl⟩, h2⟩
 
 theorem flag_means {W : World α σ} {k f s} {g : Option Nat} {c : α} {rest : List (Op α)} {R : Bool → Option σ → Prop}
     (ho : ∀ b, Means W k (marked f k b !b) rest (R b) s) (hc : Means W k (marked f k false false) rest (fun o => o = some s) s) :
     Means W k f (.flag g k c :: rest) (Under (opened f g) (fun o => (W.test c s none ∧ o = none) ∨ ∃ b, W.test c s (some b) ∧ R b o) s) s := by
   cases h : opened f g with
   | false =>
-    refine ⟨fun o h' => ?_, fun o h' => ?_⟩
-    · have h' : follow (Op.Ends W (.flag g k c) (s, f)) (fun y => Op.Run W rest y) o := h'
+    have start : ∀ {o}, Op.Run W (.flag g k c :: rest) (s, f) o → Op.Run W rest (s, marked f k false false) o := fun {o} h' => by
+      have h' : follow (Op.Ends W (.flag g k c) (s, f)) (fun y => Op.Run W rest y) o := h'
       rcases h' with ⟨rfl, h1⟩ | ⟨y, h1, h2⟩
       · simp only [Op.Ends, h] at h1
         cases h1
       · simp only [Op.Ends, h] at h1
         cases h1
-        exact ⟨(hc.sound _ h2).1, fun y e => marked_agree.trans ((hc.sound _ h2).2 y e)⟩
-    · obtain ⟨x, hx, e⟩ := hc.complete o h'
-      exact ⟨x, .inr ⟨(s, marked f k false false), by simp only [Op.Ends, h], hx⟩, e⟩
+        exact h2
+    refine ⟨fun hW o h' => hc.sound hW _ (start h'), fun y h' => marked_agree.trans (hc.agree y (start h')), fun o h' => ?_⟩
+    obtain ⟨x, hx, e⟩ := hc.complete o h'
+    exact ⟨x, .inr ⟨(s, marked f k false false), by simp only [Op.Ends, h], hx⟩, e⟩
   | true =>
-    refine ⟨fun o h' => ?_, fun o h' => ?_⟩
-    · have h' : follow (Op.Ends W (.flag g k c) (s, f)) (fun y => Op.Run W rest y) o := h'
+    have start : ∀ {o}, Op.Run W (.flag g k c :: rest) (s, f) o → (W.test c s none ∧ o = none) ∨ ∃ b, W.test c s (some b) ∧ Op.Run W rest (s, marked f k b !b) o := fun {o} h' => by
+      have h' : follow (Op.Ends W (.flag g k c) (s, f)) (fun y => Op.Run W rest y) o := h'
       rcases h' with ⟨rfl, h1⟩ | ⟨y, h1, h2⟩
       · simp only [Op.Ends, h] at h1
         rcases h1 with ⟨h1, _⟩ | ⟨b, _, e⟩
-        · exact ⟨.inl ⟨h1, rfl⟩, fun y e => by cases e⟩
+        · exact .inl ⟨h1, rfl⟩
         · cases e
       · simp only [Op.Ends, h] at h1
         rcases h1 with ⟨_, e⟩ | ⟨b, hb, e⟩
         · cases e
         · cases e
-          exact ⟨.inr ⟨b, hb, ((ho b).sound _ h2).1⟩, fun y e => marked_agree.trans (((ho b).sound _ h2).2 y e)⟩
+          exact .inr ⟨b, hb, h2⟩
+    refine ⟨fun hW o h' => ?_, fun y h' => ?_, fun o h' => ?_⟩
+    · rcases start h' with ⟨h1, rfl⟩ | ⟨b, hb, h2⟩
+      · exact .inl ⟨h1, rfl⟩
+      · exact .inr ⟨b, hb, (ho b).sound hW _ h2⟩
+    · rcases start h' with ⟨_, e⟩ | ⟨b, _, h2⟩
+      · cases e
+      · exact marked_agree.trans ((ho b).agree y h2)
     · rcases h' with ⟨h1, rfl⟩ | ⟨b, hb, hr⟩
       · exact ⟨none, .inl ⟨rfl, by simp only [Op.Ends, h]; exact .inl ⟨h1, trivial⟩⟩, rfl⟩
       · obtain ⟨x, hx, e⟩ := (ho b).complete o hr
         exact ⟨x, .inr ⟨(s, marked f k b !b), by simp only [Op.Ends, h]; exact .inr ⟨b, hb, rfl⟩, hx⟩, e⟩
+
+theorem run_unfilled {W : World α σ} : ∀ {ops : List (Op α)} {x y : σ × Flags}, Op.Run W.filled ops x (some y) → Op.Run W ops x (some y)
+  | [], _, _, h => h
+  | p :: ps, x, y, h => by
+    rcases h with ⟨e, _⟩ | ⟨z, h1, h2⟩
+    · cases e
+    refine .inr ⟨z, ?_, run_unfilled h2⟩
+    cases p with
+    | run g a =>
+      simp only [Op.Ends] at h1 ⊢
+      split at h1
+      · obtain ⟨t, ⟨o, ho, rfl⟩, e⟩ := h1
+        cases o with
+        | on t => exact ⟨some t, ⟨_, ho.resolve_right (fun h => nomatch h.2), rfl⟩, e⟩
+        | fail t => cases e
+      · exact h1
+    | ask g c want =>
+      simp only [Op.Ends] at h1 ⊢
+      split at h1
+      · rcases h1 with ⟨h1, e⟩ | ⟨_, e⟩
+        · exact .inl ⟨h1.resolve_right (fun h => nomatch h.2), e⟩
+        · cases e
+      · exact h1
+    | raise => exact h1
+    | flag g k c =>
+      simp only [Op.Ends] at h1 ⊢
+      split at h1
+      · rcases h1 with ⟨_, e⟩ | ⟨b, h1, e⟩
+        · cases e
+        · exact .inr ⟨b, h1.resolve_right (fun h => nomatch h.2), e⟩
+      · exact h1
+    | skip => exact h1
 
 /-! ## The list has the outcomes of the script -/
 
@@ -609,8 +699,10 @@ theorem flat_means {W : World α σ} : ∀ (p : Flow α) {g : Option Nat} {k : N
       obtain ⟨hk, hn⟩ := flat_means no hb hg
       obtain ⟨hk', hr⟩ := flat_means r hx fun i e => Nat.lt_of_lt_of_le (hg i e) hk
       refine ⟨Nat.le_trans hk hk', fun s f => Means.andThen (R := choice W c (yes.Ends W s) (no.Ends W s) s) ?_ hg fun t f' => (hr t f').mono hk⟩
-      refine (Means.append (Q := fun t => Under (opened f g) (Reach (no.Ends W t)) t) ask_means fun t f' ha => .skip_left (by rw [← opened_agree ha hg]; exact hn t f')).congr fun o => ?_
-      exact under_follow.trans (under_congr (fun o => (asked_follow fun _ => reach_of_fails hy).trans reach_choice.symm) o)
+      refine (Means.append (Q := fun t => Under (opened f g) (Reach (no.Ends W t)) t) ask_means fun t f' ha => .skip_left (by rw [← opened_agree ha hg]; exact hn t f')).change
+        (fun hW o h => ?_) fun o h => ?_
+      · exact under_mono (fun o h => reach_choice.2 (asked_follow ((reach_of_fails hW hy).2 rfl) h)) o (under_follow.1 h)
+      · exact under_follow.2 (under_mono (fun o h => follow_asked (fun _ => reach_fails hy) (reach_choice.1 h)) o h)
     · split at h
       · rename_i hf
         obtain ⟨⟨a, m⟩, ha, h⟩ := bind_ok.1 h
@@ -619,9 +711,11 @@ theorem flat_means {W : World α σ} : ∀ (p : Flow α) {g : Option Nat} {k : N
         obtain ⟨hk, hm⟩ := flat_means yes ha hg
         obtain ⟨hk', hr⟩ := flat_means r hx fun i e => Nat.lt_of_lt_of_le (hg i e) hk
         refine ⟨Nat.le_trans hk hk', fun s f => Means.andThen (R := choice W c (yes.Ends W s) (no.Ends W s) s) ?_ hg fun t f' => (hr t f').mono hk⟩
-        refine (Means.append (Q := fun t => Under (opened f g) (Reach (yes.Ends W t)) t) ask_means fun t f' ha => .skip_right (by rw [← opened_agree ha hg]; exact hm t f')).congr fun o => ?_
-        refine under_follow.trans (under_congr (fun o => (asked_follow (F := Reach (no.Ends W s)) (Q := fun t => Reach (yes.Ends W t)) fun _ => reach_of_fails hf).trans ?_) o)
-        exact (or_congr Iff.rfl Or.comm).trans reach_choice.symm
+        refine (Means.append (Q := fun t => Under (opened f g) (Reach (yes.Ends W t)) t) ask_means fun t f' ha => .skip_right (by rw [← opened_agree ha hg]; exact hm t f')).change
+          (fun hW o h => ?_) fun o h => ?_
+        · exact under_mono (fun o h => reach_choice.2 ((or_congr Iff.rfl Or.comm).1 (asked_follow (Q := fun t => Reach (yes.Ends W t)) ((reach_of_fails hW hf).2 rfl) h))) o
+            (under_follow.1 h)
+        · exact under_follow.2 (under_mono (fun o h => follow_asked (Q := fun t => Reach (yes.Ends W t)) (fun _ => reach_fails hf) ((or_congr Iff.rfl Or.comm).1 (reach_choice.1 h))) o h)
       · obtain ⟨⟨a, m⟩, ha, h⟩ := bind_ok.1 h
         obtain ⟨⟨b, m'⟩, hb, h⟩ := bind_ok.1 h
         obtain ⟨⟨x, m''⟩, hx, h⟩ := bind_ok.1 h
@@ -671,12 +765,12 @@ theorem flat_means {W : World α σ} : ∀ (p : Flow α) {g : Option Nat} {k : N
       obtain ⟨hk, hm⟩ := flat_means b' ha hg
       obtain ⟨hk', hr⟩ := flat_means r hx fun i e => Nat.lt_of_lt_of_le (hg i e) hk
       refine ⟨Nat.le_trans hk hk', fun s f => Means.andThen (R := caught (b'.Ends W s) fun t => hd.Ends W t) ?_ hg fun t f' => (hr t f').mono hk⟩
-      exact .skip_right ((hm s f).congr (under_congr fun o => (reach_caught hf).symm))
+      exact .skip_right ((hm s f).change (fun hW o => under_mono (fun o => reach_of_caught hW hf) o) (under_mono fun o => reach_caught hf))
     · cases h
 
-/-- **The list of statements has exactly the outcomes of the script.** The flags are those of the list; the script knows none.
+/-- **The list of statements has every outcome of the script.** The flags are those of the list; the script knows none. No statement and no condition has to have a result.
 
-題名: 分岐とハンドラーのあるスクリプトと、そこから作った文の並びは、同じ状態で成功して終わり、同じ場合に失敗する
+題名: 分岐とハンドラーのあるスクリプトが成功して終わる状態で、そこから作った文の並びも成功して終わり、スクリプトが失敗する場合に、並びも失敗する
 
 変数:
 * `W` — 文と条件がすること
@@ -685,27 +779,44 @@ theorem flat_means {W : World α σ} : ∀ (p : Flow α) {g : Option Nat} {k : N
 * `n` — 次に使えるフラグの番号
 * `s` — 始まりの状態
 * `f` — 始まりのフラグの値 -/
-theorem flat_ok {W : World α σ} {p : Flow α} {ops : List (Op α)} {n : Nat} (h : p.flat none 0 = .ok (ops, n)) (s : σ) (f : Flags) :
-    (∀ t, (∃ f', Op.Run W ops (s, f) (some (t, f'))) ↔ p.Ends W s (.on t)) ∧ (Op.Run W ops (s, f) none ↔ ∃ t, p.Ends W s (.fail t)) := by
+theorem flat_permits {W : World α σ} {p : Flow α} {ops : List (Op α)} {n : Nat} (h : p.flat none 0 = .ok (ops, n)) (s : σ) (f : Flags) :
+    (∀ t, p.Ends W s (.on t) → ∃ f', Op.Run W ops (s, f) (some (t, f'))) ∧ ((∃ t, p.Ends W s (.fail t)) → Op.Run W ops (s, f) none) := by
   have m : Means W 0 f ops (Reach (p.Ends W s)) s := (flat_means p h fun i e => by cases e).2 s f
-  refine ⟨fun t => ⟨?_, fun ht => ?_⟩, fun h => ?_, ?_⟩
-  · rintro ⟨f', h⟩
-    obtain ⟨x, hx, e⟩ := (m.sound _ h).1
-    cases x with
-    | on u => cases e; exact hx
-    | fail u => cases e
+  refine ⟨fun t ht => ?_, ?_⟩
   · obtain ⟨x, hx, e⟩ := m.complete (some t) ⟨_, ht, rfl⟩
     cases x with
     | none => cases e
     | some y => obtain ⟨u, f'⟩ := y; cases e; exact ⟨f', hx⟩
-  · obtain ⟨x, hx, e⟩ := (m.sound _ h).1
-    cases x with
-    | on u => cases e
-    | fail u => exact ⟨u, hx⟩
   · rintro ⟨t, ht⟩
     obtain ⟨x, hx, e⟩ := m.complete none ⟨_, ht, rfl⟩
     cases x with
     | none => exact hx
     | some y => cases e
+
+/-- **Where every statement and condition has a result, the list has exactly the outcomes of the script.**
+
+題名: 分岐とハンドラーのあるスクリプトと、そこから作った文の並びは、どの文と条件にもどの状態でも結果があるなら、同じ状態で成功して終わり、同じ場合に失敗する
+
+変数:
+* `W` — 文と条件がすること
+* `p` — 分岐とハンドラーのあるスクリプト
+* `ops` — 作った文の並び
+* `n` — 次に使えるフラグの番号
+* `s` — 始まりの状態
+* `f` — 始まりのフラグの値 -/
+theorem flat_ok {W : World α σ} (hW : W.Total) {p : Flow α} {ops : List (Op α)} {n : Nat} (h : p.flat none 0 = .ok (ops, n)) (s : σ) (f : Flags) :
+    (∀ t, (∃ f', Op.Run W ops (s, f) (some (t, f'))) ↔ p.Ends W s (.on t)) ∧ (Op.Run W ops (s, f) none ↔ ∃ t, p.Ends W s (.fail t)) := by
+  have m : Means W 0 f ops (Reach (p.Ends W s)) s := (flat_means p h fun i e => by cases e).2 s f
+  obtain ⟨p1, p2⟩ := flat_permits (W := W) h s f
+  refine ⟨fun t => ⟨?_, p1 t⟩, fun h => ?_, p2⟩
+  · rintro ⟨f', h⟩
+    obtain ⟨x, hx, e⟩ := m.sound hW _ h
+    cases x with
+    | on u => cases e; exact hx
+    | fail u => cases e
+  · obtain ⟨x, hx, e⟩ := m.sound hW _ h
+    cases x with
+    | on u => cases e
+    | fail u => exact ⟨u, hx⟩
 
 end Flowtract.GoogleSql.Tree.Control

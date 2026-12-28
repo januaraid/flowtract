@@ -42,7 +42,7 @@ theorem RowErr.one {a : Expr} {l : List Asn} : RowErr M x o [a] l → ∃ r ∈ 
   | ⟨r, hr, e, .err ha h⟩ => ⟨r, hr, e, by cases List.mem_singleton.1 ha; exact h⟩
 
 /-- **An input that stops, or an expression without a value on one of its rows.** -/
-theorem broken_input {i : Scan} {q : Plan} {hs : List Hoist} {as : List Expr} {es : List Core.Expr} (hi : RSSim M x w G node O i q)
+theorem broken_input [M.Whole] {i : Scan} {q : Plan} {hs : List Hoist} {as : List Expr} {es : List Core.Expr} (hi : RSSim M x w G node O i q)
     (hf : RSFail M x w G F node O i q) (hO : Sees O o ρo) (L : RLSim M x o w G node ρo (slots q.cols) as es hs)
     (L' : RLFail M x o w G F node ρo (slots q.cols) as hs)
     (h : (hoist hs q.cols.length q.rel).Fails w G F node ρo ∨ ∃ u, (hoist hs q.cols.length q.rel).Runs w G node ρo u ∧
@@ -138,7 +138,7 @@ theorem top_fail {h' : Head} {is : List OrderItem} {os : List (Core.Expr × Core
 
 include hi
 
-theorem filter_fail {p : Expr} {e : Core.Expr} {hs : List Hoist} (hp : ∀ {o ρo}, Sees O o ρo → RSim M x o w G node ρo (slots q.cols) p e hs)
+theorem filter_fail [M.Whole] {p : Expr} {e : Core.Expr} {hs : List Hoist} (hp : ∀ {o ρo}, Sees O o ρo → RSim M x o w G node ρo (slots q.cols) p e hs)
     (hp' : ∀ {o ρo}, Sees O o ρo → RFail M x o w G F node ρo (slots q.cols) p hs)
     (h1 : pick (slots q.cols ++ hs.map fun _ => none) h.cols (.filter e (hoist hs q.cols.length q.rel)) = .ok P0) (h2 : checked D O P0 = .ok P) :
     RSFail M x w G F node O (.filter h i p) P := fun o ρo hO hr => by
@@ -148,7 +148,7 @@ theorem filter_fail {p : Expr} {e : Core.Expr} {hs : List Hoist} (hp : ∀ {o ρ
   · obtain ⟨r, hr, e, h5⟩ := h4.one
     exact ⟨e, .filterErr h3 (.err hr h5)⟩
 
-theorem project_fail {cs : List (Col × Expr)} {es out : List Core.Expr} {hs : List Hoist}
+theorem project_fail [M.Whole] {cs : List (Col × Expr)} {es out : List Core.Expr} {hs : List Hoist}
     (L : ∀ {o ρo}, Sees O o ρo → RLSim M x o w G node ρo (slots q.cols) (cs.map (·.2)) es hs)
     (L' : ∀ {o ρo}, Sees O o ρo → RLFail M x o w G F node ρo (slots q.cols) (cs.map (·.2)) hs)
     (ho : h.cols.mapM (outExpr (slots q.cols) (cs.map (·.1)) es) = .ok out)

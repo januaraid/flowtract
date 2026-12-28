@@ -207,6 +207,19 @@ def stagesConv (D : Decls) (C : Core.Decls) (vs : Views) : Stages → V (List Co
     let rebuild ← refreshConv (D.addCols n cols) (addTable C n ts) vs n cols w
     .ok (⟨n, cols, [(after n, cols)], .kept ⟨ts, create, update, refresh, rebuild⟩⟩ :: (← stagesConv (D.addCols (after n) cols) (addTable C (after n) ts) vs rest))
 
+/-- 意味: 名前 `m` が、`n`、`@`、数字の並びの形であるときの `n`。`n` が `@after` で終われば、それを除いたものも。 -/
+def numberedOf (m : String) : List String :=
+  match m.toList.reverse.dropWhile Char.isDigit with
+  | '@' :: r => String.ofList r.reverse :: (if "@after".toList.reverse.isPrefixOf r then [String.ofList (r.drop 6).reverse] else [])
+  | _ => []
+
+/-- Some statements of a script make no node. Such a statement has the name of its table with `@` and a number, or with `@after@` and a number, and this name decides whose functions it uses. Only these names must be free;
+that a name has `@` in it is no fault.
+
+意味: どのノードの処理も、ほかのノードの名前に、`@` と番号か、`@after@` と番号を付けた名前を使わないこと。 -/
+def Stages.signed (es : Stages) : Bool :=
+  es.all fun x => (x.2.names x.1).all fun m => (numberedOf m).all fun p => p == x.1 || !es.any (·.1 == p)
+
 /-- A target that is a materialized view is read once and is a table here (`Translate.settled`); another one is a mistake of the caller.
 
 意味: パイプラインの形についての確認。対象は、自分の名前のテーブルかビューを作るノードの 1 つであること。ビューを対象にできるのは、ノードがすべてビューのときだけ。
@@ -1161,6 +1174,43 @@ theorem Stages.conv_ok {D : Decls} {es : Stages} {target : String} {cs : List Co
     · cases hy' : y.2.isView with
       | true => rfl
       | false => exact absurd ⟨hv, List.any_eq_true.2 ⟨y, hy, by simp [hy']⟩⟩ hc
+
+theorem numbered_digits (n : Nat) : ∀ c ∈ (toString n).toList, c.isDigit = true := by
+  intro c hc
+  rw [Nat.toString_eq_ofList_toDigits, String.toList_ofList] at hc
+  exact Nat.isDigit_of_mem_toDigits (by decide) (by decide) hc
+
+theorem numberedOf_at (n : String) (i : Nat) : n ∈ numberedOf (n ++ ("@" ++ toString i)) ∧ n ∈ numberedOf (after n ++ ("@" ++ toString i)) := by
+  have cut : ∀ m : String, (m ++ ("@" ++ toString i)).toList.reverse.dropWhile Char.isDigit = '@' :: m.toList.reverse := fun m => by
+    have e : (m ++ ("@" ++ toString i)).toList.reverse = (toString i).toList.reverse ++ '@' :: m.toList.reverse := by
+      simp only [String.toList_append, List.reverse_append, List.append_assoc]; rfl
+    rw [e, List.dropWhile_append_of_pos fun c hc => numbered_digits i c (List.mem_reverse.1 hc)]
+    rfl
+  constructor
+  · unfold numberedOf; rw [cut]; simp
+  · have e : (after n).toList.reverse = "@after".toList.reverse ++ n.toList.reverse := by simp only [after, String.toList_append, List.reverse_append]
+    unfold numberedOf; rw [cut]
+    show _ ∈ String.ofList _ :: (if "@after".toList.reverse.isPrefixOf (after n).toList.reverse then _ else _)
+    rw [e, ite_eq_left (by rw [List.isPrefixOf_iff_prefix]; exact List.prefix_append _ _)]
+    have : ("@after".toList.reverse ++ n.toList.reverse).drop 6 = n.toList.reverse := List.drop_left' (by decide)
+    rw [this]; simp
+
+/-- 題名: 名前の検査を通ったパイプラインでは、ノードの名前に、`@` と番号か、`@after@` と番号を付けた名前を使うのは、そのノードの処理だけである
+
+変数:
+* `es` — パイプラインのノード
+* `x` — ノード。例: `mart.daily_sales`
+* `y` — ノード
+* `m` — `y` の処理が使う名前。例: `mart.daily_sales@3`
+* `i` — 番号。例: `3` -/
+theorem Stages.signed_own {es : Stages} (h : es.signed = true) {x y : String × Stage} (hx : x ∈ es) (hy : y ∈ es) {m : String} {i : Nat}
+    (hm : m = x.1 ++ ("@" ++ toString i) ∨ m = after x.1 ++ ("@" ++ toString i)) (hu : m ∈ y.2.names y.1) : y.1 = x.1 := by
+  have h2 := List.all_eq_true.1 (List.all_eq_true.1 (List.all_eq_true.1 h y hy) _ hu) x.1 (hm.elim (fun e => e ▸ (numberedOf_at _ i).1) fun e => e ▸ (numberedOf_at _ i).2)
+  simp only [Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq] at h2
+  rcases h2 with h2 | h2
+  · exact h2.symm
+  · have : (es.any fun z => z.1 == x.1) = true := List.any_eq_true.2 ⟨x, hx, beq_self_eq_true _⟩
+    rw [h2] at this; cases this
 
 /-- 題名: 実行の前の状態に応じて処理が変わるパイプラインの変換は、どの場合でも、その場合に実行する文を順に並べたパイプラインの変換である
 

@@ -228,11 +228,18 @@ theorem namesOf_plain {around : ReadContext} {steady inputs : List String} {es :
     exact ⟨rfl, plain_no_reading h⟩
   · rename_i ht; exact absurd hv ht
 
+/-- **The table of a variable of the script itself** (`Scope.varTable`). The versions of the variables of a script are nodes with a name behind a `/`, so a variable of an earlier script of the
+pipeline has no such name.
+
+意味: 名前 `n` が、スクリプトの中で変数を指す名前であること。変数のテーブルの名前（`isVariable`）で、`/` を含まない。 -/
+def isScriptVar (n : String) : Bool := GoogleSql.Core.isVariable n && !n.toList.contains '/'
+
 /-- **No name is taken for a variable of a script.** A read of a variable has fewer possible outcomes than a subquery over an input (`Core.Rel.ofVariable`).
 
-意味: 入力、ノード、操作が後のノードへ残すテーブル、読み取り、ビューの写しの名前が、どれも、スクリプトの変数のテーブルの名前でないこと。 -/
+意味: 入力、ノード、操作が後のノードへ残すテーブル、読み取り、ビューの写しの名前が、どれも、スクリプトの変数のテーブルの名前でないこと。スクリプトの途中のものを含めて、ノードの処理が使うどの名前も、スクリプトの中で
+変数を指す名前（`isScriptVar`）でないこと。 -/
 def noVariables (inputs : List String) (es : Tree.Stages) (rs : Tree.Readers) : Bool :=
-  (inputs ++ es.map (·.1) ++ es.leaves ++ rs.added.map (·.2)).all fun n => !GoogleSql.Core.isVariable n
+  (inputs ++ es.map (·.1) ++ es.leaves ++ rs.added.map (·.2)).all (fun n => !GoogleSql.Core.isVariable n) && es.names.all (!isScriptVar ·)
 
 /-- 意味: 確かめた読み取りの名前。確かめられなければ「なし」。 -/
 def readers? (steady inputs : List String) (es : Tree.Stages) (target : String) : Option Tree.Readers :=

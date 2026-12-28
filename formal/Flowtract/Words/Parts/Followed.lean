@@ -48,7 +48,7 @@ reading_phrase flReadItemAnswer (z : Translate.ReadItem) : "{z}についての�
 /-! ## Statements of a script (`GoogleSql.Tree.Script.Items`, `Functions`) -/
 
 reading_noun flTransactionsEnd : "トランザクションの始まりと終わりが、切り出した並びに交互に現れ、どれも並びの中で終わること" := Tree.TransactionsEnd
-reading_noun flLoopsWritten : "文の並びが、繰り返しを計算した回数だけ書き並べたものから作ってあり、書き並べたものが失敗しえないなら、繰り返しのあるスクリプトも、その回数を超えて続かず、同じ状態で成功すること"
+reading_noun flLoopsWritten : "文の並びが、繰り返しを計算した回数だけ書き並べたものから作ってあり、書き並べたものが失敗しえず、結果の無い文にも行き着かないなら、繰り返しのあるスクリプトも、その回数を超えて続かず、書き並べたものも成功する状態で成功すること"
   := Tree.LoopsWritten
 reading_noun flEffectsDeclared : "スクリプトの作らない手続きの呼び出しは、契約が宣言した効果に置き換えてあり、EXECUTE IMMEDIATE は、計算した文字列と同じことを確かめる ASSERT とその文字列から書いた文か、契約が宣言した効果に置き換えてあること"
   := Tree.EffectsDeclared

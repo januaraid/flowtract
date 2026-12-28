@@ -19,15 +19,12 @@ def Stmt.Free (M : Meaning) (now : Int) (L : String → Option Fading) (T : Tabl
 /-- 意味: 問い合わせ文 `s` の結果のテーブルから、期限 `e` で消えうる行。 -/
 def Stmt.fades (s : Stmt) (e : Schema.Expiry) : Option Fading := Fading.of "" (s.output.map fun c => (c.1, c.2.type)) e
 
-/-- 意味: 結果の行 `all` の、分割の列の値が、日付か時刻（NULL でもよい）であること。 -/
-def Fading.Dates (f : Fading) (all : List (List Value)) : Prop := ∀ r ∈ all, ∀ a, f.rule = some a → ∀ v : Value, r[a.at]? = some v → Aging.Timed v
-
 /-- **What a query leaves in its table while rows go anywhere.** Nothing Flowtract added is in it.
 
 意味: 問い合わせ文 `s` を、読んだとおりに 1 回実行して、結果を書き込んだテーブルの行が `r` でありうること。走査のそれぞれは、消えうる行のいくつかを欠いてよく（`Stmt.Free`）、書き込んだ行も、
-テーブルの期限 `e` で消えうるものは、いくつ消えていてもよい。失敗したなら、そのエラー。期限があるなら、結果の行の分割の列の値は、日付か時刻とする（`Fading.Dates`）。 -/
+テーブルの期限 `e` で消えうるものは、いくつ消えていてもよい。失敗したなら、そのエラー。 -/
 def Stmt.Asked (M : Meaning) (now : Int) (L : String → Option Fading) (e : Schema.Expiry) (T : Tables) (s : Stmt) (r : Except Err (List (List Value))) : Prop :=
-  ∃ res, s.Free M now L T res ∧ (∀ f rows, s.fades e = some f → res = .ok rows → f.Dates rows) ∧
+  ∃ res, s.Free M now L T res ∧
     match res >>= s.written with
     | .error x => r = .error x
     | .ok all => match s.fades e with
@@ -45,7 +42,7 @@ variable {D : Decls} {w : Core.World} {node : String} {T : Tables} {es : List Fa
 * `es` — 書き加えた、消えうる行
 * `L` — テーブルごとの、消えうる行。`hL`: 書き加えたものと同じである
 * `hw` — 再帰の作業テーブルの行は消えない
-* `full` — 行は、分割の列に日付か時刻を持つ -/
+* `full` — 行は、値を持つ列のすべてに値を持つ -/
 theorem Stmt.free_ev (hD : Aging.Free D) (hL : ∀ n, L n = es.find? (·.table = n)) (hw : es.find? (·.table = Core.workName) = none)
     (full : ∀ n f t, L n = some f → T n (.ok t) → f.Full t) {res} (h : s.Free (meaning D w node) w.env.now L T res) :
     Stmt.Ev (meaning D w node) T (s.lossy es) res := by
@@ -106,18 +103,18 @@ theorem Scan.loseRows_some (hD : Aging.Free D) {x : Ctx} {o : Asn} {f : Fading} 
     | true => exact .yes ((Fading.test_ev hD hr).2 ⟨true, rfl, fun h => absurd rfl h⟩) ih
     | false => exact .no ((Fading.test_ev hD hr).2 ⟨false, rfl, fun _ => a3 _ (.head _) rfl⟩) (by simp) ih
 
-/-- Writing a row changes no date and no time. -/
-theorem written_timed : ∀ {xs ys : List Value} {ts : List Core.SqlType} {i : Nat} {x : Value}, Core.Datum.writeFields xs ts = some ys → xs[i]? = some x → Aging.Timed x →
-    x = none ∨ ys[i]? = some x
-  | [], _, _, _, _, _, h1, _ => by cases h1
-  | x :: xs, _, [], _, _, h, h1, _ => by cases x <;> (unfold Core.Datum.writeFields at h; cases h; exact .inr h1)
-  | none :: xs, _, t :: ts, i, y, h, h1, h2 => by
+/-- Writing a row changes no date and no time: a value that changes when it is written stands for no moment. -/
+theorem written_moment : ∀ {xs ys : List Value} {ts : List Core.SqlType} {i : Nat} {x : Value}, Core.Datum.writeFields xs ts = some ys → xs[i]? = some x →
+    Aging.moment x = none ∨ ys[i]? = some x
+  | [], _, _, _, _, _, h1 => by cases h1
+  | x :: xs, _, [], _, _, h, h1 => by cases x <;> (unfold Core.Datum.writeFields at h; cases h; exact .inr h1)
+  | none :: xs, _, t :: ts, i, y, h, h1 => by
     unfold Core.Datum.writeFields at h
     obtain ⟨zs, h3, rfl⟩ := Option.map_eq_some_iff.1 h
     cases i with
     | zero => cases h1; exact .inl rfl
-    | succ i => exact written_timed (xs := xs) (i := i) h3 h1 h2
-  | some d :: xs, _, t :: ts, i, y, h, h1, h2 => by
+    | succ i => exact written_moment (xs := xs) (i := i) h3 h1
+  | some d :: xs, _, t :: ts, i, y, h, h1 => by
     unfold Core.Datum.writeFields at h
     split at h
     · rename_i d' zs h3 h4
@@ -125,14 +122,13 @@ theorem written_timed : ∀ {xs ys : List Value} {ts : List Core.SqlType} {i : N
       cases i with
       | zero =>
         cases h1
-        refine .inr ?_
         unfold Core.Datum.write at h3
         split at h3
-        · rcases h2 with h2 | h2 | h2 <;> cases h2 _ rfl
-        · rcases h2 with h2 | h2 | h2 <;> cases h2 _ rfl
-        · rcases h2 with h2 | h2 | h2 <;> cases h2 _ rfl
-        · cases h3; rfl
-      | succ i => exact written_timed (xs := xs) (i := i) h4 h1 h2
+        · exact .inl rfl
+        · exact .inl rfl
+        · exact .inl rfl
+        · cases h3; exact .inr rfl
+      | succ i => exact written_moment (xs := xs) (i := i) h4 h1
     · cases h
 
 theorem mapM_alike {α β : Type} {f g : α → Option β} : ∀ {l : List α}, (∀ a ∈ l, f a = g a) → l.mapM f = l.mapM g
@@ -166,7 +162,7 @@ theorem at_place {r : Asn} {v : List Value} : ∀ {cs : List (String × Col)} {i
 theorem Stmt.asked_ev (hD : Aging.Free D) (hL : ∀ n, L n = es.find? (·.table = n)) (hw : es.find? (·.table = Core.workName) = none)
     (full : ∀ n f t, L n = some f → T n (.ok t) → f.Full t) (out : ∀ c ∈ s.output, c.2.id ∈ s.scan.head.ids) {e : Schema.Expiry} {r}
     (h : s.Asked (meaning D w node) w.env.now L e T r) : ∃ res, Stmt.Ev (meaning D w node) T ((s.lossy es).loseRows e) res ∧ r = res >>= ((s.lossy es).loseRows e).written := by
-  obtain ⟨res, h1, hd, h2⟩ := h
+  obtain ⟨res, h1, h2⟩ := h
   have h1 := Stmt.free_ev hD hL hw full h1
   have o1 : (s.lossy es).output = s.output := by rw [Stmt.lossy_eq]; rfl
   have o2 : (s.lossy es).scan.head = s.scan.head := by rw [Stmt.lossy_eq]; exact head_rename _
@@ -174,8 +170,7 @@ theorem Stmt.asked_ev (hD : Aging.Free D) (hL : ∀ n, L n = es.find? (·.table 
   rw [← o1, ← o2] at out
   have hfa : (s.lossy es).fades e = s.fades e := by unfold Stmt.fades; rw [o1]
   rw [← o3, ← hfa] at h2
-  rw [← hfa] at hd
-  generalize s.lossy es = s at h1 h2 hd out
+  generalize s.lossy es = s at h1 h2 out
   have hs : (s.loseRows e).written = s.written := by unfold Stmt.loseRows; split <;> rfl
   rw [hs]
   have keep : s.fades e = none → s.loseRows e = s := fun h => by unfold Stmt.loseRows; rw [show Fading.of "" _ e = none from h]
@@ -215,7 +210,6 @@ theorem Stmt.asked_ev (hD : Aging.Free D) (hL : ∀ n, L n = es.find? (·.table 
               refine mapM_alike fun i hi => ?_
               obtain ⟨c, hc, rfl⟩ := List.mem_map.1 hi
               exact ite_eq_left (out c hc)
-      have hd := hd f rows hf rfl
       have hsh : ∀ r ∈ l, f.Shown (s.output.map (·.2)) r := fun r hr a c h5 h6 => by
         obtain ⟨v, h7, -, h8⟩ := each_mem (each_mapM.1 h3) r hr
         have h9 := at_place h8 h6
@@ -225,7 +219,7 @@ theorem Stmt.asked_ev (hD : Aging.Free D) (hL : ∀ n, L n = es.find? (·.table 
           rw [List.length_map, ← e] at h11
           simp [h11]
         obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 h10
-        exact ⟨x, h9.symm.trans hx, hd v (h4.mem_iff.2 h7) a h5 x hx⟩
+        exact Option.isSome_iff_exists.2 ⟨x, h9.symm.trans hx⟩
       have all : Stmt.Ev (meaning D w node) T { s with scan := s.scan.loseRows f (s.output.map (·.2)) } (.ok rows) := go rows [] (by rw [List.append_nil]) hsh nofun
       split at h2
       · rename_i h5; exact ⟨_, all, by rw [h5]; exact h2⟩
@@ -241,17 +235,16 @@ theorem Stmt.asked_ev (hD : Aging.Free D) (hL : ∀ n, L n = es.find? (·.table 
         obtain ⟨kv, gv, b1, b2, b3⟩ := each_lost h8 h6
         refine ⟨.ok kv, go kv gv b1 hsh fun r hr a h9 v h10 => ?_, ?_⟩
         · obtain ⟨r', c1, -, c2⟩ := each_mem b3 r hr
-          have hv := hd r (b1.mem_iff.2 (List.mem_append_right _ hr)) a h9 v h10
-          have c3 : v = none ∨ r'[a.at]? = some v := by
+          have c3 : Aging.moment v = none ∨ r'[a.at]? = some v := by
             unfold Stmt.delivery at c2
             cases ha : s.asRead with
-            | false => rw [ha] at c2; exact written_timed c2 h10 hv
+            | false => rw [ha] at c2; exact written_moment c2 h10
             | true =>
               rw [ha] at c2
               obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 (show (Core.Row.write r s.types).map (fun _ => r) = some r' from c2)
               exact .inr h10
-          rcases c3 with rfl | c3
-          · rfl
+          rcases c3 with c3 | c3
+          · unfold Aging.stays; rw [c3]
           · exact h7 r' c1 a h9 v c3
         · show _ = s.written kv
           unfold Stmt.written
