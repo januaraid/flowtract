@@ -276,6 +276,10 @@ theorem nodes_permit {D : Decls} {E : RunWorld} {world : Nat → Nat → String 
 /-- **What the written script finds and starts with, where rows expire.** The reference says of a table what a statement finds of it. A table that the script only reads can lack rows at every statement for itself; the rows of the table
 of the node that stands before the script are in the state of the script from the start, and go there like those the script writes.
 
+What each part asks of the world. `found` says that nothing is missing but rows of a table with a declared expiration, and those only once they are past the declared age. The answer prints this as `Adapter.expirationPremise`: nothing removes rows by age beyond the
+declared loss, no expiration is undeclared, and a declared one is and was never shorter than declared, each statement reading its rows within 24 hours after it began. `opens` asks nothing of the world: it fixes where these rows stand in the reference, in the
+state of the script or outside it, and both are determined by the content the pipeline finds.
+
 意味: 書かれたスクリプトの文が、意味ごとに、外に見つける内容 `S'` と、最初の文の前に、スクリプトの持つテーブル `O` が、パイプラインの見つける内容 `S` から、期限のとおりに決まること。
 * `found` — `S'` は、`Out` のテーブルから、文の時点で期限を過ぎた行が欠けていてよいほかは、`S` のとおりである。対象のテーブルは、欠けない
 * `opens` — `O` にあるのは、行が期限で消えうるテーブル `L` で、最初の文の前に在ると分かっている対象のテーブルだけであり、その行のすべてがある。そこから行が消えることは、書かれたスクリプトの周りの `gone` が述べる。`O` に無ければ、その行は、スクリプトが書くまで消えない -/

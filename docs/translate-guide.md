@@ -587,6 +587,9 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 並べて書いた文と条件は、合わせて 500 まで。次のものは断る（4）: 回数がデータで決まる繰り返し、表やサブクエリを読む `FOR`、上のほかの `BREAK`、`CONTINUE`、ラベル、繰り返しの中の `RETURN`、
 エラーを受けた後に成功して終わりうる `EXCEPTION WHEN ERROR`。`CONTINUE` は、残りの文を `ELSE` に入れれば書かずに済む。
 
+**途中の `RETURN`。** `IF 条件 THEN …; RETURN; END IF;` の後に文があってもよい。後の文は、`ELSE` の側に書いたものとして読む。`ELSEIF`、`CASE WHEN`、いくつも続く `IF … THEN RETURN; END IF;` でも同じである。続く道は 1 つで、`ELSE` の側でなければならない。
+`ELSE` の側で終わるなら、条件を逆にして書く。`CASE x WHEN …` の中で終わるなら、`CASE WHEN x = … THEN` と書く。`BEGIN … END` と `CASE x` の中で、その後ろに文のある `RETURN`、繰り返しの中と、ハンドラーの文（`EXCEPTION WHEN ERROR THEN` の後）の `RETURN` は断る（4）。ハンドラーで守られた側の `RETURN` は、後ろに文が無ければ書ける。後の文は、条件の下の文になるので、条件の下で断る文（`CREATE`、`DROP`、トランザクションなど）は書けない。
+
 **既定の値、ALTER TABLE、LIKE・COPY・CLONE。** スクリプトの文では、次のものも扱う。
 
 - 列の制限（`NOT NULL`、長さ、桁数。配列の要素と STRUCT の項目の制限も）の検査。文が**書く行**だけについて検査し、`WHERE`、結合、`HAVING`、`QUALIFY`、`LIMIT` が落とす行と、`MERGE` や `UPDATE` の句が当てはまらない行については検査しない。
