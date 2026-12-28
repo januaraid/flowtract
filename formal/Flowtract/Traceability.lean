@@ -2152,6 +2152,17 @@ def requirements : List Entry := [
             { what := "手続きや、計算できない文字列について宣言した効果が、その処理のする事の全部であること"
               how := "手続きの本体か、文字列を作る処理を読み、書き込むテーブル、置き換える手続きと関数、値を返す引数を、契約の一覧と照らし合わせる" }] },
         statements := [``Flowtract.GoogleSql.Tree.undeclared_refused, ``Flowtract.Translate.step_effects] },
+      { title := "同じ引数に同じ結果を約束する契約（same）のもとで、スクリプトが呼び出す処理の 2 つの呼び出しが等しいとみなされるのは、渡す引数と、契約が読むと述べるテーブルの行とが等しいときだけである。行は、結果に影響しないと契約の作者が名前を挙げた列を除いて比べる",
+        description := {
+          summary := "実行する文字列や、読むテーブルの列が契約に渡らなければ、違う処理の結果が、等しいものとして証明に使われる。引数は、読むテーブルに行が無いときでも渡す。渡さない列は、作者が名前を挙げたものだけで、報告がその名前を示す。"
+          technical := "効果を述べる契約の関数の呼び出しは、読むテーブルを契約の挙げる列とともに順に並べ、最後に、引数のすべてを、テーブルを読まない 1 行の表として渡す（call_hands）。same のある契約では、読むテーブルのどの列も、渡す列か、作者が影響しないと挙げた列（Core.OutsideEffect.ignores）であり、列の分からないテーブルがあれば断る（statement_columns）。変換した計画の 2 つの呼び出しを、列を選ばない same が同じとみなすのは、渡った表のどれもが、順序を除いて同じ行を持つときだけである（handed_apart。契約に渡す表の並びについては alike_tables と alike_arguments）。"
+          outOfScope := "処理の結果が、渡さないもの（影響しないと挙げた列、宣言に無い疑似列、実行するアカウント、システム変数、一時テーブル、契約が挙げないテーブル）に依らないこと。外部で確認する前提として示す。"
+          limits := "命題は、書いた文と、変換した計画のそれぞれについて述べる。その間、つまり、書いた文を解析器が読んだ木が、書いたとおりの表を同じ順に契約の関数に渡すことは、解析器の答えを信頼する。"
+          scene := some {
+            who := "文字列を組み立てて実行するスクリプトを検証するデータ開発者"
+            situation := "同じ書き方の EXECUTE IMMEDIATE が 2 か所にあり、実行する文字列は違う"
+            wants := "2 つの結果が等しいという、成り立たない要件が証明されないと分かる" } },
+        statements := [``Flowtract.GoogleSql.Tree.call_hands, ``Flowtract.Translate.statement_columns, ``Flowtract.GoogleSql.Tree.handed_apart, ``Flowtract.GoogleSql.Core.alike_tables, ``Flowtract.GoogleSql.Core.alike_arguments] },
       { title := "契約が、処理は行だけを変えると述べるテーブルでは、列、制限、既定の値、分割などの知識が呼び出しの後も残り、新しい行も制限の下で書かれる",
         description := {
           summary := "手続きの多くは、テーブルの行だけを変える。呼び出しのたびに、NOT NULL、長さ、既定の値、分割が忘れられれば、BigQuery が断る書き込みを見逃し、書かれるはずの値を取り違える。"
@@ -2356,7 +2367,7 @@ def requirements : List Entry := [
           limits := [.list [
             "書かれたスクリプトの実行が、許される結果の 1 つも無い文に着くとき（Outcome.unknown）は、成功にも失敗にも数えず、何も述べない。",
             "前後の文が書くほかのテーブルを、それらの文の間に、ほかの者が変えないこと。読むだけの入力のテーブルは、文と文の間に変わってよい（Delivered.Moments）。ただし、Flowtract がいくつもの問い合わせとして読む文（捨てる行についても値を計算する UPDATE や MERGE）がスクリプトにあるときは、入力のテーブルも変わらないこと。答えは、どちらの仮定についても、そのノードを、前提か、警告（written_alone、statement_in_parts）に挙げる（step_alone_named）。",
-            "スクリプトが 1 つのジョブで送られること。いくつものジョブに分かれるノードについては、述べない。答えの警告（several_jobs）が、それがありうるノードの名前を挙げる。",
+            "スクリプトが 1 つのジョブで送られること。いくつものジョブに分かれるノードについては、どのジョブのスクリプトも GoogleSql.Tree.Reference.Said.Told の形であるときに、別の定理が述べる（step_told_run）。そうであるかどうかは、まだ計算していない。答えの警告（several_jobs）が、いくつものジョブがありうるノードの名前を挙げる。",
             "外の処理の答えが、宣言した数の列を持つことと、Flowtract が変数に付ける名前を持つテーブルが無いこと。",
             "スクリプトが、テーブルの写しで働かないこと。ほかの者も書くテーブルを変えるスクリプトと、期限つきの依存先の内容の形が分からないノードは、含まない。答えの警告（works_on_copy）が、そのノードの名前を挙げる。書かれたスクリプトの意味は、入力を文ごとの時点で読む。スクリプトの書いたテーブルからは、期限を過ぎた行が、いつ消えてもよい。条件とその先の部分の最初の文の間でもよい。どの行が消えてよいかは、前提（Overdue）が述べる。前から在る対象の行も同じである。読むだけのテーブルの、期限を過ぎた行は、文が読むたびに、欠けていてよい（Aged）。同じ意味を持つ 2 つの文には、消えてよい行の同じ集まりが付く。",
             "前のノードのビューが、スクリプトの書くテーブルを指さないこと。変換がこれを計算し、指すノードを断る（viewsFault?）。だから、ビューを読むたびに計算しても成り立つ（step_live_run）。過去の版、ワイルドカードのテーブル、プロジェクトが宣言しないビューの内容は、スクリプトの書くものによって変わらないとしている。",
@@ -4741,8 +4752,8 @@ def requirements : List Entry := [
                                                                                                                                                                          scene := some {
                                                                                                                                                                            who := "増分更新の報告を設計する保守担当者"
                                                                                                                                                                            situation := "本番のテーブルは以前に作られ、いまの SQL の列と合っているかが分からないことがある"
-                                                                                                                                                                           wants := "利用者が自分で書き起こさなくても、どの列がどの型であるはずかを、報告に示せることを確かめる" }, technical := "期待するスキーマは、テーブルの名前と、列の名前と型の並びである。一覧は、依存閉包の増分更新のノードを過不足なく、そのノードが作る列の型とともに挙げる（expectedTables_complete）。一覧が提供されるのは、閉包を解決でき、型が付くとき、かつそのときに限る（closureExpectedTables_complete）。更新の処理も、作成と同じ型の列を作る（same_columns）。検証が成立した実行の一覧は、内容を持ち越すテーブルをちょうど挙げ、どの列も、そのテーブルを作る文の出力の列の、名前・型・順序のとおりである（expected_schema_of_run）。", limits := "既にあるテーブルの列の数と型がこのとおりであることは、証明目標の仮定に入り、前提の一覧に載る。内容についての性質は含まない。期待するスキーマは、NULL を持ちうるかどうかを述べない。" },
-        statements := [``Flowtract.Pipeline.expectedTables_complete, ``Flowtract.closureExpectedTables_complete, ``Flowtract.GoogleSql.Core.Stages.same_columns, ``Flowtract.Verify.expected_schema_of_run] },
+                                                                                                                                                                           wants := "利用者が自分で書き起こさなくても、どの列がどの型であるはずかを、報告に示せることを確かめる" }, technical := "期待するスキーマは、テーブルの名前と、列の名前と型の並びである。一覧は、依存閉包の増分更新のノードを過不足なく、そのノードが作る列の型とともに挙げる（expectedTables_complete）。一覧が提供されるのは、閉包を解決でき、型が付くとき、かつそのときに限る（closureExpectedTables_complete）。更新の処理も、作成と同じ型の列を作る（same_columns）。検証が成立した実行の一覧は、内容を持ち越すテーブルをちょうど挙げ、どの列も、そのテーブルを作る文の出力の列の、名前・型・順序のとおりである（expected_schema_of_run）。前から在るテーブルの列を変える文（ALTER TABLE）は、この一覧と同じ列から始まるものとして読む（known_schema_of_run、step_columns_before）。長さか NOT NULL を当てにする文があれば、それが作成の文の書くとおりであることも、その制限を並べて、前提として挙げる。そのテーブルから LIKE、COPY、CLONE で作ったテーブルを変える文でも同じである（alter_exact、inherited_drawn）。分割を複製のジョブで置き換えるノードでは、いつも挙げる（step_columns_before）。後のジョブの文は、前のジョブとともに終わった一時的なテーブルを、作らず、変えず、消さない（step_ended）。", limits := "既にあるテーブルの列の数と型がこのとおりであることは、証明目標の仮定に入り、前提の一覧に載る。内容についての性質は含まない。期待するスキーマは、NULL を持ちうるかどうかを述べない。" },
+        statements := [``Flowtract.Pipeline.expectedTables_complete, ``Flowtract.closureExpectedTables_complete, ``Flowtract.GoogleSql.Core.Stages.same_columns, ``Flowtract.Verify.expected_schema_of_run, ``Flowtract.Verify.known_schema_of_run, ``Flowtract.Translate.step_columns_before, ``Flowtract.GoogleSql.Tree.alter_exact, ``Flowtract.GoogleSql.Tree.inherited_drawn, ``Flowtract.Translate.step_ended] },
       { title := "既にあるテーブルについてのスキーマの前提は、テーブルの形だけを述べ、証明すべき出力の性質を持ち込まない",
         description := {
           summary := "前提は、既にあるテーブルの行が期待する列の型に合うことだけを述べ、どの行があるか・重複が無いか・値の範囲などは述べない。テーブルがまだ無いときは、何も求めない。"
@@ -6345,7 +6356,16 @@ def requirements : List Entry := [
             { what := "渡したメタデータが、今のプロジェクトが作るテーブルの列と同じであること"
               how := "上流の SQL が作る列と、メタデータの列を見比べる。違えば、仮の列で見つかった妨げは当てにならない" }]
           limits := "命題が述べるのは、渡される結果の、調べたノードのどれについても、依存先に宣言したか、クエリが読むと分かったテーブル（自分のテーブルも含む）の列が、直接に、またはほかのテーブルを通してメタデータによるものなら、妨げが挙がることである。読んだときに診断が先に済んでいなかったテーブル（依存の順で後にあり、宣言せずに読んだものなど）を、メタデータの列で読んだときも、妨げが挙がる（early_reported）。成果物に欠陥のあるノードは調べないので、除く。妨げのあるテーブルが範囲内とされないことは、条件 1 の命題による。仮の列で見つかった妨げが、実際の列でもあることは述べていない。" },
-        statements := [``Flowtract.Assess.assumed_told, ``Flowtract.Assess.assumed_reported, ``Flowtract.Assess.early_reported, ``Flowtract.Assess.below_listed, ``Flowtract.Assess.inRange_iff] }],
+        statements := [``Flowtract.Assess.assumed_told, ``Flowtract.Assess.assumed_reported, ``Flowtract.Assess.early_reported, ``Flowtract.Assess.below_listed, ``Flowtract.Assess.inRange_iff] },
+      { title := "契約の無い関数の型に、それを作る文の書いた型を使って調べたとき、契約が無いという妨げは残る。その型に頼る列を持つテーブルを読むノードには、そうしたことが妨げとして必ず挙がり、それによって範囲内になるテーブルは無い",
+        description := {
+          summary := "プロジェクトの文が関数を作り、結果の型（表関数では列）を書いていれば、診断はその型を、最初で唯一の候補として使う。型を推測しないので、その関数を呼ぶ文のほかの妨げと、出力の列が分かり、下流のテーブルも調べられる。型が書かれていないときは、型を仮定した診断のままで、列は下流に渡さない。"
+          scene := some {
+            who := "利用者に頼まれて診断を進めている外部の AI"
+            situation := "上流のテーブルが、プロジェクトの定義した JavaScript の関数を呼んでいて、まだ契約が無い"
+            wants := "契約を書く前に、その関数を使うテーブルと、その先のテーブルに、ほかにどのような妨げがあるかを知る" }
+          limits := "型を読むのは、そのノードについて契約を宣言できる関数だけである。作る文が依存閉包の外にあるもの、作る文が複数あって書いた型が違うもの、一時的な関数、スクリプトの中の文の呼び出しでは使わない。関数の引数の型が、作る文の書いた型に合うことは、調べない。合わなければ、契約を宣言した後の解析で断られる。命題が述べるのは、読むほかのテーブルについてで、ノードが自分のテーブルを読むことと、ビューの前後の文を持つノードのテーブルは除く（自分のクエリの妨げは残る）。文の書いた型を正しく読んだこと（madeIn）と、解析器の答えは、証明していない。" },
+        statements := [``Flowtract.Assess.behind_told, ``Flowtract.Assess.stated_reported, ``Flowtract.Assess.Provisional.stated_once] }],
     theorems := [``Flowtract.Assess.inRange_translates, ``Flowtract.Assess.classesOf_ne_nil, ``Flowtract.Assess.Walk.understood_listed,
       ``Flowtract.Assess.split_clean, ``Flowtract.Assess.all_nodes_reported, ``Flowtract.GoogleSql.Tree.Expr.hoists_conv] },
   { id := "REQ-53",

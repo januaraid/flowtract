@@ -113,14 +113,17 @@ def fixed (what : String) (e : Expr) : Except String Fixed :=
 
 def effect (what : String) (e : Expr) : Except String OutsideEffect :=
   match ctorApp e with
-  | some (``OutsideEffect.mk, #[s, r, g]) => do
+  | some (``OutsideEffect.mk, #[s, r, g, n]) => do
     let gives ← match ctorApp g with
       | some (``Gives.table, #[t]) => Gives.table <$> text what t
       | some (``Gives.newTable, #[t]) => Gives.newTable <$> text what t
       | some (``Gives.result, #[i]) => Gives.result <$> number what i
       | some (``Gives.nothing, #[]) => pure .nothing
       | _ => notLiteral (what ++ ": the place of the result") g
-    return ⟨← text what s, ← (← list what r).mapM (text what), gives⟩
+    let ignores ← (← list what n).mapM fun x => match ctorApp x with
+      | some (``Prod.mk, #[_, _, t, c]) => do return (← text what t, ← text what c)
+      | _ => notLiteral (what ++ ": a column without influence, written as (table, column)") x
+    return ⟨← text what s, ← (← list what r).mapM (text what), gives, ignores⟩
   | _ => notLiteral (what ++ ": an effect") e
 
 /-- The data of the contract the constant `name` states. -/

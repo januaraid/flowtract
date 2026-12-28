@@ -250,13 +250,16 @@ declaration of **everything** the processing does; that nothing is missing is co
 * `statement` — 処理。手続きの名前か、書かれたままの `EXECUTE IMMEDIATE` の文
 * `reads` — 契約の関数の入力になるテーブル。引数だけから決まるなら、書かない
 * `gives` — 結果の行き先
+* `ignores` — 同じ引数に同じ結果を約束する契約（`Contract.same`）で、読むテーブルの列のうち、結果に影響しないと作者が述べるもの。テーブルと列の名前の組。`same` を書くなら、読むテーブルの列は、どれも
+  `Contract.inputs` に挙げるか、ここに挙げる。ここに挙げた列は、外部で確認する前提に名前が出る
 
-契約の関数の入力は、`reads` のテーブルを順に、最後に、処理に渡した引数を列とする 1 行のテーブル（引数が無ければ、そのテーブルも無い）。形は `Form.tables`。読むテーブルが 1 つ以下なら
-`Form.table` でもよく、そのときは 1 つのテーブルの中で、読むテーブルの列の後に引数を並べる。どちらでも `Contract.inputs` は、列と引数の名前を、同じ順に並べたもの。 -/
+契約の関数の入力は、`reads` のテーブルを順に、最後に、処理に渡した引数を列とする 1 行のテーブル（引数が無ければ、そのテーブルも無い）。`EXECUTE IMMEDIATE` では、実行する文字列が最初の引数で、`USING` の値が続く。形は `Form.tables`。入力がテーブル 1 つ（読むテーブルが 1 つで
+引数が無いか、読むテーブルが無くて引数がある）なら `Form.table` でもよい。`Contract.inputs` は、列と引数の名前を、同じ順に並べたもの。 -/
 structure OutsideEffect where
   statement : String
   reads : List String := []
   gives : Gives
+  ignores : List (String × String) := []
   deriving DecidableEq, Repr
 
 /-- 意味: 契約が定数の引数に述べる値。真偽、整数、文字列のどれか。 -/
