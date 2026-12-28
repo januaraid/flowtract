@@ -487,7 +487,8 @@ jobs:
           merge-multiple: true
 
       # The three archives together: each passes the checks again (on this system), they agree on what they
-      # were built from, and SHA256SUMS and the text of the release page are written from them.
+      # were built from and carry byte for byte the same compiled modules of the formal package, each compiled from
+      # the source on its own system (`package-modules-sha256` in VERSION), and SHA256SUMS and the text of the release page are written from them.
       - name: Checks before the publication, SHA256SUMS and the text of the release page
         run: |
           set -euo pipefail

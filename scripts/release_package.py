@@ -341,7 +341,8 @@ def version_file(stage, tag, version, commit, name, triple, prefix, analyzer_ide
     # the compiled modules of the formal package, which `flowtract init` and `flowtract upgrade` place
     roots = sorted(set(identity["semanticsModules"]) | release_modules.user_roots(stage / "examples"))
     leantar = prefix / "bin" / ("leantar" + suffix)
-    lines.append(("package-modules", str(release_modules.pack(stage, stage.parent / "modules", roots, leantar, fail))))
+    count, digest = release_modules.pack(stage, stage.parent / "modules", roots, leantar, fail)
+    lines += [("package-modules", str(count)), ("package-modules-sha256", digest)]
     lines.append(("package-module-roots", ", ".join(roots)))
     for file in EXECUTABLES:
         lines.append((f"sha256 bin/{file}{suffix}", sha256(stage / "bin" / (file + suffix))))

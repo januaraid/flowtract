@@ -14,10 +14,15 @@ Layout, that of the build directory of the package (what Lake looks for there):
                                             inputs, which name paths of the build machine, are left out; Lake does not need them
     lib/package/ir/<module>.ltar            the compiled module (.olean, .ilean, .c), packed by `leantar` of the Lean toolchain
 
+The compiled modules do not depend on the system: compiled from the same source by the same toolchain on Windows and on macOS, all
+that were compared had the same bytes. So VERSION also names one digest of the set (`package-modules-sha256`), and
+scripts/release_check.py refuses archives of one release whose digests differ: each system's build confirms the others.
+
 Lake unpacks a module when the record names the hash it computes itself for the project, and compiles it otherwise.
 This is a tool of this repository, not a function of the product.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -137,7 +142,13 @@ def pack(stage, work, roots, leantar, fail):
         there.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(here / (name + ".trace"), there)
     shutil.rmtree(work)
-    return len(modules)
+    return len(modules), digest({p.relative_to(out).as_posix(): p for p in out.rglob("*") if p.is_file()})
+
+
+def digest(files):
+    """One SHA-256 for the set: over the lines `<SHA-256>  <path below PLACE>` of `files` ({path below PLACE: file}), sorted."""
+    lines = "".join(f"{hashlib.sha256(files[r].read_bytes()).hexdigest()}  {r}\n" for r in sorted(files))
+    return hashlib.sha256(lines.encode("utf-8")).hexdigest()
 
 
 def problems(relative, roots, examples):
