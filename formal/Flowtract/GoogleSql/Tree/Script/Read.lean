@@ -2506,7 +2506,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
     if Analyzer.ownNames.any (sameName · name) then
       notCovered "CREATE TEMP FUNCTION" ("the name " ++ name ++ ", which the SQL analyzer has as a function of its own, so that it cannot take yours; BigQuery itself refuses the names of its own built-in functions") "a name that the analyzer does not have"
   -- A function read before may call the one that is replaced; its body was put together with the old one.
-  if lasting && s.functions.any (sameName · name) then
+  if lasting && (s.functions ++ s.callable).any (sameName · name) then
     notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
   if let some t := template? name language names signature.msg (if stated = some true then some type else none) code (body.map (·.msg)) then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),

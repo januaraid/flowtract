@@ -1113,7 +1113,7 @@ theorem define_outcome : ∀ {F : List (String × FunDef)} (_ : WholeDefs M F) {
       obtain ⟨res, h3⟩ := h.1.outcome hl
       exact ⟨res, (reading_scalar (V := ⟨_, [(n, e)]⟩) h1).2 ⟨rfl, h3⟩⟩
     · have hb : answersTo n f.name = false := by simpa using hn
-      have h1 : definition [(n, e)] f = none := by unfold definition; split <;> simp [List.find?_cons, hb]
+      have h1 : definition [(n, e)] f = none := by unfold definition; split <;> simp [hb]
       have h2 : definition F f = some d := by simpa [definition, List.find?_cons, hb] using hd
       obtain ⟨res, h3⟩ := define_outcome h.2 h2 (ps := ps) hl
       exact ⟨res, by simpa only [Meaning.define, Meaning.reading, (definition_ok hd).1, h1] using h3⟩
