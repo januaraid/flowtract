@@ -4,9 +4,9 @@ import Flowtract.Translate.ReferenceSaid
 # Flowtract.Translate.ReferenceLive — the written script, with every view evaluated when it is read
 
 `step_said_run` asks that no view the script reads depends on a table it writes (`World.Still`), and which names it reads and writes. Here nothing is asked: the world is one that evaluates each view on what stands at that moment
-(`World.Views`), and that the views show nothing the script writes is known from the translation, for every node that the answer does not name with `viewsWarning` (`step_live_run`).
+(`World.Views`), and that the views show nothing the script writes is known from the translation, because a node of which this is not so is refused (`viewsFault?`; `step_live_run`).
 
-What would have to be false for it to fail: `viewsBefore`, for a node without the warning. A script that writes `a` and then reads a view over `a` is an example; the translation names such a node.
+What would have to be false for it to fail: `viewsBefore`, for a delivered node. A script that writes `a` and then reads a view over `a` is an example; the translation refuses such a node.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -203,9 +203,9 @@ def KeepsLive (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat)
 section
 variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
 
-/-- **The nodes of a delivered translation permit the script as it is written, with every view evaluated when it is read**, for every node that the answer does not name with `viewsWarning`.
+/-- **The nodes of a delivered translation permit the script as it is written, with every view evaluated when it is read**.
 
-題名: 渡された変換のどのノードについても、答えが、書くテーブルを前のノードのビューが指すと言わないなら、ビューを読むたびに計算する世界でも、書かれたスクリプトのどの成功する実行も、検証の対象にした文の並びに許され、書かれたスクリプトは失敗しない
+題名: 渡された変換のどのノードについても、ビューを読むたびに計算する世界でも、書かれたスクリプトのどの成功する実行も、検証の対象にした文の並びに許され、書かれたスクリプトは失敗しない
 
 扱うスクリプトの形と、ほかの仮定は、`step_said_run` のとおりである。前からあるものの内容は、前のノードの内容から決まる。ビューは、スクリプトがその時点までに書いたテーブルを読む（`World.Views`）。
 過去の版、ワイルドカードのテーブル、プロジェクトがノードとして宣言しないビューは、外部の入力の名前で、その内容は、スクリプトの書くものによって変わらないとしている。
@@ -220,7 +220,7 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 * `n` — ノード
 * `l`、`r` — その前のノードと、後のノード -/
 theorem step_live_run (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) {n : CoreNode}
-    {l r : List CoreNode} (hl : d.nodes = l ++ n :: r) (quiet : viewsWarning n.name ∉ d.warnings) :
+    {l r : List CoreNode} (hl : d.nodes = l ++ n :: r) :
     ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql snap tables moved fades, queryOf cs raw = .ok sql ∧
       OriginWith snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧
       (((∀ y ∈ n.source.nodes n.name (p n.name), y.gate = none) ∧ OneQuery snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
@@ -240,7 +240,7 @@ theorem step_live_run (h : step sha i = .done format toFile d) {cs : List Contra
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun hall => ?_⟩
   obtain ⟨is, i1, i2, k5⟩ := k4 hall
   refine ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T g4 g5 => ?_⟩
-  obtain ⟨ws, w1, w2⟩ := k8 quiet
+  obtain ⟨ws, w1, w2⟩ := k8
   obtain ⟨s', hjobs⟩ := k1.jobs
   intro world hw normal x q hj hq W hW hV hA r hr code Γ hs k
   have out : GoogleSql.Tree.ViewsOut its ws := fun n s hx => by

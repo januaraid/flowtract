@@ -5,8 +5,8 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceViews
 /-!
 # Flowtract.Translate.ViewsApart — no view of an earlier node shows a table that a script writes
 
-BigQuery evaluates a view when it is read, the model gives the content it had before the script. The translation computes whether that can make a difference (`viewsBefore`) and names every node for which it cannot say no
-(`viewsWarning`). `node_read` says of every other node: whatever a script of it writes, makes or drops, no view of a node before it names it. With `GoogleSql.Tree.still_of_apart` this is the premise about views, `World.Still`, of
+BigQuery evaluates a view when it is read, the model gives the content it had before the script. The translation computes whether that can make a difference (`viewsBefore`) and refuses every node for which it cannot say no
+(`viewsFault?`). `node_read` says of every delivered node: whatever a script of it writes, makes or drops, no view of a node before it names it. With `GoogleSql.Tree.still_of_apart` this is the premise about views, `World.Still`, of
 the theorems about the script as it is written.
 -/
 
@@ -81,12 +81,12 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 
 /-- **What a delivered node was read from, and what its scripts write.**
 
-意味は、`node_facts` と同じところから来る。答えが `viewsWarning` で名前を挙げないノードの、送るどのスクリプトについても、それが書くか、作るか、消すテーブルは、前のノードのどのビューも指さない。 -/
+意味は、`node_facts` と同じところから来る。ノードの送るどのスクリプトについても、それが書くか、作るか、消すテーブルは、前のノードのどのビューも指さない。 -/
 theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ snap sql tables moved fades, queryOf cs raw = .ok sql ∧
       OriginWith snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧ (addedWarning n.name ∉ d.warnings → mayAdd i.ages raw tables fades = false) ∧
       (∀ w ∈ raw.beside, w ∉ d.trees.names) ∧
-      (queryOnly raw = false → viewsWarning n.name ∉ d.warnings → ∃ ws, ApartFrom d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables raw ws) ∧
+      (queryOnly raw = false → ∃ ws, ApartFrom d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables raw ws) ∧
       (queryOnly raw = false → copyWarning n.name ∉ d.warnings → Uncopied d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨rep, _, _, -, hrep, -, -, facts⟩ := node_facts h
@@ -116,7 +116,7 @@ theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.re
     have h2 := Adapter.find_by_name _ hcons.unique raw b1
     rw [b2, ← e1, h1] at h2
     cases h2; rfl
-  refine ⟨_, m1, e1, snap, e.sql, e.tables, movedBefore (treesOf (done.take k)), e.fading, by rw [hN.raw, hN.sql]; exact m2, ?_, fun quiet => ?_, fun w hw => (b3 w hw).1, fun hq quiet => ⟨e.touched, ?_, ?_⟩, fun hq quiet => ?_⟩
+  refine ⟨_, m1, e1, snap, e.sql, e.tables, movedBefore (treesOf (done.take k)), e.fading, by rw [hN.raw, hN.sql]; exact m2, ?_, fun quiet => ?_, fun w hw => (b3 w hw).1, fun hq => ⟨e.touched, ?_, ?_⟩, fun hq quiet => ?_⟩
   · rw [a2, ← hf.ages.1]; exact ho
   · refine Bool.eq_false_iff.2 fun hc => quiet ?_
     rw [← hf.ages.1] at hc
@@ -128,11 +128,7 @@ theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.re
     rw [hj.touched]
     exact List.mem_append_right _ (List.mem_flatMap.2 ⟨c, hc, hw⟩)
   · obtain ⟨_, -, -, -, ht, -⟩ := hd.fits
-    have : viewsBefore done e = true := by
-      cases hc : viewsBefore done e with
-      | true => rfl
-      | false => exact absurd (e1 ▸ hd.views e he hc) quiet
-    rw [ht]; exact this
+    rw [ht]; exact hd.views e he
   · have hc : d.copies done e = false := Bool.eq_false_iff.2 fun hc => quiet (e1 ▸ hd.copies e he hc)
     obtain ⟨_, -, -, -, ht, -⟩ := hd.fits
     simp only [Delivered.copies, hq, Bool.not_false, Bool.true_and, Bool.or_eq_false_iff, Done.onCopy, Bool.not_eq_false', List.isEmpty_iff, List.any_eq_false, Bool.and_eq_true, not_and, List.contains_iff_mem] at hc

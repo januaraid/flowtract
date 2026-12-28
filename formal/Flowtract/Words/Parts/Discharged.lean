@@ -45,7 +45,7 @@ reading_phrase diAddedWarning (n : String) : "ノード{n}に、行を変える�
 reading_phrase diCopyWarning (n : String) : "ノード{n}のスクリプトが、テーブルの写しで働きうるという警告" := Translate.copyWarning n
 reading_phrase diHeldWarning (n w : String) : "ノード{n}が、テーブル{w}の実行の前の内容を読むという警告" := Translate.heldWarning n w
 reading_phrase diJobsWarning (n : String) : "ノード{n}が、文をいくつものジョブに分けて送りうるという警告" := Translate.jobsWarning n
-reading_phrase diViewsWarning (n : String) : "前のノードのビューが、ノード{n}の書くテーブルを指すという警告" := Translate.viewsWarning n
+reading_phrase diViewsFault (done : List Translate.Done) : "前のノードのビューが読むテーブルを書くノードが{done}にあるために、変換を断る理由" := Translate.viewsFault? done
 reading_phrase diLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}の作るテーブルか、{ts}のどれかの行が、期限で消えるかどうか" := Translate.loses n ts
 
 reading_phrase diDueOf (ages : List Schema.Table) (n : Adapter.RawNode) (ts : List Schema.Table) (fs : List String) :

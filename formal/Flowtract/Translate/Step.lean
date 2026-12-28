@@ -3424,10 +3424,24 @@ def openFault? (done : List Done) : Option (String × String × String) :=
         (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " of " ++ d.raw.name ++ " that Flowtract recognises there. The settings of the table demand one (require_partition_filter), and BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
         ". In a MERGE that the tool writes, bigquery.updatePartitionFilter or bigquery.incrementalPredicates add a condition to ON")
 
+/-- **No view of a node before `e` shows a table that a script of `e` writes**, so that evaluating a view when it is read gives what it gave before the script (`GoogleSql.Tree.still_of_apart`).
+
+意味: 読み終えたノード `done` のうち、`e` より前のどのノードのビューも、`e` のスクリプトが書くか、作るか、消すテーブルを指さないこと。 -/
+def viewsBefore (done : List Done) (e : Done) : Bool := GoogleSql.Tree.viewsApart ((treesOf done).takeWhile (·.1 != e.raw.name)) e.touched
+
+/-- BigQuery evaluates a view when it is read, while a goal gives the view the rows it had before the statements of a later node. The two differ where such a statement writes a table that the view reads, so such a node is refused.
+
+意味: 前のノードのビューが読むテーブルを書くノードと、断る理由。無ければ「なし」。 -/
+def viewsFault? (done : List Done) : Option (String × String × String) :=
+  (done.find? fun e => !viewsBefore done e).map fun e =>
+    let views := (treesOf done).takeWhile (·.1 != e.raw.name) |>.filter fun x => !GoogleSql.Tree.viewsApart [x] e.touched
+    (e.raw.name, "SQL", "a view of an earlier node (" ++ ", ".intercalate (views.map (·.1)) ++ ") reads a table that the statements of this node write. BigQuery evaluates a view when it is read, so that a later statement " ++
+      "that reads the view finds what this node wrote, and Flowtract cannot express that yet. Read the table itself instead of the view, build the earlier node as a table, or write another table here")
+
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or (keyFault? done))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or (viewsFault? done)))
 
 /-! ### Readings of an input at different moments
 
@@ -3546,14 +3560,6 @@ def heldWarning (n w : String) : Adapter.Warning := { code := "earlier_content_r
 /-- 意味: `jobsNotice` を載せる警告。 -/
 def jobsWarning (n : String) : Adapter.Warning := { code := "several_jobs", subject := n, confirm := jobsNotice, node := n }
 
-/-- 意味: `viewsNotice` を載せる警告。 -/
-def viewsWarning (n : String) : Adapter.Warning := { code := "written_table_in_view", subject := n, confirm := viewsNotice, node := n }
-
-/-- **No view of a node before `e` shows a table that a script of `e` writes**, so that evaluating a view when it is read gives what it gave before the script (`GoogleSql.Tree.still_of_apart`).
-
-意味: 読み終えたノード `done` のうち、`e` より前のどのノードのビューも、`e` のスクリプトが書くか、作るか、消すテーブルを指さないこと。 -/
-def viewsBefore (done : List Done) (e : Done) : Bool := GoogleSql.Tree.viewsApart ((treesOf done).takeWhile (·.1 != e.raw.name)) e.touched
-
 /-- 意味: ノードの並び `es` のうち、後のノードがその名前を、書いた後の内容の名前に読み替えるもの。実行の前の内容を持ち越すノードの名前と、操作が自分の名前のほかに残すテーブルの名前。 -/
 def movedBefore (es : GoogleSql.Tree.Stages) : List String := es.flatMap fun x => if x.2.isUpdate then [x.1] else (x.2.others x.1).map (·.1)
 
@@ -3585,7 +3591,7 @@ def Delivered.copies (d : Delivered) (done : List Done) (e : Done) : Bool :=
 def Delivered.notices (ages : List Schema.Table) (done : List Done) (d : Delivered) : List Adapter.Warning :=
   ((done.filter fun e => mayAdd ages e.raw e.tables e.fading).map fun e => addedWarning e.raw.name) ++
     ((done.flatMap fun e => (e.raw.beside.filter fun w => d.goal.nodes.any fun m => m.name == e.raw.name && !m.stage.keepsOut (d.besideNames w)).map (heldWarning e.raw.name)) ++
-      ((done.filter (·.raw.manyJobs)).map (fun e => jobsWarning e.raw.name) ++ ((done.filter fun e => !viewsBefore done e).map (fun e => viewsWarning e.raw.name) ++ (done.filter (d.copies done)).map fun e => copyWarning e.raw.name)))
+      ((done.filter (·.raw.manyJobs)).map (fun e => jobsWarning e.raw.name) ++ (done.filter (d.copies done)).map fun e => copyWarning e.raw.name))
 
 /-- 意味: 変換に、`Delivered.notices` の警告を加えたもの。 -/
 def noticed (ages : List Schema.Table) (done : List Done) : M Delivered → M Delivered

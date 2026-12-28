@@ -1071,7 +1071,7 @@ def Scripted (i : StepInput) (d : Delivered) (ds : Descriptors) (cs : List Contr
 * `held` — 書くノードが、書く文のほかでそのテーブルを読むなら、渡された警告にある
 * `jobs` — いくつものジョブを送りうるノードは、渡された警告にある
 * `added` — 行を変える文を書き加えうるノードは、渡された警告にある
-* `views` — 書くテーブルを、前のノードのビューが指すノードは、渡された警告にある
+* `views` — どのノードの書くテーブルも、前のノードのビューは指さない（`viewsFault?`）
 * `made` — `done` のそれぞれは、渡されたノードの 1 つと、名前と、木と、読むものと、過去の版と、呼ぶ外部の処理が同じである
 * `once` — `done` に、同じ名前のノードは 2 つ無い
 * `calls` — 渡されたどのノードの、呼ぶ外部の処理の一覧も、`done` のどれかのものである
@@ -1093,7 +1093,7 @@ structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Deli
   held : ∀ e ∈ done, ∀ w ∈ e.raw.beside, ∀ m ∈ d.goal.nodes, m.name = e.raw.name → m.stage.keepsOut (d.besideNames w) = true ∨ heldWarning e.raw.name w ∈ d.warnings
   jobs : ∀ e ∈ done, e.raw.manyJobs = true → jobsWarning e.raw.name ∈ d.warnings
   added : ∀ e ∈ done, mayAdd f.ages e.raw e.tables e.fading = true → addedWarning e.raw.name ∈ d.warnings
-  views : ∀ e ∈ done, viewsBefore done e = false → viewsWarning e.raw.name ∈ d.warnings
+  views : ∀ e ∈ done, viewsBefore done e = true
   copies : ∀ e ∈ done, d.copies done e = true → copyWarning e.raw.name ∈ d.warnings
   made : ∀ e ∈ done, ∃ n ∈ d.nodes, n.name = e.raw.name ∧ n.source = e.source ∧ n.reads = e.reads ∧ n.versions = e.versions ∧ n.calls = e.calls
   once : (done.map (·.raw.name)).Nodup
@@ -1123,6 +1123,13 @@ theorem assembled_stages {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Co
     | cons x cs =>
       simp only [List.map_cons, List.cons.injEq] at h
       simpa [coreNode, h.1] using ih h.2
+
+theorem views_apart {x : Option (String × String × String)} {drops : Bool} {files : List String} {nodes : List RawNode} {cs : List ContractDecl} {done : List Done} {L : List GoogleSql.Tree.Converted}
+    (h : x.or (crossFault? drops files nodes cs done L) = none) {e : Done} (he : e ∈ done) : viewsBefore done e = true := by
+  have hc := (Option.or_eq_none_iff.1 h).2
+  unfold crossFault? viewsFault? at hc
+  have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).2) e he
+  simpa using this
 
 theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ f ds done, FixedFacts sha i f ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done := by
@@ -1187,8 +1194,8 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                           fun e he => settled_said (fun e' h' => (hN e' (hd ▸ h')).elim fun _ hx => hx.2.2.2.2) he, fun w hw => ?_, (keepsBeside_told _ _ _).trans kb, fun e he w hw m hm hx => ?_,
                           fun e he hm => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, rfl⟩)))),
                           fun e he hm => List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, rfl⟩)),
-                          fun e he hm => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, by rw [hm]; rfl⟩, rfl⟩))))),
-                          fun e he hm => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, rfl⟩))))),
+                          fun e he => views_apart hcross he,
+                          fun e he hm => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, rfl⟩)))),
                           fun e he => ?_, ?_, fun n hn => ?_, fun k e he => ?_⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn

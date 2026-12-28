@@ -200,7 +200,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
         OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
         GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
-        (viewsWarning n.name ∉ d.warnings → ViewsClear l p cmds) ∧
+        ViewsClear l p cmds ∧
         ((copyWarning n.name ∉ d.warnings ∨ ∃ k, GoogleSql.Tree.Asserted k cmds all) → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
         ((∀ c ∈ cmds, c.isBeside = false) → ∀ c ∈ all, c.isBeside = false) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
@@ -219,7 +219,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
   rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 a6 (p n.name) with
     ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, ⟨hq, hkind⟩, h2, h3, h4, hsp, ⟨h6, h7⟩, wears, plain, h5⟩
   · exact .inl ⟨h1, h2⟩
-  refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, h6, fun hw => h7 (quiet hw), fun hw => views_clear h hl a2 h1 hkind (clear hq hw), fun hall => ?_⟩
+  refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, h6, fun hw => h7 (quiet hw), views_clear h hl a2 h1 hkind (clear hq), fun hall => ?_⟩
   obtain ⟨s, hjobs⟩ := h1.jobs
   obtain ⟨is, vs, i1, i2, i3, i4, i5⟩ := hjobs.placed (case_helpers d cs p ⟨fun _ => ⟨0, by decide⟩, .plain, fun _ _ _ => .ok [], fun _ => .plain⟩ "")
   -- the numbers of the statements that were read, in the list that is verified, and what is asked of the contents

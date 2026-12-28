@@ -1019,7 +1019,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     {nodes : List RawNode} {cs : List ContractDecl} {L : List GoogleSql.Tree.Converted} :
     ∀ y, crossFault? drops files nodes cs done L = some y → y.1 ∈ names := by
   unfold crossFault?
-  refine of_or (of_or (of_or (of_or (of_or (of_or ?_ ?_) ?_) ?_) ?_) ?_) (of_or ?_ ?_)
+  refine of_or (of_or (of_or (of_or (of_or (of_or ?_ ?_) ?_) ?_) ?_) ?_) (of_or ?_ (of_or ?_ ?_))
   · unfold viewFault?
     refine of_or ?_ ?_
     · unfold zoneFault?
@@ -1058,6 +1058,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
       split at h
       · cases h; exact hd d hm
       · cases h
+  · exact of_find hd
 
 theorem cachedFaultsBy_named : ∀ (vs us : GoogleSql.Core.ViewMarks) (done : List Done) (cs : List GoogleSql.Tree.Converted) (y : String × String × String),
     cachedFaultsBy vs us done cs = some y → y.1 ∈ cs.map (·.name)

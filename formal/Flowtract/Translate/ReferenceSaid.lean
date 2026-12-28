@@ -9,7 +9,7 @@ import Flowtract.Translate.ReferenceNodes
 * `Says`: that `code` is the parse, place by place, relative to `Stmt` and `Command`;
 * that the times and the answers of the outside of the written script are those of a world of the product (`hA`);
 * that no view the script reads depends on a table it writes (`World.Still`; `Translate.step_live_run` has it from the translation);
-* the premises of `step_written_run`: one job, no statement added by Flowtract, a pipeline that cannot fail, and the contents of the tables: an input that is only read may change between two statements (`Delivered.Moments`, `OnePerStatement`).
+* the premises of `step_written_run`: one job, a node that the answer does not name with `works_on_copy` (or to which only checks of keys were added), a pipeline that cannot fail, and the contents of the tables: an input that is only read may change between two statements (`Delivered.Moments`, `OnePerStatement`).
 -/
 
 namespace Flowtract.Translate
@@ -94,7 +94,7 @@ theorem step_said_run (h : step sha i = .done format toFile d) {cs : List Contra
         OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
         GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
-        (viewsWarning n.name ∉ d.warnings → ViewsClear l p cmds) ∧
+        ViewsClear l p cmds ∧
         ((copyWarning n.name ∉ d.warnings ∨ ∃ k, GoogleSql.Tree.Asserted k cmds all) → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
