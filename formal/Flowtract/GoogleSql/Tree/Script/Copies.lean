@@ -124,6 +124,8 @@ theorem commands_copied {s : Scope} {place : Option String} {joined : List (Col 
   split
   case h_7 =>
     intro r h
+    split at h
+    · exact fun _ hx => passOver_copied (s := { s with copied := _ }) _ h (List.mem_append_left _ hx)
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact fun _ hx => createOf_copied b h1 (List.mem_append_left _ hx)
   case h_8 => exact functionOf_copied
@@ -188,8 +190,12 @@ theorem item_source {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
   obtain ⟨a, h0, h1⟩ := bind_ok.1 h1
   cases h0
   obtain ⟨y, h4, h5⟩ := bind_ok.1 h1
-  obtain ⟨z, h6, rfl⟩ := map_ok.1 h4
-  have hz := createOf_copied z h6 (List.mem_append_right _ (by rw [hn]; exact List.mem_singleton.2 rfl))
+  have hz : n ∈ y.2.copied := by
+    replace h4 := (show (if s.idle c then _ else _) = _ from h4)
+    split at h4
+    · exact passOver_copied (s := { s with copied := _ }) _ h4 (List.mem_append_right _ (by rw [hn]; exact List.mem_singleton.2 rfl))
+    · obtain ⟨z, h6, rfl⟩ := map_ok.1 h4
+      exact createOf_copied z h6 (List.mem_append_right _ (by rw [hn]; exact List.mem_singleton.2 rfl))
   obtain ⟨_, -, h5⟩ := bind_ok.1 h5
   cases h5; exact hz
 

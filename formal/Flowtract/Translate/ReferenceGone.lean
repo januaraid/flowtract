@@ -73,7 +73,7 @@ theorem timeAt_last {N e : Nat} : ∀ {l : List (Nat × Nat)} {d j : Nat}, j ≤
     rw [ite_eq_right (Nat.not_le.2 (h x List.mem_cons_self))]
     exact timeAt_last hj fun y hy => h y (List.mem_cons_of_mem _ hy)
 
-/-- **What is asked of the rows that expire**: they belong to a table with an expiration, and are past their age.
+/-- **What is asked of the rows that expire**: they belong to a table with an expiration, and are past their age. The answer prints it as `Adapter.expirationPremise`.
 
 意味: 書かれたスクリプトの周りで、時刻までに期限によって消えていてよい行 `gone` について、次が成り立つこと。
 * 変数の値ではなく、行が期限で消えうるテーブル `L` のものである
@@ -152,8 +152,6 @@ theorem lapsing_gone {D : Decls} (hD : GoogleSql.Tree.Aging.Free D) {E : RunWorl
     rw [this]
     show (world (timeAt _ d (names.idxOf (names.getD k ""))) _ _).env.now = _
     rw [show names.idxOf (names.getD k "") = k by rw [e1]; exact hn.idxOf_getElem _ hk]
-  refine ⟨fun M n r ⟨j, k, m, u, _, h⟩ => (hg j n r h).1, fun i g hi n r hr => ?_⟩
-  have hr := gapsOf_at hi ▸ hr
   -- the statements behind the place, and the times there
   have ups : ∀ {a b x y : Nat}, ks[a]? = some x → ks[b]? = some y → x < y → a < b := fun {a b x y} ha hb hxy => by
     obtain ⟨ha, rfl⟩ := List.getElem?_eq_some_iff.1 ha
@@ -167,44 +165,58 @@ theorem lapsing_gone {D : Decls} (hD : GoogleSql.Tree.Aging.Free D) {E : RunWorl
     unfold GoogleSql.Tree.picksOf List.zip
     rw [List.getElem?_zipWith, List.getElem?_map, List.getElem?_map]
     cases ks[a]? <;> simp only [Option.bind_some, Option.bind_none, Option.map_some, Option.map_none] <;> cases cmds[a]? <;> rfl
-  rcases goneBefore_cases hr with ⟨a, x, h1, ⟨j, k, m, u, h2, h3⟩, h4⟩ | ⟨h1, h2⟩
-  · obtain ⟨-, h6, h7, h8⟩ := hg j n r h3
-    refine ⟨h6, fun q hq p hp far t f ht hf => ?_⟩
-    rw [List.getElem?_drop, made] at h1
-    obtain ⟨y, hy, h1⟩ := Option.bind_eq_some_iff.1 h1
-    obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.1 h1
-    have hyk := List.mem_of_getElem? hy
-    have hy' := inside y hyk
-    have hpy : p < y := far y hyk (by
+  -- what is gone behind the first `s` statements that were read, at a place behind them and before the next one
+  have key : ∀ (s : Nat) n r, goneBefore (goneAt D world gone) (gone e) ((((GoogleSql.Tree.picksOf names ks).map fun m => (GoogleSql.Tree.meaning D (W m) m).on (ρ m)).zip cmds).drop s) n r → L n ∧
+      ∀ p, (∀ b y, ks[b]? = some y → b < s → y < p) → (∀ b y, ks[b]? = some y → s ≤ b → p < y) → ∀ (t : Target) (f : Fading), all[p]? = some (t.loseRows f) → t.name = n → f.May (W (names.getD p "")).env.now (GoogleSql.Tree.store r) := by
+   intro s n r hr
+   rcases goneBefore_cases hr with ⟨a, x, h1, ⟨j, k, m, u, h2, h3⟩, h4⟩ | ⟨h1, h2⟩
+   · obtain ⟨-, h6, h7, h8⟩ := hg j n r h3
+     refine ⟨h6, fun p hp far t f ht hf => ?_⟩
+     rw [List.getElem?_drop, made] at h1
+     obtain ⟨y, hy, h1⟩ := Option.bind_eq_some_iff.1 h1
+     obtain ⟨c, hc, rfl⟩ := Option.map_eq_some_iff.1 h1
+     have hyk := List.mem_of_getElem? hy
+     have hy' := inside y hyk
+     have hpy : p < y := far _ y hy (Nat.le_add_right ..)
+     have same : timeAt (is.zip ts ++ [(names.length, e)]) d p = timeAt (is.zip ts ++ [(names.length, e)]) d y := timeAt_same (Nat.le_of_lt hpy) fun z hz hpz => by
+       rcases List.mem_append.1 hz with hz | hz
+       · obtain ⟨b, c', b1, b2, b3⟩ := own z.1 (List.of_mem_zip hz).1
+         refine Nat.le_of_not_lt fun hlt => ?_
+         have s1 : s ≤ b := Nat.le_of_not_lt fun h => absurd (hp b _ b1 h) (Nat.not_lt.2 hpz)
+         have s2 := ups b1 hy hlt
+         obtain ⟨w, w1, w2⟩ := h4 (b - s) (by omega)
+         rw [List.getElem?_drop, show s + (b - s) = b by omega, made, b1, b2] at w1
+         cases w1
+         rw [b3] at w2; cases w2
+       · cases List.mem_singleton.1 hz; exact Nat.le_of_lt (len ▸ hy')
+     have e1 := now_told hD h2
+     rw [now (len ▸ hy')] at e1
+     rw [now (Nat.lt_trans hpy (len ▸ hy')), same, h7 _ _ _ (σ (names.getD y "")) (names.getD y ""), e1]
+     exact h8 t f (List.mem_of_getElem? ht) hf k m
+   · obtain ⟨-, h6, h7, h8⟩ := hg e n r h1
+     refine ⟨h6, fun p hp far t f ht hf => ?_⟩
+     have hp' := (List.getElem?_eq_some_iff.1 ht).1
+     rw [now (len ▸ hp'), timeAt_last (Nat.le_of_lt (len ▸ hp')) fun z hz => ?_]
+     · exact h8 t f (List.mem_of_getElem? ht) hf _ _
+     · obtain ⟨b, c', b1, b2, b3⟩ := own z.1 (List.of_mem_zip hz).1
+       refine Nat.lt_of_not_le fun hle => ?_
+       have s1 : s ≤ b := Nat.le_of_not_lt fun h => absurd (hp b _ b1 h) (Nat.not_lt.2 hle)
+       have w1 := made b
+       rw [b1, b2] at w1
+       have := h2 _ (List.mem_of_getElem? (i := b - s) (by rw [List.getElem?_drop, show s + (b - s) = b by omega]; exact w1))
+       rw [b3] at this; cases this
+  refine ⟨fun M n r ⟨j, k, m, u, _, h⟩ => (hg j n r h).1, fun i g hi n r hr => ?_, fun n r hr j hj t f ht hf => ?_⟩
+  · have hr := gapsOf_at hi ▸ hr
+    refine ⟨(key _ n r hr).1, fun q hq p hp far => (key _ n r hr).2 p (fun b y hb hlt => ?_) fun b y hb hle => ?_⟩
+    · obtain ⟨l1, rfl⟩ := List.getElem?_eq_some_iff.1 hq
+      obtain ⟨l2, rfl⟩ := List.getElem?_eq_some_iff.1 hb
+      rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hlt) with h | rfl
+      · exact Nat.lt_trans (List.pairwise_iff_getElem.1 rises _ _ _ _ h) hp
+      · exact hp
+    · refine far y (List.mem_of_getElem? hb) ?_
       obtain ⟨l1, rfl⟩ := List.getElem?_eq_some_iff.1 hq
-      obtain ⟨l2, rfl⟩ := List.getElem?_eq_some_iff.1 hy
-      exact List.pairwise_iff_getElem.1 rises _ _ _ _ (by omega))
-    have same : timeAt (is.zip ts ++ [(names.length, e)]) d p = timeAt (is.zip ts ++ [(names.length, e)]) d y := timeAt_same (Nat.le_of_lt hpy) fun z hz hpz => by
-      rcases List.mem_append.1 hz with hz | hz
-      · obtain ⟨b, c', b1, b2, b3⟩ := own z.1 (List.of_mem_zip hz).1
-        refine Nat.le_of_not_lt fun hlt => ?_
-        have s1 := ups hq b1 (Nat.lt_of_lt_of_le hp hpz)
-        have s2 := ups b1 hy hlt
-        obtain ⟨w, w1, w2⟩ := h4 (b - (i + 1)) (by omega)
-        rw [List.getElem?_drop, show i + 1 + (b - (i + 1)) = b by omega, made, b1, b2] at w1
-        cases w1
-        rw [b3] at w2; cases w2
-      · cases List.mem_singleton.1 hz; exact Nat.le_of_lt (len ▸ hy')
-    have e1 := now_told hD h2
-    rw [now (len ▸ hy')] at e1
-    rw [now (Nat.lt_trans hpy (len ▸ hy')), same, h7 _ _ _ (σ (names.getD y "")) (names.getD y ""), e1]
-    exact h8 t f (List.mem_of_getElem? ht) hf k m
-  · obtain ⟨-, h6, h7, h8⟩ := hg e n r h1
-    refine ⟨h6, fun q hq p hp far t f ht hf => ?_⟩
-    have hp' := (List.getElem?_eq_some_iff.1 ht).1
-    rw [now (len ▸ hp'), timeAt_last (Nat.le_of_lt (len ▸ hp')) fun z hz => ?_]
-    · exact h8 t f (List.mem_of_getElem? ht) hf _ _
-    · obtain ⟨b, c', b1, b2, b3⟩ := own z.1 (List.of_mem_zip hz).1
-      refine Nat.lt_of_not_le fun hle => ?_
-      have s1 := ups hq b1 (Nat.lt_of_lt_of_le hp hle)
-      have w1 := made b
-      rw [b1, b2] at w1
-      have := h2 _ (List.mem_of_getElem? (i := b - (i + 1)) (by rw [List.getElem?_drop, show i + 1 + (b - (i + 1)) = b by omega]; exact w1))
-      rw [b3] at this; cases this
+      obtain ⟨l2, rfl⟩ := List.getElem?_eq_some_iff.1 hb
+      exact List.pairwise_iff_getElem.1 rises _ _ _ _ hle
+  · exact (key 0 n r hr).2 j (fun _ _ _ h => absurd h (Nat.not_lt_zero _)) (fun b y hb _ => hj y (List.mem_of_getElem? hb)) t f ht hf
 
 end Flowtract.Translate

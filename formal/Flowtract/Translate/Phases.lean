@@ -192,9 +192,9 @@ structure StepInput where
   述べることは変わらない。 -/
   made : List Searched := []
 
-/-- 意味: 答えの中の `VECTOR_SEARCH` の呼び出しの形を、答えから読んで書き入れたもの。変換の 1 段（`step`）の前に行う。 -/
-def StepInput.searched (i : StepInput) : StepInput :=
-  { i with made := searchesIn i.descriptor (i.responses.filterMap fun r => match r.reply with | .answer 0 p => some p | _ => none) }
+/-- 意味: 答えの中の `VECTOR_SEARCH` の呼び出しの形を、答えから読んで書き入れたもの。変換の 1 段（`step`）の前に行う。読めない答えがあれば、道具の失敗。 -/
+def StepInput.searched (i : StepInput) : Except String StepInput :=
+  (searchesIn i.descriptor (i.responses.filterMap fun r => match r.reply with | .answer 0 p => some p | _ => none)).map fun made => { i with made }
 
 /-- What the shell prints at the end of a run.
 
@@ -537,9 +537,20 @@ theorem encodeAnalysis_ok {ds : Descriptors} {id rest : String} {m : Msg} {r : R
 
 /-! ## Round A: the declared dependencies against what the SQL mentions -/
 
+/-- 意味: 宣言されていない依存先 `x` を読むノードに見える内容（`Adapter.Sight`）を述べ、直し方を添える、断る文の続き。 -/
+def sightText (x : String) : Option Adapter.Sight → String
+  | some .before => ", which the declared order makes after it: the node finds what earlier runs left there, and no table at all in a first run. Reading the contents of earlier runs is not supported in this place"
+  | some (.either partway) => ", which is not among its declared dependencies, and no declared order says which of the two runs first: the node may find what earlier runs left there, no table, or what this run makes" ++
+      (if partway then ", also between two statements of the node that makes it" else "") ++ ". Declare " ++ x ++ " as a dependency of the node"
+  | _ => ", which is not among its declared dependencies"
+
+/-- 意味: プロジェクト `c` で、ノードがテーブルを読むときに見える内容。断る理由の文にだけ使う。 -/
+def seenIn (c : Content) (n t : String) : Option Adapter.Sight :=
+  (Adapter.Order.of c.nodes c.sources).sight n t (c.nodes.find? (·.name == t))
+
 /-- 意味: 依存閉包の検査（`Dependency.checkClosure`）が通らないとき、最初に見つかる食い違いを述べた文。
-判定には使わない（判定は検査そのもの）。 -/
-def closureDiagnosis (g : Dependency.Graph) (C : List String) : String :=
+判定には使わない（判定は検査そのもの）。`seen` は、ノードがテーブルを読むときに見える内容。 -/
+def closureDiagnosis (seen : String → String → Option Adapter.Sight) (g : Dependency.Graph) (C : List String) : String :=
   let perNode (n : String) : Option String :=
     match g.find? n with
     | none => some ("node " ++ n ++ " is not in the dependency graph")
@@ -557,7 +568,7 @@ def closureDiagnosis (g : Dependency.Graph) (C : List String) : String :=
             else some ("the SQL of node " ++ n ++ " reads " ++ x ++
               if (g.find? x).any (·.kind == .other "assertion") then
                 ", the view of an assertion that is disabled or not among the declared dependencies of the node"
-              else ", which is not among its declared dependencies")
+              else sightText x (seen n x))
   match C.findSome? perNode with
   | some m => m
   | none => "a declared dependency of the closure is the node itself, or neither a declared source nor an earlier node"

@@ -53,9 +53,9 @@ theorem besideNodes_written {files sources : List String} {writers : List Writer
     · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem linked_written {r : Reading} {n : RawNode} (hn : n ∈ r.extraction.content.nodes) (hk : n.kind = .table) : ∃ m ∈ r.linked.extraction.content.nodes, m.WrittenAs n := by
-  obtain ⟨m1, h1, e1⟩ := linkFunctions_written hn hk
+  obtain ⟨m1, h1, e1⟩ := linkFunctions_written (nodes := impliedNodes r.extraction.content.sources r.extraction.content.nodes) (List.mem_map_of_mem hn) hk
   obtain ⟨m2, h2, e2⟩ := besideNodes_written (files := r.fileTables.map (·.name)) (sources := r.extraction.content.sources) (writers := r.writers) h1 (e1.kind.trans hk)
-  exact ⟨_, List.mem_map_of_mem h2, .trans (b := m2) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ (e2.trans e1)⟩
+  exact ⟨_, List.mem_map_of_mem h2, .trans (b := m2) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ ((e2.trans e1).trans (b := n.completed _) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)⟩
 
 /-- 題名: Dataform の通常のテーブルを作る文は、その要素に書かれた設定だけから書かれる
 
@@ -67,7 +67,7 @@ theorem linked_written {r : Reading} {n : RawNode} (hn : n ∈ r.extraction.cont
 * `r` — 読み取ったもの -/
 theorem Dataform.table_written {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {a : ArtifactIn} {f} {j t : Json} (ha : i.artifacts.find? (·.option == "compiled") = some a)
     (hk : a.kind = "file") (hf : a.files = [f]) (hj : f.json = some j) (ht : t ∈ entries j "tables") (hr : isResting j t = false) (hp : isJitTable t = false) (hT : kindOf t = .table) :
-    ∃ n ∈ r.extraction.content.nodes, n.WrittenAs (tableNode t) := by
+    r.extraction.framework = .dataform ∧ ∃ n ∈ r.extraction.content.nodes, n.WrittenAs (tableNode t) := by
   unfold recognise at h
   simp only [ha, hk, hf, hj] at h
   rw [ite_eq_left (by decide)] at h
@@ -79,7 +79,7 @@ theorem Dataform.table_written {i : ReadInput} {wi wf : Bool} {r : Reading} (h :
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     obtain ⟨m, hm, e⟩ := h0
     obtain ⟨n, hn, e'⟩ := linked_written hm (e.kind.trans hT)
-    exact ⟨n, hn, e'.trans e⟩
+    exact ⟨rfl, n, hn, e'.trans e⟩
   · cases h
 
 /-- What is written for a node with no setting at all. -/

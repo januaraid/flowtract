@@ -1,7 +1,7 @@
 import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.ScriptRead
 import Flowtract.Translate.KeysTold
-import Flowtract.Translate.KeysMeanwhile
+import Flowtract.Translate.KeysAsked
 import Flowtract.Words.Parts.Meanwhile
 
 /-!
@@ -83,12 +83,20 @@ reading_phrase kyEndsBefore (ns : List Adapter.RawNode) (ws : List Adapter.Write
     "{n}の始まりにもう無いと扱うどの外部キーも、参照先を{ns}のどれかがどの実行でも作り直し、それからそのノードまでの間に、ほかのどの要素も宣言し直さないことが、要素{ws}と、待ち合わせの順序{order}から分かる" := n.EndsBefore ns ws order
 reading_phrase kyGone (n : Adapter.RawNode) : "{n}の始まりに、もう無いと扱う外部キー" := n.gone
 reading_phrase kyOrder (r : Adapter.Reading) : "{r}の述べる、先に終わる要素とそれを待つ要素の組" := r.order
+reading_phrase kyCalled (w : Adapter.Writer) : "{w}の作る手続きを、だれかが呼んで行う文" := w.called
+reading_phrase kyOtherTexts (ws : List Adapter.Writer) (a : String) : "{ws}のうち{a}でない要素の送る文と、どれかの要素の作る手続きを、だれかが呼んで行う文" := Adapter.OtherTexts ws a
 reading_phrase kyWatched (ws : List Adapter.Writer) (n : Adapter.RawNode) : "{n}が書く、キーのあるテーブルを、プロジェクトのほかの要素か、どれかの要素の作る手続きも書くかどうかが、すべての要素の送る SQL {ws}のとおりに書かれている" := n.Watched ws
 reading_phrase kyLeading (ws ns : List String) (age : String → Schema.Expiry) (es : List Tree.Fading) (k : Tree.Known) (asks : List Tree.Command) :
     "確認{asks}を、行が欠けていてもよい形にして並べたもの（スクリプトの書くテーブルは{ns}、その期限は{age}、読むだけのテーブルの消えうる行は{es}、ほかの要素も書くテーブルは{ws}、前に分かっていることは{k}）" := Translate.leading ws ns age es k asks
-reading_phrase kyAskedFirst (ts : List Schema.Table) (n : Adapter.RawNode) (w : Translate.Script) :
-    "ノード{n}のスクリプト{w}は、在りうるどの外部キーと、ほかの要素も書くテーブルの主キーも、ほかのどの文よりも先に確かめる（依存先は{ts}）"
-  note "確認がすべて通れば、最初の文の前に在りうるどのキーも守られている。" := Translate.AskedFirst ts n w
+reading_phrase kyBegins (asks all : List Tree.Command) : "並び{all}の初めに、確認{asks}のどれもが在り、それより前には、ほかの確認と、期限で行が消えることを書いた DELETE しか無い"
+  note "確認は、行が欠けていてもよい形で置いてある。" := Translate.Begins asks all
+reading_phrase kyLeads (ages ts : List Schema.Table) (n : Adapter.RawNode) (w : Translate.Script) (all : List Tree.Command) :
+    "ノード{n}のスクリプト{w}について送る並び{all}が、期限で行が消えることを書いた DELETE のほかには、スクリプトの最初の確認で始まる（依存先は{ts}、期限つきの宣言は{ages}）" := Translate.Leads ages ts n w all
+reading_phrase kyAskedFirst (ages ts : List Schema.Table) (n : Adapter.RawNode) (w : Translate.Script) (all : List Tree.Command) :
+    "ノード{n}のスクリプト{w}と、それについて送る並び{all}は、在りうるどの外部キーと、ほかの要素も書くテーブルの主キーも、ほかのどの文よりも先に確かめる（依存先は{ts}、期限つきの宣言は{ages}）"
+  note "確認がすべて通れば、最初の文の前に在りうるどのキーも守られている。" := Translate.AskedFirst ages ts n w all
+reading_phrase kyAsksKey (w : Translate.Script) (t : String) (k : TableKey) : "スクリプト{w}の最初の確認に、テーブル{t}のキー{k}を確かめるものが在る" := Translate.AsksKey w t k
+reading_phrase kyDoneAsksFirst (d : Translate.Done) (t : String) (k : TableKey) : "ノード{d}が、自分の書かないテーブル{t}のキー{k}を、最初の文の前に確かめると数えたかどうか" := d.asksFirst t k
 
 /-! ## From the first statement to the last -/
 
@@ -159,14 +167,16 @@ reading_names Flowtract.Translate.step_keys : "sha" => "SHA-256の計算", "i" =
 reading_names Flowtract.Translate.step_keys_told : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード"
 reading_names Flowtract.Translate.asked_kept : "desk" => "読み取りの材料", "e" => "読み終えたノード", "tables" => "依存先のテーブル", "t" => "テーブル", "k" => "キー"
 reading_names Flowtract.Translate.step_keys_first : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換",
-  "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト"
+  "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "ages" => "期限つきのテーブル", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト", "all" => "送る文の並び"
 reading_names Flowtract.Translate.step_keys_hold : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換",
-  "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト"
+  "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "ages" => "期限つきのテーブル", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト", "all" => "送る文の並び"
 reading_names Flowtract.Translate.step_keys_meanwhile : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換",
-  "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト", "p" => "前からあるかの場合"
+  "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の並び", "raw" => "読み取ったノード", "ages" => "期限つきのテーブル", "tables" => "依存先のテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト", "all" => "送る文の並び", "p" => "前からあるかの場合"
 reading_names Flowtract.Translate.step_keys_read : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
   "t" => "テーブル", "k" => "キー", "r" => "参照先の列", "before" => "前のノード", "e" => "見ているノード", "after" => "後のノード", "earlier" => "確認より前のノード", "a" => "最後の確認のノード", "later" => "確認より後のノード",
-  "x" => "ノード", "p" => "前からあるかの場合", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト"
+  "x" => "ノード", "p" => "前からあるかの場合", "ages" => "期限つきのテーブル", "moved" => "更新後のノードの名前", "b" => "実行の場合", "w" => "スクリプト", "all" => "送る文の並び"
+reading_names Flowtract.Translate.step_keys_asked : "sha" => "SHA-256の計算", "i" => "シェルの入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "渡された変換", "f" => "固定したもの", "ds" => "記述子", "done" => "読み終えたノード",
+  "e" => "見ているノード", "t" => "テーブル", "k" => "キー", "n" => "渡されたノード", "b" => "実行の場合", "w" => "実行するもの", "start" => "始まりの名前", "outs" => "残すテーブル", "all" => "送る文の並び", "ms" => "作り直すテーブル", "v" => "スクリプト", "p" => "前からあるかの場合"
 reading_names Flowtract.Translate.assert_lossy : "p" => "読むテーブルの名前", "D" => "解析木の宣言", "w" => "外部の答え", "node" => "ノードの名前", "es" => "行の消えるテーブル",
   "T" => "消える前の内容", "T'" => "消えた後の内容", "q" => "確認の問い合わせ", "res" => "確認の結果"
 

@@ -32,7 +32,10 @@ reading_phrase incrWorksLeaves (T : Tree.Tables) (M : String → Tree.Meaning) (
 
 reading_phrase incrChosen (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (b : Core.Branch) (w : Translate.Script) :
     "{w}は、場合{b}に{n}が実行するスクリプトである（読み取りの材料：{desk}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}）"
-  note "テーブルが無ければ作成、在れば増分更新、全件更新を求められて宣言が許せば全件更新のスクリプト。" := Translate.Chosen desk ts moved n b w
+  note "テーブルが無ければ作成、在れば増分更新、全件更新を求められて宣言が許せば全件更新のスクリプト。自分のテーブルの前の内容を持ち越さない操作は含まない。" := Translate.Chosen desk ts moved n b w
+reading_phrase incrRan (desk : String → Translate.Desk) (ages ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (b : Core.Branch) (w : Translate.Script) (all : List Tree.Command) :
+    "{w}は、場合{b}に{n}が実行するスクリプトで、{all}は、それについて送る文の並びである（読み取りの材料：{desk}、依存先のテーブル：{ts}、期限つきの宣言：{ages}、増分更新で内容の変わったノード：{moved}）"
+  note "自分のテーブルの前の内容を持ち越さない操作も含む。" := Translate.Ran desk ages ts moved n b w all
 reading_phrase incrSends (desk : String → Translate.Desk) (ages ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stage) (b : Core.Branch) (w : Tree.Work) :
     "{w}は、場合{b}に{n}が実行するものである（変換が渡した処理：{s}、読み取りの材料：{desk}、依存先のテーブル：{ts}、期限つきの宣言：{ages}、増分更新で内容の変わったノード：{moved}）"
   note "スクリプトの文は、枠組みが送るジョブの文字列から切り出した文への、解析器の答えを読んだもの。古い分割の行が期限で消えるテーブルについては、行が消えることも書き加える。" := Translate.Sends desk ages ts moved n s b w

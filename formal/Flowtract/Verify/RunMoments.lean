@@ -229,6 +229,23 @@ def Program.RunClockFits (P : Program) (c : Case) (E : RunWorld) : Prop := RunMo
 
 variable {sha : ByteArray → String} {si : StepInput} {format : Cli.Format} {toFile : Bool} {U : Type}
 
+/-- 題名: 大きさについての前提は、この実行の文について同じ、どの世界でも成り立つ
+
+変数:
+* `P` — パイプラインの形式モデル
+* `c` — 場合
+* `E`、`E'` — この実行の文について同じ、2 つの世界
+* `db` — 入力のデータベース -/
+theorem Program.fits_at (P : Program) {c : Case} {E E' : RunWorld} {db : Database} (h1 : E.SameAt E' (P.ran c)) (hs : ∀ E', E.Varies E' → ∀ st, (P.at c).Fits E' db st) :
+    ∀ E'', E'.Varies E'' → ∀ st, (P.at c).Fits E'' db st := by
+  intro E'' hv st k hk
+  let E1 : RunWorld := { E with ext := E''.ext }
+  have v1 : E.Varies E1 := ⟨rfl, fun s f a => by have := hv.2 s f a; rwa [h1.1] at this⟩
+  have same : E1.SameAt E'' (P.ran c) := ⟨rfl, fun n hn => (congrFun hv.1 n).trans (h1.2 n hn)⟩
+  have := hs E1 v1 st k hk
+  unfold Closure.SizeFits at this ⊢
+  rwa [Closure.run_at same]
+
 /-- 題名: 実行しない文の時点を選び直して、その場合の実行についての前提だけから、証明目標の前提を満たす世界を作れる
 
 **What has to be confirmed of the moments is about the statements that run.** The world `E'` is `E` for each of them.
@@ -237,12 +254,11 @@ variable {sha : ByteArray → String} {si : StepInput} {format : Cli.Format} {to
 * `P` — パイプラインの形式モデル
 * `all` — プロジェクトの契約の定数
 * `c` — 場合。例: どのテーブルも既に在り、全件更新は求められていない
-* `E` — 実行の世界
-* `db` — 入力のデータベース -/
-theorem Program.world_of_run (P : Program) {all : List GoogleSql.Core.Contract} {c : Case} {E : RunWorld} {db : Database}
-    (hc : E.Conforms ((P.at c).contractsOf all)) (hs : ∀ E', E.Varies E' → ∀ st, (P.at c).Fits E' db st) (hm : P.RunClockFits c E) :
+* `E` — 実行の世界 -/
+theorem Program.world_of_run (P : Program) {all : List GoogleSql.Core.Contract} {c : Case} {E : RunWorld}
+    (hc : E.Conforms ((P.at c).contractsOf all)) (hm : P.RunClockFits c E) :
     ∃ E' : RunWorld, E.SameAt E' (P.ran c) ∧ (∀ n, ∃ m ∈ P.ran c, E'.env n = E.env m) ∧ E'.Conforms ((P.at c).contractsOf all) ∧
-      (∀ E'', E'.Varies E'' → ∀ st, (P.at c).Fits E'' db st) ∧ (P.at c).ClockFits E' := by
+      (P.at c).ClockFits E' := by
   have filled : ∃ E' : RunWorld, E.SameAt E' (P.ran c) ∧ (∀ n, ∃ m ∈ P.ran c, E'.env n = E.env m) ∧ GoogleSql.Core.MomentsFit P.clocks P.order E' := by
     by_cases hk : P.clocks = []
     · let of (n : String) : String := if n ∈ P.ran c then n else (P.at c).target
@@ -263,16 +279,10 @@ theorem Program.world_of_run (P : Program) {all : List GoogleSql.Core.Contract} 
         rw [ite_eq_right hk] at hz
         exact GoogleSql.Core.Stages.order_marked _ _ z hz
   obtain ⟨E', h1, h2, h3⟩ := filled
-  refine ⟨E', h1, h2, fun n => ?_, fun E'' hv st k hk => ?_, h3⟩
-  · obtain ⟨m, -, e⟩ := h2 n
-    have := hc m
-    rwa [show E'.at n = E.at m by simp only [RunWorld.at, h1.1, e]]
-  · let E1 : RunWorld := { E with ext := E''.ext }
-    have v1 : E.Varies E1 := ⟨rfl, fun s f a => by have := hv.2 s f a; rwa [h1.1] at this⟩
-    have same : E1.SameAt E'' (P.ran c) := ⟨rfl, fun n hn => (congrFun hv.1 n).trans (h1.2 n hn)⟩
-    have := hs E1 v1 st k hk
-    unfold Closure.SizeFits at this ⊢
-    rwa [Closure.run_at same]
+  refine ⟨E', h1, h2, fun n => ?_, h3⟩
+  obtain ⟨m, -, e⟩ := h2 n
+  have := hc m
+  rwa [show E'.at n = E.at m by simp only [RunWorld.at, h1.1, e]]
 
 /-- 題名: 今回の SQL の実行は、実行しない文の時点によらない
 

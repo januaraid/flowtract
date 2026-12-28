@@ -872,7 +872,7 @@ def plainProblems (t : Json) : List (String × String) :=
 /-- 意味: 列の記述（`actionDescriptor.columns`）の一覧。 -/
 def describedColumns (t : Json) : List Json := (((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []
 
-/-- 意味: マテリアライズドビューの列の記述。ツールは、ビューを作った後に、挙げられたどの列にも説明（書かれていなければ空の説明）を付けたスキーマを送り、BigQuery はそれを断る。 -/
+/-- 意味: マテリアライズドビューの、列の記述（説明、ポリシータグなど）。ツールは、ビューを作った後に、挙げられたどの列にも説明（書かれていなければ空の説明）を付けたスキーマを送り、BigQuery はそれを断る。 -/
 def describedProblems (t : Json) : List (String × String) :=
   if kindOf t = .materializedView ∧ describedColumns t ≠ [] then [Never.materializedColumns.on (toString (describedColumns t).length ++ " columns")] else []
 

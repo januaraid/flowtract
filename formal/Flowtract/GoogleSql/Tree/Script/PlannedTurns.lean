@@ -81,8 +81,6 @@ theorem Known.parts : ∀ {ps : List Block}, (∀ b ∈ ps, b.read.isBeside = tr
     show Known.through A.shared (k.after A.shared b.read) ps = k
     rw [Known.beside (h b (.head _))]; exact Known.parts fun b hb => h b (.tail _ hb)
 
-theorem SameState.trans' {st st1 st2 : State} (h : SameState st st1) (h1 : SameState st1 st2) : SameState st st2 := fun n => (h1 n).trans (h n)
-
 /-- **Wherever rows go, and whatever the others write, the plan has a place for it.**
 
 題名: 行がどこで消えてもよく、ほかの者がテーブルを変えてよい実行のどれも、書き加えたところでだけ行が消える実行である。書き加えたものが足りていれば（`EnoughTurns`）
