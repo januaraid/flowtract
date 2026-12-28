@@ -121,7 +121,7 @@ def plainText (s : String) : String :=
 /-- 意味: 宣言を加えた解析を解析器が断ったときの説明。断りが、宣言した関数の名前を挙げるなら、宣言のしかたによる断りかもしれないと添える。 -/
 def rejectedText (s : String) : String :=
   let t := plainText s
-  if t = s then s else t ++ " (For this analysis the function was declared from the types its statement writes, without OVER and without ORDER BY in its arguments; the rejection can come from that declaration and not from the SQL.)"
+  if t = s then s else t ++ " (For this analysis the function was declared from the types its statement writes, with arguments of any type, and only an aggregate function with OVER; the rejection can come from that declaration and not from the SQL.)"
 
 /-- **By what the reason is about, never by its words.** A reason about another function, or about anything else, is not this one, whatever names its text holds.
 
@@ -139,16 +139,20 @@ private def argument (kind : String) (type : List (String × List Val)) (options
   .msg (.mk "googlesql.FunctionArgumentTypeProto"
     ([("kind", [.enum kind])] ++ type ++ options ++ [("num_occurrences", [.int n])]))
 
-/-- 意味: 表関数でない関数の宣言の、解析器への書き方。引数は、どの型でも、いくつでもよい。 -/
+/-- 意味: 表関数でない関数の宣言の、解析器への書き方。引数は、どの型でも、いくつでもよい。集計関数は、`OVER` と、引数の中の `ORDER BY` などを付けて呼んでもよい。
+それが対応範囲にあるかは、変換が決める。BigQuery がその呼び出しを受け付けるかは、分からない。 -/
 def functionProto (name : String) (aggregate : Bool) (type : Msg) : Msg :=
   .mk "googlesql.FunctionProto"
-    [("name_path", [.str name]), ("group", [.str group]), ("mode", [.enum (if aggregate then "AGGREGATE" else "SCALAR")]),
+    ([("name_path", [.str name]), ("group", [.str group]), ("mode", [.enum (if aggregate then "AGGREGATE" else "SCALAR")]),
      ("signature", [.msg (.mk "googlesql.FunctionSignatureProto"
        [("argument", [argument "ARG_KIND_EXPR_ARBITRARY" []
           [("options", [.msg (.mk "googlesql.FunctionArgumentTypeOptionsProto" [("cardinality", [.enum "REPEATED"])])])] (-1)]),
         ("return_type", [argument "ARG_KIND_EXPR_FIXED"
           [("type", [.msg type])] [] 1]),
-        ("context_id", [.int 1])])])]
+        ("context_id", [.int 1])])])] ++
+      if aggregate then [("options", [.msg (.mk "googlesql.FunctionOptionsProto"
+        ([("supports_over_clause", [.bool true]), ("window_ordering_support", [.enum "ORDER_OPTIONAL"])] ++
+          ["supports_window_framing", "supports_order_by", "supports_limit", "supports_null_handling_modifier", "supports_having_modifier"].map (·, [.bool true])))])] else [])
 
 /-- 意味: 表関数の宣言の、解析器への書き方。表の引数は、どの列の表でもよく、ほかの引数は、どの型でもよい。結果の列は `cols`。 -/
 def tableProto (name : String) (tables : List Bool) (cols : List (String × GoogleSql.Core.SqlType)) : Msg :=
