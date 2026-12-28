@@ -75,7 +75,7 @@ The full-refresh question is `config.full_refresh` if set, else the flag (GL`mat
 
 ## 3. Comparison with `RawNode.jobs`
 
-Read side by side with `Adapter/Script.lean`, `Sent.lean`, `Update.lean` and `Dbt.lean` at 5b5a5c43. The order of the jobs, the order of the statements in a job, the conditions and columns of the merge, the partition expressions, the place of the headers and declarations, and the choice of hooks agree in the cases read. Three points do not follow from the product or its premises, and seven differences are intended.
+Read side by side with `Adapter/Script.lean`, `Sent.lean`, `Update.lean` and `Dbt.lean` at 5b5a5c43; up to 16b4d9ec only the reading of dbt functions changed in these files. The order of the jobs, the order of the statements in a job, the conditions and columns of the merge, the partition expressions, the place of the headers and declarations, and the choice of hooks agree in the cases read. Three points do not follow from the product or its premises, and seven differences are intended.
 
 ### Found
 

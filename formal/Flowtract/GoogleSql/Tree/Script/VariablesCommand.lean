@@ -252,7 +252,7 @@ theorem Original.readsB_sound {n : Nat} {a b : Original} (h : Original.readsB τ
 
 /-- 意味: `Command.Made` の検査。 -/
 def Original.made : Original → Bool
-  | .other (.query ..) | .other (.gated _ (.query ..)) => true
+  | .other (.query true _) | .other (.gated _ (.query true _)) => true
   | _ => false
 
 theorem Original.made_ok {w : Original} (h : w.made = true) : w.command.Made := by

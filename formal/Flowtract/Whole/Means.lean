@@ -14,7 +14,8 @@ A verification prints sentences to confirm (`Verify.printedPremises`). `Setup.Me
 **One exception to the rule that no part of Flowtract's model is named**: the premise about sizes (`PrintedPremise.environment`). What it speaks of is every number the engine may compute in any order the model permits, and this set of evaluations is a notion
 of the model alone. The sentence is about capacity and is stated for the model's plan.
 
-What is still open is said at each definition: `Setup.world` and `Setup.Names` are complete for a run of one node.
+**Of which moments a premise speaks.** Only of those at which a statement of the run stood (`Course.stood`), and, where the target is a view, of the moment at which it is read after the run (`Setup.Stands`). A premise about another moment would be one that nobody reads in the
+report; it would be supposed in silence.
 -/
 
 namespace Flowtract.Whole
@@ -36,20 +37,36 @@ def Departure.sentences : Departure → List String
   | .hidden => [Translate.rowsVisibleText]
   | .told text => [text]
 
+/-- **A name for one reading**, such as `raw.orders@mart.sales`: the content that the statement at a place of a node found in a table. For the reader of a view, `node` is empty.
+
+意味: 読み取り 1 つの名前 `name` と、それが指すもの。ノード `node` の、`at_` の言う場所の文が、テーブル `table` に見つけた内容。`node` が「なし」なら、実行の後に対象のビューを読む者の読み取り。 -/
+structure ReadingName where
+  name : String
+  table : String
+  node : Option String
+  at_ : Mark → Prop
+
 /-- **One run, with everything the premises and the requirement speak about.**
 
-意味: 1 回の実行と、その周り。
+意味: 1 回の実行と、その周りと、その後に対象を読むこと。
 
 * `look`、`nodes`、`site`、`nature` — ツールが実行の前に見たもの、ツールが実行するノード、実行の周り、実行の中身
 * `record` — 実行の記録
-* `tables` — 要件の文と、作成者の前提の中の、テーブルの名前の指す内容（`Setup.Names`） -/
+* `target` — 対象の名前
+* `read`、`house` — 実行の後に対象を読む時刻と、そのときの倉庫（`Setup.Behind`）
+* `tables` — 要件の文と、作成者の前提の中の、テーブルの名前の指す内容（`Setup.Names`）
+* `speak` — 形式モデルの処理の名前ごとの、その時点を決める文。文のノードと、時刻。読む者なら、ノードは「なし」（`Setup.Timed`） -/
 structure Setup (U : Type) where
   look : Look
   nodes : List Node
   site : Site
   nature : Nature U
   record : Record
+  target : String
+  read : Nat
+  house : Store
   tables : FullTables U
+  speak : String → Option String × Nat
 
 namespace Setup
 variable {U : Type} (S : Setup U)
@@ -57,32 +74,70 @@ variable {U : Type} (S : Setup U)
 /-- 意味: 文 `sentence` が起きないと述べることが、どれも起きていないこと。 -/
 def Without (sentence : String) : Prop := ∀ d : Departure, sentence ∈ d.sentences → ¬ S.nature.departs d
 
-/-- 意味: 時刻 `u` に、始まったノード `k` の文があること。 -/
-def Stands (k : String) (u : Nat) : Prop := ∃ c i, S.record k = some c ∧ u = c.clock i
+/-- 意味: 対象を読むのが、どのノードも終わった後であり、`house` が、そのときの倉庫であること。 -/
+structure Behind : Prop where
+  over : S.record.Over S.read
+  holds : ∀ x, S.record.Holds S.site S.read x (S.house x)
 
-/-- 意味: ノード `k` の最初の文の時刻。始まっていないノードと、ノードでない名前については、0。 -/
-def begun (k : String) : Nat := (S.record k).elim 0 (·.clock 0)
+/-- 意味: 対象が、パイプラインの作るビューであること。その問い合わせは、読む者が、読む時刻に評価する。 -/
+def Viewed : Prop := ∃ n ∈ S.nodes, ∃ js q, n.sends S.look = some js ∧ .view S.target q ∈ js.flatten
 
-/-- **The world of the run, for the node `target`.** With one node this is the world of every statement. With several nodes each needs its own clock and answers; that is still to be written.
+/-- **The statement of a node at a place, and the moment at which it stood.** A place that the run did not reach has no moment.
 
-意味: 対象を作るノードの文の、時計、値を定めきっていない関数の値、外部の処理の答え。 -/
-def world (target : String) : RunWorld :=
-  ⟨fun _ => S.nature.time (S.begun target), S.nature.fns, S.nature.ext target (S.begun target), fun _ => S.nature.own target (S.begun target)⟩
+意味: ノード `k` の、`at_` の言う場所のどれかの文が、時刻 `u` に行われたこと。`k` が「なし」なら、対象のビューを、実行の後の時刻 `u` に読むこと。 -/
+def StandsAt : Option String → (Mark → Prop) → Nat → Prop
+  | some k, at_, u => ∃ c x i, S.record k = some c ∧ at_ x ∧ c.stood x i ∧ u = c.clock i
+  | none, _, u => S.Viewed ∧ u = S.read
 
-/-- 意味: ノード `k` の、時刻 `u` の文の、時計、値を定めきっていない関数の値、外部の処理の答え。 -/
-def answers (k : String) (u : Nat) : GoogleSql.Core.World := ⟨⟨S.nature.time u, S.nature.fns.mix (S.nature.own k u)⟩, S.nature.ext k u⟩
+/-- 意味: 時刻 `u` に、ノード `k` のどれかの文が行われたこと。`k` が「なし」なら、対象のビューを、時刻 `u` に読むこと。前提と名前は、この時刻のことだけを述べる。 -/
+def Stands (k : Option String) (u : Nat) : Prop := S.StandsAt k (fun _ => True) u
 
-/-- 意味: 要件の文と、作成者の前提の中の、時点の名前の指すもの。対象を作る文を始めた時点。 -/
-@[reducible] def moment (target : String) : RunMoment := .all (S.nature.time (S.begun target))
+/-- 意味: ノード `k` の、時刻 `u` の文の、時計、値を定めきっていない関数の値、外部の処理の答え。`k` が「なし」なら、読む者のもの。 -/
+def answers (k : Option String) (u : Nat) : GoogleSql.Core.World :=
+  ⟨⟨S.nature.time u, S.nature.fns.mix (k.elim (S.nature.readerOwn u) (S.nature.own · u))⟩, k.elim (S.nature.readerExt u) (S.nature.ext · u)⟩
+
+/-- **Which statement gives a name of the model its moment.** For every record there is such a choice.
+
+意味: `speak` が、どの名前にも、この実行で行われた文を割り当てること。ノードの名前には、そのノードの文を、対象のビューの名前には、読む者を割り当てる。何も行われなければ、何でもよい。
+
+まだ述べていないこと: ノードに文がいくつもあるときに、そのどれか。モデルの名前は、文の作る版ごとに分かれている。文の多いノードについて主張するときは、ここに、版の名前と文の場所の対応が要る。 -/
+structure Timed : Prop where
+  stands : ∀ k, S.Stands (S.speak k).1 (S.speak k).2 ∨ ∀ k' u, ¬ S.Stands k' u
+  reader : S.Viewed → S.speak S.target = (none, S.read)
+  node : ∀ k, (k = S.target → ¬ S.Viewed) → (∃ u, S.Stands (some k) u) → (S.speak k).1 = some k
+
+/-- **The world of the run.** Every name of the model has the clock and the answers of its own statement.
+
+意味: 形式モデルの処理の名前ごとの、時計、値を定めきっていない関数の値、外部の処理の答え。 -/
+def world : RunWorld :=
+  ⟨fun k => S.nature.time (S.speak k).2, S.nature.fns, fun s => (S.answers (S.speak s.node).1 (S.speak s.node).2).ext s, fun k => (S.speak k).1.elim (S.nature.readerOwn (S.speak k).2) (S.nature.own · (S.speak k).2)⟩
+
+/-- 意味: 要件の文と、作成者の前提の中の、時点の名前の指すもの。`now` は、対象を作る文を始めた時点（ビューなら、読む者の文）、ほかは、名前ごとの文を始めた時点。 -/
+@[reducible] def moment : RunMoment := ⟨S.nature.time (S.speak S.target).2, fun k => S.nature.time (S.speak k).2⟩
+
+/-- 意味: 文か作成者の前提の中の名前 `name` が、`k` の、`at_` の言う場所の、この実行で行われた文のどれかが、テーブル `t` に見つけた内容を指すこと。そういう文が無ければ、何を指してもよい。 -/
+def Named (name t : String) (at_ : Option String → (Mark → Prop) → Prop) : Prop :=
+  (∃ k P u, at_ k P ∧ S.StandsAt k P u ∧ S.tables name = S.nature.full u t) ∨ ∀ k P u, at_ k P → ¬ S.StandsAt k P u
+
+/-- 意味: 名前 `n` が、ノード `n` が自分のテーブルを変える前に見つけた内容を指すこと。テーブルが無ければ、何も指さない。1 つも文が行われなければ、何を指してもよい。 -/
+def Before (n : String) : Prop := ∀ c x i, S.record n = some c → c.stood x i → match c.finds i (.table n) with
+  | some none => S.tables n = none
+  | some (some (.rows l)) => ∃ rows, S.tables n = some rows ∧ rows.map FullRow.stored = l.map GoogleSql.Tree.store
+  | _ => True
 
 /-- **What a table name in a requirement or an assumption stands for.** For every record there is such a choice, also for one that stopped or in which no node began, and it says nothing about rows, success or size.
 
-意味: 要件の文と作成者の前提の中の、入力テーブル `ts` の名前が、その実行の中の、ある文が見つけた内容を指すこと。文によって内容が違えば、どれを指すこともできる。どのノードも始まらなければ、何を指してもよい。再帰の作業表の名前は、テーブルの名前ではないので、
-何も指さない。
+意味: 要件の文と作成者の前提の中の名前の指すもの。
 
-まだ述べていないこと: 複数の文が読む入力の、読み取りごとの名前（`raw.orders@mart.sales` など）と、実行の前の状態のテーブルの名前。どちらも、ノードが 1 つで、状態を持たない実行には無い。 -/
-def Names (ts : List Schema.Table) : Prop :=
-  (∀ t ∈ ts, (∃ k u, S.Stands k u ∧ S.tables t.table = S.nature.full u t.table) ∨ ∀ k u, ¬ S.Stands k u) ∧ S.tables GoogleSql.Core.workName = none
+* 入力テーブル `ts` の名前だけなら、その実行の中の、ある文が見つけた内容。文によって内容が違えば、どれを指すこともできる
+* 読み取りの名前 `rs` なら、その場所の文が見つけた内容
+* 行を次の実行に持ち越すテーブル `ss` の名前なら、更新の前の内容
+* 再帰の作業表の名前は、テーブルの名前ではないので、何も指さない -/
+structure Names (ts : List Schema.Table) (rs : List ReadingName) (ss : List Schema.Table) : Prop where
+  plain : ∀ t ∈ ts, S.Named t.table t.table fun _ _ => True
+  readings : ∀ r ∈ rs, S.Named r.name r.table fun k P => k = r.node ∧ P = r.at_
+  states : ∀ t ∈ ss, S.Before t.table
+  work : S.tables GoogleSql.Core.workName = none
 
 /-- 意味: 入力テーブル `t` が、この実行のどの文の時刻にも在り、その行が、宣言された列を持ち、宣言に合うこと。その時刻の内容は、1 つに決まっている。
 
@@ -97,9 +152,9 @@ def Kept (t : Schema.Table) : Prop :=
 * 起きないことを述べる文 — それが起きていない（`Without`）
 * `existingSchema` — 実行の前にテーブルが在れば、その行は、期待する列を持つ
 * `inputSchema` — `Kept`
-* `contract` — 始まったどのノードの、どの文の時刻でも、外部の処理は、契約に従う
+* `contract` — この実行で行われたどの文の時刻でも、外部の処理は、契約に従う。対象がビューなら、読む者の時刻でも
 * `environment` — 測られるどの大きさも、INT64 に収まる
-* `clock` — 挙げたノードと、対象を作るノードの文は、2000 年から 2099 年までに始まる。順に始まることは、時計が後戻りしないことから従う
+* `clock` — 挙げたノードと、対象を作るノードの文と、対象のビューを読む者の文は、2000 年から 2099 年までに始まる。順に始まることは、時計が後戻りしないことから従う
 * `inputsUnchanged` — 挙げたテーブルの内容は、どの文の時刻にも、1 つに決まっている -/
 def Means (i : Input) (all : List GoogleSql.Core.Contract) (c : Case) : PrintedPremise → Prop
   | .premise (.noInterference _) => S.Without Adapter.noInterferencePremise
@@ -108,8 +163,8 @@ def Means (i : Input) (all : List GoogleSql.Core.Contract) (c : Case) : PrintedP
   | .premise (.inputSchema t) => S.Kept t
   | .sqlValidity => S.Without Translate.sqlValidityStatement
   | .contract _ reader x => ∀ y, (x.apart reader).of? all = some y → ∀ k u, S.Stands k u → (S.answers k u).Conforms [(x.apart reader).seen y]
-  | .environment kind _ => ∀ E, (S.world i.translation.target).Varies E → ∀ st, GoogleSql.Core.Closure.SizeFits E (i.model.at c).nodes (i.model.at c).target S.tables.kept st kind
-  | .clock nodes => ∀ k u, k ∈ nodes ∨ k = i.translation.target → S.Stands k u → (S.nature.time u).InService
+  | .environment kind _ => ∀ E, S.world.Varies E → ∀ st, GoogleSql.Core.Closure.SizeFits E (i.model.at c).nodes (i.model.at c).target S.tables.kept st kind
+  | .clock nodes => ∀ k u, (∀ n, k = some n → n ∈ nodes ∨ n = i.translation.target) → S.Stands k u → (S.nature.time u).InService
   | .reading text _ => S.Without text
   | .statementSuccess _ text => S.Without text
   | .inputsUnchanged ts => ∀ n ∈ ts, ∀ k u, S.Stands k u → (S.nature.full u n).isSome = true

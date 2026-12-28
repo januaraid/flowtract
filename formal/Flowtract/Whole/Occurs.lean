@@ -29,6 +29,56 @@ def Relation : Option Thing → Prop
   | none | some (.rows _) | some (.view _) => True
   | _ => False
 
+open Classical in
+/-- **Every name of the model can be given a moment**, for every record. -/
+theorem timed_some (S : Setup U) : ∃ f, { S with speak := f }.Timed := by
+  let f : String → Option String × Nat := fun k =>
+    if k = S.target ∧ S.Viewed then (none, S.read)
+    else if h : ∃ u, S.Stands (some k) u then (some k, h.choose)
+    else if h : ∃ x : Option String × Nat, S.Stands x.1 x.2 then h.choose else (none, 0)
+  refine ⟨f, fun k => ?_, fun h => ite_eq_left ⟨rfl, h⟩, fun k h1 h2 => ?_⟩
+  · show S.Stands (f k).1 (f k).2 ∨ ∀ k' u, ¬ S.Stands k' u
+    unfold f
+    split
+    · rename_i h; exact .inl ⟨h.2, rfl⟩
+    · split
+      · rename_i h; exact .inl h.choose_spec
+      · split
+        · rename_i h; exact .inl h.choose_spec
+        · rename_i h; exact .inr fun k' u h' => h ⟨(k', u), h'⟩
+  · show (f k).1 = some k
+    unfold f
+    rw [ite_eq_right fun h => h1 h.1 h.2, dite_eq_left (show ∃ u, S.Stands (some k) u from h2)]
+
+/-- Something stands under every name at every moment, in a run of one node. -/
+theorem holds_some {s : Site} {look : Look} {n : Node} {r : Record} (hr : IsRun s look [n] r) (u : Nat) (x : Key) : ∃ h, r.Holds s u x h := by
+  by_cases h : ∃ m e t, r.Left u x m e t
+  · obtain ⟨m, e, t, h⟩ := h
+    refine ⟨_, _, .inl ⟨m, e, t, h, fun m' e' t' h' => ?_, rfl⟩, .inl rfl⟩
+    obtain ⟨c, l, h1, h2, -⟩ := h
+    obtain ⟨c', l', h3, h4, -⟩ := h'
+    obtain ⟨a, ha, rfl⟩ := hr.named _ _ h1
+    obtain ⟨b, hb, rfl⟩ := hr.named _ _ h3
+    cases List.mem_singleton.1 ha; cases List.mem_singleton.1 hb
+    rw [h1] at h3; cases h3
+    rw [h2] at h4; cases h4
+    exact Nat.le_refl _
+  · exact ⟨_, _, .inr ⟨fun m e t h' => h ⟨m, e, t, h'⟩, rfl⟩, .inl rfl⟩
+
+theorem over_some {s : Site} {look : Look} {n : Node} {r : Record} (hr : IsRun s look [n] r) : ∃ u, r.Over u := by
+  by_cases h : ∃ c e l, r n.name = some c ∧ c.fate = .ended e l
+  · obtain ⟨c, e, l, h1, h2⟩ := h
+    refine ⟨e, fun k c' h3 e' l' h4 => ?_⟩
+    obtain ⟨a, ha, rfl⟩ := hr.named _ _ h3
+    cases List.mem_singleton.1 ha
+    rw [h1] at h3; cases h3
+    rw [h2] at h4; cases h4
+    exact Nat.le_refl _
+  · refine ⟨0, fun k c h1 e l h2 => ?_⟩
+    obtain ⟨a, ha, rfl⟩ := hr.named _ _ h1
+    cases List.mem_singleton.1 ha
+    exact absurd ⟨c, e, l, h1, h2⟩ h
+
 /-- 題名: 入力の内容、時計、値を定めきっていない関数の値、外部の処理の答え、実行の前の対象が何であっても、何も外れることの起きない実行がある
 
 変数:
@@ -40,13 +90,14 @@ def Relation : Option Thing → Prop
 * `look` — ツールが実行の前に見たもの -/
 theorem run_occurs (cs : List ContractDecl) {n : Node} (hn : n.after = []) (C : Clock) (F O : Fns) (X : GoogleSql.Core.Site → Callee → Args → Except Err Table) (H : FullTables U) (hw : H GoogleSql.Core.workName = none)
     {st : Option Thing} (hst : Relation st) {look : Look} (hlook : look.object n.name = objectOf st) :
-    ∃ S : Setup U, S.look = look ∧ S.nodes = [n] ∧ S.tables = H ∧ Lawful cs look [n] S.site S.nature ∧ IsRun S.site look [n] S.record ∧ (∀ d, ¬ S.nature.departs d) ∧ S.site.start (.table n.name) = some st ∧
-      (∀ u, S.nature.full u = H ∧ S.nature.time u = C ∧ ∀ k, S.answers k u = ⟨⟨C, F.mix O⟩, X⟩) ∧ (∀ k, S.world k = ⟨fun _ => C, F, X, fun _ => O⟩) ∧ ∃ u, S.Stands n.name u := by
+    ∃ S : Setup U, S.look = look ∧ S.nodes = [n] ∧ S.target = n.name ∧ S.tables = H ∧ S.Behind ∧ S.Timed ∧ Lawful cs look [n] S.site S.nature ∧ IsRun S.site look [n] S.record ∧ (∀ d, ¬ S.nature.departs d) ∧ S.site.start (.table n.name) = some st ∧
+      (∀ u, S.nature.full u = H ∧ S.nature.time u = C ∧ ∀ k, S.answers k u = ⟨⟨C, F.mix O⟩, X⟩) ∧ S.world = ⟨fun _ => C, F, X, fun _ => O⟩ := by
   let x : Nature U := ⟨fun _ => C, F, fun _ _ => O, fun _ _ => X, fun _ => O, fun _ => X, fun _ => H, fun _ => False⟩
   let s : Site :=
-    { world := fun k => ⟨fun _ => none, fun _ _ _ _ => False, fun _ _ _ => functions cs C (F.mix O) X k, fun _ => False, fun _ _ => .unknown, fun _ _ _ _ => False, fun _ _ => False⟩
+    { world := fun k => ⟨fun _ => none, fun _ _ _ _ => False, fun _ _ _ => functions cs C (F.mix O) X k, fun _ => False, fun _ _ => .unknown, fun _ _ _ _ => False, fun _ _ => False, fun _ _ _ => False⟩
       reader := fun _ => functions cs C (F.mix O) X ""
       outer := fun _ => H.stored
+      gone := fun _ _ _ => False
       start := fun k => if k = .table n.name then some st else none }
   have hfew : s.start.Few := ⟨[], fun m h => by rcases h with h | h <;> simp [s] at h⟩
   have hself : s.start (.table n.name) = some st := ite_eq_left rfl
@@ -54,12 +105,15 @@ theorem run_occurs (cs : List ContractDecl) {n : Node} (hn : n.after = []) (C : 
     have : m ∈ [n] := e ▸ List.mem_append_right _ (.head _)
     cases List.mem_singleton.1 this
     rw [hn] at hk; cases hk)
-  obtain ⟨c, hc⟩ : ∃ c, r n.name = some c := by
-    by_cases h : ∀ m ∈ [n], ¬ r.Stopped m.name
-    · obtain ⟨c, _, _, h, -⟩ := hr.whole h n (List.mem_singleton.2 rfl); exact ⟨c, h⟩
-    · simp only [List.mem_singleton, forall_eq, Classical.not_not] at h
-      obtain ⟨c, h, -⟩ := h; exact ⟨c, h⟩
-  refine ⟨⟨look, [n], s, x, r, H⟩, rfl, rfl, rfl, ⟨fun _ _ _ => Int.le_refl _, fun k t i => .refl _, fun _ => .refl _, fun u m rows h r => ?_, fun u r h => ?_, fun k => ?_, fun _ m hm => ?_⟩, hr, fun _ h => h, hself, fun _ => ⟨rfl, rfl, fun _ => rfl⟩, fun _ => rfl, _, c, 0, hc, rfl⟩
+  obtain ⟨u, hu⟩ := over_some hr
+  obtain ⟨h, hh⟩ := Classical.axiomOfChoice (holds_some hr u)
+  obtain ⟨f, hf⟩ := timed_some ⟨look, [n], s, x, r, n.name, u, h, H, fun _ => (none, 0)⟩
+  have hw' : ({ look := look, nodes := [n], site := s, nature := x, record := r, target := n.name, read := u, house := h, tables := H, speak := f } : Setup U).world = ⟨fun _ => C, F, X, fun _ => O⟩ := by
+    unfold Setup.world Setup.answers
+    congr
+    · funext k; cases (f k.node).1 <;> rfl
+    · funext k; cases (f k).1 <;> rfl
+  refine ⟨⟨look, [n], s, x, r, n.name, u, h, H, f⟩, rfl, rfl, rfl, rfl, ⟨hu, hh⟩, hf, ⟨fun _ _ _ => Int.le_refl _, fun k t i => .refl _, fun _ => .refl _, fun u m rows h r => ?_, fun u r h => ?_, fun _ _ _ h => h.elim, fun k => ?_, fun _ m hm => ?_⟩, hr, fun _ h => h, hself, fun _ => ⟨rfl, rfl, fun k => by cases k <;> rfl⟩, hw'⟩
   · show (∃ t, _ ∧ _) ↔ _
     dsimp only
     rw [show H m = some rows from h]
@@ -102,10 +156,17 @@ def Suits (i : Input) (all : List GoogleSql.Core.Contract) (c : Case) (w : Googl
 theorem premises_met {i : Input} {r : Report} {all : List GoogleSql.Core.Contract} {c : Case} (cs : List ContractDecl) {n : Node} (hn : n.after = []) (C : Clock) (F O : Fns)
     (X : GoogleSql.Core.Site → Callee → Args → Except Err Table) (H : FullTables U) (hw : H GoogleSql.Core.workName = none) {st : Option Thing} (hst : Relation st) {look : Look} (hlook : look.object n.name = objectOf st)
     (hp : ∀ p ∈ printedPremises i r, Suits i all c ⟨⟨C, F.mix O⟩, X⟩ ⟨fun _ => C, F, X, fun _ => O⟩ H n.name st p) :
-    ∃ S : Setup U, S.look = look ∧ S.nodes = [n] ∧ S.tables = H ∧ S.site.start (.table n.name) = some st ∧ Lawful cs S.look S.nodes S.site S.nature ∧
-      Happens S.site S.look S.nodes (said (printedPremises i r)) S.nature S.record ∧ (∀ p ∈ printedPremises i r, S.Means i all c p) ∧ ∀ ts, S.Names ts := by
-  obtain ⟨S, rfl, h2, rfl, h4, h5, h6, h7, h8, h9, u, h10⟩ := run_occurs cs hn C F O X H hw hst hlook
-  refine ⟨S, rfl, h2, rfl, h7, h2 ▸ h4, h2 ▸ .inl h5, fun p hp' => ?_, fun ts => ⟨fun t _ => .inl ⟨_, u, h10, by rw [(h8 u).1]⟩, hw⟩⟩
+    ∃ S : Setup U, S.look = look ∧ S.nodes = [n] ∧ S.target = n.name ∧ S.tables = H ∧ S.Behind ∧ S.Timed ∧ S.site.start (.table n.name) = some st ∧ Lawful cs S.look S.nodes S.site S.nature ∧
+      Happens S.site S.look S.nodes (said (printedPremises i r)) S.nature S.record ∧ (∀ p ∈ printedPremises i r, S.Means i all c p) ∧ ∀ ts, S.Names ts [] [] := by
+  obtain ⟨S, rfl, h2, h3, rfl, hb, ht, h4, h5, h6, h7, h8, h9⟩ := run_occurs cs hn C F O X H hw hst hlook
+  refine ⟨S, rfl, h2, h3, rfl, hb, ht, h7, h2 ▸ h4, h2 ▸ .inl h5, fun p hp' => ?_, fun ts => ⟨fun t _ => ?_, nofun, nofun, hw⟩⟩
+  rotate_left
+  · by_cases h : ∃ k u, S.Stands k u
+    · obtain ⟨k, u, h⟩ := h; exact .inl ⟨k, _, u, trivial, h, by rw [(h8 u).1]⟩
+    · refine .inr fun k P u _ h' => h ⟨k, u, ?_⟩
+      cases k with
+      | none => exact h'
+      | some k => obtain ⟨c, x, i, a, -, b⟩ := h'; exact ⟨c, x, i, a, trivial, b⟩
   have without : ∀ t, S.Without t := fun t d _ => h6 d
   have h := hp p hp'
   cases p with

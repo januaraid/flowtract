@@ -35,39 +35,39 @@ structure Parts (α : Type) where
   stmt : α → Original
   cond : α → Expr
 
-/-- 意味: 読んだ文と条件が `W` のとおりにすることは、読んだ文と式の結果であること。`E` は、テーブルが前からあるか、`S` は、前の内容。文の後、次の文までに、`G` の許す行が消えていてよい。 -/
+/-- 意味: 読んだ文と条件が `W` のとおりにすることは、読んだ文と式の結果であること。`E` は、テーブルが前からあるか、`S` は、前の内容。文と条件のそれぞれの始まる前に、`G` の許す行が消えていてよい。 -/
 structure Parts.Does {α : Type} (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) (G : Meaning → String → List Value → Prop) (W : World α State) : Prop where
-  on : ∀ a s t, R.read a → W.step a s (.on t) → ∃ u, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.ok u) ∧ (R.stmt a).Fades (G (R.meaning a)) u t
-  fail : ∀ a s t, R.read a → W.step a s (.fail t) → ∃ e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.error e)
-  test : ∀ c s b, R.read c → W.test c s b → ∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b
+  on : ∀ a s t, R.read a → W.step a s (.on t) → ∃ u, s.Worn (G (R.meaning a)) u ∧ Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) u (R.stmt a) (.ok t)
+  fail : ∀ a s t, R.read a → W.step a s (.fail t) → ∃ u e, s.Worn (G (R.meaning a)) u ∧ Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) u (R.stmt a) (.error e)
+  test : ∀ c s b t, R.read c → W.test c s b t → s.Worn (G (R.meaning c)) t ∧
+    ∃ r, Expr.Ev ((R.meaning c).reading (t.values (R.vars c))) (.mk (t.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b
 
 /-- 意味: 読んだ文と条件が、読んだとおりにすることだけをする動作。文の結果は、その文に許される結果、条件の値は、その式に許される値である。結果の無い状態では、何もしない。
-`E` は、テーブルが前からあるか、`S` は、前の内容、`G` は、文の後に消えていてよい行。 -/
+`E` は、テーブルが前からあるか、`S` は、前の内容、`G` は、文と条件の始まる前に消えていてよい行。 -/
 def Parts.exactly {α : Type} (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) (G : Meaning → String → List Value → Prop) : World α State where
   step a s o := match o with
-    | .on t => ∃ u, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.ok u) ∧ (R.stmt a).Fades (G (R.meaning a)) u t
-    | .fail t => t = s ∧ ∃ e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.error e)
-  test c s b := ∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b
+    | .on t => ∃ u, s.Worn (G (R.meaning a)) u ∧ Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) u (R.stmt a) (.ok t)
+    | .fail t => s.Worn (G (R.meaning a)) t ∧ ∃ e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) t (R.stmt a) (.error e)
+  test c s b t := s.Worn (G (R.meaning c)) t ∧ ∃ r, Expr.Ev ((R.meaning c).reading (t.values (R.vars c))) (.mk (t.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b
 
 /-- **What the statements do, and nothing else, is a behaviour that `Parts.Does` accepts**, whatever the script is: also where a condition is a variable, which has no value in
 some states. So a theorem with the premise `R.Does E S G W` speaks about every script, and about all that its statements can do.
-No row goes between a condition and the branch behind it here (`test` leaves the state as it is), and two statements with the same meaning share one set of rows `G`.
+Rows can go before every statement and before every condition; the state behind a condition is the one in which it was computed, so the rows are gone for its branch too.
+Two statements with the same meaning share one set of rows `G`.
 
 題名: 読んだ文と条件に許されることだけをし、許されることはどれもする動作は、どのスクリプトにもあり、読んだとおりの動作として認められる
-
-述べていないこと: 条件を計算した後、その先の部分の最初の文までに、行が期限で消えること。
 
 変数:
 * `R` — 書かれた文と条件の、読んだもの
 * `E` — テーブルが前からあるか
 * `S` — 前の内容
-* `G` — 文の後、次の文までに、消えていてよい行 -/
+* `G` — 文と条件の始まる前に、消えていてよい行 -/
 theorem Parts.exactly_does {α : Type} (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) (G : Meaning → String → List Value → Prop) : R.Does E S G (R.exactly E S G) ∧
-    (∀ a s u t, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.ok u) → (R.stmt a).Fades (G (R.meaning a)) u t → (R.exactly E S G).step a s (.on t)) ∧
-    (∀ a s e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.error e) → (R.exactly E S G).step a s (.fail s)) ∧
-    ∀ c s r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r →
-      (R.exactly E S G).test c s (tested r) :=
-  ⟨⟨fun _ _ _ _ h => h, fun _ _ _ _ h => h.2, fun _ _ _ _ h => h⟩, fun _ _ u _ h1 h2 => ⟨u, h1, h2⟩, fun _ _ e h => ⟨rfl, e, h⟩, fun _ _ r h => ⟨r, h, rfl⟩⟩
+    (∀ a s u t, s.Worn (G (R.meaning a)) u → Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) u (R.stmt a) (.ok t) → (R.exactly E S G).step a s (.on t)) ∧
+    (∀ a s u e, s.Worn (G (R.meaning a)) u → Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) u (R.stmt a) (.error e) → (R.exactly E S G).step a s (.fail u)) ∧
+    ∀ c s t r, s.Worn (G (R.meaning c)) t → Expr.Ev ((R.meaning c).reading (t.values (R.vars c))) (.mk (t.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r →
+      (R.exactly E S G).test c s (tested r) t :=
+  ⟨⟨fun _ _ _ _ h => h, fun _ _ t _ ⟨h1, e, h2⟩ => ⟨t, e, h1, h2⟩, fun _ _ _ _ _ h => h⟩, fun _ _ u _ h1 h2 => ⟨u, h1, h2⟩, fun _ _ _ e h1 h2 => ⟨h1, e, h2⟩, fun _ _ _ r h1 h => ⟨h1, r, h, rfl⟩⟩
 
 /-! ## What is known between two statements -/
 
@@ -621,7 +621,10 @@ section
 variable {α : Type} {R : Parts α} {W : World α State} {p q : Place} {s s' : State} {f : Flags}
 
 theorem one_step {M : Meaning} {τ : VarTypes} {w : Original} {st st' : State} (h : Original.Step M τ E (S M) st w (.ok st')) :
-    Original.Wears E S G st [(M, τ, w)] (st', none) := .next h .refl .done
+    Original.Wears E S G st [(M, τ, w)] (st', none) := .next .refl h .done
+
+theorem one_lost {M : Meaning} {τ : VarTypes} {w : Original} {st st0 st' : State} (hg : st.Worn (G M) st0) (h : Original.Step M τ E (S M) st0 w (.ok st')) :
+    Original.Wears E S G st [(M, τ, w)] (st', none) := .next hg h .done
 
 /-- The same values for the variables, if the lookups are the same. -/
 theorem lookup_front {n : String} {K : Option (List (List Value))} {st : State} (h : st.lookup n = some K) (m : String) : ((n, K) :: st : State).lookup m = st.lookup m := by
@@ -682,22 +685,26 @@ include hP
 
 /-- A statement that is run. `w`: the statement with its condition. -/
 theorem run_ok (hR : R.Does E S G W) {a : α} {τ : VarTypes} {w : Original} (hd : R.read a) (hi : p.Now name P E S s s' f) (ht : (R.vars a).More τ)
-    (hb : w.isBeside = (R.stmt a).isBeside) (hG : q.vars.Steady G)
-    (hw : ∀ res, Original.Step (R.meaning a) τ E (S (R.meaning a)) s' (R.stmt a) res → Original.Step (R.meaning a) τ E (S (R.meaning a)) s' w res)
+    (hG : p.vars.Steady G)
+    (hw : ∀ {s s'}, p.Now name P E S s s' f → ∀ res, Original.Step (R.meaning a) τ E (S (R.meaning a)) s' (R.stmt a) res → Original.Step (R.meaning a) τ E (S (R.meaning a)) s' w res)
     (hg : w.Goes p τ q.vars q.tables) (ha : (R.stmt a).Apart name P p q) (hF : ∀ i, P (name i) = true) {o : Option State} (he : Reach (W.step a s) o) :
     Matches name P E S G q s' [(R.meaning a, τ, w)] (o.map fun s => (s, f)) := by
   have hc : match R.stmt a with | .set _ => True | .setIf .. => False | .other c => ∀ n ∈ c.writes ++ c.dropped, P n = false := by
     have := ha.own; split <;> simp_all
-  have key := Original.Step.wider (w := R.stmt a) (M := R.meaning a) hi.more hP ht hc
   obtain ⟨x, hx, rfl⟩ := he
   cases x with
   | fail u =>
-    obtain ⟨e, h1⟩ := hR.fail a s u hd hx
-    exact ⟨s', e, .stop (hw _ (key.2 e h1))⟩
+    obtain ⟨u, e, hf, h1⟩ := hR.fail a s u hd hx
+    obtain ⟨u', hf', hi⟩ := hi.worn hf fun n ty hn r => hG n ty hn _ r
+    exact ⟨u', e, .stop hf' (hw hi _ ((Original.Step.wider (w := R.stmt a) (M := R.meaning a) hi.more hP ht hc).2 e h1))⟩
   | on u =>
-    obtain ⟨u, hx, hf⟩ := hR.on a s u hd hx
+    obtain ⟨s0, hf, hx⟩ := hR.on a s u hd hx
+    obtain ⟨s0', hf', hi⟩ := hi.worn hf fun n ty hn r => hG n ty hn _ r
+    clear hf
+    generalize s0 = s at *
+    have key := Original.Step.wider (w := R.stmt a) (M := R.meaning a) hi.more hP ht hc
     obtain ⟨l, rfl, h1, h2, h3⟩ := key.1 u hx
-    have h4 := hw _ h1
+    have h4 := hw hi _ h1
     obtain ⟨h5, h6⟩ := hg.keeps hi.settled hi.ready h4
     -- which names the statement gives a content
     have own : ∀ n, l.lookup n ≠ none → (∀ i, n ≠ name i) ∧ (P n = true → n ∈ q.made) := by
@@ -713,7 +720,8 @@ theorem run_ok (hR : R.Does E S G W) {a : α} {τ : VarTypes} {w : Original} (hd
         rw [hs] at h7
         have h8 := h7 n (h3 c hs n hn)
         exact ⟨fun i e => by rw [e, hF i] at h8; exact Bool.noConfusion h8, fun h => by rw [h] at h8; cases h8⟩
-    have now : q.Now name P E S (l ++ s) (l ++ s') f := by
+    refine ⟨_, one_lost hf' h4, ?_⟩
+    have now : q.Now name P E S (l ++ s) (l ++ s0') f := by
      refine ⟨hi.more.app l, fun i => ?_, fun n hn hm => ?_, fun i hq => ?_, h5, h6⟩
      · rw [lookup_app, hi.own i]
        cases hl : l.lookup (name i) with
@@ -726,12 +734,7 @@ theorem run_ok (hR : R.Does E S G W) {a : α} {τ : VarTypes} {w : Original} (hd
      · cases hl : l.lookup (name i) with
        | none => exact (hi.flag i (ha.flags i hq)).same (by rw [lookup_app, hl]; rfl)
        | some => exact absurd rfl ((own _ (by rw [hl]; nofun)).1 i)
-    unfold Original.Fades at hf
-    split at hf
-    · cases hf; exact ⟨_, one_step h4, now⟩
-    · rename_i hn
-      obtain ⟨t', h7, h8⟩ := now.worn hf fun n ty hn r => hG n ty hn _ r
-      exact ⟨t', .next h4 (by unfold Original.Fades; rw [hb, ite_eq_right hn]; exact h7) .done, h8⟩
+    exact now
 
 omit hP in
 /-- A statement that is not run, or that only looks. -/
@@ -746,14 +749,18 @@ theorem rest_ok {M : Meaning} {τ : VarTypes} {w : Original} {t : State} (hi : p
   · exact (hi.flag i (hq i hi')).same e
   · exact absurd rfl (e i)
 
-theorem test_more (hR : R.Does E S G W) {c : α} {τ : VarTypes} (hd : R.read c) (hi : s.More P E S s') (ht : (R.vars c).More τ) {b : Option Bool} (h : W.test c s b) :
+theorem test_more {c : α} {τ : VarTypes} (hi : s.More P E S s') (ht : (R.vars c).More τ) {b : Option Bool}
+    (h : ∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b) :
     ∃ r, Expr.Ev ((R.meaning c).reading (s'.values τ)) (.mk (s'.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b := by
-  obtain ⟨r, h1, h2⟩ := hR.test c s b hd h
+  obtain ⟨r, h1, h2⟩ := h
   exact ⟨r, h1.wider (hi.reading ht _) (.mk (fun _ => .mk (s'.tables (S (R.meaning c))) []) (fun _ _ => hi.tables hP _) nofun nofun), h2⟩
 
-theorem test_ok (hR : R.Does E S G W) {c : α} {τ : VarTypes} (hd : R.read c) (hi : p.Now name P E S s s' f) (ht : (R.vars c).More τ) {b : Option Bool} (h : W.test c s b) :
-    ∃ r, Expr.Ev ((R.meaning c).reading (s'.values τ)) (.mk (s'.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b :=
-  test_more hP hR hd hi.more ht h
+theorem test_ok (hR : R.Does E S G W) {c : α} {τ : VarTypes} (hd : R.read c) (hi : p.Now name P E S s s' f) (ht : (R.vars c).More τ) (hG : p.vars.Steady G) {b : Option Bool} {t : State} (h : W.test c s b t) :
+    ∃ t', s'.Worn (G (R.meaning c)) t' ∧ p.Now name P E S t t' f ∧
+      ∃ r, Expr.Ev ((R.meaning c).reading (t'.values τ)) (.mk (t'.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b :=
+  let ⟨h1, h2⟩ := hR.test c s b t hd h
+  let ⟨t', h3, h4⟩ := hi.worn h1 fun n ty hn r => hG n ty hn _ r
+  ⟨t', h3, h4, test_more hP h4.more ht h2⟩
 
 omit hP in
 /-- A variable of a branch gets NULL before the branch is reached. -/
@@ -842,17 +849,17 @@ include hF in
 theorem Control.Op.For.ok (hR : R.Does E S G W) (hN : ∀ i j, name i = name j → i = j) {op : Control.Op α} {ws : List (Meaning × VarTypes × Original)}
     (h : Control.Op.For R name P p op ws q) : p.vars.Steady G → SteadyValues G ws → ∀ {s'}, p.Now name P E S s s' f → ∀ {o : Option (State × Flags)}, op.Ends W (s, f) o → Matches name P E S G q s' ws o := by
   -- the variable of a condition
-  have opens : ∀ {p : Place} {s' : State} {M : Meaning} {τ : VarTypes} {w : Original} {g : Option Nat} {res}, p.Now name P E S s s' f → w.gates = true → Guards p g → opened f g = true →
+  have opens : ∀ {p : Place} {s s' : State} {M : Meaning} {τ : VarTypes} {w : Original} {g : Option Nat} {res}, p.Now name P E S s s' f → w.gates = true → Guards p g → opened f g = true →
       Original.Step M τ E (S M) s' w res → Original.Step M τ E (S M) s' (w.when (g.map name)) res := by
-    intro p s' M τ w g res hi hw hg ho h
+    intro p s s' M τ w g res hi hw hg ho h
     cases g with
     | none => exact h
     | some g =>
       obtain ⟨l, h1, h2⟩ := (hi.flag g (hg g rfl)).rows (S M)
       exact when_open hw h1 (h2.2 ho) h
-  have shuts : ∀ {p : Place} {s' : State} {M : Meaning} {τ : VarTypes} {x : Command} {g : Option Nat}, p.Now name P E S s s' f → x.kept = some [] → x.writes = [] → Guards p g →
+  have shuts : ∀ {p : Place} {s s' : State} {M : Meaning} {τ : VarTypes} {x : Command} {g : Option Nat}, p.Now name P E S s s' f → x.kept = some [] → x.writes = [] → Guards p g →
       opened f g = false → Original.Step M τ E (S M) s' ((Original.other x).when (g.map name)) (.ok s') := by
-    intro p s' M τ x g hi hk hw hg ho
+    intro p s s' M τ x g hi hk hw hg ho
     cases g with
     | none => cases ho
     | some g =>
@@ -885,10 +892,10 @@ theorem Control.Op.For.ok (hR : R.Does E S G W) (hN : ∀ i j, name i = name j �
     obtain ⟨b', n, e1, e2, h⟩ := Aim.permits (E := E) (T := T) (st := st) (τ := τ) h3 h1 (f := st.isTrue) (out := some (some !v))
       (by intro n hn; cases List.mem_singleton.1 hn; rw [isTrue_of (.inl h5)]; exact flag_value h4 h5) (by show _ = _; rw [isTrue_of (.inl h5)])
     cases e1; rw [h2] at e2; cases e2; exact h
-  have finish : ∀ {p q : Place} {s' t : State} {k : Nat} {v w : Bool}, p.Now name P E S s s' f → k ∉ p.flags → k + 1 ∉ p.flags → (∀ i ∈ q.flags, i ∈ p.flags ∨ i = k ∨ i = k + 1) →
+  have finish : ∀ {p q : Place} {s s' t : State} {k : Nat} {v w : Bool}, p.Now name P E S s s' f → k ∉ p.flags → k + 1 ∉ p.flags → (∀ i ∈ q.flags, i ∈ p.flags ∨ i = k ∨ i = k + 1) →
       (∀ n ∈ p.made, n ∈ q.made) → Marks t (name k) v → Marks t (name (k + 1)) w → (∀ n, n ≠ name k → n ≠ name (k + 1) → t.lookup n = s'.lookup n) → t.Settled q.vars →
       q.tables.Hold E S t → q.Now name P E S s t (marked f k v w) := by
-    intro p q s' t k v w hi h1 h2 h3 h4 h5 h6 h7 h8 h9
+    intro p q s s' t k v w hi h1 h2 h3 h4 h5 h6 h7 h8 h9
     refine ⟨hi.more.put fun n => ?_, hi.own, fun n hn h => hi.fresh n hn fun h1 => h (h4 n h1), fun i hq => ?_, h8, h9⟩
     · by_cases e1 : n = name k
       · subst e1; exact .inr (.inl ⟨hi.own _, hF _⟩)
@@ -901,7 +908,7 @@ theorem Control.Op.For.ok (hR : R.Does E S G W) (hN : ∀ i j, name i = name j �
       · subst e2; simpa [marked] using h6
       have := (hi.flag i ((h3 i hq).resolve_right fun h => h.elim e1 e2)).same (h7 _ (fun e => e1 (hN _ _ e)) fun e => e2 (hN _ _ e))
       simpa [marked, e1, e2] using this
-  have same : ∀ {s' : State} n, s'.lookup n = s'.lookup n ∨ ((∀ i, n ≠ name i) ∧ ((s.lookup n = none ∧ P n = true) ∨
+  have same : ∀ {s s' : State} n, s'.lookup n = s'.lookup n ∨ ((∀ i, n ≠ name i) ∧ ((s.lookup n = none ∧ P n = true) ∨
       (s.lookup n = none ∧ E n = some true ∧ ∃ rows, s'.lookup n = some (some rows) ∧ ∀ M r, S M n r ↔ r = .ok (rows.map store)))) := fun _ => .inl rfl
   induction h with
   | skip => intro _ _ s' hi o he; cases he; exact ⟨s', .done, hi⟩
@@ -909,7 +916,7 @@ theorem Control.Op.For.ok (hR : R.Does E S G W) (hN : ∀ i j, name i = name j �
     intro hp hv s' hi o he
     simp only [Control.Op.Ends, opened] at he
     obtain ⟨t, he, rfl⟩ := he
-    exact run_ok hP hR hd hi h1 rfl (h2.steady hp (hv _ (by simp))) (fun _ h => h) h2 h3 hF he
+    exact run_ok hP hR hd hi h1 hp (fun _ _ h => h) h2 h3 hF he
   | blank h1 h2 h3 h4 h5 _ ih =>
     intro hp hv s' hi o he
     obtain ⟨t, h6, h7⟩ := blanked_ok hi h1 h2 h3 h4 h5
@@ -924,7 +931,7 @@ theorem Control.Op.For.ok (hR : R.Does E S G W) (hN : ∀ i j, name i = name j �
     | true =>
       rw [ho] at he
       obtain ⟨t, he, rfl⟩ := he
-      exact run_ok hP hR hd hi h3 (by rw [h1]) (h4.steady hp (hv _ (by simp))) (fun _ h => h1 ▸ h) h4 h5 hF he
+      exact run_ok hP hR hd hi h3 hp (fun _ _ h => h1 ▸ h) h4 h5 hF he
     | false =>
       rw [ho] at he; subst he
       have h6 := h5.own
@@ -937,8 +944,7 @@ theorem Control.Op.For.ok (hR : R.Does E S G W) (hN : ∀ i j, name i = name j �
     | true =>
       rw [ho] at he
       obtain ⟨t, he, rfl⟩ := he
-      obtain ⟨l, h6, h7⟩ := (hi.flag g h2).rows (S (R.meaning a))
-      exact run_ok hP hR hd hi h3 (by cases R.stmt a <;> rfl) (h4.steady hp (hv _ (by simp))) (fun _ h => when_open h1.gates h6 (h7.2 ho) h) h4 h5 hF he
+      exact run_ok hP hR hd hi h3 hp (fun hi _ h => let ⟨l, h6, h7⟩ := (hi.flag g h2).rows (S (R.meaning a)); when_open h1.gates h6 (h7.2 ho) h) h4 h5 hF he
     | false =>
       rw [ho] at he; subst he
       obtain ⟨t, h6, h7⟩ := shut_ok (M := R.meaning a) (τ := τ) hi h1 ho h2 h4.known h5 hF
@@ -946,7 +952,7 @@ theorem Control.Op.For.ok (hR : R.Does E S G W) (hN : ∀ i j, name i = name j �
   | @ask p g c want τ w _ hd h1 h2 h3 h4 h5 h6 h7 =>
     intro hp hv s' hi o he
     obtain ⟨x, rfl⟩ := looks h1 (by rintro y rfl; cases h1)
-    have key := fun out => Aim.permits (M := R.meaning c) (E := E) (T := S (R.meaning c)) (st := s') (τ := τ) h2 h1 (f := s'.isTrue) (out := out) nofun
+    have key := fun (s' : State) out => Aim.permits (M := R.meaning c) (E := E) (T := S (R.meaning c)) (st := s') (τ := τ) h2 h1 (f := s'.isTrue) (out := out) nofun
     simp only [Aim.Wants, Aim.Needs] at key
     simp only [Control.Op.Ends] at he
     cases ho : opened f g with
@@ -955,12 +961,13 @@ theorem Control.Op.For.ok (hR : R.Does E S G W) (hN : ∀ i j, name i = name j �
       exact rest_ok hi (shuts hi rfl rfl h3 ho) h5 h6 h7 same
     | true =>
       rw [ho] at he
-      rcases he with ⟨he, rfl⟩ | ⟨⟨b, hb, he⟩, rfl⟩
-      · obtain ⟨r, h8, h9⟩ := test_ok hP hR hd hi h4 he
-        exact rest_ok hi (opens hi rfl h3 ho (key (some none) ⟨r, h8, by simp [h9]⟩)) h5 h6 h7 same
-      · obtain ⟨r, h8, h9⟩ := test_ok hP hR hd hi h4 he
-        obtain ⟨d, h10⟩ := key none ⟨r, h8, by simp [h9, hb]⟩
-        exact ⟨s', d, .stop (opens hi rfl h3 ho h10)⟩
+      rcases he with ⟨t, he, rfl⟩ | ⟨⟨b, t, hb, he⟩, rfl⟩
+      · obtain ⟨t', hw, hi, r, h8, h9⟩ := test_ok hP hR hd hi h4 hp he
+        obtain ⟨u, h10, h11⟩ := rest_ok (G := G) hi (opens hi rfl h3 ho (key t' (some none) ⟨r, h8, by simp [h9]⟩)) h5 h6 h7 same
+        exact ⟨u, wears_after hw h10, h11⟩
+      · obtain ⟨t', hw, hi, r, h8, h9⟩ := test_ok hP hR hd hi h4 hp he
+        obtain ⟨d, h10⟩ := key t' none ⟨r, h8, by simp [h9, hb]⟩
+        exact ⟨t', d, .stop hw (opens hi rfl h3 ho h10)⟩
   | @raise p g a M τ w e _ h1 h2 h3 h5 h6 h7 =>
     intro hp hv s' hi o he
     obtain ⟨x, rfl⟩ := looks h1 (by rintro y rfl; cases h1)
@@ -972,74 +979,86 @@ theorem Control.Op.For.ok (hR : R.Does E S G W) (hN : ∀ i j, name i = name j �
     | true =>
       rw [ho] at he; subst he
       obtain ⟨d, h10⟩ := Aim.permits (M := M) (E := E) (T := S M) (st := s') (τ := τ) h2 h1 (f := s'.isTrue) (out := none) nofun rfl
-      exact ⟨s', d, .stop (opens hi rfl h3 ho h10)⟩
+      exact ⟨s', d, .stop .refl (opens hi rfl h3 ho h10)⟩
   | @flag p k c τ a M τ' b e m q hd h1 h2 h3 h5 h6 h7 h8 h9 h11 h12 h13 h14 h15 h16 =>
     intro hp hv s' hi o he
     simp only [Control.Op.Ends, opened] at he
-    rcases he with ⟨he, rfl⟩ | ⟨v, he, rfl⟩
-    · obtain ⟨r, h17, h18⟩ := test_ok hP hR hd hi h5 he
+    rcases he with ⟨⟨t, he⟩, rfl⟩ | ⟨v, t, he, rfl⟩
+    · obtain ⟨s', hw, hi, r, h17, h18⟩ := test_ok hP hR hd hi h5 hp he
       obtain ⟨d, h19⟩ := Aim.permits (E := E) (T := S (R.meaning c)) h3 h1 (f := s'.isTrue) (out := none) nofun ⟨r, h17, by simp [h18]⟩
-      exact ⟨s', d, .stop h19⟩
-    · obtain ⟨r, h17, h18⟩ := test_ok hP hR hd hi h5 he
+      exact ⟨s', d, .stop hw h19⟩
+    · obtain ⟨s', hw, hi, r, h17, h18⟩ := test_ok hP hR hd hi h5 hp he
       have h19 := first h1 h2 h3 h17 h18
       have h20 := second (T := S M) (st := (name k, some [[some (.bool v)]]) :: s') h7 h8 h9 h11 (v := v) (by simp)
       obtain ⟨h21, h22⟩ := h6.keeps hi.settled hi.ready h19
       obtain ⟨h23, h24⟩ := h12.keeps h21 h22 h20
-      exact ⟨_, .next h19 .refl (one_step h20), finish hi h13 h14 h15 h16 (.inl (by simp [List.lookup_cons, apart])) (.inl (by simp))
+      exact ⟨_, .next hw h19 (one_step h20), finish hi h13 h14 h15 h16 (.inl (by simp [List.lookup_cons, apart])) (.inl (by simp))
         (fun n e1 e2 => by simp [List.lookup_cons, beq_eq_false_iff_ne.2 e1, beq_eq_false_iff_ne.2 e2]) h23 h24⟩
   | @flagIf p g k c M1 τ1 d1 τ a M2 τ2 d2 M τ' b e m1 m2 m3 q hd hg b1 b2 b3 h1 h2 h3 h5 h6 c1 c2 c3 h7 h8 h9 h11 h12 h13 h14 h15 h16 =>
     intro hp hv s' hi o he
     have ng : name g ≠ name k := fun e => h13 (hN _ _ e ▸ hg)
     have ng' : name g ≠ name (k + 1) := fun e => h14 (hN _ _ e ▸ hg)
     have w1 := blank_one (M := M1) (τ := τ1) (E := E) (T := S M1) (st := s') b1 b2
-    obtain ⟨x1, y1⟩ := b3.keeps hi.settled hi.ready w1
-    have mg1 : Marks ((name k, some [[none]]) :: s') (name g) (f g) := (hi.flag g hg).same (by rw [List.lookup_cons, beq_eq_false_iff_ne.2 ng])
-    obtain ⟨l1, o1, o2⟩ := mg1.rows (S (R.meaning c))
+    have mark : ∀ {s s'}, p.Now name P E S s s' f → Marks ((name k, some [[none]]) :: s') (name g) (f g) := fun hi => (hi.flag g hg).same (by rw [List.lookup_cons, beq_eq_false_iff_ne.2 ng])
+    -- the first variable has its NULL; then the condition is computed, perhaps on fewer rows
+    have front : ∀ {t' : State}, s'.Worn (G (R.meaning c)) t' → State.Worn (G (R.meaning c)) ((name k, some [[none]]) :: s') ((name k, some [[none]]) :: t') := fun h n => by
+      rw [List.lookup_cons, List.lookup_cons]; split
+      · exact .inl rfl
+      · exact h n
     simp only [Control.Op.Ends, opened] at he
     -- the second variable, whatever the first one is
-    have rest : ∀ {v w : Bool} {K : Option (List (List Value))}, Original.Step (R.meaning c) τ E (S (R.meaning c)) ((name k, some [[none]]) :: s') (.setIf (name g) a)
-        (.ok ((name k, K) :: (name k, some [[none]]) :: s')) → Marks ((name k, K) :: s') (name k) v → (f g = true → K = some [[some (.bool v)]] ∧ w = !v) → (f g = false → w = false) →
+    have rest : ∀ {s t' : State}, s'.Worn (G (R.meaning c)) t' → p.Now name P E S s t' f → ∀ {v w : Bool} {K : Option (List (List Value))},
+        Original.Step (R.meaning c) τ E (S (R.meaning c)) ((name k, some [[none]]) :: t') (.setIf (name g) a) (.ok ((name k, K) :: (name k, some [[none]]) :: t')) → Marks ((name k, K) :: t') (name k) v → (f g = true → K = some [[some (.bool v)]] ∧ w = !v) → (f g = false → w = false) →
         Matches name P E S G q s' [(M1, τ1, .set d1), (R.meaning c, τ, .setIf (name g) a), (M2, τ2, .set d2), (M, τ', .setIf (name g) b)] (some (s, marked f k v w)) := by
-      intro v w K w2 mk ht hf
+      intro s t' hw hi v w K w2 mk ht hf
+      obtain ⟨x1, y1⟩ := b3.keeps hi.settled hi.ready (blank_one (M := M1) (τ := τ1) (E := E) (T := S M1) (st := t') b1 b2)
+      have mg1 := mark hi
       obtain ⟨x2, y2⟩ := h6.keeps x1 y1 w2
-      have w3 := blank_one (M := M2) (τ := τ2) (E := E) (T := S M2) (st := (name k, K) :: (name k, some [[none]]) :: s') c1 c2
+      have w3 := blank_one (M := M2) (τ := τ2) (E := E) (T := S M2) (st := (name k, K) :: (name k, some [[none]]) :: t') c1 c2
       obtain ⟨x3, y3⟩ := c3.keeps x2 y2 w3
-      have mg3 : Marks ((name (k + 1), some [[none]]) :: (name k, K) :: (name k, some [[none]]) :: s') (name g) (f g) :=
+      have mg3 : Marks ((name (k + 1), some [[none]]) :: (name k, K) :: (name k, some [[none]]) :: t') (name g) (f g) :=
         mg1.same (by simp [List.lookup_cons, beq_eq_false_iff_ne.2 ng, beq_eq_false_iff_ne.2 ng'])
       obtain ⟨l3, o3, o4⟩ := mg3.rows (S M)
-      have mk' : ∀ {L}, Marks ((name (k + 1), L) :: (name (k + 1), some [[none]]) :: (name k, K) :: (name k, some [[none]]) :: s') (name k) v := fun {L} =>
+      have mk' : ∀ {L}, Marks ((name (k + 1), L) :: (name (k + 1), some [[none]]) :: (name k, K) :: (name k, some [[none]]) :: t') (name k) v := fun {L} =>
         mk.same (by simp [List.lookup_cons, apart])
       have other : ∀ {L} n, n ≠ name k → n ≠ name (k + 1) →
-          ((name (k + 1), L) :: (name (k + 1), some [[none]]) :: (name k, K) :: (name k, some [[none]]) :: s' : State).lookup n = s'.lookup n := fun n e1 e2 => by
+          ((name (k + 1), L) :: (name (k + 1), some [[none]]) :: (name k, K) :: (name k, some [[none]]) :: t' : State).lookup n = t'.lookup n := fun n e1 e2 => by
         simp [List.lookup_cons, beq_eq_false_iff_ne.2 e1, beq_eq_false_iff_ne.2 e2]
       cases ho : f g with
       | true =>
         obtain ⟨rfl, rfl⟩ := ht ho
-        have w4 := when_open (f := name g) rfl o3 (o4.2 ho) (second (T := S M) (v := v) (st := (name (k + 1), some [[none]]) :: (name k, some [[some (.bool v)]]) :: (name k, some [[none]]) :: s') h7 h8 h9 h11
+        have w4 := when_open (f := name g) rfl o3 (o4.2 ho) (second (T := S M) (v := v) (st := (name (k + 1), some [[none]]) :: (name k, some [[some (.bool v)]]) :: (name k, some [[none]]) :: t') h7 h8 h9 h11
           (by simp [List.lookup_cons, apart]))
         obtain ⟨x4, y4⟩ := h12.keeps x3 y3 w4
-        exact ⟨_, .next w1 .refl (.next w2 .refl (.next w3 .refl (one_step w4))), finish hi h13 h14 h15 h16 mk' (.inl (by simp)) other x4 y4⟩
+        exact ⟨_, .next .refl w1 (.next (front hw) w2 (.next .refl w3 (one_step w4))), finish hi h13 h14 h15 h16 mk' (.inl (by simp)) other x4 y4⟩
       | false =>
         cases hf ho
         have w4 := shut_one (M := M) (τ := τ') (E := E) o3 (fun h => by rw [o4.1 h] at ho; cases ho) h8 (v := some [[none]]) (by simp)
         obtain ⟨x4, y4⟩ := h12.keeps x3 y3 w4
-        exact ⟨_, .next w1 .refl (.next w2 .refl (.next w3 .refl (one_step w4))), finish hi h13 h14 h15 h16 mk' (.inr ⟨rfl, by simp⟩) other x4 y4⟩
+        exact ⟨_, .next .refl w1 (.next (front hw) w2 (.next .refl w3 (one_step w4))), finish hi h13 h14 h15 h16 mk' (.inr ⟨rfl, by simp⟩) other x4 y4⟩
     cases ho : f g with
     | false =>
       rw [ho] at he; subst he
-      exact rest (shut_one o1 (fun h => by rw [o2.1 h] at ho; cases ho) h2 (v := some [[none]]) (by simp)) (.inr ⟨rfl, by simp⟩) (fun h => by rw [ho] at h; cases h) fun _ => rfl
+      obtain ⟨l1, o1, o2⟩ := (mark hi).rows (S (R.meaning c))
+      exact rest .refl hi (shut_one o1 (fun h => by rw [o2.1 h] at ho; cases ho) h2 (v := some [[none]]) (by simp)) (.inr ⟨rfl, by simp⟩) (fun h => by rw [ho] at h; cases h) fun _ => rfl
     | true =>
       rw [ho] at he
-      have more : s.More P E S ((name k, some [[none]]) :: s') := hi.more.put fun n => by
+      have more : ∀ {s s'}, p.Now name P E S s s' f → s.More P E S ((name k, some [[none]]) :: s') := fun hi => hi.more.put fun n => by
         by_cases e : n = name k
         · subst e; exact .inr (.inl ⟨hi.own _, hF _⟩)
         · exact .inl (by rw [List.lookup_cons, beq_eq_false_iff_ne.2 e])
-      rcases he with ⟨he, rfl⟩ | ⟨v, he, rfl⟩
-      · obtain ⟨r, h17, h18⟩ := test_more hP hR hd more h5 he
-        obtain ⟨d, h19⟩ := Aim.permits (E := E) (T := S (R.meaning c)) h3 h1 (f := s'.isTrue) (out := none) nofun ⟨r, h17, by simp [h18]⟩
-        exact ⟨_, d, .next w1 .refl (.stop (when_open (f := name g) rfl o1 (o2.2 ho) h19))⟩
-      · obtain ⟨r, h17, h18⟩ := test_more hP hR hd more h5 he
-        exact rest (when_open (f := name g) rfl o1 (o2.2 ho) (first h1 h2 h3 h17 h18)) (.inl (by simp)) (fun _ => ⟨rfl, rfl⟩) fun h => by rw [ho] at h; cases h
+      rcases he with ⟨⟨t, he⟩, rfl⟩ | ⟨v, t, he, rfl⟩
+      · obtain ⟨e1, e2⟩ := hR.test c s none t hd he
+        obtain ⟨t', hw, hi⟩ := hi.worn e1 fun n ty hn r => hp n ty hn _ r
+        obtain ⟨l1, o1, o2⟩ := (mark hi).rows (S (R.meaning c))
+        obtain ⟨r, h17, h18⟩ := test_more hP (more hi) h5 e2
+        obtain ⟨d, h19⟩ := Aim.permits (E := E) (T := S (R.meaning c)) h3 h1 (f := t'.isTrue) (out := none) nofun ⟨r, h17, by simp [h18]⟩
+        exact ⟨_, d, .next .refl w1 (.stop (front hw) (when_open (f := name g) rfl o1 (o2.2 ho) h19))⟩
+      · obtain ⟨e1, e2⟩ := hR.test c s (some v) t hd he
+        obtain ⟨t', hw, hi⟩ := hi.worn e1 fun n ty hn r => hp n ty hn _ r
+        obtain ⟨l1, o1, o2⟩ := (mark hi).rows (S (R.meaning c))
+        obtain ⟨r, h17, h18⟩ := test_more hP (more hi) h5 e2
+        exact rest hw hi (when_open (f := name g) rfl o1 (o2.2 ho) (first h1 h2 h3 h17 h18)) (.inl (by simp)) (fun _ => ⟨rfl, rfl⟩) fun h => by rw [ho] at h; cases h
 
 /-! ### The whole list -/
 
@@ -1072,7 +1091,7 @@ theorem Control.Op.All.ok (hR : R.Does E S G W) (hN : ∀ i j, name i = name j �
 * `P` — 条件の変数と、条件の下で宣言する変数の名前であること
 * `E` — テーブルが前からあるか
 * `S` — 前の内容
-* `G` — 文の後、次の文までに、消えていてよい行。変数の値は、消えない
+* `G` — 文と条件の始まる前に、消えていてよい行。変数の値は、消えない
 * `r` — 分岐のあるスクリプト
 * `ops` — 分岐の無い並び
 * `k` — 次に使える番号
