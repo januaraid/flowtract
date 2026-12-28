@@ -373,6 +373,7 @@ import Flowtract.Verify.Unheld
 import Flowtract.GoogleSql.Tree.Reads
 import Flowtract.GoogleSql.Tree.Say.Read
 import Flowtract.GoogleSql.Tree.Say.Numbers
+import Flowtract.GoogleSql.Tree.Say.Raw
 import Flowtract.GoogleSql.Tree.KeyedSet
 import Flowtract.GoogleSql.Tree.KeyedPivot
 import Flowtract.GoogleSql.Tree.KeyedWindows

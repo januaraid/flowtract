@@ -71,6 +71,12 @@
 
 定理の範囲は `TrustBoundary.lean` の「Scripts」に従う。ここでは残りだけを太字にする。
 
+スクリプトの文は 2 段で読む。まず、答えをそのまま写した `RawStmt` にし、次に、それから文のすること（`Command`）を作る。
+
+- 1 段目: 読めた文の答えは、その写しを公式の名前で言う（`raw_says`、規則についての `rawRule_says`。Say/Raw.lean）。INSERT・UPDATE・DELETE・MERGE・TRUNCATE・CREATE TABLE・CREATE FUNCTION・DROP・ASSERT・GRANT・REVOKE・ALTER の
+  すべての項目について述べる。比べる答えは、下の表のうち、読む前に答えへ書き入れるもの（関数の本体、変数のテーブル、既定のタイムゾーン）を入れた後のもの。設定の値、既定の値、関数の署名と本体は、写しのまま述べる。
+- **2 段目: 写しから `Command` を作る定義（列の対応、既定の値の意味、MERGE の句など）を、その定義を使わずに述べる関係は、まだ無い。1 つの答えの言う写しが 1 つしか無いことも、まだ示していない。**
+
 | 書くもの | 定義 | 定理 | 残り |
 |---|---|---|---|
 | IF・CASE・RAISE の `ASSERT` と条件 | Script/Control・Aim | `Control.flat_permits`・`item_aimed`・`written_permits` | |
