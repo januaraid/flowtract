@@ -13,7 +13,8 @@ once (`Rel.bases`). Shown here: no such list is longer than the number of differ
 * `momentsInBy_append`, `readInBy_append`, `refreshReads_append`, `sources_append`: `basesAfter` is what these functions carry. Each of them, given a pipeline
   in two parts, goes on in the second part with the lists `basesAfter` gives for the first.
 * `momentsInBy_small`, `readInBy_small`: both together, for the functions as they are run.
-* `viewReach_length`, `viewBases_length`, `viewRefersBy_length`: the other lists of this kind that `step` makes.
+* `Closure.basesAfter_length`: the same for `Closure.sources`, which speaks about a pipeline in one case.
+* `viewReach_length`, `viewBases_length`, `viewRefersBy_length`: the other lists of this kind.
 
 **From `step` to here.** `step` calls `run`, `run` calls `finished`, and `finished` calls `pastFault?` with the converted nodes; `pastFault?` calls
 `momentsInBy` with no list kept, and `oneMoment`, in whose place the compiled program runs `oneMomentBy` (`oneMoment_eq_by`), which calls `readInBy` with
@@ -90,6 +91,26 @@ theorem Closure.sources_append (target : String) : ∀ (es fs : Closure) (ms : V
   | (_, .result q d) :: es, fs, ms =>
     have ⟨l, h⟩ := sources_append target es fs ms
     ⟨d.readsBy (·.bases ms) q ++ l, (congrArg _ h).trans (List.append_assoc ..).symm⟩
+
+/-- 意味: 場合を 1 つに決めたパイプラインの問い合わせに書かれた、テーブルとビューの名前。どの名前も 1 回だけ挙げる。 -/
+def Closure.namesIn (es : Closure) : List String := (es.flatMap fun x => match x.2 with | .result q _ | .view q _ => q.tables).eraseDups
+
+/-- 題名: 閉包の処理が読むテーブルを求める間、ビューごとに持つ名前の数は、見終わったノードの問い合わせに書かれた、異なる名前の数を超えない -/
+theorem Closure.basesAfter_length (es : Closure) : ∀ y ∈ basesAfter [] es, y.2.length ≤ (namesIn es).length := by
+  have within {T : List String} : ∀ (es : Closure) {ms : ViewBases}, ms.Within T → (∀ x ∈ es, ∀ q c, x.2 = .view q c → ∀ t ∈ q.tables, t ∈ T) →
+      (basesAfter ms es).Within T := by
+    intro es
+    induction es with
+    | nil => exact fun h _ => h
+    | cons x es ih =>
+      obtain ⟨n, x⟩ := x
+      intro ms h hT
+      cases x with
+      | view q c => exact ih (List.forall_mem_cons.2 ⟨Rel.bases_within h q (hT _ (.head _) q c rfl), h⟩) fun x hx => hT x (.tail _ hx)
+      | result q c => exact ih h fun x hx => hT x (.tail _ hx)
+  intro y hy
+  have := within (T := namesIn es) es (ms := []) nofun (fun x hx q c e t ht => List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨x, hx, by rw [e]; exact ht⟩)) y hy
+  exact this.1.length_le_of_subset this.2
 
 end Flowtract.GoogleSql.Core
 
@@ -172,9 +193,9 @@ theorem readInBy_small (n : String) (pre : Stages) (x : String × Stage) (post :
 
 /-! ## The other lists of names below the views
 
-`step` makes three more lists of this kind: `viewReach` (the names of the readings, `readers?`), `viewBases` (a materialized view that may answer with older
-rows, `staleFault?`) and `viewRefersBy` (`repeated`, in whose place the compiled program runs `repeatedBy`; `repeated_run`). Each function returns its lists, so
-the bound can be said of the result. -/
+`step` makes two more lists of this kind: `viewReach` (the names of the readings, `readers?`) and `viewBases` (a materialized view that may answer with older
+rows, `staleFault?`). The premises of an answer need `viewRefersBy` (`repeated`, in whose place the compiled program runs `repeatedBy`; `repeated_run`). Each
+function returns its lists, so the bound can be said of the result. -/
 
 /-- 題名: 読み取りに名前を付けるためにビューごとに持つ名前の数は、ビューの問い合わせに書かれた、異なる名前の数を超えない -/
 theorem viewReach_length (es : GoogleSql.Tree.Stages) :
