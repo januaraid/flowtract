@@ -72,6 +72,11 @@ def Command.placeable (shared names : List String) (outs : List Fading) (E : Str
   outs.all fun f => !shared.contains f.table || !c.touches f.table || c.target?.any (·.name == f.table) ||
     c.creates.any fun x => x.1 == f.table && x.2.1 == .keep && E f.table == some true
 
+/-- 意味: 文の並びのどれも、テーブル `n` を、並びの中の文が初めて書くか消すまでは、読まないこと。`n` を初めて書く文も、それを読まない。 -/
+def unseen (n : String) : List Command → Bool
+  | [] => true
+  | c :: cs => c.only (· != n) && (c.touches n || unseen n cs)
+
 /-! ## A script: one table -/
 
 /-- 意味: 文の並びのどれもが、書き加えるものが足りるために要る形をしていること。`ws` は、ほかの者も書くテーブル、`es` は、読むだけのテーブルの消えうる行、`e` と `n` は、スクリプトのテーブルの期限と名前。
@@ -96,5 +101,16 @@ def planOf (names : List String) (age : String → Schema.Expiry) (outs : List F
 def planFits (names : List String) (outs : List Fading) (E : String → Option Bool) : Known → List Frame → Bool
   | _, [] => true
   | k, f :: fs => f.read.placeable [] names outs E k && (f.read.lossyAll f.within).sound && f.after.all (·.1.sound) && planFits names outs E (k.after [] f.read) fs
+
+theorem planOf_read {names : List String} {age : String → Schema.Expiry} {outs : List Fading} : ∀ (cs : List Command) (k : Known), (planOf names age outs k cs).map (·.read) = cs
+  | [], _ => rfl
+  | c :: cs, k => by rw [planOf, List.map_cons, planOf_read cs]
+
+/-- 題名: 期限で行が消えるテーブルが無ければ、何も書き加えない -/
+theorem planOf_none {age : String → Schema.Expiry} : ∀ (cs : List Command) (k : Known), (planOf [] age [] k cs).flatMap Frame.written = cs
+  | [], _ => rfl
+  | c :: cs, k => by
+    rw [planOf, List.flatMap_cons, planOf_none cs]
+    simp [Frame.written, Command.lossyAll, Command.lossy_nil]
 
 end Flowtract.GoogleSql.Tree

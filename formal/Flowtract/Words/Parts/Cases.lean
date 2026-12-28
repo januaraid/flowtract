@@ -88,10 +88,8 @@ reading_phrase pcWritable (t : Schema.Table) : "宣言{t}のテーブルを文�
   note "どの列も、値の意味を持ち、配列を含まない型で、疑似列でも、NOT NULL の項目を持つ STRUCT でもないこと。" := Translate.writable? t
 reading_phrase pcBesideFree (ts : List Schema.Table) (n : Adapter.RawNode) : "{n}の前後の文が書くほかのテーブルの宣言（{ts}にあるもの）を、どれも文から書けることの確認（書けなければ止まる理由）" := Translate.besideFree ts n
 reading_phrase pcAppends (own : List String) (x : Tree.Node) : "{x}が、{own}のどれかに、それを読まずに求めた行を加えるだけの文かどうか" := Translate.appends own x
-reading_phrase pcOnlyAppends (d : Translate.Done) (w : String) : "{d}のどの文も、テーブル{w}に、それを読まずに求めた行を加えるだけか、そのテーブルを読まないかどうか" := d.onlyAppends w
 reading_phrase pcKeepsBeside (d : Translate.Done) (t : Tree.ScopeTable) : "{d}のどのスクリプトの後にも、{t}が、宣言された列と制限のまま残り、既定の値も付いていないかどうか" := d.keepsBeside t
 reading_phrase pcVersionsLeft (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}の文が残す、テーブル{w}の版の名前の一覧" := Translate.versionsLeft n s w
-reading_phrase pcAddsOnly (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどの文も、テーブル{w}に、それを読まずに求めた行を加えるだけか、そのテーブルを読まないかどうか" := Translate.addsOnly n s w
 reading_phrase pcReadsBack (n : String) (s : Tree.Stage) (w : String) : "ノード{n}の処理{s}のどれかの文が、同じノードの文が書いた後のテーブル{w}を読むかどうか"
   note "読んだ行によらない行を加えるだけの文は、数えない。" := Translate.readsBack n s w
 reading_phrase pcRelies (n : String) (s : GoogleSql.Tree.Stage) (w : String) : "ノード{n}の処理{s}の翻訳が、テーブル{w}をほかの誰も書かないことによるかどうか"

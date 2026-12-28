@@ -124,6 +124,28 @@ inductive Script.Free : State → Shapes → List Timed → State × Option Err 
   | stop {st C x xs e} : A.Dated C st (S x.node) → A.Meets S st x → Step.Free D W E S A st C x (.error e) → Script.Free st C (x :: xs) (st, some e)
 end
 
+/-! ## The names of the moments
+
+A world gives every name a moment, and every name its content of the tables outside. So that two statements can stand at any two moments, they must have different names. -/
+
+/-- 意味: 2 つの文の時点と、その後に行が消える時点の名前が、どれも違うこと。だから、2 つの文は、どの 2 つの時点にも立てる。 -/
+def Timed.Apart (x y : Timed) : Prop := x.node ≠ y.node ∧ (∀ n, x.gap n ≠ some y.node ∧ y.gap n ≠ some x.node) ∧ ∀ n n' m, x.gap n = some m → y.gap n' ≠ some m
+
+/-- 意味: `xs` が、読んだ文の並び `cs` のそれぞれに、`ms` の名前を 1 度ずつ付けたものであること。文の後に、テーブルごとに行が消える時点にも、別の名前が付く。 -/
+structure NamesOf (ms : List String) (cs : List Command) (xs : List Timed) : Prop where
+  reads : xs.map (·.read) = cs
+  among : ∀ x ∈ xs, x.node ∈ ms ∧ (∀ n m, x.gap n = some m → m ∈ ms ∧ m ≠ x.node) ∧ ∀ n n' m, x.gap n = some m → x.gap n' = some m → n = n'
+  apart : xs.Pairwise Timed.Apart
+
+/-- **Which computations are one SQL statement**: those marked as part of the next one, and that one.
+
+意味: 並び `xs` で、`changes` と `also` が、書かれた SQL の文のとおりであること。次の文の一部である計算（`Command.isBeside`）`ps` と、その文 `m` が、1 つの SQL の文である。その計算のどれも、`m` が行を変える対象の、1 つの同じ内容を見つける。
+`k` は、その内容を見つける時点の名前で、ほかの SQL の文のものではない。最後に、どの文の一部でもない計算が残ってもよい。 -/
+inductive Grouped : List Timed → Prop
+  | rest {xs} : (∀ x ∈ xs, x.read.isBeside = true ∧ x.changes = none) → Grouped xs
+  | statement {ps m k xs} : (∀ x ∈ ps, x.read.isBeside = true) → (∀ x ∈ ps ++ [m], x.changes = m.read.target? ∧ x.also = k :: (ps ++ [m]).map (·.node)) →
+      (∀ y ∈ xs, ∀ j ∈ k :: (ps ++ [m]).map (·.node), j ≠ y.node ∧ j ∉ y.also) → Grouped xs → Grouped (ps ++ m :: xs)
+
 /-! ## Two states with the same tables -/
 
 /-- 意味: 2 つの状態が、どの名前についても同じことを言うこと。 -/

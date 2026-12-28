@@ -67,11 +67,6 @@ def appends (own : List String) (x : Tree.Node) : Bool :=
 /-- 意味: ノード `n` の処理 `s` の文が残す、テーブル `w` の版の名前。 -/
 def versionsLeft (n : String) (s : Tree.Stage) (w : String) : List String := ((s.every n).filter fun x => writtenTable n x == w).map (·.name)
 
-/-- 意味: ノード `n` の処理 `s` の、どの場合のどの文も、テーブル `w` に、`w` から計算しない行を加えるだけか、`w` を読まないこと。 -/
-def addsOnly (n : String) (s : Tree.Stage) (w : String) : Bool :=
-  let own := w :: versionsLeft n s w
-  (s.every n).all fun x => if writtenTable n x == w then appends own x else !(namedIn x).any own.contains
-
 /-- 意味: ノード `n` の処理 `s` のどれかの文が、テーブル `w` を、同じノードの文が書いた後に読むこと。読んだ行によらない行を加えるだけの文は、数えない。 -/
 def readsBack (n : String) (s : Tree.Stage) (w : String) : Bool :=
   let after := versionsLeft n s w

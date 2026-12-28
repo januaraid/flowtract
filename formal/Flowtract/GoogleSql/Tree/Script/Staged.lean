@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Script.Worlds
 import Flowtract.GoogleSql.Tree.Script.Instants
 import Flowtract.GoogleSql.Tree.Script.Targets
 
@@ -61,18 +62,23 @@ theorem Target.fading_table {t : Target} {g : Fading} (h : t.fading e = some g) 
 
 題名: 書いた並びのどの文がどの時点を持つとしても、それは、読んだ文を順に行い、その間に行が消え、ほかの者がテーブルを変える実行の段取りである
 
+文と消えることのそれぞれに付く名前は、時点によらず決まり、並べれば `ms` である。
+
 変数:
+* `W0` — 初めに置く時点。どれでもよい
 * `h1` — 名前は、書いた文のそれぞれにある
 * `hn` — 最初の文の前に在るテーブルは、`n` である
 * `hw`、`ha` — `ws` のどのテーブルの写しも、`es` で、もとのテーブルと同じ期限を持つ
 * `hs`、`hk`、`hp` — `n` は `ws` のテーブルでも写しでもなく、読んだ文は写しの名前を使わない -/
-theorem staged_exists (h1 : ms.length = (lossNow e now ++ withLoss es e n now (onCopies ws [] cs)).length) (hn : Calls n now)
+theorem staged_exists (W0 : String → World) (h1 : ms.length = (lossNow e now ++ withLoss es e n now (onCopies ws [] cs)).length) (hn : Calls n now)
     (hw : ∀ w ∈ ws, Mirrors [es] w) (ha : ∀ f ∈ es, f.table ≠ Core.workName) (hnw : n ≠ Core.workName) (hs : n ∉ ws) (hk : noCopy ws n = true) (hp : ∀ c ∈ cs, c.Plain ws) :
-    ∃ before ts tail, Staged D W ws es e n now cs ms before ts tail := by
+    ∃ (before : List Loss) (ts : List Turn) (tail as : List Block), (∀ D W, Staged D W ws es e n now cs ms (before.map (·.at W)) (ts.map (·.at W)) (tail.map (·.at W))) ∧
+      Turns.Written ws ts as ∧ (∀ b ∈ tail, b.Plain ws ∧ b.read.isBeside = true) ∧ before.map (·.node) ++ (as ++ tail).flatMap Block.names = ms := by
   have ho : ∀ w ∈ ws, n ≠ w ∧ n ≠ copyName w := fun w h => ⟨fun e => hs (e ▸ h), by simpa using List.all_eq_true.1 hk w h⟩
   rw [← withLoss_frames, ← goes_written] at h1
-  obtain ⟨bs, h2, h3⟩ := Frame.timed (D := D) (W := W) (fs := framesOf es e n now (onCopies ws [] cs)) (ms := ms.drop (goes e now).length) (by simp at h1 ⊢; omega)
-  have h4 := fun S => timedLosses_written (D := D) (W := W) (S := S) (ms := ms.take (goes e now).length) (xs := goes e now) (by simp at h1 ⊢; omega)
+  obtain ⟨bs, h2, h0, h3⟩ := Frame.timed W0 (fs := framesOf es e n now (onCopies ws [] cs)) (ms := ms.drop (goes e now).length) (by simp at h1 ⊢; omega)
+  have hl : (ms.take (goes e now).length).length = (goes e now).length := by simp at h1 ⊢; omega
+  have h4 := fun D W S => timedLosses_written (D := D) (W := W) (S := S) hl
   -- what is added to a block
   have h5 : ∀ b ∈ bs, Placings ws (bs.map (·.within)) b := by
     have within : ∀ b ∈ bs, ∃ now', Calls n now' ∧ b.within = [(now'.bind (Target.fading e)).toList ++ es] := fun b hb =>
@@ -108,8 +114,12 @@ theorem staged_exists (h1 : ms.length = (lossNow e now ++ withLoss es e n now (o
     · exact List.map_eq_nil_iff.1 (h7 h)
   have h6 : bs.map (·.read) = onCopies ws [] cs := by rw [← framesOf_read (es := es) (e := e) (n := n) (onCopies ws [] cs) now, ← h2, List.map_map]; rfl
   obtain ⟨ts, tail, as, h7, rfl, h8, h9⟩ := onCopies_turns h6 nofun hp h5
-  refine ⟨_, ts, tail, h9, h8, (h4 fun _ _ _ => True).2, as, h7, h2, fun S => ?_⟩
-  rw [(h4 S).1, h3 S, goes_written, withLoss_frames, withMoment_append (by rw [← goes_written, ← withLoss_frames, h1]), ← goes_written, List.length_map]
+  refine ⟨timedLosses W0 (ms.take (goes e now).length) (goes e now), ts, tail, as, fun D W => ?_, h7, h8, by rw [timedLosses_names hl, h0, List.take_append_drop]⟩
+  rw [timedLosses_at]
+  refine ⟨by rw [Turn.at_reads, h9, List.nil_append], fun b hb => ?_, (h4 ⟨fun _ => none, [], [], [], false⟩ W fun _ _ _ => True).2, as.map (·.at W), h7.at, ?_, fun S => ?_⟩
+  · obtain ⟨b', hb', rfl⟩ := List.mem_map.1 hb; exact (h8 b' hb').1.at
+  · rw [← List.map_append, List.map_map, ← h2]; exact List.map_congr_left fun b _ => b.at_frame
+  · rw [(h4 D W S).1, ← List.map_append, h3 D W S, goes_written, withLoss_frames, withMoment_append (by rw [← goes_written, ← withLoss_frames, h1]), ← goes_written, List.length_map]
 
 /-- **What can happen while the statements run, the written list permits.**
 

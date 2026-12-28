@@ -376,17 +376,6 @@ theorem plan_enough (hA : A.Lists names outs) (hs : A.shared = []) (ha : ∀ n �
       exact List.all_eq_true.1 f3 _ this
     · rw [hs]
       exact plan_enough hA hs ha hw h2 (fun n => (hc n).leaves _) f4
-
-theorem planOf_read {names : List String} {age : String → Schema.Expiry} {outs : List Fading} : ∀ (cs : List Command) (k : Known), (planOf names age outs k cs).map (·.read) = cs
-  | [], _ => rfl
-  | c :: cs, k => by rw [planOf, List.map_cons, planOf_read cs]
-
-/-- 題名: 期限で行が消えるテーブルが無ければ、何も書き加えない -/
-theorem planOf_none {age : String → Schema.Expiry} : ∀ (cs : List Command) (k : Known), (planOf [] age [] k cs).flatMap Frame.written = cs
-  | [], _ => rfl
-  | c :: cs, k => by
-    rw [planOf, List.flatMap_cons, planOf_none cs]
-    simp [Frame.written, Command.lossyAll, Command.lossy_nil]
 end
 
 end Flowtract.GoogleSql.Tree

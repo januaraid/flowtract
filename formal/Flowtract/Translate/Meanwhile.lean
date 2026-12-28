@@ -37,10 +37,6 @@ theorem fading_named {n : String} {cols e} {f : GoogleSql.Tree.Fading} (h : Goog
   unfold GoogleSql.Tree.Fading.of at h ⊢
   split at h <;> cases h <;> exact ⟨rfl, rfl⟩
 
-/-- 意味: 宣言 1 つの、消えうる行。 -/
-def fadingOf (t : Schema.Table) : Option GoogleSql.Tree.Fading :=
-  GoogleSql.Tree.Fading.of t.table (t.columns.map fun c => (c.name, ((columnType? c).map GoogleSql.Tree.plainTy).getD (.simple ""))) t.expires
-
 /-- 題名: ほかの要素も書くテーブルの写しは、もとのテーブルと同じ期限を持つ
 
 変数:

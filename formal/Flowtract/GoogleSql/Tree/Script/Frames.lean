@@ -145,31 +145,54 @@ theorem withMoment_append {M : String → Meaning} {a b : List Command} : ∀ {m
   unfold withMoment
   rw [← List.map_append, ← List.zip_append (by simp at h ⊢; omega), List.take_append_drop]
 
-/-- **The moments of the written statements are moments of a run in which rows go.**
+/-- 意味: 行が消えることを、時点が `W` のとおりであるとしたもの。 -/
+def Loss.at (W : String → World) (x : Loss) : Loss := { x with world := W x.node }
+
+/-- 意味: 文と、その後に行が消えることを、時点が `W` のとおりであるとしたもの。名前は変わらない。 -/
+def Block.at (W : String → World) (b : Block) : Block := { b with world := W b.node, after := b.after.map (·.at W) }
+
+/-- 意味: 文と、その後に行が消えることの、時点の名前。 -/
+def Block.names (b : Block) : List String := b.node :: b.after.map (·.node)
+
+theorem timedLosses_at {W W' : String → World} (ms : List String) (xs : List (Target × Fading)) : (timedLosses W ms xs).map (·.at W') = timedLosses W' ms xs := by
+  simp [timedLosses, Loss.at]
+
+theorem timedLosses_names {W : String → World} : ∀ {ms : List String} {xs : List (Target × Fading)}, ms.length = xs.length → (timedLosses W ms xs).map (·.node) = ms
+  | [], [], _ => rfl
+  | m :: ms, x :: xs, h => by
+    have := timedLosses_names (W := W) (ms := ms) (xs := xs) (Nat.succ.inj h)
+    simp only [timedLosses, List.zip_cons_cons, List.map_cons] at this ⊢
+    rw [this]
+
+/-- **The moments of the written statements are moments of a run in which rows go.** The names are given out once, whatever the moments and the world are.
 
 題名: 書き加えた後の文のそれぞれが、どの時点を持つとしても、その並びは、読んだ文を行い、その間に行が消える実行の、時点の付いた並びである
 
+文と消えることのそれぞれに付く名前は、時点にも、宣言にも、外の内容にもよらず決まり、並べれば `ms` である。
+
 変数:
-* `D` — 解析木の宣言
-* `W` — 名前ごとの、実行の間に決まる値。時点を含む
+* `W0` — 初めに置く時点。どれでもよい
 * `fs` — 読んだ文と、書き加えるもの
 * `ms` — 書き加えた後の文のそれぞれの名前 -/
-theorem Frame.timed : ∀ {fs : List Frame} {ms : List String}, ms.length = (fs.flatMap Frame.written).length →
-    ∃ bs : List Block, bs.map Block.frame = fs ∧ ∀ S : String → Tables, bs.flatMap (·.written D S) = withMoment S (fun n => meaning D (W n) n) ms (fs.flatMap Frame.written)
-  | [], ms, _ => ⟨[], rfl, fun _ => by unfold withMoment; simp⟩
+theorem Frame.timed (W0 : String → World) : ∀ {fs : List Frame} {ms : List String}, ms.length = (fs.flatMap Frame.written).length →
+    ∃ bs : List Block, bs.map Block.frame = fs ∧ bs.flatMap Block.names = ms ∧ ∀ (D : Decls) (W : String → World) (S : String → Tables),
+      (bs.map (·.at W)).flatMap (·.written D S) = withMoment S (fun n => meaning D (W n) n) ms (fs.flatMap Frame.written)
+  | [], ms, h => ⟨[], rfl, by simpa [eq_comm] using h, fun _ _ _ => by unfold withMoment; simp⟩
   | f :: fs, ms, h => by
     rw [List.flatMap_cons] at h ⊢
-    obtain ⟨bs, h1, h2⟩ := Frame.timed (fs := fs) (ms := ms.drop f.written.length) (by simp at h ⊢; omega)
+    obtain ⟨bs, h1, h0, h2⟩ := Frame.timed W0 (fs := fs) (ms := ms.drop f.written.length) (by simp at h ⊢; omega)
     have h3 : (ms.take f.written.length).length = f.written.length := by simp at h ⊢; omega
     cases h4 : ms.take f.written.length with
     | nil => rw [h4] at h3; cases h3
     | cons m ms1 =>
       rw [h4] at h3
-      have h5 := fun S => timedLosses_written (D := D) (W := W) (S := S) (ms := ms1) (xs := f.after) (by simpa [Frame.written] using h3)
-      refine ⟨⟨W m, m, f.read, f.within, timedLosses W ms1 f.after⟩ :: bs, by rw [List.map_cons, h1]; simp only [Block.frame, (h5 fun _ _ _ => True).2], fun S => ?_⟩
-      rw [withMoment_append h, ← h2 S, h4, List.flatMap_cons, Block.written]
-      simp only [(h5 S).1]
-      rfl
+      have hl : ms1.length = f.after.length := by simpa [Frame.written] using h3
+      refine ⟨⟨W0 m, m, f.read, f.within, timedLosses W0 ms1 f.after⟩ :: bs, ?_, ?_, fun D W S => ?_⟩
+      · rw [List.map_cons, h1]; simp only [Block.frame, (timedLosses_written (D := ⟨fun _ => none, [], [], [], false⟩) (S := fun _ _ _ => True) hl).2]
+      · rw [List.flatMap_cons, h0, Block.names, timedLosses_names hl, ← h4, List.take_append_drop]
+      · rw [withMoment_append h, ← h2 D W S, h4, List.map_cons, List.flatMap_cons, Block.written]
+        simp only [Block.at, timedLosses_at, (timedLosses_written (D := D) (S := S) hl).1]
+        rfl
 end
 
 /-! ## Nothing is left out -/

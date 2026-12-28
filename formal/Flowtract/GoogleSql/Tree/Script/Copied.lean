@@ -226,7 +226,7 @@ def Block.renamed (σ : String → String) (b : Block) : Block := { b with read 
 * `plain` — `ws` のテーブルの行を変えない文は、そのままである。その前に消える行は、前の文の後に置く。
 * `copy` — `ws` のテーブルの行を変える文では、まず写しを作り（`k`）、その後に消える行 `t.before` を挟んで、文と、その一部である計算を、写しについて行う。写しを作る計算は、文の見つける内容を見つける。 -/
 inductive Turn.Written (ws : List String) (t : Turn) : List Block → Prop
-  | plain : t.shared ws = none → t.before = [] → Turn.Written ws t (t.parts ++ [t.main])
+  | plain : t.shared ws = none → t.before = [] → t.moment = t.main.node → Turn.Written ws t (t.parts ++ [t.main])
   | copy {u k} : t.shared ws = some u → u.Sound → (∀ f ∈ k.within.flatten, f.table ≠ Core.workName) → k.read = .create (copyName u.name) .replace true u.all → k.after = t.before → (∀ f ∈ k.within.flatten, f.table = u.name → f ∈ t.main.within.flatten) → (∀ x ∈ t.before, x.table.name ≠ u.name) →
       k.node = t.moment → (∀ b ∈ t.parts ++ [t.main], Mirrors b.within u.name) →
       Turn.Written ws t (k :: (t.parts ++ [t.main]).map (·.renamed (toCopy u.name)))
@@ -549,7 +549,7 @@ theorem Script.among_worn {tail : List Block} (hk : noCopy ws Core.workName = tr
     cases hb with
     | @cons _ _ bs cs hw1 hp hq hx hrest =>
       cases hw1 with
-      | plain hs hbf =>
+      | plain hs hbf _ =>
         rw [hbf] at h1; cases h1
         have last : t.main ∈ t.parts ++ [t.main] := List.mem_append_right _ (.head _)
         obtain ⟨s1, a1, a2⟩ := h3.alike ha (fun b h => hp b (List.mem_append_left _ h)) hk
@@ -575,7 +575,7 @@ theorem Script.among_worn {tail : List Block} (hk : noCopy ws Core.workName = tr
     cases hb with
     | @cons _ _ bs cs hw1 hp hq hx hrest =>
       cases hw1 with
-      | plain hs hbf =>
+      | plain hs hbf _ =>
         rw [hbf] at h1; cases h1
         obtain ⟨s1, a1, a2⟩ := h3.alike ha (fun b h => hp b (List.mem_append_left _ h)) hk
         refine ⟨s1, ?_, a2⟩
@@ -593,7 +593,7 @@ theorem Script.among_worn {tail : List Block} (hk : noCopy ws Core.workName = tr
     cases hb with
     | @cons _ _ bs cs hw1 hp hq hx hrest =>
       cases hw1 with
-      | plain hs hbf =>
+      | plain hs hbf _ =>
         rw [hbf] at h1; cases h1
         have last : t.main ∈ t.parts ++ [t.main] := List.mem_append_right _ (.head _)
         obtain ⟨s1, a1, a2⟩ := h3.alike ha (fun b h => hp b (List.mem_append_left _ h)) hk
@@ -671,12 +671,13 @@ def Turn.reads (ts : List Turn) (tail : List Block) : List Command := (ts.flatMa
 * `bs` — 時点の付いた、書いた文 -/
 theorem onCopies_turns {ws : List String} {all : List (List (List Fading))} : ∀ {cs part : List Command} {bs : List Block}, bs.map (·.read) = onCopies ws part cs →
     (∀ c ∈ part, c.isBeside = true) → (∀ c ∈ part ++ cs, c.Plain ws) → (∀ b ∈ bs, Placings ws all b) →
-    ∃ ts tail as, Turns.Written ws ts as ∧ bs = as ++ tail ∧ (∀ b ∈ tail, b.Plain ws) ∧ Turn.reads ts tail = part ++ cs
-  | [], part, bs, h, _, hc, hb => by
+    ∃ ts tail as, Turns.Written ws ts as ∧ bs = as ++ tail ∧ (∀ b ∈ tail, b.Plain ws ∧ b.read.isBeside = true) ∧ Turn.reads ts tail = part ++ cs
+  | [], part, bs, h, hp, hc, hb => by
     rw [List.append_nil] at hc
     refine ⟨[], bs, [], .nil, rfl, fun b hm => ?_, by rw [List.append_nil]; exact h⟩
-    have := hc b.read (by have := List.mem_map_of_mem (f := (·.read)) hm; rw [h] at this; exact this)
-    exact ⟨this.reads, this.writes, this.makes, this.drops, fun x hx => ((hb b hm).own x hx).1⟩
+    have hr : b.read ∈ part := by have := List.mem_map_of_mem (f := (·.read)) hm; rw [h] at this; exact this
+    have := hc b.read hr
+    exact ⟨⟨this.reads, this.writes, this.makes, this.drops, fun x hx => ((hb b hm).own x hx).1⟩, hp _ hr⟩
   | c :: cs, part, bs, h, hp, hc, hb => by
     have plain : ∀ {b : Block}, b.read ∈ part ++ c :: cs → (∀ x ∈ b.after, noCopy ws x.table.name = true) → b.Plain ws := fun hm h =>
       let k := hc _ hm; ⟨k.reads, k.writes, k.makes, k.drops, h⟩
@@ -717,7 +718,7 @@ theorem onCopies_turns {ws : List String} {all : List (List (List Fading))} : �
         obtain ⟨ts, tail, as, i1, i2, i3, i4⟩ := onCopies_turns h2 nofun (fun x hx => hc x (List.mem_append_right _ (.tail _ hx))) fun b hm => hb b (List.mem_append_right _ (.tail _ hm))
         have old := fun {a} (ha : a ∈ parts ++ [main]) => hb a ((List.mem_append.1 ha).elim (List.mem_append_left _) fun h => List.mem_append_right _ (List.mem_singleton.1 h ▸ .head _))
         have hmem : ∀ b ∈ parts ++ [main], b.read ∈ part ++ [c] := fun b hm => by rw [← h1, ← h3, ← List.map_singleton, ← List.map_append]; exact List.mem_map_of_mem hm
-        refine ⟨⟨main.node, [], parts, main⟩ :: ts, tail, _, .cons (.plain (by unfold Turn.shared; rw [h3]; exact hu) rfl) (fun b hm => plain (mid (hmem b hm)) fun x hx => ((old hm).own x hx).1) (fun b hm => ?_) (fun _ h => (by cases h)) i1, ?_, i3, ?_⟩
+        refine ⟨⟨main.node, [], parts, main⟩ :: ts, tail, _, .cons (.plain (by unfold Turn.shared; rw [h3]; exact hu) rfl rfl) (fun b hm => plain (mid (hmem b hm)) fun x hx => ((old hm).own x hx).1) (fun b hm => ?_) (fun _ h => (by cases h)) i1, ?_, i3, ?_⟩
         · have h5 : b.read.isBeside = true := hp _ (by rw [← h1]; exact List.mem_map_of_mem hm)
           exact ⟨h5, (old (List.mem_append_left _ hm)).beside h5⟩
         · rw [i2]; simp
