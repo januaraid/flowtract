@@ -759,6 +759,10 @@ as long as the arguments. So the function that is not reached for one value of a
 their own, and only their operands are asked. The values are not asked to be of the types of the arguments, so more is demanded than an outcome for well-typed values. What is done with the value afterwards, such as the
 conversion of an assignment (`Reference.Converts`), is not in the tree and has to be asked apart; the read expression has it as a CAST.
 
+A call of a table function (`tvf`) that hands over an argument that is no constant can hardly meet this: among the values it may have is the text that stands for an argument left out (`omitted`), and an external contract
+has no outcome for the call without that argument. So `Expr.outcome` and `Stmt.outcome` say nothing of such a call. It is no mistake of the condition: a computed argument with exactly that text as its value is read as left out by `meaning`,
+too (`Decls.tvf?`), and has no outcome there.
+
 The name under which a recursive query reads itself (`Core.workName`) is answered by the query and not by `T`, so nothing is asked of it. That it is read inside such a query only is a matter of `Scan.Fits`.
 
 意味: `M` で、関数、型変換、集約関数、窓関数、テーブル関数に、どの引数の値でも、許される結果があり、`T` で、読むテーブルに内容かエラーがあること。再帰する問い合わせが読む自分自身は、`T` に無くてよい。 -/

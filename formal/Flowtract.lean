@@ -149,6 +149,7 @@ import Flowtract.GoogleSql.Tree.Script.WiderStep
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.ReferenceForms
 import Flowtract.GoogleSql.Tree.Script.ReferenceSim
+import Flowtract.GoogleSql.Tree.Script.ReferenceWorked
 import Flowtract.GoogleSql.Tree.Script.ReferenceTime
 import Flowtract.GoogleSql.Tree.Script.ReferenceWhole
 import Flowtract.GoogleSql.Tree.Script.ReferenceClock
