@@ -184,8 +184,13 @@ def routineEnds (xs : List Writer) : Option (Std.HashSet String) := do
     | [] => some []
   some (Std.HashSet.ofList ((named.flatten.flatten ++ xs.flatMap (·.defines)).filterMap fun n => (GoogleSql.routineParts n).getLast?))
 
+/-- 意味: 語の並びの、名前が始まりうるそれぞれの場所から後の部分。`.` のすぐ後の語は、前から続く名前の途中なので除く（`p.d.f` の中の `d.f` は、別の名前ではない）。`dot` は、すぐ前の語が `.` かどうか。 -/
+def nameStarts : (dot : Bool) → List Word → List (List Word)
+  | _, [] => []
+  | dot, w :: ws => (if dot then [] else [w :: ws]) ++ nameStarts (w == .sign '.') ws
+
 /-- 意味: SQL の文字列のどこかに書かれた、2 つ以上の部分から成る名前のすべて。使う形（`f(x)`、`(x).(f)()`、列）は問わない。 -/
-def dottedIn (text : String) : List String := ((suffixes (wordsOf text)).filterMap fun ws => (pathAt ws).bind fun (n, _) => if 1 < (GoogleSql.routineParts n).length then some n else none).eraseDups
+def dottedIn (text : String) : List String := ((nameStarts false (wordsOf text)).filterMap fun ws => (pathAt ws).bind fun (n, _) => if 1 < (GoogleSql.routineParts n).length then some n else none).eraseDups
 
 /-- **In a text that is not converted, every place of a name may be a call.** A call has several forms (`f(x)`, `(x).(f)()`), and only the analyzer knows all of them. So a name of two parts or more
 counts wherever it stands, if its end is the end of a name the project makes a function or a procedure of (`ends`). A table of this name counts too: a refusal too many, never one too few.
@@ -195,7 +200,7 @@ def Writer.mayCall (ends : Option (Std.HashSet String)) (x : Writer) : List Made
   if ends.any (·.isEmpty) then [] else
     let texts := withImmediate 3 (x.texts ++ x.bodies)
     let alone := setsDataset texts
-    (texts.flatMap fun t => (suffixes (wordsOf t)).filterMap fun ws => (pathAt ws).bind fun (n, _) =>
+    (texts.flatMap fun t => (nameStarts false (wordsOf t)).filterMap fun ws => (pathAt ws).bind fun (n, _) =>
       let ps := GoogleSql.routineParts n
       if ends.all (fun e => ps.getLast?.any e.contains) || GoogleSql.hidden ps then (if 1 < ps.length then some (.routine n) else if alone then some (.answered n) else none) else none).eraseDups
 
