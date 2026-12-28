@@ -193,7 +193,7 @@ def waitsOf (nodes : List RawNode) : Waits := ⟨edges (nodes.flatMap fun n => n
 /-- 意味: `deps` に依存すると宣言されたノードが待つ名前のすべて。 -/
 def Waits.before (w : Waits) (deps : List String) : Std.HashSet String := reached w.deps w.most deps (.ofList deps)
 
-private theorem mem_edges (k x : String) (es : List (String × String)) : x ∈ (edges es).getD k [] ↔ (k, x) ∈ es := by
+theorem mem_edges (k x : String) (es : List (String × String)) : x ∈ (edges es).getD k [] ↔ (k, x) ∈ es := by
   have gen : ∀ (es : List (String × String)) (m : Std.HashMap String (List String)),
       x ∈ (es.foldl (fun m e => m.insert e.1 (e.2 :: m.getD e.1 [])) m).getD k [] ↔ x ∈ m.getD k [] ∨ (k, x) ∈ es := by
     intro es
@@ -440,9 +440,13 @@ theorem strayFunctions_eq (nodes : List RawNode) (n : RawNode) :
   · rename_i h; exact (congrArg (List.filter _) (List.isEmpty_iff.1 h)).symm
   · rfl
 
-/-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。 -/
+/-- 意味: ノードが、実行の種類ごとに違う文を送る、dbt の `on-run-start` などのフックであること（`Dbt.operationRuns`）。 -/
+def RawNode.isHook (n : RawNode) : Bool := n.kind != .operation && n.runs.sqls.any (·.1 == .operation)
+
+/-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。`on-run-start` などのフックは除く。フックは、待つと宣言されなくても先に動くので、
+使うものを、どの種類の実行でも先に作るかを、変換が調べる（`Adapter.Provides`、`Translate.step_makers`）。 -/
 def strayReasons (waits : Waits) (made : List (RawNode × List String)) (n : RawNode) : List (String × String) :=
-  ((strayFunctions waits made n).filter fun x => !x.2.unsupported.isEmpty).map fun x =>
+  ((strayFunctions waits made n).filter fun x => !x.2.unsupported.isEmpty && !x.2.isHook).map fun x =>
     ("the SQL calls or defines the function or procedure " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
       ", ".intercalate (x.2.unsupported.map fun r => r.1 ++ ": " ++ r.2))
 

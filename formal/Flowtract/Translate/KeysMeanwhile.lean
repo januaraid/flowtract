@@ -57,10 +57,10 @@ end
 def HoldsMeanwhile (D : Decls) (desk : String → Desk) (raw : RawNode) (w : Script) : Prop :=
   ∀ cs s, Jobs (desk w.path) 0 w.before w.texts cs s → ∃ zs, cs = zs.flatMap (·.does.1) ∧ (∀ z, JobIn (desk w.path) 0 w.before w.texts z ↔ z ∈ zs) ∧
     ∀ as bs c, zs = as ++ bs → (∀ z bs', bs = z :: bs' → c = z.before) → (bs = [] → c = s) →
-      ∀ t ∈ c.tables, ∀ k, KeyStanding (desk w.path).env (StartsWith raw) as.reverse t.name k → (∀ r, k.refers = some r → (c.columns? r.1).isSome = true) → c.pending t k = false →
+      ∀ t ∈ c.tables, ∀ k, MayStand (desk w.path).env raw as.reverse t k → (∀ r, k.refers = some r → (c.columns? r.1).isSome = true) → c.pending t k = false →
         ∀ W E S A T0 gone still st C xs st', xs.map (·.read) = w.first ++ as.flatMap (·.does.1) → Expiring D W E S A T0 gone still st C xs st' →
           Lasting (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 t.name → SteadyParent (GoogleSql.Tree.everSeen S (xs.map (·.node))) T0 gone still k →
-          (∀ u ∈ w.before.tables, ∀ k ∈ keysOf w.before.known true u.name [] [] w.before.keys, k.refers = none → u.name ∉ raw.rewritten → KeepsKey T0 w.before u k st) → KeepsKey T0 c t k st'
+          (∀ u ∈ w.before.tables, ∀ k ∈ w.before.mayHave u, k.refers = none → u.name ∉ raw.rewritten → KeepsKey T0 w.before u k st) → KeepsKey T0 c t k st'
 
 /-- 意味: `KeptAt` の述べることが、行が期限でどこで消える実行（`Expiring`）についても言えること。 -/
 def EndsMeanwhile (D : Decls) (desk : String → Desk) (raw : RawNode) (path : String) (before : Scope) (texts : List String) (t : String) (k : TableKey) : Prop :=
@@ -200,10 +200,10 @@ theorem reaches_ok {done : List Done} {a : Done} {t : String} {k : TableKey} (h 
   simp only [Done.reaches, Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, List.contains_eq_mem, decide_eq_false_iff_not, Option.all_eq_true] at h
   exact ⟨fun hb => h.1.resolve_left fun hn => hn hb, fun r hr ha => (h.2 r hr).resolve_left (by rw [ha]; decide)⟩
 
-/-- 意味: ノード `raw` の、道筋 `path` で送るスクリプトの終わりに、テーブル `t` の外部キー `k` が、もう無いこと。`t` はノードのテーブルで、`k` の指すテーブルは、この実行で先に作り直される（`RawNode.renewed`）。そのときに無くなったキーを、スクリプトのどの文も、終わりまで残るようには宣言し直さず（`KeyStanding` でない）、プロジェクトのほかの要素も宣言しない。
-指すテーブルが作り直されると外部キーが無くなることは、証明したことではなく、観測した BigQuery の動作である（`GoogleSql.endedText`）。 -/
+/-- 意味: ノード `raw` の、道筋 `path` で送るスクリプトの終わりに、テーブル `t` のキー `k` を、在りうるものに数えないこと。BigQuery にキーが無いことそのものではない（`step_keys_hold` の数えない 4 つの形は、在っても数えない）。スクリプトの始まりにも在りえないか（`StartsWith`）、文が無くし、スクリプトのどの文も、終わりまで残るようには宣言せず（`KeyStanding`）、プロジェクトのほかのどの要素も宣言しない。
+始まりに、もう無いと扱った外部キー（`RawNode.gone`）について、指すテーブルが作り直されると無くなることは、証明したことではなく、観測した BigQuery の動作である（`GoogleSql.endedText`）。 -/
 def KeyEnded (desk : String → Desk) (raw : RawNode) (path : String) (before : Scope) (texts : List String) (t : String) (k : TableKey) : Prop :=
-  t = raw.name ∧ (∃ r, k.refers = some r ∧ r.1 ∈ raw.renewed) ∧ (∀ x ∈ raw.keyedBy, x.2 = (t, k) → x.1 = raw.sentFor.getD raw.name ∨ raw.kind.computed = true ∨ raw.external.isSome = true) ∧
+  (∀ x ∈ raw.keyedBy, x.2 = (t, k) → x.1 = raw.origin) ∧
     ∃ cs s, ∃ zs : List ReadItem, Jobs (desk path) 0 before texts cs s ∧ cs = zs.flatMap (·.does.1) ∧ (∀ z, JobIn (desk path) 0 before texts z ↔ z ∈ zs) ∧ ¬ KeyStanding (desk path).env (StartsWith raw) zs.reverse t k
 
 theorem Sent.tracks {desk : String → Desk} {n : RawNode} {tables : List Schema.Table} {path before texts} (h : Sent desk (aroundTables n tables) n path before texts) :
@@ -215,23 +215,23 @@ theorem Sent.tracks {desk : String → Desk} {n : RawNode} {tables : List Schema
   | first h => exact starts_known h
 
 theorem ends_gone {desk : String → Desk} {e : Done} {tables : List Schema.Table} {path before texts cs s} (hs : Sent desk (aroundTables e.raw tables) e.raw path before texts) (hj : Jobs (desk path) 0 before texts cs s)
-    {t : String} {k : TableKey} (h : e.endsIn t k s.keys = true) : KeyEnded desk e.raw path before texts t k ∧ ∃ r, k.refers = some r ∧ (t, r.1) ∈ e.endedKeys := by
-  simp only [Done.endsIn, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true'] at h
-  obtain ⟨⟨⟨⟨⟨rfl, h2⟩, h3⟩, -⟩, -⟩, h4⟩ := h
-  obtain ⟨r, hr, h3⟩ := Option.any_eq_true _ _ |>.1 h3
-  obtain ⟨h5, h6⟩ := Bool.and_eq_true_iff.1 h3
-  refine ⟨⟨rfl, ⟨r, hr, List.contains_iff_mem.1 h5⟩, fun x hx e1 => ?_, ?_⟩, r, hr, List.contains_iff_mem.1 h6⟩
-  · refine Classical.byContradiction fun hc => ?_
-    simp only [not_or, Bool.not_eq_true] at hc
-    refine absurd (List.contains_iff_mem.2 ?_) (Bool.eq_false_iff.1 h2)
-    unfold Adapter.RawNode.lateOn
-    rw [hc.2.1, hc.2.2]
-    exact List.mem_eraseDups.2 (List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, by simp [e1, hc.1]⟩, e1⟩)
+    {t : String} {k : TableKey} (h : e.endsIn t k s.keys = true) :
+    KeyEnded desk e.raw path before texts t k ∧ (t = e.raw.name → k ∈ e.raw.gone → ∃ r, k.refers = some r ∧ (t, r.1) ∈ e.endedKeys) := by
+  simp only [Done.endsIn, Bool.and_eq_true, Bool.not_eq_true'] at h
+  obtain ⟨⟨⟨⟨-, h1⟩, -⟩, h2⟩, h3⟩ := h
+  refine ⟨⟨fun x hx e1 => ?_, ?_⟩, fun e1 hk => ?_⟩
+  · have := List.all_eq_true.1 h2 x hx
+    simpa [e1] using this
   · obtain ⟨zs, ht, hc, hz⟩ := hj.trail
     refine ⟨cs, s, zs, hj, hc, hz, fun hk => ?_⟩
     have := (ht.follows hs.tracks).found _ _ (by simpa using hk)
     rw [hj.known, hs.known] at this
-    exact absurd (List.contains_iff_mem.2 this) (Bool.eq_false_iff.1 h4)
+    exact absurd (List.contains_iff_mem.2 this) (Bool.eq_false_iff.1 h1)
+  · subst e1
+    rcases Bool.or_eq_true_iff.1 h3 with h3 | h3
+    · simp [hk] at h3
+    · obtain ⟨r, hr, h4⟩ := Option.any_eq_true _ _ |>.1 h3
+      exact ⟨r, hr, List.contains_iff_mem.1 h4⟩
 
 theorem askedLast_ok {done : List Done} {t : String} {k : TableKey} : ∀ {ds : List Done}, askedLast (agesIn done) t k ds = true → ∃ later a earlier, ds = later ++ a :: earlier ∧ a.writesTo t = true ∧
     (a.barsKey t k = true ∨ (a.settles t k = true ∧ InReach done a t k)) ∧ ∀ x ∈ later, x.writesTo t = false ∧ ∀ r, k.refers = some r → x.writesTo r.1 = false
@@ -257,7 +257,7 @@ theorem askedLast_ok {done : List Done} {t : String} {k : TableKey} : ∀ {ds : 
 在りうるどのキー（`keysMet`）についても、また、それに頼りうるどのノード `e`（`leansOn`）についても、次のどれかである。キーを行が守ることを、前提に挙げるだけ、という場合は無い。
 * `e` が、キーのテーブルを書く。このとき、次のことが言えるのは、文から在ると数えるキーについてである（`KeyStanding`。数えないキーは `step_keys_hold` に挙げてある）。契約の述べるプログラムが書くテーブルに残るキーと、1 つの問い合わせで作り直すテーブルのキーについては、何も述べない。後者は、作り直すとなくなる。`e` のどのスクリプトのどの文の前でも、行がどこで消えても、在るキーは守られている（`HoldsMeanwhile`）
 * `e` は、キーのテーブルも、指すテーブルも書かず、最初の文の前にキーを確かめる（`ReadsMeanwhile`）
-* `e` は、どちらも書かず、`e` より前に、キーのテーブルを最後に書いたノード `a` が、どの実行でも、行がどこで消えても、終わりに、キーを行が守ることを確かめてあるか、そのキーはもう無い（`KeyEnded`）。無いと言うのは、指すテーブルが先に作り直されて、宣言し直されない実行だけで、作り直すとキーが無くなるという前提（`GoogleSql.endedText`）が、答えに必ず挙がっている。`EndsMeanwhile` は、最初の確認を終えた状態から述べる。最初の確認から最後の文までは、`HoldsMeanwhile` が述べる。`a` と `e` の間のどのノードも、キーのテーブルも、指すテーブルも書かない
+* `e` は、どちらも書かず、`e` より前に、キーのテーブルを最後に書いたノード `a` が、どの実行でも、行がどこで消えても、終わりに、キーを行が守ることを確かめてあるか、そのキーは無い（`KeyEnded`）。指すテーブルが先に作り直されたために、始まりにもう無いと扱った外部キー（`RawNode.gone`。`Adapter.ended_entries` が、順序から言えるものだけであることを述べる）なら、作り直すとキーが無くなるという前提（`GoogleSql.endedText`）が、答えに必ず挙がっている。`EndsMeanwhile` は、最初の確認を終えた状態から述べる。最初の確認から最後の文までは、`HoldsMeanwhile` が述べる。`a` と `e` の間のどのノードも、キーのテーブルも、指すテーブルも書かない
 * そのノード `a` の残すテーブルには、そのキーが在りえない（`Done.barsKey`）
 
 述べていないこと: BigQuery がキーに頼って返す結果が、キーが守られているときの、頼らない結果と同じであること。パイプラインの SQL が書かず、パイプラインの作るテーブルも指さないキー（外部の入力と、契約の述べる処理だけが書くテーブルのもの）。パイプラインの外の誰かが、実行の間に書くこと。前の実行から残る行が主キーを守ること（外で確認する前提）。どのノードがどのテーブルを読み書きするかは、変換の記録（`Done`）による。
@@ -285,7 +285,7 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
               ∀ path begins texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw path begins texts →
                 (∀ p, EndsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw path begins texts t k) ∨
                 (KeyEnded (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw path begins texts t k ∧
-                  ∃ r, k.refers = some r ∧ (a.raw.name, GoogleSql.endedText t r.1) ∈ d.statementPremises))))) := by
+                  (t = a.raw.name → k ∈ a.raw.gone → ∃ r, k.refers = some r ∧ (a.raw.name, GoogleSql.endedText t r.1) ∈ d.statementPremises)))))) := by
   obtain ⟨f, ds, done, h1, h2, -, -, -, -, -, -, h4⟩ := step_keys_told h
   refine ⟨f, ds, done, h1, h2, fun t k hk hw before e after hd hn => ?_⟩
   have h5 := List.findSome?_eq_none_iff.1 (by simpa only [looseKey?] using h4) (t, k) hk
@@ -324,9 +324,11 @@ theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cl
       refine ⟨h8.2, fun p moved b w hc => chosen_holds rfl hc, n1.1, fun path begins texts hs => ?_⟩
       obtain ⟨cs, s, hj, k1, k2⟩ := kept_at n1 n2 hs t k
       refine (Bool.or_eq_true_iff.1 (h10.2 _ k1)).imp (fun h p => (k2 h).meanwhile rfl) fun h => ?_
-      obtain ⟨g1, r, g2, g3⟩ := ends_gone hs hj h
+      obtain ⟨g1, g⟩ := ends_gone hs hj h
+      refine ⟨g1, fun e1 hk => ?_⟩
+      obtain ⟨r, g2, g3⟩ := g e1 hk
       have told := ended_told hm g3
       dsimp only at told
-      exact ⟨g1, r, g2, h2.keyed told⟩
+      exact ⟨r, g2, h2.keyed told⟩
 
 end Flowtract.Translate

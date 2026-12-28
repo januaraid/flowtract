@@ -187,8 +187,8 @@ theorem Receiver.Fits.ends {x : Receiver α} (hx : x.Fits (Can x.place) P R Γ) 
       exact .inl ⟨vs, rfl, hl.trans hbl, ends_any (o := .on _) hM hj h2⟩
     · exact .inr ⟨(w, j), ends_any (o := .fail w) hM hj h2⟩
   refine ⟨fun w y h1 h2 => ?_, fun e h => ?_⟩
-  · rcases (hx.takes j M hM (s.values (R.vars x.place)) (s.tables (S M))).1 w h1 y ⟨some (.ok w), by rw [hx.same.2]; rfl, y, h2, rfl⟩ with ⟨z, rfl, h3⟩ | h3
-    · rcases done (.inl ⟨[z], rfl, hbl.symm, (hx.computes _ _).1 _ (.cons h3 .nil)⟩) with ⟨vs, h4, _, h5⟩ | h4
+  · rcases (hx.takes j M hM (s.values (R.vars x.place)) (s.tables (S M))).1 w h1 y ⟨some (.ok w), by rw [hx.same.2]; rfl, y, h2, rfl⟩ with ⟨z, u, rfl, h3, h0⟩ | h3
+    · rcases done (.inl ⟨[z], [u], rfl, hbl.symm, (hx.computes _ _).1 _ (.cons h3 .nil), hx.cols ▸ restAll_one h0⟩) with ⟨vs, h4, _, h5⟩ | h4
       · cases h4; exact .inl ⟨z, rfl, h5⟩
       · exact .inr h4
     · rcases done (bad (r := .error .argument) h3) with ⟨_, h4, _⟩ | h4

@@ -26,7 +26,7 @@ open Flowtract.Adapter (RawNode)
 意味: テーブルの行が `a` から `b` に変わる間に、起こってよいこと。ノード `n` が書くテーブルのうち、キーが在りえて、プロジェクトのほかの要素が書かないもの（`RawNode.rewritten` に無いもの。`RawNode.Watched` が、その意味を述べる）では、
 行が消えるだけである。外部で確認する前提として挙げる（`GoogleSql.earlierText`）。ほかのどのテーブルも、どう変わってもよい。 -/
 def Between (n : RawNode) (a b : String → List Stored) : Prop :=
-  ∀ w k, (w, k) ∈ n.known → (w = n.name ∨ w ∈ n.beside) → w ∉ n.rewritten → ∃ left : List Stored, left.Sublist (a w) ∧ left.Perm (b w)
+  ∀ w k, (w, k) ∈ n.known ∨ (w, k) ∈ n.anytime → (w = n.name ∨ w ∈ n.beside) → w ∉ n.rewritten → ∃ left : List Stored, left.Sublist (a w) ∧ left.Perm (b w)
 
 /-- 意味: `s` に見えるテーブル `t` の行が、`c` のとき、キー `k` を守ること。指すテーブルの行も、`c` のときのもの。 -/
 def KeptIn (s : Scope) (c : String → List Stored) (t : ScopeTable) (k : TableKey) : Prop :=
@@ -43,7 +43,7 @@ def PassesOn (c : String → List Stored) (ask : Command) : Prop :=
 * 読むだけのテーブルの外部キー `read` で、両方のテーブルが `tables` に在るもの -/
 def Restores (tables : List Schema.Table) (others : List String) (read : List (String × TableKey)) (s : Scope) (asks : List Command) (a b : String → List Stored) : Prop :=
   (∀ ask ∈ asks, PassesOn b ask) →
-    (∀ t ∈ s.tables, ∀ k ∈ GoogleSql.Tree.keysOf s.known true t.name [] [] s.keys, (s.keyCheck t k).isSome = true → (k.refers = none → t.name ∉ others → KeptIn s a t k) → KeptIn s b t k) ∧
+    (∀ t ∈ s.tables, ∀ k ∈ s.mayHave t, (s.keyCheck t k).isSome = true → (k.refers = none → t.name ∉ others → KeptIn s a t k) → KeptIn s b t k) ∧
     ∀ x ∈ read, (∃ v ∈ tables, v.table = x.1) → (∀ r, x.2.refers = some r → ∃ v ∈ tables, v.table = r.1) →
       ∃ cols, s.columns? x.1 = some cols ∧ KeyKept x.2 cols (b x.1) fun p pcols prows => s.columns? p = some pcols ∧ prows = b p
 
@@ -55,6 +55,17 @@ theorem known_key {known : List (String × TableKey)} {t : String} {k : TableKey
     simp only [List.contains_nil, Bool.not_false, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq] at hc
     obtain ⟨n, k⟩ := x
     cases hc.1; exact hx
+  · cases h
+
+/-- What can stand before the first statement is declared by some entry of the project. -/
+theorem mayHave_start {n : RawNode} {tables : List Schema.Table} {existing : Option ScopeTable} {t : ScopeTable} {k : TableKey} (h : k ∈ (Scope.start n.name existing (aroundTables n tables)).mayHave t) :
+    (t.name, k) ∈ n.known ∨ (t.name, k) ∈ n.anytime := by
+  refine (List.mem_append.1 h).imp (fun h => (List.mem_filter.1 (known_key h)).1) fun h => ?_
+  obtain ⟨x, hx, h⟩ := List.mem_filterMap.1 h
+  split at h
+  · rename_i e
+    simp only [Bool.and_eq_true, beq_iff_eq] at e
+    cases h; exact e.1 ▸ hx
   · cases h
 
 theorem lookup_mem' {β : Type} {k : String} {v : β} : ∀ {l : List (String × β)}, l.lookup k = some v → (k, v) ∈ l
@@ -116,7 +127,7 @@ theorem first_kept {n m : RawNode} {tables : List Schema.Table} {moved : List St
         · obtain ⟨x, -, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hu)
           exact .inl rfl
         · exact .inr (besideTables_form hu).1
-      refine KeyKept.fewer (lose := true) (ha hc.1 hc.2) (lost_fewer (h t.name k (List.mem_filter.1 (known_key hk)).1 e3 hc.2) rfl) fun r hr => ?_
+      refine KeyKept.fewer (lose := true) (ha hc.1 hc.2) (lost_fewer (h t.name k (mayHave_start hk) e3 hc.2) rfl) fun r hr => ?_
       rw [hc.1] at hr; cases hr
   · obtain ⟨cols, hcols⟩ := columns_seen (n := n) (existing := existing) hv
     refine ⟨cols, hcols, ?_⟩

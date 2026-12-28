@@ -21,6 +21,11 @@ def Stage.every (n : String) : Stage → List Node
   | .script s _ => s
   | .update c u r w => everyCase c u r w
 
+/-- 意味: ノードの処理の、文の並び。場合ごとに 1 つで、`Stage.every` を場合で分けたもの。 -/
+def Stage.sequences (n : String) : Stage → List (List Node)
+  | .update c u r w => [c, u, r.getD [], w.getD []]
+  | x => [x.every n]
+
 /-- 意味: ノードの処理が残すテーブルかビューの、後のノードが読む名前。操作では、いくつもあることも、無いこともある。 -/
 def Stage.left (n : String) : Stage → List String
   | .single .. | .cached _ => [n]

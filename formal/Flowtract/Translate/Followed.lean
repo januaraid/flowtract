@@ -629,7 +629,7 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 
 /-- **Without the premise, every statement that reads or changes an input table is recognised as filtered.**
 
-題名: 渡された変換では、絞り込みを調べる文の一覧に、スクリプトのどの文も、読むか変えるテーブルのうち、ノード自身のものか、それまでに同じスクリプトが作ったものでないもののどれとも組にして入っている。前提に挙がっていないノードと入力テーブルの組では、ノードがほかのノードの読むビューであるか、一覧のどの文も、条件が要らないか、テーブルの同じ 1 つのありうる分割を表す列を絞っている。その列が分割の列だと宣言から分からなければ、列の名前が前提に挙がっている
+題名: 渡された変換では、絞り込みを調べる文の一覧に、スクリプトの、BigQuery に送られるどの文も、読むか変えるテーブルのうち、ノード自身のものか、それまでに同じスクリプトが作ったものでないもののどれとも組にして入っている。前提に挙がっていないノードと入力テーブルの組では、ノードがほかのノードの読むビューであるか、一覧のどの文も、条件が要らないか、テーブルの同じ 1 つのありうる分割を表す列を絞っている。その列が分割の列だと宣言から分からなければ、列の名前が前提に挙がっている
 
 入力テーブルの宣言には、パーティションの条件を求めることを書く所が無い。前提は、入力テーブルが絞り込みを要求しないことである。ビューは、要求を読み手に残す。テーブルは、文に書かれた名前で見分けるので、スクリプトが行を変えた後の読み取りも、作り直す前の読み取りも、過去の版の読み取りも、同じテーブルについてのものである。
 クエリだけを送るノードの一覧は、クエリの挙げるテーブルのすべてを、クエリと組にしたものであり、ほかには無い。絞っていると認めるのは、宣言から分割に使えると分かる日付か時刻の列を、実行の前に決まっている値と比べるときである（`GoogleSql.Tree.Command.sure`、`splitColumns`）。取り込みの時刻の分割は、`_PARTITIONTIME` と `_PARTITIONDATE` のどちらで絞ってもよい。ほかのノードが作ったテーブルを読む文は、除く（`Done.visitsTo`）。
@@ -665,7 +665,7 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
       (queryOnly x.raw = false → Scripted i d ds f.contracts x.raw x.tables ∧
         ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env x.tables x.raw) (aroundTables x.raw x.tables) x.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env x.tables x.raw path) 0 before texts z →
-            ∀ c ∈ z.does.1, c.isBeside = false → ∀ n ∈ c.mentions, (n = before.target ∨ ∀ u, z.before.table? n = some u → u.made = false) → (n, c) ∈ x.visits) ∧
+            ∀ c ∈ z.item.sent (d.treeDecls f.contracts).env z.before z.answer z.does.1, ∀ n ∈ c.mentions, (n = before.target ∨ ∀ u, z.before.table? n = some u → u.made = false) → (n, c) ∈ x.visits) ∧
       (queryOnly x.raw = true → ∃ sql stmt, queryOf f.contracts x.raw = .ok sql ∧
         Answers ds i.responses f.contracts (d.treeDecls f.contracts).env x.tables x.raw.name (x.raw.wholeText sql) stmt ∧
         ∀ a, a ∈ x.visits ↔ a.1 ∈ stmt.scan.mentions ∧ a.2 = .query false stmt) := by
@@ -703,13 +703,12 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
         | true => exact .inl rfl
         | false => exact .inr (List.any_eq_true.1 (List.all_eq_true.1 h a (free ha hn)))
   · obtain ⟨h1, -, h2⟩ := hd.scripted hf hx hq
-    refine ⟨h1, fun path before texts hp z hz c hc hb n hn hm => ?_⟩
+    refine ⟨h1, fun path before texts hp z hz c hc n hn hm => ?_⟩
     obtain ⟨_, s, hj, hs, -⟩ := h2 path before texts hp
     refine hs.visits (hz.carry (p := (·.visits)) (fun h _ hv => GoogleSql.Tree.item_visits h ▸ List.mem_append_left _ hv) (fun _ => rfl) hj ?_)
     rw [GoogleSql.Tree.item_visits hz.does]
     refine List.mem_append_right _ (List.mem_flatMap.2 ⟨c, hc, ?_⟩)
     unfold GoogleSql.Tree.Scope.visitsOf
-    rw [hb]
     refine List.mem_map.2 ⟨n, List.mem_filter.2 ⟨List.mem_eraseDups.2 hn, ?_⟩, rfl⟩
     rcases hm with hm | hm
     · simp [hm, hz.target]
@@ -717,6 +716,129 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
     cases ht : z.before.table? n with
     | none => rfl
     | some u => simp [hm u ht]
+
+theorem said_in (sep : String) {x : String} : ∀ {l : List String}, x ∈ l → ∃ a b, sep.intercalate l = a ++ x ++ b
+  | [_], h => by cases List.mem_singleton.1 h; exact ⟨"", "", by simp⟩
+  | y :: z :: l, h => by
+    have e : sep.intercalate (y :: z :: l) = y ++ sep ++ sep.intercalate (z :: l) := by simp [String.append_assoc]
+    rcases List.mem_cons.1 h with rfl | h
+    · exact ⟨"", sep ++ sep.intercalate (z :: l), by rw [e]; simp [String.append_assoc]⟩
+    · obtain ⟨a, b, h⟩ := said_in sep h
+      exact ⟨y ++ sep ++ a, b, by rw [e, h]; simp only [String.append_assoc]⟩
+
+/-- The clause of the premise names every statement of the nodes in question that is not known to filter. -/
+theorem left_open_named {ds xs : List Done} {d x : Done} (hx : x ∈ xs) {v : String × GoogleSql.Tree.Command} (hv : v ∈ x.visits) (hl : leftOpen ds d v = true) :
+    ∃ p q, unsettledText ds d xs = p ++ v.2.kindText ++ q := by
+  have on : (GoogleSql.Tree.current v.1 == d.raw.name || (openViews ds d).contains v.1) = true := by
+    unfold leftOpen at hl
+    rcases Bool.or_eq_true_iff.1 hl with h | h
+    · exact Bool.or_eq_true_iff.2 (.inl (Bool.and_eq_true_iff.1 h).1)
+    · exact Bool.or_eq_true_iff.2 (.inr (Bool.and_eq_true_iff.1 h).1)
+  obtain ⟨n, hn⟩ : ∃ n, (n, v) ∈ countedOn (fun n => GoogleSql.Tree.current n == d.raw.name || (openViews ds d).contains n) x.visits := by
+    unfold countedOn
+    obtain ⟨k, hk, e⟩ := List.mem_iff_getElem.1 (List.mem_filter (p := fun a : String × GoogleSql.Tree.Command => GoogleSql.Tree.current a.1 == d.raw.name || (openViews ds d).contains a.1).2 ⟨hv, on⟩)
+    exact ⟨_, List.mem_map.2 ⟨(v, k), List.mem_zipIdx_iff_getElem?.2 (List.getElem?_eq_some_iff.2 ⟨hk, e⟩), rfl⟩⟩
+  have hm : n ++ " that read or change it, " ++ v.2.kindText ++
+      (if (openViews ds d).contains v.1 then throughText ds v.1 else if v.1 == d.raw.name then "" else ", an earlier state of it") ∈ x.unsettled ds d := by
+    unfold Done.unsettled
+    exact List.mem_map.2 ⟨(n, v), List.mem_filter.2 ⟨hn, hl⟩, rfl⟩
+  obtain ⟨p, q, h⟩ := said_in ", " hm
+  have hxs : xs.isEmpty = false := by cases xs with
+    | nil => cases hx
+    | cons => rfl
+  unfold unsettledText
+  rw [hxs]
+  simp only [Bool.false_eq_true, ite_false]
+  obtain ⟨p', q', h'⟩ := said_in "; " (List.mem_map.2 ⟨x, hx, rfl⟩)
+  rw [h']
+  split
+  · rename_i hu; rw [hu] at hm; cases hm
+  · rw [h]
+    exact ⟨" (Flowtract does not know whether the filter is enough in: " ++ (p' ++ (x.raw.name ++ (": " ++ (p ++ (n ++ " that read or change it, "))))), _, by simp only [String.append_assoc]; rfl⟩
+
+/-- 題名: 絞り込みを要求するテーブルを読むノードについての警告が、渡された変換に載らないのは、そのノードの文がそのテーブルを読むところが、どれも分割の列で絞っているか、どれも COPY か CLONE の元の読み取りであるときだけである。載る警告は、分割の列が分かれば、それと、絞っていると分からない文をすべて名指す
+
+どの問い合わせを絞っているとするかは、公式文書の「パーティションの列だけを参照する条件が、少なくとも 1 つ要る」という規則のうち、文書が例に挙げる形だけである。
+それ以外の形は、絞っていると分からないので、警告が残る。絞っていると分からない文（`leftOpen`）には、絞らないビューを通して読む文も入る。COPY か CLONE の元の読み取りは、それらの文を読んだときに付ける別名で見分ける（`GoogleSql.Tree.copyAlias`）。
+
+述べていないこと: 名指しに使う言葉（`GoogleSql.Tree.Command.kindText`）が、ほかの文と違うこと。同じ種類の文が 2 つあれば、同じ言葉になり、何番目の文かで見分ける。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物の読み取りの報告を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `a` — 読むノードの名前。例: `p.mart.daily`
+* `t` — 絞り込みを要求するテーブルの名前。例: `p.mart.events`
+* `r` — そのテーブルのノード
+* `c` — 分割の列。例: `created_at`
+* `s` — 警告の対象に付く句
+* `x` — 読むノード
+* `v` — その文と、文に書かれたテーブルかビューの名前
+* `p`、`q` — 句の中の、文を名指す言葉の前と後ろ
+* `n` — 変換したノード -/
+theorem step_filter {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ a t, Adapter.filterReader a t ∈ f.static.report.reading.warnings → a ∈ d.nodes.map (·.name) → a ≠ t →
+        Adapter.filterReader a t ∈ d.warnings ∨ ∃ r ∈ done, r.raw.name = t ∧ ∃ c, r.raw.filterOn = some c ∧
+          ((∃ s, { Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" ++ s } ∈ d.warnings ∧
+              ∀ x ∈ done, x.raw.name = a → ∀ v ∈ x.visits, leftOpen done r v = true → ∃ p q, s = p ++ v.2.kindText ++ q) ∨
+            ∃ n ∈ d.nodes, n.name = a ∧ (n.source.pruned t (some c) = true ∨ n.source.onlyCopies t = true)) := by
+  obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  have er := Option.some.inj (hf'.report.symm.trans hf.report)
+  have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
+  refine ⟨f, ds, done, hf.report, hds, hd, fun a t hw ha hne => ?_⟩
+  have hcode : (Adapter.filterReader a t).code ≠ "disabled_table_is_input" := by simp [Adapter.filterReader]
+  rcases hd.told _ hw (by rw [← et, ← hcl]; exact ha) hcode with h1 | hv
+  · exact .inl h1
+  have placed : ∀ x, ({ Adapter.filterReader a t with subject := x } : Adapter.Warning).placed f.static.tr.closure = { Adapter.filterReader a t with subject := x } := fun x => by
+    have h : Adapter.flagCodes.contains (Adapter.filterReader a t).code = false := show Adapter.flagCodes.contains "setting_premise" = false by decide +kernel
+    rw [Adapter.Warning.placed, h]; rfl
+  cases hs : filterSettled done (Adapter.filterReader a t) with
+  | some w =>
+    have hv := hv w hs
+    unfold filterSettled at hs
+    split at hs
+    · cases hs
+      have e : (Adapter.filterReader a t).placed f.static.tr.closure = Adapter.filterReader a t := placed _
+      rw [e] at hv
+      exact .inl hv
+    · rename_i y hy
+      have ht : (Adapter.filterReader a t).confirm ≠ Adapter.filterPremise := by unfold Adapter.filterReader Adapter.filterPremise; dsimp only; decide +kernel
+      simp only [ht, ite_false] at hs
+      split at hs
+      · cases hs
+      · have hp := List.find?_some hy
+        simp only [Bool.and_eq_true] at hp
+        obtain ⟨c, hc⟩ := Option.isSome_iff_exists.1 hp.1
+        have hname : y.raw.name = t := by
+          have h2 := hp.2
+          simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h2
+          have h3 := congrArg Adapter.Warning.subject (h2.resolve_right fun q => ht q.2)
+          simp only [Adapter.filterReader] at h3
+          exact (String.append_right_inj _ |>.1 h3).symm
+        have e : w = { Adapter.filterReader a t with
+            subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" ++ unsettledText done y (done.filter (·.raw.name == a)) } := by
+          refine (Option.some.inj hs).symm.trans ?_
+          simp only [columnText, hc, String.append_assoc]; rfl
+        rw [e, placed] at hv
+        exact .inr ⟨y, List.mem_of_find?_eq_some hy, hname, c, hc, .inl ⟨_, hv, fun x hx hxa v hm hl =>
+          left_open_named (List.mem_filter.2 ⟨hx, by simp [hxa]⟩) hm hl⟩⟩
+  | none =>
+    obtain ⟨y, hym, hy, ew, x, hx, hxa, hxn⟩ := filterSettled_none hs
+    have eq : t = y.raw.name := by
+      have := congrArg Adapter.Warning.subject ew
+      simp only [Adapter.filterReader] at this
+      exact String.append_right_inj _ |>.1 this
+    obtain ⟨c, hcol⟩ := Option.isSome_iff_exists.1 hy
+    have hg := pruned_of_filtered (d := y) hx (by rw [hxa, ← eq]; exact hne) (hxa ▸ hxn)
+    rw [hcol, ← eq] at hg
+    obtain ⟨n, hn, h1, h2, -⟩ := hd.made x hx
+    exact .inr ⟨y, hym, eq.symm, c, hcol, .inr ⟨n, hn, h1.trans hxa, h2 ▸ hg⟩⟩
 
 /-- **Which MERGE into an input table goes without the premise.** The case behind a verification that was established wrongly: an INSERT beside WHEN NOT MATCHED BY SOURCE, with filters in ON and in the clause.
 
@@ -804,11 +926,10 @@ theorem step_merge_filtered {format : Cli.Format} {toFile : Bool} {d : Delivered
     rw [ite_eq_right (by simp [Option.isSome_iff_ne_none.1 hq])] at hc
     refine List.find?_eq_none.1 (Option.map_eq_none_iff.1 hc) x hx ?_
     simp only [Bool.and_eq_true, bne_iff_ne]
-    exact ⟨⟨hv, hm⟩, List.any_eq_true.2 ⟨a, ha, by simp [hn, hu]⟩⟩
-  rw [← GoogleSql.Tree.Command.unfiltered_ungated] at key
+    exact ⟨⟨hv, hm⟩, List.any_eq_true.2 ⟨a, ha, by unfold breaksDemand; simp [hn, hu]⟩⟩
   have own : ∀ u y, a.2.ungated = .dml u y → u.name = a.1 → GoogleSql.Tree.Dml.unfiltered u e.raw.filterOn y = false := fun u y hy hu => by
-    rw [hy, GoogleSql.Tree.Command.unfiltered] at key
-    simpa [hu, hn] using (Bool.or_eq_false_iff.1 key).1
+    unfold GoogleSql.Tree.Command.unfiltered at key
+    simpa [hy, hu, hn] using (Bool.or_eq_false_iff.1 key).1
   refine ⟨fun u s on cs hu hn => GoogleSql.Tree.Dml.unfiltered_clauses (own u _ hu hn), fun u w hu hn => u.filtered_of ?_⟩
   rcases hu with hu | ⟨sets, hu⟩ <;> exact own u _ hu hn
 
@@ -1291,7 +1412,7 @@ theorem step_references {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
 先に終わる要素は、作成、全件更新、増分更新のどれでも、その名前の `CREATE` を送る（`Adapter.Provides`、`Adapter.Settled`）。どのモデルよりも先に動く要素（`on-run-start`）も、同じである。ある種類の実行だけが作るものを、作らない実行で使えば、初回には無く、次からは前の実行のものだからである。作り手には、成果物のどの要素も、どのノードも在る（`Adapter.makers_cover`）。
 
 述べていないこと: 手続きを呼ぶ要素や、実行時に文を作る要素のように、することのすべては文字列に無いもの（`Adapter.Writer.unclear`）。これは、使うものとともに、外部で確認する前提に挙げる（`step_told`）。
-プロジェクトの外の変更。先に作られるものが、契約のとおりであること。
+プロジェクトの外の変更。先に作られるものが、契約のとおりであること。種類ごとに送る文（`Adapter.RawNode.textsOn`）が、成果物のその種類のコンパイル結果のものであること。dbt のプロジェクトのフックについては、`step_hooks` が述べる。渡されていないコンパイル結果のコードは、外部で確認する（`step_hooks_named`）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装

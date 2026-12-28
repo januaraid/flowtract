@@ -125,7 +125,7 @@ structure Tracks (env : GoogleSql.Tree.Env) (first : String → TableKey → Pro
 theorem Tracks.item {env : GoogleSql.Tree.Env} {first : String → TableKey → Prop} {zs : List ReadItem} {z : ReadItem} (h : Tracks env first zs z.before) (hz : z.item.read env z.before z.answer = .ok z.does) :
     Tracks env first (z :: zs) z.does.2 := by
   obtain ⟨h1, h2⟩ := GoogleSql.Tree.item_keysLeft hz
-  have hk := GoogleSql.Tree.item_knows hz
+  have hk := (GoogleSql.Tree.item_knows hz).1
   constructor
   · intro t k hs
     rw [hk]
@@ -171,23 +171,27 @@ theorem Trail.follows {env : GoogleSql.Tree.Env} {first : String → TableKey �
     exact ih (hy.item h1)
   | job _ ih => exact fun hy => ih ⟨hy.found, hy.named⟩
 
-/-- 意味: 成果物が宣言する、ノード `n` の最初の文の前から在りうるキー。自分のテーブルの外部キーのうち、指すテーブルが、この実行で先に作り直されるもの（`RawNode.renewed`）は、そのときに無くなっているので除く。 -/
-def StartsWith (n : RawNode) (t : String) (k : TableKey) : Prop := (t, k) ∈ n.known ∧ ∀ r, k.refers = some r → t = n.name → r.1 ∉ n.renewed
+/-- 意味: 成果物が宣言する、ノード `n` の最初の文の前から在りうるキー。自分のテーブルの外部キーのうち、もう無いと扱うもの（`RawNode.gone`）は除く。除いてよいのがどれかは、`linked_gone` が述べる。 -/
+def StartsWith (n : RawNode) (t : String) (k : TableKey) : Prop := (t, k) ∈ n.known ∧ ¬ (t = n.name ∧ k ∈ n.gone)
 
 theorem starts_known {n : RawNode} {t : String} {k : TableKey} (h : StartsWith n t k) : k ∈ keysOf n.knownFirst true t [] [] [] := by
   have : (t, k) ∈ n.knownFirst := by
     refine List.mem_filter.2 ⟨h.1, ?_⟩
     simp only [Bool.not_eq_true', Bool.and_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
     by_cases e : t = n.name
-    · refine .inr (Bool.eq_false_iff.2 fun hc => ?_)
-      obtain ⟨r, hr, hm⟩ := Option.any_eq_true _ _ |>.1 hc
-      exact h.2 r hr e (List.contains_iff_mem.1 hm)
+    · exact .inr (Bool.eq_false_iff.2 fun hc => h.2 ⟨e, List.contains_iff_mem.1 hc⟩)
     · exact .inl e
   exact List.mem_filterMap.2 ⟨(t, k), this, by simp⟩
 
+/-- **A key that some entry of unknown order declares can stand anywhere.** No statement of the script takes it out of the count: the entry can declare it after that statement.
+
+意味: ノード `raw` の文 `zs`（新しいものが先）を読んだ所で、テーブル `t` にキー `k` が在りうること。最初の文の前からか文から在る（`KeyStanding`）か、または、ほかの要素が文のどの間にも宣言しうる（`RawNode.anytime`。どの要素がそうかは、`Adapter.anytime_entries` が述べる）。後者では、キーの列がテーブルにそろっている。そろっていなければ、宣言する文が失敗する。 -/
+def MayStand (env : GoogleSql.Tree.Env) (raw : RawNode) (zs : List ReadItem) (t : ScopeTable) (k : TableKey) : Prop :=
+  KeyStanding env (StartsWith raw) zs t.name k ∨ ((t.name, k) ∈ raw.anytime ∧ ∀ c ∈ k.columns, ∃ x ∈ t.cols, GoogleSql.Tree.sameColumn x.1 c = true)
+
 /-- **A key that is there holds, wherever a statement can read the table, or the run does not come so far.**
 
-意味: スクリプト `w` のどの読み方 `cs`（`Jobs`）でも、文を順に並べた `zs` のどこ（文 `as` を終えた所。次の文から見えるものが `c`）でも、そこに在るキー（`KeyStanding`）は、そこまでの実行がエラーなく終わったなら、テーブル `t` のそのときの行が守っていること。
+意味: スクリプト `w` のどの読み方 `cs`（`Jobs`）でも、文を順に並べた `zs` のどこ（文 `as` を終えた所。次の文から見えるものが `c`）でも、そこに在りうるキー（`MayStand`）は、そこまでの実行がエラーなく終わったなら、テーブル `t` のそのときの行が守っていること。
 実行するのは、最初の確認 `w.first` と、読んだ文がすることの並びである。走査が行を欠き、文のあいだに `gone` のテーブルの行が消える実行も含む（`Tree.Script.Near`）。次のことを仮定する。
 
 * 外部キーの指すテーブルの列が見えること。見えなければ、キーを破りうる文と、最後まで見えないことを、変換が断る
@@ -198,10 +202,10 @@ theorem starts_known {n : RawNode} {t : String} {k : TableKey} (h : StartsWith n
 def HoldsAlong (desk : String → Desk) (raw : RawNode) (w : Script) : Prop :=
   ∀ cs s, Jobs (desk w.path) 0 w.before w.texts cs s → ∃ zs, cs = zs.flatMap (·.does.1) ∧ (∀ z, JobIn (desk w.path) 0 w.before w.texts z ↔ z ∈ zs) ∧
     ∀ as bs c, zs = as ++ bs → (∀ z bs', bs = z :: bs' → c = z.before) → (bs = [] → c = s) →
-      ∀ t ∈ c.tables, ∀ k, KeyStanding (desk w.path).env (StartsWith raw) as.reverse t.name k → (∀ r, k.refers = some r → (c.columns? r.1).isSome = true) → c.pending t k = false →
+      ∀ t ∈ c.tables, ∀ k, MayStand (desk w.path).env raw as.reverse t k → (∀ r, k.refers = some r → (c.columns? r.1).isSome = true) → c.pending t k = false →
         ∀ (S : Meaning → Tables) (T0 : String → List Stored) (gone still : List String) (st st' : State) (xs : List (Meaning × Command)), xs.map (·.2) = w.first ++ as.flatMap (·.does.1) →
           (∀ x ∈ xs, CheckMeant x.1) → (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n ∧ n ∉ gone) → Lasting S T0 t.name → SteadyParent S T0 gone still k →
-          (∀ u ∈ w.before.tables, ∀ k ∈ keysOf w.before.known true u.name [] [] w.before.keys, k.refers = none → u.name ∉ raw.rewritten → KeepsKey T0 w.before u k st) →
+          (∀ u ∈ w.before.tables, ∀ k ∈ w.before.mayHave u, k.refers = none → u.name ∉ raw.rewritten → KeepsKey T0 w.before u k st) →
           GoogleSql.Tree.Script.Near S gone still st xs st' → KeepsKey T0 c t k st'
 
 theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Schema.Table} {moved : List String} {existing : Option ScopeTable} {w : Script}
@@ -223,7 +227,19 @@ theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Sc
     refine ⟨fun t k h => ?_, fun _ _ _ h => by cases h⟩
     cases h with
     | first h => exact starts_known h
-  have hfound := (hac.follows hbase).found t.name k (by simpa using hk)
+  have hany : ∀ {ys : List ReadItem} {a b : Scope}, Trail (desk w.path).env a ys b → b.anytime = a.anytime := by
+    intro ys a b h
+    induction h with
+    | nil => rfl
+    | item h1 _ ih => exact ih.trans (GoogleSql.Tree.item_knows h1).2
+    | job _ ih => exact ih
+  have hfound : k ∈ c.mayHave t := by
+    unfold Scope.mayHave
+    refine List.mem_append.2 (hk.imp (fun hk => (hac.follows hbase).found t.name k (by simpa using hk)) fun hk => ?_)
+    rw [hany hac, h1]
+    refine List.mem_filterMap.2 ⟨(t.name, k), hk.1, ?_⟩
+    have : t.hasColumns k.columns = true := List.all_eq_true.2 fun c hc => List.any_eq_true.2 (hk.2 c hc)
+    simp [this]
   obtain ⟨x1, x2, rfl, e1, e2⟩ := List.map_eq_append_iff.1 hx
   obtain ⟨st1, r1, r2⟩ := hrun.split
   have k1 : GoogleSql.Tree.KeysStand S T0 gone still w.before st1 := by
@@ -238,7 +254,7 @@ theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Sc
 
 題名: 渡された変換のどのスクリプトでも、前の実行から在る行が、途中で消えも変わりもせず、外で確認する主キーを守っていれば、宣言されたキーは、在ると数える間、どの文の前でも、最後の文の後でも、テーブルの行が守っているか、実行がそこまで進まない
 
-どのキーが在るかは、成果物の宣言と、解析器が答えた文だけから言う（`KeyStanding`）。キーを探す規則や、確認を置く規則は使わない。読み取りが宣言を 1 つでも落とすか、要る確認を置かなければ、この命題は偽になる。
+どのキーが在るかは、成果物の宣言と、解析器が答えた文だけから言う（`MayStand`）。キーを探す規則や、確認を置く規則は使わない。読み取りが宣言を 1 つでも落とすか、要る確認を置かなければ、この命題は偽になる。
 
 述べていないこと: 期限で行が消えることを書き加えた後の文の並び（`Script.commands`）と、行の写しの上で行う文。契約が宣言する外部キーを、作った直後から在るとすること。IF NOT EXISTS の付いた CREATE TABLE が書く主キー。
 成果物の文字列からキーを見つける規則に漏れが無いこと（`Adapter.declaredKeys`）。仮定することは `HoldsAlong` に挙げる。

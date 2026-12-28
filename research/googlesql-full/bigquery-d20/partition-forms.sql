@@ -356,6 +356,28 @@ UPDATE ds.d20f_d SET v = v WHERE d != DATE '2026-12-11';
 --     MERGE ... ON t.k = s.k WHEN MATCHED AND FALSE THEN UPDATE
 --     MERGE ... ON t.k = s.k WHEN NOT MATCHED BY SOURCE AND FALSE THEN DELETE
 --   DELETE FROM t WHERE b was accepted with the value FALSE and refused with TRUE: the answer depends on the value.
+--   A fourth round of the same day, by the same review, 19 statements, one run each, own table t per statement. w is the view SELECT k, v, d FROM t; the source s of a MERGE is one row of constants, and no MERGE has an INSERT clause.
+--   refused:
+--     SELECT ... FROM t WHERE TRUE QUALIFY ROW_NUMBER() OVER (PARTITION BY k ORDER BY d DESC) = 1
+--     SELECT k FROM t GROUP BY k HAVING COUNT(DISTINCT d) > 1
+--     SELECT ... FROM (SELECT ROW_NUMBER() OVER (ORDER BY d) AS r ... FROM t) WHERE r = 1
+--     SELECT ... FROM t WHERE IF(d IS NULL, 1, 0) = 1
+--     SELECT ... FROM (SELECT EXTRACT(DAY FROM d) AS x ... FROM t) WHERE x = 5
+--     SELECT ... FROM s LEFT JOIN t ON t.k = s.k WHERE t.d IS NULL
+--     SELECT 1 FROM w
+--     SELECT ... FROM w WHERE k = 1
+--   accepted:
+--     SELECT ... FROM w WHERE d = '2026-12-05'
+--     MERGE ... ON t.k = s.k WHEN MATCHED AND t.d = ... THEN UPDATE
+--     MERGE ... ON t.k = s.k WHEN NOT MATCHED BY SOURCE AND t.d = ... THEN DELETE
+--     MERGE ... ON t.k = s.k AND t.d = ... WHEN MATCHED THEN UPDATE
+--     SELECT k FROM t LIMIT 0
+--     SELECT MAX(k) FROM t LIMIT 0
+--     open AND FALSE
+--     open OR TRUE
+--     DELETE FROM t WHERE k = 1 AND FALSE
+--     DELETE FROM t WHERE EXISTS(SELECT 1 FROM t) AND FALSE
+--     IF(FALSE, open, TRUE)
 
 -- Cleanup
 DROP TABLE ds.d20f_d;

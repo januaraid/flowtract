@@ -78,7 +78,7 @@ theorem worked_matched (clock : Nat → Meaning) : Matched (world clock) empty h
     (.declare (as := [false]) (ns := ["x"]) (fun e he => by cases he; trivial) ⟨⟨any _, .flat nofun rfl flat_nil, start, one, rfl, rfl, rfl, .plain (by decide) rfl (by decide), fun _ M _ => ?_⟩, trivial⟩ rfl (by decide) (by simp) (by decide) rfl rfl)
     (.tables (as := [true]) (cs := [make]) (cs' := [make]) (I := fun _ _ _ => True) (by simp [Code.Uses, make, rows, readX, Command.Meets, Expr.Meets, Exprs.Meets, Scan.Meets, Computed.Meets, Asks.within]) (fun _ _ _ _ => trivial) (.inl rfl) (timely_all fun _ _ _ _ _ => rfl) (.refl _) (fun _ _ _ _ => trivial) ⟨⟨.flat (fun x hx => ?_) rfl flat_nil, rfl, by decide⟩, trivial⟩)
   · refine takes_taken (.inl rfl) (Limits.keep _) fun V T v hv => .inl ?_
-    cases hv with | lit h => cases h; rfl
+    cases hv with | lit h => cases h; exact ⟨_, rfl, .inl rfl⟩
   · cases List.mem_singleton.1 hx; rfl
 
 theorem flag_apart {i j : Nat} (h : flag i = flag j) : i = j := by
@@ -119,8 +119,8 @@ theorem worked_all (clock : Nat → Meaning) (μ : Bool → Meaning) :
 * `n` — 追う深さ
 * `t` — 書かれたスクリプトの終わりの状態 -/
 theorem worked_permits (clock : Nat → Meaning) {n : Nat} {t : Memory} (h : code.Run (world clock) n {} (.on t)) : ∃ τ μ, Chosen (can clock) 0 [false, true] τ μ ∧
-    ((∃ u u', Level (world clock) empty held (fun _ => True) { vars := [("x", int, .keep)] } t u ∧ u.1.More held (world clock).there empty u' ∧ Original.Ev (world clock).there empty [] (written μ) (u', none)) ∨
-      ∃ u' e, Original.Ev (world clock).there empty [] (written μ) (u', some e)) := by
+    ((∃ u u', Level (world clock) empty held (fun _ => True) { vars := [("x", int, .keep)] } t u ∧ u.1.More held (world clock).there empty u' ∧ Original.Wears (world clock).there empty noLoss [] (written μ) (u', none)) ∨
+      ∃ u' e, Original.Wears (world clock).there empty noLoss [] (written μ) (u', some e)) := by
   have hC : ∀ a k, ∃ M, can clock a k M := fun _ _ => ⟨_, rfl⟩
   have hs := straight_sim (W := world clock) (rd := fun _ => True) (wr := fun _ => True) (S := empty) (P := held) (R := parts clock) (Can := can clock) hC
     (fun _ _ _ _ _ _ _ => Iff.rfl) (fun _ _ _ _ h => h) (worked_matched clock)

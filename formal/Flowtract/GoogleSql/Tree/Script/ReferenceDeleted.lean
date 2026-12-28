@@ -80,10 +80,10 @@ theorem changes (clock : Nat → Meaning) : ¬ (world clock).Still (fun _ => Tru
 theorem reads : flow.Reads (mark 0) false (withMeanings (marks 2) read) places :=
   .stmt (.stmt .done)
 
-theorem says (clock : Nat → Meaning) : Says (world clock) role held [] code flow places [("gone", boolTy, .keep)] := by
-  refine .declare (ns := ["gone"]) (u := boolTy) (type := some boolTy) (l := .keep) (value := some yes) (xs := [_]) rfl (by decide) ⟨⟨⟨rfl, rfl, rfl, nofun⟩, yes, ⟨by decide +kernel, .inl (by decide +kernel), taken_keep (by decide +kernel)⟩, .same rfl (by decide +kernel)⟩, trivial⟩ rfl
+theorem says (clock : Nat → Meaning) : Says (world clock) role held {} code flow places { vars := [("gone", boolTy, .keep)] } := by
+  refine .declare (ns := ["gone"]) (u := boolTy) (type := some boolTy) (l := .keep) (value := some yes) (xs := [_]) rfl (by decide) ⟨⟨⟨rfl, rfl, rfl, .bare nofun rfl⟩, yes, ⟨by decide +kernel, by decide +kernel, .inl (by decide +kernel), taken_keep (by decide +kernel)⟩, .same rfl (by decide +kernel)⟩, trivial⟩ rfl
     (by decide) (by simp) (by decide) ?_
-  exact .stmt rfl ⟨rfl, rfl, rfl, fun y hy => by cases List.mem_singleton.1 hy; rfl⟩ rfl rfl (by decide) .done
+  exact .stmt rfl ⟨rfl, rfl, rfl, .bare (fun y hy => by cases List.mem_singleton.1 hy; rfl) rfl⟩ rfl rfl (.inl rfl) (by decide) .done
 
 /-- **The premises of `job_permits` are met together by a script with a DELETE.**
 
@@ -99,7 +99,7 @@ theorem deleted_permits (clock : Nat → Meaning) (hL : ∀ k, (clock k).Limitin
         ∃ u, r'.Ends (Reference.reads (readings Bool) (world clock).there ((world clock).before [])) [] (.fail u)) := by
   have hs := says clock
   refine (job_permits (W := world clock) (S := (world clock).before []) (P := held) (rd := used) (wr := used) (Can := fun _ k M => M = clock k) (fun _ _ => ⟨_, rfl⟩) (still clock)
-    (fun M n r hn h => ?_) reads (code := code) (Γ := { vars := [] }) (hs.trail ▸ said_matched (fun a k ha => ?_) (fun a k M ha hM => ?_) hs _ ?_ ?_) Like.start k).1 t h
+    (fun M n r hn h => ?_) reads (code := code) (Γ := { vars := [] }) (hs.trail ▸ said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hs _ ?_ ?_) Like.start k).1 t h
   · have hn : n = "gone" := by simpa [held] using hn
     subst hn
     rcases h with ⟨h, -⟩ | ⟨h, -⟩ <;> exact absurd h (by decide)
