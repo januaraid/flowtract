@@ -1055,9 +1055,12 @@ structure Start where
   there : GoogleSql.Tree.Surroundings := {}
   changed : List String := []
 
-/-- 意味: 最初の文の前に確かめる外部キー。`existing` は、最初の文の前に在ると分かっている、ノード `n` のテーブル。 -/
+/-- Between two runs the table of the node itself can lose rows by age, so that a foreign key to it, on another table that the statements write, holds no more although every statement of the last run
+was followed by a check.
+
+意味: 最初の文の前に確かめる外部キー。`existing` は、最初の文の前に在ると分かっている、ノード `n` のテーブル。ほかのノードが変えたテーブルを指すものと、期限で行が消えるなら、`n` のテーブルを指すもの。 -/
 def Start.first (start : Start) (n : RawNode) (existing : Option GoogleSql.Tree.ScopeTable) : List GoogleSql.Tree.Command :=
-  (GoogleSql.Tree.Scope.start n.name existing start.there).firstChecks start.changed
+  (GoogleSql.Tree.Scope.start n.name existing start.there).firstChecks (start.changed ++ if n.expires.loses then [n.name] else [])
 
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
 def tableScript (n : RawNode) (start : Start) (texts : List String) : Script :=

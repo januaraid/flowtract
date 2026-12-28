@@ -100,8 +100,8 @@ def columnsAsks : List Ask :=
       ja := "表は、ちょうどここに挙げた列を、この順序で、これらの型とモードで持つ。TIMESTAMP と挙げた列は、ただの TIMESTAMP で、TIMESTAMP(12) ではない。" },
     { en := "A column listed without a collation has none, also not through a default collation of its table or dataset."
       ja := "照合順序（collation）を書いていない列は、照合順序を持たない。表やデータセットの既定の照合順序によって付くことも無い。" },
-    { en := "If the table has a primary key, its values are unique and not NULL; if it has a foreign key, its values occur in the table it refers to; whenever the table is read."
-      ja := "表に主キーが在るなら、その値には重複も NULL も無い。外部キーが在るなら、その値は、指すテーブルに在る。表が読まれるときには、いつもそうである。"
+    { en := "If the table has a primary key or a foreign key that the SQL and the settings of the project do not show, its rows satisfy it whenever the table is read: the values of a primary key are unique and not NULL, and those of a foreign key occur in the table it refers to."
+      ja := "プロジェクトの SQL と設定に現れない主キーか外部キーが表に在るなら、表が読まれるときには、いつも、その行はキーを守る。主キーの値には重複も NULL も無く、外部キーの値は、指すテーブルに在る。"
       more := "BigQuery does not check a key, but may rely on it and then return other rows. Keys that the SQL of the project declares on the table where Flowtract can read them are listed apart."
       moreJa := "BigQuery は、キーを確かめないが、それに頼って、違う行を返すことがある。プロジェクトの SQL がこの表に宣言していて、Flowtract が読めるキーは、別に挙げる。" } ]
 
