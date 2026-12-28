@@ -61,8 +61,8 @@
 
 | 形 | 読み取り側 | 状態 | 足りないもの |
 |---|---|---|---|
-| `BEGIN`、`COMMIT` | `Shape.transaction _ none` | 葉 | 参照は、対になっていなければ失敗し、中の現在時刻を始まりのものにする |
-| `BEGIN … ROLLBACK` | `Shape.transaction _ (some _)` | 葉 | 写しへの取り置きと戻し。部品に `WrittenItems.rollback` |
+| `BEGIN`、`COMMIT` | `Shape.transaction _ none` | 済\* | 始まりと終わりが同じ並びにあるもの。中の現在時刻は始まりのもの。中の、永続するものへの DDL は、読み取りが断る。`DROP` は、参照の文に一時テーブルのものかどうかが残らず、失敗も許すので、含まない |
+| `BEGIN … ROLLBACK` | `Shape.transaction _ (some _)` | 済\* | 上に加えて、始まりにテーブルにある行が、読み取った列に合うこと（`Undoes.rows`）と、前からある変数、関数、既定の時間帯を中で変えないこと。後の二つは読み取りが確かめる |
 
 ## テーブルについての文
 

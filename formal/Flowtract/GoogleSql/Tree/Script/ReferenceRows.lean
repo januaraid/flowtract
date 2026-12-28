@@ -125,7 +125,7 @@ theorem sim_each (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {x : String} {ro
     exact absurd (by rw [← hm.1.scope, List.map_map]; exact h3 ▸ List.mem_map_of_mem (f := fun x : Var => x.name) h2) hx
   · have := hrow _ _ _ hm.1.wrote h1
     subst this
-    exact go rs Γ (m.at k) s o hx hl hf hp ⟨hm.1.at k, Nat.le_trans hm.2 hk⟩ h2
+    exact go rs Γ (m.at k) s o hx hl hf hp ⟨hm.1.at k, Memory.later hm.2 hk⟩ h2
   · subst h2; exact .quiet nofun id
 
 end Flowtract.GoogleSql.Tree.Reference

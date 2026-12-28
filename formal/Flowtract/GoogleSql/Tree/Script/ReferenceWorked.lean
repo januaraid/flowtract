@@ -37,11 +37,11 @@ def make : Command := .create "made" .new false rows
 def code : Code := .seq (.declare ["x"] (some int) .keep (some one)) (.tables [make])
 /-- 意味: 読んだスクリプト。場所は、`false` が DECLARE、`true` が CREATE TABLE。 -/
 def flow : Flow Bool := .stmt false (.stmt true .done)
-/-- 意味: ほかのテーブルの無い周り。関数の意味は、時刻 `k` に `clock k` である。 -/
+/-- 意味: ほかのテーブルの無い周り。関数の意味は、現在の時刻が `k` のとき `clock k` である。 -/
 def world (clock : Nat → Meaning) : World where
   there _ := some false
   before _ _ _ _ := False
-  meaning _ k _ := clock k
+  meaning k _ _ := clock k
   isZone _ := False
   read _ _ := .refused
   outside _ _ _ _ := False
@@ -72,10 +72,10 @@ def written (μ : Bool → Meaning) : List (Meaning × VarTypes × Original) := 
 theorem flat_nil : Flat [] := fun f d h => by unfold definition at h; split at h <;> cases h
 
 theorem worked_matched (clock : Nat → Meaning) : Matched (world clock) empty held (fun _ => True) (fun _ => True) (can clock) (parts clock) {} code flow { vars := [("x", int, .keep)] } := by
-  have any : ∀ {Γ : Scene} {β : Type} {Q : Meaning → Memory → β → Prop} (a : Bool), ((world clock).frozen empty).Timely Γ (can clock a) Q := fun a => timely_all (Can := can clock a) fun _ => rfl
+  have any : ∀ {Γ : Scene} {β : Type} {Q : Meaning → Memory → β → Prop} (a : Bool), ((world clock).frozen empty).Timely Γ (can clock a) Q := fun a => timely_all (Can := can clock a) fun _ _ _ => rfl
   refine Matched.seq (f := .stmt false .done) (g := .stmt true .done)
     (.declare (ns := ["x"]) (b := start) (e' := one) (fun e he => by cases he; trivial) (.inl ⟨rfl, any _⟩) (.flat nofun rfl flat_nil) rfl rfl rfl (.plain (by decide) rfl (by decide)) (fun _ M _ => ?_) rfl (by decide) (by simp) (by decide) rfl rfl)
-    (.tables (as := [true]) (cs := [make]) (cs' := [make]) (I := fun _ _ _ => True) (by simp [Code.Uses, make, rows, readX, Command.Meets, Expr.Meets, Exprs.Meets, Scan.Meets, Computed.Meets, Asks.within]) (fun _ _ _ _ => trivial) (timely_all fun _ _ _ => rfl) (.refl _) (fun _ _ _ _ => trivial) ⟨⟨.flat (fun x hx => ?_) rfl flat_nil, rfl, by decide⟩, trivial⟩)
+    (.tables (as := [true]) (cs := [make]) (cs' := [make]) (I := fun _ _ _ => True) (by simp [Code.Uses, make, rows, readX, Command.Meets, Expr.Meets, Exprs.Meets, Scan.Meets, Computed.Meets, Asks.within]) (fun _ _ _ _ => trivial) (.inl rfl) (timely_all fun _ _ _ _ _ => rfl) (.refl _) (fun _ _ _ _ => trivial) ⟨⟨.flat (fun x hx => ?_) rfl flat_nil, rfl, by decide⟩, trivial⟩)
   · refine takes_taken (.inl rfl) (Limits.keep _) fun V T v hv => .inl ?_
     cases hv with | lit h => cases h; rfl
   · cases List.mem_singleton.1 hx; rfl

@@ -163,23 +163,25 @@ theorem did_ends {as : List α} (hP : ∀ M n r, P n = true → ¬ S M n r) {k :
 theorem sim_many (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {as : List α}
     (hW : W.Timely Γ (fun k M => ∀ a ∈ as, Can a k M) fun N m => Did W.there S (m.meaning N) N m.tables cs) (hc : Covers S W.there I cs cs')
     (hi : ∀ {m s} k M, Like W S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) (hr : Reads R Γ P as cs')
-    (hu : ∀ c ∈ cs', ∀ n ∈ c.writes ++ c.dropped, wr n) :
+    (hu : ∀ c ∈ cs', ∀ n ∈ c.writes ++ c.dropped, wr n) (hb : Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) :
     Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.tables cs) (as.foldr .stmt .done) := by
   rintro n m s ⟨h, hn⟩
   have key : ∀ o, (Code.tables cs).Run W n m o → W.During m (fun m M => answered (W.Steps M m cs m.tables) fun r o => o = wrote m r) o := by
-    have hk : ¬ m.saved.isSome = true := by rw [h.saved]; nofun
-    cases n <;> exact fun _ ho => ho.elim (fun h => absurd h.1 hk) (·.2)
+    have hk : ¬ (m.saved.isSome = true ∧ cs.any (fun c => c.barred != some false) = true) := fun h1 => hb.elim (fun h2 => by rw [h.saved, h2] at h1; cases h1.1) fun h2 => by
+      obtain ⟨c, h3, h4⟩ := List.any_eq_true.1 h1.2
+      rw [h2 c h3] at h4; cases h4
+    cases n <;> exact fun _ ho => ho.elim (fun h => absurd ⟨h.1, h.2.1⟩ hk) (·.2)
   have go : ∀ {k N r}, m.now ≤ k → W.At (m.at k) N → W.Steps N (m.at k) cs m.tables (some r) → (∃ t u, r = .ok t ∧ (readsAny Can R W.there S).Ends (as.foldr .stmt .done) s (.on u) ∧
-      Like W S P wr Γ { m with tables := t } u.1 ∧ u.2 ≤ k) ∨ ∃ u, (readsAny Can R W.there S).Ends (as.foldr .stmt .done) s (.fail u) := fun {k N r} hk h1 h2 => by
+      Like W S P wr Γ { m with tables := t } u.1 ∧ u.2 ≤ (m.at k).clock ∧ (m.at k).clock ≤ k) ∨ ∃ u, (readsAny Can R W.there S).Ends (as.foldr .stmt .done) s (.fail u) := fun {k N r} hk h1 h2 => by
     obtain ⟨M, hM, h3⟩ := hW (m.at k) N h.zone h.saved h.funs h1
     have h4 := h3 _ (steps_did hS h2)
-    obtain ⟨h5, h6⟩ := did_ends hP hM (m := m) (st := m.tables) (fun _ h => h) hr hu h (Nat.le_trans hn hk)
-    obtain ⟨h7, h8⟩ := hc (m.meaning M) M m.tables (hi k M h hM)
+    obtain ⟨h5, h6⟩ := did_ends hP hM (m := m) (st := m.tables) (fun _ h => h) hr hu h (Memory.later hn hk).1
+    obtain ⟨h7, h8⟩ := hc (m.meaning M) M m.tables (hi _ M h hM)
     cases r with
     | ok t =>
       rcases h7 t h4 with ⟨t', h9, he⟩ | ⟨e, h9⟩
       · obtain ⟨u, h10, h11, h12⟩ := h5 t' h9
-        exact .inl ⟨t, u, rfl, h10, h11.same (m := { m with tables := t' }) (fun n => (he n).symm), h12⟩
+        exact .inl ⟨t, u, rfl, h10, h11.same (m := { m with tables := t' }) (fun n => (he n).symm), h12, (Memory.later hn hk).2⟩
       · exact .inr (h6 e h9)
     | error e => exact .inr ((h8 e h4).elim fun e' h9 => h6 e' h9)
   constructor

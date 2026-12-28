@@ -4,6 +4,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceHold
 import Flowtract.GoogleSql.Tree.Script.ReferenceTrail
 import Flowtract.GoogleSql.Tree.Script.ReferenceCall
 import Flowtract.GoogleSql.Tree.Script.ReferenceInto
+import Flowtract.GoogleSql.Tree.Script.ReferenceUndo
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.ReferenceStraight — a script that was read in its own shape
@@ -17,7 +18,8 @@ What `Matched` asks besides the shape: variables of a type whose values are stor
 several names of one DECLARE (`World.Together`); handlers that never end normally; a FOR over rows that are the same at every time; a LOOP with one `IF … THEN BREAK; END IF;` among its own statements;
 a default time zone that is a constant and that BigQuery knows (`World.isZone`); a computed text that the read script asserts and whose parse is the statement read for it (`Prologue`, and the premise on
 `World.read`); a CALL of a procedure of the script that copies arguments and variables without changing them (`Calls`, `Backs`), outside a scene with a default time zone; texts and bodies that make no function and set no
-default time zone; for INTO, columns of exactly the types of the variables (for another type the documents do not say whether BigQuery converts or refuses); below the limit of the depth of calls; no default time zone, no variable, function or procedure from outside at the start (`Like.start`). The times do not go back along the
+default time zone; a transaction that begins and ends in the same list of statements (`alike` regroups the list by `seq_assoc`), without DDL on what is permanent, and with ROLLBACK without a change of a variable, a function or the default time
+zone that was there before (`Undoes`, with its premise that the rows of a table fit the columns by which it is read); for INTO, columns of exactly the types of the variables (for another type the documents do not say whether BigQuery converts or refuses); below the limit of the depth of calls; no default time zone, no variable, function or procedure from outside at the start (`Like.start`). The times do not go back along the
 places: this is `Core.MomentsFit.ordered`, for the statements of the script. What is assumed of the world stands in `Script.ReferenceSim`.
 -/
 
@@ -76,7 +78,7 @@ theorem unread_fails {Can : α → Nat → Meaning → Prop} (hC : ∀ a k, ∃ 
 
 /-- **A straight script and what was read for it.** `Γ`: what is visible before it, `Γ'` behind it.
 
-意味: 文、DECLARE、SET、IF、CASE、RAISE、ブロック、普通には終わらないハンドラー、回数だけ並べた WHILE、REPEAT、LOOP、FOR、定数の `SET @@time_zone`、INTO の無い `EXECUTE IMMEDIATE`、CALL からなるスクリプトの、書かれたものと、読んだものが、形が同じで、文と条件が同じで、代入の式が、変換と制限を当てはめたものであること。`Can` は、
+意味: 文、DECLARE、SET、IF、CASE、RAISE、ブロック、普通には終わらないハンドラー、回数だけ並べた WHILE、REPEAT、LOOP、FOR、定数の `SET @@time_zone`、`EXECUTE IMMEDIATE`、CALL、トランザクションからなるスクリプトの、書かれたものと、読んだものが、形が同じで、文と条件が同じで、代入の式が、変換と制限を当てはめたものであること。`Can` は、
 場所ごとの、選べる意味で、どの時刻の結果にも、選べる意味があること。`Γ` は、前と後の、見えるもの。`rd` は、読んでよい名前、`wr` は、書いてよい名前。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
 inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) : Scene → Code → Flow α → Scene → Prop
   | skip {Γ : Scene} : Matched W S P rd wr Can R Γ .skip .done Γ
@@ -88,6 +90,7 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
   | guarded {Γ Γ' : Scene} {N : Scope} {p h : Code} {f g : Flow α} {a : α} : Matched W S P rd wr Can R Γ p f Γ' → Γ'.vars = N ++ Γ.vars → h.Fails W → g.fails = true → (∀ a ∈ g.places, ¬ R.read a) → Matched W S P rd wr Can R Γ (.guarded p h) (.guarded f a g .done) { Γ' with vars := Γ.vars }
   | dead {Γ Γ' : Scene} {p : Code} {f : Flow α} : p.Fails W → f.fails = true → (∀ a ∈ f.places, ¬ R.read a) → Matched W S P rd wr Can R Γ p f Γ'
   | tables {Γ : Scene} {as : List α} {cs cs' : List Command} {I : Meaning → Meaning → State → Prop} : (Code.tables cs).Uses rd wr → (∀ c ∈ cs', ∀ n ∈ c.writes ++ c.dropped, wr n) →
+      (Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) →
       (W.frozen S).Timely Γ (fun k M => ∀ a ∈ as, Can a k M) (fun N m => Did W.there S (m.meaning N) N m.tables cs) → Covers S W.there I cs cs' →
       (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) → Reads R Γ P as cs' → Matched W S P rd wr Can R Γ (.tables cs) (as.foldr .stmt .done) Γ
   | set {Γ : Scene} {a : α} {n : String} {b : Assign} {u : Ty} {l : Core.Conv} {e e' : Expr} : e.Meets (.within rd) → (W.frozen S).Timely Γ (Can a) (fun N m r => (W.frozen S).Given N m u l e (some r)) →
@@ -127,7 +130,7 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
   | zone {Γ : Scene} {e : Expr} {z : Value} : e.Meets (.within rd) → (∀ N m r, (W.frozen S).Eval N m e r → r = .ok z) → W.isZone z → Matched W S P rd wr Can R Γ (.zone e) .done { Γ with zone := z }
   | execute {Γ Γ' : Scene} {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String} {p : Code} {f : Flow α} : e.Meets (.within rd) → (∀ u ∈ us, u.2.Meets (.within rd)) →
       Prologue W S P wr Can R Γ a as e us t → Γ.depth + 1 < depthLimit → (∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .other p) →
-      (∀ C, Matched W S P rd wr Can R (Γ.inside (us.map fun u => (u.1, u.2.type)) C) p f { Γ' with callers := C }) → Γ'.funs = Γ.funs → Γ'.zone = Γ.zone → (∀ x ∈ Γ.vars, Spares R x.1 f) →
+      (∀ C, Matched W S P rd wr Can R (Γ.inside (us.map fun u => (u.1, u.2.type)) C) p f { Γ' with callers := C }) → Γ'.funs = Γ.funs → Γ'.saved = Γ.saved → Γ'.zone = Γ.zone → (∀ x ∈ Γ.vars, Spares R x.1 f) →
       Matched W S P rd wr Can R Γ (.execute e [] us) (.stmt a (Flow.append (as.foldr .stmt .done) f)) { Γ with procs := Γ'.procs }
   | lookup {Γ : Scene} {a b : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String} {q : Stmt} {x : Bool} : e.Meets (.within rd) → (∀ u ∈ us, u.2.Meets (.within rd)) →
       Prologue W S P wr Can R Γ a as e us t → Γ.depth + 1 < depthLimit → (∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .query q) →
@@ -151,8 +154,14 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
   | call {Γ Γ' : Scene} {n : String} {p : Procedure} {args : List Argument} {as as' as'' : List α} {hs : List (Handed × String)} {cs cs' : List Copy} {save : String → String}
       {outs : List (String × String × Ty)} {f : Flow α} : Γ.procs.lookup n = some p → Γ.depth + 1 < depthLimit → p.params.length = args.length → Γ.zone = none → (∀ a ∈ args, a.Uses rd) →
       Calls (W.frozen S) S P wr Can R Γ as as' (p.params.zip args) hs cs save → Backs W P Can R Γ Γ' p.params args as'' cs' save outs →
-      (∀ C, Matched W S P rd wr Can R (Γ.called hs C) p.body f { Γ' with callers := C }) → Γ'.funs = Γ.funs → Γ'.zone = none → (∀ x ∈ Γ.vars, Spares R (save x.1) f) →
+      (∀ C, Matched W S P rd wr Can R (Γ.called hs C) p.body f { Γ' with callers := C }) → Γ'.funs = Γ.funs → Γ'.saved = Γ.saved → Γ'.zone = none → (∀ x ∈ Γ.vars, Spares R (save x.1) f) →
       Matched W S P rd wr Can R Γ (.call n args) (Flow.append (Flow.append (as.foldr .stmt .done) (as'.foldr .stmt .done)) (f.append (as''.foldr .stmt .done))) { Γ with procs := Γ'.procs }
+  | committed {Γ Γ' : Scene} {p : Code} {f : Flow α} : Γ.saved = none → (∀ v, Matched W S P rd wr Can R { Γ with saved := some v } p f { Γ' with saved := some v }) →
+      Matched W S P rd wr Can R Γ (.seq .start (.seq p .commit)) f { Γ' with saved := none }
+  | undone {Γ Γ' : Scene} {p : Code} {f : Flow α} {ss : List Tree.Saved} {as bs : List α} : Γ.saved = none → Undoes W S P wr R Γ ss as bs f → Γ.callers = [] → Γ'.callers = [] →
+      Γ'.funs = Γ.funs → Γ'.zone = Γ.zone → (∀ v, Matched W S P rd wr Can R { Γ with saved := some v } p f { Γ' with saved := some v }) →
+      Matched W S P rd wr Can R Γ (.seq .start (.seq p .rollback)) (Flow.append (as.foldr .stmt .done) (Flow.append f (bs.foldr .stmt .done))) { Γ' with saved := none }
+  | alike {Γ Γ' : Scene} {p q : Code} {f : Flow α} : (∀ n m o, p.Run W n m o → q.Run W n m o) → Matched W S P rd wr Can R Γ q f Γ' → Matched W S P rd wr Can R Γ p f Γ'
 
 /-- The conditions of `test_like` are asked where nothing that was there before changes. -/
 theorem test_still {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {c : α} (hu : (R.cond c).Meets (.within rd))
@@ -166,7 +175,7 @@ theorem test_still {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r
 dependencies). A statement may ask for the current time: it runs under one of the meanings its place may have (`readsAny`), and `straight_choice` gives one meaning for every place of the run. What else is asked of the
 script is in `Matched`.
 
-題名: 文、DECLARE、SET、IF、RAISE、ブロック、普通には終わらないハンドラー、繰り返し、INTO の無い `EXECUTE IMMEDIATE`、CALL からなるスクリプトを、繰り返しは回数だけ並べ、文字列の文と手続きの本体はその場所に書いて読み、変数の値がどれもそのまま保存される型で、代入を読んだ式が書かれた代入のすることを許し、
+題名: 文、DECLARE、SET、IF、RAISE、ブロック、普通には終わらないハンドラー、繰り返し、`EXECUTE IMMEDIATE`、CALL、トランザクションからなるスクリプトを、繰り返しは回数だけ並べ、文字列の文と手続きの本体はその場所に書いて読み、変数の値がどれもそのまま保存される型で、代入を読んだ式が書かれた代入のすることを許し、
 どの文にも、どの時刻の結果を許す意味もあり、スクリプトが読むビューの内容がスクリプトの書くもので変わらないなら、書かれたスクリプトが普通に終わるとき、
 読んだものも、同じテーブルと変数の値で普通に終わりうるか、失敗しうる。書かれたスクリプトが失敗するとき、読んだものも失敗しうる
 
@@ -193,7 +202,7 @@ theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS
   | block _ hN h1 => exact .block (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h1
   | guarded _ hN hh hg hr h1 => exact .guarded (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h1 hh (unread_fails hC hg hr)
   | dead hp hf hr => exact fun _ _ s _ => ⟨fun _ ht => absurd ht (hp _ _ _), fun _ _ _ => unread_fails hC hf hr s⟩
-  | tables hu hu' hW hc hi hr => exact .leaf hS hu (sim_many same hP hW hc hi hr hu')
+  | tables hu hu' hb hW hc hi hr => exact .leaf hS hu (sim_many same hP hW hc hi hr hu' hb)
   | set hu hW hv hs hbt hbc hb hT hn hP' hq hy => exact .leaf hS hu (sim_sets same hP hW hv hs hbt hbc hb hT hn hP' hq (steady_ok hy))
   | fields hu hW hv hs hbt hbc hT hd hn hP' hq => exact .leaf hS hu (sim_fields same hP hW hv hs hbt hbc hT hd hn hP' fun u hu => ⟨(hq u hu).1, steady_ok (hq u hu).2⟩)
   | declare hu hW hv hs hbt hbc hb hT hc hd hn hP' hq hy => exact .leaf hS hu (sim_declares same hP hW hv hs hbt hbc hb hT hc hd hn hP' hq (steady_ok hy))
@@ -205,12 +214,15 @@ theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS
   | loopTurn _ hu hW hv _ hN _ h1 h2 h3 => exact .loop_turn (test_still hS hP hu hW hv) h1 h2 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h3
   | each hu hrow hq hy hx hP' hl hf _ h1 => exact sim_each hC (fun N m r hw h => hrow N m r (listed_same hS hw hu ▸ h)) hq hy hx hP' hl hf h1
   | hold hn _ h1 => exact .hold (fun _ _ h => h.1.unseen hn) h1
-  | zone hu he hz => exact .leaf hS hu (.zone he hz fun m s k h hk => ⟨⟨h.1.tables, h.1.clean, h.1.scope, h.1.names, h.1.vars, h.1.funs, h.1.rest, h.1.saved, rfl, h.1.wrote⟩, Nat.le_trans h.2 hk⟩)
-  | execute he hu ht hd hr _ hf hz hk h1 => exact sim_execute hS hP ht he hu hd hr h1 hf hz hk
+  | zone hu he hz => exact .leaf hS hu (.zone he hz fun m s k h hk => ⟨⟨h.1.tables, h.1.clean, h.1.scope, h.1.names, h.1.vars, h.1.funs, h.1.rest, h.1.saved, rfl, h.1.wrote⟩, (Memory.later h.2 hk : (m.at k).Past s.2)⟩)
+  | execute he hu ht hd hr _ hf hg hz hk h1 => exact sim_execute hS hP ht he hu hd hr h1 hf hg hz hk
   | lookup he hu ht hd hr hq hs hv hW => exact sim_lookup hS hP ht he hu hd hr hq hs hv hW
   | into he hu ht hd hr hq hv hW hf hx => exact sim_into hS hP ht he hu hd hr hq hv hW hf hx
   | intos he hu ht hd hr hq hv hW hs hq' hty hty' hn hnv h0 hnd hx hf => exact sim_intos hS hP ht he hu hd hr hq hv hW hs hq' hty hty' hn hnv h0 hnd hx hf
-  | call hl hd ha hz hu hc hb _ hf hz' hk h1 => exact sim_call hS hl hd ha hz hu hc hb h1 hf hz' hk
+  | call hl hd ha hz hu hc hb _ hf hg hz' hk h1 => exact sim_call hS hl hd ha hz hu hc hb h1 hf hg hz' hk
+  | committed hs _ h1 => exact sim_committed hs h1
+  | undone hs hu hc hc' hf hz _ h1 => exact sim_undone hC hs hu hc hc' hf hz h1
+  | alike hq _ h1 => exact fun n m s hm => ⟨fun t ht => (h1 n m s hm).1 t (hq _ _ _ ht), fun o ho => (h1 n m s hm).2 o (hq _ _ _ ho)⟩
 
 /-! ### One meaning for every place -/
 
@@ -437,7 +449,7 @@ theorem straight_choice {E : String → Option Bool} {L L' : Memory → State ×
     exact ⟨_, _, ⟨h5, h6.sorted⟩, _, h7⟩
 
 theorem Like.start {F : List (String × FunDef)} : Level W S P wr { funs := F } { funs := F } ([], 0) :=
-  ⟨⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl, rfl, .start F⟩, Nat.le_refl _⟩
+  ⟨⟨fun _ => .inl rfl, fun _ _ => rfl, rfl, .nil, nofun, rfl, rfl, rfl, rfl, .start F⟩, Nat.le_refl _, Nat.le_refl _⟩
 
 /-! ## The list without branches -/
 

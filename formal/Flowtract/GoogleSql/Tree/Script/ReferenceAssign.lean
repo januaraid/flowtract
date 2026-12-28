@@ -194,17 +194,17 @@ theorem sim_assign {Γ' : Scene} {a : α} {b : Assign} {c : Code} {Q : Nat → M
     (hc : ∀ c ∈ b.cols, c.type.sql?.isSome = true ∧ Steady c.type)
     (run : ∀ {m s}, Like W S P wr Γ m s → ∀ n o, ((∀ t, o ≠ .on t) ∧ ¬ o.halts) ∨ (c.Run W n m o → ∃ k, m.now ≤ k ∧ ∃ r, Q k m r ∧
       ((∃ vs, r = .ok vs ∧ o = .on (f (m.at k) vs)) ∨ ∃ x t, r = .error x ∧ t.now = k ∧ o = .failed t)))
-    (gives : ∀ {m s}, Like W S P wr Γ m s → ∀ k r, Q k m r → ∃ M, Can a k M ∧ Gives (M.reading (s.values (R.vars a))) (s.tables (S M)) b r)
-    (keep : ∀ {m s}, Like W S P wr Γ m s → ∀ k vs, vs.length = b.cols.length → Like W S P wr Γ' (f (m.at k) vs) (cells b.tables (b.cols.map (·.type)) vs ++ s) ∧ (f (m.at k) vs).now = k) :
+    (gives : ∀ {m s}, Like W S P wr Γ m s → ∀ k r, Q k m r → ∃ M, Can a (m.at k).clock M ∧ Gives (M.reading (s.values (R.vars a))) (s.tables (S M)) b r)
+    (keep : ∀ {m s}, Like W S P wr Γ m s → ∀ k vs, vs.length = b.cols.length → Like W S P wr Γ' (f (m.at k) vs) (cells b.tables (b.cols.map (·.type)) vs ++ s) ∧ (f (m.at k) vs).now = k ∧ (f (m.at k) vs).saved = m.saved) :
     Sim W (Level W S P wr Γ) (Level W S P wr Γ') (readsAny Can R W.there S) c (.stmt a .done) := by
   rintro n m s ⟨h, hl⟩
   have ends : ∀ k r, m.now ≤ k → Q k m r → (∃ vs, r = .ok vs ∧ vs.length = b.cols.length ∧
-      (readsAny Can R W.there S).Ends (.stmt a .done) s (.on (cells b.tables (b.cols.map (·.type)) vs ++ s.1, k))) ∨ ∃ u, (readsAny Can R W.there S).Ends (.stmt a .done) s (.fail u) := by
+      (readsAny Can R W.there S).Ends (.stmt a .done) s (.on (cells b.tables (b.cols.map (·.type)) vs ++ s.1, (m.at k).clock))) ∨ ∃ u, (readsAny Can R W.there S).Ends (.stmt a .done) s (.fail u) := by
     intro k r hk hq
     obtain ⟨M, hM, h1⟩ := gives h k r hq
     rcases gives_ends (W := W) (R := Parts.under R fun _ => M) hs hc h1 with ⟨vs, h2, h3, h4⟩ | ⟨u, h4⟩
-    · exact .inl ⟨vs, h2, h3, ends_any hM (Nat.le_trans hl hk) h4⟩
-    · exact .inr ⟨(u, k), ends_any hM (Nat.le_trans hl hk) h4⟩
+    · exact .inl ⟨vs, h2, h3, ends_any hM (Memory.later hl hk).1 h4⟩
+    · exact .inr ⟨(u, (m.at k).clock), ends_any hM (Memory.later hl hk).1 h4⟩
   constructor
   · intro t ht
     rcases run h n (.on t) with h1 | h1
@@ -213,8 +213,9 @@ theorem sim_assign {Γ' : Scene} {a : α} {b : Assign} {c : Code} {Q : Nat → M
       · cases e
         rcases ends k _ hk hq with ⟨_, e, h2, h3⟩ | h3
         · cases e
-          obtain ⟨h4, h5⟩ := keep h k vs h2
-          exact .inl ⟨_, h3, h4, Nat.le_of_eq h5.symm⟩
+          obtain ⟨h4, h5, h6⟩ := keep h k vs h2
+          have e : (f (m.at k) vs).clock = (m.at k).clock := by unfold Memory.clock; rw [h5, h6]; rfl
+          exact .inl ⟨_, h3, h4, Nat.le_of_eq e.symm, by rw [e, h5]; exact (Memory.later hl hk).2⟩
         · exact .inr h3
       · cases e
   · intro o ht ho
@@ -378,7 +379,7 @@ theorem sim_declares (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r
     · exact absurd h5 ho
   · rintro m s h k r ⟨ss, h1, h2, xs, h3, h4⟩
     -- one meaning for every name
-    obtain ⟨M, hM, hW⟩ : ∃ M, Can a k M ∧ ∀ j ∈ ss, ∀ x, (∃ N, W.At (m.at j) N ∧ W.Given N (m.at j) u l (startValue u value) (some x)) → W.Given M (m.at j) u l (startValue u value) (some x) := by
+    obtain ⟨M, hM, hW⟩ : ∃ M, Can a (m.at k).clock M ∧ ∀ j ∈ ss, ∀ x, (∃ N, W.At (m.at j) N ∧ W.Given N (m.at j) u l (startValue u value) (some x)) → W.Given M (m.at j) u l (startValue u value) (some x) := by
       rcases hW with ⟨h5, h6⟩ | ⟨M, h5, h9, h6⟩
       · match ss, h1.trans h5, h2 with
         | [j], _, ⟨_, h2⟩ =>
@@ -389,11 +390,11 @@ theorem sim_declares (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r
           cases List.mem_singleton.1 hj
           have : N' = N := hN'.trans hN.symm
           exact h7 x (this ▸ h8)
-      · exact ⟨M, h5 k, fun j _ x ⟨N, hN, h8⟩ => h6 (m.at j) N (h.zone.trans h9) h.funs hN x h8⟩
+      · exact ⟨M, h5 _, fun j _ x ⟨N, hN, h8⟩ => h6 (m.at j) N (h.zone.trans h9) h.funs hN x h8⟩
     refine ⟨M, hM, ?_⟩
     have one : ∀ j ∈ ss, ∀ x, (∃ N, W.At (m.at j) N ∧ W.Given N (m.at j) u l (startValue u value) (some x)) →
         (∃ w, x = .ok w ∧ Expr.Ev (M.reading (s.values (R.vars a))) (.mk (s.tables (S M)) []) .empty .empty e' (.ok w)) ∨ Refused (M.reading (s.values (R.vars a))) (s.tables (S M)) u e' :=
-      fun j hj x hx => takes_ok (h.at j) hS hv hP (hT k M hM) (hW j hj x hx)
+      fun j hj x hx => takes_ok (h.at j) hS hv hP (hT _ M hM) (hW j hj x hx)
     have refused : ns ≠ [] → Refused (M.reading (s.values (R.vars a))) (s.tables (S M)) u e' → Gives (M.reading (s.values (R.vars a))) (s.tables (S M)) b r := by
       intro h5 h6
       obtain ⟨c, hc'⟩ : ∃ c, (c, e') ∈ b.cols.zip (ns.map fun _ => e') := by
@@ -449,7 +450,7 @@ theorem sim_declares (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r
       · cases h7
   · intro m s h k vs hl
     subst hbt
-    refine ⟨⟨More.overAll h.clean h.tables fun x hx => hPn _ (List.of_mem_zip hx).1, h.clean, ?_, ?_, ?_, h.funs, h.rest, h.saved, h.zone, h.wrote⟩, rfl⟩
+    refine ⟨⟨More.overAll h.clean h.tables fun x hx => hPn _ (List.of_mem_zip hx).1, h.clean, ?_, ?_, ?_, h.funs, h.rest, h.saved, h.zone, h.wrote⟩, rfl, rfl⟩
     · have hl' : b.tables.length ≤ vs.length := by omega
       simp only [Memory.declare, List.map_append, List.map_reverse, List.map_map, Memory.at]
       rw [h.scope]
@@ -561,7 +562,7 @@ theorem sim_sets (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a
   · rintro m s h k _ ⟨x, rfl, N, hN, h1⟩
     obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs hN
     refine ⟨M, hM, ?_⟩
-    rcases takes_ok (h.at k) hS hv hP (hT k M hM) (hW x h1) with ⟨w, rfl, h2⟩ | h2
+    rcases takes_ok (h.at k) hS hv hP (hT _ M hM) (hW x h1) with ⟨w, rfl, h2⟩ | h2
     · exact .inl ⟨[w], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil)⟩
     · match hbs : b.cols, hbl with
       | [c], _ =>
@@ -570,7 +571,7 @@ theorem sim_sets (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a
         rcases h2 with ⟨x, h2⟩ | ⟨v, h2, _⟩ <;> exact ⟨_, h2⟩
   · intro m s h k vs hl
     rw [hbt]
-    exact ⟨(h.at k).puts (by simp) (hh.typed (by simpa using hbc)) (by simpa using hPn) hl, rfl⟩
+    exact ⟨(h.at k).puts (by simp) (hh.typed (by simpa using hbc)) (by simpa using hPn) hl, rfl, rfl⟩
 
 /-- **What the statement read for `SET (a, b) = e` has to do.** The written expression is computed once, and its fields are converted to the types of the variables.
 
@@ -617,7 +618,7 @@ theorem sim_fields (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
     obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs hN
     refine ⟨M, hM, ?_⟩
     obtain ⟨x, h2, h3⟩ := hW r h1
-    obtain ⟨h4, h5⟩ := hT k M hM (s.values (R.vars a)) (s.tables (S M))
+    obtain ⟨h4, h5⟩ := hT _ M hM (s.values (R.vars a)) (s.tables (S M))
     match x, h2, h3 with
     | none, _, h3 => cases h3
     | some (.error x), h2, h3 => cases h3; exact h5 x ((h.at k).eval hS hv hP h2)
@@ -632,6 +633,6 @@ theorem sim_fields (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
         | some vs => rw [h8] at h3; exact .inr ⟨vs, xs, rfl, h7, h3⟩
   · intro m s h k vs hl
     rw [hbt]
-    exact ⟨(h.at k).puts hd (hn.typed hbc) hPn hl, rfl⟩
+    exact ⟨(h.at k).puts hd (hn.typed hbc) hPn hl, rfl, rfl⟩
 
 end Flowtract.GoogleSql.Tree.Reference

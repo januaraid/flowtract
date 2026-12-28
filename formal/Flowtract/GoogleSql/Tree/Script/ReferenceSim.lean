@@ -403,9 +403,14 @@ theorem reads_does (R : Parts α) (E : String → Option Bool) (S : Meaning → 
 /-- 意味: 見える変数の、名前と、型と、型に書かれた制限。新しいものが先。 -/
 abbrev Scope := List (String × Ty × Core.Conv)
 
+/-- The current time inside a transaction is the time at which it began.
+
+意味: いま文が始まるときに、`CURRENT_TIMESTAMP()` が表す時刻の番号。開いているトランザクションがあれば、その始まりの時刻。 -/
+def Memory.clock (m : Memory) : Nat := m.saved.elim m.now (·.time)
+
 /-- **Where a script stands**, as far as it can be told from what is written before. `callers` and `depth`: the call or the computed text it is in.
 
-意味: スクリプトのある所で、書かれたものから決まること。見える変数、作った関数と手続き、設定した既定の時間帯（無ければ NULL）、呼び出しの深さ、呼び出した側の変数。 -/
+意味: スクリプトのある所で、書かれたものから決まること。見える変数、作った関数と手続き、設定した既定の時間帯（無ければ NULL）、呼び出しの深さ、呼び出した側の変数、開いているトランザクション（始まりの内容は、実行ごとに違う）。 -/
 structure Scene where
   vars : Scope := []
   funs : List (String × FunDef) := []
@@ -413,6 +418,7 @@ structure Scene where
   zone : Value := none
   depth : Nat := 0
   callers : List (List Var) := []
+  saved : Option Saved := none
 
 /-- The leaves are stated in such a world. It is no premise on BigQuery: `World.frozen` is such a world by definition, and `straight_sim` goes there from any world in which the names that are read are not changed by
 what is written (`World.Still`).
@@ -431,7 +437,7 @@ enough (`World.Timeless.timely`); if every meaning of a time may be chosen, noth
 意味: 既定の時間帯と、作った関数が `Γ` のとおりであるどの状態でも、文が始まる時刻に選べる意味 `M` が `Can` にあって、その時刻に `Q` に許される結果が、どれも `M` の下でも許されること。
 開いているトランザクションは無いとする。 -/
 def World.Timely {β : Type} (W : World) (Γ : Scene) (Can : Nat → Meaning → Prop) (Q : Meaning → Memory → β → Prop) : Prop :=
-  ∀ m N, m.zone = Γ.zone → m.saved = none → m.funs = Γ.funs → W.At m N → ∃ M, Can m.now M ∧ ∀ r, Q N m r → Q M m r
+  ∀ m N, m.zone = Γ.zone → m.saved = Γ.saved → m.funs = Γ.funs → W.At m N → ∃ M, Can m.clock M ∧ ∀ r, Q N m r → Q M m r
 
 /-- 題名: 結果が時刻によらず、その 1 つの意味を選べるなら、どの時刻の結果にも、選べる意味がある
 
@@ -451,10 +457,12 @@ theorem World.Timeless.timely {β : Type} {Γ : Scene} {M : Meaning} {Can : Nat 
 * `Γ` — 作った関数と、既定の時間帯
 * `Can` — 選べる意味
 * `Q` — 文の、許される結果 -/
-theorem timely_all {β : Type} {Γ : Scene} {Can : Nat → Meaning → Prop} {Q : Meaning → Memory → β → Prop} (h : ∀ k, Can k (W.meaning k k Γ.zone)) : W.Timely Γ Can Q := by
+theorem timely_all {β : Type} {Γ : Scene} {Can : Nat → Meaning → Prop} {Q : Meaning → Memory → β → Prop} (h : ∀ j k, (Γ.saved = none → j = k) → Can j (W.meaning j k Γ.zone)) : W.Timely Γ Can Q := by
   intro m N hz hs _ hN
-  have e : N = W.meaning m.now m.now Γ.zone := by rw [← hz]; unfold World.At at hN; rw [hs] at hN; exact hN
-  exact ⟨N, by rw [e]; exact h _, fun _ h => h⟩
+  have e : N = W.meaning (Γ.saved.elim m.now (·.time)) m.now Γ.zone := by rw [← hz]; unfold World.At at hN; rw [hs] at hN; exact hN
+  refine ⟨N, ?_, fun _ h => h⟩
+  rw [e, ← hs]
+  exact h _ _ fun h => by unfold Memory.clock; rw [hs, h]; rfl
 
 /-- 意味: 読んだ部分の、場所ごとの意味を `μ` にしたもの。 -/
 def Parts.under (R : Parts α) (μ : α → Meaning) : Parts α := { R with meaning := μ }
@@ -491,17 +499,33 @@ structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : 
   vars : ∀ x ∈ m.vars, P x.name = true ∧ s.lookup x.name = some (some [[heldAs x.type x.value]])
   funs : m.funs = Γ.funs
   rest : (m.procs, m.depth, m.callers) = (Γ.procs, Γ.depth, Γ.callers)
-  saved : m.saved = none
+  saved : m.saved = Γ.saved
   zone : m.zone = Γ.zone
   wrote : m.Wrote wr
 
 theorem Like.at {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} (h : Like W S P wr Γ m s) (k : Nat) : Like W S P wr Γ (m.at k) s :=
   ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote⟩
 
+/-- 意味: 時刻 `j` が、状態 `m` での現在の時刻（トランザクションの中では、その始まりの時刻）より遅くなく、それが、いまの文の始まる時刻より遅くないこと。 -/
+def Memory.Past (m : Memory) (j : Nat) : Prop := j ≤ m.clock ∧ m.clock ≤ m.now
+
 /-- The read script may stand at an earlier time: a statement for which nothing is read takes time, and what was read does not.
 
-意味: `Like` のように対応し、読んだものの最後の文の時刻が、書かれたものより遅くないこと。 -/
-def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (m : Memory) (s : State × Nat) : Prop := Like W S P wr Γ m s.1 ∧ s.2 ≤ m.now
+意味: `Like` のように対応し、読んだものの最後の文の時刻が、書かれたものでの現在の時刻（トランザクションの中では、その始まりの時刻）より遅くないこと。 -/
+def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (m : Memory) (s : State × Nat) : Prop := Like W S P wr Γ m s.1 ∧ m.Past s.2
+
+/-- 題名: 前の文の時刻が、いまの文での現在の時刻より遅くなければ、もっと後に始まる文での現在の時刻よりも遅くない
+
+変数:
+* `m` — 書かれたものの状態
+* `j` — 前の文の時刻
+* `k` — 後に始まる文の時刻 -/
+theorem Memory.later {m : Memory} {j k : Nat} (h : m.Past j) (hk : m.now ≤ k) : (m.at k).Past j := by
+  unfold Memory.Past at *
+  unfold Memory.clock Memory.at at *
+  cases hs : m.saved with
+  | none => rw [hs] at h; exact ⟨Nat.le_trans h.1 hk, Nat.le_refl _⟩
+  | some v => rw [hs] at h; exact ⟨h.1, Nat.le_trans h.2 hk⟩
 
 /-- **The definitions that were read permit what the written ones permit.** `Γ.funs` are the written definitions, whose bodies may call one another; those of `τ` may have the calls in their bodies replaced.
 
@@ -621,18 +645,18 @@ theorem test_like (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {
     SimTest W (Level W S P wr Γ) (readsAny Can R W.there S) (R.cond c) c := by
   rintro m s ⟨h, hn⟩ k N hk h1 b ⟨r, h2, h3⟩
   have h := h.at k
-  have hk := Nat.le_trans hn hk
+  have hk := Memory.later hn hk
   obtain ⟨M, hM, hW⟩ := hW (m.at k) N h.zone h.saved h.funs h1
-  refine ⟨(s.1, k), ⟨h, Nat.le_refl _⟩, ?_⟩
+  refine ⟨(s.1, (m.at k).clock), ⟨h, Nat.le_refl _, hk.2⟩, ?_⟩
   match r, h2, h3 with
   | some (.ok v), h2, h3 =>
     simp only [metBy] at h3
     split at h3
     · rename_i h4
       cases h3
-      exact .inl ⟨k, M, hk, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), by simp [tested, h4]⟩, rfl⟩
+      exact .inl ⟨_, M, hk.1, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), by simp [tested, h4]⟩, rfl⟩
     · cases h3
-  | some (.error x), h2, h3 => cases h3; exact .inl ⟨k, M, hk, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), rfl⟩, rfl⟩
+  | some (.error x), h2, h3 => cases h3; exact .inl ⟨_, M, hk.1, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), rfl⟩, rfl⟩
   | none, _, h3 => cases h3
 
 /-! ### Variables that get a value -/
