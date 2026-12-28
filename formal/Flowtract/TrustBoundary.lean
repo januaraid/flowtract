@@ -420,7 +420,7 @@ External obligations (not established by Lean):
     there has them is confirmed outside. dbt writes the update with the columns it reads after the pre-hooks, and that these are the columns
     used here is checked (`Translate.Script.readsSame`); that it reads them at this point, and Dataform before it sends anything, is taken
     from the source code of the examined versions. That a copy job of `copy_partitions` takes the columns of its source is taken from the
-    documents; that the source has the columns of the target is checked (`Translate.Script.copiesAlike`). With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
+    documents, and so is that it replaces the partition it names; that it leaves the other partitions unchanged is written nowhere and is trusted (`Adapter.copyJob`). That the source has the columns of the target is checked (`Translate.Script.copiesAlike`). With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
     sees no variable of the script but the one it is given; an update that reads another one is refused
     (`Translate.Script.leaks`), and that nothing else differs there is taken from the documents. The texts were compared with a finite number of runs of the examined
     versions (`Flowtract.Adapter.Script`);
