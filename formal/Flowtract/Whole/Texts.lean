@@ -116,6 +116,20 @@ theorem SameJobs.cons {a b : String} {as bs : List String} (h : SameScript a b) 
   simp only [SameJobs, List.map_cons, e]
   exact congrArg _ hs
 
+/-- The tokens that are compared: the pieces without white space, comments and semicolons that end nothing.
+
+意味: スクリプトの、空白、注釈、空の文の `;`、最後の `;` を除いた部分の並び。 -/
+def tokens (s : String) : List Piece := (statements true (core s)).map (·.2)
+
+/-- 題名: 同じと数える 2 つのスクリプトは、同じ字句が同じ順に並ぶ
+
+逆は成り立たない。`a <= b` と `a < = b` の字句は同じで、同じとは数えない。
+
+変数:
+* `a`、`b` — スクリプト。例: ツールの送るものと、Flowtract の書いたもの -/
+theorem SameScript.tokens {a b : String} (h : SameScript a b) : tokens a = tokens b :=
+  congrArg (List.map (Prod.snd : Bool × Piece → Piece)) h
+
 theorem SameJobs.length {a b : List String} (h : SameJobs a b) : a.length = b.length := by
   simpa using congrArg List.length h
 
