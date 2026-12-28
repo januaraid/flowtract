@@ -99,7 +99,7 @@ theorem deleted_permits (clock : Nat → Meaning) (hL : ∀ k, (clock k).Limitin
         ∃ u, r'.Ends (Reference.reads (readings Bool) (world clock).there ((world clock).before [])) [] (.fail u)) := by
   have hs := says clock
   refine (job_permits (W := world clock) (S := (world clock).before []) (P := held) (rd := used) (wr := fun n _ => used n) (Can := fun _ k M => M = clock k) (fun _ _ => ⟨_, rfl⟩) (still clock)
-    (fun M n r hn h => ?_) reads (code := code) (Γ := { vars := [] }) (hs.trail ▸ said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hs _ ?_ ?_) Like.start k).1 t h
+    (fun M n r hn h => ?_) reads (code := code) (Γ := { vars := [] }) (hs.trail ▸ said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hs (fun _ _ => trivial) _ ?_ ?_) Like.start k).1 t h
   · have hn : n = "gone" := by simpa [held] using hn
     subst hn
     rcases h with ⟨h, -⟩ | ⟨h, -⟩ <;> exact absurd h (by decide)

@@ -62,6 +62,14 @@ def _root_.Flowtract.GoogleSql.Tree.Command.Leaves (wr : Writes) (c : Command) :
 theorem leaves_named {p : String → Prop} {c : Command} (h : ∀ n ∈ c.writes ++ c.dropped, p n) : c.Leaves fun n _ => p n :=
   ⟨fun n hn => h n (List.mem_append_right _ hn), fun _ _ _ _ x hx => h x.1 (List.mem_append_left _ (List.of_mem_zip hx).1)⟩
 
+/-- 補助定理: 書くものも消すものも無い文は、何も残さない。 -/
+theorem leaves_nothing {J : Writes} {c : Command} (h : c.writes ++ c.dropped = []) : c.Leaves J := by
+  obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 h
+  exact ⟨fun n hn => (by rw [h2] at hn; cases hn), fun _ _ _ _ x hx => by rw [h1] at hx; cases hx⟩
+
+/-- 補助定理: どの内容にも当たる条件なら、どの文が残すものも当たる。 -/
+theorem leaves_any {J : Writes} (h : ∀ n c, J n c) (c : Command) : c.Leaves J := ⟨fun _ _ => h _ _, fun _ _ _ _ _ _ => h _ _⟩
+
 /-- **The premise about views.**
 
 意味: スクリプトが `wr` の名前だけを書いているどの時点でも、`rd` の名前で、まだ書いていないものの内容が、`S` のとおりであること。 -/

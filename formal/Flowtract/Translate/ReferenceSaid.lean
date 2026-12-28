@@ -57,7 +57,7 @@ theorem KeepsWritten.said {D : Decls} {E : RunWorld} {normal : RunWorld → (Str
   intro world hw normal x p hj hp W rd wr hW hS hA r hr hu code Γ hc k
   refine h world hw normal x p hj hp W isScriptVar rd wr hW hS own r hr code [] Γ ?_ k
   rw [hc.trail]
-  refine GoogleSql.Tree.Reference.said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hc _ ?_ hu
+  refine GoogleSql.Tree.Reference.said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hc (fun _ _ => trivial) _ ?_ hu
   · unfold GoogleSql.Tree.Reference.Placed
     rw [ite_eq_left ha]
     exact ⟨⟨0, hA _ j k⟩, fun i _ => hA _ j k⟩

@@ -65,7 +65,7 @@ theorem fills_ends (hC : ∀ a k, ∃ M, Can a k M) {x : String} {fs : List (Str
     exact ⟨by rw [hq]; rfl, steady_ok (by simp [Ty.steady, hq, hy])⟩
   rcases gives_ends (W := W) (R := Parts.under R fun _ => M) (s := s.1) hs hbu (r := .ok [some (.struct r.row)]) (.inl ⟨_, _, rfl, hbl.symm, hb _ _, restAll_same _ _⟩) with ⟨vs, h1, _, h2⟩ | ⟨u, h2⟩
   · cases h1
-    refine .inl ⟨_, ends_any hM (Nat.le_refl _) h2, ⟨?_, ?_, ?_, ?_, ?_, hm.1.funs, hm.1.rest, hm.1.saved, hm.1.zone, hm.1.wrote⟩, hm.2⟩
+    refine .inl ⟨_, ends_any hM (Nat.le_refl _) h2, ⟨?_, ?_, ?_, ?_, ?_, hm.1.funs, hm.1.rest, hm.1.saved, hm.1.zone, hm.1.wrote, hm.1.holds⟩, hm.2⟩
     · exact More.overAll hm.1.clean hm.1.tables fun y hy => by
         have := (List.of_mem_zip hy).1
         rw [hbt] at this; rw [List.mem_singleton.1 this]; exact hP

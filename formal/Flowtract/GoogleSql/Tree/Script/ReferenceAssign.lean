@@ -102,7 +102,7 @@ def Typed? (V : Scope) (ns : List String) (cs : List Col) : Prop := cs.length = 
 theorem Like.puts (h : Like W S P wr Γ m s) {ns : List String} {cs : List Col} {vs : List Value} (hd : ns.Nodup) (hs : Typed? Γ.vars ns cs) (hp : ∀ n ∈ ns, P n = true) (hl : vs.length = cs.length) :
     Like W S P wr Γ (m.put (ns.zip vs)) (cells ns (cs.map (·.type)) vs ++ s) := by
   have hln : vs.length = ns.length := hl.trans hs.1
-  refine ⟨More.overAll h.clean h.tables fun x hx => hp _ (List.of_mem_zip hx).1, h.clean, (put_scope _ m.vars).trans h.scope, h.names, fun y hy => ?_, h.funs, h.rest, h.saved, h.zone, h.wrote⟩
+  refine ⟨More.overAll h.clean h.tables fun x hx => hp _ (List.of_mem_zip hx).1, h.clean, (put_scope _ m.vars).trans h.scope, h.names, fun y hy => ?_, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩
   obtain ⟨x, h1, h2, h3, h4⟩ := put_mem (by rw [List.map_fst_zip (by omega)]; exact hd) h.nodup y hy
   obtain ⟨h5, h6⟩ := h.vars x h1
   refine ⟨by rw [h2]; exact h5, ?_⟩
@@ -363,6 +363,7 @@ theorem Like.declared (h : Like W S P wr Γ m s) {n : String} {u : Ty} {l : Core
   saved := h.saved
   zone := h.zone
   wrote := h.wrote
+  holds := h.holds
 
 /-- The table of a variable that the scene does not name changes nothing for the scene. -/
 theorem Like.aside (h : Like W S P wr Γ m s) {n : String} (u : Ty) (v : Value) (hn : n ∉ Γ.vars.map (·.1)) (hPn : P n = true) : Like W S P wr Γ m (cells [n] [u] [v] ++ s) :=

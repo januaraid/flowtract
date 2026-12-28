@@ -338,7 +338,7 @@ theorem each_matched {x : String} {rows : Rows} {t : Core.SqlType} {p : Code} {r
 theorem unturned_matched {x : String} {rows : Rows} {t : Core.SqlType} {p : Code} {as : List (List Nat × Reading α)} {ls : List Command} (hu : rows.Uses rd)
     (hr : ∀ N m r, W.At m N → (W.frozen S).Listed N m rows (some r) → r = .ok []) (ht : (Ty.struct rows.fields).sql? = some t) (hy : t.storedAsIs = true) (hx : x ∉ Γ.vars.map (·.1)) (hP : P x = true) (hs : Γ.saved = none)
     (hc : ∀ j k, (Γ.saved = none → j = k) → ∀ a ∈ as, Can a j (W.meaning j k Γ.zone)) (hl : ∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → ∀ c ∈ ls, Weighs (m.meaning M) (m.tables.tables (S M)) c)
-    (hks : ∀ c ∈ ls, c.Leaves wr) (hq : Reads (places α) Γ P as ls) : Matched W S P rd wr Can (places α) Γ (.each x rows p) (as.foldr .stmt .done) Γ := by
+    (hks : ∀ c ∈ ls, c.writes ++ c.dropped = []) (hq : Reads (places α) Γ P as ls) : Matched W S P rd wr Can (places α) Γ (.each x rows p) (as.foldr .stmt .done) Γ := by
   have h := idle_before (idle_matched (rd := rd) hs hc hl hks hq) (Matched.each (rs := []) (p := p) (Γ' := Γ) hu hr ht hy hx hP rfl nofun nofun)
   rwa [show turnsOf ([] : List (Round (List Nat × Reading α))) = .done from rfl, flow_append_done] at h
 

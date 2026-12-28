@@ -466,10 +466,10 @@ theorem gave_gives {Can : List Nat × Reading α → Nat → Meaning → Prop} (
 * `code` — 書かれたスクリプト
 * `p` — 構文木のスクリプト
 * `r` — 場所ごとに読んだもの
-* `Γ`、`Γ'` — 前と後に見える変数
+* `Γ`、`Γ'` — 前と後に見える変数。それまでに書いたテーブルの内容には、まだ何も条件を置いていない
 * `f` — `r` に、場所の印を付けたもの -/
 theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat → Meaning → Prop} (hC : ∀ a j k, a.2.on = true → Can a j (W.meaning j k none)) (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting) {code : Code} {p : Flow α} {r : Flow (Reading α)} {Γ Γ' : Scene}
-    (h : Says W role P Γ code p r Γ') : ∀ (f : Flow (List Nat × Reading α)), f.map (·.2) = r → (∀ a ∈ r.places, a.Uses rd wr) → Matched W S P rd wr Can (places α) Γ code f Γ' := by
+    (h : Says W role P Γ code p r Γ') (hh : ∀ n c, Γ.holds n c) : ∀ (f : Flow (List Nat × Reading α)), f.map (·.2) = r → (∀ a ∈ r.places, a.Uses rd wr) → Matched W S P rd wr Can (places α) Γ code f Γ' := by
   have sees : ∀ {Γ : Scene} {a : α} {x : Reading α}, Stands Γ a x → VarTypes.Sees x.vars Γ := fun h => h.2.2.2
   have can : ∀ {Γ : Scene} (a : List Nat × Reading α), a.2.on = true → Γ.zone = none → ∀ j k, (Γ.saved = none → j = k) → Can a j (W.meaning j k Γ.zone) :=
     fun a ha hz j k _ => by rw [hz]; exact hC a j k ha
@@ -482,9 +482,9 @@ theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat 
     obtain ⟨a, g, rfl, rfl, rfl⟩ := map_stmt hf
     have h3 := h1.2.1
     have u := (hu a.2 List.mem_cons_self h3).2.1 _ h5
-    refine .seq (f := .stmt a .done) (.tables (as := [a]) (I := fun _ _ _ => True) ?_ ?_ (hb.imp_right fun h c hc => by cases List.mem_singleton.1 hc; exact h) ?_ (Covers.refl _) (fun _ _ _ _ => trivial) ?_) (ih _ rfl fun b hb => hu b (List.mem_cons_of_mem _ hb))
+    refine .seq (f := .stmt a .done) (.tables (as := [a]) (I := fun _ _ _ => True) ?_ ?_ (hb.imp_right fun h c hc => by cases List.mem_singleton.1 hc; exact h) ?_ (Covers.refl _) (fun _ _ _ _ => trivial) ?_) (ih hh _ rfl fun b hb => hu b (List.mem_cons_of_mem _ hb))
     · intro c hc; cases List.mem_singleton.1 hc; exact u
-    · intro c hc; cases List.mem_singleton.1 hc; exact u.2
+    · intro c hc; cases List.mem_singleton.1 hc; exact ⟨u.2, leaves_any hh _⟩
     · exact timely_all (W := W.frozen S) fun j k h b hb => by cases List.mem_singleton.1 hb; exact can _ h3 h1.2.2.1 j k h
     · exact ⟨⟨sees h1, h5, h6⟩, trivial⟩
   | @set Γ _ a0 _ x _ n u _ e _ _ hg hn hp _ ih =>
@@ -495,12 +495,12 @@ theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat 
     rw [hb] at h4
     obtain ⟨c1, c2, c3⟩ := h4.computes h2.type
     have m := h2.reads (h4.reads ((hu a.2 List.mem_cons_self h1.2.1).2.2 _ hb))
-    exact .seq (f := .stmt a .done) (.set m (timely_all (W := W.frozen S) (can _ h1.2.1 h1.2.2.1)) (sees h1) hb c1 c2 c3 (fun _ _ hM => h2.takes (hL a _ _ h1.2.1 hM)) hn hp h2.type h2.steady) (ih _ rfl fun b hb => hu b (List.mem_cons_of_mem _ hb))
+    exact .seq (f := .stmt a .done) (.set m (timely_all (W := W.frozen S) (can _ h1.2.1 h1.2.2.1)) (sees h1) hb c1 c2 c3 (fun _ _ hM => h2.takes (hL a _ _ h1.2.1 hM)) hn hp h2.type h2.steady) (ih hh _ rfl fun b hb => hu b (List.mem_cons_of_mem _ hb))
   | @declare Γ _ a0 _ xs _ ns u type _ value _ _ hne hg hty hd hn hp _ ih =>
     intro f hf hu
     obtain ⟨as, g, rfl, rfl, rfl⟩ := map_run (h := fun x : List Nat × Reading α => x.2) hf
     rw [stmts_places] at hu
-    have rest := ih _ rfl fun b hb => hu b (List.mem_append_right _ hb)
+    have rest := ih hh _ rfl fun b hb => hu b (List.mem_append_right _ hb)
     have split : as.foldr Flow.stmt g = (as.foldr Flow.stmt Flow.done).append g := by
       clear hf hg hu
       induction as with
@@ -514,19 +514,19 @@ theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat 
     intro f hf hu
     obtain ⟨c, a, b, f, g, r, rfl, rfl, rfl, rfl, rfl⟩ := map_ifs hf
     simp only [Flow.places, List.mem_cons, List.mem_append] at hu
-    exact .seq (f := .ifs c a b f g .done) (.ifs (hu _ (.inl rfl) h1.2.1).1 (test h1.2.1 h1.2.2.1) (sees h1) (i1 _ rfl fun b hb => hu b (.inr (.inl hb))) (i2 _ rfl fun b hb => hu b (.inr (.inr (.inl hb)))))
-      (i3 _ rfl fun b hb => hu b (.inr (.inr (.inr hb))))
+    exact .seq (f := .ifs c a b f g .done) (.ifs (hu _ (.inl rfl) h1.2.1).1 (test h1.2.1 h1.2.2.1) (sees h1) (i1 hh _ rfl fun b hb => hu b (.inr (.inl hb))) (i2 hh _ rfl fun b hb => hu b (.inr (.inr (.inl hb)))))
+      (i3 hh _ rfl fun b hb => hu b (.inr (.inr (.inr hb))))
   | failsYes _ h1 h5 h6 h7 _ _ i2 i3 =>
     intro f hf hu
     obtain ⟨c, a, b, f, g, r, rfl, rfl, rfl, rfl, rfl⟩ := map_ifs hf
     simp only [Flow.places, List.mem_cons, List.mem_append] at hu
-    exact .seq (f := .ifs c a b f g .done) (.ifs (hu _ (.inl rfl) h1.2.1).1 (test h1.2.1 h1.2.2.1) (sees h1) (.dead h5 (by rwa [map_fails] at h6) (unread_places h7)) (i2 _ rfl fun b hb => hu b (.inr (.inr (.inl hb)))))
-      (i3 _ rfl fun b hb => hu b (.inr (.inr (.inr hb))))
+    exact .seq (f := .ifs c a b f g .done) (.ifs (hu _ (.inl rfl) h1.2.1).1 (test h1.2.1 h1.2.2.1) (sees h1) (.dead h5 (by rwa [map_fails] at h6) (unread_places h7)) (i2 hh _ rfl fun b hb => hu b (.inr (.inr (.inl hb)))))
+      (i3 hh _ rfl fun b hb => hu b (.inr (.inr (.inr hb))))
   | failsNo _ h1 _ h5 h6 h7 _ i1 i3 =>
     intro f hf hu
     obtain ⟨c, a, b, f, g, r, rfl, rfl, rfl, rfl, rfl⟩ := map_ifs hf
     simp only [Flow.places, List.mem_cons, List.mem_append] at hu
-    exact .seq (f := .ifs c a b f g .done) (.ifs (hu _ (.inl rfl) h1.2.1).1 (test h1.2.1 h1.2.2.1) (sees h1) (i1 _ rfl fun b hb => hu b (.inr (.inl hb))) (.dead h5 (by rwa [map_fails] at h6) (unread_places h7)))
-      (i3 _ rfl fun b hb => hu b (.inr (.inr (.inr hb))))
+    exact .seq (f := .ifs c a b f g .done) (.ifs (hu _ (.inl rfl) h1.2.1).1 (test h1.2.1 h1.2.2.1) (sees h1) (i1 hh _ rfl fun b hb => hu b (.inr (.inl hb))) (.dead h5 (by rwa [map_fails] at h6) (unread_places h7)))
+      (i3 hh _ rfl fun b hb => hu b (.inr (.inr (.inr hb))))
 
 end Flowtract.GoogleSql.Tree.Reference

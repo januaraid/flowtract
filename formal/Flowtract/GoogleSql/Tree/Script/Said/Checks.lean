@@ -165,9 +165,9 @@ theorem weighs_checks {E : String → Option Bool} {M N : Meaning} {st : State} 
     · exact (weighs_checks (E := E) fun c hc => h c (List.mem_cons_of_mem _ hc)).imp (fun h2 => .inl ⟨st, h1, h2⟩) fun ⟨e, h2⟩ => ⟨e, .inl ⟨st, h1, h2⟩⟩
     · exact .inr ⟨e, .inr ⟨e, rfl, h1⟩⟩
 
-theorem weighs_leaves {M : Meaning} {T : Tables} {c : Command} (h : Weighs M T c) : c.writes = [] ∧ c.dropped = [] ∧ c.Leaves wr := by
+theorem weighs_leaves {M : Meaning} {T : Tables} {c : Command} (h : Weighs M T c) : c.writes ++ c.dropped = [] := by
   cases c with
-  | assert | query => exact ⟨rfl, rfl, nofun, fun _ _ _ _ _ h => nomatch h⟩
+  | assert | query => rfl
   | _ => exact h.elim
 
 /-! ## The checks of keys -/
@@ -206,14 +206,21 @@ theorem totals_meaning {D : Decls} {w : Core.World} {n : String} (hD : ∀ e ∈
   null t v := leaf_total (.isNull h1) t _
   equal t a b := leaf_total (.equal h2) t _
 
-/-- 意味: テーブル `n` に、内容かエラーがあり、どの行にも、列 `cols` の数の値があること。 -/
-def Stocked (T : Tables) (n : String) (cols : List (String × Option Ty)) : Prop := (∃ r, T n r) ∧ ∀ K, T n (.ok K) → ∀ r ∈ K, ∀ i < cols.length, ∃ v, r i = some v
+/-- 意味: 列 `cols` の `i` 番目が、値の意味を持つ型の列であること。 -/
+def Valued (cols : List (String × Option Ty)) (i : Nat) : Prop := ∃ c t, cols[i]? = some (c, some t) ∧ t.sql?.isSome = true
+
+/-- A column without value semantics, such as one of the type GEOGRAPHY, has no value in the model, and nothing is asked of it: no check reads it (`columnsFrom`).
+
+意味: テーブル `n` に、内容かエラーがあり、どの行にも、列 `cols` のうち値の意味を持つどの列の値もあること。 -/
+def Stocked (T : Tables) (n : String) (cols : List (String × Option Ty)) : Prop := (∃ r, T n r) ∧ ∀ K, T n (.ok K) → ∀ r ∈ K, ∀ i, Valued cols i → ∃ v, r i = some v
 
 /-- The columns that a check reads, and where they stand in the table. -/
-theorem columnsFrom_mem {b : Nat} {cols : List (String × Option Ty)} {x : Nat × Col} (h : x ∈ columnsFrom b cols) : x.1 < cols.length ∧ x.2.type.sql?.isSome = true := by
+theorem columnsFrom_mem {b : Nat} {cols : List (String × Option Ty)} {x : Nat × Col} (h : x ∈ columnsFrom b cols) : Valued cols x.1 ∧ x.2.type.sql?.isSome = true := by
   obtain ⟨k, h1, h2⟩ := List.mem_filterMap.1 h
   obtain ⟨t, h3, rfl⟩ := Option.map_eq_some_iff.1 h2
-  exact ⟨by simpa using (List.mem_zipIdx h1).2.1, (Option.filter_eq_some_iff.1 h3).2⟩
+  obtain ⟨h4, h5⟩ := Option.filter_eq_some_iff.1 h3
+  refine ⟨⟨k.1.1, t, ?_, h5⟩, h5⟩
+  rw [List.mem_zipIdx_iff_getElem?.1 h1, ← h4]
 
 theorem head_ids {xs : List (Nat × Col)} (h : ∀ x ∈ xs, x.2.type.sql?.isSome = true) : Head.ids ⟨xs.map (·.2), false, []⟩ = xs.map (·.2.id) := by
   unfold Head.ids Head.cols
@@ -356,7 +363,7 @@ theorem noneBreaks_weighs (hM : Totals M) {q : Scan} (h : q.Meets (.answered M T
 
 /-- **The check of a key always has an outcome**: it cannot drop a run without notice. What it rests on is that the rows the script sees have the columns it sees (`Stocked`).
 
-題名: キーの確かめには、見えるテーブルの行に見える列の数の値があれば、いつも結果がある
+題名: キーの確かめには、見えるテーブルの行に、値の意味を持つどの列の値もあれば、いつも結果がある
 
 変数:
 * `M` — 関数の意味
@@ -366,8 +373,8 @@ theorem noneBreaks_weighs (hM : Totals M) {q : Scan} (h : q.Meets (.answered M T
 * `cols` — その列
 * `k` — キー
 * `c` — 確かめの文
-* `hT` — キーのあるテーブルの行に、列の数の値があること
-* `hU` — キーの指すテーブルの行に、列の数の値があること -/
+* `hT` — キーのあるテーブルの行に、値の意味を持つどの列の値もあること
+* `hU` — キーの指すテーブルの行に、同じことが言えること -/
 theorem checkOf_weighs (hM : Totals M) {s : Tree.Scope} {n : String} {cols : List (String × Option Ty)} {k : TableKey} {c : Command} (hT : Stocked T n cols)
     (hU : ∀ r ∈ k.refers, ∀ pcols, s.columns? r.1 = some pcols → Stocked T r.1 pcols) (h : s.checkOf n cols k = some c) : Weighs M T c := by
   unfold Scope.checkOf at h
@@ -388,24 +395,27 @@ theorem checkOf_weighs (hM : Totals M) {s : Tree.Scope} {n : String} {cols : Lis
       obtain ⟨qs, _, h3⟩ := Option.bind_eq_some_iff.1 h2
       exact refBreaks_weighs hM hT (hU _ hr _ h0) h3
 
-/-- 意味: `s` で見えるどのテーブルの行にも、見える列の数の値があること。 -/
+/-- Nothing is asked of a table without a key that no key refers to.
+
+意味: `s` で見える、キーのあるテーブルと、そのキーの指すテーブルの、どの行にも、見える列のうち値の意味を持つどの列の値もあること。 -/
 def Tree.Scope.Full (s : Tree.Scope) (T : Tables) : Prop :=
-  (∀ t ∈ s.tables, Stocked T t.name (t.cols.map fun c => (c.1, some c.2))) ∧ ∀ n cols, s.columns? n = some cols → Stocked T n cols
+  ∀ t ∈ s.tables, ∀ k ∈ (keysOf s.known true t.name [] [] s.keys).eraseDups,
+    Stocked T t.name (t.cols.map fun c => (c.1, some c.2)) ∧ ∀ r ∈ k.refers, ∀ cols, s.columns? r.1 = some cols → Stocked T r.1 cols
 
-/-- **Where `Stocked` comes from**: a condition on what the script writes (`wr`, as `World.Fitting` has it), and the declared columns of what was there before.
+/-- **Where `Stocked` comes from**: a condition on what the script has written up to there (`Scene.holds`, which `Like.holds` gives for every state of the place), and the declared columns of what was there before.
 
-題名: スクリプトの書く行が列に合い、スクリプトの前のテーブルの行も列に合うなら、途中のどの状態でも、読めるテーブルの行には、列の数の値がある
+題名: スクリプトの書く行が列に合い、スクリプトの前のテーブルの行も列に合うなら、途中のどの状態でも、読めるテーブルの行には、値の意味を持つどの列の値もある
 
 変数:
-* `wr` — 書くテーブルの名前と内容の条件
+* `J` — そこまでに書いたテーブルの内容の条件
 * `st` — 途中の状態
 * `T` — スクリプトの前のテーブルの内容
 * `n` — テーブル
 * `cols` — その列
-* `hw` — 書いたものが、どれも `wr` に当たること
-* `hk` — `wr` に当たる行に、列の数の値があること
+* `hw` — 書いたものが、どれも `J` に当たること
+* `hk` — `J` に当たる行に、値の意味を持つどの列の値もあること
 * `hb` — スクリプトの前のテーブルについての、同じこと -/
-theorem stocked_state {st : State} {n : String} {cols : List (String × Option Ty)} (hw : Wrote wr st) (hk : ∀ K, wr n (some K) → ∀ r ∈ K, cols.length ≤ r.length) (hb : st.lookup n = none → Stocked T n cols) :
+theorem stocked_state {st : State} {n : String} {cols : List (String × Option Ty)} {J : Writes} (hw : Wrote J st) (hk : ∀ K, J n (some K) → ∀ r ∈ K, ∀ i, Valued cols i → i < r.length) (hb : st.lookup n = none → Stocked T n cols) :
     Stocked (st.tables T) n cols := by
   unfold Stocked State.tables
   cases h : st.lookup n with
@@ -417,15 +427,15 @@ theorem stocked_state {st : State} {n : String} {cols : List (String × Option T
       refine ⟨⟨_, rfl⟩, fun K' h' r hr i hi => ?_⟩
       cases h'
       obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hr
-      exact ⟨_, List.getElem?_eq_getElem (Nat.lt_of_lt_of_le hi (hk K (hw _ _ h) x hx))⟩
+      exact ⟨_, List.getElem?_eq_getElem (hk K (hw _ _ h) x hx i hi)⟩
 
 /-- 題名: 文の後に加えるキーの確かめには、どれにも、いつも結果がある -/
 theorem keyChecks_weigh (hM : Totals M) {s s' : Tree.Scope} {cs : List Command} (hF : Tree.Scope.Full s' T) : ∀ c ∈ s.keyChecks s' cs, Weighs M T c := fun c hc => by
   obtain ⟨t, ht, hc⟩ := List.mem_flatMap.1 hc
-  obtain ⟨k, _, hc⟩ := List.mem_filterMap.1 hc
+  obtain ⟨k, hk, hc⟩ := List.mem_filterMap.1 hc
   split at hc
   · cases hc
-  · exact checkOf_weighs hM (hF.1 t ht) (fun r _ => hF.2 r.1) hc
+  · exact checkOf_weighs hM (hF t ht k hk).1 (hF t ht k hk).2 hc
 
 /-- 題名: 既定の値の確かめには、式のどの部分にも意味があれば、いつも結果がある -/
 theorem tried_weighs {name : String} {e : Expr} (hq : e.type.sql?.isSome = true) (h : e.Meets (.answered M T) ∧ e.Fits M (.of T) [] []) : Weighs M T (tried name e) := by
@@ -469,15 +479,16 @@ theorem Covers.checked {E : String → Option Bool} {I : Meaning → Meaning →
 * `ks`、`ls` — 前と後の確かめ
 * `cs` — 書かれた文
 * `cs'` — 確かめのほかに読んだ文 -/
-theorem checked_matched {as : List (List Nat × Reading α)} {I : Meaning → Meaning → State → Prop} {ks cs cs' ls : List Command} (hu : (Code.tables cs).Uses rd wr) (hv : ∀ c ∈ cs', c.Leaves wr)
+theorem checked_matched {as : List (List Nat × Reading α)} {I : Meaning → Meaning → State → Prop} {ks cs cs' ls : List Command} (hu : (Code.tables cs).Uses rd wr) (hv : ∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds)
     (hb : Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) (hc : ∀ j k, (Γ.saved = none → j = k) → ∀ a ∈ as, Can a j (W.meaning j k Γ.zone)) (h : Covers S W.there I cs cs')
     (hi : ∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) (hk : ∀ M N st, I M N st → ∀ c ∈ ks, Weighs M (st.tables (S N)) c)
-    (hl : ∀ M N st t, I M N st → Did W.there S M N st cs' (.ok t) → ∀ c ∈ ls, Weighs M (t.tables (S N)) c) (hks : ∀ c ∈ ks ++ ls, c.Leaves wr) (hr : Reads (places α) Γ P as (ks ++ (cs' ++ ls))) :
+    (hl : ∀ M N st t, I M N st → Did W.there S M N st cs' (.ok t) → ∀ c ∈ ls, Weighs M (t.tables (S N)) c) (hks : ∀ c ∈ ks ++ ls, c.writes ++ c.dropped = []) (hr : Reads (places α) Γ P as (ks ++ (cs' ++ ls))) :
     Matched W S P rd wr Can (places α) Γ (.tables cs) (as.foldr .stmt .done) Γ :=
   .tables hu (fun c hc' => by
+      have no : c ∈ ks ++ ls → c.Leaves wr ∧ c.Leaves Γ.holds := fun h => ⟨leaves_nothing (hks c h), leaves_nothing (hks c h)⟩
       rcases List.mem_append.1 hc' with h1 | h1
-      · exact hks c (List.mem_append_left _ h1)
-      · exact (List.mem_append.1 h1).elim (hv c) fun h2 => hks c (List.mem_append_right _ h2))
+      · exact no (List.mem_append_left _ h1)
+      · exact (List.mem_append.1 h1).elim (hv c) fun h2 => no (List.mem_append_right _ h2))
     hb (timely_all (W := W.frozen S) hc) (h.checked hk hl) hi hr
 
 /-- 題名: 何も書かれていない所に、確かめだけを読んでよい
@@ -493,7 +504,7 @@ theorem checked_matched {as : List (List Nat × Reading α)} {I : Meaning → Me
 * `as` — 読んだ文の場所
 * `ls` — 確かめ -/
 theorem idle_matched {as : List (List Nat × Reading α)} {ls : List Command} (hs : Γ.saved = none) (hc : ∀ j k, (Γ.saved = none → j = k) → ∀ a ∈ as, Can a j (W.meaning j k Γ.zone))
-    (hl : ∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → ∀ c ∈ ls, Weighs (m.meaning M) (m.tables.tables (S M)) c) (hks : ∀ c ∈ ls, c.Leaves wr) (hr : Reads (places α) Γ P as ls) :
+    (hl : ∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → ∀ c ∈ ls, Weighs (m.meaning M) (m.tables.tables (S M)) c) (hks : ∀ c ∈ ls, c.writes ++ c.dropped = []) (hr : Reads (places α) Γ P as ls) :
     Matched W S P rd wr Can (places α) Γ (.tables []) (as.foldr .stmt .done) Γ :=
   checked_matched (as := as) (I := fun M N st => ∀ c ∈ ls, Weighs M (st.tables (S N)) c) (ks := []) (cs' := []) (ls := ls)
     (fun _ h => absurd h List.not_mem_nil) nofun (.inl hs) hc (.refl _) hl (fun _ _ _ _ _ hc => absurd hc List.not_mem_nil) (fun M N st t hi hd => by cases hd; exact hi) hks hr
@@ -530,7 +541,7 @@ theorem idle_after {β : Type} {R : Parts β} {Can : β → Nat → Meaning → 
 * `ls` — 確かめ -/
 theorem passed_checked_matched {ts : List String} {what name : String} {as : List (List Nat × Reading α)} {ls : List Command} (hs : Γ.saved = none) (hp : W.Confirmed ts) (ht : ∃ t ∈ ts, Asks t what name)
     (hc : ∀ j k, (Γ.saved = none → j = k) → ∀ a ∈ as, Can a j (W.meaning j k Γ.zone)) (hl : ∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → ∀ c ∈ ls, Weighs (m.meaning M) (m.tables.tables (S M)) c)
-    (hks : ∀ c ∈ ls, c.Leaves wr) (hr : Reads (places α) Γ P as ls) : Matched W S P rd wr Can (places α) Γ (.passed what name) (as.foldr .stmt .done) Γ := by
+    (hks : ∀ c ∈ ls, c.writes ++ c.dropped = []) (hr : Reads (places α) Γ P as ls) : Matched W S P rd wr Can (places α) Γ (.passed what name) (as.foldr .stmt .done) Γ := by
   have h := idle_after (passed_matched (P := P) (rd := rd) (wr := wr) (S := S) (Can := Can) hs hp ht) (idle_matched hs hc hl hks hr)
   exact h
 
