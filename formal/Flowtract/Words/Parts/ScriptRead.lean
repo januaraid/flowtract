@@ -130,7 +130,6 @@ reading_phrase srNoneBreaks (q : Tree.Scan) : "問い合わせ{q}に行が無い
 reading_phrase srColumnsFrom (b : Nat) (cs : List (String × Option Tree.Ty)) : "列{cs}のうち値の意味を持つものの、番号と、番号に{b}を足した識別子の列" := Tree.columnsFrom b cs
 reading_phrase srRefBreaks (t : String) (cs : List (String × Option Tree.Ty)) (ks : List Nat) (p : String) (ds : List (String × Option Tree.Ty)) (ps : List Nat) :
     "列が{cs}のテーブル{t}の行のうち、番号が{ks}の列の値が、列が{ds}のテーブル{p}のどの行の番号{ps}の列にも無いものの問い合わせ" := Tree.refBreaks t cs ks p ds ps
-reading_phrase srAlters (c : Tree.Command) : "文{c}が作るか、行を変えるテーブル（無ければ値なし）" := c.alters
 reading_phrase srColumnsSeen (s : Tree.Scope) (n : String) : "{s}から見えるテーブル{n}の列（見えなければ値なし）" := s.columns? n
 reading_phrase srScopeSeen (s : Tree.Scope) : "{s}の、宣言された依存先のテーブルとその列" := s.seen
 reading_phrase srScopeGiven (s : Tree.Scope) : "{s}の、契約の述べる処理が書き、代わりの文をまだ読んでいないテーブル" := s.given
@@ -139,7 +138,7 @@ reading_phrase srHasColumns (t : Tree.ScopeTable) (ks : List String) : "テー�
 reading_phrase srLastChecks (s : Tree.Scope) (l : List (String × TableKey)) : "{s}で、ほかの要素が宣言するキー{l}を最後に確かめる文の一覧" := s.lastChecks l
 reading_phrase srScopeOwed (s : Tree.Scope) : "{s}の、ツールが設定から対象に書く外部キー" := s.owed
 reading_noun srSurroundings : "文が、対象のほかのテーブルについて見るもの" := Tree.Surroundings
-reading_phrase srSurroundingsMk (w : List Tree.ScopeTable) (s : List (String × List (String × Option Tree.Ty))) (o : List (List String × Tree.KeyFact)) (k : List (String × TableKey)) :
+reading_phrase srSurroundingsMk (w : List Tree.ScopeTable) (s : List (String × List (String × Option Tree.Ty))) (o : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType)))) (k : List (String × TableKey)) :
     "書いてよい前からあるテーブル：{w}、依存先の列：{s}、ツールが設定から書く外部キー：{o}、前から在るかもしれないキー：{k}" := Tree.Surroundings.mk w s o k
 reading_phrase srSurroundingsWrites (x : Tree.Surroundings) : "{x}の、文が書いてよい前からあるテーブル" := x.writes
 reading_phrase srSurroundingsSeen (x : Tree.Surroundings) : "{x}の、依存先のテーブルとその列" := x.seen
@@ -149,7 +148,6 @@ reading_phrase srKeysOf (known : List (String × TableKey)) (ends : Bool) (t : S
     "{l}から分かる、テーブル{t}に在りうるキー（前からのもの：{known}、消したキー：{gone}、作り直したテーブル：{over}、作り直しで外部キーがなくなるとする：{ends}）" := Tree.keysOf known ends t gone over l
 reading_phrase srSurroundingsOwed (x : Tree.Surroundings) : "{x}の、ツールが設定から書く外部キー" := x.owed
 reading_phrase srKeyBreaks (t : String) (cs : List (String × Option Tree.Ty)) (ks : List Nat) : "列が{cs}のテーブル{t}の、番号が{ks}の列が主キーでないことを示す行の問い合わせ" := Tree.keyBreaks t cs ks
-reading_phrase srBrings (c : Tree.Command) : "文{c}が行を加えるか、行の値を変えうるテーブル（無ければ値なし）" := c.brings
 reading_phrase srKeyChecks (s s' : Tree.Scope) (cs : List Tree.Command) : "{s}から{s'}への文{cs}の後に、宣言されたキーを確かめる文の一覧" := s.keyChecks s' cs
 reading_phrase srMadeKeys (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、CREATE TABLE の文{c}の後に、キーについて分かっていること" := s.madeKeys c
 reading_phrase srdScopeTemplates (s : Tree.Scope) : "{s}の、解析器が本体を展開するスクリプトの関数の一覧" := s.templates
@@ -335,7 +333,6 @@ reading_phrase srdAsksV (vs : List Proto.Val) : "値の一覧{vs}の中に、問
 reading_phrase srdComputedFits (n : String) (v : Tree.Kept) : "式{v}の値が、説明か札の設定{n}の受け付ける型かどうか" := Tree.computedFits n v
 reading_phrase srdValueReason (n : String) (v : Tree.Kept) (c : Bool) : "設定{n}に書かれた値{v}を断る理由（受け付けるなら、なし）、列の設定かどうかは{c}" := Tree.valueReason n v c
 reading_phrase srdLayoutReasons (c : Tree.RawTable) : "新しいテーブル{c}の分割とクラスタ化を、列の型と数から断る理由の一覧" := Tree.layoutReasons c
-reading_phrase srdDeclaredNotes (ks : List (String × Tree.KeyFact)) (c : Tree.RawTable) : "CREATE TABLE の文{c}の宣言する主キーが在るかどうかが、{ks}からは分からないときの前提の文（分かれば空）" := Tree.declaredNotes ks c
 reading_noun srdRawPrimary : "主キーの写し" note "列の番号、設定、NOT ENFORCED の印、名前、列の名前。" := Tree.RawPrimary
 reading_phrase srdKeyReasons (c : Tree.RawTable) : "新しいテーブル{c}の主キーを断る理由の一覧" := Tree.keyReasons c
 reading_phrase srdPartitionForm (m : Proto.Msg) : "分割の式{m}が、BigQuery の文書にある形で、列の型もそのとおりであるかどうか" := Tree.partitionForm m

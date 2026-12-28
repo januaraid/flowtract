@@ -404,7 +404,7 @@ def OneQuery (snap : Bool) (desk : String → Desk) (tables : List Schema.Table)
 
 theorem queryOnly_steady {n : RawNode} (h : queryOnly n = true) : n.incremental = none := by
   simp only [queryOnly, Bool.and_eq_true, Option.isNone_iff_eq_none] at h
-  exact h.1.1.1
+  exact h.1.1.1.1
 
 /-- What a node sends in a case is its query, or a script whose jobs were read and whose branches were checked. -/
 theorem node_scripts (h : step sha i = .done format toFile d) {desk : String → Desk} (hdesk : ∀ path, (desk path).tables = tables) {ages : List Schema.Table} {sql : String}

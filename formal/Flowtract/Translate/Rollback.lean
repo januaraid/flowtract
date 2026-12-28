@@ -1,5 +1,6 @@
 import Flowtract.Translate.Variables
 import Flowtract.GoogleSql.Tree.Script.Aim
+import Flowtract.GoogleSql.Tree.Script.Columns
 
 /-!
 # Flowtract.Translate.Rollback — every ROLLBACK of a script that was read puts back what the transaction changed
@@ -74,6 +75,14 @@ theorem withoutBeside_copies {ss : List Saved} {f : Saved → Command} (hf : ∀
     rw [e] at h2; cases h2
   · rfl
 
+theorem withoutBeside_none {os : List Original} (h : ∀ o ∈ os, (match o with | .other (.dml ..) => true | _ => false) = false) : withoutBeside os = os := by
+  unfold withoutBeside
+  split
+  · rename_i h'
+    obtain ⟨o, h1, h2⟩ := List.any_eq_true.1 h'
+    exact absurd (h2.symm.trans (h o h1)) (by decide)
+  · rfl
+
 /-- What the condition of a branch makes of the statements: statements that touch the same tables. -/
 theorem behind_from {s : Scope} {it : Script.Item} {os gs : List Original} (h : it.behind s os = .ok gs) : ∀ g ∈ gs, ∃ o ∈ os, g.touches = o.touches := by
   have same : ∀ {f : String} {o : Original}, (o.under f).touches = o.touches := fun {f o} => by cases o <;> rfl
@@ -129,6 +138,19 @@ theorem behind_same {s : Scope} {it : Script.Item} {os gs : List Original} (h : 
     · cases h
     · rename_i h1; exact absurd (by simp [hn o List.mem_cons_self]) h1
 
+/-- The same where one of them takes no condition. -/
+theorem behind_kept {s : Scope} {it : Script.Item} {os gs : List Original} (h : it.behind s os = .ok gs) {o : Original} (ho : o ∈ os) (hn : o.gates = false) : gs = os := by
+  unfold Script.Item.behind at h
+  split at h
+  · cases h; rfl
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  · rename_i h1; exact absurd (List.all_eq_false.2 ⟨o, ho, by simp [hn]⟩) h1
+
 theorem begin_original {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} {os : List Original} {ds : List (String × FunDef)} {ts : List String}
     (h : it.original env s m = .ok (os, ds)) (hk : it.kind = .transaction true (some ts)) :
     ∃ ss, it.undoing s = some ss ∧ Saved.Made ts ss ∧ os = ss.map fun s => .other s.save := by
@@ -146,9 +168,10 @@ theorem begin_original {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg
   · rename_i e _ _; cases e
   · obtain ⟨y, h2, -⟩ := bind_ok.1 h1; cases h2
 
+/-- A ROLLBACK is read as the statements that put the kept rows back, and behind them only checks of keys. -/
 theorem end_original {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} {os : List Original} {ds : List (String × FunDef)} {ts : List String}
     (h : it.original env s m = .ok (os, ds)) (hk : it.kind = .transaction false (some ts)) :
-    ∃ ss, s.undoing = some ss ∧ os = ss.map fun s => .other s.back := by
+    ∃ ss cs, s.undoing = some ss ∧ os = (ss.map fun s => .other s.back) ++ cs ∧ ∀ o ∈ cs, ∃ q, o = .other (.assert q) := by
   obtain ⟨⟨read, x, h1, rfl⟩, _⟩ := original_steps h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
@@ -158,11 +181,24 @@ theorem end_original {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} 
   · rename_i ss _ _ e
     obtain ⟨y, h2, h3⟩ := bind_ok.1 h1
     cases h3
-    unfold Scope.backs at h2
-    split at h2
-    · cases h2
-      exact ⟨ss, e, withoutBeside_copies fun s => ⟨_, _, _, rfl⟩⟩
-    · cases h2
+    cases hb : s.backs ss with
+    | error _ => rw [hb] at h2; cases h2
+    | ok bs =>
+    rw [hb] at h2
+    unfold Scope.backs at hb
+    split at hb
+    · cases hb
+      cases h2
+      refine ⟨ss, _, e, withoutBeside_none fun o ho => ?_, fun o ho => ?_⟩
+      · rcases List.mem_append.1 ho with ho | ho
+        · obtain ⟨x, _, rfl⟩ := List.mem_map.1 ho; rfl
+        · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 ho
+          obtain ⟨q, rfl⟩ := keyChecks_asks hc
+          rfl
+      · obtain ⟨c, hc, rfl⟩ := List.mem_map.1 ho
+        obtain ⟨q, rfl⟩ := keyChecks_asks hc
+        exact ⟨q, rfl⟩
+    · cases hb
   · obtain ⟨y, h2, -⟩ := bind_ok.1 h1; cases h2
 
 end Flowtract.GoogleSql.Tree
@@ -199,9 +235,14 @@ theorem WrittenItems.back {t : Desk} {j : Nat} {e : GoogleSql.Tree.Script.Item} 
   | [], k, s, ws, h => by
     cases h with
     | @cons _ _ _ _ _ _ _ _ os ds gs ws h1 h2 h3 h4 hg h5 =>
-      obtain ⟨ss, h6, rfl⟩ := GoogleSql.Tree.end_original h4 he
-      cases GoogleSql.Tree.behind_same hg fun o ho => by obtain ⟨x, _, rfl⟩ := List.mem_map.1 ho; rfl
-      exact .inl ⟨ss, [], _, ws, h6, rfl, nofun, nofun, by simp [Function.comp_def]⟩
+      obtain ⟨ss, cs, h6, rfl, _⟩ := GoogleSql.Tree.end_original h4 he
+      cases ss with
+      | nil => exact .inl ⟨[], [], [], _, h6, rfl, nofun, nofun, rfl⟩
+      | cons x ss =>
+        cases GoogleSql.Tree.behind_kept hg (o := .other x.back) (by simp) rfl
+        rw [List.map_append, List.append_assoc]
+        exact .inl ⟨x :: ss, [], ((x :: ss).map fun s => .other s.back).map fun o => (GoogleSql.Tree.typesOf (s.hiding e.hides).types ds, o), _, h6, rfl, nofun, nofun, by
+          simp only [List.map_map]; rfl⟩
   | i :: pre, k, s, ws, h => by
     cases h with
     | @cons _ _ _ _ _ _ _ s' os ds gs ws h1 h2 h3 h4 hg h5 =>

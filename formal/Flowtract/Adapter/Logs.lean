@@ -463,14 +463,11 @@ def declaredKeys (names : List String) (writers : List Writer) (nodes : List Raw
 意味: ノード `m` が、どの実行でも、自分のテーブルを作り直すこと。 -/
 def RawNode.remakes (m : RawNode) : Bool := m.kind == .table && m.external.isNone && m.sentFor.isNone
 
-/-- 意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、外部キーの指すテーブルのうち、もう無いキーのもの（`RawNode.renewed`）とノードが作るもの（`RawNode.refilled`）を加えたもの。
-`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`nodes` は、プロジェクトのノード。 -/
-def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (unread : List UnreadStatement) (keys : List (String × GoogleSql.TableKey)) (nodes : List RawNode) (n : RawNode) : RawNode :=
-  { n with
-    known := keys, keyedBy := byEntry, keysUnread := unread
-    refilled := (keys.filterMap fun k => k.2.refers.map (·.1)).eraseDups.filter fun p => n.declaredDeps.contains p && nodes.any (·.name == p)
-    renewed := (keys.filterMap fun k => if k.1 == n.name then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
-      n.declaredDeps.contains p && nodes.any fun m => m.name == p && m.remakes }
+/-- 意味: ノード `n` とその前後の文が書くテーブルに、`keys` のどれかの外部キーがあるとき、それが指すテーブルのうち、`nodes` のどれも作らないもの。ビューと、プログラムが作るテーブルには、確認を置かないので、無い。 -/
+def RawNode.refersOutside (n : RawNode) (keys : List (String × GoogleSql.TableKey)) (nodes : List RawNode) : List String :=
+  if n.kind.computed || n.external.isSome || n.kind == .operation then [] else
+    (keys.filterMap fun k => if k.1 == n.name || n.beside.contains k.1 then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
+      threeParts p && !nodes.any fun m => m.name.toLower == p.toLower
 
 /-! ### The statements around a view
 
@@ -632,7 +629,7 @@ After an identifier there is an alias. What is an identifier and no keyword is t
 
 例: `a > audit`、`x || audit`、`f(x) audit`、`FROM p.d.t audit`、`SELECT x audit` の `audit` では真。`SELECT 1 - audit` では、分からないので偽。 -/
 def readingBefore : List Word → Bool
-  | .word s :: r => (readingWords.contains s.toLower && !(s.toLower == "from" && match r with | w :: _ => w.is "delete" || w == .sign '}' | [] => false)) ||
+  | .word s :: r => (readingWords.contains s.toLower && !(s.toLower == "from" && match r with | w :: v :: _ => w.is "delete" || w == .sign '}' || v == .sign '@' | w :: _ => w.is "delete" | [] => false)) ||
       match r with | w :: _ => w == .sign '.' || w == .sign ',' || w.is "select" | [] => false
   | .sign '-' :: r => match r with | .sign c :: _ => !['}', ';', '.', '{', '%'].contains c | _ => false
   | .sign c :: _ => !['}', ';', '.', '{', '%'].contains c
@@ -663,6 +660,13 @@ def mayChangeAll (d : List Char) (before : List Word) (w : Word) (after : List W
     | some (n, _) => (Word.name n).mayEnd d
     | none => true
 
+/-- 意味: 語の並び `ws` のどこかで、テーブル `w` に書きうること（`Writer.writes`）。 -/
+abbrev writesIn (w : String) (ws : List Word) : Bool :=
+  let ps := (Word.name w).parts.reverse
+  let t := ps.headD []
+  let d := (ps.drop 1).headD []
+  anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] ws
+
 /-- 意味: SQL の文字の並びの中の `EXECUTE IMMEDIATE` が実行する、定数だけからできた文。 -/
 def immediateIn (cs : List Char) : List String := ((GoogleSql.Lex.solid (GoogleSql.Lex.lex cs)).splitOnP (·.is ';')).flatMap fun ps => (immediateTexts ps).filterMap id
 
@@ -682,11 +686,23 @@ def Writer.runs (x : Writer) : List String := withImmediate 3 x.texts
 
 /-- 意味: 要素の SQL の文字列のどこかに、テーブル `w` の名前でありうるものがあり、そこで読まれるだけとは分からないこと。名前は、大文字と小文字、書かれたプロジェクトを区別しない。データセットを省いた名前も
 数える。そのデータセットを、中のテーブルごと変えうる文も、定数だけからできた `EXECUTE IMMEDIATE` の文の中の名前も数える（`Writer.runs`）。ほかの、文字列から見つけられない書き込みは、`Writer.unclear` が述べる。 -/
-def Writer.writes (x : Writer) (w : String) : Bool :=
-  let ps := (Word.name w).parts.reverse
-  let t := ps.headD []
-  let d := (ps.drop 1).headD []
-  x.runs.any fun text => anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text)
+def Writer.writes (x : Writer) (w : String) : Bool := x.runs.any fun text => writesIn w (wordsOf text)
+
+/-- A key is checked in the node that makes its table, and the check reads the table a foreign key refers to. Where no node makes that table it is an outside input of the node, whether or not its query reads it.
+
+意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、外部キーの指すテーブルのうち、もう無いキーのもの（`RawNode.renewed`）と、ほかの要素も書くもの（`RawNode.rewritten`）と、読むだけのテーブルの、確かめるキー（`RawNode.readKeys`）を加えたもの。
+ノードの書くテーブルの外部キーが指す、どのノードも作らないテーブル（`RawNode.refersOutside`）は、依存先に加える。`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`writers` は、成果物のすべての要素が送る SQL、`nodes` は、プロジェクトのノード、`beside` は、ノードが自分のもののほかに書くテーブルのすべて。 -/
+def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (unread : List UnreadStatement) (writers : List Writer) (beside : List String) (keys : List (String × GoogleSql.TableKey))
+    (nodes : List RawNode) (n : RawNode) : RawNode :=
+  let made (t : String) : Bool := nodes.any (·.name == t) || beside.contains t
+  let reads (t : String) : Bool := n.declaredDeps.contains t && t != n.name && !n.beside.contains t
+  { n with
+    declaredDeps := (n.declaredDeps ++ n.refersOutside keys nodes).eraseDups
+    known := keys, keyedBy := byEntry, keysUnread := unread
+    rewritten := (keys.map (·.1)).eraseDups.filter fun t => (t == n.name || n.beside.contains t) && writers.any fun x => x.name != n.origin && x.writes t
+    readKeys := if n.kind.computed || n.external.isSome then [] else keys.filter fun k => reads k.1 && !made k.1 && k.2.refers.any fun r => reads r.1 && made r.1
+    renewed := (keys.filterMap fun k => if k.1 == n.name then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
+      n.declaredDeps.contains p && nodes.any fun m => m.name == p && m.remakes }
 
 /-- 意味: 要素の SQL の文字列のどこかに、`AS` の無い `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
 def Writer.fills (x : Writer) (w : String) : Bool :=
@@ -737,7 +753,7 @@ theorem Writer.writes_named {x : Writer} {text : String} (ht : text ∈ x.runs) 
     (ha : a.getLast? ≠ some (.sign '.')) (hr : onlyRead a.reverse b = false) : x.writes w = true := by
   obtain ⟨p, d, t, hw, v, hp⟩ := hp
   refine List.any_eq_true.2 ⟨text, ht, ?_⟩
-  simp only [hw, List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append, List.headD_cons, List.drop_succ_cons, List.drop_zero]
+  simp only [writesIn, hw, List.reverse_cons, List.reverse_nil, List.nil_append, List.cons_append, List.headD_cons, List.drop_succ_cons, List.drop_zero]
   have key : ∀ pre : List Word, path = pre ++ [v] → (v.parts.getLast? = some t) → (datasetAt (pre.reverse ++ a.reverse) v).all (· == d) = true → beforePath (pre.reverse ++ a.reverse) = beforePath a.reverse →
       anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text) = true := by
     intro pre e h1 h2 h3
@@ -834,19 +850,19 @@ example : ["drop schema if exists p.log cascade", "select 1; DROP SCHEMA `p.log`
       "set @@dataset_project_id = 'p'; merge log.a using p.x.b on true when matched then delete", "delete from `p`.log.`A` where true", "alter table p.log.b rename to a", "delete @{x = 1} from p.log.a where true",
       "some new statement on my-proj-1.log.a", "create table if not exists p.log.a as select 1 as v", "create table p.log.a (v int64)", "create row access policy r on p.log.a grant to ('x') filter using (true)",
       "update @{x = 1} p.log.a set v = 1 where true", "update @5 p.log.a set v = 1 where true", "update my-1-proj.log.a set v = 1 where true", "delete a where true", "begin select 1 as x; update a set v = 1 where true; end",
-      "insert into p.x.b with c as (select 1 as v) select v from c; insert p.log.a (v) values (1)"].all (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") ∧
-    ["drop schema p.other cascade", "drop schema p.log; select 1 as cascade", "create schema if not exists p.log", "insert into p.log.b select a from p.log.a", "insert into p.other.a (a, b) select x.a, 1 from p.log.a x",
+      "insert into p.x.b with c as (select 1 as v) select v from c; insert p.log.a (v) values (1)"].all (fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") := by
+  repeat (refine all_text (p := fun t => { name := "m", texts := [t] : Writer }.writes "p.log.a") (fun l => writes_text (n := "m") (w := "p.log.a") (l := l)) ?_ ?_; · decide +kernel)
+  exact List.all_nil
+
+set_option maxRecDepth 4000 in
+example : ["drop schema p.other cascade", "drop schema p.log; select 1 as cascade", "create schema if not exists p.log", "insert into p.log.b select a from p.log.a", "insert into p.other.a (a, b) select x.a, 1 from p.log.a x",
       "insert into p.other.a (b) select 1 -- p.log.a", "insert into p.x.b (c) values ('p.log.a')", "merge p.x.b using p.log.a on true when matched then update set a = 1", "create table if not exists `p.log.a` (v int64, w string) partition by date(w)", "grant `r` on table p.log.a to 'x'",
       "update p.x.b set v = 1 where a.v = 2 and x > a.v", "insert into p.a.b (v) values (1)",
       "insert into p.x.b with a as (select 1 as v) select * from a", "select 1 as v from p.x.b where b.v > a or b.v || a = 'x' or b.v in unnest(a)", "select case when true then a else a end a from `p.x.b` a",
       "select b.v a, f(b.v) a, f(b.v) - a, v a from p.x.b a"].all
         fun t => !{ name := "m", texts := [t] : Writer }.writes "p.log.a" := by
-  have h (l : List Char) := writes_text (n := "m") (w := "p.log.a") (l := l)
-  constructor
-  · repeat (refine all_text h ?_ ?_; · decide +kernel)
-    exact List.all_nil
-  · repeat (refine all_text (fun l => congrArg not (h l)) ?_ ?_; · decide +kernel)
-    exact List.all_nil
+  repeat (refine all_text (p := fun t => !{ name := "m", texts := [t] : Writer }.writes "p.log.a") (fun l => congrArg not (writes_text (n := "m") (w := "p.log.a") (l := l))) ?_ ?_; · decide +kernel)
+  exact List.all_nil
 
 example : ["repeat call p.x.f(); until true end repeat", "if true then execute immediate 'x'; end if", "select 'open", "alter table p.l.c rename to d"].all fun t => { name := "m", texts := [t] : Writer }.unclear := by
   decide +kernel
@@ -927,13 +943,13 @@ example :
     let create := "create table if not exists p.l.runs (a int64)"
     let insert := "insert into p.l.runs (a) values (1)"
     let node (n hook : String) : RawNode := { name := n, aliases := [], kind := .table, compiledSql := "", declaredDeps := [], runs := .always [[.main, .sql .after hook]] }
-    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false, []⟩, ⟨"p.m.b", [insert], false, false, false, []⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
-      (besideNodes [] [] [⟨"start", [create], false, true, false, []⟩, ⟨"p.m.b", [insert], false, false, false, []⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
+    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false, [], [], []⟩, ⟨"p.m.b", [insert], false, false, false, [], [], []⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
+      (besideNodes [] [] [⟨"start", [create], false, true, false, [], [], []⟩, ⟨"p.m.b", [insert], false, false, false, [], [], []⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
   decide +kernel
 
-/-- 意味: `besideNodes` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/
+/-- 意味: `besideNodes` と `RawNode.withKeys` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/
 def besideSources (sources : List String) (nodes : List RawNode) : List String :=
-  (sources ++ nodes.flatMap fun n => n.beside.filter n.declaredDeps.contains).eraseDups
+  (sources ++ nodes.flatMap fun n => n.beside.filter n.declaredDeps.contains ++ (n.refersOutside n.known nodes).filter n.declaredDeps.contains).eraseDups
 
 /-- 題名: 前後の文がほかのテーブルを書かないプロジェクトでは、どのノードも変わらない -/
 theorem besideNodes_none {files sources : List String} {writers : List Writer} {nodes : List RawNode} (h : ∀ n ∈ nodes, n.writesBeside = []) : besideNodes files sources writers nodes = nodes := by
