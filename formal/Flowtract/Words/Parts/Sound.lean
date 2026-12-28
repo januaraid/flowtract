@@ -1,3 +1,4 @@
+import Flowtract.Adapter.HookTexts
 import Flowtract.Words.Parts.Followed
 import Flowtract.Translate.Told
 import Flowtract.Translate.MadeFirst
@@ -91,6 +92,13 @@ reading_names Flowtract.GoogleSql.Tree.RawStmt.changes_named : "s" => "読んだ
 reading_names Flowtract.Translate.makers_ordered : "writers" => "成果物の要素", "nodes" => "プロジェクトのノード", "done" => "読み終えたノード", "d" => "使うノード", "o" => "使うもの", "x" => "作り手の一つ"
 reading_names Flowtract.Translate.step_makers : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード",
   "e" => "使うノード", "o" => "使うもの", "x" => "作り手の一つ", "p" => "直接使うもの"
+
+reading_phrase soRendering (i : Option Adapter.Json) (f : Option Adapter.Json) (e : Adapter.Json) (p : Adapter.RunPath) : "フック{e}を、{p}のために展開したもの（増分の状態の結果{i}、全件更新の結果{f}）"
+  note "その種類の実行のコンパイル結果にある、同じ識別名の要素。結果が渡されていなければ、作成の状態の要素。" := Adapter.Dbt.renderingFor i f e p
+reading_phrase soSentStatements (t : List String) : "文字列{t}の文を、送る順に並べたもの" := Adapter.sentStatements t
+reading_phrase soIsOperation (e : Adapter.Json) : "{e}が、on-run-start か on-run-end のフックであること" := Adapter.Dbt.isOperation e
+reading_names Flowtract.Adapter.Dbt.hook_makes : "c" => "作成の状態の結果", "i" => "増分の状態の結果", "f" => "全件更新の結果", "m" => "マニフェスト", "kv" => "フックの要素", "x" => "作り手", "o" => "作るもの",
+  "path" => "実行の種類", "e" => "展開した要素", "s" => "そのコード"
 
 /-! ## What a statement uses, and what was made before it (`Translate.MadeFirst`) -/
 

@@ -237,6 +237,9 @@ theorem addMacro_modelNode (kv : String × Json) (ctx : Context)
     unfold flagDependence
     rw [Option.isNone_map, addMacro_incrementalCode, addMacro_incrementalCode, addMacro_otherEntry,
       addMacro_otherEntry]
+  have ho : operationRuns (inc.map (addMacro kv)) (fr.map (addMacro kv)) e = operationRuns inc fr e := by
+    unfold operationRuns renderingFor
+    simp only [Option.isNone_map, addMacro_otherEntry]
   have hr : runsOf ctx (fr.map (addMacro kv)) e = runsOf ctx fr e := by
     unfold runsOf
     rw [addMacro_incrementalCode, addMacro_otherEntry]
@@ -247,7 +250,7 @@ theorem addMacro_modelNode (kv : String × Json) (ctx : Context)
     unfold keptProblems replacedAlways
     simp only [addMacro_otherEntry]
   unfold modelNode sourceProblems
-  rw [hp, hd, hk, hi, hf, hr, addMacro_otherEntry, addMacro_otherEntry]
+  rw [hp, hd, hk, hi, hf, hr, ho, addMacro_otherEntry, addMacro_otherEntry]
 
 theorem addMacro_programAt (kv : String × Json) (ctx : Context) (inc fr : Option Json) (e : Json) (n : RawNode) :
     programAt ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) e n = programAt ctx inc fr e n := by

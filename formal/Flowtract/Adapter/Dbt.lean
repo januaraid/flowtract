@@ -2519,6 +2519,25 @@ def runsOf (ctx : Context) (fr : Option Json) (e : Json) : Runs :=
       incremental := around [.main] }
   else Runs.always creation
 
+/-- 意味: `nodes` の要素が、`on-run-start` か `on-run-end` のフックであること。 -/
+def isOperation (e : Json) : Bool := e.getStr? "resource_type" == some "operation"
+
+/-- 意味: フック `e` を、1 つの種類の実行のために展開したもの。作成では作成の状態の、全件更新では全件更新の、増分更新では増分の状態のコンパイル結果にある、同じ識別名の要素。
+そのコンパイル結果が渡されていなければ、`e` 自身。渡されたものに要素が無ければ「なし」。 -/
+def renderingFor (inc fr : Option Json) (e : Json) : RunPath → Option Json
+  | .create => some e
+  | .refresh => if fr.isNone then some e else otherEntry fr (idOf e)
+  | .incremental => if inc.isNone then some e else otherEntry inc (idOf e)
+
+/-- A hook of the project can ask for the flag of the run or for the state of the warehouse, so that each compile result has a text of its own.
+
+意味: `on-run-start` か `on-run-end` のフックが、実行の種類ごとに送るもの。その種類の実行のコンパイル結果のコードが、作成の状態のものと違えば、そのコード（無ければ、何も送らない）。 -/
+def operationRuns (inc fr : Option Json) (e : Json) : Runs :=
+  let on (path : RunPath) : List (List Piece) :=
+    let code := (renderingFor inc fr e path).bind (·.getStr? "compiled_code")
+    if code = e.getStr? "compiled_code" then [[.main]] else [code.toList.map (.sql .operation)]
+  ⟨on .create, on .refresh, on .incremental⟩
+
 /-- The name of the kind under which an incremental model is carried when the compile
 result of the incremental state was not given.
 
@@ -2782,7 +2801,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     compiledSql := ((e.getStr? "compiled_code").map (batchedQuery ctx e)).map (sentQuery kind e)
     incremental := if kind = .incremental then some (incrementalOf ctx inc fr e) else none
     relation := relationOf e
-    runs := if supportedNodeKind kind then runsOf ctx fr e else {}
+    runs := if supportedNodeKind kind then runsOf ctx fr e else if isOperation e then operationRuns inc fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
     keys := if kind = .table ∨ kind = .incremental then keysOf e else []
     foreign := if kind = .table ∨ kind = .incremental then foreignOf e else []
@@ -4295,8 +4314,14 @@ def writers (ms : List Json) (r : Option Json := none) : List Writer :=
 意味: dbt のコンパイル結果（作成の状態のものと、あれば増分の状態のもの、全件更新のもの）の
 読み取り。ノード、ソース、実行先（`metadata.adapter_type`）、形式の版、dbt の版、使えない理由、
 成果物全体について対応範囲の外にある理由、警告を作る。ノードとソースと設定は、作成の状態の
-マニフェストから読む。増分の状態のものから読むのは、増分更新のモデルのコンパイル済みコードだけ、
-全件更新のものから読むのは、ノードのコンパイル済みコードだけである。 -/
+マニフェストから読む。ほかの 2 つから読むのは、増分更新のモデルのコンパイル済みコードと `sql_header`、`on-run-start` と `on-run-end` のフックのコード（`operationRuns`）と、
+どの要素も実行しうる SQL（`writers`）である。
+
+作成の状態のものだけから読むことが、ほかのコンパイル結果でも成り立つ理由:
+* 要素の一覧、依存先、フックの種類（`tags`）と順（`index`）、マクロの本文、ソース、シード、関数の名前は、違えば成果物を使えない（`pairProblems`）。
+* モデルの `pre-hook` と `post-hook` とほかの設定、テーブルとビューのコードは、違えばそのモデルを断る（`changedSettings`、`flagDependence`、`programChanges`）。
+* 関数の定義は、違えばその関数を断る（`functionVaries`）。
+* ほかの種類の要素（テスト、分析など）は、対応していない種別のノードで、依存閉包にあれば断る。閉包に無ければ、先に作るものには数えない。 -/
 def read (c : Compiled) (i f : Option Compiled) : Reading :=
   let m := c.manifest.getD (.obj [])
   let inc := i.bind (·.manifest)

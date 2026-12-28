@@ -215,6 +215,7 @@ import Flowtract.Adapter.Dbt
 import Flowtract.Adapter.DbtVersion
 import Flowtract.Adapter.Read
 import Flowtract.Adapter.Settled
+import Flowtract.Adapter.HookTexts
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Adapter.Refused
 import Flowtract.Adapter.Once
