@@ -188,7 +188,7 @@ release of Flowtract, `flowtract upgrade --project <dir>` says what to change, a
 steps of migrating the project in the order in which to do them; CHANGELOG.md has the same steps
 with examples. With `--apply yes` it makes the first change itself: `rev` in `lakefile.toml`, the
 line `subDir` of the earlier form (deleted) and `lean-toolchain`. It also places the compiled modules
-of the package; what was compiled for the earlier release is moved to `.lake/build-before-@VERSION@`
+of the package; what was compiled before it is moved to `.lake/build-before-@VERSION@`
 in .lake/packages/flowtract-formal, and you can delete it. A project of an earlier build
 does not compile before the other steps are done, so do not start with `lake build`.
 

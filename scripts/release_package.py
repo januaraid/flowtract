@@ -342,6 +342,11 @@ def version_file(stage, tag, version, commit, name, triple, prefix, analyzer_ide
     roots = sorted(set(identity["semanticsModules"]) | release_modules.user_roots(stage / "examples"))
     leantar = prefix / "bin" / ("leantar" + suffix)
     count, digest = release_modules.pack(stage, stage.parent / "modules", roots, leantar, fail)
+    # they are the ones the verifier of this archive accepts, and not of another state of formal/.lake/build
+    others = json.loads(run([str(stage / "bin" / ("flowtract-verify" + suffix)), "--not-of-tool", str(ROOT / "formal" / ".lake" / "build" / "lib" / "lean")],
+                            env=env, stdin="".join(f"{m}\n" for m in sorted(release_modules.closure(roots))).encode("utf-8")))
+    if others:
+        fail(f"{len(others)} compiled modules in formal/.lake/build are not the ones bin/flowtract-verify was built with ({', '.join(others[:5])}): build formal/ again as a whole")
     lines += [("package-modules", str(count)), ("package-modules-sha256", digest)]
     lines.append(("package-module-roots", ", ".join(roots)))
     for file in EXECUTABLES:

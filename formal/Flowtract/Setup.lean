@@ -182,8 +182,10 @@ A release carries the compiled modules of the formal package that a verification
 (one `.ltar` and one build record per module, `lib/package` beside `bin`). `init` and `upgrade` place them where Lake keeps
 what it compiled for the package. **Placing accepts nothing**: Lake uses a module only if its record names the hash of the
 present source, options, toolchain and imports, and compiles it from the source otherwise — so another revision of the
-package, a module without its file and a file without its record cost time and nothing else; a damaged file ends the build
-with an error; and every run compares what it loaded with the modules the tool was built with, computes the semantics
+package, a module without its file and a file without its record cost time and nothing else. A packed file that was damaged
+after it was placed either ends the build with an error or is unpacked to other bytes (neither `leantar` nor Lake compares them with
+the record); what was unpacked and is loaded, the comparison of the verifier refuses. Both end with 3 until
+the directory is removed (the shell compares the copy with the digest in VERSION when it places it). And every run compares what it loaded with the modules the tool was built with, computes the semantics
 digest from it and checks the proofs again, as for modules the user compiled (`TrustBoundary`).
 
 The package need not be fetched yet: Lake makes the repository in the directory that is there, and leaves `.lake` alone. -/
@@ -850,9 +852,9 @@ theorem upgrade_without_apply_writes_nothing (r : Release) (inv : Cli.Invocation
   have hb : (inv.get .apply == some "yes") = false := by simpa using h
   simp [upgradeAnswer, hb, upgradeWrites, upgradePlace, Except.toOption]
 
-/-- 題名: upgrade が書くのは、lakefile.toml と lean-toolchain だけであり、lakefile.toml には、読んだ内容に名前の付いた変更だけを当てたものを書く
+/-- 題名: upgrade が内容を書き換えるファイルは、lakefile.toml と lean-toolchain だけであり、lakefile.toml には、読んだ内容に名前の付いた変更だけを当てたものを書く（コンパイル済みのモジュールを置くことは、別の命題が述べる）
 
-**What `upgrade` writes**: only `lakefile.toml` and `lean-toolchain`, and the new `lakefile.toml` is
+**The files whose content `upgrade` writes** (what it places: `upgrade_places_keeping`): only `lakefile.toml` and `lean-toolchain`, and the new `lakefile.toml` is
 the one it read with exactly the changes `edits` names applied (`upgrade_edits_named`,
 `upgrade_lakefile_keeps`). -/
 theorem upgrade_files_named (r : Release) (inv : Cli.Invocation) (p : ProjectFiles) (found : Found)
@@ -915,5 +917,18 @@ theorem upgrade_places_keeping (r : Release) (inv : Cli.Invocation) (p : Project
             obtain ⟨h1, -, h2⟩ := placement_keeps _ _ _ _ hp
             exact ⟨h1, h2.imp id fun ⟨a, b, c⟩ => ⟨text, tag, htext, htag, a, b, c⟩⟩
     · simp [Except.toOption] at h
+
+/-- 題名: init が作るプロジェクトにモジュールを置くことと、upgrade の答えがモジュールを置くと言うときに指定されたプロジェクトに置くことは、許可された作用である
+
+**What the two operations place is permitted** (`Effects.allowed`), in the project the invocation names. -/
+theorem placed_permitted (g : Effects.Grant) (project : String) (r : Release) (p : ProjectFiles) (found : Found) :
+    (g.invocation.operation = .init → g.invocation.get .out = some project →
+      Effects.allowed g (.placePackage project) = true) ∧
+    (g.invocation.operation = .upgrade → g.invocation.get .project = some project →
+      (upgradeAnswer r g.invocation p found).place ≠ none → Effects.allowed g (.placePackage project) = true) := by
+  refine ⟨fun h1 h2 => by simp [Effects.allowed, h1, h2], fun h1 h2 h3 => ?_⟩
+  have ha : g.invocation.get .apply = some "yes" :=
+    Classical.byContradiction fun h => h3 (upgrade_without_apply_writes_nothing r g.invocation p found h).2
+  simp [Effects.allowed, h1, h2, ha]
 
 end Flowtract.Setup

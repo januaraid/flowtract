@@ -18,7 +18,8 @@
 //! * both: it looks whether the release carries compiled modules of the formal package (`lib/package` beside `bin`), whether
 //!   the way to their place in the project is made of directories only (no link), and which of the paths the translator names
 //!   are there. After the files of the answer are written it places the modules as the answer says: it copies them into the
-//!   directory `part`, moves the directory that is there to the name `aside`, and renames `part`. When a step fails, it undoes
+//!   directory `part`, compares the copy with the digest the file VERSION of the release states, moves the directory that is
+//!   there to the name `aside`, and renames `part`. When a step fails or the digest is another one, it undoes
 //!   what it did, says so, and prints the answer the translator gives without a placement: `lake` then compiles the package.
 //!   A run that is killed can leave `part`; the next run names it.
 //! Writes that are not in the answer, and so outside `Flowtract.Effects` (a trust boundary of this shell): the
@@ -33,6 +34,7 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 use std::time::Instant;
 
+use flowtract_core::read::sha256_hex;
 use flowtract_core::value::{self, Value};
 
 use crate::bounded::{self, Ended, DEFAULT_LIMITS};
@@ -140,13 +142,13 @@ fn found(shipped: bool, present: Vec<Value>) -> Value {
     Value::Obj(vec![("shipped".into(), Value::Bool(shipped)), ("present".into(), Value::Arr(present))])
 }
 
-/// Copies the files and directories below `from` into the new directory `to`; anything else there is an error.
+/// Copies the files and directories below `from` into the directory `to`; anything else there is an error.
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-    fs::create_dir(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let (kind, target) = (entry.file_type()?, to.join(entry.file_name()));
         if kind.is_dir() {
+            fs::create_dir(&target)?;
             copy_tree(&entry.path(), &target)?;
         } else if kind.is_file() {
             fs::copy(entry.path(), &target)?;
@@ -157,22 +159,64 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Places the modules as the answer says, or leaves the project as it was.
+/// The digest of the files below `dir`, as scripts/release_modules.py (`digest`) computes it for VERSION: SHA-256 over the
+/// lines `<SHA-256>  <relative path>`, sorted by the path.
+fn digest(dir: &Path) -> std::io::Result<String> {
+    let (mut files, mut open) = (Vec::new(), vec![(dir.to_path_buf(), String::new())]);
+    while let Some((at, name)) = open.pop() {
+        for entry in fs::read_dir(at)? {
+            let entry = entry?;
+            let below = format!("{}{}", name, entry.file_name().to_string_lossy());
+            if entry.file_type()?.is_dir() {
+                open.push((entry.path(), below + "/"));
+            } else {
+                files.push((below, sha256_hex(&fs::read(entry.path())?)));
+            }
+        }
+    }
+    files.sort();
+    Ok(sha256_hex(files.iter().map(|(name, sum)| format!("{}  {}\n", sum, name)).collect::<String>().as_bytes()))
+}
+
+/// The digest of the compiled modules that the file VERSION of the release states (`release` is its directory).
+fn stated_digest(release: &Path) -> Option<String> {
+    let version = fs::read_to_string(release.join("VERSION")).ok()?;
+    version.lines().find_map(|l| l.strip_prefix("package-modules-sha256: ")).map(|d| d.trim().to_string())
+}
+
+/// Places the modules as the answer says, or leaves the project as it was. The copy is compared with the digest in VERSION, so
+/// that a file damaged in the release or by the copy is found here and not by the first build.
 fn place(project: &Path, from: &Path, p: &Place) -> std::io::Result<()> {
-    let (into, part) = (project.join(&p.into), project.join(&p.part));
-    if let Some(parent) = part.parent() {
-        fs::create_dir_all(parent)?;
+    let part = project.join(&p.part);
+    let parent = part.parent().unwrap_or(project);
+    // the directories on the way that are not there yet, the deepest first: this run makes them, and removes them when it fails
+    let made: Vec<&Path> = parent.ancestors().take_while(|d| *d != project && fs::symlink_metadata(d).is_err()).collect();
+    let done = fs::create_dir_all(parent).and_then(|()| place_in(project, from, p, &part));
+    if done.is_err() {
+        // (only while they are empty)
+        let _ = made.iter().try_for_each(|d| fs::remove_dir(d));
     }
-    if fs::symlink_metadata(&part).is_ok() {
-        return Err(std::io::Error::other(format!("{} appeared", part.display())));
-    }
+    done
+}
+
+fn place_in(project: &Path, from: &Path, p: &Place, part: &Path) -> std::io::Result<()> {
+    let into = project.join(&p.into);
+    // fails when it is there: then it is of another run, and is left alone
+    fs::create_dir(part)?;
     let undo = |e: std::io::Error| {
-        // this run made it: it was not there a moment ago
-        let _ = fs::remove_dir_all(&part);
+        let _ = fs::remove_dir_all(part);
         Err(e)
     };
-    if let Err(e) = copy_tree(from, &part) {
+    if let Err(e) = copy_tree(from, part) {
         return undo(e);
+    }
+    let stated = from.parent().and_then(Path::parent).and_then(stated_digest);
+    match digest(part) {
+        Err(e) => return undo(e),
+        Ok(d) if Some(&d) != stated.as_ref() => {
+            return undo(std::io::Error::other("they are not the ones the file VERSION of the release names by package-modules-sha256: the release is damaged or incomplete; install it again"));
+        }
+        Ok(_) => {}
     }
     let aside = p.aside.as_ref().map(|a| project.join(a));
     // a rename onto a name that is taken: refused by looking first (on Unix an empty directory would be replaced)
@@ -184,7 +228,7 @@ fn place(project: &Path, from: &Path, p: &Place) -> std::io::Result<()> {
             return undo(e);
         }
     }
-    if let Err(e) = fs::rename(&part, &into) {
+    if let Err(e) = fs::rename(part, &into) {
         if let Some(a) = &aside {
             let _ = fs::rename(a, &into);
         }

@@ -1258,13 +1258,13 @@ formal model. What it rests on and does not establish:
   removed, and these modules are compiled from the copy of their sources in a directory
   of the run that is new, empty and named as no directory of an earlier run was. Used as
   `lake` finds them, and not copied: the packages the manifest names at a fixed revision
-  of a repository, and the formal package of Flowtract (a part of the tool, which a
-  project names by a local path; its cold build was measured at 35 s and 158 MB on one
+  of a repository, and the formal package of Flowtract (a part of the tool; its cold build was measured at 35 s and 158 MB on one
   machine against about 11 s for a whole run, which is why it is not copied; that
   exemption is the implementer's judgement). The name of a package identifies nothing:
-  a package named by a local path under the name of the formal package is used as found
-  only when every compiled module the project loads from it has the size and the 64-bit
-  hash of the compiled module the loading program was built with
+  however the project obtains it, every compiled module it loads that has the name of a
+  module of the formal package has to have the size and the 64-bit
+  hash of the compiled module the loading program was built with, and a package named by a local
+  path under the name of the formal package may hold no other module
   (`Generator.Formal.check`, in the verifier and in the model generator; otherwise
   unusable input, `formalPackageNotOfThisTool`). The verifier refuses a loaded module that
   was read neither from the directory of the run nor from one of these places. (From
@@ -1428,7 +1428,8 @@ formal model. What it rests on and does not establish:
   the release itself, which were compiled from the same modules. Unchanged, in every run: every loaded module of the
   package has the size and the 64-bit hash of the one the verifier was built with (`Generator.Formal.check`; not a
   cryptographic hash), the semantics digest is computed from what was loaded and compared with the tool's, the kernel
-  checks again every declaration a theorem or a goal refers to, and the axioms are collected. Anyone can derive the
+  checks again every declaration a theorem or a goal refers to, and the axioms are collected. A file damaged on the way is found
+  when it is placed, by the digest the file VERSION of the release states (computed by the shell); one damaged later, by the build or by that comparison. Anyone can derive the
   modules again: remove `.lake/packages/flowtract-formal/.lake/build` of a project and run `lake build` there — `lake`
   then compiles the package from the source at its tag —, and the next `flowtract verify` accepts them only if they are,
   by size and hash, the modules the tool was built with. The shell copies them under another name and renames that when

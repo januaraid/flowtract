@@ -10,7 +10,7 @@ correctness or about an approval.
 
 - The release carries the compiled modules of the Flowtract Lean package that a verification reads. `flowtract init` and
   `flowtract upgrade --apply yes` place them in the project, so that the first verification need not compile the package
-  (some minutes). What was compiled for the earlier release is moved to `build-before-<version>` beside it, never
+  (some minutes). What was compiled there before is moved to `build-before-<new version>` beside it, never
   deleted. Every check of a verification stays as it was. To compile the package from its source instead, delete
   `.lake/packages/flowtract-formal/.lake/build` in the project and run `lake build`.
 

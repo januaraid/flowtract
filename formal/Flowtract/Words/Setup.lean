@@ -100,6 +100,8 @@ reading_names Flowtract.Setup.upgrade_edits_named : tag => "リリースのタ�
 reading_names Flowtract.Setup.upgrade_lakefile_keeps : es => "行の変更の一覧", ls => "設定ファイルの行"
 reading_names Flowtract.Setup.upgrade_steps_complete : build => "プロジェクトの使う開発ビルドの番号", "m" => "手順", last => "手順の要る最後の開発ビルド", "n" => "番号"
 reading_names Flowtract.Setup.textOf_linesOf : "s" => "文字列"
+reading_names Flowtract.Setup.placement_keeps : tag => "リリースのタグ", newRevision => "版の変更の有無", "f" => "置き場所の調査結果", "p" => "置き方"
+reading_names Flowtract.Setup.placed_permitted : "g" => "許可の根拠", project => "プロジェクトのディレクトリ", "r" => "リリース", "p" => "見つけたプロジェクトのファイル", found => "置き場所の調査結果"
 reading_names Flowtract.Setup.init_places_fresh : existing => "既存のパスの一覧", found => "置き場所の調査結果", inv => "呼び出し", "p" => "置き方"
 reading_names Flowtract.Setup.upgrade_places_keeping : found => "置き場所の調査結果", inv => "呼び出し", "p" => "見つけたプロジェクトのファイル", "q" => "置き方", text => "設定ファイルの内容", tag => "リリースのタグ"
 reading_names Flowtract.Effects.place_only_init_upgrade : project => "プロジェクトのディレクトリ"
