@@ -1,0 +1,76 @@
+import Flowtract.Translate.Followed
+
+/-!
+# Flowtract.Translate.Called — every call of a function of a script that the delivered translation replaced
+
+`GoogleSql.Tree.item_called` is about one statement that is read. Here it is said of every statement of every script of a delivered translation (`step_calls_mean`), and the hypothesis that one direction
+of `GoogleSql.Tree.CallSite.Means` has about the meaning of the functions is proved for the meanings the proof goals are made with (`casts_plain`).
+-/
+
+namespace Flowtract.Translate
+
+open Flowtract.GoogleSql.Tree (hasMeaning scalarCallee Meaning)
+
+/-- 意味: 引数の結果の並びに対する規則を持たない演算であること。 -/
+private def plain : GoogleSql.Tree.Op → Bool
+  | .between | .inList | .dateSub => false
+  | _ => true
+
+private def castNames : List String := ["GoogleSQL:date", "GoogleSQL:datetime", "GoogleSQL:time", "GoogleSQL:string", "GoogleSQL:timestamp", GoogleSql.Tree.zonedText]
+
+private theorem plain_ops : (GoogleSql.Tree.ops.all fun x => !castNames.contains x.1.1 || plain x.2) = true := by decide +kernel
+
+private theorem lookup_in {α β : Type} [BEq α] [LawfulBEq α] {a : α} {b : β} : ∀ {l : List (α × β)}, l.lookup a = some b → (a, b) ∈ l
+  | x :: l, h => by
+    rw [List.lookup_cons] at h
+    split at h
+    · rename_i e; cases h; rw [eq_of_beq e]; exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (lookup_in h)
+
+/-- 題名: 型の変換の代わりになる関数は、変換が使う意味では、引数の値だけで結果が決まる
+
+`GoogleSql.Tree.CallSite.Means` の逆の向きの前提（`PlainCasts`）は、変換が使う意味で、いつも成り立つ。
+
+変数:
+* `D` — 解析木の宣言
+* `cs` — プロジェクトの契約の並び
+* `w` — 外部の関数の答え
+* `node` — ノードの名前 -/
+theorem casts_plain {D : GoogleSql.Tree.Decls} {cs : List ContractDecl} (h : D.externs = externs cs) (w : GoogleSql.Core.World) (node : String) :
+    (GoogleSql.Tree.meaning D w node).PlainCasts := by
+  intro f hf
+  have hm : ∀ n ∈ ["GoogleSQL:date", "GoogleSQL:datetime", "GoogleSQL:time", "GoogleSQL:string", "GoogleSQL:timestamp", GoogleSql.Tree.zonedText], hasMeaning n = true := by decide +kernel
+  have hc : scalarCallee D f = none := by
+    have := known_no_contract [] cs (hm _ hf)
+    unfold scalarCallee
+    rw [show D.extern? f.name f.sig = none by unfold GoogleSql.Tree.Decls.extern? at this ⊢; rw [h]; exact this]
+    rfl
+  refine ⟨?_, fun h => by have := h.2; rw [hc] at this; cases this⟩
+  rintro ps rs res ⟨-, -, -, op, ho, he⟩
+  obtain ⟨o, h1, h2⟩ := Option.bind_eq_some_iff.1 ho
+  have hp := List.all_eq_true.1 plain_ops _ (lookup_in h1)
+  have hn : castNames.contains f.name = true := List.contains_iff_mem.2 hf
+  simp only [hn, Bool.not_true, Bool.false_or] at hp
+  unfold GoogleSql.Tree.Op.withSafe at h2
+  split at h2 <;> cases h2
+  · cases op <;> first | exact absurd hp (by decide) | (simp only [GoogleSql.Tree.Op.Early] at he)
+  all_goals simp only [GoogleSql.Tree.Op.Early] at he
+
+/-- 題名: 渡された変換のどのスクリプトのどの文でも、関数の呼び出しの代わりに置いた本体は、呼ばれる関数を、引数の値と、スクリプトが決めた既定のタイムゾーンで計算したものと同じ意味である
+
+変換が置き換えたすべての呼び出しについて述べる。前提は、変換が成功したことだけである。
+
+変数:
+* `sha` — ハッシュの計算
+* `i` — 変換に渡された入力
+* `format` — 出力の形式
+* `toFile` — ファイルへ書くかどうか
+* `d` — 渡された変換 -/
+theorem step_calls_mean {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    EveryNode sha i d (OfScripts i d (OfStatements fun t z => ∃ os ds,
+      z.item.original t.env z.before z.answer = .ok (os, ds) ∧
+        GoogleSql.Tree.SitesMean t.env z.before.funs (if GoogleSql.Tree.makesFunction (GoogleSql.Tree.unplaced (z.before.placed z.item.sql z.answer)) then none else z.before.zone)
+          (z.before.withCalls t.env (GoogleSql.Tree.unplaced (z.before.placed z.item.sql z.answer))).2 ds)) :=
+  step_every_statement (fun _ _ hr _ => let ⟨os, ds, _, _, h1, _, _, _, h2⟩ := GoogleSql.Tree.item_called hr; ⟨os, ds, h1, h2⟩) h
+
+end Flowtract.Translate
