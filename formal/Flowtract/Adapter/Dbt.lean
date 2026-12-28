@@ -485,8 +485,6 @@ structure Context where
   badSources : List (String × List (String × String))
   /-- 意味: 規則に合わないシードの名前と、その理由。 -/
   badSeeds : List (String × List (String × String))
-  /-- 意味: 規則が知らない設定を、確認する事実を付けて受け入れてよいか（`customAllowed`）。 -/
-  custom : Bool
   /-- 意味: ノードの識別名と、フックの `ref` が指せるテーブルとしての記述。 -/
   hookRefs : List (String × HookTable)
   /-- 意味: ソースの識別名と、フックの `source` が指せるテーブルとしての記述。 -/
@@ -1341,9 +1339,11 @@ theorem settings_classified : ∀ table ∈ allFields,
     (table.map (·.key)).Nodup ∧ ∀ f ∈ table, f.record = true ∨ f.why ≠ "" := by
   decide +kernel
 
-/-- What has to be confirmed about a key that no rule knows.
+/-- What has to be confirmed about a key that no rule knows. The artifacts do not tell a key of the project from a setting the adapter reads: `config`
+holds both in the same form. For the examined versions the tables list every key that is read for these models; for any other version, and because
+the version of the adapter is not recorded, this is the fact to confirm.
 
-意味: 規則の知らないキーを受け入れるときに、外で確認する事実の文。成果物は dbt-bigquery の版を記録しない。 -/
+意味: 規則の知らないキーを、dbt のどの版の成果物でも、受け入れるときに、外で確認する事実の文。成果物は dbt-bigquery の版を記録しない。 -/
 def customKeyPremise : String :=
   "Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) do not read it for a table, a view, a materialized view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it."
 
@@ -2826,8 +2826,8 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     serves := servesOf e
     declaredUnsupported :=
       if supportedNodeKind kind then
-        classify nodeFields "" e ++ classify (configTable ctx.custom e) "config." (configOf e) ++
-        nestedUnsupported ctx.custom e ++ flagDependence inc fr e ++
+        classify nodeFields "" e ++ classify (configTable true e) "config." (configOf e) ++
+        nestedUnsupported true e ++ flagDependence inc fr e ++
         (if relationOk "alias" e then [] else
           [("relation_name is not `database`.`schema`.`alias` with names that can be put between backquotes as they are (none empty; no backquote, backslash, control character, quotation mark, dot, $ or *)",
             ((e.get? "relation_name").getD .null).render)]) ++
@@ -3345,17 +3345,6 @@ def metadata (m : Json) : Json := (m.get? "metadata").getD (.obj [])
 /-- 意味: マニフェストに書かれた dbt の版。 -/
 def version (m : Json) : String := ((metadata m).getStr? "dbt_version").getD ""
 
-/-- Whether a key that no rule knows is accepted with a fact to confirm. The artifacts do not tell a key of the
-project from a key the adapter reads: `config` holds both in the same form, and the adapter reads
-most of its options in its program, not in a macro. Only for the examined version is the list of
-the keys that are read known.
-
-意味: 規則が知らない設定を、確認する事実（`unknownKeyPremise`）を付けて受け入れてよいか。調べた版では、dbt と、
-調べた dbt-bigquery がテーブル・ビュー・増分更新のモデルについて読む設定を、規則の表がすべて挙げている。調べていない
-版では、利用者が決めたキーか、新しい設定かを、成果物から見分けられないので、受け入れない。組み込みのマクロに取って代わりうる
-マクロが、作成・更新の文を変えないことは、そのマクロについての警告が確認を求める（`macroWarnings`）。 -/
-def customAllowed (m : Json) : Bool := confirmedVersions.contains (version m)
-
 /-- What dbt writes for the declared `event_time` of a table in the filter. dbt quotes it if the entry of the column says so, or else the configuration of the
 source, and it does so with the general column class (`dbt.adapters.base.column`), not with that of BigQuery: the filter then has the name in double quotes, which
 BigQuery reads as a text, and the cast of that text to TIMESTAMP fails. Such a declaration is therefore not read.
@@ -3528,7 +3517,6 @@ def contextOf (m : Json) (r : Option Json := none) : Context :=
       fun kv => (sourceName names kv.2, problemsOfSource names kv.2)
     badSeeds := ((entries m "nodes").filter fun kv => isSeed kv.2 && !(problemsOfSeed kv.2).isEmpty).map
       fun kv => (nameOf "alias" kv.2, problemsOfSeed kv.2)
-    custom := customAllowed m
     sourceTexts := (entries m "sources").filterMap fun kv =>
       if names.contains (nameOf "identifier" kv.2) then none
       else (kv.2.getStr? "relation_name").map (·, nameOf "identifier" kv.2)
@@ -4178,7 +4166,7 @@ def functionWarnings (e : Json) : List Warning :=
 /-- 意味: モデル（一時的なものも）、関数、ソース、シード、`snapshot` ごとの警告。`rr` は、作成の状態の `run_results.json`。 -/
 def nodeWarnings (m : Json) (rr : Option Json) : List Warning :=
   ((entries m "nodes").filter fun kv => supportedNodeKind (kindOf kv.2) || isProgramTable kv.2).flatMap
-    (fun kv => modelWarnings (customAllowed m) kv.2) ++
+    (fun kv => modelWarnings true kv.2) ++
   ((((entries m "sources").flatMap fun kv =>
     settingWarnings (nameOf "identifier" kv.2) (premisesIn sourceFields "" kv.2 ++
       (columnEntries kv.2).flatMap fun c => premisesIn columnFields ("columns." ++ c.1 ++ ".") c.2)) ++
@@ -4318,7 +4306,7 @@ def read (c : Compiled) (i f : Option Compiled) : Reading :=
     unsupported := unsupported m
     info := ((entries m "nodes").filter fun kv => !isSeed kv.2).map (fun kv =>
         { name := nameOf "alias" kv.2, id := kv.1, columns := some (columnsOf kv.2)
-          settings := if supportedNodeKind (kindOf kv.2) || isProgramTable kv.2 then modelSettings (customAllowed m) kv.2
+          settings := if supportedNodeKind (kindOf kv.2) || isProgramTable kv.2 then modelSettings true kv.2
             else if isSnapshot kv.2 then snapshotSettings kv.2 else [] }) ++
       auxSections.flatMap fun sec => (entries m sec).map fun kv => { name := idOf kv.2, id := kv.1, columns := none }
     sameBranches := sameBranches m inc
@@ -4654,7 +4642,7 @@ node or in its `config`, is never read as supported.**
 theorem model_unknown_or_feature_unsupported (ctx : Context)
     (inc fr : Option Json) (e : Json) (table : List Field) (obj : Json) (pre : String)
     (hobj : (table = nodeFields ∧ obj = e ∧ pre = "") ∨
-      (table = configTable ctx.custom e ∧ obj = configOf e ∧ pre = "config."))
+      (table = configTable true e ∧ obj = configOf e ∧ pre = "config."))
     (k : String) (v : Json) (hkv : (k, v) ∈ obj.fields)
     (h : findField table k = none ∨
       ∃ f defaults, findField table k = some f ∧ f.cls = .feature defaults ∧
@@ -4696,7 +4684,7 @@ supported.**
 * `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
 * `e` — `nodes` の要素。例: 列の記述に制約（`constraints`）を持つモデル -/
 theorem model_nested_unsupported (ctx : Context) (inc fr : Option Json)
-    (e : Json) (h : nestedUnsupported ctx.custom e ≠ []) : (modelNode ctx inc fr e).unsupported ≠ [] := by
+    (e : Json) (h : nestedUnsupported true e ≠ []) : (modelNode ctx inc fr e).unsupported ≠ [] := by
   intro hnil
   simp only [RawNode.unsupported, List.append_eq_nil_iff] at hnil
   obtain ⟨⟨hkind, hdecl⟩, -⟩ := hnil
@@ -5236,29 +5224,11 @@ theorem unconfirmed_version_warned (c : Compiled) (i f : Option Compiled) (m : J
 * `e` — `nodes` の要素。例: `partition_by` に `copy_partitions: true` を書いたモデル
 * `x` — その中のオブジェクトの、キーの表・場所・値。例: `partition_by` のもの -/
 theorem model_nested_key_unsupported (ctx : Context) (inc fr : Option Json)
-    (e : Json) (x : List Field × String × Json) (hx : x ∈ nestedObjects ctx.custom e)
+    (e : Json) (x : List Field × String × Json) (hx : x ∈ nestedObjects true e)
     (h : Unaccepted x.1 x.2.2) : (modelNode ctx inc fr e).unsupported ≠ [] := by
   apply model_nested_unsupported
   intro hnil
   exact classifyObject_unaccepted _ _ _ h (List.flatMap_eq_nil_iff.1 hnil x hx)
-
-/-- 題名: 調べていない版の成果物では、規則が知らない設定を持つ dbt のモデルは対応範囲外の理由を持つ
-
-新しい版が加えた設定かもしれず、成果物からは見分けられないからである。調べた版では、名前を挙げた警告とともに
-受け入れる（`custom_key_warned`）。
-
-変数:
-* `ctx` — ノードを読むときの文脈。例: 版が `1.13.0` のマニフェストから作ったもの
-* `inc` — 増分の状態のマニフェスト（あれば）。例: 2 つ目の `manifest.json` の値
-* `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
-* `e` — `nodes` の要素。例: 設定 `my_key` を持つモデル
-* `k` — そのキー。例: `my_key`
-* `v` — その値。例: `"zzz"` -/
-theorem custom_key_unsupported (ctx : Context) (hc : ctx.custom = false) (inc fr : Option Json) (e : Json)
-    (k : String) (v : Json) (hkv : (k, v) ∈ (configOf e).fields) (h : findField (configFields (kindOf e)) k = none) :
-    (modelNode ctx inc fr e).unsupported ≠ [] :=
-  model_unknown_or_feature_unsupported ctx inc fr e _ _ _ (.inr ⟨rfl, rfl, rfl⟩) k v hkv
-    (.inl (by simpa [configTable, withCustom, hc] using h))
 
 /-- 題名: 送られる SQL を成果物から正確に決められない設定か、規則に合わないソースへの依存があれば、dbt のモデルは対応範囲外の理由を持つ
 
@@ -5698,7 +5668,7 @@ theorem hook_names_dependency (m e : Json) (s : String) :
 * `w` — その警告。例: 種類 `setting_premise` の警告 -/
 theorem premise_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m)
     (kv : String × Json) (hkv : kv ∈ entries m "nodes") (hs : supportedNodeKind (kindOf kv.2) = true)
-    (x : String × String) (hx : x ∈ modelPremises (customAllowed m) kv.2) :
+    (x : String × String) (hx : x ∈ modelPremises true kv.2) :
     ∃ w ∈ (read c i f).warnings, w.node = nameOf "alias" kv.2 ∧
       w.subject = nameOf "alias" kv.2 ++ ": " ++ x.1 ∧ w.confirm = x.2 := by
   refine ⟨{ code := "setting_premise", subject := nameOf "alias" kv.2 ++ ": " ++ x.1, confirm := x.2, node := nameOf "alias" kv.2 }, ?_, rfl, rfl, rfl⟩
@@ -5763,7 +5733,7 @@ theorem that the node carries what the model needs for it. It holds for models, 
 * `n` — 読み取ったノード -/
 theorem expiry_carried (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m)
     (kv : String × Json) (hkv : kv ∈ entries m "nodes") (hs : isSeed kv.2 = false)
-    (hx : ("config.partition_expiration_days", partitionExpiryPremise) ∈ premisesIn (fieldsRead (customAllowed m) kv.2) "config." (configOf kv.2)) :
+    (hx : ("config.partition_expiration_days", partitionExpiryPremise) ∈ premisesIn (fieldsRead true kv.2) "config." (configOf kv.2)) :
     ∃ n ∈ (read c i f).extraction.content.nodes, n.name = nameOf "alias" kv.2 ∧ (n.expires.loses = true ∨ ∃ s, n.kind = .other s) := by
   obtain ⟨p, hp, hk, g, ds, hg, hc, hd⟩ := premise_from (k := "partition_expiration_days") hx
   obtain ⟨hr, rfl⟩ := fieldsRead_expiry hg hc
@@ -5810,7 +5780,7 @@ private theorem custom_premise {custom : Bool} {table : List Field} {pre : Strin
     · rw [h] at h1; cases h1
     · exact premise_listed _ pre _ k v hkv g hf [] _ h1 rfl
 
-/-- 題名: 調べた版の成果物で受け入れる、規則の知らないキーは、どれも、モデルとキーの名前を挙げた警告になる
+/-- 題名: 規則の知らないキーは、dbt のどの版の成果物でも、モデルとキーの名前を挙げた警告になる
 
 **A key that no rule knows is never accepted silently.** The warning names the model and the place of
 the key, in the configuration or in the description of a column.
@@ -5818,7 +5788,7 @@ the key, in the configuration or in the description of a column.
 変数:
 * `c` — 作成の状態のコンパイル結果。例: `--compiled` で指定したディレクトリの内容
 * `i`、`f` — 増分の状態のもの、全件更新のもの（あれば）。例: 無し
-* `m` — `c` のマニフェスト。例: 版が `1.12.8` のもの
+* `m` — `c` のマニフェスト。例: 版が `1.11.0` のもの
 * `kv` — `nodes` の要素（識別名と値）。例: 設定 `my_key` を持つモデル
 * `k` — 規則の知らないキー。例: `my_key`
 * `v` — その値。例: `"zzz"`
@@ -5826,7 +5796,7 @@ the key, in the configuration or in the description of a column.
 * `d` — 列の記述（名前と値）。例: `order_id` のもの
 * `w` — その警告。例: 種類 `setting_premise` の警告 -/
 theorem custom_key_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m)
-    (hc : customAllowed m = true) (kv : String × Json) (hkv : kv ∈ entries m "nodes")
+    (kv : String × Json) (hkv : kv ∈ entries m "nodes")
     (hs : supportedNodeKind (kindOf kv.2) = true) (k : String) (v : Json) (place : String)
     (h : ((k, v) ∈ (configOf kv.2).fields ∧ findField (configFields (kindOf kv.2)) k = none ∧
         place = "config." ++ k) ∨
@@ -5836,10 +5806,10 @@ theorem custom_key_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm 
       w.subject = nameOf "alias" kv.2 ++ ": " ++ place ∧ w.confirm = unknownKeyPremise k := by
   rcases h with ⟨h1, h2, rfl⟩ | ⟨d, hd, h1, h2, rfl⟩
   · refine premise_warned c i f m hm kv hkv hs ("config." ++ k, unknownKeyPremise k) ?_
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (custom_premise hc h1 h2)))
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (custom_premise rfl h1 h2)))
   · refine premise_warned c i f m hm kv hkv hs ("columns." ++ d.1 ++ "." ++ k, unknownKeyPremise k) ?_
     refine List.mem_append_left _ (List.mem_append_right _ (List.mem_flatMap.2
-      ⟨(withCustom (customAllowed m) columnFields d.2, "columns." ++ d.1, d.2), ?_, custom_premise hc h1 h2⟩))
+      ⟨(withCustom true columnFields d.2, "columns." ++ d.1, d.2), ?_, custom_premise rfl h1 h2⟩))
     simp only [nestedObjects, List.mem_append]
     exact .inl (.inl (.inl (.inl (.inr (List.mem_map.2 ⟨d, hd, rfl⟩)))))
 
