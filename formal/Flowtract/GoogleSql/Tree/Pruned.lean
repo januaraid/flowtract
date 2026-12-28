@@ -531,17 +531,6 @@ def Scan.entriesOpen (ws : List (String × List Col × List OpenRead)) : List (S
     Scan.entriesOpen ((n, s.head.all, (rs.find? (·.nested)).toList ++ (rs.find? (!·.nested)).toList) :: ws) es
 end
 
-/-- 意味: ノードの処理の、条件なしでどの実行でも送られる文のうち、名前 `t` のテーブルを、列 `key` で絞らずに読むと分かるものがあること。`own` なら、テーブルはノード自身のもので、式の中の副問い合わせだけを見る。
-更新の文を問い合わせに変えたものは、自分のテーブルを、文に書かれていないところでも読むからである。ビューは、絞り込みを読み手に任せられるので、見ない。`COPY` と `CLONE` の元の読み取りも、
-BigQuery が絞り込みなしで受け付けるので（2026-12-26 に観察した）、見ない。 -/
-def Stage.readsOpen (own : Bool) (x : Stage) : Bool :=
-  let statement (n : Node) := !n.isView && n.gate.isNone && !n.stmt.scan.isCopy && (n.stmt.scan.openReads t key []).any fun r => r.nested || !own
-  match x with
-  | .single true _ | .cached _ => false
-  | .single false s => statement ⟨"", false, s, none⟩
-  | .script s _ => s.any statement
-  | .update c u r => (everyCase c u r).any statement
-
 end
 
 theorem OpenRead.under_idle {h : Head} {a : Expr} {r x : OpenRead} (hu : r.under h a = some x) (hn : r.nested = false) : a.idle r.carried = true := by

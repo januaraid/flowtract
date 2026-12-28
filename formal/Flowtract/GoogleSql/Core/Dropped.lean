@@ -157,21 +157,23 @@ def Folded.or (a b : Folded) : Folded := { drops := a.drops || b.drops, folds :=
 
 /-- `Rel.drops` over the whole plan, with the joins, the DISTINCT, the LIMIT and the subqueries it leaves out (`Rel.drops_folded`, `Rel.Loses.drops`).
 
+The facts of an input are named once and used several times: written out at each use, they were computed again at every operator, so the time grew exponentially with the depth.
+
 意味: 計画の `Folded`。`m` が答える名前（ビュー）は、その答えを使う。 -/
 def Rel.folded (m : String → Option Folded) : Rel → Folded
   | .scan n => (m n).getD { var := isVariable n }
   | .values ts rows => { one := (Rel.values ts rows).oneRow }
-  | .filter p q => { drops := p.drops || (q.folded m).drops, folds := (q.folded m).folds }
+  | .filter p q => let x := q.folded m; { drops := p.drops || x.drops, folds := x.folds }
   | .limit _ _ q | .distinct q | .rowwise _ _ _ _ q => { drops := true, folds := (q.folded m).folds }
-  | .join _ _ _ _ l r => { drops := true, folds := (l.folded m).folds || (r.folded m).folds }
-  | .unnest _ outer q => { drops := outer || !(q.folded m).one || (q.folded m).drops, folds := (q.folded m).folds }
-  | .agg _ as q => { drops := as.any (·.fn.narrows) || (q.folded m).drops, folds := as.any (fun a => a.fn.mayFail && (a.fn.narrows || (q.folded m).drops)) || (q.folded m).folds }
-  | .window _ _ f args q => { drops := f.isPartial || (q.folded m).drops, folds := f.mayFail args && (f.narrows || (q.folded m).drops) || (q.folded m).folds }
-  | .table _ _ q => { drops := (q.folded m).drops, folds := (q.folded m).drops || (q.folded m).folds }
-  | .apply _ _ l r => { drops := !(l.folded m).var || (l.folded m).drops || (r.folded m).drops, folds := (l.folded m).folds || (r.folded m).folds }
-  | .union l r => (l.folded m).or (r.folded m)
-  | .recur d b st => { drops := d || (b.folded m).drops || (st.folded fun n => if n = workName then none else m n).drops, folds := (b.folded m).folds || (st.folded fun n => if n = workName then none else m n).folds }
-  | .project _ q | .call _ _ _ q => { drops := (q.folded m).drops, folds := (q.folded m).folds }
+  | .join _ _ _ _ l r => let x := l.folded m; let y := r.folded m; { drops := true, folds := x.folds || y.folds }
+  | .unnest _ outer q => let x := q.folded m; { drops := outer || !x.one || x.drops, folds := x.folds }
+  | .agg _ as q => let x := q.folded m; { drops := as.any (·.fn.narrows) || x.drops, folds := as.any (fun a => a.fn.mayFail && (a.fn.narrows || x.drops)) || x.folds }
+  | .window _ _ f args q => let x := q.folded m; { drops := f.isPartial || x.drops, folds := f.mayFail args && (f.narrows || x.drops) || x.folds }
+  | .table _ _ q => let x := q.folded m; { drops := x.drops, folds := x.drops || x.folds }
+  | .apply _ _ l r => let x := l.folded m; let y := r.folded m; { drops := !x.var || x.drops || y.drops, folds := x.folds || y.folds }
+  | .union l r => let x := l.folded m; let y := r.folded m; x.or y
+  | .recur d b st => let x := b.folded m; let y := st.folded fun n => if n = workName then none else m n; { drops := d || x.drops || y.drops, folds := x.folds || y.folds }
+  | .project _ q | .call _ _ _ q => let x := q.folded m; { drops := x.drops, folds := x.folds }
 
 /-- 題名: ビューをその場所に置いた計画の事実は、ビューごとの事実から求めたものと同じである
 

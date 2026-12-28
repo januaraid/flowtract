@@ -302,6 +302,15 @@ UPDATE ds.d20f_d SET v = v WHERE d != DATE '2026-12-11';
 --   TIMESTAMP_TRUNC with the zones Asia/Kolkata and America/New_York and with a zone in a variable; a variable in OR and in !=.
 --   on TIMESTAMP columns partitioned by month and by hour: TIMESTAMP_TRUNC, DATE_TRUNC, TIMESTAMP_DIFF, EXTRACT(DATE FROM ...), IS NULL OR IS NOT NULL.
 
+-- Part U: statements behind the CREATE of the same script. Run on 2026-12-28, one run each, invented data; reported with the parts marked ... left out, so no complete statements stand here.
+-- Each script began with CREATE OR REPLACE TABLE ds.d20f_u PARTITION BY d OPTIONS (require_partition_filter = TRUE) AS SELECT ...
+--   refused ("Cannot query over table ... without a filter over column(s) 'd'"):
+--     MERGE ds.d20f_u t USING ... s ON s.k = t.k WHEN MATCHED THEN UPDATE ...
+--     UPDATE ds.d20f_u SET v = 20 WHERE k = 1
+--   accepted:
+--     MERGE ds.d20f_u t USING ... s ON s.k = t.k AND t.d > '2000-01-01' WHEN MATCHED THEN UPDATE ...
+--     MERGE ds.d20f_u t USING ... s ON FALSE WHEN MATCHED THEN UPDATE ... WHEN NOT MATCHED BY SOURCE AND t.d = '2026-12-05' THEN DELETE
+
 -- Cleanup
 DROP TABLE ds.d20f_d;
 DROP TABLE ds.d20f_src;

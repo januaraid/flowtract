@@ -906,6 +906,11 @@ formal model. What it rests on and does not establish:
   are keys, too); BigQuery did the same in the three forms observed, once each (the call written again, the alias, the position). References are evaluations of their own: the same page
   says that a WITH query that is not recursive is executed once for each reference (two references of a WITH name gave different values in every row observed), and the page on subqueries
   that a volatile subquery may be evaluated again for every row; the model gives each of them its own choices (`GoogleSql.Tree.Scan.Ev`, `GoogleSql.Core.Rel.den`).
+  The model computes each side of a join once, except a side that calls a function with a new value at every call or one whose contract states no equal results: that side is computed again for
+  every row of the other one (`GoogleSql.Tree.againJoin_all`), where the join can be written so (`GoogleSql.Tree.againFits`), no row of that side stays without a partner, and it is not the left one of two such sides of which the right one can be written so. Where the plan does not show that another
+  evaluation gives the same values in the columns that are read (ANY_VALUE, ROW_NUMBER, LIMIT, a sum of FLOAT64 and the like, `GoogleSql.Core.Rel.loose`), that one evaluation is made is a stated
+  premise of the node, which names the place: a side of a join, what stands beside an UNNEST, the rows around a subquery that reads them, the rows a table function is called for
+  (`GoogleSql.Core.Rel.placesIn`). For every place where several rows read one row, either another evaluation gives the same values there or such a premise names it (`Translate.step_read_again`, said of every operator). That "volatile" on the page on subqueries includes these cases is a reading of the page.
 * **Constants computed from a text.** The analyzer computes casts of constants, and its module does not always compute what BigQuery does (observed: a second with more than six digits
   after its point, and, by a defect of the build for 32 bits, every text to NUMERIC with an exponent below -9, which it reads as 0). A constant that is one text or one number under any casts is accepted only with the value the model's
   casts give; where the model gives none, and in an array or a STRUCT, the value is not compared, and only forms are accepted that both are taken to read alike

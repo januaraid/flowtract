@@ -1,5 +1,6 @@
 import Flowtract.Translate.StepSound
 import Flowtract.GoogleSql.Tree.Script.Notes
+import Flowtract.GoogleSql.Tree.Script.Moments
 
 /-!
 # Flowtract.Translate.Noted — what a statement asks to confirm outside is among the premises
@@ -88,6 +89,21 @@ theorem ItemIn.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r
       cases answered_unique h2 a2
       cases h3.symm.trans a3
       exact ih a4
+
+theorem ItemIn.target {t : Desk} {j k : Nat} {s : Scope} {its z} (hz : ItemIn t j k s its z) : z.before.target = s.target := by
+  induction hz with
+  | here _ _ _ => rfl
+  | later _ _ h3 _ ih => exact ih.trans (GoogleSql.Tree.item_target (Desk.reads_ok h3))
+
+theorem Items.target {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') : s'.target = s.target := by
+  induction h with
+  | nil => rfl
+  | cons _ _ h3 _ ih => exact ih.trans (GoogleSql.Tree.item_target (Desk.reads_ok h3))
+
+theorem JobIn.target {t : Desk} {j : Nat} {s : Scope} {texts z} (hz : JobIn t j s texts z) : z.before.target = s.target := by
+  induction hz with
+  | here _ _ _ h => exact h.target
+  | later _ _ _ h _ ih => exact ih.trans h.target
 
 theorem Jobs.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}, GoogleSql.Tree.Script.Item.read env s it m = .ok r → p s ⊆ p r.2)
     (hn : ∀ s, p (GoogleSql.Tree.Scope.nextJob s) = p s) {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : p s ⊆ p s' := by
@@ -1149,7 +1165,7 @@ theorem run_noted {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                           let ⟨x, hx, h⟩ := hN k e hk
                           ⟨x, hx, h.1⟩
                         refine ⟨f, ds, (p0.settled f.static.tr.name).done, fixed_facts hf, hds, ⟨cs, (Option.or_eq_none_iff.1 hcross).2, assembled_stages (sha := sha) (i := i) (f := f) hnames,
-                          (Option.or_eq_none_iff.1 hcross).1, (assembled_nodes (sha := sha) (i := i) (f := f) hnames).2, fun _ ht => (List.mem_filter.1 ht).1⟩, fun _ hx => List.mem_append_right _ (List.mem_append_left _ hx), fun _ hx => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ hx)))), fun n hn => ?_, assembled_same (sha := sha) (i := i) (f := f) hlen, fun e he => ?_, fun e he => ?_,
+                          (Option.or_eq_none_iff.1 hcross).1, (assembled_nodes (sha := sha) (i := i) (f := f) hnames).2, fun _ ht => (List.mem_filter.1 ht).1⟩, fun _ hx => List.mem_append_right _ (List.mem_append_left _ hx), fun _ hx => List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ hx))))), fun n hn => ?_, assembled_same (sha := sha) (i := i) (f := f) hlen, fun e he => ?_, fun e he => ?_,
                           fun e he => settled_said (fun e' h' => (hN e' (hd ▸ h')).elim fun _ hx => hx.2.2.2.2) he, fun w hw => ?_, fun e he => ?_, ?_, fun n hn => ?_, fun k e he => ?_⟩
                         · simp only [assembled] at hn
                           obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
