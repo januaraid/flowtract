@@ -1170,6 +1170,17 @@ theorem goalNodes_trees (d : Delivered) (rs : GoogleSql.Tree.Readers) : (d.nodes
 theorem goalAmong_nil (d : Delivered) {rs : GoogleSql.Tree.Readers} (h : rs.added = []) : d.goalAmong rs = [] := by
   simp [Delivered.goalAmong, h]
 
+theorem besided_ok {done : List Done} {m : M Delivered} {d : Delivered} (h : besided done m = .ok d) :
+    m = .ok d ∧ d.keepsBeside (done.map fun e => (e.raw.name, e.raw.beside)) = true := by
+  unfold besided at h
+  split at h
+  · split at h
+    · rename_i hs
+      cases h
+      exact ⟨rfl, hs⟩
+    · cases h
+  · cases h
+
 theorem spanned_ok {done : List Done} {m : M Delivered} {d : Delivered} (h : spanned done m = .ok d) :
     m = .ok d ∧ ∀ e ∈ done, e.raw.spansIn (d.goal.nodes.map fun n => (n.name, n.stage)) = true := by
   unfold spanned at h
@@ -1297,8 +1308,8 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
                   dsimp only at hfin
                   split at hfin
                   · rename_i hck
-                    have spans := (spanned_ok hfin).2
-                    obtain ⟨ns, ap, rfl, -⟩ := separated_facts (spanned_ok hfin).1
+                    have spans := (spanned_ok (besided_ok hfin).1).2
+                    obtain ⟨ns, ap, rfl, -⟩ := separated_facts (spanned_ok (besided_ok hfin).1).1
                     obtain ⟨hm, hg, hc⟩ := prepared_ok hprep
                     have hs := fixed_facts hf
                     rw [hg] at hc hfold
@@ -1424,7 +1435,7 @@ theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
                   dsimp only at hfin
                   split at hfin
                   case isFalse => cases hfin
-                  obtain ⟨ns, ap, rfl, -⟩ := separated_facts (spanned_ok hfin).1
+                  obtain ⟨ns, ap, rfl, -⟩ := separated_facts (spanned_ok (besided_ok hfin).1).1
                   have hshape := GoogleSql.Tree.stagesConv_shape (GoogleSql.Tree.Stages.conv_ok hconv).2.2.2
                   have hnames : cs.map (·.name) = (p.settled f.static.tr.name).done.map (·.raw.name) := by
                     simpa [treesOf, Function.comp_def] using congrArg (List.map (·.1)) hshape
@@ -1466,7 +1477,7 @@ theorem run_separate {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
                   dsimp only at hfin
                   split at hfin
                   case isFalse => cases hfin
-                  obtain ⟨ns, ap, -, hs⟩ := separated_facts (spanned_ok hfin).1
+                  obtain ⟨ns, ap, -, hs⟩ := separated_facts (spanned_ok (besided_ok hfin).1).1
                   exact ⟨f, hf, hs rfl⟩
 
 theorem run_premises {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
