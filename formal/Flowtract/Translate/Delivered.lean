@@ -604,11 +604,11 @@ def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table
 
 /-- 意味: `keptNote` の、テーブルの名前の後の文。 -/
 def keptEnding : String :=
-  " is there before the run, it has the partitioning and the clustering that the CREATE TABLE IF NOT EXISTS of the operation writes. The statement leaves such a table as it is, for example one that an older version of the operation made. The later statements are read with what the statement writes: BigQuery refuses to set partition_expiration_days of a table that is not partitioned by a date or a time, and to drop, rename or convert a column by which the table is partitioned or clustered."
+  " is there before the run, it has the partitioning and the clustering that the CREATE TABLE IF NOT EXISTS of the node writes. The statement leaves such a table as it is, for example one that an older version of the project made. The later statements are read with what the statement writes: BigQuery refuses to replace a table that has another partitioning, to set partition_expiration_days of a table that is not partitioned by a date or a time, and to drop, rename or convert a column by which the table is partitioned or clustered. dbt looks at the table itself: where its partitioning or its clustering is not what partition_by and cluster_by say, or where it is no table, dbt drops it after the statements before the query, and a query that reads it then fails (dbt-bigquery, is_replaceable)."
 
-/-- The operation is read as one that keeps the content of its table `t` (`Translate.keptStep`). Everywhere else CREATE TABLE IF NOT EXISTS is accepted only where the statements before it say whether the table is there.
+/-- The statements of a node are read for a run without its table `t` and for a run with it (`Translate.parted`). Everywhere else CREATE TABLE IF NOT EXISTS is accepted only where the statements before it say whether the table is there.
 
-意味: 自分のテーブル `t` を CREATE TABLE IF NOT EXISTS で作り、前の内容を持ち越す操作についての、外部で確認する前提の文。 -/
+意味: 自分のテーブル `t` を、まず CREATE TABLE IF NOT EXISTS で作るノードについての、外部で確認する前提の文。 -/
 def keptNote (t : String) : String := "If the table " ++ t ++ keptEnding
 
 /-- 意味: `takenNote` の、元の名前が最初に出た後から、もう一度出るまでの文。 -/

@@ -65,7 +65,7 @@ theorem roundA_first (ds : Descriptors) {sqls : List (RawNode × String)} {asked
       ((sqls.zip asked).mapM (namesAnswer ds []) >>= fun namesAnswers => do
         let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
         if !missing.isEmpty then stopNeed [] missing
-        let _ ← namesAnswers.mapM fun (n, _, _, a) => readsNoAssertion n (a.map (·.1))
+        let _ ← namesAnswers.mapM fun (n, _, _, a) => readsKnown n (a.map (·.1))
         pure (namesAnswers.filterMap fun (n, sql, r, a) =>
           a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)) := rfl
   have hm : (((sqls.zip asked).map fun x : (RawNode × String) × Request => (x.1.1, x.1.2, x.2, (none : Option (List String × ByteArray)))).filterMap

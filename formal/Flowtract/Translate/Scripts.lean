@@ -69,7 +69,7 @@ def placedJobs (mains : Nat) (run ofMain : String) : List Adapter.Role → List 
 
 意味: ノードの、実行の種類 `path`（`runPath`）で送るジョブの、もとの文字列の並び。作成の実行と同じ部分を送る実行では、同じ呼び名を使う。 -/
 def jobPlaces (n : Adapter.RawNode) (path : String) : List GoogleSql.Tree.JobTexts :=
-  let p : Adapter.RunPath := if path == "incremental" then .incremental else if path == "refresh" || path == "rebuild" then .refresh else .create
+  let p : Adapter.RunPath := if n.incremental.isNone then .create else if path == "incremental" then .incremental else if path == "refresh" || path == "rebuild" then .refresh else .create
   let mains := ((n.mainJobs (n.destination []) p).map (·.length)).getD 1
   placedJobs mains (if n.runs.on p == n.runs.create then "" else Adapter.runWords p) (Adapter.runWords p) [] (n.runs.on p)
 
@@ -407,12 +407,12 @@ def tableNotFound? (message : String) : Option String :=
   | _ :: rest :: _ => some (String.ofList ((rest.toList.takeWhile fun c => c != ' ' && c != ';').filter (· != '`')))
   | _ => none
 
-/-- An operation that only deletes from its own table and inserts into it says nowhere what the table is. Declaring it as an input is refused, because the operation makes it.
+/-- A statement that reads or changes the node's own table where nothing before it makes the table says nowhere what the table is. Declaring it as an input is refused, because the operation makes it.
 
 意味: ノード `name` の文が、自分のテーブルを、まだ在ると分からない所で読むか変えることを述べる、断る理由の見出し。 -/
 def ownAbsent (name : String) : String :=
-  "a statement that reads or changes " ++ name ++ ", the table of this node itself, where the statements before it do not say that the table is there. An operation that changes its own table in every run has to begin with CREATE TABLE IF NOT EXISTS, the columns, and the PARTITION BY and CLUSTER BY that the existing table has: " ++
-    "Flowtract then reads the statements for a run without the table and for a run with it. A statement sent before the query of a node (a dbt pre-hook, pre_operations of Dataform) finds no table in the first run: write it after the query, or into the query. " ++
+  "a statement that reads or changes " ++ name ++ ", the table of this node itself, where the statements before it do not say that the table is there: in the first run it is not, and the statement fails. " ++ ownReadWays name ++
+    ". An operation begins with that CREATE TABLE IF NOT EXISTS itself. A statement that changes the table can also stand after the query. " ++
     "If the statement is a CALL or an EXECUTE IMMEDIATE that itself makes the table, write `gives := .newTable` in its contract, not `.table`; a temporary table cannot be declared so. To declare the table as an input or a dependency does not help"
 
 /-- The text of `SET s = e` for a variable without a written type begins with an IF of Flowtract (`givenText`), so the message of the analyzer speaks of an IF the script does not have.

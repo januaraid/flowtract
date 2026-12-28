@@ -987,8 +987,9 @@ structure Mentioned where
   payload : ByteArray
 
 /-- 意味: 前後に文を実行するノードか更新するノードで、クエリの挙げる名前 `t` が、同じノードの前の文が作るテーブルであること。部分が 1 つだけの名前の一時テーブルと、
-どの実行の種類でも前後の文が作り直してから書くほかのテーブル（`RawNode.beside` にあって、依存先に無いもの）である。作っていなければ、文を読むときに解析器が拒否する（`scriptStep`）。 -/
-def madeByNode (n : RawNode) (t : String) : Bool := !queryOnly n && (!t.toList.contains '.' || (n.beside.contains t && !n.declaredDeps.contains t))
+どの実行の種類でも前後の文が作り直してから書くほかのテーブル（`RawNode.beside` にあって、依存先に無いもの）と、行を書くノードの自分のテーブルである。自分のテーブルは、実行の前から在ることもあり、文を読むところが、その場合を分ける。作っていなければ、文を読むときに解析器が拒否する（`scriptStep`）。 -/
+def madeByNode (n : RawNode) (t : String) : Bool :=
+  !queryOnly n && (!t.toList.contains '.' || (n.beside.contains t && !n.declaredDeps.contains t) || (t == n.name && !n.kind.computed))
 
 /-- 意味: 宣言された依存と照合する名前。同じノードの前の文が作るテーブル（`madeByNode`）を除く。 -/
 def Mentioned.refs (x : Mentioned) : List String := x.names.filter (!madeByNode x.node ·)
@@ -1024,15 +1025,30 @@ def assertionReadText (view : String) : String :=
   "the SQL reads " ++ view ++ ", the view of a Dataform assertion. The dependency on an assertion is used for the order of the run only: " ++
     "an assertion is a node without a formal meaning, so nothing is known about the rows of its view"
 
-/-- 意味: ノードの SQL が、アサーションのビューを読まないことの検査。`names` は、読むテーブルの名前。 -/
-def readsNoAssertion (n : RawNode) (names : Option (List String)) : M Unit :=
+/-- **A query that needs the table it makes.** It is valid SQL once the table is there, and the first run fails. A view is not meant: BigQuery accepts no view that reads itself.
+
+意味: 1 つの問い合わせだけを実行し、行を書くノード `n` の SQL が、読む名前 `names` に、自分のテーブルを挙げること。 -/
+def readsOwn (n : RawNode) (names : List String) : Bool := queryOnly n && !n.kind.computed && names.contains n.name
+
+/-- 意味: 自分のテーブル `name` を、無い場合にも読むことになる SQL を、どう直せばよいか。 -/
+def ownReadWays (name : String) : String :=
+  "There are two ways out. Read the table only where it is there, in the update of an incremental table (`${when(incremental(), …)}` of Dataform, `is_incremental()` of dbt). " ++
+    "Or make an empty table first, in a statement before the query (pre_operations of Dataform, a pre-hook of dbt): CREATE TABLE IF NOT EXISTS " ++ name ++
+    ", with the columns the query gives, in their order, and the PARTITION BY and CLUSTER BY that the table has. Flowtract then reads the statements for a run without the table and for a run with it"
+
+/-- 意味: 自分のテーブルを読むクエリを断る理由。 -/
+def ownReadText (name : String) : String :=
+  "the query reads " ++ name ++ ", the table of this node itself. That is valid once the table is there, but nothing makes it before the query in the first run, which fails. " ++ ownReadWays name
+
+/-- 意味: ノードの SQL が、アサーションのビューも、まだ無いことのある自分のテーブルも読まないことの検査。`names` は、読むテーブルの名前。 -/
+def readsKnown (n : RawNode) (names : Option (List String)) : M Unit :=
   match (names.getD []) |> assertionRead? n with
   | some r => stopUnsupported n.name "a query that reads the view of an assertion" (assertionReadText r)
-  | none => pure ()
+  | none => if readsOwn n (names.getD []) then stopUnsupported n.name "a query that reads its own table" (ownReadText n.name) else pure ()
 
 /-- Round A: the answers to the requests for table names; the requests still unanswered
-are asked for. A query that reads the view of an assertion is refused here: the check against the
-declared dependencies would call the view undeclared. -/
+are asked for. A query that reads the view of an assertion, or its own table, is refused here: the check against the
+declared dependencies would call both undeclared. -/
 def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode × String))
     (asked : List Request) : M (List Mentioned) := do
   let namesAnswers ← ((sqls.zip asked).mapM fun ((n, sql), r) => do
@@ -1044,7 +1060,7 @@ def roundA (ds : Descriptors) (responses : List Response) (sqls : List (RawNode 
       | none => stopFailed ("request " ++ r.id ++ ": the answer is not a list of table names"))
   let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
   if !missing.isEmpty then stopNeed responses missing
-  let _ ← namesAnswers.mapM fun (n, _, _, a) => readsNoAssertion n (a.map (·.1))
+  let _ ← namesAnswers.mapM fun (n, _, _, a) => readsKnown n (a.map (·.1))
   pure (namesAnswers.filterMap fun (n, sql, r, a) =>
     a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)
 

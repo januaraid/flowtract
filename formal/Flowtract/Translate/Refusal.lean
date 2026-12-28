@@ -347,6 +347,45 @@ theorem step_dependencies_refused (sha : ByteArray → String) (i : StepInput)
     rw [show ({ f.static.content with nodes := f.static.content.nodes.map (tablesOnly f.external) } : Content) = checkedContent f from rfl, h]; rfl
   exact ⟨_, _, by simp only [step, run, h1, h2, hp]; rfl, rfl⟩
 
+/-- What a query must not read ends the step with 4, whichever node of the closure it is. -/
+theorem step_unreadable (sha : ByteArray → String) (i : StepInput) (n : RawNode) (names : List String)
+    (hr : NamesAnswered sha i n names) (hx : ∃ e, readsKnown n (some names) = .error e) : (step sha i).EndsWith 4 := by
+  obtain ⟨f, ds, asked, answers, sql, r, payload, h1, h2, h3, h4, h5, h6, h7⟩ := hr
+  let check := fun y : RawNode × String × Request × Option (List String × ByteArray) => readsKnown y.1 (y.2.2.2.map (·.1))
+  have hx : ∃ e, check (n, sql, r, some (names, payload)) = .error e := hx
+  obtain ⟨e, hx⟩ := hx
+  obtain ⟨y, -, e', hy, hm⟩ := mapM_some_error check _ e hx answers h7
+  obtain ⟨r', t, rfl⟩ : ∃ r t, e' = .stopped (.unsupported r) t := by
+    simp only [check, readsKnown] at hy
+    split at hy
+    · cases hy; exact ⟨_, _, rfl⟩
+    · split at hy
+      · cases hy; exact ⟨_, _, rfl⟩
+      · cases hy
+  have hmiss : (answers.filterMap fun (_, _, r, a) => if a.isNone then some r else none) = [] := by
+    refine List.filterMap_eq_nil_iff.2 fun y hy => ?_
+    have := h6 y hy
+    obtain ⟨_, _, _, a⟩ := y
+    cases a with
+    | none => cases this
+    | some _ => rfl
+  have hA : roundA ds i.responses f.static.sqls asked = .error (.stopped (.unsupported r') t) := by
+    have : roundA ds i.responses f.static.sqls asked =
+        ((f.static.sqls.zip asked).mapM (namesAnswer ds i.responses) >>= fun namesAnswers => do
+          let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
+          if !missing.isEmpty then stopNeed i.responses missing
+          let _ ← namesAnswers.mapM fun (n, _, _, a) => readsKnown n (a.map (·.1))
+          pure (namesAnswers.filterMap fun (n, sql, r, a) =>
+            a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)) := rfl
+    rw [this, h5, ok_bind]
+    dsimp only
+    rw [hmiss]
+    show (answers.mapM check >>= _) = _
+    rw [hm]; rfl
+  have hp : prepared sha ds i.responses f = .error (.stopped (.unsupported r') t) := by
+    simp only [prepared, h3, h4, hA, ok_bind, error_bind]
+  exact ⟨_, _, by simp only [step, run, h1, h2, hp]; rfl, rfl⟩
+
 /-- 題名: テーブルを作る SQL が、ノードの依存先であるアサーションのビューを読むとき、終了コード 4 で断る
 
 依存閉包のどのノードについてもそうである。ほかのノードが、宣言されていないテーブルを読んでいても、終了コードは 4 である。
@@ -360,44 +399,36 @@ theorem step_dependencies_refused (sha : ByteArray → String) (i : StepInput)
 * `view` — アサーションのビューの名前 -/
 theorem step_assertion_refused (sha : ByteArray → String) (i : StepInput) (n : RawNode) (names : List String)
     (hr : NamesAnswered sha i n names) (view : String) (hv : view ∈ names) (ho : view ∈ n.ordering) : (step sha i).EndsWith 4 := by
-  obtain ⟨f, ds, asked, answers, sql, r, payload, h1, h2, h3, h4, h5, h6, h7⟩ := hr
-  let check := fun y : RawNode × String × Request × Option (List String × ByteArray) => readsNoAssertion y.1 (y.2.2.2.map (·.1))
-  have hx : ∃ e, check (n, sql, r, some (names, payload)) = .error e := by
-    simp only [check, readsNoAssertion, Option.map_some, Option.getD_some]
-    split
-    · exact ⟨_, rfl⟩
-    · rename_i hn
-      exact absurd (List.contains_iff_mem.2 ho) (List.find?_eq_none.1 hn view hv)
-  obtain ⟨e, hx⟩ := hx
-  obtain ⟨y, -, e', hy, hm⟩ := mapM_some_error check _ e hx answers h7
-  obtain ⟨r', t, rfl⟩ : ∃ r t, e' = .stopped (.unsupported r) t := by
-    simp only [check, readsNoAssertion] at hy
-    split at hy
-    · cases hy; exact ⟨_, _, rfl⟩
-    · cases hy
-  have hmiss : (answers.filterMap fun (_, _, r, a) => if a.isNone then some r else none) = [] := by
-    refine List.filterMap_eq_nil_iff.2 fun y hy => ?_
-    have := h6 y hy
-    obtain ⟨_, _, _, a⟩ := y
-    cases a with
-    | none => cases this
-    | some _ => rfl
-  have hA : roundA ds i.responses f.static.sqls asked = .error (.stopped (.unsupported r') t) := by
-    have : roundA ds i.responses f.static.sqls asked =
-        ((f.static.sqls.zip asked).mapM (namesAnswer ds i.responses) >>= fun namesAnswers => do
-          let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
-          if !missing.isEmpty then stopNeed i.responses missing
-          let _ ← namesAnswers.mapM fun (n, _, _, a) => readsNoAssertion n (a.map (·.1))
-          pure (namesAnswers.filterMap fun (n, sql, r, a) =>
-            a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)) := rfl
-    rw [this, h5, ok_bind]
-    dsimp only
-    rw [hmiss]
-    show (answers.mapM check >>= _) = _
-    rw [hm]; rfl
-  have hp : prepared sha ds i.responses f = .error (.stopped (.unsupported r') t) := by
-    simp only [prepared, h3, h4, hA, ok_bind, error_bind]
-  exact ⟨_, _, by simp only [step, run, h1, h2, hp]; rfl, rfl⟩
+  refine step_unreadable sha i n names hr ?_
+  simp only [readsKnown, Option.getD_some]
+  split
+  · exact ⟨_, rfl⟩
+  · rename_i hn
+    exact absurd (List.contains_iff_mem.2 ho) (List.find?_eq_none.1 hn view hv)
+
+/-- **A query that reads the table it makes, with nothing before it that makes the table, is refused as SQL outside the range (4)**, not as a defective input: once the table is there the
+statement is valid, and only the first run fails.
+
+題名: テーブルを作るクエリだけを実行するノードで、そのクエリが自分のテーブルを読むとき、終了コード 4 で断る
+
+依存閉包のどのノードについてもそうである。テーブルが在ることを、前提として加えることは無い。
+
+述べていないこと: クエリの前後に文を実行するノードと増分更新のノード。それらの文は 1 つずつ読み、テーブルが無いことのある所で自分のテーブルを読む文は、解析器が表を見つけられないこととして、4 で断る（`script_rejection_refused`）。
+自分を読むビューは、`step_dependencies_refused` が述べる。
+
+変数:
+* `sha` — SHA-256 の計算
+* `i` — 1 段の入力
+* `n` — 自分のテーブルを読むノード
+* `names` — その SQL が挙げるテーブルの名前 -/
+theorem step_own_read_refused (sha : ByteArray → String) (i : StepInput) (n : RawNode) (names : List String)
+    (hr : NamesAnswered sha i n names) (hq : queryOnly n = true) (hv : n.kind.computed = false) (hn : n.name ∈ names) : (step sha i).EndsWith 4 := by
+  refine step_unreadable sha i n names hr ?_
+  simp only [readsKnown, Option.getD_some]
+  split
+  · exact ⟨_, rfl⟩
+  · rw [ite_eq_left (by simp [readsOwn, hq, hv, hn])]
+    exact ⟨_, rfl⟩
 
 theorem answerOf_rejected {ds : Descriptors} {rs : List Response} {node : String} {r : Request}
     {a : Response} {payload : ByteArray} {say : String → String} (hf : rs.find? (·.id == r.id) = some a)
@@ -436,7 +467,7 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
           ((f.static.sqls.zip asked).mapM (namesAnswer ds i.responses) >>= fun namesAnswers => do
             let missing := namesAnswers.filterMap fun (_, _, r, a) => if a.isNone then some r else none
             if !missing.isEmpty then stopNeed i.responses missing
-            let _ ← namesAnswers.mapM fun (n, _, _, a) => readsNoAssertion n (a.map (·.1))
+            let _ ← namesAnswers.mapM fun (n, _, _, a) => readsKnown n (a.map (·.1))
             pure (namesAnswers.filterMap fun (n, sql, r, a) =>
               a.map fun (names, payload) => ⟨n, sql, r, names, payload⟩)) := rfl
       rw [this, h5, hm]; rfl
@@ -690,16 +721,18 @@ theorem refuses_prepared (sha : ByteArray → String) (ds : Descriptors) (rs : L
       have := hN _ (List.of_mem_zip hz).1
       rw [e] at this; exact this
     have rest : ∀ (l : List (RawNode × String × Request × Option (List String × ByteArray))), (∀ y ∈ l, ∀ g, N y.1.name g) → Refuses rs N (do
-        let _ ← l.mapM fun (n, _, _, a) => readsNoAssertion n (a.map (·.1))
+        let _ ← l.mapM fun (n, _, _, a) => readsKnown n (a.map (·.1))
         pure (l.filterMap fun (n, sql, r, a) => a.map fun (names, payload) => (⟨n, sql, r, names, payload⟩ : Mentioned))) := fun l hl =>
       refuses_bind (refuses_mapM _ (fun x hx => by
         have hN := hl x hx
         obtain ⟨n, _, _, a⟩ := x
-        show Refuses _ N (readsNoAssertion n (a.map (·.1)))
-        unfold readsNoAssertion
+        show Refuses _ N (readsKnown n (a.map (·.1)))
+        unfold readsKnown
         split
         · exact refuses_unsupported _ _ _ (hN _)
-        · exact refuses_ok _)) fun _ => refuses_ok _
+        · split
+          · exact refuses_unsupported _ _ _ (hN _)
+          · exact refuses_ok _)) fun _ => refuses_ok _
     have open' : ∀ r ∈ answers.filterMap (fun (_, _, r, a) => if a.isNone then some r else none), ∀ a ∈ rs, a.id ≠ r.id := by
       intro r hr
       obtain ⟨y, hy, he⟩ := List.mem_filterMap.1 hr
