@@ -934,6 +934,8 @@ structure Reading where
   pointers : List (String × String) := []
   /-- 意味: 成果物のすべての要素が送る SQL の文字列（`Writer`）。前後の文が書くほかのテーブルを、ほかにだれが書くかを調べるのに使う。 -/
   writers : List Writer
+  /-- 意味: 成果物の述べる順序。先に終わる要素と、それを待つ要素の、名前の組。依存閉包の外の要素のものも含む。例: `p.mart.customers` と `p.mart.orders`。 -/
+  order : List (String × String)
   deriving Repr
 
 /-- 意味: プロジェクトの要素でありながら、入力テーブルとして読むものの名前。dbt のシードと、Dataform の無効なテーブル。 -/

@@ -1,3 +1,5 @@
+import Std.Data.HashMap
+import Std.Data.HashSet
 import Flowtract.Adapter.Option
 import Flowtract.Adapter.Once
 import Flowtract.GoogleSql.Roles
@@ -4290,6 +4292,17 @@ def writers (ms : List Json) (r : Option Json := none) : List Writer :=
         let known := (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains || (routine && !runsWhileRendered kv.2)
         { w with hidden := w.hidden || !known, unseen := if known then w.unseen else w.unseen ++ ["have a kind or an update that Flowtract does not read"] }
 
+/-- 意味: マニフェスト 1 つの述べる順序。`nodes` の要素のそれぞれについて、`depends_on.nodes` に書かれた依存先と、それ自身の名前の組。一時的なモデルも、待たれる要素として含む。シードは、`dbt run` が動かさないので、含まない。 -/
+def orderIn (m : Json) : List (String × String) :=
+  let es := (entries m "nodes").filter fun kv => !isSeed kv.2
+  let names : Std.HashMap String String := .ofList (es.map fun kv => (kv.1, nameOf "alias" kv.2))
+  es.flatMap fun kv => (dependsOn kv.2).filterMap fun id => names[id]?.map (·, nameOf "alias" kv.2)
+
+/-- 意味: 渡されたコンパイル結果のマニフェストのどれもが述べる順序。 -/
+def order (m : Json) (rest : List Json) : List (String × String) :=
+  let others := rest.map fun x => Std.HashSet.ofList (orderIn x)
+  (orderIn m).filter fun p => others.all (·.contains p)
+
 /-- The reading of the compile results of dbt.
 
 意味: dbt のコンパイル結果（作成の状態のものと、あれば増分の状態のもの、全件更新のもの）の
@@ -4317,7 +4330,8 @@ def read (c : Compiled) (i f : Option Compiled) : Reading :=
     warnings := warnings m fr c.runResults
     fileTables := seedTables m
     pointers := pointers m c.runResults
-    writers := writers (m :: (inc.toList ++ fr.toList)) c.runResults }
+    writers := writers (m :: (inc.toList ++ fr.toList)) c.runResults
+    order := order m (inc.toList ++ fr.toList) }
 
 /-! ## What the rule guarantees -/
 

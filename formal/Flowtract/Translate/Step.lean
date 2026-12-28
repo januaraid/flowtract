@@ -1266,6 +1266,7 @@ def aroundTables (n : RawNode) (tables : List Schema.Table) : GoogleSql.Tree.Sur
       let types := cols.map fun c => (c.1, c.2.bind (·.sql?))
       (k.columns, k.to, places.map Int.ofNat, places.map fun i => (types[i]?).bind (·.2), some types)
   known := n.knownFirst
+  anytime := n.anytime
 where
   seenColumns (t : Schema.Table) : String × List (String × Option GoogleSql.Tree.Ty) := (t.table, t.columns.map fun c => (c.name, (columnType? c).map GoogleSql.Tree.plainTy))
 
@@ -2468,17 +2469,19 @@ def Done.endedKeys (d : Done) : List (String × String) :=
   ((d.keys.flatMap fun ks => (ks.map (·.1) ++ d.there).eraseDups.flatMap fun t =>
       let now := GoogleSql.Tree.keysOf d.raw.known true t [] [] ks
       ((GoogleSql.Tree.keysOf d.raw.known false t [] [] ks).filter (!now.contains ·)).filterMap fun k => k.refers.map (t, ·.1)) ++
-    if d.source.isUpdate then d.raw.renewed.map (d.raw.name, ·) else []).eraseDups
+    if d.source.isUpdate then d.raw.gone.filterMap fun k => k.refers.map (d.raw.name, ·.1) else []).eraseDups
 
-/-- **A key that ended when the table it refers to was made anew.** The rows of a table that stays need not satisfy it any more, and nothing asks them to, until a statement declares it again. That it ended is what BigQuery was
-seen to do, so it counts only where the premise is told.
+/-- **A key that is not there at the end.** The rows of a table that stays need not satisfy it, and nothing asks them to, until a statement declares it. Where it was there before and ended because the table it refers to was made anew,
+that is what BigQuery was seen to do, so it counts only where the premise is told.
 
-意味: 知っている事実が `ks` に終わるスクリプトの終わりに、ノード `e` のテーブル `t` に、外部キー `k` がもう無いこと。指すテーブルが、この実行で先に作り直され（`RawNode.renewed`）、そのために無くなることが前提として挙がり（`Done.endedKeys`）、このスクリプトも、ほかの要素も、宣言し直さない。`t` は作り直されておらず、契約の述べる処理も書いていない。 -/
+意味: 知っている事実が `ks` に終わるスクリプトの終わりに、ノード `e` のテーブル `t` に、キー `k` が無いこと。プロジェクトの宣言するキー `k` が、スクリプトの始まりに在りうるもの（`RawNode.knownFirst`）としても、スクリプトの文が残すキーとしても、数えられず、ほかのどの要素も `k` を宣言しない。始まりに無いと扱うのが、指すテーブルが先に作り直されたためなら（`RawNode.gone`）、そのことが前提として挙がる（`Done.endedKeys`）。`t` を、契約の述べる処理は書いていない。
+
+例: 作成が外部キーを宣言せず、増分更新が宣言するテーブルでは、作成の道筋の終わりに、そのキーは無い。 -/
 def Done.endsIn (e : Done) (t : String) (k : GoogleSql.TableKey) (ks : List (String × GoogleSql.Tree.KeyFact)) : Bool :=
-  e.raw.name == t && !(e.raw.lateOn []).contains (t, k) && k.refers.any (fun r => e.raw.renewed.contains r.1 && e.endedKeys.contains (t, r.1)) && !ks.contains (t, .unsure) &&
-    (GoogleSql.Tree.keysOf e.raw.known true t [] [] ks).contains k && !(GoogleSql.Tree.keysOf e.raw.knownFirst true t [] [] ks).contains k
+  e.raw.known.contains (t, k) && !(GoogleSql.Tree.keysOf e.raw.knownFirst true t [] [] ks).contains k && !ks.contains (t, .unsure) && (e.raw.keyedBy.all fun x => x.2 != (t, k) || x.1 == e.raw.origin) &&
+    (!(e.raw.name == t && e.raw.gone.contains k) || k.refers.any fun r => e.endedKeys.contains (t, r.1))
 
-/-- 意味: ノード `e` のどの実行の終わりにも、残すテーブル `t` の行がキー `k` を守ることを確かめてある（`Done.asksIn`）か、`k` がもう無い（`Done.endsIn`）こと。 -/
+/-- 意味: ノード `e` のどの実行の終わりにも、残すテーブル `t` の行がキー `k` を守ることを確かめてある（`Done.asksIn`）か、`k` が無い（`Done.endsIn`）こと。 -/
 def Done.settles (e : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
   k.refers.all (e.sees ·.1) && !e.keys.isEmpty && e.keys.all fun ks => e.asksIn t k ks || e.endsIn t k ks
 
