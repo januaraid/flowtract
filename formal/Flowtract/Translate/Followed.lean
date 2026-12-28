@@ -887,7 +887,7 @@ theorem step_merge_named {format : Cli.Format} {toFile : Bool} {d : Delivered} (
 
 ノードが自分で作ったテーブルを、その後の文で変えるときも入る（`step_open_inputs`）。一部の道でだけ実行する文も入る。
 
-述べていないこと: スクリプトの CREATE TABLE が要求を付けた、設定に要求の無いテーブル。それについては、文を読むときに同じ規則で断る（`item_filtered`）。文が問い合わせの中でそのテーブルを読むところ（`GoogleSql.Tree.Command.unfiltered` が同じに調べて断るが、渡された変換についての命題は無い）。残った文を BigQuery が受け付けること。
+述べていないこと: スクリプトの CREATE TABLE が要求を付けた、設定に要求の無いテーブル。それについては、文を読むときに同じ規則で断る（`item_filtered`）。文が問い合わせの中でそのテーブルを読むところ（`step_reads_filtered` が述べる）。残った文を BigQuery が受け付けること。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装

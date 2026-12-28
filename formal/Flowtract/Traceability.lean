@@ -19,6 +19,7 @@ import Flowtract.Translate.ReferenceLive
 import Flowtract.Translate.Rights
 import Flowtract.GoogleSql.Tree.Placed
 import Flowtract.Translate.Copied
+import Flowtract.Translate.ReadThrough
 import Flowtract.Translate.Start
 import Flowtract.Translate.BatchWindow
 import Flowtract.Rejections
@@ -1183,9 +1184,10 @@ def requirements : List Entry := [
           confirm := [
             { what := "前提に残った文が、分割の列で絞っていて、BigQuery が受け付けること"
               how := "`translate` の警告が名指す文を、開発用の環境で 1 度実行する" }]
-          limits := "マテリアライズドビューを通して読む文は断るが、マテリアライズドビュー自身の問い合わせは、断らずに確認を求める。更新に絞り込みが要るかどうかを、確かめていないからである。断る形は、有限回の観察と、確かめていない形を断る判断による。"
-          notFormal := "規則は定義（GoogleSql.Tree.Command.unfiltered、Translate.breaksDemand）として書いてあり、テーブルを `WHERE` の直下で読む形については命題がある（GoogleSql.Tree.Scan.openReads_filter）。渡された変換のどの文の、どの深さの読み取りにも認める絞り込みがあることを、処理の全体について述べる命題は、まだ無い。解消するには、読み取りの場所を帰納的に定義し、変換が渡されたなら、どの場所にも絞り込みがあるか、前提が文を名指すことを証明する。" },
-        statements := [] },
+          technical := "読むところは、調べる関数とは別に、帰納的に定義した道（GoogleSql.Tree.ReadWay）で述べる。道は、式の中の副問い合わせ、結合の両側、WITH の名前、集合演算、再帰、テーブル関数の引数、PIVOT などを、どれだけ深くても通る。道の上にある条件と、列の渡り方から、分割の列が絞られていること（GoogleSql.Tree.Caught）を決める。問い合わせについては Scan.openReads_places、スクリプトの文については Command.openReads_places、ビューのビューを通すものは viewReads_open、渡された変換については step_reads_filtered が述べる。"
+          limits := "マテリアライズドビューを通して読む文は断るが、マテリアライズドビュー自身の問い合わせは、断らずに確認を求める。更新に絞り込みが要るかどうかを、確かめていないからである。どこからも参照されない `WITH` の中の読み取りは、断らずに確認を求める。COPY と CLONE の元には、絞り込みは要らない。断る形は、有限回の観察と、確かめていない形を断る判断による。命題が述べるのは、設定が要求を述べるテーブルについてである。絞り込みはあるが足りるか分からない文を前提が名指すことは、別の条件の step_filter が述べる。"
+          trust := "認める形の条件（GoogleSql.Tree.Expr.prunes）を、BigQuery が絞り込みと認めること。定数のために計算しないとする所を、BigQuery も読まないこと。" },
+        statements := [``Flowtract.GoogleSql.Tree.Scan.openReads_places, ``Flowtract.GoogleSql.Tree.Command.openReads_places, ``Flowtract.Translate.viewReads_open, ``Flowtract.Translate.step_reads_filtered] },
       { title := "宣言されたキーを確かめるために Flowtract が加えた文だけを、絞り込みの検査から除き、著者の文は、列にどんな名前を付けても除かない",
         description := {
           summary := "加えた文は、BigQuery に送られないので、絞り込みが要らない。加えた文かどうかは、列の名前ではなく、それを確かめるノードがその文のために作られたかで見分ける。"

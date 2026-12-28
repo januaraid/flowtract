@@ -71,6 +71,7 @@ import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
 import Flowtract.Words.Parts.Before
 import Flowtract.Words.Parts.PartCopies
+import Flowtract.Words.Parts.ReadWays
 import Flowtract.Words.Parts.Names
 import Flowtract.Words.Parts.Usable
 import Flowtract.Words.Parts.ScriptItems
