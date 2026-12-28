@@ -371,12 +371,16 @@ def emptyTablePremise : String := Ask.full emptyTableAsks
 /-- 意味: `completeRunPremise` が、外部で確認するよう求めること。 -/
 def completeRunAsks : List Ask :=
   [
-    { en := "Every node of the dependency closure that a run executes succeeds, and the nodes are run in the order of their dependencies."
-      ja := "依存閉包のうち実行が実行するノードは、すべて成功し、依存の順に実行される。"
+    { en := "A run executes every node of the dependency closure, in the order of their dependencies."
+      ja := "実行は、依存閉包のすべてのノードを、依存の順に実行する。"
       more := "A new run of the whole closure after a failure is covered: it starts from the tables the failed run left, and the stated premises have to hold of them. A run of only the nodes that failed or were skipped (such as dbt retry), a run of another part of the closure and a run in another order are not covered: the tables are not those of the formal model."
-      moreJa := "失敗の後に、閉包の全体を新しく実行することは、検証の対象に含まれる。その実行は、失敗した実行が残した表から始まり、述べた前提は、その表について成り立たなければならない。失敗したノードと飛ばされたノードだけの実行（dbt retry など）、閉包のほかの一部だけの実行、違う順の実行は、対象に含まれない。表が、形式モデルのものではないからである。" } ]
+      moreJa := "失敗の後に、閉包の全体を新しく実行することは、検証の対象に含まれる。その実行は、失敗した実行が残した表から始まり、述べた前提は、その表について成り立たなければならない。失敗したノードと飛ばされたノードだけの実行（dbt retry など）、閉包のほかの一部だけの実行、違う順の実行は、対象に含まれない。表が、形式モデルのものではないからである。" },
+    { en := "No statement of the closure fails for a reason that the formal model does not have: a missing right, a quota, a limit or a failure of the service, a cancelled job, or something already in the warehouse that a statement cannot replace or change (such as a materialized view or an external table under the name of a node)."
+      ja := "依存閉包のどの文も、形式モデルに無い理由では失敗しない。権限の不足、割り当て、サービスの上限や障害、ジョブの取り消し、文が置き換えることも変えることもできないものが倉庫にすでに在ること（ノードの名前のマテリアライズドビューや外部テーブルなど）である。"
+      more := "Errors of the SQL itself that depend on the data are no part of this premise: that none occurs is proved."
+      moreJa := "データに依存する、SQL そのもののエラーは、この前提に含まれない。それが起きないことは、証明されている。" } ]
 
-/-- 意味: 閉包の実行が、依存の順に、最後まで成功することを、外部で確認する前提として述べる文。 -/
+/-- 意味: 閉包のすべてのノードが、依存の順に実行され、形式モデルに無い理由では失敗しないことを、外部で確認する前提として述べる文。SQL のエラーが起きないことは、含まない。 -/
 def completeRunPremise : String := Ask.full completeRunAsks
 
 /-- 意味: `compileStatePremise` が、外部で確認するよう求めること。 -/
@@ -469,7 +473,7 @@ establish and that have to be confirmed outside Flowtract.
 外で確認しなければならないことの一覧（決まった文）。成果物が、実行されるプロジェクトの公式の
 コンパイル結果そのものであること。依存閉包の外の処理（閉包の外のアクション・フック、ほかの
 プロジェクト、手作業の変更）が、閉包のテーブルに干渉しないこと。テーブルを作る・更新する処理が、
-枠組みの標準のものであること。途中で止まったジョブが送り直されないこと。Dataform が列を比べるために一時的に作る空のテーブルが、ほかの何にも使われないこと。閉包のノードが、依存の順に、すべて成功すること。期限によって行やテーブルが
+枠組みの標準のものであること。途中で止まったジョブが送り直されないこと。Dataform が列を比べるために一時的に作る空のテーブルが、ほかの何にも使われないこと。閉包のすべてのノードが、依存の順に実行され、形式モデルに無い理由では失敗しないこと。期限によって行やテーブルが
 消えないこと。dbt では、どのコンパイル結果がどの状態のものかという申告が正しい
 こと。ツールの版が調べた版でなければ、互換性。組み込みのマクロに取って代わりうるマクロがあれば、それが文を変えないこと。ノードごとに挙げる具体的な事項（設定、マクロ、版など）は
 `Reading.warnings` にある。これらは、成り立つことを Flowtract が確かめた事項ではない。 -/
