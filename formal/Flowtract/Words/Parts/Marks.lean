@@ -50,6 +50,14 @@ reading_phrase mkNull (l : Proto.Msg) : "定数{l}が NULL であるかどうか
 reading_phrase mkNamesWritten (m : Proto.Msg) : "答え{m}の文に書かれたテーブルの名前は、どれも正しい書き方である"
   note "構文木に知らない種類の節が無く、書かれたどの名前も、答えが述べるどのテーブルとも、大文字と小文字だけの違いではない。" := Tree.NamesWritten m
 reading_phrase mkFound (sql : String) (m c : Proto.Msg) : "解析器は、答え{m}の{c}のテーブルを、文{sql}のその所にある名前で見つけている（大文字と小文字は問わない）" := Tree.FoundByName sql m c
+reading_noun mkSpellingWord : "契約の相手の名前の書き方" := Tree.Spelling
+reading_phrase mkCalledName (c : Proto.Msg) : "答えが述べる、呼び出し{c}の関数の名前とシグネチャの番号" := Tree.calledName c
+reading_phrase mkSpellingFn (p : Tree.Spellings) (n : String) (k : Int) : "{p}で、答えの中の名前{n}と番号{k}の関数の、宣言した書き方（宣言していなければ値なし）" := p.fn n k
+reading_phrase mkModelsOf (p : Tree.Spellings) (c : Proto.Msg) : "{p}で、呼び出し{c}に渡すモデルの、宣言した名前" := Tree.modelsOf p c
+reading_phrase mkWrittenCalls (m : Proto.Msg) : "答え{m}の文に書かれた呼び出しのすべて" := Tree.writtenCalls m
+reading_phrase mkCallStands (sql : String) (cs : List Tree.WrittenCall) (c : Proto.Msg) (s : Tree.Spelling) (ms : List String) :
+    "書かれた呼び出しが{cs}である文{sql}に、答えの呼び出し{c}が、名前{s}とモデル{ms}で書かれている"
+  note "解析器が場所を述べるなら、その場所に 1 つあり、同じ名前と読みうるほかの呼び出しは、その場所の外か、その呼び出しの引数の中にある。場所を述べないなら、同じ名前と読みうる呼び出しは、どれもこの書き方である。" := Tree.CallStands sql cs c s ms
 reading_phrase mkTableReasons (sql : String) (m : Proto.Msg) : "文{sql}を、答え{m}の挙げるテーブルの名前の書き方のために断る理由" := Tree.tableReasons sql m
 reading_phrase mkConstantReasons (sql : String) (m : Proto.Msg) : "文{sql}を、答え{m}の中の定数の書き方のために断る理由" := Tree.constantReasons sql m
 reading_phrase mkConverted (p : Tree.Spellings) (m : Proto.Msg) : "{p}のもとで、答え{m}を、型の違う契約がある引数を変換したかもしれないために断る理由" := Tree.convertedReasons p m
@@ -59,7 +67,7 @@ reading_names Flowtract.GoogleSql.Tree.conversions_unknown : "m" => "解析器�
 reading_names Flowtract.GoogleSql.Tree.conversions_all : "m" => "解析器の答え", "s" => "構文木", "x" => "節"
 reading_names Flowtract.GoogleSql.Tree.tables_iff : "sql" => "解析したSQL", "m" => "解析器の答え", "c" => "テーブルの場所"
 reading_names Flowtract.GoogleSql.Tree.tables_complete : "sql" => "解析したSQL", "m" => "解析器の答え", "c" => "テーブルの場所"
-reading_names Flowtract.GoogleSql.Tree.names_complete : "sql" => "解析したSQL", "m" => "解析器の答え", "c" => "呼び出し"
+reading_names Flowtract.GoogleSql.Tree.names_complete : "sql" => "解析したSQL", "m" => "解析器の答え", "c" => "呼び出し", "s" => "構文木か書き方", "x" => "節", "n" => "関数の名前", "k" => "シグネチャの番号"
 reading_names Flowtract.GoogleSql.Tree.constants_iff : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数"
 reading_names Flowtract.GoogleSql.Tree.constants_complete : "sql" => "解析したSQL", "m" => "解析器の答え", "l" => "定数", "p" => "場所", "t" => "文字列", "s" => "変換の文字列"
 reading_names Flowtract.GoogleSql.Analyzer.decode_paired : "ds" => "記述子", "p" => "答えのバイト列", "x" => "読んだ答え", "a" => "解析の答えのバイト列", "s" => "構文木のバイト列", "m" => "解析の答え",

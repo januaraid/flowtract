@@ -104,9 +104,7 @@ def ReadRefusal.describe : ReadRefusal → String
       " has a value the analyzer computed, and BigQuery may compute another one. Write a date, a time or a number in the documented form, with at most six digits after the point of a second" ++
       " and, for a NUMERIC, without a negative exponent"
   | .spelled n ms => "a call of " ++ n ++ (if ms = [] then "" else " with the model " ++ ", ".intercalate ms) ++
-      " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted, nor SAFE. before it)." ++
-      " A table function whose call gives the whole result of a query in pipe syntax (FROM f(…) alone or before |> DROP, or |> CALL f(…) at the end) is refused too, because the analyzer does not say where its name stands:" ++
-      " add |> SELECT with the columns, or write SELECT … FROM f(…)"
+      " does not write exactly this name (BigQuery tells capital and small letters apart; a comment inside the name is not accepted, nor SAFE. before it)"
   | .written w t => (match w with
       | some w => "the statement writes the table name " ++ w ++ ", and the table that is declared, or that the script makes, is " ++ t
       | none => "the place where the statement writes the name of the table " ++ t ++ " is not known") ++

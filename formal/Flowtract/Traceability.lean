@@ -1484,7 +1484,7 @@ def requirements : List Entry := [
             wants := "意味の変わらない書き方の違いのために、SQL を書き直さずに済ませる" }
           technical := [.list [
             "テーブルの名前（tables_complete）: 構文木に知らない種類の節が無く、書かれたどの名前も、文が読むか変えるテーブルと大文字と小文字だけの違いではなく、解析器がどのテーブルもその所の名前で見つけたなら、断らない。",
-            "契約の相手の呼び出し（names_complete）: どの呼び出しも、宣言したとおりの名前とモデルで書かれているなら、残る理由は、列の順序と、引数の型についてのものだけである。",
+            "契約の相手の呼び出し（names_complete）: 構文木に知らない種類の節が無く、契約の相手のどの呼び出しも、宣言したとおりの名前とモデルで書かれているなら（FROM f(…) だけの文のように、解析器が場所を述べないものも）、残る理由は、列の順序と、引数の型についてのものだけである。",
             "定数（constants_complete）: 日付と時刻が、年月日と時分秒の決まった形で、UTC か、UTC との差か、何も付けずに書かれ、ほかの文字列が英字で始まるか空なら、断らない（GoogleSql.Tree.WellWritten）。"]]
           limits := "定数について述べるのは、書き方の検査だけである。解析器の計算した値がモデルの値と違うために断ること（read_folded）、過去の時点の検査、数字や記号で始まる、日付や時刻でない文字列は含まない。UTC のほかの時間帯の名前を付けた時刻も含まない。" },
         statements := [``Flowtract.GoogleSql.Tree.tables_complete, ``Flowtract.GoogleSql.Tree.names_complete, ``Flowtract.GoogleSql.Tree.constants_complete] },

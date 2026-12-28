@@ -134,7 +134,7 @@ reading_phrase treeEnvironmentNotes (sql : String) (m : Proto.Msg) :
     "SQL：{sql}についての解析器の答え{m}のために、実行環境について確認する前提の文" := Tree.environmentNotes sql m
 reading_noun treeSpellingsWord : "契約の相手の名前の書き方の一覧" := Tree.Spellings
 reading_phrase treeNamed (p : Tree.Spellings) (sql : String) (m c : Proto.Msg) :
-    "答え{m}の{c}が契約の相手の呼び出しなら、SQL：{sql}の中のその場所には、{p}にある書き方の名前の呼び出しが書かれている" := Tree.Named p sql m c
+    "答え{m}の{c}が契約の相手の呼び出しなら、SQL：{sql}の中のその場所（述べられていなければ文の全体）には、{p}にある書き方の名前の呼び出しが書かれている" := Tree.Named p sql m c
 reading_noun treeDeclsWord : "解析木の宣言"
   note "読めるテーブルの列の配置と、契約の相手として登録した関数とモデル。" := Tree.Decls
 reading_phrase treeDeclsExterns (d : Tree.Decls) : "{d}に登録された外部の関数の一覧" := d.externs
