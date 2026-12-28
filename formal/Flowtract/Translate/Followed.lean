@@ -631,7 +631,7 @@ theorem step_taken {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 入力テーブルの宣言には、パーティションの条件を求めることを書く所が無い。前提は、入力テーブルが絞り込みを要求しないことである。ビューは、要求を読み手に残す。テーブルは、文に書かれた名前で見分けるので、スクリプトが行を変えた後の読み取りも、作り直す前の読み取りも、過去の版の読み取りも、同じテーブルについてのものである。
 絞っていると認めるのは、宣言から分割に使えると分かる日付か時刻の列を、実行の前に決まっている値と比べるときである（`GoogleSql.Tree.Command.sure`、`splitColumns`）。取り込みの時刻の分割は、`_PARTITIONTIME` と `_PARTITIONDATE` のどちらで絞ってもよい。ほかのノードが作ったテーブルを読む文は、除く（`Done.visitsTo`）。
 
-述べていないこと: 絞られている列が、実際のテーブルの分割の列であること（宣言から分からないときの前提は、`columnPremises` が作る）。BigQuery が、絞っていると認めた形の文を受け付けること。クエリだけを送るノードの一覧が、クエリの読むテーブルをすべて持つこと。ビューを読むノードの扱いは、`open_through_view` が述べる。
+述べていないこと: 絞られている列が、実際のテーブルの分割の列であること（宣言から分からないときの前提は、`columnPremises` が作る）。分割の列が宣言から分かるとき（分割の期限か、取り込みの時刻の疑似列）は、その列についての前提は、いつも挙がらない。宣言どおりに分割されていることは、スキーマの前提の一部である。BigQuery が、絞っていると認めた形の文を受け付けること。クエリだけを送るノードの一覧が、クエリの読むテーブルをすべて持つこと。ビューを読むノードの扱いは、`open_through_view` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -700,6 +700,81 @@ theorem step_open_inputs {format : Cli.Format} {toFile : Bool} {d : Delivered} (
     cases ht : z.before.table? n with
     | none => rfl
     | some u => simp [hm u ht]
+
+/-- **Which MERGE into an input table goes without the premise.** The case behind a verification that was established wrongly: an INSERT beside WHEN NOT MATCHED BY SOURCE, with filters in ON and in the clause.
+
+題名: パイプラインの作らないテーブルを、`WHEN NOT MATCHED [BY TARGET]` と `WHEN NOT MATCHED BY SOURCE` の両方の句がある MERGE で変えるノードについては、そのテーブルが、絞り込みの要求についての前提に挙がっている。挙がらないのは、`ON FALSE` で、`WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も、分割の列でありうる同じ 1 つの列を絞るときと、ノードがほかのノードの読むビューであるときだけである
+
+述べていないこと: `ON FALSE` のその形を、BigQuery が受け付けること。1 度の観測による（`GoogleSql.Tree.filterForms`）。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `x` — MERGE を送るノード
+* `t` — 変えられるテーブルの宣言。例: `p.raw.stock` のもの
+* `a` — 文と、文に書かれたテーブルの名前。文は、一部の道でだけ実行するものでもよい
+* `u` — 変えるテーブルと、その列
+* `s` — ソース
+* `on` — `ON` の条件
+* `cs` — 句の並び -/
+theorem step_merge_named {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧ ∀ x ∈ done,
+      ∀ t ∈ outerTables f.static.files done, ∀ a ∈ x.visitsTo done (GoogleSql.Tree.current t.table), ∀ u s on cs, a.2.ungated = .dml u (.merge s on cs) → u.name = a.1 →
+        (∃ c ∈ cs, c.side = .source) → (∃ c ∈ cs, c.side = .target) →
+        (∃ ts, GoogleSql.Tree.current t.table ∈ ts ∧ (x.raw.name, GoogleSql.Tree.openInputNote ts) ∈ d.statementPremises) ∨ (x.isView = true ∧ ∃ y ∈ done, y.names x.raw.name = true) ∨
+          (on.isNever = true ∧ (∀ c ∈ cs, c.side ≠ .both) ∧ ∃ ks ∈ splitColumns t, ∃ k ∈ ks, ∀ c ∈ cs, c.side = .target → ∃ v ∈ u.cols, v.id ∈ c.cond.prunes ∧ v.name.toLower = k.toLower) := by
+  obtain ⟨f, ds, done, h1, h2, h3, h4⟩ := step_open_inputs h
+  refine ⟨f, ds, done, h1, h2, h3, fun x hx t ht a ha u s on cs hu hn hs hg => ((h4 x hx).1 t ht).imp id fun h5 => h5.imp id fun h5 => ?_⟩
+  have key : ∀ k, a.2.sure (viewColumns done) a.1 k = true → GoogleSql.Tree.Dml.filters (viewColumns done) u k (.merge s on cs) = true := fun k hk => by
+    rw [← GoogleSql.Tree.Command.sure_ungated, hu] at hk
+    simpa [GoogleSql.Tree.Command.sure, hn] using (Bool.and_eq_true_iff.1 hk).2
+  have none_ : a.2.sure (viewColumns done) a.1 none = true → False := fun hk => by
+    obtain ⟨c, hc, hc'⟩ := hg
+    obtain ⟨_, -, -, e⟩ := (GoogleSql.Tree.Dml.filters_clauses (key _ hk)).1 c hc hc'
+    cases e
+  rcases h5 with h5 | ⟨ks, hks, h5, -⟩
+  · exact (none_ (h5 a ha)).elim
+  · rcases h5 a ha with h5 | ⟨k, hk, h5⟩
+    · exact (none_ h5).elim
+    · obtain ⟨h6, h7, -⟩ := GoogleSql.Tree.Dml.filters_clauses (key _ h5)
+      refine ⟨(h7 hs hg).1, (h7 hs hg).2, ks, hks, k, hk, fun c hc hc' => ?_⟩
+      obtain ⟨v, hv, h8, h9⟩ := h6 c hc hc'
+      exact ⟨v, hv, h8, Option.some.inj h9⟩
+
+/-- 題名: 渡された変換では、設定が絞り込みを要求するノードのテーブルを、BigQuery が断るとみなす MERGE（`GoogleSql.Tree.Command.unfiltered`）で変える文は無い
+
+`WHEN NOT MATCHED [BY TARGET]` と `WHEN NOT MATCHED BY SOURCE` の両方の句がある MERGE では、`ON FALSE` で、`WHEN MATCHED` の句が無く、`WHEN NOT MATCHED BY SOURCE` のどの句の条件も分割の列に関わるものだけが残る。
+
+述べていないこと: スクリプトの CREATE TABLE か ALTER TABLE が要求を付けたテーブル。それを変える MERGE は、文を読むときに同じ規則で断る（`GoogleSql.Tree.RawStmt.demandReasons`）。一部の道でだけ実行する文。残った文を BigQuery が受け付けること。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — 絞り込みを要求するテーブルのノード。例: `p.mart.events` のもの
+* `x` — 文を送るノード
+* `a` — 文と、文に書かれたテーブルの名前 -/
+theorem step_merge_filtered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, e.raw.filterOn.isSome = true → ∀ x ∈ done, ∀ a ∈ x.visits, a.1 = e.raw.name → a.2.unfiltered e.raw.name e.raw.filterOn = false := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq x hx a ha hn => Bool.eq_false_iff.2 fun hu => ?_⟩
+  obtain ⟨_, hc, -⟩ := hd.fits
+  unfold crossFault? at hc
+  have hc := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).1
+  have hc := List.findSome?_eq_none_iff.1 hc e he
+  rw [ite_eq_right (by simp [Option.isSome_iff_ne_none.1 hq])] at hc
+  have hc := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1) x hx
+  exact hc (List.any_eq_true.2 ⟨a, ha, by simp [hn, hu]⟩)
 
 /-- 題名: 渡された変換では、文が、LIKE、COPY、CLONE の元の分割とクラスタ化に求めることに、引き継ぎをどれだけたどった先でも、パイプラインのノードのテーブルは反しない。先が、分割を求められる、パイプラインの外のテーブルなら、それが、外部で確認する前提に挙がっている
 

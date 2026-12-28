@@ -132,7 +132,10 @@ reading_phrase knStageOpen (t : String) (k : Option String) (o : Bool) (s : Tree
     "処理{s}のどの実行でも送られる文が、テーブル{t}を、列{k}についての条件なしで読むと分かるかどうか（ノード自身のテーブルかどうか：{o}）" := Tree.Stage.readsOpen t k o s
 reading_phrase knUnfiltering (cs : List Tree.ColId) (e : Tree.Expr) : "条件{e}が、分割の列{cs}についての絞り込みを持たないと分かるかどうか" := e.unfiltering cs
 reading_phrase knCommandUnfiltered (n : String) (k : Option String) (c : Tree.Command) :
-    "文{c}が、列{k}での絞り込みを要求するテーブル{n}を、絞り込みの無い MERGE で変えると分かるかどうか" := c.unfiltered n k
+    "文{c}が、列{k}での絞り込みを要求するテーブル{n}を、BigQuery が断るとみなす MERGE で変えるかどうか" := c.unfiltered n k
+reading_phrase knCommandUngated (c : Tree.Command) : "文{c}から、一部の道でだけ実行する条件を除いたもの" := c.ungated
+reading_phrase knExprNever (e : Tree.Expr) : "条件{e}が定数 FALSE かどうか" := e.isNever
+reading_phrase knNullOnly (cs : List Tree.ColId) (e : Tree.Expr) : "条件{e}が、列{cs}のどれかが NULL かどうかだけを調べるかどうか" := e.nullOnly cs
 reading_phrase knOpenFault (ds : List Translate.Done) : "ノード{ds}のうち、絞り込みを要求するテーブルを、分割の列についての条件なしで読むものと、断る理由（無ければ値なし）" := Translate.openFault? ds
 reading_phrase knCompared (n : Adapter.RawNode) : "{n}を作る前に、ツールがクエリの列と比べる契約の列" := n.compared
 reading_phrase knFilterReader (a t : String) : "ノード{a}が、絞り込みを要求するテーブル{t}を読むことについての警告" := Adapter.filterReader a t
