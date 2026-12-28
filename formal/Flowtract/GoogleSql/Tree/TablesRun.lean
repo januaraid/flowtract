@@ -107,11 +107,11 @@ theorem handed_apart {w w' : World} {G G' : Core.Reading} {node node' : String} 
   exact ⟨us, us', h1, h1', h2, h2', fun j u u' hu hu' => Core.alike_tables hf hk h2 h2' h4 h4' h3 h3' ha hu hu',
     fun j r r' hr hr' => Core.alike_arguments hf hk h2 h2' h4 h4' h3 h3' ha hr hr'⟩
 
-/-- **The same for a contract that reads one table and gets no argument** (`handed_apart` is about the form for several tables). The one table of the call is handed over as it is.
+/-- **The same for a contract that gets one table**: one that is read, without arguments, or the row of the arguments, without a table that is read (`handed_apart` is about the form for several tables). The one table of the call is handed over as it is.
 
 題名: 表を 1 つだけ渡す契約（`table`）でも、列を選ばない約束（`same`）が 2 つの呼び出しを同じとみなすのは、渡った表が、順序を除いて同じ行を持つときだけである
 
-述べていないこと: 渡った表の問い合わせが、契約の挙げる列であること（`handed_apart` と同じ）。引数のある呼び出しは、この形では断る（`Served.parts`）。
+述べていないこと: 渡った表の問い合わせが、契約の挙げる列であること（`handed_apart` と同じ）。読むテーブルと引数の両方がある呼び出しは、この形では断る（`Served.parts`）。
 
 変数:
 * `w`、`w'` — 2 つの呼び出しの世界

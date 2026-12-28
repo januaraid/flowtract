@@ -952,7 +952,7 @@ def lookedBehind (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (r
     wanted := Wanted.ofAnswer D body stated ++ (Wanted.ofWords [] sql).filter fun w => tables.any fun t => (Feature.upper w.function).endsWith (Feature.upper t)
     used := ((Walk.features D body).filter (fun f => f != .userFunction && f != .unknownFunction && !assumed.contains f) ++
       ds.map fun d => Feature.ofSqlFunction (".".intercalate d.path)).eraseDups
-    obstacles := start ++ ((refusedBut (Provisional.lacking ds) D part basis sql m).filter fun o => !assumed.contains o.feature).map plain }
+    obstacles := start ++ ((refusedBut (Provisional.lacking (D.contracts.map (·.callee.fn)) ds) D part basis sql m).filter fun o => !assumed.contains o.feature).map plain }
 
 theorem Obstacle.tells_self (o : Obstacle) : o.tells o = true := by simp [Obstacle.tells]
 

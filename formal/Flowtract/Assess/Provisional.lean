@@ -126,10 +126,11 @@ def rejectedText (s : String) : String :=
 /-- **By what the reason is about, never by its words.** A reason about another function, or about anything else, is not this one, whatever names its text holds.
 
 意味: 断る理由が、宣言した関数 `ds` のどれかに契約が無いというだけのものであること。解析器の答えの中の名前は、宣言した名前の最後の部分である。表関数のほかは、その前に `group` が付くので、
-宣言した関数だと分かる。表関数には付かないので、表関数に契約が無いという形の理由だけを、名前で比べる。 -/
-def lacking (ds : List Declared) : GoogleSql.Tree.ReadRefusal → Bool
+宣言した関数だと分かる。表関数には付かないので、表関数に契約が無いという形の理由だけを、名前で比べる。`known` は、契約のある関数の名前。そのどれかが同じ部分で終わるか、宣言した表関数の 2 つが同じ部分で終われば、
+どの関数の理由か決まらないので、「真」としない（理由は挙がる）。 -/
+def lacking (known : List String) (ds : List Declared) : GoogleSql.Tree.ReadRefusal → Bool
   | .function n _ => n.startsWith (group ++ ":")
-  | .external form n => if form = "table function" then ds.any fun d => d.result.isTable && d.path.getLast? == some n else n.startsWith (group ++ ":")
+  | .external form n => if form = "table function" then (ds.filter fun d => d.result.isTable && d.path.getLast? == some n).length == 1 && !known.any fun f => Feature.upper ((pathOf f).flatMap (·.splitOn ".") |>.getLastD "") == Feature.upper n else n.startsWith (group ++ ":")
   | _ => false
 
 /-! ## What is given to the analyzer -/
