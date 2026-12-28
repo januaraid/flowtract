@@ -17,7 +17,7 @@ What the made script leaves open, because no statement was read for it: what sta
 namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Tree
-open Flowtract.GoogleSql.Tree.Reference (Code Rows orElse oneOf need own putsOf laysB picksB shutB)
+open Flowtract.GoogleSql.Tree.Reference (Code Rows orElse oneOf need own putsOf laysB picksB shutB notNullB Effects)
 open Flowtract.GoogleSql.Tree.Control (Flow Prog Loop)
 
 deriving instance DecidableEq for Cell, ProcParam, ProcCall, Execute, Shape, Part
@@ -113,32 +113,43 @@ def writtenOf (cs : List Command) : Except String (List Command) :=
     if inner.isEmpty then .error "several ASSERTs for one statement"
     else if inner.all changes then .ok inner else .error "a check between two parts of one statement"
 
+/-- 意味: 契約の述べる効果 `E` のある処理を、その場所のために読んだ文 `xs` から組み立てたもの。`EXECUTE IMMEDIATE` では、最初の文が、文字列の式が NULL でないことを確かめている。その後に、引数の値を取っておく文が並ぶ。 -/
+def outsideOf (E : Effects) (xs : List (Reading Part)) : Except String Code := do
+  let text ← match E.computed, xs with
+    | false, _ => .ok none
+    | true, x :: _ => match x.stmt with
+      | .other c => (orElse "EXECUTE IMMEDIATE: what was read does not check the text" (((Original.other c).value?).bind fun y => notNullB y.2)).map some
+      | _ => .error "EXECUTE IMMEDIATE: no check of the text was read"
+    | true, [] => .error "EXECUTE IMMEDIATE: nothing was read"
+  let args ← orElse "an argument for processing outside the script has no value in what was read" ((((if E.computed then xs.drop 1 else xs).take E.args).mapM fun x => (putsOf x.stmt).map (·.2.2)))
+  .ok (.outside E.process text args (E.writes.map (·.2)) (E.gets.map (·.2)))
+
 /-- 意味: FOR の場所の問い合わせ。 -/
 def queryAt (qs : Part → Option Fact) (a : Part) : Except String Stmt := match qs a with
   | some (.query q) => .ok q
   | _ => .error "FOR: the query is not known"
 
 /-- 意味: 書かれたスクリプト `p` と、その場所ごとに読んだものから、書かれた部分を組み立てたもの。`ps` は、ここまでの部分を、後のものから並べたもの。`table` は、変数のテーブルの名前、`qs` は、FOR の場所の問い合わせと、作られる関数。 -/
-def pieces (table : String → String) (qs : Part → Option Fact) : Prog Part → List Piece → Flow (Reading Part) → Except String (List Piece × Flow (Reading Part))
+def pieces (table : String → String) (es : Part → Option Effects) (qs : Part → Option Fact) : Prog Part → List Piece → Flow (Reading Part) → Except String (List Piece × Flow (Reading Part))
   | .done, ps, r => .ok (ps, r)
   | .raise _ p, ps, r => match r with
-    | .raise _ r => pieces table qs p (.code (.raise none) :: ps) r
+    | .raise _ r => pieces table es qs p (.code (.raise none) :: ps) r
     | _ => .error "no RAISE was read where one is written"
   | .ifs _ _ _ yes no p, ps, r => match r with
     | .ifs x _ _ u v r => do
-      let c ← if shutB u then .ok (.raise none) else (pieces table qs yes [] u).map fun y => joinPieces y.1
-      let d ← if shutB v then .ok (.raise none) else (pieces table qs no [] v).map fun y => joinPieces y.1
-      pieces table qs p (branchPiece (.ifs x.cond c d) ps) r
+      let c ← if shutB u then .ok (.raise none) else (pieces table es qs yes [] u).map fun y => joinPieces y.1
+      let d ← if shutB v then .ok (.raise none) else (pieces table es qs no [] v).map fun y => joinPieces y.1
+      pieces table es qs p (branchPiece (.ifs x.cond c d) ps) r
     | _ => .error "no branch was read where one is written"
   | .guarded b _ _ p, ps, r => match r with
     | .guarded u _ _ r => do
-      let c ← (pieces table qs b [] u).map fun y => joinPieces y.1
-      pieces table qs p (.code (.guarded c (.raise none)) :: ps) r
+      let c ← (pieces table es qs b [] u).map fun y => joinPieces y.1
+      pieces table es qs p (.code (.guarded c (.raise none)) :: ps) r
     | _ => .error "no handler was read where one is written"
   | .each rows b p, ps, r => do
     let round (_ : Part) (r : Flow (Reading Part)) : Except String (Code × Flow (Reading Part)) := do
       let (_, r) ← oneOf r
-      let y ← pieces table qs b [] r
+      let y ← pieces table es qs b [] r
       .ok (joinPieces y.1, y.2)
     match rows with
     | [] => .error "a FOR without a row"
@@ -147,24 +158,24 @@ def pieces (table : String → String) (qs : Part → Option Fact) : Prog Part �
       let r ← more.foldlM (fun r a => (round a r).map (·.2)) r
       let q ← queryAt qs a
       let name := match a.shape with | .row n .. => table n | _ => ""
-      pieces table qs p (.code (.each name (.query q (q.scan matches .orderBy ..)) c) :: ps) r
+      pieces table es qs p (.code (.each name (.query q (q.scan matches .orderBy ..)) c) :: ps) r
   | .loop k d a b p, ps, r => do
-    let (c, r) ← pieces table qs a [] r
+    let (c, r) ← pieces table es qs a [] r
     match r with
     | .ifs x _ _ u v r => do
-      let e ← if k = 0 then .ok .skip else (pieces table qs b [] (if d.want then v else u)).map fun y => joinPieces y.1
+      let e ← if k = 0 then .ok .skip else (pieces table es qs b [] (if d.want then v else u)).map fun y => joinPieces y.1
       let code : Code := if !d.want then .whilst x.cond e
         else if d.out.shape matches .leave then .loop (.seq (joinPieces c) (.seq (.ifs x.cond .leave .skip) e))
         else .repeats (joinPieces c) x.cond
-      pieces table qs p (.code code :: ps) r
+      pieces table es qs p (.code code :: ps) r
     | _ => .error "no condition was read where a loop is written"
   | .stmt a p, ps, r => do
     let one : Except String (Reading Part × Flow (Reading Part)) := oneOf r
-    let on (c : Piece) (r : Flow (Reading Part)) := pieces table qs p (c :: ps) r
+    let on (c : Piece) (r : Flow (Reading Part)) := pieces table es qs p (c :: ps) r
     match a.shape with
     | .leave | .region => on (.code .skip) r
     | .close ns => match (if ns.isEmpty then none else closePieces (ns.map table) [] ps) with
-      | some ps' => pieces table qs p (match ps' with | c :: ps'' => .code .skip :: c :: ps'' | [] => []) r
+      | some ps' => pieces table es qs p (match ps' with | c :: ps'' => .code .skip :: c :: ps'' | [] => []) r
       | none => on (.code .skip) r
     | .declare names _ value => do
       let ns := names.map table
@@ -204,15 +215,18 @@ def pieces (table : String → String) (qs : Part → Option Fact) : Prog Part �
       on (.code (.each (table name) (.query q (q.scan matches .orderBy ..)) .skip)) (own a r).2
     | .transaction true _ => on .begins r
     | .transaction false none => match commitPieces [] ps with
-      | some ps => pieces table qs p ps r
+      | some ps => pieces table es qs p ps r
       | none => .error "COMMIT without BEGIN TRANSACTION"
     | .transaction false (some _) => .error "ROLLBACK"
     | .routine _ => match qs a with
       | some (.made n d) => on (.code (.function n (if staysAfter n then .replace else .new) (!staysAfter n) d)) r
       | _ => .error "CREATE FUNCTION whose body has a query, or takes an argument of ANY TYPE, or could not be read once more"
-    | .execute _ => .error "EXECUTE IMMEDIATE"
+    | .execute _ | .outside .. => match es a with
+      | none => .error (if a.shape matches .execute _ then "EXECUTE IMMEDIATE" else "CALL by a contract")
+      | some E => do
+        let c ← outsideOf E (own a r).1
+        on (.code c) (own a r).2
     | .call _ | .back _ => .error "CALL"
-    | .outside .. => .error "CALL by a contract"
     | .zone _ => .error "SET @@time_zone"
     | .defined _ => .error "CREATE PROCEDURE"
     | .tableFunction .. => .error "CREATE TABLE FUNCTION"
@@ -220,8 +234,8 @@ def pieces (table : String → String) (qs : Part → Option Fact) : Prog Part �
     | .test .. | .turn _ | .row .. => .error "a condition where a statement is written"
 
 /-- 意味: 書かれたスクリプト全体を組み立てたもの。 -/
-def candidate (table : String → String) (qs : Part → Option Fact) (p : Prog Part) (r : Flow (Reading Part)) : Except String Code := do
-  let (ps, r') ← pieces table qs p [] r
+def candidate (table : String → String) (es : Part → Option Effects) (qs : Part → Option Fact) (p : Prog Part) (r : Flow (Reading Part)) : Except String Code := do
+  let (ps, r') ← pieces table es qs p [] r
   match r' with
   | .done => .ok (joinPieces ps)
   | _ => .error "statements that were read for no place"

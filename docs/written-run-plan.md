@@ -78,6 +78,8 @@ theorem verified_written (i : Input) (L : Project)
 | 同じく、何も読まなかった CREATE TABLE IF NOT EXISTS のテーブルが、その前に在ること（`stands`） | `Owed.Met` | 定理（変換は、テーブルが在ると分かる所でだけ、何も読まない）。証明しない間は、報告に載せる | **残る。報告に載っていない** |
 | 場所のために読んだ文、条件、式が、その場所の文字列への解析器の答えである | `step_shaped_run` の書かれたコード | 定理（`wip/d20-branch` の `AnswerFor`、`item_change`、`item_makes`）につなぐ。`Told` は、構文木だけから分かるもの（変数の名前、宣言の型、文の種類、書くテーブル）を場所と比べる（`StatementKind.fits`） | **残る。報告に載っていない** |
 | 同じく、行も列も変えない文と、関数を作る文を、BigQuery が断らないこと（`accepted`、`makes`） | `Owed.Met` | 示す前提（`Delivered.statementPremises` と、SQL が BigQuery で正しいこと） | 前提の文はある。`Owed.Met` をそこから出す定理は、残る |
+| 同じく、外の処理に渡す式に、値かエラーのどちらかがあること（`total`） | `Owed.Met` | 定理。変数と定数からなる式は、変換が計算する（`settledB`）。契約の無い関数と型の変換を含む式は、モデルに意味があることから示せる（`case_settles`） | **残る。報告に載っていない** |
+| 同じく、外の処理が、契約の述べるとおりにすること（`keeps`） | `Owed.Met` | 示す前提（`effectNote`） | 前提の文はある。計算できない文字列の値は契約の入力でないこと、それで結果が変わるなら `same` を書かないことは、`docs/external-contracts.md` にある |
 | 控えのテーブルの名前（`heldName`）を持つテーブルが、前から無い | 仮定ではなくなった | 変換が確かめる（`Desk.apart`、`Desk.apart_held`）。名前は `flowtract_saved_` と数字だけのものに限った | 済（宣言した入力とノード自身のテーブルについて） |
 | 宣言した入力とノード自身のテーブルのほかに、名前の部分が 3 つでないテーブルが、前から無い | `step_shaped_run` の最後の仮定 | BigQuery のテーブルの名前についての前提。前のノードの名前については、変換の確認にできる | **残る。報告に載っていない** |
 | BEGIN と ROLLBACK の間の文が、BEGIN の前の変数に書かない（`fresh`） | `made_restored` | 変換が計算する | 残る。`ROLLBACK` は、それまで断るので、いまは使われない |
@@ -99,9 +101,8 @@ theorem verified_written (i : Input) (L : Project)
 | 形 | 足りないもの | 利用者の逃げ道 |
 |---|---|---|
 | ROLLBACK | 組み立て（`candidate`）と、`Told.undone` の条件（`fresh`、`Stood`、`Calm`）の計算。`Told` と `Matched` の構成子はある | 書く前に `IF` で分ける |
-| EXECUTE IMMEDIATE | `Told` の構成子と、文字列の構文木が文字列を表すこと。`Matched.execute` などはある | 文を直接書く |
-| CREATE PROCEDURE、CALL | `Told` の構成子（手続きの見える範囲と、引数の受け渡し）。`Matched.call`、`Matched.procedure` はある | 本体を直接書く |
-| 契約による CALL と EXECUTE IMMEDIATE | 契約の約束する「同じ入力」に、文の渡すすべてを入れること。`outside_matched` につなぐこと | 無い（契約は、それまで使えない） |
+| 計算できる文字列の EXECUTE IMMEDIATE | `Told` の構成子と、文字列の構文木が文字列を表すこと。`Matched.execute` などはある | 文を直接書く |
+| CREATE PROCEDURE、スクリプトの手続きの CALL | `Told` の構成子（手続きの見える範囲と、引数の受け渡し）。`Matched.call`、`Matched.procedure` はある | 本体を直接書く |
 | SET @@time_zone | 設定の後の文についての `Stands`（いまは、時間帯の設定が無い所だけを述べる）と、`Generates` | 関数ごとに時間帯を書く |
 | 列を変える ALTER | 書かれた操作から `Code.alter` を組み立てること。`Matched.alter` はある | `CREATE OR REPLACE TABLE … AS SELECT` |
 | 本体に問い合わせのある関数、ANY TYPE の引数を持つ関数 | 関数の定義についての条件（`Flat`、`outsideB`）を広げること | 本体を直接書く |

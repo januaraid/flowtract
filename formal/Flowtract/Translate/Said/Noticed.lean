@@ -44,8 +44,8 @@ def got (a : Part) (w : Original) : GoogleSql.Tree.Reading Part := ⟨a, true, s
 def before : Seen := { vars := [("@0:a", boolTy, .keep), ("@0:b", boolTy, .keep)], funs := [] }
 /-- 意味: 読んだもの `r` が、検査を通ること。書かれたスクリプトは、読んだものから組み立て直す。 -/
 def passes (r : Flow (GoogleSql.Tree.Reading Part)) : Bool :=
-  match candidate (varTableOf 0) (fun _ => none) written r with
-  | .ok code => match follow FunTest.called isScriptVar (partKind 0) 64 code before false written.unroll r with
+  match candidate (varTableOf 0) (fun _ => none) (fun _ => none) written r with
+  | .ok code => match follow FunTest.called isScriptVar (partKind (fun _ _ => none) 0) 64 code before false written.unroll r with
     | .ok (_, p, r, _) => isDone p && isDone r
     | .error _ => false
   | .error _ => false

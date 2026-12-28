@@ -528,12 +528,14 @@ FLOAT64 の値を持つ変数（STRUCT のフィールドや配列の要素に�
 | いま断る形 | 逃げ道 |
 |---|---|
 | `ROLLBACK TRANSACTION` | 戻す条件を先に調べ、書く前に `IF` で分ける。`COMMIT` で終わるトランザクションは扱う |
-| `EXECUTE IMMEDIATE`（契約によるものも） | 文字列の中の文を、スクリプトに直接書く |
-| `CREATE PROCEDURE` と `CALL`（契約によるものも） | 本体を、呼ぶ所に直接書く |
+| 文字列を計算できる `EXECUTE IMMEDIATE`（契約があっても） | 文字列の中の文を、スクリプトに直接書く |
+| `CREATE PROCEDURE` と、スクリプトの作った手続きの `CALL` | 本体を、呼ぶ所に直接書く |
 | `SET @@time_zone` | 関数ごとに `DATE(ts, 'Asia/Tokyo')` のように時間帯を書く |
 | 列を足すか、消すか、名前か型を変える `ALTER TABLE` | `CREATE OR REPLACE TABLE … AS SELECT` で書く |
 | 本体に問い合わせのある関数、`ANY TYPE` の引数を持つ関数を、スクリプトの中で作る `CREATE FUNCTION` | 本体を、使う文に直接書く |
 | `CREATE TABLE FUNCTION` | 本体を、使う文に直接書く |
+
+契約で扱う `CALL` と、計算できない文字列の `EXECUTE IMMEDIATE` は、受け付ける。開いたトランザクションの中のものは断る。
 
 **文字列の実行、手続き、トランザクション。** スクリプトの文では、次のものも扱う（いま断るものは、上の表にある）。
 

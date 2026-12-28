@@ -5,7 +5,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceTables
 
 `run_marks`: behind a script there is no table but those that were there before it and those that its text writes or drops (`Code.marks`). It is what the next job of a node needs to know of the job before it (`Between`).
 
-A CALL, an EXECUTE IMMEDIATE and external processing are not followed (`Code.plain`).
+External processing writes the tables that its contracts name. A CALL of a procedure of the script and the EXECUTE IMMEDIATE of a text that is known are not followed (`Code.plain`).
 -/
 
 namespace Flowtract.GoogleSql.Tree.Reference
@@ -19,17 +19,18 @@ def Code.marks : Code → List String
   | .seq p q | .guarded p q | .ifs _ p q => p.marks ++ q.marks
   | .tables cs => cs.flatMap fun c => c.writes ++ c.dropped
   | .alter n _ _ => [n]
+  | .outside _ _ _ ts _ => ts
   | .hold _ _ p | .block p | .loop p | .whilst _ p | .repeats p _ | .each _ _ p => p.marks
   | _ => []
 
-/-- 意味: スクリプトに、CALL、EXECUTE IMMEDIATE、外の処理が無いこと。 -/
+/-- 意味: スクリプトに、スクリプトの手続きの CALL と、中身の分かる EXECUTE IMMEDIATE が無いこと。 -/
 def Code.plain : Code → Bool
   | .seq p q | .guarded p q | .ifs _ p q => p.plain && q.plain
   | .hold _ _ p | .block p | .loop p | .whilst _ p | .repeats p _ | .each _ _ p => p.plain
-  | .call .. | .execute .. | .outside .. => false
+  | .call .. | .execute .. => false
   | _ => true
 
-/-- 意味: スクリプトが書くテーブルの名前が、どれも `wr` に当たり、CALL、EXECUTE IMMEDIATE、外の処理が無いこと。 -/
+/-- 意味: スクリプトが書くテーブルの名前が、どれも `wr` に当たり、スクリプトの手続きの CALL と、中身の分かる EXECUTE IMMEDIATE が無いこと。 -/
 def Code.Within (wr : String → Prop) (p : Code) : Prop := p.plain = true ∧ ∀ n ∈ p.marks, wr n
 
 theorem Code.Within.left {p q : Code} {k : Code} (h : k.Within wr) (e : k.plain = (p.plain && q.plain)) (e' : k.marks = p.marks ++ q.marks) : p.Within wr ∧ q.Within wr := by
@@ -152,8 +153,34 @@ theorem step_marks {B : Code → Memory → Outcome → Prop} (hb : ∀ p, p.Wit
     cases r with
     | ok v => rcases ho with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> exact hm
     | error e => cases ho; exact hm
-  | .call .., h, _, _ | .execute .., h, _, _ | .outside .., h, _, _ => by cases h.1
+  | .outside name text args ts ns, h, m, hm => by
+    have spoilt : ∀ {m : Memory} {o}, m.Wrote wr → Spoilt m ts ns o → o.Wrote wr := fun hm ⟨cs, t, ⟨_, e, _⟩, ho⟩ => by
+      subst e ho; exact ⟨put_wrote h.2 hm.1, hm.2⟩
+    refine .or (by rintro _ ⟨h1, rfl⟩; exact ⟨⟨h1, rfl⟩, hm⟩) (.time hm fun m hm M => .answered fun r _ => ?_)
+    match r with
+    | .error _ => rintro _ rfl; exact ⟨rfl, hm⟩
+    | .ok false => exact .or (by rintro _ rfl; exact ⟨rfl, hm⟩) (.or (by rintro _ rfl; exact ⟨rfl, hm⟩) (.answered fun r _ => .self fun o ho => assigned_wrote hm ho))
+    | .ok true =>
+      refine .answered fun r _ => ?_
+      match r with
+      | .error _ => rintro _ rfl; exact ⟨rfl, hm⟩
+      | .ok vs =>
+        refine .answered fun x _ => ?_
+        match x with
+        | .error _ => exact .self fun o ho => spoilt hm ho
+        | .ok x =>
+          refine .answered fun r _ => .self fun o ho => ?_
+          match r, ho with
+          | .ok _, ho => cases ho; exact ⟨put_wrote h.2 hm.1, hm.2⟩
+          | .error _, ho => exact spoilt hm ho
+  | .call .., h, _, _ | .execute .., h, _, _ => by cases h.1
 where
+  put_wrote {ts : List String} {st : State} (h : ∀ n ∈ ts, wr n) (hs : Reference.Wrote wr st) {cs : List (Option (List (List Value)))} : Reference.Wrote wr (ts.zip cs ++ st) := fun k hk => by
+    rw [List.lookup_append] at hk
+    by_cases h1 : (ts.zip cs).lookup k = none
+    · rw [h1] at hk; exact hs k hk
+    · obtain ⟨⟨a, _⟩, h3, rfl⟩ := List.mem_map.1 (lookup_mem.1 (Option.isSome_iff_ne_none.2 h1))
+      exact h a (List.of_mem_zip h3).1
   assigned_wrote {m : Memory} (hm : m.Wrote wr) {ns : List String} : ∀ {r : Except Err (List Value)} {o : Outcome}, Assigned m ns r o → o.Wrote wr
     | .ok _, _, rfl => hm
     | .error _, _, ⟨_, ⟨_, rfl, _⟩, rfl⟩ => hm

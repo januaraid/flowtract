@@ -647,6 +647,9 @@ def Held (m : Memory) (ns : List String) (vs : List Value) : Answer (List Value)
   | some xs => All (fun (a : Var × Value) r => ∃ (b : Bool) (x : Except Err Value), Kept a.1.type (if b then a.1.limit else .keep) a.2 x ∧ r = some x) (xs.zip vs)
   | none => fun r => r = none
 
+/-- 意味: 呼び出しの深さの上限。[PL] CALL: 50。 -/
+def depthLimit : Nat := 50
+
 /-- 意味: 外の処理が、契約が述べるテーブルと変数の内容を決めずに、失敗すること。 -/
 def Spoilt (m : Memory) (ts ns : List String) (o : Outcome) : Prop :=
   ∃ (cs : List (Option (List (List Value)))) (t : Memory), Touched ns m t ∧ o = .failed { t with tables := ts.zip cs ++ m.tables }
@@ -656,9 +659,9 @@ def World.Worded (M : Meaning) (m : Memory) : Option Expr → Answer Bool
   | none => fun r => r = some (.ok true)
   | some e => Answer.next (told (W.Eval M m e)) fun v r => r = some (.ok v.isSome)
 
-/-- 意味: 外の処理の終わり方。文字列の計算がエラーなら、失敗。文字列が NULL なら、`EXECUTE IMMEDIATE` と同じく、失敗するか、何も行わない（`World.Executes`）。結果は、始まる前の内容から決まり、すべて一緒に書かれる。失敗したときは、契約が述べるテーブルと変数の内容を決めない。
-開いているトランザクションの中では、失敗してもよい。 -/
-def World.Outside (m : Memory) (name : String) (text : Option Expr) (args : List Expr) (ts ns : List String) (o : Outcome) : Prop := (m.saved.isSome = true ∧ o = .failed m) ∨
+/-- 意味: 外の処理の終わり方。文字列の計算がエラーなら、失敗。文字列が NULL なら、`EXECUTE IMMEDIATE` と同じく、失敗するか、何も行わないか、INTO の変数が NULL になる（`World.Executes`）。どれになるかを、ページは書いていない。結果は、始まる前の内容から決まり、すべて一緒に書かれる。失敗したときは、契約が述べるテーブルと変数の内容を決めない。
+開いているトランザクションの中では、失敗してもよい。`EXECUTE IMMEDIATE` は、深さの上限の 1 つ手前でも、失敗してもよい。 -/
+def World.Outside (m : Memory) (name : String) (text : Option Expr) (args : List Expr) (ts ns : List String) (o : Outcome) : Prop := ((m.saved.isSome = true ∨ (text.isSome = true ∧ depthLimit ≤ m.depth + 1)) ∧ o = .failed m) ∨
   W.During m (fun m M => answered (W.Worded M m text) fun r o => match r with
   | .error _ => o = .failed m
   | .ok false => o = .failed m ∨ o = .on m ∨ answered (Held m ns (ns.map fun _ => none)) (Assigned m ns) o
@@ -725,9 +728,6 @@ def World.Returns (own : Bool) (m : Memory) (l : List (String × String)) (R : O
   ((∃ t t', (R (.on t) ∨ R (.returned t)) ∧ Closes m t t' ∧ W.During t' (fun t' M => answered (Outs M (m.back k z t') t' l) (Assigned (m.back k z t') (l.map (·.2)))) o) ∨
     (∃ t t', (R (.on t) ∨ R (.returned t)) ∧ Unclosed m t ∧ Closes m t t' ∧ o = .failed (m.back k z t')) ∨ (∃ t, R (.returned t) ∧ o = .returned (m.back k z t)) ∨
     (∃ t t', R (.failed t) ∧ Closes m t t' ∧ o = .failed (m.back k z t')) ∨ (∃ t, (R (.broke t) ∨ R (.again t)) ∧ o = .unknown) ∨ (R o ∧ o.open))
-
-/-- 意味: 呼び出しの深さの上限。[PL] CALL: 50。 -/
-def depthLimit : Nat := 50
 
 /-- A procedure the script did not make may be a stored one, so a CALL of it is `unknown` and not a failure, which a handler would turn into a success.
 

@@ -102,7 +102,7 @@ def KeepsShown (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat
     (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) → (∀ j k z, z ≠ none → Generates (W.meaning j k z)) →
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r →
     ∀ (code : Code) (F : List (String × GoogleSql.Tree.FunDef)) (Γ : Scene),
-      Told S' P (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) (AnyAt D world) (partKind 0) W (.first F O) code.trail p r Γ → ∀ k : Nat,
+      Told S' P (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) (AnyAt D world) (partKind (t.effectsAt texts) 0) W (.first F O) code.trail p r Γ → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, code.Succeeds W k { funs := F, tables := O } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
@@ -118,7 +118,7 @@ def KeepsJobsShown (D : Decls) (E : RunWorld) (normal : RunWorld → (String →
       Aged D world L Out before start S S' O → W.ViewsBut (fun N => (T N.moment).stored) its start (fun n => ∃ f, Out f ∧ f.table = n) S' → (∀ M n r, P n = true → ¬ S M n r) →
     (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) → (∀ j k z, z ≠ none → Generates (W.meaning j k z)) →
     ∀ (lasts : String → Bool) (codes : List Code) (F : List (String × GoogleSql.Tree.FunDef)),
-      JobsTold D world W S' (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) lasts (fun _ => True) 0 P (.first F O) codes ps js →
+      JobsTold D world (t.effectsAt texts) W S' (fun _ => True) (fun n => ∃ c ∈ cmds, n ∈ c.touched) lasts (fun _ => True) 0 P (.first F O) codes ps js →
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, Chained W lasts codes { funs := F, tables := O } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧

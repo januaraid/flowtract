@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.Said.Blocks
 import Flowtract.GoogleSql.Tree.Script.Said.Checks
+import Flowtract.GoogleSql.Tree.Script.Said.Contracted
 import Flowtract.GoogleSql.Tree.Script.Said.Fields
 import Flowtract.GoogleSql.Tree.Script.Said.Loops
 import Flowtract.GoogleSql.Tree.Script.Said.Transaction
@@ -8,14 +9,14 @@ import Flowtract.GoogleSql.Tree.Script.Said.Transaction
 # Flowtract.GoogleSql.Tree.Script.Said.Told — more forms of written scripts, by the statements that were read
 
 `Says` says of statements, DECLARE, SET, IF and RAISE which written script the statements that were read stand for. `Told` says it of these forms too, with rules of its own, and besides: blocks, handlers that always fail, CASE x WHEN, SET of several
-variables, statements that are read as several, functions, WHILE, REPEAT, LOOP, FOR and transactions. `told_matched`: such a script is matched with what was read, place by place.
+variables, statements that are read as several, functions, WHILE, REPEAT, LOOP, FOR, transactions, and CALL and EXECUTE IMMEDIATE of processing for which the project has contracts. `told_matched`: such a script is matched with what was read, place by place.
 
 A part of a script is followed by the next one by `Flow.append`, as the reader puts them together. What a place of the script is for says `PlaceKind`; the places at which nothing is read (the end of a block, BREAK, a RETURN, which is the last of its branch after what follows was moved) stand for nothing.
 
-Not here: EXECUTE IMMEDIATE, CALL, `SET @@time_zone`, ALTER of columns, CREATE PROCEDURE, and a WHILE whose body always fails (its body is not read).
+Not here: EXECUTE IMMEDIATE of a text that can be computed, CALL of a procedure of the script, `SET @@time_zone`, ALTER of columns, CREATE PROCEDURE, and a WHILE whose body always fails (its body is not read).
 
-Premises that no shape gives are written out in the constructors: that an expression has an outcome (`fields`, `picked`), that a check has one (`checked`, `passed`, `unturned`), what the tables hold where a ROLLBACK goes back to (`undone`), and that BigQuery
-does not refuse a statement for a reason outside the script (`passed`, `function`).
+Premises that no shape gives are written out in the constructors: that an expression has an outcome (`fields`, `picked`), that a check has one (`checked`, `passed`, `unturned`), what the tables hold where a ROLLBACK goes back to (`undone`), that BigQuery
+does not refuse a statement for a reason outside the script (`passed`, `function`), and that processing outside the script does what its contracts say (`outside`).
 -/
 
 namespace Flowtract.GoogleSql.Tree.Reference
@@ -36,9 +37,10 @@ variable {α : Type}
 * `row`、`unturned` — 変数が `x` の FOR の 1 回分の行と、行の無い FOR
 * `silent` — 何も読まない所（ブロックの終わり、BREAK、RETURN。後の文は続く分岐に移してあるので、RETURN はその分岐の最後にある）
 * `begins`、`commits`、`undoes` — BEGIN TRANSACTION、COMMIT、ROLLBACK
+* `outside` — 契約のある外の処理の CALL か `EXECUTE IMMEDIATE`。`E` は、プロジェクトの契約の述べる効果
 * `other` — ほか -/
 inductive PlaceKind where
-  | plain (κ : StatementKind) | sets (n : String) | fields (ns : List String) | declares (ns : List String) (type : Option (Ty × Core.Conv)) | test | subject (n : String) | turn | row (x : String) | unturned (x : String) | silent | begins | commits | undoes | other
+  | plain (κ : StatementKind) | sets (n : String) | fields (ns : List String) | declares (ns : List String) (type : Option (Ty × Core.Conv)) | test | subject (n : String) | turn | row (x : String) | unturned (x : String) | silent | begins | commits | undoes | outside (E : Effects) | other
   deriving DecidableEq
 
 /-- 意味: FOR の 1 回。`a` は行の場所、`p` は本体の構文木、`x` と `r` は、それぞれのために読んだもの。`row` は行の値、`before` と `after` は、行の変数の見える前と、本体の後に見えるもの。 -/
@@ -138,6 +140,9 @@ inductive Told (S : Meaning → Tables) (P : String → Bool) (rd wr : String �
       Told S P rd wr Any kind W Γ (.each x (.query q b) c) (.stmt a .done) (xs.foldr .stmt .done) Γ
   | committed {W} {Γ Γ' : Scene} {a b c p r} : kind a = .begins → kind b = .commits → Γ.saved = none → (∀ v, Told S P rd wr Any kind W { Γ with saved := some v } c p r { Γ' with saved := some v }) →
       Told S P rd wr Any kind W Γ (.seq .start (.seq c .commit)) (.stmt a (p.append (.stmt b .done))) r { Γ' with saved := none }
+  | outside {W Γ a E name text args ts ns C as xs hs qs gs js r} : kind a = .outside E → E.fits name text.isSome args.length ts ns C = true → W.Keeps wr name C → Γ.zone = none → Γ.saved = none →
+      (text.isSome = true → Γ.depth + 1 < depthLimit) → (∀ e ∈ text.toList ++ args, e.Meets (.within rd)) → (∀ y ∈ served as xs qs gs js, y.2.part = a) → Serves W S P rd wr (fun M => ∃ k, Any k M) Γ text args ts ns C as xs hs qs gs js →
+      ((served as xs qs gs js).map (·.1)).Nodup → (served as xs qs gs js).map (·.2) = r → Told S P rd wr Any kind W Γ (.outside name text args ts ns) (.stmt a .done) (r.foldr .stmt .done) Γ
   | undone {W Γ a b c p r xs ys ss} {V : Scope} {J : AtPlace} : kind a = .begins → kind b = .undoes → Restored P Γ.vars ss xs r ys → Γ.saved = none → Γ.callers = [] →
       (∀ s ∈ ss, ∀ K, Γ.holds s.target.name (some (some K)) → s.target.Fits K) → (∀ s ∈ ss, Γ.holds s.target.name none → Stood W S s.target) →
       c.Calm W Γ.procs → (∀ v, Told S P rd wr Any kind W.still { Γ with saved := some v } c p r { Γ with vars := V, saved := some v, holds := J }) →
@@ -256,11 +261,12 @@ variable {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : Str
 
 /-- What `told_matched` asks of the world, together: it holds as well of the world in which nothing expires.
 
-意味: 周り `W` について、どの場所でも、どの時刻の意味も選べること、時刻の生成が決まること、読むものが、書かれた内容によらず `S` のものであること。 -/
+意味: 周り `W` について、どの場所でも、どの時刻の意味も選べること、時刻の生成が決まること、読むものが、書かれた内容によらず `S` のものであること、NULL の検査と NOT が、その意味を持つこと。 -/
 structure Suits (W : World) (S : Meaning → Tables) (rd wr : String → Prop) (Can : List Nat × Reading α → Nat → Meaning → Prop) : Prop where
   meets : ∀ a j k, a.2.on = true → Can a j (W.meaning j k none)
   zones : ∀ m N, W.At m N → Generates N
   still : W.Still rd wr S
+  judges : ∀ j k, (W.meaning j k none).Judging
 
 /-- **For all these forms the reading is the written script.**
 
@@ -281,7 +287,7 @@ structure Suits (W : World) (S : Meaning → Tables) (rd wr : String → Prop) (
 * `Γ`、`Γ'` — 前と後に見えるもの
 * `f` — `r` に、場所の印を付けたもの -/
 theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop} (hC : ∀ a j k, a.2.on = true → Can a j (W.meaning j k none)) (hA : ∀ a k M, a.2.on = true → Can a k M → Any k M)
-    (hL : ∀ k M, Any k M → M.Limiting) (hG : ∀ m N, W.At m N → Generates N) (hE : ∀ a k, ∃ M, Can a k M) (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {code : Code} {p : Flow α} {r : Flow (Reading α)} {Γ Γ' : Scene}
+    (hL : ∀ k M, Any k M → M.Limiting) (hG : ∀ m N, W.At m N → Generates N) (hE : ∀ a k, ∃ M, Can a k M) (hS : W.Still rd wr S) (hJ : ∀ j k, (W.meaning j k none).Judging) (hP : ∀ M n r, P n = true → ¬ S M n r) {code : Code} {p : Flow α} {r : Flow (Reading α)} {Γ Γ' : Scene}
     (h : Told S P rd wr Any kind W Γ code p r Γ') : ∀ f : Flow (List Nat × Reading α), f.map (·.2) = r → (∀ a ∈ r.every, a.Uses rd wr) → Matched W S P rd wr Can (places α) Γ code f Γ' := by
   have at_ : ∀ {W : World} {Γ : Scene} {b : α} {a : List Nat × Reading α}, Suits W S rd wr Can → Stands Γ b a.2 → At W Γ Can a := fun hW h => h.at_scene fun j k => hW.meets _ j k h.2.1
   have limits : ∀ {Γ : Scene} {b : α} {a : List Nat × Reading α}, Stands Γ b a.2 → ∀ k M, Can a k M → M.Limiting := fun h k M hM => hL k M (hA _ k M h.2.1 hM)
@@ -297,8 +303,8 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
       | nil => cases hc
       | cons => exact h1.elim
     | cons a as => exact h2 k M hm (hA a k M ((listed h1).2 a List.mem_cons_self).2.1 (hM a List.mem_cons_self)) c hc
-  have hW : Suits W S rd wr Can := ⟨hC, hG, hS⟩
-  clear hC hG hS
+  have hW : Suits W S rd wr Can := ⟨hC, hG, hS, hJ⟩
+  clear hC hG hS hJ
   induction h with
   | weaker hw _ ih => exact fun f hf hu => (ih hW f hf hu).weaker hw
   | holds _ hj ih => exact fun f hf hu => .holds (ih hW f hf hu) hj
@@ -445,6 +451,12 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
     obtain ⟨K, k1, k2⟩ := listed_rounds (W := World.frozen _ S) (hW.zones m N hN) h2 fun _ => Nat.zero_le _
     cases k1; exact k2 r hr
   | committed _ _ hs _ ih => exact fun f hf hu => committed_matched hs fun v => ih v hW f hf hu
+  | outside _ _ hk hz hg hd hm _ hs hn he =>
+    intro f hf hu
+    obtain ⟨l, rfl, h1⟩ := map_run_done hf
+    obtain ⟨g, rfl⟩ := retagged hn (h1.trans he.symm)
+    rw [← served_tag]
+    exact outside_matched hW.still hP (fun a j k => hW.meets a j k) (fun a k M h1 h2 => ⟨hL k M (hA a k M h1 h2), k, hA a k M h1 h2⟩) hW.judges hk hz hg hd hm (hs.tag g)
   | undone _ _ hr hs hc hw hb hq _ ih =>
     intro f hf hu
     obtain ⟨f1, f2, rfl, h1, h2⟩ := map_append hf
@@ -452,6 +464,6 @@ theorem told_matched {Can : List Nat × Reading α → Nat → Meaning → Prop}
     obtain ⟨f3, f4, rfl, rfl, h3⟩ := map_append h2
     obtain ⟨bs, rfl, rfl⟩ := map_run_done h3
     simp only [every_append, List.mem_append] at hu
-    exact undone_matched hE hW.still hP hr hs hc hw hb hq fun v => ih v ⟨hW.meets, hW.zones, hW.still⟩ _ rfl fun b hb => hu b (.inr (.inl hb))
+    exact undone_matched hE hW.still hP hr hs hc hw hb hq fun v => ih v ⟨hW.meets, hW.zones, hW.still, hW.judges⟩ _ rfl fun b hb => hu b (.inr (.inl hb))
 
 end Flowtract.GoogleSql.Tree.Reference

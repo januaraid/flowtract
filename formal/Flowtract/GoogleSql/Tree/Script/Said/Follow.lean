@@ -19,26 +19,28 @@ open Control (Flow)
 
 /-! ## What is visible, and what is owed -/
 
-/-- 意味: 書かれたスクリプトのある所で見える変数と、作った関数。計算できる。 -/
+/-- 意味: 書かれたスクリプトのある所で見える変数と、作った関数と、呼び出しの深さ。計算できる。 -/
 structure Seen where
   vars : Scope := []
   funs : List (String × FunDef) := []
+  depth : Nat := 0
 
-/-- 意味: `Γ` で見える変数と関数が `s` のとおりで、既定の時間帯は設定しておらず、書いたテーブルの内容について何も言わず、トランザクションが開いていることが `b` であること。 -/
+/-- 意味: `Γ` で見える変数と関数と、呼び出しの深さが `s` のとおりで、既定の時間帯は設定しておらず、書いたテーブルの内容について何も言わず、トランザクションが開いていることが `b` であること。 -/
 structure Seen.Is (s : Seen) (b : Bool) (Γ : Scene) : Prop where
   vars : Γ.vars = s.vars
   funs : Γ.funs = s.funs
   zone : Γ.zone = none
   holds : Γ.holds = .any
   saved : Γ.saved.isSome = b
+  depth : Γ.depth = s.depth
 
-/-- 意味: `Γ` で見える変数と関数を、`s` のものにしたもの。 -/
-def Seen.on (s : Seen) (Γ : Scene) : Scene := { Γ with vars := s.vars, funs := s.funs }
+/-- 意味: `Γ` で見える変数と関数と、呼び出しの深さを、`s` のものにしたもの。 -/
+def Seen.on (s : Seen) (Γ : Scene) : Scene := { Γ with vars := s.vars, funs := s.funs, depth := s.depth }
 
-theorem Seen.Is.on {s s' : Seen} {b : Bool} {Γ : Scene} (h : s.Is b Γ) : s'.Is b (s'.on Γ) := ⟨rfl, rfl, h.zone, h.holds, h.saved⟩
+theorem Seen.Is.on {s s' : Seen} {b : Bool} {Γ : Scene} (h : s.Is b Γ) : s'.Is b (s'.on Γ) := ⟨rfl, rfl, h.zone, h.holds, h.saved, rfl⟩
 
 theorem Seen.Is.self {s : Seen} {b : Bool} {Γ : Scene} (h : s.Is b Γ) : s.on Γ = Γ := by
-  cases Γ; cases h.vars; cases h.funs; rfl
+  cases Γ; cases h.vars; cases h.funs; cases h.depth; rfl
 
 /-- **What no shape shows**, with the place `s` at which it is asked.
 
@@ -49,7 +51,9 @@ theorem Seen.Is.self {s : Seen} {b : Bool} {Γ : Scene} (h : s.Is b Γ) : s.on �
 * `around` — 文 `cs` の前の確かめ `ks` と、後の確かめ `ls` に、結果があること
 * `accepted` — 行も列も変えない文を、BigQuery が断らないこと
 * `stands` — CREATE TABLE IF NOT EXISTS が作るはずのテーブル `n` が、その前に在ること
-* `makes` — 関数を作る文を、BigQuery が断らないこと -/
+* `makes` — 関数を作る文を、BigQuery が断らないこと
+* `total` — 外の処理に渡す式 `e` に、値かエラーのどちらかがあること
+* `keeps` — 外の処理 `name` が、契約 `C` の述べるとおりにすること -/
 inductive Owed where
   | ready (s : Seen) (b : Bool) (τ : VarTypes) (ls : List Lay)
   | weighs (s : Seen) (b : Bool) (cs : List Command)
@@ -57,6 +61,8 @@ inductive Owed where
   | accepted (what name : String)
   | stands (s : Seen) (b : Bool) (n : String)
   | makes (n : String) (d : FunDef)
+  | total (s : Seen) (b : Bool) (e : Expr)
+  | keeps (name : String) (C : Claims)
 
 /-- 意味: 別に示すことが、周り `W` で成り立つこと。`Any k M` は、`M` が、時刻 `k` に始まる文の、選べる意味であること。 -/
 def Owed.Met (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Any : Nat → Meaning → Prop) : Owed → Prop
@@ -67,6 +73,8 @@ def Owed.Met (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : St
   | .accepted what name => ∀ m, ¬ W.refuses m (.passed what name)
   | .stands s b n => ∀ Γ, s.Is b Γ → ∀ {m st} k M, Like (W.frozen S) S P wr Γ m st → Any k M → m.tables.has W.there n false = some true
   | .makes n d => ∀ m, ¬ W.refuses m (.function n d)
+  | .total s b e => ∀ Γ, s.Is b Γ → ∀ {m st} k M, Like (W.frozen S) S P wr Γ m st → Any k M → ∃ r, (W.frozen S).Eval M m e r
+  | .keeps name C => W.Keeps wr name C
 
 /-- 意味: 読んだ文の定義 `ds` が、見える関数 `F` に許される結果をどれも許すことの検査。`test` が真なら、そうである。 -/
 structure FunTest where
@@ -313,13 +321,14 @@ def growsB (vs old : Scope) : Bool := decide (vs = vs.take (vs.length - old.leng
 theorem growsB_ok {vs old : Scope} (h : growsB vs old = true) : ∃ N, vs = N ++ old := ⟨_, of_decide_eq_true h⟩
 
 /-- 意味: 見えるものが同じであることの検査。 -/
-def Seen.same (s t : Seen) : Bool := decide (s.vars = t.vars) && sameAll (samePair sameAs (FunDef.sameB checkDepth)) s.funs t.funs
+def Seen.same (s t : Seen) : Bool := (decide (s.vars = t.vars) && decide (s.depth = t.depth)) && sameAll (samePair sameAs (FunDef.sameB checkDepth)) s.funs t.funs
 
 theorem Seen.same_ok {s t : Seen} (h : s.same t = true) : s = t := by
   obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
   cases s; cases t
   rw [Seen.mk.injEq]
-  exact ⟨of_decide_eq_true h1, sameAll_eq (samePair_eq sameAs_eq fun _ _ => FunDef.sameB_eq) h2⟩
+  exact ⟨h1.1, sameAll_eq (samePair_eq sameAs_eq fun _ _ => FunDef.sameB_eq) h2, h1.2⟩
 
 /-! ## The steps -/
 
@@ -440,6 +449,30 @@ def passedStep (what name : String) (s : Seen) (b : Bool) (p : Flow α) (r : Flo
   need (!b && ds.all fun c => (c.writes ++ c.dropped).isEmpty) "a statement that changes no row, inside a transaction or read as one that changes a table"
     (.ok (s, p', (own a r).2, .accepted what name :: (ws ++ if ds.isEmpty then [] else [.weighs s b ds])))
 
+/-- 意味: 契約のある外の処理の場所の、契約の述べる効果。 -/
+def outsideAt : PlaceKind → Except String Effects
+  | .outside E => .ok E
+  | _ => .error "processing by a contract where another statement is written"
+
+theorem outsideAt_ok {k : PlaceKind} {E : Effects} : outsideAt k = .ok E ↔ k = .outside E := by cases k <;> simp [outsideAt]
+
+/-- 意味: どの関数と CAST にも、結果のあることを当てにせずに、式に結果があることの検査。定数と、変数だけの式である。 -/
+def surelyB (s : Seen) (e : Expr) : Bool := settledB (fun _ _ _ _ => false) (fun _ _ _ => false) (s.vars.map fun y => (y.1, y.2.1)) checkDepth e
+
+/-- **Processing outside the script, by the contracts of the project.** What the contracts declare stands at the place; what was read is cut by it and compared with it.
+
+意味: 外の処理 `name` を、契約の関数の呼び出しとして読んだ文から確かめること。 -/
+def outsideStep (name : String) (text : Option Expr) (args : List Expr) (ts ns : List String) (s : Seen) (b : Bool) (p : Flow α) (r : Flow (Reading α)) : Except String (Reply α) := do
+  let (a, p') ← oneOf p
+  let E ← outsideAt (kind a)
+  let y ← orElse "processing by a contract: more or fewer statements were read than the contracts declare effects" (partsOf P checkDepth E ((own a r).1.zipIdx.map fun x => ([x.2], x.1)))
+  let z ← orElse "processing by a contract: what was read is in a form that is not covered, or about other values than the written ones" (servesB P checkDepth s.vars text args y.as y.xs y.ys y.zs y.ts)
+  let C := claimsOf z.2.1 z.2.2.1 z.2.2.2
+  need (decide (z.2.2.2.map (·.table) = ts) && decide (z.2.2.1.map (·.name) = ns) && E.fits name text.isSome args.length ts ns C) "processing by a contract: what was read has other effects than the contracts declare" <|
+    need (!b && (text.isNone || decide (s.depth + 1 < depthLimit))) "processing by a contract, inside a transaction or nested too deeply" <|
+    need ((y.as ++ y.xs).all fun x => standsAt T s a x.2) "processing by a contract: a value that sees another scope than the written one"
+    (.ok (s, p', (own a r).2, .keeps name C :: ((text.toList ++ args).filter (!surelyB s ·)).map (.total s b)))
+
 /-- 意味: 繰り返しの、行わずに終わる側。`no` は、その後に何も無い、読まない場所である。 -/
 def endsAt (o : α) (q : Flow α) (r : Flow (Reading α)) : Bool := (match q with | .stmt o' .done => decide (o' = o) && decide (kind o = .silent) | _ => false) && isDone r
 
@@ -544,7 +577,7 @@ def follow : (fuel : Nat) → Goer α
     | .loop _ => .error "LOOP in another form"
     | .execute .. => .error "EXECUTE IMMEDIATE"
     | .call .. => .error "CALL"
-    | .outside .. => .error "processing outside the script"
+    | .outside name text args ts ns => outsideStep T P kind name text args ts ns s b p r
     | .procedure .. => .error "CREATE PROCEDURE"
     | .zone _ => .error "SET @@time_zone"
     | .alter .. => .error "ALTER TABLE of columns"

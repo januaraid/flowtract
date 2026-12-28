@@ -342,8 +342,8 @@ theorem held_itself (hm : Like W S P wr Γ m s) {l : List (Get α)} (hl : ∀ x 
 * `xs` — 引数の値を入れる文の場所
 * `qs`、`gs`、`js` — 契約ごとに読んだ文
 * `Can` — 場所ごとの、選べる意味 -/
-theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) (hC : ∀ a j k, a.2.on = true → Can a j (W.meaning j k none)) (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting ∧ Q M) (hJ : ∀ j k z, (W.meaning j k z).Judging)
-    {name : String} {text : Option Expr} {args : List Expr} {ts ns : List String} {C : Claims} (hk : W.Keeps wr name C) (hz : Γ.zone = none) (hg : Γ.saved = none) (hu : ∀ e ∈ text.toList ++ args, e.Meets (.within rd))
+theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) (hC : ∀ a j k, a.2.on = true → Can a j (W.meaning j k none)) (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting ∧ Q M) (hJ : ∀ j k, (W.meaning j k none).Judging)
+    {name : String} {text : Option Expr} {args : List Expr} {ts ns : List String} {C : Claims} (hk : W.Keeps wr name C) (hz : Γ.zone = none) (hg : Γ.saved = none) (hd : text.isSome = true → Γ.depth + 1 < depthLimit) (hu : ∀ e ∈ text.toList ++ args, e.Meets (.within rd))
     {as xs : List (List Nat × Reading α)} {hs : List (String × Ty)} {qs : List (Quiet α)} {gs : List (Get α)} {js : List (Job α)} (hr : Serves W S P rd wr Q Γ text args ts ns C as xs hs qs gs js) :
     Matched W S P rd wr Can (places α) Γ (.outside name text args ts ns) ((served as xs qs gs js).foldr .stmt .done) Γ := by
   refine .outside (Sim.of fun n m σ hm o ho => ?_)
@@ -351,7 +351,11 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
   rw [e] at ho
   change W.Outside m name text args ts ns o at ho
   rcases ho with ⟨h, -⟩ | ⟨m', N, ha', hN, ho⟩
-  · rw [hm.1.choose_spec.2.saved.trans hg] at h; cases h
+  · rcases h with h | ⟨h1, h2⟩
+    · rw [hm.1.choose_spec.2.saved.trans hg] at h; cases h
+    · have r2 : m.depth = Γ.depth := congrArg (·.2.1) hm.1.choose_spec.2.rest
+      have := hd h1
+      omega
   obtain ⟨st, hl0, hm1, hpast, -⟩ := hm.even ha'
   refine Meets.lag (s0 := (st, m'.clock)) ?_ hl0
   have hms : m'.saved = none := hm1.saved.trans hg
@@ -382,7 +386,7 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
       · cases h
     | @text e a h1 h2 h3 h4 =>
       obtain ⟨cmd, kc, b, h5, h6, h7⟩ := h3
-      have hv : ∀ r, W.Eval N m' e r → _ := fun r h => worded_ends (W := W.frozen S) (Can := Can) (fun _ => rfl) hP (hN ▸ hJ k k none) (can h1) hj (Like.frozen.1 hm1) h2 h5 h6 h7 (he e rfl r h)
+      have hv : ∀ r, W.Eval N m' e r → _ := fun r h => worded_ends (W := W.frozen S) (Can := Can) (fun _ => rfl) hP (hN ▸ hJ k k) (can h1) hj (Like.frozen.1 hm1) h2 h5 h6 h7 (he e rfl r h)
       have fails : (∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends (.stmt a .done) (st, m'.clock) (.fail u)) → Meets (Level W S P wr Γ) (readsAny Can (W.Off P) (places α) W.there S) ((Flow.stmt a .done).append ((served [] xs qs gs js).foldr .stmt .done)) (st, m'.clock) o :=
         fun ⟨u, h⟩ => .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h⟩)⟩
       show Meets _ _ ((Flow.stmt a .done).append ((served [] xs qs gs js).foldr .stmt .done)) _ _
@@ -466,7 +470,7 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
     have mq : ∀ x ∈ lq, x.1 ∈ qs := fun x hx => eq ▸ List.mem_map_of_mem hx
     have mg : ∀ x ∈ lg, x.1 ∈ gs := fun x hx => eg ▸ List.mem_map_of_mem hx
     have mj : ∀ x ∈ lj, x.1 ∈ js := fun x hx => ej ▸ List.mem_map_of_mem hx
-    have a1 := goes_quiets (W := W) (S := S) (P := P) (wr := wr) (Γ := Γ) (Can := Can) (c := k) (m := m') (hN ▸ hJ k k none) hvs (l := lq) fun x hx =>
+    have a1 := goes_quiets (W := W) (S := S) (P := P) (wr := wr) (Γ := Γ) (Can := Can) (c := k) (m := m') (hN ▸ hJ k k) hvs (l := lq) fun x hx =>
       ⟨hr.quiets _ (mq x hx), can (hr.quiets _ (mq x hx)).1, low _ (hC1.1 _ (mq x hx)), h1 x hx⟩
     have a2 := goes_all_gets (W := W) (S := S) (P := P) (wr := wr) (Γ := Γ) (Can := Can) (c := k) hr.fresh hvs (l := lg) (m := m') fun x hx =>
       ⟨hr.gets _ (mg x hx), can (hr.gets _ (mg x hx)).on, low _ (hC1.2.1 _ (mg x hx)), h2 x hx⟩
