@@ -143,6 +143,13 @@ reading_names Flowtract.Translate.step_made_first : "sha" => "ハッシュ関数
   "e" => "使うノード", "path" => "実行の種類", "start" => "初めの範囲", "texts" => "送る文字列", "zs" => "文の並び", "z" => "使う文", "before" => "前の文", "after" => "後の文", "u" => "文の使うもの", "p" => "直接使うもの",
   "o" => "使うもの", "x" => "作り手の一つ", "made" => "作った名前", "y" => "作る文"
 
+/-! ## When a premise about the environment or about the rows of a function is printed (`Tree.Zone`, `Tree.NeverFails`) -/
+
+reading_phrase soWritesStamp (sql : String) (m : Proto.Msg) : "SQL：{sql}か、その答え{m}に、TIMESTAMP の定数、TIMESTAMP のある型の変換、TIMESTAMP の語のどれかがあるかどうか" := Tree.writesStamp sql m
+reading_phrase soAggFails (f : Tree.Fn) : "集約関数{f}が、数や長さの大きすぎることのほかに、失敗しうるかどうか" := Tree.Fn.aggFails f
+reading_phrase soPlaceFails (f : Tree.Fn) (n : Nat) : "位置で決まる窓関数{f}が、引数{n}個の呼び出しで、行番号の大きすぎることのほかに、失敗しうるかどうか" := Tree.Fn.placeFails f n
+reading_phrase soPlacedFn (f : Tree.Fn) : "窓関数{f}の値が、行の位置で決まるかどうか" := Tree.Fn.placed f
+
 /-! ## The order of the columns of a call (`Tree.Placed`) -/
 
 reading_phrase soMoved (M : Tree.Meaning) (mv : Tree.Moves) : "{M}で、{mv}が並べ替えるどのテーブル関数も、もとの関数と同じ引数に、同じ行を、列だけを並べ替えて返し、同じ失敗をするという条件" := M.Moved mv

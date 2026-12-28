@@ -862,11 +862,11 @@ theorem item_transaction {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r
 /-! ## Such a note is a premise of the node -/
 
 /-- A note that begins with another letter than the premises about the whole environment and the record of `underZone`. -/
-theorem first_toConfirm {t : String} {c : Char} (h : t.toList.head? = some c) (h1 : zonePremise.toList.head? ≠ some c) (h2 : datetimePremise.toList.head? ≠ some c)
+theorem first_toConfirm {t : String} {c : Char} (h : t.toList.head? = some c) (h1 : zonePremise.toList.head? ≠ some c) (h2 : datetimePremise.toList.head? ≠ some c) (h4 : stampPremise.toList.head? ≠ some c)
     (h3 : underZoneMark.toList.head?.any (· != c) = true) : toConfirm t = true := by
   have e1 : environmentPremises.contains t = false := by
     simp only [environmentPremises, List.contains_eq_mem, List.mem_cons, List.not_mem_nil, or_false, decide_eq_false_iff_not, not_or]
-    exact ⟨fun e => h1 (e ▸ h), fun e => h2 (e ▸ h)⟩
+    exact ⟨fun e => h1 (e ▸ h), fun e => h4 (e ▸ h), fun e => h2 (e ▸ h)⟩
   have e2 : isUnderZone t = false := by
     unfold isUnderZone
     generalize underZoneMark.toList = l at h3
@@ -890,11 +890,13 @@ set_option maxRecDepth 4000 in
 theorem letter_toConfirm {t : String} {c : Char} (h : t.toList.head? = some c) (hc : (c != 'N' && c != 'r') = true) : toConfirm t = true := by
   have hz : zonePremise.toList.head? = some 'N' := Ask.full_head
   have hd : datetimePremise.toList.head? = some 'N' := Ask.full_head
+  have hs : stampPremise.toList.head? = some 'N' := Ask.full_head
   have hm : underZoneMark.toList.head? = some 'r' := head_text
   simp only [Bool.and_eq_true, bne_iff_ne] at hc
-  refine first_toConfirm h ?_ ?_ ?_
+  refine first_toConfirm h ?_ ?_ ?_ ?_
   · rw [hz]; exact fun e => hc.1 (Option.some.inj e).symm
   · rw [hd]; exact fun e => hc.1 (Option.some.inj e).symm
+  · rw [hs]; exact fun e => hc.1 (Option.some.inj e).symm
   · rw [hm]; simpa using fun e : 'r' = c => hc.2 e.symm
 
 theorem on_toConfirm (t : String) : toConfirm ("On " ++ t) = true :=

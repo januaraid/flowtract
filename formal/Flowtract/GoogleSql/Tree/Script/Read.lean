@@ -3887,7 +3887,8 @@ of the answer `m` itself, or the premise would go with it.
 文字列で書いた DATETIME についての前提は、`SET` があっても残る。`SET` がオプションの影響を消すとは、文書が述べていない。 -/
 def Scope.environment (s : Scope) (sql : String) (m : Msg) : List String :=
   let p := s.placed sql m
-  (if s.zone.isNone && (constantsDepend sql p || (!makesFunction p && (readsZone m || codeDepends (s.zoned (unplaced p))))) then [zonePremise] else []) ++
+  (if s.zone.isNone && (constantsDepend sql p || (!makesFunction p && (readsZone m || codeDepends (s.zoned (unplaced p))))) then [zonePremise]
+    else if s.zone.isNone && writesStamp sql m then [stampPremise] else []) ++
     datetimeNotes sql m
 
 /-- What a node notes of the views it may read (`Translate.zoneFault?`). It is nothing to confirm, and no report shows it.

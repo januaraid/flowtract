@@ -317,6 +317,7 @@ import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Tree.Syntax
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Named
+import Flowtract.GoogleSql.Tree.NeverFails
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.Translate
 import Flowtract.Translate.Delivered

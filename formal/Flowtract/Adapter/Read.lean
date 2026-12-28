@@ -337,8 +337,8 @@ def noInterferencePremise : String := Ask.full noInterferenceAsks
 /-- 意味: `standardStatementsPremise` が、外部で確認するよう求めること。 -/
 def standardStatementsAsks : List Ask :=
   [
-    { en := "The framework creates and updates the tables with exactly the statements that Flowtract writes for the declared settings: the same texts, order and division into jobs, including the statements before and after the query of a node."
-      ja := "フレームワークは、宣言された設定について Flowtract が書く文で、ちょうどそのとおりに表を作成・更新する。文の内容、順序、ジョブへの分け方が同じで、ノードの問合せの前後の文も含む。"
+    { en := "The framework creates and updates the tables with exactly the statements that Flowtract writes for the declared settings: the same texts, order and division into jobs, including the statements before and after the query of a node. It sends each of these jobs once; it does not send a job again that has ended normally."
+      ja := "フレームワークは、宣言された設定について Flowtract が書く文で、ちょうどそのとおりに表を作成・更新する。文の内容、順序、ジョブへの分け方が同じで、ノードの問合せの前後の文も含む。どのジョブも送るのは 1 回で、普通に終わったジョブをもう一度送ることは無い。"
       more := "The compiled artifacts hold the queries and the declared settings, not these statements. Flowtract verifies what the statements do; that the framework sends them was compared with a finite number of runs of the examined versions, and is not proved."
       moreJa := "コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。" },
     { en := "A table of the closure that is there before the run has the partitioning and the clustering that the settings of its node declare, none where they declare none. This matters where Dataform replaces the table, and where a statement around the query of an incremental run drops, renames or converts one of its columns."
@@ -499,8 +499,8 @@ def viewOverViewAsks : List Ask :=
   [
     { en := "dbt: if something stands under the name of a logical view of the closure when the run starts, before any hook, it is a logical view, or the run asks for a full refresh."
       ja := "dbt：実行の始まり（どのフックよりも前）に、依存閉包の論理ビューの名前に何かが在れば、それは論理ビューであるか、実行が全件再作成を求めている。"
-      more := "Otherwise dbt stops at this model."
-      moreJa := "そうでなければ、dbt は、このモデルで止まる。" } ]
+      more := "Otherwise dbt sends the statements of the hooks before this model, reports that what stands there has the wrong type, and stops at this model. It makes no difference whether a table, a materialized view, an external table or a snapshot stands there (read in dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ")."
+      moreJa := "そうでなければ、dbt は、このモデルの前のフックの文を送った後、そこに在るものの種類が違うと報告して、このモデルで止まる。在るのが、テーブル、マテリアライズドビュー、外部テーブル、スナップショットのどれでも同じである（dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ " で読んだこと）。" } ]
 
 /-- 意味: dbt の作る論理ビューの名前に、ビューでないものが無いという前提の文。 -/
 def viewOverViewPremise : String := Ask.full viewOverViewAsks

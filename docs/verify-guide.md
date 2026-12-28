@@ -837,7 +837,7 @@ theorem run_proof : Shop.Goals.normalExecution := by
 それを除く入力の性質を、前提として Lean に明示する（前提は、外部で確かめるものとして報告される）。偽の目標を、こじつけて証明しない。
 COUNT の結果が、許されたどの計算の順でも、条件や結合が落とす行の上でも、許されたどの結果を選んでも、外部の処理のどの答えについても INT64 に収まることのように、実行環境から来る前提（容量と、次に述べる実行の時点）だけは、Flowtract が必要なときに加え、目標と報告に示す。
 
-**今の日付と時刻を使う文は、2000-01-01 以後、2100-01-01 より前（UTC）に始まるものとする。** 対象を作る文も同じで、これらの文は実行の順に始まる。どの文も、同じノードの前の文や、そのノードが読むノードの文より前には始まらない。Flowtract がこの前提を加え、目標（`Runs` の `clock`）と報告に示す。
+**今の日付と時刻を使う文は、2000-01-01 以後、2100-01-01 より前（UTC）に始まるものとする。** 対象を作る文も、対象がビューなら実行の後にそれを読む問い合わせも同じである。これらの文は実行の順に始まる。どの文も、同じノードの前の文や、そのノードが依存するノードの文より前には始まらず、対象を読む問い合わせは、どれよりも後に始まる。Flowtract がこの前提を加え、目標（`Runs` の `clock`）と報告に示す。
 `DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)` や `CURRENT_DATE('Asia/Tokyo')` が失敗しないことは、補題 `Clock.InService.today`・`.sub`・`.add`・`.dateAt` で示せる。
 反例に書く時刻も、この範囲になければならない。データの中の日付や時刻については、何も仮定しない（docs/translate-guide.md の 5 章「今の日付と時刻について」）。
 
@@ -1444,7 +1444,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | 作成者が明示した前提 | 前提の文のとおり | dbt のテスト、Dataform のアサーション、または 1 回の集計クエリ。データで分からないものは、元のシステムの担当者に聞く | 個別 |
 | `Expiration`（テーブルと行の期限） | 期限の前に読む。宣言に無い分割の期限が無い | `bq show --format=prettyjson` で、テーブルの `expirationTime` と `timePartitioning.expirationMs`、データセットの `defaultTableExpirationMs` と `defaultPartitionExpirationMs` を見る | 個別 |
 | `Default collation`（既定の照合順序） | テーブルを作るデータセットに、既定の照合順序が無い | `bq show --format=prettyjson <データセット>` に `defaultCollation` が無いこと | 個別 |
-| `Default time zone`（既定のタイムゾーン） | 文を実行する環境の既定が UTC。対象がビューなら、読む側も | パイプラインと同じプロジェクトと設定で `SELECT @@time_zone` を実行する。ビューを読む側は、読む人に聞く。SQL に `'Asia/Tokyo'` などと書けば、この項目は無くなる | 個別 |
+| `Default time zone`（既定のタイムゾーン） | 文を実行する環境の既定が UTC。対象がビューなら、読む側も | パイプラインと同じプロジェクトと設定で `SELECT @@time_zone` を実行する。ビューを読む側は、読む人に聞く。SQL に `'Asia/Tokyo'` などと書けば、結果は既定によらない。それでも、TIMESTAMP を定数で書くか変換する SQL では、時間帯を書かないところがあるときだけ関わる、と述べる弱い項目が残る（見落としが無いことを証明していないため） | 個別 |
 | `Hidden rows and values`（行と値を隠す設定） | 実行するアカウントに、すべての行が本当の値で見える | `bq ls --row_access_policies <テーブル>` と、`bq show --format=prettyjson` の列の `policyTags`。分からなければ、データの管理者に聞く | 個別 |
 | `Inputs that one statement reads several times`（1 つの文が何度も参照する入力） | 並ぶ入力が、文の途中で変わらない | `bq show` の `type` が `TABLE` なら、それでよい。`EXTERNAL` や `VIEW` なら、もとのファイルや関数を見る | 個別 |
 | `Contents at an earlier point in time`（過去の時点の内容） | 時点がタイムトラベルの期間の中にあり、そのとき、宣言した列を持つテーブルだった | データセットの `maxTimeTravelHours`、テーブルの作成日時と変更の履歴 | 個別 |

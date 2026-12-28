@@ -46,7 +46,7 @@ where
   | .invalid => [Translate.sqlValidityStatement]
   | .aged => [Adapter.expirationPremise, Adapter.undeclaredExpirationPremise]
   | .hidden => [Translate.rowsVisibleText]
-  | .zone => [GoogleSql.Tree.zonePremise]
+  | .zone => [GoogleSql.Tree.zonePremise, GoogleSql.Tree.stampPremise]
   | .datetime => [GoogleSql.Tree.datetimePremise]
   | .keys => [GoogleSql.Tree.keyPremise]
   | .collated => [Translate.defaultCollationPremise]
