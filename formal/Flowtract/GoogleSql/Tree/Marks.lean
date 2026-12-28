@@ -1,5 +1,5 @@
 import Flowtract.GoogleSql.Lex
-import Std.Data.HashSet.Lemmas
+import Std.Data.DHashMap.Basic
 import Flowtract.GoogleSql.Tree.Rule
 
 /-!
@@ -245,28 +245,39 @@ def bare? (p t : String) : Option String :=
   let q := p.toList
   if q.isPrefixOf cs && "Proto".toList.isSuffixOf cs && q.length + 5 ≤ cs.length then some (String.ofList ((cs.drop q.length).take (cs.length - q.length - 5))) else none
 
-/-- 意味: 種類の名前 `k` が、`otherKinds` にあること。 -/
-def isOther (k : String) : Bool := otherKinds.contains k
+/-- 意味: 型の名前が `t` である構文木の節の種類。2 つ目は、その欄を持つときだけ変換とみなす、欄の名前。知らない型は `unknown` で、`other` にはならない。 -/
+def typeKind (t : String) : NodeKind × Option String := match bare? "googlesql.AST" t with
+  | some k =>
+    if tablePlaces.any (·.1 = k) then (.table, none) else if k ∈ ["FunctionCall", "TVF"] then (.call, none) else if k ∈ literalKinds then (.literal, none)
+    else if k ∈ conversionKinds then (.conversion, none) else if k ∈ carrierKinds then (.carrier, none)
+    else match typedOnly.lookup k with
+      | some f => (.carrier, some f)
+      | none => if k ∈ otherKinds then (.other, none) else (.unknown, none)
+  | none => match bare? "googlesql.AnyAST" t with
+    | some k => if k ∈ choiceKinds then (.carrier, none) else (.unknown, none)
+    | none => if t ∈ ["googlesql.local_service.ParseResponse", "googlesql.ParseLocationRangeProto"] then (.other, none) else (.unknown, none)
 
-private def otherSet : Std.HashSet String := .ofList otherKinds
+/-- The kinds of the types of the pinned build, computed once: a statement has about as many nodes as characters, and each is asked for its kind several times. -/
+private def typeKinds : Std.DHashMap String fun t => { r // r = typeKind t } :=
+  (["googlesql.local_service.ParseResponse", "googlesql.ParseLocationRangeProto"] ++ choiceKinds.map ("googlesql.AnyAST" ++ · ++ "Proto") ++
+    (tablePlaces.map (·.1) ++ ["FunctionCall", "TVF"] ++ literalKinds ++ conversionKinds ++ carrierKinds ++ typedOnly.map (·.1) ++ otherKinds).map
+      ("googlesql.AST" ++ · ++ "Proto")).foldl (fun s t => s.insert t ⟨typeKind t, rfl⟩) ∅
 
-private def isOtherFast (k : String) : Bool := otherSet.contains k
+private def typeKindFast (t : String) : NodeKind × Option String := match typeKinds.get? t with
+  | some r => r.1
+  | none => typeKind t
 
-@[csimp] private theorem isOther_fast : @isOther = @isOtherFast := by
-  funext k
-  exact (Std.HashSet.contains_ofList).symm
+@[csimp] private theorem typeKind_fast : @typeKind = @typeKindFast := by
+  funext t
+  unfold typeKindFast
+  split
+  · rename_i r _; exact r.2.symm
+  · rfl
 
 /-- 意味: 構文木の節 `m` の種類。知らない節は `unknown` で、`other` にはならない。 -/
-def nodeKind (m : Msg) : NodeKind := match bare? "googlesql.AST" m.type with
-  | some k =>
-    if tablePlaces.any (·.1 = k) then .table else if k ∈ ["FunctionCall", "TVF"] then .call else if k ∈ literalKinds then .literal
-    else if k ∈ conversionKinds then .conversion else if k ∈ carrierKinds then .carrier
-    else match typedOnly.lookup k with
-      | some f => if (m.get? f).isSome then .conversion else .carrier
-      | none => if isOther k then .other else .unknown
-  | none => match bare? "googlesql.AnyAST" m.type with
-    | some k => if k ∈ choiceKinds then .carrier else .unknown
-    | none => if m.type ∈ ["googlesql.local_service.ParseResponse", "googlesql.ParseLocationRangeProto"] then .other else .unknown
+def nodeKind (m : Msg) : NodeKind := match typeKind m.type with
+  | (k, none) => k
+  | (k, some f) => if (m.get? f).isSome then .conversion else k
 
 /-! ## The table -/
 
