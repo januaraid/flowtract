@@ -544,7 +544,7 @@ theorem quotedReasons_nil {n : RawNode} (hu : n.unsupported = []) (h : quotedRea
 (`hasOutput: true` with the name of the function) declares no table.
 
 意味: ノードごとに、呼ぶ関数を定義する操作の SQL を、送るものの前に加えたもの。待つと宣言されていない、対応範囲の外のノードが作る関数を呼ぶノードには、断る理由も
-加える（`strayReasons`）。プログラムが作るテーブルのノードは変えない。自分の名前の
+加える（`strayReasons`）。それには、対応範囲の外のノードだけを渡す。どのノードを渡しても同じ理由になることは、`strayReasons_only` が述べる。プログラムが作るテーブルのノードは変えない。自分の名前の
 関数を定義する操作は、自分の名前のテーブルを宣言していないものとする。 -/
 def linkFunctions (nodes : List RawNode) : List RawNode :=
   let defs := nodes.filterMap fun n => n.library?.map (n, ·)

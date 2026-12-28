@@ -1287,18 +1287,28 @@ structure Start where
 def Start.first (start : Start) (n : RawNode) (existing : Option GoogleSql.Tree.ScopeTable) : List GoogleSql.Tree.Command :=
   (GoogleSql.Tree.Scope.start n.name existing start.there).firstChecks n.rewritten n.readKeys
 
-/-- **What an operation is asked, and where.** An operation runs through no `Script`, so its checks stand here: those before its first statement are the same as for every script (`Start.first`), and nothing else puts them there.
+/-- 意味: キーの並び `ks`（テーブルとの組）のうち、文 `cs` が、そのテーブルも、キーの指すテーブルも、書かず、消さないもの。 -/
+def untouched (cs : List GoogleSql.Tree.Command) (ks : List (String × GoogleSql.TableKey)) : List (String × GoogleSql.TableKey) :=
+  ks.filter fun x => !(cs.flatMap (·.touched)).contains x.1 && x.2.refers.all fun r => !(cs.flatMap (·.touched)).contains r.1
+
+/-- The other tables that an operation writes are known from its statements alone (`Adapter.RawNode.beside` has none of them), so a table that it names as a dependency and makes anew counts there as one that it only reads.
+
+意味: 操作 `n` で、読んだ文 `cs` の書くか消すテーブルにかかわるキーを、最初の文の前に確かめるもの（`RawNode.readKeys`）から除いたもの。その確認は、書く前の内容を読むことになる。書いた後のキーは、文の後で確かめる。 -/
+def operationReads (n : RawNode) (cs : List GoogleSql.Tree.Command) : RawNode := { n with readKeys := untouched cs n.readKeys }
+
+/-- **What an operation is asked, and where.** An operation runs through no `Script`, so its checks stand here: those before its first statement are the same as for every script (`Start.first`), but for the keys of the tables that it writes itself (`operationReads`), and nothing else puts them there.
 
 意味: 操作 `n` の読んだ文 `cs` の前に、最初の文の前に確かめるキーの確認を、後に、ほかの要素が宣言するキーの確認を加えた並び。`ws` は、自分の名前のほかに書くテーブル、`s` は、最後の文の後に見えるもの。 -/
 def operationAll (n : RawNode) (start : Start) (ws : List String) (s : GoogleSql.Tree.Scope) (cs : List GoogleSql.Tree.Command) : List GoogleSql.Tree.Command :=
-  start.first n none ++ (cs ++ s.lastChecks (n.lateOn ws))
+  start.first (operationReads n cs) none ++ (cs ++ s.lastChecks (n.lateOn ws))
 
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
 def tableScript (n : RawNode) (start : Start) (texts : List String) : Script :=
   ⟨"create", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, n.name, n.expires, none, none, none, none, n.layout, none, none, n.shared, start.first n none, n.late, none⟩
 
-/-- 意味: 自分のテーブルの前の内容を持ち越さない操作 `n` を、スクリプトの形に書いたもの。読んだ文に加える確認（`Script.all`）は、`operationAll` と同じである。送る並びは、`Script.commands` ではなく `operationCommands` が作る。 -/
-def operationScript (n : RawNode) (start : Start) (ws texts : List String) : Script := { tableScript n start texts with late := n.lateOn ws }
+/-- 意味: 自分のテーブルの前の内容を持ち越さない操作 `n` を、スクリプトの形に書いたもの。`cs` は、`texts` を読んだ文である。それに加える確認（`Script.all`）は、`operationAll` と同じである。送る並びは、`Script.commands` ではなく `operationCommands` が作る。 -/
+def operationScript (n : RawNode) (start : Start) (ws texts : List String) (cs : List GoogleSql.Tree.Command) : Script :=
+  { tableScript n start texts with first := start.first (operationReads n cs) none, late := n.lateOn ws }
 
 /-- 意味: 更新するノードの、テーブルが無いときのスクリプト。 -/
 def createScript (n : RawNode) (start : Start) (texts : List String) : Script :=
@@ -2429,10 +2439,10 @@ def keyCovered (done : List Done) (t : String) (k : GoogleSql.TableKey) : Bool :
 /-- 意味: ノード `e` の文が、テーブル `t` を作るか、行を書きうること。 -/
 def Done.writesTo (e : Done) (t : String) : Bool := e.makes t || e.raw.beside.contains t
 
-/-- 意味: 読むだけのノード `d` が、テーブル `t` のキー `k` を、最初の文の前に確かめること（`RawNode.readKeys`）。`t` も、キーの指すテーブルも、名前で読み、書かない。
+/-- 意味: 読むだけのノード `d` が、テーブル `t` のキー `k` を、最初の文の前に確かめること（`RawNode.readKeys`）。`t` も、キーの指すテーブルも、名前で読み、どの文も書かず、消さない。
 このとき、渡された変換の送る並びの初めに、その確認が在る（`step_keys_asked`）。 -/
 def Done.asksFirst (d : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
-  d.raw.readKeys.contains (t, k) && d.tables.any (·.table == t) && k.refers.all fun r => !d.writesTo r.1 && d.tables.any (·.table == r.1)
+  (untouched d.commands d.raw.readKeys).contains (t, k) && d.tables.any (·.table == t) && k.refers.all fun r => !d.writesTo r.1 && d.tables.any (·.table == r.1)
 
 /-- **Named from what is there, never from what should be there.**
 
@@ -2482,7 +2492,7 @@ def strayKey? (done : List Done) : Option (String × String × String) :=
     else k.refers.bind fun r => if !done.any (·.makes r.1) then none else
       (done.find? fun d => !d.asksFirst t k && (d.touchable done).contains t && (d.touchable done).contains r.1).map fun d =>
         why ("whether the values occur there depends on what the pipeline writes. Flowtract checks that before the first statement of a table or an operation that reads both tables by their names and writes neither of them. " ++
-          match done.find? fun e => e.makes r.1 && !done.any (·.raw.name == r.1) with
+          match done.find? fun e => e.makes r.1 && !done.any (·.raw.name == r.1) && !done.any (·.raw.beside.contains r.1) with
           | some e => "But " ++ r.1 ++ " is made by the statements of " ++ e.raw.name ++ " and is no output of a node by its own name, so " ++ d.raw.name ++ " cannot be given this check. Make " ++ r.1 ++ " the output of an operation or a table of its own"
           | none => d.raw.name ++ " reads both in another way: it is a view, a program with a contract or a node that writes one of them, or it reads them through a view. Read both tables by their names in a table of their own")
 
