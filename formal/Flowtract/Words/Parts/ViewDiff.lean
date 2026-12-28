@@ -111,10 +111,10 @@ reading_phrase vbColumns (ts : List Schema.Table) (t : String) : "{ts}の宣言�
 
 reading_names Flowtract.Viewer.told_differ : o => "前の読み下しの中身", n => "後の読み下しの中身"
 reading_names Flowtract.Viewer.told_same : o => "前の読み下しの中身", n => "後の読み下しの中身"
-reading_names Flowtract.Viewer.changed_compared : rows => "違いの行", new => "新しい内容", pl => "見出しの場所", d => "宣言", nt => "注意", rd => "現在の読み下し"
+reading_names Flowtract.Viewer.changed_compared : rows => "違いの行", new => "新しい内容", pl => "見出しの場所", d => "宣言", nt => "注意", rd => "現在の読み下し", B => "命題の塊"
 reading_names Flowtract.Viewer.differences_marked : o => "前の側の部分", n => "後の側の部分", t => "共通の文字"
 reading_names Flowtract.Viewer.row_whole : e => "行の部分"
-reading_names Flowtract.Viewer.unseen_said : rows => "違いの行", new => "宣言の内容", o => "比較対象の側の欠け", n => "現在の側の欠け"
+reading_names Flowtract.Viewer.unseen_said : rows => "違いの行", new => "宣言の内容", o => "比較対象の側の欠け", n => "現在の側の欠け", B => "命題の塊"
 reading_names Flowtract.Viewer.declaration_told : o => "比較対象の側", n => "現在の側"
 
 end Flowtract.Words
