@@ -87,7 +87,7 @@ def startsAs (before : Scope) (t : Target) : Bool :=
   t.sound && (before.table? t.name).any fun x => decide (t.types = x.cols.filterMap (·.2.sql?))
 
 /-- `Script.nodes` accepts CREATE TABLE IF NOT EXISTS only where it knows whether the table is there (`Command.step`). That what is said here holds where the script starts is
-`Translate.Script.starts_hold`.
+`Translate.Starts.hold`.
 
 意味: スクリプトの前のテーブルについて、分かっていること。スクリプトが行を変えるもののうち、`before` に同じ型の列で見えるものは、在って、行が列の型に合う。途中の文が列を変えた後のテーブルは、入らない。見えない対象のテーブルは、
 それを書くか消す最初の文が、一時的でないテーブルの `CREATE TABLE IF NOT EXISTS` なら、無い。変換は、そのような文を、テーブルが在るか無いかが分かっている場合ごとに読む。 -/

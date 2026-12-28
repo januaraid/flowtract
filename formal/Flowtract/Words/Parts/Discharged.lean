@@ -1,0 +1,41 @@
+import Flowtract.Words.Parts.Branches
+import Flowtract.Words.Parts.Added
+import Flowtract.Translate.StepBranches
+import Flowtract.Translate.ProgramTables
+import Flowtract.Translate.Replaces
+import Flowtract.Translate.Spans
+import Flowtract.Translate.Aside
+
+/-!
+# Flowtract.Words.Parts.Discharged — words for what is proved of a delivered translation as a whole
+
+Branches (`step_branches_run`), tables that a program makes (`step_hands`), replaced partitions (`step_replaces`), the time span of a batch (`step_spans`) and tables written beside
+the pipeline (`step_aside`). Written after reading each definition.
+-/
+
+open Flowtract Flowtract.GoogleSql Flowtract.GoogleSql.Core
+namespace Flowtract.Words
+
+reading_phrase diKeepsOut (W : List String) (s : Stage) : "処理{s}のどの文も、{W}の名前を読まないか、その名前のテーブルを作るかどうか" := s.keepsOut W
+reading_phrase diBesideNames (d : Translate.Delivered) (w : String) : "{d}の証明目標で、テーブル{w}を指す名前の並び" note "写しと、読み取りごとの名前、文が作る版の名前も含む。" := d.besideNames w
+reading_phrase diSpanNodes (p : TimePart) (H B N : String) : "大きさ{p}のバッチの、任意の時間{H}、始まり{B}、終わり{N}を作る 3 つの文" := Translate.spanNodes p H B N
+reading_phrase diSpanned (s : List String) (B N : String) : "{s}の中で、バッチの始まりの変数を持つのは{B}だけで、終わりの変数を持つのは{N}だけである" := Translate.Spanned s B N
+reading_phrase diIsStart (p : TimePart) (t : Int) : "{t}は、UTC での{p}の区切りの時刻である" note "0001 年から 9998 年の終わりまで。" := Batch.IsStart p t
+reading_noun diSwapping : "分割の置き換えに使うもの" note "対象、新しい行のテーブル、分割の配列の変数、分割の列の位置と分け方。" := Tree.Swapping
+reading_phrase diReplaces (s : Tree.Swapping) (X : Env) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (st : Tree.State) (cs : List (Tree.Meaning × Tree.Command)) (fin : Tree.State) :
+    "状態{st}から{cs}を実行した後の{fin}では、{s}の対象の行のうち、新しい行のどれとも分割の違う行だけが残り、新しい行がすべて入っている（環境：{X}、前からあるか：{E}、前の内容：{S}）" := s.Replaces X E S st cs fin
+reading_phrase diHanded (T : Tree.Tables) (ps : List (String × List Tree.Fed)) (rows : List (List Value)) :
+    "{rows}は、{ps}の挙げるテーブルごとに、{T}でのそのすべての行から 1 行ずつ作ったものを、つなげたものである" := Tree.HandedRows T ps rows
+reading_phrase diAlong (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (rs : List (Tree.Control.Flow (Tree.Reading Tree.Part))) (o : Tree.Control.Out Tree.State) :
+    "スクリプトの並び{rs}を分岐に沿って、読んだとおりに実行した結果は、{o}でありうる（前からあるか：{E}、前の内容：{S}）" := Translate.AlongBranches E S rs o
+reading_phrase diScriptVar (n : String) : "{n}がスクリプトの変数を指す名前かどうか" := Translate.isScriptVar n
+reading_phrase diLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}の作るテーブルか、{ts}のどれかの行が、期限で消えるかどうか" := Translate.loses n ts
+
+reading_names Flowtract.Translate.step_aside : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_spans : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_hands : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_replaces : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_branches_run : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.GoogleSql.Tree.Parts.exactly_does : "α" => "文の名前", "R" => "書かれた内容", "E" => "前からあるか", "S" => "前の内容"
+
+end Flowtract.Words
