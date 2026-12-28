@@ -1,24 +1,24 @@
+import Flowtract.GoogleSql.Tree.Script.Extended
 import Flowtract.Translate.Sends
 
 /-!
 # Statements that Flowtract adds to a script, and the nodes for which the answer says so
 
-The theorems about branches (`step_branches_run`) and about replaced partitions (`step_replaces`) speak of the statements that a script sends. Where Flowtract adds statements
-to them (`Script.commands`, `operationCommands`), they say nothing of the whole list. The answer names every node to which that can happen (`addedWarning`); `step_added`: of the others, nothing is added.
+The statements of a goal are those that were read of the script, and beside them there can be statements of Flowtract itself. `commands_extended` and `operationCommands_extended`: every statement that was
+read is there, once and in its order, and everything beside them is of one of the kinds that `GoogleSql.Tree.Adds` lists. Where the answer does not name a node (`addedWarning`), nothing is added:
+`script_added`, `operation_added`. The theorems about branches (`step_branches_run`, `Verify.verified_branches`) and about replaced partitions (`step_replaces`) say both of every node.
 -/
 
 namespace Flowtract.Translate
 
 open Adapter (RawNode)
-open GoogleSql.Tree (Command Scope)
-
-variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
+open GoogleSql.Tree (Adds Command Extended Scope)
 
 theorem mayAdd_none {ages tables : List Schema.Table} {n : RawNode} {fading : List String} (h : mayAdd ages n tables fading = false) (hq : queryOnly n = false) :
-    n.expires = .never ∧ expiring tables = [] ∧ n.shared = [] ∧ n.knownFirst = [] ∧ n.late = [] ∧ (n.kind = .operation → ages = [] ∧ ∀ ws, n.lateOn ws = []) := by
+    n.expires = .never ∧ expiring tables = [] ∧ n.shared = [] ∧ n.knownFirst = [] ∧ n.late = [] ∧ fading = [] ∧ (n.kind = .operation → ages = [] ∧ ∀ ws, n.lateOn ws = []) := by
   simp only [mayAdd, hq, Bool.not_false, Bool.true_and, Bool.not_eq_false', Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff, Bool.or_eq_true, bne_iff_ne, List.all_eq_true] at h
-  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, -⟩, h6⟩ := h
-  refine ⟨h1, h2, h3, h4, h5, fun hk => ?_⟩
+  obtain ⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h9⟩, h6⟩ := h
+  refine ⟨h1, h2, h3, h4, h5, h9, fun hk => ?_⟩
   obtain ⟨h7, h8⟩ := h6.resolve_left (fun x => x hk)
   refine ⟨h7, fun ws => ?_⟩
   unfold RawNode.lateOn
@@ -35,56 +35,90 @@ theorem first_none {n : RawNode} {moved : List String} {tables : List Schema.Tab
   have h2 : (GoogleSql.Tree.Scope.start n.name own (startOf n moved tables).there).known = [] := h1
   rw [h2]; rfl
 
-/-- **Of a node that the answer does not name, the statements in the goals are those of its script.**
+/-! ## What is added -/
 
-題名: 渡された変換の警告が、文を書き加えうると述べていないノードでは、検証の対象にする文の並びは、スクリプトから読んだ文のままである
+theorem firstChecks_kinds {s : Scope} {changed : List String} : ∀ c ∈ s.firstChecks changed, Adds c := by
+  intro c hc
+  obtain ⟨t, -, h⟩ := List.mem_flatMap.1 hc
+  obtain ⟨k, -, h⟩ := List.mem_filterMap.1 h
+  split at h
+  · exact .check h
+  · cases h
 
-どの場合に選ばれるスクリプト `w` についても、期限で消える行の削除、ほかの要素も書くテーブルの写し、キーの確認は、1 つも加わらない。だから `step_branches_run` と `step_replaces` の、加える文が無いという仮定は、
-警告に載らないノードでは成り立つ。問い合わせだけを送るノードは、スクリプトを送らない。
+theorem lastChecks_kinds {s : Scope} {late : List (String × GoogleSql.TableKey)} : ∀ c ∈ s.lastChecks late, Adds c := by
+  intro c hc
+  obtain ⟨x, -, h⟩ := List.mem_filterMap.1 hc
+  split at h
+  · cases h
+  · obtain ⟨t, -, h⟩ := Option.bind_eq_some_iff.1 h
+    exact .check h
 
-述べていないこと: 警告に載ったノードで、実際に文が加わること。操作の文が、自分のテーブルに分割の期限を設定するとき（仮定 `w.expires = .never` が成り立たない）。変換は、そのときも警告に載せる。
+/-- 意味: スクリプト `w` の、最初の文の前に加える文が、どれも、加える文の種類（`GoogleSql.Tree.Adds`）のものであること。 -/
+def Script.FirstAdds (w : Script) : Prop := ∀ c ∈ w.first, Adds c
+
+/-- 題名: 検証の対象にする文の並びは、スクリプトから読んだ文のどれをも、その順に 1 回ずつ含み、そのほかには、Flowtract の加える、決まった種類の文だけを含む
 
 変数:
-* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
-* `i` — シェルが渡したもの全体
-* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
-* `d` — 渡された変換
-* `n` — 変換したノード
-* `b` — 場合。例: テーブルは既に在り、全件更新は求められていない
-* `w` — その場合に送るスクリプト
+* `w` — スクリプト
+* `t` — 読み取りに渡すもの
 * `s` — 最後の文の後に見えるもの
 * `cs` — 読んだ文の並び -/
-theorem step_added (h : step sha i = .done format toFile d) :
-    ∃ rep ds decls, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok decls ∧
-      ∀ n ∈ d.nodes, addedWarning n.name ∉ d.warnings → ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql tables moved snap,
-        Origin snap (deskOf ds i.responses decls (d.treeDecls decls).env tables raw) i.ages tables moved raw sql n.source ∧
-        (queryOnly raw = true ∨
-          (∀ b w s cs, Chosen (deskOf ds i.responses decls (d.treeDecls decls).env tables raw) tables moved raw b w → (raw.kind = .operation → w.expires = .never) →
-            w.commands (deskOf ds i.responses decls (d.treeDecls decls).env tables raw w.path) s cs = cs) ∧
-          (raw.kind = .operation → ∀ (s : Scope) (cs : List Command) (ws : List String), operationCommands i.ages raw tables [] (cs ++ s.lastChecks (raw.lateOn ws)) = cs)) := by
-  obtain ⟨f, ds, me, hf, hds, hm, -, -, -, -, -, -, hn⟩ := run_facts (step_done h)
-  refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn' quiet => ?_⟩
-  obtain ⟨x, hx, e, snap, -, hN, e1, -, -, e4, -, -, -, -, -, -, -, -, -, -, told⟩ := hn n hn'
-  obtain ⟨m1, -, -⟩ := hf.nodes (x.node, x.sql) (hm ▸ List.mem_map.2 ⟨x, hx, rfl⟩)
-  obtain ⟨moved, ho⟩ := hN.origin
-  have ages : f.ages = i.ages := hf.ages.1
-  rw [ages] at ho told
-  refine ⟨e.raw, by rw [hN.raw]; exact m1, e1.symm, e.sql, e.tables, moved, snap, e4 ▸ ho, ?_⟩
-  cases hq : queryOnly e.raw with
-  | true => exact .inl rfl
-  | false =>
-    have hno : mayAdd i.ages e.raw e.tables e.fading = false := by
-      cases hc : mayAdd i.ages e.raw e.tables e.fading with
-      | false => rfl
-      | true => exact absurd (told hc) (e1 ▸ quiet)
-    obtain ⟨h1, h2, h3, h4, h5, h6⟩ := mayAdd_none hno hq
-    refine .inr ⟨fun b w s cs hw hx => ?_, fun hk s cs ws => ?_⟩
-    · cases hw with
-      | table | create | update | refresh => exact Script.commands_same h1 h2 h3 (first_none h4 _) h5 cs
-      | first hk => exact Script.commands_same (hx hk) h2 h3 (first_none (n := fadingNode _ e.raw) h4 _) h5 cs
-      | again hk => exact Script.commands_same (hx hk) h2 h3 (first_none (n := fadingNode _ e.raw) h4 _) h5 cs
-    · obtain ⟨h7, h8⟩ := h6 hk
-      rw [h7, h8, show s.lastChecks [] = [] from rfl, List.append_nil]
-      exact operationCommands_same h1 h2 cs
+theorem commands_extended {w : Script} (hf : w.FirstAdds) (t : Desk) (s : Scope) (cs : List Command) : Extended cs (w.commands t s cs) := by
+  refine .before (fun c hc => .loss hc) (.withLoss (.onCopies (part := []) ?_) _)
+  have h : Extended cs (w.first ++ (cs ++ s.lastChecks w.late)) := .before hf (.after lastChecks_kinds (.refl cs))
+  exact h
+
+/-- 題名: 操作についても、検証の対象にする文の並びは、読んだ文のどれをも、その順に 1 回ずつ含み、そのほかには、Flowtract の加える、決まった種類の文だけを含む
+
+変数:
+* `ages` — 期限つきで宣言されたテーブル
+* `n` — 操作
+* `tables` — 依存先のテーブル
+* `fading` — 文が分割の期限を設定したテーブル
+* `s` — 最後の文の後に見えるもの
+* `late` — ほかの要素が宣言するキー
+* `cs` — 読んだ文の並び -/
+theorem operationCommands_extended (ages : List Schema.Table) (n : RawNode) (tables : List Schema.Table) (fading : List String) (s : Scope) (late : List (String × GoogleSql.TableKey))
+    (cs : List Command) : Extended cs (operationCommands ages n tables fading (cs ++ s.lastChecks late)) := by
+  have fold : ∀ (f : String → Schema.Expiry) (l : List String) {as : List Command}, Extended cs as →
+      Extended cs (l.foldl (fun cs t => GoogleSql.Tree.withLoss [] (f t) t none cs) as) := by
+    intro f l
+    induction l with
+    | nil => exact id
+    | cons t l ih => exact fun h => ih (.withLoss h _)
+  exact fold _ _ (fold (fun _ => .anyRow) _ (.withLoss (.after lastChecks_kinds (.refl cs)) _))
+
+/-! ## Where nothing is added -/
+
+/-- **A script of the node `n`**: of the kinds stated, everything that is added; and nothing, where the answer does not name the node (`mayAdd`). The four equations hold of every script that is chosen, by its definition. -/
+theorem script_added {ages tables : List Schema.Table} {moved fades : List String} {n : RawNode} (hq : queryOnly n = false) {w : Script} {t : Desk} (ht : t.tables = tables)
+    {own : Option GoogleSql.Tree.ScopeTable} (h1 : w.expires = n.expires ∨ w.expires = fadingExpiry fades n.name n.expires) (h2 : w.shared = n.shared) (h3 : w.late = n.late)
+    (h4 : w.first = (startOf n moved tables).first n own) (s : Scope) (cs : List Command) :
+    Extended cs (w.commands t s cs) ∧ (mayAdd ages n tables fades = false → w.commands t s cs = cs) := by
+  refine ⟨commands_extended (by unfold Script.FirstAdds; rw [h4]; exact firstChecks_kinds) t s cs, fun hm => ?_⟩
+  obtain ⟨a1, a2, a3, a4, a5, rfl, -⟩ := mayAdd_none hm hq
+  exact Script.commands_same (h1.elim (·.trans a1) (·.trans a1)) (ht ▸ a2) (h2.trans a3) (h4.trans (first_none a4 _)) (h3.trans a5) cs
+
+theorem operation_added {ages tables : List Schema.Table} {fades : List String} {n : RawNode} (hq : queryOnly n = false) (hk : n.kind = .operation) (s : Scope) (cs : List Command)
+    (ws : List String) :
+    Extended cs (operationCommands ages n tables fades (cs ++ s.lastChecks (n.lateOn ws))) ∧
+      (mayAdd ages n tables fades = false → operationCommands ages n tables fades (cs ++ s.lastChecks (n.lateOn ws)) = cs) := by
+  refine ⟨operationCommands_extended .., fun hm => ?_⟩
+  obtain ⟨a1, a2, -, -, -, rfl, a6⟩ := mayAdd_none hm hq
+  obtain ⟨rfl, a7⟩ := a6 hk
+  rw [a7, show s.lastChecks [] = [] from rfl, List.append_nil]
+  exact operationCommands_same a1 a2 cs
+
+/-- The tree of a node with the tables that its statements give an expiration, chosen so that the check of the answer speaks about them. -/
+theorem Origin.quiet {q : Prop} {snap : Bool} {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {source : GoogleSql.Tree.Stage}
+    (h : Origin snap desk ages tables moved n sql source) (told : q → ∃ fades, OriginWith snap desk ages tables moved n sql fades source ∧ mayAdd ages n tables fades = false) :
+    ∃ fades, OriginWith snap desk ages tables moved n sql fades source ∧ (q → mayAdd ages n tables fades = false) := by
+  by_cases hq : q
+  · obtain ⟨fades, h1, h2⟩ := told hq
+    exact ⟨fades, h1, fun _ => h2⟩
+  · obtain ⟨fades, h1⟩ := h
+    exact ⟨fades, h1, fun h => absurd h hq⟩
+
+theorem updates_scripted {n : RawNode} {inc : Adapter.RawIncremental} (h : n.incremental = some inc) : queryOnly n = false := by simp [queryOnly, h]
 
 end Flowtract.Translate

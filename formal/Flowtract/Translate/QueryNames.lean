@@ -54,6 +54,7 @@ theorem step_query_names {sha : ByteArray → String} {i : StepInput} {format : 
   obtain ⟨raw, hr, e, snap, -, -, sql, tables, moved, hs, hd, ho⟩ := hn n hm
   refine ⟨raw, hr, e, fun hq hi => ?_⟩
   generalize n.source = src at ho ⊢
+  obtain ⟨_, ho⟩ := ho
   cases ho with
   | query _ ha =>
     obtain ⟨r, resp, payload, m, blind, a1, a2, a3, a4, h5, -⟩ := ha

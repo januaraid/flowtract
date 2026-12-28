@@ -366,6 +366,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
   | single v s =>
     rw [hs] at ho
     generalize hS : GoogleSql.Tree.Stage.single v s = S at ho
+    obtain ⟨_, ho⟩ := ho
     cases ho with
     | only hq hk hi hj hg _ =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.single.inj hS
@@ -377,6 +378,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
   | script ns outs =>
     rw [hs] at ho
     generalize hS : GoogleSql.Tree.Stage.script ns outs = S at ho
+    obtain ⟨_, ho⟩ := ho
     cases ho with
     | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> cases hS.trans e
     | only | update | keeps => cases hS
@@ -398,6 +400,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
   | update c u rf =>
     rw [hs] at ho made
     generalize hS : GoogleSql.Tree.Stage.update c u rf = S at ho
+    obtain ⟨_, ho⟩ := ho
     cases ho with
     | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> cases hS.trans e
     | script | only | operation => cases hS
@@ -525,7 +528,7 @@ theorem step_statements (h : step sha i = .done format toFile d) {cs : List Cont
       obtain ⟨w, b1, b2, b3⟩ := node_piece h hnd a2 a5 (p n.name)
       exact ⟨w :: ws, ⟨⟨raw, a1, a2, tables, moved, b1⟩, b2, besideOf raw tables, fun m hm => (by
         obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hm
-        exact (a6 _ (besideTables_stored ht).2).1), b3⟩, h1⟩
+        exact (a6.1 _ (besideTables_stored ht).2).1), b3⟩, h1⟩
   obtain ⟨ws, hws⟩ := pick d.nodes fun _ h => h
   refine ⟨rep, ds, ws, hrep, hds, each_imp (fun h => h.1) hws, fun all E U F hF hf => ?_⟩
   have hnd := step_owns h

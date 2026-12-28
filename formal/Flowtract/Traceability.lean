@@ -141,6 +141,7 @@ import Flowtract.Translate.Replaces
 import Flowtract.Translate.Spans
 import Flowtract.Translate.Aside
 import Flowtract.Translate.Added
+import Flowtract.Translate.ColumnsRead
 
 /-!
 # Flowtract.Traceability — requirements, their conditions and the propositions that state them
@@ -2031,14 +2032,14 @@ def requirements : List Entry := [
             "比べるスクリプトは、繰り返しを回数だけ並べて書き、CALL と EXECUTE IMMEDIATE を、それが実行する文に置き換えた後のものである。宣言されたキーを確かめるために Flowtract が加えた ASSERT も、その文の 1 つとして入る（送られる SQL には無い）。",
             "スクリプトの部分のそれぞれには、その部分のために読んだ文が当たる。どれが当たるかは、読んだものから 1 通りに決まる（jobsRead_unique）。読んだ文が、書かれた文のすることを表していることは、ここでは述べない。",
             "仮定として残るもの：入力のテーブル、実行前からあるテーブル、前後の文が書くほかのテーブルの行が、宣言した列の型に合うこと、Flowtract が加える変数の名前のテーブルが実行の前に無いこと、外部の処理の答えの行が、契約の列の数を持つこと。パイプラインが失敗しえないことは、終了コード 0 から導く（verified_branches）。そこでは、入力のテーブルの内容が、実行の間に変わらないものとする。",
-            "残るテーブルについての結論（step_branches_run）は、読んだ文に Flowtract が何も書き加えないときの、その文についてのものである（commands_same、operationCommands_same）。スクリプトが読むか作るテーブルの行が期限で消えうるとき、ほかの者も書くテーブルを変えるとき、ほかのノードが宣言するキーか外部キーを、最初の文の前か最後の文の後に確かめるときは、書き加えた後の並びと、つなぐ定理は無い。文を書き加えうるノードは、答えの警告（statements_added）が必ず名前を挙げ、挙げていないノードには何も書き加えない（step_added）。操作の文が自分のテーブルに期限を設定するときだけは、step_added の仮定から外れる。step_added と step_branches_run を 1 つの定理にはしていない。"]]
+            "検証の対象にする文は、どのノードでも、読んだ文がその順に 1 回ずつと、Flowtract の加える決まった 3 種類の文（期限で消えうる行の削除、ほかの者も書くテーブルの写し、キーの確認）だけである（step_branches_run、Extended、Adds）。文を書き加えうるノードは、答えの警告（statements_added）が必ず名前を挙げ、挙げていないノードには何も書き加えない。操作の文が自分のテーブルに期限を設定するときも、同じである。残るテーブルについての結論は、何も書き加えないときの、その文についてのものである。書き加えたときに、分岐をたどる実行を、書き加えた後の並びも許すことを述べる定理は無い。"]]
           trust := "条件の式の木が、書かれた条件を BigQuery が読む意味であること。変数の名前と、変数のテーブルの対応。"
           scene := some {
             who := "条件に合わなければ RAISE で止めるスクリプトを検証するデータ開発者"
             situation := "条件が NULL になる入力で、どちらの分岐に進むと扱われるのかが気になる"
             wants := "NULL の条件を、BigQuery と同じように TRUE でないとして扱い、進む分岐を取り違えていないと分かる" } },
         statements := [``Flowtract.GoogleSql.Tree.item_aimed, ``Flowtract.GoogleSql.Tree.Aim.permits, ``Flowtract.Translate.truths_declared, ``Flowtract.GoogleSql.Tree.when_open, ``Flowtract.GoogleSql.Tree.gated_holds, ``Flowtract.GoogleSql.Tree.set_shut,
-          ``Flowtract.GoogleSql.Tree.written_permits, ``Flowtract.Translate.step_branches, ``Flowtract.GoogleSql.Tree.jobsRead_unique, ``Flowtract.GoogleSql.Tree.Parts.exactly_does, ``Flowtract.Translate.step_branches_run, ``Flowtract.Translate.step_added,
+          ``Flowtract.GoogleSql.Tree.written_permits, ``Flowtract.Translate.step_branches, ``Flowtract.GoogleSql.Tree.jobsRead_unique, ``Flowtract.GoogleSql.Tree.Parts.exactly_does, ``Flowtract.Translate.step_branches_run,
           ``Flowtract.Verify.verified_branches] },
       { title := "1 つの値か 1 回の問い合わせから複数の変数に値を入れる文は、書き直しても、どの変数にも、その場所の値を許す",
         description := {
@@ -4285,9 +4286,9 @@ def requirements : List Entry := [
             { what := "既存のテーブルの分割と列の並びが宣言とクエリのとおりで、複製のジョブがすべて成功すること"
               how := "テーブルの定義と、dbt の実行結果で確かめる" }]
           technical := "文を書くのが上の場合だけであることは dbtStatement_copied、1 つずつ置き換えた結果がまとめて置き換えた結果と同じ行を持つことは copyAll_replaces が、行の一覧とそのパーティションについて述べる。分割の値が NULL か 1000 年より前の行があると、dbt は複製のジョブを書けない。検証では、文に加えた ASSERT の失敗として現れ、正常な実行の証明で除く必要がある。"
-          limits := "送る文が、新しい行の属する分割だけを置き換えることは、変換のたびに形を確かめ、step_replaces が、成功する実行について述べる。分割の列と、新しい行の列の対応は、渡されたノードの出力の列の名前から決まる。形が違えば、Flowtract 自身の失敗として止まる。期限で消える行、写し、キーの確認の文が加わったときの全体の結果は述べず、そのノードは答えの警告（statements_added）が挙げる（step_added）。分割が NULL の古い行は残る。ジョブの途中の、一部だけが置き換わった状態は扱わない。"
+          limits := "送る文が、新しい行の属する分割だけを置き換えることは、変換のたびに形を確かめ、step_replaces が、成功する実行について述べる。分割の列と、新しい行の列の対応は、渡されたノードの出力の列の名前から決まる。その名前の元になる、最後の文の後に見えるテーブルの列は、読んだ文が作る列と、順序まで同じである（step_scope_columns）。形が違えば、Flowtract 自身の失敗として止まる。その形は、Flowtract の書いた文に解析器が返す木で決まるので、違うことが無いとは証明していない。期限で消える行、写し、キーの確認の文が加わったときの全体の結果は述べず、そのノードは答えの警告（statements_added）が挙げる（step_replaces の Extended）。分割が NULL の古い行は残る。ジョブの途中の、一部だけが置き換わった状態は扱わない。"
           trust := "複製のジョブが、名前の示すパーティションだけを、中間テーブルの同じパーティションで置き換えること。" },
-        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.Translate.step_replaces] },
+        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.Translate.step_replaces, ``Flowtract.Translate.step_scope_columns] },
       { title := "dbt の microbatch のモデルは、成果物に無い期間の条件を本文から組み立て、どの期間のバッチについても検証し、組み立てられなければ対応範囲外とする",
         description := {
           summary := "dbt は、microbatch のモデルを期間ごとのバッチに分け、バッチのたびに、event_time の宣言されたテーブルを、その期間の行だけに絞って読む。この条件も、どのバッチを実行するかも、コンパイル結果には無い。Flowtract は、書かれた本文から、条件の付いたクエリを組み立てる。条件を除くとコンパイル結果のコードと同じになることを確かめ、期間は、値の分からない変数とする。"

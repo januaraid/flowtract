@@ -1,3 +1,4 @@
+import Flowtract.Translate.Added
 import Flowtract.GoogleSql.Tree.Script.Starts
 import Flowtract.Translate.Branches
 import Flowtract.Translate.Sends
@@ -368,11 +369,11 @@ theorem queryOnly_steady {n : RawNode} (h : queryOnly n = true) : n.incremental 
 
 /-- What a node sends in a case is its query, or a script whose jobs were read and whose branches were checked. -/
 theorem node_scripts (h : step sha i = .done format toFile d) {desk : String → Desk} (hdesk : ∀ path, (desk path).tables = tables) {ages : List Schema.Table} {sql : String}
-    {snap : Bool} {n : CoreNode} (hn : n ∈ d.nodes) (hname : raw.name = n.name) (ho : Origin snap desk ages tables moved raw sql n.source)
+    {snap : Bool} {n : CoreNode} (hn : n ∈ d.nodes) (hname : raw.name = n.name) {fades : List String} (ho : OriginWith snap desk ages tables moved raw sql fades n.source)
     (hbe : ∀ w ∈ raw.beside, w ∉ d.trees.names) (b : GoogleSql.Core.Branch) :
     ((∃ ns, n.source.nodes n.name b = ns ∧ ∀ y ∈ ns, y.gate = none) ∧ OneQuery snap desk tables moved raw sql n.source) ∨
     ∃ t before texts cs start outs cs' names, OfJobs desk ages tables moved raw b t before texts cs (.script start outs cs' names) ∧ before.vars = [] ∧ t.follows before texts = true ∧
-      outs.map (·.2) = n.source.left n.name ∧
+      outs.map (·.2) = n.source.left n.name ∧ (GoogleSql.Tree.Extended cs cs' ∧ (mayAdd ages raw tables fades = false → cs' = cs)) ∧
       ∀ T its, Around.Held T its raw tables → (∀ m ∈ n.source.names n.name, its.lookup m = none) →
         (n.source.isUpdate = true → b.present = true → GoogleSql.Tree.Fits (n.columns.map (·.2)) (T n.name) ∧ Laid T n.name (n.columns.map (·.2)).length) →
         Standing T its (n.source.names n.name ++ besideOf raw tables) (n.source.nodes n.name b) before start outs cs' names := by
@@ -395,7 +396,7 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
     | only hq hk hi hj hg =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.single.inj hS
       obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, hf, -⟩ := hg
-      exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hj) h1, rfl, hf, rfl, fun T its hh hits _ =>
+      exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hj) h1, rfl, hf, rfl, script_added (moved := moved) hq (hdesk _) (own := _) (.inl rfl) rfl rfl rfl _ _, fun T its hh hits _ =>
         ⟨.script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm), starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
     | query hq ha => exact .inl ⟨⟨_, rfl, fun y hy => (by rw [← hS] at hy; cases List.mem_singleton.1 hy; rfl)⟩, queryOnly_steady hq, .inl ⟨hq, _, _, ha, rfl⟩⟩
     | view _ hk hi ho => exact .inl ⟨⟨_, rfl, fun y hy => (by rw [← hS] at hy; cases List.mem_singleton.1 hy; rfl)⟩, hi, .inr ⟨hk, _, ho, rfl⟩⟩
@@ -419,11 +420,11 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
     | script hq hk hi hj hg =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
       obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, hf, -⟩ := hg
-      exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hj) h1, rfl, hf, rfl, fun T its hh hits _ =>
+      exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hj) h1, rfl, hf, rfl, script_added (moved := moved) hq (hdesk _) (own := _) (.inl rfl) rfl rfl rfl _ _, fun T its hh hits _ =>
         ⟨.script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm), starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
     | @operation texts cs s ws ns ms t hq hk hi hj hjobs ht hown hf =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
-      refine .inr ⟨_, _, _, _, _, _, _, ms, .operation (ws := ws) hk hi hj hjobs, rfl, hf, rfl, fun T its hh _ _ => ⟨?_, starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
+      refine .inr ⟨_, _, _, _, _, _, _, ms, .operation (ws := ws) hk hi hj hjobs, rfl, hf, rfl, operation_added hq hk _ _ _, fun T its hh _ _ => ⟨?_, starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
       refine .tables ht (fun o ho => ?_) fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)
       obtain ⟨h1, h2⟩ := List.mem_filter.1 ho
       refine List.mem_filter.2 ⟨?_, h2⟩
@@ -459,7 +460,7 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
       by_cases hrf : b.refresh = true ∧ inc.fullRefresh = .allowed
       · obtain ⟨r, rfl⟩ := Option.isSome_iff_exists.1 (hall hrf.2)
         obtain ⟨-, ts, h1, s3, cs, ms, h2, h3, -, -, -, -, -, -, hf, -⟩ := hr r rfl
-        refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.refresh hi hrf.1 hrf.2 hj hcr ho h1) h2, rfl, hf, rfl, fun T its hh hits _ => ⟨?_, starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
+        refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.refresh hi hrf.1 hrf.2 hj hcr ho h1) h2, rfl, hf, rfl, script_added (moved := moved) (updates_scripted hi) (hdesk _) (own := _) (.inl rfl) rfl rfl rfl _ _, fun T its hh hits _ => ⟨?_, starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
         simp only [GoogleSql.Tree.Stage.nodes, hrf.1, ↓reduceIte, Option.getD_some]
         exact .script h3 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)
       · have hnodes : (GoogleSql.Tree.Stage.update c u rf).nodes raw.name b = if b.present then u else c := by
@@ -474,7 +475,7 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
         cases hb : b.present with
         | true =>
           obtain ⟨s2, cs, ms, h2, h3, -, -, -, -, -, -, hf, -⟩ := hu
-          refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.update hi hrf hb hj hcr ho ht) h2, rfl, hf, rfl, fun T its hh hits hT => ?_⟩
+          refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.update hi hrf hb hj hcr ho ht) h2, rfl, hf, rfl, script_added (moved := moved) (updates_scripted hi) (hdesk _) (own := _) (.inl rfl) rfl rfl rfl _ _, fun T its hh hits hT => ?_⟩
           obtain ⟨hT1, hT2⟩ := hT rfl rfl
           rw [← htypes] at hT1 hT2
           simp only [↓reduceIte]
@@ -482,7 +483,7 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
             starts_own (hdesk _) (apart hf) hh ⟨hits _ List.mem_cons_self, hT2⟩ (own_names _).1 (own_names _).2.1 (own_names _).2.2⟩
         | false =>
           obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, hf, -⟩ := hcr
-          refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.create hi hrf hb hj) h2, rfl, hf, rfl, fun T its hh hits _ => ?_⟩
+          refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.create hi hrf hb hj) h2, rfl, hf, rfl, script_added (moved := moved) (updates_scripted hi) (hdesk _) (own := _) (.inl rfl) rfl rfl rfl _ _, fun T its hh hits _ => ?_⟩
           simp only [Bool.false_eq_true, ↓reduceIte]
           exact ⟨.script h3 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm), starts_beside (hdesk _) (apart hf) hh rfl rfl (.inr ⟨mine, rfl⟩)⟩
     | @keeps texts fading c s own u s2 hq hk hi hj hcr ho hm hu hfa =>
@@ -496,7 +497,7 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
       | true =>
         have hu' := hu
         obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, hf, -⟩ := hu
-        refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.again hk hi hb hj hcr ho hu' fun t ht => hfa t (List.mem_append_right _ ht)) h2, rfl, hf, rfl, fun T its hh hits hT => ?_⟩
+        refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.again hk hi hb hj hcr ho hu' fun t ht => hfa t (List.mem_append_right _ ht)) h2, rfl, hf, rfl, script_added (moved := moved) hq (hdesk _) (own := _) (.inr rfl) rfl rfl rfl _ _, fun T its hh hits hT => ?_⟩
         obtain ⟨hT1, hT2⟩ := hT rfl rfl
         rw [← htypes] at hT1 hT2
         simp only [↓reduceIte]
@@ -505,7 +506,7 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
       | false =>
         have hc' := hcr
         obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, hf, -⟩ := hcr
-        refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.first hk hi hb hj hc' fun t ht => hfa t (List.mem_append_left _ ht)) h2, rfl, hf, rfl, fun T its hh hits _ => ?_⟩
+        refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.first hk hi hb hj hc' fun t ht => hfa t (List.mem_append_left _ ht)) h2, rfl, hf, rfl, script_added (moved := moved) hq (hdesk _) (own := _) (.inr rfl) rfl rfl rfl _ _, fun T its hh hits _ => ?_⟩
         simp only [Bool.false_eq_true, ↓reduceIte]
         exact ⟨.script h3 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm), starts_beside (hdesk _) (apart hf) ⟨hh.beside, hh.vars⟩ rfl rfl (.inr ⟨mine, rfl⟩)⟩
 

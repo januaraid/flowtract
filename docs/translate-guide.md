@@ -476,7 +476,7 @@ FLOAT64 の値を持つ変数（STRUCT のフィールドや配列の要素に�
   `CREATE OR REPLACE TEMP PROCEDURE p` のように、一時的な手続きの名前にデータセットが無ければ、BigQuery と同じように断る（4）。
   本体が、本体の外で作る一時テーブルか一時関数、または、後で作る手続きを使っていれば断る（4）。BigQuery は、手続きを作るときに本体を確かめ、これをエラーにする。引数の後に `OPTIONS (strict_mode = false)` を書けば、本体は確かめられず、扱える。
   本体の `RETURN` は、その手続きだけを終わらせ、本体で最後に実行される文なら書ける。本体の中で作る一時関数も断る。
-- `BEGIN TRANSACTION` と、`COMMIT TRANSACTION` か `ROLLBACK TRANSACTION`。`ROLLBACK` は、`BEGIN` からそこまでの文が書いたテーブルの行を、`BEGIN` の時のものに戻す。その間に、テーブルを作るか消す文か、変数の値を変える文があれば断る。`OUT` か `INOUT` の引数がある手続きの呼び出しも、その間にあれば断る。書いたテーブルに、値を扱えない型の列があるときも断る。間に書けるのは、問い合わせ、行を変える文、変数の文、一時テーブルの作成と削除だけ。
+- `BEGIN TRANSACTION` と、`COMMIT TRANSACTION` か `ROLLBACK TRANSACTION`。`ROLLBACK` は、`BEGIN` からそこまでの文が書いたテーブルの行を、`BEGIN` の時のものに戻す。その間に、テーブルを作るか消す文か、変数の値を変える文があれば断る。トランザクションの中で列を変えたテーブルも、`ROLLBACK` では戻せないので断る。`OUT` か `INOUT` の引数がある手続きの呼び出しも、その間にあれば断る。書いたテーブルに、値を扱えない型の列があるときも断る。間に書けるのは、問い合わせ、行を変える文、変数の文、一時テーブルの作成と削除だけ。
   トランザクションの中では、`CURRENT_TIMESTAMP`・`CURRENT_DATE`・`CURRENT_TIME` は `BEGIN` の時点、`CURRENT_DATETIME` は文の始まりの時点を使う。1 つのトランザクションで両方を使うと断る。
 - それ以外の手続きの `CALL` と、計算できない文字列の `EXECUTE IMMEDIATE` は、その**効果のすべて**を契約で宣言したときだけ扱う（`docs/external-contracts.md` 2.1 節）。テーブルの行だけを変えるなら `gives := .table`、テーブルを作るか作り直すなら `gives := .newTable` と書く。前者では、テーブルの列、`NOT NULL`、長さ、既定の値、分割などは、前のまま残る。
   宣言が無ければ、欠けている契約として断る（4）。

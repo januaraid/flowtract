@@ -97,18 +97,21 @@ theorem Delivered.Sound.regular {cs : List ContractDecl} (h : d.Sound cs) (p : S
 
 /-- **The nodes of a delivered translation permit what the scripts do along their branches.**
 
-題名: 渡された変換のどのノードのスクリプトについても、分岐に沿って許される終わり方は、検証の対象にした文の並びでも許される
+題名: 渡された変換のどのノードでも、検証の対象にした文は、スクリプトから読んだ文と、Flowtract の加える決まった種類の文だけであり、加える文が無ければ、スクリプトの分岐に沿って許される終わり方は、その並びでも許される
 
 検証の対象にした文の並びは、条件を変数に入れて、分岐を無くしたものである。スクリプトが分岐に沿って成功して終わりうるなら、並びも、同じ行を残して成功しうる。並びが失敗しえないなら、スクリプトも、
 どの文も読まない変数か一時テーブルへの書き込みのほかでは、失敗しえない。条件が変数を読むだけのスクリプトも含む。
 
-仮定のうち、スクリプトについてのものは、期限で消える行、写し、キーの確認のために文が加わっていないこと（`all = cmds`。`commands_same`、`operationCommands_same`）だけである。パイプラインが失敗しえないことは、
+検証の対象にした文の並び `all` は、読んだ文 `cmds` のどれをも、その順に 1 回ずつ含み、そのほかには、Flowtract の加える文だけを含む（`GoogleSql.Tree.Extended`）。加える文は、期限で消えうる行の削除、ほかの要素も
+書くテーブルの写し、キーの確認の 3 種類である（`GoogleSql.Tree.Adds`）。変換の警告が、文を書き加えうると述べていないノードでは、何も加わらない（`all = cmds`）。
+
+分岐に沿った実行についての仮定のうち、スクリプトについてのものは、加えた文が無いこと（`all = cmds`）だけである。パイプラインが失敗しえないことは、
 検証が成立したときに成り立つ（`Verify.verified_branches`）。ほかの仮定は、実行の前のテーブルと、外部の処理についてのものである。
 
 どの場合にも、`tables`（文から見えるテーブル）と `moved`（名前を後の内容へ替えたノード）は、渡されたノードを作ったときのものである（`Origin`）。スクリプトの無いノードは、
 送るものが 1 つの問い合わせだけである（`OneQuery`）。
 
-述べていないこと: スクリプトが、どの文にも結果のある実行を持つこと。分岐に沿った実行に、結果の無い文があれば、その実行については何も述べない。
+述べていないこと: 警告に載ったノードで、実際に文が加わること。文の加わったスクリプトの、分岐に沿った実行。スクリプトが、どの文にも結果のある実行を持つこと。分岐に沿った実行に、結果の無い文があれば、その実行については何も述べない。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -127,6 +130,7 @@ theorem step_branches_run (h : step sha i = .done format toFile d) {cs : List Co
       ∃ t before texts cmds start outs all names,
         OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
+        GoogleSql.Tree.Extended cmds all ∧ (addedWarning n.name ∉ d.warnings → all = cmds) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
@@ -136,11 +140,13 @@ theorem step_branches_run (h : step sha i = .done format toFile d) {cs : List Co
   obtain ⟨rep, ds, cs', -, hrep, hds, hc', facts⟩ := node_facts h
   cases hc'.symm.trans hc
   have hn : n ∈ d.nodes := hl ▸ List.mem_append_right _ List.mem_cons_self
-  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, -, -, -, -, -, -, -, a6⟩ := facts n hn
+  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, -, -, -, -, -, -, -, a6, told⟩ := facts n hn
   refine ⟨rep, ds, hrep, hds, raw, a1, a2, sql, snap, tables, moved, a4, a5, ?_⟩
-  rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 (fun w hw => (a6 w hw).1) (p n.name) with ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, h2, h3, h4, h5⟩
+  -- where the answer does not name the node, the tables its statements give an expiration are none
+  obtain ⟨fades, a5, quiet⟩ := a5.quiet told
+  rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 (fun w hw => (a6 w hw).1) (p n.name) with ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, h2, h3, h4, ⟨h6, h7⟩, h5⟩
   · exact .inl ⟨h1, h2⟩
-  refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, fun con E U F hF hf hb hv hE its hits hall normal M0 => ?_⟩
+  refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, h6, fun hw => h7 (quiet hw), fun con E U F hF hf hb hv hE its hits hall normal M0 => ?_⟩
   subst hall
   obtain ⟨s, hjobs⟩ := h1.jobs
   -- the names of the nodes before this one

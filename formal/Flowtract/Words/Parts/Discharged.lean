@@ -7,6 +7,7 @@ import Flowtract.Translate.Replaces
 import Flowtract.Translate.Spans
 import Flowtract.Translate.Aside
 import Flowtract.Translate.Added
+import Flowtract.Translate.ColumnsRead
 
 /-!
 # Flowtract.Words.Parts.Discharged — words for what is proved of a delivered translation as a whole
@@ -42,9 +43,15 @@ reading_phrase diAddedWarning (n : String) : "ノード{n}に、文を書き加�
 reading_phrase diHeldWarning (n w : String) : "ノード{n}が、テーブル{w}の実行の前の内容を読むという警告" := Translate.heldWarning n w
 reading_phrase diLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}の作るテーブルか、{ts}のどれかの行が、期限で消えるかどうか" := Translate.loses n ts
 
+reading_phrase diExtended (cs all : List Tree.Command) : "{all}は、{cs}のどの文も、その順に 1 回ずつ含み、そのほかには、Flowtract の加える決まった種類の文だけを含む"
+    note "加える文は、期限で消えうる行の削除、ほかの要素も書くテーブルの写し、キーの確認の 3 種類。文が読むか変えるテーブルを、写しか、行の欠けうるものに替えたものも、その文に数える。" := Tree.Extended cs all
+reading_phrase diColumnNames (s : Tree.Scope) (n : String) : "{s}で見えるテーブル{n}の、列の名前の並び" note "見えなければ「なし」。" := s.columnNames n
+reading_phrase diColumnsAfter (n : String) (now : Option (List String)) (cs : List Tree.Command) : "列の名前が{now}であるテーブル{n}の、{cs}の後の、列の名前の並び" note "無ければ「なし」。" := Tree.columnsAfter n now cs
+reading_phrase diNoSaved (n : String) : "{n}は、ROLLBACK のために行を控えるテーブルの名前でない" := Tree.NoSaved n
+
 reading_names Flowtract.Translate.step_aside : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_aside_told : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
-reading_names Flowtract.Translate.step_added : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_scope_columns : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_spans : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_hands : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_replaces : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"

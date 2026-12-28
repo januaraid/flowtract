@@ -1,4 +1,4 @@
-import Flowtract.Translate.Sends
+import Flowtract.Translate.Added
 
 /-!
 # The update of a delivered translation replaces exactly the declared partitions
@@ -74,15 +74,19 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
           Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw n.source (p n.name) (.script start [(n.name, GoogleSql.Core.after n.name)] all ms) ∧
           jobsOf raw (n.columns.map (·.1)) .incremental = .ok texts ∧ Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 before texts cmds s ∧
           swapOf n.name (n.columns.map (·.1)) q cmds = some x ∧
+          GoogleSql.Tree.Extended cmds all ∧ (addedWarning n.name ∉ d.warnings → all = cmds) ∧
           (all = cmds → ∀ (E : RunWorld) (T : GoogleSql.Tree.Tables) its fin,
             let M := withMeaning (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) ms cmds
             Script.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] M (fin, none) → x.Replaces (E.env n.name) (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] M fin) := by
   obtain ⟨rep, ds, cs', -, hrep, hds, hc', facts⟩ := node_facts h
   cases hc'.symm.trans hc
-  obtain ⟨raw, a1, snap, -, a2, -, -, a3, -, sql, tables, moved, -, a5, -⟩ := facts n hn
+  obtain ⟨raw, a1, snap, -, a2, -, -, a3, -, sql, tables, moved, -, a5, -, -, -, -, -, -, -, -, -, told⟩ := facts n hn
   refine ⟨rep, ds, hrep, hds, raw, a1, a2, tables, moved, fun q inc hq hinc hb hr => ?_⟩
-  rw [← a2] at hb hr ⊢
-  generalize deskOf ds i.responses cs (d.treeDecls cs).env tables raw = desk at a5 ⊢
+  obtain ⟨fades, a5, quiet⟩ := a5.quiet told
+  clear told
+  rw [← a2] at hb hr quiet ⊢
+  have htables : (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental").tables = tables := rfl
+  generalize deskOf ds i.responses cs (d.treeDecls cs).env tables raw = desk at a5 htables ⊢
   have made : ∀ {c u rf}, n.source = .update c u rf → ∃ y ∈ c, y.name = GoogleSql.Core.after n.name ∧ y.stmt.output.map (·.1) = n.columns.map (·.1) := fun hs => by
     have := step_made h n hn (by rw [hs]; nofun) fun _ => ⟨false, false⟩
     rw [hs] at this
@@ -115,6 +119,8 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
     have e3 : w.before.target = raw.name := by rw [hw]; rfl
     have e4 : w.final = GoogleSql.Core.after raw.name := by rw [hw]; rfl
     rw [← hw] at h2 h3 chosen
+    have added := script_added (ages := i.ages) (moved := moved) (fades := []) (n := raw) (w := w) (t := desk "incremental") (own := some own) (updates_scripted hi) htables
+      (.inl (by rw [hw]; rfl)) (by rw [hw]; rfl) (by rw [hw]; rfl) (by rw [hw]; rfl) s2 cmds
     clear hw h4
     have hlen := scriptNodes_length h3
     have sends := Sends.script (ages := i.ages) (source := .update c u rf) chosen h2 hlen (GoogleSql.Tree.nodes_together h3)
@@ -122,9 +128,9 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
     rw [e1, e2] at h2
     rw [e1] at hlen
     rw [named] at ht hx
-    generalize w.commands (desk "incremental") s2 cmds = all at sends hlen
+    generalize w.commands (desk "incremental") s2 cmds = all at sends hlen added
     generalize w.start = start at sends
-    refine ⟨start, all, ms, w.before, texts, cmds, s2, x, sends, ht, h2, hx, ?_⟩
+    refine ⟨start, all, ms, w.before, texts, cmds, s2, x, sends, ht, h2, hx, added.1, fun hq => added.2 (quiet hq), ?_⟩
     intro hall E T its fin M hrun
     have hsnd : M.map (·.2) = cmds := by
       refine List.map_snd_zip ?_

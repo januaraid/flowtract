@@ -59,6 +59,7 @@ theorem step_hands {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
     | true => have := (a3 rfl).2.1; rw [hk] at this; cases this
   subst hsnap
   generalize n.source = source at a5 ⊢
+  obtain ⟨_, a5⟩ := a5
   cases a5 with
   | @query s q _ _ hh =>
     obtain ⟨c, c1, c2, ⟨ps, c3, c4⟩, c5⟩ := handsOver_ok hh hx

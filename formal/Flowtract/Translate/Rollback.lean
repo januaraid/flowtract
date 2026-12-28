@@ -141,8 +141,11 @@ theorem end_original {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} 
   · rename_i ss _ _ e
     obtain ⟨y, h2, h3⟩ := bind_ok.1 h1
     cases h3
-    cases h2
-    exact ⟨ss, e, withoutBeside_copies fun s => ⟨_, _, _, rfl⟩⟩
+    unfold Scope.backs at h2
+    split at h2
+    · cases h2
+      exact ⟨ss, e, withoutBeside_copies fun s => ⟨_, _, _, rfl⟩⟩
+    · cases h2
   · obtain ⟨y, h2, -⟩ := bind_ok.1 h1; cases h2
 
 end Flowtract.GoogleSql.Tree
