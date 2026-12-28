@@ -346,6 +346,41 @@ def expiresAt? (ws : List Word) : Option String := do
   let r ← afterWords ["set", "options"] x.2
   if setsOption ["partition_expiration_days", "expiration_timestamp"] r then some x.1 else none
 
+/-- 意味: 語の並び `ws`（文の `OPTIONS` の語から後）にある、設定 `opt` のそれぞれの値。値が、小数点を 1 つまで持つ数か 1 つの語で書かれていれば、その文字列。ほかの書き方では「なし」。 -/
+def optionValues (opt : String) (ws : List Word) : List (Option String) :=
+  let ends (c : Char) : Bool := c == ',' || c == ')'
+  (suffixes (ws.takeWhile (· != .sign ';'))).filterMap fun
+    | w :: .sign '=' :: v => if !(w.is opt || w == .name opt) then none else some (match v with
+        | .word a :: .sign '.' :: .word b :: .sign c :: _ => if ends c then some (a ++ "." ++ b) else none
+        | .word a :: .sign c :: _ => if ends c then some a else none
+        | _ => none)
+    | _ => none
+
+/-- A statement inside another one (a branch, the body of a procedure, the constant text of `EXECUTE IMMEDIATE`) counts as well.
+
+意味: ノード自身の SQL の文字列にある、ノードのテーブルの `ALTER TABLE … SET OPTIONS` のそれぞれの、`OPTIONS` の語から後。テーブルの名前がここで分からない文は、含まない。 -/
+def RawNode.altered (n : RawNode) : List (List Word) :=
+  ((n.runs.sqls.map (·.2)).eraseDups.filter fun t => let s := t.toLower; ["alter", "options"].all fun k => (s.splitOn k).length > 1).flatMap fun t => (keyStatements 2 t).flatMap fun s => s.2.flatMap fun ws =>
+    (suffixes ws).filterMap fun r => do
+      let x ← ([["alter", "table", "if", "exists"], ["alter", "table"]].findSome? (afterWords · r)).bind pathAt
+      let o ← afterWords ["set"] x.2
+      if o.head?.any (·.is "options") && (fullNames [n.name] x.1).contains n.name then some o else none
+
+/-- **What a statement of the node sets counts as a setting of its table.** Such a setting holds from the statement on; it is taken to hold in the whole run and in every kind of run, which
+allows for more: more rows can go, and more statements need a filter. What the texts do not show here (a computed value, a name that is not written out) is found when the statements
+are read, and refused there (`Translate.checkScopes`).
+
+意味: ノード `n` に、ノード自身の文がそのテーブルに付ける設定を加えたもの。期限は、設定に書かれたものと、文の書くもののうち、早いもの（`Schema.Expiry.sooner`）。NULL で無くす文と、絞り込みの要求を FALSE か NULL で外す文は、設定に書かれたものを変えない。
+操作とビューでは、何も変えない。 -/
+def RawNode.withAlters (n : RawNode) : RawNode :=
+  let os := if n.kind == .table || n.kind == .incremental then n.altered else []
+  let split := n.layout.find? (·.splits.isSome)
+  let null (v : Option String) (ks : List String) : Bool := v.any fun s => ks.contains s.toLower
+  { n with
+    expires := ((os.flatMap (optionValues "partition_expiration_days")).filter (!null · ["null"])).foldl
+      (fun e d => e.sooner (.ofDays (split.bind fun c => c.unit.map (c.name, ·)) d)) n.expires
+    filterOn := n.filterOn.or (if (os.flatMap (optionValues "require_partition_filter")).any (!null · ["null", "false"]) then split.map (·.name) else none) }
+
 /-- A default expiration holds for every table made in the dataset afterwards.
 
 意味: 語の並びの先頭の文が、データセットに、テーブルの期限の既定の値を決めるか、消したデータセットを戻すなら、そのデータセットの名前。 -/

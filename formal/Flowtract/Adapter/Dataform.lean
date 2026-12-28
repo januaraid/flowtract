@@ -699,7 +699,7 @@ def clauseProblems (t : Json) : List (String × String) :=
 /-- 意味: テーブルを作る文の、`partition by` と `cluster by` が挙げる列。ビューには書かれない。 -/
 def layoutOf (t : Json) : List LayoutColumn :=
   if kindOf t = .view then []
-  else (((bigqueryOf t).getStr? "partitionBy").bind fun s => (partitionBy? s).map fun p => (⟨p.1, partitionTypes s, some p.2.isSome⟩ : LayoutColumn)).toList ++
+  else (((bigqueryOf t).getStr? "partitionBy").bind fun s => (partitionBy? s).map fun p => (⟨p.1, partitionTypes s, some p.2.isSome, p.2⟩ : LayoutColumn)).toList ++
     clusterColumns (textsOf (bigqueryOf t) "clusterBy")
 
 /-- 意味: テーブルを作る文の `OPTIONS` に書かれる設定の、名前と値の文字列。ツールの書く順。受け付けない値のもの（`optionProblems` などが断る）は除く。

@@ -18,7 +18,8 @@ reading_noun knLayoutColumn : "句が挙げる列" note "テーブルを作る�
 reading_phrase knLayoutName (c : Adapter.LayoutColumn) : "{c}の名前" := c.name
 reading_phrase knLayoutTypes (c : Adapter.LayoutColumn) : "{c}に句が受け付ける型の名前の一覧" := c.types
 reading_phrase knLayoutSplits (c : Adapter.LayoutColumn) : "{c}で、日付か時刻で分割するかどうか" note "整数の範囲で分割するなら偽。クラスタ化の句の列なら値なし。" := c.splits
-reading_phrase knLayoutMk (n : String) (ts : List String) (b : Option Bool) : "名前：{n}、受け付ける型：{ts}、日付か時刻での分割：{b}からなる、句が挙げる列" := Adapter.LayoutColumn.mk n ts b
+reading_phrase knLayoutMk (n : String) (ts : List String) (b : Option Bool) (u : Option Schema.PartitionUnit) : "名前：{n}、受け付ける型：{ts}、日付か時刻での分割：{b}、分割の単位：{u}からなる、句が挙げる列" := Adapter.LayoutColumn.mk n ts b u
+reading_phrase knLayoutUnit (c : Adapter.LayoutColumn) : "{c}で日付か時刻で分割するときの、分割の単位" := c.unit
 reading_phrase knClauses (n : Adapter.RawNode) : "{n}のテーブルを作る文の、列の一覧の後に書かれる、分割とクラスタ化の句" := n.clauses
 reading_phrase knOptions (n : Adapter.RawNode) : "{n}のテーブルかビューを作る文の OPTIONS に書く設定の、名前と値の一覧" := n.options
 reading_phrase knUncompared (m : Proto.Msg) : "答え{m}から、契約と比べるために書き足した設定を除いたもの"

@@ -1714,6 +1714,9 @@ Japanese, the build stops here. -/
 #guard ([GoogleSql.Tree.grantEffect, GoogleSql.Tree.optionEffect, GoogleSql.Tree.alterEffect].map (GoogleSql.Tree.passedNote "GRANT a TO b: c" "p.d.t") ++
     [GoogleSql.Tree.fadeNote "ALTER TABLE SET OPTIONS (partition_expiration_days = 3)" "p.d.t", GoogleSql.Tree.historyNote "p.d.t",
       GoogleSql.Tree.passedNote "ALTER TABLE SET OPTIONS (partition_expiration_days = NULL)" "p.d.t" GoogleSql.Tree.clearEffect,
+      GoogleSql.Tree.demandNote "ALTER TABLE SET OPTIONS (require_partition_filter = TRUE)" "p.d.t", GoogleSql.Tree.leavesNote "ALTER TABLE SET OPTIONS (expiration_timestamp = …)" "p.d.t",
+      GoogleSql.Tree.passedNote "ALTER TABLE SET OPTIONS (require_partition_filter = FALSE)" "p.d.t" GoogleSql.Tree.undemandEffect,
+      GoogleSql.Tree.passedNote "ALTER TABLE SET OPTIONS (expiration_timestamp = NULL)" "p.d.t" GoogleSql.Tree.stayEffect,
       GoogleSql.Tree.absentNote "ALTER TABLE DROP COLUMN x" "p.d.t",
       GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" true true, GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" true false,
       GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" false true, GoogleSql.Tree.alterNote "ALTER TABLE DROP COLUMN x" "p.d.t" false false]).all fun n =>

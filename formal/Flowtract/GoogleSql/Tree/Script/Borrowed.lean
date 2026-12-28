@@ -40,7 +40,7 @@ theorem inherited_borrows {s : Scope} {what name source : String} {cols : List (
           · cases hx
 
 theorem began_unseen (s : Scope) (n : String) (os : List RawOption) (x : String) : (s.began n os).unseen x = s.unseen x := by
-  unfold Scope.began Scope.fades; dsimp only; split <;> split <;> rfl
+  unfold Scope.began Scope.fades; dsimp only; split <;> rfl
 
 theorem made_borrows {l : List String} {s : Scope} {c : Prop} [Decidable c] {asks temp : Bool} {n : String} {w : Option SplitForm} {t : ScopeTable} {filter timed : Bool} {laid : SplitForm}
     (h : l ⊆ s.borrows) : l ⊆ (if c then s else ((s.needing filter timed laid).replacing asks temp n w).withTable t).borrows := by

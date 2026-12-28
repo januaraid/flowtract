@@ -169,7 +169,7 @@ theorem kept_at {desk : String → Desk} {e : Done} {tables : List Schema.Table}
     {path : String} {before : Scope} {texts : List String} (ht : Sent desk (aroundTables e.raw tables) e.raw path before texts) (t : String) (k : TableKey) :
     ∃ cs s, Jobs (desk path) 0 before texts cs s ∧ s.keys ∈ e.keys ∧ (e.asksIn t k s.keys = true → KeptAt desk e.raw path before texts t k) := by
   obtain ⟨cs, s, hj, hk, -⟩ := hn.2 path before texts ht
-  obtain ⟨cs', s', own, hj', ⟨ex, extra, scopes, -, hm, hc⟩, -⟩ := hp path before texts ht
+  obtain ⟨cs', s', own, hj', ⟨ex, extra, scopes, -, -, hm, hc⟩, -⟩ := hp path before texts ht
   obtain ⟨rfl, rfl⟩ := hj.unique hj'
   obtain ⟨-, -, -, -, hg, hs⟩ := checkScopes_ok hc hm
   refine ⟨cs, s, hj, hk.keys, fun h3 => ⟨cs, s, hj, fun others ho S T0 gone still st st' xs hx hM hv hb hr u hu h1 h2 => ?_⟩⟩

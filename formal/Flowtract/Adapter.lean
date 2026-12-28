@@ -217,6 +217,8 @@ structure LayoutColumn where
   types : List String
   /-- 意味: 分割の句の列なら、日付か時刻で分ける分割かどうか（整数の範囲で分けるなら「いいえ」）。クラスタ化の句の列なら「なし」。 -/
   splits : Option Bool := none
+  /-- 意味: 日付か時刻で分けるときの、分割の単位。分からなければ「なし」。 -/
+  unit : Option Schema.PartitionUnit := none
   deriving DecidableEq, Repr
 
 /-- **Which other entries of the project write a table that a node writes beside its own**, by their turn in a run. It only explains readings; no rule rests on it.
@@ -324,7 +326,7 @@ structure RawNode where
   layout : List LayoutColumn := []
   /-- **What the settings say of the table, as the text of the creating statement says it.** The analyzer reads it there (`creationText`, `RawNode.wholeText`), so that a setting that
   is no valid SQL is refused, and what is known of the partitioning, the clustering and the rounding after the creation is what the settings declare, in the same form as what any other
-  statement declares. What the other options mean is not read from the text: the demand for a partition filter is `filterOn`, the expiration is `expires`, and the rest are premises.
+  statement declares. What the other options mean is not read from the text: the demand for a partition filter is `filterOn`, the expiration is `expires` (each with what the node's own statements set, `RawNode.withAlters`), and the rest are premises.
 
   意味: テーブルを作る文の、列の一覧の後に書く、分割とクラスタ化の句。無ければ空。断られる値は書かない。
   例: ` partition by day cluster by customer_id`。 -/

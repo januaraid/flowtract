@@ -156,7 +156,7 @@ theorem step_keys {sha : ByteArray → String} {i : StepInput} {format : Cli.For
   refine ⟨raw, a1, a2, fun hq => ?_⟩
   obtain ⟨tables, hs, hp⟩ := hp hq
   refine ⟨tables, hs, fun path before texts ht => ?_⟩
-  obtain ⟨cs, s, own, hj, ⟨e, extra, scopes, -, hm, hc⟩, -⟩ := hp path before texts ht
+  obtain ⟨cs, s, own, hj, ⟨e, extra, scopes, -, -, hm, hc⟩, -⟩ := hp path before texts ht
   have hu := checkScopes_ok hc hm
   refine ⟨cs, s, hj, hu.2.2.2.2.1, hj.keys, left_seen hu.2.2.2.2.1 hu.2.2.2.2.2, fun z hz => ?_⟩
   obtain ⟨a, b, e, k⟩ := hz.keys hj

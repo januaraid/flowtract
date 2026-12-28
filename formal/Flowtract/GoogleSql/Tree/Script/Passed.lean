@@ -31,7 +31,7 @@ structure Setting where
 /-- **The options of tables, views and columns**, with what each does to later statements. An option that is not listed is refused as well.
 
 意味: 設定の一覧。読み飛ばすのは `later` の無いものだけである。テーブルの期限と分割の期限には、読み飛ばすのとは別の規則がある
-（`optionReasons`、`Scope.fades`）。 -/
+（`optionReasons`、`alterReasons`、`Scope.fades`、`Scope.marked`）。 -/
 def settings : List Setting :=
   [ { name := "description", ofColumns := true },
     { name := "friendly_name" },
@@ -86,6 +86,28 @@ def fadeEnding : String :=
 
 /-- 意味: 分割の期限を設定する文についての前提の文。引数は、文が言うことと、対象。 -/
 def fadeNote (what name : String) : String := "On " ++ name ++ ": " ++ what ++ fadeEnding
+
+/-- 意味: 絞り込みの要求を FALSE か NULL にする文が変えるもの。 -/
+def undemandEffect : String := "takes the demand for a partition filter away"
+
+/-- 意味: テーブルの期限を NULL にする文が変えるもの。 -/
+def stayEffect : String := "takes the expiration of the table away"
+
+/-- 意味: テーブルに、パーティションの列での絞り込みを要求させる文についての前提の文の終わり。 -/
+def demandEnding : String :=
+  " makes BigQuery refuse, from then on, a statement that reads or changes this table without a condition on the partitioning column only. \
+    Confirm outside that the statement succeeds: the permission for it is given; and that everything that reads or changes the table afterwards has such a condition."
+
+/-- 意味: テーブルに、パーティションの列での絞り込みを要求させる文についての前提の文。引数は、文が言うことと、対象。 -/
+def demandNote (what name : String) : String := "On " ++ name ++ ": " ++ what ++ demandEnding
+
+/-- 意味: テーブルに期限を付ける文についての前提の文の終わり。 -/
+def leavesEnding : String :=
+  " lets the whole table disappear when the time it states, counted from the statement, has passed. \
+    Confirm outside that the statement succeeds: the permission for it is given; and that every later statement of the run and every reader of the table comes before that time."
+
+/-- 意味: テーブルに期限を付ける文についての前提の文。引数は、文が言うことと、対象。 -/
+def leavesNote (what name : String) : String := "On " ++ name ++ ": " ++ what ++ leavesEnding
 
 /-- 意味: IF EXISTS と書かれ、対象が無いか、この実行では使わない前の実行のものである文についての、前提の文の終わり。 -/
 def absentEnding : String :=

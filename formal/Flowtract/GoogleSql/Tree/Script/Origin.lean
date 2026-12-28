@@ -80,6 +80,13 @@ theorem passOver_forms {s : Scope} {what name : String} {notes : List String} {k
   unfold Scope.passOver
   forms
 
+theorem marked_forms (s : Scope) (name : String) (os : List RawOption) : (s.marked name os).forms = s.forms := by
+  obtain ⟨f, h1, h2⟩ := s.marked_tables name os
+  unfold Scope.forms
+  rw [h1, List.map_map]
+  refine List.map_congr_left fun t _ => ?_
+  simp only [Function.comp_apply, ScopeTable.form, (h2 t).1, (h2 t).2.2.1, (h2 t).2.2.2]
+
 theorem setOptions_forms {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
     Forms s.forms P (s.setOptions place view name actions quiet) := by
   unfold Scope.setOptions
@@ -89,7 +96,8 @@ theorem setOptions_forms {s : Scope} {place : Option String} {view : Bool} {name
   · refine fun r h => forms_bind (fun _ _ => ?_) r (withReasons_ok.1 h).2
     intro r h y hy
     refine (passOver_forms r h y hy).imp_left fun h => ?_
-    exact forms_of (by unfold Scope.fades; split <;> rfl) h
+    have e : (Scope.marked _ name (actions.flatMap (·.only?.getD []))).forms = s.forms := marked_forms _ _ _
+    exact e ▸ h
 
 theorem alterOf_forms {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} : Forms s.forms P (s.alterOf place name quiet actions) := by
   unfold Scope.alterOf
@@ -318,7 +326,7 @@ theorem optioned_needs {s : Scope} {place : Option String} {view : Bool} {name :
     cases this
   · intro source h1 h2
     rw [(passOver_assumed h : r.2.assumed = _)]
-    unfold Scope.fades Scope.needing Scope.laidOf
+    unfold Scope.marked Scope.needing Scope.laidOf
     rw [ht, hx]
     generalize hl : t.laid = laid at h1 h2
     obtain ⟨⟨a, b⟩, o⟩ := laid

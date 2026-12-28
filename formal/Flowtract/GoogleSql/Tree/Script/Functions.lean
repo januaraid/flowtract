@@ -46,7 +46,7 @@ theorem relies_functions (s : Scope) (x : ScopeTable) (cols : List String) : (s.
   unfold Scope.relies; split <;> rfl
 
 theorem fades_functions (s : Scope) (n : String) (os : List RawOption) : (s.fades n os).readables = s.readables := by
-  unfold Scope.fades; split <;> rfl
+  rfl
 
 theorem unzoned_functions (s : Scope) : s.unzoned.readables = s.readables := by unfold Scope.unzoned; split <;> rfl
 
@@ -84,7 +84,6 @@ theorem setOptions_functions {s : Scope} {place : Option String} {view : Bool} {
   · refine draws_withReasons (draws_bind fun _ _ => ?_)
     intro r h
     have k := passOver_functions r h
-    rw [fades_functions] at k
     exact k
 
 theorem alterOf_functions {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} : Draws s.readables (s.alterOf place name quiet actions) := by

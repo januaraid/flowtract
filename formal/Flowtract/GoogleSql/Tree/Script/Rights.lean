@@ -121,6 +121,17 @@ theorem passOver_named {s : Scope} {what name : String} {notes : List String} {k
           have hn := not_or.1 hn
           simp [hn.1, hn.2, ht]
 
+theorem marked_there (s : Scope) (name : String) (os : List RawOption) : ((s.marked name os).table? name).isSome = (s.table? name).isSome := by
+  obtain ⟨f, h1, h2⟩ := s.marked_tables name os
+  unfold Scope.table?
+  rw [h1, List.find?_map]
+  simp only [Function.comp_def, (h2 _).1, Option.isSome_map]
+
+theorem marked_lacks (s : Scope) (name : String) (os : List RawOption) : (s.marked name os).lacks name = s.lacks name := by
+  unfold Scope.lacks
+  rw [← Option.not_isSome, ← Option.not_isSome, marked_there]
+  rfl
+
 theorem setOptions_named {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} {r : List Command × Scope}
     (h : s.setOptions place view name actions quiet = .ok r) : RightlyCalled s name (if view then "VIEW" else "TABLE") quiet := by
   unfold Scope.setOptions at h
@@ -130,8 +141,7 @@ theorem setOptions_named {s : Scope} {place : Option String} {view : Bool} {name
   · replace h := (withReasons_ok.1 h).2
     obtain ⟨_, -, h⟩ := bind_ok.1 h
     have := passOver_named h
-    unfold Scope.fades at this
-    split at this <;> exact ⟨this.1, this.2, this.3⟩
+    exact ⟨marked_lacks _ _ _ ▸ this.1, marked_lacks _ _ _ ▸ marked_there _ _ _ ▸ this.2, marked_there _ _ _ ▸ this.3⟩
 
 /-- 題名: 読めた GRANT は、文書が挙げる種類の対象に、与えてよい役割だけを、定数で書いた相手に与える。REVOKE は、どれも読めない
 

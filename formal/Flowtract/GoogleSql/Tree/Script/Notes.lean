@@ -72,7 +72,7 @@ theorem LeavesAll.mono {l' : List γ} {x : V (α × Scope)} (h : l ⊆ l') (hx :
 theorem retains_withReasons {rs : List ReadRefusal} {x : V (α × Scope)} (h : LeavesAll p l x) : LeavesAll p l (withReasons rs x) := fun r e => h r (withReasons_ok.1 e).2
 
 theorem fades_noted (s : Scope) (n : String) (os : List RawOption) : (s.fades n os).notes = s.notes := by
-  unfold Scope.fades; split <;> rfl
+  rfl
 
 theorem unzoned_noted (s : Scope) : s.unzoned.notes = s.notes := by unfold Scope.unzoned; split <;> rfl
 
@@ -107,7 +107,7 @@ theorem setOptions_notes {s s' : Scope} {place : Option String} {view : Bool} {n
   split at h
   · cases h
   · obtain ⟨_, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
-    rw [(passOver_noted h).2, fades_noted]; rfl
+    rw [(passOver_noted h).2]; rfl
 
 theorem setOptions_noted {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
     Retains s.notes (s.setOptions place view name actions quiet) := fun r h => by
@@ -300,16 +300,9 @@ theorem optionNotes_some {gone : Bool} {place : Option String} {kind name : Stri
   split at h
   · cases h
   simp only [List.append_eq_nil_iff] at h
-  obtain ⟨⟨⟨h1, h2⟩, h3⟩, -⟩ := h
-  split at h1
-  · rename_i hc
-    split at h2
-    · rename_i hf
-      split at h3
-      · rename_i hg; simp [hf, hg] at hc
-      · cases h3
-    · cases h2
-  · cases h1
+  obtain ⟨⟨h1, h2⟩, -⟩ := h
+  rw [h2] at h1
+  simp at h1
 
 /-- **A statement that gives no command defines a function, or notes name it.**
 
@@ -499,7 +492,7 @@ theorem steps_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read :
 theorem unzoned_kinds (s : Scope) : s.unzoned.kinds = s.kinds := by unfold Scope.unzoned; split <;> rfl
 
 theorem fades_kinds (s : Scope) (n : String) (os : List RawOption) : (s.fades n os).kinds = s.kinds := by
-  unfold Scope.fades; split <;> rfl
+  rfl
 
 theorem inherited_kinds {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} :
     LeavesAll Scope.kinds s.kinds (s.inherited what name source cols os) := by
@@ -532,7 +525,7 @@ theorem setOptions_kinds {s s' : Scope} {place : Option String} {view : Bool} {n
   split at h
   · cases h
   · obtain ⟨_, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
-    rw [passOver_kinds h, fades_kinds]; rfl
+    rw [passOver_kinds h]; rfl
 
 theorem setOptions_kept {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
     LeavesAll Scope.kinds s.kinds (s.setOptions place view name actions quiet) := fun r h => by
@@ -886,6 +879,16 @@ set_option maxRecDepth 4000 in
 theorem transaction_toConfirm : toConfirm transactionNote = true :=
   letter_toConfirm (c := 'A') head_text rfl
 
+theorem settingNotes_toConfirm : ∀ x ∈ settingNotes, ∀ what name, toConfirm (x.2 what name) = true := by
+  intro x hx what name
+  simp only [settingNotes, List.mem_cons, List.not_mem_nil, or_false] at hx
+  rcases hx with rfl | rfl | rfl | rfl | rfl | rfl
+  all_goals
+    dsimp only
+    first | unfold fadeNote | unfold passedNote | unfold demandNote | unfold leavesNote
+    simp only [String.append_assoc]
+    exact on_toConfirm _
+
 theorem optionNotes_toConfirm {gone : Bool} {place : Option String} {kind name : String} {actions : List RawAction} : ∀ t ∈ optionNotes gone place kind name actions, toConfirm t = true := by
   intro t ht
   unfold optionNotes historyNotes at ht
@@ -893,7 +896,12 @@ theorem optionNotes_toConfirm {gone : Bool} {place : Option String} {kind name :
   split at ht
   · cases List.mem_singleton.1 ht; unfold toConfirm; rw [absentNote_isPassed, Bool.true_or]
   simp only [List.mem_append] at ht
-  rcases ht with ((ht | ht) | ht) | ht | ht
+  rcases ht with (ht | ht) | ht | ht
+  case inl.inr =>
+    obtain ⟨x, hx, ht⟩ := List.mem_flatMap.1 ht
+    split at ht
+    · cases ht
+    · cases List.mem_singleton.1 ht; exact settingNotes_toConfirm x hx _ _
   case inr.inr =>
     unfold constraintNotes at ht
     · obtain ⟨a, -, ht⟩ := List.mem_filterMap.1 ht
@@ -907,7 +915,6 @@ theorem optionNotes_toConfirm {gone : Bool} {place : Option String} {kind name :
       | (cases List.mem_singleton.1 ht
          first
            | (unfold passedNote; simp only [String.append_assoc]; exact on_toConfirm _)
-           | (unfold fadeNote; simp only [String.append_assoc]; exact on_toConfirm _)
            | (unfold historyNote; simp only [String.append_assoc]; exact on_toConfirm _))
 
 /-- 補助定理: 読み飛ばす文についての前提は、どれも、ノードの名前とともに挙げるものである。 -/

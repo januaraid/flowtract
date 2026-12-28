@@ -46,7 +46,7 @@ theorem relies_standing (s : Scope) (x : ScopeTable) (cols : List String) : (s.r
   unfold Scope.relies; split <;> rfl
 
 theorem fades_standing (s : Scope) (n : String) (os : List RawOption) : (s.fades n os).standing = s.standing := by
-  unfold Scope.fades; split <;> rfl
+  rfl
 
 theorem unzoned_standing (s : Scope) : s.unzoned.standing = s.standing := by unfold Scope.unzoned; split <;> rfl
 
@@ -85,7 +85,6 @@ theorem setOptions_standing {s : Scope} {place : Option String} {view : Bool} {n
   · intro r h
     obtain ⟨_, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
     have k := passOver_standing r h
-    rw [fades_standing] at k
     exact k
 
 theorem alterOf_standing {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} :

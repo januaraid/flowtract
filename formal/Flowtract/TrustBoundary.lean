@@ -1066,7 +1066,7 @@ formal model. What it rests on and does not establish:
   (`GoogleSql.mayName`, `Schema.mayStandFor`);
   that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
   not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that a statement around a query which makes partitions expire is
-  noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); that every key a statement or a setting of the project declares is found in the texts (`Adapter.declaredKeys`; a key found only by computing a text is refused where it could be there earlier: `Translate.lateKey?`).
+  noticed (`Translate.unsaidSetting?`, for the node's own statements; of a statement outside the closure a premise speaks); that every key a statement or a setting of the project declares is found in the texts (`Adapter.declaredKeys`; a key found only by computing a text is refused where it could be there earlier: `Translate.lateKey?`).
   That the query written for a table that a program makes hands over every row of the dependencies, unchanged,
   is not trusted: its tree is checked, and `Translate.step_hands` says it.
 * **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a

@@ -659,6 +659,16 @@ def fadeTemplate : Template where
   en := ["On ", ": ", GoogleSql.Tree.fadeEnding]
   ja := ["", " への文 ", " の後では、古い分割の行が消えうる。形式モデルは、それを許している。この文が成功すること（必要な権限があること）を、外部で確認する。"]
 
+/-- 意味: 絞り込みを要求させる文についての前提（`GoogleSql.Tree.demandNote`）。入るのは、対象と、文が言うこと。 -/
+def demandTemplate : Template where
+  en := ["On ", ": ", GoogleSql.Tree.demandEnding]
+  ja := ["", " への文 ", " の後では、パーティションの列だけについての条件を持たずにこの表を読むか変える文を、BigQuery が断る。この文が成功すること（必要な権限があること）と、その後にこの表を読むか変えるものが、どれもその条件を持つことを、外部で確認する。"]
+
+/-- 意味: テーブルに期限を付ける文についての前提（`GoogleSql.Tree.leavesNote`）。入るのは、対象と、文が言うこと。 -/
+def leavesTemplate : Template where
+  en := ["On ", ": ", GoogleSql.Tree.leavesEnding]
+  ja := ["", " への文 ", " によって、この表は、文から数えて、書かれた時間が過ぎると、表ごと消える。この文が成功すること（必要な権限があること）と、実行の後の文と、この表を読むものが、どれもその時刻より前であることを、外部で確認する。"]
+
 /-- 意味: 変更の履歴を残すテーブルについての前提（`GoogleSql.Tree.historyNote`）。入るのは、対象。 -/
 def historyTemplate : Template where
   en := ["On ", ((GoogleSql.Tree.historyNote "").drop 3).toString]
@@ -685,7 +695,8 @@ def Template.shortenedOnly (t : Template) : Template where
 def passedTemplates : List Template :=
   let ts := [passedOverTemplate GoogleSql.Tree.grantEffect "使える人", passedOverTemplate GoogleSql.Tree.optionEffect "付けた説明と、別に残す記録",
     passedOverTemplate GoogleSql.Tree.alterEffect "列が受け付ける値と既定の値",
-    passedOverTemplate GoogleSql.Tree.clearEffect "分割の期限（無くす）", absentTemplate, fadeTemplate, alterTemplate true true, alterTemplate true false, alterTemplate false true, alterTemplate false false]
+    passedOverTemplate GoogleSql.Tree.clearEffect "分割の期限（無くす）",
+    passedOverTemplate GoogleSql.Tree.undemandEffect "絞り込みの要求（無くす）", passedOverTemplate GoogleSql.Tree.stayEffect "表の期限（無くす）", absentTemplate, fadeTemplate, demandTemplate, leavesTemplate, alterTemplate true true, alterTemplate true false, alterTemplate false true, alterTemplate false false]
   ts.map (·.shortened) ++ ts.map (·.shortenedOnly) ++ ts
 
 /-- 意味: 文の場所（`GoogleSql.Tree.lineSpot` と `Adapter.placeName`）の形のすべて。入るのは、行、文字の位置、同じ役割の文字列の中の番号。 -/

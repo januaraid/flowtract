@@ -611,9 +611,9 @@ theorem scriptStep_said {ds : Descriptors} {rs : List Response} {cs : List Contr
 /-! ## What is compared between the scripts of a node -/
 
 /-- 意味: スクリプトの後に見えるもの `s` が、`checkScopes` を、作成の後のテーブル `own` とともに通っていること。`n` と `tables` は、読んだノードと、依存先のテーブル。
-期限は、文が設定したものを加えて調べることがある。 -/
+操作の期限は、文が設定したものを加えて調べることがある。 -/
 def Passes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleSql.Tree.ScopeTable) (s : Scope) : Prop :=
-  ∃ e extra scopes, (n.expires.loses = true → e.loses = true) ∧ s ∈ scopes ∧ checkScopes { n with expires := e } (tables ++ extra) own scopes = .ok ()
+  ∃ e extra scopes, (n.expires.loses = true → e.loses = true) ∧ (n.kind ≠ .operation → e = n.expires) ∧ s ∈ scopes ∧ checkScopes { n with expires := e } (tables ++ extra) own scopes = .ok ()
 
 /-- 意味: ノード `n` が送るどのスクリプトも、読み終えてあり、`checkScopes` を通っていること（`Passes`）。更新が、作成の後のテーブルから始まるなら、比べた相手は、それと
 同じ列と既定の値を持つ。 -/
@@ -623,7 +623,7 @@ def AllPass (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (n : 
 
 theorem Passes.plain {n : RawNode} {tables : List Schema.Table} {own : Option GoogleSql.Tree.ScopeTable} {scopes : List Scope}
     (h : checkScopes n tables own scopes = .ok ()) {s : Scope} (hs : s ∈ scopes) : Passes n tables own s :=
-  ⟨n.expires, [], scopes, id, hs, by rw [List.append_nil]; exact h⟩
+  ⟨n.expires, [], scopes, id, fun _ => rfl, hs, by rw [List.append_nil]; exact h⟩
 
 /-- The table from which the update starts has the columns and the default values that the creation leaves. -/
 theorem Sent.own {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} {n : RawNode} {creation : List String} {cs s own o ts} (hc : creationOf n = .ok creation)
@@ -742,7 +742,7 @@ theorem updateStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mov
         · cases h
 
 theorem keptStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {tables : List Schema.Table} {start : Start}
-    {texts fading : List String} {d : Done} {cols ex} (hi : x.node.incremental = none) (hc : creationOf x.node = .ok texts)
+    {texts fading : List String} {d : Done} {cols ex} (hi : x.node.incremental = none) (hk : x.node.kind = .operation) (hc : creationOf x.node = .ok texts)
     (h : keptStep sha desk D moved tables x start texts fading = .ok (.done d cols ex)) : AllPass desk start.there x.node tables := by
   unfold keptStep at h
   dsimp only at h
@@ -764,7 +764,7 @@ theorem keptStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved
               unfold fadingExpiry
               split
               · rfl
-              · exact hl, hs, by rw [List.append_nil]; exact hp⟩
+              · exact hl, fun ho => absurd hk ho, hs, by rw [List.append_nil]; exact hp⟩
           have same : ∀ o ts, Sent desk start.there x.node "incremental" (.start x.node.name (some o) start.there) ts → ∃ o', some own = some o' ∧ o'.cols = o.cols ∧ o'.defaults = o.defaults :=
             fun _ _ h => Sent.own hc j1 ho h
           intro path before ts hs
@@ -780,7 +780,7 @@ theorem keptStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved
       · cases h
 
 theorem operationStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {a : Around} {x : Mentioned} {tables : List Schema.Table} {start : Start}
-    {texts : List String} {d : Done} {cols ex} (hi : x.node.incremental = none) (hc : creationOf x.node = .ok texts)
+    {texts : List String} {d : Done} {cols ex} (hi : x.node.incremental = none) (ho : x.node.kind = .operation) (hc : creationOf x.node = .ok texts)
     (h : operationStep sha desk D moved a tables x start texts = .ok (.done d cols ex)) : AllPass desk start.there x.node tables := by
   unfold operationStep at h
   dsimp only at h
@@ -798,7 +798,7 @@ theorem operationStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
         · split at h
           · split at h
             · cases h
-            · exact keptStep_pass hi hc h
+            · exact keptStep_pass hi ho hc h
           · cases h
         · rename_i hk
           split at h
@@ -808,7 +808,7 @@ theorem operationStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
             split at h
             · cases h
             · obtain ⟨_, hp, h⟩ := bind_ok h
-              exact allPass_once hi hc hj (.inl (by simpa using hk)) ⟨_, _, _, id, List.mem_singleton.2 rfl, hp⟩
+              exact allPass_once hi hc hj (.inl (by simpa using hk)) ⟨_, _, _, id, fun _ => rfl, List.mem_singleton.2 rfl, hp⟩
 
 theorem viewStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {tables : List Schema.Table} {start : Start}
     {d : Done} {cols ex} (hi : x.node.incremental = none) (hv : x.node.kind.computed = true)
@@ -843,7 +843,7 @@ theorem scriptStep_pass {ds : Descriptors} {rs : List Response} {cs : List Contr
     split at h
     · rename_i hv
       have hv : x.node.kind = .operation := by simpa using hv
-      exact operationStep_pass hi (by unfold creationOf; rw [hi, hv]; exact hc) h
+      exact operationStep_pass hi hv (by unfold creationOf; rw [hi, hv]; exact hc) h
     · rename_i hk
       split at h
       · rename_i hv

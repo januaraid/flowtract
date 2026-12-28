@@ -46,7 +46,7 @@ theorem Scope.inherited_named {s : Scope} {what name source : String} {cols : Li
 theorem Scope.withTable_table? (s : Scope) (t : ScopeTable) : (s.withTable t).table? t.name = some t := by simp [Scope.withTable, Scope.table?]
 
 theorem Scope.began_table? (s : Scope) (n : String) (os : List RawOption) (m : String) : (s.began n os).table? m = s.table? m := by
-  unfold Scope.began Scope.fades; dsimp only; split <;> split <;> rfl
+  unfold Scope.began Scope.fades; dsimp only; split <;> rfl
 
 theorem ScopeTable.split_some {t : ScopeTable} {w : List Kept × List Kept} (h : t.split = some w) : t.form = some (w, none) := by
   unfold ScopeTable.split at h
@@ -93,7 +93,7 @@ theorem Scope.inherited_scope {s : Scope} {what name source : String} {cols : Li
 
 theorem Scope.began_scope (s : Scope) (n : String) (os : List RawOption) :
     (s.began n os).tables = s.tables ∧ (s.began n os).dropped = s.dropped ∧ (s.began n os).replaced = s.replaced := by
-  unfold Scope.began Scope.fades; dsimp only; split <;> split <;> exact ⟨rfl, rfl, rfl⟩
+  unfold Scope.began Scope.fades; dsimp only; split <;> exact ⟨rfl, rfl, rfl⟩
 
 theorem likeName_written {l : Option RawLike} {o : Option String} (h : likeName l = .ok o) : likeWritten l = o := by
   unfold likeName at h

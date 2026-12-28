@@ -45,7 +45,8 @@ private theorem setOptions_vars {s : Scope} {place : Option String} {view : Bool
   split at h
   · cases h
   · obtain ⟨keys, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
-    exact (passOver_vars r h).trans (by unfold Scope.fades; split <;> rfl)
+    have k := passOver_vars r h
+    exact k
 
 private theorem alterOf_vars {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} : Yields (fun y => y.2.vars = s.vars) (s.alterOf place name quiet actions) := by
   intro r h
@@ -72,7 +73,7 @@ private theorem createOf_vars {s : Scope} {c : RawTable} : Yields (fun y => y.2.
   generalize RawTable.splitAfter _ = split
   have h1 : (s.began (pathName path) options).vars = s.vars := by
     unfold Scope.began Scope.fades; dsimp only
-    split <;> split <;> rfl
+    split <;> rfl
   generalize s.began (pathName path) options = s1 at h1 ⊢
   have key : ∀ (cs : List Command) (y : ScopeTable × Scope) (a : Scope) (t : ScopeTable) (b : Prop) [Decidable b], y.2.vars = s1.vars → a.vars = y.2.vars →
       ((cs, if b then y.2 else a.withTable t) : List Command × Scope).2.vars = s.vars := by

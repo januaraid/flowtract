@@ -16,7 +16,7 @@ theorem relies_copied (s : Scope) (x : ScopeTable) (cols : List String) : (s.rel
   unfold Scope.relies; split <;> rfl
 
 theorem fades_copied (s : Scope) (n : String) (os : List RawOption) : (s.fades n os).copied = s.copied := by
-  unfold Scope.fades; split <;> rfl
+  rfl
 
 theorem unzoned_copied (s : Scope) : s.unzoned.copied = s.copied := by unfold Scope.unzoned; split <;> rfl
 
@@ -36,7 +36,6 @@ theorem setOptions_copied {s : Scope} {place : Option String} {view : Bool} {nam
   · refine fun r h => retains_bind (fun _ _ => ?_) r (withReasons_ok.1 h).2
     intro r h
     have k := passOver_copied r h
-    rw [fades_copied] at k
     exact k
 
 theorem alterOf_copied {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} :
@@ -70,7 +69,7 @@ theorem inherited_copied {s : Scope} {what name source : String} {cols : List (S
     | dsimp only at h
 
 theorem began_copied (s : Scope) (n : String) (os : List RawOption) : (s.began n os).copied = s.copied := by
-  unfold Scope.began Scope.fades; dsimp only; split <;> split <;> rfl
+  unfold Scope.began Scope.fades; dsimp only; split <;> rfl
 
 theorem copied_grown {s s1 s2 : Scope} {n : String} (h1 : s1.copied = s.copied) (h2 : s2.copied = s1.copied ++ [n]) : s.copied ++ [n] ⊆ s2.copied := by
   rw [h2, h1]; exact fun _ h => h

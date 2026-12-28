@@ -1412,19 +1412,29 @@ def keyUnseen? (n : RawNode) (s : GoogleSql.Tree.Scope) : Option (String × Stri
   s.unseenRefs.head?.or ((n.lateOn (s.tables.map (·.name))).findSome? fun x => ((s.table? x.1).filter (·.hasColumns x.2.columns)).bind fun _ => x.2.refers.bind fun r =>
     if (s.columns? r.1).isSome then none else some (x.1, r.1))
 
+/-- 意味: スクリプトの後に見えるもの `s` の、分割の期限と、ノードのテーブルの絞り込みの要求のうち、ノード `n` の設定（`expires`、`filterOn`）に入っていないもの。種類、断る理由、設定に書くときの名前。無ければ「なし」。 -/
+def unsaidSetting? (n : RawNode) (s : GoogleSql.Tree.Scope) : Option (String × String × String) :=
+  match s.aged.find? fun x => x.2.loses && !(x.1 == n.name && n.expires.covers x.2) with
+  | some x => some ("partition expiration", "a statement around the query sets partition_expiration_days of " ++ x.1 ++ (if x.1 == n.name then
+      ", and Flowtract finds no table, no number of days or no partitioning column written out there" else ", a table that is not that of the node"),
+      "Dataform: partitionExpirationDays; dbt: partition_expiration_days")
+  | none => if n.filterOn.isNone && (s.table? n.name).any (·.filtered == some true) then
+      some ("partition filter", "a statement around the query sets require_partition_filter of " ++ n.name ++ ", and Flowtract finds no partitioning column or no value written out there",
+        "Dataform: requirePartitionFilter; dbt: require_partition_filter") else none
+
 /-- **What a script leaves is what the next one was told.** `own` is the table after its creation: an update reads it as the table that is there
 before the run, so that no run may leave another default value.
 
 意味: スクリプトの後に見えるもの `scopes` の確認。LIKE、COPY、CLONE の元に、引き継がれる制限と、分割の期限が無いこと。`own`（作成の後のテーブル）で分かっている
-既定の値が、どのスクリプトの後でも同じであること。複製のジョブを送るノードでは、分割も同じであること（`copiesFit`）。契約の述べる処理が書くテーブルに、代わりの文が残っていないこと（残れば、そのキーを確かめていない）。残すテーブルのどのキーも、ほかの要素が宣言するものも、確かめられること（`keyUnseen?`）。操作のほかのノードでは、文が分割の期限を設定しないこと。操作では、その期限で行が消えることを文に書き加える（`operationCommands`）。 -/
+既定の値が、どのスクリプトの後でも同じであること。複製のジョブを送るノードでは、分割も同じであること（`copiesFit`）。契約の述べる処理が書くテーブルに、代わりの文が残っていないこと（残れば、そのキーを確かめていない）。残すテーブルのどのキーも、ほかの要素が宣言するものも、確かめられること（`keyUnseen?`）。操作のほかのノードでは、文がテーブルに付ける設定が、ノードの設定（`Adapter.RawNode.withAlters`）に入っていること（`unsaidSetting?`）。操作では、分割の期限で行が消えることを文に書き加える（`operationCommands`）。 -/
 def checkScopes (n : RawNode) (tables : List Schema.Table) (own : Option GoogleSql.Tree.ScopeTable) (scopes : List GoogleSql.Tree.Scope) : M Unit :=
   match scopes.findSome? (unlisted? n) with
   | some f => stopUnsupported n.name "CREATE FUNCTION" (unlistedText f)
   | none =>
-  if n.kind != .operation && scopes.any (!·.fading.isEmpty) then
-    stopUnsupported n.name "partition expiration" ("a statement around the query sets partition_expiration_days of " ++ ", ".intercalate (scopes.flatMap (·.fading)).eraseDups ++
-      "; set the expiration in the configuration of the node instead (Dataform: partitionExpirationDays; dbt: partition_expiration_days)")
-  else match scopes.findSome? (copiedLimit n tables) with
+  match (if n.kind == .operation then none else scopes.findSome? (unsaidSetting? n)) with
+  | some x => stopUnsupported n.name x.1 (x.2.1 ++ "; set it in the configuration of the node instead (" ++ x.2.2 ++ ")")
+  | none =>
+  match scopes.findSome? (copiedLimit n tables) with
   | some x => stopUnsupported n.name "CREATE TABLE LIKE, COPY or CLONE" ("of " ++ x ++
       ": the new table takes this over. Write the columns of the new table, or CREATE TABLE with a query, instead")
   | none =>
@@ -3668,7 +3678,7 @@ def openFault? (done : List Done) : Option (String × String × String) :=
       let which := ((countedOn (fun n => n == d.raw.name || ((viewReads d done).lookup n).any (!·.isEmpty)) x.visits).find? fun a => breaksDemand done d a.2).map fun a =>
         a.1 ++ " that read or change " ++ d.raw.name ++ ", " ++ a.2.2.kindText ++ (if a.2.1 == d.raw.name then "," else throughText done a.2.1 ++ ",")
       (x.raw.name, "SQL", which.getD "a statement" ++ " has no filter on the partitioning column" ++
-        (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " of " ++ d.raw.name ++ " that Flowtract recognises there. The settings of the table demand one (require_partition_filter), and BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
+        (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " of " ++ d.raw.name ++ " that Flowtract recognises there. The settings of the table, or a statement of its node, demand one (require_partition_filter), and BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
         ". In a MERGE that the tool writes, bigquery.updatePartitionFilter or bigquery.incrementalPredicates add a condition to ON")
 
 /-- **No view of a node before `e` shows a table that a script of `e` writes**, so that evaluating a view when it is read gives what it gave before the script (`GoogleSql.Tree.still_of_apart`).

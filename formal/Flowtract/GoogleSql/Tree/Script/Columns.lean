@@ -172,7 +172,9 @@ theorem setOptions_columned {s : Scope} {place : Option String} {view : Bool} {n
     have := passOver_columned (n := n) r h
     unfold Columned at this ⊢
     rw [this]
-    exact congrArg (columnsAfter n · r.1) (columnNames_of (by unfold Scope.fades Scope.needing; split <;> rfl) n)
+    obtain ⟨f, h1, h2⟩ := Scope.marked_tables (Scope.needing { s with keys } (actions.flatMap (·.only?.getD []) |>.any setsDemand) (actions.flatMap (·.only?.getD []) |>.any expiresPartitions) (s.laidOf name)) name
+      (actions.flatMap (·.only?.getD []))
+    exact congrArg (columnsAfter n · r.1) (mapped_columnNames f h1 (fun t => ⟨(h2 t).1, (h2 t).2.1⟩) n)
 
 theorem functionOf_columned {s : Scope} {f : RawFunction} {n : String} : Yields (Columned s n) (s.functionOf f) := by
   intro r h
@@ -781,7 +783,8 @@ private theorem setOptions_ended {s : Scope} {place : Option String} {view : Boo
   split at h
   · cases h
   · obtain ⟨keys, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
-    exact (passOver_ended r h).trans (by unfold Scope.fades; split <;> rfl)
+    have k := passOver_ended r h
+    exact k
 
 private theorem alterOf_ended {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} : Yields (fun y => y.2.ended = s.ended) (s.alterOf place name quiet actions) := by
   intro r h
@@ -808,7 +811,7 @@ private theorem createOf_ended {s : Scope} {c : RawTable} : Yields (fun y => y.2
   generalize RawTable.splitAfter _ = split
   have h1 : (s.began (pathName path) options).ended ⊆ s.ended := by
     unfold Scope.began Scope.fades; dsimp only
-    split <;> split <;> exact fun _ h => (List.mem_filter.1 h).1
+    split <;> exact fun _ h => (List.mem_filter.1 h).1
   generalize s.began (pathName path) options = s1 at h1 ⊢
   have key : ∀ (cs : List Command) (y : ScopeTable × Scope) (a : Scope) (t : ScopeTable) (b : Prop) [Decidable b], y.2.ended = s1.ended → a.ended = y.2.ended →
       ((cs, if b then y.2 else a.withTable t) : List Command × Scope).2.ended ⊆ s.ended := by

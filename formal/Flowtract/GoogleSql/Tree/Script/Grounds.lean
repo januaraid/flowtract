@@ -114,7 +114,7 @@ def ddlGround (rule part : String) : Grounded String := ⟨rule, [.states ("data
 
 /-- 意味: 名前が `n` の設定を付ける文が、行にも列にも後の文にも関わらないとする根拠。読み飛ばさない設定には、無い。
 
-`partition_expiration_days` の根拠は、値が NULL のときの、テーブル自身の期限を無くすことについてのものである。値のある期限は、行を消すので、モデルに入れる（`Scope.fades`）。
+`partition_expiration_days` の根拠は、値が NULL のときの、テーブル自身の期限を無くすことについてのものである。値のある期限は、行を消すので、モデルに入れる（`Scope.fades`、`Scope.marked`、`Adapter.RawNode.withAlters`）。
 その後に、データセットの既定の期限が効くかどうかを、文書のこの箇所は述べない。行が古さで消えないことは、外部で確認する前提（`Adapter`）に残る。 -/
 def settingGround (n : String) : Option (Grounded String) :=
   match n with
@@ -124,6 +124,10 @@ def settingGround (n : String) : Option (Grounded String) :=
   | "enable_change_history" => some (ddlGround "turns the change history of the table on or off; FALSE is the default, and TRUE has costs" "table_option_list")
   | "partition_expiration_days" => some ⟨"NULL clears the table's own expiration of partitions; whether a default of the dataset applies then is not said there",
       [.states "managing-partitioned-tables#update_the_partition_expiration", .states "data-definition-language#ALTER TABLE SET OPTIONS statement (NULL clears the value of the option)"], List.cons_ne_nil _ _⟩
+  | "require_partition_filter" => some ⟨"a demand on later statements, never on the rows there are; FALSE and NULL take it away. A demand of the configuration is kept nevertheless, because a run may come before the statement",
+      [.states "managing-partitioned-tables#update_the_partition_filter_requirement", .states "data-definition-language#table_option_list", .conservative "the demand holds in the whole of every run of the node, also before the statement"], List.cons_ne_nil _ _⟩
+  | "expiration_timestamp" => some ⟨"the table disappears as a whole at that time and its rows do not change before; NULL takes the time away. That everything comes before that time is a premise (`leavesNote`)",
+      [.states "managing-tables#updating_a_tables_expiration_time", .states "data-definition-language#table_option_list"], List.cons_ne_nil _ _⟩
   | _ => none
 
 /-- 意味: 宣言されたキーを強制しないことの根拠。 -/
@@ -168,9 +172,10 @@ Not in the table, and refused: `filteredDataViewer`, whose one permission is `ge
 def rolesGround : Grounded String :=
   ⟨"the entry of every role that may be given lists none of the permissions that show other rows or values", [.states "access-control#bigquery_predefined_iam_roles"], List.cons_ne_nil _ _⟩
 
-/-! Every setting that is passed over has a ground, and no setting that is refused has one but the expiration of partitions, of which only the value NULL is passed over. -/
+/-! Every setting that is passed over has a ground, and of the others only three have one: the expiration of partitions, whose value NULL is passed over, and the demand for a filter and the expiration of the table, which are kept
+as a fact about the table with a premise. -/
 
 #guard describingOptions.all fun n => (settingGround n).isSome
-#guard (settings.filter fun s => s.later.isSome && (settingGround s.name).isSome).map (·.name) == ["partition_expiration_days"]
+#guard (settings.filter fun s => s.later.isSome && (settingGround s.name).isSome).map (·.name) == ["expiration_timestamp", "partition_expiration_days", "require_partition_filter"]
 
 end Flowtract.GoogleSql.Tree.Script

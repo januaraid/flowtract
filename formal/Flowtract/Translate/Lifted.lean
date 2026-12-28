@@ -156,7 +156,7 @@ theorem step_lasting {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
   refine ⟨raw, a1, a2, fun hq => ?_⟩
   obtain ⟨tables, hs, hp⟩ := hp hq
   refine ⟨tables, hs, fun path before texts ht => ?_⟩
-  obtain ⟨commands, s, own, hj, ⟨e, extra, scopes, -, hm, hc⟩, -⟩ := hp path before texts ht
+  obtain ⟨commands, s, own, hj, ⟨e, extra, scopes, -, -, hm, hc⟩, -⟩ := hp path before texts ht
   refine ⟨commands, s, hj, fun f hf hl => ?_⟩
   obtain ⟨x, hx, hd⟩ := checkScopes_functions hc hm hf hl
   by_cases hy : x.1 = .library

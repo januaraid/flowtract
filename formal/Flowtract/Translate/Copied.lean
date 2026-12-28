@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.Copies
 import Flowtract.Translate.Followed
+import Flowtract.Translate.Goes
 
 /-!
 # Flowtract.Translate.Copied — what a copied table takes over, and what one run leaves for the next
@@ -25,10 +26,33 @@ structure HandsOverNothing (n : RawNode) (tables : List Schema.Table) (source : 
   expires : ∀ t, tables.find? (·.table == source) = some t → t.expires.loses = false
   columns : ∀ t, tables.find? (·.table == source) = some t → ∀ c ∈ t.columns, c.mode ≠ .required ∧ requiredInside c.type = false ∧ c.params = []
 
+theorem said {n : RawNode} {s : Scope} (h : unsaidSetting? n s = none) :
+    (∀ x ∈ s.aged, (∃ c now r, Goes c now r x.2) → x.1 = n.name ∧ ∀ c now r, Goes c now r x.2 → Goes c now r n.expires) ∧
+      ∀ t, s.table? n.name = some t → t.filtered = some true → n.filterOn.isSome = true := by
+  unfold unsaidSetting? at h
+  split at h
+  · cases h
+  rename_i h1
+  split at h
+  · cases h
+  rename_i h2
+  refine ⟨fun x hx ⟨c, now, r, hg⟩ => ?_, fun t ht hf => ?_⟩
+  · have := List.find?_eq_none.1 h1 x hx
+    have hl : x.2.loses = true := by
+      cases e : x.2 with
+      | never => rw [e] at hg; exact hg.elim
+      | _ => rfl
+    simp only [hl, Bool.true_and, Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, beq_iff_eq] at this
+    exact ⟨this.1, fun _ _ _ hg => goes_covers this.2 hg⟩
+  · rw [ht] at h2
+    cases e : n.filterOn with
+    | some _ => rfl
+    | none => simp [e, hf] at h2
+
 /-- What `checkScopes` accepts, one check after the other. -/
 theorem checkScopes_ok {n : RawNode} {tables : List Schema.Table} {own : Option GoogleSql.Tree.ScopeTable} {scopes : List Scope}
     (h : checkScopes n tables own scopes = .ok ()) {s : Scope} (hs : s ∈ scopes) :
-    (n.kind ≠ .operation → s.fading = []) ∧ copiedLimit n tables s = none ∧ (∀ o t, own = some o → s.table? n.name = some t → o.difference t = none) ∧
+    (n.kind ≠ .operation → unsaidSetting? n s = none) ∧ copiedLimit n tables s = none ∧ (∀ o t, own = some o → s.table? n.name = some t → o.difference t = none) ∧
       copiesFit n own scopes = true ∧ s.given = [] ∧ keyUnseen? n s = none := by
   unfold checkScopes at h
   split at h
@@ -54,9 +78,8 @@ theorem checkScopes_ok {n : RawNode} {tables : List Schema.Table} {own : Option 
         · cases h
         rename_i hu
         refine ⟨fun hk => ?_, List.findSome?_eq_none_iff.1 hc s hs, fun o t ho ht => ?_, hp, List.isEmpty_iff.1 (List.all_eq_true.1 hg s hs), List.findSome?_eq_none_iff.1 hu s hs⟩
-        · refine Classical.byContradiction fun hn => hf ?_
-          rw [Bool.and_eq_true]
-          exact ⟨by simpa using hk, List.any_eq_true.2 ⟨s, hs, by simpa using hn⟩⟩
+        · rw [ite_eq_right (by simpa using hk)] at hf
+          exact List.findSome?_eq_none_iff.1 hf s hs
         · subst ho
           have := List.findSome?_eq_none_iff.1 hd s hs
           rw [ht] at this
@@ -83,7 +106,7 @@ theorem copiedLimit_none {n : RawNode} {tables extra : List Schema.Table} {s : S
 
 theorem Passes.nothing {n : RawNode} {tables : List Schema.Table} {own : Option GoogleSql.Tree.ScopeTable} {s : Scope} (h : Passes n tables own s) {m : String}
     (hm : m ∈ s.copied) : HandsOverNothing n tables m := by
-  obtain ⟨e, extra, scopes, he, hs, h⟩ := h
+  obtain ⟨e, extra, scopes, he, -, hs, h⟩ := h
   have k := copiedLimit_none (checkScopes_ok h hs).2.1 hm
   refine ⟨fun e' => ?_, k.expires, k.columns⟩
   have := k.own e'
@@ -153,7 +176,7 @@ theorem step_copied {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
 
 /-- **Every run leaves the default values that the next one was read with.**
 
-題名: 渡された変換のどのノードでも、更新を読むときに在るとしたテーブルで分かっている列の既定の値は、作成、更新、全件更新のどのスクリプトの後でも同じである。操作のほかのノードでは、どの文も分割の期限を設定しない
+題名: 渡された変換のどのノードでも、更新を読むときに在るとしたテーブルで分かっている列の既定の値は、作成、更新、全件更新のどのスクリプトの後でも同じである。操作のほかのノードでは、文が分割の期限を付けるのはノードのテーブルだけで、その期限で消えうる行は、ノードの期限でも消えうる。文がノードのテーブルに絞り込みを要求させるなら、ノードの設定も要求する
 
 INSERT が値を与えない列には、既定の値が入る。更新の文は、作成の後のテーブルが在るとして読むので、どれかのスクリプトが既定の値を変えれば、次の更新は、読んだとおりにはならない。
 
@@ -176,7 +199,9 @@ INSERT が値を与えない列には、既定の値が入る。更新の文は�
 theorem step_defaults {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
       ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
-        ∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s ∧ (raw.kind ≠ .operation → s.fading = []) ∧
+        ∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s ∧
+          (raw.kind ≠ .operation → (∀ x ∈ s.aged, (∃ c now r, Goes c now r x.2) → x.1 = raw.name ∧ ∀ c now r, Goes c now r x.2 → Goes c now r raw.expires) ∧
+            ∀ t, s.table? raw.name = some t → t.filtered = some true → raw.filterOn.isSome = true) ∧
           ∀ own again, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw "incremental" (.start raw.name (some own) (aroundTables raw tables)) again →
             ∀ after, s.table? raw.name = some after → own.cols = after.cols → ∀ k < own.cols.length, (own.initial k).keptBy (after.initial k) = true := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_passes h
@@ -185,9 +210,9 @@ theorem step_defaults {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   refine ⟨raw, a1, a2, fun hq => ?_⟩
   obtain ⟨tables, hs, hp⟩ := hp hq
   refine ⟨tables, hs, fun path before texts ht => ?_⟩
-  obtain ⟨commands, s, own, hj, ⟨e, extra, scopes, -, hm, hc⟩, hu⟩ := hp path before texts ht
+  obtain ⟨commands, s, own, hj, ⟨e, extra, scopes, -, he, hm, hc⟩, hu⟩ := hp path before texts ht
   obtain ⟨b1, -, b3, -⟩ := checkScopes_ok hc hm
-  refine ⟨commands, s, hj, b1, fun o again ho after ha hcols k hk => difference_none ?_ hcols hk⟩
+  refine ⟨commands, s, hj, fun hk => by have := b1 hk; rw [he hk] at this; exact said this, fun o again ho after ha hcols k hk => difference_none ?_ hcols hk⟩
   obtain ⟨o', e1, e2, e3⟩ := hu o again ho
   have := b3 o' after e1 ha
   unfold GoogleSql.Tree.ScopeTable.difference GoogleSql.Tree.ScopeTable.initial at this ⊢
@@ -255,7 +280,7 @@ theorem step_copy_split {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
   refine ⟨raw, a1, a2, fun hq hr => ?_⟩
   obtain ⟨tables, hs, hp⟩ := hp hq
   refine ⟨tables, hs, fun path before texts ht => ?_⟩
-  obtain ⟨commands, s, own, hj, ⟨e, extra, scopes, -, hm, hc⟩, -⟩ := hp path before texts ht
+  obtain ⟨commands, s, own, hj, ⟨e, extra, scopes, -, -, hm, hc⟩, -⟩ := hp path before texts ht
   obtain ⟨t, k⟩ := copiesFit_left (checkScopes_ok hc hm).2.2.2.1 hr hm
   exact ⟨commands, s, t, hj, k⟩
 

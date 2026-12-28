@@ -1806,12 +1806,16 @@ def clusterOf (e : Json) : List String :=
   | some v => (v.strs?).getD []
   | none => []
 
+/-- 意味: 日付か時刻の列で分ける分割の、単位。ほかの分割では「なし」。 -/
+def partitionUnit? (p : PartitionSpec) : Option Schema.PartitionUnit :=
+  if ["date", "timestamp", "datetime"].contains p.dataType then Schema.PartitionUnit.ofName? p.granularity else none
+
 /-- dbt writes the column alone for days of a DATE, `date_trunc`, `datetime_trunc` or `timestamp_trunc` after the declared type, and
 `range_bucket` for `int64`; each takes a column of the declared type only.
 
 意味: モデルのテーブルを作る文の、`partition by` と `cluster by` が挙げる列。 -/
 def layoutOf (e : Json) : List LayoutColumn :=
-  ((partitionOf e).map fun p => (⟨partitionColumn p, [p.dataType.toUpper], some (p.dataType != "int64")⟩ : LayoutColumn)).toList ++ clusterColumns (clusterOf e)
+  ((partitionOf e).map fun p => (⟨partitionColumn p, [p.dataType.toUpper], some (p.dataType != "int64"), partitionUnit? p⟩ : LayoutColumn)).toList ++ clusterColumns (clusterOf e)
 
 /-- The objects inside a model whose keys are classified, with their tables and places.
 
@@ -2074,8 +2078,7 @@ def expiryOf (e : Json) : Schema.Expiry :=
   match expirationDays e with
   | [] => .never
   | [.num d] | [.str d] =>
-    .ofDays ((partitionOf e).bind fun p =>
-      if ["date", "timestamp", "datetime"].contains p.dataType then (Schema.PartitionUnit.ofName? p.granularity).map (partitionColumn p, ·) else none) (some d)
+    .ofDays ((partitionOf e).bind fun p => (partitionUnit? p).map (partitionColumn p, ·)) (some d)
   | _ => .anyRow
 
 /-- The materialization of a materialized view also runs the hooks with `transaction: false` (`materialized_view_setup` and

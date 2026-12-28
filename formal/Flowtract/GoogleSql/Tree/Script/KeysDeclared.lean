@@ -442,8 +442,7 @@ theorem setOptions_keys {place : Option String} {view : Bool} {actions : List Ra
   · obtain ⟨l, h1, h2⟩ := bind_ok.1 (withReasons_ok.1 h).2
     obtain ⟨_, -, h1⟩ := bind_ok.1 h1
     rw [h1, passOver_keys h2]
-    unfold Scope.fades
-    split <;> rfl
+    rfl
 
 theorem rekeyed_kept {view gone : Bool} {actions : List RawAction} (h : s.rekeyed view gone name actions = .ok ks') (hk : k ∈ keysOf known true t [] [] s.keys) (hn : ∀ a ∈ actions, ¬ a.MayEnd name t k) :
     k ∈ keysOf known true t [] [] ks' := by
@@ -724,7 +723,7 @@ theorem commands_added {r : RawStmt} {place : Option String} {joined : List (Col
       have hadj : (xs ++ RawAction.addKey q r tb :: ys).any (·.adjusts) = true := List.any_eq_true.2 ⟨_, hm, rfl⟩
       have hany : (xs ++ RawAction.addKey q r tb :: ys).any (·.keys) = true := List.any_eq_true.2 ⟨_, hm, rfl⟩
       have hv : (quiet.getD false && !v) = false := by
-        have h2 := hn.1.1.1.1.2
+        have h2 := hn.1.1.1.1.1.2
         rw [hadj, Bool.and_true] at h2
         cases e : quiet.getD false && !v with
         | false => rfl

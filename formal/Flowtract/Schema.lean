@@ -307,6 +307,25 @@ instance : Repr Table where
 例: `Order_ID` と `order_id` は同じ形になる。 -/
 def nameKey (s : String) : List Char := s.toList.map Char.toLower
 
+/-- 意味: 期限 `e` で消えうる行が、どれも、期限 `e'` でも消えうること。同じ分割なら、`e'` のほうが早いか同じである。列の名前は、大文字と小文字を区別しない。 -/
+def Expiry.covers (e' e : Expiry) : Bool := match e', e with
+  | _, .never | .anyRow, _ => true
+  | .partitions c u ms, .partitions d v n => nameKey c == nameKey d && u == v && decide (ms ≤ n)
+  | _, _ => false
+
+/-- 意味: 期限 `a` か `b` のどちらかが付いているテーブルで、消えうる行。同じ分割なら、早いほうの期限。違う分割なら、どの行も消えうる。 -/
+def Expiry.sooner (a b : Expiry) : Expiry := if a.covers b then a else if b.covers a then b else .anyRow
+
+/-- 題名: 2 つの期限を合わせたものは、どちらの期限で消えうる行も、消えうるとする -/
+theorem Expiry.sooner_covers (a b : Expiry) : (a.sooner b).covers a = true ∧ (a.sooner b).covers b = true := by
+  have refl (e : Expiry) : e.covers e = true := by cases e <;> simp [covers]
+  unfold sooner
+  split
+  · exact ⟨refl a, ‹_›⟩
+  · split
+    · exact ⟨‹_›, refl b⟩
+    · exact ⟨by cases a <;> rfl, by cases b <;> rfl⟩
+
 /-- 意味: ワイルドカードテーブルの宣言であること。名前が `*` で終わる（`p.raw.events_*`）。その 1 つの宣言が、名前の始まりが合う
 すべてのテーブルの行を表す。 -/
 def Table.wildcard (t : Table) : Bool := t.table.toList.getLast? = some '*'

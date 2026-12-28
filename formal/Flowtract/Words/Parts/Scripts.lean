@@ -127,6 +127,8 @@ reading_phrase psPassedNote (w n e : String) : "文{w}（対象：{n}、変え�
 reading_noun psOptionEffect : "設定だけの文が変えるもの" := Tree.optionEffect
 reading_noun psGrantEffect : "権限を与える文が変えるもの" := Tree.grantEffect
 reading_noun psFadeEnding : "分割の期限を設定する文についての前提の文の終わり" := Tree.fadeEnding
+reading_phrase psDemandNote (w n : String) : "文{w}（対象：{n}）がパーティションの列での絞り込みを要求させることについて、外部で確認する文" := Tree.demandNote w n
+reading_phrase psLeavesNote (w n : String) : "文{w}（対象：{n}）がテーブルの期限を付けることについて、外部で確認する文" := Tree.leavesNote w n
 reading_phrase psFadeNote (w n : String) : "文{w}（対象：{n}）が分割の期限を設定することについて、外部で確認する文" := Tree.fadeNote w n
 reading_phrase psHistoryNote (n : String) : "変更の履歴を残すテーブル{n}について、外部で確認する文" := Tree.historyNote n
 reading_phrase psHistoryNotes (n : String) (os : List Tree.RawOption) : "テーブル{n}の設定{os}が変更の履歴を残すときに、外部で確認する文の一覧（残さなければ空）" := Tree.historyNotes n os

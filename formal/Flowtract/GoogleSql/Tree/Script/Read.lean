@@ -42,8 +42,8 @@ What is read and not used, with the reason:
 * `column_access_list`, the alias of the target — how the statement came to its columns; the expressions say it again.
 * `partition_by_list`, `cluster_by_list` — how the rows are stored, not which rows there are.
 * the options of a new table in `harmlessOptions`; another option is refused. An expiry of partitions, here or in an ALTER of a table
-  the script made, is written to `Scope.fading`: from such a table rows can go at any time, and the caller has to say so in the
-  statements (`Translate.operationCommands`) or refuse them (`Translate.checkScopes`). A demanded
+  the script made or of that of the node, is written to `Scope.aged`: from such a table rows can go at any time, and the caller has to say so in the
+  statements (`Translate.operationCommands`) or see that the node says it (`Translate.checkScopes`). A demanded
   partition filter makes a later query without one fail; that every query has it is a **premise** outside the model, written to
   `Scope.notes`.
   `expiration_timestamp` is accepted if it is a number of hours or days after the current time (also for the target): dbt writes
@@ -55,7 +55,7 @@ What is read and not used, with the reason:
   is written about an object, never its rows or columns, and no later statement depends on them. They give no command. That they
   succeed is a **premise** outside the model, written to `Scope.notes`. REVOKE and every other option are refused: what each does to
   later statements is in `Script/Passed.lean`.
-  An expiry of partitions of a table that the script made is written to `Scope.fading`, as above.
+  An expiry of partitions of a table that the script made, or of that of the node, is written to `Scope.aged`, as above.
 
 **Default values.** The analyzer never says what the default of a column is, neither at a DEFAULT nor at a column an INSERT leaves out.
 `Default` keeps what the statement creating or altering the table wrote; its value is computed by the statement that writes the row. BigQuery
@@ -404,8 +404,7 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `assumed` — LIKE、COPY、CLONE の元のうち、スクリプトから見えないもの（`Taken`）。そこから作ったテーブルについて、文が元の分割とクラスタ化に求めることがあるときにも、それとともに加わる
 * `copied` — LIKE、COPY、CLONE の元のテーブル。スクリプトの外のものについては、NOT NULL、長さ、既定の値が無いことを前提にしている。元のテーブルが
   分割の期限を持つなら、新しいテーブルも持つので、変換が断る（`Translate.checkScopes`）
-* `fading` — 文が分割の期限を設定したテーブルと、そこから LIKE、COPY、CLONE で作ったテーブル。どの行も、いつ消えてもよいものとして扱う。消して作り直しても、
-  ここからは除かない
+* `aged` — 文が分割の期限を設定するか、NULL で無くしたテーブルと、そこから LIKE、COPY、CLONE で作ったテーブルの、それぞれについて、その期限で消えうる行（`agedBy`）。消して作り直しても、ここからは除かない
 * `within` — トランザクションの中なら、その中のここまでの文が使った、現在の時刻の種類
 * `undoing` — `ROLLBACK` で終わるトランザクションの中なら、元に戻すテーブル
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
@@ -437,7 +436,7 @@ structure Scope where
   copied : List String := []
   within : Option (List NowKind) := none
   undoing : Option (List Saved) := none
-  fading : List String := []
+  aged : List (String × Schema.Expiry) := []
   zone : Option ZoneSet := none
   folded : List String := []
   assumed : List Taken := []
@@ -458,6 +457,9 @@ structure Scope where
   sure : List String := []
   met : List (Needed × List String) := []
   touched : List String := []
+
+/-- 意味: 文が分割の期限を設定したテーブルと、そこから LIKE、COPY、CLONE で作ったテーブル。どの行も、いつ消えてもよいものとして扱う。 -/
+def Scope.fading (s : Scope) : List String := (s.aged.filter (·.2.loses)).map (·.1)
 
 /-- 意味: いま使える、本体を読む関数の名前。 -/
 def Scope.callable (s : Scope) : List String := s.funs.map (·.name) ++ s.templates.map (·.name)
@@ -1605,6 +1607,12 @@ def constantNull (m : Msg) : Bool := match hoursFromNow.literal? m with | some (
 def demandsFilter (os : List RawOption) : Bool :=
   os.any fun (_, n, v, _) => n == "require_partition_filter" && (hoursFromNow.literal? v.msg >>= (·.get? "bool_value")) != some [.bool false]
 
+/-- 意味: 絞り込みを求めるかどうかの設定の値 `v` が、TRUE、FALSE、NULL の定数なら、その値。NULL は「いいえ」。ほかの書き方では「なし」。 -/
+def filterWritten? (v : Msg) : Option Bool :=
+  if constantNull v then some false else match hoursFromNow.literal? v >>= (·.get? "bool_value") with
+    | some [.bool b] => some b
+    | _ => none
+
 /-- 意味: 設定 `os` に、パーティションの列での絞り込みを求めるかどうかが書かれていれば、その値。無ければ「なし」。 -/
 def filterWritten (os : List RawOption) : Option Bool :=
   if os.any (·.2.1 == "require_partition_filter") then some (demandsFilter os) else none
@@ -1698,6 +1706,12 @@ def roundingOf (name : String) (os : List RawOption) : Option Bool :=
 意味: 分割の期限の設定であること。 -/
 def expiresPartitions (o : RawOption) : Bool := o.2.1 == "partition_expiration_days"
 
+/-- 意味: パーティションの列での絞り込みを要求するかどうかの設定であること。 -/
+def setsDemand (o : RawOption) : Bool := o.2.1 == "require_partition_filter"
+
+/-- 意味: テーブルの期限の設定であること。 -/
+def setsStay (o : RawOption) : Bool := o.2.1 == "expiration_timestamp"
+
 /-- 意味: 新しいテーブルの設定を断る理由。式で書いた値は、説明と札のほかでは断る（期限の `hoursFromNow` を除く）。 -/
 def optionReasons (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (q, n, v, x) =>
@@ -1705,10 +1719,6 @@ def optionReasons (os : List RawOption) : List ReadRefusal :=
     else if harmlessOptions.contains n || expiresPartitions (q, n, v, x) then valueReason n v
     else some (.value "ResolvedOptionProto" "name" n
       (acceptedInstead (harmlessOptions ++ ["default_rounding_mode", "partition_expiration_days", "expiration_timestamp as a number of hours from now"]) n))
-
-/-- 意味: 文が、テーブル `name` に分割の期限を設定した後に見えるもの。 -/
-def Scope.fades (s : Scope) (name : String) (os : List RawOption) : Scope :=
-  if os.any expiresPartitions then { s with fading := s.fading ++ [name] } else s
 
 /-- 意味: 期限の付いた新しいテーブルについて、外部で確認する前提の文。期限までの時間は、文が書いたもの（`hoursFromNow` が読むもの。日で書かれていれば、24 倍した時間）。 -/
 def expiryNotes (c : RawTable) : List String :=
@@ -1914,7 +1924,10 @@ def RawColumn.initial (d : RawColumn) : Default :=
 /-- 意味: ALTER がテーブルかビューに付ける設定を断る理由。`table` は、設定がテーブルに付くこと。ビューに付くなら「いいえ」。 -/
 def alterReasons (table : Bool) (os : List RawOption) : List ReadRefusal :=
   os.filterMap fun (_, n, v, _) =>
-    if !describingOptions.contains n then some (.value "ResolvedOptionProto" "name" n (acceptedInstead describingOptions n))
+    if table && n == "require_partition_filter" then (if (filterWritten? v.msg).isSome then none else some (.value "ResolvedOptionProto" "value" "a value of require_partition_filter that is not written as TRUE, FALSE or NULL" ("one of these, or the setting in the configuration of the table")))
+    else if table && n == "expiration_timestamp" then (if hoursFromNow v.msg || constantNull v.msg then none else some (.value "ResolvedOptionProto" "value" "an expiration_timestamp that is not written as a number of hours or days from now"
+      "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL n HOUR), or DAY, or NULL; or the expiration in the configuration of the table"))
+    else if !describingOptions.contains n then some (.value "ResolvedOptionProto" "name" n (acceptedInstead (describingOptions ++ if table then ["require_partition_filter", "partition_expiration_days", "expiration_timestamp as a number of hours from now"] else []) n))
     else if !table && ofTablesOnly n then some (.value "ResolvedOptionProto" "name" (n ++ ", which is an option of tables only") (", ".intercalate (describingOptions.filter (!ofTablesOnly ·))))
     else valueReason n v
 
@@ -2034,7 +2047,7 @@ def Scope.inherited (s : Scope) (what name source : String) (cols : List (String
             copied := s.copied ++ [source]
             -- a source that took the demand for a partition filter over itself hands it on
             assumed := s.assumed ++ (if t.filtered.isNone && heir.isSome then t.laid.2.toList else []).map fun first => (first, (true, heir), [])
-            fading := s.fading ++ if s.fading.contains source then [name] else []
+            aged := s.aged ++ (s.aged.filter (·.1 == source)).map fun x => (name, x.2)
             notes := s.notes ++ (if t.made || source == s.target then [] else [thereTakenNote source heir.isSome]) ++ (if mode.isSome then [] else roundingNotes name ((t.cols.map (·.1)).zip t.limits)) ++ (if (filterWritten os).or t.filtered == some true && !demandsFilter os then [filterNote name] else []) ++ if t.expires then [
               what ++ " " ++ source ++ " makes the table " ++ name ++ ", which takes over the expiry of " ++ source ++
                 ". Confirm outside that the script ends before that time: every later statement finds the table still there."] else [] })
@@ -2120,6 +2133,41 @@ def Kept.bounds? (k : Kept) : Option Msg :=
   match hoursFromNow.call? k.msg with
   | some ("GoogleSQL:range_bucket", [_, a]) => some a
   | _ => none
+
+/-- The analyzer writes the date part of a call as a number (`Core.TimePart.num`).
+
+意味: 日付か時刻で分ける分割の式の、列の名前と、単位。`d` と `DATE(t)` は、日ごと。読めなければ「なし」。
+
+例: `TIMESTAMP_TRUNC(at, HOUR)` は `at` と HOUR。 -/
+def Kept.ages? (k : Kept) : Option (String × Schema.PartitionUnit) :=
+  let column? (m : Msg) : Option String := do
+    match (← oneMsg (← oneMsg m "resolved_column_ref_node") "column").get? "name" with
+    | some [.str n] => some n
+    | _ => none
+  if k.isRange then none else match hoursFromNow.call? k.msg with
+  | none => (column? k.msg).map (·, .day)
+  | some (g, [c]) => if g == "GoogleSQL:date" then (column? c).map (·, .day) else none
+  | some (g, [c, p]) =>
+    if !["GoogleSQL:date_trunc", "GoogleSQL:datetime_trunc", "GoogleSQL:timestamp_trunc"].contains g then none else match hoursFromNow.literal? p >>= (·.get? "enum_value") with
+    | some [.int i] => do some (← column? c, ← [Schema.PartitionUnit.hour, .day, .month, .year].find? fun u => Core.TimePart.all.any fun q => i == q.num && q.text == u.name)
+    | _ => none
+  | _ => none
+
+/-- 意味: 分割の期限の設定の値 `v` が、日数の定数なら、それを 10 進の数で書いたもの。 -/
+def daysWritten? (v : Msg) : Option String := match hoursFromNow.literal? v with
+  | some (.mk _ [("int64_value", [.int i])]) => some (toString i)
+  | some (.mk _ [("double_value", [.double b])]) => decimalText b
+  | _ => none
+
+/-- 意味: 分割が `laid` のテーブルに、設定 `o` の分割の期限を付けたとき、消えうる行。分割の式が 1 つに決まり、日数が定数で書かれていれば、その期限による。NULL なら、消えない。分からなければ、どの行も消えうる。 -/
+def agedBy (laid : SplitForm) (o : RawOption) : Schema.Expiry :=
+  if constantNull o.2.2.1.msg then .never else match laid with
+  | (([k], _), none) => .ofDays k.ages? (daysWritten? o.2.2.1.msg)
+  | _ => .anyRow
+
+/-- 意味: 文が、テーブル `name` を作るときに、設定 `os` で分割の期限を付けた後に見えるもの。消えうる行を、分割からは絞らない。 -/
+def Scope.fades (s : Scope) (name : String) (os : List RawOption) : Scope :=
+  { s with aged := s.aged ++ (os.filter expiresPartitions).map fun o => (name, agedBy (([], []), none) o) }
 
 /-- 意味: 式が整数の定数なら、その値。 -/
 def writtenNumber? (m : Msg) : Option Int := match hoursFromNow.literal? m >>= (·.get? "int64_value") with | some [.int i] => some i | _ => none
@@ -2873,19 +2921,26 @@ def constraintNotes (name : String) (actions : List RawAction) : List String :=
       | .addKey (some true) (.foreign (some n) ..) _ => some ("ADD CONSTRAINT IF NOT EXISTS on " ++ name ++ " leaves a key with the name " ++ n ++ " that is there already as it is, also where its columns or the table it refers to are others than those written now. Confirm outside that such an older key, if there is one, is the one written.")
       | _ => none
 
+/-- 意味: 行か、後の文か、テーブルそのものに関わる設定の種類と、それを付ける ALTER についての前提の文。引数は、文が言うことと、対象。
+
+* 分割の期限を付けることと、NULL で無くすこと
+* 絞り込みの要求を付けることと、FALSE か NULL で無くすこと
+* テーブルの期限を付けることと、NULL で無くすこと -/
+def settingNotes : List ((RawOption → Bool) × (String → String → String)) :=
+  [(fun o => expiresPartitions o && !o.2.2.1.isNull, fadeNote), (fun o => expiresPartitions o && o.2.2.1.isNull, fun w n => passedNote w n clearEffect),
+    (fun o => setsDemand o && filterWritten? o.2.2.1.msg != some false, demandNote), (fun o => setsDemand o && filterWritten? o.2.2.1.msg == some false, fun w n => passedNote w n undemandEffect),
+    (fun o => setsStay o && !constantNull o.2.2.1.msg, leavesNote), (fun o => setsStay o && constantNull o.2.2.1.msg, fun w n => passedNote w n stayEffect)]
+
 /-- The documentation: setting a value to NULL clears the value of that option.
 
-意味: 種類が `kind`、対象が `name` の ALTER が付ける設定についての前提の文。分割の期限を付けること、それを NULL で無くすこと、変更の履歴には、それぞれの文がある。
+意味: 種類が `kind`、対象が `name` の ALTER が付ける設定についての前提の文。行か後の文に関わる設定（`settingNotes`）と、変更の履歴には、それぞれの文がある。
 `gone` は、IF EXISTS と書かれ、対象を在るものとして扱わないこと。 -/
 def optionNotes (gone : Bool) (place : Option String) (kind name : String) (actions : List RawAction) : List String :=
-  let fading (all : Bool) := actions.filterMap (·.optionText all fun o => expiresPartitions o && !o.2.2.1.isNull)
-  let cleared (all : Bool) := actions.filterMap (·.optionText all fun o => expiresPartitions o && o.2.2.1.isNull)
-  let others (all : Bool) := actions.filterMap fun a => (a.keyText all).or (a.optionText all fun o => !expiresPartitions o)
   if gone then [absentNote (shortly place fun all => kind ++ " " ++ briefly all (actions.filterMap fun a => (a.keyText all).or (a.optionText all fun _ => true))) name] else
-  (if (others false).isEmpty && !((fading false).isEmpty && (cleared false).isEmpty) then [] else
-    [passedNote (shortly place fun all => kind ++ " " ++ if (others all).isEmpty then "SET OPTIONS ()" else briefly all (others all)) name optionEffect]) ++
-    (if (fading false).isEmpty then [] else [fadeNote (shortly place fun all => kind ++ " " ++ briefly all (fading all)) name]) ++
-    (if (cleared false).isEmpty then [] else [passedNote (shortly place fun all => kind ++ " " ++ briefly all (cleared all)) name clearEffect]) ++ (historyNotes name (actions.flatMap (·.only?.getD [])) ++ constraintNotes name actions)
+  let others (all : Bool) := actions.filterMap fun a => (a.keyText all).or (a.optionText all fun o => !(expiresPartitions o || setsDemand o || setsStay o))
+  let told := settingNotes.flatMap fun x => if (actions.filterMap (·.optionText false x.1)).isEmpty then [] else [x.2 (shortly place fun all => kind ++ " " ++ briefly all (actions.filterMap (·.optionText all x.1))) name]
+  (if (others false).isEmpty && !told.isEmpty then [] else [passedNote (shortly place fun all => kind ++ " " ++ if (others all).isEmpty then "SET OPTIONS ()" else briefly all (others all)) name optionEffect]) ++
+    told ++ (historyNotes name (actions.flatMap (·.only?.getD [])) ++ constraintNotes name actions)
 
 /-- The pages of DROP COLUMN and RENAME COLUMN exclude the columns a table is partitioned or clustered by. SET DATA TYPE is refused for a partitioning column and accepted for a
 clustering column (observed 2026-12-26).
@@ -3061,19 +3116,39 @@ def Scope.madeKeys (s : Scope) (c : RawTable) : List (String × KeyFact) :=
   else (if name = s.target then s.owed.flatMap fun k => [(name, .refers k.2.1 k.2.2.1 k.2.2.2.1 k.2.2.2.2), (name, .key (some "") (some k.1))] else []) ++ written ++
     (name, if c.2.1.1.isNone && c.2.1.2.isNone && (c.1.2.2.2.2.2.1.bind (·.1)).isNone then .fresh else (c.source?.map KeyFact.took).getD .unsure) :: s.keys
 
-/-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
+/-- 意味: ALTER が、テーブル `name` に設定 `os` を付けた後に見えるもの。分割の期限は、ALTER が書いたものと、テーブルの分割による（`agedBy`）。絞り込みの要求（NULL は、無くすこと）とテーブルの期限は、テーブルについて分かっていることに加える。 -/
+def Scope.marked (s : Scope) (name : String) (os : List RawOption) : Scope :=
+  let laid := s.laidOf name
+  { s with
+    aged := s.aged ++ (os.filter expiresPartitions).map fun o => (name, agedBy laid o)
+    tables := s.tables.map fun t => if t.name == name then { t with filtered := ((os.filter setsDemand).findSome? fun o => filterWritten? o.2.2.1.msg).or t.filtered, expires := t.expires || setsExpiry os } else t }
 
-意味: テーブル `name`（`view` ならビュー）かその列の設定だけを変える ALTER。分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。日付か時刻で分割されていないと分かるなら断る（期限を NULL で無くす文も）。分割を引き継いだ元がスクリプトから見えなければ、後で確かめる（`Scope.needing`）。列は、テーブルの列が分かっていれば、
-在ることを確かめる。 -/
+/-- 補助定理: 設定を付けても、テーブルの名前、列、分割とクラスタ化は変わらない。 -/
+theorem Scope.marked_tables (s : Scope) (name : String) (os : List RawOption) :
+    ∃ f : ScopeTable → ScopeTable, (s.marked name os).tables = s.tables.map f ∧ ∀ t, (f t).name = t.name ∧ (f t).cols = t.cols ∧ (f t).laid = t.laid ∧ (f t).steady = t.steady :=
+  ⟨_, rfl, fun t => by split <;> exact ⟨rfl, rfl, rfl, rfl⟩⟩
+
+/-- 意味: テーブルに要求か期限を付ける ALTER（`kind` は、文の種類）を断る理由。分割されていないと分かるテーブルの、絞り込みの要求の設定（外す文も）と、一時テーブル。`laid` は、テーブルの分割とクラスタ化のうち分かっているもの。 -/
+def markReasons (kind name : String) (os : List RawOption) (laid : SplitForm) : List ReadRefusal :=
+  (if os.any setsDemand && laid.1.1.isEmpty && laid.2.isNone then
+    [.value "script" kind "require_partition_filter for a table without PARTITION BY, which BigQuery refuses" "a partitioned table, or no such option"] else []) ++
+  if (os.any fun o => setsDemand o || setsStay o) && (Analyzer.nameParts? name).isNone then
+    [.value "script" kind ("require_partition_filter or expiration_timestamp of the temporary table " ++ name) "no such option: the table is gone with the job"] else []
+
+/-- A setting that rests on more than the statement itself, an expiry or a demand for a filter, is accepted for the table of the node and for one that the script made; of another table it is not known here who reads it, and from when on.
+
+意味: テーブル `name`（`view` ならビュー）かその列の設定だけを変える ALTER。分割の期限、テーブルの期限、絞り込みの要求は、ノードのテーブルと、スクリプトが作ったテーブルについてだけ受け付ける。日付か時刻で分割されていないと分かるなら、分割の期限を断る（期限を NULL で無くす文も）。分割されていないと分かるなら、絞り込みの要求を断る。
+分割を引き継いだ元がスクリプトから見えなければ、後で確かめる（`Scope.needing`）。列は、テーブルの列が分かっていれば、在ることを確かめる。 -/
 def Scope.setOptions (s : Scope) (place : Option String) (view : Bool) (name : String) (actions : List RawAction) (quiet : Bool) : V (List Command × Scope) :=
   let kind := if view then "ALTER VIEW" else "ALTER TABLE"
   let os := actions.flatMap (·.only?.getD [])
-  if os.any expiresPartitions && !(s.table? name).any (fun t => t.made || t.name == s.target) then
-    notCovered kind ("partition_expiration_days of " ++ name) "a table that a statement before made; of another table, set the expiration where the table is declared"
+  let binds (o : RawOption) : Bool := expiresPartitions o || !view && (setsDemand o || setsStay o)
+  if os.any binds && !(s.table? name).any (fun t => t.made || t.name == s.target) then
+    notCovered kind (", ".intercalate ((os.filter binds).map (·.2.1)) ++ " of " ++ name) "a table that a statement before made, or the table of the node; of another table, set the option in the configuration of that table"
   else withReasons ((if combined actions then [] else [.value "script" kind uncombined.1 uncombined.2]) ++ (if quiet && !view && actions.any (·.adjusts) then [.value "script" kind quietly.1 quietly.2] else []) ++ actions.flatMap (·.columnReasons) ++ alterReasons (!view) (os.filter (!expiresPartitions ·)) ++ (os.filter expiresPartitions).filterMap (fun o => valueReason o.2.1 o.2.2.1) ++
-      ((s.table? name).toList.flatMap fun t => expiryReasons kind (os.any expiresPartitions) t.laid)) do
+      ((s.table? name).toList.flatMap fun t => markReasons kind name os t.laid) ++ ((s.table? name).toList.flatMap fun t => expiryReasons kind (os.any expiresPartitions) t.laid)) do
     let keys ← (mapV (fun t => mapV t.hasColumnOf actions) (s.table? name).toList).bind fun _ => s.rekeyed view (quiet && !view && s.lacks name) name actions
-    ((Scope.needing { s with keys } false (os.any expiresPartitions) (s.laidOf name)).fades name os).passOver kind name (optionNotes (quiet && !view && s.lacks name) place kind name actions) (if view then "VIEW" else "TABLE") quiet
+    ((Scope.needing { s with keys } (os.any setsDemand) (os.any expiresPartitions) (s.laidOf name)).marked name os).passOver kind name (optionNotes (quiet && !view && s.lacks name) place kind name actions) (if view then "VIEW" else "TABLE") quiet
 
 /-- 意味: 文の対象の種類（大文字）と名前。 -/
 def grantObject (g : RawGrant) : String := (" ".intercalate g.2.1).map Char.toUpper ++ " " ++ pathName g.2.2.1
@@ -4360,7 +4435,7 @@ structure Scope.Holds (s s' : Scope) : Prop where
   procedures : s'.procedures = s.procedures
   job : s'.job = s.job
   copied : s'.copied = s.copied
-  fading : s'.fading = s.fading
+  aged : s'.aged = s.aged
   replaced : s'.replaced = s.replaced
   zone : s'.zone = s.zone
   folded : s'.folded = s.folded
@@ -4372,7 +4447,7 @@ structure Scope.Holds (s s' : Scope) : Prop where
 def Scope.holdsB (s s' : Scope) : Bool :=
   sameAll ScopeTable.sameB s'.tables s.tables && decide (s'.target = s.target) && decide (s'.dropped = s.dropped) && decide (s'.ended = s.ended) && decide (s'.funs = s.funs) &&
     decide (s'.templates = s.templates) && decide (s'.functions = s.functions) && decide (s'.procedures = s.procedures) && decide (s'.job = s.job) && decide (s'.copied = s.copied) &&
-    decide (s'.fading = s.fading) && decide (s'.replaced = s.replaced) && decide (s'.zone = s.zone) && decide (s'.folded = s.folded) && decide (s'.within = s.within) &&
+    decide (s'.aged = s.aged) && decide (s'.replaced = s.replaced) && decide (s'.zone = s.zone) && decide (s'.folded = s.folded) && decide (s'.within = s.within) &&
     decide (s'.undoing = s.undoing) && decide (s'.keys = s.keys)
 
 theorem Scope.holdsB_ok {s s' : Scope} (h : s.holdsB s' = true) : s.Holds s' := by
@@ -5182,7 +5257,7 @@ theorem item_rewritten {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x :
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem gated_holds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) (hg : it.gate ≠ none) :
     x.2.target = s.target ∧ x.2.tables = s.unzoned.tables ∧ x.2.dropped = s.dropped ∧ x.2.ended = s.ended ∧ x.2.funs = s.funs ∧ x.2.templates ⊆ s.templates ∧
-      x.2.functions = s.functions ∧ x.2.procedures = s.procedures ∧ x.2.fading = s.fading ∧ x.2.replaced = s.replaced ∧ x.2.zone = s.zone := by
+      x.2.functions = s.functions ∧ x.2.procedures = s.procedures ∧ x.2.aged = s.aged ∧ x.2.replaced = s.replaced ∧ x.2.zone = s.zone := by
   obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, ht, rfl⟩ := read_passed h
   have q := p.holds hg
   have hz : z.2.unzoned = { z.2 with tables := s.unzoned.tables } := by
@@ -5191,7 +5266,7 @@ theorem gated_holds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
     | none => rw [show s.unzoned = s by simp [Scope.unzoned, hn], show z.2.unzoned = z.2 by simp [Scope.unzoned, q.zone.trans hn]]; exact e
     | some _ => simp only [Scope.unzoned, q.zone, hn, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, q.tables]
   rw [hz] at ht ⊢
-  exact ⟨q.target, rfl, q.dropped, q.ended, q.funs, q.templates ▸ ht, q.functions, q.procedures, q.fading, q.replaced, q.zone⟩
+  exact ⟨q.target, rfl, q.dropped, q.ended, q.funs, q.templates ▸ ht, q.functions, q.procedures, q.aged, q.replaced, q.zone⟩
 
 /-- 題名: 読めた文が作った関数の本体は、書かれた本体の中の呼び出しだけを置き換えたものだと確かめてある。書かれたとおりの本体に許される結果は、どれも、置き換えた本体に許される。本体が SQL でない関数は、契約の相手を、すべての引数で呼び出すだけである
 

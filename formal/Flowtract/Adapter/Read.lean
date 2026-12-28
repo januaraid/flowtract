@@ -172,12 +172,12 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
   let ns := besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)
   let beside := ns.flatMap (·.beside)
   ns.map fun m =>
-    let n := m.withKeys byEntry unread r.writers beside keys r.extraction.content.nodes
+    let n := m.withAlters.withKeys byEntry unread r.writers beside keys r.extraction.content.nodes
     n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
 警告（`makerWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
-読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。 -/
+読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーと、ノード自身の文がテーブルに付ける設定を、ノードに加える（`RawNode.withKeys`、`RawNode.withAlters`）。 -/
 def Reading.linked (r : Reading) : Reading :=
   let nodes := r.linkedNodes
   { r with extraction := { r.extraction with content := { r.extraction.content with nodes, sources := besideSources r.extraction.content.sources nodes } }
@@ -197,7 +197,7 @@ theorem pointer_taken_unsupported (r : Reading) (p : String × String) (hp : p �
   obtain ⟨n', -, rfl⟩ := List.mem_map.1 hn
   have h1 : sameName p.1 n'.name = true := beq_iff_eq.2 h
   refine List.ne_nil_of_mem ((RawNode.withReasons_unsupported _ _ _).2 (.inr (List.mem_append_left _ (List.mem_map.2 ⟨p, List.mem_filter.2 ⟨hp, ?_⟩, rfl⟩))))
-  simp only [RawNode.withKeys, h1, Bool.true_or]
+  simp only [RawNode.withKeys, RawNode.withAlters, h1, Bool.true_or]
 
 /-- **A node whose name can stand for a table is taken for a writer of it.** Whether it is in the dependency closure makes no difference.
 

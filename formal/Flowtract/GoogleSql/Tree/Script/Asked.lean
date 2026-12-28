@@ -16,7 +16,7 @@ theorem relies_recalled (s : Scope) (x : ScopeTable) (cols : List String) : (s.r
   unfold Scope.relies; split <;> rfl
 
 theorem fades_recalled (s : Scope) (n : String) (os : List RawOption) : (s.fades n os).replaced = s.replaced := by
-  unfold Scope.fades; split <;> rfl
+  rfl
 
 theorem unzoned_recalled (s : Scope) : s.unzoned.replaced = s.replaced := by unfold Scope.unzoned; split <;> rfl
 
@@ -44,7 +44,6 @@ theorem setOptions_recalled {s : Scope} {place : Option String} {view : Bool} {n
   · refine fun r h => retains_bind (fun _ _ => ?_) r (withReasons_ok.1 h).2
     intro r h
     have k := passOver_recalled r h
-    rw [fades_recalled] at k
     exact k
 
 theorem alterOf_recalled {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} :

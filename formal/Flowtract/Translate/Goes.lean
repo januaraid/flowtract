@@ -126,6 +126,19 @@ theorem Within.goes {e e' : Schema.Expiry} (h : Within e e') {names now r} (hg :
   · exact hg
   · trivial
 
+/-- 題名: 期限 `e'` が期限 `e` を含むと調べたなら、`e` で消えうる行は、どれも `e'` でも消えうる -/
+theorem goes_covers {e e' : Schema.Expiry} (h : e'.covers e = true) {names now r} (hg : Goes names now r e) : Goes names now r e' := by
+  unfold Schema.Expiry.covers at h
+  split at h
+  · exact hg.elim
+  · trivial
+  · rename_i c u ms d v n
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+    obtain ⟨⟨h1, rfl⟩, h3⟩ := h
+    rintro ⟨i, m, x, a1, a2, a3, t, b1, b2, b3, b4⟩
+    exact hg ⟨i, m, x, a1, a2.trans h1, a3, t, b1, b2, b3, by omega⟩
+  · cases h
+
 theorem fadingIn_found {tables : List Schema.Table} (hs : Sole tables) {t : Schema.Table} (ht : t ∈ tables) {f : Fading} (hf : fadingOf t = some f) : fadingIn tables t.table = some f := by
   have hn := (fading_named hf "").1
   cases h : fadingIn tables t.table with
