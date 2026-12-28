@@ -213,7 +213,7 @@ theorem commands_models {s : Scope} {place : Option String} {joined : List (Col 
 theorem unzoned_told (s : Scope) : s.unzoned.told = s.told := by unfold Scope.unzoned; split <;> rfl
 
 theorem steps_told {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.told s.told (it.steps env s m read) := fun _ h => by
-  obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, _⟩ := steps_from h
+  obtain ⟨_, _, y, h1, h2, -⟩ | ⟨h1, _⟩ := steps_from h
   · rw [h2]; exact commands_told_kept y h1
   · exact fun _ hk => h1.told ▸ hk
 

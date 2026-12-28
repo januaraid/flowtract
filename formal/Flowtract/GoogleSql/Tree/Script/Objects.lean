@@ -32,11 +32,12 @@ def dropped (kind : ObjectKind) (quiet : Bool) : Option ObjectKind → Option (O
 def written (c : RawFiles) : ObjectKind :=
   .files ((c.2.2.1 ++ c.2.2.2.2.2.2.2.getD []).map fun d => d.2.2.2.2.1) (c.2.2.2.2.2.2.2.getD []).length (namesFiles c.2.1)
 
-/-- 意味: 外部テーブル、ビュー、モデルを作るか消す文の、作るか消すもの（消す文では、種類だけに意味がある）と、名前と、することの表。ほかの文では「なし」。 -/
+/-- 意味: 外部テーブル、ビュー、モデル、データセットを作るか消す文の、作るか消すもの（消す文では、種類だけに意味がある）と、名前と、することの表。ほかの文では「なし」。 -/
 def effect? : RawStmt → Option (ObjectKind × String × (Option ObjectKind → Option (Option ObjectKind)))
   | .unstored (.files c) => some (written c, pathName c.1.2.1, created (written c) c.1.2.2.2)
   | .unstored (.model c) => some (.model, pathName c.1.2.1, created .model c.1.2.2.2)
   | .create c => if c.view then some (.view, c.name, created .view c.mode) else none
+  | .aside (.schema c) => some (.schema, pathName c.1.1.2.1, created .schema c.1.1.2.2.2)
   | .drop object quiet path _ => (rowless.lookup object).map fun k => (k, pathName path, dropped k (quiet.getD false))
   | _ => none
 
@@ -157,6 +158,22 @@ theorem modelOf_made {s : Scope} {c : RawModel} {r : List Command × Scope} (h :
       · rename_i hm
         exact ⟨(Option.or_eq_none_iff.1 hn).2, one_mode hm⟩
 
+theorem asideOf_made {s : Scope} {c : RawSchema} {r : List Command × Scope} (h : s.asideOf (.schema c) = .ok r) :
+    s.makeFault? .schema (pathName c.1.1.2.1) c.1.1.2.2.2 = none ∧
+      (c.1.1.2.2.2 = "CREATE_DEFAULT" ∨ c.1.1.2.2.2 = "CREATE_OR_REPLACE" ∨ c.1.1.2.2.2 = "CREATE_IF_NOT_EXISTS") := by
+  unfold Scope.asideOf at h
+  split at h
+  · cases h
+  · rename_i hn
+    unfold RawAside.fault? at hn
+    dsimp only at hn
+    split at hn
+    · cases hn
+    split at hn
+    · cases hn
+    · rename_i hm
+      exact ⟨(Option.or_eq_none_iff.1 hn).1, (Classical.not_and_iff_not_or_not.1 hm).imp Classical.not_not.1 fun h => .inr (Classical.not_not.1 h)⟩
+
 theorem createOf_made {s : Scope} {c : RawTable} {place : Option String} {joined : List (Col × String)} {r : List Command × Scope} (hv : c.view = true)
     (h : (RawStmt.create c).commands s place joined = .ok r) :
     s.makeFault? .view c.name c.mode = none ∧ (c.mode = "CREATE_DEFAULT" ∨ c.mode = "CREATE_OR_REPLACE" ∨ c.mode = "CREATE_IF_NOT_EXISTS") ∧
@@ -189,7 +206,7 @@ theorem createOf_made {s : Scope} {c : RawTable} {place : Option String} {joined
 
 述べていないこと: 前の文が何も言っていない名前のものが、ジョブの前から在るかどうか。それで文が失敗しないことと、IF NOT EXISTS の文が残すものが、文の言うとおりのものであることは、文についての前提の文が、外で確かめることとして挙げる。
 ビューの問い合わせと、モデルが学んだことは、`Things` が言わない。行を保存するテーブルも `Things` に無い。その名前で普通のテーブルが在るときのこと（文は失敗する）は、
-`Translate.step_drops` が言う。列の一覧の無い CREATE EXTERNAL TABLE では、記録の列は空で、後に在るものの列については何も言わない。文から文へ `Knows` をつなげて、スクリプトの全体について述べた定理は無い。
+`Translate.step_drops` が言う。列の一覧の無い CREATE EXTERNAL TABLE では、記録の列は空で、後に在るものの列については何も言わない。スクリプトの全体については、`Translate.step_objects` が言う。
 
 変数:
 * `w` — 文の前に、BigQuery に在るもの
@@ -233,6 +250,10 @@ theorem object_followed {w : Things} {s : Scope} {st : RawStmt} {place : Option 
       obtain ⟨hf, hc, hr⟩ := createOf_made hv h
       exact making (k := .view) hc hf hr
     · cases he
+  · rename_i c
+    cases he
+    obtain ⟨hf, hc⟩ := asideOf_made h
+    exact making (k := .schema) hc hf (by rw [asideOf_ok h]; rfl)
   · rename_i object quiet path mode
     obtain ⟨k, hl, he⟩ := Option.map_eq_some_iff.1 he
     cases he
@@ -282,7 +303,7 @@ theorem latest_find {o : ScopeObject} : ∀ {l : List ScopeObject}, o ∈ latest
 
 意味: 下流のノードが読む外部テーブルの列は、この一覧（`Scope.present`）から決まる（`Translate.step_files`）。
 
-述べていないこと: 記録が在るもののとおりであること（`Knows`）。1 つの文がそれを保つことは、`object_followed` が述べる。
+述べていないこと: 記録が在るもののとおりであること（`Knows`）。1 つの文がそれを保つことは、`object_followed` が、渡された変換のスクリプトのすべての文の後にもそうであることは、`Translate.step_objects` が述べる。
 
 変数:
 * `w` — スクリプトの後に、BigQuery に在るもの

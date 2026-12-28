@@ -175,6 +175,22 @@ end Flowtract.GoogleSql.Core
 
 namespace Flowtract.Translate
 
+/-- 題名: 渡された変換では、どのノードの、どの場合のどの問い合わせが呼ぶ外部の処理も、そのノードの呼ぶ相手の一覧にある
+
+意味: `calls` は、ノードを読んだときに作る一覧で、モデルを使うノードと作るノードの比較（`step_models`）と、結果がよる契約（`step_contracts`）は、この一覧による。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `n` — ノード
+* `q` — その処理の問い合わせの 1 つ
+* `f` — 呼ばれる外部の処理。例: `ML.PREDICT` とモデルの名前 -/
+theorem step_calls {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∀ n ∈ d.nodes, ∀ q ∈ Delivered.plansOf n.stage, ∀ f ∈ q.callees, f ∈ n.calls := fun _ hn _ hq _ hf =>
+  List.contains_iff_mem.1 (List.all_eq_true.1 (List.all_eq_true.1 (step_checked h).called _ hn) _ (List.mem_flatMap.2 ⟨_, hq, hf⟩))
+
 /-- 題名: 渡された変換の、どの場合の、どのノードの問い合わせが呼ぶ外部の処理にも、その処理についての契約がある
 
 形式モデルのノードについて述べる。

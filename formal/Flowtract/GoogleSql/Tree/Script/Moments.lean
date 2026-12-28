@@ -159,7 +159,7 @@ theorem commands_standing {s : Scope} {place : Option String} {joined : List (Co
 
 theorem steps_within {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} (hk : ∀ b u, it.kind ≠ .transaction b u) :
     ∀ r, it.steps env s m read = .ok r → r.2.within = s.within := fun _ h => by
-  obtain ⟨_, _, y, h1, h2⟩ | ⟨_, h1⟩ := steps_from h
+  obtain ⟨_, _, y, h1, h2, -⟩ | ⟨_, h1⟩ := steps_from h
   · rw [h2]; exact congrArg Prod.fst (commands_standing y h1)
   · exact h1 hk
 

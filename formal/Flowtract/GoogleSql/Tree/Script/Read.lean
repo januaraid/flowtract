@@ -3700,7 +3700,7 @@ def Scope.filesOf (s : Scope) (c : RawFiles) : V (List Command × Scope) :=
 def Scope.modelNames (s : Scope) : List String := ((s.objects.filter fun o => o.kind.said == "MODEL").map (·.name)).eraseDups
 
 /-- 意味: スクリプトの後に無いと分かっているモデルの名前。 -/
-def Scope.goneModels (s : Scope) : List String := s.modelNames.filter fun n => (s.object? n).any (!·.there)
+def Scope.goneModels (s : Scope) : List String := s.modelNames.filter fun n => (s.object? n).any fun o => !(o.there && o.kind.said == "MODEL")
 
 /-- 意味: スクリプトが作って残すビューの名前。 -/
 def Scope.viewNames (s : Scope) : List String := (s.present.filter fun o => o.kind.said == "VIEW").map (·.name)
@@ -4162,7 +4162,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
       given := s.given.filter (· != pathName c.1.1.2.1)
       wrote := if s.given.contains (pathName c.1.1.2.1) then pathName c.1.1.2.1 :: s.wrote else []
       objects := s.shown c
-      kinds := x.2.kinds ++ if c.view then [(c.name, "VIEW")] else [] })
+      kinds := x.2.kinds ++ if c.view then [(c.name, "VIEW")] else if c.name = s.target then [] else [(c.name, "TABLE")] })
   | .function f => s.functionOf f
   | .drop object quiet path mode =>
     let name := pathName path

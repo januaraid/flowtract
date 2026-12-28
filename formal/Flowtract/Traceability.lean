@@ -76,6 +76,7 @@ import Flowtract.SelfDescription.Shown
 import Flowtract.Verify.PackageShown
 import Flowtract.Verify.ExpectedSchema
 import Flowtract.Translate.CalledContracts
+import Flowtract.Translate.Evolves
 import Flowtract.Translate.OutsideRange
 import Flowtract.Verify.SameTime
 import Flowtract.Adapter.SettingsShown
@@ -1158,16 +1159,26 @@ def requirements : List Entry := [
           trust := "引き継がれるものの一覧が、公式文書のとおりであること。" },
         statements := [``Flowtract.Translate.step_taken, ``Flowtract.Translate.step_needs, ``Flowtract.Translate.step_copied, ``Flowtract.GoogleSql.Tree.item_source, ``Flowtract.GoogleSql.Tree.item_borrows, ``Flowtract.Translate.taken_sound, ``Flowtract.Translate.taken_columns, ``Flowtract.Translate.taken_filter, ``Flowtract.Translate.needs_sound,
           ``Flowtract.GoogleSql.Tree.altered_taken, ``Flowtract.GoogleSql.Tree.created_needs, ``Flowtract.GoogleSql.Tree.optioned_needs] },
-      { title := "DROP、GRANT、ALTER と、ビュー、外部テーブル、モデルを作る文が、対象を、プロジェクトから分かる種類と違う種類で呼ぶなら、変換は断る",
+      { title := "DROP、GRANT、ALTER と、ビュー、外部テーブル、モデル、ノード自身のものでないテーブルを作る文が、対象を、プロジェクトから分かる種類と違う種類で呼ぶなら、変換は断る",
         description := {
           summary := "種類は、テーブル、ビュー、マテリアライズドビュー、外部テーブル、モデルである。前の実行がその名前に残したものと違う種類の DROP は、IF EXISTS を書いても失敗し、違う種類の CREATE は、それに取って代わらない。初めの実行では成功しても、次の実行からは、いつも失敗する。文を書いたのがどのノードでも、フックでも同じである。テーブルへの ALTER VIEW のような文を、BigQuery が受け付けるとは、公式文書に書かれていない。列を変える ALTER TABLE（列を足す、消す、名前か型を変える、既定の値を付けるか外す、NOT NULL を外す）と、キーを変えるものは、テーブルにだけ使え、ビューを名指しすれば、IF EXISTS を書いても、実行のたびに失敗する。プロジェクトから分かるものと比べられるように、対象の名前は、プロジェクトとデータセットを含む形だけを受け付ける。種類がプロジェクトから分からない対象では、種類が合うことを、その文の前提が挙げる。"
           scene := some {
             who := "ノードの種類をビューからテーブルに変えたデータ開発者"
             situation := "説明を付ける ALTER VIEW の文が、前のまま残っている"
             wants := "実行すると失敗する文が残っていることを、正常に実行できると報告される前に知る" }
-          technical := "どの DROP の文も、前の実行がその名前に残したもののために失敗することは無い（step_drops）。スクリプトの読み取りは、文に書かれた種類を、変換が終わるまで残す（item_object、Finished）。すべてのノードを読んだ後に、プロジェクトのノードの種類と比べる（kindFault?）。そこで、渡された変換のどのスクリプトの、どの文についても言える（step_kinds）。対象の名前が、文の前に見えるテーブルのものか、プロジェクト、データセット、名前の 3 つを持つものであることは、step_rights が述べる。"
+          technical := "どの DROP の文も、前の実行がその名前に残したもののために失敗することは無い（step_drops）。CREATE TABLE の文が作るほかのテーブルの名前に、別の種類のものが在ることも無い（step_creates）。スクリプトの読み取りは、文に書かれた種類を、変換が終わるまで残す（item_object、Finished）。すべてのノードを読んだ後に、プロジェクトのノードの種類と比べる（kindFault?）。そこで、渡された変換のどのスクリプトの、どの文についても言える（step_kinds）。対象の名前が、文の前に見えるテーブルのものか、プロジェクト、データセット、名前の 3 つを持つものであることは、step_rights が述べる。"
           trust := "ノードの種類が、BigQuery にあるもののとおりであること。IF EXISTS の DROP が、別の種類のもののために失敗することは、公式文書に書かれておらず、観測による。" },
-        statements := [``Flowtract.Translate.step_drops, ``Flowtract.Translate.step_kinds, ``Flowtract.Translate.step_rights, ``Flowtract.GoogleSql.Tree.item_object, ``Flowtract.GoogleSql.Tree.commands_named, ``Flowtract.Translate.kinds_sound] },
+        statements := [``Flowtract.Translate.step_drops, ``Flowtract.Translate.step_creates, ``Flowtract.Translate.step_kinds, ``Flowtract.Translate.step_rights, ``Flowtract.GoogleSql.Tree.item_object, ``Flowtract.GoogleSql.Tree.commands_named, ``Flowtract.Translate.kinds_sound] },
+      { title := "ビューかマテリアライズドビューのノードの前後の文と、ビューか外部テーブルを作る操作の文が、同じ名前のテーブルも作るなら、変換は断る",
+        description := {
+          summary := "名前に在るビューを、CREATE OR REPLACE TABLE はテーブルに置き換えない。そのような文は、初めの実行のほかでは、いつも失敗する。ほかのノードの名前のテーブルを作る文については、種類についての条件が述べる。"
+          scene := some {
+            who := "ノードの種類をテーブルからビューに変えたデータ開発者"
+            situation := "前後の文に、同じ名前のテーブルを作る CREATE OR REPLACE TABLE が残っている"
+            wants := "2 回目の実行から失敗し続ける文を、検証が成立したと報告される前に知る" }
+          notFormal := "変換は、ビューのノードの文から、ビューの問い合わせのほかにテーブルを作る文が残れば断る（viewStep、shownStep）。ビューの問い合わせも、解析器には、同じ名前のテーブルを作る文として渡すので、開発者の書いた文と分けて述べる命題を、まだ書いていない。"
+          confirm := [{ what := "ビューのノードの前後の文に、ビューと同じ名前のテーブルを作る文が無いこと", how := "成果物の、ノードの前後の文を読む。" }] },
+        statements := [] },
       { title := "契約が答える呼び出しは、依存閉包の文が定義する、本体を読める関数や、手続きのものではない",
         description := {
           summary := "定義が読めるなら、意味は定義から決まり、契約はその代わりにならない。名前は、プロジェクトを省いた形と全部を書いた形も、大文字と小文字の違いも、同じものでありうるとして比べる。どのプロジェクトで実行するかは、成果物から分からないからである。同じ理由で、同じものでありうる 2 つの名前を契約どうしが書いていれば、断る。"
@@ -1766,13 +1777,13 @@ def requirements : List Entry := [
           technical := [.list [
             "ビューを作る操作の処理は、読まれるたびに計算する問い合わせである。対象として実行の後に読むときは、その行を写し取った最後のテーブルになる（step_shown）。",
             "外部テーブルを作る操作の処理は、`<名前>@@files` という入力テーブルを読むビューである。その列は、文が書いた列か、プロジェクトがこの名前で宣言した列で、両方が在れば同じである（step_files）。",
-            "モデルを使うノードは、モデルを作る操作と別のノードで、宣言された依存をたどってその操作を待つ。同じモデルを作りうる操作は、閉包に 1 つだけである（step_models）。比べる一覧に、文が作るか消すモデルと、変えるか書き出すモデルのどれも抜けていない（step_models_told）。モデルを使う呼び出しの一覧と、実行の後に無いモデルの一覧が完全なことを、変換の終わりまで述べた定理は、まだ無い。",
+            "モデルを使うノードは、モデルを作る操作と別のノードで、宣言された依存をたどってその操作を待つ。同じモデルを作りうる操作は、閉包に 1 つだけである（step_models）。比べる一覧に、文が作るか消すモデルと、変えるか書き出すモデルのどれも抜けていない（step_models_told）。問い合わせが呼ぶ外部の処理のどれも、呼ぶ相手の一覧から抜けていない（step_calls）。使うモデルは、作る操作の文がどれも成功した後に、BigQuery に在る（step_models_there）。",
             "学習に使う問い合わせと、EXPORT DATA の問い合わせは、失敗しないことが証明の目標に入る。後に残るテーブルの行には関わらない（step_statements）。"]]
           limits := "同じ操作の中で、ビューか外部テーブルを作り、ほかの文でテーブルを書くことは、まだ断る。モデルが作られるときと、後の文が使うときの間に、ほかの者がモデルを置き換えないことは、外部で確認する前提である。"
           confirm := [
             { what := "ファイルが、決まった列と型で読めて、1 つの文が読む間に変わらないこと" },
             { what := "ビュー、外部テーブル、モデルを作る文が成功すること（接続、権限、学習、同じ名前の別の種類のものが無いことを含む）" }] },
-        statements := [``Flowtract.Translate.step_shown, ``Flowtract.Translate.step_files, ``Flowtract.Translate.step_models, ``Flowtract.Translate.step_models_told] },
+        statements := [``Flowtract.Translate.step_shown, ``Flowtract.Translate.step_files, ``Flowtract.Translate.step_models, ``Flowtract.Translate.step_models_told, ``Flowtract.Translate.step_calls, ``Flowtract.Translate.step_models_there] },
       { title := "外部テーブル、ビュー、モデルを作るか消す文が、スクリプトの前の文のためにいつも失敗するなら、その文は読まれない。読んだ文の後に在るとするものは、公式文書のとおりのものである",
         description := {
           summary := "いつも失敗する実行を、正常な実行に数えないためである。前の文が作ったものを、OR REPLACE も IF NOT EXISTS も無しに作る文と、前の文が消したものを、IF EXISTS 無しに消す文は断る。IF NOT EXISTS の文は、前の文が作ったものを、その列のまま残す。"
@@ -1780,9 +1791,10 @@ def requirements : List Entry := [
             who := "外部テーブルの列の順を直した開発者"
             situation := "同じ操作に、列の順の違う CREATE EXTERNAL TABLE が 2 つ残っていて、後のものには IF NOT EXISTS がある"
             wants := "実際に残るのがどちらの列の順かに従って、下流のテーブルの列が検証される" }
-          limits := "1 つの文についての保証である。文ごとの保証を、スクリプトの始まりから終わりまでつなげた定理は無い。行を保存するテーブルが同じ名前で在るときのことは、ここでは言わない。プロジェクトの作るテーブルについては、種類についての条件（step_drops）が言う。列の一覧の無い外部テーブルでは、列は自動検出によるので、列が同じだとは言わない。前のどの文も言っていない名前のものが、実行の前から在るかどうかは、分からない。IF NOT EXISTS の文が、実行の前から在るものを残すときに、その列が文のとおりかどうかも、分からない。"
+          technical := "文 1 つについては object_followed が、渡された変換のスクリプトの、始まりから終わりまでについては step_objects が述べる。step_objects は、公式文書の言う効果を、すべての文について順につないだもの（JobsLeave）と、スクリプトの後の記録とを比べる。後のノードが読む外部テーブルの列は、この記録から決まる。"
+          limits := "スクリプトの文がどれも成功するときの保証である。行を保存するテーブルが同じ名前で在るときのことは、ここでは言わない。プロジェクトの作るテーブルについては、種類についての条件（step_drops）が言う。列の一覧の無い外部テーブルでは、列は自動検出によるので、列が同じだとは言わない。前のどの文も言っていない名前のものが、実行の前から在るかどうかは、分からない。IF NOT EXISTS の文が、実行の前から在るものを残すときに、その列が文のとおりかどうかも、分からない。"
           confirm := [{ what := "前の文が何も言っていない名前のものを作るか消す文が、成功すること。それが IF NOT EXISTS の文で、同じ名前のものが在るなら、文と同じ種類、列、ファイルのものであること" }] },
-        statements := [``Flowtract.GoogleSql.Tree.Script.object_followed, ``Flowtract.GoogleSql.Tree.Script.present_known] },
+        statements := [``Flowtract.Translate.step_objects, ``Flowtract.GoogleSql.Tree.Script.object_followed, ``Flowtract.GoogleSql.Tree.Script.present_known] },
       { title := "外部テーブル、モデル、データセットの文の設定は、扱いを決めたものだけを読む。いつも失敗する問い合わせを生む設定と、後の文の結果を変える設定は、読まない",
         description := {
           summary := "公式文書が挙げる設定を、ファイルの読み方だけを言うもの、行や値をエラーにせずに落としうるもの（前提の文が名前を挙げる）、断るものに分けて持つ。一覧に無い設定のある文は断る。"

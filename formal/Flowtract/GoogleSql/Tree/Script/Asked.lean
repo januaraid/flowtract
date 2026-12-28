@@ -101,7 +101,7 @@ theorem commands_recalled {s : Scope} {place : Option String} {joined : List (Co
       | (dsimp only; split <;> exact retains_ok (recalled_of (relies_recalled s _ _)))
 
 theorem steps_recalled {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.replaced s.replaced (it.steps env s m read) := fun _ h => by
-  obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, _⟩ := steps_from h
+  obtain ⟨_, _, y, h1, h2, -⟩ | ⟨h1, _⟩ := steps_from h
   · rw [h2]; exact commands_recalled y h1
   · exact fun _ hk => h1.replaced ▸ hk
 

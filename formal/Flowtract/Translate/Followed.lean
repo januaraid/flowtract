@@ -862,14 +862,57 @@ theorem step_drops {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   simp only [dropOn]
   rw [ite_eq_left this.symm]
 
+/-- **No CREATE TABLE stands on the name of something else.** CREATE OR REPLACE TABLE does not take the place of a view, a materialized view, an external table or a model, and
+CREATE TABLE IF NOT EXISTS leaves it.
+
+題名: 渡された変換のどのスクリプトでも、CREATE TABLE の文が作るほかのテーブルの名前には、プロジェクトから種類が分かるなら、テーブルが在る
+
+「ほかのテーブル」は、名前がノード自身のものでないテーブルである。だから、フックが `CREATE OR REPLACE TABLE` で書く名前に、プロジェクトがビュー、マテリアライズドビュー、外部テーブル、モデルを作っていることは無い。
+
+述べていないこと: ノード自身の名前のテーブルを作る文のこと。`kindOf?` が種類を答えない名前のもの（`step_drops` と同じ）。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — その 1 つ。例: 前後の文でログのテーブルを作るノード
+* `path` — 実行の種類
+* `before` — 最初の文の前に見えるもの
+* `texts` — ジョブの文字列
+* `z` — 読んだ文の 1 つ。例: `CREATE OR REPLACE TABLE p.d.log …`
+* `ddl` — テーブルを作るか消す文かどうか
+* `c` — 文を読んだもの
+* `joined` — ソースの行に値を足す変数のテーブル
+* `k` — プロジェクトが、その名前に残すものの種類 -/
+theorem step_creates {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, queryOnly e.raw = false → Scripted i d ds f.contracts e.raw e.tables ∧
+        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw path before texts →
+          ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw path) 0 before texts z → ∀ ddl c joined, z.item.kind = .statement ddl →
+            z.item.raw (d.treeDecls f.contracts).env z.before z.answer = .ok (.create c, joined) → c.view = false → c.name ≠ e.raw.name →
+              ∀ k, kindOf? f.static.report.reading.besides f.static.content.nodes done c.name = some k → k = "TABLE" := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq => ?_⟩
+  obtain ⟨h1, -, h2⟩ := hd.scripted hf he hq
+  refine ⟨h1, fun path before texts hp z hz ddl c joined hk hr hv hn k hk' => ?_⟩
+  obtain ⟨_, s, hj, hs, -⟩ := h2 path before texts hp
+  have ht : z.before.target = e.raw.name := hz.target.trans (by cases hp <;> rfl)
+  have hx := GoogleSql.Tree.item_creates hz.does hk hr hv (ht ▸ hn)
+  obtain ⟨_, hc, -⟩ := hd.fits
+  unfold crossFault? at hc
+  exact ((kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he (hs.kinds ((hj.noted hz).2 _ hx))).1 k hk').symm
+
 /-- **No model that a statement makes is missing** in the lists that `step_models` compares.
 
 題名: 渡された変換のどのスクリプトでも、文が作るか消すモデルは、そのノードの作るモデルの一覧にあり、ALTER MODEL と EXPORT MODEL の対象は、そのノードの変えるモデルの一覧にある
 
 `step_models` は、この 2 つの一覧を、モデルを使うノードと比べる。
 
-述べていないこと: 読んだ文の並びが、書いた文のすべてであること（`step_reads`、`step_around`）。文の名前の書き方が違うのに、BigQuery では同じモデルであること。関数の本体や、宣言されていないノードが使うモデル。モデルを使う呼び出し（`Done.calls`）と、
-実行の後に無いモデル（`Done.gone`）の一覧に抜けが無いこと。だから、この命題だけからは、モデルを待たないで使うノードが見落とされないとは言えない。
+述べていないこと: 読んだ文の並びが、書いた文のすべてであること（`step_reads`、`step_around`）。文の名前の書き方が違うのに、BigQuery では同じモデルであること。関数の本体や、宣言されていないノードが使うモデル。使うモデルが、作るノードの文の後に在ること（`step_models_there`）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -901,11 +944,11 @@ theorem step_models_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (
   obtain ⟨h1, -, h2⟩ := hd.scripted hf he hq
   refine ⟨h1, fun path before texts hp z hz ddl st joined hk hr => ?_⟩
   obtain ⟨_, s, hj, hs, -⟩ := h2 path before texts hp
-  have hm : (e.raw.name, e.models, e.altered) ∈ d.nodes.map fun n => (n.name, n.models, n.altered) := hd.models ▸ List.mem_map.2 ⟨e, he, rfl⟩
+  have hm : (e.raw.name, e.models, e.altered, e.gone) ∈ d.nodes.map fun n => (n.name, n.models, n.altered, n.gone) := hd.models ▸ List.mem_map.2 ⟨e, he, rfl⟩
   obtain ⟨n, hn, e1⟩ := List.mem_map.1 hm
-  obtain ⟨e1, e2, e3⟩ : n.name = e.raw.name ∧ n.models = e.models ∧ n.altered = e.altered := by simpa using e1
+  obtain ⟨e1, e2, e3, -⟩ : n.name = e.raw.name ∧ n.models = e.models ∧ n.altered = e.altered ∧ n.gone = e.gone := by simpa using e1
   refine ⟨n, hn, e1, fun x hx => ?_⟩
-  have := hs.told (hz.carry (p := (·.told)) GoogleSql.Tree.item_told (fun _ => rfl) hj (GoogleSql.Tree.item_models hz.does hk hr hx))
+  have := hs.told.1 (hz.carry (p := (·.told)) GoogleSql.Tree.item_told (fun _ => rfl) hj (GoogleSql.Tree.item_models hz.does hk hr hx))
   obtain ⟨b, k⟩ := x
   rw [e2, e3]
   rcases List.mem_append.1 this with h | h
