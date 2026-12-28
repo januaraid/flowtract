@@ -584,7 +584,7 @@ theorem blank_step {M : Meaning} {τ : VarTypes} {T : Tables} {st : State} {a : 
     induction a.cols with
     | nil => rfl
     | cons c l ih => simp only [List.map_cons, List.length_cons, List.replicate_succ, List.zipWith_cons_cons, heldAs_none, ih]
-  refine .set (vs := List.replicate a.cols.length none) (.rows h10 (vs := [List.replicate a.cols.length none]) ?_ (.refl _)) ?_
+  refine .set (vs := List.replicate a.cols.length none) (.rows h10 (vs := [List.replicate a.cols.length none]) ?_ (.refl _)) (restAll_same _ _) ?_
   · simp [Assign.query, Function.comp_def, h12]
   · rw [h13]
     have := held_nulls (a.cols.map (·.type))

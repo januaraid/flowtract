@@ -97,7 +97,7 @@ def ScriptForm.words : ScriptForm → String × String
   | .handler => ("BEGIN … EXCEPTION WHEN ERROR", "ハンドラーが必ず失敗するものだけ。普通に終わりうるハンドラーは、断る")
   | .listLoop => ("FOR … IN", "行に FLOAT64 があるものは、断る")
   | .loop => ("WHILE、LOOP、REPEAT", "")
-  | .declare => ("DECLARE", "名前 1 つに、値を入れる文を 1 つ読む。配列、配列や STRUCT の中の長さや桁数の制限、変数の型と違う型の定数は、条件を仮定して済。FLOAT64 を含む変数は、断る（0 の符号が失われるため）")
+  | .declare => ("DECLARE", "名前 1 つに、値を入れる文を 1 つ読む。配列の変数も含む（NULL の配列は、NULL のままと空の配列の両方を許す）。配列や STRUCT の中の長さや桁数の制限、変数の型と違う型の定数は、条件を仮定して済。FLOAT64 を含む変数は、断る（0 の符号が失われるため）")
   | .set => ("SET x = e", "DECLARE と同じ")
   | .fields => ("SET (x, y) = e", "")
   | .subject => ("CASE x の x", "")

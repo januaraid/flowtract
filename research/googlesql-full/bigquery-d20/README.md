@@ -1,5 +1,7 @@
 # 絞り込みの要求（`require_partition_filter`）を満たす条件の形を、BigQuery の実機で確かめた記録（2026-12-28）
 
+同じ日の、変数に入った NULL の配列の記録は、[null-array-variables.md](null-array-variables.md) にある。
+
 20 回目の指示の P3-5。架空の小さな表だけを使った。文は [partition-filter.sql](partition-filter.sql)、答えは [answers.json](answers.json) にある。
 
 - **実行のしかた**: 66 の文を 1 回ずつ。どれも、変数の宣言を 1 つ置いたスクリプトの、ただ 1 つの問い合わせとして、結果のキャッシュを使わずに実行した。表は 1 行ずつ。実行したのは BigQuery の開発環境を扱う別の作業者で、ここには、その報告を書き写した。

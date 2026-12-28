@@ -17,7 +17,7 @@
 | BEGIN … EXCEPTION WHEN ERROR | 条件を仮定して済 | ハンドラーが必ず失敗するものだけ。普通に終わりうるハンドラーは、断る |
 | FOR … IN | 条件を仮定して済 | 行に FLOAT64 があるものは、断る |
 | WHILE、LOOP、REPEAT | 条件を仮定して済 |  |
-| DECLARE | 渡された変換について済 | 名前 1 つに、値を入れる文を 1 つ読む。配列、配列や STRUCT の中の長さや桁数の制限、変数の型と違う型の定数は、条件を仮定して済。FLOAT64 を含む変数は、断る（0 の符号が失われるため） |
+| DECLARE | 渡された変換について済 | 名前 1 つに、値を入れる文を 1 つ読む。配列の変数も含む（NULL の配列は、NULL のままと空の配列の両方を許す）。配列や STRUCT の中の長さや桁数の制限、変数の型と違う型の定数は、条件を仮定して済。FLOAT64 を含む変数は、断る（0 の符号が失われるため） |
 | SET x = e | 渡された変換について済 | DECLARE と同じ |
 | SET (x, y) = e | 条件を仮定して済 |  |
 | CASE x の x | 条件を仮定して済 |  |
@@ -133,7 +133,7 @@
 1. 関数の本体が別の関数を呼ぶとき（`VarTypes.Sees` を示していない）。
 2. 関数の本体がテーブルを読むとき。
 3. なし（変数の型が FLOAT64 を含むものは、読み取りが断る。`arrayInside`。変数の表に書くと `-0` が `0` になり、BigQuery の変数では符号が残るため）。
-4. NULL の配列が入りうる変数と、文書が型変換を定めていない組（`Takes`）。
+4. 文書が型変換を定めていない組（`Takes`）。NULL の配列は、含む。変数に入れると、NULL のままか、空の配列になり、どちらになるかは入れるたびに決まるとして、書かれた文の意味（`Stored`）も、読んだ文の意味（`Rests`、`heldValue`）も、両方を許す。
 5. 契約の関数と、結果が全部は決まらない組み込み関数（`Core.BuiltinFn.rests`）を使うとき。`World.Agrees` は使えず、`timely_all` で述べる。
 6. 読むビューが、スクリプトの書くテーブルに依存するとき（`World.Still`）。
 7. 参照に結果の無い文に行き着く実行（`Outcome.unknown`）。
@@ -154,9 +154,8 @@
 | 形 | 断る所 | 証明に足りないもの | 避け方 |
 |---|---|---|---|
 | 定数の名前でない値への `SET @@time_zone` | `zoneComputed`（`Script.Item.steps`） | `Matched.zone` は、どの時刻にも同じ値の時間帯だけを扱う。計算した値を変数に持つ読み方（`ZoneSet.held`）が、書かれた時間帯で計算するのと同じであること | 名前を定数で書く。必要な関数に、時間帯を引数で渡す |
-| `OUT` と `INOUT` の引数が配列の手続きの `CALL` | `scalarOut`（`callPieces`） | 変数が NULL の配列を保つか、空の配列にするかを、公式文書が述べていないので、参照の意味は両方を許す。読んだ文は NULL のまま写すので、両方を含むことの証明が要る | 配列でない引数にする。手続きの中で、一時テーブルに入れる |
+| `OUT` と `INOUT` の引数が配列の手続きの `CALL` | `scalarOut`（`callPieces`） | 変数が NULL の配列を保つか、空の配列にするかを、公式文書が述べていないので、書かれた文の意味も、読んだ文の意味も、両方を許す。手続きの終わりに写す並びが、書かれた `CALL` のすることを許すことの証明が要る | 配列でない引数にする。手続きの中で、一時テーブルに入れる |
 | 関数か手続きを作る、計算した `EXECUTE IMMEDIATE` の文字列 | `Dynamic.makesRoutine`（`textPieces`。前から断っている） | 文字列の中で作ったものが、後に残るかどうかが、公式文書に無い | 文字列にせずに書く |
-| NULL の配列が入りうる配列の変数 | まだ断っていない | 参照は、変数の中で NULL のままでも、空の配列になってもよいとする。読んだ文は、NULL のままのほうだけを許す（`heldIn` が、STRUCT に入れて保つ）。両方を許す読み方にするか、入る値が NULL にならないことか、2 つを区別する式（`IS NULL`、`ARRAY_LENGTH` など）が読まないことを示す。`ARRAY_AGG` は、行が無ければ NULL を返すので、式の形だけで断ると、よく使う書き方まで断ることになる。断らずに済む 1 つ目を先に調べる。担当は「配列」の形 | （検査が決まってから書く） |
 
 ## 形ごとの証明の分担
 
@@ -194,6 +193,6 @@
 | `CREATE PROCEDURE`、`CREATE FUNCTION` | `procedure`、`function` | `Creates`。本体の検査で断られないことを、示す前提に結び付けること。後の呼び出しを本体に置き換えること（`VarTypes.Sees`） | `Tree.item_rewritten`、`item_inner` | はい |
 | トランザクション | `committed`、`undone` | `Undoes`。`rows` は、始まりのテーブルの行が、読む列に合うこと | `step_rollbacks`、`WrittenItems.rollback`、`ReferenceUndo.lean` | はい |
 | JavaScript の関数、性質だけの分かる関数 | （どの構成子でも、式の意味） | 関数の答えが、選んだ意味の答えの 1 つであること。`World.Agrees` は使わない。答えを 1 つの世界にまとめること | `timely_all`、`ReferenceTime.lean`、`case_limiting` の形 | はい |
-| 配列、中の制限、型付きの定数 | `set`、`declare` | `Assigns` の `type`、`coerced`、`Bounded` を広げること。結論は `Takes`、`Ty.steady`、`Computes`。配列は、NULL の配列が入らないこと | `ReferenceAssign.lean`、`ReferenceLimits.lean` | はい。`Assigns` は変えず、`AssignsMore` を足す |
+| 中の制限、型付きの定数 | `set`、`declare` | `Assigns` の `type`、`coerced`、`Bounded` を広げること。結論は `Takes`、`Ty.steady`、`Computes`。配列の変数は済み（`settled_steady`。NULL の配列は、NULL のままと空の配列の両方を許す）。残りは、中の制限と、型付きの定数 | `ReferenceAssign.lean`、`ReferenceLimits.lean` | はい。`Assigns` は変えず、`AssignsMore` を足す |
 | 契約による `CALL` と `EXECUTE IMMEDIATE` | まだ無い | 契約の 1 つの効果（`World.outside`）を、読んだ文の並びが許すこと。`Matched` に足す構成子の条件と、その葉（`sim_tables` と同じ形）まで書く | `step_effects`、`item_refilled`、`refilled_keeps` | はい。構成子を足すのは P1-7 の担当 |
 

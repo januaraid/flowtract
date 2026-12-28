@@ -1779,8 +1779,8 @@ def outsOf (ps : List (ProcParam × String)) : V (List (ProcParam × String)) :=
     | some v => .ok (x.1, v)
     | none => refuse (.value "script" "CALL" ("the argument for " ++ x.1.name) "a variable, because the parameter is OUT or INOUT")) (ps.filter (·.1.mode != .given))
 
-/-- Refused for now. The documentation does not say whether a variable keeps a NULL array or holds an empty one, so the written script permits both (`Reference.Stored`); what is read for the end of a CALL
-copies the array as it is, and no theorem says yet that this covers both.
+/-- Refused for now. The documentation does not say whether a variable keeps a NULL array or holds an empty one, so both are permitted, for the written script (`Reference.Stored`) and for what is read (`Rests`). At the end of a CALL
+the array is copied from one variable to another, and no theorem says yet that what is read for it permits what the written CALL does.
 
 意味: OUT と INOUT の引数の型が、配列でないこと。配列なら断る。 -/
 def scalarOut (sql : String) (p : ProcParam) : V Unit := do
