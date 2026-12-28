@@ -1,4 +1,5 @@
 import Flowtract.Translate.CopyRows
+import Flowtract.GoogleSql.Tree.Script.Asserted
 
 /-!
 # The statements in place of the copy jobs, run as a whole
@@ -183,21 +184,83 @@ def ReplacesParts (D : Decls) (target source : String) (cs : List Command) (k : 
       (∃ m ∈ ms, (∃ d, m.2 = .dml t d) ∧ HasRows (st.tables (S m.1)) target t.cols.length old) ∧ stored t.types after = .ok now ∧
       st'.lookup target = some (some now) ∧ ps.Nodup ∧ (∀ p, p ∈ ps ↔ ∃ r ∈ src, k.part (r.take t.cols.length) = p) ∧
       (copyAll k.part (src.map (·.take t.cols.length)) old ps).Perm after ∧
-      ∀ qs : List Value, (∀ q ∈ qs, q ∈ ps) → Partly k.part old after (copyAll k.part (src.map (·.take t.cols.length)) old qs)
+      ∀ qs : List Value, (∀ q ∈ qs, q ∈ ps) → Adapter.Partly k.part old after (copyAll k.part (src.map (·.take t.cols.length)) old qs)
 
-/-- 題名: 決まった形の、複製の代わりの文は、中間テーブルの行の分割だけを、丸ごと置き換える
+theorem two_of {α : Type} {l : List α} (h : l.length = 2) : ∃ a b, l = [a, b] := by
+  match l, h with
+  | [a, b], _ => exact ⟨a, b, rfl⟩
 
-意味: `copyForm?` が受け付ける文の並びは、エラー無く終わるどの実行でも、中間テーブルの行の分割を 1 つずつ複製で置き換えたときと同じ行を残す（`ReplacesParts`）。
+theorem four_of {α : Type} {l : List α} (h : l.length = 4) : ∃ a b c d, l = [a, b, c, d] := by
+  match l, h with
+  | [a, b, c, d], _ => exact ⟨a, b, c, d, rfl⟩
 
-述べていないこと: BigQuery の複製のジョブが、`copyAll` の 1 段のように働くこと。
+/-- 題名: 複製の代わりの文の、初めの 4 つは、対象のテーブルも、中間テーブルも、変えない
+
+変数:
+* `target`、`source` — 対象のテーブルと、中間テーブルの名前
+* `cs` — 読んだ文の並び
+* `k` — 行の分割の決まり方
+* `front` — 初めの 4 つの文
+* `st`、`mid` — その前と後の状態 -/
+theorem copies_front {target source : String} {cs : List Command} {k : CopyKey} (h : copyForm? D.env target source cs = some k) {E : String → Option Bool} {S : Meaning → Tables}
+    {st mid : State} {front back : List (Meaning × Command)} (hc : (front ++ back).map (·.2) = cs) (hl : front.length = 4) (hf : Script.Ev E S st front (mid, none)) :
+    mid.lookup target = st.lookup target ∧ mid.lookup source = st.lookup source := by
+  unfold copyForm? at h
+  split at h
+  · split at h
+    · split at h
+      · rename_i hc'
+        obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, n1, n2, n3⟩ := hc'
+        obtain ⟨⟨M0, c0⟩, ⟨M1, c1⟩, ⟨M2, c2⟩, ⟨M3, c3⟩, rfl⟩ := four_of hl
+        simp only [List.cons_append, List.nil_append, List.map_cons, List.cons.injEq] at hc
+        obtain ⟨rfl, rfl, rfl, rfl, -⟩ := hc
+        obtain ⟨s0, g0, hf⟩ := run_next hf
+        obtain ⟨s1, g1, hf⟩ := run_next hf
+        obtain ⟨s2, g2, hf⟩ := run_next hf
+        obtain ⟨s3, g3, hf⟩ := run_next hf
+        cases hf
+        obtain ⟨-, -, -, -, g0, -⟩ := set_step g0
+        obtain ⟨-, -, -, -, g2, -⟩ := set_step g2
+        obtain rfl : s1 = s0 := by
+          cases g1 with
+          | run _ h => cases h with | assert h => rfl
+          | keep h => cases h
+        obtain rfl : mid = s2 := by
+          cases g3 with
+          | run _ h => cases h with | query h => rfl
+          | keep h => cases h
+        exact ⟨(g2 _ n2).trans (g0 _ n2), (g2 _ n1).trans (g0 _ n1)⟩
+      · cases h
+    · cases h
+  · cases h
+
+/-- 意味: `ReplacesParts` を、分割の一覧を作る文と、対象を書き換える文の間に、行が消えてよいとしたもの。前の 4 つの文 `front` が終わった状態 `mid` と、後の文 `back` を始める状態 `mid'` は、
+中間テーブルと対象のテーブルのほかでは、同じことを言う。中間テーブルの行は、`src` から、その一部の `src'` に減ってよく、対象の行は、何であってもよい。後の行 `after` は、一覧を作った時の行 `src` の分割 `ps` を、
+残っていた行 `src'` で、1 つずつ置き換えたものと同じである。だから、行がすべて消えた分割は、空になる。`old` は、対象を書き換える文の見つける、対象の行である。 -/
+def ReplacesWorn (D : Decls) (target source : String) (cs : List Command) (k : CopyKey) : Prop :=
+  ∀ (node : String) (E : String → Option Bool) (S : Meaning → Tables) (st mid mid' st' : State) (src src' : List (List Value)) (front back : List (Meaning × Command)),
+    st.lookup source = some (some src) → (∀ p ∈ front ++ back, ∃ w, p.1 = meaning D w node) → (front ++ back).map (·.2) = cs → front.length = 4 →
+    Script.Ev E S st front (mid, none) → mid'.lookup source = some (some src') → (∀ r ∈ src', r ∈ src) → (∀ n, n ≠ source → n ≠ target → mid'.lookup n = mid.lookup n) →
+    Script.Ev E S mid' back (st', none) →
+    ∃ (t : Target) (old after now : List (List Value)) (ps : List Value), t.name = target ∧
+      (∃ m ∈ back, (∃ d, m.2 = .dml t d) ∧ HasRows (mid'.tables (S m.1)) target t.cols.length old) ∧ stored t.types after = .ok now ∧
+      st'.lookup target = some (some now) ∧ ps.Nodup ∧ (∀ p, p ∈ ps ↔ ∃ r ∈ src, k.part (r.take t.cols.length) = p) ∧
+      (copyAll k.part (src'.map (·.take t.cols.length)) old ps).Perm after ∧
+      ∀ qs : List Value, (∀ q ∈ qs, q ∈ ps) → Adapter.Partly k.part old after (copyAll k.part (src'.map (·.take t.cols.length)) old qs)
+
+/-- 題名: 複製の代わりの文は、途中で中間テーブルの行が消えても、一覧に入れた分割を、残っていた行で、丸ごと置き換える
+
+意味: `copyForm?` が受け付ける文の並びは、分割の一覧を作ってから対象を書き換えるまでに、中間テーブルの行と対象の行が消えた実行でも、エラー無く終われば、一覧の分割だけを、残っていた行で置き換える（`ReplacesWorn`）。
+
+述べていないこと: どの行が、いつ消えうるか。1 つの文の途中で行が消えること。
 
 変数:
 * `D` — 読むときに使う宣言
 * `target`、`source` — 対象のテーブルと、中間テーブルの名前
 * `cs` — 読んだ文の並び
 * `k` — 行の分割の決まり方。例: 日時の列を日に切り捨てた値 -/
-theorem copies_run {target source : String} {cs : List Command} {k : CopyKey} (h : copyForm? D.env target source cs = some k) : ReplacesParts D target source cs k := by
-  intro node E S st st' src ms hs hm hc he
+theorem copies_worn {target source : String} {cs : List Command} {k : CopyKey} (h : copyForm? D.env target source cs = some k) : ReplacesWorn D target source cs k := by
+  intro node E S st mid mid' st' src src' front back hs hm hc hl hf hs' hsub hsame hb
   unfold copyForm? at h
   split at h
   · rename_i v0 q0 a v q b q1 t d n b'
@@ -207,14 +270,14 @@ theorem copies_run {target source : String} {cs : List Command} {k : CopyKey} (h
       · rename_i hc'
         obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, n1, n2, n3⟩ := hc'
         cases h
-        obtain ⟨m0, ms, rfl, e0, hc⟩ := List.map_eq_cons_iff.1 hc
-        obtain ⟨m1, ms, rfl, e1, hc⟩ := List.map_eq_cons_iff.1 hc
-        obtain ⟨m2, ms, rfl, e2, hc⟩ := List.map_eq_cons_iff.1 hc
-        obtain ⟨m3, ms, rfl, e3, hc⟩ := List.map_eq_cons_iff.1 hc
-        obtain ⟨m4, ms, rfl, e4, hc⟩ := List.map_eq_cons_iff.1 hc
-        obtain ⟨m5, ms, rfl, e5, hc⟩ := List.map_eq_cons_iff.1 hc
-        obtain rfl := List.map_eq_nil_iff.1 hc
-        simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hm
+        obtain ⟨m0, m1, m2, m3, rfl⟩ := four_of hl
+        obtain ⟨m4, m5, rfl⟩ : ∃ m4 m5, back = [m4, m5] := two_of (by
+          have := congrArg List.length hc
+          simp only [List.map_append, List.length_append, List.length_map, List.length_cons, List.length_nil] at this
+          omega)
+        simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil, List.cons.injEq, and_true] at hc
+        obtain ⟨e0, e1, e2, e3, e4, e5⟩ := hc
+        simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hm
         obtain ⟨-, ⟨w1, w1'⟩, ⟨w2, w2'⟩, -, ⟨w4, w4'⟩, -⟩ := hm
         obtain ⟨M0, c0⟩ := m0
         obtain ⟨M1, c1⟩ := m1
@@ -224,17 +287,17 @@ theorem copies_run {target source : String} {cs : List Command} {k : CopyKey} (h
         obtain ⟨M5, c5⟩ := m5
         simp only at e0 e1 e2 e3 e4 e5 w1' w2' w4'
         subst e0 e1 e2 e3 e4 e5 w1' w2' w4'
-        obtain ⟨s0, g0, he⟩ := run_next he
-        obtain ⟨s1, g1, he⟩ := run_next he
-        obtain ⟨s2, g2, he⟩ := run_next he
-        obtain ⟨s3, g3, he⟩ := run_next he
-        obtain ⟨s4, g4, he⟩ := run_next he
-        obtain ⟨s5, g5, he⟩ := run_next he
-        cases he
+        obtain ⟨s0, g0, hf⟩ := run_next hf
+        obtain ⟨s1, g1, hf⟩ := run_next hf
+        obtain ⟨s2, g2, hf⟩ := run_next hf
+        obtain ⟨s3, g3, hf⟩ := run_next hf
+        cases hf
+        obtain ⟨s4, g4, hb⟩ := run_next hb
+        obtain ⟨s5, g5, hb⟩ := run_next hb
+        cases hb
         obtain ⟨ht, hat⟩ := merge_target h3
         obtain ⟨-, -, -, -, g0, -⟩ := set_step g0
         have l0 := (g0 _ n1).trans hs
-        have t0 := g0 _ n2
         have k1 : Stmt.Ev (meaning D w1 node) (s0.tables (S (meaning D w1 node))) a (.ok [[some (.bool true)]]) ∧ s1 = s0 := by
           cases g1 with
           | run _ h => cases h with | assert h => exact ⟨h, rfl⟩
@@ -264,14 +327,12 @@ theorem copies_run {target source : String} {cs : List Command} {k : CopyKey} (h
             obtain ⟨y, rfl⟩ := this
             exact ⟨y, rfl, rfl⟩
         obtain rfl := list_written hl.1 hl.2.2.1 k4
-        have l2 := (g2 _ n1).trans l0
-        have t2 := (g2 _ n2).trans t0
         have v2 := g2' _ rfl
-        obtain rfl : s3 = s2 := by
+        obtain rfl : mid = s2 := by
           cases g3 with
           | run _ h => cases h with | query h => rfl
           | keep h => cases h
-        have k5 : ∃ after now, Dml.Ev (meaning D w4 node) (.mk (s3.tables (S (meaning D w4 node))) []) t d (.ok after) ∧ stored t.types after = .ok now ∧ s4 = (t.name, some now) :: s3 := by
+        have k5 : ∃ after now, Dml.Ev (meaning D w4 node) (.mk (mid'.tables (S (meaning D w4 node))) []) t d (.ok after) ∧ stored t.types after = .ok now ∧ s4 = (t.name, some now) :: mid' := by
           cases g4 with
           | run _ h =>
             cases h with
@@ -282,19 +343,19 @@ theorem copies_run {target source : String} {cs : List Command} {k : CopyKey} (h
               | ok R => exact ⟨R, _, h1, h2.symm, rfl⟩
           | keep h => cases h
         obtain ⟨after, now, k5, k6, rfl⟩ := k5
-        have hv : ∀ v, s3.lookup v = some (some [[val']]) → HasValue (s3.tables (S (meaning D w4 node))) v val' := fun v v2 x hx => by
+        have hv : ∀ v, mid'.lookup v = some (some [[val']]) → HasValue (mid'.tables (S (meaning D w4 node))) v val' := fun v v2 x hx => by
           simp only [State.tables, v2] at hx
           exact Except.ok.inj hx
-        obtain ⟨ts, new, k7, k8, k9, k10⟩ := mergeCopies_ok h3 (hat ▸ reads_state l2) (hv _ v2) hl k5
+        obtain ⟨ts, new, k7, k8, k9, k10⟩ := mergeCopies_ok h3 (hat ▸ reads_state hs') (hv _ ((hsame _ n1 n2).trans v2)) hl k5
         have k11 := target_rows ht k7
         have pn : ∀ r ∈ src.map (·.take t.cols.length), k.part r ≠ none :=
           fun r hr e => nn r hr (hl.2.2.2.2 r hr e)
-        have k12 := k9 pn
-        have sw : ∀ qs : List Value, (copyAll k.part new (ts.map t.val) qs).Perm (copyAll k.part (src.map (·.take t.cols.length)) (ts.map t.val) qs) := fun qs => copyAll_perm k8 (.refl _) qs
+        have k12 := k9 fun r hr => by
+          obtain ⟨r1, hr1, rfl⟩ := List.mem_map.1 hr
+          exact (hl.2.2.2.1 _).2 ⟨pn _ (List.mem_map.2 ⟨r1, hsub _ hr1, rfl⟩), _, List.mem_map.2 ⟨r1, hsub _ hr1, rfl⟩, rfl⟩
+        have sw : ∀ qs : List Value, (copyAll k.part new (ts.map t.val) qs).Perm (copyAll k.part (src'.map (·.take t.cols.length)) (ts.map t.val) qs) := fun qs => copyAll_perm k8 (.refl _) qs
         refine ⟨t, ts.map t.val, after, now, ps, rfl, ⟨(meaning D w4 node, .dml t d), by simp, ⟨d, rfl⟩, ?_⟩, k6, ?_, hl.2.1, fun p => ?_, (sw ps).symm.trans k12, fun qs hq p => ?_⟩
-        · obtain ⟨t1, rows', h4, h5⟩ := k11
-          refine ⟨t1, rows', ?_, h5⟩
-          simpa only [State.tables, t2] using h4
+        · exact k11
         · cases g5 with
           | run h _ => exact h.elim
           | drop _ => simp [List.lookup_cons, beq_eq_false_iff_ne.2 n3.symm]
@@ -310,5 +371,34 @@ theorem copies_run {target source : String} {cs : List Command} {k : CopyKey} (h
       · cases h
     · cases h
   · cases h
+
+/-- 題名: 決まった形の、複製の代わりの文は、中間テーブルの行の分割だけを、丸ごと置き換える
+
+意味: `copyForm?` が受け付ける文の並びは、エラー無く終わるどの実行でも、中間テーブルの行の分割を 1 つずつ複製で置き換えたときと同じ行を残す（`ReplacesParts`）。
+
+述べていないこと: BigQuery の複製のジョブが、`copyAll` の 1 段のように働くこと。
+
+変数:
+* `D` — 読むときに使う宣言
+* `target`、`source` — 対象のテーブルと、中間テーブルの名前
+* `cs` — 読んだ文の並び
+* `k` — 行の分割の決まり方。例: 日時の列を日に切り捨てた値 -/
+theorem copies_run {target source : String} {cs : List Command} {k : CopyKey} (h : copyForm? D.env target source cs = some k) : ReplacesParts D target source cs k := by
+  intro node E S st st' src ms hs hm hc he
+  have e : ms.take 4 ++ ms.drop 4 = ms := List.take_append_drop 4 ms
+  have hl : (ms.take 4).length = 4 := by
+    have : ms.length = cs.length := by rw [← hc, List.length_map]
+    have : cs.length = 6 := by
+      unfold copyForm? at h
+      split at h
+      · rfl
+      · cases h
+    simp only [List.length_take]; omega
+  obtain ⟨mid, h1, h2⟩ := Script.Ev.split (e.symm ▸ he)
+  obtain ⟨t, old, after, now, ps, b1, ⟨m, b2, b3, b4⟩, b⟩ := copies_worn h node E S st mid mid st' src src (ms.take 4) (ms.drop 4) hs (e.symm ▸ hm) (e.symm ▸ hc) hl h1
+    ((copies_front h (e.symm ▸ hc) hl h1).2.trans hs) (fun _ h => h) (fun _ _ _ => rfl) h2
+  refine ⟨t, old, after, now, ps, b1, ⟨m, List.mem_of_mem_drop b2, b3, ?_⟩, b⟩
+  obtain ⟨t1, rows', h4, h5⟩ := b4
+  exact ⟨t1, rows', by simpa only [State.tables, (copies_front h (e.symm ▸ hc) hl h1).1] using h4, h5⟩
 
 end Flowtract.GoogleSql.Tree

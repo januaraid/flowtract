@@ -1,5 +1,6 @@
 import Flowtract.Verify.Stopped
 import Flowtract.Translate.CopiesSame
+import Flowtract.Translate.CopiesAged
 import Flowtract.Words.Rest
 
 /-! # Words for tables in which only some partitions are replaced -/
@@ -46,6 +47,11 @@ reading_names Flowtract.GoogleSql.Tree.merge_copies : "M" => "関数の意味", 
 reading_names Flowtract.Verify.stopped_admissible : "sha" => "ハッシュ関数", "si" => "変換の入力", "format" => "出力形式", "toFile" => "ファイル出力の指定", "T" => "渡された変換", "ts" => "追加の表", "all" => "契約の一覧", "as" => "前提の一覧", "part" => "パーティションの決め方", "db" => "止まった実行の前の入力", "db'" => "続く実行の入力", "s" => "始めの内容", "t" => "完了後の内容", "now" => "停止時の内容", "p" => "続く実行の場合", "u" => "入力テーブル", "a" => "前提"
 reading_names Flowtract.Verify.Program.left_fits : "P" => "パイプライン", "all" => "契約の一覧", "as" => "前提の一覧", "u" => "期待するスキーマ", "db" => "入力", "t" => "残した行", "r" => "行", "cols" => "出力の列", "c" => "列"
 reading_names Flowtract.GoogleSql.Tree.copies_run : "D" => "宣言", "target" => "対象のテーブル", "source" => "中間テーブル", "cs" => "文の並び", "k" => "分割の決まり方"
+reading_phrase pcoCopiedAging {α β : Type} [DecidableEq β] (part : α → β) (goes ages : α → Prop) (new old : List α) (ps : List β) (fin : List α) :
+    "パーティション{ps}を 1 つずつ複製で置き換えるジョブの間、いつでも行が消えてよいとき、対象の行{old}は{fin}になりうる（中間テーブルの行：{new}、消えてよい行は、中間テーブルでは{goes}、対象では{ages}、パーティションの決め方：{part}）"
+  note "すべてのジョブの前、間、後のどこでも、消えてよい行のいくつかが消える。1 つのジョブは、1 つのパーティションを、その時に中間テーブルに残っている行で置き換える。" := Tree.CopiedAging part goes ages new old ps fin
+reading_names Flowtract.GoogleSql.Tree.CopiedAging.at_once : "part" => "パーティションの決め方", "goes" => "中間テーブルから消えてよい行", "ages" => "対象から消えてよい行", "new" => "中間テーブルの行", "old" => "前の行", "fin" => "残った行", "ps" => "置き換えるパーティションの一覧", "kept" => "置き換える時の中間テーブルの行"
+reading_names Flowtract.GoogleSql.Tree.copies_aged : "D" => "宣言", "target" => "対象のテーブル", "source" => "中間テーブル", "cs" => "文の並び", "k" => "分割の決まり方", "t" => "書き込み先", "d" => "対象のMERGE", "goes" => "中間テーブルから消えてよい行", "ages" => "対象から消えてよい行", "src" => "中間テーブルの行", "old" => "前の行", "fin" => "残った行", "qs" => "置き換えた分割の一覧", "q" => "分割", "r" => "行", "src'" => "MERGEの時の中間テーブルの行", "node" => "ノード名", "E" => "始めのテーブルの有無", "S" => "外のテーブルの内容", "st" => "始めの状態", "mid" => "一覧作成後の状態", "mid'" => "行の消えた後の状態", "st'" => "終わりの状態", "front" => "初めの4つの文", "back" => "残りの文", "p" => "文", "w" => "時点の環境", "n" => "テーブル名", "m" => "文", "u" => "行の並び", "after" => "書いた行", "now" => "書き込んだ後の行", "mixed" => "消える前の行"
 reading_names Flowtract.Translate.step_copies_read : "sha" => "ハッシュ関数", "i" => "変換の入力", "format" => "出力形式", "toFile" => "ファイル出力の指定", "d" => "渡された変換", "rep" => "読み取りの報告", "ds" => "記述子", "cs" => "契約の一覧", "n" => "ノード", "raw" => "成果物のノード", "c" => "作成の文", "u" => "更新の文", "refresh" => "全件更新の文", "k" => "中間テーブルより前のジョブの数", "source" => "中間テーブル", "tables" => "宣言した表", "own" => "作成後のテーブル", "texts" => "ジョブの文字列", "before" => "先の文", "seen" => "先の文の後の見えるもの", "copies" => "複製の代わりの文", "after" => "最終の見えるもの", "key" => "分割の決まり方", "x" => "複製の前の対象"
 reading_names Flowtract.Translate.OfJobs.copies : "snap" => "ビューの写し取りの有無", "desk" => "各道の材料", "ages" => "期限の宣言", "tables" => "宣言した表", "moved" => "名前の替わるノード", "fades" => "期限つきのテーブル", "n" => "成果物のノード", "b" => "場合", "sql" => "ノードのSQL", "c" => "作成の文", "u" => "更新の文", "rf" => "全件更新の文", "t" => "更新の材料", "before" => "最初の見えるもの", "texts" => "ジョブの文字列", "cmds" => "読んだ文", "w" => "実行するスクリプト", "inc" => "増分更新の宣言", "k" => "中間テーブルより前のジョブの数", "source" => "中間テーブル", "D" => "宣言", "pre" => "先の文", "copies" => "複製の代わりの文", "post" => "残りの文", "key" => "分割の決まり方", "first" => "中間テーブルの作成の文", "seen" => "その後の見えるもの", "x" => "複製の前の対象"
 reading_names Flowtract.Verify.Program.after_stopped_runs : "P" => "パイプライン", "all" => "契約の一覧", "as" => "前提の一覧", "rd" => "要件の文", "n" => "ノード名", "inv" => "保たれる性質", "start" => "最初の内容の条件", "stop" => "停止時の内容の決め方", "db" => "入力", "s" => "始めの内容", "t" => "内容", "now" => "停止時の内容"

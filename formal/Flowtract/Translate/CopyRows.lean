@@ -685,14 +685,14 @@ theorem two_args {a b : Expr} (ha : partOf a = none) (hb : partOf b = none) : va
 
 theorem merge_query {t : Target} {T : Tables} {rows after : List (List Value)} {src al v' al' : String} {hs hb hv' : Head} {is : List Nat} {z j : Nat} {b0 : Bool} {b1 : Int} {inF : Fn}
     {t0 t1 t2 inT : Ty} {p : Expr} {es : List Expr} {cut : Core.TimeFn} {c : Col}
-    (hr : ReadsAt (.mk T []) src (hb.at is) rows) {val : Value} {ps : List Value} (hv : HasValue T v' val) (hl : ListsCopied ⟨src, hb.at is, j, cut⟩ rows val ps)
+    (hr : ReadsAt (.mk T []) src (hb.at is) rows) {val : Value} {ps : List Value} {listed : List (List Value)} (hv : HasValue T v' val) (hl : ListsCopied ⟨src, hb.at is, j, cut⟩ listed val ps)
     (n1 : isOp D.env inF inT 2 (.fn (.lib (.arr .inArray))) = true) (n3 : hv'.at [z] = [0]) (n7 : hv'.ids.length = 1) (n8 : hs.ids = hb.ids) (n9 : hb.ids.Nodup)
     (n10 : es.map colOf? = hb.ids.map some) (n11 : hb.ids.length = (hb.at is).length) (ht : t.Sound) (n13 : ∀ i ∈ t.ids, i ∉ hs.ids)
     (hcut : cutOf? D.env p = some (cut, c)) (hj : t.ids.findIdx? (· = c.id) = some j)
     (he : Dml.Ev (meaning D w node) (.mk T []) t (.merge (.project hs [] (.table hb src al is)) (.lit t0 (.bool false) b0 b1)
       [⟨.target, .call inF inT [p, .getField t1 (.subquery t2 "SCALAR" [] none (.table hv' v' al' [z])) 0], none⟩, ⟨.source, yes, some es⟩]) (.ok after)) :
     ∃ ts new, Scan.Ev (meaning D w node) (.mk T []) .empty t.scan (.ok ts) ∧ new.Perm rows ∧
-      ((∀ r ∈ rows, (CopyKey.mk src (hb.at is) j cut).part r ≠ none) → (copyAll (CopyKey.mk src (hb.at is) j cut).part new (ts.map t.val) ps).Perm after) ∧
+      ((∀ r ∈ rows, (CopyKey.mk src (hb.at is) j cut).part r ∈ ps) → (copyAll (CopyKey.mk src (hb.at is) j cut).part new (ts.map t.val) ps).Perm after) ∧
       ∀ qs : List Value, (∀ q ∈ qs, q ∈ ps) → Partly (CopyKey.mk src (hb.at is) j cut).part (ts.map t.val) after (copyAll (CopyKey.mk src (hb.at is) j cut).part new (ts.map t.val) qs) := by
   have hc : ∀ l, Scan.Ev (meaning D w node) (.mk T []) .empty t.scan (.ok l) → ∀ r ∈ l, ∀ u,
       Expr.Ev (meaning D w node) (.mk T []) .empty (r.with (nullRow hs)) (.call inF inT [p, .getField t1 (.subquery t2 "SCALAR" [] none (.table hv' v' al' [z])) 0]) (.ok u) →
@@ -763,13 +763,15 @@ theorem merge_query {t : Target} {T : Tables} {rows after : List (List Value)} {
       rw [n8, vals_same (only_same fun _ h => h), vals_same (only_same fun _ h => h)]
       exact vals_of n9 (n11.trans (h10 row hr').symm)
     simp only [Function.comp, h12]; rfl
-  exact ⟨ts, new, h1, hn, fun hz => h4 hl.2.1 fun r hr => (hl.2.2.2.1 _).2 ⟨hz r (hn.mem_iff.1 hr), r, hn.mem_iff.1 hr, rfl⟩, h5⟩
+  exact ⟨ts, new, h1, hn, fun hz => h4 hl.2.1 fun r hr => hz r (hn.mem_iff.1 hr), h5⟩
 
-/-- 題名: 複製の代わりの MERGE は、変数の一覧にある分割を、中間テーブルの行の分割で、丸ごと置き換える -/
+/-- The list may come from other rows (`listed`) than the MERGE finds (`rows`): between the two statements rows can expire.
+
+題名: 複製の代わりの MERGE は、変数の一覧にある分割を、中間テーブルの行の分割で、丸ごと置き換える -/
 theorem mergeCopies_ok {t : Target} {d : Dml} {v : String} {k : CopyKey} (h : copyMerge? D.env t d = some (v, k)) {T : Tables} {rows after : List (List Value)}
-    (hr : ReadsAt (.mk T []) k.source k.at rows) {val : Value} {ps : List Value} (hv : HasValue T v val) (hl : ListsCopied k rows val ps)
+    (hr : ReadsAt (.mk T []) k.source k.at rows) {val : Value} {ps : List Value} {listed : List (List Value)} (hv : HasValue T v val) (hl : ListsCopied k listed val ps)
     (he : Dml.Ev (meaning D w node) (.mk T []) t d (.ok after)) : ∃ ts new, Scan.Ev (meaning D w node) (.mk T []) .empty t.scan (.ok ts) ∧ new.Perm rows ∧
-      ((∀ r ∈ rows, k.part r ≠ none) → (copyAll k.part new (ts.map t.val) ps).Perm after) ∧
+      ((∀ r ∈ rows, k.part r ∈ ps) → (copyAll k.part new (ts.map t.val) ps).Perm after) ∧
       ∀ qs : List Value, (∀ q ∈ qs, q ∈ ps) → Partly k.part (ts.map t.val) after (copyAll k.part new (ts.map t.val) qs) := by
   unfold copyMerge? at h
   split at h

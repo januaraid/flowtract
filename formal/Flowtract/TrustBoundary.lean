@@ -439,7 +439,7 @@ External obligations (not established by Lean):
     from the source code of the examined versions. That a copy job of `copy_partitions` takes the columns of its source is taken from the
     documents, and so is that it replaces the partition it names; that it leaves the other partitions unchanged is written nowhere and is trusted (`Adapter.copyJob`). That each job
     replaces its partition as a whole, in one atomic update when it ends, is documented for copy jobs. That dbt starts
-    a node only after all jobs of the nodes it reads have ended is trusted, and so no node meets a table that `copy_partitions` updates while only some of its partitions are replaced. That no copy job of a run that
+    a node only after all jobs of the nodes it reads have ended is trusted, and so no node meets a table that `copy_partitions` updates while only some of its partitions are replaced. Rows that expire between two copy jobs are covered: what the jobs leave then is what the statements in their place leave in a run in which the same rows go between the statements (`Tree.copies_aged`), if that run ends without an error. That no copy job of a run that
     stopped is still running when the next run starts is confirmed outside. That the source has the columns of the target is checked (`Translate.Script.copiesAlike`). With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
     sees no variable of the script but the one it is given; an update that reads another one is refused
     (`Translate.Script.leaks`), and that nothing else differs there is taken from the documents. The texts were compared with a finite number of runs of the examined
