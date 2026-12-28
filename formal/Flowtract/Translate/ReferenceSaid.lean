@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Script.ReferenceSaid
+import Flowtract.GoogleSql.Tree.Script.ReferenceLimits
 import Flowtract.Translate.ReferenceNodes
 
 /-!
@@ -41,17 +41,29 @@ def KeepsSaid (D : Decls) (E : RunWorld) (normal : RunWorld → Prop) (is : List
         ∃ τ σ, Rising is names τ ∧ ((∃ its', GoogleSql.Tree.Nodes.Ev T (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∨ Idles)) ∧
       ∀ m, code.Run W k {} (.failed m) → Idles
 
+/-- The functions for the length and the digits of a type have their meaning in every world: no contract of the project has their names. -/
+theorem case_limiting (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (w : GoogleSql.Core.World) (m : String) : (GoogleSql.Tree.meaning (d.caseDecls cs p) w m).Limiting := by
+  refine GoogleSql.Tree.Reference.limiting_meaning fun e he => ?_
+  have he : e ∈ externs cs := he
+  have key : ∀ s, GoogleSql.Tree.hasMeaning ("GoogleSQL:" ++ s) ≠ false → e.name ≠ "GoogleSQL:" ++ s := fun s hu hs => absurd (hs ▸ (externs_not_builtin cs e he s hs).2) hu
+  exact ⟨key "$type_length" (by decide +kernel), key "$type_digits" (by decide +kernel)⟩
+
 theorem KeepsWritten.said {D : Decls} {E : RunWorld} {normal : RunWorld → Prop} {is : List Nat} {names : List String} {t : Desk} {before : Scope} {texts : List String} {start : GoogleSql.Tree.Names}
     {outs : List (String × String)} {T : Tables} {its : List (String × Item)} {ns : List Node} (h : KeepsWritten D E normal is names t before texts start outs T its ns)
-    (own : ∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before T its start M n r) :
+    (own : ∀ M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before T its start M n r)
+    (limits : ∀ w m, (GoogleSql.Tree.meaning D w m).Limiting) :
     KeepsSaid D E normal is names t before texts start outs T its ns := by
   intro world hw normal x p hj hp W rd wr hW hS hA r hr hu code Γ hc k
   refine h world hw normal x p hj hp W isScriptVar rd wr hW hS own r hr code [] { vars := Γ } ?_ k
   rw [hc.trail]
-  refine GoogleSql.Tree.Reference.said_matched (fun a k ha => ?_) hc _ ?_ hu
+  refine GoogleSql.Tree.Reference.said_matched (fun a k ha => ?_) (fun a k M ha hM => ?_) hc _ ?_ hu
   · unfold GoogleSql.Tree.Reference.Placed
     rw [ite_eq_left ha]
-    exact fun i _ => hA _ k
+    exact ⟨⟨0, hA _ k⟩, fun i _ => hA _ k⟩
+  · unfold GoogleSql.Tree.Reference.Placed at hM
+    rw [ite_eq_left ha] at hM
+    obtain ⟨⟨i, k', rfl⟩, _⟩ := hM
+    exact limits _ _
   · have := GoogleSql.Tree.Reference.numbered_map (fun x => x) r
     rw [this]; exact GoogleSql.Tree.Reference.map_same r
 
@@ -62,7 +74,7 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 
 題名: 渡された変換のどのノードについても、テーブルについての文と、DECLARE と、1 つの変数の SET と、IF と、CASE WHEN と、RAISE だけのスクリプトでは、書かれたスクリプトのどの実行も、検証の対象にした文の並びに許される
 
-書かれたスクリプト `code` は、構文木と、場所ごとに読んだ文から決まる（`Says`）。文から文の木への対応は、解析器の答えによる。変数を読む式は、答えの中の変数を、変数を読む関数に直したものである。変数に入れる値の式は、書かれた式か、その CAST として読んだものに限る（`Assigns`）。
+書かれたスクリプト `code` は、構文木と、場所ごとに読んだ文から決まる（`Says`）。文から文の木への対応は、解析器の答えによる。変数を読む式は、答えの中の変数を、変数を読む関数に直したものである。変数に入れる値の式は、書かれた式か、その CAST か、その CAST に変数の型の長さか桁数の制限を当てはめたものとして読んだものに限る（`Assigns`）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -92,7 +104,7 @@ theorem step_said_run (h : step sha i = .done format toFile d) {cs : List Contra
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k4⟩
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, fun hall => ?_⟩
   obtain ⟨is, i1, i2, k5⟩ := k4 hall
-  exact ⟨is, i1, i2, fun con E U F g1 g2 g3 g4 g5 its hits apart => have k := k5 con E U F g1 g2 g3 g4 g5 its hits apart; k.2.said k.1⟩
+  exact ⟨is, i1, i2, fun con E U F g1 g2 g3 g4 g5 its hits apart => have k := k5 con E U F g1 g2 g3 g4 g5 its hits apart; k.2.said k.1 (case_limiting d cs p)⟩
 
 end
 

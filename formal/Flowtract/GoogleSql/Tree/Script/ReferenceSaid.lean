@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Tree.Script.Fields
 import Flowtract.GoogleSql.Tree.Script.ReferenceJoin
 
@@ -13,7 +14,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceJoin
 * `said_matched` — then `Matched` holds.
 
 **What an assignment says.** The analyzer is asked for the value as `CAST(e AS T)`, and its answer has the expression `e'` that is computed. `Assigns` says that `e'` is the written `e`, or the CAST of it where the documentation
-says that the type is coerced. Not covered: a type with a length or a precision, an array (a variable may hold an empty array for a NULL one), and a constant that the analyzer has already turned into the type of the variable, unless
+says that the type is coerced; for a type with a length or a precision, the limit put on the CAST of `e` (`Bounded`). Not covered: a length inside an array or a STRUCT, an array (a variable may hold an empty array for a NULL one), and a constant that the analyzer has already turned into the type of the variable, unless
 `code` is given with the constant that the answer has.
 -/
 
@@ -42,12 +43,41 @@ inductive Role where
 /-- 意味: 場所 `a` のために読んだものが `x` で、変数 `Γ` がどれも同じ型で見え、スクリプトの関数を呼ばないこと。 -/
 def Stands (Γ : Scope) (a : α) (x : Reading α) : Prop := x.part = a ∧ x.on = true ∧ x.vars.defs = [] ∧ ∀ y ∈ Γ, x.vars y.1 = some y.2.1
 
-/-- 意味: 型 `u` の変数に入れる値を計算する、読んだ式が `e'` で、書かれた式が `e` であること。`e'` は、`e` か、文書が暗黙に変換すると述べる組での、`e` の CAST である。`u` は、書き込んでも値の形が
+/-- 意味: 型 `u` の値に、制限 `l` を当てはめる関数の名前と、長さか桁数の定数。`STRING(L)`、`BYTES(L)`、`NUMERIC(P)`、`NUMERIC(P, S)`、`BIGNUMERIC(P)`、`BIGNUMERIC(P, S)` のどれか。 -/
+inductive Sized (u : Ty) : Core.Conv → String → List Nat → Prop
+  | chars {n} : u.sql? = some .string → Sized u (.limited .chars false n 0) typeLengthName [n]
+  | octets {n} : u.sql? = some .bytes → Sized u (.limited .octets false n 0) typeLengthName [n]
+  | digits {b n} : u.sql? = some (Core.TypeLimit.digits b).type → Sized u (.limited (.digits b) false n 0) typeDigitsName [n]
+  | scaled {b n s} : u.sql? = some (Core.TypeLimit.digits b).type → Sized u (.limited (.digits b) false n s) typeDigitsName [n, s]
+
+/-- 意味: 制限を当てはめる関数。`name` は名前、`u` は値の型、`k` は長さか桁数の定数の数。 -/
+def limitFn (name : String) (u : Ty) (k : Nat) : Fn :=
+  ⟨name, ⟨⟨"", some u, 1, none⟩ :: List.replicate k ⟨"", some (.simple "INT64"), 1, none⟩, ⟨"", some u, 1, none⟩, 0, none⟩, false⟩
+
+/-- 意味: `M` で、長さと桁数の制限を当てはめる関数が、制限を当てはめ、同じ型への CAST が値を変えないこと。 -/
+structure _root_.Flowtract.GoogleSql.Tree.Meaning.Limiting (M : Meaning) : Prop where
+  same : ∀ u s v, M.cast u u s v (.ok v)
+  fits : ∀ {u l name ns}, Sized u l name ns → ∀ v, M.scalar (limitFn name u ns.length) [] u (v :: ns.map fun n : Nat => some (.int n)) (fitted l v)
+
+/-- 意味: 型 `u`、制限 `l` の変数に入れる値を計算する、読んだ式が `e'` で、書かれた式が `e` であること。制限が無ければ、`e` か、文書が暗黙に変換すると述べる組での、`e` の CAST である。制限があれば、
+`e` の CAST に制限を当てはめる式か、`e` が、型を変えずに入る定数の NULL なら、そのまま。 -/
+inductive Bounded (u : Ty) (e : Expr) : Core.Conv → Expr → Prop
+  | keep : Bounded u e .keep (taken u e)
+  | null {l t s f} : e = .lit t .null s f → e.coercion u = .same → Bounded u e l e
+  | sized {l name ns} : Sized u l name ns → e.type = u ∨ e.coercion u = .cast → Bounded u e l (writtenCall name u (.cast u e false :: ns.map fun n : Nat => typeNumber n) false)
+
+theorem taken_same {u : Ty} {e : Expr} (h : e.coercion u = .same) : taken u e = e := by unfold taken; rw [h]; rfl
+
+theorem taken_keep {u : Ty} {e : Expr} (h : e.coercion u = .same) : Bounded u e .keep e := by
+  have := Bounded.keep (u := u) (e := e)
+  rwa [taken_same h] at this
+
+/-- 意味: 型 `u` の変数に入れる値を計算する、読んだ式が `e'` で、書かれた式が `e` であること。`l` は、変数の制限。`u` は、書き込んでも値の形が
 変わらない型で、配列は当たらない。 -/
-structure Assigns (u : Ty) (e e' : Expr) : Prop where
+structure Assigns (u : Ty) (l : Core.Conv) (e e' : Expr) : Prop where
   type : (u.sql?.any fun s => s.storedAsIs) = true
   coerced : e.coercion u = .same ∨ e.coercion u = .cast
-  value : e' = taken u e
+  value : Bounded u e l e'
 
 /-- 意味: 読んだ文 `w` が、変数 `n` 1 つに、型 `u` の式 `e'` の値を入れるものであること。値は、1 行だけの走査から計算する。計算した列 `c0` を、そのまま入れるか、変数の型に CAST して入れる。 -/
 inductive Puts (n : String) (u : Ty) : Expr → Original → Prop
@@ -56,7 +86,7 @@ inductive Puts (n : String) (u : Ty) : Expr → Original → Prop
       Puts n u (.cast u e false) (.set ⟨[n], [c], [.cast u (.col c0 false) false], .project ⟨[c0], false, []⟩ [(c0, e)] (.singleRow g)⟩)
 
 /-- 意味: 場所 `a` の DECLARE か SET のために読んだ `x` が、変数 `n` に、書かれた式 `e` の値を入れるものであること。 -/
-def Gave (Γ : Scope) (a : α) (u : Ty) (e : Expr) (n : String) (x : Reading α) : Prop := Stands Γ a x ∧ ∃ e', Assigns u e e' ∧ Puts n u e' x.stmt
+def Gave (Γ : Scope) (a : α) (u : Ty) (l : Core.Conv) (e : Expr) (n : String) (x : Reading α) : Prop := Stands Γ a x ∧ ∃ e', Assigns u l e e' ∧ Puts n u e' x.stmt
 
 /-- **The written script, by the statements that were read.**
 
@@ -65,10 +95,10 @@ def Gave (Γ : Scope) (a : α) (u : Ty) (e : Expr) (n : String) (x : Reading α)
 inductive Says (W : World) (role : α → Role) (P : String → Bool) : Scope → Code → Flow α → Flow (Reading α) → Scope → Prop
   | done {Γ} : Says W role P Γ .skip .done .done Γ
   | stmt {Γ Γ' a p x r c q} : role a = .plain → Stands Γ a x → x.stmt = .other c → c.bare = true → (∀ n ∈ c.writes ++ c.dropped, P n = false) → Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.tables [c]) q) (.stmt a p) (.stmt x r) Γ'
-  | set {Γ Γ' a p x r n u e q} : role a = .sets → Gave Γ a u e n x → (n, u, .keep) ∈ Γ → P n = true → Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.set n e) q) (.stmt a p) (.stmt x r) Γ'
-  | declare {Γ Γ' a p xs r ns u type value q} : role a = .declares ns.length → ns ≠ [] → Each (Gave Γ a u (startValue u value)) ns xs → type.or (value.map (·.type)) = some u → ns.Nodup → (∀ n ∈ ns, n ∉ Γ.map (·.1)) →
-      (∀ n ∈ ns, P n = true) → Says W role P ((ns.map fun n => (n, u, .keep)).reverse ++ Γ) q p r Γ' →
-      Says W role P Γ (.seq (.declare ns type .keep value) q) (.stmt a p) (xs.foldr .stmt r) Γ'
+  | set {Γ Γ' a p x r n u l e q} : role a = .sets → Gave Γ a u l e n x → (n, u, l) ∈ Γ → P n = true → Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.set n e) q) (.stmt a p) (.stmt x r) Γ'
+  | declare {Γ Γ' a p xs r ns u type l value q} : role a = .declares ns.length → ns ≠ [] → Each (Gave Γ a u l (startValue u value)) ns xs → type.or (value.map (·.type)) = some u → ns.Nodup → (∀ n ∈ ns, n ∉ Γ.map (·.1)) →
+      (∀ n ∈ ns, P n = true) → Says W role P ((ns.map fun n => (n, u, l)).reverse ++ Γ) q p r Γ' →
+      Says W role P Γ (.seq (.declare ns type l value) q) (.stmt a p) (xs.foldr .stmt r) Γ'
   | raise {Γ Γ' e a p x r} : Says W role P Γ (.raise e) (.raise a p) (.raise x r) Γ'
   | ifs {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → Says W role P Γ y py ry Γ → Says W role P Γ n pn rn Γ → Says W role P Γ q p r Γ' →
       Says W role P Γ (.seq (.ifs x.cond y n) q) (.ifs a a1 a2 py pn p) (.ifs x x1 x2 ry rn r) Γ'
@@ -103,9 +133,9 @@ def armsB (y n : Bool) (ry rn : Flow (Reading α)) : Bool := match y, n with
   | false, true => ry.fails && ry.places.all fun b => !b.on
   | false, false => false
 
-/-- A DECLARE of several names is not computed here: there is no test whether two expressions are equal.
+/-- A DECLARE of several names and a type with a length or a precision are not computed here: there is no test whether two expressions are equal.
 
-意味: `p` と `r` が、`Says` の扱う形なら、後に見える変数の名前と型。計算できる。名前が 2 つ以上の DECLARE は、扱う形であっても「なし」。 -/
+意味: `p` と `r` が、`Says` の扱う形なら、後に見える変数の名前と型。計算できる。名前が 2 つ以上の DECLARE と、長さか桁数の制限のある型は、扱う形であっても「なし」。 -/
 def covered [DecidableEq α] (role : α → Role) (P : String → Bool) : List (String × Ty) → Flow α → Flow (Reading α) → Option (List (String × Ty))
   | Γ, .done, .done => some Γ
   | Γ, .stmt a p, .stmt x r => match role a with
@@ -161,13 +191,13 @@ theorem putsOf_ok {w : Original} {n : String} {u : Ty} {e : Expr} (h : putsOf w 
     · cases h
   · cases h
 
-theorem gaveB_ok [DecidableEq α] {Γ : List (String × Ty)} {a : α} {x : Reading α} {n : String} {u : Ty} {e : Expr} (h : gaveB Γ a x = some (n, u, e)) : Gave (keeping Γ) a u e n x := by
+theorem gaveB_ok [DecidableEq α] {Γ : List (String × Ty)} {a : α} {x : Reading α} {n : String} {u : Ty} {e : Expr} (h : gaveB Γ a x = some (n, u, e)) : Gave (keeping Γ) a u .keep e n x := by
   unfold gaveB at h
   split at h
   · rename_i h1
     obtain ⟨h2, h3⟩ := Option.filter_eq_some_iff.1 h
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h3
-    exact ⟨standsB_ok h1, e, ⟨h3.1, .inl h3.2, by unfold taken; rw [h3.2]; rfl⟩, putsOf_ok h2⟩
+    exact ⟨standsB_ok h1, e, ⟨h3.1, .inl h3.2, taken_keep h3.2⟩, putsOf_ok h2⟩
   · cases h
 
 /-- 題名: 計算で確かめた形のスクリプトには、読んだ文と条件で書いた、もとのスクリプトがある
@@ -324,24 +354,84 @@ theorem Puts.reads {n : String} {u : Ty} {e : Expr} {b : Assign} (h : Puts n u e
 
 theorem Puts.assign {n : String} {u : Ty} {e : Expr} {w : Original} (h : Puts n u e w) : ∃ b, w = .set b := by cases h <;> exact ⟨_, rfl⟩
 
-theorem Assigns.reads {u : Ty} {e e' : Expr} (h : Assigns u e e') {rd : String → Prop} (he : e'.Meets (.within rd)) : e.Meets (.within rd) := by
-  rw [h.value] at he
+theorem taken_reads {u : Ty} {e : Expr} {rd : String → Prop} (he : (taken u e).Meets (.within rd)) : e.Meets (.within rd) := by
   unfold taken at he
   split at he
   · exact he.2
   · exact he
 
-theorem Assigns.known {u : Ty} {e e' : Expr} (h : Assigns u e e') : u.sql?.isSome = true := by
+theorem Assigns.reads {u : Ty} {l : Core.Conv} {e e' : Expr} (h : Assigns u l e e') {rd : String → Prop} (he : e'.Meets (.within rd)) : e.Meets (.within rd) := by
+  cases h.value with
+  | keep => exact taken_reads he
+  | null => exact he
+  | sized => simp only [writtenCall, Expr.Meets, Exprs.Meets] at he; exact he.2.1.2
+
+/-- 題名: 制限を当てはめる式は、式の値に制限を当てはめた結果を許す
+
+変数:
+* `u` — 変数の型
+* `l` — 制限
+* `e` — 書かれた式
+* `e'` — 読んだ式
+* `M` — 関数の意味 -/
+theorem Bounded.limits {u : Ty} {l : Core.Conv} {e e' : Expr} (h : Bounded u e l e') {M : Meaning} (hM : M.Limiting) : Limits M l (taken u e) e' := by
+  cases h with
+  | keep => exact .keep _
+  | null hn hs =>
+    rw [taken_same hs]
+    subst hn
+    exact fun V T => ⟨fun v h => by cases h with | lit h => cases h; exact .lit rfl, fun x h => ⟨x, h⟩⟩
+  | @sized _ name ns hs ht =>
+    -- the CAST of the written expression permits what the taken expression does
+    have h1 : ∀ {V T res}, Expr.Ev (M.reading V) (.mk T []) .empty .empty (taken u e) res → Expr.Ev (M.reading V) (.mk T []) .empty .empty (.cast u e false) res := by
+      intro V T res h1
+      unfold taken at h1
+      split at h1
+      · exact h1
+      · rename_i hc
+        have ht : e.type = u := ht.resolve_right hc
+        cases res with
+        | error => exact .castErr h1
+        | ok v => exact .cast h1 (by rw [ht]; exact hM.same u false v)
+    have h2 : ∀ N x o r, Exprs.Ev N x o r (valueArgs (ns.map fun n : Nat => typeNumber n)) (.ok (ns.map fun n : Nat => some (.int n))) := by
+      intro N x o r
+      clear hs
+      induction ns with
+      | nil => exact .nil
+      | cons n ns ih => exact .cons (.lit rfl) ih
+    have h3 : Limits M l (.cast u e false) (writtenCall name u (.cast u e false :: ns.map fun n : Nat => typeNumber n) false) := by
+      have h4 : (writtenCall name u (.cast u e false :: ns.map fun n : Nat => typeNumber n) false) = .call (limitFn name u ns.length) u (.cast u e false :: ns.map fun n : Nat => typeNumber n) := by
+        simp only [writtenCall, limitFn, List.map_cons, List.map_map, Expr.type]
+        congr
+        exact (List.map_congr_left fun _ _ => rfl).trans (show ns.map (fun _ => _) = _ from List.map_const' (l := ns) (b := (⟨"", some (.simple "INT64"), 1, none⟩ : SigArg)))
+      rw [h4]
+      have h5 : (ns.map fun n : Nat => typeNumber n).filterMap partOf = [] := by simp [List.filterMap_eq_nil_iff, typeNumber, partOf]
+      have hn : name = typeLengthName ∨ name = typeDigitsName := by cases hs <;> simp
+      refine .call (vs := ns.map fun n : Nat => some (.int n)) ?_ ?_ ?_ rfl h2 fun v => ?_
+      · show name ∉ lazyNames
+        rcases hn with rfl | rfl <;> decide
+      · refine ite_eq_right ?_
+        show ¬ (variablePrefix.toList.isPrefixOf name.toList = true)
+        rcases hn with rfl | rfl <;> decide
+      · intro ds
+        refine ite_eq_right fun h => absurd h.2.2 ?_
+        show ¬ (calledPrefix.toList.isPrefixOf name.toList = true)
+        rcases hn with rfl | rfl <;> decide
+      · rw [List.filterMap_cons, h5]
+        exact hM.fits hs v
+    exact fun V T => ⟨fun v hv => (h3 V T).1 v (h1 hv), fun x hx => (h3 V T).2 x (h1 hx)⟩
+
+theorem Assigns.known {u : Ty} {l : Core.Conv} {e e' : Expr} (h : Assigns u l e e') : u.sql?.isSome = true := by
   have := h.type
   cases hu : u.sql? with
   | none => rw [hu] at this; cases this
   | some => rfl
 
-theorem Assigns.takes {u : Ty} {e e' : Expr} (h : Assigns u e e') (M : Meaning) : Takes M u .keep e e' := by
+theorem Assigns.takes {u : Ty} {l : Core.Conv} {e e' : Expr} (h : Assigns u l e e') {M : Meaning} (hM : M.Limiting) : Takes M u l e e' := by
   obtain ⟨s, hs, ha⟩ := (Option.any_eq_true ..).1 h.type
-  exact takes_taken h.coerced (h.value ▸ .keep _) fun _ _ v _ => settled_plain hs ha v
+  exact takes_taken h.coerced (h.value.limits hM) fun _ _ v _ => settled_plain hs ha v
 
-theorem Assigns.steady {u : Ty} {e e' : Expr} (h : Assigns u e e') : Ty.steady u = true := by
+theorem Assigns.steady {u : Ty} {l : Core.Conv} {e e' : Expr} (h : Assigns u l e e') : Ty.steady u = true := by
   have := h.type
   cases hu : u.sql? with
   | none => rw [hu] at this; cases this
@@ -356,16 +446,16 @@ theorem Assigns.steady {u : Ty} {e e' : Expr} (h : Assigns u e e') : Ty.steady u
     · rw [hu]; exact this
 
 /-- The statements that were read for the names of one DECLARE. -/
-theorem gave_gives {Can : List Nat × Reading α → Nat → Meaning → Prop} (hC : ∀ a k, a.2.on = true → Can a k (W.meaning k k none)) {Γ : Scope} {a0 : α} {u : Ty} {e : Expr} :
-    ∀ {ns : List String} {as : List (List Nat × Reading α)}, Each (Gave Γ a0 u e) ns (as.map (·.2)) → (∀ a ∈ as, a.2.Uses rd wr) →
-      Each (GivesOne (W.frozen S) Can (places α) { vars := Γ } u .keep e) ns as ∧ (ns ≠ [] → e.Meets (.within rd) ∧ u.sql?.isSome = true ∧ Ty.steady u = true)
+theorem gave_gives {Can : List Nat × Reading α → Nat → Meaning → Prop} (hC : ∀ a k, a.2.on = true → Can a k (W.meaning k k none)) (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting) {Γ : Scope} {a0 : α} {u : Ty} {l : Core.Conv} {e : Expr} :
+    ∀ {ns : List String} {as : List (List Nat × Reading α)}, Each (Gave Γ a0 u l e) ns (as.map (·.2)) → (∀ a ∈ as, a.2.Uses rd wr) →
+      Each (GivesOne (W.frozen S) Can (places α) { vars := Γ } u l e) ns as ∧ (ns ≠ [] → e.Meets (.within rd) ∧ u.sql?.isSome = true ∧ Ty.steady u = true)
   | [], [], _, _ => ⟨trivial, fun h => absurd rfl h⟩
   | n :: ns, a :: as, ⟨⟨h1, e', h2, h4⟩, hs⟩, hu => by
     obtain ⟨b, hb⟩ := h4.assign
     rw [hb] at h4
     obtain ⟨c1, c2, c3⟩ := h4.computes h2.known
     exact ⟨⟨⟨timely_all (W := W.frozen S) (fun j k h => by cases h rfl; exact hC a _ h1.2.1), .flat h1.2.2.2 h1.2.2.1 (fun f d h => by unfold definition at h; split at h <;> cases h),
-      b, e', hb, c1, c2, c3, fun _ M _ => h2.takes M⟩, (gave_gives hC hs fun b hb => hu b (List.mem_cons_of_mem _ hb)).1⟩,
+      b, e', hb, c1, c2, c3, fun _ _ hM => h2.takes (hL a _ _ h1.2.1 hM)⟩, (gave_gives hC hL hs fun b hb => hu b (List.mem_cons_of_mem _ hb)).1⟩,
       fun _ => ⟨h2.reads (h4.reads ((hu a List.mem_cons_self h1.2.1).2.2 _ hb)), h2.known, h2.steady⟩⟩
   | [], _ :: _, h, _ => h.elim
   | _ :: _, [], h, _ => h.elim
@@ -387,7 +477,7 @@ theorem gave_gives {Can : List Nat × Reading α → Nat → Meaning → Prop} (
 * `r` — 場所ごとに読んだもの
 * `Γ`、`Γ'` — 前と後に見える変数
 * `f` — `r` に、場所の印を付けたもの -/
-theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat → Meaning → Prop} (hC : ∀ a k, a.2.on = true → Can a k (W.meaning k k none)) {code : Code} {p : Flow α} {r : Flow (Reading α)} {Γ Γ' : Scope}
+theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat → Meaning → Prop} (hC : ∀ a k, a.2.on = true → Can a k (W.meaning k k none)) (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting) {code : Code} {p : Flow α} {r : Flow (Reading α)} {Γ Γ' : Scope}
     (h : Says W role P Γ code p r Γ') : ∀ (f : Flow (List Nat × Reading α)), f.map (·.2) = r → (∀ a ∈ r.places, a.Uses rd wr) → Matched W S P rd wr Can (places α) { vars := Γ } code f { vars := Γ' } := by
   have sees : ∀ {Γ : Scope} {a : α} {x : Reading α}, Stands Γ a x → VarTypes.Sees x.vars { vars := Γ } := fun h => .flat h.2.2.2 h.2.2.1 fun f d h => by unfold definition at h; split at h <;> cases h
   have can : ∀ {Γ : Scope} (a : List Nat × Reading α), a.2.on = true → ∀ j k, (({ vars := Γ } : Scene).saved = none → j = k) → Can a j (W.meaning j k ({ vars := Γ } : Scene).zone) :=
@@ -406,7 +496,7 @@ theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat 
     · intro c hc; cases List.mem_singleton.1 hc; exact u.2
     · exact timely_all (W := W.frozen S) fun j k h b hb => by cases List.mem_singleton.1 hb; exact can _ h3 j k h
     · exact ⟨⟨sees h1, h5, h6⟩, trivial⟩
-  | @set Γ _ a0 _ x _ n u e _ _ hg hn hp _ ih =>
+  | @set Γ _ a0 _ x _ n u _ e _ _ hg hn hp _ ih =>
     intro f hf hu
     obtain ⟨a, g, rfl, rfl, rfl⟩ := map_stmt hf
     obtain ⟨h1, e', h2, h4⟩ := hg
@@ -414,8 +504,8 @@ theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat 
     rw [hb] at h4
     obtain ⟨c1, c2, c3⟩ := h4.computes h2.known
     have m := h2.reads (h4.reads ((hu a.2 List.mem_cons_self h1.2.1).2.2 _ hb))
-    exact .seq (f := .stmt a .done) (.set m (timely_all (W := W.frozen S) (can _ h1.2.1)) (sees h1) hb c1 c2 c3 (fun _ M _ => h2.takes M) hn hp h2.known h2.steady) (ih _ rfl fun b hb => hu b (List.mem_cons_of_mem _ hb))
-  | @declare Γ _ a0 _ xs _ ns u type value _ _ hne hg hty hd hn hp _ ih =>
+    exact .seq (f := .stmt a .done) (.set m (timely_all (W := W.frozen S) (can _ h1.2.1)) (sees h1) hb c1 c2 c3 (fun _ _ hM => h2.takes (hL a _ _ h1.2.1 hM)) hn hp h2.known h2.steady) (ih _ rfl fun b hb => hu b (List.mem_cons_of_mem _ hb))
+  | @declare Γ _ a0 _ xs _ ns u type _ value _ _ hne hg hty hd hn hp _ ih =>
     intro f hf hu
     obtain ⟨as, g, rfl, rfl, rfl⟩ := map_run (h := fun x : List Nat × Reading α => x.2) hf
     rw [stmts_places] at hu
@@ -426,7 +516,7 @@ theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat 
       | nil => rfl
       | cons a as ih => exact congrArg (Flow.stmt a) ih
     rw [split]
-    obtain ⟨e1, e2⟩ := gave_gives hC hg fun a ha => hu a.2 (List.mem_append_left _ (List.mem_map_of_mem ha))
+    obtain ⟨e1, e2⟩ := gave_gives hC hL hg fun a ha => hu a.2 (List.mem_append_left _ (List.mem_map_of_mem ha))
     obtain ⟨e2, e3, e4⟩ := e2 hne
     exact .seq (.declare (fun e he => by cases he; exact e2) e1 hty hd hn hp e3 e4) rest
   | ifs _ h1 _ _ _ i1 i2 i3 =>

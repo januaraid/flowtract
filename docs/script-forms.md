@@ -3,7 +3,7 @@
 ## 一覧（形式仕様から作る）
 
 次の表は、`Flowtract.Translate.formsTable` から作る（`formal/scripts/WriteTables.lean`）。読み取りの、スクリプトの部分の構成子（`Shape`、`Control.Prog`）のどれにも、形が付いていて、構成子を足すと、形を決めるまでビルドが通らない。
-`formal/scripts/verify.sh commit` が、この文書の表と比べる。「渡された変換について済」は、`step_said_run` の受け付ける場所と同じであることを証明している（`writtenPlace_form`）。そのほかの状態は、手で書いたものである。
+`formal/scripts/verify.sh commit` が、この文書の表と比べる。「渡された変換について済」は、`step_said_run` の受け付ける場所と同じであることを証明している（`partRole_form`）。そのほかの状態は、手で書いたものである。
 
 <!-- forms -->
 | 形 | 状態 | 条件か、足りないもの |
@@ -15,11 +15,11 @@
 | RAISE | 渡された変換について済 | 伝える文言は、区別しない |
 | IF、CASE による分岐 | 渡された変換について済 | どちらの部分も、この表の「渡された変換について済」の形だけか、必ず失敗するもの |
 | BEGIN … EXCEPTION WHEN ERROR | 条件を仮定して済 | ハンドラーが必ず失敗するものだけ。普通に終わりうるハンドラーは、断る |
-| FOR … IN | 条件を仮定して済 | 行に FLOAT64 が無いもの |
+| FOR … IN | 条件を仮定して済 | 行に FLOAT64 があるものは、断る |
 | WHILE、LOOP、REPEAT | 条件を仮定して済 |  |
-| DECLARE | 渡された変換について済 | 名前 1 つに、値を入れる文を 1 つ読む。長さや桁数の制限のある型、配列、変数の型と違う型の定数は、条件を仮定して済。FLOAT64 の変数は、未証明 |
+| DECLARE | 渡された変換について済 | 名前 1 つに、値を入れる文を 1 つ読む。配列、配列や STRUCT の中の長さや桁数の制限、変数の型と違う型の定数は、条件を仮定して済。FLOAT64 を含む変数は、断る（0 の符号が失われるため） |
 | SET x = e | 渡された変換について済 | DECLARE と同じ |
-| SET (x, y) = e | 条件を仮定して済 | FLOAT64 の変数は、未証明 |
+| SET (x, y) = e | 条件を仮定して済 |  |
 | CASE x の x | 条件を仮定して済 |  |
 | CASE x WHEN v の比較 | 条件を仮定して済 |  |
 | 繰り返しの条件 | 条件を仮定して済 |  |
@@ -70,7 +70,7 @@
 | `WHILE c DO` | `Prog.loop`、`Shape.turn` | 済 | 書いた回数で足りなければ、読んだ側が失敗しうる |
 | `LOOP`（中に `IF c THEN BREAK; END IF` が 1 つ） | 同上、`exitIn` | 済 | 同上 |
 | `REPEAT … UNTIL c` | 同上 | 済 | 同上 |
-| `FOR x IN (SELECT … FROM UNNEST([…]))`、`GENERATE_ARRAY` | `Prog.each`、`Shape.row` | 済\* | 行の並びが、どの時刻にも同じこと。行に FLOAT64 が無いこと。渡された変換について行の並びを示す部品は `Tree.for_round` |
+| `FOR x IN (SELECT … FROM UNNEST([…]))`、`GENERATE_ARRAY` | `Prog.each`、`Shape.row` | 済\* | 行の並びが、どの時刻にも同じこと。行に FLOAT64 があるものは、断る。渡された変換について行の並びを示す部品は `Tree.for_round` |
 | 行が 0 の `FOR` | `Shape.unturned` | 済 | |
 | ラベル、ほかの `BREAK`、`CONTINUE` | — | 断る | |
 
@@ -92,7 +92,7 @@
 | 計算できる文字列（問い合わせだけのものも） | `textPieces` | 済\* | 前提は、`World.read` の答えが、読んだ文であること（文字列から文への対応は、解析器の答えとしてしか与えられない）。文字列の中で関数を作るか時間帯を変えるときは、後に残るかどうかが書かれていないので、含まれない |
 | `USING`（`?`、`@名前`） | `holders` | 済 | `LIMIT` の数を確かめる ASSERT も含む（`Tests`）。ASSERT の条件に結果があることは前提 |
 | `INTO x` | `intoPieces`、`ItemKind.into` | 済\* | 列の型が、変数の型と同じこと。違う型のとき、BigQuery が変換するか断るかは書かれていない。参照はどちらも許し、読んだ側は変換だけを行うので、いまの読み方のままでは証明できない |
-| `INTO x, y` | 同上 | 済\* | 同上。変数に配列と FLOAT64 が無いこと（配列は読み取りが断る） |
+| `INTO x, y` | 同上 | 済\* | 同上。変数に配列と FLOAT64 が無いこと（どちらも読み取りが断る） |
 | 文字列が `SET @@time_zone` | `zoneItem` | 葉 | 時間帯が EXECUTE IMMEDIATE の後に残るかどうかは、書かれていない。参照はどちらも許し、読んだ側は残るとだけ読む |
 | 計算できない文字列（契約） | `effectPieces` | 葉 | 参照は、`World.read` か `World.outside` の 1 つの効果。読んだ側は、ASSERT、代入、`CREATE OR REPLACE`、中身の入れ替えの並び。契約が満たされることから、並びが効果を許すことを導く |
 | スクリプトの作る手続きの `CALL` | `Shape.call`、`back` | 済\* | 既定の時間帯が設定されていないこと（本体が、設定する前の時間帯で始まることも、参照は許す）。本体が関数を作らず、時間帯を変えないこと。`OUT` と `INOUT` に配列が無いこと |
@@ -130,7 +130,7 @@
 
 1. 関数の本体が別の関数を呼ぶとき（`VarTypes.Sees` を示していない）。
 2. 関数の本体がテーブルを読むとき。
-3. 変数の型が FLOAT64 を含むとき（`Ty.steady`。変数の表に書くと `-0` が `0` になる）。
+3. なし（変数の型が FLOAT64 を含むものは、読み取りが断る。`arrayInside`。変数の表に書くと `-0` が `0` になり、BigQuery の変数では符号が残るため）。
 4. NULL の配列が入りうる変数と、文書が型変換を定めていない組（`Takes`）。
 5. 契約の関数と、結果が全部は決まらない組み込み関数（`Core.BuiltinFn.rests`）を使うとき。`World.Agrees` は使えず、`timely_all` で述べる。
 6. 読むビューが、スクリプトの書くテーブルに依存するとき（`World.Still`）。

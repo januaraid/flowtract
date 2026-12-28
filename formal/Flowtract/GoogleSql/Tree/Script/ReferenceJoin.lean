@@ -352,9 +352,9 @@ theorem fill {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ M, Can 
 
 /-! ## The script that was read, under one choice -/
 
-/-- 意味: 場所 `a` に選べる意味。読んだ文の場所では、その番号の文に選べるもので、読まない場所では、読まない部分の印だけである。 -/
+/-- 意味: 場所 `a` に選べる意味。読んだ文の場所では、その番号の文に選べるもので、読まない場所では、読まない部分の印だけである。どの場所のものも、どれかの番号の文に選べる。 -/
 def Placed (Can : Nat → Nat → Meaning → Prop) (a : List Nat × Reading α) (k : Nat) (M : Meaning) : Prop :=
-  if a.2.on then ∀ i, a.2.meaning = mark (i + 1) → Can i k M else M = mark 0
+  if a.2.on then (∃ i, Can i k M) ∧ ∀ i, a.2.meaning = mark (i + 1) → Can i k M else M = mark 0
 
 theorem placed_some {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ M, Can i k M) (a : List Nat × Reading α) (k : Nat) : ∃ M, Placed Can a k M := by
   unfold Placed
@@ -362,8 +362,8 @@ theorem placed_some {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ 
   · by_cases h : ∃ i, a.2.meaning = mark (i + 1)
     · obtain ⟨i, h⟩ := h
       obtain ⟨M, hM⟩ := hC i k
-      exact ⟨M, fun j hj => Nat.succ.inj (mark_inj (h.symm.trans hj)) ▸ hM⟩
-    · exact ⟨mark 0, fun i hi => absurd ⟨i, hi⟩ h⟩
+      exact ⟨M, ⟨i, hM⟩, fun j hj => Nat.succ.inj (mark_inj (h.symm.trans hj)) ▸ hM⟩
+    · obtain ⟨M, hM⟩ := hC 0 k; exact ⟨M, ⟨0, hM⟩, fun i hi => absurd ⟨i, hi⟩ h⟩
   · exact ⟨_, rfl⟩
 
 /-- 意味: 場所を書き添えた、読んだ部分の読み方。 -/
@@ -461,7 +461,7 @@ theorem chosen_list {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ 
     have h5 := h.can a
     unfold Placed at h5
     rw [ite_eq_left (List.mem_filter.1 ha).2] at h5
-    exact h5 _ (hx a ha)
+    exact h5.2 _ (hx a ha)
   have ho : (t :: ls.map fun i => (pick i).1).Pairwise (· ≤ ·) := by
     rw [← e2, List.map_map, List.map_congr_left (g := τ) fun a ha => by show (pick (idx a)).1 = _; rw [hp a ha]]
     exact h.ordered.sublist (.cons_cons _ (List.filter_sublist.map _))
