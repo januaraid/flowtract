@@ -116,7 +116,7 @@ theorem left_seen {n : Adapter.RawNode} {s : Scope} (hg : s.given = []) (h : key
   refine GoogleSql.Tree.check_seen.2 fun r hr => Classical.byContradiction fun hn => ?_
   refine List.not_mem_nil (a := (u.name, r.1)) (h1 ▸ List.mem_flatMap.2 ⟨u, hu, List.mem_filterMap.2 ⟨k, List.mem_eraseDups.2 hk, ?_⟩⟩)
   have hp : s.pending u k = false := by simp [Scope.pending, hg]
-  simp only [hp, hr, Option.bind_some, hn, Bool.false_eq_true, ↓reduceIte]
+  simp only [hp, hr, Option.bind_some, hn, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
 
 /-- 題名: ほかの要素が宣言するキーも、スクリプトの残すテーブルに列がそろっていれば、最後の文の後に確かめられる
 

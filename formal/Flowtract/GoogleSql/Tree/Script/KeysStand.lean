@@ -474,7 +474,7 @@ def Firm (S : Meaning → Tables) (T0 : String → List Stored) (gone : List Str
 
 意味: スクリプトの途中で、`s` に見えるどのテーブルについても、そこに在るかもしれないどのキーも、いまの行が守ること。除くのは、次のもの。
 
-* 指すテーブルの列が見えない外部キー。確認が作れない。文を読んだ後には無い（`item_seen`）
+* 指すテーブルの列が見えない外部キー。確認が作れない。破りうる文は断り、最後の文の後には無い（`Translate.keyUnseen?`）
 * 契約の述べる 1 つの処理の途中にあるキー（`Scope.pending`）
 * 指すテーブルの行が期限で消えうる外部キー（`gone`）。確認の後に消えた行を、指す行が残りうる
 * スクリプトの前の行が、読む時によって違いうるテーブルのもの（`Steady`） -/
@@ -625,47 +625,6 @@ theorem item_keys {env : Env} {it : Script.Item} {m : Proto.Msg} {x : List Comma
     (hM : ∀ x ∈ xs, CheckMeant x.1) (hv : ∀ n, ofVariable n = true → Steady S T0 n) (hk : KeysStand S T0 gone s st) (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone x.2 st' := by
   obtain ⟨_, _, _, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   exact (keys_follow hM hv (by rw [hx]; exact p.keyed) hk hr).unzoned.sees (fun t ht => ⟨t, ht, rfl, rfl⟩) rfl rfl rfl rfl fun _ _ => rfl
-
-/-- 題名: 読めた文の後で見えるテーブルの、在るかもしれないどのキーも、確かめる問い合わせを作れる。契約の述べる処理の途中にあるキーは除く
-
-外部キーなら、指すテーブルの列が見えるということである。見えなければ、文を断る（`Scope.unseenRefs`）。
-
-変数:
-* `env` — 読み取りが木の外に尋ねること
-* `s` — 文の前に見えるもの
-* `it` — 文
-* `m` — 解析器の答え
-* `x` — 文がすることと、次の文の前に見えるもの
-* `t` — 見えるテーブル。例: `p.mart.orders`
-* `k` — そのキー -/
-theorem item_seen {env : Env} {it : Script.Item} {m : Proto.Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) {t : ScopeTable} (ht : t ∈ x.2.tables) {k : TableKey}
-    (hk : k ∈ keysOf x.2.known true t.name [] [] x.2.keys) (hp : x.2.pending t k = false) : ∀ r, k.refers = some r → (x.2.columns? r.1).isSome = true := by
-  obtain ⟨_, _, _, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
-  have key : ∀ t ∈ z.2.tables, ∀ k ∈ keysOf z.2.known true t.name [] [] z.2.keys, z.2.pending t k = false → (z.2.keyCheck t k).isSome = true := by
-    intro t ht k hk hp
-    have h1 := List.all_eq_true.1 (List.all_eq_true.1 p.keyed t ht) k (List.mem_eraseDups.2 hk)
-    rw [hp, Bool.false_or] at h1
-    cases e : z.2.keyCheck t k with
-    | none => rw [e] at h1; cases h1
-    | some _ => rfl
-  replace ht : t ∈ z.2.unzoned.tables := ht
-  intro r hr
-  show (z.2.unzoned.columns? r.1).isSome = true
-  unfold Scope.unzoned at ht ⊢
-  split at ht
-  · rename_i hz
-    rw [ite_eq_left hz]
-    exact check_seen.1 (key t ht k (by unfold Scope.unzoned at hk; rw [ite_eq_left hz] at hk; exact hk) (by unfold Scope.unzoned at hp; rw [ite_eq_left hz] at hp; exact hp)) r hr
-  · rename_i hz
-    rw [ite_eq_right hz]
-    obtain ⟨u, hu, rfl⟩ := List.mem_map.1 ht
-    have h2 := check_seen.1 (key u hu k (by unfold Scope.unzoned at hk; rw [ite_eq_right hz] at hk; exact hk) (by unfold Scope.unzoned at hp; rw [ite_eq_right hz] at hp; exact hp)) r hr
-    revert h2
-    unfold Scope.columns? Scope.table?
-    dsimp only
-    rw [List.find?_map]
-    simp only [Option.isSome_or, Option.isSome_map]
-    exact id
 
 /-! ## Before the first statement and after the last -/
 

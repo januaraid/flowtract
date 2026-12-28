@@ -3899,7 +3899,7 @@ def Scope.carriesKey (s s' : Scope) (t : ScopeTable) (k : TableKey) : Bool :=
 `keysFollow` checks the whole of what was made of the statement once more, and `keys_stand` is what follows of every run.
 
 意味: 文の後に見えるテーブルに在るかもしれないキーについて、行がそれを守ることを確かめる ASSERT。文の前から同じ形で在り、文が破りえないもの（`Command.sparesKey`）は、確かめない。
-指すテーブルが見えなければ、確認は作れない。そのような文は断る（`Scope.unseenRefs`）。`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを
+指すテーブルが見えなければ、確認は作れない。破りうる文は断る（`Scope.unseenRefs`）。`s` は文の前、`s'` は後に見えるもの、`cs` は文がすること。契約の述べる 1 つの処理がいくつかのテーブルを
 書くなら、その代わりの文の最後のものの後に、まとめて確かめる（`Scope.pending`）。 -/
 def Scope.keyChecks (s s' : Scope) (cs : List Command) : List Command :=
   s'.tables.flatMap fun t => (keysOf s'.known true t.name [] [] s'.keys).eraseDups.filterMap fun k =>
@@ -3907,15 +3907,15 @@ def Scope.keyChecks (s s' : Scope) (cs : List Command) : List Command :=
 
 /-- **A key that cannot be asked is refused, not listed.** That the rows of a table the pipeline writes satisfy a key is an obligation of the pipeline, and no premise can stand for it.
 
-意味: いま見えるテーブルの、在るかもしれない外部キーのうち、指すテーブルの列が見えないもの。テーブルと、指すテーブルの組。契約の述べる処理の途中にあるキー（`Scope.pending`）は除く。 -/
-def Scope.unseenRefs (s : Scope) : List (String × String) :=
+意味: いま見えるテーブルの、在るかもしれない外部キーのうち、指すテーブルの列が見えないもの。テーブルと、指すテーブルの組。契約の述べる処理の途中にあるキー（`Scope.pending`）と、`spared` の答えが真のものは除く。 -/
+def Scope.unseenRefs (s : Scope) (spared : ScopeTable → TableKey → Bool := fun _ _ => false) : List (String × String) :=
   s.tables.flatMap fun t => (keysOf s.known true t.name [] [] s.keys).eraseDups.filterMap fun k =>
-    if s.pending t k then none else k.refers.bind fun r => if (s.columns? r.1).isSome then none else some (t.name, r.1)
+    if s.pending t k || spared t k then none else k.refers.bind fun r => if (s.columns? r.1).isSome then none else some (t.name, r.1)
 
 /-- 意味: `Scope.unseenRefs` の `x` のために断る文の、見つけたものと、代わりの書き方。 -/
 def unseenRefText (x : String × String) : String × String :=
-  ("a foreign key of " ++ x.1 ++ " to " ++ x.2 ++ ", which is no declared dependency of the node, so that the rows it writes cannot be checked against the key",
-    x.2 ++ " among the declared dependencies of the node (Dataform: ref or dependencies; dbt: ref or a depends_on comment), so that it is built first; or no such key")
+  ("a foreign key of " ++ x.1 ++ " to " ++ x.2 ++ ", a table that the statements cannot see there (it is no declared dependency of the node, or it is the table of the node before it is made), so that the rows they write cannot be checked against the key",
+    x.2 ++ " among the declared dependencies of the node (Dataform: ref or dependencies; dbt: ref or a depends_on comment), so that it is built first; where it is the table of the node itself, write the rows after it is made; or no such key")
 
 /-- 意味: テーブル `t` に、名前が `ks` の列がすべて在ること。 -/
 def ScopeTable.hasColumns (t : ScopeTable) (ks : List String) : Bool := ks.all fun k => t.cols.any fun c => sameColumn c.1 k
@@ -4190,10 +4190,10 @@ def endsAsked (ask : Command) (t : ScopeTable) (k : TableKey) : List Command →
 /-- **What was made of a statement leaves no known key open.** It looks at the commands themselves, whichever part of the reading wrote them: a statement, new rows of a contract, a ROLLBACK, a statement under a condition.
 
 意味: 文の後に見えるテーブルの、在るかもしれないどのキーも、`cs` の中で確かめてあるか、文の前から同じ形で在って、`cs` が破りえないこと。条件の付いた文があれば、どれも同じ変数 `f` の条件で、
-`cs` は `f` を変えず、条件が成り立つときも成り立たないときも、そうであること。契約の述べる処理の途中にあるキーは、除く。確認を作れないキー（`Scope.unseenRefs`）があれば、成り立たない。 -/
+`cs` は `f` を変えず、条件が成り立つときも成り立たないときも、そうであること。契約の述べる処理の途中にあるキーは、除く。確認を作れないキーを、`cs` が破りうるなら、成り立たない。 -/
 def Scope.keysFollow (s s' : Scope) (cs : List Command) : Bool :=
   s'.tables.all fun t => (keysOf s'.known true t.name [] [] s'.keys).eraseDups.all fun k => s'.pending t k || match s'.keyCheck t k with
-    | none => false
+    | none => s.carriesKey s' t k && cs.all (·.sparesKey t k)
     | some ask => k.refers.all (fun r => (Analyzer.nameParts? r.1).isSome) &&
       ((s.carriesKey s' t k && (cs.map (·.bare)).all (·.sparesKey t k)) || endsAsked ask t k (cs.map (·.bare))) &&
       match cs.findSome? (·.flag?) with
@@ -4231,8 +4231,9 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
     refuse (.value "script" "FOR" "a round whose value Flowtract cannot confirm to be the row of its query" "constants written plainly in UNNEST([…]); or the statements of the loop written out")
   if (it.gate.all fun _ => s.holdsB x.2) = false then
     refuse (.value "script" "IF or CASE" "a statement that is run on some paths only and changes a column, a default value, NOT NULL, a length or an expiration of a table, or a function, for the statements behind it: ALTER TABLE" statementsBehind)
-  if x.2.unseenRefs.isEmpty = false then
-    notCovered "FOREIGN KEY" (unseenRefText (x.2.unseenRefs.headD ("", ""))).1 (unseenRefText (x.2.unseenRefs.headD ("", ""))).2
+  let unseen := x.2.unseenRefs fun t k => s.carriesKey x.2 t k && cs.all (·.sparesKey t k)
+  if unseen.isEmpty = false then
+    notCovered "FOREIGN KEY" (unseenRefText (unseen.headD ("", ""))).1 (unseenRefText (unseen.headD ("", ""))).2
   if s.keysFollow x.2 cs = false then refuse (.inconsistent "script" "a declared key that is not asked after a statement that can break it")
   .ok (cs, x.2)
 
