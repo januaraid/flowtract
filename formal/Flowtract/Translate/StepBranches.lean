@@ -202,7 +202,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
         GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
         ViewsClear l p cmds ∧
         ((copyWarning n.name ∉ d.warnings ∨ ∃ k, GoogleSql.Tree.Asserted k cmds all) → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
-        ((∀ c ∈ cmds, c.isBeside = false) → ∀ c ∈ all, c.isBeside = false) ∧
+        (splitWarning n.name ∉ d.warnings → ∀ c ∈ all, c.isBeside = false) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
@@ -214,7 +214,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
   obtain ⟨rep, ds, cs', hrep, hds, hc', facts⟩ := node_read h
   cases hc'.symm.trans hc
   have hn : n ∈ d.nodes := hl ▸ List.mem_append_right _ List.mem_cons_self
-  obtain ⟨raw, a1, a2, snap, sql, tables, moved, fades, a4, a5, quiet, a6, clear, uncopied⟩ := facts n hn
+  obtain ⟨raw, a1, a2, snap, sql, tables, moved, fades, a4, a5, quiet, a6, clear, split, uncopied⟩ := facts n hn
   refine ⟨rep, ds, hrep, hds, raw, a1, a2, sql, snap, tables, moved, fades, a4, a5, ?_⟩
   rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 a6 (p n.name) with
     ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, ⟨hq, hkind⟩, h2, h3, h4, hsp, ⟨h6, h7⟩, wears, plain, h5⟩
@@ -241,7 +241,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
     have hj : j < js0.length := hcv.each ▸ hj
     simp only [at_, List.getD, List.getElem?_eq_getElem hj, List.getElem?_eq_getElem (Nat.lt_trans hij hj), Option.getD_some]
     exact List.pairwise_iff_getElem.1 hcv.rises i j _ _ hij
-  refine ⟨is.map at_, List.pairwise_map.2 (i1.imp_of_mem fun _ hb h => at_rises _ _ h (i2 _ hb)), fun i hi => ?_, hcv.alone, fun con E U H hH hHk hE its hits T hT => ?_⟩
+  refine ⟨is.map at_, List.pairwise_map.2 (i1.imp_of_mem fun _ hb h => at_rises _ _ h (i2 _ hb)), fun i hi => ?_, fun hs => hcv.alone (h1.unsplit hkind (split hq) a2 hs), fun con E U H hH hHk hE its hits T hT => ?_⟩
   · obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hi
     exact at_lt j (i2 j hj)
   -- the names of the nodes before this one

@@ -9,7 +9,7 @@ import Flowtract.Translate.ReferenceNodes
 * `Says`: that `code` is the parse, place by place, relative to `Stmt` and `Command`;
 * that the times and the answers of the outside of the written script are those of a world of the product (`hA`);
 * that no view the script reads depends on a table it writes (`World.Still`; `Translate.step_live_run` has it from the translation);
-* the premises of `step_written_run`: one job, a node that the answer does not name with `works_on_copy` (or to which only checks of keys were added), a pipeline that cannot fail, and the contents of the tables: an input that is only read may change between two statements (`Delivered.Moments`, `OnePerStatement`).
+* the premises of `step_written_run`: one job, a node that the answer does not name with `works_on_copy` (or to which only checks of keys were added), a pipeline that cannot fail, and the contents of the tables: an input that is only read may change between two statements (`Delivered.Moments`, the warning `statement_in_parts`).
 -/
 
 namespace Flowtract.Translate
@@ -99,7 +99,7 @@ theorem step_said_run (h : step sha i = .done format toFile d) {cs : List Contra
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → OnePerStatement cmds T →
+            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → (splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j) →
               KeepsSaid (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) is names t before texts start outs T its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_written_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩

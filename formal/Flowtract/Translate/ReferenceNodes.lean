@@ -349,7 +349,7 @@ theorem step_written_run (h : step sha i = .done format toFile d) {cs : List Con
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → OnePerStatement cmds T →
+            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → (splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j) →
             (∀ j M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before (T j).stored its start M n r) ∧
               KeepsWritten (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) is names t before texts start outs T its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_lines_run h hc p hl
@@ -360,7 +360,7 @@ theorem step_written_run (h : step sha i = .done format toFile d) {cs : List Con
   refine ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T hT hcm => ⟨(k5 con E U H g1 g2 g3 its hits T hT).2.1, ?_⟩⟩
   intro world hw normal x p' hj hp W P rd wr hW hS hP r hr code G Γ' hm k
   obtain ⟨len, nodup, apart, far, k9⟩ := (k5 con E U H g1 g2 g3 its hits T hT).1
-  have hone := hcm.imp (fun hc => names_apart k9 len (i3 hc) i1 fun i hi => len ▸ i2 i hi) id
+  have hone := (Classical.em (splitWarning n.name ∈ d.warnings)).symm.imp (fun hc => names_apart k9 len (i3 hc) i1 fun i hi => len ▸ i2 i hi) hcm
   refine nodes_permit (fun j k n => (hw j k n).1) i1 (fun i hi => len ▸ i2 i hi) nodup hj hp hone (fun τ σ ρ rises tied => ?_) hW hS hP hr hm k
   have mine : ∀ {m}, m ∈ (n.source.nodes n.name (p n.name)).map (·.name) → withMoments H (n.source.nodes n.name (p n.name)) T ρ m = T (ρ m) := fun h => ite_eq_left h
   have all_ : ∀ {Q : FullTables U → Prop}, (∀ k, Q (H k)) → (∀ i, Q (T i)) → ∀ k, Q (withMoments H (n.source.nodes n.name (p n.name)) T ρ k) := fun h1 h2 k => by

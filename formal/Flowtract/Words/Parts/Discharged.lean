@@ -43,6 +43,10 @@ reading_phrase diOneQuery (snap : Bool) (desk : String → Translate.Desk) (ts :
 reading_phrase diScriptVar (n : String) : "{n}がスクリプトの変数を指す名前かどうか" := Translate.isScriptVar n
 reading_phrase diAddedWarning (n : String) : "ノード{n}に、行を変える文を書き加えうるという警告" := Translate.addedWarning n
 reading_phrase diCopyWarning (n : String) : "ノード{n}のスクリプトが、テーブルの写しで働きうるという警告" := Translate.copyWarning n
+reading_phrase diSplitWarning (n : String) : "ノード{n}の書かれた 1 つの文を、いくつもの問い合わせとして読んだという警告" := Translate.splitWarning n
+reading_phrase diAloneWarning (n w : String) : "ノード{n}の文が、ほかの誰も同時に書かないと仮定したテーブル{w}を書くという警告" := Translate.aloneWarning n w
+reading_phrase diBesideOf (n : Adapter.RawNode) (ts : List Schema.Table) : "ノード{n}の文が書くほかのテーブルのうち、前からあるものの名前（見えるテーブル：{ts}）" := Translate.besideOf n ts
+reading_names Flowtract.Translate.step_alone_named : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_phrase diHeldWarning (n w : String) : "ノード{n}が、テーブル{w}の実行の前の内容を読むという警告" := Translate.heldWarning n w
 reading_phrase diJobsWarning (n : String) : "ノード{n}が、文をいくつものジョブに分けて送りうるという警告" := Translate.jobsWarning n
 reading_phrase diViewsFault (done : List Translate.Done) : "前のノードのビューが読むテーブルを書くノードが{done}にあるために、変換を断る理由" := Translate.viewsFault? done
