@@ -716,6 +716,13 @@ def openInputTemplate : Template where
   ja := ["このノードは、パイプラインが作らない次の表を、直接に、またはビューを通して読むか変えるが、パーティションの絞り込みの要求を満たすと Flowtract に分かる条件が無い所がある：[",
     "]。どの表も絞り込みを要求しないこと（require_partition_filter）か、そのような所のどれにも、分割の列についての条件があることを、外部で確認する。条件が無ければ、BigQuery はその文を断る。このノードがビューなら、その所とは、ビューを読むクエリである。"]
 
+/-- 意味: 宣言から分割の列が分からない入力テーブルを、挙げた列で絞っていることについての前提（`GoogleSql.Tree.columnInputNote`）。入るのは、テーブルと列の一覧。 -/
+def columnInputTemplate : Template where
+  en := ["This node reads or changes these tables, which the pipeline does not make, under a condition on the column named after each, and their declarations do not say how they are partitioned: [",
+    "]. Confirm outside that each of them that demands a partition filter (require_partition_filter) is partitioned by the column named, or by one of them where there are several: BigQuery refuses a statement whose conditions are on other columns only."]
+  ja := ["このノードは、パイプラインが作らない次の表を、括弧の中の列についての条件で絞って読むか変える。宣言からは、どの列で分割されているかが分からない：[",
+    "]。このうち絞り込みを要求する表（require_partition_filter）が、括弧の中の列（or で並ぶときは、そのどれか）で分割されていることを、外部で確認する。ほかの列についての条件だけなら、BigQuery はその文を断る。"]
+
 /-- 意味: 要件の文が引く、SQL の読まない、宣言されたテーブルについての文（`Verify.unreadNamesText`）。入る名前は、テーブルの一覧。 -/
 def unreadTemplate : Template where
   en := ["", ": declared, but no statement of the dependency closure reads it. Is a join missing in the SQL? The requirement can be proved only if it holds whatever rows this table has; a counterexample lists its rows."]
@@ -743,7 +750,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates ++
   [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
-    historyTemplate, filterTemplate, openInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
+    historyTemplate, filterTemplate, openInputTemplate, columnInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.
