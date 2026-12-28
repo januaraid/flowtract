@@ -91,8 +91,8 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
   | ifs {Γ Γ' : Scene} {p q : Code} {f g : Flow α} {c a b : α} : (R.cond c).Meets (.within rd) → (W.frozen S).Timely Γ (Can c) (fun N m => (W.frozen S).Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ →
       Matched W S P rd wr Can R Γ p f Γ' → Matched W S P rd wr Can R Γ q g Γ' → Matched W S P rd wr Can R Γ (.ifs (R.cond c) p q) (.ifs c a b f g .done) Γ'
   | block {Γ Γ' : Scene} {N : Scope} {p : Code} {f : Flow α} : Matched W S P rd wr Can R Γ p f Γ' → Γ'.vars = N ++ Γ.vars → Matched W S P rd wr Can R Γ (.block p) f { Γ' with vars := Γ.vars }
-  | guarded {Γ Γ' : Scene} {N : Scope} {p h : Code} {f g : Flow α} {a : α} : Matched W S P rd wr Can R Γ p f Γ' → Γ'.vars = N ++ Γ.vars → h.Fails W → g.fails = true → (∀ a ∈ g.places, ¬ R.read a) → Matched W S P rd wr Can R Γ (.guarded p h) (.guarded f a g .done) { Γ' with vars := Γ.vars }
-  | dead {Γ Γ' : Scene} {p : Code} {f : Flow α} : p.Fails W → f.fails = true → (∀ a ∈ f.places, ¬ R.read a) → Matched W S P rd wr Can R Γ p f Γ'
+  | guarded {Γ Γ' : Scene} {N : Scope} {p h : Code} {f g : Flow α} {a : α} : Matched W S P rd wr Can R Γ p f Γ' → Γ'.vars = N ++ Γ.vars → h.Stops W → g.fails = true → (∀ a ∈ g.places, ¬ R.read a) → Matched W S P rd wr Can R Γ (.guarded p h) (.guarded f a g .done) { Γ' with vars := Γ.vars }
+  | dead {Γ Γ' : Scene} {p : Code} {f : Flow α} : p.Stops W → f.fails = true → (∀ a ∈ f.places, ¬ R.read a) → Matched W S P rd wr Can R Γ p f Γ'
   | tables {Γ : Scene} {as : List α} {cs cs' : List Command} {I : Meaning → Meaning → State → Prop} : (Code.tables cs).Uses rd wr → (∀ c ∈ cs', c.Leaves wr ∧ c.Leaves Γ.holds.written) →
       (Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) →
       (W.frozen S).Timely Γ (fun k M => ∀ a ∈ as, Can a k M) (fun N m => Did W.there S (m.meaning N) N m.tables cs) → Covers S W.there I cs cs' →

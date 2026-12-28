@@ -6,8 +6,9 @@ import Flowtract.GoogleSql.Tree.Answered
 /-!
 # Flowtract.GoogleSql.Tree.Script.Said.Checks — statements that are passed over, and the reader's own checks
 
-* `passed_matched` — a statement that changes neither a row nor a column (GRANT, SET OPTIONS, ALTER of a default, of NOT NULL or of a key). Nothing is read for it. That it succeeds is what a delivered sentence asks to
-  confirm; `silent_asks` says that the reader leaves such a sentence for each of these statements.
+* `passed_matched` — a statement that changes neither a row nor a column when it runs (GRANT, SET OPTIONS, ALTER of a default, of NOT NULL or of a key). Nothing is read for it. That it succeeds is what a delivered sentence asks to
+  confirm; `silent_asks` says that the reader leaves some such sentence about the object of each of these statements, not that every part of the statement is named in one. SET OPTIONS with an expiration is
+  passed over too, although rows can go away later: that is no part of the written script here, and the sentence for it says so (`fadeNote`).
 * `checked_matched` — a statement on tables with checks of the reader's own before and behind it: the default values it declares are computed before it, the keys that it can break are asked behind it.
 * `passed_checked_matched` — a statement that is passed over, where only the checks are read: ALTER TABLE that declares a key or a default value.
 
@@ -24,7 +25,7 @@ variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} 
 
 /-! ## Statements that are passed over -/
 
-/-- 題名: 渡した前提の一覧が、成功することを挙げる、行も列も変えない文には、読んだ側に何も無くてよい
+/-- 題名: 渡した前提の一覧が、成功することを挙げる、行も列もすぐには変えない文には、読んだ側に何も無くてよい
 
 変数:
 * `W` — スクリプトの周り
@@ -69,7 +70,9 @@ def _root_.Flowtract.GoogleSql.Tree.RawStmt.skips : RawStmt → Option String
 
 /-- **No statement is passed over in silence.** The sentences are those of `RawStmt.silentNotes`, which reach the answer (`commands_passed`, `Translate.Delivered.statementPremises`).
 
-題名: 読み飛ばす種類の文には、その対象について、文が成功することを言う前提の文が必ずある
+題名: 読み飛ばす種類の文には、その対象について、文か、その一部が成功することを言う前提の文が、少なくとも 1 つある
+
+文のどの部分も挙げてあることは、述べない。
 
 変数:
 * `s` — 文の前に見えるもの

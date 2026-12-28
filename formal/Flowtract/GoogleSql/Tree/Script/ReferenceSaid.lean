@@ -106,9 +106,9 @@ inductive Says (W : World) (role : α → Role) (P : String → Bool) : Scene �
   | raise {Γ Γ' e a p x r} : Says W role P Γ (.raise e) (.raise a p) (.raise x r) Γ'
   | ifs {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → Says W role P Γ y py ry Γ → Says W role P Γ n pn rn Γ → Says W role P Γ q p r Γ' →
       Says W role P Γ (.seq (.ifs x.cond y n) q) (.ifs a a1 a2 py pn p) (.ifs x x1 x2 ry rn r) Γ'
-  | failsYes {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → y.Fails W → ry.fails = true → (∀ b ∈ ry.places, b.on = false) → Says W role P Γ n pn rn Γ →
+  | failsYes {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → y.Stops W → ry.fails = true → (∀ b ∈ ry.places, b.on = false) → Says W role P Γ n pn rn Γ →
       Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.ifs x.cond y n) q) (.ifs a a1 a2 py pn p) (.ifs x x1 x2 ry rn r) Γ'
-  | failsNo {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → Says W role P Γ y py ry Γ → n.Fails W → rn.fails = true → (∀ b ∈ rn.places, b.on = false) →
+  | failsNo {Γ Γ' a a1 a2 x x1 x2 y n q py pn p ry rn r} : role a = .plain → Stands Γ a x → Says W role P Γ y py ry Γ → n.Stops W → rn.fails = true → (∀ b ∈ rn.places, b.on = false) →
       Says W role P Γ q p r Γ' → Says W role P Γ (.seq (.ifs x.cond y n) q) (.ifs a a1 a2 py pn p) (.ifs x x1 x2 ry rn r) Γ'
 
 /-- 意味: `Stands` の検査。`Γ` は、見える変数の名前と型。 -/
@@ -126,7 +126,9 @@ def putsOf : Original → Option (String × Ty × Expr)
     else none
   | _ => none
 
-/-- 意味: 読んだものが、変数に、その型の式の値を入れるものなら、変数の名前と、型と、式。 -/
+/-- The written expression is taken from the read statement, with every CAST that stands in it: a conversion that the analyzer added inside the expression looks like one the author wrote. That it adds only conversions the documentation names is trusted.
+
+意味: 読んだものが、変数に、その型の式の値を入れるものなら、変数の名前と、型と、式。 -/
 def gaveB [DecidableEq α] (Γ : List (String × Ty)) (a : α) (x : Reading α) : Option (String × Ty × Expr) :=
   if standsB Γ a x then (putsOf x.stmt).filter fun y => y.2.1.sql?.isSome && Ty.steady y.2.1 && decide (y.2.2.coercion y.2.1 = .same) else none
 
@@ -158,7 +160,7 @@ def covered [DecidableEq α] (role : α → Role) (P : String → Bool) : List (
     if role a = .plain ∧ standsB Γ a x = true ∧ armsB (decide (covered role P Γ py ry = some Γ)) (decide (covered role P Γ pn rn = some Γ)) ry rn = true then covered role P Γ p r else none
   | _, _, _ => none
 
-theorem fails_raise (W : World) (e : Option Expr) : (Code.raise e).Fails W := by
+theorem fails_raise (W : World) (e : Option Expr) : (Code.raise e).Stops W := by
   intro n m t h
   obtain ⟨_, hr⟩ := run_step W n
   rw [hr] at h

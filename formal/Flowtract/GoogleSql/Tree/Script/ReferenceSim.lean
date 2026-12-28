@@ -131,8 +131,8 @@ BREAK、CONTINUE、RETURN で終わるなら、`f` は失敗しうること。 -
 def Sim (W : World) (L L' : Memory → σ → Prop) (X : Walk α σ) (p : Code) (f : Flow α) : Prop := ∀ n m s, L m s →
   (∀ t, p.Run W n m (.on t) → (∃ u, X.Ends f s (.on u) ∧ L' t u) ∨ ∃ u, X.Ends f s (.fail u)) ∧ ∀ o, p.Run W n m o → o.halts → ∃ u, X.Ends f s (.fail u)
 
-/-- 意味: 書かれたスクリプト `p` が、どの状態からも、普通には終わらないこと。 -/
-def Code.Fails (W : World) (p : Code) : Prop := ∀ n m t, ¬ p.Run W n m (.on t)
+/-- 意味: 書かれたスクリプト `p` が、どの状態からも、普通には終わらないこと。失敗するとは限らず、RETURN や BREAK で終わるものも当たる。 -/
+def Code.Stops (W : World) (p : Code) : Prop := ∀ n m t, ¬ p.Run W n m (.on t)
 
 /-- 意味: 読んだ条件 `c` が、対応する状態で、書かれた条件 `e` の、どの時刻の値も許して、その時刻の状態に対応する状態になるか、失敗しうること。 -/
 def SimTest (W : World) (L : Memory → σ → Prop) (X : Walk α σ) (e : Expr) (c : α) : Prop :=
@@ -268,7 +268,7 @@ theorem Sim.block {p : Code} {f : Flow α} (hl : ∀ m s t u, L m s → L' t u �
 * `f` — 読んだブロックの中
 * `g` — 読んだハンドラー -/
 theorem Sim.guarded {p h : Code} {f g : Flow α} {a : α} (hl : ∀ m s t u, L m s → L' t u → L'' (t.within m.vars.length) u)
-    (hp : Sim W L L' X p f) (hh : h.Fails W) (hg : ∀ u, ∃ v, X.Ends g u (.fail v)) :
+    (hp : Sim W L L' X p f) (hh : h.Stops W) (hg : ∀ u, ∃ v, X.Ends g u (.fail v)) :
     Sim W L L'' X (.guarded p h) (.guarded f a g .done) := by
   intro n m s hm
   have key : ∀ o, (Code.guarded p h).Run W n m o →
@@ -298,21 +298,21 @@ theorem Sim.guarded {p h : Code} {f g : Flow α} {a : α} (hl : ∀ m s t u, L m
 
 /-! ### Scripts that never end normally -/
 
-theorem Code.Fails.raise {x : Option Expr} : (Code.raise x).Fails W := by intro n m t h; cases n <;> cases h
+theorem Code.Stops.raise {x : Option Expr} : (Code.raise x).Stops W := by intro n m t h; cases n <;> cases h
 
-theorem Code.Fails.left {p q : Code} (h : p.Fails W) : (Code.seq p q).Fails W := by
+theorem Code.Stops.left {p q : Code} (h : p.Stops W) : (Code.seq p q).Stops W := by
   intro n m t ht
   rcases run_seq.1 ht with ⟨v, h1, _⟩ | ⟨_, h1⟩
   · exact h _ _ _ h1
   · exact h1
 
-theorem Code.Fails.right {p q : Code} (h : q.Fails W) : (Code.seq p q).Fails W := by
+theorem Code.Stops.right {p q : Code} (h : q.Stops W) : (Code.seq p q).Stops W := by
   intro n m t ht
   rcases run_seq.1 ht with ⟨v, _, h1⟩ | ⟨_, h1⟩
   · exact h _ _ _ h1
   · exact h1
 
-theorem Code.Fails.ifs {e : Expr} {p q : Code} (hp : p.Fails W) (hq : q.Fails W) : (Code.ifs e p q).Fails W := by
+theorem Code.Stops.ifs {e : Expr} {p q : Code} (hp : p.Stops W) (hq : q.Stops W) : (Code.ifs e p q).Stops W := by
   intro n m t ht
   have key : W.Choice m e (p.Run W n) (q.Run W n) (.on t) := by cases n <;> exact ht
   rcases key with ⟨_, _, _, _, ⟨b, _, h2⟩ | ⟨_, h2⟩⟩
@@ -322,7 +322,7 @@ theorem Code.Fails.ifs {e : Expr} {p q : Code} (hp : p.Fails W) (hq : q.Fails W)
     | none, h2 => cases h2
   · cases h2
 
-theorem Code.Fails.block {p : Code} (h : p.Fails W) : (Code.block p).Fails W := by
+theorem Code.Stops.block {p : Code} (h : p.Stops W) : (Code.block p).Stops W := by
   intro n m t ht
   have key : after (Memory.within m.vars.length) (p.Run W n m) (.on t) := by cases n <;> exact ht
   obtain ⟨u, h1, _⟩ := run_after_on key

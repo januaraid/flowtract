@@ -512,7 +512,9 @@ theorem laysOf_ok : ∀ {cs : List (Col × Expr)} {ds : List Col} {vs : List Exp
     · cases h
   | [], [], _ :: _, _, h | [], _ :: _, _, _, h | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h => by simp [laysOf] at h
 
-/-- 意味: 読んだ代入が、式を 1 つずつ計算して変数に入れるものなら、変数ごとの組。 -/
+/-- The written expressions are taken from the read statement (`gaveB` says what this trusts).
+
+意味: 読んだ代入が、式を 1 つずつ計算して変数に入れるものなら、変数ごとの組。 -/
 def laysB (b : Assign) : Option (List Lay) := (unlayered b.scan).bind fun cs => (laysOf cs b.cols b.values).filter fun ls => decide ((ls.map (·.col.id)).Nodup ∧ (b.cols.map (·.id)).Nodup)
 
 /-- 題名: 計算で確かめた代入は、式を 1 つずつ計算して変数に入れるものである
@@ -559,7 +561,9 @@ theorem areValues_ok : ∀ {cs : List Col} {us : List Ty} {vs : List Expr}, areV
     · exact ⟨h2, of_decide_eq_true h3⟩
     · exact h7 x hx
 
-/-- 意味: 読んだ代入が、FROM の無い `(SELECT AS STRUCT …)` を 1 回だけ計算してフィールドを変数に入れるものなら、その式と、STRUCT の列と、フィールドの列。 -/
+/-- The written expression is taken from the read statement (`gaveB` says what this trusts).
+
+意味: 読んだ代入が、FROM の無い `(SELECT AS STRUCT …)` を 1 回だけ計算してフィールドを変数に入れるものなら、その式と、STRUCT の列と、フィールドの列。 -/
 def picksB (b : Assign) : Option (Expr × Col × List Col) := match b.scan with
   | .project ⟨ds, false, []⟩ cs (.project h [(c, .subquery t "SCALAR" ps none (.project h' [(c', .makeStruct t' es)] (.singleRow g')))] (.singleRow _)) =>
     if h = ⟨[c], false, []⟩ ∧ arePicks c 0 ds cs = true ∧ areValues ds (b.cols.map (·.type)) b.values = true ∧ (ds.map (·.id)).Nodup ∧ (b.cols.map (·.id)).Nodup ∧ c.type.sql?.isSome = true ∧

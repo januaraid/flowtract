@@ -107,7 +107,7 @@ def Code.raises : Code → Bool
 
 変数:
 * `W` — スクリプトの周り -/
-theorem raises_fails (W : World) : ∀ {p : Code}, p.raises = true → p.Fails W
+theorem raises_fails (W : World) : ∀ {p : Code}, p.raises = true → p.Stops W
   | .raise _, _ => .raise
   | .seq p q, h => by
     rcases Bool.or_eq_true_iff.1 h with h | h
@@ -159,7 +159,7 @@ theorem raises_fails (W : World) : ∀ {p : Code}, p.raises = true → p.Fails W
 * `f`、`g` — その、読んだもの
 * `a` — ハンドラーの場所 -/
 theorem guarded_matched {N : Scope} {p h : Code} {f g : Flow (List Nat × Reading α)} {a : List Nat × Reading α} (hp : Matched W S P rd wr Can (places α) Γ p f Γ') (hv : Γ'.vars = N ++ Γ.vars)
-    (hh : h.Fails W) (hg : Shut (g.map (·.2))) : Matched W S P rd wr Can (places α) Γ (.guarded p h) (.guarded f a g .done) { Γ' with vars := Γ.vars } :=
+    (hh : h.Stops W) (hg : Shut (g.map (·.2))) : Matched W S P rd wr Can (places α) Γ (.guarded p h) (.guarded f a g .done) { Γ' with vars := Γ.vars } :=
   .guarded hp hv hh (by have := hg.1; rwa [map_fails] at this) (unread_places hg.2)
 
 /-! ## Conditions -/
@@ -215,7 +215,9 @@ theorem hold_matched {a : List Nat × Reading α} {e : Expr} {n : String} {N : S
     .declare (as := [a]) (fun x hx => by cases hx; exact h2) ⟨h1, trivial⟩ rfl (by simp) (fun m hm => by cases List.mem_singleton.1 hm; exact h.new) (fun m hm => by cases List.mem_singleton.1 hm; exact h.held) h3 h4
   exact .hold h.new (.block (N := N ++ [(n, e.type, .keep)]) (.seq (f := .stmt a .done) d hp) (by rw [hv]; simp))
 
-/-- 意味: `Keeps` の検査。`V` は、見える変数の名前と型。あれば、`CASE` の値の式と、それを持つ変数。 -/
+/-- The written expression is taken from the read statement (`gaveB` says what this trusts).
+
+意味: `Keeps` の検査。`V` は、見える変数の名前と型。あれば、`CASE` の値の式と、それを持つ変数。 -/
 def keepsB [DecidableEq α] (P : String → Bool) (V : List (String × Ty)) (b : α) (x : Reading α) : Option (Expr × String) :=
   ((gaveB V b x).filter fun y => decide (y.2.1 = y.2.2.type) && !(V.map (·.1)).contains y.1 && P y.1).map fun y => (y.2.2, y.1)
 

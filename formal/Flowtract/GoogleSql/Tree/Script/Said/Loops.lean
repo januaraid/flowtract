@@ -25,6 +25,33 @@ For the statement that leaves a loop (`Shape.leave`, `Control.Loop.out`) nothing
 
 theorem done_rests (v : State × Nat) : (readsAny Can (places α) W.there S).Ends .done v (.on v) := rfl
 
+/-- 題名: 読み飛ばす場所（繰り返しを抜ける所、ブロックの終わり）のために読む文は、無い
+
+変数:
+* `env`、`s` — 読むための設定と、その場所の前に見えるもの
+* `it` — その場所
+* `m`、`read` — 解析器の答えと、その読み方
+* `os`、`t` — 読んだ文と、後に見えるもの -/
+theorem leave_empty {env : Env} {s t : Tree.Scope} {it : Script.Item} {m : Proto.Msg} {read : Proto.Msg → V (RawStmt × List (Col × String))} {os : List Original} (hk : it.kind = .passed false)
+    (h : it.steps env s m read = .ok (os, t)) : os = [] ∧ t = s := by
+  unfold Script.Item.steps at h
+  rw [hk] at h
+  cases h
+  exact ⟨rfl, rfl⟩
+
+/-- **Nothing is read where a loop is left.** `turns_whilst` and the two beside it give `.stmt d.out .done` as the last part of what the reader writes; read with no statement for that place, it is `.done`, which `whilst_matched`,
+`repeats_matched` and `loop_matched` ask of `l.g`.
+
+題名: 抜ける場所のために読んだ文が無ければ、そこを読んだものは、何もしない
+
+変数:
+* `M`、`u` — 読まない部分に置く意味と、条件の下にあること
+* `a` — 抜ける場所
+* `r` — 読んだもの -/
+theorem out_rests {M : Meaning} {u : Bool} {a : α} {r : Flow (Reading α)} (h : (Flow.stmt a .done).Reads M u [[]] r) : r = .done := by
+  cases h with
+  | stmt h => cases h; rfl
+
 /-! ## The rounds -/
 
 /-- 意味: 1 つの検査で抜ける繰り返しの、読んだ 1 回。
@@ -165,7 +192,8 @@ theorem loop_matched {e : Expr} {p q : Code} {l : Turn (List Nat × Reading α)}
 
 /-! ### What the reader writes has this shape
 
-`Control.Loop.turns` is what a loop becomes. For the same places in every round it is `whilstOf`, `repeatsOf` or `loopOf`; the rounds that were read differ from it by what was read at each place. -/
+`Control.Loop.turns` is what a loop becomes. For the same places in every round it is `whilstOf`, `repeatsOf` or `loopOf`; the rounds that were read differ from it by what was read at each place. The place where the loop is left gives
+nothing (`leave_empty`, `out_rests`). **No theorem says yet** that what was read in all rounds of a delivered translation comes from one written condition and one written body; the forms have it as a premise on every round. -/
 
 /-- 意味: 場所で書いた繰り返しの、続ける 1 回。見えるものは、ここでは使わない。 -/
 def turnAt (d : Control.Loop α) (A B : Flow α) : Turn α := ⟨{ vars := [] }, { vars := [] }, { vars := [] }, d.c, if d.want then d.out else d.back, if d.want then d.back else d.out, d.out, A, B⟩

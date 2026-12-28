@@ -11,7 +11,8 @@ import Flowtract.GoogleSql.Tree.Script.Undone
 resolved tree, and `Original.round` the row of the statement that was written for the round. `Script.Item.effect` compares the two.
 
 What passing means: the rows are exactly those of the query (`rounds_ev`), and the statement of the round gives the variable the STRUCT of its row and nothing else (`round_ev`). The documents say
-that the order of a FOR is defined for a top-level UNNEST; the semantics leaves the order of the rows of such a query open, so that it is the order of the array is trusted. With
+that the order "isn't defined, unless the table expression has a top-level ORDER BY clause or UNNEST array operator" and not which order that of UNNEST is; the grammar admits a query in parentheses only, so `SELECT … FROM UNNEST(…)`, whatever
+it selects of the elements, is taken for that case. The semantics leaves the order of the rows of such a query open, so that it is the order of the array is trusted. With
 `WITH OFFSET o ORDER BY o` the query itself gives this order (`rounds_order`); trusted is then only that a FOR takes the rows in the order its query gives them.
 -/
 
