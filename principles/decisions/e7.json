@@ -1,0 +1,427 @@
+{
+ "title": "E7（実務環境への試験導入）を始める前に決めること",
+ "range": {
+  "base": "b3b6649b",
+  "head": "b3b6649b"
+ },
+ "signals": false,
+ "matters": [
+  {
+   "id": "E7-P1",
+   "title": "E7 を始めるか。どのテーブルを対象にするか",
+   "choice": "再診断で範囲に入り、業務を説明できる人がいて、近く変更がありそうなもの",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "対象によって、試験で分かることが違う"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": true,
+     "why": "工程の開始の判断である"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "checks",
+    "mechanism",
+    "progress",
+    "operation"
+   ],
+   "paths": []
+  },
+  {
+   "id": "E7-P2",
+   "title": "業務を知る人として、だれに頼むか",
+   "choice": "要件を話す人と、読み下しを読む人を別にする",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "読む人が要件を先に知っていると、読み下しから分かったかどうかを確かめられない"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "checks",
+    "mechanism",
+    "progress",
+    "operation"
+   ],
+   "paths": []
+  },
+  {
+   "id": "E7-P3",
+   "title": "掛けてよい時間",
+   "choice": "10 営業日で区切る",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "オーナーの組織の時間の使い方である"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "checks",
+    "mechanism",
+    "progress",
+    "operation"
+   ],
+   "paths": []
+  },
+  {
+   "id": "E7-P4",
+   "title": "手間を何と比べるか",
+   "choice": "似た変更 1 件の記録。無ければ、始める前の見積もり",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "比べる相手によって、効果について言えることが違う"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "checks",
+    "mechanism",
+    "progress",
+    "operation"
+   ],
+   "paths": []
+  },
+  {
+   "id": "E7-P5",
+   "title": "何を見て、次へ進むか",
+   "choice": "合格の数値は置かず、3 つの観察で決める",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "見るものによって、判断が違いうる"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": true,
+     "why": "次の工程へ進むかどうかの判断である"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "checks",
+    "mechanism",
+    "progress",
+    "operation"
+   ],
+   "paths": []
+  },
+  {
+   "id": "E7-P6",
+   "title": "外部 AI に読ませること、結果を社内に置くこと、時間と件数を持ち帰ること",
+   "choice": "項目ごとに、組織の規則に従って許可を得る",
+   "answers": {
+    "overclaims": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "againstDecision": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "differs": {
+     "is": true,
+     "why": "許す範囲によって、できる作業が違う"
+    },
+    "userRisk": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "costly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPolicy": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "conflict": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "approves": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "newPrinciple": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "covered": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "determined": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "methodOnly": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "needsPermission": {
+     "is": true,
+     "why": "業務の機密の扱いである"
+    },
+    "graveDanger": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "excluded": {
+     "is": false,
+     "why": "該当しない"
+    },
+    "changesPublished": {
+     "is": false,
+     "why": "該当しない"
+    }
+   },
+   "untouched": [
+    "guarantee",
+    "premise",
+    "trust",
+    "requirement",
+    "users",
+    "checks",
+    "mechanism",
+    "progress"
+   ],
+   "paths": []
+  }
+ ]
+}
