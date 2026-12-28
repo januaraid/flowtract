@@ -9,6 +9,7 @@ import Flowtract.GoogleSql.Core.ViewReads
 import Flowtract.GoogleSql.Tree.Mentions
 import Flowtract.GoogleSql.Tree.Pruned
 import Flowtract.GoogleSql.Tree.Answered
+import Flowtract.GoogleSql.Tree.SignedAll
 import Flowtract.GoogleSql.Tree.Script.Shared
 
 /-!
@@ -3164,11 +3165,14 @@ def makersOf (writers : List Adapter.Writer) (nodes : List RawNode) (done : List
 def Done.usesNow (nodes : List RawNode) (done : List Done) (d : Done) : List Adapter.Made := d.raw.usesOf (Adapter.viewNames nodes) (answersOf done)
 
 /-- 意味: 使うものを作る要素が、ノードより先に終わると決まっていないことの説明。 -/
-def lateMakerText (o : Adapter.Made) (name : String) : Adapter.Turn → String
+def lateMakerText (o : Adapter.Made) (name : String) (t : Adapter.Turn) : String := (match t with
   | .after => o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), can be made, changed or dropped by " ++ name ++ " of the project, which runs after the node. " ++
       "In a first run the object is not there unless somebody made it beforehand, and in a later run the node uses the one that the run before left. Neither is what this verification speaks about. Make the object before the node, and declare the dependency"
   | _ => o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), can be made, changed or dropped by " ++ name ++
-      " of the project, and no declared dependency says which of the two runs first. In the first run the object may not be there, and in a later run it may be the one of an earlier run. Declare " ++ name ++ " as a dependency of the node (Dataform: dependencies; dbt: depends_on)"
+      " of the project, and no declared dependency says which of the two runs first. In the first run the object may not be there, and in a later run it may be the one of an earlier run. Declare " ++ name ++ " as a dependency of the node (Dataform: dependencies; dbt: depends_on)") ++
+  match o with
+  | .model _ => ". An operation that makes a model cannot be converted yet (CREATE MODEL), so with the dependency declared the target is still refused; until then, move the operation to another project and state the model in a contract"
+  | _ => ""
 
 /-- 意味: 閉包のノードの作るか読むテーブルと、大文字と小文字だけが違う名前のテーブルを、プロジェクトの別のノードが作り、データセットを `is_case_insensitive` を真にして作る文が、成果物に在るために断る理由。無ければ「なし」。 -/
 def caseFault? (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
@@ -3266,11 +3270,16 @@ def Delivered.around (d : Delivered) : ReadContext :=
 /-- 意味: 証明目標に置く入力テーブルの名前が、どれも、渡された変換の入力テーブルを指すこと。 -/
 def Delivered.named (d : Delivered) : Bool := d.goal.inputs.all fun t => (d.inputs.map (·.table)).contains (inputNamed d.readings t.table)
 
+/-- 意味: `TO_JSON_STRING` の引数の書き換えに漏れがあるときの、断る文。 -/
+def signsUnclear : String :=
+  "in this pipeline a call of TO_JSON_STRING has an argument in which Flowtract cannot confirm that it allowed for both ways in which BigQuery can write a FLOAT64 -0.0"
+
 /-- **The names of the readings, and the goals with them.** Where every input is read by one statement, nothing is converted again.
 
-意味: 確かめた変換 `d` に、読み取りの名前と、名前を分けたノードと入力を加えたもの。書き直したパイプラインを、同じ変換で、もう一度変換する。 -/
+意味: 確かめた変換 `d` に、読み取りの名前と、名前を分けたノードと入力を加えたもの。`TO_JSON_STRING` の引数の書き換えに漏れがあれば断る。書き直したパイプラインを、同じ変換で、もう一度変換する。 -/
 def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
   let names := d.inputs.map (·.table)
+  if !d.trees.bothZeros then stopUnsupported d.target "TO_JSON_STRING" signsUnclear else
   match readers? d.steady names d.trees d.target with
   | none => stopUnsupported d.target "SQL" readingsUnclear
   | some rs =>
