@@ -5469,7 +5469,16 @@ def requirements : List Entry := [
             { what := "最初の実行の前から、そのテーブルが在るかどうか"
               how := "利用者の環境で確かめるか、テーブルを管理している人に尋ねる" }]
           limits := "命題が述べるのは、読むと分かった、宣言の無いテーブルのそれぞれに妨げが挙がることと、「必ず失敗する」と述べるときの成果物の条件である。テーブルを作る文は、SQL の字面から探す。CALL や IF のように何を作るかが字面から決まらないものは、作るかもしれないものとして挙げる。成果物に無い処理がテーブルを作ることは、分からない。何を読むか分からないクエリについては、何も言えない。クエリの前後の文が読むテーブルについては、解析器が見つからないと述べたものだけを同じように分け、命題は無い。" },
-        statements := [``Flowtract.Assess.undeclared_told, ``Flowtract.Assess.absentFails_only] }],
+        statements := [``Flowtract.Assess.undeclared_told, ``Flowtract.Assess.absentFails_only] },
+      { title := "妨げには、利用者のプロジェクト、渡されていない情報、外部契約、Flowtract のどれの限界によるかが、どこまで確かかとともに示される。ほかの妨げの結果にすぎないものには、もとの妨げのあるノードが示される",
+        description := {
+          summary := "原因は、確定、候補、不明に分ける。確定とするのは、成果物の記載か、解析か、変換の結果に基づくときだけである。解析器が文を断ったときのように原因が分からないものは、候補と見分け方を述べる。ほかの妨げの結果にすぎないものは、もとの妨げを指し、機能ごとの件数では重ねて数えない。"
+          scene := some {
+            who := "診断の結果をもとに、何から直すかを決める外部の AI"
+            situation := "多くのテーブルに、似た妨げが並んでいる"
+            wants := "もとになった少数の妨げと、それを直すのがプロジェクトか、情報を渡す利用者か、契約の作成者か、Flowtract の開発者かを見分ける" }
+          limits := "示した原因のほかに原因が無いこと、直せば必ず範囲内になることは、述べていない。候補の一覧が、ありうる原因のすべてであることも述べていない。どの種類の妨げをどの限界とするかの割り当ては、人が書いた表であり、正しさは証明の対象ではない。" },
+        statements := [``Flowtract.Assess.confirmed_seen, ``Flowtract.Assess.result_grounded] }],
     theorems := [``Flowtract.Assess.inRange_translates, ``Flowtract.Assess.classesOf_ne_nil, ``Flowtract.Assess.Walk.understood_listed,
       ``Flowtract.Assess.split_clean, ``Flowtract.Assess.all_nodes_reported, ``Flowtract.GoogleSql.Tree.Expr.hoists_conv] },
   { id := "REQ-53",

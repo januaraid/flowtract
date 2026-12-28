@@ -1,5 +1,6 @@
 import Flowtract.Words.Help
 import Flowtract.Words.Parts.Cases
+import Flowtract.Assess.Cause
 
 /-!
 # Flowtract.Words.Parts.Assess — words of the causes that the diagnosis tells
@@ -28,5 +29,16 @@ reading_noun daOwnUnsure : "ほかのものが先に作るかもしれない自�
 reading_noun daMetadataView : "BigQuery がテーブルやジョブの情報を答えるビューを読むこと" := Matter.metadataView
 reading_phrase daDeclareOrder (ns : List String) : "{ns}が読むテーブルとの順序を宣言すること" := NextStep.declareOrder ns
 reading_phrase daFirstRun (ns : List String) : "テーブルの無い実行で{ns}が失敗しないかを確かめること" := NextStep.firstRun ns
+
+/-! ## Causes -/
+
+reading_phrase daCause (kind : String) (o : Obstacle) : "種別{kind}のノードの{o}の原因" := cause kind o
+reading_noun daConfirmed : "確定" := Certainty.confirmed
+reading_phrase daBasisSeen (b : Basis) : "{b}が、成果物の記載か、解析か、変換の結果であるかどうか" := b.seen
+reading_phrase daSettled (sentFor : String → Option String) (rs : List NodeReport) :
+    "診断{rs}の妨げに、もとの妨げのあるノードを書いたもの（前後の文だけのノードは{sentFor}のビューの名前で書く）" := settled sentFor rs
+reading_noun daContractList : "契約の一覧が、宣言されたままでは使えないこと" := Matter.contractList
+reading_names Flowtract.Assess.confirmed_seen : "kind" => "ノードの種別", "o" => "妨げ", "c" => "原因", "m" => "種類"
+reading_names Flowtract.Assess.result_grounded : "sha" => "SHA-256の計算", "b" => "診断の始まり", "asked" => "送った要求の識別値", "pool" => "解析器の答え", "s" => "途中の状態", "r" => "ノードの診断", "o" => "妨げ", "x" => "起点ノードの名前", "t" => "起点ノードの診断", "p" => "起点の妨げ"
 
 end Flowtract.Words

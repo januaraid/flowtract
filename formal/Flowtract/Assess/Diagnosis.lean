@@ -104,7 +104,7 @@ def Feature.cls : Feature → Class
     | .missingSql | .duplicateNode | .undeclaredDependency | .nodeAndSource | .updateDeclaration
     | .dependencyCycle | .defectiveDependency | .wrongDeclaration | .ownTableAbsent => .defectiveInput
     | .missingSchema | .unknownTable | .upstreamColumns | .missingCompileResult | .rejected
-    | .dependencies | .ownTableUnsure | .metadataView | .unusableInput | .notExamined | .toolFailure => .undetermined
+    | .dependencies | .ownTableUnsure | .metadataView | .contractList | .unusableInput | .notExamined | .toolFailure => .undetermined
   | .userFunction => .additionalDefinition
   | .function w =>
     if contractible w.text then .additionalDefinition else .unsupported
@@ -313,7 +313,13 @@ theorem featuresOfReason_ne_nil (D : GoogleSql.Tree.Decls) (m : Proto.Msg) (e : 
   repeat' split
   all_goals simp_all
 
-/-- 意味: 解析器への要求を作れない理由による妨げ。利用者の宣言の誤りは「使えない入力」、解析器に渡せない宣言は「対応していない」。 -/
+/-- 意味: 契約の宣言の誤りのうち、1 つの文が使う契約の組み合わせによるもの。ほかは、契約の一覧そのものの誤りで、どのクエリも解析されない。 -/
+def ofStatement : Translate.DeclareRefusal → Bool
+  | .sharedModel .. | .outputs _ => true
+  | _ => false
+
+/-- 意味: 解析器への要求を作れない理由による妨げ。利用者の宣言の誤りは「使えない入力」、解析器に渡せない宣言は「対応していない」。契約の一覧そのものの誤りは、それだけの種類にする。
+どのクエリにも同じ文が付くので、後で 1 つにまとめる（`shareLists`）。 -/
 def ofAskRefusal (part : Part) (x : Translate.AskRefusal) : Obstacle :=
   let feature : Matter := match x with
     | .table (.unknownType ..) => .unknownType
@@ -321,6 +327,8 @@ def ofAskRefusal (part : Part) (x : Translate.AskRefusal) : Obstacle :=
     | _ => .unusableInput
   match x with
   | .uncontracted fn => ⟨Feature.ofSqlFunction fn, some part, .conversion, x.describe, []⟩
+  | .contract r => if ofStatement r then ⟨.matter feature, some part, .conversion, x.describe, []⟩ else
+      ⟨.matter .contractList, some part, .conversion, x.describe ++ ". The list of the contracts is used for every query, so no query of the project is analysed before this is corrected", []⟩
   | _ => ⟨.matter feature, some part, .conversion, x.describe, []⟩
 
 /-- 意味: 変換が変換を渡さずに終わったときの、妨げ。 -/
@@ -496,6 +504,17 @@ theorem withSent_obstacles {r : NodeReport} {ss : List NodeReport} {o : Obstacle
       | nil => rw [e] at ho; cases ho
       | cons _ _ => simp
 
+theorem withSent_from {r : NodeReport} {ss : List NodeReport} {o : Obstacle} (h : o ∈ (r.withSent ss).obstacles) : o ∈ r.obstacles ∨ ∃ s ∈ ss, o ∈ s.obstacles := by
+  unfold NodeReport.withSent at h
+  split at h
+  · exact .inl h
+  · simp only [NodeReport.obstacles, List.mem_append, List.mem_flatMap] at h ⊢
+    rcases h with (h | ⟨s, hs, h⟩) | ⟨q, hq | ⟨s, hs, hq⟩, ho⟩
+    · exact .inl (.inl h)
+    · exact .inr ⟨s, hs, .inl h⟩
+    · exact .inl (.inr ⟨q, hq, ho⟩)
+    · exact .inr ⟨s, hs, .inr ⟨q, (List.mem_filter.1 hq).1, ho⟩⟩
+
 /-- 意味: ノードの文がどれも変換できたか。クエリの無いノードは偽。 -/
 def NodeReport.converted (r : NodeReport) : Bool := !r.parts.isEmpty && r.parts.all (·.converted)
 
@@ -564,6 +583,27 @@ def safeObstacles (part : Part) (sql : String) : List Obstacle :=
 def withModels (ms : List String) : String :=
   if ms.isEmpty then "" else "; it is called with the model " ++ ", ".intercalate ms ++ ", and the contract has to name the function and the model"
 
+/-- 意味: 妨げ `o` の説明が、`u` の説明で始まること。解析器の述べたことなどを後に書き足しても、同じことを述べている。 -/
+def Obstacle.tells (o u : Obstacle) : Bool := u.detail.toList.isPrefixOf o.detail.toList
+
+/-- 意味: 契約が無いことによる妨げに、字面から分かる呼び出し `wanted` のうち、その関数のものならモデルの名前を、そのモデルのものなら関数の名前を書き足したもの。 -/
+def namedCall (wanted : List Wanted) (o : Obstacle) : Obstacle :=
+  if o.cls != .additionalDefinition then o else
+  if o.feature == .matter .missingContract then
+    match (wanted.filter fun w => w.models.any fun m => ((Feature.upper o.detail).splitOn (Feature.upper m)).length > 1).map (·.function) with
+    | [] => o
+    | fs => { o with detail := o.detail ++ "; it is given to " ++ ", ".intercalate fs.eraseDups }
+  else { o with detail := o.detail ++ withModels ((wanted.filter fun w => Feature.ofSqlFunction w.function == o.feature).flatMap (·.models)).eraseDups }
+
+/-- 意味: 解析器が列の名前を知らないと述べて断った文 `sql` に、結果の列を契約が決める呼び出しがあれば、その契約と列を挙げて書き足したもの。知られていない名前がその列のことだとは決めない。 -/
+def besideContract (cs : List ContractDecl) (sql : String) (o : Obstacle) : Obstacle :=
+  if o.feature != .matter .rejected || !["Unrecognized name: ", " not found inside ", "Column "].any fun w => (o.detail.splitOn w).length > 1 then o else
+  match cs.filter fun c => Translate.mentions sql c && !(Translate.outOf c.form).isEmpty with
+  | [] => o
+  | used => { o with detail := o.detail ++ ". If this name is meant to be a column of the result of an external function, compare it with the contract, which alone says what the columns are: " ++
+      "; ".intercalate (used.map fun c => c.callee.fn ++ (match c.callee.model with | some m => " with the model " ++ m | none => "") ++ " gives " ++ ", ".intercalate ((Translate.outOf c.form).map (·.1))) ++
+      ". Options written in the call can change the columns" }
+
 /-- 意味: 解析できなかったクエリの診断。字面から分かることと、解析できない理由 `why`。字面に、意味を
 外から与える必要のある関数か、変換の規則の無い構文・関数があれば、それも妨げとして挙げる。契約 `cs` のある関数は
 挙げない。ノードの文が自分で作る関数 `made` も挙げない。 -/
@@ -578,7 +618,7 @@ def unanalysed (made : List String) (cs : List ContractDecl) (part : Part) (sql 
         withModels ((wanted.filter fun w => Feature.ofSqlFunction w.function == f).flatMap (·.models)).eraseDups)
     else if withoutRule f then found "in the words of the SQL; no rule exists for it"
     else none
-  { part, used, basis := .syntaxOnly, reads, obstacles := why ++ safeObstacles part sql ++ seen, converted := false, columns := none, wanted }
+  { part, used, basis := .syntaxOnly, reads, obstacles := why.map (namedCall wanted ∘ besideContract cs sql) ++ safeObstacles part sql ++ seen, converted := false, columns := none, wanted }
 
 /-- The name in a message of the analyzer that says that a function is not found:
 `Function not found: <name> [at l:c]`, `Table-valued function not found: <name> [at l:c]`.
@@ -631,9 +671,17 @@ def ofUnknown (part : Part) (path : List String) : Obstacle :=
     "the function " ++ name ++
       " is not known to the analyzer: a function defined outside, or a built-in function this version does not support", []⟩
 
-/-- 意味: 解析器の拒否・失敗による妨げ。拒否は「解析器が文を拒否した」とし、対応していない機能だとは
+/-- 意味: 解析器の述べた文の前に書く言葉。 -/
+def saysText : String := ". The analyzer says: "
+
+/-- 意味: 解析器が文を断ったことによる妨げであること。知らない関数やモデルのために断られたときは、その名前の妨げになっている。 -/
+def Obstacle.refusal (o : Obstacle) : Bool := o.feature == .matter .rejected || (o.detail.splitOn saysText).length > 1
+
+/-- One refusal of the analyzer is one obstacle.
+
+意味: 解析器の拒否・失敗による妨げ。拒否は「解析器が文を拒否した」とし、対応していない機能だとは
 決めつけない（SQL の誤り、宣言した列の誤り、この解析器が知らない機能のどれかである）。解析器が、関数かモデルが
-見つからないと言っているときは、それも妨げとして挙げる（外で定義された関数か、対応していない
+見つからないと言っているときは、代わりにその関数かモデルの妨げとし、解析器の文を書き添える（外で定義された関数か、対応していない
 組み込みの関数かは、名前から分かる範囲で分ける）。外部の表関数に渡す表の列の名前が断られたとき（`Translate.refusedColumns`）は、
 対応の限界であって、SQL の誤りではない。文が深すぎて読めないときも同じである。 -/
 def ofAnswerStop (part : Part) : Stop → List Obstacle
@@ -642,16 +690,18 @@ def ofAnswerStop (part : Part) : Stop → List Obstacle
     else if l.any fun x => x.2.1 == Translate.nestingFeature then [⟨.matter .nesting, some part, .analysis, m, []⟩]
     else if l.any fun x => x.2.1 == Translate.unprintableFeature then [⟨.matter .typeOperation, some part, .analysis, m, []⟩]
     else if l.any fun x => Translate.refusedColumns x.2.2 then [⟨.matter .externalTableColumns, some part, .analysis, m, []⟩]
-    else ⟨.matter .rejected, some part, .analysis, m, []⟩ ::
-      ((match notFound? m with
+    else
+      let named := (match notFound? m with
         | some name => [ofUnknown part (Provisional.pathOf name)]
         | none => []) ++
-      (l.filterMap fun x => Feature.after? "Model not found: " x.2.2).map fun rest => ⟨.matter .missingContract, some part, .analysis,
+        ((l.filterMap fun x => Feature.after? "Model not found: " x.2.2).map fun rest => ⟨.matter .missingContract, some part, .analysis,
           "the model " ++ String.ofList ((rest.toList.takeWhile fun c => c != ' ' && c != ';').filter (· != '`')) ++
             " is not known: a call that uses a model needs an external contract of the function with this model", []⟩) ++
-      if unmatched m then [⟨.matter .contractMismatch, some part, .analysis,
+        if unmatched m then [⟨.matter .contractMismatch, some part, .analysis,
           "the function has an external contract, but none for a call with these arguments: a contract of its own is needed for each set of arguments", []⟩]
-      else []
+        else []
+      if named.isEmpty then [⟨.matter .rejected, some part, .analysis, m, []⟩]
+      else named.map fun o => { o with detail := o.detail ++ saysText ++ "; ".intercalate (l.map (·.2.2)) }
   | s => [ofStop (some part) s]
 
 /-- 意味: 解析された文の、読み取りか変換が断る理由による妨げ。理由は `Walk.reasons` と `Walk.outputFaults` と `Tree.dbtReasons` のすべてで、ここで加える
@@ -757,7 +807,7 @@ def unknownScalar? : Stop → Option (List String)
 仮定した型についての妨げは挙げない。変換できたとは決して言わず、出力の列も下流に渡さない。 -/
 def lookedBehind (D : GoogleSql.Tree.Decls) (part : Part) (sql : String) (reads : List String) (why : List Obstacle)
     (ds : List Provisional.Declared) (m : Proto.Msg) : PartReport :=
-  let unknown := (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail)
+  let unknown := (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.tells o)
   let assumed := ds.map fun d => Feature.ofType d.result
   let ours (o : Obstacle) : Bool := assumed.contains o.feature ||
     (o.detail.splitOn (Provisional.group ++ ":")).length > 1
@@ -834,7 +884,7 @@ def lookBehind (made : List String) (p : Project) (pool : Pool) (node : String) 
   | fuel + 1, _, some ds =>
     let id' := id ++ "/provisional/" ++ toString fuel
     let giveUp := unanalysed made p.contracts part sql reads
-      (why ++ (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail))
+      (why ++ (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.tells o))
     match answer p pool node id' .analyze with
     | .ok (some (m, _)) => .done (lookedBehind (Translate.treeDecls (p.visible tables) p.contracts) part sql reads why ds m)
     | .error s => lookBehind made p pool node tables part sql reads id why fuel ds (Provisional.next ds (unknownScalar? s))
@@ -846,7 +896,7 @@ def lookBehind (made : List String) (p : Project) (pool : Pool) (node : String) 
         | .ok r => .need [r]
         | .error _ => .done giveUp
   | _, tried, _ => .done (unanalysed made p.contracts part sql reads
-      (why ++ (tried.map (ofUnknown part ·.path)).filter fun o => !why.any (·.detail == o.detail)))
+      (why ++ (tried.map (ofUnknown part ·.path)).filter fun o => !why.any (·.tells o)))
 
 /-- 意味: ノードの設定からテーブルを作る文の全体を解析器が拒否したとき（道具の失敗や、上限によるものではないとき）、クエリだけの解析を求める。クエリも断られれば、妨げはクエリのものである。ただし、クエリが知らない関数のために断られれば、文の全体が断られたのは別の理由なので、
 どちらの理由も挙げ、その関数を仮に宣言して調べる（`lookBehind`）。断られなければ、妨げは設定か出力の列の名前に
@@ -859,13 +909,13 @@ def queryAlone (made : List String) (p : Project) (pool : Pool) (node : String) 
     let own := ofAnswerStop part s
     match unknownScalar? s with
     | some path => lookBehind made p pool node tables part sql reads id (why ++ own) Provisional.attempts [] (Provisional.next [] (some path))
-    | none => .done (unanalysed made p.contracts part sql reads (if own.any (·.feature == .matter .rejected) then own else why ++ own))
+    | none => .done (unanalysed made p.contracts part sql reads (if own.any (·.refusal) then own else why ++ own))
   | .ok (some (m, _)) =>
     let r := analysed (Translate.treeDecls (p.visible tables) p.contracts) part node sql reads m
     .done { r with converted := false, obstacles := setting ++ r.obstacles }
   | .ok none =>
     match Translate.ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) tables p.contracts sql with
-    | .error l => .done (unanalysed made p.contracts part sql reads (l.map (ofAskRefusal part)))
+    | .error l => .done (unanalysed made p.contracts part sql reads (l.eraseDups.map (ofAskRefusal part)))
     | .ok q =>
       match Translate.encodeRequest p.descriptors id .analyze q with
       | .ok r => .need [r]
@@ -924,13 +974,13 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
         | .error s =>
           let why := ofAnswerStop part s
           match unknownScalar? s with
-          | none => if sent == sql || !why.any (·.feature == .matter .rejected) then .done (unanalysed made p.contracts part sql reads why) else queryAlone made p pool n.name tables part sql reads (id ++ "/query") why (Translate.alonePlaces n sql)
+          | none => if sent == sql || !why.any (·.refusal) then .done (unanalysed made p.contracts part sql reads why) else queryAlone made p pool n.name tables part sql reads (id ++ "/query") why (Translate.alonePlaces n sql)
           | some path => lookBehind made p pool n.name tables part sql reads id why Provisional.attempts []
               (Provisional.next [] (some path))
         | .ok (some (m, _)) => .done (analysed (Translate.treeDecls (p.visible tables) p.contracts) part n.name sent reads m)
         | .ok none =>
           match Translate.ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) tables p.contracts sent with
-          | .error l => .done (unanalysed made p.contracts part sql reads (l.map (ofAskRefusal part)))
+          | .error l => .done (unanalysed made p.contracts part sql reads (l.eraseDups.map (ofAskRefusal part)))
           | .ok q =>
             match Translate.encodeRequest p.descriptors id .analyze q with
             | .ok r => .need [r]
@@ -963,26 +1013,26 @@ def externalObstacles (p : Project) (n : RawNode) : List Obstacle :=
 
 /-! ### The statements a node sends -/
 
-/-- 意味: 読めなかった文の答えと、断った理由。`Translate.Desk.items` と同じ順にたどり、最初に断られた文で止まる。 -/
+/-- 意味: 読めなかった文の答えと、断った理由と、文の場所。`Translate.Desk.items` と同じ順にたどり、最初に断られた文で止まる。 -/
 def unreadItem (t : Translate.Desk) (j : Nat) : Nat → GoogleSql.Tree.Scope → List GoogleSql.Tree.Script.Item →
-    Option (Proto.Msg × GoogleSql.Tree.Refusals) ⊕ GoogleSql.Tree.Scope
+    Option (Proto.Msg × GoogleSql.Tree.Refusals × String) ⊕ GoogleSql.Tree.Scope
   | _, s, [] => .inr s
   | k, s, it :: its =>
     match (t.statement j k s it).bind (Translate.answerOf t.ds t.responses t.node ·) with
     | .ok (some (m, _)) =>
       match t.reads s it m with
-      | .error e => .inl (some (t.view it m, e))
+      | .error e => .inl (some (t.view it m, e, " " ++ Translate.itemPlaces t.queries it "[at 1:1]"))
       | .ok (_, s') => unreadItem t j (k + 1) s' its
     | _ => .inl none
 
 /-- 意味: スクリプトのジョブのうち、最初に断られた文の答えと、断った理由。 -/
-def unreadJob (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List String → Option (Proto.Msg × GoogleSql.Tree.Refusals)
+def unreadJob (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List String → Option (Proto.Msg × GoogleSql.Tree.Refusals × String)
   | _, _, [] => none
   | j, s, text :: texts =>
     match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node ·) with
     | .ok (some (m, _)) =>
       match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
-      | .error e => some (m, e)
+      | .error e => some (m, e, "")
       | .ok its =>
         match unreadItem t j 0 s its with
         | .inl r => r
@@ -1000,17 +1050,17 @@ def otherCode? (cs : List GoogleSql.Core.Contract) (m : Proto.Msg) (fn : String)
       else "for another code: its variant is not the text behind AS as it is now, every space and line break included. Check what the code does now, and declare a contract with this text"), []⟩
 
 /-- 意味: ノードの文が断られた理由による妨げ。断られた文が分かれば、その文の理由のすべてを挙げる。 -/
-def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals)) : List Obstacle :=
+def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals × String)) : List Obstacle :=
   match found with
-  | some (m, e) => (e.all.flatMap fun e =>
+  | some (m, e, place) => (e.all.flatMap fun e =>
       match (match e with | .external _ n => otherCode? D.contracts m n | _ => none) with
       | some o => [o]
-      | none => (featuresOfReason D m e).map fun f => (⟨f, some .statements, .analysis, e.describe, []⟩ : Obstacle)).eraseDups
+      | none => (featuresOfReason D m e).map fun f => (⟨f, some .statements, .analysis, e.describe ++ place, []⟩ : Obstacle)).eraseDups
   | none =>
     match stop with
     | .stopped (.unsupported (.artifact l)) _ =>
       if l.any fun x => (Feature.after? "a function or a model" x.2.1).isSome || (Feature.after? "a table given to" x.2.1).isSome ||
-          (Feature.after? "statement rejected" x.2.1).isSome || (Translate.statementKind? x.2.2).isSome || x.2.1 == Translate.nestingFeature || x.2.1 == Translate.unprintableFeature
+          (Feature.after? "statement rejected" x.2.1).isSome || (Translate.tableNotFound? x.2.2).isSome || (Translate.statementKind? x.2.2).isSome || x.2.1 == Translate.nestingFeature || x.2.1 == Translate.unprintableFeature
       then ofAnswerStop .statements stop
       else l.map fun x => ⟨match Feature.after? (Translate.uncontractedFeature "") x.2.1 with
         | some fn => Feature.ofSqlFunction fn
@@ -1182,7 +1232,8 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
     let deps := statementDeps p n
     let tables := statementTables p done n
     let unknown := deps.filter fun d => match known p n.name done [] .statements d with | .table _ => false | .missing _ => true
-    if !unknown.isEmpty then .done (parts ++ unreadStatements p.contracts n, [skipped ("the columns of " ++ ", ".intercalate unknown ++ ", which it depends on, are not known") (unknown.filter fun d => (p.look d).isSome)])
+    if !unknown.isEmpty then .done (parts ++ unreadStatements p.contracts n, [skipped ("the columns of " ++ ", ".intercalate unknown ++ ", which it depends on, are not known")
+      (unknown.map fun d => if (p.look d).isSome then d else n.name).eraseDups])
     else
       let moved := deps.filter fun d => ((p.look d).bind (·.incremental)).isSome || done[d]?.any fun r => r.parts.any (·.keeps)
       let D := tables.foldl (init := Translate.treeDecls (p.visible tables) p.contracts) fun D t =>
@@ -1226,7 +1277,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
                 (unreadJob (desk "incremental") 0 (.start n.name (some own) (Translate.aroundTables n tables)) (texts cols .incremental)).or
                   (unreadJob (desk "refresh") 0 start (texts cols .refresh))
           | _ => unreadJob (desk "create") 0 start creation
-        let reasons := (refusedStatement D stop found).map (procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere p n)
+        let reasons := (refusedStatement D stop found).map (besideContract p.contracts ("\n".intercalate (n.runs.sqls.map (·.2) ++ n.compiledSql.toList)) ∘ procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere p n)
         .done ((parts.map fun q => { q with
           converted := false
           obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else [] }) ++ unreadStatements p.contracts n, reasons)

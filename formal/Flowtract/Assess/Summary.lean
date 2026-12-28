@@ -257,8 +257,8 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
     let found := (n.parts.filter (·.basis != .syntaxOnly)).flatMap (·.used)
     ((n.parts.filter (·.basis == .syntaxOnly)).flatMap (·.used)).eraseDups.filter (!found.contains ·))
   let under := Lookup.setOf (underFinals b r)
-  let blocked := tally (r.nodes.flatMap fun n => ((n.blocking under).map (·.feature)).eraseDups)
-  let sets := finals.map fun t => (t.obstacles.map (·.feature)).eraseDups
+  let blocked := tally (r.nodes.flatMap fun n => ((rootObstacles (n.blocking under)).map (·.feature)).eraseDups)
+  let sets := finals.map fun t => ((rootObstacles t.obstacles).map (·.feature)).eraseDups
   let blockedFinals := tally sets.flatten
   let inputs := inputTables b r
   let contracted := tally (nodes.flatMap (·.underContract))

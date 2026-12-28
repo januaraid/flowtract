@@ -469,8 +469,8 @@ reading_phrase asUnreadItem (t : Translate.Desk) (j k : Nat) (s : GoogleSql.Tree
 reading_phrase asUnreadJob (t : Translate.Desk) (j : Nat) (s : GoogleSql.Tree.Scope) (texts : List String) :
     "番号{j}から始まるジョブ{texts}を順に読み、最初に断られた文についての解析器の答えと、断った理由（読み取りに渡すものは{t}、最初の文から見える範囲は{s}）"
   note "ジョブの番号は 0 から数える。断られた文が無いか、解析器の答えが無くて分からないときは値なし。ジョブを文に分けられないときは、ジョブの構文木の答えとその理由。" := Assess.unreadJob t j s texts
-reading_phrase asRefusedStatement (D : GoogleSql.Tree.Decls) (stop : Translate.Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals)) :
-    "ノードの文が断られたことによる妨げの一覧（宣言は{D}、終わり方は{stop}、断られた文についての解析器の答えと理由は{found}）"
+reading_phrase asRefusedStatement (D : GoogleSql.Tree.Decls) (stop : Translate.Stop) (found : Option (Proto.Msg × GoogleSql.Tree.Refusals × String)) :
+    "ノードの文が断られたことによる妨げの一覧（宣言は{D}、終わり方は{stop}、断られた文についての解析器の答え、理由、場所は{found}）"
   note "断られた文が分かれば、その文の理由のすべてを挙げる。分からなければ、終わり方から分かる妨げを挙げる。" := Assess.refusedStatement D stop found
 reading_noun asProgress (α : Type) : "解析器の答えを待つか終わったかのどちらか（終われば{α}を渡す）" := Assess.Progress α
 reading_phrase asProgressNeed {α : Type} (requests : List Translate.Request) : "解析器への要求{requests}の答えを待つこと" := (Assess.Progress.need requests : Assess.Progress α)

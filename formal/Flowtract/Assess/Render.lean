@@ -1,5 +1,5 @@
 import Flowtract.Assess.Overview
-import Flowtract.Assess.Refused
+import Flowtract.Assess.Cause
 
 /-!
 # Flowtract.Assess.Render — the diagnosis as a document and as text
@@ -47,6 +47,11 @@ def frameworkName : Cli.Framework → String
   | .dataform => "dataform"
   | .dbt => "dbt"
 
+/-- 意味: 原因の内容。どこまで分かっているか、何の限界か、候補の見分け方。 -/
+def causeJson (c : Cause) : Json :=
+  .obj [("certainty", .str c.certainty.word), ("of", .arr (c.of.map fun x =>
+    .obj ([("limit", .str x.limit.word), ("text", .str x.limit.text)] ++ if x.tell = "" then [] else [("tell", .str x.tell)])))]
+
 /-- 意味: 種別 `kind` のノードの妨げの内容。BigQuery かツール自身が受け付けないと分かっていれば、その相手と根拠も書く。 -/
 def obstacleJson (kind : String) (o : Obstacle) : Json :=
   .obj ([("feature", .str o.feature.name)] ++
@@ -56,7 +61,8 @@ def obstacleJson (kind : String) (o : Obstacle) : Json :=
     [("basis", .str o.basis.word), ("detail", .str o.detail)] ++
     (match refusal? kind o with
       | some x => [("refusedBy", .str x.by_.word), ("ground", .str x.ground)]
-      | none => []))
+      | none => []) ++
+    if o.roots.isEmpty then [("cause", causeJson (cause kind o))] else [("comesFrom", strs o.roots)])
 
 def classesJson (cs : List Class) : Json := strs (cs.map Class.word)
 
@@ -224,7 +230,7 @@ def obstacleLine (kind : String) (o : Obstacle) : String :=
     (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail ++
     (match refusal? kind o with
       | some x => " — not accepted by " ++ x.by_.word ++ " itself: " ++ x.ground
-      | none => ""))
+      | none => "") ++ " — " ++ causeText kind o)
 
 /-- 意味: ノードの一覧で、ノード `n` について書く行。ノード自身のことと、閉包を含めたことを分けて書き、対象としての診断が
 何かに頼るなら、続く行に必ず書く。 -/

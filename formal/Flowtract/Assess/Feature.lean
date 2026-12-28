@@ -160,6 +160,8 @@ inductive Matter where
   | contractMismatch
   /-- A declaration (of a contract) that the analyzer cannot be given. -/
   | declaration
+  /-- The list of the declared contracts cannot be used, so that no query at all is analysed. -/
+  | contractList
   /-- The table given to an external table function has columns the declaration cannot take. -/
   | externalTableColumns
   /-- The name of a table, or of an external function or model, is not written as it is declared. -/
@@ -192,7 +194,7 @@ def all : List Matter :=
   [.missingSchema, .unknownTable, .upstreamColumns, .missingCompileResult, .missingSql, .rejected,
     .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency, .wrongDeclaration,
     .dependencies, .previousRead, .unorderedRead, .ownTableMade, .ownTableAbsent, .ownTableUnsure, .metadataView, .nodeKind, .incrementalUpdate, .surroundingSql, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
-    .missingContract, .contractMismatch, .declaration, .externalTableColumns, .spelling, .constantForm,
+    .missingContract, .contractMismatch, .declaration, .contractList, .externalTableColumns, .spelling, .constantForm,
     .typeOperation, .outputColumn, .nesting, .size, .statement, .safeCall, .microbatch, .notExamined, .toolFailure]
 
 def name : Matter → String
@@ -227,6 +229,7 @@ def name : Matter → String
   | .missingContract => "model or program without an external contract"
   | .contractMismatch => "call that differs from its external contract"
   | .declaration => "declaration the analyzer cannot be given"
+  | .contractList => "external contracts of the project that cannot be used as they are declared"
   | .externalTableColumns => "columns of a table given to an external table function"
   | .spelling => "name of a table, external function or model not written as declared"
   | .constantForm => "constant in a form that is not accepted"

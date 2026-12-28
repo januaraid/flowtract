@@ -42,14 +42,9 @@ def standing (cs : List Class) (lacks undecided : Bool) : Standing :=
 /-- 意味: 対象に、渡せば済む情報の不足（スキーマ、宣言、コンパイル結果）による妨げがあるか。 -/
 def TargetReport.lacks (t : TargetReport) : Bool := t.obstacles.any (·.feature.lacks)
 
-/-- 意味: 「判定できない」に区分される妨げが、別に挙がっている妨げの結果にすぎないか。解析器が、知らない関数かモデルの名前を挙げて文を断った
-ことは、その関数かモデルの契約が無いことの結果である（関数かモデルは、別の妨げとして挙がる）。上流のノードの列が分からないことは、
-そのノードを解析できなかったことの結果である（そのノードは同じ依存閉包にあり、理由はそこに挙がる）。 -/
-def Obstacle.follows (o : Obstacle) : Bool :=
-  match o.feature with
-  | .matter .rejected => (notFound? o.detail).isSome || (o.detail.splitOn "Model not found: ").length > 1
-  | .matter .upstreamColumns => true
-  | _ => false
+/-- 意味: 「判定できない」に区分される妨げが、別に挙がっている妨げの結果にすぎないか。もとの妨げのあるノードが書かれている（`settled`）ことで分かる。契約の一覧の誤りは、
+ほかのノードに書かれていても、そのノードの文が調べられなかったことに変わりがないので、入れない。 -/
+def Obstacle.follows (o : Obstacle) : Bool := !o.roots.isEmpty && o.feature != .matter .contractList
 
 /-- 意味: 対象に、ほかの妨げの結果ではない「判定できない」妨げがあるか。 -/
 def TargetReport.undecided (t : TargetReport) : Bool := t.obstacles.any fun o => o.cls == .undetermined && !o.follows

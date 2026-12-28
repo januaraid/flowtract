@@ -39,7 +39,7 @@ def refusal? (kind : String) (o : Obstacle) : Option Refusal :=
   | .analysis =>
     if o.feature = .matter .outputColumn ∧ o.part = some .create then
       some ⟨.bigQuery, "a table or a view cannot have such a column, and the statement that creates it fails"⟩
-    else (setOperations.find? (·.1 == o.detail)).map fun p =>
+    else (setOperations.find? (·.1.toList.isPrefixOf o.detail.toList)).map fun p =>
       ⟨.bigQuery, "the documented syntax of BigQuery has INTERSECT and EXCEPT with DISTINCT only, and no " ++ p.2⟩
   | _ => none
 

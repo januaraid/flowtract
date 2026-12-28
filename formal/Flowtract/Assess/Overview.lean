@@ -228,7 +228,7 @@ structure ContractNeed where
 
 /-- 意味: 妨げ `o` がいう関数の、ノードの中の呼び出し。 -/
 def callsFor (n : NodeReport) (o : Obstacle) : List Provisional.Call :=
-  n.parts.flatMap fun p => p.calls.filter fun c => o.part == some p.part && (ofUnknown p.part c.path).detail == o.detail
+  n.parts.flatMap fun p => p.calls.filter fun c => o.part == some p.part && o.tells (ofUnknown p.part c.path)
 
 /-- 意味: 妨げ `o` のあるクエリの中の、契約を書ける呼び出し。妨げの文に、関数かモデルの名前が出るものがあれば、それだけ。無ければ（モデルが分からない
 など）、そのクエリのもののすべて。 -/
