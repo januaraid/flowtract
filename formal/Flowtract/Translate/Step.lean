@@ -10,6 +10,7 @@ import Flowtract.Translate.HookMade
 import Flowtract.Translate.BranchCheck
 import Flowtract.Translate.Readings
 import Flowtract.Translate.Evaluations
+import Flowtract.Translate.FormsWritten
 import Flowtract.GoogleSql.Tree.PipelineSim
 import Flowtract.GoogleSql.Core.Exact
 import Flowtract.GoogleSql.Core.ViewReads
@@ -1286,9 +1287,18 @@ structure Start where
 def Start.first (start : Start) (n : RawNode) (existing : Option GoogleSql.Tree.ScopeTable) : List GoogleSql.Tree.Command :=
   (GoogleSql.Tree.Scope.start n.name existing start.there).firstChecks n.rewritten n.readKeys
 
+/-- **What an operation is asked, and where.** An operation runs through no `Script`, so its checks stand here: those before its first statement are the same as for every script (`Start.first`), and nothing else puts them there.
+
+意味: 操作 `n` の読んだ文 `cs` の前に、最初の文の前に確かめるキーの確認を、後に、ほかの要素が宣言するキーの確認を加えた並び。`ws` は、自分の名前のほかに書くテーブル、`s` は、最後の文の後に見えるもの。 -/
+def operationAll (n : RawNode) (start : Start) (ws : List String) (s : GoogleSql.Tree.Scope) (cs : List GoogleSql.Tree.Command) : List GoogleSql.Tree.Command :=
+  start.first n none ++ (cs ++ s.lastChecks (n.lateOn ws))
+
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
 def tableScript (n : RawNode) (start : Start) (texts : List String) : Script :=
   ⟨"create", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, n.name, n.expires, none, none, none, none, n.layout, none, none, n.shared, start.first n none, n.late, none⟩
+
+/-- 意味: 自分のテーブルの前の内容を持ち越さない操作 `n` を、スクリプトの形に書いたもの。読んだ文に加える確認（`Script.all`）は、`operationAll` と同じである。送る並びは、`Script.commands` ではなく `operationCommands` が作る。 -/
+def operationScript (n : RawNode) (start : Start) (ws texts : List String) : Script := { tableScript n start texts with late := n.lateOn ws }
 
 /-- 意味: 更新するノードの、テーブルが無いときのスクリプト。 -/
 def createScript (n : RawNode) (start : Start) (texts : List String) : Script :=
@@ -1725,13 +1735,13 @@ def operationStep (sha : ByteArray → String) (desk : String → Desk) (D : Goo
           else keptStep sha desk D moved tables x start texts s.fading
         | w :: _ => stopUnsupported n.name "operation" ("it keeps the content of its table " ++ n.name ++ " between the runs (CREATE TABLE IF NOT EXISTS) and writes " ++ w ++
             " too; write this table in an operation of its own, or create it with CREATE TEMP TABLE")
-      else match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start.names n.name (operationCommands a.ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) with
+      else match GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) start.names n.name (operationCommands a.ages n tables s.fading (operationAll n start ws s cs)) with
       | .error r => stopReasons n.name r
       | .ok (ns, _, t) =>
         match leftFault? a n ws (t.kept (operationOuts n ws)) with
         | some t => stopUnsupported n.name "operation" t
         | none => do
-          if !operationPlaced a.ages n tables s.fading (start.names.has.lookup ·) (cs ++ s.lastChecks (n.lateOn ws)) then stopUnsupported n.name "partition expiration" (lossText tables [] (operationNames a.ages n s.fading (cs ++ s.lastChecks (n.lateOn ws))) (start.names.has.lookup ·) (cs ++ s.lastChecks (n.lateOn ws))) else
+          if !operationPlaced a.ages n tables s.fading (start.names.has.lookup ·) (operationAll n start ws s cs) then stopUnsupported n.name "partition expiration" (lossText tables [] (operationNames a.ages n s.fading (operationAll n start ws s cs)) (start.names.has.lookup ·) (operationAll n start ws s cs)) else
           checkScopes n (tables ++ copiedAges a.ages s) none [s]
           operated sha D moved tables x ns (t.kept (operationOuts n ws)) s.notes (ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }) s.fading [s]
 
@@ -2394,13 +2404,32 @@ def keyCovered (done : List Done) (t : String) (k : GoogleSql.TableKey) : Bool :
   let es := done.filter (·.makes t)
   !es.isEmpty && es.all fun e => e.asks t k || e.barsKey t k
 
-/-- 意味: `outsideKeys` のうち、テーブルを作るノードか、読むノード（`RawNode.readKeys`）が確かめるもの（`checked`）か、確かめないもの。依存閉包の中の要素も宣言するキーは、確かめるものから除く。在りえないキー（`Done.barsKey`）は、どちらにも入らない。
+/-- 意味: ノード `e` の文が、テーブル `t` を作るか、行を書きうること。 -/
+def Done.writesTo (e : Done) (t : String) : Bool := e.makes t || e.raw.beside.contains t
+
+/-- 意味: 読むだけのノード `d` が、テーブル `t` のキー `k` を、最初の文の前に確かめること（`RawNode.readKeys`）。`t` も、キーの指すテーブルも、名前で読み、書かない。
+このとき、渡された変換の送る並びの初めに、その確認が在る（`step_keys_asked`）。 -/
+def Done.asksFirst (d : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
+  d.raw.readKeys.contains (t, k) && d.tables.any (·.table == t) && k.refers.all fun r => !d.writesTo r.1 && d.tables.any (·.table == r.1)
+
+/-- **Named from what is there, never from what should be there.**
+
+意味: ノード `d` の文の並びのうち、テーブル `t` の行が、宣言されたキーを守ることを確かめるノードの名前。`t` を読む `GoogleSql.Tree.Node.keyedIn` の、答えを確かめるもの（`GoogleSql.Tree.keyMark`）である。 -/
+def Done.keyedOn (d : Done) (t : String) : List String :=
+  let xs := d.source.every d.raw.name
+  (xs.filterMap fun x => if x.keyedIn xs && x.stmt.scan.mentions.any fun m => m == t || (t ++ "@").toList.isPrefixOf m.toList then some (x.name ++ GoogleSql.Tree.keyMark) else none).eraseDups
+
+/-- 意味: ほかの要素が宣言するキー `k` を、テーブル `t` の行が守ることを確かめるノードの名前。`t` を作るノードと、最初の文の前に確かめるノード（`Done.asksFirst`）の、文の並びから取る。 -/
+def askedAt (done : List Done) (t : String) (k : GoogleSql.TableKey) : List String :=
+  ((done.filter fun d => d.asksFirst t k || d.asks t k).flatMap (·.keyedOn t)).eraseDups
+
+/-- 意味: `outsideKeys` のうち、テーブルを作るノードか、読むノード（`Done.asksFirst`）が確かめるもの（`checked`）か、確かめないもの。依存閉包の中の要素も宣言するキーは、確かめるものから除く。在りえないキー（`Done.barsKey`）は、どちらにも入らない。
 前提を挙げるノード、要素、テーブル、キーの組。確かめないものは、パイプラインの SQL が作らないテーブルのもので、パイプラインの作るテーブルを指さない（`strayKey?`、`strayKeys_outside`）。 -/
 def strayKeys (checked : Bool) (done : List Done) : List (String × String × String × GoogleSql.TableKey) :=
   let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
   let all := (done.head?.map (·.raw.keyedBy)).getD []
   (outsideKeys done).filterMap fun (entry, t, k) =>
-    if checked && done.any (·.raw.readKeys.contains (t, k)) then (done.find? (·.raw.readKeys.contains (t, k))).map fun d => (d.raw.name, entry, t, k)
+    if checked && done.any (·.asksFirst t k) then (done.find? (·.asksFirst t k)).map fun d => (d.raw.name, entry, t, k)
     else if keyCovered done t k != checked || (checked && !done.any fun e => e.makes t && e.asks t k) || (checked && all.any fun x => x.2 == (t, k) && inside.contains x.1) ||
       (!checked && k.refers.any fun r => done.any (·.makes r.1)) then none
     else (done.find? fun d => d.makes t || d.tables.any (·.table == t)).map fun d => (d.raw.name, entry, t, k)
@@ -2416,7 +2445,7 @@ def readThrough (done : List Done) (names : List String) : List String :=
 def Done.touchable (done : List Done) (d : Done) : List String := readThrough done (d.raw.name :: d.raw.beside ++ d.tables.map (·.table))
 
 /-- **What the pipeline makes itself is never left to a premise.** A key on a table that only outside processing fills, or that the pipeline only reads, says something of an outside input, unless it refers to a table that the pipeline makes.
-BigQuery can rely on such a key only where one query reads both tables, so every node that reads both asks it before its first statement (`RawNode.readKeys`).
+BigQuery can rely on such a key only where one query reads both tables, so every node that reads both asks it before its first statement (`Done.asksFirst`).
 
 意味: 依存閉包の外の要素が宣言するキーのために、変換を断る理由（ノード、見出し、文）。在りうるキーで、テーブルを作るどれかのノードが確かめないもの。テーブルを、契約の述べるプログラムが作るか、パイプラインが読むだけなら、
 外部キーで、パイプラインの作るテーブルを指し、両方のテーブルを読むどれかのノードが確かめないもの（ビュー、契約の述べるプログラム、ビューを通して読むノード、どちらかのテーブルを自分で書くノード）。無ければ「なし」。 -/
@@ -2429,7 +2458,7 @@ def strayKey? (done : List Done) : Option (String × String × String) :=
     else if es.any (·.raw.external.isNone) then
       some (why "the rows that the node writes cannot be checked against it here. Declare the table the key refers to as a dependency of the node, or declare the key in the statements of the node itself")
     else k.refers.bind fun r => if !done.any (·.makes r.1) then none else
-      (done.find? fun d => !d.raw.readKeys.contains (t, k) && (d.touchable done).contains t && (d.touchable done).contains r.1).map fun d =>
+      (done.find? fun d => !d.asksFirst t k && (d.touchable done).contains t && (d.touchable done).contains r.1).map fun d =>
         why ("whether the values occur there depends on what the pipeline writes. Flowtract checks that before the first statement of a table or an operation that reads both tables by their names and writes neither of them. " ++ d.raw.name ++
           " reads both in another way: it is a view, a program with a contract or a node that writes one of them, or it reads them through a view. Read both tables by their names in a table of their own")
 
@@ -2496,9 +2525,6 @@ def unreadKeys (done : List Done) : List (String × String) :=
 def agesIn (done : List Done) (p : String) : Bool :=
   done.any fun d => (d.raw.name == p && d.raw.expires.loses) || d.fading.contains p || d.tables.any fun t => t.table == p && t.expires.loses
 
-/-- 意味: ノード `e` の文が、テーブル `t` を作るか、行を書きうること。 -/
-def Done.writesTo (e : Done) (t : String) : Bool := e.makes t || e.raw.beside.contains t
-
 /-- 意味: パイプラインの読むか作るテーブルに在りうるキーの、テーブルとの組。 -/
 def keysMet (done : List Done) : List (String × GoogleSql.TableKey) :=
   (done.flatMap (·.raw.known) ++ (done.flatMap fun d => d.leaves.map (·.name)).eraseDups.flatMap fun t => (keysLeft done t).map (t, ·)).eraseDups
@@ -2511,10 +2537,6 @@ def Done.nears (done : List Done) (d : Done) : List String := d.touchable done +
 意味: `near` のテーブルを読むか書くノードの文が、テーブル `t` のキー `k` に頼りうること。`t` と、キーの指すテーブルの、両方がそこにあること。`t` に書くだけのノードも、数える。 -/
 def leansOn (near : List String) (t : String) (k : GoogleSql.TableKey) : Bool :=
   near.contains t && k.refers.all (near.contains ·.1)
-
-/-- 意味: 読むだけのノード `d` が、テーブル `t` のキー `k` を、最初の文の前に確かめること（`RawNode.readKeys`）。`t` も、キーの指すテーブルも、名前で読み、書かない。 -/
-def Done.asksFirst (d : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
-  d.raw.readKeys.contains (t, k) && d.tables.any (·.table == t) && k.refers.all fun r => !d.writesTo r.1 && d.tables.any (·.table == r.1)
 
 /-- Rows of the table referred to that expired before in the same script are not covered by what is proved of a script (`GoogleSql.Tree.SteadyParent`).
 
@@ -2611,7 +2633,7 @@ that can be there before the first statement (`Adapter.RawNode.known`). **What t
 * LIKE、COPY、CLONE の元に、見つけたもののほかのキーが無いこと。元のキーがどれも分かっているときは無い
 * 外部キーの指すテーブルの行が、確認の後、読む前に期限で消えないこと。どちらのテーブルも、パイプラインが書かないものだけ（`agedPremises`） -/
 def keyPremises (done : List Done) : List (String × String) :=
-  (strayKeys false done).map (fun x => (x.1, GoogleSql.strayText (declarer done x.2.1) x.2.2.1 x.2.2.2)) ++ (strayKeys true done).map (fun x => (x.1, GoogleSql.askedText (declarer done x.2.1) x.2.2.1 x.2.2.2)) ++ unreadKeys done ++ agedPremises done ++ done.flatMap fun d =>
+  (strayKeys false done).map (fun x => (x.1, GoogleSql.strayText (declarer done x.2.1) x.2.2.1 x.2.2.2)) ++ (strayKeys true done).map (fun x => (x.1, GoogleSql.askedText (declarer done x.2.1) x.2.2.1 x.2.2.2 (askedAt done x.2.2.1 x.2.2.2))) ++ unreadKeys done ++ agedPremises done ++ done.flatMap fun d =>
     let known (t : String) := d.raw.known.filterMap fun x => if x.1 = t then some x.2 else none
     ((d.refersTo.filter fun x => !keyKept done x.2.1).map fun x => (d.raw.name, GoogleSql.foreignText x.1 x.2.1 x.2.2 (primaryAsked done x.2.1 x.2.2))) ++
     ((d.there.filter fun t => !(known t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t)) ++
@@ -3029,19 +3051,20 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
       (f.static.content.nodes.filter fun n => !f.static.tr.closure.contains n.name && (usedInputs f p.done).any (·.covers n.name)).map fun n =>
         ({ code := "wildcard_covers_node", subject := n.name, node := n.name
            confirm := "the name of this node of the project, which is outside the dependency closure, matches a wildcard table the closure reads: confirm that the rows of the wildcard table with this table satisfy the stated premises whenever a statement of the closure reads them; between two statements these rows may change" } : Adapter.Warning)
-    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (hookPremises f.static.report.reading.writers f.static.content.nodes f.contracts p.done ++ (keyPremises p.done ++ (viewPremises p.done ++ (openPremises f.static.files p.done ++ evaluationPremises (usedContracts f.contracts p.done) (cs.map fun x => (x.name, x.stage))))))))
+    statementPremises := (p.done.flatMap fun d => (d.notes.filter GoogleSql.Tree.toConfirm).map (d.raw.name, ·)) ++ (takenPremises p.done ++ (textPremises p.done ++ (hookPremises f.static.report.reading.writers f.static.content.nodes f.contracts p.done ++ (keyPremises p.done ++ (viewPremises p.done ++ (openPremises f.static.files p.done ++ (evaluationPremises (usedContracts f.contracts p.done) (cs.map fun x => (x.name, x.stage)) ++
+      writtenEvaluations f.contracts (usedContracts f.contracts p.done) (treesOf p.done) (cs.map fun x => (x.name, x.stage)))))))))
     readingPremises := (Adapter.closurePremises f.static.report.reading (p.done.map (·.raw)) (declaresExpiry f.ages (usedInputs f p.done) p.done) ++
         ((GoogleSql.Tree.environmentPremises.filter fun t => p.done.any (·.notes.contains t)) ++
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
       ((if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []) ++
-        if (droppedNodes [] (cs.map fun x => (x.name, x.stage))).isEmpty then [] else [droppedPremise])
+        if (droppingNodes f.contracts (treesOf p.done) (cs.map fun x => (x.name, x.stage))).isEmpty then [] else [droppedPremise])
     premiseNodes := Adapter.concernedNodes f.static.report.reading (p.done.map (·.raw)) ++
       (match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
       | [] => []
       | ns => [(versionPremise, ns)]) ++
-      match droppedNodes [] (cs.map fun x => (x.name, x.stage)) with
+      match droppingNodes f.contracts (treesOf p.done) (cs.map fun x => (x.name, x.stage)) with
       | [] => []
       | ns => [(droppedPremise, ns)]
 
@@ -3996,6 +4019,10 @@ def Done.usesNow (nodes : List RawNode) (done : List Done) (d : Done) : List Ada
 def Done.meets (nodes : List RawNode) (done : List Done) (d : Done) : List (Adapter.Made × List String) :=
   if queryOnly d.raw then (d.usesNow nodes done).map (·, []) else d.met.flatMap fun u => (madeOf (Adapter.viewNames nodes) u.1).map (·, u.2)
 
+/-- 意味: プロジェクトの外で作り、契約で述べるものについて、確かめることの説明。`Adapter.noInterferencePremise` が求めることと同じ。 -/
+def madeOutsideText : String :=
+  ". It then has to be there before every run, the first included, must not be replaced or dropped during a run, and every version of it, each retrained model included, has to satisfy the contract: the output columns, the types and whatever else the contract promises"
+
 /-- 意味: 使うものを作る要素が、ノードより先に終わると決まっていないことの説明。 -/
 def lateMakerText (o : Adapter.Made) (name : String) (t : Adapter.Turn) : String := (match t with
   | .after => o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), can be made, changed or dropped by " ++ name ++ " of the project, which runs after the node. " ++
@@ -4003,7 +4030,7 @@ def lateMakerText (o : Adapter.Made) (name : String) (t : Adapter.Turn) : String
   | _ => o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), can be made, changed or dropped by " ++ name ++
       " of the project, and no declared dependency says which of the two runs first. In the first run the object may not be there, and in a later run it may be the one of an earlier run. Declare " ++ name ++ " as a dependency of the node (Dataform: dependencies; dbt: depends_on)") ++
   match o with
-  | .model _ => ". An operation that makes a model cannot be converted yet (CREATE MODEL), so with the dependency declared the target is still refused; until then, move the operation to another project and state the model in a contract"
+  | .model _ => ". An operation that makes a model cannot be converted yet (CREATE MODEL), so with the dependency declared the target is still refused; until then, move the operation to another project and state the model in a contract" ++ madeOutsideText
   | _ => ""
 
 /-- 意味: ノード自身の文が作りうるものを、それより前の文が確かに作ったと分からない文が使うことの説明。 -/
@@ -4019,7 +4046,7 @@ def ownMakerText (o : Adapter.Made) : String :=
 def looseMakerText (o : Adapter.Made) (name : String) : String :=
   o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), is made, changed or dropped by " ++ name ++ " of the project before the node, but it does not follow from the statements of " ++ name ++
     " that every kind of its run (creation, full refresh, incremental update; a dbt hook is read from the compile result of each) makes it: for that, CREATE or CREATE OR REPLACE with this very name (also in letter case, and with the dataset) has to stand outside IF, CASE, loops, BEGIN blocks and procedures (closed blocks before it are no matter), " ++
-    "without IF NOT EXISTS; no statement before it may contain RETURN or an EXCEPTION handler, and nothing after it may change or drop the object. Otherwise the node can meet the object of an earlier run, or none in a first run. Make it with an unconditional CREATE OR REPLACE, in an operation of its own or in every kind of run (an on-run-start hook: CREATE OR REPLACE as a statement of its own, and no DROP behind it), or make it outside the project and state it in a contract"
+    "without IF NOT EXISTS; no statement before it may contain RETURN or an EXCEPTION handler, and nothing after it may change or drop the object. Otherwise the node can meet the object of an earlier run, or none in a first run. Make it with an unconditional CREATE OR REPLACE, in an operation of its own or in every kind of run (an on-run-start hook: CREATE OR REPLACE as a statement of its own, and no DROP behind it), or make it outside the project and state it in a contract" ++ madeOutsideText
 
 /-- 意味: 閉包のノードの作るか読むテーブルと、大文字と小文字だけが違う名前のテーブルを、プロジェクトの別のノードが作り、データセットを `is_case_insensitive` を真にして作る文が、成果物に在るために断る理由。無ければ「なし」。 -/
 def caseFault? (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
@@ -4241,9 +4268,20 @@ def Delivered.notices (ages : List Schema.Table) (done : List Done) (d : Deliver
       ((done.filter (·.raw.manyJobs)).map (fun e => jobsWarning e.raw.name) ++ ((done.filter (d.copies done)).map (fun e => copyWarning e.raw.name) ++
         ((done.filter (·.splits)).map (fun e => splitWarning e.raw.name) ++ done.flatMap fun e => e.aloneToo.map (aloneWarning e.raw.name)))))
 
-/-- 意味: 変換に、`Delivered.notices` の警告を加えたもの。 -/
+/-- A stopgap: what is refused here is unfinished, not left out (docs/completion-plan.md 5.17). An operation takes such an expiration from the declarations (`operationAge`), a table that is there before the first statement brings it along (`Script.age`).
+A table that the statements around a query make anew is neither, and the rows that can go would be missing without a word.
+
+意味: ノードの前後の文が作り直し、後の文が読むテーブルについて、行が期限で消えうると、プロジェクトが宣言しているのに、変換がその期限を使っていないために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+def agedBeside? (ages : List Schema.Table) (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => (d.raw.beside.find? fun w => (declaredExpiry ages w).loses && relies d.raw.name d.source w && !d.tables.any fun t => t.table == w && t.expires.loses).map fun w =>
+    (d.raw.name, "partition expiration", "a statement around the query makes the table " ++ w ++ " anew and a later one reads it, and the project declares that rows of this table go away by age (expires); rows that go in between have no rule here. " ++
+      "Declare the table as a dependency of the node and write TRUNCATE TABLE and INSERT instead of making it anew, or send all these statements in an operation")
+
+/-- 意味: 変換に、`Delivered.notices` の警告を加えたもの。宣言された期限を使っていなければ（`agedBeside?`）、断る。 -/
 def noticed (ages : List Schema.Table) (done : List Done) : M Delivered → M Delivered
-  | .ok d => .ok { d with warnings := d.warnings ++ d.notices ages done }
+  | .ok d => match agedBeside? ages done with
+    | some (n, c, t) => stopUnsupported n c t
+    | none => .ok { d with warnings := d.warnings ++ d.notices ages done }
   | .error e => .error e
 
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/

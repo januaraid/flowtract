@@ -2267,14 +2267,14 @@ def expiryOf (e : Json) : Schema.Expiry :=
   | _ => .anyRow
 
 /-- The materialization of a materialized view also runs the hooks with `transaction: false` (`materialized_view_setup` and
-`materialized_view_teardown` of dbt-adapters), before and after the others, and sends a statement `commit;` before each group. The jobs of
-a node (`runsOf`) have no place for them.
+`materialized_view_teardown` of dbt-adapters), before and after the others, and sends a statement `commit;` before each group. BigQuery fails
+with it, because no transaction is open (observed on 2026-12-28).
 
 意味: マテリアライズドビューの、`transaction: false` のフック。表・ビュー・増分更新と違って dbt が実行するので、断る理由になる。 -/
 def outsideHookProblems (e : Json) : List (String × String) :=
   if kindOf e = .materializedView then
     (["pre-hook", "post-hook"].flatMap fun key => ((hooksOf key e).filter (!hookRuns ·)).map fun h =>
-      ("hook with transaction: false, which dbt runs around a materialized view, after a statement `commit;`: config." ++ key, h.render))
+      ("a hook with transaction: false of a materialized view, before which dbt sends a statement `commit;` that BigQuery refuses, also when the hook is empty; remove the hook, or leave transaction: false out: config." ++ key, h.render))
   else []
 
 /-- 意味: 要素 `e` の `grants` のために dbt が送る GRANT の、対象の種類（dbt-bigquery 1.12.5 の `apply_grants.sql` は `on {{ relation.type }}` と書く）。 -/
@@ -5078,7 +5078,7 @@ theorem function_unknown_key (e : Json) (k : String) (v : Json)
     | some c =>
       rw [hc] at h1
       cases c with
-      | obj fs => exact classify_unknown functionConfigFields "config." (.obj fs) k v h1 h2
+      | obj fs => exact List.mem_append_left _ (classify_unknown functionConfigFields "config." (.obj fs) k v h1 h2)
       | _ => cases h1
 
 /-- 題名: フックのある dbt の関数、標準でない方法で作る関数、規則の知らないキーのある関数は、対応範囲の外のノードとして読み取られる
@@ -5494,11 +5494,11 @@ theorem unconfirmed_version_warned (c : Compiled) (i f : Option Compiled) (m : J
   · simp only [read, hm, Option.getD_some, warnings, h]
     exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl))))), rfl⟩
 
-/-- 題名: dbt のモデルの中のどのオブジェクトに、知らないキーか使われている機能のキーがあっても、そのノードは対応範囲外の理由を持つ
+/-- 題名: dbt のモデルの中のどのオブジェクトに、知らないキー、使われている機能のキー、型の違う値があっても、そのノードは対応範囲外の理由を持つ
 
 **モデルの `depends_on`、`columns` のどれかの列の記述、設定の `contract`・フック・`partition_by` に、規則が
-知らないキーか、既定値以外の値を持つ機能のキーがあれば、そのモデルは、対応しているノードとして読み取られない。**
-オブジェクトでない値も同じである。
+知らないキーか、既定値以外の値を持つ機能のキーか、キーの表の期待と違う型の値があれば、そのモデルは、対応しているノードとして読み取られない。**
+オブジェクトでない値も、必須のキーが無いときも同じである。例: フックの `transaction` の値が文字列 `"false"` か 0。
 
 変数:
 * `ctx` — ノードを読むときの文脈。例: マニフェストから作ったもの

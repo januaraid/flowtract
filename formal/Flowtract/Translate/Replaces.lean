@@ -80,7 +80,7 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
             Script.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] (M ms all) (fin, none) → x.Replaces (E.env n.name) (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] (M (ms.drop k) cmds) fin) := by
   obtain ⟨rep, ds, cs', -, hrep, hds, hc', facts⟩ := node_facts h
   cases hc'.symm.trans hc
-  obtain ⟨raw, a1, snap, -, a2, -, -, a3, -, sql, tables, -, ⟨-, a5⟩, -, -, -, -, -, -, -, -, -, -, -, told⟩ := facts n hn
+  obtain ⟨raw, a1, snap, -, a2, -, -, a3, -, sql, tables, -, ⟨-, a5⟩, -, -, -, -, -, -, -, -, -, -, -, told, -⟩ := facts n hn
   refine ⟨rep, ds, hrep, hds, raw, a1, a2, tables, movedBefore (d.trees.before n.name), fun q inc hq hinc hb hr => ?_⟩
   obtain ⟨fades, a5, quiet⟩ := a5.quiet told
   clear told
