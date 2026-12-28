@@ -428,7 +428,7 @@ theorem unnoted {sql : String} {m : Msg} (h : zonePremise ∉ environmentNotes s
   simp only [Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h1
   exact ⟨h1.1.1, h1.1.2, h1.2, constantsDepend_none h2⟩
 
-/-- 題名: 既定のタイムゾーンの前提がどちらも挙がらない文には、TIMESTAMP のある型の変換が無く、TIMESTAMP の定数も TIMESTAMP の語も、タイムゾーンまで書いた文字列 1 つの定数のものだけである
+/-- 題名: 既定のタイムゾーンの前提がどちらも挙がらない文には、TIMESTAMP のある型の変換が、変数に入れる値を変数の型に合わせるもののほかには無く、TIMESTAMP の定数も TIMESTAMP の語も、タイムゾーンまで書いた文字列 1 つの定数のものだけである
 
 変数:
 * `sql` — 解析した文

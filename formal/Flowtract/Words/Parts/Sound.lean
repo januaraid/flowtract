@@ -183,4 +183,14 @@ reading_phrase soNodeWhole (E : List Tree.Extern) (M : Tree.Meaning) (T : Tree.T
 reading_names Flowtract.Whole.step_whole : "sha" => "SHA-256の計算", "i" => "渡されたもの", "format" => "出力の形式", "toFile" => "書き出しの有無", "d" => "渡された変換", "cs" => "契約の一覧", "p" => "ノードの場合", "E" => "実行の世界",
   "U" => "対応外の列の中身の型", "H" => "見つける入力テーブル", "before" => "前のノード", "after" => "後のノード", "x" => "達したノード", "its" => "前のノードの残したもの", "n" => "計算するノード"
 
+reading_noun soNodeWork : "ノードごとの処理" note "ノードが実行するものと、それを直した問い合わせのノードの組。" := Tree.NodeWork
+reading_phrase soNodeWorkWork (x : Tree.NodeWork) : "{x}の実行するもの" := x.work
+reading_phrase soNodeWorkNodes (x : Tree.NodeWork) : "{x}を直した問い合わせのノードの並び" := x.nodes
+reading_phrase soScriptStart (T : Tree.Tables) (its : List (String × Tree.Item)) (s : Tree.Names) (M : Tree.Meaning) : "{T}と、前のノードの残したもの{its}から、{s}のスクリプトが始まるときに見えるテーブルの内容（ビューを読む意味：{M}）" := Tree.before T its s M
+reading_phrase soCommandWhole (E : List Tree.Extern) (M : Tree.Meaning) (T : Tree.Tables) (c : Tree.Command) :
+    "{T}と{M}のもとで、{c}に結果かエラーがあり、読むテーブルの名前を替え、書き直しても同じ結果を許し、そのどの部分にも、使うどの関数にも、結果かエラーがある（外部の関数：{E}）" := Tree.Command.Whole E M T c
+reading_names Flowtract.Whole.step_statement_whole : "sha" => "SHA-256の計算", "i" => "渡されたもの", "format" => "出力の形式", "toFile" => "書き出しの有無", "d" => "渡された変換", "cs" => "契約の一覧", "p" => "ノードの場合", "rep" => "読み取りの報告",
+  "ds" => "型の表", "ws" => "各ノードの実行内容", "xs" => "処理の並び", "all" => "契約の定数", "E" => "実行の世界", "U" => "対応外の列の中身の型", "F" => "全列の実行前のテーブル", "xb" => "前の処理", "xa" => "後の処理", "x" => "スクリプトの処理",
+  "start" => "始まりの名前", "outs" => "残るテーブル", "cb" => "前の文", "ca" => "後の文", "c" => "達した文", "ms" => "計算ノードの並び", "its" => "前のノードの残したもの", "st" => "前の文の後の状態", "m" => "計算するノード"
+
 end Flowtract.Words

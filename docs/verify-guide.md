@@ -688,7 +688,7 @@ TIMESTAMP の値は 1 つの瞬間であり、それが何日かは、時間帯�
 | 文のどこかに DATETIME がある | 書いた日時のまま | プロジェクトと組織が、別の既定を設定していないこと。関わるのは、DATETIME を文字列で書くか、文字列から変換するとき（`DATETIME '2026-01-01 09:00:00'`、`PARSE_DATETIME`）だけである。公式文書が、既定の設定に影響される書き方として挙げているため。前に `SET @@time_zone` があっても加わる |
 | 時間帯の要らない計算（TIMESTAMP の比較、`TIMESTAMP_ADD`、`TIMESTAMP_DIFF` など） | ― | 無し |
 
-- 時間帯を書いてあっても但し書き付きの確認が加わるのは、文に次のどれかがあるときである。TIMESTAMP からか、TIMESTAMP への型の変換（`CAST(ts AS STRING FORMAT … AT TIME ZONE …)` など）、関数 `TIMESTAMP(x)`、配列や STRUCT の中の TIMESTAMP の定数、`timestamp` という名前の列、スクリプトの TIMESTAMP の変数に、型の変換の要る値を入れる文。
+- 時間帯を書いてあっても但し書き付きの確認が加わるのは、文に次のどれかがあるときである。TIMESTAMP からか、TIMESTAMP への型の変換（`CAST(ts AS STRING FORMAT … AT TIME ZONE …)` など）、関数 `TIMESTAMP(x)`、配列や STRUCT の中の TIMESTAMP の定数、`timestamp` という名前の列、スクリプトの TIMESTAMP の変数に、型の変換の要る値を入れる文、1 つの `DECLARE` で複数の TIMESTAMP の変数に値を入れる文（`DECLARE a, b TIMESTAMP DEFAULT …`）、型の中に TIMESTAMP のある ARRAY や STRUCT の変数に値を入れる文。
   製品は、文に TIMESTAMP の語があるかどうかで決めており、時間帯の欠けたところが無いことまでは確かめていない。
 - **上の 3 行目の前提を無くすには、時間帯を SQL に書く。** ビューでも同じである。別の既定を設定しているプロジェクトでは、必ず書く。書かなければ、前提が成り立たず、検証の結果を使えない。
 - UTC からの時差（`+09:00`）、`UTC`、`Asia/Tokyo` では、これから先の年も含めて値が決まる（`Asia/Tokyo` は、1888 年より前と、日本に夏時間のあった 1948 年から 1951 年の大部分を除く）。

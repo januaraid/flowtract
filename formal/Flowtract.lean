@@ -181,7 +181,10 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceQuery
 import Flowtract.GoogleSql.Tree.Script.ReferenceTime
 import Flowtract.GoogleSql.Tree.Script.ReferenceWhole
 import Flowtract.GoogleSql.Tree.Script.ReferenceConverted
+import Flowtract.GoogleSql.Tree.Script.CommandWhole
+import Flowtract.GoogleSql.Tree.Script.DmlWhole
 import Flowtract.GoogleSql.Tree.Script.PipelineWhole
+import Flowtract.GoogleSql.Tree.Script.PlainCommand
 import Flowtract.GoogleSql.Tree.Script.ReferenceClock
 import Flowtract.GoogleSql.Tree.Script.ReferenceChain
 import Flowtract.Translate.ReferenceNodes
