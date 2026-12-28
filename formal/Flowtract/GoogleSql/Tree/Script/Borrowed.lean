@@ -110,7 +110,7 @@ theorem beginOf_copy {s : Scope} {place : Option String} {c : RawTable} (h : c.c
   · cases e
   · simp [notCovered, refuse] at e
 
-/-- 題名: LIKE、COPY、CLONE で作る文を読み終えると、文に書かれた元のテーブルが、文の前に見えるものの中に無ければ、その名前が、引き継いだものを後で調べる元の一覧に入っている
+/-- 題名: LIKE、COPY、CLONE で作る文を読み終えると、文が必ず何もしない CREATE TABLE IF NOT EXISTS でなければ、文に書かれた元のテーブルが、文の前に見えるものの中に無ければ、その名前が、引き継いだものを後で調べる元の一覧に入っている
 
 変数:
 * `env` — 読み取りが木の外に尋ねること

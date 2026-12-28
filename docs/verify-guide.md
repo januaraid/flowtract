@@ -829,7 +829,7 @@ theorem run_proof : Shop.Goals.normalExecution := by
 
 **`+` や合計は、桁あふれで失敗しうる。** 実行時エラーがありうるなら、SQL の側で処理するか、起こらないことを上流の SQL から証明するか、
 それを除く入力の性質を、前提として Lean に明示する（前提は、外部で確かめるものとして報告される）。偽の目標を、こじつけて証明しない。
-COUNT の結果が INT64 に収まることのように、実行環境から来る前提（容量と、次に述べる実行の時点）だけは、Flowtract が必要なときに加え、目標と報告に示す。
+COUNT の結果が、許されたどの計算の順でも、条件や結合が落とす行の上でも、許されたどの結果を選んでも、外部の処理のどの答えについても INT64 に収まることのように、実行環境から来る前提（容量と、次に述べる実行の時点）だけは、Flowtract が必要なときに加え、目標と報告に示す。
 
 **今の日付と時刻を使う文は、2000-01-01 以後、2100-01-01 より前（UTC）に始まるものとする。** 対象を作る文も同じで、これらの文は実行の順に始まる。どの文も、同じノードの前の文や、そのノードが読むノードの文より前には始まらない。Flowtract がこの前提を加え、目標（`Runs` の `clock`）と報告に示す。
 `DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY)` や `CURRENT_DATE('Asia/Tokyo')` が失敗しないことは、補題 `Clock.InService.today`・`.sub`・`.add`・`.dateAt` で示せる。
@@ -1431,7 +1431,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 
 | 項目 | 確かめること | 確かめ方 | |
 |---|---|---|---|
-| `Input tables`（外部入力テーブルのスキーマ） | 列の名前、型、順序、`REQUIRED`、照合順序が、宣言のとおり。強制されない制約（主キーなど）を付けているなら、データが破っていない。`REQUIRED` の列が、実行するアカウントに NULL と見えない。**入力がビューなら**、配列が NULL でも NULL の要素を持つものでもなく、`FLOAT64` に -0.0 が無い | `bq show --format=prettyjson <テーブル>` の出力を宣言と見比べるか、`flowtract import-bq-schema` で作り直して差分を見る。主キーは dbt の `unique`・`not_null`、Dataform の `uniqueKey`・`nonNull` のテスト。`type` が `VIEW` なら、ビューの SQL を見る（配列は `IFNULL(列, [])` と `ARRAY_AGG(… IGNORE NULLS)`、-0.0 は `列 + 0.0` で除ける）。`REQUIRED` の列の `policyTags` に、NULL に見せるマスキングが無いことを見る | 個別 |
+| `Input tables`（外部入力テーブルのスキーマ） | 列の名前、型、順序、`REQUIRED`、照合順序が、宣言のとおり。強制されない制約（主キーなど）を付けているなら、データが破っていない。`REQUIRED` の列が、実行するアカウントに NULL と見えない。**入力がビューなら**、配列が NULL でも NULL の要素を持つものでもなく、要素の数が INT64 に収まり、`FLOAT64` に -0.0 が無い | `bq show --format=prettyjson <テーブル>` の出力を宣言と見比べるか、`flowtract import-bq-schema` で作り直して差分を見る。主キーは dbt の `unique`・`not_null`、Dataform の `uniqueKey`・`nonNull` のテスト。`type` が `VIEW` なら、ビューの SQL を見る（配列は `IFNULL(列, [])` と `ARRAY_AGG(… IGNORE NULLS)`、-0.0 は `列 + 0.0` で除ける）。`REQUIRED` の列の `policyTags` に、NULL に見せるマスキングが無いことを見る | 個別 |
 | `Existing tables`（既にあるテーブルのスキーマ） | 増分更新のテーブルが、報告に並ぶ列を持ち、作成の文に無い制限を持たない | 同じ `bq show`。最後に作り直した後で、SQL の列や設定を変えていないかを、Git の履歴で見る | 個別 |
 | `Contracts`（外部の処理の契約） | モデルや関数が、契約の条項を守る | 契約に書いた根拠（公式文書の箇所など）を見直す。根拠が文書に無い条項は、そのモデルや関数の管理者に聞く | 個別 |
 | 作成者が明示した前提 | 前提の文のとおり | dbt のテスト、Dataform のアサーション、または 1 回の集計クエリ。データで分からないものは、元のシステムの担当者に聞く | 個別 |
@@ -1447,7 +1447,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | `Full-refresh flag`（フルリフレッシュの指定。dbt） | 並ぶモデルの SQL が、`--full-refresh` の有無で変わらない | モデルとマクロを `FULL_REFRESH` で検索する | 個別 |
 | `Jobs sent again`（ジョブの送り直し） | 並ぶノードで、途中で止まったジョブを、自動で送り直さない | Dataform は `--action-retry-limit` を付けない。BigQuery の内部エラーの後には、Dataform が自分で送り直すことがあるので、実行の記録で、1 度だけ送られたことを見る。dbt は、接続の設定の `job_retries` を 0 にする。止まったときは、全件更新でやり直すか、書かれた行を見てから続ける | 共通 |
 | `Moment of the run`（実行の時点） | 文が、実行の順に始まる。日時が 2000 年から 2099 年まで | 実行の順序を変えて動かさない | 共通 |
-| `Capacity of the environment`（実行環境の容量） | 件数や長さが INT64 に収まる | 桁の見当で足りる（9,223,372,036,854,775,807 まで） | 共通 |
+| `Capacity of the environment`（実行環境の容量） | 件数、行の番号、長さが、実行環境が計算しうるどの所でも（許されたどの順でも、条件や結合が落とす行の上でも、`RAND` や `ANY_VALUE` の許されたどの結果でも、外部の処理のどの答えについても）INT64 に収まる | 桁の見当で足りる（9,223,372,036,854,775,807 まで） | 共通 |
 | `Compiled artifacts`（成果物） | 検証した成果物が、実行するプロジェクトを、実行と同じ設定でコンパイルしたもの | 実行と同じコミット、同じ変数と対象で、公式 CLI がコンパイルしたものを渡す。報告のファイルの SHA-256 で、どれを検証したかが分かる | 共通 |
 | `Compile results of dbt`（コンパイル時の状態） | 結果を、申告した状態で作った。SQL が、時刻や環境やコンパイル中のクエリの結果で変わらない | `docs/assess-guide.md` 1 章の「dbt の 3 つの結果」の手順で作る。モデルとマクロを `run_query`・`env_var`・`run_started_at`・`target` で検索する | 共通 |
 | `Tool version`（ツールのバージョン） | 調べていない版でも、形式と送る文が同じ | 報告の警告に出る版の変更履歴を見るか、調べた版を使う | 共通 |

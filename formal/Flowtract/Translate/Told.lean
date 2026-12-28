@@ -154,7 +154,7 @@ theorem step_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
 * `t` — テーブル。例: `p.raw.log` -/
 theorem step_written_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ c ∈ d.nodes, ∃ n ∈ rep.reading.extraction.content.nodes, n.name = c.name ∧
-      ∀ x ∈ rep.reading.writers, x.name ≠ n.origin → ¬Adapter.Reads rep.reading.extraction.content.nodes n x.name → ∀ t ∈ n.name :: n.declaredDeps, n.beside.contains t = false → x.writes t = true →
+      ∀ x ∈ Adapter.senders rep.reading.writers, x.name ≠ n.origin → ¬Adapter.Reads rep.reading.extraction.content.nodes n x.name → ∀ t ∈ n.name :: n.declaredDeps, n.beside.contains t = false → x.writes t = true →
         (∀ m ∈ rep.reading.extraction.content.nodes, m.name = t → m.origin ≠ x.name) →
         ∃ input turn, Adapter.writtenWarning n t x.name input turn ∈ d.warnings := by
   obtain ⟨rep, ss, hrep, hk⟩ := step_makers_named h
@@ -173,9 +173,9 @@ structure Delivered.PointsTo (d : Delivered) (n t : String) (y : String × ReadP
   reading : y ∈ namedReadings t (inputReaders d.around d.trees d.target t)
   name : n = t ∨ varies d.steady (d.inputs.map (·.table)) t = true ∧ y.1 = n
 
-/-- 意味: 要素 `x` が、`d` のどのノードのものでもないこと。`r` は、成果物の読み取り。 -/
+/-- 意味: 文を送りうるもの `x`（要素か、要素の作る手続きを呼ぶもの。`Adapter.senders`）が、`d` のどのノードのものでもないこと。`r` は、成果物の読み取り。 -/
 def Delivered.Outside (d : Delivered) (r : Adapter.Reading) (x : Adapter.Writer) : Prop :=
-  x ∈ r.writers ∧ ∀ m ∈ r.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.origin ≠ x.name
+  x ∈ Adapter.senders r.writers ∧ ∀ m ∈ r.extraction.content.nodes, m.name ∈ d.nodes.map (·.name) → m.origin ≠ x.name
 
 /-- 意味: 入力 `t` に見える形で書きうるものが、どれも、場所 `p` の読み取りより後に書くこと。読むノードについて、3 つを言う。同じノードの前の文は書かない（書いたノードのほかに誰も書かないことが前提のテーブルでは書くが、名前はその前の内容を指す）。
 `t` を変えるほかのノードは、読むノードを待つ。どのノードのものでもない要素で、`t` に書きうるものは、宣言された依存から、読むノードより後に動く。対象のビューを実行の後に読む者の読み取りなら、`t` を変えるノードも要素も無い。 -/

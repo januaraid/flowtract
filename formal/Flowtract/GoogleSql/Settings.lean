@@ -140,16 +140,16 @@ def unseenKeysFact : String := "The table has no primary key and no foreign key 
 def unseenKeysMore : String :=
   "Such a key can be left by an earlier version of the code, by a statement outside the project, or by one whose text is computed in the run. Flowtract checks the keys that it finds in the SQL and the settings of the project, after the statements that add or change rows; one that it does not find is not checked. BigQuery does not check a key, but may rely on it and then return other rows. If the table has such a key, drop it, or declare it in a statement of the project with a constant text."
 
-/-- 意味: 依存閉包の外の要素 `entry` が、テーブル `t` にキー `k` を宣言し、Flowtract がそれを確かめないことについての、外部で確認する前提の文。パイプラインの SQL が作らないテーブルについてだけ挙げる（`Translate.strayKeys`）。 -/
-def strayText (entry t : String) (k : TableKey) : String :=
-  "The entry " ++ entry ++ " of the project, which is outside the dependency closure, declares on the table " ++ t ++ " " ++ k.shown ++
+/-- 意味: `who`（依存閉包の外の要素か、要素の作る手続き）が、テーブル `t` にキー `k` を宣言し、Flowtract がそれを確かめないことについての、外部で確認する前提の文。パイプラインの SQL が作らないテーブルについてだけ挙げる（`Translate.strayKeys`）。 -/
+def strayText (who t : String) (k : TableKey) : String :=
+  who ++ " declares on the table " ++ t ++ " " ++ k.shown ++
     ", and Flowtract does not check the rows of the table against it. Confirm outside that they satisfy it whenever a statement of the closure or a later reader reads the table, or that the table does not have the key then." ++
     " BigQuery does not check a declared key, but may rely on it and then return other rows."
 
-/-- 意味: 依存閉包の外の要素 `entry` がテーブル `t` に宣言するキー `k` を、実行の中で確かめることについての文。確かめる理由が、依存閉包の外にあるので、挙げる。 -/
-def askedText (entry t : String) (k : TableKey) : String :=
-  "The entry " ++ entry ++ " of the project, which is outside the dependency closure, declares on the table " ++ t ++ " " ++ k.shown ++
-    ", and Flowtract therefore checks the rows of the table against it in the run (the nodes whose names end in #keyed). A key that the entry drops again, or declares only in a procedure, is taken as declared. If the table never has the key, the check asks more than is needed; confirm outside that it is meant."
+/-- 意味: `who`（依存閉包の外の要素か、要素の作る手続き）がテーブル `t` に宣言するキー `k` を、実行の中で確かめることについての文。確かめる理由が、パイプラインの文だけからは分からないので、挙げる。 -/
+def askedText (who t : String) (k : TableKey) : String :=
+  who ++ " declares on the table " ++ t ++ " " ++ k.shown ++
+    ", and Flowtract therefore checks the rows of the table against it in the run (the nodes whose names end in #keyed). A key that is dropped again, or declared only in a procedure, whoever calls it and whenever, is taken as declared. If the table never has the key, the check asks more than is needed; confirm outside that it is meant."
 
 /-- 意味: 要素の文について、読み切れないか、変換が考えに入れないこと。
 

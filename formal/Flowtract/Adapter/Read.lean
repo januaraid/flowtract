@@ -177,9 +177,12 @@ def Reading.linkedNodes (r : Reading) (declared : List Schema.Table) : List RawN
   let ns := besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions
     (drawnNodes r.extraction.content.sources r.writers declared implied (pastNodes r.extraction.content.sources r.writers declared implied)))
   let beside := ns.flatMap (·.beside)
-  let down := edges r.order
+  let starts := if byEntry.isEmpty then [] else byEntry.map (·.1) ++ ns.map (·.origin)
+  let turns := turnsOf r.writers (edges r.order) starts
+  let split := r.writers.map (·.split)
+  let calls := r.writers.map (·.called.split)
   ns.map fun m =>
-    let n := m.withKeys byEntry unread r.writers beside keys r.extraction.content.nodes ((ns.filter (·.remakes)).map (·.name)) down
+    let n := m.withKeys byEntry unread split beside keys calls r.extraction.content.nodes ((ns.filter (·.remakes)).map (·.name)) turns
     n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての

@@ -322,6 +322,29 @@ def bucket (n b i : Nat) : Nat :=
   let r := n % b
   if i < r * (q + 1) then i / (q + 1) + 1 else r + (i - r * (q + 1)) / q + 1
 
+/-- 題名: NTILE の番号は、組の数を超えない
+
+So it needs no premise: the number of buckets is an INT64.
+
+変数:
+* `n`、`b`、`i` — 行の数、組の数、行の位置（先頭が 0） -/
+theorem bucket_le {n b i : Nat} (hb : 0 < b) (hi : i < n) : bucket n b i ≤ b := by
+  have hr : n % b < b := Nat.mod_lt _ hb
+  have hn : b * (n / b) + n % b = n := Nat.div_add_mod n b
+  unfold bucket
+  simp only
+  generalize n / b = q at *
+  generalize n % b = r at *
+  split
+  · rename_i h
+    have : i / (q + 1) < r := Nat.div_lt_of_lt_mul (by rwa [Nat.mul_comm] at h)
+    omega
+  · rename_i h
+    obtain ⟨d, rfl⟩ : ∃ d, b = r + d := ⟨b - r, by omega⟩
+    have e : (r + d) * q + r = r * (q + 1) + d * q := by rw [Nat.add_mul, Nat.mul_add]; omega
+    have : (i - r * (q + 1)) / q < d := Nat.div_lt_of_lt_mul (by rw [Nat.mul_comm q d]; omega)
+    omega
+
 def inFrame (ignore : Bool) (s : Spot) : List Value :=
   let vs := s.frame.map (s.cell · 0)
   if ignore then nonNull vs else vs
@@ -357,6 +380,8 @@ def value (v : Value) (s : Spot) : PosFn → Value
   | .percentileCont t r => interpolated t r v (column r s)
   | .percentileDisc r => discrete v ((unitFraction (s.cell s.row 1)).getD (0, 1)) (column r s)
   | .fresh f => f.value v
+  -- the number of buckets is the greater one on every row there is (`bucket_le`)
+  | .ntile => some (.int (min (bucket s.rows.length (intOf (s.cell s.row 0)).toNat s.row) (intOf (s.cell s.row 0)).toNat))
   | _ => none
 
 /-- The numbers a function counts, as INT64. -/
@@ -364,7 +389,6 @@ def number (s : Spot) : PosFn → Option Nat
   | .rowNumber => some (s.row + 1)
   | .rank => some (s.before + 1)
   | .denseRank => some s.group
-  | .ntile => some (bucket s.rows.length (intOf (s.cell s.row 0)).toNat s.row)
   | _ => none
 
 /-- 意味: 窓関数の、1 つの行についての結果。引数を受け付けなければエラー。数える関数では、数が INT64 に収まらなければ、大きさのエラー。 -/
@@ -377,7 +401,7 @@ def run (f : PosFn) (v : Value) (s : Spot) : EDen :=
 
 def sizes (f : PosFn) : List SizeKind :=
   match f with
-  | .rowNumber | .rank | .denseRank | .ntile => [.rowNumber]
+  | .rowNumber | .rank | .denseRank => [.rowNumber]
   | _ => []
 
 theorem run_errs {f : PosFn} {v : Value} {s : Spot} {x : Err} (h : x ∈ (f.run v s).errs) :
@@ -439,6 +463,17 @@ theorem value_typed {f : PosFn} {ts : List SqlType} {t : SqlType} (hf : f.type? 
     · exact nonNull_typed this v hv
   cases f <;> simp only [number, reduceCtorEq] at hn <;> simp only [type?] at hf
   case percentRank | cumeDist => split at hf <;> cases hf; exact hasType_some.2 trivial
+  case ntile =>
+    split at hf <;> cases hf
+    rename_i hts; subst hts
+    refine hasType_some.2 (show InInt64 _ from ?_)
+    have h1 : ((s.cell s.row 0).HasType .int64) := cell_typed h rfl _
+    have h2 : 0 ≤ intOf (s.cell s.row 0) → InInt64 (intOf (s.cell s.row 0)) := fun _ => by
+      rcases Value.int_cases h1 with e | ⟨i, e, h⟩ <;> rw [e]
+      · decide
+      · exact h
+    simp only [InInt64, int64Min, int64Max] at h2 ⊢
+    omega
   case shift back =>
     split at hf
     · split at hf <;> cases hf

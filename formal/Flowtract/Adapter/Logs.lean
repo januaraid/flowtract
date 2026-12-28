@@ -221,6 +221,9 @@ def immediateTexts : List GoogleSql.Lex.Piece → List (Option String)
   | a :: b :: r => (if a.upper == "EXECUTE" && b.upper == "IMMEDIATE" then [constantText (r.takeWhile fun p => !["INTO", "USING"].contains p.upper)] else []) ++ immediateTexts (b :: r)
   | _ => []
 
+/-- 意味: 要素の SQL を読むとき、`EXECUTE IMMEDIATE` の定数の文の中の文を、どの深さまで見るか。どの読み方も、同じ深さを使う。 -/
+abbrev immediateDepth : Nat := 3
+
 /-- 意味: 文字列 `s` の文。注釈は除き、`;` で分ける。`depth` は、`EXECUTE IMMEDIATE` の定数の文の中の文も加える深さ。文と、その文の中に書かれた文の組。 -/
 def keyStatements : (depth : Nat) → String → List (List GoogleSql.Lex.Piece × List (List Word))
   | depth, s => (((GoogleSql.Lex.lex s.toList).filter (·.kind != .comment)).splitOnP (·.is ';')).map fun ps =>
@@ -269,7 +272,7 @@ def tempAt? (ws : List Word) : Option String :=
 
 /-- 意味: 要素の文が、キーか、キーを引き継ぐテーブルの作り方か、行の期限を書いているか、ここでは読めない文を含みうるなら、その文のすべて。 -/
 def Writer.statements (w : Writer) : List (List GoogleSql.Lex.Piece × List (List Word)) :=
-  if w.texts.any fun t => let s := t.toLower; ["enforced", "like", "copy", "clone", "immediate", "undrop", "expiration", "call", "procedure", "{{", "{%", "{#"].any fun k => (s.splitOn k).length > 1 then w.texts.flatMap (keyStatements 2) else []
+  if w.texts.any fun t => let s := t.toLower; ["enforced", "like", "copy", "clone", "immediate", "undrop", "expiration", "call", "procedure", "{{", "{%", "{#"].any fun k => (s.splitOn k).length > 1 then w.texts.flatMap (keyStatements immediateDepth) else []
 
 /-- 意味: 文の並び `ss` の中の名前を読むのに要ること。 -/
 def keyNames (names : List String) (ss : List (List GoogleSql.Lex.Piece × List (List Word))) : KeyNames :=
@@ -311,16 +314,68 @@ def KeyNames.keysIn (k : KeyNames) (ss all : List (List GoogleSql.Lex.Piece × L
   (ss.flatMap fun s => s.2.flatMap (Adapter.keysIn {})) ++ (ss.flatMap fun s => s.2.flatMap (copiesIn true)).flatMap fun c =>
     if k.isTemp c.2 then (own.filter fun x => (Word.name x.1).parts.getLast? == (Word.name c.2).parts.getLast?).map fun x => (c.1, x.2) else []
 
-/-- **What a procedure does is done when somebody calls it.** Its body stands in the text of the entry that makes it, which says nothing about when it runs. Where the body ends is not looked for: everything
-behind the CREATE PROCEDURE in the same text counts, which is too much and never too little.
+/-- 意味: 前の語が `before` の所から、スクリプトの文が始まりうること。`none` は、`;` の後か、文字列の始まり。 -/
+def mayBegin (before : Option Word) : Bool := before.all fun w => w == .sign ':' || ["then", "else", "do", "loop", "repeat", "begin"].any (w.is ·)
 
-意味: 要素の文のうち、同じ文字列の中の、手続きを作る文と、それより後のすべて。手続きの本体の文を、どれも含む。 -/
+/-- **Never too few.** A statement can begin only where `mayBegin` says, `IF` as a statement has a `THEN`, `WHILE` and `FOR` a `DO` before the next `;`. A CASE that is an expression ends with END as well.
+
+意味: 前の語 `before` と後の語 `after` に挟まれた語 `w` が、`END` で終わる部分を始めうること。`.` の後の語は、名前である。 -/
+def opens (before : Option Word) (w : Word) (after : List Word) : Bool :=
+  before != some (.sign '.') && !before.any (·.is "end") && (w.is "begin" || w.is "case" || mayBegin before &&
+    (w.is "loop" || w.is "repeat" || w.is "if" && after.any (·.is "then") || (w.is "while" || w.is "for") && after.any (·.is "do")))
+
+/-- 意味: 1 つの文の語の並びの後の、開いたままの、`END` で終わる部分の数。どの語が部分を始めるかは、`starts` が言う。`d` は、並びの前の数、`before` は、直前の語。 -/
+def blocksBy (starts : Option Word → Word → List Word → Bool) : (d : Nat) → (before : Option Word) → List Word → Nat
+  | d, _, [] => d
+  | d, before, w :: ws => blocksBy starts (if w.is "end" && before != some (.sign '.') then d - 1 else if starts before w ws then d + 1 else d) (some w) ws
+
+/-- 意味: `opens` の言う語が部分を始めるとした、`blocksBy`。多く数えることはあっても、少なく数えることは無い（`openBlocks_most`。`BEGIN TRANSACTION` も数える）。 -/
+abbrev openBlocks : (d : Nat) → (before : Option Word) → List Word → Nat := blocksBy opens
+
+/-- 題名: `END` で終わる部分を本当に始める語が、どれも `opens` の挙げるものなら、`openBlocks` の数える、開いたままの部分の数は、本当の数より少なくない
+
+述べていないこと: BigQuery で部分を始める語が、どれも `opens` の挙げるものであること。`END` が、部分の終わりにだけ書けること（`.` の後の名前を除く）。文と文の間の、手続きの始まりの見つけ方（`bodyStatements`）。
+
+変数:
+* `starts` — 部分を本当に始める語
+* `ws` — 1 つの文の語の並び。`before`: その直前の語
+* `d`、`e` — 並びの前の、本当の数と、数えた数 -/
+theorem openBlocks_most {starts : Option Word → Word → List Word → Bool} (h : ∀ b w a, starts b w a = true → opens b w a = true) :
+    ∀ (ws : List Word) (before : Option Word) {d e : Nat}, d ≤ e → blocksBy starts d before ws ≤ openBlocks e before ws
+  | [], _, _, _, hd => hd
+  | w :: ws, before, d, e, hd => by
+    refine openBlocks_most h ws (some w) ?_
+    split
+    · omega
+    · cases hs : starts before w ws with
+      | true => simp only [h _ _ _ hs, ite_true]; omega
+      | false => simp only [Bool.false_eq_true, ite_false]; split <;> omega
+
+/-- 意味: 語の並びのどこかに、手続きを作る `CREATE PROCEDURE` があること。 -/
+def makesProcedure (ws : List Word) : Bool :=
+  (suffixes ws).any fun r => ([["create", "procedure"], ["create", "or", "replace", "procedure"]].findSome? (afterWords · r)).isSome
+
+/-- 意味: 文の並びのうち、手続きを作る文と、その本体の中の文。`words` は、文の語の並び（定数の `EXECUTE IMMEDIATE` の中の文のものも続く）。`head` は、手続きを作る文を、どう残すか。`d` は、いま居る本体の、開いたままの
+部分の数（`openBlocks`）で、0 なら本体の外。 -/
+def bodyStatements {α : Type} (words : α → List (List Word)) (head : α → α) : (d : Nat) → List α → List α
+  | _, [] => []
+  | 0, s :: r => if (words s).any makesProcedure then head s :: bodyStatements words head (openBlocks 0 none (((words s).headD []).dropWhile (!·.is "begin"))) r else bodyStatements words head 0 r
+  | d + 1, s :: r => s :: bodyStatements words head (openBlocks (d + 1) none ((words s).headD [])) r
+
+/-- **What a procedure does is done when somebody calls it.** Its body stands in the text of the entry that makes it, which says nothing about when it runs. The body ends where every part that END closes is closed.
+Within a statement these parts are counted never too few (`openBlocks_most`), so that a statement behind the procedure can be taken for one of the body. That no statement of a body is left out also rests on
+the words that begin such a part and on finding CREATE PROCEDURE, about which there is no theorem.
+
+意味: 要素の文のうち、手続きを作る文と、その本体の中の文（`bodyStatements`）。 -/
 def Writer.deferred (w : Writer) : List (List GoogleSql.Lex.Piece × List (List Word)) :=
-  let makes (ws : List Word) : Bool := (suffixes ws).any fun r => ([["create", "procedure"], ["create", "or", "replace", "procedure"]].findSome? (afterWords · r)).isSome
-  if w.texts.any fun t => (t.toLower.splitOn "procedure").length > 1 then w.texts.flatMap fun t => (keyStatements 2 t).dropWhile fun s => !s.2.any makes else []
+  if w.texts.any fun t => (t.toLower.splitOn "procedure").length > 1 then w.texts.flatMap fun t => bodyStatements (·.2) id 0 (keyStatements immediateDepth t) else []
+
+-- The statement behind the procedure is not one of its body; a BEGIN TRANSACTION in the body keeps it open.
+#guard (["create or replace procedure d.p() begin if a then select 1; end if; select 2; end; select 3", "create procedure d.p() begin begin transaction; select 1; commit transaction; end; select 3",
+    "select 1; create procedure d.p(x int64) language python as 'a'; select 3"].map fun t => ({ name := "m", texts := [t] : Writer }.deferred).length) = [4, 5, 1]
 
 /-- 意味: 要素 `entry` の文が作る手続きを、いつか呼ぶものの名前。どの要素が呼ぶかは、調べない。成果物のどの要素の名前でもないので、順序は、いつも分からない（`Precedes`）。 -/
-def callerOf (entry : String) : String := "a caller of a procedure of " ++ entry
+def callerOf (entry : String) : String := "whatever calls a procedure made by " ++ entry
 
 /-- 意味: 要素の文のうちの `ss` が宣言するキーのうち、テーブルが分かるもの。`names` は、`KeyNames` のもの。 -/
 def Writer.keysFound (names : List String) (w : Writer) (ss : List (List GoogleSql.Lex.Piece × List (List Word)) := w.statements) : List (String × GoogleSql.TableKey) :=
@@ -415,7 +470,7 @@ def Writer.keysUnread (names made : List String) (w : Writer) (procs : List (Str
     -- BigQuery takes no key without NOT ENFORCED, so that these words count the keys
     let written := (s.2.flatMap suffixes).filter fun ws => (afterWords ["not", "enforced"] ws).isSome
     let calls := s.2.any fun ws => (suffixes ws).any fun r => (callAt? r).any fun p => !seenProcedure procs p
-    ((if read.length < written.length || jinja || calls || computesText 2 s.1 then [(GoogleSql.Unread.text, [])] else []) ++
+    ((if read.length < written.length || jinja || calls || computesText immediateDepth s.1 then [(GoogleSql.Unread.text, [])] else []) ++
       ((keys.map (·.1) ++ copies.map (·.1)).filterMap fun n => (k.shadowed? n).map fun ts => (if ts.isEmpty then GoogleSql.Unread.text else .key, ts)) ++
       (copies.filterMap fun x =>
         let from? := k.tables x.2
@@ -624,9 +679,9 @@ def beforePath : List Word → List Word
   | .sign '.' :: .word _ :: r | .sign '.' :: .name _ :: r | .sign '-' :: .word _ :: r => beforePath r
   | r => r
 
-/-- 意味: 後ろに書いた名前が、読むテーブルか、列や変数の名前だと分かる語。 -/
+/-- 意味: 後ろに書いた名前が、読むテーブルか、外部キーの指すテーブルか、列や変数の名前だと分かる語。外部キーを宣言する文は、指すテーブルを変えない。 -/
 def readingWords : List String :=
-  ["from", "join", "using", "like", "copy", "clone", "select", "distinct", "where", "and", "or", "not", "by", "having", "qualify", "case", "when", "then", "else", "end", "in", "as", "with", "set"]
+  ["from", "join", "using", "like", "copy", "clone", "select", "distinct", "where", "and", "or", "not", "by", "having", "qualify", "case", "when", "then", "else", "end", "in", "as", "with", "set", "references"]
 
 /-- **A statement names the table it changes after a keyword, or after a hint** (`UPDATE @{…} t`, `UPDATE @5 t`). So nothing that follows another sign is such a name, and no list of operators is needed.
 After an identifier there is an alias. What is an identifier and no keyword is told by its place: it is quoted, or it stands after a `.`, a `,` or SELECT.
@@ -691,50 +746,130 @@ theorem withImmediate_all : ∀ {d : Nat} {ts : List String}, ts ⊆ withImmedia
   | _ + 1, _ => List.subset_append_left _ _
 
 /-- 意味: 要素の送る SQL の文字列と、その中の定数の `EXECUTE IMMEDIATE` が実行する文。 -/
-def Writer.runs (x : Writer) : List String := withImmediate 3 x.texts
+def Writer.runs (x : Writer) : List String := withImmediate immediateDepth x.texts
 
 /-- 意味: 要素の SQL の文字列のどこかに、テーブル `w` の名前でありうるものがあり、そこで読まれるだけとは分からないこと。名前は、大文字と小文字、書かれたプロジェクトを区別しない。データセットを省いた名前も
 数える。そのデータセットを、中のテーブルごと変えうる文も、定数だけからできた `EXECUTE IMMEDIATE` の文の中の名前も数える（`Writer.runs`）。ほかの、文字列から見つけられない書き込みは、`Writer.unclear` が述べる。 -/
 def Writer.writes (x : Writer) (w : String) : Bool := x.runs.any fun text => writesIn w (wordsOf text)
 
-/-- 意味: 注釈を除いた部分の並びを、文字列に戻したもの。注釈だけが隔てていた 2 つの語の間には、空白を入れる。 -/
+/-- 意味: 注釈を除いた部分の並びを、文字列に戻したもの。どの 2 つの部分の間にも、空白を入れる。続けて書くと、別の語や注釈の始まりになりうるからである（`-` と `-`）。 -/
 def spelled : List GoogleSql.Lex.Piece → List Char
-  | a :: b :: r => a.chars ++ (if [a, b].all fun p => p.kind == .word || p.kind == .text || p.kind == .name then [' '] else []) ++ spelled (b :: r)
+  | a :: b :: r => a.chars ++ ' ' :: spelled (b :: r)
   | [a] => a.chars
   | [] => []
 
 /-- 意味: 要素の文が作る手続きを呼ぶものが、送りうる SQL（`Writer.deferred`）。 -/
 def Writer.called (x : Writer) : Writer := { name := callerOf x.name, texts := x.deferred.map fun s => String.ofList (spelled s.1) }
 
+/-- 意味: 要素 `writers` の作る手続きを、だれかが呼んで行うもの（`Writer.called`）のうち、文のあるもの。 -/
+def callersIn (writers : List Writer) : List Writer := (writers.map (·.called)).filter (!·.texts.isEmpty)
+
+/-- **Whoever may send a statement.** A procedure is called by nobody knows whom, so its calls stand in no order with a node (`turnOf` answers `unknown`), also where the entry that makes it runs later.
+
+意味: 文を送りうるもののすべて。成果物の要素と、要素の作る手続きを、だれかが呼んで行うもの（`callersIn`）。 -/
+def senders (writers : List Writer) : List Writer := writers ++ callersIn writers
+
+theorem called_mem {writers : List Writer} {y : Writer} (hy : y ∈ writers) (h : y.called.texts ≠ []) : y.called ∈ callersIn writers :=
+  List.mem_filter.2 ⟨List.mem_map_of_mem hy, by simpa [List.isEmpty_iff] using h⟩
+
+theorem anyPlace_some {f : List Word → Word → List Word → Bool} : ∀ {ws before : List Word}, anyPlace f before ws = true → ∃ b, ∃ w ∈ ws, ∃ a, f b w a = true
+  | [], _, h => by cases h
+  | w :: ws, before, h => by
+    rcases Bool.or_eq_true_iff.1 h with h | h
+    · exact ⟨_, w, List.mem_cons_self, _, h⟩
+    · obtain ⟨b, v, hv, a, h⟩ := anyPlace_some h
+      exact ⟨b, v, List.mem_cons_of_mem _ hv, a, h⟩
+
+/-- **The words of an entry, split once.** Whether it writes a table is asked for many tables, and a text that does not hold the last part of the name is passed over by one look into a table.
+
+意味: 要素 `name` の送る文字列（`Writer.runs`）のそれぞれの、語の並びと、その語の書く名前の最後の部分と、どの名前でもありうる語か、データセットを変えうる文があること。 -/
+structure Split where
+  name : String
+  texts : List (List Word × Std.HashSet (List Char) × Bool)
+
+/-- 意味: 要素の文字列を、語に分けたもの。 -/
+def Writer.split (x : Writer) : Split where
+  name := x.name
+  texts := x.runs.map fun t => let ws := wordsOf t; (ws, Std.HashSet.ofList (ws.filterMap (·.parts.getLast?)), ws.any fun w => w.hides || w.is "schema")
+
+/-- 意味: `Writer.writes` と同じことを、分けてある語から答えたもの（`split_writes`）。 -/
+def Split.writes (x : Split) (w : String) : Bool :=
+  let t := (Word.name w).parts.reverse.headD []
+  let short := t.takeWhile (· != '-')
+  x.texts.any fun s => (s.2.2 || s.2.1.contains t || s.2.1.contains short) && writesIn w s.1
+
+theorem split_writes (x : Writer) (w : String) : x.split.writes w = x.writes w := by
+  unfold Split.writes Writer.split Writer.writes
+  rw [List.any_map]
+  congr 1
+  funext text
+  simp only [Function.comp]
+  refine Bool.eq_iff_iff.2 ⟨fun h => (Bool.and_eq_true_iff.1 h).2, fun h => Bool.and_eq_true_iff.2 ⟨?_, h⟩⟩
+  obtain ⟨b, v, hv, a, h⟩ := anyPlace_some h
+  have ends : ∀ {c}, v.parts.getLast? = some c → (Std.HashSet.ofList ((wordsOf text).filterMap (·.parts.getLast?))).contains c = true := fun e => by
+    rw [Std.HashSet.contains_ofList]; exact List.contains_iff_mem.2 (List.mem_filterMap.2 ⟨v, hv, e⟩)
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · have h := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 h).1).1
+    rcases Bool.or_eq_true_iff.1 h with h | h
+    · rcases Bool.or_eq_true_iff.1 h with h | h
+      · simp only [Bool.or_eq_true]; exact .inl (.inl (List.any_eq_true.2 ⟨v, hv, by simp [h]⟩))
+      · simp only [Bool.or_eq_true]; exact .inl (.inr (ends (beq_iff_eq.1 h)))
+    · cases v with
+      | word s => simp only [Bool.or_eq_true]; exact .inr (ends (by simpa [Word.parts] using h))
+      | _ => cases h
+  · have h := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 h).1).1
+    simp only [Bool.or_eq_true]; exact .inl (.inl (List.any_eq_true.2 ⟨v, hv, by simp [h]⟩))
+
 /-- 意味: 名前が `a` の要素が在って、そのすべてについて `p` が成り立つこと。 -/
 def everyNamed (writers : List Writer) (p : Writer → Bool) (a : String) : Bool := writers.any (·.name == a) && writers.all fun x => x.name != a || p x
 
-/-- 意味: 要素 `a` が、別の要素 `b` より先に動くと分かること。`down` は、成果物の述べる順序（`Reading.order`）を、先の要素ごとにまとめたもの（`edges`）。 -/
+/-- 意味: 要素 `a` が、別の要素 `b` より先に動くと分かること。`down` は、成果物の述べる順序（`Reading.order`）を、先の要素ごとにまとめたもの（`edges`）。実行では、同じ答えを、引くだけで出す（`Turns.before`、`turns_same`）。 -/
 def knownBefore (writers : List Writer) (down : Std.HashMap String (List String)) (a b : String) : Bool :=
   a != b && ((everyNamed writers (·.first) a && !everyNamed writers (·.first) b) || (everyNamed writers (·.last) b && !everyNamed writers (·.last) a) || (reached down (down.size + 1) [a] {}).contains b)
+
+/-- 意味: 成果物から分かる、要素の順序を、引くだけで答えられるようにまとめたもの（`turnsOf`）。
+
+* `first`、`last` — どのモデルよりも先に、または後に動く要素の名前
+* `after` — 要素の名前と、待ち合わせの順序をたどって、その後に動くと分かる要素 -/
+structure Turns where
+  first : Std.HashSet String
+  last : Std.HashSet String
+  after : Std.HashMap String (Std.HashSet String)
+
+/-- **Once for every name, not for every key and node.** Each walk goes over the whole order.
+
+意味: 要素 `writers` と、成果物の述べる順序（`Reading.order`）を先の要素ごとにまとめたもの `down`（`edges`）から作る `Turns`。後に動くものは、`starts` の要素についてだけ求める。 -/
+def turnsOf (writers : List Writer) (down : Std.HashMap String (List String)) (starts : List String) : Turns where
+  first := Std.HashSet.ofList ((writers.map (·.name)).filter (everyNamed writers (·.first)))
+  last := Std.HashSet.ofList ((writers.map (·.name)).filter (everyNamed writers (·.last)))
+  after := starts.eraseDups.foldl (fun m a => m.insert a (reached down (down.size + 1) [a] {})) {}
+
+/-- 意味: 要素 `a` が、別の要素 `b` より先に動くと分かること。 -/
+def Turns.before (o : Turns) (a b : String) : Bool :=
+  a != b && ((o.first.contains a && !o.first.contains b) || (o.last.contains b && !o.last.contains a) || (o.after[a]?).any (·.contains b))
 
 /-- **An entry whose place is not known counts as one between.** The key then can stand at the first statement, and the rows are checked there.
 
 意味: ノード `n` のテーブルの外部キー `k` が、`n` の始まりには、もう無いと扱えること。指すテーブルは、`n` の依存先で、`remade`（どの実行でも、作るノードが作り直すテーブル）にある。`k` を宣言するほかの要素のどれもが、その作り直しより先に動くか、`n` より後に動くと分かる。指すテーブルを作る要素が自分で宣言するなら、作り直した後でありうるので、「いいえ」。 -/
-def renews (byEntry : List (String × String × GoogleSql.TableKey)) (writers : List Writer) (remade : List String) (down : Std.HashMap String (List String)) (n : RawNode) (k : GoogleSql.TableKey) : Bool :=
+def renews (byEntry : List (String × String × GoogleSql.TableKey)) (turns : Turns) (remade : List String) (n : RawNode) (k : GoogleSql.TableKey) : Bool :=
   k.refers.any fun r => n.declaredDeps.contains r.1 && remade.contains r.1 &&
-    byEntry.all fun x => x.2 != (n.name, k) || x.1 == n.origin || knownBefore writers down x.1 r.1 || knownBefore writers down n.origin x.1
+    byEntry.all fun x => x.2 != (n.name, k) || x.1 == n.origin || turns.before x.1 r.1 || turns.before n.origin x.1
 
 /-- A key is checked in the node that makes its table, and the check reads the table a foreign key refers to. Where no node makes that table it is an outside input of the node, whether or not its query reads it.
 
 意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、ノードの始まりにはもう無いと扱う外部キー（`RawNode.gone`）と、文のどの間にも現れうるキー（`RawNode.anytime`）と、ほかの要素も書くもの（`RawNode.rewritten`）と、読むだけのテーブルの、確かめるキー（`RawNode.readKeys`）を加えたもの。
-ノードの書くテーブルの外部キーが指す、どのノードも作らないテーブル（`RawNode.refersOutside`）は、依存先に加える。`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`writers` は、成果物のすべての要素が送る SQL、`nodes` は、プロジェクトのノード、`remade` と `down` は、`renews` のもの、`beside` は、ノードが自分のもののほかに書くテーブルのすべて。 -/
-def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (unread : List UnreadStatement) (writers : List Writer) (beside : List String) (keys : List (String × GoogleSql.TableKey))
-    (nodes : List RawNode) (remade : List String) (down : Std.HashMap String (List String)) (n : RawNode) : RawNode :=
+ノードの書くテーブルの外部キーが指す、どのノードも作らないテーブル（`RawNode.refersOutside`）は、依存先に加える。`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`writers` は、成果物のすべての要素が送る SQL、`calls` は、それらの作る手続きを呼ぶものが送りうる SQL（`Writer.called`）で、どちらも語に分けたもの、`nodes` は、プロジェクトのノード、`remade` と `turns` は、`renews` のもの、`beside` は、ノードが自分のもののほかに書くテーブルのすべて。 -/
+def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (unread : List UnreadStatement) (writers : List Split) (beside : List String) (keys : List (String × GoogleSql.TableKey))
+    (calls : List Split) (nodes : List RawNode) (remade : List String) (turns : Turns) (n : RawNode) : RawNode :=
   let made (t : String) : Bool := nodes.any (·.name == t) || beside.contains t
   let reads (t : String) : Bool := n.declaredDeps.contains t && t != n.name && !n.beside.contains t
   { n with
     declaredDeps := (n.declaredDeps ++ n.refersOutside keys nodes).eraseDups
     known := keys, keyedBy := byEntry, keysUnread := unread
-    rewritten := (keys.map (·.1)).eraseDups.filter fun t => (t == n.name || n.beside.contains t) && writers.any fun x => (x.name != n.origin && x.writes t) || x.called.writes t
+    rewritten := ((keys.map (·.1)).filter fun t => t == n.name || n.beside.contains t).eraseDups.filter fun t => ((writers.any fun x => x.name != n.origin && x.writes t) || calls.any (·.writes t))
     readKeys := if n.kind.computed || n.external.isSome then [] else keys.filter fun k => reads k.1 && !made k.1 && k.2.refers.any fun r => reads r.1 && made r.1
-    gone := (keys.filterMap fun k => if k.1 == n.name then some k.2 else none).eraseDups.filter (renews byEntry writers remade down n)
-    anytime := ((byEntry.filter fun x => !(x.1 == n.origin || knownBefore writers down x.1 n.origin || knownBefore writers down n.origin x.1)).map (·.2)).eraseDups }
+    gone := (keys.filterMap fun k => if k.1 == n.name then some k.2 else none).eraseDups.filter (renews byEntry turns remade n)
+    anytime := ((byEntry.filter fun x => !(x.1 == n.origin || turns.before x.1 n.origin || turns.before n.origin x.1)).map (·.2)) }
 
 /-- 意味: 要素の SQL の文字列のどこかに、`AS` の無い `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
 def Writer.fills (x : Writer) (w : String) : Bool :=
@@ -918,11 +1053,12 @@ def besideNodes (files sources : List String) (writers : List Writer) (nodes : L
   let taken := nodes.flatMap (fun n => n.name :: n.aliases ++ n.helpers) ++ files
   let beside := (written.flatMap fun x => x.2.map (·.1)).eraseDups
   let others := sources ++ beside
-  let who := beside.map fun w => (w, namesOnce (writers.filter fun x => x.writes w || x.fills w))
+  let calls := callersIn writers
+  let who := beside.map fun w => (w, namesOnce ((writers ++ calls).filter fun x => x.writes w || x.fills w))
   let unseen := ((writers.filter (·.unclear)).map (·.name)).eraseDups
   written.flatMap fun x => RawNode.apart x.1.declaredDeps <|
     let clear := x.2.filter fun t => clearName taken others t.1
-    let rest := writers.filter fun y => y.name != x.1.name
+    let rest := (writers.filter fun y => y.name != x.1.name) ++ calls
     { x.1 with
       beside := clear.map (·.1), declaredDeps := (x.1.declaredDeps ++ (clear.filter (·.2)).map (·.1)).eraseDups
       shared := (clear.map (·.1)).filter fun w => rest.any (·.writes w) || ((writers.filter fun y => y.name == x.1.name).any (·.drops) && rest.any (·.fills w))
@@ -930,14 +1066,13 @@ def besideNodes (files sources : List String) (writers : List Writer) (nodes : L
       unlike := (clear.map (·.1)).filter fun w => (writers.filter fun y => y.name == x.1.name).any fun y => rest.any fun z => (y.layouts w).any fun l => (z.layouts w).any (l != ·)
       unseen := if clear.isEmpty then [] else unseen.filter (· != x.1.name) }
 
-/-- One node makes the table where there is none, another one fills it: only the second one writes, and it does not share the table. A hook before every model that does the first is no other case. -/
-example :
+-- One node makes the table where there is none, another one fills it: only the second one writes, and it does not share the table. A hook before every model that does the first is no other case.
+#guard
     let create := "create table if not exists p.l.runs (a int64)"
     let insert := "insert into p.l.runs (a) values (1)"
     let node (n hook : String) : RawNode := { name := n, aliases := [], kind := .table, compiledSql := "", declaredDeps := [], runs := .always [[.main, .sql .after hook]] }
     (besideNodes [] [] [⟨"p.m.a", [create], false, false, false, [], [], []⟩, ⟨"p.m.b", [insert], false, false, false, [], [], []⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
-      (besideNodes [] [] [⟨"start", [create], false, true, false, [], [], []⟩, ⟨"p.m.b", [insert], false, false, false, [], [], []⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
-  decide +kernel
+      (besideNodes [] [] [⟨"start", [create], false, true, false, [], [], []⟩, ⟨"p.m.b", [insert], false, false, false, [], [], []⟩] [node "p.m.b" insert]).map (·.shared) = [[]]
 
 /-- 意味: `besideNodes` と `RawNode.withKeys` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/
 def besideSources (sources : List String) (nodes : List RawNode) : List String :=
@@ -976,17 +1111,20 @@ theorem beside_no_node {files sources : List String} {writers : List Writer} {no
     rw [Bool.not_eq_true, Bool.not_eq_false']
     exact List.any_eq_true.2 ⟨m.name, List.mem_append_left _ (List.mem_flatMap.2 ⟨m, hm, by simp⟩), beq_iff_eq.2 e⟩
 
+/-- 意味: 要素 `a` のほかから送られうる SQL。ほかの要素の送るものと、どれかの要素の作る手続きを、だれかが呼んで行うもの（`Writer.called`）。手続きは、`a` が作るものも含む。 -/
+def OtherTexts (writers : List Writer) (a : String) : List Writer := writers.filter (·.name != a) ++ writers.map (·.called)
+
 /-- 意味: `n` の、前後の文が書くほかのテーブルについて、成果物のすべての要素が送る SQL `writers` から分かることが、`n` に書かれているとおりであること。
 
 `n` を読み取った要素（`RawNode.origin`）のほかを、ほかの要素と呼ぶ。
 
-* 1 つ目 — `shared` に無いテーブルの名前は、ほかのどの要素の SQL の文字列でも、読まれるだけの所にしか無い（`Writer.writes`）
-* 2 つ目 — `unlike` に無いテーブルでは、このノードの CREATE OR REPLACE TABLE と、ほかの要素のものが、同じ分割とクラスタ化の句を書く
+* 1 つ目 — `shared` に無いテーブルの名前は、ほかのどの要素の SQL の文字列でも、`n` の要素を含むどの要素の作る手続きの本体（`Writer.called`）でも、読まれるだけの所にしか無い（`Writer.writes`）
+* 2 つ目 — `unlike` に無いテーブルでは、このノードの CREATE OR REPLACE TABLE と、ほかの要素か手続きのものが、同じ分割とクラスタ化の句を書く
 * 3 つ目 — 実行するもののすべては成果物から分からない、ほかの要素は、どれも `unseen` にある -/
 def RawNode.Looked (writers : List Writer) (n : RawNode) : Prop :=
   ∀ w ∈ n.beside,
-    (w ∉ n.shared → ∀ x ∈ writers, x.name ≠ n.origin → x.writes w = false) ∧
-    (w ∉ n.unlike → ∀ x ∈ writers, x.name = n.origin → ∀ y ∈ writers, y.name ≠ n.origin → ∀ l ∈ x.layouts w, ∀ l' ∈ y.layouts w, l = l') ∧
+    (w ∉ n.shared → ∀ x ∈ writers, (x.name ≠ n.origin → x.writes w = false) ∧ x.called.writes w = false) ∧
+    (w ∉ n.unlike → ∀ x ∈ writers, x.name = n.origin → ∀ y ∈ OtherTexts writers n.origin, ∀ l ∈ x.layouts w, ∀ l' ∈ y.layouts w, l = l') ∧
     ∀ x ∈ writers, x.name ≠ n.origin → x.unclear = true → x.name ∈ n.unseen
 
 /-- 意味: もとのノードについて調べたとおりであることは、分けたノードについても言えること。 -/
@@ -1021,10 +1159,21 @@ theorem besideNodes_looked {files sources : List String} {writers : List Writer}
     refine apart_looked hn (h n0 h0).2 ?_
     intro w hw
     simp only [RawNode.origin, (h n0 h0).2, Option.getD_none]
-    refine ⟨fun hs y hy hne => ?_, fun hs y hy he z hz hne l hl l' hl' => ?_, fun y hy hne hh => ?_⟩
-    · refine Bool.eq_false_iff.2 fun e => hs (List.mem_filter.2 ⟨hw, Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using hne⟩, e⟩))⟩)
+    have hcall : ∀ {y : Writer}, y ∈ writers → (y.called.writes w = true ∨ y.called.layouts w ≠ []) → y.called ∈ callersIn writers := by
+      intro y hy h
+      refine List.mem_filter.2 ⟨List.mem_map.2 ⟨y, hy, rfl⟩, ?_⟩
+      cases e : y.called.texts with
+      | cons => rfl
+      | nil =>
+        rcases h with h | h
+        · simp [Writer.writes, Writer.runs, e, withImmediate] at h
+        · simp [Writer.layouts, e] at h
+    refine ⟨fun hs y hy => ⟨fun hne => ?_, ?_⟩, fun hs y hy he z hz l hl l' hl' => ?_, fun y hy hne hh => ?_⟩
+    · refine Bool.eq_false_iff.2 fun e => hs (List.mem_filter.2 ⟨hw, Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨y, List.mem_append_left _ (List.mem_filter.2 ⟨hy, by simpa using hne⟩), e⟩))⟩)
+    · refine Bool.eq_false_iff.2 fun e => hs (List.mem_filter.2 ⟨hw, Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨y.called, List.mem_append_right _ (hcall hy (.inl e)), e⟩))⟩)
     · refine Classical.byContradiction fun e => hs (List.mem_filter.2 ⟨hw, ?_⟩)
-      exact List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using he⟩, List.any_eq_true.2 ⟨z, List.mem_filter.2 ⟨hz, by simpa using hne⟩,
+      exact List.any_eq_true.2 ⟨y, List.mem_filter.2 ⟨hy, by simpa using he⟩, List.any_eq_true.2 ⟨z, List.mem_append.2 ((List.mem_append.1 hz).imp id fun h => by
+          obtain ⟨u, hu, rfl⟩ := List.mem_map.1 h; exact hcall hu (.inr (List.ne_nil_of_mem hl'))),
         List.any_eq_true.2 ⟨l, hl, List.any_eq_true.2 ⟨l', hl', by simpa using e⟩⟩⟩⟩
     · dsimp only at hw ⊢
       rw [ite_eq_right (fun e => by rw [List.isEmpty_iff.1 e] at hw; cases hw)]

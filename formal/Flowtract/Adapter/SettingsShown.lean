@@ -147,7 +147,7 @@ end Dataform
 
 namespace Dbt
 
-theorem configFields_listed (k : Dependency.NodeKind) : configFields k ∈ allFields := by
+theorem configFields_listed (k : Dependency.NodeKind) : withLater (configFields k) ∈ allFields := by
   cases k with
   | other s =>
     by_cases h : s = "model/table/python"
@@ -187,7 +187,7 @@ inductive Holds (custom : Bool) (e : Json) : List Field → String → Json → 
 * `fr` — 全件更新のコンパイル結果（あれば）
 * `info` — 答えの、ノード 1 つの情報
 * `s` — そこに挙がる設定。例: `config.cluster_by`
-* `table` — キーの表
+* `table` — キーの表。利用者のキーについては、dbt 2 の定める名前を加える前の表
 * `f` — その中の、キーの定義
 * `kv` — そのノードを読んだ、マニフェストの `nodes` の要素
 * `obj` — 利用者のキーの書かれたオブジェクト。例: `config` の中
@@ -195,17 +195,17 @@ inductive Holds (custom : Bool) (e : Json) : List Field → String → Json → 
 * `pre` — キーの前に書く場所 -/
 theorem settings_answered (c : Compiled) (i fr : Option Compiled) (info : NodeInfo) (hi : info ∈ (read c i fr).info) (s : DeclaredSetting) (hs : s ∈ info.settings) :
     ((∃ table ∈ allFields, ∃ f ∈ table, (∃ pre, s.key = pre ++ f.key) ∧ s.cls = f.setting ∧ s.why = f.why) ∨
-      ∃ kv ∈ entries (c.manifest.getD (.obj [])) "nodes", info.id = kv.1 ∧ ∃ table ∈ allFields, ∃ k pre obj, Holds (customAllowed (c.manifest.getD (.obj []))) kv.2 (withCustom (customAllowed (c.manifest.getD (.obj []))) table obj) pre obj ∧
+      ∃ kv ∈ entries (c.manifest.getD (.obj [])) "nodes", info.id = kv.1 ∧ ∃ table, withLater table ∈ allFields ∧ ∃ k pre obj, Holds (customAllowed (c.manifest.getD (.obj []))) kv.2 (withCustom (customAllowed (c.manifest.getD (.obj []))) table obj) pre obj ∧
         k ∈ obj.keys ∧ findField table k = none ∧ s.key = pre ++ k ∧ s.cls = (customField k).setting ∧ s.why = (customField k).why) ∧ s.why ≠ "" := by
   obtain ⟨G, hG⟩ : ∃ G : Prop, G ↔ ((∃ table ∈ allFields, ∃ f ∈ table, (∃ pre, s.key = pre ++ f.key) ∧ s.cls = f.setting ∧ s.why = f.why) ∨
-      ∃ kv ∈ entries (c.manifest.getD (.obj [])) "nodes", info.id = kv.1 ∧ ∃ table ∈ allFields, ∃ k pre obj, Holds (customAllowed (c.manifest.getD (.obj []))) kv.2 (withCustom (customAllowed (c.manifest.getD (.obj []))) table obj) pre obj ∧
+      ∃ kv ∈ entries (c.manifest.getD (.obj [])) "nodes", info.id = kv.1 ∧ ∃ table, withLater table ∈ allFields ∧ ∃ k pre obj, Holds (customAllowed (c.manifest.getD (.obj []))) kv.2 (withCustom (customAllowed (c.manifest.getD (.obj []))) table obj) pre obj ∧
         k ∈ obj.keys ∧ findField table k = none ∧ s.key = pre ++ k ∧ s.cls = (customField k).setting ∧ s.why = (customField k).why) ∧ s.why ≠ "" := ⟨_, .rfl⟩
   have listed : ∀ {table : List Field} {pre : String} {f : Field}, table ∈ allFields → f ∈ table → f.record = false → s = ⟨pre ++ f.key, f.setting, f.why⟩ → G := by
     rintro table pre f ht hf hr rfl
     exact hG.2 ⟨.inl ⟨table, ht, f, hf, ⟨pre, rfl⟩, rfl, rfl⟩, ((settings_classified table ht).2 f hf).resolve_left (by simp [hr])⟩
   have plain : ∀ {table : List Field} {pre obj}, table ∈ allFields → s ∈ settingsIn table pre obj → G := fun ht h => by
     obtain ⟨f, hf, hr, e⟩ := settingsIn_field h; exact listed ht hf hr e
-  have one : ∀ {kv : String × Json}, kv ∈ entries (c.manifest.getD (.obj [])) "nodes" → info.id = kv.1 → ∀ {table : List Field} {b : Bool} {pre : String} {obj : Json}, table ∈ allFields →
+  have one : ∀ {kv : String × Json}, kv ∈ entries (c.manifest.getD (.obj [])) "nodes" → info.id = kv.1 → ∀ {table : List Field} {b : Bool} {pre : String} {obj : Json}, withLater table ∈ allFields →
       (b = true → b = customAllowed (c.manifest.getD (.obj [])) ∧ (obj.keys ≠ [] → Holds b kv.2 (withCustom b table obj) pre obj)) → s ∈ settingsIn (withCustom b table obj) pre obj → G := by
     intro kv hkv hid table b pre obj ht hp h
     obtain ⟨f, hf, hr, e⟩ := settingsIn_field h
@@ -214,7 +214,7 @@ theorem settings_answered (c : Compiled) (i fr : Option Compiled) (info : NodeIn
     | true =>
       obtain ⟨hb, hp⟩ := hp rfl
       rcases List.mem_append.1 hf with hf | hf
-      · exact listed ht hf hr e
+      · exact listed ht (List.mem_append_left _ hf) hr e
       · obtain ⟨k, hk, rfl⟩ := List.mem_map.1 hf
         obtain ⟨hk, hn⟩ := List.mem_filter.1 hk
         refine hG.2 ⟨.inr ⟨kv, hkv, hid, table, ht, k, pre, obj, hb ▸ hp (List.ne_nil_of_mem hk), hk, Option.isNone_iff_eq_none.1 hn, ?_⟩, ?_⟩ <;> rw [e]

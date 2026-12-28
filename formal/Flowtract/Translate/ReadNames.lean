@@ -200,7 +200,7 @@ structure InputNames where
 
 /-- 意味: 読み取りのそれぞれが、宣言された列を持つ任意の行を見つけうるとされる理由の文。`others` の要素が無ければ空。 -/
 def openRowsText (others : List String) : String :=
-  if others.isEmpty then "" else "Every reading may find any rows of the declared columns, also after this node wrote the table, because other entries of the project write the table, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
+  if others.isEmpty then "" else "Every reading may find any rows of the declared columns, also after this node wrote the table, because others (entries of the project, or whoever calls a procedure that it makes, also one that this node makes) write the table, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
     shownNames others ++ ". "
 
 /-- 意味: 名前 `n` の指す入力テーブル。読み取りの名前なら、その入力テーブル。ほかの名前なら、そのもの。 -/

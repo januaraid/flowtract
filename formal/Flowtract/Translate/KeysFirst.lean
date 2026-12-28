@@ -26,7 +26,7 @@ open Flowtract.Adapter (RawNode)
 意味: テーブルの行が `a` から `b` に変わる間に、起こってよいこと。ノード `n` が書くテーブルのうち、キーが在りえて、プロジェクトのほかの要素が書かないもの（`RawNode.rewritten` に無いもの。`RawNode.Watched` が、その意味を述べる）では、
 行が消えるだけである。外部で確認する前提として挙げる（`GoogleSql.earlierText`）。ほかのどのテーブルも、どう変わってもよい。 -/
 def Between (n : RawNode) (a b : String → List Stored) : Prop :=
-  ∀ w k, (w, k) ∈ n.known ∨ (w, k) ∈ n.anytime → (w = n.name ∨ w ∈ n.beside) → w ∉ n.rewritten → ∃ left : List Stored, left.Sublist (a w) ∧ left.Perm (b w)
+  ∀ w k, (w, k) ∈ n.known → (w = n.name ∨ w ∈ n.beside) → w ∉ n.rewritten → ∃ left : List Stored, left.Sublist (a w) ∧ left.Perm (b w)
 
 /-- 意味: `s` に見えるテーブル `t` の行が、`c` のとき、キー `k` を守ること。指すテーブルの行も、`c` のときのもの。 -/
 def KeptIn (s : Scope) (c : String → List Stored) (t : ScopeTable) (k : TableKey) : Prop :=
@@ -111,7 +111,7 @@ theorem columns_seen {n : RawNode} {tables : List Schema.Table} {existing : Opti
 * `a` — 最後に確かめたときの、テーブルの行
 * `b` — 最初の文の前の、テーブルの行 -/
 theorem first_kept {n m : RawNode} {tables : List Schema.Table} {moved : List String} {existing : Option ScopeTable} {a b : String → List Stored}
-    (h1 : m.name = n.name) (h2 : m.rewritten = n.rewritten) (h3 : m.readKeys = n.readKeys) (h : Between n a b) :
+    (h1 : m.name = n.name) (h2 : m.rewritten = n.rewritten) (h3 : m.readKeys = n.readKeys) (hknown : ∀ x ∈ n.anytime, x ∈ n.known) (h : Between n a b) :
     Restores tables n.rewritten n.readKeys (.start n.name existing (aroundTables n tables)) ((startOf n moved tables).first m existing) a b := by
   intro hp
   unfold Start.first at hp
@@ -127,7 +127,7 @@ theorem first_kept {n m : RawNode} {tables : List Schema.Table} {moved : List St
         · obtain ⟨x, -, rfl⟩ := Option.map_eq_some_iff.1 (Option.mem_toList.1 hu)
           exact .inl rfl
         · exact .inr (besideTables_form hu).1
-      refine KeyKept.fewer (lose := true) (ha hc.1 hc.2) (lost_fewer (h t.name k (mayHave_start hk) e3 hc.2) rfl) fun r hr => ?_
+      refine KeyKept.fewer (lose := true) (ha hc.1 hc.2) (lost_fewer (h t.name k ((mayHave_start hk).elim id (hknown _)) e3 hc.2) rfl) fun r hr => ?_
       rw [hc.1] at hr; cases hr
   · obtain ⟨cols, hcols⟩ := columns_seen (n := n) (existing := existing) hv
     refine ⟨cols, hcols, ?_⟩
@@ -227,11 +227,11 @@ theorem faded_loses {fading : List String} {n : RawNode} (h : (fadingNode fading
 * `moved` — 更新した後の内容を読むノード
 * `b` — 場合。テーブルが在るかどうかと、全件更新かどうか
 * `w` — その場合のスクリプト -/
-theorem chosen_first {desk : String → Desk} {raw : RawNode} {tables : List Schema.Table} {moved : List String} {b : GoogleSql.Core.Branch} {w : Script}
+theorem chosen_first {desk : String → Desk} {raw : RawNode} (hk : ∀ x ∈ raw.anytime, x ∈ raw.known) {tables : List Schema.Table} {moved : List String} {b : GoogleSql.Core.Branch} {w : Script}
     (h : Chosen desk tables moved raw b w) : AskedFirst tables raw w := by
   cases h with
-  | table | create | update | refresh => exact ⟨first_asserts, id, commands_lead first_asserts, fun _ _ => first_kept rfl rfl rfl⟩
-  | first | again => exact ⟨first_asserts, faded_loses, commands_lead first_asserts, fun _ _ => first_kept rfl rfl rfl⟩
+  | table | create | update | refresh => exact ⟨first_asserts, id, commands_lead first_asserts, fun _ _ => first_kept rfl rfl rfl hk⟩
+  | first | again => exact ⟨first_asserts, faded_loses, commands_lead first_asserts, fun _ _ => first_kept rfl rfl rfl hk⟩
 
 /-- **Every key that can be there is asked before the first statement, unless a listed premise covers it.**
 
@@ -259,6 +259,6 @@ theorem step_keys_first {sha : ByteArray → String} {i : StepInput} {format : C
   cases hr.symm.trans hr'
   obtain ⟨rep', ds, cs, h1, h2, h3, -⟩ := step_passes h
   cases hr.symm.trans h1
-  exact ⟨rep, ds, cs, hr, h2, h3, fun raw hraw => ⟨Adapter.watched_entries hrec hraw, fun _ _ _ _ hc => chosen_first hc⟩⟩
+  exact ⟨rep, ds, cs, hr, h2, h3, fun raw hraw => ⟨Adapter.watched_entries hrec hraw, fun _ _ _ _ hc => chosen_first (Adapter.known_entries hrec hraw) hc⟩⟩
 
 end Flowtract.Translate

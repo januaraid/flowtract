@@ -135,7 +135,7 @@ def setsDataset (ts : List String) : Bool := ts.any fun t => (wordsOf t).any (·
 
 意味: 要素かノードの送る文 `texts` の字面が使うもの。定数だけから作る `EXECUTE IMMEDIATE` の文も読む。文がデータセットを決めうるなら、1 つの部分だけの名前も、プロジェクトの作るものでありうる（`.answered`）とする。 -/
 def usesOfTexts (texts : List String) : List Made :=
-  let texts := withImmediate 3 texts
+  let texts := withImmediate immediateDepth texts
   let os := texts.flatMap usesIn
   if setsDataset texts then os.map fun | .routine f => if (GoogleSql.routineParts f).length = 1 then .answered f else .routine f | o => o else os
 
@@ -199,7 +199,7 @@ counts wherever it stands, if its end is the end of a name the project makes a f
 意味: 要素の文のどこかに書かれた名前のうち、プロジェクトの作る関数か手続きを指しうるもの。1 つの部分だけの名前は、文がデータセットを決めうるときだけ。 -/
 def Writer.mayCall (ends : Option (Std.HashSet String)) (x : Writer) : List Made :=
   if ends.any (·.isEmpty) then [] else
-    let texts := withImmediate 3 (x.texts ++ x.bodies)
+    let texts := withImmediate immediateDepth (x.texts ++ x.bodies)
     let alone := setsDataset texts
     (texts.flatMap fun t => (nameStarts false (wordsOf t)).filterMap fun ws => (pathAt ws).bind fun (n, _) =>
       let ps := GoogleSql.routineParts n
@@ -273,34 +273,12 @@ def Before (nodes : List RawNode) (n : RawNode) (x : Maker) : Prop :=
 A node can make an object itself and use it. Then the names of the nodes say nothing, and the places of the statements decide. The places are those of `RawNode.runs`, for every kind of run. -/
 
 /-- 意味: SQL の文字列の文を、送る順に並べたもの。1 つの要素は、1 つの文と、その中の、定数だけから作る `EXECUTE IMMEDIATE` の文（`keyStatements`）の、語の並び。 -/
-def sentAt (t : String) : List (List (List Word)) := (keyStatements 3 t).map (·.2)
-
-/-- 意味: 前の語が `before` の所から、スクリプトの文が始まりうること。`none` は、`;` の後か、文字列の始まり。 -/
-def mayBegin (before : Option Word) : Bool := before.all fun w => w == .sign ':' || ["then", "else", "do", "loop", "repeat", "begin"].any (w.is ·)
-
-/-- **Never too few.** A statement can begin only where `mayBegin` says, `IF` as a statement has a `THEN`, `WHILE` and `FOR` a `DO` before the next `;`. A CASE that is an expression ends with END as well.
-
-意味: 前の語 `before` と後の語 `after` に挟まれた語 `w` が、`END` で終わる部分を始めうること。`.` の後の語は、名前である。 -/
-def opens (before : Option Word) (w : Word) (after : List Word) : Bool :=
-  before != some (.sign '.') && !before.any (·.is "end") && (w.is "begin" || w.is "case" || mayBegin before &&
-    (w.is "loop" || w.is "repeat" || w.is "if" && after.any (·.is "then") || (w.is "while" || w.is "for") && after.any (·.is "do")))
-
-/-- 意味: 1 つの文の語の並びの後の、開いたままの、`END` で終わる部分の数。`d` は、並びの前の数、`before` は、直前の語。多く数えることはあっても、少なく数えることは無い（`BEGIN TRANSACTION` も数える）。 -/
-def openBlocks : (d : Nat) → (before : Option Word) → List Word → Nat
-  | d, _, [] => d
-  | d, before, w :: ws => openBlocks (if w.is "end" && before != some (.sign '.') then d - 1 else if opens before w ws then d + 1 else d) (some w) ws
+def sentAt (t : String) : List (List (List Word)) := (keyStatements immediateDepth t).map (·.2)
 
 /-- **The body of a procedure runs when it is called.** Its statements get a second place, after all others, because the place of the call is not looked for.
 
-意味: 文の並びのうち、手続きの本体の中の文。`d` は、いま居る本体の、開いたままの数で、0 なら本体の外。 -/
-def bodiesIn : (d : Nat) → List (List (List Word)) → List (List (List Word))
-  | _, [] => []
-  | 0, g :: r =>
-    if g.any (·.any (·.is "procedure")) then
-      let g := g.map (·.dropWhile (!·.is "begin"))
-      g :: bodiesIn (openBlocks 0 none (g.headD [])) r
-    else bodiesIn 0 r
-  | d + 1, g :: r => g :: bodiesIn (openBlocks (d + 1) none (g.headD [])) r
+意味: 文の並びのうち、手続きの本体の中の文（`bodyStatements`）。手続きを作る文は、`BEGIN` から残す。`d` は、いま居る本体の、開いたままの数で、0 なら本体の外。 -/
+def bodiesIn (d : Nat) (gs : List (List (List Word))) : List (List (List Word)) := bodyStatements id (·.map (·.dropWhile (!·.is "begin"))) d gs
 
 /-- The second procedure and the function stand outside the bodies; a condition and a CASE end nothing. -/
 example : (bodiesIn 0 (sentAt "create procedure d.p() begin if a then select case when b then 1 end; end if; select 2; end; create function d.f() as (1); create procedure d.q() begin select 3; end; call d.p()")).map
@@ -799,14 +777,14 @@ def Reads (nodes : List RawNode) (n : RawNode) (b : String) : Prop := Reached (n
 /-- 意味: プロジェクトのノードが、宣言された依存（順序だけのものを含む）で直接に待つことの並び。待たれるものと、待つノードの名前の組。 -/
 def waitedBy (nodes : List RawNode) : List (String × String) := nodes.flatMap fun n => n.behind.map (·, n.name)
 
-/-- 意味: プロジェクトのどのノードについても順を答えるための表。1 度だけ作る。`links` は、待つもの、`back` は、待たれるものから待つノードへの表、`makers` は、要素の名前から、その要素のノードの名前への表。 -/
-structure Turns where
+/-- 意味: プロジェクトのどのノードについても順を答えるための表。鍵のための、要素どうしの順（`turnsOf`）とは、見る側が違う。1 度だけ作る。`links` は、待つもの、`back` は、待たれるものから待つノードへの表、`makers` は、要素の名前から、その要素のノードの名前への表。 -/
+structure NodeTurns where
   links : Links
   back : Std.HashMap String (List String)
   size : Nat
   makers : List (String × String)
 
-def Turns.of (nodes : List RawNode) : Turns :=
+def NodeTurns.of (nodes : List RawNode) : NodeTurns :=
   ⟨waitLinks nodes, edges (waitedBy nodes), nodes.length, nodes.map fun m => (m.origin, m.name)⟩
 
 /-- 意味: ノード 1 つから見た順。`before` は、それが待つもののすべて、`after` は、それを待つノードだけからなる要素の名前。 -/
@@ -815,7 +793,7 @@ structure Around where
   after : Std.HashSet String
 
 /-- 意味: ノード `n` から見た順。いくつかのノードからなる要素は、そのどれもが `n` を待つときだけ、後とする。 -/
-def Turns.at (t : Turns) (n : RawNode) : Around :=
+def NodeTurns.at (t : NodeTurns) (n : RawNode) : Around :=
   let later := reached t.back (t.size + 1) [n.name] {}
   ⟨t.links.from n.behind, (t.makers.filter fun m => !later.contains m.2).foldl (fun s m => s.erase m.1) (Std.HashSet.ofList ((t.makers.filter fun m => later.contains m.2).map (·.1)))⟩
 
@@ -852,22 +830,22 @@ private theorem mem_erased {x : String} : ∀ {l : List (String × String)} {s :
 * `nodes` — プロジェクトのノード
 * `n` — 見るノード
 * `x` — 要素 -/
-theorem turn_after {nodes : List RawNode} {n : RawNode} {x : Writer} (h : turnOf ((Turns.of nodes).at n) x = .after) : After nodes n x := by
-  have h : (x.last || ((Turns.of nodes).at n).after.contains x.name) = true := by
-    cases hc : x.last || ((Turns.of nodes).at n).after.contains x.name with
+theorem turn_after {nodes : List RawNode} {n : RawNode} {x : Writer} (h : turnOf ((NodeTurns.of nodes).at n) x = .after) : After nodes n x := by
+  have h : (x.last || ((NodeTurns.of nodes).at n).after.contains x.name) = true := by
+    cases hc : x.last || ((NodeTurns.of nodes).at n).after.contains x.name with
     | true => rfl
     | false => simp only [turnOf, hc, Bool.false_eq_true, ite_false] at h; split at h; cases h; split at h <;> cases h
   simp only [Bool.or_eq_true, Std.HashSet.contains_iff_mem] at h
   refine h.imp id fun h => ?_
   obtain ⟨h1, h2⟩ := mem_erased h
   have h1 : x.name ∈ ((nodes.map fun m => (m.origin, m.name)).filter fun m => (reached (edges (waitedBy nodes)) (nodes.length + 1) [n.name] {}).contains m.2).map (·.1) := by
-    simpa [Turns.of] using h1
+    simpa [NodeTurns.of] using h1
   obtain ⟨k, hk, e⟩ := List.mem_map.1 h1
   obtain ⟨m, hm, rfl⟩ := List.mem_map.1 (List.mem_filter.1 hk).1
   refine ⟨⟨m, hm, e⟩, fun m hm e => ?_⟩
   have h3 : (reached (edges (waitedBy nodes)) (nodes.length + 1) [n.name] {}).contains m.name = true := by
     refine Bool.not_eq_false _ ▸ fun hc => h2 (m.origin, m.name) (List.mem_filter.2 ⟨List.mem_map_of_mem hm, ?_⟩) e
-    simpa [Turns.of] using hc
+    simpa [NodeTurns.of] using hc
   exact waitedBy_waits (reached_sound _ _ _ (fun a ha => .inl (List.mem_singleton.1 ha)) (by simp) _ h3)
 
 /-- 意味: 使うものを、`n` の依存閉包に入らない要素が作ることについて、外で確認する事実。 -/
@@ -940,15 +918,6 @@ private theorem index_kept {y : Writer × List Word} {k : List Char} : ∀ {l : 
       · exact .inl (keys_kept (.inr ⟨rfl, by simpa using hk⟩))
       · exact .inr ⟨h, hk⟩
 
-theorem anyPlace_some {f : List Word → Word → List Word → Bool} : ∀ {b ws : List Word}, anyPlace f b ws = true → ∃ a, ∃ w ∈ ws, ∃ c, f a w c = true
-  | _, [], h => by cases h
-  | b, w :: ws, h => by
-    simp only [anyPlace, Bool.or_eq_true] at h
-    rcases h with h | h
-    · exact ⟨_, w, List.mem_cons_self, _, h⟩
-    · obtain ⟨a, v, hv, c, h⟩ := anyPlace_some h
-      exact ⟨a, v, List.mem_cons_of_mem _ hv, c, h⟩
-
 /-- **The table of the search loses nobody.**
 
 題名: 要素の送る文のどこかに、テーブルに書きうる所があれば、書く要素を探す表は、その要素を答える
@@ -1011,8 +980,8 @@ def writersBeside (writers : List Writer) (nodes : List RawNode) (closure inputs
   let mine := nodes.filter fun n => closure.contains n.name
   let seen := Std.HashSet.ofList (mine.map (·.origin))
   let some := Std.HashSet.ofList (nodes.map (·.origin))
-  let index := mentions writers
-  let turns := Turns.of nodes
+  let index := mentions (senders writers)
+  let turns := NodeTurns.of nodes
   let who := ((Std.HashSet.ofList (inputs ++ mine.flatMap fun n => n.name :: n.beside)).toList.map fun t => (t, (writersOf index t).reverse)).filter (!·.2.isEmpty)
   let table := Std.HashMap.ofList who
   let ins := inputs.filter table.contains
@@ -1059,9 +1028,9 @@ theorem namesOnce_mem {ws : List Writer} {x : Writer} (h : x ∈ ws) : x.name �
 * `writers` — 成果物のすべての要素が送る SQL
 * `nodes` — プロジェクトのノード
 * `closure`、`inputs`、`reader` — 閉包のノードの名前、外部の入力の名前、対象を実行の後に読む者の名前
-* `x` — 要素。例: `INSERT INTO p.raw.log` を送る操作
+* `x` — 要素か、要素の作る手続きを呼ぶもの（`senders`）。例: `INSERT INTO p.raw.log` を送る操作
 * `t` — それが書くテーブル。例: `p.raw.log` -/
-theorem writersBeside_all {writers : List Writer} {nodes : List RawNode} {closure inputs : List String} {reader : String} {x : Writer} (hx : x ∈ writers) {t : String} (hw : x.writes t = true)
+theorem writersBeside_all {writers : List Writer} {nodes : List RawNode} {closure inputs : List String} {reader : String} {x : Writer} (hx : x ∈ senders writers) {t : String} (hw : x.writes t = true)
     (hc : ∀ m ∈ nodes, m.name ∈ closure → m.origin ≠ x.name) :
     (t ∈ inputs → ∃ b, (reader, b) ∈ writersBeside writers nodes closure inputs reader ∧ b.table = t ∧ x.name ∈ b.before) ∧
     ∀ n ∈ nodes, n.name ∈ closure → t ∈ inputs ∨ t = n.name → After nodes n x ∨ ∃ b, (n.name, b) ∈ writersBeside writers nodes closure inputs reader ∧ b.table = t ∧ x.name ∈ b.before ++ b.perhaps := by
@@ -1071,13 +1040,13 @@ theorem writersBeside_all {writers : List Writer} {nodes : List RawNode} {closur
     obtain ⟨m, hm, e⟩ := List.mem_map.1 h
     obtain ⟨h1, h2⟩ := List.mem_filter.1 hm
     exact hc m h1 (by simpa using h2) e
-  have found : ∀ {ts : List String}, t ∈ ts → ∃ l, (Std.HashMap.ofList (((Std.HashSet.ofList ts).toList.map fun t => (t, (writersOf (mentions writers) t).reverse)).filter (!·.2.isEmpty)))[t]? = some l ∧ x ∈ l := by
+  have found : ∀ {ts : List String}, t ∈ ts → ∃ l, (Std.HashMap.ofList (((Std.HashSet.ofList ts).toList.map fun t => (t, (writersOf (mentions (senders writers)) t).reverse)).filter (!·.2.isEmpty)))[t]? = some l ∧ x ∈ l := by
     intro ts ht
-    have hl : x ∈ (writersOf (mentions writers) t).reverse := List.mem_reverse.2 (writersOf_all hx hw)
+    have hl : x ∈ (writersOf (mentions (senders writers)) t).reverse := List.mem_reverse.2 (writersOf_all hx hw)
     refine ⟨_, Std.HashMap.getElem?_ofList_of_mem (beq_self_eq_true t) ?_ (List.mem_filter.2 ⟨List.mem_map_of_mem (by simpa using ht), ?_⟩), hl⟩
     · refine List.Pairwise.filter _ (List.pairwise_map.2 ?_)
       exact Std.HashSet.distinct_toList.imp fun h => h
-    · cases e : (writersOf (mentions writers) t).reverse with
+    · cases e : (writersOf (mentions (senders writers)) t).reverse with
       | nil => rw [e] at hl; cases hl
       | cons => rfl
   constructor
@@ -1095,21 +1064,21 @@ theorem writersBeside_all {writers : List Writer} {nodes : List RawNode} {closur
       rcases ht with ht | rfl
       · exact List.mem_append_left _ ht
       · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨n, hmine, List.mem_cons_self⟩))
-    by_cases ha : turnOf ((Turns.of nodes).at n) x = .after
+    by_cases ha : turnOf ((NodeTurns.of nodes).at n) x = .after
     · exact .inl (turn_after ha)
     right
     have hts : t ∈ ((inputs.filter (Std.HashMap.ofList (((Std.HashSet.ofList (inputs ++ (nodes.filter fun n => closure.contains n.name).flatMap fun n => n.name :: n.beside)).toList.map fun t =>
-        (t, (writersOf (mentions writers) t).reverse)).filter (!·.2.isEmpty))).contains) ++ n.beside ++
+        (t, (writersOf (mentions (senders writers)) t).reverse)).filter (!·.2.isEmpty))).contains) ++ n.beside ++
         if (Std.HashMap.ofList (((Std.HashSet.ofList (inputs ++ (nodes.filter fun n => closure.contains n.name).flatMap fun n => n.name :: n.beside)).toList.map fun t =>
-        (t, (writersOf (mentions writers) t).reverse)).filter (!·.2.isEmpty))).contains n.name then [n.name] else []).eraseDups := by
+        (t, (writersOf (mentions (senders writers)) t).reverse)).filter (!·.2.isEmpty))).contains n.name then [n.name] else []).eraseDups := by
       refine List.mem_eraseDups.2 ?_
       rcases ht with ht | rfl
       · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_filter.2 ⟨ht, by rw [Std.HashMap.contains_eq_isSome_getElem?, hl]; rfl⟩))
       · refine List.mem_append_right _ ?_
         rw [Std.HashMap.contains_eq_isSome_getElem?, hl]
         exact List.mem_singleton.2 rfl
-    have hturn : ∀ {turns : List Turn}, turns.contains (turnOf ((Turns.of nodes).at n) x) = true →
-        x.name ∈ turning ((Turns.of nodes).at n) n (Std.HashSet.ofList ((nodes.filter fun n => closure.contains n.name).map (·.origin))) turns l := fun h =>
+    have hturn : ∀ {turns : List Turn}, turns.contains (turnOf ((NodeTurns.of nodes).at n) x) = true →
+        x.name ∈ turning ((NodeTurns.of nodes).at n) n (Std.HashSet.ofList ((nodes.filter fun n => closure.contains n.name).map (·.origin))) turns l := fun h =>
       namesOnce_mem (List.mem_filter.2 ⟨hxl, by rw [hseen, h, Bool.not_false, Bool.and_true, Bool.and_true]; exact bne_iff_ne.2 (hc n hn hnc).symm⟩)
     unfold writersBeside
     refine ⟨?b, List.mem_append_right _ (List.mem_flatMap.2 ⟨n, hmine, ?h1⟩), ?h2⟩
@@ -1125,13 +1094,13 @@ theorem writersBeside_all {writers : List Writer} {nodes : List RawNode} {closur
       by_cases hm : x.name ∈ known
       · exact .inr hm
       · refine .inl (List.mem_filter.2 ⟨hturn ?_, by simpa using hm⟩)
-        cases hq : turnOf ((Turns.of nodes).at n) x with
+        cases hq : turnOf ((NodeTurns.of nodes).at n) x with
         | first | ordered => decide
         | after => exact absurd hq ha
         | unknown =>
           refine absurd (hk ▸ List.mem_filter.2 ⟨hturn (by rw [hq]; decide), ?_⟩) hm
-          have : ((Turns.of nodes).at n).before.contains x.name = false := by
-            cases hb : ((Turns.of nodes).at n).before.contains x.name with
+          have : ((NodeTurns.of nodes).at n).before.contains x.name = false := by
+            cases hb : ((NodeTurns.of nodes).at n).before.contains x.name with
             | false => rfl
             | true => simp only [turnOf, hb, ite_true] at hq; split at hq <;> cases hq
           rw [this]; rfl
@@ -1219,8 +1188,8 @@ def makerWarnings (writers : List Writer) (sources : List String) (nodes : List 
   let made := indexOf ms (Std.HashSet.ofList (users.flatMap (·.2) ++ ms.flatMap (·.uses))).toList
   let unclear := writers.filter (·.unclear)
   let inputs := Std.HashSet.ofList sources
-  let index := mentions writers
-  let turns := Turns.of nodes
+  let index := mentions (senders writers)
+  let turns := NodeTurns.of nodes
   let tables := (Std.HashSet.ofList (users.flatMap fun u => u.1.name :: u.1.declaredDeps)).toList
   let written := Std.HashMap.ofList (tables.map fun t =>
     let own := nodes.filterMap fun n => if n.name == t then some n.origin else none
@@ -1270,7 +1239,7 @@ theorem makers_told (writers : List Writer) (sources : List String) {nodes : Lis
     unfold makerWarnings
     obtain ⟨y, hy, e⟩ := mem_strangers (n := n) (before := (readLinks nodes).from n.waitsFor) (List.mem_map_of_mem (f := Maker.entry) (Index.mem_of
       (indexOf (makers writers nodes) (Std.HashSet.ofList ((nodes.map fun n : RawNode => (n, n.usesShown writers nodes)).flatMap (·.2) ++ (makers writers nodes).flatMap (·.uses))).toList) makers_lists hx hm)) ho hb
-    exact ⟨turnOf ((Turns.of nodes).at n) y, List.mem_flatMap.2 ⟨_, hu, List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨o, mem_usedOf _ makers_lists hs, List.mem_map.2 ⟨y, hy, by rw [e]; rfl⟩⟩))⟩⟩
+    exact ⟨turnOf ((NodeTurns.of nodes).at n) y, List.mem_flatMap.2 ⟨_, hu, List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨o, mem_usedOf _ makers_lists hs, List.mem_map.2 ⟨y, hy, by rw [e]; rfl⟩⟩))⟩⟩
   · intro hw hc
     obtain ⟨y, hy, e⟩ := mem_strangers (n := n) (before := (readLinks nodes).from n.waitsFor) (List.mem_filter.2 ⟨hw, hc⟩) ho hb
     have he : x.entry.name ∈ (strangers ((readLinks nodes).from n.waitsFor) n (writers.filter (·.unclear))).map (·.name) := List.mem_map.2 ⟨y, hy, e⟩
@@ -1294,13 +1263,13 @@ theorem makers_told (writers : List Writer) (sources : List String) {nodes : Lis
 * `n` — 読むか作るノード
 * `x` — 書く要素。例: `INSERT INTO p.raw.log` を送る操作
 * `t` — テーブル。例: `p.raw.log`。`hm`: `x` は、`t` という名前のノードの要素ではない -/
-theorem written_told {writers : List Writer} {sources : List String} {nodes : List RawNode} {n : RawNode} (hn : n ∈ nodes) {x : Writer} (hx : x ∈ writers) {t : String}
+theorem written_told {writers : List Writer} {sources : List String} {nodes : List RawNode} {n : RawNode} (hn : n ∈ nodes) {x : Writer} (hx : x ∈ senders writers) {t : String}
     (ht : t ∈ n.name :: n.declaredDeps) (hs : n.beside.contains t = false) (hw : x.writes t = true) (hm : ∀ m ∈ nodes, m.name = t → m.origin ≠ x.name) (ho : x.name ≠ n.origin) (hb : ¬Reads nodes n x.name) :
     ∃ turn, writtenWarning n t x.name (sources.contains t) turn ∈ makerWarnings writers sources nodes := by
   have hu := List.mem_map_of_mem (f := fun n : RawNode => (n, n.usesShown writers nodes)) hn
   have hb : ((readLinks nodes).from n.waitsFor).contains x.name = false := by
     rw [← Bool.not_eq_true, Std.HashSet.contains_iff_mem]; exact fun h => hb (from_reached h)
-  have hf : x ∈ (writersOf (mentions writers) t).filter fun x => !(nodes.filterMap fun n => if n.name == t then some n.origin else none).contains x.name := by
+  have hf : x ∈ (writersOf (mentions (senders writers)) t).filter fun x => !(nodes.filterMap fun n => if n.name == t then some n.origin else none).contains x.name := by
     refine List.mem_filter.2 ⟨writersOf_all hx hw, ?_⟩
     rw [Bool.not_eq_true', Bool.eq_false_iff, ne_eq, List.contains_iff_mem]
     intro h
@@ -1310,11 +1279,11 @@ theorem written_told {writers : List Writer} {sources : List String} {nodes : Li
     · cases h2
   obtain ⟨y, hy, e⟩ := mem_strangers hf ho hb
   have hts : t ∈ ((n.name :: n.declaredDeps).filter fun t => !n.beside.contains t).eraseDups := List.mem_eraseDups.2 (List.mem_filter.2 ⟨ht, by rw [hs]; rfl⟩)
-  refine ⟨turnOf ((Turns.of nodes).at n) y, ?_⟩
+  refine ⟨turnOf ((NodeTurns.of nodes).at n) y, ?_⟩
   unfold makerWarnings
   refine List.mem_flatMap.2 ⟨_, hu, List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_flatMap.2 ⟨t, hts, List.mem_map.2 ⟨y, ?_, ?_⟩⟩)))⟩
   · dsimp only
-    rw [Std.HashMap.getD_ofList_of_mem (v := (writersOf (mentions writers) t).filter fun x => !(nodes.filterMap fun n => if n.name == t then some n.origin else none).contains x.name) (beq_self_eq_true t)
+    rw [Std.HashMap.getD_ofList_of_mem (v := (writersOf (mentions (senders writers)) t).filter fun x => !(nodes.filterMap fun n => if n.name == t then some n.origin else none).contains x.name) (beq_self_eq_true t)
       (List.pairwise_map.2 (Std.HashSet.distinct_toList.imp fun h => h)) (List.mem_map.2 ⟨t, ?_, rfl⟩)]
     · exact hy
     · rw [Std.HashSet.mem_toList, Std.HashSet.mem_ofList, List.contains_iff_mem]

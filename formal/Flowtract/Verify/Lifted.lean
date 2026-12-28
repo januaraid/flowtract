@@ -1,4 +1,4 @@
-import Flowtract.Verify.EndToEnd
+import Flowtract.Verify.RunMoments
 import Flowtract.Translate.Histories
 
 /-!
@@ -529,7 +529,10 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
 
 **`verified_run` for every history.** Nothing is supposed of a database of the goals: it is there for every way the inputs can change between the statements (`Delivered.History`), if what every
 statement finds keeps to the declarations. What stays a hypothesis is what is confirmed outside: the contracts, the capacity of the environment, the moment of the run, and the assumptions the
-requirement system states; they are said of the readings, each of which is what some statement found.
+requirement system states; they are said of the readings, each of which is what some statement found. The moments are asked for only of the statements the run executes
+(`Model.RunClockFits`). A requirement may name a moment of a statement that does not run, and `E` need not say anything sensible of it: so the conclusion is given for every world
+`E'` that is `E` for the statements of the run and meets the premises of the goals, and one is there that gives each other statement the moment of one that runs. Where `E` itself meets them,
+the conclusion holds of `E`.
 
 述べていないこと: `verified_run` と同じ。
 
@@ -543,6 +546,8 @@ requirement system states; they are said of the readings, each of which is what 
 * `F` — 読み取りの名前ごとに、その内容を持つデータベース
 * `k` — 実行する文の名前
 * `E` — 実行日と、外部の処理の答え
+* `E'` — この実行の文については `E` と同じで、実行しない文の時点も前提を満たす世界。`E` が満たすなら、`E` でもよい
+* `n`、`m` — 文の名前と、その時点を与える、この実行の文の名前
 * `res` — 許される結果
 * `p`、`rd` — 事後条件の命題と、その文の定義
 * `a`、`d` — 明示された前提の参照と、その定義 -/
@@ -553,11 +558,14 @@ theorem verified_history (i : Input) (L : Project) (hstep : step sha si = .done 
     ∃ F : FullTables U, i.translation.Holds c H F ∧ (∀ x ∈ i.model.amongAt c, F.kept x.1 = F.kept (chosen x.1)) ∧ (∀ t ∈ i.unread, ∀ k, F t.table = H k t.table) ∧
       (∀ t ∈ i.translation.inputs ++ i.translation.present c, ∃ k, i.translation.Finds c k ∧ F t.table = H k t.table) ∧
       (∀ a ∈ i.translation.readers.added, a.1 ∈ i.translation.inputs.map (·.table) → ∃ k, i.translation.Finds c k ∧ F a.2 = H k a.1) ∧
-      ∀ E, E.Conforms ((i.model.at c).contractsOf L.contracts) → (∀ E', E.Varies E' → ∀ st, (i.model.at c).Fits E' F.kept st) → (i.model.at c).ClockFits E →
-        (∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds (i.model.moment E) F.kept) →
+      ∀ E, (∀ E', E.Varies E' → ∀ st, (i.model.at c).Fits E' F.kept st) →
+        (E.Conforms ((i.model.at c).contractsOf L.contracts) → i.model.RunClockFits c E → ∃ E', E.SameAt E' (i.model.ran c) ∧ (∀ n, ∃ m ∈ i.model.ran c, E'.env n = E.env m) ∧
+          E'.Conforms ((i.model.at c).contractsOf L.contracts) ∧ (i.model.at c).ClockFits E') ∧
+        ∀ E', E.SameAt E' (i.model.ran c) → E'.Conforms ((i.model.at c).contractsOf L.contracts) → (i.model.at c).ClockFits E' →
+        (∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds (i.model.moment E') F.kept) →
         (∀ res, SqlRun sha si i.translation c E H res → ∃ t, res = .ok t) ∧
         ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧ SqlColumns i.translation i.translation.target rd.columns ∧
-          ∀ res, SqlRun sha si i.translation c E H res → ∃ t, res = .ok t ∧ @rd.post (i.model.moment E) F.kept t := by
+          ∀ res, SqlRun sha si i.translation c E H res → ∃ t, res = .ok t ∧ @rd.post (i.model.moment E') F.kept t := by
   have h' : Cli.exitCode (outcomeWith i L) = 0 := by
     rw [outcome_lib_irrelevant i L (libOf i.consts) hshape]; exact h
   have hd : deliverable i = true := by
@@ -576,7 +584,12 @@ theorem verified_history (i : Input) (L : Project) (hstep : step sha si = .done 
     simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq] at this
     exact this.1.2 u hu e
   obtain ⟨F, f1, f2, f3, f4, f6, f5⟩ := history_database hstep (hf.model h').typed hts hH hin chosen hc
-  exact ⟨F, f1, f3, f4, f6, f5, fun E e1 e2 e3 ha => (verified_run i L hstep hshape hf h c E F (f2 E e1 e2 e3) f1 ha).2⟩
+  refine ⟨F, f1, f3, f4, f6, f5, fun E e2 => ⟨fun e1 e3 => i.model.world_of_run e1 e3, fun E' g1 g3 g5 ha => ?_⟩⟩
+  obtain ⟨-, r1, r2⟩ := verified_run i L hstep hshape hf h c E' F (f2 E' g3 (i.model.fits_at g1 e2) g5) f1 ha
+  have moved : ∀ {res}, SqlRun sha si i.translation c E H res → SqlRun sha si i.translation c E' H res := fun hv => sqlRun_at (ts := i.unread) hstep g1 f1 hv
+  refine ⟨fun res hv => r1 res (moved hv), fun p hp hk => ?_⟩
+  obtain ⟨rd, h1, h2, h3⟩ := r2 p hp hk
+  exact ⟨rd, h1, h2, fun res hv => h3 res (moved hv)⟩
 
 /-! ## The whole input of a counterexample -/
 
