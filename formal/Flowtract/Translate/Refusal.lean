@@ -1061,9 +1061,11 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
       · cases h
       · split at h
         · cases h; exact hd e (List.mem_of_find?_eq_some he)
-        · split at h
-          · cases h; exact hd e (List.mem_of_find?_eq_some he)
+        · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.1 h
+          split at h
           · cases h
+          · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h
+            exact hd e (List.mem_of_find?_eq_some he)
     · unfold lateKey?
       exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
     · unfold hiddenKey?

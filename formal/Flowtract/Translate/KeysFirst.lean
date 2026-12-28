@@ -128,7 +128,9 @@ theorem first_kept {n m : RawNode} {tables : List Schema.Table} {moved : List St
         obtain ⟨pcols, hpc⟩ := columns_seen (n := n) (existing := existing) (hr r e)
         exact ⟨_, by dsimp only; rw [hpc]; rfl⟩
     obtain ⟨ask, hask⟩ := hq
-    obtain ⟨M, T, rs, hM, hT, hev⟩ := hp ask (List.mem_append_right _ (List.mem_filterMap.2 ⟨x, List.mem_eraseDups.2 hx, by rw [hcols]; exact hask⟩))
+    obtain ⟨M, T, rs, hM, hT, hev⟩ := hp ask (List.mem_append_right _ (List.mem_filterMap.2 ⟨x, List.mem_eraseDups.2 hx, by
+      show ((Scope.start n.name existing (aroundTables n tables)).columns? x.1).bind _ = _
+      rw [hcols]; exact hask⟩))
     exact GoogleSql.Tree.check_asked hM hask (fun n _ rows hr => hT n rows hr) hev
 
 /-! ## The delivered statements -/

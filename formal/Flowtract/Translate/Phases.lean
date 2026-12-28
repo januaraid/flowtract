@@ -694,7 +694,7 @@ def queryOnly (n : RawNode) : Bool := n.incremental.isNone && n.runs.onlyMain &&
 /-- 意味: コンパイル済みのクエリだけから変換するノードには、強制される列の契約が無い。 -/
 theorem queryOnly_contract {n : RawNode} (h : queryOnly n = true) : n.contract = [] := by
   simp only [queryOnly, Bool.and_eq_true, List.isEmpty_iff] at h
-  exact h.1.2
+  exact h.1.1.2
 
 /-- 意味: ノードの宣言に、更新も、NULL を許さない列も無いこと。論理ビューとマテリアライズドビューには行を書き込まないので、どちらの宣言も扱わない。 -/
 def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)

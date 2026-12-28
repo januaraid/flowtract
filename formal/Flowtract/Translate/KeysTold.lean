@@ -45,7 +45,7 @@ theorem strayKeys_outside {done : List Done} (h : keyFault? done = none) {x} (hx
   refine ⟨fun e he hm => ?_, fun r hr e he => ?_⟩
   · refine Classical.byContradiction fun hn => h4 (List.any_eq_true.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, by simpa using hn⟩)
   · rw [hr] at h5
-    exact Bool.eq_false_iff.2 fun hm => absurd (show (Option.any _ (some r)) = true from List.any_eq_true.2 ⟨e, he, hm⟩) (by rw [h5]; decide)
+    exact Bool.eq_false_iff.2 fun hm => absurd (List.any_eq_true.2 ⟨e, he, hm⟩) (by rw [show done.any (·.makes r.1) = false from h5]; decide)
 
 /-- 題名: ほかの要素が宣言するキーが、パイプラインの SQL が作るテーブルのものなら、そのテーブルを作るどのノードも、残る行がキーを守ることを確かめるか、そのキーが在りえない
 

@@ -1,4 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.KeysStand
+import Flowtract.GoogleSql.Tree.Script.Notes
+import Flowtract.GoogleSql.Tree.Script.Replace
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.KeysDeclared — a key that a statement declares is known from there on, until a statement can have ended it
@@ -107,7 +109,7 @@ theorem keysOf_within : ∀ {l : List (String × KeyFact)} {t gone over}, k ∈ 
             · cases h
           · cases h
         · exact rest (fun _ h => h) h
-      · exact rest (fun _ h => h) h
+      all_goals exact rest (fun _ h => h) h
 
 /-- A key that is there stays there whatever other names have been taken away behind it. -/
 theorem keysOf_widen : ∀ {l : List (String × KeyFact)} {t gone over gone' over'}, k ∈ keysOf known true t gone over l → k.name ∉ gone' → (∀ r, k.refers = some r → r.1 ∉ over') →
@@ -249,7 +251,14 @@ theorem keysOf_append {xs : List (String × KeyFact)} (hx : ∀ x ∈ xs, x.2 = 
         · refine List.mem_append_left _ ?_
           cases l with
           | nil => cases h
-          | cons y l => exact h
+          | cons y l =>
+            obtain ⟨m, g⟩ := y
+            cases g with
+            | key a b =>
+              cases a <;> cases b <;> first
+                | cases h; done
+                | (generalize cols.bind (columnsAt? · places) = c at h ⊢; cases c <;> exact h)
+            | _ => cases h
         · exact List.mem_append_right _ (keysOf_append hx h)
       | key m b =>
         cases b with
@@ -267,17 +276,19 @@ theorem hasKey_from {n : Option String} : ∀ {l : List (String × KeyFact)} {t}
     unfold hasKey? at h
     split at h
     · exact rest h
-    · split at h
-      · cases h
-      · cases h
-      · exact rest h
-      · split at h
-        · rename_i b _ e
-          cases b with
-          | none => cases h
-          | some cs => exact ⟨m, cs, by rw [e]; exact List.mem_cons_self⟩
-        · exact rest h
-      · exact rest h
+    cases f with
+    | fresh => cases h
+    | unsure => cases h
+    | took => exact rest h
+    | refers => exact rest h
+    | touched => exact rest h
+    | key a b =>
+      dsimp only at h
+      split at h
+      · rename_i e
+        cases b with
+        | none => cases h
+        | some cs => exact ⟨m, cs, by rw [e]; exact List.mem_cons_self⟩
       · exact rest h
 
 /-! ## One statement -/
@@ -306,6 +317,20 @@ theorem stepped {q : Option Bool} {n : Option String} {cs : List String} {what :
     · cases h; exact .inr rfl
     · cases h
 
+/-- A foreign key without a name and one with a name are followed by the same fact about the table it refers to. -/
+theorem owed_ok {n : String} {cs : List String} {w : ReadRefusal} {b : Bool} {y : V (List (String × KeyFact))} {f : String × KeyFact}
+    (h : (if n = "" then (if b = true then (do let ks ← .ok ((name, .key (some "") (some cs)) :: ks); .ok (f :: ks)) else (do let ks ← refuse w; .ok (f :: ks)))
+      else (do let ks ← y; .ok (f :: ks)) : V (List (String × KeyFact))) = .ok ks') :
+    ∃ l, ((n = "" ∧ l = (name, .key (some "") (some cs)) :: ks) ∨ (n ≠ "" ∧ y = .ok l)) ∧ f :: l = ks' := by
+  split at h
+  · rename_i e
+    split at h
+    · cases h; exact ⟨_, .inl ⟨e, rfl⟩, rfl⟩
+    · cases h
+  · rename_i e
+    obtain ⟨l, h1, h2⟩ := bind_ok.1 h
+    cases h2; exact ⟨l, .inr ⟨e, h1⟩, rfl⟩
+
 theorem keyStep_kept {a : RawAction} (h : keyStep name cols seen ks a = .ok ks') (hk : k ∈ keysOf known true t [] [] ks) (hn : ¬ a.MayEnd name t k) : k ∈ keysOf known true t [] [] ks' := by
   have one {q n cs what ks'} (h : keyStep.step name q ks n cs what = .ok ks') : k ∈ keysOf known true t [] [] ks' := by
     rcases stepped h with ⟨rfl, -⟩ | rfl
@@ -322,13 +347,10 @@ theorem keyStep_kept {a : RawAction} (h : keyStep name cols seen ks a = .ok ks')
     · dsimp only at h
       split at h
       · cases h
-      · obtain ⟨l, h1, h2⟩ := bind_ok.1 h
-        cases h2
+      · obtain ⟨l, h1, rfl⟩ := owed_ok h
         refine keysOf_cons ?_ spares_refers
-        split at h1
-        · split at h1
-          · cases h1; exact keysOf_cons hk spares_key
-          · cases h1
+        rcases h1 with ⟨-, rfl⟩ | ⟨-, h1⟩
+        · exact keysOf_cons hk spares_key
         · exact one h1
   · rename_i q n
     dsimp only at h
@@ -365,8 +387,7 @@ theorem keyStep_added {q : Option Bool} {r : RawKey} {tb : Option RawLike} (h : 
     dsimp only at h
     split at h
     · cases h
-    · obtain ⟨l, h3, h4⟩ := bind_ok.1 h
-      cases h4
+    · obtain ⟨l, h3, rfl⟩ := owed_ok h
       have done {l} (e : l = (name, KeyFact.key (some (String.ofList (LetterCase.letterKey (n.getD "")))) (some cs)) :: ks) :
           (⟨some (String.ofList (LetterCase.letterKey (n.getD ""))), cs, some ((t.2.2.or t.1).getD "", ps.map (·.1))⟩ : TableKey) ∈
             keysOf known true name [] [] ((name, .refers ((t.2.2.or t.1).getD "") places (cs.map fun c => (cols.find? fun x => sameColumn x.1 c).bind (·.2)) (seen ((t.2.2.or t.1).getD ""))) :: l) := by
@@ -374,11 +395,8 @@ theorem keyStep_added {q : Option Bool} {r : RawKey} {tb : Option RawLike} (h : 
         rw [h1]
         unfold keysOf
         simp [h2, KeyFact.ends]
-      split at h3
-      · split at h3
-        · rename_i e _
-          cases h3; exact .inl (done (by rw [e]))
-        · cases h3
+      rcases h3 with ⟨e, rfl⟩ | ⟨-, h3⟩
+      · exact .inl (done (by rw [e]))
       · rcases stepped h3 with ⟨-, h⟩ | rfl
         · exact .inr h
         · exact .inl (done rfl)
@@ -439,6 +457,20 @@ theorem rekeyed_kept {view gone : Bool} {actions : List RawAction} (h : s.rekeye
   split at h
   · cases h
   · exact keySteps_kept h hk hn
+
+theorem functionOf_keys {f : RawFunction} : Yields (fun r => r.2.keys = s.keys) (s.functionOf f) := by
+  have hr : ∀ {α : Type} {r : ReadRefusal} {k : α → V (List Command × Scope)}, Yields (fun r => r.2.keys = s.keys) ((refuse r : V α) >>= k) := fun _ h => by cases h
+  unfold Scope.functionOf notCovered
+  dsimp only
+  repeat' first
+    | with_reducible refine yields_ite (fun _ => ?_) fun _ => ?_
+    | with_reducible exact hr
+    | with_reducible refine yields_bind fun _ _ => ?_
+    | split
+  all_goals
+    intro y hy
+    cases hy
+  all_goals rfl
 
 /-- 題名: 文が消しえないキーは、文の後にも、在ると分かっているままである
 
@@ -505,7 +537,7 @@ theorem commands_kept {r : RawStmt} {place : Option String} {joined : List (Col 
       have hne : pathName c.1.1.2.1 ≠ t ∧ ∀ r, k.refers = some r → r.1 ≠ pathName c.1.1.2.1 := by
         by_cases hm : c.1.1.2.2.2 = "CREATE_IF_NOT_EXISTS"
         · have hl : s.lacks (pathName c.1.1.2.1) = true := by simpa [hm] using h2
-          exact ⟨fun e => by rw [e, hs.1] at hl; cases hl, fun r hr e => by rw [← e, hs.2 r hr] at hl; cases hl⟩
+          exact ⟨fun e => (by have := hs.1; rw [← e, hl] at this; cases this), fun r hr e => (by have := hs.2 r hr; rw [e, hl] at this; cases this)⟩
         · exact ⟨fun e => hn (.create hm (.inl e)), fun r hr e => hn (.create hm (.inr ⟨r, hr, e⟩))⟩
       refine keysOf_prepend (xs := _ ++ _) (l := _ :: _) (keysOf_cons hk (spares_made hne.1 hne.2)) fun y hy => ?_
       rcases List.mem_append.1 hy with hy | hy
@@ -516,13 +548,7 @@ theorem commands_kept {r : RawStmt} {place : Option String} {joined : List (Col 
         · cases hy
       · exact sparesW y hy
   | function =>
-    unfold RawStmt.commands Scope.functionOf at h
-    dsimp only at h
-    refine same ?_
-    repeat' first
-      | (cases h; rfl)
-      | (obtain ⟨_, _, h⟩ := bind_ok.1 h)
-      | split at h
+    exact same (functionOf_keys _ h)
   | drop o q path m =>
     unfold RawStmt.commands at h
     dsimp only at h
@@ -572,16 +598,24 @@ theorem commands_kept {r : RawStmt} {place : Option String} {joined : List (Col 
   | options path os quiet => exact rekeyed_kept (setOptions_keys h) hk fun a ha hm => by cases List.mem_singleton.1 ha; cases hm
 
 theorem combined_keys {as : List RawAction} (h : combined as = true) {q r tb} (ha : RawAction.addKey q r tb ∈ as) : as.all (·.only?.isSome) = true := by
+  have key {p : RawAction → Bool} (hp : p (.addKey q r tb) = false) (h : as.all p = true) : False := by
+    rw [List.all_eq_true] at h; exact absurd (h _ ha) (by rw [hp]; exact Bool.false_ne_true)
   unfold combined at h
-  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, List.all_eq_true] at h
-  refine List.all_eq_true.2 fun a hm => ?_
+  rw [Bool.and_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.or_eq_true] at h
   rcases h.2 with (((h | h) | h) | h) | h
-  · match as, h, ha, hm with
-    | [b], _, ha, hm => cases List.mem_singleton.1 ha; cases List.mem_singleton.1 hm; rfl
-  · cases h _ ha
-  · cases (h _ ha).1
-  · cases h _ ha
-  · have := h _ hm
+  · cases as with
+    | nil => cases ha
+    | cons b l =>
+      have hl : l = [] := List.eq_nil_of_length_eq_zero (by have := of_decide_eq_true h; rw [List.length_cons] at this; omega)
+      subst hl
+      rw [← List.mem_singleton.1 ha]
+      rfl
+  · exact (key (p := (·.isRename)) rfl h).elim
+  · exact (key (p := fun a => a.reshapes && !a.isRename) rfl h).elim
+  · exact (key (p := (·.annotates)) rfl h).elim
+  · rw [List.all_eq_true] at h
+    refine List.all_eq_true.2 fun a hm => ?_
+    have := h a hm
     cases a <;> first | rfl | cases this
 
 /-- The facts of the list that add a key come from the statements that name it. -/
@@ -613,13 +647,10 @@ theorem keyStep_named {a : RawAction} (h : keyStep name cols seen ks a = .ok ks'
     · dsimp only at h
       split at h
       · cases h
-      · obtain ⟨l, h1, h2⟩ := bind_ok.1 h
-        cases h2
+      · obtain ⟨l, h1, rfl⟩ := owed_ok h
         refine NewNamed.trans ?_ (.cons fun _ _ e => by cases e)
-        split at h1
-        · split at h1
-          · cases h1; exact .cons fun _ _ e => by cases e; exact .foreign
-          · cases h1
+        rcases h1 with ⟨e', rfl⟩ | ⟨-, h1⟩
+        · exact .cons fun _ _ e => by cases e; rw [← e']; exact .foreign
         · exact one .foreign h1
   · dsimp only at h
     split at h
@@ -860,13 +891,7 @@ theorem commands_named {r : RawStmt} {place : Option String} {joined : List (Col
           · cases h1 : c.source? <;> rw [h1] at e <;> cases e
         · exact .inl hy
   | function =>
-    unfold RawStmt.commands Scope.functionOf at h
-    dsimp only at h
-    refine same ?_
-    repeat' first
-      | (cases h; rfl)
-      | (obtain ⟨_, _, h⟩ := bind_ok.1 h)
-      | split at h
+    exact same (functionOf_keys _ h)
   | drop o q path m =>
     unfold RawStmt.commands at h
     dsimp only at h
@@ -947,7 +972,7 @@ theorem holdZone_keys {q : Stmt} {x : List Original × Scope} (h : s.holdZone q 
   · cases h
 
 /-- A call of a function that a contract describes in place of its code, and the words of an ASSERT, change nothing of a statement that makes a table or a key. -/
-theorem coded_same {env : Env} {node : String} {r : RawStmt} : (r.coded env node = r) ∨ ((∃ f, r = .function f) ∧ ∃ f, r.coded env node = .function f) := by
+theorem coded_or {env : Env} {node : String} {r : RawStmt} : (r.coded env node = r) ∨ ((∃ f, r = .function f) ∧ ∃ f, r.coded env node = .function f) := by
   cases r with
   | function f =>
     refine .inr ⟨⟨_, rfl⟩, ?_⟩
@@ -957,13 +982,8 @@ theorem coded_same {env : Env} {node : String} {r : RawStmt} : (r.coded env node
     all_goals exact ⟨_, rfl⟩
   | _ => exact .inl rfl
 
-theorem function_keys {f} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope} (h : (RawStmt.function f).commands s place joined = .ok x) : x.2.keys = s.keys := by
-  unfold RawStmt.commands Scope.functionOf at h
-  dsimp only at h
-  repeat' first
-    | (cases h; rfl)
-    | (obtain ⟨_, _, h⟩ := bind_ok.1 h)
-    | split at h
+theorem function_keys {f} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope} (h : (RawStmt.function f).commands s place joined = .ok x) : x.2.keys = s.keys :=
+  functionOf_keys _ h
 
 /-- 意味: 文を読んだ後の、キーについての事実は、読んだ文を実行した後のものか、文の前のままである。関数を定義する文では、前のままである。 -/
 theorem item_keysLeft {env : Env} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
@@ -972,64 +992,76 @@ theorem item_keysLeft {env : Env} {it : Script.Item} {m : Msg} {x : List Command
   dsimp only
   rw [unzoned_keys]
   have h := p.steps
+  obtain ⟨w, hw⟩ : ∃ w : List Original × Scope, w = (raw, z.2) := ⟨_, rfl⟩
+  have hz : z.2 = w.2 := by rw [hw]
+  rw [← hw] at h
+  rw [hz]
   have told {r : RawStmt} {joined y} (h1 : ((r.coded env s.target).told it.guesses).commands s it.place joined = .ok y) : (∃ y', r.commands s it.place joined = .ok y' ∧ y.2.keys = y'.2.keys) ∨ ((∃ f, r = .function f) ∧ y.2.keys = s.keys) := by
     obtain ⟨cs, h2, -⟩ := told_commands h1
-    rcases coded_same (env := env) (node := s.target) (r := r) with e | ⟨⟨f, rfl⟩, g, e⟩
+    rcases coded_or (env := env) (node := s.target) (r := r) with e | ⟨⟨f, rfl⟩, g, e⟩
     · rw [e] at h2; exact .inl ⟨_, h2, rfl⟩
-    · rw [e] at h2; exact .inr ⟨⟨f, rfl⟩, function_keys h2⟩
-  have stays (hk : ∀ ddl, it.kind ≠ .statement ddl) (e : z.2.keys = s.keys) :
-      (∀ r, it.Writes env s m r → (∃ joined y, r.commands s it.place joined = .ok y ∧ z.2.keys = y.2.keys) ∨ ((∃ f, r = .function f) ∧ z.2.keys = s.keys)) ∧ ((∀ r, ¬ it.Writes env s m r) → z.2.keys = s.keys) :=
+    · rw [e] at h2; exact .inr ⟨⟨f, rfl⟩, (functionOf_keys _ h2 : _)⟩
+  have stays (hk : ∀ ddl, it.kind ≠ .statement ddl) (e : w.2.keys = s.keys) :
+      (∀ r, it.Writes env s m r → (∃ joined y, r.commands s it.place joined = .ok y ∧ w.2.keys = y.2.keys) ∨ ((∃ f, r = .function f) ∧ w.2.keys = s.keys)) ∧ ((∀ r, ¬ it.Writes env s m r) → w.2.keys = s.keys) :=
     ⟨fun _ ⟨ddl, _, h, _⟩ => absurd h (hk ddl), fun _ => e⟩
   unfold Script.Item.steps at h
   dsimp only at h
-  split at h
-  case h_8 ddl hk =>
-    obtain ⟨⟨r, joined⟩, h0, h⟩ := bind_ok.1 h
-    obtain ⟨y, h1, h⟩ := bind_ok.1 h
-    obtain ⟨_, -, h⟩ := bind_ok.1 h
-    refine ⟨fun r' ⟨_, joined', _, h2⟩ => ?_, fun hn => absurd ⟨ddl, joined, hk, h0⟩ (hn r)⟩
-    cases h0.symm.trans h2
-    have e : z.2.keys = y.2.keys := congrArg (fun q : List Original × Scope => q.2.keys) (Except.ok.inj h).symm
-    rw [e]
-    exact (told h1).imp_left fun ⟨y', h3, h4⟩ => ⟨joined, y', h3, h4⟩
-  all_goals
-    rename_i hk
-    refine stays (fun _ e => by rw [hk] at e; cases e) ?_
-  · split at h
+  split at h <;> rename_i hk
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    split at h
     · exact setOf_keys h
     · cases h
-  · cases h; dsimp only; split <;> rfl
-  · cases h; rfl
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    cases h; dsimp only; split <;> rfl
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    cases h; rfl
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
     cases h
     obtain ⟨_, _, _, _, _, rfl⟩ := await_ok h1
     rfl
-  · split at h <;> (obtain ⟨_, _, h⟩ := bind_ok.1 h; cases h; rfl)
-  · cases h; exact unzoned_keys _
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    split at h <;> (obtain ⟨_, _, h⟩ := bind_ok.1 h; cases h; rfl)
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    cases h; exact unzoned_keys _
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     exact holdZone_keys h
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
+  · obtain ⟨⟨r, joined⟩, h0, h⟩ := bind_ok.1 h
+    obtain ⟨y, h1, h⟩ := bind_ok.1 h
+    obtain ⟨_, -, h⟩ := bind_ok.1 h
+    refine ⟨fun r' ⟨_, joined', _, h2⟩ => ?_, fun hn => absurd ⟨_, joined, hk, h0⟩ (hn r)⟩
+    cases h0.symm.trans h2
+    have e : w.2.keys = y.2.keys := congrArg (fun q : List Original × Scope => q.2.keys) (Except.ok.inj h).symm
+    rw [e]
+    exact (told h1).imp_left fun ⟨y', h3, h4⟩ => ⟨joined, y', h3, h4⟩
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     exact setOf_keys h
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    exact setOf_keys h
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     exact setOf_keys h
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    exact setOf_keys h
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     split at h
     · exact setOf_keys h
     · cases h
-  · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
     obtain ⟨_, _, _, hn, e⟩ := refilled_from h1
     cases h
