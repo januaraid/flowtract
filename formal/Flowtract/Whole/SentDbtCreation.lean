@@ -11,6 +11,7 @@ contract, in the two settings by which Flowtract has the columns compared. Every
 
 namespace Flowtract.Whole.Dbt
 
+open GoogleSql.Lex (lex)
 open Adapter (DbtUpdate Json RawNode Piece scriptText blankText endsStatement sentText)
 
 /-! ## A script of dbt and one of Flowtract -/
@@ -20,9 +21,9 @@ def Part.sent : Part → String
   | .raw s => s ++ "\n"
   | .statement s => s ++ ";\n"
 
-/-- 意味: 引用符と注釈が閉じていて、書かれたまま置かれるものは `;` で終わること。 -/
+/-- 意味: 書かれたまま置かれるものは、引用符と `/*` が閉じていて `;` で終わること。文は、引用符と注釈が閉じていること。 -/
 def Part.Closed : Part → Prop
-  | .raw s => Whole s ∧ endsStatement s = true
+  | .raw s => endsStatement s = true
   | .statement s => Whole s
 
 theorem script_sent (ps : List Part) : script ps = String.join (ps.map Part.sent) := by
@@ -30,7 +31,7 @@ theorem script_sent (ps : List Part) : script ps = String.join (ps.map Part.sent
 
 theorem part_finished {p : Part} (h : p.Closed) : Finished p.sent ∧ SameScript p.sent p.text := by
   cases p with
-  | raw s => exact ⟨finished_line h.1 h.2, by unfold SameScript Part.sent Part.text; rw [(core_line h.1).2]⟩
+  | raw s => exact ⟨finished_line (unopened_ends h) h, by unfold SameScript Part.sent Part.text; rw [(core_line (unopened_ends h)).2.1]⟩
   | statement s => simpa [Part.sent, Part.text] using ended (g := "") h (by simp)
 
 /-- 題名: Flowtract がつないだジョブのスクリプトは、dbt のつないだものと、文字列が 1 つずつ同じなら、同じである
@@ -38,7 +39,7 @@ theorem part_finished {p : Part} (h : p.Closed) : Finished p.sent ∧ SameScript
 変数:
 * `as` — Flowtract の書いた文字列
 * `ps` — dbt のジョブの部分 -/
-theorem job_script {as : List String} {ps : List Part} (ha : ∀ a ∈ as, Whole a ∧ blankText a = false) (hp : ∀ p ∈ ps, p.Closed)
+theorem job_script {as : List String} {ps : List Part} (ha : ∀ a ∈ as, Unopened a ∧ blankText a = false) (hp : ∀ p ∈ ps, p.Closed)
     (h : as.map (statements true <| core ·) = ps.map (statements true <| core ·.text)) : SameScript (scriptText as) (script ps) := by
   rw [script_sent]
   refine script_joined ha ?_ ?_
@@ -52,12 +53,12 @@ theorem job_script {as : List String} {ps : List Part} (ha : ∀ a ∈ as, Whole
 
 変数:
 * `x` — フックの SQL -/
-theorem hook_script {x : String} (hw : Whole x) (hb : blankText x = false) : SameScript (scriptText [x]) (script [.raw x]) := by
+theorem hook_script {x : String} (hw : Unopened x) (hb : blankText x = false) : SameScript (scriptText [x]) (script [.raw x]) := by
   have e : scriptText [x] = sentText x := by simp [scriptText, hb, String.join]
   have e2 : script [.raw x] = x ++ "\n" := by simp [script, String.join]
   rw [e, e2]
   refine (sent_same hw).2.trans ?_
-  unfold SameScript; rw [(core_line hw).2]
+  unfold SameScript; rw [(core_line hw).2.1]
 
 /-! ## The pieces of the job -/
 
@@ -244,12 +245,47 @@ theorem making_scripts (s : Settings) (gone : Bool) (header : Option String) (op
   rw [ha, ha, ha, hj, hj]
   cases gone <;> simp [scriptsOf]
 
-/-- 意味: つなぐ文字列が、どれも閉じていて、空白だけでないこと。`w` は Flowtract の、`c` は dbt の、テーブルを作る文。 -/
-structure ClosedJob (s : Settings) (header : Option String) (w c q : String) : Prop where
-  hooks : ∀ x ∈ hookTexts s.pre ++ hookTexts s.post, Whole x
-  before : ∀ a ∈ madeBefore s header q, Whole a ∧ blankText a = false
-  written : Whole w ∧ blankText w = false
-  parts : ∀ p ∈ declared s q ++ header.toList.map .raw ++ [.statement c], p.Closed
+/-- 意味: つなぐ文字列が、閉じていること。フックと `sql_header` については、断る理由の無いことから分かるので、ここには無い。`w` は Flowtract の、`c` は dbt の、テーブルを作る文。 -/
+structure ClosedJob (s : Settings) (w c q : String) : Prop where
+  declared : ∀ p ∈ declared s q, Whole p.text
+  written : Unopened w ∧ blankText w = false
+  made : Whole c
+
+/-- 意味: `sql_header` が、空白だけか、`;` で終わること。ほかのものは断られる（`headerProblems`）。 -/
+def EndedHeader (header : Option String) : Prop := ∀ t, header = some t → blankText t = true ∨ endsStatement t = true
+
+/-- 意味: `sql_header` のうち、Flowtract の書くもの。空白だけのものは書かない。 -/
+def written? (header : Option String) : Option String := header.filter (!blankText ·)
+
+/-- 題名: 空白だけの文字列を前に置いても、比べる部分は同じで、文字列は終わったままである -/
+theorem blank_before {g b : String} (hg : ∀ c ∈ g.toList, GoogleSql.Lex.isBlank c = true) (hb : Finished b) (hne : lex b.toList ≠ []) : Finished (g ++ b) ∧ core (g ++ b) = core b := by
+  have e : lex (g ++ b).toList = g.toList.map (fun c => ⟨.blank, [c]⟩) ++ lex b.toList := by rw [String.toList_append]; exact lex_blank hg
+  have hlast : (lex (g ++ b).toList).getLast? = (lex b.toList).getLast? := by
+    rw [e, List.getLast?_append]
+    cases h : (lex b.toList).getLast? with
+    | none => simp at h; exact absurd h hne
+    | some p => rfl
+  have hc : core (g ++ b) = core b := by
+    unfold core
+    have hv : ∀ p ∈ g.toList.map (fun c => (⟨.blank, [c]⟩ : GoogleSql.Lex.Piece)), p.isGap = true := fun p hp => by obtain ⟨c, _, rfl⟩ := List.mem_map.1 hp; rfl
+    rw [e, apart_append, (Flowtract.Whole.apart_gaps _ _ hv :)]
+    have ha : ∀ (l : List GoogleSql.Lex.Piece) (gap : Bool), (∀ p ∈ l, p.isGap = true) → (after none gap l).1 = none := by
+      intro l; induction l with
+      | nil => intro _ _; rfl
+      | cons p l ih => intro gap h; simp only [after, h p (by simp), ite_true]; exact ih true fun q hq => h q (by simp [hq])
+    rw [List.nil_append, ha _ _ hv]
+    exact apart_start _ _ _
+  refine ⟨⟨?_, fun p hp => hb.gap p (by rw [← hlast]; exact hp), by rw [hc]; exact hb.ends⟩, hc⟩
+  have hw := hb.whole
+  unfold Whole GoogleSql.Lex.isSealed at hw ⊢
+  rw [hlast]
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hw ⊢
+  refine ⟨?_, hw.2⟩
+  rw [e]
+  have h1 := hw.1
+  unfold GoogleSql.Lex.isOpen at h1 ⊢
+  rw [List.any_append, h1, Bool.or_false, List.any_eq_false]
+  intro p hp; obtain ⟨c, _, rfl⟩ := List.mem_map.1 hp; simp
 
 theorem script_not_blank {as : List String} {a : String} (h : a ∈ as) (hb : blankText a = false) : blankText (scriptText as) = false := by
   unfold blankText at *
@@ -265,7 +301,7 @@ theorem script_not_blank {as : List String} {a : String} (h : a ∈ as) (hb : bl
 theorem same_jobs_append {a b c d : List String} (h : SameJobs a b) (h' : SameJobs c d) : SameJobs (a ++ c) (b ++ d) := by
   unfold SameJobs at *; rw [List.map_append, List.map_append, h, h']
 
-theorem hooks_scripts {l : List String} (hw : ∀ x ∈ l, Whole x) (hb : ∀ x ∈ l, blankText x = false) : SameJobs (scripts (l.map ([·]))) (l.map (script [.raw ·])) := by
+theorem hooks_scripts {l : List String} (hw : ∀ x ∈ l, Unopened x) (hb : ∀ x ∈ l, blankText x = false) : SameJobs (scripts (l.map ([·]))) (l.map (script [.raw ·])) := by
   have : scripts (l.map ([·])) = l.map (scriptText [·]) := by
     unfold scripts
     rw [List.map_map, List.filter_eq_self.2]
@@ -278,48 +314,119 @@ theorem hooks_scripts {l : List String} (hw : ∀ x ∈ l, Whole x) (hb : ∀ x 
   rw [List.map_map, List.map_map]
   exact List.map_congr_left fun x hx => hook_script (hw x hx) (hb x hx)
 
-theorem semicolon_same {a : String} (ha : Whole a) (hb : Whole (a ++ ";")) : SameScript (a ++ ";") a := by
+theorem semicolon_same {a : String} (ha : Whole a) : Unopened (a ++ ";") ∧ blankText (a ++ ";") = false ∧ SameScript (a ++ ";") a := by
+  have hl : lex (a ++ ";").toList = lex a.toList ++ [⟨.sign, [';']⟩] := by
+    rw [String.toList_append, GoogleSql.Lex.lex_append _ (Nat.le_refl _) ha]
+    · rfl
+    · intro p d _ hd
+      have : d = ';' := by simpa using hd.symm
+      subst this
+      unfold GoogleSql.Lex.Piece.endsBefore
+      split <;> simp [GoogleSql.Lex.isNameChar] <;> decide
+  have hu : Unopened (a ++ ";") := by
+    have := ha.unopened
+    unfold Unopened at *; rw [hl]; unfold GoogleSql.Lex.isOpen at *; simp [List.any_append, this]
+  refine ⟨hu, by unfold blankText; rw [String.toList_append, List.all_append]; simp [show ";".toList = [';'] from rfl, show Char.isWhitespace ';' = false from by decide], ?_⟩
   have h1 := (ended (g := "") ha (by simp)).2
-  have h2 := (core_line hb).2
+  have h2 := (core_line hu).2.1
   have e : a ++ ("" ++ ";\n") = a ++ ";" ++ "\n" := by rw [String.append_assoc]; rfl
   unfold SameScript at *
   rw [← h2, ← e, h1]
+
+theorem blank_lex {c : Char} (h : c.isWhitespace = true) : GoogleSql.Lex.isBlank c = true := by
+  unfold Char.isWhitespace at h
+  simp only [Bool.or_eq_true, decide_eq_true_eq] at h
+  rcases h with ((rfl | rfl) | rfl) | rfl <;> decide
+
+/-- 題名: 空白だけの `sql_header` を前に置いて送っても、スクリプトは、置かないものと同じである -/
+theorem blank_header {ps : List Part} {t c : String} (hp : ∀ p ∈ ps, p.Closed) (hc : Whole c) (ht : blankText t = true) :
+    SameScript (script (ps ++ [.raw t] ++ [.statement c])) (script (ps ++ [.statement c])) := by
+  have hf : Finished (Part.statement c).sent := (part_finished (p := .statement c) hc).1
+  have hb : ∀ x ∈ (t ++ "\n").toList, GoogleSql.Lex.isBlank x = true := fun x hx => by
+    rw [String.toList_append] at hx
+    rcases List.mem_append.1 hx with hx | hx
+    · exact blank_lex (List.all_eq_true.1 ht x hx)
+    · have : x = '\n' := by simpa using hx
+      subst this; decide
+  have hne : lex (Part.statement c).sent.toList ≠ [] := fun h => by
+    have := GoogleSql.Lex.lex_eq_nil h
+    simp [Part.sent, String.toList_append] at this
+  obtain ⟨g1, g2⟩ := blank_before hb hf hne
+  have e : script (ps ++ [.raw t] ++ [.statement c]) = String.join (ps.map Part.sent ++ [t ++ "\n" ++ (Part.statement c).sent]) := by
+    rw [script_sent]; simp [Part.sent, String.join_append, String.join_cons, String.append_assoc]
+  rw [e, script_sent, List.map_append]
+  refine SameScript.join ?_ ?_ ?_
+  · intro a ha
+    rcases List.mem_append.1 ha with h | h
+    · obtain ⟨p, hm, rfl⟩ := List.mem_map.1 h; exact (part_finished (hp p hm)).1
+    · cases List.mem_singleton.1 h; exact g1
+  · intro a ha
+    rcases List.mem_append.1 ha with h | h
+    · obtain ⟨p, hm, rfl⟩ := List.mem_map.1 h; exact (part_finished (hp p hm)).1
+    · cases List.mem_singleton.1 h; exact hf
+  · simp [g2]
 
 /-- 題名: Flowtract の書く、テーブルを作る実行のスクリプトは、dbt のものと、作る文が同じなら、同じである
 
 変数:
 * `s` — 設定
-* `header` — その実行の `sql_header`
+* `header` — その実行の `sql_header`。空白だけのものは、dbt だけが置く
 * `w`、`c` — Flowtract と dbt の、テーブルを作る文
 * `q` — コンパイルされたクエリ -/
-theorem made_scripts {s : Settings} {header : Option String} {w o q : String} (hw : SameText w (creation s o s.this q)) (hc : ClosedJob s header w (creation s o s.this q) q)
-    (hb : ∀ x ∈ hookTexts s.pre ++ hookTexts s.post, blankText x = false) :
-    SameJobs (scripts ((hookTexts s.pre).map ([·]) ++ [madeBefore s header q ++ [w]] ++ (hookTexts s.post).map ([·]))) (madeScripts s header o q) := by
+theorem made_scripts {s : Settings} {header : Option String} {w o q : String} (hw : SameText w (creation s o s.this q)) (hc : ClosedJob s w (creation s o s.this q) q) (hh : EndedHeader header)
+    (hb : ∀ x ∈ hookTexts s.pre ++ hookTexts s.post, Unopened x ∧ blankText x = false) :
+    SameJobs (scripts ((hookTexts s.pre).map ([·]) ++ [madeBefore s (written? header) q ++ [w]] ++ (hookTexts s.post).map ([·]))) (madeScripts s header o q) := by
   have split : ∀ a b : List (List String), scripts (a ++ b) = scripts a ++ scripts b := fun a b => by unfold scripts; rw [List.map_append, List.filter_append]
+  have hdc : ∀ p ∈ declared s q, p.Closed := fun p hp => by
+    have h1 := hc.declared p hp
+    unfold declared at hp
+    split at hp
+    · cases hp
+    · unfold maxPartition at hp
+      split at hp
+      · cases hp
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; exact h1
   rw [split, split]
   unfold madeScripts
-  refine same_jobs_append (same_jobs_append (hooks_scripts (fun x hx => hc.hooks x (by simp [hx])) fun x hx => hb x (by simp [hx])) ?_)
-    (hooks_scripts (fun x hx => hc.hooks x (by simp [hx])) fun x hx => hb x (by simp [hx]))
-  have e : scripts [madeBefore s header q ++ [w]] = [scriptText (madeBefore s header q ++ [w])] := by
-    unfold scripts; simp [script_not_blank (as := madeBefore s header q ++ [w]) (a := w) (by simp) hc.written.2]
+  refine same_jobs_append (same_jobs_append (hooks_scripts (fun x hx => (hb x (by simp [hx])).1) fun x hx => (hb x (by simp [hx])).2) ?_)
+    (hooks_scripts (fun x hx => (hb x (by simp [hx])).1) fun x hx => (hb x (by simp [hx])).2)
+  have e : scripts [madeBefore s (written? header) q ++ [w]] = [scriptText (madeBefore s (written? header) q ++ [w])] := by
+    unfold scripts; simp [script_not_blank (as := madeBefore s (written? header) q ++ [w]) (a := w) (by simp) hc.written.2]
   rw [e]
-  refine SameJobs.cons (job_script ?_ hc.parts ?_) (SameJobs.refl [])
+  refine SameJobs.cons (SameScript.trans (b := script (declared s q ++ (written? header).toList.map .raw ++ [.statement (creation s o s.this q)])) (job_script ?_ ?_ ?_) ?_) (SameJobs.refl [])
   · intro a ha
     rcases List.mem_append.1 ha with h | h
-    · exact hc.before a h
+    · unfold madeBefore at h
+      rcases List.mem_append.1 h with h | h
+      · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 h
+        have := semicolon_same (hc.declared p hp); exact ⟨this.1, this.2.1⟩
+      · have h := Option.mem_toList.1 h
+        obtain ⟨h1, h2⟩ := Option.filter_eq_some_iff.1 h
+        have h2 : blankText a = false := by simpa using h2
+        exact ⟨unopened_ends ((hh a h1).resolve_left (by simp [h2])), h2⟩
     · cases List.mem_singleton.1 h; exact hc.written
+  · intro p hp
+    simp only [List.mem_append, List.mem_map, List.mem_singleton] at hp
+    rcases hp with (hp | ⟨t, ht, rfl⟩) | rfl
+    · exact hdc p hp
+    · obtain ⟨h1, h2⟩ := Option.filter_eq_some_iff.1 (Option.mem_toList.1 ht)
+      exact (hh t h1).resolve_left (by simpa using h2)
+    · exact hc.made
   · unfold madeBefore
     simp only [List.map_append, List.map_map, List.map_cons, List.map_nil]
     refine congr (congrArg _ (congr (congrArg _ ?_) ?_)) ?_
-    · refine List.map_congr_left fun p hp => ?_
-      have h1 := hc.parts p (by simp [hp])
-      have h2 := (hc.before (p.text ++ ";") (List.mem_append_left _ (List.mem_map_of_mem (f := (·.text ++ ";")) hp))).1
-      refine semicolon_same ?_ h2
-      cases p with
-      | raw x => exact h1.1
-      | statement x => exact h1
-    · cases header <;> rfl
+    · exact List.map_congr_left fun p hp => (semicolon_same (hc.declared p hp)).2.2
+    · cases written? header <;> rfl
     · exact congrArg (· :: []) hw.script
+  · cases header with
+    | none => exact SameScript.refl _
+    | some t =>
+      cases ht : blankText t with
+      | false => rw [show written? (some t) = some t by simp [written?, Option.filter, ht]]; exact SameScript.refl _
+      | true =>
+        rw [show written? (some t) = none by simp [written?, Option.filter, ht]]
+        have := (blank_header (ps := declared s q) hdc hc.made ht).symm
+        simpa using this
 
 theorem jobs_filled {n : RawNode} {t : Adapter.Destination} {path : Adapter.RunPath} {pre post texts : List String} {job : List Piece} {w : String}
     (hr : n.runs.on path = pre.map ([Piece.sql .before ·]) ++ [job] ++ post.map ([Piece.sql .after ·])) (hm : n.mainJobs t path = some [[w]]) (hj : Piece.fill [[w]] job = [texts]) :
@@ -520,11 +627,75 @@ theorem Accepted.single {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : 
   · rcases strategy_read (h.updated hk ▸ (Settings.parts h.read).strategy) h.batches with ⟨_, h | h⟩ | ⟨_, h⟩ <;> simp [h]
   · rw [hk]; simp
 
+theorem hooks_closed {ctx : Adapter.Dbt.Context} {key : String} {e : Json} (h : Adapter.Dbt.hookProblems ctx key e = []) : ∀ x ∈ Adapter.Dbt.hookSql ctx key e, Unopened x ∧ blankText x = false := by
+  intro x hx
+  unfold Adapter.Dbt.hookSql at hx
+  obtain ⟨hx, hb⟩ := List.mem_filter.1 hx
+  refine ⟨?_, by simpa using hb⟩
+  obtain ⟨y, hy, hx⟩ := List.mem_filterMap.1 hx
+  obtain ⟨raw, h1, h2⟩ := Option.bind_eq_some_iff.1 hx
+  have := List.filterMap_eq_nil_iff.1 h y hy
+  rw [h1] at this
+  simp only [h2] at this
+  split at this
+  · rename_i hw; exact unopened_whole hw
+  · cases this
+
 theorem Accepted.hooks {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) :
-    ∀ x ∈ hookTexts s.pre ++ hookTexts s.post, blankText x = false := by
+    ∀ x ∈ hookTexts s.pre ++ hookTexts s.post, Unopened x ∧ blankText x = false := by
+  have hp := h.problems
+  unfold Adapter.Dbt.settingProblems at hp
+  simp only [List.append_eq_nil_iff] at hp
   intro x hx
   rw [← h.pre, ← h.post] at hx
-  rcases List.mem_append.1 hx with hx | hx <;> · unfold Adapter.Dbt.hookSql at hx; simpa using (List.mem_filter.1 hx).2
+  rcases List.mem_append.1 hx with hx | hx
+  · exact hooks_closed (by simp_all) x hx
+  · exact hooks_closed (by simp_all) x hx
+
+/-- 題名: 断る理由の無い `sql_header` は、空白だけか `;` で終わり、Flowtract は、空白だけのもののほかは、dbt と同じに読む
+
+変数:
+* `e` — モデルの記録。3 つのコンパイル結果のどれでもよい
+* `what` — どのコンパイル結果のものか -/
+theorem header_ended {e : Json} {what : String} {x : Option String} (h : textSetting e "sql_header" = .ok x) (hp : Adapter.Dbt.headerProblems what e = []) : EndedHeader x ∧ Adapter.Dbt.headerOf e = written? x := by
+  unfold textSetting at h
+  rw [setting_config] at h
+  unfold Adapter.Dbt.headerProblems at hp
+  have hp := (List.append_eq_nil_iff.1 hp).2
+  unfold Adapter.Dbt.headerOf Json.getStr? written? EndedHeader
+  cases hv : (Adapter.Dbt.configOf e).get? "sql_header" with
+  | none => rw [hv] at h; cases h; exact ⟨fun _ h => (by cases h), rfl⟩
+  | some v =>
+    rw [hv] at h hp
+    cases v with
+    | null => cases h; exact ⟨fun _ h => (by cases h), rfl⟩
+    | str t =>
+      simp only [Option.filter, Json.isNull, Bool.not_false, ite_true] at h
+      cases h
+      refine ⟨fun u hu => ?_, by
+        by_cases ht : t.isEmpty = true
+        · rw [String.isEmpty_iff.1 ht]; rfl
+        · simp [Json.str?, ht]⟩
+      have hu : t = u := by
+        by_cases ht : t.isEmpty = true
+        · simp [ht] at hu
+        · simpa [ht] using hu
+      subst hu
+      simp only at hp
+      split at hp
+      · rename_i hc; simpa using hc
+      · cases hp
+    | _ => simp at hp
+
+theorem Accepted.header {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) :
+    EndedHeader s.header ∧ Adapter.Dbt.sentHeader e = written? s.header := by
+  have hp := h.problems
+  unfold Adapter.Dbt.settingProblems at hp
+  simp only [List.append_eq_nil_iff] at hp
+  obtain ⟨h1, h2⟩ := header_ended (Settings.parts h.read).header (what := "") (by simp_all)
+  refine ⟨h1, ?_⟩
+  unfold Adapter.Dbt.sentHeader
+  rw [ite_eq_right (by rcases h.stores with hk | hk <;> rw [hk] <;> decide)]; exact h2
 
 theorem Accepted.filled {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (header : Option String) (q w : String) :
     Piece.fill [[w]] (Adapter.Dbt.creationJob e header (some q)) = [madeBefore s header q ++ [w]] := by
@@ -623,20 +794,19 @@ dbt は、前のフックと作る文の間に、その名前のもの（ビュ�
 * `w` — 倉庫。テーブルが無いか、同じ名前のビューがあるもの
 * `q` — 作成の状態でコンパイルされたクエリ -/
 theorem node_created {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental)
-    {q : String} (hq : e.getStr? "compiled_code" = some q) (hh : ∀ t, s.header = some t → blankText t = false) {d : DbtUpdate} (hd : Adapter.Dbt.statementOf inc e = .dbt d)
+    {q : String} (hq : e.getStr? "compiled_code" = some q) {d : DbtUpdate} (hd : Adapter.Dbt.statementOf inc e = .dbt d)
     (hc : ClosedTexts e s (writtenOptions e q))
-    (hj : ClosedJob s s.header ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) q)
+    (hj : ClosedJob s ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) q)
     {t : Adapter.Destination} {w : World} (hw : w.stands = .absent ∨ w.stands = .view) :
     (∃ jobs, (Adapter.Dbt.modelNode ctx inc fr e).jobs t .create = some jobs ∧ SameJobs jobs (madeScripts s s.header (Adapter.optionsText (writtenOptions e q)) q)) ∧
       (incremental s w q).acts = making s w.goneIncremental s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).acts ++ (docs s).acts ∧ SameOptions (Adapter.Dbt.optionsOf e) s.options := by
-  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.hooks⟩, incremental_made q (h.updated hk) (by rcases hw with h | h <;> simp [h]) (h.apart hk hd), h.options⟩
+  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.header.1 h.hooks⟩, incremental_made q (h.updated hk) (by rcases hw with h | h <;> simp [h]) (h.apart hk hd), h.options⟩
   rw [← h.pre, ← h.post]
-  refine jobs_filled ?_ ?_ (h.filled s.header q _)
+  refine jobs_filled ?_ ?_ (h.filled (written? s.header) q _)
   · show (if Adapter.supportedNodeKind (Adapter.Dbt.nodeKind inc fr e) then Adapter.Dbt.runsOf ctx fr e else _).on _ = _
     rw [h.full, hk]
     simp only [show Adapter.supportedNodeKind .incremental = true from rfl, ite_true]
-    have hs : Adapter.Dbt.sentHeader e = s.header := by
-      unfold Adapter.Dbt.sentHeader; rw [hk]; exact header_read (Settings.parts h.read).header hh
+    have hs := h.header.2
     unfold Adapter.Dbt.runsOf
     simp only [hk, beq_self_eq_true, ite_true, hs, hq]; rfl
   · show (((e.getStr? "compiled_code").map (Adapter.Dbt.batchedQuery ctx e)).map (Adapter.Dbt.sentQuery (Adapter.Dbt.nodeKind inc fr e) e)).map _ = _
@@ -657,20 +827,20 @@ theorem node_created {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Jso
 * `q` — 全件更新の状態でコンパイルされたクエリ -/
 theorem node_refreshed {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental)
     {q : String} (hq : Adapter.Dbt.incrementalCode fr (Adapter.Dbt.idOf e) = some q) (hr : Adapter.Dbt.neverRebuilt e = false)
-    {header : Option String} (hh : (Adapter.Dbt.otherEntry fr (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = header) {d : DbtUpdate} (hd : Adapter.Dbt.statementOf inc e = .dbt d)
+    {o : Json} (ho : Adapter.Dbt.otherEntry fr (Adapter.Dbt.idOf e) = some o) {what : String} (hx : Adapter.Dbt.headerProblems what o = []) {header : Option String} (hh : textSetting o "sql_header" = .ok header) {d : DbtUpdate} (hd : Adapter.Dbt.statementOf inc e = .dbt d)
     (hc : ClosedTexts e s (writtenOptions e q))
-    (hj : ClosedJob s header ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) q)
+    (hj : ClosedJob s ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) q)
     {t : Adapter.Destination} {w : World} (hw : refreshes s w = true) :
     (∃ jobs, (Adapter.Dbt.modelNode ctx inc fr e).jobs t .refresh = some jobs ∧ SameJobs jobs (madeScripts s header (Adapter.optionsText (writtenOptions e q)) q)) ∧
       (incremental { s with header } w q).acts = making s w.goneIncremental header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).acts ++ (docs s).acts ∧ SameOptions (Adapter.Dbt.optionsOf e) s.options := by
-  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.hooks⟩, incremental_made (s := { s with header }) q (h.updated hk) (.inr (.inr hw)) (h.apart hk hd), h.options⟩
+  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj (header_ended hh hx).1 h.hooks⟩, incremental_made (s := { s with header }) q (h.updated hk) (.inr (.inr hw)) (h.apart hk hd), h.options⟩
   rw [← h.pre, ← h.post]
-  refine jobs_filled ?_ ?_ (h.filled header q _)
+  refine jobs_filled ?_ ?_ (h.filled (written? header) q _)
   · show (if Adapter.supportedNodeKind (Adapter.Dbt.nodeKind inc fr e) then Adapter.Dbt.runsOf ctx fr e else _).on _ = _
     rw [h.full, hk]
     simp only [show Adapter.supportedNodeKind .incremental = true from rfl, ite_true]
     unfold Adapter.Dbt.runsOf
-    simp only [hk, beq_self_eq_true, ite_true, hh, hq]; rfl
+    simp only [hk, beq_self_eq_true, ite_true, ho, Option.bind_some, (header_ended hh hx).2, hq]; rfl
   · unfold RawNode.mainJobs
     show (((if Adapter.Dbt.nodeKind inc fr e = Dependency.NodeKind.incremental then some (Adapter.Dbt.incrementalOf ctx inc fr e) else none).bind (·.refresh)).orElse _).map _ = _
     rw [h.full, hk]
@@ -709,21 +879,20 @@ theorem table_made {s : Settings} (w : World) (q : String) (hk : s.kind = .table
 * `w` — 倉庫。何があってもよい
 * `q` — コンパイルされたクエリ -/
 theorem node_rebuilt {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .table)
-    {q : String} (hq : e.getStr? "compiled_code" = some q) (hh : ∀ t, s.header = some t → blankText t = false)
+    {q : String} (hq : e.getStr? "compiled_code" = some q)
     (hc : ClosedTexts e s (writtenOptions e q))
-    (hj : ClosedJob s s.header ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) q)
+    (hj : ClosedJob s ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) q)
     {t : Adapter.Destination} {path : Adapter.RunPath} (hpath : path ≠ .incremental) {w : World} :
     (∃ jobs, (Adapter.Dbt.modelNode ctx inc fr e).jobs t path = some jobs ∧ SameJobs jobs (madeScripts s s.header (Adapter.optionsText (writtenOptions e q)) q)) ∧
       (s.kind = .table → (table s w q).acts = making s w.goneTable s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).acts ++ (docs s).acts) ∧
       (s.kind = .incremental → (incremental s w q).acts = making s w.goneIncremental s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).acts ++ (docs s).acts) ∧ SameOptions (Adapter.Dbt.optionsOf e) s.options := by
-  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.hooks⟩, table_made w q, fun k => incremental_made q k (.inr (.inr ((h.rebuilds hk k).1 w))) (h.rebuilds hk k).2, h.options⟩
+  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.header.1 h.hooks⟩, table_made w q, fun k => incremental_made q k (.inr (.inr ((h.rebuilds hk k).1 w))) (h.rebuilds hk k).2, h.options⟩
   rw [← h.pre, ← h.post]
-  refine jobs_filled ?_ ?_ (h.filled s.header q _)
+  refine jobs_filled ?_ ?_ (h.filled (written? s.header) q _)
   · show (if Adapter.supportedNodeKind (Adapter.Dbt.nodeKind inc fr e) then Adapter.Dbt.runsOf ctx fr e else _).on _ = _
     rw [h.full, hk]
     simp only [show Adapter.supportedNodeKind .table = true from rfl, ite_true]
-    have hs : Adapter.Dbt.sentHeader e = s.header := by
-      unfold Adapter.Dbt.sentHeader; rw [hk]; exact header_read (Settings.parts h.read).header hh
+    have hs := h.header.2
     unfold Adapter.Dbt.runsOf
     rw [hk, hs, hq]
     cases path <;> rfl
