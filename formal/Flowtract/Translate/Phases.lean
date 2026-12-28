@@ -922,13 +922,13 @@ def closureNodes (content : Content) (closure : List String) : M (List RawNode) 
 
 /-- 意味: ノードの実行が、クエリの結果を自分のテーブルに書くことだけからなるかどうか。更新でもなく、前後に実行する
 SQL も、強制される列の契約も無い。契約があると、列の順序、型への変換、長さや NULL の制限は、クエリではなく、送る文が決める。そうでない
-ノードと、ほかの要素がキーを宣言するテーブルのノード（`RawNode.late`）は、送るジョブを文ごとに読む（`Translate.Scripts`）。 -/
-def queryOnly (n : RawNode) : Bool := n.incremental.isNone && n.runs.onlyMain && n.contract.isEmpty && n.late.isEmpty
+ノードと、ほかの要素がキーを宣言するテーブルのノード（`RawNode.late`）と、最初に確かめるキーのあるノード（`RawNode.readKeys`）は、送るジョブを文ごとに読む（`Translate.Scripts`）。 -/
+def queryOnly (n : RawNode) : Bool := n.incremental.isNone && n.runs.onlyMain && n.contract.isEmpty && n.late.isEmpty && n.readKeys.isEmpty
 
 /-- 意味: コンパイル済みのクエリだけから変換するノードには、強制される列の契約が無い。 -/
 theorem queryOnly_contract {n : RawNode} (h : queryOnly n = true) : n.contract = [] := by
   simp only [queryOnly, Bool.and_eq_true, List.isEmpty_iff] at h
-  exact h.1.2
+  exact h.1.1.2
 
 /-- 意味: ノードの宣言に、更新も、NULL を許さない列も無いこと。論理ビューとマテリアライズドビューには行を書き込まないので、どちらの宣言も扱わない。 -/
 def plainView (n : RawNode) : Bool := n.incremental.isNone && n.contract.all (!·.notNull)

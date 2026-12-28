@@ -37,6 +37,7 @@ import Flowtract.Words.Trees
 import Flowtract.Words.Rest
 import Flowtract.Words.Help
 import Flowtract.Words.Parts.Added
+import Flowtract.Words.Parts.Key
 import Flowtract.Words.Parts.Premview
 import Flowtract.Words.Parts.Placed
 import Flowtract.Words.Parts.Knowable
@@ -66,6 +67,7 @@ import Flowtract.Words.Parts.Hash
 import Flowtract.Words.Parts.Meta
 import Flowtract.Words.Parts.Clocks
 import Flowtract.Words.Parts.Rights
+import Flowtract.Words.Parts.Sound
 import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
@@ -316,6 +318,9 @@ import Flowtract.Translate.Histories
 import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
+import Flowtract.Translate.KeysAlong
+import Flowtract.Translate.KeysTold
+import Flowtract.Translate.KeysMeanwhile
 import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses
 import Flowtract.Translate.Goes
@@ -329,6 +334,8 @@ import Flowtract.Translate.Relations
 import Flowtract.Translate.RolledBack
 import Flowtract.Translate.Uses
 import Flowtract.Translate.Written
+import Flowtract.Translate.Told
+import Flowtract.Translate.MadeFirst
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
 import Flowtract.Translate.Unordered
