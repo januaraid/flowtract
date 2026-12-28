@@ -440,9 +440,13 @@ theorem strayFunctions_eq (nodes : List RawNode) (n : RawNode) :
   · rename_i h; exact (congrArg (List.filter _) (List.isEmpty_iff.1 h)).symm
   · rfl
 
-/-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。 -/
+/-- 意味: ノードが、実行の種類ごとに違う文を送る、dbt の `on-run-start` などのフックであること（`Dbt.operationRuns`）。 -/
+def RawNode.isHook (n : RawNode) : Bool := n.kind != .operation && n.runs.sqls.any (·.1 == .operation)
+
+/-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。`on-run-start` などのフックは除く。フックは、待つと宣言されなくても先に動くので、
+使うものを、どの種類の実行でも先に作るかを、変換が調べる（`Adapter.Provides`、`Translate.step_makers`）。 -/
 def strayReasons (waits : Waits) (made : List (RawNode × List String)) (n : RawNode) : List (String × String) :=
-  ((strayFunctions waits made n).filter fun x => !x.2.unsupported.isEmpty).map fun x =>
+  ((strayFunctions waits made n).filter fun x => !x.2.unsupported.isEmpty && !x.2.isHook).map fun x =>
     ("the SQL calls or defines the function or procedure " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
       ", ".intercalate (x.2.unsupported.map fun r => r.1 ++ ": " ++ r.2))
 
