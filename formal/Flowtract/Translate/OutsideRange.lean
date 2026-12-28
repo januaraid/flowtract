@@ -48,7 +48,8 @@ theorem recognise_unsupported {i : ReadInput} {a b : Bool} {r : Reading} (h : re
 /-- What a reading that ends outside the range names. -/
 theorem readAnswer_unsupported (i : ReadInput) (w : Cli.UnsupportedError) (h : (readAnswer i).outcome = .unsupported w) :
     (∃ k, w = .combination k) ∨ ∃ ds, w = .artifact ds ∧ ds ≠ [] ∧
-      ∀ d ∈ ds, d.1 = "" ∨ ∃ rep tr, (readAnswer i).report = some rep ∧ rep.target = some tr ∧ d.1 ∈ tr.closure := by
+      ∀ d ∈ ds, ∃ rep, (readAnswer i).report = some rep ∧ ((d.1 = "" ∧ d ∈ rep.reading.unsupported) ∨
+        ∃ tr, rep.target = some tr ∧ d.1 ∈ tr.closure ∧ d ∈ closureUnsupported rep.reading.extraction.content tr.closure) := by
   unfold readAnswer at h ⊢
   split at h
   · cases h
@@ -94,7 +95,7 @@ theorem readAnswer_unsupported (i : ReadInput) (w : Cli.UnsupportedError) (h : (
                     split at h
                     · rename_i u us hus
                       cases h
-                      exact .inr ⟨_, rfl, List.cons_ne_nil _ _, fun d hd => .inl (hu d (hus ▸ hd))⟩
+                      exact .inr ⟨_, rfl, List.cons_ne_nil _ _, fun d hd => ⟨_, rfl, .inl ⟨hu d (hus ▸ hd), hus ▸ hd⟩⟩⟩
                     · rename_i hus
                       split at h
                       · cases h
@@ -118,7 +119,7 @@ theorem readAnswer_unsupported (i : ReadInput) (w : Cli.UnsupportedError) (h : (
                                 · rename_i u us hc
                                   cases h
                                   simp only [hx, hC, hmiss, hc] at hj
-                                  exact .inr ⟨_, rfl, List.cons_ne_nil _ _, fun d hd => by refine .inr ⟨⟨r, _, _, _, (judge inv r).2⟩, _, rfl, hj, ?_⟩; exact closureUnsupported_name (by rw [hc]; exact hd)⟩
+                                  exact .inr ⟨_, rfl, List.cons_ne_nil _ _, fun d hd => by have hd := hc ▸ hd; exact ⟨⟨r, _, _, _, (judge inv r).2⟩, rfl, .inr ⟨_, hj, closureUnsupported_name hd, hd⟩⟩⟩
 
 end Flowtract.Adapter
 
@@ -129,6 +130,9 @@ open Adapter
 /-- 題名: 読み取りの段で対応範囲の外と分かったときも、変換は終了コード 4 で終わり、理由は、未対応の組合せか、成果物の全体についてのものか、対象の依存閉包のノードについてのものである
 
 **What the reading finds outside the range ends the conversion with 4, and says where.** `step_outside` says the same of what the conversion itself refuses.
+
+成果物の全体についての理由は、どのノードのものでもないので、ノードの名前が空である。その見出しは、成果物の、対応範囲の外のキーである（例: `projectConfig.x`）。理由は、読み取りがそこに
+見つけたもの（`Reading.unsupported`、`closureUnsupported`）の 1 つで、作られたものではない。
 
 変数:
 * `sha` — SHA-256 の計算
@@ -142,7 +146,8 @@ open Adapter
 theorem reading_outside (sha : ByteArray → String) (i : StepInput) (hc : CommandAccepted i) (w : Cli.UnsupportedError) (h : i.reading.outcome = .unsupported w) :
     step sha i = .refused i.reading ∧ Cli.exitCode i.reading.outcome = 4 ∧
       ((∃ k, w = .combination k) ∨ ∃ ds, w = .artifact ds ∧ ds ≠ [] ∧
-        ∀ d ∈ ds, d.1 = "" ∨ ∃ rep tr, i.reading.report = some rep ∧ rep.target = some tr ∧ d.1 ∈ tr.closure) :=
+        ∀ d ∈ ds, ∃ rep, i.reading.report = some rep ∧ ((d.1 = "" ∧ d ∈ rep.reading.unsupported) ∨
+          ∃ tr, rep.target = some tr ∧ d.1 ∈ tr.closure ∧ d ∈ closureUnsupported rep.reading.extraction.content tr.closure)) :=
   ⟨step_reading_refused sha i hc (by rw [h]; exact nofun), by rw [h]; rfl, readAnswer_unsupported _ w h⟩
 
 /-- 題名: 変換が渡されたなら、成果物の全体にも、対象の依存閉包のどのノードにも、読み取りの段で分かる対応範囲の外の理由は無い

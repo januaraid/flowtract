@@ -81,7 +81,7 @@ reading_phrase sxPlacedMk (n : String) (a c t : Proto.Msg) : "引数の名前：
 reading_phrase sxPlacedName (p : Tree.Placed) : "{p}の引数の名前" := p.name
 reading_phrase sxPlacedArg (p : Tree.Placed) : "{p}の渡された式" := p.arg
 reading_phrase sxPlacedCol (p : Tree.Placed) : "{p}の計算するときの列" := p.col
-reading_phrase sxPlacedType (p : Tree.Placed) : "{p}の引数の型" := p.type
+reading_phrase sxPlacedType (p : Tree.Placed) : "置いた引数{p}の型" := p.type
 reading_phrase sxInlineCall (fs : List Tree.ScopeFun) (n : Nat) (m : Proto.Msg) :
     "{m}が関数{fs}の置き換えのできる呼び出しなら本体の式に置き換えたものと、次に使う列番号（最初の列番号：{n}）"
   note "計算の要る引数は、本体を囲む WITH の式の変数になり、1 回だけ計算される。そのエラーは残る。本体の列には、先に新しい番号を付ける。置き換えのできない呼び出しと、ほかの式は、そのまま残る。" := Tree.inlineCall fs n m
