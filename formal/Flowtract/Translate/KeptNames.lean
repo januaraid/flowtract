@@ -234,15 +234,15 @@ theorem viewRefersBy_length (d : Delivered) : ∀ y ∈ d.viewRefersBy, y.2.leng
       (∀ t, y.2.count t ≤ 2) ∧ ∀ x ∈ y.2, x ∈ namesIn d.stages := by
     refine List.forall_mem_cons.2 ⟨⟨fun t => ?_, fun x hx => ?_⟩, h⟩
     · rw [Delivered.upToTwice_count]; omega
-    · obtain ⟨m, hm, hx⟩ := List.mem_flatMap.1 (mem_upToTwice hx)
+    · obtain ⟨m, hm, hl⟩ := List.mem_flatMap.1 (mem_upToTwice hx)
       cases e : vs.lookup m with
       | none =>
-        rw [e] at hx
-        exact mem_namesIn (List.mem_map_of_mem (f := fun n => (n.name, n.stage)) hn) hq x (List.mem_singleton.1 hx ▸ hm)
+        rw [e] at hl
+        exact mem_namesIn (x := (n.name, n.stage)) (List.mem_map.2 ⟨n, hn, rfl⟩) hq x (List.mem_singleton.1 hl ▸ hm)
       | some l =>
-        rw [e] at hx
+        rw [e] at hl
         obtain ⟨_, _, rfl, _⟩ := List.lookup_eq_some_iff.1 e
-        exact (h (m, l) (by simp)).2 x hx
+        exact (h (m, l) (by simp)).2 x hl
   cases hs : n.stage with
   | view q _ | cached q _ => exact one q (by simp [hs, runsOf])
   | _ => exact h
