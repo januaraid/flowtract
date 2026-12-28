@@ -1,6 +1,6 @@
 # What Dataform sends: the reading of its source
 
-Written on 2026-12-28 by the implementer (part of P1-8 of phase 20), not reviewed and not approved. It is the ground of `formal/Flowtract/Whole/SentDataform.lean` (chapter 5 says what is not written yet).
+Written on 2026-12-28 by the implementer (part of P1-8 of phase 20), not reviewed and not approved. It is the ground of `formal/Flowtract/Whole/SentDataform.lean` (what is sent); `Whole/SentAgrees.lean` compares Flowtract's texts with it. Chapter 5 says what is not settled.
 
 Read: github.com/dataform-co/dataform at the tag `3.2.1` (`version.bzl` names 3.2.1). The published npm package `@dataform/cli` 3.2.1 was compared in one place only (`createOrReplace` in `bundle.js`: the same). Lines are those of the tag. Short names of files, all below `cli/api/`:
 **ES** `dbadapters/execution_sql.ts`, **BQ** `dbadapters/bigquery.ts`, **RUN** `commands/run.ts`, **BUILD** `commands/build.ts`, **STATE** `commands/state.ts`, **QT** `utils/query_transforms.ts`.
@@ -71,31 +71,52 @@ Everything of one entry of `tables` is **one text and so one job** (ES 142-154, 
 
 ## 4. Compared with what Flowtract writes (`RawNode.jobs`)
 
-### 4.1 Defect: a plain view with `partitionBy` or `clusterBy`
+### 4.1 Defects found: settings sent for a kind of object that has no such clause or option
 
-`publish("v", {type: "view"}).query(...).bigquery({partitionBy: "d"})` is compiled by the real CLI 3.2.1 without an error (tried on 2026-12-28, exit code 0, no `graphErrors`; the same setting inside the config block is an error of the compiler, `core/actions/view.ts` 675-686). The tool then sends ``create or replace view `...` partition by d as ...``. The documented form of CREATE VIEW has neither clause, so **every run of this node is expected to fail**.
+| Setting | Kind | What the tool does | Before | Now |
+|---|---|---|---|---|
+| `partitionBy`, `clusterBy` | plain view | writes the clause into CREATE VIEW, which has none in the documented form | accepted without a reason | refused (`Never.viewPartition`, `Never.viewCluster`) |
+| `partitionExpirationDays`, `requirePartitionFilter` with `partitionBy` | plain view | writes the options | accepted | refused through `partitionBy` |
+| `partitionExpirationDays` with `partitionBy` | materialized view | writes `partition_expiration_days`, which is not among the documented options of a materialized view | accepted | refused (`Never.materializedExpiration`) |
 
-Flowtract reads the entry without any reason against it: `(tableNode t).declaredUnsupported = []`, evaluated for `partitionBy`, for `clusterBy`, and for `partitionBy` with an expiration and a required filter. `clausesOf` and `layoutOf` leave the clauses out for a view, and their descriptions say that they are not written there, which the source contradicts. The report only lists the premise that an existing table is partitioned in the same way. So normal execution can be established for a node that never runs. The same lines stand in the tag `v0.1.0-dev.6`; dev.5 was not examined.
+The compiler lets them pass: `publish("v", {type: "view"}).query(...).bigquery({partitionBy: "d"})` is compiled by the real CLI 3.2.1 without an error (tried on 2026-12-28, exit code 0, no `graphErrors`; inside the config block it is an error, `core/actions/view.ts` 675-686). That BigQuery refuses the statements follows from its documents; it was not observed here, and `verify` was not run on such a project.
 
-Not done: `verify` was not run on such a project, and BigQuery's refusal was not observed. Proposed: refuse both settings for `kindOf t = .view`.
+Accepted and **not sent**, so without effect: `updatePartitionFilter` and `incrementalPredicates` on anything but an update with keys or a replacement of partitions; `where` on a kind that is not incremental; `partitionExpirationDays` and `requirePartitionFilter` without `partitionBy`. Not settled: whether BigQuery accepts policy tags for a column of a view, which the tool sets through the API after the run (chapter 3).
 
-### 4.2 Differences that are intended or already stated
+### 4.2 What is proved
 
-| # | Difference | Where Flowtract deals with it |
+`creation_agrees` and `update_agrees` (`Whole/SentAgrees.lean`), for one entry of `tables` that the reading does not refuse:
+
+- **Creation** of a table, view, materialized view or incremental table: the job is `preOps`, the drop, the creating statement, `postOps`. The creating statement has the tokens of the text written from Flowtract's clauses and options (`clausesOf`, `writtenOptions`), words compared without letter case; for tables and incremental tables this is `RawNode.wholeText`. The query is the same text.
+- **Update** with `onSchemaChange` IGNORE, by a document newer than core 1.4.8: the job is `incrementalPreOps`, the update, `incrementalPostOps`. Its statements have the same tokens as `DataformUpdate.statements`, for all three methods, if the staging table is given the name the tool chose.
+
+Tokens are compared without white space and comments. Hypotheses that the reading does not check: the days of an expiration are written as an integer (the compiler does so); no condition in `incrementalPredicates` consists only of white space such as U+00A0; the update query leaves no quotation or comment open; `incrementalQuery` is not empty; the words the tool adds to the staging name close no backquote. For a table, `materialized` is not true (the reading refuses it).
+
+Checked beside the proofs, on tasks recorded from the real CLI (`research/execution-sql/dataform`), a finite comparison:
+
+- The definition of what is sent, against 102 recorded actions: 81 have the same characters, 2 differ for a known reason (blank lines and a closing `;` from splitting the staging script in three; a byte order mark missing in the repository's copy), 19 are named as not covered (3 compiled at run time, 16 that compare columns).
+- The hypotheses above, evaluated for the 83 recorded entries of `tables`: they hold for 62. The others are 2 disabled entries, 3 compiled at run time, and 16 that compare columns.
+
+### 4.3 The differences that remain
+
+| # | Difference | What covers it |
 |---|---|---|
-| 1 | a view is written as `create or replace table` | form for the analysis (`RawNode.textWith`) |
-| 2 | the drop of a view or table of the other kind is missing | head of `Adapter/Script.lean`; `Whole.Dataform.texts` has it, for tables without operations |
-| 3 | options of a view, and options that are refused, are missing | `viewOptionFields`, `optionProblems` |
-| 4 | `;` stands behind trailing comments, and also at the end | to be covered by the notion of equality (chapter 5) |
-| 5 | no wrapping for a missing dataset | not stated. `Whole/Sent.lean` says that the creating statement is sent first; it is one job with a block |
-| 6 | an update that compares columns is written without the comparison | premises on equal columns and on the empty table; `RawNode.dynamicSource` |
-| 7 | the staging table has a fixed name | `dataformStaging` |
-| 8 | an unknown kind under the name of an incremental table: the tool creates, Flowtract's case is "there" | excluded by the premise that what is there is a table with the listed columns |
-| 9 | "blank" of JavaScript includes more characters (such as U+00A0) than `blankText` | the text then stays in Flowtract's script; expected to be refused by the analyzer, not tried |
+| 1 | a view is written as `create or replace table` | `creation_agrees` gives the tool's statement with its own kind word, clauses and options; the step from there to `wholeText` is stated for tables only. That the table made by the query has the rows and columns a reader of the view gets is not a theorem here |
+| 2 | the drop of a view or table of the other kind, between `preOps` and the creating statement | named in `creation_agrees`. **No lemma yet** that it changes no row and no column of the target after the creation. An operation in `preOps` still sees the old object, one in `postOps` the new |
+| 3 | options of a plain view are missing | the options that are accepted are texts, labels and an expiry of the view, which is a premise (`viewOptionFields`) |
+| 4 | the joining into one script: `;` before or behind trailing comments, texts of white space only | **not compared**; the theorems speak about the list of statements |
+| 5 | no block around the job for a missing dataset | named (`Job.dataset`). **No premise and no lemma**; `Whole/Sent.lean` describes it wrongly (chapter 5) |
+| 6 | an update that compares columns is written without the comparison | **no theorem**, although the product accepts these settings, with premises on equal columns and on the empty table |
+| 7 | the staging table has a fixed name | `update_agrees` holds for every name. That the name does not matter for the rows is not a theorem here |
+| 8 | an unknown kind under the name of a node (materialized view, external table, snapshot): the tool takes it for absent | for incremental tables, the premise that what is there is a table with the listed columns. For tables and views only the case that the statement fails is covered (`completeRunAsks`) |
+| 9 | "blank" of JavaScript includes more characters than `blankText` | the hypothesis `BlankAlike` for the conditions; elsewhere the text stays in Flowtract's script; expected to be refused by the analyzer, not tried |
 | 10 | an empty `incrementalQuery`: the tool takes `query`, Flowtract keeps the empty text | expected to be refused by the analyzer, not tried |
 | 11 | the premise on retries names only "the script of a table" | its first sentence covers every job; the example should name operations too |
 
 ## 5. Not settled
 
-- The relation and the theorems are not written. "Equal up to white space" does not hold because of 2, 4, 5, 6 and 7. Proposed: equality of the lists of tokens without white space, comments and the closing `;`, for the statements between the drop and the wrapping, with 1, 3 and 7 as stated replacements, and 6 as a case of its own that is **not** covered at first.
+- Lemmas or premises for 2, 4, 5, 6 and 8 of the table above, and the connection to `RawNode.jobs` and to the whole-path theorem.
+- Proposed premise for 8: "Before the run there is, under the name of each table and view of the closure, nothing, a table or a logical view (no materialized view, external table or snapshot)."
+- `Whole/Sent.lean` says that a statement creating the dataset is sent first and does not concern the contents. The tool sends no such statement of its own: the first task that writes to a missing dataset is wrapped in the same job, `create schema if not exists ...; begin ... end;`, operations only with `hasOutput`, checks of assertions never. In that state the text differs from `texts`.
+- Operations and assertions are described in `SentDataform.lean` but not compared.
 - **Dataform on Google Cloud** is another program. This source shows neither its statements nor its order, retries or treatment of a view under a table's name. Only comments and settings mention it (such as `preserveGovernanceControls`, Iceberg tables); nothing said here may be carried over to it.
