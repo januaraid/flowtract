@@ -579,6 +579,9 @@ macro "refuses" : tactic => `(tactic|
 theorem refuses_encode (ds : Descriptors) (id : String) (e : GoogleSql.Analyzer.Entry) (m : Proto.Msg) :
     Refuses k N (encodeRequest ds id e m) := by unfold encodeRequest; refuses
 
+theorem refuses_encodeAnalysis (ds : Descriptors) (id rest : String) (m : Proto.Msg) :
+    Refuses k N (encodeAnalysis ds id rest m) := by unfold encodeAnalysis; refuses
+
 theorem refuses_answerOf (ds : Descriptors) (rs : List Response) (n : String) (r : Request) (say : String → String) (hN : ∀ f, N n f) :
     Refuses k N (answerOf ds rs n r say) := by unfold answerOf; refuses
 
@@ -742,7 +745,7 @@ theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : 
   · refine pass ?_ ‹_›
     unfold request
     split
-    · exact refuses_encode _ _ _ _
+    · exact refuses_encodeAnalysis _ _ _ _
     · exact refuses_ask _ _ hN
   · split
     · exact pass (refuses_answerOf _ _ _ _ _ hN) ‹_›
@@ -774,7 +777,7 @@ theorem refuses_items (t : Desk) (j : Nat) (hN : ∀ f, N t.node f) : ∀ (its :
       · split
         · exact refuses_ask _ _ hN
         · split
-          · exact refuses_encode _ _ _ _
+          · exact refuses_encodeAnalysis _ _ _ _
           · exact refuses_ask _ _ hN
     · split
       · split
@@ -1109,7 +1112,7 @@ theorem pastFault_named {inputs : List Schema.Table} {nodes : List (String × Li
 theorem makerFault_named {done : List Done} {names : List String} (hd : ∀ d ∈ done, d.raw.name ∈ names) {writers : List Adapter.Writer} {nodes : List RawNode} :
     ∀ y, makerFault? writers nodes done = some y → y.1 ∈ names := by
   unfold makerFault?
-  refine of_or (of_or ?_ (of_findSome fun d hm => of_map fun _ => hd d hm)) (of_findSome fun d hm => of_map fun _ => hd d hm)
+  refine of_or (of_or ?_ (of_findSome fun d hm => of_map fun _ => hd d hm)) (of_or (of_findSome fun d hm => of_map fun _ => hd d hm) (of_findSome fun d hm => of_map fun _ => hd d hm))
   unfold caseFault?
   split
   · intro _ e; cases e

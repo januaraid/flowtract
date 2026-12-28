@@ -32,7 +32,7 @@ structure FeatureCount where
   syntaxOnly : Nat
   blocked : Nat
   finals : Nat
-  /-- Of the nodes that use it: those in which an external contract gives it its meaning. -/
+  /-- Of the nodes that use it: those in which an external contract, or what is taken from the documentation, gives it its meaning. -/
   underContract : Nat
 
 /-- 意味: 対象を、妨げのある場所で分けた件数。自身のノードだけ、上流のノードだけ、その両方、どちらにも無い。閉包の全体についての妨げは、自身のものに数える。 -/
@@ -60,7 +60,7 @@ structure Summary where
   finals : List (List Class × Nat)
   /-- What the final tables within the range rest on, with the number of tables. -/
   marks : List (Mark × Nat)
-  /-- The final tables within the range that rest on external contracts, by the number of external functions and models they call. -/
+  /-- The final tables within the range that rest on external contracts of the project, by the number of external functions and models they call under one. -/
   byContracts : List (Nat × Nat)
   features : List FeatureCount
   /-- The sets of features that stand in the way of a final table, with the number of tables. -/
@@ -256,7 +256,7 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
   let blockedFinals := tally sets.flatten
   let inputs := inputTables b r
   let contracted := tally (nodes.flatMap (·.underContract))
-  let calls := (finals.filterMap fun t => t.rests.map (·.contracts.length)).filter (0 < ·)
+  let calls := (finals.filterMap fun t => t.rests.map (·.declared.length)).filter (0 < ·)
   { framework := b.reading.extraction.framework
     oneTarget := b.target.isSome
     nodes := NodeSort.all.filterMap fun s =>
@@ -375,7 +375,7 @@ def Label.text : Label → String
   | .about => "about"
   | .counted => "counted"
   | .countedText =>
-    "overview: every table in exactly one count, by where it stands, as at the top of the diagnosis; withinRestingOnContract is a part of within. tables, finalTables by classes: the classes of a table can be several, so a count there is that of one combination of classes. nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. nodesBlocked: of the nodes a final table is or depends on, and every node with a defect; an obstacle of a node on which no final table depends blocks none, and only the full diagnosis lists it. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts, by the number of different functions and models called in the closure. finalTablesWithPremisesAbout: the final tables within the range for which something else has to be confirmed outside Flowtract, by what it is about; what holds for every table is not counted."
+    "overview: every table in exactly one count, by where it stands, as at the top of the diagnosis; withinRestingOnContract is a part of within: the tables that rest on an external contract of the project or on properties taken from the BigQuery documentation. tables, finalTables by classes: the classes of a table can be several, so a count there is that of one combination of classes. nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. nodesBlocked: of the nodes a final table is or depends on, and every node with a defect; an obstacle of a node on which no final table depends blocks none, and only the full diagnosis lists it. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts of the project, by the number of different functions and models called under one in the closure. nodesUsingUnderExternalContract, underExternalContract: the function is used under an external contract of the project or, for VECTOR_SEARCH without one, under properties taken from the BigQuery documentation. finalTablesWithPremisesAbout: the final tables within the range for which something else has to be confirmed outside Flowtract, by what it is about; what holds for every table is not counted."
   | .overview => "overview"
   | .allTables => "allTables"
   | .restingOnContract => "withinRestingOnContract"

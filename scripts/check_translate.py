@@ -335,7 +335,7 @@ def check_valid_orders_of(r, tmp, answers, fw):
     code, last, _ = r.target(fw, VALID_ORDERS, operation="translate-input")
     handed = answer(last) or {}
     asked = [x.get("id") for x in identity.get("requests", [])]
-    check(code == 0 and len(asked) > 0 and asked == [x.get("id") for x in handed.get("responses", [])],
+    check(code == 0 and len(asked) > 0 and asked == [str(x.get("id")).removeprefix("meaning:") for x in handed.get("responses", []) if not str(x.get("id", "")).startswith("syntax:")],
           f"{fw}: the requests of the answer are the ones the analyzer answered, in order ({len(asked)})")
     # the Lean form
     code, source, err = r.target(fw, VALID_ORDERS, "--format", "lean")

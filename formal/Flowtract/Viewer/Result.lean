@@ -473,8 +473,9 @@ def Ctx.schemaRow (c : Ctx) (sr p : Json) : PremiseRow :=
 /-- A contract of external processing as something to confirm: the real processing has to do what the project declared. -/
 def Ctx.contractRow (c : Ctx) (sr p : Json) : PremiseRow :=
   { places := [(calleeText (J.get p "callee"), ["すべての呼び出し"])], target := J.s sr "target", origin := "externalContract",
-    what := ["実際の処理が、宣言した契約のとおりに振る舞う", c.fold s!"contract|{J.s sr "target"}|{J.s p "name"}" ["契約"] (fun _ =>
-      [el .p (Node.text s!"契約の一覧の {J.n p "position"} 番目の項目（先頭が 0）: " :: c.nameOr (J.s p "constant") [termBtn (.decl (J.s p "constant")) [J.s p "constant"] "code"])]
+    what := [.text (if J.has p "made" then "実際の処理が、参照文書の述べるとおりに振る舞う" else "実際の処理が、宣言した契約のとおりに振る舞う"), c.fold s!"contract|{J.s sr "target"}|{J.s p "name"}" ["契約"] (fun _ =>
+      (if J.has p "made" then [el .p [.text "プロジェクトの宣言ではなく、BigQuery の参照文書の述べることから、Flowtract が作った"]] else
+        [el .p (Node.text s!"契約の一覧の {J.n p "position"} 番目の項目（先頭が 0）: " :: c.nameOr (J.s p "constant") [termBtn (.decl (J.s p "constant")) [J.s p "constant"] "code"])])
         ++ jaText sr (J.s p "text")) "sm"] }
 
 /-- A premise about the capacity of the execution environment, which Flowtract added because of what the SQL counts or measures. -/

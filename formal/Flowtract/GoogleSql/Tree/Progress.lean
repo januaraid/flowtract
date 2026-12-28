@@ -28,8 +28,8 @@ def Decls.Known (D : Decls) : Prop := ∀ e ∈ D.externs, ∀ c', D.core.contra
 /-- 題名: 表関数の呼び出しに対して見つかる契約は、登録のどれかの契約である -/
 theorem Decls.tvf_mem {D : Decls} {n : String} {k : Sig} {m : Option String} {rs : List Kept} {vs : Row} {c : Contract} (h : D.tvf? n k m rs vs = some c) :
     ∃ e ∈ D.externs, e.contract = c := by
-  obtain ⟨e, h1, h2⟩ := Option.map_eq_some_iff.1 h
-  exact ⟨e, List.mem_of_find?_eq_some h1, h2⟩
+  obtain ⟨e, h1, h2, -⟩ := D.tvf_only h
+  exact ⟨e, h1, h2⟩
 
 theorem Decls.Known.tvf {D : Decls} (hk : D.Known) {n : String} {k : Sig} {m : Option String} {rs : List Kept} {vs : Row} {c c' : Contract}
     (h : D.tvf? n k m rs vs = some c) (h' : D.core.contract? c.callee = some c') : c' = c := by

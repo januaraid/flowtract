@@ -184,7 +184,13 @@ reading_names Flowtract.Verify.postRefutes_written : "all" => "契約の一覧",
 reading_names Flowtract.Verify.runRefutes_written : "all" => "契約の一覧", "as" => "前提の定義一覧", "st" => "各ノードの選択"
 reading_names Flowtract.Verify.runRefutes_placed : "all" => "契約の一覧", "as" => "前提の定義一覧", "st" => "各ノードの選択", "base" => "元の世界"
 reading_names Flowtract.GoogleSql.Core.Closure.failures_told : "target" => "対象テーブル名", "st" => "各ノードの選択"
-reading_names Flowtract.GoogleSql.Core.Closure.failures_place : "target" => "対象テーブル名", "db" => "入力", "rows" => "読む行", "st" => "各ノードの選択", "op" => "原因の演算", "e" => "原因の式", "db'" => "実行時の内容", "ch" => "その演算の選択", "s" => "その演算の位置"
+reading_phrase restChoiceAlong (ch : GoogleSql.Core.Choice) (p : List Nat) : "問い合わせの全体でのエンジンの選択が{ch}のときの、位置{p}の演算の選択" := GoogleSql.Core.Choice.along ch p
+reading_phrase restTurn (c : GoogleSql.Core.Closure) (n : String) : "{c}の実行で、ノード{n}の問い合わせに使うエンジンの選択の番号"
+  note "ノードの並びの中の位置（0 から数える）。どのノードも論理ビューなら 0。" := GoogleSql.Core.Closure.turn c n
+reading_phrase restReached (E : GoogleSql.Core.RunWorld) (c : GoogleSql.Core.Closure) (st : Nat → GoogleSql.Core.Step) (db : GoogleSql.Core.Database) (n : String) (db' : GoogleSql.Core.Database) :
+    "{E}と選択{st}のもとで、入力{db}に対して{c}を、書かれたとおりに実行すると、ノード{n}より前のノードはどれも成功し、その後のテーブルの状態は{db'}である"
+  := GoogleSql.Core.Closure.Reached E c st db n db'
+reading_names Flowtract.GoogleSql.Core.Closure.failures_place : "target" => "対象テーブル名", "db" => "入力", "rows" => "読む行", "st" => "各ノードの選択", "op" => "原因の演算", "e" => "原因の式", "db'" => "実行時の内容", "s" => "その演算の位置"
 reading_names Flowtract.GoogleSql.Core.Closure.causes_all : "target" => "対象テーブル名", "st" => "各ノードの選択"
 reading_names Flowtract.GoogleSql.Core.EDen.safeCall_spec : "f" => "関数", "as" => "引数の評価結果"
 reading_names Flowtract.GoogleSql.Core.Closure.causes_err : "target" => "対象テーブル名", "st" => "各ノードの選択"

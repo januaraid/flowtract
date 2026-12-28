@@ -37,7 +37,7 @@ statement does not build before somebody has said what it changes.
 * `n`、`r` — 後の語から読める名前と、残り -/
 theorem RawStmt.changes_named {s : RawStmt} {kw : String} {o : Adapter.Made} (h : (kw, o) ∈ s.changes) {a b r : List Adapter.Word} {w : Adapter.Word} {n : String} (hw : w.is kw = true)
     (ha : Adapter.onlyUsed a.reverse = false) (hb : Adapter.pathAt (Adapter.pastIf b) = some (n, r)) (hn : o.named n = true) : Adapter.NamedIn o (a ++ w :: b) := by
-  refine ⟨a, w, b, n, r, rfl, ?_, ha, hb, hn⟩
+  refine ⟨a, w, b, rfl, ?_, ha, .inl ⟨n, r, hb, hn⟩⟩
   cases s <;> simp only [RawStmt.changes, List.not_mem_nil, List.mem_singleton, Prod.mk.injEq] at h
   · obtain ⟨rfl, rfl⟩ := h
     simp [Adapter.Made.word, hw]

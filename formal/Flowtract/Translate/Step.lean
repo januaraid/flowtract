@@ -147,10 +147,10 @@ open Flowtract.GoogleSql.Tree (ReadRefusal Refusals)
 
 /-! ## The contracts of the project -/
 
-/-- 意味: 契約の文書を読み、識別値を計算し直して確かめる。 -/
+/-- 意味: 契約の文書を読み、識別値を計算し直して確かめる。契約の無い `VECTOR_SEARCH` の呼び出しがあれば、その契約を加える。 -/
 def contractsOf (sha : ByteArray → String) (i : StepInput) : M (List ContractDecl) :=
   match i.contracts with
-  | none => .ok []
+  | none => .ok (withSearches [] i.made)
   | some (_, doc, digest) =>
     match contractsOfJson doc with
     | .error e =>
@@ -158,7 +158,7 @@ def contractsOf (sha : ByteArray → String) (i : StepInput) : M (List ContractD
       else stopFailed ("the document of the contracts cannot be read: " ++ e)
     | .ok cs =>
       if sha ((contractsJson cs).render ++ "\n").toUTF8 ≠ digest then stopFailed "the contracts handed over do not have the digest stated for them"
-      else .ok cs
+      else .ok (withSearches cs i.made)
 
 
 /-- 意味: 解析器の答えを見る前に決まること。`external` は、契約が名前を挙げる、表でない依存先（モデルとルーチン）。 -/
@@ -546,8 +546,29 @@ def Mentioned.sent (x : Mentioned) : String := x.node.wholeText x.sql
 /-- The request for the analysis of one node. -/
 def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractDecl) (node sql : String) : M Request :=
   match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) tables cs sql with
-  | .ok m => encodeRequest ds (analyzeId node) .analyze m
+  | .ok m => encodeAnalysis ds (analyzeId node) "" m
   | .error l => stopAsk node l
+
+/-- 題名: ノードの文の解析の要求は、その文の解析と、その文の構文木を求める、2 つの呼び出しになる
+
+変数:
+* `ds` — メッセージの型の一覧
+* `tables` — 宣言したテーブル
+* `cs` — 契約
+* `node` — ノードの名前
+* `sql` — 文
+* `r` — 要求 -/
+theorem request_text {ds : Descriptors} {tables : List Schema.Table} {cs : List ContractDecl} {node sql : String} {r : Request} (h : request ds tables cs node sql = .ok r) :
+    ∃ m a s, m.get? "sql_statement" = some [.str sql] ∧ Proto.encode ds m = .ok a ∧ Proto.encode ds (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings sql) = .ok s ∧
+      r.calls = [⟨meaningId (analyzeId node), .analyze, a⟩, ⟨syntaxId (analyzeId node), .parseScript, s⟩] := by
+  unfold request at h
+  split at h
+  · rename_i m hm
+    obtain ⟨-, -, q, a, s, hq, ha, hs, hr⟩ := encodeAnalysis_ok h
+    rw [ask_statement hm] at hq
+    cases hq
+    exact ⟨m, a, s, ask_statement hm, ha, by rwa [String.append_empty] at hs, hr⟩
+  · exact absurd h stopAsk_ne
 
 /-- 意味: 答えを木として読み、変換できることを確かめる。解析器の計算が確かでない定数は、先に、書かれた文字列の呼び出しにする（`Tree.stated`）。
 答えが、テーブルを作る文のものなら、その問い合わせだけを読む（`Tree.createdQuery`）。最後に、クエリの列を、強制される契約の列と比べる（`Tree.dbtReasons`）。結果は、木、出力の列、実行計画。 -/
@@ -3383,9 +3404,15 @@ def lateMakerText (o : Adapter.Made) (name : String) (t : Adapter.Turn) : String
 
 /-- 意味: ノード自身の文が、使うものを、使う文より前に作ると決まっていないことの説明。 -/
 def ownMakerText (o : Adapter.Made) : String :=
-  o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), can be made, changed or dropped by a statement of the node itself, and this statement does not stand before every statement that uses it. " ++
-    "In a first run the object is not there unless somebody made it beforehand, and in a later run the node uses the one that the run before left. Neither is what this verification speaks about. " ++
-    "Move the statement before the first use (Dataform: pre_operations; dbt: pre-hook), or into an operation of its own that the node depends on"
+  o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), can be made, changed or dropped by a statement of the node itself, and it does not follow that every kind of run (creation, full refresh, incremental update) that uses it makes it before the first use: a CREATE or CREATE OR REPLACE with this very name (also in letter case, and with the dataset), " ++
+    "outside IF, loops, BEGIN blocks and procedures, without IF NOT EXISTS, and nothing that changes or drops the object after it. In a first run the object is not there unless somebody made it beforehand, and in a later run the node uses the one that the run before left. Neither is what this verification speaks about. " ++
+    "Move the statement before the first use, in every kind of run that uses it (Dataform: pre_operations, for the creation and for the incremental run; dbt: pre-hook, not under is_incremental()), or into an operation of its own that the node depends on"
+
+/-- 意味: 使うものの作り手が、ノードより先に終わるが、どの種類の実行でも作るとは分からないことの説明。 -/
+def looseMakerText (o : Adapter.Made) (name : String) : String :=
+  o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), is made, changed or dropped by " ++ name ++ " of the project before the node, but it does not follow from the statements of " ++ name ++
+    " that every kind of its run (creation, full refresh, incremental update) makes it: for that, CREATE or CREATE OR REPLACE with this very name (also in letter case, and with the dataset) has to stand outside IF, loops, BEGIN blocks and procedures, " ++
+    "without IF NOT EXISTS, and nothing after it may change or drop the object. Otherwise the node can meet the object of an earlier run, or none in a first run. Make it in an operation of its own, or in every kind of run"
 
 /-- 意味: 閉包のノードの作るか読むテーブルと、大文字と小文字だけが違う名前のテーブルを、プロジェクトの別のノードが作り、データセットを `is_case_insensitive` を真にして作る文が、成果物に在るために断る理由。無ければ「なし」。 -/
 def caseFault? (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
@@ -3398,25 +3425,29 @@ def twoKindsText (m t : String) : String :=
   "the project makes the table or view " ++ t ++ ", and a model of this name, " ++ m ++ ", is used here or made by the project. BigQuery keeps no table beside a model of the same name in one dataset, so that a statement that makes " ++
     "one of the two fails, or the other object is what a node meets. Give one of them another name"
 
-/-- 意味: 閉包のノードの使うことになりうる関数、手続き、モデルを、プロジェクトの別の要素が作りえて、それがノードより先に終わると、宣言された依存から決まらないか、ノード自身の文が作りえて、それが、使う文より前にあると決まらないか、テーブルかビューと、モデルとが、1 つの名前を持つことになる（`Adapter.twoKinds?`）ために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+/-- 意味: 閉包のノードの使うことになりうる関数、手続き、モデルを、プロジェクトの別の要素が作りえて、それがノードより先に終わると、宣言された依存から決まらないか、先に終わるその要素が、どの種類の実行でも作るとは分からないか、ノード自身の文が作りえて、それが、使うどの種類の実行でも、使う文より前にあると決まらないか、テーブルかビューと、モデルとが、1 つの名前を持つことになる（`Adapter.twoKinds?`）ために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def makerFault? (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
   let ms := makersOf writers nodes done
   let made := Adapter.indexOf ms (Std.HashSet.ofList (done.flatMap (·.usesNow nodes done) ++ ms.flatMap (·.uses))).toList
   let links := Adapter.waitLinks nodes
   let tables := Adapter.tablesOf ms nodes
   let models := Adapter.modelsMade ms
+  let loose := Adapter.looseMakers made nodes (Std.HashSet.ofList (done.flatMap fun d => Adapter.usedOf made (d.usesNow nodes done))).toList
   ((caseFault? writers nodes done).or (done.findSome? fun d => (Adapter.twoKinds? made tables models d.raw (d.usesNow nodes done)).map fun x => (d.raw.name, "name", twoKindsText x.1 x.2))).or <|
-    done.findSome? fun d => (Adapter.lateMaker? made links d.raw (answersOf done d.raw.name) (d.usesNow nodes done)).map fun x =>
+    Option.or (done.findSome? fun d => (Adapter.lateMaker? made links d.raw (answersOf done d.raw.name) (d.usesNow nodes done)).map fun x =>
     (d.raw.name, "dependency", match x.2 with
       | some m => if m.entry.name = d.raw.origin then ownMakerText x.1 else lateMakerText x.1 m.entry.name (Adapter.turnOf links nodes d.raw m.entry)
-      | none => "Flowtract could not follow what " ++ x.1.shown ++ " uses to its end")
+      | none => "Flowtract could not follow what " ++ x.1.shown ++ " uses to its end")) <|
+    done.findSome? fun d => (loose.find? fun x => x.2.entry.name != d.raw.origin && (Adapter.usedOf made (d.usesNow nodes done)).contains x.1).map fun x =>
+      (d.raw.name, "dependency", looseMakerText x.1 x.2.entry.name)
 
 /-- **What a node uses is not made after it, nor at an undeclared time, by the project itself.** An external contract states what an object is; it does not state that the object is there before the node
 runs. Where the artifact shows that the project makes the object, this has to follow from the declared dependencies.
 
-題名: 断る理由が無ければ、読み終えたどのノードの使うことになりうる関数、手続き、モデル、ビューについても、それを作りうるプロジェクトのどの要素も、そのノードより先に終わるか、そのノード自身であって、作る文が、使う文より前にある
+題名: 断る理由が無ければ、読み終えたどのノードの使うことになりうる関数、手続き、モデル、ビューについても、それを作りうるプロジェクトのどの要素も、そのノードとは別で、先に終わり、どの種類の実行でも作るか、そのノード自身であって、使うどの種類の実行でも、作る文が、使う文より前にある
 
-「使うことになりうるもの」は、使う関数の本体や、読むビューが、また使うものを含む。深さは問わない（`Adapter.Uses`）。文の前後は、実行の種類ごとの、送る順による（`Adapter.MadeFirst`）。
+「使うことになりうるもの」は、使う関数の本体や、読むビューが、また使うものを含む。深さは問わない（`Adapter.Uses`）。文の前後は、実行の種類ごとの、送る順による（`Adapter.MadeFirst`）。先に終わる要素については、作成、全件更新、増分更新の
+どれでも作ることによる（`Adapter.Provides`）。どの種類の実行どうしが一緒に起こるかは、分からないためである。
 
 述べていないこと: 作りうることが文字列から分からない要素（`Adapter.Writer.unclear`）と、プロジェクトの外の誰かが、それを変えないこと。先に作られるものが、契約の述べるとおりのものであること。
 
@@ -3429,8 +3460,11 @@ runs. Where the artifact shows that the project makes the object, this has to fo
 * `x` — 作り手。例: `CREATE OR REPLACE MODEL p.ml.churn` を送る操作 -/
 theorem makers_ordered {writers : List Adapter.Writer} {nodes : List RawNode} {done : List Done} (h : makerFault? writers nodes done = none) {d : Done} (hd : d ∈ done)
     {o : Adapter.Made} (ho : Adapter.Uses (makersOf writers nodes done) (d.usesNow nodes done) o) {x : Adapter.Maker} (hx : x ∈ makersOf writers nodes done) (hm : x.Makes o) :
-    Adapter.Before nodes d.raw x ∨ (x.entry.name = d.raw.origin ∧ Adapter.MadeFirst (makersOf writers nodes done) d.raw (answersOf done d.raw.name) (d.usesNow nodes done) x o) :=
-  Adapter.makers_before (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 h).2 d hd)) Adapter.makers_lists ho hx hm
+    (x.entry.name ≠ d.raw.origin ∧ Adapter.Before nodes d.raw x ∧ Adapter.Provides nodes x o) ∨
+      (x.entry.name = d.raw.origin ∧ Adapter.MadeFirst (makersOf writers nodes done) d.raw (answersOf done d.raw.name) (d.usesNow nodes done) x o) := by
+  obtain ⟨h1, h2⟩ := Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 h).2
+  refine (Adapter.makers_before (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h1 d hd)) Adapter.makers_lists ho hx hm).imp_left fun ⟨hn, hb⟩ => ⟨hn, hb, ?_⟩
+  exact Adapter.loose_none (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h2 d hd)) (fun o ho => by simpa using ⟨d, hd, ho⟩) Adapter.makers_lists ho hx hm hn
 
 theorem names_apart {writers : List Adapter.Writer} {nodes : List RawNode} {done : List Done} (h : makerFault? writers nodes done = none) {d : Done} (hd : d ∈ done) :
     (∀ m, Adapter.Uses (makersOf writers nodes done) (d.usesNow nodes done) (.model m) → ∀ t ∈ Adapter.tablesOf (makersOf writers nodes done) nodes, (Adapter.Made.model m).named t = false) ∧

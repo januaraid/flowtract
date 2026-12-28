@@ -237,6 +237,14 @@ def RawNode.snapshotFault? (n : RawNode) (columns : List String) (path : RunPath
 def RawNode.written (n : RawNode) : List String :=
   n.compiledSql.toList ++ (n.incremental.toList.flatMap fun i => i.query.toList ++ i.refresh.toList) ++ n.conditions
 
+/-- 意味: 作者の書いた、1 つの種類の実行の文に入る問い合わせと、更新の文に書き込まれる条件や式（`RawNode.mainJobs` の選ぶ問い合わせと同じ）。更新の無いノードでは、いつも同じ。 -/
+def RawNode.writtenOn (n : RawNode) : RunPath → List String
+  | .create => n.compiledSql.toList
+  | .refresh => ((n.incremental.bind (·.refresh)).orElse fun _ => n.compiledSql).toList
+  | .incremental => match n.incremental with
+    | some i => i.query.toList ++ n.conditions
+    | none => n.compiledSql.toList
+
 /-- 意味: 作者の書いた SQL の中にある、ツールか Flowtract が文に書き加える名前。あれば、取り違えるので断る。大文字と小文字は区別しない。 -/
 def RawNode.taken? (n : RawNode) : Option String :=
   let texts := n.written ++ n.runs.sqls.map (·.2) ++ n.updateHeader
@@ -292,14 +300,23 @@ theorem splitMain_none : ∀ {job : List Piece}, job.contains .main = false → 
 * `n` — ノード
 * `path` — 実行の種類。作成か全件更新
 * `js` — 本体のジョブの、文字列の並び
-* `text` — その 1 つ -/
+* `text` — その 1 つ
+* `q` — ノードのクエリ。作成では、コンパイル済み SQL。全件更新では、全件更新のクエリが別に在れば、それ -/
 theorem creation_stored {n : RawNode} {path : RunPath} (hp : path = .create ∨ path = .refresh) {t : Destination} {js : List (List String)} (h : n.mainJobs t path = some js)
-    {text : String} (ht : text ∈ js.flatten) : ∃ q, text = n.wholeText q := by
-  have key : ∀ {o : Option String}, o.map (fun q => [[n.wholeText q]]) = some js → ∃ q, text = n.wholeText q := by
+    {text : String} (ht : text ∈ js.flatten) : ∃ q, text = n.wholeText q ∧
+      (n.compiledSql = some q ∧ (path = .refresh → n.incremental.bind (·.refresh) = none) ∨ path = .refresh ∧ n.incremental.bind (·.refresh) = some q) := by
+  have key : ∀ {o : Option String}, o.map (fun q => [[n.wholeText q]]) = some js → ∃ q, text = n.wholeText q ∧ o = some q := by
     intro o h
-    obtain ⟨q, -, rfl⟩ := Option.map_eq_some_iff.1 h
-    exact ⟨q, by simpa using ht⟩
-  rcases hp with rfl | rfl <;> exact key h
+    obtain ⟨q, hq, rfl⟩ := Option.map_eq_some_iff.1 h
+    exact ⟨q, by simpa using ht, hq⟩
+  rcases hp with rfl | rfl
+  · obtain ⟨q, h1, h2⟩ := key h
+    exact ⟨q, h1, .inl ⟨h2, nofun⟩⟩
+  · obtain ⟨q, h1, h2⟩ := key h
+    refine ⟨q, h1, ?_⟩
+    cases hr : n.incremental.bind (·.refresh) with
+    | none => rw [hr] at h2; exact .inl ⟨h2, fun _ => rfl⟩
+    | some q' => rw [hr] at h2; exact .inr ⟨rfl, h2⟩
 
 /-- 題名: 本体のジョブより前のジョブは、書かれたフックなどだけからなり、送る文字列の並びの初めに、そのままの順で並ぶ
 

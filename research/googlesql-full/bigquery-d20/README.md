@@ -111,3 +111,27 @@ R1〜R3、R7、R8 の文は [grounds.sql](grounds.sql) の R の部、R4〜R6 �
 | U5 | 再帰の中の、自分自身への参照と `UNNEST` のコンマ結合 | 受け付けた |
 
 有限回の観測で、証明ではない。
+
+## `ML.DISTANCE` と `VECTOR_SEARCH` の観測（2026-12-28）
+
+架空の値と小さな表だけを使い、1 回ずつ実行した。実行したのは別の作業者で、ここには、その報告を書き写した。文は、報告にあったものだけを書く。答えは [answers.json](answers.json) の `vectors` にある。
+
+| 番号 | 確かめたこと | 答え |
+|---|---|---|
+| D1 | `ML.DISTANCE`。INT64 の `[最大の値, 1]` と `[最小の値, 2]`、NUMERIC の 9e28 と -9e28、BIGNUMERIC の 5e38 と -5e38 を、`EUCLIDEAN`、`MANHATTAN`、`COSINE` で | どれも値を返した。`COSINE` は 2.0 |
+| D2 | `ML.DISTANCE`。長さの違うベクトル、NULL の要素、種類が NULL、`COSINE` で空のベクトルかゼロベクトル | どれも失敗した |
+| D3 | `ML.DISTANCE`。空のベクトル 2 つの `EUCLIDEAN` | 0 |
+| D4 | `ML.DISTANCE`。ベクトルが NULL | NULL |
+| D5 | `ML.DISTANCE`。小文字の `'cosine'`、`STRUCT(key, value)` の配列 | 受け付けた |
+| V1 | `VECTOR_SEARCH` の結果の列 | `query`、`base`、`distance` の順 |
+| V2 | 検索の表に同じ内容の行が 2 つ、`top_k` は 2 | 4 行。行ごとに 2 行 |
+| V3 | `top_k => 0` | 0 行 |
+| V4 | `top_k => NULL`。検索の表は 2 行、探される表は 5 行 | 10 行。上限が無い |
+| V5 | どちらかの表に、NULL のベクトルか空のベクトル | 失敗した |
+| V6 | 探される表を、絞り込みのある副問い合わせで渡す | 受け付けた |
+| V7 | `top_k` にスクリプトの変数 | BigQuery が断る（Invalid top_k argument of VECTOR_SEARCH, should be a literal value or query parameter） |
+
+**Flowtract での扱い。** `ML.DISTANCE` のページは、どの型で計算するかも、成功する条件も述べていない。失敗しないとするのは、確かめた大きさまでである（`Core.DistanceKind.bounded`）。D3 と、D5 の小文字は、失敗しうるとしたままにした。
+`VECTOR_SEARCH` では、`top_k` が NULL か 0 以下のとき、行数の上限を述べない（`Core.topKOf`）。成功するとは仮定しない。変数の `top_k` は断る。
+
+**述べていないこと。** 有限回の観測で、証明ではない。D1 より大きい要素の数、索引を使う検索、公式のページの述べない引数の組み合わせは、試していない。モデルを使う表関数の設定に変数を書けるかどうかは、文書に無く、実行もしていない。
