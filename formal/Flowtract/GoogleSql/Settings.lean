@@ -146,10 +146,14 @@ def strayText (who t : String) (k : TableKey) : String :=
     ", and Flowtract does not check the rows of the table against it. Confirm outside that they satisfy it whenever a statement of the closure or a later reader reads the table, or that the table does not have the key then." ++
     " BigQuery does not check a declared key, but may rely on it and then return other rows."
 
-/-- 意味: `who`（依存閉包の外の要素か、要素の作る手続き）がテーブル `t` に宣言するキー `k` を、実行の中で確かめることについての文。確かめる理由が、パイプラインの文だけからは分からないので、挙げる。 -/
-def askedText (who t : String) (k : TableKey) : String :=
+/-- 意味: `who`（依存閉包の外の要素か、要素の作る手続き）がテーブル `t` に宣言するキー `k` を、実行の中で確かめることについての文。確かめる理由が、パイプラインの文だけからは分からないので、挙げる。
+`nodes` は、確かめるノードの名前。無いのは、行を変える文が無く、確かめることの残らないとき。 -/
+def askedText (who t : String) (k : TableKey) (nodes : List String) : String :=
   who ++ " declares on the table " ++ t ++ " " ++ k.shown ++
-    ", and Flowtract therefore checks the rows of the table against it in the run (the nodes whose names end in #keyed). A key that is dropped again, or declared only in a procedure, whoever calls it and whenever, is taken as declared. If the table never has the key, the check asks more than is needed; confirm outside that it is meant."
+    ", and Flowtract therefore checks the rows of the table against it in the run (" ++
+    (if nodes.isEmpty then "no statement leaves rows for which this has to be asked" else
+      ", ".intercalate (nodes.take 4) ++ (if nodes.length ≤ 4 then "" else ", and " ++ toString (nodes.length - 4) ++ " more nodes whose names end in #keyed")) ++
+    "). A key that is dropped again, or declared only in a procedure, whoever calls it and whenever, is taken as declared. If the table never has the key, the check asks more than is needed; confirm outside that it is meant."
 
 /-- 意味: 要素の文について、読み切れないか、変換が考えに入れないこと。
 

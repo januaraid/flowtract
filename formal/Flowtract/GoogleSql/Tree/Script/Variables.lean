@@ -42,9 +42,15 @@ instance : CoeFun VarTypes fun _ => String → Option Ty := ⟨VarTypes.type⟩
 /-- 意味: 変数の値が、どれも変数の型の値として与えられ、関数の定義が同じであること。 -/
 def Typed (τ : VarTypes) (V : Values) : Prop := (∀ n, τ n = (V n).map (·.1)) ∧ V.defs = τ.defs
 
-/-- 意味: 関数の名前が、スクリプトの関数の呼び出しを表すなら、その定義。 -/
+/-- **One call and the function it calls.** A statement that was read has a definition for each of its calls, under the name of the call; the script as it is written has one for each function, under the
+name of the function. Both answer the same call.
+
+意味: 定義の名前 `n` が、呼び出しの名前 `f` そのものか、`f` の呼ぶ関数の名前（`calledOwn`）であること。 -/
+def answersTo (n f : String) : Bool := n == f || n == calledOwn f
+
+/-- 意味: 関数の名前が、スクリプトの関数の呼び出しを表すなら、その定義。`ds` の先にあるもの。 -/
 def definition (ds : List (String × FunDef)) (f : Fn) : Option FunDef :=
-  if f.variable? = none ∧ f.name ∉ lazyNames ∧ calledPrefix.toList.isPrefixOf f.name.toList = true then ds.lookup f.name else none
+  if f.variable? = none ∧ f.name ∉ lazyNames ∧ calledPrefix.toList.isPrefixOf f.name.toList = true then (ds.find? fun x => answersTo x.1 f.name).map (·.2) else none
 
 /-- **The meaning of the functions where variables have the values `V`.** A read has exactly one outcome, the value. A call of a function of the script has the
 outcomes of its body, once the arguments are computed. A part of the body that is computed apart, such as a subquery, can fail without the rest of the call (`inside`): `Fn.inside` has the errors of such a part, and nothing else.

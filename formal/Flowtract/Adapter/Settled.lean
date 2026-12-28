@@ -746,6 +746,10 @@ theorem linked_known (r : Reading) (declared : List Schema.Table) {n : RawNode} 
   obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
   exact List.mem_eraseDups.2 (List.mem_map.2 ⟨y, (List.mem_filter.1 hy).1, rfl⟩)
 
+theorem linked_read (r : Reading) (declared : List Schema.Table) {n : RawNode} (hn : n ∈ (r.linked declared).extraction.content.nodes) (hv : n.kind.computed = true) : n.readKeys = [] := by
+  obtain ⟨n1, -, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes declared from hn)
+  exact ite_eq_left (by rw [show n1.kind.computed = true from hv, Bool.true_or])
+
 /-- 題名: 読み取ったどのノードでも、キーを宣言するほかのどの要素も、成果物の述べる順序から、そのノードより先か後に動くと分かるか、そのキーが、ノードの文のどの間にも現れうるものに数えられている
 
 数えたキーを、どの文の前でも行が守っていることは、`Translate.step_keys_hold` が述べる。
@@ -762,6 +766,13 @@ theorem anytime_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recogn
   dsimp only at h
   repeat' split at h
   all_goals first | (cases h; done) | (cases h; exact linked_anytime _ _ hn)
+
+/-- A view sends no statement that could ask a key, and none is noted for it. -/
+theorem read_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : n.kind.computed = true → n.readKeys = [] := by
+  unfold recognise at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first | (cases h; done) | (cases h; exact linked_read _ _ hn)
 
 /-- A key that can turn up between any two statements is one of the keys known. -/
 theorem known_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : ∀ x ∈ n.anytime, x ∈ n.known := by

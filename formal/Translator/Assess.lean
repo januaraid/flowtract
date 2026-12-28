@@ -105,9 +105,11 @@ partial def converseLoop (sha : ByteArray → String) (inp out err : IO.FS.Strea
   if let r :: _ := obstructed then
     let ids := (Assess.answersFor s.pool (obstructed.map (·.name))).map (·.id)
     let (rest, held) := (s.forTarget target).partition fun a => ids.contains a.id
-    if let some (o, used) := Assess.refusedEarly sha ({ i with responses := held ++ rest } : StepInput).searched s.asked held rest then
-      say (ended o (used.map (·.id)))
-      return 0
+    -- an answer that cannot be read is told by the rounds
+    if let .ok i := ({ i with responses := held ++ rest } : StepInput).searched then
+      if let some (o, used) := Assess.refusedEarly sha i s.asked held rest then
+        say (ended o (used.map (·.id)))
+        return 0
     say (roundsJ ("the node " ++ r.name ++ " has an obstacle" ++ (match r.obstacles with | o :: _ => ": " ++ o.detail | [] => "")))
     return 0
   match turn with
@@ -121,7 +123,7 @@ partial def converseLoop (sha : ByteArray → String) (inp out err : IO.FS.Strea
   | .failed m => say (roundsJ m); pure 0
   | .done _ =>
     let answers := s.forTarget target
-    say (match Assess.collected sha ({ i with responses := answers } : StepInput).searched s.asked answers with
+    say (match ({ i with responses := answers } : StepInput).searched.toOption.bind (Assess.collected sha · s.asked answers) with
       | some (.done format toFile T) => ended (.done format toFile T) (T.exchanges.map (·.id))
       | _ => roundsJ "the collected answers give no translation")
     pure 0

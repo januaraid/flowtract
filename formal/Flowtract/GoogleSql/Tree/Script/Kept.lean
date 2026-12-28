@@ -58,7 +58,7 @@ def keepCall (fs : List ScopeFun) (zone : Option ZoneSet) (once : Msg → Msg �
       | some (.named z) => inZone (ZoneSet.named z).msg body
       | some .held => inZone (columnRead col text) body
     let bound := placed.any fun p => (!still p.arg || readsWith p.arg) && !once p.col body
-    let name := (if bound then boundPrefix else calledPrefix) ++ toString x.2.length
+    let name := siteName bound x.2.length f.name
     let types := placed.map (·.type) ++ handed.map fun _ => text
     let call := if types.isEmpty then valueMsg name (ty.write f.type) else
       callMsg name types ((placed.map fun p => if still p.arg then p.arg else columnRead p.col p.type) ++ handed) (ty.write f.type) false

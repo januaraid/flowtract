@@ -22,11 +22,10 @@ open Lean
 
 namespace Verifier.TextNames
 
-/-- Words of the texts that name no declaration: the hypothesis `hE` of the frame, tactics, attributes and commands, placeholders of the skeletons, and names of SQL and
-of the command line and of the JSON package, and what earlier releases called something. -/
+/-- Words of the texts that name no declaration: the hypothesis `hE` of the frame, tactics, attributes and commands, placeholders of the skeletons, and names of SQL,
+of the command line and of the JSON package. -/
 def others : List String :=
-  ["_", "myRun", "mySat", "hE", "Flowtract.Analyzer", "Flowtract.Resolved", "Flowtract.Sql", "Sql.Row", "_PARTITIONTIME", "_TABLE_SUFFIX",
-    "tableNames", "unreadTables", "directiveTexts", "flowtract_nulls_match", "implemented_by", "insert_overwrite", "isPaid", "native_decide", "norm_num", "reading_keep", "reading_names",
+  ["_", "myRun", "mySat", "hE", "directiveTexts", "flowtract_nulls_match", "implemented_by", "insert_overwrite", "isPaid", "native_decide", "norm_num", "reading_keep", "reading_names",
     "reading_noun", "reading_phrase", "require_partition_filter", "run_cmd", "same_run", "top_k", "unique_key", "merge_update_columns", "incremental_predicates", "merge_exclude_columns", "updated_at", "hard_deletes", "dbt_valid_to_current", "DATE_SUB", "use_brute_force",
     "flatten_json_output", "ground_with_google_search", "contractTemplates"]
 

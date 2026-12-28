@@ -266,7 +266,7 @@ comparison.
 | `.github/workflows/analyzer.yml` | Provides the analyzer module (restored from the cache, or built from its pins when an input of the build changed), compares its hash with the committed one, and runs its self-test on Linux x86_64, Windows x86_64 and macOS arm64. Started by hand. Publishes nothing. |
 | `.github/workflows/analyzer-module.yml` | The part both workflows call: restores or builds the analyzer module and states the SHA-256 of what it provides. |
 | `skills/flowtract` | The Agent Skill of the release archives. |
-| `CHANGELOG.md` | What changes per build, and the steps of migration. |
+| `CHANGELOG.md` | What changes per build, and the steps for a project of the build before. |
 | `CLAUDE.md` | Development rules of this repository. |
 
 Most requirement texts and documents are currently written in Japanese; code and

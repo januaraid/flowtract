@@ -388,7 +388,13 @@ reading_noun exTreeE : "例の空のテーブル e の走査" := GoogleSql.Tree.
 
 reading_noun dataformMaterializedOptionFields : "additionalOptions に書けるマテリアライズドビューのオプションの表" := Adapter.Dataform.materializedOptionFields
 reading_phrase dataformOptionsOf (a : Adapter.Json) : "Dataform のアクション{a}の additionalOptions に使うオプションの表" := Adapter.Dataform.optionsOf a
-reading_phrase dataformMaterializedProblems (t : Adapter.Json) : "Dataform のマテリアライズドビュー{t}の設定のうち、文を失敗させるものの一覧" := Adapter.Dataform.materializedProblems t
+reading_phrase dataformMaterializedProblems (t : Adapter.Json) : "Dataform のビューかマテリアライズドビュー{t}の設定のうち、文を失敗させるものの一覧" := Adapter.Dataform.materializedProblems t
+reading_phrase dataformDescribedColumns (t : Adapter.Json) : "Dataform のテーブル{t}の列の記述の一覧" := Adapter.Dataform.describedColumns t
+reading_phrase dataformDescribedProblems (t : Adapter.Json) : "Dataform のマテリアライズドビュー{t}の列の記述のうち、BigQuery が断るもの" := Adapter.Dataform.describedProblems t
+reading_phrase dataformOddBlank (s : String) : "{s}が、空白だけではないが、目に見える ASCII の文字を含まないかどうか" := Adapter.Dataform.oddBlank s
+reading_phrase dataformOddTexts (o : Adapter.Json) (ks : List String) : "{o}の{ks}に書かれた SQL のうち、目に見える ASCII の文字を含まないもの" := Adapter.Dataform.oddTexts o ks
+reading_phrase dataformAroundKeys : "Dataform のテーブルの前後に送る SQL の書かれるキー" := Adapter.Dataform.aroundKeys
+reading_phrase dataformViewPremises (t : Adapter.Json) : "Dataform の論理ビュー{t}の列のポリシータグについて、外で確認する事実の一覧" := Adapter.Dataform.viewPremises t
 reading_phrase dataformMaterializedPremises (t : Adapter.Json) : "Dataform のマテリアライズドビュー{t}について、外で確認する事実の一覧" := Adapter.Dataform.materializedPremises t
 reading_phrase dbtMaterializedPremises (e : Adapter.Json) : "dbt のマテリアライズドビュー{e}について、外で確認する事実の一覧" := Adapter.Dbt.materializedPremises e
 reading_phrase dbtOutsideHookProblems (e : Adapter.Json) : "dbt のマテリアライズドビュー{e}の、transaction が false なので扱えないフックの一覧" := Adapter.Dbt.outsideHookProblems e

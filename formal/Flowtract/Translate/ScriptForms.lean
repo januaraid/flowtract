@@ -116,7 +116,7 @@ def ScriptForm.words : ScriptForm → String × String
   | .commit => ("BEGIN TRANSACTION と COMMIT", "中の CREATE と DROP は、一時テーブルのものだけ（ほかは断る）")
   | .rollback => ("BEGIN TRANSACTION と ROLLBACK", "同上")
   | .zone => ("SET @@time_zone = e", "定数だけ。計算した時間帯は、証明ができるまで断る")
-  | .leave => ("最後の RETURN", "呼び出した手続きの中のものは、断る")
+  | .leave => ("RETURN", "IF か、x の無い CASE の THEN の側で終わる RETURN の後の文は、ELSE の側に移して読む。ELSE の側で終わり THEN の側が続くもの、後ろに文のあるブロックと `CASE x` の中のもの、繰り返しとハンドラーの文の中のものと、呼び出した手続きの中のものは、断る。ハンドラーで守られた側（BEGIN から EXCEPTION まで）の RETURN は、後ろに文が無ければ受け付ける")
   | .region => ("分岐の部分と RAISE の場所の印", "文ではないので、読むものは無い")
   | .other => ("ほかの文", "")
 

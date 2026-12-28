@@ -177,13 +177,41 @@ theorem Knows.dated (h : Knows A E k C st) (hf : Firm A k st) {T : Tables} (ho :
       rw [Fading.of_places hs.types hnow i, ← hf.spans n ha rows u hl h4 v hv]
       by_cases hi : i < v.length <;> simp [store, hi]
 
-/-- One statement that finds every row is one of those that can miss some. -/
-theorem Step.Ev.free {x : Timed} (hs : A.shares x.read = false) {res} (h : Step.Ev (meaning D (W x.node) x.node) E (S x.node) st x.read res) :
+/-- **What a statement finds of a table outside, when some of its rows are gone already.** Rows can be gone only from a table that expires and that the statement does not name as one it changes.
+
+意味: 時点 `now` の文 `c` の見つけるテーブル `n` の内容 `T'` が、内容 `T` のとおりであるか、`out` によって消えうる行のいくつかを除いたものであること。除いてよいのは、文がそれ自身で読むもの（`Command.itself`）のほかである。 -/
+def Thins (out : String → Option Fading) (now : Int) (c : Command) (T T' : Tables) (n : String) : Prop :=
+  (∀ r, T' n r ↔ T n r) ∨ ∃ f, out n = some f ∧ n ∉ c.itself ∧ ∀ r, T' n r → T n r ∨ ∃ t t', r = .ok t' ∧ T n (.ok t) ∧ Lost (f.May now) t t'
+
+/-- One statement that finds the tables outside with every row, or without some that can be gone, is one of those that can miss some. -/
+theorem Step.Ev.free {x : Timed} {T' : Tables} (hs : A.shares x.read = false) (hT : ∀ n, st.lookup n = none → Thins A.out (W x.node).env.now x.read (S x.node) T' n) (hw : A.out Core.workName = none) {res}
+    (h : Step.Ev (meaning D (W x.node) x.node) E T' st x.read res) :
     match res with
     | .ok s => ∃ C1, Step.Free D W E S A st C x (.ok (s, C1))
     | .error e => Step.Free D W E S A st C x (.error e) := by
-  have all : ∀ {T : Tables} {r}, Command.Ev (meaning D (W x.node) x.node) T x.read r → x.read.Free (meaning D (W x.node) x.node) (W x.node).env.now (A.now C st) T r := fun h1 =>
-    ⟨fun _ => true, id, x.read, _, (Command.rename_id _).symm, Command.only_true _, ⟨fun _ _ _ h => .inl h, fun _ h => h, fun _ _ => .rfl⟩, fun _ _ _ h => h, h1⟩
+  have all : ∀ {r}, Command.Ev (meaning D (W x.node) x.node) (st.tables T') x.read r → x.read.Free (meaning D (W x.node) x.node) (W x.node).env.now (A.now C st) (st.tables (S x.node)) r := fun h1 => by
+    refine ⟨fun _ => true, id, x.read, _, (Command.rename_id _).symm, Command.only_true _, ⟨fun n _ r h2 => ?_, fun r h2 => ?_, fun _ _ => .rfl⟩, fun m hm r h2 => ?_, h1⟩
+    · cases hl : st.lookup n with
+      | some c => exact .inl (by simp only [State.tables, id, hl] at h2 ⊢; cases c <;> exact h2)
+      | none =>
+        simp only [State.tables, hl, id, Wear.now, Option.isSome_none, Bool.false_eq_true, ite_false] at h2 ⊢
+        rcases hT n hl with h3 | ⟨f, h3, -, h4⟩
+        · exact .inl ((h3 r).1 h2)
+        · exact (h4 r h2).imp id fun ⟨t, t', a, b, c⟩ => ⟨f, t, t', h3, a, b, c⟩
+    · cases hl : st.lookup Core.workName with
+      | some c => simp only [State.tables, hl] at h2 ⊢; cases c <;> exact h2
+      | none =>
+        simp only [State.tables, hl] at h2 ⊢
+        rcases hT _ hl with h3 | ⟨f, h3, -⟩
+        · exact (h3 r).1 h2
+        · rw [hw] at h3; cases h3
+    · cases hl : st.lookup m with
+      | some c => simp only [State.tables, id, hl] at h2 ⊢; cases c <;> exact h2
+      | none =>
+        simp only [State.tables, hl, id] at h2 ⊢
+        rcases hT m hl with h3 | ⟨_, -, h3, -⟩
+        · exact (h3 r).1 h2
+        · exact absurd hm h3
   rcases h.parts with ⟨rs, h1, h2, rfl⟩ | ⟨e, h1, h2, rfl⟩ | h1
   · exact ⟨_, by have := Step.Free.run (S := S) (A := A) (C := C) h1 (all h2); rwa [hs] at this⟩
   · exact .fail h1 (all h2)

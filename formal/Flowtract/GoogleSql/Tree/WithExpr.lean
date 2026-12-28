@@ -96,6 +96,29 @@ def calledPrefix : String := "Flowtract:$function:"
 /-- 意味: スクリプトの関数のうち、本体が引数を、必ず計算される所でちょうど 1 度だけ読むとは限らないものの、呼び出しを表す名前の始まり。 -/
 def boundPrefix : String := "Flowtract:$function:WITH:"
 
+/-- 意味: スクリプトの関数 `name` の名前。どの呼び出しの名前とも違う。例: `Flowtract:$function::f`。 -/
+def functionOwn (name : String) : String := calledPrefix ++ ":" ++ name
+
+/-- 意味: 文の中で `i` 番目の、関数 `name` の呼び出しの名前。`bound` は、本体が引数をちょうど 1 度だけ読むとは限らないこと。例: `Flowtract:$function:0:f`。 -/
+def siteName (bound : Bool) (i : Nat) (name : String) : String := (if bound then boundPrefix else calledPrefix) ++ toString i ++ ":" ++ name
+
+/-- 意味: 呼び出しの名前 `n`（`siteName`）から、呼ばれる関数の名前（`functionOwn`）を取り出したもの。 -/
+def calledOwn (n : String) : String :=
+  let l := n.toList
+  let l := if boundPrefix.toList.isPrefixOf l then l.drop boundPrefix.length else l.drop calledPrefix.length
+  functionOwn (String.ofList ((l.dropWhile Char.isDigit).drop 1))
+
+/-- The name of a function is its own name. -/
+theorem calledOwn_own (x : String) : calledOwn (functionOwn x) = functionOwn x := by
+  have h : (functionOwn x).toList = calledPrefix.toList ++ ':' :: x.toList := by simp [functionOwn, String.toList_append]
+  have h1 : boundPrefix.toList.isPrefixOf (functionOwn x).toList = false := by rw [h]; simp [boundPrefix, calledPrefix, List.isPrefixOf]
+  have h2 : (functionOwn x).toList.drop calledPrefix.length = ':' :: x.toList := by rw [h, ← String.length_toList]; exact List.drop_left
+  unfold calledOwn
+  simp only [h1, h2]
+  simp [Char.isDigit]
+
+theorem calledOwn_twice (n : String) : calledOwn (calledOwn n) = calledOwn n := calledOwn_own _
+
 /-- 意味: 引数をすべて計算し、どれかが失敗すれば必ず失敗する関数であること。`AND`・`IF` など、読まない引数のありうるものと、引数のエラーが
 値を妨げないことのあるもの（`Op.Early`）を除く。スクリプトの関数では、本体の中に引数を置いてもそうなるものに限る（`boundPrefix`）。 -/
 def Fn.ordinary (f : Fn) (parts : List Int) : Bool :=

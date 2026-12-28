@@ -94,7 +94,10 @@ reading_phrase sxInlined (fs : List Tree.ScopeFun) (m : Proto.Msg) : "解析器�
 reading_phrase sxPlainStatements : "書かれたまま解析器に渡す文の、構文木での種類の一覧" := Tree.plainStatements
 reading_noun sxPart : "スクリプトの部分" note "文、条件、または文の並びの、種類と、文字列の中での場所。" := Tree.Part
 reading_phrase sxStatementFlow (n : Nat) (w : Tree.Around) (last : Bool) (m : Proto.Msg) :
-    "構文木の文{m}を、分岐とハンドラーと繰り返しのあるスクリプトとして読んだ結果（開く深さの上限：{n}、後に何も実行されないか：{last}、周り：{w}、扱わない文があれば断る理由）" := Tree.statementFlow n w last m
+    "構文木の文{m}を、分岐とハンドラーと繰り返しのあるスクリプトとして読んだ結果（開く深さの上限：{n}、繰り返しとハンドラーの外か：{last}、周り：{w}、扱わない文があれば断る理由）" := Tree.statementFlow n w last m
+reading_phrase sxReturnsIn (p : Tree.Control.Prog Tree.Part) : "文の並び{p}に、繰り返しの外の RETURN があるかどうか" := Tree.returnsIn p
+reading_phrase sxQuitsIn (p : Tree.Control.Prog Tree.Part) : "文の並び{p}が、後ろの文に決して進まない（RETURN か RAISE に着く）と、形から分かるかどうか" := Tree.quitsIn p
+reading_phrase sxOnward (place : Tree.Part) (q p : Tree.Control.Prog Tree.Part) : "途中に RETURN のある並び{p}の後に、{q}（場所：{place}）を、RETURN で終わらない側に続けたもの（続けられる形でなければ、値が無い）" := Tree.onward place q p
 reading_phrase sxScriptFlow (m : Proto.Msg) : "スクリプトの構文木{m}の表す、分岐とハンドラーと繰り返しのあるスクリプト（扱わない文があれば断る理由）" := Tree.scriptFlow m
 reading_phrase sxCutsOf (o : Tree.Control.Op Tree.Part) : "並びの文{o}のために切り出すものの並び（作れなければ断る理由）" := Tree.cutsOf o
 reading_noun sxCut : "切り出すもの" note "スクリプトの文字列から切り出す場所、そこから作る文の種類、その文を実行するかどうかを決めるフラグ。" := Tree.Cut

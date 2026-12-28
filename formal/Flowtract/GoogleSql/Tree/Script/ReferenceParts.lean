@@ -373,7 +373,7 @@ def Flat (F : List (String × FunDef)) : Prop := ∀ f d, definition F f = some 
 theorem definition_first (x : String × FunDef) (F : List (String × FunDef)) (f : Fn) : definition (x :: F) f = (definition [x] f).or (definition F f) := by
   unfold definition
   split
-  · rw [List.lookup_cons, List.lookup_cons]; cases f.name == x.1 <;> rfl
+  · rw [List.find?_cons, List.find?_cons]; cases answersTo x.1 f.name <;> rfl
   · rfl
 
 theorem definition_cons {x : String × FunDef} {F : List (String × FunDef)} {f : Fn} (h : definition (x :: F) f = none) : definition [x] f = none ∧ definition F f = none := by

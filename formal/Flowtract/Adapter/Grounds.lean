@@ -37,7 +37,7 @@ def Dbt.settingGrounds : List (Grounded (List Field)) :=
   let bq : Ground := .source "adapters/bigquery/impl.py" Studied.Product.dbtBigquery.text
   let python : Ground := .source "include/global_project/macros/python_model/python.sql" Studied.Product.dbtAdapters.text
   -- the names that dbt 2 defines, in the tables where a project can write them (`Dbt.laterFields`)
-  let later : Ground := .conservative "a name that dbt 2 defines, which no studied file reads: what it does to the table was not studied, so a value is refused"
+  let later : Ground := .conservative "a name that dbt 2 defines, which no studied file reads: what it does to the table was not studied. In an artifact of dbt 2 a value is refused; in one of dbt 1, which defines no such name, it is a key of the project, and a warning names it"
   [{ rule := nodeFields, grounds := core "contracts/graph/nodes.py" :: [core "artifacts/resources/v1/components.py"] },
     { rule := withLater (configFields .table), grounds := [written, bq, later] }, { rule := withLater (configFields .view), grounds := [written, bq, later] }, { rule := withLater (configFields .materializedView), grounds := [written, bq, later] },
     { rule := withLater (configFields .incremental), grounds := [written, bq, later] }, { rule := withLater (configFields (.other "model/table/python")), grounds := [written, bq, python, later] },
