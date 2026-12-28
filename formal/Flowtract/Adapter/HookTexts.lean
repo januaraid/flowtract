@@ -148,7 +148,7 @@ theorem Dbt.hook_makes (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json}
       obtain ⟨e, h7, h8⟩ := Option.bind_eq_some_iff.1 hq
       exact ⟨e, s, h7, h8, h6⟩
 
-/-- 題名: 増分の状態か全件更新のコンパイル結果が渡されていなければ、読み取りの 1 つの警告が、`on-run-start` のフックのすべてを挙げる
+/-- 題名: 増分の状態か全件更新のコンパイル結果が渡されていなければ、読み取りの 1 つの警告が、`on-run-start` と `on-run-end` のフックのすべてを挙げる
 
 変数:
 * `c` — 作成の状態のコンパイル結果
@@ -156,14 +156,14 @@ theorem Dbt.hook_makes (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json}
 * `m` — 作成の状態のマニフェスト
 * `kv` — `nodes` の要素。例: `on-run-start` のフック -/
 theorem Dbt.hook_warned (c : Dbt.Compiled) (i f : Option Dbt.Compiled) {m : Json} (hm : c.manifest = some m) {kv : String × Json} (hkv : kv ∈ Dbt.entries m "nodes")
-    (ho : Dbt.isStartHook kv.2 = true) (hn : (i.bind (·.manifest)).isNone = true ∨ (f.bind (·.manifest)).isNone = true) :
-    Dbt.nameOf "alias" kv.2 ∈ Dbt.startHooks m ∧ Dbt.hookUnseen (i.bind (·.manifest)) (f.bind (·.manifest)) (Dbt.startHooks m) ∈ (Dbt.read c i f).warnings := by
-  have hin : Dbt.nameOf "alias" kv.2 ∈ Dbt.startHooks m := List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, ho⟩, rfl⟩
+    (ho : Dbt.isOperation kv.2 = true) (hn : (i.bind (·.manifest)).isNone = true ∨ (f.bind (·.manifest)).isNone = true) :
+    Dbt.nameOf "alias" kv.2 ∈ Dbt.projectHooks m ∧ Dbt.hookUnseen (i.bind (·.manifest)) (f.bind (·.manifest)) (Dbt.projectHooks m) ∈ (Dbt.read c i f).warnings := by
+  have hin : Dbt.nameOf "alias" kv.2 ∈ Dbt.projectHooks m := List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, ho⟩, rfl⟩
   refine ⟨hin, List.mem_append_right _ ?_⟩
   simp only [hm, Option.getD_some]
   unfold Dbt.hookTextWarnings
-  have he : (Dbt.startHooks m).isEmpty = false := by
-    cases hs : Dbt.startHooks m with
+  have he : (Dbt.projectHooks m).isEmpty = false := by
+    cases hs : Dbt.projectHooks m with
     | nil => rw [hs] at hin; cases hin
     | cons _ _ => rfl
   rw [ite_eq_right (by rw [he]; rcases hn with e | e <;> simp [Option.isNone_iff_eq_none.1 e])]
