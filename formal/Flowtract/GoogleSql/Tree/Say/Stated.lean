@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.Zoned
 import Flowtract.GoogleSql.Tree.Say.Created
+import Flowtract.GoogleSql.Tree.Say.Reads
 
 /-!
 # Flowtract.GoogleSql.Tree.Say.Stated — what is written anew in an answer before it is read
@@ -222,8 +223,9 @@ theorem Rewritten.has {m m' : Msg} (h : Rewritten sql m m') : ∀ {ps : List Str
       · exact ⟨g, List.mem_append_right _ (.tail _ hg), e, x, hx, h⟩
 
 /-- 意味: 文 `sql` への解析器の答え `m` が、問い合わせ `q` を言うこと。`m` か、`m` がテーブルを作る文の答えならその中の問い合わせ（`AsksFor`）が、一覧にある所を書き直して
-（`Rewritten`）、公式のノード、項目、列挙の名前で述べたとおりに（`Says`）、`q` を言う。 -/
-def AnswerSays (sql : String) (m : Msg) (q : Stmt) : Prop := ∃ y y', AsksFor m y ∧ Rewritten sql y y' ∧ Says leftOut y' q
+（`Rewritten`）、公式のノード、項目、列挙の名前で述べたとおりに（`Says`）、`q` を言う。`q` のうち答えの言わない部分は、どれも、その定義が答えの言う部分から作るものである（`Stmt.Written`）。
+`vol` は、同じ引数に違う値を返しうる関数。 -/
+def AnswerSays (vol : Option (Fn → Bool)) (sql : String) (m : Msg) (q : Stmt) : Prop := ∃ y y', AsksFor m y ∧ Rewritten sql y y' ∧ Says leftOut y' q ∧ q.Written vol
 
 /-- Neither what is left out by name nor what is left out by its value can take a field away that no list names. -/
 theorem has_unplaced : ∀ {ps : List String} {m : Msg}, (∀ p ∈ ps, leftOut.named p = false ∧ p ≠ "parent") → Along ps m → Along ps (unplaced m)
@@ -398,15 +400,16 @@ theorem createdQuery_asks (m : Msg) : AsksFor m (createdQuery m) ∨ createdQuer
 * `m` — 解析器の答え
 * `q` — 読んだ問い合わせ -/
 theorem stated_says {env : Env} {sql : String} {blind : String → List Nat} {m : Msg} {q : Stmt} (h : read env sql (stated blind sql false (createdQuery m)) = .ok q) :
-    AnswerSays sql m q := by
+    AnswerSays env.varies sql m q := by
   have hs := read_says h
+  have hw := read_as_written h
   obtain ⟨y, hy, e⟩ := stated_rewritten blind sql (createdQuery m)
   have hq : Says leftOut y q := by
     rcases e with e | e
     · rwa [e] at hs
     · rw [e] at hs; exact says_beside hs
   rcases createdQuery_asks m with ha | ⟨e, ho⟩
-  · exact ⟨_, y, ha, hy, hq⟩
+  · exact ⟨_, y, ha, hy, hq, hw⟩
   · refine absurd (hy.has (by decide +kernel) ?_) (says_query hq)
     rw [e]
     obtain ⟨o, hmem, -⟩ := List.any_eq_true.1 ho
