@@ -17,7 +17,7 @@
 | BEGIN … EXCEPTION WHEN ERROR | 条件を仮定して済 | ハンドラーが必ず失敗するものだけ。普通に終わりうるハンドラーは、断る |
 | FOR … IN | 条件を仮定して済 | 行に FLOAT64 が無いもの |
 | WHILE、LOOP、REPEAT | 条件を仮定して済 |  |
-| DECLARE | 条件を仮定して済 | FLOAT64 の変数は、未証明。1 つの文のいくつもの変数に、時刻による値を入れるものも、未証明 |
+| DECLARE | 条件を仮定して済 | 名前 1 つに、値を入れる文を 1 つ読む。FLOAT64 の変数は、未証明 |
 | SET x = e | 条件を仮定して済 | FLOAT64 の変数は、未証明 |
 | SET (x, y) = e | 条件を仮定して済 | 同上 |
 | CASE x の x | 条件を仮定して済 |  |
@@ -79,7 +79,7 @@
 | 形 | 読み取り側 | 状態 | 足りないもの |
 |---|---|---|---|
 | `DECLARE x …`（型、既定の値の有無によらない） | `Shape.declare [x]` | 済 | |
-| `DECLARE x, y …` | `Shape.declare` | 済\* | 値が時刻によらないこと（`World.Together`）。`DECLARE a, b TIMESTAMP DEFAULT CURRENT_TIMESTAMP()` では、参照は変数ごとに別の時刻を許し、読んだ 1 つの問い合わせでは、いつも同じ値になる。このため、いまの読み方のままでは証明できない |
+| `DECLARE x, y …` | `Shape.declare` | 済 | 名前 1 つに、値を入れる文を 1 つ読む（`Stmt.only`、`Reference.GivesOne`）。名前ごとに、値も時刻も違ってよい |
 | 繰り返しの回ごとに書き直された、同じ `DECLARE`（ほかの同名の `DECLARE` は断る） | `Scope.holdsAll` | 葉 | ブロックを出た変数と同じ名前の表が残ること |
 | `SET x = e` | `Shape.set` | 済 | |
 | `SET (x, y) = (e, f)`、`STRUCT(…)`、`(SELECT AS STRUCT …)` | `Shape.fields`、`Scope.fieldsQuery` | 済\* | 読んだ問い合わせが値を分けること（`Splits`）を、渡された変換について示すこと。部品に `Tree.fields_permits` |

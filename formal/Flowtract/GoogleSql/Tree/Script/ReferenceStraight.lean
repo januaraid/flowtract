@@ -15,8 +15,8 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceMade
 * `ends_choice`, `straight_choice` — a run is a run under one choice of a time and a meaning for every place (`Chosen`).
 * `sim_permits` — from the written script to the list of statements without branches (`written_permits`).
 
-What `Matched` asks besides the shape: variables of a type whose values are stored as they are (`Ty.steady`); read assignments that compute the written values (`Computes` with `Takes`, or `Splits`); one time for
-several names of one DECLARE (`World.Together`); handlers that never end normally; a FOR over rows that are the same at every time; a LOOP with one `IF … THEN BREAK; END IF;` among its own statements;
+What `Matched` asks besides the shape: variables of a type whose values are stored as they are (`Ty.steady`); read assignments that compute the written values (`Computes` with `Takes`, or `Splits`); one read statement for each name of a DECLARE (`GivesOne`);
+handlers that never end normally; a FOR over rows that are the same at every time; a LOOP with one `IF … THEN BREAK; END IF;` among its own statements;
 a default time zone that is a constant and that BigQuery knows (`World.isZone`); a computed text that the read script asserts and whose parse is the statement read for it (`Prologue`, and the premise on
 `World.read`); a CALL of a procedure of the script that copies arguments and variables without changing them (`Calls`, `Backs`), outside a scene with a default time zone; texts and bodies that make no function and set no
 default time zone; a transaction that begins and ends in the same list of statements (`alike` regroups the list by `seq_assoc`), without DDL on what is permanent, and with ROLLBACK without a change of a variable, a function or the default time
@@ -100,11 +100,10 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
   | fields {Γ : Scene} {a : α} {ns : List String} {b : Assign} {us : List (Ty × Core.Conv)} {e : Expr} : e.Meets (.within rd) → (W.frozen S).Timely Γ (Can a) (fun N m r => (W.frozen S).Fields N m ns e (some r)) →
       VarTypes.Sees (R.vars a) Γ → R.stmt a = .set b → b.tables = ns → b.cols.map (·.type) = us.map (·.1) → (∀ k M, Can a k M → Splits M us e b) → ns.Nodup → Holds Γ.vars ns us →
       (∀ n ∈ ns, P n = true) → (∀ u ∈ us, u.1.sql?.isSome = true ∧ Ty.steady u.1 = true) → Matched W S P rd wr Can R Γ (.fields ns e) (.stmt a .done) Γ
-  | declare {Γ : Scene} {a : α} {ns : List String} {b : Assign} {u : Ty} {type : Option Ty} {l : Core.Conv} {value : Option Expr} {e' : Expr} :
-      (∀ e ∈ value, e.Meets (.within rd)) → (W.frozen S).Together Γ (Can a) ns.length (fun N m r => (W.frozen S).Given N m u l (startValue u value) (some r)) → VarTypes.Sees (R.vars a) Γ → R.stmt a = .set b → b.tables = ns →
-      b.cols.map (·.type) = ns.map (fun _ => u) → Computes b (ns.map fun _ => e') → (∀ k M, Can a k M → Takes M u l (startValue u value) e') → type.or (value.map (·.type)) = some u → ns.Nodup →
+  | declare {Γ : Scene} {as : List α} {ns : List String} {u : Ty} {type : Option Ty} {l : Core.Conv} {value : Option Expr} :
+      (∀ e ∈ value, e.Meets (.within rd)) → Each (GivesOne (W.frozen S) Can R Γ u l (startValue u value)) ns as → type.or (value.map (·.type)) = some u → ns.Nodup →
       (∀ n ∈ ns, n ∉ Γ.vars.map (·.1)) → (∀ n ∈ ns, P n = true) → u.sql?.isSome = true → Ty.steady u = true →
-      Matched W S P rd wr Can R Γ (.declare ns type l value) (.stmt a .done) { Γ with vars := (ns.map fun n => (n, u, l)).reverse ++ Γ.vars }
+      Matched W S P rd wr Can R Γ (.declare ns type l value) (as.foldr .stmt .done) { Γ with vars := (ns.map fun n => (n, u, l)).reverse ++ Γ.vars }
   | whilstLast {Γ : Scene} {p : Code} {g : Flow α} {c a b r : α} : (R.cond c).Meets (.within rd) → (W.frozen S).Timely Γ (Can c) (fun N m => (W.frozen S).Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ → 
       (∀ v, (readsAny Can R W.there S).Ends g v (.on v)) → Matched W S P rd wr Can R Γ (.whilst (R.cond c) p) (.ifs c a b (.raise r .done) g .done) Γ
   | whilstTurn {Γ Γ1 Γ' : Scene} {N : Scope} {p : Code} {f g : Flow α} {c a b r : α} : (R.cond c).Meets (.within rd) → (W.frozen S).Timely Γ (Can c) (fun N m => (W.frozen S).Eval N m (R.cond c)) → VarTypes.Sees (R.vars c) Γ → 
@@ -211,7 +210,7 @@ theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS
   | tables hu hu' hb hW hc hi hr => exact .leaf hS hu (sim_many same hP hW hc hi hr hu' hb)
   | set hu hW hv hs hbt hbc hb hT hn hP' hq hy => exact .leaf hS hu (sim_sets same hP hW hv hs hbt hbc hb hT hn hP' hq (steady_ok hy))
   | fields hu hW hv hs hbt hbc hT hd hn hP' hq => exact .leaf hS hu (sim_fields same hP hW hv hs hbt hbc hT hd hn hP' fun u hu => ⟨(hq u hu).1, steady_ok (hq u hu).2⟩)
-  | declare hu hW hv hs hbt hbc hb hT hc hd hn hP' hq hy => exact .leaf hS hu (sim_declares same hP hW hv hs hbt hbc hb hT hc hd hn hP' hq (steady_ok hy))
+  | declare hu hg hc hd hn hP' hq hy => exact .leaf hS hu (sim_declares same hP hg hc hd hn hP' hq (steady_ok hy))
   | whilstLast hu hW hv hg => exact .whilst_last (test_still hS hP hu hW hv) hg
   | whilstTurn hu hW hv _ hN _ h1 h2 => exact .whilst_turn (test_still hS hP hu hW hv) h1 (fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩) h2
   | repeatsLast _ hN hu hW hv hg h1 => exact .repeats_last (test_still hS hP hu hW hv) hg h1 fun _ _ _ _ h h' => ⟨h.1.leave h'.1 hN, h'.2⟩

@@ -3430,8 +3430,16 @@ def Scope.declaring (s : Scope) (vars : List ScopeVar) : List ScopeVar :=
 /-- 意味: 2 つの変数が、同じテーブルを持つか。 -/
 def sharesTable (vars : List ScopeVar) : Bool := !decide (vars.map fun v => v.table).Nodup
 
+/-- **One name of a DECLARE.** No page says that `DECLARE a, b DEFAULT e` gives both names the same value: `e` may be computed once for each, at another time. So each name gets a statement of its own.
+
+意味: 問い合わせ `q` の出力の列 `o` だけを計算する問い合わせ。射影が計算する列なら、ほかの列の計算は除く。 -/
+def Stmt.only (q : Stmt) (o : String × Col) : Stmt := match q.scan with
+  | .project h cs i => if cs.any (·.1 == o.2) then { q with output := [o], scan := .project { h with all := [o.2] } (cs.filter (·.1 == o.2)) i } else { q with output := [o] }
+  | _ => { q with output := [o] }
+
 /-- 意味: 変数に値を入れる文。宣言なら、変数を加える。すでにある変数では、値の型を変数の型にする。暗黙の変換が無い型は断る。
-2 つの変数が同じテーブルを持つことになる宣言と、1 つの変数に 2 度値を入れる文も断る。 -/
+2 つの変数が同じテーブルを持つことになる宣言と、1 つの変数に 2 度値を入れる文も断る。
+宣言では、名前 1 つに文が 1 つで、値は名前ごとに計算する（`Stmt.only`）。 -/
 def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) : V (List Original × Scope) := do
   if q.output.length ≠ names.length then notCovered "SET" (toString names.length ++ " variables from " ++ toString q.output.length ++ " values") "one value for each"
   let types ← (if declared then .ok (q.output.map (·.2.type)) else mapV (fun (x : String × String × Col) => match s.var? x.1 with
@@ -3446,8 +3454,8 @@ def Scope.setOf (s : Scope) (declared : Bool) (names : List String) (q : Stmt) :
   let vars := (names.zip types).map fun (n, t) => (⟨n, t, s.tableOf n t⟩ : ScopeVar)
   if sharesTable vars || (declared && sharesTable (s.declaring vars)) then
     notCovered (if declared then "DECLARE" else "SET") "two variables with one name, or a variable with the name that Flowtract gives to another one, which is declared twice with different types" "another name for the variable" else
-  let set := Original.set (assignOf (vars.map (·.table)) names types q)
-  .ok ([set], if declared then { s with vars := s.declaring vars } else s)
+  .ok (if declared then (vars.zip q.output).map fun (v, o) => .set (assignOf [v.table] [v.name] [v.type] (q.only o)) else [.set (assignOf (vars.map (·.table)) names types q)],
+    if declared then { s with vars := s.declaring vars } else s)
 
 /-- 意味: 問い合わせの答えだけを受け入れる。 -/
 def RawStmt.asQuery : RawStmt → V Stmt
