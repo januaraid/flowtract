@@ -119,14 +119,21 @@ structure Row where
   /-- The type holds texts and the row does not say with which collation. -/
   collationUnknown : Bool
 
-/-- 意味: 照合順序の名前。無いことは、JSON の null か、空の文字か、文字の `NULL` で書かれる。 -/
-def collationName? (j : Json) : Option String := (j.getStr? "collation_name").filter fun s => s != "" && s != "NULL"
+/-- BigQuery writes the text `NULL` where there is no collation, not a missing value.
+
+意味: 行か場所 `j` が述べる照合順序。無いと述べていれば `some none`。無いことは、文字の `NULL` か、JSON の null だけが表す。項目が無いか、ほかの値なら、
+何も述べていないので「なし」。 -/
+def statedCollation? (j : Json) : Option (Option String) :=
+  match j.get? "collation_name" with
+  | some .null | some (.str "NULL") => some none
+  | some (.str s) => if s = "" then none else some (some s)
+  | _ => none
 
 /-- 意味: 列の行 `j` が、STRUCT の中の、場所 `path`（例: `address.city`）の文字について述べる照合順序。述べていなければ「なし」、無いと述べていれば `some none`。
 項目 `field_collations` は、`INFORMATION_SCHEMA.COLUMN_FIELD_PATHS` の `field_path` と `collation_name` の一覧である。 -/
 def nestedCollation? (j : Json) (path : String) : Option (Option String) :=
   match j.get? "field_collations" with
-  | some (.arr xs) => (xs.find? fun x => (x.getStr? "field_path").any (·.toLower == path.toLower)).map collationName?
+  | some (.arr xs) => (xs.find? fun x => (x.getStr? "field_path").any (·.toLower == path.toLower)).bind statedCollation?
   | _ => none
 
 mutual
@@ -153,9 +160,9 @@ def openCollationsIn (find : String → Option (Option String)) (path : String) 
     (if t = .string then (if (find here).isNone then [here] else []) else openCollations find here t) ++ openCollationsIn find path fs
 end
 
-/-- 意味: 名前が `n`、型が `t` の列の行 `j` が、文字の照合順序を述べていないか。文字の列では項目 `collation_name` が、STRUCT の中の文字ではその場所の `field_collations` が無いとき。 -/
+/-- 意味: 名前が `n`、型が `t` の列の行 `j` が、文字の照合順序を述べていないか。文字の列では項目 `collation_name` が、STRUCT の中の文字ではその場所の `field_collations` が、何も述べていないとき。 -/
 def leavesCollationOpen (j : Json) (n : String) (t : ColType) : Bool :=
-  if t = .string then (j.get? "collation_name").isNone else !(openCollations (nestedCollation? j) n t).isEmpty
+  if t = .string then (statedCollation? j).isNone else !(openCollations (nestedCollation? j) n t).isEmpty
 
 /-- 意味: 取り込み時刻で分割したテーブルの疑似列の名前。 -/
 def partitionNames : List String := ["_PARTITIONTIME", "_PARTITIONDATE"]
@@ -179,9 +186,27 @@ def row? (j : Json) : Option Row := do
         | some (type, mode, ps) =>
           .ok { name := n, type := withCollations (nestedCollation? j) n type, params := ps, pseudo := pseudo.isSome
                 mode := if pseudo.isSome then mode else if j.getStr? "is_nullable" = some "NO" ∧ mode = .nullable then .required else mode
-                collation := collationName? j }
+                collation := (statedCollation? j).join }
         | none => .error ("the type " ++ ty ++ " of column " ++ n ++ " cannot be read")
       collationUnknown := (ofTypeText ty).any fun x => leavesCollationOpen j n x.1 }
+
+private def sampleRow (n ty nullable : String) (fields : List (String × String)) : Json :=
+  .obj [("table_catalog", .str "p"), ("table_schema", .str "d"), ("table_name", .str "t"), ("column_name", .str n), ("ordinal_position", .num "1"),
+    ("is_nullable", .str nullable), ("data_type", .str ty), ("collation_name", .str "NULL"),
+    ("field_collations", .arr (fields.map fun f => .obj [("field_path", .str f.1), ("collation_name", .str f.2)]))]
+
+private def sampleColumn (j : Json) : Option (ColType × Mode × Option String × Bool) :=
+  (row? j).bind fun r => match r.column with
+    | .ok c => some (c.type, c.mode, c.collation, r.collationUnknown)
+    | .error _ => none
+
+/-- An ARRAY column has `is_nullable` `NO` although nobody declared anything: it stays REPEATED and gives no premise. -/
+example : sampleColumn (sampleRow "l" "ARRAY<STRUCT<z STRING>>" "NO" [("l.z", "NULL")]) =
+    some (.struct [.mk "z" .string .nullable], .repeated, none, false) := by decide +kernel
+
+/-- A row states the collation of the texts inside a STRUCT beside the type only. -/
+example : sampleColumn (sampleRow "s" "STRUCT<x STRING, y STRING>" "YES" [("s.x", "und:ci"), ("s.y", "NULL")]) =
+    some (.struct [.mk "x" (.other "STRING COLLATE 'und:ci'") .nullable, .mk "y" .string .nullable], .nullable, none, false) := by decide +kernel
 
 /-- Insertion by position. -/
 def insertRow (r : Row) : List Row → List Row
