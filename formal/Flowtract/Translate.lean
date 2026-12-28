@@ -7,6 +7,7 @@ import Flowtract.Translate.Refusal
 import Flowtract.Translate.Noted
 import Flowtract.Translate.Followed
 import Flowtract.Translate.Branches
+import Flowtract.Translate.KeptNames
 
 /-!
 # Flowtract.Translate — the operation `translate`
@@ -21,4 +22,5 @@ From the compiled SQL of a run to the formal model that the verification uses.
 | the result, `Delivered`, and how it is written | `Delivered`, `Document`, `Render` |
 | what is proved of a delivered translation | `StepSound`, `Faithful`, `Noted` |
 | what is proved of a refusal | `Refusal` |
+| how many names the checks of views keep | `KeptNames` |
 -/
