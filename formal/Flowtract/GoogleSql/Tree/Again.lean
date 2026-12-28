@@ -129,9 +129,14 @@ def lonelyScan (a : Scan) (na : String) (b : Scan) (nb : String) (on : Expr) (f 
         (.filter ⟨a.head.cols, false, []⟩ (a.named na) (on.inside a.head.ids)))] (b.named nb))
       (ifE boolT (at_ f) no yes))
 
-/-- 意味: 2 つの項目のどちらにも無い、`WITH` の名前。使われているどの名前よりも長い。 -/
-def longerName (us : List Use) : String :=
-  String.ofList (List.replicate ((us.map fun | .name n => n.length | _ => 0).foldr max 0 + 1) '#')
+/-- 意味: 使われている `WITH` の名前の、いちばん長いものの長さ。 -/
+def longest : List Use → Nat
+  | [] => 0
+  | .name n :: us => max n.length (longest us)
+  | _ :: us => longest us
+
+/-- 意味: 使われているどの名前よりも長い、`WITH` の名前。 -/
+def longerName (us : List Use) : String := String.ofList (List.replicate (longest us + 1) '#')
 
 /-- 意味: 項目 `a` の行ごとに項目 `b` を計算し直す結合。`keepA` と `keepB` は、相手の無い行を残すかどうか。 -/
 def againScan (h : Head) (a b : Scan) (on : Expr) (keepA keepB : Bool) : Scan :=
