@@ -170,6 +170,7 @@ import Flowtract.Translate.ReferenceSaid
 import Flowtract.Translate.ReferenceLive
 import Flowtract.GoogleSql.Tree.Script.Said.Blocks
 import Flowtract.GoogleSql.Tree.Script.Said.Fields
+import Flowtract.GoogleSql.Tree.Script.Said.Checks
 import Flowtract.Translate.Said.Transaction
 import Flowtract.Translate.ViewsApart
 import Flowtract.GoogleSql.Tree.Script.ReferenceViews

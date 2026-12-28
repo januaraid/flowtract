@@ -118,12 +118,12 @@
 | `CREATE TABLE LIKE`、`COPY`、`CLONE` | `create` | 済 | 問い合わせに直した後の `Command` について |
 | `DROP TABLE [IF EXISTS]` | `drop` | 済 | |
 | 前のジョブで終わった一時テーブルと同じ名前を作るか消す文 | `Scope.ended` | 済\* | 先に付く静かな DROP について、同上 |
-| 1 つの文から複数の `Command` になるもの（キーの検査、既定の値の検査が付く文） | `keyChecks`、`RawStmt.checks` | 済\* | 読んだ文の並びが書かれた文のすることをすること（`Covers`）を、渡された変換について示すこと |
+| 1 つの文から複数の `Command` になるもの（キーの検査、既定の値の検査が付く文） | `keyChecks`、`RawStmt.checks` | 済\* | 読んだ文の並びが書かれた文のすることをすること（`Covers`）を、渡された変換について示すこと。葉は `checked_matched`（`Said/Checks.lean`）。キーの検査にいつも結果があることは `keyChecks_weigh` で、見えるテーブルの行に列の数の値があること（`Stocked`）を前提とする。既定の値の検査は `tried_weighs` |
 | `CREATE FUNCTION`（SQL、一時的なものも） | `function`、`Scope.functionOf` | 済\* | 作る文は済み。後に残る関数の前提は、本体の検査で断られないこと。呼び出しを本体に置き換えることは、式ごとの条件（`VarTypes.Sees`）で、渡された変換について示すことは残る。部品に `Tree.item_rewritten`、`item_inner` |
 | `CREATE TEMP FUNCTION … LANGUAGE js`（契約） | 同上 | 葉 | 契約の関数としての意味 |
 | `ALTER TABLE` の列の追加、削除、改名、型の変更 | `alter`、`Scope.alterOf` | 済\* | 書かれた文の意味は `Altered`（ReferenceAlter.lean）。読んだ文（内容を作り直す `CREATE OR REPLACE TABLE`、変わらなければ無し）がそのすることをすることは `altered_read`、読み取りとの結び付きは `alterOf_replaced`、葉は `sim_altered`。条件: 前後のどの列の型にも値の意味があること、`W.refuses` でないこと、トランザクションの外であること |
 | `ALTER TABLE` の既定の値、NOT NULL、キー、`SET OPTIONS`（列の設定も）、`ALTER VIEW SET OPTIONS` | `alter`、`options` | 済\* | 読んだ文は無い。前提は、渡した一覧に挙がる文が成功すること（`World.Confirmed`）。既定の値などを後の文が使うことは、読んだ木の側にある |
-| `GRANT` | `access false` | 済\* | 同上。トランザクションの中は、読み取りが断る |
+| `GRANT` | `access false` | 済\* | 同上。葉は `passed_matched`（`Said/Checks.lean`）で、前提の文が必ずあることは `silent_asks`。トランザクションの中は、読み取りが断る |
 | 契約のある処理が行だけを変えるテーブル | `ItemKind.refill` | 葉 | 契約の効果の一部。部品に `item_refilled` |
 
 ## どの形にも付く条件
@@ -178,7 +178,7 @@
 
 | 形 | `Matched` の構成子 | 計算できる事実から示すこと | 使える部品 | 独立 |
 |---|---|---|---|---|
-| 読み飛ばした文 | `passed` | `World.refuses` が無いことを、`World.Confirmed` と `statementPremises` から。書かれた文の名前と、読み飛ばした文の一覧の対応 | `sim_passed`、`Passed.lean` | はい |
+| 読み飛ばした文 | `passed` | `World.refuses` が無いことを、`World.Confirmed` と `statementPremises` から。書かれた文の名前と、読み飛ばした文の一覧の対応 | `passed_matched`、`silent_asks`、検査は `asksB`（`Said/Checks.lean`） | はい |
 | `SET (x, y) = e` | `fields` | `Splits`。対応する状態で、読んだ問い合わせが値を分けること | `splits_lays`、`splits_picks`（`Said/Fields.lean`） | はい |
 | `CASE x`、比較、`BEGIN … END` | `hold`、`ifs`、`block` | 値を持つ変数が新しい名前であること、比較の式が `x = v` を読んだものであること | `ReferenceHold.lean` | はい |
 | 必ず失敗するハンドラー | `guarded` | ハンドラーが失敗すること（`Code.Fails`）。ハンドラーの中は読まないこと | `Says.failsYes` と同じ形 | はい |
@@ -186,7 +186,7 @@
 | `WHILE`、`REPEAT`、`LOOP` | `whilstLast`、`whilstTurn` など | 回ごとに読んだものが、同じ `code` を読んだものであること。最後の回の後に行き着かないこと | `ReferenceLoops.lean` | はい |
 | `FOR` | `each` | `Rows` の並びが、どの時刻にも、読んだ回の行であること（`Fills`、`Linked`） | `Tree.for_round`、`ReferenceRows.lean` | はい |
 | 回ごとの同じ `DECLARE` | `block` の中の `declare` | 前の回の変数の表が残っていても、入れ直した値だけが読まれること。読んだ側の `Like` に、使わない表が残ることを許す | `Scope.holdsAll` | いいえ（`Like` に触れる） |
-| キーや既定の値の検査が付く文 | `tables` | `Covers`。検査が、条件を満たす実行で何も変えないこと | `Covers.before`、`Covers.behind`、`Keys.lean` の定理 | はい |
+| キーや既定の値の検査が付く文 | `tables` | `Covers`。検査が、条件を満たす実行で何も変えないこと | `checked_matched`、`passed_checked_matched`、`keyChecks_weigh`、`tried_weighs`（`Said/Checks.lean`） | はい |
 | 列を変える `ALTER` | `alter` | `Altered` を読んだもの。`W.refuses` は `World.Alterable` から | `altered_read`、`alterOf_replaced`、`alter_told` | P1-7 の担当 |
 | 落とす行の上の計算が付く `UPDATE`、`MERGE` | `tables`（場所が 2 つ以上） | `Covers`。加えた問い合わせが何も変えず、どれも同じ時点を読むこと | `Target.beside`、`Matched.tables` は、場所の並びに 1 つの意味を選ばせる | P1-7 の担当 |
 | 計算できる `EXECUTE IMMEDIATE` | `execute`、`lookup`、`into`、`intos` | `Prologue`（`Texts`、`Tests`）。計算した文字列と、解析器に渡した文字列が等しいこと。`World.read` は、解析器の答えが表すもの（信頼境界）で、計算は証明する | `textPieces`、`item_into`、`ReferenceInto.lean` | はい |
