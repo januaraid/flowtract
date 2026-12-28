@@ -119,6 +119,9 @@ reading_phrase lbExpectedColumnName (c : Pipeline.ExpectedColumn) : "{c}の期�
 
 reading_names Flowtract.Verify.expected_schema_of_run : "L" => "読み取ったプロジェクト", "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか",
   "es" => "期待するスキーマの一覧", "e" => "期待するスキーマ", "cs" => "SQLの列"
+reading_names Flowtract.Verify.known_schema_of_run : "L" => "読み取ったプロジェクト", "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか",
+  "es" => "期待するスキーマの一覧", "e" => "期待するスキーマ"
+reading_names Flowtract.Translate.step_columns_before : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Verify.InputRow.inside_notNull : "t" => "入力テーブル", "r" => "テーブルの行", "i" => "列の位置", "x" => "型つきの列", "fs" => "フィールドの一覧", "d" => "列の値",
   "ws" => "中の値の形の一覧", "es" => "要素の形の一覧", "p" => "フィールドの名前の並び"
 reading_names Flowtract.Schema.NullAt.not_admitted : "fs" => "フィールドの一覧", "vs" => "値の形の一覧", "p" => "フィールドの名前の並び", "m" => "列のモード", "es" => "要素の形の一覧"
