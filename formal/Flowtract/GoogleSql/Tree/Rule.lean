@@ -1,5 +1,6 @@
 import Flowtract.Proto.Decode
 import Flowtract.GoogleSql.PlainWords
+import Flowtract.GoogleSql.Analyzer.FieldOrder
 
 /-!
 # Flowtract.GoogleSql.Tree.Rule — reading rules that report every obstacle
@@ -743,11 +744,16 @@ def fOnly (v : Val) (d : defaultOf ("googlesql." ++ t) f = some v := by rfl)
   (fDef t f v d plain).andThen (vIs t f v)
 end
 
+/-- Proves that the fields of a rule stand in the order of the descriptor (`Analyzer.placed`): both sides are computed. -/
+macro "in_order" : tactic => `(tactic| first
+  | rfl
+  | fail "the fields of this reading rule do not stand in the order of the descriptor (Analyzer.pinnedOrder), or one of them is there twice or is no field of the message")
+
 /-! ## Messages -/
 
 /-- 意味: 型 `t` のメッセージ 1 つの規則。規則の無い項目をすべて挙げ、残りの項目を記述の順に `f` で読み、
-読み残しがあれば断る。 -/
-def message {β : Type} [Erase β] (t : String) (f : FRule t β) : Rule Msg β where
+読み残しがあれば断る。`f` の項目が記述子の順に並ぶことの証明を求める（`Analyzer.placed`）。 -/
+def message {β : Type} [Erase β] (t : String) (f : FRule t β) (_placed : Analyzer.placed t f.names = true := by in_order) : Rule Msg β where
   parse m :=
     if m.type ≠ "googlesql." ++ t then refuse (.inconsistent m.type ("not a " ++ t))
     else

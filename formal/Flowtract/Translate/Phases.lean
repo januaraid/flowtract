@@ -452,7 +452,39 @@ def checkBundle (sha : ByteArray → String) (i : StepInput) : M Unit :=
     else
       match Descriptors.ofFileDescriptorSet i.descriptor with
       | .error e => stopFailed ("the descriptor set cannot be read: " ++ e)
-      | .ok _ => .ok ()
+      | .ok ds =>
+        if ds.orderOf (GoogleSql.Analyzer.pinnedOrder.map (·.1)) = GoogleSql.Analyzer.pinnedOrder then .ok ()
+        else stopFailed "the descriptor set handed over has other fields, or another order of fields, than this version of Flowtract was made for"
+
+/-- 題名: 検査を通った記述子では、読み取りの規則があるメッセージの型の項目が、名前も順も、`pinnedOrder` のとおりである
+
+意味: 解析器の答えは、この記述子で復号し、項目は記述子の順に並ぶ（`Proto.finishMsg`）。読み取りの規則は、項目がこの順に並ぶことの証明が無ければコンパイルできない（`Tree.message`）。だから、規則の書き方の順のために、
+答えを読めないことは無い。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数
+* `i` — シェルが渡したもの全体 -/
+theorem checkBundle_order {sha : ByteArray → String} {i : StepInput} (h : checkBundle sha i = .ok ()) :
+    ∃ ds, Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧
+      ∀ t alone fs, (t, alone, fs) ∈ GoogleSql.Analyzer.pinnedOrder → ds.orderOf [t] = [(t, alone, fs)] := by
+  unfold checkBundle at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  rename_i ds hd
+  split at h
+  · rename_i he
+    refine ⟨ds, hd, fun t alone fs hm => ?_⟩
+    rw [← he] at hm
+    simp only [Descriptors.orderOf, List.mem_map] at hm
+    obtain ⟨u, -, e⟩ := hm
+    have : u = t := congrArg Prod.fst e
+    subst this
+    simp only [Descriptors.orderOf, List.map_cons, List.map_nil, e]
+  · cases h
 
 /-- 意味: 宣言 `ages`（行が期限で消えるテーブルだけの並び）によるテーブル `t` の期限。`t` そのものの宣言が 1 つだけ当たれば、その期限。`t` を含む
 ワイルドカードテーブルの宣言が当たるときと、いくつも当たるときは、どの行も消えうる。どれも当たらなければ、消えない。

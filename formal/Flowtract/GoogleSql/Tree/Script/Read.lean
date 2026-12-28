@@ -1600,7 +1600,7 @@ theorem fieldUses_named (e : Rule Msg Expr) (s : Rule Msg Scan) : ruleFields e s
 変数:
 * `t`、`f` — メッセージの型と、その項目の規則
 * `m`、`b` — 解析器の答えのメッセージと、読んだ結果 -/
-theorem message_named {β : Type} [Erase β] {t : String} {f : FRule t β} {m : Msg} {b : β} (h : (message t f).parse m = .ok b) : ∀ x ∈ m.fields, x.1 ∈ f.names := by
+theorem message_named {β : Type} [Erase β] {t : String} {f : FRule t β} {ho : Analyzer.placed t f.names = true} {m : Msg} {b : β} (h : (message t f ho).parse m = .ok b) : ∀ x ∈ m.fields, x.1 ∈ f.names := by
   unfold message at h
   dsimp only at h
   split at h
@@ -1694,9 +1694,9 @@ where
     (message "ResolvedCreateTableAsSelectStmtBaseProto"
       (fMsg _ "parent" (createRule e) ** fMsgs _ "partition_by_list" keepAll ** fMsgs _ "cluster_by_list" keepAll **
         fMsgs _ "output_column_list" (message "ResolvedOutputColumnProto" (fStr _ "name" ** fMsg _ "column" colRule)) **
-        fIdle _ "is_value_table" (.bool false) ** fMsg _ "query" s)).comp
-      (Rule.build (fun (c, p, k, q) => .ok (c, (none, none), p, k, some q)) (fun (c, _, p, k, q) => (c, p, k, q.getD ([], none, default)))
-        (by intro ⟨c, p, k, q⟩ b h; cases h; rfl))
+        fMsg _ "query" s)).comp
+      (Rule.build (fun (c, p, k, o, q) => .ok (c, (none, none), p, k, some (o, none, q))) (fun (c, _, p, k, q) => (c, p, k, (q.map (·.1)).getD [], (q.map (·.2.2)).getD default))
+        (by intro ⟨c, p, k, o, q⟩ b h; cases h; rfl))
 
 /-- 意味: スクリプトの文の答え（`AnalyzeResponse`）の規則。 -/
 @[irreducible] def rawRule (env : Env) : Rule Msg RawStmt :=

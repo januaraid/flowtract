@@ -357,6 +357,9 @@ reading_phrase wireEquivOf (ds : Proto.Descriptors) (type : String) (a b : ByteA
   note "違ってよいのは、可変長整数の長さ、番号の異なるレコードの前後、繰り返しの数値フィールドを packed で書くかどうかだけ。" := Proto.WireEquiv ds type a b
 reading_phrase encodesOf (ds : Proto.Descriptors) (type : String) (m : Proto.Msg) (b : ByteArray) : "{b}は、{ds}の型{type}のメッセージ{m}の 1 つの符号化である" := Proto.Encodes ds type m b
 reading_phrase ofFileDescriptorSetOf (b : ByteArray) : "直列化された FileDescriptorSet{b}から作った型の表（作れなければ理由）" := Proto.Descriptors.ofFileDescriptorSet b
+reading_phrase descriptorsOrder (ds : Proto.Descriptors) (l : List String) : "型{l}のそれぞれの、{ds}での、項目が互いに排他かどうかと、項目の名前の並び" := ds.orderOf l
+reading_noun pinnedOrderWords : "読み取りの規則が拠る、メッセージの型の項目の順の一覧" note "型の名前と、項目が互いに排他かどうかと、項目の名前。" := GoogleSql.Analyzer.pinnedOrder
+reading_phrase checkBundleWords (sha : ByteArray → String) (i : Translate.StepInput) : "{i}の解析器・ランタイム・型の表が、この版のためのものかどうかの検査の結果（SHA-256 は{sha}で求める）" := Translate.checkBundle sha i
 reading_phrase descriptorsWf (ds : Proto.Descriptors) : "{ds}は、名前と番号で取り違えの起きない形かどうか" := ds.wf
 reading_phrase descriptorsMessages (ds : Proto.Descriptors) : "{ds}のメッセージ型の記述の並び" := ds.messages
 reading_phrase messageIndexOf (ds : Proto.Descriptors) (name : String) : "{ds}の中の、名前{name}のメッセージ型の位置（無ければ値なし）" := ds.messageIndex? name

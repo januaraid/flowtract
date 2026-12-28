@@ -177,6 +177,7 @@ reading_phrase vrAnalysisReached (sha : ByteArray → String) (i : Translate.Ste
 reading_names Flowtract.Translate.step_command_line_first : "sha" => "SHA-256の計算", "o" => "実行の終わり"
 reading_names Flowtract.Translate.step_reading_refused : "sha" => "SHA-256の計算"
 reading_names Flowtract.Translate.step_analyzer_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告"
+reading_names Flowtract.Translate.checkBundle_order : "sha" => "SHA-256の計算", "i" => "変換の入力", "ds" => "型の表", "t" => "メッセージの型", "alone" => "排他かどうか", "fs" => "項目の名前"
 reading_names Flowtract.Translate.step_schema_missing_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言"
 reading_names Flowtract.Translate.step_view_statements_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言", "m" => "閉包のノード名", "raw" => "成果物のノード", "n" => "論理ビューのノード"
 reading_names Flowtract.Translate.step_dependencies_refused : "sha" => "SHA-256の計算", "target" => "対象名", "closure" => "依存閉包"

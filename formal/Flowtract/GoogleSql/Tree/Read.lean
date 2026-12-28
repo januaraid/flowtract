@@ -582,19 +582,19 @@ def aggRule (env : Env) (e : Rule Msg Expr) : Rule Msg Agg :=
   nonScalar "resolved_aggregate_function_call_node"
     ((message "ResolvedAggregateFunctionCallProto"
       (fMsg _ "parent" (nonScalarBase env .aggregate e) **
-        fMsgs _ "order_by_item_list" orderItem ** fMsg? _ "limit" e ** fMsg? _ "having_modifier" (havingRule e) **
+        fMsg? _ "having_modifier" (havingRule e) ** fMsgs _ "order_by_item_list" orderItem ** fMsg? _ "limit" e **
         fOnly _ "function_call_info" (emptyMsg "ResolvedFunctionCallInfoProto"))).comp
       (Rule.build
-        (fun (((f, t, as), d, n), o, l, h, _) => match Agg.values f t as with
+        (fun (((f, t, as), d, n), h, o, l, _) => match Agg.values f t as with
           | some vs => match Agg.byRead f vs h with
             | some (f, vs, h) => .ok (Agg.mk f t (Agg.join vs h o) d n (h.map (·.1)) o l)
             | none => refuse (.inconsistent "ResolvedAggregateFunctionCallProto" "the arguments of MAX_BY, MIN_BY or ANY_VALUE")
           | none => refuse (.value "ResolvedAggregateFunctionCallProto" "argument_list" "mode" "STRICT, which is the default"))
         (fun (.mk f t as d n h o l) =>
           let (f, vs, h) := Agg.byWritten f (Agg.split as h o).1 (Agg.split as h o).2
-          (((f, t, Agg.written f t vs), d, n), o, l, h, ()))
+          (((f, t, Agg.written f t vs), d, n), h, o, l, ()))
         (by
-          intro (((f, t, as), d, n), o, l, h, _) b e
+          intro (((f, t, as), d, n), h, o, l, _) b e
           dsimp only at e
           split at e
           · rename_i vs hv
@@ -668,8 +668,8 @@ def headRule : Rule Msg Head :=
 /-- A reference to a table or model by a name that is written twice, with a number. -/
 def refRule (t : String) (nd : defaultOf ("googlesql." ++ t) "name" = none := by decide)
     (nf : defaultOf ("googlesql." ++ t) "full_name" = none := by decide)
-    (id : FRule t Int) : Rule Msg (String × Int) :=
-  (message t (fStr t "name" nd ** id ** fStr t "full_name" nf)).comp
+    (id : FRule t Int) (placed : Analyzer.placed t (fStr t "name" nd ** id ** fStr t "full_name" nf).names = true := by in_order) : Rule Msg (String × Int) :=
+  (message t (fStr t "name" nd ** id ** fStr t "full_name" nf) placed).comp
     (Rule.build
       (fun (n, i, f) => if f = n then .ok (n, i) else refuse (.inconsistent t "two names"))
       (fun (n, i) => (n, i, n))
