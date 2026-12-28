@@ -1342,17 +1342,17 @@ variable {env : Env} {sql sql' : String} {m m' : Msg} {s : Stmt}
 * `sql` — 解析した文
 * `m` — 解析器の答え
 * `s` — 読んだ木 -/
-theorem read_constants (h : read env sql m = .ok s) : ∀ l ∈ literals m, PermittedConstant sql l :=
+theorem read_constants (h : read env sql m = .ok s) : ∀ l ∈ literals m, PermittedConstant sql m l :=
   constants_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1).1
 
-/-- 題名: 読めた答えの中の `STRUCT(…)` の中の定数は、型が書かれていて、文に STRUCT の型も書かれているなら、文の全体が受け入れる書き方をしている
+/-- 題名: 読めた答えの中の `STRUCT(…)` の中の定数は、型が書かれているなら、それを変換しうる節のうち STRUCT の型が書かれているどれもが、受け入れる書き方をしている
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
 * `sql` — 解析した文
 * `m` — 解析器の答え
 * `s` — 読んだ木 -/
-theorem read_struct_constants (h : read env sql m = .ok s) : ∀ l ∈ structLiterals m, StructConstant sql l :=
+theorem read_struct_constants (h : read env sql m = .ok s) : ∀ l ∈ structLiterals m, StructConstant sql m l :=
   struct_constants_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1).1
 
 /-- 題名: 読めた答えの中のどの定数の値も、モデルが同じ文字を読んだ値と違わないと分かっている
@@ -1362,8 +1362,19 @@ theorem read_struct_constants (h : read env sql m = .ok s) : ∀ l ∈ structLit
 * `sql` — 解析した文
 * `m` — 解析器の答え
 * `s` — 読んだ木 -/
-theorem read_folded (h : read env sql m = .ok s) : ∀ l ∈ literals m, ValueAgrees sql l :=
+theorem read_folded (h : read env sql m = .ok s) : ∀ l ∈ literals m, ValueAgrees sql m l :=
   folded_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1).2
+
+/-- 題名: 読めた答えの中の `STRUCT(…)` の中の、型が書かれた定数では、それを変換しうる節のうち STRUCT の型が書かれているどれもが、解析器と BigQuery が同じに読む形の文字列と数だけを持つ
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `sql` — 解析した文
+* `m` — 解析器の答え
+* `s` — 読んだ木 -/
+theorem read_struct_folded (h : read env sql m = .ok s) : ∀ l ∈ typedInStruct m, ∀ t ∈ aroundTexts sql m l,
+    ∃ s, t = some s ∧ (namesStruct s.toList = true → ∃ ts, atoms s = some ts ∧ allAlike (ownTypes l) ts = true) :=
+  struct_folded_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1).2
 
 /-- 題名: 読めた答えの中の、宣言した外部の関数の呼び出しは、どれも宣言したとおりの名前で書かれている
 
@@ -1372,7 +1383,7 @@ theorem read_folded (h : read env sql m = .ok s) : ∀ l ∈ literals m, ValueAg
 * `sql` — 解析した文
 * `m` — 解析器の答え
 * `s` — 読んだ木 -/
-theorem read_names (h : read env sql m = .ok s) : ∀ c ∈ callsOf m, Named env.spelling sql c :=
+theorem read_names (h : read env sql m = .ok s) : ∀ c ∈ callsOf m, Named env.spelling sql m c :=
   names_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).2).1
 
 /-- 題名: 読めた答えの中に、過去の版の時点として定数のまま残ったものは、どれも、SQL にタイムゾーンとともに書かれている
@@ -1395,7 +1406,7 @@ theorem read_times (h : read env sql m = .ok s) :
 * `sql` — 解析した文
 * `m` — 解析器の答え
 * `s` — 読んだ木 -/
-theorem read_tables (h : read env sql m = .ok s) : ∀ c ∈ tablesOf m, TableNamed sql c :=
+theorem read_tables (h : read env sql m = .ok s) : ∀ c ∈ tablesOf m, TableNamed sql m c :=
   tables_ok (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).2).2).2
 
 /-- 題名: 読めた答えは、文の中での場所、書き方だけを表す印、既定値の項目を除けば、読んだ木から書き戻したものと一致する

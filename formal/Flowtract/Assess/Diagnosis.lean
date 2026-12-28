@@ -657,13 +657,13 @@ def analysed (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (reads
       obstacles := if q.tables.all fun n => reads.contains (GoogleSql.Tree.current n) then [] else [⟨.matter .toolFailure, some part, .conversion,
           "the converted query reads a table the analyzer did not list for the statement"⟩]
       columns := some (Translate.outputTable node cols)
-      underContract := Walk.underContract D body, wanted := Wanted.ofAnswer D sql body }
+      underContract := Walk.underContract D body, wanted := Wanted.ofAnswer D body }
   | .error stop =>
     let found := refused D part .analysis sql m
     { part, used, basis := .analysis, reads, converted := false
       obstacles := if found.isEmpty then [ofStop (some part) stop] else found
       columns := (Walk.outputColumns? body).map fun cs => { table := node, columns := cs }
-      underContract := Walk.underContract D body, wanted := Wanted.ofAnswer D sql body }
+      underContract := Walk.underContract D body, wanted := Wanted.ofAnswer D body }
 
 /-- 題名: 変換が文を断る理由は、どれも、診断の妨げの説明として現れる
 
@@ -744,7 +744,7 @@ def lookedBehind (D : GoogleSql.Tree.Decls) (part : Part) (sql : String) (reads 
     (o.detail.splitOn (Provisional.group ++ ":")).length > 1
   let start := why ++ unknown
   let body := GoogleSql.Tree.createdQuery m
-  { part, basis := .provisional, reads, converted := false, columns := none, calls := Provisional.calls ds sql body, wanted := Wanted.ofAnswer D sql body
+  { part, basis := .provisional, reads, converted := false, columns := none, calls := Provisional.calls ds sql body, wanted := Wanted.ofAnswer D body
     used := ((Walk.features D body).filter (fun f => f != .userFunction && f != .unknownFunction && !assumed.contains f) ++
       ds.map fun d => Feature.ofSqlFunction (".".intercalate d.path)).eraseDups
     obstacles := start ++ (refused D part .provisional sql m).filter fun o => !ours o && o.feature != .matter .toolFailure }
@@ -819,7 +819,7 @@ def lookBehind (made : List String) (p : Project) (pool : Pool) (node : String) 
       match Provisional.request tables p.contracts sql ds with
       | .error _ => .done giveUp
       | .ok m =>
-        match Translate.encodeRequest p.descriptors id' .analyze m with
+        match Translate.encodeAnalysis p.descriptors id' "" m with
         | .ok r => .need [r]
         | .error _ => .done giveUp
   | _, tried, _ => .done (unanalysed made p.contracts part sql reads
@@ -844,7 +844,7 @@ def queryAlone (made : List String) (p : Project) (pool : Pool) (node : String) 
     match Translate.ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) tables p.contracts sql with
     | .error l => .done (unanalysed made p.contracts part sql reads (l.map (ofAskRefusal part)))
     | .ok q =>
-      match Translate.encodeRequest p.descriptors id .analyze q with
+      match Translate.encodeAnalysis p.descriptors id "" q with
       | .ok r => .need [r]
       | .error s => .done (unanalysed made p.contracts part sql reads [ofStop (some part) s])
 
@@ -905,7 +905,7 @@ def diagnosePart (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
           match Translate.ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) tables p.contracts sent with
           | .error l => .done (unanalysed made p.contracts part sql reads (l.map (ofAskRefusal part)))
           | .ok q =>
-            match Translate.encodeRequest p.descriptors id .analyze q with
+            match Translate.encodeAnalysis p.descriptors id "" q with
             | .ok r => .need [r]
             | .error s => .done (unanalysed made p.contracts part sql reads [ofStop (some part) s])
 
@@ -1047,7 +1047,7 @@ def procedureElsewhere (nodes : List RawNode) (o : Obstacle) : Obstacle :=
 ほかのノードが作るなら、両方を閉包に含むテーブルについてだけ除けないので、そのことを書き足す。 -/
 def procedureMade (p : Project) (n : RawNode) (o : Obstacle) : Obstacle :=
   if (calledProcedure? o).isNone then o else
-  let before := Adapter.waitsFor p.content.nodes p.content.nodes.length n.declaredDeps
+  let before := Adapter.waitsFor p.content.nodes p.content.nodes.length n.declaredDeps.eraseDups
   let o := procedureElsewhere (p.content.nodes.filter fun d => d.name == n.name || before.contains d.name) o
   match (calledProcedure? o).bind fun f => (makers p.content.nodes).find? fun x => GoogleSql.mayName x.1 f with
   | some x => { o with detail := o.detail ++ ". The node " ++ x.2 ++ ", for which this node does not wait, makes " ++ x.1 ++

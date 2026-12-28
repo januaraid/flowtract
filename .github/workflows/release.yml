@@ -39,14 +39,15 @@
 #                                            clean directory outside the checkout: `flowtract --version`, the
 #                                            install script of the checkout (from the local archive, with
 #                                            its change of nothing and its removal), the
-#                                            sample of the archive with `lake update` and `lake build`, `read`,
+#                                            sample of the archive with `upgrade --apply yes` (it places the compiled
+#                                            modules of the package) and `lake update`, `read`,
 #                                            `translate` and `verify` for Dataform and dbt, exit code 0 and
 #                                            VERIFICATION ESTABLISHED.
 #             Repeated alone with `gh run rerun <run> --failed`; with other check scripts, on the archives of an
 #             earlier run, by a trial run with `archives_from` (it builds and publishes nothing).
 #   publish   only for a pushed tag, after the checks passed on all three systems: downloads the three archives, runs
 #             scripts/release_check.py on all of them once more (it also fails if they disagree on commit,
-#             semantics digest, analyzer module or Lean toolchain), writes SHA256SUMS and the text of the
+#             semantics digest, the compiled modules of the package, analyzer module or Lean toolchain), writes SHA256SUMS and the text of the
 #             release page, and creates the release with `gh release create --prerelease`. A failure in any
 #             job publishes nothing.
 #
@@ -487,7 +488,8 @@ jobs:
           merge-multiple: true
 
       # The three archives together: each passes the checks again (on this system), they agree on what they
-      # were built from, and SHA256SUMS and the text of the release page are written from them.
+      # were built from and carry byte for byte the same compiled modules of the formal package, each compiled from
+      # the source on its own system (`package-modules-sha256` in VERSION), and SHA256SUMS and the text of the release page are written from them.
       - name: Checks before the publication, SHA256SUMS and the text of the release page
         run: |
           set -euo pipefail

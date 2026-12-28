@@ -121,6 +121,24 @@ theorem passOver_named {s : Scope} {what name : String} {notes : List String} {k
           have hn := not_or.1 hn
           simp [hn.1, hn.2, ht]
 
+theorem demanding_isSome (s : Scope) (name m : String) (os : List RawOption) : ((s.demanding name os).table? m).isSome = (s.table? m).isSome := by
+  unfold Scope.demanding Scope.table?
+  rw [List.find?_map, Option.isSome_map]
+  refine congrArg (fun p => (s.tables.find? p).isSome) (funext fun t => ?_)
+  dsimp only [Function.comp]
+  split <;> rfl
+
+/-- That a statement has recorded the demand of a table changes neither which tables there are nor what they are called. -/
+theorem RightlyCalled.undemanding {s : Scope} {name kind : String} {quiet : Bool} {os : List RawOption} (h : RightlyCalled (s.demanding name os) name kind quiet) :
+    RightlyCalled s name kind quiet := by
+  have e : (s.demanding name os).lacks name = s.lacks name := by
+    unfold Scope.lacks
+    rw [← Option.not_isSome, ← Option.not_isSome, demanding_isSome]; rfl
+  obtain ⟨h1, h2, h3⟩ := h
+  rw [e] at h1 h2
+  rw [demanding_isSome] at h2 h3
+  exact ⟨h1, h2, h3⟩
+
 theorem setOptions_named {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} {r : List Command × Scope}
     (h : s.setOptions place view name actions quiet = .ok r) : RightlyCalled s name (if view then "VIEW" else "TABLE") quiet := by
   unfold Scope.setOptions at h
@@ -129,6 +147,7 @@ theorem setOptions_named {s : Scope} {place : Option String} {view : Bool} {name
   · cases h
   · replace h := (withReasons_ok.1 h).2
     obtain ⟨_, -, h⟩ := bind_ok.1 h
+    refine RightlyCalled.undemanding (os := actions.flatMap (·.only?.getD [])) ?_
     have := passOver_named h
     unfold Scope.fades at this
     split at this <;> exact ⟨this.1, this.2, this.3⟩

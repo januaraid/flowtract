@@ -1578,6 +1578,7 @@ Japanese, the build stops here. -/
 #guard (GoogleSql.Tree.rolesNotes ["projects/p/roles/a", "organizations/1/roles/b"]).all fun n => (ReportJa.ja n).isSome
 #guard [some "p.d.m", none].all fun m => (ReportJa.ja (GoogleSql.Tree.unnamedNote ⟨"ML.PREDICT", m, "all"⟩ ["amount", "day"])).isSome
 #guard (ReportJa.ja (GoogleSql.Tree.onceNote ["RAND", "AEAD.ENCRYPT"])).any fun s => (s.splitOn "[RAND, AEAD.ENCRYPT]").length == 2
+#guard (ReportJa.ja (GoogleSql.Tree.columnInputNote [GoogleSql.Tree.columnInput "p.d.t" ["a", "b"], GoogleSql.Tree.columnInput "p.d.u" ["c"]])).any fun s => (s.splitOn "[p.d.t (a or b), p.d.u (c)]").length == 2
 #guard (ReportJa.ja (GoogleSql.Tree.openInputNote ["p.d.t", "p.d.u"])).any fun s => (s.splitOn "[p.d.t, p.d.u]").length == 2
 #guard (ReportJa.ja ("CREATE TABLE p.d.t" ++
   " demands a partition filter. Every query that reads this table has a condition that refers to the partitioning column only; a query without one fails.")).isSome

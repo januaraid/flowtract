@@ -579,6 +579,9 @@ macro "refuses" : tactic => `(tactic|
 theorem refuses_encode (ds : Descriptors) (id : String) (e : GoogleSql.Analyzer.Entry) (m : Proto.Msg) :
     Refuses k N (encodeRequest ds id e m) := by unfold encodeRequest; refuses
 
+theorem refuses_encodeAnalysis (ds : Descriptors) (id rest : String) (m : Proto.Msg) :
+    Refuses k N (encodeAnalysis ds id rest m) := by unfold encodeAnalysis; refuses
+
 theorem refuses_answerOf (ds : Descriptors) (rs : List Response) (n : String) (r : Request) (say : String → String) (hN : ∀ f, N n f) :
     Refuses k N (answerOf ds rs n r say) := by unfold answerOf; refuses
 
@@ -742,7 +745,7 @@ theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : 
   · refine pass ?_ ‹_›
     unfold request
     split
-    · exact refuses_encode _ _ _ _
+    · exact refuses_encodeAnalysis _ _ _ _
     · exact refuses_ask _ _ hN
   · split
     · exact pass (refuses_answerOf _ _ _ _ _ hN) ‹_›
@@ -774,7 +777,7 @@ theorem refuses_items (t : Desk) (j : Nat) (hN : ∀ f, N t.node f) : ∀ (its :
       · split
         · exact refuses_ask _ _ hN
         · split
-          · exact refuses_encode _ _ _ _
+          · exact refuses_encodeAnalysis _ _ _ _
           · exact refuses_ask _ _ hN
     · split
       · split
@@ -922,6 +925,8 @@ theorem refuses_operationStep (sha : ByteArray → String) (desk : String → De
           · exact refuses_reasons _ _ _ hN
           · split
             · exact refuses_unsupported _ _ _ (hN _)
+            split
+            · exact refuses_unsupported _ _ _ (hN _)
             · exact refuses_bind (refuses_checkScopes _ _ _ _ hN) fun _ => refuses_operated _ _ _ _ _ _ _ _ _ _ _ hN
 
 theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (a : Around) (D : GoogleSql.Tree.Decls)
@@ -1028,8 +1033,8 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
   · unfold twofoldFault?
     exact of_findSome fun _ _ => of_findSome fun d hm => of_map fun _ => hd d hm
-  · unfold besideFault?
-    exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
+  · unfold besideFault? looseFault?
+    exact of_or (of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm) (of_findSome fun d hm => of_map fun _ => hd d hm)
   · unfold openFault?
     refine of_findSome fun d _ y h => ?_
     split at h

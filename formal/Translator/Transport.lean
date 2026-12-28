@@ -177,7 +177,7 @@ def stepInput (j : Lean.Json) : Except String StepInput := do
          schemasConstant := ← Reader.strField j "schemasConstant", contracts
          bundle := ← bundleIn (← Reader.field j "bundle")
          descriptor := ← unhex "the descriptor set" (← Reader.strField j "descriptor")
-         responses := ← (← Reader.arrField j "responses").mapM responseIn }
+         responses := joined (← (← Reader.arrField j "responses").mapM responseIn) }
 
 /-- **A JSON document as a generated file**: the text of an object, `{` and the rest, with
 the marker line of generated JSON documents in place of the brace (`Effects.jsonMarking`:
@@ -203,7 +203,7 @@ def stepJ (o : StepOutput) : Lean.Json :=
     Lean.Json.mkObj
       [ ("schema", "flowtract-translate-step/1"), ("kind", "need"),
         ("roundsLeft", .num roundsLeft),
-        ("requests", .arr (requests.map fun r => Lean.Json.mkObj
+        ("requests", .arr ((requests.flatMap Request.calls).map fun r => Lean.Json.mkObj
           [("id", .str r.id), ("entry", .str r.entry.name), ("payload", .str (hex r.payload))]).toArray) ]
   | _, some f =>
     Lean.Json.mkObj

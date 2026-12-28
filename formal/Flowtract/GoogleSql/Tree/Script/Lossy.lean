@@ -10,7 +10,7 @@ script says it. So the model allows the loss of **every row that can be old enou
 * `Stmt.lossy` and `Dml.lossy` write into a statement that each scan of such a table can lack any of these rows, each scan others (`losses`). The
   table of the node itself is among them where a statement of its script reads it. `Stmt.losses_ev` and `Dml.losses_ev` say that this covers every such run.
 * `Stmt.loseRows` lets the result of the one query of a node lack them.
-* `withLoss` writes into the script of the node that makes such a table, after each statement, a DELETE that may remove any of them
+* `planOf` (`Script/Plan.lean`) writes into the script of the node that makes or changes such a table, after each statement, a DELETE that may remove any of them
   (`Target.loseRows`). Two statements that only read the table can meet different rows as well, so the DELETE stands between them too. The last
   statement that writes the table is then such a DELETE: the table a run leaves can lack these rows.
 
@@ -53,6 +53,29 @@ def Fading.of (n : String) (cols : List (String × Ty)) (e : Schema.Expiry) : Op
 * `n` — テーブルの名前
 * `cols` — 列の名前と型 -/
 theorem Fading.of_never (n : String) (cols : List (String × Ty)) : Fading.of n cols .never = none := rfl
+
+/-- The functions of `Aging.cond`, as the conversion writes them. The calls that are read from the analyzer's answer have the signature it names, these have none. -/
+def lossCalls : List Fn := { builtin "timestamp_add" with safe := true } ::
+  ["if", "$less_or_equal", "$less", "date", "datetime", "datetime_trunc", "current_timestamp", "rand"].map builtin
+
+mutual
+/-- 意味: 定数と、列と、消えうる行の条件（`Fading.test`）に使う関数の呼び出しだけからできた式。 -/
+def Expr.lossOnly : Expr → Bool
+  | .lit .. | .col .. => true
+  | .call f _ as => lossCalls.contains f && Expr.lossOnlys as
+  | _ => false
+def Expr.lossOnlys : List Expr → Bool
+  | [] => true
+  | a :: as => a.lossOnly && Expr.lossOnlys as
+end
+
+/-- **A statement that Flowtract added for rows that an expiration can take**, told from what the author wrote by the functions of its condition (`lossCalls`).
+
+意味: 文が、消えうる行のどれを消してもよいと Flowtract が書き加えた DELETE（`Target.loseRows`）の翻訳であること。著者の文では、関数の呼び出しに解析器のシグネチャがあるので、当たらない。 -/
+def Stmt.isLoss (s : Stmt) : Bool :=
+  match s.scan with
+  | .filter _ (.project _ [(_, .call f t as)] (.table ..)) _ => (Expr.call f t as).lossOnly
+  | _ => false
 
 namespace Fading
 
@@ -111,6 +134,23 @@ def Target.fading (e : Schema.Expiry) (t : Target) : Option Fading := Fading.of 
 /-- 意味: テーブルから、消えうる行のどれを消してもよい DELETE の文。 -/
 def Target.loseRows (t : Target) (f : Fading) : Command := .dml t (.delete (f.test t.cols false))
 
+theorem Fading.test_lossOnly (f : Fading) (cols : List Col) (b : Bool) : ∃ g t as, f.test cols b = .call g t as ∧ (Expr.call g t as).lossOnly = true := by
+  unfold Fading.test
+  split
+  · exact ⟨_, _, _, rfl, rfl⟩
+  · exact ⟨_, _, _, rfl, rfl⟩
+
+/-- 題名: 期限のために書き加えた DELETE の翻訳は、そのような文だと見分けられる
+
+変数:
+* `t`、`f` — テーブルと、その消えうる行
+* `next` — 文の後のテーブルの名前 -/
+theorem Target.loseRows_isLoss (t : Target) (f : Fading) (next : String) : ∀ x ∈ Dml.nodes next t (.delete (f.test t.cols false)), x.stmt.isLoss = true := by
+  intro x hx
+  cases List.mem_singleton.1 hx
+  obtain ⟨g, u, as, e, h⟩ := f.test_lossOnly t.cols false
+  rw [e]; exact h
+
 /-- No case for the rest: a new kind of statement has to say here what it leaves, and in `Command.lossy` what it reads.
 
 意味: 文の後の、テーブル `n` とその列。無ければ「なし」。`before` は、文の前のもの。IF NOT EXISTS の付いた CREATE TABLE は、前からあるテーブルを
@@ -124,15 +164,6 @@ def Command.leaves (n : String) (before : Option Target) : Command → Option Ta
   | .set .. | .assert _ | .query .. => before
   | .gated _ c => c.leaves n before
 
-/-- 意味: テーブル `now` が在り、期限 `e` で行が消えうるなら、消えうる行のどれを消してもよい DELETE の文。 -/
-def lossNow (e : Schema.Expiry) (now : Option Target) : List Command := (now.bind fun t => (t.fading e).map t.loseRows).toList
-
-/-- 意味: 文の並びに、期限で行が消えることを書き加えたもの。`es` のテーブルと、期限 `e` のあるテーブル `n` を読む走査は、消えうる行が欠けていてもよいものに
-替え、`n` が在る文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。`now` は、最初の文の前の `n`。1 つの文の中では、行は消えないので、次の文の一部である計算（`Command.isBeside`）の後には挟まない。 -/
-def withLoss (es : List Fading) (e : Schema.Expiry) (n : String) (now : Option Target) : List Command → List Command
-  | [] => []
-  | c :: cs => c.lossy ((now.bind (Target.fading e)).toList ++ es) :: ((if c.isBeside then [] else lossNow e (c.leaves n now)) ++ withLoss es e n (c.leaves n now) cs)
-
 /-! ## What the parts mean -/
 
 /-- 題名: 期限で行が消えるテーブルが無ければ、問い合わせ文は変わらない
@@ -145,20 +176,6 @@ theorem Command.lossy_nil (c : Command) : c.lossy [] = c := by
   induction c with
   | gated f c ih => exact congrArg (Command.gated f) ih
   | _ => rfl
-
-theorem lossNow_never (now : Option Target) : lossNow .never now = [] := by cases now <;> rfl
-
-/-- 題名: 期限で行が消えるテーブルを、スクリプトが作りも読みもしなければ、文の並びは変わらない
-
-変数:
-* `n` — スクリプトが作るテーブルの名前。例: `p.mart.sales`
-* `cs` — 文の並び
-* `now` — 最初の文の前のテーブル -/
-theorem withLoss_same (n : String) : ∀ (cs : List Command) (now : Option Target), withLoss [] .never n now cs = cs
-  | [], _ => rfl
-  | c :: cs, now => by
-    have h : (now.bind (Target.fading .never)).toList = [] := by cases now <;> rfl
-    rw [withLoss, h, List.append_nil, c.lossy_nil, lossNow_never, ite_self, List.nil_append, withLoss_same n cs]
 
 theorem Lost.tagged {α : Type} {may : α → Prop} {t t' : List α} (h : Lost may t t') :
     ∃ u : List (α × Bool), t = u.map (·.1) ∧ ((u.filter (·.2)).map (·.1)).Perm t' ∧ ∀ p ∈ u, p.2 = false → may p.1 := by

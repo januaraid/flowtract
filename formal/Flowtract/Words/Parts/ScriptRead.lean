@@ -308,6 +308,9 @@ reading_phrase srdAgesPartitions (os : List Tree.RawOption) : "設定{os}が、N
 reading_phrase srdLaidOf (s : Tree.Scope) (n : String) : "{s}から見える{n}の、分割とクラスタ化のうち分かっているもの" note "見えなければ、どちらも無いとする。" := s.laidOf n
 reading_phrase srdModeNote (n : String) (b : Bool) : "前からあるテーブル{n}の既定の丸め方が、作成の文の書くもの（偶数への丸めか：{b}）と同じであるという前提の文" := Tree.modeNote n b
 reading_phrase srdFades (s : Tree.Scope) (n : String) (os : List Tree.RawOption) : "文が、テーブル{n}に{os}を設定した後の、{s}（分割の期限があれば、それを書き加える）" := s.fades n os
+reading_phrase srdDemanding (s : Tree.Scope) (n : String) (os : List Tree.RawOption) : "文が、テーブル{n}に{os}を付けた後の、{s}（絞り込みを要求するかどうかが書かれていれば、それを覚える）" := s.demanding n os
+reading_phrase srdSplitColumn (t : Tree.ScopeTable) : "{t}を作る文に書かれた、分割の列の名前（分からなければ値なし）" := t.splitColumn
+reading_phrase srdDemandReasons (s : Tree.Scope) (r : Tree.RawStmt) : "{s}のもとで、文{r}が、絞り込みを要求するテーブルを、BigQuery が断るとみなす MERGE で変えるときの、断る理由の並び" := r.demandReasons s
 reading_phrase srdSetOptions (s : Tree.Scope) (p : Option String) (w : Bool) (n : String) (os : List Tree.RawAction) (q : Bool) :
     "{s}のもとで、設定だけを変える操作{os}を持つ、テーブルかビュー{n}の ALTER を読んだ、モデルの文の並びと、次の文から見える範囲（場所：{p}、ビューかどうか：{w}、IF EXISTS の有無：{q}、受け付けなければ断る理由）"
   note "分割の期限は、スクリプトが作ったテーブルについてだけ受け付ける。" := s.setOptions p w n os q

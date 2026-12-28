@@ -471,7 +471,7 @@ def proceedJ (p : Plan) : Json :=
 def needJ (requests : List Translate.Request) (roundsLeft : Nat) : Json :=
   Json.mkObj
     [ ("schema", .str stepSchema), ("kind", "need"), ("roundsLeft", .num roundsLeft),
-      ("requests", .arr (requests.map fun r => Json.mkObj
+      ("requests", .arr ((requests.flatMap Translate.Request.calls).map fun r => Json.mkObj
         [("id", .str r.id), ("entry", .str r.entry.name), ("payload", .str (Translator.hex r.payload))]).toArray) ]
 
 /-- The configuration of the project, as the shell read it from `flowtract.toml`. -/
@@ -1437,7 +1437,9 @@ def main (args : List String) : IO UInt32 := do
           ("results", .str t), ("status", .str st)])
   | ["--identity"] =>
     put (Json.mkObj [("semanticsDigest", .str Verifier.Digest.toolSemantics),
-      ("lean", .str Verifier.Kernel.compiledLean)])
+      ("lean", .str Verifier.Kernel.compiledLean), ("semanticsModules", Reader.strs Verifier.semanticsModules)])
+  | ["--not-of-tool", dir] =>  -- scripts/release_package.py: the modules, one per line on the standard input
+    try put (Reader.strs (← Generator.Formal.notOfTool dir ((((String.fromUTF8? input).getD "").splitOn "\n").filter (· ≠ "")))) catch e => fail (toString e)
   | ["--write-effects", operation] =>
     match (Translator.parseStrict "the input" input).bind (Translator.writeEffects operation) with
     | .error e => fail e
@@ -1450,5 +1452,5 @@ def main (args : List String) : IO UInt32 := do
       | .error e => fail e
       | .ok j => put j
   | _ =>
-    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/2 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --specification-files | flowtract-verify --shell-end <operation> | flowtract-verify --write-effects <operation> | flowtract-verify --saved-results | flowtract-verify --identity"
+    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/2 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --specification-files | flowtract-verify --shell-end <operation> | flowtract-verify --write-effects <operation> | flowtract-verify --saved-results | flowtract-verify --identity | flowtract-verify --not-of-tool <library directory>"
     pure 2

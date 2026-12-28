@@ -82,12 +82,14 @@ what the shell reads from the same texts.
 A sixth and a seventh mode carry `flowtract init` and `flowtract upgrade`; what they write and
 decide is `Flowtract.Setup`, run as it is:
 
-    flowtract-translate --init      {"options":[[name,value],…],"tag":null|"v…","existing":null|[path,…]}
-    flowtract-translate --upgrade   {"options":…,"tag":…,"lakefileToml":null|"…","lakefileLean":bool,"toolchain":null|"…"}
+    flowtract-translate --init      {"options":[[name,value],…],"tag":null|"v…","existing":null|[path,…],"found":FOUND}
+    flowtract-translate --upgrade   {"options":…,"tag":…,"lakefileToml":null|"…","lakefileLean":bool,"toolchain":null|"…","found":FOUND}
 
-`--init` with `existing` null answers `{"need":[path,…]}`, the paths `Setup.initNeed` asks about (the files `Setup.initFiles` would
+FOUND is null or `{"shipped":bool,"present":[path,…]}` (`Setup.Found`); null asks which paths matter for the placement of the
+compiled modules (`Setup.placeNeed`), and the answer has them as `"place":[path,…]`; `--upgrade` then answers nothing else.
+`--init` with `existing` null answers `{"need":[path,…],"place":[path,…]}`, the paths `Setup.initNeed` asks about (the files `Setup.initFiles` would
 write and `Setup.initBlockers`), so that the shell can say which of them are there; with `existing` it answers
-`{"exit":n,"stdout":"…","stderr":"…","files":[{"name":…,"content":…},…]}` (`Setup.initAnswer`).
+`{"exit":n,"stdout":"…","stderr":"…","files":[{"name":…,"content":…},…],"place":null|{"into":…,"part":…,"aside":null|…}}` (`Setup.initAnswer`).
 `--upgrade` answers the same form (`Setup.upgradeAnswer`). The toolchain of the release is the
 one this executable was built with (`Lean.versionString`). Wrong use: status 2, with the
 message on the standard error.
@@ -121,7 +123,25 @@ def setupInput (op : String) (input : ByteArray) (keys : List String) :
 
 def answerJ (a : Flowtract.Setup.Answer) : Lean.Json :=
   Lean.Json.mkObj [("exit", Lean.Json.num a.exit), ("stdout", .str a.stdout), ("stderr", .str a.stderr),
-    ("files", .arr (a.files.map fun f => Lean.Json.mkObj [("name", .str f.1), ("content", .str f.2)]).toArray)]
+    ("files", .arr (a.files.map fun f => Lean.Json.mkObj [("name", .str f.1), ("content", .str f.2)]).toArray),
+    ("place", match a.place with
+      | none => .null
+      | some p => Lean.Json.mkObj [("into", .str p.into), ("part", .str Flowtract.Setup.partDir),
+          ("aside", match p.aside with | some d => .str d | none => .null)])]
+
+/-- The paths whose presence matters for the placement of the compiled modules (`Setup.placeNeed`). -/
+def placeNeedJ (r : Flowtract.Setup.Release) : Lean.Json :=
+  .arr ((Flowtract.Setup.placeNeed r).map Lean.Json.str).toArray
+
+/-- The member `found` (`Setup.Found`), none where it is null: the shell asks first which paths to look for. -/
+def foundIn (j : Lean.Json) : Except String (Option Flowtract.Setup.Found) := do
+  match j.getObjVal? "found" with
+  | .ok .null => pure none
+  | .ok v =>
+    Reader.onlyKeys "found" ["shipped", "present"] v
+    let present ← (← v.getObjVal? "present").getArr?
+    pure (some { shipped := ← v.getObjValAs? Bool "shipped", present := ← present.toList.mapM (·.getStr?) })
+  | .error _ => throw "the input has no member found"
 
 def optStr (j : Lean.Json) (k : String) : Except String (Option String) :=
   match j.getObjVal? k with
@@ -184,25 +204,28 @@ def main (args : List String) : IO UInt32 := do
           | _ => SelfDescription.text Cli.describe Assist.workDescription
         out.putStr doc; out.flush; pure 0
   | ["--init"] =>
-    match setupInput "init" input ["options", "tag", "existing"] with
+    match setupInput "init" input ["options", "tag", "existing", "found"] with
     | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
     | .ok (.inr m, _) => err.putStrLn ("flowtract init: " ++ m); pure 2
     | .ok (.inl (j, inv), release) =>
       let root := (inv.get .moduleName).getD Setup.defaultRoot
+      match foundIn j with
+      | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
+      | .ok found =>
       match j.getObjVal? "existing" with
       | .ok .null =>
         let need := Setup.initNeed release root
-        out.putStr (Lean.Json.mkObj [("need", .arr (need.map Lean.Json.str).toArray)]).compress
+        out.putStr (Lean.Json.mkObj [("need", .arr (need.map Lean.Json.str).toArray), ("place", placeNeedJ release)]).compress
         out.putStr "\n"; out.flush; pure 0
       | .ok v =>
         match (do let xs ← v.getArr?; xs.toList.mapM (·.getStr?) : Except String (List String)) with
         | .error e => err.putStrLn ("flowtract-translate: existing: " ++ e); pure 1
         | .ok existing =>
-          out.putStr (answerJ (Setup.initAnswer release inv existing)).compress
+          out.putStr (answerJ (Setup.initAnswer release inv existing (found.getD {}))).compress
           out.putStr "\n"; out.flush; pure 0
       | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
   | ["--upgrade"] =>
-    match setupInput "upgrade" input ["options", "tag", "lakefileToml", "lakefileLean", "toolchain"] with
+    match setupInput "upgrade" input ["options", "tag", "lakefileToml", "lakefileLean", "toolchain", "found"] with
     | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
     | .ok (.inr m, _) => err.putStrLn ("flowtract upgrade: " ++ m); pure 2
     | .ok (.inl (j, inv), release) =>
@@ -211,10 +234,13 @@ def main (args : List String) : IO UInt32 := do
         let toolchain ← optStr j "toolchain"
         let lakefileLean ← j.getObjValAs? Bool "lakefileLean"
         pure { lakefileToml, lakefileLean, toolchain }
-      match files with
+      match (do pure (← files, ← foundIn j) : Except String _) with
       | .error e => err.putStrLn ("flowtract-translate: " ++ e); pure 1
-      | .ok p =>
-        out.putStr (answerJ (Setup.upgradeAnswer release inv p)).compress
+      | .ok (_, none) =>
+        out.putStr (Lean.Json.mkObj [("place", placeNeedJ release)]).compress
+        out.putStr "\n"; out.flush; pure 0
+      | .ok (p, some found) =>
+        out.putStr (answerJ (Setup.upgradeAnswer release inv p found)).compress
         out.putStr "\n"; out.flush; pure 0
   | ["--write-effects", operation] =>
     match (Translator.parseStrict "the input" input).bind (Translator.writeEffects operation) with

@@ -187,6 +187,8 @@ theorem waits_operationStep (hd : ∀ p, (desk p).responses = rs) (D moved a ts 
           · exact waits_reasons _ _ _
           · split
             · exact waits_error _
+            split
+            · exact waits_error _
             · exact waits_bind fun _ _ => waits_operated _ _ _ _ _ _ _ _ _ _
 
 theorem lastingPlan_waits (hd : ∀ p, (desk p).responses = rs) {D ts n start texts l} (h : lastingPlan sha desk D ts n start texts = .ok (.inl l)) : Unanswered rs l := by

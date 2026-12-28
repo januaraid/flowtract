@@ -8,8 +8,28 @@ correctness or about an approval.
 
 ## Next development build (not published)
 
+Compared with `v0.1.0-dev.6`.
+
+**Goals have to be made again** (`flowtract instruct --task prove`): in pipelines with a table that loses rows by an expiration, or with a table that SQL around a
+query writes, the names of statements and the plans of the goals change. A proof that names a statement or writes a plan out has to be adapted; `flowtract check --artifact proof` reports it.
+
+### Added
+
+- **UPDATE, DELETE, MERGE and TRUNCATE beside a query, on a declared table with an expiration** (`expires`). Until now only INSERT was accepted
+  there. The statements after it find what the node wrote, less the rows that the expiration can have removed: before the first statement, in every reading and after every
+  statement. Where a statement of the node reads what it wrote, that nobody else writes the table meanwhile is listed for confirmation outside, as for a table without an expiration;
+  a table that is only appended to needs no such premise. If another entry of the project writes it too, a proof has to hold for any rows, as before. Replacing or dropping such a table stays refused (4).
+- The release carries the compiled modules of the Flowtract Lean package that a verification reads. `flowtract init` and
+  `flowtract upgrade --apply yes` place them in the project, so that the first verification need not compile the package
+  (some minutes). What was compiled there before is moved to `build-before-<new version>` beside it, never
+  deleted. Every check of a verification stays as it was. To compile the package from its source instead, delete
+  `.lake/packages/flowtract-formal/.lake/build` in the project and run `lake build`.
+
 ### Changed
 
+- A write inside an `EXECUTE IMMEDIATE` whose text is made of constants counts where Flowtract looks for other entries of the project that write a table.
+- The premise about expirations says that no row leaves the target of a statement while the statement runs, and what follows if that is not so.
+- The texts of the refusals about tables that lose rows by age name the cause and what to write instead.
 - **Contracts for temporary JavaScript functions have to be written anew.** The code reads its parameters by their names, but the contract did not say them: after
   `f(a STRING, b STRING)` was changed to `f(b STRING, a STRING)` with the same code, the contract of the earlier function went on being used. The `variant`
   has a line `parameter <name>` for every parameter now (`docs/translate-guide.md` chapter 5). A contract in the earlier form is not used; the refusal (4) prints the
@@ -24,7 +44,7 @@ What to change in a project that comes from `v0.1.0-dev.5` or an earlier build, 
 prints it too; the section of `v0.1.0-dev.6` below has the steps as that build stated them):
 
 <!-- steps: written from formal/Flowtract/Setup.lean by formal/scripts/WriteTables.lean; do not edit -->
-1. The formal package and the executable belong to one release: a project built against another version of the package is never established by `flowtract verify`. Let `flowtract upgrade --project <dir> --apply yes` write the changes of `lakefile.toml` and `lean-toolchain`. If the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to); otherwise remove the directory .lake/packages/flowtract-formal. Then run `lake update flowtract-formal` in the project: it moves the Flowtract Lean package only. The project need not compile before the steps below are done; do not build it yet.
+1. The formal package and the executable belong to one release: a project built against another version of the package is never established by `flowtract verify`. Let `flowtract upgrade --project <dir> --apply yes` write the changes of `lakefile.toml` and `lean-toolchain`. If the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to), but leave a directory flowtract-formal with nothing in it but .lake: it has the compiled modules flowtract init or upgrade placed. Then run `lake update flowtract-formal` in the project: it moves the Flowtract Lean package only. The project need not compile before the steps below are done; do not build it yet.
 2. Contracts. The callee of a contract has a third field, so `⟨"ML.PREDICT", some "p.d.m"⟩` does not compile. If a contract of the form `rowwise` promises equal results (`same`) and the SQL hands over columns that `inputs` does not name, `translate` and `verify` list them: the promise says that the result does not depend on them. Write `callee := { fn := "ML.PREDICT", model := some "p.d.m" }`. If the result depends on a listed column, add it to `inputs`. A contract without `placement` can be used now, as long as the SQL reads the new columns by name.
 3. The `variant` of a contract for a temporary JavaScript function (`temp:<node>:<name>`) has a line `parameter <name>` for every parameter now, because the code reads its parameters by their names. A contract in the earlier form is not used any more, and the statement that makes the function is refused (4). Write each of these contracts anew: put one line `parameter <name>` for every parameter, in the order of the statement, directly before the code (after the lines `library …`, if there are any), and check that the contract holds for exactly this function. The refusal prints the `variant` to write. A function without parameters keeps its contract.
 4. Such a contract states the statement that makes the function in its `variant`, behind the line `definition`. A contract without it, or with another statement, is refused (4), so that a changed function is noticed. Confirm that the function as the statement makes it does what the contract says, and write the `variant` that the refusal prints. A contract for a function that no operation of the project makes stays as it is.

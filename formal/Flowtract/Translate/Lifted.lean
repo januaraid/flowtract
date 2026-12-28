@@ -107,7 +107,7 @@ theorem step_bodies {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
 * `c` — 契約
 * `is`、`o` — 契約の引数の型と、結果の型 -/
 theorem step_coded {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
       ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
         ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z → ∀ ddl f joined, z.item.kind = .statement ddl →
           z.item.raw (d.treeDecls cs).env z.before z.answer = .ok (.function f, joined) → GoogleSql.Tree.isJavaScript f.2.2.2.2.2.2.1 = true → f.1.2.2.1 = "CREATE_TEMP" →
@@ -145,7 +145,7 @@ theorem step_coded {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `f` — 残る関数の名前。例: `p.d.f`
 * `x` — 前に置いた文字列 -/
 theorem step_lasting {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧
+    EveryNode sha i d fun ds cs raw => queryOnly raw = false → ∃ tables, Scripted i d ds cs raw tables ∧
       ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
         ∃ commands s, Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts commands s ∧
           ∀ f ∈ s.functions, (GoogleSql.Tree.lastingParts? f).isSome = true →
