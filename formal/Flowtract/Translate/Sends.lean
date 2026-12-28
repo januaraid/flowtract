@@ -476,19 +476,21 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
 * `read` — ノードの処理が読むテーブルは、どれも `tables` にある
 * `named` — どれも、成果物の宣言する依存先で、ノード自身ではない
 * `sole` — 1 つのテーブルについての宣言は、`tables` に 1 通りしか無い
+* `shown` — どの表の列も、渡されたスキーマの宣言か、それより前のノードの処理が作る列である
 * `loose` — 文と文の間で内容が変わりうるテーブルは、実行の間に書いたノードのほかに誰も変えないとするもの（`Delivered.steady`）ではない -/
 structure Given (i : StepInput) (d : Delivered) (raw : RawNode) (n : CoreNode) (tables : List Schema.Table) : Prop where
   aging : Aging i tables
   sole : Sole tables
+  shown : ShownTables i (d.trees.before n.name) tables
   read : ∀ t ∈ n.reads, t ∈ tables.map (·.table)
   named : ∀ t ∈ tables.map (·.table), t ∈ raw.declaredDeps ∧ t ≠ raw.name
   loose : ∀ w ∈ raw.shared, w ∉ d.steady
 
 /-- 意味: 渡された変換のノード `n` が、場合 `b` に実行するものが `w` であること。成果物にあるそのノードの SQL と、枠組みが送るジョブの文字列から来る（`Origin`、`Sends`）。渡したテーブルについては、`Given` が言える。 -/
 def FromArtifact (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds : Proto.Descriptors) (cs : List ContractDecl) (n : CoreNode) (b : GoogleSql.Core.Branch) (w : Work) : Prop :=
-  ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql tables moved snap, queryOf cs raw = .ok sql ∧ Given i d raw n tables ∧
-    Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql n.source ∧
-    Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw n.source b w
+  ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql tables snap, queryOf cs raw = .ok sql ∧ Given i d raw n tables ∧
+    Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw sql n.source ∧
+    Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw n.source b w
 
 /-- **What the nodes send, piece by piece**, before anything is said about the tables that are there.
 
@@ -511,9 +513,9 @@ theorem step_pieces (h : step sha i = .done format toFile d) {cs : List Contract
       intro hl
       obtain ⟨ws, h1⟩ := ih fun m hm => hl m (List.mem_cons_of_mem _ hm)
       have hnd := hl n List.mem_cons_self
-      obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, a7, a8, a9, -, -, -, -, a6, a10, a11⟩ := hn n hnd
+      obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, a4, ⟨aw, a5⟩, -, a7, a8, a9, -, -, -, -, a6, a10, a11⟩ := hn n hnd
       obtain ⟨w, b1, b2, b3⟩ := node_piece h hnd a2 a5 (p n.name)
-      exact ⟨w :: ws, ⟨⟨raw, a1, a2, sql, tables, moved, snap, a4, ⟨a9.1, a9.2, a11, fun t ht => ⟨a7 t ht, a2 ▸ (a8 t (a7 t ht)).1⟩, a10⟩, a5, b1⟩, b2, besideOf raw tables, fun m hm => (by
+      exact ⟨w :: ws, ⟨⟨raw, a1, a2, sql, tables, snap, a4, ⟨a9.1, a9.2, aw, a11, fun t ht => ⟨a7 t ht, a2 ▸ (a8 t (a7 t ht)).1⟩, a10⟩, a5, b1⟩, b2, besideOf raw tables, fun m hm => (by
         obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hm
         exact (a6 _ (besideTables_stored ht).2).1), b3⟩, h1⟩
   obtain ⟨ws, hws⟩ := pick d.nodes fun _ h => h
@@ -584,7 +586,7 @@ theorem step_target_shown (h : step sha i = .done format toFile d) : d.trees.hid
     cases hl : outs.lookup m.name with
     | none => exact absurd hl hne
     | some v =>
-      obtain ⟨raw, -, _, -, a2, -, -, -, -, _, _, _, -, a5, -⟩ := facts m hn
+      obtain ⟨raw, -, _, -, a2, -, -, -, -, _, _, -, ⟨-, a5⟩, -⟩ := facts m hn
       have e : v = m.name := by
         rw [hs] at a5
         exact (a5.own (by rw [a2]; exact hl)).trans a2
