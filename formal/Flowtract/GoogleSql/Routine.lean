@@ -72,6 +72,9 @@ def mayParts (l l' : List String) : Bool := hiddenName l l' || sameParts l l'
 例: `mart.f` と `p.mart.f`。`q.mart.f` と `p.mart.f` は、そうでない。 -/
 def mayName (a b : String) : Bool := mayParts (routineParts a) (routineParts b)
 
+/-- 意味: 2 つの名前が、どちらの値も分かり、大文字と小文字のほかは同じ名前であること。プロジェクトの無い名前は、プロジェクトのある名前と同じだとは言わない。 -/
+def sureName (a b : String) : Bool := !hiddenName (routineParts a) (routineParts b) && routineParts a == routineParts b
+
 /-- **Two names count as apart only if no default project makes them the same, and no escape can.**
 
 題名: 2 つの名前が同じものを指しうると判定するのは、既定のプロジェクトによっては同じ名前になるときと、値の分からない書き方のために同じでありうるとき、かつそのときだけである

@@ -1192,30 +1192,40 @@ def unreadItem (t : Translate.Desk) (j : Nat) : Nat → GoogleSql.Tree.Scope →
       | .ok (_, s') => unreadItem t j (k + 1) s' its
     | _ => .inl none
 
-/-- 意味: `unreadItem` と同じ順に文をたどり、断られた文の前か、最後の文の後に見えるもの。 -/
-def reachedItem (t : Translate.Desk) (j : Nat) : Nat → GoogleSql.Tree.Scope → List GoogleSql.Tree.Script.Item → GoogleSql.Tree.Scope × Bool
-  | _, s, [] => (s, true)
-  | k, s, it :: its =>
-    match (t.statement j k s it).bind (Translate.answerOf t.ds t.responses t.node ·) with
-    | .ok (some (m, _)) =>
-      match t.reads s it m with
-      | .error _ => (s, false)
-      | .ok (_, s') => reachedItem t j (k + 1) s' its
-    | _ => (s, false)
+/-- 意味: 文の並びをたどって分かったこと。
 
-/-- 意味: `unreadJob` と同じ順にジョブをたどり、断られた文の前に、本体を読めた関数の名前。そのような関数には、契約は要らない。 -/
-def readableFunctions (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List String → List String
-  | _, s, [] => s.callable
-  | j, s, text :: texts =>
+* `scope` — 断られた文の前か、最後の文の後に見えるもの
+* `seen` — 解析器の答えを読んだ文の SQL。断られた文は、断った理由のすべてを、その答えから挙げたものなので、これに入る
+* `ended` — どの文も断られなかったこと -/
+structure Reached where
+  scope : GoogleSql.Tree.Scope
+  seen : List String
+  ended : Bool
+
+/-- 意味: `unreadItem` と同じ順に文をたどって分かったこと。 -/
+def reachedItem (t : Translate.Desk) (j : Nat) : Nat → Reached → List GoogleSql.Tree.Script.Item → Reached
+  | _, r, [] => r
+  | k, r, it :: its =>
+    match (t.statement j k r.scope it).bind (Translate.answerOf t.ds t.responses t.node ·) with
+    | .ok (some (m, _)) =>
+      let seen := it.sql :: r.seen
+      match t.reads r.scope it m with
+      | .error _ => ⟨r.scope, seen, false⟩
+      | .ok (_, s') => reachedItem t j (k + 1) ⟨s', seen, r.ended⟩ its
+    | _ => { r with ended := false }
+
+/-- 意味: `unreadJob` と同じ順にジョブをたどって分かったこと。本体を読めた関数（`Scope.callable`）には、契約は要らない。 -/
+def reachedJob (t : Translate.Desk) : Nat → Reached → List String → Reached
+  | _, r, [] => r
+  | j, r, text :: texts =>
     match (t.parse j text).bind (Translate.answerOf t.ds t.responses t.node ·) with
     | .ok (some (m, _)) =>
       match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
-      | .error _ => s.callable
+      | .error _ => { r with ended := false }
       | .ok its =>
-        match reachedItem t j 0 s its with
-        | (s', true) => readableFunctions t (j + 1) s'.nextJob texts
-        | (s', false) => s'.callable
-    | _ => s.callable
+        let r' := reachedItem t j 0 r its
+        if r'.ended then reachedJob t (j + 1) { r' with scope := r'.scope.nextJob } texts else r'
+    | _ => { r with ended := false }
 
 /-- 意味: スクリプトのジョブのうち、最初に断られた文の答えと、断った理由。 -/
 def unreadJob (t : Translate.Desk) : Nat → GoogleSql.Tree.Scope → List String → Option (Proto.Msg × GoogleSql.Tree.Refusals × String)
@@ -1395,26 +1405,90 @@ def wronglyDeclared (p : Project) (op : String) (s : GoogleSql.Tree.Stage) : Lis
     if Translate.declaredAs t (s.columnsOf o.2) then none
     else some ⟨.matter .wrongDeclaration, some .statements, .analysis, Translate.declaredText op t (s.columnsOf o.2), [], none⟩
 
-/-- By the function an obstacle is about (`Obstacle.about`). Texts are compared only so that what is about no function is not said twice.
+/-- 意味: クエリだけを、前後の文を知らずに調べて見つけた妨げに添える言葉。 -/
+def aloneText : String := " (Seen in the query examined alone, without the other statements this node sends.)"
 
-意味: 前後の文を知らずに、クエリだけを調べて見つけた妨げ `os` のうち、文の理由 `reasons` の横に挙げるもの。`readable` は、文の本体を読めた関数。
+/-- 意味: クエリだけを調べたときの妨げ `o` が、前後の文を知らないためかもしれないこと。クエリに、調べ終わっていない所があるという妨げにする。 -/
+def Obstacle.unsure (o : Obstacle) : Obstacle :=
+  { o with feature := .matter .notExamined, about := none, roots := []
+           detail := "the query could be examined only alone, without the other statements this node sends, and was refused so. That may come from not knowing what those statements make or declare; what else stands in the query is not known. The reason given: " ++ o.detail }
 
-* 知らない関数。本体を読めた関数と、文の理由がもう述べた関数は除く
+/-- 意味: 妨げ `o` を、文の理由 `reasons` の横に挙げる形。同じ言葉で始まる理由がもうあれば「なし」。`only` が偽なら、つまり、文が関数のほかのものも作るなら、解析器の拒否は、調べ終わっていないとし、
+ほかのものには、クエリだけを調べたことを添える。 -/
+def Obstacle.aloneIn (only : Bool) (reasons : List Obstacle) (o : Obstacle) : Option Obstacle :=
+  if reasons.any (o.detail.toList.isPrefixOf ·.detail.toList) then none else
+    some (if only then o else if o.refusal then o.unsure else { o with detail := o.detail ++ aloneText })
+
+theorem Obstacle.aloneIn_none {only : Bool} {reasons : List Obstacle} {o : Obstacle} (h : o.aloneIn only reasons = none) : ∃ r ∈ reasons, o.detail.toList <+: r.detail.toList := by
+  unfold Obstacle.aloneIn at h
+  split at h
+  · rename_i c
+    obtain ⟨r, hr, hb⟩ := List.any_eq_true.1 c
+    exact ⟨r, hr, List.isPrefixOf_iff_prefix.1 hb⟩
+  · cases h
+
+/-- **Nothing found is left out without a word**: an obstacle is left out only if the statements themselves say it, or if it asks for a contract of a function whose body they read. By the function an obstacle is
+about (`Obstacle.about`); texts are compared only so that what is about no function is not said twice. A name that only may be the same (`GoogleSql.mayName`) leaves nothing out.
+
+意味: 前後の文を知らずに、クエリだけを調べて見つけた妨げ `o` を、文の理由 `reasons` の横に挙げる形。「なし」は、挙げないこと。`only` は、ノードがクエリのほかに送る文が、関数を作る文だけであること。
+`readable` は、文の本体を読めた関数。`made` は、ノードの文が作る関数。
+
+* 知らない関数。本体を読めた関数と、文の理由がもう述べた関数は除く。読めなかった文が作る関数なら、調べ終わっていないとする
 * `SAFE.` 付きの呼び出し。契約を書いても範囲に入らない。本体を読めた関数なら、そのことを述べる文に替える
-* 知らない関数を宣言した解析で見つけた、ほかの妨げ。`only` が偽なら、つまり、文が関数のほかのものも作るなら、除く。クエリだけの解析は、それを知らないためである -/
-def foundBehind (only : Bool) (readable : List String) (reasons os : List Obstacle) : List Obstacle :=
-  let read (f : String) : Bool := readable.any (GoogleSql.mayName f)
-  let new (o : Obstacle) : Option Obstacle := if reasons.any (o.detail.toList.isPrefixOf ·.detail.toList) then none else some o
-  os.filterMap fun o => match o.about with
-    | some (.unknown f) => if !only || read f || reasons.any (·.about == o.about) then none else some o
-    | some (.safe f) => if reasons.any (·.about == some (.refused f)) then none else new (if read f then { o with detail := Translate.safeText f } else o)
-    | _ => if only && (o.basis == .provisional || o.basis == .statedType) then new o else none
+* ほかの妨げ。`only` が偽なら、解析器の拒否は、前後の文を知らないためかもしれないので、調べ終わっていないとする（`Obstacle.unsure`）。クエリの木か字面に見えたものは、クエリだけを調べたことを添えて挙げる -/
+def besideReasons (only : Bool) (readable made : List String) (reasons : List Obstacle) (o : Obstacle) : Option Obstacle :=
+  let read (f : String) : Bool := readable.any (GoogleSql.sureName f)
+  match o.about with
+  | some (.unknown f) => if read f || reasons.any (·.about == o.about) then none else if made.any (GoogleSql.mayName f) then some o.unsure else some o
+  | some (.safe f) => if reasons.any (·.about == some (.refused f)) then none else Obstacle.aloneIn only reasons (if read f then { o with detail := Translate.safeText f } else o)
+  | _ => o.aloneIn only reasons
+
+/-- 題名: クエリだけを調べて見つけた妨げを挙げないのは、本体を読めた関数に契約を求めるものか、文の理由が、同じ関数について、または同じ言葉で、もう述べているときだけである
+
+変数:
+* `only` — クエリのほかの文が、関数を作る文だけであること
+* `readable` — 文の本体を読めた関数
+* `made` — ノードの文が作る関数
+* `reasons` — 文の理由
+* `o` — 見つけた妨げ -/
+theorem besideReasons_none {only : Bool} {readable made : List String} {reasons : List Obstacle} {o : Obstacle} (h : besideReasons only readable made reasons o = none) :
+    (∃ f, o.about = some (.unknown f) ∧ ∃ r ∈ readable, GoogleSql.sureName f r = true) ∨ (∃ f, o.about = some (.safe f) ∧ ∃ r ∈ reasons, r.about = some (.refused f) ∨ (Translate.safeText f).toList <+: r.detail.toList) ∨
+      ∃ r ∈ reasons, r.about = o.about ∨ o.detail.toList <+: r.detail.toList := by
+  unfold besideReasons at h
+  split at h
+  · rename_i f e
+    by_cases c : (readable.any (GoogleSql.sureName f) || reasons.any (·.about == o.about)) = true
+    · rcases (Bool.or_eq_true _ _).mp c with c | c
+      · exact .inl ⟨f, e, List.any_eq_true.1 c⟩
+      · obtain ⟨r, hr, hb⟩ := List.any_eq_true.1 c
+        exact .inr (.inr ⟨r, hr, .inl (eq_of_beq hb)⟩)
+    · dsimp only at h
+      rw [ite_eq_right c] at h
+      split at h <;> cases h
+  · rename_i f e
+    split at h
+    · rename_i c
+      obtain ⟨r, hr, hb⟩ := List.any_eq_true.1 c
+      exact .inr (.inl ⟨f, e, r, hr, .inl (eq_of_beq hb)⟩)
+    · obtain ⟨r, hr, hb⟩ := Obstacle.aloneIn_none h
+      split at hb
+      · exact .inr (.inl ⟨f, e, r, hr, .inr hb⟩)
+      · exact .inr (.inr ⟨r, hr, .inr hb⟩)
+  · obtain ⟨r, hr, hb⟩ := Obstacle.aloneIn_none h
+    exact .inr (.inr ⟨r, hr, .inr hb⟩)
+
+/-- 意味: クエリだけを調べた項目 `q` の妨げのうち、文の理由 `reasons` の横に挙げるもの（`besideReasons`）。文が関数のほかのものも作り（`only` が偽）、クエリだけでは一度も解析できなかったなら、
+調べ終わっていないという妨げが、少なくとも 1 つ入る。 -/
+def foundBehind (only : Bool) (readable made : List String) (reasons : List Obstacle) (q : PartReport) : List Obstacle :=
+  let os := (q.obstacles.filterMap (besideReasons only readable made reasons)).eraseDups
+  if only || q.basis != .syntaxOnly || os.any (·.feature == .matter .notExamined) then os else
+    os ++ [⟨.matter .notExamined, some q.part, .syntaxOnly, "the analyzer accepted this query neither with the statements this node sends nor alone; beyond the words of the SQL, what else stands in the query is not known", [], none⟩]
 
 /-- 意味: 前後に文を実行するノードと更新するノードの、文についての妨げ。文の読み取りは `translate` のもの（`Translate.scriptStep`）そのもので
 ある。文の並びを読めれば、クエリはその中で変換できたことになり、クエリだけを切り出して解析したときの妨げ（前の文が宣言した変数を知らない、など）は
 挙げない。文が使うもの、読むテーブル、呼ぶ契約は、クエリとは別の項目（`Part.statements`）にする。クエリだけでは解析できなかったとき、クエリの
 使うものとして、文の全体が使うもの（クエリのものを含む）を示す。操作では、文の全体の項目が、作るテーブルの列も持つ。ほかのノードの文と時点が合わないことは、対象を
-決めた変換で見つける（`Translate.writeFault?`）。読めなければ、文の理由と、クエリを解析して見つけた理由を挙げる。クエリを調べて見つけたもののうち、文を知っても変わらないもの（`foundBehind`）も挙げる。クエリのほかに送るものが、関数を作る文だけなら、知らない関数を宣言して見つけた妨げが入る。ほかの文があれば、クエリだけの解析は、その文の作るものを知らずに断られうるので、挙げない。文を調べられないときは、調べていないことを、その理由
+決めた変換で見つける（`Translate.writeFault?`）。読めなければ、文の理由と、クエリを解析して見つけた理由を挙げる。クエリだけを調べて見つけたものも、文の理由が述べていないかぎり挙げる（`foundBehind`）。クエリの文そのものを、文の並びの中で終わりまで読んだときは、その文の理由がすべてなので、挙げない。文を調べられないときは、調べていないことを、その理由
 （クエリの SQL が無い、列の分からない依存先がある）とともに妨げとして挙げる。 -/
 def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) (n : RawNode) (parts : List PartReport) : Progress (List PartReport × List Obstacle) :=
   let skipped (why : String) (roots : List String) := (⟨.matter .notExamined, some .statements, .artifact,
@@ -1475,13 +1549,17 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
         let faults := if found.isNone then listFaults p.contracts stop else []
         let reasons := if !faults.isEmpty then faults else (refusedStatement D stop found).map (besideContract p.contracts ("\n".intercalate (n.runs.sqls.map (·.2) ++ n.compiledSql.toList)) ∘ procedureElsewhere p.makers ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere p n)
         let defs := definitionsMade (desk "create") creation
-        let readable := readableFunctions (desk "create") 0 start creation
-        let read (f : String) : Bool := readable.any (GoogleSql.mayName f)
+        let reached := reachedJob (desk "create") 0 ⟨start, [], true⟩ creation
+        let readable := reached.scope.callable
+        let read (f : String) : Bool := readable.any (GoogleSql.sureName f)
+        let queries := partsOf (asked p.contracts n)
         .done ((parts.map fun q => { q with
           converted := false
           wanted := (q.wanted.filter fun w => !read w.function).map (Wanted.withDefinition defs)
           calls := q.calls.filter fun c => !read (".".intercalate c.path)
-          obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else foundBehind (n.ownTexts.all Adapter.onlyFunctions) readable reasons q.obstacles }) ++
+          obstacles := if q.basis == .analysis || reasons.isEmpty then q.obstacles else
+            if (queries.find? (·.1 == q.part)).any fun x => reached.seen.any fun w => 1 < (w.splitOn x.2).length then [] else
+            foundBehind (n.ownTexts.all Adapter.onlyFunctions) readable (Tokens.made (n.runs.sqls.map (·.2))) reasons q }) ++
             (unreadStatements n (D.contracts.map (·.callee.fn))).map fun q => { q with codes := (found.map fun x => x.2.1.all.filterMap fun | .code _ _ c _ => some c | _ => none).getD [] }, reasons)
 
 /-- 意味: 宣言された依存先のうち、どのクエリも読まないもの。前後の文が書くテーブルと、ビューの前後の文だけのノードは、利用者の宣言ではないので含めない。契約が名前を挙げるモデルとルーチンは含めない。妨げではない。クエリが
