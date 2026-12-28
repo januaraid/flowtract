@@ -94,13 +94,16 @@ structure Desk where
 /-- 意味: `j` 番目のジョブの、もとの文字列の並び。 -/
 def Desk.joined (t : Desk) (j : Nat) : GoogleSql.Tree.JobTexts := t.sources.getD j {}
 
-/-- 意味: 契約が宣言した、スクリプトの外の処理の効果。 -/
-def Desk.served (t : Desk) : List GoogleSql.Tree.Served :=
-  t.contracts.filterMap fun c => c.effect.map fun e =>
+/-- 意味: 契約 1 つが宣言した、スクリプトの外の処理の効果。 -/
+def ContractDecl.served? (c : ContractDecl) : Option GoogleSql.Tree.Served :=
+  c.effect.map fun e =>
     { effect := e, fn := c.callee.fn, inputs := c.inputs,
       widths := if c.callee.model.isSome || !c.consts.isEmpty then none
         else match c.form with | .table is _ => some [is.length] | .tables is _ => some (is.map List.length) | _ => none
       outputs := match c.form with | .table _ o | .tables _ o => o.map (·.1) | _ => [] }
+
+/-- 意味: 契約が宣言した、スクリプトの外の処理の効果。 -/
+def Desk.served (t : Desk) : List GoogleSql.Tree.Served := t.contracts.filterMap (·.served?)
 
 /-- 意味: 本体を読んだ関数のうち、文 `sql` が、同じ関数でありうる名前（`GoogleSql.mayName`）の契約も使うもの。どちらに従うかを選ばないために断る。
 契約を使うとは、契約の書くとおりの名前で呼ぶこと。解析器に同じ名前を 2 度登録することになる契約（文が名前を挙げるもの、`mentions`）も数える。使わない契約は数えない。 -/
@@ -128,15 +131,16 @@ def ContractDecl.readParts (c : ContractDecl) (e : GoogleSql.Core.OutsideEffect)
 /-- **What `same` leaves unsaid.** A contract with an effect that promises equal results has to name every column of every table it reads: among its inputs, or among those without influence.
 
 意味: 同じ引数に同じ結果を約束する、効果の契約 `c` の、読むテーブルの列について、足りないか誤っていること。約束が列を番号で選ぶこと、結果に影響しないと述べる列が、読まないテーブルのものか、
-テーブルに無いか、`inputs` にも在ること、挙げていない列が在ること。列の分からないテーブルは、解析器が見つけられずに断るので、ここでは何も述べない。 -/
+テーブルに無いか、`inputs` にも在ること、挙げていない列が在ること、テーブルの列が分からないこと。 -/
 def unsaid? (tables : List Schema.Table) (s : Scope) (c : ContractDecl) : Option String :=
   match c.effect, c.same with
   | some e, some k =>
     if k.columns.isSome then some "its `same` chooses columns by their numbers; write `same := some ⟨…, none⟩`, and list the columns that have no influence on the result in `ignores` of the effect, as (\"table\", \"column\")"
     else match e.ignores.find? fun x => !e.reads.contains x.1 with
       | some x => some ("`ignores` lists a column of " ++ x.1 ++ ", which is not in `reads`")
-      | none => (c.readParts e).findSome? fun x => (columnsSeen tables s x.1).bind fun cols =>
-        match notAmong (x.2 ++ ignoredOf e x.1) cols, (ignoredOf e x.1).filter fun n => !(notAmong x.2 cols).any (GoogleSql.Tree.sameColumn n) with
+      | none => (c.readParts e).findSome? fun x => match columnsSeen tables s x.1 with
+        | none => some ("the columns of " ++ x.1 ++ ", which it reads, are not known here, so that nothing shows whether `inputs` and `ignores` name all of them: declare the table, write its name as it is declared, or leave `same` out")
+        | some cols => match notAmong (x.2 ++ ignoredOf e x.1) cols, (ignoredOf e x.1).filter fun n => !(notAmong x.2 cols).any (GoogleSql.Tree.sameColumn n) with
         | [], [] => none
         | [], ns => some ("`ignores` lists columns that " ++ x.1 ++ " does not have, or that `inputs` names for it: " ++ ", ".intercalate ns)
         | ns, _ => some ("these columns of " ++ x.1 ++ ", which it reads, are named neither in `inputs` nor in `ignores` of the effect: " ++ ", ".intercalate ns ++
@@ -454,7 +458,7 @@ theorem statement_columns {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tre
     {c : ContractDecl} (hc : c ∈ t.contracts) (hcall : fold c.callee.fn ∈ (Adapter.calledPaths (widened s it).sql).map fold)
     {e : GoogleSql.Core.OutsideEffect} {p : GoogleSql.Core.Same} (he : c.effect = some e) (hp : c.same = some p) :
     p.columns = none ∧ (∀ x ∈ e.ignores, x.1 ∈ e.reads) ∧
-      ∀ n named cols, (n, named) ∈ c.readParts e → columnsSeen t.tables s n = some cols →
+      ∀ n named, (n, named) ∈ c.readParts e → ∃ cols, columnsSeen t.tables s n = some cols ∧
         (∀ x ∈ cols, (∃ y ∈ named, GoogleSql.Tree.sameColumn x y) ∨ ∃ y, (n, y) ∈ e.ignores ∧ GoogleSql.Tree.sameColumn x y) ∧
         ∀ y, (n, y) ∈ e.ignores → ∃ x ∈ cols, GoogleSql.Tree.sameColumn y x ∧ ∀ z ∈ named, ¬ GoogleSql.Tree.sameColumn x z := by
   have hu : unsaidCall? t.contracts t.tables s (widened s it).sql = none := by
@@ -481,10 +485,13 @@ theorem statement_columns {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tre
   split at hu
   · cases hu
   rename_i h2
-  refine ⟨by simpa using h1, fun x hx => by simpa using List.find?_eq_none.1 h2 x hx, fun n named cols hn hcols => ?_⟩
+  refine ⟨by simpa using h1, fun x hx => by simpa using List.find?_eq_none.1 h2 x hx, fun n named hn => ?_⟩
   have h3 := List.findSome?_eq_none_iff.1 hu _ hn
-  rw [hcols] at h3
-  simp only [Option.bind_some] at h3
+  dsimp only at h3
+  split at h3
+  · cases h3
+  rename_i cols hcols
+  refine ⟨cols, hcols, ?_⟩
   split at h3
   · rename_i h4 h5
     simp only [notAmong, List.filter_eq_nil_iff, Bool.not_eq_true', Bool.not_eq_false, List.any_append, Bool.or_eq_true, List.any_eq_true, ignoredOf, List.mem_map, List.mem_filter, beq_iff_eq] at h4 h5

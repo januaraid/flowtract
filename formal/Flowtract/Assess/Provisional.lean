@@ -114,6 +114,16 @@ def declare (made : Option (Bool × Bool × Translate.WrittenTypes)) (table : Bo
     | some (.table cols) => if table && !cols.isEmpty then some ⟨path, false, .rows (w.params.map fun p => p.2 matches .table _) cols⟩ else guess false
     | _ => guess aggregate
 
+/-- **By what the reason is about, never by its words.** A reason about another function, or about anything else, is not this one, whatever names its text holds.
+
+意味: 断る理由が、宣言した関数 `ds` のどれかに契約が無いというだけのものであること。解析器の答えの中の名前は、表関数では、書かれたとおりの名前、ほかの関数では、その前に `group` が付く。 -/
+def lacking (ds : List Declared) (e : GoogleSql.Tree.ReadRefusal) : Bool :=
+  let is (n : String) : Bool := ds.any fun d => let p := ".".intercalate d.path; n = p || n = group ++ ":" ++ p
+  match e with
+  | .function n _ => is n
+  | .external form n => form ≠ "model" && is n
+  | _ => false
+
 /-! ## What is given to the analyzer -/
 
 private def argument (kind : String) (type : List (String × List Val)) (options : List (String × List Val)) (n : Int) : Val :=

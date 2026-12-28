@@ -794,16 +794,25 @@ def ofAnswerStop (part : Part) : Stop → List Obstacle
       else named.map fun o => { o with detail := o.detail ++ saysText ++ "; ".intercalate (l.map (·.2.2)) }
   | s => [ofStop (some part) s]
 
-/-- 意味: 解析された文の、読み取りか変換が断る理由による妨げ。理由は `Walk.reasons` と `Walk.outputFaults` と `Tree.dbtReasons` のすべてで、ここで加える
-判断は無い。文の全体を調べられなかったときは、それも妨げとする。 -/
-def refused (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : String) (whole : Proto.Msg) : List Obstacle :=
-  let m := GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery whole)
-  let found := (Walk.reasons D sql m).flatMap fun e => (featuresOfReason D m e).map fun f => (⟨f, some part, basis, e.describe, []⟩ : Obstacle)
+/-- 意味: 断る理由 `reasons` による妨げに、解析された文 `m` の、SAFE の付いた呼び出し、出力の列、調べられなかった部分についてのものを加えたもの。 -/
+abbrev refusedFor (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : String) (whole m : Proto.Msg) (reasons : List GoogleSql.Tree.ReadRefusal) : List Obstacle :=
+  let found := reasons.flatMap fun e => (featuresOfReason D m e).map fun f => (⟨f, some part, basis, e.describe, []⟩ : Obstacle)
   found ++ (if found.any (·.feature == .matter .safeCall) then [] else safeObstacles part sql) ++
     (Walk.outputFaults D sql m ++ (GoogleSql.Tree.dbtReasons sql whole).map (·.describe)).map (fun t => ⟨.matter .outputColumn, some part, basis, t, []⟩) ++
     if Walk.unexamined D sql m then [⟨.matter .notExamined, some part, basis,
       "the statement could not be examined as a whole, only those expressions and subqueries in it that can be read on their own; other obstacles in it are not known", []⟩]
     else []
+
+/-- 意味: 解析された文の、読み取りか変換が断る理由による妨げ。理由は `Walk.reasons` と `Walk.outputFaults` と `Tree.dbtReasons` のすべてで、ここで加える
+判断は無い。文の全体を調べられなかったときは、それも妨げとする。 -/
+def refused (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : String) (whole : Proto.Msg) : List Obstacle :=
+  let m := GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery whole)
+  refusedFor D part basis sql whole m (Walk.reasons D sql m)
+
+/-- 意味: `refused` のうち、ほかの妨げがもう述べている理由（`known`）によるものを除いたもの。 -/
+def refusedBut (known : GoogleSql.Tree.ReadRefusal → Bool) (D : GoogleSql.Tree.Decls) (part : Part) (basis : Basis) (sql : String) (whole : Proto.Msg) : List Obstacle :=
+  let m := GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery whole)
+  refusedFor D part basis sql whole m ((Walk.reasons D sql m).filter (!known ·))
 
 /-- 意味: 解析された文 1 つの診断。読み取りと変換は `translate` のもの（`Translate.understood`）そのものである。 -/
 def analysed (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (reads : List String)
@@ -870,7 +879,7 @@ theorem unexamined_undetermined (D : GoogleSql.Tree.Decls) (part : Part) (node s
     (h : Translate.understood D node sql m = .error stop) (hu : Walk.unexamined D sql (GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery m)) = true) :
     .undetermined ∈ classesOf false (analysed D part node sql reads m).obstacles := by
   have hm : ∃ o ∈ refused D part .analysis sql m, o.cls = .undetermined := by
-    unfold refused
+    unfold refused refusedFor
     dsimp only
     rw [hu]
     exact ⟨_, List.mem_append_right _ (List.mem_singleton.2 rfl), rfl⟩
@@ -904,7 +913,8 @@ def Project.declare (p : Project) (n : RawNode) (part : Part) (s : Stop) : Optio
     Provisional.declare made table path
 
 /-- 意味: 知らない関数を宣言して解析できた文の診断。断られたことと知らない関数は、妨げのまま残る。
-仮定した型についての妨げは挙げない。変換できたとは決して言わない。出力の列は、どの結果の型も関数を作る文の書いたものであるときだけ、下流に渡す。 -/
+宣言した関数に契約が無いという理由（`Provisional.lacking`）は、もう述べたので、挙げない。それは、理由がどの関数についてのものかで決め、説明の文では決めない。仮定した型についての妨げも挙げない。
+解析器の答えの食い違いは、仮の宣言によるものかもしれないので、道具の失敗ではなく、調べられなかったこととする。変換できたとは決して言わない。出力の列は、どの結果の型も関数を作る文の書いたものであるときだけ、下流に渡す。 -/
 def lookedBehind (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (reads : List String) (why : List Obstacle)
     (ds : List Provisional.Declared) (m : Proto.Msg) : PartReport :=
   let unknown := (ds.map (ofUnknown part ·.path)).filter fun o => !why.any (·.tells o)
@@ -912,8 +922,9 @@ def lookedBehind (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (r
   let basis : Basis := if stated then .statedType else .provisional
   let assumed := ds.filterMap fun d => match d.result with | .guess r => some (Feature.ofType r) | _ => none
   let tables := (ds.filter (·.result.isTable)).map fun d => d.path.getLastD ""
-  let ours (o : Obstacle) : Bool := assumed.contains o.feature ||
-    (o.detail.splitOn (Provisional.group ++ ":")).length > 1 || tables.any fun t => (o.detail.splitOn t).length > 1
+  let plain (o : Obstacle) : Obstacle :=
+    let o := { o with detail := "".intercalate (o.detail.splitOn (Provisional.group ++ ":")) }
+    if o.feature == .matter .toolFailure then { o with feature := .matter .notExamined } else o
   let start := why ++ unknown
   let body := GoogleSql.Tree.createdQuery m
   { part, basis, reads, converted := false, calls := Provisional.calls ds sql body
@@ -921,7 +932,7 @@ def lookedBehind (D : GoogleSql.Tree.Decls) (part : Part) (node sql : String) (r
     wanted := Wanted.ofAnswer D body stated ++ (Wanted.ofWords [] sql).filter fun w => tables.any fun t => (Feature.upper w.function).endsWith (Feature.upper t)
     used := ((Walk.features D body).filter (fun f => f != .userFunction && f != .unknownFunction && !assumed.contains f) ++
       ds.map fun d => Feature.ofSqlFunction (".".intercalate d.path)).eraseDups
-    obstacles := start ++ (refused D part basis sql m).filter fun o => !ours o && o.feature != .matter .toolFailure }
+    obstacles := start ++ ((refusedBut (Provisional.lacking ds) D part basis sql m).filter fun o => !assumed.contains o.feature).map plain }
 
 theorem Obstacle.tells_self (o : Obstacle) : o.tells o = true := by simp [Obstacle.tells]
 

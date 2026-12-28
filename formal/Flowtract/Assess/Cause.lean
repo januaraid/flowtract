@@ -57,16 +57,17 @@ structure Cause where
   of : List Candidate
   deriving DecidableEq, Repr
 
-/-- 意味: 解析の結果か、成果物か、変換から分かったことか。SQL の字面だけや、型か列を仮定した解析から分かったことは、入らない。契約の無い関数の型に、それを作る文の書いたものを使った解析は、仮定ではないので、入る。 -/
+/-- 意味: 解析の結果か、成果物か、変換から分かったことか。SQL の字面だけや、型か列を仮定した解析から分かったことは、入らない。契約の無い関数を、それを作る文の書いた結果の型で宣言した解析も、入らない。引数の型を、その文と比べていないためである。 -/
 def Basis.seen : Basis → Bool
-  | .artifact | .analysis | .statedType | .conversion => true
-  | .syntaxOnly | .provisional | .assumedColumns => false
+  | .artifact | .analysis | .conversion => true
+  | .syntaxOnly | .provisional | .statedType | .assumedColumns => false
 
 /-- 意味: 原因が 1 つに決まっている妨げの、その原因。`seen` でなければ、候補とする。 -/
 def Cause.one (b : Basis) (l : Limit) : Cause :=
   if b.seen then ⟨.confirmed, [⟨l, ""⟩]⟩
   else ⟨.candidates, [⟨l, match b with
     | .provisional => "seen in an analysis with an assumed type of an unknown function; another type can give another result"
+    | .statedType => "seen in an analysis in which a function without an external contract has the result type that the project writes for it; the types of the arguments of its calls were not compared with that statement, so a call can be wrong itself"
     | .assumedColumns => "seen in an analysis with the columns that the metadata state for a table of the project; other columns can give another result"
     | _ => "seen in the words of the SQL only; the statement was not analysed"⟩]⟩
 

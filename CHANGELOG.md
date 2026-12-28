@@ -48,7 +48,7 @@ Verify the targets concerned again, and write the proofs over such variables aga
   The same was possible for a `CALL` whose contract has `same`, reads one table and takes the arguments as columns behind those of the table (form `table`): when the table had no row, calls with different arguments counted as one.
   A contract that reads a table and gets arguments has to have the form `tables` now, with the arguments in a table of their own, with or without `same`; the earlier form is refused (4) (`docs/external-contracts.md` 2.1).
 - **Two calls also counted as equal when the tables that the processing reads differed only in columns that `inputs` leaves out, and nothing said so**, also in `v0.1.0-dev.6`. With `same`, every column of a table in `reads` has to stand in `inputs` or, if it has no influence on the result, in the new
-  field `ignores` of the effect; otherwise the contract is refused (4) with the names of the columns. The report names the columns in `ignores` among what to confirm outside.
+  field `ignores` of the effect; otherwise the contract is refused (4) with the names of the columns; so is one that reads a table whose columns are not known. The report names the columns in `ignores` among what to confirm outside.
   With `v0.1.0-dev.6`, leave `same` out of every contract with an `effect` that is about an `EXECUTE IMMEDIATE`, or that has the form `table` and arguments, or that reads a column `inputs` does not name, and verify again.
 
 ### Changed

@@ -244,18 +244,18 @@ def contractsOfJson (j : Json) : Except String (List ContractDecl) := do
 
 /-! ## An example -/
 
-/-- 例に使う契約。 -/
+/-- 例に使う契約。どれも宣言でき、効果を述べるものは、処理の引数と読むテーブルを渡す呼び出しを書ける（`ContractsWritten.lean` の検査）。 -/
 def exampleContracts : List ContractDecl :=
   [{ index := 0, callee := ⟨"ML.PREDICT", some "p.d.m", ""⟩, form := .rowwise [.int64, .struct [("a", .array .string)]] [("y", .float64)],
      inputs := ["id", "s"], placement := some .before, consts := [.struct [("threshold", .float64)]], rows := ⟨1, some 1⟩, same := some ⟨.statement, some [0]⟩, digest := "d" },
    { index := 1, callee := ⟨"AI.GENERATE", none, "text only"⟩, form := .scalar [.string] (.struct [("result", .string)]), consts := [], rows := {},
      same := some ⟨.run, none⟩, digest := "e" },
    { index := 2, callee := ⟨"VECTOR_SEARCH", none, ""⟩, form := .tables [[.int64], [], [.string, .bool]] [("distance", .float64)],
-     inputs := ["a", "b", "c"], consts := [.string, .int64], options := ["column_to_search", "top_k"], rows := {}, same := none, digest := "f",
-     fixed := [⟨0, "", .text "v"⟩, ⟨1, "", .int (-1)⟩, ⟨0, "flat", .bool true⟩] },
-   { index := 3, callee := ⟨"p.d.after_load", none, ""⟩, form := .table [.int64, .date] [("id", .int64)], inputs := ["id", "day"], consts := [], rows := {},
+     inputs := ["a", "b", "c"], consts := [.string, .int64, .struct [("flat", .bool)]], options := ["column_to_search", "top_k", "options"], rows := {}, same := none, digest := "f",
+     fixed := [⟨0, "", .text "v"⟩, ⟨1, "", .int (-1)⟩, ⟨2, "flat", .bool true⟩] },
+   { index := 3, callee := ⟨"p.d.after_load", none, ""⟩, form := .tables [[.int64], [.date, .int64]] [("id", .int64)], inputs := ["id", "day", "n"], consts := [], rows := {},
      same := none, digest := "g", effect := some ⟨"p.d.load", ["p.d.orders"], .table "p.d.loaded", [("p.d.orders", "note")]⟩ },
-   { index := 4, callee := ⟨"p.d.load_count", none, ""⟩, form := .tables [[.date]] [("n", .int64)], inputs := ["day"], consts := [], rows := ⟨1, some 1⟩,
+   { index := 4, callee := ⟨"p.d.load_count", none, ""⟩, form := .tables [[.date, .int64]] [("n", .int64)], inputs := ["day", "n"], consts := [], rows := ⟨1, some 1⟩,
      same := none, digest := "h", effect := some ⟨"p.d.load", [], .result 1, []⟩ },
    { index := 5, callee := ⟨"p.d.logged", none, ""⟩, form := .tables [] [("n", .int64)], consts := [], rows := {},
      same := none, digest := "i", effect := some ⟨"p.d.log", [], .nothing, []⟩ }]
