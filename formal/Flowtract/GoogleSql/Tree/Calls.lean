@@ -146,9 +146,6 @@ theorem Ctx.Calls.addAll (o : Asn) : ∀ (es : List (String × Scan)) {x : Ctx},
     · cases hc; exact h'
     · exact h2 _ _ _ _ hc
 
-/-- The function PIVOT compares with (`Agg.whereSame`). -/
-def sameFn : Fn := ⟨"GoogleSQL:$is_not_distinct_from", ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩
-
 theorem whereSame_calls (hs : ∀ as, p sameFn as = true) {a b : Agg} {t v : Expr} (ha : a.calls p = true) (ht : t.calls p = true) (hv : v.calls p = true)
     (h : a.whereSame t v = some b) : b.calls p = true := by
   obtain ⟨f, ty, as, d, n, hav, is, l⟩ := a
@@ -188,11 +185,13 @@ structure Meaning.Agree (p : Fn → List Expr → Bool) (M' M : Meaning) : Prop 
   pos : M'.pos = M.pos
   tvf : M'.tvf = M.tvf
   apart : M'.apart = M.apart
+  inside : ∀ {f as is}, M'.inside f is → p f as = true → M.inside f is ∧ p f.inside (insideArgs is as) = true
 
 variable {M' M : Meaning}
 
 /-- What an expression computes on its own is part of it. -/
-theorem Apart.calls {a q : Expr} (h : Apart M a q) (ha : a.calls p = true) : q.calls p = true := by
+theorem Apart.calls {a q : Expr} (hi : ∀ {f as is}, M.inside f is → p f as = true → p f.inside (insideArgs is as) = true) (h : Apart M a q) (ha : a.calls p = true) :
+    q.calls p = true := by
   induction h with
   | sub | extern => exact ha
   | operand _ _ ih => simp only [Expr.calls, Bool.and_eq_true] at ha; exact ih ha.1
@@ -200,17 +199,24 @@ theorem Apart.calls {a q : Expr} (h : Apart M a q) (ha : a.calls p = true) : q.c
   | makeStruct hm _ ih => simp only [Expr.calls, Expr.allCalls_iff] at ha; exact ih (ha _ hm)
   | cast _ ih | getField _ ih => simp only [Expr.calls] at ha; exact ih ha
   | withExpr _ ih => simp only [Expr.calls, Bool.and_eq_true] at ha; exact ih ha.2
+  | inside h =>
+    simp only [insideCall, Expr.calls, Bool.and_eq_true, Expr.allCalls_iff] at ha ⊢
+    refine ⟨hi h ha.1, fun b hb => ?_⟩
+    rcases insideArgs_mem hb with ⟨_, _, rfl⟩ | hb
+    · rfl
+    · exact ha.2 _ (List.mem_filter.1 hb).1
 
-theorem Apart.agree (hM : M'.apart = M.apart) {a q : Expr} (h : Apart M' a q) : Apart M a q := by
+theorem Apart.agree (hM : Meaning.Agree p M' M) {a q : Expr} (h : Apart M' a q) (ha : a.calls p = true) : Apart M a q := by
   induction h with
   | sub => exact .sub
-  | operand hk _ ih => exact .operand hk ih
-  | extern h => exact .extern (hM ▸ h)
-  | call hm _ ih => exact .call hm ih
-  | cast _ ih => exact .cast ih
-  | makeStruct hm _ ih => exact .makeStruct hm ih
-  | getField _ ih => exact .getField ih
-  | withExpr _ ih => exact .withExpr ih
+  | operand hk _ ih => simp only [Expr.calls, Bool.and_eq_true] at ha; exact .operand hk (ih ha.1)
+  | extern h => exact .extern (hM.apart ▸ h)
+  | call hm _ ih => simp only [Expr.calls, Bool.and_eq_true, Expr.allCalls_iff] at ha; exact .call hm (ih (ha.2 _ (List.mem_filter.1 hm).1))
+  | cast _ ih => simp only [Expr.calls] at ha; exact .cast (ih ha)
+  | makeStruct hm _ ih => simp only [Expr.calls, Expr.allCalls_iff] at ha; exact .makeStruct hm (ih (ha _ hm))
+  | getField _ ih => simp only [Expr.calls] at ha; exact .getField (ih ha)
+  | withExpr _ ih => simp only [Expr.calls, Bool.and_eq_true] at ha; exact .withExpr (ih ha.2)
+  | inside h => simp only [Expr.calls, Bool.and_eq_true] at ha; exact .inside (hM.inside h ha.1).1
 
 theorem valueArgs_calls {as : List Expr} (h : ∀ a ∈ as, a.calls p = true) : ∀ a ∈ valueArgs as, a.calls p = true := fun a ha => h a (List.mem_filter.1 ha).1
 
@@ -284,7 +290,7 @@ local macro "in_calls" r:ident p:ident M':ident M:ident hM:ident : tactic => `(t
   case early =>
     intro x o r f t as a q e hf hm hp _ ih ha hx
     simp only [Expr.calls, Bool.and_eq_true, Expr.allCalls_iff] at ha
-    exact .early hf hm (hp.agree ($hM).apart) (ih (hp.calls (valueArgs_calls ha.2 _ hm)) hx)
+    exact .early hf hm (hp.agree $hM (valueArgs_calls ha.2 _ hm)) (ih (hp.calls (fun h h' => (($hM).inside h h').2) (valueArgs_calls ha.2 _ hm)) hx)
   case mk =>
     intro x o f t as d n hv is l rows vs res _ h ih ha hx
     simp only [Agg.calls, Expr.allCalls_iff] at ha

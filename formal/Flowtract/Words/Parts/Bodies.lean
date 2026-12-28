@@ -32,6 +32,8 @@ reading_phrase bdOriginal (it : Tree.Script.Item) (env : Tree.Env) (s : Tree.Sco
     "文{it}の答え{m}を、関数の呼び出しと変数を残したまま読んだ文と、残した呼び出しの定義（文の前に見えるもの：{s}、読むときに尋ねること：{env}）" := it.original env s m
 reading_phrase bdPlainCasts (M : Tree.Meaning) : "{M}で、型の変換の代わりになる関数の結果が、引数の値だけで決まる"
   note "DATE、DATETIME、TIME、STRING、TIMESTAMP への変換と同じことをする関数。契約は、その名前を取らない。" := M.PlainCasts
+reading_phrase bdEngineWhole (M : Tree.Meaning) : "{M}で、GoogleSQL の関数の中に、別に計算される部分が無い"
+  note "別に計算される部分は、呼び出しを待たずに失敗しうる副問い合わせなどである。スクリプトの関数の本体にはありうる。" := M.EngineWhole
 reading_phrase bdUnder (M : Tree.Meaning) (z : Value) : "{M}で、既定のタイムゾーンを{z}としたもの"
   note "タイムゾーンを書いていない呼び出しは、それを最後の引数に書いた呼び出しと同じ結果を許す。起点を省いた TIMESTAMP_BUCKET は、そのタイムゾーンでの 1950-01-01 00:00:00 を起点に書いた呼び出しと同じ結果を許す。" := M.under z
 reading_phrase bdOriginHolds (M : Tree.Meaning) (z : Value) : "{M}で、タイムゾーン{z}での 1950-01-01 00:00:00 の計算が失敗しない"

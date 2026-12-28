@@ -1,0 +1,135 @@
+import Flowtract.Translate.ReferenceSaid
+
+/-!
+# Flowtract.Translate.ScriptForms — which forms of a script are proved to be read as they are written
+
+A list for people, computed from the constructors the reader has for the parts of a script (`GoogleSql.Tree.Control.Prog`, `GoogleSql.Tree.Script.Shape`): a constructor that is added has to be given a form here, or this
+module does not compile. `partRole_form` ties "proved for a delivered translation" to what `step_said_run` accepts. The table in docs/script-forms.md is written from `formsTable` and compared by `formal/scripts/verify.sh`.
+Whether a form that is called `matched` has its rule in `Reference.Matched` is written by hand.
+-/
+
+namespace Flowtract.Translate
+
+open Flowtract.GoogleSql.Tree (Part Shape)
+
+/-- 意味: 書かれたスクリプトとの対応の証明の状態。
+
+* `delivered` — 渡された変換について証明した（`step_said_run`）
+* `matched` — 対応の条件（`Matched`）を仮定した上で証明した。渡された変換がその条件を満たすことは、まだ証明していない
+* `unproved` — 証明していない
+* `refused` — 読み取りが断る -/
+inductive FormState where
+  | delivered
+  | matched
+  | unproved
+  | refused
+  deriving DecidableEq
+
+def FormState.words : FormState → String
+  | .delivered => "渡された変換について済"
+  | .matched => "条件を仮定して済"
+  | .unproved => "未証明"
+  | .refused => "断る"
+
+/-- 意味: スクリプトの部分の形。`Shape` の構成子と、制御の構成子（`Control.Prog`）から来る。 -/
+inductive ScriptForm where
+  | change | ddl | plain | condition | raise | choice | handler | listLoop | loop | declare | set | fields | subject | caseTest | turn | row | unturned | close | execute | call | back | outside | procedure
+  | commit | rollback | zone | leave | region | other
+  deriving DecidableEq
+
+def ScriptForm.all : List ScriptForm :=
+  [.change, .ddl, .plain, .condition, .raise, .choice, .handler, .listLoop, .loop, .declare, .set, .fields, .subject, .caseTest, .turn, .row, .unturned, .close, .execute, .call, .back, .outside, .procedure,
+   .commit, .rollback, .zone, .leave, .region, .other]
+
+theorem ScriptForm.mem_all (f : ScriptForm) : f ∈ ScriptForm.all := by cases f <;> decide
+
+/-- 意味: 文か条件の場所の形。 -/
+def shapeForm : Shape → ScriptForm
+  | .change => .change
+  | .statement true => .ddl
+  | .statement false => .plain
+  | .declare .. => .declare
+  | .set .. => .set
+  | .fields .. => .fields
+  | .other _ => .other
+  | .leave => .leave
+  | .subject _ => .subject
+  | .test none _ => .condition
+  | .test (some _) _ => .caseTest
+  | .turn _ => .turn
+  | .row .. => .row
+  | .unturned .. => .unturned
+  | .close _ => .close
+  | .execute _ => .execute
+  | .call _ => .call
+  | .back _ => .back
+  | .outside .. => .outside
+  | .defined _ => .procedure
+  | .transaction _ none => .commit
+  | .transaction _ (some _) => .rollback
+  | .zone _ => .zone
+  | .region => .region
+
+/-- 意味: 文の並びの、最初の部分の形。並びが空なら「なし」。 -/
+def progForm : GoogleSql.Tree.Control.Prog Part → Option ScriptForm
+  | .done => none
+  | .stmt a _ => some (shapeForm a.shape)
+  | .raise .. => some .raise
+  | .ifs .. => some .choice
+  | .guarded .. => some .handler
+  | .each .. => some .listLoop
+  | .loop .. => some .loop
+
+def ScriptForm.state : ScriptForm → FormState
+  | .change | .ddl | .plain | .condition | .raise | .choice | .declare | .set => .delivered
+  | .handler | .listLoop | .loop | .fields | .subject | .caseTest | .turn | .row | .unturned | .close | .execute | .call | .back | .procedure | .commit | .rollback | .zone | .leave | .region => .matched
+  | .outside => .unproved
+  | .other => .refused
+
+/-- 意味: 形の説明と、状態に付く条件か、足りないもの。 -/
+def ScriptForm.words : ScriptForm → String × String
+  | .change => ("SELECT、INSERT、UPDATE、DELETE、MERGE、TRUNCATE", "1 つの文として読んだもの。キーや既定の値の検査が付いて、いくつもの文になるものは、条件を仮定して済")
+  | .ddl => ("CREATE、DROP、ALTER など", "1 つの文として読んだ CREATE と DROP。CREATE FUNCTION と、読む文の無いもの（GRANT、SET OPTIONS）は、条件を仮定して済。列を変える ALTER も、列の型のどれにも値の意味があるなら、条件を仮定して済")
+  | .plain => ("ASSERT など", "")
+  | .condition => ("IF、ELSEIF、CASE WHEN の条件", "")
+  | .raise => ("RAISE", "伝える文言は、区別しない")
+  | .choice => ("IF、CASE による分岐", "どちらの部分も、この表の「渡された変換について済」の形だけか、必ず失敗するもの")
+  | .handler => ("BEGIN … EXCEPTION WHEN ERROR", "ハンドラーが必ず失敗するものだけ。普通に終わりうるハンドラーは、断る")
+  | .listLoop => ("FOR … IN", "行に FLOAT64 があるものは、断る")
+  | .loop => ("WHILE、LOOP、REPEAT", "")
+  | .declare => ("DECLARE", "名前 1 つに、値を入れる文を 1 つ読む。配列、配列や STRUCT の中の長さや桁数の制限、変数の型と違う型の定数は、条件を仮定して済。FLOAT64 を含む変数は、断る（0 の符号が失われるため）")
+  | .set => ("SET x = e", "DECLARE と同じ")
+  | .fields => ("SET (x, y) = e", "")
+  | .subject => ("CASE x の x", "")
+  | .caseTest => ("CASE x WHEN v の比較", "")
+  | .turn => ("繰り返しの条件", "")
+  | .row => ("FOR の 1 回分の行", "")
+  | .unturned => ("行の無い FOR", "")
+  | .close => ("BEGIN … END の終わり", "")
+  | .execute => ("EXECUTE IMMEDIATE", "計算できる文字列だけ。INTO の列は、変数と同じ型だけ（違えば断る）。契約によるものは、未証明")
+  | .call => ("スクリプトの作る手続きの CALL の始まり", "既定の時間帯を設定した後のものは、断る")
+  | .back => ("その終わり", "")
+  | .outside => ("外の手続きの CALL（契約による）", "契約の効果を、書かれた処理と比べる定理が無い")
+  | .procedure => ("CREATE OR REPLACE PROCEDURE", "")
+  | .commit => ("BEGIN TRANSACTION と COMMIT", "中の CREATE と DROP は、一時テーブルのものだけ（ほかは断る）")
+  | .rollback => ("BEGIN TRANSACTION と ROLLBACK", "同上")
+  | .zone => ("SET @@time_zone = e", "定数だけ。計算した時間帯は、未証明")
+  | .leave => ("最後の RETURN", "呼び出した手続きの中のものは、断る")
+  | .region => ("分岐の部分と RAISE の場所の印", "文ではないので、読むものは無い")
+  | .other => ("ほかの文", "")
+
+/-- **"Proved for a delivered translation" is what the theorem accepts.**
+
+題名: 一覧で「渡された変換について済」とした形の文と条件は、証明が受け付ける場所とちょうど同じである
+
+変数:
+* `a` — スクリプトの文か条件 -/
+theorem partRole_form (a : Part) : decide (partRole a ≠ .other) = decide ((shapeForm a.shape).state = .delivered) := by
+  unfold partRole shapeForm
+  split <;> split <;> simp_all [ScriptForm.state]
+
+/-- 意味: docs/script-forms.md に載せる表。 -/
+def formsTable : String :=
+  "| 形 | 状態 | 条件か、足りないもの |\n|---|---|---|\n" ++ String.join (ScriptForm.all.map fun f => "| " ++ f.words.1 ++ " | " ++ f.state.words ++ " | " ++ f.words.2 ++ " |\n")
+
+end Flowtract.Translate

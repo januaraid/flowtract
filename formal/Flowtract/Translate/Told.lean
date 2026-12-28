@@ -77,7 +77,7 @@ theorem step_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
         (x.entry ∈ rep.reading.writers → x.entry.unclear = true → ∃ ts os es, Adapter.hiddenWarning n ts os es ∈ d.warnings ∧ x.entry.name ∈ es ∧
           ∀ o, Adapter.Uses (Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes) (n.usesShown rep.reading.writers rep.reading.extraction.content.nodes) o → o ∈ os) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
-  obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, -⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, ws, rfl⟩, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   have er := Option.some.inj (hf'.report.symm.trans hf.report)
   have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
@@ -122,8 +122,8 @@ theorem step_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ste
   rw [hr]
   refine ⟨fun o hu hm => ?_, fun hw hc => ?_⟩
   · obtain ⟨t, ht⟩ := hk.1 o hu hm
-    exact ⟨t, keep _ (sub _ ht) rfl (.inl rfl)⟩
+    exact ⟨t, List.mem_append_left _ (keep _ (sub _ ht) rfl (.inl rfl))⟩
   · obtain ⟨ts, os, es, ht, he, -, ha⟩ := hk.2 hw hc
-    exact ⟨ts, os, es, keep _ (sub _ ht) rfl (.inr rfl), he, ha⟩
+    exact ⟨ts, os, es, List.mem_append_left _ (keep _ (sub _ ht) rfl (.inr rfl)), he, ha⟩
 
 end Flowtract.Translate

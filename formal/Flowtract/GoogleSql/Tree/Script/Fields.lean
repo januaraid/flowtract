@@ -537,7 +537,33 @@ theorem held_permits {q : Stmt} {p : Held} (h : q.picks (some p) = true) {rows :
 * `n` — 変数の名前
 * `p` — 控えたテーブルの場所。値が無ければ、元の問い合わせそのもの -/
 theorem item_into {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} {r : List Command × Scope} {n : String} {p : Option Held} (h : it.read env s m = .ok r)
-    (hk : it.kind = .into n p) : ∃ q joined, it.raw env s m = .ok (.query q, joined) ∧ q.picks p = true := by
+    (hk : it.kind = .into n p) : ∃ q joined, it.raw env s m = .ok (.query q, joined) ∧ q.picks p = true ∧ s.sameTypes [n] q = true := by
+  obtain ⟨x, h1, -, -⟩ := item_steps h
+  unfold Script.Item.steps at h1
+  simp only [hk] at h1
+  obtain ⟨⟨st, joined⟩, e1, h1⟩ := bind_ok.1 h1
+  obtain ⟨q, e2, h1⟩ := bind_ok.1 h1
+  split at h1
+  · cases h1
+  rename_i h4
+  split at h1
+  · rename_i h3
+    cases st with
+    | query q' => cases e2; exact ⟨_, _, e1, h3, by simpa using h4⟩
+    | _ => cases e2
+  · cases h1
+
+/-- 題名: 2 つ以上の変数への INTO の問い合わせが読めたら、その列は、変数と同じ数で、順に、変数と同じ型である
+
+変数:
+* `env` — 読み取りの環境
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `r` — 読んだ結果
+* `ns` — 変数の名前 -/
+theorem item_fits {env : Env} {s : Scope} {it : Script.Item} {m : Proto.Msg} {r : List Command × Scope} {ns : List String} (h : it.read env s m = .ok r)
+    (hk : it.kind = .fits ns) : ∃ q joined, it.raw env s m = .ok (.query q, joined) ∧ s.sameTypes ns q = true := by
   obtain ⟨x, h1, -, -⟩ := item_steps h
   unfold Script.Item.steps at h1
   simp only [hk] at h1

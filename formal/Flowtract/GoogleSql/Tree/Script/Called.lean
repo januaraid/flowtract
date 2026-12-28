@@ -30,6 +30,18 @@ one the body does not read. With the rule of an ordinary call the error of every
 def FunDef.Ev (M : Meaning) (d : FunDef) (vs : List Value) (res : Except Err Value) : Prop :=
   vs.length = d.params.length ∧ Expr.Ev M (.mk (fun _ _ => False) []) .empty (.of (d.params.map (·.id)) vs) d.body res
 
+/-- 意味: 式 `q` が読む引数の位置。 -/
+def FunDef.places (d : FunDef) (q : Expr) : List Nat := (List.range d.params.length).filter fun i => (d.params[i]?).any fun c => decide (c.id ∈ q.reads)
+
+/-- 意味: 関数の本体に、式とは別に計算される部分があり、それが、位置 `is` の引数だけを読むこと。 -/
+def FunDef.Hides (M : Meaning) (d : FunDef) (is : List Nat) : Prop := ∃ q, Apart M d.body q ∧ is = d.places q
+
+/-- **A part of the body that is computed apart fails without the rest of the call.** It needs the arguments it reads only.
+
+意味: 本体の中の、位置 `is` の引数だけを読む、別に計算される部分が、その引数の値 `vs` の上で、エラー `e` になりうること。 -/
+def FunDef.Hidden (M : Meaning) (d : FunDef) (is : List Nat) (vs : List Value) (e : Err) : Prop := ∃ q, Apart M d.body q ∧ is = d.places q ∧ vs.length = is.length ∧
+  Expr.Ev M (.mk (fun _ _ => False) []) .empty (.of (is.filterMap fun i => (d.params[i]?).map (·.id)) vs) q (.error e)
+
 /-- 意味: 列 `c` に決めた式。 -/
 def given (σ : List (Col × Expr)) (c : Col) : Option Expr := (σ.find? fun w => w.1 = c).map (·.2)
 
@@ -159,8 +171,8 @@ theorem Filler.Right.handed (h : ρ.Right M x o r y o' r') {ps qs : List (Col ×
     have hc := List.mem_of_find?_eq_some h7
     obtain ⟨a', h10, h11⟩ := h3 c' hc
     rw [h8] at h10; cases h10
-    have h12 := (Expr.inward_to (M := M) (x := y) (bound := []) (o := o') (r := r') (p := p') (q := q) (fun _ h => by cases h) (fun _ h => by cases h) a
-      fun d hd => h6 d (by simpa using h11 d hd)).1
+    have h12 := (Expr.inward_read (M := M) (x := y) (bound := []) (o := o') (r := r') (p := p') (q := q) a
+      fun d hd => by simpa [readFrom] using h6 d (by simpa using h11 d hd)).1
     have h13 := h _ _ _ h8
     refine ⟨h13.type.trans h12.type, h13.part.trans h12.part, fun h14 => ?_, ?_⟩
     · cases h14 with
@@ -373,6 +385,64 @@ theorem Expr.becomes_needs (hf : Fitted σ) {c : Col} {e : Expr} (hc : given σ 
     · simp [Expr.needs] at hn
     · cases h
 
+theorem Expr.needsOne_only {c : Col} : ∀ {as : List Expr}, Expr.needsOne c as = true → ∀ a ∈ as, c.id ∈ a.reads → a.needs c = true
+  | [], h, _, _, _ => by simp [Expr.needsOne] at h
+  | b :: as, h, a, ha, hr => by
+    simp only [Expr.needsOne, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h
+    rcases h with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rcases List.mem_cons.1 ha with rfl | ha
+    · exact h1
+    · exact absurd (mem_readsAll.2 ⟨a, ha, hr⟩) h2
+    · exact absurd hr h1
+    · exact Expr.needsOne_only h2 a ha hr
+
+/-- **An argument that fails lets the part of the body that reads it fail**, if it is read once and that place is always computed: then the place is in this part.
+
+意味: 必ず計算される所でちょうど 1 度読む列を、別に計算される部分が読むなら、その列に置いた式の失敗は、全体の中の、別に計算される部分の失敗としても許されること。 -/
+theorem Expr.becomes_inside [hM : M.Whole] (hf : Fitted σ) {c : Col} {e : Expr} (hc : given σ c = some e) {q : Expr} (hq : c.id ∈ q.reads) {er : Err}
+    (he : Expr.Ev M x o r e (.error er)) : ∀ (n : Nat) (a b : Expr), a.needs c = true → Apart M a q → Expr.becomes n (.of σ) a b = true →
+    ∃ q', Apart M b q' ∧ Expr.Ev M x o r q' (.error er)
+  | 0, _, _, _, _, h => by simp [Expr.becomes] at h
+  | n + 1, a, b, hn, ha, h => by
+    have ih := Expr.becomes_inside hf hc hq he n
+    have whole := (Expr.becomes_needs (M := M) (x := x) (o := o) (r := r) hf hc _ _ _ hn h).1 _ he
+    unfold Expr.becomes at h
+    split at h
+    all_goals try cases ‹n + 1 = _ + 1›
+    · contradiction
+    · cases ha
+    · cases ha
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+      simp only [Expr.needs, Bool.and_eq_true] at hn
+      cases ha with
+      | extern h1 => exact ⟨_, .extern h1, whole⟩
+      | inside h1 => exact (hM.inside _ _ h1).elim
+      | call h1 h2 =>
+        have h3 := (List.mem_filter.1 h1).1
+        have h4 := Expr.needsOne_only hn.2 _ h3 (h2.reads _ hq)
+        obtain ⟨b', hb, h5⟩ := sameAll_mem h _ h3
+        obtain ⟨q', h6, h7⟩ := ih _ _ h4 h2 h5
+        exact ⟨q', .call (Expr.becomes_mem hf hb (Expr.needs_part h4) h5) h6, h7⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+      simp only [Expr.needs] at hn; cases ha with | cast h1 => obtain ⟨q', h6, h7⟩ := ih _ _ hn h1 h; exact ⟨q', .cast h6, h7⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨rfl, h⟩ := h
+      simp only [Expr.needs] at hn
+      cases ha with
+      | makeStruct h3 h2 =>
+        obtain ⟨b', hb, h5⟩ := sameAll_mem h _ h3
+        obtain ⟨q', h6, h7⟩ := ih _ _ (Expr.needsOne_only hn _ h3 (h2.reads _ hq)) h2 h5
+        exact ⟨q', .makeStruct hb h6, h7⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨⟨rfl, rfl⟩, h⟩ := h
+      simp only [Expr.needs] at hn; cases ha with | getField h1 => obtain ⟨q', h6, h7⟩ := ih _ _ hn h1 h; exact ⟨q', .getField h6, h7⟩
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+      obtain ⟨rfl, h⟩ := h
+      simp only [Expr.needs] at hn; cases ha with | withExpr h1 => obtain ⟨q', h6, h7⟩ := ih _ _ hn h1 h; exact ⟨q', .withExpr h6, h7⟩
+    · simp [Expr.needs] at hn
+    · cases h
+
 /-- 意味: 引数の列 `ps` に式 `cs` を置くこと。列の番号は重ならない。 -/
 theorem given_zip : ∀ {ps : List Col} {cs : List Expr} {vs : List Value}, (ps.map (·.id)).Nodup → Exprs.Ev M y o' r' cs (.ok vs) →
     ∀ c e, given (ps.zip cs) c = some e → ∃ v, Asn.of (ps.map (·.id)) vs c.id = some v ∧ Expr.Ev M y o' r' e (.ok v)
@@ -415,10 +485,70 @@ theorem FunDef.Ev.filled {d : FunDef} {cs : List Expr} {vs : List Value} {res : 
       | col h3 => rw [h1] at h3; cases h3; exact h2
     · rintro _ ⟨_, h3, -⟩; cases h3
 
+theorem zip_at {ps : List Col} {cs : List Expr} (hn : (ps.map (·.id)).Nodup) {c p : Col} {e a : Expr} {i : Nat} (h : (c, e) ∈ ps.zip cs) (hp : ps[i]? = some p) (ha : cs[i]? = some a)
+    (hc : c.id = p.id) : c = p ∧ e = a := by
+  obtain ⟨j, hj⟩ := List.getElem?_of_mem h
+  rw [List.getElem?_zip_eq_some] at hj
+  have h1 : (ps.map (·.id))[i]? = (ps.map (·.id))[j]? := by simp only [List.getElem?_map, hp, hj.1, Option.map_some, hc]
+  have h2 : i < (ps.map (·.id)).length := by simpa using (List.getElem?_eq_some_iff.1 hp).1
+  obtain rfl := (List.Nodup.getElem?_inj h2 hn).1 h1
+  rw [hp] at hj; rw [ha] at hj
+  exact ⟨(Option.some.inj hj.1).symm, (Option.some.inj hj.2).symm⟩
+
+/-- 意味: 位置 `is` の引数だけに値があるとき、列に入れた値は、置いた式の値である。 -/
+theorem given_places {ps : List Col} {cs : List Expr} (hn : (ps.map (·.id)).Nodup) (hl : cs.length = ps.length) : ∀ {is : List Nat} {vs : List Value},
+    Exprs.Ev M y o' r' (is.filterMap (cs[·]?)) (.ok vs) → ∀ c e v, (c, e) ∈ ps.zip cs → Asn.of (is.filterMap fun i => (ps[i]?).map (·.id)) vs c.id = some v → Expr.Ev M y o' r' e (.ok v)
+  | [], _, _, _, _, _, _, h => by simp [Asn.of, Asn.empty] at h
+  | i :: is, vs, hv, c, e, v, hm, h => by
+    rw [List.filterMap_cons] at hv h
+    cases ha : cs[i]? with
+    | none =>
+      have hp : ps[i]? = none := by rw [List.getElem?_eq_none_iff] at ha ⊢; omega
+      rw [ha] at hv; rw [hp] at h
+      exact given_places hn hl hv c e v hm h
+    | some a =>
+      obtain ⟨p, hp⟩ : ∃ p, ps[i]? = some p := by
+        have := (List.getElem?_eq_some_iff.1 ha).1
+        exact ⟨_, List.getElem?_eq_getElem (by omega)⟩
+      rw [ha] at hv; rw [hp] at h
+      cases hv with
+      | cons h1 h2 =>
+        simp only [Option.map_some, Asn.of] at h
+        split at h
+        · rename_i hc
+          cases h
+          exact (zip_at hn hm hp ha hc).2 ▸ h1
+        · exact given_places hn hl h2 c e v hm h
+
+/-- 題名: 引数を本体の中に置いた式には、本体の中の、別に計算される部分の失敗が、同じように許される
+
+変数:
+* `d` — 関数
+* `cs` — 引数
+* `is` — その部分が読む引数の位置
+* `vs` — その引数の値
+* `b` — 引数を本体の中に置いた式 -/
+theorem FunDef.Hidden.filled {d : FunDef} {cs : List Expr} {is : List Nat} {vs : List Value} {e : Err} {n : Nat} {b : Expr} (h : d.Hidden M is vs e)
+    (hv : Exprs.Ev M y o' r' (is.filterMap (cs[·]?)) (.ok vs)) (hl : cs.length = d.params.length)
+    (hn : (d.params.map (·.id)).Nodup) (hf : Fitted (d.params.zip cs)) (hb : Expr.becomes n (.of (d.params.zip cs)) d.body b = true) :
+    ∃ q, Apart M b q ∧ Expr.Ev M y o' r' q (.error e) := by
+  obtain ⟨q, h1, -, -, h2⟩ := h
+  refine ((becomes_to n).1 _ _ (fun c k e he => ?_) hb).apart ⟨q, h1, h2⟩
+  unfold Filler.of at he
+  split at he
+  · cases he
+  · rename_i hk
+    obtain rfl : k = false := by simpa using hk
+    have := hf _ (given_mem he)
+    refine ⟨this.1.symm, this.2.symm, fun h3 => ?_, ?_⟩
+    · cases h3 with | col h3 => exact given_places hn hl hv _ _ _ (given_mem he) h3
+    · rintro _ ⟨_, h3, -⟩; cases h3
+
 /-- 意味: 式の中の、ほかの計算を待たずに計算される部分が失敗しうるなら、式も、同じエラーで失敗しうる。 -/
-theorem Apart.fails {a p : Expr} {e : Err} (h : Apart M a p) (hp : Expr.Ev M x o r p (.error e)) : Expr.Ev M x o r a (.error e) := by
+theorem Apart.fails {a p : Expr} {e : Err} [hM : M.Whole] (h : Apart M a p) (hp : Expr.Ev M x o r p (.error e)) : Expr.Ev M x o r a (.error e) := by
   induction h with
   | sub | extern => exact hp
+  | inside h => exact (hM.inside _ _ h).elim
   | operand hk _ ih => exact .inErr hk (ih hp)
   | call hm h1 ih =>
     rename_i f t as a p

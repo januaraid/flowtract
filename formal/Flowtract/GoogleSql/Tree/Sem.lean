@@ -213,7 +213,10 @@ inductive ArgVal where
 * `win` — 外部の窓関数。区画の行の引数の並びを受け取り、行ごとの値の並びを返す。
 * `pos` — 番号付けや前後の行の窓関数。NULL の扱いの指定と、行の場所を受け取る。
 * `tvf` — テーブル関数。名前と、シグネチャで決まる。3 つ目は、解析器が引数を述べたもので、渡された表の列の名前を持つ。
-* `apart` — 外部の処理が答える、行ごとの関数。式の中にあっても、式とは別に計算される。 -/
+* `apart` — 外部の処理が答える、行ごとの関数。式の中にあっても、式とは別に計算される。
+* `inside` — 関数の中に、呼び出しを囲む式とは別に計算される部分があり、その部分が、これらの位置の引数だけを使うこと。スクリプトの関数の本体に副問い合わせがあるとき。その部分の失敗は、関数
+  `Fn.inside` の結果として `scalar` が述べる。エンジンの関数には無い。
+* `moment` — 文が、スクリプトの外のテーブルをいつの内容で見つけるかの番号。関数の意味ではなく、どの評価も読まない（`Meaning.Wider.moment`）。 -/
 structure Meaning where
   scalar : Fn → List Int → Ty → List Value → Except Err Value → Prop
   form : Fn → List Int → List (Except Err Value) → Except Err Value → Prop
@@ -223,6 +226,13 @@ structure Meaning where
   pos : Fn → Ty → String → Core.Spot → Except Err Value → Prop
   tvf : String → Sig → List Kept → List ArgVal → Except Err (List (List Value)) → Prop
   apart : Fn → Prop
+  inside : Fn → List Nat → Prop := fun _ _ => False
+  moment : Nat := 0
+
+/-- The name begins like that of a read of a variable (`variablePrefix`), so no statement calls it.
+
+意味: 関数 `f` の中の、呼び出しを囲む式とは別に計算される部分を表す関数。解析器の答えには無い名前を持つ。 -/
+def Fn.inside (f : Fn) : Fn := { f with name := "Flowtract:$variable:$inside:" ++ f.name }
 
 /-- 意味: 日付の部分などの列挙型の定数の番号。SQL の値ではない引数で、関数の働きを選ぶ。 -/
 def partOf : Expr → Option Int
@@ -231,6 +241,43 @@ def partOf : Expr → Option Int
 
 /-- The arguments that are values. -/
 def valueArgs (as : List Expr) : List Expr := as.filter fun a => (partOf a).isNone
+
+/-- 意味: 関数の中の、位置 `is` の引数を使う部分に渡す引数。先に 0 と位置を番号の定数として置き、その後に、その位置の引数を置く。 -/
+def insideArgs (is : List Nat) (as : List Expr) : List Expr :=
+  ((0 :: is).map fun i => .lit (.simple "INT64") (.enum i) false 0) ++ is.filterMap ((valueArgs as)[·]?)
+
+/-- 意味: 関数 `f` の呼び出しの、位置 `is` の引数を使う、別に計算される部分。 -/
+def insideCall (f : Fn) (t : Ty) (is : List Nat) (as : List Expr) : Expr := .call f.inside t (insideArgs is as)
+
+theorem insideArgs_parts (is : List Nat) (as : List Expr) : (insideArgs is as).filterMap partOf = (0 :: is).map fun i : Nat => (i : Int) := by
+  have h : (is.filterMap ((valueArgs as)[·]?)).filterMap partOf = [] := by
+    refine List.filterMap_eq_nil_iff.2 fun a ha => ?_
+    obtain ⟨i, _, h1⟩ := List.mem_filterMap.1 ha
+    simpa using (List.mem_filter.1 (List.mem_of_getElem? h1)).2
+  simp only [insideArgs, List.filterMap_append, h, List.append_nil, List.filterMap_map]
+  exact congrFun (List.filterMap_eq_map (f := fun i : Nat => (i : Int))) _
+
+theorem insideArgs_values (is : List Nat) (as : List Expr) : valueArgs (insideArgs is as) = is.filterMap ((valueArgs as)[·]?) := by
+  simp only [insideArgs, valueArgs, List.filter_append]
+  rw [List.filter_eq_nil_iff.2, List.nil_append, List.filter_eq_self.2]
+  · intro a ha
+    obtain ⟨i, _, h1⟩ := List.mem_filterMap.1 ha
+    exact (List.mem_filter.1 (List.mem_of_getElem? h1)).2
+  · intro a ha
+    obtain ⟨i, _, rfl⟩ := List.mem_map.1 ha
+    simp [partOf]
+
+theorem insideArgs_mem {is : List Nat} {as : List Expr} {a : Expr} (h : a ∈ insideArgs is as) : (∃ t n, a = .lit t (.enum n) false 0) ∨ a ∈ valueArgs as := by
+  rcases List.mem_append.1 h with h | h
+  · obtain ⟨i, _, rfl⟩ := List.mem_map.1 h; exact .inl ⟨_, _, rfl⟩
+  · obtain ⟨i, _, h1⟩ := List.mem_filterMap.1 h; exact .inr (List.mem_of_getElem? h1)
+
+/-- 意味: 関数の中に、別に計算される部分が無いこと。エンジンの関数だけの意味は、これを満たす。 -/
+class Meaning.Whole (M : Meaning) : Prop where
+  inside : ∀ f is, ¬ M.inside f is
+
+/-- 意味: 関数 `f` が、外部の処理の答えるものでも、別に計算される部分を中に持つものでもないこと。 -/
+def Meaning.Plain (M : Meaning) (f : Fn) : Prop := ¬ M.apart f ∧ ∀ is, ¬ M.inside f is
 
 /-- 意味: `x IN (値の並び)` の値。比べる値の型は、`=` で比べられる型であること（そうでない型には意味を
 定めない。変換が断る）。等しい値があれば TRUE、無くて、比べられない（NULL の）組があれば
@@ -424,6 +471,9 @@ def SetRows (kind : String) (vss : List (List (List Value))) (ds : List (List Va
 
 /-! ### PIVOT and UNPIVOT -/
 
+/-- The function PIVOT compares with (`Agg.whereSame`). -/
+def sameFn : Fn := ⟨"GoogleSQL:$is_not_distinct_from", ⟨[], ⟨"", none, 0, none⟩, 0, none⟩, false⟩
+
 /-- 意味: `PIVOT` の列に入る集約。`FOR` の式の値が、`IN` に並べた値と同じ行だけを読む。NULL は NULL と同じ値とする。 -/
 def Agg.whereSame (target value : Expr) : Agg → Option Agg
   | .mk f t as d n none is l =>
@@ -565,9 +615,10 @@ variable (M : Meaning)
 /-- 意味: `x IN (SELECT …)` と、同じ意味の `x = ANY (SELECT …)` の、解析器での種類の名前。 -/
 abbrev Compares (kind : String) : Prop := kind = "IN" ∨ kind = "EQ_ANY"
 
-/-- **The parts of an expression that are computed apart from it**: its subqueries and its external calls.
+/-- **The parts of an expression that are computed apart from it**: its subqueries and its external calls, and those inside a function of the script it calls (`inside`). On BigQuery
+`SELECT IF(k = 0, 0, f(k)) FROM UNNEST([0]) k` was seen to fail where the body of `f` has a subquery that fails for 0, also through another function.
 
-意味: 式 `a` の中の、式とは別に計算される部分 `s`。副問い合わせ（`IN` の左の式を含む）と、外部の処理の呼び出し。副問い合わせの
+意味: 式 `a` の中の、式とは別に計算される部分 `s`。副問い合わせ（`IN` の左の式を含む）と、外部の処理の呼び出しと、呼び出す関数の中のそのような部分。副問い合わせの
 問い合わせの中には入らない（そこにある式は、その問い合わせの行の上で評価される）。
 
 例: `IF(x = 0, FALSE, DIV(10, x) IN (SELECT y FROM u))` の中の、`DIV(10, x) IN (SELECT y FROM u)`。 -/
@@ -576,6 +627,7 @@ inductive Apart : Expr → Expr → Prop
   | operand {t k ps a s p} : Compares k → Apart a p → Apart (.subquery t k ps (some a) s) p
   | extern {f t as} : M.apart f → Apart (.call f t as) (.call f t as)
   | call {f t as a p} : a ∈ valueArgs as → Apart a p → Apart (.call f t as) p
+  | inside {f t as is} : M.inside f is → Apart (.call f t as) (insideCall f t is as)
   | cast {t a s p} : Apart a p → Apart (.cast t a s) p
   | makeStruct {t as a p} : a ∈ as → Apart a p → Apart (.makeStruct t as) p
   | getField {t a i p} : Apart a p → Apart (.getField t a i) p

@@ -76,12 +76,13 @@ theorem step_operation_writes {sha : ByteArray → String} {i : StepInput} {form
   obtain ⟨raw, hr, e, snap, -, -, sql, tables, -, hd, hw, ho⟩ := hn n hm
   refine ⟨raw, hr, e, fun hq hk hu => ?_⟩
   generalize n.source = src at ho hu ⊢
+  obtain ⟨_, ho⟩ := ho
   cases ho with
   | query hc => rw [hq] at hc; cases hc
   | view _ hc => rw [hk] at hc; cases hc
   | script _ _ _ _ _ hc | only _ _ _ _ _ hc => exact absurd hk hc
   | update | keeps => cases hu
-  | @operation texts cs s ws ns ms t _ _ hi hj hjobs ht _ hown hall =>
+  | @operation texts cs s ws ns ms t _ _ hi hj hjobs ht _ hown _ hall =>
     refine ⟨tables, texts, cs, s, hd, hw, hj, hjobs, fun E S xs st er hx hrun w hw => ?_⟩
     obtain ⟨c, hc, htc⟩ := GoogleSql.Tree.run_touches hrun hw
     rw [hx] at hc

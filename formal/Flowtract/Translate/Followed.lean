@@ -571,7 +571,7 @@ theorem step_settled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
 
 /-- 題名: 渡された変換では、プログラムが作るどのテーブルにも、それを相手とする契約があり、解析したのは、その契約から書いた問い合わせである。プログラムについて外部で確認することは、すべてノードの前提に載っている
 
-述べていないこと: プログラムが契約を満たすこと。契約から書いた問い合わせの入力が、依存先の行をちょうど合わせたものであること。
+述べていないこと: プログラムが契約を満たすこと。契約から書いた問い合わせの入力が、依存先の行をちょうど合わせたものであることは、`step_hands` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -1279,7 +1279,7 @@ theorem step_references {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact ⟨f, ds, done, hf.made, hds, hd, fun e he r hr => references_fit (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2 he hr⟩
+  exact ⟨f, ds, done, hf.made, hds, hd, fun e he r hr => references_fit (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2).1 he hr⟩
 
 /-- **No object the closure uses is made by the project after the node, or at an undeclared time.**
 
@@ -1343,6 +1343,6 @@ theorem step_kinds_apart {format : Cli.Format} {toFile : Bool} {d : Delivered} (
           ∀ t ∈ Adapter.tablesOf (makersOf f.static.report.reading.writers f.static.content.nodes done) f.static.content.nodes, (Adapter.Made.model m).named t = false) ∧
         ∀ t ∈ e.raw.tablesMade, ∀ m ∈ Adapter.modelsMade (makersOf f.static.report.reading.writers f.static.content.nodes done), (Adapter.Made.model t).named m = false := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
-  exact ⟨f, ds, done, hf.report, hds, hd, fun e he => names_apart hd.ordered he⟩
+  exact ⟨f, ds, done, hf.report, hds, hd, fun e he => made_names_apart hd.ordered he⟩
 
 end Flowtract.Translate

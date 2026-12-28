@@ -176,6 +176,24 @@ R1〜R3、R7、R8 の文は [grounds.sql](grounds.sql) の R の部、R4〜R6 �
 
 有限回の観測で、証明ではない。
 
+## スクリプトの意味のための観測（2026-12-28）
+
+架空の名前と値だけを使い、1 回ずつ実行した。実行したのは別の作業者で、ここには、その報告を書き写した。文は、報告にあったものだけを書く。答えは [answers.json](answers.json) の `script` にある。
+
+| 番号 | 確かめたこと | 答え |
+|---|---|---|
+| V1〜V3 | `DECLARE a, b … DEFAULT` の値が `RAND()`、`GENERATE_UUID()`、`CURRENT_TIMESTAMP()` のとき、2 つの値は同じか | どれも同じだった |
+| V4 | 手続きの中の `RETURN`（`SET o = 1; RETURN; SET o = 2;`）が終わらせるもの | 手続きだけ。呼び出した側は続き、`o` は 1 |
+| V5 | `@@time_zone` を設定した後の CALL の、本体の中の既定の時間帯 | 呼び出した側のもの |
+| V6・V7 | 手続きの中と、`EXECUTE IMMEDIATE` の文字列の中で設定した `@@time_zone` | その後の、呼び出した側の既定の時間帯になった |
+| V8 | `EXECUTE IMMEDIATE … INTO` で、INT64 の列を FLOAT64 の変数に入れる | 変換した（9007199254740993 が 9007199254740992 になる） |
+| V9 | 同じく、FLOAT64 か NUMERIC を INT64 に、INT64 を STRING に、STRING を DATE に入れる | どれも失敗した（`Value returned by Dynamic SQL has type X which is not assignable to variable v of type Y`） |
+
+**Flowtract での扱い。** 公式文書が述べない所では、書かれたスクリプトの意味（`Script.Reference`）は、文書と矛盾しないどの読み方も許す。観測は、読んだ文が必ず許すべきものを示すだけで、意味を狭める根拠にはしない。V1〜V3 でも、名前ごとに値と時刻が違うことを許す。
+手続きの中の `RETURN`（V4）、`SET @@time_zone` の後の CALL（V5）、手続きの中の `SET @@time_zone`（V6）、変数と違う型の列の `INTO`（V8・V9）は、断る。V7 は、文書の「前に設定した時間帯は、すべての日付と時刻の式に及ぶ」に従い、後に残ると読む。
+
+有限回の観測で、証明ではない。
+
 ## `ML.DISTANCE` と `VECTOR_SEARCH` の観測（2026-12-28）
 
 架空の値と小さな表だけを使い、1 回ずつ実行した。実行したのは別の作業者で、ここには、その報告を書き写した。文は、報告にあったものだけを書く。答えは [answers.json](answers.json) の `vectors` にある。

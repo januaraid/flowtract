@@ -76,7 +76,11 @@ theorem Expr.hoists_conv (D : Decls) (W : Withs) (o : Outer) (cur : Slots) : ∀
       have := Expr.hoists_conv D W o cur a hy
       cases h
       exact this
-  | .withExpr _ _ _ b, _, h => by simp only [Expr.conv] at h; exact Expr.hoists_conv D W o cur b h
+  | .withExpr _ _ _ b, _, h => by
+    simp only [Expr.conv, bind, Except.bind] at h
+    split at h
+    · cases h
+    · exact Expr.hoists_conv D W o cur b h
   | .subquery _ kind _ i s, _, h => by
     show true = _
     unfold Expr.conv at h
