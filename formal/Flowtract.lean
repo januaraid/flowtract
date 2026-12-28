@@ -189,6 +189,7 @@ import Flowtract.GoogleSql.Tree.Script.Said.Loops
 import Flowtract.GoogleSql.Tree.Script.Said.Followed
 import Flowtract.Translate.Said.Shown
 import Flowtract.Translate.Said.Shape
+import Flowtract.Translate.Said.Shaped
 import Flowtract.GoogleSql.Tree.Script.Said.Returns
 import Flowtract.GoogleSql.Tree.Script.ReferenceOnward
 import Flowtract.Translate.Said.Transaction

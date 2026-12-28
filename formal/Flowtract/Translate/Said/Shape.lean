@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Script.Said.Marks
 import Flowtract.GoogleSql.Tree.Script.Said.Plain
 import Flowtract.Translate.Said.Candidate
 import Flowtract.Translate.Said.Kinds
@@ -68,13 +69,30 @@ def shapeOf (j : Nat) (P : String → Bool) (s : Seen) (p : Prog Part) (x : Read
     let (s', p', r', os) ← follow FunTest.plain P (partKind j) 4096 code s false p.unroll r
     need (isDone p' && isDone r') "a part of the script is left over" (.ok (code, s', os))
 
-/-- 意味: ジョブを順に検査したもの（`shapeOf`）。`lasts` は、名前がジョブの後に残ること。 -/
-def shapesOf (P lasts : String → Bool) : Nat → Seen → List (Prog Part) → List (ReadJob Part) → List (List (Part × Stmt)) → Except String (List (Code × List Owed))
-  | _, _, [], [], _ => .ok []
-  | j, s, p :: ps, x :: js, qs => do
-    let (c, s', os) ← shapeOf j P s p x (qs.headD [])
-    let rest ← shapesOf P lasts (j + 1) { vars := [], funs := s'.funs.filter (lasts ·.1) } ps js qs.tail
-    .ok ((c, os) :: rest)
-  | _, _, _, _, _ => .error "the jobs that were read are not the jobs of the node"
+/-- 意味: `P` の名前と、`used` にある名前。 -/
+def jobNames (P : String → Bool) (used : List String) (n : String) : Bool := P n || used.contains n
+
+/-- 意味: 検査を通ったジョブ 1 つ。
+
+* `code` — 書かれたスクリプト
+* `used` — 前のジョブとともに終わったテーブルの名前。このジョブは作らない
+* `owed` — 別に示すこと -/
+structure ShapedJob where
+  code : Code
+  used : List String
+  owed : List Owed
+
+/-- 意味: ジョブを順に検査したもの（`shapeOf`）。`lasts` は、名前がジョブの後に残ること、`used` は、前のジョブとともに終わったテーブルの名前。それらと同じ名前のテーブルを作るジョブと、RETURN の残るスクリプトは、通さない。 -/
+def shapesOf (P lasts : String → Bool) : List String → Nat → Seen → List (Prog Part) → List (ReadJob Part) → List (List (Part × Stmt)) → Except String (List ShapedJob)
+  | _, _, _, [], [], _ => .ok []
+  | used, j, s, p :: ps, x :: js, qs => do
+    let (c, s', os) ← shapeOf j (jobNames P used) s p x (qs.headD [])
+    need (c.plain && !c.returns) "a part of the script calls another text, or returns" do
+      let rest ← shapesOf P lasts (used ++ c.marks.filter (!lasts ·)) (j + 1) { vars := [], funs := s'.funs.filter (lasts ·.1) } ps js qs.tail
+      .ok (⟨c, used, os⟩ :: rest)
+  | _, _, _, _, _, _ => .error "the jobs that were read are not the jobs of the node"
+
+/-- 意味: 名前 `n` の関数かテーブルが、ジョブの後にも残ること。名前の部分が 3 つあるものである。例: `shop.mart.orders`。 -/
+def staysAfter (n : String) : Bool := (lastingParts? n).isSome
 
 end Flowtract.Translate
