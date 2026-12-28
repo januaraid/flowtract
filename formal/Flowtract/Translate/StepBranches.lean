@@ -229,7 +229,7 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
         GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
         ViewsClear l p cmds ∧
         ((copyWarning n.name ∉ d.warnings ∨ ∃ k, GoogleSql.Tree.Asserted k cmds all) → ∃ (is ks : List Nat) (L : String → Prop),
-        LossPlaces i.ages raw fades n.source.isUpdate cmds all (copyWarning n.name ∉ d.warnings) L ks ∧ (∀ k ∈ is, k ∈ ks) ∧ is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
+        LossPlaces i.ages raw fades n.source.isUpdate cmds all (copyWarning n.name ∉ d.warnings) L ks ∧ (∀ k ∈ is, ∃ (a : Nat) (c : GoogleSql.Tree.Command), ks[a]? = some k ∧ cmds[a]? = some c ∧ c.isBeside = false) ∧ is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
         (splitWarning n.name ∉ d.warnings → ∀ c ∈ all, c.isBeside = false) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
@@ -249,7 +249,8 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
   · exact .inl ⟨h1, h2⟩
   refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, h6, fun hw => h7 (quiet hw), views_clear h hl a2 h1 hkind (clear hq), fun hall => ?_⟩
   obtain ⟨s, hjobs⟩ := h1.jobs
-  obtain ⟨is, vs, i1, i2, i3, i4, i5⟩ := hjobs.placed (case_helpers d cs p ⟨fun _ => ⟨0, by decide⟩, .plain, fun _ _ _ => .ok [], fun _ => .plain⟩ "")
+  obtain ⟨is, vs, i1, i2', i3, i4, i5⟩ := hjobs.placed (case_helpers d cs p ⟨fun _ => ⟨0, by decide⟩, .plain, fun _ _ _ => .ok [], fun _ => .plain⟩ "")
+  have i2 : ∀ i ∈ is, i < cmds.length := fun i hi => (i2' i hi).elim fun _ h => (List.getElem?_eq_some_iff.1 h.1).1
   -- the numbers of the statements that were read, in the list that is verified, and what is asked of the contents
   obtain ⟨ts, there, js0, L0, hts, hthere, htie, hcv⟩ : ∃ (ts : List GoogleSql.Tree.Fading) (there : String → Option GoogleSql.Tree.Target) (js0 : List Nat) (L : String → Prop),
       (ts = [] ∨ (∀ f ∈ ts, f ∈ expiring tables) ∧ moved = movedBefore (d.trees.before raw.name) ∧ wearsKnown d.inputs (d.trees.before raw.name) raw tables = true) ∧
@@ -266,12 +267,15 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
   have at_mem : ∀ i, i < cmds.length → at_ i ∈ js0 := fun i hi => by
     have hi : i < js0.length := hcv.each ▸ hi
     simp only [at_, List.getD, List.getElem?_eq_getElem hi, Option.getD_some]; exact List.getElem_mem hi
+  have at_at : ∀ i, i < cmds.length → js0[i]? = some (at_ i) := fun i hi => by
+    have hi : i < js0.length := hcv.each ▸ hi
+    simp only [at_, List.getD, List.getElem?_eq_getElem hi, Option.getD_some]
   have at_lt : ∀ i, i < cmds.length → at_ i < all.length := fun i hi => hcv.inside _ (at_mem i hi)
   have at_rises : ∀ i j, i < j → j < cmds.length → at_ i < at_ j := fun i j hij hj => by
     have hj : j < js0.length := hcv.each ▸ hj
     simp only [at_, List.getD, List.getElem?_eq_getElem hj, List.getElem?_eq_getElem (Nat.lt_trans hij hj), Option.getD_some]
     exact List.pairwise_iff_getElem.1 hcv.rises i j _ _ hij
-  refine ⟨is.map at_, js0, L0, ⟨hcv.rises, hcv.inside, hcv.each, htie⟩, fun k hk => (by obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hk; exact at_mem j (i2 j hj)), List.pairwise_map.2 (i1.imp_of_mem fun _ hb h => at_rises _ _ h (i2 _ hb)), fun i hi => ?_, fun hs => hcv.alone (h1.unsplit hkind (split hq) a2 hs), fun con E U H hH hHk hE its hits T hT => ?_⟩
+  refine ⟨is.map at_, js0, L0, ⟨hcv.rises, hcv.inside, hcv.each, htie⟩, fun k hk => (by obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hk; obtain ⟨c, h1, h2⟩ := i2' j hj; exact ⟨j, c, at_at j (i2 j hj), h1, h2⟩), List.pairwise_map.2 (i1.imp_of_mem fun _ hb h => at_rises _ _ h (i2 _ hb)), fun i hi => ?_, fun hs => hcv.alone (h1.unsplit hkind (split hq) a2 hs), fun con E U H hH hHk hE its hits T hT => ?_⟩
   · obtain ⟨j, hj, rfl⟩ := List.mem_map.1 hi
     exact at_lt j (i2 j hj)
   -- the names of the nodes before this one

@@ -63,7 +63,7 @@ theorem good_put {D : List (String × Ty)} {n : String} {t : Ty} {v : Value} (hg
 * `k` — 時刻
 * `M` — 関数の意味 -/
 theorem copies_ends {M : Meaning} {k : Nat} : ∀ {cs : List Copy} {as : List α} {D : List (String × Ty)} {s : State} {j : Nat}, Each (Copies P Can R) as cs → (∀ a ∈ as, Can a k M) → Good D s → Sound D cs → j ≤ k →
-    (∃ u, (readsAny Can R W.there S).Ends (as.foldr .stmt .done) (s, j) (.on u) ∧ u.2 ≤ k ∧ ∀ n, u.1.lookup n = s.lookup (trace cs n)) ∨ ∃ u, (readsAny Can R W.there S).Ends (as.foldr .stmt .done) (s, j) (.fail u)
+    (∃ u, (readsAny Can (W.Off P) R W.there S).Ends (as.foldr .stmt .done) (s, j) (.on u) ∧ u.2 ≤ k ∧ ∀ n, u.1.lookup n = s.lookup (trace cs n)) ∨ ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (as.foldr .stmt .done) (s, j) (.fail u)
   | [], [], _, s, j, _, _, _, _, hj => .inl ⟨(s, j), rfl, hj, fun _ => rfl⟩
   | c :: cs, a :: as, D, s, j, ⟨⟨_, ⟨hq, hy⟩, hv, b, hs, hbt, hbc, hb⟩, h2⟩, hM, hg, ⟨hd1, hd2⟩, hj => by
     obtain ⟨v, h3⟩ := hg _ hd1
@@ -72,7 +72,7 @@ theorem copies_ends {M : Meaning} {k : Nat} : ∀ {cs : List Copy} {as : List α
     rcases gives_ends (W := W) (R := Parts.under R fun _ => M) (S := S) (s := s) hs (fun x hc => by rw [hbu x hc]; exact ⟨hq, steady_ok hy⟩) (hb k M hM' _ _ v (held_values hv h3)) with ⟨vs, h4, _, h5⟩ | ⟨u, h5⟩
     · cases h4
       rw [hbt, hbc] at h5
-      have h6 := ends_any (s := (s, j)) hM' hj h5
+      have h6 := ends_any (g := W.Off P) (s := (s, j)) hM' hj h5
       rcases copies_ends h2 (fun a h => hM a (List.mem_cons_of_mem _ h)) (s := (c.dst, some [[heldAs c.type v]]) :: s) (j := k) (good_put hg) hd2 (Nat.le_refl k) with ⟨u, h7, h8, h9⟩ | ⟨u, h7⟩
       · refine .inl ⟨u, (Walk.ends_append (f := .stmt a .done)).2 (.inr ⟨_, h6, h7⟩), h8, fun n => (h9 n).trans ?_⟩
         simp only [trace, List.lookup_cons]
@@ -127,11 +127,11 @@ def Scene.called (Γ : Scene) (hs : List (Handed × String)) (C : List (List Var
 
 /-- What is read before the body. -/
 theorem calls_ends {as as' : List α} {ps : List (Param × Argument)} {hs : List (Handed × String)} {cs : List Copy} {save : String → String} (hc : Calls W S P wr Can R Γ as as' ps hs cs save)
-    {s : State × Nat} (hm : Level W S P wr Γ m s) {N : Meaning} (hN : W.At m N) {r : Option (Except Err (List Var))} (hr : All (W.Passes N m) ps r) :
+    {s : State × Nat} (hm : Like W S P wr Γ m s.1 ∧ m.Past s.2) {N : Meaning} (hN : W.At m N) {r : Option (Except Err (List Var))} (hr : All (W.Passes N m) ps r) :
     (∃ vs u, r = some (.ok ((hs.zip vs).map fun h => { name := h.1.2, type := h.1.1.type, value := h.2 })) ∧ vs.length = hs.length ∧
-        (readsAny Can R W.there S).Ends (Flow.append (as.foldr .stmt .done) (as'.foldr .stmt .done)) s (.on u) ∧ m.Past u.2 ∧ (∀ n, P n = false → u.1.lookup n = s.1.lookup n) ∧
+        (readsAny Can (W.Off P) R W.there S).Ends (Flow.append (as.foldr .stmt .done) (as'.foldr .stmt .done)) s (.on u) ∧ m.Past u.2 ∧ (∀ n, P n = false → u.1.lookup n = s.1.lookup n) ∧
         (∀ x ∈ hs.zip vs, u.1.lookup x.1.2 = some (some [[heldAs x.1.1.type x.2]])) ∧ ∀ x ∈ Γ.vars, u.1.lookup (save x.1) = s.1.lookup x.1) ∨
-      ∃ u, (readsAny Can R W.there S).Ends (Flow.append (as.foldr .stmt .done) (as'.foldr .stmt .done)) s (.fail u) := by
+      ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (Flow.append (as.foldr .stmt .done) (as'.foldr .stmt .done)) s (.fail u) := by
   obtain ⟨M, hM, h1⟩ := hc.now m N hm.1.zone hm.1.saved hm.1.funs hN
   obtain ⟨rs, h2, h3⟩ := h1 r hr
   -- the results of the arguments are those of what is handed over
@@ -263,37 +263,39 @@ theorem outs_same {M : Meaning} : ∀ {xs ys : List Var} {ts : List Ty}, xs.map 
 /-- What is read after the body. `u` is the state behind the body and `s` the one in which the caller stands. -/
 theorem backs_meets {Γ' : Scene} {ps : List Param} {args : List Argument} {as : List α} {cs : List Copy} {save : String → String} {outs : List (String × String × Ty)} (hc : Backs W P Can R Γ Γ' ps args as cs save outs)
     (hm : Like W S P wr Γ m s) (hf : Γ'.funs = Γ.funs) (hg : Γ'.saved = Γ.saved) (hz : Γ.zone = none) (hz' : Γ'.zone = none) {t : Memory} {u : State × Nat} (h' : Level W S P wr { Γ' with callers := m.vars :: Γ.callers } t u)
-    (hk : ∀ x ∈ Γ.vars, u.1.lookup (save x.1) = s.lookup x.1) {k z : Bool} {o : Outcome}
+    (hn : ∀ x ∈ Γ.vars, P (save x.1) = true) (hk : ∀ x ∈ Γ.vars, u.1.lookup (save x.1) = s.lookup x.1) {k z : Bool} {o : Outcome}
     (h : W.During t (fun t' M => answered (Outs M (m.back k z t') t' (givesBack ps args)) (Assigned (m.back k z t') ((givesBack ps args).map (·.2)))) o) :
-    Meets (Level W S P wr { Γ with procs := Γ'.procs }) (readsAny Can R W.there S) (as.foldr .stmt .done) u o := by
-  obtain ⟨j, N, hj, hN, h⟩ := h
-  have h1 := h'.1.at j
-  obtain ⟨M, hM, _⟩ := hc.now (t.at j) N (h1.zone.trans (hz'.trans hz.symm)) (h1.saved.trans hg) (h1.funs.trans hf) hN
-  have good : Good (Γ.vars.map (fun x => (save x.1, x.2.1)) ++ outs.map fun o => (o.1, o.2.2)) u.1 := fun x hx => by
+    Meets (Level W S P wr { Γ with procs := Γ'.procs }) (readsAny Can (W.Off P) R W.there S) (as.foldr .stmt .done) u o := by
+  obtain ⟨t', N, hj, hN, h⟩ := h
+  obtain ⟨st, hl0, h1, hpast, hcalm, hown⟩ := h'.even hj
+  refine Meets.lag (s0 := (st, t'.clock)) ?_ hl0
+  replace hk : ∀ x ∈ Γ.vars, st.lookup (save x.1) = s.lookup x.1 := fun x hx => (hown _ (hn x hx)).trans (hk x hx)
+  obtain ⟨M, hM, _⟩ := hc.now t' N (h1.zone.trans (hz'.trans hz.symm)) (h1.saved.trans hg) (h1.funs.trans hf) hN
+  have good : Good (Γ.vars.map (fun x => (save x.1, x.2.1)) ++ outs.map fun o => (o.1, o.2.2)) st := fun x hx => by
     rcases List.mem_append.1 hx with hx | hx
     · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
       obtain ⟨z, hz, rfl⟩ := List.mem_map.1 (hm.scope.symm ▸ hy : y ∈ m.vars.map _)
       exact ⟨z.value, (hk _ hy).trans (hm.vars z hz).2⟩
     · obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hx
-      obtain ⟨z, hz, e⟩ := List.mem_map.1 (h1.scope.symm ▸ (hc.types o ho).1 : _ ∈ (t.at j).vars.map _)
+      obtain ⟨z, hz, e⟩ := List.mem_map.1 (h1.scope.symm ▸ (hc.types o ho).1 : _ ∈ t'.vars.map _)
       obtain ⟨e1, e2⟩ := Prod.mk.inj e
       exact ⟨z.value, by rw [← e1, ← (Prod.mk.inj e2).1]; exact (h1.vars z hz).2⟩
-  rcases copies_ends (W := W) (S := S) hc.copy hM good hc.sound (Memory.later h'.2 hj).1 with ⟨w, h2, h3, h4⟩ | ⟨w, h2⟩
+  rcases copies_ends (W := W) (S := S) hc.copy hM good hc.sound (Nat.le_refl t'.clock) with ⟨w, h2, h3, h4⟩ | ⟨w, h2⟩
   rotate_left
   · exact .fail ⟨w, h2⟩
   -- the state in which only the tables of the caller's variables are as before
-  let base : State := (Γ.vars.map (·.1)).zip ((Γ.vars.map (·.1)).map fun n => (s.lookup n).getD none) ++ u.1
+  let base : State := (Γ.vars.map (·.1)).zip ((Γ.vars.map (·.1)).map fun n => (s.lookup n).getD none) ++ st
   have own : ∀ x ∈ Γ.vars, P x.1 = true := fun x hx => by
     obtain ⟨z, hz, rfl⟩ := List.mem_map.1 (hm.scope.symm ▸ hx : x ∈ m.vars.map _)
     exact (hm.vars z hz).1
-  have b1 : ∀ n, P n = false → base.lookup n = u.1.lookup n := fun n hn => lookup_zip_out fun h => by
+  have b1 : ∀ n, P n = false → base.lookup n = st.lookup n := fun n hn => lookup_zip_out fun h => by
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
     rw [own x hx] at hn; cases hn
   have b2 : ∀ x ∈ Γ.vars, base.lookup x.1 = s.lookup x.1 := fun x hx => by
     refine (lookup_zip_map (List.mem_map_of_mem hx)).trans ?_
     obtain ⟨z, hz, rfl⟩ := List.mem_map.1 (hm.scope.symm ▸ hx : x ∈ m.vars.map _)
     simp [(hm.vars z hz).2]
-  have back := hm.back (k := k) (z := z) (h'.1.at j) hf hg (.inr (hz'.trans hz.symm)) b1 b2
+  have back := hm.back (k := k) (z := z) h1 hf hg (.inr (hz'.trans hz.symm)) b1 b2
   rw [hz', ← hz] at back
   -- the values that come back
   have t1 : Holds Γ'.vars (outs.map (·.1)) (outs.map fun o => (o.2.2, .keep)) := each_maps fun o ho => (hc.types o ho).1
@@ -302,7 +304,7 @@ theorem backs_meets {Γ' : Scene} {ps : List Param} {args : List Argument} {as :
   obtain ⟨ys, f3, f4⟩ := back.found t2
   have g1 : (givesBack ps args).map (·.1) = outs.map (·.1) := by rw [hc.gives, List.map_map]; rfl
   have g2 : (givesBack ps args).map (·.2) = outs.map (·.2.1) := by rw [hc.gives, List.map_map]; rfl
-  have only : ∀ {r}, Outs N (m.back k z (t.at j)) (t.at j) (givesBack ps args) r → r = some (.ok (xs.map (·.value))) := fun {r} h => by
+  have only : ∀ {r}, Outs N (m.back k z t') t' (givesBack ps args) r → r = some (.ok (xs.map (·.value))) := fun {r} h => by
     simp only [Outs, g1, g2, f1, f3] at h
     refine outs_same (ts := outs.map (·.2.2)) (f2.trans (by rw [List.map_map]; rfl)) (f4.trans (by rw [List.map_map]; rfl)) (fun t ht => ?_) h
     obtain ⟨o, ho, rfl⟩ := List.mem_map.1 ht
@@ -321,7 +323,7 @@ theorem backs_meets {Γ' : Scene} {ps : List Param} {args : List Argument} {as :
   have done := back.puts hc.names typed (fun n hn => by obtain ⟨o, ho, rfl⟩ := List.mem_map.1 hn; exact (hc.types o ho).2.2.1) (vs := xs.map (·.value)) (by simp [cols, hl])
   have ct : cols.map (·.type) = outs.map (·.2.2) := by simp [cols]
   rw [ct] at done
-  refine .inl ⟨w, h2, done.turn (fun n hn => ?_) (fun x hx => ?_), (⟨h3, (Memory.later h'.2 hj).2⟩ : (t.at j).Past w.2)⟩
+  refine .inl ⟨w, h2, Like.level (s := w) (done.turn (fun n hn => ?_) (fun x hx => ?_)) ⟨h3, hpast.2⟩ hcalm⟩
   · have n1 : n ∉ outs.map (·.2.1) := fun h => by obtain ⟨o, ho, rfl⟩ := List.mem_map.1 h; rw [(hc.types o ho).2.2.1] at hn; cases hn
     rw [h4, trace_other fun h => by rw [copies_own hc.copy n h] at hn; cases hn]
     exact (b1 n hn).symm.trans (lookup_zip_out n1).symm
@@ -338,7 +340,7 @@ theorem backs_meets {Γ' : Scene} {ps : List Param} {args : List Argument} {as :
         lookup_nodup (by rw [List.map_fst_zip (by simp)]; exact hc.names) (by
           refine List.mem_iff_getElem.2 ⟨i, by simp; omega, by simp⟩)
       rw [lookup_app, cells_lookup l1 l2]
-      have h7 : (t.at j).var? outs[i].1 = some xs[i] := by
+      have h7 : t'.var? outs[i].1 = some xs[i] := by
         obtain ⟨y, e1, e2⟩ := Each.get (each_mapM.1 f1) (i := i) (a := outs[i].1) (by simp [hi])
         rw [List.getElem?_eq_getElem hix] at e1; cases e1; exact e2
       obtain ⟨h8, h9⟩ := var_name h7
@@ -386,15 +388,15 @@ A RETURN in the body is permitted to end the whole script (`World.Returns`), whi
 theorem sim_call {rd : String → Prop} (hS : W.Still rd wr S) {Γ' : Scene} {n : String} {p : Procedure} {args : List Argument} {as as' as'' : List α} {hs : List (Handed × String)} {cs cs' : List Copy} {save : String → String}
     {outs : List (String × String × Ty)} {f : Flow α} (hl : Γ.procs.lookup n = some p) (hd : Γ.depth + 1 < depthLimit) (ha : p.params.length = args.length) (hz : Γ.zone = none)
     (hu : ∀ a ∈ args, a.Uses rd) (hc : Calls (W.frozen S) S P wr Can R Γ as as' (p.params.zip args) hs cs save) (hb : Backs W P Can R Γ Γ' p.params args as'' cs' save outs)
-    (hp : ∀ C, Sim W (Level W S P wr (Γ.called hs C)) (Level W S P wr { Γ' with callers := C }) (readsAny Can R W.there S) p.body f)
+    (hp : ∀ C, Sim W (Level W S P wr (Γ.called hs C)) (Level W S P wr { Γ' with callers := C }) (readsAny Can (W.Off P) R W.there S) p.body f)
     (hf : Γ'.funs = Γ.funs) (hg : Γ'.saved = Γ.saved) (hz' : Γ'.zone = none) (hk : ∀ x ∈ Γ.vars, Spares R (save x.1) f) :
-    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs }) (readsAny Can R W.there S) (.call n args)
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs }) (readsAny Can (W.Off P) R W.there S) (.call n args)
       (Flow.append (Flow.append (as.foldr .stmt .done) (as'.foldr .stmt .done)) (f.append (as''.foldr .stmt .done))) := .of fun j m s hm o ho => by
   obtain ⟨below, hbl, hr'⟩ := run_below W j
   rw [hr'] at ho
-  have r1 : m.procs = Γ.procs := congrArg (·.1) hm.1.rest
-  have r2 : m.depth = Γ.depth := congrArg (·.2.1) hm.1.rest
-  have r3 : m.callers = Γ.callers := congrArg (·.2.2) hm.1.rest
+  have r1 : m.procs = Γ.procs := congrArg (·.1) hm.1.choose_spec.2.rest
+  have r2 : m.depth = Γ.depth := congrArg (·.2.1) hm.1.choose_spec.2.rest
+  have r3 : m.callers = Γ.callers := congrArg (·.2.2) hm.1.choose_spec.2.rest
   rcases ho with ⟨h1, _⟩ | ⟨_, h1⟩
   · omega
   rw [r1, hl] at h1
@@ -404,29 +406,33 @@ theorem sim_call {rd : String → Prop} (hS : W.Still rd wr S) {Γ' : Scene} {n 
   · rename_i h2
     refine absurd ⟨ha, ?_⟩ h2
     rw [hb.gives, List.map_map]; exact hb.names
-  rcases h1 with ⟨⟨a, h2, h3, y, z, h4, h5, h6⟩, _⟩ | ⟨k, M, hk1, hM, h1⟩
+  rcases h1 with ⟨⟨a, h2, h3, y, z, h4, h5, h6⟩, _⟩ | ⟨m', M, ha', hM, h1⟩
   · obtain ⟨t, l, h7, h8⟩ := hb.matched a h2 h3 y h4
     obtain ⟨h9, h10⟩ := var_name h5
-    have h11 : (z.name, z.type, z.limit) ∈ Γ.vars := hm.1.scope ▸ List.mem_map_of_mem (f := fun x : Var => (x.name, x.type, x.limit)) h9
+    have h11 : (z.name, z.type, z.limit) ∈ Γ.vars := hm.1.choose_spec.2.scope ▸ List.mem_map_of_mem (f := fun x : Var => (x.name, x.type, x.limit)) h9
     rw [h10] at h11
-    cases one_type hm.1.names h7 h11
+    cases one_type hm.1.choose_spec.2.names h7 h11
     exact absurd h8 h6
-  have hm' : Level W S P wr Γ (m.at k) s := ⟨hm.1.at k, Memory.later hm.2 hk1⟩
+  obtain ⟨st, hl0, hm', hpast, hcalm, _⟩ := hm.even ha'
+  have r1 : m'.procs = Γ.procs := congrArg (·.1) hm'.rest
+  have r2 : m'.depth = Γ.depth := congrArg (·.2.1) hm'.rest
+  have r3 : m'.callers = Γ.callers := congrArg (·.2.2) hm'.rest
+  refine Meets.lag (s0 := (st, m'.clock)) ?_ hl0
   rcases h1 with ⟨r, h1, h2⟩ | ⟨h1, h2⟩
   rotate_left
   · subst h2; exact .quiet nofun id
-  rw [passes_same hS hm'.1.wrote hu] at h1
-  rcases calls_ends (W := W.frozen S) hc ⟨Like.frozen.1 hm'.1, hm'.2⟩ hM h1 with ⟨vs, u, h3, hl', h4, h5, h6, h7, h8⟩ | ⟨u, h3⟩
+  rw [passes_same hS hm'.wrote hu] at h1
+  rcases calls_ends (W := W.frozen S) hc (s := (st, m'.clock)) ⟨Like.frozen.1 hm', hpast⟩ hM h1 with ⟨vs, u, h3, hl', h4, h5, h6, h7, h8⟩ | ⟨u, h3⟩
   rotate_left
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
   cases h3
   obtain ⟨z, hz1, h2⟩ := h2
-  have hz2 : z = none := hz1.elim (fun h => h.trans (hm.1.zone.trans hz)) id
+  have hz2 : z = none := hz1.elim (fun h => h.trans (hm'.zone.trans hz)) id
   subst hz2
   -- the body begins
-  have h9 : Like W S P wr (Γ.called hs ((m.at k).vars :: Γ.callers))
-      { (m.at k).enter ((hs.zip vs).map fun h => { name := h.1.2, type := h.1.1.type, value := h.2 }) with zone := none, depth := (m.at k).depth + 1 } u.1 := by
-    refine ⟨hm'.1.tables.turn hm'.1.clean h6, hm'.1.clean, ?_, ?_, ?_, hm'.1.funs, ?_, hm'.1.saved, hz.symm, hm'.1.wrote⟩
+  have h9 : Like W S P wr (Γ.called hs (m'.vars :: Γ.callers))
+      { m'.enter ((hs.zip vs).map fun h => { name := h.1.2, type := h.1.1.type, value := h.2 }) with zone := none, depth := m'.depth + 1 } u.1 := by
+    refine ⟨hm'.tables.turn hm'.clean h6, hm'.clean, ?_, ?_, ?_, hm'.funs, ?_, hm'.saved, hz.symm, hm'.wrote⟩
     · simp only [Memory.enter, Scene.called, List.map_map]
       have : ∀ {hs : List (Handed × String)} {vs : List Value}, vs.length = hs.length → (hs.zip vs).map (fun u => (u.1.2, u.1.1.type, Core.Conv.keep)) = hs.map fun u => (u.2, u.1.type, .keep) := by
         intro us
@@ -442,10 +448,16 @@ theorem sim_call {rd : String → Prop} (hS : W.Still rd wr S) {Γ' : Scene} {n 
     · intro x hx
       obtain ⟨⟨h, v⟩, h10, rfl⟩ := List.mem_map.1 hx
       exact ⟨hc.own.1 h (List.of_mem_zip h10).1, h7 _ h10⟩
-    · simp only [Memory.enter, Memory.at, Scene.called, r1, r2, r3]
+    · simp only [Memory.enter, Scene.called, r1, r2, r3]
   refine Meets.append (L1 := fun t v => t = m ∧ v = u) (t := m) ⟨fun t e => by cases e; exact .inl ⟨u, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv => ?_
   obtain ⟨_, rfl⟩ := hv
-  refine returns_meets (L1 := Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers }) (fun y hy => below_meets (hp _) ⟨h9, h5⟩ hbl hy) (fun t w h => h.1.saved.trans (hg.trans hm.1.saved.symm)) (fun k1 z t1 w _ h13 h14 o h12 => ?_) h2
-  exact backs_meets hb hm'.1 hf hg hz hz' h14 (fun x hx => (ends_keeps (hk x hx) h13).trans (h8 x hx)) h12
+  refine returns_meets (L1 := Level W S P wr { Γ' with callers := m'.vars :: Γ.callers }) (fun y hy => below_meets (hp _) (h9.level h5 hcalm) hbl hy) (fun t w h => h.1.choose_spec.2.saved.trans (hg.trans hm'.saved.symm)) (fun k1 z t1 w _ h13 h14 o h12 => ?_) h2
+  have own : ∀ x ∈ Γ.vars, P (save x.1) = true := fun x hx => by
+    by_cases e : save x.1 ∈ cs.map (·.dst)
+    · exact copies_own hc.begin _ e
+    · rw [← trace_other e, hc.save x hx]
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.1 (hm'.scope.symm ▸ hx : x ∈ m'.vars.map _)
+      exact (hm'.vars z hz).1
+  exact backs_meets hb hm' hf hg hz hz' h14 own (fun x hx => (ends_keeps (World.Off.own (own x hx)) (hk x hx) h13).trans (h8 x hx)) h12
 
 end Flowtract.GoogleSql.Tree.Reference

@@ -46,6 +46,7 @@ def world (clock : Nat → Meaning) : World where
   read _ _ := .refused
   outside _ _ _ _ := False
   refuses _ _ := False
+  gone _ _ _ := False
 /-- 意味: `x` だけが見えること。 -/
 def onlyX : VarTypes := ⟨fun n => if n = "x" then some int else none, []⟩
 /-- 意味: どの変数も見えないこと。 -/
@@ -125,7 +126,7 @@ theorem worked_permits (clock : Nat → Meaning) {n : Nat} {t : Memory} (h : cod
   have hs := straight_sim (W := world clock) (rd := fun _ => True) (wr := fun _ => True) (S := empty) (P := held) (R := parts clock) (Can := can clock) hC
     (fun _ _ _ _ _ _ _ => Iff.rfl) (fun _ _ _ _ h => h) (worked_matched clock)
   obtain ⟨τ, μ, h1, h2⟩ := (sim_permits (name := flag) (ops := [.run none false, .run none true]) (k := 0) (ws := written) (b := ⟨[], none', [], {}⟩) hs Like.start
-    (by decide) hC (fun i => by simp [held, flag, List.replicate_succ]) (fun _ _ => flag_apart) (fun _ _ _ _ h => h) rfl (fun _ μ _ => worked_all clock μ) rfl (fun _ => rfl) ⟨nofun, nofun⟩ n).1 t (.inl h)
+    (by decide) (fun _ _ _ _ _ _ _ ⟨_, _, _, h⟩ => h) hC (fun i => by simp [held, flag, List.replicate_succ]) (fun _ _ => flag_apart) (fun _ _ _ _ h => h) rfl (fun _ μ _ => worked_all clock μ) (fun _ _ _ _ _ _ _ _ _ h => h) rfl (fun _ => rfl) ⟨nofun, nofun⟩ n).1 t (.inl h)
   exact ⟨τ, μ, h1, h2.imp_left fun ⟨u, u', h3, h4⟩ => ⟨u, u', h3, h4⟩⟩
 
 /-- 題名: そのスクリプトは、普通に終わり、値 1 の行を 1 つ持つテーブルを残しうる
@@ -140,7 +141,7 @@ theorem worked_runs (clock : Nat → Meaning) (n : Nat) : ∃ t, code.Run (world
   intro below
   refine .inl ⟨m1, ?_, ?_⟩
   · -- the variable
-    refine (ite_eq_right (by decide)).mpr ((ite_eq_right (by decide)).mpr ⟨[0], 0, rfl, ⟨Nat.le_refl _, rfl⟩, .inl ⟨.ok [some (.int 1)], ⟨[some (.ok (some (.int 1)))], ?_, .inl ⟨[_], rfl, rfl⟩⟩, rfl⟩⟩)
+    refine (ite_eq_right (by decide)).mpr ((ite_eq_right (by decide)).mpr ⟨[{}], {}, rfl, passing_self _ 1, .inl ⟨.ok [some (.int 1)], ⟨[some (.ok (some (.int 1)))], ?_, .inl ⟨[_], rfl, rfl⟩⟩, rfl⟩⟩)
     exact ⟨⟨clock 0, rfl, some (.ok (some (.int 1))), .lit rfl, some (.ok (some (.int 1))), rfl, .ok (some (.int 1)), .inl rfl, rfl⟩, trivial⟩
   · -- the table
     have hx : Expr.Ev (m1.meaning (clock 0)) (.mk (m1.tables.tables ((world clock).before m1.tables (clock 0))) []) .empty .empty readX (.ok (some (.int 1))) := by
@@ -153,7 +154,7 @@ theorem worked_runs (clock : Nat → Meaning) (n : Nat) : ∃ t, code.Run (world
       refine .rows (l := [Asn.only [2] (Asn.empty.with (.of [2] [some (.int 1)]))]) (vs := [[some (.int 1)]]) (.project .singleRow (.cons (.cons hx .nil) .nil) ?_) ?_ (.refl _)
       · exact .refl _
       · rfl
-    refine .inr ⟨fun h => (by cases h.1), 0, clock 0, Nat.le_refl _, rfl, .inl ⟨.ok _, ⟨some (.ok _), ?_, rfl⟩, rfl⟩⟩
+    refine .inr ⟨fun h => (by cases h.1), _, clock 0, .refl, rfl, .inl ⟨.ok _, ⟨some (.ok _), ?_, rfl⟩, rfl⟩⟩
     exact .run (c := make) (rs := [[[some (.int 1)]]]) (.inr (show some false ≠ some true by decide)) (.create ⟨_, hq, rfl⟩)
 
 end Flowtract.GoogleSql.Tree.Reference.Worked

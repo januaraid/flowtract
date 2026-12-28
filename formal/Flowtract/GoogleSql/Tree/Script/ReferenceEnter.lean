@@ -1,12 +1,12 @@
 import Flowtract.GoogleSql.Tree.Script.ReferenceHold
-import Flowtract.GoogleSql.Tree.Script.ReferenceLoops
+import Flowtract.GoogleSql.Tree.Script.ReferenceLag
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.ReferenceEnter — statements that run in a scope of their own
 
 A computed text and the body of a procedure see none of the variables around them. In what was read these variables stay where they are, in their tables.
 
-* `ends_keeps` — what was read changes no table that none of its statements names.
+* `ends_keeps` — what was read changes no table that none of its statements names and that loses no rows with the time.
 * `held_ends`, `hands_ends` — the values that are handed over (USING), each put into a table of its own.
 * `sim_execute` — `EXECUTE IMMEDIATE` of a text whose value the read script asserts.
 -/
@@ -45,7 +45,7 @@ def Spares (R : Parts α) (n : String) : Flow α → Prop
   | .ifs _ _ _ yes no r => Spares R n yes ∧ Spares R n no ∧ Spares R n r
   | .guarded b _ h r => Spares R n b ∧ Spares R n h ∧ Spares R n r
 
-/-- 題名: 読んだスクリプトが普通に終わっても失敗しても、どの文も書かないテーブルの内容は、変わらない
+/-- 題名: 読んだスクリプトが普通に終わっても失敗しても、どの文も書かず、期限で行も消えないテーブルの内容は、変わらない
 
 変数:
 * `R` — 読んだ部分
@@ -53,42 +53,47 @@ def Spares (R : Parts α) (n : String) : Flow α → Prop
 * `E` — テーブルが前からあるか
 * `S` — 前の内容
 * `n` — テーブルの名前
+* `g` — 時刻ごとの、消えていてよい行
 * `f` — 読んだスクリプト
 * `s` — 始まりの状態
 * `o` — 終わり方 -/
-theorem ends_keeps {n : String} : ∀ {f : Flow α} {s : State × Nat} {o : Out (State × Nat)}, Spares R n f → (readsAny Can R E S).Ends f s o →
+theorem ends_keeps {n : String} {g : Nat → String → List Value → Prop} (hg : ∀ k r, ¬ g k n r) : ∀ {f : Flow α} {s : State × Nat} {o : Out (State × Nat)}, Spares R n f → (readsAny Can g R E S).Ends f s o →
     match o with | .on u | .fail u => u.1.lookup n = s.1.lookup n
   | .done, _, _, _, h | .raise .., _, _, _, h => by cases h; rfl
   | .stmt a r, s, o, hn, h => by
-    have one : ∀ {x}, (readsAny Can R E S).step a s x → match x with | .on u | .fail u => u.1.lookup n = s.1.lookup n := by
-      rintro _ ⟨k, M, x, _, _, h, rfl⟩
+    have one : ∀ {x}, (readsAny Can g R E S).step a s x → match x with | .on u | .fail u => u.1.lookup n = s.1.lookup n := by
+      rintro _ ⟨k, M, st, x, _, _, hw, h, rfl⟩
+      have hw := hw.same (n := n) (hg k)
       cases x with
-      | on t => exact step_spares hn.1 h
-      | fail t => obtain ⟨rfl, _⟩ := h; rfl
+      | on t => exact (step_spares hn.1 h).trans hw
+      | fail t => obtain ⟨rfl, _⟩ := h; exact hw
     rcases h with ⟨t, rfl, h1⟩ | ⟨t, h1, h2⟩
     · exact one h1
-    · have := ends_keeps hn.2 h2
+    · have := ends_keeps hg hn.2 h2
       cases o <;> exact this.trans (one h1)
   | .ifs c _ _ yes no r, s, o, hn, h => by
-    have test : ∀ {b t}, (readsAny Can R E S).test c s b t → t.1 = s.1 := by rintro _ _ ⟨_, _, _, _, _, rfl⟩; rfl
-    have go : ∀ {x}, (readsAny Can R E S).choice c ((readsAny Can R E S).Ends yes) ((readsAny Can R E S).Ends no) s x → match x with | .on u | .fail u => u.1.lookup n = s.1.lookup n := by
+    have test : ∀ {b t}, (readsAny Can g R E S).test c s b t → t.1.lookup n = s.1.lookup n := by
+      rintro _ _ ⟨k, _, _, _, _, hw, _, rfl⟩; exact hw.same (hg k)
+    have go : ∀ {x}, (readsAny Can g R E S).choice c ((readsAny Can g R E S).Ends yes) ((readsAny Can g R E S).Ends no) s x → match x with | .on u | .fail u => u.1.lookup n = s.1.lookup n := by
       rintro x (⟨t, h1, rfl⟩ | ⟨t, h1, h2⟩ | ⟨t, h1, h2⟩)
-      · exact congrArg _ (test h1)
-      · have := ends_keeps hn.1 h2; rw [test h1] at this; exact this
-      · have := ends_keeps hn.2.1 h2; rw [test h1] at this; exact this
+      · exact test h1
+      · have := ends_keeps hg hn.1 h2; cases x <;> exact this.trans (test h1)
+      · have := ends_keeps hg hn.2.1 h2; cases x <;> exact this.trans (test h1)
     rcases h with ⟨t, rfl, h1⟩ | ⟨t, h1, h2⟩
     · exact go h1
-    · have := ends_keeps hn.2.2 h2
+    · have := ends_keeps hg hn.2.2 h2
       cases o <;> exact this.trans (go h1)
-  | .guarded b _ g r, s, o, hn, h => by
-    have go : ∀ {x}, Control.caught ((readsAny Can R E S).Ends b s) ((readsAny Can R E S).Ends g) x → match x with | .on u | .fail u => u.1.lookup n = s.1.lookup n := by
+  | .guarded b _ q r, s, o, hn, h => by
+    have go : ∀ {x}, Control.caught ((readsAny Can g R E S).Ends b s) ((readsAny Can g R E S).Ends q) x → match x with | .on u | .fail u => u.1.lookup n = s.1.lookup n := by
       rintro x (⟨t, h1, rfl⟩ | ⟨t, h1, h2⟩)
-      · exact ends_keeps hn.1 h1
-      · have := ends_keeps hn.2.1 h2; cases x <;> exact this.trans (ends_keeps (o := .fail t) hn.1 h1)
+      · exact ends_keeps hg hn.1 h1
+      · have := ends_keeps hg hn.2.1 h2; cases x <;> exact this.trans (ends_keeps hg (o := .fail t) hn.1 h1)
     rcases h with ⟨t, rfl, h1⟩ | ⟨t, h1, h2⟩
     · exact go h1
-    · have := ends_keeps hn.2.2 h2
+    · have := ends_keeps hg hn.2.2 h2
       cases o <;> exact this.trans (go h1)
+
+theorem World.Off.own {n : String} (h : P n = true) (k : Nat) (r : List Value) : ¬ W.Off P k n r := fun h' => by rw [h'.1] at h; cases h
 
 /-! ## Values that are handed over -/
 
@@ -139,7 +144,7 @@ theorem hands_given (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r)
       rcases h2 with ⟨x, h2⟩ | ⟨v, h2, _⟩ <;> exact ⟨_, h2⟩
 
 theorem held_ends {a : α} {h : Handed} (ha : Hands W S P wr Can R Γ a h) (hm : Like W S P wr Γ m s) {j k : Nat} (hj : j ≤ k) {M : Meaning} (hM : Can a k M) {r : Except Err Value} (hr : h.value M m (some r)) :
-    (∃ w, r = .ok w ∧ (readsAny Can R W.there S).Ends (.stmt a .done) (s, j) (.on ((h.table, some [[heldAs h.type w]]) :: s, k))) ∨ ∃ u, (readsAny Can R W.there S).Ends (.stmt a .done) (s, j) (.fail u) := by
+    (∃ w, r = .ok w ∧ (readsAny Can (W.Off P) R W.there S).Ends (.stmt a .done) (s, j) (.on ((h.table, some [[heldAs h.type w]]) :: s, k))) ∨ ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a .done) (s, j) (.fail u) := by
   obtain ⟨-, ⟨hq, hy⟩, -, b, hs, hbt, hbc, hb⟩ := ha
   have hbu : ∀ c ∈ b.cols, c.type = h.type := fun c hm => by simpa using (hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm : c.type ∈ [h.type])
   rcases gives_ends (W := W) (R := Parts.under R fun _ => M) (s := s) hs (fun c hc => by rw [hbu c hc]; exact ⟨hq, steady_ok hy⟩) (hb m s k M r hm hM hr) with ⟨vs, h1, _, h2⟩ | ⟨u, h2⟩
@@ -182,9 +187,9 @@ theorem given_own {M : Meaning} {e : Expr} {r : Option (Except Err Value)} (h : 
 theorem hands_ends {M : Meaning} {k : Nat} : ∀ {us : List Handed} {as : List α} {rs : List (Option (Except Err Value))} {s : State} {j : Nat},
     Each (Hands W S P wr Can R Γ) as us → (∀ a ∈ as, Can a k M) → (us.map (·.table)).Nodup → (∀ n ∈ us.map (·.table), n ∉ Γ.vars.map (·.1)) → Like W S P wr Γ m s → j ≤ k →
     Each (fun (u : Handed) r => u.value M m r) us rs → none ∉ rs →
-    (∃ vs u, rs = vs.map (fun v => some (.ok v)) ∧ vs.length = us.length ∧ (readsAny Can R W.there S).Ends (as.foldr .stmt .done) (s, j) (.on u) ∧ u.2 ≤ k ∧ Like W S P wr Γ m u.1 ∧
+    (∃ vs u, rs = vs.map (fun v => some (.ok v)) ∧ vs.length = us.length ∧ (readsAny Can (W.Off P) R W.there S).Ends (as.foldr .stmt .done) (s, j) (.on u) ∧ u.2 ≤ k ∧ Like W S P wr Γ m u.1 ∧
         (∀ x ∈ us.zip vs, u.1.lookup x.1.table = some (some [[heldAs x.1.type x.2]])) ∧ ∀ n, n ∉ us.map (·.table) → u.1.lookup n = s.lookup n) ∨
-      ∃ u, (readsAny Can R W.there S).Ends (as.foldr .stmt .done) (s, j) (.fail u)
+      ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (as.foldr .stmt .done) (s, j) (.fail u)
   | [], [], [], s, j, _, _, _, _, hm, hj, _, _ => .inl ⟨[], (s, j), rfl, rfl, rfl, hj, hm, nofun, fun _ _ => rfl⟩
   | h :: us, a :: as, r :: rs, s, j, ⟨h1, h2⟩, hM, hd, hx, hm, hj, ⟨h3, h4⟩, hn => by
     obtain ⟨hd1, hd2⟩ := List.nodup_cons.1 hd
@@ -274,10 +279,10 @@ theorem flow_append_done : ∀ f : Flow α, f.append .done = f
 * `B` — 本体のすること
 * `o` — 終わり方 -/
 theorem returns_meets {own : Bool} {L L1 : Memory → State × Nat → Prop} {f g : Flow α} {v : State × Nat} {l : List (String × String)} {B : Outcome → Prop} {o : Outcome}
-    (body : ∀ y, B y → Meets L1 (readsAny Can R W.there S) f v y) (shut : ∀ t w, L1 t w → t.saved = m.saved)
-    (last : ∀ k z t w, (own = true ∨ z = true) → (readsAny Can R W.there S).Ends f v (.on w) → L1 t w → ∀ o, W.During t (fun t' M => answered (Outs M (m.back k z t') t' l) (Assigned (m.back k z t') (l.map (·.2)))) o → Meets L (readsAny Can R W.there S) g w o)
-    (h : W.Returns own m l B o) : Meets L (readsAny Can R W.there S) (f.append g) v o := by
-  have halt : ∀ {y}, B y → y.halts → Meets L (readsAny Can R W.there S) (f.append g) v o := fun hy h => .fail (by
+    (body : ∀ y, B y → Meets L1 (readsAny Can (W.Off P) R W.there S) f v y) (shut : ∀ t w, L1 t w → t.saved = m.saved)
+    (last : ∀ k z t w, (own = true ∨ z = true) → (readsAny Can (W.Off P) R W.there S).Ends f v (.on w) → L1 t w → ∀ o, W.During t (fun t' M => answered (Outs M (m.back k z t') t' l) (Assigned (m.back k z t') (l.map (·.2)))) o → Meets L (readsAny Can (W.Off P) R W.there S) g w o)
+    (h : W.Returns own m l B o) : Meets L (readsAny Can (W.Off P) R W.there S) (f.append g) v o := by
+  have halt : ∀ {y}, B y → y.halts → Meets L (readsAny Can (W.Off P) R W.there S) (f.append g) v o := fun hy h => .fail (by
     obtain ⟨u, h1⟩ := (body _ hy).2 h; exact ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h1⟩)⟩)
   obtain ⟨k, z, hz, h10⟩ := h
   rcases h10 with ⟨t1, t2, h10 | h10, h11, h12⟩ | ⟨t1, t2, h10 | h10, h11, _⟩ | ⟨t1, h10, _⟩ | ⟨t1, _, h10, _⟩ | ⟨t1, h10 | h10, _⟩ | ⟨h10, h11⟩
@@ -323,18 +328,18 @@ theorem map_ok_inj : ∀ {ws vs : List Value}, ws.map (fun v => some (Except.ok 
 
 /-- The prologue: what the read statements do where the written statement computes the text and the values. -/
 theorem texts_ends (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String} (ht : Texts W S P wr Can R Γ a as e us t)
-    {s : State × Nat} (hm : Level W S P wr Γ m s) {N : Meaning} (hN : W.At m N) {r : Option (Except Err (Option String × List Var))} (hr : W.Text N m e us r) :
-    (∃ vs u, r = some (.ok (some t, usingVars us vs)) ∧ vs.length = us.length ∧ (readsAny Can R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.on u) ∧ m.Past u.2 ∧ Like W S P wr Γ m u.1 ∧
+    {s : State × Nat} (hm : Like W S P wr Γ m s.1 ∧ m.Past s.2) {N : Meaning} (hN : W.At m N) {r : Option (Except Err (Option String × List Var))} (hr : W.Text N m e us r) :
+    (∃ vs u, r = some (.ok (some t, usingVars us vs)) ∧ vs.length = us.length ∧ (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.on u) ∧ m.Past u.2 ∧ Like W S P wr Γ m u.1 ∧
         (∀ x ∈ us.zip vs, u.1.lookup x.1.1 = some (some [[heldAs x.1.2.type x.2]])) ∧ ∀ n, n ∉ us.map (·.1) → u.1.lookup n = s.1.lookup n) ∨
-      ∃ u, (readsAny Can R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u) := by
+      ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u) := by
   obtain ⟨M, hM, h1⟩ := ht.now m N hm.1.zone hm.1.saved hm.1.funs hN
   obtain ⟨x, ⟨xs, h2, h3⟩, h4⟩ := h1 r hr
   match xs, h2 with
   | r0 :: rs, ⟨h5, h6⟩ =>
     obtain ⟨y, h7, h8⟩ := h5
     obtain ⟨c, hc, tells⟩ := ht.tell.reads
-    have step : ∀ {o : Out State}, (reads (Parts.under R fun _ => M) W.there S).step a s.1 o → (readsAny Can R W.there S).step a s (o.at m.clock) := fun h => ⟨_, M, _, hm.2.1, hM a List.mem_cons_self, h, rfl⟩
-    have bad : ∀ {y}, W.Eval M m e y → y ≠ .ok (some (.str t)) → ∃ u, (readsAny Can R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u) := fun h9 h10 => by
+    have step : ∀ {o : Out State}, (reads (Parts.under R fun _ => M) W.there S).step a s.1 o → (readsAny Can (W.Off P) R W.there S).step a s (o.at m.clock) := fun h => ⟨_, M, _, _, hm.2.1, hM a List.mem_cons_self, .refl, h, rfl⟩
+    have bad : ∀ {y}, W.Eval M m e y → y ≠ .ok (some (.str t)) → ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u) := fun h9 h10 => by
       obtain ⟨x, h11⟩ := (tells _ W.there s.1 _ _ (hm.1.eval hS ht.tell.sees hP h9)).2 h10
       exact ⟨_, .inl ⟨_, rfl, step (o := .fail s.1) ⟨rfl, .inl ⟨x, by show Original.Step _ _ _ _ _ (R.stmt a) _; rw [hc]; exact .other h11⟩⟩⟩⟩
     rcases y with _ | x | v
@@ -346,7 +351,7 @@ theorem texts_ends (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
         obtain ⟨q, hq, hy⟩ := ht.tell.type
         have hw : w = .ok (some (.str t)) := h8.elim id fun h => h.trans (by simp only [writtenAs, hq, write_same hy]; rfl)
         subst hw
-        have first : (readsAny Can R W.there S).step a s (.on (s.1, m.clock)) :=
+        have first : (readsAny Can (W.Off P) R W.there S).step a s (.on (s.1, m.clock)) :=
           step (o := .on s.1) (by show Original.Step _ _ _ _ _ (R.stmt a) _; rw [hc]; exact .other ((tells _ W.there s.1 _ _ (hm.1.eval hS ht.tell.sees hP h7)).1 rfl))
         have h6 : Each (fun (u : String × Expr) r => W.Given M m u.2.type .keep u.2 r) us rs := Each.mono (fun _ _ h => given_own h) (Each.map_left.2 h6)
         have hn : none ∉ rs := fun hn => by
@@ -385,28 +390,28 @@ theorem texts_ends (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
 theorem execute_texts {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String}
     (ht : Texts (W.frozen S) S P wr Can R Γ a as e us t) (he : e.Meets (.within rd)) (hu : ∀ u ∈ us, u.2.Meets (.within rd)) (hd : Γ.depth + 1 < depthLimit) {ns : List String} (hn : ns.Nodup)
     {s : State × Nat} (hm : Level W S P wr Γ m s) {below : Code → Memory → Outcome → Prop} {o : Outcome} (ho : W.Executes below m e ns us o) :
-    o = .unknown ∨ (∃ u, (readsAny Can R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u)) ∨ ∃ k vs u, m.now ≤ k ∧ (readsAny Can R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.on u) ∧ (m.at k).Past u.2 ∧ (∃ N, W.At (m.at k) N) ∧
-      Like W S P wr Γ (m.at k) u.1 ∧ Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) (m.vars :: Γ.callers)) ((m.at k).enter (usingVars us vs)) u.1 ∧
-      (∀ n, n ∉ us.map (·.1) → u.1.lookup n = s.1.lookup n) ∧ match W.read ((m.at k).enter (usingVars us vs)) t with
-        | .refused => o = .failed (m.at k)
+    o = .unknown ∨ (∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u)) ∨ ∃ m' s0 vs u, W.Ages m m' ∧ Lags (W.Off P) s s0 ∧ (m'.saved = none ∨ W.Lasting) ∧ Like W S P wr Γ m' s0.1 ∧ (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s0 (.on u) ∧ m'.Past u.2 ∧ (∃ N, W.At m' N) ∧
+      Like W S P wr Γ m' u.1 ∧ Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) (m'.vars :: Γ.callers)) (m'.enter (usingVars us vs)) u.1 ∧
+      (∀ n, n ∉ us.map (·.1) → u.1.lookup n = s0.1.lookup n) ∧ match W.read (m'.enter (usingVars us vs)) t with
+        | .refused => o = .failed m'
         | .unknown => o = .unknown
-        | .query q => W.During (m.at k) (fun m' N => if ns.length = 0 then answered (told (W.Query N (m'.enter (usingVars us vs)) q)) fun r o => o = match r with
+        | .query q => W.During m' (fun m' N => if ns.length = 0 then answered (told (W.Query N (m'.enter (usingVars us vs)) q)) fun r o => o = match r with
               | .ok _ => .on m'
               | .error _ => .failed m'
             else if ns.length = q.output.length then answered (W.Into N m' (m'.enter (usingVars us vs)) q ns) (Assigned m' ns)
             else fun o => o = .failed m') o
-        | .other p => if ns.length = 0 then W.Returns false (m.at k) [] (below p ((m.at k).enter (usingVars us vs))) o else o = .failed (m.at k) := by
-  rcases ho with ⟨h1, _⟩ | ⟨h1, _⟩ | ⟨k, M, hk1, hM, h1⟩
-  · have : m.depth = Γ.depth := congrArg (·.2.1) hm.1.rest
+        | .other p => if ns.length = 0 then W.Returns false m' [] (below p (m'.enter (usingVars us vs))) o else o = .failed m' := by
+  rcases ho with ⟨h1, _⟩ | ⟨h1, _⟩ | ⟨m', M, ha, hM, h1⟩
+  · have : m.depth = Γ.depth := congrArg (·.2.1) hm.1.choose_spec.2.rest
     omega
   · exact absurd hn h1
-  have hm' : Level W S P wr Γ (m.at k) s := ⟨hm.1.at k, Memory.later hm.2 hk1⟩
+  obtain ⟨st, hl0, hm', hk, hcalm, _⟩ := hm.even ha
   rcases h1 with ⟨r, h1, h2⟩ | ⟨h1, h2⟩
-  · rw [text_same hS hm'.1.wrote he hu] at h1
-    rcases texts_ends (W := W.frozen S) (fun _ => rfl) hP ht ⟨Like.frozen.1 hm'.1, hm'.2⟩ hM h1 with ⟨vs, u, h3, hl, h4, h5, h6, h7, h8⟩ | ⟨u, h3⟩
+  · rw [text_same hS hm'.wrote he hu] at h1
+    rcases texts_ends (W := W.frozen S) (fun _ => rfl) hP ht (s := (st, m'.clock)) ⟨Like.frozen.1 hm', hk⟩ hM h1 with ⟨vs, u, h3, hl, h4, h5, h6, h7, h8⟩ | ⟨u, h3⟩
     · cases h3
       -- inside
-      have h9 : Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) ((m.at k).vars :: Γ.callers)) ((m.at k).enter (usingVars us vs)) u.1 := by
+      have h9 : Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) (m'.vars :: Γ.callers)) (m'.enter (usingVars us vs)) u.1 := by
         refine ⟨h6.tables, h6.clean, ?_, ?_, ?_, h6.funs, ?_, h6.saved, h6.zone, h6.wrote⟩
         · simp only [Memory.enter, usingVars, Scene.inside, List.map_map]
           have : ∀ {us : List (String × Expr)} {vs : List Value}, vs.length = us.length → (us.zip vs).map (fun u => (u.1.1, u.1.2.type, Core.Conv.keep)) = us.map fun u => (u.1, u.2.type, .keep) := by
@@ -422,12 +427,12 @@ theorem execute_texts {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M 
           obtain ⟨⟨⟨h, e⟩, v⟩, h10, rfl⟩ := List.mem_map.1 hx
           obtain ⟨b, _, hb⟩ := each_partner (Each.flip ht.hand) (h, e) (List.of_mem_zip h10).1
           exact ⟨hb.own, h7 _ h10⟩
-        · have h10 : m.procs = Γ.procs := congrArg (·.1) hm.1.rest
-          have h11 : m.depth = Γ.depth := congrArg (·.2.1) hm.1.rest
-          have h12 : m.callers = Γ.callers := congrArg (·.2.2) hm.1.rest
-          simp only [Memory.enter, Memory.at, Scene.inside, h10, h11, h12]
-      exact .inr (.inr ⟨k, vs, u, hk1, h4, h5, ⟨M, hM⟩, Like.frozen.2 h6, h9, h8, h2⟩)
-    · exact .inr (.inl ⟨u, h3⟩)
+        · have h10 : m'.procs = Γ.procs := congrArg (·.1) hm'.rest
+          have h11 : m'.depth = Γ.depth := congrArg (·.2.1) hm'.rest
+          have h12 : m'.callers = Γ.callers := congrArg (·.2.2) hm'.rest
+          simp only [Memory.enter, Scene.inside, h10, h11, h12]
+      exact .inr (.inr ⟨m', _, vs, u, ha, hl0, hcalm, hm', h4, h5, ⟨M, hM⟩, Like.frozen.2 h6, h9, h8, h2⟩)
+    · exact .inr (.inl (ends_lag_fail World.Off.grows hl0 h3))
   · exact .inl h2
 
 /-- **A check that the reader adds** (the ASSERT on a value of USING behind LIMIT). It changes nothing. That its condition has an outcome is a premise (`total`).
@@ -459,7 +464,7 @@ theorem foldr_append : ∀ (bs cs : List α), ((bs ++ cs).foldr Flow.stmt .done 
 * `k` — 前の文の時刻
 * `N` — 関数の意味 -/
 theorem checks_end : ∀ {cs : List α}, (∀ c ∈ cs, Tests W S P wr Can R Γ c) → ∀ {m : Memory} {s : State} {k : Nat} {N : Meaning}, Like W S P wr Γ m s → W.At m N → m.Past k →
-    (∃ k', m.Past k' ∧ (readsAny Can R W.there S).Ends (cs.foldr .stmt .done) (s, k) (.on (s, k'))) ∨ ∃ u, (readsAny Can R W.there S).Ends (cs.foldr .stmt .done) (s, k) (.fail u)
+    (∃ k', m.Past k' ∧ (readsAny Can (W.Off P) R W.there S).Ends (cs.foldr .stmt .done) (s, k) (.on (s, k'))) ∨ ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (cs.foldr .stmt .done) (s, k) (.fail u)
   | [], _, _, s, k, _, _, _, hk => .inl ⟨k, hk, rfl⟩
   | c :: cs, h, m, s, k, N, hl, hN, hk => by
     have cat : ((c :: cs).foldr Flow.stmt .done : Flow α) = (Flow.stmt c .done).append (cs.foldr .stmt .done) := rfl
@@ -468,7 +473,7 @@ theorem checks_end : ∀ {cs : List α}, (∀ c ∈ cs, Tests W S P wr Can R Γ 
     obtain ⟨M, hM, _⟩ := hc.now m N hl.zone hl.saved hl.funs hN
     obtain ⟨d, r, h1, h2, h3⟩ := hc.total m s M hl
     rcases h3 with rfl | ⟨x, rfl⟩
-    · have h4 : (readsAny Can R W.there S).Ends (.stmt c .done) (s, k) (.on (s, m.clock)) := ends_any (o := .on s) hM hk.1 (ends_stmt.2 (by show Original.Step _ _ _ _ _ (R.stmt c) _; rw [h1]; exact .other h2))
+    · have h4 : (readsAny Can (W.Off P) R W.there S).Ends (.stmt c .done) (s, k) (.on (s, m.clock)) := ends_any (o := .on s) hM hk.1 (ends_stmt.2 (by show Original.Step _ _ _ _ _ (R.stmt c) _; rw [h1]; exact .other h2))
       rcases checks_end (fun c hm => h c (List.mem_cons_of_mem _ hm)) hl hN ⟨Nat.le_refl _, hk.2⟩ with ⟨k', h5, h6⟩ | ⟨u, h5⟩
       · exact .inl ⟨k', h5, Walk.ends_append.2 (.inr ⟨_, h4, h6⟩)⟩
       · exact .inr ⟨u, Walk.ends_append.2 (.inr ⟨_, h4, h5⟩)⟩
@@ -491,26 +496,26 @@ theorem checks_end : ∀ {cs : List α}, (∀ c ∈ cs, Tests W S P wr Can R Γ 
 theorem execute_enters {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String}
     (ht : Prologue W S P wr Can R Γ a as e us t) (he : e.Meets (.within rd)) (hu : ∀ u ∈ us, u.2.Meets (.within rd)) (hd : Γ.depth + 1 < depthLimit) {ns : List String} (hn : ns.Nodup)
     {s : State × Nat} (hm : Level W S P wr Γ m s) {below : Code → Memory → Outcome → Prop} {o : Outcome} (ho : W.Executes below m e ns us o) :
-    o = .unknown ∨ (∃ u, (readsAny Can R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u)) ∨ ∃ k vs u, m.now ≤ k ∧ (readsAny Can R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.on u) ∧ (m.at k).Past u.2 ∧
-      Like W S P wr Γ (m.at k) u.1 ∧ Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) (m.vars :: Γ.callers)) ((m.at k).enter (usingVars us vs)) u.1 ∧
-      (∀ n, n ∉ us.map (·.1) → u.1.lookup n = s.1.lookup n) ∧ match W.read ((m.at k).enter (usingVars us vs)) t with
-        | .refused => o = .failed (m.at k)
+    o = .unknown ∨ (∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u)) ∨ ∃ m' s0 vs u, W.Ages m m' ∧ Lags (W.Off P) s s0 ∧ (m'.saved = none ∨ W.Lasting) ∧ Like W S P wr Γ m' s0.1 ∧ (readsAny Can (W.Off P) R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s0 (.on u) ∧ m'.Past u.2 ∧
+      Like W S P wr Γ m' u.1 ∧ Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) (m'.vars :: Γ.callers)) (m'.enter (usingVars us vs)) u.1 ∧
+      (∀ n, n ∉ us.map (·.1) → u.1.lookup n = s0.1.lookup n) ∧ match W.read (m'.enter (usingVars us vs)) t with
+        | .refused => o = .failed m'
         | .unknown => o = .unknown
-        | .query q => W.During (m.at k) (fun m' N => if ns.length = 0 then answered (told (W.Query N (m'.enter (usingVars us vs)) q)) fun r o => o = match r with
+        | .query q => W.During m' (fun m' N => if ns.length = 0 then answered (told (W.Query N (m'.enter (usingVars us vs)) q)) fun r o => o = match r with
               | .ok _ => .on m'
               | .error _ => .failed m'
             else if ns.length = q.output.length then answered (W.Into N m' (m'.enter (usingVars us vs)) q ns) (Assigned m' ns)
             else fun o => o = .failed m') o
-        | .other p => if ns.length = 0 then W.Returns false (m.at k) [] (below p ((m.at k).enter (usingVars us vs))) o else o = .failed (m.at k) := by
+        | .other p => if ns.length = 0 then W.Returns false m' [] (below p (m'.enter (usingVars us vs))) o else o = .failed m' := by
   obtain ⟨bs, cs, rfl, ht, hc⟩ := ht
   have cat : (Flow.stmt a ((bs ++ cs).foldr .stmt .done) : Flow α) = (Flow.stmt a (bs.foldr .stmt .done)).append (cs.foldr .stmt .done) := congrArg _ (foldr_append bs cs)
   rw [cat]
-  rcases execute_texts hS hP ht he hu hd hn hm ho with h | ⟨u, h3⟩ | ⟨k, vs, u, hk1, h4, h5, ⟨N, hN⟩, h6, h9, h8, h2⟩
+  rcases execute_texts hS hP ht he hu hd hn hm ho with h | ⟨u, h3⟩ | ⟨m', s0, vs, u, ha, hl0, hcalm, hm', h4, h5, ⟨N, hN⟩, h6, h9, h8, h2⟩
   · exact .inl h
   · exact .inr (.inl ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩)
   · rcases checks_end (fun c hm => hc c hm _) h9 (N := N) hN h5 with ⟨k', h10, h11⟩ | ⟨w, h10⟩
-    · exact .inr (.inr ⟨k, vs, (u.1, k'), hk1, Walk.ends_append.2 (.inr ⟨_, h4, h11⟩), h10, h6, h9, h8, h2⟩)
-    · exact .inr (.inl ⟨w, Walk.ends_append.2 (.inr ⟨_, h4, h10⟩)⟩)
+    · exact .inr (.inr ⟨m', s0, vs, (u.1, k'), ha, hl0, hcalm, hm', Walk.ends_append.2 (.inr ⟨_, h4, h11⟩), h10, h6, h9, h8, h2⟩)
+    · exact .inr (.inl (ends_lag_fail World.Off.grows hl0 (Walk.ends_append.2 (.inr ⟨_, h4, h10⟩))))
 
 /-- **`EXECUTE IMMEDIATE` of a statement that is no query for INTO.** The text is what the read script asserts it to be, and the statement that BigQuery reads in it is `p` (`hr`, a premise on the parse of the text, which is an
 answer of the analyzer like that for any other statement). A text that makes a function is left out: whether it is there behind the text is not said by the documents (`hf`).
@@ -537,32 +542,35 @@ answer of the analyzer like that for any other statement). A text that makes a f
 theorem sim_execute {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {Γ' : Scene} {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String} {p : Code} {f : Flow α}
     (ht : Prologue W S P wr Can R Γ a as e us t) (he : e.Meets (.within rd)) (hu : ∀ u ∈ us, u.2.Meets (.within rd)) (hd : Γ.depth + 1 < depthLimit)
     (hr : ∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .other p)
-    (hp : ∀ C, Sim W (Level W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C)) (Level W S P wr { Γ' with callers := C }) (readsAny Can R W.there S) p f)
+    (hp : ∀ C, Sim W (Level W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C)) (Level W S P wr { Γ' with callers := C }) (readsAny Can (W.Off P) R W.there S) p f)
     (hf : Γ'.funs = Γ.funs) (hg : Γ'.saved = Γ.saved) (hk : ∀ x ∈ Γ.vars, Spares R x.1 f) :
-    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone }) (readsAny Can R W.there S) (.execute e [] us) (Flow.stmt a (Flow.append (as.foldr .stmt .done) f)) := .of fun n m s hm o ho => by
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone }) (readsAny Can (W.Off P) R W.there S) (.execute e [] us) (Flow.stmt a (Flow.append (as.foldr .stmt .done) f)) := .of fun n m s hm o ho => by
   obtain ⟨below, hb, hr'⟩ := run_below W n
   rw [hr'] at ho
   show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append f) s o
-  rcases execute_enters hS hP ht he hu hd List.nodup_nil hm ho with rfl | ⟨u, h3⟩ | ⟨k, vs, u, hk1, h4, h5, h6, h9, h8, h2⟩
+  rcases execute_enters hS hP ht he hu hd List.nodup_nil hm ho with rfl | ⟨u, h3⟩ | ⟨m', s0, vs, u, ha, hl0, hcalm, hm', h4, h5, h6, h9, h8, h2⟩
   · exact .quiet nofun id
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
   simp only [show W.read _ _ = _ from hr _ _ _ h9, List.length_nil, ite_true] at h2
-  refine Meets.append (L1 := fun t v => t = (m.at k).enter (usingVars us vs) ∧ v = u) (t := (m.at k).enter (usingVars us vs)) ⟨fun t e => by cases e; exact .inl ⟨u, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv => ?_
+  refine Meets.lag ?_ hl0
+  refine Meets.append (L1 := fun t v => t = m'.enter (usingVars us vs) ∧ v = u) (t := m'.enter (usingVars us vs)) ⟨fun t e => by cases e; exact .inl ⟨u, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv => ?_
   obtain ⟨_, rfl⟩ := hv
-  have body : ∀ y, below p ((m.at k).enter (usingVars us vs)) y → Meets (Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers }) (readsAny Can R W.there S) f v y := fun y hy =>
-    below_meets (hp _) ⟨h9, h5⟩ hb hy
-  have halt : ∀ {y}, below p ((m.at k).enter (usingVars us vs)) y → y.halts → Meets (Level W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone }) (readsAny Can R W.there S) f v o := fun hy h => .fail ((body _ hy).2 h)
   rw [← flow_append_done f]
-  have keeps : ∀ {t w}, (readsAny Can R W.there S).Ends f v (.on w) → Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers } t w →
-      ∀ x ∈ Γ.vars, w.1.lookup x.1 = s.1.lookup x.1 := fun h _ x hx => (ends_keeps (hk x hx) h).trans (h8 _ fun h => ht.fresh h (List.mem_map_of_mem (f := fun x : String × Ty × Core.Conv => x.1) hx))
-  refine returns_meets (L1 := Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers }) (fun y hy => below_meets (hp _) ⟨h9, h5⟩ hb hy) (fun t w h => h.1.saved.trans (hg.trans hm.1.saved.symm)) (fun k1 z t1 w hz h13 h14 o h12 => ?_) h2
-  obtain ⟨j, N, hj, _, ⟨x, ⟨xs, h15, h16⟩, h17⟩ | ⟨⟨xs, h15, h16⟩, _⟩⟩ := h12
+  refine returns_meets (L1 := Level W S P wr { Γ' with callers := m'.vars :: Γ.callers }) (fun y hy => below_meets (hp _) (h9.level h5 hcalm) hb hy) (fun t w h => h.1.choose_spec.2.saved.trans (hg.trans hm'.saved.symm))
+    (fun k1 z t1 w hz h13 h14 o h12 => ?_) h2
+  obtain ⟨t2, N, hj, _, ⟨x, ⟨xs, h15, h16⟩, h17⟩ | ⟨⟨xs, h15, h16⟩, _⟩⟩ := h12
   · match xs, h15, h16 with
     | [], _, .inl ⟨[], _, h16⟩ =>
       cases h16; subst h17
       refine ⟨fun t e => ?_, fun h => h.elim⟩
       cases e
-      exact .inl ⟨w, rfl, (hm.1.at k).back (h14.1.at j) hf hg (.inl (hz.resolve_left nofun)) (fun _ _ => rfl) (keeps h13 h14), (Memory.later h14.2 hj : (t1.at j).Past w.2)⟩
+      obtain ⟨st, k1, k2, k3, k4, k5⟩ := h14.even hj
+      have own : ∀ x ∈ Γ.vars, P x.1 = true := fun x hx => by
+        obtain ⟨z, hz, rfl⟩ := List.mem_map.1 (hm'.scope.symm ▸ hx : x ∈ m'.vars.map _)
+        exact (hm'.vars z hz).1
+      have keeps : ∀ x ∈ Γ.vars, st.lookup x.1 = s0.1.lookup x.1 := fun x hx => (k5 _ (own x hx)).trans ((ends_keeps (World.Off.own (own x hx)) (hk x hx) h13).trans
+        (h8 _ fun h => ht.fresh h (List.mem_map_of_mem (f := fun x : String × Ty × Core.Conv => x.1) hx)))
+      exact .inl ⟨w, rfl, (Like.level (s := (st, t2.clock)) (hm'.back k2 hf hg (.inl (hz.resolve_left nofun)) (fun _ _ => rfl) keeps) k3 k4).lag k1⟩
     | [], _, .inr (.inl ⟨_, h16, _⟩) => cases h16
     | [], _, .inr (.inr ⟨h16, _⟩) => cases h16
   · match xs, h15, h16 with

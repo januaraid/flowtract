@@ -17,6 +17,24 @@ open Control (Flow Out)
 
 variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {m : Memory} {s : State}
 
+/-- 題名: 文字列の中から見える状態と、外から見える状態が、同じ状態に対応するなら、時間がたった後にも、同じ状態に対応する
+
+変数:
+* `m` — 外から見える状態
+* `m'` — 時間がたった後の、外から見える状態
+* `vs` — 文字列が見る変数
+* `s` — 読んだ文の状態
+* `j` — 読んだ文の時刻 -/
+theorem Like.both {Γ' : Scene} {m m' : Memory} {vs : List Var} {s : State} {j : Nat} (h : Like W S P wr Γ m s) (h' : Like W S P wr Γ' (m.enter vs) s) (hj : m.Past j) (hc : m.saved = none ∨ W.Lasting) (ha : W.Ages m m') :
+    ∃ st, Lags (W.Off P) (s, j) (st, m'.clock) ∧ Like W S P wr Γ m' st ∧ Like W S P wr Γ' (m'.enter vs) st ∧ m'.Past m'.clock ∧ (m'.saved = none ∨ W.Lasting) := by
+  obtain ⟨st, h1, h2⟩ := h'.ages (ha.with (·.enter vs) (fun _ => ⟨rfl, rfl⟩) fun _ _ _ => rfl) hc
+  obtain ⟨h3, h4⟩ := Memory.past_ages hj ha
+  have h1 : s.Worn (W.Off P m'.clock) st := h1
+  have own : ∀ n, P n = true → st.lookup n = s.lookup n := fun n hn => h1.same fun r hr => by rw [hr.1] at hn; cases hn
+  have hw := h.wrote.ages ha
+  obtain ⟨k, T, _, _, rfl⟩ := ha
+  exact ⟨st, ⟨h3.1, h1⟩, ⟨h2.tables, h2.clean, h.scope, h.names, fun x hx => ⟨(h.vars x hx).1, (own _ (h.vars x hx).1).trans (h.vars x hx).2⟩, h.funs, h.rest, h.saved, h.zone, hw⟩, h2, ⟨Nat.le_refl _, h3.2⟩, hc⟩
+
 /-- 題名: 対応する状態では、書かれた問い合わせの結果は、読んだ文での同じ問い合わせにも許される
 
 変数:
@@ -55,39 +73,41 @@ theorem sim_lookup (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M
     (hr : ∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .query q) (hq : q.scan.Meets (.within rd)) (hs : R.stmt b = .other (.query x q))
     (hv : ∀ C, VarTypes.Sees (R.vars b) (Γ.inside (us.map fun u => (u.1, u.2.type)) C))
     (hW : ∀ C, (W.frozen S).Timely (Γ.inside (us.map fun u => (u.1, u.2.type)) C) (Can b) (fun N m => (W.frozen S).Query N m q)) :
-    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.execute e [] us) (.stmt a (Flow.append (as.foldr .stmt .done) (.stmt b .done))) := .of fun n m s hm o ho => by
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.execute e [] us) (.stmt a (Flow.append (as.foldr .stmt .done) (.stmt b .done))) := .of fun n m s hm o ho => by
   obtain ⟨below, hb, hr'⟩ := run_below W n
   rw [hr'] at ho
   show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append (.stmt b .done)) s o
-  rcases execute_enters hS hP ht he hu hd List.nodup_nil hm ho with rfl | ⟨u, h3⟩ | ⟨k, vs, u, hk1, h4, h5, h6, h9, _, h2⟩
+  rcases execute_enters hS hP ht he hu hd List.nodup_nil hm ho with rfl | ⟨u, h3⟩ | ⟨m1, s0, vs, u, ha0, hl0, hcalm, _, h4, h5, h6, h9, _, h2⟩
   · exact .quiet nofun id
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
   simp only [show W.read _ _ = _ from hr _ _ _ h9, List.length_nil, ite_true] at h2
-  refine Meets.append (L1 := fun t v => t = m.at k ∧ v = u) (t := m.at k) ⟨fun t e => by cases e; exact .inl ⟨u, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv' => ?_
+  refine Meets.lag ?_ hl0
+  refine Meets.append (L1 := fun t v => t = m1 ∧ v = u) (t := m1) ⟨fun t e => by cases e; exact .inl ⟨u, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv' => ?_
   obtain ⟨_, rfl⟩ := hv'
-  obtain ⟨j, N, hj, hN, ⟨r, h7, rfl⟩ | ⟨_, rfl⟩⟩ := h2
+  obtain ⟨m2, N, hj, hN, ⟨r, h7, rfl⟩ | ⟨_, rfl⟩⟩ := h2
   rotate_left
   · exact .quiet nofun id
-  have h10 : Like W S P wr _ (((m.at k).at j).enter (usingVars us vs)) v.1 := h9.at j
+  obtain ⟨st, hl1, h6j, h10, hpast, hcalm'⟩ := Like.both h6 h9 h5 hcalm hj
+  refine Meets.lag (s0 := (st, m2.clock)) ?_ hl1
   have h7 : W.Query N _ q r := h7
   obtain ⟨M, hM, h11⟩ := hW _ _ N h10.zone h10.saved h10.funs hN
   rw [query_same hS h10.wrote hq] at h7
   have h12 : (W.frozen S).Query M _ q r := h11 _ h7
   rw [← query_same hS h10.wrote hq] at h12
   have h13 := h10.query hS (hv _) hP hq h12
-  have done : ∀ {c}, Command.Ev (M.reading (v.1.values (R.vars b))) (v.1.tables (S M)) (.query x q) (.ok c) → c = [] → (readsAny Can R W.there S).Ends (.stmt b .done) v (.on (v.1, ((m.at k).at j).clock)) := fun h hc => by
+  have done : ∀ {c}, Command.Ev (M.reading (st.values (R.vars b))) (st.tables (S M)) (.query x q) (.ok c) → c = [] → (readsAny Can (W.Off P) R W.there S).Ends (.stmt b .done) (st, m2.clock) (.on (st, m2.clock)) := fun h hc => by
     subst hc
-    refine ends_any (o := .on v.1) hM (Memory.later h5 hj).1 (ends_stmt.2 ?_)
+    refine ends_any (o := .on st) hM (Nat.le_refl m2.clock) (ends_stmt.2 ?_)
     show Original.Step _ _ _ _ _ (R.stmt b) _
     rw [hs]; exact .other (Step.Ev.run (c := .query x q) (rs := []) (by trivial) h)
-  have bad : ∀ {y}, Command.Ev (M.reading (v.1.values (R.vars b))) (v.1.tables (S M)) (.query x q) (.error y) → ∃ u, (readsAny Can R W.there S).Ends (.stmt b .done) v (.fail u) := fun {y} h => by
-    refine ⟨(v.1, ((m.at k).at j).clock), ends_any (o := .fail v.1) hM (Memory.later h5 hj).1 (ends_stmt.2 ⟨rfl, .inl ⟨y, ?_⟩⟩)⟩
+  have bad : ∀ {y}, Command.Ev (M.reading (st.values (R.vars b))) (st.tables (S M)) (.query x q) (.error y) → ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt b .done) (st, m2.clock) (.fail u) := fun {y} h => by
+    refine ⟨(st, m2.clock), ends_any (o := .fail st) hM (Nat.le_refl m2.clock) (ends_stmt.2 ⟨rfl, .inl ⟨y, ?_⟩⟩)⟩
     show Original.Step _ _ _ _ _ (R.stmt b) _
     rw [hs]; exact .other (.fail (by trivial) h)
   cases r with
   | ok rows =>
     cases hw : stored q.types rows with
-    | ok rows' => exact ⟨fun t e => by cases e; exact .inl ⟨_, done (.query ⟨_, h13, by simp [hw, bind, Except.bind]; rfl⟩) rfl, h6.at j, ⟨Nat.le_refl _, (Memory.later h5 hj).2⟩⟩, fun h => h.elim⟩
+    | ok rows' => exact ⟨fun t e => by cases e; exact .inl ⟨_, done (.query ⟨_, h13, by simp [hw, bind, Except.bind]; rfl⟩) rfl, Like.level (s := (st, m2.clock)) h6j hpast hcalm'⟩, fun h => h.elim⟩
     | error y => exact .fail (bad (y := y) (.queryErr ⟨_, h13, by simp [hw, bind, Except.bind]⟩))
   | error y => exact .fail (bad (y := y) (.queryErr ⟨_, h13, rfl⟩))
 
@@ -168,9 +188,9 @@ structure Receiver.Fits (M : Nat → Meaning → Prop) (P : String → Bool) (R 
 * `j` — 代入の時刻 -/
 theorem Receiver.Fits.ends {x : Receiver α} (hx : x.Fits (Can x.place) P R Γ) {k j : Nat} (hj : k ≤ j) {M : Meaning} (hM : Can x.place j M) :
     (∀ w y, Expr.Ev (M.reading (s.values (R.vars x.place))) (.mk (s.tables (S M)) []) .empty .empty x.value (.ok w) → Kept x.type x.limit w y →
-        (∃ z, y = .ok z ∧ (readsAny Can R W.there S).Ends (.stmt x.place .done) (s, k) (.on (cells [x.name] [x.type] [z] ++ s, j))) ∨
-          ∃ u, (readsAny Can R W.there S).Ends (.stmt x.place .done) (s, k) (.fail u)) ∧
-      ∀ e, Expr.Ev (M.reading (s.values (R.vars x.place))) (.mk (s.tables (S M)) []) .empty .empty x.value (.error e) → ∃ u, (readsAny Can R W.there S).Ends (.stmt x.place .done) (s, k) (.fail u) := by
+        (∃ z, y = .ok z ∧ (readsAny Can (W.Off P) R W.there S).Ends (.stmt x.place .done) (s, k) (.on (cells [x.name] [x.type] [z] ++ s, j))) ∨
+          ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt x.place .done) (s, k) (.fail u)) ∧
+      ∀ e, Expr.Ev (M.reading (s.values (R.vars x.place))) (.mk (s.tables (S M)) []) .empty .empty x.value (.error e) → ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt x.place .done) (s, k) (.fail u) := by
   have hbl : x.set.cols.length = 1 := by simpa using congrArg List.length hx.cols
   have hbu : ∀ c ∈ x.set.cols, c.type = x.type := fun c hm => by simpa using (hx.cols ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm : c.type ∈ [x.type])
   have bad : ∀ {r}, Refused (M.reading (s.values (R.vars x.place))) (s.tables (S M)) x.type x.read → Gives (M.reading (s.values (R.vars x.place))) (s.tables (S M)) x.set r := fun {r} h2 => by
@@ -180,8 +200,8 @@ theorem Receiver.Fits.ends {x : Receiver α} (hx : x.Fits (Can x.place) P R Γ) 
       cases List.mem_singleton.1 he
       rcases h2 with ⟨x, h2⟩ | ⟨v, h2, _⟩ <;> exact ⟨_, h2⟩
   have done : ∀ {r}, Gives (M.reading (s.values (R.vars x.place))) (s.tables (S M)) x.set r →
-      (∃ vs, r = .ok vs ∧ vs.length = 1 ∧ (readsAny Can R W.there S).Ends (.stmt x.place .done) (s, k) (.on (cells [x.name] [x.type] vs ++ s, j))) ∨
-        ∃ u, (readsAny Can R W.there S).Ends (.stmt x.place .done) (s, k) (.fail u) := fun {r} h => by
+      (∃ vs, r = .ok vs ∧ vs.length = 1 ∧ (readsAny Can (W.Off P) R W.there S).Ends (.stmt x.place .done) (s, k) (.on (cells [x.name] [x.type] vs ++ s, j))) ∨
+        ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (.stmt x.place .done) (s, k) (.fail u) := fun {r} h => by
     rcases gives_ends (W := W) (R := Parts.under R fun _ => M) (s := s) hx.stmt (fun c hc => by rw [hbu c hc]; exact ⟨hx.sql, hx.steady⟩) h with ⟨vs, rfl, hl, h2⟩ | ⟨w, h2⟩
     · rw [hx.tables, hx.cols] at h2
       exact .inl ⟨vs, rfl, hl.trans hbl, ends_any (o := .on _) hM hj h2⟩
@@ -235,39 +255,40 @@ theorem sim_into (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n
     (hv : ∀ C, VarTypes.Sees (R.vars x.place) (Γ.inside (us.map fun u => (u.1, u.2.type)) C))
     (hW : ∀ C, (W.frozen S).Timely (Γ.inside (us.map fun u => (u.1, u.2.type)) C) (Can x.place) (fun N m => (W.frozen S).Query N m q))
     (hf : Fetches q x.value) (hx : x.Fits (Can x.place) P R Γ) :
-    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.execute e [x.name] us) (.stmt a (Flow.append (as.foldr .stmt .done) (.stmt x.place .done))) := .of fun j0 m s hm o ho => by
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.execute e [x.name] us) (.stmt a (Flow.append (as.foldr .stmt .done) (.stmt x.place .done))) := .of fun j0 m s hm o ho => by
   obtain ⟨below, _, hr'⟩ := run_below W j0
   rw [hr'] at ho
   show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append (.stmt x.place .done)) s o
-  rcases execute_enters hS hP ht he hu hd (List.nodup_cons.2 ⟨by simp, .nil⟩) hm ho with rfl | ⟨u, h3⟩ | ⟨k, vs, v, hk1, h4, h5, h6, h9, _, h2⟩
+  rcases execute_enters hS hP ht he hu hd (List.nodup_cons.2 ⟨by simp, .nil⟩) hm ho with rfl | ⟨u, h3⟩ | ⟨m1, s0, vs, v, ha0, hl0, hcalm, _, h4, h5, h6, h9, _, h2⟩
   · exact .quiet nofun id
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
   have hol : q.output.length = 1 := by simpa using congrArg List.length hf.cols
   simp only [show W.read _ _ = _ from hr _ _ _ h9, List.length_singleton, hol, Nat.one_ne_zero, ite_false, ite_true] at h2
-  refine Meets.append (L1 := fun t w => t = m.at k ∧ w = v) (t := m.at k) ⟨fun t e => by cases e; exact .inl ⟨v, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv' => ?_
+  refine Meets.lag ?_ hl0
+  refine Meets.append (L1 := fun t w => t = m1 ∧ w = v) (t := m1) ⟨fun t e => by cases e; exact .inl ⟨v, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv' => ?_
   obtain ⟨_, rfl⟩ := hv'
-  obtain ⟨j, N, hj, hN, ⟨r, h7, h8⟩ | ⟨_, rfl⟩⟩ := h2
+  obtain ⟨m2, N, hj, hN, ⟨r, h7, h8⟩ | ⟨_, rfl⟩⟩ := h2
   rotate_left
   · exact .quiet nofun id
-  have h10 : Like W S P wr _ (((m.at k).at j).enter (usingVars us vs)) v.1 := h9.at j
-  have h6j := h6.at j
+  obtain ⟨st, hl1, h6j, h10, hpast, hcalm'⟩ := Like.both h6 h9 h5 hcalm hj
+  refine Meets.lag (s0 := (st, m2.clock)) ?_ hl1
   have hh : Holds Γ.vars [x.name] [(x.type, x.limit)] := ⟨hx.var, trivial⟩
   obtain ⟨xs, hx1, hx2⟩ := h6j.found hh
   obtain ⟨y0, rfl⟩ : ∃ y, xs = [y] := List.length_eq_one_iff.1 (by simpa using congrArg List.length hx2)
   obtain ⟨M, hM, h11⟩ := hW _ _ N h10.zone h10.saved h10.funs hN
-  have read : ∀ {r}, W.Query N (((m.at k).at j).enter (usingVars us vs)) q r → Stmt.Ev (M.reading (v.1.values (R.vars x.place))) (v.1.tables (S M)) q r := fun {r} h7 => by
+  have read : ∀ {r}, W.Query N (m2.enter (usingVars us vs)) q r → Stmt.Ev (M.reading (st.values (R.vars x.place))) (st.tables (S M)) q r := fun {r} h7 => by
     rw [query_same hS h10.wrote hq] at h7
     have h12 : (W.frozen S).Query M _ q r := h11 r h7
     rw [← query_same hS h10.wrote hq] at h12
     exact h10.query hS (hv _) hP hq h12
-  obtain ⟨g1, g2⟩ := hx.ends (W := W) (S := S) (s := v.1) (Memory.later h5 hj).1 hM
-  have good : ∀ {w y}, Expr.Ev (M.reading (v.1.values (R.vars x.place))) (.mk (v.1.tables (S M)) []) .empty .empty x.value (.ok w) → Kept x.type x.limit w y → y.map (fun v => [v]) = r →
-      Meets (Level W S P wr Γ) (readsAny Can R W.there S) (.stmt x.place .done) v o := fun {w y} h1 h2 h3 => by
+  obtain ⟨g1, g2⟩ := hx.ends (W := W) (S := S) (s := st) (Nat.le_refl m2.clock) hM
+  have good : ∀ {w y}, Expr.Ev (M.reading (st.values (R.vars x.place))) (.mk (st.tables (S M)) []) .empty .empty x.value (.ok w) → Kept x.type x.limit w y → y.map (fun v => [v]) = r →
+      Meets (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.stmt x.place .done) (st, m2.clock) o := fun {w y} h1 h2 h3 => by
     rcases g1 w y h1 h2 with ⟨z, rfl, h4⟩ | h4
     · subst h3; cases h8
       refine ⟨fun t e => ?_, fun h => h.elim⟩
       cases e
-      exact .inl ⟨_, h4, h6j.puts (by simp) (hh.typed (cs := [⟨default, "", "", x.type⟩]) rfl) (by simpa using hx.own) rfl, (⟨Nat.le_refl _, (Memory.later h5 hj).2⟩ : ((m.at k).at j).Past _)⟩
+      exact .inl ⟨_, h4, Like.level (s := (_, m2.clock)) (h6j.puts (by simp) (hh.typed (cs := [⟨default, "", "", x.type⟩]) rfl) (by simpa using hx.own) rfl) hpast hcalm'⟩
     · exact .fail h4
   obtain ⟨y, h12, h13⟩ := h7
   match y, h12, h13 with
@@ -275,7 +296,7 @@ theorem sim_into (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n
   | some (.error y), h12, h13 => exact .fail (g2 _ (hf.error (read h12)))
   | some (.ok []), h12, h13 =>
     simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true, Prod.mk.injEq] at hx2
-    have h13 : Held ((m.at k).at j) [x.name] [none] (some r) := h13
+    have h13 : Held m2 [x.name] [none] (some r) := h13
     simp only [Held, hx1] at h13
     obtain ⟨zs, h14, h15⟩ := h13
     match zs, h14 with
@@ -346,8 +367,8 @@ theorem Taken.subquery {s : Scan} {p : Tree.Held} {t : Ty} (h : s.isHeld p = tru
 theorem receivers_end {j : Nat} {K : State → Prop} : ∀ {rs : List (Receiver α)}, (∀ x ∈ rs, x.Fits (Can x.place) P R Γ ∧ ∃ M, Can x.place j M) → (∀ x ∈ rs, ∀ s c, K s → K ((x.name, c) :: s)) →
     ∀ {ws : List Value} {ys : List (Except Err Value)}, Each (fun (x : Receiver α) w => ∀ M V s, K s → Expr.Ev (M.reading V) (.mk (s.tables (S M)) []) .empty .empty x.value (.ok w)) rs ws →
       Each (fun (x : Receiver α × Value) y => Kept x.1.type x.1.limit x.2 y) (rs.zip ws) ys → ∀ {m : Memory} {s : State} {k : Nat}, k ≤ j → K s → Like W S P wr Γ m s →
-        (∃ zs s' k', ys = zs.map .ok ∧ k' ≤ j ∧ (readsAny Can R W.there S).Ends (rs.foldr (fun x f => .stmt x.place f) .done) (s, k) (.on (s', k')) ∧ Like W S P wr Γ (m.put ((rs.map (·.name)).zip zs)) s') ∨
-          ∃ u, (readsAny Can R W.there S).Ends (rs.foldr (fun x f => .stmt x.place f) .done) (s, k) (.fail u)
+        (∃ zs s' k', ys = zs.map .ok ∧ k' ≤ j ∧ (readsAny Can (W.Off P) R W.there S).Ends (rs.foldr (fun x f => .stmt x.place f) .done) (s, k) (.on (s', k')) ∧ Like W S P wr Γ (m.put ((rs.map (·.name)).zip zs)) s') ∨
+          ∃ u, (readsAny Can (W.Off P) R W.there S).Ends (rs.foldr (fun x f => .stmt x.place f) .done) (s, k) (.fail u)
   | [], _, _, [], [], _, _, m, s, k, hk, _, hl => .inl ⟨[], s, k, rfl, hk, rfl, hl⟩
   | x :: rs, h, hK, w :: ws, y :: ys, ⟨h1, h2⟩, ⟨h3, h4⟩, m, s, k, hk, hs, hl => by
     obtain ⟨hx, M, hM⟩ := h x List.mem_cons_self
@@ -467,24 +488,25 @@ theorem sim_intos (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M 
     (hty' : q'.types = (rs.map (·.type)).filterMap Ty.sql?) (hn : P n = true) (hnv : n ∉ Γ.vars.map (·.1)) (h0 : rs ≠ []) (hnd : (rs.map (·.name)).Nodup)
     (hx : ∀ x ∈ rs, x.Fits (Can x.place) P R Γ ∧ heldIn x.type = x.type ∧ ∀ C, W.Timely (Γ.inside (us.map fun u => (u.1, u.2.type)) C) (Can x.place) (fun _ _ (_ : Unit) => False))
     (hf : ∀ i x, rs[i]? = some x → Taken n rs.length i x.value) :
-    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.execute e (rs.map (·.name)) us)
+    Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.execute e (rs.map (·.name)) us)
       (.stmt a (Flow.append (as.foldr .stmt .done) (.stmt d (rs.foldr (fun x f => .stmt x.place f) .done)))) := .of fun j0 m s hm o ho => by
   obtain ⟨below, _, hr'⟩ := run_below W j0
   rw [hr'] at ho
   show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append ((Flow.stmt d .done).append (rs.foldr (fun x f => .stmt x.place f) .done))) s o
-  rcases execute_enters hS hP ht he hu hd hnd hm ho with rfl | ⟨u, h3⟩ | ⟨k, vs, v, hk1, h4, h5, h6, h9, _, h2⟩
+  rcases execute_enters hS hP ht he hu hd hnd hm ho with rfl | ⟨u, h3⟩ | ⟨m1, s0, vs, v, ha0, hl0, hcalm, _, h4, h5, h6, h9, _, h2⟩
   · exact .quiet nofun id
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
   have hol : (rs.map (·.name)).length = q.output.length := by simpa using (congrArg List.length hty).symm
   have h0' : ¬ (rs.map (·.name)).length = 0 := by simpa using h0
   simp only [show W.read _ _ = _ from hr _ _ _ h9, ite_eq_right h0', ite_eq_left hol] at h2
-  refine Meets.append (L1 := fun t w => t = m.at k ∧ w = v) (t := m.at k) ⟨fun t e => by cases e; exact .inl ⟨v, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv' => ?_
+  refine Meets.lag ?_ hl0
+  refine Meets.append (L1 := fun t w => t = m1 ∧ w = v) (t := m1) ⟨fun t e => by cases e; exact .inl ⟨v, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv' => ?_
   obtain ⟨_, rfl⟩ := hv'
-  obtain ⟨j, N, hj, hN, ⟨r, h7, h8⟩ | ⟨_, rfl⟩⟩ := h2
+  obtain ⟨m2, N, hj, hN, ⟨r, h7, h8⟩ | ⟨_, rfl⟩⟩ := h2
   rotate_left
   · exact .quiet nofun id
-  have h10 : Like W S P wr _ (((m.at k).at j).enter (usingVars us vs)) v.1 := h9.at j
-  have h6j := h6.at j
+  obtain ⟨st, hl1, h6j, h10, hpast, hcalm'⟩ := Like.both h6 h9 h5 hcalm hj
+  refine Meets.lag (s0 := (st, m2.clock)) ?_ hl1
   have hh : Holds Γ.vars (rs.map (·.name)) (rs.map fun x => (x.type, x.limit)) := by
     have : ∀ l : List (Receiver α), (∀ x ∈ l, x ∈ rs) → Holds Γ.vars (l.map (·.name)) (l.map fun x => (x.type, x.limit)) := by
       intro l
@@ -494,10 +516,10 @@ theorem sim_intos (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M 
     exact this rs fun _ h => h
   obtain ⟨xs, hx1, hx2⟩ := h6j.found hh
   obtain ⟨M, hM, h11⟩ := hW _ _ N h10.zone h10.saved h10.funs hN
-  have can : ∀ x ∈ rs, x.Fits (Can x.place) P R Γ ∧ ∃ M, Can x.place ((m.at k).at j).clock M := fun x hm => by
+  have can : ∀ x ∈ rs, x.Fits (Can x.place) P R Γ ∧ ∃ M, Can x.place m2.clock M := fun x hm => by
     obtain ⟨M, hM, _⟩ := (hx x hm).2.2 _ _ N h10.zone h10.saved h10.funs hN
     exact ⟨(hx x hm).1, M, hM⟩
-  have read : ∀ {r}, W.Query N (((m.at k).at j).enter (usingVars us vs)) q r → Stmt.Ev (M.reading (v.1.values (R.vars d))) (v.1.tables (S M)) q' r := fun {r} h7 => by
+  have read : ∀ {r}, W.Query N (m2.enter (usingVars us vs)) q r → Stmt.Ev (M.reading (st.values (R.vars d))) (st.tables (S M)) q' r := fun {r} h7 => by
     rw [query_same hS h10.wrote hq] at h7
     have h12 : (W.frozen S).Query M _ q r := h11 r h7
     rw [← query_same hS h10.wrote hq] at h12
@@ -507,29 +529,29 @@ theorem sim_intos (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M 
       rw [show (q'.output.map (·.2.id)) = _ from hq'.2]; exact h2
     | err h => exact .err (hq'.1 ▸ h)
   -- the temporary table
-  have made : ∀ {rows}, Stmt.Ev (M.reading (v.1.values (R.vars d))) (v.1.tables (S M)) q' (.ok rows) → ∀ {rows'}, stored q'.types rows = .ok rows' →
-      (readsAny Can R W.there S).Ends (.stmt d .done) v (.on ((n, some rows') :: v.1, ((m.at k).at j).clock)) := fun {rows} h {rows'} hw => by
-    refine ends_any (o := .on _) hM (Memory.later h5 hj).1 (ends_stmt.2 ?_)
+  have made : ∀ {rows}, Stmt.Ev (M.reading (st.values (R.vars d))) (st.tables (S M)) q' (.ok rows) → ∀ {rows'}, stored q'.types rows = .ok rows' →
+      (readsAny Can (W.Off P) R W.there S).Ends (.stmt d .done) (st, m2.clock) (.on ((n, some rows') :: st, m2.clock)) := fun {rows} h {rows'} hw => by
+    refine ends_any (o := .on _) hM (Nat.le_refl m2.clock) (ends_stmt.2 ?_)
     show Original.Step _ _ _ _ _ (R.stmt d) _
     rw [hs]; exact .other (Step.Ev.run (c := .create n .replace p q') (rs := [rows']) (.inl rfl) (.create ⟨_, h, hw.symm⟩))
-  have bad : ∀ {y}, Put q'.types (Stmt.Ev (M.reading (v.1.values (R.vars d))) (v.1.tables (S M)) q') (.error y) →
-      ∃ u, (readsAny Can R W.there S).Ends ((Flow.stmt d .done).append (rs.foldr (fun x f => .stmt x.place f) .done)) v (.fail u) := fun {y} h => by
-    refine ⟨_, Walk.ends_append.2 (.inl ⟨(v.1, ((m.at k).at j).clock), rfl, ends_any (o := .fail v.1) hM (Memory.later h5 hj).1 (ends_stmt.2 ⟨rfl, .inl ⟨y, ?_⟩⟩)⟩)⟩
+  have bad : ∀ {y}, Put q'.types (Stmt.Ev (M.reading (st.values (R.vars d))) (st.tables (S M)) q') (.error y) →
+      ∃ u, (readsAny Can (W.Off P) R W.there S).Ends ((Flow.stmt d .done).append (rs.foldr (fun x f => .stmt x.place f) .done)) (st, m2.clock) (.fail u) := fun {y} h => by
+    refine ⟨_, Walk.ends_append.2 (.inl ⟨(st, m2.clock), rfl, ends_any (o := .fail st) hM (Nat.le_refl m2.clock) (ends_stmt.2 ⟨rfl, .inl ⟨y, ?_⟩⟩)⟩)⟩
     show Original.Step _ _ _ _ _ (R.stmt d) _
     rw [hs]; exact .other (.fail (.inl rfl) (.createErr h))
   have hnr : ∀ x ∈ rs, n ≠ x.name := fun x hm e => hnv (e ▸ List.mem_map_of_mem (f := fun x : String × Ty × Core.Conv => x.1) (hx x hm).1.var)
   -- what follows, once the table is there
   have next : ∀ {rows' : List (List Value)} {ws : List Value} {ys : List (Except Err Value)}, (∀ r ∈ rows', r.length = rs.length) →
-      (readsAny Can R W.there S).Ends (.stmt d .done) v (.on ((n, some rows') :: v.1, ((m.at k).at j).clock)) →
+      (readsAny Can (W.Off P) R W.there S).Ends (.stmt d .done) (st, m2.clock) (.on ((n, some rows') :: st, m2.clock)) →
       Each (fun (x : Receiver α) w => ∀ M (T : Tables), T n (.ok (rows'.map store)) → Expr.Ev M (.mk T []) .empty .empty x.value (.ok w)) rs ws →
       Each (fun (x : Receiver α × Value) y => Kept x.1.type x.1.limit x.2 y) (rs.zip ws) ys → (∀ zs, ys = zs.map .ok → r = .ok zs) →
-      Meets (Level W S P wr Γ) (readsAny Can R W.there S) ((Flow.stmt d .done).append (rs.foldr (fun x f => .stmt x.place f) .done)) v o := fun {rows' ws ys} _ h1 h2 h3 h12 => by
-    rcases receivers_end (W := W) (S := S) (P := P) (wr := wr) (Can := Can) (R := R) (j := ((m.at k).at j).clock) (K := fun s => s.lookup n = some (some rows')) can (fun x hm s c h => by rw [List.lookup_cons, beq_false_of_ne (hnr x hm)]; exact h)
-      (Each.mono (fun x w h M V s hs => h _ _ (by unfold State.tables; rw [hs])) h2) h3 (s := (n, some rows') :: v.1) (Nat.le_refl _) (by simp) (h6j.beside hn hnv) with ⟨zs, s', k', h13, h14, h15, h16⟩ | ⟨u, h13⟩
+      Meets (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) ((Flow.stmt d .done).append (rs.foldr (fun x f => .stmt x.place f) .done)) (st, m2.clock) o := fun {rows' ws ys} _ h1 h2 h3 h12 => by
+    rcases receivers_end (W := W) (S := S) (P := P) (wr := wr) (Can := Can) (R := R) (j := m2.clock) (K := fun s => s.lookup n = some (some rows')) can (fun x hm s c h => by rw [List.lookup_cons, beq_false_of_ne (hnr x hm)]; exact h)
+      (Each.mono (fun x w h M V s hs => h _ _ (by unfold State.tables; rw [hs])) h2) h3 (s := (n, some rows') :: st) (Nat.le_refl _) (by simp) (h6j.beside hn hnv) with ⟨zs, s', k', h13, h14, h15, h16⟩ | ⟨u, h13⟩
     · cases h12 zs h13; cases h8
       refine ⟨fun t e => ?_, fun h => h.elim⟩
       cases e
-      exact .inl ⟨_, Walk.ends_append.2 (.inr ⟨_, h1, h15⟩), h16, (⟨h14, (Memory.later h5 hj).2⟩ : ((m.at k).at j).Past _)⟩
+      exact .inl ⟨_, Walk.ends_append.2 (.inr ⟨_, h1, h15⟩), Like.level (s := (s', k')) h16 ⟨h14, hpast.2⟩ hcalm'⟩
     · exact .fail ⟨u, Walk.ends_append.2 (.inr ⟨_, h1, h13⟩)⟩
   have indexed : ∀ {Q : Receiver α → Value → Prop} {l : List (Receiver α)} {ws : List Value}, ws.length = l.length → (∀ (i : Nat) (x : Receiver α) (w : Value), l[i]? = some x → ws[i]? = some w → Q x w) → Each Q l ws := by
     intro Q l
@@ -541,7 +563,7 @@ theorem sim_intos (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M 
   | none, _, h13 => cases h13
   | some (.error y), h12, h13 => exact .fail (bad ⟨_, read h12, rfl⟩)
   | some (.ok []), h12, h13 =>
-    have h13 : Held ((m.at k).at j) (rs.map (·.name)) ((rs.map (·.name)).map fun _ => none) (some r) := h13
+    have h13 : Held m2 (rs.map (·.name)) ((rs.map (·.name)).map fun _ => none) (some r) := h13
     simp only [Held, hx1] at h13
     obtain ⟨zs, h14, h15⟩ := h13
     obtain ⟨ys, h16, h17⟩ := held_kept (rs := rs) hx2 (by simpa [Function.comp_def] using h14)
@@ -587,9 +609,9 @@ theorem sim_intos (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M 
       obtain ⟨x, rs', hrs⟩ := List.exists_cons_of_ne_nil h0
       have hm : x ∈ rs := hrs ▸ List.mem_cons_self
       obtain ⟨M', hM'⟩ := (can x hm).2
-      obtain ⟨e, h21⟩ := (hf 0 x (by rw [hrs]; rfl) (M'.reading (State.values (R.vars x.place) ((n, some rows') :: v.1))) (State.tables (S M') ((n, some rows') :: v.1)) rows' (by simp [State.tables]) h20).2.2 (by rw [h19]; simp)
+      obtain ⟨e, h21⟩ := (hf 0 x (by rw [hrs]; rfl) (M'.reading (State.values (R.vars x.place) ((n, some rows') :: st))) (State.tables (S M') ((n, some rows') :: st)) rows' (by simp [State.tables]) h20).2.2 (by rw [h19]; simp)
       obtain ⟨u, h22⟩ := ((can x hm).1.ends (W := W) (S := S) (Nat.le_refl _) hM').2 e h21
-      have h23 : (readsAny Can R W.there S).Ends ((Flow.stmt x.place .done).append (rs'.foldr (fun x f => .stmt x.place f) .done)) ((n, some rows') :: v.1, ((m.at k).at j).clock) (.fail u) :=
+      have h23 : (readsAny Can (W.Off P) R W.there S).Ends ((Flow.stmt x.place .done).append (rs'.foldr (fun x f => .stmt x.place f) .done)) ((n, some rows') :: st, m2.clock) (.fail u) :=
         Walk.ends_append.2 (.inl ⟨u, rfl, h22⟩)
       exact .fail ⟨u, Walk.ends_append.2 (.inr ⟨_, made h1 hw, by rw [hrs]; exact h23⟩)⟩
 
