@@ -1006,7 +1006,7 @@ theorem Free.same {names : List String} {ds : Descriptors} {rs : List Response} 
 * `said` — 前後の文が書くほかのテーブルについて外で確認することが、`done` のそれぞれの記録にある
 * `ordered` — ノードの使う関数、手続き、モデルを、順の決まらないプロジェクトの要素が作らない -/
 structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Delivered) (done : List Done) : Prop where
-  fits : ∃ cs, crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map (fun x => (x.name, x.stage)) ∧
+  fits : ∃ cs, crossFault? f.static.drops f.static.files f.static.report.reading.besides f.static.content.nodes f.contracts done cs = none ∧ d.nodes.map (fun n => (n.name, n.stage)) = cs.map (fun x => (x.name, x.stage)) ∧
     cachedFault? (f.static.sources.map (·.table)) done cs = none ∧ d.trees = done.map (fun e => (e.raw.name, e.source)) ∧ ∀ t ∈ d.inputs, t ∈ f.static.sources ∨ ∃ e ∈ done, t ∈ e.outer
   taken : takenPremises done ⊆ d.statementPremises
   opened : openPremises f.static.files done ⊆ d.statementPremises

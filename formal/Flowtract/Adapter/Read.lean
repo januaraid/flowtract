@@ -169,12 +169,12 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
   let procs := knownProcedures names made r.writers
   let unread := (r.writers.flatMap fun w => w.keysUnread names made procs).eraseDups
   let keys := (byEntry.map (·.2)).eraseDups
-  (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map fun n =>
+  (besideNodes (r.besides.map (·.1)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map fun n =>
     (n.withKeys byEntry unread keys r.extraction.content.nodes).withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての
 警告（`makerWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
-読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。 -/
+読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。ツールがノードのほかに作るもの（`Reading.besides`）と同じ名前のテーブルは、加えない。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。 -/
 def Reading.linked (r : Reading) : Reading :=
   let nodes := r.linkedNodes
   { r with extraction := { r.extraction with content := { r.extraction.content with nodes, sources := besideSources r.extraction.content.sources nodes } }

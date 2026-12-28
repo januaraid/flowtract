@@ -794,7 +794,7 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
       ∀ e ∈ done, queryOnly e.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw ∧
         ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw path) 0 before texts z →
-            NamesKind (d.treeDecls f.contracts).env (kindOf? f.static.content.nodes done) (otherThan? f.static.content.nodes done) z := by
+            NamesKind (d.treeDecls f.contracts).env (kindOf? f.static.report.reading.besides f.static.content.nodes done) (otherThan? f.static.content.nodes done) z := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq => ?_⟩
   obtain ⟨tables, h1, h2⟩ := hd.scripts he hq
@@ -822,7 +822,8 @@ beside it, and what another node makes.
 ビューのノードの前に `DROP TABLE IF EXISTS` を送るフックは、渡されない。
 初めの実行では成功しても、次の実行からは、いつも失敗するからである。
 
-述べていないこと: プロジェクトが作らない名前と、種類の分からない名前のもの。プロジェクトの外の誰かが、その名前に別の種類のものを置いていないこと。途中で失敗した実行が残したもの。
+述べていないこと: `kindOf?` が種類を答えない名前のもの。それは、宣言されたソース、依存閉包の外の操作が作るもの、Dataform のアサーション、読み取りが種類を知らないノード、プロジェクトの
+どこにも無い名前である。プロジェクトの外の誰かが、その名前に別の種類のものを置いていないこと。途中で失敗した実行が残したもの。どちらも、文が成功することを確かめる前提が挙げる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -848,7 +849,7 @@ theorem step_drops {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
         ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw path) 0 before texts z → ∀ ddl object quiet name mode joined, z.item.kind = .statement ddl →
             z.item.raw (d.treeDecls f.contracts).env z.before z.answer = .ok (.drop object quiet name mode, joined) →
-              ∀ k, kindOf? f.static.content.nodes done (GoogleSql.Tree.pathName name) = some k → dropOn object (quiet.getD false) (some k) = some none := by
+              ∀ k, kindOf? f.static.report.reading.besides f.static.content.nodes done (GoogleSql.Tree.pathName name) = some k → dropOn object (quiet.getD false) (some k) = some none := by
   obtain ⟨f, ds, done, h1, h2, h3, h4⟩ := step_kinds h
   refine ⟨f, ds, done, h1, h2, h3, fun e he hq => ?_⟩
   obtain ⟨tables, h5, h6⟩ := h4 e he hq

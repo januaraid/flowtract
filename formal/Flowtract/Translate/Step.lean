@@ -1700,6 +1700,11 @@ def keepsOwn (n : RawNode) (cs : List GoogleSql.Tree.Command) : Bool :=
 /-- **An operation that makes a logical view.** Nothing but the query of the view may be left of its statements, as for a view with other SQL beside it (`viewStep`): what a view shows is
 computed by every statement that reads it, and what the operation does is done once.
 
+`operationPlaced` is not asked here. It looks at the places after the statements, for tables that a statement makes, changes or drops: there the rows that go have to be taken away by a statement of
+their own. Nothing of the kind passes this step: no statement writes a table (`Script.outside`), none sets an expiration (`s.fading`), and what is left is one query. All that an expiration can do to
+it is to take rows out of the scans of its query, and `operationCommands` writes that into every scan of a table declared with one. No theorem says that this is enough for the view
+(`Translate.step_meanwhile` leaves it out).
+
 意味: ビューを作る操作を、読み終える。`cs` は文の並び、`s` は、文の後に見えるもの。ビューのほかに、実行する文や、行を持たないものが残れば断る。 -/
 def shownStep (sha : ByteArray → String) (ages : List Schema.Table) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned) (start : Start)
     (cs : List GoogleSql.Tree.Command) (s : GoogleSql.Tree.Scope) (ex : List Exchange) : M Looked :=
@@ -3253,13 +3258,20 @@ when the object is of another kind.
 
 All these statements are refused where the project says which kind the object is; elsewhere the premise names the kind. -/
 
-/-- 意味: `name` という名前で、実行の後に在るものの、プロジェクトから分かる種類。`nodes` は、依存閉包の外のものも含む、プロジェクトのノード。操作については、読み終えた文（`done`）が残すものによる。分からなければ「なし」。 -/
-def kindOf? (nodes : List RawNode) (done : List Done) (name : String) : Option String :=
-  match (nodes.find? (·.name == name)).bind fun n => match n.kind with
-    | .view => some "VIEW"
-    | .materializedView => some "MATERIALIZED VIEW"
-    | .table | .incremental => some "TABLE"
-    | .operation | .other _ => none with
+/-- A snapshot and a table of a Python model that the reading does not support keep the kind the artifact gives them; they are tables all the same.
+
+意味: 種別 `k` のノードが、自分の名前に残すものの種類の、文での書き方。種別だけからは分からなければ「なし」（操作、Dataform のアサーションなど）。 -/
+def kindSaid? : Dependency.NodeKind → Option String
+  | .view => some "VIEW"
+  | .materializedView => some "MATERIALIZED VIEW"
+  | .table | .incremental => some "TABLE"
+  | .other k => if k == "snapshot" || k.startsWith "model/table/" || k.startsWith "model/incremental/" then some "TABLE" else none
+  | .operation => none
+
+/-- 意味: `name` という名前で、実行の後に在るものの、プロジェクトから分かる種類。`besides` は、ツールがノードのほかに作るもの（`Adapter.Reading.besides`）。`nodes` は、依存閉包の外のものも含む、プロジェクトのノード。
+操作については、読み終えた文（`done`）が残すものによる。分からなければ「なし」。 -/
+def kindOf? (besides : List (String × String)) (nodes : List RawNode) (done : List Done) (name : String) : Option String :=
+  match ((nodes.find? (·.name == name)).bind (kindSaid? ·.kind)).or (besides.lookup name) with
   | some k => some k
   | none =>
     if done.any fun d => d.raw.name == name && d.raw.kind == .operation && (filesOf? name d.source).isSome then some "EXTERNAL TABLE"
@@ -3272,8 +3284,8 @@ def otherThan? (nodes : List RawNode) (done : List Done) (m : String) : Option S
   (nodes.filterMap ownName? ++ (done.flatMap (·.leaves.map (·.name))).filter (·.toList.contains '.')).find? (GoogleSql.mayName · m)
 
 /-- 意味: 文が、対象を、プロジェクトから分かる種類と違う種類で呼ぶために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
-def kindFault? (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
-  done.findSome? fun d => d.kinds.findSome? fun x => (((kindOf? nodes done x.1).filter (· != x.2)).map fun k =>
+def kindFault? (besides : List (String × String)) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => d.kinds.findSome? fun x => (((kindOf? besides nodes done x.1).filter (· != x.2)).map fun k =>
     (d.raw.name, "a statement for another kind of object", x.2 ++ " " ++ x.1 ++ ": the project makes it a " ++ k ++ ", and that is what the statement meets, at the latest in the run after the first. " ++
       "DROP " ++ x.2 ++ " fails on a " ++ k ++ ", also with IF EXISTS; CREATE does not take the place of another kind; for GRANT and ALTER the documentation does not say that BigQuery accepts them. " ++
       "Write the statement for a " ++ k ++ ", or take it out; to change the kind of what is there, drop it once, outside the pipeline" ++
@@ -3291,12 +3303,13 @@ DROP、GRANT、ALTER、索引の文と、ビュー、外部テーブル、モデ
 述べていないこと: ノードの種類が、BigQuery にあるもののとおりであること。
 
 変数:
+* `besides` — ツールがノードのほかに作るものの名前と種類。例: `p.mart.orders` と `VIEW`
 * `nodes` — プロジェクトのノード
 * `done` — 読み終えたノード
 * `d` — その 1 つ
 * `x` — 対象の名前と、文に書かれた種類。例: `p.d.t` と `VIEW` -/
-theorem kinds_sound {nodes : List RawNode} {done : List Done} (h : kindFault? nodes done = none) {d : Done} (hd : d ∈ done) {x : String × String}
-    (hx : x ∈ d.kinds) : (∀ k, kindOf? nodes done x.1 = some k → x.2 = k) ∧ (x.2 = "MODEL" → otherThan? nodes done x.1 = none) := by
+theorem kinds_sound {besides : List (String × String)} {nodes : List RawNode} {done : List Done} (h : kindFault? besides nodes done = none) {d : Done} (hd : d ∈ done) {x : String × String}
+    (hx : x ∈ d.kinds) : (∀ k, kindOf? besides nodes done x.1 = some k → x.2 = k) ∧ (x.2 = "MODEL" → otherThan? nodes done x.1 = none) := by
   obtain ⟨h1, h2⟩ := Option.or_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) x hx)
   refine ⟨fun k hk => ?_, fun e => ?_⟩
   · rw [hk] at h1
@@ -3593,10 +3606,10 @@ def openFault? (done : List Done) : Option (String × String × String) :=
         (x.raw.name, "SQL", "it reads " ++ d.raw.name ++ ", which demands a partition filter (require_partition_filter), at a place with no condition on the partitioning column, so that BigQuery refuses the query. "
           ++ "Write a condition on the partitioning column" ++ (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " there")
 
-/-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
+/-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`besides` は、ツールがノードのほかに作るもの、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
-def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((modelFault? done).or (keyFault? done)))
+def crossFault? (drops : Bool) (files : List String) (besides : List (String × String)) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? besides nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((modelFault? done).or (keyFault? done)))
 
 /-! ### What a node uses is made before it -/
 
@@ -3760,7 +3773,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
           (pastFault? (usedInputs f p.done ++ p.done.flatMap fun d => leftTables d.raw.name d.source) (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or ((crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts p.done cs).or (makerFault? f.static.report.reading.writers f.static.content.nodes p.done)) with
+        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or ((crossFault? f.static.drops f.static.files f.static.report.reading.besides f.static.content.nodes f.contracts p.done cs).or (makerFault? f.static.report.reading.writers f.static.content.nodes p.done)) with
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs

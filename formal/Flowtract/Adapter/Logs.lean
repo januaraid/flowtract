@@ -857,7 +857,7 @@ example : ["drop schema p.other cascade", "drop schema p.log; select 1 as cascad
 example : ["repeat call p.x.f(); until true end repeat", "if true then execute immediate 'x'; end if", "select 'open", "alter table p.l.c rename to d"].all fun t => { name := "m", texts := [t] : Writer }.unclear := by
   decide +kernel
 
-/-- 意味: 書くテーブル `t` の名前が、紛らわしくないこと。`taken` は、プロジェクトのノードと、ツールの途中のテーブルと、ツールが読み込むファイルのテーブルの名前、`others` は、
+/-- 意味: 書くテーブル `t` の名前が、紛らわしくないこと。`taken` は、プロジェクトのノードと、ツールの途中のテーブルと、ツールがノードのほかに作るもの（読み込むファイルのテーブルと、最新の版のためのビュー）の名前、`others` は、
 宣言されたソースと、ほかのノードの書くテーブルの名前。`others` にある名前と同じなら、大文字と小文字まで同じであること。 -/
 def clearName (taken others : List String) (t : String) : Bool :=
   !taken.any (sameName t) && others.all fun s => !sameName t s || s == t
@@ -892,8 +892,8 @@ def writersBeside (writers : List Writer) (nodes : List RawNode) (closure : List
 
 /-- **The nodes, with the tables that their statements write beside their own.**
 
-意味: ノードのそれぞれに、前後の文が書くほかのテーブル（`RawNode.beside`）を加えたもの。前の内容が要るものは、依存先にも加える。`files` は、ツールが読み込む
-ファイルのテーブル、`sources` は、宣言されたソース、`writers` は、成果物のすべての要素が送る SQL。名前が紛らわしいものは加えないので、変換が断る。 -/
+意味: ノードのそれぞれに、前後の文が書くほかのテーブル（`RawNode.beside`）を加えたもの。前の内容が要るものは、依存先にも加える。`files` は、ツールがノードのほかに作るもの（読み込む
+ファイルのテーブルと、最新の版のためのビュー。`Reading.besides`）の名前、`sources` は、宣言されたソース、`writers` は、成果物のすべての要素が送る SQL。名前が紛らわしいものは加えないので、変換が断る。 -/
 def besideNodes (files sources : List String) (writers : List Writer) (nodes : List RawNode) : List RawNode :=
   let written := nodes.map fun n => (n, n.writesBeside)
   if written.all (·.2.isEmpty) then nodes else

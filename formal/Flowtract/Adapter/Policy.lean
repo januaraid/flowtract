@@ -938,6 +938,9 @@ structure Reading where
 /-- 意味: プロジェクトの要素でありながら、入力テーブルとして読むものの名前。dbt のシードと、Dataform の無効なテーブル。 -/
 def Reading.projectInputs (r : Reading) : List String := r.fileTables.map (·.name) ++ r.restingTables
 
+/-- 意味: ノードのほかに、プロジェクトのためにツールが作るものの名前と、その種類の、文での書き方。最新の版のためのビュー（`pointers`）と、ファイルから読み込むテーブル（`fileTables`）。例: `p.mart.orders` と `VIEW`。 -/
+def Reading.besides (r : Reading) : List (String × String) := r.pointers.map (·.1, "VIEW") ++ r.fileTables.map (·.name, "TABLE")
+
 /-- 意味: 成果物に書かれた実行先から決まる、SQL の方言と実行エンジン。`bigquery` なら方言は
 `googlesql`、エンジンは `bigquery`。それ以外の実行先では、方言は決められないので空とし、
 エンジンは書かれたままとする（どの組合せとも一致しないので、処理は進まない）。成果物に書かれて

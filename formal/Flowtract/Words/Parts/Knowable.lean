@@ -160,8 +160,10 @@ reading_phrase knDrops (s : Translate.Static) : "{s}のツールが、分割か�
 reading_phrase knExpects (b : Bool) (d : Translate.Done) : "{d}のスクリプトが、始まるときに在るテーブルについて求める、分割とクラスタ化の一覧（分割の違う自分のテーブルを、ツールが先に消すか：{b}）" note "前の内容を持ち越すノードでは、自分のテーブルのものも入る。ツールが先に消し、その前に何も送らないなら、自分のテーブルを置き換える文のものは入らない。" := d.expects b
 reading_phrase knSplitFault (b : Bool) (ds : List Translate.Done) : "ノード{ds}のどれかが、どれかのノードが次の実行の始まりに求めるものと違うか、実行ごとに違いうる、分割かクラスタ化のテーブルを残すときの、断る理由（分割の違う自分のテーブルを、ツールが先に消すか：{b}）" note "無ければ値なし。" := Translate.splitFault? b ds
 reading_phrase knKinds (d : Translate.Done) : "{d}のスクリプトの DROP、GRANT、ALTER、索引の文と、ビュー、外部テーブル、モデルを作る文の、対象の名前と、文に書かれた種類の並び" := d.kinds
-reading_phrase knKindOf (ns : List Adapter.RawNode) (ds : List Translate.Done) (s : String) : "プロジェクトのノード{ns}と、変換したノード{ds}から分かる、{s}の種類（テーブル、ビュー、マテリアライズドビュー、外部テーブル、モデル）" note "分からなければ値なし。" := Translate.kindOf? ns ds s
-reading_phrase knKindFault (ns : List Adapter.RawNode) (ds : List Translate.Done) : "ノード{ds}のどれかが、対象を、プロジェクトのノード{ns}から分かる種類と違う種類で呼ぶ文（DROP、GRANT、ALTER など）を持つときの、断る理由" note "無ければ値なし。" := Translate.kindFault? ns ds
+reading_phrase knKindSaid (k : Dependency.NodeKind) : "種別{k}のノードが、自分の名前に残すものの種類の、文での書き方" note "種別だけからは分からなければ値なし。" := Translate.kindSaid? k
+reading_phrase knBesides (r : Adapter.Reading) : "{r}の、ノードのほかにツールが作るもの（最新の版のビューと、ファイルから読み込むテーブル）の名前と種類" := r.besides
+reading_phrase knKindOf (bs : List (String × String)) (ns : List Adapter.RawNode) (ds : List Translate.Done) (s : String) : "プロジェクトのノード{ns}と、ツールがそのほかに作るもの{bs}と、変換したノード{ds}から分かる、{s}の種類（テーブル、ビュー、マテリアライズドビュー、外部テーブル、モデル）" note "分からなければ値なし。" := Translate.kindOf? bs ns ds s
+reading_phrase knKindFault (bs : List (String × String)) (ns : List Adapter.RawNode) (ds : List Translate.Done) : "ノード{ds}のどれかが、対象を、プロジェクトのノード{ns}と、ツールがそのほかに作るもの{bs}から分かる種類と違う種類で呼ぶ文（DROP、GRANT、ALTER など）を持つときの、断る理由" note "無ければ値なし。" := Translate.kindFault? bs ns ds
 reading_phrase knOtherThan (ns : List Adapter.RawNode) (ds : List Translate.Done) (m : String) : "プロジェクトのノード{ns}と、変換したノード{ds}の、テーブルとビューの名前のうち、モデルの名前{m}と同じものを指しうるもの" note "無ければ値なし。" := Translate.otherThan? ns ds m
 reading_phrase knRounds (n : Adapter.RawNode) : "{n}のテーブルに、設定が既定の丸め方を付けるかどうか" := n.rounds
 reading_phrase knLeaves (d : Translate.Done) : "{d}のスクリプトの後に見えるテーブルと、その制限と既定の値の一覧" := d.leaves
