@@ -528,13 +528,17 @@ def targetInput {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : S
     target := t
     read := { b.template.read with options := translateOptions b.inv t }
     responses := answersFor pool C }
-  if C.any b.project.searching.contains then j.searched else j
+  -- an answer that cannot be read has ended the run before (`Session.next` reads the same ones); without the shape the call would be refused
+  if C.any b.project.searching.contains then j.searched.toOption.getD j else j
 
 theorem targetInput_project {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : String) (C : List String) :
     SameProject b.template (targetInput b pool t C) := by
   unfold targetInput StepInput.searched
   dsimp only
-  split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
+  split
+  · generalize Translate.searchesIn _ _ = r
+    cases r <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
 
 /-- 意味: 対象 `t` の変換が使う契約。プロジェクトの契約と、閉包 `C` の `VECTOR_SEARCH` の呼び出しについて作った契約。 -/
 def targetContracts {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : String) (C : List String) : List Translate.ContractDecl :=
@@ -933,15 +937,16 @@ def Session.start {sha : ByteArray → String} (b : Base sha) : Session sha × T
   | [] => s.advance
   | rs => (s.ask rs, .need rs)
 
-/-- 意味: 答えを受け取って進める。求めていない要求への答えは、道具の失敗とする。 -/
+/-- 意味: 答えを受け取って進める。求めていない要求への答えと、形を調べるときに読めない答え（`Translate.searchesOf`）は、道具の失敗とする。 -/
 def Session.next {sha : ByteArray → String} (s : Session sha) (answers : List Translate.Response) :
     Session sha × Turn :=
   match answers.find? fun a => (s.asked[a.id]?).isNone || (s.pool[a.id]?).isSome with
   | some a => (s, .failed ("an answer to the request " ++ a.id ++ ", which was not asked or was answered before"))
   | none =>
-    let made := if s.base.project.searching.isEmpty then [] else
-      (s.made ++ Translate.searchesIn s.base.template.descriptor (answers.filterMap fun a => match a.reply with | .answer 0 p => some p | _ => none)).eraseDups
-    Session.advance { s with pool := answers.foldl (fun h a => h.insert a.id a.reply) s.pool, made }
+    match if s.base.project.searching.isEmpty then .ok [] else
+      Translate.searchesIn s.base.template.descriptor (answers.filterMap fun a => match a.reply with | .answer 0 p => some p | _ => none) with
+    | .error e => (s, .failed e)
+    | .ok found => Session.advance { s with pool := answers.foldl (fun h a => h.insert a.id a.reply) s.pool, made := (s.made ++ found).eraseDups }
 
 /-- 意味: `s` から答えを受け取って到達しうる状態。 -/
 inductive Reachable {sha : ByteArray → String} (b : Base sha) : Session sha × Turn → Prop where
@@ -1003,7 +1008,9 @@ private theorem done_covers {sha : ByteArray → String} (b : Base sha) (x : Ses
       unfold Session.next
       split
       · exact ⟨ih.1, fun r hr => by cases hr⟩
-      · exact advance_covers ⟨ih.1.1, ih.1.2⟩
+      · split
+        · exact ⟨ih.1, fun r hr => by cases hr⟩
+        · exact advance_covers ⟨ih.1.1, ih.1.2⟩
   exact key.2 r hr
 
 /-- 意味: まとめた診断 `u` のもとになった診断 `ss`。どれも、`u` と同じ名前のノードか、`u` のビューの前後の文だけのノードのもので、`u` が挙げるクエリと、先に調べたテーブルは、そのどれかにあり、妨げは失われない。 -/
@@ -1142,7 +1149,9 @@ private theorem done_good {sha : ByteArray → String} (b : Base sha) (x : Sessi
       unfold Session.next
       split
       · exact ⟨ih.1, fun r hr => by cases hr⟩
-      · exact step _ ih.1
+      · split
+        · exact ⟨ih.1, fun r hr => by cases hr⟩
+        · exact step _ ih.1
   exact ⟨key.2 r hr, key.1.2.2.1, key.1.2.2.2.2⟩
 
 private theorem sources {sha : ByteArray → String} {b : Base sha} {st : State} {u : NodeReport}
