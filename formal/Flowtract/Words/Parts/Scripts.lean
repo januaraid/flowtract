@@ -71,7 +71,7 @@ reading_phrase nmTables (m : Proto.Msg) : "{m}の中の、テーブルを名前�
   note "読むテーブルも、行を変える文が書くテーブルも、CREATE TABLE LIKE の元のテーブルも含む。" := Tree.tablesOf m
 reading_phrase nmTable (c : Proto.Msg) : "{c}で、解析器が見つけたテーブルの名前（読めなければ値なし）" := Tree.tableNamed c
 reading_phrase nmTableNamed (sql : String) (m c : Proto.Msg) : "SQL：{sql}の中の、答え{m}の{c}の場所には、解析器が見つけたテーブルの名前が、大文字と小文字まで同じに書かれている"
-  note "名前は、同じ文字列の構文木から取る。その場所のほかの名前は、どれも、大文字と小文字だけの違いではない。" := Tree.TableNamed sql m c
+  note "前までの実行が残した内容の名前（p.d.t (before) の形）などでは、もとのテーブルの名前でもよい。名前は、同じ文字列の構文木から取る。その場所のほかの名前は、どれも、大文字と小文字だけの違いではない。" := Tree.TableNamed sql m c
 reading_phrase nmAsWritten (sql : String) (m : Proto.Msg) : "答え{m}の挙げるどのテーブルの名前も、文{sql}に、大文字と小文字まで同じに書かれている"
   := Translate.AsWritten sql m
 reading_phrase nmDeskAsWritten (t : Translate.Desk) (ts : List String) :

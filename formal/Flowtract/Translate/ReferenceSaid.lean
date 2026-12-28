@@ -109,7 +109,7 @@ theorem step_said_run (h : step sha i = .done format toFile d) {cs : List Contra
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, k4⟩
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, fun hall => ?_⟩
   obtain ⟨is, i1, i2, k5⟩ := k4 hall
-  exact ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T g4 g5 => have k := k5 con E U H g1 g2 g3 its hits T g4 g5; k.2.said (fun M => k.1 M.moment M) (case_limiting d cs p)⟩
+  exact ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T g4 g5 => have k := k5 con E U H g1 g2 g3 its hits T g4 g5; k.2.1.said (fun M => k.1 M.moment M) (case_limiting d cs p)⟩
 
 end
 

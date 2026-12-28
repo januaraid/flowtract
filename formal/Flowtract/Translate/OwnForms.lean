@@ -257,8 +257,8 @@ def drawnPlans (p : GoogleSql.Core.TimePart) : Option GoogleSql.Core.Segment := 
 
 /-! ## The rows handed to a program -/
 
-def orders : Schema.Table := ⟨"p.d.orders", [{ name := "id", type := .int64 }, { name := "note", type := .string }], .never⟩
-def users : Schema.Table := ⟨"p.d.users", [{ name := "id", type := .int64 }], .never⟩
+def orders : Schema.Table := ⟨"p.d.orders", [{ name := "id", type := .int64 }, { name := "note", type := .string }], .never, false⟩
+def users : Schema.Table := ⟨"p.d.users", [{ name := "id", type := .int64 }], .never, false⟩
 
 /-- 意味: `p.d.py` を作るプログラムの契約。入力は、依存先の名前と、挙げた列。 -/
 def program (inputs : List (String × GoogleSql.Core.SqlType)) : ContractDecl :=

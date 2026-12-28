@@ -472,6 +472,22 @@ theorem functionOf_keys {f : RawFunction} : Yields (fun r => r.2.keys = s.keys) 
     cases hy
   all_goals rfl
 
+/-- A CREATE TABLE IF NOT EXISTS that is known to do nothing, or that only fills the gap of a first run, leaves the keys as they were. -/
+theorem create_keys {c : RawTable} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope} (h : (RawStmt.create c).commands s place joined = .ok x) :
+    (c.1.1.2.2.2 = "CREATE_IF_NOT_EXISTS" ∧ x.2.keys = s.keys) ∨ x.2.keys = s.madeKeys c := by
+  unfold RawStmt.commands at h
+  dsimp only at h
+  split at h
+  · rename_i hi
+    have := passOver_keys h
+    exact .inl ⟨Scope.idle_mode hi, this⟩
+  split at h
+  · rename_i hi
+    obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h
+    exact .inl ⟨Scope.opens_mode hi, by rw [e]⟩
+  obtain ⟨y, -, rfl⟩ := map_ok.1 h
+  exact .inr rfl
+
 /-- 題名: 文が消しえないキーは、文の後にも、在ると分かっているままである
 
 文が何を消しうるかは、解析器の答えだけから言う（`RawStmt.MayEnd`）。
@@ -514,12 +530,9 @@ theorem commands_kept {r : RawStmt} {place : Option String} {joined : List (Col 
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     cases h; exact hk
   | create c =>
-    replace h := (show (if s.idle c then _ else _) = _ from h)
-    split at h
-    · have e := passOver_keys h
-      exact same e
-    obtain ⟨y, -, rfl⟩ := map_ok.1 h
-    show k ∈ keysOf known true t [] [] (s.madeKeys c)
+    rcases create_keys h with ⟨-, e⟩ | e
+    · exact same e
+    rw [e]
     have written : ∀ y ∈ (c.1.2.2.2.1.toList.map fun p => (pathName c.1.1.2.1, KeyFact.key none (some p.2.2.2.2))), y.2 = .unsure ∨ ∃ cs, y.2 = .key none (some cs) := fun y hy => by
       obtain ⟨_, -, rfl⟩ := List.mem_map.1 hy; exact .inr ⟨_, rfl⟩
     have sparesW : ∀ y ∈ (c.1.2.2.2.1.toList.map fun p => (pathName c.1.1.2.1, KeyFact.key none (some p.2.2.2.2))), KeyFact.Spares t k y := fun y hy => by
@@ -560,6 +573,7 @@ theorem commands_kept {r : RawStmt} {place : Option String} {joined : List (Col 
     · cases h
     split at h
     · cases h
+    obtain ⟨_, -, h⟩ := bind_ok.1 h
     cases h
     exact keysOf_cons hk (spares_made (fun e => hn (.drop (.inl e))) fun r hr e => hn (.drop (.inr ⟨r, hr, e⟩)))
   | assert => cases h; exact hk
@@ -769,8 +783,7 @@ theorem commands_added {r : RawStmt} {place : Option String} {joined : List (Col
         obtain ⟨hc, -⟩ := refuse_passed h1
         exact absurd (combined_keys (by simpa using hc) hm) hall
   | @create c p hc hp =>
-    obtain ⟨y, -, rfl⟩ := map_ok.1 ((ite_eq_right fun hi => hc (Scope.idle_mode hi)).symm.trans h)
-    show _ ∈ keysOf known true _ [] [] (s.madeKeys c)
+    rw [(create_keys h).resolve_left fun e => hc e.1]
     have hk : (c.1.1.2.2.2 == "CREATE_IF_NOT_EXISTS") = false := by simpa using hc
     unfold Scope.madeKeys
     dsimp only
@@ -791,8 +804,7 @@ theorem commands_added {r : RawStmt} {place : Option String} {joined : List (Col
 theorem commands_taken {r : RawStmt} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope} {from_ : String} (h : r.commands s place joined = .ok x) (hg : t ∉ s.given)
     (ha : r.Takes t from_) (hk : k ∈ keysOf known true from_ [] [] s.keys) (hr : ∀ r, k.refers = some r → r.1 ≠ t) : k ∈ keysOf known true t [] [] x.2.keys := by
   obtain ⟨c, rfl, hc, rfl, hs⟩ := ha
-  obtain ⟨y, -, rfl⟩ := map_ok.1 ((ite_eq_right fun hi => hc (Scope.idle_mode hi)).symm.trans h)
-  show _ ∈ keysOf known true _ [] [] (s.madeKeys c)
+  rw [(create_keys h).resolve_left fun e => hc e.1]
   have hk' : (c.1.1.2.2.2 == "CREATE_IF_NOT_EXISTS") = false := by simpa using hc
   have hf : (c.2.1.1.isNone && c.2.1.2.isNone && (c.1.2.2.2.2.2.1.bind (·.1)).isNone) = false := by
     refine Bool.eq_false_iff.2 fun e => ?_
@@ -854,11 +866,9 @@ theorem commands_name_keys {r : RawStmt} {place : Option String} {joined : List 
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     cases h; exact .refl
   | create c =>
-    replace h := (show (if s.idle c then _ else _) = _ from h)
-    split at h
-    · have e := passOver_keys h
-      exact same e
-    obtain ⟨y, -, rfl⟩ := map_ok.1 h
+    rcases create_keys h with ⟨-, e⟩ | e
+    · exact same e
+    rw [e]
     show NewNamed _ s.keys (s.madeKeys c)
     have written : ∀ u n cs, (u, KeyFact.key n (some cs)) ∈ (c.1.2.2.2.1.toList.map fun p => (pathName c.1.1.2.1, KeyFact.key none (some p.2.2.2.2))) → (RawStmt.create c).Names n := fun u n cs hy => by
       obtain ⟨p, hp, e⟩ := List.mem_map.1 hy
@@ -908,6 +918,7 @@ theorem commands_name_keys {r : RawStmt} {place : Option String} {joined : List 
     · cases h
     split at h
     · cases h
+    obtain ⟨_, -, h⟩ := bind_ok.1 h
     cases h
     exact .cons fun _ _ e => by cases e
   | assert => cases h; exact .refl

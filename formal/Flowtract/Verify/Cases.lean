@@ -108,6 +108,29 @@ def Program.Matches (P : Program) (p : Case) (db : Database) : Prop := ∀ t ∈
 名前は、その場合に起こる読み取りのどれか 1 つの内容を指す。 -/
 def Program.InCase (P : Program) (p : Case) (db : Database) : Prop := P.Matches p db ∧ NamedBy (P.amongAt p) db
 
+/-- 題名: 指すものが 1 つに決まっている名前は、どの場合の入力でも、それと同じ内容を持つ
+
+前までの実行が残した内容の名前は、行を持ち越すテーブルでは、こうしてそのテーブルの実行の前の状態に結び付く。
+
+変数:
+* `n` — 名前。例: `mart.final (before)`
+* `m` — それが指すもの。例: `mart.final`
+* `p`、`db` — 場合と、入力のデータベース -/
+theorem Program.InCase.same {P : Program} {n m : String} (hx : (n, [m]) ∈ P.among) {p : Case} {db : Database} (h : P.InCase p db) : db n = db m := by
+  have : (n, [m]) ∈ P.amongAt p := by
+    unfold Program.amongAt
+    split
+    · exact hx
+    · refine List.mem_map.2 ⟨_, hx, ?_⟩
+      dsimp only [readingsIn]
+      split
+      · rfl
+      · rename_i he
+        rw [List.filter_cons] at he ⊢
+        split <;> simp_all
+  obtain ⟨r, hr, e⟩ := h.2 _ this
+  exact List.mem_singleton.1 hr ▸ e
+
 /-- **The names of the refresh.** Only the statements of `n` are compared, so it does not matter how many other tables keep their content.
 
 題名: 全件更新の文が、作成の文と同じ読み取りをするなら、テーブル名だけの名前が全件更新で指せる読み取りは、作成でも指せる
@@ -172,6 +195,63 @@ theorem Program.satGoal_of_shown : ∀ {k : WitnessRows}, P.satShown all as k �
   | .unstated, ⟨p, hp, h⟩ | .empty, ⟨p, hp, h⟩ | .filled, ⟨p, hp, h⟩ => ⟨p, hp, Verify.satGoal_of_shown h⟩
   | .onlyEmpty, h => h.1
 
+/-! ## No assumption takes a case away -/
+
+theorem _root_.Flowtract.AssumptionDef.holds_fewer [RunMoment] {a : AssumptionDef} {db db' : Database} (h : ∀ n, db' n = none ∨ db' n = db n) (ha : a.holds db) : a.holds db' := fun hs => by
+  have same : ∀ n ∈ a.tables, db' n = db n := fun n hn => (h n).resolve_left fun e => by have := hs n hn; rw [e] at this; cases this
+  have e : restrictTo db' a.tables = restrictTo db a.tables := funext fun n => by unfold restrictTo; split <;> simp [*]
+  rw [e]
+  exact ha fun n hn => same n hn ▸ hs n hn
+
+/-- **Assumptions that can be met together leave every case in the goals.** The satisfiability that a verification asks for is about the case in which all tables with contents from before the run are there. If the
+assumptions are met there, they are met as well where some of these tables are missing, so that no assumption, whatever it says, makes a first run vacuous: an assumption that names a missing table asks nothing there, and
+one that does not name it cannot see that it is missing.
+
+題名: 実行の前の状態を持つテーブルがどれも在る入力で前提がどれも成り立つなら、そのテーブルのどれかが無いどの場合にも、宣言に合い、前提がどれも成り立つ入力が在る。前提をどう書いても、最初の実行の場合が、目標から外れることは無い
+
+述べていないこと: 契約と、Flowtract が加える実行環境の前提と、複数の文が読む入力の名前の対応が、その場合にも満たせること。どれも、作者の前提には依らない。
+
+変数:
+* `hn` — 入力テーブルに、実行の前の状態を持つテーブルと同じ名前のものが無いこと
+* `p` — どのテーブルも在る場合
+* `E`、`db` — 実行の時点と、その場合の入力
+* `p'` — ほかの場合。例: `p.mart.t (before)` が無い、最初の実行 -/
+theorem Program.no_case_excluded (hn : ∀ t ∈ P.inputs, ∀ s ∈ P.states, t.table ≠ s.table) {p : Case} (hp : P.Full p) {E : RunWorld} {db : Database}
+    (h : @Admissible (P.moment E) (P.at p) as db) (p' : Case) :
+    ∃ db', @Admissible (P.moment E) (P.at p') as db' ∧ P.Matches p' db' ∧ ∀ n, n ∉ (P.at p').absent → db' n = db n := by
+  classical
+  let db' : Database := fun n => if n ∈ (P.at p').absent then none else db n
+  have kept : ∀ n, n ∉ (P.at p').absent → db' n = db n := fun n hn => by simp only [db', hn, ite_false]
+  have gone : ∀ {t : Schema.Table}, t.table ∈ (P.at p').absent → (p' t.table).present = false := by
+    intro t ht
+    obtain ⟨s, hs, e⟩ := List.mem_map.1 ht
+    have := (List.mem_filter.1 hs).2
+    rw [e] at this
+    simpa using this
+  have shape : ∀ t ∈ P.inputs ++ P.states, schemaHolds t db := fun t ht => h.1 t (by
+    rcases List.mem_append.1 ht with ht | ht
+    · exact List.mem_append_left _ ht
+    · exact List.mem_append_right _ (List.mem_filter.2 ⟨ht, hp t ht⟩))
+  refine ⟨db', ⟨fun t ht => ?_, fun a ha => @AssumptionDef.holds_fewer (P.moment E) _ _ _ (fun n => ?_) (h.2 a ha)⟩, fun t ht => ?_, kept⟩
+  · have hmem : t ∈ P.inputs ++ P.states ∧ t.table ∉ (P.at p').absent := by
+      rcases List.mem_append.1 ht with ht | ht
+      · exact ⟨List.mem_append_left _ ht, fun hx => by obtain ⟨s, hs, e⟩ := List.mem_map.1 hx; exact hn t ht s (List.mem_filter.1 hs).1 e.symm⟩
+      · obtain ⟨h1, h2⟩ := List.mem_filter.1 ht
+        exact ⟨List.mem_append_right _ h1, fun hx => by rw [gone hx] at h2; cases h2⟩
+    unfold schemaHolds
+    rw [kept _ hmem.2]
+    exact shape t hmem.1
+  · by_cases hx : n ∈ (P.at p').absent
+    · exact .inl (by simp only [db', hx, ite_true])
+    · exact .inr (kept n hx)
+  · by_cases hx : t.table ∈ (P.at p').absent
+    · simp only [db', hx, ite_true, gone hx]; rfl
+    · obtain ⟨rows, e, -⟩ := shape t (List.mem_append_right _ ht)
+      rw [kept _ hx, e]
+      cases hc : (p' t.table).present with
+      | true => rfl
+      | false => exact absurd (List.mem_map_of_mem (List.mem_filter.2 ⟨ht, by simp [hc]⟩)) hx
+
 /-! ## The form of a program -/
 
 /-- 意味: 契約の定数 `all` のもとでの、宣言された入力テーブルと契約。実行の前の状態は含まない。 -/
@@ -179,17 +259,17 @@ def Program.decls (P : Program) (all : List GoogleSql.Core.Contract) : Decls :=
   Model.decls { target := P.target, inputs := P.inputs, contracts := P.contracts, nodes := [] } all
 
 /-- 意味: パイプラインの形が整っていること。どの場合の問い合わせにも型が付き、期待するスキーマの一覧は、実行の前の状態を持つノードと
-その列に、過不足なく対応する。複数の文が読む入力も、その読み取りも、宣言された入力で、読み取りは 1 つ以上ある。 -/
+その列に、過不足なく対応する。`among` の名前も、それが指しうる名前も、宣言された入力か、実行の前の状態を持つテーブルのもので、指しうる名前は 1 つ以上ある。 -/
 structure Program.WellTyped (P : Program) (all : List GoogleSql.Core.Contract) : Prop where
   nodes : Stages.WellTyped (P.decls all) P.nodes
   states : P.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = P.nodes.states.map fun x => (x.1, x.2.cols)
-  among : ∀ x ∈ P.among, x.1 ∈ P.inputs.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ P.inputs.map (·.table)
+  among : ∀ x ∈ P.among, x.1 ∈ (P.inputs ++ P.states).map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ (P.inputs ++ P.states).map (·.table)
 
 /-- 意味: 入力テーブルの宣言を、名前から引ける木にしたもの。同じ名前が 2 度あれば、先のものが残る。 -/
 def knownOf : List Schema.Table → NameTree Known
   | [] => .leaf
   -- The name is taken from the declaration by matching: the kernel then computes its number once for the tree and the queries that read it.
-  | ⟨n, cols, e⟩ :: rest => (knownOf rest).insert n ⟨true, (modelColumns ⟨n, cols, e⟩).map (·.2)⟩
+  | ⟨n, cols, e, o⟩ :: rest => (knownOf rest).insert n ⟨true, (modelColumns ⟨n, cols, e, o⟩).map (·.2)⟩
 
 theorem knownOf_eq : ∀ ts : List Schema.Table, knownOf ts = .ofList (ts.map fun t => (t.table, ⟨true, (modelColumns t).map (·.2)⟩))
   | [] => rfl
@@ -208,17 +288,25 @@ theorem Program.known_isSome {n : String} : (P.known.find n).isSome = true ↔ n
   rw [knownOf_eq, NameTree.find_ofList]
   simp [List.find?_isSome]
 
+/-- 意味: 名前 `n` が、宣言された入力か、実行の前の状態を持つテーブルのものであること。入力は、木から引く。 -/
+def Program.holdsName (P : Program) (T : NameTree Known) (n : String) : Bool := (T.find n).isSome || P.states.any (·.table == n)
+
+theorem Program.holdsName_iff {n : String} : P.holdsName P.known n = true ↔ n ∈ (P.inputs ++ P.states).map (·.table) := by
+  unfold Program.holdsName
+  rw [Bool.or_eq_true, Program.known_isSome, List.map_append, List.mem_append]
+  simp [List.any_eq_true]
+
 /-- 意味: `Program.WellTyped` の判定。どの名前も、入力テーブルの木から引く。 -/
 def Program.wellTypedB (P : Program) (all : List GoogleSql.Core.Contract) : Bool :=
   let T := P.known
   P.nodes.wellTypedIn (P.decls all) T &&
     decide (P.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = P.nodes.states.map fun x => (x.1, x.2.cols)) &&
-    P.among.all fun x => (T.find x.1).isSome && !x.2.isEmpty && x.2.all fun r => (T.find r).isSome
+    P.among.all fun x => P.holdsName T x.1 && !x.2.isEmpty && x.2.all (P.holdsName T)
 
 /-- 題名: 名前を木から引く判定が真であることは、パイプラインの形が整っていることと同じである -/
 theorem Program.wellTypedB_iff : P.wellTypedB all = true ↔ P.WellTyped all := by
   unfold Program.wellTypedB
-  simp only [Bool.and_eq_true, Stages.wellTypedIn_iff (P.known_find (all := all)), decide_eq_true_eq, List.all_eq_true, Program.known_isSome,
+  simp only [Bool.and_eq_true, Stages.wellTypedIn_iff (P.known_find (all := all)), decide_eq_true_eq, List.all_eq_true, Program.holdsName_iff,
     Bool.not_eq_true', and_assoc]
   have e (l : List String) : l.isEmpty = false ↔ l ≠ [] := by cases l <;> simp
   simp only [e]
@@ -278,7 +366,7 @@ theorem Program.at_decls (h : P.WellTyped all) (p : Case) : (P.at p).decls all =
     _ = P.nodes.stateDecls p (P.decls all) := by rw [this]; rfl
 
 theorem Program.WellTyped.amongAt (h : P.WellTyped all) (p : Case) :
-    ∀ x ∈ P.amongAt p, x.1 ∈ P.inputs.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ P.inputs.map (·.table) := by
+    ∀ x ∈ P.amongAt p, x.1 ∈ (P.inputs ++ P.states).map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ (P.inputs ++ P.states).map (·.table) := by
   intro y hy
   obtain ⟨x, hx, e, h1, h2⟩ := Program.mem_amongAt hy
   obtain ⟨a, b, c⟩ := h.among x hx

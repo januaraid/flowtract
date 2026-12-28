@@ -1719,8 +1719,8 @@ Japanese, the build stops here. -/
 #guard (Translate.trustStatements ++ trustStatements ++ [assumedValuesText, premiseText .standardUpdate, Translate.versionPremise, Translate.droppedPremise, Translate.operationPremise, GoogleSql.Tree.keyPremise] ++ Translate.readingTexts ++ Translate.externalTexts).all fun s => (ReportJa.ja s).isSome
 #guard (ReportJa.pairs (premiseJson .standardUpdate)).length == 1 && (ReportJa.pairs (premiseJson (.noInterference []))).length == 1
 #guard (ReportJa.ja (GoogleSql.Tree.templateNote "p.d.f")).isSome
-#guard [RowsAt.beforeRun, .afterWrite, .perhaps, .version].all fun k => (ReportJa.ja k.text).isSome
-#guard ((ReportJa.picks [RowsAt.beforeRun, .afterWrite, .perhaps, .version]).filter (2 ≤ ·.length)).all fun ks =>
+#guard [RowsAt.beforeRun, .perhaps, .version].all fun k => (ReportJa.ja k.text).isSome
+#guard ((ReportJa.picks [RowsAt.beforeRun, .perhaps, .version]).filter (2 ≤ ·.length)).all fun ks =>
   (ReportJa.ja (statesText (ks.map fun k => (["p.d.a", "p.d.b"], k)))).any fun s => (s.splitOn "p.d.a, p.d.b について：これは").length == ks.length + 1
 #guard (ReportJa.ja (GoogleSql.Tree.contractedNote "p.d.f")).isSome
 #guard (ReportJa.ja (GoogleSql.Tree.unreadNote "p.d.f" "the language js")).isSome
@@ -1729,7 +1729,7 @@ Japanese, the build stops here. -/
 #guard (ReportJa.ja (GoogleSql.Tree.bodyNote "p.d.f" "p.raw.a, p.raw.b" "")).isSome && (ReportJa.ja (GoogleSql.Tree.closedBodyNote "p.d.f" "js")).isSome
 #guard [("temp:p.d.t:f", "library gs://a/b.js\nparameter x\nreturn x;"), ("p.d.f", ""), ("d.f", ""), ("p.d.f", Translate.definitionKey "CREATE FUNCTION"), ("d.f", Translate.definitionKey "CREATE FUNCTION")].all fun x =>
   (ReportJa.ja (Translate.contractStatement "Shop.contracts" none { index := 0, callee := { fn := x.1, variant := x.2 }, form := .scalar [.string] .string, consts := [], rows := {}, same := none, digest := "" })).isSome
-#guard [executionContextText, executionContextText ++ expiredRowsText ++ "p.d.a, p.d.b."].all fun s => (ReportJa.ja s).isSome
+#guard [executionContextText, executionContextText ++ expiredRowsText ++ "p.d.a, p.d.b.", executionContextText ++ untiedText ++ "a, b.", executionContextText ++ untiedText ++ "a, b." ++ expiredRowsText ++ "p.d.a."].all fun s => (ReportJa.ja s).isSome
 #guard ([GoogleSql.Tree.grantEffect, GoogleSql.Tree.optionEffect, GoogleSql.Tree.alterEffect].map (GoogleSql.Tree.passedNote "GRANT a TO b: c" "p.d.t") ++
     [GoogleSql.Tree.fadeNote "ALTER TABLE SET OPTIONS (partition_expiration_days = 3)" "p.d.t", GoogleSql.Tree.historyNote "p.d.t",
       GoogleSql.Tree.passedNote "ALTER TABLE SET OPTIONS (partition_expiration_days = NULL)" "p.d.t" GoogleSql.Tree.clearEffect,
@@ -1745,10 +1745,11 @@ Japanese, the build stops here. -/
   [Adapter.RunPath.create, .refresh, .incremental].all fun p => ReportJa.placeJa ("line 3, column 1 of " ++ Adapter.placeName r 2 (Adapter.runWords p)) |>.startsWith "行 3、文字 1、"
 #guard (ReportJa.ja (Translate.viewKeptNote "p.d.v" ["p.d.f"])).any fun s => (s.splitOn "p.d.v").length == 2
 #guard (ReportJa.ja (Translate.textCallsNote ["p.d.f", "p.d.g"])).any fun s => (s.splitOn "[p.d.f, p.d.g]").length == 2
+#guard [["code NOT NULL and length 10", "n precision 10"], []].all fun ls => (ReportJa.ja (GoogleSql.Tree.exactNote "p.d.t" ls)).any fun s => (s.splitOn "p.d.t").length == 2
 #guard [true, false].all fun even => (ReportJa.ja (GoogleSql.Tree.modeNote "p.d.t" even)).any fun s => (s.splitOn "p.d.t").length == 2
 #guard (ReportJa.ja (Translate.keptNote "p.d.t")).any fun s => (s.splitOn "p.d.t").length == 2
 #guard [true, false].all fun own => [true, false].all fun filter => [Translate.takenNote "p.d.t" own filter, GoogleSql.Tree.thereTakenNote "p.d.t" filter].all fun n => (ReportJa.ja n).any fun s => (s.splitOn "p.d.t").length == 3
-#guard (ReportJa.ja (Translate.takenColumnsNote ⟨"p.d.t", [{ name := "id", type := .int64 }, { name := "tags", type := .string, mode := .repeated }], .never⟩)).any fun s =>
+#guard (ReportJa.ja (Translate.takenColumnsNote ⟨"p.d.t", [{ name := "id", type := .int64 }, { name := "tags", type := .string, mode := .repeated }], .never, false⟩)).any fun s =>
   (s.splitOn "id INT64 NULLABLE, tags STRING REPEATED").length == 2
 #guard [true, false].all fun timed => (ReportJa.ja (Translate.splitNote "p.d.t" timed)).any fun s => (s.splitOn "p.d.t").length == 3
 #guard (GoogleSql.Tree.rolesNotes ["projects/p/roles/a", "organizations/1/roles/b"]).all fun n => (ReportJa.ja n).isSome

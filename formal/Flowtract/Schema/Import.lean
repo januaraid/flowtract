@@ -19,10 +19,11 @@ connects to anything**; who obtains the metadata, and how, is outside Flowtract.
 |---|---|
 | `tableReference` (`projectId`, `datasetId`, `tableId`; no other member) | consumed: the table name `projectId.datasetId.tableId` |
 | `schema` (`fields`; no other member) | consumed |
-| `type` | consumed: must be present and one of `kinds`. What a query sees of a view, a materialized view and an external table are the columns of `schema`; no mode REQUIRED is taken from them (`Column.optional`), and no pseudo column. A resource that does not state its kind is refused: the kind is never assumed |
+| `type` | consumed: must be present and one of `kinds`. What a query sees of a view, a materialized view and an external table are the columns of `schema`; no mode REQUIRED is taken from them (`Column.optional`). An external table is declared as one (`external := true`), with the pseudo column `_FILE_NAME` where the documentation gives it one (`fileColumns`). A resource that does not state its kind is refused: the kind is never assumed |
 | the members of `tableMembers` with `.idle` (administration, sizes, storage layout, access, replicas, staleness, keys, the definition of a view, …) | ignored, each with its ground there |
 | `expirationTime` | the table is deleted as a whole at that time. For a wildcard table this is a loss of rows, because its tables go one after the other: `expires := .anyRow`. For another table it is not carried into the declaration; that the table is read before that time is among the premises of every reading (`Adapter.outsidePremises`) |
 | `timePartitioning` | `type` and `field` consumed: a table partitioned by the time of ingestion (no `field`) gets the pseudo column `_PARTITIONTIME`, and `_PARTITIONDATE` where the partitions are days (partitioned-tables: the other partitions have none). Both can be NULL: they are, for rows still in the streaming buffer. With `expirationMs` the declaration gets `expires := .partitions` with the column (`_PARTITIONTIME` without a `field`), the unit and the number; `.anyRow` where one of them is not understood, and for a wildcard table |
+| `externalDataConfiguration` | `sourceFormat` consumed (`namesFiles`), and `schema` where the resource itself has none (`columnsOf`): with autodetection BigQuery finds the columns, and writes them into the resource. Of the other members, each documented one is in `sourceMembers`: `.idle` with its ground, or looked at by `notesOfSource`. One that is not there gives a note, not a refusal: it says how the rows are read, and the columns are stated apart |
 | `isCaseInsensitive` | false ignored; true refused: two spellings of a name are then one table, and Flowtract takes them for two |
 | `model` | refused: the resource is a model and has no columns |
 | every other member | refused, by name: it is in no documentation Flowtract was made with |
@@ -53,7 +54,7 @@ A JSON document with a repeated key must not arrive here: the value type keeps t
 (`Flowtract.Adapter.Json`); rejecting it is the business of whoever parses the bytes.
 
 `render` writes the declaration with every default left out (`mode := .nullable`,
-`params := []`, `collation := none`, `pseudo := false`, `expires := .never`). That the rendered text elaborates to the value it
+`params := []`, `collation := none`, `pseudo := false`, `expires := .never`, `external := false`). That the rendered text elaborates to the value it
 was rendered from is not proved; it is checked for the fixture declarations by building
 them and reading them back.
 -/
@@ -232,12 +233,12 @@ private def definition : String := "where the rows come from; the columns a quer
 
 /-- 意味: テーブルの資源の、公式の一覧にある項目のすべてと、その扱い。大文字と小文字を区別しないこと（`isCaseInsensitive`）とモデル（`model`）は、値によって断る（`refusedMember?`）。 -/
 def tableMembers : List (String × Member) :=
-  [("tableReference", .read), ("schema", .read), ("type", .read), ("timePartitioning", .read), ("expirationTime", .read)] ++
+  [("tableReference", .read), ("schema", .read), ("type", .read), ("timePartitioning", .read), ("expirationTime", .read), ("externalDataConfiguration", .read), ("requirePartitionFilter", .read)] ++
   (["kind", "etag", "id", "selfLink", "location", "description", "friendlyName", "labels", "resourceTags", "creationTime", "lastModifiedTime", "policyMember"].map (·, .idle administration)) ++
   (["numBytes", "numLongTermBytes", "numRows", "numPhysicalBytes", "numActiveLogicalBytes", "numLongTermLogicalBytes", "numTotalLogicalBytes", "numActivePhysicalBytes",
     "numLongTermPhysicalBytes", "numTimeTravelPhysicalBytes", "numTotalPhysicalBytes", "numCurrentPhysicalBytes", "numPartitions"].map (·, .idle size)) ++
-  (["rangePartitioning", "clustering", "requirePartitionFilter", "partitionDefinition", "managedTableType", "biglakeConfiguration", "externalCatalogTableOptions"].map (·, .idle layout)) ++
-  (["view", "materializedView", "materializedViewStatus", "externalDataConfiguration", "snapshotDefinition", "cloneDefinition", "tableReplicationInfo"].map (·, .idle definition)) ++
+  (["rangePartitioning", "clustering", "partitionDefinition", "managedTableType", "biglakeConfiguration", "externalCatalogTableOptions"].map (·, .idle layout)) ++
+  (["view", "materializedView", "materializedViewStatus", "snapshotDefinition", "cloneDefinition", "tableReplicationInfo"].map (·, .idle definition)) ++
   [("replicas", .idle "copies of the table; a query reads the same rows"),
     ("encryptionConfiguration", .idle "how the data are stored; a query reads the same values"),
     ("restrictions", .idle "where data may be copied or exported to: access rights are confirmed outside"),
@@ -267,6 +268,67 @@ def partitionColumns (j : Json) : Except String (List Column) :=
       .ok ({ name := "_PARTITIONTIME", type := .timestamp, pseudo := true } ::
         if k = "DAY" then [{ name := "_PARTITIONDATE", type := .date, pseudo := true }] else [])
     | _, _ => .error "table metadata: timePartitioning: member type is missing, or type or field is not a text"
+
+private def parsing : String := "how a file is read into the columns. Which values there are is open in every goal; that every row fits the columns is an outside premise"
+private def whereFrom : String := "where the rows are read from, and with which access. That they can be read is an outside premise"
+private def found : String := "how BigQuery finds the columns; those it found are stated"
+
+/-- What the importer takes, said where something else was given. -/
+def expectedMetadata : String :=
+  "expected is the whole table resource, an object with the members tableReference, schema and type (or an array of such objects): the output of `bq show --format=json <project>:<dataset>.<table>`, without the option --schema; or the rows of INFORMATION_SCHEMA.COLUMNS as a JSON array, each with table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type and collation_name"
+
+/-- 意味: JSON の値 `j` の項目 `k` が、真であると書かれていること。 -/
+def says (j : Json) (k : String) : Bool :=
+  match j.get? k with
+  | some (.bool true) => true
+  | _ => false
+
+/-- **Every member of the description of an external source** (`ExternalDataConfiguration` of the REST API), with what a declaration makes of it. None of them changes the columns, which
+are stated apart.
+
+意味: 外部のソースの説明（`externalDataConfiguration`）の、公式の一覧にある項目のすべてと、その扱い。読む項目は、疑似列（`namesFiles`）、列（`columnsOf`）、注記（`notesOfSource`）に使う。 -/
+def sourceMembers : List (String × Member) :=
+  (["sourceFormat", "schema", "maxBadRecords", "ignoreUnknownValues", "hivePartitioningOptions"].map (·, .read)) ++
+  (["csvOptions", "jsonOptions", "avroOptions", "parquetOptions", "googleSheetsOptions", "bigtableOptions", "compression", "jsonExtension", "decimalTargetTypes",
+    "timeZone", "dateFormat", "datetimeFormat", "timeFormat", "timestampFormat"].map (·, .idle parsing)) ++
+  (["sourceUris", "fileSetSpecType", "connectionId", "objectMetadata"].map (·, .idle whereFrom)) ++
+  (["autodetect", "referenceFileSchemaUri"].map (·, .idle found)) ++
+  [("metadataCacheMode", .idle "how old the list of the files a query reads may be. A declaration says nothing about which rows there are")]
+
+/-- The documentation gives the pseudo column to tables over files of Cloud Storage, Drive, Amazon S3 and Azure Blob Storage. For Bigtable, for backups of Datastore, for object tables
+and for the table formats that keep metadata of their own it names none.
+
+意味: ファイルの形式のうち、疑似列 `_FILE_NAME` を持つもの。API と SQL での書き方のどちらも入る。 -/
+def namingFormats : List String := ["AVRO", "CSV", "GOOGLE_SHEETS", "JSON", "NEWLINE_DELIMITED_JSON", "ORC", "PARQUET"]
+
+/-- 意味: 外部のソースの説明が述べる、ファイルの形式。 -/
+def sourceFormat? (j : Json) : Option String := (j.get? "externalDataConfiguration").bind (·.getStr? "sourceFormat")
+
+/-- 意味: テーブルの資源 `j` が、疑似列 `_FILE_NAME` を持つ外部テーブルであること。 -/
+def namesFiles (j : Json) : Bool :=
+  j.getStr? "type" == some "EXTERNAL" && (sourceFormat? j).any fun s => namingFormats.contains s.toUpper
+
+/-- 意味: 外部テーブルの疑似列。行を読んだファイルのパスを持つ `_FILE_NAME` だけで、形式がそれを持つときに限る（`namesFiles`）。NULL にならないとは仮定しない。 -/
+def fileColumns (j : Json) : List Column := if namesFiles j then [{ name := "_FILE_NAME", type := .string, pseudo := true }] else []
+
+/-- 意味: 外部のソースの説明にある、知らない項目。 -/
+def unknownSource (j : Json) : List String :=
+  ((j.get? "externalDataConfiguration").getD (.obj [])).keys.filter fun k => !(sourceMembers.map (·.1)).contains k
+
+/-- 意味: テーブルの資源 `j` の、列を述べる項目。`schema` か、それが無い外部テーブルでは、外部のソースの説明の中の `schema`。後のものには、ファイルのパスから取る分割の列が
+入らないので、分割の列の説明（`hivePartitioningOptions`）があれば使わない。知らない項目があるときも、それが列を足しうるので使わない。 -/
+def columnsOf (j : Json) : Option Json :=
+  (j.get? "schema").or <| (j.get? "externalDataConfiguration").bind fun c =>
+    if (c.get? "hivePartitioningOptions").isSome || !(unknownSource j).isEmpty then none else c.get? "schema"
+
+/-- 意味: 列を述べないメタデータを断る理由。外部テーブルの列は、利用者が宣言できることを述べる。 -/
+def columnsMissing (j : Json) : String :=
+  if j.getStr? "type" == some "EXTERNAL" then
+    if (j.get? "schema").isNone && !(unknownSource j).isEmpty then
+      "table metadata: member schema is missing, and externalDataConfiguration has members this version does not know (" ++ ", ".intercalate (unknownSource j) ++
+        "), so that its own schema can leave out columns. Declare the table in the Lean project by hand, with external := true and the columns that a query of it shows, in their order"
+    else "table metadata: member schema is missing or without fields: BigQuery finds the columns of this external table by itself, and the metadata do not state them. Declare the table in the Lean project by hand, with external := true and the columns that a query of it shows, in their order"
+  else "table metadata: member schema is missing; " ++ expectedMetadata
 
 /-- 意味: 列の、REQUIRED のモードを、STRUCT の中のものも含めて、NULLABLE にしたもの。 -/
 def Column.optional (c : Column) : Column :=
@@ -317,9 +379,38 @@ theorem Table.forWildcard_required (t : Table) (h : t.wildcard = true) :
     subst he
     exact absurd rfl hn
 
-/-- What the importer takes, said where something else was given. -/
-def expectedMetadata : String :=
-  "expected is the whole table resource, an object with the members tableReference, schema and type (or an array of such objects): the output of `bq show --format=json <project>:<dataset>.<table>`, without the option --schema; or the rows of INFORMATION_SCHEMA.COLUMNS as a JSON array, each with table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type and collation_name"
+/-- 意味: メタデータから読んだ `t` から作る宣言。外部テーブルなら、REQUIRED を STRUCT の中のものも含めて NULLABLE にし、名前が `*` で終われば断る。ワイルドカードは、
+外部テーブルを読めないからである。ほかのテーブルなら `Table.forWildcard`。 -/
+def Table.declared (t : Table) : Except String Table :=
+  if t.external then
+    if t.wildcard then .error "table metadata: the name of an external table ends with *: a wildcard does not read external tables"
+    else .ok { t with columns := t.columns.map Column.optional }
+  else .ok t.forWildcard
+
+/-- 題名: 外部テーブルのメタデータから作った宣言は、外部テーブルであると述べ、REQUIRED を STRUCT の中にも持たない
+
+変数:
+* `t` — メタデータから読んだもの。例: Google スプレッドシートを読む `p.raw.rates`
+* `d` — 作った宣言 -/
+theorem Table.declared_external {t d : Table} (h : t.declared = .ok d) :
+    d.external = t.external ∧ (t.external = true → d.columns = t.columns.map Column.optional ∧ ∀ c ∈ d.columns, c.mode ≠ .required ∧ c.type.requiredPaths = []) := by
+  unfold Table.declared at h
+  split at h
+  · split at h
+    · cases h
+    · cases h
+      refine ⟨rfl, fun _ => ⟨rfl, fun c hc => ?_⟩⟩
+      obtain ⟨x, -, rfl⟩ := List.mem_map.1 hc
+      refine ⟨?_, x.type.optional_paths⟩
+      show (if x.mode = .required then Mode.nullable else x.mode) ≠ .required
+      split
+      · exact nofun
+      · assumption
+  · rename_i he
+    cases h
+    refine ⟨?_, fun e => absurd e he⟩
+    unfold Table.forWildcard
+    split <;> rfl
 
 /-- 意味: テーブルの資源でなく、列の一覧だけ（`bq show --schema` の出力）の要素、または `fields` だけの
 スキーマに見えるか。テーブルの名前と種類が書かれていないので、宣言にはできない。
@@ -344,7 +435,7 @@ def ofBigQueryTableJson (j : Json) : Except String Table :=
     match (unknownMember (tableMembers.map (·.1)) j).map (fun k => "member " ++ k ++ " is not supported") |>.or (refusedMember? j) with
     | some e => .error ("table metadata: " ++ e)
     | none =>
-      match j.get? "tableReference", j.get? "schema" with
+      match j.get? "tableReference", columnsOf j with
       | some r, some s =>
         match j.getStr? "type" with
         | none => .error ("table metadata: member type is missing or not a text (the kind of the resource must be stated: " ++ ", ".intercalate kinds ++ "); " ++ expectedMetadata)
@@ -360,19 +451,20 @@ def ofBigQueryTableJson (j : Json) : Except String Table :=
             match fs.mapM (fieldOfJson maxDepth), partitionColumns j with
             | .error e, _ | _, .error e => .error e
             | .ok parts, .ok pseudo =>
-              .ok (Table.forWildcard
+              Table.declared
                 { table := p ++ "." ++ d ++ "." ++ t
                   columns := (parts.map (fun x =>
                     ({ name := x.name, type := x.type, mode := x.mode, params := x.params,
-                       collation := x.collation } : Column))).map (if storesRows kind then id else Column.optional) ++ pseudo
-                  expires := rowsExpire t j })
+                       collation := x.collation } : Column))).map (if storesRows kind then id else Column.optional) ++ pseudo ++ fileColumns j
+                  expires := rowsExpire t j
+                  external := kind = "EXTERNAL" }
           | some k, _ => .error ("table metadata: schema: member " ++ k ++ " is not supported")
-          | none, _ => .error "table metadata: schema: member fields is missing or not an array"
+          | none, _ => .error (if kind = "EXTERNAL" then columnsMissing j else "table metadata: schema: member fields is missing or not an array")
         | some k, _, _, _ => .error ("table metadata: tableReference: member " ++ k ++ " is not supported")
         | none, _, _, _ =>
           .error "table metadata: tableReference: projectId, datasetId and tableId must be texts"
       | none, _ => .error ("table metadata: member tableReference is missing; " ++ expectedMetadata)
-      | _, none => .error ("table metadata: member schema is missing; " ++ expectedMetadata)
+      | _, none => .error (columnsMissing j)
 
 /-! ## What a declaration has no place for -/
 
@@ -385,11 +477,37 @@ def fieldsWhere (p : (nested : Bool) → Json → Bool) : (fuel : Nat) → (at_ 
       | some (.arr xs) => xs.flatMap (fieldsWhere p fuel (name ++ "."))
       | _ => []
 
+/-- 意味: 疑似列 `_FILE_NAME` を持つと知られていない外部テーブルについての注記。`format` は、メタデータが述べる形式。 -/
+def noFileName (format : Option String) : String :=
+  "no pseudo column _FILE_NAME is declared: " ++ (match format with
+    | some s => "the documentation names none for the format " ++ s
+    | none => "the metadata do not state the format of the files") ++ ". A query that reads it is refused"
+
+/-- 意味: 外部テーブルの資源 `j` が、行の読み方について述べることのうち、確かめるべきもの。 -/
+def notesOfSource (j : Json) : List String :=
+  let c := (j.get? "externalDataConfiguration").getD (.obj [])
+  let drops := (if ((c.get? "maxBadRecords").bind natOfJson?).any (0 < ·) then ["maxBadRecords"] else []) ++
+    if says c "ignoreUnknownValues" then ["ignoreUnknownValues"] else []
+  ["this is an external table. A query that reads it fails where a file does not fit the columns, or cannot be read; a declaration does not say that. Confirm that the files can be read with these columns"] ++
+  (if namesFiles j then [] else [noFileName (sourceFormat? j)]) ++
+  (if drops.isEmpty then [] else [", ".intercalate drops ++ ": rows that cannot be read, or values that no column takes, can be left out without an error. No proof says anything about what is left out"]) ++
+  match unknownSource j with
+  | [] => []
+  | ks => ["externalDataConfiguration has members this version does not know (" ++ ", ".intercalate ks ++ "). Confirm that they say nothing about the columns or about which rows are read"]
+
+/-- 意味: 分割の列で絞らない問い合わせが失敗するように設定されていること。テーブルの設定か、外部のソースの分割の設定。 -/
+def demandsFilter (j : Json) : Bool :=
+  says j "requirePartitionFilter" ||
+    ((j.get? "externalDataConfiguration").bind (·.get? "hivePartitioningOptions")).any (says · "requirePartitionFilter")
+
+/-- 意味: 入力がビューであるときの注記。 -/
+def viewNote : String := "this is a view. Its rows count as an input that stays the same during a run: confirm that it reads no table that the pipeline itself writes"
+
 /-- **Nothing that can matter is dropped without a word.** A note is no refusal: whoever makes the declaration sees what it does not say.
 
 意味: テーブルの資源 `j` が述べるのに、宣言には書く所の無いことのうち、列を読む問い合わせのほかのところで効きうるもの。 -/
 def notesOfTable (j : Json) : List String :=
-  let fields := match (j.get? "schema").bind (·.get? "fields") with | some (.arr xs) => xs | _ => []
+  let fields := match (columnsOf j).bind (·.get? "fields") with | some (.arr xs) => xs | _ => []
   let stated (k : String) (x : Json) : Bool := match x.get? k with
     | none | some .null | some (.str "") | some (.arr []) | some (.obj []) => false
     | _ => true
@@ -406,9 +524,10 @@ def notesOfTable (j : Json) : List String :=
   note (fun _ x => ["policyTags", "dataPolicies", "dataPolicyList", "dataGovernanceTagsInfo"].any (stated · x))
       "access control of the column. Confirm that the account that runs the pipeline reads the values themselves: a masked value can be NULL also in a REQUIRED column" ++
   (match j.getStr? "type" with
-    | some "VIEW" | some "MATERIALIZED_VIEW" => ["this is a view. Its rows count as an input that stays the same during a run: confirm that it reads no table that the pipeline itself writes"]
-    | some "EXTERNAL" => ["this is an external table. A query that reads it fails where a file does not fit the columns, or cannot be read; a declaration does not say that. Confirm that the files can be read with these columns"]
-    | _ => [])
+    | some "VIEW" | some "MATERIALIZED_VIEW" => [viewNote]
+    | some "EXTERNAL" => notesOfSource j
+    | _ => []) ++
+  if demandsFilter j then ["a query that reads it without a condition on its partition columns fails. Confirm that every statement of the pipeline that reads it has one"] else []
 
 /-! ## Rendering a declaration as Lean source -/
 
@@ -469,11 +588,12 @@ def Expiry.lean : Expiry → String
   | .anyRow => ".anyRow"
   | .partitions c u ms => ".partitions " ++ leanStr c ++ " ." ++ u.name.toLower ++ " " ++ toString ms
 
-/-- 意味: テーブルの宣言を、Lean の構造体の式として書いたもの（列ごとに 1 行）。`expires` は、消えうる行があるときだけ書く。 -/
+/-- 意味: テーブルの宣言を、Lean の構造体の式として書いたもの（列ごとに 1 行）。`expires` は、消えうる行があるときだけ、`external` は、外部テーブルのときだけ書く。 -/
 def Table.lean (t : Table) : String :=
   "  { table := " ++ leanStr t.table ++ "\n    columns := [" ++
     (if t.columns.isEmpty then "" else
-      "\n      " ++ ",\n      ".intercalate (t.columns.map Column.lean)) ++ " ]" ++ (if t.expires.loses then "\n    expires := " ++ t.expires.lean else "") ++ " }"
+      "\n      " ++ ",\n      ".intercalate (t.columns.map Column.lean)) ++ " ]" ++ (if t.expires.loses then "\n    expires := " ++ t.expires.lean else "") ++
+    (if t.external then "\n    external := true" else "") ++ " }"
 
 /-- 意味: 生成したソース `text` が、Lean の既定の上限では読み切れないおそれのある大きさか。全体が 20,000 文字を超えるか、
 1,500 文字を超える行がある。
@@ -553,6 +673,59 @@ theorem example_import_pseudo :
         columns := [{ name := "id", type := .int64 }, { name := "_PARTITIONTIME", type := .timestamp, pseudo := true },
           { name := "_PARTITIONDATE", type := .date, pseudo := true }, { name := "_TABLE_SUFFIX", type := .string, mode := .required, pseudo := true }] } = true := by
   decide +kernel
+
+/-- **What the metadata of an external table become.**
+
+題名: 外部テーブルのメタデータから作った宣言は、外部テーブルであると述べ、REQUIRED を STRUCT の中にも持たず、疑似列は、形式がそれを持つときの `_FILE_NAME` だけである。ほかの種類からは、外部テーブルの宣言はできない
+
+変数:
+* `j` — テーブルの資源のメタデータ。例: Google スプレッドシートを読む `p.raw.rates`
+* `t` — 作った宣言 -/
+theorem ofBigQuery_external {j : Json} {t : Table} (h : ofBigQueryTableJson j = .ok t) :
+    (t.external = true ↔ j.getStr? "type" = some "EXTERNAL") ∧
+      (t.external = true → (∀ c ∈ t.columns, c.mode ≠ .required ∧ c.type.requiredPaths = []) ∧ t.columns.filter (·.pseudo) = fileColumns j) := by
+  unfold ofBigQueryTableJson at h
+  split at h; · cases h
+  split at h; · cases h
+  split at h; · cases h
+  split at h; · cases h
+  split at h
+  · split at h; · cases h
+    rename_i kind hk
+    split at h; · cases h
+    split at h
+    · split at h
+      · split at h
+        · cases h
+        · cases h
+        · rename_i ps _ hq
+          obtain ⟨he, hc⟩ := Table.declared_external h
+          refine ⟨by rw [he, hk]; simp, fun e => ?_⟩
+          rw [he] at e
+          have ek : kind = "EXTERNAL" := by simpa using e
+          subst ek
+          have hps : ps = [] := by
+            have hs : storesRows "EXTERNAL" = false := by decide +kernel
+            unfold partitionColumns at hq
+            rw [hk] at hq
+            simpa [hs] using hq.symm
+          subst hps
+          obtain ⟨hm, ho⟩ := hc e
+          refine ⟨ho, ?_⟩
+          rw [hm, List.append_nil, List.map_append, List.filter_append, List.filter_eq_nil_iff.2, List.nil_append]
+          · unfold fileColumns
+            split <;> rfl
+          · intro c hc
+            obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hc
+            obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
+            obtain ⟨z, -, rfl⟩ := List.mem_map.1 hy
+            split <;> exact Bool.false_ne_true
+      · cases h
+      · cases h
+    · cases h
+    · cases h
+  · cases h
+  · cases h
 
 /-- 題名: 例: 分割の期限を持つテーブルのメタデータは、どの分割がいつから消えうるかを述べる宣言になる -/
 theorem example_import_expires :

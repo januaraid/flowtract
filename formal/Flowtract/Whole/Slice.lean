@@ -5,7 +5,7 @@ import Flowtract.Whole.Answered
 # Flowtract.Whole.Slice — an established verification, from the bytes of the artifact to the rows in the warehouse, for one table of one query
 
 The whole claim (`docs/whole-run-design.md`) for the smallest pipeline: a Dataform table that one query makes anew from external inputs. Between the two ends: the entry of the artifact, the text the tool sends, the meaning BigQuery gives it, the run, the
-printed premises and the propositions as the author wrote them are connected by one theorem. One link is open, the meaning of the analyzer's answer (`hsays`).
+printed premises and the propositions as the author wrote them are connected by one theorem. The meaning of the analyzer's answer is a parameter (`Says`); `Whole/Independent.lean` gives it.
 
 Every hypothesis is named at `one_table_verified` with its class.
 -/
@@ -27,10 +27,10 @@ The classes of the hypotheses:
   row of the closure expires by a declaration), `hq` (the node sends only its query)
 * facts of the Lean kernel, stated with the verification: `hshape`, `hf`
 * trust in outside products: `hsent` (what the official tool sends), `hspoken` (what the analyzer's answers say is what BigQuery does), `hl` (the surroundings of a run)
-* **open**: `hsays`, that the reading of Flowtract finds in an answer only what the answer says. `Says` has to become a relation that can be judged without this reading. Until then the only choice known is `readAs`, with which `hsays` is trivial, and `hspoken` trusts the reading of Flowtract besides the analyzer. A relation that says two different
-  queries of one answer would make `hspoken` contradictory and this theorem empty: it has to come with a proof of `Saying.Settled` (for `readAs`: `readAs_settled`), from which `spoken_some` follows
+* what an answer says: `hsays`, that the reading of Flowtract finds in an answer only what `Says` says of it. For `saidBy`, which mentions no rule of the reader, this is proved, and so is that it says one query of one answer (`Whole/Independent.lean`); `one_table_established` is this theorem without the hypothesis
 * premises the report prints, to be confirmed outside: `hh`, `hm`. `hh` lets anything happen in a run in which something departed that a printed sentence rules out
 * what the names and the stated assumptions of the author stand for: `hn`, `hu`, `ha`. In this pipeline one statement stands, so no reading has a name of its own and no name speaks of the state before the run
+* which table is meant: `htarget`, the target of `S` is the table that the verification is about
 * when the reader looks: `hbehind`, after the run
 
 The conclusion has the form that the general claim needs: under the name of the target stands something with columns, a reader finds something there, and whatever is found is a table that meets the requirements. It speaks of what is found and not of the statement that made it, so it can be said of an update, too. Of a view with a function without a fixed value two readers can find different rows. Here the target is a table, and `one_verified` says that there is one content only.

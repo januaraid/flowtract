@@ -106,6 +106,8 @@ inductive Matter where
   | upstreamColumns
   /-- The query was examined with columns that the given metadata state for a table of the project, because its SQL does not show them. -/
   | assumedColumns
+  /-- The query was examined with columns that rest on the types a statement of the project writes for a function without a contract. -/
+  | statedColumns
   /-- A compile result of dbt that is needed was not given. -/
   | missingCompileResult
   /-- The node has no compiled SQL. -/
@@ -193,7 +195,7 @@ inductive Matter where
 namespace Matter
 
 def all : List Matter :=
-  [.missingSchema, .unknownTable, .upstreamColumns, .assumedColumns, .missingCompileResult, .missingSql, .rejected,
+  [.missingSchema, .unknownTable, .upstreamColumns, .assumedColumns, .statedColumns, .missingCompileResult, .missingSql, .rejected,
     .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency, .wrongDeclaration,
     .dependencies, .previousRead, .unorderedRead, .ownTableMade, .ownTableAbsent, .ownTableUnsure, .metadataView, .nodeKind, .incrementalUpdate, .surroundingSql, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
     .missingContract, .contractMismatch, .declaration, .contractList, .externalTableColumns, .spelling, .constantForm,
@@ -204,6 +206,7 @@ def name : Matter → String
   | .unknownTable => "table that is neither a node nor a declared source"
   | .upstreamColumns => "output columns of an upstream node not known"
   | .assumedColumns => "examined with assumed columns of a table of the project"
+  | .statedColumns => "examined with columns that rest on a function without an external contract"
   | .missingCompileResult => "compile result not given"
   | .missingSql => "no compiled SQL"
   | .rejected => "statement rejected by the analyzer"
@@ -241,7 +244,7 @@ def name : Matter → String
   | .nesting => "statement nested deeper than the reader follows"
   | .size => "statement too large with its common table expressions in place"
   | .statement => "statement of a kind, or on a table, that is not followed"
-  | .safeCall => "SAFE. before a function whose meaning only an external contract gives"
+  | .safeCall => "SAFE. before a function whose meaning an external contract, or a definition in SQL, gives"
   | .microbatch => "part of a dbt microbatch model that is not known or not supported"
   | .notExamined => "part of a statement that was not examined in full"
   | .toolFailure => "failure of the tool"

@@ -188,6 +188,13 @@ def endsStatement (s : String) : Bool :=
 /-- 意味: 空白だけの文字列かどうか。ツールは、空白だけの SQL を送らない。 -/
 def blankText (s : String) : Bool := s.toList.all Char.isWhitespace
 
+/-- What `str.isspace` of Python says of one character; `str.strip`, by which dbt trims a hook, takes these off.
+
+意味: Python が空白とみなす文字。`Char.isWhitespace` のほかに、改行しない空白（U+00A0）や全角の空白（U+3000）を含む。 -/
+def pythonBlank (c : Char) : Bool :=
+  let n := c.toNat
+  (9 ≤ n && n ≤ 13) || (28 ≤ n && n ≤ 32) || n == 0x85 || n == 0xA0 || n == 0x1680 || (0x2000 ≤ n && n ≤ 0x200A) || n == 0x2028 || n == 0x2029 || n == 0x202F || n == 0x205F || n == 0x3000
+
 /-! ## The update statement: what is declared -/
 
 /-- 意味: 列名を、BigQuery の引用符で囲んだもの。 -/

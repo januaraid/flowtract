@@ -60,7 +60,7 @@ def Topic.nameJa : Topic → String
   | .expiration => "テーブルと行の期限"
   | .timeZone => "既定のタイムゾーン"
   | .statements => "ノードが送る文の条件"
-  | .inputs => "1 つの文が何度も参照する入力"
+  | .inputs => "1 つの文が何度も読みうる入力"
   | .visible => "行と値を隠す設定"
   | .viewReading => "ビューを読む時点"
   | .earlier => "過去の時点の内容"
@@ -87,7 +87,7 @@ def Topic.nameEn : Topic → String
   | .expiration => "Expiration"
   | .timeZone => "Default time zone"
   | .statements => "Statements of single nodes"
-  | .inputs => "Inputs that one statement reads several times"
+  | .inputs => "Inputs that one statement may read several times"
   | .visible => "Hidden rows and values"
   | .viewReading => "Reading the view"
   | .earlier => "Contents at an earlier point in time"
@@ -184,6 +184,7 @@ def readingTopics : List (String × Topic) :=
     (Adapter.completeRunPremise, .execution),
     (Adapter.expirationPremise, .expiration),
     (GoogleSql.Tree.zonePremise, .timeZone),
+    (GoogleSql.Tree.stampPremise, .timeZone),
     (GoogleSql.Tree.datetimePremise, .timeZone),
     (Translate.zoneReadingPremise, .timeZone),
     (Adapter.undeclaredExpirationPremise, .expiration),
@@ -347,6 +348,6 @@ theorem closure_known (r : Adapter.Reading) (nodes : List Adapter.RawNode) (decl
 theorem environment_known : ∀ t ∈ GoogleSql.Tree.environmentPremises, t ∈ readingTopics.map (·.1) := by
   intro t ht
   simp only [GoogleSql.Tree.environmentPremises, List.mem_cons, List.not_mem_nil, or_false] at ht
-  rcases ht with h | h <;> (rw [h]; in_topics)
+  rcases ht with h | h | h <;> (rw [h]; in_topics)
 
 end Flowtract.Verify.ModelConditions

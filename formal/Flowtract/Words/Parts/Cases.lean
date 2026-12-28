@@ -285,22 +285,25 @@ reading_phrase pcStateSatisfies (n : String) (inv : Table → Prop) : "テーブ
 reading_phrase pcSchemaPremise (P : Verify.Program) (t : Schema.Table) :
     "{P}の外部の入力テーブルがあり、どの行も宣言{t}に合うという前提"
   note "複数の文が読む入力の、テーブル名だけの名前は、どれかの場合に起こる読み取りの内容を指す。" := Verify.schemaPremise P t
-reading_phrase pcSeverally (P : Verify.Program) (t : String) : "{t}が、{P}の複数の文が読む入力かどうか" := P.severally t
+reading_phrase pcSeverally (P : Verify.Program) (t : String) : "{P}が、名前{t}の指すものを定めているかどうか" := P.severally t
 reading_phrase pcReadingsIn (reads rs : List String) : "読み取りの名前{rs}のうち{reads}にあるもの（1 つも無ければ全部）" := Verify.readingsIn reads rs
-reading_phrase pcAmongAt (P : Verify.Program) (p : Verify.Case) : "{P}の、複数の文が読む入力と、場合{p}に起こる読み取りの名前の一覧" := P.amongAt p
+reading_phrase pcAmongAt (P : Verify.Program) (p : Verify.Case) : "{P}の、ほかの名前のどれかを指す名前と、場合{p}に指しうる名前の一覧" := P.amongAt p
 reading_phrase pcInCase (P : Verify.Program) (p : Verify.Case) (db : Database) : "{db}は、{P}の場合{p}のものである"
   note "実行の前の状態を持つテーブルの有無が、その場合のとおりで、複数の文が読む入力の、テーブル名だけの名前は、その場合に起こる読み取りのどれか 1 つの内容を指す。" := P.InCase p db
 reading_phrase pcClosureAside (W : String → Prop) (vs : Core.Views) (c : Core.Closure) :
     "{c}の、{W}に当たるテーブルを作らないどの処理も、それを読まない（ビュー{vs}を通して）" := Core.Closure.Aside W vs c
 reading_phrase pcClosureReads (t : String) (vs : Core.Views) (c : Core.Closure) : "{c}のどれかの処理が読むテーブルの名前の一覧（ビュー{vs}と対象{t}を通して）" := Core.Closure.reads t vs c
 reading_phrase pcClosureSources (t : String) (ms : Core.ViewBases) (c : Core.Closure) : "{c}のどれかの処理が読むテーブルの名前の一覧（ビューのもとのテーブル{ms}と対象{t}を通して見る）" := Core.Closure.sources t ms c
-reading_phrase pcNamedBy (m : List (String × List String)) (db : Database) : "{db}で、複数の文が読む入力（{m}）のテーブル名だけの名前は、読み取りのどれか 1 つの内容を指す" := Verify.NamedBy m db
-reading_phrase pcAmongDeclared (m : Verify.Model) : "{m}の、複数の文が読む入力も、その読み取りも、宣言された入力であるかどうか" := m.amongDeclared
-reading_phrase pcModelAmong (m : Verify.Model) : "{m}の、複数の文が読む入力と、その読み取りの名前の一覧" := m.among
-reading_phrase pcProgramAmong (P : Verify.Program) : "{P}の、複数の文が読む入力と、その読み取りの名前の一覧" := P.among
+reading_phrase pcNamedBy (m : List (String × List String)) (db : Database) : "{db}で、一覧{m}のどの名前も、それが指しうる名前のどれか 1 つと同じ内容を持つ" := Verify.NamedBy m db
+reading_phrase pcAmongDeclared (m : Verify.Model) : "{m}の、ほかの名前のどれかを指す名前も、それが指しうる名前も、宣言された入力であるかどうか" := m.amongDeclared
+reading_phrase pcModelAmong (m : Verify.Model) : "{m}の、ほかの名前のどれかを指す名前と、それが指しうる名前の一覧" := m.among
+reading_phrase pcProgramAmong (P : Verify.Program) : "{P}の、ほかの名前のどれかを指す名前と、それが指しうる名前の一覧"
+  note "複数の文が読む入力では、テーブル名だけの名前と、読み取りの名前。行を持ち越すテーブルでは、前までの実行が残した内容の名前と、そのテーブルの名前。" := P.among
 reading_phrase pcDeliveredAmong (d : Translate.Delivered) : "{d}の、複数の文が読む入力と、その読み取りの名前の一覧" := d.among
 reading_phrase pcStatePremise (t : Schema.Table) : "実行の前にテーブルがあれば、どの行も期待するスキーマ{t}に合うという前提"
   note "行の形だけを述べる。どの行があるか、重複があるか、値がどの範囲にあるかは述べない。" := Verify.statePremise t
+reading_phrase pcHeldPremise (P : Verify.Program) (t : Schema.Table) : "{P}で、実行の前にテーブルがあれば、どの行も期待するスキーマ{t}に合うという前提"
+  note "前までの実行が残した内容の名前については、行を持ち越すもとのテーブルの、実行の前の状態と同じものを指すことも述べる。" := Verify.heldPremise P t
 reading_phrase pcContractPremise (all : List Core.Contract) (c : Translate.ContractDecl) : "外部の処理が、契約の定数{all}の中の{c}に従うという前提" := Verify.contractPremise all c
 reading_phrase pcEnvironmentPremise (P : Verify.Program) : "{P}が測る件数や長さなどがどれも INT64 に収まる実行があるという前提"
   note "証明の対象になるのは、そのような実行だけ。外部で確認するのは、どの実行でも収まること。桁あふれや 0 除算が起こらないことは、ここに含まれない。" := P.environmentPremise

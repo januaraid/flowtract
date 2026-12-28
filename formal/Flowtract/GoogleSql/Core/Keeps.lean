@@ -190,6 +190,7 @@ def Rel.quiet : Rel → Bool
   | .filter p q => p.static && q.quiet
   | .project es q => es.all (·.static) && q.quiet
   | .distinct q => q.quiet
+  | .limit order _ q => (order.map (·.1)).all (·.static) && q.quiet
   | .unnest e _ q => e.static && q.quiet
   | .join _ _ _ on l r => on.static && l.quiet && r.quiet
   | .union l r => l.quiet && r.quiet
@@ -213,6 +214,9 @@ theorem Rel.quiet_risks {D : Decls} {w : World} {db : Database} : ∀ (q : Rel),
     simp only [Rel.quiet, Bool.and_eq_true] at h
     exact ⟨q.quiet_risks h.2 _ _ _, exprsSafe_static h.1⟩
   | .distinct q, h, ch, s, o => q.quiet_risks h _ _ _
+  | .limit order _ q, h, ch, s, o => by
+    simp only [Rel.quiet, Bool.and_eq_true] at h
+    exact ⟨q.quiet_risks h.2 _ _ _, exprsSafe_static h.1⟩
   | .unnest e _ q, h, ch, s, o => by
     simp only [Rel.quiet, Bool.and_eq_true] at h
     exact ⟨q.quiet_risks h.2 _ _ _, exprsSafe_static (by simpa using h.1)⟩

@@ -13,7 +13,7 @@ a group share (`Core.Value.groupText`, `Core.groupText_sameGroup`).
 permitted, for every column by itself. That it is one of the values of the group, and not another value equal to them (`0` for a group of `-0`), is an
 assumption that rests on observations of BigQuery, not on the documentation, and is stated in the trust statements (`Translate.trustStatements`).
 
-PARTITION BY takes no FLOAT64, ARRAY or STRUCT ("Groupable data types", data-types): there only INTERVAL is written so.
+PARTITION BY is written in the same way. It takes no FLOAT64, ARRAY or STRUCT ("Groupable data types", data-types), so on BigQuery only INTERVAL is concerned.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -38,19 +38,28 @@ def Expr.isCol : Expr → Bool
   | .col _ false => true
   | _ => false
 
+/-- 意味: 値の等しさで組にできない型のキーを、その値の組を表す文字列に置き換えた集約。そのキーの列には ANY_VALUE で組のどれかの値を入れる。 -/
+def textAggregate (h : Head) (i : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) : Scan :=
+  let first := maxId (h.all ++ i.head.all ++ keys.map (·.1) ++ aggs.map (·.1)) + 1
+  .aggregate h i (keys.zipIdx.map fun k => if k.1.1.inexact then (keyCol (first + k.2) k.1.1, groupKey k.1.2) else k.1)
+    ((keys.filter (·.1.inexact)).map (fun k => (k.1, .mk (addedFn "GoogleSQL:any_value") k.1.type [k.2] false "" none [] none)) ++ aggs)
+
+/-- The key as it is read from the rows on which it is computed already. -/
+def keyRead (k : Col × Expr) : Col × Expr := if k.2.isCol then k else (k.1, .col k.1 false)
+
+/-- 意味: 入力の行に、列そのものでないキーの式の値の列を足したもの。 -/
+def keyInput (i : Scan) (keys : List (Col × Expr)) : Scan :=
+  let once := keys.filter fun k => !k.2.isCol
+  .project ⟨i.head.all ++ once.map (·.1), false, []⟩ once i
+
 /-- 意味: `GROUP BY` の集約。値の等しさで組にできない型のキーがあれば、その値の組を表す文字列をキーにし、列には ANY_VALUE で組のどれかの値を入れる。
-キーの式は、行ごとに 1 度だけ計算する。
+キーの式は、行ごとに 1 度だけ、先に計算する。
 
 例: `SELECT x, SUM(y) FROM t GROUP BY x`（`x` は FLOAT64）は、`SELECT ANY_VALUE(x), SUM(y) FROM t GROUP BY 「x の組を表す文字列」`。 -/
 def keyedAggregate (h : Head) (i : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) : Scan :=
-  let inexact := keys.filter (·.1.inexact)
-  if inexact.isEmpty then .aggregate h i keys aggs else
-  let first := maxId (h.all ++ i.head.all ++ keys.map (·.1) ++ aggs.map (·.1)) + 1
-  let once := inexact.filter fun k => !k.2.isCol
-  let arg (k : Col × Expr) : Expr := if k.2.isCol then k.2 else .col k.1 false
-  .aggregate h (if once.isEmpty then i else .project ⟨i.head.all ++ once.map (·.1), false, []⟩ once i)
-    (keys.zipIdx.map fun k => if k.1.1.inexact then (keyCol (first + k.2) k.1.1, groupKey (arg k.1)) else k.1)
-    (inexact.map (fun k => (k.1, .mk (addedFn "GoogleSQL:any_value") k.1.type [arg k] false "" none [] none)) ++ aggs)
+  if (keys.filter (·.1.inexact)).isEmpty then .aggregate h i keys aggs
+  else if keys.all (·.2.isCol) then textAggregate h i keys aggs
+  else textAggregate h (keyInput i keys) (keys.map keyRead) aggs
 
 /-- 意味: `UNION DISTINCT` を、`UNION ALL` の行の、すべての列での `GROUP BY` として書いたもの。 -/
 def keyedUnion (h : Head) (is : List (Scan × List Col)) : Scan :=
@@ -58,13 +67,13 @@ def keyedUnion (h : Head) (is : List (Scan × List Col)) : Scan :=
 
 /-- 意味: `PARTITION BY` の列のうち、組を表す文字列に置き換えるもの。 -/
 def WinGroup.inexact : WinGroup → List Col
-  | .mk p _ _ => (p.getD []).filterMap fun c => if c.1.type.sql? = some .interval ∧ c.2 = false then some c.1 else none
+  | .mk p _ _ => (p.getD []).filterMap fun c => if c.1.inexact = true ∧ c.2 = false then some c.1 else none
 
 /-- 意味: `PARTITION BY` の列を `new` で置き換えたもの。 -/
 def WinGroup.keyed (new : List (Col × Col)) : WinGroup → WinGroup
   | .mk p o fs => .mk (p.map (·.map fun c => if c.2 then c else ((new.lookup c.1).getD c.1, false))) o fs
 
-/-- 意味: ウィンドウ関数の走査。`PARTITION BY` に INTERVAL の列があれば、その値の組を表す文字列の列を足し、それで区画に分ける。 -/
+/-- 意味: ウィンドウ関数の走査。`PARTITION BY` に、値の等しさで組にできない型の列があれば、その値の組を表す文字列の列を足し、それで区画に分ける。 -/
 def keyedAnalytic (h : Head) (i : Scan) (gs : List WinGroup) : Scan :=
   let cs := (gs.flatMap WinGroup.inexact).eraseDups
   if cs.isEmpty then .analytic h i gs else
@@ -145,6 +154,12 @@ def Agg.marked : Agg → Agg
 /-- 意味: 解析器の答えの `GROUP BY` の走査を、木にしたもの。書かれたとおりの走査に、必要なら、組を表す文字列をキーにした走査を添える。 -/
 def readAggregate (h : Head) (i : Scan) (keys : List (Col × Expr)) (aggs : List (Col × Agg)) : Scan :=
   if keys.any (·.1.inexact) then .keyed h (.aggregate h i keys aggs) (keyedAggregate h i keys aggs) else .aggregate h i keys aggs
+
+/-- 意味: 重複する行を 1 つにする集合演算の種類。 -/
+def setKinds : List String := ["UNION_DISTINCT", "INTERSECT_DISTINCT", "EXCEPT_DISTINCT"]
+
+/-- 意味: 集合演算を読み取れること。重複する行を 1 つにする演算で、値の等しさで組にできない型の列があれば、書き直してよい入力であること（`setFits`）。 -/
+def setApart (h : Head) (kind : String) (is : List (Scan × List Col)) : Bool := !(setKinds.contains kind && h.all.any Col.inexact) || setFits h is
 
 /-- 意味: 集合演算の走査についての、同じもの。 -/
 def readSetOp (h : Head) (kind : String) (is : List (Scan × List Col)) : Scan :=

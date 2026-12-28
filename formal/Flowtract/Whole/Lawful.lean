@@ -28,7 +28,7 @@ open Translate (ContractDecl FullTables FullRow)
 
 意味: ふつうの実行から外れること。どれも、起きれば、実行の記録は何であってもよい。
 
-* `others` — 依存閉包の外のものが、閉包のテーブルか、閉包の SQL の使う関数などを、書くか変えること。外部契約の述べる関数、手続き、モデルについては、実行の前から在って、その実行の間に変わらないのであれば、前の実行の後に置き換わっていても、これに当たらない
+* `others` — 依存閉包の外のものが、閉包のテーブルか、閉包の SQL の使う関数などを、書くか変えること。外部契約の述べる、閉包が自分で作らない関数、手続き、モデルと、SQL がそれらを通してだけ使うものは、実行の前から在って、その実行の間と閉包のビューを読む間に変わらないのであれば、前の実行の後に置き換わっていても、これに当たらない。実行の始まりのフックが作る関数を、そのフックが作ることも、当たらない（`Translate.hookNote` が述べる）
 * `artifact` — 実行されるものが、渡された成果物の述べるものと違うこと
 * `statements` — ツールが、宣言された設定から決まる文と、違う文を送ること
 * `resent` — 途中で止まったジョブが、送り直されること。普通に終わったジョブが、もう一度送られることは、ツールの送る文が違うこと（`statements`）に入る
@@ -137,7 +137,7 @@ def FormsHold (cs : List ContractDecl) (look : Look) (ns : List Node) (P : Strin
 
 意味: 起きた `d` が、ノード `ns` の実行に関わること。`cs` は、プロジェクトの契約。`said` は、報告に載る前提の文。どれについても、分からない文は、関わるものとする。
 
-* `resent`、`scratch` — 消す文のほかに文を 1 つしか送らないノードだけなら、途中で止まったジョブは何も残していないので、送り直しても同じであり、列を比べるための空のテーブルも作られない
+* `resent`、`scratch` — 消す文のほかに文を 1 つしか送らないノードだけなら、途中で止まったジョブが終えたのは、もう一度行っても同じである、消す文だけなので、送り直しても同じであり、列を比べるための空のテーブルも作られない
 * `hidden` — 自分のテーブルを作り直すノードだけなら、持ち越す行が無い
 * `zone`、`datetime`、`keys` — 送る文の、BigQuery の答えから分かる（`Whole/Depends.lean`）
 * `collated` — 問い合わせから新しいテーブルを作り直すだけのノードなら、結果に文字列を持つ列があるとき。ビューは、新しい列を作らない
@@ -151,7 +151,7 @@ def Departure.Concerns (d : Departure) (cs : List ContractDecl) (look : Look) (n
   | .hidden => ∃ n ∈ ns, ¬ n.Rebuilds look
   | .zone => ∃ n ∈ ns, ¬ n.Written look ZoneFree
   | .datetime => ∃ n ∈ ns, ¬ n.Written look fun sql m => GoogleSql.Tree.writesDatetime sql m = false
-  | .keys => ∃ n ∈ ns, ¬ n.Written look fun _ m => ∀ c ∈ GoogleSql.Tree.callsOf m, GoogleSql.Tree.usesKeySafely c = false
+  | .keys => ∃ n ∈ ns, ¬ n.Written look fun _ m => ∀ c ∈ GoogleSql.Tree.callsOf m, GoogleSql.Tree.usesKey c = false
   | .collated => ∃ n ∈ ns, ¬ ((∃ q, n.Shows look q) ∨ ∃ q, n.Makes look q ∧ ∀ c ∈ q.output, ∀ t, c.2.type.sql? = some t → t.hasText = false)
   | .dropped => ¬ FormsHold cs look ns (fun _ => True) (·.folds = false)
   | .again k => ¬ FormsHold cs look ns (· = k) (·.again = false)

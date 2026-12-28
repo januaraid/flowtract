@@ -74,7 +74,7 @@ theorem fresh_target {n : String} {cs : List (String × GoogleSql.Tree.Ty)} : Ta
   show List.filterMap (fun c : GoogleSql.Tree.Col => c.type.sql?) (GoogleSql.Tree.fresh 1 _) = _
   rw [GoogleSql.Tree.fresh_types, List.filterMap_map]; rfl
 
-theorem seen_first {n : String} {own : ScopeTable} {around : GoogleSql.Tree.Surroundings} : (Scope.start n (some own) around).table? n = some { own with name := n, made := false } := by
+theorem seen_first {n : String} {own : ScopeTable} {around : GoogleSql.Tree.Surroundings} : (Scope.start n (some own) around).table? n = some { own with name := n, made := false, drawn := some own.limitTexts } := by
   simp [Scope.table?, Scope.start]
 
 /-- **Every script that works on no copy.** -/

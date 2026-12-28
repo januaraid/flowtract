@@ -1,11 +1,14 @@
 import Flowtract.Translate.Graph
-import Flowtract.Parallel
+import Flowtract.ParallelSeen
 
 /-!
 # Flowtract.Translate.Parallel — a delivered closure, run in parallel
 
 The conversion evaluates the nodes of the closure one after another. `step_settled` says that the closure it delivers has what this needs: whenever a node writes a table that another one reads, also
 through views, or writes, the declared dependencies say which is first. So the theorems of `Flowtract.Parallel` apply to it.
+
+This is about the order of the nodes only. What a statement computes is a parameter here; that the statements of a node compute what the conversion says is the subject of the theorems about one run
+after another (`Verify.verified_run`). A temporary or intermediate table of a node, and a script variable, count as tables that no other node touches (`Private`).
 -/
 
 namespace Flowtract.Translate
@@ -20,20 +23,23 @@ inductive Delivered.Sees (d : Delivered) (n : CoreNode) : String → Prop
   | reads {t} : t ∈ n.reads → d.Sees n t
   | through {v : CoreNode} {t} : v ∈ d.nodes → d.Sees n v.name → t ∈ v.reads → d.Sees n t
 
-/-- What the statements of a node may do. Its temporary tables and the tables it only writes beside its own (`RawNode.beside`) are left out.
+/-- 意味: `js` のうち、`j` のほかのノードの文が、どれも、テーブル `t` を読みも書きもしないこと。例: 一時テーブル、ツールが更新の前に作る途中のテーブル。 -/
+def Private {V : Type} (js : List (Job V)) (j : Job V) (t : String) : Prop := ∀ k ∈ js, k.name ≠ j.name → ∀ u ∈ k.stmts, t ∉ u.reads ∧ t ∉ u.writes
+
+/-- What the statements of a node may do. The tables it only writes beside its own (`RawNode.beside`) are left out, if another node touches them.
 
 意味: 名前と依存先と文を持つ `j` が、変換のノード `n` を表すこと。名前と依存先が同じで、どの文も、書くのは、自分のテーブルと、自分が残すほかのテーブルだけで、読むのは、それらと、`n` の文がビューを開いて読むテーブル
-だけである。ほかのノードが触れない途中のテーブルは、挙げない。 -/
-structure Delivered.Plays {V : Type} (d : Delivered) (n : CoreNode) (j : Job V) : Prop where
+だけである。ほかに、並び `js` のどのノードも触れないテーブル（`Private`）は、読んでも書いてもよい。 -/
+structure Delivered.Plays {V : Type} (d : Delivered) (js : List (Job V)) (n : CoreNode) (j : Job V) : Prop where
   name : j.name = n.name
   deps : j.deps = n.dependencies
-  writes : ∀ u ∈ j.stmts, ∀ t ∈ u.writes, t = n.name ∨ t ∈ (n.source.others n.name).map (·.1)
-  reads : ∀ u ∈ j.stmts, ∀ t ∈ u.reads, d.Sees n t ∨ t = n.name ∨ t ∈ (n.source.others n.name).map (·.1)
+  writes : ∀ u ∈ j.stmts, ∀ t ∈ u.writes, (t = n.name ∨ t ∈ (n.source.others n.name).map (·.1)) ∨ Private js j t
+  reads : ∀ u ∈ j.stmts, ∀ t ∈ u.reads, (d.Sees n t ∨ t = n.name ∨ t ∈ (n.source.others n.name).map (·.1)) ∨ Private js j t
 
-/-- 意味: 変換のノードの並びを、同じ順に並ぶ、文の並びを持つノードが、1 つずつ表すこと（`Delivered.Plays`）。 -/
-inductive Delivered.Played {V : Type} (d : Delivered) : List CoreNode → List (Job V) → Prop
-  | nil : d.Played [] []
-  | cons {n ns j js} : d.Plays n j → d.Played ns js → d.Played (n :: ns) (j :: js)
+/-- 意味: 変換のノードの並びを、同じ順に並ぶ、文の並びを持つノードが、1 つずつ表すこと（`Delivered.Plays`）。`all` は、並行に動くもの全部。 -/
+inductive Delivered.Played {V : Type} (d : Delivered) (all : List (Job V)) : List CoreNode → List (Job V) → Prop
+  | nil : d.Played all [] []
+  | cons {n ns j js} : d.Plays all n j → d.Played all ns js → d.Played all (n :: ns) (j :: js)
 
 section
 variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d)
@@ -43,9 +49,9 @@ include h
 
 題名: 渡された変換のノードを、宣言された順序だけを守って並行に実行しても、終わりの内容は、並びのとおりに 1 つずつ実行して得られるもののどれかであり、並行な実行が失敗しうるなら、1 つずつの実行も失敗しうる
 
-前提とすること: 文は、始まった時点の内容を読み、書いたものは、終わったときに一度に現れる。文の結果は、読むテーブルの内容だけで決まる。
+前提とすること: 文は、始まった時点の内容を読み、書いたものは、終わったときに一度に現れる。文の結果は、読むテーブルの内容だけで決まる。文が値を読む変数も、ほかのノードが触れないテーブルとして数える。
 
-述べていないこと: ノードの前後の文が自分のテーブルのほかに書くテーブル（`RawNode.beside`）と、途中のテーブル。前者は、ほかの要素も書くなら、読むたびに、どの行が在ってもよいとして変換されている。閉包の外の
+述べていないこと: ノードの前後の文が自分のテーブルのほかに書くテーブル（`RawNode.beside`）で、ほかのノードも読むか書くもの。それは、読むたびに、どの行が在ってもよいとして変換されている。それぞれの文の計算することが、変換の言うとおりであること（証明目標についての定理が、1 つずつの実行について述べる）。閉包の外の
 ものが、閉包の読むテーブルに書かないこと（外部で確認する前提）。
 
 変数:
@@ -57,15 +63,15 @@ include h
 * `js` — 変換のノードを並びのとおりに表す、文の並びを持つノード
 * `s` — 実行の前の内容
 * `c` — 並行な実行のどこかの状態 -/
-theorem step_parallel {V : Type} {js : List (Job V)} (hj : d.Played d.nodes js) {s : Contents V} {c : State V} (hr : Reaches js s c) :
+theorem step_parallel {V : Type} {js : List (Job V)} (hj : d.Played js d.nodes js) {s : Contents V} {c : State V} (hr : Reaches js s c) :
     (c.complete js → Serial (inTurn js) s c.now) ∧ (c.breaks js → SerialFails (inTurn js) s) := by
   suffices hs : Settled js from ⟨parallel_serial hs hr, parallel_fails hs hr⟩
   obtain ⟨_, _, _, _, hread⟩ := step_reads_declared h
   obtain ⟨-, before⟩ := step_needed h
   have hnd : (d.nodes.map (·.name)).Nodup := (step_apart h).1
-  have back : ∀ {ns : List CoreNode} {js : List (Job V)}, d.Played ns js → js.map (fun j => (j.name, j.deps)) = ns.map (fun n => (n.name, n.dependencies)) ∧
-      ∀ j ∈ js, ∃ n ∈ ns, d.Plays n j := by
-    intro ns js h
+  have back : ∀ {ns : List CoreNode} {ks : List (Job V)}, d.Played js ns ks → ks.map (fun j => (j.name, j.deps)) = ns.map (fun n => (n.name, n.dependencies)) ∧
+      ∀ j ∈ ks, ∃ n ∈ ns, d.Plays js n j := by
+    intro ns ks h
     induction h with
     | nil => exact ⟨rfl, fun _ h => by cases h⟩
     | cons h1 _ ih =>
@@ -114,7 +120,7 @@ theorem step_parallel {V : Type} {js : List (Job V)} (hj : d.Played d.nodes js) 
     | step h1 h2 _ ih =>
       obtain ⟨n, hn, e⟩ := List.mem_map.1 h1
       cases e
-      have he := edge.2 ⟨n, hn, rfl, h2⟩
+      have he := edge.2 ⟨n, hn, rfl, Adapter.awaited_sub h2⟩
       exact .inr (ih.elim (fun e => e ▸ .dep he) (.step he))
   -- what a node leaves is before every node that names it, and that node is another one
   have left : ∀ {m n t}, m ∈ d.nodes → n ∈ d.nodes → t = m.name ∨ t ∈ (m.source.others m.name).map (·.1) → t ∈ n.reads → Earlier (waits js) m.name n.name := by
@@ -141,7 +147,7 @@ theorem step_parallel {V : Type} {js : List (Job V)} (hj : d.Played d.nodes js) 
     · exact absurd rfl ((step_operations h n hn _ h2).1 m hm)
     · exact absurd h2.symm ((step_operations h m hm _ h1).1 n hn)
     · exact (step_operations h n hn _ h2).2.2.1 m hm h1
-  refine ⟨hnames ▸ hnd, ?_, fun a ha b hb hne u hu v hv t ht hv' => ?_⟩
+  refine ⟨hnames ▸ hnd, ?_, fun a ha b hb hne u hu v hv t ht hv' => ?_, fun a ha hd => ?_⟩
   · refine List.pairwise_iff_getElem.2 fun x y hx hy hxy hab => ?_
     have hlen : js.length = d.nodes.length := by simpa using congrArg List.length hnames
     have e : ∀ (z : Nat) (hz : z < js.length), (js[z]).name = (d.nodes.map (·.name))[z]'(by simpa [← hlen] using hz) := fun z hz => by
@@ -153,18 +159,67 @@ theorem step_parallel {V : Type} {js : List (Job V)} (hj : d.Played d.nodes js) 
     omega
   · obtain ⟨m, hm, pm⟩ := hplay a ha
     obtain ⟨n, hn, pn⟩ := hplay b hb
-    have hw := pm.writes u hu t ht
+    rcases pm.writes u hu t ht with hw | hw
+    case inr => exact absurd hv' (not_or.2 (hw b hb (Ne.symm hne) v hv))
     have hne' : m.name ≠ n.name := by rw [← pm.name, ← pn.name]; exact hne
     rw [pm.name, pn.name]
     have own : ¬(t = n.name ∨ t ∈ (n.source.others n.name).map (·.1)) := fun h2 => hne' (once hm hn hw h2)
     rcases hv' with hv' | hv'
-    · rcases pn.reads v hv t hv' with h1 | h1
+    · rcases pn.reads v hv t hv' with (h1 | h1) | h1
       · rcases sees hn h1 with h1 | ⟨w, hw', h1, h2⟩
         · exact .inl (left hm hn hw h1)
         · exact .inl ((left hm hw' hw h2).trans h1)
       · exact absurd h1 own
-    · exact absurd (pn.writes v hv t hv') own
+      · exact absurd ht (h1 a ha hne u hu).2
+    · rcases pn.writes v hv t hv' with h1 | h1
+      · exact absurd h1 own
+      · exact absurd ht (h1 a ha hne u hu).2
+  · obtain ⟨n, hn, hp⟩ := hplay a ha
+    have := up (.dep (mem_waits.2 ⟨a, ha, rfl, hd⟩)) (hp.name ▸ List.mem_map_of_mem hn)
+    omega
 
 end
+
+/-- **What a node reads as left by earlier runs is what the run began with.** The order is the one of the whole project, so that the node that writes the table may lie outside the closure.
+
+題名: 前までの実行が残した内容を読むとされるノードの文を実行するノードが終わるまで、プロジェクトのどのノードを並行に実行していても、そのテーブルの内容は、実行の始まりの内容か、無いテーブルを行の無いものとして作っただけのものである。作る文がどれか 1 つでも終わっていれば、必ず、作った後のものである
+
+前提とすること: ツールが、宣言された順序を守ること。テーブルへ書くプロジェクトの要素が、テーブルを作るノードか、書くと読み取った要素（`writers`）であること。読むノードを待たない要素の、`AS` の無い CREATE TABLE IF NOT EXISTS が、
+無いテーブルを行の無いものとして作るだけのこと（閉包の中では、変換が確かめる。`GoogleSql.Tree.begun_script`）。
+
+述べていないこと: プロジェクトの外の何かがテーブルに書き込まないこと（外部で確認する前提に挙げる）。始まりの内容がどのようなものか（作者の前提による）。
+
+変数:
+* `sources` — 宣言されたソース
+* `writers` — プロジェクトの要素の送る SQL
+* `declared` — 作者の宣言
+* `nodes` — プロジェクトのノード
+* `n` — 読むノード。ビューでもよい
+* `t` — 読むテーブル。例: `p.d.t`
+* `V` — テーブルの内容の型
+* `f` — 無いテーブルを、行の無いテーブルにし、在るテーブルをそのままにする変え方
+* `js` — プロジェクトのノードを表す、文の並びを持つノード
+* `j` — そのうち、`n` の問い合わせを実行するもの（`RunsFor`）。`n` がビューでなければ、`n` を表すもの
+* `s` — 実行の前の内容
+* `c` — 並行な実行のどこかの状態
+* `m`、`k`、`u` — 書くノードと、その文の番号と、その文 -/
+theorem past_untouched {sources : List String} {writers : List Adapter.Writer} {declared : List Schema.Table} {nodes : List Adapter.RawNode} {n : Adapter.RawNode} {t : String}
+    (h : t ∈ (n.withPast (n.pastReads (Adapter.Order.of nodes sources) writers nodes declared)).past)
+    {V : Type} {f : V → V} (hf : ∀ v, f (f v) = f v) {js : List (Job V)} (hn : (js.map (·.name)).Nodup) (hedge : ∀ e ∈ Adapter.orderEdges nodes, e ∈ waits js)
+    (hw : ∀ m ∈ js, ∀ u ∈ m.stmts, t ∈ u.writes → m.name = t ∨ (∃ w ∈ writers, w.name = m.name ∧ w.writes t = true) ∨
+      ∃ w ∈ writers, w.name = m.name ∧ w.fills t = true ∧ ∀ r o, u.run r o → o t = f (r t))
+    {j : Job V} (hj : j ∈ js) (hrun : Adapter.RunsFor nodes n j.name) {s : Contents V} {c : State V} (hr : Reaches js s c) (hx : c.ended j.name ≠ j.stmts.length) :
+    (c.now t = s t ∨ c.now t = f (s t)) ∧ ∀ m ∈ js, ∀ k < c.ended m.name, ∀ u, m.stmts[k]? = some u → t ∈ u.writes → c.now t = f (s t) := by
+  obtain ⟨h1, h2⟩ := (Adapter.past_sound h).1 _ hrun
+  have more : ∀ {a b}, Earlier (Adapter.orderEdges nodes) a b → Earlier (waits js) a b := by
+    intro a b h
+    induction h with
+    | dep h => exact .dep (hedge _ h)
+    | step h _ ih => exact .step (hedge _ h) ih
+  refine filled hn hr hj hf (fun m hm u hu ht => ?_) hx
+  rcases hw m hm u hu ht with e | ⟨w, hw, e, h3⟩ | ⟨w, -, -, -, h4⟩
+  · exact .inl (e ▸ more h1)
+  · exact .inl (e ▸ more ((h2 w hw).2.1 h3))
+  · exact .inr h4
 
 end Flowtract.Translate

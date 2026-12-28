@@ -255,11 +255,6 @@ private theorem unkeyed_cons {c : Command} {cs : List Command} (h : c.checksKey 
 
 private theorem unkeyed_append {a b : List Command} (ha : Unkeyed a) (hb : Unkeyed b) : Unkeyed (a ++ b) := fun c hc => (List.mem_append.1 hc).elim (ha c) (hb c)
 
-private theorem unkeyed_drop {b : Prop} [Decidable b] {n : String} {q : Bool} : Unkeyed (if b then [Command.drop n q] else []) := by
-  split
-  · exact unkeyed_cons rfl unkeyed_nil
-  · exact unkeyed_nil
-
 private theorem passOver_unkeyed {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} : Yields (fun y => Unkeyed y.1) (s.passOver what name notes kind quiet) := by
   intro r h
   unfold Scope.passOver at h
@@ -305,11 +300,10 @@ private theorem createOf_unkeyed {s : Scope} {c : RawTable} : Yields (fun y => U
   dsimp only
   generalize RawTable.laidAfter _ = laid
   generalize RawTable.splitAfter _ = split
-  have key : ∀ {b : Prop} [Decidable b] {n : String} {cs : List Command} {a : Scope}, Unkeyed cs → Unkeyed ((if b then [Command.drop n true] else []) ++ cs, a).1 := fun h => unkeyed_append unkeyed_drop h
   refine yields_bind fun src hsrc => yields_bind fun temp ht => yields_bind fun mode' hmode => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-  refine yields_bind fun _ _ => yields_bind fun written1 _ => ?_
+  refine yields_bind fun _ _ => yields_bind fun _ _ => yields_bind fun written1 _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   split
   · exact yields_bind nofun
@@ -317,13 +311,13 @@ private theorem createOf_unkeyed {s : Scope} {c : RawTable} : Yields (fun y => U
   · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => ?_
     split
     · refine yields_ite (fun _ => nofun) fun _ => yields_bind fun y hy => yields_bind fun u _ => yields_ok ?_
-      exact key (unkeyed_cons rfl unkeyed_nil)
+      exact unkeyed_cons rfl unkeyed_nil
     · nofun
   · refine yields_bind fun y hy => yields_bind fun u _ => ?_
     split
-    · exact yields_ok (key (unkeyed_cons rfl unkeyed_nil))
-    · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => yields_ok (key (unkeyed_cons rfl unkeyed_nil))) fun _ => ?_
-      exact yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => yields_ok (key (unkeyed_cons rfl (unkeyed_cons rfl unkeyed_nil)))
+    · exact yields_ok (unkeyed_cons rfl unkeyed_nil)
+    · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => yields_ok (unkeyed_cons rfl unkeyed_nil)) fun _ => ?_
+      exact yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => yields_ok (unkeyed_cons rfl (unkeyed_cons rfl unkeyed_nil))
 
 /-- **A statement an author writes is never taken for a check Flowtract added.** Not by the names of its columns either: the key column stands only in an ASSERT, and the ASSERT of an author gives its value a name of its own.
 
@@ -383,18 +377,21 @@ theorem commands_unkeyed {s : Scope} {place : Option String} {joined : List (Col
   · obtain ⟨y, h0, h⟩ := bind_ok.1 h
     cases h; exact one rfl
   · split at h
-    · have e := passOver_unkeyed _ h
-      exact e
-    obtain ⟨y, h1, rfl⟩ := map_ok.1 h
-    exact createOf_unkeyed y h1
+    · unfold Scope.passOver at h
+      repeat' split at h
+      all_goals first | (cases h; exact unkeyed_nil) | cases h
+    · split at h
+      · exact (Scope.beginOf_ok h).1 ▸ unkeyed_nil
+      · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
+        exact createOf_unkeyed y h1
   · exact functionOf_nil r h ▸ unkeyed_nil
   · dsimp only at h
     split at h
     · cases h
     split at h
     · cases h
-    · cases h
-      exact unkeyed_append unkeyed_drop (one rfl)
+    · obtain ⟨_, -, h⟩ := bind_ok.1 h
+      cases h; exact one rfl
   · cases h
     refine one ?_
     simp only [Command.checksKey, Command.ungated, Stmt.checksKey, List.map_cons, List.map_nil]

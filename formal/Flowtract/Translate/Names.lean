@@ -83,6 +83,8 @@ theorem Desk.statement_clear {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.
   · rename_i h1 _
     split at h
     · cases h
+    split at h
+    · cases h
     · rename_i h2
       obtain ⟨h2, h3⟩ := Option.or_eq_none_iff.1 h2
       refine ⟨fun a ha b hb => GoogleSql.Tree.firstOnlyCase?_none h2 a (List.mem_append_left _ ha) b (List.mem_append_left _ hb), GoogleSql.Tree.firstOnlyCase?_none h3, fun f hf c hc hu => Bool.eq_false_iff.2 fun e => ?_⟩
