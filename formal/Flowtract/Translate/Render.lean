@@ -436,8 +436,8 @@ def ContractDecl.loads (c : ContractDecl) : Bool := isTempFunction c.callee.fn &
 
 /-- 意味: 関数や手続きの名前だけに結び付く契約について、加えて確認すること。 -/
 def namedAsk : Ask :=
-  { en := "The contract is tied to the name of the function or procedure only: it does not state the statement that makes it, and no statement in the dependency closure makes it. When the definition changes, the contract stays in use. Confirm after every change of the definition that it still does what the contract says. If it is a function, confirm also that it, and every function it calls, reads no table or view that this pipeline writes: no external contract may be stated about data that the pipeline makes itself."
-    ja := "この契約は、関数か手続きの名前だけに結び付く。それを作る文を述べておらず、依存閉包の文は、どれもそれを作らない。定義が変わっても、契約は使われ続ける。定義を変えるたびに、契約のとおりであることを確認する。関数であれば、その関数も、それが呼ぶどの関数も、このパイプラインが書くテーブルやビューを読まないことも確認する。パイプラインが自分で作るデータについて、契約を述べることはできないためである。" }
+  { en := "The contract is tied to the name of the function or procedure only: it does not state the statement that makes it, and Flowtract sees no statement in the project that makes it. When the definition changes, the contract stays in use. Confirm after every change of the definition that it still does what the contract says. If it is a function, confirm also that it, and every function it calls, reads no table or view that this pipeline writes: no external contract may be stated about data that the pipeline makes itself."
+    ja := "この契約は、関数か手続きの名前だけに結び付く。それを作る文を述べておらず、それを作る文は、プロジェクトに見つからない。定義が変わっても、契約は使われ続ける。定義を変えるたびに、契約のとおりであることを確認する。関数であれば、その関数も、それが呼ぶどの関数も、このパイプラインが書くテーブルやビューを読まないことも確認する。パイプラインが自分で作るデータについて、契約を述べることはできないためである。" }
 
 /-- 意味: 関数を作る文を述べる契約について、加えて確認すること。文が同じままでも、関数のすることは変わりうる。 -/
 def definedAsk : Ask :=

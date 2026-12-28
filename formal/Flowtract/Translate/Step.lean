@@ -3339,7 +3339,7 @@ project runs the statements. Nothing is asked of the form of a name: `answered` 
 題名: 契約が答えた関数の呼び出しと、契約の効果で置き換えた手続きの呼び出しは、既定のプロジェクトが何であっても、閉包のどの文が定義するもの（本体を読める関数と、手続き）とも違う
 
 述べていないこと: 本体を読めない関数（SQL でない言語、本体の中の問い合わせ）と同じ関数の契約があること。その定義が契約を満たすことは、契約の前提として、
-外部で確認する。閉包の外の操作が、同じ名前の関数を作ること（`Adapter.strayWarnings`）。計算できない文字列の EXECUTE IMMEDIATE が、閉包の作る関数や手続きを
+外部で確認する。閉包の外の操作が同じ名前の関数を作るときは、`elsewhereFault?` が断る。計算できない文字列の EXECUTE IMMEDIATE が、閉包の作る関数や手続きを
 呼ぶこと（`textPremises`）。
 
 変数:
@@ -3364,20 +3364,62 @@ theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldF
 def writtenTables (nodes : List RawNode) (done : List Done) : List String :=
   (nodes.flatMap fun n => n.name :: n.aliases ++ n.helpers ++ n.beside) ++ done.flatMap fun d => d.raw.name :: (d.source.others d.raw.name).map (·.1) ++ (d.leaves.filter (·.made)).map (·.name)
 
+/-- 意味: `nodes` が作る、残る関数と手続きと、それを作るノード。 -/
+def makersOf (nodes : List RawNode) : Makers := nodes.flatMap fun n => n.routines.map (·, n.name)
+
+/-- 意味: プロジェクトのノード `nodes` のうち、依存閉包の外のもの。 -/
+def outsideOf (nodes : List RawNode) (done : List Done) : List RawNode := nodes.filter fun n => !done.any (·.raw.name == n.name)
+
+/-- The artifact has the statement that makes the function, so its body is none that cannot be seen; but no node waits for it, so it was not read. With the dependency, the statement is compared with the
+contract, and its body is looked into, like that of any other.
+
+意味: 閉包のノードが、契約で読む関数か手続きで、依存閉包の外のノードが作るものでありうるもの。呼ぶノード、見出し、断る文。無ければ「なし」。 -/
+def elsewhereFault? (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
+  let outside := makersOf (outsideOf nodes done)
+  if outside.isEmpty then none else
+  done.findSome? fun d => (d.calls.map (·.fn) ++ d.answered).findSome? fun n => (outside.find? (GoogleSql.mayName n ·.1)).map fun m =>
+    (d.raw.name, "external contract", "of " ++ n ++ ": " ++ m.2 ++ " of this project makes " ++ m.1 ++
+      ", and this node does not wait for it, so that Flowtract did not compare the contract with the statement that makes it, nor see which tables it reads. For a function, declare " ++ m.2 ++
+      " as a dependency of this node; if it is a hook that runs for the whole project, or a procedure, a dependency does not help: make the function in a node of the project that this one waits for, and the procedure in the script that calls it")
+
+/-- 題名: 契約で読む関数と、契約の効果で置き換えた手続きは、既定のプロジェクトが何であっても、依存閉包の外のノードの文が作るものとは違う
+
+述べていないこと: 成果物の字面に `CREATE FUNCTION` か `CREATE PROCEDURE` の形で現れない作り方（文字列を組み立てる `EXECUTE IMMEDIATE`、マクロが実行の中で送る文）で作るもの。ほかのプロジェクトが作るもの。
+
+変数:
+* `nodes` — プロジェクトのノード
+* `done` — 読み終えたノードのすべて
+* `d` — 呼ぶノード
+* `n` — 呼ばれる関数か手続きの名前
+* `x` — 閉包の外のノード
+* `f` — それが作る関数か手続きの名前
+* `p`、`q` — それぞれの文を実行するプロジェクト -/
+theorem contract_waits {nodes : List RawNode} {done : List Done} (h : elsewhereFault? nodes done = none) {d : Done} (hd : d ∈ done) {n : String}
+    (hn : n ∈ d.calls.map (·.fn) ∨ n ∈ d.answered) {x : RawNode} (hx : x ∈ nodes) (ho : ∀ e ∈ done, e.raw.name ≠ x.name) {f : String} (hf : f ∈ x.routines) (p q : String) :
+    GoogleSql.resolved p n ≠ GoogleSql.resolved q f := fun he => by
+  have hm : (f, x.name) ∈ makersOf (outsideOf nodes done) :=
+    List.mem_flatMap.2 ⟨x, List.mem_filter.2 ⟨hx, by simpa using ho⟩, List.mem_map.2 ⟨f, hf, rfl⟩⟩
+  unfold elsewhereFault? at h
+  dsimp only at h
+  split at h
+  · rename_i h1; rw [List.isEmpty_iff.1 h1] at hm; cases hm
+  · have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) n (List.mem_append.2 hn)
+    exact List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) _ hm (GoogleSql.mayName_iff.2 (.inr ⟨p, q, he⟩))
+
 /-- 意味: 使った契約のうち、閉包のノードの文が作る関数のもので、その関数の本体が（呼ぶ関数を通しても）、プロジェクトのノードが書くテーブルかビューを読むか、何を読むかが決まらないもの（`bodyFault?`）。
 作るノード、見出し、断る文。無ければ「なし」。 -/
 def readingFault? (nodes : List RawNode) (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
   let bs := done.flatMap (·.bodies)
   (usedContracts cs done).findSome? fun c => done.findSome? fun d =>
     (d.unread.findSome? fun f => if GoogleSql.mayName c.callee.fn f.1 then
-      (if bs.any (·.1 == f.1) then bodyFault? (writtenTables nodes done) (nodes.flatMap (·.routines)) bs c.callee.fn
+      (if bs.any (·.1 == f.1) then bodyFault? (writtenTables nodes done) (makersOf nodes) (makersOf (outsideOf nodes done)) bs c.callee.fn
         else some ("what the body of the function " ++ f.1 ++ " reads is not known" ++ bodyWay)) else none).map fun t => (d.raw.name, "external contract", "of " ++ c.callee.fn ++ ": " ++ t)
 
 /-- **No contract is used for a function of the closure that reads what the project writes.**
 
-題名: 使った契約の相手が、閉包の文が作る、本体を読まない関数と同じでありうるなら、その関数は、呼ぶ関数を通しても、プロジェクトのノードが書くテーブルやビューを読まない
+題名: 使った契約の相手が、閉包の文が作る、本体を読まない関数と同じでありうるなら、その関数と、呼ぶ関数を何段でもたどって着くどの関数についても、閉包の文が作る定義の本体は、何を読むかが決まり、プロジェクトのノードが書くテーブルやビューを読まず、閉包の外のノードが作る関数を呼ばない
 
-述べていないこと: SQL でない言語の関数やリモートの関数が読むもの。閉包の外で作られた関数が読むもの。どちらも、契約の前提として外部で確認する。
+述べていないこと: SQL でない言語の関数やリモートの関数が読むもの。プロジェクトの外で作られた関数が読むもの。どちらも、契約の前提として外部で確認する。
 
 変数:
 * `nodes` — プロジェクトのノード
@@ -3387,18 +3429,25 @@ def readingFault? (nodes : List RawNode) (cs : List ContractDecl) (done : List D
 * `f` — 関数の名前と、作った文
 * `c` — 使った契約
 * `e` — 契約の相手を呼ぶノード
+* `g` — 着く関数
+* `b` — その定義
+* `ns` — 定義の本体に書かれた名前
 * `t` — 本体に書かれたテーブルの名前
-* `w` — ノードが書くテーブル -/
+* `w` — ノードが書くテーブル
+* `k` — 本体が呼ぶ関数
+* `m` — 閉包の外で作られる関数 -/
 theorem contract_reads {nodes : List RawNode} {cs : List ContractDecl} {done : List Done} (h : readingFault? nodes cs done = none) {d : Done} (hd : d ∈ done)
     {f : String × Option String} (hf : f ∈ d.unread) {c : ContractDecl} (hc : c ∈ cs) {e : Done} (he : e ∈ done) (hu : c.callee ∈ e.calls) (hn : GoogleSql.mayName c.callee.fn f.1 = true) :
-    (∃ b ∈ done.flatMap (·.bodies), b.1 = f.1) ∧ ∀ t, Reads (done.flatMap (·.bodies)) c.callee.fn t → ∀ w ∈ writtenTables nodes done, mayRead t w = false := by
+    (∃ b ∈ done.flatMap (·.bodies), b.1 = f.1) ∧ ∀ g, Reached (done.flatMap (·.bodies)) c.callee.fn g → ∀ b ∈ done.flatMap (·.bodies), GoogleSql.mayName g b.1 = true →
+      ∃ ns, b.2 = some ns ∧ GoogleSql.Tree.unclear? ns = none ∧ (∀ t ∈ GoogleSql.Tree.bodyTables ns, ∀ w ∈ writtenTables nodes done, mayRead t w = false) ∧
+        ∀ k ∈ GoogleSql.Tree.routineNames ns, ∀ m ∈ makersOf (outsideOf nodes done), GoogleSql.mayName k m.1 = false := by
   have h1 := List.findSome?_eq_none_iff.1 h c (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩)
   have h2 := List.findSome?_eq_none_iff.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h1 d hd)) f hf
   rw [ite_eq_left hn] at h2
   split at h2
   · rename_i hb
     obtain ⟨b, hb, hx⟩ := List.any_eq_true.1 hb
-    exact ⟨⟨b, hb, by simpa using hx⟩, fun t ht w hw => reads_apart h2 ht hw⟩
+    exact ⟨⟨b, hb, by simpa using hx⟩, fun g hg => reached_apart h2 hg⟩
   · cases h2
 
 /-- 意味: 契約が、本体を読まない関数 `f` のものでありうるのに、それを作る文 `text` を述べていないときの、断る文。 -/
@@ -3432,7 +3481,7 @@ def lostDefinition? (cs : List ContractDecl) (done : List Done) : Option (String
 
 題名: 使った契約の相手が、既定のプロジェクトが何であれ、閉包の文が作る、本体を読まない関数と同じなら、契約は、その関数を作った文そのものを述べている
 
-述べていないこと: 関数がその文のとおりに契約を満たすこと。文の本体が呼ぶ別の関数や、読むテーブルが変わったこと。閉包の外の操作が、同じ名前の関数を作ること（`Adapter.strayWarnings`）。
+述べていないこと: 関数がその文のとおりに契約を満たすこと。文の本体が呼ぶ別の関数や、読むテーブルが変わったこと。閉包の外の操作が同じ名前の関数を作るときは、`elsewhereFault?` が断る。
 
 変数:
 * `cs` — プロジェクトの契約
@@ -3488,7 +3537,7 @@ def openFault? (done : List Done) : Option (String × String × String) :=
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((readingFault? nodes contracts done).or ((otherDefinition? contracts done).or (lostDefinition? contracts done)))))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((elsewhereFault? nodes done).or ((readingFault? nodes contracts done).or ((otherDefinition? contracts done).or (lostDefinition? contracts done))))))
 
 /-! ### Readings of an input at different moments
 

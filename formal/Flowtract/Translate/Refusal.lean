@@ -1040,7 +1040,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     split at h
     · cases h
     · exact of_find (P := fun y : String × String × String => y.1 ∈ names) hd y h
-  · refine of_or ?_ (of_or ?_ (of_or ?_ ?_))
+  · refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_)))
     · unfold keyFault?
       refine of_or ?_ (of_or ?_ (of_or ?_ ?_))
       · unfold referenceFault?
@@ -1057,6 +1057,11 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
         split at h
         · cases h; exact hd d hm
         · cases h
+    · unfold elsewhereFault?
+      dsimp only
+      split
+      · intro y h; cases h
+      · exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
     · unfold readingFault?
       exact of_findSome fun _ _ => of_findSome fun d hm => of_map fun _ => hd d hm
     · unfold otherDefinition?

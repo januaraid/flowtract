@@ -154,7 +154,7 @@ inductive Cell where
   | number (i : Int)
   | null (type : String)
 
-/-- 意味: 関数の本体に書かれた名前。構文木で名前の立つ項目と、名前の組（`namesWithin`）。例: `FROM p.raw.orders` では `path_expr` と `p.raw.orders`。 -/
+/-- 意味: 関数の本体に書かれた名前。名前の指すものの種類と、名前の組（`bodyNames`）。例: `FROM p.raw.orders` では `table` と `p.raw.orders`。 -/
 abbrev BodyNames := List (String × String)
 
 /-- 意味: 文の種類。`declare` の `type` は書かれた型の場所、`value` は DEFAULT の式の場所。`fields` は `SET (a, b) = e`。
@@ -740,17 +740,15 @@ def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String)
 mutual
 /-- `field` is the field in which the node stands; the fields that only choose a kind of node (`ast_…`) are passed over.
 
-意味: 節の中の名前。項目の名前と、そこに書かれた名前の組。`WITH` の付ける名前と、作る一時テーブル、一時関数の名前も、それぞれ `with`、`temp table`、`temp function` として入る。別名は `alias`、関数の引数は `parameter`、読めない名前は `unclear` として入る。 -/
+意味: 節の中の名前。項目の名前と、そこに書かれた名前の組。`WITH` の付ける名前と、作る一時テーブル、一時関数の名前も、それぞれ `with`、`temp table`、`temp function` として入る。読めない名前は、入らない。 -/
 def namesWithin (field : String) : Msg → List (String × String)
   | .mk t fs =>
     let m := Msg.mk t fs
     let made (kind : String) (name : Option Msg) : List (String × String) :=
       if temporary m then ((pathText name).toOption.map (kind, ·)).toList else []
     (match t with
-      | "googlesql.ASTPathExpressionProto" => [((pathText (some m)).toOption.map (field, ·)).getD ("unclear", "a name that cannot be read")]
+      | "googlesql.ASTPathExpressionProto" => ((pathText (some m)).toOption.map (field, ·)).toList
       | "googlesql.ASTAliasedQueryProto" => (((oneMsg m "alias").bind fun i => (identifier i).toOption).map ("with", ·)).toList
-      | "googlesql.ASTAliasProto" => (((oneMsg m "identifier").bind fun i => (identifier i).toOption).map ("alias", ·)).toList
-      | "googlesql.ASTFunctionParameterProto" => (((oneMsg m "name").bind fun i => (identifier i).toOption).map ("parameter", ·)).toList
       | "googlesql.ASTCreateTableStmtBaseProto" => made "temp table" (oneMsg m "name")
       | "googlesql.ASTCreateFunctionStmtBaseProto" => made "temp function" ((oneMsg m "function_declaration").bind (oneMsg · "name"))
       | _ => []) ++ namesInFields field fs
@@ -765,21 +763,37 @@ def namesInValues (field : String) : List Val → List (String × String)
   | _ :: vs => namesInValues field vs
 end
 
+/-- 意味: 構文木の節 `x` に書かれた、テーブルの名前（`table`）、呼び出す関数と表関数の名前（`function`）、モデルの名前（`model`）。どの項目がそれを持つかは、`settledFields` による。
+知らない節（`NodeKind.unknown`）、文字列で書いたテーブル、読めない名前は、`unclear` として入る。 -/
+def nodeNames (x : Msg) : BodyNames :=
+  let k := fieldKey x.type
+  let held (u : FieldUse) (label : String) : BodyNames := ((placesOf u).filter (·.1 == k)).flatMap fun p => (namesAt x p.2).map fun w =>
+    match w.name with
+    | some n => (label, n)
+    | none => ("unclear", "a name that cannot be read")
+  (if nodeKind x = .unknown then [("unclear", "a part of the kind " ++ k ++ ", which Flowtract does not know to read no table")] else []) ++
+    (if nodeKind x = .table && (x.get? "string_literal").isSome then [("unclear", "a table that is written as a string")] else []) ++
+    held .table "table" ++ held .function "function" ++ held .model "model"
+
+/-- 意味: 構文木の節 `m` の、どの深さにある節も含めた、そこに書かれた名前（`nodeNames`）。 -/
+def partNames (m : Msg) : BodyNames := (subs m).flatMap nodeNames
+
 /-- The parser reads the whole statement, also where the analyzer resolves no body (a parameter of `ANY TYPE`, a table function). The code in another language is a text for it.
 
-意味: 関数か表関数を作る文の節 `m`（DDL の文の節の中身）の、本体に書かれた名前。項目の名前との組（`namesWithin`）で、引数の名前も `parameter` として入る。
+意味: 関数か表関数を作る文の節 `m`（DDL の文の節の中身）の、引数の宣言と本体に書かれた名前（`partNames`）。
 別の言語かリモートの関数では、本体の中が見えないので、`language` とその言語だけ。本体が見つからなければ、`unclear` だけ。 -/
 def bodyNames (m : Msg) : BodyNames :=
+  let given (base : Option Msg) : BodyNames := (((base.bind (oneMsg · "function_declaration")).bind (oneMsg · "parameters")).map partNames).getD []
   match functionNode m, tableFunctionNode m with
   | some f, _ =>
     let base := oneMsg f "parent"
     match base.bind (oneMsg · "language"), oneMsg f "sql_function_body" with
     | some l, _ => [("language", (identifier l).toOption.getD "that cannot be read")]
-    | none, some b => (((base.bind (oneMsg · "function_declaration")).map (namesWithin "")).getD []).filter (·.1 == "parameter") ++ namesWithin "" b
+    | none, some b => given base ++ partNames b
     | none, none => if f.get? "is_remote" matches some [.bool true] then [("language", "of a remote service")] else [("unclear", "a body that the parser does not show")]
   | none, some base =>
     match (((oneMsg m "ast_create_statement_node").bind (oneMsg · "ast_create_function_stmt_base_node")).bind (oneMsg · "ast_create_table_function_statement_node")).bind (oneMsg · "query") with
-    | some q => (((oneMsg base "function_declaration").map (namesWithin "")).getD []).filter (·.1 == "parameter") ++ namesWithin "" q
+    | some q => given (some base) ++ partNames q
     | none => [("unclear", "a query that the parser does not show")]
   | none, none => [("unclear", "a statement that makes no function")]
 
@@ -1664,7 +1678,7 @@ def Execute.gives (sql : String) (st : Cutting) (x : Execute) (t : String) : Lis
 def effectNote (what : String) (tables made variables : List String) : String :=
   "The outside processing " ++ what ++ " has only the effects that the contracts of the project declare for it, each under the name of a function of the project: it changes the rows of the tables [" ++ ", ".intercalate tables ++
     "], makes or replaces the tables [" ++ ", ".intercalate made ++ "] and gives the variables [" ++ ", ".intercalate variables ++
-    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls, no other variable of the script and no system variable (a time zone set with @@time_zone would hold for the statements after it). The result of the function named with a table is every row that the table has after the processing, not only the rows that it adds: rows that were there before and stay are among them. The processing does not drop a table whose rows it changes, make it anew or alter it: the columns, generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, options and keys stay as they are. A table that it makes or replaces has the declared columns in the declared order afterwards, without generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, a required partition filter, an expiration or another option, and with no primary or foreign key that the SQL of the project does not declare. The tables that it reads can change while it runs, and the model gives each one content, those of all of them at one moment: confirm that what the contracts promise also holds then, for contents that all these tables had together at one moment of that time."
+    "] new values. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls, no other variable of the script and no system variable (a time zone set with @@time_zone would hold for the statements after it). The result of the function named with a table is every row that the table has after the processing, not only the rows that it adds: rows that were there before and stay are among them. The processing does not drop a table whose rows it changes, make it anew or alter it: the columns, generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, options and keys stay as they are. A table that it makes or replaces has the declared columns in the declared order afterwards, without generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, a required partition filter, an expiration or another option, and with no primary or foreign key that the SQL of the project does not declare. The tables that it reads can change while it runs, and the model gives each one content, those of all of them at one moment: confirm that what the contracts promise also holds then, for contents that all these tables had together at one moment of that time. Confirm as well that every table or view that this pipeline writes and that the processing reads, also through what it calls, stands in the `reads` of each contract whose result depends on it: Flowtract does not see what the processing reads, and nothing may be assumed about data that the pipeline makes itself without naming the table."
 
 /-- 意味: 幅の並び `ws` のとおりに、名前の並びをテーブルごとに切ったもの。 -/
 def cutNames : List Nat → List String → List (List String)

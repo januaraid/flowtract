@@ -148,3 +148,20 @@ R1〜R3、R7、R8 の文は [grounds.sql](grounds.sql) の R の部、R4〜R6 �
 `VECTOR_SEARCH` では、`top_k` が NULL か 0 以下のとき、行数の上限を述べない（`Core.topKOf`）。成功するとは仮定しない。変数の `top_k` は断る。
 
 **述べていないこと。** 有限回の観測で、証明ではない。D1 より大きい要素の数、索引を使う検索、公式のページの述べない引数の組み合わせは、試していない。モデルを使う表関数の設定に変数を書けるかどうかは、文書に無く、実行もしていない。
+
+## 関数の本体に書いた、データセットの無いテーブルの名前（2026-12-28）
+
+BigQuery の開発環境を扱う別の作業者が 4 つの文を 1 回ずつ実行し、ここには、その報告を書き写した。`ds` はデータセットの名前の代わり。どれも、関数を作るときに、"Table … must be qualified with a dataset" という誤りで断られた。
+
+| 文 | 答え |
+|---|---|
+| `CREATE FUNCTION ds.f1() AS ((WITH t AS (SELECT * FROM t) SELECT COUNT(*) FROM t))`。`ds.t` というテーブルがある | 断られた |
+| `CREATE FUNCTION …` で、本体が `(SELECT COUNT(*) FROM nowhere)`。そのような名前のものは無い | 断られた |
+| `CREATE FUNCTION …` で、`WITH` の名前を、その `WITH` の届かない所で読む | 断られた |
+| 1 つ目の形の `CREATE TABLE FUNCTION` | 断られた |
+
+報告は、2 つ目から 4 つ目の文の全体を書いていないので、形だけを記した。既定のデータセットを設定していたかどうかも、報告に無い。
+
+**Flowtract での扱い。** 残る関数の本体の、`FROM` の 1 語の名前は、`WITH` の名前か引数であり、テーブルではないとする（`formal/Flowtract/GoogleSql/Tree/Script/Body.lean`）。そうでない関数は作れないので、呼び出しも無い。
+
+**述べていないこと。** 有限回の観察で、証明ではない。
