@@ -46,6 +46,7 @@ theorem steps_zone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     · cases h
   · cases h; dsimp only; split <;> rfl
   · cases h; rfl
+  · cases h; rfl
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
