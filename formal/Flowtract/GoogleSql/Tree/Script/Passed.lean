@@ -74,9 +74,7 @@ def statementGrounds : List (String × String) :=
   let policy := "it changes which rows a later statement finds in the table, and the model has no such change; keep the policies outside the pipeline"
   let routine := "a routine of this kind stays after the script, and its definition is not read; define it outside the closure and state an external contract for its calls"
   let whole := "it takes away, or brings back, every table of a dataset at once; name the tables one by one"
-  [ ("CREATE VIEW", "a view that an operation makes is not read yet; make it a node of its own, of the type view"),
-    ("DROP VIEW", "the views of the pipeline are its nodes; what a script takes away is followed for tables alone"),
-    ("CREATE MATERIALIZED VIEW", "a materialized view that an operation makes is not read yet; make it a node of its own"),
+  [ ("CREATE MATERIALIZED VIEW", "a materialized view that an operation makes is not read yet; make it a node of its own"),
     ("DROP MATERIALIZED VIEW", "the views of the pipeline are its nodes; what a script takes away is followed for tables alone"),
     ("CREATE ROW ACCESS POLICY", policy), ("DROP ROW ACCESS POLICY", policy), ("DROP ALL ROW ACCESS POLICIES", policy), ("ALTER ALL ROW ACCESS POLICIES", policy),
     ("CREATE SNAPSHOT TABLE", "a snapshot is not read yet; where a table that can be changed will do, write CREATE TABLE … CLONE"),
@@ -166,7 +164,11 @@ def modelNote (name : String) : String :=
   "On " ++ name ++ ": a model has no rows. Confirm outside that CREATE MODEL succeeds, with its options, its TRANSFORM and its training. What a function answers with this model is said by the \
     external contract of the function alone."
 
-/-- 意味: 行を持たないもの（モデル、外部テーブル）を消す DROP（`what`）についての前提の文。 -/
+/-- 意味: ビュー `name` を作る文についての前提の文。 -/
+def viewNote (name : String) : String :=
+  "On " ++ name ++ ": a view stores no rows; every statement that reads it computes its query. Confirm outside that CREATE VIEW succeeds: no table and no materialized view has this name."
+
+/-- 意味: 行を持たないもの（モデル、外部テーブル、ビュー）を消す DROP（`what`）についての前提の文。 -/
 def droppedNote (what name : String) : String :=
   "On " ++ name ++ ": " ++ what ++ " removes no rows that are stored in a table. Confirm outside that it succeeds, and that nothing uses the name before it is made again."
 

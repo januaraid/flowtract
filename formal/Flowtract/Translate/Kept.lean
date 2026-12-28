@@ -37,7 +37,7 @@ theorem step_kept_checked : ∃ rep tr, ∃ sources : List Schema.Table, ∃ don
   obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
   obtain ⟨cs, -, hs, hc, ht, hi⟩ := hd.fits
   obtain ⟨vs, hv, -, hv'⟩ := hf.sources
-  refine ⟨_, _, f.static.sources, done, cs, hf.report, hf.target, hi, fun t hm => ?_, fun e he => (hd.read e he).elim fun _ h => (hf.nodes _ h.1).1, hd.same, ht, hs, hc⟩
+  refine ⟨_, _, f.static.sources, done, cs, hf.report, hf.target, hi, fun t hm => ?_, fun e he => (hd.read e he).elim fun _ h => (hf.nodes _ h.1).1, by simpa [Function.comp_def] using congrArg (List.map fun x => (x.1, x.2.1, x.2.2.1)) hd.same, ht, hs, hc⟩
   have hm := List.mem_map_of_mem (f := Schema.Table.table) hm
   rw [show f.static.sources.map Schema.Table.table = _ from hv] at hm
   rcases List.mem_append.1 hm with hm | hm

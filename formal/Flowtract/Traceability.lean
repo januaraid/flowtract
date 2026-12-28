@@ -1654,22 +1654,23 @@ def requirements : List Entry := [
             "操作が作るか消すテーブルの名前に、CREATE OR REPLACE TABLE で置き換えられず、DROP TABLE で消せないもの（ビューなど）が無いこと。",
             "操作がテーブルの期限（expiration_timestamp）を付けて残すテーブルが、それに依存する閉包の最後のノードが読むときまで残っていること。"]] },
         statements := [``Flowtract.Translate.step_operations, ``Flowtract.Translate.step_made_declared, ``Flowtract.Translate.step_update_shape, ``Flowtract.Translate.step_target_own, ``Flowtract.Translate.step_statements, ``Flowtract.Translate.step_passed, ``Flowtract.GoogleSql.Tree.items_cover, ``Flowtract.GoogleSql.Tree.script_tables, ``Flowtract.Translate.step_operation_writes, ``Flowtract.GoogleSql.Tree.run_touches, ``Flowtract.GoogleSql.Tree.touches_outside, ``Flowtract.GoogleSql.Tree.tables_last] },
-      { title := "操作が作る外部テーブルは、ファイルの行を読むビューであり、その行について仮定するのは、文か宣言が書く列だけである。モデルを使うノードは、モデルを作る操作を待つ",
+      { title := "操作が作るビューは、ビューのノードと同じに読む。操作が作る外部テーブルは、ファイルの行を読むビューであり、その行について仮定するのは、文か宣言が書く列だけである。モデルを使うノードは、モデルを作る操作を待つ",
         description := {
-          summary := "行を保存するテーブルの代わりに、外部テーブルやモデルを作る操作も、閉包のノードとして残り、後のノードを待たせる。外部テーブルの行は、読む文ごとに、ファイルから読む。どんな行があるかは、ほかの入力テーブルと同じに、前提として書かれたものだけが分かる。"
+          summary := "行を保存するテーブルの代わりに、ビュー、外部テーブル、モデルを作る操作も、閉包のノードとして残り、後のノードを待たせる。外部テーブルの行は、読む文ごとに、ファイルから読む。どんな行があるかは、ほかの入力テーブルと同じに、前提として書かれたものだけが分かる。"
           scene := some {
             who := "保管用のファイルを外部テーブルにして読んでいるデータ開発者"
             situation := "操作が外部テーブルを作り、その列は自動検出に任せていて、下流のテーブルがそれを集計している"
             wants := "外部テーブルを読むテーブルも検証でき、ファイルについて何を確かめればよいかが分かる" }
           technical := [.list [
+            "ビューを作る操作の処理は、読まれるたびに計算する問い合わせである。対象として実行の後に読むときは、その行を写し取った最後のテーブルになる（step_shown）。",
             "外部テーブルを作る操作の処理は、`<名前>@files` という入力テーブルを読むビューである。その列は、文が書いた列か、プロジェクトがこの名前で宣言した列で、両方が在れば同じである（step_files）。",
             "モデルを使うノードは、モデルを作る操作と別のノードで、宣言された依存をたどってその操作を待つ。同じモデルを作りうる操作は、閉包に 1 つだけである（step_models）。",
             "学習に使う問い合わせと、EXPORT DATA の問い合わせは、失敗しないことが証明の目標に入る。後に残るテーブルの行には関わらない（step_statements）。"]]
-          limits := "同じ操作の中で、外部テーブルを作り、ほかの文でテーブルを書くことは、まだ断る。モデルが作られるときと、後の文が使うときの間に、ほかの者がモデルを置き換えないことは、外部で確認する前提である。"
+          limits := "同じ操作の中で、ビューか外部テーブルを作り、ほかの文でテーブルを書くことは、まだ断る。モデルが作られるときと、後の文が使うときの間に、ほかの者がモデルを置き換えないことは、外部で確認する前提である。"
           confirm := [
             { what := "ファイルが、決まった列と型で読めて、1 つの文が読む間に変わらないこと" },
-            { what := "外部テーブルとモデルを作る文が成功すること（接続、権限、学習を含む）" }] },
-        statements := [``Flowtract.Translate.step_files, ``Flowtract.Translate.step_models] },
+            { what := "ビュー、外部テーブル、モデルを作る文が成功すること（接続、権限、学習、同じ名前の別の種類のものが無いことを含む）" }] },
+        statements := [``Flowtract.Translate.step_shown, ``Flowtract.Translate.step_files, ``Flowtract.Translate.step_models] },
       { title := "ノードの前後の文が書く、プロジェクトのどのノードも作らないテーブルの内容は、閉包のほかのノードに渡らない。書いたノードが、書いた内容を後の文で読むとするのは、成果物のほかのどの要素も、そのテーブルを書かないときに限る",
         description := {
           summary := "監査の記録を書くフックのように、テーブルを作るノードの前後の文が、別のテーブルに書くことがある。その文も、ほかの文と同じに評価する。起こりうるエラーは正常実行の証明の対象になり、文が読むものは読み取りになる。書くテーブルを、書かないノードが読むなら、変換は断る。ほかのだれが書くかは、閉包の外のものも含めて、成果物のすべての要素の文から調べる。ほかの要素も書くなら、ノードの文は、読むたびに、宣言した列を持つ任意の行を見つける。ほかの要素が書かなければ、同じノードの後の文は、書いた後の内容を読む。"

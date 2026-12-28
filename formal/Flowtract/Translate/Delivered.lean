@@ -616,6 +616,9 @@ def filesOf? (n : String) : GoogleSql.Tree.Stage → Option (List GoogleSql.Tree
   | .single true ⟨_, .table h m _ _, _⟩ => if m = filesName n then some h.all else none
   | _ => none
 
+/-- 意味: ノード `n` の処理 `s` が、問い合わせ 1 つであり、外部テーブルを読むことでないこと。操作なら、ビューを作る操作である。 -/
+def oneQuery (n : String) (s : GoogleSql.Tree.Stage) : Bool := (filesOf? n s).isNone && match s with | .single .. => true | _ => false
+
 theorem filesOf_query (n : String) (cols : List GoogleSql.Tree.Col) : filesOf? n (.single true (filesQuery n cols)) = some cols := by
   simp [filesOf?, filesQuery]
 
@@ -746,6 +749,10 @@ def usesTable (reads versions left : List String) (t : String) : Bool :=
 
 theorem usesTable_reads {reads versions left : List String} {t : String} (h : t ∈ reads) : usesTable reads versions left t = true := by
   simp [usesTable, h]
+
+/-- 意味: 変換したノードが、論理ビューかマテリアライズドビューであること。ビューを作る操作も入る。外部テーブルを作る操作は入らない。 -/
+def CoreNode.shown (n : CoreNode) : Bool :=
+  n.kind = Adapter.kindName .view || n.kind = Adapter.kindName .materializedView || n.kind = Adapter.kindName .operation && oneQuery n.name n.source
 
 /-- 意味: ノードが外部テーブルなら、そのファイルの行を表す入力テーブルの名前。 -/
 def CoreNode.files (n : CoreNode) : List String := if (filesOf? n.name n.source).isSome then [filesName n.name] else []
@@ -965,7 +972,7 @@ def present (d : Delivered) (p : String → Branch) : List Schema.Table := d.sta
 
 /-- 意味: 対象が、パイプラインのテーブルを読む論理ビューか、マテリアライズドビューであるときの、その名前。実行の後に読むノードである（`Translate.settled`）。 -/
 def reader (d : Delivered) : Option String :=
-  if d.nodes.any fun n => n.name = d.target && (n.kind = Adapter.kindName .view || n.kind = Adapter.kindName .materializedView) && !n.view then some d.target else none
+  if d.nodes.any fun n => n.name = d.target && n.shown && !n.view then some d.target else none
 
 /-- 意味: 閉包が呼ぶ相手の契約のデータを、証明目標に置く形にしたもの。 -/
 def goalContracts (d : Delivered) : List ContractDecl := d.contracts.map (·.apart d.reader)

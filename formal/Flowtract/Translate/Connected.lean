@@ -19,8 +19,8 @@ variable {sha : ByteArray → String} {i : StepInput}
 
 /-! ## Views that a statement computes -/
 
-/-- 意味: 変換したノードが、論理ビューかマテリアライズドビューであること。 -/
-def CoreNode.Shown (n : CoreNode) : Prop := n.kind = Adapter.kindName .view ∨ n.kind = Adapter.kindName .materializedView
+/-- 意味: 変換したノードが、論理ビューかマテリアライズドビューであること。ビューを作る操作も入る（`CoreNode.shown`）。 -/
+def CoreNode.Shown (n : CoreNode) : Prop := n.shown = true
 
 /-- 意味: 渡された変換 `d` で、`t` という名前のものを読む文が計算するビューの 1 つが `v` であること。`t` がビューなら、それ自身と、それが読むビューと、そのまた先のビューである。 -/
 inductive Computes (d : Delivered) (t : String) : CoreNode → Prop where
@@ -46,7 +46,7 @@ theorem unzoned_of {env : GoogleSql.Tree.Env} {s : Scope} {it : GoogleSql.Tree.S
 
 /-- 意味: `viewsNoting` の 1 歩。 -/
 def noting (ps : List String) (vs : List String) (d : Done) : List String :=
-  if (d.raw.kind == .view || d.raw.kind == .materializedView) && (ps.any d.notes.contains || d.reads.any vs.contains) then vs ++ [d.raw.name] else vs
+  if d.shown && (ps.any d.notes.contains || d.reads.any vs.contains) then vs ++ [d.raw.name] else vs
 
 theorem noting_mono (ps : List String) : ∀ (l : List Done) (vs : List String), vs ⊆ l.foldl (noting ps) vs
   | [], _ => fun _ h => h
@@ -67,7 +67,7 @@ theorem noting_later (ps : List String) : ∀ (l : List Done) (vs : List String)
       · exact .inl h
     · exact .inr (List.mem_cons_of_mem _ h)
 
-theorem noting_in {ps vs : List String} {d : Done} (hk : (d.raw.kind == .view || d.raw.kind == .materializedView) = true)
+theorem noting_in {ps vs : List String} {d : Done} (hk : d.shown = true)
     (h : ps.any d.notes.contains = true ∨ d.reads.any vs.contains = true) : d.raw.name ∈ noting ps vs d := by
   unfold noting
   rw [hk, Bool.true_and, ite_eq_left (Bool.or_eq_true_iff.2 h)]
@@ -76,10 +76,8 @@ theorem noting_in {ps vs : List String} {d : Done} (hk : (d.raw.kind == .view ||
 /-- A view that notes a premise, or that reads a view of the list, is in the list, if every name stands before the nodes that read it. -/
 theorem viewsNoting_closed {ps : List String} {done : List Done} (hnd : (done.map (·.raw.name)).Nodup)
     (ho : ∀ e ∈ done, ∀ t ∈ e.reads, t ∈ done.map (·.raw.name) → (done.map (·.raw.name)).idxOf t < (done.map (·.raw.name)).idxOf e.raw.name)
-    {e : Done} (he : e ∈ done) (hk : e.raw.kind.computed = true) (h : (∃ p ∈ ps, p ∈ e.notes) ∨ ∃ t ∈ e.reads, t ∈ viewsNoting ps done) :
+    {e : Done} (he : e ∈ done) (hk : e.shown = true) (h : (∃ p ∈ ps, p ∈ e.notes) ∨ ∃ t ∈ e.reads, t ∈ viewsNoting ps done) :
     e.raw.name ∈ viewsNoting ps done := by
-  have hk : (e.raw.kind == .view || e.raw.kind == .materializedView) = true := by
-    cases h : e.raw.kind <;> rw [h] at hk <;> first | rfl | cases hk
   have key : viewsNoting ps = fun l => l.foldl (noting ps) [] := rfl
   rw [key] at h ⊢
   obtain ⟨l, l', rfl⟩ := List.append_of_mem he
@@ -110,7 +108,7 @@ theorem viewsNoting_closed {ps : List String} {done : List Done} (hnd : (done.ma
 * `e` — その 1 つ
 * `v` — ビューの名前 -/
 theorem zoneFault?_none {done : List Done} (h : zoneFault? done = none) {e : Done} (he : e ∈ done) :
-    (e.raw.kind.computed = true → GoogleSql.Tree.zoneAsked ∉ e.notes) ∧
+    (e.shown = true → GoogleSql.Tree.zoneAsked ∉ e.notes) ∧
       ∀ v, GoogleSql.Tree.underZone v ∈ e.notes → v ∉ viewsNoting [GoogleSql.Tree.zonePremise] done := by
   unfold zoneFault? at h
   split at h
@@ -158,15 +156,15 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
   have hnames : d.nodes.map (·.name) = done.map (·.raw.name) := by simpa [Function.comp_def] using congrArg (List.map (·.1)) hd.same
   have hnd : (done.map (·.raw.name)).Nodup := hnames ▸ (List.nodup_append.1 (step_names_apart h)).1
   -- the finished node of a delivered one
-  have of : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name ∧ e.reads = n.reads ∧ (n.Shown → e.raw.kind.computed = true) := by
+  have of : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name ∧ e.reads = n.reads ∧ (n.Shown → e.shown = true) := by
     intro n hn
-    have := List.mem_map_of_mem (f := fun n : CoreNode => (n.name, n.kind, n.reads)) hn
+    have := List.mem_map_of_mem (f := fun n : CoreNode => (n.name, n.kind, n.reads, n.source)) hn
     rw [hd.same] at this
     obtain ⟨e, he, e1⟩ := List.mem_map.1 this
     simp only [Prod.mk.injEq] at e1
     obtain ⟨sql, hm, -⟩ := hd.read e he
     obtain ⟨-, -, -, -, -, -, -, -, hcons, -, hcl, -, hu, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
-    refine ⟨e, he, e1.1, e1.2.2, fun hs => ?_⟩
+    refine ⟨e, he, e1.1, e1.2.2.1, fun hs => ?_⟩
     have hC : e.raw.name ∈ f.static.tr.closure := hf.names ▸ List.mem_map_of_mem (f := fun x : RawNode × String => x.1.name) hm
     have sup : Adapter.supportedNodeKind e.raw.kind = true := by
       cases hk : Adapter.supportedNodeKind e.raw.kind with
@@ -178,12 +176,17 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
           exact List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl)))
         rw [hu] at this
         cases this
-    unfold CoreNode.Shown at hs
-    rw [← e1.2.1] at hs
-    cases hk : e.raw.kind <;> rw [hk] at hs sup <;> first | rfl | (exfalso; revert hs; decide) | (cases sup)
+    unfold CoreNode.Shown CoreNode.shown at hs
+    rw [← e1.2.1, ← e1.1, ← e1.2.2.2] at hs
+    unfold Done.shown
+    cases hk : e.raw.kind <;> rw [hk] at hs sup <;> first
+      | rfl
+      | (cases sup; done)
+      | (exfalso; simp [Adapter.kindName] at hs; done)
+      | exact show oneQuery e.raw.name e.source = true by simpa [Adapter.kindName] using hs
   have ho : ∀ e ∈ done, ∀ t ∈ e.reads, t ∈ done.map (·.raw.name) → (done.map (·.raw.name)).idxOf t < (done.map (·.raw.name)).idxOf e.raw.name := by
     intro e he t ht hm
-    have := List.mem_map_of_mem (f := fun e : Done => (e.raw.name, Adapter.kindName e.raw.kind, e.reads)) he
+    have := List.mem_map_of_mem (f := fun e : Done => (e.raw.name, Adapter.kindName e.raw.kind, e.reads, e.source)) he
     rw [← hd.same] at this
     obtain ⟨n, hn, e1⟩ := List.mem_map.1 this
     simp only [Prod.mk.injEq] at e1
@@ -191,7 +194,7 @@ theorem step_zone_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
     obtain ⟨_, _, -, -, hdecl⟩ := step_reads_declared h
     obtain ⟨raw, -, -, hd', hr, -⟩ := hdecl n hn
     rw [← e1.1]
-    exact (step_needed h).2 n hn t (hd' ▸ (hr t (e1.2.2 ▸ ht)).1) hm
+    exact (step_needed h).2 n hn t (hd' ▸ (hr t (e1.2.2.1 ▸ ht)).1) hm
   -- a view that a listed one computes is listed, so a view that is not listed computes none that is
   have up : ∀ t v, Computes d t v → t ∉ viewsNoting [GoogleSql.Tree.zonePremise] done → v.name ∉ viewsNoting [GoogleSql.Tree.zonePremise] done := by
     intro t v hv hn

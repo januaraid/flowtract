@@ -90,6 +90,15 @@ theorem step_operation_writes {sha : ByteArray → String} {i : StepInput} {form
     obtain ⟨c, hc, -⟩ := GoogleSql.Tree.run_touches hrun hw
     rw [hx] at hc
     cases hc
+  | @shown texts cs s c ms t _ _ _ hj hjobs _ _ _ _ _ _ hall =>
+    refine ⟨tables, texts, cs, s, hd, hj, hjobs, fun E S xs st er hx hrun w hw => ?_⟩
+    obtain ⟨c, hc, htc⟩ := GoogleSql.Tree.run_touches hrun hw
+    rw [hx] at hc
+    rcases GoogleSql.Tree.touches_outside htc (temps := []) hc with h | h | h | h
+    · exact .inl h
+    · exact .inr (.inl h)
+    · cases h
+    · exact .inr (.inr (.inl ((hall w h).trans e)))
   | @operation texts cs s ws ns ms t _ _ hi hj hjobs ht hown hall =>
     refine ⟨tables, texts, cs, s, hd, hj, hjobs, fun E S xs st er hx hrun w hw => ?_⟩
     obtain ⟨c, hc, htc⟩ := GoogleSql.Tree.run_touches hrun hw

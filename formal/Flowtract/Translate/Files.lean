@@ -57,6 +57,40 @@ theorem step_files (h : step sha i = .done format toFile d) : ∀ n ∈ d.nodes,
   | update => cases hc
   | operation => cases hc
   | keeps => cases hc
+  | shown _ _ _ _ _ _ _ _ _ _ hf =>
+    cases snap with
+    | true => cases hc
+    | false => rw [show stageOf false .view _ = GoogleSql.Tree.Stage.single true _ from rfl, hf] at hc; cases hc
+
+/-- 題名: 渡された変換にある、ビューを作る操作は、ビューのノードと同じに、読まれるたびに計算する問い合わせである。対象として実行の後に読むときは、その行を写し取った最後のテーブルである
+
+意味: ビューのノードについて `step_view_rows` が述べることと、同じ形である。1 つの操作が、ビューと、ほかのテーブルかモデルを作ることは、受け付けない（`Origin.shown`）。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `n` — 変換したノード
+* `raw` — 成果物から読み取った、同じ名前のノード
+* `s` — ビューの問い合わせの解析木 -/
+theorem step_shown (h : step sha i = .done format toFile d) : ∃ rep, i.reading.report = some rep ∧
+    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (raw.kind = .operation → queryOnly raw = false → n.shown = true →
+      ∃ s, n.source = .single true s ∨ n.source = .single false s.read) := by
+  obtain ⟨rep, ds, cs, -, h2, -, -, hN⟩ := node_facts h
+  refine ⟨rep, h2, fun n hn => ?_⟩
+  obtain ⟨raw, a1, snap, -, e1, -, e3, -, -, sql, tables, moved, -, ho, -⟩ := hN n hn
+  refine ⟨raw, a1, e1, fun hk hq hc => ?_⟩
+  have hc : oneQuery raw.name n.source = true := by simpa [CoreNode.shown, e3, hk, e1, Adapter.kindName] using hc
+  generalize n.source = src at ho hc ⊢
+  cases ho with
+  | query h => rw [hq] at h; cases h
+  | view _ h => rw [hk] at h; cases h
+  | only _ _ _ _ _ h => exact absurd hk h
+  | outer => simp [oneQuery, filesOf_query] at hc
+  | shown => cases snap <;> first | exact ⟨_, .inl rfl⟩ | exact ⟨_, .inr rfl⟩
+  | script | update | operation | keeps => simp [oneQuery] at hc
 
 /-- 題名: 渡された変換で、閉包の操作が作るモデルを使うノードは、作る操作を待つ別のノードであり、同じモデルを作る操作は 1 つだけである
 

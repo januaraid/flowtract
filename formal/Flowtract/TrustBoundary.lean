@@ -209,12 +209,13 @@ External obligations (not established by Lean):
   case it is (`GoogleSql.Core.Stages.keeps_schema`), so the premise about the types holds again before the next run if nothing else changes the
   table. The names are not part of that theorem. If the closure is not well typed the expected tables are "not available", never a partial
   list (`closureExpectedTables_complete`).
-* External tables, models and statements beside the tables (`GoogleSql.Tree.Scope.filesOf`, `Scope.modelOf`, `Scope.asideOf`, `Scope.dropObject`). Assumed from the documents: a query of an external
+* Views, external tables, models and statements beside the tables (`GoogleSql.Tree.viewRule`, `GoogleSql.Tree.Scope.filesOf`, `Scope.modelOf`, `Scope.asideOf`, `Scope.dropObject`). Assumed from the documents: a view that an operation makes is
+  the one a view node would make, computed by every statement that reads it; a query of an external
   table reads the files anew, so that two statements may find different rows and one statement finds one state; a file gives a value of the type of its column, or NULL, or the query fails (NOT NULL, lengths and
   precisions of such a column are never a premise); the pseudo column `_FILE_NAME` is there for the formats `GoogleSql.Tree.namesFiles` lists; a model has no rows, and CREATE MODEL computes the query after AS as
   any other; an index, the settings that describe a dataset, a model or a materialized view, a new dataset, and an EXPORT change neither rows nor columns of a table. That such a statement succeeds, that the
-  files can be read with the columns, and that nobody replaces a model between the statement that makes it and one that uses it, is confirmed outside. Proved of a delivered translation: `Translate.step_files`,
-  `Translate.step_models`. That `CoreNode.models` holds every model the statements make is the definition (`Scope.modelNames`), and no theorem.
+  files can be read with the columns, and that nobody replaces a model between the statement that makes it and one that uses it, is confirmed outside. Proved of a delivered translation: `Translate.step_shown`,
+  `Translate.step_files`, `Translate.step_models`. That `CoreNode.models` holds every model the statements make is the definition (`Scope.modelNames`), and no theorem.
 * Catalog conformance: that the real input tables have the schemas of the catalog the
   type check of the closure uses (`Checkers.catalog`) is not established by Lean.
 * Reading of compiled artifacts (`Flowtract.Adapter`, phase E1). The reading rules

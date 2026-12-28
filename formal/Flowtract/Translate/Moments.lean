@@ -266,7 +266,7 @@ theorem step_clock_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (
   have hz := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).1).1).1).2
   have hnames : d.nodes.map (·.name) = done.map (·.raw.name) := by simpa [Function.comp_def] using congrArg (List.map (·.1)) hd.same
   refine ⟨_, ds, _, done, xs, hf.report, hds, hf.contracts, hx, hnames, fun n hn => ?_⟩
-  have hs := List.mem_map_of_mem (f := fun n : CoreNode => (n.name, n.kind, n.reads)) hn
+  have hs := List.mem_map_of_mem (f := fun n : CoreNode => (n.name, n.kind, n.reads, n.source)) hn
   rw [hd.same] at hs
   obtain ⟨e, he, e1⟩ := List.mem_map.1 hs
   simp only [Prod.mk.injEq] at e1
@@ -275,6 +275,6 @@ theorem step_clock_views {format : Cli.Format} {toFile : Bool} {d : Delivered} (
   obtain ⟨tables, hs, ha⟩ := hq.2 hq'
   refine ⟨tables, hs, fun path before texts hp ⟨z, b, u, hz1, hz2⟩ k v hv hr => ?_⟩
   obtain ⟨_, _, hj, hk, -⟩ := ha path before texts hp
-  exact clockFault?_none hz he (hk.notes ((hj.noted hz1).1 _ (GoogleSql.Tree.item_transaction hz1.does hz2))) hv (e1.2.2 ▸ hr)
+  exact clockFault?_none hz he (hk.notes ((hj.noted hz1).1 _ (GoogleSql.Tree.item_transaction hz1.does hz2))) hv (e1.2.2.1 ▸ hr)
 
 end Flowtract.Translate

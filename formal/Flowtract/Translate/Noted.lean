@@ -408,6 +408,31 @@ theorem filesStep_holds {a : Around} {x : Mentioned} {tables : List Schema.Table
           cases List.mem_singleton.1 ht; exact ⟨fun _ h => h, fun _ h => h, fun _ h => h, fun _ h => h, fun _ h => h⟩⟩
     · cases h
 
+theorem shownStep_holds {ages : List Schema.Table} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {tables : List Schema.Table} {start : Start} {cs s ex' d cols ex}
+    (h : shownStep sha ages D moved tables x start cs s ex' = .ok (.done d cols ex)) : keepsOwn x.node cs = false ∧ checkScopes x.node tables none [s] = .ok () ∧ Holds (operationPremise :: s.notes) [s] d := by
+  unfold shownStep at h
+  dsimp only at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · rename_i hk
+      replace hk : keepsOwn x.node cs = false := by simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hk; exact hk.1.2
+      split at h
+      · exact absurd h stopReasons_ne
+      · split at h
+        · split at h
+          · cases h
+          · obtain ⟨_, hp, h⟩ := bind_ok h
+            split at h
+            · split at h
+              · split at h
+                · exact ⟨hk, hp, scripted_holds h⟩
+                · obtain ⟨_, e, _⟩ := bind_ok h; exact absurd e stopReasons_ne
+              · cases h
+            · exact ⟨hk, hp, scripted_holds h⟩
+        · cases h
+
 theorem operationStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {a : Around} {x : Mentioned} {tables : List Schema.Table} {start : Start}
     {texts : List String} {d : Done} {cols ex} (hi : x.node.incremental = none) (hc : creationOf x.node = .ok texts)
     (h : operationStep sha desk D moved a tables x start texts = .ok (.done d cols ex)) : AllNoted desk start.there x.node d := by
@@ -426,6 +451,9 @@ theorem operationStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} 
       split at h
       · obtain ⟨rfl, -, hh⟩ := filesStep_holds h
         exact allNoted_once hi hc hj (.inl (by simp [keepsOwn])) (hh.scope (by simp) fun _ ht => ht) hf
+      split at h
+      · obtain ⟨hk, -, hh⟩ := shownStep_holds h
+        exact allNoted_once hi hc hj (.inl hk) (hh.scope (by simp) fun _ ht => List.mem_cons_of_mem _ ht) hf
       split at h
       · cases h
       split at h
@@ -748,6 +776,9 @@ theorem operationStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
       · obtain ⟨rfl, hp, -⟩ := filesStep_holds h
         exact allPass_once hi hc hj (.inl (by simp [keepsOwn])) (.plain hp (List.mem_singleton.2 rfl))
       split at h
+      · obtain ⟨hk, hp, -⟩ := shownStep_holds h
+        exact allPass_once hi hc hj (.inl hk) (.plain hp (List.mem_singleton.2 rfl))
+      split at h
       · cases h
       split at h
       · cases h
@@ -947,7 +978,7 @@ structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Deli
   taken : takenPremises done ⊆ d.statementPremises
   opened : openPremises f.static.files done ⊆ d.statementPremises
   named : ∀ n ∈ d.nodes, ∃ e ∈ done, e.raw.name = n.name
-  same : d.nodes.map (fun n => (n.name, n.kind, n.reads)) = done.map fun e => (e.raw.name, Adapter.kindName e.raw.kind, e.reads)
+  same : d.nodes.map (fun n => (n.name, n.kind, n.reads, n.source)) = done.map fun e => (e.raw.name, Adapter.kindName e.raw.kind, e.reads, e.source)
   read : ∀ e ∈ done, ∃ sql, (e.raw, sql) ∈ f.static.sqls ∧ ReadAs ds rs f.contracts (d.treeDecls f.contracts).env e.raw sql e ∧
     (∀ t ∈ e.notes, GoogleSql.Tree.toConfirm t = true → (e.raw.name, t) ∈ d.statementPremises) ∧
     ∀ t ∈ e.notes, t ∈ GoogleSql.Tree.environmentPremises → t ∈ d.readingPremises
@@ -955,9 +986,9 @@ structure Finished (ds : Descriptors) (rs : List Response) (f : Fixed) (d : Deli
   said : ∀ e ∈ done, e.Said
   steady : ∀ w ∈ d.steady, ∃ e ∈ done, w ∈ e.raw.beside ∧ e.raw.kind ≠ .operation ∧ ofStatements e.source = true ∧ relies e.raw.name e.source w = true
 
-/-- The delivered nodes have the names, the kinds and the readings of the finished ones, in their order. -/
+/-- The delivered nodes have the names, the kinds, the readings and the statements of the finished ones, in their order. -/
 theorem assembled_same {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Converted} (h : cs.length = p.done.length) :
-    (assembled sha i f p cs).nodes.map (fun n => (n.name, n.kind, n.reads)) = p.done.map fun e => (e.raw.name, Adapter.kindName e.raw.kind, e.reads) := by
+    (assembled sha i f p cs).nodes.map (fun n => (n.name, n.kind, n.reads, n.source)) = p.done.map fun e => (e.raw.name, Adapter.kindName e.raw.kind, e.reads, e.source) := by
   simp only [assembled]
   generalize p.done = l at h ⊢
   induction l generalizing cs with

@@ -176,6 +176,27 @@ theorem waits_filesStep (a ts x cs s ex) : AsksOpen rs (filesStep sha a ts x cs 
       · exact waits_bind fun _ _ => waits_bind fun _ _ => waits_bind fun _ _ _ h => by cases h
     · exact waits_error _
 
+theorem waits_shownStep (ages D moved ts x start cs s ex) : AsksOpen rs (shownStep sha ages D moved ts x start cs s ex) := by
+  unfold shownStep; dsimp only
+  split
+  · exact waits_error _
+  · split
+    · exact waits_error _
+    · split
+      · exact waits_reasons _ _ _
+      · split
+        · split
+          · exact waits_error _
+          · refine waits_bind fun _ _ => ?_
+            split
+            · split
+              · split
+                · exact waits_scripted _ _ _ _ _ _ _ _ _ _
+                · exact waits_bind fun _ h => absurd h stopReasons_ne
+              · exact waits_error _
+            · exact waits_scripted _ _ _ _ _ _ _ _ _ _
+        · exact waits_error _
+
 theorem waits_operationStep (hd : ∀ p, (desk p).responses = rs) (D moved a ts x start texts) : AsksOpen rs (operationStep sha desk D moved a ts x start texts) := by
   unfold operationStep; dsimp only
   split
@@ -187,6 +208,8 @@ theorem waits_operationStep (hd : ∀ p, (desk p).responses = rs) (D moved a ts 
       · exact waits_error _
       split
       · exact waits_filesStep _ _ _ _ _ _
+      split
+      · exact waits_shownStep _ _ _ _ _ _ _ _ _
       split
       · exact waits_error _
       split

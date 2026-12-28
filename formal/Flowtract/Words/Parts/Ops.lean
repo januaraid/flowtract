@@ -39,4 +39,13 @@ reading_phrase opWaiters (n : String) (l : List (String × List String)) : "依�
 reading_names Flowtract.Translate.step_files : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "n" => "操作のノード", "cols" => "外部テーブルの列", "written" => "書かれた列", "named" => "ファイル名の列の有無", "given" => "決まった列"
 reading_names Flowtract.Translate.step_models : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "a" => "作る操作", "b" => "ノード", "m" => "モデル", "c" => "呼び出し", "k" => "使うモデル", "x" => "閉包のノード"
 
+reading_phrase opOneQuery (n : String) (s : GoogleSql.Tree.Stage) : "名前{n}のノードの処理{s}が、問い合わせ 1 つで、外部テーブルのファイルの行を渡すものでないかどうか"
+  note "操作のノードでは、ビューを作る操作であるかどうかになる。" := Translate.oneQuery n s
+reading_phrase opShown (n : Translate.CoreNode) : "{n}が、論理ビューかマテリアライズドビューであるかどうか"
+  note "ビューを作る操作も入る。" := n.shown
+reading_phrase opDoneShown (d : Translate.Done) : "{d}が、論理ビューかマテリアライズドビューであるかどうか"
+  note "ビューを作る操作も入る。" := d.shown
+
+reading_names Flowtract.Translate.step_shown : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "成果物の読み取りの報告", "n" => "ノード", "raw" => "成果物のノード", "s" => "ビューの問い合わせ"
+
 end Flowtract.Words

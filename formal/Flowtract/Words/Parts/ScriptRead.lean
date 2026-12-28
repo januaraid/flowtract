@@ -247,7 +247,7 @@ reading_phrase srdRawDelete (t : Tree.RawTarget) (as : List String) (c : Tree.Ex
 reading_phrase srdRawMerge (t : Tree.RawTarget) (as : List String) (q : Tree.Scan) (c : Tree.Expr) (ws : List Tree.RawClause) :
     "{t}への MERGE の写し（列の読み書きの記録：{as}、ソース：{q}、ON の条件：{c}、句：{ws}）" := Tree.RawStmt.merge t as q c ws
 reading_phrase srdRawTruncate (t : Tree.RawTarget) : "{t}の TRUNCATE の写し" := Tree.RawStmt.truncate t
-reading_phrase srdRawStmtCreate (c : Tree.RawTable) : "テーブルを作る文の写し（{c}）" := Tree.RawStmt.create c
+reading_phrase srdRawStmtCreate (c : Tree.RawTable) : "テーブルかビューを作る文の写し（{c}）" := Tree.RawStmt.create c
 reading_phrase srdRawStmtFunction (f : Tree.RawFunction) : "関数を作る文の写し（{f}）" := Tree.RawStmt.function f
 reading_phrase srdRawDrop (o : String) (b : Option Bool) (p : List String) (m : Option Unit) : "種類{o}の対象{p}を消す DROP の写し（IF EXISTS：{b}、消し方の指定：{m}）" := Tree.RawStmt.drop o b p m
 reading_phrase srdRawAssert (e : Tree.Expr) (d : Option String) : "条件{e}の ASSERT の写し（説明：{d}）" := Tree.RawStmt.assert e d

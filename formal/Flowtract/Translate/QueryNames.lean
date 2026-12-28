@@ -59,7 +59,7 @@ theorem step_query_names {sha : ByteArray → String} {i : StepInput} {format : 
     obtain ⟨r, resp, payload, m, blind, a1, a2, a3, a4, h5, -⟩ := ha
     have h6 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (GoogleSql.Tree.withReasons_ok.1 h5).1).2).1
     exact ⟨sql, tables, r, m, blind, _, _, _, _, hs, hd, a1, ⟨resp, payload, a2, a3, by rw [(request_entry a1).2]; exact a4⟩, h5, rfl, GoogleSql.Tree.names_ok h6, GoogleSql.Tree.order_ok h6⟩
-  | view hc | script hc | only hc | operation hc | keeps hc | outer hc => rw [hq] at hc; cases hc
+  | view hc | script hc | only hc | operation hc | keeps hc | outer hc | shown hc => rw [hq] at hc; cases hc
   | update hc => rw [hi] at hc; cases hc
 
 end Flowtract.Translate

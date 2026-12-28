@@ -372,7 +372,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.single.inj hS
       obtain ⟨s, cs, ms, h1, h2, -⟩ := hg
       exact ⟨_, .script (.table hi hj) h1 (scriptNodes_length h2) (GoogleSql.Tree.nodes_together h2), fun _ e => (by cases e; rfl), fun T _ => .script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)⟩
-    | query | view | outer => rw [← hS]; exact ⟨_, .query rfl, fun _ e => (by cases e), fun T _ => .query⟩
+    | query | view | outer | shown => rw [← hS]; exact ⟨_, .query rfl, fun _ e => (by cases e), fun T _ => .query⟩
     | script | update | operation | keeps => cases hS
   | cached s => exact ⟨_, .cached rfl, fun _ e => (by cases e), fun T _ => .query⟩
   | script ns outs =>
@@ -380,6 +380,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     generalize hS : GoogleSql.Tree.Stage.script ns outs = S at ho
     cases ho with
     | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> cases hS.trans e
+    | shown => rcases stageOf_forms snap .view _ with e | e | e | e <;> cases hS.trans e
     | only | update | keeps | outer => cases hS
     | script hq hk hi hj hg _ =>
       obtain ⟨rfl, -⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
@@ -401,6 +402,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     generalize hS : GoogleSql.Tree.Stage.update c u rf = S at ho
     cases ho with
     | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> cases hS.trans e
+    | shown => rcases stageOf_forms snap .view _ with e | e | e | e <;> cases hS.trans e
     | script | only | operation | outer => cases hS
     | @update inc creation c s own columns texts u rf hi hj hcr ho hm ht hu hcols hr hall =>
       obtain ⟨rfl, rfl, rfl⟩ := GoogleSql.Tree.Stage.update.inj hS.symm

@@ -916,6 +916,28 @@ theorem refuses_filesStep (sha : ByteArray → String) (a : Around) (ts : List S
       · exact refuses_bind (refuses_checkScopes _ _ _ _ hN) fun _ => refuses_bind (refuses_filesColumns _ _ _ hN) fun _ => refuses_bind (refuses_convertedAll _ hN _ _) fun _ => refuses_ok _
     · exact refuses_unsupported _ _ _ (hN _)
 
+theorem refuses_shownStep (sha : ByteArray → String) (ages : List Schema.Table) (D : GoogleSql.Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Mentioned) (start : Start)
+    (cs : List GoogleSql.Tree.Command) (s : GoogleSql.Tree.Scope) (ex : List Exchange) (hN : ∀ f, N x.node.name f) : Refuses k N (shownStep sha ages D moved ts x start cs s ex) := by
+  unfold shownStep; dsimp only
+  split
+  · exact refuses_unsupported _ _ _ (hN _)
+  · split
+    · exact refuses_unsupported _ _ _ (hN _)
+    · split
+      · exact refuses_reasons _ _ _ hN
+      · split
+        · split
+          · exact refuses_unsupported _ _ _ (hN _)
+          · refine refuses_bind (refuses_checkScopes _ _ _ _ hN) fun _ => ?_
+            split
+            · split
+              · split
+                · exact refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN
+                · exact refuses_bind (refuses_reasons _ _ _ hN) fun _ => refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN
+              · exact refuses_failed _
+            · exact refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN
+        · exact refuses_unsupported _ _ _ (hN _)
+
 theorem refuses_operationStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (a : Around) (ts : List Schema.Table)
     (x : Mentioned) (start : Start) (texts : List String) (hd : ∀ p f, N (desk p).node f) (hN : ∀ f, N x.node.name f) : Refuses k N (operationStep sha desk D moved a ts x start texts) := by
   unfold operationStep; dsimp only
@@ -928,6 +950,8 @@ theorem refuses_operationStep (sha : ByteArray → String) (desk : String → De
       · exact refuses_unsupported _ _ _ (hN _)
       split
       · exact refuses_filesStep _ _ _ _ _ _ _ hN
+      split
+      · exact refuses_shownStep _ _ _ _ _ _ _ _ _ _ hN
       split
       · exact refuses_unsupported _ _ _ (hN _)
       split

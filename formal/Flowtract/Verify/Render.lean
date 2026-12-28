@@ -498,7 +498,7 @@ def viewScope : String :=
 
 意味: 最終成果物が論理ビューかマテリアライズドビューであるか。 -/
 def viewTarget (d : Translate.Delivered) : Bool :=
-  d.nodes.any fun n => n.name == d.target && (n.kind == Adapter.kindName .view || n.kind == Adapter.kindName .materializedView)
+  d.nodes.any fun n => n.name == d.target && n.shown
 
 /-- Whether a run of the closure builds a table; a view target over tables counts, for the model has its rows as a last table.
 

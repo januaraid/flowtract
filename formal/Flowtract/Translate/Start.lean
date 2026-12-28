@@ -56,6 +56,7 @@ theorem step_update_start {format : Cli.Format} {toFile : Bool} {d : Delivered} 
   cases a5 with
   | query | view =>
     rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> rw [e] at hs <;> cases hs
+  | shown => rcases stageOf_forms snap .view _ with e | e | e | e <;> rw [e] at hs <;> cases hs
   | script | only | operation | outer => cases hs
   | update _ _ hc ho hm _ hu _ _ _ =>
     cases hs
