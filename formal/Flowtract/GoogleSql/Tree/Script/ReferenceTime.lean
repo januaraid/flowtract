@@ -8,8 +8,13 @@ has the same outcomes under both (`Expr.Ev.still` and `Command.Ev.still`, with t
 
 * `Asks.still p rd` — the statement calls no function of `p`, at any depth, and reads tables of `rd` only.
 * `AsksTime F` — **the set `p` for the time**, computed: the functions that ask for the current time by the table of the product (`nowKind?`), a conversion with a format (`$cast_format`, which fills in the current year
-  and month), and every function the script defines whose body calls one of these, through any number of definitions. `Reaches` is the same for any other set, so that functions known by a contract only can be
-  added. A function of the engine that is in neither and yet depends on the time would contradict `World.Agrees`.
+  and month), and every function the script defines whose body calls one of these, through any number of definitions. `Reaches` is the same for any other set, so that others can be
+  added. Nothing of the table is missing (`nowKind_complete`, `meaning_agrees` in `Script.ReferenceClock`). **What it leaves out**: what may differ between two statements for another reason than the clock. That is
+  * a function answered by a contract (`Decls.extern?`): what stands behind it can change at any moment;
+  * a function whose result rests on something beside its arguments, as `Core.BuiltinFn.rests` lists it: SESSION_USER (the user), the functions that use a key of Cloud KMS, the rules of a named time zone, the version of the
+    engine, and what the documentation leaves open.
+  **For a statement that calls one of these, also through a function of the script, `World.Agrees (AsksTime F)` must not be assumed**: whoever uses it puts them into the base of `Reaches`, or gives the statement the
+  meaning of its own time (`timely_all`).
 * `World.Agrees p rd S` — the premise on the world: at any time the meaning differs only on `p`, and what is read of what was there before has the same content.
 * `timeless_eval`, `timeless_given`, `timeless_step` — for a condition, an assigned value and a statement on tables. With `World.Timeless.timely` they give the premises of `Matched`. A statement that calls one of `p` needs none
   of this: all meanings of a time are open to its place (`timely_all`).

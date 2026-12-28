@@ -190,8 +190,8 @@ theorem choice_some {Y N : Memory → Outcome → Prop} {m : Memory} {e : Expr} 
 theorem bound_some {u : Ty} {v : Value} {K : Value → Outcome → Prop} {m : Memory} (h : ∀ w, ∃ o, K w o) : ∃ o, bound u v K m o :=
   (h v).elim fun o ho => ⟨o, .inl ⟨v, .inl rfl, ho⟩⟩
 
-theorem made_some (checked : Bool) (known : Option Bool) (mode : CreateMode) (m t : Memory) : ∃ o, Made checked known mode m t o := by
-  suffices h : ∃ o, Made false known mode m t o from h.imp fun o ho => .inr (ho.resolve_left fun h => by cases h.1)
+theorem made_some (checked : Prop) (known : Option Bool) (mode : CreateMode) (m t : Memory) : ∃ o, Made checked known mode m t o := by
+  suffices h : ∃ o, Made False known mode m t o from h.imp fun o ho => .inr (ho.resolve_left fun h => h.1)
   cases mode with
   | new => cases known with
     | none => exact ⟨_, .inr (.inl ⟨nofun, rfl⟩)⟩
@@ -294,7 +294,7 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
   | .function n mode temp d, m => by
     by_cases h : temp = false ∧ m.saved.isSome = true
     · exact ⟨_, by simp only [Code.Step]; rw [ite_eq_left h]⟩
-    · obtain ⟨o, ho⟩ := made_some (!temp || mode != .new || !d.body.mentions.isEmpty) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs }
+    · obtain ⟨o, ho⟩ := made_some (temp = false ∨ mode ≠ .new ∨ d.body.mentions ≠ [] ∨ ¬ d.body.Meets (.known m.funs)) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs }
       exact ⟨o, by simp only [Code.Step]; rw [ite_eq_right h]; exact ho⟩
   | .procedure .., m => by
     simp only [Code.Step]
@@ -531,7 +531,7 @@ theorem ended_bound {u : Ty} {v : Value} {K : Value → Outcome → Prop} {m : M
   · exact h w hq
   · cases e
 
-theorem ended_made {checked : Bool} {known : Option Bool} {mode : CreateMode} {m t : Memory} : Ended (Made checked known mode m t) := by
+theorem ended_made {checked : Prop} {known : Option Bool} {mode : CreateMode} {m t : Memory} : Ended (Made checked known mode m t) := by
   cases mode with
   | replace => rintro (⟨_, e⟩ | e) <;> cases e
   | _ => rintro (⟨_, e⟩ | ⟨_, e⟩ | ⟨_, e⟩) <;> cases e

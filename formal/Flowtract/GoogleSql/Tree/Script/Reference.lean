@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.VariablesScript
 import Flowtract.GoogleSql.Tree.Script.Read
+import Flowtract.GoogleSql.Tree.Script.Asks
 import Flowtract.GoogleSql.Tree.Mentions
 
 /-!
@@ -56,7 +57,8 @@ the pages do not contradict.
 * DROP in a transaction, where the command does not say whether the table is temporary: it runs or fails (`Command.barred`).
 * A temporary function with OR REPLACE or IF NOT EXISTS: as written, or an error.
 * **What BigQuery checks of the body of a function or a procedure when it is created is not modelled**: which names it looks up, and what `strict_mode` changes. So such a statement may fail, whatever the body is (`Made`).
-  Only a new temporary function whose body names no table does not: its body was read as an expression, and there is nothing outside it to look up.
+  Only a new temporary function whose body names no table and calls no function but built-in ones and those the script has made (`Asks.known`) does not: its body was read as an expression, and there is nothing
+  outside it to look up.
 * A type that is not that of the parameter, for OUT and INOUT: the CALL fails before the body, or when it ends; where the type is coerced, it may succeed (`World.Calls`, `Outs`).
 * What external processing gives a variable: its length and precision are enforced or not, and a NULL array stays NULL or becomes empty (`Held`). Whether it may run in a transaction: it runs or fails.
 * EXECUTE IMMEDIATE of NULL: an error, or nothing is run. INTO with one variable twice: an error, or the last value stays. EXECUTE IMMEDIATE in the last permitted frame: it may fail.
@@ -149,6 +151,22 @@ inductive Code where
   | commit
   | rollback
   | zone (e : Expr)
+
+/-- **A statement as it is written**, not one the reader makes. `Command` serves both, so that a `Code` could hold what no script says: a statement under a flag, an assignment to variables that are kept as tables,
+and a query whose rows belong to the next statement. A claim about scripts as they are written takes `Code.Written` as a premise.
+
+意味: 文が、書かれたままのものであること。条件の印の付いたもの、テーブルとして持つ変数への代入、次の文の一部は、読み取りが作るもので、当たらない。 -/
+def _root_.Flowtract.GoogleSql.Tree.Command.Written : Command → Prop
+  | .dml .. | .create .. | .empty .. | .drop .. | .assert _ => True
+  | .query beside _ => beside = false
+  | .set .. | .gated .. => False
+
+/-- 意味: スクリプトの、テーブルについての文が、手続きの本体の中のものも、どれも、書かれたままのものであること。 -/
+def Code.Written : Code → Prop
+  | .tables cs => ∀ c ∈ cs, c.Written
+  | .seq p q | .ifs _ p q | .guarded p q => p.Written ∧ q.Written
+  | .hold _ _ p | .block p | .whilst _ p | .repeats p _ | .loop p | .each _ _ p | .procedure _ _ _ p => p.Written
+  | .skip | .function .. | .declare .. | .set .. | .fields .. | .raise _ | .leave | .next | .return | .call .. | .execute .. | .outside .. | .start | .commit | .rollback | .zone _ => True
 
 /-! ## The state of a run -/
 
@@ -285,6 +303,9 @@ structure World where
   isZone : Value → Prop
   read : Memory → String → Read
   outside : String → List Value → Tables → Except Err (List (Option (List (List Value))) × List Value) → Prop
+
+/-- 意味: 計算した文字列も、書かれたままの文として読むこと。`Code.Written` とともに、`EXECUTE IMMEDIATE` のあるスクリプトの前提になる。 -/
+def World.Written (W : World) : Prop := ∀ m s p, W.read m s = .other p → p.Written
 
 variable (W : World)
 
@@ -472,7 +493,7 @@ def wrote (m : Memory) : Except Err State → Outcome
 /-- Observed on 2026-12-28 with invented names: CREATE OR REPLACE PROCEDURE with a body that names a missing table fails at the CREATE, and a handler catches it. The check itself is not modelled.
 
 意味: 関数か手続きを作る文の終わり方。`t` は、作った後の状態。`known` は、その名前のものがすでにあるか（分からなければ「なし」）。`checked` は、BigQuery が本体を調べて断るかもしれないこと。 -/
-def Made (checked : Bool) (known : Option Bool) (mode : CreateMode) (m t : Memory) (o : Outcome) : Prop := (checked = true ∧ o = .failed m) ∨ match mode with
+def Made (checked : Prop) (known : Option Bool) (mode : CreateMode) (m t : Memory) (o : Outcome) : Prop := (checked ∧ o = .failed m) ∨ match mode with
   | .new => (known ≠ some false ∧ o = .failed m) ∨ (known ≠ some true ∧ o = .on t)
   | .replace => o = .on t
   | .keep => (known ≠ some false ∧ o = .on m) ∨ (known ≠ some true ∧ o = .on t)
@@ -737,7 +758,7 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
       (¬ (m.saved.isSome = true ∧ cs.any (fun c => c.barred == some true) = true) ∧ W.During m (fun m M => answered (W.Steps M m cs m.tables) fun r o => o = wrote m r) o)
   | .function n mode temp d, m => fun o =>
       if temp = false ∧ m.saved.isSome = true then o = .failed m
-      else Made (!temp || mode != .new || !d.body.mentions.isEmpty) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs } o
+      else Made (temp = false ∨ mode ≠ .new ∨ d.body.mentions ≠ [] ∨ ¬ d.body.Meets (.known m.funs)) (if (m.funs.lookup n).isSome then some true else if temp then some false else none) mode m { m with funs := (n, d) :: m.funs } o
   | .declare ns t l v, m => fun o => if IsLimit l = false then o = .unknown else if ns.any (fun n => (m.var? n).isSome) = true ∨ ¬ ns.Nodup then o = .failed m else
       ∃ ss k, ss.length = ns.length ∧ Rises m.now ss k ∧ answered (W.Declared m ns ss t l v) (fun r o => match r with
         | .ok vs => o = .on ((m.at k).declare ((t.or (v.map (·.type))).getD default) l (ns.zip vs))
@@ -765,7 +786,7 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
   | .next, m => fun o => o = .again m
   | .return, m => fun o => o = .returned m
   | .procedure n mode ps p, m => fun o => if m.saved.isSome then o = .failed m
-      else Made true (if (m.procs.lookup n).isSome then some true else none) mode m { m with procs := (n, ⟨ps, p⟩) :: m.procs } o
+      else Made True (if (m.procs.lookup n).isSome then some true else none) mode m { m with procs := (n, ⟨ps, p⟩) :: m.procs } o
   | .call n as, m => W.Calls below m n as
   | .execute e ns us, m => W.Executes below m e ns us
   | .outside n as ts ns, m => W.Outside m n as ts ns
