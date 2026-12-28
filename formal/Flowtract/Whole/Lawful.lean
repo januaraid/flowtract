@@ -137,7 +137,7 @@ def FormsHold (cs : List ContractDecl) (look : Look) (ns : List Node) (P : Strin
 
 意味: 起きた `d` が、ノード `ns` の実行に関わること。`cs` は、プロジェクトの契約。`said` は、報告に載る前提の文。どれについても、分からない文は、関わるものとする。
 
-* `resent`、`scratch` — 消す文のほかに文を 1 つしか送らないノードだけなら、途中で止まったジョブは何も残していないので、送り直しても同じであり、列を比べるための空のテーブルも作られない
+* `resent`、`scratch` — 消す文のほかに文を 1 つしか送らないノードだけなら、途中で止まったジョブが終えたのは、もう一度行っても同じである、消す文だけなので、送り直しても同じであり、列を比べるための空のテーブルも作られない
 * `hidden` — 自分のテーブルを作り直すノードだけなら、持ち越す行が無い
 * `zone`、`datetime`、`keys` — 送る文の、BigQuery の答えから分かる（`Whole/Depends.lean`）
 * `collated` — 問い合わせから新しいテーブルを作り直すだけのノードなら、結果に文字列を持つ列があるとき。ビューは、新しい列を作らない
@@ -151,7 +151,7 @@ def Departure.Concerns (d : Departure) (cs : List ContractDecl) (look : Look) (n
   | .hidden => ∃ n ∈ ns, ¬ n.Rebuilds look
   | .zone => ∃ n ∈ ns, ¬ n.Written look ZoneFree
   | .datetime => ∃ n ∈ ns, ¬ n.Written look fun sql m => GoogleSql.Tree.writesDatetime sql m = false
-  | .keys => ∃ n ∈ ns, ¬ n.Written look fun _ m => ∀ c ∈ GoogleSql.Tree.callsOf m, GoogleSql.Tree.usesKeySafely c = false
+  | .keys => ∃ n ∈ ns, ¬ n.Written look fun _ m => ∀ c ∈ GoogleSql.Tree.callsOf m, GoogleSql.Tree.usesKey c = false
   | .collated => ∃ n ∈ ns, ¬ ((∃ q, n.Shows look q) ∨ ∃ q, n.Makes look q ∧ ∀ c ∈ q.output, ∀ t, c.2.type.sql? = some t → t.hasText = false)
   | .dropped => ¬ FormsHold cs look ns (fun _ => True) (·.folds = false)
   | .again k => ¬ FormsHold cs look ns (· = k) (·.again = false)
