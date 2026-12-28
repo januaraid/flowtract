@@ -72,13 +72,13 @@ theorem assigned_some {m : Memory} {ns : List String} : ∀ r, ∃ o, Assigned m
 theorem returns_some {m : Memory} {l : List (String × String)} (h : ∃ o, R o) : ∃ o, W.Returns m l R o := by
   obtain ⟨o, h⟩ := h
   cases o with
-  | on t => obtain ⟨o, h2⟩ := answered_some (R := W.Outs m t l) (assigned_some (m := m.back t) (ns := l.map (·.2))); exact ⟨o, .inl ⟨t, .inl h, h2⟩⟩
-  | returned t => obtain ⟨o, h2⟩ := answered_some (R := W.Outs m t l) (assigned_some (m := m.back t) (ns := l.map (·.2))); exact ⟨o, .inl ⟨t, .inr h, h2⟩⟩
-  | failed t => exact ⟨_, .inr (.inl ⟨t, h, rfl⟩)⟩
-  | broke t => exact ⟨_, .inr (.inr (.inl ⟨t, .inl h, rfl⟩))⟩
-  | again t => exact ⟨_, .inr (.inr (.inl ⟨t, .inr h, rfl⟩))⟩
-  | unknown => exact ⟨_, .inr (.inr (.inr ⟨h, trivial⟩))⟩
-  | going => exact ⟨_, .inr (.inr (.inr ⟨h, trivial⟩))⟩
+  | on t => obtain ⟨o, h2⟩ := answered_some (R := W.Outs m t l) (assigned_some (m := m.back true t) (ns := l.map (·.2))); exact ⟨o, true, .inl ⟨t, .inl h, h2⟩⟩
+  | returned t => obtain ⟨o, h2⟩ := answered_some (R := W.Outs m t l) (assigned_some (m := m.back true t) (ns := l.map (·.2))); exact ⟨o, true, .inl ⟨t, .inr h, h2⟩⟩
+  | failed t => exact ⟨_, true, .inr (.inl ⟨t, h, rfl⟩)⟩
+  | broke t => exact ⟨_, true, .inr (.inr (.inl ⟨t, .inl h, rfl⟩))⟩
+  | again t => exact ⟨_, true, .inr (.inr (.inl ⟨t, .inr h, rfl⟩))⟩
+  | unknown => exact ⟨_, true, .inr (.inr (.inr ⟨h, trivial⟩))⟩
+  | going => exact ⟨_, true, .inr (.inr (.inr ⟨h, trivial⟩))⟩
 
 theorem calls_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, ∃ o, below p m o) (m : Memory) (n : String) (as : List Argument) :
     ∃ o, W.Calls below m n as o := by
@@ -150,9 +150,13 @@ theorem step_some {below : Code → Memory → Outcome → Prop} (hb : ∀ p m, 
       fun t => choice_some ⟨_, rfl⟩ (hb _ t)
     ⟨o, .inl h⟩
   | .loop p, m => turn_some (after_some (step_some hb p m)) (hb _)
-  | .each _ _ p, m => answered_some fun
-      | .ok l => rounds_some (fun _ _ => withVar_some (step_some hb p)) l m
-      | .error _ => ⟨_, rfl⟩
+  | .each _ _ p, m => by
+    simp only [Code.Step]
+    split
+    · exact ⟨_, rfl⟩
+    · exact answered_some fun
+        | .ok l => rounds_some (fun _ _ => withVar_some (step_some hb p)) l m
+        | .error _ => ⟨_, rfl⟩
   | .call n as, m => calls_some hb m n as
   | .execute e ns us, m => executes_some hb m e ns us
   | .outside _ _ _ ns, m => answered_some fun
@@ -235,7 +239,7 @@ theorem Within.choice {m : Memory} {e : Expr} {N N' : Outcome → Prop} (h : Wit
     | some false => h'
     | none => .refl
 
-theorem Within.returns {m : Memory} {l : List (String × String)} (h : Within R R') : Within (W.Returns m l R) (W.Returns m l R') := fun o ho =>
+theorem Within.returns {m : Memory} {l : List (String × String)} (h : Within R R') : Within (W.Returns m l R) (W.Returns m l R') := fun o ho => Exists.imp fun _ =>
   Or.imp (fun ⟨t, h1, h2⟩ => ⟨t, h1.imp (h _ nofun) (h _ nofun), h2⟩) (Or.imp (fun ⟨t, h1, h2⟩ => ⟨t, h _ nofun h1, h2⟩)
     (Or.imp (fun ⟨t, h1, h2⟩ => ⟨t, h1.imp (h _ nofun) (h _ nofun), h2⟩) fun ⟨h1, h2⟩ => ⟨h o ho h1, h2⟩))
 
@@ -253,9 +257,13 @@ theorem step_within {B B' : Code → Memory → Outcome → Prop} (hb : ∀ p m,
   | .repeats p c, m => fun o ho => Or.imp (Within.turn (.after (step_within hb p m)) (fun t => .choice .refl (hb _ t)) o ho)
       fun ⟨t, h1, h2⟩ => ⟨t, Within.after (step_within hb p m) _ nofun h1, hb _ t o ho h2⟩
   | .loop p, m => .turn (.after (step_within hb p m)) (hb _)
-  | .each _ _ p, m => .answered fun
-      | .ok l => .rounds (fun _ _ => .after (step_within hb p _)) l m
-      | .error _ => .refl
+  | .each _ _ p, m => by
+    simp only [Code.Step]
+    split
+    · exact .refl
+    · exact .answered fun
+        | .ok l => .rounds (fun _ _ => .after (step_within hb p _)) l m
+        | .error _ => .refl
   | .call n as, m => fun o ho => Or.imp_right fun ⟨h1, h2⟩ => ⟨h1, by
       split at h2
       · exact h2
@@ -391,9 +399,13 @@ theorem step_ended {below : Code → Memory → Outcome → Prop} : ∀ (p : Cod
     rintro (⟨t, _, h2⟩ | ⟨h1, _⟩)
     · exact step_ended q h.2 t h2
     · exact ended_after (step_ended p h.1 m) h1
-  | .each _ _ p, h, m => ended_answered fun
-      | .ok l => ended_rounds (fun _ _ => ended_after (step_ended p h _)) l m
-      | .error _ => nofun
+  | .each _ _ p, h, m => by
+    simp only [Ended, Code.Step]
+    split
+    · nofun
+    · exact ended_answered fun
+        | .ok l => ended_rounds (fun _ _ => ended_after (step_ended p h _)) l m
+        | .error _ => nofun
 
 /-- 題名: WHILE、REPEAT、LOOP、CALL、EXECUTE IMMEDIATE の無いスクリプトには、終わらない実行が無い
 

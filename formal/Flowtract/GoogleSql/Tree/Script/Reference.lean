@@ -19,7 +19,7 @@ is named below. The pages of BigQuery itself could not be opened when this file 
 | IF, ELSEIF, CASE | the first list whose condition is TRUE; FALSE and NULL are not | [PL] IF, CASE |
 | CASE x | x is evaluated once (`hold`) | [PL] CASE search_expression |
 | LOOP, WHILE, REPEAT | WHILE tests before every round, REPEAT behind it, "until the condition is TRUE" | [PL] |
-| FOR | the query is evaluated once at the start; the variable is a STRUCT of the columns and lives in the body | [PL] FOR...IN |
+| FOR | the query is evaluated once at the start; the variable is a STRUCT of the columns and lives in the body; its name must not be visible already | [PL] FOR...IN; the name: [EX] |
 | BREAK, CONTINUE | leave the loop; go on with the next round | [PL] |
 | BEGIN...END | the variables end with the block | [PL] BEGIN |
 | EXCEPTION | the rest of the block is passed over, and the handler runs without the variables of the block | [PL] BEGIN...EXCEPTION |
@@ -38,6 +38,7 @@ is named below. The pages of BigQuery itself could not be opened when this file 
 * What variables hold after an assignment that failed (`Touched`); only a handler could see it.
 * What ROLLBACK does to a variable: the value of now or that of BEGIN.
 * CONTINUE in REPEAT: [PL] says "the start of the loop", [EX] tests the condition first.
+* Whether a temporary function made in a procedure or a computed text is there behind it.
 * The time of a statement, except that a transaction has one time of its beginning.
 * What external processing did before it failed, within what its contract names.
 
@@ -381,16 +382,17 @@ def givesBack (ps : List Param) (as : List Argument) : List (String × String) :
   | .variable n => if a.1.gives then some (a.1.name, n) else none
   | .value _ => none
 
-/-- 意味: 手続きが状態 `t` で終わった後、呼び出した側 `m` に戻った状態。変数は呼び出した側のもので、手続きの中で作った関数は終わる。 -/
-def Memory.back (m t : Memory) : Memory := { t with vars := m.vars, funs := m.funs, depth := m.depth }
+/-- 意味: 手続きが状態 `t` で終わった後、呼び出した側 `m` に戻った状態。変数は呼び出した側のもの。手続きの中で作った一時的な関数は、`k` が真なら残り、偽なら終わる。 -/
+def Memory.back (k : Bool) (m t : Memory) : Memory := { t with vars := m.vars, funs := if k then t.funs else m.funs, depth := m.depth }
 
 /-- 意味: 手続きの引数の終わりの値を、呼び出した側の変数に入れるときの、許される値の並びかエラー。 -/
 def World.Outs (m t : Memory) (l : List (String × String)) (r : Except Err (List Value)) : Prop := ∃ M xs ys, W.At t M ∧
   t.found (l.map (·.1)) = some xs ∧ m.found (l.map (·.2)) = some ys ∧ AllConvert M (xs.map (·.type)) (xs.map (·.value)) ys r
 
-/-- 意味: 手続きの本体が `R` のように終わるときの、CALL の終わり方。RETURN は、普通の終わりと同じ。失敗したときは、値を返さない。 -/
+/-- 意味: 手続きの本体が `R` のように終わるときの、CALL の終わり方。RETURN は、普通の終わりと同じ。失敗したときは、値を返さない。中で作った関数が後に残るかどうかは、
+決めない。 -/
 def World.Returns (m : Memory) (l : List (String × String)) (R : Outcome → Prop) (o : Outcome) : Prop :=
-  (∃ t, (R (.on t) ∨ R (.returned t)) ∧ answered (W.Outs m t l) (Assigned (m.back t) (l.map (·.2))) o) ∨ (∃ t, R (.failed t) ∧ o = .failed (m.back t)) ∨
+  ∃ k, (∃ t, (R (.on t) ∨ R (.returned t)) ∧ answered (W.Outs m t l) (Assigned (m.back k t) (l.map (·.2))) o) ∨ (∃ t, R (.failed t) ∧ o = .failed (m.back k t)) ∨
     (∃ t, (R (.broke t) ∨ R (.again t)) ∧ o = .unknown) ∨ (R o ∧ o.open)
 
 /-- 意味: 呼び出しの深さの上限。[PL] CALL: 50。 -/
@@ -429,7 +431,7 @@ def World.Executes (below : Code → Memory → Outcome → Prop) (m : Memory) (
     | .error _ => o = .failed m
     | .ok (none, _) => o = .failed m
     | .ok (some s, vs) =>
-      let f := { m with vars := vs, depth := m.depth + 1 }
+      let f := { m with vars := vs }
       match W.read f s with
       | none => o = .failed m
       | some (.query q) => if ns.length = 0 then answered (fun r => ∃ M, W.At f M ∧ W.Query M f q r) (fun r o => o = match r with
@@ -489,9 +491,9 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
   | .repeats p c, m => fun o => turn (after (Memory.within m.vars.length) (Code.Step below p m)) (fun t => W.Choice t c (fun o => o = .on t) (below (.repeats p c) t)) o ∨
       ∃ t, after (Memory.within m.vars.length) (Code.Step below p m) (.again t) ∧ below (.repeats p c) t o
   | .loop p, m => turn (after (Memory.within m.vars.length) (Code.Step below p m)) (below (.loop p))
-  | .each n rows p, m => answered (W.Listed m rows) fun r o => match r with
+  | .each n rows p, m => fun o => if (m.var? n).isSome then o = .failed m else answered (W.Listed m rows) (fun r o => match r with
       | .ok l => rounds (fun vs t => withVar (fun u => Code.Step below p u) ⟨n, .struct rows.fields, some (.struct vs)⟩ t) l m o
-      | .error _ => o = .failed m
+      | .error _ => o = .failed m) o
   | .leave, m => fun o => o = .broke m
   | .next, m => fun o => o = .again m
   | .return, m => fun o => o = .returned m
