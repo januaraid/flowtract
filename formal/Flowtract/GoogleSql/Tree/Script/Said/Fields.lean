@@ -18,7 +18,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd : String → Prop} {wr : Writes} {Γ : Scene} {Can : List Nat × Reading α → Nat → Meaning → Prop}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Γ : Scene} {Can : List Nat × Reading α → Nat → Meaning → Prop}
 
 /-- 意味: `SET (x, y) = (e, f)` の変数 1 つ分。書かれた式、読んだ問い合わせがそれを計算する列と式、変数の型。 -/
 structure Lay where
@@ -181,7 +181,7 @@ theorem splits_lays {M : Meaning} {V : Values} {T : Tables} {b : Assign} {ls : L
 * `S` — 前からあるものの内容
 * `P` — 変数のテーブルの名前であること
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ` — 見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `a` — 場所と、読んだもの
@@ -411,7 +411,7 @@ theorem struct_never {N : Meaning} {x : Ctx} {o r : Asn} {t t' : Ty} {ps : List 
 * `S` — 前からあるものの内容
 * `P` — 変数のテーブルの名前であること
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ` — 見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `a` — 場所と、読んだもの

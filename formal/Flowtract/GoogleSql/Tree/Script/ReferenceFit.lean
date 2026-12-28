@@ -14,13 +14,21 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow)
 
+theorem Thinned.of_mem {g : List Value → Prop} {l l' : List (List Value)} (h : Thinned g l l') {r : List Value} (hr : r ∈ l') : r ∈ l := by
+  induction h with
+  | nil => exact hr
+  | keep _ ih => exact (List.mem_cons.1 hr).elim (fun e => e ▸ List.mem_cons_self) fun h => List.mem_cons_of_mem _ (ih h)
+  | lose _ _ ih => exact List.mem_cons_of_mem _ (ih hr)
+
 /-- `made` tells the tables that the script has written on every way to the place. Of those, the content from before the script is not asked about (`Undoes.before`): after ALTER TABLE it does not have the columns the table has now.
 
 意味: `ts` のテーブルの、列とともに分かっていること。スクリプトが書いたなら、行はその列に合い、2 番目が真なら、スクリプトがそこまでに書いている。ほかのテーブルについては、何も言わない。 -/
-def Laid (ts : List (Target × Bool)) : AtPlace := fun n x => ∀ t ∈ ts, t.1.name = n → (t.2 = true → x ≠ none) ∧ ∀ K, x = some (some K) → t.1.Fits K
+def Laid (ts : List (Target × Bool)) : AtPlace where
+  of n x := ∀ t ∈ ts, t.1.name = n → (t.2 = true → x ≠ none) ∧ ∀ K, x = some (some K) → t.1.Fits K
+  fewer h h1 t ht hn := ⟨fun _ => nofun, fun K e r hr => by cases e; exact (h1 t ht hn).2 _ rfl r (h.of_mem hr)⟩
 
 /-- 意味: `J` のうち、名前が `n` でないテーブルについての部分。 -/
-def AtPlace.except (J : AtPlace) (n : String) : AtPlace := fun k x => k ≠ n → J k x
+def AtPlace.except (J : AtPlace) (n : String) : AtPlace := ⟨fun k x => k ≠ n → J k x, fun h h1 hk => J.fewer h (h1 hk)⟩
 
 theorem writes_name {t : Target} : ∀ {c : Command}, c.Writes t → c.writes = [t.name] ∧ c.dropped = [] ∧ ∀ n p, c.creates ≠ some (n, .keep, p)
   | .dml .., h => ⟨by rw [← h.1]; rfl, rfl, nofun⟩
@@ -35,7 +43,7 @@ theorem writes_name {t : Target} : ∀ {c : Command}, c.Writes t → c.writes = 
 * `c` — 文
 * `t` — 書くテーブルと、その列
 * `J` — 内容の条件。`t` に合う行なら、どの内容でも当たる -/
-theorem command_leaves {c : Command} {t : Target} {J : Writes} (h : c.Writes t) (hJ : ∀ K, t.Fits K → J t.name (some K)) : c.Leaves J := by
+theorem command_leaves {c : Command} {t : Target} {J : String → Option (List (List Value)) → Prop} (h : c.Writes t) (hJ : ∀ K, t.Fits K → J t.name (some K)) : c.Leaves J := by
   obtain ⟨h1, h2, _⟩ := writes_name h
   refine ⟨fun n hn => (by rw [h2] at hn; cases hn), fun M T rs he p hp => ?_⟩
   obtain ⟨K, rfl, h3⟩ := command_fits he h
@@ -86,7 +94,7 @@ theorem laid_over {t : Target} {ts : List (Target × Bool)} {st : State} {K : Li
     · exact absurd hn.symm e1
     · exact hs k e1 u (List.mem_filter.1 hu).1 hn
 
-variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {rd : String → Prop} {wr : Writes} {Can : α → Nat → Meaning → Prop} {R : Parts α} {Γ Γ' : Scene}
+variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Can : α → Nat → Meaning → Prop} {R : Parts α} {Γ Γ' : Scene}
 
 /-- **The condition is put anew where a statement changes the columns.** Before the statement it is weakened to what the statement cannot break, and after it what the statement leaves is added.
 
@@ -97,7 +105,7 @@ variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} 
 * `S` — 前からあるものの内容
 * `P` — 書かれたテーブルのものでない名前
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Can` — 場所ごとの、選べる意味
 * `R` — 読んだ部分
 * `Γ`、`Γ'` — 前と後に見えるもの
@@ -124,7 +132,7 @@ theorem steps_one {M : Meaning} {m : Memory} {c : Command} {st t : State} (h : W
 * `S` — 前からあるものの内容
 * `P` — 書かれたテーブルのものでない名前
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Can` — 場所ごとの、選べる意味
 * `R` — 読んだ部分
 * `Γ`、`Γ'` — 前と後に見えるもの
@@ -147,10 +155,10 @@ theorem Matched.made {c : Command} {t : Target} {ts : List (Target × Bool)} {f 
   have run : ∀ {m : Memory} {M : Meaning} {r : Option (Except Err State)}, ((Laid ts).except t.name).Met m.tables → W.Steps M m [c] m.tables r → ∀ st, r = some (.ok st) → (Laid ((t, true) :: ts.filter (·.1.name ≠ t.name))).Met st :=
     fun hs h4 st e => by subst e; exact key hs (steps_one h4)
   have h5 : (Code.tables [c]).Step W (fun _ _ _ => False) m (.on t') := by cases n <;> exact hr
-  rcases h5 with ⟨_, _, h6⟩ | ⟨_, k, M, _, _, ⟨r, h7, h8⟩ | ⟨_, h8⟩⟩
+  rcases h5 with ⟨_, _, h6⟩ | ⟨_, k, M, ha, _, ⟨r, h7, h8⟩ | ⟨_, h8⟩⟩
   · cases h6
   · cases r <;> cases h8
-    exact run (m := m.at k) hm h7 _ rfl
+    exact run (m := k) (hm.ages ha) h7 _ rfl
   · cases h8
 
 /-- **ALTER TABLE changes the columns.** Where the statement changes nothing, the rows are those of before, and the condition of before has to give that of after (`hsame`).
@@ -162,7 +170,7 @@ theorem Matched.made {c : Command} {t : Target} {ts : List (Target × Bool)} {f 
 * `S` — 前からあるものの内容
 * `P` — 書かれたテーブルのものでない名前
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Can` — 場所ごとの、選べる意味
 * `R` — 読んだ部分
 * `Γ`、`Γ'` — 前と後に見えるもの
@@ -175,7 +183,7 @@ theorem Matched.altered {before : List HeldColumn} {acts : List Alteration} {t :
     Matched W S P rd wr Can R Γ (.alter t.name before acts) f { Γ' with holds := Laid ((t, true) :: ts.filter (·.1.name ≠ t.name)) } := by
   refine .anew (fun n x hx hn => hw n x hn hx) h fun {n m t'} hr hm => ?_
   have h5 : (Code.alter t.name before acts).Step W (fun _ _ _ => False) m (.on t') := by cases n <;> exact hr
-  rcases h5 with ⟨_, h6⟩ | ⟨k, M, _, _, ⟨r, h7, h8⟩ | ⟨_, h8⟩⟩
+  rcases h5 with ⟨_, h6⟩ | ⟨k, M, ha, _, ⟨r, h7, h8⟩ | ⟨_, h8⟩⟩
   · cases h6
   · cases r <;> cases h8
     rcases h7 with ⟨_, _, h8⟩ | ⟨_, h8⟩ | ⟨cs, h9, h8⟩
@@ -191,7 +199,7 @@ theorem Matched.altered {before : List HeldColumn} {acts : List Alteration} {t :
             obtain ⟨_, _, h17⟩ := Tree.Each.of_mem h13 _ hr
             rw [← Core.Each.length h17]; exact h11) r (h15.mem_iff.1 hr)
           exact this
-        exact laid_over fit hm
+        exact laid_over fit (hm.ages ha)
       · cases h16
   · cases h8
 

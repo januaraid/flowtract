@@ -16,7 +16,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd : String → Prop} {wr : Writes} {Γ Γ' : Scene} {Can : List Nat × Reading α → Nat → Meaning → Prop}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Γ Γ' : Scene} {Can : List Nat × Reading α → Nat → Meaning → Prop}
 
 /-- 意味: 場所 `a` を読んだものが、`Γ` の変数と関数を読め、`Γ` のどの時刻の意味も選べること。開いているトランザクションの中では、始まりの時刻 `j` と、文の時刻 `k` が違ってよい。 -/
 structure At (W : World) (Γ : Scene) (Can : List Nat × Reading α → Nat → Meaning → Prop) (a : List Nat × Reading α) : Prop where
@@ -37,7 +37,7 @@ def Puts1 (a : List Nat × Reading α) (u : Ty) (l : Core.Conv) (e : Expr) (n : 
 * `W` — スクリプトの周り
 * `S` — 前からあるものの内容
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ` — 見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `a` — 場所と、読んだもの
@@ -61,7 +61,7 @@ theorem gives_one {a : List Nat × Reading α} {u : Ty} {l : Core.Conv} {e : Exp
 * `S` — 前からあるものの内容
 * `P` — 変数のテーブルの名前であること
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ`、`Γ'` — ブロックの前と、中の終わりに見えるもの
 * `R` — 読んだ部分
 * `Can` — 場所ごとの、選べる意味
@@ -151,7 +151,7 @@ theorem raises_fails (W : World) : ∀ {p : Code}, p.raises = true → p.Stops W
 * `S` — 前からあるものの内容
 * `P` — 変数のテーブルの名前であること
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ`、`Γ'` — ブロックの前と、中の終わりに見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `N` — 中で宣言した変数
@@ -173,7 +173,7 @@ theorem guarded_matched {N : Scope} {p h : Code} {f g : Flow (List Nat × Readin
 * `S` — 前からあるものの内容
 * `P` — 変数のテーブルの名前であること
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ`、`Γ'` — 前と後に見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `c`、`a`、`b` — 条件と、2 つの部分の場所
@@ -198,7 +198,7 @@ structure Keeps (P : String → Bool) (Γ : Scene) (a : List Nat × Reading α) 
 * `S` — 前からあるものの内容
 * `P` — 変数のテーブルの名前であること
 * `rd` — 読む名前
-* `wr` — 書くテーブルの名前と内容の条件
+* `wr` — 書く名前
 * `Γ`、`Γ'` — 前と、中の終わりに見えるもの
 * `Can` — 場所ごとの、選べる意味
 * `a` — `x` の場所と、読んだもの
