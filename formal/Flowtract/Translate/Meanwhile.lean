@@ -507,4 +507,72 @@ theorem step_meanwhile (h : step sha i = .done format toFile d) {cs : List Contr
   exact this
 end
 
+/-! ## The inputs that are declared -/
+
+theorem typed_place {U : Type} : ∀ {cs : List Schema.Column} {r : FullRow U}, r.Fits cs → GoogleSql.Core.Row.Typed r.kept ((cs.filterMap fun c => (columnType? c).map (c, ·)).map (·.2)) →
+    ∀ {i : Nat} {c T v}, cs[i]? = some c → columnType? c = some T → r.stored i = some v → v.HasType T
+  | [], _, _, _, _, _, _, _, h, _, _ => by cases h
+  | _ :: _, [], hf, _, _, _, _, _, _, _, _ => hf.elim
+  | c0 :: cs, x :: r, hf, ht, i, c, T, v, h1, h2, h3 => by
+    obtain ⟨a, b⟩ := hf
+    cases x with
+    | inl w =>
+      cases hc : columnType? c0 with
+      | none => rw [hc] at a; cases a
+      | some T0 =>
+        rw [List.filterMap_cons_some (b := (c0, T0)) (by simp only [hc]; rfl)] at ht
+        have t0 : GoogleSql.Core.Row.Typed (w :: FullRow.kept r) (T0 :: (cs.filterMap fun c => (columnType? c).map (c, ·)).map (·.2)) := by simpa only [FullRow.kept, List.filterMap_cons, Sum.getLeft?, List.map_cons] using ht
+        obtain ⟨t1, t2⟩ := t0
+        cases i with
+        | zero => cases h1; cases h3; cases hc.symm.trans h2; exact GoogleSql.Core.Datum.optHasType_iff.1 t1
+        | succ i => exact typed_place b t2 (i := i) h1 h2 h3
+    | inr u =>
+      cases hc : columnType? c0 with
+      | some T0 => rw [hc] at a; cases a
+      | none =>
+        rw [List.filterMap_cons_none (by simp only [hc]; rfl)] at ht
+        cases i with
+        | zero => cases h3
+        | succ i => exact typed_place b (r := r) ht (i := i) h1 h2 h3
+
+/-- **The inputs of a delivered translation are as they are declared**, so nothing has to be asked of their partition columns (`Declared`, `Queried`).
+
+題名: 渡された変換の入力のテーブルは、どの文が見つける内容も宣言のとおりなので、分割の列が日付か時刻を持つことを、別に求めることはない
+
+変数:
+* `d` — 渡された変換
+* `p` — 場合
+* `all` — 契約の定数
+* `U` — 値の意味を持たない列の値
+* `H` — 文ごとに、その見つけるテーブルの内容。`hH`: 1 回の実行で起こりうるもの
+* `t` — 入力のテーブルの宣言
+* `k` — 文の名前 -/
+theorem declared_conforms {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) (p : String → GoogleSql.Core.Branch)
+    (all : List GoogleSql.Core.Contract) (U : Type) (H : String → FullTables U) (hH : d.History p H) (hf : ∀ k, (d.declsAt all p).Fits (H k).kept) (t : Schema.Table) (ht : t ∈ d.inputs) (k : String) :
+    Conforms t ((H k).stored t.table) := by
+  intro l hl
+  obtain ⟨_, a, e⟩ := hl
+  cases e
+  obtain ⟨rows, b, c⟩ := hH.fits k t (List.mem_append_left _ ht)
+  dsimp only at a
+  rw [b] at a; cases a
+  refine ⟨U, rows, rfl, c, fun r hr => ?_⟩
+  have hd : (d.declsAt all p).tables t.table = some ((modelColumns t).map (·.2)) := by
+    have hm : t ∈ d.inputs ++ d.present p := List.mem_append_left _ ht
+    have hn := step_tables h
+    show Option.map _ _ = _
+    cases hx : (d.inputs ++ d.present p).find? (fun u => @decide (u.table = t.table) (GoogleSql.Core.nameEq _ _)) with
+    | none => exact absurd (List.find?_eq_none.1 hx t hm) (by simp)
+    | some u =>
+      have hu : u ∈ d.inputs ++ d.states := by
+        rcases List.mem_append.1 (List.mem_of_find?_eq_some hx) with h | h
+        · exact List.mem_append_left _ h
+        · exact List.mem_append_right _ (List.mem_filter.1 h).1
+      have e : u.table = t.table := by simpa using List.find?_some hx
+      rw [GoogleSql.Tree.nodup_inj hn hu (List.mem_append_left _ ht) e]; rfl
+  obtain ⟨_, x, y⟩ := hf k _ _ hd
+  have : _ = _ := (show ((H k) t.table).map (·.map FullRow.kept) = some _ from x)
+  rw [b] at this; cases this
+  exact fun _ _ _ _ => typed_place (c r hr) (y _ (List.mem_map_of_mem hr)).typed
+
 end Flowtract.Translate

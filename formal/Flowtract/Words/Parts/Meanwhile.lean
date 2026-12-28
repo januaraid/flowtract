@@ -34,6 +34,12 @@ reading_phrase mwQueried (D : Tree.Decls) (w : Core.World) (ts : List Schema.Tab
 reading_names Flowtract.Translate.Origin.view_permitted : "desk" => "読み取りの材料", "ages" => "期限つきの宣言", "tables" => "依存先テーブル", "moved" => "内容の変わったノード", "n" => "ビュー", "source" => "渡された処理",
   "D" => "解析木の宣言", "sql" => "SQL", "stmt" => "読んだ問い合わせ", "s" => "渡された木", "w" => "環境", "T" => "テーブルの内容", "r" => "読む文の受け取るもの"
 
+reading_phrase mwConforms (t : Schema.Table) (C : Except Err (List Tree.Stored) → Prop) : "テーブルの内容{C}は、宣言{t}のとおりの行である"
+  note "行は、宣言された列のとおりに並び、値の意味を持つ列の値は、その型のもの。" := Translate.Conforms t C
+
+reading_names Flowtract.Translate.declared_conforms : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "all" => "契約の定数",
+  "U" => "対応外の列の中身の型", "H" => "文別の内容", "t" => "入力テーブル", "k" => "文の名前"
+
 /-! ## A script whose rows go anywhere -/
 
 reading_noun mwTimed : "読んだ文と、その時点の名前" := Tree.Timed
