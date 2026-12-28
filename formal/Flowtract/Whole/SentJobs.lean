@@ -51,9 +51,6 @@ theorem jobs_made {n : RawNode} {before after ss : List String} {path : RunPath}
   rw [List.append_assoc] at h2
   simp [fill_job, h2]
 
-/-- 意味: 前後の文 `k` のどれについても、ツールの「空」と、Flowtract の「空白だけ」が同じであること。違うのは、改行しない空白（U+00A0）などだけから成る文である。 -/
-def AroundAlike (t : Json) (ks : List String) : Prop := ∀ k ∈ ks, ∀ s ∈ texts t k, empty s = blankText s
-
 theorem job_sent {dataset : Option String} {before main after : List String} (h1 : ∀ s ∈ before, empty s = blankText s) (h2 : ∀ s ∈ after, empty s = blankText s) :
     job dataset before main after = job dataset (sent before) main (sent after) := by
   have key : ∀ {l : List String}, (∀ s ∈ l, empty s = blankText s) → (sent l).filter (!empty ·) = l.filter (!empty ·) := by
@@ -112,7 +109,7 @@ theorem statements_solid (d : DataformUpdate) (t : Adapter.Destination) (q : Str
 * `q` — クエリ
 * `columns` — 既存のテーブルの列 -/
 theorem creation_jobs {version : String} {t : Json} {v} {name : String} (h : Taken version t v name) (found : Found) (asked : Asked) (missing : Bool) (suffix : String)
-    (hk : kindOf t = .table ∨ kindOf t = .incremental) (hu : kindOf t = .incremental → updated? t asked found = none) (hm : flag t "materialized" = false) (ha : AroundAlike t ["preOps", "postOps"]) {q : String} (hq : t.getStr? "query" = some q)
+    (hk : kindOf t = .table ∨ kindOf t = .incremental) (hu : kindOf t = .incremental → updated? t asked found = none) (hm : flag t "materialized" = false) {q : String} (hq : t.getStr? "query" = some q)
     (columns : List String) :
     ((tableNode t).jobs ((tableNode t).destination columns) .create = some [scriptText (sent (texts t "preOps") ++ [(tableNode t).wholeText q] ++ sent (texts t "postOps"))] ∧
       (tableNode t).jobs ((tableNode t).destination columns) .refresh = some [scriptText (sent (texts t "preOps") ++ [(tableNode t).wholeText q] ++ sent (texts t "postOps"))]) ∧
@@ -134,7 +131,7 @@ theorem creation_jobs {version : String} {t : Json} {v} {name : String} (h : Tak
     have e : (tableNode t).incremental.bind (·.refresh) = none := by unfold tableNode; dsimp only; split <;> rfl
     show Option.map _ (((tableNode t).incremental.bind (·.refresh)).orElse fun _ => t.getStr? "query") = _
     rw [e, hq]; rfl
-  · rw [a1, job_sent (ha _ (by simp)) (ha _ (by simp))]
+  · rw [a1, job_sent ((blank_alike h.values).2 _ (by decide)) ((blank_alike h.values).2 _ (by decide))]
 
 /-- 題名: 既存の増分テーブルを更新する実行では、変換の元になるジョブ（`RawNode.jobs`）と、ツールの送るジョブは、どちらも 1 つで、前後の文が同じ並びで入り、間の更新の文は、途中のテーブルの名前と、空白、注釈のほかは同じである
 
@@ -151,7 +148,7 @@ theorem creation_jobs {version : String} {t : Json} {v} {name : String} (h : Tak
 * `d` — 読み取った更新の宣言
 * `q` — 更新のクエリ -/
 theorem update_jobs {version : String} {t : Json} {v} {name : String} (h : Taken version t v name) (hv : modern v = true) {found : Found} {asked : Asked} (missing : Bool) (suffix : String)
-    (hk : kindOf t = .incremental) {columns : List String} (hu : updated? t asked found = some columns) (hb : BlankAlike t) (ha : AroundAlike t ["incrementalPreOps", "incrementalPostOps"]) (hs : text t "onSchemaChange" ∈ ["", "IGNORE"])
+    (hk : kindOf t = .incremental) {columns : List String} (hu : updated? t asked found = some columns) (hs : text t "onSchemaChange" ∈ ["", "IGNORE"])
     {d : DataformUpdate} (hd : Adapter.Dataform.statementOf t = .dataform d) {q : String} (hq : t.getStr? "incrementalQuery" = some q) (h0 : q ≠ "") (hc : Closed (updating t))
     (hsuffix : Shut ("`staging_table_temp_" ++ suffix ++ "`").toList) :
     (tableNode t).jobs ((tableNode t).destination columns) .incremental =
@@ -170,7 +167,7 @@ theorem update_jobs {version : String} {t : Json} {v} {name : String} (h : Taken
       rw [hq, hd]; rfl
     obtain ⟨s, hs1, hs2⟩ : ∃ s ∈ d.statements ((tableNode t).destination columns) q, blankText s = false := statements_solid d _ q
     exact jobs_made hr hm hs1 hs2
-  · obtain ⟨main, a1, a2⟩ := update_agrees h hv missing suffix hk hu hb hs hd hq h0 hc hsuffix
-    exact ⟨main, by rw [a1, job_sent (ha _ (by simp)) (ha _ (by simp))], a2⟩
+  · obtain ⟨main, a1, a2⟩ := update_agrees h hv missing suffix hk hu hs hd hq h0 hc hsuffix
+    exact ⟨main, by rw [a1, job_sent ((blank_alike h.values).2 _ (by decide)) ((blank_alike h.values).2 _ (by decide))], a2⟩
 
 end Flowtract.Whole.Cli

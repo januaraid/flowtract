@@ -620,6 +620,24 @@ def runsOf (t : Json) : Runs :=
 def openTexts (r : Runs) : List (String × String) :=
   (r.sqls.filter (!wholeText ·.2)).map fun x => ("SQL with an unterminated comment or quotation: " ++ x.1.name, Json.quote x.2)
 
+/-- JavaScript's `trim`, by which the tool decides what it leaves out, removes more characters than `blankText`, such as U+00A0. No SQL consists of characters outside visible ASCII alone, so such a text is
+refused and it need not be said which characters `trim` knows.
+
+意味: 空白だけの文字列ではないが、目に見える ASCII の文字を 1 つも含まない文字列。例: U+00A0 だけのもの。 -/
+def oddBlank (s : String) : Bool := !blankText s && s.toList.all fun c => c.toNat ≤ 0x20 || 0x7f ≤ c.toNat
+
+/-- 意味: `keys` に書かれた SQL のうち、`oddBlank` のもの。 -/
+def oddTexts (o : Json) (keys : List String) : List (String × String) :=
+  keys.flatMap fun k => ((textsOf o k).filter oddBlank).map fun s => ("SQL without any visible ASCII character, which the tool may leave out: " ++ k, Json.quote s)
+
+theorem odd_free {o : Json} {keys : List String} (h : oddTexts o keys = []) {k s : String} (hk : k ∈ keys) (hs : s ∈ textsOf o k) : oddBlank s = false := by
+  unfold oddTexts at h
+  have h1 := List.map_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 h k hk)
+  simpa using List.filter_eq_nil_iff.1 h1 s hs
+
+/-- 意味: テーブルの前後に送る SQL の書かれるキー。 -/
+def aroundKeys : List String := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"]
+
 /-! ### What is written into the statements of the tool
 
 `partitionBy` and the entries of `clusterBy` are written into the creating statement as they are
@@ -859,7 +877,7 @@ def describedProblems (t : Json) : List (String × String) :=
 
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
 def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ unpartitionedOptions t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++
-  (materializedProblems t ++ (doubledOptions t ++ plainProblems t ++ describedProblems t) ++ placedProblems (writtenTexts t))
+  (materializedProblems t ++ (doubledOptions t ++ plainProblems t ++ describedProblems t ++ (oddTexts t aroundKeys ++ oddTexts (bigqueryOf t) ["incrementalPredicates"])) ++ placedProblems (writtenTexts t))
 
 /-- 題名: 断られないマテリアライズドビューには、列の記述が無い
 
@@ -868,7 +886,7 @@ def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ un
 theorem columns_fit {t : Json} (h : valueProblems t = []) (hk : kindOf t = .materializedView) : describedColumns t = [] := by
   have h1 : describedProblems t = [] := by
     simp only [valueProblems, List.append_eq_nil_iff] at h
-    exact h.2.1.2.2
+    exact h.2.1.2.1.2
   unfold describedProblems at h1
   split at h1
   · cases h1
@@ -1013,7 +1031,7 @@ def operationNode (a : Json) : RawNode :=
     relation := if (a.get? "hasOutput").bind Json.bool? = some true then backquoted (nameOf a) else ""
     runs := runs
     declaredUnsupported :=
-      classify operationFields "" a ++ nestedUnsupported a ++ openTexts runs ++ namePartProblems a ++ labelProblems a }
+      classify operationFields "" a ++ nestedUnsupported a ++ openTexts runs ++ namePartProblems a ++ labelProblems a ++ oddTexts a ["queries"] }
 
 /-- 題名: Dataform のテーブルと、出力を宣言した操作について、送る文にテーブルの名前として書く文字列は、読み取った名前を逆引用符で囲んだものである
 
@@ -1455,8 +1473,16 @@ def materializedPremises (t : Json) : List (String × String) :=
       [("actionDescriptor", "The description and the labels are sent after the creation, in one call with the unchanged schema of the view; BigQuery accepts this call for a materialized view.")]
   else []
 
+/-- The documentation of column-level security names tables only and leaves open what happens to a tag on a column of a view.
+
+意味: ポリシータグの付いた列の記述を持つ論理ビューについて、外で確認する事実。 -/
+def viewPremises (t : Json) : List (String × String) :=
+  if kindOf t = .view ∧ (describedColumns t).any (fun c => !(textsOf c "bigqueryPolicyTags").isEmpty) = true then
+    [("actionDescriptor.columns.bigqueryPolicyTags", "BigQuery accepts policy tags on the columns of this view, which Dataform sets through the API after it has made the view; if it refuses them, the action fails and what waits for it does not run.")]
+  else []
+
 /-- 意味: テーブル一つの設定が伴う、外で確認する事実の一覧。 -/
-def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsOf t) t ++ materializedPremises t ++
+def tablePremises (t : Json) : List (String × String) := actionPremises (fieldsOf t) t ++ materializedPremises t ++ viewPremises t ++
   (((bigqueryOf t).get? "additionalOptions").getD (.obj [])).fields.flatMap fun kv => (kv.2.str?).toList.flatMap (computedPremises ("bigquery.additionalOptions." ++ kv.1) kv.1)
 
 /-- 意味: 操作一つの設定が伴う、外で確認する事実の一覧。 -/

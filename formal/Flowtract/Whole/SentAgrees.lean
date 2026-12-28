@@ -1005,12 +1005,40 @@ theorem laid_accepted {t : Json} (h : Adapter.Dataform.TextsAlone t) : Laid t :=
     obtain ⟨ws, h4, h5⟩ := Option.bind_eq_some_iff.1 h3
     exact words_shut _ (Nat.le_refl _) h4 (names_dash h5)
 
-/-- 意味: 更新の条件のうち、ツールの除く空白だけのものが、Flowtract の除く空白だけのものと同じであること。違うのは、空白、タブ、改行のほかの、U+00A0 のような空白だけの条件である。 -/
-def BlankAlike (t : Json) : Prop := ∀ p ∈ texts (bigquery t) "incrementalPredicates", empty p = blankText p
+/-- What the tool leaves out as empty and what Flowtract leaves out as blank are the same, for a text that is not refused. -/
+theorem blank_same {s : String} (h : Adapter.Dataform.oddBlank s = false) : empty s = blankText s := by
+  have h1 : ∀ c : Char, c.isWhitespace = true → trims c = true := by
+    intro c hc
+    simp only [Char.isWhitespace, Bool.or_eq_true, decide_eq_true_eq] at hc
+    rcases hc with ((rfl | rfl) | rfl) | rfl <;> decide
+  have h2 : ∀ c : Char, trims c = true → (decide (c.toNat ≤ 0x20) || decide (0x7f ≤ c.toNat)) = true := by
+    intro c hc
+    simp only [trims, List.contains_cons, List.contains_nil, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.false_eq_true, or_false] at hc ⊢
+    omega
+  cases e : blankText s with
+  | true => exact List.all_eq_true.2 fun c hc => h1 c (List.all_eq_true.1 e c hc)
+  | false =>
+    cases e2 : empty s with
+    | false => rfl
+    | true =>
+      have : Adapter.Dataform.oddBlank s = true := by
+        unfold Adapter.Dataform.oddBlank
+        rw [e]
+        exact List.all_eq_true.2 fun c hc => h2 c (List.all_eq_true.1 e2 c hc)
+      rw [h] at this; cases this
+
+/-- 題名: 断る理由の無い要素では、更新の条件と前後の SQL について、ツールが空として除くものと、Flowtract が空白だけとして除くものは、同じである
+
+変数:
+* `t` — `tables` の要素 -/
+theorem blank_alike {t : Json} (h : Adapter.Dataform.valueProblems t = []) :
+    (∀ p ∈ texts (bigquery t) "incrementalPredicates", empty p = blankText p) ∧ ∀ k ∈ Adapter.Dataform.aroundKeys, ∀ s ∈ texts t k, empty s = blankText s := by
+  simp only [Adapter.Dataform.valueProblems, List.append_eq_nil_iff] at h
+  exact ⟨fun p hp => blank_same (Adapter.Dataform.odd_free h.2.1.2.2.2 (List.mem_singleton.2 rfl) hp), fun k hk s hs => blank_same (Adapter.Dataform.odd_free h.2.1.2.2.1 hk hs)⟩
 
 /-- 題名: 断る理由の無い増分テーブルの要素では、更新の宣言の文字列は、続く文字列を注釈や引用符の中に入れない -/
-theorem settled_accepted {t : Json} (h : Adapter.Dataform.TextsAlone t) (hk : Adapter.Dataform.kindOf t = .incremental) (hb : BlankAlike t) : Settled t := by
-  refine { laid_accepted h with keys := fun k hk1 => ?_, narrow := fun h0 => ?_, blank := hb }
+theorem settled_accepted {t : Json} (h : Adapter.Dataform.TextsAlone t) (hk : Adapter.Dataform.kindOf t = .incremental) (hv : Adapter.Dataform.valueProblems t = []) : Settled t := by
+  refine { laid_accepted h with keys := fun k hk1 => ?_, narrow := fun h0 => ?_, blank := (blank_alike hv).1 }
   · refine alone_shut (h.1 ("uniqueKey", k) ?_)
     unfold Adapter.Dataform.writtenTexts
     rw [ite_eq_left hk]
@@ -1221,13 +1249,13 @@ theorem creation_agrees {version : String} {t : Json} {v} {name : String} (h : T
 * `d` — 読み取った更新の宣言
 * `q` — 更新のクエリ -/
 theorem update_agrees {version : String} {t : Json} {v} {name : String} (h : Taken version t v name) (hv : modern v = true) {found : Found} {asked : Asked} (missing : Bool) (suffix : String)
-    (hk : Adapter.Dataform.kindOf t = .incremental) {columns : List String} (hu : updated? t asked found = some columns) (hb : BlankAlike t) (hs : text t "onSchemaChange" ∈ ["", "IGNORE"])
+    (hk : Adapter.Dataform.kindOf t = .incremental) {columns : List String} (hu : updated? t asked found = some columns) (hs : text t "onSchemaChange" ∈ ["", "IGNORE"])
     {d : DataformUpdate} (hd : Adapter.Dataform.statementOf t = .dataform d) {q : String} (hq : t.getStr? "incrementalQuery" = some q) (h0 : q ≠ "") (hc : Closed (updating t))
     (hsuffix : Shut ("`staging_table_temp_" ++ suffix ++ "`").toList) :
     ∃ main, ofTable version t found asked missing suffix = .jobs (job (if missing then home? t else none) (texts t "incrementalPreOps") main (texts t "incrementalPostOps")) ∧
       main.map code = (d.statements ⟨(Adapter.Dataform.tableNode t).relation, "`staging_table_temp_" ++ suffix ++ "`", columns, none⟩ q).map code := by
   obtain ⟨hn1, hn2⟩ := name_same h.names h.target h.named
-  have hset := settled_accepted h.alone hk hb
+  have hset := settled_accepted h.alone hk h.values
   obtain ⟨hen, hj⟩ := kind_typed hk (en := "INCREMENTAL") (by simp)
   have hr : (Adapter.Dataform.tableNode t).relation = name := hn1.symm
   have ek : ∀ k, Adapter.Dataform.nonempty (bigquery t) k = if text (bigquery t) k = "" then none else some (text (bigquery t) k) := by
