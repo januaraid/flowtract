@@ -301,7 +301,7 @@ theorem inputs_shown (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (
 
 /-- 題名: 反例の表示には、どの入力テーブルについても、記録された行をすべて並べた表がある
 
-意味: 表のすぐ上の行に、そのテーブルの名前がある。
+意味: 表のすぐ上の行に、そのテーブルの名前がある。印の付く行は、確認された原因の行だけで、原因がこのテーブルの行でなければ、どの行にも付かない。
 
 変数:
 * `c` — ページを作る内容
@@ -310,13 +310,13 @@ theorem inputs_shown (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (
 * `x` — 反例
 * `sr` — 検証結果
 * `i` — 検証結果の中での、反例の位置
-* `t` — 入力テーブル -/
+* `t` — 入力テーブル
+* `rows` — そのテーブルの行の表 -/
 theorem counterexample_input (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (t : Json) (ht : t ∈ J.l (J.get x "content") "inputs") :
-    ∃ m, [inputHead (J.get x "content") t, rowsTable (J.l t "columns") (J.l t "columnTypes") (J.l t "rows") m] <:+: (c.cxView k v x sr i).kids ∧
-      Says (inputHead (J.get x "content") t) (J.s t "table") ∧
-      Has (c.cxView k v x sr i) (rowsTable (J.l t "columns") (J.l t "columnTypes") (J.l t "rows") m) := by
+    let rows := rowsTable (J.l t "columns") (J.l t "columnTypes") (J.l t "rows") (inputMark (J.get x "content") t)
+    [inputHead (J.get x "content") t, rows] <:+: (c.cxView k v x sr i).kids ∧ Says (inputHead (J.get x "content") t) (J.s t "table") ∧ Has (c.cxView k v x sr i) rows := by
   obtain ⟨h1, _, h3⟩ := inputs_shown c k v x sr i t ht _ rfl
-  exact ⟨_, h1, has_el (.head _) (has_el (.head _) (has_text _)), h3⟩
+  exact ⟨h1, has_el (.head _) (has_el (.head _) (has_text _)), h3⟩
 
 /-- The line that says in which case of a run a table that keeps its content was taken. -/
 def caseLine (s : Json) : Node := el .li [code (J.s s "table"), .text ("　" ++ caseWord s)]
@@ -384,6 +384,10 @@ theorem moment_said (c : Ctx) (k : String) (condition : Node) (sr q : Json) (hq 
 /-- The line of a statement of which a result does not guarantee the success: its node, and what is said of it. -/
 def passedLine (sr p : Json) : Node := el .li [code (J.s p "table"), ": ", jaInline sr (J.s p "text")]
 
+/-- The fold of the statements of which a result does not guarantee the success. -/
+def Ctx.passedFold (c : Ctx) (k : String) (sr : Json) (ps : List Json) : Node :=
+  c.fold (k ++ "/passed") [.text "この結果が成功を保証しない文"] (fun _ => [el .ul (ps.map (passedLine sr))]) "sm"
+
 /-- 題名: 正常実行の結果のところの、開いた「この結果が成功を保証しない文」に、読み飛ばしたどの文も、ノードとともにある
 
 変数:
@@ -391,18 +395,20 @@ def passedLine (sr p : Json) : Node := el .li [code (J.s p "table"), ": ", jaInl
 * `k` — ページの中での、この命題の名前
 * `condition` — 命題の属する条件の文
 * `sr` — 検証結果
-* `p` — 検証結果が挙げる、読み飛ばした文 -/
+* `p` — 検証結果が挙げる、読み飛ばした文
+* `F` — 「この結果が成功を保証しない文」の塊 -/
 theorem passed_said (c : Ctx) (k : String) (condition : Node) (sr p : Json) (hn : J.some? (J.get (resOf sr) "normalExecution") = true)
     (hp : p ∈ J.l (J.get (resOf sr) "normalExecution") "passedOver") (ho : c.isOpen (k ++ "/passed") = true) :
-    Has (c.propResult k condition sr (J.s (J.get (resOf sr) "normalExecution") "id")) (passedLine sr p) ∧
+    let F := c.passedFold k sr (J.l (J.get (resOf sr) "normalExecution") "passedOver")
+    Has (c.propResult k condition sr (J.s (J.get (resOf sr) "normalExecution") "id")) F ∧ Says F "この結果が成功を保証しない文" ∧ Has F (passedLine sr p) ∧
       Has (passedLine sr p) (jaInline sr (J.s p "text")) ∧ Says (passedLine sr p) (J.s p "table") := by
   have hne : (J.l (J.get (resOf sr) "normalExecution") "passedOver").isEmpty = false := by simp [List.ne_nil_of_mem hp]
-  refine ⟨?_, has_el (.tail _ (.tail _ (.head _))) (.here _ (by unfold jaInline; split <;> rfl)), has_el (.head _) (has_el (.head _) (has_text _))⟩
+  refine ⟨?_, by unfold Ctx.passedFold Ctx.fold; exact block_head (.head _) (has_text _),
+    by unfold Ctx.passedFold Ctx.fold; exact block_body ho (.head _) (has_el (List.mem_map_of_mem hp) has_self), has_el (.tail _ (.tail _ (.head _))) (.here _ (by unfold jaInline; split <;> rfl)), has_el (.head _) (has_el (.head _) (has_text _))⟩
   unfold Ctx.propResult; dsimp only
   refine has_el (List.mem_flatMap.mpr ⟨J.get (resOf sr) "normalExecution", List.mem_filter.mpr ⟨List.mem_append_right _ (by simp [hn]), by simp⟩,
     List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (by simp only [hne, when, Bool.not_false, ite_true]; exact .head _)))⟩) ?_
-  unfold Ctx.fold
-  exact block_body ho (.head _) (has_el (List.mem_map_of_mem (f := passedLine sr) hp) has_self)
+  exact block_seen
 
 /-- 題名: 反例の表示は、実行をまたいで内容を保つテーブルの行に、実行の前の内容であることを添える
 
@@ -672,9 +678,38 @@ theorem environment_item (r p : Json) (hm : p ∈ J.l r "outsidePremises") (hk :
   refine ⟨_, List.mem_map_of_mem hi, List.mem_map_of_mem (f := Json.str) h1, fun t ht => ?_⟩
   exact List.mem_map.mpr ⟨.str t, List.mem_map_of_mem (f := Json.str) (h2 t ht), rfl⟩
 
+/-- The fold 「実行環境について確認すること」 of a target, with the number and the names of what it lists. -/
+def Ctx.environmentFold (c : Ctx) (name : String) (ts : Json) : Node :=
+  c.kfold ("model|" ++ name) [.text (s!"実行環境について確認すること（{(J.l ts "modelConditions").length} 件）: " ++ "、".intercalate ((J.l ts "modelConditions").map (J.s · "name")))]
+    (fun _ => c.modelView ("model|" ++ name) ts (resultFor c.P name)) [.id s!"mc{c.P.results.findIdx fun x => J.s x "target" == name}"]
+
+/-- The line that says what a proof that the premises can hold together does not show, with the propositions it is about. -/
+def unconfirmedLine (sr : Json) (text : String) (ids : List String) : Node :=
+  el .li [jaInline sr text, el .div (commas (ids.map fun i => [code i])) "meta"] "" [.mark .role "rows"]
+
+/-- What stands beside 「別途確認すること」 in the part of a target. -/
+def Ctx.confirmPart (c : Ctx) (name : String) (ts : Json) : Node :=
+  let sr := resultFor c.P name
+  let mine := (c.premiseRows.1.filter (·.target == name)).length
+  el .dd [el .ul (when (mine != 0) [el .li [hereLink c.P "prem" s!"外部で確認する前提 {mine} 件"]] ++ (rowsUnconfirmed sr).map (fun (t, ids) => unconfirmedLine sr t ids)
+    ++ when (!(J.l ts "modelConditions").isEmpty) [el .li [c.environmentFold name ts]]) "plain"]
+
+/-- In the part of a target with a present result, 「別途確認すること」 stands right before its content, where there is something of the environment or of the witnesses to confirm. -/
+theorem confirm_there (c : Ctx) (name title : String) (ts : Json) (ht : c.P.targetStatus[name]? = some ts) (hp : isPresent (some ts) = true)
+    (hn : (J.l ts "modelConditions").isEmpty = false ∨ (rowsUnconfirmed (resultFor c.P name)).isEmpty = false) :
+    ∃ facts, Has (c.targetBlock name title c.premiseRows.1) facts ∧ [el .dt ["別途確認すること"], c.confirmPart name ts] <:+: facts.kids ∧ Has facts (c.confirmPart name ts) := by
+  have hd : c.P.targetStatus.getD name .null = ts := by rw [HashMap.getD_eq_getD_getElem?, ht]; rfl
+  have he : ((c.premiseRows.1.filter (·.target == name)).length == 0 && (J.l ts "modelConditions").isEmpty && (rowsUnconfirmed (resultFor c.P name)).isEmpty) = false := by
+    rcases hn with h | h <;> simp [h]
+  unfold Ctx.targetBlock; dsimp only; rw [hd]
+  simp only [hp, he, Bool.not_true, Bool.false_eq_true, ite_false]
+  refine ⟨_, has_el (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (.head _)))) (by unfold dl; exact has_self), ?_, ?_⟩
+  · exact infix_piece (a := (("別途確認すること", (c.confirmPart name ts).kids) : String × H)) (fun r : String × H => [el .dt [.text r.1], el .dd r.2]) (List.mem_append_right _ (.head _))
+  · exact has_el (k := c.confirmPart name ts) (List.mem_flatMap.mpr ⟨_, List.mem_append_right _ (.head _), .tail _ (.head _)⟩) has_self
+
 /-- 題名: 形式モデル全体の条件としてまとめる外部の前提は、どれも、概要の、開いた「実行環境について確認すること」に、文とテーブルが残っている
 
-意味: 前提をまとめた項目があり、その項目の部分に、前提のどのテーブルもある。項目がまとめた文の 1 つが、前提の文である。どちらも、その検証対象の部分にある。
+意味: 前提をまとめた項目があり、その項目の部分に、前提のどのテーブルもある。項目がまとめた文の 1 つが、前提の文である。どちらも、その検証対象の部分の「別途確認すること」にある「実行環境について確認すること」の塊の中にある。
 まとめた項目の名前は、閉じているときにも見出しにある。ここで仮定するのは、カタログの項目 `modelConditions` が、その検証結果から作られたことである。
 
 変数:
@@ -686,7 +721,10 @@ theorem environment_item (r p : Json) (hm : p ∈ J.l r "outsidePremises") (hk :
 * `s` — 前提の文
 * `m` — 前提をまとめた項目
 * `l` — その項目の部分
-* `t` — 前提のテーブル -/
+* `t` — 前提のテーブル
+* `B` — その検証対象の部分
+* `F` — 「実行環境について確認すること」の塊
+* `n` — 塊の中身の 1 つ -/
 theorem environment_there (c : Ctx) (name title : String) (h : (name, title) ∈ (J.l c.P.cat "targets").map fun t => (J.s t "name", J.s t "title"))
     (hr : J.some? (resultFor c.P name) = true) (ts : Json) (ht : c.P.targetStatus[name]? = some ts) (hp : isPresent (some ts) = true)
     (hc : J.get ts "modelConditions" = Verify.ModelConditions.json (resOf (resultFor c.P name)))
@@ -694,27 +732,24 @@ theorem environment_there (c : Ctx) (name title : String) (h : (name, title) ∈
     (s : String) (hs : p.get? "text" = some (.str s))
     (ho : c.kept ("f:" ++ ("model|" ++ name)) = true) (hx : c.isOpen ("model|" ++ name ++ "/texts") = true) :
     let B := c.targetBlock name title c.premiseRows.1
-    Has c.projectPage B ∧ ∃ m ∈ J.l ts "modelConditions",
-      (s ∈ (J.l m "sources").map textOf ∧ Has B (el .li [jaInline (resultFor c.P name) s])) ∧
-      ∃ l, Has B l ∧ .mark .condition (J.s m "name") ∈ l.attrs ∧ ∀ t ∈ Verify.ModelConditions.tablesIn p, Has l (code t) := by
-  intro B
-  have hd : c.P.targetStatus.getD name .null = ts := by rw [HashMap.getD_eq_getD_getElem?, ht]; rfl
+    let F := c.environmentFold name ts
+    let content := c.modelView ("model|" ++ name) ts (resultFor c.P name)
+    (Has c.projectPage B ∧ Has B (c.confirmPart name ts) ∧ Has (c.confirmPart name ts) F ∧
+        Says F (s!"実行環境について確認すること（{(J.l ts "modelConditions").length} 件）: " ++ "、".intercalate ((J.l ts "modelConditions").map (J.s · "name")))) ∧
+      ∃ m ∈ J.l ts "modelConditions",
+      (s ∈ (J.l m "sources").map textOf ∧ ∃ n ∈ content, Has F n ∧ Has n (el .li [jaInline (resultFor c.P name) s])) ∧
+      ∃ l, (∃ n ∈ content, Has F n ∧ Has n l) ∧ .mark .condition (J.s m "name") ∈ l.attrs ∧ ∀ t ∈ Verify.ModelConditions.tablesIn p, Has l (code t) := by
+  intro B F content
   obtain ⟨m, hmi, hmt, hmx⟩ := environment_item _ p hm hk s hs
   rw [← hc] at hmi
   have hne : (J.l ts "modelConditions").isEmpty = false := List.isEmpty_eq_false_iff.mpr (List.ne_nil_of_mem (a := m) hmi)
-  have hv : ∀ n ∈ c.modelView ("model|" ++ name) ts (resultFor c.P name), ∀ x, Has n x → Has B x := by
-    intro n hn x hx
-    show Has (c.targetBlock name title c.premiseRows.1) x
-    unfold Ctx.targetBlock; dsimp only; rw [hd]
-    simp only [hp, hne, Bool.not_true, Bool.false_eq_true, ite_false, Bool.and_false, Bool.false_and]
-    refine has_el (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (.head _)))) ?_
-    unfold dl
-    refine has_el (k := el .dd _) (List.mem_flatMap.mpr ⟨_, List.mem_append_right _ (.head _), .tail _ (.head _)⟩) ?_
-    refine has_el (.head _) (has_el (List.mem_append_right _ (by simp only [when, Bool.not_false, ite_true]; exact .head _)) ?_)
-    refine has_el (.head _) ?_
-    unfold Ctx.kfold
-    exact block_body ho hn hx
-  refine ⟨target_block c name title h hr ts ht, m, hmi, ⟨List.mem_map.mpr ⟨.str s, hmt, rfl⟩, ?_⟩, _, hv _ (.head _) _ (has_el (List.mem_map_of_mem hmi) has_self), ?_, ?_⟩
+  obtain ⟨facts, h1, _, h2⟩ := confirm_there c name title ts ht hp (.inl hne)
+  have hf : Has (c.confirmPart name ts) F := by
+    refine has_el (.head _) (has_el (k := el .li [F]) (List.mem_append_right _ (by simp only [when, hne, Bool.not_false, ite_true]; exact .head _)) (has_el (.head _) ?_))
+    unfold F Ctx.environmentFold Ctx.kfold; exact block_seen
+  have hv : ∀ n ∈ content, ∀ x, Has n x → ∃ n ∈ content, Has F n ∧ Has n x := fun n hn x hx => ⟨n, hn, by unfold F Ctx.environmentFold Ctx.kfold; exact block_body ho hn hx.self, hx⟩
+  refine ⟨⟨target_block c name title h hr ts ht, h1.trans h2, hf, by unfold F Ctx.environmentFold Ctx.kfold; exact block_head (.head _) (has_text _)⟩, m, hmi, ⟨List.mem_map.mpr ⟨.str s, hmt, rfl⟩, ?_⟩,
+    _, hv _ (.head _) _ (has_el (List.mem_map_of_mem hmi) has_self), ?_, ?_⟩
   · refine hv _ (.tail _ (.head _)) _ ?_
     unfold Ctx.fold
     exact block_body hx (k := el .ul _ "tb") (.head _) (has_el (List.mem_map.mpr ⟨s, List.mem_flatMap.mpr ⟨m, hmi, List.mem_map.mpr ⟨.str s, hmt, rfl⟩⟩, rfl⟩) has_self)
@@ -866,10 +901,6 @@ theorem early_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (h 
   iterate 2 refine List.mem_append_left _ ?_
   exact List.mem_append_right _ (by simp only [h, hm, when, beq_self_eq_true, Bool.not_false, Bool.and_self, ite_true]; exact .head _)
 
-/-- The line that says what a proof that the premises can hold together does not show, with the propositions it is about. -/
-def unconfirmedLine (sr : Json) (text : String) (ids : List String) : Node :=
-  el .li [jaInline sr text, el .div (commas (ids.map fun i => [code i])) "meta"] "" [.mark .role "rows"]
-
 /-- 題名: 前提が両立することの証明が、行を持つ入力テーブルの上でないとき、結果はそのことを、どの命題についてかとともに、概要の「別途確認すること」に述べる
 
 変数:
@@ -879,18 +910,19 @@ def unconfirmedLine (sr : Json) (text : String) (ids : List String) : Node :=
 * `ts` — 検証対象の状況の記録
 * `q` — 検証結果の、命題ごとの項目
 * `e` — その命題の証明の記録
-* `ids` — その文が当たる命題の識別子の一覧 -/
+* `ids` — その文が当たる命題の識別子の一覧
+* `facts` — その検証対象の部分の、「別途確認すること」のある一覧 -/
 theorem rows_said (c : Ctx) (name title : String) (h : (name, title) ∈ (J.l c.P.cat "targets").map fun t => (J.s t "name", J.s t "title"))
     (hr : J.some? (resultFor c.P name) = true) (ts : Json) (ht : c.P.targetStatus[name]? = some ts) (hp : isPresent (some ts) = true)
     (q e : Json) (hq : q ∈ J.l (resOf (resultFor c.P name)) "propositions") (he : e ∈ J.l q "evidence")
     (hw : J.some? (J.get e "witnessRows") = true) (hc : J.s (J.get e "witnessRows") "code" ≠ "nonEmptyTables") :
     let sr := resultFor c.P name
     Has c.projectPage (c.targetBlock name title c.premiseRows.1) ∧
+      (∃ facts, Has (c.targetBlock name title c.premiseRows.1) facts ∧ [el .dt ["別途確認すること"], c.confirmPart name ts] <:+: facts.kids ∧ Has facts (c.confirmPart name ts)) ∧
       ∃ ids, (J.s (J.get e "witnessRows") "text", ids) ∈ rowsUnconfirmed sr ∧ J.s q "id" ∈ ids ∧
-        Has (c.targetBlock name title c.premiseRows.1) (unconfirmedLine sr (J.s (J.get e "witnessRows") "text") ids) ∧
+        Has (c.confirmPart name ts) (unconfirmedLine sr (J.s (J.get e "witnessRows") "text") ids) ∧
         Has (unconfirmedLine sr (J.s (J.get e "witnessRows") "text") ids) (code (J.s q "id")) := by
   intro sr
-  have hd : c.P.targetStatus.getD name .null = ts := by rw [HashMap.getD_eq_getD_getElem?, ht]; rfl
   have hm : ∃ ids, (J.s (J.get e "witnessRows") "text", ids) ∈ rowsUnconfirmed (resultFor c.P name) ∧ J.s q "id" ∈ ids := by
     unfold rowsUnconfirmed; dsimp only
     generalize hs : List.flatMap _ _ = said
@@ -900,13 +932,9 @@ theorem rows_said (c : Ctx) (name title : String) (h : (name, title) ∈ (J.l c.
     exact ⟨_, List.mem_map.mpr ⟨_, List.mem_eraseDups.mpr (List.mem_map_of_mem (f := (·.1)) hx), rfl⟩,
       List.mem_eraseDups.mpr (List.mem_map.mpr ⟨_, List.mem_filter.mpr ⟨hx, by simp⟩, rfl⟩)⟩
   obtain ⟨ids, hm, hi⟩ := hm
-  refine ⟨target_block c name title h hr ts ht, ids, hm, hi, ?_, has_el (.tail _ (.head _)) (has_el (in_commas (List.mem_map_of_mem (f := fun i => [code i]) hi) (.head _) _) (.here _ rfl))⟩
-  unfold Ctx.targetBlock; dsimp only; rw [hd]
   have hz : (rowsUnconfirmed (resultFor c.P name)).isEmpty = false := by simp [List.ne_nil_of_mem hm]
-  simp only [hp, hz, Bool.not_true, Bool.false_eq_true, ite_false, Bool.and_false]
-  refine has_el (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (.head _)))) ?_
-  unfold dl
-  refine has_el (k := el .dd _) (List.mem_flatMap.mpr ⟨_, List.mem_append_right _ (.head _), .tail _ (.head _)⟩) ?_
+  refine ⟨target_block c name title h hr ts ht, confirm_there c name title ts ht hp (.inr hz), ids, hm, hi, ?_,
+    has_el (.tail _ (.head _)) (has_el (in_commas (List.mem_map_of_mem (f := fun i => [code i]) hi) (.head _) _) (.here _ rfl))⟩
   refine has_el (.head _) (has_el (k := unconfirmedLine sr (J.s (J.get e "witnessRows") "text") ids) ?_ has_self)
   exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨_, hm, rfl⟩))
 
@@ -1034,7 +1062,12 @@ def answerParts (a : Json) : H :=
     el .div ["渡した行"] "meta", row (.obj [("rows", .arr (J.l a "input"))]), el .div ["答え"] "meta",
     if J.s ans "kind" == "failure" then el .p ["失敗"] else row ans]
 
+/-- What stands above the assumed answers. -/
+def ASSUMED : String := "観測した値ではありません。契約が許す答えの 1 つとして仮定したもので、実際の処理がこう答えるとは限りません。"
+
 /-- 題名: 反例が仮定した外部の処理の答えは、どれも、呼んだ処理の名前とともに反例の表示にあり、観測した値ではないと書かれている
+
+意味: 見出し「仮定した外部の処理の答え」、観測した値ではないという文、仮定した答えの全部が、この順に続けて並ぶ。
 
 変数:
 * `c` — ページを作る内容
@@ -1043,12 +1076,16 @@ def answerParts (a : Json) : H :=
 * `x` — 反例
 * `sr` — 検証結果
 * `i` — 検証結果の中での、反例の位置
-* `a` — 仮定した答え -/
+* `a` — 仮定した答え
+* `answers` — 仮定した答えの全部 -/
 theorem assumed_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (a : Json)
     (h : a ∈ J.l (J.get (J.get x "content") "assumedAnswers") "answers") :
-    answerParts a <:+: (c.cxView k v x sr i).kids ∧ (∀ n ∈ answerParts a, Has (c.cxView k v x sr i) n) ∧
+    let answers := J.l (J.get (J.get x "content") "assumedAnswers") "answers"
+    (h5 "仮定した外部の処理の答え" :: el .p [ASSUMED] :: answers.flatMap answerParts) <:+: (c.cxView k v x sr i).kids ∧ answerParts a <:+: answers.flatMap answerParts ∧
+      (∀ n ∈ answerParts a, Has (c.cxView k v x sr i) n) ∧
       (∃ n, (answerParts a).head? = some n ∧ Says n (calleeText (J.get a "callee"))) ∧
-      Says (c.cxView k v x sr i) "観測した値ではありません。契約が許す答えの 1 つとして仮定したもので、実際の処理がこう答えるとは限りません。" := by
+      Has (c.cxView k v x sr i) (el .p [ASSUMED]) := by
+  intro answers
   have he : (J.l (J.get (J.get x "content") "assumedAnswers") "answers").isEmpty = false := by simp [List.ne_nil_of_mem h]
   have hi : assumedView (J.get x "content") <:+: (c.cxView k v x sr i).kids := by
     unfold Ctx.cxView; dsimp only [el, Node.kids]
@@ -1060,18 +1097,17 @@ theorem assumed_said (c : Ctx) (k : String) (v : Node) (x sr : Json) (i : Nat) (
     refine has_el ?_ hy
     iterate 5 refine List.mem_append_left _ ?_
     exact List.mem_append_right _ (List.mem_append_right _ hn)
-  have ha : answerParts a <:+: assumedView (J.get x "content") := by
+  have hl : (h5 "仮定した外部の処理の答え" :: el .p [ASSUMED] :: answers.flatMap answerParts) <:+: assumedView (J.get x "content") := by
     unfold assumedView; dsimp only
-    simp only [when, he, Bool.not_false, ite_true]
-    exact infix_right _ (List.infix_cons (List.infix_cons (infix_piece answerParts h)))
-  refine ⟨ha.trans hi, fun n hn => hv n (ha.subset hn) _ (.here _ ?_), ⟨_, rfl, has_el (.head _) (has_el (.head _) (has_text _))⟩, ?_⟩
+    rw [when, when, ite_eq_left (show (!(J.l (J.get (J.get x "content") "assumedAnswers") "answers").isEmpty) = true by rw [he]; rfl)]
+    exact infix_right _ (List.infix_refl _)
+  have ha : answerParts a <:+: answers.flatMap answerParts := infix_piece answerParts h
+  refine ⟨hl.trans hi, ha, fun n hn => hv n (hl.subset (.tail _ (.tail _ (ha.subset hn)))) _ (.here _ ?_), ⟨_, rfl, has_el (.head _) (has_el (.head _) (has_text _))⟩,
+    hv _ (hl.subset (.tail _ (.head _))) _ has_self⟩
   · unfold answerParts at hn; dsimp only at hn
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
     rcases hn with rfl | rfl | rfl | rfl | rfl
     all_goals first | rfl | (split <;> rfl)
-  · unfold assumedView at hv; dsimp only at hv
-    simp only [when, he, Bool.not_false, ite_true] at hv
-    exact hv _ (List.mem_append_right _ (.tail _ (.head _))) _ (has_el (.head _) (has_text _))
 
 /-- 題名: 「確認された原因」の見出しは、形式モデルで確認したエラーだけに付き、仮定した応答による失敗には付かない
 
@@ -1385,30 +1421,40 @@ theorem violated_condition (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (
 def declaredLine (c : Ctx) (x : Json) : Node :=
   el .li (code (calleeText (J.get x "callee")) :: "　" :: c.nameOr (J.s x "name") [termBtn (.decl (J.s x "name")) [J.s x "name"] "code"])
 
+/-- What stands above the declared contracts. -/
+def DECLARED : String := "これらの処理を呼び出す検証対象の前提です。どの検証対象が呼び出すかは SQL で決まり、検証結果に示されます。実際の処理が契約を満たすことは、外部で確認します。"
+
 /-- 題名: 現在の検証結果が無い検証対象があるとき、宣言した外部の処理の契約は、どれも、処理の名前とともに概要にある
+
+意味: 見出し、呼び出す検証対象の前提であるという文、契約の一覧が、この順に続けて並ぶ。
 
 変数:
 * `c` — ページを作る内容
-* `x` — 宣言した契約 -/
+* `x` — 宣言した契約
+* `list` — 契約の一覧 -/
 theorem contracts_declared (c : Ctx) (x : Json) (h : x ∈ J.l (J.get c.P.cat "contracts") "contracts") (hw : J.has (J.get c.P.cat "contracts") "why" = false)
     (t : Json) (ht : t ∈ J.l c.P.cat "targets") (hp : isPresent c.P.targetStatus[J.s t "name"]? = false) :
-    Has c.projectPage (declaredLine c x) ∧ Says (declaredLine c x) (calleeText (J.get x "callee")) ∧
-      Says c.projectPage "これらの処理を呼び出す検証対象の前提です。どの検証対象が呼び出すかは SQL で決まり、検証結果に示されます。実際の処理が契約を満たすことは、外部で確認します。" := by
+    let list := el .ul ((J.l (J.get c.P.cat "contracts") "contracts").map (declaredLine c)) "plain"
+    [sect ["宣言した外部の処理の契約"] "" [.id "contracts"], el .p [DECLARED], list] <:+: c.projectPage.kids ∧ Has c.projectPage (el .p [DECLARED]) ∧ Has c.projectPage list ∧
+      Has list (declaredLine c x) ∧ Says (declaredLine c x) (calleeText (J.get x "callee")) := by
+  intro list
   have he : (J.l (J.get c.P.cat "contracts") "contracts").isEmpty = false := by simp [List.ne_nil_of_mem h]
-  have hv : ∀ n ∈ c.declaredContracts, ∀ y, Has n y → Has c.projectPage y := by
-    intro n hn y hy
-    unfold Ctx.projectPage; dsimp only
-    refine has_el ?_ hy
-    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_))
+  have hl : c.declaredContracts = [sect ["宣言した外部の処理の契約"] "" [.id "contracts"], el .p [DECLARED], list] := by
+    unfold Ctx.declaredContracts; dsimp only
+    simp only [hw, Bool.false_eq_true, ite_false, when, he, Bool.not_false, ite_true]
+    rfl
+  have hi : c.declaredContracts <:+: c.projectPage.kids := by
+    unfold Ctx.projectPage; dsimp only [el, Node.kids]
+    refine infix_left _ (infix_left _ (infix_right _ ?_))
     generalize hq : (List.isEmpty _ || List.any _ _) = q
     have : q = true := by
       rw [← hq, Bool.or_eq_true]
       exact .inr (List.any_eq_true.mpr ⟨(J.s t "name", J.s t "title"), List.mem_append_left _ (List.mem_map_of_mem (f := fun t => (J.s t "name", J.s t "title")) ht), by simp [hp]⟩)
-    rw [this]; exact hn
-  unfold Ctx.declaredContracts at hv; dsimp only at hv
-  simp only [hw, Bool.false_eq_true, ite_false, when, he, Bool.not_false, ite_true] at hv
-  exact ⟨hv _ (.tail _ (.tail _ (.head _))) _ (has_el (List.mem_map_of_mem (f := declaredLine c) h) has_self), has_el (.head _) (has_el (.head _) (has_text _)),
-    hv _ (.tail _ (.head _)) _ (has_el (.head _) (has_text _))⟩
+    rw [this]; exact List.infix_refl _
+  rw [hl] at hi
+  have hk : ∀ n ∈ c.projectPage.kids, Has n n → Has c.projectPage n := fun n hn h => by unfold Ctx.projectPage at hn ⊢; exact has_el hn h
+  exact ⟨hi, hk _ (hi.subset (.tail _ (.head _))) has_self, hk _ (hi.subset (.tail _ (.tail _ (.head _)))) has_self,
+    has_el (List.mem_map_of_mem h) has_self, has_el (.head _) (has_el (.head _) (has_text _))⟩
 
 /-- 題名: 宣言した外部の処理の契約が比較対象と違うとき、差分のページは、前提が変わったことと、違いのある契約のどれもを、処理の名前とともに述べている
 
@@ -1493,21 +1539,29 @@ theorem premise_warned (c : Ctx) (D : Delta) (r : Req) (s : String) (hs : s = "i
 
 /-- 題名: 差分の概要の「関係する要件」の件数には、入力テーブルの宣言か外部の処理の契約が変わった要件が、すべて入っている
 
-意味: 件数は、確かめ直す要件のうち、前提が変わったものの数に等しく、どの要件もその中に 1 つの要件として入っている。
+意味: 件数は、確かめ直す要件のうち、前提が変わったものの数に等しく、同じ要件を 2 度は数えない。数えるのは、入力テーブルの宣言か外部の処理の契約が変わったもの、
+書かれた前提の違うもの、参照する宣言のうち前提の中身が違うもののどれかに当てはまる要件であり、当てはまらない要件は数えない。ここで仮定するのは、確かめ直す要件の一覧に、同じ要件の行が
+2 つ無いことである。一覧を作る定義については、`Catalog.reviewList_once` が証明している。その一覧をカタログのデータに書き出すことは、証明していない。
 
 変数:
 * `c` — ページを作る内容
 * `D` — 比較の結果
 * `x` — 確かめ直す要件の記録
 * `s` — 変わったものの種類
+* `y` — 確かめ直す要件の、任意の記録
+* `key` — 記録から、要件を表す文字列を取り出す関数
 * `related` — 確かめ直す要件のうち、前提が変わったもの -/
 theorem premises_counted (c : Ctx) (D : Delta) (x : Json) (s : String) (hs : s = "inputSchemas" ∨ s = "externalContracts")
-    (hx : x ∈ J.l D.df "review") (h : s ∈ substanceOf D (joined (J.get x "key"))) :
-    let related := (J.l D.df "review").filter fun y => premiseOf D (joined (J.get y "key"))
-    x ∈ related ∧ Says (diffPage c D) s!"関係する要件: {related.length} 件" := by
+    (hx : x ∈ J.l D.df "review") (h : s ∈ substanceOf D (joined (J.get x "key"))) (hd : ((J.l D.df "review").map fun y => joined (J.get y "key")).Nodup) :
+    let key (y : Json) := joined (J.get y "key")
+    let related := (J.l D.df "review").filter fun y => premiseOf D (key y)
+    x ∈ related ∧ Says (diffPage c D) s!"関係する要件: {related.length} 件" ∧ (related.map key).Nodup ∧
+      ∀ y ∈ J.l D.df "review", y ∈ related ↔ "inputSchemas" ∈ substanceOf D (key y) ∨ "externalContracts" ∈ substanceOf D (key y) ∨
+        (∃ ch, D.change[key y]? = some ch ∧ "premises" ∈ kindsOf ch) ∨ ∃ im, D.impact[key y]? = some im ∧ ∃ z ∈ J.l im "causes", J.has z "premise" = true := by
+  intro key related
   have hp : ∀ k, (substanceOf D k).contains s = true → premiseOf D k = true := by
     intro k hk; unfold premiseOf; rcases hs with rfl | rfl <;> simp only [hk, Bool.true_or, Bool.or_true]
-  refine ⟨List.mem_filter.mpr ⟨hx, hp _ (by simpa using h)⟩, ?_⟩
+  refine ⟨List.mem_filter.mpr ⟨hx, hp _ (by simpa using h)⟩, ?_, hd.sublist (List.filter_sublist.map key), fun y hy => ?_⟩
   · have hn : (((J.l D.df "review").filter fun y => premiseOf D (joined (J.get y "key"))).length != 0) = true := by
       have := List.length_pos_of_mem (List.mem_filter.mpr ⟨hx, hp _ (by simpa using h)⟩ : x ∈ (J.l D.df "review").filter fun y => premiseOf D (joined (J.get y "key")))
       simp; exact List.ne_nil_of_length_pos this |> fun h => by simpa using h
@@ -1523,6 +1577,9 @@ theorem premises_counted (c : Ctx) (D : Delta) (x : Json) (s : String) (hs : s =
       refine has_el (k := el .p [tn s!"関係する要件: {((J.l D.df "review").filter fun y => premiseOf D (joined (J.get y "key"))).length} 件"])
         (.tail _ (List.mem_append_right _ (List.mem_append_right _ ?_))) (has_el (.head _) (has_text _))
       exact .head _
+  · simp only [related, List.mem_filter, hy, true_and]
+    unfold premiseOf
+    simp only [Bool.or_eq_true, List.contains_iff_mem, Option.any_eq_true, List.any_eq_true, or_assoc]
 
 /-! ## Requirements that were removed -/
 
