@@ -27,13 +27,14 @@ reading_phrase ctTakes (e : Tree.Extern) (n : String) (g : Tree.Sig) (m : Option
     "解析器が名前{n}とシグネチャ{g}で答え、モデルが{m}、渡した引数の形が{rs}、定数が{vs}である表関数の呼び出しが、{e}の契約の述べる呼び出しかどうか" :=
   Tree.Extern.takes e n g m rs vs
 
-reading_phrase ctCodeKey (ps : List String) (c : List Char) : "ファイル{ps}を読み込むコード{c}の、契約の目印" := Tree.codeKey ps c
-reading_phrase ctCodeKeyOf (os : List Tree.RawOption) (c : String) : "項目の一覧{os}とコード{c}から決まる、契約の目印（決まらなければ値なし）" := Tree.codeKey? os c
-reading_phrase ctKeyed (ps : List String) (c : List Char) : "ファイルの場所{ps}に改行が無く、コード{c}が library という語と空白で始まらない" := Tree.Keyed ps c
+reading_phrase ctHeaded (w : List Char) (xs : List String) (c : List Char) : "{xs}のそれぞれを語{w}の後に書いた行を、{c}の前に置いたもの" := Tree.headed w xs c
+reading_phrase ctCodeKey (ps ns : List String) (c : List Char) : "ファイル{ps}を読み込み、引数の名前が{ns}のコード{c}の、契約の目印" := Tree.codeKey ps ns c
+reading_phrase ctCodeKeyOf (ns : List String) (os : List Tree.RawOption) (c : String) : "引数の名前{ns}、項目の一覧{os}、コード{c}から決まる、契約の目印（決まらなければ値なし）" := Tree.codeKey? ns os c
+reading_phrase ctKeyed (ps ns : List String) (c : List Char) : "ファイルの場所{ps}と引数の名前{ns}に改行が無く、コード{c}が、library か parameter の語と空白で始まらない" := Tree.Keyed ps ns c
 reading_phrase ctLoads (d : Translate.ContractDecl) : "{d}の相手が、ファイルを読み込む JavaScript の一時的な関数かどうか" := d.loads
 reading_noun ctLibraryAsk : "関数が読み込むファイルの内容が変わらないことの確認" := Translate.libraryAsk
 
-reading_names Flowtract.GoogleSql.Tree.codeKey_inj : "ps" => "前者のファイル", "qs" => "後者のファイル", "c" => "前者のコード", "d" => "後者のコード"
+reading_names Flowtract.GoogleSql.Tree.codeKey_inj : "ps" => "前者のファイル", "qs" => "後者のファイル", "ns" => "前者の引数の名前", "ms" => "後者の引数の名前", "c" => "前者のコード", "d" => "後者のコード"
 reading_names Flowtract.GoogleSql.Tree.Decls.tvf_only : "D" => "宣言の全体", "name" => "答えの関数名", "sig" => "答えのシグネチャ", "model" => "渡したモデル",
   "resolved" => "渡した表の形", "vs" => "定数の値", "c" => "見つかった契約", "e" => "登録", "e'" => "ほかの登録"
 reading_names Flowtract.GoogleSql.Tree.Decls.tvf_added : "D" => "加える前の宣言", "a" => "前の登録", "b" => "後の登録", "e" => "加える登録",

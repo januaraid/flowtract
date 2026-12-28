@@ -242,6 +242,13 @@ def formLine (w : Wanted) : String :=
       (if p.name = "" then "" else p.name ++ " => ") ++ p.type.getD "?") ++ ")" ++
     (match w.result with | some t => " → " ++ t | none => "") ++ " — " ++ w.form)
 
+/-- 意味: 「いまある情報で変換できる」の件数の後に書く、そのうち外部の処理に頼るものの件数と、`VECTOR_SEARCH` の契約が無いので、まだ検証を成立させられないものの件数。0 件なら書かない。 -/
+def restingText (ts : List TargetReport) : String :=
+  let under := withinUnderContract ts
+  let open_ := under.filter (·.marks.contains .documented)
+  (if under.isEmpty then "" else "; " ++ toString under.length ++ " of them only as far as external processing behaves as a contract or the BigQuery documentation says") ++
+    if open_.isEmpty then "" else "; " ++ toString open_.length ++ " of them cannot be verified (flowtract verify) before the project states an external contract for VECTOR_SEARCH"
+
 /-- 意味: 件数の行。最終テーブルと、すべてのテーブルとビューについて。0 件の位置づけは書かない。 -/
 def overviewLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
   let finals := summarised b r
@@ -250,9 +257,7 @@ def overviewLines {sha : ByteArray → String} (b : Base sha) (r : Result) : Lis
   (Standing.all.filterMap fun s => match standingCount finals s with
     | 0 => none
     | n => some ("  " ++ toString n ++ "  " ++ s.text ++
-        (if s == .within && !(withinUnderContract finals).isEmpty then
-          "; " ++ toString (withinUnderContract finals).length ++ " of them only as far as external processing behaves as a contract or the BigQuery documentation says"
-        else ""))) ++
+        (if s == .within then restingText finals else ""))) ++
   (if b.target.isSome then [] else
     ["All tables and views: " ++ toString (standingCount r.targets .within) ++ " of " ++ toString r.targets.length ++ " " ++ Class.inRange.name])
 

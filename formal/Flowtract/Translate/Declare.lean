@@ -768,14 +768,14 @@ theorem tvf_registered {cs : List ContractDecl} {D : Tree.Decls} (hD : D.externs
   obtain ⟨d, h5, h6, h7⟩ := answers_call h1 h4
   exact ⟨d, h5, h6, by rw [h6] at h3; exact h3, h8, h11, h9, h10, h7⟩
 
-/-- 題名: JavaScript の一時的な関数の代わりになるのは、そのノードの、その名前の、その本体の関数について、その型で宣言された契約だけである
+/-- 題名: JavaScript の一時的な関数の代わりになるのは、そのノードの、その名前の関数について、その本体、引数の名前と順序、読み込むファイルの場所を書いた目印と、その型で宣言された契約だけである
 
 変数:
 * `tables` — 宣言された表
 * `cs` — 契約の並び
 * `node` — 関数を作るノードの名前
 * `name` — 関数の名前
-* `code` — 関数の本体
+* `code` — 関数の契約の目印。本体の前に、読み込むファイルの場所と引数の名前を置いたもの（`Tree.codeKey?`）
 * `ps` — 引数の型
 * `r` — 結果の型
 * `x` — 答えの中での関数の名前と番号 -/

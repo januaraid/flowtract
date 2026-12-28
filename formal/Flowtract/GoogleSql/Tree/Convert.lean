@@ -1203,13 +1203,13 @@ theorem hasMeaning_own {n : String} (h : hasMeaning n = true) : ∃ q ∈ ["Goog
 
 /-! ## What the reader accepts -/
 
-/-- 意味: ノード `node` のスクリプトが作る、本体が `code` の JavaScript の一時的な関数 `name` の、契約の相手としての名前。本体は、目印（`variant`）にそのまま書く。本体が変われば、
+/-- 意味: ノード `node` のスクリプトが作る、目印が `code` の JavaScript の一時的な関数 `name` の、契約の相手としての名前。目印（`variant`）は、読み込むファイルの場所、引数の名前、本体を続けたもので（`codeKey?`）、どれが変わっても、
 別の相手になる。例: `temp:shop.mart.orders:clean`。 -/
 def tempCallee (node name code : String) : Callee := { fn := "temp:" ++ node ++ ":" ++ name, variant := code }
 
-/-- **A temporary function in JavaScript stands for a call of what its contract is about.** The contract names the node, the function and the code.
+/-- **A temporary function in JavaScript stands for a call of what its contract is about.** The contract names the node, the function, and the code with its files and the names of its parameters (`codeKey?`).
 
-意味: ノード `node` の、本体が `code` で、引数が型 `ps`、結果が型 `r` の、JavaScript の一時的な関数 `name` についての契約の、解析器の答えの中での関数の名前と番号。名前、本体、型の
+意味: ノード `node` の、目印が `code` で、引数が型 `ps`、結果が型 `r` の、JavaScript の一時的な関数 `name` についての契約の、解析器の答えの中での関数の名前と番号。名前、目印、型の
 どれかが違えば「なし」。 -/
 def Decls.codeCall (D : Decls) (node name code : String) (ps : List Ty) (r : Ty) : Option (String × Int) :=
   (D.externs.find? fun e => decide (e.contract.callee = tempCallee node name code) &&
