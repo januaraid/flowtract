@@ -14,6 +14,8 @@ depth (`Uses`).
 **What makes an object is never recognised, only what does not.** Every place that can name the object after one of the words MODEL, FUNCTION and PROCEDURE counts, unless the words before it show that the
 object is only used there (`NamedIn`). A kind of statement that nobody thought of is counted and not missed. An entry that can do what its text does not show (`Writer.unclear`) is
 named for every node that does not depend on it, with everything the node uses (`makers_told`).
+
+**A node that makes the object itself** has no name before it: there the places of its statements are compared (`MadeFirst`).
 -/
 
 namespace Flowtract.Adapter
@@ -123,12 +125,21 @@ def usesOfWords (ws : List Word) : List Made := (modelsOf ws).map .model ++ ((ca
 /-- 意味: SQL の文字列の字面が使うもの。 -/
 def usesIn (s : String) : List Made := usesOfWords (wordsOf s)
 
-/-- 意味: 要素の SQL の字面が使うもの。定数だけから作る `EXECUTE IMMEDIATE` の文と、関数の本体も読む。 -/
-def Writer.uses (x : Writer) : List Made :=
-  (x.texts ++ x.bodies).flatMap usesIn ++ (x.texts.filter fun t => (wordsOf t).any (·.is "immediate")).flatMap fun t => (keyStatements 2 t).flatMap fun s => s.2.flatMap usesOfWords
+/-- 意味: SQL の文字列の並びが、名前のデータセットを決めうること（`SET @@dataset_id`）。 -/
+def setsDataset (ts : List String) : Bool := ts.any fun t => (wordsOf t).any (·.is "dataset_id")
+
+/-- **The one list of what the statements of an entry name.** The refusal and the warnings, the entries and the nodes all use this one.
+
+意味: 要素かノードの送る文 `texts` の字面が使うもの。定数だけから作る `EXECUTE IMMEDIATE` の文も読む。文がデータセットを決めうるなら、1 つの部分だけの名前も、プロジェクトの作るものでありうる（`.answered`）とする。 -/
+def usesOfTexts (texts : List String) : List Made :=
+  let os := texts.flatMap fun t => usesIn t ++ if (wordsOf t).any (·.is "immediate") then (keyStatements 2 t).flatMap fun s => (s.2.drop 1).flatMap usesOfWords else []
+  if setsDataset texts then os.map fun | .routine f => if (GoogleSql.routineParts f).length = 1 then .answered f else .routine f | o => o else os
+
+/-- 意味: 要素の SQL の字面が使うもの。関数の本体も読む。 -/
+def Writer.uses (x : Writer) : List Made := usesOfTexts (x.texts ++ x.bodies)
 
 /-- 意味: ノードの SQL の字面から分かる、使うもの。先に置いた関数の定義（`Runs.behind`）の本体も読む。 -/
-def RawNode.usesByName (n : RawNode) : List Made := ((n.runs.sqls.map (·.2) ++ n.callers).eraseDups.flatMap usesIn).eraseDups
+def RawNode.usesByName (n : RawNode) : List Made := (usesOfTexts (n.runs.sqls.map (·.2) ++ n.callers).eraseDups).eraseDups
 
 /-- 意味: 使うものの作り手 1 つ。成果物の要素か、ノード。
 
@@ -195,10 +206,91 @@ inductive Waits (nodes : List RawNode) : String → String → Prop
   | direct {n : RawNode} {b : String} : n ∈ nodes → b ∈ n.declaredDeps ++ n.ordering → Waits nodes n.name b
   | through {a b c : String} : Waits nodes a b → Waits nodes b c → Waits nodes a c
 
-/-- 意味: 作り手 `x` が、ノード `n` よりも先に終わるか、`n` 自身であること。`x` がどのモデルよりも先に動く（dbt の `on-run-start`）か、`n` が `x` を待つこと。無効にされた要素への依存は、
+/-- 意味: 作り手 `x` が、ノード `n` よりも先に終わること。`x` がどのモデルよりも先に動く（dbt の `on-run-start`）か、`n` が `x` を待つこと。`n` 自身の文については、何も言わない（`MadeFirst`）。無効にされた要素への依存は、
 ノードが無いので、その先へはたどらない。 -/
 def Before (nodes : List RawNode) (n : RawNode) (x : Maker) : Prop :=
-  x.entry.first = true ∨ x.entry.name = n.origin ∨ x.entry.name ∈ n.declaredDeps ++ n.ordering ∨ ∃ d ∈ n.declaredDeps ++ n.ordering, Waits nodes d x.entry.name
+  x.entry.first = true ∨ x.entry.name ∈ n.declaredDeps ++ n.ordering ∨ ∃ d ∈ n.declaredDeps ++ n.ordering, Waits nodes d x.entry.name
+
+/-! ## The statements of one node, in the order it sends them
+
+A node can make an object itself and use it. Then the names of the nodes say nothing, and the places of the statements decide. The places are those of `RawNode.runs`, for every kind of run. -/
+
+/-- 意味: SQL の文字列の文を、送る順に並べたもの。1 つの要素は、1 つの文と、その中の、定数だけから作る `EXECUTE IMMEDIATE` の文（`keyStatements`）の、語の並び。 -/
+def sentAt (t : String) : List (List (List Word)) := (keyStatements 2 t).map (·.2)
+
+/-- 意味: 語の並びの後の、開いたままの `BEGIN` と `CASE` の数。`d` は、並びの前の数。多く数えることはあっても、少なく数えることは無い（`BEGIN TRANSACTION` も数える）。 -/
+def openBlocks : (d : Nat) → List Word → Nat
+  | d, [] => d
+  | d, [w] => if w.is "end" then d - 1 else if w.is "begin" || w.is "case" then d + 1 else d
+  | d, w :: v :: ws =>
+    if w.is "end" then
+      if ["if", "while", "loop", "for", "repeat"].any (v.is ·) then openBlocks d ws else if v.is "case" then openBlocks (d - 1) ws else openBlocks (d - 1) (v :: ws)
+    else openBlocks (if w.is "begin" || w.is "case" then d + 1 else d) (v :: ws)
+
+/-- **The body of a procedure runs when it is called.** Its statements get a second place, after all others, because the place of the call is not looked for.
+
+意味: 文の並びのうち、手続きの本体の中の文。`d` は、いま居る本体の、開いたままの数で、0 なら本体の外。 -/
+def bodiesIn : (d : Nat) → List (List (List Word)) → List (List (List Word))
+  | _, [] => []
+  | 0, g :: r =>
+    if g.any (·.any (·.is "procedure")) then
+      let g := g.map (·.dropWhile (!·.is "begin"))
+      g :: bodiesIn (openBlocks 0 (g.headD [])) r
+    else bodiesIn 0 r
+  | d + 1, g :: r => g :: bodiesIn (openBlocks (d + 1) (g.headD [])) r
+
+/-- The second procedure and the function stand outside the bodies; a condition and a CASE end nothing. -/
+example : (bodiesIn 0 (sentAt "create procedure d.p() begin if a then select case when b then 1 end; end if; select 2; end; create function d.f() as (1); create procedure d.q() begin select 3; end; call d.p()")).map
+    (fun g => (g.headD []).head?) = ["begin", "end", "select", "end", "begin", "end"].map (some ∘ Word.word) := by decide +kernel
+
+/-- 意味: ノードが、1 つの種類の実行で送る文を、送る順に並べたもの。本体の文の場所には、増分更新なら更新の文の前の `sql_header`（`RawNode.updateHeader`）の文と、クエリと書き込まれる条件（`RawNode.written`、どの種類の実行のものも）を
+1 つの文として置く。手続きの本体の文は、書かれた所のほかに、すべての文の後にも置く（`bodiesIn`）。ほかの操作の定義（`Role.library`）は、このノードの文ではないので、除く。 -/
+def RawNode.sends (n : RawNode) (path : RunPath) : List (List (List Word)) :=
+  let texts := (n.runs.on path).flatten.filterMap fun | .main => none | .sql r s => if r = .library then none else some s
+  ((n.runs.on path).flatten.flatMap fun
+    | .main => (match path with | .incremental => n.updateHeader.flatMap sentAt | .create | .refresh => []) ++ [n.written.map wordsOf]
+    | .sql r s => if r = .library then [] else sentAt s) ++ texts.flatMap fun t => bodiesIn 0 (sentAt t)
+
+/-- 意味: 前の語 `before`（近い順）と後の語 `after` に挟まれた語 `w` の所で、`p` を使いうること。`p` を作るか変える文が、変えるものとして名前を書く所（`CREATE FUNCTION f(…)` の `f`）は、使う所に数えない。ビューを使う所は、語からは探さない。 -/
+def Made.useAt (p : Made) (before : List Word) (w : Word) (after : List Word) : Bool := match p with
+  | .view _ => false
+  | .model _ => w.is "model" && !makesAt p before w after && match pathAt (pastIf after) with
+    | some (n, _) => p.named n
+    | none => false
+  | .routine _ | .answered _ => !(match pastIf before with | v :: _ => v.is "function" || v.is "procedure" || v == .sign '.' | [] => false) && match pathAt (w :: after) with
+    | some (n, .sign '(' :: _) => p.named (if n.toLower.startsWith "safe." then (n.drop 5).toString else n)
+    | _ => false
+
+/-- 意味: 語の並び `ws` のどこかで、`o` を作るか、変えるか、消しうること。`o` を名指すか、`o` のデータセットを中のものごと変えうること。 -/
+def MadeIn (o : Made) (ws : List Word) : Prop := NamedIn o ws ∨ ∃ a w b, ws = a ++ w :: b ∧ (∀ v, o ≠ .view v) ∧ mayChangeAll o.dataset a.reverse w b = true
+
+/-- 意味: 語の並び `ws` のどこかで、`p` を使いうること。 -/
+def UsedIn (p : Made) (ws : List Word) : Prop := ∃ a w b, ws = a ++ w :: b ∧ p.useAt a.reverse w b = true
+
+/-- 意味: 作り手 `ms` のうち、ノード `n` 自身のほかのもの。 -/
+def others (ms : List Maker) (n : RawNode) : List Maker := ms.filter (·.entry.name != n.origin)
+
+/-- **A node that makes an object itself makes it before it uses it.** Places of statements are compared, in every kind of run.
+
+意味: ノード `n` 自身である作り手 `x` の文が `o` を作りうるなら、そのどれもが、`n` が `o` を使うことになりうるどの文よりも、前にあること。`own` は、`n` が直接に使うもの、`known` は、そのうち変換が知ったもの。
+
+* `sent` — `x` の文のうち `o` を作りうるものは、`n` の送るものである
+* `before` — `o` を作りうる文と、それより前の文は、`o` を使わず、`o` を使うことになりうるものも使わない
+* `placed` — `o` を使うことになりうるものには、使う所がどれかの文に見つかる。見つからないのは、字面が、変えるものとして名前を挙げるだけのものに限る -/
+structure MadeFirst (ms : List Maker) (n : RawNode) (known own : List Made) (x : Maker) (o : Made) : Prop where
+  sent : ∀ ws ∈ x.entry.sent, MadeIn o ws → ∃ t ∈ n.ownTexts, ws ∈ ({ name := n.origin, texts := [t] } : Writer).sent
+  before : ∀ path a g b, n.sends path = a ++ g :: b → (∃ ws ∈ g, MadeIn o ws) → ∀ p ∈ own, Uses (others ms n) [p] o → ∀ h ∈ a ++ [g], ∀ ws ∈ h, ¬UsedIn p ws
+  placed : ∀ p ∈ own, Uses (others ms n) [p] o → (∃ path, ∃ g ∈ n.sends path, ∃ ws ∈ g, UsedIn p ws) ∨ (p ∈ usesOfTexts n.callers ∧ p ∉ known)
+
+theorem makesIn_of {o : Made} {ws : List Word} (h : MadeIn o ws) : makesIn o ws = true ∧ concerns ws = true := by
+  rcases h with ⟨a, w, b, n, r, rfl, hw, hu, hp, hn⟩ | ⟨a, w, b, rfl, -, hm⟩
+  · refine ⟨anyPlace_at (by simp [makesAt, hw, hu, hp, hn]), List.any_eq_true.2 ⟨w, by simp, ?_⟩⟩
+    cases o <;> simp only [Made.word, Bool.or_eq_true, Bool.false_eq_true] at hw ⊢
+    · exact .inl (.inl (.inl hw))
+    all_goals exact .inl (hw.elim (fun h => .inl (.inr h)) .inr)
+  · refine ⟨anyPlace_at (by simp [hm]), List.any_eq_true.2 ⟨w, by simp, ?_⟩⟩
+    simp only [mayChangeAll, Bool.and_eq_true] at hm
+    simp [hm.1.1]
 
 theorem Maker.makes_list {x : Maker} (hl : x.lists = x.entry.wordLists) {o : Made} (hv : ∀ v, o ≠ .view v) {a b : List Word} {w : Word} (ht : (a ++ w :: b) ∈ x.entry.sent)
     (hc : (w.is "model" || w.is "function" || w.is "procedure" || w.is "schema") = true) (hm : (makesAt o a.reverse w b || mayChangeAll o.dataset a.reverse w b) = true) : x.makes o = true := by
@@ -236,40 +328,96 @@ theorem Maker.makes_of {x : Maker} (hl : x.lists = x.entry.wordLists) {o : Made}
 
 /-! ## The search -/
 
-/-- 意味: `seen` にある名前のノードと、それらが待つもののすべて。順序だけの依存（アサーションを通るもの）もたどる。`fuel` は、たどる段数。重複を除いた数が増えなければ終わる。 -/
-def allBefore (nodes : List RawNode) : Nat → List String → List String
-  | 0, seen => seen
-  | fuel + 1, seen =>
-    let next := (seen ++ (nodes.filter fun n => seen.contains n.name).flatMap fun n => n.declaredDeps ++ n.ordering).eraseDups
-    if next.length = seen.eraseDups.length then seen else allBefore nodes fuel next
+/-- 意味: 名前ごとの、直接に待つものの表と、待つものの数の合計。プロジェクトに 1 つだけ作る。 -/
+structure Links where
+  table : Std.HashMap String (List String)
+  size : Nat
 
-theorem allBefore_waits {nodes : List RawNode} {b : String} : ∀ (fuel : Nat) {seen : List String}, b ∈ allBefore nodes fuel seen → b ∈ seen ∨ ∃ d ∈ seen, Waits nodes d b
-  | 0, _, h => .inl h
-  | fuel + 1, seen, h => by
-    simp only [allBefore] at h
+/-- 意味: 名前と、それが直接に待つものの並びからの、`Links`。同じ名前が複数あれば、どれの待つものも入る。 -/
+def linksOf (edges : List (String × List String)) : Links :=
+  ⟨edges.foldl (fun m e => m.insert e.1 (e.2 ++ m.getD e.1 [])) {}, (edges.map (·.2.length)).sum⟩
+
+/-- 意味: プロジェクトのノードが、宣言された依存（順序だけのものを含む）で待つものの表。 -/
+def waitLinks (nodes : List RawNode) : Links := linksOf (nodes.map fun n => (n.name, n.declaredDeps ++ n.ordering))
+
+/-- 意味: プロジェクトのノードが、宣言された依存で読むものの表。順序だけの依存（アサーションを通るもの）は、入らない。 -/
+def readLinks (nodes : List RawNode) : Links := linksOf (nodes.map fun n => (n.name, n.declaredDeps))
+
+/-- 意味: `todo` と、それらから表をたどって着く名前を、`seen` に加えたもの。どの名前も 1 度だけ開く。`fuel` は、見る名前の数の上限。 -/
+def Links.follow (l : Links) : (fuel : Nat) → (todo : List String) → (seen : Std.HashSet String) → Std.HashSet String
+  | 0, _, seen | _, [], seen => seen
+  | fuel + 1, b :: todo, seen => if seen.contains b then l.follow fuel todo seen else l.follow fuel (l.table.getD b [] ++ todo) (seen.insert b)
+
+/-- 意味: `start` と、それらが表 `l` によって待つもののすべて。 -/
+def Links.from (l : Links) (start : List String) : Std.HashSet String := l.follow (start.length + l.size + 1) start {}
+
+/-- 意味: `start` のどれかから、直接に待つことの並び `edges` を 0 回以上たどって、`b` に着くこと。 -/
+inductive Reached (edges : List (String × List String)) (start : List String) : String → Prop
+  | start {b : String} : b ∈ start → Reached edges start b
+  | step {a b : String} {ds : List String} : Reached edges start a → (a, ds) ∈ edges → b ∈ ds → Reached edges start b
+
+theorem linksOf_mem {edges : List (String × List String)} {a b : String} (h : b ∈ (linksOf edges).table.getD a []) : ∃ ds, (a, ds) ∈ edges ∧ b ∈ ds := by
+  have key : ∀ (es : List (String × List String)) (m : Std.HashMap String (List String)), b ∈ (es.foldl (fun m e => m.insert e.1 (e.2 ++ m.getD e.1 [])) m).getD a [] →
+      b ∈ m.getD a [] ∨ ∃ ds, (a, ds) ∈ es ∧ b ∈ ds := by
+    intro es
+    induction es with
+    | nil => intro m h; exact .inl h
+    | cons e es ih =>
+      intro m h
+      rcases ih _ h with h1 | ⟨ds, h1, hb⟩
+      · rw [Std.HashMap.getD_insert] at h1
+        split at h1
+        · rename_i he
+          obtain rfl := beq_iff_eq.1 he
+          rcases List.mem_append.1 h1 with h2 | h2
+          · exact .inr ⟨_, List.mem_cons_self, h2⟩
+          · exact .inl h2
+        · exact .inl h1
+      · exact .inr ⟨ds, List.mem_cons_of_mem _ h1, hb⟩
+  rcases key edges {} h with h | h
+  · simp at h
+  · exact h
+
+theorem follow_reached {edges : List (String × List String)} {start : List String} {b : String} : ∀ (fuel : Nat) {todo : List String} {seen : Std.HashSet String},
+    (∀ x ∈ todo, Reached edges start x) → (∀ x ∈ seen, Reached edges start x) → b ∈ (linksOf edges).follow fuel todo seen → Reached edges start b
+  | 0, _, _, _, hs, h => hs _ (by simpa [Links.follow] using h)
+  | _ + 1, [], _, _, hs, h => hs _ (by simpa [Links.follow] using h)
+  | fuel + 1, c :: todo, seen, ht, hs, h => by
+    simp only [Links.follow] at h
+    have hc := ht c List.mem_cons_self
+    have ht' : ∀ x ∈ todo, Reached edges start x := fun x hx => ht x (List.mem_cons_of_mem _ hx)
     split at h
-    · exact .inl h
-    have step : ∀ y ∈ (seen ++ (nodes.filter fun n => seen.contains n.name).flatMap fun n => n.declaredDeps ++ n.ordering).eraseDups, y ∈ seen ∨ ∃ d ∈ seen, Waits nodes d y := fun y hy => by
-      rcases List.mem_append.1 (List.mem_eraseDups.1 hy) with hy | hy
-      · exact .inl hy
-      · obtain ⟨n, hn, hy⟩ := List.mem_flatMap.1 hy
-        obtain ⟨hn, hs⟩ := List.mem_filter.1 hn
-        exact .inr ⟨n.name, by simpa using hs, .direct hn hy⟩
-    rcases allBefore_waits fuel h with h | ⟨d, hd, hw⟩
-    · exact step b h
-    · rcases step d hd with hd | ⟨e, he, hw'⟩
-      · exact .inr ⟨d, hd, hw⟩
-      · exact .inr ⟨e, he, .through hw' hw⟩
+    · exact follow_reached fuel ht' hs h
+    · refine follow_reached fuel (fun x hx => ?_) (fun x hx => ?_) h
+      · rcases List.mem_append.1 hx with hx | hx
+        · obtain ⟨ds, he, hb⟩ := linksOf_mem hx
+          exact .step hc he hb
+        · exact ht' x hx
+      · rcases Std.HashSet.mem_insert.1 hx with hx | hx
+        · rw [← beq_iff_eq.1 hx]; exact hc
+        · exact hs x hx
 
-/-- 意味: `Before` の判定。`before` は、`n` が待つもの（`allBefore`）。 -/
-def isBefore (before : List String) (n : RawNode) (x : Maker) : Bool := x.entry.first || x.entry.name == n.origin || before.contains x.entry.name
+theorem from_reached {edges : List (String × List String)} {start : List String} {b : String} (h : b ∈ (linksOf edges).from start) : Reached edges start b :=
+  follow_reached _ (fun _ hx => .start hx) (fun _ hx => absurd hx (by simp)) h
 
-theorem isBefore_sound {nodes : List RawNode} {n : RawNode} {x : Maker} (h : isBefore (allBefore nodes nodes.length (n.declaredDeps ++ n.ordering)) n x = true) : Before nodes n x := by
-  simp only [isBefore, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at h
-  rcases h with (h | h) | h
+theorem waits_reached {nodes : List RawNode} {start : List String} {b : String} (h : Reached (nodes.map fun n => (n.name, n.declaredDeps ++ n.ordering)) start b) : b ∈ start ∨ ∃ d ∈ start, Waits nodes d b := by
+  induction h with
+  | start h => exact .inl h
+  | step _ he hb ih =>
+    obtain ⟨n, hn, e⟩ := List.mem_map.1 he
+    cases e
+    rcases ih with h | ⟨d, hd, hw⟩
+    · exact .inr ⟨_, h, .direct hn hb⟩
+    · exact .inr ⟨d, hd, .through hw (.direct hn hb)⟩
+
+/-- 意味: `Before` の判定。`before` は、`n` が待つもの（`waitLinks`）。 -/
+def isBefore (before : Std.HashSet String) (x : Maker) : Bool := x.entry.first || before.contains x.entry.name
+
+theorem isBefore_sound {nodes : List RawNode} {n : RawNode} {x : Maker} (h : isBefore ((waitLinks nodes).from (n.declaredDeps ++ n.ordering)) x = true) : Before nodes n x := by
+  simp only [isBefore, Bool.or_eq_true, Std.HashSet.contains_iff_mem] at h
+  rcases h with h | h
   · exact .inl h
-  · exact .inr (.inl h)
-  · exact .inr (.inr (allBefore_waits _ h))
+  · exact .inr (waits_reached (from_reached h))
 
 /-- 意味: 使われるものごとの、それを作りうる作り手のすべて。 -/
 abbrev Index (ms : List Maker) := Std.DHashMap Made fun o => { l : List Maker // l = ms.filter (·.makes o) }
@@ -288,67 +436,163 @@ theorem Index.of_eq {ms : List Maker} (m : Index ms) (o : Made) : m.of o = ms.fi
   · rename_i l _; exact l.2
   · rfl
 
-/-- 意味: 使うもの `os` に、それを作りうる作り手が使うもののうち、プロジェクトの作るものを、増えなくなるまで加えたもの。作り手の無いものは、除いてよい。`fuel` は段数。 -/
-def allUses {ms : List Maker} (m : Index ms) : Nat → List Made → List Made
+/-- 意味: `o` を作りうる作り手があること。 -/
+def Index.has {ms : List Maker} (m : Index ms) (o : Made) : Bool := !(m.of o).isEmpty
+
+/-- 意味: 使うもの `os` に、それを作りうる作り手（`look`）が使うもののうち、残すもの（`keep`。プロジェクトの作るもの）を、増えなくなるまで加えたもの。`fuel` は段数。 -/
+def allUses (look : Made → List Maker) (keep : Made → Bool) : Nat → List Made → List Made
   | 0, os => os
   | fuel + 1, os =>
-    let next := (os ++ os.flatMap fun o => (m.of o).flatMap fun x => x.uses.filter fun p => !(m.of p).isEmpty).eraseDups
-    if next.length = os.eraseDups.length then os else allUses m fuel next
+    let next := (os ++ os.flatMap fun o => (look o).flatMap fun x => x.uses.filter keep).eraseDups
+    if next.length = os.eraseDups.length then os else allUses look keep fuel next
 
-/-- 意味: 使うもの `os` が、作り手の使うものを、すべて含むこと。作り手の無いものは除く。 -/
-def closedUses {ms : List Maker} (m : Index ms) (os : List Made) : Bool :=
-  os.all fun o => (m.of o).all fun x => x.uses.all fun p => (m.of p).isEmpty || os.contains p
+/-- 意味: 使うもの `os` が、作り手（`look`）の使うものを、すべて含むこと。残さないものは除く。 -/
+def closedUses (look : Made → List Maker) (keep : Made → Bool) (os : List Made) : Bool :=
+  os.all fun o => (look o).all fun x => x.uses.all fun p => !keep p || os.contains p
+
+theorem closed_mem {look : Made → List Maker} {keep : Made → Bool} {os own : List Made} {ms : List Maker} (hc : closedUses look keep os = true) (hs : ∀ p ∈ own, keep p = true → p ∈ os)
+    (hl : ∀ o, ∀ x ∈ ms, x.Makes o → x ∈ look o ∧ keep o = true) {p : Made} (h : Uses ms own p) : keep p = true → p ∈ os := by
+  induction h with
+  | own h => exact hs _ h
+  | through _ hx hm hp ih =>
+    intro hk
+    obtain ⟨hx, hq⟩ := hl _ _ hx hm
+    have := List.all_eq_true.1 (List.all_eq_true.1 (List.all_eq_true.1 hc _ (ih hq)) _ hx) _ hp
+    simpa [hk] using this
 
 /-- 意味: `own` を直接に使うものが、使うことになりうるもののすべて。作り手の無いものも含む。`allUses` が閉じなければ、どの作り手の使うものも、すべて加える。 -/
 def usedOf {ms : List Maker} (m : Index ms) (own : List Made) : List Made :=
-  let os := allUses m (ms.length + 1) own
-  let os := if closedUses m os && own.all os.contains then os else own ++ ms.flatMap (·.uses)
+  let os := allUses m.of m.has (ms.length + 1) own
+  let os := if closedUses m.of m.has os && own.all os.contains then os else own ++ ms.flatMap (·.uses)
   (os ++ os.flatMap fun o => (m.of o).flatMap (·.uses)).eraseDups
 
 theorem Index.mem_of {ms : List Maker} (m : Index ms) (hl : ∀ x ∈ ms, x.lists = x.entry.wordLists) {o : Made} {x : Maker} (hx : x ∈ ms) (hm : x.Makes o) : x ∈ m.of o := by
   rw [m.of_eq]; exact List.mem_filter.2 ⟨hx, Maker.makes_of (hl _ hx) hm⟩
 
+theorem Index.has_of {ms : List Maker} (m : Index ms) (hl : ∀ x ∈ ms, x.lists = x.entry.wordLists) {o : Made} {x : Maker} (hx : x ∈ ms) (hm : x.Makes o) : m.has o = true := by
+  rw [Index.has, Bool.not_eq_true', List.isEmpty_eq_false_iff]; exact List.ne_nil_of_mem (m.mem_of hl hx hm)
+
 theorem mem_usedOf {ms : List Maker} (m : Index ms) (hl : ∀ x ∈ ms, x.lists = x.entry.wordLists) {own : List Made} {o : Made} (ho : Uses ms own o) : o ∈ usedOf m own := by
   unfold usedOf
   dsimp only
-  generalize ho' : (if (closedUses m (allUses m (ms.length + 1) own) && own.all (allUses m (ms.length + 1) own).contains) = true then allUses m (ms.length + 1) own else own ++ ms.flatMap (·.uses)) = os
+  generalize ho' : (if (closedUses m.of m.has (allUses m.of m.has (ms.length + 1) own) && own.all (allUses m.of m.has (ms.length + 1) own).contains) = true then allUses m.of m.has (ms.length + 1) own else own ++ ms.flatMap (·.uses)) = os
   rw [List.mem_eraseDups]
-  have start : ∀ p ∈ own, p ∈ os := fun p hp => by
-    subst ho'
-    split
+  have all : (∀ p ∈ own, p ∈ os) ∧ ∀ {p}, Uses ms own p → m.has p = true → p ∈ os := by
+    split at ho' <;> subst ho'
     · rename_i h
-      simpa using List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).2 p hp
-    · exact List.mem_append_left _ hp
-  have all : ∀ {p}, Uses ms own p → ∀ y ∈ ms, y.Makes p → p ∈ os := fun hp => by
-    induction hp with
-    | own h => exact fun _ _ _ => start _ h
-    | @through q p x _ hx hm hp ih =>
-      intro y hy hy'
-      have hq := ih x hx hm
-      subst ho'
-      split
-      · rename_i h
-        rw [ite_eq_left h] at hq
-        have := List.all_eq_true.1 (List.all_eq_true.1 (List.all_eq_true.1 (Bool.and_eq_true_iff.1 h).1 _ hq) _ (m.mem_of hl hx hm)) _ hp
-        have hne : (m.of p).isEmpty = false := by rw [List.isEmpty_eq_false_iff]; exact List.ne_nil_of_mem (m.mem_of hl hy hy')
-        simpa [hne] using this
-      · exact List.mem_append_right _ (List.mem_flatMap.2 ⟨x, hx, hp⟩)
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
+      have start : ∀ p ∈ own, p ∈ allUses m.of m.has (ms.length + 1) own := fun p hp => by simpa using List.all_eq_true.1 h2 p hp
+      exact ⟨start, fun hp => closed_mem h1 (fun p hp _ => start p hp) (fun _ _ hx hm => ⟨m.mem_of hl hx hm, m.has_of hl hx hm⟩) hp⟩
+    · refine ⟨fun p hp => List.mem_append_left _ hp, fun hp _ => ?_⟩
+      cases hp with
+      | own h => exact List.mem_append_left _ h
+      | through _ hx _ hp => exact List.mem_append_right _ (List.mem_flatMap.2 ⟨_, hx, hp⟩)
   cases ho with
-  | own h => exact List.mem_append_left _ (start _ h)
-  | through hu hx hm hp => exact List.mem_append_right _ (List.mem_flatMap.2 ⟨_, all hu _ hx hm, List.mem_flatMap.2 ⟨_, m.mem_of hl hx hm, hp⟩⟩)
+  | own h => exact List.mem_append_left _ (all.1 _ h)
+  | through hu hx hm hp => exact List.mem_append_right _ (List.mem_flatMap.2 ⟨_, all.2 hu (m.has_of hl hx hm), List.mem_flatMap.2 ⟨_, m.mem_of hl hx hm, hp⟩⟩)
 
-/-- 意味: ノード `n` の使うもの `own` から始めて、使うことになりうるもの `os` のうち、作り手のどれかが、`n` より先に終わると決まっていないものと、その作り手。`none` は、無いこと。`os` が閉じていなければ、それ自体を挙げる。 -/
-def lateMaker? {ms : List Maker} (m : Index ms) (nodes : List RawNode) (n : RawNode) (own : List Made) : Option (Made × Option Maker) :=
-  let own := own.filter fun o => !(m.of o).isEmpty
-  match own with
+/-- 意味: `p` を使うと、ノード `skip` のほかの作り手を通して、`o` を使うことになりうること。たどり終えなければ、そうでありうるとする。 -/
+def Index.mayReach {ms : List Maker} (m : Index ms) (skip : String) (p o : Made) : Bool :=
+  let look := fun q => (m.of q).filter (·.entry.name != skip)
+  let os := allUses look m.has (ms.length + 1) [p]
+  !(closedUses look m.has os && os.contains p) || os.contains o
+
+/-- 意味: 文の並びで、`used` を満たす文から後に、`made` を満たす文が無いこと。その文自身も含む。 -/
+def inOrder {α : Type} (made used : α → Bool) : List α → Bool
+  | [] => true
+  | g :: r => if used g then !(g :: r).any made else inOrder made used r
+
+theorem inOrder_split {α : Type} {made used : α → Bool} {g : α} {b : List α} (hg : made g = true) : ∀ {a : List α}, inOrder made used (a ++ g :: b) = true → ∀ h ∈ a ++ [g], used h = false
+  | [], h, x, hx => by
+    obtain rfl := List.mem_singleton.1 hx
+    cases hu : used x with
+    | false => rfl
+    | true => simp [inOrder, hu, hg] at h
+  | c :: a, h, x, hx => by
+    simp only [List.cons_append, inOrder] at h
+    split at h
+    · simp [hg] at h
+    · rename_i hc
+      rcases List.mem_cons.1 hx with rfl | hx
+      · simpa using hc
+      · exact inOrder_split hg h x hx
+
+/-- 意味: `MadeFirst` の判定。`o` を作りうる文が 1 つも見つからなければ、満たさないとする。 -/
+def Index.madeFirst {ms : List Maker} (m : Index ms) (n : RawNode) (known own : List Made) (x : Maker) (o : Made) : Bool :=
+  let ps := own.filter fun p => m.mayReach n.origin p o
+  let paths := [n.sends .create, n.sends .refresh, n.sends .incremental]
+  let made := fun g : List (List Word) => g.any (makesIn o)
+  let used := fun (p : Made) (g : List (List Word)) => g.any (anyPlace p.useAt [])
+  let names := usesOfTexts n.callers
+  let sent := n.ownTexts.flatMap fun t => ({ name := n.origin, texts := [t] } : Writer).sent
+  paths.any (·.any made) && x.lists.all (fun ws => !makesIn o ws || sent.contains ws) && ps.all (fun p => paths.any (·.any (used p)) || (names.contains p && !known.contains p)) &&
+    paths.all (inOrder made fun g => ps.any (used · g))
+
+theorem anyPlace_split {f : List Word → Word → List Word → Bool} : ∀ {b ws : List Word}, anyPlace f b ws = true → ∃ a w c, ws = a ++ w :: c ∧ f (a.reverse ++ b) w c = true
+  | _, [], h => by simp [anyPlace] at h
+  | b, w :: ws, h => by
+    simp only [anyPlace, Bool.or_eq_true] at h
+    rcases h with h | h
+    · exact ⟨[], w, ws, rfl, by simpa using h⟩
+    · obtain ⟨a, v, c, rfl, h1⟩ := anyPlace_split h
+      exact ⟨w :: a, v, c, rfl, by simpa using h1⟩
+
+theorem usedIn_iff {p : Made} {ws : List Word} : anyPlace p.useAt [] ws = true ↔ UsedIn p ws :=
+  ⟨fun h => by obtain ⟨a, w, c, e, h⟩ := anyPlace_split h; exact ⟨a, w, c, e, by simpa using h⟩, fun ⟨_, _, _, e, h⟩ => e ▸ anyPlace_at (by simpa using h)⟩
+
+theorem Index.madeFirst_sound {ms : List Maker} (m : Index ms) (hl : ∀ x ∈ ms, x.lists = x.entry.wordLists) {n : RawNode} {known own : List Made} {x : Maker} (hx : x ∈ ms) {o : Made} (hm : x.Makes o)
+    (h : m.madeFirst n known own x o = true) : MadeFirst ms n known own x o := by
+  simp only [Index.madeFirst, Bool.and_eq_true] at h
+  obtain ⟨⟨⟨-, h1⟩, h2⟩, h3⟩ := h
+  have on (path : RunPath) : n.sends path ∈ [n.sends .create, n.sends .refresh, n.sends .incremental] := by cases path <;> simp
+  have reach : ∀ p ∈ own, Uses (others ms n) [p] o → p ∈ own.filter fun p => m.mayReach n.origin p o := fun p hp hu => by
+    refine List.mem_filter.2 ⟨hp, ?_⟩
+    simp only [Index.mayReach]
+    cases hc : (closedUses (fun q => (m.of q).filter (·.entry.name != n.origin)) m.has (allUses (fun q => (m.of q).filter (·.entry.name != n.origin)) m.has (ms.length + 1) [p]) &&
+      (allUses (fun q => (m.of q).filter (·.entry.name != n.origin)) m.has (ms.length + 1) [p]).contains p) with
+    | false => rfl
+    | true =>
+      obtain ⟨hc, hs⟩ := Bool.and_eq_true_iff.1 hc
+      have := closed_mem hc (own := [p]) (ms := others ms n) (fun q hq _ => by obtain rfl := List.mem_singleton.1 hq; simpa using hs)
+        (fun q y hy hm => by
+          obtain ⟨hy, ho⟩ := List.mem_filter.1 hy
+          exact ⟨List.mem_filter.2 ⟨m.mem_of hl hy hm, ho⟩, m.has_of hl hy hm⟩) hu (m.has_of hl hx hm)
+      simpa using this
+  refine ⟨fun ws hw hi => ?_, fun path a g b e hg p hp hu h hh ws hw hc => ?_, fun p hp hu => ?_⟩
+  · obtain ⟨hi, hc⟩ := makesIn_of hi
+    have := List.all_eq_true.1 h1 ws (by rw [hl x hx]; exact List.mem_filter.2 ⟨hw, hc⟩)
+    simp only [hi, Bool.not_true, Bool.false_or, List.contains_iff_mem] at this
+    exact List.mem_flatMap.1 this
+  · obtain ⟨vs, hv, hi⟩ := hg
+    have := inOrder_split (made := fun g : List (List Word) => g.any (makesIn o)) (List.any_eq_true.2 ⟨vs, hv, (makesIn_of hi).1⟩) (e ▸ List.all_eq_true.1 h3 _ (on path)) h hh
+    refine absurd (List.any_eq_true.2 ⟨p, reach p hp hu, ?_⟩) (by rw [this]; exact Bool.false_ne_true)
+    exact List.any_eq_true.2 ⟨ws, hw, usedIn_iff.2 hc⟩
+  · have := List.all_eq_true.1 h2 p (reach p hp hu)
+    simp only [Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem] at this
+    rcases this with h | ⟨h1, h2⟩
+    · obtain ⟨gs, hg, a1⟩ := List.any_eq_true.1 h
+      obtain ⟨g, hg', a2⟩ := List.any_eq_true.1 a1
+      obtain ⟨ws, hw, a3⟩ := List.any_eq_true.1 a2
+      have : ∃ path, gs = n.sends path := by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hg
+        rcases hg with h | h | h <;> exact ⟨_, h⟩
+      obtain ⟨path, rfl⟩ := this
+      exact .inl ⟨path, g, hg', ws, hw, usedIn_iff.1 a3⟩
+    · exact .inr ⟨h1, by simpa using h2⟩
+
+/-- 意味: ノード `n` の使うもの `own`（そのうち変換が知ったものは `known`）から始めて、使うことになりうるもの `os` のうち、作り手のどれかが、`n` より先に終わるとも、`n` 自身の文で、使う文より前にあるとも決まっていないものと、その作り手。
+`none` は、無いこと。`links` は、`waitLinks`。`os` が閉じていなければ、それ自体を挙げる。 -/
+def lateMaker? {ms : List Maker} (m : Index ms) (links : Links) (n : RawNode) (known own : List Made) : Option (Made × Option Maker) :=
+  match own.filter m.has with
   | [] => none
-  | o :: _ =>
-    let before := allBefore nodes nodes.length (n.declaredDeps ++ n.ordering)
-    let os := allUses m (ms.length + 1) own
-    if closedUses m os && own.all os.contains then os.findSome? fun o => ((m.of o).find? fun x => !isBefore before n x).map fun x => (o, some x)
+  | o :: r =>
+    let before := links.from (n.declaredDeps ++ n.ordering)
+    let os := allUses m.of m.has (ms.length + 1) (o :: r)
+    if closedUses m.of m.has os && (o :: r).all os.contains then
+      os.findSome? fun o => ((m.of o).find? fun x => !(isBefore before x || (x.entry.name == n.origin && m.madeFirst n known own x o))).map fun x => (o, some x)
     else some (o, none)
 
-/-- 題名: 断る理由が無ければ、ノードの使うことになりうるどのものについても、それを作りうるどの作り手も、そのノードより先に終わる
+/-- 題名: 断る理由が無ければ、ノードの使うことになりうるどのものについても、それを作りうるどの作り手も、そのノードより先に終わるか、そのノード自身であって、作る文が、使う文より前にある
 
 「使うことになりうるもの」は、直接に使うものと、使う関数の本体や、読むビューが、また使うものである。深さは問わない（`Uses`）。「作りうる」は、探し方によらずに述べてある（`Maker.Makes`）。
 
@@ -358,38 +602,27 @@ def lateMaker? {ms : List Maker} (m : Index ms) (nodes : List RawNode) (n : RawN
 * `nodes` — プロジェクトのノード
 * `n` — 使うノード
 * `own` — それが直接に使うもの
+* `known` — そのうち、変換が知ったもの
 * `o` — 使うことになりうるもの。例: モデル `p.ml.churn`
 * `x` — 作り手。例: `CREATE OR REPLACE MODEL p.ml.churn` を送る操作 -/
-theorem makers_before {ms : List Maker} {m : Index ms} {nodes : List RawNode} {n : RawNode} {own : List Made} (h : lateMaker? m nodes n own = none) (hl : ∀ x ∈ ms, x.lists = x.entry.wordLists)
-    {o : Made} (ho : Uses ms own o) {x : Maker} (hx : x ∈ ms) (hm : x.Makes o) : Before nodes n x := by
-  have mem : ∀ {o x}, x ∈ ms → x.Makes o → x ∈ m.of o := fun hx hm => by
-    rw [m.of_eq]; exact List.mem_filter.2 ⟨hx, Maker.makes_of (hl _ hx) hm⟩
-  have some : ∀ {o x}, x ∈ ms → x.Makes o → (m.of o).isEmpty = false := fun hx hm => by
-    rw [List.isEmpty_eq_false_iff]; exact List.ne_nil_of_mem (mem hx hm)
+theorem makers_before {ms : List Maker} {m : Index ms} {nodes : List RawNode} {n : RawNode} {known own : List Made} (h : lateMaker? m (waitLinks nodes) n known own = none)
+    (hl : ∀ x ∈ ms, x.lists = x.entry.wordLists) {o : Made} (ho : Uses ms own o) {x : Maker} (hx : x ∈ ms) (hm : x.Makes o) :
+    Before nodes n x ∨ (x.entry.name = n.origin ∧ MadeFirst ms n known own x o) := by
+  have hk : ∀ o, ∀ x ∈ ms, x.Makes o → x ∈ m.of o ∧ m.has o = true := fun _ _ hx hm => ⟨m.mem_of hl hx hm, m.has_of hl hx hm⟩
   unfold lateMaker? at h
-  dsimp only at h
   split at h
   · rename_i he
-    have none : ∀ p ∈ own, ∀ x ∈ ms, ¬ x.Makes p := fun p hp x hx hm => by
-      have := List.filter_eq_nil_iff.1 he p hp
-      simp [some hx hm] at this
-    have : ∀ {p}, Uses ms own p → p ∈ own := fun hp => by
-      induction hp with
-      | own h => exact h
-      | through _ hx hm _ ih => exact absurd hm (none _ ih _ hx)
-    exact absurd hm (none _ (this ho) _ hx)
-  · split at h
+    have := closed_mem (look := m.of) (keep := m.has) (os := []) rfl (fun p hp hk => absurd (List.mem_filter.2 ⟨hp, hk⟩) (by simp [he])) hk ho (hk o x hx hm).2
+    cases this
+  · rename_i q r he
+    dsimp only at h
+    split at h
     · rename_i hc
       obtain ⟨hc, hin⟩ := Bool.and_eq_true_iff.1 hc
-      have all : ∀ {p}, Uses ms own p → ∀ y ∈ ms, y.Makes p → p ∈ allUses m (ms.length + 1) (own.filter fun o => !(m.of o).isEmpty) := fun hp => by
-        induction hp with
-        | own h => exact fun y hy hm => by simpa using List.all_eq_true.1 hin _ (List.mem_filter.2 ⟨h, by simp [some hy hm]⟩)
-        | through _ hx hm hp ih =>
-          intro y hy hy'
-          have := List.all_eq_true.1 (List.all_eq_true.1 (List.all_eq_true.1 hc _ (ih _ hx hm)) _ (mem hx hm)) _ hp
-          simpa [some hy hy'] using this
-      have h1 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h o (all ho x hx hm))) x (mem hx hm)
-      exact isBefore_sound (by simpa using h1)
+      have hos := closed_mem hc (fun p hp hk => by simpa using List.all_eq_true.1 hin p (he ▸ List.mem_filter.2 ⟨hp, hk⟩)) hk ho (hk o x hx hm).2
+      have h1 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h o hos)) x (hk o x hx hm).1
+      simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h1
+      exact h1.imp isBefore_sound fun h => ⟨h.1, m.madeFirst_sound hl hx hm h.2⟩
     · cases h
 
 theorem makers_lists {writers : List Writer} {nodes : List RawNode} {known : String → List Made} : ∀ x ∈ makers writers nodes known, x.lists = x.entry.wordLists := fun x hx => by
@@ -428,13 +661,13 @@ inductive Turn where
 
 /-- **What a node reads through its declared dependencies is part of what is verified.** An entry reached only through an assertion is put before the node, but nothing of it is converted.
 
-意味: `n` が、宣言された依存だけをたどって待つもの。どれも、検証の対象の依存閉包に入り、変換される。順序だけの依存（アサーションを通るもの）は、たどらない。 -/
-def readBefore (nodes : List RawNode) (n : RawNode) : List String := allBefore (nodes.map fun m => { m with ordering := [] }) nodes.length n.declaredDeps
+意味: `n` が、宣言された依存だけをたどって、名前 `b` のものを待つこと。待つものは、どれも検証の対象の依存閉包に入り、変換される。順序だけの依存（アサーションを通るもの）は、たどらない。 -/
+def Reads (nodes : List RawNode) (n : RawNode) (b : String) : Prop := Reached (nodes.map fun m => (m.name, m.declaredDeps)) n.declaredDeps b
 
-/-- 意味: 要素 `x` の、ノード `n` から見た順。`n` の依存閉包に入らないもの（`readBefore`）について述べる。 -/
-def turnOf (nodes : List RawNode) (n : RawNode) (x : Writer) : Turn :=
-  if x.first then .first else if (allBefore nodes nodes.length (n.declaredDeps ++ n.ordering)).contains x.name then .ordered else
-  if x.last || nodes.any (fun m => m.origin == x.name && (allBefore nodes nodes.length (m.declaredDeps ++ m.ordering)).any fun y => y == n.name || y == n.origin) then .after else .unknown
+/-- 意味: 要素 `x` の、ノード `n` から見た順。`n` の依存閉包に入らないもの（`Reads`）について述べる。`links` は、`waitLinks`。 -/
+def turnOf (links : Links) (nodes : List RawNode) (n : RawNode) (x : Writer) : Turn :=
+  if x.first then .first else if (links.from (n.declaredDeps ++ n.ordering)).contains x.name then .ordered else
+  if x.last || nodes.any (fun m => m.origin == x.name && let b := links.from (m.declaredDeps ++ m.ordering); b.contains n.name || b.contains n.origin) then .after else .unknown
 
 /-- 意味: 使うものを、`n` の依存閉包に入らない要素が作ることについて、外で確認する事実。 -/
 def makerPremise (t : Turn) : String :=
@@ -496,10 +729,10 @@ def madeWarning (n : RawNode) (o : Made) (name : String) (t : Turn) : Warning :=
   { code := "object_made_elsewhere", subject := n.name ++ ": " ++ o.shown ++ ", made by " ++ name, confirm := makerPremise t, node := n.name }
 
 /-- 意味: 要素 `ws` のうち、ノード `n` 自身のものでも、`n` の待つもの `before` でもないもの。名前ごとに 1 つ。 -/
-def strangers (before : List String) (n : RawNode) (ws : List Writer) : List Writer :=
+def strangers (before : Std.HashSet String) (n : RawNode) (ws : List Writer) : List Writer :=
   (ws.filter fun x => x.name != n.origin && !before.contains x.name).foldl (fun acc x => if acc.any (·.name == x.name) then acc else acc ++ [x]) []
 
-theorem mem_strangers {before : List String} {n : RawNode} {ws : List Writer} {x : Writer} (hx : x ∈ ws) (ho : x.name ≠ n.origin) (hb : before.contains x.name = false) :
+theorem mem_strangers {before : Std.HashSet String} {n : RawNode} {ws : List Writer} {x : Writer} (hx : x ∈ ws) (ho : x.name ≠ n.origin) (hb : before.contains x.name = false) :
     ∃ y ∈ strangers before n ws, y.name = x.name := by
   have key : ∀ (l acc : List Writer), ((∃ y ∈ acc, y.name = x.name) ∨ ∃ y ∈ l, y.name = x.name) →
       ∃ y ∈ l.foldl (fun acc x => if acc.any (·.name == x.name) then acc else acc ++ [x]) acc, y.name = x.name := by
@@ -524,7 +757,7 @@ theorem mem_strangers {before : List String} {n : RawNode} {ws : List Writer} {x
           exact ⟨v, hv, (beq_iff_eq.1 h).trans e⟩
         · exact ⟨y, by simp, e⟩
       · exact .inr ⟨y, hy, e⟩
-  exact key _ [] (.inr ⟨x, List.mem_filter.2 ⟨hx, by simp [ho, List.contains_eq_mem] at hb ⊢; exact hb⟩, rfl⟩)
+  exact key _ [] (.inr ⟨x, List.mem_filter.2 ⟨hx, by simp [ho, hb]⟩, rfl⟩)
 
 /-- 意味: ノードの使うものと、読むか作るテーブルを、依存閉包に入らない要素のどれが作るか書くかについての、警告。`sources` は、外部の入力テーブルの名前。 -/
 def makerWarnings (writers : List Writer) (sources : List String) (nodes : List RawNode) : List Warning :=
@@ -540,27 +773,30 @@ def makerWarnings (writers : List Writer) (sources : List String) (nodes : List 
     let last := ((Word.name t).parts.getLast?.getD [])
     let own := nodes.filterMap fun n => if n.name == t then some n.origin else none
     (t, ((index.1.getD last [] ++ (if last.contains '-' then index.1.getD (last.takeWhile (· != '-')) [] else []) ++ index.2).filter fun x => !own.contains x.1.name && writesIn t x.2).map (·.1)))
+  let waits := waitLinks nodes
+  let reads := readLinks nodes
   let folded := (nodes.map (·.name)).foldl (fun (m : Std.HashMap String (List String)) x => m.insert x.toLower (x :: m.getD x.toLower [])) {}
   users.flatMap fun (n, os) =>
-    let before := readBefore nodes n
+    let before := reads.from n.declaredDeps
     let used := usedOf made os
     let ts := ((n.name :: n.declaredDeps).filter fun t => !n.beside.contains t).eraseDups
     hiddenNote n ts used ((strangers before n unclear).map (·.name)) ++
-    ((used.flatMap fun o => (strangers before n ((made.of o).map (·.entry))).map fun x => madeWarning n o x.name (turnOf nodes n x)) ++
+    ((used.flatMap fun o => (strangers before n ((made.of o).map (·.entry))).map fun x => madeWarning n o x.name (turnOf waits nodes n x)) ++
       (((n.name :: n.declaredDeps).eraseDups.flatMap fun t => ((folded.getD t.toLower []).filter (· != t)).eraseDups.map fun x =>
         ({ code := "table_name_differs_in_case", subject := t ++ ", used by " ++ n.name ++ ", and " ++ x, confirm := casePremise, node := n.name } : Warning)) ++
       ts.flatMap fun t => (strangers before n (written.getD t [])).map fun x =>
-        { code := "table_written_elsewhere", subject := t ++ ", used by " ++ n.name ++ ", written by " ++ x.name, confirm := writtenPremise (inputs.contains t) (turnOf nodes n x), node := n.name }))
+        { code := "table_written_elsewhere", subject := t ++ ", used by " ++ n.name ++ ", written by " ++ x.name, confirm := writtenPremise (inputs.contains t) (turnOf waits nodes n x), node := n.name }))
 
 /-- **Whatever entry of the project can make, change or drop what a node uses is named, unless it is verified with the node.** It makes no difference whether it is an operation, a hook before or after all
 models, the hook of a model or a function of dbt, whether it creates or drops, whether the node uses the object itself or through a view or a function, and when the entry runs. An entry whose doings are not
-all seen in its text is named as well, together with everything the node uses.
+all seen in its text is named as well; its warning carries everything the node uses and prints what `Made.told` lets through.
 
-題名: プロジェクトの作り手のうち、ノードが依存先として読まないものは、ノードの使うことになりうるものを作りうるなら、警告がそのものと作り手を挙げ、することのすべては文字列に無いなら、警告が作り手と、使うことになりうるもののすべてを挙げる
+題名: プロジェクトの作り手のうち、ノードが依存先として読まないものは、ノードの使うことになりうるものを作りうるなら、警告がそのものと作り手を挙げ、することのすべては文字列に無いなら、警告が作り手を挙げ、使うことになりうるもののすべてを持つ
 
 「使うことになりうるもの」（`Uses`）は、使う関数の本体や、読むビューが、また使うものを含む。「作りうる」（`Maker.Makes`）は、文の種類によらない。
 
-述べていないこと: 警告は、SQL の字面が挙げる名前について述べる。変換だけが知る呼び出しは、`Translate.makers_ordered` が扱う。
+述べていないこと: 2 つ目の警告の文に書く名前は、持つもののうち `Made.told` を満たすものだけである。ビューと、データセットの書かれていない関数の名前と、GoogleSQL の名前空間（`NET`、`ML` など）と同じ名前のデータセットの、2 つの部分だけの名前は、書かない。
+また、警告は、SQL の字面が挙げる名前（`usesOfTexts`）について述べる。断るかどうかも、同じ一覧で決める（`Translate.makers_ordered`）。
 
 変数:
 * `writers` — 成果物のすべての要素が送る SQL
@@ -570,20 +806,22 @@ all seen in its text is named as well, together with everything the node uses.
 * `x` — 作り手。例: `DROP FUNCTION p.ds.fn1` を送る `on-run-end` のフック
 * `o` — 使うことになりうるもの。例: 関数 `p.ds.fn1` -/
 theorem makers_told (writers : List Writer) (sources : List String) {nodes : List RawNode} {n : RawNode} (hn : n ∈ nodes) {x : Maker} (hx : x ∈ makers writers nodes)
-    (ho : x.entry.name ≠ n.origin) (hb : (readBefore nodes n).contains x.entry.name = false) :
+    (ho : x.entry.name ≠ n.origin) (hb : ¬Reads nodes n x.entry.name) :
     (∀ o, Uses (makers writers nodes) (n.usesOf (viewNames nodes) fun _ => []) o → x.Makes o → ∃ t, madeWarning n o x.entry.name t ∈ makerWarnings writers sources nodes) ∧
     (x.entry ∈ writers → x.entry.unclear = true → ∃ ts os es, hiddenWarning n ts os es ∈ makerWarnings writers sources nodes ∧ x.entry.name ∈ es ∧
       ts = ((n.name :: n.declaredDeps).filter fun t => !n.beside.contains t).eraseDups ∧ ∀ o, Uses (makers writers nodes) (n.usesOf (viewNames nodes) fun _ => []) o → o ∈ os) := by
   have hu := List.mem_map_of_mem (f := fun n : RawNode => (n, n.usesOf (viewNames nodes) fun _ => [])) hn
+  have hb : ((readLinks nodes).from n.declaredDeps).contains x.entry.name = false := by
+    rw [← Bool.not_eq_true, Std.HashSet.contains_iff_mem]; exact fun h => hb (from_reached h)
   constructor
   · intro o hs hm
     unfold makerWarnings
-    obtain ⟨y, hy, e⟩ := mem_strangers (n := n) (before := readBefore nodes n) (List.mem_map_of_mem (f := Maker.entry) (Index.mem_of
+    obtain ⟨y, hy, e⟩ := mem_strangers (n := n) (before := (readLinks nodes).from n.declaredDeps) (List.mem_map_of_mem (f := Maker.entry) (Index.mem_of
       (indexOf (makers writers nodes) (Std.HashSet.ofList ((nodes.map fun n : RawNode => (n, n.usesOf (viewNames nodes) fun _ => [])).flatMap (·.2) ++ (makers writers nodes).flatMap (·.uses))).toList) makers_lists hx hm)) ho hb
-    exact ⟨turnOf nodes n y, List.mem_flatMap.2 ⟨_, hu, List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨o, mem_usedOf _ makers_lists hs, List.mem_map.2 ⟨y, hy, by rw [e]⟩⟩))⟩⟩
+    exact ⟨turnOf (waitLinks nodes) nodes n y, List.mem_flatMap.2 ⟨_, hu, List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨o, mem_usedOf _ makers_lists hs, List.mem_map.2 ⟨y, hy, by rw [e]⟩⟩))⟩⟩
   · intro hw hc
-    obtain ⟨y, hy, e⟩ := mem_strangers (n := n) (before := readBefore nodes n) (List.mem_filter.2 ⟨hw, hc⟩) ho hb
-    have he : x.entry.name ∈ (strangers (readBefore nodes n) n (writers.filter (·.unclear))).map (·.name) := List.mem_map.2 ⟨y, hy, e⟩
+    obtain ⟨y, hy, e⟩ := mem_strangers (n := n) (before := (readLinks nodes).from n.declaredDeps) (List.mem_filter.2 ⟨hw, hc⟩) ho hb
+    have he : x.entry.name ∈ (strangers ((readLinks nodes).from n.declaredDeps) n (writers.filter (·.unclear))).map (·.name) := List.mem_map.2 ⟨y, hy, e⟩
     have note : ∀ {es : List String}, x.entry.name ∈ es → ∀ ts os, hiddenWarning n ts os es ∈ hiddenNote n ts os es := fun {es} he ts os => by
       rw [hiddenNote, ite_eq_right (by rw [List.isEmpty_iff]; exact List.ne_nil_of_mem he)]
       exact List.mem_singleton.2 rfl

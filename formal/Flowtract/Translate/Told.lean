@@ -23,11 +23,12 @@ def RawStmt.changes : RawStmt → List (String × Adapter.Made)
     | _ => []
   | .query _ | .insert .. | .update .. | .delete .. | .merge .. | .truncate _ | .create _ | .assert .. | .access .. | .alter .. | .options .. => []
 
-/-- **The search by words finds every kind of statement that the product can read.**
+/-- **A reminder at build time, not a proof about the search.** That a statement which `RawStmt.changes` lists is written with these words is a premise here, and no theorem shows it. The gain is that a new kind of
+statement does not build before somebody has said what it changes.
 
-題名: 読める種類の文が関数、手続き、モデルを作るか、変えるか、消すなら、その文を書いた語の並びは、それを名指すものに数えられる
+題名: 読んだ文が関数、手続き、モデルを変え、その種類の語、`IF [NOT] EXISTS`、名前の順に書かれているなら、その語の並びは、変わるものを名指すものに数えられる
 
-文が、`RawStmt.changes` の挙げる語、`IF [NOT] EXISTS`、名前の順に書かれていることを前提とする。
+この順に書かれていることは、前提であり、示していない。
 
 変数:
 * `s` — 文。例: `DROP FUNCTION IF EXISTS d.f`
@@ -50,11 +51,12 @@ variable {sha : ByteArray → String} {i : StepInput}
 
 /-- **No entry of the project that can touch what the pipeline uses is passed over in silence.** This is the other half of `step_makers`: there an entry that is not before the node ends the translation.
 
-題名: 渡された変換では、依存閉包のノードが依存先として読まない作り手は、ノードの使うことになりうるものを作りうるなら、変換の警告が両方を挙げ、することのすべては文字列に無いなら、変換の警告が、作り手と、ノードの使うことになりうるもののすべてを挙げる
+題名: 渡された変換では、依存閉包のノードが依存先として読まない作り手は、ノードの使うことになりうるものを作りうるなら、変換の警告が両方を挙げ、することのすべては文字列に無いなら、変換の警告が作り手を挙げ、ノードの使うことになりうるもののすべてを持つ
 
 作り手は、成果物のすべての要素とすべてのノードである。操作、`on-run-start` と `on-run-end` のフック、モデルのフック、dbt の関数の別はない。
 
-述べていないこと: 使うものは、SQL の字面が挙げる名前によって述べる。変換だけが知る呼び出しは、`step_makers` が扱う。
+述べていないこと: 2 つ目の警告の文に書く名前は、持つもののうち `Adapter.Made.told` を満たすものだけである。ビューと、データセットの書かれていない関数の名前と、GoogleSQL の名前空間（`NET`、`ML` など）と同じ名前のデータセットの、
+2 つの部分だけの名前は、書かない。使うものは、SQL の字面が挙げる名前（`Adapter.usesOfTexts`。定数だけから作る `EXECUTE IMMEDIATE` の文を含む）によって述べる。ノード自身の文は、`step_makers` が扱う。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -69,7 +71,7 @@ variable {sha : ByteArray → String} {i : StepInput}
 theorem step_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ c ∈ d.nodes, ∃ n ∈ rep.reading.extraction.content.nodes, n.name = c.name ∧
       ∀ x ∈ Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes, x.entry.name ≠ n.origin →
-        (Adapter.readBefore rep.reading.extraction.content.nodes n).contains x.entry.name = false →
+        ¬Adapter.Reads rep.reading.extraction.content.nodes n x.entry.name →
         (∀ o, Adapter.Uses (Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes) (n.usesOf (Adapter.viewNames rep.reading.extraction.content.nodes) fun _ => []) o → x.Makes o →
           ∃ t, Adapter.madeWarning n o x.entry.name t ∈ d.warnings) ∧
         (x.entry ∈ rep.reading.writers → x.entry.unclear = true → ∃ ts os es, Adapter.hiddenWarning n ts os es ∈ d.warnings ∧ x.entry.name ∈ es ∧

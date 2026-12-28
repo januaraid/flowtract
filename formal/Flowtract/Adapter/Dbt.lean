@@ -4298,7 +4298,9 @@ def writers (ms : List Json) (r : Option Json := none) : List Writer :=
       | _ => true).map fun kv =>
         let w := writerOf ctx kv.2
         let routine := kv.2.getStr? "resource_type" == some "function"
-        let w := if routine then { w with name := idOf kv.2, defines := [functionPath kv.2], bodies := if kv.2.getStr? "language" == some "sql" then (kv.2.getStr? "compiled_code").toList else [] } else w
+        let body := if kv.2.getStr? "language" == some "sql" then (kv.2.getStr? "compiled_code").toList else []
+        let bare := routine && kv.2.getStr? "language" == some "sql" && body.isEmpty
+        let w := if routine then { w with name := idOf kv.2, defines := [functionPath kv.2], bodies := body, hidden := w.hidden || bare, unseen := w.unseen ++ if bare then ["have a body that the artifact does not show"] else [] } else w
         let known := (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains || (routine && !runsWhileRendered kv.2)
         { w with hidden := w.hidden || !known, unseen := if known then w.unseen else w.unseen ++ ["have a kind or an update that Flowtract does not read"] }
 

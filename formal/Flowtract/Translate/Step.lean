@@ -3179,27 +3179,34 @@ def lateMakerText (o : Adapter.Made) (name : String) (t : Adapter.Turn) : String
   | .model _ => ". An operation that makes a model cannot be converted yet (CREATE MODEL), so with the dependency declared the target is still refused; until then, move the operation to another project and state the model in a contract"
   | _ => ""
 
+/-- 意味: ノード自身の文が、使うものを、使う文より前に作ると決まっていないことの説明。 -/
+def ownMakerText (o : Adapter.Made) : String :=
+  o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), can be made, changed or dropped by a statement of the node itself, and this statement does not stand before every statement that uses it. " ++
+    "In a first run the object is not there unless somebody made it beforehand, and in a later run the node uses the one that the run before left. Neither is what this verification speaks about. " ++
+    "Move the statement before the first use (Dataform: pre_operations; dbt: pre-hook), or into an operation of its own that the node depends on"
+
 /-- 意味: 閉包のノードの作るか読むテーブルと、大文字と小文字だけが違う名前のテーブルを、プロジェクトの別のノードが作り、データセットを `is_case_insensitive` を真にして作る文が、成果物に在るために断る理由。無ければ「なし」。 -/
 def caseFault? (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
   if !writers.any (fun x => x.texts.any fun t => Adapter.anyPlace (fun _ w r => w.is "is_case_insensitive" && !(match r with | .sign '=' :: v :: _ => v.is "false" | _ => false)) [] (Adapter.wordsOf t)) then none else
   done.findSome? fun d => (d.raw.name :: d.raw.declaredDeps).findSome? fun t => (nodes.find? fun n => n.name != t && n.name.toLower == t.toLower).map fun n =>
     (d.raw.name, "name", t ++ " and " ++ n.name ++ " differ in letter case only, and a statement of the project makes a dataset that does not tell letter case apart (is_case_insensitive), in which the two are one table. Give one of them another name")
 
-/-- 意味: 閉包のノードの使うことになりうる関数、手続き、モデルを、プロジェクトの別の要素が作りえて、それがノードより先に終わると、宣言された依存から決まらないために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+/-- 意味: 閉包のノードの使うことになりうる関数、手続き、モデルを、プロジェクトの別の要素が作りえて、それがノードより先に終わると、宣言された依存から決まらないか、ノード自身の文が作りえて、それが、使う文より前にあると決まらないために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def makerFault? (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
   let ms := makersOf writers nodes done
   let made := Adapter.indexOf ms (Std.HashSet.ofList (done.flatMap (·.usesNow nodes done) ++ ms.flatMap (·.uses))).toList
-  (caseFault? writers nodes done).or <| done.findSome? fun d => (Adapter.lateMaker? made nodes d.raw (d.usesNow nodes done)).map fun x =>
+  let links := Adapter.waitLinks nodes
+  (caseFault? writers nodes done).or <| done.findSome? fun d => (Adapter.lateMaker? made links d.raw (answersOf done d.raw.name) (d.usesNow nodes done)).map fun x =>
     (d.raw.name, "dependency", match x.2 with
-      | some m => lateMakerText x.1 m.entry.name (Adapter.turnOf nodes d.raw m.entry)
+      | some m => if m.entry.name = d.raw.origin then ownMakerText x.1 else lateMakerText x.1 m.entry.name (Adapter.turnOf links nodes d.raw m.entry)
       | none => "Flowtract could not follow what " ++ x.1.shown ++ " uses to its end")
 
 /-- **What a node uses is not made after it, nor at an undeclared time, by the project itself.** An external contract states what an object is; it does not state that the object is there before the node
 runs. Where the artifact shows that the project makes the object, this has to follow from the declared dependencies.
 
-題名: 断る理由が無ければ、読み終えたどのノードの使うことになりうる関数、手続き、モデル、ビューについても、それを作りうるプロジェクトのどの要素も、そのノードより先に終わる
+題名: 断る理由が無ければ、読み終えたどのノードの使うことになりうる関数、手続き、モデル、ビューについても、それを作りうるプロジェクトのどの要素も、そのノードより先に終わるか、そのノード自身であって、作る文が、使う文より前にある
 
-「使うことになりうるもの」は、使う関数の本体や、読むビューが、また使うものを含む。深さは問わない（`Adapter.Uses`）。
+「使うことになりうるもの」は、使う関数の本体や、読むビューが、また使うものを含む。深さは問わない（`Adapter.Uses`）。文の前後は、実行の種類ごとの、送る順による（`Adapter.MadeFirst`）。
 
 述べていないこと: 作りうることが文字列から分からない要素（`Adapter.Writer.unclear`）と、プロジェクトの外の誰かが、それを変えないこと。先に作られるものが、契約の述べるとおりのものであること。
 
@@ -3212,7 +3219,7 @@ runs. Where the artifact shows that the project makes the object, this has to fo
 * `x` — 作り手。例: `CREATE OR REPLACE MODEL p.ml.churn` を送る操作 -/
 theorem makers_ordered {writers : List Adapter.Writer} {nodes : List RawNode} {done : List Done} (h : makerFault? writers nodes done = none) {d : Done} (hd : d ∈ done)
     {o : Adapter.Made} (ho : Adapter.Uses (makersOf writers nodes done) (d.usesNow nodes done) o) {x : Adapter.Maker} (hx : x ∈ makersOf writers nodes done) (hm : x.Makes o) :
-    Adapter.Before nodes d.raw x :=
+    Adapter.Before nodes d.raw x ∨ (x.entry.name = d.raw.origin ∧ Adapter.MadeFirst (makersOf writers nodes done) d.raw (answersOf done d.raw.name) (d.usesNow nodes done) x o) :=
   Adapter.makers_before (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 h).2 d hd)) Adapter.makers_lists ho hx hm
 
 /-! ### Readings of an input at different moments

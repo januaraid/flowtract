@@ -1119,10 +1119,10 @@ theorem step_answered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 
 /-- **No object the closure uses is made by the project after the node, or at an undeclared time.**
 
-題名: 渡された変換では、閉包のノードが使うことになりうる関数、手続き、モデル、ビューを、成果物のある要素が作るか、変えるか、消しうるなら、宣言された依存から、その要素はノードより先に終わる
+題名: 渡された変換では、閉包のノードが使うことになりうる関数、手続き、モデル、ビューを、成果物のある要素が作るか、変えるか、消しうるなら、宣言された依存から、その要素はノードより先に終わるか、その要素はノード自身で、作る文は、使う文より前にある
 
 直接に使うものは、契約が答えた関数、手続き、モデルと、SQL の字面が挙げるものと、読むビューである（`Done.usesNow`）。使う関数の本体や、ビューが、また使うものも、深さを問わずに数える（`Adapter.Uses`）。作りうることは、
-探し方によらずに述べてある（`Adapter.Maker.Makes`）。作り手には、成果物のどの要素も、どのノードも在る（`Adapter.makers_cover`）。
+探し方によらずに述べてある（`Adapter.Maker.Makes`）。ノード自身の文の前後は、実行の種類ごとに、送る順で比べる。本体が読まれない関数の定義も、前後の処理も、同じである（`Adapter.MadeFirst`）。作り手には、成果物のどの要素も、どのノードも在る（`Adapter.makers_cover`）。
 
 述べていないこと: 手続きを呼ぶ要素や、実行時に文を作る要素のように、することのすべては文字列に無いもの（`Adapter.Writer.unclear`）。これは、使うものとともに、外部で確認する前提に挙げる（`step_told`）。
 プロジェクトの外の変更。先に作られるものが、契約のとおりであること。
@@ -1141,7 +1141,8 @@ theorem step_answered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
 theorem step_makers {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
       ∀ e ∈ done, ∀ o, Adapter.Uses (makersOf f.static.report.reading.writers f.static.content.nodes done) (e.usesNow f.static.content.nodes done) o →
-        ∀ x ∈ makersOf f.static.report.reading.writers f.static.content.nodes done, x.Makes o → Adapter.Before f.static.content.nodes e.raw x := by
+        ∀ x ∈ makersOf f.static.report.reading.writers f.static.content.nodes done, x.Makes o → Adapter.Before f.static.content.nodes e.raw x ∨
+          (x.entry.name = e.raw.origin ∧ Adapter.MadeFirst (makersOf f.static.report.reading.writers f.static.content.nodes done) e.raw (answersOf done e.raw.name) (e.usesNow f.static.content.nodes done) x o) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   exact ⟨f, ds, done, hf.report, hds, hd, fun e he o ho x hx hm => makers_ordered hd.ordered he ho hx hm⟩
 
