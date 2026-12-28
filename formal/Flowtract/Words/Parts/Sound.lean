@@ -13,29 +13,49 @@ namespace Flowtract.Words
 /-! ## Who makes what a node uses (`Adapter.Makers`) -/
 
 reading_noun soMade : "使うもの"
-  note "ノードの SQL が使う関数、手続き、モデル。" := Adapter.Made
+  note "ノードの使う関数、手続き、モデル、ビュー。使った時に評価されるもの。" := Adapter.Made
+reading_noun soMaker : "作り手"
+  note "成果物の要素か、ノード。送る SQL と、作るものを使うと使うことになるものを持つ。" := Adapter.Maker
 reading_phrase soMadeName (o : Adapter.Made) : "{o}の名前" := o.name
-reading_phrase soMadeWord (o : Adapter.Made) (w : Adapter.Word) : "{w}が、{o}の種類のものの名前の前に書く語かどうか" note "モデルなら MODEL、ほかは FUNCTION か PROCEDURE。" := o.word w
+reading_phrase soModel (n : String) : "モデル{n}" := Adapter.Made.model n
+reading_phrase soRoutine (n : String) : "関数か手続き{n}" := Adapter.Made.routine n
+reading_phrase soView (n : String) : "ビュー{n}" := Adapter.Made.view n
+reading_phrase soMadeWord (o : Adapter.Made) (w : Adapter.Word) : "{w}が、{o}の種類のものの名前の前に書く語かどうか" note "モデルなら MODEL、関数と手続きなら FUNCTION か PROCEDURE。" := o.word w
 reading_phrase soMadeNamed (o : Adapter.Made) (n : String) : "書かれた名前{n}が、{o}を指しうるかどうか"
   note "プロジェクトか、データセットまでを省いた名前も、指しうるとする。大文字と小文字は区別しない。" := o.named n
-reading_phrase soOnlyUsed (ws : List Adapter.Word) : "近い順に並べた前の語{ws}から、続く名前のものが使われるだけか、列や別名だと分かるかどうか" := Adapter.onlyUsed ws
-reading_phrase soPastIf (ws : List Adapter.Word) : "語の並び{ws}から、初めの IF、NOT、EXISTS を除いた残り" := Adapter.pastIf ws
-reading_phrase soMakes (x : Adapter.Writer) (o : Adapter.Made) : "{x}の SQL のどこかで、{o}を作るか、変えるか、消しうるかどうか"
-  note "使われるだけだと分からない所の名前を、どれも数える。" := x.makes o
-reading_phrase soSettled (ns : List Adapter.RawNode) (n : Adapter.RawNode) (x : Adapter.Writer) : "{x}と{n}のどちらが先に動くかが、プロジェクトのノード{ns}の宣言された依存から決まるか、同じノードのものかどうか"
-  note "どのモデルよりも先か後に動く要素（dbt の on-run-start と on-run-end）は、決まっているとする。" := Adapter.settledOrder ns n x
-reading_phrase soScanned (xs : List Adapter.Writer) : "要素{xs}と、それぞれの SQL の語の並び" := Adapter.scanned xs
-reading_phrase soUnordered (xs : Adapter.Scanned) (ns : List Adapter.RawNode) (n : Adapter.RawNode) (os : List Adapter.Made) :
-    "{n}の使う{os}のうち、{xs}のどれかが作りえて、どちらが先かが{ns}の依存から決まらないものと、その要素の名前" note "無ければ値なし。" := Adapter.unorderedMaker? xs ns n os
-reading_phrase soObjects (d : Translate.Done) : "{d}の使う関数、手続き、モデルの一覧" note "契約が答えたものと、SQL の字面が挙げるもの。" := d.objects
+reading_phrase soEntry (x : Adapter.Maker) : "{x}の要素" := x.entry
+reading_phrase soLists (x : Adapter.Maker) : "{x}の SQL の語の並び" := x.lists
+reading_phrase soMakerUses (x : Adapter.Maker) : "{x}の作るものを使うと、使うことになるもの" := x.uses
+reading_phrase soWordLists (x : Adapter.Writer) : "{x}の SQL の語の並びの一覧" note "モデル、関数、手続き、データセットに関わる語を含むもの。" := x.wordLists
+reading_phrase soMakes (x : Adapter.Maker) (o : Adapter.Made) : "{x}が、{o}を作るか、変えるか、消しうること"
+  note "使われるだけだと分からない所に書かれた名前を、どれも数える。ツールの作る文が定義するもの、データセットを中のものごと変える文、ビューのノード自身も数える。" := x.Makes o
+reading_phrase soUses (ms : List Adapter.Maker) (own : List Adapter.Made) (o : Adapter.Made) : "{own}を直接に使うものが、{ms}の作るものを通して、{o}を使うことになりうること"
+  note "使う関数の本体や、読むビューが、また使うものを、深さを問わずに数える。" := Adapter.Uses ms own o
+reading_phrase soBefore (ns : List Adapter.RawNode) (n : Adapter.RawNode) (x : Adapter.Maker) : "プロジェクトのノード{ns}の宣言された依存から、{x}の処理が、{n}より先に終わるか、そのノード自身のものだと分かること"
+  note "どのモデルよりも先に動く要素（dbt の on-run-start）は、先に終わるとする。" := Adapter.Before ns n x
+reading_phrase soMakers (ws : List Adapter.Writer) (ns : List Adapter.RawNode) (k : String → List Adapter.Made) : "成果物の要素{ws}と、ノード{ns}（使うものとして{k}を加える）を合わせた、作り手の一覧"
+  note "加えるものは、変換が知った、契約の答えたものである。" := Adapter.makers ws ns k
+reading_phrase soViewNames (ns : List Adapter.RawNode) : "{ns}のうちビューのものの名前" := Adapter.viewNames ns
+reading_phrase soUsesOf (n : Adapter.RawNode) (v : Std.HashSet String) (k : String → List Adapter.Made) : "{n}が直接に使うもの（{k}と、{v}にあるビューを含む）"
+  note "SQL の字面が挙げるものと、変換が知ったものと、読むビュー。" := n.usesOf v k
+reading_phrase soUnclear (x : Adapter.Writer) : "{x}のすることの中に、文字列からは分からないものがありうるかどうか" note "実行時に作る文、手続きの呼び出し、成果物に無い文など。" := x.unclear
+reading_phrase soAllBefore (ns : List Adapter.RawNode) (k : Nat) (s : List String) : "{s}と、それらがノード{ns}の依存を{k}段までたどって待つものの名前" := Adapter.allBefore ns k s
+reading_phrase soHidden (n : Adapter.RawNode) (ts : List String) (os : List Adapter.Made) (es : List String) : "要素{es}が、{n}の使う{os}かテーブル{ts}を変えうるという警告" := Adapter.hiddenWarning n ts os es
+reading_phrase soMakerWarnings (ws : List Adapter.Writer) (ss : List String) (ns : List Adapter.RawNode) : "ノード{ns}の使うものとテーブルを、待たない要素{ws}が作るか書くことについての警告の一覧（外部の入力テーブルは{ss}）" := Adapter.makerWarnings ws ss ns
+reading_phrase soLate {ms : List Adapter.Maker} (m : Adapter.Index ms) (ns : List Adapter.RawNode) (n : Adapter.RawNode) (os : List Adapter.Made) :
+    "{os}を使う{n}が使うことになりうるもののうち、作り手のどれかが先に終わると、{ns}の依存から決まらないものと、その作り手（表{m}で探す）" note "無ければ値なし。" := Adapter.lateMaker? m ns n os
+reading_phrase soDoneUses (ns : List Adapter.RawNode) (ds : List Translate.Done) (d : Translate.Done) : "プロジェクトのノード{ns}と、読み終えたノード{ds}のもとで、{d}が直接に使うもの"
+  note "契約が答えたもの、SQL の字面が挙げるもの、読むビュー。" := d.usesNow ns ds
+reading_phrase soMakersOf (ws : List Adapter.Writer) (ns : List Adapter.RawNode) (ds : List Translate.Done) : "成果物の要素{ws}と、ノード{ns}を合わせた、作り手の一覧（読み終えたノード{ds}について契約が答えたものを含む）" := Translate.makersOf ws ns ds
 reading_phrase soMakerFault (xs : List Adapter.Writer) (ns : List Adapter.RawNode) (ds : List Translate.Done) :
-    "ノード{ds}の使うものを、成果物の要素{xs}のどれかが、{ns}の依存から順の決まらないときに作りうるための、断る理由" note "無ければ値なし。" := Translate.makerFault? xs ns ds
+    "ノード{ds}の使うことになりうるものを、成果物の要素{xs}のどれかが作りえて、先に終わると{ns}の依存から決まらないための、断る理由" note "無ければ値なし。" := Translate.makerFault? xs ns ds
 
-reading_names Flowtract.Adapter.Writer.makes_named : "x" => "要素", "text" => "SQLの文字列", "o" => "使うもの", "a" => "前の語の並び", "b" => "後の語の並び", "w" => "種類の語", "n" => "書かれた名前", "r" => "名前の後の語"
-reading_names Flowtract.Adapter.makers_settled : "writers" => "成果物の要素", "nodes" => "プロジェクトのノード", "n" => "使うノード", "os" => "使うものの一覧", "o" => "使うもの", "x" => "要素"
-reading_names Flowtract.Translate.makers_ordered : "writers" => "成果物の要素", "nodes" => "プロジェクトのノード", "done" => "読み終えたノード", "d" => "使うノード", "o" => "使うもの", "x" => "要素"
+reading_names Flowtract.Adapter.makers_before : "ms" => "作り手", "m" => "作り手の表", "nodes" => "プロジェクトのノード", "n" => "使うノード", "own" => "直接使うもの", "o" => "使うもの", "x" => "作り手の一つ"
+reading_names Flowtract.Adapter.makers_cover : "writers" => "成果物の要素", "nodes" => "プロジェクトのノード", "known" => "契約の答えたもの", "w" => "要素", "x" => "作り手の一つ", "n" => "ノード", "f" => "関数の名前"
+reading_names Flowtract.Adapter.hidden_named : "writers" => "成果物の要素", "sources" => "外部の入力テーブル", "nodes" => "プロジェクトのノード", "n" => "使うノード", "x" => "要素", "os" => "使うもの", "es" => "挙げる要素の名前"
+reading_names Flowtract.Translate.makers_ordered : "writers" => "成果物の要素", "nodes" => "プロジェクトのノード", "done" => "読み終えたノード", "d" => "使うノード", "o" => "使うもの", "x" => "作り手の一つ"
 reading_names Flowtract.Translate.step_makers : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード",
-  "e" => "使うノード", "o" => "使うもの", "x" => "要素"
+  "e" => "使うノード", "o" => "使うもの", "x" => "作り手の一つ"
 
 /-! ## The order of the columns of a call (`Tree.Placed`) -/
 

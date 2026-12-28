@@ -920,8 +920,8 @@ example :
     let create := "create table if not exists p.l.runs (a int64)"
     let insert := "insert into p.l.runs (a) values (1)"
     let node (n hook : String) : RawNode := { name := n, aliases := [], kind := .table, compiledSql := "", declaredDeps := [], runs := .always [[.main, .sql .after hook]] }
-    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false, []⟩, ⟨"p.m.b", [insert], false, false, false, []⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
-      (besideNodes [] [] [⟨"start", [create], false, true, false, []⟩, ⟨"p.m.b", [insert], false, false, false, []⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
+    (besideNodes [] [] [⟨"p.m.a", [create], false, false, false, [], [], []⟩, ⟨"p.m.b", [insert], false, false, false, [], [], []⟩] [node "p.m.a" create, node "p.m.b" insert]).map (·.shared) = [["p.l.runs"], []] ∧
+      (besideNodes [] [] [⟨"start", [create], false, true, false, [], [], []⟩, ⟨"p.m.b", [insert], false, false, false, [], [], []⟩] [node "p.m.b" insert]).map (·.shared) = [[]] := by
   decide +kernel
 
 /-- 意味: `besideNodes` が依存先に加えたテーブルのうち、ソースに無いものを、外部の入力に加えたもの。 -/

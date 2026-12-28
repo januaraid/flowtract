@@ -126,16 +126,16 @@ def byName (fns : List String) (n : Nat) (sql : String) : Bool :=
     l.ok && l.opened.isEmpty && l.found = n && (!l.here.calls || l.here.named)
 
 mutual
-/-- 意味: 答えの中の、どの深さにあるものも含めた、構造体を作る式のすべて。 -/
-def structsOf : Msg → List Msg
-  | .mk t fs => (if t = "googlesql.ResolvedMakeStructProto" then [.mk t fs] else []) ++ structsOfF fs
-def structsOfF : List (String × List Val) → List Msg
+/-- 意味: 答えの中の、どの深さにあるものも含めた、型 `k` のメッセージのすべて。例: 構造体を作る式。 -/
+def messagesOf (k : String) : Msg → List Msg
+  | .mk t fs => (if t = k then [.mk t fs] else []) ++ messagesOfF k fs
+def messagesOfF (k : String) : List (String × List Val) → List Msg
   | [] => []
-  | (_, vs) :: rest => structsOfV vs ++ structsOfF rest
-def structsOfV : List Val → List Msg
+  | (_, vs) :: rest => messagesOfV k vs ++ messagesOfF k rest
+def messagesOfV (k : String) : List Val → List Msg
   | [] => []
-  | .msg m :: vs => structsOf m ++ structsOfV vs
-  | _ :: vs => structsOfV vs
+  | .msg m :: vs => messagesOf k m ++ messagesOfV k vs
+  | _ :: vs => messagesOfV k vs
 end
 
 /-- 意味: 列（`ResolvedColumnProto`）の名前。小文字にそろえる。 -/
@@ -161,13 +161,31 @@ def fieldNames (s : Msg) : List (List String) :=
     | _ => []
   (List.range (max named.length columns.length)).map fun i => named.getD i [] ++ columns.getD i []
 
-/-- **No operator is named here.** Whatever hands on the columns of a call without listing them (a range variable, PIVOT, UNPIVOT) keeps their names, and the order of the call can
-be seen in a struct only if two of them are in it. So a struct with two such names is refused, also one the author wrote field by field.
+/-- 意味: 列（`ResolvedColumnProto`）の番号。 -/
+def columnNumber (m : Msg) : Option Int := match m.get? "column_id" with
+  | some [.int i] => some i
+  | _ => none
 
-意味: 答え `m` の中に、呼び出し `c` の結果の 2 つ以上の列の名前を要素に持つ構造体を作る式があること。その要素の順序は、結果の列の順序でありうる。 -/
+/-- 意味: `WITH` の問い合わせの結果を読む走査の、列の番号のすべて。そのような走査は、読むたびに新しい番号の列を、問い合わせの SELECT に書かれた順に作る。 -/
+def writtenOrder (m : Msg) : List Int := (messagesOf "googlesql.ResolvedWithRefScanProto" m).flatMap fun r =>
+  ((((oneMsg r "parent").bind (·.get? "column_list")).getD []).filterMap fun | .msg c => columnNumber c | _ => none)
+
+/-- 意味: 構造体を作る式 `s` の要素ごとに、番号が `ids` にある列そのものであること。 -/
+def plainFields (ids : List Int) (s : Msg) : List Bool := ((s.get? "field_list").getD []).map fun
+  | .msg e => ((oneMsg e "resolved_column_ref_node").bind (oneMsg · "column") |>.bind columnNumber).any ids.contains
+  | _ => false
+
+/-- **No operator is named here.** Whatever hands on the columns of a call without listing them (a range variable, PIVOT, UNPIVOT) keeps their names, and the order of the call can
+be seen in a struct only if two of them are in it. So a struct with two such names is refused, also one the author wrote field by field. Only a column of a `WITH` query does not count: where a
+statement shows no star of the call (`byName`), the select list of that query, and so the order of its columns, is written by the author.
+
+意味: 答え `m` の中に、呼び出し `c` の結果の 2 つ以上の列の名前を要素に持つ構造体を作る式があること。その要素の順序は、結果の列の順序でありうる。`WITH` の問い合わせの結果の列は数えない。その順序は、書いた人の SELECT が決める。 -/
 def wholeRow (m c : Msg) : Bool := match scanColumns c with
   | none => true
-  | some cols => (structsOf m).any fun s => 2 ≤ ((fieldNames s).filter fun l => l.any cols.contains).length
+  | some cols =>
+    let ids := writtenOrder m
+    (messagesOf "googlesql.ResolvedMakeStructProto" m).any fun s =>
+      2 ≤ (((fieldNames s).zipIdx).filter fun l => l.1.any cols.contains && !(plainFields ids s)[l.2]?.getD false).length
 
 /-! ## Cases -/
 

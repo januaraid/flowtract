@@ -80,12 +80,15 @@ def starts (within : Bool) : List Word → List (List Word)
   | [] => []
   | w :: ws => (if within then [] else [w :: ws]) ++ starts (w == .sign '.' || w.is "into" || w.is "insert" || w.is "table" || w.is "exists") ws
 
-/-- 意味: 文字列が、括弧を続けて書く名前（関数か手続きの呼び出しの形）の、書かれたとおりの全体。先頭の `SAFE.` は除く。
-例: `` `p.d`.f(x) `` では `p.d.f`。 -/
-def calledPaths (s : String) : List String :=
-  (starts false (wordsOf s)).filterMap fun ws => match pathAt ws with
+/-- 意味: 語の並びが、括弧を続けて書く名前（`calledPaths`）。 -/
+abbrev callsOf (ws : List Word) : List String :=
+  (starts false ws).filterMap fun ws => match pathAt ws with
     | some (n, .sign '(' :: _) => some (if n.toLower.startsWith "safe." then (n.drop 5).toString else n)
     | _ => none
+
+/-- 意味: 文字列が、括弧を続けて書く名前（関数か手続きの呼び出しの形）の、書かれたとおりの全体。先頭の `SAFE.` は除く。
+例: `` `p.d`.f(x) `` では `p.d.f`。 -/
+def calledPaths (s : String) : List String := callsOf (wordsOf s)
 
 /-! ## Which functions a text defines -/
 
