@@ -208,7 +208,7 @@ def numbers? (v : String) : Option (Nat × Nat × Nat) :=
   | [some a, some b, some c] => some (a, b, c)
   | _ => none
 
-/-- 意味: 1.4.8 より新しい版の文書であること（ES 102-132）。古い版では、更新の前後にも `preOps` と `postOps` を送る。 -/
+/-- 意味: 1.4.8 より新しい版の文書であること（ES 102-132）。古い版では、更新の前後には、代わりに `preOps` と `postOps` を送る。 -/
 def modern (v : Nat × Nat × Nat) : Bool := 1 < v.1 || (v.1 == 1 && (4 < v.2.1 || (v.2.1 == 4 && 8 < v.2.2)))
 
 /-- 意味: 前後の文の間に、本体の文を置いて、空の文を除いたもの（ES 142-154、QT 93-114）。何も残らなければ、ジョブは無い。 -/
@@ -219,7 +219,7 @@ def job (dataset : Option String) (before main after : List String) : List Job :
 
 /-- **What is sent for an entry of `tables`** (ES 134-233). Everything is one job, without a transaction.
 
-意味: 版 `version` の文書の `tables` の要素 `t` について送るもの。`found` は、名前の下に見たもの、`missing` は、対象のデータセットが無く、このアクションが、そこに書く最初のものであること（RUN 698-781、QT 144-152）、`suffix` は、途中のテーブルの名前のためにツールが作る文字列。
+意味: 版 `version` の文書の `tables` の要素 `t` について送るもの。`found` は、名前の下に見たもの、`missing` は、対象のデータセットが無く、このアクションの文が、データセットを作る文と一緒に送られること（RUN 698-781、QT 144-152）。そこに書く最初のものと、それが失敗したときは、待っていた次のもの、`suffix` は、途中のテーブルの名前のためにツールが作る文字列。
 
 例: ビューが見えた通常のテーブルでは、`preOps`、`drop view if exists`、`create or replace table`、`postOps` の順の、1 つのジョブ。 -/
 def ofTable (version : String) (t : Json) (found : Found) (asked : Asked) (missing : Bool) (suffix : String) : Answer :=

@@ -85,11 +85,11 @@ def materializedExpiration : Never :=
 
 /-- After the run the tool sends the descriptions and policy tags of columns with the schema, in one call. For a materialized view BigQuery refuses it: the view is made, the action fails, and what waits for it does not run. -/
 def materializedColumns : Never :=
-  { reason := "actionDescriptor.columns (descriptions or policy tags of columns) on a materialized view: the tool sends them after it has made the view, BigQuery refuses the change of the schema, and the action fails. Leave the columns out, or make the action a table"
+  { reason := "an entry in actionDescriptor.columns on a materialized view, whatever it says of the column (a description, policy tags, or only tags or a display name): after it has made the view, the tool sends the schema with a description for every listed column, an empty one where none is written; BigQuery refuses the change of the schema, and the action fails. Leave the columns out, or make the action a table"
     kinds := ["materialized view"], by_ := .bigQuery
     ground := "BigQuery documents that single columns of a materialized view cannot have descriptions, and refuses the call that the tool makes"
     grounds := [.states "materialized-views-intro (limitations: descriptions for individual columns)", .source "cli/api/dbadapters/bigquery.ts (setMetadata)" Studied.Product.dataform.text,
-      .seen "2026-12-29, one call of tables.patch with a column description: Schema update for materialized views is not supported"] }
+      .seen "2026-12-29, one call each of tables.patch, with a column description and with an empty description on every column: Schema update for materialized views is not supported"] }
 
 /-- 意味: 論理ビューに書かれた、行の置き方の設定 `key` の規則。`clause` は、それが文に加える句。 -/
 def viewLayout (key clause : String) : Never :=

@@ -155,7 +155,7 @@ theorem update_jobs {version : String} {t : Json} {v} {name : String} (h : Taken
     (tableNode t).jobs ((tableNode t).destination columns) .incremental =
         some [scriptText (sent (texts t "incrementalPreOps") ++ d.statements ((tableNode t).destination columns) q ++ sent (texts t "incrementalPostOps"))] ∧
       ∃ main, ofTable version t found asked missing suffix = .jobs (job (if missing then home? t else none) (sent (texts t "incrementalPreOps")) main (sent (texts t "incrementalPostOps"))) ∧
-        RespeltAll (updateAuthors t name ("`staging_table_temp_" ++ suffix ++ "`")) main (d.statements { (tableNode t).destination columns with temp := "`staging_table_temp_" ++ suffix ++ "`" } q) := by
+        RespeltAll (updateAuthors t name ("`staging_table_temp_" ++ suffix ++ "`") columns) main (d.statements { (tableNode t).destination columns with temp := "`staging_table_temp_" ++ suffix ++ "`" } q) := by
   constructor
   · have hr : (tableNode t).runs.on .incremental = [scriptJob (texts t "incrementalPreOps") (texts t "incrementalPostOps")] := by
       have e : (tableNode t).runs = Adapter.Dataform.runsOf t := by unfold tableNode; dsimp only; rw [hk]; rfl

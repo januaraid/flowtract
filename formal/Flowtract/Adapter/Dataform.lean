@@ -50,7 +50,7 @@ document has no format version; the only identification of its form is
   version, so what guards the reading is the classification of every key: a document of
   another core version is read when every key is known and well-formed, with the warning
   "compatibility assumed, not confirmed" (`warnings`). One rule of the tool depends on the version: up to
-  1.4.8 it runs `preOps` and `postOps` around an update as well; an incremental table of such a document
+  1.4.8 it runs `preOps` and `postOps` around an update instead; an incremental table of such a document
   whose two pairs of lists differ is refused (`operationsByVersion`). Anything the rules do not know is
   unsupported or unusable as for the examined version. Confirmed with a real artifact is
   3.2.1 only. (That the number alone decides nothing is the owner's decision; that a
@@ -872,7 +872,7 @@ def plainProblems (t : Json) : List (String × String) :=
 /-- 意味: 列の記述（`actionDescriptor.columns`）の一覧。 -/
 def describedColumns (t : Json) : List Json := (((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []
 
-/-- 意味: マテリアライズドビューの列の記述。ツールは、ビューを作った後に、列の説明とポリシータグをスキーマと一緒に送り、BigQuery はそれを断る。 -/
+/-- 意味: マテリアライズドビューの列の記述。ツールは、ビューを作った後に、挙げられたどの列にも説明（書かれていなければ空の説明）を付けたスキーマを送り、BigQuery はそれを断る。 -/
 def describedProblems (t : Json) : List (String × String) :=
   if kindOf t = .materializedView ∧ describedColumns t ≠ [] then [Never.materializedColumns.on (toString (describedColumns t).length ++ " columns")] else []
 
@@ -1255,7 +1255,7 @@ def leadingNumbers (n : Nat) : List Char → List Nat
     else if c == '.' then n :: leadingNumbers 0 r else [n]
 
 /-- Whether the tool runs `incrementalPreOps` and `incrementalPostOps` for a document of this core
-version. Up to 1.4.8 it runs `preOps` and `postOps` around an update as well.
+version. Up to 1.4.8 it runs `preOps` and `postOps` around an update instead.
 
 意味: この版の文書について、既存のテーブルの更新の前後に `incrementalPreOps` と `incrementalPostOps` を実行すること。1.4.8 までの
 版では、更新の前後にも `preOps` と `postOps` を実行する。版が数として読めなければ偽。 -/
@@ -1465,13 +1465,13 @@ def actionPremises (fields : List Field) (t : Json) : List (String × String) :=
 
 /-- What was not confirmed about the statement that creates a materialized view.
 
+After the creation the tool sets the description and the labels in one call, with the schema as it has read it (`cli/api/dbadapters/bigquery.ts`, `setMetadata`, `addDescriptionToMetadata`). It writes into a field of the schema only where the action lists the
+column, and such a view is refused (`columns_fit`). BigQuery accepts the call with the unchanged schema (observed 2026-12-29, one run), so there is nothing to confirm about it.
+
 意味: マテリアライズドビューを作る文について、外で確認する事実。 -/
 def materializedPremises (t : Json) : List (String × String) :=
   if kindOf t = .materializedView then
-    [("materialized", "No object of another kind (a logical view, a table) exists under this name when the pipeline runs; whether BigQuery replaces it by a materialized view was not confirmed. BigQuery accepts the query for a materialized view.")] ++
-    -- The call carries the schema as it was read, also where no column is described.
-    if (((t.get? "actionDescriptor").bind (·.getStr? "description")).getD "" == "") && (((t.get? "actionDescriptor").bind (·.get? "bigqueryLabels")).getD (.obj [])).fields.isEmpty then [] else
-      [("actionDescriptor", "The description and the labels are sent after the creation, in one call with the unchanged schema of the view; BigQuery accepts this call for a materialized view.")]
+    [("materialized", "No object of another kind (a logical view, a table) exists under this name when the pipeline runs; whether BigQuery replaces it by a materialized view was not confirmed. BigQuery accepts the query for a materialized view.")]
   else []
 
 /-- The documentation of column-level security names tables only and leaves open what happens to a tag on a column of a view.

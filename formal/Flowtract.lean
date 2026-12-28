@@ -409,6 +409,8 @@ import Flowtract.Whole.Slice
 import Flowtract.Whole.Occurs
 import Flowtract.Whole.SentJobs
 import Flowtract.Whole.SentJob
+import Flowtract.Whole.Renamed
+import Flowtract.Whole.Reordered
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review
