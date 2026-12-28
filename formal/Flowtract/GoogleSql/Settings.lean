@@ -81,7 +81,7 @@ def earlierText (t : String) : String :=
 
 /-- 意味: パイプラインが読むだけのテーブル `t` の外部キー `k` の指す、やはり読むだけのテーブル `p` の行が、期限で消えうるときの、外部で確認する前提の文。 -/
 def agedText (t : String) (k : TableKey) (p : String) : String :=
-  "The table " ++ t ++ " can have " ++ k.shown ++ ", and rows of " ++ p ++ " go when they reach an expiration that is declared for it. The pipeline only reads both tables. BigQuery may take a row of " ++ p ++ " that has gone to be there still, because it relies on the key. \
+  "The table " ++ t ++ " can have " ++ k.shown ++ ", and rows of " ++ p ++ " go when they reach an expiration that is declared for it. No SQL of the pipeline writes either table. BigQuery may take a row of " ++ p ++ " that has gone to be there still, because it relies on the key. \
       Confirm outside that no row of " ++ p ++ " to which a row of " ++ t ++ " refers reaches its expiration before or while the pipeline runs."
 
 /-- 意味: テーブル `t` のキー `k` に、ノードの文が頼りうるのに、読む前に確かめたと言えないために、変換を断る理由の文。 -/

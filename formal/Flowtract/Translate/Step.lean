@@ -2352,26 +2352,35 @@ def keysMet (done : List Done) : List (String × GoogleSql.TableKey) :=
 /-- 意味: ノード `d` が読むか書くテーブルのすべて。ビューを通して読むものも含む。 -/
 def Done.nears (done : List Done) (d : Done) : List String := d.meets done ++ d.leaves.map (·.name)
 
-/-- BigQuery can rely on a key only where it reads the table of the key and, for a foreign key, the table it refers to.
+/-- BigQuery can rely on a key only where it reads the table of the key and, for a foreign key, the table it refers to. A node that only writes the table is counted too: that is more than is needed.
 
-意味: ノード `d` の文が、テーブル `t` のキー `k` に頼りうること。`near` は、`d` が読むか書くテーブル。`t` と、キーの指すテーブルの、両方がそこにあり、`t` の行を読む。`t` に書くだけなら（`Done.leavesUnread`）、頼らない。 -/
-def Done.leansOn (done : List Done) (d : Done) (near : List String) (t : String) (k : GoogleSql.TableKey) : Bool :=
-  near.contains t && k.refers.all (near.contains ·.1) && !(d.writesTo t && d.leavesUnread done t)
+意味: `near` のテーブルを読むか書くノードの文が、テーブル `t` のキー `k` に頼りうること。`t` と、キーの指すテーブルの、両方がそこにあること。`t` に書くだけのノードも、数える。 -/
+def leansOn (near : List String) (t : String) (k : GoogleSql.TableKey) : Bool :=
+  near.contains t && k.refers.all (near.contains ·.1)
 
 /-- 意味: 読むだけのノード `d` が、テーブル `t` のキー `k` を、最初の文の前に確かめること（`RawNode.readKeys`）。`t` も、キーの指すテーブルも、名前で読み、書かない。 -/
 def Done.asksFirst (d : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
-  d.raw.readKeys.contains (t, k) && !d.writesTo t && d.tables.any (·.table == t) && k.refers.all fun r => !d.writesTo r.1 && d.tables.any (·.table == r.1)
+  d.raw.readKeys.contains (t, k) && d.tables.any (·.table == t) && k.refers.all fun r => !d.writesTo r.1 && d.tables.any (·.table == r.1)
 
-/-- **The last word on a key before a reading.** The nodes are given from the reader back to the first one. A node that writes both tables checks at its end the rows that are there then. Rows of the table referred to that expired before in the same script are not
-covered by what is proved of it (`GoogleSql.Tree.Firm`).
+/-- Rows of the table referred to that expired before in the same script are not covered by what is proved of a script (`GoogleSql.Tree.Firm`).
 
-意味: 読むノードから前へさかのぼって、テーブル `t` を最後に書いたノードが、どの実行でも、行がキー `k` を守ることを確かめるか（`Done.asks`）、そのノードの残す `t` に `k` が在りえず（`Done.barsKey`）、その後のどのノードも、キーの指すテーブルを書かないこと。
-最後に書いたノードが、行が期限で消えうるもの（`ages`）として、指すテーブルも書くときは「いいえ」。`t` が、ほかの要素も書く、どのノードのものでもないテーブルのときも「いいえ」。 -/
+意味: テーブル `t` を書くノード `d` のスクリプトで、証明したこと（`HoldsMeanwhile`）が、`t` のキー `k` に及ぶこと。行が期限で消えうるもの（`ages`）として、指すテーブルも書くときは「いいえ」。`t` が、ほかの要素も書く、どのノードのものでもないテーブルのときも「いいえ」。 -/
+def Done.reaches (ages : String → Bool) (d : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
+  !(d.raw.beside.contains t && d.raw.rewritten.contains t) && k.refers.all fun r => !(ages r.1 && d.writesTo r.1)
+
+/-- **The last word on a key before a reading.** The nodes are given from the one before the reader back to the first one.
+
+意味: 前へさかのぼって、テーブル `t` を最後に書いたノードが、どの実行でも、終わりに、行がキー `k` を守ることを確かめ（`Done.asks`、`Done.reaches`）るか、そのノードの残す `t` に `k` が在りえず（`Done.barsKey`）、その後のどのノードも、キーの指すテーブルを書かないこと。 -/
 def askedLast (ages : String → Bool) (t : String) (k : GoogleSql.TableKey) : List Done → Bool
   | [] => false
   | a :: before =>
-    if a.writesTo t then a.barsKey t k || (a.asks t k && !(a.raw.beside.contains t && a.raw.rewritten.contains t) && k.refers.all fun r => !(ages r.1 && a.writesTo r.1))
+    if a.writesTo t then a.barsKey t k || (a.asks t k && a.reaches ages t k)
     else (k.refers.all fun r => !a.writesTo r.1) && askedLast ages t k before
+
+/-- 意味: ノード `e` の文が、テーブル `t` のキー `k` に頼りうるどの所でも、キーを確かめてあること。`before` は、`e` より前のノード。`e` が `t` を書くなら、`e` のスクリプトが、破りうる文のたびに確かめる。
+書かないなら、最初の文の前に自分で確かめる（`Done.asksFirst`）か、前のノードが確かめてあり（`askedLast`）、`e` も、キーの指すテーブルを書かない。 -/
+def keyAsked (ages : String → Bool) (before : List Done) (e : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
+  if e.writesTo t then e.reaches ages t k else e.asksFirst t k || (k.refers.all (fun r => !e.writesTo r.1) && askedLast ages t k before.reverse)
 
 /-- 意味: テーブル `t` を、パイプラインの SQL が書くか、キー `k` の指すテーブルを、パイプラインが作ること。どちらでもなければ、キーは、外部の入力についてのものである。 -/
 def pipelined (done : List Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
@@ -2384,7 +2393,7 @@ def looseKey? (done : List Done) : Option (String × String × String) :=
   let rows := (done.map fun d => (d, d.nears done)).zipIdx
   let ages := agesIn done
   (keysMet done).findSome? fun (t, k) => if !pipelined done t k then none else
-    (rows.find? fun x => !x.1.1.asksFirst t k && !askedLast ages t k (done.take (x.2 + 1)).reverse && x.1.1.leansOn done x.1.2 t k).map fun x => (x.1.1.raw.name, "a declared key", GoogleSql.looseText t k)
+    (rows.find? fun x => !keyAsked ages (done.take x.2) x.1.1 t k && leansOn x.1.2 t k).map fun x => (x.1.1.raw.name, "a declared key", GoogleSql.looseText t k)
 
 /-- 意味: ノードのキーのために、変換を断る理由（ノード、見出し、文）。文が加える外部キー（`referenceFault?`）、強制される契約の外部キー（`contractKey?`）、引き継いだキーの列を変える文（`movedKey?`）、別のプロジェクトへ引き継ぐ外部キー（`strandedKey?`）、行が守ることを確かめられないキー（`strayKey?`、`lateKey?`、`hiddenKey?`、`referredKey?`、`looseKey?`）を調べる。無ければ「なし」。 -/
 def keyFault? (done : List Done) : Option (String × String × String) :=
@@ -2397,7 +2406,7 @@ def keyFault? (done : List Done) : Option (String × String × String) :=
 意味: パイプラインが読むだけのテーブルに在りうる外部キーのうち、指すテーブルも読むだけで、その行が期限で消ええて、どれかのノードが両方のテーブルを読むもの。ノードと、前提の文の組。 -/
 def agedPremises (done : List Done) : List (String × String) :=
   (keysMet done).filterMap fun (t, k) => k.refers.bind fun r => if pipelined done t k || !agesIn done r.1 then none else
-    (done.find? fun d => d.leansOn done (d.nears done) t k).map fun d => (d.raw.name, GoogleSql.agedText t k r.1)
+    (done.find? fun d => leansOn (d.nears done) t k).map fun d => (d.raw.name, GoogleSql.agedText t k r.1)
 
 /-- That the rows satisfy a key is checked in the model after the statements that add or change rows (`GoogleSql.Tree.Scope.keyChecks`), also for a key that some entry of the project declares and
 that can be there before the first statement (`Adapter.RawNode.known`). **What the SQL of the pipeline writes is always checked there, and refused where it cannot be** (`GoogleSql.Tree.Scope.unseenRefs`,

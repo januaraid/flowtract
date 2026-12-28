@@ -186,19 +186,30 @@ theorem chosen_reads {D : Decls} {cs : List ContractDecl} (hD : D.externs = exte
 
 /-! ## Every reading -/
 
-theorem askedLast_ok {ages : String → Bool} {t : String} {k : TableKey} : ∀ {ds : List Done}, askedLast ages t k ds = true → ∃ later a earlier, ds = later ++ a :: earlier ∧ a.writesTo t = true ∧
-    (a.barsKey t k = true ∨ (a.asks t k = true ∧ (t ∈ a.raw.beside → t ∉ a.raw.rewritten) ∧ ∀ r, k.refers = some r → ages r.1 = true → a.writesTo r.1 = false)) ∧
-    ∀ x ∈ later, x.writesTo t = false ∧ ∀ r, k.refers = some r → x.writesTo r.1 = false
+theorem chosen_holds {D : Decls} {cs : List ContractDecl} (hD : D.externs = externs cs) {desk : String → Desk} {tables : List Schema.Table} {moved : List String} {raw : RawNode} {b : GoogleSql.Core.Branch} {w : Script}
+    (hc : Chosen desk tables moved raw b w) : HoldsMeanwhile D desk raw w := by
+  refine HoldsAlong.meanwhile hD ?_
+  cases hc with
+  | table | create | update | refresh => exact holds_along rfl rfl rfl rfl rfl
+  | first | again => exact holds_along rfl rfl rfl rfl rfl
+
+/-- 意味: 証明したこと（`HoldsMeanwhile`、`EndsMeanwhile`）が、ノード `a` の書くテーブル `t` のキー `k` に及ぶこと。`t` が前後の文の書くテーブルなら、ほかの要素が書かない。`done` のどれかから見て行が期限で消えうる参照先のテーブルを、`a` は書かない。 -/
+def InReach (done : List Done) (a : Done) (t : String) (k : TableKey) : Prop :=
+  (t ∈ a.raw.beside → t ∉ a.raw.rewritten) ∧ ∀ r, k.refers = some r → agesIn done r.1 = true → a.writesTo r.1 = false
+
+theorem reaches_ok {done : List Done} {a : Done} {t : String} {k : TableKey} (h : a.reaches (agesIn done) t k = true) : InReach done a t k := by
+  simp only [Done.reaches, Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, List.contains_eq_mem, decide_eq_false_iff_not, Option.all_eq_true] at h
+  exact ⟨fun hb => h.1.resolve_left fun hn => hn hb, fun r hr ha => (h.2 r hr).resolve_left (by rw [ha]; decide)⟩
+
+theorem askedLast_ok {done : List Done} {t : String} {k : TableKey} : ∀ {ds : List Done}, askedLast (agesIn done) t k ds = true → ∃ later a earlier, ds = later ++ a :: earlier ∧ a.writesTo t = true ∧
+    (a.barsKey t k = true ∨ (a.asks t k = true ∧ InReach done a t k)) ∧ ∀ x ∈ later, x.writesTo t = false ∧ ∀ r, k.refers = some r → x.writesTo r.1 = false
   | [], h => by cases h
   | a :: ds, h => by
     unfold askedLast at h
     split at h
     · rename_i hw
-      refine ⟨[], a, ds, rfl, hw, ?_, fun _ hx => absurd hx List.not_mem_nil⟩
-      rcases Bool.or_eq_true_iff.1 h with h | h
-      · exact .inl h
-      · simp only [Bool.and_eq_true, Bool.not_eq_true', Bool.and_eq_false_iff, List.contains_eq_mem, decide_eq_false_iff_not, Option.all_eq_true] at h
-        exact .inr ⟨h.1.1, fun hb => h.1.2.resolve_left fun hn => hn hb, fun r hr ha => (h.2 r hr).resolve_left (by rw [ha]; decide)⟩
+      refine ⟨[], a, ds, rfl, hw, (Bool.or_eq_true_iff.1 h).imp id fun h => ?_, fun _ hx => absurd hx List.not_mem_nil⟩
+      exact ⟨(Bool.and_eq_true_iff.1 h).1, reaches_ok (Bool.and_eq_true_iff.1 h).2⟩
     · rename_i hw
       obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
       obtain ⟨later, b, earlier, rfl, h3, h4, h5⟩ := askedLast_ok h2
@@ -211,12 +222,15 @@ theorem askedLast_ok {ages : String → Bool} {t : String} {k : TableKey} : ∀ 
 
 題名: パイプラインの書くテーブルに関わるキーは、それに頼りうるどの読み取りの前でも、行が守っているか、在りえないか、実行がそこまで進まない
 
-在りうるどのキー（`keysMet`）についても、また、それに頼りうるどのノード `e`（`Done.leansOn`）についても、次のどれかである。前提に挙げるだけ、という場合は無い。
+在りうるどのキー（`keysMet`）についても、また、それに頼りうるどのノード `e`（`leansOn`）についても、次のどれかである。前提に挙げるだけ、という場合は無い。
+* `e` が、キーのテーブルを書く。このとき、次のことが言えるのは、文から在ると数えるキーについてである（`Standing`。数えないキーは `step_keys_hold` に挙げてある）。`e` のどのスクリプトのどの文の前でも、行がどこで消えても、在るキーは守られている（`HoldsMeanwhile`）
 * `e` は、キーのテーブルも、指すテーブルも書かず、最初の文の前にキーを確かめる（`ReadsMeanwhile`）
-* `e` までで、キーのテーブルを最後に書いたノード `a` が、どの実行でも、行がどこで消えても、終わりに、キーを行が守ることを確かめてある（`EndsMeanwhile`）。その後のノードは、キーのテーブルも、指すテーブルも書かない。`a` が `e` であるとき、途中のどの文の前でもキーが守られていることは、`step_keys_meanwhile` が述べる
+* `e` は、どちらも書かず、`e` より前に、キーのテーブルを最後に書いたノード `a` が、どの実行でも、行がどこで消えても、終わりに、キーを行が守ることを確かめてある。`EndsMeanwhile` は、最初の確認を終えた状態から述べる。最初の確認から最後の文までは、`HoldsMeanwhile` が述べる。`a` と `e` の間のどのノードも、キーのテーブルも、指すテーブルも書かない
 * そのノード `a` の残すテーブルには、そのキーが在りえない（`Done.barsKey`）
 
-述べていないこと: BigQuery がキーに頼って返す結果が、キーが守られているときの、頼らない結果と同じであること。外部の入力だけについてのキー。パイプラインの外の誰かが、実行の間に書くこと。どのノードがどのテーブルを読み書きするかは、変換の記録（`Done`）による。
+述べていないこと: BigQuery がキーに頼って返す結果が、キーが守られているときの、頼らない結果と同じであること。パイプラインの SQL が書かず、パイプラインの作るテーブルも指さないキー（外部の入力と、契約の述べる処理だけが書くテーブルのもの）。パイプラインの外の誰かが、実行の間に書くこと。前の実行から残る行が主キーを守ること（外で確認する前提）。どのノードがどのテーブルを読み書きするかは、変換の記録（`Done`）による。
+仮定すること: どの実行にもエラーが許されないことと、確認の読むどの行にも列の値があること（`Expiring`。どちらも、成立した検証からはまだ導いていない。docs/completion-plan.md 5.17）。キーのテーブルの、スクリプトの前の、行が消える前の内容が、どの文にも同じであること（`Lasting`）。指すテーブルの、消える前の行が、どの文の見る行も含むこと（`Firm`、`Drawn`）。
+スクリプトの前から在る主キーを、その行が守っていること。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -225,40 +239,45 @@ theorem askedLast_ok {ages : String → Bool} {t : String} {k : TableKey} : ∀ 
 * `d` — 渡された変換 -/
 theorem step_keys_read {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Finished ds i.responses f d done ∧
-      ∀ t k, (t, k) ∈ keysMet done → pipelined done t k = true → ∀ before e after, done = before ++ e :: after → e.leansOn done (e.nears done) t k = true →
+      ∀ t k, (t, k) ∈ keysMet done → pipelined done t k = true → ∀ before e after, done = before ++ e :: after → leansOn (e.nears done) t k = true →
+        (e.writesTo t = true ∧ InReach done e t k ∧
+          ∀ p moved b w, Chosen (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables moved e.raw b w →
+            HoldsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.raw w) ∨
         (e.writesTo t = false ∧ (∀ r, k.refers = some r → e.writesTo r.1 = false) ∧
-          ∀ p moved b w, Chosen (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables moved e.raw b w → ReadsMeanwhile (d.caseDecls f.contracts p) w t k) ∨
-        ∃ earlier a later, before ++ [e] = earlier ++ a :: later ∧ a.writesTo t = true ∧ (∀ x ∈ later, x.writesTo t = false ∧ ∀ r, k.refers = some r → x.writesTo r.1 = false) ∧
-          (a.barsKey t k = true ∨ ((∀ r, k.refers = some r → agesIn done r.1 = true → a.writesTo r.1 = false) ∧
-            Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw ∧
-            ∀ p, EndsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw t k)) := by
+          ((∀ p moved b w, Chosen (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) e.tables moved e.raw b w → ReadsMeanwhile (d.caseDecls f.contracts p) w t k) ∨
+          ∃ earlier a later, before = earlier ++ a :: later ∧ a.writesTo t = true ∧ (∀ x ∈ later, x.writesTo t = false ∧ ∀ r, k.refers = some r → x.writesTo r.1 = false) ∧
+            (a.barsKey t k = true ∨ (InReach done a t k ∧
+              (∀ p moved b w, Chosen (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.tables moved a.raw b w →
+                HoldsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) a.raw w) ∧
+              Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw ∧
+              ∀ p, EndsMeanwhile (d.caseDecls f.contracts p) (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env a.tables a.raw) (aroundTables a.raw a.tables) a.raw t k)))) := by
   obtain ⟨f, ds, done, h1, h2, -, -, -, -, h3, -, h4⟩ := step_told h
   refine ⟨f, ds, done, h1, h2, fun t k hk hw before e after hd hn => ?_⟩
   have h5 := List.findSome?_eq_none_iff.1 (by simpa only [looseKey?] using h4) (t, k) hk
   dsimp only at h5
   rw [hw, ite_eq_right (by decide)] at h5
   have hx : ((e, e.nears done), before.length) ∈ (done.map fun d => (d, d.nears done)).zipIdx := List.mem_zipIdx_iff_getElem?.2 (by rw [List.getElem?_map, show done[before.length]? = some e by rw [hd]; simp]; rfl)
-  have ht : (done.take (before.length + 1)).reverse = (before ++ [e]).reverse := by
-    rw [hd, List.append_cons, List.take_left' (by simp)]
   have h6 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h5) _ hx
-  rw [ht, hn] at h6
-  simp only [Bool.and_true, Bool.and_eq_true, Bool.not_eq_true', not_and, Bool.not_eq_false] at h6
-  cases hf : e.asksFirst t k with
-  | true =>
-    simp only [Done.asksFirst, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem, Option.all_eq_true, List.any_eq_true, beq_iff_eq] at hf
-    exact .inl ⟨hf.1.1.2, fun r hr => (hf.2 r hr).1, fun p moved b w hc => chosen_reads rfl hc hf.1.1.1 hf.1.2 fun r hr => (hf.2 r hr).2⟩
-  | false =>
-    obtain ⟨later, a, earlier, e1, h7, h8, h9⟩ := askedLast_ok (h6 hf)
-    have e2 : before ++ [e] = earlier.reverse ++ a :: later.reverse := by
-      rw [← List.reverse_reverse (before ++ [e]), e1]; simp
-    have hm : a ∈ done := by
-      have : a ∈ before ++ [e] := by rw [e2]; simp
-      rw [hd]
-      rcases List.mem_append.1 this with h | h
-      · exact List.mem_append_left _ h
-      · rw [List.mem_singleton.1 h]; simp
-    refine .inr ⟨_, a, _, e2, h7, fun x hx => h9 x (by simpa using hx), h8.imp id fun h8 => ?_⟩
-    obtain ⟨s1, s2⟩ := h3 a hm t k h8.1
-    exact ⟨h8.2.2, s1, fun p => s2.meanwhile rfl⟩
+  dsimp only at h6
+  rw [show done.take before.length = before by rw [hd]; exact List.take_left' rfl, hn] at h6
+  simp only [Bool.and_true, Bool.not_eq_true', Bool.not_eq_false] at h6
+  unfold keyAsked at h6
+  split at h6
+  · rename_i hq
+    exact .inl ⟨hq, reaches_ok h6, fun p moved b w hc => chosen_holds rfl hc⟩
+  · rename_i hq
+    refine .inr ⟨by simpa using hq, ?_⟩
+    rcases Bool.or_eq_true_iff.1 h6 with hf | hf
+    · simp only [Done.asksFirst, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem, Option.all_eq_true, List.any_eq_true, beq_iff_eq] at hf
+      exact ⟨fun r hr => (hf.2 r hr).1, .inl fun p moved b w hc => chosen_reads rfl hc hf.1.1 hf.1.2 fun r hr => (hf.2 r hr).2⟩
+    · obtain ⟨hf, hl⟩ := Bool.and_eq_true_iff.1 hf
+      refine ⟨fun r hr => by simpa using (Option.all_eq_true _ _).1 hf r hr, .inr ?_⟩
+      obtain ⟨later, a, earlier, e1, h7, h8, h9⟩ := askedLast_ok hl
+      have e2 : before = earlier.reverse ++ a :: later.reverse := by
+        rw [← List.reverse_reverse before, e1]; simp
+      have hm : a ∈ done := by rw [hd, e2]; simp
+      refine ⟨_, a, _, e2, h7, fun x hx => h9 x (by simpa using hx), h8.imp id fun h8 => ?_⟩
+      obtain ⟨s1, s2⟩ := h3 a hm t k h8.1
+      exact ⟨h8.2, fun p moved b w hc => chosen_holds rfl hc, s1, fun p => s2.meanwhile rfl⟩
 
 end Flowtract.Translate
