@@ -2037,7 +2037,9 @@ theorem paramPieces_others {sql : String} {kept : List String} {d : Nat} {n : St
 changed: the analyzer decides what a name means, a column before a variable. The value of the caller's variable is kept under a name of Flowtract's own instead, the variable is
 declared anew for the body, and `backPieces` declares it with the kept value. The values of all arguments are computed before that.
 
-意味: 手続きの呼び出しの始まり。引数を宣言し、呼び出し側の変数を見えなくする。同じ名前の変数の値は、その前に取っておく。 -/
+A variable of the caller whose name the body declares later counts as ended until then: a CALL that the body makes before that declaration must not see it either.
+
+意味: 手続きの呼び出しの始まり。引数を宣言し、呼び出し側の変数を見えなくする。同じ名前の変数の値は、その前に取っておき、本体が宣言するまでは、終わった変数として扱う。 -/
 def callPieces (sql : String) (st : Cutting) (c : ProcCall) : V (Piece × List Piece × Cutting) := do
   let ps ← c.pairs sql
   let outs ← outsOf ps
@@ -2048,7 +2050,7 @@ def callPieces (sql : String) (st : Cutting) (c : ProcCall) : V (Piece × List P
   let r ← paramPieces sql kept d st.hides (st.known.without kept) ps
   let saves ← keepPieces d st.hides kept
   let texts := ps.filterMap fun x => if x.1.mode = .out then none else (guessText st.texts x.2).map (variableKey x.1.name, ·)
-  .ok (idle, r.1 ++ saves ++ renewedPieces kept d st.hides ps, (⟨r.2, texts, (st.known, st.texts, kept) :: st.frames, false, st.ended, st.gates⟩ : Cutting).typed r.2)
+  .ok (idle, r.1 ++ saves ++ renewedPieces kept d st.hides ps, (⟨r.2, texts, (st.known, st.texts, kept) :: st.frames, false, kept ++ st.ended, st.gates⟩ : Cutting).typed r.2)
 
 /-- 題名: 手続きの呼び出しの始まりを書き直した後の文には、呼び出しの前に宣言されていた変数は、Flowtract が作ったものを除き、どれも見えない
 

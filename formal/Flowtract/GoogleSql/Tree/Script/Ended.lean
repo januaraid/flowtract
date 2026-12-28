@@ -408,7 +408,7 @@ theorem callPieces_gone {sql : String} {st : Cutting} {c : ProcCall} {y} (h : ca
     · exact .inr (keep_hides h0 hn hh p hp)
     · exact .inr (renewed_hides p hp ▸ hh)
   · show Cutting.Gone (Cutting.typed _ r.2) n
-    exact ⟨List.mem_filter.2 ⟨hg.ended, by simp [h]⟩, h⟩
+    exact ⟨List.mem_filter.2 ⟨List.mem_append_right _ hg.ended, by simp [h]⟩, h⟩
 
 theorem backPieces_gone {sql : String} {st : Cutting} {c : ProcCall} {y} (h : backPieces sql st c = .ok y) (hg : st.Gone n)
     (ho : Dynamic.isOwn n = false) : EndsGone n (y.1 :: y.2.1) y.2.2 := by

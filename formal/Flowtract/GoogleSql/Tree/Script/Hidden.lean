@@ -38,6 +38,38 @@ theorem intoPieces_hides {st : Cutting} {hides : List String} {start : Nat} {q :
     · rfl
     · obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; rfl
 
+theorem text_hides_all {sql : String} {st : Cutting} {gate : Option Nat} {x : Execute} {e t : String} {r : Piece × List Piece × Cutting}
+    (h : textPieces sql st gate x e t = .ok r) : ∀ p ∈ r.2.1,
+      (∃ j, p.kind = .declare ["flowtract_using_" ++ toString x.start ++ "_" ++ toString (j : Nat)] true) ∨ p.sql = "SELECT 1" ∨
+        ∀ n ∈ st.known.map (·.1) ++ st.hides, n ∈ p.hides := by
+  unfold textPieces at h
+  dsimp only at h
+  split at h
+  · cases h
+  obtain ⟨_, _, h⟩ := bind_ok.1 h
+  obtain ⟨hs, h1, h⟩ := bind_ok.1 h
+  have key : ∀ sure body : List Piece, (∀ p ∈ sure, p.hides = st.known.map (·.1) ++ st.hides) → (∀ p ∈ body, p.hides = st.known.map (·.1) ++ st.hides) → ∀ z : Piece, z.sql = "SELECT 1" →
+      ∀ p ∈ hs.1 ++ (sure ++ body) ++ [z], (∃ j, p.kind = .declare ["flowtract_using_" ++ toString x.start ++ "_" ++ toString (j : Nat)] true) ∨ p.sql = "SELECT 1" ∨
+        ∀ n ∈ st.known.map (·.1) ++ st.hides, n ∈ p.hides := by
+    intro sure body a b z hz p hp
+    rcases List.mem_append.1 hp with hp | hp
+    · rcases List.mem_append.1 hp with hp | hp
+      · exact .inl (holders_pieces h1 p hp)
+      · refine .inr (.inr fun n hn => ?_)
+        rw [show p.hides = _ from (List.mem_append.1 hp).elim (a p) (b p)]
+        exact hn
+    · cases List.mem_singleton.1 hp; exact .inr (.inl hz)
+  have one : ∀ {k s}, ∀ p ∈ [(⟨k, s, st.known.map (·.1) ++ st.hides⟩ : Piece)], p.hides = st.known.map (·.1) ++ st.hides := fun p hp => by cases List.mem_singleton.1 hp; rfl
+  split at h
+  · cases h
+  repeat' split at h
+  all_goals
+    obtain ⟨body, h2, h⟩ := bind_ok.1 h
+    first
+      | cases h2; done
+      | cases h2; cases h; exact key _ _ (fun p hp => by obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; rfl) one _ rfl
+      | cases h; exact key _ _ (fun p hp => by obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; rfl) (intoPieces_hides h2) _ rfl
+
 /-- **The text sees no variable of the script.**
 
 題名: `EXECUTE IMMEDIATE` の代わりに書くどの文も、USING の値を変数に入れる文か、何もしない文か、その前に宣言されていたどの変数も見えない文である
@@ -56,33 +88,7 @@ USING の値は、文字列の外の式なので、スクリプトの変数が�
 theorem text_hides {sql : String} {st : Cutting} {gate : Option Nat} {x : Execute} {e t : String} {r : Piece × List Piece × Cutting}
     (h : textPieces sql st gate x e t = .ok r) : ∀ p ∈ r.2.1,
       (∃ j, p.kind = .declare ["flowtract_using_" ++ toString x.start ++ "_" ++ toString (j : Nat)] true) ∨ p.sql = "SELECT 1" ∨
-        ∀ n ∈ st.known.map (·.1), n ∈ p.hides := by
-  unfold textPieces at h
-  dsimp only at h
-  split at h
-  · cases h
-  obtain ⟨_, _, h⟩ := bind_ok.1 h
-  obtain ⟨hs, h1, h⟩ := bind_ok.1 h
-  have key : ∀ sure body : List Piece, (∀ p ∈ sure, p.hides = st.known.map (·.1) ++ st.hides) → (∀ p ∈ body, p.hides = st.known.map (·.1) ++ st.hides) → ∀ z : Piece, z.sql = "SELECT 1" →
-      ∀ p ∈ hs.1 ++ (sure ++ body) ++ [z], (∃ j, p.kind = .declare ["flowtract_using_" ++ toString x.start ++ "_" ++ toString (j : Nat)] true) ∨ p.sql = "SELECT 1" ∨
-        ∀ n ∈ st.known.map (·.1), n ∈ p.hides := by
-    intro sure body a b z hz p hp
-    rcases List.mem_append.1 hp with hp | hp
-    · rcases List.mem_append.1 hp with hp | hp
-      · exact .inl (holders_pieces h1 p hp)
-      · refine .inr (.inr fun n hn => ?_)
-        rw [show p.hides = _ from (List.mem_append.1 hp).elim (a p) (b p)]
-        exact List.mem_append_left _ hn
-    · cases List.mem_singleton.1 hp; exact .inr (.inl hz)
-  have one : ∀ {k s}, ∀ p ∈ [(⟨k, s, st.known.map (·.1) ++ st.hides⟩ : Piece)], p.hides = st.known.map (·.1) ++ st.hides := fun p hp => by cases List.mem_singleton.1 hp; rfl
-  split at h
-  · cases h
-  repeat' split at h
-  all_goals
-    obtain ⟨body, h2, h⟩ := bind_ok.1 h
-    first
-      | cases h2; done
-      | cases h2; cases h; exact key _ _ (fun p hp => by obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; rfl) one _ rfl
-      | cases h; exact key _ _ (fun p hp => by obtain ⟨_, _, rfl⟩ := List.mem_map.1 hp; rfl) (intoPieces_hides h2) _ rfl
+        ∀ n ∈ st.known.map (·.1), n ∈ p.hides :=
+  fun p hp => (text_hides_all h p hp).imp id (.imp id fun h n hn => h n (List.mem_append_left _ hn))
 
 end Flowtract.GoogleSql.Tree

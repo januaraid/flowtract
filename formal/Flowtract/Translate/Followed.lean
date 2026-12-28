@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.Origin
 import Flowtract.Adapter.Settled
+import Flowtract.GoogleSql.Tree.Script.TextUnseen
 import Flowtract.GoogleSql.Tree.Script.Functions
 import Flowtract.Translate.Noted
 import Flowtract.Translate.CalledContracts
@@ -153,6 +154,23 @@ theorem step_effects {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
 theorem step_loops {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     EveryNode sha i d (OfScripts i d (OfTexts GoogleSql.Tree.LoopsWritten)) :=
   step_every_text (fun _ _ _ _ _ h => GoogleSql.Tree.items_loops h) h
+
+/-- **A text that is run sees no variable of the script.** False only if a script were delivered in which a statement written for a text stands behind the declaration of a variable and does not hide it. So it was: a CALL in the body of a procedure, before
+the body declares a variable with the name of one of the caller, hid all but this one (`Tree.callPieces`).
+
+題名: 渡された変換のどのスクリプトでも、EXECUTE IMMEDIATE の文字列から書いたどの文にも、並びの中でそれより前の文が宣言したどの変数も見えない
+
+分岐、繰り返しの各回、手続きの本体、その中の呼び出しについても同じである。USING の値を計算する文は除く。その式は、文字列の外にあるので、変数が見える。契約が答えるものは、文字列の文でなく、宣言された効果に置き換えてあるので、述べない。
+Flowtract が作る名前（それを途中に含む名前も）の変数も除く。その名前をスクリプトは使えない（`Tree.ownNames`）。見えない変数を、解析の要求に渡さないことは `Tree.hidden_unseen` が述べる。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換 -/
+theorem step_unseeing {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    EveryNode sha i d (OfScripts i d (OfTexts GoogleSql.Tree.TextsUnseeing)) :=
+  step_every_text (fun _ _ _ _ _ h => GoogleSql.Tree.items_unseeing h) h
 
 /-! ## What is written around the query -/
 

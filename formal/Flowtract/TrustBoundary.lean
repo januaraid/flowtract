@@ -916,7 +916,7 @@ formal model. What it rests on and does not establish:
   only where the script sets no time zone (`GoogleSql.Tree.item_inner_called`); under a zone that is not proved yet.
   Trusted is, that BigQuery means this by a call, that a function uses the default time zone in force at its call (observed in a few calls; not documented), that a `CALL` of a procedure the script itself makes means the declarations, statements and assignments
   that `GoogleSql.Tree.callPieces` and `GoogleSql.Tree.backPieces` write (a variable of the caller whose name the procedure uses too is kept and declared anew behind the call,
-  `GoogleSql.Tree.call_restores`; that nothing between them changes the kept value rests on its name), that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters, and that
+  `GoogleSql.Tree.call_restores`; that nothing between them changes the kept value rests on its name), that a text of `EXECUTE IMMEDIATE` sees no variable but its parameters (that what is written for it hides every other variable: `Translate.step_unseeing`), and that
   `BEGIN` and `COMMIT TRANSACTION` change nothing in a run that succeeds, and that `ROLLBACK TRANSACTION` puts back what the tables held at `BEGIN` and does nothing else (proved: the
   statements written for it do this in every run that succeeds, `Translate.WrittenItems.rollback`). No established verification rests on how the text of an `EXECUTE IMMEDIATE` was computed: an `ASSERT` states it
   (`GoogleSql.Tree.textPieces`), and normal execution is always a goal. A counterexample in which such an `ASSERT` fails says so and is

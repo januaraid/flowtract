@@ -205,6 +205,7 @@ import Flowtract.Translate.ScriptForms
 import Flowtract.GoogleSql.Tree.Script.Checked
 import Flowtract.GoogleSql.Tree.Script.Rounds
 import Flowtract.GoogleSql.Tree.Called
+import Flowtract.GoogleSql.Tree.Script.TextUnseen
 import Flowtract.GoogleSql.Tree.Script.Hidden
 import Flowtract.GoogleSql.Tree.Script.InForce
 import Flowtract.GoogleSql.Tree.Script.Touched

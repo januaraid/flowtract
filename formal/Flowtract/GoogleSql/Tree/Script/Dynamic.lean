@@ -305,9 +305,27 @@ def uncounted : (counts : Bool) → List Piece → List String
 
 /-! ## What a text may be -/
 
+/-- 意味: 文字の並びの途中に、並び `p` があること。 -/
+def holdsPart (p : List Char) : List Char → Bool
+  | [] => p.isEmpty
+  | c :: cs => p.isPrefixOf (c :: cs) || holdsPart p cs
+
 /-- 意味: Flowtract が作る変数と一時テーブルの名前か、その名前を途中に含む名前であること。`n` は、小文字にした名前。 -/
 def isOwn (n : String) : Bool :=
-  ["flowtract_if_", "flowtract_case_", "flowtract_using_", "flowtract_arg_", "flowtract_into_", "flowtract_saved_"].any fun p => (n.splitOn p).length != 1
+  ["flowtract_if_", "flowtract_case_", "flowtract_using_", "flowtract_arg_", "flowtract_into_", "flowtract_saved_"].any fun p => holdsPart p.toList n.toList
+
+theorem holdsPart_prefix {p l : List Char} (h : p.isPrefixOf l = true) : holdsPart p l = true := by
+  cases l with
+  | nil => cases p with
+    | nil => rfl
+    | cons => cases h
+  | cons c l => simp [holdsPart, h]
+
+/-- A name that begins with one of the parts is a name of Flowtract's own. -/
+theorem isOwn_of {p n : String} (hp : p ∈ ["flowtract_if_", "flowtract_case_", "flowtract_using_", "flowtract_arg_", "flowtract_into_", "flowtract_saved_"]) (h : p.toList.isPrefixOf n.toList = true) : isOwn n = true :=
+  List.any_eq_true.2 ⟨p, hp, holdsPart_prefix h⟩
+
+#guard isOwn "flowtract_if_1" && isOwn "a_flowtract_arg_b" && !isOwn "flowtract" && !isOwn "x" && !isOwn ""
 
 /-- 意味: 書かれた部分が、Flowtract が作る名前（`isOwn`）でありうること。逆引用符の名前にエスケープがあれば、何という名前かをここでは決めないので、ありうるとする。 -/
 def maybeOwn (t : Piece) : Bool := (t.kind == .name && t.chars.contains '\\') || (variable? t).any isOwn

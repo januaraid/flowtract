@@ -50,6 +50,8 @@ reading_phrase flReadItemAnswer (z : Translate.ReadItem) : "{z}についての�
 reading_noun flTransactionsEnd : "トランザクションの始まりと終わりが、切り出した並びに交互に現れ、どれも並びの中で終わること" := Tree.TransactionsEnd
 reading_noun flLoopsWritten : "文の並びが、繰り返しを計算した回数だけ書き並べたものから作ってあり、書き並べたものが失敗しえず、結果の無い文にも行き着かないなら、繰り返しのあるスクリプトも、その回数を超えて続かず、書き並べたものも成功する状態で成功すること"
   := Tree.LoopsWritten
+reading_noun flTextsUnseeing : "EXECUTE IMMEDIATE の文字列から書いたどの文も、契約が答えるものと、USING の値を計算する文と、何もしない文を除き、並びの中でそれより前の文が宣言したどの変数も見えなくすること（Flowtract が作る名前の変数を除く）"
+  := Tree.TextsUnseeing
 reading_noun flEffectsDeclared : "スクリプトの作らない手続きの呼び出しは、契約が宣言した効果に置き換えてあり、EXECUTE IMMEDIATE は、計算した文字列と同じことを確かめる ASSERT とその文字列から書いた文か、契約が宣言した効果に置き換えてあること"
   := Tree.EffectsDeclared
 reading_phrase flDeclares (d : List Tree.Served) (its : List Tree.Script.Item) (w s : String) (es : List String) (v : Nat → Option String) (all : Option (List String)) :
