@@ -52,6 +52,7 @@ def textEmbedding : Contract where
   form := .rowwise [.string] [("ml_generate_embedding_result", .array .float64), ("ml_generate_embedding_statistics", .json),
     ("ml_generate_embedding_status", .string)]
   consts := [.struct [("flatten_json_output", .bool)]]
+  fixed := [⟨0, "flatten_json_output", .bool true⟩]
   inputs := ["content"]
   placement := some .before
   rows := { min := 1, max := some 1 }
@@ -67,6 +68,7 @@ def replyWriter : Contract where
   callee := { fn := "ML.GENERATE_TEXT", model := some "flowtract-fixture.ml.writer" }
   form := .rowwise [.string] [("ml_generate_text_llm_result", .string), ("ml_generate_text_status", .string)]
   consts := [.struct [("flatten_json_output", .bool)]]
+  fixed := [⟨0, "flatten_json_output", .bool true⟩]
   inputs := ["prompt"]
   placement := some .before
   rows := { min := 1, max := some 1 }
