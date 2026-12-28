@@ -96,6 +96,8 @@ import Flowtract.Translate.Refusal
 import Flowtract.Translate.Ends
 import Flowtract.Translate.Kept
 import Flowtract.Translate.Checked
+import Flowtract.Translate.PartCopied
+import Flowtract.Verify.Stopped
 import Flowtract.Translate.Lifted
 import Flowtract.Translate.QueryNames
 import Flowtract.Translate.Relations
@@ -4377,10 +4379,10 @@ def requirements : List Entry := [
           confirm := [
             { what := "既存のテーブルの分割と列の並びが宣言とクエリのとおりで、複製のジョブがすべて成功すること"
               how := "テーブルの定義と、dbt の実行結果で確かめる" }]
-          technical := "文を書くのが上の場合だけであることは dbtStatement_copied、1 つずつ置き換えた結果がまとめて置き換えた結果と同じ行を持つことは copyAll_replaces が、行の一覧とそのパーティションについて述べる。分割の値が NULL か 1000 年より前の行があると、dbt は複製のジョブを書けない。検証では、文に加えた ASSERT の失敗として現れ、正常な実行の証明で除く必要がある。"
-          limits := "Flowtract が書く文が、その置き換えになっていることは、定理でなく、文を読んで確かめる。ジョブの途中の、一部だけが置き換わった状態は扱わない。"
+          technical := "文を書くのが上の場合だけであることは dbtStatement_copied、1 つずつ置き換えた結果がまとめて置き換えた結果と同じ行を持つことは copyAll_replaces が、行の一覧とそのパーティションについて述べる。まとめて置き換える MERGE の残す行がそれと同じであることは merge_copies が述べる。分割の値が NULL か 1000 年より前の行があると、dbt は複製のジョブを書けない。検証では、文に加えた ASSERT の失敗として現れ、正常な実行の証明で除く必要がある。"
+          limits := "merge_copies が述べるのは、行を対応させる条件が FALSE で、ソースに無い行の削除とソースの行の挿入だけを持つ MERGE についてである。Flowtract が書く文への解析器の答えがこの形であることと、削除の条件の一覧が、中間テーブルの行のパーティションの一覧であることは、定理でなく、文を読んで確かめる。ジョブの途中で一部だけが置き換わった状態と、止まった後の次の実行は、別の条件が述べる。"
           trust := "複製のジョブが、名前の示すパーティションだけを、中間テーブルの同じパーティションで置き換えること。" },
-        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces] },
+        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.GoogleSql.Tree.merge_copies] },
       { title := "dbt の microbatch のモデルは、成果物に無い期間の条件を本文から組み立て、どの期間のバッチについても検証し、組み立てられなければ対応範囲外とする",
         description := {
           summary := "dbt は、microbatch のモデルを期間ごとのバッチに分け、バッチのたびに、event_time の宣言されたテーブルを、その期間の行だけに絞って読む。この条件も、どのバッチを実行するかも、コンパイル結果には無い。Flowtract は、書かれた本文から、条件の付いたクエリを組み立てる。条件を除くとコンパイル結果のコードと同じになることを確かめ、期間は、値の分からない変数とする。"
@@ -4406,7 +4408,7 @@ def requirements : List Entry := [
                                                                                        scene := some {
                                                                                          who := "毎日更新されるテーブルの要件の責任者"
                                                                                          situation := "「注文番号は重複しない」が、今日だけでなく、毎日の更新の後も続くことを求めている"
-                                                                                         wants := "初回の作成と日々の更新の、どちらの証明も欠かせないことを知って、要件の書き方を考えておく" }, technical := "製品が証明を求める目標そのものについて述べる。求めるのは、その目標が成り立つことと、要件の条件が、結果のテーブルが性質を満たすことを含むことである。ほかの入力と開始時刻は、実行ごとに変わってよい。", limits := [.paragraph "毎回の入力がほかの前提を満たすことと、テーブルがパイプラインの外から書き換えられないことは、証明されない。外部で確かめる。", .paragraph "要件の条件が性質を含むことは、検証は確かめない: 書く人が証明するか、レビューで判断する。述べているのは形式モデルの上の成功した実行の列についてであり、実在のテーブルの実行の履歴についてではない。失敗した実行の後のテーブルの状態を形式モデルは与えないので、実在のテーブルに当てはまるのは、各回の更新前の状態が直前の成功した実行の結果であるときに限る。", .paragraph "上流の増分更新のテーブルの更新前の内容は、性質を持ち越す対象ではなく、ほかの入力と同じに扱う。"], notes := "実行の列は定理の中の数学的な対象であり、Flowtract は実行の履歴を保存も管理もしない。" },
+                                                                                         wants := "初回の作成と日々の更新の、どちらの証明も欠かせないことを知って、要件の書き方を考えておく" }, technical := "製品が証明を求める目標そのものについて述べる。求めるのは、その目標が成り立つことと、要件の条件が、結果のテーブルが性質を満たすことを含むことである。ほかの入力と開始時刻は、実行ごとに変わってよい。", limits := [.paragraph "毎回の入力がほかの前提を満たすことと、テーブルがパイプラインの外から書き換えられないことは、証明されない。外部で確かめる。", .paragraph "要件の条件が性質を含むことは、検証は確かめない: 書く人が証明するか、レビューで判断する。述べているのは形式モデルの上の成功した実行の列についてであり、実在のテーブルの実行の履歴についてではない。失敗した実行の後のテーブルの状態を形式モデルは与えないので、実在のテーブルに当てはまるのは、各回の更新前の状態が直前の成功した実行の結果であるときに限る。止まった実行が残しうる内容を述べられるなら、それを含めた定理がある（after_stopped_runs。copy_partitions についての別の条件が挙げる）。", .paragraph "上流の増分更新のテーブルの更新前の内容は、性質を持ち越す対象ではなく、ほかの入力と同じに扱う。"], notes := "実行の列は定理の中の数学的な対象であり、Flowtract は実行の履歴を保存も管理もしない。" },
         statements := [``Flowtract.Verify.Program.after_every_run, ``Flowtract.Verify.Program.after_every_run_parts, ``Flowtract.Verify.Program.postGoal_parts, ``Flowtract.Verify.Program.runGoal_parts, ``Flowtract.Verify.Halves.creation_alone_insufficient, ``Flowtract.Verify.Halves.preservation_alone_insufficient] },
       { title := "全件更新の処理が作成の処理と同じなら、全件更新の実行は、テーブルが無いときの作成の実行と同じ処理になる", description := { summary := "同じであるとは、変換した後の処理が同じ形であることをいう。証明目標は、テーブルが既にあって全件更新をする場合についても述べる。処理が同じなら、更新前の内容も読まないので、作成の場合と同じ議論で示せる。処理が違っても、全件更新のどの実行にも結果の同じ作成の実行があることを、証明を書く人が示せば、作成の場合の証明目標から全件更新の場合の証明目標が出る。事後条件については、要件の条件が、このノードの更新前の内容を取り除いた入力で成り立てば元の入力でも成り立つことも要る。結果が同じだと示せないときは、全件更新の処理についての議論が別に要る。読み取りは、全件更新のクエリを、作成のクエリと同じであってもそのまま持つ。",
                                                                                          scene := some {
@@ -4608,7 +4610,30 @@ def requirements : List Entry := [
             { what := "使っている関数が依るもの（実行する利用者、エンジンの版、タイムゾーンの規則など）が、2 回の実行で同じであること"
               how := "その関数の公式の説明を読み、2 回の実行の条件を見比べる" }]
           notFormal := "命題（run_unique）は、その関数の値が 2 回の実行で同じであることを仮定する。SESSION_USER のように、利用者やエンジンに依る関数では、時刻と入力が同じでも値が違いうるので、証明する根拠が無い。解消するには、依るもの（Rest）ごとに、それが 2 回の実行で同じならば値も同じであることを、関数の意味に加える。" },
-        statements := [] }],
+        statements := [] },
+      { title := "パーティションを 1 つずつ複製で置き換える更新が途中で止まっても、次の実行は証明の対象であり、パーティション 1 つずつについての性質は保たれる",
+        description := {
+          summary := [.paragraph "copy_partitions のジョブは、1 つずつ終わる。途中と、途中で止まった後のテーブルでは、どのパーティションも、丸ごと新しい内容か、丸ごと元の内容である。どれがどちらであるかは決まらない。",
+            .paragraph "次の実行の証明は、前の実行が終わりまで行ったことを仮定しない。Flowtract が実行の前の行について仮定するのは、列の型のような行の形だけで、混ざった内容でも成り立つ。作成者がその行について置いた前提は、混ざった内容でも成り立たなければならない。",
+            .paragraph "パーティション 1 つずつについての性質（どの行もある条件を満たす、同じ日の中でキーが重複しない）は、止まった実行を含めて、何回実行した後にも成り立つ。いくつかのパーティションにまたがる性質は、そうとは限らない。行のパーティションが変わると、同じキーの行が、元の日と新しい日の両方に在ることがある。"]
+          scene := some {
+            who := "大きなテーブルを、copy_partitions で日ごとに置き換えるデータ開発者"
+            situation := "夜の実行が、10 日分のうち 4 日分を置き換えたところで止まり、朝にもう一度実行する"
+            wants := "2 度目の実行の結果も、証明した要件を満たすかを知る" }
+          confirm := [
+            { what := "作成者が置いた、実行の前のテーブルの行についての前提が、途中で止まった実行の残した内容でも成り立つこと"
+              how := "前提がパーティション 1 つずつについてのものなら、前の内容と新しい内容で成り立てばよい。テーブル全体でのキーの一意性のような前提は、止まった実行の後に、次の実行の前にテーブルを調べる" }]
+          technical := [.list [
+            "ジョブのどの一部が終わっても、残る内容がこの形であることは copyAll_part と copyAll_partly が、この形がそれより広くないことは partly_iff が、まとめて置き換える MERGE との関係は merge_copies が述べる。",
+            "次の実行の入力が証明の対象であることは stopped_admissible が、何回かの実行の後の性質は after_stopped_runs と after_partial_copies が述べる。",
+            "閉包のノードが読むのは、宣言された依存先だけであり、並びでより前にあるノードの作った表である（step_reads_declared）。だから、同じ実行の中で、置き換えの途中の内容を読むノードは無い。過去の時点の内容（FOR SYSTEM_TIME AS OF）を読むときは、別の入力として扱い、中身については行の形だけを仮定するので、途中の内容であってもよい。",
+            "またがる性質が崩れる例は partly_repeats_key が挙げる。"]]
+          limits := [.paragraph "パイプラインの外から読む人に、途中の内容が見えないことは、保証しない。",
+            .paragraph "止まった実行は、終わりまで行けば成功したものとする。止まる前の内容とは、ジョブの並びの直前と直後の内容である。同じテーブルを変える pre-hook や post-hook があれば、それらは実行の前と後の内容と違うので、after_partial_copies は当てはまらず、残りうる内容を after_stopped_runs に与える。",
+            .paragraph "更新の後の行が、期待する列の型に合うことは、stopped_admissible の仮定である。"]
+          trust := "dbt が、ノードを依存の順に実行し、あるノードのすべてのジョブが終わってから、それを読むノードを始めること。複製のジョブが、名前の示すパーティションだけを、丸ごと置き換えること。" },
+        statements := [``Flowtract.Adapter.copyAll_part, ``Flowtract.Adapter.copyAll_partly, ``Flowtract.Adapter.partly_iff, ``Flowtract.GoogleSql.Tree.merge_copies, ``Flowtract.Translate.step_reads_declared,
+          ``Flowtract.Verify.stopped_admissible, ``Flowtract.Verify.Program.after_stopped_runs, ``Flowtract.Verify.Program.after_partial_copies, ``Flowtract.Adapter.partly_repeats_key] }],
     theorems := [``Flowtract.Adapter.dataformByKey_merge, ``Flowtract.Adapter.dbtByKey_merge, ``Flowtract.Examples.Interface.update_mapping, ``Flowtract.Examples.Interface.unknown_key_reported, ``Flowtract.verify_sound] },
   { id := "REQ-33",
     title := "対応している関数を、変換が実際に使う表から示し、根拠の無い「対応済み」を表示しない",
