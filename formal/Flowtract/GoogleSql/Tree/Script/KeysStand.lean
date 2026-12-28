@@ -703,7 +703,7 @@ theorem firstChecks_assert {others : List String} {read : List (String × TableK
 theorem first_keys {others : List String} {read : List (String × TableKey)} {xs : List (Meaning × Command)} (hx : xs.map (·.2) = s.firstChecks others read) (hM : ∀ x ∈ xs, CheckMeant x.1)
     (hb : ∀ t ∈ s.tables, ∀ k ∈ keysOf s.known true t.name [] [] s.keys, k.refers = none → t.name ∉ others → KeepsKey T0 s t k st)
     (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone s st' := by
-  have quiet : ∀ x ∈ xs, ∃ q, x.2 = .assert q := fun x hx' => firstChecks_assert x.2 (hx ▸ List.mem_map_of_mem (f := (·.2)) hx')
+  have quiet : ∀ x ∈ xs, ∃ q, x.2 = .assert q := fun x hx' => firstChecks_assert x.2 (hx ▸ List.mem_map_of_mem (f := fun y : Meaning × Command => y.2) hx')
   intro t ht k hk _ hq st1 st3
   cases asks_quiet quiet hr
   by_cases hc : (k.refers.isSome || others.contains t.name) = true

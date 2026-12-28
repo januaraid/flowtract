@@ -471,22 +471,6 @@ def RawNode.refersOutside (n : RawNode) (keys : List (String × GoogleSql.TableK
     (keys.filterMap fun k => if k.1 == n.name || n.beside.contains k.1 then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
       threeParts p && !nodes.any fun m => m.name.toLower == p.toLower
 
-/-- A key is checked in the node that makes its table, and the check reads the table a foreign key refers to. Where no node makes that table it is an outside input of the node, whether or not its query reads it.
-
-意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、外部キーの指すテーブルのうち、もう無いキーのもの（`RawNode.renewed`）と、ほかの要素も書くもの（`RawNode.rewritten`）と、読むだけのテーブルの、確かめるキー（`RawNode.readKeys`）を加えたもの。
-ノードの書くテーブルの外部キーが指す、どのノードも作らないテーブル（`RawNode.refersOutside`）は、依存先に加える。`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`writers` は、成果物のすべての要素が送る SQL、`nodes` は、プロジェクトのノード、`beside` は、ノードが自分のもののほかに書くテーブルのすべて。 -/
-def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (unread : List UnreadStatement) (writers : List Writer) (beside : List String) (keys : List (String × GoogleSql.TableKey))
-    (nodes : List RawNode) (n : RawNode) : RawNode :=
-  let made (t : String) : Bool := nodes.any (·.name == t) || beside.contains t
-  let reads (t : String) : Bool := n.declaredDeps.contains t && t != n.name && !n.beside.contains t
-  { n with
-    declaredDeps := (n.declaredDeps ++ n.refersOutside keys nodes).eraseDups
-    known := keys, keyedBy := byEntry, keysUnread := unread
-    rewritten := (keys.map (·.1)).eraseDups.filter fun t => (t == n.name || n.beside.contains t) && writers.any fun x => x.name != n.origin && x.writes t
-    readKeys := if n.kind.computed || n.external.isSome then [] else keys.filter fun k => reads k.1 && !made k.1 && k.2.refers.any fun r => reads r.1 && made r.1
-    renewed := (keys.filterMap fun k => if k.1 == n.name then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
-      n.declaredDeps.contains p && nodes.any fun m => m.name == p && m.remakes }
-
 /-! ### The statements around a view
 
 What a view shows is computed where it is read; the statements sent before and after its creation run once. The statements that write a table therefore become **a node of their own**
@@ -685,6 +669,22 @@ def Writer.writes (x : Writer) (w : String) : Bool :=
   let t := ps.headD []
   let d := (ps.drop 1).headD []
   x.texts.any fun text => anyPlace (fun before v after => mayChange d t before v after || mayChangeAll d before v after) [] (wordsOf text)
+
+/-- A key is checked in the node that makes its table, and the check reads the table a foreign key refers to. Where no node makes that table it is an outside input of the node, whether or not its query reads it.
+
+意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、外部キーの指すテーブルのうち、もう無いキーのもの（`RawNode.renewed`）と、ほかの要素も書くもの（`RawNode.rewritten`）と、読むだけのテーブルの、確かめるキー（`RawNode.readKeys`）を加えたもの。
+ノードの書くテーブルの外部キーが指す、どのノードも作らないテーブル（`RawNode.refersOutside`）は、依存先に加える。`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`writers` は、成果物のすべての要素が送る SQL、`nodes` は、プロジェクトのノード、`beside` は、ノードが自分のもののほかに書くテーブルのすべて。 -/
+def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (unread : List UnreadStatement) (writers : List Writer) (beside : List String) (keys : List (String × GoogleSql.TableKey))
+    (nodes : List RawNode) (n : RawNode) : RawNode :=
+  let made (t : String) : Bool := nodes.any (·.name == t) || beside.contains t
+  let reads (t : String) : Bool := n.declaredDeps.contains t && t != n.name && !n.beside.contains t
+  { n with
+    declaredDeps := (n.declaredDeps ++ n.refersOutside keys nodes).eraseDups
+    known := keys, keyedBy := byEntry, keysUnread := unread
+    rewritten := (keys.map (·.1)).eraseDups.filter fun t => (t == n.name || n.beside.contains t) && writers.any fun x => x.name != n.origin && x.writes t
+    readKeys := if n.kind.computed || n.external.isSome then [] else keys.filter fun k => reads k.1 && !made k.1 && k.2.refers.any fun r => reads r.1 && made r.1
+    renewed := (keys.filterMap fun k => if k.1 == n.name then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
+      n.declaredDeps.contains p && nodes.any fun m => m.name == p && m.remakes }
 
 /-- 意味: 要素の SQL の文字列のどこかに、`AS` の無い `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
 def Writer.fills (x : Writer) (w : String) : Bool :=
