@@ -73,6 +73,44 @@ structure Conveys (start : Names) (cs all : List Command) (names : List String) 
     Script.LivesAt (start.has.lookup ·) [] (withMoment S (fun m => meaning D (W m) m) names all) → (∀ s e, ¬ Script.EvAt (start.has.lookup ·) [] (withMoment S (fun m => meaning D (W m) m) names all) (s, some e)) →
       ∀ {res}, Script.Skips (start.has.lookup ·) [] (withMoment S (fun m => meaning D (W m) m) (picksOf names is) cs) res →
         ∃ s, Script.EvAt (start.has.lookup ·) [] (withMoment S (fun m => meaning D (W m) m) names all) (s, res.2) ∧ State.Like (start.has.lookup ·) S res.1 s
+  alone : (∀ c ∈ cs, c.isBeside = false) → ∀ c ∈ all, c.isBeside = false
+
+theorem Command.lossyAll_beside {ess : List (List Fading)} : ∀ {c : Command}, (c.lossyAll ess).isBeside = c.isBeside := by
+  have one : ∀ {es : List Fading} {c : Command}, (c.lossy es).isBeside = c.isBeside := fun {es c} => by
+    induction c with
+    | gated f c ih => simpa [Command.lossy, Command.isBeside] using ih
+    | _ => rfl
+  induction ess with
+  | nil => intro c; rfl
+  | cons es ess ih => intro c; exact (ih (c := c.lossy es)).trans one
+
+/-- What is written for the rows that can go is no part of another statement. -/
+theorem planned_alone {names : List String} {age : String → Schema.Expiry} {outs : List Fading} {k : Known} {cs : List Command} (h : ∀ c ∈ cs, c.isBeside = false) :
+    ∀ c ∈ plannedOf [] names age outs k cs, c.isBeside = false := by
+  rw [plannedOf, onCopies_none, List.nil_append]
+  have plan : ∀ {cs : List Command} {k : Known}, (∀ c ∈ cs, c.isBeside = false) → ∀ c ∈ (planOf (aside []) names age outs k cs).flatMap Frame.written, c.isBeside = false := by
+    intro cs
+    induction cs with
+    | nil => intro _ _ _ hc; cases hc
+    | cons c cs ih =>
+      intro k h x hx
+      rw [planOf, List.flatMap_cons] at hx
+      rcases List.mem_append.1 hx with hx | hx
+      · rcases List.mem_cons.1 hx with rfl | hx
+        · exact Command.lossyAll_beside.trans (h c List.mem_cons_self)
+        · obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx; rfl
+      · exact ih (fun c hc => h c (List.mem_cons_of_mem _ hc)) x hx
+  intro c hc
+  rcases List.mem_append.1 hc with hc | hc
+  · obtain ⟨y, -, rfl⟩ := List.mem_map.1 hc; rfl
+  · exact plan h c hc
+
+theorem checks_alone {a cs b : List Command} (hq : ∀ c ∈ a ++ b, ∃ q, c = .assert q) (h : ∀ c ∈ cs, c.isBeside = false) : ∀ c ∈ a ++ (cs ++ b), c.isBeside = false := fun c hc => by
+  rcases List.mem_append.1 hc with hc | hc
+  · obtain ⟨q, rfl⟩ := hq c (List.mem_append_left _ hc); rfl
+  · rcases List.mem_append.1 hc with hc | hc
+    · exact h c hc
+    · obtain ⟨q, rfl⟩ := hq c (List.mem_append_right _ hc); rfl
 
 /-- Names picked out of a list in its order have numbers that rise. -/
 theorem names_numbers {nodes names : List String} (h : nodes.Sublist names) : ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < names.length) ∧ nodes = picksOf names is := by
@@ -94,7 +132,7 @@ theorem Conveys.within {start : Names} {cs all : List Command} {names : List Str
   simp only [List.length_append] at hl
   have parts : is = is.take a.length ++ ((is.drop a.length).take cs.length ++ (is.drop a.length).drop cs.length) := by rw [List.take_append_drop, List.take_append_drop]
   refine ⟨(h.rises.sublist (List.drop_sublist _ _)).sublist (List.take_sublist _ _), fun i hi => h.inside i (List.mem_of_mem_drop (List.mem_of_mem_take hi)), by simp; omega, fun {n pre post c} e hp hc => ?_,
-    fun D W S hD hQ hl' safe res hr => h.runs D W S hD hQ hl' safe ?_⟩
+    fun D W S hD hQ hl' safe res hr => h.runs D W S hD hQ hl' safe ?_, fun hc => h.alone (checks_alone hq hc)⟩
   · refine h.keeps (n := n) (pre := a ++ pre) (post := post ++ b) (c := c) (by rw [e]; simp) (fun d hd => ?_) hc
     rcases List.mem_append.1 hd with hd | hd
     · obtain ⟨q, rfl⟩ := hq d (List.mem_append_left _ hd); exact nofun
@@ -114,7 +152,7 @@ theorem Conveys.within {start : Names} {cs all : List Command} {names : List Str
 /-- The list that is carried by itself. -/
 theorem Conveys.same {start : Names} {all : List Command} {names : List String} (hn : names.length = all.length) {may : List String} {others : List (String × String)} {target final : String} {s' : Names} {ns ms}
     (hs : Script.steps may others target final 0 start all = .ok (ns, ms, s')) : Conveys start all all names (fun _ => True) (List.range all.length) := by
-  refine ⟨List.pairwise_lt_range, fun i hi => List.mem_range.1 hi, List.length_range, fun e hp hc => ?_, fun D W S _ _ hl safe res hr => ⟨_, ?_, .refl _⟩⟩
+  refine ⟨List.pairwise_lt_range, fun i hi => List.mem_range.1 hi, List.length_range, fun e hp hc => ?_, fun D W S _ _ hl safe res hr => ⟨_, ?_, .refl _⟩, id⟩
   · subst e; exact steps_keep hs hp hc
   · have e : picksOf names (List.range all.length) = names := by
       have := names_range (names := names) (k := 0) (n := all.length) (by omega)
@@ -225,7 +263,7 @@ theorem WearPlan.conveys (h : WearPlan start names age outs there a cs b all) {m
   obtain ⟨nodes, h1, h2, h3⟩ := script_read (fun _ => (⟨⟨⟨0, by decide⟩, .plain⟩, fun _ _ _ => .error .argument⟩ : World)) (hm.trans (congrArg _ h.is)) h.calls h.fits h.sound h.nodup h.listed h.has h.gone
   obtain ⟨is, i1, i2, rfl⟩ := names_numbers h1
   have hall := h.is
-  refine ⟨_, Conveys.within ⟨i1, fun i hi => hm ▸ i2 i hi, by simpa [picksOf] using h2, fun {n pre post c} e hp hc => ?_, fun D W S hD hQ hl safe res hr => ?_⟩ h.checks⟩
+  refine ⟨_, Conveys.within ⟨i1, fun i hi => hm ▸ i2 i hi, by simpa [picksOf] using h2, fun {n pre post c} e hp hc => ?_, fun D W S hD hQ hl safe res hr => ?_, fun hc => hall ▸ planned_alone hc⟩ h.checks⟩
   · by_cases hn : n ∈ names
     · exact fits_keep (k := .first there (start.has.lookup ·)) hn hc hp (e ▸ h.fits)
     · rw [hall, plannedOf, onCopies_none, List.nil_append, e] at hs

@@ -3536,13 +3536,38 @@ def viewsWarning (n : String) : Adapter.Warning := { code := "written_table_in_v
 意味: 読み終えたノード `done` のうち、`e` より前のどのノードのビューも、`e` のスクリプトが書くか、作るか、消すテーブルを指さないこと。 -/
 def viewsBefore (done : List Done) (e : Done) : Bool := GoogleSql.Tree.viewsApart ((treesOf done).takeWhile (·.1 != e.raw.name)) e.touched
 
+/-- 意味: ノードの並び `es` のうち、後のノードがその名前を、書いた後の内容の名前に読み替えるもの。実行の前の内容を持ち越すノードの名前と、操作が自分の名前のほかに残すテーブルの名前。 -/
+def movedBefore (es : GoogleSql.Tree.Stages) : List String := es.flatMap fun x => if x.2.isUpdate then [x.1] else (x.2.others x.1).map (·.1)
+
+/-- 意味: `copyNotice` を載せる警告。 -/
+def copyWarning (n : String) : Adapter.Warning := { code := "works_on_copy", subject := n, confirm := copyNotice, node := n }
+
+/-- 意味: 読み終えたノード `e` のスクリプトが、テーブルの写しで働きうること。ほかの者も書くテーブルがあるか、期限つきで宣言された依存先のどれかを、文が書くか、作るか、消すときである。 -/
+def Done.onCopy (e : Done) : Bool := !e.raw.shared.isEmpty || e.tables.any fun t => t.expires.loses && e.touched.contains t.table
+
+/-- **What every table that expires holds before the script is known by its form**: it was made by an earlier node with the columns the script was read with, or it is an input with this declaration.
+
+意味: ノード `raw` に見える、期限つきのどのテーブル `tables` も、スクリプトの前に、宣言した列の行を持つと分かること。ノードの文が書いてよいテーブルか、前のノード `es` のどれかが同じ数の列で作り、列がどれも値の意味を持つか、
+入力 `inputs` に、同じ列の宣言がある。 -/
+def wearsKnown (inputs : List Schema.Table) (es : GoogleSql.Tree.Stages) (raw : RawNode) (tables : List Schema.Table) : Bool :=
+  tables.all fun t => !t.expires.loses || t.table != raw.name &&
+    let m := (startOf raw (movedBefore es) tables).names.now t.table
+    ((raw.beside.contains t.table && m == t.table) ||
+      ((es.any fun x => (x.2.left x.1).contains m) && (t.columns.all fun c => (columnType? c).isSome) &&
+        es.all fun x => (x.2.every x.1).all fun y => y.name != m || y.stmt.output.length == t.columns.length) ||
+      ((inputs.any fun u => u.table == m && u.columns == t.columns) && es.all fun x => !(x.2.names x.1).contains m))
+
+/-- 意味: 読み終えたノード `e` に、`copyWarning` を載せること。`done` は読み終えたノードのすべて。 -/
+def Delivered.copies (d : Delivered) (done : List Done) (e : Done) : Bool :=
+  !queryOnly e.raw && (e.onCopy || !wearsKnown d.inputs ((treesOf done).takeWhile (·.1 != e.raw.name)) e.raw e.tables)
+
 /-- What is known of a translation only when it is put together: for which nodes the theorems about the statements of a script do not speak, and which tables beside the pipeline are read.
 
 意味: 渡す変換 `d` に加える警告。`ages` は期限つきで宣言されたテーブル、`done` は読み終えたノード。 -/
 def Delivered.notices (ages : List Schema.Table) (done : List Done) (d : Delivered) : List Adapter.Warning :=
   ((done.filter fun e => mayAdd ages e.raw e.tables e.fading).map fun e => addedWarning e.raw.name) ++
     ((done.flatMap fun e => (e.raw.beside.filter fun w => d.goal.nodes.any fun m => m.name == e.raw.name && !m.stage.keepsOut (d.besideNames w)).map (heldWarning e.raw.name)) ++
-      ((done.filter (·.raw.manyJobs)).map (fun e => jobsWarning e.raw.name) ++ (done.filter fun e => !viewsBefore done e).map fun e => viewsWarning e.raw.name))
+      ((done.filter (·.raw.manyJobs)).map (fun e => jobsWarning e.raw.name) ++ ((done.filter fun e => !viewsBefore done e).map (fun e => viewsWarning e.raw.name) ++ (done.filter (d.copies done)).map fun e => copyWarning e.raw.name)))
 
 /-- 意味: 変換に、`Delivered.notices` の警告を加えたもの。 -/
 def noticed (ages : List Schema.Table) (done : List Done) : M Delivered → M Delivered

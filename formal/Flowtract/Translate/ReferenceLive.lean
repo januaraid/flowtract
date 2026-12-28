@@ -228,7 +228,7 @@ theorem step_live_run (h : step sha i = .done format toFile d) {cs : List Contra
         OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
         GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → ∃ k, GoogleSql.Tree.Asserted k cmds all) ∧
-        (∀ k, GoogleSql.Tree.Asserted k cmds all → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
+        ((copyWarning n.name ∉ d.warnings ∨ ∃ k, GoogleSql.Tree.Asserted k cmds all) → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < all.length) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
@@ -237,8 +237,8 @@ theorem step_live_run (h : step sha i = .done format toFile d) {cs : List Contra
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_said_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, k4⟩
-  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun k hall => ?_⟩
-  obtain ⟨is, i1, i2, k5⟩ := k4 k hall
+  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun hall => ?_⟩
+  obtain ⟨is, i1, i2, k5⟩ := k4 hall
   refine ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T g4 g5 => ?_⟩
   obtain ⟨ws, w1, w2⟩ := k8 quiet
   obtain ⟨s', hjobs⟩ := k1.jobs

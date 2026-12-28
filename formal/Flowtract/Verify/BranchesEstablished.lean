@@ -22,7 +22,7 @@ variable {sha : ByteArray → String} {si : StepInput} {format : Cli.Format} {to
 読むだけの入力テーブルの内容は、文と文の間に変わってよい（`H`、`T`）。`F` は、同じ内容を、読み取りの名前ごとに持つ、証明目標のデータベースである。
 
 残る仮定: `verified_run` の前提と、`step_branches_run` の仮定のうち、パイプラインが失敗しえないことのほかのもの。後者は、テーブルの行が宣言に合うこと、スクリプトの変数の名前のテーブルが無いこと、ノードの前後の文が書くほかのテーブルを、その間にほかの者が変えないこと（`Delivered.Moments`）、
-外部の処理が、宣言した列の数の行を返すこと、期限で消える行と写しのための文が加わらず、加わったのは前と後のキーの確認だけであること（`GoogleSql.Tree.Asserted`。変換の警告に載らないノードでは成り立つ）、ノードの前までが成功したこと。
+外部の処理が、宣言した列の数の行を返すこと、スクリプトがテーブルの写しで働かないこと（変換の警告 `copyWarning` に載らないこと。または、加わったのが前と後のキーの確認だけであること、`GoogleSql.Tree.Asserted`）、ノードの前までが成功したこと。
 
 述べていないこと: `step_branches_run` と同じ。
 
@@ -51,12 +51,12 @@ theorem verified_branches (i : Input) (L : Project) (hstep : step sha si = .done
           (∀ m, GoogleSql.Tree.Regular (i.translation.caseDecls cs c) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (i.translation.caseDecls cs c) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (c m.name)) (.ok its) →
             ∀ (T : Nat → FullTables U) (ρ : String → Nat), i.translation.Moments L.contracts c raw tables H T → Finding H T ρ (n.source.nodes n.name (c n.name)) →
-            ∀ k, GoogleSql.Tree.Asserted k cmds all →
+            (copyWarning n.name ∉ i.translation.warnings ∨ ∃ k, GoogleSql.Tree.Asserted k cmds all) →
             KeepsBranches t before texts start outs (fun j => (T j).stored) (fun m => GoogleSql.Tree.meaning (i.translation.caseDecls cs c) (E.at m) m) ρ its (n.source.nodes n.name (c n.name))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_branches_run hstep hc c hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k5, k6, k4⟩
-  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k5, k6, fun E F H hs hH ha g1 g2 g3 its hits T ρ g4 g5 k hall => k4 L.contracts E U H g1 g2 g3 its hits T ρ g4 g5 k hall fun e he => ?_⟩
+  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k5, k6, fun E F H hs hH ha g1 g2 g3 its hits T ρ g4 g5 hall => k4 L.contracts E U H g1 g2 g3 its hits T ρ g4 g5 hall fun e he => ?_⟩
   -- the pipeline cannot fail
   obtain ⟨t, ht⟩ := (verified_run i L hstep hshape hf h c E F hs hH ha).2.1 (.error e) ⟨cs, hc, he⟩
   cases ht

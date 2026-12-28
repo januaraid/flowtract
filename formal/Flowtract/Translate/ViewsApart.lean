@@ -59,6 +59,24 @@ def ApartFrom (d : Delivered) (desk : String → Desk) (tables : List Schema.Tab
   (∀ path before texts, Sent desk (aroundTables raw tables) raw path before texts → ∀ cs s, Jobs (desk path) 0 before texts cs s → ∀ c ∈ cs, ∀ w ∈ c.touched, w ∈ ws) ∧
     GoogleSql.Tree.viewsApart (d.trees.takeWhile (·.1 != raw.name)) ws = true
 
+/-- 意味: ノード `raw` のスクリプトが、どのテーブルの写しでも働かず、期限つきで宣言された依存先 `tables` の、スクリプトの前の内容の形が分かること（`wearsKnown`）。`moved` は、後の内容の名前で読むテーブル。 -/
+def Uncopied (d : Delivered) (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (raw : RawNode) : Prop :=
+  raw.shared = [] ∧
+    (∀ path before texts, Sent desk (aroundTables raw tables) raw path before texts → ∀ cs s, Jobs (desk path) 0 before texts cs s → ∀ x ∈ tables, x.expires.loses = true → ∀ c ∈ cs, x.table ∉ c.touched) ∧
+    moved = movedBefore (d.trees.before raw.name) ∧ wearsKnown d.inputs (d.trees.before raw.name) raw tables = true
+
+theorem take_before {β : Type} {f : β → String} : ∀ {l : List β} {k : Nat} {e : β}, l[k]? = some e → (l.map f).Nodup → l.take k = l.takeWhile (f · != f e)
+  | [], _, _, h, _ => by simp at h
+  | a :: l, 0, e, h, _ => by
+    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
+    simp [h]
+  | a :: l, k + 1, e, h, hn => by
+    simp only [List.getElem?_cons_succ] at h
+    obtain ⟨h1, h2⟩ := List.nodup_cons.1 hn
+    have : f a ≠ f e := fun e' => h1 (e' ▸ List.mem_map_of_mem (List.mem_of_getElem? h))
+    rw [List.take_succ_cons, List.takeWhile_cons, take_before h h2]
+    simp [this]
+
 variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
 
 /-- **What a delivered node was read from, and what its scripts write.**
@@ -68,7 +86,8 @@ theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.re
     ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ snap sql tables moved fades, queryOf cs raw = .ok sql ∧
       OriginWith snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧ (addedWarning n.name ∉ d.warnings → mayAdd i.ages raw tables fades = false) ∧
       (∀ w ∈ raw.beside, w ∉ d.trees.names) ∧
-      (queryOnly raw = false → viewsWarning n.name ∉ d.warnings → ∃ ws, ApartFrom d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables raw ws) := by
+      (queryOnly raw = false → viewsWarning n.name ∉ d.warnings → ∃ ws, ApartFrom d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables raw ws) ∧
+      (queryOnly raw = false → copyWarning n.name ∉ d.warnings → Uncopied d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨rep, _, _, -, hrep, -, -, facts⟩ := node_facts h
   cases hf.report.symm.trans hrep
@@ -78,6 +97,9 @@ theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.re
   obtain ⟨n', hn', a1, a2, -⟩ := hd.made e he
   obtain ⟨k, hk⟩ := List.getElem?_of_mem he
   obtain ⟨g, x, snap, hx, hN⟩ := hd.facts k e hk
+  have before' : treesOf (done.take k) = d.trees.before e.raw.name := by
+    obtain ⟨_, -, -, -, ht, -⟩ := hd.fits
+    rw [ht, take_before hk hd.once, treesOf, GoogleSql.Tree.Stages.before, List.takeWhile_map]; rfl
   clear hk
   obtain rfl : n' = n := by
     obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.1 hn
@@ -94,7 +116,7 @@ theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.re
     have h2 := Adapter.find_by_name _ hcons.unique raw b1
     rw [b2, ← e1, h1] at h2
     cases h2; rfl
-  refine ⟨_, m1, e1, snap, e.sql, e.tables, movedBefore (treesOf (done.take k)), e.fading, by rw [hN.raw, hN.sql]; exact m2, ?_, fun quiet => ?_, fun w hw => (b3 w hw).1, fun hq quiet => ⟨e.touched, ?_, ?_⟩⟩
+  refine ⟨_, m1, e1, snap, e.sql, e.tables, movedBefore (treesOf (done.take k)), e.fading, by rw [hN.raw, hN.sql]; exact m2, ?_, fun quiet => ?_, fun w hw => (b3 w hw).1, fun hq quiet => ⟨e.touched, ?_, ?_⟩, fun hq quiet => ?_⟩
   · rw [a2, ← hf.ages.1]; exact ho
   · refine Bool.eq_false_iff.2 fun hc => quiet ?_
     rw [← hf.ages.1] at hc
@@ -111,6 +133,17 @@ theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.re
       | true => rfl
       | false => exact absurd (e1 ▸ hd.views e he hc) quiet
     rw [ht]; exact this
+  · have hc : d.copies done e = false := Bool.eq_false_iff.2 fun hc => quiet (e1 ▸ hd.copies e he hc)
+    obtain ⟨_, -, -, -, ht, -⟩ := hd.fits
+    simp only [Delivered.copies, hq, Bool.not_false, Bool.true_and, Bool.or_eq_false_iff, Done.onCopy, Bool.not_eq_false', List.isEmpty_iff, List.any_eq_false, Bool.and_eq_true, not_and, List.contains_iff_mem] at hc
+    obtain ⟨⟨c1, c2⟩, c3⟩ := hc
+    refine ⟨c1, fun path before texts hs cs s hj x hx hl c hc hw => c2 x hx hl ?_, by rw [before'], ?_⟩
+    · obtain ⟨cs', s', h1, h2, -⟩ := (hd.scripted hf he hq).2.2 path before texts hs
+      obtain ⟨rfl, rfl⟩ := Jobs.unique h1 hj
+      refine h2.touched ?_
+      rw [hj.touched]
+      exact List.mem_append_right _ (List.mem_flatMap.2 ⟨c, hc, hw⟩)
+    · rw [ht]; exact c3
 
 /-- **No view that stands before shows a table that the statements `cmds` write.**
 

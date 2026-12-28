@@ -8,7 +8,11 @@ namespace Flowtract.Translate
 
 /-- 意味: スクリプトを送るノードに、Flowtract が、行を変える文を書き加えうるときに、変換に載せる文。 -/
 def addedNotice : String :=
-  "this node sends a script to which Flowtract can add statements that change rows: deletions of rows that an expiration can take away, copies of a table that others write too. For this node it is not proved that the list with the added statements permits every result of the script along its branches, nor that an update by partitions replaces exactly the partitions of the new rows; both are proved only where nothing is added but checks of keys before the first and after the last statement; the first of them only for runs in which nobody writes the input tables between two statements of the script. Confirm this node by a review of the goals"
+  "this node sends a script to which Flowtract can add statements that change rows: deletions of rows that an expiration can take away, copies of a table that others write too. For this node it is not proved that an update by partitions replaces exactly the partitions of the new rows. That the list with the added statements permits every result of the script along its branches is proved, unless the answer also names the node with works_on_copy. Confirm this node by a review of the goals"
+
+/-- 意味: ノードのスクリプトが、テーブルの写しで働きうるときに、変換に載せる文。 -/
+def copyNotice : String :=
+  "the statements of this node can write a table that other parts of the project write too, or one that is declared with an expiration, and Flowtract then lets them work on a copy; or the node depends on a table with an expiration of whose content before the script Flowtract does not know the form. For this node it is not proved that the list of statements in the goals permits every result of the script along its branches. Confirm this node by a review of the goals"
 
 /-- 意味: ノードの処理が、自分の前後の文の書くほかのテーブルを、書く文のほかで読むときに、変換に載せる文。 -/
 def heldNotice : String :=

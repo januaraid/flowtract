@@ -56,7 +56,9 @@ theorem verified_written (i : Input) (L : Project)
 | 読むだけの入力の内容が、文の間で変わらない | 仮定ではなくなった | 済み：`step_said_run`、`step_branches_run`、`verified_branches` は、時点ごとの内容 `T` で述べる | 済 |
 | 前後の文が書くほかのテーブルを、その間にほかの者が変えない | `Delivered.Moments` の `alone` | ほかの者が書かないと分かるものは示す前提（`aloneText`）。ほかは、写しを加える形で定理（3 の 3） | 残る。答えの文に名前を挙げた |
 | 1 つの文を、いくつもの問い合わせとして読んだとき、どれも同じ時点を読む | `OnePerStatement` | 定理（そのような文を `Says` の形に加え、時点を共有させる） | 残る。答えの文に名前を挙げた |
-| 書いた行が、実行の間に期限で消えない。加えた文が、行を変えない | `Asserted k cmds all` | 定理（`Script.Free` を通す。3 の 3） | 残る。それまで、警告 `statements_added` がノードの名前を挙げる |
+| 期限で消える行のために加えた文が、書かれたスクリプトの結果を失わせない | 仮定ではなくなった | 済み：`WearPlan.conveys`。期限つきの依存先の内容の形は、変換が `wearsKnown` を計算する | 済。形の分からないノードは、警告 `works_on_copy` が名前を挙げる |
+| ほかの者も書くテーブルの写しで働かない | `copyWarning n.name ∉ d.warnings` | 定理（写しを加える形。3 の 3 の残り） | 残る。それまで、警告 `works_on_copy` がノードの名前を挙げる |
+| スクリプト自身の書いた行が、後の文の前に期限で消えない | `Code.Run` に、その規則が無い | 参照の意味に規則を足し、定理（`Script.Free` を通す） | 残る。答えの文に名前を挙げた |
 | 1 つの文が、行の消える前と後の両方を見ることはない | `History.one` | 信頼境界（BigQuery の文は 1 つの時点を読む） | 述べてある |
 | スクリプトの読むビューが、書くテーブルに依存しない | `World.Still` | 済み：変換が `viewsBefore` を計算し、`step_live_run` が証明する | 無くなった。ビューが書くテーブルを指すノードは、警告 `written_table_in_view` が名前を挙げる |
 | ノードの送るジョブが 1 つである | `texts.length ≤ 1` | なくす（ジョブを順につなぐ） | 残る。それまで、警告 `several_jobs` がノードの名前を挙げる（`step_one_job`） |

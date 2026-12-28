@@ -1,6 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.Spelled
-import Flowtract.Translate.Added
-import Flowtract.GoogleSql.Tree.Script.LivesAt
+import Flowtract.Translate.Carrying
+import Flowtract.GoogleSql.Tree.Script.SkipsReads
 import Flowtract.Translate.Branches
 import Flowtract.Translate.Sends
 
@@ -75,9 +75,8 @@ theorem Starts.ready {Z : Meaning → Tables} {its : List (String × Item)} {bef
 theorem Starts.hold {Z : Meaning → Tables} {its : List (String × Item)} {before : Scope} {start : GoogleSql.Tree.Names} (h : ∀ N, Starts (Z N) its before start) (hr : ∀ N, start.Right (Z N) its)
     (hz : Settles Z before start)
     {js : List (ReadJob Part)} {ws : List (Meaning × VarTypes × Original)} (hw : (stmtsOf js).map (fun e => (e.vars, e.stmt)) = ws.map (·.2))
-    {σ : VarTypes} {ds : List Meaning} {cs all : List GoogleSql.Tree.Command} {k : Nat} (ha : GoogleSql.Tree.Asserted k cs all) (hl : cs.length ≤ ds.length) (hc : GoogleSql.Tree.Script.Reads σ ws (ds.zip cs))
-    {may : List String} {others : List (String × String)} {target final : String} {s' : GoogleSql.Tree.Names} {ns ms}
-    (hs : GoogleSql.Tree.Script.steps may others target final 0 start all = .ok (ns, ms, s')) :
+    {σ : VarTypes} {ds : List Meaning} {cs : List GoogleSql.Tree.Command} (hl : cs.length ≤ ds.length) (hc : GoogleSql.Tree.Script.Reads σ ws (ds.zip cs))
+    (keeps : ∀ {n : String} {pre post : List GoogleSql.Tree.Command} {c : GoogleSql.Tree.Command}, cs = pre ++ c :: post → (∀ d ∈ pre, n ∉ d.writes ++ d.dropped) → c.creates = some (n, .keep, false) → start.has.lookup n ≠ none) :
     (startTables before js).Hold (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) [] := by
   refine ⟨fun t ht => Starts.ready h hr hz (List.mem_filter.1 ht).2, fun n hn => .inr ⟨rfl, ?_⟩⟩
   unfold startTables at hn
@@ -119,12 +118,7 @@ theorem Starts.hold {Z : Meaning → Tables} {its : List (String × Item)} {befo
           have := congrArg (List.map Prod.snd) e1
           rw [List.map_snd_zip (by omega)] at this
           simpa using this
-        obtain ⟨as, bs, rfl, -, hq⟩ := ha
-        rw [hcs, show as ++ (pre.map (·.2) ++ c :: post.map (·.2) ++ bs) = (as ++ pre.map (·.2)) ++ c :: (post.map (·.2) ++ bs) by simp] at hs
-        have hne := GoogleSql.Tree.steps_keep hs (fun d hd => (by
-          rcases List.mem_append.1 hd with hd | hd
-          · obtain ⟨q, rfl⟩ := hq d (List.mem_append_left _ hd); exact nofun
-          · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hd; exact e2 y hy)) (e3.trans hcr)
+        have hne := keeps hcs (fun d hd => by obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hd; exact e2 y hy) (e3.trans hcr)
         show start.has.lookup before.target = some false
         cases hh : start.has.lookup before.target with
         | none => exact absurd hh hne
@@ -138,20 +132,21 @@ def AlongBranches (E : String → Option Bool) (S : Meaning → Tables) (rs : Li
 
 /-- **The nodes made of a script permit what the script does along its branches**, whatever tables it leaves, also with checks before and after the statements that were read, for statements `ws` that are the written ones and carry the meanings of the nodes. Which node a statement has the
 meaning of is what `ws` says. `Z N` is what the statement with the meaning `N` finds outside: every statement may find another content of the tables the script only reads. -/
-theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs all : List GoogleSql.Tree.Command} {k : Nat} (ha : GoogleSql.Tree.Asserted k cs all) (hv : before.vars = [])
+theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs all : List GoogleSql.Tree.Command} (hv : before.vars = [])
     (hf : t.follows before texts = true) {M : String → Meaning} (hP : ∀ n, Helpers (M n)) (hT : ∀ n, GoogleSql.Tree.Truths (M n)) (M0 : Meaning) {Z : Meaning → Tables}
     {its : List (String × Item)} {start : GoogleSql.Tree.Names} {used : List String} {ns : List GoogleSql.Tree.Node} {outs : List (String × String)} {names : List String}
     (hn : ∀ N, GoogleSql.Tree.Turned (Z N) used ns (.script start outs all names)) (hi : ∀ n ∈ used, its.lookup n = none) (hs : ∀ N, Starts (Z N) its before start) (hz : Settles Z before start)
     (h4 : GoogleSql.Tree.OneMoment (fun n => Z (M n)) ns) (hq : GoogleSql.Tree.Unshared (fun n => Z (M n)) its start all)
     (hg : GoogleSql.Tree.GoesAt (fun n => Z (M n)) M its ns) (safe : ∀ e, ¬ GoogleSql.Tree.Nodes.EvAt (fun n => Z (M n)) M its ns (.error e))
+    {Q : (String → Tables) → Prop} {is : List Nat} (ha : GoogleSql.Tree.Conveys start cs all names Q is) (hQ : Q fun n => GoogleSql.Tree.before (Z (M n)) its start (M n))
+    {D : GoogleSql.Tree.Decls} (hD : GoogleSql.Tree.Aging.Free D) {W : String → GoogleSql.Core.World} (hM : ∀ n, ∃ i, M n = (GoogleSql.Tree.meaning D (W n) n).on i)
     {ws : List (Meaning × GoogleSql.Tree.VarTypes × GoogleSql.Tree.Original)} (h1 : Written t 0 before texts (ws.map (·.2))) (h2 : ∀ x ∈ ws, x.1 ∈ names.map M)
-    (h3 : GoogleSql.Tree.Script.Reads (GoogleSql.Tree.typesOf before.types) ws (((names.map M).drop k).zip cs)) :
+    (h3 : GoogleSql.Tree.Script.Reads (GoogleSql.Tree.typesOf before.types) ws (((GoogleSql.Tree.picksOf names is).map M).zip cs)) :
     ∃ js ps rs, t.readJobs 0 before texts = some js ∧ FromTexts t 0 texts ps js ∧ (ws.map (·.1)).length = (stmtsOf js).length ∧ GoogleSql.Tree.JobsRead M0 (ws.map (·.1)) ps js rs ∧
       (∀ st new, AlongBranches (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) rs (.on st) → GoogleSql.Tree.Left st outs new →
         ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => Z (M n)) M its ns (.ok its') ∧ GoogleSql.Tree.SameRows outs st its') ∧
       ∀ st, ¬ AlongBranches (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) rs (.fail st) := by
   obtain ⟨may, others, target, final, s1, hsteps, -, hr⟩ := (hn anyMeaning).steps hi
-  have hlen : (names.map M).length = all.length := by rw [List.length_map]; exact GoogleSql.Tree.steps_names hsteps
   have hall : ∀ N ∈ names.map M, Helpers N := fun N hN => (by obtain ⟨n, -, rfl⟩ := List.mem_map.1 hN; exact hP n)
   obtain ⟨js, ps, a1, a2, a3⟩ := h1.readJobs
   rw [Desk.follows_of a1, Bool.and_eq_true] at hf
@@ -165,23 +160,24 @@ theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs all :
   obtain ⟨same, fails⟩ := GoogleSql.Tree.Turned.at hP (fun k => hn (M k)) hi h4 hq
   have same := fun st => fun h => same st (GoogleSql.Tree.Script.evAt_const (S := fun N => GoogleSql.Tree.before (Z N) its start N).2 h)
   have fails := fun st e => fun h => fails st e (GoogleSql.Tree.Script.evAt_const (S := fun N => GoogleSql.Tree.before (Z N) its start N).2 h)
-  obtain ⟨as, bs, cut, checks, short⟩ := ha.cut hlen
-  have key := fun res (hr : Original.Ev (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) [] ws res) => hr.reads h3 (fun n ty hn => by
-    simp [Scope.types, GoogleSql.Tree.typesOf, hv] at hn) fun x hx => (hall _ (h2 x hx)).whole
-  have whole : ∀ st e, ¬ GoogleSql.Tree.Script.Ev (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) [] (GoogleSql.Tree.withMeaning M names all) (st, some e) :=
-    fun st e hev => let ⟨e', h5⟩ := fails st e hev; safe e' h5
-  -- the checks before and after the statements go through and change nothing
-  obtain ⟨inner, fine, free⟩ : (∀ st, GoogleSql.Tree.Script.Ev (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) [] (((names.map M).drop k).zip cs) (st, none) →
-      GoogleSql.Tree.Script.Ev (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) [] (GoogleSql.Tree.withMeaning M names all) (st, none)) ∧
-      (∀ st e, ¬ GoogleSql.Tree.Script.Ev (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) [] (((names.map M).drop k).zip cs) (st, some e)) ∧
-      ¬ GoogleSql.Tree.Script.Stuck (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) [] (((names.map M).drop k).zip cs) := by
-    have lives := GoogleSql.Tree.Turned.lives_at hP (fun N => hn N) hi h4 hq hg
-    unfold GoogleSql.Tree.withMeaning at lives whole ⊢
-    rw [cut] at lives whole ⊢
-    exact lives.between checks whole
+  let S := fun n => GoogleSql.Tree.before (Z (M n)) its start (M n)
+  have shift : GoogleSql.Tree.SameButMoment (GoogleSql.Tree.withMoment S M names all) (GoogleSql.Tree.withMoment S (fun m => GoogleSql.Tree.meaning D (W m) m) names all) := .moments hM
+  have whole : ∀ st e, ¬ GoogleSql.Tree.Script.EvAt (start.has.lookup ·) [] (GoogleSql.Tree.withMoment S M names all) (st, some e) := fun st e hev =>
+    let ⟨e', h5⟩ := fails st e (GoogleSql.Tree.Script.evAt_const.1 hev); safe e' h5
+  have lives : GoogleSql.Tree.Script.LivesAt (start.has.lookup ·) [] (GoogleSql.Tree.withMoment S M names all) := by
+    have := (GoogleSql.Tree.Turned.lives_at hP (fun N => hn N) hi h4 hq hg).found
+    rwa [GoogleSql.Tree.withMeaning, ← GoogleSql.Tree.moment_found] at this
+  -- a run of what was read is one of the whole list, which leaves the same
+  have carried := fun {res} h => ha.runs D W S hD hQ (shift.lives lives) (fun s e h => whole s e (shift.symm.ev h)) (res := res) (GoogleSql.Tree.SameButMoment.skips (.moments hM) h)
+  have key : ∀ res, Original.Ev (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) [] ws res →
+      ∃ s, GoogleSql.Tree.Script.EvAt (start.has.lookup ·) [] (GoogleSql.Tree.withMoment S M names all) (s, res.2) ∧ GoogleSql.Tree.State.Like (start.has.lookup ·) S res.1 s := fun res hr => by
+    rcases hr.skips h3 (fun n ty hn => by simp [Scope.types, GoogleSql.Tree.typesOf, hv] at hn) fun x hx => (hall _ (h2 x hx)).whole with h | ⟨st', e, h⟩ <;> rw [← GoogleSql.Tree.moment_found] at h
+    · obtain ⟨s, c1, c2⟩ := carried h; exact ⟨s, shift.symm.ev c1, c2⟩
+    · obtain ⟨s, c1, -⟩ := carried h; exact absurd (shift.symm.ev c1) (whole s e)
   refine ⟨js, ps, rs, a1, a2, by simpa using (congrArg List.length a3).symm, b1, ?_⟩
+  have short : cs.length ≤ ((GoogleSql.Tree.picksOf names is).map M).length := by simp [GoogleSql.Tree.picksOf, ha.each]
   have run := fun W hW => b2 (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) W [] hW
-    (fun M n r ha hb => let ⟨c1, c2⟩ := (hs M).own n (addedIn_own hf ha); c2 r ((seen_old c1).1 hb)) (fun _ _ => rfl) (Starts.hold hs (fun N => ((hn N).steps hi).choose_spec.choose_spec.choose_spec.choose_spec.choose_spec.2.2) hz a3 ha short h3 hsteps)
+    (fun M n r ha hb => let ⟨c1, c2⟩ := (hs M).own n (addedIn_own hf ha); c2 r ((seen_old c1).1 hb)) (fun _ _ => rfl) (Starts.hold hs (fun N => ((hn N).steps hi).choose_spec.choose_spec.choose_spec.choose_spec.choose_spec.2.2) hz a3 short h3 ha.keeps)
   refine ⟨fun st new ⟨W, hW, hst⟩ hleft => ?_, fun st ⟨W, hW, hst⟩ => ?_⟩
   · obtain ⟨st', d1, d2⟩ := (run W hW).1 st hst
     have old : ∀ n rows, st.lookup n = some (some rows) → st'.lookup n = some (some rows) := fun n rows ht => by
@@ -189,22 +185,17 @@ theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs all :
       · rw [e]; exact ht
       · rw [ht] at e; cases e.1
       · rw [ht] at e; cases e.1
-    rcases key _ d1 with h4 | ⟨st'', e, h4⟩ | h4
-    · obtain ⟨its', h5, h6⟩ := same st' (inner _ h4)
-      refine ⟨its', h5, fun o ho => ?_⟩
-      obtain ⟨rows, e1, e2⟩ := h6 o ho
-      obtain ⟨i, hi'⟩ := List.getElem?_of_mem ho
-      obtain ⟨y, -, rows', -, e3⟩ := GoogleSql.Core.Each.get hleft hi'
-      have := (old _ _ e3).symm.trans e1
-      cases this
-      exact ⟨rows, e3, e2⟩
-    · exact absurd h4 (fine st'' e)
-    · exact absurd h4 free
+    obtain ⟨s, c1, c2⟩ := key _ d1
+    obtain ⟨its', h5, h6⟩ := same s (GoogleSql.Tree.Script.evAt_const.1 c1)
+    refine ⟨its', h5, fun o ho => ?_⟩
+    obtain ⟨rows, e1, e2⟩ := h6 o ho
+    obtain ⟨i, hi'⟩ := List.getElem?_of_mem ho
+    obtain ⟨y, -, rows', -, e3⟩ := GoogleSql.Core.Each.get hleft hi'
+    cases (c2.own _ _ (old _ _ e3)).symm.trans e1
+    exact ⟨rows, e3, e2⟩
   · obtain ⟨st', e, d1⟩ := (run W hW).2 st hst
-    rcases key _ d1 with h4 | ⟨st'', e', h4⟩ | h4
-    · exact absurd h4 (fine st' e)
-    · exact absurd h4 (fine st'' e')
-    · exact absurd h4 free
+    obtain ⟨s, c1, -⟩ := key _ d1
+    exact whole s e c1
 
 /-! ## The scripts of a node -/
 
@@ -397,6 +388,8 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
       outs.map (·.2) = n.source.left n.name ∧
       GoogleSql.Tree.Spelled n.name (n.source.nodes n.name b) names ∧
       (GoogleSql.Tree.Extended (dueOf ages raw tables fades) cs cs' ∧ (mayAdd ages raw tables fades = false → ∃ k, GoogleSql.Tree.Asserted k cs cs')) ∧
+      (raw.shared = [] → (∀ x ∈ tables, x.expires.loses = true → ∀ c ∈ cs, x.table ∉ c.touched) → Carrying tables before start cs cs' names) ∧
+      (∀ k, GoogleSql.Tree.Asserted k cs cs' → Carrying [] before start cs cs' names) ∧
       ∀ T its, Around.Held T its raw tables → (∀ m ∈ n.source.names n.name, its.lookup m = none) →
         (n.source.isUpdate = true → b.present = true → GoogleSql.Tree.Fits (n.columns.map (·.2)) (T n.name) ∧ Laid T n.name (n.columns.map (·.2)).length) →
         Standing T its (n.source.names n.name ++ besideOf raw tables) (n.source.nodes n.name b) before start outs cs' names := by
@@ -418,8 +411,8 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
     cases ho with
     | only hq hk hi hj hg =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.single.inj hS
-      obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, hf, -⟩ := hg
-      exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hj) h1, ⟨hq, fun _ => hk⟩, rfl, hf, rfl, GoogleSql.Tree.nodes_spelled h2 (.inl rfl), script_added (moved := moved) hq (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, fun T its hh hits _ =>
+      obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, hf, -, ca, pl, -⟩ := hg
+      exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hj) h1, ⟨hq, fun _ => hk⟩, rfl, hf, rfl, GoogleSql.Tree.nodes_spelled h2 (.inl rfl), script_added (moved := moved) hq (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, Chosen.carrying (b := b) (.table hi hj) (hdesk _) h2 ca pl, asserted_script h2, fun T its hh hits _ =>
         ⟨.script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm), starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
     | query hq ha => exact .inl ⟨⟨_, rfl, fun y hy => (by rw [← hS] at hy; cases List.mem_singleton.1 hy; rfl)⟩, queryOnly_steady hq, .inl ⟨hq, _, _, ha, rfl⟩⟩
     | view _ hk hi ho => exact .inl ⟨⟨_, rfl, fun y hy => (by rw [← hS] at hy; cases List.mem_singleton.1 hy; rfl)⟩, hi, .inr ⟨hk, _, ho, rfl⟩⟩
@@ -442,12 +435,12 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
     | only | update | keeps => cases hS
     | script hq hk hi hj hg =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
-      obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, hf, -⟩ := hg
-      exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hj) h1, ⟨hq, fun _ => hk⟩, rfl, hf, rfl, GoogleSql.Tree.nodes_spelled h2 (.inl rfl), script_added (moved := moved) hq (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, fun T its hh hits _ =>
+      obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, hf, -, ca, pl, -⟩ := hg
+      exact .inr ⟨_, _, _, _, _, _, _, ms, .script (.table hi hj) h1, ⟨hq, fun _ => hk⟩, rfl, hf, rfl, GoogleSql.Tree.nodes_spelled h2 (.inl rfl), script_added (moved := moved) hq (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, Chosen.carrying (b := b) (.table hi hj) (hdesk _) h2 ca pl, asserted_script h2, fun T its hh hits _ =>
         ⟨.script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm), starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
-    | @operation texts cs s ws ns ms t hq hk hi hj hjobs ht _ hown hf =>
+    | @operation texts cs s ws ns ms t hq hk hi hj hjobs ht hpl hown hf =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
-      refine .inr ⟨_, _, _, _, _, _, _, ms, .operation (ws := ws) hk hi hj hjobs, ⟨hq, fun _ => by rw [hk]; rfl⟩, rfl, hf, rfl, GoogleSql.Tree.tables_spelled ht, operation_added hq hk _ _ _, fun T its hh _ _ => ⟨?_, starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
+      refine .inr ⟨_, _, _, _, _, _, _, ms, .operation (ws := ws) hk hi hj hjobs, ⟨hq, fun _ => by rw [hk]; rfl⟩, rfl, hf, rfl, GoogleSql.Tree.tables_spelled ht, operation_added hq hk _ _ _, fun _ _ => operation_carrying ht hpl, asserted_operation ht, fun T its hh _ _ => ⟨?_, starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
       refine .tables ht (fun o ho => ?_) fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)
       obtain ⟨h1, h2⟩ := List.mem_filter.1 ho
       refine List.mem_filter.2 ⟨?_, h2⟩
@@ -482,8 +475,8 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
       have htypes := typed hs hm
       by_cases hrf : b.refresh = true ∧ inc.fullRefresh = .allowed
       · obtain ⟨r, rfl⟩ := Option.isSome_iff_exists.1 (hall hrf.2)
-        obtain ⟨-, ts, h1, s3, cs, ms, h2, h3, -, -, -, -, -, -, hf, -⟩ := hr r rfl
-        refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.refresh hi hrf.1 hrf.2 hj hcr ho h1) h2, ⟨by simp [queryOnly, hi], fun e => absurd (hi.symm.trans e) nofun⟩, rfl, hf, rfl, (by simp only [GoogleSql.Tree.Stage.nodes, hrf.1, ↓reduceIte, Option.getD_some]; exact GoogleSql.Tree.nodes_spelled h3 (.inr rfl)), script_added (moved := moved) (updates_scripted hi) (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, fun T its hh hits _ => ⟨?_, starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
+        obtain ⟨-, ts, h1, s3, cs, ms, h2, h3, -, -, -, -, -, -, hf, -, ca, pl, -⟩ := hr r rfl
+        refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.refresh hi hrf.1 hrf.2 hj hcr ho h1) h2, ⟨by simp [queryOnly, hi], fun e => absurd (hi.symm.trans e) nofun⟩, rfl, hf, rfl, (by simp only [GoogleSql.Tree.Stage.nodes, hrf.1, ↓reduceIte, Option.getD_some]; exact GoogleSql.Tree.nodes_spelled h3 (.inr rfl)), script_added (moved := moved) (updates_scripted hi) (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, Chosen.carrying (b := b) (.refresh hi hrf.1 hrf.2 hj hcr ho h1) (hdesk _) h3 ca pl, asserted_script h3, fun T its hh hits _ => ⟨?_, starts_beside (hdesk _) (apart hf) hh rfl rfl (.inl rfl)⟩⟩
         simp only [GoogleSql.Tree.Stage.nodes, hrf.1, ↓reduceIte, Option.getD_some]
         exact .script h3 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)
       · have hnodes : (GoogleSql.Tree.Stage.update c u rf).nodes raw.name b = if b.present then u else c := by
@@ -497,16 +490,16 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
         rw [hnodes]
         cases hb : b.present with
         | true =>
-          obtain ⟨s2, cs, ms, h2, h3, -, -, -, -, -, -, hf, -⟩ := hu
-          refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.update hi hrf hb hj hcr ho ht) h2, ⟨by simp [queryOnly, hi], fun e => absurd (hi.symm.trans e) nofun⟩, rfl, hf, rfl, (by simp only [↓reduceIte]; exact GoogleSql.Tree.nodes_spelled h3 (.inr rfl)), script_added (moved := moved) (updates_scripted hi) (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, fun T its hh hits hT => ?_⟩
+          obtain ⟨s2, cs, ms, h2, h3, -, -, -, -, -, -, hf, -, ca, pl, -⟩ := hu
+          refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.update hi hrf hb hj hcr ho ht) h2, ⟨by simp [queryOnly, hi], fun e => absurd (hi.symm.trans e) nofun⟩, rfl, hf, rfl, (by simp only [↓reduceIte]; exact GoogleSql.Tree.nodes_spelled h3 (.inr rfl)), script_added (moved := moved) (updates_scripted hi) (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, Chosen.carrying (b := b) (.update hi hrf hb hj hcr ho ht) (hdesk _) h3 ca pl, asserted_script h3, fun T its hh hits hT => ?_⟩
           obtain ⟨hT1, hT2⟩ := hT rfl rfl
           rw [← htypes] at hT1 hT2
           simp only [↓reduceIte]
           exact ⟨.script h3 fun its hits => right_update rfl hT1 (hits _ List.mem_cons_self) fun m hm => hits m (List.mem_append_right _ hm),
             starts_own (hdesk _) (apart hf) hh ⟨hits _ List.mem_cons_self, hT2⟩ (own_names _).1 (own_names _).2.1 (own_names _).2.2⟩
         | false =>
-          obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, hf, -⟩ := hcr
-          refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.create hi hrf hb hj) h2, ⟨by simp [queryOnly, hi], fun e => absurd (hi.symm.trans e) nofun⟩, rfl, hf, rfl, (by simp only [Bool.false_eq_true, ↓reduceIte]; exact GoogleSql.Tree.nodes_spelled h3 (.inr rfl)), script_added (moved := moved) (updates_scripted hi) (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, fun T its hh hits _ => ?_⟩
+          obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, hf, -, ca, pl, -⟩ := hcr
+          refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.create hi hrf hb hj) h2, ⟨by simp [queryOnly, hi], fun e => absurd (hi.symm.trans e) nofun⟩, rfl, hf, rfl, (by simp only [Bool.false_eq_true, ↓reduceIte]; exact GoogleSql.Tree.nodes_spelled h3 (.inr rfl)), script_added (moved := moved) (updates_scripted hi) (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inl rfl) rfl rfl rfl _ _, Chosen.carrying (b := b) (.create hi hrf hb hj) (hdesk _) h3 ca pl, asserted_script h3, fun T its hh hits _ => ?_⟩
           simp only [Bool.false_eq_true, ↓reduceIte]
           exact ⟨.script h3 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm), starts_beside (hdesk _) (apart hf) hh rfl rfl (.inr ⟨mine, rfl⟩)⟩
     | @keeps texts fading c s own u s2 hq hk hi hj hcr ho hm hu hfa hw =>
@@ -519,8 +512,8 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
       cases hb : b.present with
       | true =>
         have hu' := hu
-        obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, hf, -⟩ := hu
-        refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.again hk hi hb hj hw hcr ho hu' fun t ht => hfa t (List.mem_append_right _ ht)) h2, ⟨hq, fun _ => by rw [hk]; rfl⟩, rfl, hf, rfl, (by simp only [↓reduceIte]; exact GoogleSql.Tree.nodes_spelled h3 (.inr rfl)), script_added (moved := moved) hq (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inr rfl) rfl rfl rfl _ _, fun T its hh hits hT => ?_⟩
+        obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, hf, -, ca, pl, -⟩ := hu
+        refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.again hk hi hb hj hw hcr ho hu' fun t ht => hfa t (List.mem_append_right _ ht)) h2, ⟨hq, fun _ => by rw [hk]; rfl⟩, rfl, hf, rfl, (by simp only [↓reduceIte]; exact GoogleSql.Tree.nodes_spelled h3 (.inr rfl)), script_added (moved := moved) hq (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inr rfl) rfl rfl rfl _ _, Chosen.carrying (b := b) (.again hk hi hb hj hw hcr ho hu' fun t ht => hfa t (List.mem_append_right _ ht)) (hdesk _) h3 ca pl, asserted_script h3, fun T its hh hits hT => ?_⟩
         obtain ⟨hT1, hT2⟩ := hT rfl rfl
         rw [← htypes] at hT1 hT2
         simp only [↓reduceIte]
@@ -528,8 +521,8 @@ theorem node_scripts (h : step sha i = .done format toFile d) {desk : String →
           starts_own (hdesk _) (apart hf) ⟨hh.beside, hh.vars⟩ ⟨hits _ List.mem_cons_self, hT2⟩ (own_names _).1 (own_names _).2.1 (own_names _).2.2⟩
       | false =>
         have hc' := hcr
-        obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, hf, -⟩ := hcr
-        refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.first hk hi hb hj hc' fun t ht => hfa t (List.mem_append_left _ ht)) h2, ⟨hq, fun _ => by rw [hk]; rfl⟩, rfl, hf, rfl, (by simp only [Bool.false_eq_true, ↓reduceIte]; exact GoogleSql.Tree.nodes_spelled h3 (.inr rfl)), script_added (moved := moved) hq (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inr rfl) rfl rfl rfl _ _, fun T its hh hits _ => ?_⟩
+        obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, hf, -, ca, pl, -⟩ := hcr
+        refine .inr ⟨_, _, _, _, _, _, _, ms, .script (.first hk hi hb hj hc' fun t ht => hfa t (List.mem_append_left _ ht)) h2, ⟨hq, fun _ => by rw [hk]; rfl⟩, rfl, hf, rfl, (by simp only [Bool.false_eq_true, ↓reduceIte]; exact GoogleSql.Tree.nodes_spelled h3 (.inr rfl)), script_added (moved := moved) hq (hdesk _) (own := _) rfl (fun _ h => by cases h <;> rfl) (.inr rfl) rfl rfl rfl _ _, Chosen.carrying (b := b) (.first hk hi hb hj hc' fun t ht => hfa t (List.mem_append_left _ ht)) (hdesk _) h3 ca pl, asserted_script h3, fun T its hh hits _ => ?_⟩
         simp only [Bool.false_eq_true, ↓reduceIte]
         exact ⟨.script h3 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm), starts_beside (hdesk _) (apart hf) ⟨hh.beside, hh.vars⟩ rfl rfl (.inr ⟨mine, rfl⟩)⟩
 
