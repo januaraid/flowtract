@@ -645,25 +645,21 @@ def isRange (words : List String) : Bool :=
   | [a, ",", b, ",", i, ")", ")"] => isInteger a && isInteger b && isInteger i
   | _ => false
 
-/-- The column by which a text of `partitionBy` partitions, and the unit, if the text is one of the documented
-forms: a column, `DATE(c)`, `DATE_TRUNC(c, MONTH | YEAR)`, `DATETIME_TRUNC` / `TIMESTAMP_TRUNC(c, HOUR | DAY | MONTH | YEAR)`,
-`RANGE_BUCKET(c, GENERATE_ARRAY(start, end[, interval]))`.
-
-意味: `partitionBy` の文字列が、BigQuery の文書にある分割の式の形のどれかなら、分割に使う列の名前と、時刻の単位（整数の範囲の分割では「なし」）。
+/-- 意味: `partitionBy` の文字列が、BigQuery の文書にある分割の式の形（`GoogleSql.partitionForms`）のどれかなら、分割に使う列の名前と、時刻の単位（整数の範囲の分割では「なし」）。
 そうでなければ「なし」。
 
 例: `DATE(ts)` は `ts` と日。`DATE(ts) OPTIONS(partition_expiration_days=30)` は「なし」。 -/
 def partitionBy? (text : String) : Option (String × Option Schema.PartitionUnit) :=
+  let arg (f : Option String) : Option GoogleSql.PartitionArg := (GoogleSql.partitionForm? f).map (·.arg)
   match clauseWords false [] text.toList with
-  | some [c] => (clauseColumn c).map (·, some .day)
-  | some [f, "(", c, ")"] => if f.toLower == "date" then (clauseColumn c).map (·, some .day) else none
+  | some [c] => if arg none == some .alone then (clauseColumn c).map (·, some .day) else none
+  | some [f, "(", c, ")"] => if arg (some f) == some .alone then (clauseColumn c).map (·, some .day) else none
   | some [f, "(", c, ",", u, ")"] =>
-    if (f.toLower == "date_trunc" && ["month", "year"].contains u.toLower) ||
-        (["datetime_trunc", "timestamp_trunc"].contains f.toLower && ["hour", "day", "month", "year"].contains u.toLower) then
-      (clauseColumn c).map (·, Schema.PartitionUnit.ofName? u)
-    else none
+    match arg (some f), Schema.PartitionUnit.ofName? u with
+    | some (.unit us), some u => if us.contains u then (clauseColumn c).map (·, some u) else none
+    | _, _ => none
   | some (f :: "(" :: c :: "," :: g :: "(" :: rest) =>
-    if f.toLower == "range_bucket" && g.toLower == "generate_array" && isRange rest then (clauseColumn c).map (·, none) else none
+    if arg (some f) == some .range && g.toLower == "generate_array" && isRange rest then (clauseColumn c).map (·, none) else none
   | _ => none
 
 /-- 意味: `partitionBy` の文字列が、整数の範囲で分ける式なら、書かれた始まり、終わり、幅（書かれていなければ 1）。そうでなければ「なし」。 -/
@@ -677,24 +673,27 @@ def rangeWritten? (text : String) : Option (String × String × String) :=
     | _ => none
   | _ => none
 
-/-- The types a partition expression takes, from the description of `partition_expression` in the reference of `CREATE TABLE`.
-
-意味: `partitionColumn` が読む分割の式が、列に受け付ける型。 -/
+/-- 意味: `partitionColumn` が読む分割の式が、列に受け付ける型。 -/
 def partitionTypes (text : String) : List String :=
+  let types (f : Option String) := ((GoogleSql.partitionForm? f).map (·.types)).getD []
   match clauseWords false [] text.toList with
-  | some [_] => ["DATE"]
-  | some (f :: _) =>
-    (([("date", ["DATETIME", "TIMESTAMP"]), ("date_trunc", ["DATE"]), ("datetime_trunc", ["DATETIME"]), ("timestamp_trunc", ["TIMESTAMP"]),
-      ("range_bucket", ["INT64"])] : List (String × List String)).lookup f.toLower).getD []
+  | some [_] => types none
+  | some (f :: _) => types (some f)
   | _ => []
 
 /-- 意味: `partitionBy` の文字列が、BigQuery の文書にある分割の式の形のどれかなら、分割に使う列の名前。そうでなければ「なし」。 -/
 def partitionColumn (text : String) : Option String := (partitionBy? text).map (·.1)
 
+/-- 意味: 分割の式として読めない文字列を断る理由。取り込みの時刻の疑似列が書かれていれば、クエリから作るテーブルには使えないことを述べる。 -/
+def partitionProblem (text : String) : String :=
+  if ((clauseWords false [] text.toList).getD []).any fun w => GoogleSql.isIngestionColumn (w.replace "`" "") then
+    "bigquery.partitionBy " ++ GoogleSql.ingestedForms.rule
+  else "bigquery.partitionBy is none of the partition expressions that the documentation of BigQuery lists for a table made from a query: " ++ GoogleSql.partitionTexts
+
 /-- 意味: テーブルを作る文に書かれる句のうち、決まった形で読めないもの。 -/
 def clauseProblems (t : Json) : List (String × String) :=
   (((bigqueryOf t).getStr? "partitionBy").toList.filter fun s => s != "" && (partitionColumn s).isNone).map
-    (("bigquery.partitionBy is none of the partition expressions of BigQuery for a table made from a query", Json.quote ·)) ++
+    (fun s => (partitionProblem s, Json.quote s)) ++
   clusterProblems "bigquery.clusterBy" (textsOf (bigqueryOf t) "clusterBy")
 
 /-- 意味: テーブルを作る文の、`partition by` と `cluster by` が挙げる列。ビューには書かれない。 -/

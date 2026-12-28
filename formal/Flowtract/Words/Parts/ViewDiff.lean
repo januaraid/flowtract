@@ -47,6 +47,8 @@ reading_noun vdWording : "言い回しだけの違いであることの注意" n
 reading_noun vdWordingNote : "言い回しだけの違いであることを、その印とともに示す部分" := wordingNote
 reading_noun vdReread : "言い回しだけの違いとは言えないことの注意" note "「Lean の文は同じですが、読み下しが違います。言い回しだけの違いとは言えず、命題の言っていることが変わっている可能性があります。」という文。" := REREAD
 reading_noun vdRereads : "読み下しが違う命題の見出し" note "「Lean の文は同じで、読み下しが違う命題」という文。" := REREADS
+reading_noun vdAssumed : "仮定した答えの上に書く文" note "「観測した値ではありません。契約が許す答えの 1 つとして仮定したもので、実際の処理がこう答えるとは限りません。」という文。" := ASSUMED
+reading_noun vdDeclared : "宣言した契約の一覧の上に書く文" note "「これらの処理を呼び出す検証対象の前提です。…」という文。実際の処理が契約を満たすことを、外部で確認すると述べる。" := DECLARED
 reading_noun vdOneSidedText : "片方の版にしか読み下しが無いことの注意" note "「次の命題は、Lean の文は同じですが、読み下しがどちらかの版に無いため、比べていません。」という文。" := ONESIDED
 reading_phrase vdUnderText (u : Option (List Adapter.Json)) : "命題が拠るもののうち、違うか比べられないもの{u}を述べる文" note "データが無ければ、同じかどうかが分からないと述べる。" := underText u
 reading_phrase vdUnderOf (D : Delta) (n : String) : "{D}が、命題{n}の拠るもののうち、違うか比べられないものとして挙げる一覧（データが無ければ値なし）" := D.under n
@@ -111,10 +113,10 @@ reading_phrase vbColumns (ts : List Schema.Table) (t : String) : "{ts}の宣言�
 
 reading_names Flowtract.Viewer.told_differ : o => "前の読み下しの中身", n => "後の読み下しの中身"
 reading_names Flowtract.Viewer.told_same : o => "前の読み下しの中身", n => "後の読み下しの中身"
-reading_names Flowtract.Viewer.changed_compared : rows => "違いの行", new => "新しい内容", pl => "見出しの場所", d => "宣言", nt => "注意", rd => "現在の読み下し"
+reading_names Flowtract.Viewer.changed_compared : rows => "違いの行", new => "新しい内容", pl => "見出しの場所", d => "宣言", nt => "注意", rd => "現在の読み下し", B => "命題の塊"
 reading_names Flowtract.Viewer.differences_marked : o => "前の側の部分", n => "後の側の部分", t => "共通の文字"
 reading_names Flowtract.Viewer.row_whole : e => "行の部分"
-reading_names Flowtract.Viewer.unseen_said : rows => "違いの行", new => "宣言の内容", o => "比較対象の側の欠け", n => "現在の側の欠け"
+reading_names Flowtract.Viewer.unseen_said : rows => "違いの行", new => "宣言の内容", o => "比較対象の側の欠け", n => "現在の側の欠け", B => "命題の塊"
 reading_names Flowtract.Viewer.declaration_told : o => "比較対象の側", n => "現在の側"
 
 end Flowtract.Words

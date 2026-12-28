@@ -102,10 +102,10 @@ reading_phrase treeEnvOutside (e : Tree.Env) (n : String) (g : Tree.Sig) : "{e}�
 reading_phrase treeEnvContracted (e : Tree.Env) (n : String) : "{e}のもとで、名前{n}が指しうる関数に、契約が宣言されているかどうか" := e.contracted n
 reading_phrase treeEnvClaims (e : Tree.Env) (m : Proto.Msg) : "{e}のもとで、解析器の答え{m}の中の呼び出しについて、契約に無い列と、計算のたびに変わりうる値のために外部で確認する前提の文" := e.claims m
 reading_phrase treeEnvCodes (e : Tree.Env) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
-    "{e}のもとで、ノード{n}が作る、本体が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := e.codes n f c ps r
+    "{e}のもとで、ノード{n}が作る、契約の目印が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := e.codes n f c ps r
 reading_phrase treeCodeCall (d : Tree.Decls) (n f c : String) (ps : List Tree.Ty) (r : Tree.Ty) :
-    "{d}のうち、ノード{n}が作る、本体が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := d.codeCall n f c ps r
-reading_phrase treeTempCallee (n f c : String) : "ノード{n}が作る、本体が{c}の JavaScript の一時的な関数{f}の、契約の相手" := Tree.tempCallee n f c
+    "{d}のうち、ノード{n}が作る、契約の目印が{c}の JavaScript の関数{f}についての契約の、解析器の答えの中での関数の名前と番号（引数の型：{ps}、結果の型：{r}、契約が無ければ値なし）" := d.codeCall n f c ps r
+reading_phrase treeTempCallee (n f c : String) : "ノード{n}が作る、契約の目印が{c}の JavaScript の一時的な関数{f}の、契約の相手" := Tree.tempCallee n f c
 reading_phrase treeRead (e : Tree.Env) (sql : String) (m : Proto.Msg) :
     "{e}のもとで、SQL：{sql}についての解析器の答え{m}を読んだ結果（解析木か、断る理由）" := Tree.read e sql m
 reading_phrase treeEraseMsg (m : Proto.Msg) : "{m}から、既定値と同じ値の項目を除いたもの" := Tree.eraseMsg m
@@ -236,6 +236,10 @@ reading_phrase nodePlainView (n : Adapter.RawNode) : "{n}に、更新の宣言�
 reading_phrase nodeOnlyQuery (desk : String → Translate.Desk) (tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stmt) :
     "{n}を作るときに送る文の全体を、{desk}で読み（宣言したテーブル：{tables}、更新された依存先：{moved}）、直した並びに残るのが、{s}だけである"
   := Translate.OnlyQuery desk tables moved n s
+reading_phrase nodeViewQuery (desk : String → Translate.Desk) (tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stmt) :
+    "{n}の SQL：{sql}を{desk}で読んだ（宣言したテーブル：{tables}、更新された依存先：{moved}）、ただ 1 つの問い合わせの解析木が{s}である"
+  note "ほかの文も送るノードでは、送る文の全体を読んで残った問い合わせ。消えうる行が欠けていてもよいことの書き加えと、更新されるテーブルを読む名前の替えは、済んでいる。"
+  := Translate.ViewQuery desk tables moved n sql s
 
 /-! ## Operations -/
 
@@ -293,8 +297,8 @@ reading_names Flowtract.Translate.queryOf_contract : "cs" => "契約の一覧", 
 reading_names Flowtract.Translate.queryOf_missing : "cs" => "契約の一覧", "n" => "ノード", "sql" => "解析するSQL", "c" => "契約"
 reading_names Flowtract.Translate.queryOf_code : "cs" => "契約の一覧", "n" => "ノード", "a" => "一方のプログラム", "b" => "もう一方のプログラム"
 reading_names Flowtract.Translate.step_origin : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "ノードのSQL", "tables" => "解析用のテーブル宣言", "t" => "宣言されたテーブル"
-reading_names Flowtract.Translate.step_view_statements : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "解析用のテーブル宣言", "moved" => "更新された依存先", "v" => "論理ビューのまま載るか", "stmt" => "残った問い合わせ"
-reading_names Flowtract.Translate.step_materialized : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "raw" => "成果物のノード", "s" => "ノードの問い合わせ"
+reading_names Flowtract.Translate.step_view_statements : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "tables" => "解析用のテーブル宣言", "v" => "論理ビューのまま載るか", "stmt" => "残った問い合わせ"
+reading_names Flowtract.Translate.step_materialized : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "rep" => "読み取りの報告", "ds" => "型の表", "cs" => "契約の一覧", "raw" => "成果物のノード", "sql" => "解析したSQL", "tables" => "依存先のテーブル", "s" => "ノードの問い合わせ"
 reading_names Flowtract.Translate.step_cached : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "q" => "問い合わせの計画", "cols" => "列の型"
 reading_names Flowtract.Translate.cachedFault?_sound : "inputs" => "外部の入力テーブルの名前", "done" => "読み終えたノード", "cs" => "変換の結果", "k" => "並びの中の位置", "d" => "その位置のノード", "x" => "その変換", "q" => "問い合わせの計画", "cols" => "列の型"
 reading_names Flowtract.Translate.cachedFault?_stale : "inputs" => "外部の入力テーブルの名前", "done" => "読み終えたノード", "cs" => "変換の結果", "d" => "対象のノード", "b" => "土台のテーブルのノード", "t" => "土台のテーブルの名前"

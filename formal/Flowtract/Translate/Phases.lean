@@ -186,8 +186,15 @@ structure StepInput where
   responses : List Response
   /-- 意味: スキーマの宣言を持つ定数の名前。 -/
   schemasConstant : String := ""
-  /-- 意味: 契約を持つ定数の名前、その文書（`flowtract-contracts/2`）、文書の SHA-256。契約の無いプロジェクトでは「なし」。 -/
+  /-- 意味: 契約を持つ定数の名前、その文書（`flowtract-contracts/3`）、文書の SHA-256。契約の無いプロジェクトでは「なし」。 -/
   contracts : Option (String × Json × String) := none
+  /-- 意味: これまでの答えの中の、`VECTOR_SEARCH` の呼び出しの形。プロジェクトに契約が無いときの契約を、これから作る（`withSearches`）。何が入っていても、
+  述べることは変わらない。 -/
+  made : List Searched := []
+
+/-- 意味: 答えの中の `VECTOR_SEARCH` の呼び出しの形を、答えから読んで書き入れたもの。変換の 1 段（`step`）の前に行う。 -/
+def StepInput.searched (i : StepInput) : StepInput :=
+  { i with made := searchesIn i.descriptor (i.responses.filterMap fun r => match r.reply with | .answer 0 p => some p | _ => none) }
 
 /-- What the shell prints at the end of a run.
 
@@ -788,6 +795,24 @@ theorem declaredSchemas_ages {sha : ByteArray → String} {i : StepInput} {conte
               exact this (by simpa [hc] using hn)
             · have := Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h2 a (e ▸ ha))
               simpa using List.find?_eq_none.1 this n hn
+
+/-- No accepted declaration is of a node of the project. -/
+theorem declaredSchemas_free {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
+    (h : declaredSchemas sha i content = .ok (declared, digest)) : ∀ t ∈ declared, t.table ∉ content.names := by
+  unfold declaredSchemas at h
+  split at h
+  · split at h <;> cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · rename_i h1
+          split at h <;> cases h
+          intro t ht hc
+          exact absurd (List.find?_eq_none.1 h1 t ht) (by simpa using hc)
 
 theorem declaredSchemas_unique {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
     (h : declaredSchemas sha i content = .ok (declared, digest)) {a b : Schema.Table} (ha : a ∈ declared) (hb : b ∈ declared) (hn : a.table = b.table) : a = b := by

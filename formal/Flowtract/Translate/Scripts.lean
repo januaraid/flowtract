@@ -375,9 +375,7 @@ theorem statement_text {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.S
   · cases h
   · cases h
   split at h
-  · unfold stopAsk at h; dsimp only at h; split at h
-    · cases h
-    · split at h <;> cases h
+  · exact absurd h stopAsk_ne
   split at h
   · rename_i m hm
     have hq := asked_statement (used := usedTemplates s it.sql) (sql := it.sql) (m := (s.hiding it.hides).extend m) (by
@@ -388,9 +386,7 @@ theorem statement_text {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.S
     rw [hq] at hx
     cases hx
     exact ⟨_, a, q, hq, ha, by rwa [← withBodies_split] at hs, hr⟩
-  · unfold stopAsk at h; dsimp only at h; split at h
-    · cases h
-    · split at h <;> cases h
+  · exact absurd h stopAsk_ne
 
 /-! ## The replay -/
 
@@ -477,7 +473,7 @@ def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Scri
     | none => if it.changesScope then .ok (.wait (needed ++ [r])) else t.items j (k + 1) s its (needed ++ [r])
     | some (m, payload) =>
       match t.reads s it m with
-      | .error e => stopReasons t.node e
+      | .error e => stopReasons t.node (e.known t.env.contracted)
       | .ok (cs, s') =>
         match ← t.items j (k + 1) s' its needed with
         | .wait rs => .ok (.wait rs)
@@ -492,7 +488,7 @@ def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay
     | none => .ok (.wait [r])
     | some (m, payload) =>
       match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
-      | .error e => stopReasons t.node e
+      | .error e => stopReasons t.node (e.known t.env.contracted)
       | .ok its =>
         match ← t.items j 0 s its [] with
         | .wait rs => .ok (.wait rs)

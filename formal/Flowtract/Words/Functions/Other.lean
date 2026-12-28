@@ -25,6 +25,7 @@ reading_noun fnSafeIpFromString : "文字列から IP の住所への、エラ�
 reading_noun fnIpToString : "IP の住所から文字列への変換（NET.IP_TO_STRING）" := OtherFact.ipToString
 reading_noun fnZstdCompress : "圧縮したバイト列（ZSTD_COMPRESS）" := OtherFact.compress
 reading_noun fnZstdToBytes : "圧縮を解いたバイト列（ZSTD_DECOMPRESS_TO_BYTES）" := OtherFact.decompressToBytes
+reading_noun fnMlDistance : "2 つのベクトルの距離（ML.DISTANCE）" := OtherFact.mlDistance
 reading_noun fnZstdToString : "圧縮を解いた文字列（ZSTD_DECOMPRESS_TO_STRING）" := OtherFact.decompressToString
 
 end Flowtract.Words

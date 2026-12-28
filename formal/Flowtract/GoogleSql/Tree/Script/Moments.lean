@@ -12,13 +12,13 @@ namespace Flowtract.GoogleSql.Tree
 
 open Flowtract.Proto (Msg)
 
-/-- 意味: 文の前に見えるもののうち、トランザクションと既定のタイムゾーンについて分かっていること。どちらも、それを決める文だけが変える。 -/
-def Scope.standing (s : Scope) : Option (List NowKind) × Option ZoneSet := (s.within, s.zone)
+/-- 意味: 文の前に見えるもののうち、トランザクションと既定のタイムゾーンについて分かっていることと、パイプラインのテーブルの名前。初めの 2 つは、それを決める文だけが変え、名前は、どの文も変えない。 -/
+def Scope.standing (s : Scope) : Option (List NowKind) × Option ZoneSet × String := (s.within, s.zone, s.target)
 
-/-- 意味: `x` が読めたなら、その後に見えるものでも、トランザクションと既定のタイムゾーンについて分かっていることは `w` であること。 -/
-def Stays {α : Type} (w : Option (List NowKind) × Option ZoneSet) (x : V (α × Scope)) : Prop := ∀ r, x = .ok r → r.2.standing = w
+/-- 意味: `x` が読めたなら、その後に見えるものでも、`Scope.standing` は `w` であること。 -/
+def Stays {α : Type} (w : Option (List NowKind) × Option ZoneSet × String) (x : V (α × Scope)) : Prop := ∀ r, x = .ok r → r.2.standing = w
 
-variable {α β : Type} {w : Option (List NowKind) × Option ZoneSet}
+variable {α β : Type} {w : Option (List NowKind) × Option ZoneSet × String}
 
 theorem stays_ok {a : α} {s : Scope} (h : s.standing = w) : Stays w (.ok (a, s) : V (α × Scope)) := fun _ e => by cases e; exact h
 
@@ -157,6 +157,14 @@ theorem steps_within {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read 
   obtain ⟨_, _, y, h1, h2⟩ | ⟨_, h1⟩ := steps_from h
   · rw [h2]; exact congrArg Prod.fst (commands_standing y h1)
   · exact h1 hk
+
+theorem item_target {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) : r.2.target = s.target := by
+  obtain ⟨_, _, _, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  have h1 : z.2.target = s.target := by
+    obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, -⟩ := steps_from p.steps
+    · exact h2 ▸ congrArg (·.2.2) (commands_standing y h1)
+    · exact h1.target
+  exact (congrArg (·.2.2) (unzoned_standing z.2)).trans h1
 
 private theorem single {l : List NowKind} (h : l.length ≤ 1) : ∀ a ∈ l, ∀ b ∈ l, a = b := by
   match l with

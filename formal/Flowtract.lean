@@ -38,9 +38,11 @@ import Flowtract.Words.Rest
 import Flowtract.Words.Help
 import Flowtract.Words.Parts.Added
 import Flowtract.Words.Parts.Premview
+import Flowtract.Words.Parts.Placed
 import Flowtract.Words.Parts.Knowable
 import Flowtract.Words.Parts.Lifta
 import Flowtract.Words.Parts.Refilled
+import Flowtract.Words.Parts.Contr
 import Flowtract.Words.Parts.Recursive
 import Flowtract.Words.Parts.Rest
 import Flowtract.Words.Parts.Syntax
@@ -64,6 +66,7 @@ import Flowtract.Words.Parts.Rights
 import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
+import Flowtract.Words.Parts.Before
 import Flowtract.Words.Parts.Names
 import Flowtract.Words.Parts.Usable
 import Flowtract.Words.Parts.ScriptItems

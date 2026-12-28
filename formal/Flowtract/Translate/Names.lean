@@ -149,7 +149,7 @@ dbt は、更新の途中の行を、対象の名前に `__dbt_tmp` を付けた
 theorem step_helpers_apart {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
       ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false →
-        ∃ tables, Sending (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw ∧ raw.taken? = none ∧
+        ∃ tables, Scripted i d ds cs raw tables ∧ raw.taken? = none ∧
           (∀ x ∈ raw.helpers, ∀ s ∈ rep.reading.extraction.content.nodes.map (·.name) ++ rep.reading.extraction.content.sources,
             s ≠ x ∧ Schema.Table.covers { table := s, columns := [] } x = false) ∧
           ∀ t ∈ tables, ∀ c ∈ t.columns, c.name.toLower ∉ Adapter.addedVariables) := by
@@ -158,8 +158,8 @@ theorem step_helpers_apart {format : Cli.Format} {toFile : Bool} {d : Delivered}
   obtain ⟨e, hed, he⟩ := hd.named n hn
   obtain ⟨sql, hm, -⟩ := hd.read e hed
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun hq => ?_⟩
-  obtain ⟨tables, ha, hn, -⟩ := hd.free e hed hq
+  obtain ⟨-, hn, -⟩ := hd.free e hed hq
   obtain ⟨h1, h2⟩ := namesFree_ok hn
-  exact ⟨tables, ha.1, namesFree_taken hn, h1, fun t ht c hc => h2 _ (List.mem_flatMap.2 ⟨t, ht, List.mem_map_of_mem hc⟩)⟩
+  exact ⟨e.tables, (hd.scripted hf hed hq).1, namesFree_taken hn, h1, fun t ht c hc => h2 _ (List.mem_flatMap.2 ⟨t, ht, List.mem_map_of_mem hc⟩)⟩
 
 end Flowtract.Translate

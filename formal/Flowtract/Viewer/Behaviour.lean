@@ -256,15 +256,22 @@ theorem condition_seen (c : Ctx) (r : Req) (i : Nat) (x : Json) (folded : Bool) 
     Has (c.condition r i x folded chosen common sr ts) (c.condition r i x folded chosen common sr ts) := by
   unfold Ctx.condition; dsimp only; cases folded <;> exact has_self
 
-/-- The page of a requirement has every condition of it. -/
-theorem requirement_conditions (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x : Json) (h : (parts r)[i]? = some x) :
-    ∃ common sr ts, Has (c.reqPage r chosen) (c.condition r i x (decide ((parts r).length > MANY)) chosen common sr ts) := by
-  refine ⟨commonOf r.item, resultFor c.P (J.s r.item "target"),
-    if J.s r.item "target" = "" then none else c.P.targetStatus[J.s r.item "target"]?, ?_⟩
-  unfold Ctx.reqPage; dsimp only
+/-- The part of the page of a requirement that is about one condition of it. -/
+def Ctx.conditionAt (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x : Json) : Node :=
+  c.condition r i x (decide ((parts r).length > MANY)) chosen (commonOf r.item) (resultFor c.P (J.s r.item "target"))
+    (if J.s r.item "target" = "" then none else c.P.targetStatus[J.s r.item "target"]?)
+
+/-- The page of a requirement has the part of every condition of it. -/
+theorem condition_part (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x : Json) (h : (parts r)[i]? = some x) :
+    Has (c.reqPage r chosen) (c.conditionAt r chosen i x) := by
+  unfold Ctx.reqPage Ctx.conditionAt; dsimp only
   refine has_el ?_ (condition_seen c r i x _ chosen _ _ _)
   refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_map.mpr ⟨(x, i), ?_, rfl⟩))))
   exact List.mem_zipIdx_iff_getElem?.mpr h
+
+theorem requirement_conditions (c : Ctx) (r : Req) (chosen : Option Nat) (i : Nat) (x : Json) (h : (parts r)[i]? = some x) :
+    ∃ common sr ts, Has (c.reqPage r chosen) (c.condition r i x (decide ((parts r).length > MANY)) chosen common sr ts) :=
+  ⟨_, _, _, condition_part c r chosen i x h⟩
 
 /-- With a list of closed conditions, one operation opens them all. -/
 theorem requirement_open_all (c : Ctx) (r : Req) (chosen : Option Nat) (h : (parts r).length > MANY) :

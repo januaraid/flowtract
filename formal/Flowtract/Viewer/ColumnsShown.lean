@@ -10,16 +10,14 @@ namespace Flowtract.Viewer
 
 open Flowtract.Adapter (Json)
 
-/-- A table of columns says the name and the type of every column. -/
-theorem columnsTable_says (cs : List (String × String × String)) (cap : String) {x : String × String × String} (hx : x ∈ cs) :
-    Says (columnsTable cs cap) x.1 ∧ Says (columnsTable cs cap) x.2.1 := by
-  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 hx
-  have hz : (cs[i], i) ∈ cs.zipIdx := by simp [List.mem_zipIdx_iff_getElem?]
-  have row : ∀ y, Has (el .tr ([el .td [toString (i + 1)], el .td [code cs[i].1], el .td [cs[i].2.1]]
-      ++ when (cs.any fun c => c.2.2 != "") [el .td [nullWord cs[i].2.2]])) y → Has (columnsTable cs cap) y := fun y hy => by
-    unfold columnsTable
-    exact has_el (.head _) (has_el (List.mem_append_right _ (List.mem_map.2 ⟨_, hz, rfl⟩)) hy)
-  exact ⟨row _ (has_el (.tail _ (.head _)) (has_el (.head _) (has_el (.head _) (has_text _)))), row _ (has_el (.tail _ (.tail _ (.head _))) (has_el (.head _) (has_text _)))⟩
+/-- The row of a column in the table of output columns: its position, name, type and, where the columns say it, whether it can be NULL. -/
+def columnLine (cs : List (String × String × String)) (x : String × String × String) (i : Nat) : Node :=
+  el .tr ([el .td [toString (i + 1)], el .td [code x.1], el .td [x.2.1]] ++ when (cs.any fun c => c.2.2 != "") [el .td [nullWord x.2.2]])
+
+theorem columnLine_there (cs : List (String × String × String)) (cap : String) {x : String × String × String} {i : Nat} (hx : cs[i]? = some x) :
+    Has (columnsTable cs cap) (columnLine cs x i) := by
+  unfold columnsTable
+  exact has_el (.head _) (has_el (k := columnLine cs x i) (List.mem_append_right _ (List.mem_map.2 ⟨(x, i), List.mem_zipIdx_iff_getElem?.2 hx, rfl⟩)) has_self)
 
 /-- 題名: 概要の「出力の列」を開くと、その検証対象の、カタログのデータにあるどの列の名前と型も見える。検証結果があっても無くても同じである
 
@@ -29,11 +27,14 @@ theorem columnsTable_says (cs : List (String × String × String)) (cap : String
 * `c` — ページを作る内容
 * `name` — 検証対象の名前。例: `mart.valid_orders`
 * `title` — 検証対象の題名
-* `x` — 列。名前、型、NULL の扱い -/
+* `x` — 列。名前、型、NULL の扱い
+* `i` — 列の位置 -/
 theorem columns_there (c : Ctx) (name title : String) (h : (name, title) ∈ (J.l c.P.cat "targets").map fun t => (J.s t "name", J.s t "title"))
     (hl : ((J.l (J.get c.P.cat "status") "unusable").any (J.s · "target" == name)) = false) (ho : c.kept ("f:cols|" ++ name) = true)
     {x : String × String × String} (hx : x ∈ cols (J.get (targetOf c.P name) "columns")) :
-    Says c.projectPage x.1 ∧ Says c.projectPage x.2.1 := by
+    let cs := cols (J.get (targetOf c.P name) "columns")
+    Has c.projectPage (columnsTable cs name) ∧
+      ∃ i, cs[i]? = some x ∧ Has (columnsTable cs name) (columnLine cs x i) ∧ Says (columnLine cs x i) x.1 ∧ Says (columnLine cs x i) x.2.1 := by
   have hne : (cols (J.get (targetOf c.P name) "columns")).isEmpty = false := by
     cases hc : cols (J.get (targetOf c.P name) "columns") with
     | nil => rw [hc] at hx; cases hx
@@ -68,7 +69,8 @@ theorem columns_there (c : Ctx) (name title : String) (h : (name, title) ∈ (J.
       simp only [when]
       rw [ite_eq_left (by rw [hne2]; rfl)]
       exact .head _
-  obtain ⟨h1, h2⟩ := columnsTable_says _ name hx
-  exact ⟨page _ (block _ h1), page _ (block _ h2)⟩
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.1 hx
+  exact ⟨page _ (block _ (by unfold columnsTable; exact has_self)), i, hi, columnLine_there _ name hi,
+    has_el (.tail _ (.head _)) (has_el (.head _) (has_el (.head _) (has_text _))), has_el (.tail _ (.tail _ (.head _))) (has_el (.head _) (has_text _))⟩
 
 end Flowtract.Viewer
