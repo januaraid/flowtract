@@ -114,7 +114,7 @@ theorem Jobs.trail {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j 
 theorem Trail.keeps {env : GoogleSql.Tree.Env} {s s' : Scope} {zs : List ReadItem} (h : Trail env s zs s') : KeepsKeys s (zs.flatMap (·.does.1)) s' := by
   induction h with
   | nil => exact .nil
-  | item h1 _ ih => exact KeepsKeys.trans (fun _ _ _ _ _ _ _ hx hM hv hk hr => GoogleSql.Tree.item_keys h1 hx hM hv hk hr) ih
+  | item h1 _ ih => exact KeepsKeys.trans (fun _ _ _ _ _ _ _ hx hM hv hk hr => GoogleSql.Tree.item_near h1 hx hM (fun _ h => h) hv hk hr) ih
   | job _ ih => exact (KeepsKeys.nil.nextJob).trans ih
 
 /-- 意味: 文 `zs` を読んだ所 `s` で、在るキーがどれも `keysOf` に挙がり、事実に名前の挙がるキーは、どれも、読んだ文のどれかが加えうるものであること。 -/
@@ -188,27 +188,28 @@ theorem starts_known {n : RawNode} {t : String} {k : TableKey} (h : StartsWith n
 /-- **A key that is there holds, wherever a statement can read the table, or the run does not come so far.**
 
 意味: スクリプト `w` のどの読み方 `cs`（`Jobs`）でも、文を順に並べた `zs` のどこ（文 `as` を終えた所。次の文から見えるものが `c`）でも、そこに在るキー（`Standing`）は、そこまでの実行がエラーなく終わったなら、テーブル `t` のそのときの行が守っていること。
-実行するのは、最初の確認 `w.first` と、読んだ文がすることの並びである。次のことを仮定する。
+実行するのは、最初の確認 `w.first` と、読んだ文がすることの並びである。走査が行を欠き、文のあいだに `gone` のテーブルの行が消える実行も含む（`Tree.Script.Near`）。次のことを仮定する。
 
 * 外部キーの指すテーブルの列が見えること。見えなければ、キーを破りうる文と、最後まで見えないことを、変換が断る
 * 契約の述べる 1 つの処理の途中でないこと
 * スクリプトの前の行が、どの文が読んでも同じこと（`Lasting`）。実行の間に、ほかの誰かが書くことは、述べない
-* 主キーのうち、ほかの要素が書かないテーブルのものを、実行の前の行が守っていること。確認の後の、次の文の前に、行が期限で消えないこと -/
+* 指すテーブルの、スクリプトの書いた行が、期限で消えないこと。書かないテーブルの行は、読む時によって消えていてもよい（`Firm`）
+* 主キーのうち、ほかの要素が書かないテーブルのものを、実行の前の行が守っていること -/
 def HoldsAlong (desk : String → Desk) (raw : RawNode) (w : Script) : Prop :=
   ∀ cs s, Jobs (desk w.path) 0 w.before w.texts cs s → ∃ zs, cs = zs.flatMap (·.does.1) ∧ (∀ z, JobIn (desk w.path) 0 w.before w.texts z ↔ z ∈ zs) ∧
     ∀ as bs c, zs = as ++ bs → (∀ z bs', bs = z :: bs' → c = z.before) → (bs = [] → c = s) →
       ∀ t ∈ c.tables, ∀ k, Standing (desk w.path).env (StartsWith raw) as.reverse t.name k → (∀ r, k.refers = some r → (c.columns? r.1).isSome = true) → c.pending t k = false →
-        ∀ (S : Meaning → Tables) (T0 : String → List Stored) (E : String → Option Bool) (st st' : State) (xs : List (Meaning × Command)), xs.map (·.2) = w.first ++ as.flatMap (·.does.1) →
-          (∀ x ∈ xs, CheckMeant x.1) → (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n) → Lasting S T0 t.name → Firm S T0 [] k →
+        ∀ (S : Meaning → Tables) (T0 : String → List Stored) (gone still : List String) (st st' : State) (xs : List (Meaning × Command)), xs.map (·.2) = w.first ++ as.flatMap (·.does.1) →
+          (∀ x ∈ xs, CheckMeant x.1) → (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n ∧ n ∉ gone) → Lasting S T0 t.name → Firm S T0 gone still k →
           (∀ u ∈ w.before.tables, ∀ k ∈ keysOf w.before.known true u.name [] [] w.before.keys, k.refers = none → u.name ∉ raw.rewritten → KeepsKey T0 w.before u k st) →
-          GoogleSql.Tree.Script.Ev E S st xs (st', none) → KeepsKey T0 c t k st'
+          GoogleSql.Tree.Script.Near S gone still st xs st' → KeepsKey T0 c t k st'
 
 theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Schema.Table} {moved : List String} {existing : Option ScopeTable} {w : Script}
     (h1 : w.before = .start raw.name existing (aroundTables raw tables)) (h2 : w.first = (startOf raw moved tables).first n existing) (h3 : n.name = raw.name) (h4 : n.rewritten = raw.rewritten) (h5 : n.readKeys = raw.readKeys) :
     HoldsAlong desk raw w := by
   intro cs s hj
   obtain ⟨zs, ht, hc, hz⟩ := hj.trail
-  refine ⟨zs, hc, hz, fun as bs c e hb he t htc k hk hr hp S T0 E st st' xs hx hM hv hs hf h0 hrun => ?_⟩
+  refine ⟨zs, hc, hz, fun as bs c e hb he t htc k hk hr hp S T0 gone still st st' xs hx hM hv hs hf h0 hrun => ?_⟩
   have hto : ∃ v, Trail (desk w.path).env w.before as v ∧ Trail (desk w.path).env v [] c := by
     subst e
     obtain ⟨v, a, b⟩ := ht.split
@@ -224,14 +225,14 @@ theorem holds_along {desk : String → Desk} {raw n : RawNode} {tables : List Sc
     | first h => exact starts_known h
   have hfound := (hac.follows hbase).found t.name k (by simpa using hk)
   obtain ⟨x1, x2, rfl, e1, e2⟩ := List.map_eq_append_iff.1 hx
-  obtain ⟨st1, r1, r2⟩ := command_append hrun
-  have k1 : GoogleSql.Tree.KeysStand S T0 [] w.before st1 := by
-    refine GoogleSql.Tree.first_keys (others := raw.rewritten) (read := raw.readKeys) ?_ (fun x hx => hM x (List.mem_append_left _ hx)) h0 r1
+  obtain ⟨st1, r1, r2⟩ := hrun.split
+  have k1 : GoogleSql.Tree.KeysStand S T0 gone still w.before st1 := by
+    refine GoogleSql.Tree.first_near (others := raw.rewritten) (read := raw.readKeys) ?_ (fun x hx => hM x (List.mem_append_left _ hx)) h0 (fun _ h => h) r1
     rw [e1, h2, h1]
     unfold Start.first
     rw [h3, h4, h5]
     rfl
-  exact hac.keeps S T0 [] E st1 st' x2 e2 (fun x hx => hM x (List.mem_append_right _ hx)) hv k1 r2 t htc k hfound hp (GoogleSql.Tree.check_seen.2 hr) hs hf
+  exact hac.keeps S T0 gone still st1 st' x2 e2 (fun x hx => hM x (List.mem_append_right _ hx)) hv k1 r2 t htc k hfound hp (GoogleSql.Tree.check_seen.2 hr) hs hf
 
 /-- **From the first statement to the last, every declared key holds wherever a statement reads the table.**
 

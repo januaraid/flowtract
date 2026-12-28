@@ -147,15 +147,15 @@ theorem lateOn_mem {n : RawNode} {l l' : List String} {t : String} {k : TableKey
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem] at h2 ⊢
     exact ⟨h2.1, ht⟩
 
-/-- 意味: ノード `raw` が送るどのスクリプトでも、文と最後の確認がどれもエラーなく終わり、最初の文の前に在ったキーをそのとき行が守っていたなら、終わりに見えるテーブル `t` の行が、キー `k` を守ること。
+/-- 意味: ノード `raw` が送るどのスクリプトでも、走査が行を欠き、文のあいだに行が消える実行も含めて（`Tree.Script.Near`）、文と最後の確認がどれもエラーなく終わり、最初の文の前に在ったキーをそのとき行が守っていたなら、終わりに見えるテーブル `t` の行が、キー `k` を守ること。
 操作では、文が書くテーブル（`others`）か、自分のテーブルについて言う。`t` と、`k` の指すテーブルに、`Tree.KeysStand` の挙げる条件（`Lasting`、`Firm`）を求める。 -/
 def KeptAtEnd (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (raw : RawNode) (t : String) (k : TableKey) : Prop :=
   ∀ path before texts, Sent desk there raw path before texts → ∃ cs s, Jobs (desk path) 0 before texts cs s ∧
     ∀ others, (raw.kind = .operation → t = raw.name ∨ t ∈ others) →
-      ∀ (S : Meaning → Tables) (T0 : String → List Stored) (gone : List String) (E : String → Option Bool) (st st' : State) (xs : List (Meaning × Command)),
+      ∀ (S : Meaning → Tables) (T0 : String → List Stored) (gone still : List String) (st st' : State) (xs : List (Meaning × Command)),
         xs.map (·.2) = cs ++ s.lastChecks (if raw.kind = .operation then raw.lateOn others else raw.late) → (∀ x ∈ xs, CheckMeant x.1) →
-        (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n) → KeysStand S T0 gone before st → GoogleSql.Tree.Script.Ev E S st xs (st', none) →
-        ∀ u, s.table? t = some u → Lasting S T0 u.name → Firm S T0 gone k → KeepsKey T0 s u k st'
+        (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n ∧ n ∉ gone) → KeysStand S T0 gone still before st → GoogleSql.Tree.Script.Near S gone still st xs st' →
+        ∀ u, s.table? t = some u → Lasting S T0 u.name → Firm S T0 gone still k → KeepsKey T0 s u k st'
 
 /-- 題名: ノードが確かめると数えたキーは、そのノードのどの実行の終わりにも、残る行が守っている
 
@@ -172,11 +172,11 @@ theorem asked_kept {desk : String → Desk} {e : Done} {tables : List Schema.Tab
   obtain ⟨cs', s', own, hj', ⟨ex, extra, scopes, -, hm, hc⟩, -⟩ := hp path before texts ht
   obtain ⟨rfl, rfl⟩ := hj.unique hj'
   obtain ⟨-, -, -, -, hg, hs⟩ := checkScopes_ok hc hm
-  refine ⟨cs, s, hj, fun others ho S T0 gone E st st' xs hx hM hv hb hr u hu h1 h2 => ?_⟩
+  refine ⟨cs, s, hj, fun others ho S T0 gone still st st' xs hx hM hv hb hr u hu h1 h2 => ?_⟩
   obtain ⟨x1, x2, rfl, e1, e2⟩ := List.map_eq_append_iff.1 hx
-  obtain ⟨st1, r1, r2⟩ := command_append hr
-  have stand := hj.keys S T0 gone E st st1 x1 e1 (fun x hx => hM x (List.mem_append_left _ hx)) hv hb r1
-  obtain ⟨k1, k2⟩ := GoogleSql.Tree.last_keys e2 (fun x hx => hM x (List.mem_append_right _ hx)) stand hg r2
+  obtain ⟨st1, r1, r2⟩ := hr.split
+  have stand := hj.keys S T0 gone still st st1 x1 e1 (fun x hx => hM x (List.mem_append_left _ hx)) hv hb r1
+  obtain ⟨k1, k2⟩ := GoogleSql.Tree.last_near e2 (fun x hx => hM x (List.mem_append_right _ hx)) stand hg (fun _ h => h) r2
   have hut : u.name = t := by simpa using List.find?_some hu
   have hum : u ∈ s.tables := List.mem_of_find?_eq_some hu
   have hleft : u ∈ e.leaves.filter (·.name == t) := List.mem_filter.2 ⟨hk.tables hum, by simp [hut]⟩

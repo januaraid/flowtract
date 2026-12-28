@@ -262,9 +262,9 @@ def Shows (b : Nat) (cols : List (String × Option Ty)) (s : Stored) (a : Asn) :
   ∀ y ∈ columnsFrom b cols, a y.2.id = s y.1 ∧ (s y.1).isSome = true
 
 /-- What a scan of the check reads. -/
-theorem rows_seen {b : Nat} {cols : List (String × Option Ty)} {n : String} {rows : List Stored} (hT : ∀ rows', x.tables n (.ok rows') → rows' = rows) {l : List Asn}
+theorem rows_found {b : Nat} {cols : List (String × Option Ty)} {n : String} {l : List Asn}
     (h : Scan.Ev M x o (.table ⟨(columnsFrom b cols).map (·.2), false, []⟩ n "" ((columnsFrom b cols).map (·.1))) (.ok l)) :
-    ∃ l', Each (Shows b cols) rows l' ∧ l.Perm l' := by
+    ∃ rows, x.tables n (.ok rows) ∧ ∃ l', Each (Shows b cols) rows l' ∧ l.Perm l' := by
   have hk : kept ((columnsFrom b cols).map (·.2)) = (columnsFrom b cols).map (·.2) := List.filter_eq_self.2 fun c hc => by
     obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hc; exact (columnsFrom_mem hy).2
   have hat : Head.at ⟨(columnsFrom b cols).map (·.2), false, []⟩ ((columnsFrom b cols).map (·.1)) = (columnsFrom b cols).map (·.1) := by
@@ -274,8 +274,7 @@ theorem rows_seen {b : Nat} {cols : List (String × Option Ty)} {n : String} {ro
     · intro z hz; obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hz; exact (columnsFrom_mem hy).2
   cases h with
   | table h1 h2 h3 =>
-    cases hT _ h1
-    refine ⟨_, (each_map_right _).2 (each_imp ?_ (each_mapM.1 h2)), h3⟩
+    refine ⟨_, h1, _, (each_map_right _).2 (each_imp ?_ (each_mapM.1 h2)), h3⟩
     intro s _ vs _ h4 y hy
     rw [hat] at h4
     have h5 : (columnsFrom b cols).mapM (fun y => s y.1) = some vs := by rw [← h4, List.mapM_map]; rfl
@@ -285,6 +284,12 @@ theorem rows_seen {b : Nat} {cols : List (String × Option Ty)} {n : String} {ro
       show (kept _).map _ = _
       rw [hk, List.map_map]; rfl]
     exact this
+
+theorem rows_seen {b : Nat} {cols : List (String × Option Ty)} {n : String} {rows : List Stored} (hT : ∀ rows', x.tables n (.ok rows') → rows' = rows) {l : List Asn}
+    (h : Scan.Ev M x o (.table ⟨(columnsFrom b cols).map (·.2), false, []⟩ n "" ((columnsFrom b cols).map (·.1))) (.ok l)) :
+    ∃ l', Each (Shows b cols) rows l' ∧ l.Perm l' := by
+  obtain ⟨rows', h1, h2⟩ := rows_found h
+  exact hT _ h1 ▸ h2
 
 theorem filter_read {h : Head} (hh : h.ordered = false) {i : Scan} {p : Expr} {l' : List Asn} (hs : Scan.Ev M x o (.filter h i p) (.ok l')) :
     ∃ l vs, Scan.Ev M x o i (.ok l) ∧ Each (fun r v => Expr.Ev M x o r p (.ok v)) l vs ∧ l'.length = (held l vs).length := by
@@ -514,10 +519,10 @@ theorem key_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {n : String} {c
 * `ps` — 指される列の番号
 * `q` — 外部キーを破る行の問い合わせ
 * `rows` — テーブルの行
-* `prows` — 指すテーブルの行
+* `prows` — 指すテーブルの行を含む並び
 * `rs` — 文が書くもの -/
 theorem reference_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {n p : String} {cols pcols : List (String × Option Ty)} {ks ps : List Nat} {q : Scan}
-    (hq : refBreaks n cols ks p pcols ps = some q) {rows prows : List Stored} (hT : ∀ rows', T n (.ok rows') → rows' = rows) (hP : ∀ rows', T p (.ok rows') → rows' = prows) {rs}
+    (hq : refBreaks n cols ks p pcols ps = some q) {rows prows : List Stored} (hT : ∀ rows', T n (.ok rows') → rows' = rows) (hP : ∀ rows', T p (.ok rows') → ∀ r ∈ rows', r ∈ prows) {rs}
     (h : Command.Ev M T (noneBreaks q) (.ok rs)) : RefStands ks ps rows prows := by
   obtain ⟨o, h⟩ := none_breaks hM h
   obtain ⟨_, _, hq⟩ := Option.bind_eq_some_iff.1 hq
@@ -558,7 +563,7 @@ theorem reference_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {n p : St
       obtain ⟨l, o', h6, h7, h8⟩ := exists_ok h4
       have hp := params_shown h6
       obtain ⟨m, vs, h9, h10, h11⟩ := filter_read rfl h7
-      obtain ⟨m', h12, h13⟩ := rows_seen (x := .mk T []) hP h9
+      obtain ⟨rows', h12', m', h12, h13⟩ := rows_found (x := .mk T []) h9
       have hl : l ≠ [] := by rintro rfl; simp_all
       obtain ⟨⟨r, v⟩, hr⟩ := List.exists_mem_of_length_pos (l := (m.zip vs).filter (·.2 = some (.bool true))) (by
         have := List.length_pos_iff.2 hl
@@ -566,7 +571,7 @@ theorem reference_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {n p : St
       obtain ⟨hr, hv⟩ := List.mem_filter.1 hr
       obtain ⟨s', hs', h14⟩ := each_left h12 r (h13.mem_iff.1 (List.of_mem_zip hr).1)
       obtain ⟨z1, z2⟩ := zip_rows hc hd ha (fun c hc => (hp c hc).1) h14
-      refine .inr ⟨s', hs', fun k hk => keyEqual_symm (z2.1 ((same_ok hM z1 (each_zip h10 _ hr)).1 (by simpa using hv)) (k.2, k.1) (zip_mem_swap hk))⟩
+      refine .inr ⟨s', hP _ h12' _ hs', fun k hk => keyEqual_symm (z2.1 ((same_ok hM z1 (each_zip h10 _ hr)).1 (by simpa using hv)) (k.2, k.1) (zip_mem_swap hk))⟩
   · exact absurd rfl hv
 
 /-- 題名: 列を比べられないキーの確認が通るなら、テーブルには行が無い
@@ -597,6 +602,45 @@ def KeyKept (k : TableKey) (cols : List (String × Option Ty)) (rows : List Stor
     | none => KeyStands ks rows
     | some (p, cs) => ∃ pcols prows ps, other p pcols prows ∧ keyPlaces pcols cs = some ps ∧ RefStands ks ps rows prows
 
+/-- 題名: 指すテーブルの行のいくつかしか見つけなくても、確認が通るなら、そのときのテーブルの行は、行がすべて在る指すテーブルについて、キーを守る
+
+変数:
+* `M` — 関数の意味
+* `T` — 確認が読むテーブルの内容
+* `s` — 確認を置く所で見えるもの
+* `n` — キーのあるテーブルの名前
+* `cols` — その列
+* `k` — キー
+* `c` — 置く確認
+* `content` — テーブルの名前から、その行を求めるもの
+* `rs` — 文が書くもの -/
+theorem check_within {M : Meaning} (hM : CheckMeant M) {T : Tables} {s : Scope} {n : String} {cols : List (String × Option Ty)} {k : TableKey} {c : Command} (hc : s.checkOf n cols k = some c)
+    {content : String → List Stored} (hT : ∀ rows, T n (.ok rows) → rows = content n)
+    (hP : ∀ r, k.refers = some r → ∀ rows, T r.1 (.ok rows) → ∀ x ∈ rows, x ∈ content r.1) {rs} (h : Command.Ev M T c (.ok rs)) :
+    KeyKept k cols (content n) fun p pcols prows => s.columns? p = some pcols ∧ prows = content p := by
+  unfold KeyKept
+  unfold Scope.checkOf at hc
+  split at hc
+  · rename_i hr
+    rw [hr]
+    cases hc
+    generalize hq : Option.bind _ _ = q at h
+    cases q with
+    | none => exact .inl (no_rows_asked hM hT h)
+    | some q =>
+      obtain ⟨ks, h1, h2⟩ := Option.bind_eq_some_iff.1 hq
+      exact .inr ⟨ks, h1, key_asked hM h2 hT h⟩
+  · rename_i p cs hr
+    rw [hr]
+    obtain ⟨pcols, hp, rfl⟩ := Option.map_eq_some_iff.1 hc
+    generalize hq : Option.bind _ _ = q at h
+    cases q with
+    | none => exact .inl (no_rows_asked hM hT h)
+    | some q =>
+      obtain ⟨ks, h1, h2⟩ := Option.bind_eq_some_iff.1 hq
+      obtain ⟨ps, h2, h3⟩ := Option.bind_eq_some_iff.1 h2
+      exact .inr ⟨ks, h1, pcols, _, ps, ⟨hp, rfl⟩, h2, reference_asked hM h3 hT (hP _ hr) h⟩
+
 /-- 題名: 名前と列から作った確認が通るなら、そのときのテーブルの行は、キーを守る
 
 変数:
@@ -611,29 +655,8 @@ def KeyKept (k : TableKey) (cols : List (String × Option Ty)) (rows : List Stor
 * `rs` — 文が書くもの -/
 theorem check_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {s : Scope} {n : String} {cols : List (String × Option Ty)} {k : TableKey} {c : Command} (hc : s.checkOf n cols k = some c)
     {content : String → List Stored} (hT : ∀ m ∈ n :: k.refers.toList.map (·.1), ∀ rows, T m (.ok rows) → rows = content m) {rs} (h : Command.Ev M T c (.ok rs)) :
-    KeyKept k cols (content n) fun p pcols prows => s.columns? p = some pcols ∧ prows = content p := by
-  unfold KeyKept
-  unfold Scope.checkOf at hc
-  split at hc
-  · rename_i hr
-    rw [hr]
-    cases hc
-    generalize hq : Option.bind _ _ = q at h
-    cases q with
-    | none => exact .inl (no_rows_asked hM (hT _ List.mem_cons_self) h)
-    | some q =>
-      obtain ⟨ks, h1, h2⟩ := Option.bind_eq_some_iff.1 hq
-      exact .inr ⟨ks, h1, key_asked hM h2 (hT _ List.mem_cons_self) h⟩
-  · rename_i p cs hr
-    rw [hr]
-    obtain ⟨pcols, hp, rfl⟩ := Option.map_eq_some_iff.1 hc
-    generalize hq : Option.bind _ _ = q at h
-    cases q with
-    | none => exact .inl (no_rows_asked hM (hT _ List.mem_cons_self) h)
-    | some q =>
-      obtain ⟨ks, h1, h2⟩ := Option.bind_eq_some_iff.1 hq
-      obtain ⟨ps, h2, h3⟩ := Option.bind_eq_some_iff.1 h2
-      exact .inr ⟨ks, h1, pcols, _, ps, ⟨hp, rfl⟩, h2, reference_asked hM h3 (hT _ List.mem_cons_self) (hT _ (by simp [hr])) h⟩
+    KeyKept k cols (content n) fun p pcols prows => s.columns? p = some pcols ∧ prows = content p :=
+  check_within hM hc (hT _ List.mem_cons_self) (fun r hr rows h x hx => hT _ (by simp [hr]) rows h ▸ hx) h
 
 /-- 題名: 宣言されたキーについて置く確認が通るなら、そのときのテーブルの行は、そのキーを守る
 

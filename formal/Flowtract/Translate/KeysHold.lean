@@ -12,11 +12,11 @@ namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Tree (Scope Command State KeysStand CheckMeant Lasting Tables Meaning Stored)
 
-/-- 意味: スクリプトの文がすることの初めの部分 `cs` が、どの実行でも、エラーなく終わったとき、`before` で在ると分かっていたキーを行が守っていたなら、`after` で在ると分かっているキーを行が守ること。 -/
+/-- 意味: スクリプトの文がすることの初めの部分 `cs` が、行が途中で消える実行も含めて、どの実行でも、エラーなく終わったとき（`Tree.Script.Near`）、`before` で在ると分かっていたキーを行が守っていたなら、`after` で在ると分かっているキーを行が守ること。 -/
 def KeepsKeys (before : Scope) (cs : List Command) (after : Scope) : Prop :=
-  ∀ (S : Meaning → Tables) (T0 : String → List Stored) (gone : List String) (E : String → Option Bool) (st st' : State) (xs : List (Meaning × Command)), xs.map (·.2) = cs →
-    (∀ x ∈ xs, CheckMeant x.1) → (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n) → KeysStand S T0 gone before st →
-    GoogleSql.Tree.Script.Ev E S st xs (st', none) → KeysStand S T0 gone after st'
+  ∀ (S : Meaning → Tables) (T0 : String → List Stored) (gone still : List String) (st st' : State) (xs : List (Meaning × Command)), xs.map (·.2) = cs →
+    (∀ x ∈ xs, CheckMeant x.1) → (∀ n, GoogleSql.Tree.ofVariable n = true → Lasting S T0 n ∧ n ∉ gone) → KeysStand S T0 gone still before st →
+    GoogleSql.Tree.Script.Near S gone still st xs st' → KeysStand S T0 gone still after st'
 
 theorem command_append {E : String → Option Bool} {S : Meaning → Tables} : ∀ {ws us : List (Meaning × Command)} {st st' : State}, GoogleSql.Tree.Script.Ev E S st (ws ++ us) (st', none) →
     ∃ st1, GoogleSql.Tree.Script.Ev E S st ws (st1, none) ∧ GoogleSql.Tree.Script.Ev E S st1 us (st', none)
@@ -31,16 +31,16 @@ theorem KeepsKeys.nil {s : Scope} : KeepsKeys s [] s := fun _ _ _ _ _ _ xs hx _ 
   | cons => cases hx
 
 theorem KeepsKeys.trans {a b c : Scope} {cs cs' : List Command} (h : KeepsKeys a cs b) (h' : KeepsKeys b cs' c) : KeepsKeys a (cs ++ cs') c := by
-  intro S T0 gone E st st' xs hx hM hv hk hr
+  intro S T0 gone still st st' xs hx hM hv hk hr
   obtain ⟨x1, x2, rfl, e1, e2⟩ := List.map_eq_append_iff.1 hx
-  obtain ⟨st1, r1, r2⟩ := command_append hr
-  exact h' S T0 gone E st1 st' x2 e2 (fun x hx => hM x (List.mem_append_right _ hx)) hv (h S T0 gone E st st1 x1 e1 (fun x hx => hM x (List.mem_append_left _ hx)) hv hk r1) r2
+  obtain ⟨st1, r1, r2⟩ := hr.split
+  exact h' S T0 gone still st1 st' x2 e2 (fun x hx => hM x (List.mem_append_right _ hx)) hv (h S T0 gone still st st1 x1 e1 (fun x hx => hM x (List.mem_append_left _ hx)) hv hk r1) r2
 
 theorem KeepsKeys.nextJob {a b : Scope} {cs : List Command} (h : KeepsKeys a cs b) : KeepsKeys a cs b.nextJob :=
-  fun S T0 gone E st st' xs hx hM hv hk hr => (h S T0 gone E st st' xs hx hM hv hk hr).nextJob
+  fun S T0 gone still st st' xs hx hM hv hk hr => (h S T0 gone still st st' xs hx hM hv hk hr).nextJob
 
 theorem reads_keys {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Proto.Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) : KeepsKeys s x.1 x.2 :=
-  fun _ _ _ _ _ _ _ hx hM hv hk hr => GoogleSql.Tree.item_keys (Desk.reads_ok h) hx hM hv hk hr
+  fun _ _ _ _ _ _ _ hx hM hv hk hr => GoogleSql.Tree.item_near (Desk.reads_ok h) hx hM (fun _ h => h) hv hk hr
 
 theorem Items.keys {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') : KeepsKeys s cs s' := by
   induction h with
@@ -160,7 +160,7 @@ theorem step_keys {sha : ByteArray → String} {i : StepInput} {format : Cli.For
   have hu := checkScopes_ok hc hm
   refine ⟨cs, s, hj, hu.2.2.2.2.1, hj.keys, left_seen hu.2.2.2.2.1 hu.2.2.2.2.2, fun z hz => ?_⟩
   obtain ⟨a, b, e, k⟩ := hz.keys hj
-  exact ⟨a, b, e, k, k.trans fun _ _ _ _ _ _ _ hx hM hv hk hr => GoogleSql.Tree.item_keys hz.does hx hM hv hk hr⟩
+  exact ⟨a, b, e, k, k.trans fun _ _ _ _ _ _ _ hx hM hv hk hr => GoogleSql.Tree.item_near hz.does hx hM (fun _ h => h) hv hk hr⟩
 
 /-- 題名: 確認の ASSERT が使う等号、NOT、IS NULL は、どの契約を宣言していても、GoogleSQL の意味を持つ
 

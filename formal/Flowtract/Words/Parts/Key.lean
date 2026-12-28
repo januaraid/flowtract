@@ -32,13 +32,16 @@ reading_phrase kyContent (T0 : String → List Tree.Stored) (st : Tree.State) (n
 reading_phrase kySteady (S : Tree.Meaning → Tree.Tables) (T0 : String → List Tree.Stored) (n : String) : "スクリプトの前の内容{S}で、どの文がテーブル{n}を読んでも、行が{T0}のとおりである" := Tree.Lasting S T0 n
 reading_phrase kyKeepsKey (T0 : String → List Tree.Stored) (s : Tree.Scope) (t : Tree.ScopeTable) (k : TableKey) (st : Tree.State) :
     "状態{st}で、{s}に見えるテーブル{t}の行が、キー{k}を守る（スクリプトの前の行は{T0}）" := Tree.KeepsKey T0 s t k st
-reading_phrase kyFirm (S : Tree.Meaning → Tree.Tables) (T0 : String → List Tree.Stored) (gone : List String) (k : TableKey) :
-    "キー{k}の指すテーブルの行は、どの文が読んでも同じで、期限で消えない（スクリプトの前の内容は{S}、行は{T0}、行が消えうるテーブルは{gone}）" := Tree.Firm S T0 gone k
-reading_phrase kyKeysStand (S : Tree.Meaning → Tree.Tables) (T0 : String → List Tree.Stored) (gone : List String) (s : Tree.Scope) (st : Tree.State) :
-    "状態{st}で、{s}に見えるどのテーブルに在るかもしれないどのキーも、いまの行が守る（スクリプトの前の内容は{S}、行は{T0}、行が消えうるテーブルは{gone}）"
-  note "確認を作れないキー、契約の述べる処理の途中にあるキー、指すテーブルの行が期限で消えうるキー、前の行が読む時によって違いうるテーブルのキーは除く。" := Tree.KeysStand S T0 gone s st
+reading_phrase kyNear (S : Tree.Meaning → Tree.Tables) (gone still : List String) (st : Tree.State) (xs : List (Tree.Meaning × Tree.Command)) (st' : Tree.State) :
+    "状態{st}から文{xs}を順に行い、エラーなく{st'}に来る。走査は行のいくつかを欠いてよく、文の後には{gone}のテーブルの行が消えてよい（スクリプトの前の内容は{S}、どの文も書かないテーブルは{still}）"
+  note "キーの確認は、行を在るとおりに読んでも通る。" := Tree.Script.Near S gone still st xs st'
+reading_phrase kyFirm (S : Tree.Meaning → Tree.Tables) (T0 : String → List Tree.Stored) (gone still : List String) (k : TableKey) :
+    "キー{k}の指すテーブルの行は、どの文が読んでも同じか、書かないテーブルの行として{T0}にあり、書いた後に期限で消えない（スクリプトの前の内容は{S}、行は{T0}、行が消えうるテーブルは{gone}、書かないテーブルは{still}）" := Tree.Firm S T0 gone still k
+reading_phrase kyKeysStand (S : Tree.Meaning → Tree.Tables) (T0 : String → List Tree.Stored) (gone still : List String) (s : Tree.Scope) (st : Tree.State) :
+    "状態{st}で、{s}に見えるどのテーブルに在るかもしれないどのキーも、いまの行が守る（スクリプトの前の内容は{S}、行は{T0}、行が消えうるテーブルは{gone}、書かないテーブルは{still}）"
+  note "確認を作れないキー、契約の述べる処理の途中にあるキー、指すテーブルの行が期限で消えうるキー、前の行が読む時によって違いうるテーブルのキーは除く。" := Tree.KeysStand S T0 gone still s st
 reading_phrase kyKeepsKeys (before : Tree.Scope) (cs : List Tree.Command) (after : Tree.Scope) :
-    "{before}で在りうるキーを行が守っていて、文{cs}がエラーなく終われば、{after}で在りうるキーを行が守る" := Translate.KeepsKeys before cs after
+    "{before}で在りうるキーを行が守っていて、文{cs}が、行が途中で消える実行も含めて、エラーなく終われば、{after}で在りうるキーを行が守る" := Translate.KeepsKeys before cs after
 reading_phrase kyKeysBetween (t : Translate.Desk) (before : Tree.Scope) (texts : List String) :
     "ジョブの文字列{texts}の、どの文の前でも後でも、そこで在りうるどのキーも行が守る（{t}で読み、最初に見えるものは{before}）"
   note "最初の文の前に在ったキーは、そのとき守られていたとする。最後の文の後には、確認を作れないキーは無い。" := Translate.KeysBetween t before texts
