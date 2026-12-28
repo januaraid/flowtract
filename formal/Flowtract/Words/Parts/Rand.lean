@@ -45,8 +45,16 @@ reading_phrase raComputes (es fs : Stages) (n m : String) (q r : Rel) :
 reading_phrase raPlaceAt (R : Columns) (i : Nat) (q : Rel) : "演算{q}の{i}番目（先頭が 0）の入力を読む所（結果のうち読まれる列は{R}）" := Rel.placeAt R i q
 reading_phrase raMask (R : Columns) (r : Row) : "行{r}の、列{R}の値だけを残したもの" := mask R r
 reading_phrase raMaskCells (R : Columns) (c : Cells) : "早く計算される行{c}の、列{R}の値だけを残したもの" := mask R c
-reading_phrase raNumbered (q : Rel) (ch : Choice) :
-  "計画{q}の中の、外部の処理を呼ぶサブクエリを、選択{ch}が、早く計算されるどの 2 つの行についても、別の番号の場所で計算する" := Rel.Numbered q ch
+reading_phrase raVaries (w v : World) : "外部の答え{v}では、どの呼び出しも、{w}での同じノードのどこかの呼び出しと同じ答えをし、実行の環境は同じ" := World.Varies w v
+reading_phrase raPaired (k : JoinKind) (wr : Nat) (on : CellFn) (ls : List Row) (rs : Nat → List Row) :
+  "左の行{ls}のそれぞれを、その番号に対する右の行{rs}と、条件{on}で結合{k}した行（右の列は{wr}個）" := Rel.pairedWith k wr on ls rs
+reading_phrase raRereads (w : World) (db : Database) (n : String) (out : Cells) (R : Columns) (x : Rel) (a t : List Row) :
+  "行の並び{t}は、項目{x}の、ノード{n}での失敗しない 1 つの評価の行を、行{a}に対応する順に並べたもので、対応する行の、列{R}の値は同じ（環境は{w}、内容は{db}、外側の行は{out}）" := Rel.Rereads w db n out R x a t
+reading_phrase raJoined (k : JoinKind) (wl wr : Nat) (on : CellFn) (a b : List Row) (ls rs : Nat → Nat → List Row) :
+  "左の行{a}と右の行{b}を条件{on}で結合{k}した行のうち、どの組も、左の行を{ls}、右の行を{rs}の、その組のための評価から読んだもの（列は左が{wl}個、右が{wr}個）" := Rel.joinedAgain k wl wr on a b ls rs
+reading_phrase raBeside (els : Nat → Row → List Row) (a : List Row) (rd : Nat → Nat → List Row) :
+  "行{a}のそれぞれの後に、{els}が作るものを 1 つずつ付けた行のうち、どの行も、{rd}の、そのもののための評価から読んだもの" := Rel.besideAgain els a rd
+reading_phrase raUnnested (e : CellFn) (outer : Bool) (a : Row) : "行{a}の配列{e}の要素と番号の行（要素が無いときに NULL の行にするかは{outer}）" := Rel.unnested e outer a
 reading_phrase raOther (y : Core.Place) : "{y}で並べて読むもの" := y.other
 reading_phrase raHow (y : Core.Place) : "{y}での読まれ方" := y.how
 reading_phrase raQuery (y : Core.Place) : "{y}で読まれる問い合わせ" := y.query

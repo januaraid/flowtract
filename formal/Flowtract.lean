@@ -220,7 +220,7 @@ import Flowtract.GoogleSql.Tree.Table
 import Flowtract.GoogleSql.Tree.Support
 import Flowtract.GoogleSql.Tree.Convert
 import Flowtract.GoogleSql.Tree.Clean
-import Flowtract.GoogleSql.Tree.Vary
+import Flowtract.GoogleSql.Core.Vary
 import Flowtract.GoogleSql.Tree.Doc
 import Flowtract.GoogleSql.Tree.CleanRows
 import Flowtract.GoogleSql.Tree.Realize

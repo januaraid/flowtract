@@ -1,6 +1,6 @@
 import Flowtract.GoogleSql.Core.Tables
 import Flowtract.GoogleSql.Tree.Clean
-import Flowtract.GoogleSql.Tree.Vary
+import Flowtract.GoogleSql.Core.Vary
 
 /-!
 # Flowtract.GoogleSql.Tree.Doc — the tables a written plan may give, without choices and places
