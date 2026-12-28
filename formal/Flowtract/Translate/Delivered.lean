@@ -757,6 +757,8 @@ structure CoreNode where
   calls : List Callee
   /-- The models that its statements make (`GoogleSql.Tree.Scope.modelNames`). -/
   models : List String
+  /-- Those of `models` that are not there after its statements (`GoogleSql.Tree.Scope.goneModels`). -/
+  gone : List String := []
   source : GoogleSql.Tree.Stage
 
 /-- 意味: 論理ビューのノードか。 -/

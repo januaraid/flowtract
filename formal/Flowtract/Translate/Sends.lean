@@ -262,6 +262,15 @@ theorem step_state (h : step sha i = .done format toFile d) {cs : List ContractD
     have := length_typed t.columns
     omega
 
+/-- No node has a name that stands for the rows of files. -/
+theorem step_named (h : step sha i = .done format toFile d) : ∀ n ∈ d.nodes, GoogleSql.Core.fromFiles n.name = false := by
+  obtain ⟨f, p, cs, -, ⟨ns, ap, hd⟩, hlen, hnames, -, ⟨-, hdecl, -⟩, -⟩ := run_assembled (step_done h)
+  subst hd
+  intro n hn
+  obtain ⟨e, he, e'⟩ := List.mem_map.1 (show n.name ∈ p.done.map (·.raw.name) by
+    rw [← (assembled_nodes (sha := sha) (i := i) (f := f) hnames).1]; exact List.mem_map_of_mem hn)
+  exact e' ▸ outerFault_plain (Option.or_eq_none_iff.1 hdecl).2 e he
+
 /-- The rows of the table of an update, before a run in which it is there, are as they were stored. -/
 theorem step_fits (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) {n : CoreNode} (hn : n ∈ d.nodes)
     (hu : n.source.isUpdate = true) {p : String → GoogleSql.Core.Branch} (hp : (p n.name).present = true) {all : List GoogleSql.Core.Contract}
@@ -271,7 +280,7 @@ theorem step_fits (h : step sha i = .done format toFile d) {cs : List ContractDe
   obtain ⟨u, h4, h5⟩ := treeDecls_fits hf cs n.name _ (show (d.caseDecls cs p).core.tables n.name = some (layout t).types by
     simp only [GoogleSql.Tree.Decls.core, h1, Option.map_some])
   obtain ⟨rows, h6, h7⟩ := hF t ht
-  refine fits_state h4 (fun r hr => h2 ▸ h5 r hr) fun rows' h8 r hr => stored_kept (h7 r ?_) h3
+  refine fits_state h4 (fun r hr => h2 ▸ (h5 r hr).lasting (step_named h n hn)) fun rows' h8 r hr => stored_kept (h7 r ?_) h3
   rw [e, h8] at h6
   cases h6; exact hr
 

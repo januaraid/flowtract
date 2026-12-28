@@ -39,7 +39,7 @@ namespace Flowtract.Verify
 
 open Flowtract.Adapter (Json)
 open Flowtract.Translate (renderJson strs nat ContractDecl relSyn stageSyn typeSyn calleeSyn modelColumns contractStatement sizeStatement OrderingDependency)
-open Flowtract.GoogleSql.Core (Datum Value Row Table SqlType SizeKind)
+open Flowtract.GoogleSql.Core (Datum Value Row Table SqlType SizeKind fromFiles)
 open Flowtract.Schema (leanStr)
 
 /-- 意味: 検証の報告の文書の形式の名前。 -/

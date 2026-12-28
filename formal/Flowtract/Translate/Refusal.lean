@@ -762,7 +762,7 @@ theorem refuses_items (t : Desk) (j : Nat) (hN : ∀ f, N t.node f) : ∀ (its :
   | [], _, _, _ => refuses_ok _
   | it :: its, n, s, needed => by
     unfold Desk.items
-    refine refuses_bind ?_ fun r => refuses_bind (refuses_answer _ _ _ hN) fun a => ?_
+    refine refuses_bind ?_ fun r => refuses_bind (refuses_answer _ _ _ _ hN) fun a => ?_
     · unfold Desk.statement
       dsimp only
       split

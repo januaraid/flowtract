@@ -58,6 +58,36 @@ theorem namedReaders_added {steady inputs : List String} {es : Tree.Stages} {tar
     rw [h2, h1]
     exact .inr (viewReach_query w hw)
 
+/-- A new name begins with the name it stands for. -/
+theorem namedReaders_longer {steady inputs : List String} {es : Tree.Stages} {target : String} {long : Bool} :
+    ∀ a ∈ (namedReaders steady inputs es target long).added, ∃ s, a.2 = a.1 ++ s := by
+  intro a ha
+  obtain ⟨r, hr, ha⟩ := List.mem_flatMap.1 ha
+  unfold namedReaders at hr
+  obtain ⟨x, -, rfl⟩ := List.mem_map.1 hr
+  dsimp only at ha
+  rcases List.mem_append.1 ha with ha | ha
+  · obtain ⟨t, -, e⟩ := List.mem_filterMap.1 ha
+    obtain ⟨l, -, rfl⟩ := Option.map_eq_some_iff.1 e
+    exact ⟨"@" ++ l, String.append_assoc⟩
+  · obtain ⟨v, -, e⟩ := List.mem_filterMap.1 ha
+    split at e
+    · cases e; exact ⟨"@" ++ (Tree.statementOf x.node.name ++ ("#" ++ toString x.branch)), by simp only [String.append_assoc]⟩
+    · obtain ⟨l, -, rfl⟩ := Option.map_eq_some_iff.1 e; exact ⟨"@" ++ l, String.append_assoc⟩
+
+theorem Delivered.added_longer (d : Delivered) : ∀ a ∈ d.readers.added, ∃ s, a.2 = a.1 ++ s := by
+  unfold Delivered.readers
+  cases h : readers? d.steady (d.inputs.map (·.table)) d.trees d.target with
+  | none => exact nofun
+  | some rs =>
+    unfold readers? at h
+    dsimp only at h
+    split at h
+    · cases h; exact namedReaders_longer
+    · split at h
+      · cases h; exact namedReaders_longer
+      · cases h
+
 theorem readers?_added {steady inputs : List String} {es : Tree.Stages} {target : String} {rs : Tree.Readers} (h : readers? steady inputs es target = some rs) :
     ∀ a ∈ rs.added, a.1 ∈ inputs ∨ ∃ st s, (a.1, st) ∈ es ∧ st.query? = some s := by
   have key : ∀ long, rs = namedReaders steady inputs (es.withReader target) target long → ∀ a ∈ rs.added, a.1 ∈ inputs ∨ ∃ st s, (a.1, st) ∈ es ∧ st.query? = some s := by

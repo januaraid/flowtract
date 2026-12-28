@@ -294,9 +294,13 @@ theorem row_refuted_holds (i : Input) (L : Project) (hr : ∀ en ∈ entries i, 
 
 /-! ## Every way the inputs can change during a run -/
 
-theorem schemaHolds_renamed {u : Schema.Table} {n m : String} {db db' : Database} (h : db n = db' m) : schemaHolds { u with table := n } db ↔ schemaHolds { u with table := m } db' := by
-  unfold schemaHolds; dsimp only; rw [h]
-  exact exists_congr fun rows => and_congr_right fun _ => forall_congr' fun r => forall_congr' fun _ => ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.1, h.2⟩⟩
+/-- A reading under a longer name keeps to the declaration. The rows of files stay rows of files. -/
+theorem schemaHolds_longer {u : Schema.Table} {n s : String} {db db' : Database} (hn : n = u.table ++ s) (h : db n = db' u.table) (hu : schemaHolds u db') :
+    schemaHolds { u with table := n } db := by
+  obtain ⟨rows, h1, h2⟩ := hu
+  have hf : fromFiles n = false → fromFiles u.table = false := fun e => Bool.eq_false_iff.2 fun e' => by
+    rw [hn, fromFiles_longer s e'] at e; cases e
+  exact ⟨rows, h.trans h1, fun r hr => ⟨⟨(h2 r hr).stored.typed, fun e => (h2 r hr).stored.lasting (hf e)⟩, fun e => (h2 r hr).modes (hf e)⟩⟩
 
 theorem same_name_same_table : ∀ {l : List Schema.Table}, (l.map (·.table)).Nodup → ∀ {t u}, t ∈ l → u ∈ l → t.table = u.table → t = u
   | x :: l, hn, t, u, ht, hu, e => by
@@ -417,7 +421,8 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
   have reading : ∀ u ∈ T.inputs, ∀ a ∈ T.readers.added, a.1 = u.table → schemaHolds { u with table := a.2 } G.kept := by
     intro u hu a ha e
     obtain ⟨k, e'⟩ := g5 a ha
-    refine (schemaHolds_renamed (db' := (H k).kept) (m := u.table) ?_).2 (hin k u (List.mem_append_left _ (List.mem_append_left _ hu)))
+    obtain ⟨s, hs'⟩ := T.added_longer a ha
+    refine schemaHolds_longer (s := s) (e ▸ hs') ?_ (hin k u (List.mem_append_left _ (List.mem_append_left _ hu)))
     simp only [FullTables.kept, e', e]
   have base : ∀ t ∈ T.goal.inputs, schemaHolds t G.kept := by
     intro t ht
@@ -445,8 +450,10 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
       have h2 : F (chosen x.1) = G (chosen x.1) := by
         obtain ⟨a, b, c'⟩ := hs.among_goal x hx
         exact off _ (by rw [List.map_append]; exact List.mem_append_left _ (c' _ (among x hx)))
-      refine (schemaHolds_renamed (u := t) (n := t.table) (m := chosen x.1) (db' := G.kept) ?_).2 (reading t hu _ hr eu.symm)
-      simp only [FullTables.kept, ← e, h1, h2]
+      obtain ⟨k, e'⟩ := g5 _ hr
+      have := hin k t (List.mem_append_left _ (List.mem_append_left _ hu))
+      unfold schemaHolds at this ⊢
+      simpa only [FullTables.kept, ← e, h1, h2, e'] using this
     · have e := same _ hm (by rw [List.map_append]; exact List.mem_append_left _ (List.mem_map_of_mem ht))
       have := base t ht
       unfold schemaHolds at this ⊢; simpa only [FullTables.kept, e] using this

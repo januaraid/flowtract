@@ -1195,7 +1195,7 @@ theorem assembled_nodes {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Con
 
 theorem mem_usedInputs {f : Fixed} {done : List Done} (h : declaredFault? f done = none) {t : Schema.Table} (ht : t ∈ f.static.sources) :
     t ∈ usedInputs f done ↔ (∃ e ∈ done, e.uses t.table = true) ∧ t.table ∉ (treesOf done).leaves := by
-  have hn : t ∉ done.flatMap (·.outer) := fun hi => ((outerFault_none (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 h).2).1).2 _ (List.mem_map_of_mem hi)).1 (List.mem_map_of_mem ht)
+  have hn : t ∉ done.flatMap (·.outer) := fun hi => ((outerFault_none (Option.or_eq_none_iff.1 h).2).2 _ (List.mem_map_of_mem hi)).1 (List.mem_map_of_mem ht)
   unfold usedInputs
   rw [List.mem_append, or_iff_left hn]
   simp [ht]
@@ -1325,7 +1325,7 @@ theorem usedInputs_of {f : Fixed} {p : Progress} {cs : List GoogleSql.Tree.Conve
   have hn : (assembled sha i f p cs).nodes.map (·.name) = p.done.map (·.raw.name) := by
     have := congrArg (List.map (·.1)) ht
     simpa [Delivered.trees, treesOf, Function.comp_def] using this
-  obtain ⟨h1, h2⟩ := outerFault_none (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 h).2).1
+  obtain ⟨h1, h2⟩ := outerFault_none (Option.or_eq_none_iff.1 h).2
   refine ⟨fun t hi => ?_, fun hs => ?_, fun n hm cols hc => ?_⟩
   · rcases List.mem_append.1 (show t ∈ usedInputs f p.done from hi) with hi | hi
     · exact .inl (List.mem_filter.1 hi).1
@@ -2934,7 +2934,7 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
     | create => exact ⟨texts, _, by simpa only [hk, Dependency.NodeKind.computed, Bool.false_eq_true, ↓reduceIte] using hj, hg.asWritten⟩
     | incremental => simp [Has, hi] at hp
     | refresh => simp [Has, hi] at hp
-  | @outer texts s written named cols hq hk hi hj hg _ _ =>
+  | @outer texts s written parts named there cols hq hk hi hj hg _ _ =>
     refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_, fun _ c u r e => by cases e⟩
     cases path with
     | create => exact ⟨texts, _, by simpa only [hk, Dependency.NodeKind.computed, Bool.false_eq_true, ↓reduceIte] using hj, hg.asWritten⟩

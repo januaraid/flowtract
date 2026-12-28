@@ -92,9 +92,9 @@ theorem step_shown (h : step sha i = .done format toFile d) : ∃ rep, i.reading
   | shown => cases snap <;> first | exact ⟨_, .inl rfl⟩ | exact ⟨_, .inr rfl⟩
   | script | update | operation | keeps => simp [oneQuery] at hc
 
-/-- 題名: 渡された変換で、閉包の操作が作るモデルを使うノードは、作る操作を待つ別のノードであり、同じモデルを作る操作は 1 つだけである
+/-- 題名: 渡された変換で、閉包の操作が作るモデルを使うノードは、作る操作を待つ別のノードであり、使うモデルは作った操作の文の後に消されずに残り、同じモデルを作る操作は 1 つだけである
 
-意味: `models` は、ノードの文が CREATE MODEL で作るモデルの名前、`calls` は、ノードの文が呼ぶ、契約で述べる相手。モデルの名前は、同じものを指しうるかどうか
+意味: `models` は、ノードの文が CREATE MODEL で作るモデルの名前、`gone` は、そのうち、ノードの文の後に無いもの、`calls` は、ノードの文が呼ぶ、契約で述べる相手。モデルの名前は、同じものを指しうるかどうか
 （`GoogleSql.mayName`）で比べる。待つとは、宣言された依存をたどって、その操作に着くことである。
 
 述べていないこと: モデルが何を答えるか。それは、モデルを使う関数の外部契約だけが述べる。
@@ -109,24 +109,24 @@ theorem step_shown (h : step sha i = .done format toFile d) : ∃ rep, i.reading
 * `m` — モデルの名前 -/
 theorem step_models (h : step sha i = .done format toFile d) : ∀ a ∈ d.nodes, ∀ b ∈ d.nodes, ∀ m ∈ a.models,
     ((∃ c ∈ b.calls, ∃ k, c.model = some k ∧ GoogleSql.mayName k m = true) →
-      b.name ≠ a.name ∧ b.name ∈ waiters a.name (d.nodes.map fun x => (x.name, x.dependencies))) ∧
+      b.name ≠ a.name ∧ m ∉ a.gone ∧ b.name ∈ waiters a.name (d.nodes.map fun x => (x.name, x.dependencies))) ∧
     (b.name ≠ a.name → ∀ k ∈ b.models, GoogleSql.mayName k m = false) := by
   obtain ⟨f, p, cs, -, ⟨ns, ap, hd⟩, hlen, -, -, ⟨-, -, hm⟩, -⟩ := run_assembled (step_done h)
   subst hd
   have hw : ((assembled sha i f p cs).nodes.map fun x => (x.name, x.dependencies)) = p.done.map fun x => (x.raw.name, x.raw.declaredDeps) := by
     refine List.ext_getElem (by simp [assembled, hlen]) fun k h1 h2 => ?_
     simp [assembled, coreNode]
-  have of : ∀ n ∈ (assembled sha i f p cs).nodes, ∃ e ∈ p.done, n.name = e.raw.name ∧ n.calls = e.calls ∧ n.models = e.models := by
+  have of : ∀ n ∈ (assembled sha i f p cs).nodes, ∃ e ∈ p.done, n.name = e.raw.name ∧ n.calls = e.calls ∧ n.models = e.models ∧ n.gone = e.gone := by
     intro n hn
     obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hn
     have hk' : k < p.done.length := by simp [assembled, hlen] at hk; omega
-    exact ⟨p.done[k], List.getElem_mem _, by simp [assembled, coreNode], by simp [assembled, coreNode], by simp [assembled, coreNode]⟩
+    exact ⟨p.done[k], List.getElem_mem _, by simp [assembled, coreNode], by simp [assembled, coreNode], by simp [assembled, coreNode], by simp [assembled, coreNode]⟩
   intro a ha b hb m hma
-  obtain ⟨x, hx, x1, -, x3⟩ := of a ha
-  obtain ⟨y, hy, y1, y2, y3⟩ := of b hb
+  obtain ⟨x, hx, x1, -, x3, x4⟩ := of a ha
+  obtain ⟨y, hy, y1, y2, y3, -⟩ := of b hb
   have key := modelFault_none hm hx hy (x3 ▸ hma)
   dsimp only at hw ⊢
-  rw [x1, y1, y2, y3, hw]
+  rw [x1, x4, y1, y2, y3, hw]
   exact key
 
 end Flowtract.Translate

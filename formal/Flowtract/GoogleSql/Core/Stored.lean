@@ -492,6 +492,27 @@ def marksFiles : List Char → Bool
 意味: 入力テーブルの名前 `n` が、外部テーブルのファイルの行を表すこと（名前に `@@files` がある）。BigQuery のテーブルの名前には `@` を使えない。 -/
 def fromFiles (n : String) : Bool := marksFiles n.toList
 
+/-- 題名: ファイルの行を表す名前は、後ろに何を付けても、ファイルの行を表す -/
+theorem fromFiles_longer {n : String} (s : String) (h : fromFiles n = true) : fromFiles (n ++ s) = true := by
+  unfold fromFiles at *
+  rw [String.toList_append]
+  generalize n.toList = l at h
+  induction l with
+  | nil => cases h
+  | cons c cs ih =>
+    unfold marksFiles at h
+    split at h
+    · rename_i e; rw [e]; rfl
+    · rename_i hc e
+      cases e
+      simp only [List.cons_append]
+      unfold marksFiles
+      split
+      · rfl
+      · rename_i e; cases e; exact ih h
+      · rename_i e; cases e
+    · cases h
+
 theorem fromFiles_append (n : String) : fromFiles (n ++ "@@files") = true := by
   unfold fromFiles
   rw [String.toList_append]

@@ -1866,7 +1866,9 @@ def declaredText (op : String) (t : Schema.Table) (cols : List (String × SqlTyp
 /-- 意味: 外部テーブルのファイルを表す入力テーブルの名前（`filesName`）が、ほかの入力か、ノードか、ファイルから作るテーブルの名前と同じであることの理由。 -/
 def outerFault? (f : Fixed) (done : List Done) : Option String :=
   let ns := (done.flatMap (·.outer)).map (·.table)
-  if ns.Nodup ∧ ∀ n ∈ ns, n ∉ f.static.sources.map (·.table) ∧ n ∉ done.map (·.raw.name) ∧ n ∉ f.static.files then none
+  if ns.Nodup ∧ ∀ n ∈ ns, n ∉ f.static.sources.map (·.table) ∧ n ∉ done.map (·.raw.name) ∧ n ∉ f.static.files then
+    if ∀ d ∈ done, GoogleSql.Core.fromFiles d.raw.name = false then none
+    else some ("a node of the project has a name with @@files, which stands for the files of an external table; rename it")
   else some ("a table of the project or of the declared schemas has a name that is needed for the files of an external table (" ++ ", ".intercalate ns ++ "); rename it")
 
 theorem outerFault_none {f : Fixed} {done : List Done} (h : outerFault? f done = none) : ((done.flatMap (·.outer)).map (·.table)).Nodup ∧
@@ -1875,6 +1877,16 @@ theorem outerFault_none {f : Fixed} {done : List Done} (h : outerFault? f done =
   dsimp only at h
   split at h
   · assumption
+  · cases h
+
+/-- 題名: 読み終えたノードの名前は、外部テーブルのファイルの行を表す名前ではない -/
+theorem outerFault_plain {f : Fixed} {done : List Done} (h : outerFault? f done = none) : ∀ d ∈ done, GoogleSql.Core.fromFiles d.raw.name = false := by
+  unfold outerFault? at h
+  dsimp only at h
+  split at h
+  · split at h
+    · assumption
+    · cases h
   · cases h
 
 /-- **A model that the pipeline makes is there before it is used.** A statement that uses the model has to come after the node that makes it, and only one
@@ -1941,6 +1953,7 @@ def coreNode (sha : ByteArray → String) (d : Done) (x : GoogleSql.Tree.Convert
     versions := d.versions
     calls := d.calls
     models := d.models
+    gone := d.gone
     source := d.source }
 
 /-- 意味: 読んだ成果物のファイル。渡したオプション、名前、内容の SHA-256。 -/
