@@ -192,8 +192,13 @@ theorem onCopies_columns {ws : List String} (hw : ∀ w ∈ ws, w ≠ n ∧ copy
           · exact hs' d (List.mem_append_left _ hd)
           · exact h4 d hd
 
-theorem firstChecks_idle {s : Scope} {changed : List String} : ∀ c ∈ s.firstChecks changed, c.idle = true := by
+theorem firstChecks_idle {s : Scope} {changed : List String} {read : List (String × TableKey)} : ∀ c ∈ s.firstChecks changed read, c.idle = true := by
   intro c hc
+  rcases List.mem_append.1 hc with hc | hc
+  case inr =>
+    obtain ⟨x, -, h⟩ := List.mem_filterMap.1 hc
+    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.1 h
+    exact checkOf_idle h
   obtain ⟨t, -, h⟩ := List.mem_flatMap.1 hc
   obtain ⟨k, -, h⟩ := List.mem_filterMap.1 h
   split at h

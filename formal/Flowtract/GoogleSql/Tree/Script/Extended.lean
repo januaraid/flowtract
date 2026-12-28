@@ -45,7 +45,7 @@ inductive Reread (D : Due) (c : Command) : Command → Prop
 inductive Adds (D : Due) : Command → Prop
   | loss {t : Target} {f : Fading} : D.Gone t f → Adds D (t.loseRows f)
   | copy {t : Target} : D.copies t.name → Adds D (.create (copyName t.name) .replace true t.all)
-  | check {s : Scope} {t : ScopeTable} {k : TableKey} {c : Command} : D.keys t.name k → s.keyCheck t k = some c → Adds D c
+  | check {s : Scope} {t : String} {cols : List (String × Option Ty)} {k : TableKey} {c : Command} : D.keys t k → s.checkOf t cols k = some c → Adds D c
   | reread {a c : Command} : Adds D a → Reread D a c → Adds D c
 
 /-- 意味: 並び `all` が、文の並び `cs` のどれをも、その順に 1 回ずつ（`Reread` のとおりに替えて）含み、そのほかには、`Adds` の種類の文だけを含むこと。
