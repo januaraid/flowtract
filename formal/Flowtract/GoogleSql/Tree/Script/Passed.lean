@@ -162,7 +162,7 @@ def filesNote (name : String) (kept : Bool) (drops : List String) : String :=
 
 /-- 意味: モデル `name` を作る文についての前提の文。`kept` は、文が IF NOT EXISTS と言うこと。 -/
 def modelNote (name : String) (kept : Bool) : String :=
-  "On " ++ name ++ ": a model has no rows. Confirm outside that CREATE MODEL succeeds, with its options, its TRANSFORM and its training. What a function answers with this model is said by the \
+  "On " ++ name ++ ": a model has no rows. Confirm outside that CREATE MODEL succeeds, with its options, its connection, its INPUT and OUTPUT, its TRANSFORM and its training. What a function answers with this model is said by the \
     external contract of the function alone." ++
     if kept then " The statement says IF NOT EXISTS: a model of this name that is there already stays, with what it learned from earlier data; the contract has to hold for that one as well." else ""
 
