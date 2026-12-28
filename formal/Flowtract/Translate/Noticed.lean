@@ -22,9 +22,9 @@ variable {sha : ByteArray → String} {i : StepInput}
 分割の期限を付けると、古い分割の行は、文が無くても消える。操作のほかのノードでは、文に書かれた期限は、テーブルの内容についての証明に入らないので、断る。設定の名前は、大文字と小文字を区別せずに調べ、値は問わない。期限を NULL で無くす文も入る。
 設定に書かれた期限（ツールが自分の文に書くもの）は、別に、設定から読んで行の消えうるものとして扱うので、ここでは、文から除いてある（`Desk.view`）。
 
-除くもの: テーブルが必ず在るために何もしない CREATE TABLE IF NOT EXISTS（`Scope.idle`）。
+除くもの: テーブルが必ず在るか、前の文がもう作ったために、何もしない CREATE TABLE IF NOT EXISTS（`Scope.does` の成り立たないもの）。
 
-述べていないこと: 操作の文。そこでは期限を受け付け、テーブルのどの行も消えうるとする。文でなく、契約の述べる処理が付ける期限。
+述べていないこと: 操作の文。そこでは期限を受け付け、テーブルのどの行も消えうるとする。文でなく、契約の述べる処理が付ける期限。文に書かずに、LIKE、COPY、CLONE の元のテーブルから引き継ぐ期限。宣言された元については `step_copied` が、ほかの元については `step_taken` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -45,7 +45,7 @@ theorem step_no_expiry {format : Cli.Format} {toFile : Bool} {d : Delivered} (h 
     EveryNode sha i d fun ds cs raw => queryOnly raw = false → raw.kind ≠ .operation → ∃ tables, Scripted i d ds cs raw tables ∧
       ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
         ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z → ∀ ddl st joined, z.item.kind = .statement ddl →
-          z.item.raw (d.treeDecls cs).env z.before z.answer = .ok (st, joined) → (∀ c, st = .create c → z.before.idle c = false) →
+          z.item.raw (d.treeDecls cs).env z.before z.answer = .ok (st, joined) → (∀ c, st = .create c → z.before.does c) →
             ¬ GoogleSql.Tree.ExpiryWritten st.tableOptions := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_passes h
   refine ⟨rep, ds, cs, h1, h2, h3, fun n hn' => ?_⟩
@@ -94,7 +94,7 @@ theorem Desk.statement_spelled {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSq
 指しうるとは、文を実行するプロジェクトのどれかで、大文字と小文字を区別しなければ同じ名前になることである。BigQuery は関数の名前の大文字と小文字を区別し、プロジェクトの無い名前には、実行するプロジェクトを補う。成果物はそのプロジェクトを述べない。
 解析器が本体を展開する関数については、文の後に続けて渡す本体の中の呼び出しも入る。
 
-述べていないこと: 文字列から探した呼び出し（`Adapter.calledPaths`）に、漏れが無いこと。答えの中のどの呼び出しも名前のとおりに書いてあることは、`step_names_clear` が別に述べる。
+述べていないこと: 文字列から探した呼び出し（`Adapter.calledPaths`）に、漏れが無いこと。構文木に在る呼び出しについては、`step_calls_found` が述べる。答えの中のどの呼び出しも名前のとおりに書いてあることは、`step_names_clear` が別に述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装

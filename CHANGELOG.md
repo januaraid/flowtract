@@ -24,7 +24,7 @@ Verify the targets concerned again, and write the proofs over such variables aga
 ### Added
 
 - **External tables are declared as such** (`external := true` in `Flowtract.Schema.Table`): tables over Google Sheets, CSV, JSON, Parquet and other files or systems. `flowtract import-bq-schema` and
-  `flowtract assess --metadata` take over what the metadata say, with the pseudo column `_FILE_NAME` where the format has one; if BigQuery finds the columns by itself and the metadata do not state them, declare them by hand. Add the flag to the declarations you already have of such tables: without it no report asks you to confirm that the files can be read.
+  `flowtract assess --metadata` take over what the metadata say, with the pseudo column `_FILE_NAME` where the format has one; if BigQuery finds the columns by itself and the metadata do not state them, declare them by hand. Add the flag to the declarations you already have of such tables: without it a report asks only in general that every input can be read, and does not say that this table is an external one whose files must fit the declared columns and stay as they are while a statement reads them.
   A new premise says that the files can be read, fit the columns and do not change while a statement reads them. `REQUIRED` is refused in such a declaration. The query that `assess` prints also asks for `table_type`.
   The short form `⟨name, columns, expires⟩` of a declaration needs a fourth part now; `{ table := …, columns := … }` stays as it is (`docs/translate-guide.md`, chapter 3).
 - **Diagnosing again**: `flowtract assess --help` (step 12) and `docs/assess-guide.md` (chapter 4) say what to keep, and what to repeat after another version of Flowtract, more
@@ -62,6 +62,9 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Changed
 
+- **A call that Flowtract does not find in the text of a script statement is refused (4)** where it can name a function of the project or of a contract, such as a chained call of a project function, `(x).(project.dataset.f)()`.
+  Write the name of the function and then its arguments in brackets. Until now some checks of names passed over such a call.
+- The JSON report says `"not listed"` in `axioms` of a proof whose axioms were not determined, instead of an empty list. Such a proof is never accepted.
 - **More inputs are listed as having to stay the same while one statement runs** (`inputsUnchanged` in the report, topic "Inputs that one statement may read several times"). Until now only an input that the
   query of a statement reads at two places was listed. One that is written once but may be read again and again (in a subquery, EXISTS or IN, in a step of WITH RECURSIVE) was not, although the
   result rested on it. Now every input is listed unless it is known to be read once: by a table made of one SELECT that names one table and has no join, UNION, UNNEST, subquery or recursion.

@@ -1098,19 +1098,19 @@ formal model. What it rests on and does not establish:
   (`Translate.step_preserved`); and the trees permit a run (`Translate.step_run`). These are statements about **one call** of
   `step`. Trusted: that the shell hands the same answers to every call of one run and that an answer is the analyzer's answer to
   its request (matched by identifier only). That the frameworks and BigQuery run the statements of a closure in this way is assumed.
-* **Checks of the conversion that no theorem describes.** The conversion refuses what it cannot interpret. For some of its checks it is no theorem that they refuse every
-  case they are meant for; a gap in one of them would let a wrong meaning be verified. Known are the following; that there is no other has not been shown. That the statements cut out of a script mean what the script means (`GoogleSql.Tree.cutItems`; proved is that
+* **Checks of the conversion, and what of them no theorem describes.** The conversion refuses what it cannot interpret. For some of its checks it is no theorem that they refuse every
+  case they are meant for; a gap in one of them would let a wrong meaning be verified. Known are, first, the checks no theorem describes at all; that there is no other has not been shown. That the statements cut out of a script mean what the script means (`GoogleSql.Tree.cutItems`; proved is that
   its text is covered); that the statements of a transaction do not use the clock in different ways
   (`GoogleSql.Tree.Scope.momentsAfter`, `Translate.clockFault?`); that a name written with an escape, whose value Flowtract does not decide, is noticed: a script of
   the closure that holds one is refused (`GoogleSql.Tree.ownNames`), and the search in the texts of the other nodes takes it for every name that agrees with it before the escape
   (`GoogleSql.mayName`, `Schema.mayStandFor`);
   that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
-  not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that every key a statement or a setting of the project declares is found in the texts (`Adapter.declaredKeys`; a key found only by computing a text is refused where it could be there earlier: `Translate.lateKey?`).
-  Of these it is a theorem what no delivered translation has, said without the check: a view whose value depends on the default time zone, read under `SET @@time_zone`
-  (`Translate.step_zone_views`); compile results of another project, command or flag, as far as they record it (`Translate.step_compile_results`; two results without a flag, given in each other's
-  place, look the same); a statement of an update that is read over columns of other types than the creation leaves (`Translate.step_update_start`; of the names it says nothing); a source of LIKE, COPY or CLONE with an expiration or a limit that its declaration
-  states (`Translate.step_copied`); a statement around a query that sets an expiration of partitions (`Translate.step_no_expiry`); a written call that names a function of the project in other letters or without
-  its project (`Translate.step_called_exactly`; that the search in the text misses no call is no theorem).
+  not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that every key that a statement outside the closure or a setting of the project declares is found in the texts (`Adapter.declaredKeys`; of the statements of the closure `Translate.step_keys_found` says it, against the answers of the analyzer).
+  Second, checks of which a theorem says without the check what no delivered translation has, with what each leaves open: a view whose value depends on the default time zone, read under `SET @@time_zone`
+  (`Translate.step_zone_views`; open: that the functions, casts and constants whose value depends on the zone are recognised, and that an answer names every table its statement reads); compile results of another project, command or flag, as far as they record it (`Translate.step_compile_results`; two results without a flag, given in each other's
+  place, look the same); a statement of an update that is read over columns of other types than the creation leaves (`Translate.step_update_start`; open: their names); a source of LIKE, COPY or CLONE with an expiration or a limit that its declaration
+  states (`Translate.step_copied`; of a source without a declaration `Translate.step_taken` says that an outside premise names it unless a node of the pipeline makes it; open: that what a node leaves is what BigQuery leaves); a statement around a query that sets an expiration of partitions (`Translate.step_no_expiry`; open: a CREATE TABLE IF NOT EXISTS that finds its table; an expiration that comes with the source of a copy belongs to the entry before); a written call that names a function of the project in other letters or without
+  its project (`Translate.step_called_exactly`; the search in the text misses no call that the syntax tree has and that can name such a function or one of a contract: `Translate.step_calls_found`).
   That the query written for a table that a program makes hands over every row of the dependencies, unchanged,
   is not trusted: its tree is checked, and `Translate.step_hands` says it.
 * **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a
@@ -1217,9 +1217,9 @@ formal model. What it rests on and does not establish:
   reads them, and a renaming after the SQL. **The fact table is trusted**: it is produced by the verifier
   program through Lean's programming interface — loading the compiled modules of the
   project, asking the kernel, replaying the theorem and what it depends on. Of the axioms only this is trusted: that the program says of each constant of the
-  re-checked environment whether it is an axiom and which constants it refers to (`Verifier.Kernel.constantOf`), and writes the list that is made of it into the fact. The list
+  re-checked environment whether it is an axiom and which constants it refers to (`Generator.constantOf`), and writes the list that is made of it into the fact. The list
   is made by `Verify.axiomsFrom`, run as it is: it has every axiom the theorem reaches (`Verify.axiomsFrom_exact`, `Verify.established_reaches`), and there is none if a
-  constant is not in the environment. Since E3.5 the large model term the verifier builds (`toExpr`) is **not**
+  constant is not in the environment; the report then says "not listed". The catalog shows the lists of `Verify.axiomTable`, for which the same is proved (`Verify.axiomTable_exact`). Since E3.5 the large model term the verifier builds (`toExpr`) is **not**
   trusted: the kernel must accept `Program.toTree P = T` for it (`P` is the model with all its cases), and a theorem counts
   only if the kernel type-checks it, through `Verify.certPost_intro` and its siblings,
   as a proof of the certified goal over `T`. Likewise the reading of the requirement

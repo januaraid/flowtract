@@ -156,7 +156,7 @@ structure TheoremFact where
   goal : GoalTerm
   typeMatches : Check
   replayed : Check
-  axioms : List Lean.Name
+  axioms : Option (List Lean.Name)
   deriving DecidableEq, Repr
 
 /-- 意味: 定理についての事実が「目標 `t` の定理として受理された」を表しているか。定理が在り、型を
@@ -165,7 +165,17 @@ def TheoremFact.accepted (f : TheoremFact) (t : GoalTerm) : Bool :=
   f.present && f.goal == t && f.typeMatches == .yes && f.replayed == .yes
 
 /-- 意味: 定理が、認められた公理（`allowedAxioms`）だけに依存しているか。 -/
-def TheoremFact.clean (f : TheoremFact) : Bool := f.axioms.all allowedAxioms.contains
+def TheoremFact.clean (f : TheoremFact) : Bool := f.axioms.any (·.all allowedAxioms.contains)
+
+/-- 意味: 定理が依存する公理のうち、認められていないもの。一覧が無ければ、空。 -/
+def TheoremFact.barred (f : TheoremFact) : List Lean.Name := (f.axioms.getD []).filter fun a => !allowedAxioms.contains a
+
+/-- 意味: 報告に書く、定理が依存する公理。一覧を作れなかったことは、公理が無いことと別に書く。 -/
+def TheoremFact.axiomsShown (f : TheoremFact) : String :=
+  match f.axioms with
+  | none => "not listed"
+  | some [] => "none"
+  | some l => ", ".intercalate (l.map (·.toString)) ++ if f.clean then "" else " (NOT ALLOWED)"
 
 /-- 意味: 証拠 1 件が挙げた定理についての事実。証明の定理、明示された前提の充足可能性の定理、
 （挙げていれば）使う前提の充足可能性の定理。反例の証拠では、`proof` は反例の定理についての事実で、

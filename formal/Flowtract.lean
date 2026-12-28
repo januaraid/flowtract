@@ -73,6 +73,7 @@ import Flowtract.Words.Parts.Sizes
 import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Noticed
+import Flowtract.Words.Parts.Found
 import Flowtract.Words.Parts.Start
 import Flowtract.Words.Parts.Before
 import Flowtract.Words.Parts.PartCopies
@@ -356,6 +357,8 @@ import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.KeysAlong
 import Flowtract.Translate.KeysTold
+import Flowtract.Translate.KeysFound
+import Flowtract.Translate.CallsFound
 import Flowtract.Translate.KeysMeanwhile
 import Flowtract.Translate.KeysAsked
 import Flowtract.Translate.Rollback
@@ -446,6 +449,7 @@ import Flowtract.Verify.EndToEnd
 import Flowtract.Verify.BranchesEstablished
 import Flowtract.Verify.Lifted
 import Flowtract.Verify.ProductRun
+import Flowtract.AxiomWalk
 import Flowtract.Verify.Axioms
 import Flowtract.Verify.PrintedReport
 import Flowtract.Verify.ReportParts

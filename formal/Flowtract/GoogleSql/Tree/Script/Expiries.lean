@@ -199,6 +199,9 @@ theorem only_options {actions : List RawAction} : ExpiryWritten (RawStmt.tableOp
   refine ⟨o, List.mem_flatMap.2 ⟨a, ha, ?_⟩, e⟩
   cases a <;> first | exact ho | cases ho
 
+/-- 意味: CREATE TABLE の文 `c` が、何もしない CREATE TABLE IF NOT EXISTS ではないこと。何もしないのは、テーブルが必ず在るとき（`Scope.idle`）と、前までの実行が残した内容を読むテーブルを、同じスクリプトの前の文がもう作ったとき（`Scope.opens`、`Scope.begun`）。 -/
+def Scope.does (s : Scope) (c : RawTable) : Prop := s.idle c = false ∧ ¬ (s.opens c = true ∧ s.begun.contains c.name = true)
+
 /-- **A statement that writes an expiration of partitions leaves it noticed.** Nothing that was noticed before is lost.
 
 題名: 読めた文が分割の期限を書いていれば、文の後に、分割の期限のあるテーブルが知られている
@@ -212,10 +215,10 @@ theorem only_options {actions : List RawAction} : ExpiryWritten (RawStmt.tableOp
 * `st` — 文
 * `r` — 読んだ結果 -/
 theorem commands_expiry {s : Scope} {place : Option String} {joined : List (Col × String)} {st : RawStmt} {r : List Command × Scope} (h : st.commands s place joined = .ok r) :
-    s.fading ⊆ r.2.fading ∧ (ExpiryWritten st.tableOptions → (∀ c, st = .create c → s.idle c = false) → r.2.fading ≠ []) := by
+    s.fading ⊆ r.2.fading ∧ (ExpiryWritten st.tableOptions → (∀ c, st = .create c → s.does c) → r.2.fading ≠ []) := by
   have none' : ∀ {st : RawStmt}, st.tableOptions = [] → ¬ ExpiryWritten st.tableOptions := fun e => by rw [e]; rintro ⟨_, h, -⟩; cases h
   have rest {st : RawStmt} (e : st.tableOptions = []) (h : LeavesAll Scope.fading s.fading (st.commands s place joined)) {r} (hr : st.commands s place joined = .ok r) :
-      s.fading ⊆ r.2.fading ∧ (ExpiryWritten st.tableOptions → (∀ c, st = .create c → s.idle c = false) → r.2.fading ≠ []) :=
+      s.fading ⊆ r.2.fading ∧ (ExpiryWritten st.tableOptions → (∀ c, st = .create c → s.does c) → r.2.fading ≠ []) :=
     ⟨h r hr, fun he => absurd he (none' e)⟩
   cases st with
   | create c =>
@@ -223,7 +226,22 @@ theorem commands_expiry {s : Scope} {place : Option String} {joined : List (Col 
     dsimp only at h
     split at h
     · rename_i hi
-      exact ⟨fun _ hx => passOver_fading (s := { s with copied := _ }) _ h hx, fun _ hn => absurd hi (by rw [hn c rfl]; exact Bool.false_ne_true)⟩
+      exact ⟨fun _ hx => passOver_fading (s := { s with copied := _ }) _ h hx, fun _ hn => absurd hi (by rw [(hn c rfl).1]; exact Bool.false_ne_true)⟩
+    split at h
+    · rename_i ho
+      obtain ⟨-, -, _, e, hm⟩ := Scope.beginOf_ok h
+      refine ⟨by rw [e]; exact fun _ hx => hx, fun he hn => ?_⟩
+      rcases hm with ⟨-, hb⟩ | ⟨o, _, -, hm⟩
+      · exact absurd ⟨ho, hb⟩ (hn c rfl).2
+      · have hf := hm.first
+        unfold Scope.openFault? at hf
+        split at hf
+        · cases hf
+        split at hf
+        · cases hf
+        · rename_i hw
+          simp only [Bool.or_eq_true, Bool.not_eq_true', not_or, Bool.not_eq_false, List.isEmpty_iff] at hw
+          exact absurd he (none' hw.1)
     · obtain ⟨b, h1, rfl⟩ := map_ok.1 h
       obtain ⟨a1, a2⟩ := createOf_fades h1
       exact ⟨a1, fun he _ => List.ne_nil_of_mem (a2 he)⟩
@@ -368,7 +386,7 @@ theorem written_same {st : RawStmt} (he : ExpiryWritten st.tableOptions) {env : 
 * `joined` — ソースの行に値を足す変数のテーブル -/
 theorem item_expiry {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
     {ddl : Bool} (hk : it.kind = .statement ddl) {st : RawStmt} {joined : List (Col × String)} (hr : it.raw env s m = .ok (st, joined))
-    (he : ExpiryWritten st.tableOptions) (hi : ∀ c, st = .create c → s.idle c = false) : r.2.fading ≠ [] := by
+    (he : ExpiryWritten st.tableOptions) (hi : ∀ c, st = .create c → s.does c) : r.2.fading ≠ [] := by
   obtain ⟨x, h1, h2⟩ := item_left h
   rw [h2]
   unfold Script.Item.steps at h1
