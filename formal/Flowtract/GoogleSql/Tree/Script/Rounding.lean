@@ -64,7 +64,7 @@ theorem altered_rounds {s : Scope} {place : Option String} {name : String} {quie
   let ns : List (String × Limit) := (x.1.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)
   have hm : (c.name, c.limit) ∈ ns := List.mem_map.2 ⟨c, List.mem_filter.2 ⟨hc, by simp [h1]⟩, rfl⟩
   obtain ⟨n, hn⟩ := List.exists_mem_of_ne_nil _ ((roundingNotes_iff name ns).2 ⟨_, hm, h2⟩)
-  exact ⟨_, n, hn, List.mem_append_right _ (List.mem_cons_of_mem _ hn)⟩
+  exact ⟨_, n, hn, List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_append_left _ hn))⟩
 
 open Core (roundDiv)
 open Core.NumberFact (halfEven halfAway)

@@ -42,6 +42,9 @@ Verify the targets concerned again, and write the proofs over such variables aga
   version of Flowtract. Until now it was refused as contradicting itself, and no catalog was written. It is shown as a record with its own statements, always as one that needs a
   new verification; the comparison has a new row, `statements`. A result that does contradict itself stays refused (3), and the reason now names each place.
 - A write inside an `EXECUTE IMMEDIATE` whose text is made of constants counts where Flowtract looks for other entries of the project that write a table.
+- **One more premise where an ALTER depends on it.** A node that keeps its table between runs and sends `ALTER COLUMN … SET DATA TYPE` or `ALTER COLUMN … DROP NOT NULL` now also lists for confirmation outside that the lengths and NOT NULL of
+  the table that is there are exactly those its creating statements write. Until now only "no stricter limits" was asked for, and BigQuery refuses such a statement also where they are looser. For every other table the sentence is as before.
+- The warning `statements_added` names one thing the proof about expiring rows still assumes: at one moment the current time is the same for every statement.
 - The premise about expirations says that no row leaves the target of a statement while the statement runs, and what follows if that is not so.
 - The premise that sizes fit into INT64 says where: wherever the engine may evaluate them in the run, in whatever permitted order, also on rows that a condition or a join
   drops, whichever permitted result it chooses (`RAND`, `ANY_VALUE`, `LIMIT` without a total order), and whichever permitted answer an external call gives. Until now it spoke of the numbers that a COUNT "gives in this run". The hypothesis of the goals is the

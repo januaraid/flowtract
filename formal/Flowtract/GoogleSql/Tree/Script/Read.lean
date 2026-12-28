@@ -2986,6 +2986,23 @@ def touchedKey? (scopes : List Scope) : Option (String × String) :=
     | (t, .touched c absent) => if scopes.any fun s' => (keyedBy t [] s'.keys).any fun k => !absent.contains k.1 && k.2.any (sameColumn c) then some (t, c) else none
     | _ => none
 
+/-- 意味: BigQuery が受け付けるかどうかを、列のいまの長さか NOT NULL が決める操作であること。型か長さの変更（長さは、短くも、新しく付けることもできない）と、NOT NULL を外すこと。 -/
+def RawAction.asksLimits : RawAction → Bool
+  | .retype .. | .dropRequired .. => true
+  | _ => false
+
+/-- The other sentence (`ScopeTable.limitNotes`) lets the real table have looser limits than the statements write. An ALTER of a column that has no length fails when it names one, and one that takes
+NOT NULL away fails when there is none, so there the limits have to be the written ones.
+
+意味: 前からあるテーブル `name` の長さと NOT NULL が、作成の文が書くものと、ちょうど同じであるという前提の文。 -/
+def exactNote (name : String) : String :=
+  "If the table " ++ name ++ " is there before the run, its columns have exactly the lengths that the statements creating it write, and NOT NULL exactly where those statements write it, no less strict either: whether BigQuery accepts an ALTER TABLE of this node depends on it."
+
+/-- 意味: 列を変える文の操作 `actions` のどれかが、列のいまの制限によって失敗しうるとき、対象 `target` のテーブルが前からあるなら、その制限について、外で確かめること。
+対象のほかのテーブルの制限は、宣言のとおりであることを、`ScopeTable.thereNotes` が求める。 -/
+def ScopeTable.exactNotes (t : ScopeTable) (target : String) (actions : List RawAction) : List String :=
+  if !t.made && t.name == target && actions.any (·.asksLimits) then [exactNote t.name] else []
+
 /-- **ALTER TABLE on the columns of a known table.** One statement can combine only what `combined` lists.
 IF EXISTS on a table that is not known to exist gives no command: a later statement cannot read or change that table before it is made
 again, because it is not in `tables`.
@@ -3012,7 +3029,7 @@ def Scope.alterOf (s : Scope) (place : Option String) (name : String) (quiet : B
       keys := keys
       assumed := s.assumed ++ t.borrowed actions
       kinds := s.kinds ++ [(name, "TABLE")]
-      notes := s.notes ++ (if same then s.idleNote place name actions else alterNote (alterText place actions) name cast t.split.isSome) :: roundingNotes name ((cs.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)) })
+      notes := s.notes ++ (if same then s.idleNote place name actions else alterNote (alterText place actions) name cast t.split.isSome) :: (roundingNotes name ((cs.filter fun c => decide (c.source = .fresh)).map fun c => (c.name, c.limit)) ++ t.exactNotes s.target actions) })
 
 /-- 意味: 操作が列に付ける設定を断る理由。列の設定を変えない操作には無い。 -/
 def RawAction.columnReasons : RawAction → List ReadRefusal

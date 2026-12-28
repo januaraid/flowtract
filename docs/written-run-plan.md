@@ -61,12 +61,12 @@ theorem verified_written (i : Input) (L : Project)
 | 前のノードの書いた行と、スクリプトの前から在る行が、文と文の間に期限で消えない | 仮定ではなくなった | 済み：読むだけのテーブルは `Elapsed`、前から在る対象のテーブルは `Opened`、書かれたスクリプトの側は 2 つを合わせた `Aged`（`step_written_run` から `step_live_run` まで）。行が期限を過ぎていることは `Elapsed` の中と `Overdue` が述べる | 済。写しで働きうるノード（警告 `works_on_copy`）では、行の消えない実行だけを述べる |
 | 欠けている行、消える行は、期限を宣言したテーブルの、宣言した期限を過ぎた行だけである | `Aged.found`（中の `Elapsed`）、`Overdue` | 示す前提（`Adapter.expirationPremise`：宣言のほかに古さで消えるものは無く、期限は宣言より短くなく、行は文の始まりから 24 時間以内に読む） | 済。`Aged.opens` は世界について何も求めない（前から在る行を状態に置くという定めで、内容から決まる） |
 | 開いているトランザクションの間に、行が期限で消えない | `Code.Run` の `World.Ages`、`World.still` | 示す前提（`transactionNote`）と信頼境界（公式文書のスナップショット分離） | 済 |
-| 1 つの時刻の世界では、どのノードの現在の時刻も同じである | `Overdue` の 3 つ目 | 定理（1 つの実行から世界を選ぶときに、そう選ぶ） | 残る。`timely_all` と一緒に扱う |
+| 1 つの時刻の世界では、どのノードの現在の時刻も同じである | `Overdue` の 3 つ目 | 定理（1 つの実行から世界を選ぶときに、そう選ぶ） | 残る。`timely_all` と一緒に扱う。警告 `statements_added` が、証明していない前提として述べる |
 | 途中の RETURN の後の文を、書かれた側と同じ所に移した | 仮定ではなくなった（形について） | 済み：`listFlow_gathers`、`ladder_gathers`、`gathers_trail`。1 つの文から読んだもの（ブロック、ハンドラー、`CASE x`、CALL、繰り返しの組み立て）が `Gathers` の形であることは、`statementFlow` の式から見て取れるが、定理は、文の並びと、IF と CASE の分岐の並びについてだけ | 残りは、`Told` を計算するときに合わせて扱う |
 | 1 つの文が、行の消える前と後の両方を見ることはない | `History.one` | 信頼境界（BigQuery の文は 1 つの時点を読む） | 述べてある |
 | スクリプトの読むビューが、書くテーブルに依存しない | `World.Still` | 済み：変換が `viewsBefore` を計算し、`step_live_run` が証明する | 無くなった。ビューが書くテーブルを指すノードは、断る（`viewsFault?`） |
 | ノードの送るジョブが 1 つである | `texts.length ≤ 1` | なくす（ジョブを順につなぐ） | 残る。それまで、警告 `several_jobs` がノードの名前を挙げる（`step_one_job`） |
-| `ALTER` を BigQuery が断らない | `¬ W.refuses` | 対象のテーブルの列だけで決まるものは、変換の確認（`Pipeline.expectedTables`）。残りは示す前提（`alterNote`） | 前提の文との結び付きは済（`World.Alterable`、`alter_told`）。変換の確認は残る |
+| `ALTER` を BigQuery が断らない | `¬ W.refuses` | 対象のテーブルの列だけで決まるものは、変換の確認（`Pipeline.expectedTables`）。残りは示す前提（`alterNote`） | 済：文の前の列は報告の挙げる列と同じ（`step_columns_before`、`known_schema_of_run`）で、長さと NOT NULL を当てにする文には前提の文がある（`alter_exact`）。`W.refuses` を渡された変換から導くことは、`Told` に ALTER を加えるときに行う |
 | 読み飛ばした文が成功する | `World.Confirmed` | 示す前提（`Delivered.statementPremises`） | 済 |
 | 変数に付ける名前を持つテーブルが無い | `isScriptVar m → F m = none` | 変換の確認（`step_checked` の `named` が、入力とノードの名前について確かめている）から定理 | 残る。答えの文に名前を挙げた |
 | 時間帯の名前が、正しい名前である | `W.isZone z` | 定数なら変換の確認。計算したものは、断る（`zoneComputed`） | 済。計算した時間帯は、定理ができるまで断る。要件は残る |
@@ -87,7 +87,7 @@ theorem verified_written (i : Input) (L : Project)
 2. 文ごとの内容で、枝を選んだ後の実行を述べ直す。同時に、期限と写しを含める（3 の 2 と 3）。
 3. 時刻の順と、外の処理の世界をまとめる。
 4. いくつものジョブをつなぐ。
-5. `ALTER` の確認。
+5. `ALTER` の確認（済）。
 6. 閉包の実行を定義し、`verified_written` を証明する。受け付ける形のうち、定理の無い形は、条件を分けて、命題の無い条件として残す。
 
 ## 6. 文と文の間に期限で消える行

@@ -327,6 +327,7 @@ import Flowtract.Translate.ReadTwice
 import Flowtract.Translate.Faithful
 import Flowtract.Translate.Histories
 import Flowtract.Translate.Sends
+import Flowtract.Translate.ColumnsBefore
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.KeysAlong

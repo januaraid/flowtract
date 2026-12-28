@@ -623,6 +623,7 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 - `ALTER TABLE IF EXISTS …` に、`ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`SET DATA TYPE` か、主キー・外部キーを加える操作・消す操作を書いた文は断る（4）。BigQuery が、テーブルが在っても無くても拒む（有限回の観測。外部キーを加える操作とキーを消す操作は試しておらず、主キーを加える操作と同じとみなす）。`DROP NOT NULL`、`SET DEFAULT`、`DROP DEFAULT`、`SET OPTIONS` には書ける。列につける `IF EXISTS`・`IF NOT EXISTS` も書ける
 - `ALTER TABLE` の `ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`ALTER COLUMN` の `DROP NOT NULL`・`SET DEFAULT`・`DROP DEFAULT`・`SET DATA TYPE`
   （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。文が成功することは、外部で確認する前提になる。
+  前から在るテーブルの `SET DATA TYPE` と `DROP NOT NULL` では、列の長さと `NOT NULL` が、作成の文の書くものとちょうど同じであることも前提になる（長さの無い列に長さを付ける文や、`NOT NULL` の無い列から外す文を、BigQuery は断る）。ほかの文だけなら、前提は、書かれた制限より厳しくないことだけである。
   1 つの文に並べられるのは、加える操作だけ、消す操作だけ、名前を変える操作だけ、`ALTER COLUMN` の設定だけである。`ADD COLUMN` と `DROP COLUMN` の並びと、2 つ以上の `SET DATA TYPE` は、公式文書に例が無いので断る（4）。文を分ければよい。
   A から Z のほかの文字の大文字と小文字だけが、テーブルの列と違う名前（`É` と `é`）も断る。
   増分更新が列を変えるときは、同じ変更を作成にも書く。更新の後の列は、作成の後の列と同じでなければならない。
