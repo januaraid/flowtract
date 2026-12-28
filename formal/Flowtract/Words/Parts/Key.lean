@@ -90,11 +90,12 @@ reading_phrase kyLeading (ws ns : List String) (age : String → Schema.Expiry) 
     "確認{asks}を、行が欠けていてもよい形にして並べたもの（スクリプトの書くテーブルは{ns}、その期限は{age}、読むだけのテーブルの消えうる行は{es}、ほかの要素も書くテーブルは{ws}、前に分かっていることは{k}）" := Translate.leading ws ns age es k asks
 reading_phrase kyBegins (asks all : List Tree.Command) : "並び{all}の初めに、確認{asks}のどれもが在り、それより前には、ほかの確認と、期限で行が消えることを書いた DELETE しか無い"
   note "確認は、行が欠けていてもよい形で置いてある。" := Translate.Begins asks all
-reading_phrase kyLeads (ages ts : List Schema.Table) (n : Adapter.RawNode) (w : Translate.Script) (all : List Tree.Command) :
-    "ノード{n}のスクリプト{w}について送る並び{all}が、期限で行が消えることを書いた DELETE のほかには、スクリプトの最初の確認で始まる（依存先は{ts}、期限つきの宣言は{ages}）" := Translate.Leads ages ts n w all
-reading_phrase kyAskedFirst (ages ts : List Schema.Table) (n : Adapter.RawNode) (w : Translate.Script) (all : List Tree.Command) :
-    "ノード{n}のスクリプト{w}と、それについて送る並び{all}は、在りうるどの外部キーと、ほかの要素も書くテーブルの主キーも、ほかのどの文よりも先に確かめる（依存先は{ts}、期限つきの宣言は{ages}）"
-  note "確認がすべて通れば、最初の文の前に在りうるどのキーも守られている。" := Translate.AskedFirst ages ts n w all
+reading_phrase kyUntouched (cs : List Tree.Command) (ks : List (String × TableKey)) : "{ks}のうち、文{cs}が、テーブルも、キーの指すテーブルも、書かず、消さないもの" := Translate.untouched cs ks
+reading_phrase kyLeads (desk : String → Translate.Desk) (ages ts : List Schema.Table) (n : Adapter.RawNode) (w : Translate.Script) (all : List Tree.Command) :
+    "ノード{n}のスクリプト{w}について送る並び{all}が、期限で行が消えることを書いた DELETE のほかには、スクリプトの最初の確認で始まる（読み取りの材料は{desk}、依存先は{ts}、期限つきの宣言は{ages}）" := Translate.Leads desk ages ts n w all
+reading_phrase kyAskedFirst (desk : String → Translate.Desk) (ages ts : List Schema.Table) (n : Adapter.RawNode) (w : Translate.Script) (all : List Tree.Command) :
+    "ノード{n}のスクリプト{w}と、それについて送る並び{all}は、在りうるどの外部キーと、ほかの要素も書くテーブルの主キーも、ほかのどの文よりも先に確かめる（読み取りの材料は{desk}、依存先は{ts}、期限つきの宣言は{ages}）"
+  note "確認がすべて通れば、最初の文の前に在りうるどのキーも守られている。操作が自分で書くか消すテーブルにかかわる、読むだけのテーブルのキーは除く。" := Translate.AskedFirst desk ages ts n w all
 reading_phrase kyAsksKey (w : Translate.Script) (t : String) (k : TableKey) : "スクリプト{w}の最初の確認に、テーブル{t}のキー{k}を確かめるものが在る" := Translate.AsksKey w t k
 reading_phrase kyDoneAsksFirst (d : Translate.Done) (t : String) (k : TableKey) : "ノード{d}が、自分の書かないテーブル{t}のキー{k}を、最初の文の前に確かめると数えたかどうか" := d.asksFirst t k
 
@@ -147,6 +148,9 @@ reading_phrase kyKeysMet (done : List Translate.Done) : "読み終えたノー�
 reading_phrase kyAgesIn (done : List Translate.Done) (t : String) : "読み終えたノード{done}のどれかから見て、テーブル{t}の行が期限で消えうるかどうか" := Translate.agesIn done t
 reading_phrase kyWritesTo (e : Translate.Done) (t : String) : "{e}の文が、テーブル{t}を作るか、行を書きうるかどうか" := e.writesTo t
 reading_phrase kyNears (done : List Translate.Done) (d : Translate.Done) : "{done}の 1 つである{d}が、ビューを通すものも含めて、読むか書くテーブル" := d.nears done
+reading_phrase kyOlds (done : List Translate.Done) (d : Translate.Done) : "{done}の 1 つである{d}が、ビューを通すものも含めて、この実行の書く前の内容を読みうるテーブル"
+  note "作者の宣言した、前までの実行の内容か、順序の決まっていない読み取りの見る内容を読むもの。" := d.olds done
+reading_phrase kyLeansOnOld (olds : List String) (t : String) (k : TableKey) : "この実行の書く前の内容を読むテーブル{olds}の中に、テーブル{t}か、キー{k}の指すテーブルがあるかどうか" := Translate.leansOnOld olds t k
 reading_phrase kyLeansOn (near : List String) (t : String) (k : TableKey) : "テーブル{near}を読むか書くノードの文が、テーブル{t}のキー{k}に頼りうるかどうか" := Translate.leansOn near t k
 reading_phrase kyInReach (done : List Translate.Done) (a : Translate.Done) (t : String) (k : TableKey) :
     "ノード{a}の書くテーブル{t}のキー{k}に、スクリプトについて証明したことが及ぶ（読み終えたノードは{done}）" note "ほかの要素も書く、前後の文のテーブルと、行が期限で消えうる参照先を自分で書く場合は除く。" := Translate.InReach done a t k

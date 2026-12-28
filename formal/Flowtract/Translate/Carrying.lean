@@ -51,7 +51,7 @@ def Lapses (ages : List Schema.Table) (raw : RawNode) (fades : List String) (upd
 theorem Carrying.asserted {before : Scope} {start : Names} {cs all : List Command} {names : List String} {k : Nat} (h : GoogleSql.Tree.Asserted k cs all) {may : List String} {others : List (String × String)} {target final : String} {s' : Names} {ns}
     (hs : GoogleSql.Tree.Script.steps may others target final 0 start all = .ok (ns, names, s')) : Carrying [] before start cs all names fun _ => False := by
   obtain ⟨is, h1⟩ := h.conveys (GoogleSql.Tree.steps_names hs) hs
-  refine ⟨[], fun _ => none, fun _ => False, is, fun _ h => h, ⟨fun f => .rfl, nofun, nofun, nofun, nofun, fun _ h => absurd rfl h, nofun⟩, h1.rises, h1.inside, h1.each, h1.keeps, fun D W S hD hl safe st Ts gs res hg hm hQ => h1.runs D W S hD hl safe hg hm ⟨?_, ?_⟩, h1.alone⟩
+  refine ⟨[], fun _ => none, fun _ => False, is, fun _ h => h, ⟨fun f => .rfl, nofun, nofun, nofun, nofun, fun _ h => absurd rfl h, nofun⟩, h1.rises, h1.inside, h1.each, h1.keeps, fun D W S hD hl safe st Ts gs res hg hm hQ => h1.runs D W S hD hl safe hg hm ⟨?_, ?_⟩, h1.whole⟩
   · cases st with
     | nil => rfl
     | cons x st => exact (hQ.2.starts x.1 (by simp)).2.elim
@@ -144,7 +144,7 @@ theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {move
     refine List.flatMap_eq_nil_iff.2 fun n _ => ?_
     unfold GoogleSql.Tree.goes
     cases age n <;> rfl
-  have plan : WearPlan start (operationNames ages n fading (operationAll n (startOf n moved tables) ws s cs)) (operationAge ages n fading) (expiring tables) (fun _ => none) ((startOf n moved tables).first n none) cs (s.lastChecks (n.lateOn ws))
+  have plan : WearPlan start (operationNames ages n fading (operationAll n (startOf n moved tables) ws s cs)) (operationAge ages n fading) (expiring tables) (fun _ => none) ((startOf n moved tables).first (operationReads n cs) none) cs (s.lastChecks (n.lateOn ws))
       (operationCommands ages n tables fading (operationAll n (startOf n moved tables) ws s cs)) :=
     { is := by
         rw [GoogleSql.Tree.plannedOf, GoogleSql.Tree.onCopies_none]

@@ -129,6 +129,8 @@ theorem commands_standing {s : Scope} {place : Option String} {joined : List (Co
     intro r h
     split at h
     · exact passOver_standing (s := { s with copied := s.copied ++ c.source?.toList }) _ h
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h; rw [e]; rfl
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact createOf_standing b h1
   case h_8 => exact functionOf_standing

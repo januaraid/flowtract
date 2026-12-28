@@ -15,7 +15,7 @@ namespace Reference
 
 /-- What asks for nothing but the names of the tables is met when every name will do. -/
 theorem from_all : Asks.From (ι := Empty) (fun e => nomatch e) (.within fun _ => True) :=
-  ⟨fun _ _ _ _ => trivial, fun _ _ _ _ => trivial, fun _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩
+  ⟨fun _ _ _ _ => trivial, fun _ _ _ _ => trivial, fun _ _ _ => trivial, fun _ _ _ _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩
 
 theorem expr_all (a : Expr) : a.Meets (.within fun _ => True) := Expr.Meets.of from_all a nofun
 theorem scan_all (s : Scan) : s.Meets (.within fun _ => True) := Scan.Meets.of from_all s nofun
@@ -222,14 +222,14 @@ theorem step_live_run (h : step sha i = .done format toFile d) {cs : List Contra
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → (splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j) →
+            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T →
               KeepsLive (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) (fun f => copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) all is names t before texts start outs T its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_said_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, k4⟩
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun hall => ?_⟩
   obtain ⟨is, i1, i2, k5⟩ := k4 hall
-  refine ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T g4 g5 => ?_⟩
+  refine ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T g4 => ?_⟩
   obtain ⟨ws, w1, w2⟩ := k8
   obtain ⟨s', hjobs⟩ := k1.jobs
   intro world hw normal x q hj hq W S' O hg hW ha hV hA r hr code Γ hs k
@@ -237,7 +237,7 @@ theorem step_live_run (h : step sha i = .done format toFile d) {cs : List Contra
     rcases GoogleSql.Tree.nodesAt_views hits rfl n s hx with h | ⟨y, hy, hy', rfl⟩
     · cases h
     · exact w2 y hy hy'
-  refine k5 con E U H g1 g2 g3 its hits T g4 g5 world hw normal x q hj hq W (fun _ => True) (· ∈ ws) S' O hg hW ha (fun m hm => ?_)
+  refine k5 con E U H g1 g2 g3 its hits T g4 world hw normal x q hj hq W (fun _ => True) (· ∈ ws) S' O hg hW ha (fun m hm => ?_)
     (GoogleSql.Tree.still_of_but hV out fun m hm M r => ((ha.found m).resolve_right fun ⟨_, _, f, hf, e, _⟩ => hm ⟨f, hf, e⟩) M r) hA r hr (fun a ha on => ?_) code Γ hs k
   · cases hO : O.lookup m with
     | none => exact absurd hO hm

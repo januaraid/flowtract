@@ -162,7 +162,7 @@ rev = "lean-v<version of your flowtract>"     # flowtract init writes it, flowtr
 
 `flowtract upgrade --project <dir>` reports what to change for the
 release you run (and the steps for the specification, the contracts and the proofs, for what changed
-since the development build before it; of older projects the remaining errors are corrected by hand), and changes
+since the development build before it; the steps for older projects stand in `CHANGELOG.md` at the tag `v0.1.0-dev.6`), and changes
 `lakefile.toml` and `lean-toolchain` only with `--apply yes`.
 
 The revision must be the release your `flowtract` comes from: `verify` compares the

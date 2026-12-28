@@ -56,7 +56,7 @@ Definitions, each with a sentence for a person in the file:
 - `Sent`, `Spoken` (Sent.lean): from the JSON of the artifact to texts, from texts to acts. What `Spoken` believes an answer to say is a parameter (`Saying`); as long as it is `readAs`, Flowtract's own `Tree.read` stands in the trust. That the reading loses nothing is `Tree.read_determines`; that it gives each part the right meaning is not proved, and a relation that can be read without the function is still to be
   written. `Speech` reads a text behind the texts before it in the same job. `Heard` is what this run holds of the analyzer about such a text, one case per way of asking, with an answer per statement in it; there is at most one (`Heard.unique`). `Tells` says which acts such answers state, one case per form of statement.
   A `BEGIN ... END` without a handler is the sequence of the acts in it, so a view that a block makes needs no form of its own.
-  Only the case of a node of one query is written of both.
+  Both have a case for a query and one for a script. `step_scripts_heard` (HeardOf.lean) ties the answers about a script to what the step of this run asked. What the answers say of a script is a second parameter of `Tells` (`Writes`). Open: no such relation is given yet; what it has to state: "What an instance of `Writes` has to state" below.
 
 Other results:
 
@@ -65,6 +65,14 @@ Other results:
   rows, rows computed several times: GoogleSql/Tree/WrittenForm.lean, printed by `step_written_forms`), not from Flowtract's plan. So a premise that is no longer printed breaks the proof.
 - `run_occurs`, `premises_met` (Occurs.lean): all hypotheses of `one_table_verified` about the artifact's node, the analyzer, the run, the premises, the names and the author's assumptions hold together, for every plain table of an artifact, every content of the inputs, clock, undetermined value and external answer that suits
   the premises in the sense of the goals, and for a target that is absent, a table with rows, or a view.
+- `jobs_chain` (Chain.lean): the jobs of a node whose acts are all statements are, in the record of a run, its written jobs one after the other. If the node did not end normally, some job fails, breaks off with BREAK or CONTINUE, never ends (`Code.Breaks`: `Reference.jobs_permit` answers each with a failure of what was read, if that has a form of `Told` or `Matched` and the jobs are joined by `Between`, which is not proved of what is delivered), or
+  is `ChainAstray`. The two cases of that, and what is shown of them (Astray.lean):
+  - a statement writes a name that a view or another kind of object has. It was found there, not made by the job (`clash_found`); it stood there before the run or another node left it (`found_stood`); so it does not happen where neither is so (`clash_none`). `Adapter.plainObjectsPremise` says it for the names of Dataform nodes and kinds other than a view, the lines on the expected columns
+    for a table found before an update. Open: a table that only the author's text names. `Adapter.completeRunPremise` covers it in words (no failure by something in the warehouse that a statement cannot replace); what is missing is that a clash with what stood there before the run is `Departure.failure`. That connection closes it.
+  - a place permits no outcome. An accepted query or expression has one where its tables can be read, if it calls none of the functions the job sees (`query_speaks`, `eval_speaks`; `uncalled_follows`), and so has a CREATE OR REPLACE TABLE of it (`create_speaks`). Open, in this order: that the tables can be read at every moment at which a statement of a delivered node can stand (`TablesRun`, `world` of `create_speaks`), places that read a variable or call a function of the job, computed texts without a reading, a CALL of a procedure of which nothing is
+    known, and the whole script at once.
+- `established_occurs` (NotEmpty.lean): the same from what an established verification delivers. For such a table, with a proof of satisfiability of the assumptions, there is a run and a content for which every hypothesis of `one_table_verified` holds, so its conclusion is not about nothing. Asked besides: that the report has no premise about sizes
+  (`hsizes`), that the assumptions do not tell moments apart (`hmoment`), and facts read off the translation (the node, its text, its kind). That the table `mart.valid_orders` of the shop sample meets the facts was looked at by running `translate`: a finite check, no theorem.
 - `Dml.outcome` (GoogleSql/Tree/Script/ReferenceChanges.lean): INSERT, UPDATE, DELETE, TRUNCATE and MERGE have an outcome if every part fits (`Dml.Fits`), as `Stmt.outcome` says for a query.
 
 ### Trust: the fields of `Lawful`
@@ -95,8 +103,9 @@ another environment is a run in which the departure happened.
 
 ### Open in the statement
 
-1. **`Fits` of what is delivered.** `Stmt.outcome` and `Dml.outcome` need every part of a statement to have a meaning (`Stmt.Fits`, `Dml.Fits`) and every function an outcome for all arguments (`Asks.answered`). No theorem says that what the translation accepts meets this. So inside one
-   statement of `one_table_verified`, too, an outcome could be missing beside others. Way out: a computed check of the tree with a refusal, and the totality of the accepted functions.
+1. **`Fits` of what is delivered: queries done, statements that change tables open.** `Stmt.outcome` and `Dml.outcome` need every part of a statement to have a meaning (`Stmt.Fits`, `Dml.Fits`) and every function an outcome for all arguments (`Asks.answered`). For the query of every node of a delivered
+   translation this is proved in every case of a run (`Whole.step_whole`, Whole/EveryPart.lean): for the statement with its set operations, PIVOT and the like written with the other scans, which permits exactly the same (`Tree.Stmt.Whole`). Open: the same for INSERT, UPDATE, DELETE, MERGE and the other statements of a script before they are turned into queries
+   (`Dml.Fits`), and the use of `step_whole` in `one_table_verified`, whose statement does not ask for it yet. What a missing outcome can and cannot do: "Where an outcome can be missing" below. Way out: `Dml.Fits` from the reading of the statements, by the same traversal.
 2. `told`: a sentence that has no departure of its own is counted only when it is printed. That it is printed when it is needed is not shown (operations, statements passed over, versions, materialized views, staleness: none of them occurs for the smallest pipeline). `concerned_printed` is about one node; for a view as the target the
    reader's own statement has to be added to what a departure concerns.
 3. An input whose content changes while one statement reads it (an external table over files) is excluded by the premise on the input schema (`Setup.Kept`).
@@ -107,8 +116,9 @@ another environment is a run in which the departure happened.
 8. Sharpness (a violating pipeline has a run in which the conclusion fails) was not tried.
 9. **A run into a dataset that does not exist** does not satisfy `hsent`. The tool then sends `create schema if not exists ...; begin ... end;` as the same job. No printed sentence excludes such a run. Way out: the proof that the wrapped job does the same to the tables (branch wip/d20-evid).
 10. **When a premise is printed.** Proved: the sentence stands wherever a departure concerns the statement in the sense of `Departure.Concerns`. That this sense is wide enough is settled for some and open for others:
-    - Dropped rows: settled. Every aggregate or window function that can fail counts, and every external table function; that the others never fail is proved from the meaning of the tree (`Tree/NeverFails.lean`). Open: a theorem that the traversal of a statement overlooks no call.
-    - Default time zone: calls by the table made from the documentation (`zoneTable`; trust, with its source in `TrustBoundary.lean`). Every constant and every cast with a TIMESTAMP, the word TIMESTAMP and every read of `@@time_zone` count. Open: a theorem from the reference meaning that a statement without any of these gives the same in every zone.
+    - Dropped rows: settled by two theorems. Every aggregate or window function that can fail counts, and every external table function; that the others never fail is proved from the meaning of the tree (`agg_never`, `place_never`, Tree/NeverFails.lean). That the traversal overlooks no place is proved with the meaning of the
+      statement (`Stmt.Ev.unfolded`, Tree/FormsAll.lean): where it finds nothing, the results of the functions that can fail may be anything, and the statement permits the same.
+    - Default time zone: calls by the table made from the documentation (`zoneTable`; trust, with its source in `TrustBoundary.lean`). Every cast with a TIMESTAMP, every read of `@@time_zone`, and every constant and every word TIMESTAMP count, except a constant that is one text with its offset or zone; such a text is the same moment in every zone (`zoneNamed_same`). Open: a theorem from the reference meaning that a statement without any of these gives the same in every zone.
     - DATETIME: every statement with the type or the word. Keys: every call of a function that can use one, by the list of the model (`BuiltinFn.restsOn`).
     - **Computed again (`WrittenForm.again`): open.** Which functions give another value when computed again, and which rows are read by several, is decided by a definition that nothing compares with the meaning. Way out: a theorem that a statement with `again = false` has the same outcomes when its rows are drawn anew for each reader.
     - **Behind `SET @@time_zone`: open.** Whether a constant or a cast names its zone still decides there whether a script is refused (`Scope.leftOpen?`, `Translate.zoneFault?`), by tests that are not proved (`literalDepends`, `castDepends`, `structDepends`). `one_table_verified` speaks of no script.
@@ -125,6 +135,63 @@ another environment is a run in which the departure happened.
 
     That the sentences for dbt are printed for every node they concern is proved for the reading (`Adapter.concernedNodes_mem`), and in the claim for every kind of the table (`objects_printed`). **Open:** a Dataform materialized view over an external table or a snapshot has no sentence. A materialized view as a node has no form in the claim (`Thing.other` has no content and no act makes it), so `Setup.States` gives `materializedOverPremise` no meaning and nothing is said of a pipeline that contains one. Way out: a `Thing` and an `Act` of its own.
 12. A ROLLBACK anywhere in a text makes the columns of every table of that text open. Way out: keep the columns with the saved state, as the rows are kept.
+### What an instance of `Writes` has to state
+
+`Writes blind text m as w` (`Scripting`, Sent.lean): the syntax tree `m` of the job text and the answers `as` to its statements, in the order of the text (`ScriptHeard`), say that `w` stands at the places of the tree. `w.parts` gives the code at a place that is no block, handler, IF, CASE, RAISE or RETURN, `w.acts` the acts of
+an outermost statement that has no form in the memory of a script (views). It comes from what `Said/Told` and `Translate/Said` read; it is written there, against this list.
+
+1. **In words of the answers.** It names the tree, the answers and the reference syntax (`Reference.Code`, `Dml`, `Stmt`), and no definition that plans, rewrites, prints or decides (`Script.steps`, `Script.items`, `Command` made for the plan, `Told`, `Matched`). Where one statement is read with Flowtract's reader, that is said beside it, as for `readAs`.
+2. **A case per form of statement**, and for each: which answer belongs to it (the order of `as`, with the places that have none), and the code. The code is what is written: a DECLARE with its type, limit and default, `SET (a, b) = e` as one `fields`, one MERGE as one command, ALTER with the columns before it, WHILE, REPEAT, LOOP and FOR with their body and not with
+   the rounds that were read, EXECUTE IMMEDIATE with the expression and not with the text that was computed, CALL with the name and not with the body.
+3. **Every answer is demanded, and what has none is named.** For each statement that names a table, a function or a value the case asks for its answer. The statements without one are listed in a comment (at least BREAK, CONTINUE, RETURN, BEGIN TRANSACTION, COMMIT, ROLLBACK). Else `Node.Written` does not see all of the text and a premise can go unprinted.
+4. **The limits of the tree.** What lies deeper than 64 levels, and a clause `codeOf` cannot take apart, is one statement of `parts.single`; the instance has no case for it, so nothing is claimed.
+5. **Views.** `acts` is given for CREATE VIEW, DROP VIEW and a block without a handler that has one of them inside, and for nothing else.
+6. **Settled** (`Scripting.Settled`): two `w` for one text give the same acts up to `Same`. Whatever is not determined by `m` and `as` (names made for `CASE x`, choices of the reader) may not show in the acts.
+7. **It holds of what is delivered.** The counterpart of `hsays`: for every job of every script a delivered node was read from (`step_scripts_heard` gives the answers) there is a `w` with `Writes blind text m as w`. Without this the instance `fun _ _ _ _ _ => False` would do, and the trust would be empty.
+8. **What was read stands for it.** For the `w` of 7: what was read for the job is in the relation of `Told` with `joined` of its acts, for the scene the job begins with (`Scene.first`). This is what `jobs_permit` takes; with 7 it replaces the premise "has a form of `Told`".
+9. **As written.** `Code.Written` holds of the acts. It is the hypothesis of the theorems on runs and has to come from the instance, not from the caller.
+10. **The place of a statement can be found.** From the place of a statement in the tree (`marks j a l`: job, outermost statement, place in its code) one can say which of the statements that were read stand for it, and the other way round. `Setup.Timed` needs this for the names of moments and readings.
+
+### Where an outcome can be missing
+
+The rules of the reference meaning are relations. A part without a rule has no outcome, and a claim about every outcome is silent about it.
+
+**The goals cannot lose one.** A goal speaks about the plans (`Verify.postGoal`, `Verify.runGoal`), and there a run is a function (`Closure.run`): for every world, input and choice of the engine there is a result or an error. A goal is
+empty only if nothing meets the premises, and every verification has to show one run that does (`Verify.satGoal`), all contracts included; a contract that permits nothing for some argument has no world and is caught there. So a missing outcome changes no verdict (for the cases of an incremental table the run is not asked for in each: see the end of this section). What it
+can do is make the claim about the statements *as resolved or as written* say less than it seems to.
+
+What has no outcome in the reference meaning, and whether an accepted statement can contain it:
+
+| what | where | in what the conversion accepts |
+|---|---|---|
+| a column that is not there; a name without a table or an entry of WITH | `Scan.Fits`, `InSight` | no: the conversion looks each up (`Tree.Expr.run`, `Tree.Scan.run`) |
+| a LIMIT, OFFSET or number of an aggregate that is no constant; an unknown kind of join or set operation; the wrong number of arguments of IF or CASE; a frame, NULLS or HAVING without a meaning | `Agg.Shaped`, `Win.Shaped`, `lazyShape`, `Scan.Fits` | no: refused (same theorems) |
+| a function, cast, aggregate or window function without a meaning | `Asks.answered` | no. With a meaning, a function has an outcome for every list of values of the length of its arguments (`Tree.meaning`: the value or the error of an operation, the answer of the world) |
+| a table function whose computed argument has the value that stands for an argument left out | `Asks.answered`, field `tvf` | no: the conversion takes constants only (`Tree.constsOf`). The condition, asked for all values, is still false there: it asks too much |
+| INSERT, UPDATE, DELETE, MERGE: a condition or a value on a row on which only an engine that computes early needs it | `Dml.Fits` | no: every condition and value that is no column and no constant is also in a query of its own (`Target.beside`), and that query is converted |
+| the body of a function of the script | `WholeDefs` | no: it stands in the statement when that is converted |
+
+The column on the right is proved for a query as a whole and for each expression in it, on every row with the columns in question (`Tree.Progress`; for what is delivered `step_run`, `verified_run_exists`). **Not proved, only read in the code:** the rows for DML and for
+bodies, and that the premises `Fits` and `answered` follow. No statement was found that `verify` could establish because an outcome is missing. This is a reading of the definitions, not a proof.
+
+To be proved, in this order:
+
+1. What `Scan.conv` accepts fits, and asks for what is answered: `Scan.Fits`, `Scan.Meets (.answered ..)`. The question about table functions has to be narrowed to the constants that are written. Then `Stmt.outcome` holds of every delivered query without a hypothesis of its own.
+2. The same for the parts of a DML statement, from the conversion of the statements that `Command.nodes` makes of it.
+3. The bodies (`WholeDefs`).
+
+**Found: the premises can exclude each other in one case only, and nothing notices.** The goals are about every case of the tables that keep their content (absent, there, full refresh), but a run that meets the premises is asked for only in a case in which all of them are there
+(`Program.satGoal`). In another case the premises can contradict each other. The goals are then empty for that case, and a requirement that every creation breaks counts as proved.
+
+Example, with the program of `Verify.SameRefresh` (`Verify/CaseParts.lean`): the creation of `log` reads `t` once (`t@log/log`), the update twice (`t@log/log(1/2)`, `(2/2)`). The assumption declares `t` and all three readings, so `declaredFault?` accepts its names, and says: `t@log/log` has no rows, and `t` has rows.
+In an update `t` stands for a reading of the update, and there is such a run: `satGoal` holds. In a creation `t` stands for `t@log/log`, and no run meets the premises. Checked in Lean, with the three permitted axioms: `satGoal`, `runGoal`, and `postGoal` for the requirement "`log` was there before the run".
+The example stands at the level of the goals; it was not sent through `verify`.
+
+Two premises can do this, because only they depend on the case: which reading a plain name stands for (`NamedBy (P.amongAt p)`), and the sizes the statements of the case measure (`Model.Fits`; read in the definitions, no example made). An assumption on a table says nothing where the table is absent, and the declarations, the contracts and the clock are the same in every
+case.
+
+Way out, proposed: ask for a run in every case (`∀ p, satGoal (P.at p)`), and derive it from the run in the full case by a theorem wherever a computation shows that neither of the two premises differs between the cases, so that an author writes more only where it matters.
+
 ## 2. The chain that exists
 
 "Delivered" = its hypothesis is `step .. = .done ..` (or the outcome), so it is about the real path.
@@ -161,7 +228,7 @@ A. Hypotheses nobody discharges
 B. Outcomes and rules missing on the reference side
 1. `unknown` and `Forever`: 7 says nothing about them (9 neither about getting stuck). The theorem excludes them.
 2. `Code.Run` has no loss of rows between statements (stage 4 of written-run-plan 6).
-3. Several jobs; copies (`works_on_copy`); a statement read at several moments (`statement_in_parts`); others writing a table during the script (`written_alone`). These four are WARNINGS: `verify` ends with 0 beside them although no theorem covers them.
+3. Several jobs; copies (`works_on_copy`); others writing a table during the script (`written_alone`). These three are WARNINGS: `verify` ends with 0 beside them although no theorem covers them.
 4. Query-only nodes and views (`OneQuery` branch): no `Code`. The tool sends CREATE TABLE AS / CREATE VIEW for them, so this is link 3 again plus one step rule each.
 5. Views read later in the run: `Origin.view_permitted` uses the delivered tree; materialized views only per statement.
 
@@ -186,7 +253,7 @@ D. Premises against hypotheses (today all premises are strings; `PrintedPremise.
 | input / existing schema | `schemaHolds`, `Fits` | tied in `verified_history` |
 | input holds still inside a statement | `History.one` | not tied; also holds by construction (one moment per statement) |
 | rows visible to the account | none | `Means` = the content read is the content stored |
-| contracts | `Conforms` | tied for the model, not for `World.outside` |
+| contracts | `Conforms` | tied for the model; for the written script `World.Keeps`, from which `outside_matched` shows `Matched.outside`. That a delivered translation passes `servesB` is not proved |
 | sizes ("every number .. in this run") , clock | `Setting.sizes` (every plan), `.clock` | A4: the hypothesis asks more than the sentence says |
 | SQL valid | none | "the engine accepts": `refuses` never true |
 | no default collation; "dropped" (no error from left-out rows); "evaluations" (a row computed once) | none | each says that the engine does nothing beyond the meaning `Stmt.Ev`. No hypothesis can say it while `Stmt.Ev` lacks the behaviour. Either the reference meaning permits it and the premise excludes it, or it is declared a trust statement of the meaning (my recommendation; then `Means q = True` with that ground) |
@@ -235,7 +302,7 @@ Checked by one small invented sample each with `translate` (Dataform, preOps of 
 Candidates for refusal under P1-10 unless a session takes them (requirement kept, reason and way out written down):
 | | construct | observed | missing | way out |
 |---|---|---|---|---|
-| 1 | CALL of an outside procedure and EXECUTE IMMEDIATE, both by contract | without a contract 4; with one not tried here (accepted by `Shape.outside`, `effectPieces`) | `Matched.outside` asks for the simulation itself | "the contract is met" gives the effect the pieces permit |
+| 1 | CALL of an outside procedure and EXECUTE IMMEDIATE, both by contract | without a contract 4; with one not tried here (accepted by `Shape.outside`, `effectPieces`) | `outside_matched` gives the simulation from "the contract is kept" (`World.Keeps`), the test is `servesB` | done, up to: a delivered translation passes `servesB`; a constructor in `Told` |
 | 2 | contract that changes only the rows of a table (`ItemKind.refill`) | not tried | same | same, `item_refilled` |
 | 3 | a function of the script whose body calls another function | 0 | `VarTypes.Sees` for nested calls | induction over the order of definition |
 | 4 | a function with a result that is not fixed, or by contract, in SET/DECLARE or in a body | 0 (GENERATE_UUID in a body; contract function in SET) | `World.Agrees` cannot be used | `timely_all`; belongs to W9 |

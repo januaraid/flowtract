@@ -50,7 +50,7 @@ def Form.Is : Form → Code → Prop
   | .procedure, p => ∃ n mode ps a, p = .procedure n mode ps a
   | .call, p => ∃ n as, p = .call n as
   | .execute, p => ∃ e ns us, p = .execute e ns us
-  | .outside, p => ∃ n as ts ns, p = .outside n as ts ns
+  | .outside, p => ∃ n e as ts ns, p = .outside n e as ts ns
   | .transaction, p => p = .start ∨ p = .commit ∨ p = .rollback
   | .zone, p => ∃ e, p = .zone e
   | .alter, p => ∃ n before as, p = .alter n before as
@@ -103,7 +103,7 @@ theorem form_is : ∀ f : Form, ∃ p, f.Is p
   | .procedure => ⟨_, "", .new, [], .skip, rfl⟩
   | .call => ⟨_, "", [], rfl⟩
   | .execute => ⟨_, .lit default .null false 0, [], [], rfl⟩
-  | .outside => ⟨_, "", [], [], [], rfl⟩
+  | .outside => ⟨_, "", none, [], [], [], rfl⟩
   | .transaction => ⟨_, .inl rfl⟩
   | .zone => ⟨_, .lit default .null false 0, rfl⟩
   | .alter => ⟨_, "", [], [], rfl⟩

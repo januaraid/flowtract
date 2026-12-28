@@ -247,6 +247,17 @@ theorem sent_same {a : String} (ha : Unopened a) : Finished (sentText a) ∧ Sam
     refine ⟨h1, h2.trans ?_⟩
     unfold SameScript; rw [(core_line ha).2.1]
 
+/-- The same for texts of which only this is known: with what Flowtract puts behind them they are finished. A text that ends with a comment and no line break is one. -/
+theorem script_finished {as bs : List String} (ha : ∀ a ∈ as, Finished (sentText a) ∧ blankText a = false) (hb : ∀ b ∈ bs, Finished b)
+    (h : as.map (statements true <| core <| sentText ·) = bs.map (statements true <| core ·)) : SameScript (scriptText as) (String.join bs) := by
+  have hf : as.filter (!blankText ·) = as := List.filter_eq_self.2 fun a hm => by simp [(ha a hm).2]
+  unfold scriptText
+  rw [hf]
+  refine SameScript.join ?_ hb (by rw [← h, List.map_map]; rfl)
+  intro x hx
+  obtain ⟨a, hm, rfl⟩ := List.mem_map.1 hx
+  exact (ha a hm).1
+
 /-- **The script of a job of Flowtract.**
 
 題名: Flowtract がジョブの文字列をつないだスクリプトは、1 つずつ同じ、終わった文字列をつないだスクリプトと同じである
@@ -255,16 +266,8 @@ theorem sent_same {a : String} (ha : Unopened a) : Finished (sentText a) ∧ Sam
 * `as` — Flowtract の書いた、ジョブの文字列
 * `bs` — ツールがつなぐ文字列。後に置く `;` と改行を含む -/
 theorem script_joined {as bs : List String} (ha : ∀ a ∈ as, Unopened a ∧ blankText a = false) (hb : ∀ b ∈ bs, Finished b)
-    (h : as.map (statements true <| core ·) = bs.map (statements true <| core ·)) : SameScript (scriptText as) (String.join bs) := by
-  have hf : as.filter (!blankText ·) = as := List.filter_eq_self.2 fun a hm => by simp [(ha a hm).2]
-  unfold scriptText
-  rw [hf]
-  refine SameScript.join ?_ hb ?_
-  · intro x hx
-    obtain ⟨a, hm, rfl⟩ := List.mem_map.1 hx
-    exact (sent_same (ha a hm).1).1
-  · rw [← h, List.map_map]
-    exact List.map_congr_left fun a hm => (sent_same (ha a hm).1).2
+    (h : as.map (statements true <| core ·) = bs.map (statements true <| core ·)) : SameScript (scriptText as) (String.join bs) :=
+  script_finished (fun a hm => ⟨(sent_same (ha a hm).1).1, (ha a hm).2⟩) hb (h ▸ List.map_congr_left fun a hm => (sent_same (ha a hm).1).2)
 
 /-! ## The last statement
 

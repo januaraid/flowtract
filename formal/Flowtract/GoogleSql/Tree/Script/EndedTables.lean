@@ -54,6 +54,16 @@ theorem nextJob_lasts (s : Scope) (n : String) :
       have e : t.name = n := by simpa using List.find?_some ht
       exact List.mem_map.2 ⟨t, List.mem_filter.2 ⟨List.mem_of_find?_eq_some ht, by subst e; simpa [Scope.lasts] using h1⟩, e⟩
 
+/-- **The way out that the refusal names.** What would have to be false: that a temporary table which the last statement of a job drops is still counted among those that ended with it, so that a later job could not use the name.
+
+題名: ジョブの終わりに DROP TABLE で消した一時的なテーブルの名前は、終わったテーブルの一覧に入らず、後のジョブがまた使える
+
+変数:
+* `s` — DROP TABLE の前に見えるもの
+* `n` — 消すテーブルの名前。例: `picked` -/
+theorem nextJob_dropped {s : Scope} {n : String} (h : n ∉ s.ended) : n ∉ (s.without n).nextJob.ended := fun hn =>
+  ((nextJob_lasts _ n).2.1 hn).elim h fun ⟨_, h2⟩ => by simp [Scope.table?, Scope.without] at h2
+
 /-- The table of the node, and every table of the project, stays behind the end of a job, with its columns. -/
 theorem nextJob_kept {s : Scope} {n : String} (hp : (Analyzer.nameParts? n).isSome = true) : s.nextJob.columnNames n = s.columnNames n := by
   unfold Scope.columnNames
@@ -191,8 +201,10 @@ theorem commands_avoids {s : Scope} {place : Option String} {joined : List (Col 
     cases h; exact avoids_dml hg h0 _
   · split at h
     · rw [passOver_nil _ h]; exact avoids_nil
-    obtain ⟨y, h1, rfl⟩ := map_ok.1 h
-    exact createOf_avoids hg y h1
+    split at h
+    · rw [(Scope.beginOf_ok h).1]; exact avoids_nil
+    · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
+      exact createOf_avoids hg y h1
   · rw [functionOf_nil r h]; exact avoids_nil
   · dsimp only at h
     split at h

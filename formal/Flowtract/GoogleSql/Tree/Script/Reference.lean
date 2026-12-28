@@ -49,6 +49,7 @@ the pages do not contradict.
 * An array with a NULL element in a variable: it is kept or an error. A NULL array: it stays NULL or becomes empty (`Stored`).
 * How often the DEFAULT of `DECLARE a, b` is computed: each variable may have a value and a time of its own, the times in the order of the names.
 * SET of several variables from a NULL STRUCT: NULL for each, or an error (`World.Fields`).
+* When the argument of a SQL function of the script is computed: once, before the body, whose every use of the parameter has that one value. This is the choice of the model alone; no other reading is permitted beside it.
 * What variables hold after an assignment that failed (`Touched`); only a handler could see it.
 * The name of a FOR variable is visible already: an error, or the new one hides the old one.
 * CONTINUE in REPEAT: the condition is tested first, or not.
@@ -127,7 +128,7 @@ this name (`Fn.variable?`).
 * `leave`、`next`、`return` — BREAK、CONTINUE、RETURN
 * `procedure`、`call` — 手続きを作る文と、呼び出す文
 * `execute` — `EXECUTE IMMEDIATE text INTO into USING values`。値には、文字列を読んだ文がそれを読む名前（`usingVars`）を付ける
-* `outside` — スクリプトの外の処理。`tables` と `vars` は、契約が、書くと述べるテーブルと変数
+* `outside` — スクリプトの外の処理。`text` は、`EXECUTE IMMEDIATE` なら、その文字列の式。CALL では、無い。`tables` と `vars` は、契約が、書くと述べるテーブルと変数
 * `start`、`commit`、`rollback` — トランザクション
 * `zone` — `SET @@time_zone = e`
 * `alter` — 列を加えるか、消すか、名前か型を変える `ALTER TABLE`。`before` は、文の前の列
@@ -155,7 +156,7 @@ inductive Code where
   | procedure (name : String) (mode : CreateMode) (params : List Param) (body : Code)
   | call (name : String) (args : List Argument)
   | execute (text : Expr) (into : List String) (values : List (String × Expr))
-  | outside (name : String) (args : List Expr) (tables vars : List String)
+  | outside (name : String) (text : Option Expr) (args : List Expr) (tables vars : List String)
   | start
   | commit
   | rollback
@@ -650,15 +651,24 @@ def Held (m : Memory) (ns : List String) (vs : List Value) : Answer (List Value)
 def Spoilt (m : Memory) (ts ns : List String) (o : Outcome) : Prop :=
   ∃ (cs : List (Option (List (List Value)))) (t : Memory), Touched ns m t ∧ o = .failed { t with tables := ts.zip cs ++ m.tables }
 
-/-- 意味: 外の処理の終わり方。結果は、始まる前の内容から決まり、すべて一緒に書かれる。失敗したときは、契約が述べるテーブルと変数の内容を決めない。開いているトランザクションの中では、失敗してもよい。 -/
-def World.Outside (m : Memory) (name : String) (args : List Expr) (ts ns : List String) (o : Outcome) : Prop := (m.saved.isSome = true ∧ o = .failed m) ∨
-  W.During m (fun m M => answered (All (fun e => told (W.Eval M m e)) args) fun r o => match r with
+/-- 意味: 外の処理が、`EXECUTE IMMEDIATE` の文字列 `e` を実行するものなら、その値があるか（NULL でないか）、エラー。CALL では、文字列は無く、いつも「ある」。 -/
+def World.Worded (M : Meaning) (m : Memory) : Option Expr → Answer Bool
+  | none => fun r => r = some (.ok true)
+  | some e => Answer.next (told (W.Eval M m e)) fun v r => r = some (.ok v.isSome)
+
+/-- 意味: 外の処理の終わり方。文字列の計算がエラーなら、失敗。文字列が NULL なら、`EXECUTE IMMEDIATE` と同じく、失敗するか、何も行わない（`World.Executes`）。結果は、始まる前の内容から決まり、すべて一緒に書かれる。失敗したときは、契約が述べるテーブルと変数の内容を決めない。
+開いているトランザクションの中では、失敗してもよい。 -/
+def World.Outside (m : Memory) (name : String) (text : Option Expr) (args : List Expr) (ts ns : List String) (o : Outcome) : Prop := (m.saved.isSome = true ∧ o = .failed m) ∨
+  W.During m (fun m M => answered (W.Worded M m text) fun r o => match r with
+  | .error _ => o = .failed m
+  | .ok false => o = .failed m ∨ o = .on m ∨ answered (Held m ns (ns.map fun _ => none)) (Assigned m ns) o
+  | .ok true => answered (All (fun e => told (W.Eval M m e)) args) (fun r o => match r with
     | .error _ => o = .failed m
     | .ok vs => answered (told (W.outside name vs (m.tables.tables (W.before m.tables M)))) (fun x o => match x with
       | .ok x => answered (Held m ns x.2) (fun r o => match r with
         | .ok vs => o = .on ({ m with tables := ts.zip x.1 ++ m.tables }.put (ns.zip vs))
         | .error _ => Spoilt m ts ns o) o
-      | .error _ => Spoilt m ts ns o) o) o
+      | .error _ => Spoilt m ts ns o) o) o) o
 
 /-! ## Procedures and computed texts -/
 
@@ -836,7 +846,7 @@ def Code.Step (below : Code → Memory → Outcome → Prop) : Code → Memory �
       else Made (W.refuses m (.procedure n ⟨ps, p⟩)) (if (m.procs.lookup n).isSome then some true else none) mode m { m with procs := (n, ⟨ps, p⟩) :: m.procs } o
   | .call n as, m => W.Calls below m n as
   | .execute e ns us, m => W.Executes below m e ns us
-  | .outside n as ts ns, m => W.Outside m n as ts ns
+  | .outside n e as ts ns, m => W.Outside m n e as ts ns
   | .start, m => W.Started m
   | .commit, m => fun o => o = if m.saved.isSome then .on { m with saved := none } else .failed m
   | .rollback, m => RolledBack m

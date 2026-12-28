@@ -47,7 +47,7 @@ theorem Program.unheld_free {P : Program} {all : List GoogleSql.Core.Contract} {
     · refine (off n fun e => hx (e ▸ ?_)).trans (h.absent n hn)
       obtain ⟨t, ht, e'⟩ := List.mem_map.1 hn
       exact e' ▸ List.mem_map_of_mem (List.mem_append_right _ (List.mem_filter.1 ht).1)
-    · have input : ∀ n ∈ P.inputs.map (·.table), n ≠ x := fun n hn e => hx (e ▸ (List.map_append ▸ List.mem_append_left _ hn))
+    · have input : ∀ n ∈ (P.inputs ++ P.states).map (·.table), n ≠ x := fun n hn e => hx (e ▸ hn)
       obtain ⟨r, hr, e⟩ := h.named y hy
       obtain ⟨h1, -, h2⟩ := hw.amongAt p y hy
       exact ⟨r, hr, by rw [off _ (input _ h1), off _ (input _ (h2 r hr)), e]⟩

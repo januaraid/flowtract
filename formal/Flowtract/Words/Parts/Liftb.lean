@@ -84,8 +84,6 @@ reading_phrase lbUnformalizedReason (x : Verify.UnformalizedCondition) : "{x}に
 reading_phrase lbEntryLines (i : Verify.Input) (en : Verify.Entry) : "文の報告での、証拠{en}の行の一覧（{i}で読む）" := Verify.entryLines i en
 reading_phrase lbCxScope : "反例が何を確認したものかを述べる、報告の決まった文" := Verify.counterexampleScope
 reading_phrase lbDeliverable (i : Verify.Input) : "{i}の変換が、変換の段の検査を通り、入力テーブルがプロジェクトの宣言どおりか" := Verify.deliverable i
-reading_phrase lbViewRefers (d : Translate.Delivered) : "{d}のビューごとの、参照するテーブルの名前の一覧" := d.viewRefers
-reading_phrase lbRefers (vs : List (String × List String)) (q : Core.Rel) : "計画{q}が、ビュー（{vs}）を開いて参照するテーブルの名前の一覧（参照するたびに並ぶ）" := Translate.Delivered.refers vs q
 reading_phrase lbExpected (c : Checkers) (v : VersionIdentity) : "版{v}の増分更新のテーブルに期待するスキーマの一覧（{c}で求め、導けなければ値なし）" := closureExpectedTables c v
 reading_phrase lbOptStr (s : Option String) : "文字列{s}を書いた JSON の値（無ければ null）" := Verify.optStr s
 reading_phrase lbUnavailable (u : Assist.Unavailable) : "欠けている情報{u}を書いた JSON の値" := Verify.unavailableJson u
@@ -97,7 +95,11 @@ reading_phrase lbTypeText (t : Core.SqlType) : "{t}の、SQL での書き方" :=
 reading_phrase lbTypeTextFn : "SQL の型から、その書き方を求める関数" := Core.SqlType.text
 reading_names Flowtract.Verify.unformalized_printed : "x" => "命題の無い条件"
 reading_names Flowtract.Verify.required_named : "t" => "入力テーブル", "p" => "列の名前の並び", "l" => "確認事項のJSONの一覧", "before" => "前の文字", "after" => "後の文字"
-reading_names Flowtract.Verify.read_twice_listed : "sha" => "SHA-256の計算", "si" => "変換の段の入力", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "p" => "一つ目の場所", "p'" => "二つ目の場所", "t" => "入力テーブル", "n" => "ノード", "q" => "問い合わせの計画", "l" => "確認事項のJSONの一覧"
+reading_phrase lbReadsOnce (n : Translate.CoreNode) : "{n}が、1 つのテーブルを 1 度だけ読む、1 つの SELECT で作り直すテーブルかどうか" := n.readsOnce
+reading_phrase lbWithin (q : Core.Rel) (s : Core.Site) (r : Core.Rel) (s' : Core.Site) (b : Bool) : "場所{s}にある計画{q}の中の、場所{s'}に、計画{r}がある（上で行が落ちうるか: {b}）" := Core.Rel.Within q s r s' b
+reading_names Flowtract.Verify.read_twice_listed : "p" => "一つ目の場所", "p'" => "二つ目の場所", "t" => "入力テーブル", "n" => "ノード", "q" => "問い合わせの計画", "l" => "確認事項のJSONの一覧"
+reading_names Flowtract.Verify.read_again_listed : "part" => "副問い合わせの追加処理か再帰", "again" => "何度も計算されうる問い合わせ", "s" => "問い合わせの場所", "s'" => "部分の場所", "b" => "行の脱落の有無", "k" => "副問い合わせの種類", "m" => "列の数", "rows" => "外側の行の計画", "u" => "重複除去の有無", "base" => "再帰の最初の問い合わせ", "p" => "読む場所", "t" => "入力テーブル", "n" => "ノード", "q" => "問い合わせの計画", "l" => "確認事項のJSONの一覧"
+reading_names Flowtract.Verify.written_twice_listed : "v" => "ビューかどうか", "s" => "問い合わせ文", "t" => "入力テーブル", "n" => "ノード", "l" => "確認事項のJSONの一覧"
 reading_names Flowtract.Verify.notes_scope : "en" => "対象の証拠", "cx" => "確認した反例"
 reading_phrase lbElabMoment (E : Elab) (w : RunWorld) : "{E}が世界{w}について決める実行の時点" := E.moment w
 reading_names Flowtract.coverage_success_creation : "p" => "対象の命題", "cv" => "証明の及ぶ範囲", "rd" => "要件の文", "w" => "実行の環境", "sem" => "実装の版の意味", "db" => "入力データベース"

@@ -86,6 +86,7 @@ Flowtract が厳密な意味論を持たない処理（機械学習・AI の関�
 スクリプトが作らない手続きの `CALL` と、文字列を計算できない `EXECUTE IMMEDIATE` は、効果ごとに 1 つの契約で宣言する。契約は `table` か `tables` の形で、`callee` は、プロジェクトが
 決めた名前（`project.dataset.name`）である。`effect` に、処理と、結果の行き先を書く。
 
+<!-- contract: loadedAfter -->
 ```lean
 /-- 意味: 手続き p.d.load(day) の後の、テーブル p.d.loaded の内容。どの行の id も NULL でない。 -/
 def loadedAfter : Contract where
@@ -95,6 +96,7 @@ def loadedAfter : Contract where
   allows := Clause.eachRow fun r => Clause.notNull 0 r
   effect := some { statement := "p.d.load", reads := ["p.d.orders"], gives := .table "p.d.loaded" }
 ```
+<!-- contract end -->
 
 - `statement` は、手続きの名前か、書かれたままの `EXECUTE IMMEDIATE` の文の全体。`gives` は、次のどれか。どちらのテーブルの行き先でも、契約の関数の結果は、処理の後の行の**全部**である。
   - `.table t`: 処理は、在るテーブル `t` の**行だけ**を変える（`INSERT`、`MERGE`、`DELETE`、`TRUNCATE` など）。列、生成列、`NOT NULL`、長さ、桁数、既定の値、丸め方、照合順序、分割、クラスタ化、設定、キーは、処理の前のままとして読み、
@@ -106,6 +108,7 @@ def loadedAfter : Contract where
 - `.table t` は、呼び出しの所で `t` が見えていなければ断る（4）。見えるのは、スクリプトが先に作ったテーブル、増分更新の対象のように実行の前から在るノードのテーブル、宣言された、スクリプトの文も書くログのテーブル。手続きが作るテーブルなら `.newTable` と書く。
 - 行を**足すだけ**の手続きでも、結果は前からの行と足した行の全部である。足す行だけについて書くと、前の行が消えたことになり、誤った契約になる。`reads` に `t` 自身を書き、どちらの行についても述べる。
 
+  <!-- contract: logAfter -->
   ```lean
   /-- 意味: 手続き p.d.add() の後の p.d.log の行は、前からの行と、id が 1 以上の足した行。 -/
   def logAfter : Contract where
@@ -116,6 +119,7 @@ def loadedAfter : Contract where
     effect := some { statement := "p.d.add", reads := ["p.d.log"], gives := .table "p.d.log" }
     -- fails を書かなければ、いつでも失敗しうるので、正常実行は証明できない
   ```
+  <!-- contract end -->
 
 - 手続きの本体にある、`t` を作るか変える文によって、書き方が決まる。
 
@@ -135,6 +139,7 @@ def loadedAfter : Contract where
 - `EXECUTE IMMEDIATE` では、実行する文字列（`STRING`）が 1 番目の引数で、`USING` の値がその後に続く。`EXECUTE IMMEDIATE txt INTO x USING a` の引数は、`txt` と `a` の 2 つである。文字列の入力が無い契約は断る（4）。
   同じ書き方の `EXECUTE IMMEDIATE` が 2 か所にあれば、契約は、そのどちらの実行についても述べる。
 
+  <!-- contract: value -->
   ```lean
   /-- 意味: EXECUTE IMMEDIATE txt INTO x の後の x。同じ文字列なら、1 回の実行の中で同じ値。 -/
   def value : Contract where
@@ -145,16 +150,25 @@ def loadedAfter : Contract where
     effect := some { statement := "EXECUTE IMMEDIATE txt INTO x", gives := .result 0 }
     same := some ⟨.run, none⟩
   ```
+  <!-- contract end -->
 
 - **`same` のもとで 2 つの呼び出しが等しいとみなされるのは、引数（`EXECUTE IMMEDIATE` の文字列を含む）のすべてと、`reads` のテーブルの行とが等しいときだけである。行は、結果に影響しないと `ignores` に挙げた列を除いて比べる。**
   引数は、読むテーブルに行が無くても渡る。`same` を書くなら、読むテーブルの列は、どれも `inputs` に挙げるか、結果に影響しないものとして `ignores` に挙げる。どちらにも無い列があれば、その名前を示して断る（4）。読むテーブルの列が分からないとき（宣言が無い、名前の書き方が違うなど）も断る（4）。
   値を扱えない型の列も、挙げなければならない。`ignores` の列の名前は、外部で確認する前提に出る。宣言に無い疑似列（`_PARTITIONTIME` など）は、Flowtract には見えないので、結果に影響しないことを、その前提が求める。`same` の列を番号で選ぶ書き方（`some ⟨.run, some [0]⟩`）は、効果の契約では使えない。
 
+  <!-- contract: countByDay -->
   ```lean
-  effect := some { statement := "p.d.count_by_day", reads := ["p.d.orders"], gives := .result 1,
-                   ignores := [("p.d.orders", "note")] }   -- note は、結果に影響しない
-  same := some ⟨.run, none⟩
+  /-- 意味: 手続き p.d.count_by_day(day, n) の後の n。同じ日付と n と、同じ id と day の行からは、1 回の実行の中で同じ値。 -/
+  def countByDay : Contract where
+    callee := { fn := "p.d.count_of_day" }
+    form := .tables [[.int64, .date], [.date, .int64]] [("n", .int64)]
+    inputs := ["id", "day", "day", "n"]  -- p.d.orders の列 id と day、CALL の 2 つの引数
+    rows := { min := 1, max := some 1 }
+    effect := some { statement := "p.d.count_by_day", reads := ["p.d.orders"], gives := .result 1,
+                     ignores := [("p.d.orders", "note")] }   -- note は、結果に影響しない
+    same := some ⟨.run, none⟩
   ```
+  <!-- contract end -->
 
   渡さないもの（実行するアカウント、`@@time_zone` や `@@dataset_id`、一時テーブル、`reads` に無いテーブル）に結果が依るなら、`same` を書かない。`same` があれば、報告の前提がこれらを挙げる。
 - 値を受け取りうる引数に渡した変数に、`.result` の契約が無ければ、変数は前の値のままと読む。前提が、その変数の名前を挙げる。処理が、開いたトランザクションを残さず、前から開いていたものを終わらせないことも、前提に書く。公式文書は、手続きにそれができるかを述べていない。
@@ -325,8 +339,10 @@ def loadedAfter : Contract where
   - 入力の列が、変わらずに写ること。
   - 入力の 1 行に返る行の数。`ML.PREDICT` では、参照文書が 1 行と述べている。`ML.GENERATE_TEXT` と `ML.GENERATE_EMBEDDING` では、
     契約の作成者の主張である。マルチモーダルの埋め込みのように、1 行から複数の行が返る使い方がある。
-- モデルの再学習、リモート関数の更新、サービス側の変更の後も、契約が当てはまり続けること。置き換えは、実行と実行の間ならかまわないが、実行の間にはしない。
-  契約の述べるものは、初回を含むどの実行の前からも在り、どの版も契約を満たす必要がある。
+- モデルの再学習、リモート関数の更新、サービス側の変更の後も、契約が当てはまり続けること。契約の述べるもので、パイプラインが自分で作らないものは、
+  初回を含むどの実行の前からも在り、どの版も契約を満たす必要がある。実行と実行の間に置き換えるのはかまわないが、実行の間と、依存閉包のビューを読む間は、それも、
+  それが使うほかの関数やモデルも、置き換えたり、変えたり、消したりしない。dbt の `on-run-start` のフックが作る関数だけは、実行の前から在る必要がない。代わりに、
+  そのフックがどの実行でも動いて成功することを確認する（報告が、関数とフックを名指しして求める）。
 - 予測や生成された文章が業務上正しいこと。範囲、型、行数のような、書いた性質だけが対象である。
 - 契約どうしが、書き手の意図に照らして両立すること。証明するのは、従う世界が論理的に存在することだけである。
 - 費用、割り当て、応答時間、権限。呼び出しの失敗は、理由を区別せず 1 種類として扱う。

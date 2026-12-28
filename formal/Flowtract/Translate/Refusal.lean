@@ -90,7 +90,7 @@ def AnalysisReached (sha : ByteArray → String) (i : StepInput) (node : String)
     pre.foldlM (nodeStep sha ds i.responses f g)
       ⟨treeDecls f.static.sources f.contracts, f.static.sources, [], [], [], []⟩ = .ok p ∧
     ((x.node.declaredDeps.filter (¬ f.external.contains ·)).all fun d => p.tables.any (·.table = d)) = true ∧
-    request ds (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).filterMap (foundTable p.tables))
+    request ds (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.reads.filterMap g.resolve).contains).filterMap (foundTable p.tables))
       f.contracts x.node.name x.sent = .ok r ∧ x.node.name = node ∧ queryOnly x.node = true
 
 /-! ## Supporting lemmas -/
@@ -245,28 +245,15 @@ theorem step_schema_missing_refused (sha : ByteArray → String) (i : StepInput)
       rw [he, error_bind]
     exact ⟨_, _, run_static_error (key _ hm'), rfl⟩
 
-/-- 題名: 閉包が読む外部の名前のどれにも、スキーマの宣言か契約があり、依存閉包に、更新か NULL を許さない列を宣言した論理ビューかマテリアライズドビューがあるとき、終了コード 4 で断る
-
-変数:
-* `sha` — SHA-256 の計算
-* `i` — 1 段の入力
-* `rep` — 読み取りの報告
-* `tr` — 対象の報告
-* `declared` — プロジェクトが宣言したテーブル
-* `cs` — プロジェクトの契約
-* `n` — 依存閉包の、更新か NULL を許さない列を宣言した論理ビューかマテリアライズドビュー
-* `s` — 依存閉包が読む外部テーブルの名前
-* `t` — 宣言されたテーブル
-* `m` — 依存閉包のノード名
-* `raw` — 成果物のノード -/
-theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput) (rep : ReadReport)
+/-- 意味: 閉包が読む外部の名前のどれにも、スキーマの宣言か契約があり、依存閉包のノード `n` のために `checkKinds` が断るとき、終了コード 4 で断る。 -/
+theorem step_kinds_refused (sha : ByteArray → String) (i : StepInput) (rep : ReadReport)
     (tr : TargetReport) (declared : List Schema.Table) (cs : List ContractDecl) (hr : SchemasRead sha i rep tr declared cs)
     (hs : ∀ s ∈ tr.sources, (∃ t ∈ declared, t.table = s) ∨ isExternal cs s = true)
     (hc : ∀ m ∈ tr.closure, ∃ raw,
       rep.reading.extraction.content.nodes.find? (·.name == m) = some raw)
     (n : RawNode) (hn : n.name ∈ tr.closure)
     (hf : rep.reading.extraction.content.nodes.find? (·.name == n.name) = some n)
-    (hv : n.kind.computed = true) (hi : plainView n = false) : (step sha i).EndsWith 4 := by
+    (hv : ∀ nodes, n ∈ nodes → checkKinds nodes ≠ .ok ()) : (step sha i).EndsWith 4 := by
   obtain ⟨hr, hb, ⟨dg, hd⟩, hcs⟩ := hr
   have ht := targetReading_of hr
   obtain ⟨⟨inv, h1, h2⟩, -⟩ := hr
@@ -291,12 +278,7 @@ theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput
     obtain ⟨y, hy, he⟩ := mapM_ok_reach _ _ _ hno _ hn
     simp only [hf] at he
     cases he; exact hy
-  have hk : ∃ m t, checkKinds nodes = stopUnsupported m "declaration on a view" t := by
-    unfold checkKinds
-    cases hx : nodes.find? fun n => n.kind.computed && !plainView n with
-    | some m => exact ⟨m.name, _, rfl⟩
-    | none => exact absurd (by simp [hv, hi]) (List.find?_eq_none.1 hx n hmem)
-  obtain ⟨m, t, hk⟩ := hk
+  obtain ⟨m, g, t, hk⟩ := checkKinds_refused (hv nodes hmem)
   cases hw : checkWildcards sources tr.closure with
   | error e =>
     obtain ⟨m, a, b, he⟩ : ∃ m a b, checkWildcards sources tr.closure = stopUnsupported m a b := by
@@ -308,7 +290,7 @@ theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput
       simp only [fixed, h1, h2, ht, hb, hd, hcs, hso, he, ok_bind, stopUnsupported, error_bind]
     exact ⟨_, _, run_static_error hst, rfl⟩
   | ok =>
-  have hst : fixed sha i = stopUnsupported m "declaration on a view" t := by
+  have hst : fixed sha i = stopUnsupported m g t := by
     simp only [fixed, h1, h2, ht, hb, hd, hcs, hso, hw, hno, hk, ok_bind, stopUnsupported, error_bind]
   exact ⟨_, _, run_static_error hst, rfl⟩
 where
@@ -324,6 +306,58 @@ where
       · exact ⟨y, by simp, hy⟩
       · obtain ⟨z, hz, he⟩ := mapM_ok_reach f l ys hys x hx
         exact ⟨z, by simp [hz], he⟩
+
+/-- 題名: 閉包が読む外部の名前のどれにも、スキーマの宣言か契約があり、依存閉包に、更新か NULL を許さない列を宣言した論理ビューかマテリアライズドビューがあるとき、終了コード 4 で断る
+
+変数:
+* `sha` — SHA-256 の計算
+* `i` — 1 段の入力
+* `rep` — 読み取りの報告
+* `tr` — 対象の報告
+* `declared` — プロジェクトが宣言したテーブル
+* `cs` — プロジェクトの契約
+* `n` — 依存閉包の、更新か NULL を許さない列を宣言した論理ビューかマテリアライズドビュー
+* `s` — 依存閉包が読む外部テーブルの名前
+* `t` — 宣言されたテーブル
+* `m` — 依存閉包のノード名
+* `raw` — 成果物のノード -/
+theorem step_view_statements_refused (sha : ByteArray → String) (i : StepInput) (rep : ReadReport)
+    (tr : TargetReport) (declared : List Schema.Table) (cs : List ContractDecl) (hr : SchemasRead sha i rep tr declared cs)
+    (hs : ∀ s ∈ tr.sources, (∃ t ∈ declared, t.table = s) ∨ isExternal cs s = true)
+    (hc : ∀ m ∈ tr.closure, ∃ raw,
+      rep.reading.extraction.content.nodes.find? (·.name == m) = some raw)
+    (n : RawNode) (hn : n.name ∈ tr.closure)
+    (hf : rep.reading.extraction.content.nodes.find? (·.name == n.name) = some n)
+    (hv : n.kind.computed = true) (hi : plainView n = false) : (step sha i).EndsWith 4 := by
+  refine step_kinds_refused sha i rep tr declared cs hr hs hc n hn hf fun nodes h e => ?_
+  rw [checkKinds_ok e n h hv] at hi
+  cases hi
+
+/-- 題名: 閉包が読む外部の名前のどれにも、スキーマの宣言か契約があり、依存閉包に、クエリだけを送り、そのクエリが 2 つ以上の文に分かれるノードがあるとき、終了コード 4 で断る
+
+変数:
+* `sha` — SHA-256 の計算
+* `i` — 1 段の入力
+* `rep` — 読み取りの報告
+* `tr` — 対象の報告
+* `declared` — プロジェクトが宣言したテーブル
+* `cs` — プロジェクトの契約
+* `n` — 依存閉包の、クエリが 2 つ以上の文に分かれるノード
+* `s` — 依存閉包が読む外部テーブルの名前
+* `t` — 宣言されたテーブル
+* `m` — 依存閉包のノード名
+* `raw` — 成果物のノード -/
+theorem step_several_refused (sha : ByteArray → String) (i : StepInput) (rep : ReadReport)
+    (tr : TargetReport) (declared : List Schema.Table) (cs : List ContractDecl) (hr : SchemasRead sha i rep tr declared cs)
+    (hs : ∀ s ∈ tr.sources, (∃ t ∈ declared, t.table = s) ∨ isExternal cs s = true)
+    (hc : ∀ m ∈ tr.closure, ∃ raw,
+      rep.reading.extraction.content.nodes.find? (·.name == m) = some raw)
+    (n : RawNode) (hn : n.name ∈ tr.closure)
+    (hf : rep.reading.extraction.content.nodes.find? (·.name == n.name) = some n)
+    (hv : severalInQuery n = true) : (step sha i).EndsWith 4 := by
+  refine step_kinds_refused sha i rep tr declared cs hr hs hc n hn hf fun nodes h e => ?_
+  rw [checkKinds_single e n h] at hv
+  cases hv
 
 /-- 題名: テーブル名の答えがそろい、SQL が読むテーブルと宣言された依存先が依存閉包の検査に通らないとき、終了コード 3 で断る
 
@@ -447,8 +481,8 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
     exact ⟨_, _, by simp only [step, run, h1, h2, hp]; rfl, rfl⟩
   · -- a contract with another type than the column has is refused before the answer is looked at
     have hB : ∃ feature say, nodeStep sha ds i.responses f g p x = stopUnsupported x.node.name feature say := by
-      simp only [nodeStep, hq, ite_true, h5, queryStep, h6, answerOf_rejected hf ha]
-      cases typeFault? f.contracts x.node (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.names.filterMap g.resolve).contains).filterMap (foundTable p.tables)) with
+      simp only [nodeStep, hq, ite_true, Bool.not_true, Bool.false_eq_true, ite_false, h5, queryStep, h6, answerOf_rejected hf ha]
+      cases typeFault? f.contracts x.node (((x.node.declaredDeps.filter (¬ f.external.contains ·)).filter (x.reads.filterMap g.resolve).contains).filterMap (foundTable p.tables)) with
       | some t => exact ⟨_, _, rfl⟩
       | none => exact ⟨_, _, rfl⟩
     obtain ⟨feature, say, hB⟩ := hB
@@ -652,7 +686,10 @@ theorem refuses_fixed (sha : ByteArray → String) (i : StepInput) : Refuses k i
     · split
       · rename_i hc
         exact refuses_unsupported _ _ _ (placed _ (functionClash_mem hc) _)
-      · exact refuses_ok _
+      · split
+        · rename_i n hn
+          exact refuses_unsupported _ _ _ (placed _ (List.mem_map_of_mem (List.mem_of_find?_eq_some hn)) _)
+        · exact refuses_ok _
   · refine refuses_mapM _ (fun n hn => ?_)
     split
     · exact refuses_ok _
@@ -1017,9 +1054,9 @@ theorem of_map {α β : Type} {P : β → Prop} {o : Option α} {g : α → β} 
   exact h a
 
 /-- Every reason that is found only when the whole pipeline is known names a node of it. -/
-theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d ∈ done, d.raw.name ∈ names) {drops : Bool} {files : List String}
+theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d ∈ done, d.raw.name ∈ names) {target : String} (ht : target ∈ names) {drops : Bool} {files : List String}
     {ws : List Adapter.Writer} {nodes : List RawNode} {cs : List ContractDecl} {L : List GoogleSql.Tree.Converted} :
-    ∀ y, crossFault? drops files ws nodes cs done L = some y → y.1 ∈ names := by
+    ∀ y, crossFault? target drops files ws nodes cs done L = some y → y.1 ∈ names := by
   unfold crossFault?
   refine of_or (of_or (of_or (of_or (of_or (of_or ?_ ?_) ?_) ?_) ?_) ?_) (of_or ?_ ?_)
   · unfold viewFault?
@@ -1118,7 +1155,38 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
       · cases h
       · obtain ⟨d, h1, rfl⟩ := Option.map_eq_some_iff.1 h
         exact hd d (List.mem_of_find?_eq_some h1)
-    · exact of_or (of_find hd) (of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm)
+    · refine of_or (of_or ?_ (of_or ?_ ?_)) ?_
+      · unfold earlierFault?
+        refine of_findSome fun d hm y h => ?_
+        dsimp only at h
+        repeat' split at h
+        all_goals first | (cases h; done) | (cases h; exact hd d hm)
+      · refine of_or ?_ ?_
+        · unfold shownFault?
+          intro y h
+          dsimp only at h
+          split at h
+          · cases h
+          · cases h; exact ht
+        · unfold seenFault?
+          refine of_findSome fun d hm y h => ?_
+          dsimp only at h
+          split at h
+          · cases h
+          · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_find hd) y h
+      · refine of_or ?_ ?_
+        · unfold begunFault?
+          refine of_findSome fun d hm y h => ?_
+          dsimp only at h
+          split at h
+          · cases h
+          · split at h
+            · exact of_find (P := fun y : String × String × String => y.1 ∈ names) hd y h
+            · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_or (of_find hd) (of_find hd)) y h
+        · unfold aheadFault?
+          exact of_findSome fun d hm => of_map fun _ => hd d (List.mem_filter.1 hm).1
+      · unfold viewsFault? calledFault?
+        exact of_or (of_find hd) (of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm)
 
 theorem cachedFaultsBy_named : ∀ (vs us : GoogleSql.Core.ViewMarks) (done : List Done) (cs : List GoogleSql.Tree.Converted) (y : String × String × String),
     cachedFaultsBy vs us done cs = some y → y.1 ∈ cs.map (·.name)
@@ -1237,7 +1305,7 @@ theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed
           · split
             · rename_i n c t hq
               exact refuses_unsupported _ _ _ (placed _ (of_or (P := fun y : String × String × String => y.1 ∈ f.static.tr.closure)
-                (cachedFault_named hd hc) (of_or (crossFault_named hd) (makerFault_named hd)) _ hq) _)
+                (cachedFault_named hd hc) (of_or (crossFault_named hd ht) (makerFault_named hd)) _ hq) _)
             · dsimp only
               split
               · exact refuses_noticed (fun d hm => placed _ (hd d hm)) (refuses_besided (refuses_spanned (refuses_separated _ _ (placed _ ht))))

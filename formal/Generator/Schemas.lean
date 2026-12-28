@@ -137,12 +137,16 @@ def expiry (what : String) (e : Expr) : Except String Expiry :=
 
 def table (constant : String) (e : Expr) : Except String Table :=
   match ctorApp e with
-  | some (``Table.mk, #[n, cs, x]) => do
+  | some (``Table.mk, #[n, cs, x, o]) => do
     let name ← text constant n
     let what := constant ++ ": " ++ name
     let columns ← (← list what cs).mapM (column what)
     let expires ← expiry what x
-    return { table := name, columns, expires }
+    let external ← match o with
+      | .const ``Bool.true _ => pure true
+      | .const ``Bool.false _ => pure false
+      | _ => notLiteral (what ++ ": whether it is an external table") o
+    return { table := name, columns, expires, external }
   | _ => notLiteral (constant ++ ": a table declaration") e
 
 /-- What is said of a constant `flowtract.toml` names and no loaded module has. Most often its module exists and only the

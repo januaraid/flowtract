@@ -1,3 +1,4 @@
+import Flowtract.Schema.Earlier
 import Flowtract.Adapter.Sent
 import Flowtract.Adapter.Policy
 import Flowtract.Adapter.Once
@@ -137,6 +138,16 @@ def definedProcedures (s : String) : List String :=
 /-- 意味: 語の並びを、`;` で文に切ったもの。 -/
 def statementsOf (ws : List Word) : List (List Word) := (ws.splitOnP (· == .sign ';')).filter (· ≠ [])
 
+/-- A tool writes a query into a statement of its own, and what stands behind a `;` in the query is then a statement of its own as well: `create or replace view v as select 1; delete from t where true`.
+
+意味: `ss` のうち、文字列と注釈の外に `;` があって、2 つ以上の文に分かれるもの。語に分けられないものは、`;` があれば含む。終わりの `;` だけのものは含まない。
+
+例: `select 1; delete from t where true` は含む。`select ';'` と `select 1;` は含まない。 -/
+def severalAmong (ss : List String) : List String :=
+  ss.filter fun s => s.toList.contains ';' && (decide (1 < (statementsOf (wordsOf s)).length) || (GoogleSql.Lex.lex s.toList).any (·.kind == .broken))
+
+example : severalAmong ["select 1; delete from t where true", "select 1;", "select ';' -- ;\n;", "select 1 /* ; */", "select 1; select 'a"] = ["select 1; delete from t where true", "select 1; select 'a"] := by decide +kernel
+
 /-- 意味: 文字列のどの文も `CREATE [OR REPLACE] [TABLE] FUNCTION` で、1 つは在ること。 -/
 def onlyFunctions (s : String) : Bool :=
   let l := statementsOf (wordsOf s)
@@ -173,7 +184,7 @@ def RawNode.library? (n : RawNode) : Option (List String) :=
 def waitsFor (nodes : List RawNode) : Nat → List String → List String
   | 0, seen => seen
   | fuel + 1, seen =>
-    let next := (seen ++ (nodes.filter fun n => seen.contains n.name).flatMap (·.declaredDeps)).eraseDups
+    let next := (seen ++ (nodes.filter fun n => seen.contains n.name).flatMap fun (n : RawNode) => awaited n.name n.declaredDeps).eraseDups
     if next.length = seen.length then seen else waitsFor nodes fuel next
 
 /-- 意味: 名前から、辺 `m` をたどって着く名前のすべて。`front` は、いま着いたばかりの名前、`seen` は、もう着いた名前、`fuel` は、たどる段数。 -/
@@ -192,7 +203,7 @@ structure Waits where
   most : Nat
 
 /-- 意味: ノード `nodes` の `Waits`。プロジェクトに 1 回作る。 -/
-def waitsOf (nodes : List RawNode) : Waits := ⟨edges (nodes.flatMap fun n => n.declaredDeps.map (n.name, ·)), nodes.length⟩
+def waitsOf (nodes : List RawNode) : Waits := ⟨edges (nodes.flatMap fun n => (awaited n.name n.declaredDeps).map (n.name, ·)), nodes.length⟩
 
 /-- 意味: `deps` に依存すると宣言されたノードが待つ名前のすべて。 -/
 def Waits.before (w : Waits) (deps : List String) : Std.HashSet String := reached w.deps w.most deps (.ofList deps)
@@ -237,14 +248,14 @@ decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
 
 /-- Both follow the dependencies level by level. One looks at every node in every level, the other only at the names the last level added. -/
 private theorem mem_reached {nodes : List RawNode} (x : String) : ∀ (fuel : Nat) {front seen : List String} {s : Std.HashSet String},
-    (∀ y, y ∈ s ↔ y ∈ seen) → (∀ y ∈ front, y ∈ seen) → (∀ n ∈ nodes, n.name ∈ seen → n.name ∉ front → ∀ d ∈ n.declaredDeps, d ∈ seen) →
+    (∀ y, y ∈ s ↔ y ∈ seen) → (∀ y ∈ front, y ∈ seen) → (∀ n ∈ nodes, n.name ∈ seen → n.name ∉ front → ∀ d ∈ awaited n.name n.declaredDeps, d ∈ seen) →
     seen.eraseDups = seen → (x ∈ reached (waitsOf nodes).deps fuel front s ↔ x ∈ waitsFor nodes fuel seen)
   | 0, _, _, _, hs, _, _, _ => hs x
   | fuel + 1, front, seen, s, hs, hf, hc, hn => by
-    have hm (y : String) : y ∈ front.flatMap (fun k => (waitsOf nodes).deps.getD k []) ↔ ∃ n ∈ nodes, n.name ∈ front ∧ y ∈ n.declaredDeps := by
+    have hm (y : String) : y ∈ front.flatMap (fun k => (waitsOf nodes).deps.getD k []) ↔ ∃ n ∈ nodes, n.name ∈ front ∧ y ∈ awaited n.name n.declaredDeps := by
       simp only [List.mem_flatMap, waitsOf, mem_edges, List.mem_map, Prod.mk.injEq]
       exact ⟨fun ⟨k, hk, n, hn, d, hd, e, e'⟩ => ⟨n, hn, e ▸ hk, e' ▸ hd⟩, fun ⟨n, hn, hk, hd⟩ => ⟨_, hk, n, hn, _, hd, rfl, rfl⟩⟩
-    have hd (y : String) : y ∈ (nodes.filter fun n => seen.contains n.name).flatMap (·.declaredDeps) ↔ ∃ n ∈ nodes, n.name ∈ seen ∧ y ∈ n.declaredDeps := by
+    have hd (y : String) : y ∈ ((nodes.filter fun n => seen.contains n.name).flatMap fun (n : RawNode) => awaited n.name n.declaredDeps) ↔ ∃ n ∈ nodes, n.name ∈ seen ∧ y ∈ awaited n.name n.declaredDeps := by
       simp [List.mem_flatMap, and_assoc]
     unfold reached waitsFor
     rw [← List.foldl_flatMap]
@@ -252,7 +263,7 @@ private theorem mem_reached {nodes : List RawNode} (x : String) : ∀ (fuel : Na
     have h2 (y : String) := (mem_round y (front.flatMap fun k => (waitsOf nodes).deps.getD k []) ([], s)).2
     simp only [List.not_mem_nil, false_or, hm, hs] at h1 h2
     generalize (front.flatMap fun k => (waitsOf nodes).deps.getD k []).foldl _ (([] : List String), s) = r at h1 h2 ⊢
-    generalize he : (nodes.filter fun n => seen.contains n.name).flatMap (·.declaredDeps) = ds at hd ⊢
+    generalize he : ((nodes.filter fun n => seen.contains n.name).flatMap fun (n : RawNode) => awaited n.name n.declaredDeps) = ds at hd ⊢
     have hall : r.1.isEmpty = true ↔ ∀ y ∈ ds, y ∈ seen := by
       rw [List.isEmpty_iff, List.eq_nil_iff_forall_not_mem]
       refine ⟨fun h y hy => ?_, fun h y hy => ?_⟩
@@ -544,7 +555,7 @@ theorem quotedReasons_nil {n : RawNode} (hu : n.unsupported = []) (h : quotedRea
 (`hasOutput: true` with the name of the function) declares no table.
 
 意味: ノードごとに、呼ぶ関数を定義する操作の SQL を、送るものの前に加えたもの。待つと宣言されていない、対応範囲の外のノードが作る関数を呼ぶノードには、断る理由も
-加える（`strayReasons`）。プログラムが作るテーブルのノードは変えない。自分の名前の
+加える（`strayReasons`）。それには、対応範囲の外のノードだけを渡す。どのノードを渡しても同じ理由になることは、`strayReasons_only` が述べる。プログラムが作るテーブルのノードは変えない。自分の名前の
 関数を定義する操作は、自分の名前のテーブルを宣言していないものとする。 -/
 def linkFunctions (nodes : List RawNode) : List RawNode :=
   let defs := nodes.filterMap fun n => n.library?.map (n, ·)

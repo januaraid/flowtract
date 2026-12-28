@@ -24,7 +24,7 @@ kept: nothing reads such a document from a file of a project.
 
 * `toJson` writes the document, in a fixed order. Every member is always written, except `"pseudo":true` of a column, which
   only a pseudo column has, and `"expires"` of a table, which only a table that loses rows by age has: `true` if any row can go, or
-  `{"column":"day","unit":"DAY","ms":2592000000}` for the partitions of a column.
+  `{"column":"day","unit":"DAY","ms":2592000000}` for the partitions of a column; and `"external":true` of a table, which only an external table has.
 * `ofJson` reads it and refuses everything else: another `schema` name, a missing member,
   a member this format does not have, a value of the wrong kind, a number that is not a
   decimal natural number, an unknown `kind` or `mode`, a `pseudo` that is not `true`, an `expires` of another form, types nested deeper than
@@ -121,13 +121,14 @@ def Column.toJson (c : Column) : Json :=
       | some s => .str s
       | none => .null)] |> fun fs => .obj (if c.pseudo then fs ++ [("pseudo", .bool true)] else fs)
 
-/-- 意味: テーブルの宣言を、受け渡しの形式の JSON の値として書いたもの。`expires` は、行が期限で消えるテーブルだけに書く。 -/
+/-- 意味: テーブルの宣言を、受け渡しの形式の JSON の値として書いたもの。`expires` は、行が期限で消えるテーブルだけに、`external` は、外部テーブルだけに書く。 -/
 def Table.toJson (t : Table) : Json :=
   [("table", .str t.table), ("columns", .arr (t.columns.map Column.toJson))] |> fun fs =>
-    .obj (match t.expires with
+    .obj ((match t.expires with
       | .never => fs
       | .anyRow => fs ++ [("expires", .bool true)]
-      | .partitions c u ms => fs ++ [("expires", .obj [("column", .str c), ("unit", .str u.name), ("ms", .num (toString ms))])])
+      | .partitions c u ms => fs ++ [("expires", .obj [("column", .str c), ("unit", .str u.name), ("ms", .num (toString ms))])]) ++
+      if t.external then [("external", .bool true)] else [])
 
 /-- 意味: 宣言の一覧を、受け渡しの文書（`flowtract-schemas/1`）として書いたもの。
 
@@ -289,13 +290,18 @@ def Expiry.ofJson : Json → Except String Expiry
 /-- 意味: 受け渡しの形式の JSON の値から、テーブルの宣言を読む。 -/
 def Table.ofJson (j : Json) : Except String Table := do
   let written := j.get? "expires"
-  let fs ← membersOf "table" (["table", "columns"] ++ if written.isSome then ["expires"] else []) j
+  let outside := j.get? "external"
+  let fs ← membersOf "table" (["table", "columns"] ++ (if written.isSome then ["expires"] else []) ++ if outside.isSome then ["external"] else []) j
+  let external ← match outside with
+    | none => pure false
+    | some (.bool true) => pure true
+    | some _ => .error "table: member external is not true"
   let expires ← match written with
     | none => pure .never
     | some v => Expiry.ofJson v
   let table ← strOf "table" "table" fs
   let columns ← (← arrOf "table" "columns" fs).mapM Column.ofJson
-  pure { table, columns, expires }
+  pure { table, columns, expires, external }
 
 /-- 意味: 受け渡しの文書（`flowtract-schemas/1`）から、宣言の一覧を読む。形式の名前が違う文書、
 この形式に無い項目、欠けた項目、種類の違う値は拒否する。宣言が形として正しいか
@@ -329,7 +335,8 @@ def exampleTables : List Table :=
           { name := "x", type := .other "FUTURETYPE" },
           { name := "_PARTITIONTIME", type := .timestamp, pseudo := true } ] },
     { table := "p.raw.empty", columns := [], expires := .anyRow },
-    { table := "p.raw.visits", columns := [{ name := "day", type := .date }], expires := .partitions "day" .day 2592000000 } ]
+    { table := "p.raw.visits", columns := [{ name := "day", type := .date }], expires := .partitions "day" .day 2592000000 },
+    { table := "p.raw.rates", columns := [{ name := "rate", type := .numeric }], external := true } ]
 
 /-- The result is the value `x`. -/
 def isOk {α : Type} [DecidableEq α] (r : Except String α) (x : α) : Bool :=

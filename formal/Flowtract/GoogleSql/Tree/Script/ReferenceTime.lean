@@ -51,9 +51,9 @@ theorem Meaning.Agrees.follows {p : Fn → Prop} {rd : String → Prop} {M M' : 
     | inside hp => exact hf (Fn.inside_inj he ▸ hp)⟩
   cast _ _ _ _ _ _ hr := h.cast ▸ hr
   agg _ _ _ _ _ hr := h.agg ▸ hr
-  win _ _ _ _ _ _ hr := h.win ▸ hr
-  pos _ _ _ _ _ _ _ hr := h.pos ▸ hr
-  framed _ _ _ _ _ _ hr := h.agg ▸ hr
+  win _ _ _ _ _ _ _ hr := h.win ▸ hr
+  pos _ _ _ _ _ _ _ _ _ hr := h.pos ▸ hr
+  framed _ _ _ _ _ _ _ hr := h.agg ▸ hr
   tvf _ _ _ _ _ _ _ _ hr := h.tvf ▸ hr
 
 /-! ### Functions of the script -/
@@ -78,7 +78,7 @@ theorem OrInside.one {p : Fn → Prop} {f : Fn} (h : OrInside p f) : ∃ g, p g 
 * `ds` — スクリプトが定義した関数 -/
 theorem reaches_avoid (base : Fn → Prop) (ds : List (String × FunDef)) : DefsAvoid (Reaches base ds) ds := fun _ hx _ d hd hf =>
   Expr.Meets.of (A := fun g : { g // Reaches base ds g } => .still (· = g.1) fun _ => True)
-    ⟨fun _ _ _ h hr => have ⟨g, h1, h2⟩ := hr.one; h ⟨g, h1⟩ h2, fun _ _ _ _ => trivial, fun _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩ d.body
+    ⟨fun _ _ _ h hr => have ⟨g, h1, h2⟩ := hr.one; h ⟨g, h1⟩ h2, fun _ _ _ _ => trivial, fun _ _ _ => trivial, fun _ _ _ _ _ _ => trivial, fun _ _ _ _ _ => trivial, fun _ _ => trivial⟩ d.body
     fun g => Classical.byContradiction fun h => hf (.body hx hd h g.2)
 
 /-- 意味: 現在の時刻を使う関数か、書式を指定した変換か、定義を通してそれを呼ぶ、スクリプトの関数。 -/

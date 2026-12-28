@@ -54,7 +54,7 @@ theorem answered_one {sha : ByteArray → String} {si : StepInput} {format toFil
     (hc : Dataform.Compiled si.read j) (ht : t ∈ Dataform.section j "tables") (hp : Dataform.Plain t T sql) (hone : d.nodes.map (·.name) = [T]) (hv : ∀ n ∈ d.nodes, n.versions = [])
     (hx : Adapter.expirationPremise ∉ d.readingPremises)
     (hq : ∀ rep, si.reading.report = some rep → ∀ raw ∈ rep.reading.extraction.content.nodes, raw.name = T → Translate.queryOnly raw = true) :
-    ∃ cs q blind m, Translate.contractsOf sha si = .ok cs ∧ (∀ before, (∀ b ∈ before, b = dropping T) → Heard sha si cs T before (Dataform.creating T sql) blind [(Dataform.creating T sql, m)]) ∧ readAs cs blind (Dataform.creating T sql) m q ∧
+    ∃ cs q blind m, Translate.contractsOf sha si = .ok cs ∧ (∀ before, (∀ b ∈ before, b = dropping T) → Heard sha si cs ⟨T, .query⟩ before (Dataform.creating T sql) blind ⟨none, [(Dataform.creating T sql, m)]⟩) ∧ readAs cs blind (Dataform.creating T sql) m q ∧
       (∀ t ∈ GoogleSql.Tree.environmentNotes (Dataform.creating T sql) (GoogleSql.Tree.createdQuery m),
         (t ∈ GoogleSql.Tree.environmentPremises → t ∈ d.readingPremises) ∧ (GoogleSql.Tree.toConfirm t = true → (T, t) ∈ d.statementPremises)) ∧
       (d.trees = [(T, .single false q)] ∧ ∀ n ∈ d.nodes, n.kind = Adapter.kindName .table) ∧ d.target = T ∧ q.asRead = false ∧
@@ -126,7 +126,7 @@ theorem answered_one {sha : ByteArray → String} {si : StepInput} {format toFil
       split at h12
       · cases h12
       · cases Option.some.inj h12
-        exact ⟨_, List.mem_of_find?_eq_some hv, by simpa using List.find?_some hv, h13⟩
+        exact ⟨_, (List.mem_filter.1 (List.mem_of_find?_eq_some hv)).1, by simpa using List.find?_some hv, h13⟩
     · cases h12
   · rw [hn] at hk; cases List.mem_singleton.1 hk; rw [r6, k1]
   · exact GoogleSql.Tree.read_stored q4
@@ -137,7 +137,7 @@ theorem answered_one {sha : ByteArray → String} {si : StepInput} {format toFil
       have u := Adapter.find_by_name _ hcons.unique
       exact Option.some.inj ((u raw d1).symm.trans ((congrArg (fun x => List.find? (fun m : Adapter.RawNode => m.name == x) _) (d2.trans r2.symm)).trans (u raw' r1)))
     have hs : raw.standsByName = true := by rw [e]; unfold Adapter.RawNode.standsByName; rw [k1]; rfl
-    exact r2 ▸ e ▸ d3 Adapter.plainObjectsPremise (by simp [Adapter.outsidePremises, hfw]) (by simp only [Adapter.RawNode.concerned, hs, beq_self_eq_true, Bool.and_self, Bool.or_true, Bool.true_or])
+    exact r2 ▸ e ▸ d3 Adapter.plainObjectsPremise (by simp [Adapter.outsidePremises, hfw]) (by simp only [Adapter.RawNode.concerned, d2, hp.real.1, hp.real.2, hs, beq_self_eq_true, Bool.and_self, Bool.or_true, Bool.true_or, Bool.not_false])
   · obtain ⟨h12, h13⟩ := h9 m hm'
     have e : GoogleSql.Tree.current m = m := by
       by_cases e : GoogleSql.Tree.current m = m

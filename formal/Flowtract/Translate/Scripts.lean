@@ -147,10 +147,28 @@ def unsaid? (tables : List Schema.Table) (s : Scope) (c : ContractDecl) : Option
             ". Add each to `inputs` if the result can depend on it; if it cannot, list it in `ignores` as (\"" ++ x.1 ++ "\", \"column\"), which the report names among what to confirm outside; or leave `same` out")
   | _, _ => none
 
+/-- 意味: 文字の並び `p` が、もう 1 つの並びのどこかに、続いて現れること。 -/
+def occurs (p : List Char) : List Char → Bool
+  | [] => p.isEmpty
+  | c :: cs => p.isPrefixOf (c :: cs) || occurs p cs
+
+theorem occurs_of {p : List Char} : ∀ {l : List Char}, p <:+: l → occurs p l = true
+  | [], h => by simp [occurs, List.infix_nil.1 h]
+  | c :: cs, h => by
+    rw [occurs, Bool.or_eq_true]
+    exact (List.infix_cons_iff.1 h).imp List.isPrefixOf_iff_prefix.2 occurs_of
+
+/-- **A call that Flowtract writes is always found**: it writes the name of the function as the contract has it, between back quotes (`Tree.quotedName`), and the text is searched for just that. The words of the
+SQL (`Adapter.calledPaths`) find the calls that the author writes in other ways too.
+
+意味: 文 `sql` が、契約 `c` の関数を呼びうること。`called` は、文の語から見つけた、呼ばれる関数の名前。 -/
+def mayCall (called : List String) (sql : String) (c : ContractDecl) : Bool :=
+  called.contains (fold c.callee.fn) || (c.effect.isSome && occurs ("`" ++ c.callee.fn ++ "`").toList sql.toList)
+
 /-- 意味: 文 `sql` が関数を呼ぶ契約のうち、同じ結果の約束に、言っていないこと（`unsaid?`）があるもの。関数の名前と、その説明。 -/
 def unsaidCall? (cs : List ContractDecl) (tables : List Schema.Table) (s : Scope) (sql : String) : Option (String × String) :=
   let called := (Adapter.calledPaths sql).map fold
-  (cs.filter fun c => called.contains (fold c.callee.fn)).findSome? fun c => (unsaid? tables s c).map (c.callee.fn, ·)
+  (cs.filter (mayCall called sql)).findSome? fun c => (unsaid? tables s c).map (c.callee.fn, ·)
 
 /-- 意味: SQL が、見える関数 `f` を指しうる、`f` と違う名前で呼ぶとき、その書かれた名前と `f` の名前。違いは、大文字と小文字か、プロジェクトの
 有無である。BigQuery は関数の名前の大文字と小文字を区別するが、解析器は区別しない。プロジェクトの無い名前が指すものは、実行するプロジェクトで決まる。一時的な関数は、違えば BigQuery が拒否するだけなので調べない。 -/
@@ -275,6 +293,10 @@ where
       let here := if t == .word "SAFE" && ts.head? == some (.sign '.') then (used.find? fun f => GoogleSql.mayName (path ts.tail) f.name).map (·.name) else none
       here.or (go ts)
 
+/-- 意味: SQL で書かれた関数 `f` を `SAFE.` 付きで呼ぶ文を断るときの説明。 -/
+def safeText (f : String) : String :=
+  "SAFE. before the function " ++ f ++ ", which is written in SQL; BigQuery does not support this either. Write SAFE. before the functions inside its body, for example SAFE_DIVIDE or SAFE.PARSE_DATE"
+
 /-- BigQuery does not allow the two CREATE statements in this order in one script (observed, 2026-12-26); the function would call one that ends with the job (`Scope.shortLived` says so of the calls that stay in the answer).
 
 意味: 残る関数を作る文 `sql` が書く呼び出しのうち、一時的な関数のもの。 -/
@@ -344,12 +366,32 @@ the text. An author's statement with the same text does the same.
 意味: 文 `it` の答え `m` のうち、文の意味として読むもの。ツールが設定から書いた文なら、`OPTIONS` を除いたもの（`Tree.undecorated`）。 -/
 def Desk.view (t : Desk) (it : GoogleSql.Tree.Script.Item) (m : Msg) : Msg := if (t.own.lookup it.whole).isSome then GoogleSql.Tree.undecorated m else m
 
-/-- 意味: 文 `it` を、答え `m` から読む（`readItem`）。ツールが設定から書いた文では、除いた部分にも、文に無いテーブルが現れないことと、クエリの列が、強制される契約の列と同じであること（`Tree.contractReasons`）を確かめる。 -/
+/-- 意味: 書かれた関数の名前から、先頭の `SAFE.` を除いたもの。`Adapter.calledPaths` の挙げる名前と同じ形になる。 -/
+def bareCall (n : String) : String := if n.toLower.startsWith "safe." then (n.drop 5).toString else n
+
+/-- **The text is searched for the calls that matter, and the syntax tree says which there are.** Before the analyzer is asked, only the text is there: which functions a statement calls decides what it is
+told (`declaredTwice?`, `miswritten?`, `usedTemplates`, `unsaidCall?`). A call that the search misses would leave those checks silent, so the answer is compared with what was found.
+
+意味: 文 `sql` の構文木（`Tree.writtenCalls`）が挙げる呼び出しのうち、`names` のどれかを指しうるのに、文字列から見つけた名前（`Adapter.calledPaths`）に無いもののために、断る理由。名前の読めない呼び出しも、見つからないものとする。`names` が空なら、無い。 -/
+def missedCalls (names : List String) (sql : String) (m : Msg) : List GoogleSql.Tree.ReadRefusal :=
+  if names.isEmpty then [] else
+  let called := Adapter.calledPaths sql
+  (GoogleSql.Tree.writtenCalls m).filterMap fun w =>
+    if w.name.all fun x => names.any (GoogleSql.mayName (bareCall x)) && !called.contains (bareCall x) then
+      some (.value "script" "a call" ("a call of " ++ w.name.getD "a function without a readable name" ++ " that is not written as a name with the bracket directly after it")
+        "the name of the function, and then its arguments in brackets, as in project.dataset.name(…)")
+    else none
+
+/-- 意味: 文 `it` を、答え `m` から読む（`readItem`）。ツールが設定から書いた文では、除いた部分にも、文に無いテーブルが現れないことと、クエリの列が、強制される契約の列と同じであること（`Tree.contractReasons`）を確かめる。どの文でも、文の前に見える関数か契約の関数の呼び出しが、文字列から漏れなく見つかっていることを確かめる（`missedCalls`）。 -/
 def Desk.reads (t : Desk) (s : Scope) (it : GoogleSql.Tree.Script.Item) (m : Msg) : GoogleSql.Tree.V (List Command × Scope) :=
-  GoogleSql.Tree.withReasons (if (t.own.lookup it.whole).isSome then GoogleSql.Tree.tableReasons it.sql m ++ GoogleSql.Tree.contractReasons m else []) (readItem t.env s it (t.view it m))
+  GoogleSql.Tree.withReasons (if (t.own.lookup it.whole).isSome then GoogleSql.Tree.tableReasons it.sql m ++ GoogleSql.Tree.contractReasons m else []) <|
+    GoogleSql.Tree.withReasons (missedCalls (s.callable ++ t.contracts.map (·.callee.fn)) (widened s it).sql (t.view it m)) (readItem t.env s it (t.view it m))
 
 theorem Desk.reads_item {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
-    readItem t.env s it (t.view it m) = .ok x := (GoogleSql.Tree.withReasons_ok.1 h).2
+    readItem t.env s it (t.view it m) = .ok x := (GoogleSql.Tree.withReasons_ok.1 (GoogleSql.Tree.withReasons_ok.1 h).2).2
+
+theorem Desk.reads_calls {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
+    missedCalls (s.callable ++ t.contracts.map (·.callee.fn)) (widened s it).sql (t.view it m) = [] := (GoogleSql.Tree.withReasons_ok.1 (GoogleSql.Tree.withReasons_ok.1 h).2).1
 
 theorem Desk.reads_ok {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
     (widened s it).read t.env s (t.view it m) = .ok x := readItem_ok (Desk.reads_item h)
@@ -366,7 +408,8 @@ theorem Desk.reads_ok {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem Desk.reads_tables {t : Desk} {s : Scope} {it : GoogleSql.Tree.Script.Item} {m : Msg} {x : List Command × Scope} (h : t.reads s it m = .ok x) :
     ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed it.sql m c := by
-  obtain ⟨h1, h2⟩ := GoogleSql.Tree.withReasons_ok.1 h
+  have h1 := (GoogleSql.Tree.withReasons_ok.1 h).1
+  have h2 := Desk.reads_item h
   unfold Desk.view at h2
   split at h2
   · rename_i ho; rw [ite_eq_left ho] at h1; exact GoogleSql.Tree.tables_ok (List.append_eq_nil_iff.1 h1).1
@@ -381,7 +424,7 @@ def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Scrip
   let used := usedTemplates s it.sql
   let text := (widened s it).sql
   match safeCall? used text, shortLived? s it.sql with
-  | some f, _ => stopUnsupported t.node "SQL" ("SAFE. before the function " ++ f ++ ", which is written in SQL; BigQuery does not support this either. Write SAFE. before the functions inside its body, for example SAFE_DIVIDE or SAFE.PARSE_DATE")
+  | some f, _ => stopUnsupported t.node "SQL" (safeText f)
   | none, some f => stopUnsupported t.node "CREATE FUNCTION" ("a call of the temporary function " ++ f ++ " in the body of a function that stays, which BigQuery does not allow in this order; let the body call functions that stay")
   | none, none =>
   match declaredTwice? t.contracts s text, miswritten? s text with
@@ -440,7 +483,7 @@ theorem statement_text {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.S
 
 題名: 同じ結果を約束する契約の関数を呼ぶ文では、処理が読むテーブルの列のどれもが、契約の関数に渡す列か、作者が結果に影響しないと名前を挙げた列である。挙げられるのは、読むテーブルに在り、渡していない列だけであり、約束は列を番号で選ばない
 
-述べていないこと: 宣言に無い疑似列。それが結果に影響しないことは、外部で確認する前提（`ignoredAsk`）に入る。
+述べていないこと: 宣言に無い疑似列。それが結果に影響しないことは、外部で確認する前提（`ignoredAsk`）に入る。Flowtract が CALL と EXECUTE IMMEDIATE の代わりに書く呼び出しのどれもが、ここで言う呼び出しであることは、`effects_columns` が述べる。
 
 変数:
 * `t` — 解析の状況
@@ -455,7 +498,7 @@ theorem statement_text {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.S
 * `named` — 契約の関数に渡す、そのテーブルの列
 * `cols` — そのテーブルの列のすべて -/
 theorem statement_columns {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.Script.Item} {r : Request} (h : t.statement j k s it = .ok r)
-    {c : ContractDecl} (hc : c ∈ t.contracts) (hcall : fold c.callee.fn ∈ (Adapter.calledPaths (widened s it).sql).map fold)
+    {c : ContractDecl} (hc : c ∈ t.contracts) (hcall : fold c.callee.fn ∈ (Adapter.calledPaths (widened s it).sql).map fold ∨ ("`" ++ c.callee.fn ++ "`").toList <:+: it.sql.toList)
     {e : GoogleSql.Core.OutsideEffect} {p : GoogleSql.Core.Same} (he : c.effect = some e) (hp : c.same = some p) :
     p.columns = none ∧ (∀ x ∈ e.ignores, x.1 ∈ e.reads) ∧
       ∀ n named, (n, named) ∈ c.readParts e → ∃ cols, columnsSeen t.tables s n = some cols ∧
@@ -474,7 +517,11 @@ theorem statement_columns {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tre
     · cases h
     · assumption
   have hu : unsaid? t.tables s c = none := by
-    have := List.findSome?_eq_none_iff.1 hu c (List.mem_filter.2 ⟨hc, List.contains_iff_mem.2 hcall⟩)
+    have := List.findSome?_eq_none_iff.1 hu c (List.mem_filter.2 ⟨hc, by
+      rw [mayCall, Bool.or_eq_true, Bool.and_eq_true]
+      refine hcall.imp List.contains_iff_mem.2 fun hi => ⟨by rw [he]; rfl, occurs_of (hi.trans ?_)⟩
+      rw [show (widened s it).sql = it.sql ++ withBodies "" (usedTemplates s it.sql) from withBodies_split _ _, String.toList_append]
+      exact (List.prefix_append _ _).isInfix⟩)
     simpa using this
   unfold unsaid? at hu
   rw [he, hp] at hu
@@ -505,6 +552,32 @@ theorem statement_columns {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tre
       exact ⟨x, hx, hxy, fun z hz hs => by simpa [hs] using List.any_eq_false.1 hx' z hz⟩
   · cases h3
   · cases h3
+
+/-- **What is written for a CALL or a text is among the calls that are examined.** With `step_effects`, which says that every such processing of a delivered translation is replaced so (`Tree.Declares`), no declared
+effect escapes the check of `unsaid?`.
+
+題名: 手続きの呼び出しや EXECUTE IMMEDIATE の代わりに書いた文の並びには、処理について宣言した契約のどれについても、その関数を呼ぶ文がある。その文を読んだなら、同じ結果の約束がある契約の、処理が読むテーブルの列は、どれも渡したか、影響しないと名前を挙げたものである
+
+変数:
+* `t` — 解析の状況
+* `own` — 書き直した文の並び
+* `what`、`statement` — 文の種類と、処理
+* `exprs` — 引数の式
+* `variable?`、`all` — 結果を受け取る変数
+* `c` — 契約
+* `e` — 契約の述べる効果
+* `p` — 同じ引数に同じ結果を返すという約束 -/
+theorem effects_columns {t : Desk} {own : List GoogleSql.Tree.Script.Item} {what statement : String} {exprs : List String} {variable? : Nat → Option String} {all : Option (List String)}
+    (h : GoogleSql.Tree.Declares t.served own what statement exprs variable? all) {c : ContractDecl} (hc : c ∈ t.contracts) {e : GoogleSql.Core.OutsideEffect} {p : GoogleSql.Core.Same}
+    (he : c.effect = some e) (hs : e.statement = statement) (hp : c.same = some p) :
+    ∃ it ∈ own, ∀ (j k : Nat) (s : Scope) (r : Request), t.statement j k s it = .ok r → ∀ n named, (n, named) ∈ c.readParts e → ∃ cols, columnsSeen t.tables s n = some cols ∧
+      ∀ x ∈ cols, (∃ y ∈ named, GoogleSql.Tree.sameColumn x y) ∨ ∃ y, (n, y) ∈ e.ignores ∧ GoogleSql.Tree.sameColumn x y := by
+  obtain ⟨v, hv, h1, h2⟩ : ∃ v, c.served? = some v ∧ v.effect = e ∧ v.fn = c.callee.fn := by
+    unfold ContractDecl.served?; rw [he]; exact ⟨_, rfl, rfl, rfl⟩
+  obtain ⟨it, hit, hn⟩ := h.called (List.mem_filterMap.2 ⟨c, hc, hv⟩) (by rw [h1, hs])
+  refine ⟨it, hit, fun j k s r hr n named hm => ?_⟩
+  obtain ⟨cols, h3, h4, -⟩ := (statement_columns hr hc (.inr (h2 ▸ hn)) he hp).2.2 n named hm
+  exact ⟨cols, h3, h4⟩
 
 /-! ## The replay -/
 

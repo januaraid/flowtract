@@ -69,11 +69,64 @@ theorem listed {α : Type} (F : String → Option α) : ∀ l : List String, ∃
         · subst hn; simp [e]
         · simp [hn, beq_false_of_ne hn]⟩
 
-theorem begins_some {f : Store} (h : f.Few) (t : Nat) : ∃ m, Begins f t m := by
+/-- 意味: テーブルとビューの名前が、限りのある数であること。 -/
+def Store.Short (s : Store) : Prop := ∃ l : List String, ∀ n, (s (.table n)).isSome = true → n ∈ l
+
+theorem Store.short_none : Store.none.Short := ⟨[], fun _ h => by simp [Store.none] at h⟩
+
+theorem Store.Short.over {a b : Store} : a.Short → b.Short → (a.over b).Short := fun ⟨l, h⟩ ⟨l', h'⟩ =>
+  ⟨l ++ l', fun n hn => by
+    unfold Store.over at hn
+    cases e : a (.table n) with
+    | none => rw [e] at hn; exact List.mem_append_right _ (h' n hn)
+    | some _ => exact List.mem_append_left _ (h n (by rw [e]; rfl))⟩
+
+theorem Store.Short.put {s : Store} : s.Short → ∀ (n : String) (t : Option Thing), (s.put (.table n) t).Short := fun ⟨l, h⟩ n t =>
+  ⟨n :: l, fun x hx => by
+    by_cases e : x = n
+    · exact e ▸ .head _
+    · exact .tail _ (h x (by simpa [Store.put, e] using hx))⟩
+
+theorem written_short (C : String → Columns) (st : State) : (written C st).Short := ⟨st.map (·.1), fun n h => by
+  unfold written at h
+  dsimp only at h
+  split at h
+  · cases e : st.lookup n with
+    | none => rw [e] at h; cases h
+    | some _ => exact lookup_mem e
+  · cases h⟩
+
+theorem routines_short (f : Store) (m : Memory) : (routines f m).Short := ⟨[], fun _ h => by simp [routines] at h⟩
+
+theorem Store.Short.rest {s : Store} : s.Short → s.rest.Short := fun ⟨l, h⟩ => ⟨l, fun n hn => h n (by
+  unfold Store.rest at hn
+  dsimp only at hn
+  split at hn
+  · cases hn
+  · exact hn)⟩
+
+theorem Store.Few.rest {s : Store} : s.Few → s.rest.Few := id
+
+theorem held_some {w : Store} {n : String} (h : (w.held n).isSome = true) : (w (.table n)).isSome = true := by
+  unfold Store.held at h
+  split at h
+  · cases e : w (.table n) with
+    | none => rw [e] at h; cases h
+    | some _ => rfl
+  · cases h
+
+theorem begins_some {f w : Store} (h : f.Few) (hw : w.Short) (t : Nat) : ∃ m, Begins f w t m := by
   obtain ⟨l, h⟩ := h
+  obtain ⟨lt, hw⟩ := hw
+  obtain ⟨T, hT⟩ := listed w.held lt
   obtain ⟨g, hg⟩ := listed (fun n => match f (.function n) with | some (some (.function d)) => some d | _ => none) l
   obtain ⟨p, hp⟩ := listed (fun n => match f (.procedure n) with | some (some (.procedure d)) => some d | _ => none) l
-  refine ⟨{ funs := g, procs := p, now := t }, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun n d => ?_, fun n d => ?_⟩
+  refine ⟨{ tables := T, funs := g, procs := p, now := t }, rfl, fun n => ?_, rfl, rfl, rfl, rfl, rfl, fun n d => ?_, fun n d => ?_⟩
+  · show T.lookup n = _
+    rw [hT]
+    split
+    · rfl
+    · next hn => exact (Option.not_isSome_iff_eq_none.1 fun h' => hn (hw n (held_some h'))).symm
   · show g.lookup n = _ ↔ _
     rw [hg]
     constructor
@@ -139,16 +192,15 @@ theorem job_some (f : Store) (j : Nat) : ∀ (cs : List Act) (a : Nat) (w : Stor
     exact ⟨_, _, .stops ho' (fun m' => ⟨fun e => h1 ⟨m', e⟩, fun e => h2 ⟨m', e⟩⟩) fun e => h (e ▸ ho)⟩
   | .view n q :: cs, a, w, K, m => by
     by_cases h : m.saved = none
-    · obtain ⟨C, hC⟩ := keeps_some m K
-      obtain ⟨r, S, hr⟩ := job_some f j cs (a + 1) _ _ _
-      exact ⟨r, S, .view (q := q) (n := n) h .refl hC hr⟩
+    · obtain ⟨r, S, hr⟩ := job_some f j cs (a + 1) _ _ _
+      exact ⟨r, S, .view (q := q) (n := n) h .refl hr⟩
     · exact ⟨_, _, .open (Option.isSome_iff_ne_none.2 h) nofun⟩
   | .drop v n :: cs, a, w, K, m => by
     by_cases h : m.saved = none
-    · obtain ⟨C, hC⟩ := keeps_some m K
+    · obtain ⟨C, -⟩ := keeps_some m K
       by_cases hv : if v then ¬ (((written C m.tables).over w).over (finds m.now)).isTable n else ¬ (((written C m.tables).over w).over (finds m.now)).isView n
       · obtain ⟨r, S, hr⟩ := job_some f j cs (a + 1) _ _ _
-        exact ⟨r, S, .drop h .refl hC hv hr⟩
+        exact ⟨r, S, .drop (C := C) h .refl hv hr⟩
       · refine ⟨_, _, .other (C := C) (Nat.le_refl m.now) ?_ ?_⟩
         · cases v
           · obtain ⟨_, e⟩ := Classical.not_not.1 hv; rw [e]; nofun
@@ -164,7 +216,15 @@ theorem Job.few {f w : Store} {j a K m cs l i S} (hw : w.Few) (h : Job s k clock
   | done | returned => cases e; exact (written_few _ _).over ((routines_few _ _).over hw)
   | next _ _ _ ih => exact ih hw e
   | stops | endless | clash | kind | other | «open» => cases e
-  | view _ _ _ _ ih | drop _ _ _ _ _ ih => exact ih (((written_few _ _).over hw).put _ _) e
+  | view _ _ _ ih | drop _ _ _ _ ih => exact ih (hw.put _ _) e
+
+theorem Job.short {f w : Store} {j a K m cs l i S} (hw : w.Short) (h : Job s k clock finds f j a w K m cs (some (l, i)) S) : l.Short := by
+  generalize e : some (l, i) = r at h
+  induction h with
+  | done | returned => cases e; exact (written_short _ _).over ((routines_short _ _).over hw)
+  | next _ _ _ ih => exact ih hw e
+  | stops | endless | clash | kind | other | «open» => cases e
+  | view _ _ _ ih | drop _ _ _ _ ih => exact ih (hw.put _ _) e
 
 /-- Whatever stands in the warehouse, a tool that looks at it sees something that fits. -/
 theorem sight_some (s : Store) : ∃ x : Sight, x.Fits s := by
@@ -176,26 +236,26 @@ theorem sight_some (s : Store) : ∃ x : Sight, x.Fits s := by
     | none => simp [e]
     | some t => cases t <;> simp [e]
 
-theorem jobs_some (hf : ∀ i, (finds i).Few) : ∀ (p : Sending) (n : Nat) (w : Store) (t : Nat), w.Few → ∃ r S, Jobs s k clock finds n w t p r S
-  | .done, _, _, _, _ => ⟨_, _, .nil⟩
-  | .stop, _, _, _, _ => ⟨_, _, .stop⟩
-  | .look next, n, w, t, hw => by
+theorem jobs_some (hf : ∀ i, (finds i).Few) : ∀ (p : Sending) (n : Nat) (w : Store) (t : Nat), w.Few → w.Short → ∃ r S, Jobs s k clock finds n w t p r S
+  | .done, _, _, _, _, _ => ⟨_, _, .nil⟩
+  | .stop, _, _, _, _, _ => ⟨_, _, .stop⟩
+  | .look next, n, w, t, hw, hw' => by
     obtain ⟨x, hx⟩ := sight_some (w.over (finds t))
-    obtain ⟨r, S, h⟩ := jobs_some hf (next x) n w t hw
+    obtain ⟨r, S, h⟩ := jobs_some hf (next x) n w t hw hw'
     exact ⟨r, S, .look (Nat.le_refl t) hx h⟩
-  | .job ls next, n, w, t, hw => by
+  | .job ls next, n, w, t, hw, hw' => by
     cases e : actsOf ls with
     | none => exact ⟨_, .none, .mute e nofun⟩
     | some as =>
-      obtain ⟨m, hm⟩ := begins_some (hw.over (hf t)) t
-      obtain ⟨r, S, hr⟩ := job_some (s := s) (k := k) (clock := clock) (finds := finds) (w.over (finds t)) n as 0 w (fun _ => none) m
+      obtain ⟨m, hm⟩ := begins_some (hw.over (hf t)) hw' t
+      obtain ⟨r, S, hr⟩ := job_some (s := s) (k := k) (clock := clock) (finds := finds) (w.over (finds t)) n as 0 w.rest w.columns m
       cases r with
       | none => exact ⟨_, _, .stops e hm hr⟩
       | some x =>
-        obtain ⟨r, S', h⟩ := jobs_some hf next (n + 1) x.1 x.2 (hr.few hw)
+        obtain ⟨r, S', h⟩ := jobs_some hf next (n + 1) x.1 x.2 (hr.few hw.rest) (hr.short hw'.rest)
         exact ⟨r, _, .cons e hm hr h⟩
-  | .delete m next, n, w, t, hw => by
-    obtain ⟨r, S, h⟩ := jobs_some hf next n _ t (hw.put _ _)
+  | .delete m next, n, w, t, hw, hw' => by
+    obtain ⟨r, S, h⟩ := jobs_some hf next n _ t (hw.put _ _) (hw'.put _ _)
     exact ⟨r, S, .deleted (Nat.le_refl t) h⟩
 
 theorem Jobs.few {w : Store} {j t p l i S} (hw : w.Few) (h : Jobs s k clock finds j w t p (some (l, i)) S) : l.Few := by
@@ -203,12 +263,12 @@ theorem Jobs.few {w : Store} {j t p l i S} (hw : w.Few) (h : Jobs s k clock find
   induction h with
   | nil => cases e; exact hw
   | look _ _ _ ih => exact ih hw e
-  | cons _ _ h _ ih => exact ih (h.few hw) e
+  | cons _ _ h _ ih => exact ih (h.few hw.rest) e
   | deleted _ _ ih => exact ih (hw.put _ _) e
   | stop | stops | mute | refused => cases e
 
 theorem did_some (s : Site) (look : Look) (n : Node) (c : Course) (hf : ∀ i, (c.finds i).Few) : ∃ o S, n.Did s look { c with stood := S } o :=
-  jobs_some hf _ _ _ _ Store.few_none
+  jobs_some hf _ _ _ _ Store.few_none Store.short_none
 
 /-- What a node sends has a course, whatever the tool sees. -/
 theorem Sending.path_some : ∀ p : Sending, ∃ js, p.Path js

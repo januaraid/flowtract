@@ -72,10 +72,10 @@ s_page_module() {
 s_tables() {
   # The two tables built into `flowtract`: the modules that compare them are not built again after an edit of a
   # table alone (lake does not see it), so they are written once more here and compared. So are the steps in CHANGELOG.md
-  # and the table of docs/script-forms.md.
+  # the table of docs/script-forms.md and the contracts shown in docs/external-contracts.md.
   rm -rf "$OUT/tables"; mkdir -p "$OUT/tables/Flowtract/Provision" "$OUT/tables/Flowtract/Help"
   lake env lean --run scripts/WriteTables.lean "$OUT/tables/" || return 1
-  cmp "$OUT/tables/Flowtract/Provision/Table.json" Flowtract/Provision/Table.json && cmp "$OUT/tables/Flowtract/Help/Table.json" Flowtract/Help/Table.json && tr -d '\r' < ../CHANGELOG.md | cmp "$OUT/tables/CHANGELOG.md" - && tr -d '\r' < ../docs/script-forms.md | cmp "$OUT/tables/script-forms.md" - && echo "the two tables, the steps in CHANGELOG.md and the table of docs/script-forms.md are those of the definitions"
+  cmp "$OUT/tables/Flowtract/Provision/Table.json" Flowtract/Provision/Table.json && cmp "$OUT/tables/Flowtract/Help/Table.json" Flowtract/Help/Table.json && tr -d '\r' < ../CHANGELOG.md | cmp "$OUT/tables/CHANGELOG.md" - && tr -d '\r' < ../docs/script-forms.md | cmp "$OUT/tables/script-forms.md" - && tr -d '\r' < ../docs/external-contracts.md | cmp "$OUT/tables/external-contracts.md" - && echo "the two tables, the steps in CHANGELOG.md, the table of docs/script-forms.md and the contracts of docs/external-contracts.md are those of the definitions"
 }
 s_leanchecker() { lake env leanchecker --fresh Flowtract && echo "leanchecker --fresh Flowtract: exit 0"; }
 s_nanoda() {

@@ -205,8 +205,8 @@ def statedRows (l : Kernel.Loaded) (n : Name) : Option Verify.WitnessRows := do
 /-- The state of the re-check: the environment re-checked so far. -/
 structure Checked where
   env : Environment
-  /-- What the walks for axioms already know of `env`. -/
-  refs : Kernel.Refs := {}
+  /-- What the walks for axioms already read of `env`. -/
+  known : Verify.Known := {}
 
 /-- Adds to the re-checked environment the declarations outside the Lean distribution that
 the constants `names` reach and that are not in it yet, and then the declarations `extra`.
@@ -282,7 +282,7 @@ def theoremFact (l : Kernel.Loaded) (x : Digest.Tables) (t : Kernel.Terms) (name
     (g : Verify.GoalTerm) (data : Option Expr := none)
     (rows : Option Verify.WitnessRows := none) : StateT Checked IO Verify.TheoremFact := do
   let absent : Verify.TheoremFact :=
-    { name, present := false, digest := "", goal := g, typeMatches := .no, replayed := .no, axioms := [] }
+    { name, present := false, digest := "", goal := g, typeMatches := .no, replayed := .no, axioms := none }
   if !l.env.contains name then return absent
   let cur := (← get).env
   let data := data.getD t.tree
@@ -294,14 +294,18 @@ def theoremFact (l : Kernel.Loaded) (x : Digest.Tables) (t : Kernel.Terms) (name
   let digest := x.digest [name.toString]
   match ← Kernel.replay cur todo with
   | .ok env =>
-    let refs ← modifyGet fun c => (c.refs, { c with refs := {} })
-    let (axioms, refs) := Kernel.axiomsOf env name refs
-    set ({ env, refs } : Checked)
+    let known ← modifyGet fun c => (c.known, { c with known := {} })
+    let (axioms, known) := match Kernel.axiomsOf env name known with
+      | some (axioms, known) => (some axioms, known)
+      | none => (none, {})
+    set ({ env, known } : Checked)
     return { name, present := true, digest := digest.getD "", goal := g
              typeMatches := if env.contains name then Kernel.proves env bridge goal else .no
              replayed := if !env.contains name then .no
                else if digest.isNone then
                  .failed ("the content identity of the theorem " ++ name.toString ++ " could not be computed")
+               else if axioms.isNone then
+                 .failed ("the axioms that " ++ name.toString ++ " rests on could not be listed: it reaches a constant that the re-checked environment does not have, or the walk through its constants did not end within its bound")
                else .yes
              axioms }
   | .error message =>
@@ -312,7 +316,7 @@ def theoremFact (l : Kernel.Loaded) (x : Digest.Tables) (t : Kernel.Terms) (name
                  .failed ("the kernel gave no answer for " ++ name.toString ++ ": " ++
                    (message.splitOn "\n").getLast!)
                else .no
-             axioms := (Kernel.axiomsOf l.env name).1 }
+             axioms := (Kernel.axiomsOf l.env name).map (·.1) }
 
 /-- The fact of a satisfiability theorem, and what it shows about the rows of the input tables as far as
 the kernel accepts it (`Verify.certShown`). -/
@@ -354,7 +358,7 @@ def facts (l : Kernel.Loaded) (base : Environment) (x : Digest.Tables) (t : Kern
           let proof ← theoremFact l x t e.proof want.proof (cx.map fun d => quoteTree d.toTree)
           let none' : Verify.TheoremFact :=
             { name := e.witness, present := false, digest := "", goal := want.witness
-              typeMatches := .no, replayed := .no, axioms := [] }
+              typeMatches := .no, replayed := .no, axioms := none }
           return some { proof, witness := none', usedWitness := none, counterexample := cx, unread := match read with | .ok _ => "" | .error m => m }
         let proof ← theoremFact l x t e.proof want.proof
         let (witness, witnessRows) ← witnessFact l x t e.witness want.witness

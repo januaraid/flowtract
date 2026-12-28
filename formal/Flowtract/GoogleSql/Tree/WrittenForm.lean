@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Again
+import Flowtract.GoogleSql.Tree.WrittenRow
 
 /-!
 # Flowtract.GoogleSql.Tree.WrittenForm — what the written form of a statement says about two behaviours that no document settles
@@ -44,7 +45,7 @@ structure NamedForm where
 /-- 意味: 出力の列が `cols` である問い合わせの書き方を、名前で読むときのもの。 -/
 def WrittenForm.named (f : WrittenForm) (cols : List Col) : NamedForm := ⟨f, (cols.zipIdx.filter fun c => f.cols.contains c.1.id).map (·.2)⟩
 
-/-- 意味: 名前 `n` の問い合わせを、位置 `is` の列を `cs` として読む走査の書き方。どこかの中のこと（`folds`、`again`）は、その問い合わせの所で数えてあるが、ここでも数える。 -/
+/-- 意味: 名前 `n` の問い合わせを、位置 `is` の列を `cs` として読む走査の書き方。どこかの中のこと（`folds`、`again`）は、`WITH` の句の所でも数えてあるが、ここでも数える。ビューのものは、ここで数える。 -/
 def NamedForm.read (n : NamedForm) (cs : List Col) (is : List Nat) : WrittenForm :=
   { n.form with cols := ((cs.zip is).filter fun c => n.places.contains c.2).map (·.1.id) }
 
@@ -64,11 +65,11 @@ def ExprForm.or (a b : ExprForm) : ExprForm := ⟨a.loose || b.loose, b.row, a.f
 /-- 意味: 名前が `names` のどれかである、組み込みの関数。 -/
 def Fn.among (f : Fn) (names : List String) : Bool := names.any fun n => f.name == "GoogleSQL:" ++ n
 
-/-- Counting and comparing do not fail. A sum can overflow, and no page lists the errors of the others, so they count as failing.
+/-- Counting and comparing do not fail. A sum can overflow, and no page lists the errors of the others, so they count as failing. MAX_BY and MIN_BY do not occur in the tree: they are read as ANY_VALUE with HAVING (`Agg.byRead`).
 
 意味: 集約関数が、ある行の並びの上で失敗しうること。 -/
 def Fn.aggFails (f : Fn) : Bool :=
-  !f.among ["$count_star", "count", "countif", "min", "max", "max_by", "min_by", "any_value", "array_agg", "array_concat_agg", "logical_and", "logical_or", "approx_count_distinct"]
+  !f.among ["$count_star", "count", "countif", "min", "max", "any_value", "array_agg", "array_concat_agg", "logical_and", "logical_or", "approx_count_distinct"]
 
 /-- The value of these functions rests on the values alone, not on the order in which an engine meets the rows. Among equal values of FLOAT64 (0 and -0) and of INTERVAL (a month and 30 days) MIN and MAX may give either, and a sum of FLOAT64 depends on the order.
 
@@ -86,10 +87,13 @@ def Fn.rankSettled (f : Fn) : Bool := f.among ["rank", "dense_rank", "percent_ra
 def Fn.placed (f : Fn) : Bool :=
   f.rankSettled || f.among ["row_number", "ntile", "lag", "lead", "first_value", "last_value", "nth_value", "percentile_cont", "percentile_disc"]
 
-/-- NTILE, NTH_VALUE and the percentiles refuse some numbers, and LAG and LEAD refuse a negative distance. A number that is written can still be refused on a row the function is not given only.
+/-- NTILE, NTH_VALUE, the percentiles, LAG and LEAD refuse some numbers. A number that is written and accepted is accepted on every row, so `LAG(x, 1)` does not count and `LAG(x, n)` does. Which numbers are refused is said by the meaning of the function (`Core.PosFn.fits`); a call without a meaning counts.
 
-意味: 位置で決まる窓関数が、`n` 個の引数で、ある行の上で失敗しうること。 -/
-def Fn.placeFails (f : Fn) (n : Nat) : Bool := f.among ["ntile", "nth_value", "percentile_cont", "percentile_disc"] || (f.among ["lag", "lead"] && decide (2 ≤ n))
+意味: 位置で決まる窓関数が、結果の型 `t`、NULL の扱い `nulls`、書かれた引数 `as` で、ある行の上で失敗しうること。 -/
+def Fn.placeFails (f : Fn) (t : Ty) (nulls : String) (as : List Expr) : Bool :=
+  match t.sql?.bind (posOf f.name · nulls) with
+  | some p => !p.fits (writtenRow as)
+  | none => true
 
 /-- 意味: 窓の範囲が、区画の全体であること。 -/
 def wholeFrame : Option (String × Bound × Bound) → Bool
@@ -160,11 +164,11 @@ def Calls.form (E : FormEnv) (L : List ColId) (row : Bool) : List Agg → ExprFo
 /-- 意味: 同じ区画と順序を使う窓関数の並びの書き方。`keys` は、区画か順序の列の値が変わりうること。 -/
 def Wins.form (E : FormEnv) (L : List ColId) (row keys : Bool) : List (Col × Win) → ExprForm × List ColId
   | [] => ({ row := row }, [])
-  | (c, .mk f t as d _ frame) :: rest =>
+  | (c, .mk f t as d nulls frame) :: rest =>
     let x := Exprs.form E L row as
     let y := Wins.form E L x.row keys rest
     let settled := if f.placed then f.rankSettled else (f.aggSettled t && !d && (wholeFrame frame || frame.any (·.1 == "RANGE"))) || E.same f
-    ({ x.or y.1 with folds := x.folds || y.1.folds || (if f.placed then f.placeFails as.length else f.aggFails) }, if x.loose || keys || !settled then c.id :: y.2 else y.2)
+    ({ x.or y.1 with folds := x.folds || y.1.folds || (if f.placed then f.placeFails t nulls as else f.aggFails) }, if x.loose || keys || !settled then c.id :: y.2 else y.2)
 def Groups.form (E : FormEnv) (L : List ColId) (row : Bool) : List WinGroup → ExprForm × List ColId
   | [] => ({ row := row }, [])
   | .mk p o fs :: rest =>
@@ -236,7 +240,11 @@ def Scan.form (E : FormEnv) (L : List ColId) : Scan → WrittenForm
     { folds := x.folds || a.folds || e.folds, rows := x.rows || a.loose || e.loose, cols := own ++ x.cols
       again := x.again || a.again || e.again || (i.isSome && x.loose (h.ids ++ (on.map fun p => p.around.map (·.1.id)).getD [])) }
   | .grouping _ _ _ _ _ _ b | .keyed _ _ b => b.form E L
-  | .withs _ es q => q.form { E with names := Entries.form E es } L
+  -- a query of the clause counts also where nobody reads it, so that what is said of the clause does not rest on who does
+  | .withs _ es q =>
+    let ns := Entries.form E es
+    let x := q.form { E with names := ns } L
+    { x with folds := x.folds || ns.any (·.2.form.folds) }
   | .recursive h b st =>
     let x := Inputs.form E L h.cols b; let y := Inputs.form E L h.cols st
     { folds := x.folds || y.folds, rows := x.rows || y.rows || !x.cols.isEmpty || !y.cols.isEmpty, again := x.again || y.again }

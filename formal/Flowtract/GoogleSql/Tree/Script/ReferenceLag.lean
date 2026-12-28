@@ -121,8 +121,8 @@ theorem Level.lag {m : Memory} {u u0 : State × Nat} (h : Level W S P wr Γ m u0
 * `s` — まだ消えていない状態
 * `s0` — 消えた後の状態
 * `o` — 書かれたものの終わり方 -/
-theorem Meets.lag {f : Flow α} {s s0 : State × Nat} {o : Outcome} (h : Meets (Level W S P wr Γ) (readsAny Can (W.Off P) R E S) f s0 o) (hl : Lags (W.Off P) s s0) :
-    Meets (Level W S P wr Γ) (readsAny Can (W.Off P) R E S) f s o :=
+theorem Meets.lag {f : Flow α} {s s0 : State × Nat} {o : Outcome} {z : Prop} (h : Meets z (Level W S P wr Γ) (readsAny Can (W.Off P) R E S) f s0 o) (hl : Lags (W.Off P) s s0) :
+    Meets z (Level W S P wr Γ) (readsAny Can (W.Off P) R E S) f s o :=
   ⟨fun t e => (h.1 t e).imp (fun ⟨_, h1, h2⟩ => (ends_lag_on World.Off.grows hl h1).imp fun _ h3 => ⟨h3.1, h2.lag h3.2⟩) fun ⟨_, h1⟩ => ends_lag_fail World.Off.grows hl h1, fun ho => (h.2 ho).elim fun _ h1 => ends_lag_fail World.Off.grows hl h1⟩
 
 /-- **A state without a lag**, at a later time.

@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.ByName
+import Flowtract.Schema.Earlier
 
 /-!
 # Flowtract.GoogleSql.Tree.Named — a call names exactly the function and the model that were declared
@@ -341,16 +342,19 @@ def tableCandidates (sql : String) (m c : Msg) : Option (List WrittenName × Lis
 
 /-- **The table is written as it is named.**
 
-意味: 答えが述べるテーブルの名前が、大文字と小文字の区別も含めて同じに、文 `sql` のその所（`tableCandidates`）に書かれていて、その所のほかの名前は、どれも、それと大文字と小文字だけの違いではないこと。
-その所に、知らない種類の節は無い。 -/
+意味: 答えが述べるテーブルの名前 `n` か、`n` が、前までの実行が残した内容か、順序の決まっていない読み取りが見る内容の名前（例: `p.d.t (before)`）なら、もとのテーブルの名前（`p.d.t`）が、大文字と小文字の区別も含めて同じに、
+文 `sql` のその所（`tableCandidates`）に書かれていて、その所のほかの名前は、どれも、それと大文字と小文字だけの違いではないこと。その所に、知らない種類の節は無い。解析器がそのような名前で答えるのは、その内容を読むノードの文だけである。 -/
 def TableNamed (sql : String) (m c : Msg) : Prop :=
-  ∃ n ws, tableNamed c = some n ∧ tableCandidates sql m c = some (ws, []) ∧ (∃ w ∈ ws, w.name = some n) ∧ ∀ w ∈ ws, NotConfused n w
+  ∃ n ws, tableNamed c = some n ∧ tableCandidates sql m c = some (ws, []) ∧ ∃ s, (s = n ∨ s = Adapter.pastTable n) ∧ (∃ w ∈ ws, w.name = some s) ∧ ∀ w ∈ ws, NotConfused s w
+
+/-- 意味: 書かれた名前の一覧 `ws` に、名前 `s` があり、ほかのどれも `s` と大文字と小文字だけの違いではないこと。 -/
+def writtenAs (ws : List WrittenName) (s : String) : Bool := (ws.any fun w => w.name = some s) && ws.all (notConfused s)
 
 /-- 意味: 1 つのテーブルを、名前の書き方のために断る理由。 -/
 def tableReason (found : Option (List WrittenName × List String)) (c : Msg) : List ReadRefusal := match tableNamed c with
   | none => [.written none ""]
   | some n => match found with
-    | some (ws, []) => if (ws.any fun w => w.name = some n) && ws.all (notConfused n) then [] else [.written ((ws.find? (!notConfused n ·)).bind (·.name)) n]
+    | some (ws, []) => if writtenAs ws n || writtenAs ws (Adapter.pastTable n) then [] else [.written ((ws.find? (!notConfused (Adapter.pastTable n) ·)).bind (·.name)) n]
     | _ => [.written none n]
 
 /-- 意味: 文を、テーブルの名前の書き方のために断る理由。 -/
@@ -359,8 +363,8 @@ def tableReasons (sql : String) (m : Msg) : List ReadRefusal :=
   (tablesOf m).flatMap fun c => tableReason (candidatesAmong k.tables k.likes k.unknown sql c) c
 
 theorem tableReason_nil {sql : String} {m c : Msg} : tableReason (tableCandidates sql m c) c = [] ↔ TableNamed sql m c := by
-  have hb {n : String} {ws : List WrittenName} : ((ws.any fun w => w.name = some n) && ws.all (notConfused n)) = true ↔ (∃ w ∈ ws, w.name = some n) ∧ ∀ w ∈ ws, NotConfused n w := by
-    simp only [Bool.and_eq_true, List.any_eq_true, List.all_eq_true, decide_eq_true_eq, notConfused_iff]
+  have hb {n : String} {ws : List WrittenName} : writtenAs ws n = true ↔ (∃ w ∈ ws, w.name = some n) ∧ ∀ w ∈ ws, NotConfused n w := by
+    simp only [writtenAs, Bool.and_eq_true, List.any_eq_true, List.all_eq_true, decide_eq_true_eq, notConfused_iff]
   unfold tableReason TableNamed
   constructor
   · intro h
@@ -370,12 +374,18 @@ theorem tableReason_nil {sql : String} {m c : Msg} : tableReason (tableCandidate
       split at h
       · rename_i ws hw
         split at h
-        · rename_i hc; exact ⟨n, ws, hn, hw, hb.1 hc⟩
+        · rename_i hc
+          rcases Bool.or_eq_true_iff.1 hc with hc | hc
+          · exact ⟨n, ws, hn, hw, n, .inl rfl, hb.1 hc⟩
+          · exact ⟨n, ws, hn, hw, _, .inr rfl, hb.1 hc⟩
         · cases h
       · cases h
-  · rintro ⟨n, ws, hn, hw, h⟩
+  · rintro ⟨n, ws, hn, hw, s, hs, h⟩
     simp only [hn, hw]
-    exact ite_eq_left (hb.2 h)
+    refine ite_eq_left (Bool.or_eq_true_iff.2 ?_)
+    rcases hs with rfl | rfl
+    · exact .inl (hb.2 h)
+    · exact .inr (hb.2 h)
 
 /-- 題名: 名前の検査が断らないのは、文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前のとおりに書かれているとき、そのときに限る
 
@@ -386,7 +396,7 @@ theorem tables_iff {sql : String} {m : Msg} : tableReasons sql m = [] ↔ ∀ c 
   rw [tableReasons, List.flatMap_eq_nil_iff]
   exact forall_congr' fun _ => forall_congr' fun _ => tableReason_nil
 
-/-- 題名: 断る理由が無ければ、文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前と、大文字と小文字まで同じに書かれている
+/-- 題名: 断る理由が無ければ、文が読むか書くどのテーブルの名前も、解析器がその所で見つけたテーブルの名前（前までの実行が残した内容では、もとのテーブルの名前）と、大文字と小文字まで同じに書かれている
 
 変数:
 * `sql` — 解析した文
@@ -733,14 +743,14 @@ theorem tables_complete {sql : String} {s m : Msg} (hm : marks m = marksOf s) (h
   split at hp
   · rename_i ho
     simp only [ho, ite_true] at hv ha
-    refine ⟨n, _, hn, by unfold tableCandidates candidatesAmong; rw [ite_eq_left ho, hp]; dsimp only; rw [ite_eq_left hs, hz], ⟨nameIn v, List.mem_filter.2 ⟨ht.2 ⟨v, hv.1, rfl⟩, hv.2⟩, he⟩, fun w hw => ?_⟩
+    refine ⟨n, _, hn, by unfold tableCandidates candidatesAmong; rw [ite_eq_left ho, hp]; dsimp only; rw [ite_eq_left hs, hz], n, .inl rfl, ⟨nameIn v, List.mem_filter.2 ⟨ht.2 ⟨v, hv.1, rfl⟩, hv.2⟩, he⟩, fun w hw => ?_⟩
     obtain ⟨hw, hi⟩ := List.mem_filter.1 hw
     obtain ⟨u, hu, rfl⟩ := ht.1 hw
     exact ha u ⟨hu, hi⟩
   · rename_i ho
     simp only [ho, ite_false] at hv ha
     cases hp
-    refine ⟨n, _, hn, by unfold tableCandidates candidatesAmong; rw [ite_eq_right ho, hz], ⟨nameIn v, hl.2 ⟨v, hv, rfl⟩, he⟩, fun w hw => ?_⟩
+    refine ⟨n, _, hn, by unfold tableCandidates candidatesAmong; rw [ite_eq_right ho, hz], n, .inl rfl, ⟨nameIn v, hl.2 ⟨v, hv, rfl⟩, he⟩, fun w hw => ?_⟩
     obtain ⟨u, hu, rfl⟩ := hl.1 hw
     exact ha u hu
 

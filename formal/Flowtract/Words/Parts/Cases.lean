@@ -43,7 +43,7 @@ reading_phrase pcScriptMk (p : String) (ts : List String) (b : Tree.Scope) (s : 
     "実行の種類：{p}、ジョブの文字列：{ts}、最初の文から見える範囲：{b}、前もって分かっていること：{s}、書いてよいほかのテーブル：{hs}、対象の最後の内容の名前：{f}、対象の期限で消えうる行：{e}、最初の文の前の対象：{l}、EXECUTE IMMEDIATE の文が読むテーブル：{d}、作成の後のテーブル：{own}、列を比べる途中のテーブル：{st}、分割とクラスタ化の句が挙げる列：{lay}、対象の列を読むまでのジョブの数：{k}、複製の元になる途中のテーブル：{src}からなる、変換するスクリプト" := Translate.Script.mk p ts b s hs f e l d own st lay k src
 reading_phrase pcScriptLeaks (w : Translate.Script) (c : Tree.Command) : "{w}の文{c}が、EXECUTE IMMEDIATE の中から見えない変数を読むかどうか" := w.leaks c
 reading_phrase pcScriptKeepsColumns (w : Translate.Script) (cs : List Tree.Command) : "{w}の文{cs}が作る途中のテーブルの列が、作成の後のテーブルの列と同じかどうか"
-  note "ツールが列を比べない設定なら、真。比べる設定では、途中のテーブルを作る文が在ることと、途中のテーブルか対象を作るどの文の列も同じことを確かめる。" := w.keepsColumns cs
+  note "ツールが列を比べない設定なら、真。比べる設定では、途中のテーブルを作る文が在ることと、途中のテーブルか対象を作るどの文の列も同じことと、途中のテーブルを作る文の前で、対象が在り、作成の後と同じ名前の列を持つことを確かめる。" := w.keepsColumns cs
 reading_phrase pcScriptKeepsLimits (w : Translate.Script) (s : Tree.Scope) : "{w}の最後の文の後に見える範囲{s}で、対象の列の制限と既定の丸め方が、作成の後と同じかどうか"
   note "NOT NULL と長さ。作成の後のテーブルを渡されていなければ、真。対象が無ければ、偽。" := w.keepsLimits s
 reading_phrase pcScriptLayout (w : Translate.Script) : "{w}の対象を作る文の、分割とクラスタ化の句が挙げる列" := w.layout
@@ -68,8 +68,8 @@ reading_phrase pcJobsOf (n : Adapter.RawNode) (cs : List String) (p : Adapter.Ru
     "実行の種類が{p}のときに{n}が送る、ジョブの文字列の一覧（既存のテーブルの列：{cs}、書けなければ止まる理由）" := Translate.jobsOf n cs p
 reading_phrase pcTableScript (n : Adapter.RawNode) (s : Translate.Start) (ts : List String) :
     "{n}のテーブルを、実行の前の状態によらずに作り直すスクリプト（前もって分かっていること：{s}、ジョブの文字列：{ts}）" := Translate.tableScript n s ts
-reading_phrase csOperationScript (n : Adapter.RawNode) (s : Translate.Start) (ws ts : List String) :
-    "操作{n}を、スクリプトの形に書いたもの（前もって分かっていること：{s}、文の書くテーブル：{ws}、ジョブの文字列：{ts}）" := Translate.operationScript n s ws ts
+reading_phrase csOperationScript (n : Adapter.RawNode) (s : Translate.Start) (ws ts : List String) (cs : List Tree.Command) :
+    "操作{n}を、スクリプトの形に書いたもの（前もって分かっていること：{s}、文の書くテーブル：{ws}、ジョブの文字列：{ts}、それを読んだ文：{cs}）" := Translate.operationScript n s ws ts cs
 reading_phrase csOperationAll (n : Adapter.RawNode) (st : Translate.Start) (ws : List String) (s : Tree.Scope) (cs : List Tree.Command) :
     "操作{n}の文{cs}を、宣言されたキーの確認で前後からはさんだもの（前もって分かっていること：{st}、文の書くテーブル：{ws}、読み終えた範囲：{s}）" := Translate.operationAll n st ws s cs
 reading_phrase pcCreateScript (n : Adapter.RawNode) (s : Translate.Start) (ts : List String) :
@@ -285,22 +285,25 @@ reading_phrase pcStateSatisfies (n : String) (inv : Table → Prop) : "テーブ
 reading_phrase pcSchemaPremise (P : Verify.Program) (t : Schema.Table) :
     "{P}の外部の入力テーブルがあり、どの行も宣言{t}に合うという前提"
   note "複数の文が読む入力の、テーブル名だけの名前は、どれかの場合に起こる読み取りの内容を指す。" := Verify.schemaPremise P t
-reading_phrase pcSeverally (P : Verify.Program) (t : String) : "{t}が、{P}の複数の文が読む入力かどうか" := P.severally t
+reading_phrase pcSeverally (P : Verify.Program) (t : String) : "{P}が、名前{t}の指すものを定めているかどうか" := P.severally t
 reading_phrase pcReadingsIn (reads rs : List String) : "読み取りの名前{rs}のうち{reads}にあるもの（1 つも無ければ全部）" := Verify.readingsIn reads rs
-reading_phrase pcAmongAt (P : Verify.Program) (p : Verify.Case) : "{P}の、複数の文が読む入力と、場合{p}に起こる読み取りの名前の一覧" := P.amongAt p
+reading_phrase pcAmongAt (P : Verify.Program) (p : Verify.Case) : "{P}の、ほかの名前のどれかを指す名前と、場合{p}に指しうる名前の一覧" := P.amongAt p
 reading_phrase pcInCase (P : Verify.Program) (p : Verify.Case) (db : Database) : "{db}は、{P}の場合{p}のものである"
   note "実行の前の状態を持つテーブルの有無が、その場合のとおりで、複数の文が読む入力の、テーブル名だけの名前は、その場合に起こる読み取りのどれか 1 つの内容を指す。" := P.InCase p db
 reading_phrase pcClosureAside (W : String → Prop) (vs : Core.Views) (c : Core.Closure) :
     "{c}の、{W}に当たるテーブルを作らないどの処理も、それを読まない（ビュー{vs}を通して）" := Core.Closure.Aside W vs c
 reading_phrase pcClosureReads (t : String) (vs : Core.Views) (c : Core.Closure) : "{c}のどれかの処理が読むテーブルの名前の一覧（ビュー{vs}と対象{t}を通して）" := Core.Closure.reads t vs c
 reading_phrase pcClosureSources (t : String) (ms : Core.ViewBases) (c : Core.Closure) : "{c}のどれかの処理が読むテーブルの名前の一覧（ビューのもとのテーブル{ms}と対象{t}を通して見る）" := Core.Closure.sources t ms c
-reading_phrase pcNamedBy (m : List (String × List String)) (db : Database) : "{db}で、複数の文が読む入力（{m}）のテーブル名だけの名前は、読み取りのどれか 1 つの内容を指す" := Verify.NamedBy m db
-reading_phrase pcAmongDeclared (m : Verify.Model) : "{m}の、複数の文が読む入力も、その読み取りも、宣言された入力であるかどうか" := m.amongDeclared
-reading_phrase pcModelAmong (m : Verify.Model) : "{m}の、複数の文が読む入力と、その読み取りの名前の一覧" := m.among
-reading_phrase pcProgramAmong (P : Verify.Program) : "{P}の、複数の文が読む入力と、その読み取りの名前の一覧" := P.among
+reading_phrase pcNamedBy (m : List (String × List String)) (db : Database) : "{db}で、一覧{m}のどの名前も、それが指しうる名前のどれか 1 つと同じ内容を持つ" := Verify.NamedBy m db
+reading_phrase pcAmongDeclared (m : Verify.Model) : "{m}の、ほかの名前のどれかを指す名前も、それが指しうる名前も、宣言された入力であるかどうか" := m.amongDeclared
+reading_phrase pcModelAmong (m : Verify.Model) : "{m}の、ほかの名前のどれかを指す名前と、それが指しうる名前の一覧" := m.among
+reading_phrase pcProgramAmong (P : Verify.Program) : "{P}の、ほかの名前のどれかを指す名前と、それが指しうる名前の一覧"
+  note "複数の文が読む入力では、テーブル名だけの名前と、読み取りの名前。行を持ち越すテーブルでは、前までの実行が残した内容の名前と、そのテーブルの名前。" := P.among
 reading_phrase pcDeliveredAmong (d : Translate.Delivered) : "{d}の、複数の文が読む入力と、その読み取りの名前の一覧" := d.among
 reading_phrase pcStatePremise (t : Schema.Table) : "実行の前にテーブルがあれば、どの行も期待するスキーマ{t}に合うという前提"
   note "行の形だけを述べる。どの行があるか、重複があるか、値がどの範囲にあるかは述べない。" := Verify.statePremise t
+reading_phrase pcHeldPremise (P : Verify.Program) (t : Schema.Table) : "{P}で、実行の前にテーブルがあれば、どの行も期待するスキーマ{t}に合うという前提"
+  note "前までの実行が残した内容の名前については、行を持ち越すもとのテーブルの、実行の前の状態と同じものを指すことも述べる。" := Verify.heldPremise P t
 reading_phrase pcContractPremise (all : List Core.Contract) (c : Translate.ContractDecl) : "外部の処理が、契約の定数{all}の中の{c}に従うという前提" := Verify.contractPremise all c
 reading_phrase pcEnvironmentPremise (P : Verify.Program) : "{P}が測る件数や長さなどがどれも INT64 に収まる実行があるという前提"
   note "証明の対象になるのは、そのような実行だけ。外部で確認するのは、どの実行でも収まること。桁あふれや 0 除算が起こらないことは、ここに含まれない。" := P.environmentPremise
