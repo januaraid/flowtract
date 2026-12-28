@@ -66,7 +66,8 @@ def oneFault? (written : List String) (made outside : Makers) (bs : Bodies) (fs 
       if !fs.contains g then some ("the functions that " ++ n ++ " calls could not be followed to their end, at " ++ g)
       else ((outside.find? (mayName g ·.1)).or (if bs.any fun b => mayName g b.1 then none else made.find? (mayName g ·.1))).map fun m =>
         "the body of the function " ++ n ++ " calls " ++ g ++ ", and " ++ m.2 ++ " of this project makes " ++ m.1 ++
-          ", which is not among the functions that the dependency closure makes, so that the tables it reads are not known. Declare " ++ m.2 ++ " as a dependency of the node that makes " ++ n)
+          ", which is not among the functions that the dependency closure makes, so that the tables it reads are not known. If " ++ m.2 ++ " is a node, declare it as a dependency of the node that makes " ++ n ++
+          "; if it is a hook of the whole project, no node can wait for it: make the function in a node, or in a hook on-run-start that is a plain list of statements and the only one to make it, with CREATE OR REPLACE FUNCTION")
 
 /-- 意味: 関数 `f` の契約を使えない理由。`f` か、それが呼ぶ関数の本体が、プロジェクトのノードが書くテーブルかビューを読むか、何を読むかが決まらないこと。無ければ「なし」。 -/
 def bodyFault? (written : List String) (made outside : Makers) (bs : Bodies) (f : String) : Option String :=
