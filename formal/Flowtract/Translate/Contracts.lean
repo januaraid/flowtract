@@ -14,7 +14,8 @@ the constant (`flowtract-model`) and the one that converts:
                    "consts":[<type>],"options":[""],
                    "fixed":[{"argument":0,"field":"top_k","value":{"int":5,"negative":false}}],"rows":{"min":1,"max":null},
                    "same":{"scope":"statement","columns":null},"digest":"<sha-256>",
-                   "effect":{"statement":"p.d.load","reads":["p.d.t"],"table":"p.d.u","made":false,"result":null}}]}
+                   "effect":{"statement":"p.d.load","reads":["p.d.t"],"table":"p.d.u","made":false,"result":null,
+                             "ignores":[{"table":"p.d.t","column":"note"}]}}]}
 
     <type> = {"kind":"INT64"} | {"kind":"ARRAY","element":<type>}
            | {"kind":"STRUCT","fields":[{"name":"f","type":<type>}]}
@@ -24,7 +25,7 @@ its propositions and what they refer to included. `tables` is given for the form
 columns of each table, whose types `input` lists one table after the other. `options` holds the names of the constant arguments as the contract
 writes them, `fixed` the values of constant arguments it states (`field` is empty for the argument itself; a value is true, false, a text or a whole number with its sign apart). `inputNames` is empty where the contract
 names no input column, `placement` is null where the contract does not state it, and the name of the output of a form that is no table function is the empty text.
-`effect` is left out where the contract states none; of its members `table` and `result` at least one is null; both are where it gives nothing. `made` is true where the processing makes or replaces the table, and false where it changes only its rows.
+`effect` is left out where the contract states none; of its members `table` and `result` at least one is null; both are where it gives nothing. `made` is true where the processing makes or replaces the table, and false where it changes only its rows. `ignores` lists the columns the author says have no influence.
 The members of an object are found by name; their order says nothing.
 
 **The document is checked against the constant.** That the data are those of the constant is a
@@ -75,7 +76,8 @@ def effectJson : Option GoogleSql.Core.OutsideEffect → List (String × Json)
   | none => []
   | some e => [("effect", .obj [("statement", .str e.statement), ("reads", .arr (e.reads.map .str)),
       ("table", (e.gives.table?.map .str).getD .null), ("made", .bool e.gives.makes),
-      ("result", match e.gives with | .result i => .num (toString i) | _ => .null)])]
+      ("result", match e.gives with | .result i => .num (toString i) | _ => .null),
+      ("ignores", .arr (e.ignores.map fun x => .obj [("table", .str x.1), ("column", .str x.2)]))])]
 
 /-- 意味: 契約のデータの部分を、受け渡しの形式の JSON の値として書いたもの。 -/
 def ContractDecl.toJson (c : ContractDecl) : Json :=
@@ -219,7 +221,7 @@ def ContractDecl.ofJson (i : Nat) (j : Json) : Except String ContractDecl := do
   let effect ← match fs.lookup "effect" with
     | none => pure none
     | some j => do
-      let g ← membersOf (what ++ ".effect") ["statement", "reads", "table", "made", "result"] j
+      let g ← membersOf (what ++ ".effect") ["statement", "reads", "table", "made", "result", "ignores"] j
       let reads ← (← arrOf what "reads" g).mapM fun
         | .str t => pure t
         | _ => .error (what ++ ": a table that is read is not a text")
@@ -228,7 +230,10 @@ def ContractDecl.ofJson (i : Nat) (j : Json) : Except String ContractDecl := do
         | .null, .bool false, .null => pure .nothing
         | .null, .bool false, j => (natOf j).map GoogleSql.Core.Gives.result
         | _, _, _ => .error (what ++ ": two places for the result")
-      pure (some (⟨← strOf what "statement" g, reads, gives⟩ : GoogleSql.Core.OutsideEffect))
+      let ignores ← (← arrOf what "ignores" g).mapM fun x => do
+        let c ← membersOf (what ++ ".effect.ignores") ["table", "column"] x
+        pure (← strOf what "table" c, ← strOf what "column" c)
+      pure (some (⟨← strOf what "statement" g, reads, gives, ignores⟩ : GoogleSql.Core.OutsideEffect))
   pure { index := i, callee := ⟨← strOf what "fn" fs, model, ← strOf what "variant" fs⟩, form, inputs, placement, consts := ← types "consts", options, rows, same, digest := ← strOf what "digest" fs, effect, fixed }
 
 /-- 意味: 受け渡しの文書から、契約の並びを読む。形の違う文書は断る。読んだ契約は、どれもプロジェクトのものであり、Flowtract が作ったものではない（`contractsOfJson_declared`）。 -/
@@ -249,11 +254,11 @@ def exampleContracts : List ContractDecl :=
      inputs := ["a", "b", "c"], consts := [.string, .int64], options := ["column_to_search", "top_k"], rows := {}, same := none, digest := "f",
      fixed := [⟨0, "", .text "v"⟩, ⟨1, "", .int (-1)⟩, ⟨0, "flat", .bool true⟩] },
    { index := 3, callee := ⟨"p.d.after_load", none, ""⟩, form := .table [.int64, .date] [("id", .int64)], inputs := ["id", "day"], consts := [], rows := {},
-     same := none, digest := "g", effect := some ⟨"p.d.load", ["p.d.orders"], .table "p.d.loaded"⟩ },
+     same := none, digest := "g", effect := some ⟨"p.d.load", ["p.d.orders"], .table "p.d.loaded", [("p.d.orders", "note")]⟩ },
    { index := 4, callee := ⟨"p.d.load_count", none, ""⟩, form := .tables [[.date]] [("n", .int64)], inputs := ["day"], consts := [], rows := ⟨1, some 1⟩,
-     same := none, digest := "h", effect := some ⟨"p.d.load", [], .result 1⟩ },
+     same := none, digest := "h", effect := some ⟨"p.d.load", [], .result 1, []⟩ },
    { index := 5, callee := ⟨"p.d.logged", none, ""⟩, form := .tables [] [("n", .int64)], consts := [], rows := {},
-     same := none, digest := "i", effect := some ⟨"p.d.log", [], .nothing⟩ }]
+     same := none, digest := "i", effect := some ⟨"p.d.log", [], .nothing, []⟩ }]
 
 /-- 題名: 例: 契約のデータの部分は、JSON に書いて読み戻すと元のとおりになる -/
 theorem example_contracts_roundtrip : (match contractsOfJson (contractsJson exampleContracts) with

@@ -498,6 +498,21 @@ def projectAsk : Ask :=
   { en := "The contract writes a name without a project. It is about the function, model or procedure of that name in the project that runs the statements, which no artifact states. Confirm which one that is, or write the name with its project in the contract and in the SQL."
     ja := "契約は、プロジェクトの無い名前を書いている。契約が述べるのは、文を実行するプロジェクトにある、その名前の関数、モデル、手続きである。どのプロジェクトで実行するかは、成果物からは分からない。それがどれであるかを確認するか、契約と SQL の両方に、プロジェクトを含む名前を書く。" }
 
+/-- 意味: スクリプトが呼び出す処理の契約が、同じ結果を約束し、テーブルを読むときに、加えて確認すること。`names` は、結果に影響しないと契約が述べる列（`OutsideEffect.ignores`）があれば、その名前。 -/
+def ignoredAsk (names : Option String) : Ask :=
+  { en := "What the processing takes from the tables it reads, to determine its result, is the columns that the SQL hands over, and nothing else" ++ (match names with
+      | none => ""
+      | some ns => ": the contract says that these columns have no influence on the result, so two runs count as equal also when they differ: [" ++ ns ++ "]") ++
+      ". No pseudo column that the declaration of a table does not list (_PARTITIONTIME, for example) and no property of a table other than its rows has an influence either."
+    ja := "処理が、読むテーブルから結果を決めるのに使うのは、SQL が渡す列だけである" ++ (match names with
+      | none => "。"
+      | some ns => "。契約は、次の列が結果に影響しないと述べているので、これらが違っても、2 つの実行は同じとみなされる：[" ++ ns ++ "]。") ++
+      "テーブルの宣言が挙げていない疑似列（_PARTITIONTIME など）も、行のほかのテーブルの性質も、結果に影響しない。" }
+
+/-- 意味: 結果に影響しないと契約の効果が述べる列を、テーブルの名前を付けて並べたもの。無ければ「なし」。 -/
+def ignoredNames (e : GoogleSql.Core.OutsideEffect) : Option String :=
+  if e.ignores.isEmpty then none else some (", ".intercalate (e.ignores.map fun x => x.1 ++ "." ++ x.2))
+
 /-- 意味: 契約の書く名前に、データセットから始まり、プロジェクトの無いものがあること。 -/
 def ContractDecl.shortNamed (c : ContractDecl) : Bool :=
   (c.callee.fn :: c.callee.model.toList).any (fun n => (routine? n).any (·.1.length == 1)) || c.procedure?.any fun n => (GoogleSql.routineParts n).length == 2
@@ -515,6 +530,7 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
       (if c.form.whole?.isSome && c.effect.isNone then [resultColumnsAsk] else []) ++
       (if c.form.output.any (·.hasText) then [collationAsk] else []) ++
       (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++
+      (match c.same, c.effect with | some _, some e => if e.reads.isEmpty then [] else [ignoredAsk (ignoredNames e)] | _, _ => []) ++
       (match c.same, c.form with | some _, .aggregate .. => [unseenAsk false] | some _, .window .. => [unseenAsk true] | _, _ => []) ++ (if c.byName then [namedAsk] else []) ++ (if (definitionOf? c.callee.variant).isSome then [definedAsk] else []) ++ (if c.openTypes = [] then [] else [openTypesAsk ("; ".intercalate c.openTypes)]) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
 
@@ -526,6 +542,7 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
 * `c` — 契約 1 件
 * `t` — 結果の列の型
 * `s` — 同じ引数に同じ結果を返すという約束
+* `e` — スクリプトが呼び出す処理の効果
 * `i`、`o` — 行ごとの表関数の、入力の列の型と、結果の新しい列 -/
 theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (c.takesTyped = true → typesAsk (", ".intercalate (c.form.input.map (·.text))) ∈ contractAsks h r c) ∧
@@ -534,6 +551,7 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (∀ s, c.same = some s → sameAsk (s.scope != .statement) (s.columns.map c.columnNames) ∈ contractAsks h r c) ∧
     (c.same.isSome = true → ∀ i o, (c.form = .aggregate i o → unseenAsk false ∈ contractAsks h r c) ∧ (c.form = .window i o → unseenAsk true ∈ contractAsks h r c)) ∧
     (c.same = none → c.effect = none → onceAsk ∈ contractAsks h r c) ∧
+    (∀ s e, c.same = some s → c.effect = some e → e.reads ≠ [] → ignoredAsk (ignoredNames e) ∈ contractAsks h r c) ∧
     (∀ i o, c.form = .rowwise i o → rowwiseAsk c.placement ∈ contractAsks h r c) ∧
     (c.consts ≠ [] → constantsAsk c.constantTexts ∈ contractAsks h r c) ∧
     (c.byName = true → namedAsk ∈ contractAsks h r c) ∧
@@ -541,7 +559,7 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (c.openTypes ≠ [] → openTypesAsk ("; ".intercalate c.openTypes) ∈ contractAsks h r c) ∧
     (c.loads = true → libraryAsk ∈ contractAsks h r c) ∧
     (c.made = true → madeAsk c.callee.variant ∈ contractAsks h r c) := by
-  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs i o => ⟨fun hf => ?_, fun hf => ?_⟩, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hd => by simp [contractAsks, hd], fun ho => by simp [contractAsks, ho], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
+  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs i o => ⟨fun hf => ?_, fun hf => ?_⟩, fun hs he => ?_, fun s e hs he hr => ?_, fun i o hf => ?_, fun hc => ?_, fun hn => by simp [contractAsks, hn], fun hd => by simp [contractAsks, hd], fun ho => by simp [contractAsks, ho], fun hl => by simp [contractAsks, hl], fun hm => by simp [contractAsks, hm]⟩
   · simp [contractAsks, ht]
   · have hc := List.any_eq_true.2 hc
     simp [contractAsks, hc]
@@ -550,6 +568,7 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
   · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.1 hs; simp [contractAsks, hs, hf]
   · obtain ⟨s, hs⟩ := Option.isSome_iff_exists.1 hs; simp [contractAsks, hs, hf]
   · simp [contractAsks, hs, he]
+  · simp [contractAsks, hs, he, hr]
   · simp [contractAsks, hf]
   · simp [contractAsks, hc]
 

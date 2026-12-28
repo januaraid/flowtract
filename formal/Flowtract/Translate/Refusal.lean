@@ -776,6 +776,8 @@ theorem refuses_items (t : Desk) (j : Nat) (hN : ∀ f, N t.node f) : ∀ (its :
       split
       · exact refuses_unsupported _ _ _ (hN _)
       · exact refuses_unsupported _ _ _ (hN _)
+      split
+      · exact refuses_unsupported _ _ _ (hN _)
       · split
         · exact refuses_ask _ _ hN
         · split

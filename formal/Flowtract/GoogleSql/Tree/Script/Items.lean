@@ -1455,7 +1455,6 @@ structure Served where
   inputs : List String
   widths : Option (List Nat)
   outputs : List String := []
-  promises : Bool := false
   deriving DecidableEq, Repr
 
 /-- 意味: 切り出しの途中で覚えておくこと。
@@ -1690,7 +1689,7 @@ def Execute.gives (sql : String) (st : Cutting) (x : Execute) (t : String) : Lis
 def effectNote (what : String) (tables made variables kept : List String) : String :=
   "The outside processing " ++ what ++ " has only the effects that the contracts of the project declare for it, each under the name of a function of the project: it changes the rows of the tables [" ++ ", ".intercalate tables ++
     "], makes or replaces the tables [" ++ ", ".intercalate made ++ "] and gives the variables [" ++ ", ".intercalate variables ++
-    "] new values. These variables are handed over and keep their value, because no contract gives them one: [" ++ ", ".intercalate kept ++ "]; confirm that none of them stands at an OUT or INOUT parameter that the processing sets. Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls, no other variable of the script and no system variable (a time zone set with @@time_zone would hold for the statements after it). The result of the function named with a table is every row that the table has after the processing, not only the rows that it adds: rows that were there before and stay are among them. The processing does not drop a table whose rows it changes, make it anew or alter it: the columns, generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, options and keys stay as they are. A table that it makes or replaces has the declared columns in the declared order afterwards, without generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, a required partition filter, an expiration or another option, and with no primary or foreign key that the SQL of the project does not declare. The tables that it reads can change while it runs, and the model gives each one content, those of all of them at one moment: confirm that what the contracts promise also holds then, for contents that all these tables had together at one moment of that time. Confirm as well that every table or view that this pipeline writes and that the processing reads, also through what it calls, stands in the `reads` of each contract whose result depends on it: Flowtract does not see what the processing reads, and nothing may be assumed about data that the pipeline makes itself without naming the table. The processing begins no transaction that is still open when it ends, and ends none that was open before: a transaction left open is rolled back at the end of the script, and with it what later statements write. The pages of BigQuery do not say whether a procedure can do either."
+    "] new values. These variables are handed over and keep their value, because no contract gives them one: [" ++ ", ".intercalate kept ++ "]; confirm that none of them stands at an OUT or INOUT parameter that the processing sets. (For EXECUTE IMMEDIATE this list is empty: it hands over values, not variables, and gives new values only to the variables behind INTO.) Confirm outside that this list is complete: the processing changes nothing else that the pipeline reads or calls, no other variable of the script and no system variable (a time zone set with @@time_zone would hold for the statements after it). The result of the function named with a table is every row that the table has after the processing, not only the rows that it adds: rows that were there before and stay are among them. The processing does not drop a table whose rows it changes, make it anew or alter it: the columns, generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, options and keys stay as they are. A table that it makes or replaces has the declared columns in the declared order afterwards, without generated columns, NOT NULL, lengths, precisions, default values, rounding modes, collations, partitioning, clustering, a required partition filter, an expiration or another option, and with no primary or foreign key that the SQL of the project does not declare. The tables that it reads can change while it runs, and the model gives each one content, those of all of them at one moment: confirm that what the contracts promise also holds then, for contents that all these tables had together at one moment of that time. Confirm as well that every table or view that this pipeline writes and that the processing reads, also through what it calls, stands in the `reads` of each contract whose result depends on it: Flowtract does not see what the processing reads, and nothing may be assumed about data that the pipeline makes itself without naming the table. The processing begins no transaction that is still open when it ends, and ends none that was open before: a transaction left open is rolled back at the end of the script, and with it what later statements write. The pages of BigQuery do not say whether a procedure can do either."
 
 /-- 意味: 幅の並び `ws` のとおりに、名前の並びをテーブルごとに切ったもの。 -/
 def cutNames : List Nat → List String → List (List String)
@@ -1700,7 +1699,7 @@ def cutNames : List Nat → List String → List (List String)
 /-- 意味: 契約の関数の入力が、処理に渡すものと合わないときに断る理由。 -/
 def Served.misfit {α : Type} (s : Served) (what : String) : V α :=
   refuse (.value "script" what ("the input of the contract of " ++ s.fn)
-    "the tables it reads, in the order of `reads`, and then one table with one column for each argument (for EXECUTE IMMEDIATE the first argument is the text that is run, a STRING, and the values of USING follow); or one table with the columns of the only table it reads and then the arguments")
+    "the tables it reads, in the order of `reads`, and then, if there are arguments, one table of their own with one column for each argument, also for the only table that is read (for EXECUTE IMMEDIATE the first argument is the text that is run, a STRING, and the values of USING follow). For example `form := .tables [[.int64], [.string]] …` for one column of the table and one argument; `.table` does only for one table without arguments, and for arguments without a table")
 
 /-- 意味: 契約の関数に渡す表 1 つ。`columns` は、テーブル `source` の列、`values` は、変数と、その値を入れる列の名前。`source` が無ければ、ちょうど 1 行の表である。 -/
 def Served.handed (s : Served) (what : String) (columns : List String) (values : List (String × String)) (source : Option String) : V String := do
@@ -1714,23 +1713,15 @@ def Served.handed (s : Served) (what : String) (columns : List String) (values :
 
 /-- 意味: 効果 `s` の契約の関数に渡す表の並び。`ws` は、表ごとの列の数、`args` は、引数の値を持つ変数。
 
-引数を、読むテーブルの列の後に並べる形では、テーブルに行が無いとき、引数の値がどこにも残らない。同じ引数に同じ結果を約束する契約（`promises`）では、
-値の違う 2 つの呼び出しが同じ引数の呼び出しに見えるので、断る（`call_hands`）。 -/
+引数は、読むテーブルとは別の、1 行の表だけで渡す（`call_hands`）。読むテーブルの列の後に並べる形は断る。契約の書き手がテーブルの列として挙げた名前に、引数が
+黙って入りうるためと、テーブルに行が無いとき、引数の値がどこにも残らないためである。 -/
 def Served.parts (s : Served) (what : String) (args : List String) (ws : List Nat) : V (List String) :=
-  match ws, s.effect.reads with
-  | [_], [] => if s.inputs.length ≠ args.length then s.misfit what else (s.handed what [] (args.zip s.inputs) none).map ([·])
-  | [_], [t] =>
-    if s.inputs.length < args.length then s.misfit what
-    else if s.promises && !args.isEmpty then
-      refuse (.value "script" what ("the contract of " ++ s.fn ++ ", which promises equal results for equal arguments (same) and takes the arguments as columns beside those of the table it reads: when that table has no row, two calls with different arguments look equal")
-        "the form tables, with the arguments in a table of their own behind the one it reads, or the contract without same")
-    else (s.handed what (s.inputs.take (s.inputs.length - args.length)) (args.zip (s.inputs.drop (s.inputs.length - args.length))) (some t)).map ([·])
-  | ws, ts =>
-    let cut := cutNames ws s.inputs
-    let last := cut.drop ts.length
-    if ws.length ≠ ts.length + (if args.isEmpty then 0 else 1) || (last.head?.any fun l => l.length ≠ args.length) then s.misfit what
-    else (mapV (fun (x : List String × String) => s.handed what x.1 [] (some x.2)) (cut.zip ts)).bind fun tables =>
-      (mapV (fun l => s.handed what [] (args.zip l) none) last).map (tables ++ ·)
+  let ts := s.effect.reads
+  let cut := cutNames ws s.inputs
+  let last := cut.drop ts.length
+  if ws.length ≠ ts.length + (if args.isEmpty then 0 else 1) || (last.head?.any fun l => l.length ≠ args.length) then s.misfit what
+  else (mapV (fun (x : List String × String) => s.handed what x.1 [] (some x.2)) (cut.zip ts)).bind fun tables =>
+    (mapV (fun l => s.handed what [] (args.zip l) none) last).map (tables ++ ·)
 
 /-- 意味: 効果 `s` の契約の関数の呼び出し。`args` は、引数の値を持つ変数。入力の並びは、`Core.OutsideEffect` が述べるとおり。 -/
 def Served.call (s : Served) (what : String) (args : List String) : V String :=
@@ -1756,24 +1747,26 @@ theorem mapV_length {α β : Type} {f : α → V β} : ∀ {l : List α} {m : Li
     obtain ⟨p, h1, rfl⟩ := map_ok.1 h
     simp [mapV_length (both_ok.1 h1).2]
 
-/-- **Everything that is handed over is an argument of the call.** With the promise `same` the function of the contract gets every argument in a table without FROM, which has one row whatever the
-tables hold that the processing reads. So `Core.alike_arguments` applies: two calls count as equal only if all arguments are equal, the text of an EXECUTE IMMEDIATE among them.
+/-- **Everything that is handed over is an argument of the call.** The function of the contract gets the columns the contract names of each table that is read, one table after the other, and
+every argument in a table without FROM, which has one row whatever the tables hold.
 
-題名: 同じ引数に同じ結果を約束する契約では、処理に渡す引数のすべてが、テーブルを読まない 1 行の表として、契約の関数に渡る。引数の行が、読むテーブルの行の数によって消えることは無い
+題名: 処理に渡す引数のすべてが、テーブルを読まない 1 行の表として、契約の関数に渡る。その前に、契約の読むテーブルが、契約の挙げる列とともに順に並ぶ。引数が、読むテーブルの列の名前で渡ることも、テーブルの行の数によって消えることも無い
 
-述べていないこと: 書いた文を解析器が読み、変換した計画が、この 1 行の表を渡すこと。それは、文の変換の定理が述べる。
+述べていないこと: 書いた文を解析器が読み、変換した計画が、この順の表を渡すこと。そこは、解析器の答えを信頼する。変換した計画については、`handed_apart` が述べる。
 
 変数:
 * `s` — 契約が述べる効果
 * `what` — 文の種類
 * `args` — 引数の値を持つ変数
 * `q` — 契約の関数の呼び出し
+* `ws` — 契約の形の、表ごとの列の数
 * `ts` — 読むテーブルの部分
 * `ls` — 引数の値を入れる列の名前
 * `row` — 引数の行 -/
-theorem call_hands {s : Served} {what : String} {args : List String} {q : String} (h : s.call what args = .ok q) (hs : s.promises = true) (ha : args ≠ []) :
-    ∃ fn ts ls row, quotedName s.fn = .ok fn ∧ ts.length = s.effect.reads.length ∧ ls.length = args.length ∧ s.handed what [] (args.zip ls) none = .ok row ∧
-      q = fn ++ "(" ++ ", ".intercalate (ts ++ [row]) ++ ")" := by
+theorem call_hands {s : Served} {what : String} {args : List String} {q : String} (h : s.call what args = .ok q) (ha : args ≠ []) :
+    ∃ fn ws ts ls row, quotedName s.fn = .ok fn ∧ s.widths = some ws ∧ ts.length = s.effect.reads.length ∧
+      mapV (fun (x : List String × String) => s.handed what x.1 [] (some x.2)) ((cutNames ws s.inputs).zip s.effect.reads) = .ok ts ∧
+      ls.length = args.length ∧ s.handed what [] (args.zip ls) none = .ok row ∧ q = fn ++ "(" ++ ", ".intercalate (ts ++ [row]) ++ ")" := by
   have hne : args.isEmpty = false := by cases args <;> simp_all
   have hcut : ∀ (ws : List Nat) (ns : List String), (cutNames ws ns).length = ws.length := by
     intro ws
@@ -1783,39 +1776,26 @@ theorem call_hands {s : Served} {what : String} {args : List String} {q : String
   unfold Served.call at h
   split at h
   · cases h
-  rename_i ws _
+  rename_i ws hws
   split at h
   · cases h
   obtain ⟨parts, hp, h⟩ := bind_ok.1 h
   obtain ⟨fn, hfn, rfl⟩ := map_ok.1 h
-  suffices ∃ ts ls row, ts.length = s.effect.reads.length ∧ ls.length = args.length ∧ s.handed what [] (args.zip ls) none = .ok row ∧ parts = ts ++ [row] by
-    obtain ⟨ts, ls, row, h1, h2, h3, rfl⟩ := this
-    exact ⟨fn, ts, ls, row, hfn, h1, h2, h3, rfl⟩
   unfold Served.parts at hp
+  simp only [hne, Bool.false_eq_true, ite_false] at hp
   split at hp
-  · split at hp
-    · cases hp
-    rename_i hl
-    obtain ⟨row, h1, rfl⟩ := map_ok.1 hp
-    exact ⟨[], s.inputs, row, by rw [‹s.effect.reads = []›], by simpa using hl, h1, rfl⟩
-  · split at hp
-    · cases hp
-    · simp [hs, hne, refuse] at hp
-  · rename_i ws _ _ _ _ _ _
-    simp only [hne, Bool.false_eq_true, ite_false] at hp
-    split at hp
-    · cases hp
-    rename_i hc
-    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Decidable.not_not] at hc
-    obtain ⟨tables, h1, hp⟩ := bind_ok.1 hp
-    obtain ⟨rows, h2, rfl⟩ := map_ok.1 hp
-    obtain ⟨l, hl⟩ := List.length_eq_one_iff.1 (show ((cutNames ws s.inputs).drop s.effect.reads.length).length = 1 by rw [List.length_drop, hcut, hc.1]; omega)
-    rw [hl] at h2 hc
-    obtain ⟨y, rfl⟩ := List.length_eq_one_iff.1 (mapV_length h2)
-    obtain ⟨z, hz, h4⟩ := mapV_to h2 l (by simp)
-    cases List.mem_singleton.1 hz
-    refine ⟨tables, l, y, ?_, by simpa using hc.2, h4, rfl⟩
-    rw [mapV_length h1, List.length_zip, hcut]; omega
+  · cases hp
+  rename_i hc
+  simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Decidable.not_not] at hc
+  obtain ⟨tables, h1, hp⟩ := bind_ok.1 hp
+  obtain ⟨rows, h2, rfl⟩ := map_ok.1 hp
+  obtain ⟨l, hl⟩ := List.length_eq_one_iff.1 (show ((cutNames ws s.inputs).drop s.effect.reads.length).length = 1 by rw [List.length_drop, hcut, hc.1]; omega)
+  rw [hl] at h2 hc
+  obtain ⟨y, rfl⟩ := List.length_eq_one_iff.1 (mapV_length h2)
+  obtain ⟨z, hz, h4⟩ := mapV_to h2 l (by simp)
+  cases List.mem_singleton.1 hz
+  refine ⟨fn, ws, tables, l, y, hfn, hws, ?_, h1, by simpa using hc.2, h4, rfl⟩
+  rw [mapV_length h1, List.length_zip, hcut]; omega
 
 /-- 意味: 契約 `s` の述べるテーブル `name`（引用符を付けたもの）の新しい行を、関数の呼び出し `q` から書く文と、処理のどのテーブルに書くよりも前に置く文。作り直すと述べていれば、作り直す文 1 つ。行だけを変えると述べていれば、行を入れ替える文 1 つ
 （`ItemKind.refill`）で、テーブルのほかの性質は変わらない。関数がそのテーブル自身を読むときは、入れ替える前に、結果を一時テーブル `temp` に入れておく。 -/
@@ -1845,7 +1825,7 @@ def namedWrites (made : Bool) (tables : List (String × Served)) : List String :
 
 /-- 意味: 本体の分からない処理を受け付けるために要ること。 -/
 def effectsRule : String :=
-  "a text or a procedure that the script itself determines, or contracts whose effect names exactly this statement and that together declare everything it does; for a procedure that a node of the pipeline makes no contract is accepted"
+  "a text or a procedure that the script itself determines, or contracts whose effect names exactly this statement and that together declare everything it does (the function of such a contract gets the tables of `reads` and then a table of one row with the arguments; for EXECUTE IMMEDIATE the text that is run is the first of them, a STRING, and the values of USING follow); for a procedure that a node of the pipeline makes no contract is accepted"
 
 /-- 意味: 処理 `statement` の `n` 個の引数のうち、変数だけが書かれていて、どの契約も新しい値を与えないもの。`all` があれば（`INTO`）、結果の行き先は引数ではないので、無い。 -/
 def keptVariables (served : List Served) (statement : String) (n : Nat) (variable? : Nat → Option String) (all : Option (List String)) : List String :=

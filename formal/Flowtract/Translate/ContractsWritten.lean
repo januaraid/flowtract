@@ -144,14 +144,14 @@ private theorem effect_inj {a b : Option OutsideEffect} (h : effectJson a = effe
   | some a => cases b with
     | none => simp [effectJson] at h
     | some b =>
-      obtain ⟨s, r, g⟩ := a
-      obtain ⟨t, q, k⟩ := b
+      obtain ⟨s, r, g, n⟩ := a
+      obtain ⟨t, q, k, m⟩ := b
       simp only [effectJson, Json.obj.injEq, List.cons.injEq, Prod.mk.injEq, true_and, and_true, Json.str.injEq, Json.arr.injEq, Json.bool.injEq] at h
-      obtain ⟨h1, h2, h3, h4, h5⟩ := h
+      obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
       have hg : g = k := by
         cases g <;> cases k <;> simp only [Gives.table?, Gives.makes, Option.map_none, Option.map_some, Option.getD_none, Option.getD_some, reduceCtorEq, Json.str.injEq] at h3 h4 h5 <;>
           first | rfl | rw [h3] | rw [nat_inj h5]
-      rw [h1, map_inj (fun _ _ => str_inj) h2, hg]
+      rw [h1, map_inj (fun _ _ => str_inj) h2, hg, map_inj (fun a b h => by simpa [Prod.ext_iff] using h) h6]
 
 private theorem fixed_inj (a b : Fixed) (h : fixedJson a = fixedJson b) : a = b := by
   obtain ⟨i, f, v⟩ := a
@@ -228,8 +228,9 @@ private theorem decl_counts (c : ContractDecl) : Json.Counts c.toJson := by
   · cases effect with
     | none => trivial
     | some e =>
-      obtain ⟨s, r, g⟩ := e
-      cases g <;> exact ⟨⟨trivial, items_counts (f := Json.str) (fun _ => trivial) _, by first | trivial | exact num _, trivial, by first | trivial | exact num _, trivial⟩, trivial⟩
+      obtain ⟨s, r, g, n⟩ := e
+      cases g <;> exact ⟨⟨trivial, items_counts (f := Json.str) (fun _ => trivial) _, by first | trivial | exact num _, trivial, by first | trivial | exact num _,
+        items_counts (f := fun x : String × String => Json.obj [("table", .str x.1), ("column", .str x.2)]) (fun _ => ⟨trivial, trivial, trivial⟩) _, trivial⟩, trivial⟩
 
 /-- 題名: 契約の宣言を書いた文書の文字列が同じなら、宣言のデータは、個数も順序も内容も同じである
 

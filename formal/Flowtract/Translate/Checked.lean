@@ -35,12 +35,22 @@ theorem ask_lasting (s) (ts : List Schema.Table) (cs sql) : ask s (ts.map lastin
     rw [List.filter_map, List.map_map]; rfl
   simp only [tableEntries_lasting, h]
 
+theorem unsaid_lasting (cs : List ContractDecl) (ts : List Schema.Table) (s sql) : unsaidCall? cs (ts.map lastingTable) s sql = unsaidCall? cs ts s sql := by
+  have h : columnsSeen (ts.map lastingTable) s = columnsSeen ts s := by
+    funext n
+    unfold columnsSeen
+    split
+    · rfl
+    · rw [List.find?_map, Option.map_map]; rfl
+  unfold unsaidCall? unsaid?
+  rw [h]
+
 theorem statement_lasting (t : Desk) (j k s it) : ({ t with tables := t.tables.map lastingTable } : Desk).statement j k s it = t.statement j k s it := by
   unfold Desk.statement
   have h1 : (t.tables.map lastingTable).map (·.table) = t.tables.map (·.table) := by rw [List.map_map]; rfl
   have h2 : (t.tables.map lastingTable).filter (fun x => (s.table? x.table).isNone) = (t.tables.filter fun x => (s.table? x.table).isNone).map lastingTable := by
     rw [List.filter_map]; rfl
-  simp only [h1, h2, ask_lasting]
+  simp only [h1, h2, ask_lasting, unsaid_lasting]
 
 /-- **The statements read do not depend on the expirations**: the analyzer is asked the same. -/
 theorem jobs_lasting {t : Desk} {j s texts cs s'} (h : Jobs { t with tables := t.tables.map lastingTable } j s texts cs s') : Jobs t j s texts cs s' := by
