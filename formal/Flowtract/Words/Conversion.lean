@@ -126,10 +126,11 @@ reading_phrase treeStructConstant (sql : String) (m l : Proto.Msg) :
   := Tree.StructConstant sql m l
 reading_phrase treeCalls (m : Proto.Msg) : "{m}の中の関数の呼び出しの一覧（どの深さにあるものも含む）" := Tree.callsOf m
 reading_phrase treeCasts (m : Proto.Msg) : "{m}の中の型の変換の一覧（どの深さにあるものも含む）" := Tree.castsOf m
-reading_phrase treeKeyPremise : "`SAFE.` を付けて Cloud KMS の鍵を使う呼び出しのための前提の文" := Tree.keyPremise
+reading_phrase treeKeyPremise : "Cloud KMS の鍵を使いうる関数の呼び出しのための前提の文" := Tree.keyPremise
 reading_phrase treeKeyNotes (m : Proto.Msg) : "解析器の答え{m}のために、Cloud KMS の鍵について確認する前提の文" := Tree.keyNotes m
 reading_phrase treeZonePremise : "既定のタイムゾーンが UTC であるという前提の文" := Tree.zonePremise
-reading_phrase treeDatetimePremise : "文字列で書いた DATETIME についての前提の文" := Tree.datetimePremise
+reading_phrase treeStampPremise : "TIMESTAMP を書くか変換する文についての、既定のタイムゾーンが UTC であるという前提の文" := Tree.stampPremise
+reading_phrase treeDatetimePremise : "DATETIME のある文についての前提の文" := Tree.datetimePremise
 reading_phrase treeEnvironmentPremises : "実行環境の全体について 1 回だけ述べる前提の文の一覧" := Tree.environmentPremises
 reading_phrase treeEnvironmentNotes (sql : String) (m : Proto.Msg) :
     "SQL：{sql}についての解析器の答え{m}のために、実行環境について確認する前提の文" := Tree.environmentNotes sql m
@@ -233,6 +234,8 @@ reading_phrase standInOf (c : Translate.ContractDecl) (deps : List String) (n : 
 reading_phrase queryOfNode (cs : List Translate.ContractDecl) (n : Adapter.RawNode) : "契約：{cs}のもとで、{n}について解析する SQL"
   note "コンパイル済み SQL。プログラムが作るテーブルでは、契約から書いた問い合わせ。どちらも得られなければ、止まる理由。" := Translate.queryOf cs n
 reading_phrase nodeQueryOnly (n : Adapter.RawNode) : "{n}が、クエリの結果を書くことのほかに何もしない（更新も、前後の SQL も、強制される列の契約も、ほかの要素が宣言するキーも、最初に確かめるキーも無い）かどうか" := Translate.queryOnly n
+reading_phrase nodeSeveralInQuery (n : Adapter.RawNode) : "{n}がクエリだけを送り、そのクエリが 2 つ以上の文に分かれるかどうか"
+  note "文字列と注釈の外の `;` で分ける。終わりの `;` は数えない。操作は含まない。" := Translate.severalInQuery n
 reading_phrase nodePlainView (n : Adapter.RawNode) : "{n}に、更新の宣言も、NULL を許さない列の宣言も無いかどうか" := Translate.plainView n
 reading_phrase nodeOnlyQuery (desk : String → Translate.Desk) (tables : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stmt) :
     "{n}を作るときに送る文の全体を、{desk}で読み（宣言したテーブル：{tables}、更新された依存先：{moved}）、直した並びに残るのが、{s}だけである"

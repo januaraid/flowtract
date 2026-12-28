@@ -326,7 +326,7 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
     ∃ F : FullTables U, T.Holds c H F ∧
       (∀ E, E.Conforms (((modelOf T ts).at c).contractsOf all) → (∀ E', E.Varies E' → ∀ st, ((modelOf T ts).at c).Fits E' F.kept st) → ((modelOf T ts).at c).ClockFits E →
         Setting T ts all c E F) ∧
-      (∀ x ∈ (modelOf T ts).amongAt c, F x.1 = F (chosen x.1)) ∧ (∀ t ∈ ts, ∀ k, F t.table = H k t.table) ∧
+      (∀ x ∈ (modelOf T ts).amongAt c, F.kept x.1 = F.kept (chosen x.1)) ∧ (∀ t ∈ ts, ∀ k, F t.table = H k t.table) ∧
       (∀ t ∈ T.inputs ++ T.present c, ∃ k, T.Finds c k ∧ F t.table = H k t.table) ∧ ∀ a ∈ T.readers.added, a.1 ∈ T.inputs.map (·.table) → ∃ k, T.Finds c k ∧ F a.2 = H k a.1 := by
   obtain ⟨cs, hcs, -⟩ := step_contracts h
   have hs := step_separate h hcs
@@ -359,8 +359,8 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
       obtain ⟨y, hy, e, h1⟩ := this; exact h1 _ (e ▸ hc y hy)
     unfold Program.amongAt
     split
-    · exact ⟨x, hx, rfl, fun _ h => h⟩
-    · refine ⟨_, List.mem_map_of_mem (f := fun x : String × List String => (x.1, readingsIn _ x.2)) hx, rfl, fun r hr => ?_⟩
+    · exact ⟨x, List.mem_append_left _ hx, rfl, fun _ h => h⟩
+    · refine ⟨_, List.mem_map_of_mem (f := fun x : String × List String => (x.1, readingsIn _ x.2)) (List.mem_append_left _ hx), rfl, fun r hr => ?_⟩
       dsimp only [readingsIn] at hr
       split at hr
       · exact hr
@@ -450,9 +450,28 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
     · have e := same _ hm (by rw [List.map_append]; exact List.mem_append_left _ (List.mem_map_of_mem ht))
       have := base t ht
       unfold schemaHolds at this ⊢; simpa only [FullTables.kept, e] using this
-  have named : ∀ x ∈ (modelOf T ts).amongAt c, F' x.1 = F' (chosen x.1) := by
+  have stateOf : ∀ n ∈ T.states.map (·.table), ∀ k, F' n = H k n := by
+    intro n hn k
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hn
+    obtain ⟨k', -, e⟩ := g4 t (List.mem_append_right _ ht)
+    rw [same _ (rest t (List.mem_append_right _ (states ▸ ht))) (by rw [List.map_append, states]; exact List.mem_append_right _ hn), e]
+    refine hH.same _ _ _ (Bool.eq_false_iff.2 fun hv => ?_)
+    simp only [varies, Bool.and_eq_true, List.contains_iff_mem] at hv
+    have hd := step_tables h
+    rw [List.map_append] at hd
+    exact (List.nodup_append.1 hd).2.2 _ hv.1.2 _ hn rfl
+  have named : ∀ x ∈ (modelOf T ts).amongAt c, F'.kept x.1 = F'.kept (chosen x.1) := by
     intro y hy
     obtain ⟨x, hx, e, h1, -⟩ := Program.mem_amongAt hy
+    rcases List.mem_append.1 hx with hx | hx
+    case inr =>
+      rw [show T.goal.tied = T.tied by unfold Delivered.tied; rw [states]] at hx
+      have hm : chosen x.1 ∈ x.2 := by rw [e]; exact h1 _ (hc y hy)
+      obtain ⟨a, -, b⟩ := T.tied_states x hx
+      have := hH.tied "" x hx _ hm
+      simp only [FullTables.kept, ← e, stateOf _ a "", stateOf _ (b _ hm) ""] at this ⊢
+      exact this
+    refine congrArg (Option.map (List.map FullRow.kept)) ?_
     rw [← e, k4 x hx]
     refine (k5 _ fun hm => ?_).symm
     obtain ⟨z, hz, e2⟩ := List.mem_map.1 hm
@@ -490,7 +509,7 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
       have := hin k t (List.mem_append_right _ (List.mem_filter.2 ⟨states ▸ ht, hp⟩))
       have e' := same _ (rest t (List.mem_append_right _ ht)) (by rw [List.map_append]; exact List.mem_append_right _ (List.mem_map_of_mem ht))
       unfold schemaHolds at this ⊢; simpa only [FullTables.kept, e', e] using this
-  · simp only [FullTables.kept, named x hx]
+  · exact named x hx
   · obtain ⟨k, e1, e⟩ := g5 a ha
     refine ⟨k, e1, ?_⟩
     rw [k5 _ fun hm => ?_, off, e]
@@ -536,7 +555,7 @@ theorem verified_history (i : Input) (L : Project) (hstep : step sha si = .done 
     (hf : FactsHold i L) (h : Cli.exitCode (outcome i) = 0) (c : Case) {H : String → FullTables U} (hH : i.translation.History c H)
     (hin : ∀ k, ∀ t ∈ i.translation.inputs ++ i.unread ++ i.translation.present c, schemaHolds t (H k).kept)
     (chosen : String → String) (hc : ∀ x ∈ i.model.amongAt c, chosen x.1 ∈ x.2) :
-    ∃ F : FullTables U, i.translation.Holds c H F ∧ (∀ x ∈ i.model.amongAt c, F x.1 = F (chosen x.1)) ∧ (∀ t ∈ i.unread, ∀ k, F t.table = H k t.table) ∧
+    ∃ F : FullTables U, i.translation.Holds c H F ∧ (∀ x ∈ i.model.amongAt c, F.kept x.1 = F.kept (chosen x.1)) ∧ (∀ t ∈ i.unread, ∀ k, F t.table = H k t.table) ∧
       (∀ t ∈ i.translation.inputs ++ i.translation.present c, ∃ k, i.translation.Finds c k ∧ F t.table = H k t.table) ∧
       (∀ a ∈ i.translation.readers.added, a.1 ∈ i.translation.inputs.map (·.table) → ∃ k, i.translation.Finds c k ∧ F a.2 = H k a.1) ∧
       ∀ E, (∀ E', E.Varies E' → ∀ st, (i.model.at c).Fits E' F.kept st) →
@@ -605,12 +624,12 @@ theorem counterexample_whole_input (i : Input) (L : Project) (hstep : step sha s
   obtain ⟨G, h0, h1, h2, h3, h4⟩ := input_realizable hstep (fun _ _ => rfl) (inputsConform_read hp.runs.input.1) u
   obtain ⟨_, hcs, -⟩ := step_contracts hstep
   have hs := step_separate hstep hcs
-  obtain ⟨H, hH, hh⟩ := hs.history (step_tables hstep) h1
-    (fun t ht => by have := h0 t ht; rwa [show (G.kept t.table).isSome = (G t.table).isSome from Option.isSome_map] at this) h4
   have states : i.translation.goal.states = i.translation.states := by
     rcases hs.goal with ⟨-, e⟩ | ⟨-, -, -, -, -, e, -⟩
     · rw [e]
     · exact e
+  obtain ⟨H, hH, hh⟩ := hs.history (step_tables hstep) h1
+    (fun t ht => by have := h0 t ht; rwa [show (G.kept t.table).isSome = (G t.table).isSome from Option.isSome_map] at this) h4 (tied_kept (ts := i.unread) hp.runs states h0 fun t ht => h3 t (List.mem_append_right _ ht))
   have given : ∀ t ∈ i.translation.inputs, t.table ∈ i.translation.goal.inputs.map (·.table) := by
     intro t ht
     rcases hs.goal with ⟨-, e⟩ | ⟨-, -, e, -⟩
@@ -705,7 +724,7 @@ theorem counterexample_whole_input (i : Input) (L : Project) (hstep : step sha s
     · show (if m ∈ N then X m else _) = if _ ∈ N then _ else _
       rw [ite_eq_right h1, ite_eq_right h2]; exact hold
   have history : i.translation.History cx.case H' := by
-    refine ⟨fun k t ht => ?_, fun k t ht => ?_, fun k k' m hm => ?_, fun k k' h => ?_⟩
+    refine ⟨fun k t ht => ?_, fun k t ht => ?_, fun k k' m hm => ?_, fun k k' h => ?_, fun k x hx m hm => ?_⟩
     · rw [show H' k t.table = H k t.table from ite_eq_right (raw t (by
         rcases List.mem_append.1 ht with h | h
         · exact List.mem_append_left _ h
@@ -716,6 +735,12 @@ theorem counterexample_whole_input (i : Input) (L : Project) (hstep : step sha s
       rw [hh.same k k' m hm]
     · funext n; show (if n ∈ N then X n else _) = if n ∈ N then X n else _
       rw [hh.one k k' h]
+    · have away : ∀ n ∈ i.translation.states.map (·.table), H' k n = H k n := fun n hn => by
+        obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hn
+        exact ite_eq_right (raw t (List.mem_append_right _ ht))
+      obtain ⟨a, -, b⟩ := i.translation.tied_states x hx
+      simp only [FullTables.kept, away _ a, away _ (b m hm)]
+      exact hh.tied k x hx m hm
   refine ⟨sp, cx, ds, hsp, hfact, hds, ⟨base, st, hp⟩, F, H', holds, history, fun t ht => ?_, fun t ht => ?_, inputsConform_iff.2 fun t ht => ?_, all, fun t ht k => ?_, fun t hr ht =>
     ⟨_, counterexample_run hstep ((certDeclared_iff _ _).1 hd).describes hp hr ht fits kept holds⟩, fun e hr he =>
     let ⟨E, _, h4, _, h5⟩ := counterexample_run_failed hstep ((certDeclared_iff _ _).1 hd).describes hp hr he fits kept holds

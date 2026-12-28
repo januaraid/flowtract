@@ -434,9 +434,20 @@ theorem Block.starts_after : ∀ {bs : List Block} {pre : List String} {cs : Lis
     · have := (Block.starts_within (List.mem_of_getElem? h1)).1; omega
     · exact a2 m hm h3
 
+/-- A statement that was read stands at its place, and only what it reads can have lost rows. -/
+theorem Block.starts_read : ∀ {bs : List Block} {pre cs : List Command} {i : Nat} {c : Command}, bs.map (·.read) = cs → cs[i]? = some c → ∃ p ess, (Block.starts pre.length bs)[i]? = some p ∧
+    (pre ++ (bs.map Block.frame).flatMap Frame.written)[p]? = some (c.lossyAll ess)
+  | [], _, _, _, _, rfl, h => by cases h
+  | b :: _, pre, _, 0, _, rfl, h => by cases h; exact ⟨pre.length, b.within, rfl, by simp [Frame.written, Block.frame]⟩
+  | b :: bs, pre, _, i + 1, _, rfl, h => by
+    obtain ⟨p, ess, h1, h2⟩ := Block.starts_read (bs := bs) (pre := pre ++ b.frame.written) rfl h
+    refine ⟨p, ess, ?_, by rw [List.map_cons, List.flatMap_cons, ← List.append_assoc]; exact h2⟩
+    have e : (pre ++ b.frame.written).length = pre.length + b.names.length := by simp [Frame.written, Block.frame, Block.names]
+    rw [e] at h1; exact h1
+
 /-- **A script as it was read, against everything that was written for it.** The moments of the statements that were read are moments of the written list, in the same order.
 
-題名: 読んだ文のそれぞれに、書いた並びの時点の名前が、順のとおりに付き、読んだ文のどの実行も、書いた並びの実行であるか、書いた並びが、エラーで終わりうる
+題名: 読んだ文のそれぞれに、書いた並びの中の、同じ文か、そこから期限を過ぎた行を除いて読む文の、時点の名前が、順のとおりに付き、読んだ文のどの実行も、書いた並びの実行であるか、書いた並びが、エラーで終わりうる
 
 ほかの者も書くテーブルを変えない並びについて述べる。
 
@@ -452,6 +463,7 @@ theorem script_read (W0 : String → World) {names : List String} {age : String 
     (hf : planFits [] names age outs E (.first there E) cs = true) (hg : (addedFirst names age there).all (·.1.sound) = true) (hnn : names.Nodup) (hin : ∀ n, there n ≠ none → n ∈ names)
     (he1 : ∀ n t, there n = some t → E n = some true) (he2 : ∀ n ∈ names, there n = none → age n ≠ .never → E n ≠ some true) :
     ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < ms.length) ∧ is.length = cs.length ∧
+      (∀ (i : Nat) (c : Command), cs[i]? = some c → ∃ p ess, is[i]? = some p ∧ (plannedOf [] names age outs (.first there E) cs)[p]? = some (c.lossyAll ess)) ∧
       ∀ (D : Decls) (W : String → World) (S : String → Tables) (A : Wear), Aging.Free D → A.Matches [] names age outs → (∀ n, A.out n ≠ none → there n ≠ none → age n ≠ .never) → A.Fair S → (∀ j, A.Outer (S j)) →
         Script.LivesAt E [] (withMoment S (fun m => meaning D (W m) m) ms (plannedOf [] names age outs (.first there E) cs)) →
         ∀ {st Ts gs res}, MayGo (fun n => A.age n ≠ .never) W ms (plannedOf [] names age outs (.first there E) cs) is gs → Passes A.out there (fun n => A.age n ≠ .never) ms (plannedOf [] names age outs (.first there E) cs) cs is W S st Ts →
@@ -469,9 +481,11 @@ theorem script_read (W0 : String → World) {names : List String} {age : String 
     conv => lhs; rw [cut]
     have := Block.starts_picks (bs := bs) (pre := ms.take (addedFirst names age there).length)
     rwa [hfirst] at this
-  refine ⟨Block.starts (addedFirst names age there).length bs, Block.starts_rise, fun i hi => ?_, by rw [Block.starts_length, ← reads, List.length_map], fun D W S A hD hA hAo hAf hO hl st0 Ts gs res hfit hpass hrun => ?_⟩
+  refine ⟨Block.starts (addedFirst names age there).length bs, Block.starts_rise, fun i hi => ?_, by rw [Block.starts_length, ← reads, List.length_map], fun i c hc => ?_, fun D W S A hD hA hAo hAf hO hl st0 Ts gs res hfit hpass hrun => ?_⟩
   · have := (Block.starts_within hi).2
     rw [cut, List.length_append, hfirst]; exact this
+  · have := Block.starts_read (pre := (addedFirst names age there).map fun x => x.1.loseRows x.2) reads hc
+    rw [List.length_map, b1] at this; exact this
   have hpicks := picked
   rw [picked] at hrun
   · let before := timedLosses W (ms.take (addedFirst names age there).length) (addedFirst names age there)

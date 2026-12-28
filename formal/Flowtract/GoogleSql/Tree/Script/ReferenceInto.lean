@@ -77,7 +77,7 @@ theorem sim_lookup (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M
     Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.execute e [] us) (.stmt a (Flow.append (as.foldr .stmt .done) (.stmt b .done))) := .of fun n m s hm o ho => by
   obtain ⟨below, hb, hr'⟩ := run_below W n
   rw [hr'] at ho
-  show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append (.stmt b .done)) s o
+  show Meets _ _ _ ((Flow.stmt a (as.foldr .stmt .done)).append (.stmt b .done)) s o
   rcases execute_enters hS hP ht he hu hd List.nodup_nil hm ho with rfl | ⟨u, h3⟩ | ⟨m1, s0, vs, u, ha0, hl0, _, h4, h5, h6, h9, _, h2⟩
   · exact .quiet nofun id
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
@@ -259,7 +259,7 @@ theorem sim_into (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n
     Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.execute e [x.name] us) (.stmt a (Flow.append (as.foldr .stmt .done) (.stmt x.place .done))) := .of fun j0 m s hm o ho => by
   obtain ⟨below, _, hr'⟩ := run_below W j0
   rw [hr'] at ho
-  show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append (.stmt x.place .done)) s o
+  show Meets _ _ _ ((Flow.stmt a (as.foldr .stmt .done)).append (.stmt x.place .done)) s o
   rcases execute_enters hS hP ht he hu hd (List.nodup_cons.2 ⟨by simp, .nil⟩) hm ho with rfl | ⟨u, h3⟩ | ⟨m1, s0, vs, v, ha0, hl0, _, h4, h5, h6, h9, _, h2⟩
   · exact .quiet nofun id
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
@@ -283,8 +283,8 @@ theorem sim_into (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n
     rw [← query_same hS h10.wrote hq] at h12
     exact h10.query hS (hv _) hP hq h12
   obtain ⟨g1, g2⟩ := hx.ends (W := W) (S := S) (s := st) (Nat.le_refl m2.clock) hM
-  have good : ∀ {w y}, Expr.Ev (M.reading (st.values (R.vars x.place))) (.mk (st.tables (S M)) []) .empty .empty x.value (.ok w) → Kept x.type x.limit w y → y.map (fun v => [v]) = r →
-      Meets (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.stmt x.place .done) (st, m2.clock) o := fun {w y} h1 h2 h3 => by
+  have good : ∀ {z : Prop} {w y}, Expr.Ev (M.reading (st.values (R.vars x.place))) (.mk (st.tables (S M)) []) .empty .empty x.value (.ok w) → Kept x.type x.limit w y → y.map (fun v => [v]) = r →
+      Meets z (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) (.stmt x.place .done) (st, m2.clock) o := fun {_ w y} h1 h2 h3 => by
     rcases g1 w y h1 h2 with ⟨z, rfl, h4⟩ | h4
     · subst h3; cases h8
       refine ⟨fun t e => ?_, fun h => h.elim⟩
@@ -493,7 +493,7 @@ theorem sim_intos (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M 
       (.stmt a (Flow.append (as.foldr .stmt .done) (.stmt d (rs.foldr (fun x f => .stmt x.place f) .done)))) := .of fun j0 m s hm o ho => by
   obtain ⟨below, _, hr'⟩ := run_below W j0
   rw [hr'] at ho
-  show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append ((Flow.stmt d .done).append (rs.foldr (fun x f => .stmt x.place f) .done))) s o
+  show Meets _ _ _ ((Flow.stmt a (as.foldr .stmt .done)).append ((Flow.stmt d .done).append (rs.foldr (fun x f => .stmt x.place f) .done))) s o
   rcases execute_enters hS hP ht he hu hd hnd hm ho with rfl | ⟨u, h3⟩ | ⟨m1, s0, vs, v, ha0, hl0, _, h4, h5, h6, h9, _, h2⟩
   · exact .quiet nofun id
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
@@ -542,11 +542,11 @@ theorem sim_intos (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M 
     rw [hs]; exact .other (.fail (.inl rfl) (.createErr h))
   have hnr : ∀ x ∈ rs, n ≠ x.name := fun x hm e => hnv (e ▸ List.mem_map_of_mem (f := fun x : String × Ty × Core.Conv => x.1) (hx x hm).1.var)
   -- what follows, once the table is there
-  have next : ∀ {rows' : List (List Value)} {ws : List Value} {ys : List (Except Err Value)}, (∀ r ∈ rows', r.length = rs.length) →
+  have next : ∀ {z : Prop} {rows' : List (List Value)} {ws : List Value} {ys : List (Except Err Value)}, (∀ r ∈ rows', r.length = rs.length) →
       (readsAny Can (W.Off P) R W.there S).Ends (.stmt d .done) (st, m2.clock) (.on ((n, some rows') :: st, m2.clock)) →
       Each (fun (x : Receiver α) w => ∀ M (T : Tables), T n (.ok (rows'.map store)) → Expr.Ev M (.mk T []) .empty .empty x.value (.ok w)) rs ws →
       Each (fun (x : Receiver α × Value) y => Kept x.1.type x.1.limit x.2 y) (rs.zip ws) ys → (∀ zs, ys = zs.map .ok → r = .ok zs) →
-      Meets (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) ((Flow.stmt d .done).append (rs.foldr (fun x f => .stmt x.place f) .done)) (st, m2.clock) o := fun {rows' ws ys} _ h1 h2 h3 h12 => by
+      Meets z (Level W S P wr Γ) (readsAny Can (W.Off P) R W.there S) ((Flow.stmt d .done).append (rs.foldr (fun x f => .stmt x.place f) .done)) (st, m2.clock) o := fun {_ rows' ws ys} _ h1 h2 h3 h12 => by
     rcases receivers_end (W := W) (S := S) (P := P) (wr := wr) (Can := Can) (R := R) (j := m2.clock) (K := fun s => s.lookup n = some (some rows')) can (fun x hm s c h => by rw [List.lookup_cons, beq_false_of_ne (hnr x hm)]; exact h)
       (Each.mono (fun x w h M V s hs => h _ _ (by unfold State.tables; rw [hs])) h2) h3 (s := (n, some rows') :: st) (Nat.le_refl _) (by simp) (h6j.beside hn hnv) with ⟨zs, s', k', h13, h14, h15, h16⟩ | ⟨u, h13⟩
     · cases h12 zs h13; cases h8

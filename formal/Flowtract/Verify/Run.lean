@@ -156,7 +156,7 @@ structure TheoremFact where
   goal : GoalTerm
   typeMatches : Check
   replayed : Check
-  axioms : List Lean.Name
+  axioms : Option (List Lean.Name)
   deriving DecidableEq, Repr
 
 /-- 意味: 定理についての事実が「目標 `t` の定理として受理された」を表しているか。定理が在り、型を
@@ -165,7 +165,17 @@ def TheoremFact.accepted (f : TheoremFact) (t : GoalTerm) : Bool :=
   f.present && f.goal == t && f.typeMatches == .yes && f.replayed == .yes
 
 /-- 意味: 定理が、認められた公理（`allowedAxioms`）だけに依存しているか。 -/
-def TheoremFact.clean (f : TheoremFact) : Bool := f.axioms.all allowedAxioms.contains
+def TheoremFact.clean (f : TheoremFact) : Bool := f.axioms.any (·.all allowedAxioms.contains)
+
+/-- 意味: 定理が依存する公理のうち、認められていないもの。一覧が無ければ、空。 -/
+def TheoremFact.barred (f : TheoremFact) : List Lean.Name := (f.axioms.getD []).filter fun a => !allowedAxioms.contains a
+
+/-- 意味: 報告に書く、定理が依存する公理。一覧を作れなかったことは、公理が無いことと別に書く。 -/
+def TheoremFact.axiomsShown (f : TheoremFact) : String :=
+  match f.axioms with
+  | none => "not listed"
+  | some [] => "none"
+  | some l => ", ".intercalate (l.map (·.toString)) ++ if f.clean then "" else " (NOT ALLOWED)"
 
 /-- 意味: 証拠 1 件が挙げた定理についての事実。証明の定理、明示された前提の充足可能性の定理、
 （挙げていれば）使う前提の充足可能性の定理。反例の証拠では、`proof` は反例の定理についての事実で、
@@ -317,7 +327,7 @@ structure Input where
 of the closure, the expected schemas of the tables that keep their content, and what every node runs in every case.
 
 意味: 変換の結果から作る形式モデル。対象、宣言された外部入力テーブル、実行の前の状態に期待するスキーマ、閉包が呼ぶ相手の契約、依存閉包の
-各ノードが、場合ごとに実行する処理。文ごとに内容の違いうる入力は、読み取りの名前ごとに 1 つの入力になる（`Delivered.goal`）。`unread` は、要件の文だけが名前を挙げる、宣言されたテーブルで、これも入力になる。だから、読み忘れた
+各ノードが、場合ごとに実行する処理。行を持ち越すテーブルに前までの実行が残した内容の名前は、そのテーブルの実行の前の状態と同じものを指す（`Delivered.tied`）。文ごとに内容の違いうる入力は、読み取りの名前ごとに 1 つの入力になる（`Delivered.goal`）。`unread` は、要件の文だけが名前を挙げる、宣言されたテーブルで、これも入力になる。だから、読み忘れた
 テーブルに行がある場合も、目標と反例の対象に入る。 -/
 def modelOf (t : Delivered) (unread : List Schema.Table := []) : Program :=
   { target := t.target
@@ -325,7 +335,7 @@ def modelOf (t : Delivered) (unread : List Schema.Table := []) : Program :=
     states := t.goal.states
     contracts := t.goal.goalContracts
     nodes := t.goal.stages
-    among := t.among }
+    among := t.among ++ t.goal.tied }
 
 /-- The reference of the schema premise of a declared input table: the name `schema:`
 followed by the table name, and the SHA-256 of the declared schemas of this run.
@@ -721,7 +731,7 @@ def lookedFaults (i : Input) : List (Lean.Name × NameFault) :=
 /-- 意味: 要件体系の前提のうち、宣言するテーブルの名前に誤りのあるものと、その誤り。 -/
 def nameFaults (i : Input) : List (Lean.Name × NameFault) :=
   i.system.assumptions.filterMap fun n => ((Spec.lookup i.consts n).bind fun c => match c.shape with
-    | .assumption ts => (declaredFault? i.translation.readings ts).or (unreadFault? (givenNames i) ts)
+    | .assumption ts => (writtenFault? i.translation.readings i.translation.keptWritten ts) |>.or (declaredFault? i.translation.readings ts) |>.or (unreadFault? (givenNames i) ts)
     | _ => none).map (n, ·)
 
 /-- **A moment nothing speaks about.** Of a statement that does not use the current time a goal knows no moment, so a condition on it would say nothing about the pipeline.
@@ -738,7 +748,7 @@ def momentFaults (i : Input) : List (Lean.Name × NameFault) :=
 終了コード 5）、入力の変換が `Translate.step` の渡すものでない（処理の失敗、終了コード 5。`step` の
 成功した値を渡す限り起こらない）、作成者の要件か命題が正常実行のための識別子を使っている（入力が
 使えない、終了コード 3）、要件の文を読み取れないか、仕様の述べる出力の列に問題がある（入力が使えない、終了コード 3。列が無い、名前が空、
-名前の重複、文どうしの違い）、前提が、どの読み取りかの決まらない名前か、読み取りでない名前か、パイプラインに与えられないテーブルを宣言している（入力が使えない、終了コード 3）、要件の文が、入力でも
+名前の重複、文どうしの違い）、前提が、どの読み取りかの決まらない名前か、読み取りでない名前か、パイプラインに与えられないテーブルか、同じ実行のほかの要素が先に書いたかもしれない読み取りを宣言している（入力が使えない、終了コード 3）、要件の文が、入力でも
 実行の前の状態でもない名前の内容を引いている（入力が使えない、終了コード 3）、文か前提が、時点の問題にならない文の時点を名指ししている（入力が使えない、終了コード 3）、または入力が `premisesOk` を満たさない（入力が使えない、終了コード 3）。
 無ければ「なし」。 -/
 def fault (i : Input) : Option Cli.Outcome :=
@@ -1134,7 +1144,7 @@ theorem fault_none_names (i : Input) (h : fault i = none) : nameFaults i = [] �
   rename_i hp _
   simpa [and_assoc] using hp
 
-/-- 題名: 検証、証明目標の作成、証拠の検査のどれも、作成者の前提がパイプラインに与えられないテーブルについてのものなら、判定にも成果物にも進まない
+/-- 題名: 検証、証明目標の作成、証拠の検査のどれも、作成者の前提が、パイプラインに与えられないテーブルか、同じ実行の文が読むより先に書くか、書いたかもしれないと分かるテーブルについてのものなら、判定にも成果物にも進まない
 
 **One judgement for `verify`, `instruct` and `check`**: each of them ends with what `fault` answers.
 
@@ -1143,11 +1153,11 @@ theorem fault_none_names (i : Input) (h : fault i = none) : nameFaults i = [] �
 * `n` — 要件体系の前提。例: `Shop.uniqueOrders`
 * `c`、`ts` — その前提について読み取った項目と、宣言する名前。例: `raw.orders@mart.sales` -/
 theorem fault_none_given (i : Input) (h : fault i = none) {n : Lean.Name} (hn : n ∈ i.system.assumptions) {c : Spec.ConstInfo}
-    (hc : Spec.lookup i.consts n = some c) {ts : List String} (hs : c.shape = .assumption ts) : ∀ t ∈ ts, t ∈ givenNames i := by
+    (hc : Spec.lookup i.consts n = some c) {ts : List String} (hs : c.shape = .assumption ts) : ∀ t ∈ ts, t ∈ givenNames i ∧ ∀ w ∈ rowsBefore i.translation.readings i.translation.keptWritten t, w.untouched = true := by
   have h1 := List.filterMap_eq_nil_iff.1 (fault_none_names i h).1 n hn
   rw [hc] at h1
   simp only [Option.bind_some, hs, Option.map_eq_none_iff, Option.or_eq_none_iff] at h1
-  exact unreadFault_none.1 h1.2
+  exact fun t ht => ⟨unreadFault_none.1 h1.2 t ht, writtenFault_none.1 h1.1.1 t ht⟩
 
 /-- 題名: 検証が判定に進むなら、要件の文が内容を引く名前のうち、定義から読めたものは、どれも、入力か、その読み取りか、SQL の読まない宣言されたテーブルか、実行の前の状態である
 

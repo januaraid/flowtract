@@ -336,8 +336,8 @@ def clockAsks : List Ask :=
   [
     { en := "Every statement of this run that uses the current date or time, the statement that makes the target, and, if the target is a view, every query that reads it after the run, begins at a moment from 2000-01-01 00:00:00 on and before 2100-01-01 00:00:00 (UTC)."
       ja := "この実行で現在の日付や時刻を使うどの文も、対象を作る文も、対象がビューなら実行の後にそれを読むどの問い合わせも、2000-01-01 00:00:00 以後、2100-01-01 00:00:00 より前（UTC）に始まる。" },
-    { en := "These statements begin in the order of the run: none of them before an earlier one of its node, or before one of a node that its node reads, directly or through others. A query that reads the target after the run begins after them."
-      ja := "これらの文は、実行の順に始まる。どの文も、同じノードの前の文や、そのノードが直接または間接に読むノードの文より前には始まらない。実行の後に対象を読む問い合わせは、これらの後に始まる。" } ]
+    { en := "These statements begin in the order of the run: none of them before an earlier one of its node, or before one of a node that its node depends on, directly or through others. A query that reads the target after the run begins after them."
+      ja := "これらの文は、実行の順に始まる。どの文も、同じノードの前の文や、そのノードが直接または間接に依存するノードの文より前には始まらない。実行の後に対象を読む問い合わせは、これらの後に始まる。" } ]
 
 /-- 意味: Flowtract が生成する、実行の時点についての前提の文。 -/
 def clockStatement : String := Ask.full clockAsks
@@ -720,7 +720,7 @@ def Delivered.toJson (d : Delivered) : Json :=
          .obj [("id", .str x.id), ("entry", .str x.entry), ("requestSha256", .str x.requestSha256),
            ("responseSha256", .str x.responseSha256)]))]),
     ("outsidePremises", .arr
-      (d.readingPremises.map (fun p => .obj ([("kind", .str "statement"), ("text", .str p)] ++ nodesMember (d.concerning p))) ++
+      (d.toldPremises.map (fun p => .obj ([("kind", .str "statement"), ("text", .str p)] ++ nodesMember (d.concerning p))) ++
         d.statementPremises.map (fun p => .obj [("kind", .str "statementSuccess"), ("table", .str p.1), ("text", .str p.2)]) ++
         [.obj [("kind", .str "sqlValidity"), ("text", .str sqlValidityStatement)]] ++
         d.inputs.map (fun s =>
@@ -750,7 +750,7 @@ def leanLines (xs : List String) : String := "[" ++ (if xs.isEmpty then "" else 
 /-- 意味: 変換した SQL と成果物が、外で確認するよう求めることの一覧。成果物の読み取りの前提、文が成功するという前提、SQL の有効性、読み取りの警告。
 JSON の答えでは `outsidePremises` と `warnings` にある。スキーマと契約についての文は、別に書く。 -/
 def Delivered.toConfirm (d : Delivered) : List String :=
-  d.readingPremises.map (fun p => (if (d.concerning p).isEmpty then "" else ", ".intercalate (d.concerning p) ++ ": ") ++ p) ++ d.statementPremises.map (fun p => p.1 ++ ": " ++ p.2) ++ [sqlValidityStatement] ++
+  d.toldPremises.map (fun p => (if (d.concerning p).isEmpty then "" else ", ".intercalate (d.concerning p) ++ ": ") ++ p) ++ d.statementPremises.map (fun p => p.1 ++ ": " ++ p.2) ++ [sqlValidityStatement] ++
     d.warnings.map fun w => w.about ++ ": " ++ w.confirm
 
 /-- 意味: 成功した変換の結果を、形式パッケージを読み込む Lean のモジュールのソースとして書いたもの。対象の名前、外部入力テーブルの宣言、依存の順に

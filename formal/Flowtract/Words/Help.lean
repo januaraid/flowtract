@@ -129,6 +129,7 @@ open _root_.Flowtract.Applicability
 reading_noun apPermission : "許しの要る行為" note "利用者に尋ねてからでなければ、外部の AI が行ってはならない行為。" := Permission
 reading_noun apChangeProject : "プロジェクトを変えること" := Permission.changeProject
 reading_noun apWriteInProject : "プロジェクトの中に、取得や生成したファイルを書くこと" := Permission.writeInProject
+reading_noun apFetchPackages : "他者のパッケージを取得するか動かすこと" := Permission.fetchPackages
 reading_noun apRunPipeline : "パイプラインや、書き込む文を実行すること" := Permission.runPipeline
 reading_noun apConnect : "利用者のアカウントで接続すること" := Permission.connect
 reading_noun apReadRows : "実際のテーブルの行を読むこと" := Permission.readRows

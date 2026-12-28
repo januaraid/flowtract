@@ -11,7 +11,7 @@ import Flowtract.Translate.ReferenceNodes
   which it is run, which differ only inside a transaction (there `j` is its start). It is asked for all `j` and `k`, so that the forms of a transaction can be added to `Says`; for a script
   without one only `j = k` matters;
 * that no view the script reads depends on a table it writes (`World.Still`; `Translate.step_live_run` has it from the translation);
-* the premises of `step_written_run`: one job, a node that the answer does not name with `works_on_copy` (or to which only checks of keys were added), a pipeline that cannot fail, rows that go by expiration only where a table has one and only past their age (`Overdue`), and the contents of the tables: an input that is only read may change between two statements (`Delivered.Moments`, the warning `statement_in_parts`).
+* the premises of `step_written_run`: one job, a node that the answer does not name with `works_on_copy` (or to which only checks of keys were added), a pipeline that cannot fail, rows that go by expiration only where a table has one and only past their age (`Overdue`), and the contents of the tables: an input that is only read may change between two statements (`Delivered.Moments`).
 -/
 
 namespace Flowtract.Translate
@@ -56,7 +56,7 @@ theorem KeepsWritten.said {D : Decls} {E : RunWorld} {normal : RunWorld → (Str
     (limits : ∀ w m, (GoogleSql.Tree.meaning D w m).Limiting) :
     KeepsSaid D E normal L Out all is names t before texts start outs T its ns := by
   intro world hw normal x p hj hp W rd wr S' O hg hW ha hwr hS hA r hr hu code Γ hc k
-  refine h world hw normal x p hj hp W isScriptVar rd wr S' O hg hW ha hwr hS own r hr code [] Γ ?_ k
+  refine h world hw normal x p hj hp W isScriptVar rd wr S' O hg hW ha hwr hS own r hr code [] [] 0 Γ ?_ k
   rw [hc.trail]
   refine (GoogleSql.Tree.Reference.said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hc (fun _ _ => trivial) _ ?_ hu).weaker (Γ := .first [] O) fun _ _ _ => trivial
   · unfold GoogleSql.Tree.Reference.Placed
@@ -102,14 +102,14 @@ theorem step_said_run (h : step sha i = .done format toFile d) {cs : List Contra
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → (splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j) →
+            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T →
               KeepsSaid (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) (fun f => copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) all is names t before texts start outs T its (n.source.nodes n.name (p n.name)))) := by
   obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_written_run h hc p hl
   refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, k4⟩
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, fun hall => ?_⟩
   obtain ⟨is, i1, i2, k5⟩ := k4 hall
-  exact ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T g4 g5 => have k := k5 con E U H g1 g2 g3 its hits T g4 g5; k.2.said (fun M => k.1 M.moment M) (case_limiting d cs p)⟩
+  exact ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T g4 => have k := k5 con E U H g1 g2 g3 its hits T g4; k.2.1.said (fun M => k.1 M.moment M) (case_limiting d cs p)⟩
 
 end
 

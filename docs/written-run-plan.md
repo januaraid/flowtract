@@ -55,18 +55,18 @@ theorem verified_written (i : Input) (L : Project)
 | 関数の意味が、文の始まりの時刻の順に並ぶ | `Chosen.ordered`、`hA` | 定理（`MomentsFit` から。`E` は、実行の時刻から選ぶ） | 残る |
 | 読むだけの入力の内容が、文の間で変わらない | 仮定ではなくなった | 済み：`step_said_run`、`step_branches_run`、`verified_branches` は、時点ごとの内容 `T` で述べる | 済 |
 | 前後の文が書くほかのテーブルを、その間にほかの者が変えない | `Delivered.Moments` の `alone` | ほかの者が書かないと分かるものは示す前提（`aloneText`）。ほかは、写しを加える形で定理（3 の 3） | 残る。前提か警告 `written_alone` がテーブルの名前を挙げる（`Translate.step_alone_named`） |
-| 1 つの文を、いくつもの問い合わせとして読んだとき、どれも同じ時点を読む | `splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j` | 定理（そのような文を `Says` の形に加え、時点を共有させる） | 残る。警告 `statement_in_parts` がノードの名前を挙げる |
+| 1 つの文を、いくつもの問い合わせとして読んだとき、どれも同じ時点を読む | （仮定は無い） | 定理 `names_apart`。文の前の計算は、読んだ文の並びに入らず、後ろの文と同じ番号を持つので、その文の時点を読む | 済み。警告 `statement_in_parts` は無くした |
 | 期限で消える行のために加えた文が、書かれたスクリプトの結果を失わせない | 仮定ではなくなった | 済み：`WearPlan.conveys`。期限つきの依存先の内容の形は、変換が `wearsKnown` を計算する | 済。形の分からないノードは、警告 `works_on_copy` が名前を挙げる |
 | ほかの者も書くテーブルの写しで働かない | `copyWarning n.name ∉ d.warnings` | 定理（写しを加える形。3 の 3 の残り） | 残る。それまで、警告 `works_on_copy` がノードの名前を挙げる |
 | 前のノードの書いた行と、スクリプトの前から在る行が、文と文の間に期限で消えない | 仮定ではなくなった | 済み：読むだけのテーブルは `Elapsed`、前から在る対象のテーブルは `Opened`、書かれたスクリプトの側は 2 つを合わせた `Aged`（`step_written_run` から `step_live_run` まで）。行が期限を過ぎていることは `Elapsed` の中と `Overdue` が述べる | 済。写しで働きうるノード（警告 `works_on_copy`）では、行の消えない実行だけを述べる |
 | 欠けている行、消える行は、期限を宣言したテーブルの、宣言した期限を過ぎた行だけである | `Aged.found`（中の `Elapsed`）、`Overdue` | 示す前提（`Adapter.expirationPremise`：宣言のほかに古さで消えるものは無く、期限は宣言より短くなく、行は文の始まりから 24 時間以内に読む） | 済。`Aged.opens` は世界について何も求めない（前から在る行を状態に置くという定めで、内容から決まる） |
 | 開いているトランザクションの間に、行が期限で消えない | `Code.Run` の `World.Ages`、`World.still` | 示す前提（`transactionNote`）と信頼境界（公式文書のスナップショット分離） | 済 |
-| 1 つの時刻の世界では、どのノードの現在の時刻も同じである | `Overdue` の 3 つ目 | 定理（1 つの実行から世界を選ぶときに、そう選ぶ） | 残る。`timely_all` と一緒に扱う |
-| 途中の RETURN の後の文を、書かれた側と同じ所に移した | 仮定ではなくなった（形について） | 済み：`listFlow_gathers`、`ladder_gathers`、`gathers_trail`。1 つの文から読んだもの（ブロック、ハンドラー、`CASE x`、CALL、繰り返しの組み立て）が `Gathers` の形であることは、`statementFlow` の式から見て取れるが、定理は、文の並びと、IF と CASE の分岐の並びについてだけ | 残りは、`Told` を計算するときに合わせて扱う |
+| 1 つの時刻の世界では、どのノードの現在の時刻も同じである | `Overdue` の 3 つ目 | 定理（1 つの実行から世界を選ぶときに、そう選ぶ） | 選び方については済み：世界の時計を時刻だけから取れば成り立つ（`overdue_clock`）。全体の実行の世界（`wip/d20-sound` の `Lawful.means`）はそう取る。つなぐまで、警告 `statements_added` が、証明していない前提として述べる |
+| 途中の RETURN の後の文を、書かれた側と同じ所に移した | 仮定ではなくなった（形について） | 済み：`listFlow_gathers`、`ladder_gathers`、`statementFlow_gathers`（受け付けるどの種類の文も、構文木の同じ節に書かれたもの（`codeOf`）から組み立てられている）、`gathers_trail`、`script_shaped`。繰り返しと CALL は 1 つの部分として扱い、中の文については述べない | 残りは、`Told` を計算するときに合わせて扱う |
 | 1 つの文が、行の消える前と後の両方を見ることはない | `History.one` | 信頼境界（BigQuery の文は 1 つの時点を読む） | 述べてある |
 | スクリプトの読むビューが、書くテーブルに依存しない | `World.Still` | 済み：変換が `viewsBefore` を計算し、`step_live_run` が証明する | 無くなった。ビューが書くテーブルを指すノードは、断る（`viewsFault?`） |
-| ノードの送るジョブが 1 つである | `texts.length ≤ 1` | なくす（ジョブを順につなぐ） | 残る。それまで、警告 `several_jobs` がノードの名前を挙げる（`step_one_job`） |
-| `ALTER` を BigQuery が断らない | `¬ W.refuses` | 対象のテーブルの列だけで決まるものは、変換の確認（`Pipeline.expectedTables`）。残りは示す前提（`alterNote`） | 前提の文との結び付きは済（`World.Alterable`、`alter_told`）。変換の確認は残る |
+| ノードの送るジョブが 1 つである | `texts.length ≤ 1` | なくす（ジョブを順につなぐ） | `Told` の形については仮定ではなくなった：書かれたジョブを順に行う実行（`Chained`）は、読んだジョブの並びにもノードの並びにも許される（`jobs_permit`、`step_told_run` と `step_shown_run` の 2 つ目の部分）。残りは、渡された変換のジョブがその形であること（1 つのジョブのときと同じ）。後のジョブが、前のジョブの一時テーブルと同じ名前を作るか消す形は、断る（`Scope.unended`）。渡された変換では、後のジョブの文が、終わった一時テーブルに触れない（`step_ended`、`nextJob_lasts`）。それまで、警告 `several_jobs` がノードの名前を挙げる（`step_one_job`） |
+| `ALTER` を BigQuery が断らない | `¬ W.refuses` | 対象のテーブルの列だけで決まるものは、変換の確認（`Pipeline.expectedTables`）。残りは示す前提（`alterNote`） | 済：文の前の列は報告の挙げる列と同じ（`step_columns_before`、`known_schema_of_run`）で、長さと NOT NULL を当てにする文には、制限を並べた前提の文がある（`alter_exact`。前から在るテーブルの制限を継ぐ写しも。`copy_partitions` では、いつも）。`W.refuses` を渡された変換から導くことは、`Told` に ALTER を加えるときに行う |
 | 読み飛ばした文が成功する | `World.Confirmed` | 示す前提（`Delivered.statementPremises`） | 済 |
 | 変数に付ける名前を持つテーブルが無い | `isScriptVar m → F m = none` | 変換の確認（`step_checked` の `named` が、入力とノードの名前について確かめている）から定理 | 残る。答えの文に名前を挙げた |
 | 時間帯の名前が、正しい名前である | `W.isZone z` | 定数なら変換の確認。計算したものは、断る（`zoneComputed`） | 済。計算した時間帯は、定理ができるまで断る。要件は残る |
@@ -77,7 +77,7 @@ theorem verified_written (i : Input) (L : Project)
 | 後の文の時刻が、前の文の時刻より早くならない | `Rises` | 示す前提（公式文書に無い。答えの文に名前を挙げた） | 済 |
 | 構文木と、解析器の答えが、書かれた文字列を表す | `Says`、`t.parsed` | 信頼境界 | 述べてある |
 | 送る文が、枠組みの標準の文である。閉包の外の者が書かない。ノードがどれも成功する順に実行される | 示す前提 | 示す前提 | 済 |
-| 1 つの式や文の中で、終わり方が黙って消えない | `Reference.lean` の頭書き（`Expr.Ev`、`Stmt.Ev`、`Step.Ev` の中では、部分の値のうち、残りに終わり方が無いものは、終わり方のある値と並べば、`unknown` にならずに消える。INSERT、UPDATE、DELETE、MERGE も同じ） | 定理（受け付ける形では、部分のどの値にも、残りの終わり方がある）か、参照の側で `unknown` にする規則 | 残る。形ごとの「`unknown` が無い、終わらない実行が無い」（`docs/whole-run-design.md` の X1）と一緒に扱う |
+| 1 つの式や文の中で、終わり方が黙って消えない | `Reference.lean` の頭書き（`Expr.Ev`、`Stmt.Ev`、`Step.Ev` の中では、部分の値のうち、残りに終わり方が無いものは、終わり方のある値と並べば、`unknown` にならずに消える。INSERT、UPDATE、DELETE、MERGE も同じ） | 定理（受け付ける形では、部分のどの値にも、残りの終わり方がある）か、参照の側で `unknown` にする規則 | 残る。形ごとの「`unknown` が無い、終わらない実行が無い」（`docs/whole-run-design.md` の X1）と一緒に扱う。INSERT、UPDATE、DELETE、TRUNCATE、MERGE については、`wip/d20-sound` の `ReferenceChanges.lean`（`Dml.outcome`、条件は `Dml.Fits`）が証明する。統合の後は、その名前を使う |
 
 引き受けるものの決まっていない仮定は、`Outcome.unknown` のうち、定理の無い形のものである。新しい仮定が要ると分かったら、この表に、引き受けるものとともに加える。
 
@@ -86,8 +86,8 @@ theorem verified_written (i : Input) (L : Project)
 1. `World.Still` を証明する（済。`step_live_run`）。
 2. 文ごとの内容で、枝を選んだ後の実行を述べ直す。同時に、期限と写しを含める（3 の 2 と 3）。
 3. 時刻の順と、外の処理の世界をまとめる。
-4. いくつものジョブをつなぐ。
-5. `ALTER` の確認。
+4. いくつものジョブをつなぐ。`Told` の形については済み（`jobs_permit`、`step_told_run`）。全体の実行の `Jobs` には、文だけからなるジョブについてつないだ（`jobs_chain`）。残りは、ビューを作るか消すジョブ、API でテーブルを消すジョブ、`ChainAstray` に行き着かないこと。終わらないジョブと BREAK、CONTINUE で終わるジョブは、`ChainAstray` ではなく、読んだものの失敗で受け止める（済。`Sim`、`job_halts`、`jobs_permit`）。ビューの在る名前に書くことと、意味の無い所については、`Whole/Astray.lean` が示すところまで（変数か関数を読む場所、本文だけが名前を挙げるテーブル、スクリプト全体は、残っている）。
+5. `ALTER` の確認（済）。
 6. 閉包の実行を定義し、`verified_written` を証明する。受け付ける形のうち、定理の無い形は、条件を分けて、命題の無い条件として残す。
 
 ## 6. 文と文の間に期限で消える行

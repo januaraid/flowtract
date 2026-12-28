@@ -8,7 +8,7 @@ namespace Flowtract.Translate
 
 /-- 意味: スクリプトを送るノードに、Flowtract が、行を変える文を書き加えうるときに、変換に載せる文。 -/
 def addedNotice : String :=
-  "this node sends a script to which Flowtract can add statements that change rows: deletions of rows that an expiration can take away, copies of a table that others write too. For this node it is not proved that an update by partitions replaces exactly the partitions of the new rows. That the list with the added statements permits every result of the script along its branches is proved, unless the answer also names the node with works_on_copy. That includes results in which rows expire between two statements, or between a condition and the statements behind it: rows that the script itself wrote (for a node that keeps its table between runs: rows of that table only), rows of its table from before the script, and rows of an earlier node or an input with a declared expiration. Confirm this node by a review of the goals"
+  "this node sends a script to which Flowtract can add statements that change rows: deletions of rows that an expiration can take away, copies of a table that others write too. For this node it is not proved that an update by partitions replaces exactly the partitions of the new rows. That the list with the added statements permits every result of the script along its branches is proved, unless the answer also names the node with works_on_copy. That includes results in which rows expire between two statements, or between a condition and the statements behind it: rows that the script itself wrote (for a node that keeps its table between runs: rows of that table only), rows of its table from before the script, and rows of an earlier node or an input with a declared expiration; for these results the proof takes it, without proving it, that at one moment the current time is the same for every statement of the goals. Confirm this node by a review of the goals"
 
 /-- 意味: ノードのスクリプトが、テーブルの写しで働きうるときに、変換に載せる文。 -/
 def copyNotice : String :=
@@ -20,11 +20,7 @@ def heldNotice : String :=
 
 /-- 意味: ノードが 2 つ以上のジョブを送りうるときに、変換に載せる文。 -/
 def jobsNotice : String :=
-  "this node can send its statements as several jobs. That the goals permit every result of the statements as they are written is proved, for the forms of scripts that the guide names, only where all of them are sent as one job. For this node it is proved of the statements as Flowtract read them, one job after the other. Confirm this node by a review of the goals"
-
-/-- 意味: 書かれた 1 つの文を、読んだものでは 2 つ以上に分けてあるノードについて、変換に載せる文。 -/
-def splitNotice : String :=
-  "Flowtract reads one written statement of this node (an UPDATE or a MERGE) as several queries: the calculations on the rows that the statement drops, and then the statement. For this node it is not proved that the goals permit every result of the script as it is written; it is proved of the queries as Flowtract read them, where somebody else changing a table that the script reads while the node runs is not considered. Confirm outside that nobody writes these tables meanwhile, or let the script first copy them into temporary tables, and confirm this node by a review of the goals"
+  "this node can send its statements as several jobs. That the goals permit every result of the statements as they are written one job after the other, is proved where the script of every job has one of the forms that the guide names. Flowtract does not compute yet whether they have. For a node with a script of another form it is proved of the statements as Flowtract read them; confirm such a node by a review of the goals"
 
 /-- 意味: ノードの文が書くほかのテーブルを、ほかの誰も同時に書かないことを、定理が仮定するときに、変換に載せる文。 -/
 def aloneNotice : String :=

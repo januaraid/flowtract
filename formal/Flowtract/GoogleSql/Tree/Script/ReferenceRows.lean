@@ -107,26 +107,28 @@ theorem sim_each (hC : ∀ a k, ∃ M, Can a k M) {Γ' : Scene} {x : String} {ro
     Sim W (Level W S P wr Γ) (Level W S P wr Γ') (readsAny Can (W.Off P) R W.there S) (.each x rows p) (turnsOf rs) := .of fun n m s hm o ho => by
   obtain ⟨below, _, hr⟩ := run_below W n
   rw [hr] at ho
+  generalize hz : (deep (turnsOf rs) m ≤ n) = z
+  replace hz : z → deep (turnsOf rs) m ≤ n := fun h => hz ▸ h
   have go : ∀ (rs : List (Round α)) (Γ : Scene) (m : Memory) (s : State × Nat) (o : Outcome), x ∉ Γ.vars.map (·.1) → Linked Γ' Γ rs → (∀ r ∈ rs, Fills R x (.struct rows.fields) r) →
-      (∀ r ∈ rs, Sim W (Level W S P wr (r.scene x (.struct rows.fields))) (Level W S P wr r.after) (readsAny Can (W.Off P) R W.there S) p r.f) → Level W S P wr Γ m s →
+      (∀ r ∈ rs, Sim W (Level W S P wr (r.scene x (.struct rows.fields))) (Level W S P wr r.after) (readsAny Can (W.Off P) R W.there S) p r.f) → Level W S P wr Γ m s → (z → deep (turnsOf rs) m ≤ n) →
       rounds (fun vs t => bound (.struct rows.fields) (some (.struct vs)) (fun w => withVar (fun u => p.Step W below u) { name := x, type := .struct rows.fields, value := w } t) t) (rs.map (·.row)) m o →
-      Meets (Level W S P wr Γ') (readsAny Can (W.Off P) R W.there S) (turnsOf rs) s o := by
+      Meets z (Level W S P wr Γ') (readsAny Can (W.Off P) R W.there S) (turnsOf rs) s o := by
     intro rs
     induction rs with
-    | nil => intro Γ m s o _ hl _ _ hm ho; cases hl; cases ho; exact idle_meets (fun _ => rfl) hm
+    | nil => intro Γ m s o _ hl _ _ hm _ ho; cases hl; cases ho; exact idle_meets (fun _ => rfl) hm
     | cons r rs ih =>
-      rintro Γ m s o hx ⟨h1, ⟨N, h2⟩, h3⟩ hf hp hm ho
+      rintro Γ m s o hx ⟨h1, ⟨N, h2⟩, h3⟩ hf hp hm hz ho
       subst h1
       refine each_turn (L := Level W S P wr r.before) (L0 := Level W S P wr (r.scene x (.struct rows.fields))) (L1 := Level W S P wr r.after) (L2 := Level W S P wr { r.after with vars := r.before.vars })
-        (fun m s hm => fills_ends hC (hf r List.mem_cons_self) hq hy hx hP hm) hr (hp r List.mem_cons_self) (fun m s t u hm h => h.map rfl fun _ h => hm.1.choose_spec.2.leave h h2)
-        (fun m s o hm h => ih { r.after with vars := r.before.vars } m s o hx h3 (fun r h => hf r (List.mem_cons_of_mem _ h)) (fun r h => hp r (List.mem_cons_of_mem _ h)) hm h) hm ho
+        (n := n) (fun m s hm => fills_ends hC (hf r List.mem_cons_self) hq hy hx hP hm) hr (hp r List.mem_cons_self) (fun m s t u hm h => h.map rfl fun _ h => hm.1.choose_spec.2.leave h h2)
+        hz (fun k s o hk hm h => ih { r.after with vars := r.before.vars } k s o hx h3 (fun r h => hf r (List.mem_cons_of_mem _ h)) (fun r h => hp r (List.mem_cons_of_mem _ h)) hm (fun h => by have := hz h; simp only [deep, turnsOf, Flow.size, size_append] at this ⊢; omega) h) hm ho
   rcases ho with ⟨h1, _⟩ | ⟨m', M, ha, hM, ⟨r, h1, h2⟩ | ⟨_, h2⟩⟩
   · obtain ⟨y, hy⟩ := Option.isSome_iff_exists.1 h1
     obtain ⟨h2, h3⟩ := var_name hy
     exact absurd (by rw [← hm.1.choose_spec.2.scope, List.map_map]; exact h3 ▸ List.mem_map_of_mem (f := fun x : Var => x.name) h2) hx
   · have := hrow _ _ _ (hm.ages ha).1.choose_spec.2.wrote hM h1
     subst this
-    exact go rs Γ m' s o hx hl hf hp (hm.ages ha) h2
+    exact go rs Γ m' s o hx hl hf hp (hm.ages ha) (fun h => by have := hz h; have := SameDepth.ages ha; simp only [deep] at *; omega) h2
   · subst h2; exact .quiet nofun id
 
 end Flowtract.GoogleSql.Tree.Reference

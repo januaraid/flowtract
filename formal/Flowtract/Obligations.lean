@@ -95,8 +95,8 @@ Run directly, without an obligation:
   program does with Lean's own interfaces and hands to these definitions as facts — loading
   the compiled modules, reading the literals, writing the tree of the model as a term and
   asking the kernel about the certificates and about every theorem (the model term itself is
-  not trusted: `Verify.Certificate`), replaying a theorem in the kernel, collecting
-  axioms, computing digests — is no definition of this specification and is a trust
+  not trusted: `Verify.Certificate`), replaying a theorem in the kernel, saying
+  what a constant refers to, computing digests — is no definition of this specification and is a trust
   boundary (`Verify.Run`, `TrustBoundary`);
 * the display model of the requirement catalog — `Catalog.ofTm`, `Catalog.statementView`,
   `Catalog.catalog`, `Catalog.diff`, `Catalog.requirementDelta`, `Reach.reach`,

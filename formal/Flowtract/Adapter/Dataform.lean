@@ -1,3 +1,4 @@
+import Flowtract.Adapter.Library
 import Flowtract.Adapter.Option
 import Flowtract.Adapter.Refused
 import Flowtract.Studied
@@ -49,7 +50,7 @@ document has no format version; the only identification of its form is
   version, so what guards the reading is the classification of every key: a document of
   another core version is read when every key is known and well-formed, with the warning
   "compatibility assumed, not confirmed" (`warnings`). One rule of the tool depends on the version: up to
-  1.4.8 it runs `preOps` and `postOps` around an update as well; an incremental table of such a document
+  1.4.8 it runs `preOps` and `postOps` around an update instead; an incremental table of such a document
   whose two pairs of lists differ is refused (`operationsByVersion`). Anything the rules do not know is
   unsupported or unusable as for the examined version. Confirmed with a real artifact is
   3.2.1 only. (That the number alone decides nothing is the owner's decision; that a
@@ -187,7 +188,7 @@ def descriptorFields : List Field :=
 
 意味: 実行時にプログラムがクエリを作るテーブルの、`actionDescriptor` のキーの表。`compilationMode` は、断る設定ではなく、テーブルをプログラムが作ることを表すものとして挙げる。 -/
 def programDescriptorFields : List Field :=
-  descriptorFields.map fun f => if f.key == "compilationMode" then { key := f.key, cls := .read, why := "the program in jitCode makes the query of the table when it runs" } else f
+  descriptorFields.map fun f => if f.key == "compilationMode" then { key := f.key, cls := .read, shape := isStr, why := "the program in jitCode makes the query of the table when it runs" } else f
 
 /-- Options of `bigquery.additionalOptions`, which are copied into the `OPTIONS` of the statement
 that creates the table.
@@ -229,9 +230,9 @@ def materializedOptionFields : List Field :=
       why := "decides whether BigQuery refreshes by itself; a read without max_staleness shows the present rows either way" },
     { key := "refresh_interval_minutes", cls := .noEffect
       why := "decides how often BigQuery refreshes; a read without max_staleness shows the present rows either way" },
-    { key := "max_staleness", cls := .read
+    { key := "max_staleness", cls := .read, shape := isStr
       why := "a reader may see rows older than the base tables" },
-    { key := "allow_non_incremental_definition", cls := .read
+    { key := "allow_non_incremental_definition", cls := .read, shape := isStr
       why := "BigQuery accepts more queries, and a reader may see rows older than the base tables" },
     { key := "expiration_timestamp", cls := .premise [] tableExpiryPremise
       why := "what the view shows is unchanged until it is deleted as a whole" },
@@ -401,7 +402,7 @@ def plainFields : List Field :=
 def materializedFields : List Field :=
   plainFields.map fun f =>
     if f.key == "materialized" then
-      { f with cls := .read, why := "the view is a materialized view: BigQuery keeps the rows of its query and refreshes them" }
+      { f with cls := .read, shape := isBool, why := "the view is a materialized view: BigQuery keeps the rows of its query and refreshes them" }
     else f
 
 /-- Keys of a table whose query is made by a program when it runs. The compiler permits neither SQL around the query nor a query
@@ -502,6 +503,16 @@ def allFields : List (List Field) :=
 * `f` — その中の、キー一つの定義。例: `tags` の定義 -/
 theorem settings_classified : ∀ table ∈ allFields,
     (table.map (·.key)).Nodup ∧ ∀ f ∈ table, f.record = true ∨ f.why ≠ "" := by
+  decide +kernel
+
+/-- **No read member without a type.** The value of `uniqueKey` is judged by `DeclaredKey.ofJson`, which refuses every form but a text and a list of texts.
+
+題名: Dataform のどのキーの表でも、規則が値を読むキーは、違う型の値を断る。例外は `uniqueKey` だけで、その形は別の関数が確かめる
+
+変数:
+* `table` — キーの表。例: 列の記述のキーの表
+* `f` — その中の、キー一つの定義。例: `path` の定義 -/
+theorem read_typed : ∀ table ∈ allFields, ∀ f ∈ table, f.typed = true ∨ f.key = "uniqueKey" := by
   decide +kernel
 
 /-! ## Tables -/
@@ -871,7 +882,7 @@ def plainProblems (t : Json) : List (String × String) :=
 /-- 意味: 列の記述（`actionDescriptor.columns`）の一覧。 -/
 def describedColumns (t : Json) : List Json := (((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []
 
-/-- 意味: マテリアライズドビューの列の記述。ツールは、ビューを作った後に、列の説明とポリシータグをスキーマと一緒に送り、BigQuery はそれを断る。 -/
+/-- 意味: マテリアライズドビューの、列の記述（説明、ポリシータグなど）。ツールは、ビューを作った後に、挙げられたどの列にも説明（書かれていなければ空の説明）を付けたスキーマを送り、BigQuery はそれを断る。 -/
 def describedProblems (t : Json) : List (String × String) :=
   if kindOf t = .materializedView ∧ describedColumns t ≠ [] then [Never.materializedColumns.on (toString (describedColumns t).length ++ " columns")] else []
 
@@ -1254,7 +1265,7 @@ def leadingNumbers (n : Nat) : List Char → List Nat
     else if c == '.' then n :: leadingNumbers 0 r else [n]
 
 /-- Whether the tool runs `incrementalPreOps` and `incrementalPostOps` for a document of this core
-version. Up to 1.4.8 it runs `preOps` and `postOps` around an update as well.
+version. Up to 1.4.8 it runs `preOps` and `postOps` around an update instead.
 
 意味: この版の文書について、既存のテーブルの更新の前後に `incrementalPreOps` と `incrementalPostOps` を実行すること。1.4.8 までの
 版では、更新の前後にも `preOps` と `postOps` を実行する。版が数として読めなければ偽。 -/
@@ -1464,13 +1475,13 @@ def actionPremises (fields : List Field) (t : Json) : List (String × String) :=
 
 /-- What was not confirmed about the statement that creates a materialized view.
 
+After the creation the tool sets the description and the labels in one call, with the schema as it has read it (`cli/api/dbadapters/bigquery.ts`, `setMetadata`, `addDescriptionToMetadata`). It writes into a field of the schema only where the action lists the
+column, and such a view is refused (`columns_fit`). BigQuery accepts the call with the unchanged schema (observed 2026-12-29, one run), so there is nothing to confirm about it.
+
 意味: マテリアライズドビューを作る文について、外で確認する事実。 -/
 def materializedPremises (t : Json) : List (String × String) :=
   if kindOf t = .materializedView then
-    [("materialized", "No object of another kind (a logical view, a table) exists under this name when the pipeline runs; whether BigQuery replaces it by a materialized view was not confirmed. BigQuery accepts the query for a materialized view.")] ++
-    -- The call carries the schema as it was read, also where no column is described.
-    if (((t.get? "actionDescriptor").bind (·.getStr? "description")).getD "" == "") && (((t.get? "actionDescriptor").bind (·.get? "bigqueryLabels")).getD (.obj [])).fields.isEmpty then [] else
-      [("actionDescriptor", "The description and the labels are sent after the creation, in one call with the unchanged schema of the view; BigQuery accepts this call for a materialized view.")]
+    [("materialized", "No object of another kind (a logical view, a table) exists under this name when the pipeline runs; whether BigQuery replaces it by a materialized view was not confirmed. BigQuery accepts the query for a materialized view.")]
   else []
 
 /-- The documentation of column-level security names tables only and leaves open what happens to a tag on a column of a view.
@@ -1643,18 +1654,25 @@ def assertionKeys : List String :=
 /-- 意味: 要素 `a` の実行するものが SQL の文字列からすべては分からないとき、その理由（`Writer.unseen`）。 -/
 def unseenWhy (a : Json) : String := if isJit a then "are compiled at run time" else "have no statements in the artifact, or a key that Flowtract does not know"
 
-/-- **Every action that can run statements is searched, or is named as one whose statements are not all seen, or is of a kind that changes nothing but what it makes itself.**
-The last are a table, a view and an assertion with a query and no unknown key (their query is a SELECT that the tool puts into its own statement), and a property graph.
+/-- 意味: 要素 `a` の書く文字列のうち、ツールが自分の文の中へ、そのまま書き入れるもの。問い合わせ、増分更新の問い合わせ、更新の条件とキー、分割とクラスタの式。 -/
+def placedTexts (a : Json) : List String :=
+  ["query", "incrementalQuery"].filterMap a.getStr? ++ (writtenTexts a).map (·.2) ++ ((bigqueryOf a).getStr? "partitionBy").toList ++ textsOf (bigqueryOf a) "clusterBy"
 
-意味: 成果物の要素のそれぞれが送る SQL。テーブルとビューの前後の文と、操作の文。実行時にコンパイルされるもの、知らないキーを持つもの、文の無い操作、ほかの種別のテーブル、ノートブック、データ準備は、
+/-- **Every action that can run statements is searched, or is named as one whose statements are not all seen, or changes nothing but what it makes itself.**
+The last are a table, a view, an assertion and a property graph of which every text that the tool puts into its own statement is part of that one statement. Where such a text has a `;`, what follows is a statement of its own and is searched (`severalAmong`).
+
+意味: 成果物の要素のそれぞれが送る SQL。テーブルとビューの前後の文と、操作の文。テーブル、ビュー、アサーションの問い合わせなどと、プロパティグラフの本体（`graphBody`）は、2 つ以上の文に分かれるときだけ持つ（`placedTexts`、`severalAmong`）。実行時にコンパイルされるもの、知らないキーを持つもの、文の無い操作、ほかの種別のテーブル、ノートブック、データ準備は、
 何を実行するかが、ここからはすべては分からない。無効なものと、自分のもののほかに何も書かないアサーションとプロパティグラフは、含まない。 -/
 def writers (j : Json) : List Writer :=
   (running (entries j "tables")).map (fun t =>
-      { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t)
+      { name := nameOf t, texts := ["preOps", "postOps", "incrementalPreOps", "incrementalPostOps"].flatMap (textsOf t) ++ severalAmong (placedTexts t)
         hidden := !supportedNodeKind (kindOf t) || unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t
         unseen := if unseenIn (fieldsFor (kindOf t)) (t.getStr? "query").toList t then [unseenWhy t] else if supportedNodeKind (kindOf t) then [] else ["have a kind that Flowtract does not read"] }) ++
     (running (entries j "operations")).map (fun a => { name := nameOf a, texts := textsOf a "queries", hidden := unseenIn operationFields (textsOf a "queries") a, unseen := if unseenIn operationFields (textsOf a "queries") a then [unseenWhy a] else [] }) ++
-    ((running (entries j "assertions")).filter fun a => !((a.getStr? "query").any (!blankText ·)) || isJit a || a.fields.any fun kv => !assertionKeys.contains kv.1).map (fun a => { name := nameOf a, texts := [], hidden := true, unseen := [unseenWhy a] }) ++
+    (((running (entries j "assertions")).map fun a =>
+      let unseen := !((a.getStr? "query").any (!blankText ·)) || isJit a || a.fields.any fun kv => !assertionKeys.contains kv.1
+      { name := nameOf a, texts := severalAmong (placedTexts a), hidden := unseen, unseen := if unseen then [unseenWhy a] else [] : Writer }).filter fun w => w.hidden || w.texts != []) ++
+    (((running (entries j "propertyGraphs")).map fun a => { name := nameOf a, texts := severalAmong (a.getStr? "graphBody").toList, hidden := false : Writer }).filter (·.texts != [])) ++
     [("notebooks", "notebook"), ("dataPreparations", "data preparation")].flatMap fun s => (running (entries j s.1)).flatMap fun a =>
       (otherNodes s.2 a).map fun n => { name := n.name, texts := [], hidden := true, unseen := ["are notebooks or data preparations"] }
 
@@ -1662,9 +1680,32 @@ def writers (j : Json) : List Writer :=
 
 意味: 成果物のアクションの順序。無効でないアクションのそれぞれについて、`dependencyTargets` に書かれた依存先と、それ自身の名前の組。 -/
 def order (j : Json) : List (String × String) :=
-  ["tables", "operations", "assertions", "notebooks", "dataPreparations"].flatMap fun s => (running (entries j s)).flatMap fun a => (depsOf a).map (·, nameOf a)
+  ["tables", "operations", "assertions", "propertyGraphs", "notebooks", "dataPreparations"].flatMap fun s => (running (entries j s)).flatMap fun a => (depsOf a).map (·, nameOf a)
 
-/-- An assertion with a query runs nothing else; with a key that is not known, it is named. -/
+/-- 題名: 無効でないテーブル、ビュー、アサーションの問い合わせが 2 つ以上の文に分かれるなら、その問い合わせは、要素の送る SQL として調べられる
+
+変数:
+* `s` — 成果物の節。`tables` か `assertions`
+* `a` — 節の要素
+* `q` — 要素の問い合わせ -/
+theorem several_searched {j a : Json} {s q : String} (hs : s = "tables" ∨ s = "assertions") (ha : a ∈ running (entries j s)) (hq : a.getStr? "query" = some q) (h : q ∈ severalAmong [q]) :
+    ∃ w ∈ writers j, w.name = nameOf a ∧ q ∈ w.texts := by
+  have h1 : q ∈ severalAmong (placedTexts a) := by
+    simp only [severalAmong, List.mem_filter] at h ⊢
+    exact ⟨by simp [placedTexts, hq], h.2⟩
+  rcases hs with rfl | rfl
+  · exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_map.2 ⟨a, ha, rfl⟩)))), rfl, List.mem_append_right _ h1⟩
+  · refine ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_filter.2 ⟨List.mem_map.2 ⟨a, ha, rfl⟩, ?_⟩))), rfl, h1⟩
+    have : severalAmong (placedTexts a) ≠ [] := List.ne_nil_of_mem h1
+    simp [this]
+
+/-- What stands behind a `;` in the query of an assertion is searched. -/
+example : (writers (.obj [("assertions", .arr [.obj [("query", .str "select 1; delete from x where true")], .obj [("query", .str "select ';'")]])])).map (·.texts) = [["select 1; delete from x where true"]] := by decide +kernel
+
+/-- The tool writes the body of a property graph as it stands behind the name of the graph. -/
+example : (writers (.obj [("propertyGraphs", .arr [.obj [("graphBody", .str "NODE TABLES (a); delete from x where true")], .obj [("graphBody", .str "NODE TABLES (a)")]])])).map (·.texts) = [["NODE TABLES (a); delete from x where true"]] := by decide +kernel
+
+/-- An assertion with a query of one statement runs nothing else; with a key that is not known, it is named. -/
 example : (writers (.obj [("assertions", .arr ([[("query", .str "select 1")], [("query", .str "select 1"), ("preOps", .arr [.str "x"])]].map .obj))])).map (·.hidden) = [true] := by decide +kernel
 
 /-- An operation compiled at run time, one with an unknown key and one without statements are not seen; an ordinary one is. -/
@@ -2102,11 +2143,11 @@ def nestedObjects (t : Json) : List (List Field × Json) :=
   (t.get? "bigquery").toList.map (bigqueryFields (partitioned t), ·) ++
   ((bigqueryOf t).get? "additionalOptions").toList.map (optionsOf t, ·)
 
-/-- 題名: Dataform のテーブルの中のどのオブジェクトに、知らないキーか使われている機能のキーがあっても、そのノードは対応範囲外の理由を持つ
+/-- 題名: Dataform のテーブルの中のどのオブジェクトに、知らないキー、使われている機能のキー、型の違う値があっても、そのノードは対応範囲外の理由を持つ
 
 **テーブルの `target`、`canonicalTarget`、`dependencyTargets` の要素、`actionDescriptor`、その
-`columns` の要素のどれかに、規則が知らないキーか、既定値以外の値を持つ機能のキーがあれば、その
-テーブルは、対応しているノードとして読み取られない。** オブジェクトでない値も同じである。
+`columns` の要素のどれかに、規則が知らないキーか、既定値以外の値を持つ機能のキーか、キーの表の期待と違う型の値があれば、その
+テーブルは、対応しているノードとして読み取られない。** オブジェクトでない値も、必須のキーが無いときも同じである。
 
 変数:
 * `t` — `tables` の要素。例: `dependencyTargets` の要素にキー `region` を持つテーブル

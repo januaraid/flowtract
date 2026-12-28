@@ -3,9 +3,9 @@
 What changes for the users of Flowtract, per build. The builds are **development builds**
 (pre-releases): not stable versions, not a formal release. A later one may change commands,
 output formats and the way specifications are written without keeping the earlier form; what
-to do about it is then stated here for projects of the build before. Until the formal release, a
-project of an earlier development build is brought up by `flowtract upgrade`, and the errors that
-remain are corrected by hand. That something is listed here says nothing about its correctness or
+to do about it is then stated here for projects of the build before. For a project of a still earlier
+development build, first follow the steps this file has at the tag `v0.1.0-dev.6`; what is still
+reported after that is corrected by hand. That something is listed here says nothing about its correctness or
 about an approval.
 
 ## Next development build (not published)
@@ -23,6 +23,13 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Added
 
+- **External tables are declared as such** (`external := true` in `Flowtract.Schema.Table`): tables over Google Sheets, CSV, JSON, Parquet and other files or systems. `flowtract import-bq-schema` and
+  `flowtract assess --metadata` take over what the metadata say, with the pseudo column `_FILE_NAME` where the format has one; if BigQuery finds the columns by itself and the metadata do not state them, declare them by hand. Add the flag to the declarations you already have of such tables: without it a report asks only in general that every input can be read, and does not say that this table is an external one whose files must fit the declared columns and stay as they are while a statement reads them.
+  A new premise says that the files can be read, fit the columns and do not change while a statement reads them. `REQUIRED` is refused in such a declaration. The query that `assess` prints also asks for `table_type`.
+  The short form `⟨name, columns, expires⟩` of a declaration needs a fourth part now; `{ table := …, columns := … }` stays as it is (`docs/translate-guide.md`, chapter 3).
+- **Diagnosing again**: `flowtract assess --help` (step 12) and `docs/assess-guide.md` (chapter 4) say what to keep, and what to repeat after another version of Flowtract, more
+  metadata, a changed project or a declared contract. The other steps now also say how to put several results of metadata queries together (one flat array), which options the compile
+  needs, what to do about a table the project does not declare (metadata of it are enough for the diagnosis), and that fetching packages of others needs the user's consent, also in a copy.
 - **`flowtract assess` uses the result types that the project writes.** Where a function without an external contract is made by a `CREATE FUNCTION`, `CREATE AGGREGATE FUNCTION` or
   `CREATE TABLE FUNCTION` statement of the project (an operation, a dbt function, a hook) that writes its result type, the query is examined with that type instead of a guessed one, and its
   output columns are passed on, so that the tables behind it are examined too. The missing contract stays an obstacle, and nothing becomes in range by it. In the JSON form: a new
@@ -57,21 +64,38 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Changed
 
+- **A call that Flowtract does not find in the text of a script statement is refused (4)** where it can name a function of the project or of a contract, such as a chained call of a project function, `(x).(project.dataset.f)()`.
+  Write the name of the function and then its arguments in brackets. Until now some checks of names passed over such a call.
+- The JSON report says `"not listed"` in `axioms` of a proof whose axioms were not determined, instead of an empty list. Such a proof is never accepted.
+- **More inputs are listed as having to stay the same while one statement runs** (`inputsUnchanged` in the report, topic "Inputs that one statement may read several times"). Until now only an input that the
+  query of a statement reads at two places was listed. One that is written once but may be read again and again (in a subquery, EXISTS or IN, in a step of WITH RECURSIVE) was not, although the
+  result rested on it. Now every input is listed unless it is known to be read once: by a table made of one SELECT that names one table and has no join, UNION, UNNEST, subquery or recursion.
+  Verdicts and goals do not change. For a table BigQuery stores nothing has to be done; look at external tables, views over them, wildcards and table functions.
+- **A value of the wrong type inside a setting is refused (4)**, where it could be read as a missing one: the text `"false"` or the number 0 as `transaction` of a dbt hook,
+  the text `"true"` as `enforced` of a contract or as `quote` of a column, a hook without `sql`, a primary key with `columns: "id"`, and every other member that is read inside
+  an object of a dbt or Dataform artifact. dbt itself refuses such a `transaction` and `enforced` when it parses a project. A `full_refresh` of a materialized view that is
+  neither true, false nor null is unusable input (3).
+- **dbt `persist_docs.columns` on a materialized view with described columns is refused (4)**: dbt changes the schema of the view after it created it, and BigQuery refuses that for a
+  materialized view. Switch `persist_docs.columns` off for the model, or make it a table. For the other kinds, a value written as a text (`"true"`) counts as switched on, as in dbt, also for the fact to
+  confirm about descriptions and policy tags.
+- **A dbt hook made only of white space that SQL does not know (U+00A0, U+3000, …) is refused (4)**: dbt sends nothing for it. Remove the hook.
+- The outside premise that nothing interferes with a run no longer forbids replacing, **between runs**, a function, a procedure or a model that an external contract describes and the
+  pipeline does not make itself, such as a model that is trained again, nor what the SQL reaches only through such an object; as it was worded, it was false after every
+  retraining. To confirm instead: the object is there before every run, the first included; neither it nor what it uses is replaced, altered or dropped during a run or while a
+  view of the pipeline is read; and every version of it satisfies the contract. A function that a dbt hook `on-run-start` makes need not be there before, and that
+  hook may replace it; the premise that names the hook asks that it does. Goals and proofs do not change, because no contract promises equal results in two runs. For tables, and for objects without a contract, the premise is as before.
+  A result saved before this change is shown as one that needs re-verification, because the texts of the premises are part of the content by which the semantics and the rules of
+  acceptance are identified: verify again to renew it.
 - The premises about contracts say more: variables handed to processing that no contract gives a value, transactions, and, with `same`, who runs the processing, system variables, temporary tables,
   the arguments of an aggregate function for a group without rows, and the order a window function sees.
 - New warning `table_written_by_contract`: an entry outside the closure calls processing whose contract says that it writes a table which a node of the closure uses or writes. Refused (4) where the node reads the table after writing it.
-- The outside premise that nothing interferes with a run no longer forbids replacing, **between runs**, a function, a procedure or a model that an external contract describes, such as
-  a model that is trained again; as it was worded, it was false after every retraining. To confirm instead: the object is there before every run, the first included, it is
-  not replaced or dropped during a run, and every version of it satisfies the contract. Goals and proofs do not change, because no contract promises equal results in two
-  runs. For tables, and for objects without a contract, the premise is as before.
 - **Dataform settings that make the creating statement fail are refused (4):** `partitionBy` and `clusterBy` of a view that is not materialized, and `partitionExpirationDays` of a partitioned
   materialized view. Dataform writes them into the statement, and BigQuery refuses it. Until now they were passed over, and a target that reads such a view could be established. Remove
   the setting, or make a view with `partitionBy` or `clusterBy` a table.
 - **A dbt snapshot with a hook that has `transaction: false` is refused (4), also when the text of the hook is empty.** dbt sends `commit;` before the first such hook, and
   BigQuery fails with it, because no transaction is open. Until now an empty hook was passed over, and the snapshot was accepted. Remove the hook, or let it run inside the transaction.
-- **A value of the wrong type inside a setting is refused (4)**, where it could be read as a missing one: the text `"false"` or the number 0 as `transaction` of a dbt hook,
-  the text `"true"` as `enforced` of a contract, a hook without `sql`, and every other member with a declared type inside an object of a dbt or Dataform artifact. dbt itself
-  refuses such a `transaction` and `enforced` when it parses a project.
+- **A `description` of a dbt materialized view longer than 16,384 characters is refused (4) where `persist_docs.relation` is on**, as for the other kinds: dbt sends it to BigQuery
+  after it created the view, and BigQuery refuses it. Shorten the description or switch `persist_docs.relation` off. The number 0 as a switch of `persist_docs` counts as off, as in dbt.
 - **A `FOR` over an array with two or more rounds needs an ORDER BY** (`FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i`); without it, it is refused (4), also for
   `GENERATE_ARRAY`. `v0.1.0-dev.6` accepted it and took the elements in their order. The documentation of BigQuery does not say that `UNNEST` keeps this order, so a
   verification of a script whose result depends on the order of the rounds rested on something that is not guaranteed. Results of such scripts have to be verified again.
@@ -83,6 +107,13 @@ Verify the targets concerned again, and write the proofs over such variables aga
 - A saved result is also compared by the rules by which the verifier accepted its proofs (`acceptance`), identified by the content of these rules. A result of
   `v0.1.0-dev.6` does not record them, so it is never shown as agreeing; verify again to renew it.
 - A write inside an `EXECUTE IMMEDIATE` whose text is made of constants counts where Flowtract looks for other entries of the project that write a table.
+- **One more premise where an ALTER depends on it.** A node that keeps its table between runs and sends `ALTER COLUMN … SET DATA TYPE` or `ALTER COLUMN … DROP NOT NULL` now also lists for confirmation outside that the lengths and NOT NULL of
+  the table that is there are exactly those its creating statements leave, and lists them. The same holds for an ALTER of a table made from it with `LIKE`, `COPY` or `CLONE`, and always with `copy_partitions` of dbt: BigQuery refuses a copy job where a length or a
+  NOT NULL differs in either direction. Until now only "no stricter limits" was asked for. For every other table the sentence is as before.
+- **A later job that creates or drops a temporary table with the name of an earlier job's is refused** (4). Temporary tables end with their job, so BigQuery accepts it; no proof covers it here. Use another name in one of the jobs, drop the table at the end of the earlier job, or
+  send both in one job. `DROP TABLE IF EXISTS` on such a name does nothing and can be removed. `ALTER TABLE IF EXISTS` that changes columns on such a name, which was passed over before, is refused (4), too: remove it.
+- The warning `several_jobs` says what is proved now: jobs one after the other, where the script of every job has one of the forms the guide names.
+- The warning `statements_added` names one thing the proof about expiring rows still assumes: at one moment the current time is the same for every statement.
 - The premise about expirations says that no row leaves the target of a statement while the statement runs, and what follows if that is not so.
 - The premise that sizes fit into INT64 says where: wherever the engine may evaluate them in the run, in whatever permitted order, also on rows that a condition or a join
   drops, whichever permitted result it chooses (`RAND`, `ANY_VALUE`, `LIMIT` without a total order), and whichever permitted answer an external call gives. Until now it spoke of the numbers that a COUNT "gives in this run". The hypothesis of the goals is the

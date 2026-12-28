@@ -326,6 +326,7 @@ def version_file(stage, tag, version, commit, name, triple, prefix, analyzer_ide
         ("lean-toolchain", (ROOT / "formal" / "lean-toolchain").read_text(encoding="utf-8").strip()),
         ("lean", identity["lean"]),
         ("semantics-digest", identity["semanticsDigest"]),
+        ("acceptance", identity["acceptance"]),
         ("analyzer-module-sha256", module.group(1)),
         ("analyzer-descriptor-sha256", module.group(2)),
     ]

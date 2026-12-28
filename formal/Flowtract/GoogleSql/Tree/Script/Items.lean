@@ -883,7 +883,7 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
         let cs ← mapV (clauseOf "body") (clausesIn y "when_then_clauses" "when_then_clauses")
         match oneMsg y "expression" with
         | none => .ok (← ladder (statementFlow n w) last w.away none (clausesIn y "else_list" "statement_list") cs).1
-        | some e => do
+        | some e => if cs.isEmpty then refuse (.inconsistent y.type "a CASE without WHEN") else do
           let v ← spanIn 8 e
           .ok (.stmt ⟨.subject v, ((← spanOf 16 y).1, v.2), w.away⟩ (← ladder (statementFlow n w) last w.away (some v.1) (clausesIn y "else_list" "statement_list") cs).1)
       else if b = "ast_raise_statement_node" then do .ok (.raise ⟨.region, ← spanOf 16 y, w.away⟩ .done)
@@ -1083,10 +1083,10 @@ def statementsBehind : String := "DECLARE, SET, INSERT, UPDATE, DELETE, MERGE, T
 
 /-- 意味: 扱わない種類の文と、条件によって実行されたりされなかったりする所では扱えない文を断る。残りの文は、読んだ後に、行わないことにできるかを確かめる（`Script.Item.behind`）。 -/
 def Cut.allowed (c : Cut) : V Unit :=
-  let needsChoice (what : String) : V Unit := refuse (.value "script" "IF or CASE" (what ++ " that is run on some paths only") statementsBehind)
+  let needsChoice (what : String) (also : String := "") : V Unit := refuse (.value "script" "IF or CASE" (what ++ " that is run on some paths only") (statementsBehind ++ also))
   match c.duty, c.gate with
   | .plain (.other arm), _ => refuse (.node "AnyASTStatementProto" arm)
-  | .plain (.statement true), some _ | .plain (.routine _), some _ => needsChoice "CREATE, DROP or ALTER"
+  | .plain (.statement true), some _ | .plain (.routine _), some _ => needsChoice "CREATE, DROP or ALTER" "; or a CREATE TABLE IF NOT EXISTS outside the branches, where every run reaches it"
   | .plain (.outside ..), some _ => needsChoice "CALL of a procedure that the script does not make"
   | .plain (.transaction ..), some _ => needsChoice "BEGIN TRANSACTION, COMMIT or ROLLBACK"
   | .plain (.tableFunction ..), some _ => needsChoice "CREATE TABLE FUNCTION"

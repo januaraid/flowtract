@@ -36,7 +36,7 @@ theorem general_warned {format : Cli.Format} {toFile : Bool} {d : Delivered} (h 
 
 その種類のコンパイル結果が渡されていなければ、作成の状態のコードについて言う（`Adapter.Dbt.renderingFor`）。このときは、`step_hooks_named` の警告が、そのフックと、渡されていないものを挙げる。
 
-述べていないこと: 渡されていないコンパイル結果のコードも、同じものを作ること。作ったものが、検証した定義か契約のとおりであること。どちらも、外部で確認する。ビューは、依存閉包のノードとして検証する。フックが実行時に作る文と、呼ぶ手続きのすることは、`step_told` が述べる。
+述べていないこと: 渡されていないコンパイル結果のコードも、同じものを作ること。作ったものが、検証した定義か契約のとおりであること。どちらも、外部で確認する。ビュー（この定理は、関数、手続き、モデルについて述べ、ビューは数えない）。依存閉包のビューは、ノードとして検証する。フックの作るビューを入力として読むことは、`step_written_told` と `step_written_later` が述べる。フックが実行時に作る文と、呼ぶ手続きのすることは、`step_told` が述べる。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -48,6 +48,7 @@ theorem general_warned {format : Cli.Format} {toFile : Bool} {d : Delivered} (h 
 * `done` — 読み終えたノードの並び
 * `c` — 作成の状態のコンパイル結果
 * `inc`、`fr` — 増分の状態のものと、全件更新のもの（あれば）
+* `declared` — 宣言されたスキーマ
 * `m` — 作成の状態のマニフェスト
 * `kv` — `nodes` の要素。例: `on-run-start` のフック
 * `e` — 使うノード
@@ -58,14 +59,14 @@ theorem general_warned {format : Cli.Format} {toFile : Bool} {d : Delivered} (h 
 * `s` — そのコード -/
 theorem step_hooks {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
-      ∀ c inc fr m, f.static.report.reading = (Adapter.Dbt.read c inc fr).linked → c.manifest = some m → ∀ kv ∈ Adapter.Dbt.entries m "nodes", Adapter.Dbt.isOperation kv.2 = true →
+      ∀ c inc fr declared m, f.static.report.reading = (Adapter.Dbt.read c inc fr).linked declared → c.manifest = some m → ∀ kv ∈ Adapter.Dbt.entries m "nodes", Adapter.Dbt.isOperation kv.2 = true →
         ∀ e ∈ done, ∀ o, (∀ v, o ≠ .view v) → Adapter.Uses (makersOf f.static.report.reading.writers f.static.content.nodes done) (e.usesNow f.static.content.nodes done) o →
           ∀ x ∈ makersOf f.static.report.reading.writers f.static.content.nodes done, x.entry.name = Adapter.Dbt.nameOf "alias" kv.2 → x.Makes o →
             Adapter.Before f.static.content.nodes e.raw x ∧
             (∀ path, ∃ h' s, Adapter.Dbt.renderingFor (inc.bind (·.manifest)) (fr.bind (·.manifest)) kv.2 path = some h' ∧ h'.getStr? "compiled_code" = some s ∧
               Adapter.Settled o (Adapter.sentStatements [s])) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
-  refine ⟨f, ds, done, hf.report, hds, hd, fun c inc fr m hr hm kv hkv ho e he o hv hu x hx hxn hmk => ?_⟩
+  refine ⟨f, ds, done, hf.report, hds, hd, fun c inc fr declared m hr hm kv hkv ho e he o hv hu x hx hxn hmk => ?_⟩
   obtain ⟨rep, tr, h1, h2, -, h3⟩ := done_in_range h
   cases h1.symm.trans hf.report
   cases h2.symm.trans hf.target
@@ -76,12 +77,12 @@ theorem step_hooks {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   have hno := hcons.unique
   unfold Adapter.Content.names at hno
   rw [hr] at hin hno
-  have hne : x.entry.name ≠ e.raw.origin := fun e' => Adapter.Dbt.hook_apart c inc fr hm hkv ho hno hin hun (e'.symm.trans hxn)
+  have hne : x.entry.name ≠ e.raw.origin := fun e' => Adapter.Dbt.hook_apart c inc fr declared hm hkv ho hno hin hun (e'.symm.trans hxn)
   obtain ⟨hb, hp⟩ := (makers_ordered hd.ordered he hx hmk).1 hne hu
-  have hc : f.static.content.nodes = (Adapter.Dbt.read c inc fr).linkedNodes := by
+  have hc : f.static.content.nodes = (Adapter.Dbt.read c inc fr).linkedNodes declared := by
     show f.static.report.reading.extraction.content.nodes = _
     rw [hr]; rfl
-  have hall := Adapter.Dbt.hook_makes c inc fr hm hkv ho hxn hv (hc ▸ hp)
+  have hall := Adapter.Dbt.hook_makes c inc fr declared hm hkv ho hxn hv (hc ▸ hp)
   exact ⟨hb, hall⟩
 
 /-- **What a hook sends in a kind of run nobody compiled is named, whatever the hook sends in the others.**
@@ -100,14 +101,15 @@ theorem step_hooks {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `rep` — 成果物の読み取りの報告
 * `c` — 作成の状態のコンパイル結果
 * `inc`、`fr` — 増分の状態のものと、全件更新のもの（あれば）
+* `declared` — 宣言されたスキーマ
 * `m` — 作成の状態のマニフェスト
 * `kv` — `nodes` の要素。例: `on-run-start` のフック -/
 theorem step_hooks_named {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
-    ∃ rep, i.reading.report = some rep ∧ ∀ c inc fr m, rep.reading = (Adapter.Dbt.read c inc fr).linked → c.manifest = some m →
+    ∃ rep, i.reading.report = some rep ∧ ∀ c inc fr declared m, rep.reading = (Adapter.Dbt.read c inc fr).linked declared → c.manifest = some m →
       (inc.bind (·.manifest)).isNone = true ∨ (fr.bind (·.manifest)).isNone = true → ∀ kv ∈ Adapter.Dbt.entries m "nodes", Adapter.Dbt.isOperation kv.2 = true →
         Adapter.Dbt.nameOf "alias" kv.2 ∈ Adapter.Dbt.projectHooks m ∧ Adapter.Dbt.hookUnseen (inc.bind (·.manifest)) (fr.bind (·.manifest)) (Adapter.Dbt.projectHooks m) ∈ d.warnings := by
   obtain ⟨rep, -, hr, -⟩ := done_in_range h
-  refine ⟨rep, hr, fun c inc fr m he hm hmiss kv hkv ho => ?_⟩
+  refine ⟨rep, hr, fun c inc fr declared m he hm hmiss kv hkv ho => ?_⟩
   obtain ⟨hin, hw⟩ := Adapter.Dbt.hook_warned c inc fr hm hkv ho hmiss
   refine ⟨hin, general_warned h hr ?_ rfl (show "hook_text_not_compared" ∉ Adapter.flagCodes by decide +kernel) (show "hook_text_not_compared" ≠ _ by decide +kernel) (show "hook_text_not_compared" ≠ _ by decide +kernel)⟩
   rw [he]; exact List.mem_append_left _ (List.mem_append_left _ hw)

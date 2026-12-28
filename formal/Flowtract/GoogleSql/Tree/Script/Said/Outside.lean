@@ -161,12 +161,51 @@ structure Argued (W : World) (S : Meaning → Tables) (P : String → Bool) (wr 
   reads : ∃ e', Assigns e.type .keep e e' ∧ Puts h.1 e.type e' x.stmt
   total : ∀ m s M, Like W S P wr Γ m s → Q M → ∃ r, W.Eval M m e r
 
+/-- 意味: 条件 `b` が `e IS NOT NULL` であること。`e` は、日付の部分の名前ではない。 -/
+def NotNull (b e : Expr) : Prop := partOf e = none ∧ ∃ f h u v, b = .call f u [.call h v [e]] ∧ (f.name = "GoogleSQL:$not" ∧ f.safe = false) ∧ h.name = "GoogleSQL:$is_null" ∧ h.safe = false
+
+/-- **The text of an EXECUTE IMMEDIATE that rests on contracts** is computed in every run: this can fail, and NULL is no statement.
+
+意味: 外の処理の文字列が `text` のとき、最初に読んだ文 `as` が、文字列が NULL でないことを確かめる ASSERT 1 つであること。文字列の無い CALL では、何も無い。`total` は、文字列に、値かエラーのどちらかがあること。 -/
+inductive Wording (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Q : Meaning → Prop) (Γ : Scene) : Option Expr → List (List Nat × Reading α) → Prop
+  | call : Wording W S P wr Q Γ none []
+  | text {e : Expr} {a : List Nat × Reading α} (on : a.2.on = true) (sees : VarTypes.Sees a.2.vars Γ)
+      (stmt : ∃ c k b, a.2.stmt = .other c ∧ (Original.other c).value? = some (k, b) ∧ NotNull b e) (total : ∀ m s M, Like W S P wr Γ m s → Q M → ∃ r, W.Eval M m e r) : Wording W S P wr Q Γ (some e) [a]
+
+/-- 題名: 契約による `EXECUTE IMMEDIATE` の文字列の確認は、文字列に NULL でない値があれば、何も変えずに終わり、NULL かエラーがあれば、失敗する
+
+変数:
+* `W` — スクリプトの周り
+* `S` — 前からあるものの内容
+* `P` — 変数のテーブルの名前であること
+* `Γ` — 見えるもの
+* `a` — 確認の場所
+* `c` — 確認の時刻
+* `b` — 確かめる条件
+* `e` — 文字列の式
+* `r` — その値かエラー -/
+theorem worded_ends (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {M : Meaning} (hJ : M.Judging) {Can : List Nat × Reading α → Nat → Meaning → Prop} {a : List Nat × Reading α} {c : Nat} (hM : Can a c M) {m : Memory} {s : State} {j : Nat}
+    (hj : j ≤ c) (hm : Like W S P wr Γ m s) (hv : VarTypes.Sees a.2.vars Γ) {cmd : Command} {k : Col} {b e : Expr} (h1 : a.2.stmt = .other cmd) (h2 : (Original.other cmd).value? = some (k, b)) (h3 : NotNull b e) {r : Except Err Value}
+    (hr : W.Eval M m e r) : ((∃ v, r = .ok (some v)) ∧ (readsAny Can (W.Off P) (places α) W.there S).Ends (.stmt a .done) (s, j) (.on (s, c))) ∨ ∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends (.stmt a .done) (s, j) (.fail u) := by
+  have h4 := hm.eval hS hv hP hr
+  obtain ⟨h5, h6⟩ := assert_step (M := M) (τ := a.2.vars) (E := W.there) (T := S M) (st := s) h2
+  obtain ⟨hn, f, h, u, v, rfl, ⟨hf, hf'⟩, hh, hh'⟩ := h3
+  obtain ⟨n1, n2⟩ := one_ev (M := M) (V := s.values a.2.vars) (x := .mk (s.tables (S M)) []) (f := f) (u := u) (e := .call h v [e]) (by rw [hf]; decide +kernel) rfl
+  obtain ⟨i1, i2⟩ := one_ev (M := M) (V := s.values a.2.vars) (x := .mk (s.tables (S M)) []) (f := h) (u := v) (by rw [hh]; decide +kernel) hn
+  have val : ∀ x, r = .ok x → Expr.Ev (M.reading (s.values a.2.vars)) (.mk (s.tables (S M)) []) .empty .empty (.call f u [.call h v [e]]) (.ok (some (.bool !x.isNone))) := fun x hx =>
+    n1 _ _ (i1 _ _ (hx ▸ h4) (hJ.isNull h v _ hh hh')) (hJ.negates f u _ hf hf')
+  match r, h4, val with
+  | .error d, h4, _ => obtain ⟨d, h7⟩ := h6 _ (n2 _ (i2 _ h4)) nofun; exact .inr (step_fail hM hj (h1 ▸ h7))
+  | .ok none, _, val => obtain ⟨d, h7⟩ := h6 _ (val _ rfl) nofun; exact .inr (step_fail hM hj (h1 ▸ h7))
+  | .ok (some x), _, val => exact .inl ⟨⟨x, rfl⟩, step_on hM hj (h1 ▸ h5 (val _ rfl))⟩
+
 /-- **What was read for processing outside the script.**
 
-意味: 引数が `args` で、テーブル `ts` と変数 `ns` に書く処理のために読んだ文が、契約 `C` の述べることをするものであること。`xs` は、引数の値を `hs` のテーブルに入れる。`qs`、`gs`、`js` は、契約ごとの文である。契約の関数は、`rd` の、変数でない名前だけを
+意味: 文字列が `text`（CALL では無い）、引数が `args` で、テーブル `ts` と変数 `ns` に書く処理のために読んだ文が、契約 `C` の述べることをするものであること。`as` は、文字列が NULL でないことを確かめる。`xs` は、引数の値を `hs` のテーブルに入れる。`qs`、`gs`、`js` は、契約ごとの文である。契約の関数は、`rd` の、変数でない名前だけを
 読む。先に書くテーブルを、後の関数が読むことはない。 -/
-structure Serves (W : World) (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Q : Meaning → Prop) (Γ : Scene) (args : List Expr) (ts ns : List String) (C : Claims) (xs : List (List Nat × Reading α)) (hs : List (String × Ty))
+structure Serves (W : World) (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Q : Meaning → Prop) (Γ : Scene) (text : Option Expr) (args : List Expr) (ts ns : List String) (C : Claims) (as xs : List (List Nat × Reading α)) (hs : List (String × Ty))
     (qs : List (Quiet α)) (gs : List (Get α)) (js : List (Job α)) : Prop where
+  worded : Wording (W.frozen S) S P wr Q Γ text as
   args : Each (fun (y : (List Nat × Reading α) × (String × Ty)) e => Argued (W.frozen S) S P wr Q Γ e y.1.2 y.2) (xs.zip hs) args
   length : xs.length = hs.length
   names : (hs.map (·.1)).Nodup
@@ -181,9 +220,9 @@ structure Serves (W : World) (S : Meaning → Tables) (P : String → Bool) (rd 
   claims : C = ⟨qs.map (·.asked), gs.map (fun x => (x.asked, x.index)), js.map fun j => (j.asked, j.pos, j.types)⟩
   targets : ts = js.map (·.table) ∧ ns = gs.map (·.name)
 
-/-- 意味: 外の処理のために読んだ文の、場所の並び。引数、効果の無い処理の確認、変数への代入、取っておく結果、テーブルの順。 -/
-def served (xs : List (List Nat × Reading α)) (qs : List (Quiet α)) (gs : List (Get α)) (js : List (Job α)) : List (List Nat × Reading α) :=
-  xs ++ (qs.map (·.place) ++ (gs.map (·.place) ++ (js.flatMap (·.first) ++ js.flatMap (·.writes))))
+/-- 意味: 外の処理のために読んだ文の、場所の並び。文字列の確認、引数、効果の無い処理の確認、変数への代入、取っておく結果、テーブルの順。 -/
+def served (as xs : List (List Nat × Reading α)) (qs : List (Quiet α)) (gs : List (Get α)) (js : List (Job α)) : List (List Nat × Reading α) :=
+  as ++ (xs ++ (qs.map (·.place) ++ (gs.map (·.place) ++ (js.flatMap (·.first) ++ js.flatMap (·.writes)))))
 
 theorem tagged {β γ : Type} {R : β → γ → Prop} : ∀ {l : List β}, (∀ a ∈ l, ∃ b, R a b) → ∃ l' : List (β × γ), l'.map (·.1) = l ∧ ∀ x ∈ l', R x.1 x.2
   | [], _ => ⟨[], rfl, nofun⟩
@@ -293,23 +332,24 @@ theorem held_itself (hm : Like W S P wr Γ m s) {l : List (Get α)} (hl : ∀ x 
 
 /-- **Processing outside the script, by the statements that were read for its contracts.**
 
-題名: 引数の値を取っておき、契約の関数の呼び出しの答えを、変数とテーブルに入れると読んだものは、外の処理が契約の述べるとおりにするなら、その処理に対応する
+題名: 文字列が NULL でないことを確かめ、引数の値を取っておき、契約の関数の呼び出しの答えを、変数とテーブルに入れると読んだものは、外の処理が契約の述べるとおりにするなら、その処理に対応する
 
 変数:
-* `name`、`args` — 外の処理の名前と、引数の式
+* `name`、`text`、`args` — 外の処理の名前と、`EXECUTE IMMEDIATE` ならその文字列の式と、引数の式
 * `ts`、`ns` — 契約が、書くと述べるテーブルと変数
 * `C` — 契約の述べること
+* `as` — 文字列を確かめる文の場所
 * `xs` — 引数の値を入れる文の場所
 * `qs`、`gs`、`js` — 契約ごとに読んだ文
 * `Can` — 場所ごとの、選べる意味 -/
 theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) (hC : ∀ a j k, a.2.on = true → Can a j (W.meaning j k none)) (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting ∧ Q M) (hJ : ∀ j k z, (W.meaning j k z).Judging)
-    {name : String} {args : List Expr} {ts ns : List String} {C : Claims} (hk : W.Keeps wr name C) (hz : Γ.zone = none) (hg : Γ.saved = none) (hu : ∀ e ∈ args, e.Meets (.within rd))
-    {xs : List (List Nat × Reading α)} {hs : List (String × Ty)} {qs : List (Quiet α)} {gs : List (Get α)} {js : List (Job α)} (hr : Serves W S P rd wr Q Γ args ts ns C xs hs qs gs js) :
-    Matched W S P rd wr Can (places α) Γ (.outside name args ts ns) ((served xs qs gs js).foldr .stmt .done) Γ := by
+    {name : String} {text : Option Expr} {args : List Expr} {ts ns : List String} {C : Claims} (hk : W.Keeps wr name C) (hz : Γ.zone = none) (hg : Γ.saved = none) (hu : ∀ e ∈ text.toList ++ args, e.Meets (.within rd))
+    {as xs : List (List Nat × Reading α)} {hs : List (String × Ty)} {qs : List (Quiet α)} {gs : List (Get α)} {js : List (Job α)} (hr : Serves W S P rd wr Q Γ text args ts ns C as xs hs qs gs js) :
+    Matched W S P rd wr Can (places α) Γ (.outside name text args ts ns) ((served as xs qs gs js).foldr .stmt .done) Γ := by
   refine .outside (Sim.of fun n m σ hm o ho => ?_)
   obtain ⟨below, -, e⟩ := run_below W n
   rw [e] at ho
-  change W.Outside m name args ts ns o at ho
+  change W.Outside m name text args ts ns o at ho
   rcases ho with ⟨h, -⟩ | ⟨m', N, ha', hN, ho⟩
   · rw [hm.1.choose_spec.2.saved.trans hg] at h; cases h
   obtain ⟨st, hl0, hm1, hpast, -⟩ := hm.even ha'
@@ -322,6 +362,49 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
     rw [hN, hk1]; exact congrArg _ (hm1.zone.trans hz)
   have hj : m'.clock ≤ k := Nat.le_of_eq hc
   have can : ∀ {a : List Nat × Reading α}, a.2.on = true → Can a k N := fun h => hN ▸ hC _ k k h
+  -- what follows the text
+  suffices main : ∀ (z : Prop) o, answered (All (fun e => told (W.Eval N m' e)) args) (fun r o => match r with
+      | .error _ => o = .failed m'
+      | .ok vs => answered (told (W.outside name vs (m'.tables.tables (W.before m'.tables N)))) (fun x o => match x with
+        | .ok x => answered (Held m' ns x.2) (fun r o => match r with
+          | .ok vs => o = .on ({ m' with tables := ts.zip x.1 ++ m'.tables }.put (ns.zip vs))
+          | .error _ => Spoilt m' ts ns o) o
+        | .error _ => Spoilt m' ts ns o) o) o → Meets z (Level W S P wr Γ) (readsAny Can (W.Off P) (places α) W.there S) ((served [] xs qs gs js).foldr .stmt .done) (st, m'.clock) o by
+    have he : ∀ e, text = some e → ∀ r, W.Eval N m' e r → (W.frozen S).Eval N m' e r := fun e h r h' => by rwa [eval_same hS hm1.wrote (hu e (by rw [h]; exact List.mem_cons_self))] at h'
+    have hw := hr.worded
+    revert he ho hw
+    generalize as = l
+    intro ho he hw
+    cases hw with
+    | call =>
+      rcases ho with ⟨r, h, ho⟩ | ⟨h, -⟩
+      · cases h; exact main _ o ho
+      · cases h
+    | @text e a h1 h2 h3 h4 =>
+      obtain ⟨cmd, kc, b, h5, h6, h7⟩ := h3
+      have hv : ∀ r, W.Eval N m' e r → _ := fun r h => worded_ends (W := W.frozen S) (Can := Can) (fun _ => rfl) hP (hN ▸ hJ k k none) (can h1) hj (Like.frozen.1 hm1) h2 h5 h6 h7 (he e rfl r h)
+      have fails : ∀ {z : Prop}, (∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends (.stmt a .done) (st, m'.clock) (.fail u)) → Meets z (Level W S P wr Γ) (readsAny Can (W.Off P) (places α) W.there S) ((Flow.stmt a .done).append ((served [] xs qs gs js).foldr .stmt .done)) (st, m'.clock) o :=
+        fun {_} ⟨u, h⟩ => .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h⟩)⟩
+      show Meets _ _ _ ((Flow.stmt a .done).append ((served [] xs qs gs js).foldr .stmt .done)) _ _
+      rcases ho with ⟨r, ⟨x, h8, h9⟩, ho⟩ | ⟨-, rfl⟩
+      rotate_left
+      · exact Meets.quiet nofun nofun
+      match x, h8, h9 with
+      | some (.ok x), h8, h9 =>
+        rcases hv _ h8 with ⟨⟨v, e1⟩, h10⟩ | h10
+        · cases e1; cases h9
+          have h11 := main (deep (((served [a] xs qs gs js).foldr .stmt .done)) m ≤ n) o ho
+          rw [← hc] at h10
+          exact ⟨fun t e => (h11.1 t e).imp (fun ⟨u, h, h'⟩ => ⟨u, Walk.ends_append.2 (.inr ⟨_, h10, h⟩), h'⟩) fun ⟨u, h⟩ => ⟨u, Walk.ends_append.2 (.inr ⟨_, h10, h⟩)⟩,
+            fun h => (h11.2 h).imp fun u h => Walk.ends_append.2 (.inr ⟨_, h10, h⟩)⟩
+        · exact fails h10
+      | some (.error d), h8, _ =>
+        rcases hv _ h8 with ⟨⟨v, e1⟩, -⟩ | h10
+        · cases e1
+        · exact fails h10
+      | none, _, h9 => cases h9
+  clear ho o
+  intro z o ho
   obtain ⟨us, hus, hh, hval⟩ := args_hands (W := W.frozen S) (fun _ => rfl) hP hL hr.length hr.args
   have hxs : ∀ a ∈ xs, a.2.on = true := fun a ha => by
     obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 ha
@@ -330,7 +413,7 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
   rcases ho with ⟨r, ⟨rs, h1, h2⟩, h3⟩ | ⟨-, rfl⟩
   rotate_left
   · exact Meets.quiet nofun nofun
-  have h1' : Each (fun e r => told ((W.frozen S).Eval N m' e) r) args rs := Each.mono_mem (fun e he r h => by rwa [eval_same hS hm1.wrote (hu e he)] at h) h1
+  have h1' : Each (fun e r => told ((W.frozen S).Eval N m' e) r) args rs := Each.mono_mem (fun e he r h => by rwa [eval_same hS hm1.wrote (hu e (List.mem_append_right _ he))] at h) h1
   have h4 := hval h1'
   have h5 : none ∉ rs := fun hn => by
     obtain ⟨i, hi, h6⟩ := List.mem_iff_getElem.1 hn
@@ -343,9 +426,9 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
     exact h8.total _ _ k N (Like.frozen.1 hm1) (can (hxs _ (List.getElem_mem hx))) h10
   have hus1 : us.map (·.table) = hs.map (·.1) := by rw [← hus, List.map_map]; rfl
   unfold served
-  rw [foldr_append]
+  rw [List.nil_append, foldr_append]
   have ends := hands_ends (W := W.frozen S) (s := st) hh (fun a ha => can (hxs a ha)) (by rw [hus1]; exact hr.names) (fun n hn => by rw [hus1] at hn; obtain ⟨h, h6, rfl⟩ := List.mem_map.1 hn; exact hr.fresh h h6) (Like.frozen.1 hm1) hj h4 h5
-  have early : ∀ {f}, (∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends (xs.foldr Flow.stmt Flow.done) (st, m'.clock) (.fail u)) → Meets (Level W S P wr Γ) (readsAny Can (W.Off P) (places α) W.there S) ((xs.foldr Flow.stmt Flow.done).append f) (st, m'.clock) o := fun {f} ⟨u, h⟩ =>
+  have early : ∀ {z : Prop} {f}, (∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends (xs.foldr Flow.stmt Flow.done) (st, m'.clock) (.fail u)) → Meets z (Level W S P wr Γ) (readsAny Can (W.Off P) (places α) W.there S) ((xs.foldr Flow.stmt Flow.done).append f) (st, m'.clock) o := fun {_ _} ⟨u, h⟩ =>
     .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h⟩)⟩
   rcases ends with ⟨vs, ⟨s1, i⟩, rfl, hl, h6, h7, h8, h9, h10⟩ | h6
   rotate_left

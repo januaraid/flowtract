@@ -65,7 +65,7 @@ reading_phrase vrWitnessHolds (i : Verify.Input) (L : Verify.Project) (en : Veri
 reading_phrase vrEntryGoal (e : Verify.Entry) : "{e}に割り当てた証明目標"
   note "証拠が指す命題について、今回の実行で生成した目標。指す命題が無ければ値なし。" := e.goal
 reading_phrase vrEntryDigest (e : Verify.Entry) : "{e}の証明の定理の識別値" := e.proofDigest
-reading_phrase vrFactAxioms (f : Verify.TheoremFact) : "{f}に記録された、依存する公理の一覧" := f.axioms
+reading_phrase vrFactAxioms (f : Verify.TheoremFact) : "{f}に記録された、依存する公理の一覧（作れなかったときは値なし）" := f.axioms
 reading_phrase vrFactDigest (f : Verify.TheoremFact) : "{f}の定理の識別値" := f.digest
 
 reading_phrase vrEntryAcceptedValue (e : Verify.Entry) : "{e}の証明が今回の証明目標の証明として受理されたかの記録" := e.proofAccepted
@@ -179,6 +179,7 @@ reading_names Flowtract.Translate.step_reading_refused : "sha" => "SHA-256の計
 reading_names Flowtract.Translate.step_analyzer_refused : "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告"
 reading_names Flowtract.Translate.step_schema_missing_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言"
 reading_names Flowtract.Translate.step_view_statements_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言", "m" => "閉包のノード名", "raw" => "成果物のノード", "n" => "論理ビューのノード"
+reading_names Flowtract.Translate.step_several_refused : "cs" => "契約の一覧", "sha" => "SHA-256の計算", "rep" => "読み取りの報告", "tr" => "対象の報告", "declared" => "宣言の一覧", "s" => "外部テーブル名", "t" => "宣言", "m" => "閉包のノード名", "raw" => "成果物のノード", "n" => "クエリのみのノード"
 reading_names Flowtract.Translate.step_dependencies_refused : "sha" => "SHA-256の計算", "target" => "対象名", "closure" => "依存閉包"
 reading_names Flowtract.Translate.step_assertion_refused : "sha" => "SHA-256の計算", "n" => "ノード", "names" => "名前の一覧", "view" => "ビュー名"
 reading_names Flowtract.Translate.step_rejection_refused : "sha" => "SHA-256の計算", "node" => "ノード名", "r" => "要求", "a" => "答え", "payload" => "答えの内容", "x" => "前の段の答え"

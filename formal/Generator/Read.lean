@@ -3,6 +3,7 @@ import Generator.Budget
 import Lake
 import Flowtract.Extract
 import Generator.Sha256
+import Generator.Axioms
 import Generator.Describe
 import Flowtract.Describe.Check
 
@@ -27,8 +28,6 @@ structure St where
   /-- The text of a name, where it is the only name with this text so far. -/
   texts : Std.HashMap Name String := {}
   problems : Array Problem := #[]
-  /-- The axioms each constant depends on, as far as computed. -/
-  axioms : Std.HashMap Name NameSet := {}
   /-- Closed subterms already converted. Their `Tm` does not depend on where they stand; equality of
   the key includes the names of binders. -/
   closed : Std.HashMap ExprStructEq Tm := {}
@@ -115,31 +114,6 @@ partial def convStep (stack : Array (FVarId × String)) (e : Expr) : ConvM Tm :=
     withLetDecl n ty v fun fv => do
       return .bind x ty' v' (← conv (stack.push (fv.fvarId!, x)) (b.instantiate1 fv)) nd
 end
-
-/-! ## Axioms
-
-The axioms a constant depends on, following the same constants as Lean's
-`#print axioms` (`Lean.collectAxioms`): type and body, and for an inductive type its
-constructors. Every constant is visited once for the whole catalog. -/
-
-partial def axiomsOf (env : Environment) (n : Name) : ConvM NameSet := do
-  if let some s := (← get).axioms[n]? then return s
-  modify fun st => { st with axioms := st.axioms.insert n {} }
-  let ofExpr (e : Expr) (acc : NameSet) : ConvM NameSet :=
-    e.getUsedConstants.foldlM (fun a c => return a.union (← axiomsOf env c)) acc
-  let s ← match env.find? n with
-    | some (.axiomInfo v) => ofExpr v.type (NameSet.empty.insert n)
-    | some (.defnInfo v) => do ofExpr v.value (← ofExpr v.type {})
-    | some (.thmInfo v) => do ofExpr v.value (← ofExpr v.type {})
-    | some (.opaqueInfo v) => do ofExpr v.value (← ofExpr v.type {})
-    | some (.quotInfo _) => pure {}
-    | some (.ctorInfo v) => ofExpr v.type {}
-    | some (.recInfo v) => ofExpr v.type {}
-    | some (.inductInfo v) => do
-      v.ctors.foldlM (fun a c => return a.union (← axiomsOf env c)) (← ofExpr v.type {})
-    | none => pure {}
-  modify fun st => { st with axioms := st.axioms.insert n s }
-  return s
 
 /-! ## Rebuilding the expression -/
 
@@ -320,8 +294,8 @@ structure Target where
   source : Source
   /-- What a declaration from outside is identified with, besides its type. -/
   origin : String
-  /-- Whether the axioms of a theorem are collected (`Decl.axioms`). The content identity does not hold them. -/
-  axioms : Bool := true
+  /-- The axioms the declarations rest on; `none`: they are not asked for (`Decl.axioms`). The content identity does not hold them. -/
+  axioms : Option Flowtract.Verify.AxiomTable := none
   /-- Whether the body of a declaration from outside is read too (`Entry.value`). Its content identity does not hold it. -/
   bodies : Bool := false
   /-- Declaration set apart by Lean → the definitions that refer to it (`compiledOf`). -/
@@ -445,12 +419,11 @@ def readDecl (t : Target) (ci : ConstantInfo) (external : Bool) : ConvM (Option 
       let text := place.bind fun p => t.source.slice ((moduleOf env o).getD .anonymous) p.1 p.2.2.1
       if (place.bind fun p => text.map (saysItself p)).getD false then pure (some (f, ← nameStr o)) else pure none
     | none => pure none
-  let axioms ← if external || !t.axioms then pure [] else
-    match ci with
-    | .thmInfo _ => do
-      let as ← axiomsOf env n
-      (as.toArray.qsort Name.lt).toList.mapM nameStr
-    | _ => pure []
+  let axioms ← match (if external then none else t.axioms), ci with
+    | some table, .thmInfo _ => match table[n]? with
+      | some as => (as.toArray.qsort Name.lt).toList.mapM nameStr
+      | none => problem "axioms" name "the axioms this theorem rests on could not be listed"; pure ["not listed"]
+    | _, _ => pure []
   let entry : Entry :=
     { name, kind := kindOf env ci, source, doc := ← findDocString? env n, type, value, members
       attributes := attributesOf env ci }
@@ -832,7 +805,9 @@ def extract (env : Environment) (req : Request) :
     if let some m := moduleOf env n then
       if target.modules.contains m then own := own.push ci
   let sorted := own.qsort fun a b => a.name.toString < b.name.toString
-  let target := { target with bodies := true, compiled := compiledOf env sorted }
+  let table := axiomTableOf env ((sorted.toList.filter (· matches .thmInfo _)).map (·.name))
+  -- without a table every theorem says that its axioms could not be listed
+  let target := { target with bodies := true, compiled := compiledOf env sorted, axioms := some (table.getD {}) }
   let mut decls : Array Decl := #[]
   let mut seen : Std.HashSet String := {}
   for ci in sorted do

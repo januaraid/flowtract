@@ -1,6 +1,7 @@
 import Lean
 import Lean.Replay
 import Flowtract.Verify.Run
+import Flowtract.Verify.Axioms
 import Verifier.Quote
 import Verifier.Closure
 
@@ -234,16 +235,8 @@ def specificationFiles (l : Loaded) (roots : List Name) : IO (List (String × Li
       out := (m.toString, ← compiledFiles m) :: out
   return (out.toArray.qsort fun a b => a.1 < b.1).toList
 
-/-- What a declaration refers to: the constants of its type and body, and what belongs to
-it (an inductive type with the types defined with it and its constructors, a constructor
-with its type, a recursor with its types). -/
-def refsOf (ci : ConstantInfo) : List Name :=
-  ci.getUsedConstantsAsSet.toList ++
-    match ci with
-    | .inductInfo v => v.all ++ v.ctors
-    | .ctorInfo v => [v.induct]
-    | .recInfo v => v.all
-    | _ => []
+/-- What a declaration refers to. -/
+abbrev refsOf (ci : ConstantInfo) : List Name := Generator.referred ci
 
 /-- The declarations outside the distribution that the constants `work` reach and that are not `known`: in the
 re-checked environment. What a declaration in it refers to is in it too, because the kernel accepted the declaration there; so
@@ -330,31 +323,10 @@ def replay (baseEnv : Environment) (consts : Std.HashMap Name ConstantInfo) :
     return .ok (.ofKernelEnv k)
   catch e => return .error (toString e)
 
-/-- Of the constants looked at in an environment: whether it is an axiom, and what it refers to. A declaration of an environment
-never changes when others are added, so this stays right while the environment grows. -/
-abbrev Refs := Std.HashMap Name (Bool × List Name)
-
-/-- The axioms the constant reaches in `env`, sorted. `refs`: what is known of `env` from earlier walks; every walk is a whole
-one, only the terms of a declaration are not searched again. -/
-partial def axiomsOf (env : Environment) (n : Name) (refs : Refs := {}) : List Name × Refs :=
-  let rec go (work : List Name) (seen : Std.HashSet Name) (refs : Refs) (acc : Array Name) : Array Name × Refs :=
-    match work with
-    | [] => (acc, refs)
-    | n :: rest =>
-      if seen.contains n then go rest seen refs acc
-      else
-        let seen := seen.insert n
-        match refs[n]? with
-        | some (isAxiom, rs) => go (rs ++ rest) seen refs (if isAxiom then acc.push n else acc)
-        | none =>
-          match env.find? n with
-          | none => go rest seen refs acc
-          | some ci =>
-            let rs := refsOf ci
-            let isAxiom := ci matches .axiomInfo _
-            go (rs ++ rest) seen (refs.insert n (isAxiom, rs)) (if isAxiom then acc.push n else acc)
-  let (found, refs) := go [n] {} refs #[]
-  ((found.qsort Name.lt).toList, refs)
+/-- The axioms the constant reaches in `env`: the definition of the specification, run as it is (`Verify.axiomsFrom_exact`: none is missing). `none`: a constant
+it reaches is not in `env`, or the bound is reached. `known`: what was read of `env` before. The bound is a number that is computed with directly on every system; no walk comes near it. -/
+def axiomsOf (env : Environment) (n : Name) (known : Verify.Known := {}) : Option (List Name × Verify.Known) :=
+  Verify.axiomsFrom (Generator.constantOf env) 4611686018427387903 n known
 
 /-- The list of the assumption constants named, as a term. -/
 def assumptionsExpr (as : List Name) : Expr :=

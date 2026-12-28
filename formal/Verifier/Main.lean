@@ -1186,7 +1186,7 @@ def main (args : List String) : IO UInt32 := do
         put (Json.mkObj [("schema", .str Verifier.stepSchema), ("kind", .str "results"),
           ("results", .str t), ("status", .str st)])
   | ["--identity"] =>
-    put (Json.mkObj [("semanticsDigest", .str Verifier.Digest.toolSemantics),
+    put (Json.mkObj [("semanticsDigest", .str Verifier.Digest.toolSemantics), ("acceptance", .str Verifier.Acceptance.rules),
       ("lean", .str Verifier.Kernel.compiledLean), ("semanticsModules", Reader.strs Verifier.semanticsModules)])
   | ["--not-of-tool", dir] =>  -- scripts/release_package.py: the modules, one per line on the standard input
     try put (Reader.strs (← Generator.Formal.notOfTool dir ((((String.fromUTF8? input).getD "").splitOn "\n").filter (· ≠ "")))) catch e => fail (toString e)

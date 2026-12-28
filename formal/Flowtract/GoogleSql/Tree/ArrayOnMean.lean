@@ -817,6 +817,26 @@ theorem arrayOn_error (hf : arrayFits h i a c off p outer = true) {e : Err} (hv 
       | none => cases hi
       | some i => exact .inl (.input hi hv)
 
+/-- The rows the reader's UNNEST makes from the rows `l` of the input: what the UNNEST that was written makes of them. -/
+theorem arrayOn_from (hf : arrayFits h i a c off p outer = true) {l k l' : List Asn} (hi : InputOf.Ev M x o i (.ok l)) (hq : ∀ r ∈ l, ∃ q, Params o r (arrayReads (newIds c off) a p) q)
+    (hu : Unnest.Ev M x o a (c.id :: (off.map (·.id)).toList) (some p) outer l (.ok k)) (hd : Delivered h k l') : Scan.Ev M x o (arrayOn h i a c off p outer) (.ok l') := by
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := fits_of hf
+  rw [arrayOn_eq]
+  obtain ⟨L, rfl, hu'⟩ := unnest_all_ok h1 h2 hq hu
+  refine .project (.array hi hu' (l' := L.map fun y => (bRow off _ y).only _) ?_)
+    ((gets_rows (H := Head.ids ⟨(i.map (·.head.all)).getD [], false, []⟩) L).2 rfl) ?_
+  · simp only [Delivered, Bool.false_eq_true, ↓reduceIte, body_ids h1, List.map_map]; exact .refl _
+  · rw [delivered_unordered h3] at hd ⊢
+    refine hd.trans (.of_eq ?_)
+    exact (rows_only h4 h6 h5 L).symm
+
+/-- An error of the UNNEST that was written, on the rows `l` of the input, is one of the reader's. -/
+theorem arrayOn_fails (hf : arrayFits h i a c off p outer = true) {l : List Asn} {e : Err} (hi : InputOf.Ev M x o i (.ok l)) (hq : ∀ r ∈ l, ∃ q, Params o r (arrayReads (newIds c off) a p) q)
+    (hu : Unnest.Ev M x o a (c.id :: (off.map (·.id)).toList) (some p) outer l (.error e)) : Scan.Ev M x o (arrayOn h i a c off p outer) (.error e) := by
+  obtain ⟨h1, h2, -⟩ := fits_of hf
+  rw [arrayOn_eq]
+  exact .input (List.mem_singleton.2 rfl) (.arrayErr hi (unnest_all_error h1 h2 hq hu))
+
 /-- 題名: 読む列を行が持つなら、条件の付いた UNNEST の結合に許される結果は、どれも、書き直した走査に許される
 
 変数:
@@ -834,21 +854,12 @@ theorem arrayOn_error (hf : arrayFits h i a c off p outer = true) {e : Err} (hv 
 theorem arrayOn_all (hf : arrayFits h i a c off p outer = true)
     (hq : ∀ l, InputOf.Ev M x o i (.ok l) → ∀ r ∈ l, ∃ q, Params o r (arrayReads (newIds c off) a p) q) {res}
     (hv : Scan.Ev M x o (.array h i [a] [c] off (some p) outer) res) : Scan.Ev M x o (arrayOn h i a c off p outer) res := by
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := fits_of hf
-  rw [arrayOn_eq]
   cases hv with
-  | array hi hu hd =>
-    obtain ⟨L, rfl, hu'⟩ := unnest_all_ok h1 h2 (hq _ hi) hu
-    refine .project (.array hi hu' (l' := L.map fun y => (bRow off _ y).only _) ?_)
-      ((gets_rows (H := Head.ids ⟨(i.map (·.head.all)).getD [], false, []⟩) L).2 rfl) ?_
-    · simp only [Delivered, Bool.false_eq_true, ↓reduceIte, body_ids h1, List.map_map]; exact .refl _
-    · rw [delivered_unordered h3] at hd ⊢
-      refine hd.trans (.of_eq ?_)
-      exact (rows_only h4 h6 h5 L).symm
-  | arrayErr hi hu => exact .input (List.mem_singleton.2 rfl) (.arrayErr hi (unnest_all_error h1 h2 (hq _ hi) hu))
+  | array hi hu hd => exact arrayOn_from hf hi (hq _ hi) hu hd
+  | arrayErr hi hu => exact arrayOn_fails hf hi (hq _ hi) hu
   | input hi hv => cases i with
     | none => cases hi
-    | some i => exact .input (List.mem_singleton.2 rfl) (.input hi hv)
+    | some i => rw [arrayOn_eq]; exact .input (List.mem_singleton.2 rfl) (.input hi hv)
 
 end
 

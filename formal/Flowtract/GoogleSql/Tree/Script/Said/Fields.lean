@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Tree.Script.Said.Blocks
 
 * `fields_matched` — `SET (x, y) = (e, f)` and `SET (x, y) = STRUCT(e, f)`: the read statement computes one expression for each variable (`Lays`). It computes one after the other, so where one of them had no outcome at all, an
   error of another would be passed over; that each has an outcome is a premise (`Ready`).
-* `picked_matched` — `SET (x, y) = (SELECT AS STRUCT …)`: the read statement computes the STRUCT once and takes its fields (`Picks`). That the STRUCT is not NULL is a premise; `struct_never` has it for a subquery without FROM.
+* `picked_matched` — `SET (x, y) = (SELECT AS STRUCT …)`: the read statement computes the STRUCT once and takes its fields (`Picks`). That the STRUCT is not NULL is a premise; `struct_never` has it for a subquery that always has one row (`oneRowB`): no FROM, or an aggregation without GROUP BY.
 
 `laysB`, `picksB`: the tests of the two forms, on the read statement alone.
 
@@ -363,7 +363,46 @@ theorem splits_picks {M : Meaning} {V : Values} {T : Tables} {b : Assign} {e : E
   · rw [hs]
     exact .input (List.mem_singleton.2 rfl) (.projectErr .singleRow (.err List.mem_cons_self (.err List.mem_cons_self hx)))
 
-/-- 題名: FROM の無い `(SELECT AS STRUCT …)` の値は、NULL にならない
+/-- One row for every input: no FROM, or an aggregation without GROUP BY, with any columns computed over it. A join with tables of variables (`Scope.oneRow`) is not among them: that a variable has one row is not a property of the scan.
+
+意味: 走査が、いつもちょうど 1 行を渡すこと。FROM が無いか、GROUP BY の無い集計か、その上の射影。 -/
+def oneRowB : Scan → Bool
+  | .singleRow _ => true
+  | .aggregate _ _ keys _ => keys.isEmpty
+  | .project _ _ i => oneRowB i
+  | _ => false
+
+theorem delivered_count {h : Head} {k l : List Asn} (hd : Delivered h k l) : l.length = k.length := by simpa using (delivered_perm hd).length_eq
+
+theorem groups_one {N : Meaning} {x : Ctx} {o : Asn} {cs : List ColId} {as : List (Col × Agg)} {rows : List (Asn × List Value)} {k : List Value} {g : List Asn} (h : Groups.Ev N x o cs as rows [k] (.ok g)) : g.length = 1 := by
+  cases h with | cons _ h => cases h; rfl
+
+theorem ids_all {h : Head} {j : ColId} (hj : j ∈ h.ids) : j ∈ h.all.map (·.id) := by
+  obtain ⟨c, h1, h2⟩ := List.mem_map.1 hj
+  exact List.mem_map.2 ⟨c, (List.mem_filter.1 h1).1, h2⟩
+
+/-- 題名: `oneRowB` を通る走査は、ちょうど 1 行を渡す
+
+変数:
+* `N` — 関数の意味
+* `x` — 評価する場所
+* `o` — 外側の行
+* `i` — 走査
+* `l` — 渡す行 -/
+theorem oneRowB_ok {N : Meaning} {x : Ctx} {o : Asn} : ∀ {i : Scan} {l : List Asn}, oneRowB i = true → Scan.Ev N x o i (.ok l) → l.length = 1
+  | .singleRow _, _, _, h => by cases h; rfl
+  | .aggregate _ _ keys _, _, hi, h => by
+    cases List.isEmpty_iff.1 (show keys.isEmpty = true from hi)
+    cases h with
+    | aggregate _ _ h3 h4 h5 =>
+      rw [ite_eq_left rfl] at h3
+      subst h3
+      rw [delivered_count h5, groups_one h4]
+  | .project _ _ i, _, hi, h => by
+    cases h with
+    | project h1 h2 h3 => rw [delivered_count h3, computed_length h2 rfl, oneRowB_ok (i := i) hi h1]
+
+/-- 題名: いつもちょうど 1 行の `(SELECT AS STRUCT …)` の値は、NULL にならない
 
 変数:
 * `N` — 関数の意味
@@ -371,17 +410,19 @@ theorem splits_picks {M : Meaning} {V : Values} {T : Tables} {b : Assign} {e : E
 * `o`、`r` — 外側の行と、いまの行
 * `t`、`t'` — 型
 * `ps` — 渡す列
-* `h`、`g` — 走査の列
+* `h` — 走査の列
+* `i` — STRUCT を作る行の走査
 * `c` — STRUCT の列
 * `es` — フィールドの式 -/
-theorem struct_never {N : Meaning} {x : Ctx} {o r : Asn} {t t' : Ty} {ps : List (Col × Bool)} {h g : Head} {c : Col} {es : List Expr} :
-    ¬ Expr.Ev N x o r (.subquery t "SCALAR" ps none (.project h [(c, .makeStruct t' es)] (.singleRow g))) (.ok none) := by
+theorem struct_never {N : Meaning} {x : Ctx} {o r : Asn} {t t' : Ty} {ps : List (Col × Bool)} {h : Head} {i : Scan} {c : Col} {es : List Expr} (hh : h.all = [c]) (hi : oneRowB i = true) :
+    ¬ Expr.Ev N x o r (.subquery t "SCALAR" ps none (.project h [(c, .makeStruct t' es)] i)) (.ok none) := by
   intro H
-  have go : ∀ {p l}, Scan.Ev N x p (.project h [(c, .makeStruct t' es)] (.singleRow g)) (.ok l) → ∃ a : Asn, l = [a] ∧ ∀ v, a.vals h.ids = some [v] → v ≠ none := by
+  have go : ∀ {p l}, Scan.Ev N x p (.project h [(c, .makeStruct t' es)] i) (.ok l) → ∃ a : Asn, l = [a] ∧ ∀ v, a.vals h.ids = some [v] → v ≠ none := by
     intro p l hl
     cases hl with
     | project h1 h2 h3 =>
-      cases h1
+      obtain ⟨b, hb⟩ := List.length_eq_one_iff.1 (oneRowB_ok hi h1)
+      subst hb
       cases h2 with
       | cons h4 h5 =>
         cases h5
@@ -390,13 +431,17 @@ theorem struct_never {N : Meaning} {x : Ctx} {o r : Asn} {t t' : Ty} {ps : List 
           cases h7
           cases h6
           refine ⟨_, List.perm_singleton.1 (delivered_perm h3), fun v hv => ?_⟩
-          match hi : h.ids, vals_iff.1 hv with
-          | [i], hv =>
+          match hj : h.ids, vals_iff.1 hv with
+          | [j], hv =>
             have h8 := hv.1
-            simp only [Asn.only, List.mem_singleton, Asn.with, List.map_cons, List.map_nil, Asn.of, Asn.empty, Option.or_none, ite_true] at h8
-            split at h8
-            · cases h8; exact nofun
-            · cases h8
+            have h9 : j = c.id := by
+              have h10 : j ∈ h.ids := by rw [hj]; exact List.mem_singleton.2 rfl
+              have := ids_all h10
+              rw [hh] at this
+              exact List.mem_singleton.1 this
+            subst h9
+            simp only [Asn.only, List.mem_singleton, Asn.with, List.map_cons, List.map_nil, Asn.of, ite_true, Option.some_or] at h8
+            cases h8; exact nofun
   generalize hk : "SCALAR" = k at H
   generalize hv : (Except.ok none : Except Err Value) = v at H
   cases H with
@@ -563,12 +608,12 @@ theorem areValues_ok : ∀ {cs : List Col} {us : List Ty} {vs : List Expr}, areV
 
 /-- The written expression is taken from the read statement (`gaveB` says what this trusts).
 
-意味: 読んだ代入が、FROM の無い `(SELECT AS STRUCT …)` を 1 回だけ計算してフィールドを変数に入れるものなら、その式と、STRUCT の列と、フィールドの列。 -/
+意味: 読んだ代入が、いつもちょうど 1 行の `(SELECT AS STRUCT …)` を 1 回だけ計算してフィールドを変数に入れるものなら、その式と、STRUCT の列と、フィールドの列。 -/
 def picksB (b : Assign) : Option (Expr × Col × List Col) := match b.scan with
-  | .project ⟨ds, false, []⟩ cs (.project h [(c, .subquery t "SCALAR" ps none (.project h' [(c', .makeStruct t' es)] (.singleRow g')))] (.singleRow _)) =>
-    if h = ⟨[c], false, []⟩ ∧ arePicks c 0 ds cs = true ∧ areValues ds (b.cols.map (·.type)) b.values = true ∧ (ds.map (·.id)).Nodup ∧ (b.cols.map (·.id)).Nodup ∧ c.type.sql?.isSome = true ∧
+  | .project ⟨ds, false, []⟩ cs (.project h [(c, .subquery t "SCALAR" ps none (.project h' [(c', .makeStruct t' es)] i))] (.singleRow _)) =>
+    if h'.all = [c'] ∧ oneRowB i = true ∧ h = ⟨[c], false, []⟩ ∧ arePicks c 0 ds cs = true ∧ areValues ds (b.cols.map (·.type)) b.values = true ∧ (ds.map (·.id)).Nodup ∧ (b.cols.map (·.id)).Nodup ∧ c.type.sql?.isSome = true ∧
         (∀ d ∈ ds, d.type.sql?.isSome = true) ∧ fieldTypes t = ds.map (·.type) then
-      some (.subquery t "SCALAR" ps none (.project h' [(c', .makeStruct t' es)] (.singleRow g')), c, ds)
+      some (.subquery t "SCALAR" ps none (.project h' [(c', .makeStruct t' es)] i), c, ds)
     else none
   | _ => none
 
@@ -586,10 +631,10 @@ theorem picksB_ok {b : Assign} {e : Expr} {c : Col} {cs : List Col} (h : picksB 
   · rename_i hs
     split at h
     · rename_i hc
-      obtain ⟨rfl, h1, h2, h3, h4, h5, h6, h7⟩ := hc
+      obtain ⟨h11, h12, rfl, h1, h2, h3, h4, h5, h6, h7⟩ := hc
       cases h
       obtain ⟨h8, h9, h10⟩ := areValues_ok h2
-      refine ⟨⟨⟨_, by rw [hs, arePicks_ok h1]; rfl⟩, rfl, h9, h8, h3, h4, ⟨h5, h6⟩, ?_, h10⟩, fun _ _ _ _ => struct_never⟩
+      refine ⟨⟨⟨_, by rw [hs, arePicks_ok h1]; rfl⟩, rfl, h9, h8, h3, h4, ⟨h5, h6⟩, ?_, h10⟩, fun _ _ _ _ => struct_never h11 h12⟩
       simp only [fieldKinds, Expr.type, h7, List.map_map, Function.comp_def]
     · cases h
   · cases h

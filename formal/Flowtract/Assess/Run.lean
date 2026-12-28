@@ -333,7 +333,8 @@ def addMetadata (content : Content) (declared : List Schema.Table) (m : Metadata
       if Schema.wellFormed [t] then (used, nodes.insertIfNew t.table t, use)
       else (used, nodes, { use with refused := use.refused ++ [(t.table, "the columns are not well formed (" ++ Schema.wellFormedRule ++ ")")] })
     else if declaredNames.contains t.table then
-      (used, nodes, { use with refused := use.refused ++ [(t.table, "the Lean project declares this table; the declaration is used")] })
+      (used, nodes, { use with refused := use.refused ++ [(t.table, "the Lean project declares this table; the declaration is used" ++
+        if t.external && declared.any fun d => d.table == t.table && !d.external then ". The metadata say that it is an external table, and the declaration does not: add external := true to it, and take REQUIRED out" else "")] })
     else if !Schema.wellFormed [t] then
       (used, nodes, { use with refused := use.refused ++ [(t.table, "the columns are not well formed (" ++ Schema.wellFormedRule ++ ")")] })
     else
@@ -342,7 +343,7 @@ def addMetadata (content : Content) (declared : List Schema.Table) (m : Metadata
         if u = t then acc
         else (used, nodes, { use with refused := use.refused ++ [(t.table, "the table is given twice with different columns; the first is used")] })
       | none => (used ++ [t], nodes, { use with metadata := use.metadata ++ [t.table] })
-  m.tables.foldl step ([], ∅, { declared := declaredNames, refused := m.refused, collationUnknown := m.collationUnknown, notes := m.notes })
+  m.tables.foldl step ([], ∅, { declared := declaredNames, refused := m.refused, collationUnknown := m.collationUnknown, notes := m.said })
 
 /-- 意味: スキーマの文書と、その識別値（`translate` が確かめるもの）。 -/
 def schemaDocument (sha : ByteArray → String) (tables : List Schema.Table) : Json × String :=
@@ -386,7 +387,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
   | .ok inv =>
     let wantInc := (inv.get .compiledIncremental).isSome
     let wantFr := (inv.get .compiledFullRefresh).isSome
-    let read : ReadInput := { i.read with options := translateOptions inv "" }
+    let read : ReadInput := { i.read with options := translateOptions inv "", declared := (i.declared.map fun d => Translate.pastsIn d.2.1).getD [] }
     let bare : StepInput :=
       { framework := (inv.get .framework).getD "", dialect := (inv.get .dialect).getD ""
         engine := (inv.get .engine).getD "", target := "", format := "json", read
@@ -398,7 +399,7 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
     let answer := readAnswer (Shared.build sha bare recognised')
       { operation := Cli.Operation.read.name
         options := (Translate.readOptions read.options).filter (·.1 != Cli.Opt.target.name)
-        artifacts := read.artifacts }
+        artifacts := read.artifacts, declared := read.declared }
     match hr : recognised, answer.outcome with
     | .error _, _ => .error (.refused answer)
     | .ok _, .usage _ | .ok _, .input _ | .ok _, .unsupported (.combination _) => .error (.refused answer)
@@ -537,8 +538,8 @@ theorem targetInput_project {sha : ByteArray → String} (b : Base sha) (pool : 
   dsimp only
   split
   · generalize Translate.searchesIn _ _ = r
-    cases r <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
-  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
+    cases r <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, b.unsearched⟩
 
 /-- 意味: 対象 `t` の変換が使う契約。プロジェクトの契約と、閉包 `C` の `VECTOR_SEARCH` の呼び出しについて作った契約。 -/
 def targetContracts {sha : ByteArray → String} (b : Base sha) (pool : Pool) (t : String) (C : List String) : List Translate.ContractDecl :=
@@ -715,12 +716,12 @@ def isFinal (reports : Std.HashMap String NodeReport) (nodes : List RawNode) : S
   fun x => !read.contains x
 
 /-- 意味: 診断する対象。対象が指定されていればそのノード、いなければ、テーブルやビューを作るすべての
-ノード（欠陥のあるノードも含み、ビューの前後の文だけのノードは含まない）。答えを集めるだけの実行では、どの対象も診断しない。 -/
+ノード（欠陥のあるノードも含み、ビューの前後の文だけのノードと、前までの実行が残した内容や、順序の決まっていない読み取りが見る内容を表すノードは含まない）。答えを集めるだけの実行では、どの対象も診断しない。 -/
 def targetsOf {sha : ByteArray → String} (b : Base sha) : List RawNode :=
   if b.project.collecting then [] else
   match b.target with
   | some t => (b.given.look t).toList
-  | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter fun n => makesTable n && (b.sentFor n.name).isNone
+  | none => (b.nodes ++ b.defective.filterMap fun r => b.given.look r.name).filter fun n => makesTable n && !Adapter.isPastName n.name && !Adapter.isSeenName n.name && (b.sentFor n.name).isNone
 
 /-- 意味: 診断したノードの、作成のクエリか、送る文のすべてを、1 回ずつ読んで変換したもの。どの対象の変換にも使う。 -/
 def Base.once {sha : ByteArray → String} (b : Base sha) (pool : Pool) : Option (Converted sha b.shared) :=
@@ -853,7 +854,7 @@ theorem contract_marked {sha : ByteArray → String} (b : Base sha)
       (∀ n ∈ T.nodes, ∀ k ∈ n.source.dataLimits (Translate.treeDecls [] (targetContracts b pool t.name t.closure)), .limit k ∈ t.marks) ∧
       (∀ p ∈ Translate.readingTexts, p ∈ T.readingPremises → .laterRead ∈ t.marks) ∧
       (∀ u ∈ T.states, .state ∈ t.marks) ∧
-      (GoogleSql.Tree.zonePremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
+      (GoogleSql.Tree.zonePremise ∈ T.readingPremises ∨ GoogleSql.Tree.stampPremise ∈ T.readingPremises → .zone ∈ t.marks) ∧
       (GoogleSql.Tree.datetimePremise ∈ T.readingPremises → .datetime ∈ t.marks) ∧
       (∀ q ∈ T.statementPremises, (if GoogleSql.Tree.isOpenInput q.2 then .openInput else .statements) ∈ t.marks) ∧
       (T.keyed ≠ [] → .keys ∈ t.marks) ∧

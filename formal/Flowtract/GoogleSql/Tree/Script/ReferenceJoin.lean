@@ -509,6 +509,38 @@ theorem chosen_list {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ 
 
 /-! ## One job -/
 
+/-- **A job that fails, or does not end.** `job_permits` is about the ways to end; a script that is still going at the depth `deep` is met by a failure too.
+
+題名: 読んだ文から作ったスクリプトが、書かれたスクリプトと 1 つずつ対応するなら、書かれたスクリプトの、失敗で終わる実行と、定まった深さまで追っても終わらない実行のどれにも、読んだ文ごとに 1 つずつの、並びの順に後戻りしない時刻と、
+その時刻に選べる意味があって、その意味の下で、読んだスクリプトが失敗しうる
+
+変数:
+* `W` — スクリプトの周り
+* `Can` — 文の番号と時刻ごとの、選べる意味
+* `rd` — 読んでよい名前
+* `wr` — 書いてよい名前
+* `p` — ジョブの文字列から作ったスクリプト
+* `gs` — 要素ごとに読んだ文
+* `r` — 印を付けて読んだスクリプト
+* `code` — 書かれたスクリプト
+* `Γ` — 前に見えるもの
+* `Γ'` — 後に見えるもの
+* `m` — 始まりの状態
+* `s` — 読んだものの始まりの状態と時刻
+* `k` — 追う深さ
+* `o` — 終わり方 -/
+theorem job_halts {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Can : Nat → Nat → Meaning → Prop} (hG : ∀ i k M, Can i k M → ∀ n r, W.Off P k n r → G M n r) (hC : ∀ i k, ∃ M, Can i k M) (hS : W.Still rd wr S)
+    (hP : ∀ M n r, P n = true → ¬ S M n r) {p : Flow α} {gs : List (List ReadStmt)} {n : Nat} {r : Flow (Reading α)} (hr : p.Reads (mark 0) false (withMeanings (marks n) gs) r)
+    {code : Code} {Γ Γ' : Scene} (h : Matched W S P rd wr (Placed Can) (places α) Γ code.trail r.numbered Γ') {m : Memory} {s : State × Nat} (h0 : Level W S P wr Γ m s) (k : Nat) :
+    ∀ o, code.Run W k m o → o.halts (deep r.numbered m ≤ k) → (∀ t, o ≠ .returned t) → ∃ κ, Timed Can s.2 n κ ∧ ∃ r', p.Reads (mark 0) false (withMeanings ((List.range n).map fun i => (κ i).2) gs) r' ∧
+        ∃ u, r'.Ends (losing G (readings α) W.there S) s.1 (.fail u) := by
+  intro o ho hh hn
+  replace ho : code.trail.Run W k m o := (run_trail ho).resolve_right fun ⟨t, e, _⟩ => hn t e
+  obtain ⟨_, h4⟩ := straight_choice (straight_sim (placed_some hC) hS hP h) (placed_drops hG) (placed_some hC) (numbered_nodup r) (n := k) h0
+  obtain ⟨τ, μ, h5, u, h6⟩ := h4 o ho hh
+  obtain ⟨κ, h7, r', h8, h9, _⟩ := chosen_list hC hr h5 h6
+  exact ⟨κ, h7, r', h8, u, h9⟩
+
 /-- **From a written script to the statements that were read for it.** `Matched` compares the written script with the script made of the statements that were read; the marks only say which of them stands where.
 
 題名: 読んだ文から作ったスクリプトが、書かれたスクリプトと 1 つずつ対応するなら、書かれたスクリプトのどの実行にも、読んだ文ごとに 1 つずつの、並びの順に後戻りしない時刻と、その時刻に選べる意味があって、
@@ -536,7 +568,7 @@ theorem job_permits {W : World} {S : Meaning → Tables} {P : String → Bool} {
       ∀ t, code.Run W k m (.failed t) → ∃ κ, Timed Can s.2 n κ ∧ ∃ r', p.Reads (mark 0) false (withMeanings ((List.range n).map fun i => (κ i).2) gs) r' ∧
         ∃ u, r'.Ends (losing G (readings α) W.there S) s.1 (.fail u) := by
   obtain ⟨h3, h4⟩ := straight_choice (straight_sim (placed_some hC) hS hP h) (placed_drops hG) (placed_some hC) (numbered_nodup r) (n := k) h0
-  have last : ∀ o, code.trail.Run W k m o → o.halts → ∃ κ, Timed Can s.2 n κ ∧ ∃ r', p.Reads (mark 0) false (withMeanings ((List.range n).map fun i => (κ i).2) gs) r' ∧
+  have last : ∀ o, code.trail.Run W k m o → o.halts (deep r.numbered m ≤ k) → ∃ κ, Timed Can s.2 n κ ∧ ∃ r', p.Reads (mark 0) false (withMeanings ((List.range n).map fun i => (κ i).2) gs) r' ∧
       ∃ u, r'.Ends (losing G (readings α) W.there S) s.1 (.fail u) := fun o ho hh => by
     obtain ⟨τ, μ, h5, u, h6⟩ := h4 o ho hh
     obtain ⟨κ, h7, r', h8, h9, _⟩ := chosen_list hC hr h5 h6
@@ -547,7 +579,7 @@ theorem job_permits {W : World} {S : Meaning → Tables} {P : String → Bool} {
     rcases h6 with ⟨u, h6, h10, h11, h12⟩ | ⟨u, h6⟩ <;> obtain ⟨κ, h7, r', h8, h9, h13⟩ := chosen_list hC hr h5 h6
     · exact ⟨κ, h7, r', h8, .inl ⟨u.1, h9, u.2, h10, h11, h13 _ h11 h12⟩⟩
     · exact ⟨κ, h7, r', h8, .inr ⟨u, h9⟩⟩
-  · obtain ⟨κ, h7, r', h8, h9⟩ := last o ho hh
+  · obtain ⟨κ, h7, r', h8, h9⟩ := last o ho (hh.mono False.elim)
     exact ⟨κ, h7, r', h8, .inr h9⟩
 
 end Flowtract.GoogleSql.Tree.Reference

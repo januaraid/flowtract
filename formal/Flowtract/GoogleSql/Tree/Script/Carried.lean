@@ -93,7 +93,7 @@ structure Conveys (start : Names) (cs all : List Command) (names : List String) 
     Script.LivesAt (start.has.lookup ·) [] (withMoment S (fun m => meaning D (W m) m) names all) → (∀ s e, ¬ Script.EvAt (start.has.lookup ·) [] (withMoment S (fun m => meaning D (W m) m) names all) (s, some e)) →
       ∀ {st Ts gs res}, gs.length = cs.length → MayGo L W names all is gs → Q W S st Ts → Script.Skips (start.has.lookup ·) st (withTables Ts (fun m => meaning D (W m) m) (picksOf names is) cs) gs res →
         ∃ s, Script.EvAt (start.has.lookup ·) [] (withMoment S (fun m => meaning D (W m) m) names all) (s, res.2) ∧ ∀ n c, res.1.lookup n = some c → s.lookup n = some c
-  alone : (∀ c ∈ cs, c.isBeside = false) → ∀ c ∈ all, c.isBeside = false
+  whole : ∀ (i : Nat) (c : Command), cs[i]? = some c → ∃ k a, is[i]? = some k ∧ all[k]? = some a ∧ a.isBeside = c.isBeside
 
 theorem Command.lossyAll_beside {ess : List (List Fading)} : ∀ {c : Command}, (c.lossyAll ess).isBeside = c.isBeside := by
   have one : ∀ {es : List Fading} {c : Command}, (c.lossy es).isBeside = c.isBeside := fun {es c} => by
@@ -103,34 +103,6 @@ theorem Command.lossyAll_beside {ess : List (List Fading)} : ∀ {c : Command}, 
   induction ess with
   | nil => intro c; rfl
   | cons es ess ih => intro c; exact (ih (c := c.lossy es)).trans one
-
-/-- What is written for the rows that can go is no part of another statement. -/
-theorem planned_alone {names : List String} {age : String → Schema.Expiry} {outs : List Fading} {k : Known} {cs : List Command} (h : ∀ c ∈ cs, c.isBeside = false) :
-    ∀ c ∈ plannedOf [] names age outs k cs, c.isBeside = false := by
-  rw [plannedOf, onCopies_none, List.nil_append]
-  have plan : ∀ {cs : List Command} {k : Known}, (∀ c ∈ cs, c.isBeside = false) → ∀ c ∈ (planOf (aside []) names age outs k cs).flatMap Frame.written, c.isBeside = false := by
-    intro cs
-    induction cs with
-    | nil => intro _ _ _ hc; cases hc
-    | cons c cs ih =>
-      intro k h x hx
-      rw [planOf, List.flatMap_cons] at hx
-      rcases List.mem_append.1 hx with hx | hx
-      · rcases List.mem_cons.1 hx with rfl | hx
-        · exact Command.lossyAll_beside.trans (h c List.mem_cons_self)
-        · obtain ⟨y, -, rfl⟩ := List.mem_map.1 hx; rfl
-      · exact ih (fun c hc => h c (List.mem_cons_of_mem _ hc)) x hx
-  intro c hc
-  rcases List.mem_append.1 hc with hc | hc
-  · obtain ⟨y, -, rfl⟩ := List.mem_map.1 hc; rfl
-  · exact plan h c hc
-
-theorem checks_alone {a cs b : List Command} (hq : ∀ c ∈ a ++ b, ∃ q, c = .assert q) (h : ∀ c ∈ cs, c.isBeside = false) : ∀ c ∈ a ++ (cs ++ b), c.isBeside = false := fun c hc => by
-  rcases List.mem_append.1 hc with hc | hc
-  · obtain ⟨q, rfl⟩ := hq c (List.mem_append_left _ hc); rfl
-  · rcases List.mem_append.1 hc with hc | hc
-    · exact h c hc
-    · obtain ⟨q, rfl⟩ := hq c (List.mem_append_right _ hc); rfl
 
 /-- Names picked out of a list in its order have numbers that rise. -/
 theorem names_numbers {nodes names : List String} (h : nodes.Sublist names) : ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < names.length) ∧ nodes = picksOf names is := by
@@ -154,7 +126,7 @@ theorem Conveys.within {start : Names} {cs all : List Command} {names : List Str
   simp only [List.length_append] at hl
   have parts : is = is.take a.length ++ ((is.drop a.length).take cs.length ++ (is.drop a.length).drop cs.length) := by rw [List.take_append_drop, List.take_append_drop]
   refine ⟨(h.rises.sublist (List.drop_sublist _ _)).sublist (List.take_sublist _ _), fun i hi => h.inside i (List.mem_of_mem_drop (List.mem_of_mem_take hi)), by simp; omega, fun {n pre post c} e hp hc => ?_,
-    fun D W S hD hl' safe st Ts gs res he hg hT hr => ?_, fun hc => h.alone (checks_alone hq hc)⟩
+    fun D W S hD hl' safe st Ts gs res he hg hT hr => ?_, fun i c hc => ?_⟩
   · refine h.keeps (n := n) (pre := a ++ pre) (post := post ++ b) (c := c) (by rw [e]; simp) (fun d hd => ?_) hc
     rcases List.mem_append.1 hd with hd | hd
     · obtain ⟨q, rfl⟩ := hq d (List.mem_append_left _ hd); exact nofun
@@ -175,6 +147,9 @@ theorem Conveys.within {start : Names} {cs all : List Command} {names : List Str
       exact assert_quiet (hq _ (hin _ (List.of_mem_zip (List.of_mem_zip hy).2).2))
     rw [e]
     exact .before (quiet fun c hc => List.mem_append_left _ hc) (by simp [withTables, picksOf]; omega) (.behind (quiet fun c hc => List.mem_append_right _ hc) (by simp [withTables, picksOf]; omega) (by simp [withTables, picksOf]; omega) hr)
+  · have hi := (List.getElem?_eq_some_iff.1 hc).1
+    obtain ⟨k, x, h1, h2, h3⟩ := h.whole (a.length + i) c (by rw [List.getElem?_append_right (by omega), Nat.add_sub_cancel_left, List.getElem?_append_left hi]; exact hc)
+    exact ⟨k, x, by rw [List.getElem?_take, ite_eq_left hi, List.getElem?_drop]; exact h1, h2, h3⟩
 
 theorem withTables_moment {S : String → Tables} {M : String → Meaning} : ∀ {ms : List String} {cs : List Command}, withTables (ms.map S) M ms cs = withMoment S M ms cs
   | [], cs => by simp [withTables, withMoment]
@@ -187,7 +162,7 @@ theorem withTables_moment {S : String → Tables} {M : String → Meaning} : ∀
 /-- The list that is carried by itself. -/
 theorem Conveys.same {start : Names} {all : List Command} {names : List String} (hn : names.length = all.length) {may : List String} {others : List (String × String)} {target final : String} {s' : Names} {ns ms}
     (hs : Script.steps may others target final 0 start all = .ok (ns, ms, s')) : Conveys start all all names (fun _ => False) (fun _ S st Ts => st = [] ∧ Ts = (picksOf names (List.range all.length)).map S) (List.range all.length) := by
-  refine ⟨List.pairwise_lt_range, fun i hi => List.mem_range.1 hi, List.length_range, fun e hp hc => ?_, fun D W S _ hl safe st Ts gs res _ hg hT hr => ?_, id⟩
+  refine ⟨List.pairwise_lt_range, fun i hi => List.mem_range.1 hi, List.length_range, fun e hp hc => ?_, fun D W S _ hl safe st Ts gs res _ hg hT hr => ?_, fun i c hc => ⟨i, c, List.getElem?_range (List.getElem?_eq_some_iff.1 hc).1, hc, rfl⟩⟩
   · subst e; exact steps_keep hs hp hc
   · have e : picksOf names (List.range all.length) = names := by
       have := names_range (names := names) (k := 0) (n := all.length) (by omega)
@@ -351,9 +326,9 @@ variable {start : Names} {names : List String} {age : String → Schema.Expiry} 
 * `ms` — `all` の文のそれぞれの名前 -/
 theorem WearPlan.conveys (h : WearPlan start names age outs there a cs b all) {ms : List String} (hm : ms.length = all.length) {may : List String} {others : List (String × String)} {target final : String} {s' : Names} {ns ms'}
     (hs : Script.steps may others target final 0 start all = .ok (ns, ms', s')) : ∃ is, Conveys start cs all ms (fun n => n ∈ names ∧ age n ≠ .never) (Presented outs there (fun n => n ∈ names ∧ age n ≠ .never) ms all cs is) is := by
-  obtain ⟨is, i1, i2, h2, h3⟩ := script_read (fun _ => (⟨⟨⟨0, by decide⟩, .plain⟩, fun _ _ _ => .error .argument⟩ : World)) (hm.trans (congrArg _ h.is)) h.calls h.fits h.sound h.nodup h.listed h.has h.gone
+  obtain ⟨is, i1, i2, h2, h4, h3⟩ := script_read (fun _ => (⟨⟨⟨0, by decide⟩, .plain⟩, fun _ _ _ => .error .argument⟩ : World)) (hm.trans (congrArg _ h.is)) h.calls h.fits h.sound h.nodup h.listed h.has h.gone
   have hall := h.is
-  refine ⟨_, Conveys.within ⟨i1, fun i hi => hm ▸ i2 i hi, h2, fun {n pre post c} e hp hc => ?_, fun D W S hD hl safe st Ts gs res _ hg hQ hr => ?_, fun hc => hall ▸ planned_alone hc⟩ h.checks
+  refine ⟨_, Conveys.within ⟨i1, fun i hi => hm ▸ i2 i hi, h2, fun {n pre post c} e hp hc => ?_, fun D W S hD hl safe st Ts gs res _ hg hQ hr => ?_, fun i c hc => (h4 i c hc).imp fun k ⟨ess, g1, g2⟩ => ⟨_, g1, hall ▸ g2, Command.lossyAll_beside⟩⟩ h.checks
     (Q := Presented outs there (fun n => n ∈ names ∧ age n ≠ .never) ms all (a ++ (cs ++ b)) is) fun hT => by
       obtain ⟨Ta, Tb, t1, t2, t3⟩ := hT.2.within h2; exact ⟨Ta, Tb, hT.2.length, t1, t2, hT.1, t3⟩⟩
   · by_cases hn : n ∈ names

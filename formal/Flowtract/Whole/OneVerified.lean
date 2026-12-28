@@ -149,6 +149,9 @@ theorem setting_of {r : Report} {c : Case} (hstep : step sha si = .done format t
   have hgoal := goal_alone hsep hadd
   obtain ⟨hst, hst'⟩ := states_one ht hsound.final
   have hamong : i.translation.among = [] := by rw [hsep.among, Translate.goalAmong_nil _ hadd]
+  have hboth : (Verify.modelOf i.translation i.unread).among = [] := by
+    show i.translation.among ++ i.translation.goal.tied = []
+    rw [hamong, hgoal]; unfold Delivered.tied; rw [hst']; rfl
   have hfinal : i.translation.stages.final T = T := by simp [GoogleSql.Core.Stages.final, hst]
   have hname := hn.at_one h
   have kept : ∀ t ∈ i.translation.inputs ++ i.unread, S.Kept t := fun t ht => hm (.premise (.inputSchema t)) (by
@@ -226,8 +229,8 @@ theorem setting_of {r : Report} {c : Case} (hstep : step sha si = .done format t
   · refine Verify.named_nil ?_
     unfold Verify.Program.amongAt
     split
-    · exact hamong
-    · show i.translation.among.map _ = []; rw [hamong]; rfl
+    · exact hboth
+    · show (Verify.modelOf i.translation i.unread).among.map _ = []; rw [hboth]; rfl
   · intro k m hk
     rw [GoogleSql.Tree.Readers.nameIn_none hadd]
     rcases reads_one ht htarget hk with rfl | hk

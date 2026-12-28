@@ -343,11 +343,11 @@ theorem evidenceFor_kept {s : Spec.System} {ss : List Spec.System} {es xs : List
 * `used` — 証明が使う前提
 * `en` — 証拠と事実の組
 * `f` — その事実
-* `a` — 定理が依存する公理 -/
+* `l`、`a` — 記録された公理の一覧と、その 1 つ -/
 theorem established_axioms (i : Input) (L : Project) (h : Cli.exitCode (outcomeWith i L) = 0) :
     ∀ p ∈ i.spec.propositions, ∃ used, ∃ en ∈ entries i,
       en.goal = some (genGoal i.spec i.impl.version p used) ∧ en.proofAccepted = true ∧
-      ∃ f, en.fact = some f ∧ ∀ a ∈ f.proof.axioms, a ∈ allowedAxioms := by
+      ∃ f, en.fact = some f ∧ ∃ l, f.proof.axioms = some l ∧ ∀ a ∈ l, a ∈ allowedAxioms := by
   intro p hp
   obtain ⟨used, _, ⟨en, hen, hg, hacc, hcl⟩, _⟩ := established_accepted i L h p hp
   refine ⟨used, en, hen, hg, hacc, ?_⟩
@@ -355,7 +355,7 @@ theorem established_axioms (i : Input) (L : Project) (h : Cli.exitCode (outcomeW
   | none => simp [Entry.proofClean, hf] at hcl
   | some f =>
     refine ⟨f, rfl, ?_⟩
-    simpa [Entry.proofClean, hf, TheoremFact.clean, List.all_eq_true] using hcl
+    simpa [Entry.proofClean, hf, TheoremFact.clean, Option.any_eq_true, List.all_eq_true] using hcl
 
 private theorem key_inj {α β : Type} {f : α → β} : ∀ {l : List α}, (l.map f).Nodup →
     ∀ {a b : α}, a ∈ l → b ∈ l → f a = f b → a = b

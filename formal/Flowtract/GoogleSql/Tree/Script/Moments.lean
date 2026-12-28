@@ -13,12 +13,12 @@ namespace Flowtract.GoogleSql.Tree
 open Flowtract.Proto (Msg)
 
 /-- 意味: 文の前に見えるもののうち、トランザクションと既定のタイムゾーンについて分かっていることと、パイプラインのテーブルの名前。初めの 2 つは、それを決める文だけが変え、名前は、どの文も変えない。 -/
-def Scope.standing (s : Scope) : Option (List NowKind) × Option ZoneSet × String := (s.within, s.zone, s.target)
+def Scope.standing (s : Scope) : Option (List NowKind) × Option ZoneSet × String × List String := (s.within, s.zone, s.target, s.ended)
 
 /-- 意味: `x` が読めたなら、その後に見えるものでも、`Scope.standing` は `w` であること。 -/
-def Stays {α : Type} (w : Option (List NowKind) × Option ZoneSet × String) (x : V (α × Scope)) : Prop := ∀ r, x = .ok r → r.2.standing = w
+def Stays {α : Type} (w : Option (List NowKind) × Option ZoneSet × String × List String) (x : V (α × Scope)) : Prop := ∀ r, x = .ok r → r.2.standing = w
 
-variable {α β : Type} {w : Option (List NowKind) × Option ZoneSet × String}
+variable {α β : Type} {w : Option (List NowKind) × Option ZoneSet × String × List String}
 
 theorem stays_ok {a : α} {s : Scope} (h : s.standing = w) : Stays w (.ok (a, s) : V (α × Scope)) := fun _ e => by cases e; exact h
 
@@ -129,6 +129,8 @@ theorem commands_standing {s : Scope} {place : Option String} {joined : List (Co
     intro r h
     split at h
     · exact passOver_standing (s := { s with copied := s.copied ++ c.source?.toList }) _ h
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h; rw [e]; rfl
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact createOf_standing b h1
   case h_8 => exact functionOf_standing
@@ -164,9 +166,20 @@ theorem item_target {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Li
   obtain ⟨_, _, _, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   have h1 : z.2.target = s.target := by
     obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, -⟩ := steps_from p.steps
-    · exact h2 ▸ congrArg (·.2.2) (commands_standing y h1)
+    · exact h2 ▸ congrArg (·.2.2.1) (commands_standing y h1)
     · exact h1.target
-  exact (congrArg (·.2.2) (unzoned_standing z.2)).trans h1
+  exact (congrArg (·.2.2.1) (unzoned_standing z.2)).trans h1
+
+/-- **Only the end of a job ends a temporary table** (`Scope.nextJob`): a statement neither adds to the names nor makes one of them usable again.
+
+意味: 文を読んだ後も、前のジョブとともに終わったテーブルの一覧は、前と同じである。 -/
+theorem item_ended {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) : r.2.ended = s.ended := by
+  obtain ⟨_, _, _, _, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  have h1 : z.2.ended = s.ended := by
+    obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, -⟩ := steps_from p.steps
+    · exact h2 ▸ congrArg (·.2.2.2) (commands_standing y h1)
+    · exact h1.ended
+  exact (congrArg (·.2.2.2) (unzoned_standing z.2)).trans h1
 
 private theorem single {l : List NowKind} (h : l.length ≤ 1) : ∀ a ∈ l, ∀ b ∈ l, a = b := by
   match l with

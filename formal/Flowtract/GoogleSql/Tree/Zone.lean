@@ -17,6 +17,9 @@ script sets itself with `SET @@time_zone` (`Script.Zoned`). The premise is shown
 * a read of `@@time_zone`;
 * a constant that may have been computed from a text without a zone (`textDepends`, and for constants inside `STRUCT(…)` `structDepends`).
 
+Where these tests find nothing, a statement can still get a sentence, `stampPremise`: that the tests on constants and casts overlook nothing is not proved. Only where every TIMESTAMP of a statement is a constant whose text names its offset or zone, and nothing converts one, there is none (`writesStamp`); that the value of such a
+text is the same whatever the default is, is proved (`zoneNamed_same`).
+
 The test may answer "depends" where nothing does: a function for which `zoneGrounds` states no reason counts as dependent. That the reasons are right is a
 matter of review, not of proof.
 
@@ -25,7 +28,7 @@ The expression of `PARTITION BY` in CREATE TABLE asks for no premise: partitions
 
 A DATETIME has no time zone. The page on the default configuration nevertheless names queries with a DATETIME written as text, and `PARSE_DATETIME`, as affected by the
 option of a project or an organization, without saying how. `SET @@time_zone` was observed to change nothing there. So the option has a premise of its own
-(`datetimePremise`), and a `SET` needs nothing.
+(`datetimePremise`), for every statement with a DATETIME in it, and a `SET` needs nothing.
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -45,13 +48,33 @@ def zoneAsks : List Ask :=
 /-- 意味: 既定のタイムゾーンについて、外部で確認する前提の文。 -/
 def zonePremise : String := Ask.full zoneAsks
 
+/-- 意味: `stampPremise` が、外部で確認するよう求めること。 -/
+def stampAsks : List Ask :=
+  [
+    { en := "Neither the project the statements run in nor its organization has the option default_time_zone with another zone than UTC."
+      ja := "文を実行するプロジェクトにも、その組織にも、オプション default_time_zone で UTC のほかのタイムゾーンが設定されていない。" },
+    { en := "The tool that sends the statements sets no other default time zone for the job or the session."
+      ja := "文を送るツールは、ジョブやセッションに、別の既定のタイムゾーンを設定していない。"
+      more := "This matters only if some TIMESTAMP in the SQL is written, or converted, without its time zone. Flowtract found no place where the time zone is missing, except possibly in the body of a function; that it overlooks none is not proved."
+      moreJa := "これが結果に関わるのは、SQL に、タイムゾーンを書かずに TIMESTAMP を書くか変換するところがあるときだけである。Flowtract は、関数の本体の中を除いて、タイムゾーンの欠けたところを見つけなかったが、見落としが無いことは証明していない。" } ]
+
+/-- The tests that say of a constant or a cast that its zone is written (`literalDepends`, `castDepends`, `structDepends`) are not proved against the meaning of the statement. So where a statement has such a place at all and they find nothing, the setting is still named, with this sentence.
+
+意味: TIMESTAMP を定数で書くか変換する文で、タイムゾーンの書かれていないところが見つからないときに、既定のタイムゾーンについて、外部で確認する前提の文。 -/
+def stampPremise : String := Ask.full stampAsks
+
+/-- The stronger and the weaker sentence. What reacts to a statement whose value may depend on the default time zone reacts to both.
+
+意味: 既定のタイムゾーンが UTC であることを、外部で確認する前提の文。 -/
+def zonePremises : List String := [zonePremise, stampPremise]
+
 /-- 意味: `datetimePremise` が、外部で確認するよう求めること。 -/
 def datetimeAsks : List Ask :=
   [
     { en := "Neither the project the statements run in nor its organization has the option default_time_zone with another zone than UTC."
       ja := "文を実行するプロジェクトにも、その組織にも、オプション default_time_zone で UTC のほかのタイムゾーンが設定されていない。"
-      more := "The SQL writes a DATETIME as text (a DATETIME literal, a text converted to a DATETIME, or PARSE_DATETIME), and the formal model reads it as it is written. The documentation of BigQuery on the default configuration names such queries as affected by this option, without saying how."
-      moreJa := "SQL は、DATETIME を文字列で書いている（DATETIME の定数、文字列から DATETIME への変換、PARSE_DATETIME のどれか）。形式モデルは、書かれたとおりに読む。既定の構成についての BigQuery の文書は、こうした問い合わせがこのオプションの影響を受けると述べるが、どう変わるかは述べていない。" } ]
+      more := "This matters only if the SQL writes a DATETIME as text: a DATETIME literal, a text converted to a DATETIME, or PARSE_DATETIME. The formal model reads it as it is written; the documentation of BigQuery on the default configuration names such queries as affected by this option, without saying how. The sentence stands for every SQL with a DATETIME in it."
+      moreJa := "これが結果に関わるのは、SQL が DATETIME を文字列で書いているとき（DATETIME の定数、文字列から DATETIME への変換、PARSE_DATETIME のどれか）だけである。形式モデルは、書かれたとおりに読む。既定の構成についての BigQuery の文書は、こうした問い合わせがこのオプションの影響を受けると述べるが、どう変わるかは述べていない。この文は、DATETIME のあるどの SQL にも付ける。" } ]
 
 /-- 意味: 文字列で書いた DATETIME について、外部で確認する前提の文。 -/
 def datetimePremise : String := Ask.full datetimeAsks
@@ -59,7 +82,7 @@ def datetimePremise : String := Ask.full datetimeAsks
 /-- The premises that concern the whole environment. They are shown once and not per node.
 
 意味: ノードごとではなく、実行環境の全体について 1 回だけ述べる前提の文。 -/
-def environmentPremises : List String := [zonePremise, datetimePremise]
+def environmentPremises : List String := [zonePremise, stampPremise, datetimePremise]
 
 mutual
 /-- 意味: 答えの中の、どの深さにあるものも含めた、すべての型の変換。 -/
@@ -279,23 +302,70 @@ end
 /-- 意味: 文の答えの、定数のほかのところが、既定のタイムゾーンによりうること。 -/
 def codeDepends (m : Msg) : Bool := (callsOf m).any callDepends || (castsOf m).any castDepends || readsZone m
 
-/-- 意味: 文字列に、`DATETIME` の語が書かれていること。 -/
-def namesDatetime (t : String) : Bool := (tokensSeen t.toList).contains (.word "DATETIME")
+/-- 意味: 文字列 `b` が、日付と時刻のほかに、UTC との差か、タイムゾーンの名前まで書いてあって、時刻として読めること。 -/
+def zoneNamed (b : List Char) : Bool :=
+  (match Core.readDatetime b with | .fails => true | _ => false) &&
+    ((match Core.readTimestamp b with | .value _ => true | _ => false) || (Core.namedText (String.ofList b)).any fun x => Core.isZone x.2)
 
-/-- 意味: 答えの中の定数 `l` が、DATETIME か、`DATETIME` の語を書いた定数であること。型の書かれた定数に場所が無ければ、文の全体を見る。 -/
-def literalDatetime (sql : String) (l : Msg) : Bool :=
-  ((oneMsg l "value").bind (oneMsg · "type")).any (fun t => (enumsIn t).contains "TYPE_DATETIME") ||
-    match (placeOf l).bind (textAt sql) with
-    | some t => namesDatetime t
-    | none => explicitType l && namesDatetime sql
+/-- **A text that names its offset or zone is the same moment under every default.** `timestampIn` is the reading of a text in a given default zone.
 
-/-- 意味: 文が、DATETIME を文字列で書いていること。定数、文字列からの変換、`PARSE_DATETIME`。`STRUCT(…)` の中の型の書かれた定数は、文に STRUCT の型と
-`DATETIME` の語があれば、そう書いたものとみる（`structDepends`）。 -/
+題名: UTC との差かタイムゾーンの名前まで書いてある文字列は、どの既定のタイムゾーンで読んでも、同じ時刻になるか、同じく失敗しうる
+
+変数:
+* `b` — 書かれた文字列。例: 2026-01-01 00:00:00+09
+* `z`、`z'` — 2 つのタイムゾーン -/
+theorem zoneNamed_same {b : List Char} (h : zoneNamed b = true) {z z' : String} (hz : Core.isZone z = true) (hz' : Core.isZone z' = true) :
+    Core.TimeFact.answer .timestampIn [.str (String.ofList b), .str z] = Core.TimeFact.answer .timestampIn [.str (String.ofList b), .str z'] ∧
+      Core.TimeFact.fails .timestampIn [some (.str (String.ofList b)), some (.str z)] = Core.TimeFact.fails .timestampIn [some (.str (String.ofList b)), some (.str z')] := by
+  have h1 : Core.readDatetime b = .fails := by
+    unfold zoneNamed at h
+    split at h
+    · assumption
+    · cases h
+  constructor
+  · simp only [Core.TimeFact.answer, String.toList_ofList, h1]
+  · simp only [Core.TimeFact.fails, String.toList_ofList, h1, hz, hz']
+
+/-- 意味: 字句の並びに、タイムゾーンまで書いた定数の始まりでも、変数や列の既定の値の前の型でもない、TIMESTAMP の語があること。`last` は、直前の語が AS であること。 -/
+def looseStamp (last : Bool) : List Token → Bool
+  | .word "TIMESTAMP" :: .quoted b :: ts => !zoneNamed b || looseStamp false ts
+  | .word "TIMESTAMP" :: .word "DEFAULT" :: ts => last || looseStamp false ts
+  | t :: ts => t == .word "TIMESTAMP" || looseStamp (t == .word "AS") ts
+  | [] => false
+
+/-- **The expression of a value for a TIMESTAMP variable.** Flowtract writes `SELECT CAST(e AS TIMESTAMP), (e)` for it (`Script.valueText`, `measuredText`). Nothing reads the outer cast but the column itself, so the answer shows whatever it does: as a cast, or as a constant of the
+type TIMESTAMP. Its word says nothing more, and only the words of `e` are asked.
+
+意味: 字句の並び `ts` が、式 1 つを TIMESTAMP に変換した列と、同じ式の列だけを選ぶ文なら、その式の字句。ほかの文では、`ts` のまま。 -/
+def assignedValue (ts : List Token) : List Token :=
+  let e := (ts.drop 3).take ((ts.length - 9) / 2)
+  if ts = [.word "SELECT", .word "CAST", .sign '('] ++ e ++ [.word "AS", .word "TIMESTAMP", .sign ')', .sign ',', .sign '('] ++ e ++ [.sign ')'] then e else ts
+
+/-- 意味: 型に TIMESTAMP のある定数 `l` が、NULL か、タイムゾーンまで書いた文字列 1 つで書かれていること。 -/
+def stampNamed (sql : String) (l : Msg) : Bool :=
+  nullLiteral l || match (placeOf l).bind (textAt sql) |>.bind (tokens ·.toList) with
+    | some [.quoted b] | some [.word "TIMESTAMP", .quoted b] => zoneNamed b
+    | _ => false
+
+/-- **Every way in which a time zone could be left out of a TIMESTAMP that is written or converted**, except a constant that is written as one text with its offset or zone: a cast with a TIMESTAMP anywhere in it, a constant with a TIMESTAMP in its type, or the word TIMESTAMP in the text, without which no constant has gone
+through a TIMESTAMP (or a text that cannot be taken apart). The word before `DEFAULT` is the type of a variable or a column; a constant there has the type itself.
+
+意味: 文に、TIMESTAMP の型の変換か、タイムゾーンまで書いた文字列 1 つではない TIMESTAMP の定数か、そのような定数の始まりでない TIMESTAMP の語があること。変数に入れる値を計算する文では、語は、書かれた式にあるものだけを見る。 -/
+def writesStamp (sql : String) (m : Msg) : Bool :=
+  (castsOf m).any hasTimestamp || (literals m).any (fun l => hasTimestamp l && !stampNamed sql l) || ((tokens sql.toList).map fun ts => looseStamp false (assignedValue ts)).getD true
+
+example : ["ts < TIMESTAMP '2024-01-31 00:00:00+09'", "SELECT TIMESTAMP '2024-01-31 00:00:00 UTC'", "DECLARE x TIMESTAMP DEFAULT f()"].all (fun s => ((tokens s.toList).map (looseStamp false)) == some false) ∧
+    ["TIMESTAMP '2024-01-31'", "TIMESTAMP ''", "TIMESTAMP '2024-01-31 00:00:0\\x30'", "CAST('2024-01-31' AS TIMESTAMP)", "CAST('2024-01-31' AS TIMESTAMP) default", "TIMESTAMP(x)"].all
+      (fun s => ((tokens s.toList).map (looseStamp false)) == some true) := by
+  decide +kernel
+
+example : [("SELECT CAST((SELECT MAX(ts) FROM t) AS TIMESTAMP), ((SELECT MAX(ts) FROM t))", false), ("SELECT CAST(TIMESTAMP(d) AS TIMESTAMP), (TIMESTAMP(d))", true), ("SELECT CAST(a AS TIMESTAMP), (b)", true)].all
+    (fun s => ((tokens s.1.toList).map fun ts => looseStamp false (assignedValue ts)) == some s.2) := by
+  decide +kernel
+
+/-- 意味: 文のどこかに DATETIME があること。答えのどこかの型か、文に書かれた語による。引用符か注釈の閉じていない文では、あるものとする。 -/
 def writesDatetime (sql : String) (m : Msg) : Bool :=
-  (literals m).any (literalDatetime sql) || (!(typedInStruct m).isEmpty && (namesStruct sql.toList && namesDatetime sql)) || (callsOf m).any (fun c => (calledName c).any (·.1 = "GoogleSQL:parse_datetime")) ||
-    (castsOf m).any fun c => match (oneMsg c "parent").bind (oneMsg · "type"), (oneMsg c "expr").bind (typeOf 8) with
-      | some t, some u => (enumsIn t).contains "TYPE_DATETIME" && (enumsIn u).contains "TYPE_STRING"
-      | _, _ => (enumsIn c).contains "TYPE_DATETIME"
+  (enumsIn m).contains "TYPE_DATETIME" || (tokens sql.toList).elim true (·.contains (.word "DATETIME"))
 
 /-- 意味: 文 1 つのために、文字列で書いた DATETIME について確認する前提の文。 -/
 def datetimeNotes (sql : String) (m : Msg) : List String := if writesDatetime sql m then [datetimePremise] else []
@@ -309,41 +379,37 @@ argument, and the page does not say which of the two it counts as. Without `SAFE
 /-- 意味: `keyPremise` が、外部で確認するよう求めること。 -/
 def keyAsks : List Ask :=
   [
-    { en := "While the statements run, each key of Cloud KMS that the SQL uses under the prefix SAFE. is there and enabled, Cloud KMS answers, and whoever runs the statements may use the key."
-      ja := "文の実行中、SQL が `SAFE.` を付けて使う Cloud KMS の鍵が、どれも存在して有効であり、Cloud KMS が応答し、文を実行する利用者がその鍵を使える。"
-      more := "The prefix turns only errors of the argument values into NULL; otherwise the statement can fail, which the formal model does not show."
-      moreJa := "`SAFE.` が NULL に変えるのは、引数の値によるエラーだけである。そうでなければ文は失敗することがあり、形式モデルはそれを表していない。" } ]
+    { en := "While the statements run, each key of Cloud KMS that the SQL uses is there and enabled, Cloud KMS answers, and whoever runs the statements may use the key."
+      ja := "文の実行中、SQL が使う Cloud KMS の鍵が、どれも存在して有効であり、Cloud KMS が応答し、文を実行する利用者がその鍵を使える。"
+      more := "This matters only for a call under the prefix SAFE. that uses a key of Cloud KMS: the prefix turns only errors of the argument values into NULL, so the statement can still fail there, which the formal model does not show. The sentence stands for every SQL that calls a function which can use such a key."
+      moreJa := "これが関わるのは、`SAFE.` を付けて Cloud KMS の鍵を使う呼び出しだけである。`SAFE.` が NULL に変えるのは、引数の値によるエラーだけなので、そこでも文は失敗することがあり、形式モデルはそれを表していない。この文は、そうした鍵を使いうる関数を呼ぶどの SQL にも付ける。" } ]
 
-/-- 意味: `SAFE.` を付けて Cloud KMS の鍵を使う呼び出しのために、外部で確認する前提の文。 -/
+/-- 意味: Cloud KMS の鍵を使いうる関数の呼び出しのために、外部で確認する前提の文。 -/
 def keyPremise : String := Ask.full keyAsks
 
-/-- 意味: 解析器での名前 `n` の関数の結果が、引数の値 `vs` では、Cloud KMS の鍵にもよること。モデルの関数が述べる（`BuiltinFn.restsOn`）。 -/
-def restsOnKeys (n : String) (vs : List Core.Value) : Bool :=
+/-- 意味: 解析器での名前 `n` の関数の結果が、引数の値によっては、Cloud KMS の鍵にもよること。モデルの関数が述べる（`BuiltinFn.restsOn`）。 -/
+def restsOnKeys (n : String) : Bool :=
   ops.any fun x => x.1.1 == n && match x.2 with
-    | .fn (.builtin f) | .safe (.builtin f) => f.restsOn.any fun r => r.1 == .keys && r.2 vs
+    | .fn (.builtin f) | .safe (.builtin f) => f.restsOn.any (·.1 == .keys)
     | _ => false
 
-/-- The model says of the values of the arguments when a key is used: when the first one is a STRUCT. Here only its type is known.
+/-- Neither the prefix nor the arguments are looked at: a call of such a function counts whether or not it is written under `SAFE.`, and whether or not its key is one of Cloud KMS.
 
-意味: 呼び出しが、`SAFE.` を付けて Cloud KMS の鍵を使うこと。最初の引数の型が STRUCT なら、値も STRUCT であるとみる。 -/
-def usesKeySafely (c : Msg) : Bool :=
-  c.get? "error_mode" == some [.enum "SAFE_ERROR_MODE"] && (calledName c).any fun (n, _) =>
-    restsOnKeys n [if (argumentTypes c).head?.any fun t => (enumsIn t).contains "TYPE_STRUCT" then some (.struct []) else none]
+意味: 呼び出しが、Cloud KMS の鍵を使いうる関数のものであること。名前の読めない呼び出しも、使いうるものとする。 -/
+def usesKey (c : Msg) : Bool := (calledName c).elim true fun n => restsOnKeys n.1
 
 -- The functions that always use a key, and those that take a STRUCT of `KEYS.KEYSET_CHAIN` in the place of a keyset.
-#guard (ops.map (·.1.1)).filter (restsOnKeys · [none]) ==
-  ["GoogleSQL:keys.new_wrapped_keyset", "GoogleSQL:keys.rewrap_keyset", "GoogleSQL:keys.rotate_wrapped_keyset", "GoogleSQL:keys.keyset_chain"]
-#guard ["aead.encrypt", "aead.decrypt_string", "aead.decrypt_bytes", "deterministic_encrypt", "deterministic_decrypt_string", "deterministic_decrypt_bytes",
-  "fpe_encrypt", "fpe_decrypt"].all fun n => restsOnKeys ("GoogleSQL:" ++ n) [some (.struct [])]
+#guard ["keys.new_wrapped_keyset", "keys.rewrap_keyset", "keys.rotate_wrapped_keyset", "keys.keyset_chain", "aead.encrypt", "aead.decrypt_string", "aead.decrypt_bytes", "deterministic_encrypt",
+  "deterministic_decrypt_string", "deterministic_decrypt_bytes", "fpe_encrypt", "fpe_decrypt"].all fun n => restsOnKeys ("GoogleSQL:" ++ n)
 
 /-- 意味: 文 1 つのために、Cloud KMS の鍵について確認する前提の文。 -/
-def keyNotes (m : Msg) : List String := if (callsOf m).any usesKeySafely then [keyPremise] else []
+def keyNotes (m : Msg) : List String := if (callsOf m).any usesKey then [keyPremise] else []
 
 /-- **What has to be confirmed of the environment for one statement.** `m` is the analyzer's answer for `sql`, with the places.
 
 意味: 文 1 つのために、実行環境について確認する前提の文。 -/
 def environmentNotes (sql : String) (m : Msg) : List String :=
-  (if codeDepends m || constantsDepend sql m then [zonePremise] else []) ++ datetimeNotes sql m ++ keyNotes m
+  (if codeDepends m || constantsDepend sql m then [zonePremise] else if writesStamp sql m then [stampPremise] else []) ++ datetimeNotes sql m ++ keyNotes m
 
 /-- 題名: 既定のタイムゾーンの前提が挙がらない文では、どの関数の呼び出しも、型の変換も、定数も、既定のタイムゾーンによりうるものに当たらない
 
@@ -361,6 +427,19 @@ theorem unnoted {sql : String} {m : Msg} (h : zonePremise ∉ environmentNotes s
   unfold codeDepends at h1
   simp only [Bool.or_eq_false_iff, List.any_eq_false, Bool.not_eq_true] at h1
   exact ⟨h1.1.1, h1.1.2, h1.2, constantsDepend_none h2⟩
+
+/-- 題名: 既定のタイムゾーンの前提がどちらも挙がらない文には、TIMESTAMP のある型の変換が無く、TIMESTAMP の定数も TIMESTAMP の語も、タイムゾーンまで書いた文字列 1 つの定数のものだけである
+
+変数:
+* `sql` — 解析した文
+* `m` — 解析器の答え -/
+theorem unstamped {sql : String} {m : Msg} (h : zonePremise ∉ environmentNotes sql m) (hs : stampPremise ∉ environmentNotes sql m) : writesStamp sql m = false := by
+  cases hc : codeDepends m || constantsDepend sql m with
+  | true => unfold environmentNotes at h; rw [hc] at h; exact absurd (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl))) h
+  | false =>
+    cases hw : writesStamp sql m with
+    | false => rfl
+    | true => unfold environmentNotes at hs; rw [hc, hw] at hs; exact absurd (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl))) hs
 
 /-! ## Cases -/
 

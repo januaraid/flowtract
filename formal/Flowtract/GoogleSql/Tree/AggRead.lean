@@ -232,6 +232,14 @@ theorem given_from {f : Fn} {hv : Option String} {m : AggMods} {t : Core.SqlType
       · exact .inl h1
     · exact .inl h1
 
+/-- Every key of the order and the expression of HAVING is among the expressions. -/
+theorem aggMods_args {f : Fn} {width : Nat} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr} {m : Option AggMods}
+    (h : aggMods f width d n hv is l = .ok m) : is.length + hv.toList.length ≤ width := by
+  unfold aggMods at h
+  simp only [bind_ok] at h
+  obtain ⟨_, _, _, _, _, _, _, _, h⟩ := h
+  exact Nat.not_lt.1 (bad_else.1 h).1
+
 /-- **The rows an aggregate function reads are those the modifiers of the core make, of the rows in some order.** -/
 theorem readRows_iff {f : Fn} {width : Nat} {d : Bool} {n : String} {hv : Option String} {is : List OrderItem} {l : Option Expr} {m : Option AggMods}
     (h : aggMods f width d n hv is l = .ok m) :
@@ -241,6 +249,7 @@ theorem readRows_iff {f : Fn} {width : Nat} {d : Bool} {n : String} {hv : Option
   unfold aggMods at h
   simp only [bind_ok] at h
   obtain ⟨_, h1, max, h2, ds, h3, lim, h4, h⟩ := h
+  replace h := (bad_else.1 h).2
   have h1' := (ignoreOf_ok h1).2
   generalize hi : decide (nullsRead f n l = "IGNORE_NULLS") = i at h
   obtain ⟨hk, hs⟩ := havingOf_ok h2
