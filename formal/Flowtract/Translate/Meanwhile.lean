@@ -22,6 +22,7 @@ while the statement runs. What goes can be any rows whose partition starts early
 namespace Flowtract.Translate
 
 open Flowtract.Adapter (RawNode)
+open Flowtract.GoogleSql.Core (RunWorld Table)
 open Flowtract.GoogleSql.Tree (Work Doing NodeWork Staged Block Loss Turn Target)
 
 /-! ## The copies have the expiration of their tables -/
@@ -241,6 +242,77 @@ theorem Meanwhile.within (hD : GoogleSql.Tree.Aging.Free D) {w : Work} {q : Doin
     exact ⟨st, c1, fun o ho => by cases List.mem_singleton.1 ho; exact c2 _ (a1 _ (.head _)).2⟩
   | operation =>
     refine ⟨rfl, rfl, fun S r ⟨bs, b1, b2, b3⟩ => ⟨r.1, b2 S ▸ GoogleSql.Tree.Script.worn_ev hD (before := []) .nil b3, fun _ _ => rfl⟩⟩
+end
+
+/-! ## The whole closure -/
+
+/-- 意味: 渡された変換のノード `n` が、場合 `p` に、成果物にある SQL と、枠組みが送るジョブの文を、読んだとおりに行うときにすることが `q` であること（`Meanwhile`）。`E` は、文の名前ごとの、行う時点と、外部の処理の答え。 -/
+def AsRead (i : StepInput) (d : Delivered) (rep : Adapter.ReadReport) (ds : Proto.Descriptors) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) (E : RunWorld) (n : CoreNode)
+    (q : Doing) : Prop :=
+  ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ tables moved w,
+    Meanwhile (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw n.source (p n.name) (d.caseDecls cs p) E.at w q
+
+section
+variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
+
+theorem each_pick {α β γ : Type} {P : α → β → Prop} {Q : α → β → γ → Prop} (h : ∀ {a b}, P a b → ∃ c, Q a b c) : ∀ {l : List α} {l' : List β}, GoogleSql.Core.Each P l l' →
+    ∃ cs : List γ, GoogleSql.Core.Each (fun a c => ∃ b, Q a b c) l cs ∧ GoogleSql.Core.Each (fun c b => ∃ a, Q a b c) cs l'
+  | [], [], _ => ⟨[], trivial, trivial⟩
+  | _ :: _, _ :: _, ⟨h1, h2⟩ => let ⟨c, h3⟩ := h h1; let ⟨cs, h4, h5⟩ := each_pick h h2; ⟨c :: cs, ⟨⟨_, h3⟩, h4⟩, ⟨_, h3⟩, h5⟩
+
+theorem each_map {α β γ : Type} {P : α → γ → Prop} {f : β → γ} : ∀ {l : List α} {l' : List β}, GoogleSql.Core.Each P l (l'.map f) → GoogleSql.Core.Each (fun a b => P a (f b)) l l'
+  | [], [], _ => trivial
+  | _ :: _, _ :: _, ⟨h1, h2⟩ => ⟨h1, each_map h2⟩
+
+/-- **What the delivered translation permits covers every run of the statements as they were read.** Nothing is assumed about what Flowtract added.
+
+題名: 変換が渡した木は、読んだとおりの文の、行が期限で消え、ほかの者がテーブルを変えるどの実行の結果も許す
+
+スクリプトを送るノードと操作について、`Meanwhile` の実行のどれについても、対象に残る行は、変換が渡した木に許され、エラーで終われば、渡した木もエラーで終わりうる。条件の付いた文、`ROLLBACK` を書き直した文、契約が答える処理を含む文も、
+変換が受け入れるかぎり含む。
+
+述べていないこと: 逆の向き（渡した木の許す結果が、どれも起こりうること）。どのエラーが起きるか。問い合わせ 1 つのノードでは、`Meanwhile` は、消えうる行が欠けていてもよいことを書き加えた後の木を使う。その書き加えについては、
+`Tree.Stmt.losses_ev` と `Tree.Scan.loseRows_ok` が述べる。文を読むときの書き直し（分岐、繰り返し、`ROLLBACK`、手続きの呼び出しなど）は、`Meanwhile` の文より前のもので、ここには含まれない。
+
+変数:
+* `sha`、`i`、`format`、`toFile` — 変換の段の引数と、出力の指定
+* `d` — 渡された変換
+* `cs` — 渡された契約の全体
+* `p` — 場合
+* `all` — 契約の定数。`hf` は、テーブルの行の型だけを述べる
+* `E` — 文ごとの時点と、外部の処理の答え
+* `U` — 値の意味を持たない列の値
+* `H` — 文ごとに、その見つけるテーブルの内容。`hH`: 1 回の実行で起こりうるもの -/
+theorem step_meanwhile (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) (E : RunWorld) :
+    ∃ rep ds ps, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ GoogleSql.Core.Each (AsRead i d rep ds cs p E) d.nodes ps ∧
+      ∀ (all : List GoogleSql.Core.Contract) (U : Type) (H : String → FullTables U), d.History p H → (∀ k, (d.declsAt all p).Fits (H k).kept) →
+        let Leaves := GoogleSql.Tree.Doings.LeavesAt (fun n => (H n).stored) (fun n => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) ps (d.trees.final d.target)
+        (∀ rows, Leaves (.ok rows) → d.EvAt cs p E H (.ok rows)) ∧ ∀ e, Leaves (.error e) → ∃ e, d.EvAt cs p E H (.error e) := by
+  obtain ⟨rep, ds, ws, xs, hrep, hds, hws, e1, hnodes, e3, e5, e6, e4⟩ := step_pieces h hc p
+  obtain ⟨ps, h1, h2⟩ := each_pick (Q := fun n w q => ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ tables moved,
+    Meanwhile (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw n.source (p n.name) (d.caseDecls cs p) E.at w q)
+    (fun ⟨raw, a, b, tables, moved, hs⟩ => let ⟨q, hq⟩ := hs.meanwhile; ⟨q, raw, a, b, tables, moved, hq⟩) hws
+  refine ⟨rep, ds, ps, hrep, hds, each_imp (fun ⟨w, raw, a, b, tables, moved, hq⟩ => ⟨raw, a, b, tables, moved, w, hq⟩) h1, fun all U H hH hf => ?_⟩
+  have hx := fun x hx k => e4 all U (H k) (hH.fits k) (hf k) x hx
+  have named : ∀ n, GoogleSql.Tree.ofVariable n = true → n ∉ d.trees.names ∧ n ∉ d.inputs.map (·.table) := by
+    intro n hn
+    have := List.all_eq_true.1 (step_checked h).named n
+    simp only [hn, Bool.not_true, Bool.false_eq_true, imp_false, List.mem_append, not_or] at this
+    exact this
+  have := GoogleSql.Tree.doings_nodes (H := fun n => (H n).stored) (M := fun n => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at n) n) (hidden := d.trees.hides) (fun n => case_helpers d cs p E n)
+    (each_map (P := fun (q : Doing) w => q.Within _ w) (by rw [e1]; exact each_imp (fun ⟨n, raw, _, _, tables, moved, hq⟩ => hq.within (ages_free (cs := cs) rfl)) h2)) hx
+    (fun x hm ho a ha b hb e => by
+      obtain ⟨n, hn, en⟩ := e6 x hm
+      have hv := (hx x hm "").turned.no_view ho
+      refine congrArg FullTables.stored (hH.one a.name b.name ⟨(n.name, n.source), List.mem_map_of_mem hn, ⟨a, en ▸ ha, hv a ha, rfl⟩, ⟨b, en ▸ hb, hv b hb, rfl⟩, e⟩))
+    (fun x hm n hn => by
+      obtain ⟨a, b⟩ := named n ((hx x hm "").turned.variables n hn)
+      refine ⟨e3 ▸ a, fun k k' r => ?_⟩
+      have := hH.same k k' n (by simp [varies, b])
+      simp only [FullTables.stored, GoogleSql.Tree.Tables.stored, this])
+    (e3 ▸ step_owns h) (fun x hm n hn => by rw [e3]; exact e5 x hm n hn) (step_target_shown h) (by simpa using (Bool.and_eq_true_iff.1 (step_checked h).apart).1)
+  rw [hnodes] at this
+  exact this
 end
 
 end Flowtract.Translate
