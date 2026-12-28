@@ -151,18 +151,20 @@ def alterNote (what name : String) (cast known : Bool) : String :=
     (if cast then " A converted column has the values that CAST gives." else "")
 
 /-- **An external table stores nothing**: every statement that reads it reads the files. The documentation promises no consistency: what a statement gets
-when the files change while it reads is not stated. `kept`: the statement says IF NOT EXISTS, and leaves whatever has the name.
+when the files change while it reads is not stated. `kept`: the statement says IF NOT EXISTS, and leaves whatever has the name. `drops`: options with which a part of a file is left out without an error.
 
 意味: 外部テーブル `name` を作る文についての前提の文。 -/
-def filesNote (name : String) (kept : Bool) : String :=
+def filesNote (name : String) (kept : Bool) (drops : List String) : String :=
   "On " ++ name ++ ": an external table stores no rows; every statement that reads it reads its files. Confirm outside that CREATE EXTERNAL TABLE succeeds, that the files can be read with the \
     columns and the types that it writes whenever a statement of the pipeline reads them, and that they do not change while one statement reads them." ++
-    if kept then " The statement says IF NOT EXISTS: confirm also that whatever has this name already is an external table with these columns." else ""
+    (if kept then " The statement says IF NOT EXISTS: confirm also that whatever has this name already is an external table with these columns, these files and these options." else "") ++
+    if drops.isEmpty then "" else " With " ++ " and ".intercalate drops ++ ", rows that cannot be read, or values that no column takes, are left out without an error; no proof says anything about what is left out."
 
-/-- 意味: モデル `name` を作る文についての前提の文。 -/
-def modelNote (name : String) : String :=
+/-- 意味: モデル `name` を作る文についての前提の文。`kept` は、文が IF NOT EXISTS と言うこと。 -/
+def modelNote (name : String) (kept : Bool) : String :=
   "On " ++ name ++ ": a model has no rows. Confirm outside that CREATE MODEL succeeds, with its options, its TRANSFORM and its training. What a function answers with this model is said by the \
-    external contract of the function alone."
+    external contract of the function alone." ++
+    if kept then " The statement says IF NOT EXISTS: a model of this name that is there already stays, with what it learned from earlier data; the contract has to hold for that one as well." else ""
 
 /-- 意味: ビュー `name` を作る文についての前提の文。 -/
 def viewNote (name : String) : String :=

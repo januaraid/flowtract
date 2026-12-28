@@ -474,7 +474,8 @@ def schemaTemplates : List Template :=
   (choices [[Translate.columnsAsks], [[], [Translate.structAsk]],
     [[], [Translate.requiredAsk hole], [Translate.requiredAsk hole, Translate.nestedRequiredAsk]], [[], [Translate.viewInputAsk]],
     [[], [Translate.pseudoAsk]], [[], Translate.wildcardAsks], [[], [Translate.anyRowAsk], [Translate.agingAsk hole hole hole hole]],
-    [[Translate.unenforcedAsk]]]).map (ofAsks (Translate.schemaLead hole) (Translate.schemaLeadJa hole))
+    [[Translate.unenforcedAsk]]]).map (ofAsks (Translate.schemaLead hole) (Translate.schemaLeadJa hole)) ++
+  [ofAsks (Translate.filesLead hole) (Translate.filesLeadJa hole) Translate.filesAsks]
 
 /-- 意味: 前からあるテーブルの、期待する列についての前提（`Verify.existingSchemaText`）。入る名前は、テーブルと、列の一覧。 -/
 def existingSchemaTemplate : Template :=

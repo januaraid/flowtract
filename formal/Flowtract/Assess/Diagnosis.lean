@@ -777,7 +777,10 @@ def known (p : Project) (done : Std.HashMap String NodeReport) (left : List Sche
   | some _ =>
     match (done[name]?.bind (·.table)) with
     | some t => .table t
-    | none => .missing ⟨.matter .upstreamColumns, some part, .analysis,
+    | none =>
+      if done[name]?.any fun r => r.converted && r.obstacles.isEmpty then .missing ⟨.matter .statement, some part, .analysis,
+        "this query reads " ++ name ++ ", but the statements of that node, which were read, leave no table and no view of this name"⟩
+      else .missing ⟨.matter .upstreamColumns, some part, .analysis,
         "the columns of " ++ name ++ ", which this query reads, are not known, because that node could not be analysed"⟩
   | none =>
     match p.schemas[name]? with

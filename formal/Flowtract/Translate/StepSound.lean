@@ -339,11 +339,11 @@ inductive Origin (snap : Bool) (desk : String → Desk) (declared tables : List 
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
       GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands (agesOf declared) n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
       (∀ v, (t.kept (operationOuts n ws)).lookup n.name = some v → ownName? n = some v) → (∀ w ∈ GoogleSql.Tree.Script.outside [] cs, some w = ownName? n ∨ w ∈ ws) → Origin snap desk declared tables moved n sql (.script ns (t.kept (operationOuts n ws)))
-  | outer {texts s written named cols} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
-      Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts [] s → s.objects = [⟨n.name, some written, named, false⟩] → filesColumns declared n.name written = .ok cols →
+  | outer {texts s written parts named there cols} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
+      Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts [] s → s.present = [⟨n.name, .files written parts named, there⟩] → filesColumns declared n.name written parts = .ok cols →
       Origin snap desk declared tables moved n sql (.single true (filesQuery n.name (withFileName n.name named cols)))
   | shown {texts cs s c ms t} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
-      Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s → s.objects.map (·.name) = [n.name] → s.viewNames ≠ [] →
+      Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s → s.present.map (·.name) = [n.name] → s.viewNames ≠ [] →
       GoogleSql.Tree.Script.tables [] (startOf n moved tables).names n.name (operationCommands (agesOf declared) n tables s.fading (cs ++ s.lastChecks (n.lateOn []))) = .ok ([c], ms, t) →
       c.name = n.name → c.gate = none → filesOf? n.name (.single true c.stmt) = none → (∀ w ∈ GoogleSql.Tree.Script.outside [] cs, w = n.name) →
         Origin snap desk declared tables moved n sql (stageOf snap .view c.stmt)
@@ -351,7 +351,7 @@ inductive Origin (snap : Bool) (desk : String → Desk) (declared tables : List 
       (createScript (fadingNode fading n) (startOf n moved tables) texts).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true →
       (updateScript (fadingNode fading n) (startOf n moved tables) own texts).Ends desk u s' → (∀ t ∈ s.fading ++ s'.fading, t ∈ fading) → Origin snap desk declared tables moved n sql (.update c u none)
 
-/-- The tree says which node is a view. -/
+/-- The tree says which node is a view. The kind of an operation does not say it: what an operation leaves is told by `step_files` and `step_shown`. -/
 theorem Origin.isView {snap : Bool} {desk : String → Desk} {declared tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {s : GoogleSql.Tree.Stage}
     (h : Origin snap desk declared tables moved n sql s) (hv : n.kind.computed = true → plainView n = true) :
     s.isView = (!snap && n.kind == .view || n.kind == .operation && s.isView) := by
@@ -370,7 +370,7 @@ theorem Origin.isView {snap : Bool} {desk : String → Desk} {declared tables : 
     | false => simp [GoogleSql.Tree.Stage.isView, not_view hk]
     | true => have := hv hk; simp [plainView, hi] at this
 
-/-- The tree says which node a reader sees as the result of its query. -/
+/-- The tree says which node a reader sees as the result of its query. Of operations, `step_files` and `step_shown` say it. -/
 theorem Origin.isRead {snap : Bool} {desk : String → Desk} {declared tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {s : GoogleSql.Tree.Stage}
     (h : Origin snap desk declared tables moved n sql s) (hv : n.kind.computed = true → plainView n = true) (ho : n.kind ≠ .operation) : s.isRead = (!snap && n.kind.computed) := by
   cases h with
@@ -1488,7 +1488,7 @@ theorem run_facts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run
 theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) :
     ∃ f p cs, fixed sha i = .ok f ∧ (∃ ns ap, d = { assembled sha i f p cs with readings := ns, apart := ap }) ∧ cs.length = p.done.length ∧
       cs.map (·.name) = p.done.map (·.raw.name) ∧ (∀ x ∈ cs, outputFault? f x = none) ∧
-      (cachedFault? (f.static.sources.map (·.table)) p.done cs = none ∧ declaredFault? f p.done = none) ∧
+      (cachedFault? (f.static.sources.map (·.table)) p.done cs = none ∧ declaredFault? f p.done = none ∧ modelFault? p.done = none) ∧
       pastFault? (d.inputs ++ p.done.flatMap fun e => leftTables e.raw.name e.source) (d.nodes.map fun n => (n.name, n.columns, n.stage)) = none := by
   unfold run at h
   split at h
@@ -1530,7 +1530,8 @@ theorem run_assembled {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
                   have hnames : cs.map (·.name) = (p.settled f.static.tr.name).done.map (·.raw.name) := by
                     simpa [treesOf, Function.comp_def] using congrArg (List.map (·.1)) hshape
                   refine ⟨f, p.settled f.static.tr.name, cs, hf, ⟨ns, ap, rfl⟩, by simpa [treesOf] using congrArg List.length hshape, hnames,
-                    fun x hx => by simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 x hx, ⟨(Option.or_eq_none_iff.1 hcached).1, hdecl⟩, ?_⟩
+                    fun x hx => by simpa using List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 hfault).1 x hx, ⟨(Option.or_eq_none_iff.1 hcached).1, hdecl,
+                      (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hcached).2).1).2).2 |> Option.or_eq_none_iff.1 |>.1⟩, ?_⟩
                   rw [(assembled_nodes (sha := sha) (i := i) hnames).1]
                   exact (Option.or_eq_none_iff.1 hfault).2
 
@@ -1983,7 +1984,7 @@ theorem step_made_declared : ∃ rep tr declared digest, i.reading.report = some
   have hx : (n.name, n.source) ∈ treesOf p.done := by
     have := (assembled_nodes (sha := sha) (i := i) (f := f) (p := p) (cs := cs) hnames).2
     rw [treesOf, ← this]; exact List.mem_map.2 ⟨n, hn, rfl⟩
-  have := declaredFault_none hfault.1.2 _ hx o ho _ (h2.1 t (e ▸ ht) (e ▸ hs)) ((aged_same _ t).1.trans e)
+  have := declaredFault_none hfault.1.2.1 _ hx o ho _ (h2.1 t (e ▸ ht) (e ▸ hs)) ((aged_same _ t).1.trans e)
   simpa only [declaredAs, (aged_same _ t).2.1] using this
 
 /-- Among the statements of a node that leaves a table of its own name there is the one that makes it, with the columns of the node. -/

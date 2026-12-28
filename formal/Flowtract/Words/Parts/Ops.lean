@@ -27,10 +27,10 @@ reading_names Flowtract.Assess.left_out_apart : "b" => "始まり", "asked" => "
 reading_noun opCol : "解析木の列" := GoogleSql.Tree.Col
 reading_phrase opFilesOf (n : String) (s : GoogleSql.Tree.Stage) : "名前{n}の外部テーブルを作る処理{s}が持つ、ファイルの列（ほかの処理では値なし）" := Translate.filesOf? n s
 reading_phrase opFilesTable (n : String) (cs : List GoogleSql.Tree.Col) : "外部テーブル{n}のファイルの行を表す、列が{cs}の入力テーブル"
-  note "名前は、外部テーブルの名前に @files を付けたもの。" := Translate.filesTable n cs
+  note "名前は、外部テーブルの名前に @@files を付けたもの。" := Translate.filesTable n cs
 reading_phrase opFilesQuery (n : String) (cs : List GoogleSql.Tree.Col) : "外部テーブル{n}のファイルの行から、列{cs}をそのまま取り出す問い合わせ" := Translate.filesQuery n cs
-reading_phrase opFilesColumns (ds : List Schema.Table) (n : String) (w : List GoogleSql.Tree.Col) :
-  "外部テーブル{n}の列を、宣言{ds}と、文が書いた列{w}から決めた結果" note "両方が在って違えば、入力の誤りとして止まる。どちらも無ければ、対応範囲外として止まる。" := Translate.filesColumns ds n w
+reading_phrase opFilesColumns (ds : List Schema.Table) (n : String) (w : List GoogleSql.Tree.Col) (p : Nat) :
+  "外部テーブル{n}の列を、宣言{ds}と、文が書いた列{w}（終わりの{p}個は WITH PARTITION COLUMNS の列）から決めた結果" note "両方が在って違えば、入力の誤りとして止まる。どちらも無いか、分割の列が在って宣言が無ければ、対応範囲外として止まる。" := Translate.filesColumns ds n w p
 reading_phrase opWithFileName (n : String) (b : Bool) (cs : List GoogleSql.Tree.Col) : "外部テーブル{n}の列{cs}に、{b}なら疑似列 _FILE_NAME を加えた列の一覧" := Translate.withFileName n b cs
 reading_phrase opDeclared (i : Translate.StepInput) : "{i}が運ぶ、プロジェクトのスキーマの宣言" := i.declared
 reading_phrase opModels (n : Translate.CoreNode) : "{n}の文が作るモデルの名前の一覧" := n.models

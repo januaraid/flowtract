@@ -385,13 +385,25 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
     | some (some ps) => if ps.length = cs.length ∧ ps.all (fun p => cs.any fun c => sameColumn p c.1) then none else
         some ("a foreign key to other columns of " ++ to ++ " than its primary key (" ++ ", ".intercalate ps ++ ")")
 
-/-- 意味: 文が作った、保存した行を持たないもの。`files` は、外部テーブルなら、文が書いた列（列の一覧の無い文では空）。モデルなら「なし」。
-`named` は、外部テーブルが疑似列 `_FILE_NAME` を持つこと、`view` は、ビューであること。 -/
+/-- 意味: 文が作るか消す、保存した行を持たないものの種類。外部テーブルでは、文が書いた列（列の一覧の無い文では空）と、その終わりに並ぶ WITH PARTITION COLUMNS の列の数と、疑似列 `_FILE_NAME` を持つこと。 -/
+inductive ObjectKind where
+  | files (cols : List Col) (parts : Nat) (named : Bool)
+  | view
+  | model
+  | schema
+
+/-- 意味: 種類を、文に書く語で表したもの。 -/
+def ObjectKind.said : ObjectKind → String
+  | .files .. => "EXTERNAL TABLE"
+  | .view => "VIEW"
+  | .model => "MODEL"
+  | .schema => "SCHEMA"
+
+/-- 意味: 作るか消す文が 1 つ、保存した行を持たないもの `name` について残したこと。`there` は、文の後に在ること。 -/
 structure ScopeObject where
   name : String
-  files : Option (List Col)
-  named : Bool := false
-  view : Bool := false
+  kind : ObjectKind
+  there : Bool := true
 
 /-- **What a statement of a script sees.**
 
@@ -467,11 +479,47 @@ def Scope.callable (s : Scope) : List String := s.funs.map (·.name) ++ s.templa
 /-- 意味: いま使える、本体を読む関数のすべて。 -/
 def Scope.readables (s : Scope) : List (ScopeFun ⊕ ScopeTemplate) := s.funs.map .inl ++ s.templates.map .inr
 
+/-- 意味: データセットについての記録であること。データセットの名前は、テーブル、ビュー、モデルの名前とは別のものである。 -/
+def ObjectKind.apart : ObjectKind → Bool | .schema => true | _ => false
+
+/-- 意味: 名前 `name` について、いちばん後の文が残した記録。`apart` は、データセットの名前であること。文が何も言っていなければ「なし」。 -/
+def Scope.object? (s : Scope) (name : String) (apart : Bool := false) : Option ScopeObject := s.objects.find? fun o => o.name == name && o.kind.apart == apart
+
+/-- 意味: 記録の一覧（新しい順）から、名前ごとに、いちばん新しいものだけを残したもの。 -/
+def latest : List ScopeObject → List ScopeObject
+  | [] => []
+  | o :: r => o :: (latest r).filter (·.name != o.name)
+
+/-- 意味: 文の後に在る、外部テーブル、ビュー、モデル。 -/
+def Scope.present (s : Scope) : List ScopeObject := (latest (s.objects.filter (!·.kind.apart))).filter (·.there)
+
 /-- 意味: 外部テーブルを作る文があったこと。 -/
-def Scope.outer (s : Scope) : Bool := s.objects.any (·.files.isSome)
+def Scope.outer (s : Scope) : Bool := s.present.any fun o => match o.kind with | .files .. => true | _ => false
 
 /-- 意味: 外部テーブルかビューを作る文があったこと。どちらも、読む文ごとに計算する。 -/
-def Scope.shows (s : Scope) : Bool := s.objects.any fun o => o.files.isSome || o.view
+def Scope.shows (s : Scope) : Bool := s.present.any fun o => match o.kind with | .files .. | .view => true | _ => false
+
+/-- **Making what is there already fails**, unless the statement says OR REPLACE or IF NOT EXISTS (`Script.Objects`). The statements before it in the script tell what is there; of a name that none of them
+speaks of nothing is known, and the note of the statement asks to confirm that it succeeds.
+
+意味: 種類 `kind` のもの `name` を作る文（`mode` は、その作り方）を断る理由。前の文が同じ名前のものを作っていて、文がいつも失敗するか、別の種類のものについて言っていること。 -/
+def Scope.makeFault? (s : Scope) (kind : ObjectKind) (name mode : String) : Option (String × String) :=
+  match s.object? name kind.apart with
+  | none => none
+  | some o =>
+    if o.kind.said ≠ kind.said then some (name ++ ", which a statement before it makes or drops as " ++ o.kind.said, "one kind of object for a name")
+    else if o.there && mode == "CREATE_DEFAULT" then some (name ++ ", which a statement before it makes, so that this statement fails in every run", "OR REPLACE, or one statement that makes it")
+    else none
+
+/-- **What is there after a statement that makes one.** With IF NOT EXISTS the one that is there stays as it is, with its columns and its files.
+
+意味: 種類と名前が `o` のとおりのものを作る文の後の記録。`mode` は、その作り方。 -/
+def Scope.make (s : Scope) (o : ScopeObject) (mode : String) : List ScopeObject :=
+  if mode == "CREATE_IF_NOT_EXISTS" && (s.object? o.name o.kind.apart).any (·.there) then s.objects else o :: s.objects
+
+/-- 意味: テーブルを作るか消す文が、前の文の作った外部テーブル、ビュー、モデルの名前 `name` を使うのを断る理由。後で消したものなら、断らない。 -/
+def Scope.objectOf (s : Scope) (name : String) : Option (String × String) :=
+  ((s.object? name).filter (·.there)).map fun o => (name ++ ", which a statement before it makes as " ++ o.kind.said, "another name for the table")
 
 /-- 意味: スクリプトが作った、ジョブの後にも残る、本体を読める関数と、手続きの名前。本体を読めない関数は入らない。 -/
 def Scope.routines (s : Scope) : List String := s.callable.filter (fun f => (lastingParts? f).isSome) ++ s.procedures
@@ -2451,8 +2499,8 @@ The tables of variables have names with `@` and without a dot.
 def Scope.viewReasons (s : Scope) (c : RawTable) : List ReadRefusal :=
   let what := "CREATE VIEW"
   let options := c.1.2.1.map (·.2.1)
-  (if s.objects.any fun o => o.name == c.name && o.view != c.view then
-    [.value "script" (if c.view then what else "CREATE TABLE") ("of " ++ c.name ++ ", which a statement before it makes as something else; BigQuery replaces a view only by a view, and a table only by a table") "another name"] else []) ++
+  ((if c.view then (s.makeFault? .view c.name c.mode).or (if (s.object? c.name).isNone && (s.table? c.name).isSome then some (c.name ++ ", which is a table here", "another name; BigQuery replaces a table only by a table") else none)
+    else s.objectOf c.name).toList.map fun (a, b) => .value "script" (if c.view then what else "CREATE TABLE") ("of " ++ a) b) ++
   if !c.view then [] else
     (if c.1.1.2.2.1 == "CREATE_DEFAULT_SCOPE" then [] else [.value "script" what "TEMP" "a view that stays"]) ++
     (if c.mode == "CREATE_IF_NOT_EXISTS" then [.value "script" what "IF NOT EXISTS, which leaves whatever has this name already, a view with another definition included" "CREATE OR REPLACE VIEW"] else []) ++
@@ -3199,8 +3247,8 @@ def RawObject.name : RawObject → String
 
 /-- 意味: 保存した行を持たないものを作る文についての前提の文。 -/
 def RawObject.note : RawObject → String
-  | .files c => filesNote (pathName c.1.2.1) (c.1.2.2.2 == "CREATE_IF_NOT_EXISTS")
-  | .model c => modelNote (pathName c.1.2.1)
+  | .files c => filesNote (pathName c.1.2.1) (c.1.2.2.2 == "CREATE_IF_NOT_EXISTS") (filesDrops c.2.1)
+  | .model c => modelNote (pathName c.1.2.1) (c.1.2.2.2 == "CREATE_IF_NOT_EXISTS")
 
 /-- 意味: `RawAside` の文を短く書いたもの。例: `CREATE SCHEMA IF NOT EXISTS`。 -/
 def RawAside.said : RawAside → String
@@ -3233,18 +3281,20 @@ def RawAside.fault? (s : Scope) (x : RawAside) : Option (String × String) :=
   let named (os : List RawOption) := (os.find? fun o => !(x.options.contains o.2.1 && o.2.2.1.isConstant)).map fun o => ("the option " ++ o.2.1, acceptedInstead x.options o.2.1)
   match x with
   | .alter k (path, actions, _) =>
-    if k ≠ .schema && ((Analyzer.nameParts? (pathName path)).isNone || (s.table? (pathName path)).isSome) then some ("the name " ++ pathName path, "a name project.dataset.name that is not the name of a table here")
+    if (s.object? (pathName path)).any (!·.there) then some (pathName path ++ ", which a statement before it drops", "an object that is there")
+    else if k ≠ .schema && ((Analyzer.nameParts? (pathName path)).isNone || (s.table? (pathName path)).isSome) then some ("the name " ++ pathName path, "a name project.dataset.name that is not the name of a table here")
     else actions.findSome? fun
       | .options os => named os
       | _ => some ("a change that is no SET OPTIONS", "SET OPTIONS")
   | .schema ((n, os), _) =>
     if n.2.2.1 ≠ "CREATE_DEFAULT_SCOPE" then some ("a scope", "a dataset that stays")
     else if n.2.2.2 ≠ "CREATE_DEFAULT" ∧ n.2.2.2 ≠ "CREATE_IF_NOT_EXISTS" then some ("OR REPLACE", "CREATE SCHEMA IF NOT EXISTS")
-    else named os
-  | .model _ | .data _ => none
+    else (s.makeFault? .schema (pathName n.2.1) n.2.2.2).or (named os)
+  | .model c => if (s.object? (pathName c.1)).any (!·.there) then some (pathName c.1 ++ ", which a statement before it drops", "a model that is there") else none
+  | .data _ => none
 
 /-- 意味: 保存した行を持たないものの種類で、DROP の対象になるもの。 -/
-def rowless : List String := ["MODEL", "EXTERNAL TABLE", "VIEW"]
+def rowless : List (String × ObjectKind) := [("MODEL", .model), ("EXTERNAL TABLE", .files [] 0 false), ("VIEW", .view)]
 
 /-- 意味: 索引の文についての前提の文。 -/
 def RawIndex.note (x : RawIndex) : String := passedNote x.said (pathName x.table) (indexEffect (x.sort == some "SEARCH"))
@@ -3261,17 +3311,77 @@ def RawStmt.passedNotes (s : Scope) (place : Option String) : RawStmt → List S
   | .index x => [x.note]
   | .unstored x => [x.note]
   | .aside x => [x.note s.target]
-  | .drop object quiet path _ => if rowless.contains object then [droppedNote ("DROP " ++ object ++ if quiet.getD false then " IF EXISTS" else "") (pathName path)] else []
+  | .drop object quiet path _ => if (rowless.lookup object).isSome then [droppedNote ("DROP " ++ object ++ if quiet.getD false then " IF EXISTS" else "") (pathName path)] else []
   | _ => []
 
-/-- 意味: 外部テーブルを作る文に書かれていてもよい設定。どれも、どのファイルをどう読んで行にするかか、説明であり、行は入力としてどんな行でもよいものとするので、
-値は見ない。期限（`expiration_timestamp`）は入らない。新しいテーブルと同じに、今からの時間で書いたものだけを読む（`Scope.filesOf`）。残っていることは、操作の前提（`Translate.operationAsks`）に入る。 -/
-def filesOptions : List String :=
-  describingOptions ++ ["allow_jagged_rows", "allow_quoted_newlines", "bigtable_options", "column_name_character_map", "compression", "date_format", "datetime_format",
-    "decimal_target_types", "enable_list_inference", "enable_logical_types", "encoding", "enum_as_string", "field_delimiter", "file_set_spec_type", "format",
-    "hive_partition_uri_prefix", "ignore_unknown_values", "json_extension", "max_bad_records", "max_staleness", "metadata_cache_mode", "null_marker", "null_markers",
-    "object_metadata", "preserve_ascii_control_characters", "projection_fields", "quote", "reference_file_schema_uri", "require_hive_partition_filter", "sheet_range",
-    "skip_leading_rows", "source_column_match", "strict_mode", "time_format", "time_zone", "timestamp_format", "uris"]
+/-- 意味: 外部テーブルの設定 1 つを、モデルがどう扱うか。
+
+* `rows` — どのファイルをどう読んで行にするか。行は、入力テーブルのどんな行でもよいものとするので、値は結果に関わらない。列と型は、文か宣言のとおりに読めることが前提の文に入る
+* `drops` — ファイルの一部を、エラーにせずに捨てうること。行は、どんな行でもよいままだが、前提の文がこの設定の名前を挙げる
+* `checked` — 値かほかの設定によって、読む文か作る文が失敗する。`filesFaults` が見る -/
+inductive FilesRole where
+  | rows
+  | drops
+  | checked
+  deriving DecidableEq
+
+/-- **Every option of an external table that the documentation lists (`external_table_option_list`), with what the model makes of it.** An option that is not here is refused.
+
+意味: 外部テーブルを作る文の設定の一覧。説明と札（`describingOptions`）は、ほかのテーブルと同じに読み飛ばすので、ここには無い。`tags` は、ほかのテーブルと同じ根拠で断るので、ここに無い。 -/
+def filesSettings : List (String × FilesRole) :=
+  (["allow_jagged_rows", "allow_quoted_newlines", "bigtable_options", "compression", "date_format", "datetime_format", "decimal_target_types", "enable_list_inference", "enable_logical_types",
+    "encoding", "enum_as_string", "field_delimiter", "file_set_spec_type", "json_extension", "preserve_ascii_control_characters", "projection_fields", "quote", "reference_file_schema_uri",
+    "sheet_range", "skip_leading_rows", "source_column_match", "time_format", "time_zone", "timestamp_format"].map (·, .rows)) ++
+  ["ignore_unknown_values", "max_bad_records"].map (·, .drops) ++
+  ["expiration_timestamp", "format", "hive_partition_uri_prefix", "max_staleness", "metadata_cache_mode", "null_marker", "null_markers", "object_metadata", "require_hive_partition_filter", "uris"].map (·, .checked)
+
+/-- 意味: 外部テーブルを作る文に書かれていてもよい設定の名前。 -/
+def filesOptions : List String := describingOptions ++ filesSettings.map (·.1)
+
+/-- 意味: 設定 `n` に書かれた値が、定数の FALSE であること。 -/
+def saysFalse (o : RawOption) : Bool := (hoursFromNow.literal? o.2.2.1.msg >>= (·.get? "bool_value")) == some [.bool false]
+
+/-- **What the options of an external table do beside choosing the rows.** Each of them makes a statement fail that the model would take for a normal one, or changes when the files are read.
+
+意味: 外部テーブルを作る文の設定 `os` を断る理由。`parted` は、文に WITH PARTITION COLUMNS があること。 -/
+def filesFaults (os : List RawOption) (parted : Bool) : List ReadRefusal :=
+  let has (n : String) := os.any (·.2.1 == n)
+  let no (found expected : String) : List ReadRefusal := [.value "script" "CREATE EXTERNAL TABLE" found expected]
+  (os.flatMap fun o =>
+    if o.2.1 == "expiration_timestamp" then if hoursFromNow o.2.2.1.msg || constantNull o.2.2.1.msg then [] else no "the option expiration_timestamp with another value" "a number of hours from now, or no expiration"
+    else if o.2.1 == "require_hive_partition_filter" then if saysFalse o then [] else
+      no "require_hive_partition_filter, with which a query without a filter on a partition column fails; whether a query has such a filter is not checked here" "FALSE, or no such option"
+    else if o.2.1 == "max_staleness" || o.2.1 == "metadata_cache_mode" then
+      no ("the option " ++ o.2.1 ++ ", with which a statement reads the list of the files as it was some time before") "no such option; without it every statement reads the files that are there"
+    else if filesOptions.contains o.2.1 then (valueReason o.2.1 o.2.2.1).toList
+    else [.value "ResolvedOptionProto" "name" o.2.1 (acceptedInstead filesOptions o.2.1)]) ++
+  (if (os.map (·.2.1)).eraseDups.length ≠ os.length then no "an option that is written twice, which BigQuery refuses" "every option once" else []) ++
+  (if has "uris" then [] else no "no option uris, which BigQuery requires" "uris") ++
+  (if has "format" || has "object_metadata" then [] else no "no option format, which BigQuery requires" "format") ++
+  (if has "hive_partition_uri_prefix" && !parted then no "hive_partition_uri_prefix without WITH PARTITION COLUMNS, which BigQuery refuses" "WITH PARTITION COLUMNS, or no such option" else []) ++
+  (if has "null_marker" && has "null_markers" then no "null_marker together with null_markers, which BigQuery refuses" "one of the two" else [])
+
+/-- 意味: 設定 `os` のうち、ファイルの一部を、エラーにせずに捨てうるものの名前。 -/
+def filesDrops (os : List RawOption) : List String := (os.map (·.2.1)).filter fun n => filesSettings.lookup n == some .drops
+
+/-- **Every option of a model that the documentation lists** (the pages of CREATE MODEL). They say what is learned, where it runs and what a function answers with the model. The model of
+Flowtract has nothing of this: that CREATE MODEL succeeds is a premise that is shown (`modelNote`), and an answer is known by an external contract alone. An option that is not here is refused.
+
+意味: モデルを作る文の設定の名前。 -/
+def modelOptions : List String :=
+  ["ACTIVATION_FN", "ADJUST_STEP_CHANGES", "APPROX_GLOBAL_FEATURE_CONTRIB", "AUTO_ARIMA", "AUTO_ARIMA_MAX_ORDER", "AUTO_ARIMA_MIN_ORDER", "AUTO_CLASS_WEIGHTS", "BATCH_NORM", "BATCH_SIZE",
+    "BOOSTER_TYPE", "BUDGET_HOURS", "CALCULATE_P_VALUES", "CATEGORY_ENCODING_METHOD", "CLASS_WEIGHTS", "CLEAN_SPIKES_AND_DIPS", "COLSAMPLE_BYLEVEL", "COLSAMPLE_BYNODE", "COLSAMPLE_BYTREE",
+    "CONTRIBUTION_METRIC", "DART_NORMALIZE_TYPE", "DATA_FREQUENCY", "DATA_SPLIT_COL", "DATA_SPLIT_EVAL_FRACTION", "DATA_SPLIT_METHOD", "DATA_SPLIT_TEST_FRACTION", "DECOMPOSE_TIME_SERIES",
+    "DIMENSION_ID_COLS", "DISTANCE_TYPE", "DOCUMENT_PROCESSOR", "DROPOUT", "EARLY_STOP", "ENABLE_GLOBAL_EXPLAIN", "ENDPOINT", "ENDPOINT_IDLE_TTL", "EVALUATION_TASK", "FEEDBACK_TYPE",
+    "FIT_INTERCEPT", "FORECAST_LIMIT_LOWER_BOUND", "FORECAST_LIMIT_UPPER_BOUND", "HIDDEN_UNITS", "HIERARCHICAL_TIME_SERIES_COLS", "HOLIDAY_REGION", "HORIZON", "HPARAM_TUNING_ALGORITHM",
+    "HPARAM_TUNING_OBJECTIVES", "HUGGING_FACE_MODEL_ID", "HUGGING_FACE_TOKEN", "INCLUDE_DRIFT", "INPUT_LABEL_COLS", "INSTANCE_WEIGHT_COL", "IS_TEST_COL", "ITEM_COL", "KMEANS_INIT_COL",
+    "KMEANS_INIT_METHOD", "KMS_KEY_NAME", "L1_REG", "L1_REG_ACTIVATION", "L2_REG", "LEARNING_RATE_MULTIPLIER", "LEARN_RATE", "LEARN_RATE_STRATEGY", "LOSS_REDUCTION", "LS_INIT_LEARN_RATE",
+    "MACHINE_TYPE", "MAX_ITERATIONS", "MAX_PARALLEL_TRIALS", "MAX_REPLICA_COUNT", "MAX_TIME_SERIES_LENGTH", "MAX_TREE_DEPTH", "MIN_APRIORI_SUPPORT", "MIN_REL_PROGRESS", "MIN_REPLICA_COUNT",
+    "MIN_SPLIT_LOSS", "MIN_TIME_SERIES_LENGTH", "MIN_TREE_CHILD_WEIGHT", "MODEL_GARDEN_MODEL_NAME", "MODEL_PATH", "MODEL_REGISTRY", "MODEL_TYPE", "NON_SEASONAL_ORDER", "NUM_CLUSTERS",
+    "NUM_FACTORS", "NUM_PARALLEL_TREE", "NUM_PRINCIPAL_COMPONENTS", "NUM_TRIALS", "OPTIMIZATION_OBJECTIVE", "OPTIMIZER", "OPTIMIZE_STRATEGY", "PCA_EXPLAINED_VARIANCE_RATIO", "PCA_SOLVER",
+    "PROMPT_COL", "PRUNING_METHOD", "RATING_COL", "REMOTE_SERVICE_TYPE", "RESERVATION_AFFINITY_KEY", "RESERVATION_AFFINITY_TYPE", "RESERVATION_AFFINITY_VALUES", "SCALE_FEATURES",
+    "SEASONALITIES", "SPEECH_RECOGNIZER", "STANDARDIZE_FEATURES", "SUBSAMPLE", "TIME_SERIES_DATA_COL", "TIME_SERIES_ID_COL", "TIME_SERIES_LENGTH_FRACTION", "TIME_SERIES_TIMESTAMP_COL",
+    "TOP_K_INSIGHTS_BY_APRIORI_SUPPORT", "TREE_METHOD", "TREND_SMOOTHING_WINDOW_SIZE", "USER_COL", "VERTEX_AI_MODEL_ID", "VERTEX_AI_MODEL_VERSION_ALIASES", "WALS_ALPHA", "WARM_START"]
 
 /-- The formats whose files stand under a path of their own. The documentation names the pseudo column for the tables of Cloud Storage, Drive, Amazon S3 and Azure Blob
 Storage; for Bigtable and for the table formats that keep metadata of their own it does not.
@@ -3288,13 +3398,30 @@ def Scope.objectFault? (s : Scope) (what name : String) : Option (String × Stri
   else if (s.table? name).isSome then some (name ++ ", which is a table here", "another name than that of a table; " ++ what ++ " does not take the place of a table")
   else none
 
-/-- 意味: 保存した行を持たないものを消す文。後のノードがその名前を使うかどうかは、ここでは分からないので、前提の文に残す。外部テーブルとビューは、自分の名前のものだけを受け付ける。 -/
-def Scope.dropObject (s : Scope) (object name : String) (notes : List String) : V (List Command × Scope) :=
-  match s.objectFault? ("DROP " ++ object) name with
-  | some (a, b) => notCovered ("DROP " ++ object) a b
+/-- **Dropping one that is not there fails**, with IF EXISTS it does nothing. Of a name that no statement before speaks of nothing is known: that it was there is among what the note
+of the statement asks to confirm.
+
+意味: 保存した行を持たない種類 `kind` のものを消す文。後のノードがその名前を使うかどうかは、ここでは分からない。モデルについては `Translate.modelFault?` が見る。外部テーブルとビューは、
+自分の名前のものだけを受け付ける。`quiet` は、IF EXISTS と書かれていること。 -/
+def Scope.dropObject (s : Scope) (kind : ObjectKind) (name : String) (quiet : Bool) (notes : List String) : V (List Command × Scope) :=
+  let what := "DROP " ++ kind.said
+  match s.objectFault? what name with
+  | some (a, b) => notCovered what a b
   | none =>
-    if object ≠ "MODEL" ∧ name ≠ s.target then notCovered ("DROP " ++ object) name "the view or the external table that the same operation makes again under its own name"
-    else .ok ([], { s with notes := s.notes ++ notes, objects := s.objects.filter (·.name != name) })
+    if kind.said ≠ "MODEL" ∧ name ≠ s.target then notCovered what name "the view or the external table that the same operation makes again under its own name"
+    else match s.object? name with
+    | none => gone
+    | some o =>
+      if o.kind.said ≠ kind.said then notCovered what (name ++ ", which a statement before it makes or drops as " ++ o.kind.said) "one kind of object for a name"
+      else if !o.there && !quiet then notCovered what (name ++ ", which a statement before it drops, so that this statement fails in every run") "IF EXISTS"
+      else gone
+where
+  gone := .ok ([], { s with notes := s.notes ++ notes, objects := { name, kind, there := false } :: s.objects })
+
+/-- 意味: 外部テーブルの列の定義 `d` を断る理由のうち、`columnReasons` のほかのもの。既定の値は、書く文の無い外部テーブルには付けられない。長さ、桁数、中の欄の設定は、新しいテーブルの列と同じものだけを
+読む。 -/
+def filesColumnReasons (d : RawColumn) : List ReadRefusal :=
+  (if d.2.2.2.2.2.isSome then [.value "script" "CREATE EXTERNAL TABLE" ("a default value for the column " ++ d.1 ++ ", though no statement writes a row of an external table") "no DEFAULT"] else []) ++ (columnLimit none d).reasons
 
 /-- **An external table** is no table of the model that holds rows: it is a query on an input of its own (`filesOf`), evaluated anew by every statement that reads it. A
 column with NOT NULL, a length or a precision gives no premise about the files: nothing is assumed that the documentation does not promise.
@@ -3304,15 +3431,15 @@ Without a list of columns BigQuery takes them from the files. What is known then
 意味: CREATE EXTERNAL TABLE の文。列は、列の一覧、WITH PARTITION COLUMNS の列の順に並ぶ。列の一覧の無い文（自動検出）では、列を空とする。 -/
 def Scope.filesOf (s : Scope) (c : RawFiles) : V (List Command × Scope) :=
   let what := "CREATE EXTERNAL TABLE"
-  let ((_, path, scope, mode), options, defs, _, like, _, _, parts) := c
+  let ((_, path, scope, mode), options, defs, _, like, _, _, parts) := c  -- the value table and the default collation are refused by `filesRule`; the connection is among what the note asks
   let name := pathName path
   let all := defs ++ parts.getD []
   let shape := all.map fun d => (d.1, d.2.1)
   let cols := all.map fun d => d.2.2.2.2.1
-  match s.objectFault? what name with
+  match (s.objectFault? what name).or (s.makeFault? (.files cols (parts.getD []).length (namesFiles options)) name mode) with
   | some (a, b) => notCovered what a b
   | none =>
-    withReasons ((options.filterMap fun o => if o.2.1 == "expiration_timestamp" && (hoursFromNow o.2.2.1.msg || constantNull o.2.2.1.msg) then none else if filesOptions.contains o.2.1 then valueReason o.2.1 o.2.2.1 else some (.value "ResolvedOptionProto" "name" o.2.1 (acceptedInstead (filesOptions ++ ["expiration_timestamp as a number of hours from now"]) o.2.1))) ++ all.flatMap columnReasons) do
+    withReasons (filesFaults options parts.isSome ++ all.flatMap fun d => columnReasons d ++ filesColumnReasons d) do
     if scope ≠ "CREATE_DEFAULT_SCOPE" then notCovered what "TEMP" "an external table that stays"
     else if mode ≠ "CREATE_DEFAULT" ∧ mode ≠ "CREATE_OR_REPLACE" ∧ mode ≠ "CREATE_IF_NOT_EXISTS" then refuse (.value "ResolvedCreateStatementProto" "create_mode" mode "a known mode")
     else if like.any (·.1.isSome) then notCovered what "LIKE" "a list of columns"
@@ -3321,33 +3448,43 @@ def Scope.filesOf (s : Scope) (c : RawFiles) : V (List Command × Scope) :=
     else if shape ≠ cols.map (fun c => (c.name, c.type)) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
     else match LetterCase.sameLetters? (shape.map (·.1)) with
       | some (a, b) => notCovered what ("the columns " ++ a ++ " and " ++ b ++ ", which differ at most in the case of letters") "names that differ in more"
-      | none => .ok ([], { s with notes := s.notes ++ [(RawObject.files c).note], objects := { name, files := some cols, named := namesFiles options } :: s.objects.filter (·.name != name) })
+      | none => .ok ([], { s with notes := s.notes ++ [(RawObject.files c).note], objects := s.make { name, kind := .files cols (parts.getD []).length (namesFiles options) } mode })
 
-/-- 意味: スクリプトが作るモデルの名前。 -/
-def Scope.modelNames (s : Scope) : List String := (s.objects.filter fun o => o.files.isNone && !o.view).map (·.name)
+/-- 意味: スクリプトが作るか消すモデルの名前。後で消したものも入る。 -/
+def Scope.modelNames (s : Scope) : List String := ((s.objects.filter fun o => o.kind.said == "MODEL").map (·.name)).eraseDups
 
-/-- 意味: スクリプトが作るビューの名前。 -/
-def Scope.viewNames (s : Scope) : List String := (s.objects.filter (·.view)).map (·.name)
+/-- 意味: スクリプトの後に無いと分かっているモデルの名前。 -/
+def Scope.goneModels (s : Scope) : List String := s.modelNames.filter fun n => (s.object? n).any (!·.there)
 
-/-- 意味: CREATE TABLE か CREATE VIEW の文の後の、保存した行を持たないものの一覧。 -/
-def Scope.shown (s : Scope) (c : RawTable) : List ScopeObject :=
-  (if c.view then [{ name := c.name, files := none, view := true }] else []) ++ s.objects.filter (·.name != c.name)
+/-- 意味: スクリプトが作って残すビューの名前。 -/
+def Scope.viewNames (s : Scope) : List String := (s.present.filter fun o => o.kind.said == "VIEW").map (·.name)
+
+/-- 意味: CREATE TABLE か CREATE VIEW の文の後の、保存した行を持たないものについての記録。 -/
+def Scope.shown (s : Scope) (c : RawTable) : List ScopeObject := if c.view then s.make { name := c.name, kind := .view } c.mode else s.objects
 
 /-- **A model has no rows.** The query of AS is a statement that has to succeed, as any other; what is learned from it is not part of the model.
 
 意味: CREATE MODEL の文。残る文は、学習に使う問い合わせだけである。 -/
 def Scope.modelOf (s : Scope) (c : RawModel) : V (List Command × Scope) :=
   let what := "CREATE MODEL"
-  let ((_, path, scope, mode), options, out, query, several, _, _, _, _, _) := c
+  let ((_, path, scope, mode), options, out, query, several, _, _, _, _, _) := c  -- TRANSFORM, REMOTE, the connection, INPUT and OUTPUT: what is learned and answered (`modelNote`)
   let name := pathName path
-  match s.objectFault? what name with
+  match (s.objectFault? what name).or (s.makeFault? .model name mode) with
   | some (a, b) => notCovered what a b
   | none =>
     if scope ≠ "CREATE_DEFAULT_SCOPE" then notCovered what "TEMP" "a model that stays"
     else if mode ≠ "CREATE_DEFAULT" ∧ mode ≠ "CREATE_OR_REPLACE" ∧ mode ≠ "CREATE_IF_NOT_EXISTS" then refuse (.value "ResolvedCreateStatementProto" "create_mode" mode "a known mode")
     else if !several.isEmpty then notCovered what "several named queries in AS (…)" "one query after AS"
+    else if let some o := options.find? fun o => !modelOptions.contains (o.2.1.map Char.toUpper) then
+      notCovered what ("the option " ++ o.2.1 ++ ", which the documentation of CREATE MODEL does not list") "an option that it lists"
     else if options.any fun o => !o.2.2.1.isConstant then notCovered what "an option that is computed" "constants"
-    else .ok ((query.toList.map fun q => .query false ⟨out, q, false⟩), { s with notes := s.notes ++ [(RawObject.model c).note], objects := { name, files := none } :: s.objects.filter (·.name != name) })
+    else if (options.map (·.2.1.map Char.toUpper)).eraseDups.length ≠ options.length then notCovered what "an option that is written twice, which BigQuery refuses" "every option once"
+    else .ok ((query.toList.map fun q => .query false ⟨out, q, false⟩), { s with notes := s.notes ++ [(RawObject.model c).note], objects := s.make { name, kind := .model } mode })
+
+/-- 意味: `RawAside` の文の後の、保存した行を持たないものについての記録。データセットを作る文だけが変える。 -/
+def Scope.besides (s : Scope) : RawAside → List ScopeObject
+  | .schema c => s.make { name := pathName c.1.1.2.1, kind := .schema } c.1.1.2.2.2
+  | _ => s.objects
 
 /-- **A statement beside the tables** changes nothing that a query reads. The query of an EXPORT DATA has to succeed, as any other.
 
@@ -3355,29 +3492,40 @@ def Scope.modelOf (s : Scope) (c : RawModel) : V (List Command × Scope) :=
 def Scope.asideOf (s : Scope) (x : RawAside) : V (List Command × Scope) :=
   match x.fault? s with
   | some (a, b) => notCovered x.said a b
-  | none => .ok (x.queries, { s with notes := s.notes ++ [x.note s.target] })
+  | none => .ok (x.queries, { s with notes := s.notes ++ [x.note s.target], objects := s.besides x })
 
-/-- 題名: テーブルの行にも列にも関わらない文は、読めれば、前提の文を 1 つ残し、ほかに見えるものを何も変えない。実行する文として残るのは、EXPORT DATA の問い合わせだけである
+/-- 題名: テーブルの行にも列にも関わらない文は、読めれば、前提の文を 1 つ残し、作ったデータセットを記録するほかに、見えるものを何も変えない。実行する文として残るのは、EXPORT DATA の問い合わせだけである
 
 変数:
 * `s` — 文の前に見えるもの
 * `x` — 読んだ文。例: `CREATE SCHEMA IF NOT EXISTS`
 * `r` — 文を読んだ結果 -/
 theorem asideOf_ok {s : Scope} {x : RawAside} {r : List Command × Scope} (h : s.asideOf x = .ok r) :
-    r = (x.queries, { s with notes := s.notes ++ [x.note s.target] }) := by
+    r = (x.queries, { s with notes := s.notes ++ [x.note s.target], objects := s.besides x }) := by
   unfold Scope.asideOf at h
   split at h
   · cases h
   · cases h; rfl
 
-theorem dropObject_ok {s : Scope} {object name : String} {notes : List String} {r : List Command × Scope} (h : s.dropObject object name notes = .ok r) :
-    ∃ objects, r = ([], { s with notes := s.notes ++ notes, objects }) := by
-  unfold Scope.dropObject at h
+theorem dropObject_ok {s : Scope} {kind : ObjectKind} {name : String} {quiet : Bool} {notes : List String} {r : List Command × Scope} (h : s.dropObject kind name quiet notes = .ok r) :
+    r = ([], { s with notes := s.notes ++ notes, objects := { name, kind, there := false } :: s.objects }) ∧ (quiet = false → (s.object? name).all (·.there) = true) ∧
+      (s.object? name).all (·.kind.said == kind.said) = true := by
+  unfold Scope.dropObject Scope.dropObject.gone at h
+  dsimp only at h
   split at h
   · cases h
   · split at h
     · cases h
-    · cases h; exact ⟨_, rfl⟩
+    · split at h
+      · rename_i e; cases h; simp [e]
+      · rename_i o e
+        split at h
+        · cases h
+        · split at h
+          · cases h
+          · rename_i h1 h2
+            cases h
+            exact ⟨rfl, by simp_all⟩
 
 /-- 題名: 読めた CREATE EXTERNAL TABLE は、実行する文を何も残さず、前提の文と、列の分かった外部テーブルを 1 つ残す
 
@@ -3388,7 +3536,7 @@ theorem dropObject_ok {s : Scope} {object name : String} {notes : List String} {
 theorem filesOf_ok {s : Scope} {c : RawFiles} {r : List Command × Scope} (h : s.filesOf c = .ok r) :
     r = ([], { s with
       notes := s.notes ++ [(RawObject.files c).note]
-      objects := { name := pathName c.1.2.1, files := some ((c.2.2.1 ++ c.2.2.2.2.2.2.2.getD []).map fun d => d.2.2.2.2.1), named := namesFiles c.2.1 } :: s.objects.filter (·.name != pathName c.1.2.1) }) := by
+      objects := s.make { name := pathName c.1.2.1, kind := .files ((c.2.2.1 ++ c.2.2.2.2.2.2.2.getD []).map fun d => d.2.2.2.2.1) (c.2.2.2.2.2.2.2.getD []).length (namesFiles c.2.1) } c.1.2.2.2 }) := by
   unfold Scope.filesOf at h
   dsimp only at h
   split at h
@@ -3407,7 +3555,7 @@ theorem filesOf_ok {s : Scope} {c : RawFiles} {r : List Command × Scope} (h : s
 theorem modelOf_ok {s : Scope} {c : RawModel} {r : List Command × Scope} (h : s.modelOf c = .ok r) :
     r = (c.2.2.2.1.toList.map fun q => .query false ⟨c.2.2.1, q, false⟩, { s with
       notes := s.notes ++ [(RawObject.model c).note]
-      objects := { name := pathName c.1.2.1, files := none } :: s.objects.filter (·.name != pathName c.1.2.1) }) := by
+      objects := s.make { name := pathName c.1.2.1, kind := .model } c.1.2.2.2 }) := by
   unfold Scope.modelOf at h
   dsimp only at h
   split at h
@@ -3418,7 +3566,7 @@ theorem modelOf_ok {s : Scope} {c : RawModel} {r : List Command × Scope} (h : s
 
 /-- For a property of a scope that a statement about something without rows does not touch: it changes `notes` and `objects` only. -/
 macro "unstored" : tactic => `(tactic| (intro r h; first
-  | (with_reducible have k := dropObject_ok h); obtain ⟨_, k⟩ := k; subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
+  | (with_reducible have k := dropObject_ok h); obtain ⟨k, -⟩ := k; subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
   | (with_reducible have k := filesOf_ok h); subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
   | (with_reducible have k := asideOf_ok h); subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
   | (with_reducible have k := modelOf_ok h); subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h))
@@ -3632,8 +3780,9 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .function f => s.functionOf f
   | .drop object quiet path mode =>
     let name := pathName path
-    if rowless.contains object then s.dropObject object name ((RawStmt.drop object quiet path mode).passedNotes s place)
+    if let some kind := rowless.lookup object then s.dropObject kind name (quiet.getD false) ((RawStmt.drop object quiet path mode).passedNotes s place)
     else if object ≠ "TABLE" then notCovered "DROP" object ("TABLE, VIEW, EXTERNAL TABLE or MODEL" ++ groundOf ("DROP " ++ object))
+    else if let some (a, b) := s.objectOf name then notCovered "DROP TABLE" a b
     else if name.toList.contains '.' && (Analyzer.nameParts? name).isNone then
       notCovered "DROP TABLE" ("the name " ++ name ++ ", which does not say the project and the dataset") "a name project.dataset.table, or that of a temporary table"
     else
@@ -4593,18 +4742,19 @@ structure Scope.Holds (s s' : Scope) : Prop where
   within : s'.within = s.within
   undoing : s'.undoing = s.undoing
   keys : s'.keys = s.keys
+  objects : s'.objects.length = s.objects.length
 
 /-- 意味: `Scope.Holds` の検査。 -/
 def Scope.holdsB (s s' : Scope) : Bool :=
   sameAll ScopeTable.sameB s'.tables s.tables && decide (s'.target = s.target) && decide (s'.dropped = s.dropped) && decide (s'.ended = s.ended) && decide (s'.funs = s.funs) &&
     decide (s'.templates = s.templates) && decide (s'.functions = s.functions) && decide (s'.procedures = s.procedures) && decide (s'.job = s.job) && decide (s'.copied = s.copied) &&
     decide (s'.fading = s.fading) && decide (s'.replaced = s.replaced) && decide (s'.zone = s.zone) && decide (s'.folded = s.folded) && decide (s'.within = s.within) &&
-    decide (s'.undoing = s.undoing) && decide (s'.keys = s.keys)
+    decide (s'.undoing = s.undoing) && decide (s'.keys = s.keys) && decide (s'.objects.length = s.objects.length)
 
 theorem Scope.holdsB_ok {s s' : Scope} (h : s.holdsB s' = true) : s.Holds s' := by
   simp only [Scope.holdsB, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, h17⟩ := h
-  exact ⟨h2, sameAll_eq ScopeTable.sameB_eq h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, h12⟩, h13⟩, h14⟩, h15⟩, h16⟩, h17⟩, h18⟩ := h
+  exact ⟨h2, sameAll_eq ScopeTable.sameB_eq h1, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18⟩
 
 /-- 意味: 答え `m` の `LIMIT` か `OFFSET` に、整数の定数でない式が書かれていること。 -/
 def countsComputed (m : Msg) : Bool :=
@@ -4645,7 +4795,7 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
   if Script.Item.follows s os.1 = false then
     refuse (.value "script" "FOR" "a round whose value Flowtract cannot confirm to be the row of its query" "constants written plainly in UNNEST([…]); or the statements of the loop written out")
   if (it.gate.all fun _ => s.holdsB x.2) = false then
-    refuse (.value "script" "IF or CASE" "a statement that is run on some paths only and changes a column, a default value, NOT NULL, a length or an expiration of a table, or a function, for the statements behind it: ALTER TABLE" statementsBehind)
+    refuse (.value "script" "IF or CASE" "a statement that is run on some paths only and changes, for the statements behind it, a column, a default value, NOT NULL, a length or an expiration of a table, a function, or which models, views, external tables and datasets there are" statementsBehind)
   .ok (cs, x.2)
 
 /-- 意味: トランザクションの中なら、答え `m` の文までに使われた、現在の時刻の種類。関数の本体の中も見る。 -/

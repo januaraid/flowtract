@@ -675,7 +675,7 @@ theorem commands_applied {s : Scope} {place : Option String} {joined : List (Col
   · exact silent (functionOf_nil r h)
   · dsimp only at h
     split at h
-    · obtain ⟨_, rfl⟩ := dropObject_ok h; exact nofun
+    · obtain ⟨rfl, _⟩ := dropObject_ok h; exact nofun
     split at h
     · cases h
     split at h

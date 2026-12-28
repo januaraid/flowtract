@@ -148,6 +148,7 @@ import Flowtract.GoogleSql.Tree.Script.Wider
 import Flowtract.GoogleSql.Tree.Script.WiderStep
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.Checked
+import Flowtract.GoogleSql.Tree.Script.Objects
 import Flowtract.GoogleSql.Tree.Script.Rounds
 import Flowtract.GoogleSql.Tree.Called
 import Flowtract.GoogleSql.Tree.Script.Hidden

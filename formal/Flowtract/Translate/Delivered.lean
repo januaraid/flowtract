@@ -175,6 +175,16 @@ def unenforcedAsk : Ask :=
     more := "By the documentation of BigQuery a query over data that violate them may return incorrect results, which is outside the formal model. Flowtract read no real table: the schema is the one declared in Lean."
     moreJa := "BigQuery の文書によれば、それらに違反するデータに対する問合せは誤った結果を返し得るが、それは形式モデルの外である。Flowtract は実際の表を読んでいない。スキーマは Lean で宣言されたものである。" }
 
+/-- **What has to be confirmed of the files of an external table.** They are no table: they have no key, no constraint and no stored value of which BigQuery ensures anything.
+
+意味: 外部テーブルのファイルの行を表す入力について、外部で確認すること。 -/
+def filesAsks : List Ask :=
+  [
+    { en := "Read with the options of the statement that makes the external table, every row of these files has exactly the columns listed here, in this order, with values of these types, and no column has a collation, also not through a default collation of the dataset."
+      ja := "これらのファイルのどの行も、外部テーブルを作る文のオプションのとおりに読めば、ちょうどここに挙げた列を、この順序で、これらの型の値で持つ。どの列も照合順序を持たない。データセットの既定の照合順序によって付くことも無い。"
+      more := "Nothing else is assumed of the values: every column can be NULL, an array can be NULL or have a NULL element, a FLOAT64 can be -0.0, and rows can occur more than once."
+      moreJa := "値については、ほかに何も仮定していない。どの列も NULL になりえ、配列は、NULL であることも、NULL の要素を持つこともあり、FLOAT64 の値は -0.0 でありえ、同じ行が何度もありうる。" } ]
+
 /-- 意味: 疑似列、ワイルドカードテーブル、行が期限で消えるテーブルについて、確認すること。どれも無ければ空。 -/
 def specialAsks (t : Schema.Table) : List Ask :=
   (if t.columns.any (·.pseudo) then [pseudoAsk] else []) ++ (if t.wildcard then wildcardAsks else []) ++
@@ -188,6 +198,7 @@ def specialAsks (t : Schema.Table) : List Ask :=
 意味: 外部入力テーブル 1 つについて、外部で確認すること。列の一覧は、文書の別の項目に並ぶ。REQUIRED についてのことは、証明の前提になっている列と項目
 （`requiredNames`）があるときに、ビューについてのことは、モデルの列に配列か FLOAT64 があるときに挙げる。 -/
 def schemaAsks (t : Schema.Table) : List Ask :=
+  if Core.fromFiles t.table then filesAsks else
   let names := requiredNames t
   columnsAsks ++ (if hasStruct t then [structAsk] else []) ++
     (if names.isEmpty then [] else requiredAsk (", ".intercalate (names.map (".".intercalate ·))) :: (if names.any (·.length > 1) then [nestedRequiredAsk] else [])) ++
@@ -196,13 +207,22 @@ def schemaAsks (t : Schema.Table) : List Ask :=
 /-- 意味: 入力テーブルの前提の文の、書き出し。 -/
 def schemaLead (table : String) : String := "The table " ++ table ++ " of the environment in which the pipeline runs: "
 
+/-- 意味: 外部テーブルのファイルの行を表す入力 `table` の前提の、書き出し。 -/
+def filesLead (table : String) : String := "The rows of the files, named " ++ table ++ " here: "
+
+/-- 意味: `filesLead` の日本語。 -/
+def filesLeadJa (table : String) : String := "ここで " ++ table ++ " と呼ぶ、ファイルの行について。"
+
+/-- 意味: 入力 `t` についての前提の書き出し。テーブルの環境（`schemaLead`）か、ファイル（`filesLead`）を言う。 -/
+def inputLead (t : Schema.Table) : String := if Core.fromFiles t.table then filesLead t.table else schemaLead t.table
+
 /-- 意味: `schemaLead` の日本語。 -/
 def schemaLeadJa (table : String) : String := "パイプラインが実行される環境の表 " ++ table ++ " について。"
 
 /-- The premise stated for one external input table. A document lists the columns beside it.
 
 意味: 外部入力テーブル 1 つについての、外部で確認する前提の文。列は、文書の別の項目に並ぶ。 -/
-def inputSchemaStatement (t : Schema.Table) : String := schemaLead t.table ++ Ask.full (schemaAsks t)
+def inputSchemaStatement (t : Schema.Table) : String := inputLead t ++ Ask.full (schemaAsks t)
 
 /-- What the model lets the rows of an existing table hold; the statements that write the table may be stricter.
 
@@ -1033,7 +1053,7 @@ def decls (d : Delivered) (all : List Core.Contract) : GoogleSql.Core.Decls wher
   tables n := (d.inputs.find? (fun t => @decide (t.table = n) (Core.nameEq _ _))).map fun t => (modelColumns t).map (·.2)
   contracts := d.contractsOf all
 
-def required (d : Delivered) (n : String) : List Nat := ((d.inputs.find? (·.table = n)).map requiredColumns).getD []
+def required (d : Delivered) (n : String) : List Nat := if Core.fromFiles n then [] else ((d.inputs.find? (·.table = n)).map requiredColumns).getD []
 
 /-- 意味: 読み取った契約が、プロジェクトの定数にある契約と同じであること。 -/
 def ContractsOk (d : Delivered) (all : List Core.Contract) : Prop :=

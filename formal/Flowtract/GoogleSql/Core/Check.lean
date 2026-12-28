@@ -538,16 +538,16 @@ theorem Rel.type?_recur {D : Decls} {os ts : List SqlType} {d : Bool} {b st : Re
   · cases h
 
 /-- **The input tables are as declared**: each exists, and each of its rows is one a table with
-these column types can hold (`Row.Stored`).
+these column types can hold (`Row.Held`); of the rows of files only the types are known.
 
 意味: 宣言されたどのテーブルも存在し、どの行も、宣言された型のテーブルに入っていることのできる行であること。宣言された型の
-値を持ち、NULL の配列も、NULL の要素を持つ配列も、FLOAT64 の `-0` も無い。後の 3 つは BigQuery のテーブルの性質で、スキーマの宣言から決まる。
+値を持ち、外部テーブルのファイルの行（`fromFiles`）でなければ、NULL の配列も、NULL の要素を持つ配列も、FLOAT64 の `-0` も無い。後の 3 つは BigQuery のテーブルの性質で、スキーマの宣言から決まる。
 作成者が前提として書く必要は無い。 -/
 def Decls.Fits (D : Decls) (db : Database) : Prop :=
-  ∀ n ts, D.tables n = some ts → ∃ t, db n = some t ∧ ∀ r ∈ t, r.Stored ts
+  ∀ n ts, D.tables n = some ts → ∃ t, db n = some t ∧ ∀ r ∈ t, r.Held n ts
 
 /-- An input table and the types of its rows: what a proof reads that has no array to think about.
-For an array column use the row of `Decls.Fits` itself, with `Row.Stored.array`. -/
+For an array column use the row of `Decls.Fits` itself, with `Row.Held.lasting` and `Row.Stored.array`. -/
 theorem Decls.Fits.typed {D : Decls} {db : Database} (h : D.Fits db) (n : String) (ts : List SqlType)
     (hn : D.tables n = some ts) : ∃ t, db n = some t ∧ ∀ r ∈ t, r.Typed ts :=
   let ⟨t, h1, h2⟩ := h n ts hn

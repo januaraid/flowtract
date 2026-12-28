@@ -18,7 +18,7 @@ theorem Decls.Fits.set {D : Decls} {db : Database} (h : D.Fits db) {n : String} 
   unfold Database.set
   dsimp only at hm ⊢
   split at hm
-  · cases hm; rename_i e; exact ⟨t, by simp [e], ht⟩
+  · cases hm; rename_i e; exact ⟨t, by simp [e], fun r hr => (ht r hr).held⟩
   · rename_i e; simpa [e] using h m ts hm
 
 /-- What is computed above a condition was computed below it, on the rows it drops too. -/

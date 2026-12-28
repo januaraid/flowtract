@@ -74,7 +74,8 @@ report prints the columns of the table with their modes, down to the fields insi
 * `p` — REQUIRED の列か項目の、外側からの名前の並び。例: `address`、`city`
 * `ps` — 文に並ぶ場所のすべて
 * `before`、`after` — 文の、残りの部分 -/
-theorem required_named (i : Input) (r : Report) (t : Schema.Table) (h : t ∈ i.translation.inputs ++ i.unread) (p : List String) (hp : p ∈ Translate.requiredNames t) :
+theorem required_named (i : Input) (r : Report) (t : Schema.Table) (h : t ∈ i.translation.inputs ++ i.unread) (p : List String) (hp : p ∈ Translate.requiredNames t)
+    (hf : fromFiles t.table = false) :
     ∃ l, itemsJson i r .outsidePremises = .arr l ∧ premiseJson (.inputSchema t) ∈ l ∧ (premiseJson (.inputSchema t)).getStr? "table" = some t.table ∧
       ∃ (ps : List (List String)) (before after : String), p ∈ ps ∧ (premiseJson (.inputSchema t)).getStr? "text" =
         some (before ++ " This is a premise of every proof goal Flowtract generates from this model, for: " ++ ", ".intercalate (ps.map (".".intercalate ·)) ++
@@ -97,7 +98,7 @@ theorem required_named (i : Input) (r : Report) (t : Schema.Table) (h : t ∈ i.
         · exact nofun
   let names := ", ".intercalate ((Translate.requiredNames t).map (".".intercalate ·))
   have hm : Translate.requiredAsk names ∈ Translate.schemaAsks t := by
-    unfold Translate.schemaAsks; dsimp only
+    unfold Translate.schemaAsks; rw [ite_eq_right (by simp [hf])]; dsimp only
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
     rw [ite_eq_right (by simp [List.ne_nil_of_mem hp])]
     exact .head _
@@ -108,8 +109,8 @@ theorem required_named (i : Input) (r : Report) (t : Schema.Table) (h : t ∈ i.
     rw [ite_eq_right (by simp [Translate.requiredAsk, String.isEmpty_iff])]
     simp only [Translate.requiredAsk, String.append_assoc]
     rfl
-  refine ⟨Translate.schemaLead t.table ++ x ++ (Translate.requiredAsk "").en, "; PRIMARY KEY and other constraints that are not enforced are not such a premise." ++ y, hp, ?_⟩
-  have h1 : (premiseJson (.inputSchema t)).getStr? "text" = some (Translate.schemaLead t.table ++ Ask.full (Translate.schemaAsks t)) :=
+  refine ⟨Translate.inputLead t ++ x ++ (Translate.requiredAsk "").en, "; PRIMARY KEY and other constraints that are not enforced are not such a premise." ++ y, hp, ?_⟩
+  have h1 : (premiseJson (.inputSchema t)).getStr? "text" = some (Translate.inputLead t ++ Ask.full (Translate.schemaAsks t)) :=
     PrintedPremise.text_json (.premise (.inputSchema t))
   have cut : ". REQUIRED is an enforced constraint of BigQuery; PRIMARY KEY and other constraints that are not enforced are not such a premise." =
       ". REQUIRED is an enforced constraint of BigQuery" ++ "; PRIMARY KEY and other constraints that are not enforced are not such a premise." := by decide +kernel

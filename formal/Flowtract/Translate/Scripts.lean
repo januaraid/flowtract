@@ -341,39 +341,48 @@ def ownAbsent (name : String) : String :=
     "Flowtract then reads the statements for a run without the table and for a run with it. A statement sent before the query of a node (a dbt pre-hook, pre_operations of Dataform) finds no table in the first run: write it after the query, or into the query. " ++
     "If the statement is a CALL or an EXECUTE IMMEDIATE that itself makes the table, write `gives := .newTable` in its contract, not `.table`; a temporary table cannot be declared so. To declare the table as an input or a dependency does not help"
 
+/-- 意味: 前の文が作ったか消した、テーブルでないもの `o` を、後の文が読むか変えることを述べる、断る理由の見出し。 -/
+def besideOwn (o : GoogleSql.Tree.ScopeObject) : String :=
+  "a statement that uses " ++ o.name ++ ", " ++ o.kind.said ++ " that a statement before it in the same operation " ++ (if o.there then "makes. Flowtract reads such a statement only alone with its table: put the statements that use it into another node"
+    else "drops, so that it is not there")
+
 /-- The text of `SET s = e` for a variable without a written type begins with an IF of Flowtract (`givenText`), so the message of the analyzer speaks of an IF the script does not have.
 
 意味: 解析器がノード `node` の文 `it` を断ったことの見出し。型を書かずに宣言した変数への代入で、値の型が変数の型に合わないときは、解析器の文が道具の書いた `IF` についてのものなので、
-その代入のことを述べる。見つからないテーブルがノード自身のものなら、そのことを述べる（`ownAbsent`）。ノードが順序のためだけに依存するアサーションのビュー（`ordering` にあるもの）なら、
+その代入のことを述べる。見つからないテーブルが、前の文の作った外部テーブルかビューか、消したもの（`objects`）なら、そのことを述べる（`besideOwn`）。ノード自身のものなら、そのことを述べる（`ownAbsent`）。ノードが順序のためだけに依存するアサーションのビュー（`ordering` にあるもの）なら、
 テーブルを作るクエリと同じ理由を述べる（`assertionReadText`）。
 
 例: `DECLARE s DEFAULT 1; SET s = '5';` では、変数 `s` への代入。 -/
-def rejectedItem (node : String) (ordering : List String) (it : GoogleSql.Tree.Script.Item) (text : String) : String :=
+def rejectedItem (node : String) (ordering : List String) (objects : List GoogleSql.Tree.ScopeObject) (it : GoogleSql.Tree.Script.Item) (text : String) : String :=
   let own := text.startsWith "No matching signature for function IF" && (GoogleSql.Lex.lex it.whole.toList).all (·.upper != "IF")
   let assigned (to : String) : String :=
     "the assignment to " ++ to ++ " of a value whose type does not fit the variable. The DECLARE names no type, so the variable has the type of its DEFAULT; the IF in the message is Flowtract's way to compare the two types, and the SQL has none. An explicit CAST in the SET says which conversion is meant"
   match own, it.kind with
   | true, .set name => assigned ("the variable " ++ name)
   | true, .fields names => assigned ("one of the variables " ++ ", ".intercalate names)
-  | _, _ => if tableNotFound? text = some node then ownAbsent node
+  | _, _ => match (tableNotFound? text).bind fun n => (objects.find? (·.name == n)) with
+    | some o => besideOwn o
+    | none =>
+    if tableNotFound? text = some node then ownAbsent node
     else match (tableNotFound? text).filter ordering.contains with
       | some view => "a statement that reads the view of an assertion: " ++ assertionReadText view
       | none => rejectedFeature text
 
 /-- 意味: 文 `it` の要求への答え。解析器が文を断ったときの見出しのほかは、`answerOf` と同じである。 -/
-def Desk.answer (t : Desk) (it : GoogleSql.Tree.Script.Item) (r : Request) : M (Option (Msg × ByteArray)) :=
+def Desk.answer (t : Desk) (s : GoogleSql.Tree.Scope) (it : GoogleSql.Tree.Script.Item) (r : Request) : M (Option (Msg × ByteArray)) :=
   match (t.responses.find? (·.id == r.id)).map Response.reply with
-  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem t.node t.ordering it (payloadText payload)) (itemPlaces t.queries it (payloadText payload))
+  | some (.answer 1 payload) => stopUnsupported t.node (rejectedItem t.node t.ordering s.objects it (payloadText payload)) (itemPlaces t.queries it (payloadText payload))
   | _ => answerOf t.ds t.responses t.node r (itemPlaces t.queries it)
 
 /-- 題名: 文の要求への答えが読めるのは、答えそのものが同じに読めるときである
 
 変数:
 * `t` — スクリプトの読み取りに渡すもの
+* `s` — 文の前に見えるもの
 * `it`、`r` — 文と、その要求
 * `x` — 読めた答え -/
-theorem Desk.answer_ok {t : Desk} {it : GoogleSql.Tree.Script.Item} {r : Request} {x : Option (Msg × ByteArray)} :
-    t.answer it r = .ok x ↔ answerOf t.ds t.responses t.node r = .ok x := by
+theorem Desk.answer_ok {t : Desk} {s : GoogleSql.Tree.Scope} {it : GoogleSql.Tree.Script.Item} {r : Request} {x : Option (Msg × ByteArray)} :
+    t.answer s it r = .ok x ↔ answerOf t.ds t.responses t.node r = .ok x := by
   unfold Desk.answer
   split
   · rename_i h
@@ -395,7 +404,7 @@ def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Scri
   | _, s, [], needed => .ok (if needed.isEmpty then .read [] s [] else .wait needed)
   | k, s, it :: its, needed => do
     let r ← t.statement j k s it
-    match ← t.answer it r with
+    match ← t.answer s it r with
     | none => if it.changesScope then .ok (.wait (needed ++ [r])) else t.items j (k + 1) s its (needed ++ [r])
     | some (m, payload) =>
       match t.reads s it m with

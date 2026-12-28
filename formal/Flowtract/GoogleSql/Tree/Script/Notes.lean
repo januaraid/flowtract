@@ -313,7 +313,7 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
     · rename_i hc
       dsimp only at h
       rw [ite_eq_left hc] at h
-      obtain ⟨_, e⟩ := dropObject_ok h
+      have ⟨e, _⟩ := dropObject_ok h
       cases e
       exact List.mem_append_right _ (by simp only [RawStmt.passedNotes, hc, ite_true]; exact ht)
     · cases ht

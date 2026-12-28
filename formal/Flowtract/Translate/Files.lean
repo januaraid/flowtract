@@ -29,7 +29,7 @@ variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toF
 * `cols` — その外部テーブルの列 -/
 theorem step_files (h : step sha i = .done format toFile d) : ∀ n ∈ d.nodes, n.kind = Adapter.kindName .operation → ∀ cols, filesOf? n.name n.source = some cols →
     n.source = .single true (filesQuery n.name cols) ∧ filesTable n.name cols ∈ d.inputs ∧
-    ∃ written named given, filesColumns i.declared n.name written = .ok given ∧ cols = withFileName n.name named given := by
+    ∃ written parts named given, filesColumns i.declared n.name written parts = .ok given ∧ cols = withFileName n.name named given := by
   intro n hn hk cols hc
   have hin : filesTable n.name cols ∈ d.inputs := by
     obtain ⟨f, ds, me, -, -, -, -, -, h1, -⟩ := run_facts (step_done h)
@@ -51,7 +51,7 @@ theorem step_files (h : step sha i = .done format toFile d) : ∀ n ∈ d.nodes,
   | outer _ _ _ _ _ _ hg =>
     rw [filesOf_query] at hc
     cases hc
-    exact ⟨rfl, hin, _, _, _, hg, rfl⟩
+    exact ⟨rfl, hin, _, _, _, _, hg, rfl⟩
   | script => cases hc
   | only => cases hc
   | update => cases hc
@@ -111,8 +111,7 @@ theorem step_models (h : step sha i = .done format toFile d) : ∀ a ∈ d.nodes
     ((∃ c ∈ b.calls, ∃ k, c.model = some k ∧ GoogleSql.mayName k m = true) →
       b.name ≠ a.name ∧ b.name ∈ waiters a.name (d.nodes.map fun x => (x.name, x.dependencies))) ∧
     (b.name ≠ a.name → ∀ k ∈ b.models, GoogleSql.mayName k m = false) := by
-  obtain ⟨f, p, cs, -, ⟨ns, ap, hd⟩, hlen, -, -, ⟨-, hdecl⟩, -⟩ := run_assembled (step_done h)
-  have hm := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hdecl).2).2
+  obtain ⟨f, p, cs, -, ⟨ns, ap, hd⟩, hlen, -, -, ⟨-, -, hm⟩, -⟩ := run_assembled (step_done h)
   subst hd
   have hw : ((assembled sha i f p cs).nodes.map fun x => (x.name, x.dependencies)) = p.done.map fun x => (x.raw.name, x.raw.declaredDeps) := by
     refine List.ext_getElem (by simp [assembled, hlen]) fun k h1 h2 => ?_

@@ -735,7 +735,7 @@ def unfitColumns (P : Program) (cx : Counterexample) : List (String × String) :
     | some t =>
       (modelColumns t).zipIdx.filterMap fun (c, p) =>
         if x.2.any fun r => match r[p]? with
-          | some v => !(columnHonoured c.1 v && decide (Row.Stored [v] [c.2]))
+          | some v => !((fromFiles t.table || columnHonoured c.1 v) && decide (Row.Held t.table [v] [c.2]))
           | none => true
         then some (x.1, c.1.name) else none
 
@@ -2478,7 +2478,7 @@ def PrintedPremise.asks : PrintedPremise → List Ask
 `own` が書く。 -/
 def PrintedPremise.lead : PrintedPremise → String
   | .premise (.existingSchema e) => Translate.existingLead e.table (", ".intercalate (e.columns.map fun c => c.name.getD "(unnamed)" ++ " " ++ c.type.text))
-  | .premise (.inputSchema t) => Translate.schemaLead t.table
+  | .premise (.inputSchema t) => Translate.inputLead t
   | _ => ""
 
 /-- 題名: JSON の報告に載る外部の前提の文は、確認することの一覧から組み立てた全文である
@@ -2497,7 +2497,7 @@ theorem PrintedPremise.text_json (p : PrintedPremise) : p.toJson.getStr? "text" 
 /-- No premise is without an ask. -/
 theorem PrintedPremise.asks_ne (p : PrintedPremise) : p.asks ≠ [] := by
   cases p with
-  | premise p => cases p <;> first | exact List.cons_ne_nil _ _ | (simp [asks, Translate.schemaAsks, Translate.columnsAsks])
+  | premise p => cases p <;> first | exact List.cons_ne_nil _ _ | (simp only [asks, Translate.schemaAsks]; split <;> simp [Translate.filesAsks, Translate.columnsAsks])
   | reading t _ => exact asksOf_ne t
   | statementSuccess _ t => exact asksOf_ne t
   | _ => exact List.cons_ne_nil _ _

@@ -550,6 +550,8 @@ structure Done where
   visits : List (String × GoogleSql.Tree.Command) := []
   /-- The models that its statements make (`GoogleSql.Tree.Scope.modelNames`). -/
   models : List String
+  /-- Those of `models` that are not there after its statements (`GoogleSql.Tree.Scope.goneModels`). -/
+  gone : List String := []
 
 /-- 意味: ノードのクエリの結果を、読んだ時点で写し取るもの。論理ビューなら、行は、読む問い合わせに見える値のまま（`Tree.Stmt.read`）。
 マテリアライズドビューなら、保存される値になる。 -/
@@ -1232,7 +1234,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
     let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, versions, (notes ++ besideNotes x.node source scopes).eraseDups, plain, fading, scopes.flatMap (·.tables),
-      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.modelNames)).eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
+      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.modelNames)).eraseDups, (scopes.flatMap (·.goneModels)).eraseDups⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
@@ -1501,20 +1503,24 @@ def undeclaredFiles : String := "columns of an external table"
 external input; where both speak, they have to agree. NOT NULL, a length or a precision in such a declaration gives no premise.
 
 意味: 文が列 `written` を書いた外部テーブル `n` の列。文が列を書かないときは、プロジェクトが、ファイルの名前（`filesName`）で宣言した列。どちらも無いか、値の意味を持たない
-型の列が宣言にあれば断る。両方があって、名前・型・順序が違えば、入力の誤りとする。 -/
-def filesColumns (declared : List Schema.Table) (n : String) (written : List GoogleSql.Tree.Col) : M (List GoogleSql.Tree.Col) :=
+型の列が宣言にあれば断る。両方があって、名前・型・順序が違えば、入力の誤りとする。`parts` は、`written` の終わりに並ぶ、WITH PARTITION COLUMNS の列の数。それがあれば、
+BigQuery がそれらを置く位置は公式の文書に無いので、宣言を求め、順序は宣言のものとする。 -/
+def filesColumns (declared : List Schema.Table) (n : String) (written : List GoogleSql.Tree.Col) (parts : Nat) : M (List GoogleSql.Tree.Col) :=
   if let some c := written.find? (Schema.reservedName ·.name) then
     stopUnsupported n "operation" ("CREATE EXTERNAL TABLE with the column " ++ c.name ++ ", whose name begins like one BigQuery reserves")
   else match declared.find? (·.table == filesName n) with
   | none =>
     if written.isEmpty then stopUnsupported n undeclaredFiles ("CREATE EXTERNAL TABLE writes no list of columns; BigQuery takes them from the files, which are not known here. Write the list after the name, or declare a schema for " ++
       filesName n ++ " in the Lean project, with the columns of the external table in their order")
+    else if parts ≠ 0 then stopUnsupported n undeclaredFiles ("the documentation does not say where BigQuery places the columns of WITH PARTITION COLUMNS among the others. Declare a schema for " ++ filesName n ++
+      " in the Lean project, with all columns in the order in which SELECT * gives them")
     else .ok written
   | some t =>
     let cols := (modelColumns t).zipIdx.map fun c => (⟨c.2 + 1, n, c.1.1.name, GoogleSql.Tree.plainTy c.1.2⟩ : GoogleSql.Tree.Col)
     if t.columns.any (·.pseudo) || cols.length ≠ t.columns.length then
       stopUnsupported n "operation" ("the schema declared for " ++ t.table ++ " has a pseudo column, or a column of a type whose values the model does not have")
     else if written.isEmpty then .ok cols
+    else if parts ≠ 0 ∧ (written.map fun c => (c.name, c.type.sql?)).isPerm (cols.map fun c => (c.name, c.type.sql?)) = true then .ok cols
     else if written.map (fun c => (c.name, c.type.sql?)) = cols.map (fun c => (c.name, c.type.sql?)) then .ok written
     else stopInput ("the columns declared for " ++ t.table ++ " are not those that CREATE EXTERNAL TABLE writes for " ++ n ++ ". Declared: " ++
       ", ".intercalate (t.columns.map (·.text)) ++ ". Written: " ++ ", ".intercalate ((filesTable n written).columns.map (·.text)) ++ ". Names, types and order have to agree")
@@ -1536,15 +1542,15 @@ def filesStep (sha : ByteArray → String) (a : Around) (tables : List Schema.Ta
   let refused (t : String) : M Looked := stopUnsupported n.name "operation" ("CREATE EXTERNAL TABLE" ++ t)
   if a.target = some n.name then
     refused ": the rows of an external table are an input, which no statement makes, so that there is nothing to verify; name a table or a view that reads it as the target"
-  else match cs, s.objects with
-  | [], [⟨name, some written, named, false⟩] =>
+  else match cs, s.present with
+  | [], [⟨name, .files written parts named, _⟩] =>
     if name ≠ n.name ∨ ownName? n = none then
       refused (" " ++ name ++ " under a name that the operation does not declare; give the operation the name of the table and set hasOutput: true, so that the nodes that read the table wait for it")
     else do
       checkScopes n tables none [s]
-      let cols := withFileName n.name named (← filesColumns a.declared n.name written)
+      let cols := withFileName n.name named (← filesColumns a.declared n.name written parts)
       let conv ← convertedAll n.name (treeDecls [filesTable n.name cols] []) [⟨n.name, true, filesQuery n.name cols, none⟩]
-      .ok (.done { models := [], raw := n, sql := x.sql, tables, source := .single true (filesQuery n.name cols), calls := [], reads := [], versions := []
+      .ok (.done { models := s.modelNames, gone := s.goneModels, raw := n, sql := x.sql, tables, source := .single true (filesQuery n.name cols), calls := [], reads := [], versions := []
                    notes := (operationPremise :: s.notes).eraseDups, fading := s.fading, leaves := s.tables, assumed := s.assumed, kinds := s.kinds, replaced := s.replaced
                    made := s.routines.eraseDups, answered := s.answered, unread := s.unread, keys := [s.keys], visits := s.visits }
         (conv.flatMap (·.1)) (exchange sha x.request x.payload :: ex))
@@ -1563,7 +1569,7 @@ def shownStep (sha : ByteArray → String) (ages : List Schema.Table) (D : Googl
     (cs : List GoogleSql.Tree.Command) (s : GoogleSql.Tree.Scope) (ex : List Exchange) : M Looked :=
   let n := x.node
   let refused (t : String) : M Looked := stopUnsupported n.name "operation" ("CREATE VIEW " ++ t)
-  if s.objects.map (·.name) ≠ [n.name] ∨ ownName? n = none then
+  if s.present.map (·.name) ≠ [n.name] ∨ ownName? n = none then
     refused ("of " ++ ", ".intercalate s.viewNames ++ " under a name that the operation does not declare, or together with a model or another view; give the operation the name of the view and set hasOutput: true, so that the nodes that read the view wait for it")
   else if !s.fading.isEmpty || keepsOwn n cs || (GoogleSql.Tree.Script.outside [] cs).any (· != n.name) then
     refused "together with an expiration of partitions, which a view does not have, or with statements that write a table; put them into an operation of their own"
@@ -1605,7 +1611,7 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
       stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
     | none =>
       .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, versions, (operationPremise :: notes).eraseDups, none, fading,
-          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.modelNames)).eraseDups⟩
+          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), (scopes.flatMap (·.modelNames)).eraseDups, (scopes.flatMap (·.goneModels)).eraseDups⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 
 /-- 意味: 文が分割の期限を設定したテーブル `fading` に自分のテーブルがあれば、その期限を持つものとしたノード。スクリプトを読むときにだけ使う。 -/
@@ -1641,7 +1647,7 @@ def keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
 
 /-- 意味: 文が作るテーブルと同じ名前のモデル。その文は、BigQuery では失敗する。 -/
 def modelClash? (cs : List GoogleSql.Tree.Command) (s : GoogleSql.Tree.Scope) : Option String :=
-  (s.objects.map (·.name)).find? (GoogleSql.Tree.Script.outside [] cs).contains
+  (s.present.map (·.name)).find? (GoogleSql.Tree.Script.outside [] cs).contains
 
 /-- **An operation**: SQL the author wrote, sent as one job. Every table it creates that is no temporary one is looked at, whether it is declared
 or not (`GoogleSql.Tree.Script.outside`): a table of another node, a table that a node of the closure reads without waiting, and a name that cannot be told are
@@ -1874,22 +1880,22 @@ theorem outerFault_none {f : Fixed} {done : List Done} (h : outerFault? f done =
 /-- **A model that the pipeline makes is there before it is used.** A statement that uses the model has to come after the node that makes it, and only one
 node may make it: otherwise the statement would use a model of an earlier run, or none, and one contract would speak about two models.
 
-意味: 閉包のノードが作るモデルを、それを作るノードを待たない文か、同じノードの文が使うか、2 つのノードが同じモデルを作ることの理由。 -/
-def modelFault? (done : List Done) : Option String :=
+意味: 閉包のノードが作るか消すモデルを、そのノードを待たない文か、同じノードの文が使うか、消された後に使うか、2 つのノードが同じモデルを作るか消すことの理由。 -/
+def modelFault? (done : List Done) : Option (String × String × String) :=
   let deps := done.map fun d => (d.raw.name, d.raw.declaredDeps)
   done.findSome? fun d => d.models.findSome? fun m => done.findSome? fun e =>
-    if (e.raw.name == d.raw.name || !(waiters d.raw.name deps).contains e.raw.name) && e.calls.any fun c => c.model.any (GoogleSql.mayName · m) then
-      some ("node " ++ e.raw.name ++ " uses the model " ++ m ++ ", which node " ++ d.raw.name ++ " makes, " ++
-        (if e.raw.name == d.raw.name then "in the same node; make the model in a node of its own" else "but does not declare a dependency on that node; declare it, so that the model is made first"))
-    else if e.raw.name != d.raw.name && e.models.any (GoogleSql.mayName · m) then some ("the nodes " ++ d.raw.name ++ " and " ++ e.raw.name ++ " both make the model " ++ m)
+    if (e.raw.name == d.raw.name || d.gone.contains m || !(waiters d.raw.name deps).contains e.raw.name) && e.calls.any fun c => c.model.any (GoogleSql.mayName · m) then
+      some (e.raw.name, "a model that the pipeline makes", "node " ++ e.raw.name ++ " uses the model " ++ m ++ ", which node " ++ d.raw.name ++ " " ++ (if d.gone.contains m then "drops" else "makes") ++ ", " ++
+        (if e.raw.name == d.raw.name then "in the same node; make the model in a node of its own" else if d.gone.contains m then "so that it is not there; drop it in a node outside of what the target needs" else "but does not declare a dependency on that node; declare it, so that the model is made first"))
+    else if e.raw.name != d.raw.name && e.models.any (GoogleSql.mayName · m) then some (d.raw.name, "a model that the pipeline makes", "the nodes " ++ d.raw.name ++ " and " ++ e.raw.name ++ " both make or drop the model " ++ m)
     else none
 
-/-- 題名: 閉包のノードが作るモデルを使うノードは、作るノードとは別で、作るノードを待ち、同じモデルを作るノードはほかに無い
+/-- 題名: 閉包のノードが作るモデルを使うノードは、作るノードとは別で、作るノードを待ち、モデルは消されずに残り、同じモデルを作るか消すノードはほかに無い
 
 述べていないこと: 作られたモデルが、契約を満たすこと。 -/
 theorem modelFault_none {done : List Done} (h : modelFault? done = none) {d e : Done} (hd : d ∈ done) (he : e ∈ done) {m : String} (hm : m ∈ d.models) :
     ((∃ c ∈ e.calls, ∃ k, c.model = some k ∧ GoogleSql.mayName k m = true) →
-      e.raw.name ≠ d.raw.name ∧ e.raw.name ∈ waiters d.raw.name (done.map fun d => (d.raw.name, d.raw.declaredDeps))) ∧
+      e.raw.name ≠ d.raw.name ∧ m ∉ d.gone ∧ e.raw.name ∈ waiters d.raw.name (done.map fun d => (d.raw.name, d.raw.declaredDeps))) ∧
     (e.raw.name ≠ d.raw.name → ∀ k ∈ e.models, GoogleSql.mayName k m = false) := by
   have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h d hd) m hm) e he
   split at h1
@@ -1907,10 +1913,10 @@ theorem modelFault_none {done : List Done} (h : modelFault? done = none) {d e : 
           have : e.models.any (GoogleSql.mayName · m) = true := List.any_eq_true.2 ⟨k, hk, hq⟩
           simp [this, hn] at h3
 
-/-- 意味: 宣言されたテーブルを操作が作るとき、宣言した列が、操作の作る列と違うことの理由。または、`outerFault?` か `modelFault?` の理由。 -/
+/-- 意味: 宣言されたテーブルを操作が作るとき、宣言した列が、操作の作る列と違うことの理由。または、`outerFault?` の理由。 -/
 def declaredFault? (f : Fixed) (done : List Done) : Option String :=
   ((treesOf done).findSome? fun x => (x.2.others x.1).findSome? fun o =>
-    (f.static.sources.find? fun t => t.table == o.1 && !declaredAs t (x.2.columnsOf o.2)).map fun t => declaredText x.1 t (x.2.columnsOf o.2)).or ((outerFault? f done).or (modelFault? done))
+    (f.static.sources.find? fun t => t.table == o.1 && !declaredAs t (x.2.columnsOf o.2)).map fun t => declaredText x.1 t (x.2.columnsOf o.2)).or (outerFault? f done)
 
 theorem declaredFault_none {f : Fixed} {done : List Done} (h : declaredFault? f done = none) : ∀ x ∈ treesOf done, ∀ o ∈ x.2.others x.1,
     ∀ t ∈ f.static.sources, t.table = o.1 → declaredAs t (x.2.columnsOf o.2) = true := by
@@ -3384,7 +3390,7 @@ def openFault? (done : List Done) : Option (String × String × String) :=
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or (keyFault? done))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((modelFault? done).or (keyFault? done)))
 
 /-! ### What a node uses is made before it -/
 

@@ -242,7 +242,7 @@ theorem fits_left {d : Delivery} {t : Table} (h : D.Fits db) (ht : d.asRead = fa
   rw [Decls.left_tables] at hm
   by_cases he : m = n
   · cases hd : d.asRead <;> simp only [he, hd, ↓reduceIte, Option.some.injEq, Bool.false_eq_true, reduceCtorEq] at hm
-    exact ⟨t, by simp [Database.set, he], hm ▸ ht hd⟩
+    exact ⟨t, by simp [Database.set, he], hm ▸ fun r hr => (ht hd r hr).held⟩
   · simp only [he, ↓reduceIte] at hm
     simpa [Database.set, he] using h m ts hm
 
@@ -250,7 +250,7 @@ theorem fits_set {cols : List SqlType} {t : Table} (h : D.Fits db) (ht : ∀ r �
   intro m ts hm
   by_cases he : m = n
   · simp only [Decls.set, he, ↓reduceIte, Option.some.injEq] at hm
-    exact ⟨t, by simp [Database.set, he], hm ▸ ht⟩
+    exact ⟨t, by simp [Database.set, he], hm ▸ fun r hr => (ht r hr).held⟩
   · simp only [Decls.set, he, ↓reduceIte] at hm
     simpa [Database.set, he] using h m ts hm
 

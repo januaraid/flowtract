@@ -81,7 +81,7 @@ def Model.decls (m : Model) (all : List GoogleSql.Core.Contract) : Decls where
   tables n := (m.inputs.find? fun t => @decide (t.table = n) (nameEq _ _)).map fun t => (modelColumns t).map (·.2)
   contracts := m.contractsOf all
 
-def Model.required (m : Model) (n : String) : List Nat := ((m.inputs.find? (·.table = n)).map requiredColumns).getD []
+def Model.required (m : Model) (n : String) : List Nat := if fromFiles n then [] else ((m.inputs.find? (·.table = n)).map requiredColumns).getD []
 
 /-- 意味: モデルが読み取った契約が、プロジェクトの定数にある契約と同じであること。 -/
 def Model.Describes (m : Model) (all : List GoogleSql.Core.Contract) : Prop :=
@@ -116,11 +116,11 @@ def columnHonoured (c : Schema.Column) (v : Option Datum) : Bool :=
 例: `amount` が INT64 REQUIRED なら、その列が NULL の行は含まれない。`address` が NULLABLE の STRUCT で、その欄 `city` が
 REQUIRED なら、`address` が NULL の行は含まれ、`address` があって `city` が NULL の行は含まれない。 -/
 structure InputRow (t : Schema.Table) (r : Row) : Prop where
-  stored : r.Stored ((modelColumns t).map (·.2))
-  modes : (((modelColumns t).zip r).all fun x => columnHonoured x.1.1 x.2) = true
+  stored : r.Held t.table ((modelColumns t).map (·.2))
+  modes : fromFiles t.table = false → (((modelColumns t).zip r).all fun x => columnHonoured x.1.1 x.2) = true
 
 instance {t : Schema.Table} {r : Row} : Decidable (InputRow t r) :=
-  decidable_of_iff (r.Stored ((modelColumns t).map (·.2)) ∧ (((modelColumns t).zip r).all fun x => columnHonoured x.1.1 x.2) = true)
+  decidable_of_iff (r.Held t.table ((modelColumns t).map (·.2)) ∧ (fromFiles t.table = false → (((modelColumns t).zip r).all fun x => columnHonoured x.1.1 x.2) = true))
     ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.1, h.2⟩⟩
 
 /-- 意味: 宣言された入力テーブル 1 つについての前提。テーブルが在り、どの行も、そのテーブルが持ちうる行（`InputRow`）である。
@@ -155,8 +155,8 @@ theorem inputsConform.fits (h : inputsConform m db) : (m.decls all).Fits db := b
 /-- 題名: 宣言どおりの行では、NULL にならないと宣言された列は NULL でない
 
 **A REQUIRED or REPEATED column of an input row is not NULL.** -/
-theorem InputRow.notNull {t : Schema.Table} {r : Row} (h : InputRow t r) {i : Nat} (hi : i ∈ requiredColumns t) :
-    r[i]? ≠ some none := by
+theorem InputRow.notNull {t : Schema.Table} {r : Row} (h : InputRow t r) {i : Nat} (hi : i ∈ requiredColumns t)
+    (hf : fromFiles t.table = false := by decide) : r[i]? ≠ some none := by
   intro hn
   obtain ⟨⟨⟨c, ty⟩, j⟩, hj, he⟩ := List.mem_filterMap.1 hi
   have hc : (modelColumns t)[j]? = some (c, ty) := List.mem_zipIdx_iff_getElem?.1 hj
@@ -168,7 +168,7 @@ theorem InputRow.notNull {t : Schema.Table} {r : Row} (h : InputRow t r) {i : Na
     cases hmode : c.mode with
     | nullable => exact hm hmode
     | required =>
-      have := List.all_eq_true.1 h.modes ((c, ty), none)
+      have := List.all_eq_true.1 (h.modes hf) ((c, ty), none)
         (List.mem_iff_getElem?.2 ⟨i, List.getElem?_zip_eq_some.2 ⟨hc, hn⟩⟩)
       simp [columnHonoured, Schema.admits, hmode] at this
     | repeated =>
@@ -182,19 +182,34 @@ theorem InputRow.notNull {t : Schema.Table} {r : Row} (h : InputRow t r) {i : Na
         · obtain ⟨e, -, he⟩ := Option.map_eq_some_iff.1 h1
           exact ⟨e, by simpa [hmode] using he.symm⟩
       obtain ⟨e, rfl⟩ := hty
-      obtain ⟨xs, hx, -⟩ := h.stored.array (i := i) (t := e) (by simp [hc])
+      obtain ⟨xs, hx, -⟩ := (h.stored.lasting hf).array (i := i) (t := e) (by simp [hc])
       rw [hx] at hn; cases hn
+
+/-- 題名: 外部テーブルのファイルから読む行には、列の型を持つことだけを前提にする
+
+**Of a row of files only the types are assumed**: BigQuery wrote no such row, so what it ensures of stored rows is not taken for granted.
+
+変数:
+* `n` — 外部テーブルの名前。例: `p.raw.rates`
+* `t` — そのファイルの行を表す入力テーブル
+* `r` — 行 -/
+theorem InputRow.of_files {n : String} {t : Schema.Table} (ht : t.table = Translate.filesName n) {r : Row} : InputRow t r ↔ r.Typed ((modelColumns t).map (·.2)) := by
+  have hf : fromFiles t.table = true := by rw [ht]; exact fromFiles_append n
+  exact ⟨fun h => h.stored.typed, fun h => ⟨⟨h, fun e => by simp [hf] at e⟩, fun e => by simp [hf] at e⟩⟩
 
 theorem inputsConform.required (h : inputsConform m db) : Closure.Required m.required db := by
   intro n u hu i hi r hr
   unfold Model.required at hi
+  split at hi
+  · cases hi
+  rename_i hff
   cases hf : m.inputs.find? (·.table = n) with
   | none => simp [hf] at hi
   | some t =>
     obtain rfl : t.table = n := by simpa using List.find?_some hf
     obtain ⟨rows, h1, h2⟩ := inputsConform_iff.1 h t (List.mem_of_find?_eq_some hf)
     rw [h1] at hu; cases hu
-    exact (h2 r hr).notNull (by simpa [hf] using hi)
+    exact (h2 r hr).notNull (by simpa [hf] using hi) (Bool.eq_false_iff.2 hff)
 
 end
 

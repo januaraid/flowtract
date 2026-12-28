@@ -1417,7 +1417,8 @@ formal model. What it rests on and does not establish:
   `Schema.toJson` writes) and refuses a hand-over that claims another. The step does not see
   the project. The verifier reads the constant again, requires the same digest, and the kernel
   confirms that what was read is what the constant says; every input table of the translation has
-  to be the one declaration of that table in it, with the expiration that other declarations of the same rows state
+  to be the one declaration of that table in it, with the expiration that other declarations of the same rows state, or to stand for the files of
+  an external table that an operation of the closure makes, with the columns of its statement and nothing assumed but their types
   (`Verify.declaredInputs`, `Verify.verified_schemas`); what the step delivers always is (`Verify.deliverable_of_step`).
   A mismatch ends the run as a failure (5). `check --artifact proof` and `instruct --task prove` go
   through the same certificate. Still trusted there: `quoteTree` and the compiled code that computes

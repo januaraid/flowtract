@@ -48,8 +48,8 @@ def fieldTypes? : List Schema.Field → Option (List (String × SqlType))
     pure ((n, if m = .repeated then .array t else t) :: fs)
 end
 
-/-- 意味: 外部テーブル `n` のファイルから読める行を表す、入力テーブルの名前。例: `p.raw.files` では `p.raw.files@files`。 -/
-def filesName (n : String) : String := n ++ "@files"
+/-- 意味: 外部テーブル `n` のファイルから読める行を表す、入力テーブルの名前。例: `p.raw.files` では `p.raw.files@@files`。 -/
+def filesName (n : String) : String := n ++ "@@files"
 
 /-- 意味: 外部テーブルの疑似列の名前。その行を読んだファイルのパスを持つ。`SELECT *` には現れない。 -/
 def fileNameColumn : String := "_FILE_NAME"

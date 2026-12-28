@@ -479,6 +479,37 @@ theorem Datum.writeFields_at : ∀ {xs ys : List (Option Datum)} {ts : List SqlT
       | succ i => exact Datum.writeFields_at (i := i) h2 (by simpa using ht) (by simpa using hv)
     · cases h
 
+/-! ## Rows that no table stores -/
+
+/-- 意味: 文字の並びのどこかに、`@@files` があること。 -/
+def marksFiles : List Char → Bool
+  | '@' :: '@' :: 'f' :: 'i' :: 'l' :: 'e' :: 's' :: _ => true
+  | _ :: cs => marksFiles cs
+  | [] => false
+
+/-- **The rows of an external table are read from files, and no table stores them.** What BigQuery ensures when it writes a row says nothing about them.
+
+意味: 入力テーブルの名前 `n` が、外部テーブルのファイルの行を表すこと（名前に `@@files` がある）。BigQuery のテーブルの名前には `@` を使えない。 -/
+def fromFiles (n : String) : Bool := marksFiles n.toList
+
+theorem fromFiles_append (n : String) : fromFiles (n ++ "@@files") = true := by
+  unfold fromFiles
+  rw [String.toList_append]
+  induction n.toList with
+  | nil => rfl
+  | cons c cs ih => simp only [List.cons_append]; unfold marksFiles; split <;> simp_all
+
+/-- 意味: 入力テーブル `n` の行について前提にすること。列の型を持つ。ファイルから読む行でなければ、テーブルに入っていることのできる行（`Row.Stored`）でもある。
+ファイルから読む行では、配列が NULL であることも、NULL の要素を持つことも、FLOAT64 の値が `-0` であることもある。 -/
+structure Row.Held (n : String) (r : Row) (ts : List SqlType) : Prop where
+  typed : r.Typed ts
+  lasting : fromFiles n = false → r.Stored ts
+
+instance {n : String} {r : Row} {ts : List SqlType} : Decidable (r.Held n ts) :=
+  decidable_of_iff (r.Typed ts ∧ (fromFiles n = false → r.Stored ts)) ⟨fun h => ⟨h.1, h.2⟩, fun h => ⟨h.1, h.2⟩⟩
+
+theorem Row.Stored.held {n : String} {r : Row} {ts : List SqlType} (h : r.Stored ts) : r.Held n ts := ⟨h.typed, fun _ => h⟩
+
 /-- 題名: 入力テーブルの配列の列には、NULL でなく、NULL の要素も無い配列がある
 
 **An array column of a row of a table is an array, and has no NULL element.** For proofs that

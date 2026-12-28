@@ -40,7 +40,7 @@ theorem one_unanswered {ds : Descriptors} {rs : List Response} {node : String} {
 
 /-! ## The statements of a script -/
 
-theorem Desk.answer_none {t : Desk} {it : GoogleSql.Tree.Script.Item} {r : Request} (h : t.answer it r = .ok none) : ∀ a ∈ t.responses, a.id ≠ r.id := by
+theorem Desk.answer_none {t : Desk} {s : GoogleSql.Tree.Scope} {it : GoogleSql.Tree.Script.Item} {r : Request} (h : t.answer s it r = .ok none) : ∀ a ∈ t.responses, a.id ≠ r.id := by
   unfold Desk.answer at h
   split at h
   · cases h

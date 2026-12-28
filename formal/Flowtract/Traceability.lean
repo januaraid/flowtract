@@ -1677,7 +1677,7 @@ def requirements : List Entry := [
             wants := "外部テーブルを読むテーブルも検証でき、ファイルについて何を確かめればよいかが分かる" }
           technical := [.list [
             "ビューを作る操作の処理は、読まれるたびに計算する問い合わせである。対象として実行の後に読むときは、その行を写し取った最後のテーブルになる（step_shown）。",
-            "外部テーブルを作る操作の処理は、`<名前>@files` という入力テーブルを読むビューである。その列は、文が書いた列か、プロジェクトがこの名前で宣言した列で、両方が在れば同じである（step_files）。",
+            "外部テーブルを作る操作の処理は、`<名前>@@files` という入力テーブルを読むビューである。その列は、文が書いた列か、プロジェクトがこの名前で宣言した列で、両方が在れば同じである（step_files）。",
             "モデルを使うノードは、モデルを作る操作と別のノードで、宣言された依存をたどってその操作を待つ。同じモデルを作りうる操作は、閉包に 1 つだけである（step_models）。",
             "学習に使う問い合わせと、EXPORT DATA の問い合わせは、失敗しないことが証明の目標に入る。後に残るテーブルの行には関わらない（step_statements）。"]]
           limits := "同じ操作の中で、ビューか外部テーブルを作り、ほかの文でテーブルを書くことは、まだ断る。モデルが作られるときと、後の文が使うときの間に、ほかの者がモデルを置き換えないことは、外部で確認する前提である。"
@@ -2334,12 +2334,13 @@ def requirements : List Entry := [
           confirm := [{ what := "実際の入力テーブルの列が、宣言どおり REQUIRED であること" },
             { what := "配列の列を持つ外部の入力が、保存されたテーブルであること。実際にはビューであれば、その配列が NULL でなく、NULL の要素も持たないこと" },
             { what := "FLOAT64 の列を持つ外部の入力が、保存されたテーブルであること。実際にはビューであれば、その値に -0.0 が無いこと" }]
+          limits := "外部テーブルのファイルから読む行（名前に @@files のある入力）には、列の型だけを仮定する。その行では、どの列も NULL になりえ、配列は NULL であることも、NULL の要素を持つこともあり、FLOAT64 の値は -0.0 でありうる（InputRow.of_files）。"
           technical := [
             "証明目標のスキーマの前提は、宣言されたどの入力テーブルも存在し、そのどの行も、値のモデルの列をちょうど、宣言された型の値か NULL で持ち、宣言のモードが REQUIRED の列には NULL を持たないことである（inputsConform_iff、InputRow、InputRow.notNull）。STRUCT の中の REQUIRED の項目も、親の STRUCT が在るときは NULL を持たない（条件 12 の規則）。",
             "増分更新のテーブルが既に在る場合は、その更新前の状態にも同じ形の前提を置く。列は、そのノードの出力の列から決まり、REQUIRED の列は無いので、加わるのは、列の数と型、配列についての前提だけである。まだ無い場合は、無いことが前提になる。",
             "増分更新のテーブルの有無が場合のとおりで、この前提を満たすどのデータベースにも、値のモデルに残らない列を補った、宣言されたすべての列を持つテーブルがあり、モデルから見える内容は同じである（input_realizable）。"]
           notes := "実際のテーブルの列が REQUIRED であることは、外部で確認する前提として報告に書く。" },
-        statements := [``Flowtract.Verify.inputsConform_iff, ``Flowtract.Verify.InputRow.notNull, ``Flowtract.Translate.mem_requiredNames, ``Flowtract.Verify.input_realizable, ``Flowtract.Verify.goals_input_premise] },
+        statements := [``Flowtract.Verify.inputsConform_iff, ``Flowtract.Verify.InputRow.notNull, ``Flowtract.Verify.InputRow.of_files, ``Flowtract.Translate.mem_requiredNames, ``Flowtract.Verify.input_realizable, ``Flowtract.Verify.goals_input_premise] },
       { title := "STRUCT の中の REQUIRED の項目は、存在する親の STRUCT についてだけ NULL を許さず、親が NULL であることとは区別する",
         description := {
           summary := "NULLABLE の親が NULL なら、その中の REQUIRED の項目は違反にならない。存在する親の REQUIRED の項目が、どの位置のものでも NULL なら、その値は許されない。REPEATED の列の要素の STRUCT についても同じである。REQUIRED と宣言された列は、STRUCT であっても NULL にならない。"
@@ -2440,9 +2441,9 @@ def requirements : List Entry := [
           technical := "検証の条件のうち、型についての条件（TypesValid）の一部である。終了の大分類が「入力が使えない」になるのは、技術的な異常が無く、実装の版が検査済みで、処理が対応範囲内にあるときである（それらが成り立たなければ、先に並ぶ条件の分類で終わる。REQ-17）。"
           state := "どの前提のどのテーブルかを挙げる診断の一覧（assumptionScopeViolations）は定義にあるだけで、その内容を述べる命題は挙げていない。" },
         statements := [``Flowtract.assumption_outside_inputs_rejected, ``Flowtract.assumption_scope_unusable] },
-      { title := "検証が成立したなら、証明目標が置いた外部入力テーブルの宣言は、期限のほかは、プロジェクトがそのテーブルについて書いた宣言と同じである",
+      { title := "検証が成立したなら、証明目標が置いた外部入力テーブルの宣言は、期限のほかは、プロジェクトがそのテーブルについて書いた宣言と同じである。閉包の操作が作る外部テーブルのファイルの行だけは、その操作の SQL が書いた列か、宣言された外部テーブルの列を、NULL を許して持つ",
         description := {
-          summary := "列の名前・型・モード（NULL を許すか）と順序のどれも、プロジェクトが flowtract.toml で名前を挙げた定数の内容と同じである。行の期限だけは、同じ行について述べるほかの宣言のものも加わり、消えうるとみなす行が増えることがある。だれも書いていない「この列は NULL でない」という前提が、証明に使われることは無い。確かめられなければ、処理の失敗（終了コード 5）で終わり、検証は成立しない。"
+          summary := "列の名前・型・モード（NULL を許すか）と順序のどれも、プロジェクトが flowtract.toml で名前を挙げた定数の内容と同じである。行の期限だけは、同じ行について述べるほかの宣言のものも加わり、消えうるとみなす行が増えることがある。パイプラインの操作が外部テーブルを作るなら、そのファイルの行を表す入力（名前は `<外部テーブル>@@files`）が加わる。その列は、プロジェクトの宣言ではなく、操作の SQL から来ることがあるが、列の型のほかは何も仮定しない。だれも書いていない「この列は NULL でない」という前提が、証明に使われることは無い。確かめられなければ、処理の失敗（終了コード 5）で終わり、検証は成立しない。"
           scene := some {
             who := "データ基盤の担当者"
             situation := "報告に並んだ、実環境で確かめるスキーマの表を、自分が宣言したテーブルと見比べている"

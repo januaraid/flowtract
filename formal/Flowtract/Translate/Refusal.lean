@@ -474,7 +474,7 @@ theorem step_rejection_refused (sha : ByteArray → String) (i : StepInput) (nod
 theorem script_rejection_refused {t : Desk} {j k : Nat} {s s' : GoogleSql.Tree.Scope} {pre post : List GoogleSql.Tree.Script.Item} {cs}
     (h : Items t j k s pre cs s') {it : GoogleSql.Tree.Script.Item} {r : Request} (hr : t.statement j (k + pre.length) s' it = .ok r) {a : Response}
     {payload : ByteArray} (hf : t.responses.find? (·.id == r.id) = some a) (ha : a.reply = .answer 1 payload) (needed : List Request) :
-    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem t.node t.ordering it (payloadText payload)) (itemPlaces t.queries it (payloadText payload)) := by
+    t.items j k s (pre ++ it :: post) needed = stopUnsupported t.node (rejectedItem t.node t.ordering s'.objects it (payloadText payload)) (itemPlaces t.queries it (payloadText payload)) := by
   induction h with
   | nil =>
     simp only [List.nil_append, Desk.items]
@@ -751,7 +751,7 @@ theorem refuses_queryStep (sha : ByteArray → String) (ds : Descriptors) (rs : 
       · exact pass (refuses_understood _ _ _ _ hN) ‹_›
       · dsimp only; refuses
 
-theorem refuses_answer (t : Desk) (it : GoogleSql.Tree.Script.Item) (r : Request) (hN : ∀ f, N t.node f) : Refuses k N (t.answer it r) := by
+theorem refuses_answer (t : Desk) (s : GoogleSql.Tree.Scope) (it : GoogleSql.Tree.Script.Item) (r : Request) (hN : ∀ f, N t.node f) : Refuses k N (t.answer s it r) := by
   unfold Desk.answer
   split
   · exact refuses_unsupported _ _ _ (hN _)
@@ -900,7 +900,7 @@ theorem refuses_keptStep (sha : ByteArray → String) (desk : String → Desk) (
             · exact refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN
       · exact refuses_failed _
 
-theorem refuses_filesColumns (ts : List Schema.Table) (n : String) (w : List GoogleSql.Tree.Col) (hN : ∀ f, N n f) : Refuses k N (filesColumns ts n w) := by
+theorem refuses_filesColumns (ts : List Schema.Table) (n : String) (w : List GoogleSql.Tree.Col) (parts : Nat) (hN : ∀ f, N n f) : Refuses k N (filesColumns ts n w parts) := by
   unfold filesColumns; dsimp only
   repeat' split
   all_goals first | exact refuses_ok _ | exact refuses_unsupported _ _ _ (hN _) | exact refuses_input _
@@ -913,7 +913,7 @@ theorem refuses_filesStep (sha : ByteArray → String) (a : Around) (ts : List S
   · split
     · split
       · exact refuses_unsupported _ _ _ (hN _)
-      · exact refuses_bind (refuses_checkScopes _ _ _ _ hN) fun _ => refuses_bind (refuses_filesColumns _ _ _ hN) fun _ => refuses_bind (refuses_convertedAll _ hN _ _) fun _ => refuses_ok _
+      · exact refuses_bind (refuses_checkScopes _ _ _ _ hN) fun _ => refuses_bind (refuses_filesColumns _ _ _ _ hN) fun _ => refuses_bind (refuses_convertedAll _ hN _ _) fun _ => refuses_ok _
     · exact refuses_unsupported _ _ _ (hN _)
 
 theorem refuses_shownStep (sha : ByteArray → String) (ages : List Schema.Table) (D : GoogleSql.Tree.Decls) (moved : List String) (ts : List Schema.Table) (x : Mentioned) (start : Start)
@@ -1056,7 +1056,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     {nodes : List RawNode} {cs : List ContractDecl} {L : List GoogleSql.Tree.Converted} :
     ∀ y, crossFault? drops files nodes cs done L = some y → y.1 ∈ names := by
   unfold crossFault?
-  refine of_or (of_or (of_or (of_or (of_or (of_or ?_ ?_) ?_) ?_) ?_) ?_) (of_or ?_ ?_)
+  refine of_or (of_or (of_or (of_or (of_or (of_or ?_ ?_) ?_) ?_) ?_) ?_) (of_or ?_ (of_or ?_ ?_))
   · unfold viewFault?
     refine of_or ?_ ?_
     · unfold zoneFault?
@@ -1079,6 +1079,13 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     split at h
     · cases h
     · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_find hd) y h
+  · unfold modelFault?
+    refine of_findSome fun d hd' => of_findSome fun _ _ => of_findSome fun e he y h => ?_
+    split at h
+    · cases h; exact hd e he
+    · split at h
+      · cases h; exact hd d hd'
+      · cases h
   · unfold keyFault?
     refine of_or ?_ (of_or ?_ (of_or ?_ ?_))
     · unfold referenceFault?

@@ -126,9 +126,10 @@ variable {U : Type} {sha : ByteArray → String} {si : StepInput} {format : Cli.
 * `p` — 項目までの名前の並び。例: `geo`、`lat` -/
 theorem InputRow.inside_notNull {t : Schema.Table} {r : Row} (h : InputRow t r) {i : Nat} {x : Schema.Column × SqlType} (hx : (modelColumns t)[i]? = some x) {fs : List Schema.Field}
     (ht : x.1.type = .struct fs) {d : Datum} (hd : r[i]? = some (some d)) {ws : List Schema.Shape}
-    (hw : shapeOf d = .struct ws ∨ ∃ es, shapeOf d = .array es ∧ Schema.Shape.struct ws ∈ es) {p : List String} : ¬ Schema.NullAt fs ws p := by
+    (hw : shapeOf d = .struct ws ∨ ∃ es, shapeOf d = .array es ∧ Schema.Shape.struct ws ∈ es) {p : List String}
+    (hf : fromFiles t.table = false := by decide) : ¬ Schema.NullAt fs ws p := by
   intro hn
-  have h1 := List.all_eq_true.1 h.modes (x, some d) (List.mem_iff_getElem?.2 ⟨i, List.getElem?_zip_eq_some.2 ⟨hx, hd⟩⟩)
+  have h1 := List.all_eq_true.1 (h.modes hf) (x, some d) (List.mem_iff_getElem?.2 ⟨i, List.getElem?_zip_eq_some.2 ⟨hx, hd⟩⟩)
   simp only [columnHonoured, Option.elim, ht] at h1
   rcases hw with e | ⟨es, e, he⟩
   · rw [e] at h1
