@@ -598,18 +598,16 @@ def modeOf : SqlType → Schema.Mode
   | _ => .nullable
 end
 
-/-- 意味: ノードの出力を、それを読む文の解析のために宣言した表。増分更新のテーブルでは、実行の前の状態の、期待するスキーマでもある。 -/
+/-- 意味: ノードの出力を、それを読む文の解析のために宣言した表。増分更新のテーブルでは、実行の前の状態の、期待するスキーマでもある。
+疑似列は、外部テーブルの `_FILE_NAME` だけである。 -/
 def outputTable (name : String) (cols : List (String × SqlType)) : Schema.Table :=
-  { table := name, columns := cols.map fun c => { name := c.1, type := colType c.2, mode := modeOf c.2 } }
-
-/-- 意味: 外部テーブル `n` のファイルから読める行を表す、入力テーブルの名前。例: `p.raw.files` では `p.raw.files@files`。 -/
-def filesName (n : String) : String := n ++ "@files"
+  { table := name, columns := cols.map fun c => { name := c.1, type := colType c.2, mode := modeOf c.2, pseudo := c.1 == fileNameColumn } }
 
 /-- 意味: 外部テーブル `n` を読むことの意味。列 `cols` を持つ入力テーブル（`filesName`）の、すべての行とすべての列を渡す問い合わせ。 -/
 def filesQuery (n : String) (cols : List GoogleSql.Tree.Col) : GoogleSql.Tree.Stmt :=
   ⟨cols.map fun c => (c.name, c), .table ⟨cols, false, []⟩ (filesName n) "the files of an external table" (List.range cols.length), false⟩
 
-/-- 意味: 外部テーブル `n` のファイルから読める行を表す、入力テーブルの宣言。列は、文が書いたもの。どの列も、NULL であってよい。 -/
+/-- 意味: 外部テーブル `n` のファイルから読める行を表す、入力テーブルの宣言。列は、文が書いたものか、プロジェクトが宣言したもの（`filesColumns`）。どの列も、NULL であってよい。 -/
 def filesTable (n : String) (cols : List GoogleSql.Tree.Col) : Schema.Table :=
   outputTable (filesName n) (cols.filterMap fun c => c.type.sql?.map (c.name, ·))
 

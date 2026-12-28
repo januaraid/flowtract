@@ -162,8 +162,11 @@ structure Fixed where
   static : Static
   contracts : List ContractDecl
   external : List String
-  /-- The declared tables that lose rows by age, whether the closure reads them or not (`StepInput.ages`). -/
-  ages : List Schema.Table
+  /-- The declared tables, whether the closure reads them or not (`StepInput.declared`). -/
+  declared : List Schema.Table
+
+/-- 意味: 宣言のうち、行が期限で消えるもの（`StepInput.ages`）。 -/
+def Fixed.ages (f : Fixed) : List Schema.Table := agesOf f.declared
 
 /-- Without the dependencies that are no tables. -/
 def tablesOnly (external : List String) (n : RawNode) : RawNode := { n with declaredDeps := n.declaredDeps.filter (¬ external.contains ·) }
@@ -185,7 +188,7 @@ def fixed (sha : ByteArray → String) (i : StepInput) : M Fixed := do
   let sqls ← nodeSqls cs nodes
   let sources := (sources ++ versionsOf declared tr.sources tr.closure).map (aged (agesOf declared))
   checkSeeds report.reading.fileTables sources
-  pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external, agesOf declared⟩
+  pure ⟨⟨inv, report, tr, schemasDigest, sources, sqls⟩, cs, external, declared⟩
 
 /-- Step 6: round A, and the declared dependencies against the tables the SQL mentions. -/
 def prepared (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) : M (List Mentioned × Dependency.Graph) := do
@@ -265,6 +268,74 @@ def columnFault? (cols : List (String × SqlType)) : Option String :=
   match nameFault? (cols.map (·.1)) with
   | some f => some f
   | none => (cols.find? (!·.2.exists)).map fun c => "the output column " ++ c.1 ++ " has the type " ++ c.2.text ++ ", which BigQuery cannot store"
+
+/-- 意味: どの名前も、BigQuery の列の名前に書ける文字だけからなり、どの 2 つも、大文字と小文字の違いを除いても異なること。 -/
+def NamesFit (l : List String) : Prop :=
+  (∀ n ∈ l, n ≠ "" ∧ Schema.columnName n = true) ∧ (l.map fold).Nodup ∧ (l.map LetterCase.letterKey).Nodup
+
+/-- What a list of names without a fault is. -/
+theorem nameFault_none : ∀ {l : List String}, nameFault? l = none → NamesFit l
+  | [], _ => ⟨nofun, List.nodup_nil, List.nodup_nil⟩
+  | n :: ns, h => by
+    unfold nameFault? at h
+    split at h; · cases h
+    rename_i h1
+    split at h; · cases h
+    rename_i h2
+    split at h; · cases h
+    split at h; · cases h
+    rename_i h4
+    split at h; · cases h
+    rename_i h5
+    obtain ⟨i1, i2, i3⟩ := nameFault_none h
+    refine ⟨?_, ?_, ?_⟩
+    · intro m hm
+      rcases List.mem_cons.1 hm with rfl | hm
+      · exact ⟨fun e => h1 (.inl e), by simpa using h2⟩
+      · exact i1 m hm
+    · rw [List.map_cons, List.nodup_cons]
+      refine ⟨fun hm => h4 ?_, i2⟩
+      obtain ⟨m, hm, e⟩ := List.mem_map.1 hm
+      exact List.any_eq_true.2 ⟨m, hm, by simpa using e⟩
+    · rw [List.map_cons, List.nodup_cons]
+      refine ⟨fun hm => ?_, i3⟩
+      obtain ⟨m, hm, e⟩ := List.mem_map.1 hm
+      exact absurd (decide_eq_true e) (List.find?_eq_none.1 h5 m hm)
+
+/-- 意味: 出力の列を断る理由（`columnFault?`）。`files` は、外部テーブルであること。そのときは、最後の列が疑似列 `_FILE_NAME` であってよい。 -/
+def writtenFault? (files : Bool) (cols : List (String × SqlType)) : Option String :=
+  if files = true ∧ (cols.map (·.1)).getLast? = some fileNameColumn then
+    match columnFault? cols.dropLast with
+    | some t => some t
+    | none =>
+      if ((cols.map (·.1)).map fold).Nodup ∧ ((cols.map (·.1)).map LetterCase.letterKey).Nodup then none
+      else some ("two columns are named " ++ fileNameColumn)
+  else columnFault? cols
+
+theorem columnFault_none {cols : List (String × SqlType)} (h : columnFault? cols = none) : NamesFit (cols.map (·.1)) := by
+  unfold columnFault? at h
+  split at h
+  · cases h
+  · rename_i h1; exact nameFault_none h1
+
+theorem writtenFault_none {files : Bool} {cols : List (String × SqlType)} (h : writtenFault? files cols = none) : NamesFit (cols.map (·.1)) := by
+  unfold writtenFault? at h
+  split at h
+  · rename_i hl
+    split at h
+    · cases h
+    · rename_i h1
+      split at h
+      · rename_i h2
+        refine ⟨fun n hn => ?_, h2⟩
+        obtain ⟨ys, hy⟩ := List.getLast?_eq_some_iff.1 hl.2
+        have hd : (cols.map (·.1)).dropLast = ys := by rw [hy, List.dropLast_concat]
+        rw [hy, ← hd] at hn
+        rcases List.mem_append.1 hn with hn | hn
+        · exact (columnFault_none h1).1 n (by rw [List.map_dropLast]; exact hn)
+        · cases List.mem_singleton.1 hn; decide +kernel
+      · cases h
+  · exact columnFault_none h
 
 /-! ## Tables at an earlier point in time (`Tree.Past`) -/
 
@@ -1322,7 +1393,7 @@ theorem namesFree_taken {names columns : List String} {n : RawNode} (h : namesFr
 * `closure` — 依存閉包のノードの名前と、宣言された依存先。依存の順
 * `operations` — 依存閉包のノードのうち、操作の名前
 * `target` — 検証の対象の名前
-* `ages` — 行が期限で消えると宣言されたテーブル（`StepInput.ages`） -/
+* `declared` — 宣言されたテーブル（`StepInput.declared`） -/
 structure Around where
   nodes : List String
   helpers : List String
@@ -1330,7 +1401,10 @@ structure Around where
   closure : List (String × List String) := []
   operations : List String := []
   target : Option String := none
-  ages : List Schema.Table := []
+  declared : List Schema.Table := []
+
+/-- 意味: 宣言されたテーブルのうち、行が期限で消えるもの。 -/
+def Around.ages (a : Around) : List Schema.Table := agesOf a.declared
 
 /-- 意味: プロジェクトのテーブルの名前。 -/
 def Around.names (a : Around) : List String := a.nodes ++ a.sources
@@ -1343,7 +1417,7 @@ def Fixed.around (f : Fixed) : Around where
   closure := f.static.sqls.map fun x => (x.1.name, x.1.declaredDeps)
   operations := (f.static.sqls.filter fun x => x.1.kind == .operation).map (·.1.name)
   target := some f.static.tr.name
-  ages := f.ages
+  declared := f.declared
 
 /-! ## An operation -/
 
@@ -1410,6 +1484,37 @@ theorem leftFault_none {a : Around} {n : RawNode} {ws : List String} {outs : Lis
     intro v hv
     simpa [hv] using h1
 
+/-- 意味: 断る理由の題のうち、外部テーブルの列を、文もプロジェクトも書いていないこと。情報の不足であり、対応していない構文ではない。 -/
+def undeclaredFiles : String := "columns of an external table"
+
+/-- **The columns of an external table.** The statement lists them, or the project declares them under the name of the files, as it declares the columns of any
+external input; where both speak, they have to agree. NOT NULL, a length or a precision in such a declaration gives no premise.
+
+意味: 文が列 `written` を書いた外部テーブル `n` の列。文が列を書かないときは、プロジェクトが、ファイルの名前（`filesName`）で宣言した列。どちらも無いか、値の意味を持たない
+型の列が宣言にあれば断る。両方があって、名前・型・順序が違えば、入力の誤りとする。 -/
+def filesColumns (declared : List Schema.Table) (n : String) (written : List GoogleSql.Tree.Col) : M (List GoogleSql.Tree.Col) :=
+  if let some c := written.find? (Schema.reservedName ·.name) then
+    stopUnsupported n "operation" ("CREATE EXTERNAL TABLE with the column " ++ c.name ++ ", whose name begins like one BigQuery reserves")
+  else match declared.find? (·.table == filesName n) with
+  | none =>
+    if written.isEmpty then stopUnsupported n undeclaredFiles ("CREATE EXTERNAL TABLE writes no list of columns; BigQuery takes them from the files, which are not known here. Write the list after the name, or declare a schema for " ++
+      filesName n ++ " in the Lean project, with the columns of the external table in their order")
+    else .ok written
+  | some t =>
+    let cols := (modelColumns t).map fun c => (⟨0, n, c.1.name, GoogleSql.Tree.plainTy c.2⟩ : GoogleSql.Tree.Col)
+    if t.columns.any (·.pseudo) || cols.length ≠ t.columns.length then
+      stopUnsupported n "operation" ("the schema declared for " ++ t.table ++ " has a pseudo column, or a column of a type whose values the model does not have")
+    else if written.isEmpty then .ok cols
+    else if written.map (fun c => (c.name, c.type.sql?)) = cols.map (fun c => (c.name, c.type.sql?)) then .ok written
+    else stopInput ("the columns declared for " ++ t.table ++ " are not those that CREATE EXTERNAL TABLE writes for " ++ n ++ ". Declared: " ++
+      ", ".intercalate (t.columns.map (·.text)) ++ ". Written: " ++ ", ".intercalate ((filesTable n written).columns.map (·.text)) ++ ". Names, types and order have to agree")
+
+/-- The documentation names the column and says that it holds the path of the file of the row; it is an input as the other columns are, and no premise is added about it.
+
+意味: 外部テーブル `n` の列 `cols` に、`named` なら、疑似列 `_FILE_NAME` を加えたもの。 -/
+def withFileName (n : String) (named : Bool) (cols : List GoogleSql.Tree.Col) : List GoogleSql.Tree.Col :=
+  if named then cols ++ [⟨0, n, fileNameColumn, .simple "STRING"⟩] else cols
+
 /-- **An operation that makes an external table.** The table is a node for the order of the run. Its rows are those of an input of its own (`filesTable`), which every
 statement that reads the table reads anew, as a view is read: two statements can find different rows. Nothing else may be left of the statements: a statement
 beside it would run before or after the table is made, and a node is a view or a script, not both.
@@ -1422,11 +1527,12 @@ def filesStep (sha : ByteArray → String) (a : Around) (tables : List Schema.Ta
   if a.target = some n.name then
     refused ": the rows of an external table are an input, which no statement makes, so that there is nothing to verify; name a table or a view that reads it as the target"
   else match cs, s.objects with
-  | [], [⟨name, some cols⟩] =>
+  | [], [⟨name, some written, named⟩] =>
     if name ≠ n.name ∨ ownName? n = none then
       refused (" " ++ name ++ " under a name that the operation does not declare; give the operation the name of the table and set hasOutput: true, so that the nodes that read the table wait for it")
     else do
       checkScopes n tables none [s]
+      let cols := withFileName n.name named (← filesColumns a.declared n.name written)
       let conv ← convertedAll n.name (treeDecls [filesTable n.name cols] []) [⟨n.name, true, filesQuery n.name cols, none⟩]
       .ok (.done { raw := n, sql := x.sql, tables, source := .single true (filesQuery n.name cols), calls := [], reads := [], versions := []
                    notes := (operationPremise :: s.notes).eraseDups, fading := s.fading, leaves := s.tables, assumed := s.assumed, kinds := s.kinds, replaced := s.replaced
@@ -2572,18 +2678,18 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
 /-- 意味: 変換したノードの、出力の列を断る理由。列そのもの（`columnFault?`）のほか、分割かクラスタ化の句が挙げる列が、句の受け付ける型では、
 作成の後のテーブルに無いこと。 -/
 def outputFault? (f : Fixed) (x : GoogleSql.Tree.Converted) : Option String :=
-  match columnFault? x.cols with
+  match writtenFault? (f.static.content.nodes.any fun n => n.name == x.name && n.kind == .operation && n.incremental.isNone && x.stage.isView) x.cols with
   | some t => some t
   | none =>
     ((f.static.content.nodes.find? fun n => n.name == x.name).bind fun n =>
       n.layout.find? fun c => !x.cols.any (carries c)).map fun c =>
         layoutText c
 
-theorem outputFault_none {f : Fixed} {x : GoogleSql.Tree.Converted} (h : outputFault? f x = none) : columnFault? x.cols = none := by
+theorem outputFault_none {f : Fixed} {x : GoogleSql.Tree.Converted} (h : outputFault? f x = none) : NamesFit (x.cols.map (·.1)) := by
   unfold outputFault? at h
   split at h
   · cases h
-  · assumption
+  · rename_i h1; exact writtenFault_none h1
 
 /-- 意味: 断られなかったノードのテーブルには、分割とクラスタ化の句が挙げる列が、どれも、句の受け付ける型で在る。 -/
 theorem outputFault_layout {f : Fixed} {x : GoogleSql.Tree.Converted} (h : outputFault? f x = none) {n : RawNode}

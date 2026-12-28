@@ -794,6 +794,11 @@ theorem refuses_keptStep (sha : ByteArray → String) (desk : String → Desk) (
             · exact refuses_scripted _ _ _ _ _ _ _ _ _ _ _
       · exact refuses_failed _
 
+theorem refuses_filesColumns (ts : List Schema.Table) (n : String) (w : List GoogleSql.Tree.Col) : Refuses k (filesColumns ts n w) := by
+  unfold filesColumns; dsimp only
+  repeat' split
+  all_goals first | exact refuses_ok _ | exact refuses_unsupported _ _ _ | exact refuses_input _
+
 theorem refuses_filesStep (sha : ByteArray → String) (a : Around) (ts : List Schema.Table) (x : Mentioned) (cs : List GoogleSql.Tree.Command) (s : GoogleSql.Tree.Scope)
     (ex : List Exchange) : Refuses k (filesStep sha a ts x cs s ex) := by
   unfold filesStep; dsimp only
@@ -802,7 +807,7 @@ theorem refuses_filesStep (sha : ByteArray → String) (a : Around) (ts : List S
   · split
     · split
       · exact refuses_unsupported _ _ _
-      · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_bind (refuses_convertedAll _ _ _) fun _ => refuses_ok _
+      · exact refuses_bind (refuses_checkScopes _ _ _ _) fun _ => refuses_bind (refuses_filesColumns _ _ _) fun _ => refuses_bind (refuses_convertedAll _ _ _) fun _ => refuses_ok _
     · exact refuses_unsupported _ _ _
 
 theorem refuses_operationStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (a : Around) (ts : List Schema.Table)

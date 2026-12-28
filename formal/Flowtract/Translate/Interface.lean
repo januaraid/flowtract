@@ -48,6 +48,12 @@ def fieldTypes? : List Schema.Field → Option (List (String × SqlType))
     pure ((n, if m = .repeated then .array t else t) :: fs)
 end
 
+/-- 意味: 外部テーブル `n` のファイルから読める行を表す、入力テーブルの名前。例: `p.raw.files` では `p.raw.files@files`。 -/
+def filesName (n : String) : String := n ++ "@files"
+
+/-- 意味: 外部テーブルの疑似列の名前。その行を読んだファイルのパスを持つ。`SELECT *` には現れない。 -/
+def fileNameColumn : String := "_FILE_NAME"
+
 /-- 意味: 列 1 つの、値の意味。照合順序を持つ列と、マイクロ秒より細かい TIMESTAMP の列には無い。REPEATED の列は配列。 -/
 def columnType? (c : Schema.Column) : Option SqlType :=
   if c.collation.isSome || c.tooFine then none

@@ -966,7 +966,9 @@ def refusedStatement (D : GoogleSql.Tree.Decls) (stop : Stop) (found : Option (P
       if l.any fun x => (Feature.after? "a function or a model" x.2.1).isSome || (Feature.after? "a table given to" x.2.1).isSome ||
           (Feature.after? "statement rejected" x.2.1).isSome || (Translate.statementKind? x.2.2).isSome || x.2.1 == Translate.nestingFeature || x.2.1 == Translate.unprintableFeature
       then ofAnswerStop .statements stop
+      else if l.any (·.2.1 == Translate.undeclaredFiles) then l.map fun x => ⟨.matter .missingSchema, some .statements, .artifact, x.2.2⟩
       else l.map fun x => ⟨.matter .surroundingSql, some .statements, .conversion, x.2.2⟩
+    | .stopped (.input _) m => [⟨.matter .wrongDeclaration, some .statements, .artifact, m⟩]
     | _ => [ofStop (some .statements) stop]
 
 /-- 意味: 語の並びの初めに書かれたテーブルの名前。引用符の無い名前の中の `-` も含める。 -/
@@ -1143,7 +1145,7 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
       let responses := scriptAnswers pool n.name
       let around : Translate.Around := {
         nodes := p.content.nodes.map (·.name), helpers := p.content.nodes.flatMap (·.helpers), sources := p.content.sources
-        ages := if n.kind == .operation then Translate.agesOf p.schemas.values else [] }
+        declared := if n.kind == .operation then p.schemas.values else [] }
       let x : Translate.Mentioned := ⟨n, "", ⟨"", .analyze, ByteArray.empty⟩, [], ByteArray.empty⟩
       match Translate.namingLate n (Translate.scriptStep (fun _ => "") p.descriptors responses p.contracts around D moved tables x) with
       | .ok (.wait rs) => .need rs

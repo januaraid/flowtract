@@ -158,6 +158,27 @@ def asked (used : List GoogleSql.Tree.ScopeTemplate) (sql : String) (m : Msg) : 
     else if f = "sql_statement" then (f, [.str sql])
     else (f, vs))
 
+/-- 意味: 文 `sql` が `CONNECTION` の後に書く、接続の名前。`DEFAULT` は、解析器が既定の接続を探すときの名前になる。
+
+例: `REMOTE WITH CONNECTION `p.us.c`` では `p.us.c`。 -/
+def connectionsIn (sql : String) : List String :=
+  ((Adapter.suffixes (Adapter.wordsOf sql)).filterMap fun
+    | w :: ws => if w.is "connection" then (Adapter.pathAt ws).map fun x => if (ws.head?.map (·.is "default")).getD false then "$connection_default" else x.1 else none
+    | [] => none).foldl (fun l n => if l.any (·.toLower == n.toLower) then l else l ++ [n]) []
+
+/-- The analyzer refuses a connection that its catalog does not have. A name in the catalog says nothing about the connection, and only the clause WITH CONNECTION can
+name it; that it exists belongs to the success of the statement, which is a premise.
+
+意味: 要求 `m` のカタログに、文 `sql` の挙げる接続の名前を加えたもの。挙げる接続が無ければ、要求は変わらない。 -/
+def connected (sql : String) (m : Msg) : Msg :=
+  let ns := connectionsIn sql
+  if ns.isEmpty then m else match m with
+  | .mk t fs => .mk t (fs.map fun (f, vs) =>
+    if f = "simple_catalog" then (f, vs.map fun
+      | .msg c => .msg (ns.foldl (fun c n => GoogleSql.Tree.catalogWith "connection" (.mk "googlesql.SimpleConnectionProto" [("name", [.str n])]) [] c) c)
+      | v => v)
+    else (f, vs))
+
 /-- The analyzer would take the call; BigQuery answers "SAFE with function f is not supported" (observed, 2026-12-26).
 
 意味: 文 `sql` が `SAFE.` を付けて呼ぶ、解析器が本体を展開する関数 `used` の 1 つ。 -/
@@ -290,7 +311,7 @@ def Desk.statement (t : Desk) (j k : Nat) (s : Scope) (it : GoogleSql.Tree.Scrip
       (contractEntries t.contracts text).map fun e => ".".intercalate e.path)).or (GoogleSql.Tree.firstOnlyCase? s.callable) with
   | some (a, b) => stopAsk t.node [.confused a b]
   | none => match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) (t.tables.filter fun x => (s.table? x.table).isNone) t.contracts text with
-  | .ok m => encodeRequest t.ds (statementId t.node t.path j k) .analyze (asked used it.sql ((s.hiding it.hides).extend m))
+  | .ok m => encodeRequest t.ds (statementId t.node t.path j k) .analyze (asked used it.sql (connected it.sql ((s.hiding it.hides).extend m)))
   | .error l => stopAsk t.node l
 
 /-! ## The replay -/

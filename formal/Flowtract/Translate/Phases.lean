@@ -466,11 +466,14 @@ def declaredExpiry (ages : List Schema.Table) (t : String) : Schema.Expiry :=
 /-- 意味: 宣言のうち、行が期限で消えるもの。 -/
 def agesOf (declared : List Schema.Table) : List Schema.Table := declared.filter (·.expires.loses)
 
-/-- 意味: 渡されたスキーマの宣言のうち、行が期限で消えるもの。宣言を読めなければ空。 -/
-def StepInput.ages (i : StepInput) : List Schema.Table :=
+/-- 意味: 渡されたスキーマの宣言。読めなければ空。 -/
+def StepInput.declared (i : StepInput) : List Schema.Table :=
   match Schema.ofJson i.schemas with
-  | .ok declared => agesOf declared
+  | .ok declared => declared
   | .error _ => []
+
+/-- 意味: 渡されたスキーマの宣言のうち、行が期限で消えるもの。 -/
+def StepInput.ages (i : StepInput) : List Schema.Table := agesOf i.declared
 
 /-- One table can have two declarations: under its own name, and as one of the tables of a wildcard table. BigQuery deletes its rows by one setting, so an
 expiration that one of them states holds for both.
@@ -574,6 +577,10 @@ theorem declaredSchemas_once {sha : ByteArray → String} {i : StepInput} {conte
         · split at h <;> cases h
           exact ⟨hts, ho⟩
 
+theorem declaredSchemas_stated {sha : ByteArray → String} {i : StepInput} {content : Content} {declared : List Schema.Table} {digest : String}
+    (h : declaredSchemas sha i content = .ok (declared, digest)) : i.declared = declared := by
+  simp only [StepInput.declared, (declaredSchemas_once h).1]
+
 /-- 題名: 受け付けた宣言では、行が期限で消えると宣言されたテーブルは、プロジェクトのノードのテーブルではなく、ワイルドカードテーブルとしてそれを含むことも、それに含まれることも無い
 
 変数:
@@ -601,7 +608,7 @@ theorem declaredSchemas_ages {sha : ByteArray → String} {i : StepInput} {conte
           · cases h
           · rename_i h2
             cases h
-            have e : i.ages = agesOf declared := by simp only [StepInput.ages, hds]
+            have e : i.ages = agesOf declared := by simp only [StepInput.ages, StepInput.declared, hds]
             refine ⟨e, fun a ha n hn => ⟨fun hc => ?_, ?_⟩⟩
             · rw [e] at ha
               have := List.find?_eq_none.1 h1 a (List.mem_filter.1 ha).1
@@ -670,10 +677,11 @@ theorem checkWildcards_ok {sources : List Schema.Table} {closure : List String} 
     simp only [List.any_eq_true, not_exists, not_and, Bool.not_eq_true] at this
     exact this t ht
 
-/-- 意味: 名前が、閉包のテーブルか、閉包が読む外部入力テーブルの、過去の版の名前であること。ワイルドカードの形の名前と、BigQuery の情報の名前は除く。 -/
+/-- 意味: 名前が、閉包のテーブルか、閉包が読む外部入力テーブルの、過去の版の名前であること。ワイルドカードの形の名前と、BigQuery の情報の名前と、外部テーブルの
+ファイルの名前（`filesName`）は除く。 -/
 def isVersionOf (sources closure : List String) (n : String) : Bool :=
   GoogleSql.Tree.current n != n && (sources ++ closure).contains (GoogleSql.Tree.current n) && !(sources ++ closure).contains n &&
-    n.toList.getLast? != some '*' && !Schema.metadataName n
+    n.toList.getLast? != some '*' && !Schema.metadataName n && n != filesName (GoogleSql.Tree.current n)
 
 /-- 意味: プロジェクトが宣言した、閉包に関わるテーブルの過去の版。SQL が読むかどうかは問わない。 -/
 def versionsOf (declared : List Schema.Table) (sources closure : List String) : List Schema.Table :=

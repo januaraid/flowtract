@@ -402,6 +402,7 @@ theorem filesStep_holds {a : Around} {x : Mentioned} {tables : List Schema.Table
       · cases h
       · obtain ⟨_, hp, h⟩ := bind_ok h
         obtain ⟨_, -, h⟩ := bind_ok h
+        obtain ⟨_, -, h⟩ := bind_ok h
         cases h
         exact ⟨rfl, hp, fun _ ht => List.mem_eraseDups.2 (List.mem_cons_of_mem _ ht), fun t ht => by
           cases List.mem_singleton.1 ht; exact ⟨fun _ h => h, fun _ h => h, fun _ h => h, fun _ h => h, fun _ h => h⟩⟩

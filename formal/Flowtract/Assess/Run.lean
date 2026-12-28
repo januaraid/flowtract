@@ -202,16 +202,37 @@ theorem joinSent_keeps {sentFor : String → Option String} {rs : List NodeRepor
 /-- 意味: 成果物に、欠陥のあるノードが無いか。 -/
 def Base.sound {sha : ByteArray → String} (b : Base sha) : Bool := (split b.content).defective.isEmpty
 
+/-- 意味: 文字列の中の、列の一覧を書かない CREATE EXTERNAL TABLE の、テーブルの名前。診断で、メタデータの列を使うかどうかを決めるためだけに使う。 -/
+def unlistedFiles (sql : String) : List String :=
+  (Adapter.suffixes (Adapter.wordsOf sql)).filterMap fun
+    | e :: t :: ws =>
+      if e.is "external" && t.is "table" then
+        let ws := match ws with
+          | i :: n :: x :: more => if i.is "if" && n.is "not" && x.is "exists" then more else ws
+          | _ => ws
+        match Adapter.pathAt ws with
+        | some (_, .sign '(' :: _) | none => none
+        | some (n, _) => some n
+      else none
+    | _ => none
+
 /-- 意味: メタデータのテーブルを、宣言の無い入力テーブルのスキーマとして加える。宣言が優先する。同じ
-テーブルが 2 度あれば、同じ内容なら 1 つとし、違えばあとのものを使わずに理由を残す。 -/
+テーブルが 2 度あれば、同じ内容なら 1 つとし、違えばあとのものを使わずに理由を残す。操作が、列の一覧を書かずに作る外部テーブルの列は、そのファイルの宣言
+（`Translate.filesName`）として加える。 -/
 def addMetadata (content : Content) (declared : List Schema.Table) (m : Metadata.Read) :
     List Schema.Table × Std.HashMap String Schema.Table × SchemaUse :=
   let declaredNames := declared.map (·.table)
   let isNode : Std.HashSet String := Std.HashSet.ofList content.names
   let isSource : Std.HashSet String := Std.HashSet.ofList content.sources
+  let unlisted : List String := (content.nodes.filter (·.kind == .operation)).flatMap fun n =>
+    (((Translate.jobsOf n [] .create).toOption.getD []).flatMap unlistedFiles).filter (· == n.name)
   let step (acc : List Schema.Table × Std.HashMap String Schema.Table × SchemaUse) (t : Schema.Table) :=
     let (used, nodes, use) := acc
-    if isNode.contains t.table then (used, nodes.insertIfNew t.table t, use)
+    if isNode.contains t.table then
+      let f : Schema.Table := { t with table := Translate.filesName t.table, columns := t.columns.filter (!·.pseudo) }
+      if unlisted.contains t.table && !declaredNames.contains f.table && !used.any (·.table == f.table) && Schema.wellFormed [f] then
+        (used ++ [f], nodes.insertIfNew t.table t, { use with metadata := use.metadata ++ [f.table] })
+      else (used, nodes.insertIfNew t.table t, use)
     else if !isSource.contains t.table then (used, nodes, { use with unrelated := use.unrelated + 1 })
     else if declaredNames.contains t.table then
       (used, nodes, { use with refused := use.refused ++ [(t.table, "the Lean project declares this table; the declaration is used")] })

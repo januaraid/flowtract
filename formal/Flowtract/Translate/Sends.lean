@@ -356,9 +356,9 @@ theorem right_update {raw n0 : RawNode} {moved : List String} {tables : List Sch
     · cases h
 
 /-- What a node sends in a case, and the nodes it was turned into. -/
-theorem node_piece (h : step sha i = .done format toFile d) {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {raw : RawNode} {sql : String}
-    {snap : Bool} {n : CoreNode} (hn : n ∈ d.nodes) (hname : raw.name = n.name) (ho : Origin snap desk ages tables moved raw sql n.source) (b : GoogleSql.Core.Branch) :
-    ∃ w, Sends desk ages tables moved raw n.source b w ∧ (∀ outs, w.outs? = some outs → outs.map (·.2) = n.source.left n.name) ∧
+theorem node_piece (h : step sha i = .done format toFile d) {desk : String → Desk} {declared tables : List Schema.Table} {moved : List String} {raw : RawNode} {sql : String}
+    {snap : Bool} {n : CoreNode} (hn : n ∈ d.nodes) (hname : raw.name = n.name) (ho : Origin snap desk declared tables moved raw sql n.source) (b : GoogleSql.Core.Branch) :
+    ∃ w, Sends desk (agesOf declared) tables moved raw n.source b w ∧ (∀ outs, w.outs? = some outs → outs.map (·.2) = n.source.left n.name) ∧
       ∀ T, (n.source.isUpdate = true → b.present = true → GoogleSql.Tree.Fits (n.columns.map (·.2)) (T n.name)) →
         GoogleSql.Tree.Turned T (n.source.names n.name ++ besideOf raw tables) (n.source.nodes n.name b) w := by
   have made := fun hne => step_made h n hn hne fun _ => ⟨false, false⟩

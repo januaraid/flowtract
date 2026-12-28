@@ -384,10 +384,12 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
     | some (some ps) => if ps.length = cs.length ∧ ps.all (fun p => cs.any fun c => sameColumn p c.1) then none else
         some ("a foreign key to other columns of " ++ to ++ " than its primary key (" ++ ", ".intercalate ps ++ ")")
 
-/-- 意味: 文が作った、保存した行を持たないもの。`files` は、外部テーブルなら、その列。モデルなら「なし」。 -/
+/-- 意味: 文が作った、保存した行を持たないもの。`files` は、外部テーブルなら、文が書いた列（列の一覧の無い文では空）。モデルなら「なし」。
+`named` は、外部テーブルが疑似列 `_FILE_NAME` を持つこと。 -/
 structure ScopeObject where
   name : String
   files : Option (List Col)
+  named : Bool := false
 
 /-- **What a statement of a script sees.**
 
@@ -658,8 +660,11 @@ def scriptKinds : List String :=
     "RESOLVED_CREATE_FUNCTION_STMT", "RESOLVED_CREATE_INDEX_STMT", "RESOLVED_ALTER_INDEX_STMT", "RESOLVED_DROP_INDEX_STMT",
     "RESOLVED_CREATE_EXTERNAL_TABLE_STMT", "RESOLVED_CREATE_MODEL_STMT"]
 
-/-- 意味: スクリプトの文を解析するときの設定。許す文の種類だけが違う。 -/
-def scriptSettings (s : Analyzer.Settings) : Analyzer.Settings := { s with statementKinds := scriptKinds }
+/-- 意味: スクリプトの文だけで許す構文。問い合わせには現れない。 -/
+def scriptFeatures : List String := ["FEATURE_CREATE_EXTERNAL_TABLE_WITH_PARTITION_COLUMNS"]
+
+/-- 意味: スクリプトの文を解析するときの設定。許す文の種類と、`scriptFeatures` だけが違う。 -/
+def scriptSettings (s : Analyzer.Settings) : Analyzer.Settings := { s with statementKinds := scriptKinds, features := s.features ++ scriptFeatures }
 
 /-- Puts values behind those of a field. -/
 def addField (f : String) (vs : List Val) : List (String × List Val) → List (String × List Val)
@@ -1346,14 +1351,14 @@ def namedRule : Rule Msg RawNamed :=
   message "ResolvedCreateStatementProto" (fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" ** fEnum _ "create_scope" ** fEnum _ "create_mode")
 
 /-- The answer for a CREATE EXTERNAL TABLE: name, options, columns, connection, and the columns of WITH PARTITION COLUMNS. -/
-abbrev RawFiles := RawNamed × List RawOption × List RawColumn × Option Unit × Option RawLike × Option Unit × Option Kept × Option Kept
+abbrev RawFiles := RawNamed × List RawOption × List RawColumn × Option Unit × Option RawLike × Option Unit × Option Kept × Option (List RawColumn)
 
 def filesRule (e : Rule Msg Expr) : Rule Msg RawFiles :=
   (message "ResolvedCreateExternalTableStmtProto"
     (fMsg _ "parent" (message "ResolvedCreateTableStmtBaseProto"
       (fMsg _ "parent" namedRule ** fMsgs _ "option_list" optionRule ** fMsgs _ "column_definition_list" (columnRule e) ** fIdle _ "is_value_table" (.bool false) **
         fMsg? _ "like_table" likeRule ** fIdle _ "collation_name" (emptyMsg "AnyResolvedExprProto") ** fMsg? _ "connection_list" keepAll)) **
-      fMsg? _ "with_partition_columns" keepAll)).comp
+      fMsg? _ "with_partition_columns" (message "ResolvedWithPartitionColumnsProto" (fMsgs _ "column_definition_list" (columnRule e))))).comp
     (Rule.build (fun ((n, o, c, v, l, t, k), p) => .ok (n, o, c, v, l, t, k, p)) (fun (n, o, c, v, l, t, k, p) => ((n, o, c, v, l, t, k), p))
       (by intro ⟨⟨n, o, c, v, l, t, k⟩, p⟩ b h; cases h; rfl))
 
@@ -3099,6 +3104,15 @@ def filesOptions : List String :=
     "object_metadata", "preserve_ascii_control_characters", "projection_fields", "quote", "reference_file_schema_uri", "require_hive_partition_filter", "sheet_range",
     "skip_leading_rows", "source_column_match", "strict_mode", "time_format", "time_zone", "timestamp_format", "uris"]
 
+/-- The formats whose files stand under a path of their own. The documentation names the pseudo column for the tables of Cloud Storage, Drive, Amazon S3 and Azure Blob
+Storage; for Bigtable and for the table formats that keep metadata of their own it does not.
+
+意味: 外部テーブルの設定 `os` に、疑似列 `_FILE_NAME` があると公式文書が述べる形式が、定数で書かれていること。 -/
+def namesFiles (os : List RawOption) : Bool :=
+  os.any fun o => o.2.1 == "format" && match hoursFromNow.literal? o.2.2.1.msg >>= (·.get? "string_value") with
+    | some [.str s] => ["AVRO", "CSV", "GOOGLE_SHEETS", "JSON", "NEWLINE_DELIMITED_JSON", "ORC", "PARQUET"].contains s.toUpper
+    | _ => false
+
 /-- 意味: 名前 `name` の、保存した行を持たないものを作るか消す文を断る理由。`what` は文の種類。 -/
 def Scope.objectFault? (s : Scope) (what name : String) : Option (String × String) :=
   if (Analyzer.nameParts? name).isNone || name.toList.contains '@' then some ("the name " ++ name, "a name project.dataset.name, without @")
@@ -3116,27 +3130,29 @@ def Scope.dropObject (s : Scope) (object name : String) (notes : List String) : 
 /-- **An external table** is no table of the model that holds rows: it is a query on an input of its own (`filesOf`), evaluated anew by every statement that reads it. A
 column with NOT NULL, a length or a precision gives no premise about the files: nothing is assumed that the documentation does not promise.
 
-意味: CREATE EXTERNAL TABLE の文。列の一覧の無い文（自動検出）は、列が分からないので断る。 -/
+Without a list of columns BigQuery takes them from the files. What is known then is only what the project declares (`Translate.filesColumns`).
+
+意味: CREATE EXTERNAL TABLE の文。列は、列の一覧、WITH PARTITION COLUMNS の列の順に並ぶ。列の一覧の無い文（自動検出）では、列を空とする。 -/
 def Scope.filesOf (s : Scope) (c : RawFiles) : V (List Command × Scope) :=
   let what := "CREATE EXTERNAL TABLE"
   let ((_, path, scope, mode), options, defs, _, like, _, _, parts) := c
   let name := pathName path
-  let shape := defs.map fun d => (d.1, d.2.1)
-  let cols := defs.map fun d => d.2.2.2.2.1
+  let all := defs ++ parts.getD []
+  let shape := all.map fun d => (d.1, d.2.1)
+  let cols := all.map fun d => d.2.2.2.2.1
   match s.objectFault? what name with
   | some (a, b) => notCovered what a b
   | none =>
-    withReasons ((options.filterMap fun o => if filesOptions.contains o.2.1 then valueReason o.2.1 o.2.2.1 else some (.value "ResolvedOptionProto" "name" o.2.1 (acceptedInstead filesOptions o.2.1))) ++ defs.flatMap columnReasons) do
+    withReasons ((options.filterMap fun o => if filesOptions.contains o.2.1 then valueReason o.2.1 o.2.2.1 else some (.value "ResolvedOptionProto" "name" o.2.1 (acceptedInstead filesOptions o.2.1))) ++ all.flatMap columnReasons) do
     if scope ≠ "CREATE_DEFAULT_SCOPE" then notCovered what "TEMP" "an external table that stays"
     else if mode ≠ "CREATE_DEFAULT" ∧ mode ≠ "CREATE_OR_REPLACE" ∧ mode ≠ "CREATE_IF_NOT_EXISTS" then refuse (.value "ResolvedCreateStatementProto" "create_mode" mode "a known mode")
     else if like.any (·.1.isSome) then notCovered what "LIKE" "a list of columns"
-    else if parts.isSome then notCovered what "WITH PARTITION COLUMNS" "a list of columns only"
+    else if parts.any (·.isEmpty != defs.isEmpty) then notCovered what "WITH PARTITION COLUMNS where only one of the two, the columns of the files or the partition columns, are listed" "both lists, or none of them"
     else if let some x := cols.find? (·.type.sql?.isNone) then notCovered what ("the column " ++ x.name ++ " of a type whose values the model does not have") "columns of types that can be read, or a view of the files that is made outside"
-    else if defs.isEmpty then notCovered what ("no list of columns for " ++ name ++ ", so that BigQuery takes the columns from the files, which are not known here") "a list of the columns with their types after the name"
     else if shape ≠ cols.map (fun c => (c.name, c.type)) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
     else match LetterCase.sameLetters? (shape.map (·.1)) with
       | some (a, b) => notCovered what ("the columns " ++ a ++ " and " ++ b ++ ", which differ at most in the case of letters") "names that differ in more"
-      | none => .ok ([], { s with notes := s.notes ++ [(RawObject.files c).note], objects := ⟨name, some cols⟩ :: s.objects.filter (·.name != name) })
+      | none => .ok ([], { s with notes := s.notes ++ [(RawObject.files c).note], objects := ⟨name, some cols, namesFiles options⟩ :: s.objects.filter (·.name != name) })
 
 /-- 意味: スクリプトが作るモデルの名前。 -/
 def Scope.modelNames (s : Scope) : List String := (s.objects.filter (·.files.isNone)).map (·.name)
@@ -3155,7 +3171,7 @@ def Scope.modelOf (s : Scope) (c : RawModel) : V (List Command × Scope) :=
     else if mode ≠ "CREATE_DEFAULT" ∧ mode ≠ "CREATE_OR_REPLACE" ∧ mode ≠ "CREATE_IF_NOT_EXISTS" then refuse (.value "ResolvedCreateStatementProto" "create_mode" mode "a known mode")
     else if !several.isEmpty then notCovered what "several named queries in AS (…)" "one query after AS"
     else if options.any fun o => !o.2.2.1.isConstant then notCovered what "an option that is computed" "constants"
-    else .ok ((query.toList.map fun q => .query false ⟨out, q, false⟩), { s with notes := s.notes ++ [(RawObject.model c).note], objects := ⟨name, none⟩ :: s.objects.filter (·.name != name) })
+    else .ok ((query.toList.map fun q => .query false ⟨out, q, false⟩), { s with notes := s.notes ++ [(RawObject.model c).note], objects := { name, files := none } :: s.objects.filter (·.name != name) })
 
 theorem dropObject_ok {s : Scope} {object name : String} {notes : List String} {r : List Command × Scope} (h : s.dropObject object name notes = .ok r) :
     ∃ objects, r = ([], { s with notes := s.notes ++ notes, objects }) := by
@@ -3175,7 +3191,7 @@ theorem dropObject_ok {s : Scope} {object name : String} {notes : List String} {
 theorem filesOf_ok {s : Scope} {c : RawFiles} {r : List Command × Scope} (h : s.filesOf c = .ok r) :
     r = ([], { s with
       notes := s.notes ++ [(RawObject.files c).note]
-      objects := ⟨pathName c.1.2.1, some (c.2.2.1.map fun d => d.2.2.2.2.1)⟩ :: s.objects.filter (·.name != pathName c.1.2.1) }) := by
+      objects := ⟨pathName c.1.2.1, some ((c.2.2.1 ++ c.2.2.2.2.2.2.2.getD []).map fun d => d.2.2.2.2.1), namesFiles c.2.1⟩ :: s.objects.filter (·.name != pathName c.1.2.1) }) := by
   unfold Scope.filesOf at h
   dsimp only at h
   split at h
@@ -3194,7 +3210,7 @@ theorem filesOf_ok {s : Scope} {c : RawFiles} {r : List Command × Scope} (h : s
 theorem modelOf_ok {s : Scope} {c : RawModel} {r : List Command × Scope} (h : s.modelOf c = .ok r) :
     r = (c.2.2.2.1.toList.map fun q => .query false ⟨c.2.2.1, q, false⟩, { s with
       notes := s.notes ++ [(RawObject.model c).note]
-      objects := ⟨pathName c.1.2.1, none⟩ :: s.objects.filter (·.name != pathName c.1.2.1) }) := by
+      objects := { name := pathName c.1.2.1, files := none } :: s.objects.filter (·.name != pathName c.1.2.1) }) := by
   unfold Scope.modelOf at h
   dsimp only at h
   split at h
