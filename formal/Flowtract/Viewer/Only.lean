@@ -30,7 +30,7 @@ def Project.unsettled (P : Project) (D : Delta) : List Req :=
   P.reqs.toList.filter fun r => (P.mark? r.item).isNone && r.statements.any fun s => J.has s "name" && D.unsettled (J.s s "name")
 
 def unsettledText (n : Nat) : String :=
-  s!"印の無い要件のうち {n} 件には、Lean の文は同じで、読み下しの違いを、言い回しだけの違いとは言えない命題があります。"
+  s!"印の無い要件のうち {n} 件には、Lean の文は同じで、読み下しの違いが言い回しだけとは言えない命題か、読み下しを比べていない命題があります。"
 
 def unmadeText (D : Delta) : String := "・".intercalate D.unmade ++ "の読み下しを作れなかったため、読み下しは、どの命題でも比べていません。読み下しの言い回しだけが変わった命題があっても、ここには示せません。"
 

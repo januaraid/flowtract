@@ -126,7 +126,7 @@ structure Delta where
   /-- What each of the unchanged propositions that read differently rests on and differs or could not be compared (`ReadingBasis.json`). -/
   basis : Table
   /-- The unchanged propositions of which one side only has a reading. -/
-  oneSided : HashMap String Unit
+  oneSided : HashMap String String
 
 def groupMark : String → String
   | "guarantee" => "changed" | "target" => "changed" | "unconfirmed" => "unconfirmed" | "affected" => "affected"
@@ -151,7 +151,7 @@ def Delta.of (d : Json) : Delta :=
     oldReading := (J.get df "oldReadings").fields.foldl (fun m x => m.insert x.1 x.2) ∅
     unmade := J.strs (J.get df "readingsUnmade")
     basis := (J.get df "readingsUnder").fields.foldl (fun m x => m.insert x.1 x.2) ∅
-    oneSided := (J.strs (J.get df "readingsOneSided")).foldl (fun m n => m.insert n ()) ∅ }
+    oneSided := (J.get df "readingsOneSided").fields.foldl (fun m x => m.insert x.1 (J.text x.2)) ∅ }
 
 /-- What the reading of an unchanged proposition rests on and differs or could not be compared; `none`: the data do not say. -/
 def Delta.under (D : Delta) (name : String) : Option (List Json) := match D.basis[name]? with | some (.arr us) => some us | _ => none
