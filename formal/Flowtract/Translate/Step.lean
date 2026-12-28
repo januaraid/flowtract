@@ -2412,12 +2412,12 @@ def Done.asksFirst (d : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
 
 /-- **Named from what is there, never from what should be there.**
 
-意味: ノード `d` の文の並びのうち、テーブル `t` の行が、宣言されたキーを守ることを確かめるノードの名前。`t` を読む `GoogleSql.Tree.Node.keyedIn` の、答えを確かめるもの（`GoogleSql.Tree.keyMark`）である。 -/
+意味: ノード `d` の文の並びのうち、宣言されたキーを確かめるノードで、テーブル `t` を読むものの名前。`t` のほかのキーや、`t` を指すキーを確かめるものも含む。`t` を読む `GoogleSql.Tree.Node.keyedIn` の、答えを確かめるもの（`GoogleSql.Tree.keyMark`）である。 -/
 def Done.keyedOn (d : Done) (t : String) : List String :=
   let xs := d.source.every d.raw.name
   (xs.filterMap fun x => if x.keyedIn xs && x.stmt.scan.mentions.any fun m => m == t || (t ++ "@").toList.isPrefixOf m.toList then some (x.name ++ GoogleSql.Tree.keyMark) else none).eraseDups
 
-/-- 意味: ほかの要素が宣言するキー `k` を、テーブル `t` の行が守ることを確かめるノードの名前。`t` を作るノードと、最初の文の前に確かめるノード（`Done.asksFirst`）の、文の並びから取る。 -/
+/-- 意味: ほかの要素が宣言するテーブル `t` のキー `k` を確かめるノードのうち、宣言されたキーを確かめて `t` を読むもの（`Done.keyedOn`）の名前。`t` を作るノードと、最初の文の前に確かめるノード（`Done.asksFirst`）の、文の並びから取る。 -/
 def askedAt (done : List Done) (t : String) (k : GoogleSql.TableKey) : List String :=
   ((done.filter fun d => d.asksFirst t k || d.asks t k).flatMap (·.keyedOn t)).eraseDups
 
@@ -2457,8 +2457,10 @@ def strayKey? (done : List Done) : Option (String × String × String) :=
       some (why "the rows that the node writes cannot be checked against it here. Declare the table the key refers to as a dependency of the node, or declare the key in the statements of the node itself")
     else k.refers.bind fun r => if !done.any (·.makes r.1) then none else
       (done.find? fun d => !d.asksFirst t k && (d.touchable done).contains t && (d.touchable done).contains r.1).map fun d =>
-        why ("whether the values occur there depends on what the pipeline writes. Flowtract checks that before the first statement of a table or an operation that reads both tables by their names and writes neither of them. " ++ d.raw.name ++
-          " reads both in another way: it is a view, a program with a contract or a node that writes one of them, or it reads them through a view. Read both tables by their names in a table of their own")
+        why ("whether the values occur there depends on what the pipeline writes. Flowtract checks that before the first statement of a table or an operation that reads both tables by their names and writes neither of them. " ++
+          match done.find? fun e => e.makes r.1 && !done.any (·.raw.name == r.1) with
+          | some e => "But " ++ r.1 ++ " is made by the statements of " ++ e.raw.name ++ " and is no output of a node by its own name, so " ++ d.raw.name ++ " cannot be given this check. Make " ++ r.1 ++ " the output of an operation or a table of its own"
+          | none => d.raw.name ++ " reads both in another way: it is a view, a program with a contract or a node that writes one of them, or it reads them through a view. Read both tables by their names in a table of their own")
 
 /-- 意味: 最初の文の前から在りうる、ノード `d` の文が書くテーブル。 -/
 def Done.there (d : Done) : List String := (if d.source.isUpdate then [d.raw.name] else []) ++ d.raw.beside.filter fun t => d.tables.any (·.table == t)
@@ -2631,7 +2633,7 @@ that can be there before the first statement (`Adapter.RawNode.known`). **What t
 * LIKE、COPY、CLONE の元に、見つけたもののほかのキーが無いこと。元のキーがどれも分かっているときは無い
 * 外部キーの指すテーブルの行が、確認の後、読む前に期限で消えないこと。どちらのテーブルも、パイプラインが書かないものだけ（`agedPremises`） -/
 def keyPremises (done : List Done) : List (String × String) :=
-  (strayKeys false done).map (fun x => (x.1, GoogleSql.strayText (declarer done x.2.1) x.2.2.1 x.2.2.2)) ++ (strayKeys true done).map (fun x => (x.1, GoogleSql.askedText (declarer done x.2.1) x.2.2.1 x.2.2.2 (askedAt done x.2.2.1 x.2.2.2))) ++ unreadKeys done ++ agedPremises done ++ done.flatMap fun d =>
+  (strayKeys false done).map (fun x => (x.1, GoogleSql.strayText (declarer done x.2.1) x.2.2.1 x.2.2.2)) ++ (strayKeys true done).map (fun x => (x.1, GoogleSql.askedText (declarer done x.2.1) x.2.2.1 x.2.2.2 ((done.filter (·.asksFirst x.2.2.1 x.2.2.2)).map (·.raw.name)) (askedAt done x.2.2.1 x.2.2.2))) ++ unreadKeys done ++ agedPremises done ++ done.flatMap fun d =>
     let known (t : String) := d.raw.known.filterMap fun x => if x.1 = t then some x.2 else none
     ((d.refersTo.filter fun x => !keyKept done x.2.1).map fun x => (d.raw.name, GoogleSql.foreignText x.1 x.2.1 x.2.2 (primaryAsked done x.2.1 x.2.2))) ++
     ((d.there.filter fun t => !(known t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t)) ++
