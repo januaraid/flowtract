@@ -231,8 +231,8 @@ theorem prepared_ok {ds : Descriptors} {rs : List Response} {f : Fixed} {mg : Li
 def Answers (ds : Descriptors) (rs : List Response) (cs : List ContractDecl) (env : GoogleSql.Tree.Env) (tables : List Schema.Table)
     (node sql : String) (stmt : GoogleSql.Tree.Stmt) : Prop :=
   ∃ r resp payload m blind, request ds tables cs node sql = .ok r ∧ rs.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
-    Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType payload = .ok m ∧ GoogleSql.Tree.read env sql (GoogleSql.Tree.stated blind sql false (GoogleSql.Tree.createdQuery m)) = .ok stmt ∧
-    ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed sql c
+    GoogleSql.Analyzer.Entry.analyze.decode ds payload = .ok m ∧ GoogleSql.Tree.read env sql (GoogleSql.Tree.stated blind sql false (GoogleSql.Tree.createdQuery m)) = .ok stmt ∧
+    ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed sql m c
 
 /-- The name of the working table of a recursion is not the name of a table: it has no parts. -/
 theorem workName_places : GoogleSql.Analyzer.placesOf? GoogleSql.Core.workName = none := by
@@ -285,9 +285,7 @@ theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List
     (h : request ds tables cs node sql = .ok r) : r.id = analyzeId node ∧ r.entry = .analyze := by
   unfold request at h
   split at h
-  · unfold encodeRequest at h
-    split at h <;> cases h
-    exact ⟨rfl, rfl⟩
+  · exact ⟨(encodeAnalysis_ok h).1, (encodeAnalysis_ok h).2.1⟩
   · unfold stopAsk at h; dsimp only at h; split at h
     · cases h
     · split at h <;> cases h
@@ -295,7 +293,7 @@ theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List
 theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {s : GoogleSql.Tree.Stmt}
     {cols : List (String × GoogleSql.Core.SqlType)} {q : GoogleSql.Core.Rel} (h : understood D node sql m = .ok (s, cols, q)) :
     GoogleSql.Tree.read D.env sql (GoogleSql.Tree.stated D.blind sql false (GoogleSql.Tree.createdQuery m)) = .ok s ∧ s.conv D = .ok (cols, q) ∧ columnFault? cols = none ∧
-      ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed sql c := by
+      ∀ c ∈ GoogleSql.Tree.tablesOf m, GoogleSql.Tree.TableNamed sql m c := by
   unfold understood at h
   dsimp only at h
   split at h
@@ -310,7 +308,7 @@ theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.
         split at h
         · rename_i h4
           cases h
-          exact ⟨h1, h2, h3, fun c hc => (GoogleSql.Tree.dbtReasons_tables h4 hc).elim (GoogleSql.Tree.stated_tables (GoogleSql.Tree.read_tables h1) c) id⟩
+          exact ⟨h1, h2, h3, fun c hc => (GoogleSql.Tree.dbtReasons_tables h4 hc).elim (fun hc => (GoogleSql.Tree.stated_tables (GoogleSql.Tree.read_tables h1) c hc).moved (GoogleSql.Tree.createdQuery_syntax m)) id⟩
         · exact absurd h stopReasons_ne
 
 /-- What a list of names without a fault is. -/

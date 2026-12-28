@@ -159,15 +159,18 @@ private def given (a : Msg) : Bool := match a.get? "num_occurrences" with | some
 def forms : List (String × String) :=
   [("googlesql.ResolvedFunctionCallProto", "scalar"), ("googlesql.ResolvedAggregateFunctionCallProto", "aggregate"), ("googlesql.ResolvedAnalyticFunctionCallProto", "window")]
 
-/-- 意味: 呼び出しの名前。文に書かれたとおり（引用符を除く）。場所が分からなければ、答えの中の名前。 -/
-private def writtenName (sql : String) (base : Msg) (answered : String) : String :=
-  let named := ((GoogleSql.Tree.placeOf base).bind (GoogleSql.Tree.textAt sql)).map fun t => String.ofList (GoogleSql.Tree.bareChars (t.toList.takeWhile (· ≠ '(')))
+/-- 意味: 呼び出しの名前。文に書かれた呼び出し `calls` のうち、同じ場所のものの名前（引用符を除く）。1 つに決まらなければ、答えの中の名前。 -/
+private def writtenName (calls : List GoogleSql.Tree.WrittenCall) (base : Msg) (answered : String) : String :=
+  let named := match (GoogleSql.Tree.placeOf base).map fun p => GoogleSql.Tree.outermost (calls.filter fun w => w.place.any (GoogleSql.Tree.insideOf · p)) with
+    | some [w] => w.name
+    | _ => none
   match named with
-  | some n => if n = "" then answered else if (Translate.names n.toUpper).isSome && (Translate.routine? n).isNone then n.toUpper else n
+  | some n => if (Translate.names n.toUpper).isSome && (Translate.routine? n).isNone then n.toUpper else n
   | none => answered
 
 /-- 意味: 答えの中の呼び出しのうち、契約も意味も無く、契約を書けるもの。`assumed` は、仮に宣言した関数か。その結果の型は、仮定なので述べない。 -/
-def ofAnswer (D : Decls) (sql : String) (m : Msg) : List Wanted :=
+def ofAnswer (D : Decls) (m : Msg) : List Wanted :=
+  let calls := GoogleSql.Tree.writtenCalls m
   Walk.foldMsg (fun acc x =>
     match forms.lookup x.type, Walk.firstOf "googlesql.ResolvedFunctionCallBaseProto" x with
     | some form, some base =>
@@ -177,7 +180,7 @@ def ofAnswer (D : Decls) (sql : String) (m : Msg) : List Wanted :=
         let native := (Feature.after? "GoogleSQL:" n).map Feature.upper
         if D.externs.any (·.name = n) || !(assumed || (native.map contractible).getD false) then acc else
           let w : Wanted := {
-            function := native.getD (writtenName sql base ((Feature.after? (Provisional.group ++ ":") n).getD n)), form
+            function := native.getD (writtenName calls base ((Feature.after? (Provisional.group ++ ":") n).getD n)), form
             params := ((msgsOf s "argument").filter given).map fun a => ⟨((msgOf a "options").bind (strOf · "argument_name")).getD "", argumentType a⟩
             result := if assumed then none else (msgOf s "return_type").bind argumentType
             columns := (msgsOf base "argument_list").flatMap fun a => Walk.foldMsg (fun cs y =>

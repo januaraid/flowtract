@@ -4752,7 +4752,7 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_tables {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∀ c ∈ tablesOf m, TableNamed it.sql c := tables_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
+    ∀ c ∈ tablesOf m, TableNamed it.sql m c := tables_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
 
 /-- 題名: 読めた文の答えは、場所、書き方だけを表す印、既定値の項目を除き、引数の型がすべて書かれていて本体に問い合わせの無い関数の呼び出しを本体に、変数を読む式をテーブルを読む式に置き換え、既定のタイムゾーンを書き入れれば、読んだものから書き戻したものと一致する
 

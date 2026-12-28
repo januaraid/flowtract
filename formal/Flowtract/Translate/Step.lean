@@ -546,8 +546,31 @@ def Mentioned.sent (x : Mentioned) : String := x.node.wholeText x.sql
 /-- The request for the analysis of one node. -/
 def request (ds : Descriptors) (tables : List Schema.Table) (cs : List ContractDecl) (node sql : String) : M Request :=
   match ask (GoogleSql.Tree.scriptSettings GoogleSql.Analyzer.settings) tables cs sql with
-  | .ok m => encodeRequest ds (analyzeId node) .analyze m
+  | .ok m => encodeAnalysis ds (analyzeId node) "" m
   | .error l => stopAsk node l
+
+/-- 題名: ノードの文の解析の要求は、その文の解析と、その文の構文木を求める、2 つの呼び出しになる
+
+変数:
+* `ds` — メッセージの型の一覧
+* `tables` — 宣言したテーブル
+* `cs` — 契約
+* `node` — ノードの名前
+* `sql` — 文
+* `r` — 要求 -/
+theorem request_text {ds : Descriptors} {tables : List Schema.Table} {cs : List ContractDecl} {node sql : String} {r : Request} (h : request ds tables cs node sql = .ok r) :
+    ∃ m a s, m.get? "sql_statement" = some [.str sql] ∧ Proto.encode ds m = .ok a ∧ Proto.encode ds (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings sql) = .ok s ∧
+      r.calls = [⟨meaningId (analyzeId node), .analyze, a⟩, ⟨syntaxId (analyzeId node), .parseScript, s⟩] := by
+  unfold request at h
+  split at h
+  · rename_i m hm
+    obtain ⟨-, -, q, a, s, hq, ha, hs, hr⟩ := encodeAnalysis_ok h
+    rw [ask_statement hm] at hq
+    cases hq
+    exact ⟨m, a, s, ask_statement hm, ha, by rwa [String.append_empty] at hs, hr⟩
+  · unfold stopAsk at h; dsimp only at h; split at h
+    · cases h
+    · split at h <;> cases h
 
 /-- 意味: 答えを木として読み、変換できることを確かめる。解析器の計算が確かでない定数は、先に、書かれた文字列の呼び出しにする（`Tree.stated`）。
 答えが、テーブルを作る文のものなら、その問い合わせだけを読む（`Tree.createdQuery`）。最後に、クエリの列を、強制される契約の列と比べる（`Tree.dbtReasons`）。結果は、木、出力の列、実行計画。 -/

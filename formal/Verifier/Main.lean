@@ -471,7 +471,7 @@ def proceedJ (p : Plan) : Json :=
 def needJ (requests : List Translate.Request) (roundsLeft : Nat) : Json :=
   Json.mkObj
     [ ("schema", .str stepSchema), ("kind", "need"), ("roundsLeft", .num roundsLeft),
-      ("requests", .arr (requests.map fun r => Json.mkObj
+      ("requests", .arr ((requests.flatMap Translate.Request.calls).map fun r => Json.mkObj
         [("id", .str r.id), ("entry", .str r.entry.name), ("payload", .str (Translator.hex r.payload))]).toArray) ]
 
 /-- The configuration of the project, as the shell read it from `flowtract.toml`. -/

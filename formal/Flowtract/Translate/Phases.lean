@@ -1,8 +1,10 @@
+import Flowtract.GoogleSql.Analyzer.Paired
 import Flowtract.Translate.Delivered
 import Flowtract.Translate.Declare
 import Flowtract.Translate.Places
 import Flowtract.Schema.Json
 import Flowtract.Schema.Import
+import Std.Data.HashMap
 
 /-!
 # Flowtract.Translate.Phases — the parts of a step before a statement is read
@@ -34,6 +36,136 @@ structure Request where
   id : String
   entry : GoogleSql.Analyzer.Entry
   payload : ByteArray
+
+/-! ### One request, two calls
+
+An answer about the meaning of a statement never passes without the one about its syntax: the identifiers say which of the two an answer is, and `joined` makes a failure of a meaning alone and of one with two answers about its syntax. -/
+
+/-- 意味: 文字列 `s` が `tag` で始まれば、その残り。 -/
+def afterTag? (tag s : String) : Option String := if tag.toList.isPrefixOf s.toList then some (String.ofList (s.toList.drop tag.toList.length)) else none
+
+theorem afterTag_append (tag s : String) : afterTag? tag (tag ++ s) = some s := by simp [afterTag?, String.toList_append]
+
+theorem afterTag_some {tag s r : String} (h : afterTag? tag s = some r) : s = tag ++ r := by
+  unfold afterTag? at h
+  split at h
+  · rename_i hp
+    cases h
+    obtain ⟨t, ht⟩ := List.isPrefixOf_iff_prefix.1 hp
+    apply String.toList_inj.1
+    rw [String.toList_append, String.toList_ofList, ← ht, List.drop_left]
+  · cases h
+
+/-- 意味: 要求の識別名 `id` のうち、解析の呼び出しのものと、構文木の呼び出しのもの。 -/
+def meaningId (id : String) : String := "meaning:" ++ id
+def syntaxId (id : String) : String := "syntax:" ++ id
+
+/-- 意味: 要求 `r` を、モジュールの 1 回の呼び出しごとに分けたもの。解析の要求は、解析と、同じ文字列の構文木の 2 つになる（`GoogleSql.Analyzer.Paired`）。 -/
+def Request.calls (r : Request) : List Request := match r.entry, GoogleSql.Analyzer.unpack r.payload with
+  | .analyze, some (a, s) => [⟨meaningId r.id, .analyze, a⟩, ⟨syntaxId r.id, .parseScript, s⟩]
+  | _, _ => [r]
+
+/-- 意味: 要求の識別名 `ids` に対して、呼び出しの識別名でありうるもの。 -/
+def callIds (ids : List String) : List String := ids.flatMap fun i => [i, meaningId i, syntaxId i]
+
+/-- 意味: 解析の答えと、同じ文字列の構文木の答えを、1 つの答えにしたもの。どちらかが受理でなければ、その答え。 -/
+def Reply.beside : Reply → Reply → Reply
+  | .answer 0 a, .answer 0 s => if a.size < 256 ^ 8 then .answer 0 (GoogleSql.Analyzer.pack a s) else .trap "the answer is too long"
+  | .answer 0 _, r => r
+  | r, _ => r
+
+/-- The answers about the syntax, by the identifier of the request. Two answers to one request are a failure: nothing says which of them is right. -/
+private def syntaxReplies (rs : List Response) (m : Std.HashMap String Reply) : Std.HashMap String Reply :=
+  rs.foldl (fun m r => match afterTag? "syntax:" r.id with
+    | some i => m.insert i (if (m[i]?).isSome then .trap "there are two answers about the syntax of this statement" else r.reply)
+    | none => m) m
+
+/-- 意味: 呼び出しごとの答えを、要求（`Request`）ごとの答えに戻したもの。解析の答えに、構文木の答えが無いか、2 つ以上あれば、モジュールの失敗として扱う。 -/
+def joined (rs : List Response) : List Response :=
+  let beside := syntaxReplies rs ∅
+  rs.filterMap fun r => match afterTag? "meaning:" r.id with
+    | some i => some ⟨i, (beside[i]?).elim (.trap "there is no answer about the syntax of this statement") r.reply.beside⟩
+    | none => if (afterTag? "syntax:" r.id).isSome then none else some r
+
+private theorem syntaxReplies_one {i : String} {n : Nat} {v : ByteArray} : ∀ (rs : List Response) (m : Std.HashMap String Reply), (syntaxReplies rs m)[i]? = some (.answer n v) →
+    (m[i]? = some (.answer n v) ∧ rs.filter (·.id = syntaxId i) = []) ∨ (m[i]? = none ∧ rs.filter (·.id = syntaxId i) = [⟨syntaxId i, .answer n v⟩])
+  | [], _, h => .inl ⟨h, rfl⟩
+  | r :: rs, m, h => by
+    have ih := syntaxReplies_one rs _ h
+    dsimp only at ih
+    split at ih
+    · rename_i j hj
+      have hr := afterTag_some hj
+      rw [Std.HashMap.getElem?_insert] at ih
+      by_cases e : j = i
+      · subst e
+        have hid : r.id = syntaxId j := hr
+        simp only [beq_self_eq_true, ite_true] at ih
+        rcases ih with ⟨h1, h2⟩ | ⟨h1, _⟩
+        · split at h1
+          · cases h1
+          · rename_i hn
+            refine .inr ⟨by simpa using hn, ?_⟩
+            rw [List.filter_cons, ite_eq_left (by simp [hid]), h2]
+            obtain ⟨a, b⟩ := r
+            cases hid; cases h1; rfl
+        · cases h1
+      · have hid : r.id ≠ syntaxId i := fun h => e (by
+          have h1 := afterTag_append "syntax:" i
+          rw [show "syntax:" ++ i = r.id from h.symm, hj] at h1
+          exact Option.some.inj h1)
+        simp only [beq_iff_eq, e, ite_false] at ih
+        rwa [List.filter_cons, ite_eq_right (by simp [hid])]
+    · rename_i hj
+      have hid : r.id ≠ syntaxId i := fun h => by
+        have h1 := afterTag_append "syntax:" i
+        rw [show "syntax:" ++ i = r.id from h.symm, hj] at h1
+        cases h1
+      rwa [List.filter_cons, ite_eq_right (by simp [hid])]
+
+private theorem beside_ok {a s : Reply} {p : ByteArray} (h : a.beside s = .answer 0 p) :
+    ∃ x y, a = .answer 0 x ∧ s = .answer 0 y ∧ GoogleSql.Analyzer.unpack p = some (x, y) := by
+  unfold Reply.beside at h
+  split at h
+  · split at h
+    · rename_i hs
+      cases h
+      exact ⟨_, _, rfl, rfl, GoogleSql.Analyzer.unpack_pack hs⟩
+    · cases h
+  all_goals (subst h; simp_all)
+
+/-- 題名: 受理された答えは、呼び出しへの答えそのものか、同じ識別名の、解析の答えと構文木の答えの対である
+
+構文木の答えが無い解析の答えと、同じ要求への構文木の答えが 2 つ以上ある解析の答えは、受理された答えにならない。
+
+変数:
+* `rs` — 呼び出しごとの答え
+* `r` — 要求ごとに戻した答えの 1 つ
+* `p` — その内容 -/
+theorem joined_from {rs : List Response} {r : Response} {p : ByteArray} (h : r ∈ joined rs) (hp : r.reply = .answer 0 p) :
+    (r ∈ rs ∧ afterTag? "meaning:" r.id = none ∧ afterTag? "syntax:" r.id = none) ∨
+      ∃ a s, ⟨meaningId r.id, .answer 0 a⟩ ∈ rs ∧ rs.filter (·.id = syntaxId r.id) = [⟨syntaxId r.id, .answer 0 s⟩] ∧ GoogleSql.Analyzer.unpack p = some (a, s) := by
+  obtain ⟨x, hx, h⟩ := List.mem_filterMap.1 h
+  split at h
+  · rename_i i hi
+    cases h
+    dsimp only at hp ⊢
+    cases hb : (syntaxReplies rs ∅)[i]? with
+    | none => rw [hb] at hp; cases hp
+    | some v =>
+      rw [hb, Option.elim_some] at hp
+      obtain ⟨n, w⟩ := x
+      cases afterTag_some hi
+      obtain ⟨a, b, h1, h2, h3⟩ := beside_ok hp
+      dsimp only at h1
+      subst h1 h2
+      exact .inr ⟨a, b, hx, ((syntaxReplies_one rs ∅ hb).resolve_left (by simp)).2, h3⟩
+  · rename_i hm
+    split at h
+    · cases h
+    · rename_i hs
+      cases h
+      exact .inl ⟨hx, hm, by simpa using hs⟩
 
 /-- What the shell hands over in every round.
 
@@ -337,7 +469,7 @@ def answerOf (ds : Descriptors) (responses : List Response) (node : String) (r :
     | .trap text =>
       stopFailed ("node " ++ node ++ ": the analyzer module trapped or exceeded a limit on a statement of this node (request " ++ r.id ++ "): " ++ text)
     | .answer 0 payload =>
-      match Proto.decode ds r.entry.responseType payload with
+      match r.entry.decode ds payload with
       | .ok m => .ok (some (m, payload))
       | .error e =>
         if e.kind = .tooDeep then stopUnsupported node nestingFeature nestingText
@@ -359,6 +491,42 @@ def encodeRequest (ds : Descriptors) (id : String) (entry : GoogleSql.Analyzer.E
   match Proto.encode ds m with
   | .ok b => .ok ⟨id, entry, b⟩
   | .error e => stopFailed ("request " ++ id ++ " cannot be encoded with the descriptor set: " ++ e)
+
+/-- **Both requests from one text.** The text whose syntax is asked for is the one the message about the meaning states, with `rest` behind it.
+
+意味: メッセージ `m` が述べる文の解析と、その文に `rest` を続けたものの構文木を求める要求。`rest` は、解析器が展開する関数の本体（`withBodies`）で、そのような関数が無ければ空。 -/
+def encodeAnalysis (ds : Descriptors) (id rest : String) (m : Msg) : M Request := match m.get? "sql_statement" with
+  | some [.str sql] => match Proto.encode ds m, Proto.encode ds (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings (sql ++ rest)) with
+    | .ok a, .ok s => if a.size < 256 ^ 8 then .ok ⟨id, .analyze, GoogleSql.Analyzer.pack a s⟩ else stopFailed ("request " ++ id ++ " is too long")
+    | .error e, _ | _, .error e => stopFailed ("request " ++ id ++ " cannot be encoded with the descriptor set: " ++ e)
+  | _ => stopFailed ("request " ++ id ++ " states no statement")
+
+/-- 題名: 解析の要求は、文の解析の呼び出しと、同じ文の構文木の呼び出しの、2 つに分かれる
+
+構文木を求める文字列は、解析を求めるメッセージが述べる文に、`rest` を続けたものである。
+
+変数:
+* `ds` — メッセージの型の一覧
+* `id` — 要求の識別名
+* `rest` — 文に続ける文字列
+* `m` — 解析を求めるメッセージ
+* `r` — 要求 -/
+theorem encodeAnalysis_ok {ds : Descriptors} {id rest : String} {m : Msg} {r : Request} (h : encodeAnalysis ds id rest m = .ok r) : r.id = id ∧ r.entry = .analyze ∧
+    ∃ sql a s, m.get? "sql_statement" = some [.str sql] ∧ Proto.encode ds m = .ok a ∧
+      Proto.encode ds (GoogleSql.Analyzer.scriptRequest GoogleSql.Analyzer.settings (sql ++ rest)) = .ok s ∧
+      r.calls = [⟨meaningId id, .analyze, a⟩, ⟨syntaxId id, .parseScript, s⟩] := by
+  unfold encodeAnalysis at h
+  split at h
+  · rename_i sql hq
+    split at h
+    · rename_i a s ha hs
+      split at h
+      · rename_i hz
+        cases h
+        exact ⟨rfl, rfl, sql, a, s, hq, ha, hs, by simp [Request.calls, GoogleSql.Analyzer.unpack_pack hz]⟩
+      · cases h
+    all_goals cases h
+  · cases h
 
 /-! ## Round A: the declared dependencies against what the SQL mentions -/
 
@@ -451,7 +619,19 @@ def checkBundle (sha : ByteArray → String) (i : StepInput) : M Unit :=
     else
       match Descriptors.ofFileDescriptorSet i.descriptor with
       | .error e => stopFailed ("the descriptor set cannot be read: " ++ e)
-      | .ok _ => .ok ()
+      | .ok ds => if ds.syntaxKinds = GoogleSql.Analyzer.pinnedKinds then .ok () else
+          stopFailed "the descriptor set handed over has other kinds of syntax nodes than this version of Flowtract was made for"
+
+/-- 題名: 検査を通った記述子では、構文木の種類と、名前や値を持ちうる項目が、`pinnedKinds` のとおりである
+
+変数:
+* `sha` — ハッシュの計算
+* `i` — 入力 -/
+theorem checkBundle_kinds {sha : ByteArray → String} {i : StepInput} (h : checkBundle sha i = .ok ()) :
+    ∃ ds, Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ds.syntaxKinds = GoogleSql.Analyzer.pinnedKinds := by
+  unfold checkBundle at h
+  repeat' split at h
+  all_goals first | (cases h; done) | exact ⟨_, ‹_›, ‹_›⟩
 
 /-- 意味: 宣言 `ages`（行が期限で消えるテーブルだけの並び）によるテーブル `t` の期限。`t` そのものの宣言が 1 つだけ当たれば、その期限。`t` を含む
 ワイルドカードテーブルの宣言が当たるときと、いくつも当たるときは、どの行も消えうる。どれも当たらなければ、消えない。
@@ -895,7 +1075,7 @@ theorem answerOf_some {ds : Descriptors} {responses : List Response} {node : Str
     {r : Request} {m : Msg} {payload : ByteArray} {say : String → String}
     (h : answerOf ds responses node r say = .ok (some (m, payload))) :
     ∃ resp, responses.find? (·.id == r.id) = some resp ∧ resp.reply = .answer 0 payload ∧
-      Proto.decode ds r.entry.responseType payload = .ok m := by
+      r.entry.decode ds payload = .ok m := by
   unfold answerOf at h
   split at h
   · cases h

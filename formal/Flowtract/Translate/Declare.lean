@@ -1044,6 +1044,19 @@ def ask (s : Analyzer.Settings) (tables : List Schema.Table) (cs : List Contract
        ("parse_location_record_type", [.enum "PARSE_LOCATION_RECORD_FULL_NODE_SCOPE"])])]),
      ("simple_catalog", [.msg cat]), ("sql_statement", [.str sql])])
 
+theorem ask_statement {s : Analyzer.Settings} {tables : List Schema.Table} {cs : List ContractDecl} {sql : String} {m : Msg} (h : ask s tables cs sql = .ok m) :
+    m.get? "sql_statement" = some [.str sql] := by
+  unfold ask at h
+  simp only [bind, Except.bind] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  cases h
+  rfl
+
 /-- What the analyzer does with the names is trusted.
 
 題名: どの要求も、型の別名のすべてを、その型として解析器に渡す
