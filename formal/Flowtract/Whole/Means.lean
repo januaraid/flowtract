@@ -131,6 +131,11 @@ def answers (k : Option String) (u : Nat) : GoogleSql.Core.World :=
 /-- 意味: モデルの名前が、その名前のノードの、どの文でも指しうること。文が 1 つのノードだけのパイプラインで使う。 -/
 def wholly (k : String) : String × (Mark → Prop) := (k, fun _ => True)
 
+/-- For a node of several statements each has a name of its own in the model (`T@1`, `T@2`, …), and `owner` gives the node. Which statement a name stands for is left open here: any that stood.
+
+意味: モデルの名前が、その名前の文を持つノード `owner k` の、どの文でも指しうること。文が 1 つのノードだけなら、`wholly` と同じになる。 -/
+def within (owner : String → String) (k : String) : String × (Mark → Prop) := (owner k, fun _ => True)
+
 /-- **Which statement gives a name of the model its moment.** For every record there is such a choice.
 
 意味: `speak` が、どの名前にも、この実行で行われた文を割り当てること。`places` は、モデルの名前ごとの、ノードと、その中の文の場所。その場所の文が行われたなら、その文を割り当てる。対象のビューの名前には、読む者を割り当てる。その場所の文が行われなければ、

@@ -35,29 +35,66 @@ def Relation : Option Thing → Prop
   | _ => False
 
 open Classical in
-/-- **Every name of the model can be given a moment**, for every record. -/
-theorem timed_some (S : Setup U) : ∃ f, { S with speak := f }.Timed Setup.wholly := by
+/-- **The moments that are wanted can be the moments of the names.** `g` is a partial choice: for some names of the model a moment at which a statement at the place of the name stood. A theorem that finds the moments of the names from the run (as those on scripts do) meets `Setup.Timed` here.
+
+It would fail if `g` named a moment at which nothing stood at the place, or a moment for the name of a view that the reader evaluates; both are hypotheses.
+
+題名: モデルの名前のいくつかに、その場所の文が行われた時刻を選べば、その選び方のとおりに、どの名前にも時点を決められる
+
+変数:
+* `S` — 1 回の実行と、その周り
+* `places` — モデルの名前ごとの、ノードと、その中の文の場所
+* `g` — 名前ごとの、選んだ時刻。「なし」は、選ばないこと -/
+theorem timed_of (S : Setup U) (places : String → String × (Mark → Prop)) (g : String → Option Nat) (hg : ∀ k u, g k = some u → S.StandsAt (some (places k).1) (places k).2 u) (hr : S.Viewed → g S.target = none) :
+    ∃ f, { S with speak := f }.Timed places ∧ ∀ k u, g k = some u → f k = (some (places k).1, u) := by
   let f : String → Option String × Nat := fun k =>
     if k = S.target ∧ S.Viewed then (none, S.read)
-    else if h : ∃ u, S.Stands (some k) u then (some k, h.choose)
+    else if h : ∃ u, g k = some u then (some (places k).1, h.choose)
+    else if h : ∃ u, S.StandsAt (some (places k).1) (places k).2 u then (some (places k).1, h.choose)
     else if h : ∃ x : Option String × Nat, S.Stands x.1 x.2 then h.choose else (none, 0)
-  refine ⟨f, fun k => ?_, fun h => ite_eq_left ⟨rfl, h⟩, fun k h1 h2 => ?_⟩
+  have wide : ∀ {k P u}, S.StandsAt (some k) P u → S.Stands (some k) u := fun ⟨c, x, i, h1, _, h3⟩ => ⟨c, x, i, h1, trivial, h3⟩
+  refine ⟨f, ⟨fun k => ?_, fun h => ite_eq_left ⟨rfl, h⟩, fun k h1 h2 => ?_⟩, fun k u h => ?_⟩
   · show S.Stands (f k).1 (f k).2 ∨ ∀ k' u, ¬ S.Stands k' u
     unfold f
     split
     · rename_i h; exact .inl ⟨h.2, rfl⟩
     · split
-      · rename_i h; exact .inl h.choose_spec
+      · rename_i h; exact .inl (wide (hg _ _ h.choose_spec))
       · split
-        · rename_i h; exact .inl h.choose_spec
-        · rename_i h; exact .inr fun k' u h' => h ⟨(k', u), h'⟩
-  · have h : ∃ u, S.Stands (some k) u := h2
-    have e : f k = (some k, h.choose) := by
-      unfold f
-      rw [ite_eq_right fun h => h1 h.1 h.2, dite_eq_left h]
-    show (f k).1 = some k ∧ S.Stands (some k) (f k).2
-    rw [e]
-    exact ⟨rfl, h.choose_spec⟩
+        · rename_i h; exact .inl (wide h.choose_spec)
+        · split
+          · rename_i h; exact .inl h.choose_spec
+          · rename_i h; exact .inr fun k' u h' => h ⟨(k', u), h'⟩
+  · have h : ∃ u, S.StandsAt (some (places k).1) (places k).2 u := h2
+    show (f k).1 = some (places k).1 ∧ S.StandsAt (some (places k).1) (places k).2 (f k).2
+    by_cases hc : ∃ u, g k = some u
+    · have e : f k = (some (places k).1, hc.choose) := by unfold f; rw [ite_eq_right fun h => h1 h.1 h.2, dite_eq_left hc]
+      rw [e]; exact ⟨rfl, hg _ _ hc.choose_spec⟩
+    · have e : f k = (some (places k).1, h.choose) := by unfold f; rw [ite_eq_right fun h => h1 h.1 h.2, dite_eq_right hc, dite_eq_left h]
+      rw [e]; exact ⟨rfl, h.choose_spec⟩
+  · have hc : ∃ u, g k = some u := ⟨u, h⟩
+    have h1 : ¬ (k = S.target ∧ S.Viewed) := fun ⟨e, h2⟩ => by rw [e, hr h2] at h; cases h
+    have e : f k = (some (places k).1, hc.choose) := by unfold f; rw [ite_eq_right h1, dite_eq_left hc]
+    rw [e, Option.some.inj (hc.choose_spec.symm.trans h)]
+
+/-- **Every name of the model can be given a moment**, for every record and every table of places. -/
+theorem timed_some (S : Setup U) (places : String → String × (Mark → Prop)) : ∃ f, { S with speak := f }.Timed places :=
+  let ⟨f, h, _⟩ := timed_of S places (fun _ => none) nofun fun _ => rfl
+  ⟨f, h⟩
+
+/-- Where the statement at the place of a name stood at one moment only, the name has that moment, whatever was chosen. So a place outside loops leaves nothing open.
+
+題名: 名前の場所の文が 1 つの時刻にだけ行われたなら、その名前の時点は、その時刻である
+
+変数:
+* `S` — 1 回の実行と、その周り
+* `places` — モデルの名前ごとの、ノードと、その中の文の場所
+* `k` — モデルの名前
+* `u` — その場所の文が行われた時刻 -/
+theorem Setup.Timed.only {S : Setup U} {places : String → String × (Mark → Prop)} (h : S.Timed places) {k : String} (hk : k = S.target → ¬ S.Viewed) {u : Nat} (hu : S.StandsAt (some (places k).1) (places k).2 u)
+    (one : ∀ v, S.StandsAt (some (places k).1) (places k).2 v → v = u) : S.speak k = (some (places k).1, u) :=
+  let ⟨h1, h2⟩ := h.node k hk ⟨u, hu⟩
+  Prod.ext h1 (one _ h2)
 
 /-- Something stands under every name at every moment, in a run of one node. -/
 theorem holds_some {s : Site} {look : Look} {n : Node} {r : Record} (hr : IsRun s look [n] r) (u : Nat) (x : Key) : ∃ h, r.Holds s u x h := by
@@ -117,7 +154,7 @@ theorem run_occurs (cs : List ContractDecl) {n : Node} (hn : n.after = []) (C : 
     rw [hn] at hk; cases hk)
   obtain ⟨u, hu⟩ := over_some hr
   obtain ⟨h, hh⟩ := Classical.axiomOfChoice (holds_some hr u)
-  obtain ⟨f, hf⟩ := timed_some ⟨look, [n], s, x, r, n.name, u, h, H, fun _ => (none, 0)⟩
+  obtain ⟨f, hf⟩ := timed_some ⟨look, [n], s, x, r, n.name, u, h, H, fun _ => (none, 0)⟩ Setup.wholly
   have hw' : ({ look := look, nodes := [n], site := s, nature := x, record := r, target := n.name, read := u, house := h, tables := H, speak := f } : Setup U).world = ⟨fun _ => C, F, X, fun _ => O⟩ := by
     unfold Setup.world Setup.answers
     congr

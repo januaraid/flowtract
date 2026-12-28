@@ -52,7 +52,8 @@ Definitions, each with a sentence for a person in the file:
 - `Course.stood` records which statement (job, act, place in the script with the round of a loop) stood at which number. `Code.Walk` (GoogleSql/Tree/Script/ReferenceStood.lean) is the script semantics with this record; `walk_run` proves that it permits the same ends. Premises, names and the
   clock are said of these moments only (`Setup.Stands`), and of the reader's moment where the target is a view.
 - `Setup.Names`: which content the author's table names mean: a plain name, a reading with a name of its own, a table before its update. The same name with two contents during a run: every choice is meant. A reading that did not happen says nothing.
-- `Setup.world`, `Setup.moment`: per name of the model the clock and answers of its own statement (`Setup.speak`). `Setup.Timed` takes a table from the names of the model to a node and the places in it (`Setup.wholly` for nodes of one statement). Open: this table for the versions of a node with several statements.
+- `Setup.world`, `Setup.moment`: per name of the model the clock and answers of its own statement (`Setup.speak`). `Setup.Timed` takes a table from the names of the model to a node and the places in it (`Setup.wholly` for nodes of one statement). For a node with several statements `Setup.within` lets a name mean any statement of its node, and
+  `timed_of` (Occurs.lean) turns the moments that a theorem on scripts finds into such a choice. Where the statement at a place stood once, the name has that moment (`Setup.Timed.only`). What is open: "Moments of a node with several statements" below.
 - `Sent`, `Spoken` (Sent.lean): from the JSON of the artifact to texts, from texts to acts. What `Spoken` believes an answer to say is a parameter (`Saying`); as long as it is `readAs`, Flowtract's own `Tree.read` stands in the trust. That the reading loses nothing is `Tree.read_determines`; that it gives each part the right meaning is not proved, and a relation that can be read without the function is still to be
   written. `Speech` reads a text behind the texts before it in the same job. `Heard` is what this run holds of the analyzer about such a text, one case per way of asking, with an answer per statement in it; there is at most one (`Heard.unique`). `Tells` says which acts such answers state, one case per form of statement.
   A `BEGIN ... END` without a handler is the sequence of the acts in it, so a view that a block makes needs no form of its own.
@@ -124,7 +125,24 @@ another environment is a run in which the departure happened.
 11. **What stands under the name of a node.** The report says for Dataform tables and logical views that nothing, a table or a logical view stands there (`Adapter.plainObjectsPremise`; not for nodes that are materialized views themselves), and for dbt views that a view stands there or the run is a full refresh (`Adapter.viewOverViewPremise`). `Setup.States` turns both into what stood
     at the start. No sentence covers dbt tables over a materialized view, an external table or a snapshot, nor dbt views over such an object in a full refresh. A materialized view as a node has no form in the claim (`Thing.other` has no content and no act makes it), so nothing is said of a pipeline that contains one. Way out: a `Thing` and an `Act` of its own.
 12. A ROLLBACK anywhere in a text makes the columns of every table of that text open. Way out: keep the columns with the saved state, as the rows are kept.
-### What an instance of `Writes` has to state
+### Moments of a node with several statements
+
+The theorems on scripts (`step_told_run`, `step_shown_run`) end with "there are moments for the names, which do not go back in the order of the statements (`Rising`), such that the run is one of the model". They do not say that the moment of a name is that of the statement which the name was made from. With
+`Setup.within` and `timed_of` the claim for such a node therefore reads: there is a choice of moments, each one of a statement of the node that stood, for which the stated assumptions give the postconditions.
+
+Nothing is lost by this where no postcondition and no assumption names a moment or a reading: neither changes with the choice. The report computes which ones name a moment (`namesMoment`, `momentsNamed`, and `momentsOpen` where it could not be read); names of readings are among the tables a statement names.
+Normal execution is asked for every choice, so it loses nothing either, except through an assumption that names one.
+
+Lost is, for a node with several statements only:
+
+1. A postcondition with the moment of the run (`now`). The report says that it is the start of the statement that makes the table. The claim gives it for the start of some statement of the node.
+2. A postcondition or an assumption with the moment of a named statement: the same.
+3. An assumption about a named reading (`raw.orders@ops.load/tmp(1/2)`). Its author confirms it for the content that statement found; the proof may have used it for the content another statement of the node found.
+
+So the general form is enough for the verifications of the first kind, and the exact place is needed for the other three. What it takes: the relation of the simulation (`Matched`) has to carry, beside the moment of a statement that was read, its place in the trail of `Code.Walk`, through every constructor and the lemmas for
+rounds, calls, texts and transactions. Until then a claim for a node with several statements has to say "names no moment and no reading" as a hypothesis, computed from the report, and must not pass over it in words.
+
+## What an instance of `Writes` has to state
 
 `Writes blind text m as w` (`Scripting`, Sent.lean): the syntax tree `m` of the job text and the answers `as` to its statements, in the order of the text (`ScriptHeard`), say that `w` stands at the places of the tree. `w.parts` gives the code at a place that is no block, handler, IF, CASE, RAISE or RETURN, `w.acts` the acts of
 an outermost statement that has no form in the memory of a script (views). It comes from what `Said/Told` and `Translate/Said` read; it is written there, against this list.
