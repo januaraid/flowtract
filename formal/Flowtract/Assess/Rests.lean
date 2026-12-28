@@ -49,7 +49,7 @@ open Flowtract.GoogleSql.Tree (DataLimit)
 * `states` — 実行の前の内容を持ち越すテーブル。在るなら期待する列を持つことが、目標の前提になる（`Translate.Delivered.states`）。
 * `openInputs` — 絞り込みの要求を満たすと分からない形で、パイプラインの作らないテーブルを読むか変えるノード（`Tree.openInputNote`）。
 * `statements` — 文について、それ以外に外で確かめることのあるノード（`Translate.Delivered.statementPremises`）。
-* `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`）。
+* `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`、`Tree.stampPremise`）。
 * `datetime` — 文字列で書いた DATETIME が、オプション `default_time_zone` の影響を受けないことを前提とするか（`Tree.datetimePremise`）。`SET @@time_zone` の後でもありうる。
 * `keys` — 行が宣言されたキーを守ることを、正常実行の証明が示さなければならないノード（`Translate.Delivered.keyed`）。
 * `earlier` — 閉包のどこかで、テーブルを過去の時点の内容で読むか（`Translate.versionPremise`）。 -/
@@ -87,7 +87,7 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     states := T.states.map (·.table)
     openInputs := ((T.statementPremises.filter fun p => GoogleSql.Tree.isOpenInput p.2).map (·.1)).eraseDups
     statements := ((T.statementPremises.filter fun p => !GoogleSql.Tree.isOpenInput p.2).map (·.1)).eraseDups
-    zone := T.readingPremises.contains GoogleSql.Tree.zonePremise
+    zone := T.readingPremises.contains GoogleSql.Tree.zonePremise || T.readingPremises.contains GoogleSql.Tree.stampPremise
     datetime := T.readingPremises.contains GoogleSql.Tree.datetimePremise
     keys := T.keyed
     earlier := T.readingPremises.contains Translate.versionPremise
@@ -293,10 +293,10 @@ theorem Rests.earlier_marked {cs : List Translate.ContractDecl} {T : Translate.D
   exact List.contains_iff_mem.2 h
 
 theorem Rests.zone_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
-    (h : GoogleSql.Tree.zonePremise ∈ T.readingPremises) : .zone ∈ (Rests.of cs T).marks := by
+    (h : GoogleSql.Tree.zonePremise ∈ T.readingPremises ∨ GoogleSql.Tree.stampPremise ∈ T.readingPremises) : .zone ∈ (Rests.of cs T).marks := by
   refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
-  show T.readingPremises.contains GoogleSql.Tree.zonePremise = true
-  exact List.contains_iff_mem.2 h
+  show (T.readingPremises.contains GoogleSql.Tree.zonePremise || T.readingPremises.contains GoogleSql.Tree.stampPremise) = true
+  simpa only [Bool.or_eq_true, List.contains_iff_mem] using h
 
 theorem Rests.datetime_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
     (h : GoogleSql.Tree.datetimePremise ∈ T.readingPremises) : .datetime ∈ (Rests.of cs T).marks := by
@@ -309,7 +309,7 @@ theorem Rests.datetime_marked {cs : List Translate.ContractDecl} {T : Translate.
 意味: 印が述べる、変換の前提の文。 -/
 def Mark.premises : Mark → List String
   | .laterRead => Translate.readingTexts
-  | .zone => [GoogleSql.Tree.zonePremise]
+  | .zone => [GoogleSql.Tree.zonePremise, GoogleSql.Tree.stampPremise]
   | .datetime => [GoogleSql.Tree.datetimePremise]
   | .earlier => [Translate.versionPremise]
   | _ => []
@@ -319,7 +319,10 @@ theorem Rests.premise_marked {cs : List Translate.ContractDecl} {T : Translate.D
   unfold Mark.premises at hp
   split at hp
   · exact Rests.laterRead_marked hp h
-  · exact Rests.zone_marked (List.mem_singleton.1 hp ▸ h)
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact Rests.zone_marked (.inl h)
+    · exact Rests.zone_marked (.inr h)
   · exact Rests.datetime_marked (List.mem_singleton.1 hp ▸ h)
   · exact Rests.earlier_marked (List.mem_singleton.1 hp ▸ h)
   · cases hp
