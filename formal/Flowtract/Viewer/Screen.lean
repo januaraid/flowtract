@@ -271,7 +271,7 @@ theorem unformalized_there (c : Ctx) (h : unformalized c.P ≠ []) :
 theorem premises_there (c : Ctx) (h : c.premiseRows.1 ≠ []) : Has c.projectPage (premiseTable c.premiseRows.1) :=
   overview_premises c h
 
-/-- 題名: 要件一覧には、プロジェクトのどの要件のページへのリンクもある
+/-- 題名: 差分だけに絞っていない要件一覧には、プロジェクトのどの要件のページへのリンクもある
 
 変数:
 * `P` — プロジェクト

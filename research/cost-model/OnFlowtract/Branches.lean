@@ -122,10 +122,10 @@ theorem before_at {hs : List (Cat × Txt)} {recK : RecK G hs} (hc : plainKind G 
       · exact before_at hc hW hK hM rest _ _ _ _ _ _ tab
 end
 
-theorem byRules_adds {μ : Tab G → Nat} {rec : Rec G} {scope : List Txt} {c : Cat} {cs : Txt} {r : Rule} {rs : List Rule} {hrs} {k m : Nat} (tab : Tab G)
+theorem byRules_adds {μ : Tab G → Nat} {rec : Rec G} {scope : List Txt} {c : Cat} {cs : Txt} {r : Rule} {rs : List Rule} {has} {hhas} {hrs} {k m : Nat} (tab : Tab G)
     (h1 : ∀ tab, μ (places rec r.holes scope (cs.drop r.head.length) tab).2 ≤ μ tab + k)
-    (h2 : ∀ hrs tab, μ (byRules rec scope c cs rs hrs tab).2 ≤ μ tab + m) :
-    μ (byRules rec scope c cs (r :: rs) hrs tab).2 ≤ μ tab + (k + m) := by
+    (h2 : ∀ hrs tab, μ (byRules rec scope c cs has hhas rs hrs tab).2 ≤ μ tab + m) :
+    μ (byRules rec scope c cs has hhas (r :: rs) hrs tab).2 ≤ μ tab + (k + m) := by
   unfold byRules
   refine Nat.le_trans (h2 _ _) ?_
   split
@@ -165,12 +165,12 @@ theorem list_linear (ix : Index G) {μ : Tab G → Nat} {B : Nat → Nat} {one m
         have := hB i j
         rw [show i + j + 1 = cs.length by simp at h; omega] at this
         simp at h ⊢; omega
-    rcases parse_table ix fuel scope .branches cs tab with e | ⟨-, rs, hrs, f, e, hsub⟩ <;> rw [e]
+    rcases parse_table ix fuel scope .branches cs tab with e | ⟨-, has, hhas, rs, hrs, f, e, hsub⟩ <;> rw [e]
     · exact Nat.le_add_right _ _
     refine Nat.le_trans (hins _ _) ?_
     rw [hrules] at hsub
-    suffices h : μ (byRules (parse ix fuel) scope .branches cs rs hrs tab).2 ≤ μ tab + (B cs.length + cs.length) by simp only; omega
-    have tail : ∀ {rs}, rs.Sublist [more] → ∀ hrs tab, μ (byRules (parse ix fuel) scope .branches cs rs hrs tab).2 ≤
+    suffices h : μ (byRules (parse ix fuel) scope .branches cs has hhas rs hrs tab).2 ≤ μ tab + (B cs.length + cs.length) by simp only; omega
+    have tail : ∀ {rs}, rs.Sublist [more] → ∀ hrs tab, μ (byRules (parse ix fuel) scope .branches cs has hhas rs hrs tab).2 ≤
         μ tab + if through cs 0 (0, .out) then 0 else B cs.length + cs.length := by
       intro rs h hrs tab
       cases h with

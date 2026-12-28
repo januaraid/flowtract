@@ -56,27 +56,31 @@ theorem places_keeps (hW : Keeps P n rec) : ∀ hs : List (Cat × Txt), KeepsK P
   | (_, _) :: hs, _, _, _, hn, h => splits_keeps hW (places_keeps hW hs) hn _ _ _ _ _ _ _ _ h
 
 theorem byRules_keeps (hW : Keeps P n rec) {scope : List Txt} {c : Cat} {cs : Txt} (hn : cs.length ≤ n) :
-    ∀ (rs : List Rule) (hrs) (tab : Tab G), P tab → P (byRules rec scope c cs rs hrs tab).2
-  | [], _, _, h => h
-  | r :: rs, _, tab, h => by
+    ∀ (has) (hhas) (rs : List Rule) (hrs) (tab : Tab G), P tab → P (byRules rec scope c cs has hhas rs hrs tab).2
+  | _, _, [], _, _, h => h
+  | has, hhas, r :: rs, _, tab, h => by
     unfold byRules
-    refine byRules_keeps hW hn rs _ _ ?_
+    refine byRules_keeps hW hn has hhas rs _ _ ?_
     split
     · exact places_keeps hW r.holes _ _ _ (by rw [List.length_drop]; omega) h
     · exact h
 end
 
+-- the key of an entry is compared by its own equality
+deriving instance ReflBEq, LawfulBEq for Key
+
 /-- What `parse` does to the table: nothing, or it applies the rules while the limit is not reached and enters one part. -/
 theorem parse_table (ix : Index G) (fuel : Nat) (scope : List Txt) (c : Cat) (cs : Txt) (tab : Tab G) :
-    (parse ix (fuel + 1) scope c cs tab).2 = tab ∨ tab.work ≤ workLimit ∧ ∃ rs hrs f,
-      (parse ix (fuel + 1) scope c cs tab).2 = (byRules (parse ix fuel) scope c cs rs hrs tab).2.insert ⟨scope, c, cs, f⟩ ∧
+    (parse ix (fuel + 1) scope c cs tab).2 = tab ∨ tab.work ≤ workLimit ∧ ∃ has hhas rs hrs f,
+      (parse ix (fuel + 1) scope c cs tab).2 = (byRules (parse ix fuel) scope c cs has hhas rs hrs tab).2.insert ⟨scope, c, cs, f⟩ ∧
       rs.Sublist (G.rules.filter (·.cat == c)) := by
   rw [parse]
   split
   · exact .inl rfl
   · split
     · exact .inl rfl
-    next h => exact .inr ⟨Nat.le_of_not_gt h, (ix.get c cs.getLast?).1, fun r hr => by
+    next h => exact .inr ⟨Nat.le_of_not_gt h, (Std.HashSet.ofList (pairs cs)).contains, fun q hq => by simpa [Std.HashSet.contains_ofList] using hq,
+      (ix.get c cs.getLast?).1, fun r hr => by
         have hr := (ix.get c cs.getLast?).2 ▸ hr
         simp only [writers, List.mem_filter, Bool.and_eq_true, beq_iff_eq] at hr
         exact ⟨hr.1, hr.2.1⟩, _, rfl, by
@@ -90,9 +94,9 @@ theorem parse_work (ix : Index G) (n : Nat) : ∀ fuel : Nat,
   | 0, _, _, _, _, _, h => h
   | fuel + 1, scope, c, cs, tab, hn, h => by
     dsimp only at h ⊢
-    rcases parse_table ix fuel scope c cs tab with e | ⟨hw, rs, hrs, f, e, -⟩ <;> rw [e]
+    rcases parse_table ix fuel scope c cs tab with e | ⟨hw, has, hhas, rs, hrs, f, e, -⟩ <;> rw [e]
     · exact h
-    · have := byRules_keeps (parse_work ix n fuel) (scope := scope) hn rs hrs tab (Nat.le_trans hw (Nat.le_add_right _ _))
+    · have := byRules_keeps (parse_work ix n fuel) (scope := scope) hn has hhas rs hrs tab (Nat.le_trans hw (Nat.le_add_right _ _))
       simp only [Tab.insert, Nat.succ_mul] at this ⊢
       omega
 
@@ -100,11 +104,11 @@ theorem parse_counted (ix : Index G) (n : Nat) : ∀ fuel : Nat, Keeps (fun tab 
   | 0, _, _, _, _, _, h => h
   | fuel + 1, scope, c, cs, tab, hn, h => by
     dsimp only at h ⊢
-    rcases parse_table ix fuel scope c cs tab with e | ⟨hw, rs, hrs, f, e, -⟩ <;> rw [e]
+    rcases parse_table ix fuel scope c cs tab with e | ⟨hw, has, hhas, rs, hrs, f, e, -⟩ <;> rw [e]
     · exact h
-    · have := byRules_keeps (parse_counted ix n fuel) (scope := scope) hn rs hrs tab h
-      have h2 := Std.HashMap.size_insert_le (m := (byRules (parse ix fuel) scope c cs rs hrs tab).2.map)
-        (k := (scope, c, cs)) (v := ⟨scope, c, cs, f⟩)
+    · have := byRules_keeps (parse_counted ix n fuel) (scope := scope) hn has hhas rs hrs tab h
+      have h2 := Std.HashMap.size_insert_le (m := (byRules (parse ix fuel) scope c cs has hhas rs hrs tab).2.map)
+        (k := ⟨scope, c, cs⟩) (v := ⟨scope, c, cs, f⟩)
       simp only [Tab.insert] at this ⊢
       omega
 

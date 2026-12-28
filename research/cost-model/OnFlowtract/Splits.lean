@@ -60,7 +60,7 @@ def RecKAdds (μ : Tab G → Nat) (n K : Nat) {hs : List (Cat × Txt)} (recK : R
 
 /-- When a place is tried at all. -/
 def Tried (hs : List (Cat × Txt)) (after rest : Txt) (pr : Bool) : Prop :=
-  pr = true ∧ after <+: rest ∧ (hs = [] → after.length = rest.length)
+  pr = true ∧ after <+: rest ∧ (hs = [] → rest.drop after.length = [])
 
 section
 variable {rec : Rec G} {hs : List (Cat × Txt)} {recK : RecK G hs} {c : Cat} {after : Txt} {scope : List Txt} {cs : Txt}
