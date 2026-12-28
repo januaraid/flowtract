@@ -426,7 +426,7 @@ theorem split_blame (e : Content) (x : String) (h : x ∈ (split e).defective.ma
 def defectiveReport (contracts : List Translate.ContractDecl) (metadata : Std.HashMap String Schema.Table) (x : RawNode × Defect × List Defect) : NodeReport :=
   let n := x.1
   let own := (x.2.1 :: x.2.2).map fun d =>
-    (⟨.matter d.1, none, .artifact, d.2 ++ "; the queries of this node were not analysed"⟩ : Obstacle)
+    (⟨.matter d.1, none, .artifact, d.2 ++ "; the queries of this node were not analysed", []⟩ : Obstacle)
   let parts := (partsOf n).map fun q => unanalysed (Tokens.made (n.runs.sqls.map (·.2))) contracts q.1 q.2 [] []
   { name := n.name, sort := NodeSort.of n.kind, kind := Adapter.kindName n.kind, deps := n.declaredDeps, parts
     own := own ++ (artifactObstacles n).filter fun o => !own.any (·.feature == o.feature)

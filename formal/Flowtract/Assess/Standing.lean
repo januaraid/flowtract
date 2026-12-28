@@ -71,7 +71,7 @@ def Standing.text : Standing → String
   | .outside => "outside the range: a feature this version does not support was found (information can be missing besides)"
   | .missingInformation => Class.undetermined.name ++ " yet, because information is missing: the columns of an input table, the declaration of a table the SQL reads, or a compile result of dbt; no unsupported feature was found so far"
   | .undetermined => Class.undetermined.name ++ ": the SQL could not be analysed or not be examined as a whole, and no missing information was found; no unsupported feature was found so far"
-  | .defective => "not judged: the compiled project has a defect there"
+  | .defective => "not judged: the compiled project has a defect there, or a query that fails in a run without its table"
 
 /-- 意味: 位置づけが `s` である対象の数。 -/
 def standingCount (ts : List TargetReport) (s : Standing) : Nat :=

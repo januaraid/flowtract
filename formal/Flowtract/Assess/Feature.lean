@@ -124,8 +124,20 @@ inductive Matter where
   | defectiveDependency
   /-- An operation makes a declared input table with other columns than are declared. -/
   | wrongDeclaration
-  /-- The SQL reads a table that is not among the declared dependencies, or its own table. -/
+  /-- The SQL reads a table that is not among the declared dependencies, and none of the following says why. -/
   | dependencies
+  /-- The SQL reads a table that the project makes only after the node. -/
+  | previousRead
+  /-- The SQL reads a table of the project, and no declared order says which of the two nodes runs first. -/
+  | unorderedRead
+  /-- The query that creates a table reads it, and an earlier statement of the node makes it. -/
+  | ownTableMade
+  /-- The table of the node is read before anything is seen to make it. -/
+  | ownTableAbsent
+  /-- The table of the node is read, and what the artifact shows does not tell whether something makes it first. -/
+  | ownTableUnsure
+  /-- The SQL reads a view in which BigQuery describes tables or jobs. -/
+  | metadataView
   /-- The kind of the node has no meaning in the model. -/
   | nodeKind
   /-- The incremental update of a node could not be converted. -/
@@ -179,7 +191,7 @@ namespace Matter
 def all : List Matter :=
   [.missingSchema, .unknownTable, .upstreamColumns, .missingCompileResult, .missingSql, .rejected,
     .duplicateNode, .undeclaredDependency, .nodeAndSource, .updateDeclaration, .dependencyCycle, .defectiveDependency, .wrongDeclaration,
-    .dependencies, .nodeKind, .incrementalUpdate, .surroundingSql, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
+    .dependencies, .previousRead, .unorderedRead, .ownTableMade, .ownTableAbsent, .ownTableUnsure, .metadataView, .nodeKind, .incrementalUpdate, .surroundingSql, .updateMethod, .artifact, .unknownType, .conversion, .unusableInput,
     .missingContract, .contractMismatch, .declaration, .externalTableColumns, .spelling, .constantForm,
     .typeOperation, .outputColumn, .nesting, .size, .statement, .safeCall, .microbatch, .notExamined, .toolFailure]
 
@@ -198,6 +210,12 @@ def name : Matter → String
   | .defectiveDependency => "dependency on a node with a defect"
   | .wrongDeclaration => "declared columns that differ from those an operation makes"
   | .dependencies => "table read without a declared dependency"
+  | .previousRead => "read of a table that the project makes only after the node"
+  | .unorderedRead => "read of a table of the project without a declared order"
+  | .ownTableMade => "creation query that reads its own table after an earlier statement made it"
+  | .ownTableAbsent => "read of the node's own table that nothing is seen to make first"
+  | .ownTableUnsure => "read of the node's own table that something else may make first"
+  | .metadataView => "view in which BigQuery describes tables or jobs (INFORMATION_SCHEMA)"
   | .nodeKind => "kind of node without a formal meaning"
   | .incrementalUpdate => "incremental update"
   | .surroundingSql => "SQL sent before or after the query, or a column declared NOT NULL"

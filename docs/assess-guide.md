@@ -156,6 +156,20 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `defective input` | コンパイル成果物の、そのノードに欠陥がある（SQL が空、宣言に無い依存先、名前の重複、依存の循環など）か、そのようなノードに依存している。または、宣言された入力テーブルを、プロジェクトの操作が、宣言と違う列で作る | プロジェクトを直し、コンパイルし直す。宣言が違うときは、操作の詳細に並ぶ 2 つの列の一覧を見て、宣言を直す。対応範囲の問題ではない |
 | `cannot be determined` | 情報が足りないか、解析できなかった | 足りないもの（スキーマ、コンパイル結果）を補い、もう一度診断する |
 
+**依存先に宣言されていないテーブルを読むとき。** SQL が読むのに、ノードの依存先に無いテーブルは、何であるかを分けて示す。間のノードを通して必ず先に作られるテーブルと、宣言されたソースは、宣言が無くても読めるので、妨げにならない。
+
+| 出力の語（`feature`） | 意味 | 次にすること |
+|---|---|---|
+| `read of a table that the project makes only after the node` | 読むテーブルは、このノードの後に作られる。見えるのは、前回までの実行の行である | 意図したことかを確かめる。まだ対応していない |
+| `read of a table of the project without a declared order` | どちらが先に実行されるかが決まっていない。読む行が、実行ごとに違いうる | 同じ実行の行を読むつもりなら、依存を宣言する（`ref`） |
+| `creation query that reads its own table after an earlier statement made it` | 同じノードの前の文がテーブルを作ってから、クエリが読む。SQL の誤りではない | 対応を待つか、書き方を変える |
+| `read of the node's own table that nothing is seen to make first` | テーブルの無い実行では、必ず失敗する。テーブルが在るかどうかは、成果物からは分からない | 更新のときだけ読むつもりなら、読む部分を `${when(incremental(), …)}` か `is_incremental()` の中に入れる。全件更新でも前の行を残すつもりなら、そうせずに、クエリの前に `CREATE TABLE IF NOT EXISTS` を置く |
+| `read of the node's own table that something else may make first` | ほかのノードの文、`CALL`、`IF` などが、先に作るかもしれない。候補を文に挙げる | テーブルの無いどの実行でも、候補のどれかが作るかを確かめる |
+| `view in which BigQuery describes tables or jobs (INFORMATION_SCHEMA)` | 行は、BigQuery が何を実行したかで決まる。Flowtract は、その行を導かない | 列を付けてソースとして宣言すれば、外部の入力として扱える |
+| `table that is neither a node nor a declared source` | 宣言がどこにも無い。似た名前がプロジェクトに在れば、文に挙げる | 名前の書き違いかを確かめ、違えばソースとして宣言する |
+
+自分自身を依存先に宣言することは、直し方にならない。Dataform も dbt も受け付けない。
+
 **何に頼るか。** 「範囲内」の対象には、証明が何に頼ることになるかが印として付く。文字の出力では、対象の行に `not unconditional: see below` と書かれ、続く行に中身が並ぶ（最終テーブルは初めの一覧、途中のテーブルはノードの一覧 `Nodes`）。JSON では `restsOn` である（変換されなかった対象では `null`）。どれも、その対象についての変換の結果から取り出したものである。どの対象にも当てはまる前提（外部入力テーブルが宣言のとおりであること、SQL が BigQuery で有効であること、読み取りの前提。JSON の `outsidePremises` と `warnings`）には、印が付かない。印の無い前提のうち、一部のテーブルにだけ当たるもの（既定の照合順序が設定されていないことなど）は、文字の出力では終わり近くの `for some of the tables within the range` の見出しの下に、何についてのものか、テーブルの数、文の初めの一文が並ぶ。JSON の `premisesOfTables` には、文の全体とテーブルの名前がある。`translate` が述べる前提は、このどれかに必ず現れる。`verify` だけが求める前提（行と値を隠す設定、実行中の入力の変化）は、診断には出ない。前提の文の全体は、`translate` と `verify` が述べる。
 
 | 印 | 意味 |

@@ -57,7 +57,7 @@ def refusal? (kind : String) (o : Obstacle) : Option Refusal :=
 theorem refused_marked (n : Adapter.RawNode) (r : Never) (value : String) (hr : r ∈ nevers) (hm : Adapter.missingResultKind n.kind = false)
     (h : r.on value ∈ n.unsupported) (hk : r.kinds = [] ∨ Adapter.kindName n.kind ∈ r.kinds) :
     ∃ o ∈ artifactObstacles n, o.detail = r.reason ++ ": " ++ value ∧ (refusal? (Adapter.kindName n.kind) o).isSome = true := by
-  refine ⟨⟨Feature.ofSetting r.reason, none, .artifact, r.reason ++ ": " ++ value⟩, List.mem_append_left _ (List.mem_append_left _ ?_), rfl, ?_⟩
+  refine ⟨⟨Feature.ofSetting r.reason, none, .artifact, r.reason ++ ": " ++ value, []⟩, List.mem_append_left _ (List.mem_append_left _ ?_), rfl, ?_⟩
   · rw [hm]
     exact List.mem_map.2 ⟨_, (n.mem_reasons _).2 h, rfl⟩
   · simp only [refusal?, Option.isSome_map, List.find?_isSome]

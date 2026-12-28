@@ -328,7 +328,11 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                     nodeMetadata
                     collecting := i.collects
                     graph := { nodes := content.nodes.map (Adapter.RawNode.toNode (fun _ => []) fun _ => "")
-                               sources := content.sources } }
+                               sources := content.sources }
+                    sights := .of content.nodes content.sources
+                    writers := reading.writers
+                    mentions := .ofList (content.nodes.map fun n =>
+                      (n.name, (n.callers.flatMap (Adapter.namedIn fun t => t != n.name && !n.declaredDeps.contains t && shared.nodes.isNode t)).eraseDups)) }
                 let done (names : List String) (defective : List (RawNode × Defect × List Defect))
                     (target : Option String)
                     (covers : ∀ n ∈ all.nodes, (∀ t, target = some t → n.name ∈ reachableNodes given all t) →
@@ -406,7 +410,7 @@ def closureBelow (shown : String → String) (reports : Std.HashMap String NodeR
   C.flatMap fun x =>
     match reports[x]? with
     | some r => r.obstacles.map (shown x, ·)
-    | none => [(shown x, ⟨.matter .toolFailure, none, .artifact, "the node was not diagnosed"⟩)]
+    | none => [(shown x, ⟨.matter .toolFailure, none, .artifact, "the node was not diagnosed", []⟩)]
 
 /-- 意味: 閉包 `C` のノードの妨げ `below` のうち、契約が無いことによるもので、呼ぶ手続きを閉包のノードが作るものについて、契約では除けないことを述べる妨げ（`procedureElsewhere`）。
 呼ぶノードが、作るノードを待たないときに、対象ごとに決まる。 -/
@@ -432,7 +436,7 @@ def tryTarget {sha : ByteArray → String} (b : Base sha) (once : Option (Conver
     | .ok (_, _, T) =>
       if asAsked asked T.exchanges then (some (Rests.of b.project.contracts T), [])
       else (none, [⟨.matter .toolFailure, none, .conversion,
-        "the conversion of this target asks the analyzer something else than the diagnosis asked"⟩])
+        "the conversion of this target asks the analyzer something else than the diagnosis asked", []⟩])
     | .error s => (none, [ofStop none s])
 
 theorem tryTarget_some {sha : ByteArray → String} {b : Base sha} {once : Option (Converted sha b.shared)} {asked : Std.HashMap String String}
@@ -460,7 +464,7 @@ def judgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Convert
     (n : RawNode) : TargetReport :=
   let artifact := b.reading.unsupported.map fun u =>
     (⟨if u.2.1 = "node kind" then .matter .nodeKind else Feature.ofSetting u.2.1, none, .artifact,
-      (if u.1 = "" then "" else u.1 ++ ": ") ++ u.2.1 ++ " = " ++ u.2.2⟩ : Obstacle)
+      (if u.1 = "" then "" else u.1 ++ ": ") ++ u.2.1 ++ " = " ++ u.2.2, []⟩ : Obstacle)
   match targetClosure b.shared.nodes b.shared.order n.name with
   | none =>
     -- the target has a defect, or depends on a node with one: whatever can be reached is reported

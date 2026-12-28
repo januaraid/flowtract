@@ -74,6 +74,7 @@ import Flowtract.Words.Parts.TreeMeaning
 import Flowtract.Words.Parts.Viewrows
 import Flowtract.Words.Parts.TreeParts
 import Flowtract.Words.Parts.WindowsJson
+import Flowtract.Words.Parts.Assess
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc
