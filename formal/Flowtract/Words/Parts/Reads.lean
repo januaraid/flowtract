@@ -61,6 +61,13 @@ reading_names Flowtract.GoogleSql.Tree.Scope.createOf_not_variable : "s" => "ス
 reading_names Flowtract.GoogleSql.Tree.Scope.varTable_isVariable : "s" => "スコープ", "n" => "変数の名前", "node" => "文の場所"
 reading_names Flowtract.Verify.readings_legitimate : "T" => "変換", "cs" => "契約の一覧", "t" => "入力テーブル", "sha" => "SHA256の関数", "si" => "渡されたもの"
 reading_phrase rdNamedInput (xs : List Translate.InputNames) (ts : List String) (o : PremiseOrigin) (n : String) : "読み取りの名前{xs}のもとで、出どころ{o}の前提の宣言{ts}の中の名前{n}が指す入力テーブル（作成者の前提で、名前に誤りがあれば値なし）" := Verify.inputOf xs o ts n
+reading_phrase rdWrittenBefore (xs : List Translate.InputNames) (n : String) : "読み取りの名前{xs}のもとで、名前{n}の指しうる読み取りごとの、文の場所と、同じ実行の文がその前にそのテーブルに書いたことの一覧" := Translate.writtenBefore xs n
+reading_phrase rdWrittenFirst (w : Translate.WrittenInRun) : "{w}で、読む前に、同じ実行の文が書いているかどうか"
+  note "同じノードの文、読むノードが待つほかのノードの文、どのモデルよりも先に動くフックを数える。" := w.before
+reading_phrase rdDeclaredFault (xs : List Translate.InputNames) (ts : List String) : "読み取りの名前{xs}のもとで、作成者の前提の宣言{ts}にある、最初の誤り（無ければ値なし）"
+  note "どの読み取りかの決まらない名前、読み取りでない名前、同じ実行の文が先に書いたテーブルの読み取りの名前。" := Verify.declaredFault? xs ts
+reading_names Flowtract.Verify.declared_before_writes : "inputs" => "読み取りの名前", "declared" => "前提の宣言", "n" => "宣言する名前", "w" => "読み取りの場所"
+reading_names Flowtract.Verify.verified_before_writes : "i" => "検証の入力", "L" => "プロジェクトの定義", "a" => "前提", "d" => "前提の定義", "t" => "宣言する名前", "w" => "読み取りの場所"
 reading_phrase rdNameFaults (i : Verify.Input) : "{i}の要件体系の前提のうち、宣言する名前に誤りのあるものと、その誤りの一覧" := Verify.nameFaults i
 reading_phrase rdLookedFaults (i : Verify.Input) : "{i}の要件体系の文のうち、内容を引くテーブルの名前に誤りのあるものと、その誤りの一覧" := Verify.lookedFaults i
 reading_phrase rdHeldNames (i : Verify.Input) : "{i}の証明目標のデータベースが内容を定める名前（入力とその読み取り、実行の前の状態）の一覧" := Verify.heldNames i

@@ -404,7 +404,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
     | query hq _ => rw [← hS]; exact ⟨_, .query (.inl hq) rfl, fun _ e => (by cases e), fun T _ => .query⟩
     | view _ hk => rw [← hS]; exact ⟨_, .query (.inr (.inl hk)) rfl, fun _ e => (by cases e), fun T _ => .query⟩
     | outer _ hk _ ht hjobs hp => rw [← hS]; exact ⟨_, .query (.inr (.inr ⟨hk, _, _, _, _, ht, hjobs, hp, rfl, by simp [GoogleSql.Tree.ObjectKind.said]⟩)) rfl, fun _ e => (by cases e), fun T _ => .query⟩
-    | @shown _ _ s _ _ _ _ hk _ ht hjobs hp hv => rw [← hS]; exact ⟨_, .query (.inr (.inr (shown_makes hk ht hjobs hp hv))) rfl, fun _ e => (by cases e), fun T _ => .query⟩
+    | @shown _ _ _ s _ _ _ _ hk _ ht hjobs hp hv => rw [← hS]; exact ⟨_, .query (.inr (.inr (shown_makes hk ht hjobs hp hv))) rfl, fun _ e => (by cases e), fun T _ => .query⟩
     | script | update | operation | keeps => cases hS
   | cached s => exact ⟨_, .cached rfl, fun _ e => (by cases e), fun T _ => .query⟩
   | script ns outs =>

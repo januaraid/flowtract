@@ -187,6 +187,8 @@ theorem waits_shownStep (ages D moved ts x start cs s ex) : AsksOpen rs (shownSt
       · split
         · split
           · exact waits_error _
+          split
+          · exact waits_error _
           · refine waits_bind fun _ _ => ?_
             split
             · split

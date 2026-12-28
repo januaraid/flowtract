@@ -1398,7 +1398,7 @@ def writesInput (d : Translate.Delivered) (t : String) : Bool :=
 /-- **The moments an assumption about a table can be about.**
 
 意味: 行についての前提が述べうる時点。`beforeRun` は、実行の文がまだ書いていない時点（実行の前からある行）、`afterWrite` は、同じ実行のより前の文が書いた後、`perhaps` は、プロジェクトのほかの要素が
-書いた後か前かが分からない時点、`version` は、書いた後か、そうかもしれない時点に、過去の版を読むこと。 -/
+書いた後か前かが分からない時点、`version` は、ほかの要素が書いた後かもしれない時点に、過去の版を読むこと。`afterWrite` についての前提は受け付けない（`NameFault.written`）。 -/
 inductive RowsAt where
   | beforeRun
   | afterWrite
@@ -1412,7 +1412,7 @@ def readsAt (d : Translate.Delivered) (t : String) : List (RowsAt × String) :=
   match Translate.writtenBefore d.readings t with
   | [] => [(.beforeRun, "")]
   | ws => (ws.map fun w =>
-      (if w.2.before || w.2.open? then if GoogleSql.Tree.current v != v then .version else if w.2.before then .afterWrite else .perhaps else .beforeRun, w.1)).eraseDups
+      (if w.2.before then .afterWrite else if w.2.open? then if GoogleSql.Tree.current v != v then .version else .perhaps else .beforeRun, w.1)).eraseDups
 
 /-- 意味: `readsAt` の時点だけ。 -/
 def rowsAt (d : Translate.Delivered) (t : String) : List RowsAt := ((readsAt d t).map (·.1)).eraseDups

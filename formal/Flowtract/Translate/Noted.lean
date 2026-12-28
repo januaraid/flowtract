@@ -453,6 +453,8 @@ theorem shownStep_holds {ages : List Schema.Table} {D : GoogleSql.Tree.Decls} {m
       · split at h
         · split at h
           · cases h
+          split at h
+          · cases h
           · obtain ⟨_, hp, h⟩ := bind_ok h
             split at h
             · split at h

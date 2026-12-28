@@ -355,7 +355,7 @@ theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .vie
   文が、テンポラリでないテーブルとして作るか、変えるか、消すテーブルは、宣言した自分のテーブルか、`ws` のものである。
 * `outer` — 外部テーブルを作る操作。文の並びには、ほかに実行するものが残らない。処理は、外部テーブルの名前を持つ、ファイルの行の入力テーブル（`filesTable`）を
   読む問い合わせで、読む文ごとに計算する。
-* `shown` — ビューを作る操作。文の並びに残るのは、ビューの問い合わせだけである。処理は、ビューのノード（`view`）と同じ形になる。
+* `shown` — ビューを作る操作。文の並びに残るのは、ビューの問い合わせだけである。`q` は、読んだ文にある、その問い合わせ（`GoogleSql.Tree.loneQuery?`）。処理は、ビューのノード（`view`）と同じ形になる。
 * `keeps` — 自分のテーブルの前の内容を持ち越す操作。テーブルが無いときの文の並びも、在るときの文の並びも、操作の同じ SQL から来る。`own` は、
   テーブルが無いときの文が残すテーブルで、在るときの文は、そのテーブルが在るものとして読む。全件更新は無い。`fading` は、文が分割の期限を設定したテーブルを
   すべて含み、自分のテーブルがそこにあれば、どの行も消えうるものとする（`fadingNode`）。 -/
@@ -385,10 +385,11 @@ inductive Origin (snap : Bool) (desk : String → Desk) (declared tables : List 
   | outer {texts s written parts named there cols} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts [] s → s.present = [⟨n.name, .files written parts named, there⟩] → filesColumns declared n.name written parts = .ok cols →
       Origin snap desk declared tables moved n sql (.single true (filesQuery n.name (withFileName n.name named cols)))
-  | shown {texts cs s c ms t} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
+  | shown {texts cs s c ms t q} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s → s.present.map (·.name) = [n.name] → s.viewNames ≠ [] →
       GoogleSql.Tree.Script.tables [] (startOf n moved tables).names n.name (operationCommands (agesOf declared) n tables s.fading (cs ++ s.lastChecks (n.lateOn []))) = .ok ([c], ms, t) →
       c.name = n.name → c.gate = none → filesOf? n.name (.single true c.stmt) = none → (∀ w ∈ GoogleSql.Tree.Script.outside [] cs, w = n.name) →
+      GoogleSql.Tree.loneQuery? (expiring tables) (startOf n moved tables).names.there (cs ++ s.lastChecks (n.lateOn [])) = some q →
         Origin snap desk declared tables moved n sql (stageOf snap .view c.stmt)
   | keeps {texts fading c s own u s'} : queryOnly n = false → n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       (createScript (fadingNode fading n) (startOf n moved tables) texts).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true →
@@ -902,6 +903,10 @@ theorem shownStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {move
         · split at h
           · cases h
           · rename_i c hg
+            split at h
+            · cases h
+            rename_i hl
+            obtain ⟨q0, hl⟩ := Option.ne_none_iff_exists'.1 (fun e => hl (Option.isNone_iff_eq_none.2 e))
             obtain ⟨_, -, h⟩ := bind_ok h
             have h : ∃ q, scripted sha moved tables x (.single true c.stmt) [(D, [c])] (operationPremise :: s.notes) ex' q [] [s] = .ok (.done d cols ex) := by
               split at h
@@ -916,7 +921,7 @@ theorem shownStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {move
             obtain ⟨hg, hf⟩ := not_or.1 hg
             have hg := not_or.1 hg
             exact ⟨e1, e2, e3, e4 ▸ .shown hq hk hi hc hj (Classical.not_not.1 (not_or.1 hn).1) hv h2 (Classical.not_not.1 hg.1) (Classical.not_not.1 hg.2) (by simpa using hf)
-              (fun w hw => by simp only [Bool.or_eq_true, not_or, List.any_eq_true, not_exists, not_and] at ho; simpa using ho.2 w hw), e5⟩
+              (fun w hw => by simp only [Bool.or_eq_true, not_or, List.any_eq_true, not_exists, not_and] at ho; simpa using ho.2 w hw) hl, e5⟩
         · cases h
 
 theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {a : Around} {x : Mentioned} {tables : List Schema.Table}
@@ -1202,9 +1207,9 @@ theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} 
   | view hq hk hi ho' =>
     rw [Done.atReading_source hs hk]
     exact .view (snap := true) hq hk hi ho'
-  | shown hq hk hi hc hj hn hw ht e1 e2 e3 e4 =>
+  | shown hq hk hi hc hj hn hw ht e1 e2 e3 e4 e5 =>
     rw [Done.atReading_source (k := .view) hs rfl]
-    exact .shown (snap := true) hq hk hi hc hj hn hw ht e1 e2 e3 e4
+    exact .shown (snap := true) hq hk hi hc hj hn hw ht e1 e2 e3 e4 e5
   | script | only | update | operation | keeps => cases hv
   | outer _ ho =>
     have : (filesOf? d.raw.name d.source).isNone = false := by rw [hs]; simp [filesOf?, filesQuery]
@@ -3116,7 +3121,7 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
     | create => exact ⟨texts, _, by simpa only [hk, Dependency.NodeKind.computed, Bool.false_eq_true, ↓reduceIte] using hj, hg.asWritten⟩
     | incremental => simp [Has, hi] at hp
     | refresh => simp [Has, hi] at hp
-  | @shown texts cs' s c ms t hq hk hi hj hg =>
+  | @shown texts cs' s c ms t _ hq hk hi hj hg =>
     refine ⟨raw, a1, a2, sql, tables, [], hsql, fun e => absurd (hq.symm.trans e) (by decide), fun _ path hp => ?_,
       fun _ c u r e => by rcases stageOf_forms snap .view _ with e' | e' | e' | e' <;> rw [e'] at e <;> cases e⟩
     cases path with

@@ -34,6 +34,16 @@ reading_phrase mwQueried (D : Tree.Decls) (w : Core.World) (ts : List Schema.Tab
 reading_names Flowtract.Translate.Origin.view_permitted : "desk" => "読み取りの材料", "ages" => "期限つきの宣言", "tables" => "依存先テーブル", "moved" => "内容の変わったノード", "n" => "ビュー", "source" => "渡された処理",
   "D" => "解析木の宣言", "sql" => "SQL", "stmt" => "読んだ問い合わせ", "s" => "渡された木", "w" => "環境", "T" => "テーブルの内容", "r" => "読む文の受け取るもの"
 
+reading_phrase mwViewed (D : Tree.Decls) (w : Core.World) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stmt) (T : Tree.Tables) (r : Except Err (List (List Value))) :
+    "テーブルの内容{T}のもとで、操作{n}の作るビューの、読んだとおりの問い合わせ{s}の結果として、{r}が許される（宣言：{D}、環境：{w}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}）"
+  note "走査のそれぞれが、消えうる行の違う一部を欠いて読んでよい。" := Translate.Viewed D w ts moved n s T r
+reading_phrase mwShowsQuery (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (q : Tree.Stmt) :
+    "操作{n}の、送る SQL を読んだ文のうち、ビューを作るものの問い合わせは{q}である（解析の設定：{desk}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}）"
+  note "期限で行が消えることは、何も書き加えていない。" := Translate.ShowsQuery desk ts moved n q
+
+reading_names Flowtract.Translate.Origin.shown_permitted : "desk" => "読み取りの材料", "tables" => "依存先テーブル", "moved" => "内容の変わったノード", "n" => "操作", "source" => "渡された処理", "declared" => "宣言されたテーブル",
+  "D" => "解析木の宣言", "sql" => "SQL", "q" => "ビューの問い合わせ", "s" => "渡された木", "w" => "環境", "T" => "テーブルの内容", "r" => "読む文の受け取るもの"
+
 reading_phrase mwConforms (t : Schema.Table) (C : Except Err (List Tree.Stored) → Prop) : "テーブルの内容{C}は、宣言{t}のとおりの行である"
   note "行は、宣言された列のとおりに並び、値の意味を持つ列の値は、その型のもの。" := Translate.Conforms t C
 

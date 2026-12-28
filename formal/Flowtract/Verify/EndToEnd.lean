@@ -809,6 +809,30 @@ theorem verified_schemas (i : Input) (L : Project) (hf : FactsHold i L) (h : Cli
   rw [schemasTree_injective (hf.schemas (by rw [established_certified i L h]))]
   exact established_inputs i L h
 
+/-- 題名: 終了コード 0 のとき、作成者の前提が述べるどの読み取りの前にも、同じ実行の文は、そのテーブルに書いていない
+
+**No assumption about data the run itself made.** Of a table that a statement of the run has written before a reading, an established verification uses no assumption of the author about the rows
+that the reading finds.
+
+述べていないこと: 書いたかどうかが順序から決まらない読み取り（`WrittenInRun.open?`）。SQL から分からない書き込み。
+
+変数:
+* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
+* `L` — プロジェクトの実際の定義
+* `a`、`d` — 要件体系が明示した前提と、その定義
+* `t` — その前提が宣言する名前。例: `p.log.runs@ops.load/tmp`
+* `w` — その名前の指しうる読み取りの、文の場所と、その前に同じ実行の文が書いたこと -/
+theorem verified_before_writes (i : Input) (L : Project) (h : Cli.exitCode (outcomeWith i L) = 0) {a : String × Digest} (ha : a ∈ (request i).spec.allAssumptions) {d : Premise}
+    (hd : (checkers i L).lib.assume a = some d) (ho : d.origin = .author) : ∀ t ∈ d.tables, ∀ w ∈ Translate.writtenBefore i.translation.readings t, w.2.before = false := by
+  obtain ⟨g, -, hs⟩ := ((verify_iff _ _).1 (outcome_zero i L h)).types.2.2
+  obtain ⟨d', hd', ht⟩ := hs a ha
+  cases hd.symm.trans hd'
+  intro t h1
+  rcases ht t h1 with ⟨h2, -⟩ | ⟨s, h2, -⟩
+  · exact absurd (ho.symm.trans h2) nofun
+  · rw [ho] at h2
+    exact declared_before_writes (inputOf_ok h2) h1
+
 /-- 題名: 変換が渡したものは、検証が最初に確かめ直すことを、いつも満たす
 
 **What the conversion delivers is never refused as something it would not deliver** (`deliverable`), whatever the project declares. The verification reads the

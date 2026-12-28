@@ -931,6 +931,8 @@ theorem refuses_shownStep (sha : ByteArray → String) (ages : List Schema.Table
       · split
         · split
           · exact refuses_unsupported _ _ _ (hN _)
+          split
+          · exact refuses_unsupported _ _ _ (hN _)
           · refine refuses_bind (refuses_checkScopes _ _ _ _ hN) fun _ => ?_
             split
             · split

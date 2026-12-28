@@ -12,6 +12,7 @@ import Flowtract.GoogleSql.Tree.Pruned
 import Flowtract.GoogleSql.Tree.Answered
 import Flowtract.GoogleSql.Tree.SignedAll
 import Flowtract.GoogleSql.Tree.Script.Plan
+import Flowtract.GoogleSql.Tree.Script.Lone
 import Flowtract.GoogleSql.Tree.Script.Shared
 import Flowtract.GoogleSql.PartitionBy
 
@@ -1702,8 +1703,9 @@ computed by every statement that reads it, and what the operation does is done o
 
 `operationPlaced` is not asked here. It looks at the places after the statements, for tables that a statement makes, changes or drops: there the rows that go have to be taken away by a statement of
 their own. Nothing of the kind passes this step: no statement writes a table (`Script.outside`), none sets an expiration (`s.fading`), and what is left is one query. All that an expiration can do to
-it is to take rows out of the scans of its query, and `operationCommands` writes that into every scan of a table declared with one. No theorem says that this is enough for the view
-(`Translate.step_meanwhile` leaves it out).
+it is to take rows out of the scans of its query, and `operationCommands` writes that into every scan of a table declared with one. What is asked instead is that the query can be found among the
+statements as they were read (`GoogleSql.Tree.loneQuery?`): it is the first statement that makes something, and what is dropped before it is no table that loses rows. `Translate.step_meanwhile`
+and `Translate.Origin.shown_permitted` say that this is enough.
 
 意味: ビューを作る操作を、読み終える。`cs` は文の並び、`s` は、文の後に見えるもの。ビューのほかに、実行する文や、行を持たないものが残れば断る。 -/
 def shownStep (sha : ByteArray → String) (ages : List Schema.Table) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned) (start : Start)
@@ -1721,6 +1723,8 @@ def shownStep (sha : ByteArray → String) (ages : List Schema.Table) (D : Googl
     | .ok (ns, _, _) => match ns with
       | [c] =>
         if (c.name ≠ n.name ∨ c.gate ≠ none) ∨ (filesOf? n.name (.single true c.stmt)).isSome then refused "on some paths only; write it outside of IF and CASE"
+        else if (GoogleSql.Tree.loneQuery? (expiring tables) start.names.there (cs ++ s.lastChecks (n.lateOn []))).isNone then
+          refused "after a statement that does something else than dropping what stood there before; put CREATE VIEW first, or the other statement into an operation of its own"
         else do
           checkScopes n tables none [s]
           let plain ← if loses n tables then

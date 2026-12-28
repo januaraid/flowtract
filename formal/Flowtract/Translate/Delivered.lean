@@ -301,11 +301,11 @@ def rowsVisibleText : String := Ask.full rowsVisibleAsks
 def stateBeforeRunText : String :=
   "This is an assumption about rows that are there before the run. It has to hold before every run the result is used for, not only before this one. A proof that uses it says nothing about runs that start from other rows. This report does not determine whether a run leaves rows that satisfy it again: that needs a proved proposition whose statement contains the property (the theorem Flowtract.Verify.Program.after_every_run states what then follows)."
 
-/-- What an assumption about rows a statement finds after an earlier statement of the run has written the table is about.
+/-- Why an assumption about rows that a statement finds after an earlier statement of the run has written the table is not accepted.
 
-意味: 同じ実行のより前の文が書いた後の読み取りについて作成者が述べた前提に添える文。書いたのは、読むノード自身か、それが待つほかのノードか、どのモデルよりも先に動くフックである。 -/
+意味: 同じ実行のより前の文が書いた後の読み取りについて作成者が述べた前提に添える、受け付けない理由。過去の版（FOR SYSTEM_TIME AS OF）を、書いた後に読むものも含む。書いたのは、読むノード自身か、それが待つほかのノードか、どのモデルよりも先に動くフックである。 -/
 def stateAfterWriteText : String :=
-  "This is an assumption about rows that a statement finds in a table which an earlier statement of the same run has written, as far as the SQL shows: one of the same node, one of another node that this node waits for, or a hook that runs before every model. The rows just written are then normally there: an assumption that excludes them is false in practice, and a proof that uses it says nothing about real runs. Flowtract cannot find this out: others write the table too and can delete rows in between, so any rows may be found, and the assumption is not compared with what the run wrote. It has to hold at that moment of every run the result is used for."
+  "This assumption is not accepted. It is about rows that a statement finds in a table which an earlier statement of the same run has written, as far as the SQL shows: one of the same node, one of another node that this node waits for, or a hook that runs before every model. What a run writes itself follows from the SQL and is no premise. State an assumption about the rows before the run, at a reading before the first write."
 
 /-- What an assumption about rows is about, where another entry of the project writes the table and may have done so before.
 
@@ -313,11 +313,11 @@ def stateAfterWriteText : String :=
 def statePerhapsWrittenText : String :=
   "This is an assumption about rows that a statement finds in a table which another entry of the project writes too, or names in a place that Flowtract cannot tell from a write, or may write without the artifact showing it, because not all that the entry runs can be seen there, inside or outside the dependency closure, and Flowtract does not know whether that entry has written it before in the same run: the declared dependencies between the nodes do not say so (an order that goes through an assertion or a test is not looked at, and a seed is not part of every run). The assumption has to hold in both cases, in every run the result is used for. An assumption that excludes the rows which that entry writes is false in a run where it comes first, and a proof that uses it says nothing about such a run. Flowtract does not compare the assumption with what the run wrote."
 
-/-- What an assumption about the rows of an earlier version of a table is about, where the run writes the table before the reading, or perhaps does.
+/-- What an assumption about the rows of an earlier version of a table is about, where the run perhaps writes the table before the reading.
 
-意味: 同じ実行の文が書くテーブルの過去の版（FOR SYSTEM_TIME AS OF）の読み取りについて、作成者が述べた前提に添える文。版の時点が動く、`t@past` の名前のものである。 -/
+意味: 同じ実行の文が、先に書いたかもしれないテーブルの過去の版（FOR SYSTEM_TIME AS OF）の読み取りについて、作成者が述べた前提に添える文。版の時点が動く、`t@past` の名前のものである。 -/
 def statePastVersionText : String :=
-  "This is an assumption about the rows of a version of a table (FOR SYSTEM_TIME AS OF) that is chosen by a time computed in the run, and an earlier statement of the same run has written the table, or may have. Whether the version has the rows just written depends on that time: with CURRENT_TIMESTAMP() they are normally there, with a time before the run they are not. Flowtract does not determine it. An assumption that excludes rows the version has is false in practice, and a proof that uses it says nothing about real runs. It has to hold of that version in every run the result is used for."
+  "This is an assumption about the rows of a version of a table (FOR SYSTEM_TIME AS OF) that is chosen by a time computed in the run, and another entry of the project may have written the table before in the same run. Whether the version has the rows just written depends on that time: with CURRENT_TIMESTAMP() they are normally there, with a time before the run they are not. Flowtract does not determine it. An assumption that excludes rows the version has is false in practice, and a proof that uses it says nothing about real runs. It has to hold of that version in every run the result is used for."
 
 /-- What an assumption that names the moment of the run may do.
 

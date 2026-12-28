@@ -430,9 +430,9 @@ reading_phrase nwCoverageName (c : RunCoverage) : "範囲{c}の、機械可読�
 reading_phrase nwCoverageText (c : RunCoverage) : "範囲{c}を述べる語句" := Verify.coverageText c
 reading_phrase nwCoverageJson (c : Option PreStateCoverage) : "証明がどの実行に及ぶか{c}を、テーブルが無い実行と在る実行に分けて書いた文書" := Verify.coverageJson c
 reading_phrase nwCoverageLines (c : Option PreStateCoverage) : "証明がどの実行に及ぶか{c}を述べる、報告の行" := Verify.coverageLines c
-reading_noun nwStateAfterWrite : "同じ実行のより前の文が書いた後の読み取りについての前提に添える文" := Translate.stateAfterWriteText
+reading_noun nwStateAfterWrite : "同じ実行のより前の文が書いた後の読み取りについての前提に添える、受け付けない理由" := Translate.stateAfterWriteText
 reading_noun nwStatePerhaps : "プロジェクトのほかの要素が先に書いたかどうかが分からない読み取りについての前提に添える文" := Translate.statePerhapsWrittenText
-reading_noun nwStatePastVersion : "同じ実行の文が書くテーブルの過去の版の読み取りについての前提に添える文" := Translate.statePastVersionText
+reading_noun nwStatePastVersion : "同じ実行の文が先に書いたかもしれないテーブルの過去の版の読み取りについての前提に添える文" := Translate.statePastVersionText
 reading_phrase nwRowsAt (d : Translate.Delivered) (t : String) : "{d}で、名前{t}の指しうる読み取りの時点（実行の文が書く前か、書いた後か、分からないか、過去の版か）の一覧" := Verify.rowsAt d t
 reading_phrase nwReadsAt (d : Translate.Delivered) (t : String) : "{d}で、名前{t}の指しうる読み取りの、時点と、文の場所の一覧" := Verify.readsAt d t
 reading_phrase nwNameAt (d : Translate.Delivered) (k : Verify.RowsAt) (t : String) : "時点{k}についての文で、{d}のテーブル{t}を呼ぶ名前" := Verify.nameAt d k t
