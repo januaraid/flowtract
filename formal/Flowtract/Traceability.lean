@@ -50,6 +50,8 @@ import Flowtract.GoogleSql.Tree.Script.Fields
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.Translate.Losses
+import Flowtract.Translate.Called
+import Flowtract.Translate.Signs
 import Flowtract.GoogleSql.Tree.SignedMean
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.Verify.InputPremises
@@ -102,7 +104,9 @@ import Flowtract.GoogleSql.Tree.Script.Refilled
 import Flowtract.Viewer.Screen
 import Flowtract.Viewer.Results
 import Flowtract.Viewer.Operations
+import Flowtract.Viewer.Ways
 import Flowtract.Viewer.EncodeSound
+import Flowtract.Viewer.ChangeSound
 
 /-!
 # Flowtract.Traceability — requirements, their conditions and the propositions that state them
@@ -1311,12 +1315,13 @@ def requirements : List Entry := [
           limits := [.list [
             "エラーの無い実行があることは、この条件は述べない。それは、証明目標の一部として利用者が証明する。",
             "テーブルを読む論理ビューが対象のとき、パイプラインの途中や、入力が変わってから次の実行までの間に読んだ内容については述べない。",
-            "step_statements は、起きるエラーの種類を述べない。その文の並びは、分岐、繰り返し、EXECUTE IMMEDIATE、手続きの呼び出し、ROLLBACK、宣言された外部の処理を、文に書き直した後のものである。変数を読む式と、スクリプトか、その前の操作が SQL で定義した関数の呼び出しの置き換えは、Jobs.reads と Jobs.nodes が述べる。向きは、変数を変数として扱い、呼び出しを、引数を計算してからその値の上で本体を計算することとして扱う元の文に許される結果が、書き直した文にも許されるか、書き直した文がエラーになりうる、というものであり、逆の向き（書き直した文の結果が、どれも元の文の結果であること）は述べない。元の文のエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、変換が加えた問い合わせに、許される結果が 1 つも無い場合は除く。行を変える文が落とす行の上で起こしうるエラーは、元の文の意味に含めておらず、これらの定理は述べない（書き直した文には、それを表す問い合わせがある）。元の文は、SET @@time_zone が決めたタイムゾーンを書き入れた後のものである。関数の本体は、その中で呼ぶ関数を先に置き換え、列に新しい番号を付け、タイムゾーンを書き入れたものである。中の呼び出しを置き換えても、書かれた本体に許される結果が失われないことは、関数を作る文ごとに確かめる（item_inner）。列の番号とタイムゾーンの書き入れが意味を変えないことは、定理ではない。"]]
+            "step_statements は、起きるエラーの種類を述べない。その文の並びは、分岐、繰り返し、EXECUTE IMMEDIATE、手続きの呼び出し、ROLLBACK、宣言された外部の処理を、文に書き直した後のものである。変数を読む式と、スクリプトか、その前の操作が SQL で定義した関数の呼び出しの置き換えは、Jobs.reads と Jobs.nodes が述べる。向きは、変数を変数として扱い、呼び出しを、引数を計算してからその値の上で本体を計算することとして扱う元の文に許される結果が、書き直した文にも許されるか、書き直した文がエラーになりうる、というものであり、逆の向き（書き直した文の結果が、どれも元の文の結果であること）は述べない。元の文のエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、変換が加えた問い合わせに、許される結果が 1 つも無い場合は除く。行を変える文が落とす行の上で起こしうるエラーは、元の文の意味に含めておらず、これらの定理は述べない（書き直した文には、それを表す問い合わせがある）。元の文は、SET @@time_zone が決めたタイムゾーンを書き入れた後のものである。関数の本体は、その中で呼ぶ関数を先に置き換え、列に新しい番号を付け、タイムゾーンを書き入れたものである。中の呼び出しを置き換えても、書かれた本体に許される結果が失われないことは、関数を作る文ごとに確かめる（item_inner）。呼び出しの所に置く本体は、番号とタイムゾーンを変えたもので、引数の値の上で、呼ばれる関数と同じ結果を許す。この仕様の規則が置き換えるすべての呼び出しについて成り立ち（step_calls_mean）、確かめられない本体は断る。解析器が展開する関数（引数に ANY TYPE のあるものと、本体に問い合わせのあるもの）は含まない。ここでの関数の本体は、TIMESTAMP の定数を呼び出しに戻した後のもの（placed、statedExpr）で、戻すことは定理の外にある。置いた本体の結果がどれも関数の結果であるという向きは、起点を省いた TIMESTAMP_BUCKET が本体にあれば、起点の計算が失敗しないタイムゾーンについて言う。SET @@time_zone に書かれた定数を、タイムゾーンの名前として受け入れたときは、いつも失敗しない（named_origin_holds）。関数を作るときの置き換え（item_inner）と、後の呼び出しの置き換えを 1 つに合わせて述べるのは、スクリプトがタイムゾーンを決めていないときだけである（item_inner_called）。決めているときに合わせて述べることは、まだ証明していない。ここでの既定のタイムゾーンの下の意味（Meaning.under）は、タイムゾーンを書いていない呼び出しと型の変換を、書いたものとして読むと定めたもので、根拠は、公式文書「System variables」の @@time_zone の説明である。FORMAT_TIMESTAMP、STRING、EXTRACT、CURRENT_DATETIME、CURRENT_TIME の項は、省いたときの扱いを述べない。TIMESTAMP_BUCKET の項は、省いた起点を 1950-01-01 00:00:00 とだけ述べ、それが既定のタイムゾーンでの時刻であることは、有限回の観測による。どの関数が既定のタイムゾーンによるかは、公式文書から作った表（zoneTable）が述べる。書き入れる処理は別の一覧を使い、表にある関数のどの呼び出しでも、2 つの判断が同じであることを証明している（callDepends_documented）。表が文書のとおりであることは信頼する。表に無い関数は、よるものとみて、SET の後の本体にあれば断る。関数が、呼び出しのときのタイムゾーンを使うことは、観測による。"]]
           outOfScope := [.list [
               "1 回の実行の中で、シェルが、どの段の呼び出しにも同じ答えを渡すこと。",
               "答えが、その依頼に対する解析器の答えであること（識別子だけで対応づける）。"]]
           trust := "解析木の意味が GoogleSQL と BigQuery の意味であること、SQL の文字列から木を作る解析器の正しさ、枠組みと BigQuery が文をこの順に実行することは、信頼境界である。" },
-        statements := [``Flowtract.Translate.step_preserved, ``Flowtract.Translate.step_statements, ``Flowtract.Translate.step_run, ``Flowtract.Translate.step_converts, ``Flowtract.GoogleSql.Tree.script_nodes, ``Flowtract.Translate.Jobs.reads, ``Flowtract.Translate.Jobs.nodes, ``Flowtract.GoogleSql.Tree.item_inner] },
+        statements := [``Flowtract.Translate.step_preserved, ``Flowtract.Translate.step_statements, ``Flowtract.Translate.step_run, ``Flowtract.Translate.step_converts, ``Flowtract.GoogleSql.Tree.script_nodes, ``Flowtract.Translate.Jobs.reads, ``Flowtract.Translate.Jobs.nodes, ``Flowtract.GoogleSql.Tree.item_inner, ``Flowtract.GoogleSql.Tree.item_written, ``Flowtract.Translate.step_calls_mean, ``Flowtract.Translate.casts_plain, ``Flowtract.Translate.origin_holds, ``Flowtract.Translate.named_origin_holds, ``Flowtract.GoogleSql.Tree.callDepends_documented,
+          ``Flowtract.GoogleSql.Tree.item_inner_called] },
       { title := "形式モデルを書かれたとおりに実行して得られる結果は、SQL の解析木の意味でも許される結果である",
         description := {
           summary := "要件を満たさない結果が形式モデルの実行で見つかったとき、それは変換が作り出したものではなく、渡された SQL から得られる結果である。"
@@ -1506,7 +1511,7 @@ def requirements : List Entry := [
             situation := "日付への変換に、どこも 'Asia/Tokyo' と書いてある"
             wants := "関係の無い UTC の設定を、確かめることとして求められない。書き忘れたところがあれば、前提として知る" }
           technical := "前提が挙がらなければ、どのタイムゾーンを書き入れても答えは変わらず（inZone はそのまま）、既定のタイムゾーンで読まれる定数も無い（literalDepends。STRUCT(…) の中の定数は、型の変換を欄ごとに受けていることがあるので、文の全体を見る structDepends）。関数の名前だけでは決めない。TIMESTAMP_BUCKET は、起点を書いた呼び出しだけがよらない（zoneGrounds）。理由の無い関数は、よりうるものとして数える。CREATE TABLE の PARTITION BY の式は、いつも UTC で分けるので（公式文書「Introduction to partitioned tables」）、UTC を書き入れて読み、前提を挙げない（partitionZone）。スクリプトの文についても同じで、SET @@time_zone より前に @@time_zone の値を読む文には、関数を作る文を除いて、必ず前提が挙がる（read_unnoted）。DEFAULT の無い DECLARE は、NULL を入れるだけで、解析器の答えからは型しか使わないので（steps_blank）、前提を挙げない。DEFAULT NULL は、ほかの式と同じに扱う。作った関数の本体は、呼び出す文のところで、本体を入れた形で見る。UTC で計算した定数が本体にあれば、関数を作る文のところで前提を挙げる。一部の経路だけが通る SET は、ほかの経路のためにその値を読む文である。渡された変換にこの前提が無ければ、クエリだけを送るノードの SQL（step_unnoted）も、スクリプトの文（step_unnoted_scripts）も、既定のタイムゾーンによりうるものを含まない。列の既定の値の中のものは、それを書く文（CREATE TABLE など）のところで前提を挙げる。契約の述べる処理（分からない文字列の EXECUTE IMMEDIATE など）は、既定のタイムゾーンを変えうるので、その後の文がタイムゾーンによりうるときは、処理が変えないことも前提に挙げる。文に書かれた式だけでなく、INSERT などが値を与えずに使う、列の既定の値も数える（read_kept）。処理の後の文が、よりうるビューを読むときにも、前提を挙げる（viewPremises）。処理の後でスクリプト自身が SET を実行すれば、その後の文には要らない。"
-          trust := "TIMESTAMP を扱う関数のうち、既定のタイムゾーンによらないものと、その理由（GoogleSql.Tree.zoneGrounds）が正しいこと。"
+          trust := "どの関数が既定のタイムゾーンによるかを、公式文書から作った表（GoogleSql.Tree.zoneTable）が、文書のとおりに述べていること。前提を挙げる処理の一覧（zoneGrounds）が、表と同じ判断をすることは証明している（callDepends_documented）。"
           limits := "逆は求めない。結果が実際には変わらないときにも、前提が挙がることがある。ビューを読むときに前提が挙がること（viewPremises）と、契約の述べる処理が記録され、同じジョブの SET か次のジョブまで残ること（unsettled）は、定義であり、命題では述べない。" },
         statements := [``Flowtract.GoogleSql.Tree.unnoted, ``Flowtract.GoogleSql.Tree.inZone_unnoted, ``Flowtract.GoogleSql.Tree.read_unnoted, ``Flowtract.GoogleSql.Tree.steps_blank, ``Flowtract.GoogleSql.Tree.read_kept, ``Flowtract.Translate.step_unnoted, ``Flowtract.Translate.step_unnoted_scripts] },
       { title := "`SET @@time_zone` の後の文は、スクリプトが決めたタイムゾーンで読み、UTC で計算したものを残さない",
@@ -1916,13 +1921,13 @@ def requirements : List Entry := [
       { title := "TO_JSON_STRING の引数の中の FLOAT64 の -0.0 は、呼び出しのたびに、そのまま書かれることも 0 として書かれることもあるとされる",
         description := {
           summary := "BigQuery は、同じ値でも、呼び出しの評価のしかたによって、-0 と書くことも 0 と書くこともある。そのため、2 か所の TO_JSON_STRING の結果は、引数が同じでも違いうる。"
-          technical := "読み取りは、引数を、0 か -0 を返す関数の値で分かれる式に書き換える（jsonArgument）。書き換えた式の値は、元の式の値か、その中の -0 をどれも 0 にした値で、ほかには無い（jsonArgument_ev）。値が -0 にならないと分かる式（-0 でない定数、INT64・NUMERIC・BIGNUMERIC からの型変換、ABS、0.0 を足す式）は書き換えない（signless_ev）。"
-          limits := "定理が述べるのは、書き換えた後の引数の値である。どの TO_JSON_STRING の引数も書き換えることは、読み取りの定義（drawnArgs）であり、定理では述べない。jsonArgument_ev は、付け加えた 2 つの関数（signedName、zeroName）と ABS と足し算に答える契約が無いことと、引数の値がその型の値であることを、signless_ev は、ABS と足し算に答える契約が無いことを仮定に置く。これらの仮定は、変換の経路については示していない。1 つの呼び出しの中の -0 は、どれも同じように書かれるとする。テーブルの列の値が -0 にならないことは、使わない。"
+          technical := "読み取りは、引数を、0 か -0 を返す関数の値で分かれる式に書き換える（jsonArgument）。書き換えた式の値は、元の式の値か、その中の -0 をどれも 0 にした値で、ほかには無い（jsonArgument_ev）。値が -0 にならないと分かる式（-0 でない定数、INT64・NUMERIC・BIGNUMERIC からの型変換、ABS、0.0 を足す式）は書き換えない（signless_ev）。書き換えの漏れは無い。渡された変換では、どの TO_JSON_STRING にも -0 を 0 と書く自由を加えても、許される結果は増えない（step_signs）。ふつうの SELECT の文も、入れ子の問い合わせの中の呼び出しも含む。漏れがあれば、変換は断る。書き換えた呼び出しは、SQL に書かれた呼び出しに許される結果を失わない（json_written）。"
+          limits := "jsonArgument_ev と signless_ev と json_written は、付け加えた 2 つの関数（signedName、zeroName）と、ABS と足し算に答える契約が無いことを仮定に置く。渡された変換では、いつも成り立つ（signs_free）。jsonArgument_ev は、引数の値がその型の値であることも仮定に置く。これは、変換の経路については示していない。step_signs は、この仮定を使わず、FLOAT64 を含むかどうかを、解析器の述べた引数の型で決める。型を値の意味に直せない引数は、含むものとして扱う。スクリプトについて step_signs が述べるのは、文を問い合わせに直した後のことである。1 つの呼び出しの中の -0 は、どれも同じように書かれるとする。テーブルの列の値が -0 にならないことは、使わない。"
           scene := some {
             who := "計算した FLOAT64 の値を TO_JSON_STRING で文字列にし、突き合わせのキーに使うデータ開発者"
             situation := "同じ式を 2 か所で文字列にしていて、値が -0.0 になることがある"
             wants := "2 つの文字列がいつも等しいという要件が、誤って証明されない" } },
-        statements := [``Flowtract.GoogleSql.Tree.jsonArgument_ev, ``Flowtract.GoogleSql.Tree.signless_ev] },
+        statements := [``Flowtract.Translate.step_signs, ``Flowtract.Translate.signs_free, ``Flowtract.GoogleSql.Tree.json_written, ``Flowtract.GoogleSql.Tree.jsonArgument_ev, ``Flowtract.GoogleSql.Tree.signless_ev] },
       { title := "回数を計算して書き並べた繰り返しは、並べた文が失敗しえないなら、その回数を超えて続かず、同じ状態で成功する",
         description := {
           summary := "繰り返しは、スクリプトに書かれた値から計算した回数だけ文を並べて検証する。回数が違っていれば、並べた文が失敗しうるので、正常な実行を証明できず、検証は成立しない。"
@@ -5192,9 +5197,9 @@ def requirements : List Entry := [
     shape := .several,
     purpose := "変更のレビューで人が読むのは、変わった所である。差分が Lean の原文でしか示されないと、Lean を読まない人は、何が変わったかを確かめられない。読み下しの違いだけを示すと、読み下しに現れない変更を見落とす。",
     description := {
-      summary := "カタログの差分での読み下しの比較と、画面を絞って読むための操作。どれも、これから作る。"
+      summary := "カタログの差分での読み下しの比較と、画面を絞って読むための操作。"
       scope := [.list [
-        "オーナーが、作ることと、要件として登録することを決めたもの（2026-12-24）。いまの画面には無い。",
+        "オーナーが、作ることと、要件として登録することを決めたもの（2026-12-24）。",
         "横の一覧の折り畳み、ページの中の目次、差分だけの絞り込み、Lean の版の表示は、画面を書き直す前にあった機能を戻すものである。"]]
       outOfScope := [.list [
         "変更の判定そのもの（REQ-43）と、読み下しの作り方（REQ-49）。"]] },
@@ -5208,9 +5213,9 @@ def requirements : List Entry := [
             wants := "どの言葉がどう変わったかを、ふだん読む文の中で見る" }
           confirm := [
             { what := "変わった命題について、前と後の読み下しがどちらも読め、違う所が文の中に示されること。色だけで区別していないこと。Lean の原文の差分へ進めること"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "比較対象のあるカタログを作り、変わった要件の差分のページを、広い画面と狭い画面で読む。" }]
+          limits := "比較は、読み下しの行と、その中の区切りを単位とする。区切りは、辞書や型板の語句ごとのまとまりで、1 文字ずつではない。場所の動いた行は、消えた行と加わった行として示す。違いが多すぎて、変わった行を総当たりで比べる量が上限を超えるときは、変わった行を順に並べ、違いのある範囲をまとめて示し、そう書く。命題ごとの塊は、変わった命題が 4 つ以上なら、開いてから見える。比較対象の読み下しを、いまのものと同じ方法で作ってデータに入れることは、カタログを作る処理が行い、命題に無い。" },
+        statements := [``Flowtract.Viewer.readings_beside, ``Flowtract.Viewer.row_whole, ``Flowtract.Viewer.differences_marked, ``Flowtract.Viewer.marks_least, ``Flowtract.Viewer.level_said, ``Flowtract.Viewer.coarse_said, ``Flowtract.Viewer.same_unmarked, ``Flowtract.Viewer.changed_compared] },
       { title := "差分では、読み下しの言い回しだけの変更と、形式命題の変更を区別する",
         description := {
           summary := "名前や型板だけが変わったときは、証明する内容は変わっていないと分かる。"
@@ -5220,21 +5225,21 @@ def requirements : List Entry := [
             wants := "証明する内容が変わったものだけを、丁寧に読む" }
           confirm := [
             { what := "命題が同じで読み下しだけが違うものと、命題が違うものが、別の印と言葉で示されること"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "型板だけを変えたカタログを比較し、変わった要件の差分のページを読む。" }]
+          limits := "命題が同じであることは、Lean の項の識別で決める。命題が参照する定義の中身の変更は、別の印（影響の可能性あり）で示す。命題も言葉も変わったとき、比較の印のどれが言葉だけの違いかは示さず、混じり得ることを文で断る。読み下しを作れなかった版があるときは、言い回しだけの変更を示せないので、そう書く。言い回しだけの違いは、「表示の文の変更」を開くと見える。変わっていない命題の読み下しが片方の版にだけあるときは、言い回しを比べておらず、そのことは示さない。" },
+        statements := [``Flowtract.Viewer.reworded_said, ``Flowtract.Viewer.unmade_said] },
       { title := "読み下しに現れない形式命題の変更も、変更があったことと、原文で確かめることを示す",
         description := {
-          summary := "読み下しが前と同じ文でも、命題が変わっていれば、変わったと知らせる。読み下しを作れない命題も同じである。"
+          summary := "読み下しが前と同じ文でも、命題が変わっていれば、変わったと知らせる。読み下しが無くて比べられない命題では、現れないとは言わず、比べていないことと理由を知らせる。"
           scene := some {
             who := "読み下しだけを読んでレビューする担当者"
             situation := "命題は変わったが、読み下しの文は前と同じである"
             wants := "変更が無いと思い込まずに、確かめる必要があると知る" }
           confirm := [
-            { what := "命題が違い、読み下しが同じか作れないとき、その命題の所に、読み下しに現れない変更があると書かれ、原文の差分へ進めること"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+            { what := "命題が違い、読み下しが同じときは現れない変更があると、読み下しが無いときは比べていないと、その命題の所に書かれ、原文の差分へ進めること"
+              how := "読み下しの同じ、変わった命題のある差分のページを読む。" }]
+          limits := "読み下しに違いが 1 つでも現れていれば、ほかに現れない違いがあるかは、判定しない。あり得ることだけを、比較のすぐ下に書く。同じ名前の変数がどこで導入されたかは、読み下しの文の比較では見えない。命題ごとの塊は、変わった命題が 4 つ以上なら、開いてから見える。" },
+        statements := [``Flowtract.Viewer.unseen_said, ``Flowtract.Viewer.changed_compared, ``Flowtract.Viewer.declaration_told] },
       { title := "目的ツリーの目標と手段にも、要件体系で定義された識別子が、題名より控えめに示される",
         description := {
           summary := "表示の順から作った番号ではない。"
@@ -5244,31 +5249,33 @@ def requirements : List Entry := [
             wants := "文書や Lean の定義にあるものと同じ識別子で、同じものを指す" }
           confirm := [
             { what := "目標と手段の行に、定義にある識別子がそのまま出ること。並び順を変えても識別子が変わらないこと"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "カタログをブラウザーで開いて読む（有限回の確認である）。" }]
+          limits := "目的の行には出さない。目標と手段の行は、上の行を開くと見える。題名より控えめであることは、見た目の指定によるもので、命題に無く、画面で確かめる。" },
+        statements := [``Flowtract.Viewer.goal_identifier, ``Flowtract.Viewer.tree_children] },
       { title := "広い画面で、横の一覧を畳み、また開ける",
         description := {
+          summary := "畳んだことは、別の画面へ移っても、開き直しても保たれる。"
           scene := some {
             who := "条件の多い要件を読み込むレビュー担当者"
             situation := "一覧は要らず、本文と構造の表を広く見たい"
             wants := "本文に使える幅を広げ、要るときに一覧へ戻る" }
           confirm := [
             { what := "一覧を畳むと、本文に使える幅が広がり（文章は読みやすい幅を上限とし、表と新旧の比較は広がった幅を使う）、キーボードでも開き直せ、読んでいる位置が変わらないこと"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "カタログをブラウザーで開いて、ポインターとキーボードで畳んで開く（有限回の確認である）。" }]
+          limits := "畳んでいる間、一覧と、幅を変える境目が見えず、本文に使える幅が広がるのは、配置の指定によるもので、命題に無い。読んでいた所を測って動かすのは、ブラウザーの短いプログラムで、命題が述べるのは、測ることを頼むことと、ずれの分だけ動かすことである。文の折り返しが変わるので、保たれるのは、本文の見えている部分で最初に始まる要素の位置で、その下は、折り返しが変わった行の分だけ動く。狭い画面の一覧は、いつもどおりボタンで呼び出す。" },
+        statements := [``Flowtract.Viewer.fold_there, ``Flowtract.Viewer.fold_turns, ``Flowtract.Viewer.fold_stays, ``Flowtract.Viewer.fold_position] },
       { title := "長いページには、そのページの中の目次があり、項目の場所へ直接移れる",
         description := {
+          summary := "目次は、閉じた 1 行で本文の上端にあり、開くと、見えている節の見出しが並ぶ。"
           scene := some {
             who := "条件が 10 件を超える要件を読むレビュー担当者"
             situation := "後ろのほうの条件を読み直したい"
             wants := "画面を何度も送らずに、その条件へ移る" }
           confirm := [
             { what := "目次の項目がページの見出しと一致し、選ぶとその場所へ移ること。狭い画面でも使えること"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "カタログをブラウザーで開いて、広い窓と狭い窓で目次から移る（有限回の確認である）。" }]
+          limits := "目次が付くのは、見えている節の見出しが 4 つ以上あるページである。載るのは節の見出しだけで、節の中の小見出しと、閉じた塊の中の見出しは載らない。目次がページを送っても窓の上端に残ることと、見出しが上端に来ることは、配置の指定とブラウザーによるもので、画面で確かめる。" },
+        statements := [``Flowtract.Viewer.toc_there, ``Flowtract.Viewer.toc_entries, ``Flowtract.Viewer.headings_whole, ``Flowtract.Viewer.toc_leads] },
       { title := "比較する相手があるときは、変わった要件だけに絞って見られ、絞っていることが分かる",
         description := {
           scene := some {
@@ -5277,9 +5284,9 @@ def requirements : List Entry := [
             wants := "変わったものだけを順に読み、見終えたら全体に戻る" }
           confirm := [
             { what := "絞り込みが、差分の判定（REQ-43）と同じものだけを残すこと。隠している件数と、解除の方法が見えること"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] },
+              how := "比較対象のあるカタログの要件一覧で、絞ってから戻す。" }]
+          limits := "絞るのは要件一覧のページで、横の一覧は絞らない。命題の題名・説明文や読み下しの言い回しだけが違う要件には印が付かないので、その件数と、差分への道を書く。" },
+        statements := [``Flowtract.Viewer.marked_judged, ``Flowtract.Viewer.only_marked, ``Flowtract.Viewer.only_turns] },
       { title := "カタログを作ったときの Lean の版を、詳細な情報として見られる",
         description := {
           scene := some {
@@ -5288,9 +5295,9 @@ def requirements : List Entry := [
             wants := "カタログを作ったときの版を知る" }
           confirm := [
             { what := "概要の詳細を開くと、Lean の版が出ること。最初の表示には出ないこと"
-              how := "作った後に、画面を開いて読む。それまでは、満たしていない条件である。" }]
-          notFormal := "まだ作っていない。画面の状態と内容は形式仕様の定義が作るので、作るときに命題を付けられる。画面の次の改善工程で、定義と命題を加える（docs/completion-plan.md 5.14 節）。" },
-        statements := [] }],
+              how := "カタログをブラウザーで開いて読む（有限回の確認である）。" }]
+          limits := "版は、カタログを作ったプログラムが記録した文字である。その版で証明が通ることは述べない。" },
+        statements := [``Flowtract.Viewer.made_with] }],
     theorems := [] },
   { id := "REQ-56",
     title := "テーブルの項目の定義書を、形式仕様から作られたものとして、表計算ソフトに近い操作で読める",

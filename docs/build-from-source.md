@@ -51,11 +51,8 @@ executables in `formal/.lake/build/bin/`. There are two ways to run them:
 - **Product form.** `flowtract` expects the four Lean executables **in its own
   directory**: copy the five executables (`flowtract`, `flowtract-model`,
   `flowtract-read`, `flowtract-translate`, `flowtract-verify`) into one directory, say
-  `<somewhere>/bin`. For `translate`, `flowtract-model` also needs the compiled formal
-  package beside it, at `<somewhere>/lib/lean` (a copy of, or a link to,
-  `formal/.lake/build/lib/lean`); without it `translate` ends with exit code 5 and says
-  that the compiled formal package was not found. `scripts/release_package.py` does this
-  assembly for a release archive.
+  `<somewhere>/bin`. Nothing else is needed
+  beside them. `scripts/release_package.py` does this assembly for a release archive.
 
 A first run, on the fictional shop of this repository (from the repository root; the
 same table from the Dataform artifact and from the three dbt compile results):
