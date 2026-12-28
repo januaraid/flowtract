@@ -220,6 +220,9 @@ def Rests.marks (r : Rests) : List Mark :=
     | .openInput => !r.openInputs.isEmpty
     | .statements => !r.statements.isEmpty
 
+/-- 意味: 呼び出す相手のうち、プロジェクトが契約を述べているもの。 -/
+def Rests.declared (r : Rests) : List Callee := r.contracts.filter fun f => !r.documented.contains f
+
 /-- 意味: 契約のある相手には、プロジェクトの契約か、文書から取った性質かの、どちらかの印が付く。 -/
 theorem Rests.contract_marked {r : Rests} {f : Callee} (h : f ∈ r.contracts) : if f ∈ r.documented then .documented ∈ r.marks else .contract ∈ r.marks := by
   split

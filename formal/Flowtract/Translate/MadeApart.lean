@@ -23,12 +23,12 @@ theorem sublist_filter {α : Type _} [DecidableEq α] : ∀ {l s : List α}, l.N
       rw [List.filter_cons_of_neg (by simpa using this)]
       exact sublist_filter hn h
     · rw [List.filter_cons_of_pos (by simp)]
-      refine congrArg (a :: ·) ((sublist_filter hn h).trans (List.filter_congr fun x hx => ?_))
+      refine congrArg (a :: ·) ((sublist_filter hn h.of_cons_cons).trans (List.filter_congr fun x hx => ?_))
       have : x ≠ a := fun e => ha (e ▸ hx)
       simp [this]
 
 theorem mem_made {cs : List ContractDecl} {made : List Searched} (hp : ∀ x ∈ cs, x.made = false) {c : ContractDecl} (h : c ∈ withSearches cs made) (hm : c.made = true) :
-    ∃ s i, (made.eraseDups.filter (·.listed))[i]? = some s ∧ c = s.contract i := by
+    ∃ (s : Searched) (i : Nat), (made.eraseDups.filter (·.listed))[i]? = some s ∧ c = s.contract i := by
   unfold withSearches at h
   split at h
   · rw [hp c h] at hm; cases hm
@@ -74,7 +74,7 @@ theorem made_one {cs : List ContractDecl} {made : List Searched} (hp : ∀ x ∈
     {name : String} {sig : Tree.Sig} {model : Option String} {rs : List Tree.Kept} {vs : Core.Row}
     (t : e.takes name sig model rs vs = true) (t' : e'.takes name sig model rs vs = true) : e.contract = e'.contract := by
   have key : ∀ {e : Tree.Extern}, e ∈ externs (withSearches cs made) → e.exact = true → e.takes name sig model rs vs = true →
-      ∃ s i, (made.eraseDups.filter (·.listed))[i]? = some s ∧ e.contract = (s.contract i).contract ∧ s.listed = true ∧
+      ∃ (s : Searched) (i : Nat), (made.eraseDups.filter (·.listed))[i]? = some s ∧ e.contract = (s.contract i).contract ∧ s.listed = true ∧
         (vectorOptions.map fun n => decide (n ∈ s.options)) = (vs.map fun v => decide (v ≠ Tree.omitted)) ∧
         ((Tree.relationColumns rs).map (·.map (·.2))) = [(s.base.map (·.2)).map some, (s.query.map (·.2)).map some] ∧
         (Tree.relationColumns rs).flatten.map (·.1) = ((s.base ++ s.query).map (·.1)).map some ∧
@@ -133,7 +133,7 @@ theorem made_one {cs : List ContractDecl} {made : List Searched} (hp : ∀ x ∈
   have : i = i' := by
     obtain ⟨p, q⟩ := List.getElem?_eq_some_iff.1 hs
     obtain ⟨p', q'⟩ := List.getElem?_eq_some_iff.1 hs'
-    exact (List.getElem_inj hn).1 (q.trans q'.symm)
+    exact hn.getElem_inj.1 (q.trans q'.symm)
   rw [h1, h1', this]
 
 end Flowtract.Translate

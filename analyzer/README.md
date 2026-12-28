@@ -405,7 +405,8 @@ macOS arm64 and macOS x86_64. That is one run per system, not a guarantee for ot
 The module pinned now (`f9484dbd…`, 26,592,618 bytes; the bridge with several cases per table function) was built
 once, on a GitHub runner. The self-test passed for it on commit 8b1e2a64 (run 52224972297) on Linux x86_64, Windows
 x86_64 and macOS arm64 with the committed tables of answers, table names, scripts and limits unchanged. The larger
-corpus of the earlier comparisons was not run again.
+corpus of the earlier comparisons was not run again. The self-test has no request with several cases (signatures) under
+one name of a table function, so what the bridge does there, and the number of the case in its answer, is not covered by it.
 
 ## Updating the official source
 

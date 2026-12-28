@@ -85,7 +85,7 @@ def calleeText (c : GoogleSql.Core.Callee) : String := c.fn ++ (match c.model wi
 
 /-- 意味: 変換された対象についての証明が、何に頼ることになるか。 -/
 def restsFields (marks : List Mark) (r : Rests) : List (String × Json) :=
-  [("statements", strs (marks.map Mark.name)), ("externalContracts", strs ((r.contracts.filter fun f => !r.documented.contains f).map calleeText)),
+  [("statements", strs (marks.map Mark.name)), ("externalContracts", strs (r.declared.map calleeText)),
     ("propertiesFromDocumentation", strs (r.documented.map calleeText)),
     ("generatedPremises", .arr <| (r.premises.map fun p =>
       .obj [("kind", .str (Translate.sizeName p.1)), ("nodes", strs p.2)]) ++
@@ -165,8 +165,7 @@ def featureText (f : Feature) : String :=
 /-- 意味: 「範囲内」の対象の行に続けて書くこと。頼るものが無ければ空。どの印も、その名前で現れる。 -/
 def restsText (t : TargetReport) : List String :=
   t.marks.map fun m => "      " ++ m.name ++ (match t.rests.map Rests.shown, m with
-    | some r, .contract => let fs := r.contracts.filter fun f => !r.documented.contains f
-      " (" ++ toString fs.length ++ "): " ++ oneLine (", ".intercalate (fs.map calleeText))
+    | some r, .contract => " (" ++ toString r.declared.length ++ "): " ++ oneLine (", ".intercalate (r.declared.map calleeText))
     | some r, .documented => " (" ++ toString r.documented.length ++ "): " ++ oneLine (", ".intercalate (r.documented.map calleeText))
     | some r, .size k => ": " ++ oneLine (", ".intercalate ((r.premises.filter (·.1 == k)).flatMap (·.2)))
     | some r, .clock => ": " ++ oneLine (", ".intercalate r.clock)
@@ -334,7 +333,7 @@ def middleLines {sha : ByteArray → String} (b : Base sha) (r : Result) : List 
   ["", "Used by the SQL (feature — nodes):"] ++
   used.map (fun c => "  " ++ featureText c.feature ++ " — " ++ toString c.using_ ++
     (if c.syntaxOnly = 0 then "" else " (" ++ toString c.syntaxOnly ++ " from the words of the SQL only)") ++
-    (if c.underContract = 0 then "" else " (" ++ toString c.underContract ++ " under an external contract)")) ++
+    (if c.underContract = 0 then "" else " (" ++ toString c.underContract ++ " under an external contract, or properties taken from the BigQuery documentation)")) ++
   ["", "Nodes (first the node itself, then the table with everything in its closure):"]
 
 /-- 意味: 前提の文の、最初の文。文の途中では切らない。 -/
