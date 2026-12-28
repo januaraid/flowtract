@@ -460,11 +460,13 @@ External obligations (not established by Lean):
     (`Field.setting`, `Field.why`), that a key classified as "no effect" does not change what a
     node does, that the fact named for a setting is all that has to be confirmed, and that the
     listed default values mean "not used". A key a project invented in the `config` or in a column entry
-    of a dbt node is accepted for the examined version with a warning that names it
-    (`Dbt.custom_key_warned`): the examined versions (`Flowtract.Studied`) do not read it there, but the version of
-    dbt-bigquery is not in the artifacts, so that the installed one and the macros that run do not read
-    it is an outside confirmation. For another version it is refused, because the artifacts do not tell such
-    a key from a setting of the adapter. The tables are the implementer's
+    of a dbt model is accepted for the versions 1 of dbt with a warning that names it
+    (`Dbt.custom_key_warned`): the examined versions (`Flowtract.Studied`) do not read it there (other versions 1 were not examined), and the warning
+    says so where dbt 2 defines the name (`Dbt.laterKeys`). That the installed dbt, its adapter and the macros that run do not
+    read it, and that it does not decide whether, when, from what or as what the table is built, is an outside confirmation. For another
+    line of versions an unknown key is refused, because the artifacts do not tell a key of the project from a setting nobody examined; a name that dbt 2 defines says nothing there without a value. An ephemeral model is the exception: it sends no statement of its own,
+    and a key nobody knows is accepted for it with every version and a warning (`Dbt.ephemeralTable`); that it sends none was examined for dbt 1; for dbt 2 it is an argument, also for its hooks,
+    its header and the known settings. The tables are the implementer's
     judgement from the artifacts of the versions of Dataform core, dbt-core and dbt-bigquery
     that `Flowtract.Studied` names; some keys that were not in those artifacts are classified from their
     documented meaning (Dataform `tags`, `projectConfig.vars`; dbt top-level `disabled`),

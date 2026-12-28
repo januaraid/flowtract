@@ -57,23 +57,30 @@ FT_STATE=exists dbt compile --full-refresh && cp -r target ../out/full-refresh
 どちらか、または両方を使える。同じテーブルが両方にあれば、Lean の宣言を使う。
 
 - `--metadata <ファイル>`: テーブルのメタデータの JSON。次のどちらかの形で、利用者が自分の環境で取得する。**Flowtract は取得しない。**
-  - データセットのすべての列を 1 回で取る（問い合わせなので、利用料の対象になりうる）:
+  - `INFORMATION_SCHEMA` への問い合わせの結果。問い合わせは、`--metadata` を付けずに 1 度動かすと、要るテーブルについて `WHAT TO DO NEXT`（JSON では `metadataQuery`）に出る。それを `metadata.sql` に保存し、次のように動かす（利用料の対象になりうる）:
 
     ```sh
-    bq query --use_legacy_sql=false --format=json --max_rows=1000000 \
-      'SELECT table_catalog, table_schema, table_name, column_name, ordinal_position, is_nullable, data_type, collation_name
-       FROM `my-project.raw.INFORMATION_SCHEMA.COLUMNS`' > metadata.json
+    bq query --use_legacy_sql=false --format=json --max_rows=1000000 < metadata.sql > metadata.json
     ```
 
-    `--max_rows` を省くと 100 行で切れ、列の足りないスキーマになる。データセットが複数あるときは、`UNION ALL` でまとめる。`collation_name`（照合順序）の無い古いファイルも使えるが、照合順序は無いものとして診断し、そのテーブルの名前を挙げる（JSON では `collationUnknown`）。STRUCT の中の STRING の照合順序は `collation_name` には出ないので、そのようなテーブルの名前も挙がる。`bq show` の形なら分かる。照合順序のある列を持つテーブルを読む文は、`translate` が断る。
-  - テーブル 1 つの `bq show --format=json my-project:raw.orders` の出力、またはその配列。
+    `--max_rows` を省くと 100 行で切れ、列の足りないスキーマになる。問い合わせは、STRUCT の中の文字の照合順序も `field_collations` として取り出す。`collation_name` や `field_collations` の無いファイルも使えるが、照合順序は無いものとして診断し、分からないテーブルの名前を挙げる（JSON では `collationUnknown`）。照合順序のある列を持つテーブルを読む文は、`translate` が断る。
+  - テーブル 1 つの `bq show --format=json my-project:raw.orders` の出力、またはその配列。テーブル、スナップショット、ビュー、マテリアライズドビュー、外部テーブルを読む。モデルには列が無いので、渡さなくてよい（要るのは契約である）。
+  - メタデータが述べていて、列の宣言には書く所の無いこと（既定値、STRUCT の中の文字の長さ、列へのアクセス制御、ビューであることなど）は、確かめるべきことを添えて挙げる（JSON では `metadataNotes`）。
   - 使わないテーブルが入っていても構わない（使わなかった数が示される）。読めない項目や、列の番号（`ordinal_position`）が重なっているテーブルは、そのテーブルだけを使わず、理由を示して続ける。番号が抜けているのは正常である（列を消しても、BigQuery は残りの番号を詰めない）。番号は、列の順序としてだけ使う。
   - 取り込み時刻で分割したテーブルの一覧には、番号の無い隠れた列 `_PARTITIONTIME` が出る。`SELECT *` に現れない疑似列として、テーブルの宣言に加える（`_PARTITIONDATE` も同じ。`flowtract import-bq-schema` も加える）。ほかの隠れた列は加えない。
   - ワイルドカードテーブル（`events_*`）は、テーブルの名前を `events_*` に書き換えた行か資源を渡すと、読める（`docs/translate-guide.md` 3 章）。
   - PowerShell が書いた UTF-16 のファイルも読む。
 - `--project <ディレクトリ>`: スキーマを宣言した Lean のプロジェクト（`docs/translate-guide.md` 2 章）。外部の処理（`ML.PREDICT`、利用者の関数など）の契約を宣言していれば（`flowtract.toml` の `[catalog]` の `contracts`。`docs/external-contracts.md`）、診断はそれも使う。契約が名前を挙げるモデルやルーチンには、スキーマは要らない（JSON の `externalInputs` では `schemaFrom` が `contract` になり、入力テーブルの数には入らない）。契約はメタデータのファイルでは渡せない。契約の無い外部の処理は、「追加の定義が必要」として挙がる。
 
-メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（同じファイルを `flowtract import-bq-schema` に渡して作れる。ただし、STRUCT の中に STRING があるテーブルは、問い合わせの結果では照合順序が分からないので断られる。初めから `bq show` の形で取得する。ビューのように `bq show` の形でも断られるものは、手で宣言する。`docs/translate-guide.md` 3 章）。
+**プロジェクトが作るテーブルの列も渡せる。** 上流のテーブルの SQL が解析できないと、列が分からず、その先のテーブルは字面だけしか調べられない。診断は、そのようなテーブルの名前と、列を取り出す問い合わせも出す（`WHAT TO DO NEXT`、JSON では `metadataQuery`）。テーブルが在れば、結果を同じファイルに入れて、もう 1 度動かす。
+
+- 列が SQL だけからは分からないノードには、JSON で `columnsFrom` に `metadata` と付く。自分のテーブルを読んで列を決めるノードも、成果物に欠陥のあるノードも、そのようなテーブルを読むノードも、これに入る。
+- 仮の列で調べたノード（そのようなテーブルを読むか、依存先に宣言しているもの。自分のテーブルを読むものも含む）には `examined with assumed columns of a table of the project` と付き、そこで見つかった妨げの根拠は `assumedColumns` になる。集計では `nodesBlockedBehindAssumedColumns` に分けて数える。
+- これによって「範囲内」になるテーブルは無い。
+- 列が SQL から分かるノードでは、SQL の列を使う。渡した列と名前、型、順序が違えば、そのノードに書く（JSON では `metadataDiffers`）。
+- プロジェクトが宣言していないテーブルを SQL が読むときも、メタデータがあれば先を調べる。宣言が無いことは、妨げとして残る（JSON では `metadataOfUndeclaredTables`）。
+
+メタデータが実際のテーブルのとおりであることは、確かめない。**`translate` と `verify` は、`--metadata` を受け付けない。** 要件を書く段階では、同じ列を Lean で宣言する（同じファイルを `flowtract import-bq-schema` に渡して作れる。`docs/translate-guide.md` 3 章）。
 
 ## 2. 実行する
 
@@ -161,6 +168,20 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 | `defective input` | コンパイル成果物の、そのノードに欠陥がある（SQL が空、宣言に無い依存先、名前の重複、依存の循環など）か、そのようなノードに依存している。または、宣言された入力テーブルを、プロジェクトの操作が、宣言と違う列で作る | プロジェクトを直し、コンパイルし直す。宣言が違うときは、操作の詳細に並ぶ 2 つの列の一覧を見て、宣言を直す。対応範囲の問題ではない |
 | `cannot be determined` | 情報が足りないか、解析できなかった | 足りないもの（スキーマ、コンパイル結果）を補い、もう一度診断する |
 
+**依存先に宣言されていないテーブルを読むとき。** SQL が読むのに、ノードの依存先に無いテーブルは、何であるかを分けて示す。間のノードを通して必ず先に作られるテーブルと、宣言されたソースは、宣言が無くても読めるので、妨げにならない。残らず示すのは、クエリが読むテーブルについてである。クエリの前後の文が読むテーブルは、解析器が見つからないと述べたものだけを、同じように分けて示す。
+
+| 出力の語（`feature`） | 意味 | 次にすること |
+|---|---|---|
+| `read of a table that the project makes only after the node` | 読むテーブルは、このノードの後に作られる。見えるのは、前回までの実行の行である | 意図したことかを確かめる。まだ対応していない |
+| `read of a table of the project without a declared order` | どちらが先に実行されるかが決まっていない。読む行が、実行ごとに違いうる | 同じ実行の行を読むつもりなら、依存を宣言する（`ref`） |
+| `creation query that reads its own table after an earlier statement made it` | 同じノードの前の文がテーブルを作ってから、クエリが読む。SQL の誤りではない | 対応を待つか、書き方を変える |
+| `read of the node's own table that nothing is seen to make first` | テーブルの無い実行では、必ず失敗する。テーブルが在るかどうかは、成果物からは分からない | 更新のときだけ読むつもりなら、読む部分を `${when(incremental(), …)}` か `is_incremental()` の中に入れる。全件更新でも前の行を残すつもりなら、そうせずに、クエリの前に `CREATE TABLE IF NOT EXISTS` を置く |
+| `read of the node's own table that something else may make first` | ほかのノードの文、`CALL`、`IF` などが、先に作るかもしれない。候補を文に挙げる | テーブルの無いどの実行でも、候補のどれかが作るかを確かめる |
+| `view in which BigQuery describes tables or jobs (INFORMATION_SCHEMA)` | 行は、BigQuery が何を実行したかで決まる。Flowtract は、その行を導かない | 列を付けてソースとして宣言すれば、外部の入力として扱える |
+| `table that is neither a node nor a declared source` | 宣言がどこにも無い。似た名前がプロジェクトに在れば、文に挙げる | 名前の書き違いかを確かめ、違えばソースとして宣言する |
+
+自分自身を依存先に宣言することは、直し方にならない。Dataform も dbt も受け付けない。
+
 **何に頼るか。** 「範囲内」の対象には、証明が何に頼ることになるかが印として付く。文字の出力では、対象の行に `not unconditional: see below` と書かれ、続く行に中身が並ぶ（最終テーブルは初めの一覧、途中のテーブルはノードの一覧 `Nodes`）。JSON では `restsOn` である（変換されなかった対象では `null`）。どれも、その対象についての変換の結果から取り出したものである。どの対象にも当てはまる前提（外部入力テーブルが宣言のとおりであること、SQL が BigQuery で有効であること、読み取りの前提。JSON の `outsidePremises` と `warnings`）には、印が付かない。印の無い前提のうち、一部のテーブルにだけ当たるもの（既定の照合順序が設定されていないことなど）は、文字の出力では終わり近くの `for some of the tables within the range` の見出しの下に、何についてのものか、テーブルの数、文の初めの一文が並ぶ。JSON の `premisesOfTables` には、文の全体とテーブルの名前がある。`translate` が述べる前提は、このどれかに必ず現れる。`verify` だけが求める前提（行と値を隠す設定、実行中の入力の変化）は、診断には出ない。前提の文の全体は、`translate` と `verify` が述べる。
 
 | 印 | 意味 |
@@ -191,13 +212,22 @@ JSON（`--format json`）では、1 が `overview`、2 が `nextSteps`・`missin
 
 付いていないことは、BigQuery が受け付けるという意味ではない。解析器が断った文についても、BigQuery が断るかどうかは分からない。
 
-妨げごとに、分かった根拠（basis）が付く。
+妨げごとに、原因（文の出力では `cause`、`possible causes`、JSON では `cause`）が付く。
+
+- 何の限界か: `project`（プロジェクトの欠陥。プロジェクトを直す）、`missingInformation`（渡されていない情報。利用者が渡す）、`contract`（外部契約を宣言するか、直す）、`flowtract`（Flowtract の限界。書き方を変えるか、開発者に知らせる）。
+- どこまで確かか: `confirmed`（成果物の記載か、解析か、変換の結果から分かった）、`candidates`（候補。`tell` に見分け方がある。1 つずつ確かめる）、`unknown`（分からない）。
+- 示した原因のほかに原因が無いことも、直せば必ず範囲内になることも、意味しない。
+
+ほかの妨げの結果にすぎないものには、原因の代わりに、もとの妨げのあるノードの名前（`it comes from …`、JSON では `comesFrom`）が付く。**先に、そのノードを直す。** 例: 上流の列が分からないこと、契約の一覧の誤り。契約の一覧に誤りがあると、どのクエリも解析できない。誤りは最初のノードに 1 回だけ数え、契約の名前を挙げる。
+
+妨げごとに、分かった根拠（basis）も付く。
 
 - `analysis`: 解析器が文を解析した結果から分かった。変換が断る理由を、そのままの文で挙げている。一覧が完全だとは言えない（6 章）。
 - `artifact`: 成果物の記載から分かった（対応していない更新の方式、足りないコンパイル結果など）。
 - `syntaxOnly`: 文を解析できなかったので、**SQL の字面だけから分かった**。関数の呼び出しと主な構文の語を拾い、変換の規則が無いものを妨げに挙げる。型や意味は見ていない。漏れも、利用者の関数との取り違えもありうる。
 - `provisional`: 解析器が知らない関数（利用者の関数など）を、この診断のためだけに、仮の型で宣言して解析し直した結果から分かった。行ごとに値を返す関数だけにできる（テーブル関数と、集約として使われている利用者の関数にはできず、その文は `syntaxOnly` になる。契約を宣言すれば、どちらも解析できる）。その関数のまわりにある別の妨げを見つけるためのもので、これによって「範囲内」になることは無い。関数の結果の型に左右されること（出力の列を含む）は分からず、下流にも渡さない。
 - `conversion`: 変換そのものが述べた理由である。
+- `assumedColumns`: プロジェクトのテーブルの列を、渡されたメタデータのとおりと仮定した解析か変換から分かった。上流の SQL が解析できるようになると、列が変わり、この妨げも変わりうる。
 
 読むときの注意:
 
@@ -265,7 +295,7 @@ SQL、テーブルの名前、`diagnosis.txt` の写し、画面の写真は、�
 - 出力を宣言した Dataform の操作（`hasOutput: true`）を、テーブルに数える。`tables` の合計が増え、最終テーブルも入れ替わりうる。
 - `nodesUsingFromSyntaxOnly` は、同じノードの別のクエリの解析で見つかった機能を数えない。
 - 「何に頼るか」の印が増えた。新しい印は、前の版が述べていなかったことを述べる。印が増えただけでは、保証が弱くなったことを意味しない。`finalTablesWithPremisesAbout` は新しい項目で、同じことが言える。
-- `nodesBlocked` は、最終テーブルか、その依存閉包のノードだけを数える（成果物の欠陥は、どのノードのものも数える）。どの最終テーブルも依存しないノードの妨げは、詳しい診断だけに載る。
+- `nodesBlocked` は、最終テーブルか、その依存閉包のノードだけを数える（成果物の欠陥は、どのノードのものも数える）。どの最終テーブルも依存しないノードの妨げは、詳しい診断だけに載る。ほかの妨げの結果にすぎないものは、`nodesBlocked`、`finalTables`、`blockingSets` に数えない（そのテーブルにほかの妨げが無いときを除く）。
 - 機能の一覧から `logical view over a table` が無くなり、前後の文についての項目が加わった。
 - `overview` は、`v0.1.0-dev.6` で加わった。前の版の集計には無い。
 

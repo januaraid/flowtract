@@ -1364,15 +1364,15 @@ def requirements : List Entry := [
           limits := "数字を 1 つも含まない値は、版が書かれていないものとして扱い、使えないとする。1.4.8 以前の版の文書では、ツールが増分更新の前後に preOps と postOps を送る。そのため、それと違う incrementalPreOps か incrementalPostOps を持つ増分テーブルだけは、対応範囲外になる。" }, statements := [``Flowtract.Adapter.Dataform.version_alone_accepted] },
       { title := "dbt の成果物は、dbt の版の番号の値だけを理由に拒否せず、版の番号を変えて加わる拒否の理由は、規則の知らないキーだけである",
         description := {
-          summary := "すべてのコンパイル結果が同じ dbt の版を書いている限り、その番号の値は、拒否の理由にならない。モデルの設定と列の記述に規則の知らないキーがあれば、調べていない版では、そのキーの名前を挙げて断る。"
+          summary := "すべてのコンパイル結果が同じ dbt の版を書いている限り、その番号の値は、拒否の理由にならない。モデルの設定と列の記述に規則の知らないキーがあれば、dbt 1.x の版では、プロジェクトが決めた名前とみて、キーごとの警告とともに受け入れ、ほかの系列（dbt 2 など）では、そのキーの名前を挙げて断る。断る系列でも、dbt 2 が定めている名前のキーは、値が空なら断らない。例外は一時的（ephemeral）なモデルで、自分の文を送らないので、知らないキーは、どの版でも、警告とともに受け入れる。"
           scene := some {
             who := "dbt を新しい版に上げたチーム"
             situation := "マニフェストの形式の版は同じで、dbt の版の番号だけが変わった"
             wants := "Flowtract の更新を待たずに、同じように読み取れる" }
-          technical := "使えない理由が無く、対応している種別のモデルの設定と列の記述に知らないキーの無いコンパイル結果について、どのマニフェストの版の値も、数字を含むほかの同じ値に変えると、使えない理由は無いままで、対応範囲外のものも、読み取ったノードとソースも変わらない。コンパイル結果どうしの dbt の版が違うとき、形式の版（マニフェスト v12、run-results v6）が違うときは、番号の値とは別の理由で、使えないとする。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。調べた版では、それが dbt の設定でないと分かるので、名前を挙げた警告とともに受け入れる。調べていない版では、新しい設定かもしれず、成果物からは見分けられないので、そのノードを対応範囲外とする。知らないキーのあるモデルでも、版の値を変えて変わるのは、理由の一覧だけで、加わる理由はどれも知らないキーを場所と値とともに挙げる（version_changes_only_unknown_keys）。"
-          limits := "知らないキーが一つも無いときに読み取りの全体が変わらないことは、作成の状態のマニフェストにある、対応している種別のどのモデルにも知らないキーが無い場合についてだけ述べる。テストなど、ほかの種別の要素のキーは問わない。シードの知らないキーは、どの版でも、そのシードを読むモデルを断る理由になる。知らないキーがある場合については、モデルごとに、断る理由に加わりうるのがそのキーだけであることを述べる。"
+          technical := "使えない理由の無いコンパイル結果について、どのマニフェストの版の値も、数字を含むほかの同じ値に変えると、版の系列が変わらないか、対応している種別のモデルの設定と列の記述に知らないキーが無ければ、使えない理由は無いままで、対応範囲外のものも、読み取ったノードとソースも変わらない。コンパイル結果どうしの dbt の版が違うとき、形式の版（マニフェスト v12、run-results v6）が違うときは、番号の値とは別の理由で、使えないとする。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。1.x の系列では、調べた版（dbt-core 1.12.8 と dbt-bigquery 1.12.5）が定めている設定を表に挙げてあるので、表に無いキーは、使っている dbt、アダプター、マクロのどれも読まず、テーブルを作るかどうか、いつ、何から、何を作るかを決めないことを確認する警告とともに受け入れる。ほかの系列では、調べていない設定かもしれず、成果物からは見分けられないので、そのノードを対応範囲外とする。知らないキーのあるモデルでも、版の値を変えて変わるのは、理由の一覧だけで、加わる理由はどれも知らないキーを場所と値とともに挙げる（version_changes_only_unknown_keys）。1.x の系列の警告は、キーの名前を dbt 2 が定めていれば、上げるとキーの意味が変わることも言う（unknownKeyPremise）。"
+          limits := "系列が変わるときに読み取りの全体が変わらないことは、作成の状態のマニフェストにある、対応している種別のどのモデルにも知らないキーが無い場合についてだけ述べる。1.x のほかの版は、調べていない。設定を読む書き方を正規表現で探した範囲（dbt-core 1.0.9、1.3.8、1.5.12〜1.12.8、dbt-bigquery 1.0.0〜1.11）では、モデルについて読まれるのに表に無いキーは見つからなかったが、名前を計算で作る読み方は、この探し方では見つからない。調べた版より新しい 1.x の版が加える設定は、プロジェクトが決めたキーと見分けられず、警告になるだけである（2026-12-28 に公開されていた 1.13 のリリース候補は、設定を加えていない）。テストなど、ほかの種別の要素のキーは問わない。シードの知らないキーは、どの版でも、そのシードを読むモデルを断る理由になる。一時的なモデルが自分の文を送らないことは、dbt 1 について調べた。dbt 2 については、知らないキーも、フックも、`sql_header` も、表にある設定も、一時的なモデルとは何かからの推論で、調べた結果ではない。知らないキーがある場合については、モデルごとに、断る理由に加わりうるのがそのキーだけであることを述べる。"
           implementation := "確かめた版でなければ、警告が付く（この要件の別の条件）。" },
-        statements := [``Flowtract.Adapter.Dbt.version_alone_accepted, ``Flowtract.Adapter.Dbt.version_changes_only_unknown_keys] },
+        statements := [``Flowtract.Adapter.Dbt.version_alone_accepted, ``Flowtract.Adapter.Dbt.version_changes_only_unknown_keys, ``Flowtract.Adapter.Dbt.custom_key_warned] },
       { title := "dbt のシードは、スキーマを宣言する入力テーブルとして扱う。宣言が成果物と食い違えば変換を渡さず、行がファイルから読み込まれたものであることを、必ず、外で確認する事実として挙げる",
         description := {
           summary := "シードは、dbt が CSV のファイルから行を読み込むテーブルで、検証する SQL が無い。それを読むテーブルは、ソースを読むテーブルと同じように検証でき、ファイルの内容について頼ることは、要件の前提として書く。"
@@ -4463,7 +4463,7 @@ def requirements : List Entry := [
         "型が合わない依存閉包について報告されるのは、依存の順で最初に型付けに失敗するノードだけである。それより後のノードは型付けしておらず、型が合うとも合わないとも述べない。型が付かない理由（読むテーブルがカタログに無い、WHERE の条件が BOOL でない、SELECT の式に型が付かない、結果の列がテーブルの列と違う）は、区別して報告しない。増分更新のノードでは、作成・更新・全件更新のどの処理かを示す。",
         "ノードの種別が対応していないこと（操作、その他の種別）は、検証が成立しないことと終了の大分類は述べるが、報告のノードの行に種別を示す項目は無い。",
         "「どの入力にも、成功か、明示的な非対応・エラーを返す」ことを 1 つの命題として述べたものは無い。クエリの変換とノードの分類について、それぞれ述べている。",
-        "読み取りの規則のキーの分類は、厳しい側に倒している。結果への影響を正確に決められない設定（Iceberg のテーブルの設定など）は、使っていないことを表す値のときだけ受け付け、表に無いキーは知らないキーとして断る。ただし、調べた版の dbt の成果物では、設定と列の記述に直接書かれた知らないキーは断らない（フック、contract、partition_by の中の知らないキーは断る）。パーティションやクラスタリングの宣言は、外部で確認する事実を付けて受け入れる。dbt の primary_key は「効果が無い」に分類している。"]] },
+        "読み取りの規則のキーの分類は、厳しい側に倒している。結果への影響を正確に決められない設定（Iceberg のテーブルの設定など）は、使っていないことを表す値のときだけ受け付け、表に無いキーは知らないキーとして断る。ただし、1.x の系列の dbt の成果物では、設定と列の記述に直接書かれた知らないキーは断らない（フック、contract、partition_by の中の知らないキーは断る）。パーティションやクラスタリングの宣言は、外部で確認する事実を付けて受け入れる。dbt の primary_key は「効果が無い」に分類している。"]] },
     guarantees := [
       { title := "SQL が変換されるのは、どの句・関数・引数の型にも、定めた意味か、宣言された契約があるときだけである",
         description := {
@@ -4533,12 +4533,12 @@ def requirements : List Entry := [
                                                                                                      technical := "分類の表に同じキーは二度現れず、ツールが書く記録（名前、時刻など）でないキーは、どれも理由の文を持つ。`read` の答えは、テーブルと操作とモデルが使っている設定を、扱いと理由とともに示す。Dataform のテーブルと操作と、対応している種類の dbt のモデルの、どの場所に書かれた設定も、何も設定していない値とツールの記録を除いて、表にあるものがどれも、答えのそのノードの一覧に挙がり（Dataform.written_shown、Dbt.written_shown）、答えに挙がるどの設定も、表のとおりの扱いと、空でない理由を持つ（settings_answered）。dbt で利用者が決めた名前のキーは、書かれた場所の表に無いので、そのことを述べる扱いと理由で挙がる。表に無いほかのキーは、設定としてではなく、対応範囲の外にある理由として挙がる。"
                                                                                                      trust := "表の分類と理由そのもの。調べた版のソースと文書からの判断である。" },
                                                                                                    statements := [``Flowtract.Adapter.one_class, ``Flowtract.Adapter.Dataform.settings_classified, ``Flowtract.Adapter.Dbt.settings_classified, ``Flowtract.Adapter.setting_shown, ``Flowtract.Adapter.Dataform.settings_answered, ``Flowtract.Adapter.Dbt.settings_answered, ``Flowtract.Adapter.Dataform.written_shown, ``Flowtract.Adapter.Dbt.written_shown] },
-      { title := "読み取りの規則は、対応している種別のノードと、その中の、規則が読むオブジェクトのすべてのキーを分類し、使われている「意味を定めていない機能」のキーと、知らないキー（調べた版の dbt の設定と列の記述に直接書かれたものを除く）を、そのノードが対応範囲の外にある理由として挙げる。例外のキーは、名前を挙げた警告とともに受け入れる", description := {
-          summary := [.paragraph "キーの表（Dataform: テーブルのキー。dbt: モデルのキーと設定のキー）に無いキーと、機能のキーで値が既定値でないものは、必ず報告される。例外は、調べた版の dbt の成果物で、設定と列の記述に直接書かれた、表に無いキーである（設定のフック、contract、partition_by の中の知らないキーは、例外にならない）。これは対応範囲の外にある理由にせず、読まれないことを確認する警告を付けて受け入れる。", .paragraph "読み取りが挙げる理由（種別、宣言された機能、意味を定めていない更新）が一つでもあるノードは、依存グラフの上で対応しているノードにならず、それを依存閉包に含む検証は成立しない。"],
+      { title := "読み取りの規則は、対応している種別のノードと、その中の、規則が読むオブジェクトのすべてのキーを分類し、使われている「意味を定めていない機能」のキーと、知らないキー（dbt 1.x のモデルの設定と列の記述に直接書かれたものを除く）を、そのノードが対応範囲の外にある理由として挙げる。例外のキーは、名前を挙げた警告とともに受け入れる", description := {
+          summary := [.paragraph "キーの表（Dataform: テーブルのキー。dbt: モデルのキーと設定のキー）に無いキーと、機能のキーで値が既定値でないものは、必ず報告される。例外は、1.x の系列の dbt の成果物で、設定と列の記述に直接書かれた、表に無いキーである（設定のフック、contract、partition_by の中の知らないキーは、例外にならない）。これは対応範囲の外にある理由にせず、読まれないことを確認する警告を付けて受け入れる。", .paragraph "読み取りが挙げる理由（種別、宣言された機能、意味を定めていない更新）が一つでもあるノードは、依存グラフの上で対応しているノードにならず、それを依存閉包に含む検証は成立しない。"],
                                                                                                                                                         scene := some {
                                                                                                                                                           who := "フレームワークを更新したデータ開発者"
                                                                                                                                                           situation := "新しい版で加わった設定が、成果物に初めて現れた"
-                                                                                                                                                          wants := "Flowtract が知らない設定を読み飛ばしたまま検証することを防ぎ、その設定の名前を知る" }, technical := "ノードの中のオブジェクト（Dataform: target、canonicalTarget、dependencyTargets の要素、actionDescriptor と、その columns の要素、bigquery と、その additionalOptions。dbt: depends_on、columns の各列の記述、設定の contract・フック・partition_by）のキーも、同じ規則で分類する。そのどれかに、知らないキー（Dataform の actionDescriptor.compilationMode など）か、使われている機能のキーがあれば、そのテーブル・モデルは、対応しているノードとして読み取られない（table_nested_key_unsupported、model_nested_key_unsupported）。「効果が無い」と分類したキーの値の中は見ない（その分類が「中の何も影響しない」という判断である）。対応していない種別のノードは、種別そのものが理由になる。何も報告されないオブジェクトのキーは、上の例外を除いてすべて表にあり、機能のキーはどれも既定値である。そのようなキーを持つテーブル・モデルから読み取ったノードには、対応範囲の外にある理由が必ず付く。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。それと dbt-bigquery が読む設定とは、成果物の中で同じ形をしていて、見分けられない。調べた版では、dbt と調べた dbt-bigquery が読むキーの一覧があるので、知らないキーを受け入れ、読まれないことを確認する警告を付ける（custom_key_warned）。調べていない版では、知らないキーとして断る（custom_key_unsupported、model_nested_key_unsupported）。版の判定に使うのは、成果物に書かれた dbt の版だけである。宣言されたソース（Dataform の declarations）が規則に合わないときの理由は、それに依存するテーブルに付ける（declaration_unsupported）。dbt の snapshot では、どの版でも、設定の知らないキーを受け入れない（snapshot_unclassified_key）。読めない宣言（timestamp と check のほかの方法など）と、transaction が false のフックの SQL も、対応範囲の外にある理由になる（snapshot_unread_unsupported、snapshot_outside_hook）。どの snapshot についても、外で確認する事実を、名前を付けた警告で挙げる（snapshot_warned）。Dataform の `onSchemaChange` は、値も調べる。`IGNORE`、`FAIL`、`EXTEND`、`SYNCHRONIZE` のほかの値は、意味が分からないので断る（schema_policy_unsupported）。", trust := "どのキーをどう分類するかの表そのもの（調べた版の成果物とキーの文書上の意味からの判断である）。調べた版の dbt で受け入れる知らないキーを、dbt も dbt-bigquery も読まないこと。dbt-bigquery の版は成果物に書かれていないので、調べた版であることは確かめない。" },
+                                                                                                                                                          wants := "Flowtract が知らない設定を読み飛ばしたまま検証することを防ぎ、その設定の名前を知る" }, technical := "ノードの中のオブジェクト（Dataform: target、canonicalTarget、dependencyTargets の要素、actionDescriptor と、その columns の要素、bigquery と、その additionalOptions。dbt: depends_on、columns の各列の記述、設定の contract・フック・partition_by）のキーも、同じ規則で分類する。そのどれかに、知らないキー（Dataform の actionDescriptor.compilationMode など）か、使われている機能のキーがあれば、そのテーブル・モデルは、対応しているノードとして読み取られない（table_nested_key_unsupported、model_nested_key_unsupported）。「効果が無い」と分類したキーの値の中は見ない（その分類が「中の何も影響しない」という判断である）。対応していない種別のノードは、種別そのものが理由になる。何も報告されないオブジェクトのキーは、上の例外を除いてすべて表にあり、機能のキーはどれも既定値である。そのようなキーを持つテーブル・モデルから読み取ったノードには、対応範囲の外にある理由が必ず付く。dbt は、設定と列の記述に、利用者が決めた名前のキーを書くことを許す。それと dbt-bigquery が読む設定とは、成果物の中で同じ形をしていて、見分けられない。1.x の系列では、調べた版（dbt-core 1.12.8 と dbt-bigquery 1.12.5。ほかの 1.x は調べていない）が読むキーの一覧があるので、知らないキーを受け入れ、読まれないことを確認する警告を付ける（custom_key_warned）。ほかの系列では断る。ただし、dbt 2 が定めている名前のキーは、値が空なら断らない（custom_key_unsupported、model_nested_key_unsupported）。一時的（ephemeral）なモデルは、自分の文を送らないので、知らないキーを、どの版でも、警告とともに受け入れる。自分の文を送らないことを調べたのは dbt 1 についてだけで、dbt 2 については、知らないキーも、フックも、`sql_header` も、表にある設定も、推論である。版の判定に使うのは、成果物に書かれた dbt の版だけである。宣言されたソース（Dataform の declarations）が規則に合わないときの理由は、それに依存するテーブルに付ける（declaration_unsupported）。dbt の snapshot では、どの版でも、設定の知らないキーを受け入れない（snapshot_unclassified_key）。読めない宣言（timestamp と check のほかの方法など）と、transaction が false のフックの SQL も、対応範囲の外にある理由になる（snapshot_unread_unsupported、snapshot_outside_hook）。どの snapshot についても、外で確認する事実を、名前を付けた警告で挙げる（snapshot_warned）。Dataform の `onSchemaChange` は、値も調べる。`IGNORE`、`FAIL`、`EXTEND`、`SYNCHRONIZE` のほかの値は、意味が分からないので断る（schema_policy_unsupported）。", trust := "どのキーをどう分類するかの表そのもの（調べた版の成果物とキーの文書上の意味からの判断である）。1.x の系列の dbt で受け入れる知らないキーを、dbt も dbt-bigquery も読まないこと。dbt-bigquery の版は成果物に書かれていないので、調べた版であることは確かめない。" },
         statements := [``Flowtract.Translate.step_entries, ``Flowtract.Adapter.classify_unknown, ``Flowtract.Adapter.classify_feature, ``Flowtract.Adapter.classify_nil, ``Flowtract.Adapter.classifyAt_unknown, ``Flowtract.Adapter.Dataform.table_unknown_or_feature_unsupported, ``Flowtract.Adapter.Dataform.table_nested_unsupported, ``Flowtract.Adapter.Dbt.model_unknown_or_feature_unsupported, ``Flowtract.Adapter.Dbt.model_nested_unsupported, ``Flowtract.Adapter.supportedKind_iff_unsupported_nil, ``Flowtract.Adapter.unsupported_node_rejected, ``Flowtract.Adapter.Dataform.table_nested_key_unsupported, ``Flowtract.Adapter.Dbt.model_nested_key_unsupported, ``Flowtract.Adapter.Dbt.custom_key_unsupported, ``Flowtract.Adapter.Dbt.custom_key_warned, ``Flowtract.Adapter.Dbt.unread_nowhere, ``Flowtract.Adapter.Dataform.declaration_unsupported, ``Flowtract.Adapter.Dataform.schema_policy_unsupported, ``Flowtract.Adapter.Dbt.snapshot_unclassified_key, ``Flowtract.Adapter.Dbt.snapshot_unread_unsupported, ``Flowtract.Adapter.Dbt.snapshot_outside_hook, ``Flowtract.Adapter.Dbt.snapshot_warned] },
       { title := "組み込み以外のパッケージのマクロがあることだけを理由に、dbt の成果物を拒否しない",
         description := {
@@ -6307,7 +6307,40 @@ def requirements : List Entry := [
             situation := "利用者に「今のプロジェクトに適用できるか調べて」と頼まれ、インストールを終えた"
             wants := "ほかの資料を探さずに正しい手順で診断し、利用者の許しなしにしてはならないことを知る" }
           limits := "命題が述べるのは、オプション、手順、許しの要る行為が、ヘルプの出力に欠けずに載ることである。文が分かりやすく、手順が正しいことは、人と、手順を実際に試すことによって確かめる。ヘルプは、Lean が書き出した表を実行ファイルに組み込んだものなので、Lean のツールチェーンを入れる前でも表示できる。組み込んだファイルがその表と同じであることは、形式仕様のビルドのときに比べる。" },
-        statements := [``Flowtract.Help.options_listed, ``Flowtract.Help.operations_listed, ``Flowtract.Help.assess_help_complete, ``Flowtract.Help.table_lookup] }],
+        statements := [``Flowtract.Help.options_listed, ``Flowtract.Help.operations_listed, ``Flowtract.Help.assess_help_complete, ``Flowtract.Help.table_lookup] },
+      { title := "クエリが読む、依存先に宣言されていないテーブルは、1 つ残らず、何であるかを分けて示される。自分のテーブルを読むクエリが「テーブルの無い実行では必ず失敗する」と述べるのは、先に動きうる文がすべて成果物から読めて、どれもそのテーブルを作らないときだけである",
+        description := {
+          summary := "後の順番で作られるテーブル、順序の宣言が無いテーブル、自分のテーブル、BigQuery がテーブルやジョブの情報を答えるビュー、どこにも宣言の無い名前を分け、それぞれの直し方を述べる。自分のテーブルは、前の文が作るか、作りうるものが無いか、ほかのものが作るかもしれないかに、さらに分ける。解析器が断った SQL の誤りとしては述べない。"
+          scene := some {
+            who := "利用者に頼まれて診断を進めている外部の AI"
+            situation := "あるテーブルの作成のクエリが、そのテーブル自身を読むと診断された"
+            wants := "最初の実行で失敗するのか、前の文が作っているので問題が無いのかを見分け、成果物から分からないことだけを利用者に尋ねる" }
+          confirm := [
+            { what := "最初の実行の前から、そのテーブルが在るかどうか"
+              how := "利用者の環境で確かめるか、テーブルを管理している人に尋ねる" }]
+          limits := "命題が述べるのは、読むと分かった、宣言の無いテーブルのそれぞれに妨げが挙がることと、「必ず失敗する」と述べるときの成果物の条件である。前者は、渡される結果の、調べたノードのクエリについて述べる。成果物に欠陥のあるノードは調べないので、除く。テーブルを作る文は、SQL の字面から探す。CALL、EXECUTE IMMEDIATE、IF、LOAD DATA、RENAME TO、知らない種類の文のように、何を作るかが決まらないものと、成果物から読めない文のある要素は、作るかもしれないものとして挙げる。宣言された順序でノードより後にしか動かない要素は除く。成果物に無い処理がテーブルを作ることは、分からない。何を読むか分からないクエリについては、何も言えない。クエリの前後の文が読むテーブルについては、解析器が見つからないと述べたものだけを同じように分け、命題は無い。" },
+        statements := [``Flowtract.Assess.undeclared_told, ``Flowtract.Assess.undeclared_reported, ``Flowtract.Assess.absentFails_only] },
+      { title := "妨げには、利用者のプロジェクト、渡されていない情報、外部契約、Flowtract のどれの限界によるかが、どこまで確かかとともに示される。ほかの妨げの結果にすぎないものには、もとの妨げのあるノードが示される",
+        description := {
+          summary := "原因は、確定、候補、不明に分ける。確定とするのは、成果物の記載か、解析か、変換の結果に基づくときだけである。解析器が文を断ったときのように原因が分からないものは、候補と見分け方を述べる。ほかの妨げの結果にすぎないものは、もとの妨げを指し、機能ごとの件数では重ねて数えない。"
+          scene := some {
+            who := "診断の結果をもとに、何から直すかを決める外部の AI"
+            situation := "多くのテーブルに、似た妨げが並んでいる"
+            wants := "もとになった少数の妨げと、それを直すのがプロジェクトか、情報を渡す利用者か、契約の作成者か、Flowtract の開発者かを見分ける" }
+          limits := "示した原因のほかに原因が無いこと、直せば必ず範囲内になることは、述べていない。候補の一覧が、ありうる原因のすべてであることも述べていない。どの種類の妨げをどの限界とするかの割り当ては、人が書いた表であり、正しさは証明の対象ではない。" },
+        statements := [``Flowtract.Assess.confirmed_seen, ``Flowtract.Assess.result_grounded] },
+      { title := "列が SQL からまだ分からないプロジェクトのテーブルに、渡されたメタデータの列を仮に使ってその先を調べたノードには、そうしたことが妨げとして必ず挙がり、それによって範囲内になるテーブルは無い",
+        description := {
+          summary := "列の分からないテーブルのメタデータを取り出す問い合わせも、診断が示す。渡せば、その先にある妨げが見える。仮の列を使った解析だけで見つかった妨げは、根拠を分けて示し、別の件数に数える。SQL から分かる列があれば、必ずそれを使い、メタデータと違うときは知らせる。"
+          scene := some {
+            who := "利用者に頼まれて診断を進めている外部の AI"
+            situation := "上流のテーブルの SQL が解析できず、その先のテーブルについて何も分からない"
+            wants := "上流が直る前に、その先にどのような妨げがあるかを知る" }
+          confirm := [
+            { what := "渡したメタデータが、今のプロジェクトが作るテーブルの列と同じであること"
+              how := "上流の SQL が作る列と、メタデータの列を見比べる。違えば、仮の列で見つかった妨げは当てにならない" }]
+          limits := "命題が述べるのは、渡される結果の、調べたノードのどれについても、依存先に宣言したか、クエリが読むと分かったテーブル（自分のテーブルも含む）の列が、直接に、またはほかのテーブルを通してメタデータによるものなら、妨げが挙がることである。読んだときに診断が先に済んでいなかったテーブル（依存の順で後にあり、宣言せずに読んだものなど）を、メタデータの列で読んだときも、妨げが挙がる（early_reported）。成果物に欠陥のあるノードは調べないので、除く。妨げのあるテーブルが範囲内とされないことは、条件 1 の命題による。仮の列で見つかった妨げが、実際の列でもあることは述べていない。" },
+        statements := [``Flowtract.Assess.assumed_told, ``Flowtract.Assess.assumed_reported, ``Flowtract.Assess.early_reported, ``Flowtract.Assess.below_listed, ``Flowtract.Assess.inRange_iff] }],
     theorems := [``Flowtract.Assess.inRange_translates, ``Flowtract.Assess.classesOf_ne_nil, ``Flowtract.Assess.Walk.understood_listed,
       ``Flowtract.Assess.split_clean, ``Flowtract.Assess.all_nodes_reported, ``Flowtract.GoogleSql.Tree.Expr.hoists_conv] },
   { id := "REQ-53",

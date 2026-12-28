@@ -93,6 +93,7 @@ import Flowtract.Words.Parts.Rand
 import Flowtract.Words.Parts.TreeParts
 import Flowtract.Words.Parts.Liftb
 import Flowtract.Words.Parts.WindowsJson
+import Flowtract.Words.Parts.Assess
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc
@@ -408,6 +409,8 @@ import Flowtract.Assess.Overview
 import Flowtract.Assess.Render
 import Flowtract.Assess.Collect
 import Flowtract.Assess.Refused
+import Flowtract.Assess.Cause
+import Flowtract.Assess.Roots
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review
