@@ -159,7 +159,7 @@ def nodesZeros (ns : List Node) : Bool := ns.all fun n => n.stmt.scan.calls both
 def Stages.bothZeros (es : Stages) : Bool := es.all fun e => match e.2 with
   | .single _ s | .cached s => s.scan.calls Tree.bothZeros
   | .script s _ => nodesZeros s
-  | .update c u r => nodesZeros (everyCase c u r)
+  | .update c u r w => nodesZeros (everyCase c u r w)
 
 theorem Stages.bothZeros_nodes {es : Stages} (h : es.bothZeros = true) (p : String → Core.Branch) : nodesZeros (es.nodes p) = true := by
   refine List.all_eq_true.2 fun n hn => ?_
@@ -173,11 +173,11 @@ theorem Stages.bothZeros_nodes {es : Stages} (h : es.bothZeros = true) (p : Stri
     · exact h
     · cases List.mem_singleton.1 hn; exact h
   | script s outs => exact List.all_eq_true.1 h n hn
-  | update c u r =>
+  | update c u r w =>
     refine List.all_eq_true.1 h n ?_
     simp only [Stage.nodes] at hn
     simp only [everyCase, List.mem_append]
-    cases r <;> simp only [Option.getD_none, Option.getD_some] at hn ⊢ <;> split at hn <;> (try split at hn) <;> simp [hn]
+    cases r <;> cases w <;> cases h1 : (p m).present <;> cases h2 : (p m).refresh <;> simp_all
 
 section
 variable {M' M : String → Meaning} {T : String → Tables} {good : Stmt → Bool}

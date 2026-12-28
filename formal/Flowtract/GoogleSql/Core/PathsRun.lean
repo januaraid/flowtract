@@ -12,19 +12,21 @@ namespace Flowtract.GoogleSql.Core
 
 /-- 題名: ある実行が取りうる処理は、ふつうの実行の処理（テーブルが無ければ作成、あれば更新）と、許されていれば全件更新の処理であり、それだけである
 
-全件更新が求められたかどうかは入力に含めないので、証明目標は、取りうる処理のすべてについて述べる。
+全件更新が求められたかどうかは入力に含めないので、証明目標は、取りうる処理のすべてについて述べる。全件更新の処理は、テーブルが実行の前に在るかどうかで違うことがあり、
+在るときの処理を別に持たなければ、どちらでも同じである。
 
 変数:
 * `u` — 実行の前の状態に応じて処理が変わるノード。例: `mart.daily_sales`
 * `present` — 実行の前にテーブルがあるか
 * `s` — 文の並び -/
 theorem Update.segment_iff (u : Update) (present : Bool) (s : Segment) :
-    (∃ refresh, u.segment ⟨present, refresh⟩ = s) ↔ s = (if present then u.update else u.create) ∨ u.refresh = some s := by
+    (∃ refresh, u.segment ⟨present, refresh⟩ = s) ↔ s = (if present then u.update else u.create) ∨
+      ∃ r, u.refresh = some r ∧ s = if present then u.rebuild.getD r else r := by
   constructor
   · rintro ⟨r, rfl⟩
     unfold Update.segment
     cases u.refresh <;> cases r <;> simp
-  · rintro (rfl | h)
+  · rintro (rfl | ⟨r, h, rfl⟩)
     · exact ⟨false, rfl⟩
     · exact ⟨true, by simp [Update.segment, h]⟩
 
@@ -32,23 +34,25 @@ theorem Update.segment_iff (u : Update) (present : Bool) (s : Segment) :
 
 したがって、作成の処理について示したことは、同じ入力テーブルについて、全件更新にもそのまま使える。作成の処理は、自分のテーブルを読まない。
 
+テーブルが在るときの全件更新の処理を別に持つノードでは、テーブルが無いときについてだけ述べる（`hb`）。
+
 変数:
 * `u` — 実行の前の状態に応じて処理が変わるノード。例: Dataform の増分テーブル
 * `present` — 実行の前にテーブルがあるか -/
-theorem Update.refresh_same {u : Update} (h : u.refresh = some u.create) (present : Bool) :
-    u.segment ⟨present, true⟩ = u.segment ⟨false, false⟩ := by simp [Update.segment, h]
+theorem Update.refresh_same {u : Update} (h : u.refresh = some u.create) (present : Bool) (hb : present = true → u.rebuild = none) :
+    u.segment ⟨present, true⟩ = u.segment ⟨false, false⟩ := by cases present <;> simp_all [Update.segment]
 
 namespace Stages
 
-theorem typed_update : ∀ {es : Stages} {D : Decls} {vs : Views} {n : String} {u : Update}, typed D vs es = true → (n, .update u) ∈ es →
+theorem typed_update : ∀ {es : Stages} {D : Decls} {vs : Views} {n : String} {u : Update}, typed D vs es = true → (n, .kept u) ∈ es →
     ∃ D' vs', u.create.ok D' vs' [(after n, u.cols)] = true ∧ u.update.ok (D'.set n u.cols) vs' [(after n, u.cols)] = true ∧
-      ∀ s, u.refresh = some s → s.ok D' vs' [(after n, u.cols)] = true
+      (∀ s, u.refresh = some s → s.ok D' vs' [(after n, u.cols)] = true) ∧ ∀ s, u.rebuild = some s → s.ok (D'.set n u.cols) vs' [(after n, u.cols)] = true
   | [], _, _, _, _, _, hm => nomatch hm
   | (m, x) :: rest, D, vs, n, u, h, hm => by
     rcases List.mem_cons.1 hm with e | hr
     · cases e
       simp only [typed, Bool.and_eq_true] at h
-      exact ⟨D, vs, h.1.1.1, h.1.1.2, fun s hs => by simpa [hs] using h.1.2⟩
+      exact ⟨D, vs, h.1.1.1, h.1.1.2.1, fun s hs => by simpa [hs] using h.1.2, fun s hs => by simpa [hs] using h.1.1.2.2⟩
     · cases x <;> simp only [typed, Bool.and_eq_true] at h <;> exact typed_update h.2 hr
 
 /-- 題名: 型の付いたパイプラインでは、作成・更新・全件更新のどの処理も、文の 1 つで、そのテーブルを同じ列の型の並びで作る
@@ -60,13 +64,14 @@ theorem typed_update : ∀ {es : Stages} {D : Decls} {vs : Views} {n : String} {
 * `b` — 場合。例: テーブルがあり、全件更新は求められていない -/
 theorem same_columns {D : Decls} {es : Stages} (h : WellTyped D es) {n : String} {u : Update} (hm : (n, u) ∈ es.states) (b : Branch) :
     (after n, u.cols) ∈ (u.segment b).map fun x => (x.1, x.2.cols) := by
-  obtain ⟨D', vs', h1, h2, h3⟩ := typed_update h.types (mem_states.1 hm)
+  obtain ⟨D', vs', h1, h2, h3, h4⟩ := typed_update h.types (mem_states.1 hm)
   have key : ∀ {D₁ : Decls} {s : Segment}, s.ok D₁ vs' [(after n, u.cols)] = true → (after n, u.cols) ∈ s.map fun x => (x.1, x.2.cols) :=
     fun ok => (Segment.ok_iff.1 ok).2 _ List.mem_cons_self
-  rcases u.segment_cases b with e | ⟨-, e⟩ | ⟨s, hs, e⟩ <;> rw [e]
+  rcases u.segment_cases b with e | ⟨-, e⟩ | ⟨s, hs, e⟩ | ⟨-, s, hs, e⟩ <;> rw [e]
   · exact key h1
   · exact key h2
   · exact key (h3 s hs)
+  · exact key (h4 s hs)
 
 end Stages
 

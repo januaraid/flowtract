@@ -189,23 +189,24 @@ theorem creationOf_sent {n : RawNode} {texts : List String} (h : creationOf n = 
     exact ⟨{ n with contract := [] }, main, .inr ⟨(Bool.and_eq_true_iff.1 hk).2, rfl⟩, by rcases hs with rfl | ⟨-, rfl⟩ <;> exact h0, h1, h2⟩
   · exact jobsOf_sent h
 
-/-- 意味: 名前が `path` の実行で送る文字列 `texts` が、ノード `n` に書かれた SQL を、書かれた所に置いたものであること（`SentAs`）。増分更新のノードの更新では、増分更新のジョブによる。増分更新のノードでなければ、
+/-- 意味: 名前が `path` の実行で送る文字列 `texts` が、ノード `n` に書かれた SQL を、書かれた所に置いたものであること（`SentAs`）。`rebuild` は、テーブルが在るときの全件更新で、全件更新のジョブによる。増分更新のノードの更新では、増分更新のジョブによる。増分更新のノードでなければ、
 どの実行でも、作成のジョブによる。増分更新のジョブの、テーブルに書く文は、最初の文の前に見えるもの `before` にある、自分のテーブル `own` の列の名前で書いてある。 -/
 def SentAround (there : GoogleSql.Tree.Surroundings) (n : RawNode) (path : String) (before : Scope) (texts : List String) : Prop :=
-  (∃ p columns, path = pathNamed p ∧ (p = .incremental → ∃ own, before = .start n.name (some own) there ∧ columns = own.cols.map (·.1)) ∧ SentAs n columns p texts) ∨
+  (∃ p columns, (path = pathNamed p ∨ path = "rebuild" ∧ p = .refresh) ∧ (p = .incremental → ∃ own, before = .start n.name (some own) there ∧ columns = own.cols.map (·.1)) ∧ SentAs n columns p texts) ∨
     n.incremental = none ∧ SentAs n [] .create texts
 
 theorem Sent.around {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk there n path before texts) : SentAround there n path before texts := by
   cases h with
-  | create h => exact .inl ⟨.create, [], rfl, nofun, creationOf_sent h⟩
+  | create h => exact .inl ⟨.create, [], .inl rfl, nofun, creationOf_sent h⟩
   | update h1 _ _ h4 =>
-    rcases h4 with ⟨-, h4⟩ | ⟨hi, -, -, rfl⟩
-    · exact .inl ⟨.incremental, _, rfl, fun _ => ⟨_, rfl, rfl⟩, jobsOf_sent h4⟩
+    rcases h4 with ⟨-, h4⟩ | ⟨hi, -, rfl⟩
+    · exact .inl ⟨.incremental, _, .inl rfl, fun _ => ⟨_, rfl, rfl⟩, jobsOf_sent h4⟩
     · exact .inr ⟨hi, creationOf_sent h1⟩
   | refresh h1 _ _ _ _ h6 =>
     split
-    · rename_i e; exact .inl ⟨.create, [], rfl, nofun, e ▸ creationOf_sent h1⟩
-    · exact .inl ⟨.refresh, _, rfl, nofun, jobsOf_sent h6⟩
+    · rename_i e; exact .inl ⟨.create, [], .inl rfl, nofun, e ▸ creationOf_sent h1⟩
+    · exact .inl ⟨.refresh, _, .inl rfl, nofun, jobsOf_sent h6⟩
+  | rebuild _ _ _ _ _ h6 => exact .inl ⟨.refresh, _, .inr ⟨rfl, rfl⟩, nofun, jobsOf_sent h6⟩
 
 /-- 題名: 渡された変換が読んだどのスクリプトも、成果物のノードのジョブを順に並べ、本体の文の無いジョブは書かれた SQL だけのジョブとして、本体のあるジョブは、書かれた前の SQL、ノードの宣言から書いた、テーブルに書く文、書かれた後の SQL をこの順に置いて作ったものである
 
@@ -338,11 +339,11 @@ theorem Jobs.forms {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j 
     · exact .inr ⟨z, .later h1 h2 h3 h4 hz, hm⟩
 
 /-- 意味: ノード `n` の、`before` から始まるスクリプト `texts` のどこかで見える、テーブルの名前と、分割とクラスタ化 `x` が、文の言うものであること。そのスクリプトの CREATE TABLE の文が作るテーブルのものか、
-更新なら、始まるときに在る自分のテーブルについて、作成のスクリプトの CREATE TABLE の文が作るものである。前後の文が書く、前から在るほかのテーブルについては、宣言は分割とクラスタ化を言わないので、
+更新か、テーブルが在るときの全件更新なら、始まるときに在る自分のテーブルについて、作成のスクリプトの CREATE TABLE の文が作るものである。前後の文が書く、前から在るほかのテーブルについては、宣言は分割とクラスタ化を言わないので、
 分かっていることは無い。 -/
 def FormStated (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (n : RawNode) (path : String) (before : Scope) (texts : List String) (x : String × Option GoogleSql.Tree.SplitForm) : Prop :=
   (∃ z, JobIn (desk path) 0 before texts z ∧ MadeForm (desk path) z x) ∨ (x.1 ∈ n.beside ∧ x.2 = none) ∨
-    path = "incremental" ∧ x.1 = n.name ∧ ∃ creation z, creationOf n = .ok creation ∧ JobIn (desk "create") 0 (.start n.name none there) creation z ∧ MadeForm (desk "create") z x
+    (path = "incremental" ∨ path = "rebuild") ∧ x.1 = n.name ∧ ∃ creation z, creationOf n = .ok creation ∧ JobIn (desk "create") 0 (.start n.name none there) creation z ∧ MadeForm (desk "create") z x
 
 theorem Sent.forms {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} {n : RawNode} {path : String} {before : Scope} {texts : List String} (h : Sent desk there n path before texts)
     (ht : ∀ t ∈ there.writes, t.name ∈ n.beside ∧ t.form = none) : ∀ y ∈ before.forms, FormStated desk there n path before texts y := by
@@ -352,19 +353,19 @@ theorem Sent.forms {desk : String → Desk} {there : GoogleSql.Tree.Surroundings
   cases h with
   | create => exact fun y hy => .inr (.inl (left y hy))
   | refresh => exact fun y hy => .inr (.inl (left y hy))
-  | @update creation cs s own _ hc hj ho =>
+  | @update creation cs s own _ hc hj ho | @rebuild creation cs s own _ _ _ _ hc hj ho =>
     intro y hy
     rcases List.mem_cons.1 hy with rfl | hy
     · have hn : own.name = n.name := by simpa using List.find?_some ho
       rcases hj.forms (own.name, own.form) (GoogleSql.Tree.table?_forms ho) with h | ⟨z, hz, hm⟩
       · exact .inr (.inl (hn ▸ left _ h))
-      · exact .inr (.inr ⟨rfl, rfl, creation, z, hc, hz, hn ▸ hm⟩)
+      · exact .inr (.inr ⟨by simp, rfl, creation, z, hc, hz, hn ▸ hm⟩)
     · exact .inr (.inl (left y hy))
 
 /-- **No table is known to be stored in another way than a statement says.** The first statement that makes the table of a node is the one of the tool, and it has the clauses of the
 settings (`Adapter.creation_stored`), so that what is known of the table is what the settings declare, until a statement makes it again.
 
-題名: 渡された変換のどのスクリプトのどの場所でも、見えているテーブルの分割とクラスタ化について分かっていることは、そのスクリプトの CREATE TABLE の文が、書いたか、元のテーブルから引き継いだものである。更新のスクリプトが始まるときに在る自分のテーブルでは、作成のスクリプトの文のものである。前後の文が書く、前から在るほかのテーブルでは、作り直すまで、分かっていることは無い
+題名: 渡された変換のどのスクリプトのどの場所でも、見えているテーブルの分割とクラスタ化について分かっていることは、そのスクリプトの CREATE TABLE の文が、書いたか、元のテーブルから引き継いだものである。更新か、テーブルが在るときの全件更新のスクリプトが始まるときに在る自分のテーブルでは、作成のスクリプトの文のものである。前後の文が書く、前から在るほかのテーブルでは、作り直すまで、分かっていることは無い
 
 場所とは、どの文の前と、最後の文の後もである。元のテーブルが見えなければ、元の名前だけが分かっている（`GoogleSql.Tree.FromSource`）。ツールが自分のテーブルを作る文には、設定の分割とクラスタ化の句が書いてある
 （`Adapter.creation_stored`）。文がテーブルを作り直せば、その前に分かっていたことは残らない（`GoogleSql.Tree.item_forms`）。
@@ -1099,7 +1100,7 @@ theorem there_toConfirm {t : GoogleSql.Tree.ScopeTable} : ∀ x ∈ t.thereNotes
 statement of a script the scope has the declared tables the statements write beside the node's own, and on an update the table of the node, nothing else. Of each of the declared ones the report asks
 that it is there, with its columns, whatever the statements do with it: also where they read no row of it, as TRUNCATE and an INSERT after it do.
 
-題名: 渡された変換が、最初の文の前から在るとするテーブルは、更新のときのノード自身のテーブルと、文が書く宣言されたほかのテーブルだけで、後者のそれぞれが在り、宣言の列と制限を持つことは、いつも、ノードの名前とともに、外部で確認する前提に載っている
+題名: 渡された変換が、最初の文の前から在るとするテーブルは、更新と、テーブルが在るときの全件更新での、ノード自身のテーブルと、文が書く宣言されたほかのテーブルだけで、後者のそれぞれが在り、宣言の列と制限を持つことは、いつも、ノードの名前とともに、外部で確認する前提に載っている
 
 文がその行を読むかどうかにはよらない。宣言されたテーブルの行についての前提（`Verify.schemaHolds`）は、行を読む文があるときだけ、別に加わる。
 
@@ -1128,7 +1129,7 @@ theorem step_there {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
         ∃ tables, Scripted i d ds cs raw tables ∧
           (∀ t ∈ besideTables raw tables, ∀ x ∈ t.thereNotes, (n.name, x) ∈ d.statementPremises) ∧
           ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
-            ∀ t ∈ before.tables, t ∈ besideTables raw tables ∨ (path = "incremental" ∧ t.name = raw.name)) := by
+            ∀ t ∈ before.tables, t ∈ besideTables raw tables ∨ ((path = "incremental" ∨ path = "rebuild") ∧ t.name = raw.name)) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨_, ds, _, hf.report, hds, hf.contracts, fun n hn' => ?_⟩
   obtain ⟨e, hed, he⟩ := hd.named n hn'
@@ -1141,14 +1142,14 @@ theorem step_there {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
     have h4 : x ∈ before.notes := by
       generalize hp : "create" = path at hs
       cases hs with
-      | update => exact absurd hp (by decide +kernel)
+      | update | rebuild => exact absurd hp (by decide +kernel)
       | _ => exact List.mem_flatMap.2 ⟨t, ht, hx⟩
     exact he ▸ h2 x (hk.notes (hj.carry (p := (·.notes)) (fun h _ => GoogleSql.Tree.item_noted h _) (fun _ => rfl) h4)) (there_toConfirm x hx)
   · cases hs with
-    | update =>
+    | update | rebuild =>
       rcases List.mem_append.1 ht with ht | ht
       · cases List.mem_singleton.1 ht
-        exact .inr ⟨rfl, rfl⟩
+        exact .inr ⟨by simp, rfl⟩
       · exact .inl ht
     | _ => exact .inl (by simpa [GoogleSql.Tree.Scope.start, aroundTables] using ht)
 

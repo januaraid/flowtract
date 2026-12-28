@@ -75,6 +75,19 @@ reading_phrase pcUpdateScript (n : Adapter.RawNode) (s : Translate.Start) (own :
 reading_phrase pcRefreshScript (n : Adapter.RawNode) (s : Translate.Start) (own : Tree.ScopeTable) (created ts : List String) :
     "増分更新のノード{n}の、全件更新のスクリプト（前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}、全件更新のジョブの文字列：{ts}）"
   note "テーブルが実行の前にあるかどうかは、分かっていないものとして扱う。2 つの文字列が同じなら、作成のときの解析の答えをそのまま使う。" := Translate.refreshScript n s own created ts
+reading_phrase pcFreshScript (n : Adapter.RawNode) (s : Translate.Start) (own : Tree.ScopeTable) (created ts : List String) :
+    "増分更新のノード{n}の、テーブルが実行の前に無いときの、全件更新のスクリプト（前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}、全件更新のジョブの文字列：{ts}）"
+  := Translate.freshScript n s own created ts
+reading_phrase pcRebuildScript (n : Adapter.RawNode) (s : Translate.Start) (own : Tree.ScopeTable) (ts : List String) :
+    "増分更新のノード{n}の、テーブルが実行の前に在るときの、全件更新のスクリプト（前もって分かっていること：{s}、在るテーブル：{own}、ジョブの文字列：{ts}）"
+  note "文が、テーブルの前の内容を読みうるときだけ、別に読む。" := Translate.rebuildScript n s own ts
+reading_phrase pcRenews (d : String → Translate.Desk) (n : Adapter.RawNode) (s : Translate.Start) (own : Tree.ScopeTable) (created ts : List String) (r : List Tree.Node) (w : Option (List Tree.Node)) :
+    "{n}の全件更新のジョブの文字列{ts}を読んだものが、文の並び{r}と、テーブルが在るときの別の文の並び{w}である（読み取りの材料：{d}、前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}）"
+  note "別の文の並びが値なしなら、テーブルが在っても無くても、はじめの並びを実行する。" := Translate.Renews d n s own created ts r w
+reading_phrase pcParted (n : Adapter.RawNode) (p : Adapter.RunPath) (cs : List Tree.Command) : "{n}が実行の種類{p}で送る文{cs}を、テーブルが実行の前に無いときと在るときに分けて読むかどうか"
+  note "自分のテーブルを、まず CREATE TABLE IF NOT EXISTS で作るとき。" := Translate.parted n p cs
+reading_phrase pcKeepsFirst (n : Adapter.RawNode) (cs : List Tree.Command) : "文{cs}のうち、{n}のテーブルを作るか、変えるか、消す最初のものが、CREATE TABLE IF NOT EXISTS であるかどうか" := Translate.keepsFirst n cs
+reading_phrase pcOpensWith (n : Adapter.RawNode) (p : Adapter.RunPath) : "{n}が実行の種類{p}で最初に送るのが、ツールの文であるかどうか" := Translate.opensWith n p
 reading_noun pcStart : "スクリプトの前に分かっていること" note "依存先の名前と、文が書いてよい、対象のほかの、前からあるテーブル。" := Translate.Start
 reading_phrase pcStartNamesOf (s : Translate.Start) : "{s}のうちの名前" := s.names
 reading_phrase pcStartThere (s : Translate.Start) : "{s}のうちの、文が書いてよい、前からあるほかのテーブル" := s.there
@@ -196,9 +209,9 @@ reading_phrase pcScripted (sha : ByteArray → String) (moved : List String) (ts
     "スクリプトを読み終えたノード{x}の文を変換して得る、ノードを見た結果か、止まる理由（処理：{s}、実行の種類ごとの宣言と文の並び：{parts}、外部で確認すること：{notes}、やり取りの記録：{ex}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}、書き加える前の問い合わせ：{pl}、分割の期限を設定したテーブル：{fd}、それぞれのスクリプトの後に見えるもの：{sc}、識別値の計算：{sha}）"
   note "出力の列は、作成の文のうち、ノードのテーブルを作るもので決まる。" := Translate.scripted sha moved ts x s parts notes ex pl fd sc
 reading_phrase pcWaiting {α : Type} (l : List (List Translate.Request ⊕ α)) : "スクリプトの読み取りの結果{l}のうち、まだ要る要求をすべて並べたもの" := Translate.waiting l
-reading_phrase pcRefreshScripts (n : Adapter.RawNode) (s : Translate.Start) (own : Tree.ScopeTable) (created cs : List String) (inc : Adapter.RawIncremental) :
-    "{n}の増分更新の宣言{inc}が全件更新を許すときの、全件更新のスクリプト（許さなければ空の一覧、ジョブを書けなければ止まる理由、前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}、テーブルの列：{cs}）"
-  := Translate.refreshScripts n s own created cs inc
+reading_phrase pcRefreshScripts (d : String → Translate.Desk) (n : Adapter.RawNode) (s : Translate.Start) (own : Tree.ScopeTable) (created cs : List String) (inc : Adapter.RawIncremental) :
+    "{n}の増分更新の宣言{inc}が全件更新を許すときの、全件更新のスクリプト（許さなければ空の一覧、ジョブを書けなければ止まる理由、読み取りの材料：{d}、前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}、テーブルの列：{cs}）"
+  note "クエリの前の文が自分のテーブルを CREATE TABLE IF NOT EXISTS で作るときは、テーブルが無いときのものと、在るときのものの 2 つ。" := Translate.refreshScripts d n s own created cs inc
 reading_phrase pcUpdateStep (sha : ByteArray → String) (desk : String → Translate.Desk) (D : Tree.Decls) (moved : List String) (x : Translate.Mentioned) (s : Translate.Start)
     (created : List String) (inc : Adapter.RawIncremental) :
     "増分更新のノード{x}を見た結果か、止まる理由（増分更新の宣言：{inc}、作成のときのジョブの文字列：{created}、前もって分かっていること：{s}、読み取りの材料：{desk}、文から見える宣言：{D}、増分更新で内容の変わったノード：{moved}、識別値の計算：{sha}）"

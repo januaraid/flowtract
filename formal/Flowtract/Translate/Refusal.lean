@@ -883,6 +883,14 @@ theorem refuses_operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls)
     · exact refuses_unsupported _ _ _ (hN _)
     · exact refuses_ok _
 
+theorem refuses_parts (t : Desk) (hN : ∀ f, N t.node f) (n : RawNode) (there : GoogleSql.Tree.Surroundings) (path : Adapter.RunPath) (texts : List String) :
+    Refuses k N (t.parts n there path texts) := by
+  unfold Desk.parts
+  split
+  · exact refuses_ok _
+  · refine refuses_bind (refuses_jobs _ hN _ _ _) fun _ => ?_
+    split <;> exact refuses_ok _
+
 theorem refuses_keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (ts : List Schema.Table)
     (x : Mentioned) (start : Start) (texts fading : List String) (hd : ∀ p f, N (desk p).node f) (hN : ∀ f, N x.node.name f) : Refuses k N (keptStep sha desk D moved ts x start texts fading) := by
   unfold keptStep; dsimp only
@@ -899,6 +907,8 @@ theorem refuses_keptStep (sha : ByteArray → String) (desk : String → Desk) (
           split
           · exact refuses_failed _
           · split
+            · exact refuses_unsupported _ _ _ (hN _)
+            split
             · exact refuses_unsupported _ _ _ (hN _)
             · exact refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN
       · exact refuses_failed _
@@ -949,15 +959,19 @@ theorem refuses_scriptStep (sha : ByteArray → String) (ds : Descriptors) (rs :
               refuses_bind (refuses_checkScopes _ _ _ _ hN) fun _ => ?_
             · unfold refreshScripts
               split
-              · exact refuses_map (refuses_jobsOf _ _ _ hN)
+              · refine refuses_bind (refuses_jobsOf _ _ _ hN) fun _ => refuses_bind (refuses_parts _ (fun f => hN f) _ _ _ _) fun _ => ?_
+                split <;> exact refuses_ok _
               · exact refuses_ok _
             · repeat first
-                | exact refuses_ok _ | exact refuses_failed _ | exact refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN | split
+                | exact refuses_ok _ | exact refuses_failed _ | exact refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN | exact refuses_unsupported _ _ _ (hN _) | split
     · split
       · exact refuses_operationStep _ _ _ _ _ _ _ _ _ hd hN
       · split
         · exact refuses_viewStep _ _ _ _ _ _ _ hd hN
-        · refine refuses_bind (refuses_read _ _ _ hd) fun _ => ?_
+        · refine refuses_bind (refuses_parts _ (fun f => hN f) _ _ _ _) fun _ => ?_
+          split
+          · exact refuses_keptStep _ _ _ _ _ _ _ _ _ hd hN
+          refine refuses_bind (refuses_read _ _ _ hd) fun _ => ?_
           split
           · exact refuses_ok _
           · exact refuses_bind (refuses_checkScopes _ _ _ _ hN) fun _ => refuses_scripted _ _ _ _ _ _ _ _ _ _ _ hN

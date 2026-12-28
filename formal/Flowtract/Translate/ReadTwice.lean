@@ -153,16 +153,16 @@ private theorem fold_view : ∀ (es : Stages) {D : Decls} {vs : Views} (ms : Lis
           obtain ⟨y, hy, e2⟩ := List.mem_map.1 this
           refine off (m := y.1) ?_ k hk (e ▸ e2 ▸ rfl)
           simp only [Stage.names, List.mem_eraseDups]; exact List.mem_map_of_mem hy
-    | update u =>
+    | kept u =>
       simp only [Stages.typed, Bool.and_eq_true] at ht
       rcases List.mem_cons.1 hx with rfl | hx
       · rcases hq with hq | hq <;> cases hq
       · refine tail ht.2 (fun k hk => ?_) hv2 x hx q cols hq
         have := (Segment.ok_iff.1 ht.1.1.1).2 _ (.head _)
         obtain ⟨y, hy, e2⟩ := List.mem_map.1 this
-        have hm : after n ∈ Stage.names n (.update u) := by
+        have hm : after n ∈ Stage.names n (.kept u) := by
           simp only [Stage.names, Update.every, List.mem_cons, List.mem_eraseDups, List.map_append, List.mem_append]
-          exact .inr (.inl (.inl (List.mem_map.2 ⟨y, hy, congrArg Prod.fst e2⟩)))
+          exact .inr (.inl (.inl (.inl (List.mem_map.2 ⟨y, hy, congrArg Prod.fst e2⟩))))
         simp only [Decls.set, ite_eq_right (off hm k hk)]; exact hD2 k hk
 
 /-! ## Two places are counted twice -/

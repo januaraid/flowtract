@@ -19,7 +19,7 @@ def Stage.every (n : String) : Stage → List Node
   | .single v s => [⟨n, v, s, none⟩]
   | .cached s => [⟨Core.refreshOf n, false, s.saved, none⟩, ⟨n, true, s, none⟩]
   | .script s _ => s
-  | .update c u r => everyCase c u r
+  | .update c u r w => everyCase c u r w
 
 /-- 意味: ノードの処理が残すテーブルかビューの、後のノードが読む名前。操作では、いくつもあることも、無いこともある。 -/
 def Stage.left (n : String) : Stage → List String
@@ -40,11 +40,11 @@ theorem Stage.nodes_every (n : String) (b : Core.Branch) (x : Stage) : ∀ y ∈
   | single => exact fun _ h => h
   | cached => exact fun _ h => h
   | script => exact fun _ h => h
-  | update c u r =>
+  | update c u r w =>
     intro y hy
     simp only [Stage.nodes] at hy
     simp only [Stage.every, List.mem_append]
-    cases r <;> cases h1 : b.present <;> cases h2 : b.refresh <;> simp_all
+    cases r <;> cases w <;> cases h1 : b.present <;> cases h2 : b.refresh <;> simp_all
 
 theorem pair_of_lookup {α : Type} {a : String} {b : α} : ∀ {l : List (String × α)}, l.lookup a = some b → (a, b) ∈ l
   | (c, d) :: l, h => by
@@ -90,9 +90,9 @@ theorem stagesConv_left : ∀ {es : Stages} {D : Decls} {C : Core.Decls} {vs : V
       obtain ⟨k, y, -, hy, -, hn, -⟩ := g z hz
       exact ⟨y, List.mem_of_getElem? hy, hn⟩
     · exact stagesConv_left h' x hx ns outs he m hm
-  | (n, .update c u r) :: rest, D, C, vs, cs, h, x, hx, ns, outs, he, m, hm => by
+  | (n, .update c u r w) :: rest, D, C, vs, cs, h, x, hx, ns, outs, he, m, hm => by
     simp only [stagesConv, bind_ok, refuse_else, Except.ok.injEq] at h
-    obtain ⟨_, -, _, -, -, _, -, cs', h', -⟩ := h
+    obtain ⟨_, -, _, -, -, _, -, _, -, cs', h', -⟩ := h
     rcases List.mem_cons.1 hx with rfl | hx
     · cases he
     · exact stagesConv_left h' x hx ns outs he m hm

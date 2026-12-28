@@ -179,7 +179,7 @@ def nodeKinds : ViewKinds → Stages → List (String × List SizeKind)
   | ks, (n, .result q _) :: rest => (n, q.kinds ks) :: nodeKinds ks rest
   | ks, (n, .cached q _) :: rest => (n, q.kinds ks) :: nodeKinds ((n, q.kinds ks) :: ks) rest
   | ks, (n, .script s _) :: rest => (n, segmentKinds ks s) :: nodeKinds ks rest
-  | ks, (n, .update u) :: rest => (n, segmentKinds ks u.every) :: nodeKinds ks rest
+  | ks, (n, .kept u) :: rest => (n, segmentKinds ks u.every) :: nodeKinds ks rest
 
 theorem mem_nodeKinds {k : SizeKind} : ∀ (es : Stages) {vs : Views} {ks : ViewKinds}, vs.Measure ks →
     (k ∈ (nodeKinds ks es).flatMap (·.2) ↔ k ∈ sizes.go vs es)
@@ -189,7 +189,7 @@ theorem mem_nodeKinds {k : SizeKind} : ∀ (es : Stages) {vs : Views} {ks : View
     simp only [nodeKinds, List.flatMap_cons, List.mem_append, sizes.go, mem_nodeKinds rest h, Rel.placed_kinds h]
   | (n, .cached q _) :: rest, _, _, h => by
     simp only [nodeKinds, List.flatMap_cons, List.mem_append, sizes.go, mem_nodeKinds rest (h.cons n q), Rel.placed_kinds h]
-  | (n, .script s _) :: rest, _, _, h | (n, .update _) :: rest, _, _, h => by
+  | (n, .script s _) :: rest, _, _, h | (n, .kept _) :: rest, _, _, h => by
     simp only [nodeKinds, List.flatMap_cons, List.mem_append, sizes.go, mem_nodeKinds rest h, mem_segmentKinds h]
 
 /-- 意味: ビューだけからなるパイプラインの、ビューごとの測る大きさの種類。 -/
@@ -211,7 +211,7 @@ theorem viewKinds_measure (p : String → Branch) : ∀ (es : Stages) {vs : View
     rw [closure_cons]
     show (Closure.views vs (s.closure ++ closure rest p)).Measure _
     rw [views_tables]; exact viewKinds_measure p rest h
-  | (n, .update u) :: rest, vs, _, h => by
+  | (n, .kept u) :: rest, vs, _, h => by
     rw [closure_cons]
     show (Closure.views vs ((u.segment (p n)).closure ++ closure rest p)).Measure _
     rw [views_tables]; exact viewKinds_measure p rest h
@@ -228,7 +228,7 @@ private theorem go_const (p : String → Branch) {k : SizeKind} : ∀ (es : Stag
     | result q cols | cached q cols =>
       simp only [Stage.closure, List.cons_append, List.nil_append, Closure.sizes.go, sizes.go, List.mem_append, go_const p rest hr]
     | script s outs => simp only [Stage.closure, segment_go, sizes.go, List.mem_append, go_const p rest hr]
-    | update u => exact absurd (mem_states.2 (List.mem_cons_self (a := (n, Stage.update u)) (l := rest))) (by simp [h])
+    | kept u => exact absurd (mem_states.2 (List.mem_cons_self (a := (n, Stage.kept u)) (l := rest))) (by simp [h])
 
 /-- 意味: `Stages.sizes` と同じ一覧。どのビューも 1 回だけ調べる。 -/
 def sizesBy (es : Stages) (target : String) : List SizeKind :=

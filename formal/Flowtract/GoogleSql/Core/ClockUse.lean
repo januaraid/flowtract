@@ -48,7 +48,7 @@ def clocked.go : Views → Stages → List (String × String)
   | vs, (n, .result q _) :: rest => own vs n [(n, q)] ++ go vs rest
   | vs, (n, .cached q _) :: rest => own vs n [(refreshOf n, q)] ++ go ((n, vs.plan q) :: vs) rest
   | vs, (n, .script s _) :: rest => own vs n (s.map fun x => (x.1, x.2.rel)) ++ go vs rest
-  | vs, (n, .update u) :: rest => own vs n (u.every.map fun x => (x.1, x.2.rel)) ++ go vs rest
+  | vs, (n, .kept u) :: rest => own vs n (u.every.map fun x => (x.1, x.2.rel)) ++ go vs rest
 where own (vs : Views) (n : String) (qs : List (String × Rel)) : List (String × String) :=
   (qs.filter fun x => ((vs.plan x.2).push []).uses Fn.readsClock).map fun x => (n, x.1)
 
@@ -91,16 +91,12 @@ private theorem clocked_closure {p : String → Branch} : ∀ (es : Stages) (vs 
     | script s outs =>
       obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 h
       exact segment_plans vs _ s (fun q hq => own_nil h1 q (by simpa [Function.comp_def] using hq)) (ih _ h2)
-    | update u =>
+    | kept u =>
       obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 h
       refine segment_plans vs _ (u.segment (p n)) (fun q hq => own_nil h1 q ?_) (ih _ h2)
       obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hq
       refine List.mem_map.2 ⟨(y.1, y.2.rel), List.mem_map.2 ⟨y, ?_, rfl⟩, rfl⟩
-      simp only [List.mem_append]
-      rcases u.segment_cases (p n) with e | ⟨-, e⟩ | ⟨s, hs, e⟩ <;> rw [e] at hy
-      · exact .inl (.inl hy)
-      · exact .inl (.inr hy)
-      · exact .inr (by simpa [hs] using hy)
+      exact u.segment_every _ y hy
 
 /-- 題名: 現在の日付や時刻を求める文が一覧に無ければ、どの場合の実行も、それを求めない
 
@@ -135,20 +131,20 @@ end Stages
 def Stage.runs (n : String) : Stage → List (List String)
   | .result .. | .view .. | .cached .. => [[n]]
   | .script s _ => [s.map (·.1)]
-  | .update u => [u.create.map (·.1), u.update.map (·.1), (u.refresh.getD []).map (·.1)]
+  | .kept u => [u.create.map (·.1), u.update.map (·.1), (u.refresh.getD []).map (·.1), (u.rebuild.getD []).map (·.1)]
 
 /-- 意味: 後のノードが、このノードの結果として読める名前。 -/
 def Stage.gives (n : String) : Stage → List String
   | .result .. | .view .. | .cached .. => [n]
   | .script _ outs => outs.map (·.version)
-  | .update _ => [after n]
+  | .kept _ => [after n]
 
 /-- 意味: ノードの、どれかの文が読むテーブルの名前。 -/
 def Stage.reads : Stage → List String
   | .result q d => d.readsBy Rel.tables q
   | .view q _ | .cached q _ => q.tables
   | .script s _ => s.flatMap (·.2.reads)
-  | .update u => u.every.flatMap (·.2.reads)
+  | .kept u => u.every.flatMap (·.2.reads)
 
 namespace Stages
 

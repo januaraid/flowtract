@@ -217,31 +217,31 @@ theorem Closure.runNodes_exchange {E : RunWorld} {A B : Closure} {s s' : Segment
 
 namespace Stages
 
-theorem closure_congr {p q : String → Branch} : ∀ {es : Stages}, (∀ m v, (m, .update v) ∈ es → p m = q m) → es.closure p = es.closure q
+theorem closure_congr {p q : String → Branch} : ∀ {es : Stages}, (∀ m v, (m, .kept v) ∈ es → p m = q m) → es.closure p = es.closure q
   | [], _ => rfl
   | (m, x) :: rest, h => by
     rw [closure_cons, closure_cons, closure_congr (p := p) (q := q) (es := rest) fun k v hk => h k v (List.mem_cons_of_mem _ hk)]
     cases x with
-    | update v => simp only [h m v List.mem_cons_self]
+    | kept v => simp only [h m v List.mem_cons_self]
     | result | view | script | cached => rfl
 
 /-- A full refresh with the statements of the creation is the creation. -/
-theorem closure_refresh {pre post : Stages} {n : String} {u : Update} (hn : (names (pre ++ (n, .update u) :: post)).Nodup)
-    (hs : u.refresh = some u.create) {p q : String → Branch} (hp : (p n).refresh = true) (hq : q n = ⟨false, false⟩) (hpq : ∀ m, m ≠ n → q m = p m) :
-    closure (pre ++ (n, .update u) :: post) p = closure (pre ++ (n, .update u) :: post) q := by
-  have e1 : u.segment (p n) = u.create := by simp [Update.segment, hp, hs]
+theorem closure_refresh {pre post : Stages} {n : String} {u : Update} (hn : (names (pre ++ (n, .kept u) :: post)).Nodup)
+    (hs : u.refresh = some u.create) {p q : String → Branch} (hp : (p n).refresh = true) (hb : (p n).present = true → u.rebuild = none) (hq : q n = ⟨false, false⟩) (hpq : ∀ m, m ≠ n → q m = p m) :
+    closure (pre ++ (n, .kept u) :: post) p = closure (pre ++ (n, .kept u) :: post) q := by
+  have e1 : u.segment (p n) = u.create := by cases h : (p n).present <;> simp_all [Update.segment]
   have e2 : u.segment (q n) = u.create := by simp [Update.segment, hq]
   rw [names_append] at hn
   obtain ⟨-, hn2, hn3⟩ := List.nodup_append.1 hn
-  have hn2 : (Stage.names n (.update u) ++ names post).Nodup := hn2
-  have own : n ∈ Stage.names n (.update u) := List.mem_cons_self
+  have hn2 : (Stage.names n (.kept u) ++ names post).Nodup := hn2
+  have own : n ∈ Stage.names n (.kept u) := List.mem_cons_self
   have hA : closure pre q = closure pre p := closure_congr fun m v hv => hpq m fun e =>
     hn3 m (state_mem_names hv) n (List.mem_append_left _ own) e
   have hB : closure post q = closure post p := closure_congr fun m v hv => hpq m fun e =>
     (List.nodup_append.1 hn2).2.2 n own m (state_mem_names hv) e.symm
-  have cp : closure (pre ++ (n, .update u) :: post) p = closure pre p ++ (u.create.closure ++ closure post p) := by
+  have cp : closure (pre ++ (n, .kept u) :: post) p = closure pre p ++ (u.create.closure ++ closure post p) := by
     simp only [closure, List.flatMap_append, List.flatMap_cons, Stage.closure, e1]
-  have cq : closure (pre ++ (n, .update u) :: post) q = closure pre q ++ (u.create.closure ++ closure post q) := by
+  have cq : closure (pre ++ (n, .kept u) :: post) q = closure pre q ++ (u.create.closure ++ closure post q) := by
     simp only [closure, List.flatMap_append, List.flatMap_cons, Stage.closure, e2]
   rw [cp, cq, hA, hB]
 
@@ -254,41 +254,42 @@ the way as well.
 * `n`、`u` — 実行の前の状態を持つノードの名前と、その処理。例: `mart.daily_sales`
 * `s` — 全件更新の文の並び
 * `p`、`q` — 全件更新の場合と、同じノードの作成の場合。ほかのノードの場合は同じ
+* `hb` — テーブルが在るときの全件更新の処理を、別に持たないこと
 * `target` — 対象のテーブルの、モデルの中での名前。例: `mart.daily_sales@after`
 * `db`、`db'` — 実行の前のデータベースと、そこから `n` の内容を除いたもの -/
 theorem run_refresh {D : Decls} {es pre post : Stages} {n : String} {u : Update} {s : Segment} (h : WellTyped D es)
-    (he : es = pre ++ (n, .update u) :: post) (hs : u.refresh = some s) {p q : String → Branch} (hp : (p n).refresh = true)
-    (hq : q n = ⟨false, false⟩) (hpq : ∀ m, m ≠ n → q m = p m) (hr : s.Refines (Closure.views [] (closure pre p)) (after n) u.create)
-    {target : String} (ht : target = after n ∨ target ∉ Stage.names n (.update u)) {E : RunWorld} {db db' : Database}
+    (he : es = pre ++ (n, .kept u) :: post) (hs : u.refresh = some s) {p q : String → Branch} (hp : (p n).refresh = true)
+    (hb : (p n).present = true → u.rebuild = none) (hq : q n = ⟨false, false⟩) (hpq : ∀ m, m ≠ n → q m = p m) (hr : s.Refines (Closure.views [] (closure pre p)) (after n) u.create)
+    {target : String} (ht : target = after n ∨ target ∉ Stage.names n (.kept u)) {E : RunWorld} {db db' : Database}
     (hd : ∀ m, m ≠ n → db' m = db m) (st : Nat → Step) :
     ∃ st', (Closure.run E (es.closure p) target st db).ok = (Closure.run E (es.closure q) target st' db').ok ∧
       (∀ e, e ∈ (Closure.run E (es.closure p) target st db).errs ↔ e ∈ (Closure.run E (es.closure q) target st' db').errs) ∧
       ((Closure.run E (es.closure p) target st db).ok = true →
         (Closure.run E (es.closure p) target st db).rows = (Closure.run E (es.closure q) target st' db').rows) := by
   subst he
-  have hm : (n, Stage.update u) ∈ pre ++ (n, .update u) :: post := List.mem_append_right _ List.mem_cons_self
-  have e1 : u.segment (p n) = s := by simp [Update.segment, hp, hs]
+  have hm : (n, Stage.kept u) ∈ pre ++ (n, .kept u) :: post := List.mem_append_right _ List.mem_cons_self
+  have e1 : u.segment (p n) = s := by cases h : (p n).present <;> simp_all [Update.segment]
   have e2 : u.segment (q n) = u.create := by simp [Update.segment, hq]
   -- the other nodes do the same in both cases
   have hn := h.names
   rw [names_append] at hn
   obtain ⟨-, hn2, hn3⟩ := List.nodup_append.1 hn
-  have hn2 : (Stage.names n (.update u) ++ names post).Nodup := hn2
-  have own : n ∈ Stage.names n (.update u) := List.mem_cons_self
+  have hn2 : (Stage.names n (.kept u) ++ names post).Nodup := hn2
+  have own : n ∈ Stage.names n (.kept u) := List.mem_cons_self
   have hA : closure pre q = closure pre p := closure_congr fun m v hv => hpq m fun e =>
     hn3 m (state_mem_names hv) n (List.mem_append_left _ own) e
   have hB : closure post q = closure post p := closure_congr fun m v hv => hpq m fun e =>
     (List.nodup_append.1 hn2).2.2 n own m (state_mem_names hv) e.symm
-  have cp : closure (pre ++ (n, .update u) :: post) p = closure pre p ++ (s.closure ++ closure post p) := by
+  have cp : closure (pre ++ (n, .kept u) :: post) p = closure pre p ++ (s.closure ++ closure post p) := by
     simp only [closure, List.flatMap_append, List.flatMap_cons, Stage.closure, e1]
-  have cq : closure (pre ++ (n, .update u) :: post) q = closure pre p ++ (u.create.closure ++ closure post p) := by
+  have cq : closure (pre ++ (n, .kept u) :: post) q = closure pre p ++ (u.create.closure ++ closure post p) := by
     rw [← hA, ← hB]
     simp only [closure, List.flatMap_append, List.flatMap_cons, Stage.closure, e2]
   -- the names of the statements
-  have in1 : ∀ m ∈ s.map (·.1), m ∈ Stage.names n (.update u) := fun m hx =>
-    (Stage.closure_names n (p n) (.update u) m (by rw [Stage.closure, Segment.closure_names, e1]; exact hx)).1
-  have in2 : ∀ m ∈ u.create.map (·.1), m ∈ Stage.names n (.update u) := fun m hx =>
-    (Stage.closure_names n (q n) (.update u) m (by rw [Stage.closure, Segment.closure_names, e2]; exact hx)).1
+  have in1 : ∀ m ∈ s.map (·.1), m ∈ Stage.names n (.kept u) := fun m hx =>
+    (Stage.closure_names n (p n) (.kept u) m (by rw [Stage.closure, Segment.closure_names, e1]; exact hx)).1
+  have in2 : ∀ m ∈ u.create.map (·.1), m ∈ Stage.names n (.kept u) := fun m hx =>
+    (Stage.closure_names n (q n) (.kept u) m (by rw [Stage.closure, Segment.closure_names, e2]; exact hx)).1
   have o1 : after n ∈ s.map (·.1) := by
     obtain ⟨x, hx, hx'⟩ := List.mem_map.1 (same_columns h (mem_states.2 hm) (p n))
     rw [e1] at hx
@@ -325,11 +326,11 @@ theorem run_refresh {D : Decls} {es pre post : Stages} {n : String} {u : Update}
     -- the creation does not look at the content before the run
     have hreads := (h.closure q).reads
     rw [cq] at hreads
-    have none_n : ((pre ++ (n, .update u) :: post).stateDecls q D).tables n = none := by
+    have none_n : ((pre ++ (n, .kept u) :: post).stateDecls q D).tables n = none := by
       simp [stateDecls, lookup_of_mem h.names hm, hq]
     obtain ⟨c1, c2, c3⟩ := Closure.runNodes_congr (E := E) (st := st') (db := db) (db' := db') _ hreads fun m hx =>
       (hd m fun e => by
-        have hx : (((pre ++ (n, .update u) :: post).stateDecls q D).tables m).isSome = true := hx
+        have hx : (((pre ++ (n, .kept u) :: post).stateDecls q D).tables m).isSome = true := hx
         rw [e, none_n] at hx
         cases hx).symm
     obtain ⟨a1, a2, a3⟩ := Closure.run_nodes (E := E) (view s o1) hT st db

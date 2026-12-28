@@ -155,10 +155,11 @@ def typedIn (D : Decls) (vs : Views) (T : NameTree Known) : Stages → Bool
       match T.sets (outs.map Output.told) with
       | some T' => typedIn (D.sets (outs.map Output.told)) vs T' rest
       | none => typed (D.sets (outs.map Output.told)) vs rest
-  | (n, .update u) :: rest =>
+  | (n, .kept u) :: rest =>
     u.create.okIn D vs T [(after n, u.cols)] &&
       (if (T.find n).isNone then u.update.okIn (D.set n u.cols) vs (T.insert n ⟨true, u.cols⟩) [(after n, u.cols)]
-        else u.update.ok (D.set n u.cols) vs [(after n, u.cols)]) &&
+          && (u.rebuild.all fun s => s.okIn (D.set n u.cols) vs (T.insert n ⟨true, u.cols⟩) [(after n, u.cols)])
+        else u.update.ok (D.set n u.cols) vs [(after n, u.cols)] && u.rebuild.all fun s => s.ok (D.set n u.cols) vs [(after n, u.cols)]) &&
       (u.refresh.all fun s => s.okIn D vs T [(after n, u.cols)]) &&
       if (T.find (after n)).isNone then typedIn (D.set (after n) u.cols) vs (T.insert (after n) ⟨true, u.cols⟩) rest
       else typed (D.set (after n) u.cols) vs rest
@@ -185,12 +186,16 @@ theorem typedIn_eq : ∀ (es : Stages) {D : Decls} {vs : Views} {cs : ViewCols} 
     split
     · rename_i T' ht; rw [typedIn_eq rest (h.within (k.sets ht).2) (k.sets ht).1]
     · rfl
-  | (n, .update u) :: rest, D, vs, cs, T, h, k => by
+  | (n, .kept u) :: rest, D, vs, cs, T, h, k => by
     rw [typedIn, typed]
     have h1 : (if (T.find n).isNone then u.update.okIn (D.set n u.cols) vs (T.insert n ⟨true, u.cols⟩) [(after n, u.cols)]
-        else u.update.ok (D.set n u.cols) vs [(after n, u.cols)]) = u.update.ok (D.set n u.cols) vs [(after n, u.cols)] := by
+          && (u.rebuild.all fun s => s.okIn (D.set n u.cols) vs (T.insert n ⟨true, u.cols⟩) [(after n, u.cols)])
+        else u.update.ok (D.set n u.cols) vs [(after n, u.cols)] && u.rebuild.all fun s => s.ok (D.set n u.cols) vs [(after n, u.cols)]) =
+          (u.update.ok (D.set n u.cols) vs [(after n, u.cols)] && u.rebuild.all fun s => s.ok (D.set n u.cols) vs [(after n, u.cols)]) := by
       split
-      · rename_i hn; exact Segment.okIn_eq (h.within (Decls.within_set (k.none hn).2)) (k.set hn _) _ _
+      · rename_i hn
+        have e := fun s : Segment => Segment.okIn_eq (D := D.set n u.cols) (h.within (Decls.within_set (k.none hn).2)) (k.set hn u.cols) [(after n, u.cols)] s
+        rw [e, show (fun s : Segment => s.okIn (D.set n u.cols) vs (T.insert n ⟨true, u.cols⟩) [(after n, u.cols)]) = _ from funext e]
       · rfl
     have h2 : (if (T.find (after n)).isNone then typedIn (D.set (after n) u.cols) vs (T.insert (after n) ⟨true, u.cols⟩) rest
         else typed (D.set (after n) u.cols) vs rest) = typed (D.set (after n) u.cols) vs rest := by
@@ -206,11 +211,11 @@ def groups : Stages → List (List String)
   | (n, .result ..) :: rest | (n, .view ..) :: rest => [n] :: groups rest
   | (n, .cached ..) :: rest => [refreshOf n] :: [n] :: groups rest
   | (_, .script s _) :: rest => s.map (·.1) :: groups rest
-  | (n, .update u) :: rest => [n] :: u.every.map (·.1) :: groups rest
+  | (n, .kept u) :: rest => [n] :: u.every.map (·.1) :: groups rest
 
 theorem names_groups : ∀ es : Stages, es.names = es.groups.flatMap List.eraseDups
   | [] => rfl
-  | (n, .result ..) :: rest | (n, .view ..) :: rest | (n, .cached ..) :: rest | (n, .script ..) :: rest | (n, .update _) :: rest => by
+  | (n, .result ..) :: rest | (n, .view ..) :: rest | (n, .cached ..) :: rest | (n, .script ..) :: rest | (n, .kept _) :: rest => by
     rw [show names (_ :: rest) = Stage.names n _ ++ names rest from rfl, names_groups rest]
     simp only [groups, Stage.names, List.flatMap_cons, List.eraseDups_cons, List.filter_nil, List.eraseDups_nil, List.cons_append, List.nil_append]
 

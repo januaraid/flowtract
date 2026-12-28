@@ -171,16 +171,18 @@ def stagesBy (D : Decls) (C : Core.Decls) (vs : Views) (cs : ViewCols) : Stages 
     let l ← if newTables C (made.map (·.2)) then stagesBy (D.grow (made.map (·.2))) (growTables C (made.map (·.2))) vs cs rest
       else stagesConv (D.grow (made.map (·.2))) (growTables C (made.map (·.2))) vs rest
     .ok (⟨n, (made.lookup n).elim [] (·.2), made.map (·.2), .script seg (made.map fun o => ⟨o.1, o.2.1, o.2.2.map (·.2)⟩)⟩ :: l)
-  | (n, .update c u r) :: rest => do
+  | (n, .update c u r w) :: rest => do
     let (create, cols) ← segmentBy D C vs cs (after n) c
     let ts := cols.map (·.2)
     let (update, cols') ← if (C.tables n).isNone then segmentBy (D.addCols n cols) (addTable C n ts) vs cs (after n) u
       else segmentConv (D.addCols n cols) (addTable C n ts) vs (after n) u
     if cols' ≠ cols then refuse (.value "the update of" n "other columns than its creation" "the same columns")
     let refresh ← refreshBy D C vs cs n cols r
+    let rebuild ← if (C.tables n).isNone then refreshBy (D.addCols n cols) (addTable C n ts) vs cs n cols w
+      else refreshConv (D.addCols n cols) (addTable C n ts) vs n cols w
     let l ← if (C.tables (after n)).isNone then stagesBy (D.addCols (after n) cols) (addTable C (after n) ts) vs cs rest
       else stagesConv (D.addCols (after n) cols) (addTable C (after n) ts) vs rest
-    .ok (⟨n, cols, [(after n, cols)], .update ⟨ts, create, update, refresh⟩⟩ :: l)
+    .ok (⟨n, cols, [(after n, cols)], .kept ⟨ts, create, update, refresh, rebuild⟩⟩ :: l)
 
 theorem stagesBy_eq : ∀ (es : Stages) {D : Decls} {C : Core.Decls} {vs : Views} {cs : ViewCols}, vs.Typed C cs →
     stagesBy D C vs cs es = stagesConv D C vs es
@@ -234,7 +236,7 @@ theorem stagesBy_eq : ∀ (es : Stages) {D : Decls} {C : Core.Decls} {vs : Views
       split
       · rename_i hn; rw [stagesBy_eq rest (h.within (newTables_within hn))]
       · rfl
-  | (n, .update c u r) :: rest, D, C, vs, cs, h => by
+  | (n, .update c u r w) :: rest, D, C, vs, cs, h => by
     rw [stagesBy, stagesConv]
     rw [segmentBy_eq h]
     cases segmentConv D C vs (after n) c with
@@ -243,9 +245,9 @@ theorem stagesBy_eq : ∀ (es : Stages) {D : Decls} {C : Core.Decls} {vs : Views
       obtain ⟨create, cols⟩ := a
       simp only [bind, Except.bind, refreshBy_eq h]
       by_cases hn : (C.tables n).isNone = true <;> by_cases hm : (C.tables (after n)).isNone = true
-      · simp only [hn, hm, ↓reduceIte, segmentBy_eq (h.within (within_addTable (cols.map (·.2)) hn)),
+      · simp only [hn, hm, ↓reduceIte, segmentBy_eq (h.within (within_addTable (cols.map (·.2)) hn)), refreshBy_eq (h.within (within_addTable (cols.map (·.2)) hn)),
           stagesBy_eq rest (h.within (within_addTable (cols.map (·.2)) hm))]
-      · simp only [hn, hm, Bool.false_eq_true, ↓reduceIte, segmentBy_eq (h.within (within_addTable (cols.map (·.2)) hn))]
+      · simp only [hn, hm, Bool.false_eq_true, ↓reduceIte, segmentBy_eq (h.within (within_addTable (cols.map (·.2)) hn)), refreshBy_eq (h.within (within_addTable (cols.map (·.2)) hn))]
       · simp only [hn, hm, Bool.false_eq_true, ↓reduceIte, stagesBy_eq rest (h.within (within_addTable (cols.map (·.2)) hm))]
       · simp only [hn, hm, Bool.false_eq_true, ↓reduceIte]
 

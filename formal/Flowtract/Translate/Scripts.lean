@@ -69,7 +69,7 @@ def placedJobs (mains : Nat) (run ofMain : String) : List Adapter.Role → List 
 
 意味: ノードの、実行の種類 `path`（`runPath`）で送るジョブの、もとの文字列の並び。作成の実行と同じ部分を送る実行では、同じ呼び名を使う。 -/
 def jobPlaces (n : Adapter.RawNode) (path : String) : List GoogleSql.Tree.JobTexts :=
-  let p : Adapter.RunPath := if path == "incremental" then .incremental else if path == "refresh" then .refresh else .create
+  let p : Adapter.RunPath := if path == "incremental" then .incremental else if path == "refresh" || path == "rebuild" then .refresh else .create
   let mains := ((n.mainJobs (n.destination []) p).map (·.length)).getD 1
   placedJobs mains (if n.runs.on p == n.runs.create then "" else Adapter.runWords p) (Adapter.runWords p) [] (n.runs.on p)
 

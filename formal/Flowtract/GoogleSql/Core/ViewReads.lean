@@ -316,7 +316,7 @@ def clockedOver : ViewMarks → Stages → List (String × String)
   | us, (n, .result q _) :: rest => own us n [(n, q)] ++ clockedOver us rest
   | us, (n, .cached q _) :: rest => own us n [(refreshOf n, q)] ++ clockedOver ((n, q.usesOver Fn.readsClock us) :: us) rest
   | us, (n, .script s _) :: rest => own us n (s.map fun x => (x.1, x.2.rel)) ++ clockedOver us rest
-  | us, (n, .update u) :: rest => own us n (u.every.map fun x => (x.1, x.2.rel)) ++ clockedOver us rest
+  | us, (n, .kept u) :: rest => own us n (u.every.map fun x => (x.1, x.2.rel)) ++ clockedOver us rest
 where own (us : ViewMarks) (n : String) (qs : List (String × Rel)) : List (String × String) :=
   (qs.filter fun x => x.2.usesOver Fn.readsClock us).map fun x => (n, x.1)
 
@@ -343,7 +343,7 @@ private theorem clockedOver_eq : ∀ (es : Stages) {vs : Views} {us : ViewMarks}
   | (n, .view q _) :: rest, _, _, h => clockedOver_eq rest (h.cons n (Rel.uses_plan h q))
   | (n, .cached q _) :: rest, _, _, h => by
     simp only [clockedOver, clocked.go, own_eq h, clockedOver_eq rest (h.cons n (Rel.uses_plan h q))]
-  | (n, .result q _) :: rest, _, _, h | (n, .script s _) :: rest, _, _, h | (n, .update _) :: rest, _, _, h => by
+  | (n, .result q _) :: rest, _, _, h | (n, .script s _) :: rest, _, _, h | (n, .kept _) :: rest, _, _, h => by
     simp only [clockedOver, clocked.go, own_eq h, clockedOver_eq rest h]
 
 private theorem segment_views (vs : Views) (rest : Closure) : ∀ s : Segment, Closure.views vs (s.closure ++ rest) = Closure.views vs rest
@@ -359,7 +359,7 @@ private theorem clockViews_marked (p : String → Branch) : ∀ (es : Stages) {v
     rw [closure_cons]
     show (Closure.views vs (s.closure ++ closure rest p)).Marked _ _
     rw [segment_views]; exact clockViews_marked p rest h
-  | (n, .update u) :: rest, vs, _, h => by
+  | (n, .kept u) :: rest, vs, _, h => by
     rw [closure_cons]
     show (Closure.views vs ((u.segment (p n)).closure ++ closure rest p)).Marked _ _
     rw [segment_views]; exact clockViews_marked p rest h
@@ -389,7 +389,7 @@ def segmentReads (ms : ViewBases) (s : Segment) : List String := s.flatMap fun x
 def refreshReads (rs : List String) (n : String) : ViewBases → Stages → Bool
   | _, [] => true
   | ms, (m, .view q _) :: es | ms, (m, .cached q _) :: es => refreshReads rs n ((m, q.bases ms) :: ms) es
-  | ms, (m, .update u) :: es => (m != n || [true, false].all fun b => rs.all fun r =>
+  | ms, (m, .kept u) :: es => (m != n || [true, false].all fun b => rs.all fun r =>
       (segmentReads ms (u.segment ⟨b, true⟩)).contains r == (segmentReads ms u.create).contains r) && refreshReads rs n ms es
   | ms, (_, .result ..) :: es | ms, (_, .script ..) :: es => refreshReads rs n ms es
 
@@ -421,7 +421,7 @@ theorem refresh_sources {rs : List String} {n target : String} {p q : String →
     show r ∈ Closure.sources target ms (s.closure ++ _) ↔ r ∈ Closure.sources target ms (s.closure ++ _)
     rw [sources_segment, sources_segment, List.mem_append, List.mem_append]
     exact or_congr_right (refresh_sources hp hq hpq es h r hr)
-  | (m, .update u) :: es, ms, h, r, hr => by
+  | (m, .kept u) :: es, ms, h, r, hr => by
     simp only [refreshReads, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, List.all_eq_true, beq_iff_eq] at h
     rw [closure_cons, closure_cons]
     show r ∈ Closure.sources target ms ((u.segment (p m)).closure ++ _) ↔ r ∈ Closure.sources target ms ((u.segment (q m)).closure ++ _)

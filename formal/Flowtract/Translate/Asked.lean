@@ -163,6 +163,8 @@ theorem waits_keptStep (hd : ∀ p, (desk p).responses = rs) (D moved ts x start
           · exact waits_error _
           · split
             · exact waits_error _
+            split
+            · exact waits_error _
             · exact waits_scripted _ _ _ _ _ _ _ _ _ _
       · exact waits_error _
 
@@ -263,7 +265,10 @@ theorem waits_scriptStep (ds cs a D moved ts x) : AsksOpen rs (scriptStep sha ds
     · exact waits_operationStep hd _ _ _ _ _ _ _
     · split
       · exact waits_viewStep hd _ _ _ _ _
-      · refine waits_bind fun b hb => ?_
+      · refine waits_bind fun _ _ => ?_
+        split
+        · exact waits_keptStep hd _ _ _ _ _ _ _
+        refine waits_bind fun b hb => ?_
         split
         · exact waits_read hd hb
         · exact waits_bind fun _ _ => waits_scripted _ _ _ _ _ _ _ _ _ _

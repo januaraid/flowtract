@@ -111,14 +111,15 @@ theorem droppedNodes_mem {p : String → GoogleSql.Core.Branch} {q : Rel} : ∀ 
                 rcases hy with ⟨ts, h⟩ | ⟨ts, h⟩ <;> cases h
                 exact ⟨List.mem_singleton.2 rfl, rfl⟩
           | script l _ => exact seg l _ _ hc
-          | update u =>
+          | kept u =>
             obtain ⟨h1, h2⟩ := seg _ _ _ hc
             refine ⟨?_, h2⟩
             show q ∈ u.every.map (·.2.rel)
             simp only [GoogleSql.Core.Update.every, List.map_append, List.mem_append]
-            rcases u.segment_cases (p n) with e | ⟨-, e⟩ | ⟨s, hs, e⟩ <;> rw [e] at h1
-            · exact .inl (.inl h1)
-            · exact .inl (.inr h1)
+            rcases u.segment_cases (p n) with e | ⟨-, e⟩ | ⟨s, hs, e⟩ | ⟨-, s, hs, e⟩ <;> rw [e] at h1
+            · exact .inl (.inl (.inl h1))
+            · exact .inl (.inl (.inr h1))
+            · exact .inl (.inr (by simpa [hs] using h1))
             · exact .inr (by simpa [hs] using h1)
         rw [hv.2] at hq
         rw [ite_eq_left (List.any_eq_true.2 ⟨q, hv.1, by rw [GoogleSql.Core.Rel.foldedBy_eq h]; exact hq.folds⟩)]

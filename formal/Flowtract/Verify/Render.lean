@@ -1111,7 +1111,7 @@ def plainNotes (i : Input) : List String :=
 /-- 意味: 名前 `n` で書いた入力の内容が、どの文が読んだものか。文ごとに読み取りの名前を分けた入力についてだけ、値がある。`c` は、反例の場合。その場合に、その名前で読む文が無ければ、そう述べる。 -/
 def readBy (i : Input) (c : Case) (n : String) : Option String :=
   let branch (m : String) : Nat := match i.model.nodes.lookup m with
-    | some (.update u) => if (c m).refresh && u.refresh.isSome then 2 else if (c m).present then 1 else 0
+    | some (.kept u) => if (c m).refresh && u.refresh.isSome then (if (c m).present && u.rebuild.isSome then 3 else 2) else if (c m).present then 1 else 0
     | _ => 0
   (i.translation.readings.filter (·.apart)).findSome? fun x =>
     if x.table = n && x.several then

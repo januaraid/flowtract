@@ -120,7 +120,7 @@ private theorem Known.snoc {same : Callee → Bool} {es : Stages} (h : Known sam
     ⟨fun k r hk => h.closed k r (ev ▸ hk), fun k r hk hl => em ▸ h.mark k r (ev ▸ hk) hl, fun k r hk => old (ev ▸ hk)⟩
   cases x with
   | view q cols | cached q cols => exact opened q (by simp [runsOf]) (hx q cols (by simp)) viewsAfter_snoc marksAfter_snoc
-  | result | script | update => exact same_ viewsAfter_snoc marksAfter_snoc
+  | result | script | kept => exact same_ viewsAfter_snoc marksAfter_snoc
 
 private theorem known_after {same : Callee → Bool} : ∀ {es fs : Stages}, Known same es → (∀ y ∈ fs, ∀ q cols, y.2 = .view q cols ∨ y.2 = .cached q cols → q.closed = true) → Known same (es ++ fs)
   | es, [], h, _ => by simpa using h

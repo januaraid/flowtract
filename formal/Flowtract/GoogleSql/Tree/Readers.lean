@@ -71,7 +71,7 @@ def Stage.split (rs : Readers) (n : String) : Stage → Stages
   | .single false s => [(n, .single false (s.rename (rs.nameOf n 0 n)))]
   | .cached s => (refreshOf n, .single false (s.saved.rename (rs.nameOf n 0 (refreshOf n)))) :: (n, .single true s) :: (rs.copies n s).map fun v => (v.1, .single true v.2)
   | .script s outs => [(n, .script (renameNodes rs n 0 s) outs)]
-  | .update c u r => [(n, .update (renameNodes rs n 0 c) (renameNodes rs n 1 u) (r.map (renameNodes rs n 2)))]
+  | .update c u r w => [(n, .update (renameNodes rs n 0 c) (renameNodes rs n 1 u) (r.map (renameNodes rs n 2)) (w.map (renameNodes rs n 3)))]
 
 /-- 意味: どの文も、入力を自分の読み取りの名前で読むように書き直したパイプライン。 -/
 def Stages.split (rs : Readers) (es : Stages) : Stages := es.flatMap fun x => x.2.split rs x.1
@@ -80,7 +80,7 @@ def Stages.split (rs : Readers) (es : Stages) : Stages := es.flatMap fun x => x.
 
 /-- 意味: 場合に応じて選ばれる文の並びの番号。 -/
 def Stage.branch (b : Branch) : Stage → Nat
-  | .update _ _ r => if b.refresh && r.isSome then 2 else if b.present then 1 else 0
+  | .update _ _ r w => if b.refresh && r.isSome then (if b.present && w.isSome then 3 else 2) else if b.present then 1 else 0
   | _ => 0
 
 /-- 意味: ノードの、テーブルを作る文を、場合の番号ごとに並べたもの。 -/
@@ -89,7 +89,7 @@ def Stage.branches (n : String) : Stage → List (Nat × List Node)
   | .single false s => [(0, [⟨n, false, s, none⟩])]
   | .cached s => [(0, [⟨refreshOf n, false, s.saved, none⟩])]
   | .script s _ => [(0, s)]
-  | .update c u r => (0, c) :: (1, u) :: r.toList.map (2, ·)
+  | .update c u r w => (0, c) :: (1, u) :: (r.toList.map (2, ·) ++ w.toList.map (3, ·))
 
 /-- 意味: ほかの文が、読むたびに評価する問い合わせ。 -/
 def Stage.query? : Stage → Option Stmt
@@ -237,10 +237,10 @@ theorem Stage.nodes_branch {n : String} {b : Branch} {st : Stage} {x : Node} (hx
     · exact ⟨_, .head _, .head _⟩
     · cases hv
   | script s outs => exact ⟨s, .head _, hx⟩
-  | update c u r =>
+  | update c u r w =>
     simp only [Stage.nodes] at hx
     simp only [Stage.branch, Stage.branches]
-    cases r <;> cases h1 : b.present <;> cases h2 : b.refresh <;> simp_all
+    cases r <;> cases w <;> cases h1 : b.present <;> cases h2 : b.refresh <;> simp_all
 
 /-- Two nodes of a pipeline share no name. -/
 theorem Stages.apart_names : ∀ {es : Stages}, es.names.Nodup → ∀ {e e'}, e ∈ es → e' ∈ es → ∀ {m}, m ∈ e.2.names e.1 → m ∈ e'.2.names e'.1 → e = e'
@@ -323,16 +323,16 @@ theorem Good.split_nodes : (es.split rs).nodes p = splitBy (es.nameIn rs p) rs.c
       have := hg.segment p he (ns := s) fun x hx => ⟨hx, (hg.statement _ he (0, s) (.head _) x hx).1⟩
       rw [show (Stage.script s outs).nodes n (p n) = s from rfl, ← this]
       exact List.append_nil _
-    | update c u r =>
-      have h1 := hg.segment p he (ns := (Stage.update c u r).nodes n (p n)) fun x hx => ⟨hx, by
+    | update c u r w =>
+      have h1 := hg.segment p he (ns := (Stage.update c u r w).nodes n (p n)) fun x hx => ⟨hx, by
         have h2 := fun b hb => (hg.statement _ he b hb x · |>.1)
         simp only [Stage.nodes] at hx
         simp only [Stage.branches] at h2
-        cases r <;> cases h3 : (p n).present <;> cases h4 : (p n).refresh <;> simp_all⟩
+        cases r <;> cases w <;> cases h3 : (p n).present <;> cases h4 : (p n).refresh <;> simp_all⟩
       rw [← h1]
       refine (List.append_nil _).trans ?_
       simp only [Stage.nodes, Stage.branch]
-      cases r <;> cases (p n).present <;> cases (p n).refresh <;> rfl
+      cases r <;> cases w <;> cases (p n).present <;> cases (p n).refresh <;> rfl
   have key : ∀ l : Stages, (∀ e ∈ l, e ∈ es) → (l.split rs).nodes p = splitBy (es.nameIn rs p) rs.copies (l.nodes p) := by
     intro l
     induction l with
@@ -362,12 +362,13 @@ theorem Good.node {x : Node} (hx : x ∈ es.nodes p) : ∃ e ∈ es, x ∈ e.2.n
     · cases hv
     · exact ⟨rfl, rfl, rfl⟩
   | script s outs => exact absurd hx (never (0, s) (.head _))
-  | update c u r =>
+  | update c u r w =>
     have h1 := never (0, c) (.head _)
     have h2 := never (1, u) (.tail _ (.head _))
     have h3 : ∀ s, r = some s → x ∉ s := fun s hs => never (2, s) (.tail _ (.tail _ (by subst hs; exact .head _)))
+    have h3' : ∀ s, w = some s → x ∉ s := fun s hs => never (3, s) (.tail _ (.tail _ (List.mem_append_right _ (by subst hs; exact .head _))))
     simp only [Stage.nodes] at hx
-    cases r <;> cases h4 : (p n).present <;> cases h5 : (p n).refresh <;> simp_all
+    cases r <;> cases w <;> cases h4 : (p n).present <;> cases h5 : (p n).refresh <;> simp_all
 
 omit hg p in
 theorem lookup_mem {l : List (String × String)} {m x : String} (h : l.lookup m = some x) : (m, x) ∈ l := by
@@ -812,7 +813,7 @@ theorem Stage.split_none (h : rs.added = []) (n : String) (st : Stage) : st.spli
     | false => exact .inl (by simp only [Stage.split, hn, Readers.stmt_rename_id])
   | cached s => exact .inr ⟨s, rfl⟩
   | script s o => exact .inl (by simp only [Stage.split, hr])
-  | update c u r => exact .inl (by cases r <;> simp only [Stage.split, hr, Option.map_none, Option.map_some])
+  | update c u r w => exact .inl (by cases r <;> cases w <;> simp only [Stage.split, hr, Option.map_none, Option.map_some])
 
 /-- Where no reading has a new name, nothing changes in any case. -/
 theorem split_nodes_none (h : rs.added = []) (p : String → Branch) : (es.split rs).nodes p = es.nodes p := by

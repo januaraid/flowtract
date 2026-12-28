@@ -75,9 +75,10 @@ def typedBy (D : Decls) (vs : Views) (cs : ViewCols) : Stages → Bool
       if q.readsWork then typed D ((n, vs.plan q) :: vs) rest else typedBy D ((n, vs.plan q) :: vs) ((n, cols) :: cs) rest
   | (_, .script s outs) :: rest => s.okBy D vs cs (outs.map Output.told) &&
       if D.fresh (outs.map Output.told) then typedBy (D.sets (outs.map Output.told)) vs cs rest else typed (D.sets (outs.map Output.told)) vs rest
-  | (n, .update u) :: rest =>
+  | (n, .kept u) :: rest =>
     u.create.okBy D vs cs [(after n, u.cols)] &&
-      (if (D.tables n).isNone then u.update.okBy (D.set n u.cols) vs cs [(after n, u.cols)] else u.update.ok (D.set n u.cols) vs [(after n, u.cols)]) &&
+      (if (D.tables n).isNone then u.update.okBy (D.set n u.cols) vs cs [(after n, u.cols)] && u.rebuild.all fun s => s.okBy (D.set n u.cols) vs cs [(after n, u.cols)]
+        else u.update.ok (D.set n u.cols) vs [(after n, u.cols)] && u.rebuild.all fun s => s.ok (D.set n u.cols) vs [(after n, u.cols)]) &&
       (u.refresh.all fun s => s.okBy D vs cs [(after n, u.cols)]) &&
       if (D.tables (after n)).isNone then typedBy (D.set (after n) u.cols) vs cs rest else typed (D.set (after n) u.cols) vs rest
 
@@ -106,12 +107,15 @@ theorem typedBy_eq : ∀ (es : Stages) {D : Decls} {vs : Views} {cs : ViewCols},
     split
     · rename_i hn; rw [typedBy_eq rest (h.within (Decls.fresh_within hn))]
     · rfl
-  | (n, .update u) :: rest, D, vs, cs, h => by
+  | (n, .kept u) :: rest, D, vs, cs, h => by
     rw [typedBy, typed]
-    have h1 : (if (D.tables n).isNone then u.update.okBy (D.set n u.cols) vs cs [(after n, u.cols)] else u.update.ok (D.set n u.cols) vs [(after n, u.cols)]) =
-        u.update.ok (D.set n u.cols) vs [(after n, u.cols)] := by
+    have h1 : (if (D.tables n).isNone then u.update.okBy (D.set n u.cols) vs cs [(after n, u.cols)] && u.rebuild.all fun s => s.okBy (D.set n u.cols) vs cs [(after n, u.cols)]
+        else u.update.ok (D.set n u.cols) vs [(after n, u.cols)] && u.rebuild.all fun s => s.ok (D.set n u.cols) vs [(after n, u.cols)]) =
+        (u.update.ok (D.set n u.cols) vs [(after n, u.cols)] && u.rebuild.all fun s => s.ok (D.set n u.cols) vs [(after n, u.cols)]) := by
       split
-      · rename_i hn; exact Segment.okBy_eq (h.within (Decls.within_set (Option.isNone_iff_eq_none.1 hn))) _ _
+      · rename_i hn
+        have e := fun s : Segment => Segment.okBy_eq (D := D.set n u.cols) (h.within (Decls.within_set (Option.isNone_iff_eq_none.1 hn))) [(after n, u.cols)] s
+        rw [e, show (fun s : Segment => s.okBy (D.set n u.cols) vs cs [(after n, u.cols)]) = _ from funext e]
       · rfl
     have h2 : (if (D.tables (after n)).isNone then typedBy (D.set (after n) u.cols) vs cs rest else typed (D.set (after n) u.cols) vs rest) =
         typed (D.set (after n) u.cols) vs rest := by

@@ -307,6 +307,52 @@ theorem namesFree_of {names names' columns : List String} {n : Adapter.RawNode} 
     · simp only [hn]
       exact h
 
+theorem parts_more {t : Desk} {rs' : List Response} {n : Adapter.RawNode} {there : GoogleSql.Tree.Surroundings} {path : Adapter.RunPath} {texts : List String} {b : Bool} {cs s ex}
+    (hr : More t.responses rs') (h : t.parts n there path texts = .ok b) (hj : t.jobs 0 (.start n.name none there) texts = .ok (.read cs s ex)) :
+    Desk.parts { t with responses := rs' } n there path texts = .ok b := by
+  unfold Desk.parts at h ⊢
+  split at h
+  · rename_i ho; rw [ite_eq_left ho]; exact h
+  · rename_i ho
+    rw [ite_eq_right ho, jobs_more hr hj]
+    rwa [hj] at h
+
+theorem parts_true_more {t : Desk} {rs' : List Response} {n : Adapter.RawNode} {there : GoogleSql.Tree.Surroundings} {path : Adapter.RunPath} {texts : List String}
+    (hr : More t.responses rs') (h : t.parts n there path texts = .ok true) : Desk.parts { t with responses := rs' } n there path texts = .ok true := by
+  have h0 := h
+  unfold Desk.parts at h0
+  split at h0
+  · cases h0
+  · obtain ⟨a, h1, h2⟩ := bind_ok h0
+    split at h2
+    · cases h2
+    · exact parts_more hr h h1
+
+theorem refreshScripts_more {n : Adapter.RawNode} {start : Start} {own : GoogleSql.Tree.ScopeTable} {creation columns : List String} {inc : Adapter.RawIncremental}
+    {l : List Script} {read} (hk : Desks desk desk' rs') (h : refreshScripts desk n start own creation columns inc = .ok l) (he : l.mapM (·.read desk sha) = .ok read)
+    (hz : ∀ z ∈ read, ∃ y, z = .inr y) : refreshScripts desk' n start own creation columns inc = .ok l := by
+  unfold refreshScripts at h ⊢
+  split at h
+  · rename_i hf
+    rw [ite_eq_left hf]
+    obtain ⟨ts, h1, h⟩ := bind_ok h
+    obtain ⟨b, h2, h⟩ := bind_ok h
+    refine bind_ok_iff.2 ⟨ts, h1, bind_ok_iff.2 ⟨b, ?_, h⟩⟩
+    rw [hk.same]
+    cases b with
+    | true => exact parts_true_more (hk.more _) h2
+    | false =>
+      cases h
+      rw [List.mapM_cons] at he
+      obtain ⟨z, h3, he⟩ := bind_ok he
+      obtain ⟨_, _, he⟩ := bind_ok he
+      cases he
+      obtain ⟨⟨_, _, _⟩, rfl⟩ := hz z List.mem_cons_self
+      obtain ⟨_, _, h4⟩ := Script.read_same h3
+      exact parts_more (hk.more _) h2 h4
+  · rename_i hf
+    rw [ite_eq_right hf]; exact h
+
 section
 variable {D D' : Decls} {x : Mentioned} {start : Start} {d : Done} {cols : List (String × GoogleSql.Core.SqlType)} {ex : List Exchange}
 
@@ -335,13 +381,19 @@ theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
       obtain ⟨refresh, h3, h⟩ := bind_ok h
       obtain ⟨read, h4, h⟩ := bind_ok h
       obtain ⟨_, h5, h⟩ := bind_ok h
-      refine bind_ok_iff.2 ⟨texts, h2, bind_ok_iff.2 ⟨refresh, h3, ?_⟩⟩
+      have more : (∀ z ∈ read, ∃ y, z = .inr y) → refreshScripts desk' x.node start own creation (own.cols.map (·.1)) inc = .ok refresh := fun hz => by
+        rw [List.mapM_cons] at h4
+        obtain ⟨_, _, h4⟩ := bind_ok h4
+        obtain ⟨_, h6, h4⟩ := bind_ok h4
+        cases h4
+        exact refreshScripts_more hk h3 h6 fun z hm => hz z (List.mem_cons_of_mem _ hm)
+      refine bind_ok_iff.2 ⟨texts, h2, ?_⟩
       have hs := hw.add x.node.name (own.cols.map (·.1)) (own.cols.filterMap (·.2.sql?))
       split at h
       · cases h
       · rename_i hn
         split at h
-        · refine bind_ok_iff.2 ⟨_, reads_more hk h4 (by simp), ?_⟩
+        · refine bind_ok_iff.2 ⟨refresh, more (by simp), bind_ok_iff.2 ⟨_, reads_more hk h4 (by simp), ?_⟩⟩
           dsimp only
           refine bind_ok_iff.2 ⟨_, h5, ?_⟩
           rw [ite_eq_right hn]
@@ -351,7 +403,7 @@ theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
             rcases hp with rfl | rfl
             · exact hw
             · exact hs) hm _ h
-        · refine bind_ok_iff.2 ⟨_, reads_more hk h4 (by simp), ?_⟩
+        · refine bind_ok_iff.2 ⟨refresh, more (by simp), bind_ok_iff.2 ⟨_, reads_more hk h4 (by simp), ?_⟩⟩
           dsimp only
           refine bind_ok_iff.2 ⟨_, h5, ?_⟩
           rw [ite_eq_right hn]
@@ -362,7 +414,64 @@ theorem updateStep_keeps {creation : List String} {inc : Adapter.RawIncremental}
             · exact hw
             · exact hs
             · exact hw) hm _ h
+        · split at h
+          · cases h
+          rename_i hl
+          refine bind_ok_iff.2 ⟨refresh, more (by simp), bind_ok_iff.2 ⟨_, reads_more hk h4 (by simp), ?_⟩⟩
+          dsimp only
+          refine bind_ok_iff.2 ⟨_, h5, ?_⟩
+          rw [ite_eq_right hn, ite_eq_right hl]
+          exact scripted_within [(D, D', _), (_, _, _), (D, D', _), (_, _, _)] (by
+            intro p hp
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+            rcases hp with rfl | rfl | rfl | rfl
+            · exact hw
+            · exact hs
+            · exact hw
+            · exact hs) hm _ h
         · cases h
+
+theorem keptStep_keeps {texts fading : List String} (h : keptStep sha desk D moved tables x start texts fading = .ok (.done d cols ex))
+    (hk : Desks desk desk' rs') (hw : D.Within D') (hm : SameMoved tables moved moved') :
+    keptStep sha desk' D' moved' tables x start texts fading = .ok (.done d cols ex) := by
+  unfold keptStep at h ⊢
+  dsimp only at h ⊢
+  obtain ⟨a, h1, h⟩ := bind_ok h
+  split at h
+  · cases h
+  · refine bind_ok_iff.2 ⟨_, read_more h1 hk, ?_⟩
+    split at h
+    · cases h
+    · rename_i own ho
+      simp only [ho]
+      split at h
+      · rename_i hmade
+        rw [ite_eq_left hmade]
+        obtain ⟨b, h2, h⟩ := bind_ok h
+        split at h
+        · cases h
+        · refine bind_ok_iff.2 ⟨_, read_more h2 hk, ?_⟩
+          dsimp only
+          obtain ⟨_, h3, h⟩ := bind_ok h
+          refine bind_ok_iff.2 ⟨_, h3, ?_⟩
+          split at h
+          · cases h
+          rename_i h4
+          split at h
+          · cases h
+          rename_i h5
+          split at h
+          · cases h
+          rename_i h6
+          rw [ite_eq_right h4, ite_eq_right h5, ite_eq_right h6]
+          have hs := hw.add (fadingNode fading x.node).name (own.cols.map (·.1)) (own.cols.filterMap (·.2.sql?))
+          exact scripted_within [(D, D', _), (_, _, _)] (by
+            intro p hp
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+            rcases hp with rfl | rfl
+            · exact hw
+            · exact hs) hm _ h
+      · cases h
 
 theorem one_part (hw : D.Within D') (ns : List Node) : ∀ p ∈ ([(D, D', ns)] : Paired), p.1.Within p.2.1 := by
   intro p hp
@@ -449,10 +558,16 @@ theorem scriptStep_keeps {rs rs' : List Response} {cs : List ContractDecl} {a a'
       exact viewStep_keeps h hk hw hm
     · rename_i hv
       rw [ite_eq_right hv]
+      obtain ⟨split, h4, h⟩ := bind_ok h
+      cases split with
+      | true => exact bind_ok_iff.2 ⟨_, parts_true_more hr h4, keptStep_keeps h hk hw hm⟩
+      | false =>
       obtain ⟨a, h2, h⟩ := bind_ok h
       split at h
       · cases h
       · obtain ⟨_, h3, h⟩ := bind_ok h
+        obtain ⟨_, _, h5⟩ := Script.read_same h2
+        refine bind_ok_iff.2 ⟨_, parts_more hr h4 h5, ?_⟩
         exact bind_ok_iff.2 ⟨_, read_more h2 hk, bind_ok_iff.2 ⟨_, h3, scripted_within [(D, D', _)] (one_part hw _) hm _ h⟩⟩
 
 end

@@ -577,7 +577,7 @@ theorem SameData.stages : ∀ {D D' : Core.Decls} (_ : SameData D D') (vs : View
   | _, _, h, vs, (n, .cached q cols) :: rest => by simp only [Stages.typed, h.type, SameData.stages h _ rest]
   | _, _, h, vs, (n, .script s outs) :: rest => by
     simp only [Stages.typed, h.segment, SameData.stages (SameData.sets (outs.map Core.Output.told) h) vs rest]
-  | _, _, h, vs, (n, .update u) :: rest => by
+  | _, _, h, vs, (n, .kept u) :: rest => by
     simp only [Stages.typed, h.segment, (h.set n u.cols).segment, SameData.stages (h.set (Core.after n) u.cols) vs rest]
 
 /-! ## The output of a node, as a table for the nodes after it -/
@@ -649,7 +649,7 @@ def runsOf : GoogleSql.Core.Stage → List (List Rel)
   | .result q _ | .view q _ => [[q]]
   | .cached q _ => [[q, q]]
   | .script s _ => [s.map (·.2.1)]
-  | .update u => [u.create.map (·.2.1), u.update.map (·.2.1), (u.refresh.getD []).map (·.2.1)]
+  | .kept u => [u.create.map (·.2.1), u.update.map (·.2.1), (u.refresh.getD []).map (·.2.1), (u.rebuild.getD []).map (·.2.1)]
 
 /-- 意味: ノードの問い合わせに書かれた、過去の版の名前。 -/
 def pastReads (x : GoogleSql.Core.Stage) : List String :=
@@ -848,7 +848,7 @@ def stages (d : Delivered) : Stages := d.nodes.map fun n => (n.name, n.stage)
 def plansOf : Stage → List Rel
   | .result q _ | .view q _ | .cached q _ => [q]
   | .script s _ => s.map (·.2.rel)
-  | .update u => u.every.map (·.2.rel)
+  | .kept u => u.every.map (·.2.rel)
 
 /-- 意味: 計画が参照するテーブルの名前。参照するたびに並ぶ。ビュー `vs` は、それが参照するものに開く。 -/
 def refers (vs : List (String × List String)) (q : Rel) : List String := q.tables.flatMap fun n => (vs.lookup n).getD [n]
@@ -1159,7 +1159,7 @@ def measured : Views → Stages → List (String × List SizeKind)
   | vs, (n, .result q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured vs rest
   | vs, (n, .cached q _) :: rest => (n, ((vs.plan q).push []).sizes) :: measured ((n, vs.plan q) :: vs) rest
   | vs, (n, .script s _) :: rest => (n, Stages.segmentSizes vs s) :: measured vs rest
-  | vs, (n, .update u) :: rest => (n, Stages.segmentSizes vs u.every) :: measured vs rest
+  | vs, (n, .kept u) :: rest => (n, Stages.segmentSizes vs u.every) :: measured vs rest
 
 /-- 意味: 生成する前提の、大きさの種類。 -/
 def sizes (d : Delivered) : List SizeKind := d.stages.sizes d.target
@@ -1171,7 +1171,7 @@ theorem measured_sizes : ∀ (es : Stages) (vs : Views), (measured vs es).flatMa
   | [], _ => rfl
   | (_, .view ..) :: rest, _ => measured_sizes rest _
   | (n, .cached q _) :: rest, vs => by simp [measured, Stages.sizes.go, measured_sizes rest]
-  | (_, .result ..) :: rest, vs | (_, .script ..) :: rest, vs | (_, .update ..) :: rest, vs => by
+  | (_, .result ..) :: rest, vs | (_, .script ..) :: rest, vs | (_, .kept ..) :: rest, vs => by
     simp [measured, Stages.sizes.go, measured_sizes rest vs]
 
 /-- 意味: Flowtract が生成する前提の種類ごとの、そのもとになったノード。 -/
@@ -1201,7 +1201,7 @@ theorem measured_kinds (k : SizeKind) : ∀ (es : Stages) {vs : Views} {ks : Cor
       rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem]; exact (Core.Rel.placed_kinds h q).symm
     simp only [Stages.nodeKinds, measured, List.filter_cons, he]
     split <;> simp only [List.map_cons, measured_kinds k rest (h.cons n q)]
-  | (n, .script s _) :: rest, vs, ks, h | (n, .update _) :: rest, vs, ks, h => by
+  | (n, .script s _) :: rest, vs, ks, h | (n, .kept _) :: rest, vs, ks, h => by
     simp only [Stages.nodeKinds, measured, List.filter_cons, Bool.eq_iff_iff.2 (List.contains_iff_mem.trans ((Stages.mem_segmentKinds h _ k).trans List.contains_iff_mem.symm))]
     split <;> simp only [List.map_cons, measured_kinds k rest h]
 

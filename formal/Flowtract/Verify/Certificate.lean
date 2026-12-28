@@ -535,7 +535,7 @@ def stageTree : Stage → Tree
   | .result q d => .node [.nat 0, relTree q, deliveryTree d]
   | .view q cols => .node [.nat 1, relTree q, Tree.ofList sqlTypeTree cols]
   | .script s outs => .node [.nat 2, segmentTree s, Tree.ofList outputTree outs]
-  | .update u => .node [.nat 3, Tree.ofList sqlTypeTree u.cols, segmentTree u.create, segmentTree u.update, Tree.ofOption segmentTree u.refresh]
+  | .kept u => .node [.nat 3, Tree.ofList sqlTypeTree u.cols, segmentTree u.create, segmentTree u.update, Tree.ofOption segmentTree u.refresh, Tree.ofOption segmentTree u.rebuild]
   | .cached q cols => .node [.nat 4, relTree q, Tree.ofList sqlTypeTree cols]
 
 theorem stageTree_inj (a b : Stage) : stageTree a = stageTree b ↔ a = b := by

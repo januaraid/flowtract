@@ -258,7 +258,7 @@ def namedRuns : GoogleSql.Core.Stage → List (List (String × Rel))
   | .result q _ | .view q _ => [[("", q)]]
   | .cached q _ => [[("kept", q), ("", q)]]
   | .script s _ => [s.map fun x => (x.1, x.2.1)]
-  | .update u => [u.create, u.update, u.refresh.getD []].map (·.map fun x => (x.1, x.2.1))
+  | .kept u => [u.create, u.update, u.refresh.getD [], u.rebuild.getD []].map (·.map fun x => (x.1, x.2.1))
 
 /-- 意味: 名前 `n` のテーブルを読む文の、ノードの 1 回の実行での数の最大。1 つの文のいくつかの問い合わせ（`Tree.statementOf`）は、1 つに数える。問い合わせが読む
 テーブルは、`reads` が答える。 -/
@@ -296,7 +296,7 @@ theorem readInBy_eq (n : String) : ∀ (es : GoogleSql.Core.Stages) {vs : Google
   | [], _, _, _ => rfl
   | (m, .view q _) :: es, _, _, h => readInBy_eq n es (h.cons m q)
   | (m, .cached q _) :: es, _, _, h => by simp only [readInBy, readIn, readers_bases h, readInBy_eq n es (h.cons m q)]
-  | (_, .result ..) :: es, _, _, h | (_, .script ..) :: es, _, _, h | (_, .update _) :: es, _, _, h => by
+  | (_, .result ..) :: es, _, _, h | (_, .script ..) :: es, _, _, h | (_, .kept _) :: es, _, _, h => by
     simp only [readInBy, readIn, readers_bases h, readInBy_eq n es h]
 
 /-- 意味: 過去の版の名前 `n` が、パイプラインの 1 回の実行の中で、ただ 1 つの時点を指すこと。時点が名前に入っているか、
@@ -1217,6 +1217,14 @@ def updateScript (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable)
 def refreshScript (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (created texts : List String) : Script :=
   ⟨if texts = created then "create" else "refresh", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, none, none, some own, none, n.layout, none, none, n.shared, start.first n none, n.late⟩
 
+/-- 意味: 全件更新のスクリプトを、テーブルが無いと分かっているものとして読むもの。`own` は、作成の後のテーブル。 -/
+def freshScript (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (created texts : List String) : Script :=
+  { refreshScript n start own created texts with start := { start.names with has := (n.name, false) :: start.names.has } }
+
+/-- 意味: 全件更新のスクリプトを、テーブル `own` が在ると分かっているものとして読むもの。更新の文を書くために調べることは、全件更新では無い。 -/
+def rebuildScript (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (texts : List String) : Script :=
+  { updateScript n start own texts with path := "rebuild", dynamic := none, staged := none, asked := none, source := none }
+
 /-- 意味: スクリプトの前に分かっている、依存先の名前。 -/
 def startNames (moved deps : List String) : GoogleSql.Tree.Names :=
   let changed := deps.filter moved.contains
@@ -1292,10 +1300,45 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
 
-/-- 意味: 全件更新のスクリプト。宣言が許さなければ、無い。 -/
-def refreshScripts (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (creation columns : List String) (inc : Adapter.RawIncremental) :
+/-- 意味: 操作が作ると宣言しているテーブルの名前。宣言（`hasOutput`）が無ければ「なし」。 -/
+def ownName? (n : RawNode) : Option String := if n.relation = "" then none else some n.name
+
+/-- 意味: 文の並び `cs` のうち、ノード `n` のテーブルを作るか、変えるか、消す最初の文が、`CREATE TABLE IF NOT EXISTS` であること。その後の文は、テーブルが前に在れば、前の内容を読む。 -/
+def keepsFirst (n : RawNode) (cs : List GoogleSql.Tree.Command) : Bool :=
+  ((cs.find? fun c => (GoogleSql.Tree.Script.outside [] [c]).contains n.name).bind (·.creates)).any (·.2.1 == .keep)
+
+/-- 意味: 操作 `n` の文の並び `cs` が、自分のテーブルの前の内容を持ち越すこと。出力を宣言していて、`cs` のうちそのテーブルを作るか、変えるか、消す
+最初の文が、`CREATE TABLE IF NOT EXISTS` であることによる。 -/
+def keepsOwn (n : RawNode) (cs : List GoogleSql.Tree.Command) : Bool := (ownName? n).isSome && keepsFirst n cs
+
+/-- 意味: 実行の種類 `path` で最初に送るのが、ツールの文であること。そのとき、自分のテーブルを前後の文が先に作ることは無い。 -/
+def opensWith (n : RawNode) (path : Adapter.RunPath) : Bool := match (n.runs.on path).flatten with
+  | .main :: _ => true
+  | _ => false
+
+/-- **Where a run that makes the table anew may find the rows of the last one.** A statement before the query makes the table of the node with CREATE TABLE IF NOT EXISTS. What the later statements read then
+depends on whether the table is there, so the same statements are read for both cases. Any other first statement on the table leaves nothing of an earlier run, or is refused.
+
+意味: ノード `n` が、実行の種類 `path` で送る文の並び `cs` を、テーブルが前に無いときと在るときとに分けて読むこと。操作では `keepsOwn`。行を書くほかのノードでは、クエリの前の文が、自分のテーブルを、
+まず `CREATE TABLE IF NOT EXISTS` で作ること。ビューでは、分けない。 -/
+def parted (n : RawNode) (path : Adapter.RunPath) (cs : List GoogleSql.Tree.Command) : Bool :=
+  if n.kind = .operation then keepsOwn n cs else !n.kind.computed && !opensWith n path && keepsFirst n cs
+
+/-- 意味: 操作でもビューでもないノード `n` が、実行の種類 `path` で送る文字列 `texts` を、分けて読むかどうか（`parted`）。答えがまだ足りなければ、偽。そのときは、文を読むところが、要る要求を出す。 -/
+def Desk.parts (t : Desk) (n : RawNode) (there : GoogleSql.Tree.Surroundings) (path : Adapter.RunPath) (texts : List String) : M Bool :=
+  if opensWith n path then .ok false else do
+    match ← t.jobs 0 (.start n.name none there) texts with
+    | .wait _ => .ok false
+    | .read cs _ _ => .ok (keepsFirst n cs)
+
+/-- 意味: 全件更新のスクリプト。宣言が許さなければ、無い。テーブルが前に在るかどうかで読むものが変わりうるなら（`parted`）、無いときのものと、在るときのもの。 -/
+def refreshScripts (desk : String → Desk) (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (creation columns : List String) (inc : Adapter.RawIncremental) :
     M (List Script) :=
-  if inc.fullRefresh = .allowed then (jobsOf n columns .refresh).map fun ts => [refreshScript n start own creation ts] else .ok []
+  if inc.fullRefresh = .allowed then do
+    let ts ← jobsOf n columns .refresh
+    if ← (desk (if ts = creation then "create" else "refresh")).parts n start.there .refresh ts then .ok [freshScript n start own creation ts, rebuildScript n start own ts]
+    else .ok [refreshScript n start own creation ts]
+  else .ok []
 
 /-- 意味: LIKE、COPY、CLONE の元のテーブルのうち、新しいテーブルが引き継ぐものを、読み取りが無いものとしている（`GoogleSql.Tree.Scope.inherited`）最初の
 ものと、その理由。古い分割の行が消える期限を持つもの（ノード `n` 自身のテーブルを含む）と、宣言されたスキーマに NOT NULL の列か項目、または、長さや桁の
@@ -1380,6 +1423,18 @@ theorem checkScopes_functions {n : RawNode} {tables : List Schema.Table} {own : 
 def madeAs (n : String) (own : GoogleSql.Tree.ScopeTable) (c : List GoogleSql.Tree.Node) : Bool :=
   c.all fun y => y.name != GoogleSql.Core.after n || y.stmt.types == own.cols.filterMap (·.2.sql?)
 
+/-- 意味: テーブルの無いところから始まる文の並び `c` のどれかが、`CREATE TABLE IF NOT EXISTS` の作った、ノードのテーブルを読むなら、その列の名前と型と順序が、最後の文の後のテーブル `own` のものと同じであること。
+2 度目からの実行では、読む列は `own` のものである。 -/
+def readsAlike (n : String) (own : GoogleSql.Tree.ScopeTable) (c : List GoogleSql.Tree.Node) : Bool :=
+  match c.find? fun y => writtenTable n y == n with
+  | none => true
+  | some f => !(c.any fun y => (namedIn y).contains f.name) || (f.stmt.output.map (·.1) == own.cols.map (·.1) && f.stmt.types == own.cols.filterMap (·.2.sql?))
+
+/-- 意味: `readsAlike` が偽のときの、断る理由。 -/
+def unlikeText (n : String) : String :=
+  "a statement reads " ++ n ++ ", the table of this node itself, and the CREATE TABLE IF NOT EXISTS before it writes other columns than the query gives the table (names, types and order are compared): " ++
+    "the first run would read other columns than the later ones. Write in CREATE TABLE IF NOT EXISTS the columns of the query, in their order"
+
 /-- **The update of a table that exists**: the update and the full refresh are read when the creation is, because the statements
 that the tools write name its columns. -/
 def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (x : Mentioned)
@@ -1395,7 +1450,7 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
       if !madeAs n.name own c then stopFailed ("node " ++ n.name ++ ": its creation does not make the columns that are known of it")
       let columns := own.cols.map (·.1)
       let update := updateScript n start own (← jobsOf n columns .incremental)
-      let refresh ← refreshScripts n start own creation columns inc
+      let refresh ← refreshScripts desk n start own creation columns inc
       let read ← (update :: refresh).mapM (·.read desk sha)
       checkScopes n tables (some own) (s :: read.filterMap fun
         | .inr (_, s, _) => some s
@@ -1404,10 +1459,14 @@ def updateStep (sha : ByteArray → String) (desk : String → Desk) (D : Google
       else
         let seen := D.add n.name columns (own.cols.filterMap (·.2.sql?))
         match read with
-        | [.inr (u, s1, ex1)] => scripted sha moved tables x (.update c u none) [(D, c), (seen, u)] (own.limitNotes ++ s.notes ++ s1.notes) (ex ++ ex1) none [] [s, s1]
+        | [.inr (u, s1, ex1)] => scripted sha moved tables x (.update c u none none) [(D, c), (seen, u)] (own.limitNotes ++ s.notes ++ s1.notes) (ex ++ ex1) none [] [s, s1]
         | [.inr (u, s1, ex1), .inr (r, s2, ex2)] =>
-          scripted sha moved tables x (.update c u (some r)) [(D, c), (seen, u), (D, r)] (own.limitNotes ++ s.notes ++ s1.notes ++ s2.notes) (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
+          scripted sha moved tables x (.update c u (some r) none) [(D, c), (seen, u), (D, r)] (own.limitNotes ++ s.notes ++ s1.notes ++ s2.notes) (ex ++ ex1 ++ ex2.filter fun e => !ex.any (·.id == e.id))
             none [] [s, s1, s2]
+        | [.inr (u, s1, ex1), .inr (r, s2, ex2), .inr (w, s3, ex3)] =>
+          if !readsAlike n.name own r then stopUnsupported n.name "SQL" (unlikeText n.name) else
+          scripted sha moved tables x (.update c u (some r) (some w)) [(D, c), (seen, u), (D, r), (seen, w)] (keptNote n.name :: own.limitNotes ++ s.notes ++ s1.notes ++ s2.notes ++ s3.notes)
+            (ex ++ ex1 ++ (ex2.filter fun e => !ex.any (·.id == e.id)) ++ ex3) none [] [s, s1, s2, s3]
         | _ => stopFailed ("node " ++ n.name ++ ": a script was not read")
 
 /-- 意味: Flowtract が決めた、途中のテーブルの名前を、ノードの SQL もプロジェクトも使っていず、プロジェクトのワイルドカードテーブルにも合わないことと、
@@ -1480,9 +1539,6 @@ def Fixed.around (f : Fixed) : Around where
   ages := f.ages
 
 /-! ## An operation -/
-
-/-- 意味: 操作が作ると宣言しているテーブルの名前。宣言（`hasOutput`）が無ければ「なし」。 -/
-def ownName? (n : RawNode) : Option String := if n.relation = "" then none else some n.name
 
 /-- 意味: 操作の後に残りうるテーブルと、その最後の版の名前。`ws` は、自分の名前のほかに書くテーブル。その最後の版には、更新するテーブルの更新後と
 同じ形の名前（`after`）を付ける。もとの名前は、宣言されたソースの内容を指す名前でありうるからである。 -/
@@ -1562,19 +1618,15 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
           scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits)⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 
-/-- 意味: 操作 `n` の文の並び `cs` が、自分のテーブルの前の内容を持ち越すこと。出力を宣言していて、`cs` のうちそのテーブルを作るか、変えるか、消す
-最初の文が、`CREATE TABLE IF NOT EXISTS` であることによる。 -/
-def keepsOwn (n : RawNode) (cs : List GoogleSql.Tree.Command) : Bool :=
-  (ownName? n).isSome && ((cs.find? fun c => (GoogleSql.Tree.Script.outside [] [c]).contains n.name).bind (·.creates)).any (·.2.1 == .keep)
-
 /-- 意味: 文が分割の期限を設定したテーブル `fading` に自分のテーブルがあれば、その期限を持つものとしたノード。スクリプトを読むときにだけ使う。 -/
 def fadingNode (fading : List String) (n : RawNode) : RawNode := { n with expires := fadingExpiry fading n.name n.expires }
 
 /-- **An operation that keeps the content of its own table**: `CREATE TABLE IF NOT EXISTS`, then statements that change the table. A run that finds no
 table makes it, a later run finds what the last one left. So the node is one that updates its table: the same statements are read once as if the table were
-not there, and once with the table there that this creation leaves. There is no full refresh: the framework sends an operation the same SQL in every run.
+not there, and once with the table there that this creation leaves. There is no full refresh: the framework sends an operation the same SQL in every run. The same holds of a table that every run makes anew, where a statement before
+the query makes it with `CREATE TABLE IF NOT EXISTS` (`parted`): the query may then read what the last run left.
 
-意味: 自分のテーブルの前の内容を持ち越す操作を、読み終えるか、要求を出す。同じ文の並び `texts` を、テーブルが無いときと、作成が残すテーブルが在るときの
+意味: 自分のテーブルの前の内容を持ち越す操作か、前の内容を読みうる、毎回作り直すテーブルのノードを、読み終えるか、要求を出す。同じ文の並び `texts` を、テーブルが無いときと、作成が残すテーブルが在るときの
 それぞれについて読む。文が自分のテーブルに分割の期限を設定するなら、前からある行も含めて、どの行も、いつ消えてもよいとする。 -/
 def keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSql.Tree.Decls) (moved : List String) (tables : List Schema.Table) (x : Mentioned)
     (start : Start) (texts : List String) (fading : List String) : M Looked := do
@@ -1593,9 +1645,10 @@ def keptStep (sha : ByteArray → String) (desk : String → Desk) (D : GoogleSq
           if (s.fading ++ s1.fading).any (!fading.contains ·) then stopFailed ("node " ++ n.name ++ ": its statements set another expiration than was read before")
           else if (s.fading ++ s1.fading).any (· != n.name) then
             stopUnsupported n.name "partition expiration" "a statement sets partition_expiration_days of a temporary table; its rows are gone with the job, so leave the option out"
+          else if n.kind != .operation && !readsAlike n.name own c then stopUnsupported n.name "SQL" (unlikeText n.name)
           else
-            scripted sha moved tables x (.update c u none) [(D, c), (D.add n.name (own.cols.map (·.1)) (own.cols.filterMap (·.2.sql?)), u)]
-              (operationPremise :: keptNote n.name :: own.limitNotes ++ s.notes ++ s1.notes) (ex ++ ex1) none fading [s, s1]
+            scripted sha moved tables x (.update c u none none) [(D, c), (D.add n.name (own.cols.map (·.1)) (own.cols.filterMap (·.2.sql?)), u)]
+              ((if n.kind == .operation then [operationPremise] else []) ++ keptNote n.name :: own.limitNotes ++ s.notes ++ s1.notes) (ex ++ ex1) none fading [s, s1]
       else stopFailed ("node " ++ n.name ++ ": its creation does not make the columns that are known of it")
 
 /-- **An operation**: SQL the author wrote, sent as one job. Every table it creates that is no temporary one is looked at, whether it is declared
@@ -1726,6 +1779,7 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
   | none =>
     if n.kind == .operation then operationStep sha desk D moved a tables x start creation
     else if n.kind.computed then viewStep sha desk D moved tables x start
+    else if ← (desk "create").parts n start.there .create creation then keptStep sha desk D moved tables x start creation []
     else
       match ← (tableScript n start creation).read desk sha with
       | .inl rs => .ok (.wait rs)
@@ -1944,7 +1998,7 @@ def hasTextColumn (s : GoogleSql.Tree.Stmt) : Bool := s.output.any fun c => c.2.
 def _root_.Flowtract.GoogleSql.Tree.Stage.storesText : GoogleSql.Tree.Stage → Bool
   | .single _ s | .cached s => hasTextColumn s
   | .script s _ => s.any (hasTextColumn ·.stmt)
-  | .update c u r => (GoogleSql.Tree.everyCase c u r).any (hasTextColumn ·.stmt)
+  | .update c u r w => (GoogleSql.Tree.everyCase c u r w).any (hasTextColumn ·.stmt)
 
 /-- 意味: どの場合に実行するどの文の結果に文字列の列があっても、`Stage.storesText` は真である。 -/
 theorem storesText_nodes {n : String} {b : GoogleSql.Core.Branch} {s : GoogleSql.Tree.Stage} {x : GoogleSql.Tree.Node} (hx : x ∈ s.nodes n b)
@@ -1955,18 +2009,24 @@ theorem storesText_nodes {n : String} {b : GoogleSql.Core.Branch} {s : GoogleSql
     simp only [GoogleSql.Tree.Stage.nodes, List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl <;> exact h
   | script s outs => exact List.any_eq_true.2 ⟨x, hx, h⟩
-  | update c u r =>
+  | update c u r w =>
     refine List.any_eq_true.2 ⟨x, ?_, h⟩
     simp only [GoogleSql.Tree.Stage.nodes] at hx
     simp only [List.mem_append]
-    have usual : x ∈ (if b.present then u else c) → (x ∈ c ∨ x ∈ u) ∨ x ∈ r.getD [] := fun h => by
+    have usual : x ∈ (if b.present then u else c) → ((x ∈ c ∨ x ∈ u) ∨ x ∈ r.getD []) ∨ x ∈ w.getD [] := fun h => by
       split at h
-      · exact .inl (.inr h)
-      · exact .inl (.inl h)
+      · exact .inl (.inl (.inr h))
+      · exact .inl (.inl (.inl h))
     split at hx
     · cases r with
       | none => exact usual hx
-      | some r => exact .inr hx
+      | some r =>
+        simp only [Option.elim_some] at hx
+        split at hx
+        · cases w with
+          | none => exact .inl (.inr hx)
+          | some w => exact .inr hx
+        · exact .inl (.inr hx)
     · exact usual hx
 /-! ### What CREATE TABLE LIKE, COPY and CLONE take over
 
@@ -3239,9 +3299,7 @@ theorem besideFault_alone {done : List Done} (h : besideFault? done = none) {d :
     exact ⟨fun hr hs => h2 (by rw [hr, List.contains_iff_mem.2 hs]; rfl), fun hs => h3 (List.contains_iff_mem.2 hs)⟩
 
 /-- 意味: ノードを作る実行で、ツールが自分のテーブルを作る文より前には、何も送らないこと。そのとき、自分のテーブルについて最初に求めるのは、その文である。 -/
-def Done.opens (d : Done) : Bool := [Adapter.RunPath.create, .refresh].all fun p => match (d.raw.runs.on p).flatten with
-  | .main :: _ => true
-  | _ => false
+def Done.opens (d : Done) : Bool := [Adapter.RunPath.create, .refresh].all (opensWith d.raw)
 
 /-- 意味: ノードのスクリプトが、始まるときに在るテーブルについて求める、分割とクラスタ化。CREATE OR REPLACE TABLE が置き換えるテーブルのもの（`Done.replaced`）と、前の内容を
 持ち越すノードでは、更新の文を読むときに在るとした、自分のテーブルのもの。後の方は、スクリプトの後に見える自分のテーブルの、分かっているもののすべてで、どれも同じでなければならない。
@@ -3395,6 +3453,7 @@ def Delivered.lines (d : Delivered) (n : String) (branch : Nat) (w : String) : L
   let ws := match branch with
     | 0 => of "create"
     | 1 => of "incremental"
+    | 3 => of "rebuild"
     | _ => if (of "refresh").isEmpty then of "create" else of "refresh"
   (ws.filter (·.1 == w)).map (·.2)
 

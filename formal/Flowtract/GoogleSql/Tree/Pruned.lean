@@ -327,7 +327,7 @@ def Scan.isCopy : Scan → Bool
 def Stage.allScans (p : Scan → Bool) : Stage → Bool
   | .single _ s | .cached s => p s.scan
   | .script s _ => s.all (p ·.stmt.scan)
-  | .update c u r => (everyCase c u r).all (p ·.stmt.scan)
+  | .update c u r w => (everyCase c u r w).all (p ·.stmt.scan)
 
 /-- 意味: ノードの処理の、どの文でも、テーブル `t` を読むところが、列 `key` を絞っていること。 -/
 def Stage.pruned (s : Stage) : Bool := s.allScans (·.pruned t key [])

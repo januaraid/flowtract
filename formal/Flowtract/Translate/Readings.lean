@@ -34,6 +34,7 @@ def viewReach (es : Tree.Stages) : List (String × List String) :=
 def caseWord : Nat → String
   | 0 => "creation"
   | 1 => "update"
+  | 3 => "full refresh of a table that is there"
   | _ => "full refresh"
 
 /-- **The table a statement writes, as a person knows it.** The conversion gives every version of a table a name of its own: `n@after`, `n@3/tmp`.

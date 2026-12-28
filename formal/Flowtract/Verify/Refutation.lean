@@ -1062,14 +1062,14 @@ theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyp
       obtain ⟨rows, e, -⟩ := inputsConform_iff.1 ha.1 t (List.mem_append_right _ (List.mem_filter.2 ⟨hm, hq⟩))
       simp [e]
     | false => simp [hb t.table (List.mem_map_of_mem (List.mem_filter.2 ⟨hm, by simp [hq]⟩))]
-  have hs : ∀ n u, (n, Stage.update u) ∈ P.nodes → (cx.db n).isSome = (p n).present := fun n u hm => by
+  have hs : ∀ n u, (n, Stage.kept u) ∈ P.nodes → (cx.db n).isSome = (p n).present := fun n u hm => by
     have h1 : (n, u.cols) ∈ P.nodes.states.map fun x => (x.1, x.2.cols) := List.mem_map.2 ⟨(n, u), Stages.mem_states.2 hm, rfl⟩
     rw [← ht.states] at h1
     obtain ⟨t, h2, h3⟩ := List.mem_map.1 h1
     have h4 : t.table = n := congrArg Prod.fst h3
     rw [← h4]; exact hp t h2
   -- so every node with a state runs the same statements
-  have hr : ∀ n u, (n, Stage.update u) ∈ P.nodes → u.segment (cx.case n) = u.segment (p n) := fun n u hm => by
+  have hr : ∀ n u, (n, Stage.kept u) ∈ P.nodes → u.segment (cx.case n) = u.segment (p n) := fun n u hm => by
     have h3 := hs n u hm
     show u.segment ⟨(cx.db n).isSome, cx.refresh.contains n⟩ = u.segment ⟨(p n).present, (p n).refresh⟩
     cases hu : u.refresh with
@@ -1092,7 +1092,7 @@ theorem Program.case_data [RunMoment] {p : Case} {db : Database} (ht : P.WellTyp
       refine congrArg List.flatten (List.map_congr_left ?_)
       rintro ⟨n, x⟩ hx
       cases x with
-      | update u => exact congrArg Segment.closure (hr n u hx)
+      | kept u => exact congrArg Segment.closure (hr n u hx)
       | result | view | script | cached => rfl
     show P.at cx.case = P.at p
     unfold Program.at Program.amongAt

@@ -221,7 +221,7 @@ def Stage.made (n : String) : Stage → List (String × Delivery)
   | .result _ cols => [(n, cols)]
   | .view .. | .cached .. => []
   | .script _ outs => outs.map fun o => (o.version, ⟨o.cols, false, none⟩)
-  | .update u => [(after n, u.cols)]
+  | .kept u => [(after n, u.cols)]
 
 /-- 意味: ノードの後で参照できるビュー。どの場合にも同じである。 -/
 def Stage.views (n : String) (vs : Views) : Stage → Views
@@ -248,7 +248,7 @@ theorem Stage.closure_views (n : String) (vs : Views) (x : Stage) (b : Branch) :
     | cons y s ih => exact fun vs => ih vs
   cases x with
   | script s _ => exact seg s vs
-  | update u => exact seg _ vs
+  | kept u => exact seg _ vs
   | _ => rfl
 
 namespace Stages
@@ -306,13 +306,14 @@ theorem made_mem : ∀ {es : Stages} {D : Decls} {vs : Views}, typed D vs es = t
         simp only [typed, Bool.and_eq_true] at h
         obtain ⟨o', ho', rfl⟩ := List.mem_map.1 ho
         exact seg h.1 _ (List.mem_map_of_mem ho')
-      | update u =>
+      | kept u =>
         simp only [typed, Bool.and_eq_true] at h
         obtain rfl := List.mem_singleton.1 ho
-        rcases u.segment_cases b with e | ⟨-, e⟩ | ⟨s, hs, e⟩ <;> simp only [Stage.closure, e]
+        rcases u.segment_cases b with e | ⟨-, e⟩ | ⟨s, hs, e⟩ | ⟨-, s, hs, e⟩ <;> simp only [Stage.closure, e]
         · exact seg h.1.1.1 _ (List.mem_singleton.2 rfl)
-        · exact seg h.1.1.2 _ (List.mem_singleton.2 rfl)
+        · exact seg h.1.1.2.1 _ (List.mem_singleton.2 rfl)
         · rw [hs] at h; exact seg h.1.2 _ (List.mem_singleton.2 rfl)
+        · rw [hs] at h; exact seg h.1.1.2.2 _ (List.mem_singleton.2 rfl)
     · cases x <;> simp only [typed, Bool.and_eq_true] at h <;> exact made_mem h.2 y hr b o ho
 
 theorem views_closure (es : Stages) : Closure.views [] (es.closure p) = es.views := by

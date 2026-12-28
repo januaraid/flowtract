@@ -123,8 +123,10 @@ reading_phrase stUpdateCols (u : Core.Update) : "{u}のテーブルの列の型"
 reading_phrase stUpdateCreate (u : Core.Update) : "{u}の、テーブルがまだ無いときに実行する文の並び" := u.create
 reading_phrase stUpdateUpdate (u : Core.Update) : "{u}の、テーブルがあるときに実行する文の並び" note "実行の前のテーブルの内容を読んでよい。" := u.update
 reading_phrase stUpdateRefresh (u : Core.Update) : "{u}の、全件更新のときに実行する文の並び（全件更新が許されていなければ値なし）" := u.refresh
-reading_phrase stUpdateMk (ts : List SqlType) (c u : Core.Segment) (r : Option Core.Segment) :
-    "列の型：{ts}、作成の文：{c}、更新の文：{u}、全件更新の文：{r}からなる、状態で処理の変わるノードの定義" := Core.Update.mk ts c u r
+reading_phrase stUpdateRebuild (u : Core.Update) : "{u}の、テーブルがあるときの全件更新だけに実行する、別の文の並び（無ければ値なし）"
+  note "実行の前のテーブルの内容を読んでよい。値なしなら、テーブルの有無によらず、同じ全件更新の文を実行する。" := u.rebuild
+reading_phrase stUpdateMk (ts : List SqlType) (c u : Core.Segment) (r w : Option Core.Segment) :
+    "列の型：{ts}、作成の文：{c}、更新の文：{u}、全件更新の文：{r}、テーブルがあるときの別の全件更新の文：{w}からなる、状態で処理の変わるノードの定義" := Core.Update.mk ts c u r w
 reading_noun stStage : "パイプラインのノードの処理" note "作り直すテーブル、論理ビュー、マテリアライズドビュー、複数の文を順に実行する処理、実行の前の状態で処理が変わるテーブルのどれか。" := Core.Stage
 reading_phrase stStageTable (q : Rel) (ts : List SqlType) : "{q}の結果（列の型は{ts}）で毎回作り直すテーブル" := Core.Stage.table q ts
 reading_phrase stStageView (q : Rel) (ts : List SqlType) : "{q}を定義とする、パイプラインの論理ビュー（列の型は{ts}）" := Core.Stage.view q ts
@@ -143,14 +145,14 @@ reading_phrase stOutputCols (o : Core.Output) : "{o}の列の型" := o.cols
 reading_phrase stOutputMk (t v : String) (ts : List SqlType) : "スクリプトの後に読めるテーブル（名前：{t}、最後の内容の名前：{v}、列の型：{ts}）" := Core.Output.mk t v ts
 reading_phrase stOutputTold (o : Core.Output) : "{o}の、最後の内容の名前と列の型の組" := o.told
 reading_phrase stDeclsSets (D : Core.Decls) (outs : List (String × List SqlType)) : "宣言{D}に、名前と列の型の組{outs}のテーブルを順に加えた宣言" := D.sets outs
-reading_phrase stStageUpdate (u : Core.Update) : "{u}のとおりに、実行の前の状態で処理が変わるテーブル" := Core.Stage.update u
+reading_phrase stStageUpdate (u : Core.Update) : "{u}のとおりに、実行の前の状態で処理が変わるテーブル" := Core.Stage.kept u
 reading_noun stStages : "パイプラインのノードの並び" note "ノードの名前と処理の組を、依存の順に並べたもの。" := Core.Stages
 reading_phrase stSegmentOf (u : Core.Update) (b : Core.Branch) : "{u}が、{b}に実行する文の並び"
-  note "全件更新が求められても、許されていなければ、ふつうの実行をする。ふつうの実行では、テーブルがあれば更新の文、無ければ作成の文。" := u.segment b
+  note "全件更新が求められても、許されていなければ、ふつうの実行をする。ふつうの実行では、テーブルがあれば更新の文、無ければ作成の文。全件更新では、テーブルがあって、そのための別の文があれば、それ。" := u.segment b
 reading_phrase stStateOf (x : Core.Stage) : "{x}の、状態で処理の変わるノードとしての定義（そのようなノードでなければ値なし）" := x.state?
 reading_phrase stStateDecls (es : Core.Stages) (p : String → Core.Branch) (D : Core.Decls) :
     "{es}のうち状態で処理の変わるノードについて、場合が{p}のとおりのときに実行の前にあるテーブルを、{D}に加えた宣言" := Core.Stages.stateDecls es p D
-reading_phrase stReadsOnUpdate (x : Core.Stage) : "{x}が、テーブルがあるときの更新の文で読むテーブルの名前の一覧"
+reading_phrase stReadsOnUpdate (x : Core.Stage) : "{x}が、テーブルがあるときの更新の文と、そのための別の全件更新の文で読むテーブルの名前の一覧"
   note "同じ並びの前の文が作ったテーブルと、作成の文や全件更新の文だけが読むテーブルは含まない。状態で処理が変わるノードでなければ空。" := Core.Stages.readsOnUpdate x
 reading_phrase stSchemaOf (es : Core.Stages) (n : String) : "{es}のノード{n}が作るテーブルかビューの列の型（そのノードが無いか、自分の名前のテーブルを作らなければ値なし）" := Core.Stages.schemaOf es n
 reading_phrase stSegmentSizes (vs : Core.Views) (s : Core.Segment) : "ビュー{vs}を読む文の並び{s}で測りうる大きさの種類の一覧"

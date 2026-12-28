@@ -72,8 +72,17 @@ def Output.told (o : Output) : String × List SqlType := (o.version, o.cols)
 * `cols` — テーブルの列の型。実行の前の状態も、実行の後の内容も、この列を持つ。
 * `create` — テーブルがまだ無いときの処理。
 * `update` — テーブルがあるときの処理。実行の前の内容を読んでよい。
-* `refresh` — 全件更新のときの処理。全件更新が許されていなければ「なし」。 -/
+* `refresh` — 全件更新のときの処理。全件更新が許されていなければ「なし」。
+* `rebuild` — テーブルが実行の前に在るときの、全件更新の処理。実行の前の内容を読んでよい。`refresh` と同じ処理なら「なし」。 -/
 structure Update where
+  cols : List SqlType
+  create : Segment
+  update : Segment
+  refresh : Option Segment
+  rebuild : Option Segment
+
+/-- 意味: `Update` のうち、全件更新の処理が、テーブルが実行の前に在るかどうかによらないもの。項目の意味は、`Update` の同じ名前の項目と同じ。 -/
+structure Update.Plain where
   cols : List SqlType
   create : Segment
   update : Segment
@@ -84,13 +93,13 @@ structure Update where
 * `view` — 論理ビュー。
 * `script` — 複数の文。`outs` は、文が作るテーブルのうち、後のノードが読めるもの。1 つのテーブルを作り直すノードでは、ノードの名前のテーブル
   だけ。空なら、文が成功することだけに意味がある。自分のテーブルの、実行の前の内容は読まない。
-* `update` — 実行の前の状態に応じて処理が変わるテーブル。
+* `kept` — 実行の前の状態に応じて処理が変わるテーブル。
 * `cached` — マテリアライズドビュー。実行のたびに問い合わせの結果を計算して持ち、読む文には、問い合わせの結果そのものとして見える。 -/
 inductive Stage where
   | result (q : Rel) (cols : Delivery)
   | view (q : Rel) (cols : List SqlType)
   | script (s : Segment) (outs : List Output)
-  | update (u : Update)
+  | kept (u : Update)
   | cached (q : Rel) (cols : List SqlType)
 
 /-- 意味: 1 つの問い合わせで作り直すテーブル。 -/
@@ -98,6 +107,11 @@ inductive Stage where
 
 /-- 意味: 実行の後に読む、対象の論理ビュー。行は、保存されず、値を変えずに読まれる。 -/
 @[match_pattern] abbrev Stage.reading (q : Rel) (cols : List SqlType) : Stage := .result q ⟨cols, true, none⟩
+
+/-- The form in which a goal is written wherever the full refresh does the same with and without the table.
+
+意味: 実行の前の状態に応じて処理が変わるテーブルで、全件更新の処理が、テーブルが実行の前に在るかどうかによらないもの。 -/
+abbrev Stage.update (u : Update.Plain) : Stage := .kept ⟨u.cols, u.create, u.update, u.refresh, none⟩
 
 abbrev Stages := List (String × Stage)
 
@@ -112,16 +126,17 @@ of the refresh, which are failures of the run although no reader meets them.
 def refreshOf (n : String) : String := n ++ "@kept"
 
 /-- 意味: どの場合の文も並べたもの。場合によらず文のすべてを数えるものは、どれもここから作る。 -/
-abbrev Update.every (u : Update) : Segment := u.create ++ u.update ++ u.refresh.getD []
+abbrev Update.every (u : Update) : Segment := u.create ++ u.update ++ u.refresh.getD [] ++ u.rebuild.getD []
 
-/-- 意味: その場合に実行する文の並び。全件更新が求められても、許されていなければ、ふつうの実行をする。 -/
+/-- 意味: その場合に実行する文の並び。全件更新が求められても、許されていなければ、ふつうの実行をする。全件更新では、テーブルが実行の前に在り、そのときの処理（`rebuild`）を
+別に持つなら、それを実行する。 -/
 def Update.segment (u : Update) (b : Branch) : Segment :=
   let usual := if b.present then u.update else u.create
-  if b.refresh then u.refresh.getD usual else usual
+  if b.refresh then u.refresh.elim usual fun r => if b.present then u.rebuild.getD r else r else usual
 
 /-- 意味: 名前のノードが、実行の前の状態を持つノードなら、その定義。 -/
 def Stage.state? : Stage → Option Update
-  | .update u => some u
+  | .kept u => some u
   | _ => none
 
 def Stage.isView : Stage → Bool
@@ -134,7 +149,7 @@ def Stage.closure (n : String) (b : Branch) : Stage → Closure
   | .view q cols => [(n, .view q cols)]
   | .cached q cols => [(refreshOf n, .result q cols), (n, .view q cols)]
   | .script s _ => s.closure
-  | .update u => (u.segment b).closure
+  | .kept u => (u.segment b).closure
 
 namespace Stages
 
@@ -177,20 +192,20 @@ def Stage.names (n : String) : Stage → List String
   | .result .. | .view .. => [n]
   | .cached .. => [refreshOf n, n]
   | .script s _ => (s.map (·.1)).eraseDups
-  | .update u => n :: (u.every.map (·.1)).eraseDups
+  | .kept u => n :: (u.every.map (·.1)).eraseDups
 
 /-- 意味: ノードが書く列の型のすべて。 -/
 def Stage.written : Stage → List SqlType
   | .result _ d => d.types
   | .view _ cols | .cached _ cols => cols
   | .script s outs => outs.flatMap (·.cols) ++ s.flatMap (·.2.cols)
-  | .update u => u.cols ++ u.every.flatMap (·.2.cols)
+  | .kept u => u.cols ++ u.every.flatMap (·.2.cols)
 
 namespace Stages
 
 def names (es : Stages) : List String := es.flatMap fun x => x.2.names x.1
 
-/-- 意味: どのノードの、どの場合の問い合わせにも型が付くこと。作成と全件更新の処理は、実行の前の状態を読めない。後のノードは、
+/-- 意味: どのノードの、どの場合の問い合わせにも型が付くこと。作成と全件更新の処理は、実行の前の状態を読めない。更新の処理と、テーブルが在るときの全件更新の処理は、読める。後のノードは、
 ノードが作った表だけを読める。 -/
 def typed (D : Decls) : Views → Stages → Bool
   | _, [] => true
@@ -198,8 +213,9 @@ def typed (D : Decls) : Views → Stages → Bool
   | vs, (n, .result q cols) :: rest => decide ((vs.plan q).type? D [] = some cols.types) && cols.typed D && typed (D.left n cols) vs rest
   | vs, (n, .cached q cols) :: rest => decide ((vs.plan q).type? D [] = some cols) && typed D ((n, vs.plan q) :: vs) rest
   | vs, (_, .script s outs) :: rest => s.ok D vs (outs.map Output.told) && typed (D.sets (outs.map Output.told)) vs rest
-  | vs, (n, .update u) :: rest =>
-    u.create.ok D vs [(after n, u.cols)] && u.update.ok (D.set n u.cols) vs [(after n, u.cols)] &&
+  | vs, (n, .kept u) :: rest =>
+    u.create.ok D vs [(after n, u.cols)] &&
+      (u.update.ok (D.set n u.cols) vs [(after n, u.cols)] && u.rebuild.all fun s => s.ok (D.set n u.cols) vs [(after n, u.cols)]) &&
       (u.refresh.all fun s => s.ok D vs [(after n, u.cols)]) && typed (D.set (after n) u.cols) vs rest
 
 /-- 意味: パイプラインの形が整っていること。どの場合の閉包も `Closure.WellTyped` である（`WellTyped.closure`）。 -/
@@ -264,9 +280,20 @@ theorem Segment.decls_made : ∀ {s : Segment} {D : Decls} {out : String} {cols 
     · exact Segment.decls_made (D := D.set x.1 x.2.cols) h2 h
 
 theorem Update.segment_cases (u : Update) (b : Branch) :
-    u.segment b = u.create ∨ (b.present = true ∧ u.segment b = u.update) ∨ ∃ s, u.refresh = some s ∧ u.segment b = s := by
+    u.segment b = u.create ∨ (b.present = true ∧ u.segment b = u.update) ∨ (∃ s, u.refresh = some s ∧ u.segment b = s) ∨
+      (b.present = true ∧ ∃ s, u.rebuild = some s ∧ u.segment b = s) := by
   unfold Update.segment
-  cases hr : u.refresh <;> cases b.present <;> cases b.refresh <;> simp
+  cases hr : u.refresh <;> cases hb : u.rebuild <;> cases b.present <;> cases b.refresh <;> simp
+
+/-- Whatever a run executes is one of the statements the node lists. -/
+theorem Update.segment_every (u : Update) (b : Branch) : ∀ x ∈ u.segment b, x ∈ u.every := by
+  intro x hx
+  simp only [List.mem_append]
+  rcases u.segment_cases b with e | ⟨-, e⟩ | ⟨s, hs, e⟩ | ⟨-, s, hs, e⟩ <;> rw [e] at hx
+  · exact .inl (.inl (.inl hx))
+  · exact .inl (.inl (.inr hx))
+  · exact .inl (.inr (by simpa [hs] using hx))
+  · exact .inr (by simpa [hs] using hx)
 
 theorem Stage.closure_names (n : String) (b : Branch) (x : Stage) : ∀ m ∈ (x.closure n b).map (·.1),
     m ∈ x.names n ∧ (x.state?.isSome → m ∈ (x.names n).tail) := by
@@ -276,22 +303,19 @@ theorem Stage.closure_names (n : String) (b : Branch) (x : Stage) : ∀ m ∈ (x
     intro m hm
     rw [Stage.closure, Segment.closure_names] at hm
     exact ⟨List.mem_eraseDups.2 hm, nofun⟩
-  | update u =>
+  | kept u =>
     intro m hm
     rw [Stage.closure, Segment.closure_names] at hm
     have : m ∈ (u.every.map (·.1)).eraseDups := by
-      rw [List.mem_eraseDups]
-      rcases u.segment_cases b with h | ⟨-, h⟩ | ⟨s, hs, h⟩ <;> rw [h] at hm <;> simp only [List.map_append, List.mem_append]
-      · exact .inl (.inl hm)
-      · exact .inl (.inr hm)
-      · exact .inr (by simpa [hs] using hm)
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hm
+      exact List.mem_eraseDups.2 (List.mem_map_of_mem (u.segment_every b x hx))
     exact ⟨List.mem_cons_of_mem _ this, fun _ => this⟩
 
 namespace Stages
 
 variable {p : String → Branch}
 
-theorem mem_states {es : Stages} {n : String} {u : Update} : (n, u) ∈ es.states ↔ (n, .update u) ∈ es := by
+theorem mem_states {es : Stages} {n : String} {u : Update} : (n, u) ∈ es.states ↔ (n, .kept u) ∈ es := by
   simp only [states, List.mem_filterMap, Option.map_eq_some_iff]
   constructor
   · rintro ⟨⟨m, x⟩, hx, v, hv, he⟩
@@ -299,7 +323,7 @@ theorem mem_states {es : Stages} {n : String} {u : Update} : (n, u) ∈ es.state
     cases he; exact hx
   · exact fun h => ⟨_, h, u, rfl, rfl⟩
 
-theorem lookup_state {es : Stages} {n : String} {u : Update} (h : es.states.lookup n = some u) : (n, .update u) ∈ es := by
+theorem lookup_state {es : Stages} {n : String} {u : Update} (h : es.states.lookup n = some u) : (n, .kept u) ∈ es := by
   refine mem_states.1 ?_
   generalize es.states = l at h
   induction l with
@@ -314,7 +338,7 @@ theorem names_cons (x : String × Stage) (es : Stages) : names (x :: es) = x.2.n
 
 theorem closure_cons (x : String × Stage) (es : Stages) : closure (x :: es) p = x.2.closure x.1 (p x.1) ++ closure es p := rfl
 
-theorem state_mem_names {es : Stages} {n : String} {u : Update} (h : (n, .update u) ∈ es) : n ∈ es.names :=
+theorem state_mem_names {es : Stages} {n : String} {u : Update} (h : (n, .kept u) ∈ es) : n ∈ es.names :=
   List.mem_flatMap.2 ⟨_, h, List.mem_cons_self⟩
 
 /-- The statements of one node, followed by the rest of the pipeline. `D₀` is what these statements may read. -/
@@ -338,7 +362,7 @@ private theorem out_mem {D : Decls} {vs : Views} {s : Segment} {outs : List (Str
   exact List.mem_map.2 ⟨x, hx, rfl⟩
 
 private theorem typed_closure : ∀ (es : Stages) {D D' : Decls} {vs : Views}, D.Within D' →
-    (∀ n u, (n, .update u) ∈ es → (p n).present = true → D'.tables n = some u.cols) →
+    (∀ n u, (n, .kept u) ∈ es → (p n).present = true → D'.tables n = some u.cols) →
     es.names.Nodup → (∀ m ∈ es.names, D.tables m = none) → typed D vs es = true → Closure.typed D' vs (es.closure p) = true
   | [], _, _, _, _, _, _, _, _ => rfl
   | (n, .view q cols) :: rest, D, D', vs, hw, hs, hn, hf, h => by
@@ -380,22 +404,24 @@ private theorem typed_closure : ∀ (es : Stages) {D D' : Decls} {vs : Views}, D
     · rw [Segment.decls_other _ (ne m (state_mem_names hm))]
       exact hs m v (List.mem_cons_of_mem _ hm) hp
     · exact (Decls.sets_other (outs.map Output.told) fun e => ne m hm (out_mem h.1 m e)).trans (hf m (List.mem_append_right _ hm))
-  | (n, .update u) :: rest, D, D', vs, hw, hs, hn, hf, h => by
+  | (n, .kept u) :: rest, D, D', vs, hw, hs, hn, hf, h => by
     rw [names_cons] at hn
     simp only [typed, Bool.and_eq_true] at h
-    obtain ⟨⟨⟨hc, hu⟩, hr⟩, ht⟩ := h
+    obtain ⟨⟨⟨hc, hu, hb⟩, hr⟩, ht⟩ := h
     obtain ⟨-, h2, h3⟩ := List.nodup_append.1 hn
-    have hin : ∀ m ∈ (u.segment (p n)).map (·.1), m ∈ Stage.names n (.update u) := fun m hm =>
-      (Stage.closure_names n (p n) (.update u) m (by rw [Stage.closure, Segment.closure_names]; exact hm)).1
+    have hin : ∀ m ∈ (u.segment (p n)).map (·.1), m ∈ Stage.names n (.kept u) := fun m hm =>
+      (Stage.closure_names n (p n) (.kept u) m (by rw [Stage.closure, Segment.closure_names]; exact hm)).1
     have ok : ∃ D₀ : Decls, D₀.Within D' ∧ (u.segment (p n)).ok D₀ vs [(after n, u.cols)] = true := by
-      rcases u.segment_cases (p n) with e | ⟨hp, e⟩ | ⟨s, hs', e⟩ <;> rw [e]
-      · exact ⟨D, hw, hc⟩
-      · refine ⟨D.set n u.cols, ⟨fun m ts hm => ?_, hw.contracts⟩, hu⟩
+      have state (hp : (p n).present = true) : (D.set n u.cols).Within D' := ⟨fun m ts hm => by
         simp only [Decls.set] at hm
         split at hm
         · rename_i e'; cases hm; rw [e']; exact hs n u List.mem_cons_self hp
-        · exact hw.tables m ts hm
+        · exact hw.tables m ts hm, hw.contracts⟩
+      rcases u.segment_cases (p n) with e | ⟨hp, e⟩ | ⟨s, hs', e⟩ | ⟨hp, s, hs', e⟩ <;> rw [e]
+      · exact ⟨D, hw, hc⟩
+      · exact ⟨_, state hp, hu⟩
       · exact ⟨D, hw, by simpa [hs'] using hr⟩
+      · exact ⟨_, state hp, by simpa [hs'] using hb⟩
     obtain ⟨D₀, h0, ok⟩ := ok
     have ne : ∀ m ∈ (names rest), m ∉ (u.segment (p n)).map (·.1) := fun m hm e => h3 m (hin m e) m hm rfl
     refine typed_segment hw h0 ok (fun m hm => hf m (List.mem_append_left _ (hin m hm))) fun hw' =>
@@ -423,13 +449,14 @@ private theorem closure_nodup : ∀ (es : Stages) {D : Decls} {vs : Views}, es.n
       | script s outs =>
         simp only [typed, Bool.and_eq_true] at h
         rw [Stage.closure, Segment.closure_names]; exact (Segment.ok_iff.1 h.1).1.2
-      | update u =>
+      | kept u =>
         simp only [typed, Bool.and_eq_true] at h
         rw [Stage.closure, Segment.closure_names]
-        rcases u.segment_cases (p n) with e | ⟨-, e⟩ | ⟨s, hs', e⟩ <;> rw [e]
+        rcases u.segment_cases (p n) with e | ⟨-, e⟩ | ⟨s, hs', e⟩ | ⟨-, s, hs', e⟩ <;> rw [e]
         · exact (Segment.ok_iff.1 h.1.1.1).1.2
-        · exact (Segment.ok_iff.1 h.1.1.2).1.2
+        · exact (Segment.ok_iff.1 h.1.1.2.1).1.2
         · have := h.1.2; simp only [hs', Option.all_some] at this; exact (Segment.ok_iff.1 this).1.2
+        · have := h.1.1.2.2; simp only [hs', Option.all_some] at this; exact (Segment.ok_iff.1 this).1.2
     · cases x <;> simp only [typed, Bool.and_eq_true] at h <;> exact closure_nodup rest h2 h.2
 
 private theorem same_of_mem {α β : Type} {f : α → List β} : ∀ {l : List α}, (l.flatMap f).Nodup → ∀ x ∈ l, ∀ y ∈ l, ∀ a,
@@ -444,7 +471,7 @@ private theorem same_of_mem {α β : Type} {f : α → List β} : ∀ {l : List 
     · exact absurd rfl (h3 a (ey ▸ hb) a (List.mem_flatMap.2 ⟨x, hx', ha⟩))
     · exact same_of_mem h2 x hx' y hy' a ha hb
 
-theorem lookup_isSome {es : Stages} {n : String} {u : Update} (h : (n, .update u) ∈ es) : ∃ v, es.states.lookup n = some v := by
+theorem lookup_isSome {es : Stages} {n : String} {u : Update} (h : (n, .kept u) ∈ es) : ∃ v, es.states.lookup n = some v := by
   have := mem_states.2 h
   generalize es.states = l at this
   induction l with
@@ -459,19 +486,19 @@ theorem lookup_isSome {es : Stages} {n : String} {u : Update} (h : (n, .update u
       · exact ih h
 
 /-- A stage with a state is found under its name. -/
-theorem lookup_of_mem {es : Stages} (hn : es.names.Nodup) {n : String} {u : Update} (h : (n, .update u) ∈ es) :
+theorem lookup_of_mem {es : Stages} (hn : es.names.Nodup) {n : String} {u : Update} (h : (n, .kept u) ∈ es) :
     es.states.lookup n = some u := by
   obtain ⟨v, hv⟩ := lookup_isSome h
   have := same_of_mem hn _ h _ (lookup_state hv) n List.mem_cons_self List.mem_cons_self
-  simp only [Prod.mk.injEq, Stage.update.injEq, true_and] at this
+  simp only [Prod.mk.injEq, Stage.kept.injEq, true_and] at this
   rw [hv, this]
 
 theorem names_append (a b : Stages) : names (a ++ b) = names a ++ names b := by simp only [names, List.flatMap_append]
 
 private theorem after_mem {D : Decls} {vs : Views} {n : String} {u : Update} {cols : List SqlType}
-    (h : u.create.ok D vs [(after n, cols)] = true) : after n ∈ Stage.names n (.update u) := by
+    (h : u.create.ok D vs [(after n, cols)] = true) : after n ∈ Stage.names n (.kept u) := by
   simp only [Stage.names, List.mem_cons, List.mem_eraseDups, List.map_append, List.mem_append]
-  exact .inr (.inl (.inl (out_mem h (after n) (by simp))))
+  exact .inr (.inl (.inl (.inl (out_mem h (after n) (by simp)))))
 
 private theorem views_segment : ∀ (s : Segment) (vs : Views) (rest : Closure), Closure.views vs (s.closure ++ rest) = Closure.views vs rest
   | [], _, _ => rfl
@@ -479,20 +506,20 @@ private theorem views_segment : ∀ (s : Segment) (vs : Views) (rest : Closure),
 
 /-- What the nodes behind a node with a state are typed with: none of the names that node uses, except the table it makes. -/
 private theorem typed_after : ∀ (pre : Stages) {post : Stages} {n : String} {u : Update} {D : Decls} {vs : Views},
-    typed D vs (pre ++ (n, .update u) :: post) = true → (names (pre ++ (n, .update u) :: post)).Nodup →
-    (∀ m ∈ names (pre ++ (n, .update u) :: post), D.tables m = none) →
-    after n ∈ Stage.names n (.update u) ∧ ∃ D₁ : Decls, (∀ m ∈ names ((n, .update u) :: post), D₁.tables m = none) ∧
+    typed D vs (pre ++ (n, .kept u) :: post) = true → (names (pre ++ (n, .kept u) :: post)).Nodup →
+    (∀ m ∈ names (pre ++ (n, .kept u) :: post), D.tables m = none) →
+    after n ∈ Stage.names n (.kept u) ∧ ∃ D₁ : Decls, (∀ m ∈ names ((n, .kept u) :: post), D₁.tables m = none) ∧
       typed (D₁.set (after n) u.cols) (Closure.views vs (closure pre p)) post = true
   | [], _, _, _, D, _, h, _, hf => by
     simp only [List.nil_append, typed, Bool.and_eq_true] at h
     exact ⟨after_mem h.1.1.1, D, hf, h.2⟩
   | (m, x) :: pre, post, n, u, D, vs, h, hn, hf => by
-    have hn' : (Stage.names m x ++ names (pre ++ (n, .update u) :: post)).Nodup := hn
-    have hf' : ∀ k ∈ Stage.names m x ++ names (pre ++ (n, .update u) :: post), D.tables k = none := hf
-    have h' : typed D vs ((m, x) :: (pre ++ (n, .update u) :: post)) = true := h
+    have hn' : (Stage.names m x ++ names (pre ++ (n, .kept u) :: post)).Nodup := hn
+    have hf' : ∀ k ∈ Stage.names m x ++ names (pre ++ (n, .kept u) :: post), D.tables k = none := hf
+    have h' : typed D vs ((m, x) :: (pre ++ (n, .kept u) :: post)) = true := h
     obtain ⟨-, h2, h3⟩ := List.nodup_append.1 hn'
     have more : ∀ outs : List (String × List SqlType), (∀ o ∈ outs.map (·.1), o ∈ Stage.names m x) →
-        ∀ k ∈ names (pre ++ (n, .update u) :: post), (D.sets outs).tables k = none := fun outs ho k hk =>
+        ∀ k ∈ names (pre ++ (n, .kept u) :: post), (D.sets outs).tables k = none := fun outs ho k hk =>
       (Decls.sets_other outs fun e => h3 k (ho k e) k hk rfl).trans (hf' k (List.mem_append_right _ hk))
     cases x with
     | view q cols =>
@@ -513,30 +540,30 @@ private theorem typed_after : ∀ (pre : Stages) {post : Stages} {n : String} {u
       have e : Closure.views vs (closure ((m, .script s outs) :: pre) p) = Closure.views vs (closure pre p) := views_segment s vs (closure pre p)
       rw [e]
       exact r
-    | update v =>
+    | kept v =>
       simp only [typed, Bool.and_eq_true] at h'
       have r := typed_after pre h'.2 h2 (more [(after m, v.cols)] (by simpa using after_mem h'.1.1.1))
-      have e : Closure.views vs (closure ((m, .update v) :: pre) p) = Closure.views vs (closure pre p) :=
+      have e : Closure.views vs (closure ((m, .kept v) :: pre) p) = Closure.views vs (closure pre p) :=
         views_segment (v.segment (p m)) vs (closure pre p)
       rw [e]
       exact r
 
 /-- **What later nodes read of a node with a state is the table it makes**: neither the state before the run nor a table a
 statement of the node makes on the way. -/
-theorem reads_after {D : Decls} {pre post : Stages} {n : String} {u : Update} (h : WellTyped D (pre ++ (n, .update u) :: post)) :
-    after n ∈ Stage.names n (.update u) ∧
-    Closure.Reads (fun m => m ∉ Stage.names n (.update u) ∨ m = after n) (Closure.views [] (closure pre p)) (closure post p) := by
+theorem reads_after {D : Decls} {pre post : Stages} {n : String} {u : Update} (h : WellTyped D (pre ++ (n, .kept u) :: post)) :
+    after n ∈ Stage.names n (.kept u) ∧
+    Closure.Reads (fun m => m ∉ Stage.names n (.kept u) ∨ m = after n) (Closure.views [] (closure pre p)) (closure post p) := by
   obtain ⟨ho, D₁, hf, ht⟩ := typed_after (p := p) pre h.types h.names h.inputs
   refine ⟨ho, ?_⟩
   have hn := h.names
   rw [names_append] at hn
-  have hn : (Stage.names n (.update u) ++ names post).Nodup := (List.nodup_append.1 hn).2.1
+  have hn : (Stage.names n (.kept u) ++ names post).Nodup := (List.nodup_append.1 hn).2.1
   obtain ⟨-, hp, hd⟩ := List.nodup_append.1 hn
   have none_post : ∀ m ∈ names post, (D₁.set (after n) u.cols).tables m = none := fun m hm => by
     have ne : m ≠ after n := fun e => hd (after n) ho m hm e.symm
     simp only [Decls.set, ne, ↓reduceIte]
     exact hf m (List.mem_append_right _ hm)
-  have none_own : ∀ m ∈ Stage.names n (.update u), post.states.lookup m = none := fun m hm => by
+  have none_own : ∀ m ∈ Stage.names n (.kept u), post.states.lookup m = none := fun m hm => by
     cases hl : post.states.lookup m with
     | none => rfl
     | some v => exact absurd rfl (hd m hm m (state_mem_names (lookup_state hl)))
@@ -599,14 +626,9 @@ theorem WellTyped.closure {D : Decls} {es : Stages} (h : WellTyped D es) (p : St
     | script s outs =>
       obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
       exact List.all_eq_true.2 fun t ht => List.all_eq_true.1 hc t (List.mem_append_right _ (List.mem_flatMap.2 ⟨y, hy, ht⟩))
-    | update u =>
+    | kept u =>
       obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
-      have : y ∈ u.create ++ u.update ++ u.refresh.getD [] := by
-        simp only [List.mem_append]
-        rcases u.segment_cases (p n) with e | ⟨-, e⟩ | ⟨s, hs', e⟩ <;> rw [e] at hy
-        · exact .inl (.inl hy)
-        · exact .inl (.inr hy)
-        · exact .inr (by simpa [hs'] using hy)
+      have : y ∈ u.every := u.segment_every _ y hy
       refine List.all_eq_true.2 fun t ht => List.all_eq_true.1 hc t ?_
       exact List.mem_append_right _ (List.mem_flatMap.2 ⟨y, this, ht⟩)
 
@@ -617,16 +639,16 @@ def reads : Segment → List String
   | [] => []
   | x :: rest => x.2.reads ++ (reads rest).filter (· ≠ x.1)
 
-/-- 意味: ノードが、実行の前の状態によらない処理で読むテーブルの名前。作成と全件更新の処理を含み、更新の処理は含まない。 -/
+/-- 意味: ノードが、自分のテーブルが実行の前に無くても実行する処理で読むテーブルの名前。作成と全件更新の処理を含み、テーブルが在るときだけの処理（更新と、`Update.rebuild`）は含まない。 -/
 def readsOf : Stage → List String
   | .result q d => d.readsBy Rel.tables q
   | .view q _ | .cached q _ => q.tables
   | .script s _ => reads s
-  | .update u => reads u.create ++ reads (u.refresh.getD [])
+  | .kept u => reads u.create ++ reads (u.refresh.getD [])
 
-/-- 意味: ノードが、更新の処理で読むテーブルの名前。 -/
+/-- 意味: ノードが、自分のテーブルが実行の前に在るときだけの処理で読むテーブルの名前。更新の処理と、テーブルが在るときの全件更新の処理（`Update.rebuild`）。 -/
 def readsOnUpdate : Stage → List String
-  | .update u => reads u.update
+  | .kept u => reads u.update ++ reads (u.rebuild.getD [])
   | _ => []
 
 /-- 意味: 名前のノードが作る、そのノードの名前の表の、列の型。自分の名前の表を作らないノードでは「なし」。 -/
@@ -635,7 +657,7 @@ def schemaOf (es : Stages) (n : String) : Option (List SqlType) :=
     | .result _ d => some d.types
     | .view _ cols | .cached _ cols => some cols
     | .script _ outs => (outs.find? (·.table = n)).map (·.cols)
-    | .update u => some u.cols
+    | .kept u => some u.cols
 
 /-- 題名: 実行の前の状態の名前には、どの場合のどの文も書かない。したがって、その名前の表は、実行のどの時点でも、実行の前の内容である -/
 theorem state_not_written {es : Stages} (h : es.names.Nodup) (p : String → Branch) :
@@ -647,7 +669,7 @@ theorem state_not_written {es : Stages} (h : es.names.Nodup) (p : String → Bra
   have hs := mem_states.1 hu
   have e := same_of_mem h _ hx _ hs n h1.1 (by simp [Stage.names])
   cases e
-  have hn : (Stage.names n (.update u)).Nodup := by
+  have hn : (Stage.names n (.kept u)).Nodup := by
     obtain ⟨pre, post, rfl⟩ := List.append_of_mem hs
     simp only [names, List.flatMap_append, List.flatMap_cons] at h
     exact (List.nodup_append.1 (List.nodup_append.1 h).2.1).1
@@ -705,7 +727,7 @@ where go : Views → Stages → List SizeKind
   | vs, (_, .result q _) :: rest => ((vs.plan q).push []).sizes ++ go vs rest
   | vs, (n, .cached q _) :: rest => ((vs.plan q).push []).sizes ++ go ((n, vs.plan q) :: vs) rest
   | vs, (_, .script s _) :: rest => segmentSizes vs s ++ go vs rest
-  | vs, (_, .update u) :: rest => segmentSizes vs u.every ++ go vs rest
+  | vs, (_, .kept u) :: rest => segmentSizes vs u.every ++ go vs rest
 
 /-- Without a node that has a state, there is one case. -/
 theorem closure_const : ∀ {es : Stages}, es.states = [] → ∀ p q : String → Branch, es.closure p = es.closure q
@@ -715,7 +737,7 @@ theorem closure_const : ∀ {es : Stages}, es.states = [] → ∀ p q : String �
       have := mem_states.2 (List.mem_cons_of_mem (n, x) (mem_states.1 hy)); simp [h] at this
     rw [closure_cons, closure_cons, closure_const hr p q]
     cases x with
-    | update u => exact absurd (mem_states.2 (List.mem_cons_self (a := (n, Stage.update u)) (l := rest))) (by simp [h])
+    | kept u => exact absurd (mem_states.2 (List.mem_cons_self (a := (n, Stage.kept u)) (l := rest))) (by simp [h])
     | _ => rfl
 
 theorem segment_go (vs : Views) (rest : Closure) : ∀ s : Segment,
@@ -739,16 +761,11 @@ theorem sizes_closure : ∀ (es : Stages) (vs : Views), ∀ k ∈ Closure.sizes.
     | script s outs =>
       simp only [Stage.closure, segment_go, sizes.go, List.mem_append] at h ⊢
       exact h.imp_right (ih _ k)
-    | update u =>
+    | kept u =>
       simp only [Stage.closure, segment_go, sizes.go, List.mem_append] at h ⊢
       refine h.imp (fun h => ?_) (ih _ k)
       obtain ⟨y, hy, hk⟩ := List.mem_flatMap.1 h
-      refine List.mem_flatMap.2 ⟨y, ?_, hk⟩
-      simp only [List.mem_append]
-      rcases u.segment_cases (p n) with e | ⟨-, e⟩ | ⟨s, hs, e⟩ <;> rw [e] at hy
-      · exact .inl (.inl hy)
-      · exact .inl (.inr hy)
-      · exact .inr (by simpa [hs] using hy)
+      exact List.mem_flatMap.2 ⟨y, u.segment_every _ y hy, hk⟩
 
 /-- With a node that keeps its content, every case has a node that is no view. -/
 theorem closure_not_views {D : Decls} {es : Stages} (h : WellTyped D es) (he : es.states ≠ []) : (es.closure p).all (·.2.isView) = false := by
@@ -757,25 +774,26 @@ theorem closure_not_views {D : Decls} {es : Stages} (h : WellTyped D es) (he : e
   have hm := mem_states.1 hu
   have : u.segment (p n) ≠ [] := by
     obtain ⟨pre, post, he⟩ := List.append_of_mem hm
-    have : ∀ {pre : Stages} {D vs}, typed D vs (pre ++ (n, .update u) :: post) = true → ∃ D₁ D₂ D₃ vs,
+    have : ∀ {pre : Stages} {D vs}, typed D vs (pre ++ (n, .kept u) :: post) = true → ∃ D₁ D₂ D₃ vs,
         u.create.ok D₁ vs [(after n, u.cols)] = true ∧ u.update.ok D₂ vs [(after n, u.cols)] = true ∧
-          (u.refresh.all fun s => s.ok D₃ vs [(after n, u.cols)]) = true := by
+          (u.refresh.all fun s => s.ok D₃ vs [(after n, u.cols)]) = true ∧ (u.rebuild.all fun s => s.ok D₂ vs [(after n, u.cols)]) = true := by
       intro pre
       induction pre with
       | nil =>
         intro D vs ht
         simp only [List.nil_append, typed, Bool.and_eq_true] at ht
-        exact ⟨_, _, _, _, ht.1.1.1, ht.1.1.2, ht.1.2⟩
+        exact ⟨_, _, _, _, ht.1.1.1, ht.1.1.2.1, ht.1.2, ht.1.1.2.2⟩
       | cons x pre ih =>
         obtain ⟨m, x⟩ := x
         intro D vs ht
         cases x <;> simp only [List.cons_append, typed, Bool.and_eq_true] at ht <;> exact ih ht.2
-    obtain ⟨_, _, _, _, h1, h2, h3⟩ := this (he ▸ h.types)
+    obtain ⟨_, _, _, _, h1, h2, h3, h4⟩ := this (he ▸ h.types)
     intro hn
-    rcases u.segment_cases (p n) with e | ⟨-, e⟩ | ⟨s, hs, e⟩
+    rcases u.segment_cases (p n) with e | ⟨-, e⟩ | ⟨s, hs, e⟩ | ⟨-, s, hs, e⟩
     · rw [← e, hn] at h1; simp [Segment.ok] at h1
     · rw [← e, hn] at h2; simp [Segment.ok] at h2
     · rw [hs, ← e, hn] at h3; simp [Segment.ok] at h3
+    · rw [hs, ← e, hn] at h4; simp [Segment.ok] at h4
   obtain ⟨y, hy⟩ := List.exists_mem_of_ne_nil _ this
   refine List.all_eq_false.2 ⟨(y.1, y.2.node), List.mem_flatMap.2 ⟨_, hm, List.mem_map.2 ⟨y, hy, rfl⟩⟩, by simp [Made.node, Node.isView]⟩
 
@@ -795,13 +813,14 @@ theorem sizes_all {D : Decls} {es : Stages} (h : WellTyped D es) (t t' : String)
 
 /-- 意味: ノードに型が付かない理由。
 * `query` — テーブル、ビュー、スクリプトの文に、述べられた列の型が付かない。
-* `create`、`update`、`refresh` — 実行の前の状態を持つノードの、初回の作成、更新、全件更新の処理の文に型が付かないか、結果の列が
+* `create`、`update`、`refresh`、`rebuild` — 実行の前の状態を持つノードの、初回の作成、更新、全件更新、テーブルが在るときの全件更新の処理の文に型が付かないか、結果の列が
   テーブルの列と違う。 -/
 inductive Fault where
   | query
   | create
   | update
   | refresh
+  | rebuild
   deriving DecidableEq, Repr
 
 /-- 意味: 名前のノードに型が付かない理由。付けば「なし」。 -/
@@ -809,10 +828,12 @@ def fault (D : Decls) (vs : Views) (n : String) : Stage → Option Fault
   | .result q d => if (vs.plan q).type? D [] = some d.types ∧ d.typed D = true then none else some .query
   | .view q cols | .cached q cols => if (vs.plan q).type? D [] = some cols then none else some .query
   | .script s outs => if s.ok D vs (outs.map Output.told) then none else some .query
-  | .update u =>
+  | .kept u =>
     if u.create.ok D vs [(after n, u.cols)] then
       if u.update.ok (D.set n u.cols) vs [(after n, u.cols)] then
-        if u.refresh.all (·.ok D vs [(after n, u.cols)]) then none else some .refresh
+        if u.refresh.all (·.ok D vs [(after n, u.cols)]) then
+          if u.rebuild.all (·.ok (D.set n u.cols) vs [(after n, u.cols)]) then none else some .rebuild
+        else some .refresh
       else some .update
     else some .create
 
@@ -821,7 +842,7 @@ def grow (D : Decls) (vs : Views) (n : String) : Stage → Decls × Views
   | .view q _ | .cached q _ => (D, (n, vs.plan q) :: vs)
   | .result _ d => (D.left n d, vs)
   | .script _ outs => (D.sets (outs.map Output.told), vs)
-  | .update u => (D.set (after n) u.cols, vs)
+  | .kept u => (D.set (after n) u.cols, vs)
 
 /-- 意味: 依存の順で、最初に型が付かないノードと、その理由。 -/
 def culprit (D : Decls) : Views → Stages → Option (String × Fault)
@@ -837,9 +858,9 @@ theorem typed_iff_culprit : ∀ (es : Stages) {D : Decls} {vs : Views}, typed D 
   | (n, x) :: rest, D, vs => by
     have ih := fun D vs => typed_iff_culprit rest (D := D) (vs := vs)
     cases x <;> simp only [typed, culprit, fault, grow, Bool.and_eq_true, decide_eq_true_eq, ih]
-    case update u =>
+    case kept u =>
       cases u.create.ok D vs [(after n, u.cols)] <;> cases u.update.ok (D.set n u.cols) vs [(after n, u.cols)] <;>
-        cases (u.refresh.all fun s => s.ok D vs [(after n, u.cols)]) <;> simp
+        cases (u.refresh.all fun s => s.ok D vs [(after n, u.cols)]) <;> cases (u.rebuild.all fun s => s.ok (D.set n u.cols) vs [(after n, u.cols)]) <;> simp
     all_goals split <;> simp_all
 
 /-- 意味: ノードの並びの後で読める表とビュー。 -/

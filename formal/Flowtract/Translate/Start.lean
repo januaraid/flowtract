@@ -30,16 +30,16 @@ variable {sha : ByteArray → String} {i : StepInput}
 * `ds`、`cs` — 記述子と、渡された契約の全体
 * `n` — 変換したノード
 * `raw` — 成果物から読み取った、同じ名前のノード
-* `c`、`u`、`refresh` — 作成、更新、全件更新の文の並び
+* `c`、`u`、`refresh`、`rebuild` — 作成、更新、全件更新、テーブルが在るときの全件更新の文の並び
 * `fading` — 操作の文が、分割の期限を設定するテーブル。操作のほかでは空
 * `tables` — 解析のときに宣言した表
 * `own` — 作成の後のテーブル
-* `creation`、`texts` — 成果物から組み立てた、作成と更新で送るジョブの文字列。操作では、どちらも同じ
+* `creation`、`texts` — 成果物から組み立てた、作成と更新で送るジョブの文字列。操作と、毎回作り直すテーブルでは、どちらも同じ
 * `s1`、`s2` — 作成と更新の、最後の文の後に見えるもの
 * `y` — 作成の文の並びのうち、ノードのテーブルの最後の版を作るもの -/
 theorem step_update_start {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep ds cs, i.reading.report = some rep ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
-      ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ c u refresh, n.source = .update c u refresh →
+      ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ c u refresh rebuild, n.source = .update c u refresh rebuild →
         ∃ fading tables own creation texts s1 s2, (fading = [] ∨ raw.kind = .operation) ∧
           (∀ t ∈ tables, t.table ∈ raw.declaredDeps) ∧ ShownTables i (d.trees.before n.name) tables ∧ jobsOf raw [] .create = .ok creation ∧
           (if raw.incremental.isSome then jobsOf raw (own.cols.map (·.1)) .incremental = .ok texts else texts = creation) ∧
@@ -49,7 +49,7 @@ theorem step_update_start {format : Cli.Format} {toFile : Bool} {d : Delivered} 
   obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
   obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, -, ⟨aw, a5⟩, -, a6, -⟩ := hn n hn'
-  refine ⟨raw, a1, a2, fun c u refresh hs => ?_⟩
+  refine ⟨raw, a1, a2, fun c u refresh rebuild hs => ?_⟩
   have made {own} (hm : madeAs raw.name own c = true) : ∀ y ∈ c, y.name = GoogleSql.Core.after raw.name → y.stmt.types = own.cols.filterMap (·.2.sql?) := fun y hy e => by
     have := List.all_eq_true.1 hm y hy
     simpa [e] using this
@@ -58,12 +58,12 @@ theorem step_update_start {format : Cli.Format} {toFile : Bool} {d : Delivered} 
   | query | view =>
     rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> rw [e] at hs <;> cases hs
   | script | only | operation => cases hs
-  | update hi hj hc ho hm hj' hu e _ _ =>
+  | update hi hj hc ho hm hj' hu e _ _ _ =>
     cases hs
     obtain ⟨s2, hu⟩ := hu
     exact ⟨[], tables, _, _, _, _, s2, .inl rfl, fun t ht => a6 _ (List.mem_map_of_mem ht), aw, hj, by rw [hi, ← e]; exact hj', hc, ho, hu, made hm⟩
-  | keeps _ hk hi hj hc ho hm hu =>
+  | keeps _ _ hk hi hj hc ho hm hu =>
     cases hs
-    exact ⟨_, tables, _, _, _, _, _, .inr hk, fun t ht => a6 _ (List.mem_map_of_mem ht), aw, hj, by rw [hi]; rfl, hc, ho, hu, made hm⟩
+    exact ⟨_, tables, _, _, _, _, _, hk.symm, fun t ht => a6 _ (List.mem_map_of_mem ht), aw, hj, by rw [hi]; rfl, hc, ho, hu, made hm⟩
 
 end Flowtract.Translate
