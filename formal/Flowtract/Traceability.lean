@@ -48,6 +48,7 @@ import Flowtract.GoogleSql.Tree.Script.Fields
 import Flowtract.GoogleSql.Tree.Script.Followed
 import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.Translate.Losses
+import Flowtract.Translate.Meanwhile
 import Flowtract.GoogleSql.Tree.SignedMean
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.Verify.InputPremises
@@ -1571,6 +1572,9 @@ def requirements : List Entry := [
             wants := "行が消えることを見落とした証明ではなく、消えても成り立つことの証明か、成り立たなくなる例を得る" }
           technical := [.list [
             "テーブルを読む走査に許される行が、もとの行から、消えていてよい行のいくつかを除いたものとちょうど一致することは Fading.scan_ok が述べる。文の中の走査のそれぞれが、違う行を失った実行も、書き換えた文に許されることは、問い合わせ文では Stmt.losses_ev が、行を変える文では Dml.losses_ev が述べる。早い時点で消えうる行が、遅い時点でも消えうることは Aging.stays_mono が、対偶の形で述べる。",
+            "書き加えは、ノードが送る文の並びの全体について足りている。スクリプトを送るノードと操作で、読んだとおりの文を順に行う間に、どの走査も、消えうる行の違う一部を欠いて読み、文と文の間に行が消える実行を考えると、対象に残る行は、渡した変換に許され、エラーで終われば、渡した変換もエラーになりうる（step_meanwhile）。条件の付いた文、ROLLBACK を書き直した文、契約が答える処理も含む。スクリプトが対象のテーブルを作るか変えた後の、どの走査にも、どの文の後にも、消えることが書き加えてあることは placed_complete が、その前提を操作の並びが満たすことは operationFrames_complete が述べる。",
+            "テーブルについての性質を、どの文も保ち、行が消えることでも失われないなら、その実行の後にも成り立つ（Script.Among.carry）。",
+            "モデルが行の消える時点とするのは、文の中の走査のそれぞれと、最初の文の前（対象のテーブルが在ると分かっているとき）と、文のそれぞれの後である。1 つの文を 2 つの問い合わせで表すときの、その間は含まない。行を変える文の対象は、その文の間は行を失わない。",
             "これらの定理の前提は、変換が使う宣言で満たされる。条件に使う関数の名前を契約が取らないことは ages_free が、宣言のとおりの行を持つテーブルが、規則の前提とする形をしていることは expiring_full が述べる。",
             "期限の無いときに文が変わらないことは、問い合わせ 1 つのノードでは losing_same が、ほかの要素も書くテーブルの行を変えず、初めと終わりに確かめるキーも無い文の並びでは Script.commands_same が述べる。",
             "ノードが作るテーブルから行が消えることは、問い合わせ 1 つのノードでは、結果から行を除いてよい走査（Scan.loseRows_ok）として、前後に文を実行するノードと増分更新のノードでは、文のそれぞれの後に挟む DELETE（Target.lose_some）として書き加える。",
@@ -1578,10 +1582,12 @@ def requirements : List Entry := [
             "操作の文が設定する分割の期限は、どの行も消えうるものとして、文に書き加える（operationCommands）。操作のほかのノードの、前後の文が設定する分割の期限は断る（checkScopes）。",
             "期限つきで宣言されたテーブルを操作が作り直しても、その期限は残る。作った後の同じ操作の文にも、後のノードの文にも、消えうる行が欠けていてもよいことを書き加える。どのノードの文にも宣言の期限が届くことは step_ages が述べる。ツールの設定に書かれた期限を、読み取ったノードが必ず持つことは、2 つの expiry_carried が述べる。dbt の snapshot と、プログラムが作るテーブルも含む。",
             "マテリアライズドビューがもとのテーブルとして読む表に期限があれば、作成と更新の計算でも、ビューを読む文のそれぞれでも、消えうる行が欠けていてもよい。"]]
-          limits := "期限に達した分割の行が、いつ消えるかは述べない。NULL の分割と、1960 年から 2159 年までの外の分割が消えるかどうかは、公式の文書に書かれていないので、消えうるとする。"
+          limits := [.list [
+            "期限に達した分割の行が、いつ消えるかは述べない。NULL の分割と、1960 年から 2159 年までの外の分割が消えるかどうかは、公式の文書に書かれていないので、消えうるとする。",
+            "step_meanwhile の向きは、起こりうる実行が、渡した変換に許されることだけである。どのエラーかは述べない。分割の列が日付か時刻の値を持つことを、実行の側に求める。問い合わせ 1 つで作るノードについては、書き加えた後の木を使い、その書き加えが足りることは、Stmt.losses_ev と Scan.loseRows_ok が、別々に述べる。分岐のあるスクリプトを、行が消える実行でたどる定理は無い。並びでは、分岐は、文ごとの条件である。"]]
           trust := "期限は行を消すだけで、ほかに何も変えないこと。UTC での分割の始まりから期限の長さが過ぎるまで、行が消えないこと。公式の文書は、期限を分割の始まりから数えるとも、終わりから数えるとも読めるので、早いほうを取る。行を変える文が、その対象のテーブルを文の中の問い合わせでも読むとき、問い合わせが読んだ行は、対象にもまだ在ること。"
           outOfScope := "宣言に書かれていない期限と、宣言と違う分割や、宣言より短い期限。どの文も始まってから 24 時間以内に行を読み終えることとともに、外部で確認する前提に挙げる。" },
-        statements := [``Flowtract.GoogleSql.Tree.Fading.scan_ok, ``Flowtract.GoogleSql.Tree.Stmt.losses_ev, ``Flowtract.GoogleSql.Tree.Dml.losses_ev, ``Flowtract.GoogleSql.Tree.Aging.stays_mono, ``Flowtract.GoogleSql.Tree.Scan.loseRows_ok, ``Flowtract.GoogleSql.Tree.Target.lose_some, ``Flowtract.Translate.losing_same, ``Flowtract.Translate.Script.commands_same, ``Flowtract.Translate.ages_free, ``Flowtract.Translate.expiring_full, ``Flowtract.Translate.step_ages, ``Flowtract.Adapter.Dataform.expiry_carried, ``Flowtract.Adapter.Dbt.expiry_carried] },
+        statements := [``Flowtract.GoogleSql.Tree.Fading.scan_ok, ``Flowtract.GoogleSql.Tree.Stmt.losses_ev, ``Flowtract.GoogleSql.Tree.Dml.losses_ev, ``Flowtract.GoogleSql.Tree.Aging.stays_mono, ``Flowtract.GoogleSql.Tree.Scan.loseRows_ok, ``Flowtract.GoogleSql.Tree.Target.lose_some, ``Flowtract.Translate.step_meanwhile, ``Flowtract.GoogleSql.Tree.placed_complete, ``Flowtract.Translate.operationFrames_complete, ``Flowtract.Translate.losing_same, ``Flowtract.Translate.Script.commands_same, ``Flowtract.Translate.ages_free, ``Flowtract.Translate.expiring_full, ``Flowtract.Translate.step_ages, ``Flowtract.Adapter.Dataform.expiry_carried, ``Flowtract.Adapter.Dbt.expiry_carried] },
       { title := "期限のあるテーブルを読む計画では、期限に達していない分割の行がすべて読まれることと、どの日の行が期限に達していないかを、作成者が証明に使える",
         description := {
           summary := "「直近の日の注文は、どれも出力に在る」という要件を、途中のテーブルの古い行が期限で消えても、証明できるようにする。日ごとの分割で期限が 30 日なら、文を始めた日と、その前の 28 日の行は消えていない。最終テーブルを作る文の時点で期限に達していない行は、それより前に始めた、途中のテーブルの文でも、消えていない。"
@@ -1647,12 +1653,12 @@ def requirements : List Entry := [
             "最初の文の前から在るとするテーブルは、更新のときのノード自身のテーブルと、文が書く宣言されたほかのテーブルだけである。後者が在ることと、その列と制限は、文が行を読むかどうかによらず、外部で確認する前提に載る（step_there）。行を変える文の対象は、文の前に見えるテーブルに限る（target_there）。",
             "書いたノードの文が、書いた後の内容を読むか、条件が成り立たなければ、ほかの文の読んだ内容を残すなら、成果物のほかのどの要素の SQL の文字列にも、読まれるだけとは分からない所に、その名前は無い。文の種類や、繰り返しや手続きの中にあるかは問わない（writes_named）。ノードとして読まない要素、Python のモデル、プロジェクトのフックも調べる。実行するもののすべては分からない要素、手続きを呼ぶ要素、実行時に文を作る要素の名前は、前提に挙げる（step_alone）。ビューの前後の文は、ビューと同じ要素から読み取った別のノードが送るので、ビューの要素は「ほか」に入らない（apart_cases）。文字列から見つけられない書き込みと、プロジェクトの外の書き込みは、外部で確認する前提にし、その前提は必ず報告に載る（step_said）。そのテーブルだけは、書く前に読むどの文も、同じ内容を見つけるとする（step_steady）。名前の前後の語から読まれるだけだと分かるとしている所（onlyRead）が、BigQuery で本当にそうであることは、信頼の境界である。",
             "そのテーブルを作らないどの処理もそれを読まなければ、どちらの実行も成功するとき、対象の行は、実行の前にそのテーブルに何があったかによらない（run_aside）。",
-            "ほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものとして扱う。テーブルそのものの行を変える文は残らず（onCopies_untouched）、写しに対する文には、テーブルに対する文に許される結果が、ちょうど許される（Command.copy_ev）。これは文 1 つについての定理で、写しに替えた文の並びの全体が、書かれた並びと同じ結果を許すことは、定理になっていない。",
+            "ほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものとして扱う。テーブルそのものの行を変える文は残らず（onCopies_untouched）、写しに対する文には、テーブルに対する文に許される結果が、ちょうど許される（Command.copy_ev）。写しに替えた文の並びの全体については、ほかの者が文と文の間にそのテーブルを変え、期限で行が消えるなかで、読んだとおりの文を行うどの実行の結果も、渡した変換に許される（step_meanwhile）。逆の向きは、並びの全体については述べない。写しの名前が、対象、依存先、文が使うテーブルのどれとも重ならないことは、変換のたびに確かめ、重なれば断る。",
             "文を順に実行したときに許される対象の行と失敗は、直したノードが許すものと同じである（step_statements）。ここでの文は、ほかの要素も書くテーブルの行を変えるものについては、写しに替えた後の文である。"]]
           scope := "名前が project.dataset.table の形で書かれ、ノード、途中のテーブル、dbt の seed のどれとも違うテーブルに限る。書く前の内容が要るときは、スキーマの宣言が要る。配列を含む列、値の意味を持たない型の列、NOT NULL の項目を持つ STRUCT の列、疑似列があれば、断る。ビューの前後の文がそのビューの名前を挙げるか、関数、手続き、実行時に作る文、トランザクション、システム変数を含むなら、それが書くものも断る。終わりに、宣言した列、制限、既定の値のまま残らないものも断る。INSERT が値を与えない列は、NULL になるものとして扱い、既定の値が無いことを前提に挙げる。その列が NOT NULL なら、値を書くよう求めて断る。ほかの要素も書くテーブルを、CREATE OR REPLACE TABLE で作り直してから読むものと、ほかの要素が違う分割とクラスタ化で作り直すものも断る。"
           limits := "書いたノード自身の後の文がそのテーブルを読んで対象を変えるときは、対象の行はその内容による。run_aside は、そのような処理が無いことを前提とし、エラーについては述べない。その前提が、受け付けた変換のモデルで成り立つことは、1 つの定理にはなっていない。書いた後のテーブルの行は、要件の対象にできない。"
           trust := "依存閉包の外のものが、実行の間にそのテーブルの列や種類を変えないこと。書いた後の内容を後の文が読むテーブルでは、行も変えないこと。作り直すテーブルと同じ名前のものが、置き換えられるものであること。" },
-        statements := [``Flowtract.Translate.step_beside, ``Flowtract.Translate.step_there, ``Flowtract.Translate.target_there, ``Flowtract.Translate.step_alone, ``Flowtract.Adapter.apart_cases, ``Flowtract.Adapter.Writer.writes_named, ``Flowtract.Translate.step_said, ``Flowtract.Translate.step_steady, ``Flowtract.GoogleSql.Tree.onCopies_untouched, ``Flowtract.GoogleSql.Tree.Command.copy_ev, ``Flowtract.GoogleSql.Core.Closure.run_aside, ``Flowtract.Translate.step_statements] },
+        statements := [``Flowtract.Translate.step_beside, ``Flowtract.Translate.step_there, ``Flowtract.Translate.target_there, ``Flowtract.Translate.step_alone, ``Flowtract.Adapter.apart_cases, ``Flowtract.Adapter.Writer.writes_named, ``Flowtract.Translate.step_said, ``Flowtract.Translate.step_steady, ``Flowtract.GoogleSql.Tree.onCopies_untouched, ``Flowtract.GoogleSql.Tree.Command.copy_ev, ``Flowtract.Translate.step_meanwhile, ``Flowtract.GoogleSql.Core.Closure.run_aside, ``Flowtract.Translate.step_statements] },
       { title := "解析器の答えを使う前の判定と、解析器への最初の依頼は、渡された答えによって変わらない",
         description := {
           summary := "成果物の読み取り、解析器とランタイムの照合、スキーマと契約の宣言、論理ビューに更新か NULL を許さない列の宣言があるかの判定と、最初に解析器へ尋ねる内容は、解析器が何を答えても同じである。"
@@ -1961,7 +1967,7 @@ def requirements : List Entry := [
             "比べるスクリプトは、繰り返しを回数だけ並べて書き、CALL と EXECUTE IMMEDIATE を、それが実行する文に置き換えた後のものである。宣言されたキーを確かめるために Flowtract が加えた ASSERT も、その文の 1 つとして入る（送られる SQL には無い）。",
             "スクリプトの部分のそれぞれには、その部分のために読んだ文が当たる。どれが当たるかは、読んだものから 1 通りに決まる（jobsRead_unique）。読んだ文が、書かれた文のすることを表していることは、ここでは述べない。",
             "仮定として残るもの：条件を付けて書いた INSERT、UPDATE、MERGE などの対象のうち、スクリプトの前から在るテーブルの行が、列の型に合うこと。検証の命題の前提は、入力のテーブルと実行前からあるテーブルについて、同じことを述べるが、2 つをつなぐ定理は無い。もう 1 つは、変換が、最初に CREATE TABLE IF NOT EXISTS で作る対象のテーブルを、無いとして読んだ場合に、それが無いこと。変換は、在る場合と無い場合に分けて読み、どちらか分からない文を断るが、これをこの仮定につなぐ定理は無い。",
-            "対象のテーブルについての結論（Jobs.branches）は、読んだ文に Flowtract が何も書き加えないときの、その文についてのものである（commands_same、operationCommands_same）。スクリプトが読むか作るテーブルの行が期限で消えうるとき、ほかの者も書くテーブルを変えるとき、ほかのノードが宣言するキーか外部キーを、最初の文の前か最後の文の後に確かめるときは、書き加えた後の並びと、つなぐ定理は無い。"]]
+            "対象のテーブルについての結論（Jobs.branches）は、読んだ文に Flowtract が何も書き加えないときの、その文についてのものである（commands_same、operationCommands_same）。スクリプトが読むか作るテーブルの行が期限で消えうるとき、ほかの者も書くテーブルを変えるとき、ほかのノードが宣言するキーか外部キーを、最初の文の前か最後の文の後に確かめるときは、分岐をたどる実行と、書き加えた後の並びをつなぐ定理は無い。分岐を文ごとの条件にして読んだ並びと、書き加えた後の並びとは、step_meanwhile がつなぐ。"]]
           trust := "条件の式の木が、書かれた条件を BigQuery が読む意味であること。変数の名前と、変数のテーブルの対応。"
           scene := some {
             who := "条件に合わなければ RAISE で止めるスクリプトを検証するデータ開発者"

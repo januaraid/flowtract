@@ -427,7 +427,9 @@ External obligations (not established by Lean):
     inside it reads from the same table, and
     that every other scan of such a table delivers the rows of the state the last run left, but for rows whose partition can have reached
     the declared age 24 hours after the statement began (`Tree.Aging.stays`; any rows where partition or age are not known). That these scans cover every run of a
-    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`); that no row goes before the declared time has
+    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`), and of the whole list of statements that a node with a script or an operation sends, as they were read, that every run
+    in which such rows go is among what the delivered trees permit (`Translate.step_meanwhile`; the places: `Tree.placed_complete`, `Translate.operationFrames_complete`). Rows go in it in every scan by itself, before
+    the first statement if the table is known to be there, and after every statement, at no other moment; that the partition column holds a date or a time is asked of the run; that no row goes before the declared time has
     passed since the start of its partition in UTC is taken from the documents. They do not agree on more: the page on managing partitioned tables counts "from the partition
     boundary in UTC", and its example is a day whose rows go after the day is over, while the flags of the command line tool add the time to "the partition's date". The model
     takes the earlier moment, and never says that a row is gone. An expiration that is declared for a table stays with it where an operation makes the table anew
@@ -814,8 +816,9 @@ formal model. What it rests on and does not establish:
   provided that they permit no error (the proof of normal execution shows it), that the script reaches no statement without any result, and that the rows of a table that is changed fit its columns (`Translate.Jobs.branches`; the premises on the
   input tables and on the tables that are there before the run say this of their rows, `Verify.InputRow`, `Verify.statePremise`, and no theorem joins the two; that a table which the script makes with
   CREATE TABLE IF NOT EXISTS is missing in the case that is read as the one without it is assumed there too, `Translate.startTables`; that no table has the name of a variable
-  is checked, `Translate.readers?`). This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). No theorem joins it
-  with what is added where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
+  is checked, `Translate.readers?`). This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). Where something is added,
+  every run of the list of the statements as they were read, with rows that expire and with others that write its tables, is covered (`Translate.step_meanwhile`), and no theorem follows the script along its
+  branches in such a run: where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
   declare, or foreign keys, are checked before the first or behind the last statement. A run along the branches can still fail then with an error that only a statement as it is
   written permits (`GoogleSql.Tree.Original.Idle`).
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
