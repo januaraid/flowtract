@@ -636,6 +636,41 @@ theorem steps_ok (hP : ∀ n, Helpers (M n)) {may : List String} {others : List 
           obtain ⟨e2, h6⟩ := e1.2 ⟨_, h4⟩
           exact ⟨e2, nodes_append.2 (.inr ⟨e2, h6, rfl⟩)⟩
 
+/-- 意味: スクリプトの後の状態 `st` と、直したノードを実行した後の内容 `its` が、`outs` のどのテーブルについても、同じ行を持つこと。`outs` は、
+テーブルと、その最後の版の名前の組。 -/
+def SameRows (outs : List (String × String)) (st : State) (its : List (String × Item)) : Prop :=
+  ∀ o ∈ outs, ∃ rows, st.lookup o.1 = some (some rows) ∧ its.lookup o.2 = some (.table rows)
+
+/-- What the translation of a script that writes one table checked: what it knows fits before the first statement, and what is left fits after the last. -/
+theorem nodes_spec {helpers : List String} {target final : String} {cs : List Command} {ns : List Node} {ms : List String}
+    (h : Script.nodes helpers start target final cs = .ok (ns, ms)) :
+    ∃ s', Script.steps (target :: helpers) [] target final 0 start cs = .ok (ns, ms, s') ∧ (∀ {T its}, start.Right T its → Keeps T its start start [] its) ∧
+      ∀ {T its st its'}, Keeps T its start s' st its' → SameRows [(target, final)] st its' := by
+  have hspec : ∃ s', Script.steps (target :: helpers) [] target final 0 start cs = .ok (ns, ms, s') ∧ (start.cur.map (·.2)).Nodup ∧
+      (∀ c ∈ start.cur, c.2 ∈ start.used ∧ c.2 ≠ final) ∧ (∀ c ∈ start.types, (start.cur.lookup c.1).isSome = true) ∧ start.made = [] ∧ s'.cur.lookup target = some final ∧
+      s'.has.lookup target ≠ some false := by
+    unfold Script.nodes at h
+    simp only [bind, Except.bind, noScript, refuse] at h
+    repeat' split at h
+    all_goals first | (cases h; done) | skip
+    rename_i h1 _ v h2 h3 h4 _
+    cases h
+    simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem, bne_iff_ne, List.isEmpty_iff] at h1
+    exact ⟨_, h2, h1.1.1.1, h1.1.1.2, h1.1.2, h1.2, Classical.not_not.1 h3, h4⟩
+  obtain ⟨s', h1, h2, h3, h4, hm, h5, h6⟩ := hspec
+  refine ⟨s', h1, fun hr => ⟨fun _ _ _ _ => .rfl, fun _ _ h => (by cases h), fun _ _ => ⟨rfl, rfl⟩, fun _ _ h => (by cases h),
+    fun n ts h => ⟨h4 _ (lookup_in h), hr n ts h⟩, by rw [hm]; nofun, fun c hc => (h3 c hc).1, h2⟩, fun {T its st its'} hk o ho => ?_⟩
+  obtain rfl := List.mem_singleton.1 ho
+  cases h7 : st.lookup target with
+  | none => rw [(hk.old _ h7).1] at h5; exact absurd rfl (h3 _ (lookup_in h5)).2
+  | some a =>
+    cases a with
+    | none => exact absurd (hk.has _ _ h7) h6
+    | some rows =>
+      obtain ⟨m, h8, h9⟩ := hk.wrote _ _ h7
+      rw [h5] at h8; cases h8
+      exact ⟨rows, rfl, h9⟩
+
 /-- **A script and its nodes have the same outcomes.**
 
 題名: スクリプトを直したノードには、スクリプトに許される結果がちょうど許される
@@ -656,32 +691,10 @@ theorem script_nodes (hP : ∀ n, Helpers (M n)) {helpers : List String} {target
     (∀ its', Nodes.Ev T M its ns (.ok its') → ∃ rows, its'.lookup final = some (.table rows)) ∧
     ((∃ e, Nodes.Ev T M its ns (.error e)) ↔ ∃ st e, Run (st, some e)) := by
   intro Run
-  have hspec : ∃ s', Script.steps (target :: helpers) [] target final 0 start cs = .ok (ns, ms, s') ∧ (start.cur.map (·.2)).Nodup ∧
-      (∀ c ∈ start.cur, c.2 ∈ start.used ∧ c.2 ≠ final) ∧ (∀ c ∈ start.types, (start.cur.lookup c.1).isSome = true) ∧ start.made = [] ∧ s'.cur.lookup target = some final ∧
-      s'.has.lookup target ≠ some false := by
-    unfold Script.nodes at h
-    simp only [bind, Except.bind, noScript, refuse] at h
-    repeat' split at h
-    all_goals first | (cases h; done) | skip
-    rename_i h1 _ v h2 h3 h4 _
-    cases h
-    simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem, bne_iff_ne, List.isEmpty_iff] at h1
-    exact ⟨_, h2, h1.1.1.1, h1.1.1.2, h1.1.2, h1.2, Classical.not_not.1 h3, h4⟩
-  obtain ⟨s', h1, h2, h3, h4, hm, h5, h6⟩ := hspec
-  have hk : Keeps T its start start [] its :=
-    ⟨fun _ _ _ _ => .rfl, fun _ _ h => (by cases h), fun _ _ => ⟨rfl, rfl⟩, fun _ _ h => (by cases h),
-      fun n ts h => ⟨h4 _ (lookup_in h), hr n ts h⟩, by rw [hm]; nofun, fun c hc => (h3 c hc).1, h2⟩
-  have hfin : ∀ {st its'}, Keeps T its start s' st its' → ∃ rows, st.lookup target = some (some rows) ∧ its'.lookup final = some (.table rows) := by
-    intro st its' hk
-    cases h7 : st.lookup target with
-    | none => rw [(hk.old _ h7).1] at h5; exact absurd rfl (h3 _ (lookup_in h5)).2
-    | some a =>
-      cases a with
-      | none => exact absurd (hk.has _ _ h7) h6
-      | some rows =>
-        obtain ⟨m, h8, h9⟩ := hk.wrote _ _ h7
-        rw [h5] at h8; cases h8
-        exact ⟨rows, rfl, h9⟩
+  obtain ⟨s', h1, hk, hfin⟩ := nodes_spec h
+  have hk := hk hr
+  have hfin : ∀ {st its'}, Keeps T its start s' st its' → ∃ rows, st.lookup target = some (some rows) ∧ its'.lookup final = some (.table rows) :=
+    fun hk => hfin hk _ (.head _)
   obtain ⟨b, f, e⟩ := steps_ok hP h1 hk
   refine ⟨fun rows => ⟨?_, ?_⟩, fun its' h7 => ?_, e⟩
   · rintro ⟨its', h7, h8⟩
@@ -698,10 +711,44 @@ theorem script_nodes (hP : ∀ n, Helpers (M n)) {helpers : List String} {target
     obtain ⟨rows', _, h12⟩ := hfin h10
     exact ⟨rows', h12⟩
 
-/-- 意味: スクリプトの後の状態 `st` と、直したノードを実行した後の内容 `its` が、`outs` のどのテーブルについても、同じ行を持つこと。`outs` は、
-テーブルと、その最後の版の名前の組。 -/
-def SameRows (outs : List (String × String)) (st : State) (its : List (String × Item)) : Prop :=
-  ∀ o ∈ outs, ∃ rows, st.lookup o.1 = some (some rows) ∧ its.lookup o.2 = some (.table rows)
+/-- What the translation of a script that writes several tables checked, as `nodes_spec`. -/
+theorem tables_spec {others : List (String × String)} {target : String} {cs : List Command} {ns : List Node} {ms : List String} {s' : Names}
+    (h : Script.tables others start target cs = .ok (ns, ms, s')) :
+    Script.steps (target :: others.map (·.1)) others target target 0 start cs = .ok (ns, ms, s') ∧ (∀ {T its}, start.Right T its → Keeps T its start start [] its) ∧
+      ∀ {T its st its'}, Keeps T its start s' st its' → SameRows (s'.kept ((target, target) :: others)) st its' := by
+  have hspec : Script.steps (target :: others.map (·.1)) others target target 0 start cs = .ok (ns, ms, s') ∧ (start.cur.map (·.2)).Nodup ∧
+      (∀ c ∈ start.cur, c.2 ∈ start.used) ∧ (∀ c ∈ start.types, (start.cur.lookup c.1).isSome = true) ∧ start.made = [] ∧
+      ∀ o ∈ (target, target) :: others, start.cur.lookup o.1 = none := by
+    unfold Script.tables at h
+    simp only [bind, Except.bind, noScript, refuse] at h
+    split at h
+    · cases h
+    · rename_i h1
+      simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem,
+        Option.isNone_iff_eq_none, List.isEmpty_iff] at h1
+      split at h
+      · cases h
+      rename_i v h2
+      split at h <;> cases h
+      exact ⟨h2, h1.1.1.1.1, h1.1.1.1.2, h1.1.1.2, h1.1.2, h1.2⟩
+  obtain ⟨h1, h2, h3, h4, hm, h5⟩ := hspec
+  refine ⟨h1, fun hr => ⟨fun _ _ _ _ => .rfl, fun _ _ h => (by cases h), fun _ _ => ⟨rfl, rfl⟩, fun _ _ h => (by cases h),
+    fun n ts h => ⟨h4 _ (lookup_in h), hr n ts h⟩, by rw [hm]; nofun, h3, h2⟩, fun {T its st its'} hk o ho => ?_⟩
+  obtain ⟨h6, h7⟩ := List.mem_filter.1 ho
+  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at h7
+  cases h8 : st.lookup o.1 with
+  | none =>
+    have h9 := (hk.old _ h8).1
+    rw [h7.1, h5 o h6] at h9
+    cases h9
+  | some a =>
+    cases a with
+    | none => exact absurd (hk.has _ _ h8) h7.2
+    | some rows =>
+      obtain ⟨m, h9, h10⟩ := hk.wrote _ _ h8
+      rw [h7.1] at h9
+      cases h9
+      exact ⟨rows, rfl, h10⟩
 
 /-- **A script that writes several tables and its nodes have the same outcomes.**
 
@@ -724,42 +771,8 @@ theorem script_tables (hP : ∀ n, Helpers (M n)) {others : List (String × Stri
     (∀ st, Run (st, none) → ∃ its', Nodes.Ev T M its ns (.ok its') ∧ SameRows outs st its') ∧
     ((∃ e, Nodes.Ev T M its ns (.error e)) ↔ ∃ st e, Run (st, some e)) := by
   intro Run outs
-  have hspec : Script.steps (target :: others.map (·.1)) others target target 0 start cs = .ok (ns, ms, s') ∧ (start.cur.map (·.2)).Nodup ∧
-      (∀ c ∈ start.cur, c.2 ∈ start.used) ∧ (∀ c ∈ start.types, (start.cur.lookup c.1).isSome = true) ∧ start.made = [] ∧
-      ∀ o ∈ (target, target) :: others, start.cur.lookup o.1 = none := by
-    unfold Script.tables at h
-    simp only [bind, Except.bind, noScript, refuse] at h
-    split at h
-    · cases h
-    · rename_i h1
-      simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, List.contains_eq_mem,
-        Option.isNone_iff_eq_none, List.isEmpty_iff] at h1
-      split at h
-      · cases h
-      rename_i v h2
-      split at h <;> cases h
-      exact ⟨h2, h1.1.1.1.1, h1.1.1.1.2, h1.1.1.2, h1.1.2, h1.2⟩
-  obtain ⟨h1, h2, h3, h4, hm, h5⟩ := hspec
-  have hk : Keeps T its start start [] its :=
-    ⟨fun _ _ _ _ => .rfl, fun _ _ h => (by cases h), fun _ _ => ⟨rfl, rfl⟩, fun _ _ h => (by cases h),
-      fun n ts h => ⟨h4 _ (lookup_in h), hr n ts h⟩, by rw [hm]; nofun, h3, h2⟩
-  have hfin : ∀ {st its'}, Keeps T its start s' st its' → SameRows outs st its' := by
-    intro st its' hk o ho
-    obtain ⟨h6, h7⟩ := List.mem_filter.1 ho
-    simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne] at h7
-    cases h8 : st.lookup o.1 with
-    | none =>
-      have h9 := (hk.old _ h8).1
-      rw [h7.1, h5 o h6] at h9
-      cases h9
-    | some a =>
-      cases a with
-      | none => exact absurd (hk.has _ _ h8) h7.2
-      | some rows =>
-        obtain ⟨m, h9, h10⟩ := hk.wrote _ _ h8
-        rw [h7.1] at h9
-        cases h9
-        exact ⟨rows, rfl, h10⟩
+  obtain ⟨h1, hk, hfin⟩ := tables_spec h
+  have hk := hk hr
   obtain ⟨b, f, e⟩ := steps_ok hP h1 hk
   exact ⟨fun its' h7 => let ⟨st, h8, h9⟩ := b _ h7; ⟨st, h8, hfin h9⟩, fun st h7 => let ⟨its', h8, h9⟩ := f _ h7; ⟨its', h8, hfin h9⟩, e⟩
 

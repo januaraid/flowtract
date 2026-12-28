@@ -328,4 +328,279 @@ theorem steps_at (hP : ∀ n, Helpers (M n)) {may : List String} {others : List 
         obtain ⟨e2, h6⟩ := e1.2 ⟨_, h4⟩
         exact ⟨e2, nodesAt_fail (here h6)⟩
 
+/-- The nodes of a script permit what its statements permit, each with the contents of its own moment. -/
+theorem Turned.at (hP : ∀ n, Helpers (M n)) {names : List String} {ns : List Node} {start : Names} {outs : List (String × String)} {cs : List Command} {ms : List String}
+    (h : ∀ k, Turned (H k) names ns (.script start outs cs ms)) (hi : ∀ n ∈ names, its.lookup n = none) (h1 : OneMoment H ns) (hq : Unshared H its start cs) :
+    let Run := Script.EvAt (start.has.lookup ·) [] (withMoment (fun m => before (H m) its start (M m)) M ms cs)
+    (∀ st, Run (st, none) → ∃ its', Nodes.EvAt H M its ns (.ok its') ∧ SameRows outs st its') ∧ ∀ st e, Run (st, some e) → ∃ e, Nodes.EvAt H M its ns (.error e) := by
+  have hr : ∀ k, start.Right (H k) its := fun k => by cases h k with | script _ h2 => exact h2 its hi | tables _ _ h2 => exact h2 its hi
+  cases h "" with
+  | script h2 _ =>
+    obtain ⟨s', h3, hk, hfin⟩ := nodes_spec h2
+    obtain ⟨f, e⟩ := steps_at hP h3 (fun k => hk (hr k)) h1 hq
+    exact ⟨fun st h4 => let ⟨its', h5, h6⟩ := f st h4; ⟨its', h5, hfin (h6 "")⟩, e⟩
+  | tables h2 ho _ =>
+    obtain ⟨h3, hk, hfin⟩ := tables_spec h2
+    obtain ⟨f, e⟩ := steps_at hP h3 (fun k => hk (hr k)) h1 hq
+    exact ⟨fun st h4 => let ⟨its', h5, h6⟩ := f st h4; ⟨its', h5, fun o h => hfin (h6 "") o (ho o h)⟩, e⟩
+
+/-! ## A pipeline -/
+
+/-- The same statements do the same on two states that show the same, whatever each of them finds outside (`SameReads.nodes`). -/
+theorem nodesAt_same {p : String → Bool} (hw : p Core.workName = true) {ns : List Node} {res} (h1 : Nodes.EvAt H M its ns res) :
+    ∀ {its' : List (String × Item)}, (∀ k, SameReads (H k) p its its') → (∀ y ∈ ns, y.only p = true) →
+    (∀ i, res = .ok i → ∃ extra, i = extra ++ its ∧ Nodes.EvAt H M its' ns (.ok (extra ++ its')) ∧ (∀ k, SameReads (H k) p i (extra ++ its')) ∧
+      extra.map (·.1) = (ns.map (·.name)).reverse) ∧
+    (∀ e, res = .error e → Nodes.EvAt H M its' ns (.error e)) := by
+  have next : ∀ {its its' : List (String × Item)} {y : Node} {ns : List Node} {i : Item} {res : Except Err (List (String × Item))},
+      ((∀ j, res = .ok j → ∃ extra, j = extra ++ ((y.name, i) :: its) ∧ Nodes.EvAt H M ((y.name, i) :: its') ns (.ok (extra ++ ((y.name, i) :: its'))) ∧
+        (∀ k, SameReads (H k) p j (extra ++ ((y.name, i) :: its'))) ∧ extra.map (·.1) = (ns.map (·.name)).reverse) ∧
+        (∀ e, res = .error e → Nodes.EvAt H M ((y.name, i) :: its') ns (.error e))) →
+      (∀ {r}, Nodes.EvAt H M ((y.name, i) :: its') ns r → Nodes.EvAt H M its' (y :: ns) r) →
+      (∀ j, res = .ok j → ∃ extra, j = extra ++ its ∧ Nodes.EvAt H M its' (y :: ns) (.ok (extra ++ its')) ∧ (∀ k, SameReads (H k) p j (extra ++ its')) ∧
+        extra.map (·.1) = ((y :: ns).map (·.name)).reverse) ∧ (∀ e, res = .error e → Nodes.EvAt H M its' (y :: ns) (.error e)) := by
+    intro its its' y ns i res ⟨a, b⟩ back
+    refine ⟨fun j e => ?_, fun e he => back (b e he)⟩
+    obtain ⟨extra, rfl, h4, h5, h6⟩ := a j e
+    exact ⟨extra ++ [(y.name, i)], by simp, by simpa using back h4, by simpa using h5, by simp [h6]⟩
+  induction h1 with
+  | nil => intro its' h _; exact ⟨fun i e => by cases e; exact ⟨[], rfl, .nil, h, rfl⟩, fun _ e => by cases e⟩
+  | @view its n s rest res _ ih =>
+    intro its' h hs
+    exact next (y := ⟨n, true, s, none⟩) (ih (fun k => (h k).push hw fun s e => by cases e; exact Node.only_scan (hs _ (.head _))) fun y hy => hs y (.tail _ hy)) .view
+  | @table its n s g rest rows res h2 _ ih =>
+    intro its' h hs
+    exact next (y := ⟨n, false, s, g⟩) (ih (fun k => (h k).push hw fun _ e => by cases e) fun y hy => hs y (.tail _ hy)) (.table (((h n).ran hw (hs _ (.head _))).1 h2))
+  | @fail its n s g rest e h2 =>
+    intro its' h hs
+    exact ⟨fun _ e => (by cases e), fun e he => by cases he; exact .fail (((h n).ran hw (hs _ (.head _))).1 h2)⟩
+
+/-- **What one node of a pipeline does, said by whoever describes the run.**
+
+意味: パイプラインの 1 つのノードがすること。
+* `query` — 問い合わせの並び。
+* `script` — スクリプト。`start` は、その前に分かっている名前、`outs` は、残るテーブルの、文の中での名前と、後のノードがその内容を読む名前の組。`run S r` は、文の名前ごとの、外の内容が
+  `S` のとき、後の状態とエラー `r` が許されること。書かれた文の実行でも、直した文の実行（`Script.EvAt`）でもよい。 -/
+inductive Part where
+  | query (ns : List Node)
+  | script (start : Names) (outs : List (String × String)) (run : (String → Tables) → State × Option Err → Prop)
+
+/-- **A run of queries and scripts in which every statement finds the outside as it is at its moment.** `H n` is what the statement `n` finds.
+
+意味: 問い合わせとスクリプトを、順に実行した結果として許されるもの。どの文も、その時点の外のテーブルの内容 `H n` を見つける。 -/
+inductive Parts.EvAt (H : String → Tables) (M : String → Meaning) : List (String × Item) → List Part → Except Err (List (String × Item)) → Prop
+  | nil {its : List (String × Item)} : Parts.EvAt H M its [] (.ok its)
+  | query {its : List (String × Item)} {ns its' rest res} : Nodes.EvAt H M its ns (.ok its') → Parts.EvAt H M its' rest res → Parts.EvAt H M its (.query ns :: rest) res
+  | queryErr {its : List (String × Item)} {ns rest e} : Nodes.EvAt H M its ns (.error e) → Parts.EvAt H M its (.query ns :: rest) (.error e)
+  | script {its : List (String × Item)} {start : Names} {outs run} {st : State} {new rest res} : run (fun m => before (H m) its start (M m)) (st, none) → Left st outs new →
+      Parts.EvAt H M (new ++ its) rest res → Parts.EvAt H M its (.script start outs run :: rest) res
+  | scriptErr {its : List (String × Item)} {start : Names} {outs run} {st : State} {e rest} : run (fun m => before (H m) its start (M m)) (st, some e) →
+      Parts.EvAt H M its (.script start outs run :: rest) (.error e)
+
+/-- 意味: 問い合わせとスクリプトを順に実行した後の、`target` の行か、エラーとして許されるもの。対象がビューなら、それを読む文の見つける内容 `H target` の上で評価する。 -/
+inductive Parts.LeavesAt (H : String → Tables) (M : String → Meaning) (ps : List Part) (target : String) : Except Err (List (List Value)) → Prop
+  | content {its : List (String × Item)} {r} : Parts.EvAt H M [] ps (.ok its) → Content (H target) (M target) its target r → Parts.LeavesAt H M ps target r
+  | fail {e} : Parts.EvAt H M [] ps (.error e) → Parts.LeavesAt H M ps target (.error e)
+
+/-- 意味: `w` の文の実行が、`q` のどの実行も含むこと。スクリプトの後に残るどのテーブルも、同じ行を持つ。 -/
+def Part.Within (M : String → Meaning) : Part → Work → Prop
+  | .query ns, .query ns' => ns = ns'
+  | .script start outs run, .script start' outs' cs ms => start = start' ∧ outs = outs' ∧ ∀ S r, run S r →
+      ∃ st, Script.EvAt (start.has.lookup ·) [] (withMoment S M ms cs) (st, r.2) ∧ ∀ o ∈ outs, st.lookup o.1 = r.1.lookup o.1
+  | _, _ => False
+
+/-- 意味: スクリプトの文が値を入れる変数の、スクリプトの前の内容を読む名前。 -/
+def Work.variables : Work → List String
+  | .query _ => []
+  | .script start _ cs _ => (cs.flatMap fun c => c.sets.getD []).map start.now
+
+theorem Left.of_same {st st' : State} : ∀ {outs : List (String × String)} {new : List (String × Item)}, (∀ o ∈ outs, st'.lookup o.1 = st.lookup o.1) → Left st outs new → Left st' outs new
+  | [], [], _, _ => trivial
+  | _ :: _, _ :: _, h, ⟨⟨rows, h1, h2⟩, h3⟩ => ⟨⟨rows, h1, (h _ (.head _)).trans h2⟩, Left.of_same (fun o ho => h o (.tail _ ho)) h3⟩
+  | [], _ :: _, _, h => h.elim
+  | _ :: _, [], _, h => h.elim
+
+theorem Steady.outside {n : String} (h : n ∉ its.map (·.1)) (h1 : ∀ k k' r, H k n r ↔ H k' n r) : Steady H its n := by
+  intro k k' m r
+  have a := fun k => (seen_append_none (T := H k) (its := []) (m := m) h).1 r
+  simp only [List.append_nil] at a
+  exact (a k).trans ((h1 k k' r).trans (a k').symm)
+
+variable {hidden : String → Bool}
+
+theorem parts_nodes_from (hP : ∀ n, Helpers (M n)) (hw : hidden Core.workName = false) {ps : List Part} {its' : List (String × Item)} {res}
+    (h : Parts.EvAt H M its' ps res) : ∀ {xs : List NodeWork} {its : List (String × Item)}, Core.Each (fun p x => p.Within M x.work) ps xs →
+    (∀ x ∈ xs, ∀ k, x.Apart (H k) hidden) → (∀ x ∈ xs, OneMoment H x.nodes) → (∀ x ∈ xs, ∀ n ∈ x.work.variables, ∀ k k' r, H k n r ↔ H k' n r) →
+    (xs.flatMap (·.names)).Nodup → (∀ x ∈ xs, ∀ n ∈ x.beside ++ x.work.variables, n ∉ xs.flatMap (·.names) ∧ n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) →
+    (∀ n ∈ xs.flatMap (·.names), n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) → (∀ k, SameReads (H k) (!hidden ·) its its') →
+    (∀ i', res = .ok i' → ∃ i, Nodes.EvAt H M its (xs.flatMap (·.nodes)) (.ok i) ∧ ∀ k, SameReads (H k) (!hidden ·) i i') ∧
+    (∀ e, res = .error e → ∃ e, Nodes.EvAt H M its (xs.flatMap (·.nodes)) (.error e)) := by
+  -- what the step has to give for the rest
+  have rest : ∀ {names beside ns w xs} {its its' i1 i1' : List (String × Item)},
+      (((⟨names, beside, ns, w⟩ : NodeWork) :: xs).flatMap (·.names)).Nodup →
+      (∀ x ∈ (⟨names, beside, ns, w⟩ : NodeWork) :: xs, ∀ n ∈ x.beside ++ x.work.variables, n ∉ ((⟨names, beside, ns, w⟩ : NodeWork) :: xs).flatMap (·.names) ∧ n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) →
+      (∀ n ∈ ((⟨names, beside, ns, w⟩ : NodeWork) :: xs).flatMap (·.names), n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) →
+      (∃ e, i1 = e ++ its ∧ ∀ n ∈ e.map (·.1), n ∈ names) → (∃ e, i1' = e ++ its' ∧ ∀ n ∈ e.map (·.1), n ∈ names) →
+      (xs.flatMap (·.names)).Nodup ∧ (∀ x ∈ xs, ∀ n ∈ x.beside ++ x.work.variables, n ∉ xs.flatMap (·.names) ∧ n ∉ i1.map (·.1) ∧ n ∉ i1'.map (·.1)) ∧
+      ∀ n ∈ xs.flatMap (·.names), n ∉ i1.map (·.1) ∧ n ∉ i1'.map (·.1) := by
+    rintro names beside ns w xs its its' _ _ hn hb hf ⟨e, rfl, h1⟩ ⟨e', rfl, h2⟩
+    rw [List.flatMap_cons] at hn
+    obtain ⟨-, hn2, hn3⟩ := List.nodup_append.1 hn
+    refine ⟨hn2, fun y hy n h => ?_, fun n h => ?_⟩
+    · obtain ⟨h5, h3, h4⟩ := hb y (.tail _ hy) n h
+      rw [List.flatMap_cons, List.mem_append, not_or] at h5
+      rw [List.map_append, List.map_append, List.mem_append, List.mem_append]
+      exact ⟨h5.2, fun h6 => h6.elim (fun h6 => h5.1 (h1 n h6)) h3, fun h6 => h6.elim (fun h6 => h5.1 (h2 n h6)) h4⟩
+    · obtain ⟨h3, h4⟩ := hf n (by rw [List.flatMap_cons]; exact List.mem_append_right _ h)
+      rw [List.map_append, List.map_append, List.mem_append, List.mem_append]
+      exact ⟨fun h5 => h5.elim (fun h5 => hn3 n (h1 n h5) n h rfl) h3, fun h5 => h5.elim (fun h5 => hn3 n (h2 n h5) n h rfl) h4⟩
+  -- the nodes of one step, run on the state of the statements, run on their own as well
+  have back : ∀ {names beside ns w xs} {its its' : List (String × Item)}, (∀ k, (⟨names, beside, ns, w⟩ : NodeWork).Apart (H k) hidden) →
+      (∀ n ∈ ((⟨names, beside, ns, w⟩ : NodeWork) :: xs).flatMap (·.names), n ∉ its.map (·.1) ∧ n ∉ its'.map (·.1)) → (∀ k, SameReads (H k) (!hidden ·) its its') → ∀ {res},
+      Nodes.EvAt H M its' ns res → (∀ i, res = .ok i → ∃ e, i = e ++ its' ∧ Nodes.EvAt H M its ns (.ok (e ++ its)) ∧
+        (∀ k, SameReads (H k) (fun n => !hidden n || names.contains n) (e ++ its) (e ++ its')) ∧ e.map (·.1) = (ns.map (·.name)).reverse ∧ ∀ n ∈ e.map (·.1), n ∈ names) ∧
+        ∀ e, res = .error e → Nodes.EvAt H M its ns (.error e) := by
+    intro names beside ns w xs its its' hX hf ha res h
+    have hq : ∀ k, SameReads (H k) (fun n => !hidden n || names.contains n) its its' := fun k => (ha k).fresh fun n h => by
+      rcases Bool.or_eq_true_iff.1 h with h | h
+      · exact .inl h
+      · exact .inr (hf n (by rw [List.flatMap_cons]; exact List.mem_append_left _ (by simpa using h)))
+    obtain ⟨a, b⟩ := nodesAt_same (p := fun n => !hidden n || names.contains n) (by rw [hw]; rfl) h (fun k => (hq k).symm) (hX "").reads
+    refine ⟨fun i e => ?_, b⟩
+    obtain ⟨x, rfl, h1, h2, h3⟩ := a i e
+    refine ⟨x, rfl, h1, fun k => (h2 k).symm, h3, fun n hm => ?_⟩
+    rw [h3, List.mem_reverse] at hm
+    obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hm
+    exact (hX "").made y hy
+  have weaken : ∀ {names : List String} {a b : List (String × Item)}, (∀ k, SameReads (H k) (fun n => !hidden n || names.contains n) a b) → ∀ k, SameReads (H k) (!hidden ·) a b :=
+    fun h k n hm => h k n (by simp only [hm, Bool.true_or])
+  induction h with
+  | nil =>
+    intro xs its he hx h1 hv hn hb hf ha
+    cases xs with
+    | nil => exact ⟨fun i' e => by cases e; exact ⟨its, .nil, ha⟩, fun _ e => by cases e⟩
+    | cons => exact he.elim
+  | query h2 _ ih =>
+    intro xs its he hx h1 hv hn hb hf ha
+    cases xs with
+    | nil => exact he.elim
+    | cons x xs =>
+      obtain ⟨names, beside, ns, w⟩ := x
+      cases w with
+      | script => exact he.1.elim
+      | query ns' =>
+        obtain rfl := he.1
+        have hT : Turned (H "") (names ++ beside) ns (.query _) := (hx _ (.head _) "").turned
+        cases hT
+        obtain ⟨e, rfl, h3, h4, h5, h6⟩ := (back (hx _ (.head _)) hf ha h2).1 _ rfl
+        obtain ⟨r1, r2, r3⟩ := rest hn hb hf ⟨e, rfl, h6⟩ ⟨e, rfl, h6⟩
+        obtain ⟨a, b⟩ := ih he.2 (fun y hy => hx y (.tail _ hy)) (fun y hy => h1 y (.tail _ hy)) (fun y hy => hv y (.tail _ hy)) r1 r2 r3 (weaken h4)
+        rw [List.flatMap_cons]
+        exact ⟨fun i' e => let ⟨i, h7, h8⟩ := a i' e; ⟨i, nodesAt_append h3 h7, h8⟩, fun e he => let ⟨e, h7⟩ := b e he; ⟨e, nodesAt_append h3 h7⟩⟩
+  | queryErr h2 =>
+    intro xs its he hx h1 hv hn hb hf ha
+    cases xs with
+    | nil => exact he.elim
+    | cons x xs =>
+      obtain ⟨names, beside, ns, w⟩ := x
+      cases w with
+      | script => exact he.1.elim
+      | query ns' =>
+        obtain rfl := he.1
+        have hT : Turned (H "") (names ++ beside) ns (.query _) := (hx _ (.head _) "").turned
+        cases hT
+        rw [List.flatMap_cons]
+        exact ⟨fun _ e => (by cases e), fun _ _ => ⟨_, nodesAt_fail ((back (hx _ (.head _)) hf ha h2).2 _ rfl)⟩⟩
+  | @script its' start outs run st new _ _ h2 hl _ ih =>
+    intro xs its he hx h1 hv hn hb hf ha
+    cases xs with
+    | nil => exact he.elim
+    | cons x xs =>
+      obtain ⟨names, beside, ns, w⟩ := x
+      cases w with
+      | query => exact he.1.elim
+      | script start' outs' cs ms =>
+        obtain ⟨⟨rfl, rfl, hR⟩, he⟩ := he
+        have hX := hx _ (.head _)
+        obtain ⟨st1, h3, h4⟩ := hR _ _ h2
+        have hl1 : Left st1 outs new := hl.of_same h4
+        obtain ⟨i1, h5, h6⟩ := (Turned.at (its := its') hP (fun k => (hX k).turned) (fun n hn => List.lookup_eq_none_iff.2 fun p hp => bne_iff_ne.2 fun e =>
+            ((List.mem_append.1 hn).elim (fun h => (hf n (by rw [List.flatMap_cons]; exact List.mem_append_left _ h)).2)
+              (fun h => (hb _ (.head _) n (List.mem_append_left _ h)).2.2)) (by rw [show n = p.1 from e]; exact List.mem_map_of_mem hp))
+          (h1 _ (.head _)) (fun c hc ns e n hn => by
+            have hm : start.now n ∈ (Work.script start outs cs ms).variables := List.mem_map_of_mem (List.mem_flatMap.2 ⟨c, hc, by rw [e]; exact hn⟩)
+            exact Steady.outside (hb _ (.head _) _ (List.mem_append_right _ hm)).2.2 (hv _ (.head _) _ hm))).1 _ h3
+        obtain ⟨e, rfl, h7, h8, h9, h10⟩ := (back hX hf ha h5).1 _ rfl
+        -- after the script only what it leaves counts
+        have after : ∀ k, SameReads (H k) (!hidden ·) (e ++ its) (new ++ its') := by
+          intro k n hm
+          by_cases h4 : n ∈ outs.map (·.2)
+          · obtain ⟨rows, k1, k2⟩ := hl1.lookup (its' := its') h6 h4
+            have h5 := weaken h8 k n hm
+            refine ⟨fun M r => (h5.1 M r).trans ?_, fun M r => (h5.2 M r).trans ?_⟩
+            · rw [seen_table k2, seen_table k1]
+            · rw [content_lookup k2, content_lookup k1]
+          · have h5 : n ∉ e.map (·.1) := fun h5 => by
+              rw [h9, List.mem_reverse] at h5
+              obtain ⟨y, hy, rfl⟩ := List.mem_map.1 h5
+              have := (hX k).inside _ rfl y hy h4
+              simp only [this, Bool.not_true, Bool.false_eq_true] at hm
+            have h6 : n ∉ new.map (·.1) := by rw [hl.names]; exact h4
+            have a := fun M => seen_append_none (T := H k) (its := its) (m := M) h5
+            have b := fun M => seen_append_none (T := H k) (its := its') (m := M) h6
+            exact ⟨fun M r => ((a M).1 r).trans (((ha k n hm).1 M r).trans ((b M).1 r).symm), fun M r => ((a M).2 r).trans (((ha k n hm).2 M r).trans ((b M).2 r).symm)⟩
+        obtain ⟨r1, r2, r3⟩ := rest hn hb hf ⟨e, rfl, h10⟩ ⟨new, rfl, fun n h => (hX "").outs _ rfl n (by rw [← hl.names]; exact h)⟩
+        obtain ⟨a, b⟩ := ih he (fun y hy => hx y (.tail _ hy)) (fun y hy => h1 y (.tail _ hy)) (fun y hy => hv y (.tail _ hy)) r1 r2 r3 after
+        rw [List.flatMap_cons]
+        exact ⟨fun i' e => let ⟨i, h11, h12⟩ := a i' e; ⟨i, nodesAt_append h7 h11, h12⟩, fun e he => let ⟨e, h11⟩ := b e he; ⟨e, nodesAt_append h7 h11⟩⟩
+  | @scriptErr its' start outs run st e _ h2 =>
+    intro xs its he hx h1 hv hn hb hf ha
+    cases xs with
+    | nil => exact he.elim
+    | cons x xs =>
+      obtain ⟨names, beside, ns, w⟩ := x
+      cases w with
+      | query => exact he.1.elim
+      | script start' outs' cs ms =>
+        obtain ⟨⟨rfl, rfl, hR⟩, he⟩ := he
+        have hX := hx _ (.head _)
+        obtain ⟨st1, h3, h4⟩ := hR _ _ h2
+        obtain ⟨e2, h5⟩ := (Turned.at (its := its') hP (fun k => (hX k).turned) (fun n hn => List.lookup_eq_none_iff.2 fun p hp => bne_iff_ne.2 fun e =>
+            ((List.mem_append.1 hn).elim (fun h => (hf n (by rw [List.flatMap_cons]; exact List.mem_append_left _ h)).2)
+              (fun h => (hb _ (.head _) n (List.mem_append_left _ h)).2.2)) (by rw [show n = p.1 from e]; exact List.mem_map_of_mem hp))
+          (h1 _ (.head _)) (fun c hc ns e n hn => by
+            have hm : start.now n ∈ (Work.script start outs cs ms).variables := List.mem_map_of_mem (List.mem_flatMap.2 ⟨c, hc, by rw [e]; exact hn⟩)
+            exact Steady.outside (hb _ (.head _) _ (List.mem_append_right _ hm)).2.2 (hv _ (.head _) _ hm))).2 _ _ h3
+        rw [List.flatMap_cons]
+        exact ⟨fun _ e => (by cases e), fun _ _ => ⟨_, nodesAt_fail ((back hX hf ha h5).2 _ rfl)⟩⟩
+
+/-- **What the statements permit while the outside changes, the nodes permit.** The other direction is not claimed.
+
+題名: 文ごとに、その時点の外のテーブルの内容を見つける、問い合わせとスクリプトの実行に許される結果は、直したノードにも許される
+
+どのエラーが起きるかは、比べない。
+
+変数:
+* `H` — 文の名前ごとの、その見つける外のテーブルの内容
+* `M` — 名前ごとの、関数の意味
+* `hidden` — スクリプトの途中の名前
+* `ps` — ノードごとの、すること
+* `xs` — ノードごとの、送る文と、それを直したノード
+* `target` — 対象の名前 -/
+theorem parts_nodes (hP : ∀ n, Helpers (M n)) {ps : List Part} {xs : List NodeWork} (he : Core.Each (fun p x => p.Within M x.work) ps xs)
+    (hx : ∀ x ∈ xs, ∀ k, x.Apart (H k) hidden) (h1 : ∀ x ∈ xs, OneMoment H x.nodes)
+    (hv : ∀ x ∈ xs, ∀ n ∈ x.work.variables, n ∉ xs.flatMap (·.names) ∧ ∀ k k' r, H k n r ↔ H k' n r) (hn : (xs.flatMap (·.names)).Nodup)
+    (hb : ∀ x ∈ xs, ∀ n ∈ x.beside, n ∉ xs.flatMap (·.names)) {target : String} (ht : hidden target = false) (hw : hidden Core.workName = false) :
+    (∀ rows, Parts.LeavesAt H M ps target (.ok rows) → Pipeline.EvAt H M (xs.flatMap (·.nodes)) target (.ok rows)) ∧
+    ∀ e, Parts.LeavesAt H M ps target (.error e) → ∃ e, Pipeline.EvAt H M (xs.flatMap (·.nodes)) target (.error e) := by
+  have go := fun {res} (h : Parts.EvAt H M [] ps res) => parts_nodes_from hP hw h (its := []) he hx h1 (fun x h n hm => (hv x h n hm).2) hn
+    (fun x h n hm => ⟨(List.mem_append.1 hm).elim (hb x h n) fun hm => (hv x h n hm).1, nofun, nofun⟩) (fun _ _ => ⟨nofun, nofun⟩) (fun _ _ _ => ⟨fun _ _ => .rfl, fun _ _ => .rfl⟩)
+  have ht : (!hidden target) = true := by rw [ht]; rfl
+  refine ⟨fun rows h => ?_, fun e h => ?_⟩
+  · cases h with
+    | content h1 h2 => exact let ⟨_, h3, h4⟩ := (go h1).1 _ rfl; .content h3 (((h4 target target ht).2 _ _).2 h2)
+  · cases h with
+    | content h1 h2 => exact let ⟨_, h3, h4⟩ := (go h1).1 _ rfl; ⟨e, .content h3 (((h4 target target ht).2 _ _).2 h2)⟩
+    | fail h1 => exact let ⟨e, h3⟩ := (go h1).2 _ rfl; ⟨e, .fail h3⟩
+
 end Flowtract.GoogleSql.Tree
