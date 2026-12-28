@@ -1,0 +1,197 @@
+import Flowtract.GoogleSql.Tree.Script.Said.Follow
+import Flowtract.GoogleSql.Tree.Script.Said.Reader
+import Flowtract.GoogleSql.Tree.Script.Items
+
+/-!
+# Flowtract.Translate.Said.Candidate — the written script, put together from what was read
+
+`candidate` puts a `Reference.Code` together from the syntax tree of a script (`Prog Part`) and the statements that were read for its places. Nothing is proved of it and nothing rests on it: `Reference.follow` compares what it makes with the syntax tree and with
+what was read, and `Reference.follow_ok` says what follows from that. Where `candidate` puts something else together, the comparison fails.
+
+What the made script leaves open, because no statement was read for it: what stands in a part that always ends with RAISE, and the body of a FOR without rounds. A RETURN is a place that does nothing: what stood behind it is already in the branches that reach it
+(`Reference.Code.trail`).
+-/
+
+namespace Flowtract.Translate
+
+open Flowtract.GoogleSql.Tree
+open Flowtract.GoogleSql.Tree.Reference (Code Rows orElse oneOf need own putsOf laysB picksB shutB)
+open Flowtract.GoogleSql.Tree.Control (Flow Prog Loop)
+
+deriving instance DecidableEq for Cell, ProcParam, ProcCall, Execute, Shape, Part
+
+/-- 意味: 組み立ての途中の部分。
+
+* `code` — 書かれた部分
+* `declared` — 変数を宣言する文
+* `subject` — `CASE x` の `x` の計算
+* `begins` — トランザクションの始まり -/
+inductive Piece where
+  | code (c : Code)
+  | declared (ns : List String) (c : Code)
+  | subject (n : String) (e : Expr)
+  | begins
+
+/-- 意味: 部分を、後のものから並べたものを、順に続けたもの。 -/
+def joinPieces : List Piece → Code := fun ps => go (ps.reverse.map fun
+  | .code c | .declared _ c => c
+  | .subject .. | .begins => .skip)
+where
+  go : List Code → Code
+    | [] => .skip
+    | [c] => c
+    | c :: cs => .seq c (go cs)
+
+/-- 意味: 変数 `ns` の終わりで、宣言からここまでを 1 つのブロックにしたもの。宣言がここに無ければ、そのまま。`body` は、宣言より後の部分。 -/
+def closePieces : List String → List Piece → List Piece → Option (List Piece)
+  | [], body, ps => some (.code (.block (joinPieces body)) :: ps)
+  | _, _, [] => none
+  | ns, body, p :: ps => match p with
+    | .subject n e => if ns = [n] then some (.code (.hold n e (joinPieces body)) :: ps) else none
+    | .declared ms _ => closePieces (ns.filter (!ms.contains ·)) (body ++ [p]) ps
+    | .code _ => closePieces ns (body ++ [p]) ps
+    | .begins => none
+
+/-- 意味: トランザクションの始まりからここまでを、1 つの部分にしたもの。 -/
+def commitPieces : List Piece → List Piece → Option (List Piece)
+  | _, [] => none
+  | body, .begins :: ps => some (.code (.seq .start (.seq (joinPieces body) .commit)) :: ps)
+  | body, p :: ps => commitPieces (body ++ [p]) ps
+
+/-- 意味: 式が、型の長さか桁数の制限を値に当てはめるものなら、その制限と、制限の前の値の式。 -/
+def limitOf : Expr → Option (GoogleSql.Core.Conv × Expr)
+  | .call f t (.cast _ e false :: ns) =>
+    let sizes := ns.filterMap fun | .lit _ (.int i) _ _ => some i.toNat | _ => none
+    let conv : Option GoogleSql.Core.Conv := match sizes with
+      | [n] => if f.name = typeLengthName then (match t.sql? with
+          | some .string => some (.limited .chars false n 0)
+          | some .bytes => some (.limited .octets false n 0)
+          | _ => none) else if f.name = typeDigitsName then digits t n 0 else none
+      | [n, s] => if f.name = typeDigitsName then digits t n s else none
+      | _ => none
+    conv.map (·, e)
+  | _ => none
+where
+  digits (t : Ty) (n s : Nat) : Option GoogleSql.Core.Conv :=
+    [false, true].findSome? fun b => if t.sql? = some (GoogleSql.Core.TypeLimit.digits b).type then some (.limited (.digits b) false n s) else none
+
+/-- 意味: 変数ごとの、値に当てはめる制限。最初に見つかったもの。 -/
+def limitsIn (r : Flow (Reading Part)) : List (String × GoogleSql.Core.Conv) :=
+  r.every.filterMap fun x => (putsOf x.stmt).bind fun y => (limitOf y.2.2).map fun l => (y.1, l.1)
+
+/-- 意味: 検査（ASSERT）でないこと。 -/
+def changes : Command → Bool
+  | .assert _ => false
+  | _ => true
+
+/-- 意味: 文の場所のために読んだ文から、書かれた文だけを取り出したもの。前と後の検査を除く。 -/
+def writtenOf (cs : List Command) : Except String (List Command) :=
+  match cs with
+  | [c] => .ok [c]
+  | cs =>
+    let inner := ((cs.dropWhile (!changes ·)).reverse.dropWhile (!changes ·)).reverse
+    if inner.isEmpty then .error "several ASSERTs for one statement"
+    else if inner.all changes then .ok inner else .error "a check between two parts of one statement"
+
+/-- 意味: 書かれたスクリプト `p` と、その場所ごとに読んだものから、書かれた部分を組み立てたもの。`ps` は、ここまでの部分を、後のものから並べたもの。`qs` は、FOR の場所の問い合わせ。`limits` は、変数の制限。 -/
+def pieces (qs : Part → Option Stmt) (limits : List (String × GoogleSql.Core.Conv)) : Prog Part → List Piece → Flow (Reading Part) → Except String (List Piece × Flow (Reading Part))
+  | .done, ps, r => .ok (ps, r)
+  | .raise _ p, ps, r => match r with
+    | .raise _ r => pieces qs limits p (.code (.raise none) :: ps) r
+    | _ => .error "no RAISE was read where one is written"
+  | .ifs _ _ _ yes no p, ps, r => match r with
+    | .ifs x _ _ u v r => do
+      let c ← if shutB u then .ok (.raise none) else (pieces qs limits yes [] u).map fun y => joinPieces y.1
+      let d ← if shutB v then .ok (.raise none) else (pieces qs limits no [] v).map fun y => joinPieces y.1
+      pieces qs limits p (.code (.ifs x.cond c d) :: ps) r
+    | _ => .error "no branch was read where one is written"
+  | .guarded b _ _ p, ps, r => match r with
+    | .guarded u _ _ r => do
+      let c ← (pieces qs limits b [] u).map fun y => joinPieces y.1
+      pieces qs limits p (.code (.guarded c (.raise none)) :: ps) r
+    | _ => .error "no handler was read where one is written"
+  | .each rows b p, ps, r => do
+    let round (_ : Part) (r : Flow (Reading Part)) : Except String (Code × Flow (Reading Part)) := do
+      let (_, r) ← oneOf r
+      let y ← pieces qs limits b [] r
+      .ok (joinPieces y.1, y.2)
+    match rows with
+    | [] => .error "a FOR without a row"
+    | a :: more => do
+      let (c, r) ← round a r
+      let r ← more.foldlM (fun r a => (round a r).map (·.2)) r
+      let q ← orElse "FOR: the query is not known" (qs a)
+      let name := match a.shape with | .row n .. => n | _ => ""
+      pieces qs limits p (.code (.each name (.query q (q.scan matches .orderBy ..)) c) :: ps) r
+  | .loop k d a b p, ps, r => do
+    let (c, r) ← pieces qs limits a [] r
+    match r with
+    | .ifs x _ _ u v r => do
+      let e ← if k = 0 then .ok .skip else (pieces qs limits b [] (if d.want then v else u)).map fun y => joinPieces y.1
+      let code : Code := if !d.want then .whilst x.cond e
+        else if d.out.shape matches .leave then .loop (.seq (joinPieces c) (.seq (.ifs x.cond .leave .skip) e))
+        else .repeats (joinPieces c) x.cond
+      pieces qs limits p (.code code :: ps) r
+    | _ => .error "no condition was read where a loop is written"
+  | .stmt a p, ps, r => do
+    let one : Except String (Reading Part × Flow (Reading Part)) := oneOf r
+    let on (c : Piece) (r : Flow (Reading Part)) := pieces qs limits p (c :: ps) r
+    match a.shape with
+    | .leave | .region => on (.code .skip) r
+    | .close ns => match (if ns.isEmpty then none else closePieces ns [] ps) with
+      | some ps' => pieces qs limits p (match ps' with | c :: ps'' => .code .skip :: c :: ps'' | [] => []) r
+      | none => on (.code .skip) r
+    | .declare ns type value => do
+      let (x, _) ← one
+      let (n, u, e) ← orElse "DECLARE: what was read gives a variable no value" (putsOf x.stmt)
+      let l := (limits.lookup n).getD .keep
+      let e := match limitOf e with | some (_, e) => e | none => e
+      let r ← ns.foldlM (fun r _ => (oneOf r).map (·.2)) r
+      on (.declared ns (.declare ns (type.map fun _ => u) l (value.map fun _ => e))) r
+    | .set .. => do
+      let (x, r) ← one
+      let (n, _, e) ← orElse "SET: what was read gives a variable no value" (putsOf x.stmt)
+      on (.code (.set n (match limitOf e with | some (_, e) => e | none => e))) r
+    | .fields ns _ => do
+      let (x, r) ← one
+      match x.stmt with
+      | .set z => match laysB z, picksB z with
+        | some ls, _ => on (.code (.fields ns (.makeStruct (.struct []) (ls.map (·.written))))) r
+        | none, some (e, _, _) => on (.code (.fields ns e)) r
+        | none, none => .error "SET of several variables, in a form that is not covered"
+      | _ => .error "SET of several variables: no assignment was read"
+    | .subject _ => do
+      let (x, r) ← one
+      let (n, _, e) ← orElse "CASE x: what was read gives a variable no value" (putsOf x.stmt)
+      on (.subject n e) r
+    | .statement _ | .change => do
+      let xs := (own a r).1
+      let r := (own a r).2
+      let cs : List Command := xs.filterMap fun x => match x.stmt with | .other c => some c | _ => none
+      if cs.isEmpty then on (.code (.passed "statement" (toString a.span.1))) r else on (.code (.tables (← writtenOf cs))) r
+    | .unturned name _ => do
+      let q ← orElse "FOR: the query is not known" (qs a)
+      on (.code (.each name (.query q (q.scan matches .orderBy ..)) .skip)) (own a r).2
+    | .transaction true _ => on .begins r
+    | .transaction false none => match commitPieces [] ps with
+      | some ps => pieces qs limits p ps r
+      | none => .error "COMMIT without BEGIN TRANSACTION"
+    | .transaction false (some _) => .error "ROLLBACK"
+    | .routine _ => .error "CREATE FUNCTION"
+    | .execute _ => .error "EXECUTE IMMEDIATE"
+    | .call _ | .back _ => .error "CALL"
+    | .outside .. => .error "CALL by a contract"
+    | .zone _ => .error "SET @@time_zone"
+    | .defined _ => .error "CREATE PROCEDURE"
+    | .tableFunction .. => .error "CREATE TABLE FUNCTION"
+    | .other arm => .error ("a statement of the kind " ++ arm)
+    | .test .. | .turn _ | .row .. => .error "a condition where a statement is written"
+
+/-- 意味: 書かれたスクリプト全体を組み立てたもの。 -/
+def candidate (qs : Part → Option Stmt) (p : Prog Part) (r : Flow (Reading Part)) : Except String Code := do
+  let (ps, r') ← pieces qs (limitsIn r) p [] r
+  match r' with
+  | .done => .ok (joinPieces ps)
+  | _ => .error "statements that were read for no place"
+
+end Flowtract.Translate
