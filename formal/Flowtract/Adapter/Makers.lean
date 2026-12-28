@@ -300,15 +300,22 @@ def makesSurely (o : Made) (g : List (List Word)) : Bool := match g.dropWhile is
   | ws :: r => createsNow o ws && r.all (!makesIn o ·)
   | [] => false
 
-/-- 意味: 文が、後の文を動かさないことのありうるものであること。分岐、繰り返し、`BEGIN`、ラベルの付いたもので始まる文と、手続きに関わる文。 -/
+/-- 意味: 文が、後の文を動かさないことのありうるものであること。分岐、繰り返し、`BEGIN`、ラベルの付いたもので始まる文。手続きの本体は `bodyDepth` が数える。 -/
 def mayTurn (g : List (List Word)) : Bool := g.any fun ws =>
-  ws.any (·.is "procedure") || (match ws with
-    | w :: r => ["if", "while", "loop", "for", "repeat", "case", "begin", "return", "leave", "break", "continue", "iterate"].any (w.is ·) || r.head? == some (.sign ':')
-    | [] => false)
+  match ws with
+  | w :: r => ["if", "while", "loop", "for", "repeat", "case", "begin", "return", "leave", "break", "continue", "iterate"].any (w.is ·) || r.head? == some (.sign ':')
+  | [] => false
 
-/-- 意味: 文の並び `l` の後に、`o` が、そこで作られたものとして在ること。`o` を作る文があり、その前に、後の文を動かさないことのありうる文が無く、その後に、`o` を作るか、変えるか、消しうる文が無い。 -/
+/-- 意味: 深さ `d` の所の文 `g` の後の、開いたままの手続きの本体の深さ。0 なら本体の外。`bodiesIn` と同じに数える。 -/
+def depthStep (d : Nat) (g : List (List Word)) : Nat :=
+  if d = 0 then if g.any (·.any (·.is "procedure")) then openBlocks 0 ((g.headD []).dropWhile (!·.is "begin")) else 0 else openBlocks d (g.headD [])
+
+/-- 意味: 文の並びの後の、開いたままの手続きの本体の深さ。 -/
+def bodyDepth (l : List (List (List Word))) : Nat := l.foldl depthStep 0
+
+/-- 意味: 文の並び `l` の後に、`o` が、そこで作られたものとして在ること。`o` を作る文があり、手続きの本体の中でなく、その前に、後の文を動かさないことのありうる文が無く、その後に、`o` を作るか、変えるか、消しうる文が無い。 -/
 def Settled (o : Made) (l : List (List (List Word))) : Prop :=
-  ∃ c g d, l = c ++ g :: d ∧ makesSurely o g = true ∧ (∀ k ∈ c, mayTurn k = false) ∧ ∀ k ∈ d, ∀ ws ∈ k, ¬MadeIn o ws
+  ∃ c g d, l = c ++ g :: d ∧ makesSurely o g = true ∧ (∀ k ∈ c, mayTurn k = false) ∧ bodyDepth c = 0 ∧ ∀ k ∈ d, ∀ ws ∈ k, ¬MadeIn o ws
 
 /-- 意味: 名前 `o` のものを、ノードが、どの種類の実行でも作ること。ツールが定義するもの（dbt の `functions`）か、作成、全件更新、増分更新のそれぞれで送る文の後に、`Settled` であるもの。 -/
 def RawNode.Leaves (n : RawNode) (o : Made) : Prop := (∃ f ∈ n.defined, o.spelt f = true) ∨ ∀ path, Settled o (n.sends path)
@@ -570,48 +577,50 @@ theorem inOrder_split {α : Type} {made used : α → Bool} {g : α} {b : List �
       · simpa using hc
       · exact inOrder_split hg h x hx
 
-/-- 意味: `Settled` を、文を順に見て決める。組は、後の文を動かさないことのありうる文を見たことと、いまの所で `Settled` であること。 -/
-def settleStep (o : Made) (s : Bool × Bool) (g : List (List Word)) : Bool × Bool := (s.1 || mayTurn g, if g.any (makesIn o) then makesSurely o g && !s.1 else s.2)
+/-- 意味: `Settled` を、文を順に見て決める。組は、後の文を動かさないことのありうる文を見たことと、いまの所で `Settled` であることと、手続きの本体の深さ。 -/
+def settleStep (o : Made) (s : Bool × Bool × Nat) (g : List (List Word)) : Bool × Bool × Nat :=
+  (s.1 || mayTurn g, if g.any (makesIn o) then makesSurely o g && (!s.1 && s.2.2 == 0) else s.2.1, depthStep s.2.2 g)
 
 /-- 意味: `Settled` の判定。 -/
-def isSettled (o : Made) (l : List (List (List Word))) : Bool := (l.foldl (settleStep o) (false, false)).2
+def isSettled (o : Made) (l : List (List (List Word))) : Bool := (l.foldl (settleStep o) (false, false, 0)).2.1
 
 /-- 意味: `used` を満たすどの文の前でも、`Settled` であること。 -/
-def readyFor (o : Made) (used : List (List Word) → Bool) : Bool × Bool → List (List (List Word)) → Bool
+def readyFor (o : Made) (used : List (List Word) → Bool) : Bool × Bool × Nat → List (List (List Word)) → Bool
   | _, [] => true
-  | s, g :: r => (!used g || s.2) && readyFor o used (settleStep o s g) r
+  | s, g :: r => (!used g || s.2.1) && readyFor o used (settleStep o s g) r
 
 theorem isSettled_sound {o : Made} {l : List (List (List Word))} (h : isSettled o l = true) : Settled o l := by
-  have key : ∀ r : List (List (List Word)), ((r.reverse.foldl (settleStep o) (false, false)).1 = false → ∀ k ∈ r.reverse, mayTurn k = false) ∧
-      ((r.reverse.foldl (settleStep o) (false, false)).2 = true → Settled o r.reverse) := by
+  have key : ∀ r : List (List (List Word)), ((r.reverse.foldl (settleStep o) (false, false, 0)).1 = false → ∀ k ∈ r.reverse, mayTurn k = false) ∧
+      ((r.reverse.foldl (settleStep o) (false, false, 0)).2.1 = true → Settled o r.reverse) ∧ (r.reverse.foldl (settleStep o) (false, false, 0)).2.2 = bodyDepth r.reverse := by
     intro r
     induction r with
-    | nil => exact ⟨fun _ _ h => (by simp at h), fun h => (by simp at h)⟩
+    | nil => exact ⟨fun _ _ h => (by simp at h), fun h => (by simp at h), rfl⟩
     | cons g r ih =>
       rw [List.reverse_cons, List.foldl_append]
-      generalize r.reverse.foldl (settleStep o) (false, false) = s at ih
+      generalize r.reverse.foldl (settleStep o) (false, false, 0) = s at ih
       simp only [List.foldl_cons, List.foldl_nil, settleStep]
-      refine ⟨fun h k hk => ?_, fun h => ?_⟩
+      refine ⟨fun h k hk => ?_, fun h => ?_, by rw [ih.2.2, bodyDepth, bodyDepth, List.foldl_append]; rfl⟩
       · obtain ⟨h1, h2⟩ := Bool.or_eq_false_iff.1 h
         rcases List.mem_append.1 hk with hk | hk
         · exact ih.1 h1 k hk
         · rw [List.mem_singleton.1 hk]; exact h2
       · split at h
         · obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
-          exact ⟨_, g, [], rfl, h1, ih.1 (by simpa using h2), fun _ hk => (by simp at hk)⟩
+          obtain ⟨h2, h3⟩ := Bool.and_eq_true_iff.1 h2
+          exact ⟨_, g, [], rfl, h1, ih.1 (by simpa using h2), by rw [← ih.2.2]; exact beq_iff_eq.1 h3, fun _ hk => (by simp at hk)⟩
         · rename_i hn
-          obtain ⟨c, e, d, hl, h1, h2, h3⟩ := ih.2 h
-          refine ⟨c, e, d ++ [g], by rw [hl]; simp, h1, h2, fun k hk ws hw hm => ?_⟩
+          obtain ⟨c, e, d, hl, h1, h2, hb, h3⟩ := ih.2.1 h
+          refine ⟨c, e, d ++ [g], by rw [hl]; simp, h1, h2, hb, fun k hk ws hw hm => ?_⟩
           rcases List.mem_append.1 hk with hk | hk
           · exact h3 k hk ws hw hm
           · obtain rfl := List.mem_singleton.1 hk
             exact hn (List.any_eq_true.2 ⟨ws, hw, (makesIn_of hm).1⟩)
-  have := (key l.reverse).2
+  have := (key l.reverse).2.1
   rw [List.reverse_reverse] at this
   exact this h
 
 theorem readyFor_sound {o : Made} {used : List (List Word) → Bool} {h : List (List Word)} {b : List (List (List Word))} (hu : used h = true) :
-    ∀ {a : List (List (List Word))} {s : Bool × Bool}, readyFor o used s (a ++ h :: b) = true → (a.foldl (settleStep o) s).2 = true
+    ∀ {a : List (List (List Word))} {s : Bool × Bool × Nat}, readyFor o used s (a ++ h :: b) = true → (a.foldl (settleStep o) s).2.1 = true
   | [], s, hr => by
     simp only [List.nil_append, readyFor, hu, Bool.not_true, Bool.false_or, Bool.and_eq_true] at hr
     exact hr.1
@@ -666,7 +675,7 @@ def Index.madeFirst {ms : List Maker} (m : Index ms) (n : RawNode) (known own : 
   let names := usesOfTexts n.callers
   let sent := n.ownTexts.flatMap fun t => ({ name := n.origin, texts := [t] } : Writer).sent
   paths.any (·.any made) && x.lists.all (fun ws => !makesIn o ws || sent.contains ws) && ps.all (fun p => paths.any (·.any (used p)) || (names.contains p && !known.contains p)) &&
-    paths.all (inOrder made fun g => ps.any (used · g)) && paths.all (readyFor o (fun g => ps.any (used · g)) (false, false))
+    paths.all (inOrder made fun g => ps.any (used · g)) && paths.all (readyFor o (fun g => ps.any (used · g)) (false, false, 0))
 
 theorem anyPlace_split {f : List Word → Word → List Word → Bool} : ∀ {b ws : List Word}, anyPlace f b ws = true → ∃ a w c, ws = a ++ w :: c ∧ f (a.reverse ++ b) w c = true
   | _, [], h => by simp [anyPlace] at h
