@@ -78,13 +78,13 @@ theorem withRef_off {N : String → Prop} (h : Head) {n : String} {x x' : Ctx} (
   exact .of rfl (key hx) (key hx.symm)
 
 /-- None of the names `N` is used. -/
-def Clear (N : String → Prop) (us : List Use) : Prop := ∀ n, .name n ∈ us → ¬ N n
+def Clear (N : String → Prop) (us : List Dep) : Prop := ∀ n, .name n ∈ us → ¬ N n
 
 variable {N : String → Prop}
 
-theorem Clear.left {us vs : List Use} (h : Clear N (us ++ vs)) : Clear N us := fun n hn => h n (List.mem_append_left _ hn)
-theorem Clear.right {us vs : List Use} (h : Clear N (us ++ vs)) : Clear N vs := fun n hn => h n (List.mem_append_right _ hn)
-theorem Clear.tail {u : Use} {us : List Use} (h : Clear N (u :: us)) : Clear N us := fun n hn => h n (List.mem_cons_of_mem _ hn)
+theorem Clear.left {us vs : List Dep} (h : Clear N (us ++ vs)) : Clear N us := fun n hn => h n (List.mem_append_left _ hn)
+theorem Clear.right {us vs : List Dep} (h : Clear N (us ++ vs)) : Clear N vs := fun n hn => h n (List.mem_append_right _ hn)
+theorem Clear.tail {u : Dep} {us : List Dep} (h : Clear N (u :: us)) : Clear N us := fun n hn => h n (List.mem_cons_of_mem _ hn)
 
 mutual
 theorem Expr.off : ∀ (a : Expr) {x x' : Ctx}, Clear N a.uses → Ctx.Off M N x x' → Expr.Same M x x' a a
@@ -192,16 +192,17 @@ inductive Lonely.Ev (M : Meaning) (x : Ctx) (o : Asn) (a : Scan) (on : Expr) : L
   | err {r rs e} : r ∈ rs → Item.Ev M x o a (.error e) → Lonely.Ev M x o a on rs (.error e)
   | onErr {r rs as e} : r ∈ rs → Item.Ev M x o a (.ok as) → Keep.Ev M x o (some on) (as.map (·.with r)) (.error e) → Lonely.Ev M x o a on rs (.error e)
 
-/-- **A join in which the item `b` is computed again for every row of the item `a`.** The rows of `b` that no row of `a` matches come from an evaluation of their own.
+/-- **A join in which the item `b` is computed again for every row of the item `a`.** The rows of `b` that no row of `a` matches come from an evaluation of their own;
+it may fail where `a` has no row, too.
 
 意味: 項目 `a` の行ごとに項目 `b` を計算し直す結合に許される結果。`keepA` と `keepB` は、相手の無い行を残すかどうか。 -/
 inductive Again.Ev (M : Meaning) (x : Ctx) (o : Asn) (h : Head) (a b : Scan) (on : Expr) (keepA keepB : Bool) : Except Err (List Asn) → Prop
   | rows {as l bs u l'} : Item.Ev M x o a (.ok as) → Driven.Ev M x o b on keepA as (.ok l) →
-      (if keepB then Item.Ev M x o b (.ok bs) ∧ Lonely.Ev M x o a on bs (.ok u) else u = []) → l'.Perm ((l ++ u).map (Asn.only h.ids)) →
+      Item.Ev M x o b (.ok bs) → (if keepB then Lonely.Ev M x o a on bs (.ok u) else u = []) → l'.Perm ((l ++ u).map (Asn.only h.ids)) →
       Again.Ev M x o h a b on keepA keepB (.ok l')
   | itemErr {e} : Item.Ev M x o a (.error e) → Again.Ev M x o h a b on keepA keepB (.error e)
   | drivenErr {as e} : Item.Ev M x o a (.ok as) → Driven.Ev M x o b on keepA as (.error e) → Again.Ev M x o h a b on keepA keepB (.error e)
-  | restErr {e} : keepB = true → Item.Ev M x o b (.error e) → Again.Ev M x o h a b on keepA keepB (.error e)
+  | restErr {e} : Item.Ev M x o b (.error e) → Again.Ev M x o h a b on keepA keepB (.error e)
   | lonelyErr {bs e} : keepB = true → Item.Ev M x o b (.ok bs) → Lonely.Ev M x o a on bs (.error e) → Again.Ev M x o h a b on keepA keepB (.error e)
 
 /-! ## The scan that is written -/
@@ -710,11 +711,32 @@ theorem lonelyScan_error (hp : Placed M x y o a na b nb on v) {bs : List Asn} {f
 theorem lonelyScan_item (hp : Placed M x y o a na b nb on v) {f : Col} {e : Err} (h1 : Item.Ev M x o b (.error e)) : Scan.Ev M y o (lonelyScan a na b nb on f) (.error e) :=
   .input (List.mem_singleton.2 rfl) (.input (List.mem_singleton.2 rfl) (.input (List.mem_singleton.2 rfl) (hp.right h1)))
 
+theorem idleScan_ok (hp : Placed M x y o a na b nb on v) {bs : List Asn} (h1 : Item.Ev M x o b (.ok bs)) : Scan.Ev M y o (idleScan a b nb) (.ok []) := by
+  have hn : ∀ l : List Asn, Keep.Ev M y o (some no) l (.ok []) := fun l => by
+    induction l with
+    | nil => exact .nil
+    | cons r l ih => exact .no (.lit rfl) (by decide) ih
+  exact .project (.filter (hp.right h1) (hn _) (.of_eq rfl)) .nil (.of_eq rfl)
+
+/-- The rows of `b` without a partner, kept or not. -/
+theorem rest_ok (hp : Placed M x y o a na b nb on v) {keep : Bool} {bs u : List Asn} {f : Col} (hf : f.id = v.id) (ht : f.type = boolT) (h1 : Item.Ev M x o b (.ok bs))
+    (h2 : if keep then Lonely.Ev M x o a on bs (.ok u) else u = []) : ∃ L : List (Vals (a.head.ids ++ b.head.ids)), u = L.map (·.row) ∧
+      Scan.Ev M y o (if keep then lonelyScan a na b nb on f else idleScan a b nb) (.ok u) := by
+  cases keep with
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte] at h2
+    subst h2
+    exact ⟨[], rfl, idleScan_ok hp h1⟩
+  | true => exact lonelyScan_ok hp hf ht h1 h2
+
+theorem idleScan_item (hp : Placed M x y o a na b nb on v) {e : Err} (h1 : Item.Ev M x o b (.error e)) : Scan.Ev M y o (idleScan a b nb) (.error e) :=
+  .input (List.mem_singleton.2 rfl) (.input (List.mem_singleton.2 rfl) (hp.right h1))
+
 end
 
 /-! ## The whole -/
 
-theorem longest_le {n : String} : ∀ {us : List Use}, .name n ∈ us → n.length ≤ longest us
+theorem longest_le {n : String} : ∀ {us : List Dep}, .name n ∈ us → n.length ≤ longest us
   | [], h => by cases h
   | u :: us, h => by
     rcases List.mem_cons.1 h with rfl | h
@@ -722,13 +744,13 @@ theorem longest_le {n : String} : ∀ {us : List Use}, .name n ∈ us → n.leng
     · have := longest_le h
       cases u <;> simp only [longest] <;> omega
 
-theorem longer_clear (us : List Use) (s : String) : Clear (· = longerName us ++ s) us := by
+theorem longer_clear (us : List Dep) (s : String) : Clear (· = longerName us ++ s) us := by
   rintro n hn rfl
   have := longest_le hn
   simp only [longerName, String.length_append, String.length_ofList, List.length_replicate] at this
   omega
 
-theorem Clear.or {N N' : String → Prop} {us : List Use} (h : Clear N us) (h' : Clear N' us) : Clear (fun n => N n ∨ N' n) us := fun n hn => fun | .inl e => h n hn e | .inr e => h' n hn e
+theorem Clear.or {N N' : String → Prop} {us : List Dep} (h : Clear N us) (h' : Clear N' us) : Clear (fun n => N n ∨ N' n) us := fun n hn => fun | .inl e => h n hn e | .inr e => h' n hn e
 
 theorem Ctx.Off.trans_add {N : String → Prop} {x x' : Ctx} (h : Ctx.Off M N x x') {n : String} (hn : N n) (s : Scan) (o : Asn) : Ctx.Off M N x (x'.add n s o) := by
   refine ⟨h.1, fun m hm => ?_⟩
@@ -802,32 +824,19 @@ theorem againScan_all (hf : againFits h a b on = true) (ho : ∀ c ∈ on.around
   have hi : (kept all.all).map (·.id) = a.head.ids ++ b.head.ids := append_ids a.head b.head
   unfold againScan
   cases hv with
-  | rows h3 h4 h5 h6 =>
+  | rows h3 h4 h8 h5 h6 =>
     obtain ⟨L, rfl, h7⟩ := drivenScan_ok hp h3 h4
+    obtain ⟨U, rfl, h10⟩ := rest_ok hp (f := ⟨_, "$again", "partner", boolT⟩) rfl rfl h8 h5
+    refine shown_with (.unionAll (.cons h7 (by rw [hi]; exact rows_vals hp.ids L) (.cons h10 (by rw [hi]; exact rows_vals hp.ids U) .nil)) (.refl _)) (h6.trans (.of_eq ?_))
+    rw [show Head.ids _ = _ from append_ids a.head b.head, List.append_nil, List.map_append, List.map_append, List.map_append]
+    simp only [List.map_map]; rfl
+  | itemErr h3 => exact .withsErr (.input (List.mem_singleton.2 rfl) (.unionErr (.err (List.mem_cons_self ..) (drivenScan_item hp h3))))
+  | drivenErr h3 h4 => exact .withsErr (.input (List.mem_singleton.2 rfl) (.unionErr (.err (List.mem_cons_self ..) (drivenScan_error hp h3 h4))))
+  | restErr h4 =>
+    refine .withsErr (.input (List.mem_singleton.2 rfl) (.unionErr (.err (List.mem_cons_of_mem _ (List.mem_cons_self ..)) ?_)))
     cases keepB with
-    | false =>
-      cases (h5 : _ = [])
-      rw [List.append_nil] at h6
-      exact shown_with h7 h6
-    | true =>
-      obtain ⟨h8, h9⟩ := (h5 : _ ∧ _)
-      obtain ⟨U, rfl, h10⟩ := lonelyScan_ok hp (f := ⟨_, "$again", "partner", boolT⟩) rfl rfl h8 h9
-      refine shown_with (.unionAll (.cons h7 (by rw [hi]; exact rows_vals hp.ids L) (.cons h10 (by rw [hi]; exact rows_vals hp.ids U) .nil)) (.refl _)) (h6.trans (.of_eq ?_))
-      rw [show Head.ids _ = _ from append_ids a.head b.head, List.append_nil, List.map_append, List.map_append, List.map_append]
-      simp only [List.map_map]; rfl
-  | itemErr h3 =>
-    refine .withsErr (.input (List.mem_singleton.2 rfl) ?_)
-    cases keepB with
-    | false => exact drivenScan_item hp h3
-    | true => exact .unionErr (.err (List.mem_cons_self ..) (drivenScan_item hp h3))
-  | drivenErr h3 h4 =>
-    refine .withsErr (.input (List.mem_singleton.2 rfl) ?_)
-    cases keepB with
-    | false => exact drivenScan_error hp h3 h4
-    | true => exact .unionErr (.err (List.mem_cons_self ..) (drivenScan_error hp h3 h4))
-  | restErr h3 h4 =>
-    subst h3
-    exact .withsErr (.input (List.mem_singleton.2 rfl) (.unionErr (.err (List.mem_cons_of_mem _ (List.mem_cons_self ..)) (lonelyScan_item hp h4))))
+    | false => exact idleScan_item hp h4
+    | true => exact lonelyScan_item hp h4
   | lonelyErr h3 h4 h5 =>
     subst h3
     exact .withsErr (.input (List.mem_singleton.2 rfl) (.unionErr (.err (List.mem_cons_of_mem _ (List.mem_cons_self ..)) (lonelyScan_error hp h4 h5))))

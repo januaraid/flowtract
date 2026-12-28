@@ -6,7 +6,7 @@ import Flowtract.GoogleSql.Tree.Keys
 # Flowtract.GoogleSql.Tree.AgainPass — the joins of a statement with an item that may be computed again
 
 The analyzer's answer is read by rules (`Tree.Read`). Behind them this pass writes every join of which an item may give another result at every evaluation as
-`Tree.Again` does, inside `.keyed` beside the join as it was read. So the answer can still be written back: `Scan.asRead` undoes the pass (`asRead_again`), and what is
+`Tree.Again` does, inside `.keyed` beside the join as it was read. So the answer can still be written back: `Scan.original` undoes the pass (`original_again`), and what is
 proved of the reading of an answer holds with the pass, too. A join that cannot be written so is refused (`Scan.fixed`), never read as if its items were computed once.
 
 An UNNEST of an array that reads no column of the item before it is a join of that item with the elements, so it is treated in the same way.
@@ -171,169 +171,193 @@ end
 
 mutual
 /-- 意味: `Expr.again` を戻した式。 -/
-def Expr.asRead : Expr → Expr
+def Expr.original : Expr → Expr
   | .lit t l e i => .lit t l e i
   | .col c b => .col c b
-  | .call f t as => .call f t (Exprs.asRead as)
-  | .cast t a s => .cast t (a.asRead) s
-  | .makeStruct t as => .makeStruct t (Exprs.asRead as)
-  | .getField t a i => .getField t (a.asRead) i
-  | .withExpr t vs a b => .withExpr t vs a (b.asRead)
-  | .subquery t k ps none s => .subquery t k ps none (s.asRead)
-  | .subquery t k ps (some a) s => .subquery t k ps (some (a.asRead)) (s.asRead)
-def Exprs.asRead : List Expr → List Expr
+  | .call f t as => .call f t (Exprs.original as)
+  | .cast t a s => .cast t (a.original) s
+  | .makeStruct t as => .makeStruct t (Exprs.original as)
+  | .getField t a i => .getField t (a.original) i
+  | .withExpr t vs a b => .withExpr t vs a (b.original)
+  | .subquery t k ps none s => .subquery t k ps none (s.original)
+  | .subquery t k ps (some a) s => .subquery t k ps (some (a.original)) (s.original)
+def Exprs.original : List Expr → List Expr
   | [] => []
-  | a :: as => a.asRead :: Exprs.asRead as
-def Expr.asRead? : Option Expr → Option Expr
+  | a :: as => a.original :: Exprs.original as
+def Expr.original? : Option Expr → Option Expr
   | none => none
-  | some a => some (a.asRead)
-def Computed.asRead : List (Col × Expr) → List (Col × Expr)
+  | some a => some (a.original)
+def Computed.original : List (Col × Expr) → List (Col × Expr)
   | [] => []
-  | (c, a) :: as => (c, a.asRead) :: Computed.asRead as
-def Aggs.asRead : List (Col × Agg) → List (Col × Agg)
+  | (c, a) :: as => (c, a.original) :: Computed.original as
+def Aggs.original : List (Col × Agg) → List (Col × Agg)
   | [] => []
-  | (c, .mk f t as d n h o l) :: rest => (c, .mk f t (Exprs.asRead as) d n h o l) :: Aggs.asRead rest
-def Calls.asRead : List Agg → List Agg
+  | (c, .mk f t as d n h o l) :: rest => (c, .mk f t (Exprs.original as) d n h o l) :: Aggs.original rest
+def Calls.original : List Agg → List Agg
   | [] => []
-  | .mk f t as d n h o l :: rest => .mk f t (Exprs.asRead as) d n h o l :: Calls.asRead rest
-def Wins.asRead : List (Col × Win) → List (Col × Win)
+  | .mk f t as d n h o l :: rest => .mk f t (Exprs.original as) d n h o l :: Calls.original rest
+def Wins.original : List (Col × Win) → List (Col × Win)
   | [] => []
-  | (c, .mk f t as d n fr) :: rest => (c, .mk f t (Exprs.asRead as) d n fr) :: Wins.asRead rest
-def Groups.asRead : List WinGroup → List WinGroup
+  | (c, .mk f t as d n fr) :: rest => (c, .mk f t (Exprs.original as) d n fr) :: Wins.original rest
+def Groups.original : List WinGroup → List WinGroup
   | [] => []
-  | .mk p o fs :: rest => .mk p o (Wins.asRead fs) :: Groups.asRead rest
-def TvfArgs.asRead : List TvfArg → List TvfArg
+  | .mk p o fs :: rest => .mk p o (Wins.original fs) :: Groups.original rest
+def TvfArgs.original : List TvfArg → List TvfArg
   | [] => []
-  | .scalar e :: as => .scalar (e.asRead) :: TvfArgs.asRead as
-  | .relation s cs :: as => .relation (s.asRead) cs :: TvfArgs.asRead as
-  | .model n i :: as => .model n i :: TvfArgs.asRead as
-def Entries.asRead : List (String × Scan) → List (String × Scan)
+  | .scalar e :: as => .scalar (e.original) :: TvfArgs.original as
+  | .relation s cs :: as => .relation (s.original) cs :: TvfArgs.original as
+  | .model n i :: as => .model n i :: TvfArgs.original as
+def Entries.original : List (String × Scan) → List (String × Scan)
   | [] => []
-  | (n, s) :: es => (n, s.asRead) :: Entries.asRead es
-def Inputs.asRead : List (Scan × List Col) → List (Scan × List Col)
+  | (n, s) :: es => (n, s.original) :: Entries.original es
+def Inputs.original : List (Scan × List Col) → List (Scan × List Col)
   | [] => []
-  | (s, cs) :: is => (s.asRead, cs) :: Inputs.asRead is
+  | (s, cs) :: is => (s.original, cs) :: Inputs.original is
 /-- 意味: `Scan.again` を戻した、解析器の答えから読んだとおりの走査。 -/
-def Scan.asRead : Scan → Scan
+def Scan.original : Scan → Scan
   | .singleRow h => .singleRow h
   | .table h n a is => .table h n a is
-  | .filter h i p => .filter h (i.asRead) (p.asRead)
-  | .project h cs i => .project h (Computed.asRead cs) (i.asRead)
-  | .join h k l r on u => .join h k l.asRead r.asRead (Expr.asRead? on) u
-  | .aggregate h i ks as => .aggregate h (i.asRead) (Computed.asRead ks) (Aggs.asRead as)
-  | .grouping h i ks as gs cs b => .grouping h i ks as gs cs (b.asRead)
-  | .keyed h s b => if h.isMarked then s else .keyed h s b.asRead
-  | .analytic h i gs => .analytic h (i.asRead) (Groups.asRead gs)
-  | .setOp h k is => .setOp h k (Inputs.asRead is)
-  | .array h none as es off on out => .array h none (Exprs.asRead as) es off (Expr.asRead? on) out
-  | .array h (some i) as es off on out => .array h (some i.asRead) (Exprs.asRead as) es off (Expr.asRead? on) out
-  | .withs h es q => .withs h (Entries.asRead es) q.asRead
+  | .filter h i p => .filter h (i.original) (p.original)
+  | .project h cs i => .project h (Computed.original cs) (i.original)
+  | .join h k l r on u => .join h k l.original r.original (Expr.original? on) u
+  | .aggregate h i ks as => .aggregate h (i.original) (Computed.original ks) (Aggs.original as)
+  | .grouping h i ks as gs cs b => .grouping h i ks as gs cs (b.original)
+  | .keyed h s b => if h.isMarked then s else .keyed h s b.original
+  | .analytic h i gs => .analytic h (i.original) (Groups.original gs)
+  | .setOp h k is => .setOp h k (Inputs.original is)
+  | .array h none as es off on out => .array h none (Exprs.original as) es off (Expr.original? on) out
+  | .array h (some i) as es off on out => .array h (some i.original) (Exprs.original as) es off (Expr.original? on) out
+  | .withs h es q => .withs h (Entries.original es) q.original
   | .withRef h n => .withRef h n
-  | .recursive h b st => .recursive h (Inputs.asRead b) (Inputs.asRead st)
+  | .recursive h b st => .recursive h (Inputs.original b) (Inputs.original st)
   | .recursiveRef h => .recursiveRef h
-  | .tvf h n a rs out as is sig => .tvf h n a rs out (TvfArgs.asRead as) is sig
-  | .pivot h i ks calls t vs cs => .pivot h (i.asRead) (Computed.asRead ks) (Calls.asRead calls) (t.asRead) (Exprs.asRead vs) cs
-  | .unpivot h i vs c ls as ps n => .unpivot h (i.asRead) vs c ls as (Computed.asRead ps) n
-  | .sample h i m z u => .sample h (i.asRead) m z u
-  | .orderBy h i is => .orderBy h (i.asRead) is
-  | .limit h i c d => .limit h (i.asRead) c d
+  | .tvf h n a rs out as is sig => .tvf h n a rs out (TvfArgs.original as) is sig
+  | .pivot h i ks calls t vs cs => .pivot h (i.original) (Computed.original ks) (Calls.original calls) (t.original) (Exprs.original vs) cs
+  | .unpivot h i vs c ls as ps n => .unpivot h (i.original) vs c ls as (Computed.original ps) n
+  | .sample h i m z u => .sample h (i.original) m z u
+  | .orderBy h i is => .orderBy h (i.original) is
+  | .limit h i c d => .limit h (i.original) c d
 end
+
+/-- 意味: 使うものの中に、書き直せなかった結合があるか。 -/
+def anyFixed (us : List Dep) : Bool := us.any fun | .fixed => true | _ => false
+
+/-- 意味: 書き直せなかった結合を断る理由。 -/
+def fixedRefusal : ReadRefusal := .value "ResolvedJoinScan" "input_scan"
+  "an item that may give another result each time it is computed, in a join that cannot be written with the item computed again for each row of the other one"
+  "a join of which the condition and the columns are those of its two items, or a table that the result of that item was written to before"
 
 theorem marked_isMarked (h : Head) (b : Bool) : (h.marked b).isMarked = true := by cases b <;> simp [Head.marked, Head.isMarked]
 
-theorem noted_asRead (h : Head) (s t : Scan) (b : Option Scan) : (noted h s t b).asRead = s := by
-  cases b <;> simp [noted, Scan.asRead, marked_isMarked]
+theorem noted_original (h : Head) (s t : Scan) (b : Option Scan) : (noted h s t b).original = s := by
+  cases b <;> simp [noted, Scan.original, marked_isMarked]
 
-theorem againArray_asRead {vb : Bool} {s : Scan} {h : Head} {i' : Scan} {as' : List Expr} {es : List Col} {off : Option Col} {on' : Option Expr} {out : Bool} :
-    (againArray vb s h i' as' es off on' out).asRead = s := noted_asRead ..
+theorem againArray_original {vb : Bool} {s : Scan} {h : Head} {i' : Scan} {as' : List Expr} {es : List Col} {off : Option Col} {on' : Option Expr} {out : Bool} :
+    (againArray vb s h i' as' es off on' out).original = s := noted_original ..
 
 section
 variable {vol : Fn → Bool}
 
 mutual
-theorem Expr.asRead_again : ∀ (a : Expr) (V : List String), (a.again vol V).asRead = a
+theorem Expr.original_again : ∀ (a : Expr) (V : List String), (a.again vol V).original = a
   | .lit .., _ | .col .., _ => rfl
-  | .call f t as, V => by simp only [Expr.again, Expr.asRead, Exprs.asRead_again as V]
-  | .cast t a s, V => by simp only [Expr.again, Expr.asRead, Expr.asRead_again a V]
-  | .makeStruct t as, V => by simp only [Expr.again, Expr.asRead, Exprs.asRead_again as V]
-  | .getField t a i, V => by simp only [Expr.again, Expr.asRead, Expr.asRead_again a V]
-  | .withExpr t vs a b, V => by simp only [Expr.again, Expr.asRead, Expr.asRead_again b V]
-  | .subquery t k ps none s, V => by simp only [Expr.again, Expr.asRead, Scan.asRead_again s V]
-  | .subquery t k ps (some a) s, V => by simp only [Expr.again, Expr.asRead, Expr.asRead_again a V, Scan.asRead_again s V]
-theorem Exprs.asRead_again : ∀ (as : List Expr) (V : List String), Exprs.asRead (Exprs.again vol V as) = as
+  | .call f t as, V => by simp only [Expr.again, Expr.original, Exprs.original_again as V]
+  | .cast t a s, V => by simp only [Expr.again, Expr.original, Expr.original_again a V]
+  | .makeStruct t as, V => by simp only [Expr.again, Expr.original, Exprs.original_again as V]
+  | .getField t a i, V => by simp only [Expr.again, Expr.original, Expr.original_again a V]
+  | .withExpr t vs a b, V => by simp only [Expr.again, Expr.original, Expr.original_again b V]
+  | .subquery t k ps none s, V => by simp only [Expr.again, Expr.original, Scan.original_again s V]
+  | .subquery t k ps (some a) s, V => by simp only [Expr.again, Expr.original, Expr.original_again a V, Scan.original_again s V]
+theorem Exprs.original_again : ∀ (as : List Expr) (V : List String), Exprs.original (Exprs.again vol V as) = as
   | [], _ => rfl
-  | a :: as, V => by simp only [Exprs.again, Exprs.asRead, Expr.asRead_again a V, Exprs.asRead_again as V]
-theorem Expr.asRead_again? : ∀ (a : Option Expr) (V : List String), Expr.asRead? (Expr.again? vol V a) = a
+  | a :: as, V => by simp only [Exprs.again, Exprs.original, Expr.original_again a V, Exprs.original_again as V]
+theorem Expr.original_again? : ∀ (a : Option Expr) (V : List String), Expr.original? (Expr.again? vol V a) = a
   | none, _ => rfl
-  | some a, V => by simp only [Expr.again?, Expr.asRead?, Expr.asRead_again a V]
-theorem Computed.asRead_again : ∀ (as : List (Col × Expr)) (V : List String), Computed.asRead (Computed.again vol V as) = as
+  | some a, V => by simp only [Expr.again?, Expr.original?, Expr.original_again a V]
+theorem Computed.original_again : ∀ (as : List (Col × Expr)) (V : List String), Computed.original (Computed.again vol V as) = as
   | [], _ => rfl
-  | (_, a) :: as, V => by simp only [Computed.again, Computed.asRead, Expr.asRead_again a V, Computed.asRead_again as V]
-theorem Aggs.asRead_again : ∀ (as : List (Col × Agg)) (V : List String), Aggs.asRead (Aggs.again vol V as) = as
+  | (_, a) :: as, V => by simp only [Computed.again, Computed.original, Expr.original_again a V, Computed.original_again as V]
+theorem Aggs.original_again : ∀ (as : List (Col × Agg)) (V : List String), Aggs.original (Aggs.again vol V as) = as
   | [], _ => rfl
-  | (_, .mk _ _ as _ _ _ _ _) :: rest, V => by simp only [Aggs.again, Aggs.asRead, Exprs.asRead_again as V, Aggs.asRead_again rest V]
-theorem Calls.asRead_again : ∀ (as : List Agg) (V : List String), Calls.asRead (Calls.again vol V as) = as
+  | (_, .mk _ _ as _ _ _ _ _) :: rest, V => by simp only [Aggs.again, Aggs.original, Exprs.original_again as V, Aggs.original_again rest V]
+theorem Calls.original_again : ∀ (as : List Agg) (V : List String), Calls.original (Calls.again vol V as) = as
   | [], _ => rfl
-  | .mk _ _ as _ _ _ _ _ :: rest, V => by simp only [Calls.again, Calls.asRead, Exprs.asRead_again as V, Calls.asRead_again rest V]
-theorem Wins.asRead_again : ∀ (as : List (Col × Win)) (V : List String), Wins.asRead (Wins.again vol V as) = as
+  | .mk _ _ as _ _ _ _ _ :: rest, V => by simp only [Calls.again, Calls.original, Exprs.original_again as V, Calls.original_again rest V]
+theorem Wins.original_again : ∀ (as : List (Col × Win)) (V : List String), Wins.original (Wins.again vol V as) = as
   | [], _ => rfl
-  | (_, .mk _ _ as _ _ _) :: rest, V => by simp only [Wins.again, Wins.asRead, Exprs.asRead_again as V, Wins.asRead_again rest V]
-theorem Groups.asRead_again : ∀ (as : List WinGroup) (V : List String), Groups.asRead (Groups.again vol V as) = as
+  | (_, .mk _ _ as _ _ _) :: rest, V => by simp only [Wins.again, Wins.original, Exprs.original_again as V, Wins.original_again rest V]
+theorem Groups.original_again : ∀ (as : List WinGroup) (V : List String), Groups.original (Groups.again vol V as) = as
   | [], _ => rfl
-  | .mk _ _ fs :: rest, V => by simp only [Groups.again, Groups.asRead, Wins.asRead_again fs V, Groups.asRead_again rest V]
-theorem TvfArgs.asRead_again : ∀ (as : List TvfArg) (V : List String), TvfArgs.asRead (TvfArgs.again vol V as) = as
+  | .mk _ _ fs :: rest, V => by simp only [Groups.again, Groups.original, Wins.original_again fs V, Groups.original_again rest V]
+theorem TvfArgs.original_again : ∀ (as : List TvfArg) (V : List String), TvfArgs.original (TvfArgs.again vol V as) = as
   | [], _ => rfl
-  | .scalar a :: as, V => by simp only [TvfArgs.again, TvfArgs.asRead, Expr.asRead_again a V, TvfArgs.asRead_again as V]
-  | .relation s _ :: as, V => by simp only [TvfArgs.again, TvfArgs.asRead, Scan.asRead_again s V, TvfArgs.asRead_again as V]
-  | .model _ _ :: as, V => by simp only [TvfArgs.again, TvfArgs.asRead, TvfArgs.asRead_again as V]
-theorem Entries.asRead_again : ∀ (es : List (String × Scan)) (V : List String), Entries.asRead (Entries.again vol V es) = es
+  | .scalar a :: as, V => by simp only [TvfArgs.again, TvfArgs.original, Expr.original_again a V, TvfArgs.original_again as V]
+  | .relation s _ :: as, V => by simp only [TvfArgs.again, TvfArgs.original, Scan.original_again s V, TvfArgs.original_again as V]
+  | .model _ _ :: as, V => by simp only [TvfArgs.again, TvfArgs.original, TvfArgs.original_again as V]
+theorem Entries.original_again : ∀ (es : List (String × Scan)) (V : List String), Entries.original (Entries.again vol V es) = es
   | [], _ => rfl
-  | (_, s) :: es, V => by simp only [Entries.again, Entries.asRead, Scan.asRead_again s V, Entries.asRead_again es _]
-theorem Inputs.asRead_again : ∀ (is : List (Scan × List Col)) (V : List String), Inputs.asRead (Inputs.again vol V is) = is
+  | (_, s) :: es, V => by simp only [Entries.again, Entries.original, Scan.original_again s V, Entries.original_again es _]
+theorem Inputs.original_again : ∀ (is : List (Scan × List Col)) (V : List String), Inputs.original (Inputs.again vol V is) = is
   | [], _ => rfl
-  | (s, _) :: is, V => by simp only [Inputs.again, Inputs.asRead, Scan.asRead_again s V, Inputs.asRead_again is V]
+  | (s, _) :: is, V => by simp only [Inputs.again, Inputs.original, Scan.original_again s V, Inputs.original_again is V]
 /-- **What was read can be read off again from what the pass writes.** -/
-theorem Scan.asRead_again : ∀ (s : Scan) (V : List String), (s.again vol V).asRead = s
+theorem Scan.original_again : ∀ (s : Scan) (V : List String), (s.again vol V).original = s
   | .singleRow _, _ | .table .., _ | .withRef .., _ | .recursiveRef _, _ => rfl
-  | .filter h i p, V => by simp only [Scan.again, Scan.asRead, Scan.asRead_again i V, Expr.asRead_again p V]
-  | .project h cs i, V => by simp only [Scan.again, Scan.asRead, Scan.asRead_again i V, Computed.asRead_again cs V]
+  | .filter h i p, V => by simp only [Scan.again, Scan.original, Scan.original_again i V, Expr.original_again p V]
+  | .project h cs i, V => by simp only [Scan.again, Scan.original, Scan.original_again i V, Computed.original_again cs V]
   | .join h k l r on u, V => by
     unfold Scan.again; dsimp only
     split
-    · exact noted_asRead ..
-    · simp only [Scan.asRead, Scan.asRead_again l V, Scan.asRead_again r V, Expr.asRead_again? on V]
-  | .aggregate h i ks as, V => by simp only [Scan.again, Scan.asRead, Scan.asRead_again i V, Computed.asRead_again ks V, Aggs.asRead_again as V]
-  | .grouping h i ks as gs cs b, V => by simp only [Scan.again, Scan.asRead, Scan.asRead_again b V]
+    · exact noted_original ..
+    · simp only [Scan.original, Scan.original_again l V, Scan.original_again r V, Expr.original_again? on V]
+  | .aggregate h i ks as, V => by simp only [Scan.again, Scan.original, Scan.original_again i V, Computed.original_again ks V, Aggs.original_again as V]
+  | .grouping h i ks as gs cs b, V => by simp only [Scan.again, Scan.original, Scan.original_again b V]
   | .keyed h s b, V => by
-    have hb := Scan.asRead_again b V
+    have hb := Scan.original_again b V
     unfold Scan.again
     split
-    · simp only [Scan.asRead, marked_isMarked, ite_true]
+    · simp only [Scan.original, marked_isMarked, ite_true]
     · rename_i hm
       split
       · split
-        · exact againArray_asRead
-        · simp only [Scan.asRead, hm, hb, Bool.false_eq_true, ite_false]
-      · simp only [Scan.asRead, hm, hb, Bool.false_eq_true, ite_false]
-  | .analytic h i gs, V => by simp only [Scan.again, Scan.asRead, Scan.asRead_again i V, Groups.asRead_again gs V]
-  | .setOp h k is, V => by simp only [Scan.again, Scan.asRead, Inputs.asRead_again is V]
-  | .array h none as es off on out, V => by simp only [Scan.again, Scan.asRead, Exprs.asRead_again as V, Expr.asRead_again? on V]
+        · exact againArray_original
+        · simp only [Scan.original, hm, hb, Bool.false_eq_true, ite_false]
+      · simp only [Scan.original, hm, hb, Bool.false_eq_true, ite_false]
+  | .analytic h i gs, V => by simp only [Scan.again, Scan.original, Scan.original_again i V, Groups.original_again gs V]
+  | .setOp h k is, V => by simp only [Scan.again, Scan.original, Inputs.original_again is V]
+  | .array h none as es off on out, V => by simp only [Scan.again, Scan.original, Exprs.original_again as V, Expr.original_again? on V]
   | .array h (some i) as es off on out, V => by
     unfold Scan.again
     split
-    · exact againArray_asRead
-    · simp only [Scan.asRead, Scan.asRead_again i V, Exprs.asRead_again as V, Expr.asRead_again? on V]
-  | .withs h es q, V => by simp only [Scan.again, Scan.asRead, Entries.asRead_again es V, Scan.asRead_again q _]
-  | .recursive h b st, V => by simp only [Scan.again, Scan.asRead, Inputs.asRead_again b V, Inputs.asRead_again st V]
-  | .tvf h n a rs out as is sig, V => by simp only [Scan.again, Scan.asRead, TvfArgs.asRead_again as V]
+    · exact againArray_original
+    · simp only [Scan.original, Scan.original_again i V, Exprs.original_again as V, Expr.original_again? on V]
+  | .withs h es q, V => by simp only [Scan.again, Scan.original, Entries.original_again es V, Scan.original_again q _]
+  | .recursive h b st, V => by simp only [Scan.again, Scan.original, Inputs.original_again b V, Inputs.original_again st V]
+  | .tvf h n a rs out as is sig, V => by simp only [Scan.again, Scan.original, TvfArgs.original_again as V]
   | .pivot h i ks calls t vs cs, V => by
-    simp only [Scan.again, Scan.asRead, Scan.asRead_again i V, Computed.asRead_again ks V, Calls.asRead_again calls V, Expr.asRead_again t V, Exprs.asRead_again vs V]
-  | .unpivot h i vs c ls as ps n, V => by simp only [Scan.again, Scan.asRead, Scan.asRead_again i V, Computed.asRead_again ps V]
-  | .sample h i m z u, V => by simp only [Scan.again, Scan.asRead, Scan.asRead_again i V]
-  | .orderBy h i is, V => by simp only [Scan.again, Scan.asRead, Scan.asRead_again i V]
-  | .limit h i c d, V => by simp only [Scan.again, Scan.asRead, Scan.asRead_again i V]
+    simp only [Scan.again, Scan.original, Scan.original_again i V, Computed.original_again ks V, Calls.original_again calls V, Expr.original_again t V, Exprs.original_again vs V]
+  | .unpivot h i vs c ls as ps n, V => by simp only [Scan.again, Scan.original, Scan.original_again i V, Computed.original_again ps V]
+  | .sample h i m z u, V => by simp only [Scan.again, Scan.original, Scan.original_again i V]
+  | .orderBy h i is, V => by simp only [Scan.again, Scan.original, Scan.original_again i V]
+  | .limit h i c d, V => by simp only [Scan.again, Scan.original, Scan.original_again i V]
 end
 
 end
+
+/-! ## The rules -/
+
+/-- 意味: 読んだ走査を `Scan.again` で書き直す規則。書き直せない結合があれば断る。 -/
+def againScanRule (vol : Fn → Bool) : Rule Scan Scan :=
+  Rule.build (fun s => if anyFixed (s.again vol []).uses then refuse fixedRefusal else .ok (s.again vol [])) Scan.original fun s t h => by
+    split at h
+    · cases h
+    · cases h; exact Scan.original_again s []
+
+/-- 意味: 読んだ式の中の問い合わせを、同じように書き直す規則。 -/
+def againExprRule (vol : Fn → Bool) : Rule Expr Expr :=
+  Rule.build (fun a => if anyFixed (a.again vol []).uses then refuse fixedRefusal else .ok (a.again vol [])) Expr.original fun a b h => by
+    split at h
+    · cases h
+    · cases h; exact Expr.original_again a []
 
 end Flowtract.GoogleSql.Tree

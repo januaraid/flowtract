@@ -22,7 +22,7 @@ namespace Flowtract.GoogleSql.Tree
 /-! ## What a tree uses -/
 
 /-- 意味: 木が使うもの。関数、`WITH` の名前、`TABLESAMPLE`、書き直せなかった結合。 -/
-inductive Use where
+inductive Dep where
   | fn (f : Fn)
   | name (n : String)
   | sample
@@ -39,7 +39,7 @@ def Head.isFixed (h : Head) : Bool := h.notes.head? = some "$fixed"
 
 mutual
 /-- 意味: 式の値に関わる、式の中の関数と `WITH` の名前の一覧。 -/
-def Expr.uses : Expr → List Use
+def Expr.uses : Expr → List Dep
   | .lit .. | .col .. => []
   | .call f _ as => .fn f :: Exprs.uses as
   | .cast _ a _ => a.uses
@@ -48,43 +48,43 @@ def Expr.uses : Expr → List Use
   | .withExpr _ _ _ b => b.uses
   | .subquery _ _ _ none s => s.uses
   | .subquery _ _ _ (some a) s => a.uses ++ s.uses
-def Exprs.uses : List Expr → List Use
+def Exprs.uses : List Expr → List Dep
   | [] => []
   | a :: as => a.uses ++ Exprs.uses as
-def Expr.uses? : Option Expr → List Use
+def Expr.uses? : Option Expr → List Dep
   | none => []
   | some a => a.uses
-def Computed.uses : List (Col × Expr) → List Use
+def Computed.uses : List (Col × Expr) → List Dep
   | [] => []
   | (_, a) :: as => a.uses ++ Computed.uses as
-def Aggs.uses : List (Col × Agg) → List Use
+def Aggs.uses : List (Col × Agg) → List Dep
   | [] => []
   | (_, .mk f _ as _ _ _ _ _) :: rest => .fn f :: (Exprs.uses as ++ Aggs.uses rest)
-def Calls.uses : List Agg → List Use
+def Calls.uses : List Agg → List Dep
   | [] => []
   | .mk f _ as _ _ _ _ _ :: rest => .fn f :: (Exprs.uses as ++ Calls.uses rest)
-def Wins.uses : List (Col × Win) → List Use
+def Wins.uses : List (Col × Win) → List Dep
   | [] => []
   | (_, .mk f _ as _ _ _) :: rest => .fn f :: (Exprs.uses as ++ Wins.uses rest)
-def Groups.uses : List WinGroup → List Use
+def Groups.uses : List WinGroup → List Dep
   | [] => []
   | .mk _ _ fs :: rest => Wins.uses fs ++ Groups.uses rest
-def TvfArgs.uses : List TvfArg → List Use
+def TvfArgs.uses : List TvfArg → List Dep
   | [] => []
   | .scalar e :: as => e.uses ++ TvfArgs.uses as
   | .relation s _ :: as => s.uses ++ TvfArgs.uses as
   | .model .. :: as => TvfArgs.uses as
-def Entries.uses : List (String × Scan) → List Use
+def Entries.uses : List (String × Scan) → List Dep
   | [] => []
   | (_, s) :: es => s.uses ++ Entries.uses es
-def Inputs.uses : List (Scan × List Col) → List Use
+def Inputs.uses : List (Scan × List Col) → List Dep
   | [] => []
   | (s, _) :: is => s.uses ++ Inputs.uses is
-def Scan.uses? : Option Scan → List Use
+def Scan.uses? : Option Scan → List Dep
   | none => []
   | some s => s.uses
 /-- 意味: 走査の結果に関わる、走査の中の関数、`WITH` の名前、`TABLESAMPLE` の一覧。 -/
-def Scan.uses : Scan → List Use
+def Scan.uses : Scan → List Dep
   | .singleRow _ | .table .. | .recursiveRef _ => []
   | .filter _ i p => i.uses ++ p.uses
   | .project _ cs i => i.uses ++ Computed.uses cs
@@ -141,14 +141,18 @@ def lonelyScan (a : Scan) (na : String) (b : Scan) (nb : String) (on : Expr) (f 
         (.filter ⟨a.head.cols, false, []⟩ (a.named na) (on.inside a.head.ids)))] (b.named nb))
       (ifE boolT (at_ f) no yes))
 
+/-- 意味: 項目 `b` を計算し、行は渡さない走査。相手の行が 1 つも無くても項目は計算されうるので、そのエラーを残すためにある。 -/
+def idleScan (a : Scan) (b : Scan) (nb : String) : Scan :=
+  .project ⟨a.head.cols ++ b.head.cols, false, []⟩ (a.head.cols.map fun k => (k, nullOf k)) (.filter ⟨b.head.cols, false, []⟩ (b.named nb) no)
+
 /-- 意味: 使われている `WITH` の名前の、いちばん長いものの長さ。 -/
-def longest : List Use → Nat
+def longest : List Dep → Nat
   | [] => 0
   | .name n :: us => max n.length (longest us)
   | _ :: us => longest us
 
 /-- 意味: 使われているどの名前よりも長い、`WITH` の名前。 -/
-def longerName (us : List Use) : String := String.ofList (List.replicate (longest us + 1) '#')
+def longerName (us : List Dep) : String := String.ofList (List.replicate (longest us + 1) '#')
 
 /-- 意味: 項目 `a` の行ごとに項目 `b` を計算し直す結合。`keepA` と `keepB` は、相手の無い行を残すかどうか。 -/
 def againScan (h : Head) (a b : Scan) (on : Expr) (keepA keepB : Bool) : Scan :=
@@ -157,9 +161,8 @@ def againScan (h : Head) (a b : Scan) (on : Expr) (keepA keepB : Bool) : Scan :=
   let v : Col := ⟨freshId (a.head.cols ++ b.head.cols ++ h.all ++ on.around.map (·.1)), "$again", "row", elementRow b.head.cols⟩
   let f : Col := ⟨v.id, "$again", "partner", boolT⟩
   let all : List Col := a.head.cols ++ b.head.cols
-  let d := drivenScan a na b nb on keepA v
   .withs ⟨h.all, false, []⟩ [(na, a), (nb, b)] (.project ⟨h.all, false, []⟩ []
-    (if keepB then .setOp ⟨all, false, []⟩ "UNION_ALL" [(d, all), (lonelyScan a na b nb on f, all)] else d))
+    (.setOp ⟨all, false, []⟩ "UNION_ALL" [(drivenScan a na b nb on keepA v, all), (if keepB then lonelyScan a na b nb on f else idleScan a b nb, all)]))
 
 /-- 意味: 書き直してよい結合。列を番号で見分けられ、条件と結果の列が、2 つの項目の列である。 -/
 def againFits (h : Head) (a b : Scan) (on : Expr) : Bool :=
