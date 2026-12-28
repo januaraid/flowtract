@@ -59,7 +59,7 @@ theorem expiring_full {U : Type} {t : Schema.Table} {f : GoogleSql.Tree.Fading} 
     cases columnType? c with
     | none => rfl
     | some T => exact GoogleSql.Tree.plainTy_sql T
-  have hof : GoogleSql.Tree.Fading.of t.table cols t.expires = some f := by simpa [expiring] using hf
+  have hof : GoogleSql.Tree.Fading.of t.table cols t.expires = some f := by simpa [expiring, fadingOf] using hf
   have hplaces : f.places = (cols.zipIdx.filter fun c => c.1.2.sql?.isSome).map (·.2) := by
     unfold GoogleSql.Tree.Fading.of at hof
     split at hof

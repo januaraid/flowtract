@@ -1407,8 +1407,9 @@ def filteredTables (j : Json) : List String := ((entries j "tables").filter requ
 /-- 意味: 絞り込みが必須のテーブルに依存するテーブルと操作の、一つずつについての警告。 -/
 def filterWarnings (j : Json) : List Warning :=
   let ss := steps j
+  let filtered := filteredTables j
   (entries j "tables" ++ entries j "operations").flatMap fun a =>
-    ((passOn ss ss.length (depsOf a)).filter (filteredTables j).contains).map (filterReader (nameOf a))
+    ((passOn ss ss.length (depsOf a)).filter filtered.contains).map (filterReader (nameOf a))
 
 /-- 意味: アクション一つの、名前と依存先についての形の欠陥。 -/
 def actionProblems (label : String) (a : Json) : List String :=

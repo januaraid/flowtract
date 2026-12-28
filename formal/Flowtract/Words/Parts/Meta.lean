@@ -131,17 +131,18 @@ reading_phrase sxScanLoseRows (f : Tree.Fading) (cs : List Tree.Col) (s : Tree.S
 reading_phrase sxStmtLoseRows (e : Schema.Expiry) (s : Tree.Stmt) : "{s}の結果から、期限{e}で消えうる行のいくつかが欠けていてもよい問い合わせ文" := Tree.Stmt.loseRows e s
 reading_phrase sxTargetFading (e : Schema.Expiry) (t : Tree.Target) : "{t}の、期限{e}で消えうる行（消えなければ値なし）" := Tree.Target.fading e t
 reading_phrase sxTargetLoseRows (t : Tree.Target) (f : Tree.Fading) : "{t}から、{f}で消えうる行のどれを消してもよい DELETE の文" := Tree.Target.loseRows t f
-reading_phrase sxLossNow (e : Schema.Expiry) (now : Option Tree.Target) : "テーブル{now}が在り、期限{e}で行が消えうるなら、消えうる行のどれを消してもよい DELETE の文（そうでなければ空）" := Tree.lossNow e now
 reading_phrase sxCommandLeaves (n : String) (before : Option Tree.Target) (c : Tree.Command) : "文{c}の後のテーブル{n}とその列（文の前は{before}、無ければ値なし）" := Tree.Command.leaves n before c
-reading_phrase sxWithLoss (es : List Tree.Fading) (e : Schema.Expiry) (n : String) (now : Option Tree.Target) (cs : List Tree.Command) :
-    "文の並び{cs}に、{es}のテーブルと、期限{e}のあるテーブル{n}の行が消えることを書き加えたもの（最初の文の前のテーブル：{now}）"
-  note "テーブルを読む走査では、消えうる行が欠けていてもよい。テーブルが在る文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。" := Tree.withLoss es e n now cs
+reading_noun sxKnown : "スクリプトの途中で分かっていること" note "どのテーブルが、どの列で在ると分かっているか、どのテーブルをスクリプトが変えたか、前から在るか。" := Tree.Known
+reading_phrase sxAddedFirst (ns : List String) (age : String → Schema.Expiry) (T : String → Option Tree.Target) : "テーブル{ns}のうち、最初の文の前に在ると分かっているもの{T}の、期限{age}で消えうる行" := Tree.addedFirst ns age T
+reading_phrase sxPlannedOf (ws ns : List String) (age : String → Schema.Expiry) (os : List Tree.Fading) (k : Tree.Known) (cs : List Tree.Command) :
+    "文の並び{cs}で、{ws}のテーブルを変える文を写しを変える文にし、{ns}のテーブルと{os}の行が消えることを書き加えたもの（期限：{age}、最初の文の前に分かっていること：{k}）"
+  note "テーブルを読む走査では、消えうる行が欠けていてもよい。スクリプトのテーブルが在る間は、最初の文の前と文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。" := Tree.plannedOf ws ns age os k cs
 reading_phrase sxCoin : "評価するたびに TRUE か FALSE のどちらにもなりうる条件（RAND() < 0.5）" := Tree.coin
 
 reading_phrase pcScriptExpires (w : Translate.Script) : "{w}の対象の、期限で消えうる行" := w.expires
 reading_phrase pcScriptThere (w : Translate.Script) : "{w}の最初の文の前の対象とその列（前に在ると分かっていなければ値なし）" := w.there
 reading_phrase pcScriptCommands (w : Translate.Script) (t : Translate.Desk) (s : Tree.Scope) (cs : List Tree.Command) : "{w}の文の並び{cs}に、初めと終わり（見える範囲：{s}）のキーの確認と、対象と{t}の依存先のテーブルの行が期限で消えることを書き加えたもの"
-  note "プロジェクトのほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよい。対象に期限があれば、文のそれぞれの後に、消えうる行のどれを消してもよい DELETE も挟む。期限も確認も無ければ、文の並びのまま。" := w.commands t s cs
+  note "プロジェクトのほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよい。対象か、このスクリプトだけが変える宣言されたテーブルに期限があれば、最初の文の前と文のそれぞれの後に、消えうる行のどれを消してもよい DELETE も挟む。期限も確認も無ければ、文の並びのまま。" := w.commands t s cs
 reading_phrase pcTableOf (n : Adapter.RawNode) (cs : List (String × Tree.Ty)) : "{n}のテーブル（列：{cs}）" := Translate.tableOf n cs
 reading_phrase pcExpiring (ts : List Schema.Table) : "{ts}のうち、古い分割の行が期限で消えるテーブルと、消えうる行" := Translate.expiring ts
 reading_phrase pcLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}が作るテーブルか、{ts}のどれかの行が期限で消えるかどうか" := Translate.loses n ts
@@ -183,7 +184,6 @@ reading_phrase dbtExpirationDays (e : Adapter.Json) : "dbt の要素{e}の設定
 reading_phrase dbtFieldsRead (c : Bool) (e : Adapter.Json) : "dbt の要素{e}の設定を照らすキーの表（知らないキーを受け入れるか：{c}）" := Adapter.Dbt.fieldsRead c e
 reading_phrase dbtExpiryOf (e : Adapter.Json) : "dbt のモデル{e}に設定する期限で、どの行が消えうるか" := Adapter.Dbt.expiryOf e
 reading_names Flowtract.GoogleSql.Tree.Scan.loseRows_ok : "D" => "解析木の宣言", "w" => "実行の世界", "node" => "ノード名", "x" => "評価の場所", "o" => "外側の行", "f" => "消えうる行の規則", "cols" => "テーブルの列", "s" => "元の走査", "rows" => "結果の行の並び", "all" => "元の行の並び", "kept" => "残った行の並び"
-reading_names Flowtract.GoogleSql.Tree.withLoss_same : "n" => "テーブル名", "cs" => "文の並び", "now" => "文の前のテーブル"
 reading_names Flowtract.Translate.ages_free : "D" => "解析木の宣言", "cs" => "契約の一覧"
 reading_names Flowtract.Translate.expiring_full : "t" => "期限付きテーブル", "f" => "消えうる行の規則", "rows" => "テーブルの行"
 reading_names Flowtract.Translate.Script.commands_same : "w" => "スクリプト", "t" => "依存先", "s" => "末尾の見える範囲", "cs" => "文の並び"
