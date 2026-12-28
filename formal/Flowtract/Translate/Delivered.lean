@@ -1028,7 +1028,8 @@ instance (d : Delivered) : Decidable d.Ordered := by unfold Ordered; infer_insta
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
 操作が残すテーブルを、それを依存先に宣言するノードが早すぎる時点で読むことは無く、残す操作はほかに無い（`Ordered`）。
-どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。検証は、解決し直した
+どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。
+どのノードも、ほかのノードのスクリプトの文に付ける名前を使わない（`signed`）。検証は、解決し直した
 定義について、同じことをもう一度確かめる。 -/
 structure Checked (d : Delivered) : Prop where
   typed : Stages.WellTyped d.data d.stages
@@ -1039,6 +1040,7 @@ structure Checked (d : Delivered) : Prop where
   ordered : d.Ordered
   apart : d.trees.apart = true
   reads : d.readsAgree = true
+  signed : d.trees.signed = true
 
 /-- **What a goal needs of the translation it is about**: the parts of `Checked` that do not speak of the dependency graph. -/
 structure Fit (d : Delivered) : Prop where
@@ -1059,8 +1061,8 @@ instance (d : Delivered) : Decidable d.Fit := decidable_of_iff _ fit_iff.symm
 
 theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
     (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
-    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true :=
-  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2⟩⟩
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true ∧ d.trees.signed = true :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2⟩⟩
 
 instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff.symm
 

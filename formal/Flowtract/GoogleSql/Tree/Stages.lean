@@ -206,12 +206,18 @@ def stagesConv (D : Decls) (C : Core.Decls) (vs : Views) : Stages → V (List Co
     let refresh ← refreshConv D C vs n cols r
     .ok (⟨n, cols, [(after n, cols)], .update ⟨ts, create, update, refresh⟩⟩ :: (← stagesConv (D.addCols (after n) cols) (addTable C (after n) ts) vs rest))
 
-/-- What Flowtract names itself has the name of the node, `@` and more. BigQuery has no table with `@` in its name.
+/-- 意味: 名前 `m` が、`n`、`@`、数字の並びの形であるときの `n`。`n` が `@after` で終われば、それを除いたものも。 -/
+def numberedOf (m : String) : List String :=
+  match m.toList.reverse.dropWhile Char.isDigit with
+  | '@' :: r => String.ofList r.reverse :: (if "@after".toList.reverse.isPrefixOf r then [String.ofList (r.drop 6).reverse] else [])
+  | _ => []
 
-意味: どのノードの名前にも `@` が無く、処理が使う名前のうち、ほかのノードの名前に `@` で始まる文字列を付けた形のものが無いこと。 -/
+/-- Some statements of a script make no node. Such a statement has the name of its table with `@` and a number, or with `@after@` and a number, and this name decides whose functions it uses. Only these names must be free;
+that a name has `@` in it is no fault.
+
+意味: どのノードの処理も、ほかのノードの名前に、`@` と番号か、`@after@` と番号を付けた名前を使わないこと。 -/
 def Stages.signed (es : Stages) : Bool :=
-  es.all fun x => !x.1.toList.contains '@' && (x.2.names x.1).all fun m =>
-    !m.toList.contains '@' || (let p := String.ofList (m.toList.takeWhile (· != '@')); p == x.1 || !es.any (·.1 == p))
+  es.all fun x => (x.2.names x.1).all fun m => (numberedOf m).all fun p => p == x.1 || !es.any (·.1 == p)
 
 /-- A target that is a materialized view is read once and is a table here (`Translate.settled`); another one is a mistake of the caller.
 
@@ -220,7 +226,6 @@ def Stages.signed (es : Stages) : Bool :=
 def Stages.fits (D : Decls) (es : Stages) (target : String) : V Unit := do
   if !decide es.names.Nodup then refuse (.value "the pipeline" ("table " ++ (((es.names.zipIdx.find? fun x => (es.names.take x.2).contains x.1).map fun x => ((x.1.splitOn "@").head?).getD x.1).getD "")) "made by two nodes" "a table that one node makes")
   if es.names.any fun n => (D.tables n).isSome then bad "pipeline" "a node has the name of an input table"
-  if !es.signed then refuse (.value "the pipeline" "@ in the name of a table" "a name that Flowtract gives itself" "names without @")
   match es.find? (·.1 = target) with
   | none => bad "pipeline" s!"no node is {target}"
   | some x => do
@@ -1125,7 +1130,7 @@ theorem Stages.conv_ok {D : Decls} {es : Stages} {target : String} {cs : List Co
   simp only [Stages.conv, bind_ok] at h
   obtain ⟨_, h, h3⟩ := h
   simp only [Stages.fits, refuse_else, bad_else] at h
-  obtain ⟨h1, h2, -, h⟩ := h
+  obtain ⟨h1, h2, h⟩ := h
   refine ⟨by simpa using h1, by simpa using h2, ?_, h3⟩
   split at h
   · simp at h
@@ -1139,31 +1144,39 @@ theorem Stages.conv_ok {D : Decls} {es : Stages} {target : String} {cs : List Co
       | true => rfl
       | false => exact absurd ⟨hv, List.any_eq_true.2 ⟨y, hy, by simp [hy']⟩⟩ hc
 
-theorem Stages.conv_signed {D : Decls} {es : Stages} {target : String} {cs : List Converted} (h : es.conv D target = .ok cs) : es.signed = true := by
-  simp only [Stages.conv, bind_ok] at h
-  obtain ⟨_, h, -⟩ := h
-  simp only [Stages.fits, refuse_else, bad_else] at h
-  simpa using h.2.2.1
+theorem numbered_digits (n : Nat) : ∀ c ∈ (toString n).toList, c.isDigit = true := by
+  intro c hc
+  rw [Nat.toString_eq_ofList_toDigits, String.toList_ofList] at hc
+  exact Nat.isDigit_of_mem_toDigits (by decide) (by decide) hc
 
-/-- 題名: 変換されたパイプラインでは、ノードの名前に `@` で始まる文字列を付けた名前を使うのは、そのノードの処理だけである
+theorem numberedOf_at (n : String) (i : Nat) : n ∈ numberedOf (n ++ ("@" ++ toString i)) ∧ n ∈ numberedOf (after n ++ ("@" ++ toString i)) := by
+  have cut : ∀ m : String, (m ++ ("@" ++ toString i)).toList.reverse.dropWhile Char.isDigit = '@' :: m.toList.reverse := fun m => by
+    have e : (m ++ ("@" ++ toString i)).toList.reverse = (toString i).toList.reverse ++ '@' :: m.toList.reverse := by
+      simp only [String.toList_append, List.reverse_append, List.append_assoc]; rfl
+    rw [e, List.dropWhile_append_of_pos fun c hc => numbered_digits i c (List.mem_reverse.1 hc)]
+    rfl
+  constructor
+  · unfold numberedOf; rw [cut]; simp
+  · have e : (after n).toList.reverse = "@after".toList.reverse ++ n.toList.reverse := by simp only [after, String.toList_append, List.reverse_append]
+    unfold numberedOf; rw [cut]
+    show _ ∈ String.ofList _ :: (if "@after".toList.reverse.isPrefixOf (after n).toList.reverse then _ else _)
+    rw [e, ite_eq_left (by rw [List.isPrefixOf_iff_prefix]; exact List.prefix_append _ _)]
+    have : ("@after".toList.reverse ++ n.toList.reverse).drop 6 = n.toList.reverse := List.drop_left' (by decide)
+    rw [this]; simp
+
+/-- 題名: 名前の検査を通ったパイプラインでは、ノードの名前に、`@` と番号か、`@after@` と番号を付けた名前を使うのは、そのノードの処理だけである
 
 変数:
 * `es` — パイプラインのノード
 * `x` — ノード。例: `mart.daily_sales`
 * `y` — ノード
-* `t` — `@` の後ろの文字列。例: `3` -/
-theorem Stages.signed_own {es : Stages} (h : es.signed = true) {x y : String × Stage} (hx : x ∈ es) (hy : y ∈ es) {t : String} (hm : x.1 ++ ("@" ++ t) ∈ y.2.names y.1) : y.1 = x.1 := by
-  have h1 := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 h x hx)).1
-  have h2 := List.all_eq_true.1 (Bool.and_eq_true_iff.1 (List.all_eq_true.1 h y hy)).2 _ hm
-  have e : (x.1 ++ ("@" ++ t)).toList = x.1.toList ++ '@' :: t.toList := by simp [String.toList_append]
-  have hn : '@' ∉ x.1.toList := by simpa using h1
-  have e' : (x.1.toList ++ '@' :: t.toList).takeWhile (· != '@') = x.1.toList := by
-    rw [List.takeWhile_append_of_pos fun c hc => by simpa using fun he : c = '@' => hn (he ▸ hc)]
-    simp
-  rw [e, e', String.ofList_toList] at h2
+* `m` — `y` の処理が使う名前。例: `mart.daily_sales@3`
+* `i` — 番号。例: `3` -/
+theorem Stages.signed_own {es : Stages} (h : es.signed = true) {x y : String × Stage} (hx : x ∈ es) (hy : y ∈ es) {m : String} {i : Nat}
+    (hm : m = x.1 ++ ("@" ++ toString i) ∨ m = after x.1 ++ ("@" ++ toString i)) (hu : m ∈ y.2.names y.1) : y.1 = x.1 := by
+  have h2 := List.all_eq_true.1 (List.all_eq_true.1 (List.all_eq_true.1 h y hy) _ hu) x.1 (hm.elim (fun e => e ▸ (numberedOf_at _ i).1) fun e => e ▸ (numberedOf_at _ i).2)
   simp only [Bool.or_eq_true, Bool.not_eq_true', beq_iff_eq] at h2
-  rcases h2 with h2 | h2 | h2
-  · simp at h2
+  rcases h2 with h2 | h2
   · exact h2.symm
   · have : (es.any fun z => z.1 == x.1) = true := List.any_eq_true.2 ⟨x, hx, beq_self_eq_true _⟩
     rw [h2] at this; cases this

@@ -558,12 +558,11 @@ DELETE FROM `my-project.mart.orders` WHERE status = 'void';
 - `GRANT` と `ALTER` が、対象を、プロジェクトの作るものと違う種類で呼ぶなら断る（4）。たとえば、テーブルのノードへの `ALTER VIEW` と、ビューのノードへの `ALTER TABLE … ALTER COLUMN … SET DEFAULT`（列とキーを変える文は、テーブルにだけ使え、BigQuery は実行のたびに断る。`IF EXISTS` を書いても同じ）である。種類が分からない対象では、種類が合うことが前提になる。対象の名前は `project.dataset.name` の形で書く。プロジェクトを省いた名前は、プロジェクトの作るものと比べられないので断る（4）。`DROP TABLE` でも同じである。
 - `ALTER TABLE IF EXISTS …` に、`ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`SET DATA TYPE` か、主キー・外部キーを加える操作・消す操作を書いた文は断る（4）。BigQuery が、テーブルが在っても無くても拒む（有限回の観測。外部キーを加える操作とキーを消す操作は試しておらず、主キーを加える操作と同じとみなす）。`DROP NOT NULL`、`SET DEFAULT`、`DROP DEFAULT`、`SET OPTIONS` には書ける。列につける `IF EXISTS`・`IF NOT EXISTS` も書ける
 - `ALTER TABLE` の `ADD COLUMN`、`DROP COLUMN`、`RENAME COLUMN`、`ALTER COLUMN` の `DROP NOT NULL`・`SET DEFAULT`・`DROP DEFAULT`・`SET DATA TYPE`
-  （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。操作に合わない列（すでに在る列を加える、無い列を消すなど）は断り、列のことで文が失敗しないことは、モデルの中で決まる。
-  権限があることと、変える列がキーや列のポリシーに使われていないことは、外部で確認する前提になる。
+  （INT64 から NUMERIC・BIGNUMERIC・FLOAT64、NUMERIC から BIGNUMERIC・FLOAT64、文字列とバイト列の長さを長くするか外すこと）。文が成功することは、外部で確認する前提になる。
   1 つの文に並べられるのは、加える操作だけ、消す操作だけ、名前を変える操作だけ、`ALTER COLUMN` の設定だけである。`ADD COLUMN` と `DROP COLUMN` の並びと、2 つ以上の `SET DATA TYPE` は、公式文書に例が無いので断る（4）。文を分ければよい。
   A から Z のほかの文字の大文字と小文字だけが、テーブルの列と違う名前（`É` と `é`）も断る。
   増分更新が列を変えるときは、同じ変更を作成にも書く。更新の後の列は、作成の後の列と同じでなければならない。
-- 名前に `@` を含むテーブルを作るノードがあれば断る（4）。`@` は、Flowtract が途中の版の名前に使い、BigQuery のテーブルの名前には使えない。
+- 名前が、ほかのノードの名前に `@` と番号（か `@after@` と番号）を付けたものであるノードがあると、変換の最後の検査に通らず、終了コード 5 で終わる。Flowtract が、スクリプトの文に付ける名前である。BigQuery のテーブルの名前には `@` を使えないので、実際の成果物では起きない。
 - `NUMERIC(P, S)`・`BIGNUMERIC(P, S)` の列（強制される dbt の契約が書くものを含む）。書く値は小数点以下 S 桁に丸められ、P 桁に収まらなければ文は失敗する。丸め方は、列の `OPTIONS(rounding_mode = …)`、
   テーブルの `OPTIONS(default_rounding_mode = …)` の順に、書かれたものに従う。どちらにも書かれていない列だけ、テーブルとデータセットの既定の丸め方が `ROUND_HALF_EVEN` でないことが、外部で確認する前提になる。桁数のある列に既定の値が入るときも、同じに丸める。桁数を変える `ALTER` は断る（4）。
 - 配列の要素と STRUCT の項目に書いた長さ、桁数、`NOT NULL`（`ARRAY<STRUCT<x STRING(2), y NUMERIC(5, 2) NOT NULL>>` など）。列に値を書くときに、要素ごと、項目ごとに当てはめ、合わなければ文は失敗する。STRUCT そのものが NULL なら、その項目の `NOT NULL` には反しない。

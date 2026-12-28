@@ -5,13 +5,14 @@ import Flowtract.GoogleSql.Tree.Stages
 # Flowtract.GoogleSql.Tree.Script.Spelled — the names whose functions the statements of a script use
 
 A statement uses the functions of one node. `Script.steps` names it. For most statements it is a node; a statement that makes none (DROP, a CREATE TABLE IF NOT EXISTS that does nothing) has the name of the last version of the
-table with `@` and a number. `Stages.signed`, which the conversion checks, keeps such names away from the nodes of the other tables.
+table with `@` and a number. `Stages.signed`, which the conversion checks of the nodes of the project (`Translate.Delivered.Checked`), keeps such names away from the nodes of the other tables.
 -/
 
 namespace Flowtract.GoogleSql.Tree
 
-/-- 意味: `ms` のどの名前も、ノード `ns` のどれかの名前か、`n` に `@` で始まる文字列を付けたものであること。 -/
-def Spelled (n : String) (ns : List Node) (ms : List String) : Prop := ∀ m ∈ ms, m ∈ ns.map (·.name) ∨ ∃ t, m = n ++ ("@" ++ t)
+/-- 意味: `ms` のどの名前も、ノード `ns` のどれかの名前か、`n` に `@` と番号か、`@after@` と番号を付けたものであること。 -/
+def Spelled (n : String) (ns : List Node) (ms : List String) : Prop :=
+  ∀ m ∈ ms, m ∈ ns.map (·.name) ∨ ∃ i : Nat, m = n ++ ("@" ++ toString i) ∨ m = Core.after n ++ ("@" ++ toString i)
 
 theorem nodes_main {vers : List String} {h : String} : ∀ {c : Command}, (c.nodes vers h).2 ∈ (c.nodes vers h).1.map (·.name) ∨ (c.nodes vers h).2 = h
   | .dml _ d => .inl (by cases d <;> simp [Command.nodes, Dml.main, Dml.nodes])
@@ -60,7 +61,7 @@ theorem step_main {may : List String} {s s' : Names} {version : String → Strin
     · exact write hs
 
 theorem steps_spelled {may : List String} {others : List (String × String)} {target final : String} : ∀ {cs : List Command} {i : Nat} {s s' : Names} {ns : List Node} {ms : List String},
-    Script.steps may others target final i s cs = .ok (ns, ms, s') → Spelled final ns ms
+    Script.steps may others target final i s cs = .ok (ns, ms, s') → ∀ m ∈ ms, m ∈ ns.map (·.name) ∨ ∃ i : Nat, m = final ++ ("@" ++ toString i)
   | [], _, _, _, _, _, h => by cases h; exact nofun
   | c :: cs, i, s, s', ns, ms, h => by
     simp only [Script.steps, bind_ok] at h
@@ -69,12 +70,12 @@ theorem steps_spelled {may : List String} {others : List (String × String)} {ta
     intro x hx
     rw [List.map_append]
     rcases List.mem_cons.1 hx with rfl | hx
-    · refine (step_main h1).imp (List.mem_append_left _) fun ⟨e, hb⟩ => ⟨toString i, ?_⟩
+    · refine (step_main h1).imp (List.mem_append_left _) fun ⟨e, hb⟩ => ⟨i, ?_⟩
       rw [e, Script.helper, hb]
       simp [toString, String.append_assoc]
     · exact (steps_spelled h2 x hx).imp_left (List.mem_append_right _)
 
-/-- 題名: スクリプトをノードに直したとき、文ごとの名前は、どれかのノードの名前か、対象のテーブルの名前に `@` で始まる文字列を付けたものである
+/-- 題名: スクリプトをノードに直したとき、文ごとの名前は、どれかのノードの名前か、対象のテーブルの名前に、`@` と番号か、`@after@` と番号を付けたものである
 
 変数:
 * `helpers`、`start`、`target`、`final`、`cs` — `Script.nodes` に渡すもの
@@ -82,7 +83,7 @@ theorem steps_spelled {may : List String} {others : List (String × String)} {ta
 * `ns`、`ms` — 直したノードと、文ごとの名前 -/
 theorem nodes_spelled {helpers : List String} {start : Names} {target final n : String} {cs : List Command} {ns : List Node} {ms : List String}
     (h : Script.nodes helpers start target final cs = .ok (ns, ms)) (hf : final = n ∨ final = Core.after n) : Spelled n ns ms := by
-  have key : Spelled final ns ms := by
+  have key : ∀ m ∈ ms, m ∈ ns.map (·.name) ∨ ∃ i : Nat, m = final ++ ("@" ++ toString i) := by
     unfold Script.nodes at h
     simp only [bind, Except.bind, noScript, refuse] at h
     repeat' split at h
@@ -91,8 +92,8 @@ theorem nodes_spelled {helpers : List String} {start : Names} {target final n : 
     cases h
     exact steps_spelled h2
   rcases hf with rfl | rfl
-  · exact key
-  · exact fun m hm => (key m hm).imp_right fun ⟨t, e⟩ => ⟨"after@" ++ t, by rw [e]; simp only [Core.after, String.append_assoc]; exact congrArg (n ++ ·) (by rw [← String.append_assoc, ← String.append_assoc]; rfl)⟩
+  · exact fun m hm => (key m hm).imp_right fun ⟨i, e⟩ => ⟨i, .inl e⟩
+  · exact fun m hm => (key m hm).imp_right fun ⟨i, e⟩ => ⟨i, .inr e⟩
 
 theorem tables_spelled {others : List (String × String)} {start s : Names} {n : String} {cs : List Command} {ns : List Node} {ms : List String}
     (h : Script.tables others start n cs = .ok (ns, ms, s)) : Spelled n ns ms := by
@@ -102,6 +103,6 @@ theorem tables_spelled {others : List (String × String)} {start s : Names} {n :
   all_goals first | (cases h; done) | skip
   rename_i h2 _
   cases h
-  exact steps_spelled h2
+  exact fun m hm => (steps_spelled h2 m hm).imp_right fun ⟨i, e⟩ => ⟨i, .inl e⟩
 
 end Flowtract.GoogleSql.Tree

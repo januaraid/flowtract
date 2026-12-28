@@ -213,10 +213,9 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
       (List.nodup_append.1 hnd).2.2 _ (List.mem_flatMap.2 ⟨k, hk, h1⟩) _ (List.mem_append_left _ h2) rfl
     rcases hsp _ hm with h1 | ⟨t, h1⟩
     · exact once hy (made _ h1)
-    · obtain ⟨L, hconv, -, -⟩ := step_stages h hc
-      have hx : (n.name, n.source) ∈ d.trees := List.mem_map_of_mem hn
+    · have hx : (n.name, n.source) ∈ d.trees := List.mem_map_of_mem hn
       have hk' : (k.name, k.source) ∈ d.trees := List.mem_map_of_mem (before' hk)
-      have e := GoogleSql.Tree.Stages.signed_own (GoogleSql.Tree.Stages.conv_signed hconv) hx hk' (t := t) (h1 ▸ hy)
+      have e := GoogleSql.Tree.Stages.signed_own (step_checked h).signed hx hk' h1 hy
       cases step_owner h hn (before' hk) e
       exact once hy hy
   refine ⟨⟨len, turned.nodup, apart⟩, fun M m r hm hr => (starts.own m hm).2 r ((seen_old (starts.own m hm).1).1 hr), fun normal M0 => ?_⟩
