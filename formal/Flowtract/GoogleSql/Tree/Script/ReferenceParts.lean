@@ -12,7 +12,9 @@ has all its outcomes under the second, too. Three uses:
 
 * **the time** — `ask` excludes the functions that depend on it (`Script.ReferenceTime`);
 * **the tables** — `ask` names the tables that may be read; what the others hold does not matter (`Script.ReferenceTables`);
-* **functions without a meaning** — `ask` demands an outcome for all arguments (`Asks.answered`). Then no outcome is missing (`Command.Ev.answered`).
+* **functions without a meaning** — `ask` demands an outcome for all arguments and all tables (`Asks.answered`). Then no outcome is missing because a function or a table has none (`Command.Ev.answered`). This does not say that the tree has
+  an outcome: a column nobody passes on, a name of WITH that is not there, a LIMIT that is no constant, a frame without a meaning leave a query without one as well, and `Meets` does not look at them. `Scan.Fits` names all of these, and a query that
+  meets both has an outcome (`Stmt.outcome`, `Script.ReferenceWhole`).
 -/
 
 namespace Flowtract.GoogleSql.Tree
@@ -757,14 +759,16 @@ as long as the arguments. So the function that is not reached for one value of a
 their own, and only their operands are asked. The values are not asked to be of the types of the arguments, so more is demanded than an outcome for well-typed values. What is done with the value afterwards, such as the
 conversion of an assignment (`Reference.Converts`), is not in the tree and has to be asked apart; the read expression has it as a CAST.
 
-意味: `M` で、関数、型変換、集約関数、窓関数、テーブル関数に、どの引数の値でも、許される結果があり、`T` で、読むテーブルに内容かエラーがあること。 -/
+The name under which a recursive query reads itself (`Core.workName`) is answered by the query and not by `T`, so nothing is asked of it. That it is read inside such a query only is a matter of `Scan.Fits`.
+
+意味: `M` で、関数、型変換、集約関数、窓関数、テーブル関数に、どの引数の値でも、許される結果があり、`T` で、読むテーブルに内容かエラーがあること。再帰する問い合わせが読む自分自身は、`T` に無くてよい。 -/
 def Asks.answered (M : Meaning) (T : Tables) : Asks where
   call f t as := f.name ∈ lazyNames ∨ (∃ g : Fn, f = g.inside) ∨ ∀ vs, vs.length = (valueArgs as).length → ∃ r, M.scalar f (as.filterMap partOf) t vs r
   cast t u s := ∀ v, ∃ r, M.cast t u s v r
   agg f t := ∀ rows, ∃ r, M.agg f t rows r
   win := M.Windowed
   tvf n sig rs as := ∀ vs, Each ArgVal.Of as vs → ∃ r, M.tvf n sig rs vs r
-  table n := ∃ r, T n r
+  table n := n = Core.workName ∨ ∃ r, T n r
 
 /-- 意味: 関係 `R` に結果が無ければ、失敗とみなしたもの。 -/
 def OrFails {β : Type} (R : Except Err β → Prop) (r : Except Err β) : Prop := R r ∨ ((¬ ∃ r, R r) ∧ ∃ e, r = .error e)
@@ -783,8 +787,10 @@ def Meaning.filled (M : Meaning) : Meaning where
   pos f t n s r := M.pos f t n s r ∨ ((∀ b, ¬ M.Windowed f t n b) ∧ ∃ e, r = .error e)
   tvf n sig rs vs := OrFails (M.tvf n sig rs vs)
 
-/-- 意味: 内容の無い名前を読むことを、失敗とみなしたもの。 -/
-def Tables.filled (T : Tables) : Tables := fun n => OrFails (T n)
+/-- 意味: 内容の無い名前を読むことを、失敗とみなしたもの。再帰する問い合わせが自分自身を読む名前は、そのままにする。 -/
+def Tables.filled (T : Tables) : Tables := fun n r => T n r ∨ (n ≠ Core.workName ∧ (¬ ∃ r, T n r) ∧ ∃ e, r = .error e)
+
+theorem Tables.filled_of {T : Tables} {n : String} {r} (h : n = Core.workName ∨ ∃ r, T n r) (hr : T.filled n r) : T n r := hr.resolve_right fun h1 => h.elim h1.1 h1.2.1
 
 theorem Meaning.filled_follows (M : Meaning) (T : Tables) : M.filled.Follows (.answered M T) M where
   scalar _ _ _ vs _ h hl hr := hr.resolve_right fun h1 => h.elim h1.1 fun h => h.elim (fun ⟨g, h2⟩ => h1.2.1 g h2) fun h2 => h1.2.2.1 (h2 vs hl)
@@ -821,7 +827,7 @@ new. So where the statement has no failure, none was passed over in silence.
 * `c` — 文
 * `res` — 結果 -/
 theorem Command.Ev.answered {M : Meaning} {T : Tables} {c : Command} (hc : c.Meets (.answered M T)) {res} : Command.Ev M.filled T.filled c res ↔ Command.Ev M T c res :=
-  ⟨fun h => h.still (M.filled_follows T) (fun _ _ hn h => h.of hn) hc, fun h => h.still (M.follows_filled _) (fun _ _ _ h => .inl h) hc⟩
+  ⟨fun h => h.still (M.filled_follows T) (fun _ _ hn h => Tables.filled_of hn h) hc, fun h => h.still (M.follows_filled _) (fun _ _ _ h => .inl h) hc⟩
 
 /-- 題名: 式が使うどの関数にも、どの引数の値でも結果があり、読むどのテーブルにも内容かエラーがあるなら、結果の無いものを失敗とみなしても、式に許される結果は変わらない
 
@@ -833,7 +839,7 @@ theorem Command.Ev.answered {M : Meaning} {T : Tables} {c : Command} (hc : c.Mee
 * `a` — 式
 * `res` — 結果 -/
 theorem Expr.Ev.answered {M : Meaning} {T : Tables} {a : Expr} (ha : a.Meets (.answered M T)) {o r res} : Expr.Ev M.filled (.mk T.filled []) o r a res ↔ Expr.Ev M (.mk T []) o r a res :=
-  ⟨fun h => h.still (M.filled_follows T) _ (.plain fun _ _ hn h => h.of hn) ha, fun h => h.still (M.follows_filled _) _ (.plain fun _ _ _ h => .inl h) ha⟩
+  ⟨fun h => h.still (M.filled_follows T) _ (.plain fun _ _ hn h => Tables.filled_of hn h) ha, fun h => h.still (M.follows_filled _) _ (.plain fun _ _ _ h => .inl h) ha⟩
 
 /-- 題名: 問い合わせが使うどの関数にも、どの引数の値でも結果があり、読むどのテーブルにも内容かエラーがあるなら、結果の無いものを失敗とみなしても、問い合わせに許される結果は変わらない
 
@@ -843,10 +849,10 @@ theorem Expr.Ev.answered {M : Meaning} {T : Tables} {a : Expr} (ha : a.Meets (.a
 * `q` — 問い合わせ
 * `res` — 結果 -/
 theorem Stmt.Ev.answered {M : Meaning} {T : Tables} {q : Stmt} (hq : q.scan.Meets (.answered M T)) {res} : Stmt.Ev M.filled T.filled q res ↔ Stmt.Ev M T q res :=
-  ⟨fun h => h.still (M.filled_follows T) (fun _ _ hn h => h.of hn) hq, fun h => h.still (M.follows_filled _) (fun _ _ _ h => .inl h) hq⟩
+  ⟨fun h => h.still (M.filled_follows T) (fun _ _ hn h => Tables.filled_of hn h) hq, fun h => h.still (M.follows_filled _) (fun _ _ _ h => .inl h) hq⟩
 
 theorem Scan.Ev.answered {M : Meaning} {T : Tables} {s : Scan} (hs : s.Meets (.answered M T)) {o res} : Scan.Ev M.filled (.mk T.filled []) o s res ↔ Scan.Ev M (.mk T []) o s res :=
-  ⟨fun h => h.still (M.filled_follows T) _ (.plain fun _ _ hn h => h.of hn) hs, fun h => h.still (M.follows_filled _) _ (.plain fun _ _ _ h => .inl h) hs⟩
+  ⟨fun h => h.still (M.filled_follows T) _ (.plain fun _ _ hn h => Tables.filled_of hn h) hs, fun h => h.still (M.follows_filled _) _ (.plain fun _ _ _ h => .inl h) hs⟩
 
 /-- 題名: 結果の無い呼び出しを引数に持つ関数の呼び出しは、その引数の値が要らない実行があっても、「どの値でも結果がある」という条件を満たさない
 

@@ -73,7 +73,8 @@ that ends.
 not make, a computed text for which there is no form. It is neither success nor failure, and no handler catches it. Every choice — the time, a value, a content, the order of rows — is made first, and
 `unknown` is permitted if there is **one** choice after which nothing is permitted (`told`, `World.During`), also where another choice has an outcome. A statement about all runs therefore has to show an outcome for each of
 them. **This ends at a single expression**: inside `Expr.Ev`, `Stmt.Ev` and `Step.Ev`, a value of a part for which the rest has no outcome is still dropped silently beside one for which it has. What is proved
-about the reading of a script has to show there, too, that every value of the parts leads to an outcome.
+about the reading of a script has to show there, too, that every value of the parts leads to an outcome. For an expression and a query the condition is stated and suffices: `Expr.Meets (.answered M T)` for the functions and tables, `Expr.Fits`
+and `Scan.Fits` for all other parts (`Expr.outcome`, `Stmt.outcome`), and `define_answered` for calls of functions of the script. For INSERT, UPDATE, DELETE and MERGE it is proved of their queries and expressions only, not of the statement.
 
 **Left out**, because the reader refuses it or it belongs to the environment: labels; `@@row_count`, `@@error`, `@@script` and the other system variables that a script reads or sets (`@@dataset_id`,
 `@@dataset_project_id`, `@@location`, `@@max_staleness_override`, `@@query_label` among them) other than `@@time_zone`; RAISE without a text is a failure like any other, because the kind of an error is not kept; DROP FUNCTION and DROP PROCEDURE; GRANT, REVOKE and the forms of ALTER that change neither rows nor columns;
