@@ -3,6 +3,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceRows
 import Flowtract.GoogleSql.Tree.Script.ReferenceHold
 import Flowtract.GoogleSql.Tree.Script.ReferenceTrail
 import Flowtract.GoogleSql.Tree.Script.ReferenceCall
+import Flowtract.GoogleSql.Tree.Script.ReferenceInto
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.ReferenceStraight — a script that was read in its own shape
@@ -14,9 +15,9 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceCall
 
 What `Matched` asks besides the shape: variables of a type whose values are stored as they are (`Ty.steady`); read assignments that compute the written values (`Computes` with `Takes`, or `Splits`); one time for
 several names of one DECLARE (`World.Together`); handlers that never end normally; a FOR over rows that are the same at every time; a LOOP with one `IF … THEN BREAK; END IF;` among its own statements;
-a default time zone that is a constant and that BigQuery knows (`World.isZone`); a computed text that the read script asserts and whose parse is the statement read for it (`Texts`, and the premise on
+a default time zone that is a constant and that BigQuery knows (`World.isZone`); a computed text that the read script asserts and whose parse is the statement read for it (`Prologue`, and the premise on
 `World.read`); a CALL of a procedure of the script that copies arguments and variables without changing them (`Calls`, `Backs`), outside a scene with a default time zone; texts and bodies that make no function and set no
-default time zone; below the limit of the depth of calls; no default time zone, no variable, function or procedure from outside at the start (`Like.start`). The times do not go back along the
+default time zone; for INTO, columns of exactly the types of the variables (for another type the documents do not say whether BigQuery converts or refuses); below the limit of the depth of calls; no default time zone, no variable, function or procedure from outside at the start (`Like.start`). The times do not go back along the
 places: this is `Core.MomentsFit.ordered`, for the statements of the script. What is assumed of the world stands in `Script.ReferenceSim`.
 -/
 
@@ -125,9 +126,28 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
       Matched W S P rd wr Can R Γ (.hold n e p) f Γ'
   | zone {Γ : Scene} {e : Expr} {z : Value} : e.Meets (.within rd) → (∀ N m r, (W.frozen S).Eval N m e r → r = .ok z) → W.isZone z → Matched W S P rd wr Can R Γ (.zone e) .done { Γ with zone := z }
   | execute {Γ Γ' : Scene} {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String} {p : Code} {f : Flow α} : e.Meets (.within rd) → (∀ u ∈ us, u.2.Meets (.within rd)) →
-      Texts (W.frozen S) S P wr Can R Γ a as e us t → Γ.depth + 1 < depthLimit → (∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .other p) →
+      Prologue W S P wr Can R Γ a as e us t → Γ.depth + 1 < depthLimit → (∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .other p) →
       (∀ C, Matched W S P rd wr Can R (Γ.inside (us.map fun u => (u.1, u.2.type)) C) p f { Γ' with callers := C }) → Γ'.funs = Γ.funs → Γ'.zone = Γ.zone → (∀ x ∈ Γ.vars, Spares R x.1 f) →
       Matched W S P rd wr Can R Γ (.execute e [] us) (.stmt a (Flow.append (as.foldr .stmt .done) f)) { Γ with procs := Γ'.procs }
+  | lookup {Γ : Scene} {a b : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String} {q : Stmt} {x : Bool} : e.Meets (.within rd) → (∀ u ∈ us, u.2.Meets (.within rd)) →
+      Prologue W S P wr Can R Γ a as e us t → Γ.depth + 1 < depthLimit → (∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .query q) →
+      q.scan.Meets (.within rd) → R.stmt b = .other (.query x q) → (∀ C, VarTypes.Sees (R.vars b) (Γ.inside (us.map fun u => (u.1, u.2.type)) C)) →
+      (∀ C, (W.frozen S).Timely (Γ.inside (us.map fun u => (u.1, u.2.type)) C) (Can b) (fun N m => (W.frozen S).Query N m q)) →
+      Matched W S P rd wr Can R Γ (.execute e [] us) (.stmt a (Flow.append (as.foldr .stmt .done) (.stmt b .done))) Γ
+  | into {Γ : Scene} {a : α} {as : List α} {x : Receiver α} {e : Expr} {us : List (String × Expr)} {t : String} {q : Stmt} : e.Meets (.within rd) → (∀ u ∈ us, u.2.Meets (.within rd)) →
+      Prologue W S P wr Can R Γ a as e us t → Γ.depth + 1 < depthLimit → (∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .query q) →
+      q.scan.Meets (.within rd) → (∀ C, VarTypes.Sees (R.vars x.place) (Γ.inside (us.map fun u => (u.1, u.2.type)) C)) →
+      (∀ C, (W.frozen S).Timely (Γ.inside (us.map fun u => (u.1, u.2.type)) C) (Can x.place) (fun N m => (W.frozen S).Query N m q)) → Fetches q x.value → x.Fits (Can x.place) P R Γ →
+      Matched W S P rd wr Can R Γ (.execute e [x.name] us) (.stmt a (Flow.append (as.foldr .stmt .done) (.stmt x.place .done))) Γ
+  | intos {Γ : Scene} {a d : α} {as : List α} {rs : List (Receiver α)} {e : Expr} {us : List (String × Expr)} {t : String} {q q' : Stmt} {n : String} {p : Bool} : e.Meets (.within rd) →
+      (∀ u ∈ us, u.2.Meets (.within rd)) → Prologue W S P wr Can R Γ a as e us t → Γ.depth + 1 < depthLimit →
+      (∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .query q) → q.scan.Meets (.within rd) →
+      (∀ C, VarTypes.Sees (R.vars d) (Γ.inside (us.map fun u => (u.1, u.2.type)) C)) → (∀ C, (W.frozen S).Timely (Γ.inside (us.map fun u => (u.1, u.2.type)) C) (Can d) (fun N m => (W.frozen S).Query N m q)) →
+      R.stmt d = .other (.create n .replace p q') → q'.scan = q.scan ∧ q'.output.map (·.2.id) = q.output.map (·.2.id) → q.output.map (·.2.type) = rs.map (·.type) → q'.types = (rs.map (·.type)).filterMap Ty.sql? →
+      P n = true → n ∉ Γ.vars.map (·.1) → rs ≠ [] → (rs.map (·.name)).Nodup →
+      (∀ x ∈ rs, x.Fits (Can x.place) P R Γ ∧ heldIn x.type = x.type ∧ ∀ C, W.Timely (Γ.inside (us.map fun u => (u.1, u.2.type)) C) (Can x.place) (fun _ _ (_ : Unit) => False)) →
+      (∀ i x, rs[i]? = some x → Taken n rs.length i x.value) →
+      Matched W S P rd wr Can R Γ (.execute e (rs.map (·.name)) us) (.stmt a (Flow.append (as.foldr .stmt .done) (.stmt d (rs.foldr (fun x f => .stmt x.place f) .done)))) Γ
   | call {Γ Γ' : Scene} {n : String} {p : Procedure} {args : List Argument} {as as' as'' : List α} {hs : List (Handed × String)} {cs cs' : List Copy} {save : String → String}
       {outs : List (String × String × Ty)} {f : Flow α} : Γ.procs.lookup n = some p → Γ.depth + 1 < depthLimit → p.params.length = args.length → Γ.zone = none → (∀ a ∈ args, a.Uses rd) →
       Calls (W.frozen S) S P wr Can R Γ as as' (p.params.zip args) hs cs save → Backs W P Can R Γ Γ' p.params args as'' cs' save outs →
@@ -187,6 +207,9 @@ theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS
   | hold hn _ h1 => exact .hold (fun _ _ h => h.1.unseen hn) h1
   | zone hu he hz => exact .leaf hS hu (.zone he hz fun m s k h hk => ⟨⟨h.1.tables, h.1.clean, h.1.scope, h.1.names, h.1.vars, h.1.funs, h.1.rest, h.1.saved, rfl, h.1.wrote⟩, Nat.le_trans h.2 hk⟩)
   | execute he hu ht hd hr _ hf hz hk h1 => exact sim_execute hS hP ht he hu hd hr h1 hf hz hk
+  | lookup he hu ht hd hr hq hs hv hW => exact sim_lookup hS hP ht he hu hd hr hq hs hv hW
+  | into he hu ht hd hr hq hv hW hf hx => exact sim_into hS hP ht he hu hd hr hq hv hW hf hx
+  | intos he hu ht hd hr hq hv hW hs hq' hty hty' hn hnv h0 hnd hx hf => exact sim_intos hS hP ht he hu hd hr hq hv hW hs hq' hty hty' hn hnv h0 hnd hx hf
   | call hl hd ha hz hu hc hb _ hf hz' hk h1 => exact sim_call hS hl hd ha hz hu hc hb h1 hf hz' hk
 
 /-! ### One meaning for every place -/

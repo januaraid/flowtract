@@ -368,41 +368,38 @@ theorem texts_ends (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) 
         · exact .inr ⟨u, .inr ⟨_, first, h9⟩⟩
       · exact .inr (bad h7 fun e => hv (by cases e; rfl))
 
-/-- **`EXECUTE IMMEDIATE` of a statement that is no query for INTO.** The text is what the read script asserts it to be, and the statement that BigQuery reads in it is `p` (`hr`, a premise on the parse of the text, which is an
-answer of the analyzer like that for any other statement). A text that makes a function or sets the time zone is left out: what holds behind it is not said by the documents (`hf`, `hz`).
+/-- What is read for the text and the values of USING: it fails, or it ends where the text sees the values of USING only, and the variables of the outside are untouched.
 
-題名: 文字列の値を確かめ、USING の値を変数に入れ、文字列の文を行うと読んだものは、文字列の文が関数を作らず既定の時間帯を変えず、呼び出した側の変数のテーブルに書かないなら、`EXECUTE IMMEDIATE` のすることを許すか、失敗しうる
+題名: 文字列の値を確かめ、USING の値を変数に入れると読んだものは、失敗しうるか、文字列が USING の値だけを見る所に対応する状態で終わり、呼び出した側の変数のテーブルを変えない
 
 変数:
 * `W` — スクリプトの周り
-* `S` — 前からあるものの内容
 * `rd` — 読む名前
 * `wr` — 書く名前
-* `P` — 変数のテーブルの名前であること
-* `Γ` — 前に見えるもの
-* `Γ'` — 文字列の文の後に見えるもの
-* `R` — 読んだ部分
-* `Can` — 場所ごとの、選べる意味
-* `a` — 文字列を確かめる文の場所
-* `as` — 値を変数に入れる文の場所
 * `e` — 文字列の式
 * `us` — USING の値
 * `t` — 文字列
-* `p` — 文字列を読んだ文
-* `f` — その、読んだもの -/
-theorem sim_execute {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {Γ' : Scene} {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String} {p : Code} {f : Flow α}
-    (ht : Texts (W.frozen S) S P wr Can R Γ a as e us t) (he : e.Meets (.within rd)) (hu : ∀ u ∈ us, u.2.Meets (.within rd)) (hd : Γ.depth + 1 < depthLimit)
-    (hr : ∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .other p)
-    (hp : ∀ C, Sim W (Level W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C)) (Level W S P wr { Γ' with callers := C }) (readsAny Can R W.there S) p f)
-    (hf : Γ'.funs = Γ.funs) (hz : Γ'.zone = Γ.zone) (hk : ∀ x ∈ Γ.vars, Spares R x.1 f) :
-    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs }) (readsAny Can R W.there S) (.execute e [] us) (Flow.stmt a (Flow.append (as.foldr .stmt .done) f)) := .of fun n m s hm o ho => by
-  obtain ⟨below, hb, hr'⟩ := run_below W n
-  rw [hr'] at ho
-  show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append f) s o
+* `ns` — INTO の変数
+* `below` — 文字列の文のすること
+* `o` — 終わり方 -/
+theorem execute_texts {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String}
+    (ht : Texts (W.frozen S) S P wr Can R Γ a as e us t) (he : e.Meets (.within rd)) (hu : ∀ u ∈ us, u.2.Meets (.within rd)) (hd : Γ.depth + 1 < depthLimit) {ns : List String} (hn : ns.Nodup)
+    {s : State × Nat} (hm : Level W S P wr Γ m s) {below : Code → Memory → Outcome → Prop} {o : Outcome} (ho : W.Executes below m e ns us o) :
+    o = .unknown ∨ (∃ u, (readsAny Can R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u)) ∨ ∃ k vs u, m.now ≤ k ∧ (readsAny Can R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.on u) ∧ u.2 ≤ k ∧ (∃ N, W.At (m.at k) N) ∧
+      Like W S P wr Γ (m.at k) u.1 ∧ Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) (m.vars :: Γ.callers)) ((m.at k).enter (usingVars us vs)) u.1 ∧
+      (∀ n, n ∉ us.map (·.1) → u.1.lookup n = s.1.lookup n) ∧ match W.read ((m.at k).enter (usingVars us vs)) t with
+        | .refused => o = .failed (m.at k)
+        | .unknown => o = .unknown
+        | .query q => W.During (m.at k) (fun m' N => if ns.length = 0 then answered (told (W.Query N (m'.enter (usingVars us vs)) q)) fun r o => o = match r with
+              | .ok _ => .on m'
+              | .error _ => .failed m'
+            else if ns.length = q.output.length then answered (W.Into N m' (m'.enter (usingVars us vs)) q ns) (Assigned m' ns)
+            else fun o => o = .failed m') o
+        | .other p => if ns.length = 0 then W.Returns (m.at k) [] (below p ((m.at k).enter (usingVars us vs))) o else o = .failed (m.at k) := by
   rcases ho with ⟨h1, _⟩ | ⟨h1, _⟩ | ⟨k, M, hk1, hM, h1⟩
   · have : m.depth = Γ.depth := congrArg (·.2.1) hm.1.rest
     omega
-  · exact absurd List.nodup_nil h1
+  · exact absurd hn h1
   have hm' : Level W S P wr Γ (m.at k) s := ⟨hm.1.at k, Nat.le_trans hm.2 hk1⟩
   rcases h1 with ⟨r, h1, h2⟩ | ⟨h1, h2⟩
   · rw [text_same hS hm'.1.wrote he hu] at h1
@@ -429,30 +426,148 @@ theorem sim_execute {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n 
           have h11 : m.depth = Γ.depth := congrArg (·.2.1) hm.1.rest
           have h12 : m.callers = Γ.callers := congrArg (·.2.2) hm.1.rest
           simp only [Memory.enter, Memory.at, Scene.inside, h10, h11, h12]
-      simp only [show W.read _ _ = _ from hr _ _ _ h9, List.length_nil, ite_true] at h2
-      refine Meets.append (L1 := fun t v => t = (m.at k).enter (usingVars us vs) ∧ v = u) (t := (m.at k).enter (usingVars us vs)) ⟨fun t e => by cases e; exact .inl ⟨u, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv => ?_
-      obtain ⟨_, rfl⟩ := hv
-      have body : ∀ y, below p ((m.at k).enter (usingVars us vs)) y → Meets (Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers }) (readsAny Can R W.there S) f v y := fun y hy =>
-        below_meets (hp _) ⟨h9, h5⟩ hb hy
-      have halt : ∀ {y}, below p ((m.at k).enter (usingVars us vs)) y → y.halts → Meets (Level W S P wr { Γ with procs := Γ'.procs }) (readsAny Can R W.there S) f v o := fun hy h => .fail ((body _ hy).2 h)
-      rw [← flow_append_done f]
-      have keeps : ∀ {t w}, (readsAny Can R W.there S).Ends f v (.on w) → Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers } t w →
-          ∀ x ∈ Γ.vars, w.1.lookup x.1 = s.1.lookup x.1 := fun h _ x hx => (ends_keeps (hk x hx) h).trans (h8 _ fun h => ht.fresh _ h (List.mem_map_of_mem (f := fun x : String × Ty × Core.Conv => x.1) hx))
-      refine returns_meets (L1 := Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers }) (fun y hy => below_meets (hp _) ⟨h9, h5⟩ hb hy) (fun t w h => h.1.saved) (fun k1 z t1 w h13 h14 o h12 => ?_) h2
-      obtain ⟨j, N, hj, _, ⟨x, ⟨xs, h15, h16⟩, h17⟩ | ⟨⟨xs, h15, h16⟩, _⟩⟩ := h12
-      · match xs, h15, h16 with
-        | [], _, .inl ⟨[], _, h16⟩ =>
-          cases h16; subst h17
-          refine ⟨fun t e => ?_, fun h => h.elim⟩
-          cases e
-          exact .inl ⟨w, rfl, hm'.1.back (h14.1.at j) hf hz (fun _ _ => rfl) (keeps h13 h14), Nat.le_trans h14.2 hj⟩
-        | [], _, .inr (.inl ⟨_, h16, _⟩) => cases h16
-        | [], _, .inr (.inr ⟨h16, _⟩) => cases h16
-      · match xs, h15, h16 with
-        | [], _, .inl ⟨[], _, h16⟩ => cases h16
-        | [], _, .inr (.inl ⟨_, h16, _⟩) => cases h16
-        | [], _, .inr (.inr ⟨h16, _⟩) => cases h16
-    · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
-  · subst h2; exact .quiet nofun id
+      exact .inr (.inr ⟨k, vs, u, hk1, h4, h5, ⟨M, hM⟩, Like.frozen.2 h6, h9, h8, h2⟩)
+    · exact .inr (.inl ⟨u, h3⟩)
+  · exact .inl h2
+
+/-- **A check that the reader adds** (the ASSERT on a value of USING behind LIMIT). It changes nothing. That its condition has an outcome is a premise (`total`).
+
+意味: 場所 `c` の文が、何も変えないか、失敗するもので、`Γ` に対応するどの状態でも、そのどちらかが許されること。 -/
+structure Tests (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (c : α) : Prop where
+  total : ∀ m s N, Like W S P wr Γ m s → ∃ d r, R.stmt c = .other d ∧ Step.Ev (N.reading (s.values (R.vars c))) W.there (S N) s d r ∧ (r = .ok s ∨ ∃ x, r = .error x)
+  now : W.Timely Γ (Can c) (fun _ _ (_ : Unit) => False)
+
+/-- 意味: `EXECUTE IMMEDIATE` の文字列の文の前に置く文が、文字列の値を確かめ、USING の値を変数に入れ、その後で、変数を読む検査だけを行うものであること。 -/
+def Prologue (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (as : List α) (e : Expr) (us : List (String × Expr)) (t : String) : Prop :=
+  ∃ bs cs, as = bs ++ cs ∧ Texts (W.frozen S) S P wr Can R Γ a bs e us t ∧ ∀ c ∈ cs, ∀ C, Tests W S P wr Can R (Γ.inside (us.map fun u => (u.1, u.2.type)) C) c
+
+theorem Prologue.fresh {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t n : String} (h : Prologue W S P wr Can R Γ a as e us t) (hn : n ∈ us.map (·.1)) : n ∉ Γ.vars.map (·.1) := by
+  obtain ⟨_, _, _, h, _⟩ := h
+  exact h.fresh n hn
+
+theorem foldr_append : ∀ (bs cs : List α), ((bs ++ cs).foldr Flow.stmt .done : Flow α) = (bs.foldr Flow.stmt .done).append (cs.foldr Flow.stmt .done)
+  | [], _ => rfl
+  | b :: bs, cs => congrArg (Flow.stmt b) (foldr_append bs cs)
+
+/-- 題名: 検査の並びは、何も変えずに終わるか、失敗しうる
+
+変数:
+* `cs` — 検査の場所
+* `Γ` — 見えるもの
+* `m` — 書かれたスクリプトの状態
+* `s` — 読んだ文の状態
+* `k` — 前の文の時刻
+* `N` — 関数の意味 -/
+theorem checks_end : ∀ {cs : List α}, (∀ c ∈ cs, Tests W S P wr Can R Γ c) → ∀ {m : Memory} {s : State} {k : Nat} {N : Meaning}, Like W S P wr Γ m s → W.At m N → k ≤ m.now →
+    (∃ k', k' ≤ m.now ∧ (readsAny Can R W.there S).Ends (cs.foldr .stmt .done) (s, k) (.on (s, k'))) ∨ ∃ u, (readsAny Can R W.there S).Ends (cs.foldr .stmt .done) (s, k) (.fail u)
+  | [], _, _, s, k, _, _, _, hk => .inl ⟨k, hk, rfl⟩
+  | c :: cs, h, m, s, k, N, hl, hN, hk => by
+    have cat : ((c :: cs).foldr Flow.stmt .done : Flow α) = (Flow.stmt c .done).append (cs.foldr .stmt .done) := rfl
+    rw [cat]
+    have hc := h c List.mem_cons_self
+    obtain ⟨M, hM, _⟩ := hc.now m N hl.zone hl.saved hl.funs hN
+    obtain ⟨d, r, h1, h2, h3⟩ := hc.total m s M hl
+    rcases h3 with rfl | ⟨x, rfl⟩
+    · have h4 : (readsAny Can R W.there S).Ends (.stmt c .done) (s, k) (.on (s, m.now)) := ends_any (o := .on s) hM hk (ends_stmt.2 (by show Original.Step _ _ _ _ _ (R.stmt c) _; rw [h1]; exact .other h2))
+      rcases checks_end (fun c hm => h c (List.mem_cons_of_mem _ hm)) hl hN (Nat.le_refl _) with ⟨k', h5, h6⟩ | ⟨u, h5⟩
+      · exact .inl ⟨k', h5, Walk.ends_append.2 (.inr ⟨_, h4, h6⟩)⟩
+      · exact .inr ⟨u, Walk.ends_append.2 (.inr ⟨_, h4, h5⟩)⟩
+    · exact .inr ⟨(s, m.now), Walk.ends_append.2 (.inl ⟨_, rfl, ends_any (o := .fail s) hM hk (ends_stmt.2 ⟨rfl, .inl ⟨x, by show Original.Step _ _ _ _ _ (R.stmt c) _; rw [h1]; exact .other h2⟩⟩)⟩)⟩
+
+/-- **What is read before the text is run**, for every kind of text: it fails, or it ends where the text sees the values of USING only, and the variables of the outside are untouched.
+
+題名: 文字列の値を確かめ、USING の値を変数に入れ、読み取りの加えた検査を行うと読んだものは、失敗しうるか、文字列が USING の値だけを見る所に対応する状態で終わり、呼び出した側の変数のテーブルを変えない
+
+変数:
+* `W` — スクリプトの周り
+* `rd` — 読む名前
+* `wr` — 書く名前
+* `e` — 文字列の式
+* `us` — USING の値
+* `t` — 文字列
+* `ns` — INTO の変数
+* `below` — 文字列の文のすること
+* `o` — 終わり方 -/
+theorem execute_enters {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String}
+    (ht : Prologue W S P wr Can R Γ a as e us t) (he : e.Meets (.within rd)) (hu : ∀ u ∈ us, u.2.Meets (.within rd)) (hd : Γ.depth + 1 < depthLimit) {ns : List String} (hn : ns.Nodup)
+    {s : State × Nat} (hm : Level W S P wr Γ m s) {below : Code → Memory → Outcome → Prop} {o : Outcome} (ho : W.Executes below m e ns us o) :
+    o = .unknown ∨ (∃ u, (readsAny Can R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.fail u)) ∨ ∃ k vs u, m.now ≤ k ∧ (readsAny Can R W.there S).Ends (.stmt a (as.foldr .stmt .done)) s (.on u) ∧ u.2 ≤ k ∧
+      Like W S P wr Γ (m.at k) u.1 ∧ Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) (m.vars :: Γ.callers)) ((m.at k).enter (usingVars us vs)) u.1 ∧
+      (∀ n, n ∉ us.map (·.1) → u.1.lookup n = s.1.lookup n) ∧ match W.read ((m.at k).enter (usingVars us vs)) t with
+        | .refused => o = .failed (m.at k)
+        | .unknown => o = .unknown
+        | .query q => W.During (m.at k) (fun m' N => if ns.length = 0 then answered (told (W.Query N (m'.enter (usingVars us vs)) q)) fun r o => o = match r with
+              | .ok _ => .on m'
+              | .error _ => .failed m'
+            else if ns.length = q.output.length then answered (W.Into N m' (m'.enter (usingVars us vs)) q ns) (Assigned m' ns)
+            else fun o => o = .failed m') o
+        | .other p => if ns.length = 0 then W.Returns (m.at k) [] (below p ((m.at k).enter (usingVars us vs))) o else o = .failed (m.at k) := by
+  obtain ⟨bs, cs, rfl, ht, hc⟩ := ht
+  have cat : (Flow.stmt a ((bs ++ cs).foldr .stmt .done) : Flow α) = (Flow.stmt a (bs.foldr .stmt .done)).append (cs.foldr .stmt .done) := congrArg _ (foldr_append bs cs)
+  rw [cat]
+  rcases execute_texts hS hP ht he hu hd hn hm ho with h | ⟨u, h3⟩ | ⟨k, vs, u, hk1, h4, h5, ⟨N, hN⟩, h6, h9, h8, h2⟩
+  · exact .inl h
+  · exact .inr (.inl ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩)
+  · rcases checks_end (fun c hm => hc c hm _) h9 (N := N) hN h5 with ⟨k', h10, h11⟩ | ⟨w, h10⟩
+    · exact .inr (.inr ⟨k, vs, (u.1, k'), hk1, Walk.ends_append.2 (.inr ⟨_, h4, h11⟩), h10, h6, h9, h8, h2⟩)
+    · exact .inr (.inl ⟨w, Walk.ends_append.2 (.inr ⟨_, h4, h10⟩)⟩)
+
+/-- **`EXECUTE IMMEDIATE` of a statement that is no query for INTO.** The text is what the read script asserts it to be, and the statement that BigQuery reads in it is `p` (`hr`, a premise on the parse of the text, which is an
+answer of the analyzer like that for any other statement). A text that makes a function or sets the time zone is left out: what holds behind it is not said by the documents (`hf`, `hz`).
+
+題名: 文字列の値を確かめ、USING の値を変数に入れ、文字列の文を行うと読んだものは、文字列の文が関数を作らず既定の時間帯を変えず、呼び出した側の変数のテーブルに書かないなら、`EXECUTE IMMEDIATE` のすることを許すか、失敗しうる
+
+変数:
+* `W` — スクリプトの周り
+* `S` — 前からあるものの内容
+* `rd` — 読む名前
+* `wr` — 書く名前
+* `P` — 変数のテーブルの名前であること
+* `Γ` — 前に見えるもの
+* `Γ'` — 文字列の文の後に見えるもの
+* `R` — 読んだ部分
+* `Can` — 場所ごとの、選べる意味
+* `a` — 文字列を確かめる文の場所
+* `as` — 値を変数に入れる文の場所
+* `e` — 文字列の式
+* `us` — USING の値
+* `t` — 文字列
+* `p` — 文字列を読んだ文
+* `f` — その、読んだもの -/
+theorem sim_execute {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → ¬ S M n r) {Γ' : Scene} {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t : String} {p : Code} {f : Flow α}
+    (ht : Prologue W S P wr Can R Γ a as e us t) (he : e.Meets (.within rd)) (hu : ∀ u ∈ us, u.2.Meets (.within rd)) (hd : Γ.depth + 1 < depthLimit)
+    (hr : ∀ C m s, Like W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C) m s → W.read m t = .other p)
+    (hp : ∀ C, Sim W (Level W S P wr (Γ.inside (us.map fun u => (u.1, u.2.type)) C)) (Level W S P wr { Γ' with callers := C }) (readsAny Can R W.there S) p f)
+    (hf : Γ'.funs = Γ.funs) (hz : Γ'.zone = Γ.zone) (hk : ∀ x ∈ Γ.vars, Spares R x.1 f) :
+    Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs }) (readsAny Can R W.there S) (.execute e [] us) (Flow.stmt a (Flow.append (as.foldr .stmt .done) f)) := .of fun n m s hm o ho => by
+  obtain ⟨below, hb, hr'⟩ := run_below W n
+  rw [hr'] at ho
+  show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append f) s o
+  rcases execute_enters hS hP ht he hu hd List.nodup_nil hm ho with rfl | ⟨u, h3⟩ | ⟨k, vs, u, hk1, h4, h5, h6, h9, h8, h2⟩
+  · exact .quiet nofun id
+  · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
+  simp only [show W.read _ _ = _ from hr _ _ _ h9, List.length_nil, ite_true] at h2
+  refine Meets.append (L1 := fun t v => t = (m.at k).enter (usingVars us vs) ∧ v = u) (t := (m.at k).enter (usingVars us vs)) ⟨fun t e => by cases e; exact .inl ⟨u, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv => ?_
+  obtain ⟨_, rfl⟩ := hv
+  have body : ∀ y, below p ((m.at k).enter (usingVars us vs)) y → Meets (Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers }) (readsAny Can R W.there S) f v y := fun y hy =>
+    below_meets (hp _) ⟨h9, h5⟩ hb hy
+  have halt : ∀ {y}, below p ((m.at k).enter (usingVars us vs)) y → y.halts → Meets (Level W S P wr { Γ with procs := Γ'.procs }) (readsAny Can R W.there S) f v o := fun hy h => .fail ((body _ hy).2 h)
+  rw [← flow_append_done f]
+  have keeps : ∀ {t w}, (readsAny Can R W.there S).Ends f v (.on w) → Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers } t w →
+      ∀ x ∈ Γ.vars, w.1.lookup x.1 = s.1.lookup x.1 := fun h _ x hx => (ends_keeps (hk x hx) h).trans (h8 _ fun h => ht.fresh h (List.mem_map_of_mem (f := fun x : String × Ty × Core.Conv => x.1) hx))
+  refine returns_meets (L1 := Level W S P wr { Γ' with callers := (m.at k).vars :: Γ.callers }) (fun y hy => below_meets (hp _) ⟨h9, h5⟩ hb hy) (fun t w h => h.1.saved) (fun k1 z t1 w h13 h14 o h12 => ?_) h2
+  obtain ⟨j, N, hj, _, ⟨x, ⟨xs, h15, h16⟩, h17⟩ | ⟨⟨xs, h15, h16⟩, _⟩⟩ := h12
+  · match xs, h15, h16 with
+    | [], _, .inl ⟨[], _, h16⟩ =>
+      cases h16; subst h17
+      refine ⟨fun t e => ?_, fun h => h.elim⟩
+      cases e
+      exact .inl ⟨w, rfl, (hm.1.at k).back (h14.1.at j) hf hz (fun _ _ => rfl) (keeps h13 h14), Nat.le_trans h14.2 hj⟩
+    | [], _, .inr (.inl ⟨_, h16, _⟩) => cases h16
+    | [], _, .inr (.inr ⟨h16, _⟩) => cases h16
+  · match xs, h15, h16 with
+    | [], _, .inl ⟨[], _, h16⟩ => cases h16
+    | [], _, .inr (.inl ⟨_, h16, _⟩) => cases h16
+    | [], _, .inr (.inr ⟨h16, _⟩) => cases h16
 
 end Flowtract.GoogleSql.Tree.Reference
