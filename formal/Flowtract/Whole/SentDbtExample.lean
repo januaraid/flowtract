@@ -44,10 +44,8 @@ def hypotheses (e : Json) : Bool :=
     let o := writtenOptions e q
     let w := (Adapter.Dbt.modelNode ctx other other e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)
     [ -- `Accepted`
-      Adapter.Dbt.kindOf e == .table || Adapter.Dbt.kindOf e == .incremental, Adapter.Dbt.nodeKind other other e == Adapter.Dbt.kindOf e, (Adapter.Dbt.settingProblems ctx e).isEmpty, s.strategy != .microbatch,
+      Adapter.Dbt.kindOf e == .table || Adapter.Dbt.kindOf e == .incremental, (Adapter.Dbt.modelNode ctx other other e).unsupported.isEmpty, s.strategy != .microbatch,
       !Adapter.Dbt.enforced e, decide (((fieldsOf e "labels").map (·.1)).Nodup) && decide (((fieldsOf e "meta").map (·.1)).Nodup),
-      -- the declaration of the update, and the header of the other compile result
-      Adapter.Dbt.kindOf e == .table || (match Adapter.Dbt.statementOf other e with | .dbt _ => true | _ => false), (Adapter.Dbt.headerProblems "" e).isEmpty,
       -- `ClosedTexts`
       closed ("create or replace table " ++ s.this ++ Adapter.contractColumns (Adapter.Dbt.contractOf e) (Adapter.Dbt.keysOf e)), s.partition.all (closed ·.clause), closed ("cluster by " ++ ", ".intercalate s.cluster),
       closed (optionsBody o),

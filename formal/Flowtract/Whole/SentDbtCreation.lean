@@ -579,16 +579,69 @@ theorem hooks_read {ctx : Adapter.Dbt.Context} {key : String} {e : Json} {render
               rw [List.filter_cons_of_pos (by simp [hb]), List.filter_cons_of_pos (by simp [this]), List.map_cons, ih]
       · cases h
 
-/-- 意味: 受け付けたモデルで、比べる 2 つの読み取りについて仮定すること。`full` は、要るコンパイル結果がそろっていること、`renders` は、フックの Jinja の値が同じであること、`once` は、ラベルのキーが重ならないこと。 -/
+/-- 意味: 受け付けたモデルで、比べる 2 つの読み取りについて仮定すること。`supported` は、読んだノードに対応範囲外の理由が無いこと、`renders` は、フックの Jinja の値が同じであること、`once` は、ラベルのキーが重ならないこと。 -/
 structure Accepted (ctx : Adapter.Dbt.Context) (inc fr : Option Json) (e : Json) (render : String → String) (s : Settings) : Prop where
   read : Settings.ofEntry e render = .ok s
   stores : Stores e
-  full : Adapter.Dbt.nodeKind inc fr e = Adapter.Dbt.kindOf e
-  problems : Adapter.Dbt.settingProblems ctx e = []
+  supported : (Adapter.Dbt.modelNode ctx inc fr e).unsupported = []
   batches : s.strategy ≠ .microbatch
   keys : Adapter.Dbt.enforced e = true → KeysApart e
   renders : Renders ctx e render
   once : KeysOnce e
+
+/-- 題名: 対応範囲外の理由の無いモデルでは、要るコンパイル結果がそろい、どの設定にも断る理由が無く、ほかのコンパイル結果の `sql_header` にも、設定の違いにも、断る理由が無い
+
+変数:
+* `o` — 増分の状態か、全件更新のコンパイル結果の、同じモデルの要素 -/
+theorem supported_means {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} (h : (Adapter.Dbt.modelNode ctx inc fr e).unsupported = []) :
+    Adapter.Dbt.nodeKind inc fr e = Adapter.Dbt.kindOf e ∧ Adapter.Dbt.settingProblems ctx e = [] ∧
+      ∀ o, Adapter.Dbt.otherEntry inc (Adapter.Dbt.idOf e) = some o ∨ Adapter.Dbt.otherEntry fr (Adapter.Dbt.idOf e) = some o → ∃ what, Adapter.Dbt.headerProblems what o = [] ∧ Adapter.Dbt.changedProblems what e o = [] := by
+  have h0 := h
+  simp only [RawNode.unsupported, List.append_eq_nil_iff] at h
+  obtain ⟨⟨hkind, hdecl⟩, -⟩ := h
+  have hn : Adapter.supportedNodeKind (Adapter.Dbt.nodeKind inc fr e) = true := by
+    cases hsk : Adapter.supportedNodeKind (Adapter.Dbt.nodeKind inc fr e) with
+    | true => rfl
+    | false => simp [Adapter.Dbt.modelNode, hsk] at hkind
+  refine ⟨?_, Classical.byContradiction fun hn => Adapter.Dbt.unwritable_setting_unsupported ctx inc fr e (.inl hn) h0, fun o ho => ?_⟩
+  · unfold Adapter.Dbt.nodeKind at hn ⊢
+    split
+    · rename_i hc; rw [ite_eq_left hc] at hn; cases hn
+    · rename_i hc; rw [ite_eq_right hc] at hn
+      split
+      · rename_i hc; rw [ite_eq_left hc] at hn; cases hn
+      · rfl
+  · simp only [Adapter.Dbt.modelNode, hn, ↓reduceIte, List.append_eq_nil_iff] at hdecl
+    rcases ho with ho | ho
+    · exact ⟨_, List.append_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 hdecl.1.1.2 o (by simp [ho]))⟩
+    · exact ⟨_, List.append_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 hdecl.1.2 o (by simp [ho]))⟩
+
+theorem Accepted.full {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) : Adapter.Dbt.nodeKind inc fr e = Adapter.Dbt.kindOf e :=
+  (supported_means h.supported).1
+
+theorem Accepted.problems {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) : Adapter.Dbt.settingProblems ctx e = [] :=
+  (supported_means h.supported).2.1
+
+/-- 題名: 対応範囲外の理由の無い増分更新のモデルには、更新の文を書くもとになる宣言がある
+
+書けないモデルは、その理由が、対応範囲外の理由になる（`DeclaredUpdate.settled`）。
+
+変数:
+* `ctx`、`inc`、`fr`、`e` — 読み取りの文脈、ほかのコンパイル結果、モデルの記録 -/
+theorem statement_some {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} (hk : Adapter.Dbt.kindOf e = .incremental) (h : (Adapter.Dbt.modelNode ctx inc fr e).unsupported = []) :
+    ∃ d, Adapter.Dbt.statementOf inc e = .dbt d := by
+  have hf := (supported_means h).1
+  simp only [RawNode.unsupported, List.append_eq_nil_iff] at h
+  have h := h.2
+  cases hd : Adapter.Dbt.statementOf inc e with
+  | dbt d => exact ⟨d, rfl⟩
+  | unknown reason =>
+    exfalso
+    simp only [Adapter.Dbt.modelNode, hf, hk, ite_true, Adapter.Dbt.incrementalOf, hd] at h
+    obtain ⟨x, hx⟩ := Adapter.DeclaredUpdate.settled_unknown (Adapter.dbtUpdate (Adapter.Dbt.strategyOf e) (Adapter.DeclaredKey.ofJson ((Adapter.Dbt.configOf e).get? "unique_key"))) reason
+    rw [hx] at h
+    simp [RawNode.updateUnsupported, Adapter.DeclaredUpdate.unsupported] at h
+  | _ => exfalso; unfold Adapter.Dbt.statementOf Adapter.dbtStatement at hd; simp only at hd; (repeat' split at hd) <;> cases hd
 
 /-- 題名: 受け付けたモデルでは、Flowtract の読む `OPTIONS` は、dbt の書くものと、並ぶ順と、`true` と `True` の綴りのほかは、同じである -/
 theorem Accepted.options {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) :
@@ -703,12 +756,10 @@ theorem Accepted.filled {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : 
   refine creation_pieces h.single ?_ (partition_read P.partition h.stores.not_view).1 (this_read P.this).1 header q w
   rcases stores_kind h.stores P.kind with h | h <;> rw [h.1, h.2] <;> rfl
 
-/-- 題名: 更新の文を宣言から書ける増分更新のモデルでは、dbt は、`copy_partitions` に合わない方式のために止まることがない
-
-変数:
-* `d` — 更新の文を書くもとになる宣言。書けないモデルは、断られる -/
-theorem Accepted.apart {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental)
-    {d : DbtUpdate} (hd : Adapter.Dbt.statementOf inc e = .dbt d) : (s.partition.any (·.copies) && s.strategy == .merge) = false := by
+/-- 題名: 受け付けた増分更新のモデルでは、dbt は、`copy_partitions` に合わない方式のために止まることがない -/
+theorem Accepted.apart {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental) :
+    (s.partition.any (·.copies) && s.strategy == .merge) = false := by
+  obtain ⟨d, hd⟩ := statement_some hk h.supported
   have P := Settings.parts h.read
   have hc := (partition_read P.partition h.stores.not_view).2
   have hs := strategy_read (h.updated hk ▸ P.strategy) h.batches
@@ -786,7 +837,7 @@ theorem Accepted.rebuilds {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e 
 
 dbt は、前のフックと作る文の間に、その名前のもの（ビュー、分割かクラスタ化の違うテーブル）を API で消す（`making` の `gone`）。Flowtract は、これを書かない。消した後、作る文が終わるまで、その名前には何も無い。
 
-述べていないこと: 作る文のジョブが、消された名前を読まないこと（API での削除は I7）。`translate` は、作成のスクリプトを、自分のテーブルの無い状態から始め、それを読む文を対応範囲外とするが、ここでは示していない。`microbatch`、列に書かれた主キー、外部キー、フックの Jinja の値（`Accepted`）。文字列が閉じていること（`hc`、`hj`）。dbt だけが答えを読む問い合わせ（契約の列）と、途中で止まること。
+述べていないこと: 作る文のジョブが、消された名前を読まないこと（API での削除は I7）。`translate` は、作成のスクリプトを、自分のテーブルの無い状態から始め、それを読む文を対応範囲外とするが、ここでは示していない。`microbatch`、列に書かれた主キー、外部キー、フックの Jinja の値（`Accepted`）。`persist_docs.relation` で書く説明に ASCII の外の文字があるモデル（`h.read` が成り立たない）。文字列が閉じていること（`hc`、`hj`）。dbt だけが答えを読む問い合わせ（契約の列）と、途中で止まること。
 
 変数:
 * `ctx`、`inc`、`fr`、`e` — 読み取りの文脈、ほかのコンパイル結果、モデルの記録
@@ -794,13 +845,13 @@ dbt は、前のフックと作る文の間に、その名前のもの（ビュ�
 * `w` — 倉庫。テーブルが無いか、同じ名前のビューがあるもの
 * `q` — 作成の状態でコンパイルされたクエリ -/
 theorem node_created {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental)
-    {q : String} (hq : e.getStr? "compiled_code" = some q) {d : DbtUpdate} (hd : Adapter.Dbt.statementOf inc e = .dbt d)
+    {q : String} (hq : e.getStr? "compiled_code" = some q)
     (hc : ClosedTexts e s (writtenOptions e q))
     (hj : ClosedJob s ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) q)
     {t : Adapter.Destination} {w : World} (hw : w.stands = .absent ∨ w.stands = .view) :
     (∃ jobs, (Adapter.Dbt.modelNode ctx inc fr e).jobs t .create = some jobs ∧ SameJobs jobs (madeScripts s s.header (Adapter.optionsText (writtenOptions e q)) q)) ∧
       (incremental s w q).acts = making s w.goneIncremental s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).acts ++ (docs s).acts ∧ SameOptions (Adapter.Dbt.optionsOf e) s.options := by
-  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.header.1 h.hooks⟩, incremental_made q (h.updated hk) (by rcases hw with h | h <;> simp [h]) (h.apart hk hd), h.options⟩
+  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.header.1 h.hooks⟩, incremental_made q (h.updated hk) (by rcases hw with h | h <;> simp [h]) (h.apart hk), h.options⟩
   rw [← h.pre, ← h.post]
   refine jobs_filled ?_ ?_ (h.filled (written? s.header) q _)
   · show (if Adapter.supportedNodeKind (Adapter.Dbt.nodeKind inc fr e) then Adapter.Dbt.runsOf ctx fr e else _).on _ = _
@@ -827,13 +878,14 @@ theorem node_created {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Jso
 * `q` — 全件更新の状態でコンパイルされたクエリ -/
 theorem node_refreshed {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental)
     {q : String} (hq : Adapter.Dbt.incrementalCode fr (Adapter.Dbt.idOf e) = some q) (hr : Adapter.Dbt.neverRebuilt e = false)
-    {o : Json} (ho : Adapter.Dbt.otherEntry fr (Adapter.Dbt.idOf e) = some o) {what : String} (hx : Adapter.Dbt.headerProblems what o = []) {header : Option String} (hh : textSetting o "sql_header" = .ok header) {d : DbtUpdate} (hd : Adapter.Dbt.statementOf inc e = .dbt d)
+    {o : Json} (ho : Adapter.Dbt.otherEntry fr (Adapter.Dbt.idOf e) = some o) {header : Option String} (hh : textSetting o "sql_header" = .ok header)
     (hc : ClosedTexts e s (writtenOptions e q))
     (hj : ClosedJob s ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) q)
     {t : Adapter.Destination} {w : World} (hw : refreshes s w = true) :
     (∃ jobs, (Adapter.Dbt.modelNode ctx inc fr e).jobs t .refresh = some jobs ∧ SameJobs jobs (madeScripts s header (Adapter.optionsText (writtenOptions e q)) q)) ∧
       (incremental { s with header } w q).acts = making s w.goneIncremental header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).acts ++ (docs s).acts ∧ SameOptions (Adapter.Dbt.optionsOf e) s.options := by
-  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj (header_ended hh hx).1 h.hooks⟩, incremental_made (s := { s with header }) q (h.updated hk) (.inr (.inr hw)) (h.apart hk hd), h.options⟩
+  obtain ⟨_, hx, -⟩ := (supported_means h.supported).2.2 o (.inr ho)
+  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj (header_ended hh hx).1 h.hooks⟩, incremental_made (s := { s with header }) q (h.updated hk) (.inr (.inr hw)) (h.apart hk), h.options⟩
   rw [← h.pre, ← h.post]
   refine jobs_filled ?_ ?_ (h.filled (written? header) q _)
   · show (if Adapter.supportedNodeKind (Adapter.Dbt.nodeKind inc fr e) then Adapter.Dbt.runsOf ctx fr e else _).on _ = _

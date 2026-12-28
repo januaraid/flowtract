@@ -66,7 +66,7 @@ dbt が 2 度送るもののために、次のものは断る（4）。
 - 契約を強制するモデルの、`_dbt_max_partition` を使うクエリ。列を比べる問い合わせには、この変数の宣言が無いので、実行が失敗する。代わりの書き方: `{{ this }}` から最大値を求めるサブクエリ。
 - 最新の版のモデルの、テーブルを読むか変える文か、一時的な関数を持つ `sql_header`（BigQuery は、一時的な関数のあるジョブでビューを作らせない）と、`enable_change_history: true`。dbt は、版の付かない名前のビューにも同じ設定を使う。マテリアライズドビューの `sql_header` は、このビューと一緒にだけ送られるので、何が書かれていても断る。`latest_version_pointer` の `enabled` を `false` にすれば、ビューは書かれない。
 
-マテリアライズドビューでは、dbt は `config` の説明を `OPTIONS` に、モデルの `description` を API で送るので、`relation` が真なら、どちらも 16,384 文字までである。
+マテリアライズドビューでは、dbt は 2 つの説明を送る。`config` の `description` は、`persist_docs` が空でなければ、`relation` の値によらず `OPTIONS` に書く。モデルの `description` は、`relation` が真なら API で送る。送るものは、どちらも 16,384 文字までである。`OPTIONS` の上限は BigQuery で 1 度ずつ試した（16,384 文字は受け付け、16,385 文字は拒んだ）。API で送る説明の上限は試していない。
 
 dbt が `OPTIONS` に正しく書けないものも断る。`persist_docs` の `relation` が真のときの、テーブルの説明の中の U+FFFF より後ろの文字（絵文字、一部の漢字）と、文字列でないラベルとタグの値（`labels`、`resource_tags`。`labels_from_meta` では、`meta` の値も。`priority: 1` は `priority: '1'` と書く）、1 以上の整数でない `hours_to_expiration` である。BigQuery が許さないラベルも断る（Dataform の `bigquery.labels` も）。キーと値は 63 文字まで、ASCII では小文字、数字、`_`、`-` だけ、キーは文字で始まり、1 つのテーブルに 64 個までである。`labels_from_meta` では、`meta` の `Sales Team` のような値がこれに当たる。
 
