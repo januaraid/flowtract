@@ -1196,10 +1196,13 @@ theorem refuses_spanned {done : List Done} {m : M Delivered} (h : Refuses k N m)
     · exact refuses_failed _
   · exact h
 
-theorem refuses_noticed {ages : List Schema.Table} {done : List Done} {m : M Delivered} (h : Refuses k N m) : Refuses k N (noticed ages done m) := by
+theorem refuses_noticed {ages : List Schema.Table} {done : List Done} {m : M Delivered} (hN : ∀ d ∈ done, ∀ f, N d.raw.name f) (h : Refuses k N m) : Refuses k N (noticed ages done m) := by
   unfold noticed
   split
-  · exact refuses_ok _
+  · split
+    · rename_i n c t hq
+      exact refuses_unsupported _ _ _ (of_findSome (P := fun y : String × String × String => N y.1 y.2.1) (fun d hm => of_map fun _ => hN d hm _) _ hq)
+    · exact refuses_ok _
   · exact h
 
 theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (hd : ∀ d ∈ p.done, d.raw.name ∈ f.static.tr.closure)
@@ -1235,7 +1238,7 @@ theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed
                 (cachedFault_named hd hc) (of_or (crossFault_named hd) (makerFault_named hd)) _ hq) _)
             · dsimp only
               split
-              · exact refuses_noticed (refuses_besided (refuses_spanned (refuses_separated _ _ (placed _ ht))))
+              · exact refuses_noticed (fun d hm => placed _ (hd d hm)) (refuses_besided (refuses_spanned (refuses_separated _ _ (placed _ ht))))
               · exact refuses_failed _
 
 end

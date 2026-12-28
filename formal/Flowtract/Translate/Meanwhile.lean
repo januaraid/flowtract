@@ -247,11 +247,11 @@ inductive Meanwhile (desk : String → Desk) (ages tables : List Schema.Table) (
           GoogleSql.Tree.Script.Free D E.at (w.start.has.lookup ·) S (w.wear (desk w.path) S) st C xs r
   | operation {texts cs s ws ns ms t xs} : n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts →
       Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
-      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
-      source = .script ns (t.kept (operationOuts n ws)) → NamesOf ms (cs ++ s.lastChecks (n.lateOn ws)) xs → (∀ x ∈ xs, x.changes = none ∧ x.also = []) →
-      (∀ x ∈ (cs ++ s.lastChecks (n.lateOn ws)).flatMap (·.writes) ++ s.fading, operationAge ages n s.fading x ≠ .never → (startOf n moved tables).names.has.lookup x ≠ some true ∧
-        ((startOf n moved tables).names.has.lookup x = some false ∨ (fadingIn tables x).isSome = true ∨ GoogleSql.Tree.unseen x (cs ++ s.lastChecks (n.lateOn ws)) = true)) →
-      Meanwhile desk ages tables moved n source b D (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) ms)
+      GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (operationAll n (startOf n moved tables) ws s cs)) = .ok (ns, ms, t) →
+      source = .script ns (t.kept (operationOuts n ws)) → NamesOf ms (operationAll n (startOf n moved tables) ws s cs) xs → (∀ x ∈ xs, x.changes = none ∧ x.also = []) →
+      (∀ x ∈ (operationAll n (startOf n moved tables) ws s cs).flatMap (·.writes) ++ s.fading, operationAge ages n s.fading x ≠ .never → (startOf n moved tables).names.has.lookup x ≠ some true ∧
+        ((startOf n moved tables).names.has.lookup x = some false ∨ (fadingIn tables x).isSome = true ∨ GoogleSql.Tree.unseen x (operationAll n (startOf n moved tables) ws s cs) = true)) →
+      Meanwhile desk ages tables moved n source b D (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (operationAll n (startOf n moved tables) ws s cs)) ms)
         fun E => .script (startOf n moved tables).names (t.kept (operationOuts n ws)) fun S r =>
           GoogleSql.Tree.Script.Free D E.at ((startOf n moved tables).names.has.lookup ·) S (operationWear ages n tables s.fading S) [] (fun _ => none) xs r
 
@@ -495,23 +495,23 @@ theorem tables_length {others : List (String × String)} {start : GoogleSql.Tree
 /-- **An operation, as it was read, does nothing that the delivered list does not permit.** -/
 theorem operation_meanwhile (hD : GoogleSql.Tree.Aging.Free D) {texts cs s ws ns ms t} (h1 : n.kind = .operation) (h2 : n.incremental = none) (h3 : jobsOf n [] .create = .ok texts)
     (h4 : Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s)
-    (h5 : GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t))
-    (h6 : operationPlaced ages n tables s.fading ((startOf n moved tables).names.has.lookup ·) (cs ++ s.lastChecks (n.lateOn ws)) = true) (h7 : source = .script ns (t.kept (operationOuts n ws))) :
-    ∃ q, Meanwhile desk ages tables moved n source b D (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) ms) q ∧
-      ∀ E, (q E).Within (fun m => GoogleSql.Tree.meaning D (E.at m) m) (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) ms) := by
+    (h5 : GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (operationAll n (startOf n moved tables) ws s cs)) = .ok (ns, ms, t))
+    (h6 : operationPlaced ages n tables s.fading ((startOf n moved tables).names.has.lookup ·) (operationAll n (startOf n moved tables) ws s cs) = true) (h7 : source = .script ns (t.kept (operationOuts n ws))) :
+    ∃ q, Meanwhile desk ages tables moved n source b D (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (operationAll n (startOf n moved tables) ws s cs)) ms) q ∧
+      ∀ E, (q E).Within (fun m => GoogleSql.Tree.meaning D (E.at m) m) (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (operationAll n (startOf n moved tables) ws s cs)) ms) := by
   simp only [operationPlaced, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, List.all_eq_true] at h6
   obtain ⟨⟨p1, p2⟩, p3⟩ := h6
-  have mem : ∀ x, x ∈ operationNames ages n s.fading (cs ++ s.lastChecks (n.lateOn ws)) ↔ x ∈ (cs ++ s.lastChecks (n.lateOn ws)).flatMap (·.writes) ++ s.fading ∧ (operationAge ages n s.fading x).loses = true := fun x => by
+  have mem : ∀ x, x ∈ operationNames ages n s.fading (operationAll n (startOf n moved tables) ws s cs) ↔ x ∈ (operationAll n (startOf n moved tables) ws s cs).flatMap (·.writes) ++ s.fading ∧ (operationAge ages n s.fading x).loses = true := fun x => by
     rw [operationNames, List.mem_filter, List.mem_eraseDups]
   have loses : ∀ x, operationAge ages n s.fading x ≠ .never → (operationAge ages n s.fading x).loses = true := fun x hx => by simpa [Schema.Expiry.loses] using hx
   obtain ⟨xs, x1, x2, x3⟩ := GoogleSql.Tree.plan_free (fun _ => someWorld) (tables_length h5) (together_nodup (GoogleSql.Tree.tables_together h5)) p1 fun x hx => (p2 x hx).1.2
   refine ⟨_, .operation h1 h2 h3 h4 h5 h7 x1 x2 fun x hx hl => ?_, fun E => ⟨rfl, rfl, fun S r hr => ?_⟩⟩
   · obtain ⟨⟨-, a⟩, b⟩ := p2 x ((mem x).2 ⟨hx, loses x hl⟩); exact ⟨a, or_assoc.1 b⟩
-  · let A := operationWearing ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws)) S
+  · let A := operationWearing ages n tables s.fading (operationAll n (startOf n moved tables) ws s cs) S
     have hr : GoogleSql.Tree.Script.Free D E.at ((startOf n moved tables).names.has.lookup ·) S A [] (fun _ => none) xs r :=
-      GoogleSql.Tree.Script.Free.unwritten (A := operationWear ages n tables s.fading S) (B := operationWearing ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws)) S) (still := fun x => x ∉ operationNames ages n s.fading (cs ++ s.lastChecks (n.lateOn ws)) ∧ operationAge ages n s.fading x ≠ .never) rfl (fun _ h => h) rfl (fun x hx => by
-        show (if x ∈ operationNames ages n s.fading (cs ++ s.lastChecks (n.lateOn ws)) then operationAge ages n s.fading x else .never) = operationAge ages n s.fading x
-        by_cases h : x ∈ operationNames ages n s.fading (cs ++ s.lastChecks (n.lateOn ws))
+      GoogleSql.Tree.Script.Free.unwritten (A := operationWear ages n tables s.fading S) (B := operationWearing ages n tables s.fading (operationAll n (startOf n moved tables) ws s cs) S) (still := fun x => x ∉ operationNames ages n s.fading (operationAll n (startOf n moved tables) ws s cs) ∧ operationAge ages n s.fading x ≠ .never) rfl (fun _ h => h) rfl (fun x hx => by
+        show (if x ∈ operationNames ages n s.fading (operationAll n (startOf n moved tables) ws s cs) then operationAge ages n s.fading x else .never) = operationAge ages n s.fading x
+        by_cases h : x ∈ operationNames ages n s.fading (operationAll n (startOf n moved tables) ws s cs)
         · exact ite_eq_left h
         · rw [ite_eq_right h]; exact Classical.byContradiction fun e => hx ⟨h, fun e' => e e'.symm⟩)
         (fun y hy x ⟨h1, h2⟩ h => h1 ((mem x).2 ⟨List.mem_append_left _ (List.mem_flatMap.2 ⟨y.read, x1.reads ▸ List.mem_map_of_mem hy, h⟩), loses x h2⟩)) (fun _ _ => rfl) hr
