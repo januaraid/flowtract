@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Script.ReferenceSim
+import Flowtract.GoogleSql.Tree.Script.ReferenceStraight
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.ReferenceWorked — the premises of `sim_permits` can hold together
@@ -49,12 +49,14 @@ def world (clock : Nat → Meaning) : World where
 def onlyX : VarTypes := ⟨fun n => if n = "x" then some int else none, []⟩
 /-- 意味: どの変数も見えないこと。 -/
 def none' : VarTypes := ⟨fun _ => none, []⟩
+/-- 意味: `DECLARE x` を読んだ代入。 -/
+def start : Assign := ⟨["x"], [col 1 "x"], [one], .singleRow ⟨[], false, []⟩⟩
 /-- 意味: 読んだ部分。意味は、時刻 0 のものにしておく。`Parts.under` が、選んだものに変える。 -/
 def parts (clock : Nat → Meaning) : Parts Bool where
   read _ := True
   meaning _ := clock 0
   vars a := if a then onlyX else none'
-  stmt a := if a then .other make else giving "x" (col 1 "x") one ⟨[], false, []⟩
+  stmt a := if a then .other make else .set start
   cond _ := one
 /-- 意味: 条件の変数の名前。このスクリプトには条件が無いので、使われない。 -/
 def flag (i : Nat) : String := String.ofList (List.replicate (i + 1) 'f')
@@ -65,14 +67,14 @@ def can (clock : Nat → Meaning) (_ : Bool) (k : Nat) (M : Meaning) : Prop := M
 /-- 意味: 前からあるものの内容。何も無い。 -/
 def empty (_ : Meaning) : Tables := fun _ _ => False
 /-- 意味: 分岐の無い並びに書いた文。 -/
-def written (μ : Bool → Meaning) : List (Meaning × VarTypes × Original) := [(μ false, none', giving "x" (col 1 "x") one ⟨[], false, []⟩), (μ true, onlyX, .other make)]
+def written (μ : Bool → Meaning) : List (Meaning × VarTypes × Original) := [(μ false, none', .set start), (μ true, onlyX, .other make)]
 
 theorem flat_nil : Flat [] := fun f d h => by unfold definition at h; split at h <;> cases h
 
 theorem worked_matched (clock : Nat → Meaning) : Matched ((world clock).frozen empty) empty held [] (can clock) (parts clock) [] code flow [("x", int, .keep)] := by
   have any : ∀ {β : Type} {Q : Meaning → Memory → β → Prop} (a : Bool), ((world clock).frozen empty).Timely [] (can clock a) Q := fun a => timely_all (Can := can clock a) fun _ => rfl
   refine Matched.seq (f := .stmt false .done) (g := .stmt true .done)
-    (.declare (c := col 1 "x") (e' := one) (g := ⟨[], false, []⟩) (any _) (.flat nofun rfl flat_nil) rfl (fun _ M _ => ?_) rfl (by simp) (by decide) rfl rfl)
+    (.declare (ns := ["x"]) (b := start) (e' := one) (.inl ⟨rfl, any _⟩) (.flat nofun rfl flat_nil) rfl rfl rfl (.plain (by decide) rfl (by decide)) (fun _ M _ => ?_) rfl (by decide) (by simp) (by decide) rfl rfl)
     (.tables (c := make) (any _) (.flat (fun x hx => ?_) rfl flat_nil) rfl (by decide))
   · refine takes_taken (.inl rfl) (Limits.keep _) fun V T v hv => .inl ?_
     cases hv with | lit h => cases h; rfl
