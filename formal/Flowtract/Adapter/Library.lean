@@ -406,20 +406,40 @@ def Runs.behind (r : Runs) (texts : List (List String)) : Runs :=
   let before := texts.map fun t => t.map (Piece.sql .library)
   if texts.isEmpty then r else ⟨before ++ r.create, before ++ r.refresh, before ++ r.incremental⟩
 
+/-- 意味: ノードのそれぞれと、それが作る関数と手続きの名前。プロジェクトに 1 回作る。 -/
+def madeBy (nodes : List RawNode) : List (RawNode × List String) := nodes.map fun d => (d, d.routines)
+
 /-- **The functions and procedures a node calls that another node of the project makes, although the node does not wait for it.** The name is found in the words of the
 SQL, so a table of the same name can be taken for a function: what follows from an entry is a warning or a refusal, never an acceptance.
 
-意味: ノード `n` の SQL が呼ぶ関数と手続きのうち、プロジェクトの別のノードが定義し、しかも `n` がそのノードを待つと宣言されていないもの。関数の名前と、定義するノード。 -/
-def strayFunctions (waits : Waits) (nodes : List RawNode) (n : RawNode) : List (String × RawNode) :=
+意味: ノード `n` の SQL が呼ぶ関数と手続きのうち、プロジェクトの別のノードが定義し、しかも `n` がそのノードを待つと宣言されていないもの。関数の名前と、定義するノード。
+`made` は、プロジェクトのノードと、それが作るもの（`madeBy`）。 -/
+def strayFunctions (waits : Waits) (made : List (RawNode × List String)) (n : RawNode) : List (String × RawNode) :=
   let called := calledIn n.callers
-  let found := (nodes.filter (·.name != n.name)).flatMap fun d => (d.routines.filter (reaches called)).map (·, d)
+  let found := (made.filter (·.1.name != n.name)).flatMap fun d => (d.2.filter (reaches called)).map (·, d.1)
   if found.isEmpty then [] else
   let before := waits.before n.declaredDeps
   found.filter fun x => !before.contains x.2.name
 
+/-- 題名: 「待たないノードが作る関数」は、プロジェクトのノードを毎回すべて見て求めたものと同じである
+
+No premise. A dependency that a node names twice counts once (`eraseDups`).
+
+変数:
+* `nodes` — プロジェクトのノード
+* `n` — 関数を呼ぶノード -/
+theorem strayFunctions_eq (nodes : List RawNode) (n : RawNode) :
+    strayFunctions (waitsOf nodes) (madeBy nodes) n =
+      ((nodes.filter (·.name != n.name)).flatMap fun d => (d.routines.filter (reaches (calledIn n.callers))).map (·, d)).filter
+        fun x => !(waitsFor nodes nodes.length n.declaredDeps.eraseDups).contains x.2.name := by
+  simp only [strayFunctions, madeBy, before_eq, List.filter_map, List.flatMap_map]
+  split
+  · rename_i h; exact (congrArg (List.filter _) (List.isEmpty_iff.1 h)).symm
+  · rfl
+
 /-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。 -/
-def strayReasons (waits : Waits) (nodes : List RawNode) (n : RawNode) : List (String × String) :=
-  ((strayFunctions waits nodes n).filter fun x => !x.2.unsupported.isEmpty).map fun x =>
+def strayReasons (waits : Waits) (made : List (RawNode × List String)) (n : RawNode) : List (String × String) :=
+  ((strayFunctions waits made n).filter fun x => !x.2.unsupported.isEmpty).map fun x =>
     ("the SQL calls or defines the function or procedure " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
       ", ".intercalate (x.2.unsupported.map fun r => r.1 ++ ": " ++ r.2))
 
@@ -431,7 +451,8 @@ def strayPremise : String :=
 def strayWarnings (nodes : List RawNode) : List Warning :=
   if nodes.all fun n => n.routines.isEmpty then [] else
   let waits := waitsOf nodes
-  (nodes.filter fun n => supportedNodeKind n.kind).flatMap fun n => (strayFunctions waits nodes n).map fun x =>
+  let made := madeBy nodes
+  (nodes.filter fun n => supportedNodeKind n.kind).flatMap fun n => (strayFunctions waits made n).map fun x =>
     { code := "function_made_elsewhere", subject := n.name ++ ": " ++ x.1 ++ ", made by " ++ x.2.name, confirm := strayPremise, node := n.name }
 
 /-! ## Views written beside a node
@@ -498,11 +519,12 @@ def linkFunctions (nodes : List RawNode) : List RawNode :=
   let defs := nodes.filterMap fun n => n.library?.map (n, ·)
   if nodes.all fun n => n.defines.isEmpty then nodes else
   let waits := waitsOf nodes
+  let made := madeBy nodes
   let found := libraryTable waits defs
   nodes.map fun n =>
     let n := if n.kind == .operation && n.defines.contains n.name then { n with relation := "" } else n
     if n.external.isSome || !supportedNodeKind n.kind then n
-    else { n.withReasons (strayReasons waits nodes n) with runs := n.runs.behind (libraryFrom waits defs found n.declaredDeps n.callers) }
+    else { n.withReasons (strayReasons waits made n) with runs := n.runs.behind (libraryFrom waits defs found n.declaredDeps n.callers) }
 
 /-- 意味: ノードの名前、種別、SQL、依存先、宣言された更新を、関数の定義の追加は変えない。 -/
 theorem linkFunctions_same (nodes : List RawNode) :
