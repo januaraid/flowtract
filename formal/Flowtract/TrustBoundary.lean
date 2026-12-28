@@ -1075,16 +1075,17 @@ formal model. What it rests on and does not establish:
   its request (matched by identifier only). That the frameworks and BigQuery run the statements of a closure in this way is assumed.
 * **Checks of the conversion that no theorem describes.** The conversion refuses what it cannot interpret. For some of its checks it is no theorem that they refuse every
   case they are meant for; a gap in one of them would let a wrong meaning be verified. Known are the following; that there is no other has not been shown. That the statements cut out of a script mean what the script means (`GoogleSql.Tree.cutItems`; proved is that
-  its text is covered); that a view is not read under `SET @@time_zone` as if the zone were UTC (`Translate.zoneFault?`); that the statements of a transaction do not use the clock in different ways
-  (`GoogleSql.Tree.Scope.momentsAfter`, `Translate.clockFault?`); that compile results of
-  dbt or Dataform of another project, state or flag are noticed (`Adapter.Dbt.runProblems` and the like); that the statements of an update are read over the columns the creation leaves
-  (`Translate.madeAs`); that what a copied table inherits is noticed (`Translate.copiedLimit`); that a call which BigQuery resolves to another function than the one read, because of letter case
-  or a missing project, is noticed (`Translate.miswritten?`, `Translate.declaredTwice?`); that a name written with an escape, whose value Flowtract does not decide, is noticed: a script of
+  its text is covered); that the statements of a transaction do not use the clock in different ways
+  (`GoogleSql.Tree.Scope.momentsAfter`, `Translate.clockFault?`); that a name written with an escape, whose value Flowtract does not decide, is noticed: a script of
   the closure that holds one is refused (`GoogleSql.Tree.ownNames`), and the search in the texts of the other nodes takes it for every name that agrees with it before the escape
   (`GoogleSql.mayName`, `Schema.mayStandFor`);
   that a computed text of `EXECUTE IMMEDIATE` has no effect that outlives it unnoticed, such as a function or a procedure (`GoogleSql.Tree.Dynamic.problem?`); that no statement stands in a transaction that BigQuery does
-  not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that a statement around a query which makes partitions expire is
-  noticed (the refusal of `partition_expiration_days` in `Translate/Step.lean`); that every key a statement or a setting of the project declares is found in the texts (`Adapter.declaredKeys`; a key found only by computing a text is refused where it could be there earlier: `Translate.lateKey?`).
+  not allow there (`GoogleSql.Tree.transactions`, `GoogleSql.Tree.Cut.outsideOnly?`; proved is only that transactions are closed); that every key a statement or a setting of the project declares is found in the texts (`Adapter.declaredKeys`; a key found only by computing a text is refused where it could be there earlier: `Translate.lateKey?`).
+  Of these it is a theorem what no delivered translation has, said without the check: a view whose value depends on the default time zone, read under `SET @@time_zone`
+  (`Translate.step_zone_views`); compile results of another project, command or flag, as far as they record it (`Translate.step_compile_results`; two results without a flag, given in each other's
+  place, look the same); a statement of an update that is read over columns of other types than the creation leaves (`Translate.step_update_start`; of the names it says nothing); a source of LIKE, COPY or CLONE with an expiration or a limit that its declaration
+  states (`Translate.step_copied`); a statement around a query that sets an expiration of partitions (`Translate.step_no_expiry`); a written call that names a function of the project in other letters or without
+  its project (`Translate.step_called_exactly`; that the search in the text misses no call is no theorem).
   That the query written for a table that a program makes hands over every row of the dependencies, unchanged,
   is not trusted: its tree is checked, and `Translate.step_hands` says it.
 * **Tables and logical views.** A table stores the result of its query when it is run; a view stores its query, and a

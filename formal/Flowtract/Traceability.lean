@@ -20,6 +20,7 @@ import Flowtract.Translate.ReferenceLive
 import Flowtract.Translate.Rights
 import Flowtract.GoogleSql.Tree.Placed
 import Flowtract.Translate.Copied
+import Flowtract.Translate.Noticed
 import Flowtract.Translate.Start
 import Flowtract.Translate.BatchWindow
 import Flowtract.Rejections
@@ -1816,14 +1817,14 @@ def requirements : List Entry := [
             "期限の無いときに文が変わらないことは、問い合わせ 1 つのノードでは losing_same が述べる。文の並びでは、ほかの要素も書くテーブルの行を変えなければ、加わるのは初めと終わりのキーの確認だけであることを、Script.commands_same が述べる。",
             "ノードが作るテーブルから行が消えることは、問い合わせ 1 つのノードでは、結果から行を除いてよい走査（Scan.loseRows_ok）として、前後に文を実行するノードと増分更新のノードでは、文のそれぞれの後に挟む DELETE（Target.lose_some）として書き加える。",
             "CREATE TABLE の LIKE、COPY、CLONE は、元のテーブルの期限も引き継ぐ。期限のある依存先のテーブルか、期限つきで宣言されていて同じ操作が作ったテーブルを元にする文は断る（checkScopes）。",
-            "操作の文が設定する分割の期限は、どの行も消えうるものとして、文に書き加える（operationCommands）。操作のほかのノードの、前後の文が設定する分割の期限は断る（checkScopes）。",
+            "操作の文が設定する分割の期限は、どの行も消えうるものとして、文に書き加える（operationCommands）。操作のほかのノードの、前後の文が設定する分割の期限は断る（checkScopes）。渡された変換の、操作のほかのノードには、期限を設定する文が無い（step_no_expiry）。",
             "期限つきで宣言されたテーブルを操作が作り直しても、その期限は残る。作った後の同じ操作の文にも、後のノードの文にも、消えうる行が欠けていてもよいことを書き加える。どのノードの文にも宣言の期限が届くことは step_ages が述べる。クエリの前後の文が作り直し、後の文が読むテーブルには、期限が届かないので、期限が宣言されていれば変換を断る（agedBeside?、step_ages_beside。未完了）。ツールの設定に書かれた期限を、読み取ったノードが必ず持つことは、2 つの expiry_carried が述べる。dbt の snapshot と、プログラムが作るテーブルも含む。",
             "マテリアライズドビューがもとのテーブルとして読む表に期限があれば、作成と更新の計算でも、ビューを読む文のそれぞれでも、消えうる行が欠けていてもよい。"]]
           limits := [.list [
             "期限に達した分割の行が、いつ消えるかは述べない。NULL の分割と、1960 年から 2159 年までの外の分割が消えるかどうかは、公式の文書に書かれていないので、消えうるとする。"]]
           trust := "期限は行を消すだけで、ほかに何も変えないこと。UTC での分割の始まりから期限の長さが過ぎるまで、行が消えないこと。公式の文書は、期限を分割の始まりから数えるとも、終わりから数えるとも読めるので、早いほうを取る。行を変える文が、その対象のテーブルを文の中の問い合わせでも読むとき、問い合わせが読んだ行は、対象にもまだ在ること。"
           outOfScope := "宣言に書かれていない期限と、宣言と違う分割や、宣言より短い期限。どの文も始まってから 24 時間以内に行を読み終えることとともに、外部で確認する前提に挙げる。" },
-        statements := [``Flowtract.GoogleSql.Tree.Fading.scan_ok, ``Flowtract.GoogleSql.Tree.Stmt.losses_ev, ``Flowtract.GoogleSql.Tree.Dml.losses_ev, ``Flowtract.GoogleSql.Tree.Aging.stays_mono, ``Flowtract.GoogleSql.Tree.Scan.loseRows_ok, ``Flowtract.GoogleSql.Tree.Target.lose_some, ``Flowtract.Translate.losing_same, ``Flowtract.Translate.Script.commands_same, ``Flowtract.Translate.ages_free, ``Flowtract.Translate.expiring_full, ``Flowtract.Translate.step_ages, ``Flowtract.Translate.step_ages_beside, ``Flowtract.Adapter.Dataform.expiry_carried, ``Flowtract.Adapter.Dbt.expiry_carried] },
+        statements := [``Flowtract.GoogleSql.Tree.Fading.scan_ok, ``Flowtract.GoogleSql.Tree.Stmt.losses_ev, ``Flowtract.GoogleSql.Tree.Dml.losses_ev, ``Flowtract.GoogleSql.Tree.Aging.stays_mono, ``Flowtract.GoogleSql.Tree.Scan.loseRows_ok, ``Flowtract.GoogleSql.Tree.Target.lose_some, ``Flowtract.Translate.losing_same, ``Flowtract.Translate.Script.commands_same, ``Flowtract.Translate.ages_free, ``Flowtract.Translate.expiring_full, ``Flowtract.Translate.step_ages, ``Flowtract.Translate.step_ages_beside, ``Flowtract.Translate.step_no_expiry, ``Flowtract.Adapter.Dataform.expiry_carried, ``Flowtract.Adapter.Dbt.expiry_carried] },
       { title := "期限のあるテーブルを読む計画では、期限に達していない分割の行がすべて読まれることと、どの日の行が期限に達していないかを、作成者が証明に使える",
         description := {
           summary := "「直近の日の注文は、どれも出力に在る」という要件を、途中のテーブルの古い行が期限で消えても、証明できるようにする。日ごとの分割で期限が 30 日なら、文を始めた日と、その前の 28 日の行は消えていない。最終テーブルを作る文の時点で期限に達していない行は、それより前に始めた、途中のテーブルの文でも、消えていない。"
@@ -2063,6 +2064,7 @@ def requirements : List Entry := [
           summary := "BigQuery は、テーブルと、利用者の作った関数の名前の大文字と小文字を区別するが、解析器は区別しない。片方のつもりで書いた文が、もう片方を読むものとして検証されないように、取り違えうる文は断る。"
           technical := [.list [
             "渡された変換のどのスクリプトのどの文でも、見えるテーブルどうし、呼べる関数どうしに、大文字と小文字だけが違う 2 つの名前は無い。本体を読んだ関数に、同じ名前の契約は無い。文が挙げるテーブルと呼ぶ関数は、名前のとおりに書かれている（step_names_clear）。文字列として実行する文と、手続きの本体の文も含む。",
+            "どのプロジェクトで実行しても、プロジェクトの定義する関数を指しうる、書かれた呼び出しは、プロジェクトから、大文字と小文字まで名前のとおりに書いてある（step_called_exactly）。",
             "2 つの名前を比べる検査が何も見つけなければ、大文字と小文字だけが違う 2 つの名前は無い（firstOnlyCase?_none）。"]]
           limits := "列の名前については述べない。BigQuery は、列の名前の大文字と小文字を区別しない。ASCII の外の文字の、大文字と小文字だけの違いは、ここでは数えない。"
           trust := "解析器が、答えの中で、テーブルと関数の名前の書かれた場所を正しく述べること。"
@@ -2070,7 +2072,7 @@ def requirements : List Entry := [
             who := "似た名前の 2 つの関数を使うデータ開発者"
             situation := "一時的な関数 net と、契約を宣言した関数 Net があり、文の中で大文字を書き間違えた"
             wants := "もう片方の関数の計算で検証が成立することは無く、書き間違いに気づく" } },
-        statements := [``Flowtract.Translate.step_names_clear, ``Flowtract.GoogleSql.Tree.firstOnlyCase?_none] },
+        statements := [``Flowtract.Translate.step_names_clear, ``Flowtract.Translate.step_called_exactly, ``Flowtract.GoogleSql.Tree.firstOnlyCase?_none] },
       { title := "ツールが文に書き込むテーブルの名前は、BigQuery でも、読み取った名前そのものを表し、違う名前のテーブルと取り違えられない。そうでない名前のノードやソースは、対応範囲外になる",
         description := {
           summary := "Dataform と dbt は、設定に書かれた名前を、そのまま逆引用符で囲んで文に書く。その中の `\\` は、別の文字を表す書き方の始まりである。`order\\x73` という名前のテーブルを作る文は、実際には orders に書く。そのような名前は受け付けない。"
