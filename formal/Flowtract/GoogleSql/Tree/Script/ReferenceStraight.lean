@@ -30,7 +30,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {m : Memory} {s : State} {R : Parts α}
   {Can : α → Nat → Meaning → Prop}
 
 /-! ## Straight scripts -/
@@ -82,7 +82,7 @@ theorem unread_fails {Can : α → Nat → Meaning → Prop} (hC : ∀ a k, ∃ 
 
 意味: 文、DECLARE、SET、IF、CASE、RAISE、ブロック、普通には終わらないハンドラー、回数だけ並べた WHILE、REPEAT、LOOP、FOR、定数の `SET @@time_zone`、`EXECUTE IMMEDIATE`、CALL、トランザクション、行も列も変えない文からなるスクリプトの、書かれたものと、読んだものが、形が同じで、文と条件が同じで、代入の式が、変換と制限を当てはめたものであること。`Can` は、
 場所ごとの、選べる意味で、どの時刻の結果にも、選べる意味があること。`Γ` は、前と後の、見えるもの。`rd` は、読んでよい名前、`wr` は、書いてよい名前。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
-inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) : Scene → Code → Flow α → Scene → Prop
+inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd : String → Prop) (wr : Writes) (Can : α → Nat → Meaning → Prop) (R : Parts α) : Scene → Code → Flow α → Scene → Prop
   | skip {Γ : Scene} : Matched W S P rd wr Can R Γ .skip .done Γ
   | seq {Γ Γ1 Γ2 : Scene} {p q : Code} {f g : Flow α} : Matched W S P rd wr Can R Γ p f Γ1 → Matched W S P rd wr Can R Γ1 q g Γ2 → Matched W S P rd wr Can R Γ (.seq p q) (f.append g) Γ2
   | raise {Γ Γ' : Scene} {x : Option Expr} {a : α} : Matched W S P rd wr Can R Γ (.raise x) (.raise a .done) Γ'
@@ -91,12 +91,12 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
   | block {Γ Γ' : Scene} {N : Scope} {p : Code} {f : Flow α} : Matched W S P rd wr Can R Γ p f Γ' → Γ'.vars = N ++ Γ.vars → Matched W S P rd wr Can R Γ (.block p) f { Γ' with vars := Γ.vars }
   | guarded {Γ Γ' : Scene} {N : Scope} {p h : Code} {f g : Flow α} {a : α} : Matched W S P rd wr Can R Γ p f Γ' → Γ'.vars = N ++ Γ.vars → h.Fails W → g.fails = true → (∀ a ∈ g.places, ¬ R.read a) → Matched W S P rd wr Can R Γ (.guarded p h) (.guarded f a g .done) { Γ' with vars := Γ.vars }
   | dead {Γ Γ' : Scene} {p : Code} {f : Flow α} : p.Fails W → f.fails = true → (∀ a ∈ f.places, ¬ R.read a) → Matched W S P rd wr Can R Γ p f Γ'
-  | tables {Γ : Scene} {as : List α} {cs cs' : List Command} {I : Meaning → Meaning → State → Prop} : (Code.tables cs).Uses rd wr → (∀ c ∈ cs', ∀ n ∈ c.writes ++ c.dropped, wr n) →
+  | tables {Γ : Scene} {as : List α} {cs cs' : List Command} {I : Meaning → Meaning → State → Prop} : (Code.tables cs).Uses rd wr → (∀ c ∈ cs', c.Leaves wr) →
       (Γ.saved = none ∨ ∀ c ∈ cs, c.barred = some false) →
       (W.frozen S).Timely Γ (fun k M => ∀ a ∈ as, Can a k M) (fun N m => Did W.there S (m.meaning N) N m.tables cs) → Covers S W.there I cs cs' →
       (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) → Reads R Γ P as cs' → Matched W S P rd wr Can R Γ (.tables cs) (as.foldr .stmt .done) Γ
-  | alter {Γ : Scene} {as : List α} {name : String} {before : List HeldColumn} {acts : List Alteration} {cs' : List Command} {I : Meaning → Meaning → State → Prop} : rd name → wr name →
-      (∀ c ∈ cs', ∀ n ∈ c.writes ++ c.dropped, wr n) → Γ.saved = none → (∀ m, ¬ W.refuses m (.altered name acts)) →
+  | alter {Γ : Scene} {as : List α} {name : String} {before : List HeldColumn} {acts : List Alteration} {cs' : List Command} {I : Meaning → Meaning → State → Prop} : rd name → (∀ K, wr name (some K)) →
+      (∀ c ∈ cs', c.Leaves wr) → Γ.saved = none → (∀ m, ¬ W.refuses m (.altered name acts)) →
       (W.frozen S).Timely Γ (fun k M => ∀ a ∈ as, Can a k M) (fun N m => Altered (m.meaning N) (S N) name before acts m.tables) → CoversBy S W.there I (fun M N st => Altered M (S N) name before acts st) cs' →
       (∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → (∀ a ∈ as, Can a k M) → I (m.meaning M) M m.tables) → Reads R Γ P as cs' → Matched W S P rd wr Can R Γ (.alter name before acts) (as.foldr .stmt .done) Γ
   | set {Γ : Scene} {a : α} {n : String} {b : Assign} {u : Ty} {l : Core.Conv} {e e' : Expr} : e.Meets (.within rd) → (W.frozen S).Timely Γ (Can a) (fun N m r => (W.frozen S).Given N m u l e (some r)) →

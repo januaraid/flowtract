@@ -492,7 +492,7 @@ the newest first, and what else is there.
 
 意味: 書かれたスクリプトの途中の状態 `m` と、読んだ文の途中の状態 `s` の対応。テーブルの内容は同じで、見える変数は `Γ` のもので、どれも `s` の変数のテーブルに同じ値を持つ。関数、手続き、既定の時間帯、呼び出しの深さ、呼び出した側の変数も、`Γ` のとおりである。`s` には、
 終わったブロックの変数が残っていてもよい。開いているトランザクションは無い。書かれたテーブルの名前は、どれも `wr` に当たる。 -/
-structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (m : Memory) (s : State) : Prop where
+structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Γ : Scene) (m : Memory) (s : State) : Prop where
   tables : m.tables.More P W.there S s
   clean : ∀ n, P n = true → m.tables.lookup n = none
   scope : m.vars.map (fun x => (x.name, x.type, x.limit)) = Γ.vars
@@ -504,7 +504,7 @@ structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : 
   zone : m.zone = Γ.zone
   wrote : m.Wrote wr
 
-theorem Like.at {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} (h : Like W S P wr Γ m s) (k : Nat) : Like W S P wr Γ (m.at k) s :=
+theorem Like.at {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {m : Memory} {s : State} (h : Like W S P wr Γ m s) (k : Nat) : Like W S P wr Γ (m.at k) s :=
   ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote⟩
 
 /-- 意味: 時刻 `j` が、状態 `m` での現在の時刻（トランザクションの中では、その始まりの時刻）より遅くなく、それが、いまの文の始まる時刻より遅くないこと。 -/
@@ -513,7 +513,7 @@ def Memory.Past (m : Memory) (j : Nat) : Prop := j ≤ m.clock ∧ m.clock ≤ m
 /-- The read script may stand at an earlier time: a statement for which nothing is read takes time, and what was read does not.
 
 意味: `Like` のように対応し、読んだものの最後の文の時刻が、書かれたものでの現在の時刻（トランザクションの中では、その始まりの時刻）より遅くないこと。 -/
-def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (m : Memory) (s : State × Nat) : Prop := Like W S P wr Γ m s.1 ∧ m.Past s.2
+def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Γ : Scene) (m : Memory) (s : State × Nat) : Prop := Like W S P wr Γ m s.1 ∧ m.Past s.2
 
 /-- 題名: 前の文の時刻が、いまの文での現在の時刻より遅くなければ、もっと後に始まる文での現在の時刻よりも遅くない
 
@@ -542,7 +542,7 @@ def VarTypes.Sees (τ : VarTypes) (Γ : Scene) : Prop :=
 theorem VarTypes.Sees.flat {τ : VarTypes} {Γ : Scene} (hV : ∀ x ∈ Γ.vars, τ x.1 = some x.2.1) (hd : τ.defs = Γ.funs) (hF : Flat Γ.funs) : VarTypes.Sees τ Γ :=
   ⟨hV, fun M v => hd ▸ define_wider hF M v⟩
 
-variable {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {τ : VarTypes} {m : Memory} {s : State}
+variable {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {τ : VarTypes} {m : Memory} {s : State}
 
 /-- 題名: ブロックの終わりに変数が終わると、読んだ文の状態は、ブロックの前の変数だけが見える状態に対応する
 

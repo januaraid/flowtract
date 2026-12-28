@@ -16,7 +16,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {m : Memory} {s : State} {E : String → Option Bool}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {m : Memory} {s : State} {E : String → Option Bool}
 
 /-! ## What is not named stays -/
 
@@ -99,7 +99,7 @@ structure Handed where
   value : Meaning → Memory → Answer Value
 
 /-- 意味: 場所 `a` の文が、引き渡す値 `h` のどれをも、そのテーブルに入れうるか、失敗しうること。どの対応する状態でも、値かエラーがある。 -/
-structure Hands (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (h : Handed) : Prop where
+structure Hands (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (h : Handed) : Prop where
   own : P h.table = true
   type : h.type.sql?.isSome = true ∧ Ty.steady h.type = true
   total : ∀ m s N, Like W S P wr Γ m s → ¬ h.value N m none
@@ -207,7 +207,7 @@ theorem hands_ends {M : Meaning} {k : Nat} : ∀ {us : List Handed} {as : List �
 /-! ## The body -/
 
 /-- 意味: 場所 `a` の文が、式 `e` の値が文字列 `t` であることを確かめ、そうでなければ失敗するものであること。どの対応する状態でも、`e` には、値かエラーがある。 -/
-structure Tells (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (R : Parts α) (Γ : Scene) (a : α) (e : Expr) (t : String) : Prop where
+structure Tells (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (R : Parts α) (Γ : Scene) (a : α) (e : Expr) (t : String) : Prop where
   sees : VarTypes.Sees (R.vars a) Γ
   type : ∃ q, e.type.sql? = some q ∧ q.storedAsIs = true
   total : ∀ m s N, Like W S P wr Γ m s → ∃ r, W.Eval N m e r
@@ -307,7 +307,7 @@ theorem returns_meets {own : Bool} {L L1 : Memory → State × Nat → Prop} {f 
 * `hand` — 値を変数に入れる文
 * `now` — どの文も、書かれた文と同じ時刻に、同じ意味の下で行えること
 * `names`、`fresh` — 値の変数の名前が、互いに違い、見える変数とも違うこと -/
-structure Texts (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (as : List α) (e : Expr) (us : List (String × Expr)) (t : String) : Prop where
+structure Texts (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (as : List α) (e : Expr) (us : List (String × Expr)) (t : String) : Prop where
   tell : Tells W S P wr R Γ a e t
   hand : Each (fun a (u : String × Expr) => Hands W S P wr Can R Γ a (.of W u.1 u.2)) as us
   now : W.Timely Γ (fun k M => ∀ b ∈ a :: as, Can b k M) (fun N m (r : Option (Except Err (Option String × List Var))) => W.Text N m e us r)
@@ -433,12 +433,12 @@ theorem execute_texts {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M 
 /-- **A check that the reader adds** (the ASSERT on a value of USING behind LIMIT). It changes nothing. That its condition has an outcome is a premise (`total`).
 
 意味: 場所 `c` の文が、何も変えないか、失敗するもので、`Γ` に対応するどの状態でも、そのどちらかが許されること。 -/
-structure Tests (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (c : α) : Prop where
+structure Tests (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (c : α) : Prop where
   total : ∀ m s N, Like W S P wr Γ m s → ∃ d r, R.stmt c = .other d ∧ Step.Ev (N.reading (s.values (R.vars c))) W.there (S N) s d r ∧ (r = .ok s ∨ ∃ x, r = .error x)
   now : W.Timely Γ (Can c) (fun _ _ (_ : Unit) => False)
 
 /-- 意味: `EXECUTE IMMEDIATE` の文字列の文の前に置く文が、文字列の値を確かめ、USING の値を変数に入れ、その後で、変数を読む検査だけを行うものであること。 -/
-def Prologue (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (as : List α) (e : Expr) (us : List (String × Expr)) (t : String) : Prop :=
+def Prologue (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (a : α) (as : List α) (e : Expr) (us : List (String × Expr)) (t : String) : Prop :=
   ∃ bs cs, as = bs ++ cs ∧ Texts (W.frozen S) S P wr Can R Γ a bs e us t ∧ ∀ c ∈ cs, ∀ C, Tests W S P wr Can R (Γ.inside (us.map fun u => (u.1, u.2.type)) C) c
 
 theorem Prologue.fresh {a : α} {as : List α} {e : Expr} {us : List (String × Expr)} {t n : String} (h : Prologue W S P wr Can R Γ a as e us t) (hn : n ∈ us.map (·.1)) : n ∉ Γ.vars.map (·.1) := by

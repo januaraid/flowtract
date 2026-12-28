@@ -18,7 +18,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value)
 open Control (Flow)
 
-variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Can : α → Nat → Meaning → Prop} {R : Parts α} {Γ : Scene}
+variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Can : α → Nat → Meaning → Prop} {R : Parts α} {Γ : Scene}
 
 /-- 意味: 前提の文 `t` が、`name` についての文 `what` が成功することを言うものであること。 -/
 def Asks (t what name : String) : Prop := (∃ effect, t = passedNote what name effect) ∨ t = fadeNote what name ∨ t = absentNote what name

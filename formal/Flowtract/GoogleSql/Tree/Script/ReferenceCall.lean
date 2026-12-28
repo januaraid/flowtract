@@ -15,7 +15,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {m : Memory} {s : State}
+variable {W : World} {α : Type} {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {R : Parts α} {Can : α → Nat → Meaning → Prop} {m : Memory} {s : State}
 
 /-! ## Copies -/
 
@@ -98,7 +98,7 @@ theorem copies_own : ∀ {cs : List Copy} {as : List α}, Each (Copies P Can R) 
 /-! ## The statement -/
 
 /-- 意味: CALL の引数 `a` の値が、名前 `n` の引数として、`h` のものであること。 -/
-def Passed (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (a : Param × Argument) (h : Handed × String) : Prop := ∀ m s M r, Like W S P wr Γ m s → W.Passes M m a r →
+def Passed (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Γ : Scene) (a : Param × Argument) (h : Handed × String) : Prop := ∀ m s M r, Like W S P wr Γ m s → W.Passes M m a r →
   ∃ x, h.1.value M m x ∧ r = x.map (·.map fun v => ({ name := h.2, type := h.1.type, value := v } : Var))
 
 /-- 意味: CALL と、読んだものが合っていること。
@@ -108,7 +108,7 @@ def Passed (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Stri
 * `begin`、`sound`、`given`、`own` — 呼び出した側の変数を取っておき、引数の値を、引数のテーブルに入れる文。後には、どの引数も、自分の値を持つ
 * `save` — 呼び出した側の変数の値を、本体の間に持つテーブル
 * `now` — どの文も、書かれた文と同じ時刻に、同じ意味の下で行えること -/
-structure Calls (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (as as' : List α) (ps : List (Param × Argument)) (hs : List (Handed × String)) (cs : List Copy)
+structure Calls (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Can : α → Nat → Meaning → Prop) (R : Parts α) (Γ : Scene) (as as' : List α) (ps : List (Param × Argument)) (hs : List (Handed × String)) (cs : List Copy)
     (save : String → String) : Prop where
   hand : Each (Hands W S P wr Can R Γ) as (hs.map (·.1))
   names : (hs.map (·.1.table)).Nodup

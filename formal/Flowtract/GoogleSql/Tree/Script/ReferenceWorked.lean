@@ -72,11 +72,11 @@ def written (μ : Bool → Meaning) : List (Meaning × VarTypes × Original) := 
 
 theorem flat_nil : Flat [] := fun f d h => by unfold definition at h; split at h <;> cases h
 
-theorem worked_matched (clock : Nat → Meaning) : Matched (world clock) empty held (fun _ => True) (fun _ => True) (can clock) (parts clock) {} code flow { vars := [("x", int, .keep)] } := by
+theorem worked_matched (clock : Nat → Meaning) : Matched (world clock) empty held (fun _ => True) (fun _ _ => True) (can clock) (parts clock) {} code flow { vars := [("x", int, .keep)] } := by
   have any : ∀ {Γ : Scene} {β : Type} {Q : Meaning → Memory → β → Prop} (a : Bool), ((world clock).frozen empty).Timely Γ (can clock a) Q := fun a => timely_all (Can := can clock a) fun _ _ _ => rfl
   refine Matched.seq (f := .stmt false .done) (g := .stmt true .done)
     (.declare (as := [false]) (ns := ["x"]) (fun e he => by cases he; trivial) ⟨⟨any _, .flat nofun rfl flat_nil, start, one, rfl, rfl, rfl, .plain (by decide) rfl (by decide), fun _ M _ => ?_⟩, trivial⟩ rfl (by decide) (by simp) (by decide) rfl rfl)
-    (.tables (as := [true]) (cs := [make]) (cs' := [make]) (I := fun _ _ _ => True) (by simp [Code.Uses, make, rows, readX, Command.Meets, Expr.Meets, Exprs.Meets, Scan.Meets, Computed.Meets, Asks.within]) (fun _ _ _ _ => trivial) (.inl rfl) (timely_all fun _ _ _ _ _ => rfl) (.refl _) (fun _ _ _ _ => trivial) ⟨⟨.flat (fun x hx => ?_) rfl flat_nil, rfl, by decide⟩, trivial⟩)
+    (.tables (as := [true]) (cs := [make]) (cs' := [make]) (I := fun _ _ _ => True) (by simp [Code.Uses, make, rows, readX, Command.Meets, Expr.Meets, Exprs.Meets, Scan.Meets, Computed.Meets, Asks.within, Command.Leaves]) (fun _ _ => leaves_named (p := fun _ => True) fun _ _ => trivial) (.inl rfl) (timely_all fun _ _ _ _ _ => rfl) (.refl _) (fun _ _ _ _ => trivial) ⟨⟨.flat (fun x hx => ?_) rfl flat_nil, rfl, by decide⟩, trivial⟩)
   · refine takes_taken (.inl rfl) (Limits.keep _) fun V T v hv => .inl ?_
     cases hv with | lit h => cases h; rfl
   · cases List.mem_singleton.1 hx; rfl
@@ -119,10 +119,10 @@ theorem worked_all (clock : Nat → Meaning) (μ : Bool → Meaning) :
 * `n` — 追う深さ
 * `t` — 書かれたスクリプトの終わりの状態 -/
 theorem worked_permits (clock : Nat → Meaning) {n : Nat} {t : Memory} (h : code.Run (world clock) n {} (.on t)) : ∃ τ μ, Chosen (can clock) 0 [false, true] τ μ ∧
-    ((∃ u u', Level (world clock) empty held (fun _ => True) { vars := [("x", int, .keep)] } t u ∧ u.1.More held (world clock).there empty u' ∧ Original.Wears (world clock).there empty noLoss [] (written μ) (u', none)) ∨
+    ((∃ u u', Level (world clock) empty held (fun _ _ => True) { vars := [("x", int, .keep)] } t u ∧ u.1.More held (world clock).there empty u' ∧ Original.Wears (world clock).there empty noLoss [] (written μ) (u', none)) ∨
       ∃ u' e, Original.Wears (world clock).there empty noLoss [] (written μ) (u', some e)) := by
   have hC : ∀ a k, ∃ M, can clock a k M := fun _ _ => ⟨_, rfl⟩
-  have hs := straight_sim (W := world clock) (rd := fun _ => True) (wr := fun _ => True) (S := empty) (P := held) (R := parts clock) (Can := can clock) hC
+  have hs := straight_sim (W := world clock) (rd := fun _ => True) (wr := fun _ _ => True) (S := empty) (P := held) (R := parts clock) (Can := can clock) hC
     (fun _ _ _ _ _ _ _ => Iff.rfl) (fun _ _ _ _ h => h) (worked_matched clock)
   obtain ⟨τ, μ, h1, h2⟩ := (sim_permits (name := flag) (ops := [.run none false, .run none true]) (k := 0) (ws := written) (b := ⟨[], none', [], {}⟩) hs Like.start
     (by decide) hC (fun i => by simp [held, flag, List.replicate_succ]) (fun _ _ => flag_apart) (fun _ _ _ _ h => h) rfl (fun _ μ _ => worked_all clock μ) rfl (fun _ => rfl) ⟨nofun, nofun⟩ n).1 t (.inl h)

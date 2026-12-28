@@ -23,7 +23,7 @@ namespace Flowtract.GoogleSql.Tree.Reference
 open Core (Value Err Each)
 open Control (Flow Out)
 
-variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop}
+variable {α : Type} {W : World} {S : Meaning → Tables} {P : String → Bool} {rd : String → Prop} {wr : Writes}
 
 /-- 意味: 書かれた文 1 つを読んだものとして、そのまま通る文。Flowtract が加える、条件の付いた文、落とす行の上の計算（`Command.query true`）と、変数への代入は、当たらない。 -/
 def _root_.Flowtract.GoogleSql.Tree.Command.bare : Command → Bool
@@ -268,8 +268,8 @@ theorem covered_said [DecidableEq α] (W : World) {role : α → Role} : ∀ {p 
   | .ifs .., .raise .., _, _, h | .ifs .., .guarded .., _, _, h => by simp [covered] at h
 
 /-- 意味: 読んだ文と条件のどれも、`rd` の名前だけを読み、`wr` の名前だけを書くこと。読まない所には、何も求めない。変数に値を入れる文では、値の問い合わせについて求める。 -/
-def _root_.Flowtract.GoogleSql.Tree.Reading.Uses (rd wr : String → Prop) (a : Reading α) : Prop :=
-  a.on = true → a.cond.Meets (.within rd) ∧ (∀ c, a.stmt = .other c → c.Meets (.within rd) ∧ ∀ n ∈ c.writes ++ c.dropped, wr n) ∧ ∀ b, a.stmt = .set b → b.scan.Meets (.within rd)
+def _root_.Flowtract.GoogleSql.Tree.Reading.Uses (rd : String → Prop) (wr : Writes) (a : Reading α) : Prop :=
+  a.on = true → a.cond.Meets (.within rd) ∧ (∀ c, a.stmt = .other c → c.Meets (.within rd) ∧ c.Leaves wr) ∧ ∀ b, a.stmt = .set b → b.scan.Meets (.within rd)
 
 theorem map_stmt {β γ : Type} {h : β → γ} {f : Flow β} {x : γ} {r : Flow γ} (hf : f.map h = .stmt x r) : ∃ a g, f = .stmt a g ∧ h a = x ∧ g.map h = r := by
   cases f <;> cases hf
