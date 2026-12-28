@@ -382,7 +382,7 @@ theorem over_two {m d ns n : Int} (h : (Datum.interval m d ns).HasType .interval
         .ok (some (.interval (dividedInterval m d ns n).1 (dividedInterval m d ns n).2.1 (dividedInterval m d ns n).2.2)) := by
       show Checked.on IntervalFn.over [.interval m d ns, .int n] = _
       rw [Checked.on_eq (u := .interval) rfl ht]
-      simp only [Checked.raw, IntervalFn.raw, hn, ite_false]
+      simp only [Checked.raw, IntervalFn.raw, IntervalFn.calculation, hn, ite_false]
       exact ite_eq_left tc
     unfold first
     rw [show intervalOver.fn = LibFn.interval .over from rfl, this]

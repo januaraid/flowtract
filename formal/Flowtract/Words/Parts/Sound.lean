@@ -42,18 +42,22 @@ reading_phrase soViewNames (ns : List Adapter.RawNode) : "{ns}のうちビュー
 reading_phrase soUsesOf (n : Adapter.RawNode) (v : Std.HashSet String) (k : String → List Adapter.Made) : "{n}が直接に使うもの（{k}と、{v}にあるビューを含む）"
   note "SQL の字面が挙げるものと、変換が知ったものと、読むビュー。" := n.usesOf v k
 reading_phrase soUnclear (x : Adapter.Writer) : "{x}のすることの中に、文字列からは分からないものがありうるかどうか" note "実行時に作る文、手続きの呼び出し、成果物に無い文など。" := x.unclear
-reading_phrase soAllBefore (ns : List Adapter.RawNode) (k : Nat) (s : List String) : "{s}と、それらがノード{ns}の依存を{k}段までたどって待つものの名前" := Adapter.allBefore ns k s
+reading_noun soWaits : "ノードの名前から依存先を引く表" := Adapter.Waits
+reading_phrase soWaitsOf (ns : List Adapter.RawNode) : "{ns}の宣言された依存先を、名前で引く表" := Adapter.waitsOf ns
+reading_phrase soAwaiting (n : Adapter.RawNode) : "依存先に、順序だけの依存（アサーションを通るもの）も加えた{n}" := n.awaiting
+reading_phrase soAwaitsOf (ns : List Adapter.RawNode) : "{ns}の依存先（順序だけのものを含む）を、名前で引く表" := Adapter.awaitsOf ns
+reading_phrase soAllBefore (w : Adapter.Waits) (n : Adapter.RawNode) : "{n}が、順序だけの依存も含めて、{w}をたどって待つものの名前" := Adapter.allBefore w n
 reading_phrase soHidden (n : Adapter.RawNode) (ts : List String) (os : List Adapter.Made) (es : List String) : "要素{es}が、{n}の使う{os}かテーブル{ts}を変えうるという警告" := Adapter.hiddenWarning n ts os es
 reading_phrase soMakerWarnings (ws : List Adapter.Writer) (ss : List String) (ns : List Adapter.RawNode) : "ノード{ns}の使うものとテーブルを、待たない要素{ws}が作るか書くことについての警告の一覧（外部の入力テーブルは{ss}）" := Adapter.makerWarnings ws ss ns
 reading_phrase soSent (x : Adapter.Writer) : "{x}の送る文の語の並び" note "SQL の文字列のそれぞれと、その中の、定数だけから作る EXECUTE IMMEDIATE の文。" := x.sent
-reading_phrase soReadBefore (ns : List Adapter.RawNode) (n : Adapter.RawNode) : "{n}が、{ns}の宣言された依存だけをたどって待つものの名前" note "順序だけの依存（アサーションを通るもの）は、たどらない。どれも、一緒に検証する。" := Adapter.readBefore ns n
+reading_phrase soReadBefore (ns : Adapter.Waits) (n : Adapter.RawNode) : "{n}が、宣言された依存だけを、{ns}でたどって待つものの名前" note "順序だけの依存（アサーションを通るもの）は、たどらない。どれも、一緒に検証する。" := Adapter.readBefore ns n
 reading_phrase soMadeWarning (n : Adapter.RawNode) (o : Adapter.Made) (x : String) (t : Adapter.Turn) : "{n}の使う{o}を、要素{x}（動く順は{t}）が作るか、変えるか、消しうるという警告" := Adapter.madeWarning n o x t
 reading_phrase soChanges (s : Tree.RawStmt) : "{s}が作るか、変えるか、消す関数、手続き、モデルと、その名前の前に書く語" note "テーブルとビューだけに関わる文では、無い。" := s.changes
 reading_phrase soNamedIn (o : Adapter.Made) (ws : List Adapter.Word) : "{ws}のどこかに、{o}を指しうる名前が、その種類の語に続いて書かれ、使われるだけだとは分からないこと" := Adapter.NamedIn o ws
 reading_phrase soOnlyUsed (ws : List Adapter.Word) : "近い順に並べた前の語{ws}から、続く名前のものが使われるだけだと分かるかどうか" := Adapter.onlyUsed ws
 reading_phrase soPastIf (ws : List Adapter.Word) : "{ws}から、初めの IF、NOT、EXISTS を除いたもの" := Adapter.pastIf ws
-reading_phrase soLate {ms : List Adapter.Maker} (m : Adapter.Index ms) (ns : List Adapter.RawNode) (n : Adapter.RawNode) (os : List Adapter.Made) :
-    "{os}を使う{n}が使うことになりうるもののうち、作り手のどれかが先に終わると、{ns}の依存から決まらないものと、その作り手（表{m}で探す）" note "無ければ値なし。" := Adapter.lateMaker? m ns n os
+reading_phrase soLate {ms : List Adapter.Maker} (m : Adapter.Index ms) (ns : Adapter.Waits) (n : Adapter.RawNode) (os : List Adapter.Made) :
+    "{os}を使う{n}が使うことになりうるもののうち、作り手のどれかが先に終わると、依存（{ns}）から決まらないものと、その作り手（表{m}で探す）" note "無ければ値なし。" := Adapter.lateMaker? m ns n os
 reading_phrase soDoneUses (ns : List Adapter.RawNode) (ds : List Translate.Done) (d : Translate.Done) : "プロジェクトのノード{ns}と、読み終えたノード{ds}のもとで、{d}が直接に使うもの"
   note "契約が答えたもの、SQL の字面が挙げるもの、読むビュー。" := d.usesNow ns ds
 reading_phrase soMakersOf (ws : List Adapter.Writer) (ns : List Adapter.RawNode) (ds : List Translate.Done) : "成果物の要素{ws}と、ノード{ns}を合わせた、作り手の一覧（読み終えたノード{ds}について契約が答えたものを含む）" := Translate.makersOf ws ns ds

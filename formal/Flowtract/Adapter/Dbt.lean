@@ -1,7 +1,9 @@
 import Flowtract.Adapter.Option
+import Flowtract.Adapter.Once
 import Flowtract.GoogleSql.Roles
 import Flowtract.LetterCase
 import Flowtract.Adapter.Refused
+import Flowtract.Studied
 
 /-!
 # Flowtract.Adapter.Dbt — reading the compile results of dbt
@@ -245,7 +247,7 @@ def functionDocsPremise : String :=
 
 意味: 読み取りの規則を作るときに、実際の成果物を調べた dbt-core の版の一覧。これ以外の版は
 「互換性を仮定しているが、確認していない」と報告する。 -/
-def confirmedVersions : List String := ["1.12.8"]
+def confirmedVersions : List String := [Studied.Product.dbtCore.version]
 
 /-- One compile result of dbt, as handed over by the shell.
 
@@ -517,68 +519,36 @@ def throughEphemeral (ephemeral : List (String × List String)) : Nat → String
     | none => [id]
     | some ds => (ds.flatMap (throughEphemeral ephemeral n)).eraseDups
 
-/-- 意味: 一時的なモデルのそれぞれについて、`throughEphemeral` で置き換えたもの。
+/-- 意味: 一時的なモデルの識別名と、一時的なモデルを通った先の依存先の表。依存に循環が無ければ、どのモデルも 1 回だけ置き換える（`Once.table`）。 -/
+def behindTable (ephemeral : List (String × List String)) : List (String × List String) :=
+  Once.table ephemeral (fun ds => (ds.flatMap fun d => d.2.getD [d.1]).eraseDups) (ephemeral.length + 1)
+
+/-- 意味: 一時的なモデルのそれぞれについて、`throughEphemeral` で置き換えたもの（`behindAll_eq`）。
 
 例: `eph` が `source.shop.raw.ev` だけに依存すれば、`eph` と `source.shop.raw.ev` の組。 -/
 def behindAll (ephemeral : List (String × List String)) : List (String × List String) :=
-  ephemeral.map fun x => (x.1, throughEphemeral ephemeral (ephemeral.length + 1) x.1)
-
-/-- One more replacement for every ephemeral model at once, from the table of the replacements so far. -/
-private def behindNext (ephemeral found : List (String × List String)) : List (String × List String) :=
-  ephemeral.map fun x => (x.1, (x.2.flatMap fun d => (found.lookup d).getD [d]).eraseDups)
-
-private def behindUpTo (ephemeral : List (String × List String)) : Nat → List (String × List String) → List (String × List String)
-  | 0, found => found
-  | n + 1, found =>
-    let next := behindNext ephemeral found
-    if next == found then found else behindUpTo ephemeral n next
-
-/-- **Each ephemeral model once per level**: models that share ancestors do not repeat them. Equal to `behindAll` (`behindAll_eq`). -/
-private def behindAllShared (ephemeral : List (String × List String)) : List (String × List String) :=
-  let found := behindUpTo ephemeral (ephemeral.length + 1) []
+  let found := behindTable ephemeral
   ephemeral.map fun x => (x.1, (found.lookup x.1).getD [x.1])
 
-private theorem lookup_values {α β : Type} (f : α → β) (k : String) : ∀ l : List (String × α), (l.map fun x => (x.1, f x.2)).lookup k = (l.lookup k).map f
-  | [] => rfl
-  | (a, b) :: l => by
-    simp only [List.map_cons, List.lookup_cons]
-    cases k == a
-    · exact lookup_values f k l
-    · rfl
+private theorem level_through (ephemeral : List (String × List String)) : ∀ (n : Nat) (id : String),
+    (Once.level ephemeral (fun ds => (ds.flatMap fun d => d.2.getD [d.1]).eraseDups) n id).getD [id] = throughEphemeral ephemeral n id
+  | 0, _ => rfl
+  | n + 1, id => by
+    unfold Once.level throughEphemeral
+    cases ephemeral.lookup id with
+    | none => rfl
+    | some ds => simp only [Option.map_some, Option.getD_some, List.flatMap_map, level_through ephemeral n]
 
-private theorem behindNext_through {ephemeral found : List (String × List String)} {n : Nat}
-    (h : ∀ id, (found.lookup id).getD [id] = throughEphemeral ephemeral n id) (id : String) :
-    ((behindNext ephemeral found).lookup id).getD [id] = throughEphemeral ephemeral (n + 1) id := by
-  simp only [behindNext, throughEphemeral, h]
-  refine (congrArg (·.getD [id]) (lookup_values (fun ds => (ds.flatMap (throughEphemeral ephemeral n)).eraseDups) id ephemeral)).trans ?_
-  cases ephemeral.lookup id <;> rfl
+/-- 題名: 一時的なモデルの置き換えの結果は、モデルごとに依存先を 1 段ずつたどった結果と、順序も含めて同じである
 
-private theorem through_stays {ephemeral found : List (String × List String)} {n : Nat}
-    (h : ∀ id, (found.lookup id).getD [id] = throughEphemeral ephemeral n id) (hs : behindNext ephemeral found = found) :
-    ∀ (m : Nat) (id : String), (found.lookup id).getD [id] = throughEphemeral ephemeral (n + m) id
-  | 0, id => h id
-  | m + 1, id => by
-    have := behindNext_through (through_stays h hs m) id
-    rwa [hs] at this
+No premise: a list with a cycle or with a model twice is included.
 
-private theorem behindUpTo_through {ephemeral : List (String × List String)} : ∀ (m : Nat) {found : List (String × List String)} {n : Nat},
-    (∀ id, (found.lookup id).getD [id] = throughEphemeral ephemeral n id) →
-      ∀ id, ((behindUpTo ephemeral m found).lookup id).getD [id] = throughEphemeral ephemeral (n + m) id
-  | 0, _, _, h, id => h id
-  | m + 1, found, n, h, id => by
-    simp only [behindUpTo]
-    split
-    · rename_i hs
-      exact through_stays h (eq_of_beq hs) (m + 1) id
-    · rw [behindUpTo_through m (behindNext_through h) id]
-      congr 1
-      omega
-
-@[csimp] private theorem behindAll_eq : @behindAll = @behindAllShared := by
-  funext ephemeral
-  simp only [behindAll, behindAllShared]
-  refine List.map_congr_left fun x _ => ?_
-  rw [behindUpTo_through (n := 0) (ephemeral.length + 1) (fun _ => rfl) x.1, Nat.zero_add]
+変数:
+* `ephemeral` — 一時的なモデルの識別名と、その依存先の識別名 -/
+theorem behindAll_eq (ephemeral : List (String × List String)) :
+    behindAll ephemeral = ephemeral.map fun x => (x.1, throughEphemeral ephemeral (ephemeral.length + 1) x.1) := by
+  refine List.map_congr_left fun x _ => congrArg (x.1, ·) ?_
+  rw [behindTable, Once.table_level _ _ (Nat.le_succ _), level_through]
 
 /-- 題名: 一時的なモデルの表を引くことは、識別名を、一時的なモデルならその依存先に置き換えることと同じである
 
@@ -598,7 +568,7 @@ theorem behindAll_through (ephemeral : List (String × List String)) (id : Strin
       cases hx : id == a
       · exact ih
       · rw [← eq_of_beq hx]; rfl
-  rw [behindAll, h]
+  rw [behindAll_eq, h]
   cases hl : ephemeral.lookup id with
   | none => simp only [throughEphemeral, hl]; rfl
   | some ds => rfl
@@ -1345,7 +1315,7 @@ theorem settings_classified : ∀ table ∈ allFields,
 
 意味: 規則の知らないキーを受け入れるときに、外で確認する事実の文。成果物は dbt-bigquery の版を記録しない。 -/
 def customKeyPremise : String :=
-  "Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) do not read it for a table, a view, a materialized view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it."
+  "Neither the installed dbt-bigquery nor a macro that runs when the table is written reads this key. The examined versions (dbt-core " ++ Studied.Product.dbtCore.version ++ ", dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ") do not read it for a table, a view, a materialized view or an incremental model, but the version of dbt-bigquery is not in the artifacts. What the compiled SQL took from the key is already in it."
 
 /-- 意味: 調べた版の dbt が、表、ビュー、マテリアライズドビュー、増分のモデルのほかの、どれかの種類のノード（シード、スナップショット、関数、Python のモデル、テスト）で読む設定のキー。 -/
 def keysReadElsewhere : List String :=
@@ -1354,7 +1324,7 @@ def keysReadElsewhere : List String :=
 
 /-- 意味: ほかの種類のノードで dbt が読むキーを、モデルに見つけたときに、外で確認する事実の文。 -/
 def elsewhereKeyPremise : String :=
-  "The installed dbt-bigquery does not read this key for this model. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) read it only for another kind of node (a seed, a snapshot, a function, a Python model or a test), but the version of dbt-bigquery is not in the artifacts."
+  "The installed dbt-bigquery does not read this key for this model. The examined versions (dbt-core " ++ Studied.Product.dbtCore.version ++ ", dbt-bigquery " ++ Studied.Product.dbtBigquery.version ++ ") read it only for another kind of node (a seed, a snapshot, a function, a Python model or a test), but the version of dbt-bigquery is not in the artifacts."
 
 /-- 意味: 表に無いキー `k` を受け入れるときに、外で確認する事実の文。dbt がほかの種類のノードで読むキーなら、そのことを言う。 -/
 def unknownKeyPremise (k : String) : String := if keysReadElsewhere.contains k then elsewhereKeyPremise else customKeyPremise
@@ -3535,6 +3505,23 @@ def contextOf (m : Json) (r : Option Json := none) : Context :=
     views := ((entries m "nodes").filter fun kv => kindOf kv.2 == .view).map fun kv => (idOf kv.2, dependsOn kv.2)
     tables := ((entries m "nodes").filter fun kv => !isSeed kv.2 && kindOf kv.2 != .view).map fun kv => (idOf kv.2, kv.2) }
 
+/-- 題名: dbt のマニフェストを読むとき、一時的なモデルの依存に循環が無ければ、どの一時的なモデルもちょうど 1 回だけ置き換えられる
+
+The chain from the reading: `Adapter.recognise` calls `read`, `read` calls `nodes` once and `writers` once, and these take `contextOf` once and once per given manifest.
+That `contextOf` makes `behind` from this table (`behindAll`) is its definition and not part of the statement: an equation would hold for the definition
+that follows every path too.
+
+変数:
+* `m` — 作成の状態のマニフェスト
+* `r` — その `run_results.json`（あれば）
+* `id` — 一時的なモデルの識別名。例: `model.shop.eph` -/
+theorem context_behind_once (m : Json) (r : Option Json) (hc : ∀ id, ¬ Once.Below (contextOf m r).ephemeral id id) :
+    let eph := (contextOf m r).ephemeral
+    let make := fun ds : List (String × Option (List String)) => (ds.flatMap fun d => d.2.getD [d.1]).eraseDups
+    Once.settle eph make ((eph.map (·.2.length)).sum + 2 * eph.length) (eph.map (·.1, none)) [] = some (behindTable eph) ∧
+      ((behindTable eph).map (·.1)).Nodup ∧ ∀ id, id ∈ (behindTable eph).map (·.1) ↔ id ∈ eph.map (·.1) :=
+  Once.table_once _ _ _ hc
+
 /-- 意味: マニフェストから読み取ったノードの一覧。シードを除く `nodes` の要素、補助の節の要素の順。シードは入力テーブルである（`sources`）。 -/
 def nodes (m : Json) (inc fr : Option Json) (r : Option Json := none) : List RawNode :=
   let ctx := contextOf m r
@@ -3790,8 +3777,8 @@ def textProblems (label : String) (m : Json) (texts : List (String × Option Str
           [label ++ ": node " ++ kv.1 ++ " has compiled code but no compiled_path"]
         else []
       | some path =>
-        match texts.find? fun t =>
-            normalPath path == t.1 || (normalPath path).endsWith ("/" ++ t.1) with
+        let file := normalPath path
+        match texts.find? fun t => file == t.1 || file.endsWith ("/" ++ t.1) with
         | none => [label ++ ": the compiled file of node " ++ kv.1 ++ " is missing"]
         | some (_, none) =>
           [label ++ ": the compiled file of node " ++ kv.1 ++ " is not valid UTF-8"]
@@ -4219,7 +4206,7 @@ def hookWarnings (m : Json) (r : Option Json) : List Warning :=
 def warnings (m : Json) (fr rr : Option Json) : List Warning :=
   (if confirmedVersions.contains (version m) then [] else
     [ { code := "version_not_confirmed", subject := "dbt " ++ version m
-        confirm := "The artifacts have the structure the reading rules know (manifest v12, run-results v6, every key classified), but this dbt-core version is not the examined one (1.12.8). To be confirmed outside Flowtract: this version writes the artifacts with the same meaning and runs the same statements as the examined one." } ]) ++
+        confirm := "The artifacts have the structure the reading rules know (manifest v12, run-results v6, every key classified), but this dbt-core version is not the examined one (" ++ Studied.Product.dbtCore.version ++ "). To be confirmed outside Flowtract: this version writes the artifacts with the same meaning and runs the same statements as the examined one." } ]) ++
   macroWarnings m ++
   flagWarnings m fr ++
   hookWarnings m rr ++
@@ -4250,7 +4237,7 @@ def notes (m : Json) (inc fr : Option Json) : List String :=
   (sameRefresh m fr).map (fun n =>
     "Incremental model " ++ n ++ ": the compile result of the explicit full refresh has the same compiled code as the creation compile result (no branch on the full-refresh flag in what was compiled).") ++
   (if confirmedVersions.contains (version m) then [] else
-    [ "VERSION NOT CONFIRMED: tool version " ++ version m ++ " is not the examined version (1.12.8). The compile results were read on the assumption that they have the same form and meaning; this was not checked." ])
+    [ "VERSION NOT CONFIRMED: tool version " ++ version m ++ " is not the examined version (" ++ Studied.Product.dbtCore.version ++ "). The compile results were read on the assumption that they have the same form and meaning; this was not checked." ])
 
 /-- 意味: 文字の並び `w` が、`s` のどこかに続けて現れること。 -/
 def hasInfix (w : List Char) : List Char → Bool

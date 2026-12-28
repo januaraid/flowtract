@@ -176,8 +176,9 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
 警告（`makerWarnings`）を加えたもの。ノードのほかに書かれるビュー（`Reading.pointers`）と同じ名前のテーブルを作るノードは断り、同じ名前のものを
 読むか呼ぶノードには警告を加える。名前の表すものが分からないテーブルが、作るか読むテーブルでありうるノードは断る（`unsureReasons`）。前後の文が書くほかのテーブルを、ノードと外部の入力に加える（`besideNodes`）。プロジェクトの宣言するキーを、ノードに加える（`RawNode.withKeys`）。 -/
 def Reading.linked (r : Reading) : Reading :=
-  { r with extraction := { r.extraction with content := { r.extraction.content with nodes := r.linkedNodes, sources := besideSources r.extraction.content.sources r.linkedNodes } }
-           warnings := r.warnings ++ makerWarnings r.writers r.extraction.content.sources r.linkedNodes ++
+  let nodes := r.linkedNodes
+  { r with extraction := { r.extraction with content := { r.extraction.content with nodes, sources := besideSources r.extraction.content.sources nodes } }
+           warnings := r.warnings ++ makerWarnings r.writers r.extraction.content.sources nodes ++
              pointerReads r.pointers r.extraction.content.sources (r.fileTables.map (·.name)) r.extraction.content.nodes }
 
 /-- 題名: ツールがノードのほかに書くビューと同じ名前のテーブルを作るノードは、対応範囲の外とされる
@@ -321,8 +322,8 @@ def standardStatementsAsks : List Ask :=
       moreJa := "コンパイル済み成果物にあるのは、問合せと宣言された設定であり、これらの文ではない。Flowtract は、これらの文が行うことを検証する。フレームワークがこれらの文を送ることは、調べた版の有限回の実行と比べたことであり、証明したことではない。" },
     { en := "A table of the closure that is there before the run has the partitioning and the clustering that the settings of its node declare, none where they declare none. This matters where Dataform replaces the table, and where a statement around the query of an incremental run drops, renames or converts one of its columns."
       ja := "依存閉包のテーブルが実行の前からあれば、その分割とクラスタ化は、ノードの設定が宣言するものと同じである（宣言が無ければ、どちらも無い）。関係するのは、Dataform がテーブルを置き換えるときと、増分の実行の、クエリの前後の文が、そのテーブルの列を消すか、名前を変えるか、別の型にするときである。"
-      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. Where dbt replaces the table, this needs no confirmation: dbt-bigquery compares both itself (is_replaceable) and drops a table that differs before it creates it again (read in its version 1.12.5). One change it does not notice: from a partitioning by day to one by integer ranges on the same column; after that the table has to be dropped once as well. An incremental run of either tool leaves the partitioning and the clustering as they are: after a change of the settings without a full refresh, BigQuery refuses to drop, rename or convert a column by which the table is still partitioned or clustered."
-      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt がテーブルを置き換えるときは、確認は要らない。dbt-bigquery が自分で両方を比べ（is_replaceable）、違うテーブルを消してから作り直す（版 1.12.5 で読んだこと）。ただし、日ごとの分割を、同じ列の整数の範囲での分割に変えたことには気づかない。そのときは、テーブルを 1 度消す必要がある。どちらのツールでも、増分の実行は、分割とクラスタ化を元のまま残す。設定を変えた後に全体を作り直していなければ、まだ分割かクラスタ化に使われている列を消すこと、名前を変えること、別の型にすることを、BigQuery は拒む。" } ]
+      more := "Dataform replaces a table with CREATE OR REPLACE TABLE, which BigQuery refuses when the partitioning differs. After a change of these settings the table has to be dropped once. Where dbt replaces the table, this needs no confirmation: dbt-bigquery compares both itself (is_replaceable) and drops a table that differs before it creates it again (read in its version " ++ Studied.Product.dbtBigquery.version ++ "). One change it does not notice: from a partitioning by day to one by integer ranges on the same column; after that the table has to be dropped once as well. An incremental run of either tool leaves the partitioning and the clustering as they are: after a change of the settings without a full refresh, BigQuery refuses to drop, rename or convert a column by which the table is still partitioned or clustered."
+      moreJa := "Dataform は、CREATE OR REPLACE TABLE でテーブルを置き換える。分割が違うと、BigQuery はそれを拒む。この設定を変えた後は、テーブルを 1 度消す必要がある。dbt がテーブルを置き換えるときは、確認は要らない。dbt-bigquery が自分で両方を比べ（is_replaceable）、違うテーブルを消してから作り直す（版 " ++ Studied.Product.dbtBigquery.version ++ " で読んだこと）。ただし、日ごとの分割を、同じ列の整数の範囲での分割に変えたことには気づかない。そのときは、テーブルを 1 度消す必要がある。どちらのツールでも、増分の実行は、分割とクラスタ化を元のまま残す。設定を変えた後に全体を作り直していなければ、まだ分割かクラスタ化に使われている列を消すこと、名前を変えること、別の型にすることを、BigQuery は拒む。" } ]
 
 /-- 意味: `ownMacrosPremise` が、外部で確認するよう求めること。 -/
 def ownMacrosAsks : List Ask :=
@@ -357,8 +358,8 @@ def emptyTableAsks : List Ask :=
   [
     { en := "Dataform, with onSchemaChange other than IGNORE: an incremental run creates for a moment, in the dataset of the table, an empty table <table>_df_temp_<16 random hexadecimal digits>_empty and reads INFORMATION_SCHEMA.COLUMNS there. The account may create, read and drop such a table, and nothing else uses a table of this name."
       ja := "Dataform で、onSchemaChange が IGNORE でないとき、増分の実行は、テーブルのデータセットに、空のテーブル <テーブル>_df_temp_<16 桁の不規則な十六進数>_empty を一時的に作り、そこの INFORMATION_SCHEMA.COLUMNS を読む。実行するアカウントは、そのようなテーブルを作り、読み、消すことができ、ほかの何もこの名前のテーブルを使わない。"
-      more := "Dataform replaces a table that has this name, and drops it. After an error in the script it drops the table too; a script that is cancelled can leave it behind. While it is there, a wildcard table whose name matches, and a list of the tables of the dataset, contain it: it has no rows, but a wildcard table can take its columns from it. Without the rights the run of the node fails before the table is updated. Read in Dataform 3.2.1; Flowtract does not write these steps into the statements it verifies."
-      moreJa := "この名前のテーブルがすでに在れば、Dataform は、それを置き換えて、消す。スクリプトの中でエラーが起きても消すが、スクリプトが取り消されると、残ることがある。在る間は、名前の合うワイルドカードテーブルと、データセットのテーブルの一覧に含まれる。行は無いが、ワイルドカードテーブルの列が、このテーブルから取られることがある。権限が無ければ、ノードの実行は、テーブルを更新する前に失敗する。Dataform 3.2.1 で読んだことである。Flowtract は、検証する文に、この手順を書かない。" } ]
+      more := "Dataform replaces a table that has this name, and drops it. After an error in the script it drops the table too; a script that is cancelled can leave it behind. While it is there, a wildcard table whose name matches, and a list of the tables of the dataset, contain it: it has no rows, but a wildcard table can take its columns from it. Without the rights the run of the node fails before the table is updated. Read in Dataform " ++ Studied.Product.dataform.version ++ "; Flowtract does not write these steps into the statements it verifies."
+      moreJa := "この名前のテーブルがすでに在れば、Dataform は、それを置き換えて、消す。スクリプトの中でエラーが起きても消すが、スクリプトが取り消されると、残ることがある。在る間は、名前の合うワイルドカードテーブルと、データセットのテーブルの一覧に含まれる。行は無いが、ワイルドカードテーブルの列が、このテーブルから取られることがある。権限が無ければ、ノードの実行は、テーブルを更新する前に失敗する。Dataform " ++ Studied.Product.dataform.version ++ " で読んだことである。Flowtract は、検証する文に、この手順を書かない。" } ]
 
 /-- 意味: Dataform が、列を比べるために空のテーブルを一時的に作ることについて、外部で確認する前提として述べる文。列を比べないノードには、当たらない。 -/
 def emptyTablePremise : String := Ask.full emptyTableAsks
@@ -422,7 +423,11 @@ def expirationAsks : List Ask :=
       more := "Every new partitioned table takes that default. Such settings are not in the compiled artifacts."
       moreJa := "新しいパーティション分割テーブルは、どれもその既定を引き継ぐ。こうした設定は、コンパイル済み成果物には無い。" },
     { en := "Where a declared partition expiration is used to tell which rows can be gone: the table has the declared partitioning, its expiration is and was never shorter than declared, every statement has read its rows within 24 hours after it began, and every reader of the results reads them within 24 hours after the last statement that wrote them began."
-      ja := "宣言されたパーティションの期限を使って、消えうる行を決めるところでは、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。" } ]
+      ja := "宣言されたパーティションの期限を使って、消えうる行を決めるところでは、表は宣言のとおりに分割され、期限は、これまでも今も、宣言より短くなく、どの文も、始まってから 24 時間以内に行を読み終え、結果を読む側は、結果を書いた最後の文が始まってから 24 時間以内に読む。" },
+    { en := "No row leaves the target of a statement with a declared expiration while that statement runs: Flowtract lets such rows go between the statements, not from the target while a statement changes it."
+      ja := "期限が宣言された表の行を変える文の実行の間に、その期限でその表の行が消えることは無い。Flowtract は、行が文と文の間で消えるものとし、文が変えている間は、その表からは消えないものとする。"
+      more := "No page of the documentation says it. If it is not so, a MERGE could insert a row where it would have updated the one that is gone, and no proof covers that run."
+      moreJa := "これを述べる公式の文書は無い。成り立たなければ、MERGE が、消えた行を更新するはずのところで新しい行を挿入しうる。その実行は、どの証明の範囲にも無い。" } ]
 
 /-- 意味: 閉包の表が古さによって消えないという前提の文。宣言された分割の期限に頼る事項（3）を含む。 -/
 def expirationPremise : String := Ask.full expirationAsks

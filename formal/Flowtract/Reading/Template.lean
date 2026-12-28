@@ -32,6 +32,8 @@ inductive TemplateProblem where
   | unknown (name : String)
   /-- 同じ引数が 2 回以上ある。 -/
   | repeated (name : String)
+  /-- 示すべき引数のうち 2 つが同じ名前なので、どちらを指すか決まらない。 -/
+  | sameName (name : String)
   /-- 示すべき引数が無い。 -/
   | missing (name : String)
   /-- 決まった語が 1 文字も無い。 -/
@@ -50,6 +52,7 @@ def TemplateProblem.message : TemplateProblem → String
   | .braces => "the braces of the template do not pair up"
   | .unknown n => s!"the template names {n}, which is not a parameter that is shown"
   | .repeated n => s!"the template names the parameter {n} more than once"
+  | .sameName n => s!"two parameters that are shown have the name {n}: rename one of them"
   | .missing n => s!"the template does not name the parameter {n}"
   | .noWords => "the template has no fixed word"
   | .character c => s!"the template has a character that is not allowed: U+{String.ofList (Nat.toDigits 16 c.toNat)}"
@@ -208,6 +211,9 @@ def Template.check (shown : List String) (t : Template) (own : Bool := true) : E
   match t.names.find? (fun n => t.names.count n ≠ 1) with
   | some n => .error (.repeated n)
   | none =>
+  match shown.find? (fun n => shown.count n ≠ 1) with
+  | some n => .error (.sameName n)
+  | none =>
   match shown.find? (fun n => !t.names.contains n) with
   | some n => .error (.missing n)
   | none =>
@@ -216,11 +222,10 @@ def Template.check (shown : List String) (t : Template) (own : Bool := true) : E
   | some p => .error p
   | none => .ok ()
 
-/-- 題名: 示すべき引数の名前が重複しなければ、検査を通った型板は、示すべき引数をちょうど 1 回ずつ使い、ほかの名前を使わない
+/-- 題名: 検査を通った型板は、示すべき引数をちょうど 1 回ずつ使い、ほかの名前を使わない
 
-**When the names of the parameters to be shown are distinct, an accepted template names
-exactly those parameters, each once.** -/
-theorem check_places {shown : List String} {t : Template} {own : Bool} (hs : shown.Nodup)
+**An accepted template names exactly the parameters to be shown, each once.** Parameters of the same name are refused. -/
+theorem check_places {shown : List String} {t : Template} {own : Bool}
     (h : t.check shown own = .ok ()) : t.names.Perm shown := by
   simp only [Template.check] at h
   split at h
@@ -231,6 +236,9 @@ theorem check_places {shown : List String} {t : Template} {own : Bool} (hs : sho
   next h2 =>
   split at h
   · cases h
+  next h4 =>
+  split at h
+  · cases h
   next h3 =>
   have h1 : ∀ a ∈ t.names, a ∈ shown := fun a ha => by
     simpa using List.find?_eq_none.1 h1 a ha
@@ -238,6 +246,10 @@ theorem check_places {shown : List String} {t : Template} {own : Bool} (hs : sho
     simpa using List.find?_eq_none.1 h2 a ha
   have h3 : ∀ a ∈ shown, a ∈ t.names := fun a ha => by
     simpa using List.find?_eq_none.1 h3 a ha
+  have hs : shown.Nodup := List.nodup_iff_count.2 fun a => by
+    by_cases ha : a ∈ shown
+    · exact Nat.le_of_eq (by simpa using List.find?_eq_none.1 h4 a ha)
+    · simp [List.count_eq_zero.2 ha]
   have nd : t.names.Nodup := List.nodup_iff_count.2 fun a => by
     by_cases ha : a ∈ t.names
     · exact Nat.le_of_eq (h2 a ha)

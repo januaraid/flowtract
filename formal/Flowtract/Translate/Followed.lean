@@ -586,7 +586,7 @@ theorem step_external {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   obtain ⟨sql, hm, hq, h1, -⟩ := hd.read e hed
   refine ⟨e.raw, (hf.nodes (e.raw, sql) hm).1, he, fun hx => ?_⟩
   obtain ⟨c, hc, b1, b2, -, b3, -⟩ := queryOf_contract hx (hf.nodes (e.raw, sql) hm).2.1
-  obtain ⟨tables, r, m, a1, a2, -, a4⟩ := hq.1 b3
+  obtain ⟨tables, r, m, a1, a2, -, a4, -⟩ := hq.1 b3
   exact ⟨c, hc, b1, sql, tables, r, m, b2, a1, a2, fun t ht => h1 t (a4 (by rwa [externalNotes_of hx]))
     (by simp [GoogleSql.Tree.toConfirm, externalTexts_apart t ht, externalTexts_shown t ht])⟩
 
@@ -763,14 +763,15 @@ theorem step_asked {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
   obtain ⟨t, h1, h2⟩ := GoogleSql.Tree.item_asked hz.does hk hr hc
   exact ⟨t, h1, hkept.replaced (hz.carry (p := (·.replaced)) GoogleSql.Tree.item_kept (fun _ => rfl) hj h2)⟩
 
-/-- 意味: 読んだ文 `z` が GRANT か ALTER なら、対象は、`kindOf` が対象の種類を挙げるときには、文に書かれた種類のものであること。 -/
-def NamesKind (env : GoogleSql.Tree.Env) (kindOf : String → Option String) (z : ReadItem) : Prop :=
+/-- 意味: 読んだ文 `z` が、対象の種類を書く文（DROP、GRANT、ALTER や、ビュー、外部テーブル、モデルを作る文など。`RawStmt.object?`）なら、対象は、`kindOf` が対象の種類を挙げるときには、文に書かれた種類のものであり、
+モデルを作るか消す文なら、`other` が、その名前のほかのものを挙げないこと。 -/
+def NamesKind (env : GoogleSql.Tree.Env) (kindOf other : String → Option String) (z : ReadItem) : Prop :=
   ∀ ddl st joined, z.item.kind = .statement ddl → z.item.raw env z.before z.answer = .ok (st, joined) → ∀ x, st.object? = some x →
-    ∀ k, kindOf x.1 = some k → x.2 = k
+    (∀ k, kindOf x.1 = some k → x.2 = k) ∧ (x.2 = "MODEL" → other x.1 = none)
 
-/-- 題名: 渡された変換のどのスクリプトでも、GRANT と ALTER の対象は、プロジェクトから種類が分かるなら、文に書かれた種類のものである
+/-- 題名: 渡された変換のどのスクリプトでも、DROP、GRANT、ALTER と、ビュー、外部テーブル、モデルを作る文の対象は、プロジェクトから種類が分かるなら、文に書かれた種類のものである
 
-`done` は、変換を作った、読み終えたノードの並びである。プロジェクトから分かる種類（`kindOf?`）は、成果物のノードの種類と、スクリプトが残すテーブルから決まる。
+`done` は、変換を作った、読み終えたノードの並びである。プロジェクトから分かる種類（`kindOf?`）は、成果物のノードの種類と、スクリプトが残すテーブル、ビュー、外部テーブル、モデルから決まる。
 
 述べていないこと: ノードの種類が、BigQuery にあるもののとおりであること。
 
@@ -793,24 +794,77 @@ theorem step_kinds {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
       ∀ e ∈ done, queryOnly e.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw ∧
         ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw path before texts →
           ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw path) 0 before texts z →
-            NamesKind (d.treeDecls f.contracts).env (kindOf? f.static.content.nodes done) z := by
+            NamesKind (d.treeDecls f.contracts).env (kindOf? f.static.content.nodes done) (otherThan? f.static.content.nodes done) z := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   refine ⟨f, ds, done, hf.report, hds, hd, fun e he hq => ?_⟩
   obtain ⟨tables, h1, h2⟩ := hd.scripts he hq
-  refine ⟨tables, h1, fun path before texts hp z hz ddl st joined hk hr x hx k hk' => ?_⟩
+  refine ⟨tables, h1, fun path before texts hp z hz ddl st joined hk hr x hx => ?_⟩
   obtain ⟨_, s, hj, hs, -⟩ := h2 path before texts hp
   have hx := GoogleSql.Tree.item_object hz.does hk hr hx
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
-  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he (hs.kinds ((hj.noted hz).2 x hx)) hk'
+  exact kinds_sound (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).1).2 he (hs.kinds ((hj.noted hz).2 x hx))
+
+/-- **What DROP does to what has the name**, by its kind. That another kind makes it fail with IF EXISTS as well is an observation (`kindFault?`).
+
+意味: `object` の種類を書く DROP の文の後に、その名前で在るもの。`stands` は、文の前に在るものの種類。`quiet` は、IF EXISTS と書かれていること。「なし」は、文が失敗すること。 -/
+def dropOn (object : String) (quiet : Bool) (stands : Option String) : Option (Option String) :=
+  match stands with
+  | none => if quiet then some none else none
+  | some k => if k = object then some none else none
+
+/-- **No DROP fails on what the run before left.** This is about every script of the pipeline, a hook and `pre_operations` included, and about every name that the project makes: the own one of the node, a table
+beside it, and what another node makes.
+
+題名: 渡された変換のどのスクリプトの、どの DROP の文も、前の実行がその名前に残したもののために失敗することは無い
+
+プロジェクトがその名前に残すもの（`kindOf?`）は、文の書く種類のものである。だから、`DROP VIEW IF EXISTS` の後に同じ名前のテーブルを作る操作や、テーブルのノードの前に `DROP VIEW IF EXISTS` を、
+ビューのノードの前に `DROP TABLE IF EXISTS` を送るフックは、渡されない。
+初めの実行では成功しても、次の実行からは、いつも失敗するからである。
+
+述べていないこと: プロジェクトが作らない名前と、種類の分からない名前のもの。プロジェクトの外の誰かが、その名前に別の種類のものを置いていないこと。途中で失敗した実行が残したもの。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — その 1 つ。例: `DROP VIEW IF EXISTS …` を送るノード
+* `tables` — 解析のときに宣言した表
+* `path` — 実行の種類
+* `before` — 最初の文の前に見えるもの
+* `texts` — ジョブの文字列
+* `z` — 読んだ文の 1 つ。例: `DROP VIEW IF EXISTS p.d.v`
+* `ddl` — テーブルを作るか消す文かどうか
+* `object`、`quiet`、`name`、`mode` — 文に書かれた種類、IF EXISTS、名前、CASCADE など
+* `joined` — ソースの行に値を足す変数のテーブル
+* `k` — 前の実行が、その名前に残したものの種類。例: `TABLE` -/
+theorem step_drops {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, queryOnly e.raw = false → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw ∧
+        ∀ path before texts, Sent (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw path before texts →
+          ∀ z, JobIn (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw path) 0 before texts z → ∀ ddl object quiet name mode joined, z.item.kind = .statement ddl →
+            z.item.raw (d.treeDecls f.contracts).env z.before z.answer = .ok (.drop object quiet name mode, joined) →
+              ∀ k, kindOf? f.static.content.nodes done (GoogleSql.Tree.pathName name) = some k → dropOn object (quiet.getD false) (some k) = some none := by
+  obtain ⟨f, ds, done, h1, h2, h3, h4⟩ := step_kinds h
+  refine ⟨f, ds, done, h1, h2, h3, fun e he hq => ?_⟩
+  obtain ⟨tables, h5, h6⟩ := h4 e he hq
+  refine ⟨tables, h5, fun path before texts hp z hz ddl object quiet name mode joined hk hr k hk' => ?_⟩
+  have := (h6 path before texts hp z hz ddl _ joined hk hr _ rfl).1 k hk'
+  simp only [dropOn]
+  rw [ite_eq_left this.symm]
 
 /-- **No model that a statement makes is missing** in the lists that `step_models` compares.
 
 題名: 渡された変換のどのスクリプトでも、文が作るか消すモデルは、そのノードの作るモデルの一覧にあり、ALTER MODEL と EXPORT MODEL の対象は、そのノードの変えるモデルの一覧にある
 
-`step_models` は、この 2 つの一覧を、モデルを使うノードと比べる。だから、モデルを作る文があるのに、それを待たないノードが、そのモデルを使うことを見落とすことは無い。
+`step_models` は、この 2 つの一覧を、モデルを使うノードと比べる。
 
-述べていないこと: 読んだ文の並びが、書いた文のすべてであること（`step_reads`、`step_around`）。文の名前の書き方が違うのに、BigQuery では同じモデルであること。関数の本体や、宣言されていないノードが使うモデル。
+述べていないこと: 読んだ文の並びが、書いた文のすべてであること（`step_reads`、`step_around`）。文の名前の書き方が違うのに、BigQuery では同じモデルであること。関数の本体や、宣言されていないノードが使うモデル。モデルを使う呼び出し（`Done.calls`）と、
+実行の後に無いモデル（`Done.gone`）の一覧に抜けが無いこと。だから、この命題だけからは、モデルを待たないで使うノードが見落とされないとは言えない。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -893,7 +947,7 @@ looked at: those outside the closure, Python models, custom materializations and
 
 実行するもののすべては分からない要素には、手続きを呼ぶものと、実行時に文を作るものも入る（`Adapter.Writer.unclear`）。
 
-述べていないこと: 文字列から見つけられない書き込み（EXECUTE IMMEDIATE の文、成果物に無い手続きの中の文、プログラムの中の文）が無いこと。成果物の要素のすべてが、送る SQL とともに `writers` にあること。
+述べていないこと: 文字列から見つけられない書き込み（定数だけからできていない EXECUTE IMMEDIATE の文、成果物に無い手続きの中の文、プログラムの中の文）が無いこと。成果物の要素のすべてが、送る SQL とともに `writers` にあること。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装

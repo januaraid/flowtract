@@ -260,7 +260,7 @@ theorem fault_not_verified (i : Input) (o : Cli.Outcome) (h : fault i = some o) 
   all_goals cases h
   all_goals exact nofun
 
-/-- 題名: 報告の出る検証では、確認された反例は、その命題に技術的な異常が無ければ、1 つも漏れずに報告に並ぶ
+/-- 題名: 報告の出る検証では、確認された反例は、その命題の検証が行え、技術的な異常が無ければ、1 つも漏れずに報告に並ぶ
 
 **No confirmed counterexample is missing from the report**, whatever the exit code: an anomaly of another proposition (5) or a difference of the output columns
 hides none. `confirmed_printed` is the case of a run that ends with 1.

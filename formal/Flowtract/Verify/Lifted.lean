@@ -323,7 +323,8 @@ statement reads have the content the history gives them.
 * `c` — 場合
 * `H` — 文ごとに、その見つけるテーブルの内容
 * `chosen` — 入力ごとに選んだ読み取り。例: `raw.orders` に `raw.orders@mart.sales`
-* `F` — 証明目標の語るデータベース -/
+* `F` — 証明目標の語るデータベース
+* `k` — 実行する文の名前。例: `raw.orders` の内容は、文 `mart.sales` が見つけたもの -/
 theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha si = .done format toFile T) {all : List GoogleSql.Core.Contract} (hw : (modelOf T ts).WellTyped all)
     (hts : ∀ t ∈ ts, t.table ∉ (T.goal.inputs ++ T.goal.states).map (·.table)) {c : Case} {H : String → FullTables U} (hH : T.History c H)
     (hin : ∀ k, ∀ t ∈ T.inputs ++ ts ++ T.present c, schemaHolds t (H k).kept) (chosen : String → String) (hc : ∀ x ∈ (modelOf T ts).amongAt c, chosen x.1 ∈ x.2) :
@@ -331,7 +332,7 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
       (∀ E, E.Conforms (((modelOf T ts).at c).contractsOf all) → (∀ E', E.Varies E' → ∀ st, ((modelOf T ts).at c).Fits E' F.kept st) → ((modelOf T ts).at c).ClockFits E →
         Setting T ts all c E F) ∧
       (∀ x ∈ (modelOf T ts).amongAt c, F x.1 = F (chosen x.1)) ∧ (∀ t ∈ ts, ∀ k, F t.table = H k t.table) ∧
-      (∀ t ∈ T.inputs ++ T.present c, ∃ k, F t.table = H k t.table) ∧ ∀ a ∈ T.readers.added, a.1 ∈ T.inputs.map (·.table) → ∃ k, F a.2 = H k a.1 := by
+      (∀ t ∈ T.inputs ++ T.present c, ∃ k, T.Finds c k ∧ F t.table = H k t.table) ∧ ∀ a ∈ T.readers.added, a.1 ∈ T.inputs.map (·.table) → ∃ k, T.Finds c k ∧ F a.2 = H k a.1 := by
   obtain ⟨cs, hcs, -⟩ := step_contracts h
   have hs := step_separate h hcs
   have hnd := hs.tables (step_tables h)
@@ -369,7 +370,7 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
       split at hr
       · exact hr
       · exact (List.mem_filter.1 hr).1
-  obtain ⟨G, g1, g2, g3, g4, g5⟩ := hs.covers hH
+  obtain ⟨G, g1, g2, g3, g4, g5⟩ := hs.covers hH (step_finds h hs c).choose_spec
   -- the content of a table no statement reads
   let F : FullTables U := fun n => if n ∈ ts.map (·.table) then H "" n else G n
   have off : ∀ n ∈ (T.goal.inputs ++ T.goal.states).map (·.table), F n = G n := fun n hn => ite_eq_right fun hm => by
@@ -420,14 +421,14 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
   -- every reading keeps to the declaration
   have reading : ∀ u ∈ T.inputs, ∀ a ∈ T.readers.added, a.1 = u.table → schemaHolds { u with table := a.2 } G.kept := by
     intro u hu a ha e
-    obtain ⟨k, e'⟩ := g5 a ha
+    obtain ⟨k, -, e'⟩ := g5 a ha
     obtain ⟨s, hs'⟩ := T.added_longer a ha
     refine schemaHolds_longer (s := s) (e ▸ hs') ?_ (hin k u (List.mem_append_left _ (List.mem_append_left _ hu)))
     simp only [FullTables.kept, e', e]
   have base : ∀ t ∈ T.goal.inputs, schemaHolds t G.kept := by
     intro t ht
     rcases inputs t ht with hu | ⟨u, hu, a, ha, e, rfl⟩
-    · obtain ⟨k, e⟩ := g4 t (List.mem_append_left _ hu)
+    · obtain ⟨k, -, e⟩ := g4 t (List.mem_append_left _ hu)
       have := hin k t (List.mem_append_left _ (List.mem_append_left _ hu))
       unfold schemaHolds at this ⊢; simpa only [FullTables.kept, e] using this
     · exact reading u hu a ha e
@@ -469,18 +470,18 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
     · rw [e3] at hr; cases hr
     · exact (e3 _ hr).1 (by rw [List.map_append]; exact List.mem_append_left _ (e2 ▸ hz'))
   -- every table has a content some statement finds
-  have found : ∀ t ∈ T.inputs ++ T.present c, ∃ k, F' t.table = H k t.table := by
+  have found : ∀ t ∈ T.inputs ++ T.present c, ∃ k, T.Finds c k ∧ F' t.table = H k t.table := by
     intro t ht
     have ht' : t ∈ T.inputs ++ T.states := (List.mem_append.1 ht).elim (List.mem_append_left _) fun h => List.mem_append_right _ (List.mem_filter.1 h).1
     by_cases hm : t.table ∈ T.among.map (·.1)
     · obtain ⟨x, hx, e⟩ := List.mem_map.1 hm
       have hr := (hs.among_added x hx).2.2 _ (among x hx)
-      obtain ⟨k, e2⟩ := g5 _ hr
-      refine ⟨k, ?_⟩
+      obtain ⟨k, e1, e2⟩ := g5 _ hr
+      refine ⟨k, e1, ?_⟩
       rw [← e, k4 x hx, off _ (by rw [List.map_append]; exact List.mem_append_left _ ((hs.among_goal x hx).2.2 _ (among x hx)))]
       exact e2
-    · obtain ⟨k, e⟩ := g4 t ht'
-      refine ⟨k, (same _ hm ?_).trans e⟩
+    · obtain ⟨k, e1, e⟩ := g4 t ht'
+      refine ⟨k, e1, (same _ hm ?_).trans e⟩
       rw [List.map_append]
       rcases List.mem_append.1 ht' with h | h
       · exact List.mem_append_left _ (given t h)
@@ -493,13 +494,13 @@ theorem history_database {T : Delivered} {ts : List Schema.Table} (h : step sha 
     · have := hin "" t (List.mem_append_left _ (List.mem_append_right _ ht))
       unfold schemaHolds at this ⊢; simpa only [FullTables.kept, unread t ht ""] using this
     · obtain ⟨ht, hp⟩ := List.mem_filter.1 ht
-      obtain ⟨k, e⟩ := g4 t (List.mem_append_right _ (states ▸ ht))
+      obtain ⟨k, -, e⟩ := g4 t (List.mem_append_right _ (states ▸ ht))
       have := hin k t (List.mem_append_right _ (List.mem_filter.2 ⟨states ▸ ht, hp⟩))
       have e' := same _ (rest t (List.mem_append_right _ ht)) (by rw [List.map_append]; exact List.mem_append_right _ (List.mem_map_of_mem ht))
       unfold schemaHolds at this ⊢; simpa only [FullTables.kept, e', e] using this
   · simp only [FullTables.kept, named x hx]
-  · obtain ⟨k, e⟩ := g5 a ha
-    refine ⟨k, ?_⟩
+  · obtain ⟨k, e1, e⟩ := g5 a ha
+    refine ⟨k, e1, ?_⟩
     rw [k5 _ fun hm => ?_, off, e]
     · rcases hs.goal with ⟨e3, -⟩ | ⟨-, -, e3, -⟩
       · rw [e3] at ha; cases ha
@@ -529,6 +530,7 @@ requirement system states; they are said of the readings, each of which is what 
 * `H` — 文ごとに、その見つけるテーブルの内容
 * `chosen` — 入力ごとに選んだ読み取り。例: `raw.orders` に、対象を作る文の読み取り
 * `F` — 読み取りの名前ごとに、その内容を持つデータベース
+* `k` — 実行する文の名前
 * `E` — 実行日と、外部の処理の答え
 * `res` — 許される結果
 * `p`、`rd` — 事後条件の命題と、その文の定義
@@ -538,8 +540,8 @@ theorem verified_history (i : Input) (L : Project) (hstep : step sha si = .done 
     (hin : ∀ k, ∀ t ∈ i.translation.inputs ++ i.unread ++ i.translation.present c, schemaHolds t (H k).kept)
     (chosen : String → String) (hc : ∀ x ∈ i.model.amongAt c, chosen x.1 ∈ x.2) :
     ∃ F : FullTables U, i.translation.Holds c H F ∧ (∀ x ∈ i.model.amongAt c, F x.1 = F (chosen x.1)) ∧ (∀ t ∈ i.unread, ∀ k, F t.table = H k t.table) ∧
-      (∀ t ∈ i.translation.inputs ++ i.translation.present c, ∃ k, F t.table = H k t.table) ∧
-      (∀ a ∈ i.translation.readers.added, a.1 ∈ i.translation.inputs.map (·.table) → ∃ k, F a.2 = H k a.1) ∧
+      (∀ t ∈ i.translation.inputs ++ i.translation.present c, ∃ k, i.translation.Finds c k ∧ F t.table = H k t.table) ∧
+      (∀ a ∈ i.translation.readers.added, a.1 ∈ i.translation.inputs.map (·.table) → ∃ k, i.translation.Finds c k ∧ F a.2 = H k a.1) ∧
       ∀ E, E.Conforms ((i.model.at c).contractsOf L.contracts) → (∀ E', E.Varies E' → ∀ st, (i.model.at c).Fits E' F.kept st) → (i.model.at c).ClockFits E →
         (∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds (i.model.moment E) F.kept) →
         (∀ res, SqlRun sha si i.translation c E H res → ∃ t, res = .ok t) ∧

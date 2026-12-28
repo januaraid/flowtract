@@ -60,8 +60,9 @@ reading_phrase flKeepsSplit (s s' : Tree.Scope) (st : Tree.RawStmt) : "{s}の後
 reading_phrase flTemporary (m : Proto.Msg) : "答え{m}が一時的な関数を作るものかどうか" := Translate.forThisJob m
 reading_phrase flChecked (E : Tree.Env) (z : Translate.ReadItem) : "{z}は、変換が文ごとに行う検査を通っている（読み取りの環境：{E}）"
   note "変数を読む所と関数の呼び出しだけを書き直したこと、次の文の一部で終わらないこと、Flowtract が自分で使う名前と紛れる列が無いこと、残る関数の本体が一時的な関数を呼ばないこと。" := Translate.CheckedItem E z
-reading_phrase flNamesKind (E : Tree.Env) (k : String → Option String) (z : Translate.ReadItem) :
-    "{z}が GRANT か ALTER なら、対象の分かる種類（{k}）と、文に書かれた種類が同じである（読み取りの環境：{E}）" := Translate.NamesKind E k z
+reading_phrase flNamesKind (E : Tree.Env) (k o : String → Option String) (z : Translate.ReadItem) :
+    "{z}が対象の種類を書く文（DROP、GRANT、ALTER や、ビュー、外部テーブル、モデルを作る文など）なら、対象の分かる種類（{k}）と、文に書かれた種類が同じであり、モデルの文なら、{o}が、同じ名前のほかのものを挙げない（読み取りの環境：{E}）" := Translate.NamesKind E k o z
+reading_phrase flDropOn (o : String) (q : Bool) (k : Option String) : "{o}を消す文（IF EXISTS：{q}）の後に、その名前で在るもの（前に在るものの種類：{k}）" note "値なしは、文が失敗すること。" := Translate.dropOn o q k
 reading_phrase flPlaced (m : List (List String)) (job : List Adapter.Piece) (ts : List (List String)) :
     "ジョブ{job}の本体の場所に文{m}を入れると、前と後の SQL の間にそれを置いた{ts}になる" note "本体の文が無いジョブは、書かれた SQL だけの、1 つのジョブのままである。" := Adapter.Piece.Placed m job ts
 reading_phrase flMadeBy (t : Translate.Desk) (z : Translate.ReadItem) (g : Tree.ScopeFun ⊕ Tree.ScopeTemplate) : "{g}は、{t}で読んだ{z}が作る関数で、名前、引数の名前、結果の型、本体は、その文にあるものである"
@@ -144,6 +145,9 @@ reading_names Flowtract.Translate.step_asked : "sha" => "SHA-256の計算", "for
 reading_names Flowtract.Translate.step_answered : "sha" => "ハッシュ関数", "i" => "渡したもの", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "d" => "変換", "f" => "固定の内容", "ds" => "記述子", "done" => "読み終えたノード", "e" => "定義するノード", "g" => "定義される名前", "p" => "契約の名前の既定のプロジェクト", "q" => "定義の既定のプロジェクト"
 reading_names Flowtract.Translate.step_kinds : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "読み終えたノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列", "z" => "読んだ文"
+reading_names Flowtract.Translate.step_drops : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
+  "e" => "読み終えたノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列", "z" => "読んだ文", "ddl" => "DDLか", "object" => "書かれた種類",
+  "quiet" => "IF_EXISTSか", "name" => "消す名前", "mode" => "消し方", "joined" => "変数の表", "k" => "在るものの種類"
 reading_names Flowtract.Translate.step_models_told : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "読み終えたノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列", "z" => "読んだ文", "ddl" => "DDLか", "st" => "文の写し", "joined" => "変数の表",
   "n" => "同じ名前のノード", "x" => "モデルの言及"

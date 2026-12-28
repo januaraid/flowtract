@@ -1,5 +1,6 @@
 import Translator.Transport
 import Flowtract.Verify.Render
+import Flowtract.Verify.End
 import Flowtract.Effects
 import Verifier.Facts
 import Verifier.Instructions
@@ -257,6 +258,7 @@ failed (a document is not what the protocol says).
 
 open Lean
 open Flowtract Flowtract.Translate
+open Flowtract.Verify (Shape checkFormat instructFormat endDocument)
 
 namespace Verifier
 
@@ -301,52 +303,6 @@ structure End where
   files : List (String × String) := []
   /-- The files `--save-result` receives. -/
   saved : List (String × String) := []
-
-/-- How the ends of an invocation are printed: the operation, the target named, and whether
-the output is the machine-readable form. Read from the options as typed, so that it is
-known also for a command line that is refused. -/
-structure Shape where
-  operation : String
-  target : String
-  json : Bool
-
-def Shape.of (operation : String) (options : List (String × String)) : Shape :=
-  { operation, target := (options.lookup Cli.Opt.target.name).getD ""
-    json := options.lookup Cli.Opt.format.name == some "json" }
-
-def checkFormat : String := "flowtract-check-output/3"
-
-def instructFormat : String := "flowtract-instruct-output/1"
-
-/-- **The document of an end without a result** (`--format json`): the same members for
-every operation and every kind of end — `schema` (the format of the operation), `message`
-(the first line), `exit`, `reason` (`code`, and `text` where there is one), `detail` —
-and, so that it cannot be read as a result, `established: false` for `verify`,
-`verification: "none"` for `check`, `delivered: false` for `instruct`. `more` is appended
-(the names of the files written, for an end that wrote its result with `--out`). `cause`,
-where there is one, is a word of this program for the rule that ended the run (finer than
-`reason.code`, for programs that read the document; the list of the words is in the head
-of this file); it takes no part in the exit code. `path`, where there is one, is the path
-the end is about (a link that is refused, a file that has to be changed), written as the
-caller would write it: below the project as typed, or below the directory of a package as
-the manifest of the project writes it (`<package NAME>` for an absolute one). -/
-def endDocument (sh : Shape) (o : Cli.Outcome) (detail : String) (message : String)
-    (more : List (String × Adapter.Json) := []) (cause : String := "") (path : String := "") (misread : Bool := false) : String :=
-  Verify.renderDocument (.obj (
-    [("schema", .str (match sh.operation with
-        | "verify" => Verify.outputFormat
-        | "check" => checkFormat
-        | _ => instructFormat)),
-     ("message", .str message)] ++
-    (match sh.operation, o with
-      | "verify", .verified r => [("established", .bool r.established)]
-      | "verify", _ => [("established", .bool false)]
-      | "check", _ => [("verification", .str "none")]
-      | _, .delivered => [("delivered", .bool true)]
-      | _, _ => [("delivered", .bool false)]) ++
-    [("target", .str sh.target), ("exit", nat (Cli.exitCode o)), ("reason", Verify.reasonJson o misread),
-     ("detail", .str detail)] ++ (if cause.isEmpty then [] else [("cause", .str cause)]) ++
-     (if path.isEmpty then [] else [("path", .str path)]) ++ more))
 
 /-- **The first line as it is printed outside a JSON document** (on the standard error,
 and as the first line of the text form of `check`): one physical line. The first line names
@@ -1453,7 +1409,7 @@ def main (args : List String) : IO UInt32 := do
       let j ← Translator.parseStrict "the input" input
       Reader.onlyKeys "the document" ["options", "kind", "message", "cause", "path"] j
       let options ← (← Reader.arrField j "options").mapM Reader.optionIn
-      Verifier.shellEnd (Verifier.Shape.of operation options) (← Reader.strField j "kind")
+      Verifier.shellEnd (Flowtract.Verify.Shape.of operation options) (← Reader.strField j "kind")
         (← Reader.strField j "message") (← Reader.strField j "cause")
         (← Reader.strField j "path")
     match parsed with
@@ -1481,7 +1437,9 @@ def main (args : List String) : IO UInt32 := do
           ("results", .str t), ("status", .str st)])
   | ["--identity"] =>
     put (Json.mkObj [("semanticsDigest", .str Verifier.Digest.toolSemantics),
-      ("lean", .str Verifier.Kernel.compiledLean)])
+      ("lean", .str Verifier.Kernel.compiledLean), ("semanticsModules", Reader.strs Verifier.semanticsModules)])
+  | ["--not-of-tool", dir] =>  -- scripts/release_package.py: the modules, one per line on the standard input
+    try put (Reader.strs (← Generator.Formal.notOfTool dir ((((String.fromUTF8? input).getD "").splitOn "\n").filter (· ≠ "")))) catch e => fail (toString e)
   | ["--write-effects", operation] =>
     match (Translator.parseStrict "the input" input).bind (Translator.writeEffects operation) with
     | .error e => fail e
@@ -1494,5 +1452,5 @@ def main (args : List String) : IO UInt32 := do
       | .error e => fail e
       | .ok j => put j
   | _ =>
-    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/2 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --specification-files | flowtract-verify --shell-end <operation> | flowtract-verify --write-effects <operation> | flowtract-verify --saved-results | flowtract-verify --identity"
+    err.putStrLn "usage: flowtract-verify (one flowtract-verify-input/2 document on the standard input) | flowtract-verify --check-options <operation> | flowtract-verify --specification-files | flowtract-verify --shell-end <operation> | flowtract-verify --write-effects <operation> | flowtract-verify --saved-results | flowtract-verify --identity | flowtract-verify --not-of-tool <library directory>"
     pure 2

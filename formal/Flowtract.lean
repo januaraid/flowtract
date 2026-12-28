@@ -8,6 +8,7 @@ import Flowtract.Viewer.Operations
 import Flowtract.Viewer.Ways
 import Flowtract.Viewer.EncodeSound
 import Flowtract.Viewer.DiffSound
+import Flowtract.ReadingBasis
 import Flowtract.Viewer.ChangeSound
 import Flowtract.Viewer.Entry
 import Flowtract.Words.Parts.ViewDiff
@@ -62,6 +63,7 @@ import Flowtract.Words.Parts.Meta
 import Flowtract.Words.Parts.Clocks
 import Flowtract.Words.Parts.Rights
 import Flowtract.Words.Parts.Sound
+import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
 import Flowtract.Words.Parts.Names
@@ -196,6 +198,7 @@ import Flowtract.Adapter.Read
 import Flowtract.Adapter.Settled
 import Flowtract.Adapter.DbtMacros
 import Flowtract.Adapter.Refused
+import Flowtract.Adapter.Once
 import Flowtract.Effects
 import Flowtract.Proto.Wire
 import Flowtract.Proto.Descriptor
@@ -292,6 +295,7 @@ import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses
+import Flowtract.Translate.Goes
 import Flowtract.Adapter.Relations
 import Flowtract.Translate.Asked
 import Flowtract.Translate.Ends

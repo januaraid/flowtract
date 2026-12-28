@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Option
 import Flowtract.Adapter.Refused
+import Flowtract.Studied
 
 /-!
 # Flowtract.Adapter.Dataform — reading the compile result of Dataform
@@ -95,7 +96,7 @@ open Flowtract Flowtract.Adapter Flowtract.Dependency
 
 意味: 読み取りの規則を作るときに、実際の成果物を調べた Dataform Core の版の一覧。これ以外の版の
 文書は、構造を解釈できる限り読み取り、「互換性を仮定しているが、確認していない」と警告する。 -/
-def confirmedVersions : List String := ["3.2.1"]
+def confirmedVersions : List String := [Studied.Product.dataform.version]
 
 /-- 意味: `target` の形のオブジェクト（`database`、`schema`、`name`）から作る名前。3 つとも文字列で
 あるときだけ決まる。 -/
@@ -1407,8 +1408,9 @@ def filteredTables (j : Json) : List String := ((entries j "tables").filter requ
 /-- 意味: 絞り込みが必須のテーブルに依存するテーブルと操作の、一つずつについての警告。 -/
 def filterWarnings (j : Json) : List Warning :=
   let ss := steps j
+  let filtered := filteredTables j
   (entries j "tables" ++ entries j "operations").flatMap fun a =>
-    ((passOn ss ss.length (depsOf a)).filter (filteredTables j).contains).map (filterReader (nameOf a))
+    ((passOn ss ss.length (depsOf a)).filter filtered.contains).map (filterReader (nameOf a))
 
 /-- 意味: アクション一つの、名前と依存先についての形の欠陥。 -/
 def actionProblems (label : String) (a : Json) : List String :=
@@ -1523,13 +1525,13 @@ def notes (j : Json) : List String :=
       [ "Disabled operations that declare no output are no nodes: a run sends nothing for them, and what depends on them waits for their dependencies instead. Left out: " ++
           ", ".intercalate (as.map nameOf) ++ "." ]) ++
   (if confirmedVersions.contains (version j) then [] else
-    [ "VERSION NOT CONFIRMED: tool version " ++ version j ++ " is not the examined version (3.2.1). The compile result was read on the assumption that it has the same form and meaning; this was not checked." ])
+    [ "VERSION NOT CONFIRMED: tool version " ++ version j ++ " is not the examined version (" ++ Studied.Product.dataform.version ++ "). The compile result was read on the assumption that it has the same form and meaning; this was not checked." ])
 
 /-- 意味: この読み取りの警告。ツールの版が調べた版でないことと、テーブル・操作・宣言の設定と、入力として読む無効なテーブルが伴う、外で確認する事実。 -/
 def warnings (j : Json) : List Warning :=
   (if confirmedVersions.contains (version j) then [] else
     [ { code := "version_not_confirmed", subject := "dataform " ++ version j
-        confirm := "The document has the structure the reading rules know (every key classified), but this Dataform core version is not the examined one (3.2.1). To be confirmed outside Flowtract: this version writes the compile result with the same meaning and runs the same statements as the examined version." } ]) ++
+        confirm := "The document has the structure the reading rules know (every key classified), but this Dataform core version is not the examined one (" ++ Studied.Product.dataform.version ++ "). To be confirmed outside Flowtract: this version writes the compile result with the same meaning and runs the same statements as the examined version." } ]) ++
   (((entries j "tables").flatMap fun t => settingWarnings (nameOf t) (tablePremises t)) ++
     (((entries j "operations").flatMap fun a => settingWarnings (nameOf a) (operationPremises a)) ++
       (((entries j "declarations").flatMap fun d => settingWarnings (nameOf d) (declarationPremises d)) ++

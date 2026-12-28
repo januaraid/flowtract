@@ -20,7 +20,7 @@ namespace Flowtract.Words
 
 reading_phrase liUnanswered (rs : List Translate.Response) (l : List Translate.Request) : "{l}は 1 つ以上の要求を持ち、そのどれもが、{rs}の答えを待っている" note "その要求への答えが、渡された答えに入っていないこと。" := Translate.Unanswered rs l
 reading_noun liUsed : "文が使うもの" note "呼び出される関数か、読むテーブルとその列。" := Tree.Used
-reading_phrase liUsedFn (f : Tree.Fn) : "{f}の呼び出し" := Tree.Used.fn f
+reading_phrase liUsedFn (f : Tree.Fn) : "使われる関数{f}" := Tree.Used.fn f
 reading_phrase liUsedTable (n : String) (cs : List Tree.Col) (ps : List Nat) : "テーブル{n}を読むこと（読む列：{cs}、テーブルの中での位置：{ps}）" := Tree.Used.table n cs ps
 reading_phrase liUses (D : Tree.Decls) (s : Tree.Stmt) : "{s}が使うものの一覧（どの深さにあるものも含み、宣言は{D}）"
   note "GROUPING SETS や PIVOT などを、基本の書き方に直した後の文について数える。" := s.uses D

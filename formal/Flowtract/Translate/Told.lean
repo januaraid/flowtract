@@ -74,7 +74,7 @@ variable {sha : ByteArray → String} {i : StepInput}
 theorem step_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ c ∈ d.nodes, ∃ n ∈ rep.reading.extraction.content.nodes, n.name = c.name ∧
       ∀ x ∈ Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes, x.entry.name ≠ n.origin →
-        (Adapter.readBefore rep.reading.extraction.content.nodes n).contains x.entry.name = false →
+        (Adapter.readBefore (Adapter.waitsOf rep.reading.extraction.content.nodes) n).contains x.entry.name = false →
         (∀ o, Adapter.Uses (Adapter.makers rep.reading.writers rep.reading.extraction.content.nodes) (n.usesOf (Adapter.viewNames rep.reading.extraction.content.nodes) fun _ => []) o → x.Makes o →
           ∃ t, Adapter.madeWarning n o x.entry.name t ∈ d.warnings) ∧
         (x.entry ∈ rep.reading.writers → x.entry.unclear = true → ∃ ts os es, Adapter.hiddenWarning n ts os es ∈ d.warnings ∧ x.entry.name ∈ es ∧

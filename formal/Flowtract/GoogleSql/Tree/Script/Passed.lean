@@ -177,7 +177,7 @@ def viewNote (name : String) : String :=
 
 /-- 意味: 行を持たないもの（モデル、外部テーブル、ビュー）を消す DROP（`what`）についての前提の文。 -/
 def droppedNote (what name : String) : String :=
-  "On " ++ name ++ ": " ++ what ++ " removes no rows that are stored in a table. Confirm outside that it succeeds, and that nothing uses the name before it is made again."
+  "On " ++ name ++ ": " ++ what ++ " removes no rows that are stored in a table. With IF EXISTS too it fails where another kind of object has the name. Confirm outside that it succeeds, and that nothing uses the name before it is made again."
 
 /-- Said once for every node with a part of a script that is not read. -/
 def skippedNote : String :=

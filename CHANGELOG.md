@@ -6,12 +6,42 @@ output formats and the way specifications are written without keeping the earlie
 to do about it is then stated here. That something is listed here says nothing about its
 correctness or about an approval.
 
-## Unreleased
+## Next development build (not published)
 
-What changed since `v0.1.0-dev.6`. To move a project from `v0.1.0-dev.6`, do the steps below in this order; `flowtract upgrade --project <dir>` prints them too.
+Compared with `v0.1.0-dev.6`.
+
+**Goals have to be made again** (`flowtract instruct --task prove`): in pipelines with a table that loses rows by an expiration, or with a table that SQL around a
+query writes, the names of statements and the plans of the goals change. A proof that names a statement or writes a plan out has to be adapted; `flowtract check --artifact proof` reports it.
+
+### Added
+
+- **Operations that make a view, an external table or a model** (`CREATE [OR REPLACE] VIEW`, `CREATE EXTERNAL TABLE`, `CREATE MODEL`, and what drops or changes them) stay nodes of the pipeline.
+  A view is read like a view node; the rows of an external table are an input of their own, `<name>@@files`, whose columns the statement or a declaration states; a node that uses a model has to
+  wait for the operation that makes it. docs/translate-guide.md says which forms are accepted.
+- **UPDATE, DELETE, MERGE and TRUNCATE beside a query, on a declared table with an expiration** (`expires`). Until now only INSERT was accepted
+  there. The statements after it find what the node wrote, less the rows that the expiration can have removed: before the first statement, in every reading and after every
+  statement. Where a statement of the node reads what it wrote, that nobody else writes the table meanwhile is listed for confirmation outside, as for a table without an expiration;
+  a table that is only appended to needs no such premise. If another entry of the project writes it too, a proof has to hold for any rows, as before. Replacing or dropping such a table stays refused (4).
+- The release carries the compiled modules of the Flowtract Lean package that a verification reads. `flowtract init` and
+  `flowtract upgrade --apply yes` place them in the project, so that the first verification need not compile the package
+  (some minutes). What was compiled there before is moved to `build-before-<new version>` beside it, never
+  deleted. Every check of a verification stays as it was. To compile the package from its source instead, delete
+  `.lake/packages/flowtract-formal/.lake/build` in the project and run `lake build`.
+
+### Changed
+
+- **A statement that names another kind of object than the project makes under that name is refused (4).** `DROP VIEW IF EXISTS v` before a statement that makes the table `v` succeeds in the first run and
+  fails in every later one, because a table stands there then; the same holds for `DROP TABLE` where the pipeline makes a view, for external tables and models, and for hooks and `pre_operations`. Until now
+  only GRANT and ALTER were compared. Take the statement out, and drop an object of another kind once, outside the pipeline.
+- A write inside an `EXECUTE IMMEDIATE` whose text is made of constants counts where Flowtract looks for other entries of the project that write a table.
+- The premise about expirations says that no row leaves the target of a statement while the statement runs, and what follows if that is not so.
+- The texts of the refusals about tables that lose rows by age name the cause and what to write instead.
+
+What to change in a project that comes from `v0.1.0-dev.6`, in this order (`flowtract upgrade --project <dir>` prints it too, and for an earlier build
+the steps from that build on; the section of `v0.1.0-dev.6` below has those from `v0.1.0-dev.5`):
 
 <!-- steps: written from formal/Flowtract/Setup.lean by formal/scripts/WriteTables.lean; do not edit -->
-1. The formal package and the executable belong to one release: a project built against another version of the package is never established by `flowtract verify`. Let `flowtract upgrade --project <dir> --apply yes` write the changes of `lakefile.toml` and `lean-toolchain`. If the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to); otherwise remove the directory .lake/packages/flowtract-formal. Then run `lake update flowtract-formal` in the project: it moves the Flowtract Lean package only. The project need not compile before the steps below are done; do not build it yet.
+1. The formal package and the executable belong to one release: a project built against another version of the package is never established by `flowtract verify`. Let `flowtract upgrade --project <dir> --apply yes` write the changes of `lakefile.toml` and `lean-toolchain`. If the packages directory of the project (.lake/packages) has a link in it, is one, or has a package you do not know to be a sound repository of its own, remove it first (of a link only the link, not what it leads to), but leave a directory flowtract-formal with nothing in it but .lake: it has the compiled modules flowtract init or upgrade placed. Then run `lake update flowtract-formal` in the project: it moves the Flowtract Lean package only. The project need not compile before the steps below are done; do not build it yet.
 2. The goals of an earlier release are not the ones of this release; the generated goals module may not compile. Run `flowtract instruct --task prove` for every target, with the options and the `--out` you used before. It writes three files; if somebody edited one of them, it writes none and ends with 3: delete the edited file if the edits are not needed, and run it again.
 3. Proofs: the declared modes of an input row. `InputRow.modes` is a function now, from "these are not the rows of the files of an external table". Write `(h.modes (by decide))` where it was `h.modes`. `h.notNull` and `h.stored.typed` stay as they are.
 4. Proofs are checked against the goals of this release. The plan of a query can have another form although its SQL is unchanged; a proof that writes a plan out does not fit then, and is refused. Run `flowtract check --artifact proof` and correct the proofs it reports; then `flowtract verify` for every target. Take a plan that a proof writes out from the new goals module, or use the name the library has for it, such as `Batch.sourcePlan` for the rows of a dbt microbatch: the library moves such a name together with the conversion.

@@ -2563,7 +2563,7 @@ def createMode : String → V CreateMode
 /-- 意味: 置き換えるテーブルの分割とクラスタ化が同じことを求める文（`asks`）で、`name` という名前のテーブルがあるなら、`new` がその分割とクラスタ化と同じであることを確かめる。 -/
 def Scope.replaces (s : Scope) (asks : Bool) (name : String) (new : Option SplitForm) : V Unit :=
   match asks, (s.table? name).bind (splitReason · new) with
-  | true, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement)"
+  | true, some r => notCovered "CREATE OR REPLACE TABLE" r "a table with the same partitioning and clustering (write DROP TABLE before the statement; for a declared table whose rows expire, which has to stay, write TRUNCATE TABLE and INSERT instead of the statement)"
   | _, _ => .ok ()
 
 /-- 意味: CREATE TABLE の文の後で、覚えておくものを加えた範囲。文が、置き換えるテーブルの分割とクラスタ化が同じことを求め（`asks`）、テーブル `name` が、一時テーブルでも、スクリプトが作ったか消したものでもなければ、
@@ -3532,7 +3532,7 @@ def Scope.endedBy (s : Scope) (kind : ObjectKind) (name : String) (quiet : Bool)
 /-- **Dropping one that is not there fails**, with IF EXISTS it does nothing. Of a name that no statement before speaks of nothing is known: that it was there is among what the note
 of the statement asks to confirm.
 
-After DROP VIEW IF EXISTS the name is free: a table of this name makes the statement fail, and otherwise nothing is left under it. `Scope.ended` records it, so that CREATE VIEW
+After DROP VIEW IF EXISTS the name is free: a table of this name makes the statement fail (`Translate.kindFault?` refuses it where the pipeline makes that table), and otherwise nothing is left under it. `Scope.ended` records it, so that CREATE VIEW
 without OR REPLACE can follow. Without IF EXISTS the statement fails in the first run, and CREATE VIEW without OR REPLACE stays refused after it.
 
 意味: 保存した行を持たない種類 `kind` のものを消す文。後のノードがその名前を使うかどうかは、ここでは分からない。モデルについては `Translate.modelFault?` が見る。外部テーブルとビューは、
@@ -3551,7 +3551,7 @@ def Scope.dropObject (s : Scope) (kind : ObjectKind) (name : String) (quiet : Bo
       else if !o.there && !quiet then notCovered what (name ++ ", which a statement before it drops, so that this statement fails in every run") "IF EXISTS"
       else gone
 where
-  gone := .ok ([], { s with notes := s.notes ++ notes, ended := s.endedBy kind name quiet, objects := { name, kind, there := false } :: s.objects })
+  gone := .ok ([], { s with notes := s.notes ++ notes, ended := s.endedBy kind name quiet, objects := { name, kind, there := false } :: s.objects, kinds := s.kinds ++ [(name, kind.said)] })
 
 /-- 意味: 外部テーブルの列の定義 `d` を断る理由のうち、`columnReasons` のほかのもの。既定の値は、書く文の無い外部テーブルには付けられない。長さ、桁数、中の欄の設定は、新しいテーブルの列と同じものだけを
 読む。 -/
@@ -3583,7 +3583,7 @@ def Scope.filesOf (s : Scope) (c : RawFiles) : V (List Command × Scope) :=
     else if shape ≠ cols.map (fun c => (c.name, c.type)) then refuse (.inconsistent "ResolvedColumnDefinitionProto" "a column with two names or types")
     else match LetterCase.sameLetters? (shape.map (·.1)) with
       | some (a, b) => notCovered what ("the columns " ++ a ++ " and " ++ b ++ ", which differ at most in the case of letters") "names that differ in more"
-      | none => .ok ([], { s with notes := s.notes ++ [s.objectNote (.files c)], objects := s.make { name, kind := .files cols (parts.getD []).length (namesFiles options) } mode })
+      | none => .ok ([], { s with notes := s.notes ++ [s.objectNote (.files c)], objects := s.make { name, kind := .files cols (parts.getD []).length (namesFiles options) } mode, kinds := s.kinds ++ [(name, "EXTERNAL TABLE")] })
 
 /-- 意味: スクリプトが作るか消すモデルの名前。後で消したものも入る。 -/
 def Scope.modelNames (s : Scope) : List String := ((s.objects.filter fun o => o.kind.said == "MODEL").map (·.name)).eraseDups
@@ -3614,7 +3614,7 @@ def Scope.modelOf (s : Scope) (c : RawModel) : V (List Command × Scope) :=
       notCovered what ("the option " ++ o.2.1 ++ ", which the documentation of CREATE MODEL does not list") "an option that it lists"
     else if options.any fun o => !o.2.2.1.isConstant then notCovered what "an option that is computed" "constants"
     else if (options.map (·.2.1.map Char.toUpper)).eraseDups.length ≠ options.length then notCovered what "an option that is written twice, which BigQuery refuses" "every option once"
-    else .ok ((query.toList.map fun q => .query false ⟨out, q, false⟩), { s with notes := s.notes ++ [s.objectNote (.model c)], objects := s.make { name, kind := .model } mode })
+    else .ok ((query.toList.map fun q => .query false ⟨out, q, false⟩), { s with notes := s.notes ++ [s.objectNote (.model c)], objects := s.make { name, kind := .model } mode, kinds := s.kinds ++ [(name, "MODEL")] })
 
 /-- 意味: `RawAside` の文の後の、保存した行を持たないものについての記録。データセットを作る文だけが変える。 -/
 def Scope.besides (s : Scope) : RawAside → List ScopeObject
@@ -3626,6 +3626,12 @@ def RawAside.models : RawAside → List String
   | .alter .model a => [pathName a.1]
   | .model c => [pathName c.1]
   | _ => []
+
+/-- 意味: `RawAside` の文が、設定を変えるか書き出す、モデルかマテリアライズドビューの名前と、文に書かれた種類。データセットの文などでは「なし」。 -/
+def RawAside.object? : RawAside → Option (String × String)
+  | .alter .schema _ | .schema _ | .data _ => none
+  | .alter k a => some (pathName a.1, k.said)
+  | .model c => some (pathName c.1, "MODEL")
 
 /-- 意味: 見えるもの `s` が、スクリプトの扱うモデルについて言うこと。作るか消すモデルの名前（`true`）と、在るものとして変えるか書き出すモデルの名前（`false`）。 -/
 def Scope.told (s : Scope) : List (Bool × String) := ((s.objects.filter (·.kind.said == "MODEL")).map fun o => (true, o.name)) ++ s.altered.map (false, ·)
@@ -3643,7 +3649,7 @@ def RawStmt.models : RawStmt → List (Bool × String)
 def Scope.asideOf (s : Scope) (x : RawAside) : V (List Command × Scope) :=
   match x.fault? s with
   | some (a, b) => notCovered x.said a b
-  | none => .ok (x.queries, { s with notes := s.notes ++ [x.note s.target], objects := s.besides x, altered := s.altered ++ x.models })
+  | none => .ok (x.queries, { s with notes := s.notes ++ [x.note s.target], objects := s.besides x, altered := s.altered ++ x.models, kinds := s.kinds ++ x.object?.toList })
 
 /-- 題名: テーブルの行にも列にも関わらない文は、読めれば、前提の文を 1 つ残し、作ったデータセットを記録するほかに、見えるものを何も変えない。実行する文として残るのは、EXPORT DATA の問い合わせだけである
 
@@ -3652,14 +3658,14 @@ def Scope.asideOf (s : Scope) (x : RawAside) : V (List Command × Scope) :=
 * `x` — 読んだ文。例: `CREATE SCHEMA IF NOT EXISTS`
 * `r` — 文を読んだ結果 -/
 theorem asideOf_ok {s : Scope} {x : RawAside} {r : List Command × Scope} (h : s.asideOf x = .ok r) :
-    r = (x.queries, { s with notes := s.notes ++ [x.note s.target], objects := s.besides x, altered := s.altered ++ x.models }) := by
+    r = (x.queries, { s with notes := s.notes ++ [x.note s.target], objects := s.besides x, altered := s.altered ++ x.models, kinds := s.kinds ++ x.object?.toList }) := by
   unfold Scope.asideOf at h
   split at h
   · cases h
   · cases h; rfl
 
 theorem dropObject_ok {s : Scope} {kind : ObjectKind} {name : String} {quiet : Bool} {notes : List String} {r : List Command × Scope} (h : s.dropObject kind name quiet notes = .ok r) :
-    r = ([], { s with notes := s.notes ++ notes, ended := s.endedBy kind name quiet, objects := { name, kind, there := false } :: s.objects }) ∧ (quiet = false → (s.object? name).all (·.there) = true) ∧
+    r = ([], { s with notes := s.notes ++ notes, ended := s.endedBy kind name quiet, objects := { name, kind, there := false } :: s.objects, kinds := s.kinds ++ [(name, kind.said)] }) ∧ (quiet = false → (s.object? name).all (·.there) = true) ∧
       (s.object? name).all (·.kind.said == kind.said) = true := by
   unfold Scope.dropObject Scope.dropObject.gone at h
   dsimp only at h
@@ -3694,7 +3700,8 @@ theorem dropObject_ok {s : Scope} {kind : ObjectKind} {name : String} {quiet : B
 theorem filesOf_ok {s : Scope} {c : RawFiles} {r : List Command × Scope} (h : s.filesOf c = .ok r) :
     r = ([], { s with
       notes := s.notes ++ [s.objectNote (.files c)]
-      objects := s.make { name := pathName c.1.2.1, kind := .files ((c.2.2.1 ++ c.2.2.2.2.2.2.2.getD []).map fun d => d.2.2.2.2.1) (c.2.2.2.2.2.2.2.getD []).length (namesFiles c.2.1) } c.1.2.2.2 }) := by
+      objects := s.make { name := pathName c.1.2.1, kind := .files ((c.2.2.1 ++ c.2.2.2.2.2.2.2.getD []).map fun d => d.2.2.2.2.1) (c.2.2.2.2.2.2.2.getD []).length (namesFiles c.2.1) } c.1.2.2.2
+      kinds := s.kinds ++ [(pathName c.1.2.1, "EXTERNAL TABLE")] }) := by
   unfold Scope.filesOf at h
   dsimp only at h
   split at h
@@ -3713,7 +3720,8 @@ theorem filesOf_ok {s : Scope} {c : RawFiles} {r : List Command × Scope} (h : s
 theorem modelOf_ok {s : Scope} {c : RawModel} {r : List Command × Scope} (h : s.modelOf c = .ok r) :
     r = (c.2.2.2.1.toList.map fun q => .query false ⟨c.2.2.1, q, false⟩, { s with
       notes := s.notes ++ [s.objectNote (.model c)]
-      objects := s.make { name := pathName c.1.2.1, kind := .model } c.1.2.2.2 }) := by
+      objects := s.make { name := pathName c.1.2.1, kind := .model } c.1.2.2.2
+      kinds := s.kinds ++ [(pathName c.1.2.1, "MODEL")] }) := by
   unfold Scope.modelOf at h
   dsimp only at h
   split at h
@@ -3830,7 +3838,7 @@ theorem asideOf_options {s : Scope} {x : RawAside} {r : List Command × Scope} (
     · cases hf
     exact Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 hf _ ha)
 
-/-- For a property of a scope that a statement about something without rows does not touch: it changes `notes`, `objects` and `altered` only. -/
+/-- For a property of a scope that a statement about something without rows does not touch: it changes `notes`, `objects`, `kinds` and `altered` only. -/
 macro "unstored" : tactic => `(tactic| (intro r h; first
   | (with_reducible have k := dropObject_ok h); obtain ⟨k, -⟩ := k; subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
   | (with_reducible have k := filesOf_ok h); subst k; clear h; first | exact fun _ h => h | exact List.subset_append_left _ _ | rfl | exact fun _ h => .inl h
@@ -4042,7 +4050,8 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
       keys := s.madeKeys c
       given := s.given.filter (· != pathName c.1.1.2.1)
       wrote := if s.given.contains (pathName c.1.1.2.1) then pathName c.1.1.2.1 :: s.wrote else []
-      objects := s.shown c })
+      objects := s.shown c
+      kinds := x.2.kinds ++ if c.view then [(c.name, "VIEW")] else [] })
   | .function f => s.functionOf f
   | .drop object quiet path mode =>
     let name := pathName path
@@ -4054,7 +4063,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
     else
       -- a table of this name that ended with an earlier job is not there any more
       let before : List Command := if s.ended.contains name then [.drop name true] else []
-      .ok (before ++ [.drop name (quiet.getD false)], { s.without name with ended := s.ended.filter (· != name), keys := (name, .fresh) :: s.keys })
+      .ok (before ++ [.drop name (quiet.getD false)], { s.without name with ended := s.ended.filter (· != name), keys := (name, .fresh) :: s.keys, kinds := s.kinds ++ [(name, "TABLE")] })
   | .assert e d =>
     let n := if d = some guessNote then guessColumn else holdsColumn
     let c : Col := ⟨0, "$query", n, e.type⟩

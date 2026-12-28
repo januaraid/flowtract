@@ -619,7 +619,7 @@ theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col �
   case h_7 =>
     intro r h
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-    exact createOf_kinds b h1
+    exact fun _ hx => List.mem_append_left _ (createOf_kinds b h1 hx)
   case h_8 => exact functionOf_kinds
   case h_11 => exact retains_notCovered
   case h_12 =>
@@ -655,18 +655,67 @@ theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col �
     retains
   all_goals retains
 
-/-- 意味: GRANT か ALTER の、対象の名前と、文に書かれた種類。ほかの文では「なし」。 -/
+/-- CREATE TABLE is not here: the text from which a view with other SQL beside it is read says TABLE too (`Translate.viewStep`), and a table that an author's statement makes under the name of a view
+leaves a second node, which is refused there.
+
+意味: GRANT、ALTER、索引の文、消す文と、ビュー、外部テーブル、モデルを作るか書き出す文の、対象の名前と、文に書かれた種類。CREATE TABLE と、ほかの文では「なし」。 -/
 def RawStmt.object? : RawStmt → Option (String × String)
+  | .create c => if c.view then some (c.name, "VIEW") else none
+  | .drop object _ path _ => some (pathName path, object)
+  | .unstored (.files c) => some (pathName c.1.2.1, "EXTERNAL TABLE")
+  | .unstored (.model c) => some (pathName c.1.2.1, "MODEL")
   | .access false (_, object, path, _) => some (pathName path, (" ".intercalate object).map Char.toUpper)
   | .alter view (path, _, _) => some (pathName path, if view then "VIEW" else "TABLE")
   | .options path _ _ => some (pathName path, "TABLE")
   | .index x => some (pathName x.table, "TABLE")
+  | .aside x => x.object?
   | _ => none
+
+theorem rowless_said {object : String} {k : ObjectKind} (h : rowless.lookup object = some k) : k.said = object := by
+  simp only [rowless, List.lookup] at h
+  repeat' split at h
+  all_goals cases h
+  all_goals rename_i e; exact (beq_iff_eq.1 e).symm
 
 theorem commands_object {s s' : Scope} {place : Option String} {joined : List (Col × String)} {st : RawStmt} {cs : List Command} (h : st.commands s place joined = .ok (cs, s'))
     {x : String × String} (hx : st.object? = some x) : x ∈ s'.kinds := by
   unfold RawStmt.commands at h
   split at h
+  case h_7 =>
+    simp only [RawStmt.object?] at hx
+    split at hx
+    · rename_i hv
+      cases hx
+      obtain ⟨_, -, h2⟩ := map_ok.1 h
+      cases h2
+      exact List.mem_append_right _ (by rw [ite_eq_left hv]; exact List.mem_cons_self ..)
+    · cases hx
+  case h_18 =>
+    rw [show s' = _ from congrArg Prod.snd (asideOf_ok h)]
+    exact List.mem_append_right _ (Option.mem_toList.2 hx)
+  case h_9 object _ _ _ =>
+    cases hx
+    dsimp only at h
+    split at h
+    · rename_i k hk
+      have e := (dropObject_ok h).1
+      rw [show s' = _ from congrArg Prod.snd e, ← rowless_said hk]
+      exact List.mem_append_right _ (List.mem_cons_self ..)
+    repeat' split at h
+    all_goals first | (cases h; done) | skip
+    all_goals
+      cases h
+      have e : object = "TABLE" := Classical.not_not.1 (by assumption)
+      rw [e]
+      exact List.mem_append_right _ (List.mem_cons_self ..)
+  case h_16 =>
+    cases hx
+    rw [show s' = _ from congrArg Prod.snd (filesOf_ok h)]
+    exact List.mem_append_right _ (List.mem_cons_self ..)
+  case h_17 =>
+    cases hx
+    rw [show s' = _ from congrArg Prod.snd (modelOf_ok h)]
+    exact List.mem_append_right _ (List.mem_cons_self ..)
   case h_12 =>
     cases hx
     dsimp only at h
@@ -753,7 +802,7 @@ theorem item_after {env : Env} {s s' : Scope} {it : Script.Item} {ddl : Bool} {m
   have e : x.2 = b.2 := by obtain ⟨_, -, h1⟩ := bind_ok.1 h1; cases h1; rfl
   exact e ▸ ⟨h2, h3⟩
 
-/-- 題名: 読み終えた文が GRANT か ALTER なら、対象の名前と、文に書かれた種類が残っている
+/-- 題名: 読み終えた文が、GRANT、ALTER、CREATE、DROP のように対象の種類を書くものなら、対象の名前と、その種類が残っている
 
 変数:
 * `env` — 読み取りが木の外に尋ねること

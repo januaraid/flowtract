@@ -312,7 +312,7 @@ reading_phrase srdSetOptions (s : Tree.Scope) (p : Option String) (w : Bool) (n 
 reading_phrase srdColumnLimit (e : Option Bool) (c : Tree.RawColumn) : "{c}の NOT NULL と長さと桁数と丸め方の指定から決まる、列に書ける値の制限（受け付けなければ断る理由、テーブルの既定の丸め方が偶数の側へのものか：{e}）" := Tree.columnLimit e c
 reading_phrase srdCreateOf (s : Tree.Scope) (c : Tree.RawTable) : "{s}のもとで、{c}から作るモデルの文の並びと、次の文から見える範囲（受け付けなければ断る理由）"
   note "制限のある列を持つ CREATE TABLE AS は、空のテーブルを作る文と、行を加える文の 2 つになる。COPY と CLONE は、元のテーブルのすべての列を読む問い合わせから作る。" := s.createOf c
-reading_phrase srdNamedKinds (s : Tree.Scope) : "{s}のうち、GRANT と ALTER の、対象の名前と、文に書かれた種類の並び" := s.kinds
+reading_phrase srdNamedKinds (s : Tree.Scope) : "{s}のうち、DROP、GRANT、ALTER、索引の文と、ビュー、外部テーブル、モデルを作る文の、対象の名前と、文に書かれた種類の並び" := s.kinds
 reading_phrase srdAssumed (s : Tree.Scope) : "{s}のうち、引き継ぐものがスクリプトから分からない、LIKE、COPY、CLONE の元のテーブル" := s.assumed
 reading_phrase srdInherited (s : Tree.Scope) (w n o : String) (cs : List (String × Tree.Ty)) (os : List Tree.RawOption) :
     "{s}のもとで、{w}が列{cs}のテーブル{o}から作るテーブル{n}について分かっていることと、次の文から見える範囲（文に書かれた設定：{os}、受け付けなければ断る理由）"

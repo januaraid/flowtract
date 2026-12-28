@@ -158,9 +158,14 @@ External obligations (not established by Lean):
   its other side can drop the partner first (alike for LEFT JOIN UNNEST, and for a subquery once the columns it reads of its outer row are there, `GoogleSql.Core.Rel.finds`); an error of an aggregation or
   window computed before rows are dropped, over rows of one side of a join, each once, or over the rows two tables give
   together, by a condition written between them, before a further join drops some of them; and an error of an aggregate with HAVING MAX or HAVING
-  MIN over the rows of a value that is not the greatest or least. Not counted, and assumed not to happen: an aggregation over the pairs of rows
+  MIN over the rows of a value that is not the greatest or least. Not counted: an aggregation over the pairs of rows
   of a join that its own condition drops, over rows that are kept mixed with rows that are dropped, or over a row of an outer join filled with
-  NULL although it has a partner; an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
+  NULL although it has a partner, or over rows that a DISTINCT, a HAVING MAX or MIN inside the call or the frame of a window function leaves out. No document and no source that was read names a plan that
+  computes so, and a plan without a ground is not modelled; that none was seen in the statements `GoogleSql.Core.uncountedErrors` lists is an aid only. No page excludes it either, and so
+  every translation in which one is conceivable says so as an outside premise, with the nodes (`Translate.droppedPremise`). What is conceivable is `GoogleSql.Core.Rel.Uncounted`: a function that fails on some rows, over
+  an operator that may drop rows or adds the value of a subquery or of a call that leaves out rows of its group or partition, or itself called so that rows of its group are left out. Of the nodes that run such a query none is missing (`Translate.step_dropped`), and wherever an
+  operator below such a function does not hand on all rows, pairs of rows and values its inputs give, the query is such a one (`GoogleSql.Core.Rel.uncounted_of`, `Rel.Keeps`). **Not counted, and told only in general, by a sentence of that premise that names no node**: a function computed
+  over the rows of several groups or partitions together. Not counted, and assumed not to happen: an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
   equality, and a join or a subquery it moves by a derived equality (so with `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by
   `b.k = d.k`: head of `GoogleSql.Core.Early`); EXISTS computed before a column is there that only its select list reads; a provisional TRUE of EXISTS
   or IN, before the condition or the comparison that decides it is applied; an expression over an input without rows;
@@ -298,7 +303,7 @@ External obligations (not established by Lean):
     executed by `run_query` / `statement` calls of a macro while a model is rendered or
     run, and `dbt run-operation`, are in **no** list of nodes of the artifact. The statements around a view that write a table are a node of their own, which the model runs before the
     view (`Adapter.RawNode.apart`): that a statement which does not name the view has the same effect before and after the view is made is trusted. For a table that a node writes beside its own, the SQL of every
-    other entry is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
+    other entry, the constant texts of its EXECUTE IMMEDIATE included, is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
     time, one with an unknown key, a model whose own code says `run_query`, `statement` or `adapter.`; the macros themselves are not read. Trusted there: that the words
     listed in `readingWords`, a sign that ends no hint, and another name before it show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
     BigQuery does, and what `mayChangeAll` says of statements about a whole dataset. An entry whose SQL can make, change or drop a function, a procedure or a model that a node of the closure uses, itself or through a view it reads or the body of a function it calls, is
@@ -322,14 +327,14 @@ External obligations (not established by Lean):
     `on-run-start` / `on-run-end` hooks of dbt are processing outside the closure, and
     that they do not interfere is an outside confirmation (owner decision 2026-12-13,
     eighth directive). A real
-    dbt artifact with `on-run-start` / `on-run-end` hooks was examined (dbt-core 1.12.8 on
-    Windows): the hooks are nodes of resource type `operation`, and their `compiled_path`
+    dbt artifact with `on-run-start` / `on-run-end` hooks was examined (the version of
+    `Flowtract.Studied`, on Windows): the hooks are nodes of resource type `operation`, and their `compiled_path`
     is written with a `.` segment, which the comparison with the compiled files
     normalises (`Dbt.normalPath`: separators and `.` segments only; `..` is never
     resolved). The form of that path on Linux or macOS was not examined;
   - **dbt snapshots** (implementer's work, not approved): the statements of the creation and of the update
-    (`SnapshotUpdate.creation`, `SnapshotUpdate.jobs`) were written from the macros of dbt-core 1.12.8 and dbt-bigquery
-    1.12.5. Those of the strategy `check` with all columns, one key, `dbt_valid_to_current` and `hard_deletes: invalidate`
+    (`SnapshotUpdate.creation`, `SnapshotUpdate.jobs`) were written from the macros of dbt-core and dbt-bigquery
+    (`Flowtract.Studied`). Those of the strategy `check` with all columns, one key, `dbt_valid_to_current` and `hard_deletes: invalidate`
     were also compared with the statements of one run; those of the strategy `timestamp`, of a list of keys and of
     `hard_deletes: new_record` were read in the macros only. That the existing table has the columns of the creation, the place of the
     snapshot in the order of a run, and that no macro replaces the standard ones are listed as warnings (`Dbt.snapshotFacts`). Whether
@@ -430,7 +435,7 @@ External obligations (not established by Lean):
     there has them is confirmed outside. dbt writes the update with the columns it reads after the pre-hooks, and that these are the columns
     used here is checked (`Translate.Script.readsSame`); that it reads them at this point, and Dataform before it sends anything, is taken
     from the source code of the examined versions. That a copy job of `copy_partitions` takes the columns of its source is taken from the
-    documents; that the source has the columns of the target is checked (`Translate.Script.copiesAlike`). With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
+    documents, and so is that it replaces the partition it names; that it leaves the other partitions unchanged is written nowhere and is trusted (`Adapter.copyJob`). That the source has the columns of the target is checked (`Translate.Script.copiesAlike`). With such a policy Dataform sends the update through `EXECUTE IMMEDIATE`, which
     sees no variable of the script but the one it is given; an update that reads another one is refused
     (`Translate.Script.leaks`), and that nothing else differs there is taken from the documents. The texts were compared with a finite number of runs of the examined
     versions (`Flowtract.Adapter.Script`);
@@ -439,7 +444,11 @@ External obligations (not established by Lean):
     inside it reads from the same table, and
     that every other scan of such a table delivers the rows of the state the last run left, but for rows whose partition can have reached
     the declared age 24 hours after the statement began (`Tree.Aging.stays`; any rows where partition or age are not known). That these scans cover every run of a
-    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`); that no row goes before the declared time has
+    statement is proved (`Tree.Stmt.losses_ev`, `Tree.Dml.losses_ev`), and of the whole list of statements that a node with a script or an operation sends, as they were read, that every run
+    in which such rows go, wherever Flowtract writes a loss, is among what the delivered trees permit (`Translate.step_meanwhile`): in every scan by itself, before the first statement and after every
+    statement, from every such table that is there. Which rows can go is stated by the declarations and settings alone (`Translate.Goes`), and proved is that every such row is one these runs let go (`Translate.Given.goes`, `Translate.goes_target`,
+    `Translate.Script.age_found`, `Translate.operationAge_found`); shared by both sides, and so trusted, are the calendar, the 24 hours and where one written statement ends (`Tree.Command.isBeside`). The same is proved of a node of one query and of a logical view (`Translate.Origin.view_permitted`); of a materialized view, and of a view sent with other statements, only for the statement by itself. That the target of a statement that
+    changes rows loses none while the statement runs is an inference, no page says it, and it is listed for confirmation (`Adapter.expirationAsks`): if it is not so, a MERGE could insert where a match would have updated, and no proof covers that run; that the partition column holds a date or a time is asked of the run, except of an input whose content is as declared; that no row goes before the declared time has
     passed since the start of its partition in UTC is taken from the documents. They do not agree on more: the page on managing partitioned tables counts "from the partition
     boundary in UTC", and its example is a day whose rows go after the day is over, while the flags of the command line tool add the time to "the partition's date". The model
     takes the earlier moment, and never says that a row is gone. An expiration that is declared for a table stays with it where an operation makes the table anew
@@ -450,12 +459,12 @@ External obligations (not established by Lean):
     node does, that the fact named for a setting is all that has to be confirmed, and that the
     listed default values mean "not used". A key a project invented in the `config` or in a column entry
     of a dbt node is accepted for the examined version with a warning that names it
-    (`Dbt.custom_key_warned`): dbt-core 1.12.8 and dbt-bigquery 1.12.5 do not read it there, but the version of
+    (`Dbt.custom_key_warned`): the examined versions (`Flowtract.Studied`) do not read it there, but the version of
     dbt-bigquery is not in the artifacts, so that the installed one and the macros that run do not read
     it is an outside confirmation. For another version it is refused, because the artifacts do not tell such
     a key from a setting of the adapter. The tables are the implementer's
-    judgement from the artifacts of Dataform core 3.2.1, dbt-core 1.12.8 and dbt-bigquery
-    1.12.5; some keys that were not in those artifacts are classified from their
+    judgement from the artifacts of the versions of Dataform core, dbt-core and dbt-bigquery
+    that `Flowtract.Studied` names; some keys that were not in those artifacts are classified from their
     documented meaning (Dataform `tags`, `projectConfig.vars`; dbt top-level `disabled`),
     with the reason in the table. The value of a key classified as "no effect" is not
     looked into. **Versions** (owner decision 2026-12-13, seventh directive): no artifact
@@ -476,14 +485,14 @@ External obligations (not established by Lean):
     readers read the rows that are there. That the object is a table with the declared schema, and that its rows satisfy what is assumed of them
     whenever a statement reads them, are outside confirmations, listed for each one (`Dataform.resting_read`, `Translate.step_input_warned`); its query is not used. Where an
     operation of the closure makes the table, it is no input and is what the operation leaves. That the tool
-    sends nothing for a disabled action was read in the source of the Dataform command line 3.2.1; the managed service was not examined;
+    sends nothing for a disabled action was read in the source of the Dataform command line (`Flowtract.Studied`); the managed service was not examined;
   - a dbt seed is an external input, not a node: dbt loads its rows from a CSV file, and Flowtract reads neither the
     file nor the table. That the table holds the rows of the file, when it was loaded, and the types dbt inferred are
     outside confirmations, listed for every seed (`Dbt.seedPremise`, `Dbt.seed_read`, `Translate.step_input_warned`).
     A seed that is read only through a wildcard table its name matches is listed as well (`Translate.step_covered_input_warned`).
     Checked is only that the declared schema does not contradict the artifact (`Translate.step_seed_declared`). That dbt
     loads every column as NULLABLE (a file without rows is not loaded: the table is created empty) and what each setting of a seed does (`Dbt.seedConfigFields`) were read in the
-    source of dbt-core 1.12.8 and dbt-bigquery 1.12.5;
+    source of dbt-core and dbt-bigquery (`Flowtract.Studied`);
   - for dbt: which compile result was compiled in the creation state and which in the
     incremental state is the caller's statement; the artifacts do not record the state of
     the warehouse. Two results given the wrong way round, or a second one that was
@@ -500,8 +509,8 @@ External obligations (not established by Lean):
     version and behaviour flags of dbt-bigquery are not in the artifacts;
   - the mapping from the declared update to the statement the tool sends
     (`Adapter.dataformStatement`, `Adapter.dbtStatement`): it was written from the source of the
-    Dataform CLI and the macros of dbt-bigquery. For the examined versions (Dataform core
-    3.2.1, dbt-core 1.12.8 with dbt-bigquery 1.12.5) the generated statements and the
+    Dataform CLI and the macros of dbt-bigquery. For the examined versions
+    (`Flowtract.Studied`) the generated statements and the
     resulting tables were compared with real runs on a BigQuery development project and
     agreed with the rule; that is a finite comparison of the cases that were run, not a
     proof, and other versions were not compared. Not observed: failures inside
@@ -510,7 +519,7 @@ External obligations (not established by Lean):
     `--full-refresh` on a `protected` table still runs the incremental statement) is
     outside the model;
   - the batches of a dbt `microbatch` model (`Adapter.batchCode`, `Adapter.windowDeclarations`): the filter that dbt puts around
-    a table with `event_time`, and which batches run, are in no artifact. The filter was written from the source of dbt-core 1.12.8. Verified is
+    a table with `event_time`, and which batches run, are in no artifact. The filter was written from the source of dbt-core. Verified is
     one batch, for every aligned time span; that dbt adds this filter and nothing else, that every batch succeeds, and
     that parallel batches act as if one after another is confirmed outside (`Dbt.batchPremise`);
   - declared dependencies: they are what the artifact lists. dbt computes them with the
@@ -683,7 +692,7 @@ formal model. What it rests on and does not establish:
   names of their types (`Translate.namedTypes`); that it reads a name so wherever a type is written, and nowhere else, is assumed.
   The statement a tool writes around a query is given to it as Flowtract writes it from the settings (`RawNode.wholeText`), and the query is read out of
   the answer unchanged (`Tree.createdQuery_keeps`). For an enforced contract of dbt two options are added to that statement for the comparison of the columns
-  (`Adapter.contractOptions`); that dbt compares the columns as `Tree.dbtDifferences` says was read in the source of dbt-bigquery 1.12.5. That BigQuery refuses no other setting than the module and the rules for new tables do was compared
+  (`Adapter.contractOptions`); that dbt compares the columns as `Tree.dbtDifferences` says was read in the source of dbt-bigquery. That BigQuery refuses no other setting than the module and the rules for new tables do was compared
   with some statements and is assumed.
 * **The runtime.** The module is run by the shell in a WebAssembly runtime (name,
   version and limits pinned in `GoogleSql.Analyzer.pinnedRuntime`; the shell reports what it
@@ -829,8 +838,9 @@ formal model. What it rests on and does not establish:
   provided that they permit no error (the proof of normal execution shows it), that the script reaches no statement without any result, and that the rows of a table that is changed fit its columns (`Translate.Jobs.branches`; the premises on the
   input tables and on the tables that are there before the run say this of their rows, `Verify.InputRow`, `Verify.statePremise`, and no theorem joins the two; that a table which the script makes with
   CREATE TABLE IF NOT EXISTS is missing in the case that is read as the one without it is assumed there too, `Translate.startTables`; that no table has the name of a variable
-  is checked, `Translate.readers?`). This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). No theorem joins it
-  with what is added where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
+  is checked, `Translate.readers?`). This is proved of the statements that were read, where nothing is added to them (`Translate.Script.commands_same`, `Translate.operationCommands_same`). Where something is added,
+  every run of the list of the statements as they were read, with rows that expire wherever they can and with others that write its tables, is covered (`Translate.step_meanwhile`), and no theorem follows the script along its
+  branches in such a run: where rows of a table that the script reads or makes can expire, where it changes a table that others write too (it works on a copy then), and where keys that other nodes
   declare, or foreign keys, are checked before the first or behind the last statement. A run along the branches can still fail then with an error that only a statement as it is
   written permits (`GoogleSql.Tree.Original.Idle`).
   The statements written for `INTO` are compared with their form in the same way (`GoogleSql.Tree.item_into`, `GoogleSql.Tree.held_permits`), and `SET (a, b) = …` gives every variable its field
@@ -893,8 +903,8 @@ formal model. What it rests on and does not establish:
 * **Where the documentation is silent and the model is not open.** AVG of NUMERIC and BIGNUMERIC rounds half away from zero (`GoogleSql.Core.avgValue`; source and
   observation); a range variable of the optional side of an outer join is a STRUCT of NULLs in a row without a partner (`GoogleSql.Tree.Expr.Ev.makeStruct`; one
   observation); the value shown for a group is one of its values (`GoogleSql.Tree.keyedAggregate`; observations); a SQL function computes an argument once for
-  a call (`GoogleSql.Tree.inlined`; one observation, and one of a function called by another, both of temporary functions; for a function that stays, one an operation or dbt makes, it is assumed in the
-  same way, without an observation); a SQL function, temporary or one that stays, that names no time zone uses the default time zone at its call
+  a call (`GoogleSql.Tree.inlined`; a finite number of observations, of temporary functions and of functions that stay, those an operation or dbt makes; where an argument can differ at every evaluation it is
+  stated as a premise: `GoogleSql.Tree.onceNote`); a SQL function, temporary or one that stays, that names no time zone uses the default time zone at its call
   (`Scope.zoned`; a few observations); the default rounding mode of a table is also that of the numbers with a precision inside an array
   (`GoogleSql.Tree.insideLimit`; a few observations, the documentation names columns and fields). Every translation and every report says so.
   One more is said only where a statement calls RAND, GENERATE_UUID or one of `GoogleSql.Tree.drawnNames` (`GoogleSql.Tree.onceNote`), or a function whose contract states neither
@@ -902,9 +912,9 @@ formal model. What it rests on and does not establish:
   statement reads it. That is how the page on the query syntax describes the clauses (FROM gives the rows, WHERE keeps some of them, SELECT computes from them), but no page says it in these
   words. Observed with RAND and GENERATE_UUID, on finite numbers of rows: a filter outside the subquery that computes the value holds for every row put out, also behind a WITH name
   that is referenced once and behind a join; a column written twice shows one value, also from the source of a MERGE, whose conditions (ON, WHEN) hold for the values written; an alias read in
-  QUALIFY and ORDER BY, and a group key beside MAX of itself, agree; so does the operand of NULLIF, CASE x WHEN, IN and BETWEEN. The other functions of `drawnNames` and functions with a contract were not observed.
+  QUALIFY and ORDER BY, and a group key beside MAX of itself, agree; so does the operand of NULLIF, CASE x WHEN, IN and BETWEEN. KEYS.NEW_KEYSET was observed once (a key read twice from FROM); the other functions of `drawnNames` and functions with a contract were not.
   A call of such a function that the SELECT list repeats from GROUP BY is the key of the group or a call of its own, as the analyzer resolves it (a call of its own where the arguments
-  are keys, too); that BigQuery does the same was not observed. References are evaluations of their own: the same page
+  are keys, too); BigQuery did the same in the three forms observed, once each (the call written again, the alias, the position). References are evaluations of their own: the same page
   says that a WITH query that is not recursive is executed once for each reference (two references of a WITH name gave different values in every row observed), and the page on subqueries
   that a volatile subquery may be evaluated again for every row; the model gives each of them its own choices (`GoogleSql.Tree.Scan.Ev`, `GoogleSql.Core.Rel.den`).
 * **Constants computed from a text.** The analyzer computes casts of constants, and its module does not always compute what BigQuery does (observed: a second with more than six digits
@@ -1089,7 +1099,8 @@ formal model. What it rests on and does not establish:
   an operation replaces has its views created again after it: an operation that writes a table a view of the closure reads is accepted only where the view waits for it (`Translate.writeFault?`). That dbt's
   full refresh creates it again was read from its macros; that nothing else replaced a base table is an outside premise.
 * **Recursive queries** (WITH RECURSIVE with UNION ALL; `GoogleSql.Tree.Rounds.Ev`, `GoogleSql.Core.Rel.recur`). UNION DISTINCT, WITH
-  DEPTH and a recursion inside a recursion are refused. The meaning rests on the documentation: an iteration reads the new rows of the one before it
+  DEPTH and a recursion inside a recursion are refused, and so is an aggregate, a window function or a table function over the reference of the
+  recursion to itself, which the documentation forbids (`GoogleSql.Tree.recursive_plain`). The meaning rests on the documentation: an iteration reads the new rows of the one before it
   only, the recursion ends when an iteration gives no new row, and it fails after reaching 500 iterations. Whether the limit counts
   the base is not documented exactly; the failure is permitted from the first count that can be meant, and certain at the last.
   Assumed, because results of recursive queries are documented to be materialized: a row an iteration computes early
@@ -1281,13 +1292,13 @@ formal model. What it rests on and does not establish:
   removed, and these modules are compiled from the copy of their sources in a directory
   of the run that is new, empty and named as no directory of an earlier run was. Used as
   `lake` finds them, and not copied: the packages the manifest names at a fixed revision
-  of a repository, and the formal package of Flowtract (a part of the tool, which a
-  project names by a local path; its cold build was measured at 35 s and 158 MB on one
+  of a repository, and the formal package of Flowtract (a part of the tool; its cold build was measured at 35 s and 158 MB on one
   machine against about 11 s for a whole run, which is why it is not copied; that
   exemption is the implementer's judgement). The name of a package identifies nothing:
-  a package named by a local path under the name of the formal package is used as found
-  only when every compiled module the project loads from it has the size and the 64-bit
-  hash of the compiled module the loading program was built with
+  however the project obtains it, every compiled module it loads that has the name of a
+  module of the formal package has to have the size and the 64-bit
+  hash of the compiled module the loading program was built with, and a package named by a local
+  path under the name of the formal package may hold no other module
   (`Generator.Formal.check`, in the verifier and in the model generator; otherwise
   unusable input, `formalPackageNotOfThisTool`). The verifier refuses a loaded module that
   was read neither from the directory of the run nor from one of these places. (From
@@ -1443,6 +1454,22 @@ formal model. What it rests on and does not establish:
   basis `syntaxOnly`), and that the obstacles seen after a provisional declaration of an unknown
   function (basis `provisional`) are those of the statement with the real function. None of
   these can put a target within the range.
+* **The compiled modules a release carries (`flowtract init`, `flowtract upgrade --apply yes`).** A release holds the
+  compiled modules of the formal package a verification reads, and both operations place them where `lake` keeps what
+  it compiled for the package (`Setup.placement`). `lake` uses such a module when its record names the hash of the
+  source, options, toolchain and imports it finds, and unpacks it without compiling; it does not compile it to compare.
+  So **that these modules are what the published source compiles to is no longer re-derived on the user's computer** at
+  the first run, as it was while every project compiled them; it rests on the build of the release, like the programs of
+  the release itself, which were compiled from the same modules. Unchanged, in every run: every loaded module of the
+  package has the size and the 64-bit hash of the one the verifier was built with (`Generator.Formal.check`; not a
+  cryptographic hash), the semantics digest is computed from what was loaded and compared with the tool's, the kernel
+  checks again every declaration a theorem or a goal refers to, and the axioms are collected. A file damaged on the way is found
+  when it is placed, by the digest the file VERSION of the release states (computed by the shell); one damaged later, by the build or, for what the
+  verification loads (the `.olean` files), by that comparison; a changed file no verification reads is not found. Anyone can derive the
+  modules again: remove `.lake/packages/flowtract-formal/.lake/build` of a project and run `lake build` there — `lake`
+  then compiles the package from the source at its tag —, and the next `flowtract verify` accepts them only if they are,
+  by size and hash, the modules the tool was built with. The shell copies them under another name and renames that when
+  all are there; that it looks at the paths and moves the directories as `Setup` says is trusted.
 * **The toolchain (`flowtract setup`).** `Provision` proves what follows from the facts and from the steps as
   modelled. Trusted: that the shell finds the facts as they are (a toolchain is ready if the `lean` and the
   `lake` in its directory start and answer with its version; another damaged file is not seen), that a directory

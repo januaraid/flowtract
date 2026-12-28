@@ -1046,7 +1046,7 @@ def procedureElsewhere (nodes : List RawNode) (o : Obstacle) : Obstacle :=
 ほかのノードが作るなら、両方を閉包に含むテーブルについてだけ除けないので、そのことを書き足す。 -/
 def procedureMade (p : Project) (n : RawNode) (o : Obstacle) : Obstacle :=
   if (calledProcedure? o).isNone then o else
-  let before := Adapter.waitsFor p.content.nodes p.content.nodes.length n.declaredDeps
+  let before := Adapter.waitsFor p.content.nodes p.content.nodes.length n.declaredDeps.eraseDups
   let o := procedureElsewhere (p.content.nodes.filter fun d => d.name == n.name || before.contains d.name) o
   match (calledProcedure? o).bind fun f => (makers p.content.nodes).find? fun x => GoogleSql.mayName x.1 f with
   | some x => { o with detail := o.detail ++ ". The node " ++ x.2 ++ ", for which this node does not wait, makes " ++ x.1 ++
