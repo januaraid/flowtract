@@ -314,7 +314,7 @@ def momentStatementText : String :=
 
 意味: 証明がどの実行に及ぶかのまとめの読み方を述べる文。 -/
 def runsCoveredText : String :=
-  "For every statement about a target that keeps its content: the propositions proved for the runs that find no table (tableAbsent) and for the runs that find it (tablePresent), each with what its accepted proofs cover and the assumptions they use about rows before the run, of the target or of a table upstream that keeps its content. Entries on both sides do not say that the statement holds after repeated runs: for that, the rows one run leaves must satisfy what the next one assumes (Flowtract.Verify.Program.after_every_run)."
+  "For every statement about a target that keeps its content: the propositions proved for the runs that find no table (tableAbsent) and for the runs that find it (tablePresent: the update and, where the project allows it, the full refresh; one proof is about all of them, so no proof covers one and not the other), each with what its accepted proofs cover and the assumptions they use about rows before the run, of the target or of a table upstream that keeps its content. Entries on both sides do not say that the statement holds after repeated runs: for that, the rows one run leaves must satisfy what the next one assumes (Flowtract.Verify.Program.after_every_run)."
 
 /-- 意味: 対象の論理ビューの行の値が、何のことか。 -/
 def viewRowsText : String :=

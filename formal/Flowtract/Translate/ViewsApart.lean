@@ -53,8 +53,8 @@ theorem OfJobs.sent {desk : String → Desk} {ages tables : List Schema.Table} {
       exact ⟨_, rfl, .refresh (made hj) hjobs ho hi hf ht⟩
     | rebuild hi _ _ hf hj hcr ho ht hw =>
       obtain ⟨_, _, hjobs, -⟩ := hcr
-      obtain ⟨h1, _, _, h2, h3⟩ := hw
-      exact ⟨_, rfl, .rebuild (made hj) hjobs ho hi hf ht h2 h1 h3⟩
+      obtain ⟨_, _, h2, h3⟩ := hw
+      exact ⟨_, rfl, .rebuild (made hj) hjobs ho hi hf ht h2 h3⟩
     | again _ hi _ hj hw hcr ho =>
       obtain ⟨_, _, hjobs, -⟩ := hcr
       obtain ⟨cs1, s1, h1, h2⟩ := hw

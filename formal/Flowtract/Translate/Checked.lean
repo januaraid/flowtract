@@ -268,7 +268,7 @@ theorem Origin.named {snap : Bool} {desk : String → Desk} {ages tables : List 
   obtain ⟨_, h⟩ := h
   cases h <;> try (first | cases e | (unfold stageOf queryStage at e; repeat (first | cases e | split at e)))
   case script => cases List.mem_singleton.1 ho; exact .inl rfl
-  case operation ws ms t h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
+  case operation ws ms t h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 _ =>
     obtain ⟨hm, hk⟩ := List.mem_filter.1 ho
     simp only [Bool.and_eq_true, beq_iff_eq] at hk
     have name : ∀ o : String, ownName? n = some o → o = n.name := fun o e => by unfold ownName? at e; split at e <;> cases e; rfl

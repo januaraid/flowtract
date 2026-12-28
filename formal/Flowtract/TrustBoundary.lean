@@ -282,7 +282,7 @@ External obligations (not established by Lean):
     it creates is looked at (`Translate.operationStep`, `Translate.step_operations`), its own table is one that keeps its content if it
     makes it with CREATE TABLE IF NOT EXISTS (`Translate.keptStep`), and a target is refused when one of the
     statements cannot be read or the order of its readers is not declared. What is not checked of it is a stated
-    premise (`Translate.operationPremise`; `Translate.keptNote`). The same holds of a table whose query follows a CREATE TABLE IF NOT EXISTS of its own table (`Translate.parted`): a run
+    premise (`Translate.operationPremise`; `Translate.keptNote`). The same holds of a table whose query follows a CREATE TABLE IF NOT EXISTS of its own table (`Translate.FindsOld`, `Translate.step_meets_old`): a run
     that makes the table anew is read for the table not there and for the table there. That dbt looks at the table after the statements before the query, and drops one that is no table
     or whose partitioning or clustering is not the declared one, was read in the macros of dbt-bigquery and is no part of the model; the premise excludes such a run (`Translate.keptNote`).
     Statements of actions that are not dependencies of a table — another Dataform operation, a

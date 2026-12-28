@@ -43,26 +43,6 @@ inductive JobIn (t : Desk) : Nat → Scope → List String → ReadItem → Prop
   | later {j s text texts r m its cs s' z} : t.parse j text = .ok r → Answered t.ds t.responses r m → GoogleSql.Tree.Script.items t.served (t.joined j) text m = .ok its →
       Items t j 0 s its cs s' → JobIn t (j + 1) s'.nextJob texts z → JobIn t j s (text :: texts) z
 
-theorem answered_unique {ds : Descriptors} {rs : List Response} {r : Request} {m m' : Msg} (h : Answered ds rs r m) (h' : Answered ds rs r m') : m = m' := by
-  obtain ⟨a, b, h1, h2, h3⟩ := h
-  obtain ⟨a', b', h1', h2', h3'⟩ := h'
-  cases h1.symm.trans h1'
-  cases h2.symm.trans h2'
-  cases h3.symm.trans h3'
-  rfl
-
-theorem Items.unique {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') : ∀ {cs2 s2}, Items t j k s its cs2 s2 → s' = s2 := by
-  induction h with
-  | nil => intro _ _ h; cases h; rfl
-  | cons h1 h2 h3 _ ih =>
-    intro _ _ h
-    cases h with
-    | cons a1 a2 a3 a4 =>
-      cases h1.symm.trans a1
-      cases answered_unique h2 a2
-      cases h3.symm.trans a3
-      exact ih a4
-
 /-- What reading a statement only adds to, stays to the end. `p` is a part of what a statement sees, such as the notes. -/
 theorem Items.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}, GoogleSql.Tree.Script.Item.read env s it m = .ok r → p s ⊆ p r.2)
     {t : Desk} {j k : Nat} {s : Scope} {its cs s'} (h : Items t j k s its cs s') : p s ⊆ p s' := by
@@ -111,32 +91,6 @@ theorem Jobs.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r},
   | nil => exact fun _ h => h
   | cons _ _ _ h4 _ ih => exact fun x hx => ih ((hn _).symm ▸ h4.carry hp hx)
 
-theorem Jobs.unique {t : Desk} {j : Nat} {s : Scope} {texts cs s'} (h : Jobs t j s texts cs s') : ∀ {cs2 s2}, Jobs t j s texts cs2 s2 → cs = cs2 ∧ s' = s2 := by
-  have items : ∀ {j k s its cs s'}, Items t j k s its cs s' → ∀ {cs2 s2}, Items t j k s its cs2 s2 → cs = cs2 := by
-    intro j k s its cs s' h
-    induction h with
-    | nil => intro _ _ h; cases h; rfl
-    | cons h1 h2 h3 _ ih =>
-      intro _ _ h
-      cases h with
-      | cons a1 a2 a3 a4 =>
-        cases h1.symm.trans a1
-        cases answered_unique h2 a2
-        cases h3.symm.trans a3
-        rw [ih a4]
-  induction h with
-  | nil => intro _ _ h; cases h; exact ⟨rfl, rfl⟩
-  | cons h1 h2 h3 h4 _ ih =>
-    intro _ _ h
-    cases h with
-    | cons a1 a2 a3 a4 a5 =>
-      cases h1.symm.trans a1
-      cases answered_unique h2 a2
-      cases h3.symm.trans a3
-      cases h4.unique a4
-      obtain ⟨e1, e2⟩ := ih a5
-      exact ⟨by rw [items h4 a4, e1], e2⟩
-
 theorem JobIn.carry {γ : Type} {p : Scope → List γ} (hp : ∀ {env s it m r}, GoogleSql.Tree.Script.Item.read env s it m = .ok r → p s ⊆ p r.2)
     (hn : ∀ s, p (GoogleSql.Tree.Scope.nextJob s) = p s) {t : Desk} {j : Nat} {s : Scope} {texts : List String} {z : ReadItem} (hz : JobIn t j s texts z) :
     ∀ {cs s'}, Jobs t j s texts cs s' → p z.does.2 ⊆ p s' := by
@@ -181,19 +135,19 @@ def creationOf (n : RawNode) : M (List String) :=
   jobsOf (if n.incremental.isNone && n.kind.computed then { n with contract := [] } else n) [] .create
 
 /-- 意味: ノード `n` が、実行の種類 `path` で、`before` が見えるところから、ジョブの文字列 `texts` を送ること。作成、更新、全件更新と、テーブルが在るときの全件更新の 4 つの場合がある。更新は、作成が残すテーブル
-`own` が在るところから始まる。毎回同じ文字列を送り、自分のテーブルの前の内容を読みうるノード（`parted`）では、更新でも作成と同じ文字列を送る。4 つ目の場合は、クエリの前の文が、自分のテーブルをまず
+`own` が在るところから始まる。毎回同じ文字列を送り、自分のテーブルの前の内容を読みうるノード（`MeetsOld`）では、更新でも作成と同じ文字列を送る。4 つ目の場合は、クエリの前の文が、自分のテーブルをまず
 `CREATE TABLE IF NOT EXISTS` で作るときにあり、全件更新と同じ文字列を、`own` が在るところから始める。 -/
 inductive Sent (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (n : RawNode) : String → Scope → List String → Prop
   | create {texts} : creationOf n = .ok texts → Sent desk there n "create" (.start n.name none there) texts
   | update {creation cs s own texts} : creationOf n = .ok creation → Jobs (desk "create") 0 (.start n.name none there) creation cs s → s.table? n.name = some own →
-      (n.incremental.isSome = true ∧ jobsOf n (own.cols.map (·.1)) .incremental = .ok texts ∨ n.incremental = none ∧ parted n .create cs = true ∧ texts = creation) →
+      (n.incremental.isSome = true ∧ jobsOf n (own.cols.map (·.1)) .incremental = .ok texts ∨ n.incremental = none ∧ MeetsOld n cs ∧ texts = creation) →
       Sent desk there n "incremental" (.start n.name (some own) there) texts
   | refresh {creation cs s own texts inc} : creationOf n = .ok creation → Jobs (desk "create") 0 (.start n.name none there) creation cs s → s.table? n.name = some own →
       n.incremental = some inc → inc.fullRefresh = .allowed → jobsOf n (own.cols.map (·.1)) .refresh = .ok texts →
       Sent desk there n (if texts = creation then "create" else "refresh") (.start n.name none there) texts
   | rebuild {creation cs s own texts inc cs' s'} : creationOf n = .ok creation → Jobs (desk "create") 0 (.start n.name none there) creation cs s → s.table? n.name = some own →
       n.incremental = some inc → inc.fullRefresh = .allowed → jobsOf n (own.cols.map (·.1)) .refresh = .ok texts →
-      Jobs (desk (if texts = creation then "create" else "refresh")) 0 (.start n.name none there) texts cs' s' → opensWith n .refresh = false → keepsFirst n cs' = true →
+      Jobs (desk (if texts = creation then "create" else "refresh")) 0 (.start n.name none there) texts cs' s' → FindsOld n.name cs' →
       Sent desk there n "rebuild" (.start n.name (some own) there) texts
 
 /-- 意味: ノード `n` が作成のスクリプトを送り、増分更新のノードなら、更新のスクリプトも送ること。全件更新のスクリプトを送るかどうかは、述べない。 -/
@@ -311,7 +265,7 @@ theorem Script.read_jobs {w : Script} {desk : String → Desk} {ns s ex} (h : w.
 
 /-- For a node that is made in one way only. -/
 theorem allNoted_once {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} {n : RawNode} {d : Done} {texts : List String} {cs s} (hi : n.incremental = none)
-    (hc : creationOf n = .ok texts) (hj : Jobs (desk "create") 0 (.start n.name none there) texts cs s) (hk : parted n .create cs = false)
+    (hc : creationOf n = .ok texts) (hj : Jobs (desk "create") 0 (.start n.name none there) texts cs s) (hk : ¬ MeetsOld n cs)
     {notes : List String} (hd : Holds notes [s] d) (hs : s.notes ⊆ notes) (hb : (desk "create").follows (.start n.name none there) texts = true) :
     AllNoted desk there n d ∧ OnlyFrom desk there n d := by
   have hn := hd.scope (List.mem_singleton_self s) hs
@@ -324,26 +278,10 @@ theorem allNoted_once {desk : String → Desk} {there : GoogleSql.Tree.Surroundi
     rcases h4 with ⟨h4, -⟩ | ⟨-, h5, -⟩
     · rw [hi] at h4; cases h4
     · cases (hj.unique h2).1
-      rw [hk] at h5; cases h5
+      exact absurd h5 hk
   | refresh _ _ _ h4 | rebuild _ _ _ h4 => rw [hi] at h4; cases h4
 
 /-! ### Whether a run is read for two cases -/
-
-theorem Script.read_same {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) :
-    ∃ cs ex', (desk w.path).jobs 0 w.before w.texts = .ok (.read cs s ex') := by
-  unfold Script.read at h
-  obtain ⟨a, h1, h⟩ := bind_ok h
-  cases a with
-  | wait => cases h
-  | read cs s1 ex1 =>
-    refine ⟨cs, ex1, ?_⟩
-    dsimp only at h
-    repeat' split at h
-    all_goals first | (cases h; exact h1) | exact absurd h stopReasons_ne | cases h
-
-theorem parted_view {n : RawNode} {path : Adapter.RunPath} {cs : List GoogleSql.Tree.Command} (hv : n.kind.computed = true) : parted n path cs = false := by
-  have : n.kind ≠ .operation := fun e => by rw [e] at hv; cases hv
-  simp [parted, this, hv]
 
 /-- What `updateStep` has read when it is done. -/
 theorem updateStep_scripts {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {creation : List String} {start : Start}
@@ -405,8 +343,7 @@ theorem sent_scripts {desk : String → Desk} {start : Start} {n : RawNode} {inc
   have usual : ∀ path before ts, Sent desk start.there n path before ts → path = "create" ∧ (∃ cs, Jobs (desk path) 0 before ts cs s) ∧ (desk path).follows before ts = true ∨
       path = "incremental" ∧ (∃ cs, Jobs (desk path) 0 before ts cs s1) ∧ (desk path).follows before ts = true ∨
       inc.fullRefresh = .allowed ∧ jobsOf n (own.cols.map (·.1)) .refresh = .ok ts ∧ (path = (if ts = creation then "create" else "refresh") ∧ before = .start n.name none start.there ∨
-        path = "rebuild" ∧ before = .start n.name (some own) start.there ∧ opensWith n .refresh = false ∧
-          ∃ cs' s', Jobs (desk (if ts = creation then "create" else "refresh")) 0 (.start n.name none start.there) ts cs' s' ∧ keepsFirst n cs' = true) := by
+        path = "rebuild" ∧ before = .start n.name (some own) start.there ∧ ∃ cs' s', Jobs (desk (if ts = creation then "create" else "refresh")) 0 (.start n.name none start.there) ts cs' s' ∧ FindsOld n.name cs') := by
     intro path before ts h
     cases h with
     | create e => cases hc.symm.trans e; exact .inl ⟨rfl, ⟨_, j1⟩, f1⟩
@@ -418,9 +355,9 @@ theorem sent_scripts {desk : String → Desk} {start : Start} {n : RawNode} {inc
     | refresh e1 e2 e3 e4 e5 e6 =>
       cases hc.symm.trans e1; cases (j1.unique e2).2; cases ho.symm.trans e3; cases hi.symm.trans e4
       exact .inr (.inr ⟨e5, e6, .inl ⟨rfl, rfl⟩⟩)
-    | rebuild e1 e2 e3 e4 e5 e6 e7 e8 e9 =>
+    | rebuild e1 e2 e3 e4 e5 e6 e7 e8 =>
       cases hc.symm.trans e1; cases (j1.unique e2).2; cases ho.symm.trans e3; cases hi.symm.trans e4
-      exact .inr (.inr ⟨e5, e6, .inr ⟨rfl, rfl, e8, _, _, e7, e9⟩⟩)
+      exact .inr (.inr ⟨e5, e6, .inr ⟨rfl, rfl, _, _, e7, e8⟩⟩)
   rcases refreshScripts_ok h3 with ⟨ha, rfl⟩ | ⟨ha, tr, split, h8, h9, rfl⟩
   · have : rs = [] := by
       cases rs with
@@ -448,10 +385,10 @@ theorem sent_scripts {desk : String → Desk} {start : Start} {n : RawNode} {inc
       · exact ⟨cs, s, by simp, j, f⟩
       · exact ⟨cs, s1, by simp, j, f⟩
       · cases h8.symm.trans e6
-        rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl, e8, cs', s', e7, e9⟩
+        rcases h with ⟨rfl, rfl⟩ | ⟨rfl, rfl, cs', s', e7, e8⟩
         · exact ⟨_, s2, by simp, j3, f3⟩
         · cases (Jobs.unique j3 e7).1
-          rw [e8, e9] at key; cases key
+          exact nomatch key.2 e8
     | true =>
       obtain ⟨a, b, e, h7, h10⟩ := read_scripts h6
       obtain ⟨a', b', rfl, h12, h11⟩ := read_scripts h10
@@ -461,9 +398,9 @@ theorem sent_scripts {desk : String → Desk} {start : Start} {n : RawNode} {inc
         | [y, z], e => cases e; exact ⟨y, z, rfl, rfl, rfl⟩
       obtain ⟨cs3, j3, f3⟩ := Script.read_jobs h7
       obtain ⟨cs4, j4, f4⟩ := Script.read_jobs h12
-      obtain ⟨k1, cs5, s5, k2, k3⟩ := Desk.parts_true h9
+      obtain ⟨cs5, s5, k2, k3⟩ := Desk.parts_true h9
       refine ⟨fun path before ts h => ?_, by
-        simpa using ⟨first, second, ⟨_, _, _, _, _, .refresh hc j1 ho hi ha h8, j3, rfl⟩, ⟨_, _, _, _, _, .rebuild hc j1 ho hi ha h8 k2 k1 k3, j4, rfl⟩⟩⟩
+        simpa using ⟨first, second, ⟨_, _, _, _, _, .refresh hc j1 ho hi ha h8, j3, rfl⟩, ⟨_, _, _, _, _, .rebuild hc j1 ho hi ha h8 k2 k3, j4, rfl⟩⟩⟩
       rcases usual _ _ _ h with ⟨-, ⟨cs, j⟩, f⟩ | ⟨-, ⟨cs, j⟩, f⟩ | ⟨-, e6, h⟩
       · exact ⟨cs, s, by simp, j, f⟩
       · exact ⟨cs, s1, by simp, j, f⟩
@@ -485,7 +422,7 @@ theorem updateStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mo
 
 theorem keptStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {tables : List Schema.Table} {start : Start}
     {texts fading : List String} {cs s} {d : Done} {cols ex} (hi : x.node.incremental = none) (hc : creationOf x.node = .ok texts)
-    (hj : Jobs (desk "create") 0 (.start x.node.name none start.there) texts cs s) (keep : parted x.node .create cs = true)
+    (hj : Jobs (desk "create") 0 (.start x.node.name none start.there) texts cs s) (keep : MeetsOld x.node cs)
     (h : keptStep sha desk D moved tables x start texts fading = .ok (.done d cols ex)) : AllNoted desk start.there x.node d ∧ OnlyFrom desk start.there x.node d := by
   unfold keptStep at h
   dsimp only at h
@@ -549,7 +486,7 @@ theorem operationStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} 
         · split at h
           · split at h
             · cases h
-            · exact keptStep_noted hi hc hj (by unfold parted; rw [ite_eq_left hv]; assumption) h
+            · exact keptStep_noted hi hc hj (parted_iff.1 (by unfold parted; rw [ite_eq_left hv]; assumption)) h
           · cases h
         · rename_i hk
           split at h
@@ -559,7 +496,7 @@ theorem operationStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} 
             split at h
             · cases h
             · obtain ⟨_, -, h⟩ := bind_ok h
-              exact allNoted_once hi hc hj (by unfold parted; rw [ite_eq_left hv]; simpa using hk) (operated_holds h) (fun _ ht => ht) hf
+              exact allNoted_once hi hc hj (not_meetsOld.1 (by unfold parted; rw [ite_eq_left hv]; simpa using hk)) (operated_holds h) (fun _ ht => ht) hf
 
 theorem viewStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {tables : List Schema.Table} {start : Start}
     {d : Done} {cols ex} (hi : x.node.incremental = none) (hv : x.node.kind.computed = true)
@@ -582,8 +519,8 @@ theorem viewStep_noted {desk : String → Desk} {D : GoogleSql.Tree.Decls} {move
           · obtain ⟨_, -, h⟩ := bind_ok h
             split at h
             · cases h
-            · exact allNoted_once hi made hj (parted_view hv) (scripted_holds h) (fun _ ht => ht) hf
-          · exact allNoted_once hi made hj (parted_view hv) (scripted_holds h) (fun _ ht => ht) hf
+            · exact allNoted_once hi made hj (fun k => nomatch hv.symm.trans k.1) (scripted_holds h) (fun _ ht => ht) hf
+          · exact allNoted_once hi made hj (fun k => nomatch hv.symm.trans k.1) (scripted_holds h) (fun _ ht => ht) hf
         · cases h
 
 theorem scriptStep_noted {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
@@ -613,8 +550,8 @@ theorem scriptStep_noted {ds : Descriptors} {rs : List Response} {cs : List Cont
         split at h
         · rename_i e
           cases e
-          obtain ⟨k1, _, _, k2, k3⟩ := Desk.parts_true h0
-          exact keptStep_noted hi made k2 (by rw [parted_plain hk (by simpa using hv), k1, k3]; rfl) h
+          obtain ⟨_, _, k2, k3⟩ := Desk.parts_true h0
+          exact keptStep_noted hi made k2 ⟨by simpa using hv, fun e => absurd e hk, k3⟩ h
         rename_i e
         obtain ⟨a, h1, h⟩ := bind_ok h
         split at h
@@ -624,7 +561,7 @@ theorem scriptStep_noted {ds : Descriptors} {rs : List Response} {cs : List Cont
           have k2 := Desk.parts_ok h0 k1
           obtain ⟨cs, hj, hf⟩ := Script.read_jobs h1
           cases (hj.unique (Desk.jobs_ok k1)).1
-          exact allNoted_once hi made hj (by rw [parted_plain hk (by simpa using hv), ← k2]; simpa using e) (scripted_holds h) (fun _ ht => ht) hf
+          exact allNoted_once hi made hj (fun k => e (k2.2 k.2.2)) (scripted_holds h) (fun _ ht => ht) hf
 
 theorem updateStep_said {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {creation : List String} {start : Start}
     {inc : Adapter.RawIncremental} {d : Done} {cols ex} (h : updateStep sha desk D moved x start creation inc = .ok (.done d cols ex)) : d.Said := by
@@ -751,7 +688,7 @@ theorem Sent.own {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} 
 
 theorem allPass_once {desk : String → Desk} {there : GoogleSql.Tree.Surroundings} {n : RawNode} {tables : List Schema.Table} {own : Option GoogleSql.Tree.ScopeTable} {texts : List String} {cs s}
     (hi : n.incremental = none) (hc : creationOf n = .ok texts) (hj : Jobs (desk "create") 0 (.start n.name none there) texts cs s)
-    (hk : parted n .create cs = false) (hp : Passes n tables own s) : AllPass desk there n tables := by
+    (hk : ¬ MeetsOld n cs) (hp : Passes n tables own s) : AllPass desk there n tables := by
   have none {before ts} (h : Sent desk there n "incremental" before ts) : False := by
     generalize hp : "incremental" = path at h
     cases h with
@@ -761,7 +698,7 @@ theorem allPass_once {desk : String → Desk} {there : GoogleSql.Tree.Surroundin
       rcases h4 with ⟨h4, -⟩ | ⟨-, h5, -⟩
       · rw [hi] at h4; cases h4
       · cases (hj.unique h2).1
-        rw [hk] at h5; cases h5
+        exact hk h5
     | refresh => split at hp <;> exact absurd hp (by decide)
     | rebuild => exact absurd hp (by decide)
   intro path before ts h
@@ -847,7 +784,7 @@ theorem operationStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
             split at h
             · cases h
             · obtain ⟨_, hp, h⟩ := bind_ok h
-              exact allPass_once hi hc hj (by unfold parted; rw [ite_eq_left hv]; simpa using hk) ⟨_, _, _, id, List.mem_singleton.2 rfl, hp⟩
+              exact allPass_once hi hc hj (not_meetsOld.1 (by unfold parted; rw [ite_eq_left hv]; simpa using hk)) ⟨_, _, _, id, List.mem_singleton.2 rfl, hp⟩
 
 theorem viewStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved : List String} {x : Mentioned} {tables : List Schema.Table} {start : Start}
     {d : Done} {cols ex} (hi : x.node.incremental = none) (hv : x.node.kind.computed = true)
@@ -864,7 +801,7 @@ theorem viewStep_pass {desk : String → Desk} {D : GoogleSql.Tree.Decls} {moved
       · cases h
       · split at h
         · obtain ⟨_, hp, h⟩ := bind_ok h
-          exact allPass_once hi (by unfold creationOf; rw [ite_eq_left (by rw [hi, hv]; rfl)]; exact hc) hj (parted_view hv) (.plain hp (by simp))
+          exact allPass_once hi (by unfold creationOf; rw [ite_eq_left (by rw [hi, hv]; rfl)]; exact hc) hj (fun k => nomatch hv.symm.trans k.1) (.plain hp (by simp))
         · cases h
 
 theorem scriptStep_pass {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
@@ -904,7 +841,7 @@ theorem scriptStep_pass {ds : Descriptors} {rs : List Response} {cs : List Contr
           have k2 := Desk.parts_ok h0 k1
           obtain ⟨cs, hj, -⟩ := Script.read_jobs h1
           cases (hj.unique (Desk.jobs_ok k1)).1
-          exact allPass_once hi made hj (by rw [parted_plain hk (by simpa using hv), ← k2]; simpa using e) (.plain hp (by simp))
+          exact allPass_once hi made hj (fun k => e (k2.2 k.2.2)) (.plain hp (by simp))
 
 theorem scriptStep_free {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {l : Looked} (h : scriptStep sha ds rs cs a D moved tables x = .ok l) : namesFree a.names (tables.flatMap fun t => t.columns.map (·.name)) x.node = .ok () := by

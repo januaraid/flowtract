@@ -366,19 +366,115 @@ theorem stageOf_forms (snap : Bool) (k : Dependency.NodeKind) (s : GoogleSql.Tre
 theorem not_view {k : Dependency.NodeKind} (h : k.computed = false) : (k == .view) = false := by
   cases k <;> simp_all [Dependency.NodeKind.computed]
 
-/-- 意味: ノード `n` の作成の文字列 `texts` を、テーブルが無いところから読んだ文の並びが、テーブルが前に在るときを分けて読むもの（`parted`）であること。 -/
-def KeepsOwn (desk : String → Desk) (tables : List Schema.Table) (n : RawNode) (texts : List String) : Prop :=
-  ∃ cs s, Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s ∧ parted n .create cs = true
+/-- **What a statement does to a stored table**, said of the statement alone. Nothing the conversion decides with is used here.
 
-/-- 意味: 増分更新のノード `n` の全件更新の文字列 `ts` を、テーブルが無いところから読んだ文の並びが、自分のテーブルをまず `CREATE TABLE IF NOT EXISTS` で作るものであること。 -/
+意味: 文が、テンポラリでないテーブル `t` を作るか、行を変えるか、消すこと。条件の付いた文では、条件が成り立つときにすることで言う。 -/
+inductive Touches (t : String) : GoogleSql.Tree.Command → Prop
+  | change {w d} : w.name = t → Touches t (.dml w d)
+  | make {m q} : Touches t (.create t m false q)
+  | makeEmpty {m cs} : Touches t (.empty t m false cs)
+  | drop {quiet} : Touches t (.drop t quiet)
+  | under {f c} : Touches t c → Touches t (.gated f c)
+
+/-- 意味: 文が、テンポラリでないテーブル `t` を作る `CREATE TABLE IF NOT EXISTS` であること。`t` が在れば、何もしない。 -/
+inductive MakesIfAbsent (t : String) : GoogleSql.Tree.Command → Prop
+  | query {q} : MakesIfAbsent t (.create t .keep false q)
+  | empty {cs} : MakesIfAbsent t (.empty t .keep false cs)
+
+/-- **When a run may find the rows of the last one**, in the words of the statements: the first statement that does anything to the stored table is CREATE TABLE IF NOT EXISTS. Whether a later statement reads the table is not asked:
+the case is there also where none does.
+
+意味: 文の並び `cs` のうち、テーブル `t` を作るか、行を変えるか、消す最初の文が、`CREATE TABLE IF NOT EXISTS` であること。`t` が前に在れば、その後の文は、前の実行の残した行を読みうる。
+
+例: `CREATE TABLE IF NOT EXISTS t …` の後に `INSERT INTO t …` を実行する並びは、そうである。`DROP TABLE IF EXISTS t` で始まる並びは、そうではない。 -/
+def FindsOld (t : String) (cs : List GoogleSql.Tree.Command) : Prop :=
+  ∃ a c b, cs = a ++ c :: b ∧ MakesIfAbsent t c ∧ ∀ x ∈ a, ¬ Touches t x
+
+/-- 意味: ノード `n` の文の並び `cs` の実行が、`n` のテーブルに前の実行の残した行を見つけうること（`FindsOld`）。ビューには、残る行が無い。操作では、テーブルを出力として宣言しているときに限る。 -/
+def MeetsOld (n : RawNode) (cs : List GoogleSql.Tree.Command) : Prop :=
+  n.kind.computed = false ∧ (n.kind = .operation → n.relation ≠ "") ∧ FindsOld n.name cs
+
+theorem touches_iff {t : String} {c : GoogleSql.Tree.Command} : t ∈ c.outside [] ↔ Touches t c := by
+  induction c with
+  | gated f c ih => exact ih.trans ⟨.under, fun | .under h => h⟩
+  | dml w d => simp only [GoogleSql.Tree.Command.outside]; exact ⟨fun h => .change (by simp at h; exact h.symm), fun | .change h => by simp [h]⟩
+  | create n m p q => cases p <;> simp only [GoogleSql.Tree.Command.outside] <;> constructor <;> intro h
+                      · simp at h; subst h; exact .make
+                      · cases h; simp
+                      · simp at h
+                      · cases h
+  | empty n m p q => cases p <;> simp only [GoogleSql.Tree.Command.outside] <;> constructor <;> intro h
+                     · simp at h; subst h; exact .makeEmpty
+                     · cases h; simp
+                     · simp at h
+                     · cases h
+  | drop n q => simp only [GoogleSql.Tree.Command.outside]; constructor <;> intro h
+                · simp at h; subst h; exact .drop
+                · cases h; simp
+  | set | assert | query => exact ⟨fun h => by simp [GoogleSql.Tree.Command.outside] at h, fun h => by cases h⟩
+
+theorem makesIfAbsent_iff {t : String} {c : GoogleSql.Tree.Command} : MakesIfAbsent t c ↔ Touches t c ∧ c.creates.any (·.2.1 == .keep) = true := by
+  constructor
+  · rintro (_ | _)
+    · exact ⟨.make, rfl⟩
+    · exact ⟨.makeEmpty, rfl⟩
+  · rintro ⟨h, k⟩
+    cases h with
+    | change | drop | under => simp [GoogleSql.Tree.Command.creates] at k
+    | @make m => cases m <;> first | exact .query | simp [GoogleSql.Tree.Command.creates] at k
+    | @makeEmpty m => cases m <;> first | exact .empty | simp [GoogleSql.Tree.Command.creates] at k
+
+theorem keepsFirst_iff {n : RawNode} {cs : List GoogleSql.Tree.Command} : keepsFirst n cs = true ↔ FindsOld n.name cs := by
+  have one (c : GoogleSql.Tree.Command) : (GoogleSql.Tree.Script.outside [] [c]).contains n.name = true ↔ Touches n.name c := by
+    rw [← touches_iff]; simp [GoogleSql.Tree.Script.outside]
+  unfold keepsFirst FindsOld
+  constructor
+  · intro h
+    cases e : cs.find? fun c => (GoogleSql.Tree.Script.outside [] [c]).contains n.name with
+    | none => rw [e] at h; cases h
+    | some c =>
+      rw [e] at h
+      obtain ⟨h1, a, b, rfl, h2⟩ := List.find?_eq_some_iff_append.1 e
+      exact ⟨a, c, b, rfl, makesIfAbsent_iff.2 ⟨(one c).1 h1, h⟩, fun x hx ht => by have := h2 x hx; rw [(one x).2 ht] at this; cases this⟩
+  · rintro ⟨a, c, b, rfl, h1, h2⟩
+    have h1 := makesIfAbsent_iff.1 h1
+    have e : (a ++ c :: b).find? (fun c => (GoogleSql.Tree.Script.outside [] [c]).contains n.name) = some c :=
+      List.find?_eq_some_iff_append.2 ⟨(one c).2 h1.1, a, b, rfl, fun x hx => by
+        have := mt (one x).1 (h2 x hx)
+        simpa using this⟩
+    rw [e]; exact h1.2
+
+/-- 題名: 変換が、テーブルが在るときを分けて読むのは、文の並びの実行が前の実行の行を見つけうるとき、かつそのときに限る
+
+**The plan has the case exactly where the statements call for it.** The left side is what the conversion decides with, the right side says it of the statements.
+
+変数:
+* `n` — ノード
+* `cs` — ノードの送る文の並び -/
+theorem parted_iff {n : RawNode} {cs : List GoogleSql.Tree.Command} : parted n cs = true ↔ MeetsOld n cs := by
+  unfold parted MeetsOld
+  split
+  · rename_i h
+    simp [keepsOwn, ownName?, keepsFirst_iff, h, Dependency.NodeKind.computed]
+  · rename_i h
+    simp [keepsFirst_iff, h]
+
+theorem not_meetsOld {n : RawNode} {cs : List GoogleSql.Tree.Command} : parted n cs = false ↔ ¬ MeetsOld n cs := by
+  rw [← parted_iff]; simp
+
+/-- 意味: ノード `n` の作成の文字列 `texts` を、テーブルが無いところから読んだ文の並びの実行が、前の実行の残した行を見つけうること（`MeetsOld`）。 -/
+def KeepsOwn (desk : String → Desk) (tables : List Schema.Table) (n : RawNode) (texts : List String) : Prop :=
+  ∃ cs s, Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s ∧ MeetsOld n cs
+
+/-- 意味: 増分更新のノード `n` の全件更新の文字列 `ts` を、テーブルが無いところから読んだ文の並びの実行が、前の実行の残した行を見つけうること（`FindsOld`）。 -/
 def MakesFirst (desk : String → Desk) (there : GoogleSql.Tree.Surroundings) (n : RawNode) (creation ts : List String) : Prop :=
-  opensWith n .refresh = false ∧ ∃ cs s, Jobs (desk (if ts = creation then "create" else "refresh")) 0 (.start n.name none there) ts cs s ∧ keepsFirst n cs = true
+  ∃ cs s, Jobs (desk (if ts = creation then "create" else "refresh")) 0 (.start n.name none there) ts cs s ∧ FindsOld n.name cs
 
 /-- 意味: 全件更新の文の並びが、同じ文字列 `ts` を読んだものであること。`rebuild` が無ければ、`r` は、テーブルが前に在るかどうかを知らずに読んだもので、どちらの場合にも実行する。`rebuild` が `w` なら、`r` は
-テーブルが無いと分かっているものとして、`w` はテーブル `own` が在ると分かっているものとして読んだもの。そのときは、文が、自分のテーブルをまず作る（`MakesFirst`）。 -/
+テーブルが無いと分かっているものとして、`w` はテーブル `own` が在ると分かっているものとして読んだもの。`rebuild` があるのは、文の並びの実行が前の実行の行を見つけうるとき（`MakesFirst`）、かつそのときに限る。 -/
 def Renews (desk : String → Desk) (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (creation ts : List String) (r : List GoogleSql.Tree.Node) :
     Option (List GoogleSql.Tree.Node) → Prop
-  | none => (refreshScript n start own creation ts).Gives desk r
+  | none => (refreshScript n start own creation ts).Gives desk r ∧ ¬ MakesFirst desk start.there n creation ts
   | some w => (freshScript n start own creation ts).Gives desk r ∧ (rebuildScript n start own ts).Gives desk w ∧ MakesFirst desk start.there n creation ts
 
 /-- **Where the trees of a node come from.**
@@ -410,10 +506,10 @@ inductive OriginWith (snap : Bool) (desk : String → Desk) (ages tables : List 
   | view {stmt} : queryOnly n = false → n.kind.computed = true → n.incremental = none → OnlyQuery desk tables moved n stmt →
       OriginWith snap desk ages tables moved n sql [] (stageOf snap n.kind stmt)
   | script {texts ns} : queryOnly n = false → n.kind.computed = false → n.incremental = none → jobsOf n [] .create = .ok texts →
-      (tableScript n (startOf n moved tables) texts).Gives desk ns → n.kind ≠ .operation →
+      (tableScript n (startOf n moved tables) texts).Gives desk ns → n.kind ≠ .operation → ¬ KeepsOwn desk tables n texts →
         OriginWith snap desk ages tables moved n sql [] (.script ns [(n.name, n.name)])
   | only {texts stmt} : queryOnly n = false → n.kind.computed = false → n.incremental = none → jobsOf n [] .create = .ok texts →
-      (tableScript n (startOf n moved tables) texts).Gives desk [⟨n.name, false, stmt, none⟩] → n.kind ≠ .operation →
+      (tableScript n (startOf n moved tables) texts).Gives desk [⟨n.name, false, stmt, none⟩] → n.kind ≠ .operation → ¬ KeepsOwn desk tables n texts →
         OriginWith snap desk ages tables moved n sql [] (.single false stmt)
   | update {inc creation c s own columns texts u refresh rebuild} : n.incremental = some inc → jobsOf n [] .create = .ok creation →
       (createScript n (startOf n moved tables) creation).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true → jobsOf n columns .incremental = .ok texts →
@@ -426,7 +522,7 @@ inductive OriginWith (snap : Bool) (desk : String → Desk) (ages tables : List 
       GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
       operationPlaced ages n tables s.fading ((startOf n moved tables).names.has.lookup ·) (cs ++ s.lastChecks (n.lateOn ws)) = true →
       (t.kept (operationOuts n ws)).lookup n.name = ownName? n → (desk "create").follows (.start n.name none (aroundTables n tables)) texts = true →
-      (∀ w ∈ GoogleSql.Tree.Script.outside [] cs, some w = ownName? n ∨ w ∈ ws) → OriginWith snap desk ages tables moved n sql s.fading (.script ns (t.kept (operationOuts n ws)))
+      (∀ w ∈ GoogleSql.Tree.Script.outside [] cs, some w = ownName? n ∨ w ∈ ws) → ¬ MeetsOld n cs → OriginWith snap desk ages tables moved n sql s.fading (.script ns (t.kept (operationOuts n ws)))
   | keeps {texts fading c s own u s'} : queryOnly n = false → n.kind.computed = false → (n.kind = .operation ∧ (∃ cs s0, Jobs (desk "create") 0 (.start n.name none (startOf n moved tables).there) texts cs s0 ∧ fading = s0.fading) ∨ fading = []) → n.incremental = none → jobsOf n [] .create = .ok texts →
       (createScript (fadingNode fading n) (startOf n moved tables) texts).Ends desk c s → s.table? n.name = some own → madeAs n.name own c = true →
       (updateScript (fadingNode fading n) (startOf n moved tables) own texts).Ends desk u s' → (∀ t ∈ s.fading ++ s'.fading, t ∈ fading) → KeepsOwn desk tables n texts →
@@ -904,7 +1000,7 @@ theorem bind_ok_iff {α β : Type} {m : M α} {f : α → M β} {b : β} : (m >>
 theorem refreshScripts_ok {desk : String → Desk} {n : RawNode} {start : Start} {own : GoogleSql.Tree.ScopeTable} {creation columns : List String} {inc : Adapter.RawIncremental}
     {l : List Script} (h : refreshScripts desk n start own creation columns inc = .ok l) :
     (inc.fullRefresh ≠ .allowed ∧ l = []) ∨ (inc.fullRefresh = .allowed ∧ ∃ ts split, jobsOf n columns .refresh = .ok ts ∧
-      (desk (if ts = creation then "create" else "refresh")).parts n start.there .refresh ts = .ok split ∧
+      (desk (if ts = creation then "create" else "refresh")).parts n start.there ts = .ok split ∧
       l = if split then [freshScript n start own creation ts, rebuildScript n start own ts] else [refreshScript n start own creation ts]) := by
   unfold refreshScripts at h
   split at h
@@ -916,29 +1012,77 @@ theorem refreshScripts_ok {desk : String → Desk} {n : RawNode} {start : Start}
   · rename_i ha
     cases h; exact .inl ⟨ha, rfl⟩
 
-theorem Desk.parts_ok {t : Desk} {n : RawNode} {there : GoogleSql.Tree.Surroundings} {path : Adapter.RunPath} {texts : List String} {b : Bool} {cs s ex}
-    (h : t.parts n there path texts = .ok b) (hj : t.jobs 0 (.start n.name none there) texts = .ok (.read cs s ex)) : b = (!opensWith n path && keepsFirst n cs) := by
-  unfold Desk.parts at h
-  split at h
-  · rename_i ho; cases h; simp [ho]
-  · rename_i ho
-    rw [hj] at h
-    cases h; simp [ho]
+theorem answered_unique {ds : Descriptors} {rs : List Response} {r : Request} {m m' : Proto.Msg} (h : Answered ds rs r m) (h' : Answered ds rs r m') : m = m' := by
+  obtain ⟨a, b, h1, h2, h3⟩ := h
+  obtain ⟨a', b', h1', h2', h3'⟩ := h'
+  cases h1.symm.trans h1'
+  cases h2.symm.trans h2'
+  cases h3.symm.trans h3'
+  rfl
 
-theorem Desk.parts_true {t : Desk} {n : RawNode} {there : GoogleSql.Tree.Surroundings} {path : Adapter.RunPath} {texts : List String}
-    (h : t.parts n there path texts = .ok true) : opensWith n path = false ∧ ∃ cs s, Jobs t 0 (.start n.name none there) texts cs s ∧ keepsFirst n cs = true := by
+theorem Items.unique {t : Desk} {j k : Nat} {s : GoogleSql.Tree.Scope} {its cs s'} (h : Items t j k s its cs s') : ∀ {cs2 s2}, Items t j k s its cs2 s2 → s' = s2 := by
+  induction h with
+  | nil => intro _ _ h; cases h; rfl
+  | cons h1 h2 h3 _ ih =>
+    intro _ _ h
+    cases h with
+    | cons a1 a2 a3 a4 =>
+      cases h1.symm.trans a1
+      cases answered_unique h2 a2
+      cases h3.symm.trans a3
+      exact ih a4
+
+theorem Jobs.unique {t : Desk} {j : Nat} {s : GoogleSql.Tree.Scope} {texts cs s'} (h : Jobs t j s texts cs s') : ∀ {cs2 s2}, Jobs t j s texts cs2 s2 → cs = cs2 ∧ s' = s2 := by
+  have items : ∀ {j k s its cs s'}, Items t j k s its cs s' → ∀ {cs2 s2}, Items t j k s its cs2 s2 → cs = cs2 := by
+    intro j k s its cs s' h
+    induction h with
+    | nil => intro _ _ h; cases h; rfl
+    | cons h1 h2 h3 _ ih =>
+      intro _ _ h
+      cases h with
+      | cons a1 a2 a3 a4 =>
+        cases h1.symm.trans a1
+        cases answered_unique h2 a2
+        cases h3.symm.trans a3
+        rw [ih a4]
+  induction h with
+  | nil => intro _ _ h; cases h; exact ⟨rfl, rfl⟩
+  | cons h1 h2 h3 h4 _ ih =>
+    intro _ _ h
+    cases h with
+    | cons a1 a2 a3 a4 a5 =>
+      cases h1.symm.trans a1
+      cases answered_unique h2 a2
+      cases h3.symm.trans a3
+      cases h4.unique a4
+      obtain ⟨e1, e2⟩ := ih a5
+      exact ⟨by rw [items h4 a4, e1], e2⟩
+
+theorem Script.read_same {w : Script} {desk : String → Desk} {ns s ex} (h : w.read desk sha = .ok (.inr (ns, s, ex))) :
+    ∃ cs ex', (desk w.path).jobs 0 w.before w.texts = .ok (.read cs s ex') := by
+  unfold Script.read at h
+  obtain ⟨a, h1, h⟩ := bind_ok h
+  cases a with
+  | wait => cases h
+  | read cs s1 ex1 =>
+    refine ⟨cs, ex1, ?_⟩
+    dsimp only at h
+    repeat' split at h
+    all_goals first | (cases h; exact h1) | exact absurd h stopReasons_ne | cases h
+
+theorem Desk.parts_ok {t : Desk} {n : RawNode} {there : GoogleSql.Tree.Surroundings} {texts : List String} {b : Bool} {cs s ex}
+    (h : t.parts n there texts = .ok b) (hj : t.jobs 0 (.start n.name none there) texts = .ok (.read cs s ex)) : b = true ↔ FindsOld n.name cs := by
   unfold Desk.parts at h
+  rw [hj] at h
+  cases h; exact keepsFirst_iff
+
+theorem Desk.parts_true {t : Desk} {n : RawNode} {there : GoogleSql.Tree.Surroundings} {texts : List String}
+    (h : t.parts n there texts = .ok true) : ∃ cs s, Jobs t 0 (.start n.name none there) texts cs s ∧ FindsOld n.name cs := by
+  unfold Desk.parts at h
+  obtain ⟨a, h1, h⟩ := bind_ok h
   split at h
   · cases h
-  · rename_i ho
-    obtain ⟨a, h1, h⟩ := bind_ok h
-    split at h
-    · cases h
-    · exact ⟨by simpa using ho, _, _, Desk.jobs_ok h1, Except.ok.inj h⟩
-
-theorem parted_plain {n : RawNode} {path : Adapter.RunPath} {cs : List GoogleSql.Tree.Command} (hk : n.kind ≠ .operation) (hv : n.kind.computed = false) :
-    parted n path cs = (!opensWith n path && keepsFirst n cs) := by
-  simp [parted, hk, hv]
+  · exact ⟨_, _, Desk.jobs_ok h1, keepsFirst_iff.1 (Except.ok.inj h)⟩
 
 /-- What was read of an update and of its full refresh, script by script. -/
 theorem read_scripts {desk : String → Desk} {u : Script} {l : List Script} {read : List (List Request ⊕ List GoogleSql.Tree.Node × GoogleSql.Tree.Scope × List Exchange)}
@@ -997,12 +1141,15 @@ theorem updateStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {mov
           obtain ⟨e1, e2, e3, ⟨e4, e8⟩, e5, e6, e7⟩ := scripted_done h
           obtain ⟨o1, o2, o3⟩ := origin (e4 ▸ ownColumns_of (by simpa [GoogleSql.Tree.Stage.every, GoogleSql.Tree.everyCase] using e7)) e6 e4 e8 (by
             cases e
-            rcases refreshScripts_ok h3 with ⟨ha, rfl⟩ | ⟨ha, ts, split, h8, -, rfl⟩
+            rcases refreshScripts_ok h3 with ⟨ha, rfl⟩ | ⟨ha, ts, split, h8, h11, rfl⟩
             · cases h6
             · cases split
               · obtain ⟨_, _, e, h9, -⟩ := read_scripts h6
                 cases e
-                exact .update hi hc (Script.read_ends h1) ho hm h2 (Script.read_gives h5) rfl (fun _ e => by cases e; exact ⟨ha, ts, h8, Script.read_gives h9⟩) (fun _ => rfl) nofun
+                obtain ⟨_, _, k1⟩ := Script.read_same h9
+                exact .update hi hc (Script.read_ends h1) ho hm h2 (Script.read_gives h5) rfl (fun _ e => by
+                  cases e
+                  exact ⟨ha, ts, h8, Script.read_gives h9, fun ⟨_, _, k2, k3⟩ => nomatch (Desk.parts_ok h11 k1).2 ((k2.unique (Desk.jobs_ok k1)).1 ▸ k3)⟩) (fun _ => rfl) nofun
               · obtain ⟨_, _, e, -, h7⟩ := read_scripts h6
                 cases e
                 obtain ⟨_, _, e, -⟩ := read_scripts h7; cases e)
@@ -1156,9 +1303,10 @@ theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
           split at h
           · split at h
             · cases h
-            · exact keptStep_done hq (by rw [hv]; rfl) (.inl ⟨hv, _, _, Desk.jobs_ok h1, rfl⟩) hi hc ⟨_, _, Desk.jobs_ok h1, by unfold parted; rw [ite_eq_left hv]; exact hw⟩ h
+            · exact keptStep_done hq (by rw [hv]; rfl) (.inl ⟨hv, _, _, Desk.jobs_ok h1, rfl⟩) hi hc ⟨_, _, Desk.jobs_ok h1, parted_iff.1 (by unfold parted; rw [ite_eq_left hv]; exact hw)⟩ h
           · cases h
-        · split at h
+        · rename_i hw
+          split at h
           · exact absurd h stopReasons_ne
           · rename_i h2
             split at h
@@ -1171,16 +1319,16 @@ theorem operationStep_done {desk : String → Desk} {D : GoogleSql.Tree.Decls} {
               obtain ⟨e1, e2, e3, ⟨e4, e8⟩, e5, e6, e7⟩ := operated_done h
               refine ⟨e1, e2, e3, ?_, e5, e4 ▸ e7, e6 ▸ .other hq fun h => by rw [hv] at h; cases h⟩
               rw [e4, e8]
-              exact .operation hq hv hi hc (Desk.jobs_ok h1) h2 (by simpa using h4) (leftFault_none h3) (by simp only [Bool.not_eq_true', Bool.not_eq_false] at hb; exact hb) fun w hw =>
-                (Decidable.em (some w = ownName? x.node)).imp_right fun e => List.mem_filter.2 ⟨hw, by simpa using e⟩
+              exact .operation hq hv hi hc (Desk.jobs_ok h1) h2 (by simpa using h4) (leftFault_none h3) (by simp only [Bool.not_eq_true', Bool.not_eq_false] at hb; exact hb) (fun w hw =>
+                (Decidable.em (some w = ownName? x.node)).imp_right fun e => List.mem_filter.2 ⟨hw, by simpa using e⟩) (not_meetsOld.1 (by unfold parted; rw [ite_eq_left hv]; simpa using hw))
 
 theorem tableStage_origin {snap : Bool} {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {texts ns}
     (hq : queryOnly n = false) (hk : n.kind.computed = false) (hi : n.incremental = none) (hj : jobsOf n [] .create = .ok texts)
-    (hg : (tableScript n (startOf n moved tables) texts).Gives desk ns) (ho : n.kind ≠ .operation) :
+    (hg : (tableScript n (startOf n moved tables) texts).Gives desk ns) (ho : n.kind ≠ .operation) (hm : ¬ KeepsOwn desk tables n texts) :
     OriginWith snap desk ages tables moved n sql [] (tableStage n tables ns) := by
   rcases tableStage_cases n tables ns with e | ⟨s, rfl, e⟩ <;> rw [e]
-  · exact .script hq hk hi hj hg ho
-  · exact .only hq hk hi hj hg ho
+  · exact .script hq hk hi hj hg ho hm
+  · exact .only hq hk hi hj hg ho hm
 
 theorem scriptStep_done {ds : Descriptors} {rs : List Response} {cs : List ContractDecl} {a : Around} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
     {x : Mentioned} {d : Done} {cols ex} (hq : queryOnly x.node = false) (h : scriptStep sha ds rs cs a D moved tables x = .ok (.done d cols ex)) :
@@ -1208,14 +1356,17 @@ theorem scriptStep_done {ds : Descriptors} {rs : List Response} {cs : List Contr
         split at h
         · rename_i hs
           subst hs
-          obtain ⟨k1, _, _, k2, k3⟩ := Desk.parts_true h0
-          exact keptStep_done hq (by simpa using hv) (.inr rfl) hi hc ⟨_, _, k2, by rw [parted_plain (by simpa using ho) (by simpa using hv), k1, k3]; rfl⟩ h
+          obtain ⟨_, _, k2, k3⟩ := Desk.parts_true h0
+          exact keptStep_done hq (by simpa using hv) (.inr rfl) hi hc ⟨_, _, k2, by simpa using hv, fun e => absurd e (by simpa using ho), k3⟩ h
+        rename_i hs
         obtain ⟨a, h1, h⟩ := bind_ok h
         split at h
         · cases h
         · obtain ⟨_, -, h⟩ := bind_ok h
           obtain ⟨e1, e2, e3, ⟨e4, e8⟩, e5, e6, e7⟩ := scripted_done h
-          refine ⟨e1, e2, e3, e4 ▸ e8 ▸ tableStage_origin hq (by simpa using hv) hi hc (Script.read_gives h1) (by simpa using ho), e5, ?_, e6 ▸ .other hq fun h => absurd h (by simpa using hv)⟩
+          refine ⟨e1, e2, e3, e4 ▸ e8 ▸ tableStage_origin hq (by simpa using hv) hi hc (Script.read_gives h1) (by simpa using ho) (fun ⟨_, _, k2, _, _, k3⟩ => by
+            obtain ⟨_, _, k1⟩ := Script.read_same h1
+            exact hs ((Desk.parts_ok h0 k1).2 ((k2.unique (Desk.jobs_ok k1)).1 ▸ k3))), e5, ?_, e6 ▸ .other hq fun h => absurd h (by simpa using hv)⟩
           rw [e4]
           refine ownColumns_of ?_
           simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at e7
@@ -2947,6 +3098,66 @@ theorem step_origin : ∃ rep ds cs, i.reading.report = some rep ∧
   obtain ⟨raw, a1, snap, a0, a2, a3, -, -, -, sql, tables, a4, ⟨aw, a5⟩, -, a6, -⟩ := hn n hn'
   exact ⟨raw, a1, a2, snap, a0, a3, sql, tables, a4, fun t ht => a6 _ (List.mem_map_of_mem ht), aw, a5⟩
 
+/-- **Wherever a run may meet the rows of the last one, that run is verified.** Whether it may is said of the statements alone (`FindsOld`), and not with what the conversion decides by.
+
+題名: 文の並びの実行が、前の実行の残した行を見つけうるノードでは、渡された変換が、テーブルが在るときの処理を別に持つ
+
+前の実行の残した行を見つけうるのは、ノードのテーブルを作るか、行を変えるか、消す最初の文が、`CREATE TABLE IF NOT EXISTS` のときである（`FindsOld`、`MeetsOld`）。毎回同じ文を送るノードでは、更新の処理が、全件更新の許された増分更新のノードでは、
+テーブルが在るときの全件更新の処理が、それにあたる。逆に、別に持つのは、そのときに限る。1 つの問い合わせだけを送るノードには、前の文が無いので、述べることは無い。
+
+述べていないこと: ほかの文で始まる並びが、前の実行の行を読まないこと。それは、テーブルが在るかどうかを知らずに読む文が、自分のテーブルの前の内容を読めないこと（`step_there`）による。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `rep` — 成果物の読み取りの報告
+* `ds` — 記述子
+* `cs` — 渡された契約の全体
+* `n` — 変換したノード
+* `raw` — 成果物から読み取った、同じ名前のノード
+* `tables` — 解析のときに宣言した、依存先のテーブル
+* `c`、`u`、`refresh`、`rebuild` — 作成、更新、全件更新、テーブルが在るときの別の全件更新の、文の並び
+* `creation`、`again` — 作成と、全件更新で送るジョブの文字列
+* `xs`、`s` — 作成で送る文の並びと、その最後の文の後に見えるもの
+* `own` — 作成の後のテーブル -/
+theorem step_meets_old : ∃ rep ds cs, i.reading.report = some rep ∧
+    Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ contractsOf sha i = .ok cs ∧
+    ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ (queryOnly raw = false → ∃ tables,
+      (raw.kind.computed = false → raw.incremental = none → ∃ creation, jobsOf raw [] .create = .ok creation ∧
+        (KeepsOwn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables raw creation ↔ ∃ c u, n.source = .update c u none none)) ∧
+      ∀ inc, raw.incremental = some inc → ∃ c u refresh rebuild creation xs s own, n.source = .update c u refresh rebuild ∧ jobsOf raw [] .create = .ok creation ∧
+        Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "create") 0 (.start raw.name none (aroundTables raw tables)) creation xs s ∧ s.table? raw.name = some own ∧
+        (inc.fullRefresh = .allowed → ∃ again, jobsOf raw (own.cols.map (·.1)) .refresh = .ok again ∧
+          (MakesFirst (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw creation again ↔ rebuild.isSome = true))) := by
+  obtain ⟨rep, ds, cs, -, h2, h3, h4, hn⟩ := node_facts h
+  refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
+  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, -, ⟨-, a5⟩, -⟩ := hn n hn'
+  refine ⟨raw, a1, a2, fun hq => ⟨tables, fun hk hi => ?_, fun inc hi => ?_⟩⟩ <;> generalize n.source = s at a5 ⊢ <;> obtain ⟨_, a5⟩ := a5
+  · cases a5 with
+    | query hq' => exact nomatch hq.symm.trans hq'
+    | view _ hv => exact nomatch hk.symm.trans hv
+    | script _ _ _ hc _ _ hm | only _ _ _ hc _ _ hm => exact ⟨_, hc, fun k => absurd k hm, fun ⟨_, _, e⟩ => nomatch e⟩
+    | operation _ _ _ hc hj _ _ _ _ _ hm =>
+      exact ⟨_, hc, fun ⟨_, _, k1, k2⟩ => absurd ((k1.unique hj).1 ▸ k2) hm, fun ⟨_, _, e⟩ => nomatch e⟩
+    | update hi' => exact nomatch hi.symm.trans hi'
+    | keeps _ _ _ _ hc _ _ _ _ _ hw => exact ⟨_, hc, fun _ => ⟨_, _, rfl⟩, fun _ => hw⟩
+  · cases a5 with
+    | query hq' => exact nomatch hq.symm.trans hq'
+    | view _ _ hi' | script _ _ hi' | only _ _ hi' | operation _ _ hi' | keeps _ _ _ hi' => exact nomatch hi.symm.trans hi'
+    | @update _ _ _ _ _ _ _ _ refresh rebuild hi' hj hends ho _ _ _ hcols hr hall _ =>
+      cases hi.symm.trans hi'
+      subst hcols
+      obtain ⟨_, _, hends, -⟩ := hends
+      refine ⟨_, _, _, _, _, _, _, _, rfl, hj, hends, ho, fun ha => ?_⟩
+      obtain ⟨r, hr'⟩ := Option.isSome_iff_exists.1 (hall ha)
+      obtain ⟨-, ts, h8, hg⟩ := hr r hr'
+      refine ⟨ts, h8, ?_⟩
+      cases rebuild with
+      | none => exact ⟨fun k => absurd k hg.2, nofun⟩
+      | some w => exact ⟨fun _ => rfl, fun _ => hg.2.2⟩
+
 /-- **No declared expiration is lost.**
 
 題名: 行が期限で消えると宣言されたテーブルを読むか作る文には、どのノードでも、その期限か、どの行も消えうるという期限が書き加えられている
@@ -3198,7 +3409,7 @@ theorem step_update_shape : ∃ rep ds cs, i.reading.report = some rep ∧
     · obtain ⟨-, ts, h8, hg⟩ := hr r e
       cases rebuild with
       | none =>
-        obtain ⟨s3, hg⟩ := hg
+        obtain ⟨⟨s3, hg⟩, -⟩ := hg
         have hl := hg.limits rfl
         exact ⟨ts, s3, h8, hg, hl, nofun⟩
       | some w =>
@@ -3526,7 +3737,7 @@ theorem step_names_written : ∃ rep ds cs, i.reading.report = some rep ∧ Desc
       obtain ⟨-, ts, h8, hg⟩ := hr r hr'
       cases rebuild with
       | none =>
-        obtain ⟨_, _, _, hg, -⟩ := hg
+        obtain ⟨⟨_, _, _, hg, -⟩, -⟩ := hg
         exact ⟨ts, _, by simpa only [reduceCtorEq, ↓reduceIte] using h8, hg.asWritten⟩
       | some w =>
         obtain ⟨⟨_, _, _, hg, -⟩, -⟩ := hg

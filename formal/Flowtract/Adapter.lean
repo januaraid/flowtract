@@ -144,7 +144,8 @@ structure RawIncremental where
   the full-refresh flag, so for a dbt model whose full refresh is allowed this is the
   compiled code of the same node in the compile result made with `--full-refresh` — kept
   as written also when it equals the creation query (that an equal query needs no proof of
-  its own is `Verify.Program.goals_without_refresh`). A dbt model that is never rebuilt
+  its own is `Verify.Program.goals_without_refresh`, except for a table that is there where a
+  statement before the query makes it with CREATE TABLE IF NOT EXISTS). A dbt model that is never rebuilt
   (`full_refresh: false`) has `none`. Without that compile result a dbt model whose full
   refresh is allowed is not read as an incremental node at all
   (`Flowtract.Adapter.Dbt.nodeKind`).

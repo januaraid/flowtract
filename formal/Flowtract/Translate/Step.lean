@@ -1400,26 +1400,24 @@ def opensWith (n : RawNode) (path : Adapter.RunPath) : Bool := match (n.runs.on 
   | _ => false
 
 /-- **Where a run that makes the table anew may find the rows of the last one.** A statement before the query makes the table of the node with CREATE TABLE IF NOT EXISTS. What the later statements read then
-depends on whether the table is there, so the same statements are read for both cases. Any other first statement on the table leaves nothing of an earlier run, or is refused.
+depends on whether the table is there, so the same statements are read for both cases. Any other first statement on the table leaves nothing of an earlier run, or is refused. `parted_iff` says when it is so, in the words of the statements.
 
-意味: ノード `n` が、実行の種類 `path` で送る文の並び `cs` を、テーブルが前に無いときと在るときとに分けて読むこと。操作では `keepsOwn`。行を書くほかのノードでは、クエリの前の文が、自分のテーブルを、
-まず `CREATE TABLE IF NOT EXISTS` で作ること。ビューでは、分けない。 -/
-def parted (n : RawNode) (path : Adapter.RunPath) (cs : List GoogleSql.Tree.Command) : Bool :=
-  if n.kind = .operation then keepsOwn n cs else !n.kind.computed && !opensWith n path && keepsFirst n cs
+意味: ノード `n` が送る文の並び `cs` を、テーブルが前に無いときと在るときとに分けて読むこと。操作では `keepsOwn`。行を書くほかのノードでは、文が、自分のテーブルを、まず `CREATE TABLE IF NOT EXISTS` で作ること。ビューでは、分けない。 -/
+def parted (n : RawNode) (cs : List GoogleSql.Tree.Command) : Bool :=
+  if n.kind = .operation then keepsOwn n cs else !n.kind.computed && keepsFirst n cs
 
-/-- 意味: 操作でもビューでもないノード `n` が、実行の種類 `path` で送る文字列 `texts` を、分けて読むかどうか（`parted`）。答えがまだ足りなければ、偽。そのときは、文を読むところが、要る要求を出す。 -/
-def Desk.parts (t : Desk) (n : RawNode) (there : GoogleSql.Tree.Surroundings) (path : Adapter.RunPath) (texts : List String) : M Bool :=
-  if opensWith n path then .ok false else do
-    match ← t.jobs 0 (.start n.name none there) texts with
-    | .wait _ => .ok false
-    | .read cs _ _ => .ok (keepsFirst n cs)
+/-- 意味: 操作でもビューでもないノード `n` が送る文字列 `texts` を、分けて読むかどうか（`parted`）。答えがまだ足りなければ、偽。そのときは、文を読むところが、要る要求を出す。 -/
+def Desk.parts (t : Desk) (n : RawNode) (there : GoogleSql.Tree.Surroundings) (texts : List String) : M Bool := do
+  match ← t.jobs 0 (.start n.name none there) texts with
+  | .wait _ => .ok false
+  | .read cs _ _ => .ok (keepsFirst n cs)
 
 /-- 意味: 全件更新のスクリプト。宣言が許さなければ、無い。テーブルが前に在るかどうかで読むものが変わりうるなら（`parted`）、無いときのものと、在るときのもの。 -/
 def refreshScripts (desk : String → Desk) (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (creation columns : List String) (inc : Adapter.RawIncremental) :
     M (List Script) :=
   if inc.fullRefresh = .allowed then do
     let ts ← jobsOf n columns .refresh
-    if ← (desk (if ts = creation then "create" else "refresh")).parts n start.there .refresh ts then .ok [freshScript n start own creation ts, rebuildScript n start own ts]
+    if ← (desk (if ts = creation then "create" else "refresh")).parts n start.there ts then .ok [freshScript n start own creation ts, rebuildScript n start own ts]
     else .ok [refreshScript n start own creation ts]
   else .ok []
 
@@ -1871,7 +1869,7 @@ def scriptStep (sha : ByteArray → String) (ds : Descriptors) (responses : List
   | none =>
     if n.kind == .operation then operationStep sha desk D moved a tables x start creation
     else if n.kind.computed then viewStep sha desk D moved tables x start
-    else if ← (desk "create").parts n start.there .create creation then keptStep sha desk D moved tables x start creation []
+    else if ← (desk "create").parts n start.there creation then keptStep sha desk D moved tables x start creation []
     else
       match ← (tableScript n start creation).read desk sha with
       | .inl rs => .ok (.wait rs)

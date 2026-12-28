@@ -84,8 +84,18 @@ reading_phrase pcRebuildScript (n : Adapter.RawNode) (s : Translate.Start) (own 
 reading_phrase pcRenews (d : String → Translate.Desk) (n : Adapter.RawNode) (s : Translate.Start) (own : Tree.ScopeTable) (created ts : List String) (r : List Tree.Node) (w : Option (List Tree.Node)) :
     "{n}の全件更新のジョブの文字列{ts}を読んだものが、文の並び{r}と、テーブルが在るときの別の文の並び{w}である（読み取りの材料：{d}、前もって分かっていること：{s}、作成の後のテーブル：{own}、作成のときのジョブの文字列：{created}）"
   note "別の文の並びが値なしなら、テーブルが在っても無くても、はじめの並びを実行する。" := Translate.Renews d n s own created ts r w
-reading_phrase pcParted (n : Adapter.RawNode) (p : Adapter.RunPath) (cs : List Tree.Command) : "{n}が実行の種類{p}で送る文{cs}を、テーブルが実行の前に無いときと在るときに分けて読むかどうか"
-  note "自分のテーブルを、まず CREATE TABLE IF NOT EXISTS で作るとき。" := Translate.parted n p cs
+reading_phrase pcParted (n : Adapter.RawNode) (cs : List Tree.Command) : "{n}の送る文{cs}を、テーブルが実行の前に無いときと在るときに分けて読むかどうか"
+  note "自分のテーブルを、まず CREATE TABLE IF NOT EXISTS で作るとき。" := Translate.parted n cs
+reading_phrase pcTouches (t : String) (c : Tree.Command) : "文{c}が、テンポラリでないテーブル{t}を作るか、行を変えるか、消す" := Translate.Touches t c
+reading_phrase pcMakesIfAbsent (t : String) (c : Tree.Command) : "文{c}が、テンポラリでないテーブル{t}を作るCREATE TABLE IF NOT EXISTSである" := Translate.MakesIfAbsent t c
+reading_phrase pcFindsOld (t : String) (cs : List Tree.Command) : "文の並び{cs}の実行が、テーブル{t}に前の実行の残した行を見つけうる"
+  note "テーブルを作るか、行を変えるか、消す最初の文が、CREATE TABLE IF NOT EXISTS であること。" := Translate.FindsOld t cs
+reading_phrase pcMeetsOld (n : Adapter.RawNode) (cs : List Tree.Command) : "文の並び{cs}の実行が、{n}のテーブルに前の実行の残した行を見つけうる"
+  note "ビューと、出力を宣言していない操作には、残る行が無い。" := Translate.MeetsOld n cs
+reading_phrase pcKeepsOwn (d : String → Translate.Desk) (ts : List Schema.Table) (n : Adapter.RawNode) (created : List String) :
+    "{n}の作成のジョブの文字列{created}の実行が、このノードのテーブルに前の実行の残した行を見つけうる（読み取りの材料：{d}、依存先のテーブル：{ts}）" := Translate.KeepsOwn d ts n created
+reading_phrase pcMakesFirst (d : String → Translate.Desk) (o : Tree.Surroundings) (n : Adapter.RawNode) (created ts : List String) :
+    "{n}の全件更新のジョブの文字列{ts}の実行が、このノードのテーブルに前の実行の残した行を見つけうる（読み取りの材料：{d}、前からあるほかのテーブル：{o}、作成のときのジョブの文字列：{created}）" := Translate.MakesFirst d o n created ts
 reading_phrase pcKeepsFirst (n : Adapter.RawNode) (cs : List Tree.Command) : "文{cs}のうち、{n}のテーブルを作るか、変えるか、消す最初のものが、CREATE TABLE IF NOT EXISTS であるかどうか" := Translate.keepsFirst n cs
 reading_phrase pcOpensWith (n : Adapter.RawNode) (p : Adapter.RunPath) : "{n}が実行の種類{p}で最初に送るのが、ツールの文であるかどうか" := Translate.opensWith n p
 reading_noun pcStart : "スクリプトの前に分かっていること" note "依存先の名前と、文が書いてよい、対象のほかの、前からあるテーブル。" := Translate.Start

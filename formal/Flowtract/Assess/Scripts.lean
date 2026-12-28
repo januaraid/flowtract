@@ -331,26 +331,21 @@ theorem namesFree_of {names names' columns : List String} {n : Adapter.RawNode} 
     · simp only [hn]
       exact h
 
-theorem parts_more {t : Desk} {rs' : List Response} {n : Adapter.RawNode} {there : GoogleSql.Tree.Surroundings} {path : Adapter.RunPath} {texts : List String} {b : Bool} {cs s ex}
-    (hr : More t.responses rs') (h : t.parts n there path texts = .ok b) (hj : t.jobs 0 (.start n.name none there) texts = .ok (.read cs s ex)) :
-    Desk.parts { t with responses := rs' } n there path texts = .ok b := by
+theorem parts_more {t : Desk} {rs' : List Response} {n : Adapter.RawNode} {there : GoogleSql.Tree.Surroundings} {texts : List String} {b : Bool} {cs s ex}
+    (hr : More t.responses rs') (h : t.parts n there texts = .ok b) (hj : t.jobs 0 (.start n.name none there) texts = .ok (.read cs s ex)) :
+    Desk.parts { t with responses := rs' } n there texts = .ok b := by
   unfold Desk.parts at h ⊢
-  split at h
-  · rename_i ho; rw [ite_eq_left ho]; exact h
-  · rename_i ho
-    rw [ite_eq_right ho, jobs_more hr hj]
-    rwa [hj] at h
+  rw [jobs_more hr hj]
+  rwa [hj] at h
 
-theorem parts_true_more {t : Desk} {rs' : List Response} {n : Adapter.RawNode} {there : GoogleSql.Tree.Surroundings} {path : Adapter.RunPath} {texts : List String}
-    (hr : More t.responses rs') (h : t.parts n there path texts = .ok true) : Desk.parts { t with responses := rs' } n there path texts = .ok true := by
+theorem parts_true_more {t : Desk} {rs' : List Response} {n : Adapter.RawNode} {there : GoogleSql.Tree.Surroundings} {texts : List String}
+    (hr : More t.responses rs') (h : t.parts n there texts = .ok true) : Desk.parts { t with responses := rs' } n there texts = .ok true := by
   have h0 := h
   unfold Desk.parts at h0
-  split at h0
-  · cases h0
-  · obtain ⟨a, h1, h2⟩ := bind_ok h0
-    split at h2
-    · cases h2
-    · exact parts_more hr h h1
+  obtain ⟨a, h1, h2⟩ := bind_ok h0
+  split at h2
+  · cases h2
+  · exact parts_more hr h h1
 
 theorem refreshScripts_more {n : Adapter.RawNode} {start : Start} {own : GoogleSql.Tree.ScopeTable} {creation columns : List String} {inc : Adapter.RawIncremental}
     {l : List Script} {read} (hk : Desks desk desk' rs') (h : refreshScripts desk n start own creation columns inc = .ok l) (he : l.mapM (·.read desk sha) = .ok read)

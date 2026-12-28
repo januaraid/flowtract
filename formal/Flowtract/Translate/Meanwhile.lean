@@ -250,7 +250,7 @@ inductive Meanwhile (desk : String → Desk) (ages tables : List Schema.Table) (
       GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t) →
       source = .script ns (t.kept (operationOuts n ws)) → NamesOf ms (cs ++ s.lastChecks (n.lateOn ws)) xs → (∀ x ∈ xs, x.changes = none ∧ x.also = []) →
       (∀ x ∈ (cs ++ s.lastChecks (n.lateOn ws)).flatMap (·.writes) ++ s.fading, operationAge ages n s.fading x ≠ .never → (startOf n moved tables).names.has.lookup x ≠ some true ∧
-        ((startOf n moved tables).names.has.lookup x = some false ∨ (fadingIn tables x).isSome = true ∨ GoogleSql.Tree.unseen x (cs ++ s.lastChecks (n.lateOn ws)) = true)) →
+        ((startOf n moved tables).names.has.lookup x = some false ∨ (fadingIn tables x).isSome = true ∨ GoogleSql.Tree.unseen x (cs ++ s.lastChecks (n.lateOn ws)) = true)) → ¬ MeetsOld n cs →
       Meanwhile desk ages tables moved n source b D (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) ms)
         fun E => .script (startOf n moved tables).names (t.kept (operationOuts n ws)) fun S r =>
           GoogleSql.Tree.Script.Free D E.at ((startOf n moved tables).names.has.lookup ·) S (operationWear ages n tables s.fading S) [] (fun _ => none) xs r
@@ -496,7 +496,7 @@ theorem tables_length {others : List (String × String)} {start : GoogleSql.Tree
 theorem operation_meanwhile (hD : GoogleSql.Tree.Aging.Free D) {texts cs s ws ns ms t} (h1 : n.kind = .operation) (h2 : n.incremental = none) (h3 : jobsOf n [] .create = .ok texts)
     (h4 : Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s)
     (h5 : GoogleSql.Tree.Script.tables (ws.map fun w => (w, GoogleSql.Core.after w)) (startOf n moved tables).names n.name (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) = .ok (ns, ms, t))
-    (h6 : operationPlaced ages n tables s.fading ((startOf n moved tables).names.has.lookup ·) (cs ++ s.lastChecks (n.lateOn ws)) = true) (h7 : source = .script ns (t.kept (operationOuts n ws))) :
+    (h6 : operationPlaced ages n tables s.fading ((startOf n moved tables).names.has.lookup ·) (cs ++ s.lastChecks (n.lateOn ws)) = true) (h7 : source = .script ns (t.kept (operationOuts n ws))) (h8 : ¬ MeetsOld n cs) :
     ∃ q, Meanwhile desk ages tables moved n source b D (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) ms) q ∧
       ∀ E, (q E).Within (fun m => GoogleSql.Tree.meaning D (E.at m) m) (.script (startOf n moved tables).names (t.kept (operationOuts n ws)) (operationCommands ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws))) ms) := by
   simp only [operationPlaced, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, List.all_eq_true] at h6
@@ -505,7 +505,7 @@ theorem operation_meanwhile (hD : GoogleSql.Tree.Aging.Free D) {texts cs s ws ns
     rw [operationNames, List.mem_filter, List.mem_eraseDups]
   have loses : ∀ x, operationAge ages n s.fading x ≠ .never → (operationAge ages n s.fading x).loses = true := fun x hx => by simpa [Schema.Expiry.loses] using hx
   obtain ⟨xs, x1, x2, x3⟩ := GoogleSql.Tree.plan_free (fun _ => someWorld) (tables_length h5) (together_nodup (GoogleSql.Tree.tables_together h5)) p1 fun x hx => (p2 x hx).1.2
-  refine ⟨_, .operation h1 h2 h3 h4 h5 h7 x1 x2 fun x hx hl => ?_, fun E => ⟨rfl, rfl, fun S r hr => ?_⟩⟩
+  refine ⟨_, .operation h1 h2 h3 h4 h5 h7 x1 x2 (fun x hx hl => ?_) h8, fun E => ⟨rfl, rfl, fun S r hr => ?_⟩⟩
   · obtain ⟨⟨-, a⟩, b⟩ := p2 x ((mem x).2 ⟨hx, loses x hl⟩); exact ⟨a, or_assoc.1 b⟩
   · let A := operationWearing ages n tables s.fading (cs ++ s.lastChecks (n.lateOn ws)) S
     have hr : GoogleSql.Tree.Script.Free D E.at ((startOf n moved tables).names.has.lookup ·) S A [] (fun _ => none) xs r :=
@@ -601,7 +601,7 @@ theorem Sends.meanwhile (hD : GoogleSql.Tree.Aging.Free D) {w : Work} {snap : Bo
   | query hq h => exact ho.asked hD hq h
   | cached h => exact ⟨_, .cached h, fun _ => rfl⟩
   | script a b _ c d e f => exact script_meanwhile hD a b c d e f
-  | operation a b c d e f g => exact operation_meanwhile hD a b c d e f g
+  | operation a b c d e f g h => exact operation_meanwhile hD a b c d e f g h
 end
 
 /-! ## The whole closure -/

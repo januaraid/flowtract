@@ -1156,10 +1156,16 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
               let cols := own.cols.map (·.1)
               let there := GoogleSql.Tree.Scope.start n.name (some own) (Translate.aroundTables n tables)
               if n.incremental.isNone then
-                if Translate.parted n .create cs then unreadJob (desk "incremental") 0 there creation else none
+                if Translate.parted n cs then unreadJob (desk "incremental") 0 there creation else none
               else
-                ((unreadJob (desk "incremental") 0 there (texts cols .incremental)).or
-                  (unreadJob (desk "refresh") 0 start (texts cols .refresh))).or (unreadJob (desk "rebuild") 0 there (texts cols .refresh))
+                (unreadJob (desk "incremental") 0 there (texts cols .incremental)).or <|
+                  if n.incremental.any (·.fullRefresh = .allowed) then
+                    let again := texts cols .refresh
+                    let path := if again = creation then "create" else "refresh"
+                    (unreadJob (desk path) 0 start again).or <| match (desk path).parts n (Translate.aroundTables n tables) again with
+                      | .ok true => unreadJob (desk "rebuild") 0 there again
+                      | _ => none
+                  else none
           | _ => unreadJob (desk "create") 0 start creation
         let reasons := (refusedStatement D stop found).map (procedureMade p n ∘ readInFunction (D.contracts.map (·.callee.fn)) n ∘ writtenElsewhere n)
         .done ((parts.map fun q => { q with
@@ -1370,13 +1376,13 @@ def pausedAt (p : Project) (pool : Pool) (done : Std.HashMap String NodeReport) 
         | some own =>
           let cols := own.cols.map (·.1)
           let there := GoogleSql.Tree.Scope.start n.name (some own) (Translate.aroundTables n tables)
-          if n.incremental.isNone then if Translate.parted n .create cs then stop "incremental" there creation else []
+          if n.incremental.isNone then if Translate.parted n cs then stop "incremental" there creation else []
           else
             let again := texts cols .refresh
             stop "incremental" there (texts cols .incremental) ++
               if n.incremental.any (·.fullRefresh = .allowed) then
                 (if again = creation then [] else stop "refresh" start again) ++
-                  match (desk responses (if again = creation then "create" else "refresh")).parts n (Translate.aroundTables n tables) .refresh again with
+                  match (desk responses (if again = creation then "create" else "refresh")).parts n (Translate.aroundTables n tables) again with
                   | .ok true => stop "rebuild" there again
                   | _ => []
               else []

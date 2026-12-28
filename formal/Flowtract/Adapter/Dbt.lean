@@ -4044,7 +4044,8 @@ def sameBranches (m : Json) (inc : Option Json) : List String :=
 
 /-- 意味: 全件更新が許されている増分更新のモデルのうち、全件更新のコンパイル結果のコンパイル済み
 コードが、作成の状態のものと同じものの名前。全件更新の指定で分岐しないモデルではそうなる。こうした
-ノードでは、全件更新のための証明を別に書く必要が無い（`Verify.Program.goals_without_refresh`）。 -/
+ノードでは、全件更新のための証明を別に書く必要が無い（`Verify.Program.goals_without_refresh`）。フックが、モデルのテーブルをまず `CREATE TABLE IF NOT EXISTS` で作るときは、
+テーブルが在るときの全件更新についてだけ、別に要る。 -/
 def sameRefresh (m : Json) (fr : Option Json) : List String :=
   ((entries m "nodes").filter fun kv =>
     isIncrementalModel kv.2 && !neverRebuilt kv.2 && fr.isSome &&
