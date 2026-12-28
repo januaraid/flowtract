@@ -227,6 +227,26 @@ theorem head_at {xs : List (Nat × Col)} (h : ∀ x ∈ xs, x.2.type.sql?.isSome
     simp only [List.map_cons, List.zip_cons_cons, List.filter_cons, h x List.mem_cons_self, ite_true]
     exact congrArg _ (ih fun y hy => h y (List.mem_cons_of_mem _ hy))
 
+theorem Totals.reading {M : Meaning} (h : Totals M) (V : Values) : Totals (M.reading V) := by
+  have h1 : ∀ n, n = "GoogleSQL:$not" ∨ n = "GoogleSQL:$is_null" ∨ n = "GoogleSQL:$equal" → (Build.fn n).variable? = none ∧ definition V.defs (Build.fn n) = none := fun n hf => by
+    have h2 : (Build.fn n).variable? = none := by rcases hf with rfl | rfl | rfl <;> decide +kernel
+    exact ⟨h2, by unfold definition; rw [ite_eq_right]; rintro ⟨_, _, h3⟩; rcases hf with rfl | rfl | rfl <;> revert h3 <;> decide +kernel⟩
+  refine ⟨fun t v => ?_, fun t v => ?_, fun t a b => ?_⟩
+  · simp only [Meaning.reading, (h1 _ (.inl rfl)).1, (h1 _ (.inl rfl)).2]; exact h.not t v
+  · simp only [Meaning.reading, (h1 _ (.inr (.inl rfl))).1, (h1 _ (.inr (.inl rfl))).2]; exact h.null t v
+  · simp only [Meaning.reading, (h1 _ (.inr (.inr rfl))).1, (h1 _ (.inr (.inr rfl))).2]; exact h.equal t a b
+
+theorem Totals.define {M : Meaning} (h : Totals M) : ∀ ds : List (String × FunDef), Totals (M.define ds)
+  | [] => h
+  | _ :: ds => .reading (Totals.define h ds) _
+
+/-- 題名: 確かめに使う関数は、変数と一時関数を読めるようにした意味でも、いつも結果を持つ
+
+変数:
+* `M` — 関数の意味
+* `m` — 状態 -/
+theorem Totals.meaning {M : Meaning} (h : Totals M) (m : Memory) : Totals (m.meaning M) := .reading (h.define _) _
+
 variable {M : Meaning} {T : Tables} {O C : List ColId}
 
 theorem table_weighs {n : String} {b : Nat} {cols : List (String × Option Ty)} (h : Stocked T n cols) :

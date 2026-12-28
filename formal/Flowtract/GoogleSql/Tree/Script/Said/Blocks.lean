@@ -49,8 +49,8 @@ theorem gives_one {a : List Nat × Reading α} {u : Ty} {l : Core.Conv} {e : Exp
   obtain ⟨e', h2, h4⟩ := h
   obtain ⟨b, hb⟩ := h4.assign
   rw [hb] at h4
-  obtain ⟨c1, c2, c3⟩ := h4.computes h2.known
-  exact ⟨⟨timely_all (W := W.frozen S) ha.can, ha.sees, b, e', hb, c1, c2, c3, fun _ _ hM => h2.takes (hL _ _ hM)⟩, h2.reads (h4.reads ((hu ha.on).2.2 _ hb)), h2.known, h2.steady⟩
+  obtain ⟨c1, c2, c3⟩ := h4.computes h2.type
+  exact ⟨⟨timely_all (W := W.frozen S) ha.can, ha.sees, b, e', hb, c1, c2, c3, fun _ _ hM => h2.takes (hL _ _ hM)⟩, h2.reads (h4.reads ((hu ha.on).2.2 _ hb)), h2.type, h2.steady⟩
 
 /-! ## Blocks and handlers -/
 

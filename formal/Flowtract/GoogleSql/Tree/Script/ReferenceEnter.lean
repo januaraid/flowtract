@@ -130,8 +130,8 @@ theorem hands_given (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r)
   refine ⟨hn, ⟨hq, hy⟩, ht, b, hs, hbt, hbc, fun m s k M r hm hM hr => ?_⟩
   have hbl : b.cols.length = 1 := by simpa using congrArg List.length hbc
   have hbu : ∀ c ∈ b.cols, c.type = t := fun c hm => by simpa using (hbc ▸ List.mem_map_of_mem (f := fun c : Col => c.type) hm : c.type ∈ [t])
-  rcases takes_ok hm hS hv hP (hT k M hM) hr with ⟨w, rfl, h2⟩ | h2
-  · exact .inl ⟨[w], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil)⟩
+  rcases takes_ok hm hS hv hP (hT k M hM) hr with ⟨w, y, rfl, h2, h0⟩ | h2
+  · exact .inl ⟨[w], [y], rfl, hbl.symm, (hb _ _).1 _ (.cons h2 .nil), hbc ▸ restAll_one h0⟩
   · match hbs : b.cols, hbl with
     | [c], _ =>
       refine gives_refused hb (fun c hm => by rw [hbu c hm]; exact hq) (by simp [hbl]) (fun e he => ?_) (c := c) (e := e') (by simp [hbs]) (by rw [hbu c (by simp [hbs])]; exact h2) _

@@ -89,11 +89,11 @@ theorem converted {M : Meaning} {V : Values} {T : Tables} : ∀ {ls : List Lay} 
     xs.map (fun x : Var => (x.type, x.limit)) = ls.map (fun y => (y.type, Core.Conv.keep)) → Exprs.Ev (M.reading V) (.mk T []) .empty .empty (ls.map (·.written)) (.ok vs) →
     Each (fun (a : ((Ty × (Ty → Coercion)) × Value) × Var) => Converts M (a.1.1.2 a.2.type) a.1.1.1 a.2.type a.2.limit a.1.2) ((((ls.map (·.written)).map fun a => (a.type, a.coercion)).zip vs).zip xs) rs →
     (∃ y ∈ ls, Refused (M.reading V) T y.type y.whole) ∨
-      ((∀ ws, rs = ws.map (fun v => some (.ok v)) → Exprs.Ev (M.reading V) (.mk T []) .empty .empty (ls.map Lay.whole) (.ok ws)) ∧ ∀ e, some (.error e) ∉ rs)
+      ((∀ ws, rs = ws.map (fun v => some (.ok v)) → ∃ us, Exprs.Ev (M.reading V) (.mk T []) .empty .empty (ls.map Lay.whole) (.ok us) ∧ RestAll (ls.map (·.type)) us ws) ∧ ∀ e, some (.error e) ∉ rs)
   | [], vs, xs, rs, _, _, he, h => by
     cases he
     match rs, h with
-    | [], _ => exact .inr ⟨fun ws hw => (by cases ws with | nil => exact .nil | cons => cases hw), fun _ h => (by cases h)⟩
+    | [], _ => exact .inr ⟨fun ws hw => (by cases ws with | nil => exact ⟨[], .nil, rfl, nofun⟩ | cons => cases hw), fun _ h => (by cases h)⟩
   | y :: ls, _, x :: xs, rs, hT, hx, he, h => by
     simp only [List.map_cons, List.cons.injEq, Prod.mk.injEq] at hx
     obtain ⟨⟨h1, h2⟩, hx⟩ := hx
@@ -109,11 +109,19 @@ theorem converted {M : Meaning} {V : Values} {T : Tables} : ∀ {ls : List Lay} 
         · match r0, h3 with
           | none, _ => exact .inr ⟨fun ws hw => (by cases ws <;> cases hw), fun e hm => (List.mem_cons.1 hm).elim (fun h => by cases h) (h6 e)⟩
           | some r, h3 =>
-            rcases (hT y List.mem_cons_self V T).1 _ he1 r h3 with ⟨w, rfl, h7⟩ | h7
+            rcases (hT y List.mem_cons_self V T).1 _ he1 r h3 with ⟨w, z, rfl, h7, h0⟩ | h7
             · refine .inr ⟨fun ws hw => ?_, fun e hm => (List.mem_cons.1 hm).elim (fun h => by cases h) (h6 e)⟩
               cases ws with
               | nil => cases hw
-              | cons w' ws => simp only [List.map_cons, List.cons.injEq, Option.some.injEq, Except.ok.injEq] at hw; obtain ⟨rfl, hw⟩ := hw; exact .cons h7 (h5 ws hw)
+              | cons w' ws =>
+                simp only [List.map_cons, List.cons.injEq, Option.some.injEq, Except.ok.injEq] at hw
+                obtain ⟨rfl, hw⟩ := hw
+                obtain ⟨us, h8, h9, h10⟩ := h5 ws hw
+                exact ⟨z :: us, .cons h7 h8, congrArg (· + 1) h9, fun p hp => by
+                  simp only [List.map_cons, List.zip_cons_cons, List.mem_cons] at hp
+                  rcases hp with rfl | hp
+                  · exact h0
+                  · exact h10 p hp⟩
             · exact .inl ⟨y, List.mem_cons_self, h7⟩
 
 theorem one_fails {N : Meaning} {x : Ctx} {o r : Asn} {es : List Expr} {e : Err} (h : Exprs.Ev N x o r es (.error e)) : ∃ a ∈ es, Expr.Ev N x o r a (.error e) := by
@@ -153,9 +161,10 @@ theorem splits_lays {M : Meaning} {V : Values} {T : Tables} {b : Assign} {ls : L
           · exact bad y hy h5 r
           · rcases h4 with ⟨ws, rfl, h4⟩ | ⟨e, h4, _⟩ | ⟨_, h4⟩
             · cases h4
-              refine .inl ⟨ws, rfl, ?_, (hb _ _).1 ws (h5 ws rfl)⟩
-              have := exprs_len (h5 ws rfl)
-              simpa [hl] using this
+              obtain ⟨us, h7, h8⟩ := h5 ws rfl
+              refine .inl ⟨ws, us, rfl, ?_, (hb _ _).1 us h7, h.cols ▸ h8⟩
+              have := exprs_len h7
+              simpa [hl, ← h8.1] using this
             · exact absurd h4 (h6 e)
             · cases h4
         · cases h1
@@ -184,7 +193,7 @@ theorem fields_matched {a : List Nat × Reading α} {b : Assign} {ns : List Stri
     (h : Lays b ls) (hw : ∀ y ∈ ls, Assigns y.type .keep y.written y.whole) (hn : b.tables = ns) (hd : ns.Nodup) (hv : Holds Γ.vars ns (ls.map fun y => (y.type, .keep))) (hP : ∀ n ∈ ns, P n = true)
     (hr : ∀ {m s} k M, Like (W.frozen S) S P wr Γ m s → Can a k M → Ready M (s.values a.2.vars) (s.tables (S M)) ls) :
     Matched W S P rd wr Can (places α) Γ (.fields ns (.makeStruct t (ls.map (·.written)))) (.stmt a .done) Γ := by
-  have hq : ∀ y ∈ ls, y.type.sql?.isSome = true := fun y hy => (hw y hy).known
+  have hq : ∀ y ∈ ls, y.type.sql?.isSome = true := fun y hy => (hw y hy).type
   refine .fields (us := ls.map fun y : Lay => (y.type, .keep)) ?_ (timely_all (W := W.frozen S) ha.can) ha.sees hb hn (by simpa [Function.comp_def] using h.cols)
     (fun k M hm hM => splits_lays h hq (fun y hy => (hw y hy).takes (hL _ _ hM)) (hr k M hm hM)) hd hv hP fun u hu => ?_
   · obtain ⟨g, hs⟩ := h.scan
@@ -346,7 +355,7 @@ theorem splits_picks {M : Meaning} {V : Values} {T : Tables} {b : Assign} {e : E
           rcases h4 with ⟨ws, rfl, h4⟩ | ⟨e, h4, h11⟩ | ⟨_, h4⟩
           · cases h4
             have h12 := h9 ws rfl
-            exact .inl ⟨ws, rfl, by rw [exprs_len h12, hl], (Assign.query_iff h.names hl hq).2 ⟨a', by rw [hs]; exact h7, h12⟩⟩
+            exact .inl ⟨ws, ws, rfl, by rw [exprs_len h12, hl], (Assign.query_iff h.names hl hq).2 ⟨a', by rw [hs]; exact h7, h12⟩, restAll_same _ _⟩
           · cases h11
             exact .inr (.inl ⟨e, .err (.projectErr (by rw [hs]; exact h7) (.err List.mem_cons_self (by rw [List.map_snd_zip (Nat.le_of_eq hl)]; exact h10 e h4)))⟩)
           · cases h4
@@ -479,7 +488,7 @@ def laysOf : List (Col × Expr) → List Col → List Expr → Option (List Lay)
   | [], [], [] => some []
   | (c, e) :: cs, d :: ds, v :: vs =>
     let y : Lay := ⟨(Lay.mk e c e d.type).whole, c, e, d.type⟩
-    if isValue c d.type v ∧ c.type.sql?.isSome = true ∧ e.type = c.type ∧ (c.type = d.type ∨ isUntyped e = false) ∧ (d.type.sql?.any fun s => s.storedAsIs) = true ∧ y.whole.coercion d.type = .same then
+    if isValue c d.type v ∧ c.type.sql?.isSome = true ∧ e.type = c.type ∧ (c.type = d.type ∨ isUntyped e = false) ∧ (d.type.sql?.isSome = true ∧ Ty.steady d.type = true) ∧ y.whole.coercion d.type = .same then
       (laysOf cs ds vs).map (y :: ·)
     else none
   | _, _, _ => none
@@ -498,7 +507,7 @@ theorem laysOf_ok : ∀ {cs : List (Col × Expr)} {ds : List Col} {vs : List Exp
       obtain ⟨rfl, h8, rfl, h9⟩ := laysOf_ok h7
       refine ⟨rfl, by simp [h8], by simp [isValue_ok h1], fun y hy => ?_⟩
       rcases List.mem_cons.1 hy with rfl | hy
-      · exact ⟨⟨h2, h3, h4.imp_right fun h f hf => by dsimp only at hf; rw [hf] at h; cases h⟩, h5, .inl h6, taken_keep (e := (Lay.mk e c e d.type).whole) h6⟩
+      · exact ⟨⟨h2, h3, h4.imp_right fun h f hf => by dsimp only at hf; rw [hf] at h; cases h⟩, h5.1, h5.2, .inl h6, taken_keep (e := (Lay.mk e c e d.type).whole) h6⟩
       · exact h9 y hy
     · cases h
   | [], [], _ :: _, _, h | [], _ :: _, _, _, h | _ :: _, [], _, _, h | _ :: _, _ :: _, [], _, h => by simp [laysOf] at h

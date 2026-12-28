@@ -81,7 +81,7 @@ theorem reads : flow.Reads (mark 0) false (withMeanings (marks 2) read) places :
   .stmt (.stmt .done)
 
 theorem says (clock : Nat → Meaning) : Says (world clock) role held [] code flow places [("gone", boolTy, .keep)] := by
-  refine .declare (ns := ["gone"]) (u := boolTy) (type := some boolTy) (l := .keep) (value := some yes) (xs := [_]) rfl (by decide) ⟨⟨⟨rfl, rfl, rfl, nofun⟩, yes, ⟨by decide +kernel, .inl (by decide +kernel), taken_keep (by decide +kernel)⟩, .same rfl (by decide +kernel)⟩, trivial⟩ rfl
+  refine .declare (ns := ["gone"]) (u := boolTy) (type := some boolTy) (l := .keep) (value := some yes) (xs := [_]) rfl (by decide) ⟨⟨⟨rfl, rfl, rfl, nofun⟩, yes, ⟨by decide +kernel, by decide +kernel, .inl (by decide +kernel), taken_keep (by decide +kernel)⟩, .same rfl (by decide +kernel)⟩, trivial⟩ rfl
     (by decide) (by simp) (by decide) ?_
   exact .stmt rfl ⟨rfl, rfl, rfl, fun y hy => by cases List.mem_singleton.1 hy; rfl⟩ rfl rfl (by decide) .done
 

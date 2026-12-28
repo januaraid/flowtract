@@ -75,7 +75,8 @@ theorem taken_keep {u : Ty} {e : Expr} (h : e.coercion u = .same) : Bounded u e 
 /-- 意味: 型 `u` の変数に入れる値を計算する、読んだ式が `e'` で、書かれた式が `e` であること。`l` は、変数の制限。`u` は、書き込んでも値の形が
 変わらない型で、配列は当たらない。 -/
 structure Assigns (u : Ty) (l : Core.Conv) (e e' : Expr) : Prop where
-  type : (u.sql?.any fun s => s.storedAsIs) = true
+  type : u.sql?.isSome = true
+  steady : Ty.steady u = true
   coerced : e.coercion u = .same ∨ e.coercion u = .cast
   value : Bounded u e l e'
 
@@ -124,7 +125,7 @@ def putsOf : Original → Option (String × Ty × Expr)
 
 /-- 意味: 読んだものが、変数に、その型の式の値を入れるものなら、変数の名前と、型と、式。 -/
 def gaveB [DecidableEq α] (Γ : List (String × Ty)) (a : α) (x : Reading α) : Option (String × Ty × Expr) :=
-  if standsB Γ a x then (putsOf x.stmt).filter fun y => (y.2.1.sql?.any fun s => s.storedAsIs) && decide (y.2.2.coercion y.2.1 = .same) else none
+  if standsB Γ a x then (putsOf x.stmt).filter fun y => y.2.1.sql?.isSome && Ty.steady y.2.1 && decide (y.2.2.coercion y.2.1 = .same) else none
 
 /-- 意味: 分岐の 2 つの部分のうち、扱う形（`y`、`n`）でない方は、必ず失敗し、読まないものであること。両方とも扱う形でなければ、偽。 -/
 def armsB (y n : Bool) (ry rn : Flow (Reading α)) : Bool := match y, n with
@@ -197,7 +198,7 @@ theorem gaveB_ok [DecidableEq α] {Γ : List (String × Ty)} {a : α} {x : Readi
   · rename_i h1
     obtain ⟨h2, h3⟩ := Option.filter_eq_some_iff.1 h
     simp only [Bool.and_eq_true, decide_eq_true_eq] at h3
-    exact ⟨standsB_ok h1, e, ⟨h3.1, .inl h3.2, taken_keep h3.2⟩, putsOf_ok h2⟩
+    exact ⟨standsB_ok h1, e, ⟨h3.1.1, h3.1.2, .inl h3.2, taken_keep h3.2⟩, putsOf_ok h2⟩
   · cases h
 
 /-- 題名: 計算で確かめた形のスクリプトには、読んだ文と条件で書いた、もとのスクリプトがある
@@ -421,29 +422,8 @@ theorem Bounded.limits {u : Ty} {l : Core.Conv} {e e' : Expr} (h : Bounded u e l
         exact hM.fits hs v
     exact fun V T => ⟨fun v hv => (h3 V T).1 v (h1 hv), fun x hx => (h3 V T).2 x (h1 hx)⟩
 
-theorem Assigns.known {u : Ty} {l : Core.Conv} {e e' : Expr} (h : Assigns u l e e') : u.sql?.isSome = true := by
-  have := h.type
-  cases hu : u.sql? with
-  | none => rw [hu] at this; cases this
-  | some => rfl
-
 theorem Assigns.takes {u : Ty} {l : Core.Conv} {e e' : Expr} (h : Assigns u l e e') {M : Meaning} (hM : M.Limiting) : Takes M u l e e' := by
-  obtain ⟨s, hs, ha⟩ := (Option.any_eq_true ..).1 h.type
-  exact takes_taken h.coerced (h.value.limits hM) fun _ _ v _ => settled_plain hs ha v
-
-theorem Assigns.steady {u : Ty} {l : Core.Conv} {e e' : Expr} (h : Assigns u l e e') : Ty.steady u = true := by
-  have := h.type
-  cases hu : u.sql? with
-  | none => rw [hu] at this; cases this
-  | some s =>
-    rw [hu] at this
-    unfold Ty.steady
-    split
-    · rename_i t
-      simp only [Ty.sql?, Option.map_eq_some_iff] at hu
-      obtain ⟨s', _, rfl⟩ := hu
-      simp [Core.SqlType.storedAsIs] at this
-    · rw [hu]; exact this
+  exact takes_taken h.coerced (h.value.limits hM) fun _ _ v _ => settled_steady h.type h.steady v
 
 /-- The statements that were read for the names of one DECLARE. -/
 theorem gave_gives {Can : List Nat × Reading α → Nat → Meaning → Prop} (hC : ∀ a k, a.2.on = true → Can a k (W.meaning k k none)) (hL : ∀ a k M, a.2.on = true → Can a k M → M.Limiting) {Γ : Scope} {a0 : α} {u : Ty} {l : Core.Conv} {e : Expr} :
@@ -453,10 +433,10 @@ theorem gave_gives {Can : List Nat × Reading α → Nat → Meaning → Prop} (
   | n :: ns, a :: as, ⟨⟨h1, e', h2, h4⟩, hs⟩, hu => by
     obtain ⟨b, hb⟩ := h4.assign
     rw [hb] at h4
-    obtain ⟨c1, c2, c3⟩ := h4.computes h2.known
+    obtain ⟨c1, c2, c3⟩ := h4.computes h2.type
     exact ⟨⟨⟨timely_all (W := W.frozen S) (fun j k h => by cases h rfl; exact hC a _ h1.2.1), .flat h1.2.2.2 h1.2.2.1 (fun f d h => by unfold definition at h; split at h <;> cases h),
       b, e', hb, c1, c2, c3, fun _ _ hM => h2.takes (hL a _ _ h1.2.1 hM)⟩, (gave_gives hC hL hs fun b hb => hu b (List.mem_cons_of_mem _ hb)).1⟩,
-      fun _ => ⟨h2.reads (h4.reads ((hu a List.mem_cons_self h1.2.1).2.2 _ hb)), h2.known, h2.steady⟩⟩
+      fun _ => ⟨h2.reads (h4.reads ((hu a List.mem_cons_self h1.2.1).2.2 _ hb)), h2.type, h2.steady⟩⟩
   | [], _ :: _, h, _ => h.elim
   | _ :: _, [], h, _ => h.elim
 
@@ -502,9 +482,9 @@ theorem said_matched {role : α → Role} {Can : List Nat × Reading α → Nat 
     obtain ⟨h1, e', h2, h4⟩ := hg
     obtain ⟨b, hb⟩ := h4.assign
     rw [hb] at h4
-    obtain ⟨c1, c2, c3⟩ := h4.computes h2.known
+    obtain ⟨c1, c2, c3⟩ := h4.computes h2.type
     have m := h2.reads (h4.reads ((hu a.2 List.mem_cons_self h1.2.1).2.2 _ hb))
-    exact .seq (f := .stmt a .done) (.set m (timely_all (W := W.frozen S) (can _ h1.2.1)) (sees h1) hb c1 c2 c3 (fun _ _ hM => h2.takes (hL a _ _ h1.2.1 hM)) hn hp h2.known h2.steady) (ih _ rfl fun b hb => hu b (List.mem_cons_of_mem _ hb))
+    exact .seq (f := .stmt a .done) (.set m (timely_all (W := W.frozen S) (can _ h1.2.1)) (sees h1) hb c1 c2 c3 (fun _ _ hM => h2.takes (hL a _ _ h1.2.1 hM)) hn hp h2.type h2.steady) (ih _ rfl fun b hb => hu b (List.mem_cons_of_mem _ hb))
   | @declare Γ _ a0 _ xs _ ns u type _ value _ _ hne hg hty hd hn hp _ ih =>
     intro f hf hu
     obtain ⟨as, g, rfl, rfl, rfl⟩ := map_run (h := fun x : List Nat × Reading α => x.2) hf

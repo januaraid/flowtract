@@ -78,7 +78,7 @@ theorem worked_matched (clock : Nat → Meaning) : Matched (world clock) empty h
     (.declare (as := [false]) (ns := ["x"]) (fun e he => by cases he; trivial) ⟨⟨any _, .flat nofun rfl flat_nil, start, one, rfl, rfl, rfl, .plain (by decide) rfl (by decide), fun _ M _ => ?_⟩, trivial⟩ rfl (by decide) (by simp) (by decide) rfl rfl)
     (.tables (as := [true]) (cs := [make]) (cs' := [make]) (I := fun _ _ _ => True) (by simp [Code.Uses, make, rows, readX, Command.Meets, Expr.Meets, Exprs.Meets, Scan.Meets, Computed.Meets, Asks.within, Command.Leaves]) (fun _ _ => leaves_named (p := fun _ => True) fun _ _ => trivial) (.inl rfl) (timely_all fun _ _ _ _ _ => rfl) (.refl _) (fun _ _ _ _ => trivial) ⟨⟨.flat (fun x hx => ?_) rfl flat_nil, rfl, by decide⟩, trivial⟩)
   · refine takes_taken (.inl rfl) (Limits.keep _) fun V T v hv => .inl ?_
-    cases hv with | lit h => cases h; rfl
+    cases hv with | lit h => cases h; exact ⟨_, rfl, .inl rfl⟩
   · cases List.mem_singleton.1 hx; rfl
 
 theorem flag_apart {i j : Nat} (h : flag i = flag j) : i = j := by

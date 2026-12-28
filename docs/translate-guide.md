@@ -497,6 +497,8 @@ dbt では、関数を作るのは `dbt build` で、`dbt run` は作らない�
 
 FLOAT64 の値を持つ変数（STRUCT のフィールドや配列の要素に持つものも）と、STRUCT の中に配列を持つ変数は断る（4）。手続きの引数、`INTO` の変数、`FOR` の行も同じである。モデルでは、0 の符号か、NULL の配列が失われるためである。BigQuery の変数は `-0.0` の符号を残し、`IEEE_DIVIDE(1, x)` や文字列への変換の結果が変わる。NUMERIC の変数か、一時テーブルを使う。
 
+配列の変数に NULL の配列が入るとき、変数が NULL を持つか、空の配列を持つかを、公式文書は述べていない。このため、モデルはどちらも許し、どちらになるかは、値を入れるたびに決まるとする（`DECLARE`、`SET`、`INTO`、`USING`、手続きの引数のどれでも）。たとえば、`SET ids = (SELECT ARRAY_AGG(id) FROM t)` の後の `ARRAY_LENGTH(ids)` は、`t` に行が無ければ、NULL かもしれず、0 かもしれない。要求は、どちらの場合にも成り立たなければならない。片方に決めるには、`SET ids = IFNULL((SELECT ARRAY_AGG(id) FROM t), [])` のように、NULL にならない式を入れる。
+
 変数や引数に入れる値は、変数の型か、そこへ BigQuery が暗黙に変換する型でなければ断る（INT64 から NUMERIC はよい。`SET a = '5'` や `SET a = 1.6` は、INT64 の変数には BigQuery でもエラーになる）。
 型を書かない定数は、変数の型に合わせる。文字列は `DATE`・`DATETIME`・`TIME`・`TIMESTAMP` に、小数は `NUMERIC`・`BIGNUMERIC` に、`[]` はどの配列にも、`STRUCT` はフィールドの順に入れられる。`STRUCT(v, 1)` や `SET (a, b) = (a + 1, '2024-01-01')` のように、フィールドを並べて書いた STRUCT は、名前によらず、フィールドごとに同じ決まりで入れられる。型を書かずに宣言した変数（`DECLARE n DEFAULT 1`）でも同じである。`(SELECT STRUCT(v, 'x') FROM …)` や `(SELECT AS STRUCT …)` のような、計算した STRUCT も、名前によらず、フィールドの順に入れられる。ただし、どのフィールドの型も、変数のフィールドの型と同じでなければ断る（INT64 を NUMERIC のフィールドに入れることもできない。`CAST` を書く）。STRUCT の配列と、`EXECUTE IMMEDIATE … INTO` の値も同じ。式の結果（`1.5 + 1`、`CONCAT(…)`）、空でない配列、文字列の変数には、この変換は無い。`CAST` を書く。
 `DECLARE` は、スクリプトの始めか、`BEGIN … END` の始めにだけ書ける。ほかの文の後ろ、分岐や繰り返しの直下にあれば、BigQuery と同じように断る（4）。
