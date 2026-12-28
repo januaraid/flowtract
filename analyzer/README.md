@@ -276,11 +276,19 @@ builds them. It cannot build a table function whose output columns depend on its
 is the first argument; `ML.PREDICT(MODEL m, (SELECT ...), ...)` has its model there. For this the bridge has
 an addition of its own (`bridge/bridge.cc`; the official source is not patched for it):
 
-* A `custom_tvf` of type `BASIS_TVF` is built by the bridge. It has exactly one `signature`. Its output columns
-  are the entries of `signature.return_type.options.relation_input_schema`, in this order: an entry with
-  `is_passthrough_column = true`, no type and the number of an argument (from 0) as its name stands for all
-  columns of that argument (the outputs of a model, the columns of a relation); every other entry is one
-  column with name and type.
+* A `custom_tvf` of type `BASIS_TVF` is built by the bridge from its `signatures` (`signature` is not served). Entries
+  with one `context_id` belong together. The first is a signature the official resolver matches calls with; several
+  with context ids of their own are overloads. The others are its **cases**: a case states what the model, the
+  tables and the constant arguments of a call are, and which columns such a call has. A call has the columns of the
+  first case it fits, else those of the first entry. So calls with different output columns can stand in one
+  statement. What a case can state is listed in the head of `bridge/bridge.cc`.
+* The output columns of an entry are those of `return_type.options.relation_input_schema`, in this order: an entry
+  with `is_passthrough_column = true`, no type and the number of an argument (from 0) as its name stands for all
+  columns of that argument (the outputs of a model, the columns of a relation); with `number:name` as its name it
+  stands for one column `name`, a STRUCT of the columns of that relation; every other entry is one column with name
+  and type.
+* The choice of the case is not trusted. The conversion finds the contract of a call itself and compares its output
+  columns with those of the answer, so that a wrong choice ends in a refusal.
 * In the answer the copied columns are ordinary output columns. **That they hold the values of the input is
   not said anywhere in the answer**: it is part of what a contract states.
 * A call whose output would have two columns of one name (letter case ignored) or a column without a name is
@@ -290,7 +298,7 @@ an addition of its own (`bridge/bridge.cc`; the official source is not patched f
   the request is refused (status 2).
 
 A request that declares nothing of this kind is answered as before: the 63 requests of the self-test give the
-same bytes with the module before and after the addition (Node, one machine).
+same bytes with the module before and after the first form of the addition (Node, one machine).
 
 ## Descriptor set
 
@@ -393,6 +401,12 @@ Where this was actually run is recorded in `research/googlesql-analyzer/own-modu
 runs this self-test on Linux, Windows and macOS. Its first complete run (on commit 9c904f4) built a module
 byte-identical to `bundle.sha256` on the Linux runner and passed the self-test on Linux x86_64, Windows x86_64,
 macOS arm64 and macOS x86_64. That is one run per system, not a guarantee for other machines.
+
+The module pinned now (`f9484dbd…`, 26,592,618 bytes; the bridge with several cases per table function) was built
+once, on a GitHub runner. The self-test passed for it on commit 8b1e2a64 (run 52224972297) on Linux x86_64, Windows
+x86_64 and macOS arm64 with the committed tables of answers, table names, scripts and limits unchanged. The larger
+corpus of the earlier comparisons was not run again. The self-test has no request with several cases (signatures) under
+one name of a table function, so what the bridge does there, and the number of the case in its answer, is not covered by it.
 
 ## Updating the official source
 

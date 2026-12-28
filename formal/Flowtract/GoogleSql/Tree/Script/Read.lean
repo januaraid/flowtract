@@ -2,6 +2,7 @@ import Flowtract.GoogleSql.Tree.Read
 import Flowtract.GoogleSql.Analyzer.OwnNames
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.GoogleSql.Tree.Script.Inline
+import Flowtract.GoogleSql.Tree.Template
 import Flowtract.GoogleSql.Tree.Script.Zoned
 import Flowtract.GoogleSql.Tree.Script.Kept
 import Flowtract.GoogleSql.Tree.Script.Items
@@ -1271,7 +1272,7 @@ def createEmpty (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
 
 /-- The answer for a CREATE FUNCTION. The signature and the body stay as they are. -/
 abbrev RawFunction := (Option Unit × List String × String × String) × Option Bool × Ty × List String × Kept × Option Unit × String × Option String ×
-  Option Kept × List RawOption × Option Unit × Option Unit × Option Unit
+  Option Kept × List RawOption × Option Unit × Option String × Option Unit
 
 def functionRule : Rule Msg RawFunction :=
   message "ResolvedCreateFunctionStmtProto"
@@ -1281,7 +1282,7 @@ def functionRule : Rule Msg RawFunction :=
       fMsg _ "return_type" ty ** fTexts _ "argument_name_list" ** fMsg _ "signature" keepAll ** fIdle _ "is_aggregate" (.bool false) **
       fStr _ "language" ** (fOpt _ "code").andThen (Rule.opt (vStr "ResolvedCreateFunctionStmtProto" "code")) **
       fMsg? _ "function_expression" keepAll ** fMsgs _ "option_list" optionRule ** fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") **
-      fIdle _ "determinism_level" (.enum "DETERMINISM_UNSPECIFIED") ** fIdle _ "is_remote" (.bool false))
+      (fOpt _ "determinism_level").andThen (Rule.opt (vEnum "ResolvedCreateFunctionStmtProto" "determinism_level")) ** fIdle _ "is_remote" (.bool false))
 
 /-- 意味: 解析器の答えを、そのまま写した文。文の意味に使わない項目も残す。 -/
 inductive RawStmt where
@@ -2341,16 +2342,101 @@ def codeBody (call : String × Int) (names : List String) (types : List Ty) (r :
   let ts := types.map ty.write
   callMsg call.1 ts ((names.zip ts).map fun p => argumentRead p.1 p.2) (ty.write r) false call.2
 
+/-- 意味: `library` に書いた値の、ファイルの場所。文字列か、文字列の配列で書かれていなければ「なし」。 -/
+def places? (m : Msg) : Option (List String) := do
+  let v ← oneMsg (← oneMsg (← oneMsg m "resolved_literal_node") "value") "value"
+  match v.get? "string_value", oneMsg v "array_value" with
+  | some [.str s], none => some [s]
+  | none, some a => ((a.get? "element").getD []).mapM fun
+    | .msg e => match e.get? "string_value" with
+      | some [.str s] => some s
+      | _ => none
+    | _ => none
+  | _, _ => none
+
+/-- 意味: JavaScript の関数が読み込むファイルの場所。書かれた順。`library` と `description` のほかの項目があれば「なし」。 -/
+def libraries? (options : List RawOption) : Option (List String) :=
+  match options.filter fun o => o.2.1 != "description" with
+  | [] => some []
+  | [(_, "library", v, _)] => places? v.msg
+  | _ => none
+
+/-- 意味: `rest` の前に、`xs` のそれぞれについて 1 行、語 `word` とその文字列を置いたもの。 -/
+def headed (word : List Char) (xs : List String) (rest : List Char) : List Char := xs.flatMap (fun x => word ++ x.toList ++ ['\n']) ++ rest
+
+/-- Lines that begin with a word are read back, when none of them has a line break and what follows does not begin with the word. -/
+theorem headed_inj {word : List Char} : ∀ {xs ys : List String} {c d : List Char}, (∀ x ∈ xs, '\n' ∉ x.toList) → (∀ y ∈ ys, '\n' ∉ y.toList) →
+    ¬word <+: c → ¬word <+: d → headed word xs c = headed word ys d → xs = ys ∧ c = d
+  | [], [], _, _, _, _, _, _, h => ⟨rfl, h⟩
+  | [], y :: ys, c, d, _, _, hc, _, h => absurd ⟨y.toList ++ ['\n'] ++ headed word ys d, by rw [show c = _ from h]; simp [headed]⟩ hc
+  | x :: xs, [], c, d, _, _, _, hd, h => absurd ⟨x.toList ++ ['\n'] ++ headed word xs c, by rw [show d = _ from h.symm]; simp [headed]⟩ hd
+  | x :: xs, y :: ys, c, d, hx, hy, hc, hd, h => by
+    have e : x.toList ++ '\n' :: headed word xs c = y.toList ++ '\n' :: headed word ys d := by
+      refine List.append_cancel_left (as := word) ?_
+      simpa [headed] using h
+    have first : ∀ {a b x y : List Char}, '\n' ∉ a → '\n' ∉ b → a ++ '\n' :: x = b ++ '\n' :: y → a = b ∧ x = y := by
+      intro a
+      induction a with
+      | nil => intro b x y _ hb h; cases b with
+        | nil => exact ⟨rfl, (List.cons.inj h).2⟩
+        | cons z b => exact absurd ((List.cons.inj h).1 ▸ List.mem_cons_self) hb
+      | cons w a ih => intro b x y ha hb h; cases b with
+        | nil => exact absurd ((List.cons.inj h).1 ▸ List.mem_cons_self) ha
+        | cons z b =>
+          obtain ⟨h1, h2⟩ := List.cons.inj h
+          obtain ⟨h3, h4⟩ := ih (fun h => ha (.tail _ h)) (fun h => hb (.tail _ h)) h2
+          exact ⟨by rw [h1, h3], h4⟩
+    obtain ⟨h1, h2⟩ := first (hx x (.head _)) (hy y (.head _)) e
+    obtain ⟨h3, h4⟩ := headed_inj (fun p h => hx p (.tail _ h)) (fun p h => hy p (.tail _ h)) hc hd h2
+    exact ⟨by rw [String.toList_inj.1 h1, h3], h4⟩
+
+/-- 意味: 読み込むファイルが `places`、引数の名前が `names`、コードが `code` の関数の、契約の目印。ファイルごとに 1 行 `library 場所`、引数ごとに 1 行 `parameter 名前` を、
+それぞれ書かれた順に置き、その後にコードをそのまま続ける。コードは引数を名前で読むので、名前か順序が変われば別の関数である。 -/
+def codeKey (places names : List String) (code : List Char) : List Char := headed "library ".toList places (headed "parameter ".toList names code)
+
+/-- 意味: 目印から、ファイル、引数の名前、コードが 1 通りに分かること。場所と名前に改行が無く、コードが `library ` でも `parameter ` でも始まらない。 -/
+def Keyed (places names : List String) (code : List Char) : Prop :=
+  (∀ p ∈ places, '\n' ∉ p.toList) ∧ (∀ n ∈ names, '\n' ∉ n.toList) ∧ ¬"library ".toList <+: code ∧ ¬"parameter ".toList <+: code
+
+instance (places names : List String) (code : List Char) : Decidable (Keyed places names code) := by unfold Keyed; infer_instance
+
+/-- The lines of the parameters are not taken for those of files. -/
+theorem keyed_rest {ps ns : List String} {c : List Char} (h : Keyed ps ns c) : ¬"library ".toList <+: headed "parameter ".toList ns c := by
+  cases ns with
+  | nil => exact h.2.2.1
+  | cons n ns =>
+    rintro ⟨t, e⟩
+    have := congrArg List.head? e
+    simp [headed] at this
+
+/-- **A contract about one code with its files and the names of its parameters is never used for another.**
+
+題名: 読み込むファイルか、引数の名前か、その順序か、コードが違えば、契約の目印も違う
+
+変数:
+* `ps`、`qs` — 2 つの関数が読み込むファイルの場所
+* `ns`、`ms` — 2 つの関数の引数の名前
+* `c`、`d` — 2 つの関数のコード -/
+theorem codeKey_inj {ps qs ns ms : List String} {c d : List Char} (hc : Keyed ps ns c) (hd : Keyed qs ms d) (h : codeKey ps ns c = codeKey qs ms d) :
+    ps = qs ∧ ns = ms ∧ c = d :=
+  have ⟨h1, h2⟩ := headed_inj hc.1 hd.1 (keyed_rest hc) (keyed_rest hd) h
+  have ⟨h3, h4⟩ := headed_inj hc.2.1 hd.2.1 hc.2.2.2 hd.2.2.2 h2
+  ⟨h1, h3, h4⟩
+
+/-- 意味: JavaScript の一時的な関数の、契約の目印。読めない項目があるか、目印からファイルと引数の名前とコードが 1 通りに分からなければ「なし」。 -/
+def codeKey? (names : List String) (options : List RawOption) (code : String) : Option String :=
+  (libraries? options).bind fun ps => if Keyed ps names code.toList then some (String.ofList (codeKey ps names code.toList)) else none
+
 /-- **A temporary function in JavaScript with a contract is read as a function whose body calls what the contract is about.** So everything that holds for the body of a function in SQL
 (how often an argument is computed, which columns it reads) holds here, too, and the contract says what the call returns and when it fails.
 
-意味: スクリプトの文。JavaScript の一時的な関数を作る文で、その名前と本体と型についての契約があれば、本体を、契約の相手をすべての引数で呼び出す式に置き換える。ほかの文は、そのまま返す。 -/
+意味: スクリプトの文。JavaScript の一時的な関数を作る文で、その名前、本体、引数の名前、読み込むファイル、型についての契約があれば、本体を、契約の相手をすべての引数で呼び出す式に置き換える。ほかの文は、そのまま返す。 -/
 def RawStmt.coded (env : Env) (node : String) : RawStmt → RawStmt
   | .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest) =>
-    match (if isJavaScript language && scope == "CREATE_TEMP" then code else none), parameterTypes? signature.msg with
+    match (if isJavaScript language && scope == "CREATE_TEMP" then code.bind (codeKey? names rest.1) else none), parameterTypes? signature.msg with
     | some c, some ts =>
       match env.codes node (pathName path) c ts type with
-      | some call => .function ((u, path, scope, mode), explicit, type, names, signature, v, "SQL", code, some ⟨codeBody call names ts type⟩, rest)
+      | some call => .function ((u, path, scope, mode), explicit, type, names, signature, v, "SQL", code, some ⟨codeBody call names ts type⟩, [], rest.2.1, none, rest.2.2.2)
       | none => .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest)
     | _, _ => .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest)
   | st => st
@@ -2388,8 +2474,11 @@ external contract, the contract is used and the body is not read (`Script.Item.r
 
 意味: CREATE FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
 def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) := do
-  let ((_, path, scope, mode), stated, type, names, signature, _, language, code, body, options, _) := f
+  let ((_, path, scope, mode), stated, type, names, signature, _, language, code, body, options, _, determinism, _) := f
   let name := pathName path
+  -- BigQuery has DETERMINISTIC for functions in JavaScript only; it promises nothing here, a contract does
+  if language = "SQL" && determinism.any (· != "DETERMINISM_UNSPECIFIED") then
+    notCovered "CREATE FUNCTION" ("DETERMINISTIC or NOT DETERMINISTIC of the function " ++ name ++ " in SQL") "the function without these words"
   if language = "SQL" && code.isNone then notCovered "CREATE FUNCTION" ("the function " ++ name ++ " without the text of its body in the analyzer's answer") "an SQL function with its body"
   if language = "SQL" && code.any readsSystem then
     notCovered "CREATE FUNCTION" ("a system variable (@@…) in the body of " ++ name ++ "; BigQuery does not allow it either") "the value as an argument of the function"
@@ -2421,8 +2510,12 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
                          templates := t :: s.templates.filter (fun g => !sameName g.name name) })
   if let (true, some why) := (lasting, opaqueFunction? language names code signature.msg body) then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
-                         notes := s.notes ++ ["CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why.1 ++ "), not rows or columns. Confirm outside that the statement succeeds."] })
-  if isJavaScript language then refuse (.external "temporary JavaScript function" (tempCallee s.target name "").fn)
+                         notes := s.notes ++ [unreadNote name why.1] })
+  if isJavaScript language && (code.bind (codeKey? names options)).isNone then
+    notCovered "CREATE TEMP FUNCTION" ("the options of the function " ++ name ++ ", its code, or the name of a parameter, in this form") "OPTIONS with library, as a constant text or array of texts, and description only, a code that begins neither with the word library nor with the word parameter, and names without a line break"
+  if isJavaScript language then
+    let callee := tempCallee s.target name ((code.bind (codeKey? names options)).getD "")
+    refuse (.code callee.fn (Template.scalarText callee.fn callee.variant ".scalar" [] (((parameterTypes? signature.msg).map (·.map Ty.sql?)).getD (names.map fun _ => none)) type.sql?))
   if language ≠ "SQL" then
     notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL, or JavaScript with an external contract; what other code does can be declared for a function project.dataset.name only"
   let types ← mapV (fun
@@ -3034,7 +3127,7 @@ theorem coded_create {env : Env} {node : String} {st : RawStmt} {c : RawTable} (
 /-- 意味: 読み取りの結果が、受け付けられないこと。 -/
 def Refused (m : V (List Command × Scope)) : Prop := ∀ y, m ≠ .ok y
 
-/-- 題名: JavaScript の一時的な関数を作る文が受け付けられるのは、その名前と本体と型についての契約があるときだけである
+/-- 題名: JavaScript の一時的な関数を作る文が受け付けられるのは、その名前、本体、読み込むファイル、型についての契約があるときだけである
 
 **Without a contract the statement is refused**, so no call of such a function gets a meaning that nobody stated.
 
@@ -3046,7 +3139,7 @@ def Refused (m : V (List Command × Scope)) : Prop := ∀ y, m ≠ .ok y
 * `x` — 実行する文と、次の文の前に見えるもの -/
 theorem coded_accepted {env : Env} {s : Scope} {node : String} {f g : RawFunction} {x : List Command × Scope} (hg : (RawStmt.function f).coded env node = .function g)
     (hj : isJavaScript f.2.2.2.2.2.2.1 = true) (ht : f.1.2.2.1 = "CREATE_TEMP") (h : s.functionOf g = .ok x) :
-    ∃ c ts call, f.2.2.2.2.2.2.2.1 = some c ∧ parameterTypes? f.2.2.2.2.1.msg = some ts ∧ env.codes node (pathName f.1.2.1) c ts f.2.2.1 = some call := by
+    ∃ c ts call, f.2.2.2.2.2.2.2.1.bind (codeKey? f.2.2.2.1 f.2.2.2.2.2.2.2.2.2.1) = some c ∧ parameterTypes? f.2.2.2.2.1.msg = some ts ∧ env.codes node (pathName f.1.2.1) c ts f.2.2.1 = some call := by
   obtain ⟨⟨u, path, scope, mode⟩, explicit, type, names, signature, v, language, code, body, rest⟩ := f
   dsimp only at hj ht ⊢
   subst ht
@@ -4885,7 +4978,7 @@ theorem item_closed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `m` — 解析器の答え
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_tables {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∀ c ∈ tablesOf m, TableNamed it.sql c := tables_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
+    ∀ c ∈ tablesOf m, TableNamed it.sql m c := tables_ok (List.append_eq_nil_iff.1 (withReasons_ok.1 h).1).1
 
 /-- 題名: 読めた文の答えは、場所、書き方だけを表す印、既定値の項目を除き、引数の型がすべて書かれていて本体に問い合わせの無い関数の呼び出しを本体に、変数を読む式をテーブルを読む式に置き換え、既定のタイムゾーンを書き入れれば、読んだものから書き戻したものと一致する
 

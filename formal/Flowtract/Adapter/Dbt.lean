@@ -586,35 +586,41 @@ inductive BehindEphemeral (ephemeral : List (String × List String)) : String �
   | step {id d x : String} {ds : List String} (h : ephemeral.lookup id = some ds) (hd : d ∈ ds) (hx : BehindEphemeral ephemeral d x) :
       BehindEphemeral ephemeral id x
 
+/-- 意味: 一時的なモデル `x` が、`id` から、一時的なモデルだけを通ってたどり着くものであること（`id` そのものを含む）。 -/
+inductive ThroughEphemeral (ephemeral : List (String × List String)) : String → String → Prop where
+  | here {id : String} (h : (ephemeral.lookup id).isSome = true) : ThroughEphemeral ephemeral id id
+  | step {id d x : String} {ds : List String} (h : ephemeral.lookup id = some ds) (hd : d ∈ ds) (hx : ThroughEphemeral ephemeral d x) :
+      ThroughEphemeral ephemeral id x
+
 theorem throughEphemeral_covers {eph : List (String × List String)} {id x : String} (h : BehindEphemeral eph id x) :
-    ∀ n, x ∈ throughEphemeral eph n id ∨ ∃ y ∈ throughEphemeral eph n id, (eph.lookup y).isSome = true := by
+    ∀ n, x ∈ throughEphemeral eph n id ∨ ∃ y ∈ throughEphemeral eph n id, ThroughEphemeral eph id y ∧ BehindEphemeral eph y x := by
   induction h with
   | @here id h =>
     intro n
     cases n with
     | zero => exact .inl (List.mem_singleton.2 rfl)
     | succ n => left; unfold throughEphemeral; rw [h]; exact List.mem_singleton.2 rfl
-  | @step id d x ds h hd _ ih =>
+  | @step id d x ds h hd hx ih =>
     intro n
     cases n with
-    | zero => exact .inr ⟨id, List.mem_singleton.2 rfl, by rw [h]; rfl⟩
+    | zero => exact .inr ⟨id, List.mem_singleton.2 rfl, .here (by rw [h]; rfl), .step h hd hx⟩
     | succ n =>
       unfold throughEphemeral
       rw [h]
-      rcases ih n with h1 | ⟨y, hy, h2⟩
+      rcases ih n with h1 | ⟨y, hy, h2, h3⟩
       · exact .inl (List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨d, hd, h1⟩))
-      · exact .inr ⟨y, List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨d, hd, hy⟩), h2⟩
+      · exact .inr ⟨y, List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨d, hd, hy⟩), .step h hd h2, h3⟩
 
 /-- 補助定理: 要素が `depends_on` に挙げる依存先は、どれも `depsOf` にある。 -/
 theorem depsOf_keeps (ctx : Context) (hb : ctx.behind = behindAll ctx.ephemeral) (e : Json) {id x : String} (hid : id ∈ dependsOn e)
     (hx : BehindEphemeral ctx.ephemeral id x) :
     (ctx.names.lookup x).getD x ∈ depsOf ctx e ∨
-      ∃ y, (ctx.ephemeral.lookup y).isSome = true ∧ (ctx.names.lookup y).getD y ∈ depsOf ctx e := by
+      ∃ y, ThroughEphemeral ctx.ephemeral id y ∧ BehindEphemeral ctx.ephemeral y x ∧ (ctx.names.lookup y).getD y ∈ depsOf ctx e := by
   have mem : ∀ y ∈ throughEphemeral ctx.ephemeral (ctx.ephemeral.length + 1) id, (ctx.names.lookup y).getD y ∈ depsOf ctx e := fun y hy =>
     List.mem_map.2 ⟨y, List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨id, hid, by rw [hb, behindAll_through]; exact hy⟩), rfl⟩
-  rcases throughEphemeral_covers hx (ctx.ephemeral.length + 1) with h | ⟨y, hy, h⟩
+  rcases throughEphemeral_covers hx (ctx.ephemeral.length + 1) with h | ⟨y, hy, h, h'⟩
   · exact .inl (mem x h)
-  · exact .inr ⟨y, h, mem y hy⟩
+  · exact .inr ⟨y, h, h', mem y hy⟩
 
 /-- 意味: 識別名の一覧に、その中の一時的なモデルの依存先を加えることを、増えなくなるまで、多くとも `n` 回くり返したもの。`n` 回で終わらなければ、
 一時的なモデルのすべて。 -/
@@ -631,12 +637,6 @@ has its reasons.
 def ephemeralProblems (ctx : Context) (e : Json) : List (String × String) :=
   if ctx.badEphemerals.isEmpty then [] else
   (withEphemerals ctx.ephemeral (ctx.ephemeral.length + 1) (dependsOn e)).flatMap fun id => (ctx.badEphemerals.lookup id).getD []
-
-/-- 意味: 一時的なモデル `x` が、`id` から、一時的なモデルだけを通ってたどり着くものであること（`id` そのものを含む）。 -/
-inductive ThroughEphemeral (ephemeral : List (String × List String)) : String → String → Prop where
-  | here {id : String} (h : (ephemeral.lookup id).isSome = true) : ThroughEphemeral ephemeral id id
-  | step {id d x : String} {ds : List String} (h : ephemeral.lookup id = some ds) (hd : d ∈ ds) (hx : ThroughEphemeral ephemeral d x) :
-      ThroughEphemeral ephemeral id x
 
 theorem ThroughEphemeral.isSome {eph : List (String × List String)} {id x : String} (h : ThroughEphemeral eph id x) : (eph.lookup x).isSome = true := by
   induction h with
@@ -5526,12 +5526,15 @@ artifact with `{{ this }}`, `{{ ref(…) }}` and `{{ source(…) }}` replaced by
 * `fr` — 全件更新のマニフェスト（あれば）。例: `--compiled-full-refresh` の `manifest.json` の値
 * `e` — `nodes` の要素。例: `pre-hook` を 2 つ持つモデル
 * `path` — 実行の種類。例: 増分更新
-* `job` — テーブルを書く文を含むジョブ。例: `sql_header` と本体
+* `job` — テーブルを書く文を含むジョブ。例: `sql_header` と本体。増分更新のモデルの更新では、本体だけ（`sql_header` は、更新の宣言が持つ）。ほかでは、本体を最後に置いた、テーブルを作るジョブ（`creationJob`）
 * `s` — フックの SQL。例: `{{ this }}` をテーブルの名前に置き換えた `delete` 文
 * `h` — 成果物に書かれたフック。例: `{"sql": "delete from {{ this }} …", "transaction": true}`
 * `raw` — その SQL。例: `delete from {{ this }} …` -/
 theorem sends_written (ctx : Context) (fr : Option Json) (e : Json) :
     (∀ path, ∃ job, job.getLast? = some Piece.main ∧
+      (kindOf e = .incremental ∧ path = .incremental ∧ job = [.main] ∨
+        kindOf e = .incremental ∧ path = .refresh ∧ job = creationJob e ((otherEntry fr (idOf e)).bind headerOf) (incrementalCode fr (idOf e)) ∨
+        (kindOf e = .incremental → path = .create) ∧ job = creationJob e (sentHeader e) (e.getStr? "compiled_code")) ∧
       (runsOf ctx fr e).on path = (hookSql ctx "pre-hook" e).map ([.sql .before ·]) ++ [job] ++
         (hookSql ctx "post-hook" e).map ([.sql .after ·])) ∧
     ∀ key, ∀ s ∈ hookSql ctx key e, ∃ h ∈ hooksOf key e, hookRuns h = true ∧
@@ -5539,11 +5542,14 @@ theorem sends_written (ctx : Context) (fr : Option Json) (e : Json) :
   refine ⟨fun path => ?_, fun key s hs => ?_⟩
   · unfold runsOf
     split
-    · cases path
-      · exact ⟨_, by simp [creationJob], rfl⟩
-      · exact ⟨_, by simp [creationJob], rfl⟩
-      · exact ⟨[.main], rfl, rfl⟩
-    · refine ⟨creationJob e (sentHeader e) (e.getStr? "compiled_code"), by simp [creationJob], ?_⟩
+    · rename_i hk
+      have hk : kindOf e = .incremental := by simpa using hk
+      cases path
+      · exact ⟨_, by simp [creationJob], .inr (.inr ⟨fun _ => rfl, rfl⟩), rfl⟩
+      · exact ⟨_, by simp [creationJob], .inr (.inl ⟨hk, rfl, rfl⟩), rfl⟩
+      · exact ⟨[.main], rfl, .inl ⟨hk, rfl, rfl⟩, rfl⟩
+    · rename_i hk
+      refine ⟨creationJob e (sentHeader e) (e.getStr? "compiled_code"), by simp [creationJob], .inr (.inr ⟨fun h => absurd (by simpa using h) hk, rfl⟩), ?_⟩
       cases path <;> rfl
   · obtain ⟨hs, -⟩ := List.mem_filter.1 hs
     obtain ⟨h, hh, hb⟩ := List.mem_filterMap.1 hs
@@ -5620,7 +5626,7 @@ theorem hooks_kept (ctx : Context) (inc fr : Option Json) (e : Json) (h : (entry
       | false => simp [RawNode.unsupported, modelNode, hsk] at h
     have hr : (modelNode ctx inc fr e).runs = runsOf ctx fr e := by simp [modelNode, hk]
     simp only [settingProblems, List.append_eq_nil_iff] at hp
-    obtain ⟨job, h1, h2⟩ := (sends_written ctx fr e).1 path
+    obtain ⟨job, h1, -, h2⟩ := (sends_written ctx fr e).1 path
     rw [hr]
     exact ⟨_, job, _, h2, h1, hookSql_sent (by simp only [hp]), hookSql_sent (by simp only [hp])⟩
 
@@ -5887,13 +5893,13 @@ dependency also if its definition is not read. An ephemeral model that is left (
 * `id` — `depends_on.nodes` に書かれた識別名。例: `function.shop.f`
 * `x` — `id` から、一時的なモデルを通ってたどり着くもの。`id` が一時的なモデルでなければ、`id` そのもの
 * `n` — 要素から読み取ったノード
-* `y` — 残った一時的なモデル -/
+* `y` — 残った一時的なモデル。`id` から `x` までの途中にある -/
 theorem dependency_kept (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.manifest = some m) {sec : String} {kv : String × Json}
     (hsec : sec = "nodes" ∧ isSeed kv.2 = false ∨ sec ∈ auxSections) (hkv : kv ∈ entries m sec) {id x : String} (hid : id ∈ dependsOn kv.2)
     (hx : BehindEphemeral (contextOf m c.runResults).ephemeral id x) :
     ∃ n ∈ (read c i f).extraction.content.nodes, (n.name = nameOf "alias" kv.2 ∨ n.name = idOf kv.2) ∧
       (((contextOf m c.runResults).names.lookup x).getD x ∈ n.declaredDeps ∨
-        ∃ y, ((contextOf m c.runResults).ephemeral.lookup y).isSome = true ∧ ((contextOf m c.runResults).names.lookup y).getD y ∈ n.declaredDeps) := by
+        ∃ y, ThroughEphemeral (contextOf m c.runResults).ephemeral id y ∧ BehindEphemeral (contextOf m c.runResults).ephemeral y x ∧ ((contextOf m c.runResults).names.lookup y).getD y ∈ n.declaredDeps) := by
   have h : ∃ n ∈ (read c i f).extraction.content.nodes, (n.name = nameOf "alias" kv.2 ∨ n.name = idOf kv.2) ∧
       ∀ t ∈ depsOf (contextOf m c.runResults) kv.2, t ∈ n.declaredDeps := by
     rcases hsec with ⟨rfl, hd⟩ | hsec
@@ -5908,9 +5914,9 @@ theorem dependency_kept (c : Compiled) (i f : Option Compiled) (m : Json) (hm : 
       exact ⟨n, hn, .inr h1, fun t ht => by rw [h2]; exact ht⟩
   obtain ⟨n, hn, h1, h2⟩ := h
   refine ⟨n, hn, h1, ?_⟩
-  rcases depsOf_keeps (contextOf m c.runResults) rfl kv.2 hid hx with h3 | ⟨y, hy, h3⟩
+  rcases depsOf_keeps (contextOf m c.runResults) rfl kv.2 hid hx with h3 | ⟨y, hy, hy', h3⟩
   · exact .inl (h2 _ h3)
-  · exact .inr ⟨y, hy, h2 _ h3⟩
+  · exact .inr ⟨y, hy, hy', h2 _ h3⟩
 
 /-- 補助定理: `snapshot` について挙がった理由は、どれも、読み取ったノードが対応範囲の外にある理由になる。 -/
 theorem snapshot_reason_kept {ctx : Context} {inc fr : Option Json} {e : Json} {r : String × String}

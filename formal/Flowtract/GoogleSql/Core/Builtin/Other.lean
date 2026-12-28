@@ -1,7 +1,8 @@
 import Flowtract.GoogleSql.Core.Builtin.Cast
+import Flowtract.GoogleSql.Core.Builtin.Distance
 
 /-!
-# Flowtract.GoogleSql.Core.Builtin.Other — addresses as text, compression, the caller, and ERROR
+# Flowtract.GoogleSql.Core.Builtin.Other — addresses as text, compression, the caller, ML.DISTANCE, and ERROR
 
 Sources: the pages "Net functions", "Compression functions", "Security functions" and "Debugging functions" of the
 documentation. The bytes a compression gives depend on the library, and a public suffix on a list that changes: both stay open.
@@ -23,6 +24,8 @@ inductive OtherFact where
   | compress
   | decompressToBytes
   | decompressToString
+  /-- `ML.DISTANCE` (`Core/Builtin/Distance.lean`). -/
+  | mlDistance
   deriving DecidableEq, Repr
 
 namespace OtherFact
@@ -66,6 +69,7 @@ def entry : OtherFact → Entry
   | .compress => .sure { Entry.table "ZSTD_COMPRESS" [[.string], [.bytes], [.string, .int64], [.bytes, .int64]] .bytes .bytes with strict := true, nonNull := true } fun _ => none
   | .decompressToBytes => .sure { Entry.table "ZSTD_DECOMPRESS_TO_BYTES" [[.bytes], [.bytes, .int64]] .bytes .bytes with strict := true, nonNull := true } fun _ => none
   | .decompressToString => .sure { Entry.table "ZSTD_DECOMPRESS_TO_STRING" [[.bytes], [.bytes, .int64]] .string .string with strict := true, nonNull := true } fun _ => none
+  | .mlDistance => DistanceKind.entry
 where
   /-- An address has 4 or 16 bytes. -/
   address (_ : List Value) : Datum → Bool
@@ -75,16 +79,17 @@ where
 /-- `SESSION_USER` gives the user who runs the query, so a reader of a view gets another value than the one who built the tables. The list of
 public suffixes is changed from time to time, and the bytes of a compression are not documented.
 
-意味: 結果が、引数のほかに依るもの。SESSION_USER は実行した利用者に、変わりうる一覧と圧縮の結果のバイト列は BigQuery の版に依る。 -/
+意味: 結果が、引数のほかに依るもの。SESSION_USER は実行した利用者に、変わりうる一覧、圧縮の結果のバイト列、計算した距離の下の桁は BigQuery の版に依る。 -/
 def rests : OtherFact → RestsOn
   | .sessionUser => .always [.session]
-  | .publicSuffix | .regDomain | .compress => .always [.engine]
+  | .publicSuffix | .regDomain | .compress | .mlDistance => .always [.engine]
   | .raise | .host | .ipFromString | .safeIpFromString | .ipToString | .decompressToBytes | .decompressToString => []
 
 theorem entry_ok (f : OtherFact) : f.entry.Ok := by
   have h (a : SqlType) (x : Datum) (hx : x.HasType a) (vs : List Value) : x.HasType (byFirst a a vs) := by
     unfold byFirst; split <;> exact hx
   cases f
+  case mlDistance => exact DistanceKind.entry_ok
   case ipFromString => exact Entry.table_ok (by exact .inl rfl) fun vs => ⟨by exact h .bytes (.bytes [0, 0, 0, 0]) trivial vs, by rfl⟩
   case safeIpFromString => exact Entry.table_ok (by exact .inl rfl) fun vs => ⟨by exact h .bytes (.bytes [0, 0, 0, 0]) trivial vs, by rfl⟩
   case raise => exact Entry.table_ok (known := fun _ => some (.error .argument)) (by exact .inl rfl) fun vs => ⟨byFirst_some vs, by rfl⟩
@@ -93,7 +98,7 @@ theorem entry_ok (f : OtherFact) : f.entry.Ok := by
 
 def all : List OtherFact :=
   [.raise, .sessionUser, .host, .publicSuffix, .regDomain, .ipFromString, .safeIpFromString, .ipToString, .compress, .decompressToBytes,
-   .decompressToString]
+   .decompressToString, .mlDistance]
 
 theorem all_get (f : OtherFact) : all[f.ctorIdx]? = some f := by cases f <;> rfl
 
@@ -101,6 +106,7 @@ def name : OtherFact → String
   | .raise => "raise" | .sessionUser => "sessionUser" | .host => "host" | .publicSuffix => "publicSuffix" | .regDomain => "regDomain"
   | .ipFromString => "ipFromString" | .safeIpFromString => "safeIpFromString" | .ipToString => "ipToString"
   | .compress => "compress" | .decompressToBytes => "decompressToBytes" | .decompressToString => "decompressToString"
+  | .mlDistance => "mlDistance"
 
 end OtherFact
 

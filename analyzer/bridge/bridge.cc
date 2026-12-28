@@ -59,23 +59,43 @@
 // Declared table functions. The official SimpleCatalog::Deserialize cannot build a table function whose output
 // columns depend on its arguments unless the relation is the first argument (ML.PREDICT has its MODEL there). So a
 // custom_tvf of type BASIS_TVF, anywhere in simple_catalog, is built by this file (see AddDeclaredTableFunction).
-// Its one signature states the output columns in return_type.options.relation_input_schema, in output order:
+// Its declaration is the list `signatures`; `signature` is not served. The entries with one context_id belong
+// together. The first of them is a signature the official resolver matches calls with; several (each with a
+// context_id of its own) are overloads. The others are its cases: a case states what the arguments of a call are,
+// and the columns such a call has. A call has the columns of the first case it fits, else those of the first entry.
+// Every entry states output columns in return_type.options.relation_input_schema, in output order:
 //   * an entry with is_passthrough_column = true and an argument number (decimal, from 0) as its name stands for
 //     all columns of that argument: the output columns of a MODEL, the columns of a relation;
+//   * the same with "number:name" stands for one column `name`, a STRUCT of the columns of that relation;
 //   * every other entry is one column, with its name and type.
+// What a case states of the argument at the same place (see Fits):
+//   * ARG_KIND_MODEL: it is the model with the id num_occurrences;
+//   * ARG_KIND_RELATION: it has the columns named in options.relation_input_schema, letter case ignored: exactly
+//     these in this order, or, with options.extra_relation_input_columns_allowed, these among others;
+//   * ARG_KIND_EXPR_FIXED: it has this type, names of STRUCT fields included, or is a NULL without a type of its
+//     own (a literal NULL); it is not the default value of the signature, which stands for an argument that is
+//     left out; with options.default_value it is a literal with this value, where a part of the stated value that
+//     is not set (value_case 0) leaves that part open;
+//   * ARG_KIND_VOID: it is left out, which is the default value of the signature;
+//   * ARG_KIND_EXPR_ARBITRARY: nothing.
+// The choice needs no trust: the reader of the answer compares the columns with those of the contract it chooses
+// itself.
 // A top-level sub-catalog that holds nothing but custom functions and table functions is a namespace: its functions
 // are added after the builtin ones, so that a namespace the builtin functions also use (AI) can be extended. A
 // function that exists already is never replaced: status 2.
 //
 // The call keeps no state: catalog, type factory and options are built from the request and dropped after it.
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -101,11 +121,14 @@
 #include "googlesql/public/function.h"
 #include "googlesql/public/function.pb.h"
 #include "googlesql/public/function_signature.h"
+#include "googlesql/public/input_argument_type.h"
 #include "googlesql/public/language_options.h"
 #include "googlesql/public/simple_catalog.h"
 #include "googlesql/public/table_valued_function.h"
 #include "googlesql/public/type.h"
 #include "googlesql/public/types/type_deserializer.h"
+#include "googlesql/public/value.h"
+#include "googlesql/public/value.pb.h"
 #include "googlesql/resolved_ast/resolved_ast.h"
 #include "googlesql/resolved_ast/serialization.pb.h"
 
@@ -269,14 +292,95 @@ void TakeDeclared(googlesql::SimpleCatalogProto* catalog, std::vector<std::strin
   }
 }
 
-// One entry of the declared output: a column, or all columns of an argument.
+// One entry of the declared output: a column, all columns of an argument, or a STRUCT of them.
 struct OutputEntry {
-  int argument = -1;  // >= 0: all columns of this argument
+  int argument = -1;  // >= 0: the columns of this argument
+  std::string record;  // not empty: as one column of this name
   std::vector<googlesql::TVFSchemaColumn> column;  // exactly one if argument < 0
 };
 
+// What a case states of one argument. The kinds are those of the header of this file.
+struct Condition {
+  googlesql::SignatureArgumentKind kind = googlesql::ARG_KIND_EXPR_ARBITRARY;
+  int64_t model = 0;
+  std::vector<std::string> columns;  // in lower case
+  bool others = false;
+  const googlesql::Type* type = nullptr;
+  bool has_value = false;
+  googlesql::ValueProto value;
+};
+
+struct Case {
+  std::vector<Condition> conditions;
+  std::vector<OutputEntry> output;
+};
+
+// The entries with one context_id.
+struct Overload {
+  std::vector<std::optional<googlesql::Value>> defaults;  // of the arguments of the signature
+  std::vector<OutputEntry> output;
+  std::vector<Case> cases;
+};
+
+// True if the literal has the stated value; parts that are not set are open.
+bool HasValue(const googlesql::Value& literal, const googlesql::ValueProto& stated) {
+  if (stated.value_case() == googlesql::ValueProto::VALUE_NOT_SET) return true;
+  if (literal.is_null()) return false;
+  if (stated.has_struct_value()) {
+    if (!literal.type()->IsStruct() || literal.num_fields() != stated.struct_value().field_size()) return false;
+    for (int i = 0; i < literal.num_fields(); ++i) {
+      if (!HasValue(literal.field(i), stated.struct_value().field(i))) return false;
+    }
+    return true;
+  }
+  googlesql::ValueProto actual;
+  return literal.Serialize(&actual).ok() && actual.SerializeAsString() == stated.SerializeAsString();
+}
+
+bool Fits(const googlesql::TVFInputArgumentType& argument, const Condition& c,
+          const std::optional<googlesql::Value>& left_out) {
+  if (c.kind == googlesql::ARG_KIND_EXPR_ARBITRARY) return true;
+  if (c.kind == googlesql::ARG_KIND_MODEL) {
+    return argument.is_model() && argument.model().model()->GetSerializationId() == c.model;
+  }
+  if (c.kind == googlesql::ARG_KIND_RELATION) {
+    if (!argument.is_relation() || argument.relation().is_value_table()) return false;
+    std::vector<std::string> names;
+    for (const googlesql::TVFSchemaColumn& column : argument.relation().columns()) {
+      if (!column.is_pseudo_column) names.push_back(absl::AsciiStrToLower(column.name));
+    }
+    if (!c.others) return names == c.columns;
+    for (const std::string& name : c.columns) {
+      if (std::find(names.begin(), names.end(), name) == names.end()) return false;
+    }
+    return true;
+  }
+  if (!argument.is_scalar()) return false;
+  absl::StatusOr<googlesql::InputArgumentType> scalar = argument.GetScalarArgType();
+  if (!scalar.ok()) return false;
+  const googlesql::Value* literal = scalar->literal_value();
+  const bool absent = left_out.has_value() && literal != nullptr && literal->Equals(*left_out);
+  if (c.kind == googlesql::ARG_KIND_VOID) return absent;
+  if (absent) return false;
+  const bool null = literal != nullptr && literal->is_null();
+  if (!null && !scalar->type()->Equals(c.type)) return false;
+  return !c.has_value || (literal != nullptr && HasValue(*literal, c.value));
+}
+
+const std::vector<OutputEntry>& Choose(const Overload& overload,
+                                       const std::vector<googlesql::TVFInputArgumentType>& arguments) {
+  for (const Case& c : overload.cases) {
+    bool fits = c.conditions.size() == arguments.size();
+    for (size_t i = 0; fits && i < arguments.size(); ++i) {
+      fits = Fits(arguments[i], c.conditions[i], overload.defaults[i]);
+    }
+    if (fits) return c.output;
+  }
+  return overload.output;
+}
+
 absl::StatusOr<std::shared_ptr<googlesql::TVFSignature>> ComputeOutput(
-    const std::string& name, const std::vector<OutputEntry>& entries,
+    const std::string& name, const std::vector<OutputEntry>& entries, googlesql::TypeFactory* types,
     const std::vector<googlesql::TVFInputArgumentType>& arguments) {
   std::vector<googlesql::TVFSchemaColumn> columns;
   for (const OutputEntry& entry : entries) {
@@ -288,7 +392,7 @@ absl::StatusOr<std::shared_ptr<googlesql::TVFSignature>> ComputeOutput(
       return absl::InvalidArgumentError(absl::StrCat("declaration of ", name, ": no argument ", entry.argument));
     }
     const googlesql::TVFInputArgumentType& argument = arguments[entry.argument];
-    if (argument.is_model()) {
+    if (argument.is_model() && entry.record.empty()) {
       const googlesql::Model* model = argument.model().model();
       for (uint64_t i = 0; i < model->NumOutputs(); ++i) {
         const googlesql::Column* column = model->GetOutput(static_cast<int>(i));
@@ -300,10 +404,28 @@ absl::StatusOr<std::shared_ptr<googlesql::TVFSignature>> ComputeOutput(
         return absl::InvalidArgumentError(absl::StrCat("declaration of ", name, ": argument ", entry.argument,
                                                        " is a value table, whose columns have no names"));
       }
+      std::vector<googlesql::StructField> fields;
       for (const googlesql::TVFSchemaColumn& column : argument.relation().columns()) {
         if (column.is_pseudo_column) continue;
+        if (!entry.record.empty()) {
+          if (column.name.empty() || column.name.front() == '$') {
+            return absl::InvalidArgumentError(absl::StrCat("argument of ", name, ": a column without a name"));
+          }
+          if (column.annotated_type().annotation_map != nullptr) {
+            return absl::InvalidArgumentError(
+                absl::StrCat("argument of ", name, ": the column ", column.name, " has an annotation"));
+          }
+          fields.emplace_back(column.name, column.type);
+          continue;
+        }
         // Not marked as passed through: the resolver leaves such a column out of the names of the call
         columns.emplace_back(column.name, column.annotated_type());
+      }
+      if (!entry.record.empty()) {
+        const googlesql::Type* record = nullptr;
+        const absl::Status made = types->MakeStructType(fields, &record);
+        if (!made.ok()) return made;
+        columns.emplace_back(entry.record, record);
       }
     } else {
       return absl::InvalidArgumentError(
@@ -323,29 +445,28 @@ absl::StatusOr<std::shared_ptr<googlesql::TVFSignature>> ComputeOutput(
   return googlesql::TVFSignature::Create(arguments, googlesql::TVFRelation(std::move(columns)));
 }
 
-// Builds a declared table function whose output columns depend on its arguments.
-absl::StatusOr<std::unique_ptr<googlesql::TableValuedFunction>> BuildTableFunction(
-    googlesql::TableValuedFunctionProto proto, const googlesql::TypeDeserializer& types) {
-  const std::vector<std::string> name_path(proto.name_path().begin(), proto.name_path().end());
-  if (name_path.empty()) return absl::InvalidArgumentError("a table function without a name");
-  const std::string name = name_path.back();
-  if (!proto.has_signature() || proto.signatures_size() > 0) {
-    return absl::InvalidArgumentError(absl::StrCat("table function ", name, ": exactly one signature must be stated"));
-  }
-  auto* result = proto.mutable_signature()->mutable_return_type()->mutable_options();
-  if (!result->has_relation_input_schema()) {
+// The output columns an entry of the declaration states.
+absl::StatusOr<std::vector<OutputEntry>> ReadOutput(const std::string& name,
+                                                    const googlesql::FunctionSignatureProto& signature,
+                                                    const googlesql::TypeDeserializer& types) {
+  const auto& options = signature.return_type().options();
+  if (!options.has_relation_input_schema()) {
     return absl::InvalidArgumentError(absl::StrCat("table function ", name, ": the output columns must be stated"));
   }
-  if (result->relation_input_schema().is_value_table()) {
+  if (options.relation_input_schema().is_value_table()) {
     return absl::InvalidArgumentError(absl::StrCat("table function ", name, ": a value table is not served"));
   }
   std::vector<OutputEntry> entries;
-  for (const auto& column : result->relation_input_schema().column()) {
+  for (const auto& column : options.relation_input_schema().column()) {
     OutputEntry& entry = entries.emplace_back();
     if (column.is_passthrough_column()) {
-      if (column.has_type() || !absl::SimpleAtoi(column.name(), &entry.argument) || entry.argument < 0) {
-        return absl::InvalidArgumentError(
-            absl::StrCat("table function ", name, ": an entry for an argument has its number as name and no type"));
+      const std::string& stated = column.name();
+      const size_t colon = stated.find(':');
+      if (colon != std::string::npos) entry.record = stated.substr(colon + 1);
+      if (column.has_type() || !absl::SimpleAtoi(stated.substr(0, colon), &entry.argument) || entry.argument < 0 ||
+          (colon != std::string::npos && entry.record.empty())) {
+        return absl::InvalidArgumentError(absl::StrCat(
+            "table function ", name, ": an entry for an argument has its number, or number:name, as name and no type"));
       }
       continue;
     }
@@ -353,19 +474,97 @@ absl::StatusOr<std::unique_ptr<googlesql::TableValuedFunction>> BuildTableFuncti
     if (!parsed.ok()) return parsed.status();
     entry.column.push_back(*std::move(parsed));
   }
-  result->clear_relation_input_schema();  // the signature then returns some relation; its columns come from `entries`
-  absl::StatusOr<std::unique_ptr<googlesql::FunctionSignature>> signature =
-      googlesql::FunctionSignature::Deserialize(proto.signature(), types);
-  if (!signature.ok()) return signature.status();
-  const absl::Status valid = (*signature)->IsValidForTableValuedFunction();
-  if (!valid.ok()) return valid;
+  return entries;
+}
+
+absl::StatusOr<Condition> ReadCondition(const std::string& name, const googlesql::FunctionArgumentTypeProto& stated,
+                                        const googlesql::TypeDeserializer& types) {
+  Condition c;
+  c.kind = stated.kind();
+  const auto& options = stated.options();
+  switch (stated.kind()) {
+    case googlesql::ARG_KIND_EXPR_ARBITRARY:
+    case googlesql::ARG_KIND_VOID:
+      return c;
+    case googlesql::ARG_KIND_MODEL:
+      c.model = stated.num_occurrences();
+      return c;
+    case googlesql::ARG_KIND_RELATION:
+      for (const auto& column : options.relation_input_schema().column()) {
+        c.columns.push_back(absl::AsciiStrToLower(column.name()));
+      }
+      c.others = options.extra_relation_input_columns_allowed();
+      return c;
+    case googlesql::ARG_KIND_EXPR_FIXED: {
+      absl::StatusOr<const googlesql::Type*> type = types.Deserialize(stated.type());
+      if (!type.ok()) return type.status();
+      c.type = *type;
+      c.has_value = options.has_default_value();
+      if (c.has_value) c.value = options.default_value();
+      return c;
+    }
+    default:
+      return absl::InvalidArgumentError(absl::StrCat("table function ", name, ": a case states an argument kind that is not served"));
+  }
+}
+
+// Builds a declared table function whose output columns depend on its arguments.
+absl::StatusOr<std::unique_ptr<googlesql::TableValuedFunction>> BuildTableFunction(
+    googlesql::TableValuedFunctionProto proto, const googlesql::TypeDeserializer& types) {
+  const std::vector<std::string> name_path(proto.name_path().begin(), proto.name_path().end());
+  if (name_path.empty()) return absl::InvalidArgumentError("a table function without a name");
+  const std::string name = name_path.back();
+  if (proto.has_signature() || proto.signatures_size() == 0) {
+    return absl::InvalidArgumentError(absl::StrCat("table function ", name, ": its entries must be stated in signatures"));
+  }
+  std::vector<googlesql::FunctionSignature> signatures;
+  auto overloads = std::make_shared<absl::flat_hash_map<int64_t, Overload>>();
+  for (googlesql::FunctionSignatureProto& stated : *proto.mutable_signatures()) {
+    absl::StatusOr<std::vector<OutputEntry>> output = ReadOutput(name, stated, types);
+    if (!output.ok()) return output.status();
+    const auto known = overloads->find(stated.context_id());
+    if (known != overloads->end()) {
+      Case c;
+      c.output = *std::move(output);
+      for (const auto& argument : stated.argument()) {
+        absl::StatusOr<Condition> condition = ReadCondition(name, argument, types);
+        if (!condition.ok()) return condition.status();
+        c.conditions.push_back(*std::move(condition));
+      }
+      if (c.conditions.size() != known->second.defaults.size()) {
+        return absl::InvalidArgumentError(
+            absl::StrCat("table function ", name, ": a case states another number of arguments than its signature"));
+      }
+      known->second.cases.push_back(std::move(c));
+      continue;
+    }
+    // The signature then returns some relation; its columns come from the entries
+    stated.mutable_return_type()->mutable_options()->clear_relation_input_schema();
+    absl::StatusOr<std::unique_ptr<googlesql::FunctionSignature>> signature =
+        googlesql::FunctionSignature::Deserialize(stated, types);
+    if (!signature.ok()) return signature.status();
+    const absl::Status valid = (*signature)->IsValidForTableValuedFunction();
+    if (!valid.ok()) return valid;
+    Overload& overload = (*overloads)[stated.context_id()];
+    overload.output = *std::move(output);
+    for (const googlesql::FunctionArgumentType& argument : (*signature)->arguments()) {
+      overload.defaults.push_back(argument.GetDefault());
+    }
+    signatures.push_back(**signature);
+  }
   googlesql::TableValuedFunctionOptions options;
   options.set_compute_result_type_callback(
-      [name, entries](googlesql::Catalog*, googlesql::TypeFactory*, const googlesql::FunctionSignature&,
-                      const std::vector<googlesql::TVFInputArgumentType>& arguments,
-                      const googlesql::AnalyzerOptions&) { return ComputeOutput(name, entries, arguments); });
-  return std::make_unique<googlesql::TableValuedFunction>(
-      name_path, proto.group(), std::vector<googlesql::FunctionSignature>{**signature}, std::move(options));
+      [name, overloads](googlesql::Catalog*, googlesql::TypeFactory* factory, const googlesql::FunctionSignature& matched,
+                        const std::vector<googlesql::TVFInputArgumentType>& arguments, const googlesql::AnalyzerOptions&)
+          -> absl::StatusOr<std::shared_ptr<googlesql::TVFSignature>> {
+        const auto overload = overloads->find(matched.context_id());
+        if (overload == overloads->end()) {
+          return absl::InternalError(absl::StrCat("table function ", name, ": a signature that was not declared"));
+        }
+        return ComputeOutput(name, Choose(overload->second, arguments), factory, arguments);
+      });
+  return std::make_unique<googlesql::TableValuedFunction>(name_path, proto.group(), std::move(signatures),
+                                                          std::move(options));
 }
 
 absl::Status AddDeclared(const Declared& declared, const googlesql::TypeDeserializer& types,
