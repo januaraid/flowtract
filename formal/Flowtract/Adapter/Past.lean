@@ -48,7 +48,7 @@ def emptyQuery (t : Schema.Table) : String :=
 
 /-- 意味: 前までの実行が残した内容を表すノード。`t` は、作者の宣言（名前は `pastName`）。テーブルが在る実行では、行の無い問い合わせの結果を加えるだけで、内容はそのままである。無い実行では、必ず失敗する（`missingQuery`）。
 ただし、読むノードが、読む前にテーブルを作る（`begun`）なら、行は無い（`emptyQuery`）。閉包のどの読むノードについてもそうであることは、変換が確かめる（`Translate.begunFault?`）。全件更新は無い。 -/
-def pastNode (t : Schema.Table) (begun : Bool := false) (mayWrite : List String := []) : RawNode where
+def pastNode (t : Schema.Table) (begun : Bool := false) (mayWrite : List String := []) (between : List String := []) : RawNode where
   name := t.table
   kind := .incremental
   aliases := []
@@ -56,6 +56,7 @@ def pastNode (t : Schema.Table) (begun : Bool := false) (mayWrite : List String 
   compiledSql := some (if begun then emptyQuery t else missingQuery t)
   begun
   mayWrite
+  between
   incremental := some {
     query := some ("SELECT * FROM " ++ backquoted t.table ++ " WHERE FALSE"), strategy := none, uniqueKey := .columns [], update := .append, fullRefresh := .never
     statement := .dataform { method := .insert } }
@@ -210,6 +211,73 @@ theorem unclearBeside_all {nodes nodes' : List RawNode} {sources : List String} 
     | none => rfl
     | some ys => exact List.any_eq_true.2 ⟨x, runners_sound hr hx, by simpa using h⟩
 
+/-- 意味: 名前の集まり `s` が、`x` を待つものをすべて含むと確かめられたこと。 -/
+def closedAfter (es : List (String × String)) (x : String) (s : Std.HashSet String) : Bool := es.all fun e => !(e.2 == x || s.contains e.2) || s.contains e.1
+
+/-- 意味: 名前の集まり `s` が、`w` の待つものをすべて含むと確かめられたこと。 -/
+def closedBefore (es : List (String × String)) (w : String) (s : Std.HashSet String) : Bool := es.all fun e => !(e.1 == w || s.contains e.1) || s.contains e.2
+
+theorem closedAfter_all {es : List (String × String)} {x b : String} {s : Std.HashSet String} (h : closedAfter es x s = true) (hb : Earlier es x b) : s.contains b = true := by
+  have at' : ∀ {c d}, (c, d) ∈ es → d = x ∨ s.contains d = true → s.contains c = true := fun {c d} he hd => by
+    have := List.all_eq_true.1 h _ he
+    rcases hd with rfl | hd <;> simp_all
+  induction hb with
+  | dep he => exact at' he (.inl rfl)
+  | step he _ ih => exact at' he (.inr ih)
+
+theorem closedBefore_all {es : List (String × String)} {w b : String} {s : Std.HashSet String} (h : closedBefore es w s = true) (hb : Earlier es b w) : s.contains b = true := by
+  have at' : ∀ {c d}, (c, d) ∈ es → c = w ∨ s.contains c = true → s.contains d = true := fun {c d} he hc => by
+    have := List.all_eq_true.1 h _ he
+    rcases hc with rfl | hc <;> simp_all
+  have key : ∀ {c}, Earlier es b c → c = w ∨ s.contains c = true → s.contains b = true := fun hc => by
+    induction hc with
+    | dep he => exact at' he
+    | step he _ ih => exact fun h => ih (.inr (at' he h))
+  exact key hb (.inl rfl)
+
+/-- **What an order between a reader and a writer goes through.**
+
+意味: `readers` の問い合わせを実行するノードのどれかと、`ws` のどれかの間に、宣言された順序で入りうる要素の名前。求めた集まりが足りないかもしれないときは、すべての要素を挙げる。 -/
+def elementsBetween (nodes readers : List RawNode) (ws : List String) : List String :=
+  let es := orderEdges nodes
+  let all := nodes.map (·.name)
+  let back := edges (es.map fun e => (e.2, e.1))
+  let there := edges es
+  let xs := readers.map (runners nodes)
+  if xs.any (·.isNone) then all else
+  let after := (xs.flatMap (·.getD [])).eraseDups.map fun x => (x, reached back (nodes.length + 1) [x] {})
+  let before := ws.eraseDups.map fun w => (w, reached there (nodes.length + 1) [w] {})
+  if after.all (fun a => closedAfter es a.1 a.2) && before.all (fun b => closedBefore es b.1 b.2) then
+    all.filter fun b => after.any (·.2.contains b) && before.any (·.2.contains b)
+  else all
+
+theorem elementsBetween_all {nodes readers : List RawNode} {ws : List String} {n : RawNode} (hn : n ∈ readers) {x w b : String} (hx : RunsFor nodes n x) (hw : w ∈ ws)
+    (h1 : Earlier (orderEdges nodes) x b) (h2 : Earlier (orderEdges nodes) b w) : b ∈ elementsBetween nodes readers ws := by
+  have hb : b ∈ nodes.map (·.name) := by
+    have : ∃ y, (b, y) ∈ orderEdges nodes := by cases h1 with | dep h => exact ⟨_, h⟩ | step h _ => exact ⟨_, h⟩
+    obtain ⟨y, hy⟩ := this
+    obtain ⟨m, hm, he⟩ := List.mem_flatMap.1 hy
+    obtain ⟨_, _, e⟩ := List.mem_map.1 he
+    exact (Prod.mk.inj e).1 ▸ List.mem_map_of_mem (List.mem_filter.1 hm).1
+  unfold elementsBetween
+  dsimp only
+  split
+  · exact hb
+  · rename_i hsome
+    split
+    · rename_i hc
+      obtain ⟨ha, hbe⟩ := Bool.and_eq_true_iff.1 hc
+      cases hr : runners nodes n with
+      | none => exact absurd (List.any_eq_true.2 ⟨_, List.mem_map_of_mem hn, by rw [hr]; rfl⟩) hsome
+      | some ys =>
+        have hy : x ∈ ((readers.map (runners nodes)).flatMap (·.getD [])).eraseDups :=
+          List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨_, List.mem_map_of_mem hn, by rw [hr]; exact runners_sound hr hx⟩)
+        have m1 := List.mem_map_of_mem (f := fun x => (x, reached (edges ((orderEdges nodes).map fun e => (e.2, e.1))) (nodes.length + 1) [x] {})) hy
+        have m2 := List.mem_map_of_mem (f := fun w => (w, reached (edges (orderEdges nodes)) (nodes.length + 1) [w] {})) (List.mem_eraseDups.2 hw)
+        exact List.mem_filter.2 ⟨hb, Bool.and_eq_true_iff.2 ⟨List.any_eq_true.2 ⟨_, m1, closedAfter_all (List.all_eq_true.1 ha _ m1) h1⟩,
+          List.any_eq_true.2 ⟨_, m2, closedBefore_all (List.all_eq_true.1 hbe _ m2) h2⟩⟩⟩
+    · exact hb
+
 /-- 意味: 前までの実行が残した内容を読むノードに、それを表すノードを依存先として加え、表すノードを並びの終わりに加えたもの。`declared` は、作者の宣言。 -/
 def pastNodes (sources : List String) (writers : List Writer) (declared : List Schema.Table) (nodes : List RawNode) : List RawNode :=
   if declared.any (isPastName ·.table) then
@@ -219,11 +287,12 @@ def pastNodes (sources : List String) (writers : List Writer) (declared : List S
     xs.map (fun x => x.1.withPast x.2) ++ used.filterMap fun t => (declared.find? (·.table == pastName t)).map fun d =>
       let readers := (xs.filter fun x => x.2.any fun r => r.2.2.isNone && r.1 == t).map (·.1)
       pastNode d (readers.any fun n => !n.kind.computed && n.callers.any (beginsIn t)) (unclearBeside o writers nodes readers)
+        (elementsBetween nodes readers (t :: (writers.filter fun w => w.writes t || w.fills t || w.unclear).map (·.name)))
   else nodes
 
 theorem pastNodes_from {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes : List RawNode} {n : RawNode}
     (hn : n ∈ pastNodes sources writers declared nodes) :
-    (∃ n0 ∈ nodes, ∃ rs, n = n0.withPast rs) ∨ n ∈ nodes ∨ ∃ t ∈ declared, isPastName t.table = true ∧ ∃ begun may, n = pastNode t begun may := by
+    (∃ n0 ∈ nodes, ∃ rs, n = n0.withPast rs) ∨ n ∈ nodes ∨ ∃ t ∈ declared, isPastName t.table = true ∧ ∃ begun may mid, n = pastNode t begun may mid := by
   unfold pastNodes at hn
   split at hn
   · rcases List.mem_append.1 hn with hn | hn
@@ -232,7 +301,7 @@ theorem pastNodes_from {sources : List String} {writers : List Writer} {declared
       exact .inl ⟨n0, h0, _, rfl⟩
     · obtain ⟨t, -, hd⟩ := List.mem_filterMap.1 hn
       obtain ⟨d, ht, rfl⟩ := Option.map_eq_some_iff.1 hd
-      refine .inr (.inr ⟨d, List.mem_of_find?_eq_some ht, ?_, _, _, rfl⟩)
+      refine .inr (.inr ⟨d, List.mem_of_find?_eq_some ht, ?_, _, _, _, rfl⟩)
       rw [beq_iff_eq.1 (List.find?_some (p := fun d : Schema.Table => d.table == pastName t) ht)]
       exact List.isSuffixOf_iff_suffix.2 ⟨t.toList, by rw [pastName, String.toList_append]⟩
   · exact .inr (.inl hn)
@@ -272,6 +341,29 @@ theorem past_sound {sources : List String} {writers : List Writer} {declared : L
       · cases h2
   · cases h1
 
+/-- The past node of a table that a node reads, and that the node is among its readers. -/
+theorem past_node {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes : List RawNode} {n0 : RawNode} (hn : n0 ∈ nodes) {t : String}
+    (h : t ∈ (n0.withPast (n0.pastReads (Order.of nodes sources) writers nodes declared)).past) :
+    ∃ p ∈ pastNodes sources writers declared nodes, ∃ readers, n0 ∈ readers ∧ p.name = pastName t ∧ p.mayWrite = unclearBeside (Order.of nodes sources) writers nodes readers ∧
+      p.between = elementsBetween nodes readers (t :: (writers.filter fun w => w.writes t || w.fills t || w.unclear).map (·.name)) := by
+  obtain ⟨-, d, hd, he⟩ := past_sound h
+  obtain ⟨r, hr, h1⟩ := List.mem_filterMap.1 (show t ∈ List.filterMap _ _ from h)
+  split at h1
+  case isFalse => cases h1
+  rename_i hnone
+  cases h1
+  have hf : (declared.find? (·.table == pastName r.1)).isSome = true := List.find?_isSome.2 ⟨d, hd, by simp [he]⟩
+  obtain ⟨d', hd'⟩ := Option.isSome_iff_exists.1 hf
+  have hp : declared.any (isPastName ·.table) = true := List.any_eq_true.2 ⟨d, hd, by
+    rw [he]; exact List.isSuffixOf_iff_suffix.2 ⟨r.1.toList, by rw [pastName, String.toList_append]⟩⟩
+  have mem : (n0, n0.pastReads (Order.of nodes sources) writers nodes declared) ∈ nodes.map fun n => (n, n.pastReads (Order.of nodes sources) writers nodes declared) := List.mem_map_of_mem hn
+  unfold pastNodes
+  rw [ite_eq_left hp]
+  refine ⟨_, List.mem_append_right _ (List.mem_filterMap.2 ⟨r.1, List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨_, mem, List.mem_map_of_mem (List.mem_filter.2 ⟨hr, hnone⟩)⟩), by rw [hd']; rfl⟩),
+    _, ?_, ?_, rfl, rfl⟩
+  · exact List.mem_map.2 ⟨_, List.mem_filter.2 ⟨mem, List.any_eq_true.2 ⟨r, hr, by simp [hnone]⟩⟩, rfl⟩
+  · exact beq_iff_eq.1 (List.find?_some (p := fun d : Schema.Table => d.table == pastName r.1) hd')
+
 /-- **Who may write the table unseen is named.**
 
 題名: 前までの実行の内容を読むノードがあるとき、実行するもののすべては成果物から分からない要素は、読む文を実行するノードの後に必ず動くか、その内容を表すノードに、書くかもしれないものとして挙げられる
@@ -290,22 +382,33 @@ theorem past_sound {sources : List String} {writers : List Writer} {declared : L
 theorem past_unclear {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes : List RawNode} {n0 : RawNode} (hn : n0 ∈ nodes) {t : String}
     (h : t ∈ (n0.withPast (n0.pastReads (Order.of nodes sources) writers nodes declared)).past) {x : String} (hx : RunsFor nodes n0 x) {w : Writer} (hw : w ∈ writers) (hu : w.unclear = true) :
     Earlier (orderEdges nodes) x w.name ∨ ∃ p ∈ pastNodes sources writers declared nodes, p.name = pastName t ∧ w.name ∈ p.mayWrite := by
-  obtain ⟨-, d, hd, he⟩ := past_sound h
-  obtain ⟨r, hr, h1⟩ := List.mem_filterMap.1 (show t ∈ List.filterMap _ _ from h)
-  split at h1
-  case isFalse => cases h1
-  rename_i hnone
-  cases h1
-  have hf : (declared.find? (·.table == pastName r.1)).isSome = true := List.find?_isSome.2 ⟨d, hd, by simp [he]⟩
-  obtain ⟨d', hd'⟩ := Option.isSome_iff_exists.1 hf
-  have hp : declared.any (isPastName ·.table) = true := List.any_eq_true.2 ⟨d, hd, by
-    rw [he]; exact List.isSuffixOf_iff_suffix.2 ⟨r.1.toList, by rw [pastName, String.toList_append]⟩⟩
-  have mem : (n0, n0.pastReads (Order.of nodes sources) writers nodes declared) ∈ nodes.map fun n => (n, n.pastReads (Order.of nodes sources) writers nodes declared) := List.mem_map_of_mem hn
-  refine (unclearBeside_all (nodes := nodes) (sources := sources) (readers := ((nodes.map fun n => (n, n.pastReads (Order.of nodes sources) writers nodes declared)).filter fun x =>
-    x.2.any fun q => q.2.2.isNone && q.1 == r.1).map (·.1)) (List.mem_map.2 ⟨_, List.mem_filter.2 ⟨mem, List.any_eq_true.2 ⟨r, hr, by simp [hnone]⟩⟩, rfl⟩) hx hw hu).imp id fun hm => ?_
-  unfold pastNodes
-  rw [ite_eq_left hp]
-  refine ⟨_, List.mem_append_right _ (List.mem_filterMap.2 ⟨r.1, List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨_, mem, List.mem_map_of_mem (List.mem_filter.2 ⟨hr, hnone⟩)⟩), by rw [hd']; rfl⟩), ?_, hm⟩
-  exact beq_iff_eq.1 (List.find?_some (p := fun d : Schema.Table => d.table == pastName r.1) hd')
+  obtain ⟨p, hp, _, hr, e, em, -⟩ := past_node hn h
+  exact (unclearBeside_all (sources := sources) hr hx hw hu).imp id fun hm => ⟨p, hp, e, em ▸ hm⟩
+
+/-- **What the order goes through is named.**
+
+題名: 前までの実行の内容を読む文を実行するノードと、そのテーブルに書くか、書くかもしれない要素との間に、宣言された順序で入る要素は、すべて、その内容を表すノードに挙げられる
+
+ツールが、選んだ要素だけを動かすとき、動かさない要素を通る順序は失われうる。挙げた要素のうち、依存閉包の外のものは、外部で確認する前提に、名前を書く。
+
+変数:
+* `sources` — 宣言されたソース
+* `writers` — プロジェクトの要素の送る SQL
+* `declared` — 作者の宣言
+* `nodes` — プロジェクトのノード
+* `n0` — 読むノード。ビューでもよい
+* `t` — 読むテーブル。例: `p.d.t`
+* `x` — 読む文を実行するノード
+* `w` — 書く要素
+* `b` — 間に入る要素 -/
+theorem past_between {sources : List String} {writers : List Writer} {declared : List Schema.Table} {nodes : List RawNode} {n0 : RawNode} (hn : n0 ∈ nodes) {t : String}
+    (h : t ∈ (n0.withPast (n0.pastReads (Order.of nodes sources) writers nodes declared)).past) {x : String} (hx : RunsFor nodes n0 x) {w : String}
+    (hw : w = t ∨ ∃ k ∈ writers, k.name = w ∧ (k.writes t = true ∨ k.fills t = true ∨ k.unclear = true)) {b : String} (h1 : Earlier (orderEdges nodes) x b) (h2 : Earlier (orderEdges nodes) b w) :
+    ∃ p ∈ pastNodes sources writers declared nodes, p.name = pastName t ∧ b ∈ p.between := by
+  obtain ⟨p, hp, _, hr, e, -, eb⟩ := past_node hn h
+  refine ⟨p, hp, e, eb ▸ elementsBetween_all hr hx ?_ h1 h2⟩
+  rcases hw with rfl | ⟨k, hk, rfl, hk'⟩
+  · exact List.mem_cons_self
+  · exact List.mem_cons_of_mem _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hk, by rcases hk' with h | h | h <;> rw [h] <;> simp⟩))
 
 end Flowtract.Adapter

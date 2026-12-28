@@ -303,6 +303,8 @@ structure RawNode where
   begun : Bool := false
   /-- 意味: 前までの実行が残した内容を表すノードで、実行するもののすべては成果物から分からず（`Writer.unclear`）、もとのテーブルに、読むノードより先に書かないとは言えない要素。ほかのノードでは、空。 -/
   mayWrite : List String := []
+  /-- 意味: 前までの実行が残した内容を表すノードで、もとのテーブルに書くものが読むノードの後に動く順序の、間に入る要素。順序は、これらも同じ実行で動くときにだけ決まる。ほかのノードでは、空。 -/
+  between : List String := []
   /-- 意味: ツールが SQL に書く、このノードのテーブルの名前（引用符を含む）。例: `` `p.mart.t` ``。 -/
   relation : String := ""
   /-- What the tool sends for the node, per path.

@@ -91,6 +91,11 @@ reading_phrase orDoneBegun (d : Translate.Done) : "{d}のどのスクリプト�
 reading_phrase orRawBegun (n : Adapter.RawNode) : "{n}が、最初の実行では行の無いテーブルを表すかどうか"
   note "前までの実行が残した内容を表すノードだけが持つ。偽なら、最初の実行では、読む文が失敗する。" := n.begun
 reading_phrase orMayWrite (n : Adapter.RawNode) : "{n}のもとのテーブルに、読むノードより先に書くかもしれない要素" note "実行するもののすべてが、成果物から分からないもの。" := n.mayWrite
+reading_phrase orBetween (n : Adapter.RawNode) : "{n}のもとのテーブルに書く要素が読むノードを待つ順序の、間にある要素" := n.between
+reading_phrase orWritesIt (w : Adapter.Writer) (t : String) : "{w}が{t}に書くと分かるかどうか" := w.writes t
+reading_phrase orFillsIt (w : Adapter.Writer) (t : String) : "{w}が、{t}を、無ければ作るだけかどうか" := w.fills t
+reading_names Flowtract.Adapter.past_between : "sources" => "宣言されたソース", "writers" => "要素の送るSQL", "declared" => "作者の宣言", "nodes" => "プロジェクトのノード", "n0" => "読むノード",
+  "t" => "読むテーブル", "x" => "動くノード", "w" => "書く要素", "b" => "間の要素", "k" => "書く要素のSQL", "p" => "残した内容のノード"
 reading_phrase orPastNodes (ss : List String) (ws : List Adapter.Writer) (ts : List Schema.Table) (ns : List Adapter.RawNode) :
     "{ns}に、前までの実行の残した内容を表すノードを加えたもの（ソース：{ss}、要素の SQL：{ws}、作者の宣言：{ts}）" := Adapter.pastNodes ss ws ts ns
 reading_names Flowtract.Adapter.past_unclear : "sources" => "宣言されたソース", "writers" => "要素の送るSQL", "declared" => "作者の宣言", "nodes" => "プロジェクトのノード", "n0" => "読むノード",

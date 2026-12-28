@@ -6,6 +6,9 @@ import Flowtract.Parallel
 
 The conversion evaluates the nodes of the closure one after another. `step_settled` says that the closure it delivers has what this needs: whenever a node writes a table that another one reads, also
 through views, or writes, the declared dependencies say which is first. So the theorems of `Flowtract.Parallel` apply to it.
+
+This is about the order of the nodes only. What a statement computes is a parameter here; that the statements of a node compute what the conversion says is the subject of the theorems about one run
+after another (`Verify.verified_run`). A temporary or intermediate table of a node, and a script variable, count as tables that no other node touches (`Private`).
 -/
 
 namespace Flowtract.Translate

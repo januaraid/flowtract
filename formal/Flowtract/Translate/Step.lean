@@ -2460,17 +2460,17 @@ def readInZone (target : String) (done : List Done) : Bool :=
   done.any fun d => d.raw.name == target && (d.raw.kind == .view || d.raw.kind == .materializedView) &&
     (GoogleSql.Tree.environmentPremises.any d.notes.contains || d.reads.any (viewsNoting GoogleSql.Tree.environmentPremises done).contains)
 
-/-- 意味: 前までの実行が残した内容について、外で確認する前提の文。`t` はテーブル、`begun` は、読む文より先に、無ければ作ること、`may` は、書くかもしれないほかの要素。 -/
-def earlierNote (t : String) (begun : Bool := false) (may : List String := []) : String :=
-  "On " ++ Adapter.pastName t ++ ": it stands for what " ++ t ++ " holds when the run begins, written by earlier runs. The declared order makes the node that writes " ++ t ++
-    " wait for the nodes that read it here. Confirm that the table has the declared columns before each run and that nothing else writes it between the beginning of the run and those nodes. " ++
-    "The order may go through elements outside the closure: confirm that a run which executes both the writer and a reader executes all elements between them as well, since a tool that leaves one out may also drop the order. " ++
+/-- 意味: 前までの実行が残した内容について、外で確認する前提の文。`t` はテーブル、`begun` は、読む文より先に、無ければ作ること、`may` は、書くかもしれないほかの要素、`mid` は、順序の間に入る、閉包の外の要素。 -/
+def earlierNote (t : String) (begun : Bool := false) (may mid : List String := []) : String :=
+  "On " ++ Adapter.pastName t ++ ": it stands for what " ++ t ++ " holds when the run begins, written by earlier runs. In the project, what is seen to write " ++ t ++
+    " is declared to wait, directly or through other elements, for the nodes that read it here. Confirm that the table has the declared columns before each run and that nothing else writes it between the beginning of the run and those nodes. " ++
+    (if mid.isEmpty then "" else "This order goes through elements outside the closure. A run of selected elements may leave them out, and the order is lost with them: confirm that every run which executes the closure and one that writes " ++ t ++ " executes these as well: " ++ ", ".intercalate mid ++ ". ") ++
     (if may.isEmpty then "" else "Not all that these elements run can be seen in the artifact, and no declared order makes them wait for the reads, so that one of them may write the table first: " ++ ", ".intercalate may ++ ". ") ++
     if begun then "Before the first run there is no such table: the CREATE TABLE IF NOT EXISTS that is sure to run before every read here then makes it without rows" else "Before the first run there is no such table"
 
 /-- 意味: 前までの実行が残した内容を読むノードがあるとき、その内容ごとの前提。 -/
 def earlierPremises (done : List Done) : List (String × String) :=
-  (done.filter (Adapter.isPastName ·.raw.name)).map fun d => (d.raw.name, earlierNote (Adapter.pastTable d.raw.name) d.raw.begun d.raw.mayWrite)
+  (done.filter (Adapter.isPastName ·.raw.name)).map fun d => (d.raw.name, earlierNote (Adapter.pastTable d.raw.name) d.raw.begun d.raw.mayWrite (d.raw.between.filter fun b => !done.any (·.raw.name == b)))
 
 /-- The translation of a finished run, from the converted nodes `cs`. -/
 def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) (cs : List GoogleSql.Tree.Converted) : Delivered :=
