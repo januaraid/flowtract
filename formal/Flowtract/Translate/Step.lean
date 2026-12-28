@@ -456,7 +456,7 @@ theorem pastFault?_none {inputs : List Schema.Table} {nodes : List (String × Li
 問い合わせの計画。`fading` は、操作の文が分割の期限を設定したテーブルで、どの行も、いつ消えてもよい。`leaves` は、
 スクリプトの後に見えるテーブルと、その列の制限と既定の値。`assumed` は、LIKE、COPY、CLONE の元のうち、スクリプトから見えないもの（`GoogleSql.Tree.Scope.inherited`）。`replaced` は、
 スクリプトの前から在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化（`GoogleSql.Tree.Scope.replacing`）。`made` は、文が作る、本体を読める関数と、手続きの名前、
-`unread` は、本体を読めない関数の名前。`answered` は、契約の述べる効果で置き換えた処理の、契約を引いたときの名前。
+`unread` は、本体を読まない関数の名前と、それを作った文。`answered` は、契約の述べる効果で置き換えた処理の、契約を引いたときの名前。
 `visits` は、読むか変えるテーブルの、文に書かれた名前と、その文（`GoogleSql.Tree.Scope.visitsOf`）。 -/
 structure Done where
   raw : RawNode
@@ -475,7 +475,7 @@ structure Done where
   replaced : List (String × Option GoogleSql.Tree.SplitForm) := []
   made : List String
   answered : List String
-  unread : List String
+  unread : List (String × Option String)
   keys : List (List (String × GoogleSql.Tree.KeyFact))
   visits : List (String × GoogleSql.Tree.Command) := []
 
@@ -2160,7 +2160,7 @@ def textCallsNote (made : List String) : String :=
 
 /-- 意味: 契約が、書かれたままの EXECUTE IMMEDIATE の文に答えるノードについての前提（`textCallsNote`）。閉包が関数も手続きも作らなければ無い。 -/
 def textPremises (done : List Done) : List (String × String) :=
-  let made := (done.flatMap fun d => d.made ++ d.unread).eraseDups
+  let made := (done.flatMap fun d => d.made ++ d.unread.map (·.1)).eraseDups
   if made.isEmpty then [] else (done.filter (·.answered.any isText)).map fun d => (d.raw.name, textCallsNote made)
 
 /-- BigQuery partitions a table by a column of type DATE, DATETIME or TIMESTAMP, by the time of ingestion, or by a range of an INT64 column. A condition on an INT64 column is mostly one
@@ -3133,6 +3133,75 @@ theorem contract_apart {cs : List ContractDecl} {done : List Done} (h : twofoldF
   exact ⟨fun c hc e he hu => key _ (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩))),
     fun e he n hn => key n (List.mem_append_right _ (List.mem_flatMap.2 ⟨e, he, hn⟩))⟩
 
+/-! ### A contract of a function that the closure makes is about that definition -/
+
+/-- 意味: 契約が、本体を読まない関数 `f` のものでありうるのに、それを作る文 `text` を述べていないときの、断る文。 -/
+def definitionText (c : ContractDecl) (f : String) (text : Option String) : String :=
+  "a statement of this node, or of an operation it waits for, makes the function " ++ f ++ ", and the external contract about " ++ c.callee.fn ++
+    (if (definitionOf? c.callee.variant).isSome then " was written for another statement" else " does not state the statement it was written for") ++
+    ". Confirm that the function as this statement makes it does what the contract says, and write the statement into the contract: the line `definition`, and behind it the statement as it stands there" ++
+    (match text with | some t => ", variant := " ++ (definitionKey t).quote | none => "") ++
+    ". Where a function has several contracts, put a word of its own and a space before `definition` in each"
+
+/-- 意味: 使った契約のうち、閉包のノードの文が作る、本体を読まない関数のものでありうるのに、その文を述べていないもの。作るノード、見出し、断る文。無ければ「なし」。 -/
+def otherDefinition? (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
+  (usedContracts cs done).findSome? fun c => done.findSome? fun d =>
+    (d.unread.find? fun f => GoogleSql.mayName c.callee.fn f.1 && (f.2.isNone || definitionOf? c.callee.variant != f.2)).map fun f =>
+      (d.raw.name, "external contract", definitionText c f.1 f.2)
+
+/-- 意味: 使った契約のうち、関数を作る文を述べているのに、閉包のどの文も、その関数を作らないもの。呼ぶノード、見出し、断る文。スクリプトの一時的な関数の契約は除く。無ければ「なし」。 -/
+def lostDefinition? (cs : List ContractDecl) (done : List Done) : Option (String × String × String) :=
+  (usedContracts cs done).findSome? fun c =>
+    if isTempFunction c.callee.fn || (definitionOf? c.callee.variant).isNone || done.any (·.unread.any fun f => GoogleSql.mayName c.callee.fn f.1) then none else
+      (done.find? (·.calls.contains c.callee)).map fun d => (d.raw.name, "external contract", "the external contract about " ++ c.callee.fn ++
+        " states the statement that makes the function, and no statement of the dependency closure makes it, so that the two cannot be compared. If an operation of the project makes the function, declare it as a dependency of this node; if the project does not make it, remove the statement from the variant of the contract, which is then tied to the name only")
+
+/-- **A contract that is used is about the function as the closure makes it.** The names are compared for every default project.
+
+題名: 使った契約の相手が、既定のプロジェクトが何であれ、閉包の文が作る、本体を読まない関数と同じなら、契約は、その関数を作った文そのものを述べている
+
+述べていないこと: 関数がその文のとおりに契約を満たすこと。文の本体が呼ぶ別の関数や、読むテーブルが変わったこと。閉包の外の操作が、同じ名前の関数を作ること（`Adapter.strayWarnings`）。
+
+変数:
+* `cs` — プロジェクトの契約
+* `done` — 読み終えたノードのすべて
+* `d` — 関数を作る文のあるノード
+* `f` — 関数の名前と、作った文
+* `e` — 契約の相手を呼ぶノード
+* `p`、`q` — それぞれの文を実行するプロジェクト -/
+theorem contract_defined {cs : List ContractDecl} {done : List Done} (h : otherDefinition? cs done = none) {d : Done} (hd : d ∈ done) {f : String × Option String} (hf : f ∈ d.unread)
+    {c : ContractDecl} (hc : c ∈ cs) {e : Done} (he : e ∈ done) (hu : c.callee ∈ e.calls) {p q : String} (hn : GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q f.1) :
+    ∃ text, f.2 = some text ∧ definitionOf? c.callee.variant = some text := by
+  have h1 := List.findSome?_eq_none_iff.1 h c (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, List.contains_iff_mem.2 hu⟩⟩)
+  have h2 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h1 d hd)) f hf
+  have h3 := GoogleSql.mayName_iff.2 (.inr ⟨p, q, hn⟩)
+  obtain ⟨n, t⟩ := f
+  cases t with
+  | none => simp_all
+  | some t => exact ⟨t, rfl, by simpa [h3] using h2⟩
+
+/-- 題名: 関数を作る文を述べる契約を使ったなら、閉包のどれかの文が、その名前でありうる関数を作る
+
+変数:
+* `cs` — プロジェクトの契約
+* `done` — 読み終えたノードのすべて
+* `c` — 使った契約
+* `e` — 契約の相手を呼ぶノード -/
+theorem definition_present {cs : List ContractDecl} {done : List Done} (h : lostDefinition? cs done = none) {c : ContractDecl} (hc : c ∈ cs) {e : Done} (he : e ∈ done)
+    (hu : c.callee ∈ e.calls) (ht : isTempFunction c.callee.fn = false) (hv : (definitionOf? c.callee.variant).isSome) :
+    ∃ d ∈ done, ∃ f ∈ d.unread, GoogleSql.mayName c.callee.fn f.1 = true := by
+  have hm := List.contains_iff_mem.2 hu
+  have h1 := List.findSome?_eq_none_iff.1 h c (List.mem_filter.2 ⟨hc, List.any_eq_true.2 ⟨e, he, hm⟩⟩)
+  split at h1
+  · rename_i h2
+    simp only [ht, Bool.false_or, Bool.or_eq_true, Option.isNone_iff_eq_none] at h2
+    rcases h2 with h2 | h2
+    · rw [h2] at hv; cases hv
+    · obtain ⟨d, hd, h3⟩ := List.any_eq_true.1 h2
+      obtain ⟨f, hf, h4⟩ := List.any_eq_true.1 h3
+      exact ⟨d, hd, f, hf, h4⟩
+  · exact absurd hm (by simpa using List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) e he)
+
 /-- BigQuery refuses a query over a table with `require_partition_filter` that has no condition on the partitioning column. Refused here is only a read of which this is known
 (`Scan.openReads`); where it is not known, the premise stays (`filterSettled`). A view may leave the condition to its reader.
 
@@ -3151,7 +3220,7 @@ def openFault? (done : List Done) : Option (String × String × String) :=
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or (keyFault? done))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or ((otherDefinition? contracts done).or (lostDefinition? contracts done))))
 
 /-! ### Readings of an input at different moments
 

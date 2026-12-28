@@ -409,6 +409,7 @@ def referenceFault? (to : String) (cols : List (String × Option Core.SqlType)) 
 * `undoing` — `ROLLBACK` で終わるトランザクションの中なら、元に戻すテーブル
 * `zone` — いまのジョブで `SET @@time_zone` が決めた、既定のタイムゾーン。無ければ、ジョブの始まりのまま
 * `folded` — いま使える関数のうち、UTC で計算した定数が本体に残るものの名前。`SET @@time_zone` の後では使えない。残る関数は、後のジョブでもここに残る
+* `codes` — 作った関数の名前と、それを作った、書かれたままの文
 * `kinds` — GRANT と ALTER の、対象の名前と、文に書かれた対象の種類（`TABLE`、`VIEW` など）
 * `replaced` — CREATE OR REPLACE TABLE の時点で、スクリプトの前から在るかもしれなかったテーブルと、文が求める分割とクラスタ化（`Scope.replacing`）。「なし」なら、分からないか、実行ごとに違いうる
 * `awaited` — すぐ前の文が FOR の問い合わせ（`ItemKind.listed`）なら、次の文が変数に入れなければならない行
@@ -436,6 +437,7 @@ structure Scope where
   fading : List String := []
   zone : Option ZoneSet := none
   folded : List String := []
+  codes : List (String × String) := []
   assumed : List Taken := []
   kinds : List (String × String) := []
   replaced : List (String × Option SplitForm) := []
@@ -461,8 +463,9 @@ def Scope.readables (s : Scope) : List (ScopeFun ⊕ ScopeTemplate) := s.funs.ma
 /-- 意味: スクリプトが作った、ジョブの後にも残る、本体を読める関数と、手続きの名前。本体を読めない関数は入らない。 -/
 def Scope.routines (s : Scope) : List String := s.callable.filter (fun f => (lastingParts? f).isSome) ++ s.procedures
 
-/-- 意味: スクリプトが作った、ジョブの後にも残る関数のうち、本体を読めないものの名前。 -/
-def Scope.unread (s : Scope) : List String := s.functions.filter fun f => (lastingParts? f).isSome && !s.callable.any (sameName · f)
+/-- 意味: スクリプトが作った、ジョブの後にも残る関数のうち、本体を読まないものの名前と、それを作った文。 -/
+def Scope.unread (s : Scope) : List (String × Option String) :=
+  (s.functions.filter fun f => (lastingParts? f).isSome && !s.callable.any (sameName · f)).map fun f => (f, s.codes.lookup f)
 
 /-- 意味: 次のジョブの前に見えるもの。変数と一時的な関数と一時テーブルはジョブとともに終わり、ほかのテーブルと関数は残る。一時テーブルは、名前の部分が
 1 つだけのテーブルである（`Scope.createOf`）。 -/
@@ -4461,7 +4464,8 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
               | [] => (namedIn s.templates it.sql).map (templateNote ·.name)
               | made => (made.filter contracted).map (contractedNote ·.name))
           templates := after.templates.filter (!contracted ·)
-          folded := if makesFunction p && constantsDepend it.sql p then after.functions.take 1 ++ after.folded else after.folded })
+          folded := if makesFunction p && constantsDepend it.sql p then after.functions.take 1 ++ after.folded else after.folded
+          codes := (if makesFunction p then (after.functions.take 1).map (·, it.whole) else []) ++ after.codes })
 
 /-! ## Nothing is lost -/
 
@@ -4570,8 +4574,8 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
 
 /-- What is seen after a statement is what its steps leave, without the values that an earlier time zone may have made and with more notes. -/
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
-    ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes folded templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
-      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded, templates, visits := s.visits ++ (z.1.map Original.command).flatMap s.visitsOf }) := by
+    ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes, ∃ kept : List String × List (String × String), ∃ templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
+      within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded := kept.1, codes := kept.2, templates, visits := s.visits ++ (z.1.map Original.command).flatMap s.visitsOf }) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
   split at h
@@ -4585,7 +4589,7 @@ theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
   split at h2
   · cases h2
   cases h2
-  exact ⟨os, ds, raw, ws, z, h3, _, _, _, _, _, fun t ht => by simp only [List.mem_append]; exact .inl (.inl (.inl (.inl (.inl ht)))), fun _ h => (List.mem_filter.1 h).1, rfl⟩
+  exact ⟨os, ds, raw, ws, z, h3, _, _, _, (_, _), _, fun t ht => by simp only [List.mem_append]; exact .inl (.inl (.inl (.inl (.inl ht)))), fun _ h => (List.mem_filter.1 h).1, rfl⟩
 
 /-- 題名: 文を読むと、それまでの文が読むか変えるテーブルに、この文のものが加わる
 

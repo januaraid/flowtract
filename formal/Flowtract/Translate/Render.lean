@@ -436,8 +436,8 @@ def ContractDecl.loads (c : ContractDecl) : Bool := isTempFunction c.callee.fn &
 
 /-- 意味: 関数や手続きの名前だけに結び付く契約について、加えて確認すること。 -/
 def namedAsk : Ask :=
-  { en := "The contract is tied to the name of the function or procedure only: it states neither its parameters by name nor its body, and Flowtract compares it with no definition. When the definition changes, the contract stays in use. Confirm after every change of the definition that it still does what the contract says."
-    ja := "この契約は、関数か手続きの名前だけに結び付く。引数の名前も本体も述べておらず、Flowtract は、契約をどの定義とも比べない。定義が変わっても、契約は使われ続ける。定義を変えるたびに、契約のとおりであることを確認する。" }
+  { en := "The contract is tied to the name of the function or procedure only: it does not state the statement that makes it, and no statement that Flowtract read makes it. When the definition changes, the contract stays in use. Confirm after every change of the definition that it still does what the contract says."
+    ja := "この契約は、関数か手続きの名前だけに結び付く。それを作る文を述べておらず、Flowtract の読んだ文は、どれもそれを作らない。定義が変わっても、契約は使われ続ける。定義を変えるたびに、契約のとおりであることを確認する。" }
 
 /-- 意味: 契約の書く名前に、プロジェクトの無いものがあるとき、加えて確認すること。 -/
 def projectAsk : Ask :=
@@ -448,8 +448,8 @@ def projectAsk : Ask :=
 def ContractDecl.shortNamed (c : ContractDecl) : Bool :=
   (c.callee.fn :: c.callee.model.toList).any (fun n => (routine? n).any (·.1.length == 1)) || c.procedure?.any fun n => (GoogleSql.routineParts n).length == 2
 
-/-- 意味: 契約の相手が、データセットの中の関数、表関数、手続きであり、名前のほかに結び付くもの（`variant`）が無いこと。BigQuery の関数とモデルは入らない。 -/
-def ContractDecl.byName (c : ContractDecl) : Bool := c.callee.variant.isEmpty && ((routine? c.callee.fn).isSome || c.procedure?.isSome)
+/-- 意味: 契約の相手が、データセットの中の関数、表関数、手続きであり、関数を作る文を `variant` に述べていないこと。BigQuery の関数とモデルは入らない。 -/
+def ContractDecl.byName (c : ContractDecl) : Bool := (definitionOf? c.callee.variant).isNone && ((routine? c.callee.fn).isSome || c.procedure?.isSome)
 
 /-- 意味: 契約 1 つについて、外部で確認すること。`reader` は、対象が、実行の後に読むビューであるときの、その名前。 -/
 def contractAsks (constant : String) (reader : Option String) (c : ContractDecl) : List Ask :=

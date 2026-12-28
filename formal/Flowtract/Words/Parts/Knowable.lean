@@ -204,6 +204,10 @@ reading_phrase knPasses (d : Translate.Done) (t : Tree.ScopeTable) : "{t}が、{
 reading_phrase knMade (d : Translate.Done) : "{d}の文が定義する、本体を読める関数と、手続きの名前の一覧" := d.made
 reading_phrase knAnswered (d : Translate.Done) : "{d}の文のうち、契約の述べる効果で置き換えた処理の、契約を引いたときの名前の一覧" := d.answered
 reading_phrase knTwofold (cs : List Translate.ContractDecl) (ds : List Translate.Done) : "契約{cs}のうちノード{ds}が呼ぶもののどれかが、同じノードのどれかの文が定義する関数か手続きについてのものでありうるときの、断る理由" note "無ければ値なし。" := Translate.twofoldFault? cs ds
+reading_phrase knUnread (d : Translate.Done) : "{d}の文が作る、本体を読まない関数の、名前と、作った文の一覧" := d.unread
+reading_phrase knDefinitionOf (v : String) : "契約の目印{v}が述べる、関数を作る文（述べていなければ値なし）" := Translate.definitionOf? v
+reading_phrase knOtherDefinition (cs : List Translate.ContractDecl) (ds : List Translate.Done) : "契約{cs}のうちノード{ds}が使うもののどれかが、同じノードのどれかの文が作る、本体を読まない関数のものでありうるのに、その文を述べていないときの、断る理由" note "無ければ値なし。" := Translate.otherDefinition? cs ds
+reading_phrase knLostDefinition (cs : List Translate.ContractDecl) (ds : List Translate.Done) : "契約{cs}のうちノード{ds}が使うもののどれかが、関数を作る文を述べているのに、同じノードのどの文もその関数を作らないときの、断る理由" note "無ければ値なし。" := Translate.lostDefinition? cs ds
 reading_phrase knRoutineParts (n : String) : "関数や手続きの名前{n}を部分に分けて小文字にした並び" := GoogleSql.routineParts n
 reading_phrase knHiddenName (a b : List String) : "部分に分けた名前{a}と名前{b}のどちらかの値が分からず、同じものを指しうるかどうか" note "逆引用符の中の、別の文字を表しうる書き方より前だけを比べる。" := GoogleSql.hiddenName a b
 reading_phrase knMayName (a b : String) : "名前{a}と名前{b}が、同じ関数、手続き、モデルを指しうるかどうか" note "プロジェクトの無い名前は、どのプロジェクトのものとも比べる。大文字と小文字は区別しない。" := GoogleSql.mayName a b
@@ -213,6 +217,9 @@ reading_phrase knProcedure (c : Translate.ContractDecl) : "{c}が効果を述べ
 reading_names Flowtract.GoogleSql.mayName_iff : a => "一方の名前", b => "他方の名前", p => "一方の文の既定のプロジェクト", q => "他方の文の既定のプロジェクト"
 reading_names Flowtract.Translate.one_spelling : cs => "プロジェクトの契約"
 reading_names Flowtract.Translate.contract_apart : cs => "プロジェクトの契約", done => "変換したノード", d => "定義するノード", f => "定義される名前", p => "契約の名前の既定のプロジェクト", q => "定義の既定のプロジェクト"
+reading_names Flowtract.Translate.contract_defined : cs => "プロジェクトの契約", done => "変換したノード", d => "関数を作るノード", f => "関数の名前と作る文", c => "契約", e => "呼ぶノード", p => "契約の名前の既定のプロジェクト", q => "定義の既定のプロジェクト"
+reading_names Flowtract.Translate.definition_present : cs => "プロジェクトの契約", done => "変換したノード", c => "契約", e => "呼ぶノード"
+reading_names Flowtract.Translate.definitionOf?_key : label => "語 definition の前に書いたもの", text => "関数を作る文"
 reading_names Flowtract.Translate.kinds_sound : nodes => "プロジェクトのノード", done => "変換したノード", d => "ノード", x => "呼ばれた対象", k => "分かる種類"
 
 reading_noun knExpirationText : "閉包のテーブルが古さによって消えないという前提の文（宣言した期限に頼る事項を含む）" := Adapter.expirationPremise

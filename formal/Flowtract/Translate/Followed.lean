@@ -1117,4 +1117,31 @@ theorem step_answered {format : Cli.Format} {toFile : Bool} {d : Delivered} (h :
   unfold crossFault? at hc
   exact contract_apart (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).1).1).2 he hg p q
 
+/-- 題名: 渡された変換で使った契約の相手が、既定のプロジェクトが何であれ、変換を作ったどれかのノードの文が作る、本体を読まない関数と同じなら、契約は、その関数を作った文そのものを述べている
+
+述べていないこと: 関数が契約を満たすこと。文の本体が呼ぶ別の関数や、読むテーブルが変わったこと。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `f` — どの回の答えにも同じに決まるもの。成果物のノードと契約を含む
+* `ds` — 記述子
+* `done` — 読み終えたノードの並び
+* `e` — 関数を作る文のあるノード
+* `g` — 関数の名前と、作った文
+* `c` — 使った契約
+* `e'` — 契約の相手を呼ぶノード
+* `p`、`q` — それぞれの文を実行するプロジェクト -/
+theorem step_defined {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+    ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
+      ∀ e ∈ done, ∀ g ∈ e.unread, ∀ c ∈ f.contracts, ∀ e' ∈ done, c.callee ∈ e'.calls → ∀ p q, GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q g.1 →
+        ∃ text, g.2 = some text ∧ definitionOf? c.callee.variant = some text := by
+  obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
+  refine ⟨f, ds, done, hf.report, hds, hd, fun e he g hg c hc e' he' hu p q hn => ?_⟩
+  obtain ⟨_, hx, -⟩ := hd.fits
+  unfold crossFault? at hx
+  exact contract_defined (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hx).2).2).2).1 he hg hc he' hu hn
+
 end Flowtract.Translate

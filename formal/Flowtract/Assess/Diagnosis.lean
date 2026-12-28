@@ -1142,7 +1142,8 @@ def diagnoseStatements (p : Project) (pool : Pool) (done : Std.HashMap String No
           [{ part := .statements, used := stated, basis := .analysis, reads := d.reads, obstacles := [], converted := true
              columns := if n.kind == .operation && n.relation != "" then some (Translate.outputTable n.name cols) else none
              underContract := called, keeps := n.kind == .operation && d.source.isUpdate, makes := (d.source.others n.name).map (·.1)
-             leaves := (Translate.leftTables n.name d.source).map (Translate.faded d.fading) : PartReport }], wronglyDeclared p n.name d.source)
+             leaves := (Translate.leftTables n.name d.source).map (Translate.faded d.fading) : PartReport }],
+          wronglyDeclared p n.name d.source ++ ((Translate.otherDefinition? p.contracts [d]).map fun x => (⟨.matter .missingContract, some .statements, .analysis, x.2.2⟩ : Obstacle)).toList)
       | .error stop =>
         let desk (path : String) : Translate.Desk := ⟨p.descriptors, responses, tables, p.contracts, D.env, n.name, path, Translate.jobPlaces n path, n.creations, Translate.authored n, n.ordering⟩
         let sent := if n.kind.computed then { n with contract := [] } else n

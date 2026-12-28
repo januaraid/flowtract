@@ -1035,22 +1035,31 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     split at h
     · cases h
     · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_find hd) y h
-  · unfold keyFault?
-    refine of_or ?_ (of_or ?_ (of_or ?_ ?_))
-    · unfold referenceFault?
-      exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
-    · exact of_findSome fun d hm => of_map fun _ => hd d hm
-    · unfold movedKey?
-      refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
-      dsimp only at h
+  · refine of_or ?_ (of_or ?_ ?_)
+    · unfold keyFault?
+      refine of_or ?_ (of_or ?_ (of_or ?_ ?_))
+      · unfold referenceFault?
+        exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
+      · exact of_findSome fun d hm => of_map fun _ => hd d hm
+      · unfold movedKey?
+        refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
+        dsimp only at h
+        split at h
+        · cases h; exact hd d hm
+        · cases h
+      · unfold strandedKey?
+        refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
+        split at h
+        · cases h; exact hd d hm
+        · cases h
+    · unfold otherDefinition?
+      exact of_findSome fun _ _ => of_findSome fun d hm => of_map fun _ => hd d hm
+    · unfold lostDefinition?
+      refine of_findSome fun _ _ y h => ?_
       split at h
-      · cases h; exact hd d hm
       · cases h
-    · unfold strandedKey?
-      refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
-      split at h
-      · cases h; exact hd d hm
-      · cases h
+      · obtain ⟨d, h1, rfl⟩ := Option.map_eq_some_iff.1 h
+        exact hd d (List.mem_of_find?_eq_some h1)
 
 theorem cachedFaultsBy_named : ∀ (vs us : GoogleSql.Core.ViewMarks) (done : List Done) (cs : List GoogleSql.Tree.Converted) (y : String × String × String),
     cachedFaultsBy vs us done cs = some y → y.1 ∈ cs.map (·.name)

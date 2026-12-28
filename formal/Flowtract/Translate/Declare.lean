@@ -241,6 +241,50 @@ def declarableFields : List (String × SqlType) → Bool
   | (_, t) :: fs => declarable t && declarableFields fs
 end
 
+/-! ### The definition a contract was written for
+
+A function that stays after the job is found by its name. If a statement of the closure makes it, the contract states the statement in its `variant`, behind a line that ends with the word
+`definition`; what stands before the word tells two contracts of one function apart. The whole statement is taken, so that no option and no type of the definition can be forgotten. -/
+
+/-- 意味: 目印を、最初の行と、その後に分けたもの。改行が無ければ「なし」。 -/
+def headLine? (cs : List Char) : Option (List Char × List Char) :=
+  match cs with
+  | [] => none
+  | c :: cs => if c = '\n' then some ([], cs) else (headLine? cs).map fun x => (c :: x.1, x.2)
+
+/-- 意味: 目印の最初の行が、語 `definition` だけか、空白とその語で終わること。 -/
+def defines (line : List Char) : Bool := line == "definition".toList || " definition".toList.isSuffixOf line
+
+/-- 意味: 契約の目印 `variant` が述べる、関数を作る文。述べていなければ「なし」。 -/
+def definitionOf? (variant : String) : Option String :=
+  (headLine? variant.toList).bind fun x => if defines x.1 then some (String.ofList x.2) else none
+
+/-- 意味: `text` で作る関数の契約の、目印。 -/
+def definitionKey (text : String) : String := String.ofList ("definition".toList ++ '\n' :: text.toList)
+
+theorem headLine?_line : ∀ {line : List Char} (cs : List Char), '\n' ∉ line → headLine? (line ++ '\n' :: cs) = some (line, cs)
+  | [], _, _ => by simp [headLine?]
+  | c :: line, cs, h => by
+    have h1 : c ≠ '\n' := fun e => h (e ▸ .head _)
+    rw [List.cons_append, headLine?, ite_eq_right h1, headLine?_line cs fun e => h (.tail _ e)]
+    rfl
+
+/-- **The statement is read back from the variant, whatever stands before the word.** So a variant names one definition only.
+
+題名: 目印の最初の行が語 definition で終わっていれば、その後の全体が、契約の書かれた、関数を作る文である
+
+変数:
+* `label` — 語 definition の前に書いたもの。空か、空白で終わる
+* `text` — 関数を作る文。例: `CREATE OR REPLACE FUNCTION p.d.f(…) …` -/
+theorem definitionOf?_key {label : List Char} (text : String) (hn : '\n' ∉ label) (hl : label = [] ∨ ∃ l, label = l ++ [' ']) :
+    definitionOf? (String.ofList (label ++ "definition".toList ++ '\n' :: text.toList)) = some text := by
+  have h1 : '\n' ∉ label ++ "definition".toList := by simp [hn]
+  have h2 : defines (label ++ "definition".toList) = true := by
+    rcases hl with rfl | ⟨l, rfl⟩
+    · rfl
+    · rw [defines, Bool.or_eq_true]; exact .inr (List.isSuffixOf_iff_suffix.2 ⟨l, by simp⟩)
+  simp only [definitionOf?, String.toList_ofList, headLine?_line _ h1, Option.bind_some, h2, ite_true, String.ofList_toList]
+
 /-- 意味: 契約が、行ごとの値を返す関数か、集約関数か、窓関数か、表関数（行ごとか、表の全体か）か。 -/
 inductive Kind where
   | scalar | aggregate | window | rowwise | table
