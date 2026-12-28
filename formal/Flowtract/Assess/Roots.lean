@@ -103,6 +103,13 @@ theorem shareLists_from {seen : Std.HashMap String String} {rs : List NodeReport
     · obtain ⟨q, hq, e⟩ := ih h
       exact ⟨q, List.mem_cons_of_mem _ hq, e⟩
 
+theorem settled_from {sentFor : String → Option String} {rs : List NodeReport} {u : NodeReport} (hu : u ∈ settled sentFor rs) : ∃ a ∈ rs, Keeps a u := by
+  unfold settled at hu
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hu
+  obtain ⟨a, ia, f, hf, rfl⟩ := shareLists_from ha
+  refine ⟨a, ia, (mapObstacles_keeps hf a).trans (mapObstacles_keeps (f := _) ?_ _)⟩
+  exact fun _ => ⟨rfl, rfl⟩
+
 /-- 意味: もとの場所を書いても、仮の列で調べたという妨げは失われない。 -/
 theorem settled_tells {sentFor : String → Option String} {rs : List NodeReport} (h : ∀ u ∈ rs, ∀ v ∈ rs, Tells u v) {u v : NodeReport}
     (hu : u ∈ settled sentFor rs) (hv : v ∈ settled sentFor rs) : Tells u v := by

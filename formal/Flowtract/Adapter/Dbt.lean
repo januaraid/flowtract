@@ -1565,14 +1565,22 @@ def configTable (custom : Bool) (e : Json) : List Field :=
 
 /-! ## What the settings mean -/
 
-/-- Keys of `config` of an ephemeral model. dbt only compiles it and puts its SQL into the SQL of the models that use it: it sends no
-statement for it, runs none of its hooks and reads none of the settings of a table. What a setting does can be only in the compiled code, which is read;
-a key that no rule knows is therefore a fact to confirm in every version.
+/-- 意味: 一時的なモデルの、規則の知らない設定のキーについて、外で確認する事実の文。 -/
+def ephemeralKeyPremise : String :=
+  "An ephemeral model sends no statement of its own: dbt puts its SQL into the compiled code of the models that use it, and that code is what Flowtract reads. To be confirmed outside Flowtract: this key acts only through that code, or through something else the artifacts state."
 
-意味: 一時的なモデルの設定のキーの表。規則の知るキーは、どれも効果が無い。知らないキーは、確認する事実を伴う。 -/
+/-- Keys of `config` of an ephemeral model. dbt only compiles it and puts its SQL into the SQL of the models that use it: it sends no
+statement for it, runs none of its hooks and reads none of the settings of a table. What is verified is the compiled code of the models that use
+it, and that code already has its SQL. A key that the project or a later dbt added can therefore act only through that code, or through something
+the artifacts state elsewhere. That is the ground for accepting it as a fact to confirm in every version, not only in the examined line. The
+settings that the examined versions know are without effect here, also those that make a statement for a table (`grants`, `labels`, ...); hooks and
+`sql_header`, which are SQL that is not sent, are told (`ephemeralWarnings`).
+
+意味: 一時的なモデルの設定のキーの表。調べた版の知るキーは、どれも効果が無い。ほかのキーは、dbt 2 の定めるものも、確認する事実を伴う。 -/
 def ephemeralTable (e : Json) : List Field :=
-  withCustom true ((configFields .table).map fun f => if f.key = "materialized" then f else
-    { key := f.key, cls := .noEffect, record := true }) (configOf e)
+  let known := (examinedFields .table).map fun f => if f.key = "materialized" then f else
+    { key := f.key, cls := .noEffect, record := true }
+  known ++ ((configOf e).keys.filter fun k => (findField known k).isNone).map fun k => { key := k, cls := .premise [] ephemeralKeyPremise }
 
 /-- 意味: `nodes` の要素が、一時的なモデルであること。 -/
 def isEphemeral (e : Json) : Bool := e.getStr? "resource_type" == some "model" && (configOf e).getStr? "materialized" == some "ephemeral"
@@ -4280,8 +4288,10 @@ def ephemeralWarnings (e : Json) : List Warning :=
   (match (configOf e).get? "sql_header" with
   | none | some .null | some (.str "") => []
   | some h => [{ code := "header_not_sent", subject := nameOf "alias" e ++ ": config.sql_header " ++ h.render, confirm := headerPremise }]) ++
-  ["pre-hook", "post-hook"].flatMap fun key => (hooksOf key e).map fun h =>
-    { code := "hook_not_run", subject := nameOf "alias" e ++ ": config." ++ key ++ " " ++ ((h.get? "sql").getD .null).render
+  ["pre-hook", "post-hook"].flatMap fun key => ((match (configOf e).get? key with
+    | none | some .null => []
+    | some v => (Json.items? v).getD [v]) : List Json).map fun h =>
+    { code := "hook_not_run", subject := nameOf "alias" e ++ ": config." ++ key ++ " " ++ ((h.get? "sql").getD h).render
       confirm := "dbt does not run the hooks of an ephemeral model: it only puts its SQL into the models that use it. To be confirmed outside Flowtract: nothing depends on this SQL having been run." }
 
 /-- 意味: 関数一つについての警告。設定が伴う確認する事実。 -/

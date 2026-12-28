@@ -120,6 +120,8 @@ def warningTexts : List (String × String) :=
      "このモデルは、作り直さないと宣言されていて（full_refresh: false）、明示的な全件更新のコンパイル結果は渡されていない。実行にこの指定があると、dbt は、このようなモデルの本文も、flags.FULL_REFRESH を立てて展開する。Flowtract の外で確認すること：このモデルの SQL が、実行の全件更新の指定に依存しないこと。（--compiled-full-refresh を渡すと、この指定のもとでの展開の 1 つと比べる。それだけでは、このことは決まらない。）"),
     ("The model is declared never to be rebuilt (full_refresh: false). Its compiled code was compared with ONE rendering under the full-refresh flag only; the state of the warehouse in which that compile result was made is not recorded, and for such a model the rendering under the flag also depends on whether its table exists. To be confirmed outside Flowtract: the SQL of this model does not depend on the full-refresh request of a run, in either state.",
      "このモデルは、作り直さないと宣言されている（full_refresh: false）。そのコンパイル済みのコードは、全件更新の指定のもとでの展開の 1 つとだけ比べた。そのコンパイル結果を作ったときのウェアハウスの状態は記録されておらず、このようなモデルでは、指定のもとでの展開は、表が在るかどうかにも依存する。Flowtract の外で確認すること：どちらの状態でも、このモデルの SQL が、実行の全件更新の指定に依存しないこと。"),
+    (Dbt.ephemeralKeyPremise,
+      "一時的（ephemeral）なモデルは、自分の文を送らない。dbt は、その SQL を、使う側のモデルのコンパイル済みのコードに埋め込み、Flowtract が読むのは、そのコードである。外部で確認すること: このキーが影響するのは、そのコードを通してか、成果物のほかの記載を通してだけである。"),
     ("dbt does not run the hooks of an ephemeral model: it only puts its SQL into the models that use it. To be confirmed outside Flowtract: nothing depends on this SQL having been run.",
       "dbt は、一時的（ephemeral）なモデルのフックを実行しない。その SQL を、使う側のモデルの SQL に埋め込むだけである。外部で確認すること: この SQL が実行されたことに頼るものが無い。"),
     ("dbt does not run a hook with transaction: false for a table, a view or an incremental model on BigQuery. To be confirmed outside Flowtract: nothing depends on this SQL having been run.",

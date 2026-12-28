@@ -468,6 +468,8 @@ structure NodeReport where
   fromMetadata : Bool := false
   /-- The queries were given to the analyzer; not so for a node with a defect. -/
   examined : Bool := false
+  /-- The tables of the project this node was examined with before their own nodes, with the columns the metadata state (`tooEarly`). -/
+  early : List String := []
   /-- The columns rest on the metadata, directly or through a table that was read (`assumeAll`). -/
   rests : Bool := false
   /-- The declared inputs as they are after the node, where an operation up to and including it makes them (`leftAfter`). -/
@@ -495,6 +497,7 @@ def NodeReport.withSent (r : NodeReport) (ss : List NodeReport) : NodeReport :=
     deps := r.deps.filter fun d => !ss.any (·.name == d)
     unread := r.unread.filter fun d => !ss.any fun s => s.reads.contains d
     beside := r.beside ++ ss.flatMap (·.beside)
+    early := r.early ++ ss.flatMap (·.early)
     own := r.own ++ ss.flatMap (·.own)
     parts := r.parts ++ ss.flatMap fun s => s.parts.filter fun q => q.part == .statements || !q.obstacles.isEmpty }
 
@@ -1373,6 +1376,17 @@ def dependencyObstacles (p : Project) (n : RawNode) (parts : List PartReport) : 
     if Dependency.nodeOk g p.order n.name || !told.isEmpty then bare ++ told
     else bare ++ [⟨.matter .dependencies, none, .analysis, Translate.closureDiagnosis (Translate.seenIn p.content) g [n.name], []⟩]
 
+theorem reference_listed {p : Project} {n : RawNode} {parts : List PartReport} {o : Obstacle} (h : o ∈ referenceObstacles p n parts) : o ∈ dependencyObstacles p n parts := by
+  have hne : (!(referenceObstacles p n parts).isEmpty) = true := by
+    cases e : referenceObstacles p n parts with
+    | nil => rw [e] at h; cases h
+    | cons _ _ => rfl
+  unfold dependencyObstacles
+  simp only [hne, Bool.or_true, ite_true]
+  split
+  · exact h
+  · exact List.mem_append_right _ h
+
 /-- One missing contract is one obstacle: where another one already names the model, nothing is added.
 
 意味: 宣言された依存先 `models` のそれぞれがモデルであり、要るのは契約であることを述べる妨げ。`found` の、契約が無いことによる妨げのどれかが名前を挙げるモデルは除く。 -/
@@ -1521,9 +1535,9 @@ theorem NodeReport.obstacles_map (f : Obstacle → Obstacle) (r : NodeReport) : 
 /-- 意味: 診断 `r` のノードが依存先に宣言したテーブルと、クエリが読むテーブル。自分のテーブルを読めば、それも入る。 -/
 def NodeReport.touched (r : NodeReport) : List String := (r.deps ++ r.parts.flatMap (·.reads)).eraseDups
 
-/-- 意味: 診断 `r` のノードが読むテーブルのうち、`r` より前に診断されておらず（`before` に無い）、それゆえ渡されたメタデータの列で調べたもの。宣言の無い読みで、読む相手が依存の順で後にあるときに起こる。 -/
-def tooEarly (p : Project) (before : Std.HashSet String) (r : NodeReport) : List String :=
-  r.touched.filter fun d => !before.contains d && d != r.name && (p.look d).isSome && (p.nodeMetadata[d]?).isSome
+/-- 意味: 診断 `r` のノードが読むテーブルのうち、そのときまでに診断の済んだもの（`done`）に無く、それゆえ渡されたメタデータの列で調べたもの（`known`）。宣言の無い読みで、読む相手が依存の順で後にあるときに起こる。 -/
+def tooEarly (p : Project) (done : Std.HashMap String NodeReport) (r : NodeReport) : List String :=
+  r.touched.filter fun d => (done[d]?).isNone && d != r.name && (p.look d).isSome && (p.nodeMetadata[d]?).isSome
 
 /-- 意味: 調べたノードが、`s` のテーブルを使うなら、そのノード自身も `s` にあること。 -/
 def closedUnder (rs : List NodeReport) (s : Std.HashSet String) : Bool :=
@@ -1598,29 +1612,17 @@ theorem assumed_told (r : NodeReport) {ds : List (String × String)} {x : String
   | nil => cases h
   | cons y ys => exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem h))
 
-/-- 意味: 診断の並び（診断した順）の、それぞれと、`tooEarly` のテーブル。 -/
-def withEarly (p : Project) : Std.HashSet String → List NodeReport → List (NodeReport × List String)
-  | _, [] => []
-  | before, r :: rs => (r, tooEarly p before r) :: withEarly p (before.insert r.name) rs
-
-theorem withEarly_fst (p : Project) (before : Std.HashSet String) (rs : List NodeReport) : (withEarly p before rs).map (·.1) = rs := by
-  induction rs generalizing before with
-  | nil => rfl
-  | cons r rs ih => simp [withEarly, ih]
-
 /-- 意味: 列がメタデータによるノードの名前。SQL から列が分からないもの、まだ分からない列で調べたもの、それらを読むもの。 -/
-def resting (rs : List (NodeReport × List String)) : Std.HashSet String :=
-  spread (rs.map (·.1)) (rs.length + 1) (Lookup.setOf ((rs.filter fun x => x.1.fromMetadata || (x.1.examined && !x.2.isEmpty)).map (·.1.name)))
+def resting (rs : List NodeReport) : Std.HashSet String :=
+  spread rs (rs.length + 1) (Lookup.setOf ((rs.filter fun r => r.fromMetadata || (r.examined && !r.early.isEmpty)).map (·.name)))
 
-/-- 意味: 診断 `x.1` に、列がメタデータによるテーブル（`on` にあるもの）を使って調べたことを書いたもの。成果物に欠陥のあるノードは調べていないので、妨げは加えない。 -/
-def NodeReport.told (on : Std.HashSet String) (x : NodeReport × List String) : NodeReport :=
-  let r := if x.1.examined then x.1.assuming ((x.1.touched.filter on.contains).map (fun d => (d, d)) ++ (x.2.filter (!on.contains ·)).map (·, x.1.name)) else x.1
-  { r with rests := on.contains r.name }
+/-- 意味: 診断 `r` に、列がメタデータによるテーブル（`on` にあるものと、`r.early`）を使って調べたことを書いたもの。成果物に欠陥のあるノードは調べていないので、妨げは加えない。 -/
+def NodeReport.told (on : Std.HashSet String) (r : NodeReport) : NodeReport :=
+  let x := if r.examined then r.assuming ((r.touched.filter on.contains).map (fun d => (d, d)) ++ (r.early.filter (!on.contains ·)).map (·, r.name)) else r
+  { x with rests := on.contains x.name }
 
-/-- 意味: 診断の並び（診断した順）に、メタデータによる列で調べたことを書いたもの。どのテーブルの列がそうかは、すべての診断から決める。 -/
-def assumeAll (p : Project) (rs : List NodeReport) : List NodeReport :=
-  let rs := withEarly p ∅ rs
-  rs.map (.told (resting rs))
+/-- 意味: 診断の並びに、メタデータによる列で調べたことを書いたもの。どのテーブルの列がそうかは、すべての診断から決める。 -/
+def assumeAll (rs : List NodeReport) : List NodeReport := rs.map (.told (resting rs))
 
 theorem NodeReport.assuming_same (r : NodeReport) (ds : List (String × String)) :
     (r.assuming ds).examined = r.examined ∧ (r.assuming ds).fromMetadata = r.fromMetadata ∧ (r.assuming ds).touched = r.touched := by
@@ -1630,18 +1632,16 @@ theorem NodeReport.assuming_same (r : NodeReport) (ds : List (String × String))
   · refine ⟨rfl, rfl, ?_⟩
     simp [NodeReport.touched, NodeReport.mapObstacles, List.flatMap_map]
 
-theorem NodeReport.told_name (on : Std.HashSet String) (x : NodeReport × List String) : (NodeReport.told on x).name = x.1.name := by
+theorem NodeReport.told_name (on : Std.HashSet String) (r : NodeReport) : (r.told on).name = r.name := by
   unfold NodeReport.told
   dsimp only
   split
   · exact NodeReport.assuming_name _ _
   · rfl
 
-theorem assumeAll_names (p : Project) (rs : List NodeReport) : (assumeAll p rs).map (·.name) = rs.map (·.name) := by
+theorem assumeAll_names (rs : List NodeReport) : (assumeAll rs).map (·.name) = rs.map (·.name) := by
   unfold assumeAll
-  dsimp only
-  conv => rhs; rw [← withEarly_fst p ∅ rs]
-  rw [List.map_map, List.map_map]
+  rw [List.map_map]
   exact List.map_congr_left fun x _ => NodeReport.told_name _ x
 
 /-- 意味: `u` が調べたノードなら、その依存先に宣言したテーブルか、クエリの読むテーブルのうち、`v` の列がメタデータによるものであれば、そのことの妨げが `u` にあること。 -/
@@ -1649,19 +1649,17 @@ def Tells (u v : NodeReport) : Prop :=
   u.examined = true → v.fromMetadata = true ∨ v.rests = true → v.name ∈ u.touched →
     ∃ o ∈ u.obstacles, o.feature = .matter .assumedColumns ∧ o.detail = (assumedObstacle (v.name, v.name)).detail
 
-theorem assumeAll_tells {p : Project} {rs : List NodeReport} {u v : NodeReport} (hu : u ∈ assumeAll p rs) (hv : v ∈ assumeAll p rs) : Tells u v := by
+theorem assumeAll_tells {rs : List NodeReport} {u v : NodeReport} (hu : u ∈ assumeAll rs) (hv : v ∈ assumeAll rs) : Tells u v := by
   intro he hm ht
   unfold assumeAll at hu hv
-  dsimp only at hu hv
-  generalize withEarly p ∅ rs = l at hu hv
   obtain ⟨a, -, rfl⟩ := List.mem_map.1 hu
   obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hv
-  have on : (resting l).contains b.1.name = true := by
+  have on : (resting rs).contains b.name = true := by
     rcases hm with hm | hm
-    · refine spread_keeps (List.mem_map_of_mem (List.mem_map_of_mem hb)) _ ?_
+    · refine spread_keeps (List.mem_map_of_mem hb) _ ?_
       rw [Lookup.setOf_contains, List.contains_iff_mem]
       refine List.mem_map.2 ⟨b, List.mem_filter.2 ⟨hb, ?_⟩, rfl⟩
-      have : b.1.fromMetadata = true := by
+      have : b.fromMetadata = true := by
         unfold NodeReport.told at hm
         dsimp only at hm
         split at hm
@@ -1674,7 +1672,7 @@ theorem assumeAll_tells {p : Project} {rs : List NodeReport} {u v : NodeReport} 
       · rw [NodeReport.assuming_name] at hm; exact hm
       · exact hm
   rw [NodeReport.told_name] at ht ⊢
-  have ha : a.1.examined = true := by
+  have ha : a.examined = true := by
     unfold NodeReport.told at he
     dsimp only at he
     split at he
@@ -1683,33 +1681,31 @@ theorem assumeAll_tells {p : Project} {rs : List NodeReport} {u v : NodeReport} 
   unfold NodeReport.told at ht ⊢
   dsimp only at ht ⊢
   rw [ite_eq_left ha] at ht ⊢
-  have ht : b.1.name ∈ a.1.touched := (a.1.assuming_same _).2.2 ▸ ht
-  exact ⟨_, assumed_told a.1 (List.mem_append_left _ (List.mem_map.2 ⟨b.1.name, List.mem_filter.2 ⟨ht, on⟩, rfl⟩)), rfl, rfl⟩
+  have ht : b.name ∈ a.touched := (a.assuming_same _).2.2 ▸ ht
+  exact ⟨_, assumed_told a (List.mem_append_left _ (List.mem_map.2 ⟨b.name, List.mem_filter.2 ⟨ht, on⟩, rfl⟩)), rfl, rfl⟩
 
 /-- 題名: 調べたノードが、列がメタデータによるテーブルを使うなら、そのノードのテーブルの列も、メタデータによるとされる -/
-theorem assumeAll_spreads {p : Project} {rs : List NodeReport} {u v : NodeReport} (hu : u ∈ assumeAll p rs) (hv : v ∈ assumeAll p rs)
+theorem assumeAll_spreads {rs : List NodeReport} {u v : NodeReport} (hu : u ∈ assumeAll rs) (hv : v ∈ assumeAll rs)
     (he : u.examined = true) (hm : v.rests = true) (ht : v.name ∈ u.touched) : u.rests = true := by
   unfold assumeAll at hu hv
-  dsimp only at hu hv
-  generalize withEarly p ∅ rs = l at hu hv
   obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hu
   obtain ⟨b, -, rfl⟩ := List.mem_map.1 hv
-  have rest : ∀ x : NodeReport × List String, (NodeReport.told (resting l) x).rests = (resting l).contains x.1.name := fun x => by
-    conv => rhs; rw [← NodeReport.told_name (resting l) x]
+  have rest : ∀ x : NodeReport, (NodeReport.told (resting rs) x).rests = (resting rs).contains x.name := fun x => by
+    conv => rhs; rw [← NodeReport.told_name (resting rs) x]
     rfl
-  have hx : a.1.examined = true ∧ b.1.name ∈ a.1.touched := by
+  have hx : a.examined = true ∧ b.name ∈ a.touched := by
     rw [NodeReport.told_name] at ht
     unfold NodeReport.told at he ht
     dsimp only at he ht
     split at he
     · rename_i h
       rw [ite_eq_left h] at ht
-      exact ⟨h, (a.1.assuming_same _).2.2 ▸ ht⟩
+      exact ⟨h, (a.assuming_same _).2.2 ▸ ht⟩
     · rename_i h; exact absurd he h
   rw [rest] at hm ⊢
-  have closed : closedUnder (l.map (·.1)) (resting l) = true := spread_closed _ _ _
-  have := List.all_eq_true.1 closed a.1 (List.mem_map_of_mem ha)
-  have hany : a.1.touched.any (resting l).contains = true := List.any_eq_true.2 ⟨_, hx.2, hm⟩
+  have closed : closedUnder rs (resting rs) = true := spread_closed _ _ _
+  have := List.all_eq_true.1 closed a ha
+  have hany : a.touched.any (resting rs).contains = true := List.any_eq_true.2 ⟨_, hx.2, hm⟩
   rw [hx.1, hany] at this
   simpa using this
 
@@ -1738,7 +1734,136 @@ def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
     match diagnoseStatements p pool done n parts with
     | .need rs => .need rs
     | .done (parts, found) =>
-      .done { assemble p n parts found with left := leftAfter p (leftBefore done n) parts }
+      let r := { assemble p n parts found with left := leftAfter p (leftBefore done n) parts }
+      .done { r with early := tooEarly p done r }
+
+/-- 題名: ノードを調べるときに、まだ診断の済んでいないプロジェクトのテーブルを、渡されたメタデータの列で読んだなら、そのテーブルは、残らず記録される
+
+変数:
+* `p`、`n` — プロジェクトと、そのノード
+* `pool` — 解析器の答え
+* `done` — そのときまでに済んだ診断
+* `r` — ノードの診断
+* `d` — テーブルの名前 -/
+theorem early_recorded {p : Project} {pool : Pool} {done : Std.HashMap String NodeReport} {n : RawNode} {r : NodeReport}
+    (h : diagnoseNode p pool done n = .done r) {d : String} (hr : ∃ q ∈ r.parts, d ∈ q.reads) (hd : done[d]? = none) (hn : d ≠ n.name)
+    (hp : (p.look d).isSome = true) (hm : (p.nodeMetadata[d]?).isSome = true) : d ∈ r.early := by
+  unfold diagnoseNode at h
+  simp only at h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases h
+      obtain ⟨q, hq, hr⟩ := hr
+      refine List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_append_right _ (List.mem_flatMap.2 ⟨q, hq, hr⟩)), ?_⟩
+      have hn : (d != n.name) = true := by simpa using hn
+      simp only [hd, hp, hm, Option.isNone_none, Bool.true_and, Bool.and_true]
+      exact hn
+
+/-- 意味: 診断 `r` が調べたものなら、その前後の文のほかのクエリが読むテーブル `t` のどれについても、`ns` に同じ名前のノードがあり、`t` はその宣言された依存先か、増分クエリの読む自分のテーブルか、
+`t` についての妨げが `r` にあるかのどれかであること。 -/
+def ReadsTold (p : Project) (ns : List RawNode) (r : NodeReport) : Prop :=
+  r.examined = true → ∀ q ∈ r.parts, q.part ≠ .statements → ∀ t ∈ q.reads, ∃ n ∈ ns, n.name = r.name ∧
+    (t ∈ n.declaredDeps ∨ (t = n.name ∧ q.part = .incremental) ∨
+      ∃ part, ∃ o ∈ r.obstacles, o.feature = (p.reference n part t).feature ∧ o.detail = (p.reference n part t).detail)
+
+theorem diagnoseNode_reads {p : Project} {pool : Pool} {done : Std.HashMap String NodeReport} {n : RawNode} {r : NodeReport}
+    (h : diagnoseNode p pool done n = .done r) {ns : List RawNode} (hn : n ∈ ns) : ReadsTold p ns r := by
+  unfold diagnoseNode at h
+  simp only at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  cases h
+  intro _ q hq hs t ht
+  refine ⟨n, hn, rfl, ?_⟩
+  have hq' := List.mem_filter (p := fun q : PartReport => q.part != .statements).2 ⟨hq, by simpa using hs⟩
+  rcases undeclared_told (p := p) (n := n) hq' ht with h | h | ⟨part, h⟩
+  · exact .inl h
+  · exact .inr (.inl h)
+  refine .inr (.inr ⟨part, _, ?_, rfl, rfl⟩)
+  refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))
+  exact reference_listed h
+
+/-- 意味: `b` が `a` に妨げを加えたか、妨げの根拠ともとの場所を書き換えただけのものであること。 -/
+structure Keeps (a b : NodeReport) : Prop where
+  name : b.name = a.name
+  examined : b.examined = a.examined
+  early : b.early = a.early
+  parts : ∀ q ∈ b.parts, ∃ q' ∈ a.parts, q'.part = q.part ∧ q'.reads = q.reads
+  obstacles : ∀ o ∈ a.obstacles, ∃ o' ∈ b.obstacles, o'.feature = o.feature ∧ o'.detail = o.detail
+
+theorem Keeps.refl (a : NodeReport) : Keeps a a := ⟨rfl, rfl, rfl, fun q h => ⟨q, h, rfl, rfl⟩, fun o h => ⟨o, h, rfl, rfl⟩⟩
+
+theorem Keeps.trans {a b c : NodeReport} (h : Keeps a b) (k : Keeps b c) : Keeps a c where
+  name := k.name.trans h.name
+  examined := k.examined.trans h.examined
+  early := k.early.trans h.early
+  parts q hq := by
+    obtain ⟨q1, h1, e1, e2⟩ := k.parts q hq
+    obtain ⟨q2, h2, e3, e4⟩ := h.parts q1 h1
+    exact ⟨q2, h2, e3.trans e1, e4.trans e2⟩
+  obstacles o ho := by
+    obtain ⟨o1, h1, e1, e2⟩ := h.obstacles o ho
+    obtain ⟨o2, h2, e3, e4⟩ := k.obstacles o1 h1
+    exact ⟨o2, h2, e3.trans e1, e4.trans e2⟩
+
+theorem mapObstacles_keeps {f : Obstacle → Obstacle} (hf : ∀ o, (f o).feature = o.feature ∧ (f o).detail = o.detail) (r : NodeReport) : Keeps r (r.mapObstacles f) where
+  name := rfl
+  examined := rfl
+  early := rfl
+  parts q hq := by
+    obtain ⟨q', h, rfl⟩ := List.mem_map.1 hq
+    exact ⟨q', h, rfl, rfl⟩
+  obstacles o ho := ⟨f o, by rw [NodeReport.obstacles_map]; exact List.mem_map_of_mem ho, hf o⟩
+
+theorem NodeReport.told_keeps (on : Std.HashSet String) (r : NodeReport) : Keeps r (r.told on) := by
+  have h : ∀ ds, Keeps r (r.assuming ds) := fun ds => by
+    unfold NodeReport.assuming
+    split
+    · exact .refl r
+    refine (mapObstacles_keeps (f := _) (fun o => ?_) r).trans ⟨rfl, rfl, rfl, fun q h => ⟨q, h, rfl, rfl⟩, fun o h => ⟨o, ?_, rfl, rfl⟩⟩
+    · split <;> exact ⟨rfl, rfl⟩
+    · rcases List.mem_append.1 h with h | h
+      · exact List.mem_append_left _ (List.mem_append_left _ h)
+      · exact List.mem_append_right _ h
+  unfold NodeReport.told
+  dsimp only
+  split
+  · exact (h _).trans ⟨rfl, rfl, rfl, fun q h => ⟨q, h, rfl, rfl⟩, fun o h => ⟨o, h, rfl, rfl⟩⟩
+  · exact ⟨rfl, rfl, rfl, fun q h => ⟨q, h, rfl, rfl⟩, fun o h => ⟨o, h, rfl, rfl⟩⟩
+
+theorem ReadsTold.keeps {p : Project} {ns : List RawNode} {a b : NodeReport} (h : ReadsTold p ns a) (k : Keeps a b) : ReadsTold p ns b := by
+  intro he q hq hs t ht
+  obtain ⟨q', hq', e1, e2⟩ := k.parts q hq
+  obtain ⟨n, hn, hname, hr⟩ := h (k.examined ▸ he) q' hq' (e1 ▸ hs) t (e2 ▸ ht)
+  refine ⟨n, hn, hname.trans k.name.symm, hr.imp id (Or.imp (fun h => ⟨h.1, e1 ▸ h.2⟩) ?_)⟩
+  rintro ⟨part, o, ho, e3, e4⟩
+  obtain ⟨o', ho', e5, e6⟩ := k.obstacles o ho
+  exact ⟨part, o', ho', e5.trans e3, e6.trans e4⟩
+
+/-- 意味: 調べたノードの診断が、先に調べたテーブル（`early`）のどれについても、仮の列で調べたという妨げを持つこと。 -/
+def EarlyTold (r : NodeReport) : Prop :=
+  r.examined = true → ∀ d ∈ r.early, ∃ o ∈ r.obstacles, o.feature = .matter .assumedColumns ∧ o.detail = (assumedObstacle (d, d)).detail
+
+theorem told_early (on : Std.HashSet String) (r : NodeReport) (h : ∀ d ∈ r.early, d ∈ r.touched) : EarlyTold (r.told on) := by
+  intro he d hd
+  rw [(r.told_keeps on).examined] at he
+  rw [(r.told_keeps on).early] at hd
+  unfold NodeReport.told
+  dsimp only
+  rw [ite_eq_left he]
+  by_cases hc : on.contains d = true
+  · exact ⟨_, assumed_told r (List.mem_append_left _ (List.mem_map.2 ⟨d, List.mem_filter.2 ⟨h d hd, hc⟩, rfl⟩)), rfl, rfl⟩
+  · exact ⟨_, assumed_told r (List.mem_append_right _ (List.mem_map.2 ⟨d, List.mem_filter.2 ⟨hd, by simpa using hc⟩, rfl⟩)), rfl, rfl⟩
+
+theorem EarlyTold.keeps {a b : NodeReport} (h : EarlyTold a) (k : Keeps a b) : EarlyTold b := by
+  intro he d hd
+  obtain ⟨o, ho, e1, e2⟩ := h (k.examined ▸ he) d (k.early ▸ hd)
+  obtain ⟨o', ho', e3, e4⟩ := k.obstacles o ho
+  exact ⟨o', ho', e3.trans e1, e4.trans e2⟩
 
 /-! ## The rounds -/
 
@@ -1888,5 +2013,26 @@ theorem advance_keeps (p : Project) (pool : Pool) (blocked : Std.HashSet String)
             · exact Or.inl h
           · exact Or.inr (Or.inl h)
           · exact Or.inr (Or.inr (List.mem_cons_of_mem _ h))
+
+/-- 意味: どの段でも、済んだ診断は、まだのノードの診断か、前からのもので、まだのノードは、前からのものである。 -/
+theorem advance_all {p : Project} {pool : Pool} {P : NodeReport → Prop} {ns : List RawNode}
+    (hP : ∀ n ∈ ns, ∀ done r, diagnoseNode p pool done n = .done r → P r) (blocked : Std.HashSet String) (l : List RawNode) (s : State)
+    (rs : List Translate.Request) (hl : ∀ n ∈ l, n ∈ ns) (hw : ∀ n ∈ s.waiting, n ∈ ns) (hf : ∀ r ∈ s.finished, P r) :
+    (∀ n ∈ (advance p pool blocked l s rs).1.waiting, n ∈ ns) ∧ ∀ r ∈ (advance p pool blocked l s rs).1.finished, P r := by
+  induction l generalizing s rs blocked with
+  | nil => exact ⟨fun n hn => hw n (List.mem_reverse.1 hn), hf⟩
+  | cons n rest ih =>
+    have hr := fun m hm => hl m (List.mem_cons_of_mem _ hm)
+    have hn := hl n List.mem_cons_self
+    have hw' : ∀ m ∈ n :: s.waiting, m ∈ ns := fun m hm => (List.mem_cons.1 hm).elim (· ▸ hn) (hw m)
+    unfold advance
+    split
+    · exact ih _ _ _ hr hw' hf
+    split
+    · exact ih _ _ _ hr hw' hf
+    split
+    · exact ih _ _ _ hr hw' hf
+    · rename_i r hd
+      exact ih _ _ _ hr hw fun x hx => (List.mem_cons.1 hx).elim (· ▸ hP n hn _ _ hd) (hf x)
 
 end Flowtract.Assess
