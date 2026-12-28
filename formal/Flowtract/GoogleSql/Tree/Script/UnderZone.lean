@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Tree.Script.Called
-import Flowtract.GoogleSql.Tree.Zone
+import Flowtract.GoogleSql.Tree.ZoneUse
 import Flowtract.GoogleSql.Tree.Read
+import Flowtract.GoogleSql.Tree.Calls
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.UnderZone — what a body means under a default time zone
@@ -10,8 +11,8 @@ exactly this: a call that names no zone and depends on it (`Fn.onZone`) has the 
 origin read in that zone (`Fn.bucketLong?`), and a cast between TIMESTAMP and a date, a time or a text those of the function the documentation names for it (`castZone`). A dependent call or cast without
 such a form has no outcome, so nothing is said of it by accident.
 
-Which functions depend on the zone is no result of this file: `Fn.onZone` and the rewriting (`callDepends`) read the same list, `zoneGrounds`, so a function that stands there wrongly would be left as it is on both sides
-and the comparison would not notice. That the list is right is trusted.
+Which functions depend on the zone, and in which place they take one, is stated in a table of its own, written from the documentation (`zoneTable`). The rewriting has other lists, so a mistake in those makes
+the comparison fail. That the table is right is trusted.
 
 Flowtract does not read a body in this way. It writes the zone into the analyzer's answer (`Script.Zoned`, `inZone`) and reads the result. `Expr.zonedB` compares the two, and
 `zonedB_both` says what a yes means: the body with the zone written in has the outcomes that the body as it was written has under the zone.
@@ -40,21 +41,22 @@ def textTy : Ty := .simple "STRING"
 /-- 意味: 呼び出しに実際に書かれた引数の型。省かれた引数は、回数 0 でシグネチャに残るので、数えない。 -/
 def Fn.given (f : Fn) : List (Option Ty) := (f.sig.args.filter fun a => decide (1 ≤ a.count)).map (·.type)
 
-/-- 意味: タイムゾーンを最後の引数に取れる関数と、そのときの引数の数。書式のある型の変換も、関数として数える。 -/
-def longForms : List (String × Nat) := (castFormatName, 3) :: zoneForms
+/-- 意味: 関数 `f` の、既定のタイムゾーンの使い方。根拠は公式文書から作った表（`zoneTable`）である。書式のある型の変換は、`AT TIME ZONE` を 3 番目の引数とみる（公式文書「Conversion functions」）。表に無ければ「なし」。 -/
+def Fn.zoneUse? (f : Fn) : Option ZoneUse := if f.name = castFormatName then some (.stamp 3) else Tree.zoneUse? f.name
 
-/-- 意味: 組み込みの関数の、タイムゾーンを書いていない呼び出しで、結果が既定のタイムゾーンによりうること。木の上での `callDepends` と `castDepends`。よらない関数の一覧（`zoneGrounds`）は `callDepends` と同じもので、
-それが正しいことは、ここでは確かめず、信頼する。 -/
+/-- 意味: 関数 `f` の呼び出しの形。 -/
+def Fn.shape (f : Fn) : CallShape :=
+  ⟨(f.sig.args.any fun a => a.type.any Ty.stamped) || f.sig.ret.type.any Ty.stamped, f.given.length, f.given.getLast? == some (some textTy), f.given == [some (.simple "TIMESTAMP")]⟩
+
+/-- 意味: 組み込みの関数の、タイムゾーンを書いていない呼び出しで、結果が既定のタイムゾーンによりうること。表（`zoneTable`）に無い関数は、よりうるものとする。書き入れる処理の一覧（`zoneGrounds` など）は使わない。 -/
 def Fn.onZone (f : Fn) : Bool :=
-  "GoogleSQL:".toList.isPrefixOf f.name.toList &&
-    (zonedNow.contains f.name || ((f.sig.args.any fun a => a.type.any Ty.stamped) || f.sig.ret.type.any Ty.stamped) && !zoneFree f.name f.given.length) &&
-    !((longForms.lookup f.name).any (· ≤ f.given.length) && f.given.getLast? == some (some textTy)) && !(f.name == "GoogleSQL:timestamp" && f.given == [some (.simple "TIMESTAMP")])
+  "GoogleSQL:".toList.isPrefixOf f.name.toList && f.zoneUse?.all (·.depends f.shape)
 
 def zoneArg : SigArg := ⟨"ARG_KIND_EXPR_FIXED", some textTy, 1, none⟩
 
 /-- 意味: 既定のタイムゾーンによる呼び出しの関数を、タイムゾーンを最後の引数に取る形にしたもの。その形が無ければ「なし」。 -/
 def Fn.long? (f : Fn) : Option Fn :=
-  if f.onZone && longForms.lookup f.name == some (f.given.length + 1) then
+  if f.onZone && f.zoneUse?.bind ZoneUse.place == some (f.given.length + 1) then
     some { f with
       name := if f.name = "GoogleSQL:timestamp" ∧ f.given = [some textTy] then zonedText else f.name
       sig := { f.sig with args := f.sig.args ++ [if f.name = castFormatName then { zoneArg with kind := "" } else zoneArg] } }
@@ -62,7 +64,7 @@ def Fn.long? (f : Fn) : Option Fn :=
 
 /-- 意味: 起点を省いた `TIMESTAMP_BUCKET` を、起点を最後の引数に取る形にしたもの。ほかの関数では「なし」。 -/
 def Fn.bucketLong? (f : Fn) : Option Fn :=
-  if f.onZone && f.name == bucketName && f.given.length == 2 then
+  if f.onZone && f.zoneUse? == some (.origin (f.given.length + 1)) then
     some { f with sig := { f.sig with args := f.sig.args ++ [{ zoneArg with type := some (.simple "TIMESTAMP") }] } }
   else none
 
@@ -123,8 +125,8 @@ theorem long_ordinary {f g : Fn} (h : f.long? = some g) : f.onZone = true ∧ f.
   · rename_i h1
     rw [Bool.and_eq_true, beq_iff_eq] at h1
     have h2 : f.name ∉ lazyNames := fun hm => by
-      have : ∀ n ∈ lazyNames, longForms.lookup n = none := by decide
-      rw [this _ hm] at h1; cases h1.2
+      have : ∀ n ∈ lazyNames, n ≠ castFormatName ∧ (Tree.zoneUse? n).bind ZoneUse.place = none := by decide +kernel
+      rw [Fn.zoneUse?, ite_eq_right (this _ hm).1, (this _ hm).2] at h1; cases h1.2
     cases h
     refine ⟨h1.1, h2, ?_⟩
     dsimp only
@@ -142,7 +144,7 @@ theorem long_bucket {f g : Fn} (h : f.long? = some g) : f.bucketLong? = none := 
     split
     · rename_i h2
       simp only [Bool.and_eq_true, beq_iff_eq] at h2
-      rw [h2.1.2, show longForms.lookup bucketName = none by decide] at h1; cases h1.2
+      rw [h2.2] at h1; cases h1.2
     · rfl
   · cases h
 
@@ -156,9 +158,12 @@ theorem bucket_ordinary {f g : Fn} (h : f.bucketLong? = some g) : f.onZone = tru
   split at h
   · rename_i h1
     simp only [Bool.and_eq_true, beq_iff_eq] at h1
-    have h2 : f.name ∉ lazyNames := by rw [h1.1.2]; decide
+    have h2 : f.name ∉ lazyNames := fun hm => by
+      have : ∀ n ∈ lazyNames, n ≠ castFormatName ∧ (Tree.zoneUse? n = some .never ∨ Tree.zoneUse? n = some .plain) := by decide +kernel
+      rw [Fn.zoneUse?, ite_eq_right (this _ hm).1] at h1
+      rcases (this _ hm).2 with h3 | h3 <;> rw [h3] at h1 <;> cases h1.2
     cases h
-    exact ⟨h1.1.1, h2, h2⟩
+    exact ⟨h1.1, h2, h2⟩
   · cases h
 
 theorem castZone_ordinary {a t : Ty} {n : String} (h : castZone a t = some n) :
@@ -861,6 +866,78 @@ theorem sameButLast_split {f : Expr → Expr → Bool} {l : Expr → Bool} : ∀
     obtain ⟨cs, z, rfl, h1, h2⟩ := sameButLast_split h.2
     exact ⟨b :: cs, z, rfl, by simp only [sameAll, h.1, h1, Bool.and_self], h2⟩
   | [], [], h | [], _ :: _ :: _, h | _ :: _, [], h => by simp [sameButLast] at h
+
+/-- 意味: 式 `e` に、起点を省いた `TIMESTAMP_BUCKET` の、既定のタイムゾーンで起点を読む呼び出しが、どこにも無いこと。 -/
+def Expr.noOrigin (e : Expr) : Bool := e.calls fun f _ => f.bucketLong?.isNone
+
+theorem sameAll_narrow {α : Type} {p q : α → α → Bool} : ∀ {as bs : List α}, (∀ a ∈ as, ∀ b, p a b = true → q a b = true) → sameAll p as bs = true → sameAll q as bs = true
+  | [], [], _, h => h
+  | a :: as, b :: bs, hp, h => by
+    simp only [sameAll, Bool.and_eq_true] at h ⊢
+    exact ⟨hp a (.head _) b h.1, sameAll_narrow (fun x hx => hp x (.tail _ hx)) h.2⟩
+  | [], _ :: _, _, h => h
+  | _ :: _, [], _, h => h
+
+theorem sameButLast_narrow {p q : Expr → Expr → Bool} {last : Expr → Bool} : ∀ {as bs : List Expr}, (∀ a ∈ as, ∀ b, p a b = true → q a b = true) →
+    sameButLast p last as bs = true → sameButLast q last as bs = true
+  | [], [], _, h | [], [_], _, h | [], _ :: _ :: _, _, h | _ :: _, [], _, h => h
+  | a :: as, b :: bs, hp, h => by
+    simp only [sameButLast, Bool.and_eq_true] at h ⊢
+    exact ⟨hp a (.head _) b h.1, sameButLast_narrow (fun x hx => hp x (.tail _ hx)) h.2⟩
+
+/-- A body without such a bucket passes the comparison also where no origin may be written in. -/
+theorem zonedB_without {zc : Col} : ∀ n : Nat,
+    (∀ {a b : ZoneAt} {e f : Expr}, e.noOrigin = true → Expr.zonedB true zc n a b e f = true → Expr.zonedB false zc n a b e f = true) ∧
+    ∀ {a b : ZoneAt} {s t : Scan}, s.calls (fun f _ => f.bucketLong?.isNone) = true → Scan.zonedB true zc n a b s t = true → Scan.zonedB false zc n a b s t = true
+  | 0 => ⟨fun _ h => by simp [Expr.zonedB] at h, fun _ h => by simp [Scan.zonedB] at h⟩
+  | n + 1 => by
+    obtain ⟨ihe, ihs⟩ := zonedB_without (zc := zc) n
+    refine ⟨fun {a b e f} hc h => ?_, fun {a b s t} hc h => ?_⟩
+    · unfold Expr.noOrigin at hc
+      match e, f with
+      | .lit .., _ => simpa only [Expr.zonedB] using h
+      | .col .., _ => simpa only [Expr.zonedB] using h
+      | .call f _ as, .call g _ bs =>
+        simp only [Expr.calls, Bool.and_eq_true, Expr.allCalls_iff] at hc
+        simp only [Expr.zonedB, Bool.and_eq_true] at h ⊢
+        refine ⟨h.1, ?_⟩
+        have h := h.2
+        split at h <;> rename_i ho
+        · rw [ite_eq_left ho]
+          have hn : f.bucketLong? = none := by simpa using hc.1
+          simp only [hn, Bool.true_and, Bool.or_eq_true, Bool.and_eq_true, reduceCtorEq, decide_false, Bool.false_and, Bool.false_eq_true, or_false] at h ⊢
+          exact ⟨h.1, sameButLast_narrow (fun x hx _ => ihe (hc.2 x hx)) h.2⟩
+        · rw [ite_eq_right ho]
+          rw [Bool.and_eq_true] at h ⊢
+          exact ⟨h.1, sameAll_narrow (fun x hx _ => ihe (hc.2 x hx)) h.2⟩
+      | .cast .., .cast .. =>
+        simp only [Expr.zonedB, Bool.and_eq_true] at h ⊢
+        exact ⟨h.1, ihe hc h.2⟩
+      | .cast .., .call _ _ [_, _] =>
+        simp only [Expr.zonedB, Bool.and_eq_true] at h ⊢
+        exact ⟨⟨h.1.1, ihe hc h.1.2⟩, h.2⟩
+      | .makeStruct _ as, .makeStruct .. =>
+        simp only [Expr.calls, Expr.allCalls_iff] at hc
+        simp only [Expr.zonedB, Bool.and_eq_true] at h ⊢
+        exact ⟨h.1, sameAll_narrow (fun x hx _ => ihe (hc x hx)) h.2⟩
+      | .getField .., .getField .. =>
+        simp only [Expr.zonedB, Bool.and_eq_true] at h ⊢
+        exact ⟨h.1, ihe hc h.2⟩
+      | .withExpr .., .withExpr .. =>
+        simp only [Expr.calls, Bool.and_eq_true] at hc
+        simp only [Expr.zonedB, Bool.and_eq_true] at h ⊢
+        exact ⟨h.1, ihe hc.2 h.2⟩
+      | .subquery _ _ _ none _, .subquery _ _ _ none _ =>
+        simp only [Expr.zonedB, Bool.and_eq_true] at h ⊢
+        exact ⟨h.1, ihs hc h.2⟩
+    · match s, t with
+      | .singleRow _, .singleRow _ => simpa only [Scan.zonedB] using h
+      | .project _ cs i, .project .. =>
+        simp only [Scan.calls, Bool.and_eq_true, Expr.columnCalls_iff] at hc
+        simp only [Scan.zonedB, Bool.and_eq_true] at h ⊢
+        refine ⟨⟨h.1.1, sameAll_narrow (fun x hx y hy => ?_) h.1.2⟩, ihs hc.2 h.2⟩
+        rw [Bool.and_eq_true] at hy ⊢
+        exact ⟨hy.1, ihe (hc.1 _ (List.mem_map_of_mem hx)) hy.2⟩
 
 theorem Scan.zonedB_head {k : Bool} {zc : Col} {n : Nat} {a b : ZoneAt} {s t : Scan} (h : Scan.zonedB k zc n a b s t = true) : s.head = t.head := by
   unfold Scan.zonedB at h

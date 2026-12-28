@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.RenumberCalls
 import Flowtract.GoogleSql.Tree.RenumberMean
 import Flowtract.GoogleSql.Tree.Script.Inner
 import Flowtract.GoogleSql.Tree.Script.UnderZone
@@ -66,6 +67,18 @@ def FunDef.zonedB (k : Bool) (n : Nat) (z : ZoneSet) (e d : FunDef) : Bool :=
   | some zc => decide (e.type = d.type) && !(e.params.dropLast.any fun c => decide (c.id = zc.id)) &&
     decide (d.params = e.params.dropLast ++ z.handed zc) &&
     Expr.zonedB k zc n (.read false) z.place e.body d.body
+
+/-- 意味: 定義の本体に、起点を省いた `TIMESTAMP_BUCKET` が無いこと。 -/
+def FunDef.noOrigin (d : FunDef) : Bool := d.body.noOrigin
+
+/-- Where the body has no such bucket, a yes of the check is one that writes no origin. -/
+theorem FunDef.zonedB_without {n : Nat} {z : ZoneSet} {e d : FunDef} {π : Renumber} (h : (e.renumber π).zonedB true n z d = true) (hn : e.noOrigin = true) :
+    (e.renumber π).zonedB false n z d = true := by
+  unfold FunDef.zonedB at h ⊢
+  split at h
+  · cases h
+  · rw [Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, (Tree.zonedB_without n).1 ((Expr.calls_renumber π _ e.body).trans hn) h.2⟩
 
 theorem of_last {ids : List ColId} {i : ColId} : ∀ {vs : List Value} {v : Value}, vs.length = ids.length → i ∉ ids →
     Asn.of (ids ++ [i]) (vs ++ [v]) i = some v ∧ ∀ j, j ≠ i → Asn.of (ids ++ [i]) (vs ++ [v]) j = Asn.of ids vs j := by
@@ -195,17 +208,17 @@ def CallSite.statedB (env : Env) (n : Nat) (s : CallSite) : Bool :=
 /-- **What a replaced call means.**
 
 意味: 残した呼び出し `s` の定義 `d` の意味が、呼ばれる関数の意味であること。引数の値に許される結果は、スクリプトがタイムゾーンを決めていなければ、関数の定義に許される結果である。
-決めていれば、それを既定のタイムゾーンとしたときの、関数の定義に許される結果である。計算したタイムゾーンは、呼び出しの最後の引数である。逆の向きは、型の変換の代わりになる関数が値だけで決まる意味 `M` で成り立つ。本体の照合に、起点を省いた `TIMESTAMP_BUCKET` の形が要るときは、そのタイムゾーンでの起点の計算が
-失敗しない（`Meaning.OriginHolds`）ことも要る。 -/
+決めていれば、それを既定のタイムゾーンとしたときの、関数の定義に許される結果である。計算したタイムゾーンは、呼び出しの最後の引数である。逆の向きは、型の変換の代わりになる関数が値だけで決まる意味 `M` で成り立つ。
+それには、本体に起点を省いた `TIMESTAMP_BUCKET` が無いか、起点の計算が失敗しない（`Meaning.OriginHolds`）ことも要る。 -/
 def CallSite.Means (env : Env) (s : CallSite) (d : FunDef) : Prop :=
   match s.zone with
   | none => ∃ e, s.fn.written env = .ok e ∧ ∀ (M : Meaning) (vs : List Value) (res : Except Err Value), d.Ev M vs res ↔ e.Ev M vs res
   | some (.named z) => ∃ e, s.fn.writtenIn env = .ok e ∧ ∀ (M : Meaning) (vs : List Value) (res : Except Err Value),
       (e.Ev (M.under (some (.str z))) (vs ++ [some (.str z)]) res → d.Ev M vs res) ∧
-        (M.PlainCasts → (M.OriginHolds (some (.str z)) ∨ ∃ n, (e.renumber (s.fn.moved s.shift)).zonedB false n (.named z) d = true) → d.Ev M vs res → e.Ev (M.under (some (.str z))) (vs ++ [some (.str z)]) res)
+        (M.PlainCasts → (M.OriginHolds (some (.str z)) ∨ e.noOrigin = true) → d.Ev M vs res → e.Ev (M.under (some (.str z))) (vs ++ [some (.str z)]) res)
   | some .held => ∃ e, s.fn.writtenIn env = .ok e ∧ ∀ (M : Meaning) (vs : List Value) (v : Value) (res : Except Err Value), vs.length + 1 = e.params.length →
       (e.Ev (M.under v) (vs ++ [v]) res → d.Ev M (vs ++ [v]) res) ∧
-        (M.PlainCasts → (M.OriginHolds v ∨ ∃ n, (e.renumber (s.fn.moved s.shift)).zonedB false n .held d = true) → d.Ev M (vs ++ [v]) res → e.Ev (M.under v) (vs ++ [v]) res)
+        (M.PlainCasts → (M.OriginHolds v ∨ e.noOrigin = true) → d.Ev M (vs ++ [v]) res → e.Ev (M.under v) (vs ++ [v]) res)
 
 /-- 題名: 検査を通った呼び出しの定義は、呼ばれる関数を、引数の値と、スクリプトが決めた既定のタイムゾーンで計算したものと同じ意味である
 
@@ -242,17 +255,17 @@ theorem CallSite.stated_means {env : Env} {n : Nat} {s : CallSite} (h : s.stated
           refine ⟨e, he, fun M vs res => ?_⟩
           have h1 := FunDef.zoned_named (M := M) h vs res
           refine ⟨by simpa only [FunDef.ev_renumber] using h1.1, fun hM hO => ?_⟩
-          rcases hO with hO | ⟨n', h'⟩
+          rcases hO with hO | hn
           · simpa only [FunDef.ev_renumber] using h1.2 ⟨hM, fun _ => hO⟩
-          · simpa only [FunDef.ev_renumber] using (FunDef.zoned_named (M := M) h' vs res).2 ⟨hM, nofun⟩
+          · simpa only [FunDef.ev_renumber] using (FunDef.zoned_named (M := M) (FunDef.zonedB_without h hn) vs res).2 ⟨hM, nofun⟩
         | held =>
           refine ⟨e, he, fun M vs v res hl => ?_⟩
           have hl' : vs.length + 1 = (e.renumber (s.fn.moved s.shift)).params.length := by simpa [FunDef.renumber] using hl
           have h1 := FunDef.zoned_held (M := M) h vs v hl' res
           refine ⟨by simpa only [FunDef.ev_renumber] using h1.1, fun hM hO => ?_⟩
-          rcases hO with hO | ⟨n', h'⟩
+          rcases hO with hO | hn
           · simpa only [FunDef.ev_renumber] using h1.2 ⟨hM, fun _ => hO⟩
-          · simpa only [FunDef.ev_renumber] using (FunDef.zoned_held (M := M) h' vs v hl' res).2 ⟨hM, nofun⟩
+          · simpa only [FunDef.ev_renumber] using (FunDef.zoned_held (M := M) (FunDef.zonedB_without h hn) vs v hl' res).2 ⟨hM, nofun⟩
       · cases h
 
 /-! ## Every replaced call -/

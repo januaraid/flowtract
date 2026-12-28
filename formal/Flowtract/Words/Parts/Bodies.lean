@@ -37,10 +37,19 @@ reading_phrase bdUnder (M : Tree.Meaning) (z : Value) : "{M}で、既定のタ�
 reading_phrase bdOriginHolds (M : Tree.Meaning) (z : Value) : "{M}で、タイムゾーン{z}での 1950-01-01 00:00:00 の計算が失敗しない"
   note "起点を省いた TIMESTAMP_BUCKET の起点である。" := M.OriginHolds z
 
+reading_phrase bdZoneItem (e : String) : "`@@time_zone` に式{e}の値を入れる文の、種類と、解析器に渡す文字列" := Tree.zoneItem e
+reading_phrase bdZoneKind (z : Option String) : "既定のタイムゾーンを決める文という種類（名前の分かるタイムゾーン：{z}）" := Tree.ItemKind.zone z
+reading_phrase bdCalledName (c : Proto.Msg) : "呼び出し{c}の、関数の名前とシグネチャの番号" := Tree.calledName c
+reading_phrase bdZoneUse (n : String) : "公式文書から作った表の述べる、関数{n}の既定のタイムゾーンの使い方" note "表に無い関数では「なし」。" := Tree.zoneUse? n
+reading_phrase bdDepends (s : Tree.CallShape) (u : Tree.ZoneUse) : "使い方{u}の関数の、形が{s}の呼び出しが、既定のタイムゾーンによりうるかどうか" := Tree.ZoneUse.depends s u
+reading_phrase bdShape (c : Proto.Msg) : "呼び出し{c}の形" note "TIMESTAMP があるか、書かれた引数の数、最後の引数が文字列か、TIMESTAMP の値 1 つだけか。" := Tree.callShape c
+
 reading_names Flowtract.Translate.step_calls_mean : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "t" => "読み取りの材料", "z" => "読んだ文",
   "os" => "元の文", "ds" => "呼び出しの定義"
 reading_names Flowtract.Translate.casts_plain : "D" => "宣言", "cs" => "契約の一覧", "w" => "実行の世界", "node" => "ノード名"
 reading_names Flowtract.Translate.origin_holds : "D" => "宣言", "cs" => "契約の一覧", "w" => "実行の世界", "node" => "ノード名", "z" => "タイムゾーン"
+reading_names Flowtract.Translate.named_origin_holds : "D" => "宣言", "cs" => "契約の一覧", "w" => "実行の世界", "node" => "ノード名", "e" => "右側の式", "z" => "タイムゾーン"
+reading_names Flowtract.GoogleSql.Tree.callDepends_documented : "c" => "呼び出し", "n" => "関数の名前", "k" => "シグネチャの番号", "u" => "使い方"
 reading_names Flowtract.GoogleSql.Tree.item_inner_called : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果", "kept" => "書かれた本体", "c" => "後の呼び出し",
   "d" => "置いた定義", "k" => "書かれた定義", "ds" => "中の呼び出しの定義", "M" => "関数の意味", "vs" => "引数の値", "res" => "実行の結果"
 reading_names Flowtract.GoogleSql.Tree.item_written : "env" => "読み取りの環境", "s" => "見えるもの", "it" => "文", "m" => "解析器の答え", "x" => "読んだ結果", "f" => "関数", "kept" => "書かれた本体"

@@ -4150,7 +4150,7 @@ def unconfirmed (m : Msg) : String × String :=
       "an integer literal there; or EXECUTE IMMEDIATE with a parameter there whose value the script itself determines")
   else ("a statement in which Flowtract cannot confirm that it replaced the variables and the calls of functions correctly", "values computed into variables of their own before the statement")
 
-/-- 意味: 関数の呼び出しに置いた本体を確かめられないときの、理由と、代わりの書き方。スクリプトが決めたタイムゾーンが無ければ、書き入れるものは無く、番号の付け替えだけが確かめられていない。 -/
+/-- 意味: 関数の呼び出しに置いた本体を確かめられないときの、理由と、代わりの書き方。`zone` は、文の呼び出しに書き入れるタイムゾーンである。スクリプトが決めていないときと、関数を作る文では、書き入れるものは無く、番号の付け替えだけが確かめられていない。 -/
 def bodyUnclear (zone : Option ZoneSet) : String × String :=
   match zone with
   | none => ("a body in which Flowtract cannot confirm that it changed nothing but the numbers of the columns", "the expression of the body written in the place of the call")
@@ -4172,7 +4172,8 @@ def Script.Item.effect (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V 
   if s.innerB env x.2 (unplaced (s.placed it.sql m)) = false then
     notCovered "CREATE FUNCTION" "a body in which Flowtract cannot confirm that it replaced the calls of other functions correctly" "a body without these calls, or with every argument that can fail used once"
   if s.calledB env x.2 (unplaced (s.placed it.sql m)) = false then
-    notCovered "a call of a function of the script" (bodyUnclear s.zone).1 (bodyUnclear s.zone).2
+    notCovered "a call of a function of the script" (bodyUnclear (if makesFunction (unplaced (s.placed it.sql m)) then none else s.zone)).1
+      (bodyUnclear (if makesFunction (unplaced (s.placed it.sql m)) then none else s.zone)).2
   if Script.Item.follows s os.1 = false then
     refuse (.value "script" "FOR" "a round whose value Flowtract cannot confirm to be the row of its query" "constants written plainly in UNNEST([…]); or the statements of the loop written out")
   if (it.gate.all fun _ => s.holdsB x.2) = false then
