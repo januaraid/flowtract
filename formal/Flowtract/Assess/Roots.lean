@@ -85,6 +85,35 @@ theorem settled_grounded {sentFor : String → Option String} {rs : List NodeRep
   refine ⟨_, List.mem_map_of_mem hs, rfl, _, by rw [NodeReport.obstacles_map]; exact List.mem_map_of_mem hp, ?_⟩
   simp [Obstacle.settle, List.isEmpty_iff.1 he]
 
+theorem mapObstacles_tells {f g : Obstacle → Obstacle} (hf : ∀ o, (f o).feature = o.feature ∧ (f o).detail = o.detail) {u v : NodeReport} (h : Tells u v) :
+    Tells (u.mapObstacles f) (v.mapObstacles g) := by
+  intro he hm ht
+  have ht : v.name ∈ u.touched := by simpa [NodeReport.touched, NodeReport.mapObstacles, List.flatMap_map] using ht
+  obtain ⟨o, ho, h1, h2⟩ := h he hm ht
+  exact ⟨f o, by rw [NodeReport.obstacles_map]; exact List.mem_map_of_mem ho, (hf o).1.trans h1, (hf o).2.trans h2⟩
+
+theorem shareLists_from {seen : Std.HashMap String String} {rs : List NodeReport} {y : NodeReport} (h : y ∈ shareLists seen rs) :
+    ∃ r ∈ rs, ∃ f : Obstacle → Obstacle, (∀ o, (f o).feature = o.feature ∧ (f o).detail = o.detail) ∧ y = r.mapObstacles f := by
+  induction rs generalizing seen with
+  | nil => cases h
+  | cons r rs ih =>
+    rcases List.mem_cons.1 h with h | h
+    · refine ⟨r, List.mem_cons_self, _, fun o => ?_, h⟩
+      split <;> exact ⟨rfl, rfl⟩
+    · obtain ⟨q, hq, e⟩ := ih h
+      exact ⟨q, List.mem_cons_of_mem _ hq, e⟩
+
+/-- 意味: もとの場所を書いても、仮の列で調べたという妨げは失われない。 -/
+theorem settled_tells {sentFor : String → Option String} {rs : List NodeReport} (h : ∀ u ∈ rs, ∀ v ∈ rs, Tells u v) {u v : NodeReport}
+    (hu : u ∈ settled sentFor rs) (hv : v ∈ settled sentFor rs) : Tells u v := by
+  unfold settled at hu hv
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hu
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hv
+  obtain ⟨a, ia, f, hf, rfl⟩ := shareLists_from ha
+  obtain ⟨b, ib, g, -, rfl⟩ := shareLists_from hb
+  refine mapObstacles_tells (f := _) ?_ (mapObstacles_tells hf (h a ia b ib))
+  exact fun _ => ⟨rfl, rfl⟩
+
 /-- 意味: 妨げの並びのうち、数えるもの。ほかの妨げの結果にすぎないものを除く。除くと何も残らなければ、除かない。 -/
 def rootObstacles (os : List Obstacle) : List Obstacle :=
   let own := os.filter (·.roots.isEmpty)

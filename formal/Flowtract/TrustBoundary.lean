@@ -437,10 +437,11 @@ External obligations (not established by Lean):
     (`Field.setting`, `Field.why`), that a key classified as "no effect" does not change what a
     node does, that the fact named for a setting is all that has to be confirmed, and that the
     listed default values mean "not used". A key a project invented in the `config` or in a column entry
-    of a dbt model is accepted, for every version of dbt, with a warning that names it
-    (`Dbt.custom_key_warned`): dbt-core 1.12.8 and dbt-bigquery 1.12.5 do not read it there, but the version of
-    dbt-bigquery is not in the artifacts, so that the installed one and the macros that run do not read
-    it is an outside confirmation: the artifacts do not tell such a key from a setting of the adapter. The tables are the implementer's
+    of a dbt model is accepted for the versions 1 of dbt with a warning that names it
+    (`Dbt.custom_key_warned`): dbt-core 1.12.8 and dbt-bigquery 1.12.5 do not read it there, and the settings that
+    dbt 2 defines are refused by name (`Dbt.laterKeys`). That the installed dbt, its adapter and the macros that run do not
+    read it, and that it does not decide whether, when, from what or as what the table is built, is an outside confirmation. For another
+    line of versions an unknown key is refused, because the artifacts do not tell a key of the project from a setting nobody examined. The tables are the implementer's
     judgement from the artifacts of Dataform core 3.2.1, dbt-core 1.12.8 and dbt-bigquery
     1.12.5; some keys that were not in those artifacts are classified from their
     documented meaning (Dataform `tags`, `projectConfig.vars`; dbt top-level `disabled`),

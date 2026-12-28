@@ -430,7 +430,8 @@ def defectiveReport (contracts : List Translate.ContractDecl) (metadata : Std.Ha
   let parts := (partsOf n).map fun q => unanalysed (Tokens.made (n.runs.sqls.map (·.2))) contracts q.1 q.2 [] []
   { name := n.name, sort := NodeSort.of n.kind, kind := Adapter.kindName n.kind, deps := n.declaredDeps, parts
     own := own ++ (artifactObstacles n).filter fun o => !own.any (·.feature == o.feature)
-    table := metadata[n.name]? }
+    table := metadata[n.name]?
+    fromMetadata := (metadata[n.name]?).isSome }
 
 /-- 題名: 欠陥のあるノードは、必ず妨げを持ち、「範囲内」とは区分されない -/
 theorem defective_not_inRange (contracts : List Translate.ContractDecl) (metadata : Std.HashMap String Schema.Table) (x : RawNode × Defect × List Defect) :

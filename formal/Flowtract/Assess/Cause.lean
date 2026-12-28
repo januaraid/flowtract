@@ -67,7 +67,7 @@ def Cause.one (b : Basis) (l : Limit) : Cause :=
   if b.seen then ⟨.confirmed, [⟨l, ""⟩]⟩
   else ⟨.candidates, [⟨l, match b with
     | .provisional => "seen in an analysis with an assumed type of an unknown function; another type can give another result"
-    | .assumedColumns => "seen in an analysis with the columns that the metadata state for another table of the project; other columns can give another result"
+    | .assumedColumns => "seen in an analysis with the columns that the metadata state for a table of the project; other columns can give another result"
     | _ => "seen in the words of the SQL only; the statement was not analysed"⟩]⟩
 
 /-- 意味: 種別 `kind` のノードの妨げ `o` の原因。 -/

@@ -268,6 +268,11 @@ theorem addMacro_entryNode (kv : String × Json) (ctx : Context) (inc fr : Optio
   unfold entryNode
   rw [addMacro_snapshotNode, addMacro_modelNode]
 
+theorem addMacro_customAllowed (kv : String × Json) (m : Json) :
+    customAllowed (addMacro kv m) = customAllowed m := by
+  unfold customAllowed version
+  rw [addMacro_metadata]
+
 theorem addMacro_hookShadowsOf (kv : String × Json) (hkv : ForeignMacro kv) (m : Json) (hm : MacroFree kv.1 m) :
     hookShadowsOf (addMacro kv m) = hookShadowsOf m := by
   unfold hookShadowsOf
@@ -282,7 +287,7 @@ theorem addMacro_contextOf (kv : String × Json) (hkv : ForeignMacro kv) (m : Js
     contextOf (addMacro kv m) r = contextOf m r := by
   unfold contextOf
   rw [addMacro_idMap, addMacro_nodeNames, addMacro_entries kv m "nodes" (by decide),
-    addMacro_entries kv m "sources" (by decide), addMacro_hookShadowsOf kv hkv m hm, addMacro_targetValues]
+    addMacro_entries kv m "sources" (by decide), addMacro_customAllowed, addMacro_hookShadowsOf kv hkv m hm, addMacro_targetValues]
 
 theorem addMacro_auxNode (kv : String × Json) (ctx : Context) (inc fr : Option Json) (sec : String) (e : Json) :
     auxNode ctx (inc.map (addMacro kv)) (fr.map (addMacro kv)) sec e = auxNode ctx inc fr sec e := by
@@ -517,7 +522,7 @@ theorem added_macro_only_warns (kv : String × Json) (hkv : ForeignMacro kv) (c 
   rw [hmal, hbind, hbind, hmc, hm]
   simp only [Option.getD_some]
   rw [hrr] at hptr ⊢
-  rw [addMacro_nodes, hw, hsrc, hptr, hseeds, hver, addMacro_metadata, huns, hn, hsb, hnotes,
+  rw [addMacro_nodes, hw, hsrc, hptr, hseeds, hver, addMacro_metadata, huns, hn, hsb, hnotes, addMacro_customAllowed,
     addMacro_aux kv m fun _ es => es.map fun kv => ({ name := idOf kv.2, id := kv.1, columns := none } : NodeInfo)]
 
 /-- 題名: 組み込み以外のパッケージのマクロを足しても、成果物の読み取りの判定は、どの呼び出しでも変わらない

@@ -215,6 +215,22 @@ theorem unsupported_reported {sha : ByteArray → String} (b : Base sha) (r : Re
   have : toReport b r ≠ [] := List.ne_nil_of_mem h
   simpa [NextStep.names] using this
 
+/-- 題名: 順序を宣言せずにプロジェクトのテーブルを読むノードは、どれも、順序を宣言するという手順に名前が挙がる
+
+`unsupported_reported` が除くものである。
+
+変数:
+* `n` — ノードの診断
+* `o` — その妨げ -/
+theorem unordered_reported {sha : ByteArray → String} (b : Base sha) (r : Result) (n : NodeReport) (hn : n ∈ r.nodes)
+    (o : Obstacle) (ho : o ∈ n.counted) (hf : o.feature = .matter .unorderedRead) :
+    ∃ x ∈ nextSteps b r, ∃ ns, x = .declareOrder ns ∧ n.name ∈ ns := by
+  have h : n.name ∈ nodesWhere r (fun o => [Matter.unorderedRead].any fun m => o.feature == .matter m) :=
+    List.mem_eraseDups.2 (List.mem_append_left _ (List.mem_map_of_mem (List.mem_filter.2 ⟨hn, List.any_eq_true.2 ⟨o, ho, by simp [hf]⟩⟩)))
+  refine ⟨.declareOrder _, List.mem_filter.2 ⟨by simp, ?_⟩, _, rfl, h⟩
+  have := List.ne_nil_of_mem h
+  simpa only [NextStep.names, Bool.not_eq_true', List.isEmpty_eq_false_iff] using this
+
 /-- 題名: 冒頭で「判定できない」に数えられる最終テーブルは、どれも、次にすることの中に名前が挙がる
 
 **A table that could not be analysed is never left without a next step.**

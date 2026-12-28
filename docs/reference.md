@@ -493,7 +493,10 @@ Limits, all refused or reported, never guessed around:
   confirmed") and keeps the version as provenance. This is not an unconditional
   acceptance of unknown versions: a dbt manifest that is not v12 or run results that are
   not v6, an artifact that names no tool version, and unknown keys are refused as
-  described above. Only the local command lines were checked, not managed Dataform or
+  described above. The exception: with dbt 1.x a key that no rule knows, in the `config` or a
+  column of a model, is taken for one of the project and reported with what to confirm; with
+  another major version it is refused, and so are the settings that dbt 2 defines, with every
+  version (`docs/settings.md`). Only the local command lines were checked, not managed Dataform or
   dbt Cloud.
 - **Update methods.** Append, merge by key and replacement of partitions, with conditions on the
   update; dbt `microbatch` and snapshots. `copy_partitions` is read as one statement that replaces the

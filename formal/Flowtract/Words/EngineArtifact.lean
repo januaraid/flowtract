@@ -63,6 +63,9 @@ reading_phrase adapterClauseColumns (s : String) : "句の文字列{s}が並べ�
 reading_phrase dataformUsesUpdateOperations (v : String) : "Dataform Core の版{v}の文書で、更新の前後に、更新用の前後の処理を実行するかどうか" := Adapter.Dataform.usesUpdateOperations v
 reading_phrase dbtModelPremises (custom : Bool) (e : Adapter.Json) : "dbt のモデル{e}の設定が伴う、確認する事実の一覧（設定と文、規則が知らないキーを受け入れるか：{custom}）" := Adapter.Dbt.modelPremises custom e
 reading_noun dbtCustomKeyPremise : "規則の知らないキーについて確認を求める文" := Adapter.Dbt.customKeyPremise
+reading_phrase dbtCustomAllowed (m : Adapter.Json) : "マニフェスト{m}の版が調べた系列で、規則が知らない設定を受け入れてよいか" := Adapter.Dbt.customAllowed m
+reading_phrase dbtExaminedLine (v : String) : "dbt の版{v}が、調べた系列（1.x）のものか" := Adapter.Dbt.examinedLine v
+reading_phrase dbtContextCustom (c : Adapter.Dbt.Context) : "{c}で、規則が知らない設定を受け入れてよいか" := c.custom
 reading_phrase dbtContextOf (m : Adapter.Json) (r : Option Adapter.Json) : "マニフェスト{m}から作った、ノードを読むときの文脈（作成の状態の実行結果は{r}）" := Adapter.Dbt.contextOf m r
 reading_phrase warningNode (w : Adapter.Warning) : "{w}が関わるノードの名前" := w.node
 reading_phrase warningConfirm (w : Adapter.Warning) : "{w}が確認を求める文" := w.confirm
@@ -148,6 +151,8 @@ reading_phrase dbtContractOf (e : Adapter.Json) : "dbt のモデル{e}が強制�
 reading_phrase dbtConfigTable (custom : Bool) (e : Adapter.Json) : "dbt のモデル{e}の設定のキーの表（規則が知らないキーを受け入れるか：{custom}）" := Adapter.Dbt.configTable custom e
 reading_phrase dbtColumnEntries (e : Adapter.Json) : "dbt のモデル{e}の列の記述の一覧" := Adapter.Dbt.columnEntries e
 reading_noun dbtColumnFields : "dbt の列の記述のキーの表" := Adapter.Dbt.columnFields
+reading_phrase dbtKeysKnown (e : Adapter.Json) : "dbt のモデル{e}の設定と列の記述に、規則の知らないキーが無い" := Adapter.Dbt.KeysKnown e
+reading_phrase dbtUnknownKeyReason (e : Adapter.Json) (x : String × String) : "{x}は、dbt のモデル{e}の設定か列の記述にある、規則の知らないキーを挙げる理由である" := Adapter.Dbt.UnknownKeyReason e x
 reading_phrase dbtManifestWithVersion (m : Adapter.Json) (v : String) : "マニフェスト{m}の dbt の版の値だけを{v}に置き換えたもの" := Adapter.Dbt.withVersion m v
 reading_phrase dbtStatementOf (inc : Option Adapter.Json) (e : Adapter.Json) : "dbt のモデル{e}の、更新の文を書くもとになる宣言（増分の状態のマニフェストは{inc}）" := Adapter.Dbt.statementOf inc e
 reading_phrase dataformStatementOf (t : Adapter.Json) : "Dataform のテーブル{t}の、更新の文を書くもとになる宣言" := Adapter.Dataform.statementOf t
@@ -202,6 +207,7 @@ reading_names Flowtract.Adapter.Dataform.filter_reader_warned : "j" => "文書",
 reading_names Flowtract.Adapter.Dataform.clause_text_unsupported : "t" => "テーブルの要素", "s" => "書かれた文字列"
 reading_names Flowtract.Adapter.Dataform.schema_policy_unsupported : "t" => "テーブルの要素", "s" => "書かれた値"
 reading_names Flowtract.Adapter.Dbt.settings_classified : "table" => "キーの表", "f" => "キーの定義"
+reading_names Flowtract.Adapter.Dbt.custom_key_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "k" => "キーの名前", "v" => "書かれた値"
 reading_names Flowtract.Adapter.Dbt.custom_key_warned : "c" => "作成のコンパイル結果", "i" => "増分実行のコンパイル結果", "f" => "全件更新のコンパイル結果", "m" => "マニフェスト", "kv" => "マニフェストのnodesの項目", "k" => "キーの名前", "v" => "書かれた値", "place" => "キーの場所", "d" => "列の記述", "w" => "警告"
 reading_names Flowtract.Adapter.Dbt.unwritable_setting_unsupported : "ctx" => "読み取りの文脈", "inc" => "増分実行のコンパイル結果", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素"
 reading_names Flowtract.Adapter.Dbt.sends_written : "ctx" => "読み取りの文脈", "fr" => "全件更新のコンパイル結果", "e" => "モデルの要素", "path" => "実行の種類", "job" => "ジョブ", "key" => "フックのキー", "s" => "送る文", "h" => "フックの要素", "raw" => "書かれたフックの文"

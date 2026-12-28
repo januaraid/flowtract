@@ -464,9 +464,11 @@ structure NodeReport where
   table : Option Schema.Table
   /-- What the given metadata state for this table. -/
   given : Option Schema.Table := none
-  /-- The SQL does not show the columns, and `table` is what the metadata state. -/
+  /-- The columns are not derived from the SQL alone: `table` is what the metadata state, or was found by reading a table with such columns, its own one. -/
   fromMetadata : Bool := false
-  /-- The other tables whose columns were taken from the metadata, directly or further upstream, when this node was examined. -/
+  /-- The queries were given to the analyzer; not so for a node with a defect. -/
+  examined : Bool := false
+  /-- The tables whose columns were taken from the metadata, directly or further upstream, when this node was examined. -/
   assumes : List String := []
   /-- The declared inputs as they are after the node, where an operation up to and including it makes them (`leftAfter`). -/
   left : List Schema.Table := []
@@ -489,6 +491,7 @@ def NodeReport.needsColumns (r : NodeReport) : List String := r.reads ++ r.unrea
 def NodeReport.withSent (r : NodeReport) (ss : List NodeReport) : NodeReport :=
   if ss.isEmpty then r else
   { r with
+    examined := r.examined && ss.all (·.examined)
     deps := r.deps.filter fun d => !ss.any (·.name == d)
     unread := r.unread.filter fun d => !ss.any fun s => s.reads.contains d
     beside := r.beside ++ ss.flatMap (·.beside)
@@ -1096,6 +1099,9 @@ def writtenTables : (start : Bool) → List GoogleSql.Tree.Token → List String
   | start, t :: ts => (if start then writtenAt (t :: ts) else []) ++
       writtenTables (t = .sign ';' || [.word "BEGIN", .word "THEN", .word "ELSE", .word "DO", .word "LOOP"].contains t) ts
 
+/-- 意味: 要素 `w` が、宣言された順序か、最後に動くフックであることから、ノード `n` より後にしか動かないこと。 -/
+def Project.runsAfter (p : Project) (n : String) (w : Adapter.Writer) : Bool := w.last || (p.sights.before w.name).contains n
+
 /-- A read of a table that the node does not declare, by what the node would find there. The reasons are those of the refusal of the conversion (`Translate.sightText`).
 
 意味: ノード `n` が、依存先に宣言されていないテーブル `t` を読むことの妨げ。自分のテーブル、アサーションのビュー、後に作られるテーブル、順序の決まっていないテーブル、BigQuery が
@@ -1103,7 +1109,7 @@ def writtenTables : (start : Bool) → List GoogleSql.Tree.Token → List String
 def Project.reference (p : Project) (n : RawNode) (part : Part) (t : String) : Obstacle :=
   let as (m : Matter) (text : String) : Obstacle := ⟨.matter m, some part, .analysis, text, []⟩
   if t = n.name then
-    let c := selfRead p.writers n (if part = .fullRefresh then .refresh else .create)
+    let c := selfRead (p.runsAfter n.name) p.writers n (if part = .fullRefresh then .refresh else .create)
     as (if n.kind == .view then .ownTableAbsent else c.matter) (selfText n c)
   else
   match Translate.assertionRead? n [t] with
@@ -1125,7 +1131,7 @@ def writtenElsewhere (p : Project) (n : RawNode) (o : Obstacle) : Obstacle :=
   | some t =>
     let sqls := n.runs.sqls.map (·.2) ++ (if n.kind == .operation then n.compiledSql.toList else [])
     if t == n.name && n.kind != .operation then
-      let c := selfRead p.writers n .create
+      let c := selfRead (p.runsAfter n.name) p.writers n .create
       { o with feature := .matter c.statement, detail := ownStatementText n c }
     else if sqls.any fun s => (writtenTables true (GoogleSql.Tree.tokensSeen s.toList)).contains (Feature.upper t) then
       if t == n.name then { o with feature := .matter .statement, detail := Translate.ownAbsent n.name }
@@ -1376,6 +1382,11 @@ def modelObstacles (models : List String) (parts : List PartReport) (found : Lis
     ⟨.matter .missingContract, (parts.find? fun q => q.wanted.any (·.models.any (GoogleSql.mayName d))).map (·.part), .artifact,
       "the declared dependency " ++ d ++ " is a model: the SQL names it behind MODEL. It has no columns to declare. What is needed is an external contract of the function that is called with it, which names the function and the model", []⟩
 
+/-- 意味: 診断 `parts` のクエリのどれかが自分のテーブル `n` を読み、その列が作成のクエリから分からないこと。更新のクエリが、作成のクエリの作る列のテーブルを読むことと、変換が読み終えた前後の文は除く。 -/
+def ownAssumed (n : String) (parts : List PartReport) : Bool :=
+  !(parts.any fun q => q.part == .statements && q.converted) &&
+    parts.any fun q => q.reads.contains n && !(q.part == .incremental && ((parts.find? (·.part == .create)).bind (·.columns)).isSome)
+
 /-- 意味: 診断したクエリと、その前後の文から、ノードの診断を組み立てる。依存についての妨げは、クエリだけから判定する（前後の文の依存は、
 `Translate.scriptStep` が確かめる）。プログラムが作るテーブルでは、使っているものとして、契約の相手だけを挙げる（調べた問い合わせは
 Flowtract が書いたもので、利用者の SQL ではない）。 -/
@@ -1396,7 +1407,8 @@ def assemble (p : Project) (n : RawNode) (parts : List PartReport) (statements :
       | some t => some t
       | none => p.nodeMetadata[n.name]?
     given := p.nodeMetadata[n.name]?
-    fromMetadata := (derived.filter fun t => Schema.wellFormed [t]).isNone && (p.nodeMetadata[n.name]?).isSome }
+    fromMetadata := (p.nodeMetadata[n.name]?).isSome && ((derived.filter fun t => Schema.wellFormed [t]).isNone || ownAssumed n.name parts)
+    examined := true }
 
 /-- 題名: どのクエリも読まないテーブルのスキーマが無いことを妨げに挙げるとき、そのテーブルは、ノードの診断が列を要るとするテーブルにも入る
 
@@ -1506,17 +1518,20 @@ def NodeReport.mapObstacles (f : Obstacle → Obstacle) (r : NodeReport) : NodeR
 theorem NodeReport.obstacles_map (f : Obstacle → Obstacle) (r : NodeReport) : (r.mapObstacles f).obstacles = r.obstacles.map f := by
   simp [NodeReport.obstacles, NodeReport.mapObstacles, List.map_flatMap, List.flatMap_map]
 
-/-- 意味: ノード `n` を調べるのに、渡されたメタデータの列を使ったテーブル（自分を除く）と、そうなったもとのノード。依存先とクエリが読むもののうち、列が SQL から分からなかったものは、そのテーブル自身がもとである。
-SQL から分かったものなら、そのノードを調べるのに使ったものを引き継ぐ。まだ調べていないもの（依存の順で後のもの）は、宣言の無い読みによるので、`n` 自身がもとである。 -/
-def assumedOf (p : Project) (done : Std.HashMap String NodeReport) (n : RawNode) (r : NodeReport) : List (String × String) :=
-  let all := ((n.declaredDeps ++ r.reads).eraseDups.filter (· != n.name)).flatMap fun d => match done[d]? with
-    | some u => if u.fromMetadata then [(d, d)] else u.assumes.map (·, d)
-    | none => if (p.look d).isSome && (p.nodeMetadata[d]?).isSome then [(d, n.name)] else []
-  (all.map (·.1)).eraseDups.filterMap fun d => if d = n.name then none else (all.find? (·.1 = d))
+/-- 意味: 診断 `r` のノードが依存先に宣言したテーブルと、クエリが読むテーブル。自分のテーブルを読めば、それも入る。 -/
+def NodeReport.touched (r : NodeReport) : List String := (r.deps ++ r.parts.flatMap (·.reads)).eraseDups
+
+/-- 意味: 診断 `r` のノードを調べるのに使った、SQL だけからは分からない列のテーブルと、そうなったもとのノード。`unsure` は、列がメタデータによるテーブルの名前で、そのテーブル自身がもとである。
+ほかのテーブルでは、そのノードを調べるのに使ったもの（`done` にある）を引き継ぐ。`done` にまだ無いもの（依存の順で後のもの）は、宣言の無い読みによるので、調べたノード自身がもとである。 -/
+def assumedOf (p : Project) (unsure : Std.HashSet String) (done : Std.HashMap String NodeReport) (r : NodeReport) : List (String × String) :=
+  let further := (r.touched.flatMap fun d => if unsure.contains d || d == r.name then [] else match done[d]? with
+      | some u => u.assumes.map (·, d)
+      | none => if (p.look d).isSome && (p.nodeMetadata[d]?).isSome then [(d, r.name)] else []).filter fun x => !(unsure.contains x.1 && r.touched.contains x.1)
+  r.touched.filterMap (fun d => if unsure.contains d then some (d, d) else none) ++ (further.map (·.1)).eraseDups.filterMap fun d => further.find? (·.1 = d)
 
 /-- 意味: テーブル `x.1` の仮の列で調べたことの妨げ。`x.2` のノードの妨げの結果である。 -/
 def assumedObstacle (x : String × String) : Obstacle :=
-  ⟨.matter .assumedColumns, none, .artifact, "the columns of " ++ x.1 ++ " were not known from its SQL when this node was examined, so the columns that the given metadata state for it were taken" ++
+  ⟨.matter .assumedColumns, none, .artifact, "the columns of " ++ x.1 ++ " were not known from its SQL alone when this node was examined, so what the given metadata state for it was taken" ++
     ". What was found only that way is counted apart; the node is not within the range before the SQL shows the columns", [x.2]⟩
 
 /-- 意味: 列が分からなくても、テーブルの名前だけから分かる妨げ。 -/
@@ -1547,6 +1562,73 @@ theorem assumed_told (r : NodeReport) {ds : List (String × String)} {x : String
   | nil => cases h
   | cons y ys => exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem h))
 
+/-- 意味: 診断の並び（診断した順）の、調べたノードのそれぞれに、使った仮の列（`assumedOf`）を書いたもの。 -/
+def assumeFrom (p : Project) (unsure : Std.HashSet String) : Std.HashMap String NodeReport → List NodeReport → List NodeReport
+  | _, [] => []
+  | done, r :: rs =>
+    let r := if r.examined then r.assuming (assumedOf p unsure done r) else r
+    r :: assumeFrom p unsure (done.insert r.name r) rs
+
+/-- 意味: 診断の並び（診断した順）に、仮の列で調べたことを書いたもの。どのテーブルの列が仮のものかは、すべての診断から決める。 -/
+def assumeAll (p : Project) (rs : List NodeReport) : List NodeReport :=
+  assumeFrom p (Lookup.setOf ((rs.filter (·.fromMetadata)).map (·.name))) ∅ rs
+
+theorem assumeFrom_from {p : Project} {unsure : Std.HashSet String} {done : Std.HashMap String NodeReport} {rs : List NodeReport} {y : NodeReport}
+    (h : y ∈ assumeFrom p unsure done rs) : ∃ r ∈ rs, ∃ done, y = if r.examined then r.assuming (assumedOf p unsure done r) else r := by
+  induction rs generalizing done with
+  | nil => cases h
+  | cons r rs ih =>
+    rcases List.mem_cons.1 h with h | h
+    · exact ⟨r, List.mem_cons_self, done, h⟩
+    · obtain ⟨q, hq, e⟩ := ih h
+      exact ⟨q, List.mem_cons_of_mem _ hq, e⟩
+
+theorem assumeAll_names (p : Project) (rs : List NodeReport) : (assumeAll p rs).map (·.name) = rs.map (·.name) := by
+  unfold assumeAll
+  generalize Lookup.setOf _ = unsure
+  generalize (∅ : Std.HashMap String NodeReport) = done
+  induction rs generalizing done with
+  | nil => rfl
+  | cons r rs ih =>
+    simp only [assumeFrom, List.map_cons, ih]
+    congr 1
+    split
+    · exact NodeReport.assuming_name _ _
+    · rfl
+
+/-- 意味: `u` が調べたノードなら、その依存先に宣言したテーブルか、クエリの読むテーブルのうち、`v` の列がメタデータによるものであれば、仮の列で調べたという妨げが `u` にあること。 -/
+def Tells (u v : NodeReport) : Prop :=
+  u.examined = true → v.fromMetadata = true → v.name ∈ u.touched → ∃ o ∈ u.obstacles, o.feature = .matter .assumedColumns ∧ o.detail = (assumedObstacle (v.name, v.name)).detail
+
+theorem NodeReport.assuming_same (r : NodeReport) (ds : List (String × String)) :
+    (r.assuming ds).examined = r.examined ∧ (r.assuming ds).fromMetadata = r.fromMetadata ∧ (r.assuming ds).touched = r.touched := by
+  unfold NodeReport.assuming
+  split
+  · exact ⟨rfl, rfl, rfl⟩
+  · refine ⟨rfl, rfl, ?_⟩
+    simp [NodeReport.touched, NodeReport.mapObstacles, List.flatMap_map]
+
+theorem assumeAll_tells {p : Project} {rs : List NodeReport} {u v : NodeReport} (hu : u ∈ assumeAll p rs) (hv : v ∈ assumeAll p rs) : Tells u v := by
+  intro he hm ht
+  obtain ⟨a, -, _, rfl⟩ := assumeFrom_from hu
+  obtain ⟨b, hb, _, rfl⟩ := assumeFrom_from hv
+  have hn : ∀ (r : NodeReport) ds, (if r.examined then r.assuming ds else r).name = r.name ∧ (if r.examined then r.assuming ds else r).fromMetadata = r.fromMetadata := fun r ds => by
+    split
+    · exact ⟨NodeReport.assuming_name _ _, (r.assuming_same ds).2.1⟩
+    · exact ⟨rfl, rfl⟩
+  rw [(hn b _).1] at ht ⊢
+  rw [(hn b _).2] at hm
+  have ha : a.examined = true := by
+    split at he
+    · assumption
+    · exact he
+  rw [ite_eq_left ha] at ht ⊢
+  rw [(a.assuming_same _).2.2] at ht
+  refine ⟨_, assumed_told a (List.mem_append_left _ (List.mem_filterMap.2 ⟨b.name, ht, ?_⟩)), rfl, rfl⟩
+  rw [ite_eq_left]
+  rw [Lookup.setOf_contains, List.contains_iff_mem]
+  exact List.mem_map_of_mem (List.mem_filter.2 ⟨hb, hm⟩)
+
 /-- 意味: SQL から分かった列と、渡されたメタデータの列が、名前（大文字と小文字は区別しない）か型か順序で違うこと。 -/
 def NodeReport.differs (r : NodeReport) : Bool :=
   let shape (t : Schema.Table) := (t.columns.filter (!·.pseudo)).map fun c => (Feature.upper c.name, c.type.name)
@@ -1572,8 +1654,7 @@ def diagnoseNode (p : Project) (pool : Pool) (done : Std.HashMap String NodeRepo
     match diagnoseStatements p pool done n parts with
     | .need rs => .need rs
     | .done (parts, found) =>
-      let r := { assemble p n parts found with left := leftAfter p (leftBefore done n) parts }
-      .done (r.assuming (assumedOf p done n r))
+      .done { assemble p n parts found with left := leftAfter p (leftBefore done n) parts }
 
 /-! ## The rounds -/
 
@@ -1689,7 +1770,7 @@ theorem advance_keeps (p : Project) (pool : Pool) (blocked : Std.HashSet String)
       · cases hr
       · split at hr
         · cases hr
-        · cases hr; exact NodeReport.assuming_name _ _
+        · cases hr; rfl
     unfold advance
     split
     · apply ih

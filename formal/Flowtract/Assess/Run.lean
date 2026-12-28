@@ -202,6 +202,59 @@ theorem joinSent_keeps {sentFor : String → Option String} {rs : List NodeRepor
       rw [hs]
       simpa [Lookup.setOf_contains] using hv
 
+/-- 意味: まとめた診断でも、仮の列で調べたという妨げは失われない。まとめた診断が読むテーブルは、もとの診断のどれかが読む。 -/
+theorem joinSent_tells {sentFor : String → Option String} {rs : List NodeReport} (h : ∀ u ∈ rs, ∀ v ∈ rs, Tells u v) {u v : NodeReport}
+    (hu : u ∈ joinSent sentFor rs) (hv : v ∈ joinSent sentFor rs) : Tells u v := by
+  unfold joinSent at hu hv
+  dsimp only at hu hv
+  split at hu
+  · rename_i he; rw [ite_eq_left he] at hv; exact h u hu v hv
+  rename_i he
+  rw [ite_eq_right he] at hv
+  have same : ∀ (r : NodeReport) ss, (r.withSent ss).name = r.name ∧ (r.withSent ss).fromMetadata = r.fromMetadata := fun r ss => by
+    unfold NodeReport.withSent; split <;> exact ⟨rfl, rfl⟩
+  obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hv
+  obtain ⟨a, ha, rfl⟩ := List.mem_map.1 hu
+  have hb := (List.mem_filter.1 hb).1
+  have ha := (List.mem_filter.1 ha).1
+  have hb' : ∀ w ss, Tells w b → Tells w (if (sentFor b.name).isSome then b else b.withSent ss) := fun w ss t => by
+    split
+    · exact t
+    · intro x y z
+      rw [(same b _).2] at y
+      rw [(same b _).1] at z ⊢
+      exact t x y z
+  refine hb' _ _ ?_
+  split
+  · exact h a ha b hb
+  intro hx hm ht
+  generalize hs : (List.map (fun x : String × NodeReport => x.2) _) = ss at hx ht ⊢
+  have hin : ∀ s ∈ ss, s ∈ rs := fun s hm => by
+    subst hs
+    obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hm
+    obtain ⟨q, hq, hp⟩ := List.mem_filterMap.1 (List.mem_filter.1 hp).1
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 hp
+    exact hq
+  have hx : a.examined = true ∧ ∀ s ∈ ss, s.examined = true := by
+    unfold NodeReport.withSent at hx
+    split at hx
+    · rename_i he; exact ⟨hx, fun s hs => by rw [List.isEmpty_iff.1 he] at hs; cases hs⟩
+    · simpa using hx
+  have key : b.name ∈ a.touched ∨ ∃ s ∈ ss, b.name ∈ s.touched := by
+    unfold NodeReport.withSent at ht
+    split at ht
+    · exact .inl ht
+    simp only [NodeReport.touched, List.mem_eraseDups, List.mem_append, List.mem_flatMap, List.mem_filter] at ht ⊢
+    rcases ht with ht | ⟨q, hq | ⟨s, hs, hq, -⟩, h⟩
+    · exact .inl (.inl ht.1)
+    · exact .inl (.inr ⟨q, hq, h⟩)
+    · exact .inr ⟨s, hs, .inr ⟨q, hq, h⟩⟩
+  rcases key with k | ⟨s, hs, k⟩
+  · obtain ⟨o, ho, e⟩ := h a ha b hb hx.1 hm k
+    exact ⟨o, withSent_obstacles (.inl ho), e⟩
+  · obtain ⟨o, ho, e⟩ := h s (hin s hs) b hb (hx.2 s hs) hm k
+    exact ⟨o, withSent_obstacles (.inr ⟨s, hs, ho⟩), e⟩
+
 /-- 意味: まとめた診断の妨げは、もとの診断のどれかの妨げである。 -/
 theorem joinSent_from {sentFor : String → Option String} {rs : List NodeReport} {x : NodeReport} (h : x ∈ joinSent sentFor rs) {o : Obstacle} (ho : o ∈ x.obstacles) :
     ∃ r ∈ rs, o ∈ r.obstacles := by
@@ -694,7 +747,7 @@ def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap Stri
   let final := isFinal s.done b.content.nodes
   -- without a target the statements are not converted
   let once := Thunk.mk fun _ => b.once pool
-  let rs := settled b.sentFor s.finished.reverse
+  let rs := settled b.sentFor (assumeAll b.project s.finished.reverse)
   { nodes := joinSent b.sentFor (inOrder (b.nodes.map (·.name)) rs)
     targets := (targetsOf b).map fun n => judgeOne b once.get asked pool (byName rs) (final n.name) n }
 
@@ -712,11 +765,11 @@ def result {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap Stri
 theorem result_grounded {sha : ByteArray → String} (b : Base sha) (asked : Std.HashMap String String) (pool : Pool) (s : State) {r : NodeReport}
     (hr : r ∈ (result b asked pool s).nodes) {o : Obstacle} (ho : o ∈ r.obstacles) {x : String} (hx : x ∈ o.roots) :
     ∃ t ∈ (result b asked pool s).nodes, t.name = x ∧ ∃ p ∈ t.obstacles, p.roots = [] := by
-  have hr' : r ∈ joinSent b.sentFor (inOrder (b.nodes.map (·.name)) (settled b.sentFor s.finished.reverse)) := hr
+  have hr' : r ∈ joinSent b.sentFor (inOrder (b.nodes.map (·.name)) (settled b.sentFor (assumeAll b.project s.finished.reverse))) := hr
   obtain ⟨q, hq, hoq⟩ := joinSent_from hr' ho
   obtain ⟨t, ht, hn, p, hp, he⟩ := settled_grounded (mem_inOrder.1 hq) hoq hx
-  have hv : ∀ v, (Lookup.setOf (s.finished.reverse.map (·.name))).contains v = true ↔
-      v ∈ (inOrder (b.nodes.map (·.name)) (settled b.sentFor s.finished.reverse)).map (·.name) := fun v => by
+  have hv : ∀ v, (Lookup.setOf ((assumeAll b.project s.finished.reverse).map (·.name))).contains v = true ↔
+      v ∈ (inOrder (b.nodes.map (·.name)) (settled b.sentFor (assumeAll b.project s.finished.reverse))).map (·.name) := fun v => by
     rw [Lookup.setOf_contains, List.contains_iff_mem, ((inOrder_perm _ _).map _).mem_iff, settled_names]
   obtain ⟨y, hy, hyn, hyo⟩ := joinSent_joined hv (mem_inOrder.2 ht)
   exact ⟨y, hy, hyn.trans hn, p, hyo p hp, he⟩
@@ -903,7 +956,7 @@ private theorem advance_covers {sha : ByteArray → String} {b : Base sha} {s : 
       refine ⟨fun n hn => ?_, _, _, _, by rw [← h.1]⟩
       rcases hk n hn with hx | hx
       · rw [List.isEmpty_iff.1 hw] at hx; cases hx
-      · obtain ⟨q, hq, rfl⟩ := List.mem_map.1 (settled_names s.base.sentFor _ ▸ List.map_reverse ▸ List.mem_reverse.2 hx)
+      · obtain ⟨q, hq, rfl⟩ := List.mem_map.1 (settled_names s.base.sentFor _ ▸ assumeAll_names s.base.project _ ▸ List.map_reverse ▸ List.mem_reverse.2 hx)
         obtain ⟨y, hy, he, -⟩ := joinSent_keeps (sentFor := s.base.sentFor) (mem_inOrder.2 hq)
         exact ⟨y, hy, by rw [← h.1]; exact he⟩
     · exact ⟨⟨h.1, hk⟩, fun r hr => by cases hr⟩
@@ -930,6 +983,26 @@ private theorem done_covers {sha : ByteArray → String} (b : Base sha) (x : Ses
       · exact ⟨ih.1, fun r hr => by cases hr⟩
       · exact advance_covers ⟨ih.1.1, ih.1.2⟩
   exact key.2 r hr
+
+/-- 題名: 渡された診断の、調べたノードのどれについても、依存先に宣言したテーブルか、クエリの読むテーブル（自分のテーブルも含む）の列がメタデータによるものなら、仮の列で調べたという妨げが挙がっている
+
+**No assumed column is passed over in the delivered result.** The node may read its own table, or the table of a node with a defect. A node with a defect itself is not examined.
+
+変数:
+* `b` — 診断の始まりで決まったもの
+* `x` — やりとりを重ねて到達した状態
+* `r` — 渡された結果
+* `u` — その中の、調べたノードの診断
+* `v` — その中の、列がメタデータによるテーブルの診断 -/
+theorem assumed_reported {sha : ByteArray → String} (b : Base sha) (x : Session sha × Turn) (h : Reachable b x) (r : Result) (hr : x.2 = .done r)
+    {u v : NodeReport} (hu : u ∈ r.nodes) (hv : v ∈ r.nodes) (he : u.examined = true) (hm : v.fromMetadata = true)
+    (ht : v.name ∈ u.deps ∨ ∃ q ∈ u.parts, v.name ∈ q.reads) :
+    ∃ o ∈ u.obstacles, o.feature = .matter .assumedColumns ∧ o.detail = (assumedObstacle (v.name, v.name)).detail := by
+  obtain ⟨-, asked, pool, st, rfl⟩ := done_covers b x h r hr
+  have h1 : ∀ u ∈ inOrder (b.nodes.map (·.name)) (settled b.sentFor (assumeAll b.project st.finished.reverse)),
+      ∀ v ∈ inOrder (b.nodes.map (·.name)) (settled b.sentFor (assumeAll b.project st.finished.reverse)), Tells u v :=
+    fun u hu v hv => settled_tells (fun _ hu _ hv => assumeAll_tells hu hv) (mem_inOrder.1 hu) (mem_inOrder.1 hv)
+  refine joinSent_tells h1 hu hv he hm (List.mem_eraseDups.2 (List.mem_append.2 (ht.imp id fun ⟨q, hq, h⟩ => List.mem_flatMap.2 ⟨q, hq, h⟩)))
 
 /-- 題名: 渡された診断には、診断の対象にしたノードがすべて現れる。ビューの前後の文だけのノードは、そのビューの診断にまとめられて現れることがある
 

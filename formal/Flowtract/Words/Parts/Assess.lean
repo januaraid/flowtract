@@ -14,9 +14,9 @@ open _root_.Flowtract.Assess
 
 reading_phrase daReference (p : Project) (n : Adapter.RawNode) (part : Part) (t : String) : "{p}の{n}の{part}が、依存先に宣言されていないテーブル{t}を読むことの妨げ" := p.reference n part t
 reading_phrase daReferences (p : Project) (n : Adapter.RawNode) (parts : List PartReport) : "{p}の{n}について、診断{parts}のクエリが読む、宣言の無いテーブルごとの妨げの一覧" := referenceObstacles p n parts
-reading_phrase daSelfRead (ws : List Adapter.Writer) (n : Adapter.RawNode) (path : Adapter.RunPath) :
-    "{path}で、{n}のクエリが自分のテーブルを読む前に、それを作るもの（ほかの要素{ws}の文も調べる）" := selfRead ws n path
-reading_noun daAbsentFails : "作るものが成果物のどこにも見つからないこと" := SelfRead.absentFails
+reading_phrase daSelfRead (later : Adapter.Writer → Bool) (ws : List Adapter.Writer) (n : Adapter.RawNode) (path : Adapter.RunPath) :
+    "{path}で、{n}のクエリが自分のテーブルを読む前に、それを作るもの（要素{ws}のうち、{later}で後にしか動かないと分かるもののほかの文も調べる）" := selfRead later ws n path
+reading_noun daAbsentFails : "作りうるものが無いこと" := SelfRead.absentFails
 reading_phrase daTextsBefore (n : Adapter.RawNode) (path : Adapter.RunPath) : "{path}で、{n}のクエリより前に送る SQL の並び" := textsBefore n path
 reading_phrase daCreates (own text : String) : "SQL {text}に、テーブル{own}を作る文があるかどうか" := createsTable own text
 reading_phrase daOpen (text : String) : "SQL {text}の文のうち、何を作るかが文字列から決まらないものの一覧" := openStatements text
@@ -46,5 +46,8 @@ reading_names Flowtract.Assess.result_grounded : "sha" => "SHA-256の計算", "b
 reading_phrase daAssumedObstacle (x : String × String) : "表と、もとのノードの組{x}について、その表の列を仮定して調べたことの妨げ" := assumedObstacle x
 reading_phrase daAssuming (r : NodeReport) (ds : List (String × String)) : "{r}に、テーブル{ds}の列を仮定したことを書いたもの" := r.assuming ds
 reading_names Flowtract.Assess.assumed_told : "r" => "ノードの診断", "ds" => "仮列のテーブル一覧", "x" => "仮列のテーブル"
+reading_phrase daExamined (r : NodeReport) : "{r}のノードのクエリを解析器に渡したかどうか" := r.examined
+reading_phrase daFromMetadata (r : NodeReport) : "{r}のテーブルの列が、SQL だけからは分からず、メタデータによるかどうか" := r.fromMetadata
+reading_names Flowtract.Assess.assumed_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "途中の状態", "r" => "渡された結果", "u" => "調べた診断", "v" => "仮列のテーブルの診断", "q" => "クエリの診断", "o" => "妨げ"
 
 end Flowtract.Words
