@@ -66,6 +66,7 @@ import Flowtract.Words.Parts.Meta
 import Flowtract.Words.Parts.Clocks
 import Flowtract.Words.Parts.Rights
 import Flowtract.Words.Parts.Sound
+import Flowtract.Words.Parts.Sizes
 import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
@@ -134,6 +135,8 @@ import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
 import Flowtract.GoogleSql.Core.AggRows
 import Flowtract.GoogleSql.Core.Nodes
+import Flowtract.GoogleSql.Core.Ntile
+import Flowtract.GoogleSql.Core.Freedom
 import Flowtract.GoogleSql.Core.Keeps
 import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Asserts
@@ -380,6 +383,7 @@ import Flowtract.Verify.Asks
 import Flowtract.Verify.Topics
 import Flowtract.Verify.Render
 import Flowtract.Verify.InputPremises
+import Flowtract.Verify.SizePremises
 import Flowtract.Verify.ReadingJa
 import Flowtract.Verify.ReportJa
 import Flowtract.Verify.Saved
