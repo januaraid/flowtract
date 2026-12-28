@@ -9,7 +9,8 @@ the other in one world. For jobs of statements only (`Act.code`) the first is an
 
 A job that makes or drops a view in an act of its own, or that is deleted by the API, is not among them; it changes what stands around the next statement.
 
-A job that does not succeed fails, breaks off with BREAK or CONTINUE, or never ends (`Code.Breaks`, `ChainFails`): what was read for it answers each of these with a failure of its own (`Reference.jobs_permit`), so none of them happens where the goals are proved.
+A job that does not succeed fails, breaks off with BREAK or CONTINUE, or never ends (`Code.Breaks`, `ChainFails`). **Where what was read for each job has one of the forms of `Told` (or `Matched`) and the jobs are joined by `Between`**, it answers each of these with a failure of its own (`Reference.jobs_permit`), so none of them
+happens where the goals are proved. That what is delivered has such a form is not proved.
 `Astray` names what is left: a place without a meaning, and a statement that writes where a view stands. Whoever claims that a run ends has to exclude it. `Whole.Astray` says what is known of the two.
 -/
 

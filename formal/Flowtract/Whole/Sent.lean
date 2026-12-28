@@ -184,7 +184,13 @@ inductive Act.Same : Act → Act → Prop
 * `dropped` — ビューを消す決まった形の文は、そのビューを消す文である。解析器には尋ねておらず、解く名前も値も無い
 
 **`Says` and `Writes` are parameters**, because what is trusted has to be readable without the functions by which Flowtract reads an answer. `one_table_verified` supposes that the reading never says anything that `Says` does not. As long as `Says` is `readAs`, the reading stands in the trust: that it drops nothing that
-bears on the meaning is proved (`Tree.read_determines`), that it gives each part the right meaning is not. **Open:** no `Writes` is given yet. It has to say of a script what the reading finds in it, for the answers of each place, and be settled (`Scripting.Settled`); until then nothing is claimed of a node that sends a script. -/
+bears on the meaning is proved (`Tree.read_determines`), that it gives each part the right meaning is not.
+
+**Open: no `Writes` is given yet.** What it has to state is listed in `docs/whole-run-design.md`, "What an instance of `Writes` has to state". Being settled is not enough: a relation that never holds is settled (`Scripting.Settled`), and then `Spoken` says nothing of any script. The theorem about scripts needs,
+as `one_table_verified` needs `hsays`, that `Writes` holds of what the reading finds for every script that is delivered. Until both are proved nothing is claimed of a node that sends a script.
+
+**Of which texts `resolved` speaks.** For a script these are the texts that Flowtract asked about (`ItemsHeard`), not only pieces of the text that is sent: for DECLARE, SET and a condition a `SELECT` or `ASSERT` that Flowtract writes around the expression, and behind a statement the bodies of the functions it can call
+(`Translate.widened`). So here the trust is worded with the cutting of Flowtract. To word it by places of the text that is sent is open. -/
 structure Spoken (sha : ByteArray → String) (i : StepInput) (cs : List Translate.ContractDecl) (Says : Saying) (Writes : Scripting) (speech : Speech) (T : String) : Prop where
   resolved : ∀ a before text blind as acts, Heard sha i cs ⟨T, a⟩ before text blind as → Tells Says Writes T blind text as acts → speech.resolves ⟨T, a⟩ before text as.each
   heard : ∀ a before text blind as acts, Heard sha i cs ⟨T, a⟩ before text blind as → Tells Says Writes T blind text as acts → ∃ acts', GoogleSql.Core.Each Act.Same acts acts' ∧ speech.acts ⟨T, a⟩ before text = some acts'
