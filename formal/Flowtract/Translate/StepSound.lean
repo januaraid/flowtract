@@ -543,6 +543,9 @@ structure NodeFacts (snap : Bool) (ds : Descriptors) (rs : List Response) (f : F
   /-- The expiration of a declared input reaches every node that is given the table, also where an operation made it anew. -/
   ages : ∀ t ∈ f.static.sources, ∀ u ∈ d.tables, u.table = t.table → u.expires = t.expires ∨ u.expires = .anyRow
   sole : Sole d.tables
+  /-- What the statement of a node of one query names is counted among its reads. -/
+  named : snap = false → queryOnly d.raw = true → movedBefore (treesOf before) = [] → loses d.raw d.tables = false → ∀ s, d.source = .single false s →
+    ∀ m ∈ s.scan.mentions, GoogleSql.Tree.current m ∈ d.reads
 
 theorem NodeFacts.origin {snap : Bool} {ds : Descriptors} {rs : List Response} {f : Fixed} {env : GoogleSql.Tree.Env} {g : Graph} {before : List Done} {x : Mentioned} {d : Done}
     (h : NodeFacts snap ds rs f env g before x d) : Origin snap (deskOf ds rs f.contracts env d.tables d.raw) f.ages d.tables (movedBefore (treesOf before)) d.raw d.sql d.source := ⟨_, h.began⟩
@@ -603,6 +606,43 @@ theorem queryStep_done {ds : Descriptors} {rs : List Response} {f : Fixed} {D : 
             rw [ownColumns_stage, outColumns_reading, outColumns_losing]; exact outColumns_conv hc
           simp only [Bool.not_eq_true, Bool.not_eq_false', List.all_eq_true] at hreads
           simpa using hreads t ht
+
+theorem reading_nil (q : GoogleSql.Core.Rel) (s : GoogleSql.Tree.Stmt) : reading [] q s = s := by
+  have h : now [] = (id : String → String) := by funext n; simp [now]
+  unfold reading
+  rw [h]
+  split
+  · exact GoogleSql.Tree.Readers.stmt_rename_id s
+  · rfl
+
+/-- What the statement of a node of one query names is counted among its reads. -/
+theorem queryStep_named {ds : Descriptors} {rs : List Response} {f : Fixed} {D : GoogleSql.Tree.Decls} {tables : List Schema.Table}
+    {x : Mentioned} {d : Done} {cols ex} (h : queryStep sha ds rs f D [] tables x = .ok (.done d cols ex)) (hl : loses x.node tables = false) {s : GoogleSql.Tree.Stmt}
+    (hs : d.source = .single false s) : ∀ m ∈ s.scan.mentions, GoogleSql.Tree.current m ∈ d.reads := by
+  unfold queryStep at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  · split at h
+    · cases h
+    · cases h
+    · split at h
+      · cases h
+      · rename_i s' cols' q _
+        dsimp only at h
+        split at h
+        · cases h
+        split at h
+        · cases h
+        · cases h
+          dsimp only at hs ⊢
+          rw [reading_nil, losing_same hl] at hs
+          have e : s' = s := by
+            generalize x.node.kind = k at hs
+            cases k <;> cases hs <;> rfl
+          subst e
+          exact fun m hm => List.mem_eraseDups.2 (List.mem_map_of_mem (List.mem_append_right _ hm))
 
 /-- 補助定理: プログラムが作るテーブルを読み終えたとき、外部で確認する文のすべてが、そのノードの前提に載っている。 -/
 theorem external_noted {ds : Descriptors} {rs : List Response} {f : Fixed} {D : GoogleSql.Tree.Decls} {moved : List String} {tables : List Schema.Table}
@@ -1253,8 +1293,13 @@ theorem nodeStep_facts {ds : Descriptors} {rs : List Response} {f : Fixed} {g : 
       cases hq : queryOnly x.node with
       | true => rw [hq, ite_eq_left rfl] at hl; exact queryStep_done hq hl
       | false => rw [hq, ite_eq_right (by decide), namingLate_ok] at hl; exact scriptStep_done hq hl
+    have hn : queryOnly x.node = true → p.moved = [] → loses x.node ts = false → ∀ s, d.source = .single false s → ∀ m ∈ s.scan.mentions, GoogleSql.Tree.current m ∈ d.reads := by
+      intro hq hm hlo s hs
+      rw [hq, ite_eq_left rfl, hm] at hl
+      exact queryStep_named hl hlo hs
     obtain ⟨e1, e2, e3, e4, e5, -, e7⟩ := key
-    exact ⟨d, hd, e1, e2, e3 ▸ ht, by rw [e3, ← hp.tables]; exact hw, by rw [e1, e2, e3, ← hp.moved]; exact e4, by rw [e1, e2, e3, ← hp.moved, ← hp.decls]; exact e7, e3 ▸ e5, e3 ▸ ha, e3 ▸ hs⟩
+    exact ⟨d, hd, e1, e2, e3 ▸ ht, by rw [e3, ← hp.tables]; exact hw, by rw [e1, e2, e3, ← hp.moved]; exact e4, by rw [e1, e2, e3, ← hp.moved, ← hp.decls]; exact e7, e3 ▸ e5, e3 ▸ ha, e3 ▸ hs,
+      fun _ => by rw [e1, e3, ← hp.moved]; exact hn⟩
 
 theorem nodeStep_round {ds : Descriptors} {rs : List Response} {f : Fixed} {g : Graph} {p p' : Progress} {x : Mentioned}
     (hk : (∀ t ∈ f.static.sources, Keeping p.tables t) ∧ p.Tracks f) (h : nodeStep sha ds rs f g p x = .ok p') :
@@ -1362,7 +1407,7 @@ theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} 
   have e6 : d.atReading.plain = d.plain := by unfold Done.atReading; split <;> rfl
   have ho := h.began
   have hp := h.plain
-  refine ⟨e1.trans h.raw, e2.trans h.sql, e3 ▸ h.tables, e3 ▸ h.shown, ?_, ?_, by rw [e5, e3]; exact h.reads, e3 ▸ h.ages, e3 ▸ h.sole⟩
+  refine ⟨e1.trans h.raw, e2.trans h.sql, e3 ▸ h.tables, e3 ▸ h.shown, ?_, ?_, by rw [e5, e3]; exact h.reads, e3 ▸ h.ages, e3 ▸ h.sole, nofun⟩
   · rw [e1, e2, e3, show d.atReading.fading = d.fading from d.atReading_fading]
     generalize hs : d.source = s at ho hv
     generalize d.fading = fs at ho
@@ -1390,7 +1435,7 @@ theorem NodeFacts.atReading {ds : Descriptors} {rs : List Response} {f : Fixed} 
 theorem NodeFacts.settled {snap : Bool} {ds : Descriptors} {rs : List Response} {f : Fixed} {env : GoogleSql.Tree.Env} {g : Graph} {done : List Done} {k : Nat} {x : Mentioned} {d : Done}
     (h : NodeFacts snap ds rs f env g (done.take k) x d) (t : String) : NodeFacts snap ds rs f env g ((Translate.settled t done).take k) x d := by
   obtain ⟨h1, h2, h3⟩ := settled_before t done k
-  exact ⟨h.raw, h.sql, h.tables, by rw [h2]; exact h.shown, by rw [h3]; exact h.began, by rw [h1, h3]; exact h.plain, h.reads, h.ages, h.sole⟩
+  exact ⟨h.raw, h.sql, h.tables, by rw [h2]; exact h.shown, by rw [h3]; exact h.began, by rw [h1, h3]; exact h.plain, h.reads, h.ages, h.sole, by rw [h3]; exact h.named⟩
 
 theorem declsBefore_within {D D' : GoogleSql.Tree.Decls} (h : D.Within D') : ∀ es : GoogleSql.Tree.Stages, (declsBefore D es).Within (declsBefore D' es) := by
   have hf : ∀ (s : GoogleSql.Tree.Stage) (l : List (String × String)) {D D' : GoogleSql.Tree.Decls}, D.Within D' → (l.foldl (wrote s) D).Within (l.foldl (wrote s) D') := by
