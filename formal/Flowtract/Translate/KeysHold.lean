@@ -110,7 +110,7 @@ theorem JobIn.keys {t : Desk} {j : Nat} {s : Scope} {texts z} (hz : JobIn t j s 
       exact ⟨_ ++ a, b, (List.append_assoc ..).symm, h4.keys.nextJob.trans k⟩
 
 /-- What a script leaves has no key that cannot be asked. -/
-theorem left_seen {n : Adapter.RawNode} {s : Scope} (hg : s.given = []) (h : keyUnseen? n s = none) : ∀ u ∈ s.tables, ∀ k ∈ GoogleSql.Tree.keysOf s.known true u.name [] [] s.keys, (s.keyCheck u k).isSome = true := by
+theorem left_seen {n : Adapter.RawNode} {s : Scope} (hg : s.given = []) (h : keyUnseen? n s = none) : ∀ u ∈ s.tables, ∀ k ∈ s.mayHave u, (s.keyCheck u k).isSome = true := by
   intro u hu k hk
   have h1 := List.head?_eq_none_iff.1 (Option.or_eq_none_iff.1 h).1
   refine GoogleSql.Tree.check_seen.2 fun r hr => Classical.byContradiction fun hn => ?_
@@ -134,7 +134,7 @@ theorem late_seen {n : Adapter.RawNode} {s : Scope} (h : keyUnseen? n s = none) 
   cases h1
 
 /-- 意味: スクリプトのどの文の前でも後でも、また、最後の文の後でも、最初の文の前に在ったキーを行が守っていたなら、そこで在ると分かっているどのキーも行が守ること（`KeepsKeys`）。最後の文の後には、契約の述べる処理の途中にあるキー（`Scope.pending`）は無く、指すテーブルの見えない外部キーも無い。 -/
-def KeysBetween (t : Desk) (before : Scope) (texts : List String) : Prop := ∃ cs s, Jobs t 0 before texts cs s ∧ s.given = [] ∧ KeepsKeys before cs s ∧ (∀ u ∈ s.tables, ∀ k ∈ GoogleSql.Tree.keysOf s.known true u.name [] [] s.keys, (s.keyCheck u k).isSome = true) ∧
+def KeysBetween (t : Desk) (before : Scope) (texts : List String) : Prop := ∃ cs s, Jobs t 0 before texts cs s ∧ s.given = [] ∧ KeepsKeys before cs s ∧ (∀ u ∈ s.tables, ∀ k ∈ s.mayHave u, (s.keyCheck u k).isSome = true) ∧
   ∀ z, JobIn t 0 before texts z → ∃ a b, cs = a ++ (z.does.1 ++ b) ∧ KeepsKeys before a z.before ∧ KeepsKeys before (a ++ z.does.1) z.does.2
 
 /-- 題名: 渡された変換のどのスクリプトでも、最初の文の前に在ったキーを行が守っていたなら、文と文の間のどこでも、在ると分かっているどのキーも、行が守っている。契約の述べる処理の途中にあるキーと、期限で行が消えることは除く

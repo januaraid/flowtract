@@ -200,8 +200,18 @@ inductive NodeKind where
   | unknown
   deriving DecidableEq, Repr
 
+/-- 意味: `u` を持つと決めてある所。節の種類と、その項目。 -/
+def placesOf (u : FieldUse) : List (String × String) := (settledFields.filter (·.1 = u)).flatMap fun x => x.2.flatMap fun y => y.2.map (y.1, ·)
+
 /-- 意味: テーブルの名前を書く所。節の種類と、その項目。 -/
-def tablePlaces : List (String × String) := (settledFields.filter (·.1 = .table)).flatMap fun x => x.2.flatMap fun y => y.2.map (y.1, ·)
+def tablePlaces : List (String × String) := placesOf .table
+
+theorem place_listed {k f : String} {u : FieldUse} (h : fieldUse k f = some u) : (k, f) ∈ placesOf u := by
+  obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.1 h
+  have hs : (x.2.any fun y => y.1 == k && y.2.contains f) = true := List.find?_some (p := fun x : FieldUse × List (String × List String) => x.2.any fun y => y.1 == k && y.2.contains f) hx
+  obtain ⟨y, hy, he⟩ := List.any_eq_true.1 hs
+  simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at he
+  exact List.mem_flatMap.2 ⟨x, List.mem_filter.2 ⟨List.mem_of_find?_eq_some hx, by simp⟩, List.mem_flatMap.2 ⟨y, hy, List.mem_map.2 ⟨f, he.2, by rw [he.1]⟩⟩⟩
 
 /-- 意味: 書かれた値の節の種類。 -/
 def literalKinds : List String := ["StringLiteral", "BytesLiteral", "IntLiteral", "FloatLiteral", "BooleanLiteral", "NullLiteral", "MaxLiteral"]

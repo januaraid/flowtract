@@ -21,8 +21,8 @@ reading_phrase whMeaning {α : Type} (R : Tree.Parts α) (a : α) : "{R}での�
 reading_phrase whVars {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、{a}が読める変数" := R.vars a
 reading_phrase whStmt {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、文{a}を読んだもの" := R.stmt a
 reading_phrase whCond {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、条件{a}の式" := R.cond a
-reading_phrase whDoes {α : Type} (R : Tree.Parts α) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (W : Tree.Control.World α Tree.State) :
-    "{W}がすることは、{R}で読んだ部分については、その文と式に許されることに限る（前からあるか：{E}、前の内容：{S}）" := R.Does E S W
+reading_phrase whDoes {α : Type} (R : Tree.Parts α) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (G : Tree.Meaning → String → List Value → Prop) (W : Tree.Control.World α Tree.State) :
+    "{W}がすることは、{R}で読んだ部分については、その文と式に許されることと、文と条件のそれぞれの始まる前に{G}の許す行が消えることに限る（前からあるか：{E}、前の内容：{S}）" := R.Does E S G W
 reading_noun whPlace : "並びの途中で分かっていること" note "値の入った条件の変数、値を持つ変数、条件の下で宣言する変数のうち、もう値が入っているかもしれないもの、テーブルについて分かっていること。" := Tree.Place
 reading_phrase whFlags (p : Tree.Place) : "{p}のうち、値の入った条件の変数の番号" := p.flags
 reading_phrase whPlaceVars (p : Tree.Place) : "{p}のうち、値を持つ変数" := p.vars
@@ -40,7 +40,7 @@ reading_phrase whMore (P : String → Bool) (E : String → Option Bool) (S : Tr
     "{t}は、{s}に、名前が{P}に当たる変数と、前からある内容のままのテーブルを加えただけのものである（前からあるか：{E}、前の内容：{S}）" := s.More P E S t
 reading_phrase whSettled (τ : Tree.VarTypes) (st : Tree.State) : "{st}で、{τ}のどの変数も、もう一度書き込んでも変わらない値を持つ" := st.Settled τ
 
-reading_names Flowtract.GoogleSql.Tree.written_permits : "α" => "文の名前", "R" => "書かれた内容", "E" => "前からあるか", "S" => "前の内容", "W" => "実行の動作", "P" => "加えた変数の名前か",
+reading_names Flowtract.GoogleSql.Tree.written_permits : "α" => "文の名前", "R" => "書かれた内容", "E" => "前からあるか", "S" => "前の内容", "G" => "消えていてよい行", "W" => "実行の動作", "P" => "加えた変数の名前か",
   "name" => "条件の変数の名前", "r" => "分岐のあるスクリプト", "ops" => "書き直した並び", "k" => "条件の変数の数", "ws" => "書いた文の並び", "p" => "始まりの知識", "q" => "終わりの知識",
   "s" => "始まりの状態", "i" => "番号", "j" => "別の番号", "n" => "変数", "t" => "終わりの状態", "t'" => "並びの終わりの状態", "e" => "エラー"
 

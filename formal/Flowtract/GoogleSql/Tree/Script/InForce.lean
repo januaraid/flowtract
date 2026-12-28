@@ -46,6 +46,7 @@ theorem steps_zone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     · cases h
   · cases h; dsimp only; split <;> rfl
   · cases h; rfl
+  · cases h; rfl
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h
@@ -54,15 +55,7 @@ theorem steps_zone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     rfl
   · split at h <;> (obtain ⟨_, _, h⟩ := bind_ok.1 h; cases h; rfl)
   · cases h; exact inZone_zone ..
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    unfold Scope.holdZone at h
-    dsimp only at h
-    split at h
-    · split at h
-      · cases h
-      · cases h; exact inZone_zone ..
-    · cases h
+  · cases h
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
     obtain ⟨r', h2, h3⟩ := told_commands h1

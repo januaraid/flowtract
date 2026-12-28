@@ -13,7 +13,7 @@ verification, which is established only with the proof that nothing fails, and i
 * `Like` — how the memory of a written script and the state of the read statements belong together.
 * `test_like` — the leaf for a condition. SET and DECLARE are in `Script.ReferenceAssign`, the statements on tables in `Script.ReferenceMany`.
 * `Takes` — what the expression of a read assignment has to do: the coercion to the type of the variable and its length, precision and scale are in it. `takes_taken` shows it for a type that is the same or of which
-  the documentation says that it is coerced, and only where no value of the expression becomes another one in the variable (`Settled`: no NULL array, which BigQuery may keep or turn into an empty one).
+  the documentation says that it is coerced, and only where what the variable may hold then is what the read variable may hold (`Settled`: a NULL array or an empty one for a NULL array, `Rests`).
 * `readsAny` — **the time.** The read statement of a place starts at a time not before the last one and runs under any meaning the place may have at that time (`Can`). So a
   statement that asks for the current time is covered, with the meanings of all times as those its place may have (`timely_all`). For one that does not, one meaning is enough (`World.Timeless.timely`; `Script.ReferenceTime`
   derives that from the functions it calls).
@@ -131,8 +131,8 @@ BREAK、CONTINUE、RETURN で終わるなら、`f` は失敗しうること。 -
 def Sim (W : World) (L L' : Memory → σ → Prop) (X : Walk α σ) (p : Code) (f : Flow α) : Prop := ∀ n m s, L m s →
   (∀ t, p.Run W n m (.on t) → (∃ u, X.Ends f s (.on u) ∧ L' t u) ∨ ∃ u, X.Ends f s (.fail u)) ∧ ∀ o, p.Run W n m o → o.halts → ∃ u, X.Ends f s (.fail u)
 
-/-- 意味: 書かれたスクリプト `p` が、どの状態からも、普通には終わらないこと。 -/
-def Code.Fails (W : World) (p : Code) : Prop := ∀ n m t, ¬ p.Run W n m (.on t)
+/-- 意味: 書かれたスクリプト `p` が、どの状態からも、普通には終わらないこと。失敗するとは限らず、RETURN や BREAK で終わるものも当たる。 -/
+def Code.Stops (W : World) (p : Code) : Prop := ∀ n m t, ¬ p.Run W n m (.on t)
 
 /-- 意味: 読んだ条件 `c` が、対応する状態で、書かれた条件 `e` の、どの時刻の値も許して、その時刻の状態に対応する状態になるか、失敗しうること。 -/
 def SimTest (W : World) (L : Memory → σ → Prop) (X : Walk α σ) (e : Expr) (c : α) : Prop :=
@@ -268,7 +268,7 @@ theorem Sim.block {p : Code} {f : Flow α} (hl : ∀ m s t u, L m s → L' t u �
 * `f` — 読んだブロックの中
 * `g` — 読んだハンドラー -/
 theorem Sim.guarded {p h : Code} {f g : Flow α} {a : α} (hl : ∀ m s t u, L m s → L' t u → L'' (t.within m.vars.length) u)
-    (hp : Sim W L L' X p f) (hh : h.Fails W) (hg : ∀ u, ∃ v, X.Ends g u (.fail v)) :
+    (hp : Sim W L L' X p f) (hh : h.Stops W) (hg : ∀ u, ∃ v, X.Ends g u (.fail v)) :
     Sim W L L'' X (.guarded p h) (.guarded f a g .done) := by
   intro n m s hm
   have key : ∀ o, (Code.guarded p h).Run W n m o →
@@ -298,21 +298,21 @@ theorem Sim.guarded {p h : Code} {f g : Flow α} {a : α} (hl : ∀ m s t u, L m
 
 /-! ### Scripts that never end normally -/
 
-theorem Code.Fails.raise {x : Option Expr} : (Code.raise x).Fails W := by intro n m t h; cases n <;> cases h
+theorem Code.Stops.raise {x : Option Expr} : (Code.raise x).Stops W := by intro n m t h; cases n <;> cases h
 
-theorem Code.Fails.left {p q : Code} (h : p.Fails W) : (Code.seq p q).Fails W := by
+theorem Code.Stops.left {p q : Code} (h : p.Stops W) : (Code.seq p q).Stops W := by
   intro n m t ht
   rcases run_seq.1 ht with ⟨v, h1, _⟩ | ⟨_, h1⟩
   · exact h _ _ _ h1
   · exact h1
 
-theorem Code.Fails.right {p q : Code} (h : q.Fails W) : (Code.seq p q).Fails W := by
+theorem Code.Stops.right {p q : Code} (h : q.Stops W) : (Code.seq p q).Stops W := by
   intro n m t ht
   rcases run_seq.1 ht with ⟨v, _, h1⟩ | ⟨_, h1⟩
   · exact h _ _ _ h1
   · exact h1
 
-theorem Code.Fails.ifs {e : Expr} {p q : Code} (hp : p.Fails W) (hq : q.Fails W) : (Code.ifs e p q).Fails W := by
+theorem Code.Stops.ifs {e : Expr} {p q : Code} (hp : p.Stops W) (hq : q.Stops W) : (Code.ifs e p q).Stops W := by
   intro n m t ht
   have key : W.Choice m e (p.Run W n) (q.Run W n) (.on t) := by cases n <;> exact ht
   rcases key with ⟨_, _, _, _, ⟨b, _, h2⟩ | ⟨_, h2⟩⟩
@@ -322,7 +322,7 @@ theorem Code.Fails.ifs {e : Expr} {p q : Code} (hp : p.Fails W) (hq : q.Fails W)
     | none, h2 => cases h2
   · cases h2
 
-theorem Code.Fails.block {p : Code} (h : p.Fails W) : (Code.block p).Fails W := by
+theorem Code.Stops.block {p : Code} (h : p.Stops W) : (Code.block p).Stops W := by
   intro n m t ht
   have key : after (Memory.within m.vars.length) (p.Run W n m) (.on t) := by cases n <;> exact ht
   obtain ⟨u, h1, _⟩ := run_after_on key
@@ -389,16 +389,17 @@ def reads (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) :
   step a s o := match o with
     | .on t => Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.ok t)
     | .fail t => t = s ∧ ((∃ e, Original.Step (R.meaning a) (R.vars a) E (S (R.meaning a)) s (R.stmt a) (.error e)) ∨ ¬ R.read a)
-  test c s b := (∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b) ∨ (b = none ∧ ¬ R.read c)
+  test c s b t := t = s ∧ ((∃ r, Expr.Ev ((R.meaning c).reading (s.values (R.vars c))) (.mk (s.tables (S (R.meaning c))) []) .empty .empty (R.cond c) r ∧ tested r = b) ∨ (b = none ∧ ¬ R.read c))
 
 /-- 題名: 読んだ文と条件に許されることをし、読まないものを失敗とする動作は、どのスクリプトでも、読んだとおりの動作として認められる
 
 変数:
 * `R` — 読んだ部分
 * `E` — テーブルが前からあるか
-* `S` — 前の内容 -/
-theorem reads_does (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) : R.Does E S (reads R E S) :=
-  ⟨fun _ _ _ _ h => h, fun _ _ _ ha h => h.2.resolve_right fun h1 => h1 ha, fun _ _ _ hc h => h.resolve_right fun h1 => h1.2 hc⟩
+* `S` — 前の内容
+* `G` — 文と条件の始まる前に消えていてよい行。`reads` では、何も消えない -/
+theorem reads_does (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) (G : Meaning → String → List Value → Prop) : R.Does E S G (reads R E S) :=
+  ⟨fun _ _ _ _ h => ⟨_, .refl, h⟩, fun _ _ _ ha h => (h.2.resolve_right fun h1 => h1 ha).elim fun e h => ⟨_, e, .refl, h⟩, fun _ _ _ _ hc h => by obtain ⟨rfl, h⟩ := h; exact ⟨.refl, h.resolve_right fun h1 => h1.2 hc⟩⟩
 
 /-- 意味: 見える変数の、名前と、型と、型に書かれた制限。新しいものが先。 -/
 abbrev Scope := List (String × Ty × Core.Conv)
@@ -408,7 +409,8 @@ abbrev Scope := List (String × Ty × Core.Conv)
 意味: いま文が始まるときに、`CURRENT_TIMESTAMP()` が表す時刻の番号。開いているトランザクションがあれば、その始まりの時刻。 -/
 def Memory.clock (m : Memory) : Nat := m.saved.elim m.now (·.time)
 
-/-- **Where a script stands**, as far as it can be told from what is written before. `callers` and `depth`: the call or the computed text it is in.
+/-- **Where a script stands**, as far as it can be told from what is written before. `holds`: a condition on what the script has written up to here into the tables, by name, such as that it has written a table, and that the rows fit the columns the table has here. It belongs to the place: a script may make a
+table again with other columns, and no condition for the whole script holds of both contents. `callers` and `depth`: the call or the computed text it is in.
 
 意味: スクリプトのある所で、書かれたものから決まること。見える変数、作った関数と手続き、設定した既定の時間帯（無ければ NULL）、呼び出しの深さ、呼び出した側の変数、開いているトランザクション（始まりの内容は、実行ごとに違う）。 -/
 structure Scene where
@@ -419,6 +421,12 @@ structure Scene where
   depth : Nat := 0
   callers : List (List Var) := []
   saved : Option Saved := none
+  holds : AtPlace := fun _ _ => True
+
+/-- **Where a script starts**: nothing is written yet. A script that begins with a transaction needs this: that every content the script may have written before BEGIN fits the columns is true because there is none.
+
+意味: スクリプトの始まり。見えるものは、関数の定義 `F` だけで、どのテーブルにも、まだ何も書いていない。 -/
+abbrev Scene.first (F : List (String × FunDef)) : Scene := { funs := F, holds := fun _ x => x = none }
 
 /-- The leaves are stated in such a world. It is no premise on BigQuery: `World.frozen` is such a world by definition, and `straight_sim` goes there from any world in which the names that are read are not changed by
 what is written (`World.Still`).
@@ -478,7 +486,7 @@ choice of one time and one meaning for every place.
 意味: 読んだ文と条件が、前の文より早くない時刻に始まり、その時刻に `Can` に当たる意味のどれかの下ですること。状態は、テーブルと、最後の文の時刻。 -/
 def readsAny (Can : α → Nat → Meaning → Prop) (R : Parts α) (E : String → Option Bool) (S : Meaning → Tables) : Walk α (State × Nat) where
   step a s o := ∃ k M x, s.2 ≤ k ∧ Can a k M ∧ (reads (Parts.under R fun _ => M) E S).step a s.1 x ∧ o = x.at k
-  test c s b t := ∃ k M, s.2 ≤ k ∧ Can c k M ∧ (reads (Parts.under R fun _ => M) E S).test c s.1 b ∧ t = (s.1, k)
+  test c s b t := ∃ k M, s.2 ≤ k ∧ Can c k M ∧ (reads (Parts.under R fun _ => M) E S).test c s.1 b t.1 ∧ t = (s.1, k)
 
 theorem ends_stmt {a : α} {W : Control.World α σ} {s : σ} {o : Out σ} : (Flow.stmt a .done).Ends W s o ↔ W.step a s o := on_pure
 
@@ -491,7 +499,7 @@ the newest first, and what else is there.
 
 意味: 書かれたスクリプトの途中の状態 `m` と、読んだ文の途中の状態 `s` の対応。テーブルの内容は同じで、見える変数は `Γ` のもので、どれも `s` の変数のテーブルに同じ値を持つ。関数、手続き、既定の時間帯、呼び出しの深さ、呼び出した側の変数も、`Γ` のとおりである。`s` には、
 終わったブロックの変数が残っていてもよい。開いているトランザクションは無い。書かれたテーブルの名前は、どれも `wr` に当たる。 -/
-structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (m : Memory) (s : State) : Prop where
+structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Γ : Scene) (m : Memory) (s : State) : Prop where
   tables : m.tables.More P W.there S s
   clean : ∀ n, P n = true → m.tables.lookup n = none
   scope : m.vars.map (fun x => (x.name, x.type, x.limit)) = Γ.vars
@@ -502,9 +510,10 @@ structure Like (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : 
   saved : m.saved = Γ.saved
   zone : m.zone = Γ.zone
   wrote : m.Wrote wr
+  holds : Γ.holds.Met m.tables
 
-theorem Like.at {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {m : Memory} {s : State} (h : Like W S P wr Γ m s) (k : Nat) : Like W S P wr Γ (m.at k) s :=
-  ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote⟩
+theorem Like.at {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {m : Memory} {s : State} (h : Like W S P wr Γ m s) (k : Nat) : Like W S P wr Γ (m.at k) s :=
+  ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩
 
 /-- 意味: 時刻 `j` が、状態 `m` での現在の時刻（トランザクションの中では、その始まりの時刻）より遅くなく、それが、いまの文の始まる時刻より遅くないこと。 -/
 def Memory.Past (m : Memory) (j : Nat) : Prop := j ≤ m.clock ∧ m.clock ≤ m.now
@@ -512,7 +521,7 @@ def Memory.Past (m : Memory) (j : Nat) : Prop := j ≤ m.clock ∧ m.clock ≤ m
 /-- The read script may stand at an earlier time: a statement for which nothing is read takes time, and what was read does not.
 
 意味: `Like` のように対応し、読んだものの最後の文の時刻が、書かれたものでの現在の時刻（トランザクションの中では、その始まりの時刻）より遅くないこと。 -/
-def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : String → Prop) (Γ : Scene) (m : Memory) (s : State × Nat) : Prop := Like W S P wr Γ m s.1 ∧ m.Past s.2
+def Level (W : World) (S : Meaning → Tables) (P : String → Bool) (wr : Writes) (Γ : Scene) (m : Memory) (s : State × Nat) : Prop := Like W S P wr Γ m s.1 ∧ m.Past s.2
 
 /-- 題名: 前の文の時刻が、いまの文での現在の時刻より遅くなければ、もっと後に始まる文での現在の時刻よりも遅くない
 
@@ -541,7 +550,7 @@ def VarTypes.Sees (τ : VarTypes) (Γ : Scene) : Prop :=
 theorem VarTypes.Sees.flat {τ : VarTypes} {Γ : Scene} (hV : ∀ x ∈ Γ.vars, τ x.1 = some x.2.1) (hd : τ.defs = Γ.funs) (hF : Flat Γ.funs) : VarTypes.Sees τ Γ :=
   ⟨hV, fun M v => hd ▸ define_wider hF M v⟩
 
-variable {S : Meaning → Tables} {P : String → Bool} {wr : String → Prop} {Γ : Scene} {τ : VarTypes} {m : Memory} {s : State}
+variable {S : Meaning → Tables} {P : String → Bool} {wr : Writes} {Γ : Scene} {τ : VarTypes} {m : Memory} {s : State}
 
 /-- 題名: ブロックの終わりに変数が終わると、読んだ文の状態は、ブロックの前の変数だけが見える状態に対応する
 
@@ -562,11 +571,11 @@ theorem Like.leave {Γ' : Scene} {N : Scope} {t : Memory} {u : State} (h : Like 
     simp only [List.length_map, List.length_append] at this
     omega
   exact ⟨h'.tables, h'.clean, by simp only [Memory.within, hk, List.map_drop, h'.scope, hN, List.drop_left], h.names,
-    fun x hx => h'.vars x (List.mem_of_mem_drop hx), h'.funs, h'.rest, h'.saved, h'.zone, h'.wrote⟩
+    fun x hx => h'.vars x (List.mem_of_mem_drop hx), h'.funs, h'.rest, h'.saved, h'.zone, h'.wrote, h'.holds⟩
 
 /-- A correspondence does not depend on what was there before. -/
 theorem Like.frozen {T : Meaning → Tables} : Like W S P wr Γ m s ↔ Like (W.frozen T) S P wr Γ m s :=
-  ⟨fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote⟩, fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote⟩⟩
+  ⟨fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩, fun h => ⟨h.tables, h.clean, h.scope, h.names, h.vars, h.funs, h.rest, h.saved, h.zone, h.wrote, h.holds⟩⟩
 
 /-- **A leaf may be shown where nothing that was there before changes**, if it reads only names of `rd` and writes only names of `wr`.
 
@@ -654,9 +663,9 @@ theorem test_like (hS : W.Fixed S) (hP : ∀ M n r, P n = true → ¬ S M n r) {
     split at h3
     · rename_i h4
       cases h3
-      exact .inl ⟨_, M, hk.1, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), by simp [tested, h4]⟩, rfl⟩
+      exact .inl ⟨_, M, hk.1, hM, ⟨rfl, .inl ⟨_, h.eval hS hv hP (hW _ h2), by simp [tested, h4]⟩⟩, rfl⟩
     · cases h3
-  | some (.error x), h2, h3 => cases h3; exact .inl ⟨_, M, hk.1, hM, .inl ⟨_, h.eval hS hv hP (hW _ h2), rfl⟩, rfl⟩
+  | some (.error x), h2, h3 => cases h3; exact .inl ⟨_, M, hk.1, hM, ⟨rfl, .inl ⟨_, h.eval hS hv hP (hW _ h2), rfl⟩⟩, rfl⟩
   | none, _, h3 => cases h3
 
 /-! ### Variables that get a value -/
@@ -734,10 +743,10 @@ def Refused (N : Meaning) (T : Tables) (u : Ty) (e : Expr) : Prop :=
 
 /-- **What the expression of a read assignment has to do.** The conversion and the limit of the variable are in it: it is not the written expression but that expression inside a CAST, as the analyzer gives it.
 
-意味: 書かれた式 `e` の値を、型 `u`、制限 `l` の変数に入れるときに許される値を、読んだ式 `e'` がどれも許すか、失敗しうること。書かれたほうが失敗しうるなら、読んだほうも失敗しうること。 -/
+意味: 書かれた式 `e` の値を、型 `u`、制限 `l` の変数に入れるときに許されるどの値も、読んだ式 `e'` の値から変数が持ちうるもの（`Rests`）であるか、読んだ式が失敗しうること。書かれたほうが失敗しうるなら、読んだほうも失敗しうること。 -/
 def Takes (M : Meaning) (u : Ty) (l : Core.Conv) (e e' : Expr) : Prop := ∀ (V : Values) (T : Tables),
   (∀ v, Expr.Ev (M.reading V) (.mk T []) .empty .empty e (.ok v) → ∀ r, Converts M (e.coercion u) e.type u l v (some r) →
-      (∃ w, r = .ok w ∧ Expr.Ev (M.reading V) (.mk T []) .empty .empty e' (.ok w)) ∨ Refused (M.reading V) T u e') ∧
+      (∃ w y, r = .ok w ∧ Expr.Ev (M.reading V) (.mk T []) .empty .empty e' (.ok y) ∧ Rests u y w) ∨ Refused (M.reading V) T u e') ∧
     ∀ x, Expr.Ev (M.reading V) (.mk T []) .empty .empty e (.error x) → Refused (M.reading V) T u e'
 
 /-- 意味: 読んだ式 `e'` が、式 `e` の値に制限 `l` を当てはめた結果を許し、`e` が失敗しうるなら失敗しうること。 -/
@@ -771,11 +780,11 @@ theorem Limits.call {M : Meaning} {l : Core.Conv} {e : Expr} {f : Fn} {t : Ty} {
 /-- 意味: 型 `t` の変数に入れる値を計算する、読んだ式。文書が、変換すると述べる組では、CAST する。 -/
 def taken (t : Ty) (e : Expr) : Expr := if e.coercion t = .cast then .cast t e false else e
 
-/-- 意味: 型 `u` の変数の中で、値 `v` が別の値にならないこと。書き込めないなら、読んだ文の変数のテーブルにも書き込めない。 -/
-def Settled (u : Ty) (v : Value) : Prop := writtenAs u v = .ok v ∨ ((∃ x, writtenAs u v = .error x) ∧ Unfit u v)
+/-- 意味: 型 `u` の変数に入れた値 `v` を、テーブルに書き込むときと同じに扱った結果が、読んだ文でも変数が持ちうる値であること。書き込めないなら、読んだ文の変数のテーブルにも書き込めない。 -/
+def Settled (u : Ty) (v : Value) : Prop := (∃ w, writtenAs u v = .ok w ∧ Rests u v w) ∨ ((∃ x, writtenAs u v = .error x) ∧ Unfit u v)
 
-/-- **The read expression for a value whose coercion is known**, with the limit of the variable. Where the value could be a NULL array, `Settled` fails: BigQuery's pages permit a variable to hold an empty array then,
-and the read statement gives it NULL only.
+/-- **The read expression for a value whose coercion is known**, with the limit of the variable. Where the value is a NULL array, BigQuery's pages permit the variable to hold it
+or an empty array, and so does the read statement (`Rests`).
 
 題名: 値の型が変数の型と同じか、文書が暗黙に変換すると述べる組で、変数の中で値が変わらないなら、CAST して制限を当てはめる式は、書かれた代入のすることを許すか、失敗しうる
 
@@ -790,7 +799,7 @@ theorem takes_taken {M : Meaning} {u : Ty} {l : Core.Conv} {e e' : Expr} (hk : e
   intro V T
   -- a value behind the conversion
   have go : ∀ w, Expr.Ev (M.reading V) (.mk T []) .empty .empty (taken u e) (.ok w) → ∀ r, Kept u l w r →
-      (∃ w, r = .ok w ∧ Expr.Ev (M.reading V) (.mk T []) .empty .empty e' (.ok w)) ∨ Refused (M.reading V) T u e' := by
+      (∃ w y, r = .ok w ∧ Expr.Ev (M.reading V) (.mk T []) .empty .empty e' (.ok y) ∧ Rests u y w) ∨ Refused (M.reading V) T u e' := by
     intro w h1 r h2
     have h3 := (hl V T).1 w h1
     unfold Kept at h2
@@ -798,9 +807,9 @@ theorem takes_taken {M : Meaning} {u : Ty} {l : Core.Conv} {e e' : Expr} (hk : e
     · rename_i z hz
       rw [hz] at h3
       rcases h2 with rfl | rfl
-      · exact .inl ⟨z, rfl, h3⟩
-      · rcases hu V T z h3 with h4 | ⟨_, h4⟩
-        · exact .inl ⟨z, h4, h3⟩
+      · exact .inl ⟨z, z, rfl, h3, .inl rfl⟩
+      · rcases hu V T z h3 with ⟨w', h4, h5⟩ | ⟨_, h4⟩
+        · exact .inl ⟨w', z, h4, h3, h5⟩
         · exact .inr (.inr ⟨z, h3, h4⟩)
     · rename_i x hx
       rw [hx] at h3
@@ -831,18 +840,21 @@ theorem takes_taken {M : Meaning} {u : Ty} {l : Core.Conv} {e e' : Expr} (hk : e
 * `u` — 変数の型
 * `s` — その SQL の型
 * `v` — 値 -/
-theorem settled_plain {u : Ty} {s : Core.SqlType} (hs : u.sql? = some s) (ha : s.storedAsIs = true) (v : Value) : Settled u v := .inl (by
-  simp only [writtenAs, hs, write_same ha]; rfl)
+theorem settled_plain {u : Ty} {s : Core.SqlType} (hs : u.sql? = some s) (ha : s.storedAsIs = true) (v : Value) : Settled u v := .inl ⟨v, by
+  simp only [writtenAs, hs, write_same ha]; rfl, .inl rfl⟩
 
-/-- 題名: 要素が値の形を変えずに書き込める配列の変数では、NULL でない配列は、変わらないか、書き込めない
+/-- 題名: 要素が値の形を変えずに書き込める配列の変数では、NULL でない配列は、変わらないか、書き込めない。NULL の配列は、空の配列になる
 
 変数:
 * `t` — 要素の型
 * `s` — その SQL の型
-* `d` — 値 -/
-theorem settled_array {t : Ty} {s : Core.SqlType} (hs : t.sql? = some s) (ha : s.storedAsIs = true) (d : Core.Datum) : Settled (.array t) (some d) := by
+* `v` — 値 -/
+theorem settled_array {t : Ty} {s : Core.SqlType} (hs : t.sql? = some s) (ha : s.storedAsIs = true) (v : Value) : Settled (.array t) v := by
   have h1 : (Ty.array t).sql? = some (.array s) := by simp [Ty.sql?, hs]
   have h2 : (heldIn (.array t)).sql? = some (.struct [("value", .array s)]) := by simp [heldIn, Ty.sql?, Ty.sql?.fields, hs]
+  cases v with
+  | none => exact .inl ⟨some (.arr []), by simp only [writtenAs, h1, Core.Row.write, Core.Datum.writeFields]; rfl, .inr ⟨⟨_, rfl⟩, rfl, rfl⟩⟩
+  | some d =>
   cases hw : d.write (.array s) with
   | none => exact .inr ⟨⟨_, by simp only [writtenAs, h1, Core.Row.write, Core.Datum.writeFields, hw]; rfl⟩, _, h2,
       by simp [heldAs, Core.Row.write, Core.Datum.writeFields, Core.Datum.write, hw]⟩
@@ -855,12 +867,27 @@ theorem settled_array {t : Ty} {s : Core.SqlType} (hs : t.sql? = some s) (ha : s
         rw [writeElems_same ha h3]
       | _ => simp only [Core.Datum.write] at hw; exact (Option.some.inj hw).symm
     subst this
-    exact .inl (by simp only [writtenAs, h1, Core.Row.write, Core.Datum.writeFields, hw]; rfl)
+    exact .inl ⟨_, by simp only [writtenAs, h1, Core.Row.write, Core.Datum.writeFields, hw]; rfl, .inl rfl⟩
+
+/-- 題名: 読み取りが受け付ける型の変数に入れた値を、書き込むときと同じに扱った結果は、読んだ文でも変数が持ちうる値である
+
+変数:
+* `u` — 変数の型
+* `v` — 値 -/
+theorem settled_steady {u : Ty} (hu : u.sql?.isSome = true) (h : Ty.steady u = true) (v : Value) : Settled u v := by
+  obtain ⟨s, hs⟩ := Option.isSome_iff_exists.1 hu
+  unfold Ty.steady at h
+  split at h
+  · rename_i e
+    simp only [Ty.sql?, Option.map_eq_some_iff] at hs
+    obtain ⟨a, ha, rfl⟩ := hs
+    exact settled_array ha (by simpa [ha] using h) v
+  · exact settled_plain hs (by simpa [hs] using h) v
 
 /-- The value of a written assignment is one that the read expression has, or the table of the variable refuses it. -/
 theorem takes_ok (h : Like W S P wr Γ m s) (hS : W.Fixed S) (hv : VarTypes.Sees τ Γ) (hP : ∀ M n r, P n = true → ¬ S M n r) {N : Meaning} {t : Ty} {l : Core.Conv} {e e' : Expr}
     (ht : Takes N t l e e') {r : Except Err Value} (hg : W.Given N m t l e (some r)) :
-    (∃ w, r = .ok w ∧ Expr.Ev (N.reading (s.values τ)) (.mk (s.tables (S N)) []) .empty .empty e' (.ok w)) ∨ Refused (N.reading (s.values τ)) (s.tables (S N)) t e' := by
+    (∃ w y, r = .ok w ∧ Expr.Ev (N.reading (s.values τ)) (.mk (s.tables (S N)) []) .empty .empty e' (.ok y) ∧ Rests t y w) ∨ Refused (N.reading (s.values τ)) (s.tables (S N)) t e' := by
   obtain ⟨x, h1, h2⟩ := hg
   match x, h1, h2 with
   | some (.ok v), h1, h2 => exact (ht (s.values τ) (s.tables (S N))).1 v (h.eval hS hv hP h1) r h2

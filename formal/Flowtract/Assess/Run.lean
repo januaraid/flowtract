@@ -327,6 +327,10 @@ def begin (sha : ByteArray → String) (i : Input) : M (Base sha) :=
                     nodeMetadata
                     collecting := i.collects
                     searching := searchingNodes contracts content.nodes
+                    makers := Adapter.makers reading.writers content.nodes
+                    hooked := Translate.hookFunctions reading.writers content.nodes
+                    waits := Adapter.waitsOf content.nodes
+                    turns := (reading.writers.filter fun w => w.first || w.last).map (·.name)
                     graph := { nodes := content.nodes.map (Adapter.RawNode.toNode (fun _ => []) fun _ => "")
                                sources := content.sources } }
                 let done (names : List String) (defective : List (RawNode × Defect × List Defect))
@@ -419,15 +423,6 @@ def closureBelow (shown : String → String) (reports : Std.HashMap String NodeR
     | some r => r.obstacles.map (shown x, ·)
     | none => [(shown x, ⟨.matter .toolFailure, none, .artifact, "the node was not diagnosed"⟩)]
 
-/-- 意味: 閉包 `C` のノードの妨げ `below` のうち、契約が無いことによるもので、呼ぶ手続きを閉包のノードが作るものについて、契約では除けないことを述べる妨げ（`procedureElsewhere`）。
-呼ぶノードが、作るノードを待たないときに、対象ごとに決まる。 -/
-def closureMade (nodes : Nodes) (C : List String) (below : List (String × Obstacle)) : List Obstacle :=
-  match below.filter fun x => (calledProcedure? x.2).isSome with
-  | [] => []
-  | xs =>
-    let made := C.filterMap nodes.look
-    xs.filterMap fun x => let o := procedureElsewhere made x.2; if o = x.2 then none else some { o with part := none, detail := x.1 ++ ": " ++ o.detail }
-
 /-- 意味: 対象 `x` の閉包のノード。対象かその依存先に欠陥があって閉包が定まらなければ、依存をたどって
 着けるノード。 -/
 def closureRawNodes {sha : ByteArray → String} (b : Base sha) (x : String) : List RawNode :=
@@ -478,11 +473,11 @@ def judgeOne {sha : ByteArray → String} (b : Base sha) (once : Option (Convert
     let C := reachableNodes b.given b.content n.name
     { name := n.name, sort := NodeSort.of n.kind, final, closure := C
       sources := (C.flatMap fun x => (((b.given.look x).map (·.declaredDeps)).getD []).filter b.given.external).eraseDups
-      own := artifact ++ closureMade b.given C (closureBelow b.shown reports C), below := closureBelow b.shown reports C
+      own := artifact, below := closureBelow b.shown reports C
       rests := none }
   | some C =>
     let below := closureBelow b.shown reports C
-    let own := artifact ++ closureMade b.shared.nodes C below
+    let own := artifact
     let tried := tryTarget b once asked pool n.name C (!own.isEmpty || !below.isEmpty)
     { name := n.name, sort := NodeSort.of n.kind, final, closure := C
       sources := closureSources b.shared.nodes C, own := own ++ tried.2, below, rests := tried.1 }

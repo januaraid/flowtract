@@ -95,11 +95,14 @@ def calledPaths (s : String) : List String := callsOf (wordsOf s)
 
 /-! ## Which functions a text defines -/
 
-/-- 意味: `CREATE [OR REPLACE] FUNCTION [IF NOT EXISTS]` の後の語の並び。その形で始まらなければ「なし」。 -/
-def afterCreateFunction : List Word → Option (List Word)
+/-- 意味: `CREATE [OR REPLACE] [TABLE] FUNCTION [IF NOT EXISTS]` の後の語の並び。その形で始まらなければ「なし」。`kinds` は、`FUNCTION` の前に書けるものとする語。 -/
+def afterCreateFunction (kinds : List String) : List Word → Option (List Word)
   | c :: rest => if !c.is "create" then none else
     let rest := match rest with
       | a :: b :: more => if a.is "or" && b.is "replace" then more else rest
+      | _ => rest
+    let rest := match rest with
+      | t :: more => if kinds.any t.is then more else rest
       | _ => rest
     match rest with
     | f :: more => if !f.is "function" then none else
@@ -109,12 +112,12 @@ def afterCreateFunction : List Word → Option (List Word)
     | [] => none
   | [] => none
 
-/-- 意味: 文字列が `CREATE FUNCTION` で定義する、ジョブの後にも残る関数の名前。一時的な関数（`CREATE TEMP FUNCTION`）は入らない。
+/-- 意味: 文字列が `CREATE FUNCTION`、`CREATE TABLE FUNCTION`、`CREATE AGGREGATE FUNCTION` で定義する、ジョブの後にも残る関数の名前。一時的な関数（`CREATE TEMP FUNCTION`）は入らない。
 文字列の中の文は見落とす。
 
 例: `` CREATE OR REPLACE FUNCTION `p.d.f`(x INT64) AS (x + 1) `` では `p.d.f`。 -/
 def definedFunctions (s : String) : List String :=
-  (suffixes (wordsOf s)).filterMap fun ws => ((afterCreateFunction ws).bind pathAt).map (·.1)
+  (suffixes (wordsOf s)).filterMap fun ws => ((afterCreateFunction ["table", "aggregate"] ws).bind pathAt).map (·.1)
 
 /-- 意味: `CREATE [OR REPLACE] PROCEDURE [IF NOT EXISTS]` の後の語の並び。その形で始まらなければ「なし」。 -/
 def afterCreateProcedure : List Word → Option (List Word)
@@ -134,13 +137,14 @@ def definedProcedures (s : String) : List String :=
 /-- 意味: 語の並びを、`;` で文に切ったもの。 -/
 def statementsOf (ws : List Word) : List (List Word) := (ws.splitOnP (· == .sign ';')).filter (· ≠ [])
 
-/-- 意味: 文字列のどの文も `CREATE [OR REPLACE] FUNCTION` で、1 つは在ること。 -/
+/-- 意味: 文字列のどの文も `CREATE [OR REPLACE] [TABLE] FUNCTION` で、1 つは在ること。 -/
 def onlyFunctions (s : String) : Bool :=
   let l := statementsOf (wordsOf s)
-  !l.isEmpty && l.all fun x => (afterCreateFunction x).isSome
+  !l.isEmpty && l.all fun x => (afterCreateFunction ["table"] x).isSome
 
 example : definedFunctions "-- f\ncreate or replace function `p.d.f`(x INT64) as (x + 1); create temp function g() as (1)" = ["p.d.f"] ∧
     onlyFunctions "CREATE OR REPLACE FUNCTION p.d.f(x INT64) AS (x + 1);\n" = true ∧ onlyFunctions "CREATE FUNCTION p.d.f() AS (1); SELECT 1" = false ∧
+    definedFunctions "CREATE OR REPLACE TABLE FUNCTION p.d.t(k STRING) AS SELECT 1 AS x" = ["p.d.t"] ∧ definedFunctions "CREATE AGGREGATE FUNCTION p.d.a(x INT64) AS (SUM(x))" = ["p.d.a"] ∧
     calledNames "SELECT `p.d.f`(a), p.d.g(b) -- h(1)\nFROM t" = ["p.d.f", "p.d.g", "d.g", "g"] ∧
     calledPaths "SELECT `p.d`.f(a), SAFE.d.g(b); INSERT INTO d.t (a); CREATE TABLE IF NOT EXISTS d.u (b INT64)" = ["p.d.f", "d.g"] ∧
     definedProcedures "CREATE OR REPLACE PROCEDURE `p.d.q`(OUT x INT64) BEGIN END" = ["p.d.q"] := by decide +kernel
@@ -193,7 +197,7 @@ def waitsOf (nodes : List RawNode) : Waits := ⟨edges (nodes.flatMap fun n => n
 /-- 意味: `deps` に依存すると宣言されたノードが待つ名前のすべて。 -/
 def Waits.before (w : Waits) (deps : List String) : Std.HashSet String := reached w.deps w.most deps (.ofList deps)
 
-private theorem mem_edges (k x : String) (es : List (String × String)) : x ∈ (edges es).getD k [] ↔ (k, x) ∈ es := by
+theorem mem_edges (k x : String) (es : List (String × String)) : x ∈ (edges es).getD k [] ↔ (k, x) ∈ es := by
   have gen : ∀ (es : List (String × String)) (m : Std.HashMap String (List String)),
       x ∈ (es.foldl (fun m e => m.insert e.1 (e.2 :: m.getD e.1 [])) m).getD k [] ↔ x ∈ m.getD k [] ∨ (k, x) ∈ es := by
     intro es
@@ -440,9 +444,13 @@ theorem strayFunctions_eq (nodes : List RawNode) (n : RawNode) :
   · rename_i h; exact (congrArg (List.filter _) (List.isEmpty_iff.1 h)).symm
   · rfl
 
-/-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。 -/
+/-- 意味: ノードが、実行の種類ごとに違う文を送る、dbt の `on-run-start` などのフックであること（`Dbt.operationRuns`）。 -/
+def RawNode.isHook (n : RawNode) : Bool := n.kind != .operation && n.runs.sqls.any (·.1 == .operation)
+
+/-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。`on-run-start` などのフックは除く。フックは、待つと宣言されなくても先に動くので、
+使うものを、どの種類の実行でも先に作るかを、変換が調べる（`Adapter.Provides`、`Translate.step_makers`）。 -/
 def strayReasons (waits : Waits) (made : List (RawNode × List String)) (n : RawNode) : List (String × String) :=
-  ((strayFunctions waits made n).filter fun x => !x.2.unsupported.isEmpty).map fun x =>
+  ((strayFunctions waits made n).filter fun x => !x.2.unsupported.isEmpty && !x.2.isHook).map fun x =>
     ("the SQL calls or defines the function or procedure " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
       ", ".intercalate (x.2.unsupported.map fun r => r.1 ++ ": " ++ r.2))
 

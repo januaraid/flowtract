@@ -1,5 +1,7 @@
 # 絞り込みの要求（`require_partition_filter`）を満たす条件の形を、BigQuery の実機で確かめた記録（2026-12-28）
 
+同じ日の、変数に入った NULL の配列の記録は、[null-array-variables.md](null-array-variables.md) に、`ROLLBACK` と一時テーブルの記録は、[rollback-temporary-tables.md](rollback-temporary-tables.md) にある。 2026-12-29 の、`FOR` が `UNNEST` の行を取る順の記録は、[for-unnest-order.md](for-unnest-order.md) にある。
+
 20 回目の指示の P3-5。架空の小さな表だけを使った。文は [partition-filter.sql](partition-filter.sql)、答えは [answers.json](answers.json) にある。
 
 - **実行のしかた**: 66 の文を 1 回ずつ。どれも、変数の宣言を 1 つ置いたスクリプトの、ただ 1 つの問い合わせとして、結果のキャッシュを使わずに実行した。表は 1 行ずつ。実行したのは BigQuery の開発環境を扱う別の作業者で、ここには、その報告を書き写した。
@@ -273,9 +275,25 @@ R1〜R3、R7、R8 の文は [grounds.sql](grounds.sql) の R の部、R4〜R6 �
 
 **述べていないこと。** 有限回の観測で、証明ではない。D1 より大きい要素の数、索引を使う検索、公式のページの述べない引数の組み合わせは、試していない。モデルを使う表関数の設定に変数を書けるかどうかは、文書に無く、実行もしていない。
 
+## 関数の本体に書いた、データセットの無いテーブルの名前（2026-12-28）
+
+BigQuery の開発環境を扱う別の作業者が 4 つの文を 1 回ずつ実行し、ここには、その報告を書き写した。`ds` はデータセットの名前の代わり。どれも、関数を作るときに、"Table … must be qualified with a dataset" という誤りで断られた。
+
+| 文 | 答え |
+|---|---|
+| `CREATE FUNCTION ds.f1() AS ((WITH t AS (SELECT * FROM t) SELECT COUNT(*) FROM t))`。`ds.t` というテーブルがある | 断られた |
+| `CREATE FUNCTION …` で、本体が `(SELECT COUNT(*) FROM nowhere)`。そのような名前のものは無い | 断られた |
+| `CREATE FUNCTION …` で、`WITH` の名前を、その `WITH` の届かない所で読む | 断られた |
+| 1 つ目の形の `CREATE TABLE FUNCTION` | 断られた |
+
+報告は、2 つ目から 4 つ目の文の全体を書いていないので、形だけを記した。既定のデータセットを設定していたかどうかも、報告に無い。
+
+**Flowtract での扱い。** 残る関数の本体の、`FROM` の 1 語の名前は、`WITH` の名前か引数であり、テーブルではないとする（`formal/Flowtract/GoogleSql/Tree/Script/Body.lean`）。そうでない関数は作れないので、呼び出しも無い。
+
+**述べていないこと。** 有限回の観察で、証明ではない。
 ## 使われない名前付きの窓と、使われない `WITH` の問い合わせ（2026-12-28）
 
-解析器の答えは、使われない名前付きの窓（`WINDOW w AS (…)`）の中の関数を挙げない。BigQuery も、それを解決しないかを確かめた。架空の値だけを使い、7 つの文を 1 回ずつ実行した。実行したのは別の作業者で、ここには、その報告の要約を書き写した。
+解析器の答えは、使われない名前付きの窓（`WINDOW w AS (…)`）の中の関数を挙げない。BigQuery も、それを解決しないかを確かめた。架空の値だけを使い、1 回ずつ実行した。報告は 7 つの文を挙げ、書き写した要約から区別できる形は、次の 6 つである。実行したのは別の作業者で、ここには、その報告の要約を書き写した。
 文は、報告に全文があったものだけを書く：`SELECT x FROM UNNEST([1]) AS x WINDOW w AS (PARTITION BY no_such_function(x))`。
 
 | 確かめた形 | 答え |

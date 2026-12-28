@@ -1,5 +1,8 @@
+import Std.Data.HashMap
+import Std.Data.HashSet
 import Flowtract.Adapter.Option
 import Flowtract.Adapter.Once
+import Flowtract.Adapter.Makers
 import Flowtract.GoogleSql.Roles
 import Flowtract.LetterCase
 import Flowtract.Adapter.Refused
@@ -417,8 +420,8 @@ theorem other_strategy_not_table (e : Json) (name : String) (hi : (configOf e).g
 
 /-- The sections of the manifest whose entries are carried as nodes of kind `other`.
 
-意味: マニフェストの節のうち、その要素を種別「その他」のノードとして運ぶものの名前の一覧。`functions` の要素のうち、定義を SQL として読める
-もの（`functionText?`）は、「操作」として運ぶ。 -/
+意味: マニフェストの節のうち、その要素を種別「その他」のノードとして運ぶものの名前の一覧。`functions` の要素のうち、それを作る文が
+決まるもの（`functionText?`）は、「操作」として運ぶ。 -/
 def auxSections : List String :=
   ["exposures", "metrics", "semantic_models", "saved_queries", "unit_tests", "functions"]
 
@@ -445,25 +448,50 @@ def idMap (m : Json) : List (String × String) :=
   (entries m "sources").map (fun kv => (idOf kv.2, sourceName names kv.2)) ++
   auxSections.flatMap fun sec => (entries m sec).map fun kv => (idOf kv.2, idOf kv.2)
 
-/-- The statement dbt sends for a function of the project written in SQL (`scalar_function_sql` of dbt-bigquery 1.12.5). dbt adds nothing for `volatility`; it warns that
-BigQuery has no such setting.
+/-- 意味: Python の関数の `OPTIONS` に書く値。文字列か数。ほかの値は「なし」。 -/
+def optionText? : Option Json → Option String
+  | some (.str s) => some s
+  | some (.num n) => some n
+  | _ => none
 
-意味: 節 `functions` の要素が、SQL で書いた、行ごとの値を返す関数であるとき、dbt がその関数を作るために送る文。ほかの言語の関数、集約関数、
-多重定義のある関数、フックのある関数では「なし」（本体を読まないので、呼び出しには契約が要る）。
+/-- 意味: Python の関数の `OPTIONS`。値が文字列か数でなければ「なし」。 -/
+def pythonOptions? (config : Json) : Option String := do
+  let version ← optionText? (config.get? "runtime_version")
+  let entry ← optionText? (config.get? "entry_point")
+  let packages ← match config.get? "packages" with
+    | none | some .null | some (.arr []) => some ""
+    | some v => v.strs?.map fun ps => ",\n  packages = [" ++ ", ".intercalate (ps.map fun p => "'" ++ p ++ "'") ++ "]"
+  pure ("OPTIONS(\n  runtime_version = \"python-" ++ version ++ "\",\n  entry_point = \"" ++ entry ++ "\"" ++ packages ++ "\n)\n")
+
+/-- The statement dbt sends for a function of the project (`<type>_function_<language>` of dbt-bigquery 1.12.5; there is one for five pairs). White space apart, it is the text of these
+templates. `volatility` says something for JavaScript only; for the others dbt warns that BigQuery has no such setting and writes nothing.
+
+意味: 節 `functions` の要素の関数を作るために、dbt が送る文。種類（`scalar`、`aggregate`）と言語の組に、dbt の文のひな形が無いか、書き入れる値が足りなければ「なし」。多重定義とフックは
+ここでは見ない（`functionProblems` が断る）。
 
 例: `` CREATE OR REPLACE FUNCTION `p`.`d`.`f` (x INT64) RETURNS INT64 AS (x + 1); `` -/
 def functionText? (e : Json) : Option String := do
   let config := (e.get? "config").getD (.obj [])
-  let none? (j : Json) (k : String) : Bool := match j.get? k with
-    | none | some .null | some (.arr []) => true
-    | _ => false
-  if e.getStr? "language" != some "sql" || config.getStr? "type" != some "scalar" || config.getStr? "materialized" != some "function" ||
-    !none? e "overloads" || !none? config "pre-hook" || !none? config "post-hook" then none else
   let relation ← e.getStr? "relation_name"
   let returns ← (← e.get? "returns").getStr? "data_type"
   let arguments ← (← (← e.get? "arguments").items?).mapM fun a => do pure ((← a.getStr? "name") ++ " " ++ (← a.getStr? "data_type"))
   let code ← e.getStr? "compiled_code"
-  pure ("CREATE OR REPLACE FUNCTION " ++ relation ++ " (" ++ ", ".intercalate arguments ++ ")\nRETURNS " ++ returns ++ "\nAS\n(\n" ++ code ++ "\n);")
+  let make (kind says body : String) : String :=
+    "CREATE OR REPLACE " ++ kind ++ " " ++ relation ++ " (" ++ ", ".intercalate arguments ++ ")\nRETURNS " ++ returns ++ "\n" ++ says ++ "AS\n" ++ body ++ ";"
+  let sql := "(\n" ++ code ++ "\n)"
+  let literal := "r'''\n" ++ code ++ "\n    '''"
+  match e.getStr? "language", config.getStr? "type" with
+  | some "sql", some "scalar" => pure (make "FUNCTION" "" sql)
+  | some "sql", some "aggregate" => pure (make "AGGREGATE FUNCTION" "" sql)
+  | some "javascript", some "scalar" =>
+    let volatility := match config.getStr? "volatility" with
+      | some "deterministic" => "DETERMINISTIC\n"
+      | some "non-deterministic" => "NOT DETERMINISTIC\n"
+      | _ => ""
+    pure (make "FUNCTION" (volatility ++ "LANGUAGE js\n") literal)
+  | some "javascript", some "aggregate" => pure (make "AGGREGATE FUNCTION" "LANGUAGE js\n" literal)
+  | some "python", some "scalar" => do pure (make "FUNCTION" ("LANGUAGE python\n" ++ (← pythonOptions? config)) literal)
+  | _, _ => none
 
 /-- 意味: 要素の `depends_on.nodes` に書かれた識別名の一覧。 -/
 def dependsOn (e : Json) : List String :=
@@ -1139,7 +1167,7 @@ def functionFields : List Field :=
   nodeFields ++
     [ { key := "returns", cls := .read, shape := Json.isObj, required := true, record := true },
       { key := "arguments", cls := .read, shape := isArr, record := true },
-      -- Read where the statement that makes the function is written (`functionText?`): with an overload no definition is read.
+      -- With an overload the function is refused (`functionProblems`).
       { key := "overloads", cls := .read, shape := isArr, record := true } ]
 
 /-- 意味: シードを読み込むときに dbt が使わない設定の定義。`initial` は、何も設定していないときに dbt が書く値。 -/
@@ -2522,6 +2550,25 @@ def runsOf (ctx : Context) (fr : Option Json) (e : Json) : Runs :=
       incremental := around [.main] }
   else Runs.always creation
 
+/-- 意味: `nodes` の要素が、`on-run-start` か `on-run-end` のフックであること。 -/
+def isOperation (e : Json) : Bool := e.getStr? "resource_type" == some "operation"
+
+/-- 意味: フック `e` を、1 つの種類の実行のために展開したもの。作成では作成の状態の、全件更新では全件更新の、増分更新では増分の状態のコンパイル結果にある、同じ識別名の要素。
+そのコンパイル結果が渡されていなければ、`e` 自身。渡されたものに要素が無ければ「なし」。 -/
+def renderingFor (inc fr : Option Json) (e : Json) : RunPath → Option Json
+  | .create => some e
+  | .refresh => if fr.isNone then some e else otherEntry fr (idOf e)
+  | .incremental => if inc.isNone then some e else otherEntry inc (idOf e)
+
+/-- A hook of the project can ask for the flag of the run or for the state of the warehouse, so that each compile result has a text of its own.
+
+意味: `on-run-start` か `on-run-end` のフックが、実行の種類ごとに送るもの。その種類の実行のコンパイル結果のコードが、作成の状態のものと違えば、そのコード（無ければ、何も送らない）。 -/
+def operationRuns (inc fr : Option Json) (e : Json) : Runs :=
+  let on (path : RunPath) : List (List Piece) :=
+    let code := (renderingFor inc fr e path).bind (·.getStr? "compiled_code")
+    if code = e.getStr? "compiled_code" then [[.main]] else [code.toList.map (.sql .operation)]
+  ⟨on .create, on .refresh, on .incremental⟩
+
 /-- The name of the kind under which an incremental model is carried when the compile
 result of the incremental state was not given.
 
@@ -2785,7 +2832,7 @@ def modelNode (ctx : Context) (inc fr : Option Json) (e : Json) : RawNode :=
     compiledSql := ((e.getStr? "compiled_code").map (batchedQuery ctx e)).map (sentQuery kind e)
     incremental := if kind = .incremental then some (incrementalOf ctx inc fr e) else none
     relation := relationOf e
-    runs := if supportedNodeKind kind then runsOf ctx fr e else {}
+    runs := if supportedNodeKind kind then runsOf ctx fr e else if isOperation e then operationRuns inc fr e else {}
     contract := if kind = .table ∨ kind = .incremental then contractOf e else []
     keys := if kind = .table ∨ kind = .incremental then keysOf e else []
     foreign := if kind = .table ∨ kind = .incremental then foreignOf e else []
@@ -2997,7 +3044,7 @@ def functionTextProblems (e : Json) : List (String × String) :=
 /-- What dbt sends for a function besides its definition, or in its place, and what no rule knows. dbt runs the hooks before and after the definition, and they can write any
 table.
 
-意味: 節 `functions` の要素を、関数を定義するだけのものとは扱えない理由。フックと、別の方法で実体化する設定と、規則の知らないキー（最上位、設定、
+意味: 節 `functions` の要素を、関数を定義するだけのものとは扱えない理由。フックと、多重定義と、別の方法で実体化する設定と、それを作る文が決まらないこと（`functionText?`）と、規則の知らないキー（最上位、設定、
 `depends_on` の中）と、文にそのまま書かれて場所を終わらせうる文字列（`functionTextProblems`）。
 
 例: `pre-hook` に `delete from t where true` を持つ関数では、そのフック。 -/
@@ -3007,11 +3054,16 @@ def functionProblems (e : Json) : List (String × String) :=
     | none | some .null => []
     | some (.arr hs) => hs.map fun h => ("config." ++ k ++ " of a function: dbt sends this SQL when it makes the function", h.render)
     | some v => [("config." ++ k ++ " of a function: dbt sends this SQL when it makes the function", v.render)]) ++
+  (match e.get? "overloads" with
+    | none | some .null | some (.arr []) => []
+    | some v => [("a function with overloads: dbt sends one CREATE OR REPLACE FUNCTION for each, all under one name, and in BigQuery each of them replaces the one before; make every one a function with a name of its own", v.render)]) ++
   (if config.getStr? "materialized" == some "function" then []
   else [("a function that is not made in the standard way: config.materialized", ((config.get? "materialized").getD .null).render)]) ++
   (classify functionFields "" e ++ classifyAt functionConfigFields "" e "config" ++ classifyAt dependsOnFields "" e "depends_on").map
     (fun f => ("function: " ++ f.1, f.2)) ++
-  ((grantProblems e).map (fun f => ("function: " ++ f.1, f.2)) ++ functionTextProblems e)
+  ((grantProblems e).map (fun f => ("function: " ++ f.1, f.2)) ++
+    (if (functionText? e).isSome then [] else [("a function whose statement is not known: its name, an argument, its result, its compiled code or an option of a Python function is missing, or dbt has no statement for the language and the type", idOf e)]) ++
+    functionTextProblems e)
 
 /-- 意味: 関数の要素のうち、それを作る文とフックを決める部分。 -/
 def functionParts (e : Json) : List String :=
@@ -3025,12 +3077,12 @@ def functionVaries (other : Option Json) (e : Json) : Bool :=
 /-- 意味: 要素が作る関数の名前（引用符を除いた `relation_name`）。例: `p.mart.js_len`。 -/
 def functionPath (e : Json) : String := String.ofList (((e.getStr? "relation_name").getD "").toList.filter (· != '`'))
 
-/-- A function whose definition is not read as SQL sends nothing the formal model has; a call of it needs an external contract. It stays a node, so that
-what it depends on is in the closure too.
+/-- A function is an operation that sends the statement dbt writes for it, in every language. So its definition goes the way of every other: a body that is read replaces the call, and an external contract has to
+state this statement, whose body is looked into. It stays a node, so that what it depends on is in the closure too.
 
 意味: 補助の節（`exposures`、`unit_tests` など）の要素から読み取ったノード。名前（識別名）と
-依存先だけを持ち、種別は「その他（節の名前）」。関数は、定義することのほかに何も送らなければ「操作」とし、定義を SQL として読めるもの（`functionText?`）には、
-それを作る文を持たせる。フックがあれば、対応範囲の外とする（`functionProblems`）。 -/
+依存先だけを持ち、種別は「その他（節の名前）」。関数は、定義することのほかに何も送らず、それを作る文が決まれば（`functionText?`）「操作」とし、
+その文を持たせる。フックか多重定義があれば、対応範囲の外とする（`functionProblems`）。 -/
 def auxNode (ctx : Context) (inc fr : Option Json) (sec : String) (e : Json) : RawNode :=
   let n : RawNode := { name := idOf e, kind := .other sec, aliases := [], declaredDeps := depsOf ctx e, compiledSql := none }
   if sec = "functions" then
@@ -3038,7 +3090,7 @@ def auxNode (ctx : Context) (inc fr : Option Json) (sec : String) (e : Json) : R
     { n with
       defined := [functionPath e]
       kind := if alone then .operation else n.kind
-      compiledSql := if alone then some ((functionText? e).getD "") else none
+      compiledSql := if alone then functionText? e else none
       runs := if alone then Runs.always ((functionText? e).toList.map fun text => [.sql .operation text]) else n.runs
       declaredUnsupported := functionProblems e ++ if functionVaries inc e || functionVaries fr e then
         [("function", "the definition of the function is not the same in the compile results")] else [] }
@@ -3763,7 +3815,7 @@ each node with `compiled_code`, the file whose path is the end of the node's
 `compiled_code` を持つどのノードと関数についても、`compiled_path`（`normalPath` で直したもの）の末尾が
 そのパスであるファイルがあり、
 内容が（改行の前の CR を除いて）一致すること。ファイルが無い、UTF-8 でない、内容が食い違う
-ときは、成果物が「使えない」。`compiled_path` を持たないノードは、対応している種別のモデル、プログラムがテーブルを作るモデル、定義を SQL として読む関数なら
+ときは、成果物が「使えない」。`compiled_path` を持たないノードは、対応している種別のモデル、プログラムがテーブルを作るモデル、作る文が決まる関数なら
 「使えない」とし、コードをどこにも使わないもの（フック、操作など）なら
 照らし合わせない。`snapshot` では、対応範囲の外にある理由になる（`snapshotUnsupported`）。 -/
 def textProblems (label : String) (m : Json) (texts : List (String × Option String)) :
@@ -4074,6 +4126,22 @@ def flagWarnings (m : Json) (fr : Option Json) : List Warning :=
              confirm := "The model is declared never to be rebuilt (full_refresh: false). Its compiled code was compared with ONE rendering under the full-refresh flag only; the state of the warehouse in which that compile result was made is not recorded, and for such a model the rendering under the flag also depends on whether its table exists. To be confirmed outside Flowtract: the SQL of this model does not depend on the full-refresh request of a run, in either state." }
     else none
 
+/-- 意味: マニフェスト `m` の、`on-run-start` と `on-run-end` のフックの名前の並び。 -/
+def projectHooks (m : Json) : List String := ((entries m "nodes").filter fun kv => isOperation kv.2).map fun kv => nameOf "alias" kv.2
+
+/-- 意味: 名前が `names` の、プロジェクトのフックの文を、渡されていないコンパイル結果のものとは比べていないことの警告。`inc` と `fr` は、増分の状態のものと、全件更新のもの。 -/
+def hookUnseen (inc fr : Option Json) (names : List String) : Warning :=
+  { code := "hook_text_not_compared", subject := ", ".intercalate names
+    confirm := "dbt renders the hooks of the project (on-run-start, on-run-end) anew for every run. What a hook does before the nodes concerns the same run, what it does after them the next one. No compile result was given of " ++
+      " or of ".intercalate ((if inc.isNone then ["the incremental state (--compiled-incremental)"] else []) ++ if fr.isNone then ["the explicit full refresh (--compiled-full-refresh)"] else []) ++
+      ", so what these hooks send in such a run is not known and was not examined. To be confirmed outside Flowtract: in such a run they send what they send in the creation state, or at least make, change and drop the same functions, procedures, models, views and tables in the same way." }
+
+/-- **One warning for all hooks**, whatever their creation text says: a hook that only writes a log there can drop a function under the full-refresh flag. A hook after the nodes is named as well, since the next run meets what it left.
+
+意味: `on-run-start` か `on-run-end` のフックがあり、増分の状態か全件更新のコンパイル結果が渡されていないときの、1 つの警告。すべてのフックを挙げる。 -/
+def hookTextWarnings (m : Json) (inc fr : Option Json) : List Warning :=
+  if (inc.isSome && fr.isSome) || (projectHooks m).isEmpty then [] else [hookUnseen inc fr (projectHooks m)]
+
 /-- 意味: バージョンのあるモデルの最新の版で、設定 `latest_version_pointer.enabled` が書かれていないこと。dbt は、このとき、
 版の付かない名前のビューを書くかどうかを、実行の指定から決める。 -/
 def latestByDefault (e : Json) : Bool :=
@@ -4293,13 +4361,30 @@ def writers (ms : List Json) (r : Option Json := none) : List Writer :=
         let known := (kv.2.getStr? "resource_type").any ["model", "seed", "snapshot", "operation"].contains || (routine && !runsWhileRendered kv.2)
         { w with hidden := w.hidden || !known, unseen := if known then w.unseen else w.unseen ++ ["have a kind or an update that Flowtract does not read"] }
 
+/-- 意味: マニフェスト 1 つの述べる順序。`nodes` の要素のそれぞれについて、`depends_on.nodes` に書かれた依存先と、それ自身の名前の組。一時的なモデルも、待たれる要素として含む。シードは、`dbt run` が動かさないので、含まない。 -/
+def orderIn (m : Json) : List (String × String) :=
+  let es := (entries m "nodes").filter fun kv => !isSeed kv.2
+  let names : Std.HashMap String String := .ofList (es.map fun kv => (kv.1, nameOf "alias" kv.2))
+  es.flatMap fun kv => (dependsOn kv.2).filterMap fun id => names[id]?.map (·, nameOf "alias" kv.2)
+
+/-- 意味: 渡されたコンパイル結果のマニフェストのどれもが述べる順序。 -/
+def order (m : Json) (rest : List Json) : List (String × String) :=
+  let others := rest.map fun x => Std.HashSet.ofList (orderIn x)
+  (orderIn m).filter fun p => others.all (·.contains p)
+
 /-- The reading of the compile results of dbt.
 
 意味: dbt のコンパイル結果（作成の状態のものと、あれば増分の状態のもの、全件更新のもの）の
 読み取り。ノード、ソース、実行先（`metadata.adapter_type`）、形式の版、dbt の版、使えない理由、
 成果物全体について対応範囲の外にある理由、警告を作る。ノードとソースと設定は、作成の状態の
-マニフェストから読む。増分の状態のものから読むのは、増分更新のモデルのコンパイル済みコードだけ、
-全件更新のものから読むのは、ノードのコンパイル済みコードだけである。 -/
+マニフェストから読む。ほかの 2 つから読むのは、増分更新のモデルのコンパイル済みコードと `sql_header`、`on-run-start` と `on-run-end` のフックのコード（`operationRuns`）と、
+どの要素も実行しうる SQL（`writers`）である。
+
+作成の状態のものだけから読むことが、ほかのコンパイル結果でも成り立つ理由:
+* 要素の一覧、依存先、フックの種類（`tags`）と順（`index`）、マクロの本文、ソース、シード、関数の名前は、違えば成果物を使えない（`pairProblems`。定理は `same_facts`）。
+* モデルの `pre-hook` と `post-hook` とほかの設定、テーブルとビューのコードは、違えばそのモデルを断る（`changedSettings`、`flagDependence`、`programChanges`）。
+* 関数の定義は、違えばその関数を断る（`functionVaries`）。
+* ほかの種類の要素（テスト、分析など）は、対応していない種別のノードで、依存閉包にあれば断る。閉包に無ければ、先に作るものには数えない。 -/
 def read (c : Compiled) (i f : Option Compiled) : Reading :=
   let m := c.manifest.getD (.obj [])
   let inc := i.bind (·.manifest)
@@ -4317,10 +4402,11 @@ def read (c : Compiled) (i f : Option Compiled) : Reading :=
       auxSections.flatMap fun sec => (entries m sec).map fun kv => { name := idOf kv.2, id := kv.1, columns := none }
     sameBranches := sameBranches m inc
     notes := notes m inc fr
-    warnings := warnings m fr c.runResults
+    warnings := warnings m fr c.runResults ++ hookTextWarnings m inc fr
     fileTables := seedTables m
     pointers := pointers m c.runResults
-    writers := writers (m :: (inc.toList ++ fr.toList)) c.runResults }
+    writers := writers (m :: (inc.toList ++ fr.toList)) c.runResults
+    order := order m (inc.toList ++ fr.toList) }
 
 /-! ## What the rule guarantees -/
 
@@ -4729,6 +4815,7 @@ theorem macro_replacement_warned (c : Compiled) (i f : Option Compiled) (m : Jso
     ⟨_, List.mem_map.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hb, hr]⟩, rfl⟩, rfl, rfl, rfl⟩
   obtain ⟨w, hw, hcode, hsubject, hconfirm⟩ := hw
   refine ⟨w, ?_, hcode, hsubject, hconfirm⟩
+  refine List.mem_append_left _ ?_
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hw)))
@@ -4783,6 +4870,7 @@ theorem flag_dependence_warned (c : Compiled) (i f : Option Compiled) (m : Json)
         rfl, Or.inr rfl⟩
   obtain ⟨w, hw, hsubject, hcode⟩ := hw
   refine ⟨w, ?_, hsubject, hcode⟩
+  refine List.mem_append_left _ ?_
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hw))
@@ -4801,6 +4889,7 @@ theorem function_flag_warned (c : Compiled) (i f : Option Compiled) (m : Json) (
     (hkv : kv ∈ entries m "functions") (hf : f.bind (·.manifest) = none) :
     ∃ w ∈ (read c i f).warnings, w.subject = idOf kv.2 ∧ w.code = "flag_dependence_not_checked" := by
   refine ⟨flagUnseen (idOf kv.2), ?_, rfl, rfl⟩
+  refine List.mem_append_left _ ?_
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm, hf]
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_map_of_mem hkv))))
@@ -4909,6 +4998,34 @@ theorem function_texts_alone (e : Json) (h : functionProblems e = []) :
     · rw [ite_eq_right (by rw [hl]; decide)]; exact quoted_body (lit ((List.append_assoc _ _ _).symm.trans hb))
     · cases hb
 
+/-- **No function of the project is passed over.** In every language: what a contract states, or a body that is read, is compared with this statement.
+
+題名: 節 `functions` のどの要素も、対応範囲の外とされるか、dbt がその関数を作るために送る文を持つ操作として読み取られる
+
+述べていないこと: `functionText?` が、dbt の送る文であること。dbt-bigquery のひな形を読んで書いた。
+
+変数:
+* `ctx` — マニフェストのほかの部分から読むこと
+* `inc`、`fr` — 増分の状態のマニフェスト、全件更新のもの（あれば）
+* `e` — 節 `functions` の要素。例: JavaScript の関数 -/
+theorem function_sent (ctx : Context) (inc fr : Option Json) (e : Json) :
+    let n := auxNode ctx inc fr "functions" e
+    n.unsupported ≠ [] ∨ (n.kind = .operation ∧ ∃ text, functionText? e = some text ∧ n.runs = Runs.always [[.sql .operation text]]) := by
+  dsimp only
+  by_cases h : functionProblems e = []
+  · refine .inr ⟨by simp [auxNode, h], ?_⟩
+    have h1 := h
+    unfold functionProblems at h1
+    have h2 := (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 h1).2).1).2
+    split at h2
+    · rename_i hs
+      obtain ⟨text, ht⟩ := Option.isSome_iff_exists.1 hs
+      exact ⟨text, ht, by simp [auxNode, h, ht]⟩
+    · cases h2
+  · refine .inl fun hu => ?_
+    simp only [auxNode, ↓reduceIte, RawNode.unsupported, List.append_eq_nil_iff] at hu
+    exact h hu.1.2.1
+
 /-- 題名: dbt のマニフェストの補助の節の要素は名前と依存先を保った対応範囲外のノードとして、ソースは宣言されたソースとして、どれも読み取られる
 
 **Every entry of the other sections and every source of the manifest is read.**
@@ -4979,7 +5096,8 @@ theorem seed_read (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c.mani
   · show _ ∈ seedTables (c.manifest.getD (.obj []))
     rw [hm]
     exact List.mem_map.2 ⟨kv, hk, rfl⟩
-  · show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
+  · refine List.mem_append_left _ ?_
+    show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
     rw [hm]
     exact List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
       (List.mem_flatMap.2 ⟨kv, hk, List.mem_cons_self⟩)))
@@ -5215,7 +5333,7 @@ theorem unconfirmed_version_warned (c : Compiled) (i f : Option Compiled) (m : J
   · simp only [read, hm, Option.getD_some, h]
   · simp only [read, hm, Option.getD_some]
   · simp only [read, hm, Option.getD_some, warnings, h]
-    exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl)))), rfl⟩
+    exact ⟨_, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_singleton.2 rfl))))), rfl⟩
 
 /-- 題名: dbt のモデルの中のどのオブジェクトに、知らないキーか使われている機能のキーがあっても、そのノードは対応範囲外の理由を持つ
 
@@ -5702,6 +5820,7 @@ theorem premise_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm : c
     ∃ w ∈ (read c i f).warnings, w.node = nameOf "alias" kv.2 ∧
       w.subject = nameOf "alias" kv.2 ++ ": " ++ x.1 ∧ w.confirm = x.2 := by
   refine ⟨{ code := "setting_premise", subject := nameOf "alias" kv.2 ++ ": " ++ x.1, confirm := x.2, node := nameOf "alias" kv.2 }, ?_, rfl, rfl, rfl⟩
+  refine List.mem_append_left _ ?_
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   refine List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨kv, List.mem_filter.2 ⟨hkv, by simp [hs]⟩, ?_⟩))
@@ -6028,6 +6147,7 @@ theorem snapshot_warned (c : Compiled) (i f : Option Compiled) (m : Json) (hm : 
     (kv : String × Json) (hkv : kv ∈ entries m "nodes") (hs : isSnapshot kv.2 = true) (s : String) (hx : s ∈ snapshotFacts) :
     ∃ w ∈ (read c i f).warnings, w.node = nameOf "alias" kv.2 ∧ w.confirm = s := by
   refine ⟨{ code := "snapshot_run", subject := nameOf "alias" kv.2, confirm := s, node := nameOf "alias" kv.2 }, ?_, rfl, rfl⟩
+  refine List.mem_append_left _ ?_
   show _ ∈ warnings (c.manifest.getD (.obj [])) (f.bind (·.manifest)) c.runResults
   rw [hm]
   refine List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ (List.mem_append_right _

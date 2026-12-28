@@ -305,25 +305,34 @@ def KeyNames.parentsOf (k : KeyNames) (child r : String) : List String :=
     | [] => [if (Word.name r).parts.length = 2 then project ++ "." ++ r else r]
     | ps => ps
 
-/-- 意味: 要素の文 `ss` に書かれたキーと、そのテーブルの、書かれたとおりの名前。`LIKE`、`COPY`、`CLONE` が一時テーブルから引き継ぐものも含む。 -/
-def KeyNames.keysIn (k : KeyNames) (ss : List (List GoogleSql.Lex.Piece × List (List Word))) : List (String × GoogleSql.TableKey) :=
-  let own := ss.flatMap fun s => s.2.flatMap (Adapter.keysIn {})
-  own ++ (ss.flatMap fun s => s.2.flatMap (copiesIn true)).flatMap fun c =>
+/-- 意味: 要素の文 `ss` に書かれたキーと、そのテーブルの、書かれたとおりの名前。`LIKE`、`COPY`、`CLONE` が一時テーブルから引き継ぐものも含む。一時テーブルのキーは、要素のすべての文 `all` から探す。 -/
+def KeyNames.keysIn (k : KeyNames) (ss all : List (List GoogleSql.Lex.Piece × List (List Word))) : List (String × GoogleSql.TableKey) :=
+  let own := all.flatMap fun s => s.2.flatMap (Adapter.keysIn {})
+  (ss.flatMap fun s => s.2.flatMap (Adapter.keysIn {})) ++ (ss.flatMap fun s => s.2.flatMap (copiesIn true)).flatMap fun c =>
     if k.isTemp c.2 then (own.filter fun x => (Word.name x.1).parts.getLast? == (Word.name c.2).parts.getLast?).map fun x => (c.1, x.2) else []
 
-/-- 意味: 要素の文が宣言するキーのうち、テーブルが分かるもの。`names` は、`KeyNames` のもの。 -/
-def Writer.keysFound (names : List String) (w : Writer) : List (String × GoogleSql.TableKey) :=
-  let ss := w.statements
-  let k := keyNames names ss
-  (k.keysIn ss).flatMap fun x => (k.tables x.1).flatMap fun t =>
+/-- **What a procedure does is done when somebody calls it.** Its body stands in the text of the entry that makes it, which says nothing about when it runs. Where the body ends is not looked for: everything
+behind the CREATE PROCEDURE in the same text counts, which is too much and never too little.
+
+意味: 要素の文のうち、同じ文字列の中の、手続きを作る文と、それより後のすべて。手続きの本体の文を、どれも含む。 -/
+def Writer.deferred (w : Writer) : List (List GoogleSql.Lex.Piece × List (List Word)) :=
+  let makes (ws : List Word) : Bool := (suffixes ws).any fun r => ([["create", "procedure"], ["create", "or", "replace", "procedure"]].findSome? (afterWords · r)).isSome
+  if w.texts.any fun t => (t.toLower.splitOn "procedure").length > 1 then w.texts.flatMap fun t => (keyStatements 2 t).dropWhile fun s => !s.2.any makes else []
+
+/-- 意味: 要素 `entry` の文が作る手続きを、いつか呼ぶものの名前。どの要素が呼ぶかは、調べない。成果物のどの要素の名前でもないので、順序は、いつも分からない（`Precedes`）。 -/
+def callerOf (entry : String) : String := "a caller of a procedure of " ++ entry
+
+/-- 意味: 要素の文のうちの `ss` が宣言するキーのうち、テーブルが分かるもの。`names` は、`KeyNames` のもの。 -/
+def Writer.keysFound (names : List String) (w : Writer) (ss : List (List GoogleSql.Lex.Piece × List (List Word)) := w.statements) : List (String × GoogleSql.TableKey) :=
+  let k := keyNames names w.statements
+  (k.keysIn ss w.statements).flatMap fun x => (k.tables x.1).flatMap fun t =>
     match x.2.refers with
     | none => [(t, x.2)]
     | some r => (k.parentsOf t r.1).map fun p => (t, { x.2 with refers := some (p, r.2) })
 
-/-- 意味: 要素の文が、`LIKE`、`COPY`、`CLONE` で作るテーブルと、元のテーブル。どちらも分かるもの。 -/
-def Writer.copies (names : List String) (w : Writer) : List (String × String) :=
-  let ss := w.statements
-  let k := keyNames names ss
+/-- 意味: 要素の文のうちの `ss` が、`LIKE`、`COPY`、`CLONE` で作るテーブルと、元のテーブル。どちらも分かるもの。 -/
+def Writer.copies (names : List String) (w : Writer) (ss : List (List GoogleSql.Lex.Piece × List (List Word)) := w.statements) : List (String × String) :=
+  let k := keyNames names w.statements
   ss.flatMap fun s => (s.2.flatMap (copiesIn true)).flatMap fun x => (k.tables x.1).flatMap fun t => (k.tables x.2).map (t, ·)
 
 /-- 意味: 文の部分の並びに、文字列の定数だけからは分からない文を実行する `EXECUTE IMMEDIATE` があること。`depth` は、`keyStatements` のもの。 -/
@@ -484,10 +493,10 @@ def handedOn (copies : List (String × String × String)) : (n : Nat) → List (
     let next := (keys ++ copies.flatMap fun c => (keys.filter (·.2.1 == c.2.2)).map fun k => (c.1, c.2.1, k.2.2)).eraseDups
     if next.length = keys.length then keys else handedOn copies n next
 
-/-- 意味: `writers` のどれかの文か、`nodes` のどれかの契約が宣言するキー。要素の名前、テーブル、キーの組。`LIKE`、`COPY`、`CLONE` が引き継ぐものも含む。`names` は、`KeyNames` のもの。 -/
+/-- 意味: `writers` のどれかの文か、`nodes` のどれかの契約が宣言するキー。要素の名前、テーブル、キーの組。`LIKE`、`COPY`、`CLONE` が引き継ぐものも含む。手続きの本体の宣言は、手続きを作る要素のほかに、呼ぶもの（`callerOf`）の宣言としても挙げる。`names` は、`KeyNames` のもの。 -/
 def declaredKeys (names : List String) (writers : List Writer) (nodes : List RawNode) : List (String × String × GoogleSql.TableKey) :=
-  let copies := (writers.flatMap fun w => (w.copies names).map (w.name, ·)).eraseDups
-  handedOn copies copies.length ((writers.flatMap fun w => (w.keysFound names).map (w.name, ·)) ++ nodes.flatMap fun n =>
+  let copies := (writers.flatMap fun w => (w.copies names).map (w.name, ·) ++ (w.copies names w.deferred).map (callerOf w.name, ·)).eraseDups
+  handedOn copies copies.length ((writers.flatMap fun w => (w.keysFound names).map (w.name, ·) ++ (w.keysFound names w.deferred).map (callerOf w.name, ·)) ++ nodes.flatMap fun n =>
     (n.keys.flatMap (keysOfText n.name) ++ n.foreign.map fun k => (n.name, (⟨some "", k.columns, some (k.to, k.refers)⟩ : GoogleSql.TableKey))).map (n.name, ·)).eraseDups
 
 #guard ["CREATE TEMP TABLE u (a INT64); ALTER TABLE u ADD PRIMARY KEY (a) NOT ENFORCED; CREATE OR REPLACE TABLE p.m.t LIKE u", "CREATE SNAPSHOT TABLE IF NOT EXISTS p.m.t CLONE p.m.u; ALTER TABLE p.m.u ADD PRIMARY KEY (a) NOT ENFORCED"].map
@@ -723,21 +732,44 @@ def Writer.runs (x : Writer) : List String := withImmediate 3 x.texts
 数える。そのデータセットを、中のテーブルごと変えうる文も、定数だけからできた `EXECUTE IMMEDIATE` の文の中の名前も数える（`Writer.runs`）。ほかの、文字列から見つけられない書き込みは、`Writer.unclear` が述べる。 -/
 def Writer.writes (x : Writer) (w : String) : Bool := x.runs.any fun text => writesIn w (wordsOf text)
 
+/-- 意味: 注釈を除いた部分の並びを、文字列に戻したもの。注釈だけが隔てていた 2 つの語の間には、空白を入れる。 -/
+def spelled : List GoogleSql.Lex.Piece → List Char
+  | a :: b :: r => a.chars ++ (if [a, b].all fun p => p.kind == .word || p.kind == .text || p.kind == .name then [' '] else []) ++ spelled (b :: r)
+  | [a] => a.chars
+  | [] => []
+
+/-- 意味: 要素の文が作る手続きを呼ぶものが、送りうる SQL（`Writer.deferred`）。 -/
+def Writer.called (x : Writer) : Writer := { name := callerOf x.name, texts := x.deferred.map fun s => String.ofList (spelled s.1) }
+
+/-- 意味: 名前が `a` の要素が在って、そのすべてについて `p` が成り立つこと。 -/
+def everyNamed (writers : List Writer) (p : Writer → Bool) (a : String) : Bool := writers.any (·.name == a) && writers.all fun x => x.name != a || p x
+
+/-- 意味: 要素 `a` が、別の要素 `b` より先に動くと分かること。`down` は、成果物の述べる順序（`Reading.order`）を、先の要素ごとにまとめたもの（`edges`）。 -/
+def knownBefore (writers : List Writer) (down : Std.HashMap String (List String)) (a b : String) : Bool :=
+  a != b && ((everyNamed writers (·.first) a && !everyNamed writers (·.first) b) || (everyNamed writers (·.last) b && !everyNamed writers (·.last) a) || (reached down (down.size + 1) [a] {}).contains b)
+
+/-- **An entry whose place is not known counts as one between.** The key then can stand at the first statement, and the rows are checked there.
+
+意味: ノード `n` のテーブルの外部キー `k` が、`n` の始まりには、もう無いと扱えること。指すテーブルは、`n` の依存先で、`remade`（どの実行でも、作るノードが作り直すテーブル）にある。`k` を宣言するほかの要素のどれもが、その作り直しより先に動くか、`n` より後に動くと分かる。指すテーブルを作る要素が自分で宣言するなら、作り直した後でありうるので、「いいえ」。 -/
+def renews (byEntry : List (String × String × GoogleSql.TableKey)) (writers : List Writer) (remade : List String) (down : Std.HashMap String (List String)) (n : RawNode) (k : GoogleSql.TableKey) : Bool :=
+  k.refers.any fun r => n.declaredDeps.contains r.1 && remade.contains r.1 &&
+    byEntry.all fun x => x.2 != (n.name, k) || x.1 == n.origin || knownBefore writers down x.1 r.1 || knownBefore writers down n.origin x.1
+
 /-- A key is checked in the node that makes its table, and the check reads the table a foreign key refers to. Where no node makes that table it is an outside input of the node, whether or not its query reads it.
 
-意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、外部キーの指すテーブルのうち、もう無いキーのもの（`RawNode.renewed`）と、ほかの要素も書くもの（`RawNode.rewritten`）と、読むだけのテーブルの、確かめるキー（`RawNode.readKeys`）を加えたもの。
-ノードの書くテーブルの外部キーが指す、どのノードも作らないテーブル（`RawNode.refersOutside`）は、依存先に加える。`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`writers` は、成果物のすべての要素が送る SQL、`nodes` は、プロジェクトのノード、`beside` は、ノードが自分のもののほかに書くテーブルのすべて。 -/
+意味: ノード `n` に、`keys`（プロジェクトの宣言するキー）と、ノードの始まりにはもう無いと扱う外部キー（`RawNode.gone`）と、文のどの間にも現れうるキー（`RawNode.anytime`）と、ほかの要素も書くもの（`RawNode.rewritten`）と、読むだけのテーブルの、確かめるキー（`RawNode.readKeys`）を加えたもの。
+ノードの書くテーブルの外部キーが指す、どのノードも作らないテーブル（`RawNode.refersOutside`）は、依存先に加える。`byEntry` と `unread` は、`RawNode.keyedBy` と `RawNode.keysUnread` に入れるもの、`writers` は、成果物のすべての要素が送る SQL、`nodes` は、プロジェクトのノード、`remade` と `down` は、`renews` のもの、`beside` は、ノードが自分のもののほかに書くテーブルのすべて。 -/
 def RawNode.withKeys (byEntry : List (String × String × GoogleSql.TableKey)) (unread : List UnreadStatement) (writers : List Writer) (beside : List String) (keys : List (String × GoogleSql.TableKey))
-    (nodes : List RawNode) (n : RawNode) : RawNode :=
+    (nodes : List RawNode) (remade : List String) (down : Std.HashMap String (List String)) (n : RawNode) : RawNode :=
   let made (t : String) : Bool := nodes.any (·.name == t) || beside.contains t
   let reads (t : String) : Bool := n.declaredDeps.contains t && t != n.name && !n.beside.contains t
   { n with
     declaredDeps := (n.declaredDeps ++ n.refersOutside keys nodes).eraseDups
     known := keys, keyedBy := byEntry, keysUnread := unread
-    rewritten := (keys.map (·.1)).eraseDups.filter fun t => (t == n.name || n.beside.contains t) && writers.any fun x => x.name != n.origin && x.writes t
+    rewritten := (keys.map (·.1)).eraseDups.filter fun t => (t == n.name || n.beside.contains t) && writers.any fun x => (x.name != n.origin && x.writes t) || x.called.writes t
     readKeys := if n.kind.computed || n.external.isSome then [] else keys.filter fun k => reads k.1 && !made k.1 && k.2.refers.any fun r => reads r.1 && made r.1
-    renewed := (keys.filterMap fun k => if k.1 == n.name then k.2.refers.map (·.1) else none).eraseDups.filter fun p =>
-      n.declaredDeps.contains p && nodes.any fun m => m.name == p && m.remakes }
+    gone := (keys.filterMap fun k => if k.1 == n.name then some k.2 else none).eraseDups.filter (renews byEntry writers remade down n)
+    anytime := ((byEntry.filter fun x => !(x.1 == n.origin || knownBefore writers down x.1 n.origin || knownBefore writers down n.origin x.1)).map (·.2)).eraseDups }
 
 /-- 意味: 要素の SQL の文字列のどこかに、`AS` の無い `CREATE TABLE IF NOT EXISTS`（`keepsRows`）があり、テーブル `w` を作りうること。`w` が在る間は、何もしない。 -/
 def Writer.fills (x : Writer) (w : String) : Bool :=
