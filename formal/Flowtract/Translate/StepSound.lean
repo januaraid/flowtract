@@ -1646,7 +1646,7 @@ theorem FixedFacts.source_declared {f : Fixed} (h : FixedFacts sha i f) {n : Str
   have hn : t.table = n := by simpa using List.find?_some ht
   refine ⟨b, by rw [hd, ← hn]; exact hb, ?_⟩
   obtain ⟨a1, a2, -⟩ := aged_same i.ages b
-  rw [e, ← a1, ← a2]
+  rw [e, ← a1, ← a2, ← aged_external i.ages b]
 
 theorem FixedFacts.within {f : Fixed} (h : FixedFacts sha i f) : (treeDecls f.static.sources f.contracts).Within (treeDecls i.declared f.contracts) where
   tables n l hl := by
@@ -1723,8 +1723,8 @@ theorem FixedFacts.shows {f : Fixed} (h : FixedFacts sha i f) : ∀ (done : List
         cases ht
         obtain ⟨u, hu, e1⟩ := Option.map_eq_some_iff.1 hl.symm
         refine ⟨u, by rw [hu]; rfl, ?_⟩
-        injection e1 with e2 e3
-        cases t; cases u; cases e2; cases e3; rfl
+        injection e1 with e2 e3 _ e4
+        cases t; cases u; cases e2; cases e3; cases e4; rfl
       | none =>
         rw [ha] at ht hl
         rw [Option.map_eq_none_iff.1 hl.symm]

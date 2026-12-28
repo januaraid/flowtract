@@ -546,39 +546,31 @@ theorem createOf_applied {s : Scope} {c : RawTable} : Yields (fun r => ∀ x ∈
   obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x3, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
   unfold Scope.createOf
   dsimp only
-  have before : ∀ (b : Prop) [Decidable b] (n : String), ∀ x ∈ (if b then [Command.drop n true] else []), x.Applied := by
-    intro b _ n x hx
-    split at hx
-    · cases List.mem_singleton.1 hx; trivial
-    · cases hx
-  have one : ∀ (l : List Command) (y : Command), (∀ x ∈ l, x.Applied) → y.Applied → ∀ x ∈ l ++ [y], x.Applied := fun l y h1 h2 x hx =>
-    (List.mem_append.1 hx).elim (h1 x) fun h => List.mem_singleton.1 h ▸ h2
+  have one : ∀ (y : Command), y.Applied → ∀ x ∈ [y], x.Applied := fun y h2 x hx => List.mem_singleton.1 hx ▸ h2
   refine yields_bind fun src hsrc => yields_bind fun temp ht => yields_bind fun mode' hmode => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-  refine yields_bind fun _ _ => yields_bind fun written1 _ => ?_
+  refine yields_bind fun _ _ => yields_bind fun _ _ => yields_bind fun written1 _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   split
   · exact yields_bind nofun
   split
   · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => ?_
     split
-    · exact yields_ite (fun _ => nofun) fun _ => yields_bind fun y _ => yields_bind fun u _ => yields_ok (one _ _ (before _ _) trivial)
+    · exact yields_ite (fun _ => nofun) fun _ => yields_bind fun y _ => yields_bind fun u _ => yields_ok (one _ trivial)
     · nofun
   · refine yields_bind fun y _ => yields_bind fun u _ => ?_
     split
-    · exact yields_ok (one _ _ (before _ _) trivial)
+    · exact yields_ok (one _ trivial)
     · refine yields_ite (fun _ => nofun) fun ho => ?_
-      refine yields_ite (fun _ => yields_ok (one _ _ (before _ _) trivial)) fun _ => ?_
+      refine yields_ite (fun _ => yields_ok (one _ trivial)) fun _ => ?_
       refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => yields_ok fun x hx => ?_
-      rcases List.mem_append.1 hx with hx | hx
-      · exact before _ _ x hx
-      · rcases List.mem_cons.1 hx with rfl | hx
-        · trivial
-        · cases List.mem_singleton.1 hx
-          intro _ z hz
-          cases List.mem_singleton.1 hz
-          exact created_applied (Classical.not_not.1 ho)
+      rcases List.mem_cons.1 hx with rfl | hx
+      · trivial
+      · cases List.mem_singleton.1 hx
+        intro _ z hz
+        cases List.mem_singleton.1 hz
+        exact created_applied (Classical.not_not.1 ho)
 
 theorem functionOf_nil {s : Scope} {f : RawFunction} : Yields (fun r => r.1 = []) (s.functionOf f) := by
   have hr : ∀ {α : Type} {r : ReadRefusal} {k : α → V (List Command × Scope)}, Yields (fun r => r.1 = []) ((refuse r : V α) >>= k) := fun _ h => by cases h
@@ -676,20 +668,19 @@ theorem commands_applied {s : Scope} {place : Option String} {joined : List (Col
   · exact silent (functionOf_nil r h)
   · dsimp only at h
     split at h
-    · obtain ⟨rfl, _⟩ := dropObject_ok h; exact nofun
+    · obtain ⟨rfl, _⟩ := dropObject_ok h
+      dsimp only [ObjectKind.freed]
+      split
+      · exact single trivial
+      · exact nofun
     split at h
     · cases h
     split at h
     · cases h
     split at h
     · cases h
-    · cases h
-      intro x hx
-      rcases List.mem_append.1 hx with hx | hx
-      · split at hx
-        · cases List.mem_singleton.1 hx; trivial
-        · cases hx
-      · cases List.mem_singleton.1 hx; trivial
+    · obtain ⟨_, -, h⟩ := bind_ok.1 h
+      cases h; exact single trivial
   · cases h; exact single trivial
   · cases h
   · dsimp only at h
@@ -761,11 +752,6 @@ theorem createOf_unlimited {s : Scope} {c : RawTable} {r : List Command × Scope
   dsimp only at hc
   unfold Scope.createOf
   dsimp only
-  have before : ∀ (b : Prop) [Decidable b] (k : String) {n m temp q}, Command.create n m temp q ∉ (if b then [Command.drop k true] else []) := by
-    intro b _ k n m temp q hx
-    split at hx
-    · cases List.mem_singleton.1 hx
-    · cases hx
   generalize RawTable.laidAfter _ = laid
   generalize RawTable.splitAfter _ = split
   refine yields_bind fun src hsrc => ?_
@@ -774,7 +760,7 @@ theorem createOf_unlimited {s : Scope} {c : RawTable} {r : List Command × Scope
   refine yields_bind fun temp ht => yields_bind fun mode' hmode => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-  refine yields_bind fun _ _ => yields_bind fun written1 _ => ?_
+  refine yields_bind fun _ _ => yields_bind fun _ _ => yields_bind fun written1 _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   split
   · exact yields_bind nofun
@@ -787,14 +773,10 @@ theorem createOf_unlimited {s : Scope} {c : RawTable} {r : List Command × Scope
     · cases hy; exact ⟨rfl, rfl⟩
   split
   · refine yields_ok fun hx => ?_
-    rcases List.mem_append.1 hx with hx | hx
-    · exact absurd hx (before _ _)
-    · cases List.mem_singleton.1 hx
+    cases List.mem_singleton.1 hx
   · refine yields_ite (fun _ => nofun) fun ho => ?_
     refine yields_ite (fun hl => yields_ok fun hx => ?_) fun _ => ?_
-    · rcases List.mem_append.1 hx with hx | hx
-      · exact absurd hx (before _ _)
-      cases List.mem_singleton.1 hx
+    · cases List.mem_singleton.1 hx
       intro t ht
       dsimp only at ht
       split at ht
@@ -808,9 +790,7 @@ theorem createOf_unlimited {s : Scope} {c : RawTable} {r : List Command × Scope
         intro l hm
         simpa using (by simpa using hl : ∀ l ∈ y.1.limits, l = {}) l hm
     · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => yields_ok fun hx => ?_
-      rcases List.mem_append.1 hx with hx | hx
-      · exact absurd hx (before _ _)
-      · simp at hx
+      simp at hx
 
 /-! ## Default values where they are declared -/
 

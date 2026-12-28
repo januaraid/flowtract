@@ -6,6 +6,7 @@ import Flowtract.Adapter
 import Flowtract.Schema.Json
 import Flowtract.Schema.Nested
 import Flowtract.GoogleSql.Tree.ConvViews
+import Flowtract.GoogleSql.Tree.Mentions
 import Flowtract.GoogleSql.Tree.Script.Apart
 import Flowtract.GoogleSql.Analyzer.Pinned
 import Flowtract.Translate.Document
@@ -132,10 +133,10 @@ def nestedRequiredAsk : Ask :=
 
 意味: 配列か FLOAT64 の列があるときに確認すること。保存されたテーブルでは、いつも成り立つ。 -/
 def viewInputAsk : Ask :=
-  { en := "If the table is in fact a view, no array in its rows is NULL, has a NULL element or has more elements than INT64 can count, and no FLOAT64 value in them is -0.0."
-    ja := "表が実際にはビューであるなら、その行のどの配列も、NULL でなく、NULL の要素を持たず、要素の数は INT64 に収まる。また、どの FLOAT64 の値も -0.0 でない。"
-    more := "The proofs use this of every input. BigQuery stores none of these in a table, so of a table nothing has to be looked at."
-    moreJa := "証明は、どの入力についてもこれを使う。BigQuery は、テーブルにこれらを保存しない。だから、テーブルなら、何も確かめなくてよい。" }
+  { en := "If the table is in fact a view or an external table, no array in its rows is NULL, has a NULL element or has more elements than INT64 can count, and no FLOAT64 value in them is -0.0."
+    ja := "表が実際にはビューか外部テーブルであるなら、その行のどの配列も、NULL でなく、NULL の要素を持たず、要素の数は INT64 に収まる。また、どの FLOAT64 の値も -0.0 でない。"
+    more := "The proofs use this of every input. BigQuery stores none of these in a table, so of a table that is neither, nothing has to be looked at. Of the rows of a file it ensures nothing of the kind."
+    moreJa := "証明は、どの入力についてもこれを使う。BigQuery は、テーブルにこれらを保存しない。だから、どちらでもないテーブルなら、何も確かめなくてよい。ファイルの行については、BigQuery は、このようなことを保証しない。" }
 
 /-- 意味: 疑似列があるときに確認すること。 -/
 def pseudoAsk : Ask :=
@@ -187,9 +188,18 @@ def filesAsks : List Ask :=
       more := "Nothing else is assumed of the values: every column can be NULL, an array can be NULL or have a NULL element, a FLOAT64 can be -0.0, and rows can occur more than once."
       moreJa := "値については、ほかに何も仮定していない。どの列も NULL になりえ、配列は、NULL であることも、NULL の要素を持つこともあり、FLOAT64 の値は -0.0 でありえ、同じ行が何度もありうる。" } ]
 
-/-- 意味: 疑似列、ワイルドカードテーブル、行が期限で消えるテーブルについて、確認すること。どれも無ければ空。 -/
+/-- **What has to be confirmed of an external table.** The model reads the table in every statement, with rows of its own for each, and has no failure of the reading.
+
+意味: 外部テーブルについて確認すること。 -/
+def externalAsk : Ask :=
+  { en := "This is an external table. Whenever a statement of the pipeline reads it, its files, or the other system behind it, can be read, every row fits the columns listed here, and nothing changes there while the statement reads."
+    ja := "これは外部テーブルである。パイプラインの文が読むときには、いつも、そのファイルか、もとになるほかのシステムを読むことができ、どの行もここに挙げた列に合い、文が読んでいる間は変わらない。"
+    more := "BigQuery stores no row of it. A file that is missing, or that does not fit, makes the statement fail; the formal model has no such failure. BigQuery promises no consistent result while the files change under a query. Between two statements they may change; the model covers that. If the table allows bad records or ignores unknown values, rows and values can be left out without an error, and no proof says anything about those."
+    moreJa := "BigQuery は、この表の行を保存していない。ファイルが無いか、列に合わなければ、文は失敗する。形式モデルに、その失敗は無い。問い合わせの途中でファイルが変わるとき、BigQuery は、矛盾の無い結果を約束しない。文と文の間では変わってよい。モデルは、その場合を含む。表の設定が、読めない行を許すか、知らない値を無視するなら、行や値がエラーにならずに落ちうる。落ちたものについては、どの証明も何も述べない。" }
+
+/-- 意味: 外部テーブル、疑似列、ワイルドカードテーブル、行が期限で消えるテーブルについて、確認すること。どれも無ければ空。 -/
 def specialAsks (t : Schema.Table) : List Ask :=
-  (if t.columns.any (·.pseudo) then [pseudoAsk] else []) ++ (if t.wildcard then wildcardAsks else []) ++
+  (if t.fromOutside then [externalAsk] else []) ++ (if t.columns.any (·.pseudo) then [pseudoAsk] else []) ++ (if t.wildcard then wildcardAsks else []) ++
   match t.expires with
   | .never => []
   | .anyRow => [anyRowAsk]
@@ -200,11 +210,19 @@ def specialAsks (t : Schema.Table) : List Ask :=
 意味: 外部入力テーブル 1 つについて、外部で確認すること。列の一覧は、文書の別の項目に並ぶ。REQUIRED についてのことは、証明の前提になっている列と項目
 （`requiredNames`）があるときに、ビューについてのことは、モデルの列に配列か FLOAT64 があるときに挙げる。 -/
 def schemaAsks (t : Schema.Table) : List Ask :=
-  if Core.fromFiles t.table then filesAsks else
+  if Core.fromFiles t.table then filesAsks ++ [externalAsk] else
   let names := requiredNames t
   columnsAsks ++ (if hasStruct t then [structAsk] else []) ++
     (if names.isEmpty then [] else requiredAsk (", ".intercalate (names.map (".".intercalate ·))) :: (if names.any (·.length > 1) then [nestedRequiredAsk] else [])) ++
     (if (modelColumns t).any (·.2.viewDiffers) then [viewInputAsk] else []) ++ specialAsks t ++ [unenforcedAsk]
+
+/-- 題名: 外部テーブルの宣言と、疑似列 `_FILE_NAME` を持つ宣言には、ファイルを読めて行が列に合うことの確認を、いつも示す
+
+変数:
+* `t` — 宣言。例: `p.raw.rates` -/
+theorem external_asked {t : Schema.Table} (h : t.fromOutside = true) : externalAsk ∈ schemaAsks t := by
+  unfold schemaAsks specialAsks
+  split <;> simp
 
 /-- 意味: 入力テーブルの前提の文の、書き出し。 -/
 def schemaLead (table : String) : String := "The table " ++ table ++ " of the environment in which the pipeline runs: "
@@ -267,13 +285,13 @@ def inputsUnchangedAsks : List Ask :=
   [
     { en := "Each input listed here is a table BigQuery stores, or at least does not change while one statement runs (an external table over files can, and so can a view whose rows differ from one evaluation to the next)."
       ja := "ここに挙げた入力は、どれも、BigQuery が保存するテーブルであるか、少なくとも 1 つの文を実行する間は変わらない（ファイルの上の外部テーブルや、評価のたびに行が変わるビューは、変わることがある）。"
-      more := "One statement refers to each of them more than once, a view of the pipeline counted with what it refers to, and the model gives all references of one statement the same rows. Between two statements of a run the rows may change; the model covers that, and nothing is asked here."
-      moreJa := "1 つの文が、そのどれも 2 度以上参照する。パイプラインのビューは、それが参照するものを数える。モデルでは、1 つの文のどの参照にも、同じ行が見える。実行の文と文の間では、行が変わってよい。モデルはその場合を含むので、ここでは何も求めない。" } ]
+      more := "The documentation of BigQuery says that a statement reads the tables BigQuery stores as of one moment, so nothing has to be done for such a table. It does not say so of an external table over files, of a view over one, of the tables behind a wildcard or of a table function, and the compiled artifact does not say what an input is. One statement refers to each input listed here more than once, or may compute the part that reads it more than once (a subquery for every row, every step of a recursion, one side of a join), or Flowtract did not rule this out; a view of the pipeline counts with what it refers to. The model gives all these readings of one statement the same rows. Between two statements of a run the rows may change; the model covers that, and nothing is asked here."
+      moreJa := "BigQuery の文書によれば、1 つの文は、BigQuery が保存するテーブルを、ある 1 つの時点の内容で読むので、そのようなテーブルについては、何もしなくてよい。ファイルの上の外部テーブル、その上のビュー、ワイルドカードの指すテーブル、表関数については、文書はそう述べていない。入力がどれに当たるかは、コンパイル済み成果物からは分からない。1 つの文が、ここに挙げた入力を 2 度以上参照しているか、入力を読む部分を何度も計算しうるか（行ごとの副問い合わせ、再帰の段、結合の片側）、そのどちらでもないことを Flowtract が確かめていない。パイプラインのビューは、それが参照するものを数える。モデルでは、1 つの文の中のどの読み取りにも、同じ行が見える。実行の文と文の間では、行が変わってよい。モデルはその場合を含むので、ここでは何も求めない。" } ]
 
-/-- The premise about an input that one statement refers to several times. Between two statements the content may be another one; inside one statement the model has
+/-- The premise about an input that one statement reads, or may read, several times. Between two statements the content may be another one; inside one statement the model has
 one content. BigQuery reads a table it stores as of one moment; of an external table the documents do not say so. Whether an input is one, the artifact does not say.
 
-意味: 1 つの文が何度も参照する外部の入力の行が、その文の中では同じであるという、外部で確認する前提の文。文と文の間では、変わってよい。 -/
+意味: 1 つの文が何度も読みうる外部の入力の行が、その文の中では同じであるという、外部で確認する前提の文。文と文の間では、変わってよい。 -/
 def inputsUnchangedText : String := Ask.full inputsUnchangedAsks
 
 /-- 意味: `rowsVisibleText` が、外部で確認するよう求めること。 -/
@@ -950,88 +968,24 @@ def plansOf : Stage → List Rel
   | .script s _ => s.map (·.2.rel)
   | .update u => u.every.map (·.2.rel)
 
-/-- 意味: 計画が参照するテーブルの名前。参照するたびに並ぶ。ビュー `vs` は、それが参照するものに開く。 -/
-def refers (vs : List (String × List String)) (q : Rel) : List String := q.tables.flatMap fun n => (vs.lookup n).getD [n]
+/-- 意味: ノードが、1 つのテーブルを 1 度だけ読む、1 つの SELECT で作り直すテーブルであること。計画に、何度も計算されうる部分が無く（`Rel.oneLine`）、書かれた文も、
+テーブルの名前を多くても 1 つしか挙げない（参照されない WITH の中も数える）。文を並べて送るノード、増分更新のノード、ビューは、含めない。 -/
+def _root_.Flowtract.Translate.CoreNode.readsOnce (n : CoreNode) : Bool :=
+  match n.stage, n.source with
+  | .result q ⟨_, _, none⟩, .single _ s => q.oneLine && decide (s.scan.mentions.length ≤ 1)
+  | _, _ => false
 
-/-- 意味: 閉包のビューのそれぞれの、参照するテーブルの名前。 -/
-def viewRefers (d : Delivered) : List (String × List String) :=
-  d.nodes.foldl (fun vs n => match n.stage with | .view q _ | .cached q _ => (n.name, refers vs q) :: vs | _ => vs) []
+/-- 意味: ノードが、テーブル `t` に依存すると宣言しているか、その計画のどれかが `t` を名前で参照すること。解析器には、宣言された依存先しか渡さないので、文が名前で挙げる入力は、
+どれも、宣言された依存先にある。 -/
+def _root_.Flowtract.Translate.CoreNode.touches (n : CoreNode) (t : String) : Bool :=
+  n.dependencies.contains t || (plansOf n.stage).any (·.tables.contains t)
 
-/-- **The inputs that one statement refers to more than once**, a view counted as what it refers to. The version of a table at a fixed moment has one content anyway. Counted per query: the main query
-of an UPDATE or a MERGE holds the source and every condition and value of the statement, so each reference of the statement stands in it.
+/-- **The inputs that one statement may read more than once.** Every input is here unless each node that touches it reads one table once (`CoreNode.readsOnce`): what is not known to be read
+once is listed. A view is listed with what it reads, because its readers open it. The version of a table at a fixed moment has one content anyway.
 
-意味: 1 つの文が 2 度以上参照する入力の名前。過去の決まった時点の版は除く。 -/
+意味: 1 つの文が何度も読みうる入力の名前。入力に依存するどのノードも、1 つのテーブルを 1 度だけ読むと分かる場合だけを除く。過去の決まった時点の版も除く。 -/
 def repeated (d : Delivered) : List String :=
-  (d.inputs.map (·.table)).filter fun t => !((t.splitOn "@past:").length > 1) &&
-    d.nodes.any fun n => (plansOf n.stage).any fun q => 1 < (refers d.viewRefers q).count t
-
-/-- 意味: `l` の名前のうち、どの名前も 2 つまでを残した並び。 -/
-def upToTwice (l : List String) : List String := l.foldr (fun x acc => if acc.count x < 2 then x :: acc else acc) []
-
-/-- 題名: 2 つまで残した並びでも、2 度以上あるかどうかは変わらない -/
-theorem upToTwice_count (t : String) : ∀ l : List String, (upToTwice l).count t = min 2 (l.count t)
-  | [] => rfl
-  | x :: l => by
-    have ih := upToTwice_count t l
-    simp only [upToTwice, List.foldr_cons] at ih ⊢
-    by_cases h : x = t
-    · subst h
-      split
-      · rw [List.count_cons_self, List.count_cons_self, ih]; omega
-      · rw [List.count_cons_self, ih]; omega
-    · split <;> simp only [List.count_cons_of_ne h, ih]
-
-/-- 意味: 2 つの一覧が、どのビューについても、どの名前も 2 度以上挙げるかどうかまで同じであること。 -/
-def SameTwice (ms vs : List (String × List String)) : Prop :=
-  ∀ n t, min 2 (((ms.lookup n).getD [n]).count t) = min 2 (((vs.lookup n).getD [n]).count t)
-
-theorem SameTwice.refers {ms vs : List (String × List String)} (h : SameTwice ms vs) (q : Rel) (t : String) :
-    min 2 ((Delivered.refers ms q).count t) = min 2 ((Delivered.refers vs q).count t) := by
-  unfold Delivered.refers
-  induction q.tables with
-  | nil => rfl
-  | cons n ns ih => simp only [List.flatMap_cons, List.count_append]; have := h n t; omega
-
-/-- 意味: `viewRefers` と同じ一覧で、どの名前も 2 つまでに詰めたもの。 -/
-def viewRefersBy (d : Delivered) : List (String × List String) :=
-  d.nodes.foldl (fun vs n => match n.stage with | .view q _ | .cached q _ => (n.name, upToTwice (refers vs q)) :: vs | _ => vs) []
-
-theorem viewRefersBy_same (d : Delivered) : SameTwice d.viewRefersBy d.viewRefers := by
-  unfold viewRefersBy viewRefers
-  suffices ∀ (ns : List CoreNode) (ms vs : List (String × List String)), SameTwice ms vs → SameTwice
-      (ns.foldl (fun vs n => match n.stage with | .view q _ | .cached q _ => (n.name, upToTwice (refers vs q)) :: vs | _ => vs) ms)
-      (ns.foldl (fun vs n => match n.stage with | .view q _ | .cached q _ => (n.name, refers vs q) :: vs | _ => vs) vs) from
-    this d.nodes [] [] fun _ _ => rfl
-  intro ns
-  induction ns with
-  | nil => exact fun _ _ h => h
-  | cons n ns ih =>
-    intro ms vs h
-    refine ih _ _ ?_
-    have one (q : Rel) : SameTwice ((n.name, upToTwice (refers ms q)) :: ms) ((n.name, refers vs q) :: vs) := by
-      intro m t
-      simp only [List.lookup_cons]
-      split
-      · have := h.refers q t; simp only [Option.getD_some, upToTwice_count]; omega
-      · exact h m t
-    simp only
-    cases n.stage <;> first | exact one _ | exact h
-
-/-- 意味: `repeated` と同じ一覧。ビューの一覧は 1 回だけ作り、どの名前も 2 つまでを覚える。 -/
-def repeatedBy (d : Delivered) : List String :=
-  let vs := d.viewRefersBy
-  (d.inputs.map (·.table)).filter fun t => !((t.splitOn "@past:").length > 1) &&
-    d.nodes.any fun n => (plansOf n.stage).any fun q => 1 < (refers vs q).count t
-
-/-- 題名: 実行するときの、1 つの文が 2 度以上参照する入力の一覧は、名前を 2 つまで覚えて得たものである
-
-**Compiled code remembers at most two references to a name.** Without it, views that read each other twice double the list per level. -/
-@[csimp] theorem repeated_run : @repeated = @repeatedBy := by
-  funext d
-  have h (q : Rel) (t : String) : decide (1 < (refers d.viewRefers q).count t) = decide (1 < (refers d.viewRefersBy q).count t) := by
-    have := (viewRefersBy_same d).refers q t
-    exact decide_eq_decide.2 (by omega)
-  simp only [repeated, repeatedBy, h]
+  (d.inputs.map (·.table)).filter fun t => !((t.splitOn "@past:").length > 1) && d.nodes.any fun n => n.touches t && !n.readsOnce
 
 /-- **The schema every table with a state is expected to have before a run**: the columns of its node.
 
@@ -1415,6 +1369,23 @@ theorem premises_origin (d : Delivered) : ∀ p ∈ d.premises, p.2 ≠ [] := by
     have : x.1 ∈ ((measured [] d.goal.stages).filter (·.2.contains k)).map (·.1) :=
       List.mem_map_of_mem (List.mem_filter.2 ⟨hx, by simpa using hkx⟩)
     exact List.ne_nil_of_mem (List.mem_eraseDups.2 (List.mem_map_of_mem this))
+
+/-- The weaker of the two sentences on the default time zone asks for nothing that the stronger one does not ask for.
+
+意味: 読み取りの前提の文のうち、報告に書くもの。既定のタイムゾーンについての 2 つの文がどちらもあるときは、弱い方（`Tree.stampPremise`）を書かない。 -/
+def toldPremises (d : Delivered) : List String :=
+  d.readingPremises.filter fun t => !(t == GoogleSql.Tree.stampPremise && t != GoogleSql.Tree.zonePremise && d.readingPremises.contains GoogleSql.Tree.zonePremise)
+
+/-- 題名: 読み取りの前提の文は、既定のタイムゾーンについての弱い方の文のほかは、どれも報告に書く。それを書かないのは、強い方の文を書くときだけである -/
+theorem toldPremises_all (d : Delivered) {t : String} (h : t ∈ d.readingPremises) :
+    t ∈ d.toldPremises ∨ t = GoogleSql.Tree.stampPremise ∧ GoogleSql.Tree.zonePremise ∈ d.toldPremises := by
+  by_cases e : (t == GoogleSql.Tree.stampPremise && t != GoogleSql.Tree.zonePremise && d.readingPremises.contains GoogleSql.Tree.zonePremise) = true
+  · simp only [Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at e
+    exact .inr ⟨e.1.1, List.mem_filter.2 ⟨e.2, by rw [bne_self_eq_false, Bool.and_false, Bool.false_and]; rfl⟩⟩
+  · exact .inl (List.mem_filter.2 ⟨h, by rw [Bool.eq_false_iff.2 e]; rfl⟩)
+
+theorem toldPremises_mem (d : Delivered) {t : String} (h : t ∈ d.readingPremises) (ht : t ≠ GoogleSql.Tree.stampPremise) : t ∈ d.toldPremises :=
+  (d.toldPremises_all h).resolve_right fun e => ht e.1
 
 end Delivered
 

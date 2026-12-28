@@ -690,10 +690,10 @@ TIMESTAMP の値は 1 つの瞬間であり、それが何日かは、時間帯�
 
 | SQL の書き方 | 時間帯 | 加わる前提 |
 |---|---|---|
-| `DATE(ts, 'Asia/Tokyo')`、`CURRENT_DATE('Asia/Tokyo')`、`TIMESTAMP '2026-01-01 00:00:00+09:00'` | 書いた時間帯 | 無し |
+| `DATE(ts, 'Asia/Tokyo')`、`CURRENT_DATE('Asia/Tokyo')`、`TIMESTAMP '2026-01-01 00:00:00+09:00'` | 書いた時間帯 | 無し。型の変換（`CAST(ts AS STRING FORMAT … AT TIME ZONE …)` など）や、配列や STRUCT の中の定数が文にあるときは、時間帯を書いてあっても、既定が UTC であることの確認が、「時間帯の欠けたところがあるときだけ関わる」という但し書き付きで加わる |
 | 同じスクリプトの前の方に `SET @@time_zone = 'Asia/Tokyo'` があり、文には書いていない | `SET` の時間帯 | 無し。ただし、`SET` より前に `@@time_zone` を読む文があれば、次の行の前提が加わる（`IF` などの条件の下の `SET @@time_zone` は断る） |
 | どちらも無い `DATE(ts)`、`CURRENT_DATE()`、`CAST(ts AS STRING)` | BigQuery の既定の UTC | プロジェクト、組織、ジョブが、別の既定を設定していないこと。対象がビューなら、ビューを読む側もそうであること |
-| DATETIME を文字列で書くか、文字列から変換する（`DATETIME '2026-01-01 09:00:00'`、`PARSE_DATETIME`） | 書いた日時のまま | プロジェクトと組織が、別の既定を設定していないこと。公式文書が、既定の設定に影響される書き方として挙げているため。前に `SET @@time_zone` があっても加わる |
+| 文のどこかに DATETIME がある | 書いた日時のまま | プロジェクトと組織が、別の既定を設定していないこと。関わるのは、DATETIME を文字列で書くか、文字列から変換するとき（`DATETIME '2026-01-01 09:00:00'`、`PARSE_DATETIME`）だけである。公式文書が、既定の設定に影響される書き方として挙げているため。前に `SET @@time_zone` があっても加わる |
 | 時間帯の要らない計算（TIMESTAMP の比較、`TIMESTAMP_ADD`、`TIMESTAMP_DIFF` など） | ― | 無し |
 
 - **上の 3 行目の前提を無くすには、時間帯を SQL に書く。** ビューでも同じである。別の既定を設定しているプロジェクトでは、必ず書く。書かなければ、前提が成り立たず、検証の結果を使えない。
@@ -1446,7 +1446,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 
 | 項目 | 確かめること | 確かめ方 | |
 |---|---|---|---|
-| `Input tables`（外部入力テーブルのスキーマ） | 列の名前、型、順序、`REQUIRED`、照合順序が、宣言のとおり。強制されない制約（主キーなど）を付けているなら、データが破っていない。`REQUIRED` の列が、実行するアカウントに NULL と見えない。**外部テーブルのファイルの行（`<テーブル>@@files`）では**、列の名前、型、順序だけで、`REQUIRED` と、配列が NULL でないことは、前提にしていない。**入力がビューなら**、配列が NULL でも NULL の要素を持つものでもなく、要素の数が INT64 に収まり、`FLOAT64` に -0.0 が無い | `bq show --format=prettyjson <テーブル>` の出力を宣言と見比べるか、`flowtract import-bq-schema` で作り直して差分を見る。主キーは dbt の `unique`・`not_null`、Dataform の `uniqueKey`・`nonNull` のテスト。`type` が `VIEW` なら、ビューの SQL を見る（配列は `IFNULL(列, [])` と `ARRAY_AGG(… IGNORE NULLS)`、-0.0 は `列 + 0.0` で除ける）。`REQUIRED` の列の `policyTags` に、NULL に見せるマスキングが無いことを見る | 個別 |
+| `Input tables`（外部入力テーブルのスキーマ） | 列の名前、型、順序、`REQUIRED`、照合順序が、宣言のとおり。強制されない制約（主キーなど）を付けているなら、データが破っていない。`REQUIRED` の列が、実行するアカウントに NULL と見えない。**外部テーブルのファイルの行（`<テーブル>@@files`）では**、列の名前、型、順序だけで、`REQUIRED` と、配列が NULL でないことは、前提にしていない。**入力が外部テーブルなら**、読むたびにファイルを読むことができ、行が列に合い、読んでいる間は変わらない。**入力がビューか外部テーブルなら**、配列が NULL でも NULL の要素を持つものでもなく、要素の数が INT64 に収まり、`FLOAT64` に -0.0 が無い | `bq show --format=prettyjson <テーブル>` の出力を宣言と見比べるか、`flowtract import-bq-schema` で作り直して差分を見る。主キーは dbt の `unique`・`not_null`、Dataform の `uniqueKey`・`nonNull` のテスト。`type` が `EXTERNAL` なら、パイプラインを実行するアカウントで `SELECT *` の問い合わせを 1 度動かして、どの行も読めることを見る（利用料の対象になりうる。Google スプレッドシートでは、そのアカウントに、Google ドライブのファイルへのアクセスも要る）。同じアカウントで、`COUNTIF(列 IS NULL)`、`COUNTIF(EXISTS (SELECT 1 FROM UNNEST(列) x WHERE x IS NULL))`、`COUNTIF(列 = 0 AND CAST(列 AS STRING) LIKE '-%')` を数えれば、NULL の配列、NULL の要素、-0.0 があるかが分かる。どれも、その時点のファイルについての確認である。ファイルを置き換える処理が、実行と重ならないことも見る。`type` が `VIEW` なら、ビューの SQL を見る（配列は `IFNULL(列, [])` と `ARRAY_AGG(… IGNORE NULLS)`、-0.0 は `列 + 0.0` で除ける）。`REQUIRED` の列の `policyTags` に、NULL に見せるマスキングが無いことを見る | 個別 |
 | `Existing tables`（既にあるテーブルのスキーマ） | 増分更新のテーブルが、報告に並ぶ列を持ち、作成の文に無い制限を持たない | 同じ `bq show`。最後に作り直した後で、SQL の列や設定を変えていないかを、Git の履歴で見る | 個別 |
 | `Contracts`（外部の処理の契約） | モデルや関数が、契約の条項を守る | 契約に書いた根拠（公式文書の箇所など）を見直す。根拠が文書に無い条項は、そのモデルや関数の管理者に聞く | 個別 |
 | 作成者が明示した前提 | 前提の文のとおり | dbt のテスト、Dataform のアサーション、または 1 回の集計クエリ。データで分からないものは、元のシステムの担当者に聞く | 個別 |
@@ -1454,7 +1454,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | `Default collation`（既定の照合順序） | テーブルを作るデータセットに、既定の照合順序が無い | `bq show --format=prettyjson <データセット>` に `defaultCollation` が無いこと | 個別 |
 | `Default time zone`（既定のタイムゾーン） | 文を実行する環境の既定が UTC。対象がビューなら、読む側も | パイプラインと同じプロジェクトと設定で `SELECT @@time_zone` を実行する。ビューを読む側は、読む人に聞く。SQL に `'Asia/Tokyo'` などと書けば、結果は既定によらない。それでも、TIMESTAMP を定数で書くか変換する SQL では、時間帯を書かないところがあるときだけ関わる、と述べる弱い項目が残る（見落としが無いことを証明していないため） | 個別 |
 | `Hidden rows and values`（行と値を隠す設定） | 実行するアカウントに、すべての行が本当の値で見える | `bq ls --row_access_policies <テーブル>` と、`bq show --format=prettyjson` の列の `policyTags`。分からなければ、データの管理者に聞く | 個別 |
-| `Inputs that one statement reads several times`（1 つの文が何度も参照する入力） | 並ぶ入力が、文の途中で変わらない | `bq show` の `type` が `TABLE` なら、それでよい。`EXTERNAL` や `VIEW` なら、もとのファイルや関数を見る | 個別 |
+| `Inputs that one statement may read several times`（1 つの文が何度も読みうる入力） | 並ぶ入力が、文の途中で変わらない | `bq show` の `type` が `TABLE` なら、それでよい。`EXTERNAL` や `VIEW` なら、もとのファイルや関数を見る | 個別 |
 | `Contents at an earlier point in time`（過去の時点の内容） | 時点がタイムトラベルの期間の中にあり、そのとき、宣言した列を持つテーブルだった | データセットの `maxTimeTravelHours`、テーブルの作成日時と変更の履歴 | 個別 |
 | `Reading the view`（ビューを読む時点） | もとのテーブルが、最後まで終わった 1 回の実行の結果のとき読む。マテリアライズドビューでは、もとのテーブルを、ビューの後に作り直していない | 読む時刻と実行の時刻を比べる。マテリアライズドビューは、一度読んでみて、断られないこと | 個別 |
 | `Contents behind the rows of the view`（ビューが返す行の時点） | 古い内容や、時点の違う内容でも、明示した前提が成り立つ | 前提を 1 つずつ見て、1 行ごとのものか、複数の行やテーブルにわたるものかを分ける。わたるものがあれば、`max_staleness` を外す | 個別 |
@@ -1466,7 +1466,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | `Compiled artifacts`（成果物） | 検証した成果物が、実行するプロジェクトを、実行と同じ設定でコンパイルしたもの | 実行と同じコミット、同じ変数と対象で、公式 CLI がコンパイルしたものを渡す。報告のファイルの SHA-256 で、どれを検証したかが分かる | 共通 |
 | `Compile results of dbt`（コンパイル時の状態） | 結果を、申告した状態で作った。SQL が、時刻や環境やコンパイル中のクエリの結果で変わらない | `docs/assess-guide.md` 1 章の「dbt の 3 つの結果」の手順で作る。モデルとマクロを `run_query`・`env_var`・`run_started_at`・`target` で検索する | 共通 |
 | `Tool version`（ツールのバージョン） | 調べていない版でも、形式と送る文が同じ | 報告の警告に出る版の変更履歴を見るか、調べた版を使う | 共通 |
-| `Other writers`（ほかの処理からの書き込み） | 検証したテーブルに、ほかの何も書き込まない | 報告が挙げる、閉包の外のノードの SQL を見る。ほかのプロジェクトや手作業は、テーブルに書ける人とサービスアカウントの一覧と、ジョブの履歴（`INFORMATION_SCHEMA.JOBS` の `destination_table`）で見る | 共通 |
+| `Other writers`（ほかの処理からの書き込み） | 検証したテーブルに、ほかの何も書き込まない。SQL の使う関数、手続き、モデルも、ほかの何も変えない。契約の述べるものは、実行の前から在り、実行の間とビューを読む間に変わらなければよい | 報告が挙げる、閉包の外のノードの SQL を見る。ほかのプロジェクトや手作業は、テーブルに書ける人とサービスアカウントの一覧と、ジョブの履歴（`INFORMATION_SCHEMA.JOBS` の `destination_table`）で見る。関数と手続きは、`INFORMATION_SCHEMA.ROUTINES` の `last_altered`、モデルは、`bq show --model` の `lastModifiedTime` と、再学習の予定が実行の時間と重ならないことで見る。再学習は、予定の始まりでなく、終わる時刻で比べる。どちらの時刻も、最後の変更だけを示す。モデルの時刻は、説明を変えただけでも進む。消されたものは、時刻を残さない。次の変更は、どちらの時刻にも現れないので、管理する人に尋ねる: リモート関数の先のコード、リモートモデルの先のエンドポイント、`library` のファイル、中から呼ぶほかの関数やモデル（1 つずつ同じように見る）。変えられる人の一覧も見る | 共通 |
 | `The run`（ノードの実行） | SQL が BigQuery で有効で、全部のノードが、依存の順に成功する。並ぶ `GRANT` などの文も成功する。並ぶノードで、集約関数が、落とす行のために失敗することが無い | 落とす行も足した合計が型の限界からずっと離れていれば、集約の項目は満たされる。ほかは、前もってなら、ドライラン（`dataform run --dry-run`、`bq query --dry_run`）。後なら、実行の記録 | 共通 |
 | `Statements of the framework`（作成・更新の処理） | フレームワークが送る文が、Flowtract の書いた文と同じ | 信頼するもの。疑うときだけ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 共通 |
 | `Macros of the project`（プロジェクトのマクロ。dbt） | 警告 `macro_may_replace_builtin` が挙げるマクロが、dbt の送る文を変えない | 挙がったマクロの本体を読み、組み込みのものと比べる。分からなければ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 個別 |

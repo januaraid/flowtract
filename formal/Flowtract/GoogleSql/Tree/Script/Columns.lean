@@ -241,20 +241,6 @@ theorem alterOf_columned {s : Scope} {place : Option String} {name : String} {qu
 
 /-! ## CREATE TABLE -/
 
-/-- 意味: `n` が、もう無いと分かっている名前なら、`n` というテーブルの列は見えないこと。前のジョブとともに終わった一時テーブルと、DROP VIEW IF EXISTS の後の名前について言う。 -/
-def Scope.Clear (s : Scope) (n : String) : Prop := n ∈ s.ended → s.columnNames n = none
-
-
-theorem started_columns {s : Scope} {n name : String} (h : s.Clear n) :
-    columnsAfter n (s.columnNames n) (if s.ended.contains name then [Command.drop name true] else []) = s.columnNames n := by
-  split
-  · rename_i hb
-    show (if name = n then none else s.columnNames n) = _
-    split
-    · rename_i e; subst e; exact (h (List.contains_iff_mem.1 hb)).symm
-    · rfl
-  · rfl
-
 theorem inherited_columns {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} :
     Yields (fun y => y.1.name = name ∧ y.1.cols = cols ∧ y.2.tables = s.tables) (s.inherited what name source cols os) := by
   intro r h
@@ -274,7 +260,7 @@ theorem inherited_columns {s : Scope} {what name source : String} {cols : List (
     · cases h
     · cases h; exact ⟨rfl, rfl, rfl⟩
 
-theorem createOf_columned {s : Scope} {c : RawTable} {n : String} (hn : s.Clear n) : Yields (Columned s n) (s.createOf c) := by
+theorem createOf_columned {s : Scope} {c : RawTable} {n : String} : Yields (Columned s n) (s.createOf c) := by
   obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x3, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
   unfold Scope.createOf
   dsimp only
@@ -283,19 +269,17 @@ theorem createOf_columned {s : Scope} {c : RawTable} {n : String} (hn : s.Clear 
   refine yields_bind fun src hsrc => yields_bind fun temp ht => yields_bind fun mode' hmode => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-  have before : columnsAfter n (s.columnNames n) (if s.ended.contains (pathName path) then [Command.drop (pathName path) true] else []) = s.columnNames n :=
-    started_columns hn
   have h1 := (Scope.began_scope s (pathName path) options).1
   generalize s.began (pathName path) options = s1 at h1 ⊢
   -- a table that is ready, and the commands that make it with its columns
   have key : ∀ (cs : List Command) (y : ScopeTable × Scope) (a : Scope) (cols : List String), y.1.name = pathName path → y.1.cols.map (·.1) = cols → y.2.tables = s.tables →
       a.tables = y.2.tables →
       (∀ now, columnsAfter n now cs = if pathName path = n then (if mode' = .keep && now.isSome then now else some cols) else now) →
-      Columned s n ((if s.ended.contains (pathName path) then [Command.drop (pathName path) true] else []) ++ cs,
+      Columned s n (cs,
         if mode' = .keep && (y.2.table? (pathName path)).isSome then y.2 else a.withTable (y.1.optioned options (laid y.1))) := by
     intro cs y a cols e1 e2 e3 e4 e5
     unfold Columned
-    rw [columnsAfter_append, before, e5]
+    rw [e5]
     have e6 := columnNames_of e3 n
     dsimp only
     by_cases hp : pathName path = n
@@ -311,7 +295,7 @@ theorem createOf_columned {s : Scope} {c : RawTable} {n : String} (hn : s.Clear 
       split
       · exact e6
       · rw [withTable_columnNames, ite_eq_right (show (y.1.optioned options (laid y.1)).name ≠ n from e1 ▸ hp), columnNames_of e4, e6]
-  refine yields_bind fun _ _ => yields_bind fun written1 _ => ?_
+  refine yields_bind fun _ _ => yields_bind fun _ _ => yields_bind fun written1 _ => ?_
   refine yields_ite (fun _ => yields_bind nofun) fun hshape => ?_
   have hshape := Classical.not_not.1 hshape
   split
@@ -357,31 +341,32 @@ theorem createOf_columned {s : Scope} {c : RawTable} {n : String} (hn : s.Clear 
 
 /-! ## A statement -/
 
-/-- A DROP of what has no rows leaves no command, and the tables as they are; the name can be known to be free after it. -/
-theorem dropObject_clear {s : Scope} {kind : ObjectKind} {name : String} {quiet : Bool} {notes : List String} {n : String} (hn : s.Clear n) {r : List Command × Scope}
-    (h : s.dropObject kind name quiet notes = .ok r) : Columned s n r ∧ r.2.Clear n := by
+/-- A DROP of what has no rows leaves the tables as they are, and a command that frees the name only where no table has it. -/
+theorem dropObject_columned {s : Scope} {kind : ObjectKind} {name : String} {quiet : Bool} {notes : List String} {n : String} {r : List Command × Scope}
+    (h : s.dropObject kind name quiet notes = .ok r) : Columned s n r := by
   obtain ⟨rfl, -, -⟩ := dropObject_ok h
-  refine ⟨rfl, fun he => ?_⟩
-  show s.columnNames n = none
-  dsimp only at he
-  unfold Scope.endedBy at he
-  split at he
-  · rcases List.mem_cons.1 he with rfl | he
-    · unfold Scope.dropObject at h
-      dsimp only at h
-      split at h
-      · cases h
-      · rename_i hf
-        unfold Scope.objectFault? at hf
-        split at hf
-        · cases hf
-        split at hf
-        · cases hf
-        · rename_i ht
+  show s.columnNames n = columnsAfter n (s.columnNames n) (kind.freed name quiet)
+  unfold ObjectKind.freed
+  split
+  · unfold Scope.dropObject at h
+    dsimp only at h
+    split at h
+    · cases h
+    · rename_i hf
+      unfold Scope.objectFault? at hf
+      split at hf
+      · cases hf
+      split at hf
+      · cases hf
+      · rename_i ht
+        show _ = if name = n then none else s.columnNames n
+        split
+        · rename_i e
+          subst e
           unfold Scope.columnNames
           rw [Option.not_isSome_iff_eq_none.1 ht]; rfl
-    · exact hn he
-  · exact hn he
+        · rfl
+  · rfl
 
 theorem filesOf_clear {s : Scope} {c : RawFiles} {r : List Command × Scope} (h : s.filesOf c = .ok r) : r.1 = [] ∧ r.2.tables = s.tables ∧ r.2.ended = s.ended := by
   unfold Scope.filesOf at h
@@ -408,7 +393,7 @@ theorem asideOf_clear {s : Scope} {x : RawAside} {r : List Command × Scope} (h 
   unfold RawAside.queries
   split <;> simp <;> (try rintro rfl; rfl)
 
-theorem commands_columned {s : Scope} {place : Option String} {joined : List (Col × String)} {st : RawStmt} {n : String} (hn : s.Clear n) :
+theorem commands_columned {s : Scope} {place : Option String} {joined : List (Col × String)} {st : RawStmt} {n : String} :
     Yields (Columned s n) (st.commands s place joined) := by
   intro r h
   unfold RawStmt.commands at h
@@ -451,21 +436,21 @@ theorem commands_columned {s : Scope} {place : Option String} {joined : List (Co
     · obtain ⟨h0, -, _, e, -⟩ := Scope.beginOf_ok h
       rw [show r = (r.1, r.2) from rfl, h0, e]; exact columned_idle rfl nofun
     · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
-      exact createOf_columned hn y h1
+      exact createOf_columned y h1
   · exact functionOf_columned r h
   · rename_i object quiet path _
     dsimp only at h
     split at h
-    · exact (dropObject_clear hn h).1
+    · exact dropObject_columned h
     split at h
     · cases h
     split at h
     · cases h
     split at h
     · cases h
-    · cases h
+    · obtain ⟨_, -, h⟩ := bind_ok.1 h
+      cases h
       unfold Columned
-      rw [columnsAfter_append, started_columns hn]
       exact without_columnNames s (pathName path) n
   · cases h; rfl
   · cases h
@@ -654,7 +639,7 @@ theorem setOf_columned {s : Scope} {declared : Bool} {names : List String} {q : 
       (g := fun x => (assignOf [x.1.table] [x.1.name] [x.1.type] (q.only x.2)).held) _).symm
   · rfl
 
-theorem steps_columned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} {n : String} (hn : s.Clear n) (hk : NoSaved n) :
+theorem steps_columned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} {n : String} (hk : NoSaved n) :
     Yields (fun x => Columned s n (x.1.map Original.command, x.2)) (it.steps env s m read) := by
   intro x h
   unfold Script.Item.steps at h
@@ -706,7 +691,7 @@ theorem steps_columned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {rea
     cases h
     dsimp only
     rw [commandsOf_other]
-    exact columned_beside (commands_columned hn y h1) (checks_idle cs h2) keyChecks_idle
+    exact columned_beside (commands_columned y h1) (checks_idle cs h2) keyChecks_idle
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
@@ -732,7 +717,7 @@ theorem steps_columned {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {rea
     cases h
     dsimp only
     rw [commandsOf_other]
-    exact columned_beside (a := []) (refilled_columned (commands_columned hn) y h1) nofun keyChecks_idle
+    exact columned_beside (a := []) (refilled_columned commands_columned y h1) nofun keyChecks_idle
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     split at h
@@ -784,351 +769,16 @@ theorem behind_columns {s : Scope} {it : Script.Item} {os ws : List Original} {n
       exact (congrArg (columnsAfter n · _) (this now)).trans (ih _)
   · cases h; exact under _ _ _
 
-/-- **What is known of the columns of a table is what the commands make.** `Scope.Clear`: a temporary table of an earlier job is not there any more, while the tables of the project stay (`Scope.nextJob`).
+/-- **What is known of the columns of a table is what the commands make.**
 
 意味: 文を読んだ後の、テーブル `n` の列の名前は、読む前のものから、読んだ文がする。 -/
-theorem item_columns {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {n : String} (h : it.read env s m = .ok x) (hn : s.Clear n) (hk : NoSaved n) :
+theorem item_columns {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {n : String} (h : it.read env s m = .ok x) (hk : NoSaved n) :
     x.2.columnNames n = columnsAfter n (s.columnNames n) x.1 := by
   obtain ⟨os, ds, raw, ws, z, h3, within, undoing, notes, folded, templates, -, -, rfl⟩ := read_passed h
-  have h1 := steps_columned hn hk _ h3.steps
+  have h1 := steps_columned hk _ h3.steps
   dsimp only
   rw [behind_columns h3.behind]
   refine Eq.trans ?_ h1
   exact (columnNames_of rfl n).trans (unzoned_columnNames z.2 n)
-
-/-! ## The names that are known to be free
-
-The end of a job adds to them (`Scope.nextJob`), and DROP VIEW IF EXISTS (`Scope.endedBy`). -/
-
-private theorem clear_of {n : String} {s s' : Scope} (hn : s.Clear n) (h1 : s'.ended ⊆ s.ended) (h2 : s'.columnNames n = s.columnNames n) : s'.Clear n := fun h => h2.trans (hn (h1 h))
-
-private theorem relies_ended (s : Scope) (x : ScopeTable) (cols : List String) : (s.relies x cols).ended = s.ended := by unfold Scope.relies; split <;> rfl
-
-private theorem inherited_ended {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} :
-    Yields (fun y => y.2.ended = s.ended) (s.inherited what name source cols os) := by
-  intro r h
-  unfold Scope.inherited at h
-  dsimp only at h
-  split at h
-  · cases h
-  split at h
-  · split at h
-    · cases h; exact relies_ended ..
-    · cases h
-  · split at h
-    · cases h
-    split at h
-    · cases h
-    · cases h; rfl
-
-private theorem passOver_ended {s : Scope} {what name : String} {notes : List String} {kind : String} {quiet : Bool} : Yields (fun y => y.2.ended = s.ended ∧ y.2.tables = s.tables) (s.passOver what name notes kind quiet) := by
-  intro r h
-  unfold Scope.passOver at h
-  repeat' split at h
-  all_goals first | (cases h; done) | (cases h; exact ⟨rfl, rfl⟩)
-
-private theorem setOptions_ended {s : Scope} {place : Option String} {view : Bool} {name : String} {actions : List RawAction} {quiet : Bool} :
-    Yields (fun y => y.2.ended = s.ended ∧ y.2.tables = s.tables) (s.setOptions place view name actions quiet) := by
-  intro r h
-  unfold Scope.setOptions at h
-  dsimp only at h
-  split at h
-  · cases h
-  · obtain ⟨keys, -, h⟩ := bind_ok.1 (withReasons_ok.1 h).2
-    exact ⟨(passOver_ended r h).1.trans (by unfold Scope.fades; split <;> rfl), (passOver_ended r h).2.trans (by unfold Scope.fades; split <;> rfl)⟩
-
-private theorem alterOf_clear {s : Scope} {place : Option String} {name : String} {quiet : Bool} {actions : List RawAction} {n : String} (hn : s.Clear n) :
-    Yields (fun y => y.2.Clear n) (s.alterOf place name quiet actions) := by
-  intro r h
-  unfold Scope.alterOf at h
-  split at h
-  · split at h
-    · cases h; exact hn
-    · cases h
-  · rename_i t ht
-    obtain ⟨keys, -, h⟩ := bind_ok.1 h
-    dsimp only at h
-    split at h
-    · obtain ⟨_, h, -⟩ := bind_ok.1 h; cases h
-    obtain ⟨⟨cs, moved⟩, -, h⟩ := bind_ok.1 h
-    dsimp only at h
-    split at h
-    · obtain ⟨_, h, -⟩ := bind_ok.1 h; cases h
-    cases h
-    intro he
-    have h1 := hn he
-    have h2 : t.name = name := by simpa using List.find?_some ht
-    have h3 : name ≠ n := fun e => by
-      unfold Scope.columnNames at h1; rw [← e, ht] at h1; cases h1
-    exact (columnNames_of rfl n).trans ((withTable_columnNames s _ n).trans ((ite_eq_right (by dsimp only; rw [h2]; exact h3)).trans h1))
-
-private theorem createOf_clear {s : Scope} {c : RawTable} {n : String} : Yields (fun y => n ∈ y.2.ended → n ∈ s.ended ∧ y.2.columnNames n = s.columnNames n) (s.createOf c) := by
-  obtain ⟨⟨⟨x0, path, scope, mode⟩, options, written, x3, x1, like, x2⟩, ⟨clone, copy⟩, part, clus, query⟩ := c
-  unfold Scope.createOf
-  dsimp only
-  generalize RawTable.laidAfter _ = laid
-  generalize RawTable.splitAfter _ = split
-  have h1 : ∀ m ∈ (s.began (pathName path) options).ended, m ∈ s.ended ∧ m ≠ pathName path := by
-    unfold Scope.began Scope.fades; dsimp only
-    split <;> split <;> exact fun _ h => ⟨(List.mem_filter.1 h).1, by simpa using (List.mem_filter.1 h).2⟩
-  have h2 := (Scope.began_scope s (pathName path) options).1
-  generalize s.began (pathName path) options = s1 at h1 h2 ⊢
-  have key : ∀ (cs : List Command) (y : ScopeTable × Scope) (a : Scope) (t : ScopeTable) (b : Prop) [Decidable b], (y.2.ended = s1.ended ∧ y.2.tables = s1.tables ∧ y.1.name = pathName path) → a.ended = y.2.ended →
-      a.tables = y.2.tables → t.name = y.1.name → n ∈ ((cs, if b then y.2 else a.withTable t) : List Command × Scope).2.ended → n ∈ s.ended ∧
-        ((cs, if b then y.2 else a.withTable t) : List Command × Scope).2.columnNames n = s.columnNames n := by
-    intro cs y a t b _ ⟨e1, e2, e3⟩ e4 e5 e6
-    dsimp only
-    split
-    · exact fun h => ⟨(h1 _ (e1 ▸ h)).1, columnNames_of (e2.trans h2) n⟩
-    · intro h
-      obtain ⟨a1, a2⟩ := h1 _ (e1 ▸ e4 ▸ (show n ∈ a.ended from h))
-      exact ⟨a1, by rw [withTable_columnNames, ite_eq_right (by rw [e6, e3]; exact Ne.symm a2), columnNames_of (e5.trans (e2.trans h2))]⟩
-  refine yields_bind fun src hsrc => yields_bind fun temp ht => yields_bind fun mode' hmode => ?_
-  refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-  refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-  refine yields_bind fun _ _ => yields_bind fun written1 _ => ?_
-  refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-  split
-  · exact yields_bind nofun
-  split
-  · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => ?_
-    split
-    · refine yields_ite (fun _ => nofun) fun _ => yields_bind fun y hy => yields_bind fun u _ => yields_ok ?_
-      exact key _ y _ _ _ ⟨inherited_ended y hy, (inherited_columns y hy).2.2, (inherited_columns y hy).1⟩ rfl rfl rfl
-    · nofun
-  · refine yields_bind fun y hy => ?_
-    have hy : y.2.ended = s1.ended ∧ y.2.tables = s1.tables ∧ y.1.name = pathName path := by
-      revert y
-      cases src with
-      | none => exact yields_ok ⟨rfl, rfl, rfl⟩
-      | some source =>
-        intro y hy
-        dsimp only at hy
-        by_cases a1 : (written1.any (· ≠ {}) || ((if (some source).isSome then written.filter fun d => !Schema.reservedName d.1 else written).any fun d => d.2.2.2.2.2.isSome)) = true
-        · rw [ite_eq_left a1] at hy; cases hy
-        rw [ite_eq_right a1] at hy
-        by_cases a2 : (temp && (Analyzer.nameParts? source).isSome) = true
-        · rw [ite_eq_left a2] at hy; cases hy
-        rw [ite_eq_right a2] at hy
-        exact ⟨inherited_ended y hy, (inherited_columns y hy).2.2, (inherited_columns y hy).1⟩
-    refine yields_bind fun u _ => ?_
-    split
-    · exact yields_ok (key _ y _ _ _ hy rfl rfl rfl)
-    · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => yields_ok (key _ y _ _ _ hy rfl rfl rfl)) fun _ => ?_
-      exact yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => yields_ok (key _ y _ _ _ hy rfl rfl rfl)
-
-private theorem functionOf_ended {s : Scope} {f : RawFunction} : LeavesAll (fun s => [s.ended]) [s.ended] (s.functionOf f) := by
-  unfold Scope.functionOf
-  dsimp only
-  retains
-  all_goals exact retains_ok fun _ h => h
-
-private theorem commands_ended {s : Scope} {place : Option String} {joined : List (Col × String)} {st : RawStmt} {n : String} (hn : s.Clear n) :
-    Yields (fun y => y.2.Clear n) (st.commands s place joined) := by
-  intro r h
-  have same : ∀ {s' : Scope}, s'.ended = s.ended → s'.columnNames n = s.columnNames n → s'.Clear n := fun h h' => clear_of hn (h ▸ List.Subset.refl _) h'
-  unfold RawStmt.commands at h
-  split at h
-  · cases h; exact hn
-  · obtain ⟨y, h0, h⟩ := bind_ok.1 h
-    dsimp only at h
-    split at h
-    · obtain ⟨_, h, -⟩ := bind_ok.1 h; cases h
-    split at h
-    · obtain ⟨row, h1, h⟩ := bind_ok.1 h
-      cases h; exact same (relies_ended ..) (relies_columnNames ..)
-    · obtain ⟨new, h1, h⟩ := bind_ok.1 h
-      cases h; exact same (relies_ended ..) (relies_columnNames ..)
-    · cases h
-  · obtain ⟨y, h0, h⟩ := bind_ok.1 h
-    obtain ⟨sets, h1, h⟩ := bind_ok.1 h
-    dsimp only at h
-    split at h <;>
-    · cases h; exact same (relies_ended ..) (relies_columnNames ..)
-  · obtain ⟨y, h0, h⟩ := bind_ok.1 h
-    dsimp only at h
-    split at h <;>
-    · cases h; exact hn
-  · obtain ⟨y, h0, h⟩ := bind_ok.1 h
-    obtain ⟨cs, h1, h⟩ := bind_ok.1 h
-    cases h; exact same (relies_ended ..) (relies_columnNames ..)
-  · obtain ⟨y, h0, h⟩ := bind_ok.1 h
-    cases h; exact hn
-  · split at h
-    · exact same (passOver_ended r h).1 (columnNames_of (passOver_ended r h).2 n)
-    split at h
-    · obtain ⟨h0, -, _, e, -⟩ := Scope.beginOf_ok h
-      rw [e]; exact hn
-    · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
-      intro h2
-      obtain ⟨a, b⟩ := createOf_clear y h1 h2
-      exact b.trans (hn a)
-  · have h1 := functionOf_columned (n := n) r h
-    unfold Columned at h1
-    rw [functionOf_nil r h] at h1
-    exact same (List.mem_singleton.1 (functionOf_ended r h List.mem_cons_self)).symm h1
-  · rename_i object quiet path _
-    dsimp only at h
-    split at h
-    · exact (dropObject_clear hn h).2
-    split at h
-    · cases h
-    split at h
-    · cases h
-    split at h
-    · cases h
-    · cases h
-      intro h2
-      have h3 := List.mem_filter.1 h2
-      refine (without_columnNames s (pathName path) n).trans ?_
-      show (if pathName path = n then none else s.columnNames n) = none
-      split
-      · rfl
-      · exact hn h3.1
-  · cases h; exact hn
-  · cases h
-  · dsimp only at h
-    split at h
-    · cases h
-    split at h
-    · cases h
-    · exact same (passOver_ended r h).1 (columnNames_of (passOver_ended r h).2 n)
-  · split at h
-    · exact same (setOptions_ended r h).1 (columnNames_of (setOptions_ended r h).2 n)
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      obtain ⟨y, h1, rfl⟩ := map_ok.1 h
-      exact alterOf_clear hn y h1
-  · exact same (setOptions_ended r h).1 (columnNames_of (setOptions_ended r h).2 n)
-  · split at h
-    · cases h
-    · exact same (passOver_ended r h).1 (columnNames_of (passOver_ended r h).2 n)
-  · obtain ⟨-, h2, h3⟩ := filesOf_clear h
-    exact same h3 (columnNames_of h2 n)
-  · obtain ⟨-, h2, h3⟩ := modelOf_clear h
-    exact same h3 (columnNames_of h2 n)
-  · obtain ⟨-, h2, h3⟩ := asideOf_clear h
-    exact same h3 (columnNames_of h2 n)
-
-theorem unzoned_ended (s : Scope) : s.unzoned.ended = s.ended := by unfold Scope.unzoned; split <;> rfl
-
-theorem inZone_ended (s : Scope) (z : ZoneSet) : (s.inZone z).ended = s.ended := by unfold Scope.inZone; exact unzoned_ended _
-
-private theorem inZone_clear {s s' : Scope} {z : ZoneSet} {n : String} (hn : s.Clear n) (h1 : s'.ended = s.ended := by rfl) (h2 : s'.tables = s.tables := by rfl) : (s'.inZone z).Clear n :=
-  clear_of hn (((inZone_ended s' z).trans h1) ▸ List.Subset.refl _) ((inZone_columnNames s' z n).trans (columnNames_of h2 n))
-
-private theorem steps_ended {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} {n : String} (hn : s.Clear n) :
-    Yields (fun x => x.2.Clear n) (it.steps env s m read) := by
-  intro x h
-  unfold Script.Item.steps at h
-  have set : ∀ {declared names q x}, s.setOf declared names q = .ok x → x.2.Clear n := by
-    intro declared names q x h
-    unfold Scope.setOf at h
-    dsimp only at h
-    split at h
-    · cases h
-    obtain ⟨types, -, h⟩ := bind_ok.1 h
-    split at h
-    · cases h
-    split at h
-    · cases h
-    split at h
-    · cases h
-    cases h
-    split <;> exact hn
-  dsimp only at h
-  split at h
-  · split at h
-    · exact set h
-    · cases h
-  · cases h; dsimp only; split <;> exact hn
-  · cases h; exact hn
-  · cases h; exact hn
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, h1, h⟩ := bind_ok.1 h
-    cases h
-    obtain ⟨_, _, _, _, _, rfl⟩ := await_ok h1
-    exact hn
-  · split at h
-    · cases h; exact hn
-    · obtain ⟨os, h1, h⟩ := bind_ok.1 h; cases h; exact hn
-    · obtain ⟨os, h1, h⟩ := bind_ok.1 h; cases h; exact hn
-    · cases h
-  · cases h; exact inZone_clear hn
-  · cases h
-  · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
-    obtain ⟨y, h1, h⟩ := bind_ok.1 h
-    obtain ⟨cs, h2, h⟩ := bind_ok.1 h
-    cases h
-    exact commands_ended hn y h1
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    exact set h
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    exact set h
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    exact set h
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    split at h
-    · cases h
-    split at h
-    · exact set h
-    · cases h
-  · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
-    obtain ⟨y, h1, h⟩ := bind_ok.1 h
-    cases h
-    unfold Scope.refilled at h1
-    split at h1
-    · split at h1
-      · cases h1
-      obtain ⟨w, h2, h1⟩ := bind_ok.1 h1
-      have := commands_ended hn w h2
-      split at h1
-      · split at h1
-        · split at h1
-          · cases h1; exact this
-          · cases h1
-        · cases h1
-      · cases h1
-    · cases h1
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    split at h
-    · cases h; exact hn
-    · cases h
-
-/-- A table that has not ended with an earlier job has not ended behind the statement either. -/
-theorem item_ended {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} {n : String} (h : it.read env s m = .ok x) (hn : s.Clear n) : x.2.Clear n := by
-  obtain ⟨os, ds, raw, ws, z, h3, within, undoing, notes, folded, templates, -, -, rfl⟩ := read_passed h
-  have h1 : z.2.unzoned.Clear n := clear_of (steps_ended hn (raw, z.2) h3.steps) (by rw [unzoned_ended]; exact List.Subset.refl _) (unzoned_columnNames ..)
-  exact h1
-
-/-- The table of the node, and every table of the project, stays behind the end of a job, with its columns. -/
-theorem nextJob_kept {s : Scope} {n : String} (hp : (Analyzer.nameParts? n).isSome = true) (hn : s.Clear n) : s.nextJob.columnNames n = s.columnNames n ∧ s.nextJob.Clear n := by
-  have h1 : s.nextJob.columnNames n = s.columnNames n := by
-    unfold Scope.columnNames Scope.table? Scope.nextJob
-    dsimp only
-    rw [List.find?_filter]
-    congr 2; funext t
-    by_cases h : t.name = n
-    · simp [h, hp]
-    · simp [h]
-  refine ⟨h1, fun h => h1.trans ?_⟩
-  · unfold Scope.nextJob at h
-    rcases List.mem_append.1 h with h | h
-    · exact hn h
-    · obtain ⟨t, ht, rfl⟩ := List.mem_map.1 h
-      have := (List.mem_filter.1 ht).2
-      simp [hp] at this
 
 end Flowtract.GoogleSql.Tree

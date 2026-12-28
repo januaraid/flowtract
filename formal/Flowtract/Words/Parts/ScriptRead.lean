@@ -25,8 +25,9 @@ reading_phrase srdScopeTableCols (t : Tree.ScopeTable) : "{t}の列名と型の�
 reading_phrase srdScopeTableLimits (t : Tree.ScopeTable) : "{t}の列ごとの制限" note "NULL を受け付けるか、文字列やバイト列の長さの上限。" := t.limits
 reading_phrase srdScopeTableMade (t : Tree.ScopeTable) : "{t}のテーブルがスクリプトの中で作られたかどうか" := t.made
 reading_phrase srdScopeTableDefaults (t : Tree.ScopeTable) : "{t}の列ごとの既定の値" note "並びに無い列の既定の値は、分からない。" := t.defaults
-reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) (e f : Option Bool) (x : Bool) (sp : Tree.SplitForm) (st : Bool) :
-    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}、書かれた既定の丸め方が偶数の側へのものか：{e}、パーティションの条件を求める設定か（引き継ぎ、分からなければ値なし）：{f}、期限があるか：{x}、分割とクラスタ化：{sp}、それがどの実行でも同じか：{st}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds e f x sp st
+reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) (e f : Option Bool) (x : Bool) (sp : Tree.SplitForm) (st : Bool) (dr : Option (List String)) :
+    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}、書かれた既定の丸め方が偶数の側へのものか：{e}、パーティションの条件を求める設定か（引き継ぎ、分からなければ値なし）：{f}、期限があるか：{x}、分割とクラスタ化：{sp}、それがどの実行でも同じか：{st}、制限の元になった、前から在る対象の制限（無ければ値なし）：{dr}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds e f x sp st dr
+reading_phrase srdScopeTableDrawn (t : Tree.ScopeTable) : "{t}の制限が、前から在る対象のものに基づくとき、作成の文がそこに残した制限の一覧" := t.drawn
 reading_noun srdSplitForm : "分割とクラスタ化" note "書かれた分割の式とクラスタ化の列、および、書かれていないものを引き継いだ、スクリプトの外のテーブルの名前。" := Tree.SplitForm
 reading_phrase srdScopeTableForm (t : Tree.ScopeTable) : "{t}のテーブルの分割とクラスタ化" note "分からないか、実行ごとに違いうるなら、値なし。スクリプトの外のテーブルから引き継いだものは、元の名前で表す。" := t.form
 reading_phrase srdScopeTableSplit (t : Tree.ScopeTable) : "{t}のテーブルの、分割の式とクラスタ化の列" note "分からないか、スクリプトの外のテーブルから引き継いだなら、値なし。" := t.split
@@ -140,8 +141,9 @@ reading_phrase srHasColumns (t : Tree.ScopeTable) (ks : List String) : "テー�
 reading_phrase srLastChecks (s : Tree.Scope) (l : List (String × TableKey)) : "{s}で、ほかの要素が宣言するキー{l}を最後に確かめる文の一覧" := s.lastChecks l
 reading_phrase srScopeOwed (s : Tree.Scope) : "{s}の、ツールが設定から対象に書く外部キー" := s.owed
 reading_noun srSurroundings : "文が、対象のほかのテーブルについて見るもの" := Tree.Surroundings
-reading_phrase srSurroundingsMk (w : List Tree.ScopeTable) (s : List (String × List (String × Option Tree.Ty))) (o : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType)))) (k : List (String × TableKey)) (l : List String) (b : List Tree.Opening) (y : List (String × TableKey)) :
-    "書いてよい前からあるテーブル：{w}、依存先の列：{s}、ツールが設定から書く外部キー：{o}、前から在るかもしれないキー：{k}、必ず在るほかのノードのテーブル：{l}、前までの実行が残した内容を読むテーブル：{b}、文のどの間にも現れうるキー：{y}" := Tree.Surroundings.mk w s o k l b y
+reading_phrase srSurroundingsMk (w : List Tree.ScopeTable) (s : List (String × List (String × Option Tree.Ty))) (o : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType)))) (k : List (String × TableKey)) (l : List String) (b : List Tree.Opening) (y : List (String × TableKey)) (r : Bool) :
+    "書いてよい前からあるテーブル：{w}、依存先の列：{s}、ツールが設定から書く外部キー：{o}、前から在るかもしれないキー：{k}、必ず在るほかのノードのテーブル：{l}、前までの実行が残した内容を読むテーブル：{b}、文のどの間にも現れうるキー：{y}、複製のジョブが対象の分割を置き換えるか：{r}" := Tree.Surroundings.mk w s o k l b y r
+reading_phrase srSurroundingsReplacing (x : Tree.Surroundings) : "{x}で、複製のジョブが、前から在る対象の分割を置き換えるかどうか" := x.replacing
 reading_phrase srSurroundingsWrites (x : Tree.Surroundings) : "{x}の、文が書いてよい前からあるテーブル" := x.writes
 reading_phrase srSurroundingsSeen (x : Tree.Surroundings) : "{x}の、依存先のテーブルとその列" := x.seen
 reading_phrase srSurroundingsKnown (x : Tree.Surroundings) : "{x}の、最初の文の前から在るかもしれないキーとそのテーブル" := x.known

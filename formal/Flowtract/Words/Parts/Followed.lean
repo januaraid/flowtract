@@ -53,9 +53,9 @@ reading_noun flLoopsWritten : "文の並びが、繰り返しを計算した回�
   := Tree.LoopsWritten
 reading_noun flEffectsDeclared : "スクリプトの作らない手続きの呼び出しは、契約が宣言した効果に置き換えてあり、EXECUTE IMMEDIATE は、計算した文字列と同じことを確かめる ASSERT とその文字列から書いた文か、契約が宣言した効果に置き換えてあること"
   := Tree.EffectsDeclared
-reading_phrase flDeclares (d : List Tree.Served) (its : List Tree.Script.Item) (w s : String) (es : List String) (v : Nat → Option String) :
-    "{its}は、{w}の処理{s}（引数の式：{es}、結果の入る変数：{v}）の代わりに、{d}の契約が宣言した効果を置いたものである"
-  note "引数の値を変数に入れる文と、宣言されたテーブルと、結果の場所の変数のどれにも、その引数で契約の関数を呼んだ結果を入れる文がある。テーブルも結果も挙げない契約は、ASSERT で呼ぶ。宣言されたテーブルと変数をちょうど挙げて、宣言が効果の全部であることを確かめる前提もある。" := Tree.Declares d its w s es v
+reading_phrase flDeclares (d : List Tree.Served) (its : List Tree.Script.Item) (w s : String) (es : List String) (v : Nat → Option String) (all : Option (List String)) :
+    "{its}は、{w}の処理{s}（引数の式：{es}、結果の入る変数：{v}、INTO の変数：{all}）の代わりに、{d}の契約が宣言した効果を置いたものである"
+  note "引数の値を変数に入れる文と、宣言されたテーブルと、結果の場所の変数のどれにも、その引数で契約の関数を呼んだ結果を入れる文がある。テーブルも結果も挙げない契約は、ASSERT で呼ぶ。宣言されたテーブルと変数をちょうど挙げて、宣言が効果の全部であることを確かめる前提もある。" := Tree.Declares d its w s es v all
 reading_phrase flMade (d : List Tree.Served) (w : Tree.JobTexts) (sql : String) (m : Proto.Msg) (its : List Tree.Script.Item) (p : Tree.Control.Prog Tree.Part)
     (ops : List (Tree.Control.Op Tree.Part)) (cs : List Tree.Cut) :
     "スクリプト{sql}（構文木：{m}、もとの文字列：{w}、宣言：{d}）から作った{its}の、途中のものは、回数を書き入れた{p}、書き並べた{ops}、切り出した{cs}である" := Tree.Script.Made d w sql m its p ops cs
@@ -182,7 +182,7 @@ reading_names Flowtract.Translate.step_drops : "sha" => "SHA-256の計算", "for
 reading_names Flowtract.Translate.step_models_told : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "f" => "決まっているもの", "ds" => "記述子", "done" => "読み終えたノードの並び",
   "e" => "読み終えたノード", "tables" => "宣言した表", "path" => "実行の種類", "before" => "初めの範囲", "texts" => "送る文字列", "z" => "読んだ文", "ddl" => "DDLか", "st" => "文の写し", "joined" => "変数の表",
   "x" => "モデルの言及"
-reading_phrase fwEndedBy (s : Tree.Scope) (k : Tree.ObjectKind) (n : String) (q : Bool) : "{s}で、種類が{k}の{n}を消す文（IF EXISTS：{q}）の後に、無いと分かる名前の一覧" := s.endedBy k n q
+reading_phrase fwFreed (k : Tree.ObjectKind) (n : String) (q : Bool) : "種類が{k}の{n}を消す文（IF EXISTS：{q}）の、形式モデルの文" := k.freed n q
 reading_phrase fwStatementModels (st : Tree.RawStmt) : "{st}が作るか消すモデルの名前と、変えるか書き出すモデルの名前の一覧"
   note "作るか消すものには真、在るものとして変えるか書き出すものには偽が付く。" := st.models
 reading_names Flowtract.GoogleSql.Tree.default_written : "e" => "読む規則", "m" => "解析器の答え", "k" => "書かれた式の写し", "v" => "読んだ式", "x" => "書かれた式"

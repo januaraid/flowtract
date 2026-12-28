@@ -1,3 +1,4 @@
+import Flowtract.Proto.OwnTable
 import Flowtract.GoogleSql.Analyzer.Paired
 import Flowtract.Translate.Delivered
 import Flowtract.Translate.Declare
@@ -656,7 +657,7 @@ def targetReading (i : StepInput) : M (Adapter.ReadReport × Adapter.TargetRepor
     | none => stopFailed "the reading delivered no target"
   | _, _ => .error (.refused i.reading)
 
-/-- Step 3: the analyzer bundle, the runtime and the descriptor set are the pinned ones. -/
+/-- Step 3: the analyzer bundle, the runtime and the descriptor set are the pinned ones, and the descriptor set describes itself as it was read. -/
 def checkBundle (sha : ByteArray → String) (i : StepInput) : M Unit :=
   match bundleFault? i.bundle with
   | some fault => stopFailed fault
@@ -664,7 +665,7 @@ def checkBundle (sha : ByteArray → String) (i : StepInput) : M Unit :=
     if sha i.descriptor ≠ GoogleSql.Analyzer.pinned.descriptorSha256 then
       stopFailed "the descriptor set handed over does not have the pinned digest"
     else
-      match Descriptors.ofFileDescriptorSet i.descriptor with
+      match Descriptors.checked i.descriptor with
       | .error e => stopFailed ("the descriptor set cannot be read: " ++ e)
       | .ok ds =>
         if ds.syntaxKinds ≠ GoogleSql.Analyzer.pinnedKinds then
@@ -695,7 +696,7 @@ theorem checkBundle_order {sha : ByteArray → String} {i : StepInput} (h : chec
   · cases h
   split at h
   · rename_i he
-    refine ⟨ds, hd, fun t alone fs hm => ?_⟩
+    refine ⟨ds, (Descriptors.checked_says hd).1, fun t alone fs hm => ?_⟩
     rw [← he] at hm
     simp only [Descriptors.orderOf, List.mem_map] at hm
     obtain ⟨u, -, e⟩ := hm
@@ -713,7 +714,20 @@ theorem checkBundle_kinds {sha : ByteArray → String} {i : StepInput} (h : chec
     ∃ ds, Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ds.syntaxKinds = GoogleSql.Analyzer.pinnedKinds := by
   unfold checkBundle at h
   repeat' split at h
-  all_goals first | (cases h; done) | exact ⟨_, ‹_›, Decidable.of_not_not ‹_›⟩
+  all_goals first | (cases h; done) | exact ⟨_, (Descriptors.checked_says ‹_›).1, Classical.not_not.1 ‹_›⟩
+
+/-- 題名: 検査を通った記述子は、自分について述べることと、番号で読んだ型の表が合う
+
+The hand-written numbers of `descriptor.proto` are compared, in every run, with what the descriptor set of the analyzer says by its official names.
+
+変数:
+* `sha` — ハッシュの計算
+* `i` — 入力 -/
+theorem checkBundle_says {sha : ByteArray → String} {i : StepInput} (h : checkBundle sha i = .ok ()) :
+    ∃ ds, Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ds.SaysItself i.descriptor := by
+  unfold checkBundle at h
+  repeat' split at h
+  all_goals first | (cases h; done) | exact ⟨_, Descriptors.checked_says ‹_›⟩
 
 /-- 意味: 宣言 `ages`（行が期限で消えるテーブルだけの並び）によるテーブル `t` の期限。`t` そのものの宣言が 1 つだけ当たれば、その期限。`t` を含む
 ワイルドカードテーブルの宣言が当たるときと、いくつも当たるときは、どの行も消えうる。どれも当たらなければ、消えない。
@@ -752,6 +766,9 @@ theorem aged_same (ages : List Schema.Table) (t : Schema.Table) : (aged ages t).
   unfold aged; split
   · exact ⟨rfl, rfl, .inr rfl⟩
   · exact ⟨rfl, rfl, .inl rfl⟩
+
+theorem aged_external (ages : List Schema.Table) (t : Schema.Table) : (aged ages t).external = t.external := by
+  unfold aged; split <;> rfl
 
 /-- 題名: 行が期限で消えると宣言されたテーブルを名前で含むか、それに含まれるテーブルは、宣言に期限が無くても、どの行も消えうるものとして扱う
 

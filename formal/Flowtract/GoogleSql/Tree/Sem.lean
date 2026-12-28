@@ -596,6 +596,10 @@ def Partitioned (o : Asn) (by_ : List (Col × Bool)) (is : List OrderItem) (l : 
   (∀ p ∈ parts, p ≠ [] ∧ (∀ a ∈ p, ∀ b ∈ p, key a = key b) ∧ Arranged o is p p) ∧
   parts.Pairwise fun p q => ∀ a ∈ p, ∀ b ∈ q, key a ≠ key b
 
+/-- 意味: 窓関数の引数の式。 -/
+def Win.args : Win → List Expr
+  | .mk _ _ as _ _ _ => as
+
 /-- The functions of a group, each with its partition and order. -/
 def WinGroup.flat : WinGroup → List (List (Col × Bool) × List OrderItem × Col × Win)
   | .mk p is fs => fs.map fun f => (p.getD [], is.getD [], f)

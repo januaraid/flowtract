@@ -142,20 +142,20 @@ theorem createOf_creates {s : Scope} {c : RawTable} {r : List Command × Scope} 
         ∃ x ∈ l ++ d :: l', ∃ m t, x.creates = some (pathName path, m, t) ∧ createMode mode = .ok m := fun h => ⟨_, List.mem_append_right _ (.head _), _, _, h, hmode⟩
     refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
     refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
-    refine yields_bind fun _ _ => yields_bind fun written1 _ => ?_
+    refine yields_bind fun _ _ => yields_bind fun _ _ => yields_bind fun written1 _ => ?_
     refine yields_ite (fun _ => yields_bind nofun) fun _ => ?_
     split
     · exact yields_bind nofun
     split
     · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => ?_
       split
-      · exact yields_ite (fun _ => nofun) fun _ => yields_bind fun y _ => yields_bind fun u _ => yields_ok (one rfl)
+      · exact yields_ite (fun _ => nofun) fun _ => yields_bind fun y _ => yields_bind fun u _ => yields_ok (one (l := []) rfl)
       · nofun
     · refine yields_bind fun y _ => yields_bind fun u _ => ?_
       split
-      · exact yields_ok (one rfl)
-      · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => yields_ok (one rfl)) fun _ => ?_
-        exact yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => yields_ok (one rfl)
+      · exact yields_ok (one (l := []) rfl)
+      · refine yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => yields_ok (one (l := []) rfl)) fun _ => ?_
+        exact yields_ite (fun _ => nofun) fun _ => yields_ite (fun _ => nofun) fun _ => yields_ok (one (l := []) rfl)
   exact key r h
 
 /-- CREATE VIEW IF NOT EXISTS is not read. -/

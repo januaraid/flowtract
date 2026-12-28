@@ -1,4 +1,5 @@
-import Flowtract.GoogleSql.Tree.GroupingTotal
+import Flowtract.GoogleSql.Tree.GroupingMean
+import Flowtract.GoogleSql.Tree.KeyedSet
 import Flowtract.Translate.Faithful
 import Flowtract.GoogleSql.Tree.Script.Runs
 import Flowtract.GoogleSql.Tree.Script.Listed
@@ -85,7 +86,7 @@ inductive Sends (desk : String → Desk) (ages tables : List Schema.Table) (move
 inductive Ran (desk : String → Desk) (ages tables : List Schema.Table) (moved : List String) (n : RawNode) (b : GoogleSql.Core.Branch) : Script → List GoogleSql.Tree.Command → Prop
   | script {w cs s} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s → Ran desk ages tables moved n b w (w.commands (desk w.path) s cs)
   | operation {texts cs s ws} : n.kind = .operation → n.incremental = none → jobsOf n [] .create = .ok texts → Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs s →
-      Ran desk ages tables moved n b (operationScript n (startOf n moved tables) ws texts) (operationCommands ages n tables s.fading ((operationScript n (startOf n moved tables) ws texts).all s cs))
+      Ran desk ages tables moved n b (operationScript n (startOf n moved tables) ws texts cs) (operationCommands ages n tables s.fading ((operationScript n (startOf n moved tables) ws texts cs).all s cs))
 
 /-- 題名: ノードが送るとした文の並びは、どれも、そのノードの実行するスクリプトのものである -/
 theorem Sends.ran {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {n : RawNode} {source : GoogleSql.Tree.Stage} {b : GoogleSql.Core.Branch} {start outs all ms}
@@ -104,6 +105,9 @@ theorem shown_makes {desk : String → Desk} {tables : List Schema.Table} {n : R
     rw [hs] at hp
     refine ⟨hk, _, _, _, o, ht, hj, hs, by simpa using hp, fun e => hv ?_⟩
     simp [GoogleSql.Tree.Scope.viewNames, hs, e]
+
+/-- 意味: スクリプト `w` を、ノード `n` が、どれかの場合に実行すること。何を送るかは `Ran` が、渡された変換の送る並びであることは `Sends.ran` が述べる。 -/
+def Runs (desk : String → Desk) (tables : List Schema.Table) (n : RawNode) (w : Script) : Prop := ∃ ages moved b all, Ran desk ages tables moved n b w all
 
 /-! ## The premises of the comparison -/
 
@@ -172,6 +176,47 @@ theorem case_totals (d : Delivered) (cs : List ContractDecl) (p : String → Goo
   · exact key "$greater" (by decide +kernel) h
   · exact key "rand" (by decide +kernel) h
   · exact key "$less" (by decide +kernel) h
+
+/-- 題名: 組を表す文字列でまとめる書き方に使う関数は、変換のどの場合にも、外部の処理として宣言されていない
+
+The two functions the reader adds for a grouping of equal values that differ have a semantics, and no contract answers a function that has one (`known_no_contract`).
+
+変数:
+* `d` — 渡された変換
+* `cs` — 契約の一覧
+* `p` — 場合 -/
+theorem case_keys (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) : (d.caseDecls cs p).KeysOwn := by
+  intro n hn
+  refine (known_no_contract [] cs (f := GoogleSql.Tree.addedFn n) ?_ :)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
+  rcases hn with rfl | rfl <;> decide +kernel
+
+/-- 題名: INTERSECT と EXCEPT の DISTINCT の書き方に使う関数は、変換のどの場合にも、外部の処理として宣言されていない
+
+変数:
+* `d` — 渡された変換
+* `cs` — 契約の一覧
+* `p` — 場合 -/
+theorem case_flags (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) : (d.caseDecls cs p).FlagsOwn := by
+  intro kind
+  refine List.all_eq_true.2 fun e he => decide_eq_true fun h => ?_
+  have he : e ∈ externs cs := he
+  have key : ∀ s, GoogleSql.Tree.hasMeaning ("GoogleSQL:" ++ s) ≠ false → e.name ≠ "GoogleSQL:" ++ s := fun s hu hs => absurd (hs ▸ (externs_not_builtin cs e he s hs).2) hu
+  unfold GoogleSql.Tree.sourceFn at h
+  split at h
+  · exact key "logical_or" (by decide +kernel) h
+  · exact key "logical_and" (by decide +kernel) h
+
+/-- 題名: PIVOT の集約の書き方に使う比較の関数は、変換のどの場合にも、外部の処理として宣言されていない
+
+変数:
+* `d` — 渡された変換
+* `cs` — 契約の一覧
+* `p` — 場合 -/
+theorem case_marks (d : Delivered) (cs : List ContractDecl) (p : String → GoogleSql.Core.Branch) :
+    GoogleSql.Tree.Extern.leaves (d.caseDecls cs p).externs (GoogleSql.Tree.builtin "$is_not_distinct_from") = true := by
+  refine List.all_eq_true.2 fun e he => decide_eq_true fun h => ?_
+  exact absurd (h ▸ (externs_not_builtin cs e he "$is_not_distinct_from" h).2) (by decide +kernel)
 
 theorem startNames_types (moved deps : List String) : (startNames moved deps).types = [] := rfl
 

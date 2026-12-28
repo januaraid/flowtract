@@ -1,5 +1,6 @@
 import Flowtract.Adapter.Written
 import Flowtract.Translate.Contracts
+import Flowtract.Translate.Scripts
 
 /-!
 # Flowtract.Translate.ContractsWritten — different declarations of contracts are never written as the same document
@@ -144,14 +145,14 @@ private theorem effect_inj {a b : Option OutsideEffect} (h : effectJson a = effe
   | some a => cases b with
     | none => simp [effectJson] at h
     | some b =>
-      obtain ⟨s, r, g⟩ := a
-      obtain ⟨t, q, k⟩ := b
+      obtain ⟨s, r, g, n⟩ := a
+      obtain ⟨t, q, k, m⟩ := b
       simp only [effectJson, Json.obj.injEq, List.cons.injEq, Prod.mk.injEq, true_and, and_true, Json.str.injEq, Json.arr.injEq, Json.bool.injEq] at h
-      obtain ⟨h1, h2, h3, h4, h5⟩ := h
+      obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
       have hg : g = k := by
         cases g <;> cases k <;> simp only [Gives.table?, Gives.makes, Option.map_none, Option.map_some, Option.getD_none, Option.getD_some, reduceCtorEq, Json.str.injEq] at h3 h4 h5 <;>
           first | rfl | rw [h3] | rw [nat_inj h5]
-      rw [h1, map_inj (fun _ _ => str_inj) h2, hg]
+      rw [h1, map_inj (fun _ _ => str_inj) h2, hg, map_inj (fun a b h => by simpa [Prod.ext_iff] using h) h6]
 
 private theorem fixed_inj (a b : Fixed) (h : fixedJson a = fixedJson b) : a = b := by
   obtain ⟨i, f, v⟩ := a
@@ -228,8 +229,9 @@ private theorem decl_counts (c : ContractDecl) : Json.Counts c.toJson := by
   · cases effect with
     | none => trivial
     | some e =>
-      obtain ⟨s, r, g⟩ := e
-      cases g <;> exact ⟨⟨trivial, items_counts (f := Json.str) (fun _ => trivial) _, by first | trivial | exact num _, trivial, by first | trivial | exact num _, trivial⟩, trivial⟩
+      obtain ⟨s, r, g, n⟩ := e
+      cases g <;> exact ⟨⟨trivial, items_counts (f := Json.str) (fun _ => trivial) _, by first | trivial | exact num _, trivial, by first | trivial | exact num _,
+        items_counts (f := fun x : String × String => Json.obj [("table", .str x.1), ("column", .str x.2)]) (fun _ => ⟨trivial, trivial, trivial⟩) _, trivial⟩, trivial⟩
 
 /-- 題名: 契約の宣言を書いた文書の文字列が同じなら、宣言のデータは、個数も順序も内容も同じである
 
@@ -254,5 +256,23 @@ theorem contracts_text_injective {cs ds : List ContractDecl} (h : (contractsJson
         simp only [List.map_cons, List.cons.injEq] at h ⊢
         exact ⟨by rw [← ContractDecl.toJson_injective h.1], ih h.2⟩
   exact go h
+
+/-! ## The example contracts are contracts that are accepted -/
+
+/-- 意味: 効果を述べる契約 `c` の処理を引数 `args` で呼ぶ文が、契約の関数の呼び出しに書き直せて、結果の行き先の引数も在ること。テーブルの列は、`inputs` と `ignores` の挙げるものとする。効果を述べない契約では、調べることが無い。 -/
+def ContractDecl.callable (c : ContractDecl) (args : List String) : Bool := match c.served?, c.effect with
+  | some s, some e =>
+    let tables := (c.readParts e).map fun x => ({ table := x.1, columns := (x.2 ++ ignoredOf e x.1).map fun n => { name := n, type := .int64 } } : Schema.Table)
+    (s.call "example" args) matches .ok _ && (unsaid? tables { target := "p.d.t" } c).isNone && (match e.gives with | .result i => i < args.length | _ => true)
+  | _, _ => true
+
+/-- 意味: 例の処理の引数。手続き `p.d.load(day, n)` は `n` に行の数を返し、`p.d.log()` には引数が無い。 -/
+def exampleArguments (c : ContractDecl) : List String := if c.effect.any (·.statement == "p.d.load") then ["day", "n"] else []
+
+-- No example is one that the conversion refuses for its form, with and without `same`
+#guard (refusals exampleContracts).isEmpty && exampleContracts.all fun c => c.callable (exampleArguments c) && (c.effect.isNone || { c with same := some ⟨.run, none⟩ }.callable (exampleArguments c))
+-- The check can fail: arguments behind the columns of a table that is read, and `same` over a table whose columns are not known
+#guard (exampleContracts.filter (·.callee.fn == "p.d.after_load")).all fun c =>
+  !{ c with form := .table [.int64, .date, .int64] [("id", .int64)] }.callable (exampleArguments c) && (unsaid? [] { target := "p.d.t" } { c with same := some ⟨.run, none⟩ }).isSome
 
 end Flowtract.Translate

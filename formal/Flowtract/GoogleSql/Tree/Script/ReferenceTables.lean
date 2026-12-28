@@ -22,7 +22,7 @@ def Asks.within (rd : String → Prop) : Asks where
   call _ _ _ := True
   cast _ _ _ := True
   agg _ _ := True
-  win _ _ _ _ := True
+  win _ _ _ _ _ := True
   tvf _ _ _ _ := True
   table := rd
 
@@ -33,9 +33,9 @@ theorem Meaning.Follows.refl (rd : String → Prop) (M : Meaning) : M.Follows (.
   inside _ _ _ _ _ h := ⟨h, trivial⟩
   cast _ _ _ _ _ _ h := h
   agg _ _ _ _ _ h := h
-  win _ _ _ _ _ _ h := h
-  pos _ _ _ _ _ _ _ h := h
-  framed _ _ _ _ _ _ h := h
+  win _ _ _ _ _ _ _ h := h
+  pos _ _ _ _ _ _ _ _ _ h := h
+  framed _ _ _ _ _ _ _ h := h
   tvf _ _ _ _ _ _ _ _ h := h
 
 namespace Reference

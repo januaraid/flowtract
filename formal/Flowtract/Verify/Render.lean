@@ -1509,7 +1509,7 @@ def premiseJson : OutsidePremise → Json
       ("columns", .arr (t.columns.map Schema.Column.toJson)),
       ("text", .str (Translate.inputSchemaStatement t))]
 
-/-- 意味: 報告に書く、外部で確認する前提 1 件。報告の前提と入力テーブルのスキーマ、1 つの文が何度も参照する入力テーブルの行がその文の間は変わらないこと、SQL が BigQuery で有効で
+/-- 意味: 報告に書く、外部で確認する前提 1 件。報告の前提と入力テーブルのスキーマ、1 つの文が何度も読みうる入力テーブルの行がその文の間は変わらないこと、SQL が BigQuery で有効で
 あること、閉包が呼ぶ外部の処理の契約、Flowtract が生成した実行環境の容量と実行の時点の前提とそのもとになったノード、
 読み取りの前提の文。 -/
 inductive PrintedPremise where
@@ -1527,9 +1527,9 @@ inductive PrintedPremise where
 def generatedPremises (T : Translate.Delivered) : List PrintedPremise :=
   T.premises.map (fun p => .environment p.1 p.2) ++ if T.clockNodes.isEmpty then [] else [.clock T.clockNodes]
 
-/-- That an input keeps its rows during a statement: a premise only of the inputs that one statement refers to more than once.
+/-- That an input keeps its rows during a statement: a premise of the inputs that one statement may read more than once (`Delivered.repeated`).
 
-意味: 1 つの文が 2 度以上参照する入力の行が、その文の中で同じであるという前提。そのような入力が無ければ、無い。文と文の間に入力が変わることは、モデルに含まれる。 -/
+意味: 1 つの文が何度も読みうる入力の行が、その文の中で同じであるという前提。そのような入力が無ければ、無い。文と文の間に入力が変わることは、モデルに含まれる。 -/
 def inputsUnchangedOf (i : Input) : List PrintedPremise :=
   if i.translation.repeated.isEmpty then [] else [.inputsUnchanged i.translation.repeated]
 
@@ -1553,7 +1553,7 @@ processing the closure calls, the premises on the execution environment, and the
 def printedPremises (i : Input) (r : Report) : List PrintedPremise :=
   (r.outsidePremises ++ (i.translation.inputs ++ i.unread).map OutsidePremise.inputSchema).map PrintedPremise.premise ++ (inputsUnchangedOf i ++ rowsVisibleOf i.translation) ++
     [.sqlValidity] ++ i.translation.contracts.map (.contract i.contractsTerm i.translation.reader) ++
-    generatedPremises i.translation ++ (i.translation.readingPremises.filter fun t => !(saidByKind r).contains t).map (fun t => PrintedPremise.reading t (i.translation.concerning t)) ++
+    generatedPremises i.translation ++ (i.translation.toldPremises.filter fun t => !(saidByKind r).contains t).map (fun t => PrintedPremise.reading t (i.translation.concerning t)) ++
     i.translation.statementPremises.map (fun p => .statementSuccess p.1 p.2)
 
 def PrintedPremise.toJson : PrintedPremise → Json
@@ -2747,7 +2747,7 @@ def contractLean (c : ContractDecl) : String :=
     (match c.effect with
       | none => ""
       | some e => ",\n      effect := some ⟨" ++ leanStr e.statement ++ ", " ++ (match e.reads with | [] => "[]" | ts => "[" ++ ", ".intercalate (ts.map leanStr) ++ "]") ++ ", " ++
-          (match e.gives with | .table t => ".table " ++ leanStr t | .newTable t => ".newTable " ++ leanStr t | .result i => ".result " ++ toString i | .nothing => ".nothing") ++ "⟩") ++ (if c.made then ", made := true" else "") ++ " }"
+          (match e.gives with | .table t => ".table " ++ leanStr t | .newTable t => ".newTable " ++ leanStr t | .result i => ".result " ++ toString i | .nothing => ".nothing") ++ ", [" ++ ", ".intercalate (e.ignores.map fun x => "(" ++ leanStr x.1 ++ ", " ++ leanStr x.2 ++ ")") ++ "]⟩") ++ (if c.made then ", made := true" else "") ++ " }"
 
 /-- 意味: 複数の文が読む入力の名前と、その読み取りの名前の一覧を、Lean のソースにしたもの。無ければ空文字列。 -/
 def amongLean (ms : List (String × List String)) : String :=

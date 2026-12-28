@@ -24,7 +24,7 @@ theorem inputSchema_listed (i : Input) (r : Report) (t : Schema.Table)
   simp only [reportItems, printedPremises, List.map_append, List.mem_append, List.mem_map] at h ⊢
   simp [h]
 
-/-- 題名: 1 つの文が 2 度以上参照する外部の入力があれば、検証の報告は、その行が文の中で変わらないことを、入力の名前とともに、外部で確認する前提として挙げる
+/-- 題名: 1 つの文が何度も読みうる外部の入力があれば、検証の報告は、その行が文の中で変わらないことを、入力の名前とともに、外部で確認する前提として挙げる
 
 文と文の間に入力の行が変わることは、モデルに含まれるので、前提ではない（`Translate.Delivered.Separate.covers`）。
 
@@ -76,7 +76,7 @@ theorem declared_listed (i : Input) (r : Report) : ∃ l, itemsJson i r .outside
   · simp only [reportItems, printedPremises, List.mem_map, List.mem_append]
     exact ⟨_, .inr ⟨p, hp, rfl⟩, rfl⟩
 
-/-- 題名: 検証の報告は、読み取りの前提の文をどれも挙げ、閉包の外からの干渉と標準の文についての前提は、種類の付いた 1 件だけにする
+/-- 題名: 検証の報告は、読み取りの前提の文をどれも挙げ（既定のタイムゾーンについての弱い方の文は、強い方があれば挙げない）、閉包の外からの干渉と標準の文についての前提は、種類の付いた 1 件だけにする
 
 **Every premise of the reading is printed, and none of the two that have a kind of their own a second time.** Both output forms print this list.
 
@@ -87,9 +87,10 @@ theorem declared_listed (i : Input) (r : Report) : ∃ l, itemsJson i r .outside
 * `ns` — その前提が当たるノード
 * `x` — 報告に書く前提 1 件 -/
 theorem reading_listed (i : Input) (r : Report) :
-    (∀ t ∈ i.translation.readingPremises, ∃ x ∈ printedPremises i r, x.toJson.getStr? "text" = some t) ∧
+    (∀ t ∈ i.translation.toldPremises, ∃ x ∈ printedPremises i r, x.toJson.getStr? "text" = some t) ∧
+      (∀ t ∈ i.translation.readingPremises, t ∈ i.translation.toldPremises ∨ t = GoogleSql.Tree.stampPremise ∧ GoogleSql.Tree.zonePremise ∈ i.translation.toldPremises) ∧
       ∀ t ∈ saidByKind r, ∀ ns, PrintedPremise.reading t ns ∉ printedPremises i r := by
-  constructor
+  refine ⟨?_, fun _ => i.translation.toldPremises_all, ?_⟩
   · intro t ht
     by_cases hk : t ∈ saidByKind r
     · obtain ⟨p, hp, e⟩ := List.mem_filterMap.1 hk

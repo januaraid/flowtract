@@ -15,7 +15,8 @@ open Flowtract.GoogleSql (TableKey)
 
 題名: 渡された変換で、最初の文の前にキーを確かめると数えたどのノードも、どの場合にも、送る文の並びの初めで、そのキーを確かめる
 
-ノードの種類によらない。操作でも、テーブルでも、増分更新のどの場合でも同じである。確認より前には、ほかの確認と、期限で消えうる行を除く DELETE しか無いので（`Begins`）、どの文が行を読むよりも先である。実行がそこを越えて進むなら、行はキーを守っている（`ReadsMeanwhile`）。
+ノードの種類によらない。操作でも、テーブルでも、増分更新のどの場合でも同じである。確認より前には、ほかの確認と、期限で消えうる行を除く DELETE しか無いので（`Leads`、`Leads.begins`）、どの文が行を読むよりも先である。
+確認が欠けていてもよいとする行も、`Leads` が決める。期限で消えうる行だけである。実行がそこを越えて進むなら、行はキーを守っている（`ReadsMeanwhile`）。
 
 述べていないこと: キーが、宣言されたもののすべてであること。確かめると数えない（`Done.asksFirst` の成り立たない）キーについては、`step_keys_read` が、ほかの確認があるか、変換を断ることを述べる。仮定することは `Expiring` に挙げる。
 
@@ -30,7 +31,7 @@ theorem step_keys_asked {sha : ByteArray → String} {i : StepInput} {format : C
         (∃ w, Sends (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables (movedBefore (d.trees.before n.name)) e.raw n.source b w) ∧
         ∀ w, Sends (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables (movedBefore (d.trees.before n.name)) e.raw n.source b w →
           ∃ start outs all ms v, w = .script start outs all ms ∧ Ran (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables (movedBefore (d.trees.before n.name)) e.raw b v all ∧
-            AsksKey v t k ∧ Begins v.first all ∧ ∀ p, ReadsMeanwhile (d.caseDecls f.contracts p) v t k := by
+            AsksKey v t k ∧ Leads (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) i.ages e.tables e.raw v all ∧ ∀ p, ReadsMeanwhile (d.caseDecls f.contracts p) v t k := by
   obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
   obtain ⟨inv, rep, -, -, hr, hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hf.delivered)
   cases hf.report.symm.trans hr
@@ -55,8 +56,10 @@ theorem step_keys_asked {sha : ByteArray → String} {i : StepInput} {format : C
   rw [← e2, ← hbefore] at ho
   have ha' : agesOf f.declared = i.ages := hf.ages.1
   simp only [Done.asksFirst, Bool.and_eq_true, Bool.not_eq_true', List.contains_iff_mem, Option.all_eq_true, List.any_eq_true, beq_iff_eq] at ha
-  obtain ⟨⟨hf1, hv⟩, hp⟩ := ha
+  obtain ⟨⟨hut0, hv⟩, hp⟩ := ha
+  have hf1 := (List.mem_filter.1 hut0).1
   have hk := Done.firstKeys_raw hf1
+  have hut : (t, k) ∈ untouched e.commands e.raw.readKeys := List.mem_filter.2 ⟨hk, (List.mem_filter.1 hut0).2⟩
   have keyed : e.raw.kind.computed = false := Bool.eq_false_iff.2 fun hc => by
     rw [Adapter.read_entries hrec m1 hc] at hk; cases hk
   have some : queryOnly e.raw = false := Bool.eq_false_iff.2 fun hq => by
@@ -95,8 +98,8 @@ theorem step_keys_asked {sha : ByteArray → String} {i : StepInput} {format : C
       cases this
   | script | operation =>
     obtain ⟨v, hr⟩ := hs.ran
-    obtain ⟨-, -, h3, -⟩ := ran_first (Adapter.known_entries hrec m1) hr
-    have both := fun p => ran_reads (D := d.caseDecls f.contracts p) (cs := f.contracts) rfl hr hk hv fun r hr => (hp r hr).2
+    obtain ⟨-, -, -, h3, -⟩ := ran_first (Adapter.known_entries hrec m1) hr
+    have both := fun p => ran_reads (D := d.caseDecls f.contracts p) (cs := f.contracts) rfl hr hk (left_alone (hd.free e he some).1 hut) hv fun r hr => (hp r hr).2
     exact ⟨_, _, _, _, v, rfl, hr, (both fun _ => ⟨false, false⟩).1, h3, fun p => (both p).2⟩
 
 end Flowtract.Translate
