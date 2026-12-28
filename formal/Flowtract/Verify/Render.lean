@@ -2733,6 +2733,8 @@ def contractLean (c : ContractDecl) : String :=
           (match x.columns with
             | some l => "some " ++ list (l.map toString)
             | none => "none") ++ "⟩") ++
+    (if c.fixed = [] then "" else ",\n      fixed := " ++ list (c.fixed.map fun x => "⟨" ++ toString x.arg ++ ", " ++ leanStr x.field ++ ", " ++
+      (match x.value with | .bool b => ".bool " ++ toString b | .int i => ".int (" ++ toString i ++ ")" | .text s => ".text " ++ leanStr s) ++ "⟩")) ++
     ",\n      digest := " ++ leanStr c.digest ++
     (match c.effect with
       | none => ""

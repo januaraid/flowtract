@@ -298,7 +298,7 @@ an addition of its own (`bridge/bridge.cc`; the official source is not patched f
   the request is refused (status 2).
 
 A request that declares nothing of this kind is answered as before: the 63 requests of the self-test give the
-same bytes with the module before and after the addition (Node, one machine).
+same bytes with the module before and after the first form of the addition (Node, one machine).
 
 ## Descriptor set
 

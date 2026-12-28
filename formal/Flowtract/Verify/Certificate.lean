@@ -598,15 +598,25 @@ theorem effectTree_inj (a b : OutsideEffect) : effectTree a = effectTree b ↔ a
   obtain ⟨_, _, x⟩ := a; obtain ⟨_, _, y⟩ := b
   cases x <;> cases y <;> simp [effectTree, Tree.ofList_inj (f := Tree.str) (by simp)]
 
+def fixedTree (x : Fixed) : Tree :=
+  .node [.nat x.arg, .str x.field, match x.value with
+    | .bool b => .node [.nat 0, Tree.ofBool b]
+    | .int i => .node [.nat 1, Tree.ofInt i]
+    | .text s => .node [.nat 2, .str s]]
+
+theorem fixedTree_inj (a b : Fixed) : fixedTree a = fixedTree b ↔ a = b := by
+  obtain ⟨_, _, x⟩ := a; obtain ⟨_, _, y⟩ := b
+  cases x <;> cases y <;> simp [fixedTree, Tree.ofBool_inj, Tree.ofInt_inj]
+
 /-- 意味: 契約のうち値として読み取れる部分の木。契約の全体の識別値も入る。 -/
 def contractTree (c : ContractDecl) : Tree :=
   .node [.nat c.index, calleeTree c.callee, formTree c.form, Tree.ofList Tree.str c.inputs, Tree.ofOption placementTree c.placement,
     Tree.ofList sqlTypeTree c.consts, Tree.ofList Tree.str c.options,
-    .nat c.rows.min, limitTree c.rows.max, Tree.ofOption sameTree c.same, .str c.digest, Tree.ofOption effectTree c.effect]
+    .nat c.rows.min, limitTree c.rows.max, Tree.ofOption sameTree c.same, .str c.digest, Tree.ofOption effectTree c.effect, Tree.ofList fixedTree c.fixed]
 
 theorem contractTree_inj (a b : ContractDecl) : contractTree a = contractTree b ↔ a = b := by
-  obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _⟩ := b
-  simp [contractTree, Tree.ofOption_inj effectTree_inj, calleeTree_inj, formTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj sqlTypeTree_inj,
+  obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _, _⟩ := a; obtain ⟨_, _, _, _, _, _, _, ⟨_, _⟩, _, _, _, _⟩ := b
+  simp [contractTree, Tree.ofOption_inj effectTree_inj, Tree.ofList_inj fixedTree_inj, calleeTree_inj, formTree_inj, Tree.ofList_inj (f := Tree.str) (by simp), Tree.ofList_inj sqlTypeTree_inj,
     limitTree_inj, Tree.ofOption_inj sameTree_inj, Tree.ofOption_inj placementTree_inj, and_assoc]
 
 /-! ## The declared schemas -/

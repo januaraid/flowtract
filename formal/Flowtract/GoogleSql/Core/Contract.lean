@@ -257,6 +257,41 @@ structure OutsideEffect where
   gives : Gives
   deriving DecidableEq, Repr
 
+/-- 意味: 契約が定数の引数に述べる値。真偽、整数、文字列のどれか。 -/
+inductive FixedValue where
+  | bool (b : Bool)
+  | int (i : Int)
+  | text (s : String)
+  deriving DecidableEq, Repr
+
+/-- 意味: 契約が述べる、定数の引数 1 つの値。
+
+* `arg` — `Contract.consts` の中での位置（先頭が 0）
+* `field` — 引数が STRUCT のときの、項目の名前。引数そのものの値なら、空文字列
+* `value` — 値
+
+例: `top_k => 5` は、`top_k` が 2 番目の定数の引数なら `⟨1, "", .int 5⟩`。`STRUCT(TRUE AS flatten_json_output)` は `⟨0, "flatten_json_output", .bool true⟩`。 -/
+structure Fixed where
+  arg : Nat
+  field : String := ""
+  value : FixedValue
+  deriving DecidableEq, Repr
+
+def FixedValue.is : FixedValue → Value → Bool
+  | .bool b, some (.bool a) => a = b
+  | .int i, some (.int a) => a = i
+  | .text s, some (.str a) => a = s
+  | _, _ => false
+
+/-- 意味: 型が `ts` である定数の引数の値 `vs` が、`x` の述べる値を持つこと。STRUCT の項目の名前は、大文字と小文字を区別しない。NULL は、どの値でもない。 -/
+def Fixed.met (x : Fixed) (ts : List SqlType) (vs : Row) : Bool :=
+  if x.field = "" then vs[x.arg]?.any x.value.is
+  else match ts[x.arg]?, vs[x.arg]? with
+    | some (.struct fs), some (some (.struct ws)) =>
+      let here := (fs.zip ws).filter fun p => p.1.1.toLower = x.field.toLower
+      !here.isEmpty && here.all fun p => x.value.is p.2
+    | _, _ => false
+
 /-- **A contract**: what a project declares about an external call. Only the types are
 required. Every other clause has a default that says nothing.
 
@@ -273,6 +308,8 @@ required. Every other clause has a default that says nothing.
   列を並べるときに使う。
 * `options` — 表関数の、定数の引数の名前。`consts` と同じ順に並べる。`top_k => 5` のように名前を付けて渡す引数がある関数で書く。名前の無い引数は、
   空文字列にする。変換は、ちょうどこれらの引数を渡す呼び出しだけに契約を使う。表関数でない関数では、引数の名前を `inputs` に書く。
+* `fixed` — 表関数の、定数の引数の値のうち、契約が前提とするもの。結果の列や行数を決める値（`flatten_json_output`、`top_k`）は、ここに書く。変換は、
+  これらの値をそのまま渡す呼び出しだけに契約を使う。
 * `rows` — 表関数の、1 回の呼び出しが返す行数の範囲。
 * `same` — 引数が同じなら結果も同じこと。書かなければ、同じ引数でも結果は変わりうる。
 * `allows` — 引数に対して返りうる結果。書かなければ、型の合うどんな値も（NULL も）返りうる。
@@ -283,6 +320,7 @@ structure Contract where
   form : Form
   consts : List SqlType := []
   options : List String := []
+  fixed : List Fixed := []
   inputs : List String := []
   placement : Option Placement := none
   rows : RowCount := {}
@@ -296,6 +334,9 @@ namespace Contract
 /-- 意味: 変換が、行ごとの表関数の新しい列を並べる位置。契約が述べていなければ、入力の列の後とする。そのときは、文がこの順序に依らないことを、
 変換が別に確かめる。 -/
 def place (c : Contract) : Placement := c.placement.getD .after
+
+/-- 意味: 定数の引数の値 `vs` が、契約の述べる値のすべてを持つこと。 -/
+def meets (c : Contract) (vs : Row) : Bool := c.fixed.all (·.met c.consts vs)
 
 /-- The arguments have the declared types. The analyzer resolves the call; that the
 declaration agrees with it is checked by the product.
