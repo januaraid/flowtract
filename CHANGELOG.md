@@ -46,6 +46,9 @@ Verify the targets concerned again, and write the proofs over such variables aga
   `f(a STRING, b STRING)` was changed to `f(b STRING, a STRING)` with the same code, the contract of the earlier function went on being used. The `variant`
   has a line `parameter <name>` for every parameter now (`docs/translate-guide.md` chapter 5). A contract in the earlier form is not used; the refusal (4) prints the
   form to write.
+- **Descriptions and policy tags of columns on a Dataform materialized view are refused (4).** Dataform sends them after it has made the view, and BigQuery refuses the call (`Schema update for
+  materialized views is not supported`), so that the action fails and what waits for it does not run. Until now this was listed for confirmation outside. Leave the columns out, or make the action a table.
+  A description or labels of the view itself stay accepted; that BigQuery accepts that call is listed for confirmation outside.
 - **Contracts for functions that the project itself makes have to be written anew.** Where a statement of the closure makes a function of a dataset whose body Flowtract does
   not read (JavaScript, Python, remote, a parameter of ANY TYPE, a query in the body, a table function), the `variant` of its contract states that statement
   (`docs/translate-guide.md` chapter 5). Without it, or with another statement, the refusal (4) prints the form to write.

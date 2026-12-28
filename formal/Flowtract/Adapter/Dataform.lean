@@ -850,9 +850,30 @@ def plainProblems (t : Json) : List (String × String) :=
     | "requirePartitionFilter", v => some ("bigquery.requirePartitionFilter is neither true nor false", v.render)
     | _, _ => none
 
+/-- 意味: 列の記述（`actionDescriptor.columns`）の一覧。 -/
+def describedColumns (t : Json) : List Json := (((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []
+
+/-- 意味: マテリアライズドビューの列の記述。ツールは、ビューを作った後に、列の説明とポリシータグをスキーマと一緒に送り、BigQuery はそれを断る。 -/
+def describedProblems (t : Json) : List (String × String) :=
+  if kindOf t = .materializedView ∧ describedColumns t ≠ [] then [Never.materializedColumns.on (toString (describedColumns t).length ++ " columns")] else []
+
 /-- 意味: テーブルに書かれた値から、ツールの送る文かジョブが、宣言と違うことをするか、失敗すると分かるものと、意味の分からない値。 -/
 def valueProblems (t : Json) : List (String × String) := clauseProblems t ++ unpartitionedOptions t ++ filterProblems t ++ labelProblems t ++ policyProblems t ++
-  (materializedProblems t ++ (doubledOptions t ++ plainProblems t) ++ placedProblems (writtenTexts t))
+  (materializedProblems t ++ (doubledOptions t ++ plainProblems t ++ describedProblems t) ++ placedProblems (writtenTexts t))
+
+/-- 題名: 断られないマテリアライズドビューには、列の記述が無い
+
+変数:
+* `t` — `tables` の要素。例: `materialized` が真の要素 -/
+theorem columns_fit {t : Json} (h : valueProblems t = []) (hk : kindOf t = .materializedView) : describedColumns t = [] := by
+  have h1 : describedProblems t = [] := by
+    simp only [valueProblems, List.append_eq_nil_iff] at h
+    exact h.2.1.2.2
+  unfold describedProblems at h1
+  split at h1
+  · cases h1
+  · rename_i e
+    exact Classical.byContradiction fun hn => e ⟨hk, hn⟩
 
 /-- 題名: 断られない論理ビューには、`partitionBy` も `clusterBy` も無く、断られないマテリアライズドビューには、分割の期限も、絞り込みの必須化も無い
 
@@ -1429,8 +1450,9 @@ def actionPremises (fields : List Field) (t : Json) : List (String × String) :=
 def materializedPremises (t : Json) : List (String × String) :=
   if kindOf t = .materializedView then
     [("materialized", "No object of another kind (a logical view, a table) exists under this name when the pipeline runs; whether BigQuery replaces it by a materialized view was not confirmed. BigQuery accepts the query for a materialized view.")] ++
-    if ((((t.get? "actionDescriptor").bind (·.get? "columns")).bind Json.items?).getD []).isEmpty then [] else
-      [("actionDescriptor.columns", "The descriptions of the columns are sent after the creation; that BigQuery accepts this for a materialized view was not confirmed.")]
+    -- The call carries the schema as it was read, also where no column is described.
+    if (((t.get? "actionDescriptor").bind (·.getStr? "description")).getD "" == "") && (((t.get? "actionDescriptor").bind (·.get? "bigqueryLabels")).getD (.obj [])).fields.isEmpty then [] else
+      [("actionDescriptor", "The description and the labels are sent after the creation, in one call with the unchanged schema of the view; BigQuery accepts this call for a materialized view.")]
   else []
 
 /-- 意味: テーブル一つの設定が伴う、外で確認する事実の一覧。 -/
