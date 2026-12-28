@@ -2518,10 +2518,10 @@ theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes
   have hcn : cl[k].name = raw.name := h1.trans hname.symm
   exact outputFault_layout (hfault cl[k] (List.getElem_mem hl)) (by rw [hcn]; exact hfind) c hc
 
-/-- 題名: 絞り込みを要求するテーブルを読むノードについての警告が、渡された変換に載らないのは、そのノードの文がそのテーブルを読むところが、どれも分割の列で絞っているか、どれも COPY か CLONE の元の読み取りであるときだけである。載る警告は、分割の列を名指す
+/-- 題名: 絞り込みを要求するテーブルを読むノードについての警告が、渡された変換に載らないのは、そのノードの文がそのテーブルを読むところが、どれも分割の列で絞っているか、どれも COPY か CLONE の元の読み取りであるときだけである。載る警告は、分割の列が分かれば、それを名指す
 
 どの問い合わせを絞っているとするかは、公式文書の「パーティションの列だけを参照する条件が、少なくとも 1 つ要る」という規則のうち、文書が例に挙げる形だけである。
-それ以外の形と、ビューの外側の条件は、絞っていると分からないので、警告が残る。COPY か CLONE の元の読み取りは、それらの文を読んだときに付ける別名で見分ける（`GoogleSql.Tree.copyAlias`）。
+それ以外の形と、ビューの外側の条件は、絞っていると分からないので、警告が残り、その文を名指す（`unsettledText`）。COPY か CLONE の元の読み取りは、それらの文を読んだときに付ける別名で見分ける（`GoogleSql.Tree.copyAlias`）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -2533,11 +2533,12 @@ theorem step_layout : ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes
 * `t` — 絞り込みを要求するテーブルの名前。例: `p.mart.events`
 * `r` — 成果物から読み取った、そのテーブルのノード
 * `n` — 変換したノード
-* `c` — 分割の列。例: `created_at` -/
+* `c` — 分割の列。例: `created_at`
+* `s` — 絞っていると分からない文を名指す句（`unsettledText`） -/
 theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.filterReader a t ∈ rep.reading.warnings →
     a ∈ d.nodes.map (·.name) → a ≠ t →
       Adapter.filterReader a t ∈ d.warnings ∨ ∃ r ∈ rep.reading.extraction.content.nodes, r.name = t ∧ ∃ c, r.filterOn = some c ∧
-        ({ Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" } ∈ d.warnings ∨
+        ((∃ s, { Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" ++ s } ∈ d.warnings) ∨
           ∃ n ∈ d.nodes, n.name = a ∧ (n.source.pruned t (some c) = true ∨ n.source.onlyCopies t = true)) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
   obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, hlen, -, -, -, -, hraw⟩ := run_assembled (step_done h)
@@ -2560,7 +2561,7 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
       have mem : ∀ x, w = { Adapter.filterReader a t with subject := x } → { Adapter.filterReader a t with subject := x } ∈ (assembled sha i f p cl).warnings := fun x e =>
         List.mem_append_left _ (List.mem_append_left _ (List.mem_filterMap.2 ⟨_, hw', by simp only [hu, Bool.false_eq_true, ite_false, hs, e, Option.map_some, placed]⟩))
       have e : w = Adapter.filterReader a t ∨ ∃ y ∈ p.done, y.raw.name = t ∧ ∃ c, y.raw.filterOn = some c ∧
-          w = { Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" } := by
+          ∃ s, w = { Adapter.filterReader a t with subject := (Adapter.filterReader a t).subject ++ " (partitioning column " ++ c ++ ")" ++ s } := by
         unfold filterSettled at hs
         split at hs
         · exact .inl (Option.some.inj hs).symm
@@ -2578,11 +2579,11 @@ theorem step_filter : ∃ rep, i.reading.report = some rep ∧ ∀ a t, Adapter.
               have h3 := congrArg Adapter.Warning.subject (h2.resolve_right fun q => ht q.2)
               simp only [Adapter.filterReader] at h3
               exact (String.append_right_inj _ |>.1 h3).symm
-            refine .inr ⟨y, List.mem_of_find?_eq_some hy, hname, c, hc, (Option.some.inj hs).symm.trans ?_⟩
-            simp only [columnText, hc, String.append_assoc]
-      rcases e with e | ⟨y, hym, hname, c, hc, e⟩
+            refine .inr ⟨y, List.mem_of_find?_eq_some hy, hname, c, hc, unsettledText p.done y (p.done.filter (·.raw.name == a)), (Option.some.inj hs).symm.trans ?_⟩
+            simp only [columnText, hc, String.append_assoc]; rfl
+      rcases e with e | ⟨y, hym, hname, c, hc, s, e⟩
       · exact .inl (mem _ e)
-      · exact .inr ⟨_, hraw y hym, hname, c, hc, .inl (mem _ e)⟩
+      · exact .inr ⟨_, hraw y hym, hname, c, hc, .inl ⟨s, mem _ e⟩⟩
     | none =>
       obtain ⟨y, hym, hy, ew, x, hx, hxa, hxn⟩ := filterSettled_none hs
       have eq : t = y.raw.name := by

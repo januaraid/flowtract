@@ -39,14 +39,17 @@ def Rel.grounds : Rel → List Ground
   | .join .full _ _ _ _ _ => [.states "query-syntax#full_join"]
   | .agg _ _ _ => [.states "query-syntax#group_by_clause", .states "data-types#groupable_data_types"]
   | .window _ _ _ _ _ => [.states "window-function-calls#def_over_clause", .states "window-function-calls#def_window_frame"]
-  | .unnest _ _ _ => [.states "query-syntax#unnest_operator", .states "query-syntax#unnest_and_nulls"]
+  | .unnest _ _ _ => [.states "query-syntax#unnest_operator", .states "query-syntax#unnest_and_nulls",
+      .states "query-syntax#correlated_join (the right item is computed again for each row of the left one; that the array is read once for a row, and not again for each element, is concluded from it)"]
   | .union _ _ => [.states "query-syntax#union"]
   | .distinct _ => [.states "query-syntax#select_distinct", .states "data-types#groupable_data_types"]
   | .limit _ _ _ => [.states "query-syntax#limit_and_offset_clause", .states "query-syntax#order_by_clause", .states "data-types#orderable_nulls"]
   | .apply .exists _ _ _ => [.states "subqueries#exists_subquery_concepts"]
   | .apply .scalar _ _ _ => [.states "subqueries#scalar_subquery_concepts (NULL for no row, an error for more than one)", .states "subqueries#evaluation_rules_subqueries"]
   -- what an external function gives is what its contract says
-  | .call _ _ _ _ | .rowwise _ _ _ _ _ | .table _ _ _ => [.conservative "whatever the declared contract permits, at every evaluation anew where the contract promises no equal results"]
+  | .rowwise _ _ _ _ _ => [.conservative "whatever the declared contract permits for one input row, at every evaluation anew where the contract promises no equal results",
+      .states "bigqueryml-syntax-predict#output (as many rows as the input table, with its columns; that a call reads its arguments once for a row, and not again for each row of the answer, is concluded from it, also for the other functions called so)"]
+  | .call _ _ _ _ | .table _ _ _ => [.conservative "whatever the declared contract permits, at every evaluation anew where the contract promises no equal results"]
   | .recur _ _ _ => [.states "query-syntax#recursive_cte", .states "query-syntax#recursive_keyword"]
 
 /-- 意味: どの演算にも、根拠が 1 つは書いてある。 -/
