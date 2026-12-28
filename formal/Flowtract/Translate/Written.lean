@@ -76,6 +76,7 @@ theorem step_operation_writes {sha : ByteArray → String} {i : StepInput} {form
   obtain ⟨raw, hr, e, snap, -, -, sql, tables, moved, -, hd, ho⟩ := hn n hm
   refine ⟨raw, hr, e, fun hq hk hu => ?_⟩
   generalize n.source = src at ho hu ⊢
+  obtain ⟨_, ho⟩ := ho
   cases ho with
   | query hc => rw [hq] at hc; cases hc
   | view _ hc => rw [hk] at hc; cases hc

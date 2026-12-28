@@ -9,9 +9,8 @@ An observation is finite and no proof; "once" is one statement. Nothing here is 
 
 **Statements that are passed over.** That a statement changes neither a row nor a column, nor what a later statement does, is no theorem: it is what the documentation of BigQuery says, and it is
 trusted. `RawAction.grounds`, `settingGround`, `keyGround`, `quietGround`, `grantGround` and `rolesGround` name the section for every kind that is passed over; the actions of ALTER go by the forms that
-are read, so that a new form does not compile without an entry. On 2026-12-28 the pages could not be opened from the place of work; what a search engine quoted from them was read instead. Where not even
-that was seen, the ground says "text not compared": only that the section exists was confirmed, from the inventory of the reference
-(`research/googlesql-full/inventory/data/doc-syntax.json`), and it has still to be compared with its text.
+are read, so that a new form does not compile without an entry. Read on the pages themselves on 2026-12-28 were the removal of NOT NULL, of a default, of a key and of an expiration, and the roles;
+of the others the text was read as a search engine quotes it.
 -/
 
 namespace Flowtract.GoogleSql.Tree.Script
@@ -91,22 +90,21 @@ def assumed : List String :=
 
 /-! ## Statements that are passed over -/
 
-/-- 意味: 節が在ることだけを確かめ、本文とは照らしていないという断り。 -/
-def uncompared : String := "; text not compared"
-
 /-- 意味: データ定義言語のページの、項目 `part` を根拠とする規則。 -/
 def ddlGround (rule part : String) : Grounded String := ⟨rule, [.states ("data-definition-language#" ++ part)], List.cons_ne_nil _ _⟩
 
 /-- 意味: 名前が `n` の設定を付ける文が、行にも列にも後の文にも関わらないとする根拠。読み飛ばさない設定には、無い。
 
-`partition_expiration_days` の根拠は、値が NULL のときの、期限を無くすことについてのものである。値のある期限は、行を消すので、モデルに入れる（`Scope.fades`）。 -/
+`partition_expiration_days` の根拠は、値が NULL のときの、テーブル自身の期限を無くすことについてのものである。値のある期限は、行を消すので、モデルに入れる（`Scope.fades`）。
+その後に、データセットの既定の期限が効くかどうかを、文書のこの箇所は述べない。行が古さで消えないことは、外部で確認する前提（`Adapter`）に残る。 -/
 def settingGround (n : String) : Option (Grounded String) :=
   match n with
   | "description" => some (ddlGround "a text that describes the table, the view or the column" "table_option_list (also view_option_list, ALTER COLUMN SET OPTIONS statement)")
   | "friendly_name" => some (ddlGround "the same as the property friendlyName of the table resource" "table_option_list (also view_option_list)")
   | "labels" => some (ddlGround "the same as the property labels of the table resource; setting it replaces the labels there are" "table_option_list (also view_option_list)")
   | "enable_change_history" => some (ddlGround "turns the change history of the table on or off; FALSE is the default, and TRUE has costs" "table_option_list")
-  | "partition_expiration_days" => some (ddlGround "NULL: the partitions of the table do not expire" ("table_option_list" ++ uncompared))
+  | "partition_expiration_days" => some ⟨"NULL clears the table's own expiration of partitions; whether a default of the dataset applies then is not said there",
+      [.states "managing-partitioned-tables#update_the_partition_expiration", .states "data-definition-language#ALTER TABLE SET OPTIONS statement (NULL clears the value of the option)"], List.cons_ne_nil _ _⟩
   | _ => none
 
 /-- 意味: 宣言されたキーを強制しないことの根拠。 -/
@@ -119,13 +117,13 @@ def keyGround (part : String) : Grounded String :=
 def _root_.Flowtract.GoogleSql.Tree.RawAction.grounds : RawAction → List (Option (Grounded String))
   | .options os | .columnOptions _ _ os => os.map fun o => settingGround o.2.1
   | .add .. | .drop .. | .rename .. | .retype .. => []
-  | .dropRequired .. => [some (ddlGround "removes the constraint NOT NULL from the column" ("ALTER COLUMN DROP NOT NULL statement" ++ uncompared))]
+  | .dropRequired .. => [some (ddlGround "removes the constraint NOT NULL from the column; an error if there is none" "ALTER COLUMN DROP NOT NULL statement")]
   | .setDefault .. => [some ⟨"a default that is set on a column affects only rows inserted later; the rows there are stay as they are", [.states "default-values"], List.cons_ne_nil _ _⟩]
-  | .dropDefault .. => [some (ddlGround "removes the default of the column" ("ALTER COLUMN DROP DEFAULT statement" ++ uncompared))]
+  | .dropDefault .. => [some (ddlGround "removes the default of the column, which is the same as setting it to NULL; an error if there is none. Later rows without a value get NULL (`Scope.alterOf`)" "ALTER COLUMN DROP DEFAULT statement")]
   | .addKey _ (.primary ..) _ => [some (keyGround "ALTER TABLE ADD PRIMARY KEY statement")]
   | .addKey _ (.foreign ..) _ => [some (keyGround "ALTER TABLE ADD FOREIGN KEY statement")]
-  | .dropKey _ none => [some (keyGround ("ALTER TABLE DROP PRIMARY KEY statement" ++ uncompared))]
-  | .dropKey _ (some _) => [some (keyGround ("ALTER TABLE DROP CONSTRAINT statement" ++ uncompared))]
+  | .dropKey _ none => [some (ddlGround "drops the primary key of the table" "ALTER TABLE DROP PRIMARY KEY statement")]
+  | .dropKey _ (some _) => [some (ddlGround "drops a constraint of the table, a foreign key for example" "ALTER TABLE DROP CONSTRAINT statement")]
 
 /-- 意味: IF EXISTS と書かれた ALTER TABLE が、対象の無いときに何もしないとする根拠。 -/
 def quietGround : Grounded String := ddlGround "with IF EXISTS the statement has no effect when the table does not exist" "ALTER TABLE SET OPTIONS statement"
@@ -133,9 +131,23 @@ def quietGround : Grounded String := ddlGround "with IF EXISTS the statement has
 /-- 意味: GRANT が、権限のほかに何も変えないとする根拠。 -/
 def grantGround : Grounded String := ⟨"grants roles to users on BigQuery resources (SCHEMA, TABLE, VIEW, EXTERNAL TABLE, PROJECT)", [.states "data-control-language#grant_statement"], List.cons_ne_nil _ _⟩
 
-/-- 意味: 与えてよい役割が、見える行と値を変える権限を含まないとする根拠。行のアクセス制御で絞られた行を見せる権限については、それを含む定義済みの役割が
-`roles/bigquery.filteredDataViewer` だけだという引用を見た。`sightPermissions` のほかの権限と、役割ごとの権限の表の全体は、見ていない。 -/
-def rolesGround : Grounded String := ⟨"lists the permissions of every predefined role", [.states ("access-control#bigquery_predefined_iam_roles" ++ uncompared)], List.cons_ne_nil _ _⟩
+/-- What was read for each role of `roleTable` on 2026-12-28: its description and the permissions of its entry.
+
+* `dataViewer`, `dataEditor`: `bigquery.tables.getData`; nothing on row access policies or data policies.
+* `dataOwner`: the same, and all permissions on row access policies but `overrideTimeTravelRestrictions` (create, delete, get, getIamPolicy, list, setIamPolicy, update) and all on data policies
+  that manage them (attach, create, delete, get, getIamPolicy, list, setIamPolicy, update). It holds none of `sightPermissions`, so that giving it shows nobody another row; but **who has it can change
+  these policies**, and with them what others and they themselves see. Such a change is an act of its own outside the closure.
+* `user`: metadata, and jobs when given on a project; no `tables.getData`. `jobUser`, `readSessionUser`, `connectionUser` (get, getIamPolicy, list and use of connections), `connectionAdmin`, `metadataViewer`,
+  `resourceViewer`, `resourceEditor`, `resourceAdmin`: none on policies and no `tables.getData`.
+* `studioUser`: a combination of BigQuery Job User, BigQuery Read Session User, Dataform Code Creator, Notebook Runtime User and Dataproc Serverless Editor; none on policies, no `tables.getData`.
+
+Not in the table, and refused: `filteredDataViewer`, whose one permission is `getFilteredData`; `admin` and `studioAdmin`, which hold `overrideTimeTravelRestrictions`. The documentation lists `maskedGet` and
+`getRawData` for two roles of data policies only. `datacatalog.categories.fineGrainedGet` was in no entry of the roles in the table; the list of the roles that hold it was not read.
+
+意味: 与えてよい役割が、見える行と値を変える権限（`sightPermissions`）を含まないとする根拠。`roleTable` の 13 の役割の、それぞれの項を読んだ。`dataOwner` は、それらの権限を含まないが、
+行のアクセス制御とデータポリシーを変えられる。 -/
+def rolesGround : Grounded String :=
+  ⟨"the entry of every role that may be given lists none of the permissions that show other rows or values", [.states "access-control#bigquery_predefined_iam_roles"], List.cons_ne_nil _ _⟩
 
 /-! Every setting that is passed over has a ground, and no setting that is refused has one but the expiration of partitions, of which only the value NULL is passed over. -/
 

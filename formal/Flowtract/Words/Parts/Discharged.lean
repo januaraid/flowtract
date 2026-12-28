@@ -6,6 +6,9 @@ import Flowtract.Translate.ProgramTables
 import Flowtract.Translate.Replaces
 import Flowtract.Translate.Spans
 import Flowtract.Translate.Aside
+import Flowtract.Translate.Added
+import Flowtract.Translate.ColumnsRead
+import Flowtract.Translate.NamesColumns
 
 /-!
 # Flowtract.Words.Parts.Discharged — words for what is proved of a delivered translation as a whole
@@ -27,14 +30,34 @@ reading_phrase diReplaces (s : Tree.Swapping) (X : Env) (E : String → Option B
     "状態{st}から{cs}を実行した後の{fin}では、{s}の対象の行のうち、新しい行のどれとも分割の違う行だけが残り、新しい行がすべて入っている（環境：{X}、前からあるか：{E}、前の内容：{S}）" := s.Replaces X E S st cs fin
 reading_phrase diHanded (T : Tree.Tables) (ps : List (String × List Tree.Fed)) (rows : List (List Value)) :
     "{rows}は、{ps}の挙げるテーブルごとに、{T}でのそのすべての行から 1 行ずつ作ったものを、つなげたものである" := Tree.HandedRows T ps rows
+reading_noun diInputColumn : "契約の入力の列" note "名前、型、値を取るテーブル、その列。" := Translate.InputColumn
+reading_noun diFed : "渡る値の出どころ" note "テーブルの列の値か、定数。" := Tree.Fed
+reading_phrase diFedAt (i : Nat) : "位置{i}の列の値そのもの" := Tree.Fed.at i
+reading_phrase diTakenFrom (t : Schema.Table) (c : Translate.InputColumn) : "契約の入力の列{c}が、テーブル{t}から受け取る値の出どころ（無ければ値なし）" := Translate.takenFrom t c
+reading_phrase diColumnPlace (t : Schema.Table) (c : String) : "テーブル{t}の宣言での、列{c}の位置（ちょうど 1 つに決まらなければ値なし）" := Translate.columnPlace t c
 reading_phrase diAlong (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (rs : List (Tree.Control.Flow (Tree.Reading Tree.Part))) (o : Tree.Control.Out Tree.State) :
     "スクリプトの並び{rs}を分岐に沿って、読んだとおりに実行した結果は、{o}でありうる（前からあるか：{E}、前の内容：{S}）" := Translate.AlongBranches E S rs o
 reading_phrase diOneQuery (snap : Bool) (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (sql : String) (s : Tree.Stage) :
     "処理{s}は、{n}の送る 1 つの問い合わせだけから来る（SQL：{sql}、見えるテーブル：{ts}、後の内容へ替えた名前：{moved}、読み方：{desk}、写し取ったビューか：{snap}）" := Translate.OneQuery snap desk ts moved n sql s
 reading_phrase diScriptVar (n : String) : "{n}がスクリプトの変数を指す名前かどうか" := Translate.isScriptVar n
+reading_phrase diAddedWarning (n : String) : "ノード{n}に、文を書き加えうるという警告" := Translate.addedWarning n
+reading_phrase diHeldWarning (n w : String) : "ノード{n}が、テーブル{w}の実行の前の内容を読むという警告" := Translate.heldWarning n w
 reading_phrase diLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}の作るテーブルか、{ts}のどれかの行が、期限で消えるかどうか" := Translate.loses n ts
 
+reading_phrase diDueOf (ages : List Schema.Table) (n : Adapter.RawNode) (ts : List Schema.Table) (fs : List String) :
+    "{n}と、期限つきの宣言{ages}と、見えるテーブル{ts}と、文が分割の期限を設定したテーブル{fs}とから決まる、文を加える理由" note "期限で消える行と、ほかの者も書くテーブルと、宣言されたキー。" := Translate.dueOf ages n ts fs
+reading_phrase diExtended (D : Tree.Due) (cs all : List Tree.Command) : "{all}は、{cs}のどの文も、その順に 1 回ずつ含み、そのほかには、{D}によって加える、決まった種類の文だけを含む"
+    note "加える文は、期限で消えうる行の削除、ほかの要素も書くテーブルの写し、キーの確認の 3 種類。文が読むか変えるテーブルを、写しか、行の欠けうるものに替えたものも、その文に数える。" := Tree.Extended D cs all
+reading_phrase diColumnNames (s : Tree.Scope) (n : String) : "{s}で見えるテーブル{n}の、列の名前の並び" note "見えなければ「なし」。" := s.columnNames n
+reading_phrase diColumnsAfter (n : String) (now : Option (List String)) (cs : List Tree.Command) : "列の名前が{now}であるテーブル{n}の、{cs}の後の、列の名前の並び" note "無ければ「なし」。" := Tree.columnsAfter n now cs
+reading_phrase diNoSaved (n : String) : "{n}は、ROLLBACK のために行を控えるテーブルの名前でない" := Tree.NoSaved n
+reading_phrase diNamesColumns (w : Translate.Script) (ns : List Tree.Node) (s : Tree.Scope) : "{ns}のうち{w}の対象の最後の版を作るものの列の名前が、{s}で見える対象の列の名前と、順序まで同じかどうか"
+    note "対象が見えなければ、そのとおりとする。" := w.namesColumns ns s
+
+reading_names Flowtract.Translate.script_names_columns : "x" => "変換の結果"
 reading_names Flowtract.Translate.step_aside : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_aside_told : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_scope_columns : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_spans : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_hands : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_replaces : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"

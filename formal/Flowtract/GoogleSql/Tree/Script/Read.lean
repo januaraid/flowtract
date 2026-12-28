@@ -3678,6 +3678,19 @@ def Scope.toUndo (s : Scope) (ts : List String) : V (List Saved) := do
       else .ok ⟨⟨t.name, (List.range t.cols.length).map t.col, []⟩, t.name != s.target && (Analyzer.nameParts? t.name).isNone, Saved.nameAt x.2⟩) ts.zipIdx
   if Saved.fineB ss then .ok ss else refuse (.inconsistent "script" "the tables that ROLLBACK puts back")
 
+/-- 意味: スクリプトから見えるテーブル `n` の、列の名前。見えなければ「なし」。 -/
+def Scope.columnNames (s : Scope) (n : String) : Option (List String) := (s.table? n).map fun t => t.cols.map (·.1)
+
+/-- What is known of the tables behind a ROLLBACK is what was known before it, so the columns must not have changed since BEGIN.
+
+意味: 元に戻すテーブル `ss` の列の名前が、どれも、いま見えるものであること。 -/
+def Scope.asSaved (s : Scope) (ss : List Saved) : Bool := ss.all fun x => decide (s.columnNames x.target.name = some (x.target.cols.map (·.name)))
+
+/-- 意味: `ROLLBACK` のとき、テーブル `ss` を元に戻す文。列が BEGIN の時と違うテーブルがあれば断る（`Scope.asSaved`）。 -/
+def Scope.backs (s : Scope) (ss : List Saved) : V (List Original) :=
+  if s.asSaved ss then .ok (ss.map fun x => .other x.back)
+  else notCovered "ROLLBACK" "a transaction that makes a table anew with other columns" "a transaction that leaves the columns of the tables it changes as they are"
+
 /-- 意味: 文の後の、元に戻すテーブル。トランザクションの始まりと終わりだけが変える。 -/
 def Script.Item.undoing (s : Scope) (it : Script.Item) : Option (List Saved) := match it.kind with
   | .transaction true (some ts) => (s.toUndo ts).toOption
@@ -3971,7 +3984,7 @@ def Script.Item.steps (env : Env) (s : Scope) (it : Script.Item) (m : Msg) (read
     let os : List Original ← match begins, undone, s.undoing with
       | _, none, none => .ok []
       | true, some ts, none => (s.toUndo ts).map fun ss => ss.map fun x => .other x.save
-      | false, some _, some ss => .ok (ss.map fun x => .other x.back)
+      | false, some _, some ss => s.backs ss
       | _, _, _ => refuse (.inconsistent "script" "the beginning and the end of a transaction")
     .ok (os, { s with notes := s.notes ++ [transactionNote], within := if begins then some [] else none })
   | .zone (some z) => .ok ([], s.inZone (.named z))

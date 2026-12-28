@@ -20,7 +20,7 @@ theorem step_spansIn (h : step sha i = .done format toFile d) :
   obtain ⟨f, ds, me, hf, -, hm, -, -, -, -, -, -, hn⟩ := run_facts (step_done h)
   refine ⟨_, hf.report, fun raw hr hd => ?_⟩
   obtain ⟨n, hn', he⟩ := List.mem_map.1 hd
-  obtain ⟨x, hx, e, _, -, hN, e1, -, -, -, -, -, -, -, -, -, -, -, -, hs⟩ := hn n hn'
+  obtain ⟨x, hx, e, _, -, hN, e1, -, -, -, -, -, -, -, -, -, -, -, -, hs, -⟩ := hn n hn'
   obtain ⟨m1, -, -⟩ := hf.nodes (x.node, x.sql) (hm ▸ List.mem_map.2 ⟨x, hx, rfl⟩)
   obtain ⟨-, -, -, -, -, -, -, -, hcons, -⟩ := Adapter.delivered_target _ _ _ hf.delivered hf.report hf.target
   have a := Adapter.find_by_name _ hcons.unique x.node m1
@@ -28,7 +28,7 @@ theorem step_spansIn (h : step sha i = .done format toFile d) :
   rw [show raw.name = x.node.name by rw [← he, e1, hN.raw], a] at b
   cases b
   rw [hN.raw] at hs
-  exact hs.1
+  exact hs
 
 /-- 意味: 文が作るテーブルの名前 `s` のうち、バッチの始まりの変数を持つものは `B` だけ、終わりの変数を持つものは `N` だけであること。文がこの 2 つの変数を読むとき、読むのは、この 2 つのテーブルの行である。 -/
 structure Spanned (s : List String) (B N : String) : Prop where

@@ -101,6 +101,8 @@ theorem step_nodes_kept {format : Cli.Format} {toFile : Bool} {d : Delivered} (h
                   dsimp only at hfin
                   split at hfin
                   case isFalse => cases hfin
-                  exact separated_kept (spanned_ok (besided_ok hfin).1).1 rfl
+                  obtain ⟨d0, hb, rfl⟩ := noticed_ok hfin
+                  rw [goal_told]
+                  exact separated_kept (spanned_ok (besided_ok hb).1).1 rfl
 
 end Flowtract.Translate

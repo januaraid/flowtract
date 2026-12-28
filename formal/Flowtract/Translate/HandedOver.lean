@@ -21,9 +21,45 @@ def columnPlace (t : Schema.Table) (c : String) : Option Nat :=
   | [(_, i)] => some i
   | _ => none
 
+/-- **The program reads the table itself**, so nothing converts a value on its way to it: a contract is asked about the content of the columns as it is. Where the contract declares another type than the
+column has, there is no such value, and the node is refused (`typeFault?`).
+
+意味: 契約の入力の列 `c` が、宣言された依存先 `t` の列から受け取る値の出どころ。列の値そのものである。列が無いか、列の型が契約の型と違えば「なし」。 -/
+def takenFrom (t : Schema.Table) (c : InputColumn) : Option Fed :=
+  (columnPlace t c.column).bind fun i => if (t.columns[i]?).bind columnType? = some c.type then some (.at i) else none
+
+/-- 題名: 契約の入力の列が受け取るのは、依存先の、同じ型の列の値そのものである
+
+変数:
+* `t` — 宣言された依存先のテーブル
+* `c` — 契約の入力の列
+* `x` — 受け取る値の出どころ -/
+theorem takenFrom_same {t : Schema.Table} {c : InputColumn} {x : Fed} (h : takenFrom t c = some x) :
+    ∃ i col, columnPlace t c.column = some i ∧ t.columns[i]? = some col ∧ columnType? col = some c.type ∧ x = .at i := by
+  obtain ⟨i, h1, h2⟩ := Option.bind_eq_some_iff.1 h
+  split at h2
+  · rename_i h3
+    obtain ⟨col, h4, h5⟩ := Option.bind_eq_some_iff.1 h3
+    exact ⟨i, col, h1, h4, h5, (Option.some.inj h2).symm⟩
+  · cases h2
+
+/-- 意味: プログラムが作るノード `n` の契約が、入力の列に、依存先の列と違う型を書いているときの、断る理由。列、2 つの型、直し方を挙げる。無ければ「なし」。 -/
+def typeFault? (cs : List ContractDecl) (n : RawNode) (tables : List Schema.Table) : Option String :=
+  if n.external.isNone then none else
+  (cs.find? fun c => c.callee = nodeCallee n.name).bind fun c => match c.form with
+    | .table input _ => match (c.inputs.zip input).drop 1 |>.mapM (inputColumn n.declaredDeps.eraseDups) with
+      | .ok cols => cols.findSome? fun x => (tables.find? (·.table = x.table)).bind fun t => (columnPlace t x.column).bind fun i => (t.columns[i]?).bind fun col =>
+          if columnType? col = some x.type then none else some
+            ("the contract node:" ++ n.name ++ " declares its input column " ++ x.name ++ " with the type " ++ x.type.text ++ ", but the column " ++ x.column ++ " of " ++ x.table ++ " has the type " ++
+              (match columnType? col with
+              | some a => a.text ++ ". The program reads the table itself, so that no value is converted on the way: declare the type " ++ a.text ++ " for the input column in the contract"
+              | none => col.type.text ++ " with values that the formal model does not have: leave the column out of the contract"))
+      | .error _ => none
+    | _ => none
+
 /-- 意味: 契約の入力の列 `cols` の、依存先 `t` の行についての値の出どころ。初めの列は、依存先の名前。その依存先の列でないものは NULL。 -/
 def fedOf (cols : List InputColumn) (t : Schema.Table) : Option (List Fed) :=
-  (cols.mapM fun c => if c.table = t.table then (columnPlace t c.column).map .at else some (.val none)).map (.val (some (.str t.table)) :: ·)
+  (cols.mapM fun c => if c.table = t.table then takenFrom t c else some (.val none)).map (.val (some (.str t.table)) :: ·)
 
 /-- 意味: プログラムが作るテーブルの契約 `c` に渡すべき行。宣言された依存先 `deps` のそれぞれの、すべての行を、契約の入力の列にそろえたもの。`name` は、依存先の今の内容の名前。 -/
 def handedParts (name : String → String) (c : ContractDecl) (deps : List String) (tables : List Schema.Table) : Option (List (String × List Fed)) :=
@@ -85,6 +121,7 @@ theorem handsOver_ok {cs : List ContractDecl} {n : RawNode} {tables : List Schem
 
 /-- 題名: 契約から書いた問い合わせの、許されるどの結果も、依存先のすべての行を変えずに同じ数だけ渡されたプログラムの契約の、答えの行そのものである
 
+渡る値は、依存先の列の値そのものである。契約の型は、列の型と同じである（`takenFrom_same`）。
 渡る行の順序は決まらない。
 
 変数:

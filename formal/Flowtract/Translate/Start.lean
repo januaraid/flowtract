@@ -53,6 +53,7 @@ theorem step_update_start {format : Cli.Format} {toFile : Bool} {d : Delivered} 
     have := List.all_eq_true.1 hm y hy
     simpa [e] using this
   generalize n.source = s at hs a5
+  obtain ⟨_, a5⟩ := a5
   cases a5 with
   | query | view =>
     rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> rw [e] at hs <;> cases hs

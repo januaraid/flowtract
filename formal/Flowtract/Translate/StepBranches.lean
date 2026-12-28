@@ -119,6 +119,10 @@ and every meaning come after it. So a run of the script in which every statement
 
 ノードの番号は、文の順に後戻りしない。スクリプトの変数を指す名前のテーブルは、スクリプトの前には無い。ほかは、`step_branches_run` のとおりである。
 
+検証の対象にした文の並び `all` は、読んだ文 `cmds` のどれをも、その順に 1 回ずつ含み、そのほかには、Flowtract の加える文だけを含む（`GoogleSql.Tree.Extended`、`GoogleSql.Tree.Adds`）。加える理由は、このノードと、
+このノードの文から見えるテーブルの宣言する期限とキーだけである（`dueOf`）。変換の警告（`addedWarning`）が、文を書き加えうると述べていないノードでは、何も加わらない（`all = cmds`）。ただし、`cmds` には、書かれた文の 1 つを
+読んで作った文のすべてが入る。文が変えたテーブルのキーを確かめる ASSERT と、ROLLBACK のために行を控える文も、`cmds` の側にある。
+
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
 * `i` — シェルが渡したもの全体
@@ -130,12 +134,13 @@ and every meaning come after it. So a run of the script in which every statement
 * `l`、`r` — その前のノードと、後のノード -/
 theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) {n : CoreNode}
     {l r : List CoreNode} (hl : d.nodes = l ++ n :: r) :
-    ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql snap tables moved, queryOf cs raw = .ok sql ∧
-      Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql n.source ∧
+    ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql snap tables moved fades, queryOf cs raw = .ok sql ∧
+      OriginWith snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧
       (((∀ y ∈ n.source.nodes n.name (p n.name), y.gate = none) ∧ OneQuery snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
       ∃ t before texts cmds start outs all names,
         OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
+        GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → all = cmds) ∧
         (all = cmds → ∃ is : List Nat, is.Pairwise (· < ·) ∧ (∀ i ∈ is, i < cmds.length) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
@@ -144,11 +149,13 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
   obtain ⟨rep, ds, cs', -, hrep, hds, hc', facts⟩ := node_facts h
   cases hc'.symm.trans hc
   have hn : n ∈ d.nodes := hl ▸ List.mem_append_right _ List.mem_cons_self
-  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, -, -, -, -, -, -, -, a6, -⟩ := facts n hn
-  refine ⟨rep, ds, hrep, hds, raw, a1, a2, sql, snap, tables, moved, a4, a5, ?_⟩
-  rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 (fun w hw => (a6 w hw).1) (p n.name) with ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, h2, h3, h4, hsp, h5⟩
+  obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, -, -, -, -, -, -, -, a6, -, -, told⟩ := facts n hn
+  -- where the answer does not name the node, the tables its statements give an expiration are none
+  obtain ⟨fades, a5, quiet⟩ := a5.quiet told
+  refine ⟨rep, ds, hrep, hds, raw, a1, a2, sql, snap, tables, moved, fades, a4, a5, ?_⟩
+  rcases node_scripts h (desk := deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (fun _ => rfl) hn a2 a5 (fun w hw => (a6 w hw).1) (p n.name) with ⟨⟨_, rfl, h1⟩, h2⟩ | ⟨t, before, texts, cmds, start, outs, all, names, h1, h2, h3, h4, hsp, ⟨h6, h7⟩, h5⟩
   · exact .inl ⟨h1, h2⟩
-  refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, fun hall => ?_⟩
+  refine .inr ⟨t, before, texts, cmds, start, outs, all, names, h1, h3, h4, h6, fun hw => h7 (quiet hw), fun hall => ?_⟩
   subst hall
   obtain ⟨s, hjobs⟩ := h1.jobs
   obtain ⟨is, vs, i1, i2, i3, i4, i5⟩ := hjobs.placed (case_helpers d cs p ⟨fun _ => ⟨0, by decide⟩, .plain, fun _ _ _ => .ok [], fun _ => .plain⟩ "")
@@ -269,22 +276,23 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
 * `l`、`r` — その前のノードと、後のノード -/
 theorem step_branches_run (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) {n : CoreNode}
     {l r : List CoreNode} (hl : d.nodes = l ++ n :: r) :
-    ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql snap tables moved, queryOf cs raw = .ok sql ∧
-      Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql n.source ∧
+    ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ sql snap tables moved fades, queryOf cs raw = .ok sql ∧
+      OriginWith snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧
       (((∀ y ∈ n.source.nodes n.name (p n.name), y.gate = none) ∧ OneQuery snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw sql n.source) ∨
       ∃ t before texts cmds start outs all names,
         OfJobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw (p n.name) t before texts cmds (.script start outs all names) ∧
         t.follows before texts = true ∧ outs.map (·.2) = n.source.left n.name ∧
+        GoogleSql.Tree.Extended (dueOf i.ages raw tables fades) cmds all ∧ (addedWarning n.name ∉ d.warnings → all = cmds) ∧
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (F : FullTables U), F.Fits (d.inputs ++ d.present p) → (d.declsAt con p).Fits F.kept →
           F.Fits (tables.filter (raw.beside.contains ·.table)) → (∀ m, isScriptVar m = true → F m = none) → (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.Ev F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
             all = cmds →
             (∀ e, ¬ d.Ev cs p E F (.error e)) →
             KeepsBranches t before texts start outs F.stored (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) its (n.source.nodes n.name (p n.name))) := by
-  obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, h5, h6, h7⟩ := step_lines_run h hc p hl
-  refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, h5, h6, h7.imp_right ?_⟩
-  rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k4⟩
-  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, fun con E U F g1 g2 g3 g4 g5 its hits hall normal => ?_⟩
+  obtain ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7⟩ := step_lines_run h hc p hl
+  refine ⟨rep, ds, h1, h2, raw, h3, h4, sql, snap, tables, moved, fades, h5, h6, h7.imp_right ?_⟩
+  rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k4⟩
+  refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, fun con E U F g1 g2 g3 g4 g5 its hits hall normal => ?_⟩
   obtain ⟨is, -, -, k5⟩ := k4 hall
   exact ((k5 con E U F g1 g2 g3 g4 g5 its hits).2.2 normal).branches
 

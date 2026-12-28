@@ -62,7 +62,7 @@ theorem step_warned (h : step sha i = .done format toFile d) : ∃ rep, i.readin
         ∃ r ∈ rep.reading.extraction.content.nodes, w = Adapter.filterReader w.node r.name ∧ ∃ c, r.filterOn = some c ∧
           (w.node ≠ r.name → ∃ n ∈ d.nodes, n.name = w.node ∧ (n.source.pruned r.name (some c) = true ∨ n.source.onlyCopies r.name = true)) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
-  obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, hlen, -, -, -, -, hraw⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, _, rfl⟩, hlen, -, -, -, -, hraw⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   have er := Option.some.inj (hf'.report.symm.trans hf.report)
   have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))
@@ -76,7 +76,7 @@ theorem step_warned (h : step sha i = .done format toFile d) : ∃ rep, i.readin
         · have : f.static.tr.closure.contains w.node = true := by rw [List.contains_eq_mem, decide_eq_true_eq, ← et, ← hcl]; exact h1
           simp only [this, Bool.or_true, Bool.true_or, Bool.false_and, Bool.not_false, Bool.and_true]⟩, hx⟩))
   by_cases hin : (usedInputs f p.done).any (·.table == w.node) = true
-  · exact .inl ⟨w, mem (by rw [hin]; rfl), rfl, ⟨"", by simp⟩, .inl rfl⟩
+  · exact .inl ⟨w, List.mem_append_left _ (mem (by rw [hin]; rfl)), rfl, ⟨"", by simp⟩, .inl rfl⟩
   · cases hv : filterSettled p.done w with
     | none =>
       obtain ⟨y, hym, hy, ew, x, hx, hxa, hxn⟩ := filterSettled_none hv
@@ -92,7 +92,7 @@ theorem step_warned (h : step sha i = .done format toFile d) : ∃ rep, i.readin
       have placed : (v.placed f.static.tr.closure).code = v.code ∧ (v.placed f.static.tr.closure).subject = v.subject ∧
           (v.placed f.static.tr.closure).confirm = v.confirm := by unfold Adapter.Warning.placed; split <;> exact ⟨rfl, rfl, rfl⟩
       obtain ⟨p1, p2, p3⟩ := placed
-      exact .inl ⟨_, mem (by rw [ite_eq_right hin, hv]; rfl), p1.trans e.1, by rw [p2]; exact e.2.1, by rw [p3]; exact e.2.2⟩
+      exact .inl ⟨_, List.mem_append_left _ (mem (by rw [ite_eq_right hin, hv]; rfl)), p1.trans e.1, by rw [p2]; exact e.2.1, by rw [p3]; exact e.2.2⟩
 
 /-- 題名: 成果物の読み取りが、ツールの版を確かめていないと警告したなら、渡された変換も、同じ警告を持つ
 

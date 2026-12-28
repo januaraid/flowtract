@@ -1,3 +1,4 @@
+import Flowtract.Translate.Notices
 import Flowtract.Translate.HandedOver
 import Flowtract.Translate.SwapCheck
 import Flowtract.Translate.SpanCheck
@@ -706,10 +707,18 @@ def Progress.next (p : Progress) : Looked → Progress
 
 def exchange (sha : ByteArray → String) (r : Request) (payload : ByteArray) : Exchange := ⟨r.id, r.entry.name, sha r.payload, sha payload, []⟩
 
+/-- 意味: プログラムが作るノード `n` のために Flowtract が書いた文が、依存先の行を契約に渡すと確かめられなかったとき（`handsOver`）の文。 -/
+def handsText (n : String) : String :=
+  "the query that Flowtract wrote for the contract node:" ++ n ++ " could not be shown to hand the rows of the declared dependencies to it. This is a failure of Flowtract; no statement or declaration of the project is the cause"
+
 /-- A node whose run is one query. The analyzer is given the declared dependencies the SQL mentions (`tables`); one that is declared
-and not read is no part of the request. For a table a program makes, the resolved statement has to hand exactly the rows of the dependencies to the contract (`handsOver`). -/
+and not read is no part of the request. For a table a program makes, the resolved statement has to hand exactly the rows of the dependencies to the contract (`handsOver`),
+and a contract that declares another type than the column has is refused (`typeFault?`). -/
 def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked :=
+  match typeFault? f.contracts x.node tables with
+  | some t => stopUnsupported x.node.name "external contract" t
+  | none =>
   match request ds tables f.contracts x.node.name x.sent with
   | .error e => .error e
   | .ok r =>
@@ -725,7 +734,7 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
         if !reads.all ((tables.map (·.table)).contains ·) then
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else if handsOver f.contracts x.node tables (now moved) (loses x.node tables) s (reading moved q (losing x.node tables s)) = false then
-          stopInput ("the rows the contract node:" ++ x.node.name ++ " would be handed are not the unchanged rows of the declared dependencies; write every input column of the contract with the type its column has in the dependency")
+          stopFailed (handsText x.node.name)
         else .ok (.done { raw := x.node, sql := x.sql, tables, source := queryStage x.node.kind (reading moved q (losing x.node tables s))
                           calls := q.callees.eraseDups, reads, versions := versionsIn named
                           made := [], answered := [], unread := [], keys := []
@@ -1073,10 +1082,19 @@ def Script.swapsRight (w : Script) (cs : List GoogleSql.Tree.Command) : Bool :=
 
 /-- 意味: `swapsRight` でないときの、断る理由。 -/
 def Script.swapText (w : Script) : String :=
-  "the statements that replace the partitions of the new rows could not be shown to replace exactly these: the partition column " ++ (w.swap.map (·.field)).getD "" ++
-    " or a column of the table is not found among the columns of the model, the granularity is none of hour, day, month and year, or a statement has another form than the one that dbt writes"
+  "the statements that Flowtract wrote for the replacement of the partitions of the new rows (partition column " ++ (w.swap.map (·.field)).getD "" ++
+    ") could not be shown to replace exactly these partitions"
 
-/-- 意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/
+/-- 意味: 文の並び `ns` のうち、対象の最後の版を作るものの列の名前が、最後の文の後に見えるもの `s` にある対象のテーブルの列の名前と、順序まで同じであること。ツールが書く更新の文は、
+`s` の列の名前で、列を指す。 -/
+def Script.namesColumns (w : Script) (ns : List GoogleSql.Tree.Node) (s : GoogleSql.Tree.Scope) : Bool :=
+  (s.table? w.before.target).all fun t => ns.all fun y => y.name != w.final || y.stmt.output.map (·.1) == t.cols.map (·.1)
+
+/-- **Which end a refused check has.** A check that fails because of a form the project's SQL or its declaration has ends as unsupported (4) and names it: `Desk.follows`, whose message names the
+statement of the script. A check of what Flowtract wrote itself, or of its own conversion, ends as a failure of its own (5), because nothing in the project is wrong or unsupported: `Script.swapsRight`, `Script.namesColumns`,
+`handsOver`, `spanned`, `besided`, `Delivered.Checked`. Neither delivers a translation.
+
+意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/
 def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → String) :
     M (List Request ⊕ (List GoogleSql.Tree.Node × GoogleSql.Tree.Scope × List Exchange)) := do
   match ← (desk w.path).jobs 0 w.before w.texts with
@@ -1089,27 +1107,28 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
       stopUnsupported (desk w.path).node "update" "with onSchemaChange other than IGNORE Dataform sends the update through EXECUTE IMMEDIATE, where the variables of the script are not visible, and a condition of the update reads one"
     else if !w.keepsColumns cs then stopUnsupported (desk w.path).node "schema change" (w.columnsText cs)
     else if !w.keepsLimits s then stopUnsupported (desk w.path).node "update" (w.limitsText s)
-    else if !w.swapsRight cs then stopUnsupported (desk w.path).node "update" w.swapText
     else match w.unlaid? cs with
     | some l => stopUnsupported (desk w.path).node "SQL" (layoutText l)
     | none =>
-      if !w.copiesApart (desk w.path) (w.all s cs) then stopUnsupported (desk w.path).node "name" (w.copiesApartText (desk w.path) (w.all s cs)) else
-      match GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) with
+      if !w.swapsRight cs then stopFailed ("node " ++ (desk w.path).node ++ ": " ++ w.swapText)
+      else if !w.copiesApart (desk w.path) (w.all s cs) then stopUnsupported (desk w.path).node "name" (w.copiesApartText (desk w.path) (w.all s cs))
+      else match GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) with
       | .error r => stopReasons (desk w.path).node r
       | .ok (ns, _) =>
-        if !w.placed (desk w.path) (w.all s cs) then stopUnsupported (desk w.path).node "partition expiration" (w.lossText (desk w.path) (w.all s cs)) else
-        .ok (.inr (ns, s, ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }))
+        if !w.namesColumns ns s then stopFailed ("node " ++ (desk w.path).node ++ ": its statements do not make the names of the columns that are known of its table")
+        else if !w.placed (desk w.path) (w.all s cs) then stopUnsupported (desk w.path).node "partition expiration" (w.lossText (desk w.path) (w.all s cs))
+        else .ok (.inr (ns, s, ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }))
 
 /-- 意味: 文の並び `ns` が、スクリプトのジョブの文字列を、文に切り、文ごとの答えを読み、期限で行が消えることを書き加えて（`Script.commands`）直したもので、`s` が、最後の文の後に見えるもので
 あること。`EXECUTE IMMEDIATE` で実行される文は、そこから見えない変数を読まない。作成の後のテーブルが分かっているときは、列の制限と既定の丸め方が変わらず、
 ツールが列を比べるなら、列も変わらない。対象を作るどの文も、分割とクラスタ化の句が挙げる列を、句の受け付ける型で作る。ツールが対象の列を途中で読んで文を書くなら、そのときの列は、文を書くのに使ったものである
 （`Script.readsSame`）。複製のジョブで分割を置き換えるなら、複製の元は、対象と同じ列を持ち、対象の分割は、作成の後と同じである（`Script.copiesAlike`）。
 分岐のために書いた文の並びは、検査を通る（`Desk.follows`）。写しの名前を、ほかのどれも使わない（`Script.copiesApart`）。書き加えたことは、足りている（`Script.placed`）。
-新しい行の属する分割を置き換えるスクリプトは、宣言した分割をそのとおりに置き換える文を含む（`Script.swapsRight`）。 -/
+新しい行の属する分割を置き換えるスクリプトは、宣言した分割をそのとおりに置き換える文を含む（`Script.swapsRight`）。対象の列の名前は、最後の文の後に見えるものである（`Script.namesColumns`）。 -/
 def Script.Ends (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) (s : GoogleSql.Tree.Scope) : Prop :=
   ∃ cs ms, Jobs (desk w.path) 0 w.before w.texts cs s ∧ GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) = .ok (ns, ms) ∧
     cs.any w.leaks = false ∧ w.keepsColumns cs = true ∧ w.keepsLimits s = true ∧ w.unlaid? cs = none ∧ w.readsSame (desk w.path) s = true ∧ w.copiesAlike (desk w.path) = true ∧
-    (desk w.path).follows w.before w.texts = true ∧ w.swapsRight cs = true ∧ w.copiesApart (desk w.path) (w.all s cs) = true ∧ w.placed (desk w.path) (w.all s cs) = true
+    (desk w.path).follows w.before w.texts = true ∧ w.swapsRight cs = true ∧ w.copiesApart (desk w.path) (w.all s cs) = true ∧ w.placed (desk w.path) (w.all s cs) = true ∧ w.namesColumns ns s = true
 
 /-- 意味: 文の並び `ns` が、スクリプトを読んで直したものであること（`Script.Ends`）。 -/
 def Script.Gives (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) : Prop := ∃ s, w.Ends desk ns s
@@ -3421,6 +3440,30 @@ def besided (done : List Done) : M Delivered → M Delivered
     else stopFailed "a table that statements around a query write is read by another node of the converted pipeline"
   | .error e => .error e
 
+/-- 意味: ノード `n` がスクリプトを送るときに、Flowtract が文を書き加えうること。期限で行が消えるテーブル、ほかの要素も書くテーブル、前から在るかもしれないキー、ほかの要素の宣言するキー、文の設定する分割の期限の
+どれかがあるときである。`tables` は依存先、`ages` は期限つきで宣言されたテーブル、`fading` は文が分割の期限を設定したテーブル。操作では、書くテーブルを見ずに、多めに数える。 -/
+def mayAdd (ages : List Schema.Table) (n : RawNode) (tables : List Schema.Table) (fading : List String) : Bool :=
+  !queryOnly n && !(n.expires == .never && (expiring tables).isEmpty && n.shared.isEmpty && n.knownFirst.isEmpty && n.late.isEmpty && fading.isEmpty &&
+    (n.kind != .operation || (ages.isEmpty && n.keyedBy.all fun x => x.1 == n.sentFor.getD n.name)))
+
+/-- 意味: `addedNotice` を載せる警告。 -/
+def addedWarning (n : String) : Adapter.Warning := { code := "statements_added", subject := n, confirm := addedNotice, node := n }
+
+/-- 意味: `heldNotice` を載せる警告。`n` はノード、`w` はテーブル。 -/
+def heldWarning (n w : String) : Adapter.Warning := { code := "earlier_content_read", subject := n ++ ": reads " ++ w, confirm := heldNotice, node := n }
+
+/-- What is known of a translation only when it is put together: for which nodes the theorems about the statements of a script do not speak, and which tables beside the pipeline are read.
+
+意味: 渡す変換 `d` に加える警告。`ages` は期限つきで宣言されたテーブル、`done` は読み終えたノード。 -/
+def Delivered.notices (ages : List Schema.Table) (done : List Done) (d : Delivered) : List Adapter.Warning :=
+  ((done.filter fun e => mayAdd ages e.raw e.tables e.fading).map fun e => addedWarning e.raw.name) ++
+    done.flatMap fun e => (e.raw.beside.filter fun w => d.goal.nodes.any fun m => m.name == e.raw.name && !m.stage.keepsOut (d.besideNames w)).map (heldWarning e.raw.name)
+
+/-- 意味: 変換に、`Delivered.notices` の警告を加えたもの。 -/
+def noticed (ages : List Schema.Table) (done : List Done) : M Delivered → M Delivered
+  | .ok d => .ok { d with warnings := d.warnings ++ d.notices ages done }
+  | .error e => .error e
+
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
   if !p.needed.isEmpty then stopNeed i.responses p.needed
@@ -3439,7 +3482,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs
-          if d.Checked then besided p.done (spanned p.done (separated f.contracts d)) else stopFailed "the converted pipeline does not pass its own checks"
+          if d.Checked then noticed f.ages p.done (besided p.done (spanned p.done (separated f.contracts d))) else stopFailed "the converted pipeline does not pass its own checks"
 
 /-- 意味: 1 段の判定。成功した変換か、それ以外の終わり。 -/
 def run (sha : ByteArray → String) (i : StepInput) : M (Cli.Format × Bool × Delivered) :=

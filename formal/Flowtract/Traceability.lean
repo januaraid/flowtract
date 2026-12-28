@@ -142,6 +142,9 @@ import Flowtract.Translate.ProgramTables
 import Flowtract.Translate.Replaces
 import Flowtract.Translate.Spans
 import Flowtract.Translate.Aside
+import Flowtract.Translate.Added
+import Flowtract.Translate.ColumnsRead
+import Flowtract.Translate.NamesColumns
 
 /-!
 # Flowtract.Traceability — requirements, their conditions and the propositions that state them
@@ -1406,9 +1409,9 @@ def requirements : List Entry := [
             .heading "変換",
             "解析するのは、契約の相手 node:<テーブル> を、宣言された依存先のすべての行を合わせた表に対して呼ぶ問い合わせである。それを書くのは、相手がこのテーブルである宣言された契約があるときに限る（queryOf_contract、queryOf_missing）。問い合わせは、プログラムの中身によらない（queryOf_code）。SQL のあるノードでは、コンパイル済み SQL をそのまま解析する（queryOf_sql）。",
             "外部で確認する文（プログラムが契約を満たすこと、読むもの、書くもの、残す列、実行されるコード）は、ノードの前提に必ず載る。渡された変換については、契約があることと、その文がすべて載ることを、step_external が合わせて述べる。"]
-          limits := "対応するのは、dbt の Python のモデルのうち materialized が table のもの、materialized が dbt 自身のものでない SQL のモデル、Dataform の実行時にコンパイルされる通常のテーブルである。増分更新、ビュー、ノートブック、出力を宣言しない操作は断る。書いた問い合わせの解析木が、依存先のどの行も変えずに同じ数だけ契約に渡すことは、変換のたびに形を確かめ、step_hands が述べる。形が違えば、入力の誤りとして止まる。依存先の読み取りが失敗した実行と、行の順序については述べない。行が期限で消えうるときは、消えうる行を書き加える前の文について述べる。"
+          limits := "対応するのは、dbt の Python のモデルのうち materialized が table のもの、materialized が dbt 自身のものでない SQL のモデル、Dataform の実行時にコンパイルされる通常のテーブルである。増分更新、ビュー、ノートブック、出力を宣言しない操作は断る。書いた問い合わせの解析木が、依存先のどの行も同じ数だけ契約に渡すことは、変換のたびに形を確かめ、step_hands が述べる。渡る値は、変換しない列の値そのものである。プログラムはテーブルを自分で読むからである。契約の型が列の型と違えば、依存先の数によらず、列、2 つの型、直し方を挙げて断る。書いた問い合わせの形が違えば、Flowtract 自身の失敗として止まる。依存先の読み取りが失敗した実行と、行の順序については述べない。行が期限で消えうるときは、消えうる行を書き加える前の文について述べる。"
           trust := "プログラムが契約を満たすこと、ほかのテーブルに書かないこと、成果物にあるコードが実行されること。" },
-        statements := [``Flowtract.Adapter.Dataform.jit_table_read, ``Flowtract.Adapter.Dbt.program_table_read, ``Flowtract.Adapter.Dataform.jit_key_unsupported, ``Flowtract.Adapter.Dbt.program_key_unsupported, ``Flowtract.Adapter.definition_external, ``Flowtract.Translate.queryOf_sql, ``Flowtract.Translate.queryOf_contract, ``Flowtract.Translate.queryOf_missing, ``Flowtract.Translate.queryOf_code, ``Flowtract.Translate.step_external, ``Flowtract.Translate.step_hands] },
+        statements := [``Flowtract.Adapter.Dataform.jit_table_read, ``Flowtract.Adapter.Dbt.program_table_read, ``Flowtract.Adapter.Dataform.jit_key_unsupported, ``Flowtract.Adapter.Dbt.program_key_unsupported, ``Flowtract.Adapter.definition_external, ``Flowtract.Translate.queryOf_sql, ``Flowtract.Translate.queryOf_contract, ``Flowtract.Translate.queryOf_missing, ``Flowtract.Translate.queryOf_code, ``Flowtract.Translate.step_external, ``Flowtract.Translate.step_hands, ``Flowtract.Translate.takenFrom_same] },
       { title := "宣言した外部の処理の契約は、その関数の呼び出しにだけ使われ、Flowtract が意味を与えている GoogleSQL の関数や、別の宣言と取り違えられない",
         description := {
           summary := "契約は、宣言した名前、番号、使うモデルが一致する呼び出しだけに結びつく。Flowtract が意味を与えている関数の契約は断られる。解析器が知っていて Flowtract が意味を与えていない関数（地理の関数など）の契約は、名前と引数の型が一致する呼び出しに結びつく。結果の列の順序を述べていない契約の呼び出しは、文が列の名前だけで結果を読むときに限る。"
@@ -1715,13 +1718,13 @@ def requirements : List Entry := [
             "前後の文が書くほかのテーブルは、閉包のどの処理の名前でもない。ほかのノードは、それを使わないか、それを書くか作る。書くか作るなら、どちらのノードも、テーブルの新しい内容をどの文にも渡さないか、どちらかが、それを変えも読みもしない（step_beside）。後の場合は、CREATE TABLE IF NOT EXISTS だけを送るノードで、テーブルが実行の前から在り、宣言の列を持つことは、そのノードについての前提の文が、いつも述べる（step_there）。",
             "最初の文の前から在るとするテーブルは、更新のときのノード自身のテーブルと、文が書く宣言されたほかのテーブルだけである。後者が在ることと、その列と制限は、文が行を読むかどうかによらず、外部で確認する前提に載る（step_there）。行を変える文の対象は、文の前に見えるテーブルに限る（target_there）。",
             "書いたノードの文が、書いた後の内容を読むか、条件が成り立たなければ、ほかの文の読んだ内容を残すなら、成果物のほかのどの要素の SQL の文字列にも、読まれるだけとは分からない所に、その名前は無い。文の種類や、繰り返しや手続きの中にあるかは問わない。定数だけからできた EXECUTE IMMEDIATE の文の中も見る（writes_named）。ノードとして読まない要素、Python のモデル、プロジェクトのフックも調べる。実行するもののすべては分からない要素、手続きを呼ぶ要素、実行時に文を作る要素の名前は、前提に挙げる（step_alone）。ビューの前後の文は、ビューと同じ要素から読み取った別のノードが送るので、ビューの要素は「ほか」に入らない（apart_cases）。文字列から見つけられない書き込みと、プロジェクトの外の書き込みは、外部で確認する前提にし、その前提は必ず報告に載る（step_said）。そのテーブルだけは、書く前に読むどの文も、同じ内容を見つけるとする（step_steady）。期限のために Flowtract が書き加えた DELETE は、読む文に数えない（loseRows_isLoss）ので、行を加えるだけのテーブルでは、期限があっても、この前提は要らない。期限のあるテーブルを、書く前に 2 つ以上の文が読むときは、消えうる行のほかは同じ内容を読むとするので、この前提が要る。名前の前後の語から読まれるだけだと分かるとしている所（onlyRead）が、BigQuery で本当にそうであることは、信頼の境界である。",
-            "そのテーブルを作らないどの処理もそれを読まなければ、どちらの実行も成功するとき、対象の行は、実行の前にそのテーブルに何があったかによらない（run_aside）。渡された変換については、書かないノードがそれを読まないことを、変換が、モデルの中の名前のどれについても確かめ、満たさなければ止まる。残る仮定は、書くノード自身が、それを書く文のほかで読まないことだけで、渡された変換から計算して決まる（step_aside）。",
+            "そのテーブルを作らないどの処理もそれを読まなければ、どちらの実行も成功するとき、対象の行は、実行の前にそのテーブルに何があったかによらない（run_aside）。渡された変換については、書かないノードがそれを読まないことを、変換が、モデルの中の名前のどれについても確かめ、満たさなければ止まる。残る仮定は、書くノード自身が、それを書く文のほかで読まないことだけで、渡された変換から計算して決まる（step_aside）。成り立たないノードとテーブルは、答えの警告（earlier_content_read）が必ず名前を挙げる。挙げていないテーブルについては、仮定なしに同じことが言える（step_aside_told）。",
             "ほかの要素も書くテーブルの行を変える文は、その時点の行の写しを変えるものとして扱う。テーブルそのものの行を変える文は残らず（onCopies_untouched）、写しに対する文には、テーブルに対する文に許される結果が、ちょうど許される（Command.copy_ev）。写しに替えた文の並びの全体については、ほかの者が文と文の間にそのテーブルを変え、行がどこで期限で消えても、読んだとおりの文を行うどの実行の結果も、渡した変換に許される（step_meanwhile）。逆の向きは、並びの全体については述べない。写しの名前が、対象、依存先、文が使うテーブルのどれとも重ならないことは、変換のたびに確かめ、重なれば断る。",
             "文を順に実行したときに許される対象の行と失敗は、直したノードが許すものと同じである（step_statements）。ここでの文は、ほかの要素も書くテーブルの行を変えるものについては、写しに替えた後の文である。"]]
           scope := "名前が project.dataset.table の形で書かれ、ノード、途中のテーブル、dbt の seed のどれとも違うテーブルに限る。書く前の内容が要るときは、スキーマの宣言が要る。配列を含む列、値の意味を持たない型の列、NOT NULL の項目を持つ STRUCT の列、疑似列があれば、断る。ビューの前後の文がそのビューの名前を挙げるか、関数、手続き、実行時に作る文、トランザクション、システム変数を含むなら、それが書くものも断る。終わりに、宣言した列、制限、既定の値のまま残らないものも断る。INSERT が値を与えない列は、NULL になるものとして扱い、既定の値が無いことを前提に挙げる。その列が NOT NULL なら、値を書くよう求めて断る。ほかの要素も書くテーブルを、CREATE OR REPLACE TABLE で作り直してから読むものと、ほかの要素が違う分割とクラスタ化で作り直すものも断る。"
-          limits := "書いたノード自身の後の文がそのテーブルを読んで対象を変えるときは、対象の行はその内容による。step_aside は、書くノードにそのような文が無いことを仮定に置く。エラーについては述べない。書く文が前の内容を読むなら、エラーが起こるかどうかは、その内容によって変わりうる。書いた後のテーブルの行は、要件の対象にできない。"
+          limits := "書いたノード自身の後の文がそのテーブルを読んで対象を変えるときは、対象の行はその内容による。step_aside は、書くノードにそのような文が無いことを仮定に置く。警告に名前の挙がったノードで、対象の行が実際に前の内容によるかどうかは述べない。エラーについては述べない。書く文が前の内容を読むなら、エラーが起こるかどうかは、その内容によって変わりうる。書いた後のテーブルの行は、要件の対象にできない。"
           trust := "依存閉包の外のものが、実行の間にそのテーブルの列や種類を変えないこと。書いた後の内容を後の文が読むテーブルでは、行も変えないこと。作り直すテーブルと同じ名前のものが、置き換えられるものであること。" },
-        statements := [``Flowtract.Translate.step_beside, ``Flowtract.Translate.step_there, ``Flowtract.Translate.target_there, ``Flowtract.Translate.step_alone, ``Flowtract.GoogleSql.Tree.Target.loseRows_isLoss, ``Flowtract.Adapter.apart_cases, ``Flowtract.Adapter.Writer.writes_named, ``Flowtract.Translate.step_said, ``Flowtract.Translate.step_steady, ``Flowtract.GoogleSql.Tree.onCopies_untouched, ``Flowtract.GoogleSql.Tree.Command.copy_ev, ``Flowtract.Translate.step_meanwhile, ``Flowtract.GoogleSql.Core.Closure.run_aside, ``Flowtract.Translate.step_aside, ``Flowtract.Translate.step_statements] },
+        statements := [``Flowtract.Translate.step_beside, ``Flowtract.Translate.step_there, ``Flowtract.Translate.target_there, ``Flowtract.Translate.step_alone, ``Flowtract.GoogleSql.Tree.Target.loseRows_isLoss, ``Flowtract.Adapter.apart_cases, ``Flowtract.Adapter.Writer.writes_named, ``Flowtract.Translate.step_said, ``Flowtract.Translate.step_steady, ``Flowtract.GoogleSql.Tree.onCopies_untouched, ``Flowtract.GoogleSql.Tree.Command.copy_ev, ``Flowtract.Translate.step_meanwhile, ``Flowtract.GoogleSql.Core.Closure.run_aside, ``Flowtract.Translate.step_aside, ``Flowtract.Translate.step_aside_told, ``Flowtract.Translate.step_statements] },
       { title := "解析器の答えを使う前の判定と、解析器への最初の依頼は、渡された答えによって変わらない",
         description := {
           summary := "成果物の読み取り、解析器とランタイムの照合、スキーマと契約の宣言、論理ビューに更新か NULL を許さない列の宣言があるかの判定と、最初に解析器へ尋ねる内容は、解析器が何を答えても同じである。"
@@ -2033,7 +2036,7 @@ def requirements : List Entry := [
             "比べるスクリプトは、繰り返しを回数だけ並べて書き、CALL と EXECUTE IMMEDIATE を、それが実行する文に置き換えた後のものである。宣言されたキーを確かめるために Flowtract が加えた ASSERT も、その文の 1 つとして入る（送られる SQL には無い）。",
             "スクリプトの部分のそれぞれには、その部分のために読んだ文が当たる。どれが当たるかは、読んだものから 1 通りに決まる（jobsRead_unique）。読んだ文が、書かれた文のすることを表していることは、ここでは述べない。",
             "仮定として残るもの：入力のテーブル、実行前からあるテーブル、前後の文が書くほかのテーブルの行が、宣言した列の型に合うこと、Flowtract が加える変数の名前のテーブルが実行の前に無いこと、外部の処理の答えの行が、契約の列の数を持つこと。パイプラインが失敗しえないことは、終了コード 0 から導く（verified_branches）。そこでは、入力のテーブルの内容が、実行の間に変わらないものとする。",
-            "残るテーブルについての結論（step_branches_run）は、読んだ文に Flowtract が何も書き加えないときの、その文についてのものである（commands_same、operationCommands_same）。スクリプトが読むか作るテーブルの行が期限で消えうるとき、ほかの者も書くテーブルを変えるとき、ほかのノードが宣言するキーか外部キーを、最初の文の前か最後の文の後に確かめるときは、分岐をたどる実行と、書き加えた後の並びをつなぐ定理は無い。分岐を文ごとの条件にして読んだ並びと、書き加えた後の並びとは、行がどこで消える実行についても、step_meanwhile がつなぐ。"]]
+            "検証の対象にする文は、どのノードでも、読んだ文がその順に 1 回ずつと、Flowtract の加える決まった 3 種類の文（期限で消えうる行の削除、ほかの者も書くテーブルの写し、キーの確認）だけである（step_branches_run、Extended、Adds）。加えてよい理由は、宣言とノードの設定から決まるものに限る（Due、dueOf）。スクリプト自身のキーの確認と、ROLLBACK で戻す内容を取っておく文は、送られる SQL には無いが、読んだ文のほうに入る。文を書き加えうるノードは、答えの警告（statements_added）が必ず名前を挙げ、挙げていないノードには、この 3 種類のどれも書き加えない。期限つきのテーブルが 1 つでも宣言されていれば、操作は、何も加えなくても名前を挙げる。操作の文が自分のテーブルに期限を設定するときも、同じである。残るテーブルについての結論は、何も書き加えないときの、その文についてのものである。書き加えたときに、分岐をたどる実行と、書き加えた後の並びをつなぐ定理は無い。分岐を文ごとの条件にして読んだ並びと、書き加えた後の並びとは、行がどこで消える実行についても、step_meanwhile がつなぐ。"]]
           trust := "条件の式の木が、書かれた条件を BigQuery が読む意味であること。変数の名前と、変数のテーブルの対応。"
           scene := some {
             who := "条件に合わなければ RAISE で止めるスクリプトを検証するデータ開発者"
@@ -4360,9 +4363,9 @@ def requirements : List Entry := [
             { what := "既存のテーブルの分割と列の並びが宣言とクエリのとおりで、複製のジョブがすべて成功すること"
               how := "テーブルの定義と、dbt の実行結果で確かめる" }]
           technical := "文を書くのが上の場合だけであることは dbtStatement_copied、1 つずつ置き換えた結果がまとめて置き換えた結果と同じ行を持つことは copyAll_replaces が、行の一覧とそのパーティションについて述べる。分割の値が NULL か 1000 年より前の行があると、dbt は複製のジョブを書けない。検証では、文に加えた ASSERT の失敗として現れ、正常な実行の証明で除く必要がある。"
-          limits := "送る文が、新しい行の属する分割だけを置き換えることは、変換のたびに形を確かめ、step_replaces が、成功する実行について述べる。形が違えば断る。期限で消える行、写し、キーの確認の文が加わったときの全体の結果は述べない。分割が NULL の古い行は残る。ジョブの途中の、一部だけが置き換わった状態は扱わない。"
+          limits := "送る文が、新しい行の属する分割だけを置き換えることは、変換のたびに形を確かめ、step_replaces が、成功する実行について述べる。分割の列と、新しい行の列の対応は、渡されたノードの出力の列の名前から決まる。その名前の元になる、最後の文の後に見えるテーブルの列は、読んだ文が作る列と、順序まで同じである（step_scope_columns）。ノードの最後の版の列の名前も、それと同じである（script_names_columns）。置き換える文の形が違えば、Flowtract 自身の失敗として止まる。その形は、Flowtract の書いた文に解析器が返す木で決まるので、違うことが無いとは証明していない。期限で消える行、写し、キーの確認の文が加わったときの全体の結果は述べず、そのノードは答えの警告（statements_added）が挙げる（step_replaces の Extended）。分割が NULL の古い行は残る。ジョブの途中の、一部だけが置き換わった状態は扱わない。"
           trust := "複製のジョブが、名前の示すパーティションだけを、中間テーブルの同じパーティションで置き換えること。" },
-        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.Translate.step_replaces] },
+        statements := [``Flowtract.Adapter.dbtStatement_copied, ``Flowtract.Adapter.copyAll_replaces, ``Flowtract.Translate.step_replaces, ``Flowtract.Translate.step_scope_columns, ``Flowtract.Translate.script_names_columns] },
       { title := "dbt の microbatch のモデルは、成果物に無い期間の条件を本文から組み立て、どの期間のバッチについても検証し、組み立てられなければ対応範囲外とする",
         description := {
           summary := "dbt は、microbatch のモデルを期間ごとのバッチに分け、バッチのたびに、event_time の宣言されたテーブルを、その期間の行だけに絞って読む。この条件も、どのバッチを実行するかも、コンパイル結果には無い。Flowtract は、書かれた本文から、条件の付いたクエリを組み立てる。条件を除くとコンパイル結果のコードと同じになることを確かめ、期間は、値の分からない変数とする。"

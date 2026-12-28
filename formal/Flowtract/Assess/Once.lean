@@ -573,6 +573,9 @@ theorem Answered.kept_same (a : Answered ds cs) (n : Adapter.RawNode) (tables : 
 def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs)) (keep : String → Option (Kept sha ds cs)) (look : String → Option Response)
     (responses : List Response) (p : Partial ds cs) (tables : List Schema.Table) (x : Mentioned) : M (Seen ds cs) :=
   let k := keep x.node.name
+  match Translate.typeFault? cs x.node tables with
+  | some t => Translate.stopUnsupported x.node.name "external contract" t
+  | none =>
   match request k tables x.node.name x.sent with
   | .error e => .error e
   | .ok r =>
@@ -585,7 +588,7 @@ def queryStep {sha : ByteArray → String} (once : String → Option (Once ds cs
         if !reads.all ((tables.map (·.table)).contains ·) then
           Translate.stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
         else if Translate.handsOver cs x.node tables (Translate.now p.moved) (Translate.loses x.node tables) a.stmt (Translate.reading p.moved a.plan (Translate.losing x.node tables a.stmt)) = false then
-          Translate.stopInput ("the rows the contract node:" ++ x.node.name ++ " would be handed are not the unchanged rows of the declared dependencies; write every input column of the contract with the type its column has in the dependency")
+          Translate.stopFailed (Translate.handsText x.node.name)
         else .ok (.done
             { done := { raw := x.node, sql := x.sql, tables
                         source := a.stage x.node tables p.moved (a.kept x.node tables p.moved)
@@ -605,6 +608,10 @@ theorem queryStep_eq {sha : ByteArray → String} (once : String → Option (Onc
   dsimp only [Partial.plain]
   simp only [request_eq, digest_eq]
   rw [hf]
+  cases Translate.typeFault? cs x.node tables with
+  | some t => rfl
+  | none =>
+  dsimp only
   cases Translate.request ds tables cs x.node.name x.sent with
   | error e => rfl
   | ok r =>
@@ -953,7 +960,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Parti
         | some (n, c, t) => Translate.stopUnsupported n c t
         | none =>
           let d := Translate.assembled sha i f p.plain cl
-          if d.Checked then Translate.besided p.plain.done (Translate.spanned p.plain.done (Translate.separated cs d)) else Translate.stopFailed "the converted pipeline does not pass its own checks"
+          if d.Checked then Translate.noticed f.ages p.plain.done (Translate.besided p.plain.done (Translate.spanned p.plain.done (Translate.separated cs d))) else Translate.stopFailed "the converted pipeline does not pass its own checks"
 
 theorem finished_eq (sha : ByteArray → String) (i : StepInput) (f : Fixed) (hf : f.contracts = cs) (p : Partial ds cs) :
     finished sha i f p = Translate.finished sha i f p.plain := by

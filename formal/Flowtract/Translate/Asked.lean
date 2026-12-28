@@ -272,6 +272,8 @@ theorem waits_queryStep (ds f D moved ts x) : AsksOpen rs (queryStep sha ds rs f
   unfold queryStep
   split
   · exact waits_error _
+  split
+  · exact waits_error _
   · split
     · exact waits_error _
     · rename_i h
@@ -285,7 +287,6 @@ theorem waits_queryStep (ds f D moved ts x) : AsksOpen rs (queryStep sha ds rs f
           · exact waits_error _
           · exact fun _ h => by cases h
 
-/-- What is needed so far has no answer. -/
 theorem nodeStep_needed {ds f g} {p p' : Progress} {x : Mentioned} (h : nodeStep sha ds rs f g p x = .ok p') (hp : ∀ r ∈ p.needed, ∀ a ∈ rs, a.id ≠ r.id) :
     ∀ r ∈ p'.needed, ∀ a ∈ rs, a.id ≠ r.id := by
   unfold nodeStep at h; dsimp only at h

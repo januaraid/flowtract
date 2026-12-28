@@ -16,7 +16,7 @@ variable {sha : ByteArray → String} {i : StepInput}
 
 /-- 題名: 渡された変換では、プログラムが作るどのテーブルでも、宣言された依存先のすべての行が、変わらずに同じ数だけ契約に渡り、テーブルの行は、契約の答えの行そのものである
 
-`ps` は、渡る行の、依存先ごとの出どころである。初めの列は依存先の名前、契約の入力の列のうちその依存先のものは、宣言された列の値そのもの、ほかの依存先のものは NULL になる（`handedParts`）。
+`ps` は、渡る行の、依存先ごとの出どころである。初めの列は依存先の名前、契約の入力の列のうちその依存先のものは、宣言された列の値そのもの（契約の型は、列の型と同じ。`takenFrom_same`）、ほかの依存先のものは NULL になる（`handedParts`）。
 実行の前の状態を持つ依存先は、実行の後の内容（`now`）が渡る。
 
 述べていないこと: プログラムが契約を満たすこと。依存先の読み取りが失敗した実行。渡る行の順序。依存先の行かこのテーブルの行が期限で消えうるとき（`loses`）の、消えうる行を書き加えた後の文について。そのときは、
@@ -59,6 +59,7 @@ theorem step_hands {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
     | true => have := (a3 rfl).2.1; rw [hk] at this; cases this
   subst hsnap
   generalize n.source = source at a5 ⊢
+  obtain ⟨_, a5⟩ := a5
   cases a5 with
   | @query s q _ _ hh =>
     obtain ⟨c, c1, c2, ⟨ps, c3, c4⟩, c5⟩ := handsOver_ok hh hx

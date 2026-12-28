@@ -542,6 +542,7 @@ theorem Origin.asked (hD : GoogleSql.Tree.Aging.Free D) {snap : Bool} {sql : Str
       (∀ c ∈ stmt.output, c.2.id ∈ stmt.scan.head.ids) → ∀ E : RunWorld, (Doing.asks n.name (Queried D (E.at n.name) tables moved n stmt)).Within (fun m => GoogleSql.Tree.meaning D (E.at m) m)
         (.query [⟨n.name, false, reading moved q (losing n tables stmt), none⟩]) := fun ha hc E =>
     ⟨_, rfl, fun T r hr => hr.permitted hD (answered_named ha) hc _⟩
+  obtain ⟨_, ho⟩ := ho
   cases ho with
   | @query stmt q hq ha _ hc =>
     cases hk : n.kind.computed with
@@ -577,6 +578,7 @@ theorem Origin.asked (hD : GoogleSql.Tree.Aging.Free D) {snap : Bool} {sql : Str
 theorem Origin.view_permitted (hD : GoogleSql.Tree.Aging.Free D) {sql : String} (ho : Origin false desk ages tables moved n sql source) (hq : queryOnly n = true) (hk : n.kind = .view) :
     ∃ stmt s, source = .single true s ∧ Answers (desk "").ds (desk "").responses (desk "").contracts (desk "").env tables n.name (n.wholeText sql) stmt ∧
       ∀ w T r, Queried D w tables moved n stmt.read T r → GoogleSql.Tree.Written T (GoogleSql.Tree.meaning D w n.name) [] s.read r := by
+  obtain ⟨_, ho⟩ := ho
   cases ho with
   | @query stmt q _ ha _ hc =>
     refine ⟨stmt, _, by rw [hk]; rfl, ha, fun w T r hr => ?_⟩

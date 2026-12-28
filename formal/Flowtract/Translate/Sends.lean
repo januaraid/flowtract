@@ -368,10 +368,11 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
   | single v s =>
     rw [hs] at ho
     generalize hS : GoogleSql.Tree.Stage.single v s = S at ho
+    obtain ⟨_, ho⟩ := ho
     cases ho with
     | only hq hk hi hj hg _ =>
       obtain ⟨rfl, rfl⟩ := GoogleSql.Tree.Stage.single.inj hS
-      obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, -, -, hap, hpl⟩ := hg
+      obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, -, -, hap, hpl, -⟩ := hg
       exact ⟨_, .script (.table hi hj) h1 (scriptNodes_length h2) h2 (GoogleSql.Tree.nodes_together h2) hap hpl, fun _ e => (by cases e; rfl), fun T _ => .script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)⟩
     | query hq => rw [← hS]; exact ⟨_, .query (.inl hq) rfl, fun _ e => (by cases e), fun T _ => .query⟩
     | view _ hk => rw [← hS]; exact ⟨_, .query (.inr hk) rfl, fun _ e => (by cases e), fun T _ => .query⟩
@@ -380,12 +381,13 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
   | script ns outs =>
     rw [hs] at ho
     generalize hS : GoogleSql.Tree.Stage.script ns outs = S at ho
+    obtain ⟨_, ho⟩ := ho
     cases ho with
     | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> cases hS.trans e
     | only | update | keeps => cases hS
     | script hq hk hi hj hg _ =>
       obtain ⟨rfl, -⟩ := GoogleSql.Tree.Stage.script.inj hS.symm
-      obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, -, -, hap, hpl⟩ := hg
+      obtain ⟨s, cs, ms, h1, h2, -, -, -, -, -, -, -, -, hap, hpl, -⟩ := hg
       exact ⟨_, .script (.table hi hj) h1 (scriptNodes_length h2) h2 (GoogleSql.Tree.nodes_together h2) hap hpl, fun _ e => (by cases e; rfl), fun T _ => .script h2 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)⟩
     | operation hq hk hi hj hjobs ht hpl hown _ =>
       refine ⟨_, .operation hk hi hj hjobs ht hpl rfl, fun _ e => (by cases e; rfl), fun T _ => ?_⟩
@@ -401,6 +403,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
   | update c u rf =>
     rw [hs] at ho made
     generalize hS : GoogleSql.Tree.Stage.update c u rf = S at ho
+    obtain ⟨_, ho⟩ := ho
     cases ho with
     | query | view => rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> cases hS.trans e
     | script | only | operation => cases hS
@@ -417,7 +420,7 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
         rw [← this]; exact types_of h3
       by_cases hrf : b.refresh = true ∧ inc.fullRefresh = .allowed
       · obtain ⟨r, rfl⟩ := Option.isSome_iff_exists.1 (hall hrf.2)
-        obtain ⟨-, ts, h1, s3, cs, ms, h2, h3, -, -, -, -, -, -, -, -, hap, hpl⟩ := hr r rfl
+        obtain ⟨-, ts, h1, s3, cs, ms, h2, h3, -, -, -, -, -, -, -, -, hap, hpl, -⟩ := hr r rfl
         refine ⟨_, .script (.refresh hi hrf.1 hrf.2 hj hcr ho h1) h2 (scriptNodes_length h3) (by simpa only [GoogleSql.Tree.Stage.nodes, hrf.1, ↓reduceIte, Option.getD_some] using h3) (GoogleSql.Tree.nodes_together h3) hap hpl, fun _ e => (by cases e; rfl), fun T _ => ?_⟩
         simp only [GoogleSql.Tree.Stage.nodes, hrf.1, ↓reduceIte, Option.getD_some]
         exact .script h3 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)
@@ -432,12 +435,12 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
         rw [hnodes]
         cases hb : b.present with
         | true =>
-          obtain ⟨s2, cs, ms, h2, h3, -, -, -, -, -, -, -, -, hap, hpl⟩ := hu
+          obtain ⟨s2, cs, ms, h2, h3, -, -, -, -, -, -, -, -, hap, hpl, -⟩ := hu
           refine ⟨_, .script (.update hi hrf hb hj hcr ho ht) h2 (scriptNodes_length h3) (by rw [hnodes, ite_eq_left hb]; exact h3) (GoogleSql.Tree.nodes_together h3) hap hpl, fun _ e => (by cases e; rfl), fun T hT => ?_⟩
           simp only [↓reduceIte]
           refine .script h3 fun its hits => right_update rfl (htypes ▸ hT rfl rfl) (hits _ List.mem_cons_self) fun m hm => hits m (List.mem_append_right _ hm)
         | false =>
-          obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, -, -, hap, hpl⟩ := hcr
+          obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, -, -, hap, hpl, -⟩ := hcr
           refine ⟨_, .script (.create hi hrf hb hj) h2 (scriptNodes_length h3) (by rw [hnodes, ite_eq_right (by simp [hb])]; exact h3) (GoogleSql.Tree.nodes_together h3) hap hpl, fun _ e => (by cases e; rfl), fun T _ => ?_⟩
           simp only [Bool.false_eq_true, ↓reduceIte]
           exact .script h3 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)
@@ -458,13 +461,13 @@ theorem node_piece (h : step sha i = .done format toFile d) {desk : String → D
       cases hb : b.present with
       | true =>
         have hu' := hu
-        obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, -, -, hap, hpl⟩ := hu
+        obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, -, -, hap, hpl, -⟩ := hu
         refine ⟨_, .script (.again hk hi hb hj hcr ho hu' fun t ht => hf t (List.mem_append_right _ ht)) h2 (scriptNodes_length h3) (by rw [hnodes, ite_eq_left hb]; exact h3) (GoogleSql.Tree.nodes_together h3) hap hpl, fun _ e => (by cases e; rfl), fun T hT => ?_⟩
         simp only [↓reduceIte]
         refine .script h3 fun its hits => right_update rfl (htypes ▸ hT rfl rfl) (hits _ List.mem_cons_self) fun m hm => hits m (List.mem_append_right _ hm)
       | false =>
         have hc' := hcr
-        obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, -, -, hap, hpl⟩ := hcr
+        obtain ⟨cs, ms, h2, h3, -, -, -, -, -, -, -, -, hap, hpl, -⟩ := hcr
         refine ⟨_, .script (.first hk hi hb hj hc' fun t ht => hf t (List.mem_append_left _ ht)) h2 (scriptNodes_length h3) (by rw [hnodes, ite_eq_right (by simp [hb])]; exact h3) (GoogleSql.Tree.nodes_together h3) hap hpl, fun _ e => (by cases e; rfl), fun T _ => ?_⟩
         simp only [Bool.false_eq_true, ↓reduceIte]
         exact .script h3 fun its hits => right_beside rfl rfl fun m hm => hits m (List.mem_append_right _ hm)
@@ -513,7 +516,7 @@ theorem step_pieces (h : step sha i = .done format toFile d) {cs : List Contract
       have hnd := hl n List.mem_cons_self
       obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, moved, a4, a5, -, a7, a8, a9, -, -, -, -, a6, a10, a11⟩ := hn n hnd
       obtain ⟨w, b1, b2, b3⟩ := node_piece h hnd a2 a5 (p n.name)
-      exact ⟨w :: ws, ⟨⟨raw, a1, a2, sql, tables, moved, snap, a4, ⟨a9.1, a9.2, a11, fun t ht => ⟨a7 t ht, a2 ▸ (a8 t (a7 t ht)).1⟩, a10⟩, a5, b1⟩, b2, besideOf raw tables, fun m hm => (by
+      exact ⟨w :: ws, ⟨⟨raw, a1, a2, sql, tables, moved, snap, a4, ⟨a9.1, a9.2, a11.1, fun t ht => ⟨a7 t ht, a2 ▸ (a8 t (a7 t ht)).1⟩, a10⟩, a5, b1⟩, b2, besideOf raw tables, fun m hm => (by
         obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hm
         exact (a6 _ (besideTables_stored ht).2).1), b3⟩, h1⟩
   obtain ⟨ws, hws⟩ := pick d.nodes fun _ h => h
