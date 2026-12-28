@@ -81,7 +81,8 @@ theorem unread_fails {Can : α → Nat → Meaning → Prop} (hC : ∀ a k, ∃ 
 /-- **A straight script and what was read for it.** `Γ`: what is visible before it, `Γ'` behind it.
 
 意味: 文、DECLARE、SET、IF、CASE、RAISE、ブロック、普通には終わらないハンドラー、回数だけ並べた WHILE、REPEAT、LOOP、FOR、定数の `SET @@time_zone`、`EXECUTE IMMEDIATE`、CALL、トランザクション、行も列も変えない文からなるスクリプトの、書かれたものと、読んだものが、形が同じで、文と条件が同じで、代入の式が、変換と制限を当てはめたものであること。`Can` は、
-場所ごとの、選べる意味で、どの時刻の結果にも、選べる意味があること。`Γ` は、前と後の、見えるもの。`rd` は、読んでよい名前、`wr` は、書いてよい名前。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
+場所ごとの、選べる意味で、どの時刻の結果にも、選べる意味があること。`Γ` は、前と後の、見えるもの。`rd` は、読んでよい名前、`wr` は、書いてよい名前。
+契約のある外の処理（`outside`）についてだけは、条件ではなく、読んだ並びが、その処理のすることをすること（`Sim`）を、そのまま求める。形についての補題が示すもので、まだ無い。読んだものは、分岐に付ける変数を入れる前のもので、式は、変数を、書かれた名前で読む。 -/
 inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd : String → Prop) (wr : Writes) (Can : α → Nat → Meaning → Prop) (R : Parts α) : Scene → Code → Flow α → Scene → Prop
   | skip {Γ : Scene} : Matched W S P rd wr Can R Γ .skip .done Γ
   | seq {Γ Γ1 Γ2 : Scene} {p q : Code} {f g : Flow α} : Matched W S P rd wr Can R Γ p f Γ1 → Matched W S P rd wr Can R Γ1 q g Γ2 → Matched W S P rd wr Can R Γ (.seq p q) (f.append g) Γ2
@@ -171,6 +172,8 @@ inductive Matched (W : World) (S : Meaning → Tables) (P : String → Bool) (rd
       ((temp = true ∧ d.body.mentions = [] ∧ d.body.Meets (.known Γ.funs)) ∨ ∀ m, ¬ W.refuses m (.function n d)) → Matched W S P rd wr Can R Γ (.function n mode temp d) .done { Γ with funs := (n, d) :: Γ.funs }
   | procedure {Γ : Scene} {n : String} {d : Procedure} : Γ.saved = none → (∀ m, ¬ W.refuses m (.procedure n d)) →
       Matched W S P rd wr Can R Γ (.procedure n .replace d.params d.body) .done { Γ with procs := (n, d) :: Γ.procs }
+  | outside {Γ : Scene} {name : String} {args : List Expr} {ts ns : List String} {f : Flow α} :
+      Sim W (Level W S P wr Γ) (Level W S P wr Γ) (readsAny Can R W.there S) (.outside name args ts ns) f → Matched W S P rd wr Can R Γ (.outside name args ts ns) f Γ
   | alike {Γ Γ' : Scene} {p q : Code} {f : Flow α} : (∀ n m o, p.Run W n m o → q.Run W n m o) → Matched W S P rd wr Can R Γ q f Γ' → Matched W S P rd wr Can R Γ p f Γ'
 
 /-- The conditions of `test_like` are asked where nothing that was there before changes. -/
@@ -236,6 +239,7 @@ theorem straight_sim (hC : ∀ a k, ∃ M, Can a k M) {rd : String → Prop} (hS
   | passed hs h => exact sim_passed hs h
   | function hc h => exact sim_function hc h
   | procedure hs h => exact sim_procedure hs h
+  | outside h => exact h
   | alike hq _ h1 => exact fun n m s hm => ⟨fun t ht => (h1 n m s hm).1 t (hq _ _ _ ht), fun o ho => (h1 n m s hm).2 o (hq _ _ _ ho)⟩
 
 /-! ### One meaning for every place -/

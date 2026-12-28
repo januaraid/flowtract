@@ -3682,7 +3682,8 @@ def Default.beforeZone : Default → Default
 def Scope.inZone (s : Scope) (z : ZoneSet) : Scope :=
   Scope.unzoned { s with zone := some z, unsettled := [], tables := s.tables.map fun t => { t with defaults := t.defaults.map Default.beforeZone } }
 
-/-- Refused for now: there is no theorem that the statements behind it mean what is written. `ZoneSet.held` stays for it.
+/-- Refused for now: there is no theorem that the statements behind it mean what is written. `ZoneSet.held` and its theorems stay for it; until then no statement
+that is read has it, so on the path of the product they say nothing.
 
 意味: 計算した値を既定のタイムゾーンにする文を断る理由。 -/
 def zoneComputed : ReadRefusal := .value "script" "SET" "@@time_zone to a value that is not the name of a time zone written as a constant; Flowtract has no proof yet for a time zone that is computed"

@@ -26,7 +26,7 @@ written that computes the value.
   analyzer. `SET (a, b) = e` is refused for such a variable. Where `e` lists its fields it is computed with a CAST to the STRUCT of the types, and every
   field is coerced by itself (`Expr.assignable`); any other `e` is computed without one.
 * `SET @@time_zone = e` changes the default time zone for the statements behind it (`Script.Zoned`). Written as one text that is certainly a name it is read from the text;
-  every other `e` is computed by a SELECT into a variable of Flowtract, and NULL fails there. An EXECUTE IMMEDIATE whose text is such a SET is read as this SET. It is refused in a procedure, and so is a CALL of a procedure of the script behind it: the
+  every other `e` is refused for now (`zoneComputed`): no theorem says yet that the statements behind it mean what is written. An EXECUTE IMMEDIATE whose text is such a SET is read as this SET. It is refused in a procedure, and so is a CALL of a procedure of the script behind it: the
   documents do not say which zone holds inside and afterwards. Every other system variable is refused.
 * `DECLARE x T` gives NULL; the SELECT is asked for the type only.
 * `DECLARE x, y T DEFAULT e` computes `e` once for every variable. The documents do not say how often it is computed; for an
@@ -1973,7 +1973,7 @@ def Cut.pieces (served : List Served) (sql whole : String) (st : Cutting) (c : C
           let y ← textPieces sql st c.gate x e t
           -- a time zone has no condition
           if c.gate.isSome && y.2.1.any (·.kind.setsZone) then
-            refuse (.value "script" "IF or CASE" "SET @@time_zone in EXECUTE IMMEDIATE that is run on some paths only" "SET @@time_zone without EXECUTE IMMEDIATE")
+            refuse (.value "script" "IF or CASE" "SET @@time_zone in EXECUTE IMMEDIATE that is run on some paths only" "one SET @@time_zone outside the branches, to the name of a time zone written as a constant, or the time zone written in each function that needs it, as in DATE(ts, zone)")
           .ok (y.1, y.2.1, y.2.2.note c.gate (x.gives sql st t))
       | none => do
         if c.gate.isSome || !(served.any (·.effect.statement == whole)) && st.unknown e != "" then

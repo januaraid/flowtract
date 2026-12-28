@@ -65,7 +65,7 @@ theorem verified_written (i : Input) (L : Project)
 | `ALTER` を BigQuery が断らない | `¬ W.refuses` | 対象のテーブルの列だけで決まるものは、変換の確認（`Pipeline.expectedTables`）。残りは示す前提（`alterNote`） | 前提の文との結び付きは済（`World.Alterable`、`alter_told`）。変換の確認は残る |
 | 読み飛ばした文が成功する | `World.Confirmed` | 示す前提（`Delivered.statementPremises`） | 済 |
 | 変数に付ける名前を持つテーブルが無い | `isScriptVar m → F m = none` | 変換の確認（`step_checked` の `named` が、入力とノードの名前について確かめている）から定理 | 残る。答えの文に名前を挙げた |
-| 時間帯の名前が、正しい名前である | `W.isZone z` | 定数なら変換の確認。計算したものは、断るか、定理 | 残る。計算した時間帯を、今の変換は受け付けていて、定理が無い |
+| 時間帯の名前が、正しい名前である | `W.isZone z` | 定数なら変換の確認。計算したものは、断る（`zoneComputed`） | 済。計算した時間帯は、定理ができるまで断る。要件は残る |
 | 列の数と型が、宣言のとおり | `Regular`、`Fits` | 検証の成立の `Setting` と、示す前提（スキーマ） | `verified_history` では済。書かれたスクリプトの側から出すことは残る |
 | 規則が何も定めない所に着かない | `Outcome.unknown` | 定理のある形では、形ごとの定理。定理の無い形では、引き受けるものがまだ無い | 残る。残る形は `docs/script-forms.md` にある |
 | スクリプトの形が、`step_said_run` の述べる形である | `Says` | 定理。証明しない形は、断る | 残る。ほかの形も、今の変換は受け付けている（`docs/script-forms.md`） |

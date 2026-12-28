@@ -25,8 +25,8 @@ structure At (W : World) (Γ : Scene) (Can : List Nat × Reading α → Nat → 
   can : ∀ j k, (Γ.saved = none → j = k) → Can a j (W.meaning j k Γ.zone)
 
 /-- At the outermost level this is what `Stands` and the premise of `said_matched` give. -/
-theorem Stands.at_scene {V : Scope} {b : α} {a : List Nat × Reading α} (h : Stands V b a.2) (hC : ∀ k, Can a k (W.meaning k k none)) : At W { vars := V } Can a :=
-  ⟨h.2.1, .flat h.2.2.2 h.2.2.1 fun f d h => (by unfold definition at h; split at h <;> cases h), fun j k h => by cases h rfl; exact hC _⟩
+theorem Stands.at_scene {Γ : Scene} {b : α} {a : List Nat × Reading α} (h : Stands Γ b a.2) (hC : ∀ j k, Can a j (W.meaning j k none)) : At W Γ Can a :=
+  ⟨h.2.1, h.2.2.2, fun j k _ => by rw [h.2.2.1]; exact hC j k⟩
 
 /-- 意味: 場所 `a` を読んだものが、変数 `n` に、書かれた式 `e` の値を入れる文であること。 -/
 def Puts1 (a : List Nat × Reading α) (u : Ty) (l : Core.Conv) (e : Expr) (n : String) : Prop := ∃ e', Assigns u l e e' ∧ Puts n u e' a.2.stmt
@@ -220,7 +220,7 @@ def keepsB [DecidableEq α] (P : String → Bool) (V : List (String × Ty)) (b :
   ((gaveB V b x).filter fun y => decide (y.2.1 = y.2.2.type) && !(V.map (·.1)).contains y.1 && P y.1).map fun y => (y.2.2, y.1)
 
 theorem keepsB_ok [DecidableEq α] {V : List (String × Ty)} {b : α} {a : List Nat × Reading α} {e : Expr} {n : String} (h : keepsB P V b a.2 = some (e, n)) :
-    Stands (keeping V) b a.2 ∧ Keeps P { vars := keeping V } a e n := by
+    Stands (keeping V) b a.2 ∧ Keeps P (keeping V) a e n := by
   obtain ⟨⟨n', u, e'⟩, h1, h2⟩ := Option.map_eq_some_iff.1 h
   obtain ⟨h1, h3⟩ := Option.filter_eq_some_iff.1 h1
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', List.contains_eq_mem, decide_eq_false_iff_not] at h3
