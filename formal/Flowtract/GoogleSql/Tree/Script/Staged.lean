@@ -1,4 +1,5 @@
 import Flowtract.GoogleSql.Tree.Script.Instants
+import Flowtract.GoogleSql.Tree.Script.Targets
 
 /-!
 # Flowtract.GoogleSql.Tree.Script.Staged — the statements that were read, and the list that is written for them
@@ -14,11 +15,11 @@ namespace Flowtract.GoogleSql.Tree
 
 open Core (Value Err SqlType Each World)
 
-/-- 意味: `leavesCopies` が確かめること。 -/
-theorem Command.plain_of {ws : List String} {c : Command} (h : c.leavesCopies ws = true) : c.Plain ws := by
+/-- 意味: `leavesCopies` が確かめることと、行を変える対象が直せるもの（`nodes_targets`）であることから、写しに替えられる。 -/
+theorem Command.plain_of {ws : List String} {c : Command} (h : c.leavesCopies ws = true) (ht : ∀ u, c.target? = some u → u.Sound) : c.Plain ws := by
   simp only [Command.leavesCopies, Bool.and_eq_true, List.all_eq_true, Option.all_eq_true] at h
-  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := h
-  exact ⟨h1, h2, fun n m p e => h3 _ e, h4, fun u e => Target.sound_iff.1 (h5 _ e)⟩
+  obtain ⟨⟨⟨h1, h2⟩, h3⟩, h4⟩ := h
+  exact ⟨h1, h2, fun n m p e => h3 _ e, h4, ht⟩
 
 /-- **The statements of a script, as they were read, with what goes on between them.**
 

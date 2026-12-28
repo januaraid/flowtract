@@ -152,6 +152,7 @@ inductive Meanwhile (desk : String → Desk) (ages tables : List Schema.Table) (
   | cached {s} : source = .cached s → Meanwhile desk ages tables moved n source b D W
       (.query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved, none⟩, ⟨n.name, true, s, none⟩]) (.query [⟨GoogleSql.Core.refreshOf n.name, false, s.saved, none⟩, ⟨n.name, true, s, none⟩])
   | script {w cs ms s} : Chosen desk tables moved n b w → Jobs (desk w.path) 0 w.before w.texts cs s → ms.length = (w.commands (desk w.path) s cs).length →
+      GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) = .ok (source.nodes n.name b, ms) →
       GoogleSql.Tree.Script.together (w.commands (desk w.path) s cs) ms = true → w.copiesApart (desk w.path) (w.all s cs) = true →
       Meanwhile desk ages tables moved n source b D W (.script w.start [(w.before.target, w.final)] (w.commands (desk w.path) s cs) ms)
         (.script w.start [(w.before.target, w.final)] fun S r => ∃ before ts tail st1,
@@ -176,7 +177,7 @@ theorem Sends.meanwhile {w : Work} (h : Sends desk ages tables moved n source b 
   cases h with
   | query h => exact ⟨_, .query h⟩
   | cached h => exact ⟨_, .cached h⟩
-  | script a b c d e => exact ⟨_, .script a b c d e⟩
+  | script a b c d e f => exact ⟨_, .script a b c d e f⟩
   | operation a b c d e f => exact ⟨_, .operation a b c d e f⟩
 
 /-- The target of a script, and the table that is there before its first statement, are the table of the node. -/
@@ -201,11 +202,12 @@ theorem copiesApart_iff {w : Script} {t : Desk} {cs : List GoogleSql.Tree.Comman
 * `cs` — 読んだ文。`s`: 最後の文の後に見えるもの
 * `ms` — 書いた文のそれぞれの名前 -/
 theorem Chosen.staged {w : Script} (h : Chosen desk tables moved n b w) {cs : List GoogleSql.Tree.Command} {s : GoogleSql.Tree.Scope} {ms : List String}
-    (hl : ms.length = (w.commands (desk w.path) s cs).length) (ha : w.copiesApart (desk w.path) (w.all s cs) = true) :
+    {ns : List GoogleSql.Tree.Node}
+    (hl : GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) = .ok (ns, ms)) (ha : w.copiesApart (desk w.path) (w.all s cs) = true) :
     ∃ before ts tail, Staged D W w.shared (expiringCopies w.shared (desk w.path).tables) w.expires w.before.target w.there (w.all s cs) ms before ts tail := by
   obtain ⟨⟨h1, h2⟩, ⟨h3, h4⟩, h5, h6⟩ := copiesApart_iff.1 ha
-  refine GoogleSql.Tree.staged_exists hl h.calls (fun v hv => expiringCopies_mirrors (fun t ht => (h1 _ (.tail _ (List.mem_map_of_mem ht))).2) h5 hv) (fun f hf => ?_) (h1 _ (.head _)).1 h2
-    (h1 _ (.head _)).2 fun c hc => GoogleSql.Tree.Command.plain_of (h6 c hc)
+  refine GoogleSql.Tree.staged_exists (scriptNodes_length hl) h.calls (fun v hv => expiringCopies_mirrors (fun t ht => (h1 _ (.tail _ (List.mem_map_of_mem ht))).2) h5 hv) (fun f hf => ?_) (h1 _ (.head _)).1 h2
+    (h1 _ (.head _)).2 fun c hc => GoogleSql.Tree.Command.plain_of (h6 c hc) (GoogleSql.Tree.nodes_targets hl c hc)
   obtain ⟨t, ht, e⟩ := List.mem_filterMap.1 hf
   rw [(fading_named e "").1]
   rcases List.mem_append.1 ht with ht | ht
@@ -235,7 +237,7 @@ theorem Meanwhile.within (hD : GoogleSql.Tree.Aging.Free D) {w : Work} {q : Doin
     q.Within (fun m => GoogleSql.Tree.meaning D (W m) m) w := by
   cases h with
   | query | cached => exact rfl
-  | script h1 h2 h3 h4 h5 =>
+  | script h1 h2 h3 h3' h4 h5 =>
     obtain ⟨⟨a1, -⟩, ⟨a2, a3⟩, -⟩ := copiesApart_iff.1 h5
     refine ⟨rfl, rfl, fun S r ⟨before, ts, tail, st1, b1, b2, b3⟩ => ?_⟩
     obtain ⟨st, c1, c2⟩ := b1.ev hD a2 (fun v hv e => a3 (e ▸ hv)) b2 b3

@@ -45,9 +45,9 @@ def onCopies (ws : List String) (part : List Command) : List Command → List Co
       | some t => .create (copyName t.name) .replace true t.all :: ((part ++ [c]).map (·.rename (toCopy t.name)) ++ onCopies ws [] cs)
       | none => part ++ c :: onCopies ws [] cs
 
-/-- 意味: 文が、`ws` のどのテーブルの写しの名前も、読みも、書きも、作りも、消しもせず、行を変える対象の列が、別々の番号と、値の意味を持つ型であること。 -/
+/-- 意味: 文が、`ws` のどのテーブルの写しの名前も、読みも、書きも、作りも、消しもしないこと。 -/
 def Command.leavesCopies (ws : List String) (c : Command) : Bool :=
-  c.only (noCopy ws) && c.writes.all (noCopy ws) && (c.creates.all fun x => noCopy ws x.1) && c.dropped.all (noCopy ws) && c.target?.all Target.sound
+  c.only (noCopy ws) && c.writes.all (noCopy ws) && (c.creates.all fun x => noCopy ws x.1) && c.dropped.all (noCopy ws)
 
 /-- 題名: ほかの者も書くテーブルが無ければ、文の並びは変わらない
 
