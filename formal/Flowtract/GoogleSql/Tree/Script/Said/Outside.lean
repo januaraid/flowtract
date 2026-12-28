@@ -363,13 +363,13 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
   have hj : m'.clock ≤ k := Nat.le_of_eq hc
   have can : ∀ {a : List Nat × Reading α}, a.2.on = true → Can a k N := fun h => hN ▸ hC _ k k h
   -- what follows the text
-  suffices main : ∀ o, answered (All (fun e => told (W.Eval N m' e)) args) (fun r o => match r with
+  suffices main : ∀ (z : Prop) o, answered (All (fun e => told (W.Eval N m' e)) args) (fun r o => match r with
       | .error _ => o = .failed m'
       | .ok vs => answered (told (W.outside name vs (m'.tables.tables (W.before m'.tables N)))) (fun x o => match x with
         | .ok x => answered (Held m' ns x.2) (fun r o => match r with
           | .ok vs => o = .on ({ m' with tables := ts.zip x.1 ++ m'.tables }.put (ns.zip vs))
           | .error _ => Spoilt m' ts ns o) o
-        | .error _ => Spoilt m' ts ns o) o) o → Meets (Level W S P wr Γ) (readsAny Can (W.Off P) (places α) W.there S) ((served [] xs qs gs js).foldr .stmt .done) (st, m'.clock) o by
+        | .error _ => Spoilt m' ts ns o) o) o → Meets z (Level W S P wr Γ) (readsAny Can (W.Off P) (places α) W.there S) ((served [] xs qs gs js).foldr .stmt .done) (st, m'.clock) o by
     have he : ∀ e, text = some e → ∀ r, W.Eval N m' e r → (W.frozen S).Eval N m' e r := fun e h r h' => by rwa [eval_same hS hm1.wrote (hu e (by rw [h]; exact List.mem_cons_self))] at h'
     have hw := hr.worded
     revert he ho hw
@@ -378,14 +378,14 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
     cases hw with
     | call =>
       rcases ho with ⟨r, h, ho⟩ | ⟨h, -⟩
-      · cases h; exact main o ho
+      · cases h; exact main _ o ho
       · cases h
     | @text e a h1 h2 h3 h4 =>
       obtain ⟨cmd, kc, b, h5, h6, h7⟩ := h3
       have hv : ∀ r, W.Eval N m' e r → _ := fun r h => worded_ends (W := W.frozen S) (Can := Can) (fun _ => rfl) hP (hN ▸ hJ k k none) (can h1) hj (Like.frozen.1 hm1) h2 h5 h6 h7 (he e rfl r h)
-      have fails : (∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends (.stmt a .done) (st, m'.clock) (.fail u)) → Meets (Level W S P wr Γ) (readsAny Can (W.Off P) (places α) W.there S) ((Flow.stmt a .done).append ((served [] xs qs gs js).foldr .stmt .done)) (st, m'.clock) o :=
-        fun ⟨u, h⟩ => .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h⟩)⟩
-      show Meets _ _ ((Flow.stmt a .done).append ((served [] xs qs gs js).foldr .stmt .done)) _ _
+      have fails : ∀ {z : Prop}, (∃ u, (readsAny Can (W.Off P) (places α) W.there S).Ends (.stmt a .done) (st, m'.clock) (.fail u)) → Meets z (Level W S P wr Γ) (readsAny Can (W.Off P) (places α) W.there S) ((Flow.stmt a .done).append ((served [] xs qs gs js).foldr .stmt .done)) (st, m'.clock) o :=
+        fun {_} ⟨u, h⟩ => .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h⟩)⟩
+      show Meets _ _ _ ((Flow.stmt a .done).append ((served [] xs qs gs js).foldr .stmt .done)) _ _
       rcases ho with ⟨r, ⟨x, h8, h9⟩, ho⟩ | ⟨-, rfl⟩
       rotate_left
       · exact Meets.quiet nofun nofun
@@ -393,7 +393,7 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
       | some (.ok x), h8, h9 =>
         rcases hv _ h8 with ⟨⟨v, e1⟩, h10⟩ | h10
         · cases e1; cases h9
-          have h11 := main o ho
+          have h11 := main (deep (((served [a] xs qs gs js).foldr .stmt .done)) m ≤ n) o ho
           rw [← hc] at h10
           exact ⟨fun t e => (h11.1 t e).imp (fun ⟨u, h, h'⟩ => ⟨u, Walk.ends_append.2 (.inr ⟨_, h10, h⟩), h'⟩) fun ⟨u, h⟩ => ⟨u, Walk.ends_append.2 (.inr ⟨_, h10, h⟩)⟩,
             fun h => (h11.2 h).imp fun u h => Walk.ends_append.2 (.inr ⟨_, h10, h⟩)⟩
@@ -404,7 +404,7 @@ theorem outside_matched (hS : W.Still rd wr S) (hP : ∀ M n r, P n = true → �
         · exact fails h10
       | none, _, h9 => cases h9
   clear ho o
-  intro o ho
+  intro z o ho
   obtain ⟨us, hus, hh, hval⟩ := args_hands (W := W.frozen S) (fun _ => rfl) hP hL hr.length hr.args
   have hxs : ∀ a ∈ xs, a.2.on = true := fun a ha => by
     obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.1 ha
