@@ -29,7 +29,7 @@ def slicingOf (p : Adapter.PartitionSpec) : Option Slicing :=
     | some (start, _, interval) => if interval == "1" then some .whole else do some (.range (← start.toInt?) (← interval.toInt?))
     | none => some .whole
   else if p.truncated then (partitionPart p.granularity).map fun q => .by_ (.lib (.time (.trunc q)))
-  else some (.by_ (.builtin (.typed ⟨.date, [.date]⟩)))
+  else some (.by_ (.lib (.time .dateOf)))
 
 /-- 意味: 名前 `n` の列の位置。大文字と小文字は区別せず、逆引用符は除いて比べる。 -/
 def placeOf (names : List String) (n : String) : Option Nat :=
@@ -92,10 +92,6 @@ theorem swapOf_ok {target : String} {names : List String} {p : Adapter.Partition
     · cases h6
   · cases h3
 
-private theorem date_shared (R : RunWorld) (n m : String) (vs : List GoogleSql.Core.Value) :
-    (GoogleSql.Core.Fn.builtin (.typed ⟨.date, [.date]⟩)).app (R.env n) vs = (GoogleSql.Core.Fn.builtin (.typed ⟨.date, [.date]⟩)).app (R.env m) vs :=
-  R.shared n m rfl
-
 /-- 題名: 宣言された分割の値は、どのノードのどの文で求めても同じである
 
 変数:
@@ -117,6 +113,6 @@ theorem slicingOf_shared {p : Adapter.PartitionSpec} {g : Slicing} (h : slicingO
     · cases h; rfl
   · split at h
     · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h; rfl
-    · cases h; exact date_shared R n m [v]
+    · cases h; rfl
 
 end Flowtract.Translate

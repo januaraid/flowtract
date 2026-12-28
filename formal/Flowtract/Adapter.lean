@@ -361,8 +361,10 @@ structure RawNode where
   known : List (String × GoogleSql.TableKey) := []
   /-- 意味: このノードの外部キーの指すテーブルのうち、このノードの依存先で、それを作るノードがどの実行でも作り直すもの。このノードの始まりには、そのテーブルへの外部キーはもう無い（`GoogleSql.endedText`）。 -/
   renewed : List String := []
-  /-- 意味: プロジェクトの宣言する外部キーのどれかの指すテーブルのうち、このノードの依存先で、プロジェクトのノードが作るもの。前から在る行の外部キーを、最初の文の前に確かめるのに使う（`GoogleSql.Tree.Scope.firstChecks`）。 -/
-  refilled : List String := []
+  /-- 意味: 宣言されたキー（`known`）のある、このノードが書くテーブルのうち、プロジェクトのほかの要素の SQL の文字列にも、読まれるだけとは分からない所に名前のあるもの（`Writer.writes`）。主キーも、最初の文の前に確かめる（`GoogleSql.Tree.Scope.firstChecks`）。 -/
+  rewritten : List String := []
+  /-- 意味: `known` の外部キーのうち、このノードが読むだけのテーブルのもので、プロジェクトのノードが作るか書くテーブルを指すもの。どちらのテーブルも、このノードの依存先である。どのノードも、キーのあるテーブルを書かないので、読むこのノードが、最初の文の前に確かめる。 -/
+  readKeys : List (String × GoogleSql.TableKey) := []
   /-- 意味: プロジェクトの要素の文か契約が、テーブルに宣言するか引き継がせるキー（`declaredKeys`）。要素の名前、テーブル、キーの組。 -/
   keyedBy : List (String × String × GoogleSql.TableKey) := []
   /-- 意味: プロジェクトの要素の文のうち、キーか行の期限について、読み切れないか、ここで読まないもの（`Writer.keysUnread`）。 -/
@@ -396,6 +398,10 @@ structure Writer where
   last : Bool := false
   /-- 意味: `hidden` の理由のうち、実行するものが `texts` に無いもの。`GoogleSql.unreadListText` の「what those run that」の後に続く英語。書き出されていない文が `texts` に在るだけなら、空。 -/
   unseen : List String := []
+  /-- 意味: ツールの作る文が、`texts` に無いまま定義する、残る関数の名前（dbt の `functions` の要素）。例: `p.mart.js_len`。 -/
+  defines : List String := []
+  /-- 意味: `defines` の関数の本体の SQL。それが使うものを知るためにだけ読む。 -/
+  bodies : List String := []
   deriving DecidableEq, Repr
 
 /-- 意味: ノードを読み取った要素の名前。ビューの前後の文だけを持つノードでは、そのビューの名前。ほかでは、ノードの名前。 -/
