@@ -1,4 +1,5 @@
 import Flowtract.Viewer.Reference
+import Flowtract.Viewer.Toc
 
 /-!
 # Flowtract.Viewer.Frame — the whole screen: head, navigation, the page of the address, the explanation of a term
@@ -88,7 +89,7 @@ def Ctx.content (c : Ctx) (pg : Page) : Tab × Node :=
   let P := c.P
   match pg with
   | .overview _ => (.overview, c.projectPage)
-  | .reqs => (.reqs, reqsPage P)
+  | .reqs => (.reqs, reqsPage P (c.kept ONLY))
   | .req n cond => match P.reqs[n]? with
     | some r => (.req n, c.reqPage r cond)
     | none => (.none, nowhere)
@@ -139,11 +140,12 @@ def projectName (P : Project) : String := let t := J.s (J.get P.cat "project") "
 /-- The head, the navigation with its edge, a page and the explanation of a term. `inside`: a page of a project. -/
 def Ctx.around (c : Ctx) (inside : Bool) (tab : Tab) (main : Node) : Node :=
   el .div [el .header [button [.drawer] ["☰ 一覧"] "menu" [.expanded c.ui.drawer, .controls "side"],
+      button [.fold] ["☰ 一覧"] "foldside" [.expanded (!c.ui.folded), .controls "side", .title (if c.ui.folded then "横の一覧を開く" else "横の一覧を畳む")],
       link .home ["Flowtract"] "brand",
       el .span (when inside (el .b [tn (projectName c.P)] :: when (c.list.length > 1) [link .home ["プロジェクト一覧"] "other"])) "proj",
       el .span [] "sp", button [.term .help] ["このページについて"] "help"] "top",
     el .div [el .nav (if inside then sideOf c.P tab else [projectLinks c.list]) "" [.id "side", .label "ナビゲーション"],
-      edge c.ui, el .main [main] "" [.id "main", .tab false], c.panel] "body"] "" [.id "app"]
+      edge c.ui, el .main [c.toc main, main] "" [.id "main", .tab false], c.panel] "body"] "" [.id "app"]
 
 def Ctx.screen (c : Ctx) : View → Node
   | .list => c.around false .none (homePage c.list)
