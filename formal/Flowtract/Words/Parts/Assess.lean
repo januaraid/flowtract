@@ -50,9 +50,10 @@ reading_phrase daExamined (r : NodeReport) : "{r}のノードのクエリを解�
 reading_phrase daFromMetadata (r : NodeReport) : "{r}のテーブルの列が、SQL だけからは分からず、メタデータによるかどうか" := r.fromMetadata
 reading_phrase daRests (r : NodeReport) : "{r}のテーブルの列が、読んだテーブルを通してか、直接に、メタデータによるかどうか" := r.rests
 reading_phrase daEarly (r : NodeReport) : "{r}のノードを調べたときに、まだ診断が済んでおらず、メタデータの列で読んだテーブルの一覧" := r.early
-reading_names Flowtract.Assess.undeclared_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "途中の状態", "r" => "渡された結果", "u" => "調べた診断", "q" => "クエリの診断", "t" => "読むテーブル", "n" => "ノード", "part" => "クエリの種類", "o" => "妨げ"
+reading_names Flowtract.Assess.undeclared_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "途中の状態", "r" => "渡された結果", "u" => "調べた診断", "q" => "クエリの診断", "t" => "読むテーブル", "n" => "ノード", "earlier" => "先行診断の一覧", "part" => "クエリの種類", "o" => "妨げ"
 reading_names Flowtract.Assess.early_recorded : "p" => "プロジェクト", "pool" => "解析器の答え", "done" => "済んだ診断", "n" => "ノード", "r" => "ノードの診断", "d" => "読むテーブル", "q" => "クエリの診断"
-reading_names Flowtract.Assess.early_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "途中の状態", "r" => "渡された結果", "u" => "調べた診断", "d" => "先読みテーブル", "o" => "妨げ"
+reading_names Flowtract.Assess.early_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "途中の状態", "r" => "渡された結果", "u" => "調べた診断", "q" => "クエリの診断", "n" => "ノード", "earlier" => "先行診断の一覧", "d" => "読むテーブル", "o" => "妨げ"
+reading_phrase daAsks {sha : ByteArray → String} (s : Session sha) (n : Adapter.RawNode) (earlier : List NodeReport) (q : PartReport) : "{q}は、{n}の診断が挙げるクエリのものであり、その診断は、やりとり{s}で、{earlier}がすべて済んだ直後に済んだ" := s.Asks n earlier q
 reading_names Flowtract.Assess.assumed_reported : "sha" => "SHA-256の計算", "b" => "診断の始まり", "x" => "途中の状態", "r" => "渡された結果", "u" => "調べた診断", "v" => "仮列のテーブルの診断", "q" => "クエリの診断", "o" => "妨げ"
 
 end Flowtract.Words

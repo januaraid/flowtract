@@ -775,7 +775,7 @@ def nodeFields : List Field :=
     { key := "access", cls := .noEffect, record := true }, { key := "contract", cls := .noEffect, record := true } ]
 
 /-- The settings of a model that the configuration of dbt 2 defines (`ProjectModelConfig` and `WarehouseSpecificNodeConfig` in the source of dbt-core, branch main, read on
-2026-12-28). with the keys of a column (`DbtColumn`). dbt-core 1.12.8, dbt-adapters 1.25.0 and
+2026-12-28), and the keys of a column (`DbtColumn`). dbt-core 1.12.8, dbt-adapters 1.25.0 and
 dbt-bigquery 1.12.5 read none of them for a model on BigQuery (their Python code and macros were searched for each name; the only one a macro asks a model for is
 `indexes`, and for BigQuery no statement comes of it). dbt-core 1.13 (release candidate) adds no key. Many are ordinary words, so that a project may well have
 a key of the same name (`category`, `schedule`).
@@ -1439,7 +1439,7 @@ def keysReadElsewhere : List String :=
 def elsewhereKeyPremise : String :=
   "Nothing of the installed dbt reads this key for this model: neither dbt itself, nor its adapter, nor a macro that runs when the table is written. It decides neither whether, nor when, nor from what the table is built, nor what is built. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) read it only for another kind of node (a seed, a snapshot, a function, a Python model or a test), but dbt may be another version 1, and the version of its adapter is not in the artifacts."
 
-/-- 意味: dbt 2 が定めている名前のキーを、調べた系列の成果物に見つけたときに、外で確認する事実の文。 -/
+/-- 意味: dbt 2 が定めている名前のキーを、1.x の系列の成果物に見つけたときに、外で確認する事実の文。 -/
 def laterKeyPremise : String :=
   "Nothing of the installed dbt reads this key: neither dbt itself, nor its adapter, nor a macro that runs when the table is written. It decides neither whether, nor when, nor from what the table is built, nor what is built. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) do not read it for a table, a view, a materialized view or an incremental model, but dbt may be another version 1, and the version of its adapter is not in the artifacts. dbt 2 defines this name, so that an upgrade to it changes what the key means; with dbt 2 Flowtract refuses the key unless its value is empty."
 
@@ -1608,12 +1608,13 @@ def configTable (custom : Bool) (e : Json) : List Field :=
 
 /-- 意味: 一時的なモデルの、規則の知らない設定のキーについて、外で確認する事実の文。 -/
 def ephemeralKeyPremise : String :=
-  "An ephemeral model sends no statement of its own: dbt puts its SQL into the compiled code of the models that use it, and that code is what Flowtract reads. To be confirmed outside Flowtract: this key acts only through that code, or through something else the artifacts state."
+  "An ephemeral model sends no statement of its own (examined for dbt 1; for dbt 2 not examined, only concluded from what an ephemeral model is): dbt puts its SQL into the compiled code of the models that use it, and that code is what Flowtract reads. To be confirmed outside Flowtract: this key acts only through that code, or through something else the artifacts state."
 
 /-- Keys of `config` of an ephemeral model. dbt only compiles it and puts its SQL into the SQL of the models that use it: it sends no
 statement for it, runs none of its hooks and reads none of the settings of a table. What is verified is the compiled code of the models that use
-it, and that code already has its SQL. A key that the project or a later dbt added can therefore act only through that code, or through something
-the artifacts state elsewhere. That is the ground for accepting it as a fact to confirm in every version, not only in the examined line. The
+it, and that code already has its SQL. That dbt sends nothing for the model was examined for dbt 1 only; for dbt 2 it is an argument, also for the hooks, the
+header and the settings that the examined versions know, and the texts of the warnings say so. A key that the project or a later dbt added can therefore act only through that code, or through something
+the artifacts state elsewhere. That is the ground for accepting it as a fact to confirm in every version, not only in the line 1.x. The
 settings that the examined versions know are without effect here, also those that make a statement for a table (`grants`, `labels`, ...); hooks and
 `sql_header`, which are SQL that is not sent, are told (`ephemeralWarnings`).
 
@@ -3504,19 +3505,20 @@ def metadata (m : Json) : Json := (m.get? "metadata").getD (.obj [])
 /-- 意味: マニフェストに書かれた dbt の版。 -/
 def version (m : Json) : String := ((metadata m).getStr? "dbt_version").getD ""
 
-/-- Whether a version of dbt belongs to the line that was examined. The configuration of the versions 1 is the one the tables were made from: 1.12.8 was examined, and the
-source of the release candidate of 1.13 has the same keys. dbt 2 is another program with settings of its own.
+/-- Whether a version of dbt belongs to the line 1.x, to which the examined version belongs. Examined were dbt-core 1.12.8 and dbt-bigquery 1.12.5 only: the tables were made
+from them. Other versions 1 were not examined. A search with regular expressions for the ways a setting is read, in dbt-core 1.0.9, 1.3.8 and 1.5.12 to 1.12.8 and in dbt-bigquery
+1.0.0 to 1.11, found no key that a model on BigQuery reads and that is missing in the tables; names that are computed escape such a search. dbt 2 is another program with settings of its own.
 
-意味: dbt の版の値 `v` が、調べた系列（1.x）のものか。 -/
-def examinedLine (v : String) : Bool := v.toList.take 2 == ['1', '.']
+意味: dbt の版の値 `v` が、1.x の系列のものか。調べたのは、その中の 1.12.8 だけである。 -/
+def isLineOne (v : String) : Bool := v.toList.take 2 == ['1', '.']
 
 /-- Whether a key that no rule knows is accepted with a fact to confirm (`withCustom`). The artifacts do not tell a key of the project from a setting of dbt: `config` holds both in the
-same form. In the examined line the tables name the settings, so that another key is most probably one of the project, and what remains is the fact to confirm. In another
+same form. In the line 1.x the tables name the settings of the examined version, so that another key is most probably one of the project, and what remains is the fact to confirm. In another
 line it may just as well be a setting that nobody examined.
 
-意味: 規則が知らない設定を、確認する事実（`unknownKeyPremise`）を付けて受け入れてよいか。調べた系列（`examinedLine`）の版でだけ受け入れる。ほかの系列では、利用者が決めたキーか、調べていない設定かを、
+意味: 規則が知らない設定を、確認する事実（`unknownKeyPremise`）を付けて受け入れてよいか。1.x の系列（`isLineOne`）の版でだけ受け入れる。ほかの系列では、利用者が決めたキーか、調べていない設定かを、
 成果物から見分けられない。組み込みのマクロに取って代わりうるマクロが、作成・更新の文を変えないことは、そのマクロについての警告が確認を求める（`macroWarnings`）。 -/
-def customAllowed (m : Json) : Bool := examinedLine (version m)
+def customAllowed (m : Json) : Bool := isLineOne (version m)
 
 /-- What dbt writes for the declared `event_time` of a table in the filter. dbt quotes it if the entry of the column says so, or else the configuration of the
 source, and it does so with the general column class (`dbt.adapters.base.column`), not with that of BigQuery: the filter then has the name in double quotes, which
@@ -4317,7 +4319,7 @@ def modelWarnings (custom : Bool) (e : Json) : List Warning :=
 
 /-- 意味: 一時的なモデルの `sql_header` について、外で確認する事実。 -/
 def headerPremise : String :=
-  "dbt does not send the sql_header of an ephemeral model: it only puts its SQL into the models that use it. To be confirmed outside Flowtract: nothing depends on this SQL having been run."
+  "dbt does not send the sql_header of an ephemeral model: it only puts its SQL into the models that use it. This was examined for dbt 1; for dbt 2 it is only concluded from what an ephemeral model is. To be confirmed outside Flowtract: nothing depends on this SQL having been run, and with dbt 2 also that dbt does not run it."
 
 /-- The warnings about an ephemeral model. It is no node of a closure, so that they belong to no node and are handed on for every target.
 
@@ -4333,7 +4335,7 @@ def ephemeralWarnings (e : Json) : List Warning :=
     | none | some .null => []
     | some v => (Json.items? v).getD [v]) : List Json).map fun h =>
     { code := "hook_not_run", subject := nameOf "alias" e ++ ": config." ++ key ++ " " ++ ((h.get? "sql").getD h).render
-      confirm := "dbt does not run the hooks of an ephemeral model: it only puts its SQL into the models that use it. To be confirmed outside Flowtract: nothing depends on this SQL having been run." }
+      confirm := "dbt does not run the hooks of an ephemeral model: it only puts its SQL into the models that use it. This was examined for dbt 1; for dbt 2 it is only concluded from what an ephemeral model is. To be confirmed outside Flowtract: nothing depends on this SQL having been run, and with dbt 2 also that dbt does not run it." }
 
 /-- 意味: 関数一つについての警告。設定が伴う確認する事実。 -/
 def functionWarnings (e : Json) : List Warning :=
@@ -5406,9 +5408,9 @@ theorem model_nested_key_unsupported (ctx : Context) (inc fr : Option Json)
   intro hnil
   exact classifyObject_unaccepted _ _ _ h (List.flatMap_eq_nil_iff.1 hnil x hx)
 
-/-- 題名: 調べていない系列（1.x でない dbt）の成果物では、規則が知らない設定を持つ dbt のモデルは、その名前を dbt 2 が定めていて値が空のときを除いて、対応範囲外の理由を持つ
+/-- 題名: 1.x でない系列の dbtの成果物では、規則が知らない設定を持つ dbt のモデルは、その名前を dbt 2 が定めていて値が空のときを除いて、対応範囲外の理由を持つ
 
-調べていない設定かもしれず、成果物からは見分けられないからである。調べた系列の版では、名前を挙げた警告とともに
+調べていない設定かもしれず、成果物からは見分けられないからである。1.x の系列の版では、名前を挙げた警告とともに
 受け入れる（`custom_key_warned`）。
 
 変数:
@@ -5978,7 +5980,7 @@ private theorem custom_premise {custom : Bool} {table : List Field} {pre : Strin
     · exact premise_listed _ pre _ k v hkv g hf [] _ h1 rfl
     · cases h1
 
-/-- 題名: 調べた系列（dbt 1.x）の成果物で受け入れる、規則の知らないキーは、どれも、モデルとキーの名前を挙げた警告になる
+/-- 題名: 1.x の系列の dbt の成果物で受け入れる、規則の知らないキーは、どれも、モデルとキーの名前を挙げた警告になる
 
 **A key that no rule knows is never accepted silently.** The warning names the model and the place of
 the key, in the configuration or in the description of a column.

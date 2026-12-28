@@ -91,7 +91,7 @@ def settingTexts : List (String × String) :=
 /-- 意味: キーの表に無い、読み取りの警告の文とその訳。 -/
 def warningTexts : List (String × String) :=
   [ (Dbt.headerPremise,
-     "dbt は、一時的なモデルの sql_header を送らない。一時的なモデルの SQL を、それを使うモデルに埋め込むだけである。Flowtract の外で確認すること：この SQL が実行されることに頼るものが無いこと。"),
+     "dbt は、一時的なモデルの sql_header を送らない。一時的なモデルの SQL を、それを使うモデルに埋め込むだけである。これは dbt 1 について調べた。dbt 2 については、一時的なモデルとは何かからの推論である。Flowtract の外で確認すること：この SQL が実行されることに頼るものが無いこと。dbt 2 では、dbt がそれを実行しないことも確認する。"),
     (pointerElsewherePremise,
      "dbt は、名前を挙げたモデルのほかに、版の付かないモデルの名前でビューを書き、このノードは、その名前のテーブルを読むか、その名前の関数を呼ぶ。Flowtract の外で確認すること：このノードが読むか呼ぶものが、検証したもの（宣言した入力、依存閉包の中の定義、または外部の契約が述べるもの）であり、そのビューが、それに取って代わらず、実行の間に変わらないこと。"),
     (Dbt.pointerNamePremise,
@@ -123,9 +123,9 @@ def warningTexts : List (String × String) :=
     ("The model is declared never to be rebuilt (full_refresh: false). Its compiled code was compared with ONE rendering under the full-refresh flag only; the state of the warehouse in which that compile result was made is not recorded, and for such a model the rendering under the flag also depends on whether its table exists. To be confirmed outside Flowtract: the SQL of this model does not depend on the full-refresh request of a run, in either state.",
      "このモデルは、作り直さないと宣言されている（full_refresh: false）。そのコンパイル済みのコードは、全件更新の指定のもとでの展開の 1 つとだけ比べた。そのコンパイル結果を作ったときのウェアハウスの状態は記録されておらず、このようなモデルでは、指定のもとでの展開は、表が在るかどうかにも依存する。Flowtract の外で確認すること：どちらの状態でも、このモデルの SQL が、実行の全件更新の指定に依存しないこと。"),
     (Dbt.ephemeralKeyPremise,
-      "一時的（ephemeral）なモデルは、自分の文を送らない。dbt は、その SQL を、使う側のモデルのコンパイル済みのコードに埋め込み、Flowtract が読むのは、そのコードである。外部で確認すること: このキーが影響するのは、そのコードを通してか、成果物のほかの記載を通してだけである。"),
-    ("dbt does not run the hooks of an ephemeral model: it only puts its SQL into the models that use it. To be confirmed outside Flowtract: nothing depends on this SQL having been run.",
-      "dbt は、一時的（ephemeral）なモデルのフックを実行しない。その SQL を、使う側のモデルの SQL に埋め込むだけである。外部で確認すること: この SQL が実行されたことに頼るものが無い。"),
+      "一時的（ephemeral）なモデルは、自分の文を送らない（dbt 1 について調べた。dbt 2 については調べておらず、一時的なモデルとは何かからの推論である）。dbt は、その SQL を、使う側のモデルのコンパイル済みのコードに埋め込み、Flowtract が読むのは、そのコードである。外部で確認すること: このキーが影響するのは、そのコードを通してか、成果物のほかの記載を通してだけである。"),
+    ("dbt does not run the hooks of an ephemeral model: it only puts its SQL into the models that use it. This was examined for dbt 1; for dbt 2 it is only concluded from what an ephemeral model is. To be confirmed outside Flowtract: nothing depends on this SQL having been run, and with dbt 2 also that dbt does not run it.",
+      "dbt は、一時的（ephemeral）なモデルのフックを実行しない。その SQL を、使う側のモデルの SQL に埋め込むだけである。これは dbt 1 について調べた。dbt 2 については、一時的なモデルとは何かからの推論である。外部で確認すること: この SQL が実行されたことに頼るものが無い。dbt 2 では、dbt がそれを実行しないことも確認する。"),
     ("dbt does not run a hook with transaction: false for a table, a view or an incremental model on BigQuery. To be confirmed outside Flowtract: nothing depends on this SQL having been run.",
      "dbt は、BigQuery では、表、ビュー、増分のモデルについて、transaction: false のフックを実行しない。Flowtract の外で確認すること：この SQL が実行されたことに、何も依存していないこと。"),
     ("The artifacts have the structure the reading rules know (manifest v12, run-results v6, every key classified), but this dbt-core version is not the examined one (1.12.8). To be confirmed outside Flowtract: this version writes the artifacts with the same meaning and runs the same statements as the examined one.",

@@ -497,8 +497,9 @@ Limits, all refused or reported, never guessed around:
   column of a model, is taken for one of the project and reported with what to confirm; the
   warning also says when dbt 2 defines a setting of that name. With another major version it is
   refused, unless it is such a name without a value. An ephemeral model sends no statement of its
-  own, so that such a key is accepted for it with every version, with a warning; for dbt 2 this is
-  an argument, not an examined fact (`docs/settings.md`). Only the local command lines were checked, not managed Dataform or
+  own, so that such a key is accepted for it with every version, with a warning; this was examined for
+  dbt 1, and for dbt 2 it is an argument, also for its hooks, its `sql_header` and the known settings
+  (`docs/settings.md`). Only the local command lines were checked, not managed Dataform or
   dbt Cloud.
 - **Update methods.** Append, merge by key and replacement of partitions, with conditions on the
   update; dbt `microbatch` and snapshots. `copy_partitions` is read as one statement that replaces the

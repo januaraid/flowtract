@@ -1931,6 +1931,50 @@ def advance (p : Project) (pool : Pool) (blocked : Std.HashSet String) : List Ra
       | .done r =>
         advance p pool blocked rest { s with finished := r :: s.finished, done := s.done.insert n.name r, paused := s.paused.erase n.name } rs
 
+/-- 意味: 済んだ診断の並び（新しいものが先）で、どの診断も、それより先に済んだ診断の並びとの間に `P` の関係があること。 -/
+def EachAfter (P : NodeReport → List NodeReport → Prop) (l : List NodeReport) : Prop :=
+  ∀ later a earlier, l = later ++ a :: earlier → P a earlier
+
+theorem EachAfter.cons {P : NodeReport → List NodeReport → Prop} {r : NodeReport} {l : List NodeReport} (hr : P r l) (h : EachAfter P l) :
+    EachAfter P (r :: l) := by
+  intro later a earlier e
+  cases later with
+  | nil => cases e; exact hr
+  | cons b later => cases e; exact h later a earlier rfl
+
+/-- 意味: 診断の 1 段で、済んだ診断の表 `done` には、済んだ診断の並びにある名前だけが載り、どの診断も、それより先に済んだ診断の表のもとで `diagnoseNode` が出したもののままである。 -/
+theorem advance_after {p : Project} {pool : Pool} {P : NodeReport → List NodeReport → Prop} {ns : List RawNode}
+    (hP : ∀ n ∈ ns, ∀ done finished r, (∀ d, d ∉ finished.map NodeReport.name → done[d]? = none) → diagnoseNode p pool done n = .done r → P r finished)
+    (blocked : Std.HashSet String) (l : List RawNode) (s : State) (rs : List Translate.Request) (hl : ∀ n ∈ l, n ∈ ns)
+    (hd : ∀ d, d ∉ s.finished.map NodeReport.name → s.done[d]? = none) (hf : EachAfter P s.finished) :
+    (∀ d, d ∉ (advance p pool blocked l s rs).1.finished.map NodeReport.name → (advance p pool blocked l s rs).1.done[d]? = none) ∧
+      EachAfter P (advance p pool blocked l s rs).1.finished := by
+  induction l generalizing s rs blocked with
+  | nil => exact ⟨hd, hf⟩
+  | cons n rest ih =>
+    have hr := fun m hm => hl m (List.mem_cons_of_mem _ hm)
+    unfold advance
+    split
+    · exact ih _ _ _ hr hd hf
+    split
+    · exact ih _ _ _ hr hd hf
+    split
+    · exact ih _ _ _ hr hd hf
+    · rename_i r hn
+      have hname : r.name = n.name := by
+        unfold diagnoseNode at hn
+        simp only at hn
+        split at hn
+        · cases hn
+        split at hn
+        · cases hn
+        cases hn; rfl
+      refine ih _ _ _ hr (fun d hm => ?_) (hf.cons (hP n (hl n List.mem_cons_self) _ _ _ hd hn))
+      simp only [List.map_cons, List.mem_cons, not_or] at hm
+      show (s.done.insert n.name r)[d]? = none
+      rw [Std.HashMap.getElem?_insert, ite_eq_right (by simpa [← hname] using fun h => hm.1 h.symm)]
+      exact hd d hm.2
+
 /-- 意味: 最初にまとめて求める要求: どのクエリについても、読むテーブルの名前。操作にはクエリが無いが、変換は操作についてもこの要求の答えを求めるので、
 変換と同じ要求（`Translate.namesRequests`）を加える。 -/
 def firstRequests (p : Project) (nodes : List RawNode) : List Translate.Request :=

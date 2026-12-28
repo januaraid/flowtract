@@ -7,7 +7,7 @@ The compile results of dbt record the version of dbt in `metadata.dbt_version` o
 `version_alone_accepted` is what `Dataform.version_alone_accepted` is for Dataform: if the
 compile results that were given (one, two or three) are usable, they stay usable, and what is
 read from them stays the same, when every manifest names another version — the same one in all of
-them, with a digit in it — and either the line of versions is the same (`examinedLine`) or no model has a
+them, with a digit in it — and either the line of versions is the same (`isLineOne`) or no model has a
 key the rules do not know. With such keys the line decides whether they are accepted, and
 `version_changes_only_unknown_keys` says that this is all it decides.
 -/
@@ -585,7 +585,7 @@ theorem version_changes_only_unknown_keys (m : Json) (inc fr : Option Json) (v :
 
 /-- 意味: 版の値を `v` にしたマニフェストで、知らないキーを受け入れるかは、`v` の系列で決まるか、もとのままかのどちらかである。 -/
 private theorem allowed_withVersion (m : Json) (v : String) :
-    customAllowed (withVersion m v) = examinedLine v ∨ customAllowed (withVersion m v) = customAllowed m := by
+    customAllowed (withVersion m v) = isLineOne v ∨ customAllowed (withVersion m v) = customAllowed m := by
   unfold customAllowed version
   rw [withVersion_metadata]
   unfold Json.getStr?
@@ -636,8 +636,8 @@ private theorem malformed_ok (c : Compiled) (i f : Option Compiled) (v : String)
 
 **使えない理由の無いコンパイル結果（1 つから 3 つ）の、マニフェストに書かれた dbt の版の値を、どれも、
 数字を含むほかの同じ値に変えても、使えない理由は無いままで、成果物の全体について対応範囲外のものも、
-読み取ったノードとソースも変わらない。** 版の系列（調べた 1.x か、ほかか。`examinedLine`）が変わらないか、対応している種別のモデルの設定と列の記述に、規則の知らないキーが無いことを条件とする
-（知らないキーを受け入れるのは、調べた系列だけである。`customAllowed`）。版の番号の値だけを理由に拒否することは無い。版が確かめた
+読み取ったノードとソースも変わらない。** 版の系列（1.x か、ほかか。`isLineOne`）が変わらないか、対応している種別のモデルの設定と列の記述に、規則の知らないキーが無いことを条件とする
+（知らないキーを受け入れるのは、1.x の系列だけである。`customAllowed`）。版の番号の値だけを理由に拒否することは無い。版が確かめた
 ものでなければ、警告が付く（`unconfirmed_version_warned`）。
 
 変数:
@@ -648,7 +648,7 @@ private theorem malformed_ok (c : Compiled) (i f : Option Compiled) (v : String)
 * `kv` — 作成の状態のマニフェストの、ノードの識別名と値。例: モデル `orders_current` -/
 theorem version_alone_accepted (c : Compiled) (i f : Option Compiled) (v : String)
     (hv : namesVersion v = true)
-    (hk : examinedLine v = customAllowed (c.manifest.getD (.obj [])) ∨
+    (hk : isLineOne v = customAllowed (c.manifest.getD (.obj [])) ∨
       ∀ kv ∈ entries (c.manifest.getD (.obj [])) "nodes", supportedNodeKind (kindOf kv.2) = true → KeysKnown kv.2)
     (h : (read c i f).malformed = []) :
     (read (c.withVersion v) (i.map (·.withVersion v)) (f.map (·.withVersion v))).malformed = [] ∧
