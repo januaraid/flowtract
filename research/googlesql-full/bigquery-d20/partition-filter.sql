@@ -1,13 +1,10 @@
--- Which conditions satisfy a demanded partition filter (require_partition_filter): the forms that were not tried yet.
+-- Which conditions satisfy a demanded partition filter (require_partition_filter): the forms that were not tried before 2026-12-28.
 --
--- `ds` stands for a dataset; the tables and their rows are invented. NOT RUN when this file was written: "expected" is what is expected and no
--- answer. "accepted": the query runs, whatever rows it returns. "refused": the error "Cannot query over table ... without a filter ... that can be
--- used for partition elimination". Any other error is an answer of its own (the statement is then wrong here) and says nothing about the filter.
+-- `ds` stands for a dataset; the tables and their rows are invented. All 66 statements were run on 2026-12-28, each once, and every answer was the expected
+-- one: README.md and answers.json. "expected" was written before the run. "accepted": the query runs, whatever rows it returns. "refused": the error
+-- "Cannot query over table ... without a filter over column(s) ... that can be used for partition elimination".
 --
--- Run each statement alone, without the cache of results. Record the date and, per number, accepted or refused with the message.
--- What an answer changes: formal/Flowtract/GoogleSql/Tree/Pruned.lean. A function of part V that is accepted moves from `untriedFns` to
--- `settledFns`, together with those its statement "uses"; a form of part C that is accepted can be added to `columnForms`; a unit of part U that is
--- refused has to leave the accepted forms at once. A finite number of answers is an observation and no proof.
+-- To run them again: each statement alone, without the cache of results. A finite number of answers is an observation and no proof.
 -- Page: https://docs.cloud.google.com/bigquery/docs/querying-partitioned-tables, read on 2026-12-28.
 
 -- Setup
@@ -109,7 +106,7 @@ SELECT v FROM ds.d20_d WHERE d >= IF(CURRENT_DATE() >= DATE '2026-12-28', DATE '
 -- V37 $interval (uses 2 and 23, here on a TIMESTAMP; page example); expected: accepted
 SELECT v FROM ds.d20_ts WHERE ts >= CURRENT_TIMESTAMP() - INTERVAL 1 DAY;
 
--- Part C: a form of the column that the page names for pruning and that Flowtract does not accept. Expected from the page.
+-- Part C: a form of the column that the page names for pruning and that Flowtract did not accept before. Expected from the page.
 -- C1 DATE_ADD of a DATE; expected: accepted
 SELECT v FROM ds.d20_d WHERE DATE_ADD(d, INTERVAL 1 DAY) >= DATE '2026-12-01';
 -- C2 DATE_DIFF of a DATE; expected: accepted
@@ -139,7 +136,7 @@ SELECT v FROM ds.d20_ts WHERE FORMAT_TIMESTAMP('%Y%m%d', ts) = '20261210';
 -- C14 DATE of a TIMESTAMP, IN UNNEST of a computed array; expected: accepted
 SELECT v FROM ds.d20_ts WHERE DATE(ts) IN UNNEST(GENERATE_DATE_ARRAY(DATE '2026-12-01', CURRENT_DATE(), INTERVAL 1 DAY));
 
--- Part U: units of the two truncations that Flowtract accepts because the page names the function; these units were not tried.
+-- Part U: units of the two truncations that Flowtract accepts before on the page alone, which names the function and no unit.
 -- U1 DATE_TRUNC by DAY; expected: accepted
 SELECT v FROM ds.d20_d WHERE DATE_TRUNC(d, DAY) >= DATE '2026-01-01';
 -- U2 DATE_TRUNC by WEEK(MONDAY); expected: accepted

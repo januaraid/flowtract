@@ -58,11 +58,13 @@ reading_phrase knRoundingOf (n : String) (os : List Tree.RawOption) : "設定の
 reading_phrase knColumnReasons (c : Tree.RawColumn) : "新しい列{c}の設定を断る理由の一覧" := Tree.columnReasons c
 
 reading_noun knSettledRules : "絞り込みの値に使えると確かめた関数の名前の、根拠の付いた一覧" := Tree.settledFns
-reading_noun knUntriedRules : "絞り込みの値に使えるかを確かめていない関数の名前の、理由の付いた一覧" := Tree.untriedFns
 reading_noun knColumnForm : "分割の列を引数とする関数の形" := Tree.ColumnForm
 reading_noun knColumnForms : "分割の列の絞り込みと認められる関数の形の、根拠の付いた一覧" := Tree.columnForms
 reading_noun knColumnCast : "分割の列の絞り込みと認められる型変換の、根拠の付いた規則" := Tree.columnCast
-reading_phrase knIsColumnForm (f : Tree.Fn) (c : Tree.Col) (more : Bool) : "関数{f}が、列{c}の絞り込みと認められる形か（引数がもう 1 つあるか：{more}）" := Tree.isColumnForm f c more
+reading_noun knSlot : "分割の列を変える関数の、引数 1 つの形" := Tree.Slot
+reading_phrase knSlotFits (t : String) (x : Tree.Slot) (e : Tree.Expr) : "{e}が、型{t}の列についての、引数の形{x}に当たるかどうか" := x.fits t e
+reading_phrase knFormColumn (x : Tree.ColumnForm) (f : Tree.Fn) (as : List Tree.Expr) : "関数{f}の引数{as}での呼び出しが形{x}に当たるときの、その列の識別番号" note "当たらなければ値なし。" := x.column? f as
+reading_noun knMembership : "絞り込みと認められる IN UNNEST の、根拠の付いた名前" := Tree.membership
 reading_noun knComparisons : "絞り込みと認められる比べ方の、根拠の付いた一覧" := Tree.comparisons
 reading_noun knSettledFns : "絞り込みの値に使えると確かめた関数の、名前の一覧" := Tree.beforehandFns
 reading_phrase knSettled (e : Tree.Expr) : "{e}の値が、実行の前に決まっているかどうか" note "定数、スクリプトの変数と、それらからの簡単な計算。" := e.beforehand
