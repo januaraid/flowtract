@@ -19,34 +19,46 @@ open Core (Value Err World)
 section
 variable {E : String → Option Bool} {st : State}
 
-theorem Script.Skips.before {a l : List (Tables × Meaning × Command)} {res} (ha : ∀ x ∈ a, x.2.2.Quiet) (h : Script.Skips E st l res) : Script.Skips E st (a ++ l) res := by
-  induction a with
-  | nil => exact h
-  | cons x a ih => exact .pass (ha x (.head _)) (ih fun y hy => ha y (.tail _ hy))
+theorem Script.Skips.before {a l : List (Tables × Meaning × Command)} {as gs : List Perish} {res} (ha : ∀ x ∈ a, x.2.2.Quiet) (he : as.length = a.length) (h : Script.Skips E st l gs res) : Script.Skips E st (a ++ l) (as ++ gs) res := by
+  induction a generalizing as with
+  | nil => cases as with
+    | nil => exact h
+    | cons => cases he
+  | cons x a ih => cases as with
+    | nil => cases he
+    | cons g as => exact .pass (ha x (.head _)) (ih (fun y hy => ha y (.tail _ hy)) (Nat.succ.inj he))
 
-theorem Script.Skips.behind {b l : List (Tables × Meaning × Command)} {res} (hb : ∀ x ∈ b, x.2.2.Quiet) (h : Script.Skips E st l res) : Script.Skips E st (l ++ b) res := by
+theorem Script.Skips.behind {b l : List (Tables × Meaning × Command)} {gs bs : List Perish} {res} (hb : ∀ x ∈ b, x.2.2.Quiet) (he : bs.length = b.length) (hl : gs.length = l.length) (h : Script.Skips E st l gs res) :
+    Script.Skips E st (l ++ b) (gs ++ bs) res := by
   induction h with
   | done =>
-    have := Script.Skips.before (E := E) hb (.done (st := ‹State›))
-    rwa [List.append_nil] at this
-  | next h1 _ ih => exact .next h1 ih
+    cases List.length_eq_zero_iff.1 hl
+    have := Script.Skips.before (E := E) (gs := []) hb he (.done (st := ‹State›))
+    rwa [List.append_nil, List.append_nil] at this
+  | next h1 h2 _ ih => exact .next h1 h2 (ih (Nat.succ.inj hl))
   | stop h1 => exact .stop h1
-  | pass h1 _ ih => exact .pass h1 ih
+  | pass h1 _ ih => exact .pass h1 (ih (Nat.succ.inj hl))
 
-/-- Where every statement has an outcome and none can fail, passing over a statement that changes no table makes no difference. -/
-theorem Script.Skips.ev {l : List (Tables × Meaning × Command)} {res} (h : Script.Skips E st l res) (hl : Script.LivesAt E st l) (safe : ∀ s e, ¬ Script.EvAt E st l (s, some e)) :
-    Script.EvAt E st l res := by
+/-- Where every statement has an outcome, none can fail and no row can go, passing over a statement that changes no table makes no difference. -/
+theorem Script.Skips.ev {l : List (Tables × Meaning × Command)} {gs : List Perish} {res} (hg : ∀ g ∈ gs, ∀ n r, ¬ g n r) (h : Script.Skips E st l gs res) : ∀ {s : State}, SameState st s → Script.LivesAt E s l → (∀ s' e, ¬ Script.EvAt E s l (s', some e)) →
+    ∃ s', Script.EvAt E s l (s', res.2) ∧ SameState res.1 s' := by
   induction h with
-  | done => exact .done
-  | next h1 _ ih => exact .next h1 (ih (Script.LivesAt.after (l := [_]) hl (.next h1 .done)) fun s e h => safe s e (.next h1 h))
-  | stop h1 => exact .stop h1
+  | done => exact fun hs _ _ => ⟨_, .done, hs⟩
+  | next h1 h2 _ ih =>
+    intro s hs hl safe
+    obtain ⟨s1, h1, hs1⟩ := hs.step h1
+    obtain ⟨s', a, b⟩ := ih (fun g h => hg g (.tail _ h)) (fun n => (hs1 n).trans (h2.none (hg _ (.head _)) n).symm) (Script.LivesAt.after (l := [_]) hl (.next h1 .done)) fun s' e h => safe s' e (.next h1 h)
+    exact ⟨s', .next h1 a, b⟩
+  | stop h1 => exact fun hs _ _ => ⟨_, .stop (hs.step h1), hs⟩
   | pass hc _ ih =>
+    intro s hs hl safe
     obtain ⟨r, h1⟩ := hl [] _ _ _ rfl .done
     cases r with
     | error e => exact absurd (.stop h1) (safe _ e)
-    | ok s =>
+    | ok s1 =>
       obtain rfl := hc.stays h1
-      exact .next h1 (ih (Script.LivesAt.after (l := [_]) hl (.next h1 .done)) fun s e h => safe s e (.next h1 h))
+      obtain ⟨s', a, b⟩ := ih (fun g h => hg g (.tail _ h)) hs (Script.LivesAt.after (l := [_]) hl (.next h1 .done)) fun s' e h => safe s' e (.next h1 h)
+      exact ⟨s', .next h1 a, b⟩
 end
 
 theorem State.Like.refl {E : String → Option Bool} {S : String → Tables} (st : State) : State.Like E S st st := ⟨fun _ => rfl, fun _ _ => rfl, fun _ _ h => h⟩
@@ -55,23 +67,33 @@ theorem assert_quiet {c : Command} (h : ∃ q, c = .assert q) : c.Quiet := by ob
 
 /-! ## What a comparison needs of the list -/
 
-/-- 意味: 番号 `is` の指す、`names` の中の名前。 -/
-def picksOf (names : List String) (is : List Nat) : List String := is.map (names.getD · "")
+/-- With fewer statements that were read more is asked. -/
+theorem MayGo.within {L : String → Prop} {W : String → World} {names : List String} {all : List Command} {is : List Nat} {gs : List Perish} (a n : Nat) (he : gs.length = n)
+    (h : MayGo L W names all ((is.drop a).take n) gs) : MayGo L W names all is (List.replicate a (fun _ _ => False) ++ (gs ++ List.replicate (is.length - a - n) fun _ _ => False)) := by
+  intro i g hi m r hr
+  have no : ∀ {k : Nat}, g ∉ List.replicate k (fun _ _ => False : Perish) := fun hg => by rw [List.eq_of_mem_replicate hg] at hr; exact hr
+  have h1 : a ≤ i := Classical.byContradiction fun h1 => no (List.mem_of_getElem? (by rwa [List.getElem?_append_left (by simp; omega)] at hi))
+  rw [List.getElem?_append_right (by simpa using h1), List.length_replicate] at hi
+  have h2 : i - a < gs.length := Classical.byContradiction fun h2 => no (List.mem_of_getElem? (by rwa [List.getElem?_append_right (by omega)] at hi))
+  rw [List.getElem?_append_left h2] at hi
+  obtain ⟨a1, a2⟩ := h (i - a) g hi m r hr
+  refine ⟨a1, fun p hp j hj hm => a2 p ?_ j hj fun m hm' => hm m (List.mem_of_mem_drop (List.mem_of_mem_take hm'))⟩
+  rw [List.getElem?_take, ite_eq_left (by omega), List.getElem?_drop, Nat.add_sub_cancel' h1]; exact hp
 
 /-- **The list that is verified carries the statements that were read.**
 
-意味: 検証の対象にした並び `all` が、読んだ文の並び `cs` のどの実行をも含むこと。`names` は、`all` の文のそれぞれの名前、`is` は、`cs` の文のそれぞれの、`all` の中の番号、`start` は、最初の文の前に分かっていること、`Q` は、テーブルの内容についての仮定。
+意味: 検証の対象にした並び `all` が、読んだ文の並び `cs` のどの実行をも含むこと。`names` は、`all` の文のそれぞれの名前、`is` は、`cs` の文のそれぞれの、`all` の中の番号、`start` は、最初の文の前に分かっていること、`L` は、期限で行が消えうるテーブル、`Q` は、テーブルの内容についての仮定。
 * `rises`、`inside`、`each` — 番号は、`cs` の文ごとに 1 つあり、順に増える
 * `keeps` — `cs` のうち、テーブル `n` を最初に書くか消す文が `CREATE TABLE IF NOT EXISTS` なら、`n` が在るかどうかは、初めから分かっている
-* `runs` — `all` のどの文にも結果かエラーがあり、`all` が失敗しえないなら、`cs` のどの実行も、`all` の実行であり、同じ状態を残す。`cs` の実行では、何も変えない文を飛ばしてよい -/
-structure Conveys (start : Names) (cs all : List Command) (names : List String) (Q : (String → Tables) → Prop) (is : List Nat) : Prop where
+* `runs` — `all` のどの文にも結果かエラーがあり、`all` が失敗しえないなら、`cs` のどの実行も、`all` の実行であり、同じ状態を残す。`cs` の実行では、何も変えない文を飛ばしてよく、文のそれぞれの後に、`all` がそこで消してよいとする行（`MayGo`）が、スクリプトの持つテーブルから消えてよい -/
+structure Conveys (start : Names) (cs all : List Command) (names : List String) (L : String → Prop) (Q : (String → Tables) → Prop) (is : List Nat) : Prop where
   rises : is.Pairwise (· < ·)
   inside : ∀ i ∈ is, i < all.length
   each : is.length = cs.length
   keeps : ∀ {n : String} {pre post : List Command} {c : Command}, cs = pre ++ c :: post → (∀ d ∈ pre, n ∉ d.writes ++ d.dropped) → c.creates = some (n, .keep, false) → start.has.lookup n ≠ none
   runs : ∀ (D : Decls) (W : String → World) (S : String → Tables), Aging.Free D → Q S →
     Script.LivesAt (start.has.lookup ·) [] (withMoment S (fun m => meaning D (W m) m) names all) → (∀ s e, ¬ Script.EvAt (start.has.lookup ·) [] (withMoment S (fun m => meaning D (W m) m) names all) (s, some e)) →
-      ∀ {res}, Script.Skips (start.has.lookup ·) [] (withMoment S (fun m => meaning D (W m) m) (picksOf names is) cs) res →
+      ∀ {gs res}, gs.length = cs.length → MayGo L W names all is gs → Script.Skips (start.has.lookup ·) [] (withMoment S (fun m => meaning D (W m) m) (picksOf names is) cs) gs res →
         ∃ s, Script.EvAt (start.has.lookup ·) [] (withMoment S (fun m => meaning D (W m) m) names all) (s, res.2) ∧ State.Like (start.has.lookup ·) S res.1 s
   alone : (∀ c ∈ cs, c.isBeside = false) → ∀ c ∈ all, c.isBeside = false
 
@@ -126,13 +148,13 @@ theorem names_range {names : List String} {k n : Nat} (h : k + n ≤ names.lengt
   simp [picksOf, List.getD, List.getElem?_eq_getElem (show k + i < names.length by omega)]
 
 /-- With checks around them the statements are still carried. -/
-theorem Conveys.within {start : Names} {cs all : List Command} {names : List String} {Q : (String → Tables) → Prop} {is : List Nat} {a b : List Command} (h : Conveys start (a ++ (cs ++ b)) all names Q is)
-    (hq : ∀ c ∈ a ++ b, ∃ q, c = .assert q) : Conveys start cs all names Q ((is.drop a.length).take cs.length) := by
+theorem Conveys.within {start : Names} {cs all : List Command} {names : List String} {L : String → Prop} {Q : (String → Tables) → Prop} {is : List Nat} {a b : List Command} (h : Conveys start (a ++ (cs ++ b)) all names L Q is)
+    (hq : ∀ c ∈ a ++ b, ∃ q, c = .assert q) : Conveys start cs all names L Q ((is.drop a.length).take cs.length) := by
   have hl := h.each
   simp only [List.length_append] at hl
   have parts : is = is.take a.length ++ ((is.drop a.length).take cs.length ++ (is.drop a.length).drop cs.length) := by rw [List.take_append_drop, List.take_append_drop]
   refine ⟨(h.rises.sublist (List.drop_sublist _ _)).sublist (List.take_sublist _ _), fun i hi => h.inside i (List.mem_of_mem_drop (List.mem_of_mem_take hi)), by simp; omega, fun {n pre post c} e hp hc => ?_,
-    fun D W S hD hQ hl' safe res hr => h.runs D W S hD hQ hl' safe ?_, fun hc => h.alone (checks_alone hq hc)⟩
+    fun D W S hD hQ hl' safe gs res he hg hr => h.runs D W S hD hQ hl' safe (gs := List.replicate a.length (fun _ _ => False) ++ (gs ++ List.replicate (is.length - a.length - cs.length) fun _ _ => False)) (by simp; omega) (hg.within a.length cs.length he) ?_, fun hc => h.alone (checks_alone hq hc)⟩
   · refine h.keeps (n := n) (pre := a ++ pre) (post := post ++ b) (c := c) (by rw [e]; simp) (fun d hd => ?_) hc
     rcases List.mem_append.1 hd with hd | hd
     · obtain ⟨q, rfl⟩ := hq d (List.mem_append_left _ hd); exact nofun
@@ -147,22 +169,23 @@ theorem Conveys.within {start : Names} {cs all : List Command} {names : List Str
       obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
       exact assert_quiet (hq _ (hin _ (List.of_mem_zip hy).2))
     rw [e]
-    exact .before (quiet fun c hc => List.mem_append_left _ hc) (.behind (quiet fun c hc => List.mem_append_right _ hc) hr)
+    exact .before (quiet fun c hc => List.mem_append_left _ hc) (by simp [withMoment, picksOf]; omega) (.behind (quiet fun c hc => List.mem_append_right _ hc) (by simp [withMoment, picksOf]; omega) (by simp [withMoment, picksOf]; omega) hr)
 
 /-- The list that is carried by itself. -/
 theorem Conveys.same {start : Names} {all : List Command} {names : List String} (hn : names.length = all.length) {may : List String} {others : List (String × String)} {target final : String} {s' : Names} {ns ms}
-    (hs : Script.steps may others target final 0 start all = .ok (ns, ms, s')) : Conveys start all all names (fun _ => True) (List.range all.length) := by
-  refine ⟨List.pairwise_lt_range, fun i hi => List.mem_range.1 hi, List.length_range, fun e hp hc => ?_, fun D W S _ _ hl safe res hr => ⟨_, ?_, .refl _⟩, id⟩
+    (hs : Script.steps may others target final 0 start all = .ok (ns, ms, s')) : Conveys start all all names (fun _ => False) (fun _ => True) (List.range all.length) := by
+  refine ⟨List.pairwise_lt_range, fun i hi => List.mem_range.1 hi, List.length_range, fun e hp hc => ?_, fun D W S _ _ hl safe gs res _ hg hr => ?_, id⟩
   · subst e; exact steps_keep hs hp hc
   · have e : picksOf names (List.range all.length) = names := by
       have := names_range (names := names) (k := 0) (n := all.length) (by omega)
       simpa [← hn] using this
     rw [e] at hr
-    exact hr.ev hl safe
+    obtain ⟨s, a, b⟩ := hr.ev (fun g h n r hn => (by obtain ⟨i, hi⟩ := List.getElem?_of_mem h; exact (hg i g hi n r hn).1)) (fun _ => rfl) hl safe
+    exact ⟨s, a, (State.Like.refl _).same b⟩
 
 /-- **A list to which only checks of keys were added carries what was read.** -/
 theorem Asserted.conveys {k : Nat} {start : Names} {cs all : List Command} {names : List String} (h : Asserted k cs all) (hn : names.length = all.length) {may : List String} {others : List (String × String)}
-    {target final : String} {s' : Names} {ns ms} (hs : Script.steps may others target final 0 start all = .ok (ns, ms, s')) : ∃ is, Conveys start cs all names (fun _ => True) is := by
+    {target final : String} {s' : Names} {ns ms} (hs : Script.steps may others target final 0 start all = .ok (ns, ms, s')) : ∃ is, Conveys start cs all names (fun _ => False) (fun _ => True) is := by
   obtain ⟨a, b, rfl, -, hq⟩ := h
   exact ⟨_, (Conveys.same hn hs).within hq⟩
 
@@ -259,11 +282,10 @@ variable {start : Names} {names : List String} {age : String → Schema.Expiry} 
 * `a`、`b` — 前と後のキーの確認。`cs`: 読んだ文。`all`: 書き加えた並び
 * `ms` — `all` の文のそれぞれの名前 -/
 theorem WearPlan.conveys (h : WearPlan start names age outs there a cs b all) {ms : List String} (hm : ms.length = all.length) {may : List String} {others : List (String × String)} {target final : String} {s' : Names} {ns ms'}
-    (hs : Script.steps may others target final 0 start all = .ok (ns, ms', s')) : ∃ is, Conveys start cs all ms (Fullness outs there) is := by
-  obtain ⟨nodes, h1, h2, h3⟩ := script_read (fun _ => (⟨⟨⟨0, by decide⟩, .plain⟩, fun _ _ _ => .error .argument⟩ : World)) (hm.trans (congrArg _ h.is)) h.calls h.fits h.sound h.nodup h.listed h.has h.gone
-  obtain ⟨is, i1, i2, rfl⟩ := names_numbers h1
+    (hs : Script.steps may others target final 0 start all = .ok (ns, ms', s')) : ∃ is, Conveys start cs all ms (fun n => n ∈ names ∧ age n ≠ .never) (Fullness outs there) is := by
+  obtain ⟨is, i1, i2, h2, h3⟩ := script_read (fun _ => (⟨⟨⟨0, by decide⟩, .plain⟩, fun _ _ _ => .error .argument⟩ : World)) (hm.trans (congrArg _ h.is)) h.calls h.fits h.sound h.nodup h.listed h.has h.gone
   have hall := h.is
-  refine ⟨_, Conveys.within ⟨i1, fun i hi => hm ▸ i2 i hi, by simpa [picksOf] using h2, fun {n pre post c} e hp hc => ?_, fun D W S hD hQ hl safe res hr => ?_, fun hc => hall ▸ planned_alone hc⟩ h.checks⟩
+  refine ⟨_, Conveys.within ⟨i1, fun i hi => hm ▸ i2 i hi, h2, fun {n pre post c} e hp hc => ?_, fun D W S hD hQ hl safe gs res _ hg hr => ?_, fun hc => hall ▸ planned_alone hc⟩ h.checks⟩
   · by_cases hn : n ∈ names
     · exact fits_keep (k := .first there (start.has.lookup ·)) hn hc hp (e ▸ h.fits)
     · rw [hall, plannedOf, onCopies_none, List.nil_append, e] at hs
@@ -304,7 +326,7 @@ theorem WearPlan.conveys (h : WearPlan start names age outs there a cs b all) {m
         obtain ⟨rfl, hm⟩ := found hf
         exact h.aged f hm h2)
       { named := fun n f hf => (found hf).1, shared := nofun, given := fun m n f t _ hf ht => (by obtain ⟨rfl, hm⟩ := found hf; exact hQ.1 m f hm t ht) }
-      (fun j n f t hg => absurd trivial hg) hQ.2 hl hr
+      (fun j n f t hg => absurd trivial hg) hQ.2 hl (fun i g hi n r hn => (hg i g hi n r hn).imp_left fun ⟨x, y⟩ => (by show (if n ∈ names then age n else .never) ≠ _; rw [ite_eq_left x]; exact y)) hr
     exact this.resolve_right fun ⟨s, e, h⟩ => safe s e h
 
 end Flowtract.GoogleSql.Tree

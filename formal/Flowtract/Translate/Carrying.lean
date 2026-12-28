@@ -18,7 +18,7 @@ open GoogleSql.Tree (Command Conveys Fading Fullness Names Scope ScopeTable Targ
 テーブルの内容についての仮定は、`tables` のうち期限で行が消えるもののいくつか `outs` の行の形と、`before` に見えるテーブルのいくつか `there` が、在って、どの時点にも同じであることだけである。 -/
 def Carrying (tables : List Schema.Table) (before : Scope) (start : Names) (cs all : List Command) (names : List String) : Prop :=
   ∃ (outs : List Fading) (there : String → Option Target), (∀ f ∈ outs, f ∈ expiring tables) ∧
-    (∀ n u, there n = some u → ∃ x, before.table? n = some x ∧ u.types = x.cols.filterMap (·.2.sql?)) ∧ ∃ is, Conveys start cs all names (Fullness outs there) is
+    (∀ n u, there n = some u → ∃ x, before.table? n = some x ∧ u.types = x.cols.filterMap (·.2.sql?)) ∧ ∃ (L : String → Prop) (is : List Nat), Conveys start cs all names L (Fullness outs there) is
 
 section
 variable {tables : List Schema.Table} {before : Scope} {start : Names} {cs all : List Command} {names : List String}
@@ -27,7 +27,7 @@ variable {tables : List Schema.Table} {before : Scope} {start : Names} {cs all :
 theorem Carrying.asserted {k : Nat} (h : GoogleSql.Tree.Asserted k cs all) {may : List String} {others : List (String × String)} {target final : String} {s' : Names} {ns}
     (hs : GoogleSql.Tree.Script.steps may others target final 0 start all = .ok (ns, names, s')) : Carrying tables before start cs all names := by
   obtain ⟨is, h1⟩ := h.conveys (GoogleSql.Tree.steps_names hs) hs
-  exact ⟨[], fun _ => none, nofun, nofun, is, h1.rises, h1.inside, h1.each, h1.keeps, fun D W S hD _ => h1.runs D W S hD trivial, h1.alone⟩
+  exact ⟨[], fun _ => none, nofun, nofun, fun _ => False, is, h1.rises, h1.inside, h1.each, h1.keeps, fun D W S hD _ => h1.runs D W S hD trivial, h1.alone⟩
 end
 
 theorem fresh_target {n : String} {cs : List (String × GoogleSql.Tree.Ty)} : Target.types ⟨n, GoogleSql.Tree.fresh 1 (cs.map fun c => GoogleSql.Tree.Build.new 0 c.1 c.2), []⟩ = cs.filterMap (·.2.sql?) := by
@@ -74,7 +74,7 @@ theorem Script.carrying {w : Script} {t : Desk} {s : Scope} {cs : List Command} 
       rw [Script.age, ite_eq_right fun e => h1 (by rw [e]; exact p6)]; exact fadingIn_age h1
   obtain ⟨s', hsteps, -⟩ := GoogleSql.Tree.nodes_spec h3
   obtain ⟨is, h7⟩ := plan.conveys (scriptNodes_length h3) hsteps
-  refine ⟨_, _, fun f hf => hf, fun n u hu => ?_, is, h7⟩
+  refine ⟨_, _, fun f hf => hf, fun n u hu => ?_, _, is, h7⟩
   unfold Script.table at hu
   split at hu
   · rename_i e; exact e ▸ hw u hu
@@ -116,7 +116,7 @@ theorem operation_carrying {ages tables : List Schema.Table} {n : RawNode} {fadi
       work := fun f hf => (p3 f hf).1 }
   obtain ⟨hsteps, -⟩ := GoogleSql.Tree.tables_spec h5
   obtain ⟨is, h7⟩ := plan.conveys (GoogleSql.Tree.steps_names hsteps) hsteps
-  exact ⟨expiring tables, fun _ => none, fun f hf => hf, (fun _ _ h => nomatch h), is, h7⟩
+  exact ⟨expiring tables, fun _ => none, fun f hf => hf, (fun _ _ h => nomatch h), _, is, h7⟩
 
 /-- **Every script of a node that nobody shares a table with and that touches no declared table whose rows expire.** The table of the node may expire, and so may every table that its statements only read.
 

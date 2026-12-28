@@ -138,7 +138,7 @@ theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs all :
     (hn : ∀ N, GoogleSql.Tree.Turned (Z N) used ns (.script start outs all names)) (hi : ∀ n ∈ used, its.lookup n = none) (hs : ∀ N, Starts (Z N) its before start) (hz : Settles Z before start)
     (h4 : GoogleSql.Tree.OneMoment (fun n => Z (M n)) ns) (hq : GoogleSql.Tree.Unshared (fun n => Z (M n)) its start all)
     (hg : GoogleSql.Tree.GoesAt (fun n => Z (M n)) M its ns) (safe : ∀ e, ¬ GoogleSql.Tree.Nodes.EvAt (fun n => Z (M n)) M its ns (.error e))
-    {Q : (String → Tables) → Prop} {is : List Nat} (ha : GoogleSql.Tree.Conveys start cs all names Q is) (hQ : Q fun n => GoogleSql.Tree.before (Z (M n)) its start (M n))
+    {L : String → Prop} {Q : (String → Tables) → Prop} {is : List Nat} (ha : GoogleSql.Tree.Conveys start cs all names L Q is) (hQ : Q fun n => GoogleSql.Tree.before (Z (M n)) its start (M n))
     {D : GoogleSql.Tree.Decls} (hD : GoogleSql.Tree.Aging.Free D) {W : String → GoogleSql.Core.World} (hM : ∀ n, ∃ i, M n = (GoogleSql.Tree.meaning D (W n) n).on i)
     {ws : List (Meaning × GoogleSql.Tree.VarTypes × GoogleSql.Tree.Original)} (h1 : Written t 0 before texts (ws.map (·.2))) (h2 : ∀ x ∈ ws, x.1 ∈ names.map M)
     (h3 : GoogleSql.Tree.Script.Reads (GoogleSql.Tree.typesOf before.types) ws (((GoogleSql.Tree.picksOf names is).map M).zip cs)) :
@@ -168,10 +168,13 @@ theorem turned_lines {t : Desk} {before : Scope} {texts : List String} {cs all :
     have := (GoogleSql.Tree.Turned.lives_at hP (fun N => hn N) hi h4 hq hg).found
     rwa [GoogleSql.Tree.withMeaning, ← GoogleSql.Tree.moment_found] at this
   -- a run of what was read is one of the whole list, which leaves the same
-  have carried := fun {res} h => ha.runs D W S hD hQ (shift.lives lives) (fun s e h => whole s e (shift.symm.ev h)) (res := res) (GoogleSql.Tree.SameButMoment.skips (.moments hM) h)
+  let G : Meaning → GoogleSql.Tree.Perish := fun _ _ _ => False
+  have carried := fun {res} h => ha.runs D W S hD hQ (shift.lives lives) (fun s e h => whole s e (shift.symm.ev h)) (gs := (((GoogleSql.Tree.picksOf names is).map M).zip cs).map (G ·.1)) (res := res)
+    (by simp [GoogleSql.Tree.picksOf, ha.each]) (fun i g hi n r hr => by
+      obtain ⟨x, -, rfl⟩ := List.mem_map.1 (List.mem_of_getElem? hi); exact hr.elim) (GoogleSql.Tree.SameButMoment.skips (.moments hM) h)
   have key : ∀ res, Original.Ev (start.has.lookup ·) (fun N => GoogleSql.Tree.before (Z N) its start N) [] ws res →
       ∃ s, GoogleSql.Tree.Script.EvAt (start.has.lookup ·) [] (GoogleSql.Tree.withMoment S M names all) (s, res.2) ∧ GoogleSql.Tree.State.Like (start.has.lookup ·) S res.1 s := fun res hr => by
-    rcases hr.skips h3 (fun n ty hn => by simp [Scope.types, GoogleSql.Tree.typesOf, hv] at hn) fun x hx => (hall _ (h2 x hx)).whole with h | ⟨st', e, h⟩ <;> rw [← GoogleSql.Tree.moment_found] at h
+    rcases hr.skips (G := G) h3 (fun n ty hn => by simp [Scope.types, GoogleSql.Tree.typesOf, hv] at hn) fun x hx => (hall _ (h2 x hx)).whole with h | ⟨st', e, h⟩ <;> rw [← GoogleSql.Tree.moment_found] at h
     · obtain ⟨s, c1, c2⟩ := carried h; exact ⟨s, shift.symm.ev c1, c2⟩
     · obtain ⟨s, c1, -⟩ := carried h; exact absurd (shift.symm.ev c1) (whole s e)
   refine ⟨js, ps, rs, a1, a2, by simpa using (congrArg List.length a3).symm, b1, ?_⟩

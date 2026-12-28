@@ -56,7 +56,7 @@ theorem SameButMoment.ev (h : SameButMoment l l') : ∀ {st}, Script.EvAt E st l
     | next a b => exact .next ((h3 ..).1 a) (ih b)
     | stop a => exact .stop ((h3 ..).1 a)
 
-theorem SameButMoment.skips (h : SameButMoment l l') : ∀ {st}, Script.Skips E st l res → Script.Skips E st l' res := by
+theorem SameButMoment.skips (h : SameButMoment l l') : ∀ {st gs}, Script.Skips E st l gs res → Script.Skips E st l' gs res := by
   induction h with
   | nil => exact id
   | @cons x y _ _ h _ ih =>
@@ -65,9 +65,9 @@ theorem SameButMoment.skips (h : SameButMoment l l') : ∀ {st}, Script.Skips E 
     obtain ⟨h1, h2, h3⟩ := h
     dsimp only at h1 h2 h3
     subst h1 h2
-    intro st h
+    intro st gs h
     cases h with
-    | next a b => exact .next ((h3 ..).1 a) (ih b)
+    | next a g b => exact .next ((h3 ..).1 a) g (ih b)
     | stop a => exact .stop ((h3 ..).1 a)
     | pass a b => exact .pass a (ih b)
 
@@ -116,8 +116,8 @@ theorem Script.Lives.found {S : Meaning → Tables} {cs : List (Meaning × Comma
 /-- **The script over the tables of the variables permits what the script with variables permits**, or it permits an error; statements that change no table are passed over.
 
 題名: 変数をテーブルに置き換えたスクリプトは、元のスクリプトに許される結果をどれも許すか、エラーで終わる実行を許す。書き直しが加えた、テーブルを変えない問い合わせは、飛ばす -/
-theorem Original.Ev.skips {S : Meaning → Tables} : ∀ {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × Command)} {σ : VarTypes} {st : State} {res : State × Option Err}, Script.Reads σ ws cs →
-    st.Settled σ → (∀ w ∈ ws, w.1.Whole) → Original.Ev E S st ws res → Script.Skips E st (found S cs) res ∨ ∃ st' e, Script.Skips E st (found S cs) (st', some e)
+theorem Original.Ev.skips {S : Meaning → Tables} {G : Meaning → Perish} : ∀ {ws : List (Meaning × VarTypes × Original)} {cs : List (Meaning × Command)} {σ : VarTypes} {st : State} {res : State × Option Err}, Script.Reads σ ws cs →
+    st.Settled σ → (∀ w ∈ ws, w.1.Whole) → Original.Ev E S st ws res → Script.Skips E st (found S cs) (cs.map (G ·.1)) res ∨ ∃ st' e, Script.Skips E st (found S cs) (cs.map (G ·.1)) (st', some e)
   | _, _, _, st, res, .nil, _, _, he => by cases he; exact .inl .done
   | _, _, _, st, res, .beside hc hr, hh, hM, he => (Original.Ev.skips hr hh hM he).imp (.pass hc.quiet) fun ⟨st', e, h⟩ => ⟨st', e, .pass hc.quiet h⟩
   | _, _, _, st, res, .cons hP hw hs h1 hn hk hr, hh, hM, he => by
@@ -126,7 +126,7 @@ theorem Original.Ev.skips {S : Meaning → Tables} : ∀ {ws : List (Meaning × 
     cases he with
     | next h2 h3 =>
       rcases h2.reads hP hh h0 hw h1 hn with h4 | ⟨e, h4⟩
-      · exact (Original.Ev.skips hr (h2.settled hh h1.holds hn hk) (fun w h => hM w (List.mem_cons_of_mem _ h)) h3).imp (.next h4) fun ⟨st', e, h⟩ => ⟨st', e, .next h4 h⟩
+      · exact (Original.Ev.skips hr (h2.settled hh h1.holds hn hk) (fun w h => hM w (List.mem_cons_of_mem _ h)) h3).imp (.next h4 .refl) fun ⟨st', e, h⟩ => ⟨st', e, .next h4 .refl h⟩
       · exact .inr ⟨_, _, .stop h4⟩
     | stop h2 => exact (h2.reads hP hh h0 hw h1 hn).imp .stop fun ⟨e, h⟩ => ⟨_, e, .stop h⟩
 

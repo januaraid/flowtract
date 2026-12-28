@@ -223,15 +223,15 @@ theorem step_lines_run (h : step sha i = .done format toFile d) {cs : List Contr
   obtain ⟨s, hjobs⟩ := h1.jobs
   obtain ⟨is, vs, i1, i2, i3, i4, i5⟩ := hjobs.placed (case_helpers d cs p ⟨fun _ => ⟨0, by decide⟩, .plain, fun _ _ _ => .ok [], fun _ => .plain⟩ "")
   -- the numbers of the statements that were read, in the list that is verified, and what is asked of the contents
-  obtain ⟨ts, there, js0, hts, hthere, hcv⟩ : ∃ (ts : List GoogleSql.Tree.Fading) (there : String → Option GoogleSql.Tree.Target) (js0 : List Nat),
+  obtain ⟨ts, there, js0, L0, hts, hthere, hcv⟩ : ∃ (ts : List GoogleSql.Tree.Fading) (there : String → Option GoogleSql.Tree.Target) (js0 : List Nat) (L : String → Prop),
       (ts = [] ∨ (∀ f ∈ ts, f ∈ expiring tables) ∧ moved = movedBefore (d.trees.before raw.name) ∧ wearsKnown d.inputs (d.trees.before raw.name) raw tables = true) ∧
-      (∀ n u, there n = some u → ∃ x, before.table? n = some x ∧ u.types = x.cols.filterMap (·.2.sql?)) ∧ GoogleSql.Tree.Conveys start cmds all names (GoogleSql.Tree.Fullness ts there) js0 := by
+      (∀ n u, there n = some u → ∃ x, before.table? n = some x ∧ u.types = x.cols.filterMap (·.2.sql?)) ∧ GoogleSql.Tree.Conveys start cmds all names L (GoogleSql.Tree.Fullness ts there) js0 := by
     rcases hall with hw | ⟨k, hk⟩
     · obtain ⟨u1, u2, u3, u4⟩ := uncopied hq hw
-      obtain ⟨ts, there, c1, c2, js0, c3⟩ := wears u1 (h1.untouched hkind u2)
-      exact ⟨ts, there, js0, .inr ⟨c1, u3, u4⟩, c2, c3⟩
-    · obtain ⟨ts, there, c1, c2, js0, c3⟩ := plain k hk
-      exact ⟨ts, there, js0, .inl (List.eq_nil_iff_forall_not_mem.2 fun f hf => nomatch c1 f hf), c2, c3⟩
+      obtain ⟨ts, there, c1, c2, L0, js0, c3⟩ := wears u1 (h1.untouched hkind u2)
+      exact ⟨ts, there, js0, L0, .inr ⟨c1, u3, u4⟩, c2, c3⟩
+    · obtain ⟨ts, there, c1, c2, L0, js0, c3⟩ := plain k hk
+      exact ⟨ts, there, js0, L0, .inl (List.eq_nil_iff_forall_not_mem.2 fun f hf => nomatch c1 f hf), c2, c3⟩
   let at_ (i : Nat) : Nat := js0.getD i 0
   have at_mem : ∀ i, i < cmds.length → at_ i ∈ js0 := fun i hi => by
     have hi : i < js0.length := hcv.each ▸ hi
