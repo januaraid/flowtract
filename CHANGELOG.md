@@ -39,10 +39,13 @@ Verify the targets concerned again, and write the proofs over such variables aga
 
 ### Changed
 
-- The outside premise that nothing interferes with a run no longer forbids replacing, **between runs**, a function, a procedure or a model that an external contract describes, such as
-  a model that is trained again; as it was worded, it was false after every retraining. To confirm instead: the object is there before every run, the first included, it is
-  not replaced or dropped during a run, and every version of it satisfies the contract. Goals and proofs do not change, because no contract promises equal results in two
-  runs. For tables, and for objects without a contract, the premise is as before.
+- The outside premise that nothing interferes with a run no longer forbids replacing, **between runs**, a function, a procedure or a model that an external contract describes and the
+  pipeline does not make itself, such as a model that is trained again, nor what the SQL reaches only through such an object; as it was worded, it was false after every
+  retraining. To confirm instead: the object is there before every run, the first included; neither it nor what it uses is replaced, altered or dropped during a run or while a
+  view of the pipeline is read; and every version of it satisfies the contract. A function that a dbt hook `on-run-start` makes need not be there before, and that
+  hook may replace it; the premise that names the hook asks that it does. Goals and proofs do not change, because no contract promises equal results in two runs. For tables, and for objects without a contract, the premise is as before.
+  A result saved before this change is shown as one that needs re-verification, because the texts of the premises are part of the content by which the semantics and the rules of
+  acceptance are identified: verify again to renew it.
 - **Dataform settings that make the creating statement fail are refused (4):** `partitionBy` and `clusterBy` of a view that is not materialized, and `partitionExpirationDays` of a partitioned
   materialized view. Dataform writes them into the statement, and BigQuery refuses it. Until now they were passed over, and a target that reads such a view could be established. Remove
   the setting, or make a view with `partitionBy` or `clusterBy` a table.
