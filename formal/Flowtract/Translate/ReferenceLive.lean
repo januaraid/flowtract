@@ -192,9 +192,9 @@ def KeepsLive (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat)
   ∀ (world : Nat → Nat → String → GoogleSql.Core.World), (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular D (world j k n)) →
     (∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → normal (E.with names fun n => world (τ n) (σ n) n) ρ) → ∀ (x : ReadJob Part) (p : Flow Part), t.readJobs 0 before texts = some [x] → FromTexts t 0 texts [p] [x] →
     ∀ (W : GoogleSql.Tree.Reference.World), W.there = (start.has.lookup ·) → W.Views (fun N => (T N.moment).stored) its start →
-    (∀ n k, ∃ k' u, W.meaning k k none = (GoogleSql.Tree.meaning D (world k k' n) n).on u) →
+    (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) →
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r →
-    ∀ (code : Code) (Γ : GoogleSql.Tree.Reference.Scope), Says W partRole isScriptVar [] code p r Γ → ∀ k : Nat,
+    ∀ (code : Code) (Γ : GoogleSql.Tree.Reference.Scene), Says W partRole isScriptVar {} code p r Γ → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, code.Succeeds W k {} m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧

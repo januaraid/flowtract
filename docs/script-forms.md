@@ -170,7 +170,26 @@
   2. **補題** `<form>_matched`。結論は、1 つの場所か、続いた場所の並びについての `Matched W S P rd wr Can (places α) Γ code f Γ'`。前提は、`<Form>` と、`said_matched` の `hC`（どの場所でも、`W` のどの時刻の意味も選べる）、`hL`（制限を当てはめる関数の意味）、場所ごとの `Reading.Uses`、中に文の並びがあるなら、その並びについての `Matched`。`Γ` は、変数だけのものに限らず、どの `Scene` についても述べる。
   3. **検査** `<form>B` と、`<form>B … = true → <Form> …`。読んだものから、形に当たるかを計算する。どの実行も述べない形になっていないことを、`<form>B` が真になる 1 つの例で確かめる（例は残さない）。
 - 渡された変換が `<Form>` を満たすことは、`Translate/Said/<Form>.lean` に、`step` が渡したものについて述べる。変換が確かめていないことが要ると分かったら、確かめを足す場所と、断る理由の文を書いて知らせる。
-- `Says` の構成子、`said_matched` の場合、`covered` の場合は、P1-7 の担当が、上の 3 つから 1 行ずつ足す。`Says` と `covered` は、変数だけを見ている。手続き、関数、時間帯、トランザクションの形を足す前に、`Scene` を見る形に P1-7 の担当が直す。担当の補題は、初めから `Scene` で述べるので、これを待たない。
+- `Says` の構成子、`said_matched` の場合、`covered` の場合は、P1-7 の担当が、上の 3 つから 1 行ずつ足す。`Says` は、`Scene`（変数、関数、手続き、時間帯、開いているトランザクション）を見る。計算で確かめる `covered` は、まだ変数だけを見るので、関数を作る形を足すときに、P1-7 の担当が広げる。
+
+形を足すときに触れるのは、次の所だけである。
+
+| 足すもの | ファイル（`formal/Flowtract/GoogleSql/Tree/Script/`） | 付ける所 |
+|---|---|---|
+| 新しい形の構成子 | `ReferenceSaid.lean` の `Says` | 1 つの形に構成子 1 つ。前後の `Scene` と、`<Form>` と、続き `Says … Γ' q p r Γ''` を取る |
+| その場合の証明 | 同じファイルの `said_matched` | 1 行。`<form>_matched` を当てる |
+| 書かれたスクリプトの終わり | 同じファイルの `Says.trail` | 1 行。RETURN のほかは、`Code.trail` が変えない |
+| 計算で確かめる検査 | 同じファイルの `covered` と、その正しさ `covered_said` | 無くてもよい。読んだものだけから、`Says` を満たす `code` があることを計算する。製品の経路では使わない |
+| 場所の役目 | `Translate/ReferenceSaid.lean` の `partRole` | 形の `Shape` に、`other` でない役目を付ける。`ScriptForm.state` も合わせる（`partRole_form` が比べる） |
+
+形ごとに付ける所は、次のとおり。
+
+- **トランザクション**: `Matched.committed` と `Matched.undone`。`Says` の構成子は、中の並びについて `∀ v, Says … { Γ with saved := some v } … { Γ' with saved := some v }` を求める。`Says.stmt` は、開いている中では、禁じられていない文（`Command.barred` が `some false`）だけを受け入れるので、変えなくてよい。時計を読む時刻 `j` と行う時刻 `k` が違うことは、`KeepsSaid` の前提と `said_matched` の `hC` が、もう扱う。
+- **契約による `CALL` と `EXECUTE IMMEDIATE`**: `Matched.outside`。前提は、読んだ並びについての `Sim` 1 つで、形の補題が、契約が満たされることから示す。
+- **JavaScript の関数と、性質だけの分かる関数**: 構成子は足さない。`Stands` の `VarTypes.Sees`（読んだ定義が、書かれた定義に許される結果を許す）と、場所で選べる意味 `Can` で述べる。
+- **中の制限と、型付きの定数**: 構成子は足さない。`Gave` の中の `Assigns` を、`Assigns ∨ AssignsMore` にする。
+- **`CREATE FUNCTION`、`CREATE PROCEDURE`、`CALL`**: `Matched.function`、`Matched.procedure`、`Matched.call`。`Scene` の `funs` と `procs` を変える構成子を足す。
+- **ほかの形**: 下の表の、`Matched` の構成子。
 
 ### 形ごとの作業
 
@@ -195,5 +214,5 @@
 | トランザクション | `committed`、`undone` | `Undoes`。`rows` は、始まりのテーブルの行が、読む列に合うこと | `step_rollbacks`、`WrittenItems.rollback`、`ReferenceUndo.lean` | はい |
 | JavaScript の関数、性質だけの分かる関数 | （どの構成子でも、式の意味） | 関数の答えが、選んだ意味の答えの 1 つであること。`World.Agrees` は使わない。答えを 1 つの世界にまとめること | `timely_all`、`ReferenceTime.lean`、`case_limiting` の形 | はい |
 | 中の制限、型付きの定数 | `set`、`declare` | `Assigns` の `type`、`coerced`、`Bounded` を広げること。結論は `Takes`、`Ty.steady`、`Computes`。配列の変数は済み（`settled_steady`。NULL の配列は、NULL のままと空の配列の両方を許す）。残りは、中の制限と、型付きの定数 | `ReferenceAssign.lean`、`ReferenceLimits.lean` | はい。`Assigns` は変えず、`AssignsMore` を足す |
-| 契約による `CALL` と `EXECUTE IMMEDIATE` | まだ無い | 契約の 1 つの効果（`World.outside`）を、読んだ文の並びが許すこと。`Matched` に足す構成子の条件と、その葉（`sim_tables` と同じ形）まで書く | `step_effects`、`item_refilled`、`refilled_keeps` | はい。構成子を足すのは P1-7 の担当 |
+| 契約による `CALL` と `EXECUTE IMMEDIATE` | `outside`（条件は `Sim` のまま） | 契約の 1 つの効果（`World.outside`）を、読んだ文の並びが許すこと。`outside` の求める `Sim` を、`sim_tables` と同じ形の補題で示す | `step_effects`、`item_refilled`、`refilled_keeps` | はい |
 

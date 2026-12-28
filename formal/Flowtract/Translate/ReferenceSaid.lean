@@ -7,7 +7,9 @@ import Flowtract.Translate.ReferenceNodes
 `step_written_run` asks for `Matched`. For the forms of `Reference.Says` — statements on tables, DECLARE, SET of one variable, IF, CASE WHEN and RAISE, in any nesting — `step_said_run` has it from the reading. What it still asks:
 
 * `Says`: that `code` is the parse, place by place, relative to `Stmt` and `Command`;
-* that the times and the answers of the outside of the written script are those of a world of the product (`hA`);
+* that the times and the answers of the outside of the written script are those of a world of the product (`hA`): for the time `j` at which a statement reads the clock and the time `k` at
+  which it is run, which differ only inside a transaction (there `j` is its start). It is asked for all `j` and `k`, so that the forms of a transaction can be added to `Says`; for a script
+  without one only `j = k` matters;
 * that no view the script reads depends on a table it writes (`World.Still`; `Translate.step_live_run` has it from the translation);
 * the premises of `step_written_run`: one job, a node that the answer does not name with `works_on_copy` (or to which only checks of keys were added), a pipeline that cannot fail, and the contents of the tables: an input that is only read may change between two statements (`Delivered.Moments`, the warning `statement_in_parts`).
 -/
@@ -32,9 +34,9 @@ def KeepsSaid (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat)
   ∀ (world : Nat → Nat → String → GoogleSql.Core.World), (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular D (world j k n)) →
     (∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → normal (E.with names fun n => world (τ n) (σ n) n) ρ) → ∀ (x : ReadJob Part) (p : Flow Part), t.readJobs 0 before texts = some [x] → FromTexts t 0 texts [p] [x] →
     ∀ (W : GoogleSql.Tree.Reference.World) (rd wr : String → Prop), W.there = (start.has.lookup ·) → W.Still rd wr (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) →
-    (∀ n k, ∃ k' u, W.meaning k k none = (GoogleSql.Tree.meaning D (world k k' n) n).on u) →
+    (∀ n j k, ∃ k' u, W.meaning j k none = (GoogleSql.Tree.meaning D (world j k' n) n).on u) →
     ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r → (∀ a ∈ r.places, a.Uses rd wr) →
-    ∀ (code : Code) (Γ : GoogleSql.Tree.Reference.Scope), Says W partRole isScriptVar [] code p r Γ → ∀ k : Nat,
+    ∀ (code : Code) (Γ : GoogleSql.Tree.Reference.Scene), Says W partRole isScriptVar {} code p r Γ → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
     (∀ m, code.Succeeds W k {} m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
@@ -53,12 +55,12 @@ theorem KeepsWritten.said {D : Decls} {E : RunWorld} {normal : RunWorld → (Str
     (limits : ∀ w m, (GoogleSql.Tree.meaning D w m).Limiting) :
     KeepsSaid D E normal is names t before texts start outs T its ns := by
   intro world hw normal x p hj hp W rd wr hW hS hA r hr hu code Γ hc k
-  refine h world hw normal x p hj hp W isScriptVar rd wr hW hS own r hr code [] { vars := Γ } ?_ k
+  refine h world hw normal x p hj hp W isScriptVar rd wr hW hS own r hr code [] Γ ?_ k
   rw [hc.trail]
-  refine GoogleSql.Tree.Reference.said_matched (fun a k ha => ?_) (fun a k M ha hM => ?_) hc _ ?_ hu
+  refine GoogleSql.Tree.Reference.said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hc _ ?_ hu
   · unfold GoogleSql.Tree.Reference.Placed
     rw [ite_eq_left ha]
-    exact ⟨⟨0, hA _ k⟩, fun i _ => hA _ k⟩
+    exact ⟨⟨0, hA _ j k⟩, fun i _ => hA _ j k⟩
   · unfold GoogleSql.Tree.Reference.Placed at hM
     rw [ite_eq_left ha] at hM
     obtain ⟨⟨i, k', u, rfl⟩, _⟩ := hM
