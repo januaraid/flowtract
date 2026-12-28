@@ -105,7 +105,8 @@ Verify the targets concerned again, and write the proofs over such variables aga
 - **One more premise where an ALTER depends on it.** A node that keeps its table between runs and sends `ALTER COLUMN … SET DATA TYPE` or `ALTER COLUMN … DROP NOT NULL` now also lists for confirmation outside that the lengths and NOT NULL of
   the table that is there are exactly those its creating statements leave, and lists them. The same holds for an ALTER of a table made from it with `LIKE`, `COPY` or `CLONE`, and always with `copy_partitions` of dbt: BigQuery refuses a copy job where a length or a
   NOT NULL differs in either direction. Until now only "no stricter limits" was asked for. For every other table the sentence is as before.
-- **A later job that creates or drops a temporary table with the name of an earlier job's is refused** (4). Temporary tables end with their job, so BigQuery accepts it; no proof covers it here. Use another name in one of the jobs.
+- **A later job that creates or drops a temporary table with the name of an earlier job's is refused** (4). Temporary tables end with their job, so BigQuery accepts it; no proof covers it here. Use another name in one of the jobs, drop the table at the end of the earlier job, or
+  send both in one job. `DROP TABLE IF EXISTS` on such a name does nothing and can be removed. `ALTER TABLE IF EXISTS` that changes columns on such a name, which was passed over before, is refused (4), too: remove it.
 - The warning `several_jobs` says what is proved now: jobs one after the other, where the script of every job has one of the forms the guide names.
 - The warning `statements_added` names one thing the proof about expiring rows still assumes: at one moment the current time is the same for every statement.
 - The premise about expirations says that no row leaves the target of a statement while the statement runs, and what follows if that is not so.

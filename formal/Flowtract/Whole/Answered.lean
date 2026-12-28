@@ -54,7 +54,7 @@ theorem answered_one {sha : ByteArray → String} {si : StepInput} {format toFil
     (hc : Dataform.Compiled si.read j) (ht : t ∈ Dataform.section j "tables") (hp : Dataform.Plain t T sql) (hone : d.nodes.map (·.name) = [T]) (hv : ∀ n ∈ d.nodes, n.versions = [])
     (hx : Adapter.expirationPremise ∉ d.readingPremises)
     (hq : ∀ rep, si.reading.report = some rep → ∀ raw ∈ rep.reading.extraction.content.nodes, raw.name = T → Translate.queryOnly raw = true) :
-    ∃ cs q blind m, Translate.contractsOf sha si = .ok cs ∧ (∀ before, (∀ b ∈ before, b = dropping T) → Heard sha si cs T before (Dataform.creating T sql) blind [(Dataform.creating T sql, m)]) ∧ readAs cs blind (Dataform.creating T sql) m q ∧
+    ∃ cs q blind m, Translate.contractsOf sha si = .ok cs ∧ (∀ before, (∀ b ∈ before, b = dropping T) → Heard sha si cs ⟨T, .query⟩ before (Dataform.creating T sql) blind ⟨none, [(Dataform.creating T sql, m)]⟩) ∧ readAs cs blind (Dataform.creating T sql) m q ∧
       (∀ t ∈ GoogleSql.Tree.environmentNotes (Dataform.creating T sql) (GoogleSql.Tree.createdQuery m),
         (t ∈ GoogleSql.Tree.environmentPremises → t ∈ d.readingPremises) ∧ (GoogleSql.Tree.toConfirm t = true → (T, t) ∈ d.statementPremises)) ∧
       (d.trees = [(T, .single false q)] ∧ ∀ n ∈ d.nodes, n.kind = Adapter.kindName .table) ∧ d.target = T ∧ q.asRead = false ∧

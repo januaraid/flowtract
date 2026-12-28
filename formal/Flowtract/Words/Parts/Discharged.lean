@@ -43,7 +43,6 @@ reading_phrase diOneQuery (snap : Bool) (desk : String → Translate.Desk) (ts :
 reading_phrase diScriptVar (n : String) : "{n}がスクリプトの変数を指す名前かどうか" := Translate.isScriptVar n
 reading_phrase diAddedWarning (n : String) : "ノード{n}に、行を変える文を書き加えうるという警告" := Translate.addedWarning n
 reading_phrase diCopyWarning (n : String) : "ノード{n}のスクリプトが、テーブルの写しで働きうるという警告" := Translate.copyWarning n
-reading_phrase diSplitWarning (n : String) : "ノード{n}の書かれた 1 つの文を、いくつもの問い合わせとして読んだという警告" := Translate.splitWarning n
 reading_phrase diAloneWarning (n w : String) : "ノード{n}の文が、ほかの誰も同時に書かないと仮定したテーブル{w}を書くという警告" := Translate.aloneWarning n w
 reading_phrase diBesideOf (n : Adapter.RawNode) (ts : List Schema.Table) : "ノード{n}の文が書くほかのテーブルのうち、前からあるものの名前（見えるテーブル：{ts}）" := Translate.besideOf n ts
 reading_names Flowtract.Translate.step_alone_named : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
@@ -76,7 +75,6 @@ reading_names Flowtract.Translate.step_replaces : "sha" => "SHA-256の計算", "
 reading_phrase dcMoments (d : Translate.Delivered) (con : List GoogleSql.Core.Contract) (p : String → GoogleSql.Core.Branch) (raw : Adapter.RawNode) (tables : List Schema.Table) {U : Type} (H : String → Translate.FullTables U) (T : Nat → Translate.FullTables U) :
     "時点ごとのテーブルの内容{T}が、契約{con}の下で、変換{d}の{raw}の文の見つけうるものであり、文から見えるテーブルが{tables}、パイプラインの文ごとの内容が{H}、テーブルの有無が{p}であること"
   note "どの時点の内容も宣言のとおりで、前後の文が書くほかのテーブルは、そのノードの文の間、ほかの者に変えられない。読むだけの入力は、時点ごとに違ってよい。" := Translate.Delivered.Moments d con p raw tables H T
-reading_phrase dcOnePerStatement {β : Type} (cs : List GoogleSql.Tree.Command) (T : Nat → β) : "{cs}のどれもが、書かれた文の 1 つであるか、{T}がどの時点でも同じであること" := Translate.OnePerStatement cs T
 reading_phrase dcLossPlaces (ages : List Schema.Table) (raw : Adapter.RawNode) (fades : List String) (update : Bool) (cmds all : List Tree.Command) (known : Prop) (deps : List Schema.Table) (before : Tree.Scope) (start : Tree.Names) (L Own : String → Prop) (Out : Tree.Fading → Prop) (ks : List Nat) :
     "{ks}が、読んだ文{cmds}の、並び{all}の中の番号であり、{L}が、行が期限で消えうるテーブル、{Out}が、読むたびに行が欠けていてよいテーブルの行、{Own}が、最初の文の前に在って行が消えうるテーブルであること（依存先：{deps}、最初の文の前に見えるもの：{before}、分かっていること：{start}、ノード：{raw}、期限つきの宣言：{ages}、文が期限を与えるテーブル：{fades}、前の内容を持ち越すか：{update}、写しで働かないこと：{known}）"
   note "番号は、文ごとに 1 つあり、順に増える。写しで働かないなら、文が書き、設定か文か宣言が期限を与えるテーブルは、どれも消えうるものに入る。ただし、前の内容を持ち越すノードと、操作でないノードでは、自分のテーブルだけを言う。最初の文の前に在って行が消えうるのは、対象のテーブルだけである。写しで働かないなら、期限つきで宣言された依存先は、どれも、読むたびに行が欠けていてよい。" := Translate.LossPlaces ages raw fades update cmds all known deps before start L Own Out ks

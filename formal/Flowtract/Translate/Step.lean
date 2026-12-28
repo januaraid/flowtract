@@ -502,9 +502,6 @@ structure Done where
 /-- 意味: スクリプトの文が書くか、作るか、消すテーブルの名前（`GoogleSql.Tree.Command.touched`）。 -/
 def Done.touched (d : Done) : List String := d.commands.flatMap GoogleSql.Tree.Command.touched
 
-/-- 意味: スクリプトの、書かれた 1 つの文を、読んだものでは、落とす行の上の計算と、その文との、2 つ以上に分けてあること（`GoogleSql.Tree.Command.isBeside`）。 -/
-def Done.splits (d : Done) : Bool := d.commands.any (·.isBeside)
-
 /-- 意味: どのスクリプトの後でも、前までの実行が残した内容を読むテーブルのうち、無ければ作ってあるもの。 -/
 def begunIn : List GoogleSql.Tree.Scope → List String
   | [] => []
@@ -4462,9 +4459,6 @@ def movedBefore (es : GoogleSql.Tree.Stages) : List String := es.flatMap fun x =
 /-- 意味: `copyNotice` を載せる警告。 -/
 def copyWarning (n : String) : Adapter.Warning := { code := "works_on_copy", subject := n, confirm := copyNotice, node := n }
 
-/-- 意味: `splitNotice` を載せる警告。 -/
-def splitWarning (n : String) : Adapter.Warning := { code := "statement_in_parts", subject := n, confirm := splitNotice, node := n }
-
 /-- 意味: `aloneNotice` を載せる警告。`n` はノード、`w` はテーブル。 -/
 def aloneWarning (n w : String) : Adapter.Warning := { code := "written_alone", subject := n ++ ": writes " ++ w, confirm := aloneNotice, node := n }
 
@@ -4497,7 +4491,7 @@ def Delivered.notices (ages : List Schema.Table) (done : List Done) (d : Deliver
   ((done.filter fun e => mayAdd ages e.raw e.tables e.fading).map fun e => addedWarning e.raw.name) ++
     ((done.flatMap fun e => (e.raw.beside.filter fun w => d.goal.nodes.any fun m => m.name == e.raw.name && !m.stage.keepsOut (d.besideNames w)).map (heldWarning e.raw.name)) ++
       ((done.filter (·.raw.manyJobs)).map (fun e => jobsWarning e.raw.name) ++ ((done.filter (d.copies done)).map (fun e => copyWarning e.raw.name) ++
-        ((done.filter (·.splits)).map (fun e => splitWarning e.raw.name) ++ done.flatMap fun e => e.aloneToo.map (aloneWarning e.raw.name)))))
+        done.flatMap fun e => e.aloneToo.map (aloneWarning e.raw.name))))
 
 /-- A stopgap: what is refused here is unfinished, not left out (docs/completion-plan.md 5.17). An operation takes such an expiration from the declarations (`operationAge`), a table that is there before the first statement brings it along (`Script.age`).
 A table that the statements around a query make anew is neither, and the rows that can go would be missing without a word.

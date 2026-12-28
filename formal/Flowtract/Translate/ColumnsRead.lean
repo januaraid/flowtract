@@ -70,9 +70,9 @@ theorem Jobs.parted {t : Desk} {rest : List String} {s' : Scope} : ∀ {first : 
     exact ⟨_ ++ a, b, s1, by rw [e, List.append_assoc], .cons h1 h2 h3 h4 h6, by rw [List.length_cons, show j + (first.length + 1) = j + 1 + first.length by omega]; exact h7⟩
 
 /-- **No statement of a later job touches a temporary table of an earlier one.** BigQuery drops the temporary tables of a job when it ends, and in the model they stay in the state; the two agree because the later statements keep away
-from their names (`Scope.unended` refuses the others). It would be false if `CREATE TEMP TABLE picked` were read in two jobs of one node.
+from their names (`Scope.unended` refuses the others). Two things are left out: the names under which the rows for a ROLLBACK are kept (`NoSaved`), and a statement that puts a value into a variable whose table has the name (`Command.assigns`). It would be false if `CREATE TEMP TABLE picked` were read in two jobs of one node.
 
-題名: 渡された変換のどのスクリプトでも、後のジョブのどの文も、前のジョブとともに終わった一時的なテーブルを、作らず、変えず、消さない
+題名: 渡された変換のどのスクリプトでも、後のジョブの文は、前のジョブとともに終わった一時的なテーブルを、作らず、変えず、消さない。ただし、`flowtract_saved_` と番号の名前と、同じ名前の変数に値を入れる文については述べない
 
 終わったテーブルの名前は、`GoogleSql.Tree.nextJob_lasts` のとおり、前のジョブの終わりに見えて、パイプラインのテーブルの名前でも、`project.dataset.table` の形でもないものである。
 

@@ -106,13 +106,13 @@ theorem likeName_written {l : Option RawLike} {o : Option String} (h : likeName 
     · rw [ite_eq_right e] at h; cases h
   · cases h
 
-/-- 意味: `t0` の、分割とクラスタ化が、CREATE TABLE の文 `c` に書かれた元のテーブルについて分かっているものであること。元が、文の前に見えるもの `s` にあれば、そのテーブルのもの、無ければ、元の名前だけである。 -/
+/-- 意味: `t0` の、分割とクラスタ化と、制限の元（`ScopeTable.drawn`）が、CREATE TABLE の文 `c` に書かれた元のテーブルについて分かっているものであること。元が、文の前に見えるもの `s` にあれば、そのテーブルのもの、無ければ、元の名前だけである。 -/
 def FromSource (s : Scope) (c : RawTable) (t0 : ScopeTable) : Prop :=
-  ∀ source, c.source? = some source → (∃ t1, s.table? source = some t1 ∧ t0.laid = t1.laid ∧ t0.steady = t1.steady) ∨
+  ∀ source, c.source? = some source → (∃ t1, s.table? source = some t1 ∧ t0.laid = t1.laid ∧ t0.steady = t1.steady ∧ t0.drawn = t1.drawn) ∨
     (s.table? source = none ∧ t0.laid = (([], []), some source) ∧ t0.steady = true)
 
 theorem Scope.inherited_laid {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} {r : ScopeTable × Scope}
-    (h : s.inherited what name source cols os = .ok r) : (∃ t1, s.table? source = some t1 ∧ r.1.laid = t1.laid ∧ r.1.steady = t1.steady) ∨
+    (h : s.inherited what name source cols os = .ok r) : (∃ t1, s.table? source = some t1 ∧ r.1.laid = t1.laid ∧ r.1.steady = t1.steady ∧ r.1.drawn = t1.drawn) ∨
       (s.table? source = none ∧ r.1.laid = (([], []), some source) ∧ r.1.steady = true) := by
   unfold Scope.inherited at h
   dsimp only at h
@@ -121,7 +121,7 @@ theorem Scope.inherited_laid {s : Scope} {what name source : String} {cols : Lis
   split at h
   · rename_i t1 ht
     split at h
-    · cases h; exact .inl ⟨t1, ht, rfl, rfl⟩
+    · cases h; exact .inl ⟨t1, ht, rfl, rfl, rfl⟩
     · cases h
   · rename_i ht
     split at h
@@ -541,27 +541,31 @@ theorem alter_told {s : Scope} {place : Option String} {name : String} {quiet : 
       rw [ite_eq_right hs]
       exact ⟨_, _, _, List.mem_append_right _ List.mem_cons_self⟩
 
-/-- **A table made from another one keeps where its limits come from.** It would be false if a table made with LIKE, COPY or CLONE from the target that is there before the run, or from such a table, were altered without a word about the target.
+/-- **A table made from another one keeps where its limits come from.** What would have to be false: that after a CREATE TABLE LIKE, COPY or CLONE of the target that is there before the run, or of such a table, the new table is seen without a word
+about the target; an ALTER of it would then be read as if its limits were known.
 
-題名: LIKE、COPY、CLONE で作ったテーブルの制限の元は、元のテーブルの制限の元と同じである
+題名: LIKE、COPY、CLONE でテーブルを作る文の後に見える、その名前のテーブルの制限の元は、元のテーブルの制限の元と同じである
 
 変数:
 * `s` — 文の前に見えるもの
-* `what`、`name` — 文の種類と、作るテーブルの名前
+* `c` — CREATE TABLE の文。例: `CREATE TABLE p.d.copy COPY p.d.target`
+* `r` — 残る文と、その後に見えるもの
 * `source` — 元のテーブルの名前。例: 前から在る対象
-* `t` — 文の前の、元のテーブル
-* `y` — 作ったテーブルと、文の後に見えるもの -/
-theorem inherited_drawn {s : Scope} {what name source : String} {cols : List (String × Ty)} {os : List RawOption} {y : ScopeTable × Scope} (h : s.inherited what name source cols os = .ok y)
-    {t : ScopeTable} (ht : s.table? source = some t) : y.1.drawn = t.drawn := by
-  unfold Scope.inherited at h
-  dsimp only at h
-  split at h
-  · cases h
-  rw [ht] at h
-  dsimp only at h
-  split at h
-  · cases h; rfl
-  · cases h
+* `t` — 文の前の、元のテーブル -/
+theorem created_drawn {s : Scope} {c : RawTable} {r : List Command × Scope} (h : s.createOf c = .ok r) (hn : s.table? c.name = none ∨ c.mode ≠ "CREATE_IF_NOT_EXISTS")
+    {source : String} (hs : c.source? = some source) {t : ScopeTable} (ht : s.table? source = some t) : ∃ t', r.2.table? c.name = some t' ∧ t'.drawn = t.drawn := by
+  refine createOf_yields (P := fun r => ∃ t', r.2.table? c.name = some t' ∧ t'.drawn = t.drawn) ?_ ?_ r h
+  · intro cs s1 s' t' temp mode _ hname _ _ _ _ _ _ hf
+    refine ⟨t'.optioned c.1.2.1 (c.laidAfter t'), hname ▸ Scope.withTable_table? _ (t'.optioned c.1.2.1 (c.laidAfter t')), ?_⟩
+    rcases hf source hs with ⟨t1, h1, -, -, h2⟩ | ⟨h1, -⟩
+    · cases ht.symm.trans h1; exact h2
+    · rw [ht] at h1; cases h1
+  · intro _ _ hk _ hs
+    rcases hn with hn | hn
+    · rw [hn] at hs; cases hs
+    · refine absurd ?_ hn
+      unfold createMode at hk
+      split at hk <;> first | assumption | cases hk
 
 /-- **A length or NOT NULL that decides about the statement is asked for as it is written.** It would be false if an ALTER that takes NOT NULL away, or changes a type or a length, were read on a table whose limits go back to the target
 from before the run with nothing in the answer but the sentence that its limits are not stricter.

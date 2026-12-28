@@ -49,9 +49,9 @@ theorem readAs_saidBy {cs : List Translate.ContractDecl} (blind : String → Lis
 * `m` — 解析器の答え
 * `q` — 答えの言う問い合わせ -/
 theorem heard_answer {sha : ByteArray → String} {i : StepInput} {cs : List Translate.ContractDecl} {T text : String} {before : List String} {blind : String → List Nat} {m : Msg} {q : Stmt}
-    (h : Heard sha i cs T before text blind [(text, m)]) (hq : saidBy cs blind text m q) :
+    (h : Heard sha i cs ⟨T, .query⟩ before text blind ⟨none, [(text, m)]⟩) (hq : saidBy cs blind text m q) :
     ∃ ds ts, Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Translate.Asked sha i T ts blind ∧ Translate.AnswerFor (Translate.treeDecls [] cs).env.varies blind ds i.responses cs ts T text q := by
-  obtain ⟨-, h1, h2, -, h3, resp, p, h4, h5, h6⟩ := h
+  obtain ⟨-, h1, h2, -, h3, resp, p, h4, h5, h6⟩ | _ := h
   exact ⟨_, _, h1, h2, _, resp, p, m, h3, h4, h5, (Translate.request_entry h3).2 ▸ h6, hq⟩
 
 /-- **If the verification is established, every run ends and leaves a table that meets every formalized requirement**, and nothing is supposed of the reading of an answer. The hypotheses are those of `one_table_verified` without `hsays`, with their classes there.
@@ -61,16 +61,17 @@ theorem heard_answer {sha : ByteArray → String} {i : StepInput} {cs : List Tra
 変数:
 * `i`、`L`、`r` — 検証の入力、Lean の環境にある命題と前提の値、報告
 * `sha`、`si`、`format`、`toFile`、`cs` — 変換の段の引数と、プロジェクトの契約
+* `Writes` — 解析器の答えが述べる、スクリプトの働き。スクリプトを送らないこの場合には、何も求めない
 * `speech` — BigQuery が文字列をどの働きと受け取るか
 * `S` — 1 回の実行と、その周り
 * `c` — 実行の場合。大きさについての前提だけが使う -/
-theorem one_table_established {sha : ByteArray → String} {U : Type} {i : Input} {L : Verify.Project} {r : Report} {c : Case} {S : Setup U} {si : StepInput} {format : Cli.Format} {toFile : Bool} {cs : List Translate.ContractDecl} {speech : Speech}
+theorem one_table_established {sha : ByteArray → String} {U : Type} {i : Input} {L : Verify.Project} {r : Report} {c : Case} {S : Setup U} {si : StepInput} {format : Cli.Format} {toFile : Bool} {cs : List Translate.ContractDecl} {Writes : Scripting} {speech : Speech}
     (hstep : Translate.step sha si = .done format toFile i.translation) (hcs : Translate.contractsOf sha si = .ok cs)
     (hshape : L.toReqLib.shape = (Verify.libOf i.consts).toReqLib.shape) (hf : FactsHold i L) (h0 : Cli.exitCode (outcome i) = 0)
     (hone : i.translation.nodes.map (·.name) = [i.translation.target]) (hv : ∀ n ∈ i.translation.nodes, n.versions = []) (hx : Adapter.expirationPremise ∉ i.translation.readingPremises)
     (hq : ∀ rep, si.reading.report = some rep → ∀ raw ∈ rep.reading.extraction.content.nodes, raw.name = i.translation.target → Translate.queryOnly raw = true)
     (htarget : S.target = i.translation.target) (hsent : Sent si speech i.translation.target S.nodes)
-    (hspoken : Spoken sha si cs (saidBy cs) speech i.translation.target) (hl : Lawful cs S.look S.nodes S.site S.nature)
+    (hspoken : Spoken sha si cs (saidBy cs) Writes speech i.translation.target) (hl : Lawful cs S.look S.nodes S.site S.nature)
     (hh : Happens cs S.site S.look S.nodes (said (printedPremises i r)) S.nature S.record)
     (hm : ∀ p ∈ printedPremises i r, S.Means i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] []) (hu : S.Timed Setup.wholly) (hbehind : S.Behind)
     (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds S.moment S.tables.kept) :

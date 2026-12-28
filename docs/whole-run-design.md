@@ -56,7 +56,7 @@ Definitions, each with a sentence for a person in the file:
 - `Sent`, `Spoken` (Sent.lean): from the JSON of the artifact to texts, from texts to acts. What `Spoken` believes an answer to say is a parameter (`Saying`); as long as it is `readAs`, Flowtract's own `Tree.read` stands in the trust. That the reading loses nothing is `Tree.read_determines`; that it gives each part the right meaning is not proved, and a relation that can be read without the function is still to be
   written. `Speech` reads a text behind the texts before it in the same job. `Heard` is what this run holds of the analyzer about such a text, one case per way of asking, with an answer per statement in it; there is at most one (`Heard.unique`). `Tells` says which acts such answers state, one case per form of statement.
   A `BEGIN ... END` without a handler is the sequence of the acts in it, so a view that a block makes needs no form of its own.
-  Only the case of a node of one query is written of both.
+  Both have a case for a query and one for a script. `step_scripts_heard` (HeardOf.lean) ties the answers about a script to what the step of this run asked. What the answers say of a script is a second parameter of `Tells` (`Writes`). Open: no such relation is given yet; what it has to state: "What an instance of `Writes` has to state" below.
 
 Other results:
 
@@ -65,6 +65,12 @@ Other results:
   rows, rows computed several times: GoogleSql/Tree/WrittenForm.lean, printed by `step_written_forms`), not from Flowtract's plan. So a premise that is no longer printed breaks the proof.
 - `run_occurs`, `premises_met` (Occurs.lean): all hypotheses of `one_table_verified` about the artifact's node, the analyzer, the run, the premises, the names and the author's assumptions hold together, for every plain table of an artifact, every content of the inputs, clock, undetermined value and external answer that suits
   the premises in the sense of the goals, and for a target that is absent, a table with rows, or a view.
+- `jobs_chain` (Chain.lean): the jobs of a node whose acts are all statements are, in the record of a run, its written jobs one after the other. If the node did not end normally, some job fails, breaks off with BREAK or CONTINUE, never ends (`Code.Breaks`: `Reference.jobs_permit` answers each with a failure of what was read, if that has a form of `Told` or `Matched` and the jobs are joined by `Between`, which is not proved of what is delivered), or
+  is `ChainAstray`. The two cases of that, and what is shown of them (Astray.lean):
+  - a statement writes a name that a view or another kind of object has. It was found there, not made by the job (`clash_found`); it stood there before the run or another node left it (`found_stood`); so it does not happen where neither is so (`clash_none`). `Adapter.plainObjectsPremise` says it for the names of Dataform nodes and kinds other than a view, the lines on the expected columns
+    for a table found before an update. Open: a table that only the author's text names. `Adapter.completeRunPremise` covers it in words (no failure by something in the warehouse that a statement cannot replace); what is missing is that a clash with what stood there before the run is `Departure.failure`. That connection closes it.
+  - a place permits no outcome. An accepted query or expression has one where its tables can be read, if it calls none of the functions the job sees (`query_speaks`, `eval_speaks`; `uncalled_follows`), and so has a CREATE OR REPLACE TABLE of it (`create_speaks`). Open, in this order: that the tables can be read at every moment at which a statement of a delivered node can stand (`TablesRun`, `world` of `create_speaks`), places that read a variable or call a function of the job, computed texts without a reading, a CALL of a procedure of which nothing is
+    known, and the whole script at once.
 - `established_occurs` (NotEmpty.lean): the same from what an established verification delivers. For such a table, with a proof of satisfiability of the assumptions, there is a run and a content for which every hypothesis of `one_table_verified` holds, so its conclusion is not about nothing. Asked besides: that the report has no premise about sizes
   (`hsizes`), that the assumptions do not tell moments apart (`hmoment`), and facts read off the translation (the node, its text, its kind). That the table `mart.valid_orders` of the shop sample meets the facts was looked at by running `translate`: a finite check, no theorem.
 - `Dml.outcome` (GoogleSql/Tree/Script/ReferenceChanges.lean): INSERT, UPDATE, DELETE, TRUNCATE and MERGE have an outcome if every part fits (`Dml.Fits`), as `Stmt.outcome` says for a query.
@@ -119,6 +125,22 @@ another environment is a run in which the departure happened.
 11. **What stands under the name of a node.** The report says for Dataform tables and logical views that nothing, a table or a logical view stands there (`Adapter.plainObjectsPremise`; not for nodes that are materialized views themselves), and for dbt views that a view stands there or the run is a full refresh (`Adapter.viewOverViewPremise`). `Setup.States` turns both into what stood
     at the start. No sentence covers dbt tables over a materialized view, an external table or a snapshot, nor dbt views over such an object in a full refresh. A materialized view as a node has no form in the claim (`Thing.other` has no content and no act makes it), so nothing is said of a pipeline that contains one. Way out: a `Thing` and an `Act` of its own.
 12. A ROLLBACK anywhere in a text makes the columns of every table of that text open. Way out: keep the columns with the saved state, as the rows are kept.
+### What an instance of `Writes` has to state
+
+`Writes blind text m as w` (`Scripting`, Sent.lean): the syntax tree `m` of the job text and the answers `as` to its statements, in the order of the text (`ScriptHeard`), say that `w` stands at the places of the tree. `w.parts` gives the code at a place that is no block, handler, IF, CASE, RAISE or RETURN, `w.acts` the acts of
+an outermost statement that has no form in the memory of a script (views). It comes from what `Said/Told` and `Translate/Said` read; it is written there, against this list.
+
+1. **In words of the answers.** It names the tree, the answers and the reference syntax (`Reference.Code`, `Dml`, `Stmt`), and no definition that plans, rewrites, prints or decides (`Script.steps`, `Script.items`, `Command` made for the plan, `Told`, `Matched`). Where one statement is read with Flowtract's reader, that is said beside it, as for `readAs`.
+2. **A case per form of statement**, and for each: which answer belongs to it (the order of `as`, with the places that have none), and the code. The code is what is written: a DECLARE with its type, limit and default, `SET (a, b) = e` as one `fields`, one MERGE as one command, ALTER with the columns before it, WHILE, REPEAT, LOOP and FOR with their body and not with
+   the rounds that were read, EXECUTE IMMEDIATE with the expression and not with the text that was computed, CALL with the name and not with the body.
+3. **Every answer is demanded, and what has none is named.** For each statement that names a table, a function or a value the case asks for its answer. The statements without one are listed in a comment (at least BREAK, CONTINUE, RETURN, BEGIN TRANSACTION, COMMIT, ROLLBACK). Else `Node.Written` does not see all of the text and a premise can go unprinted.
+4. **The limits of the tree.** What lies deeper than 64 levels, and a clause `codeOf` cannot take apart, is one statement of `parts.single`; the instance has no case for it, so nothing is claimed.
+5. **Views.** `acts` is given for CREATE VIEW, DROP VIEW and a block without a handler that has one of them inside, and for nothing else.
+6. **Settled** (`Scripting.Settled`): two `w` for one text give the same acts up to `Same`. Whatever is not determined by `m` and `as` (names made for `CASE x`, choices of the reader) may not show in the acts.
+7. **It holds of what is delivered.** The counterpart of `hsays`: for every job of every script a delivered node was read from (`step_scripts_heard` gives the answers) there is a `w` with `Writes blind text m as w`. Without this the instance `fun _ _ _ _ _ => False` would do, and the trust would be empty.
+8. **What was read stands for it.** For the `w` of 7: what was read for the job is in the relation of `Told` with `joined` of its acts, for the scene the job begins with (`Scene.first`). This is what `jobs_permit` takes; with 7 it replaces the premise "has a form of `Told`".
+9. **As written.** `Code.Written` holds of the acts. It is the hypothesis of the theorems on runs and has to come from the instance, not from the caller.
+10. **The place of a statement can be found.** From the place of a statement in the tree (`marks j a l`: job, outermost statement, place in its code) one can say which of the statements that were read stand for it, and the other way round. `Setup.Timed` needs this for the names of moments and readings.
 
 ### Where an outcome can be missing
 
@@ -196,7 +218,7 @@ A. Hypotheses nobody discharges
 B. Outcomes and rules missing on the reference side
 1. `unknown` and `Forever`: 7 says nothing about them (9 neither about getting stuck). The theorem excludes them.
 2. `Code.Run` has no loss of rows between statements (stage 4 of written-run-plan 6).
-3. Several jobs; copies (`works_on_copy`); a statement read at several moments (`statement_in_parts`); others writing a table during the script (`written_alone`). These four are WARNINGS: `verify` ends with 0 beside them although no theorem covers them.
+3. Several jobs; copies (`works_on_copy`); others writing a table during the script (`written_alone`). These three are WARNINGS: `verify` ends with 0 beside them although no theorem covers them.
 4. Query-only nodes and views (`OneQuery` branch): no `Code`. The tool sends CREATE TABLE AS / CREATE VIEW for them, so this is link 3 again plus one step rule each.
 5. Views read later in the run: `Origin.view_permitted` uses the delivered tree; materialized views only per statement.
 

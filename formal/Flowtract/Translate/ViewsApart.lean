@@ -62,10 +62,6 @@ def ApartFrom (d : Delivered) (desk : String → Desk) (tables : List Schema.Tab
   (∀ path before texts, Sent desk (aroundTables raw tables) raw path before texts → ∀ cs s, Jobs (desk path) 0 before texts cs s → ∀ c ∈ cs, ∀ w ∈ c.touched, w ∈ ws) ∧
     GoogleSql.Tree.viewsApart (d.trees.takeWhile (·.1 != raw.name)) ws = true
 
-/-- 意味: ノード `raw` の送るスクリプトが、書かれた 1 つの文を 2 つ以上に分けて読んだものを含むなら、答えが、警告 `splitWarning` にそのノードを挙げること。 -/
-def SplitNamed (d : Delivered) (desk : String → Desk) (tables : List Schema.Table) (raw : RawNode) : Prop :=
-  splitWarning raw.name ∉ d.warnings → ∀ path before texts, Sent desk (aroundTables raw tables) raw path before texts → ∀ cs s, Jobs (desk path) 0 before texts cs s → ∀ c ∈ cs, c.isBeside = false
-
 /-- 意味: ノード `raw` のスクリプトが、どのテーブルの写しでも働かず、期限つきで宣言された依存先 `tables` の、スクリプトの前の内容の形が分かること（`wearsKnown`）。`moved` は、後の内容の名前で読むテーブル。 -/
 def Uncopied (d : Delivered) (desk : String → Desk) (tables : List Schema.Table) (moved : List String) (raw : RawNode) : Prop :=
   raw.shared = [] ∧
@@ -94,7 +90,6 @@ theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.re
       OriginWith snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw sql fades n.source ∧ (addedWarning n.name ∉ d.warnings → mayAdd i.ages raw tables fades = false) ∧
       (∀ w ∈ raw.beside, w ∉ d.trees.names) ∧
       (queryOnly raw = false → ∃ ws, ApartFrom d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables raw ws) ∧
-      (queryOnly raw = false → SplitNamed d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables raw) ∧
       (queryOnly raw = false → copyWarning n.name ∉ d.warnings → Uncopied d (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) tables moved raw) := by
   obtain ⟨f, ds, done, hf, hds, hd⟩ := run_noted (step_done h)
   obtain ⟨rep, _, _, -, hrep, -, -, facts⟩ := node_facts h
@@ -124,7 +119,7 @@ theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.re
     have h2 := Adapter.find_by_name _ hcons.unique raw b1
     rw [b2, ← e1, h1] at h2
     cases h2; rfl
-  refine ⟨_, m1, e1, snap, e.sql, e.tables, movedBefore (treesOf (done.take k)), e.fading, by rw [hN.raw, hN.sql]; exact m2, ?_, fun quiet => ?_, fun w hw => (b3 w hw).1, fun hq => ⟨e.touched, ?_, ?_⟩, fun hq quiet path before texts hs cs s hj c hc => ?_, fun hq quiet => ?_⟩
+  refine ⟨_, m1, e1, snap, e.sql, e.tables, movedBefore (treesOf (done.take k)), e.fading, by rw [hN.raw, hN.sql]; exact m2, ?_, fun quiet => ?_, fun w hw => (b3 w hw).1, fun hq => ⟨e.touched, ?_, ?_⟩, fun hq quiet => ?_⟩
   · rw [a2, ← hf.ages.1]; exact ho
   · refine Bool.eq_false_iff.2 fun hc => quiet ?_
     rw [← hf.ages.1] at hc
@@ -135,9 +130,6 @@ theorem node_read (h : step sha i = .done format toFile d) : ∃ rep ds cs, i.re
     exact List.mem_flatMap.2 ⟨c, h2.commands (by rw [hj.commands]; exact List.mem_append_right _ hc), hw⟩
   · obtain ⟨_, -, -, -, ht, -⟩ := hd.fits
     rw [ht]; exact hd.views e he
-  · obtain ⟨cs', s', h1, h2, -⟩ := (hd.scripted hf he hq).2.2 path before texts hs
-    obtain ⟨rfl, rfl⟩ := Jobs.unique h1 hj
-    refine Bool.eq_false_iff.2 fun hb => quiet (hd.splits e he (List.any_eq_true.2 ⟨c, h2.commands (by rw [hj.commands]; exact List.mem_append_right _ hc), hb⟩))
   · have hc : d.copies done e = false := Bool.eq_false_iff.2 fun hc => quiet (e1 ▸ hd.copies e he hc)
     obtain ⟨_, -, -, -, ht, -⟩ := hd.fits
     simp only [Delivered.copies, hq, Bool.not_false, Bool.true_and, Bool.or_eq_false_iff, Done.onCopy, Bool.not_eq_false', List.isEmpty_iff, List.any_eq_false, Bool.and_eq_true, not_and, List.contains_iff_mem] at hc
@@ -176,15 +168,6 @@ theorem views_clear (h : step sha i = .done format toFile d) {n : CoreNode} {l r
       exact bne_iff_ne.2 ((List.nodup_append.1 hnd).2.2 _ (List.mem_map_of_mem hk) _ List.mem_cons_self)
   have h3 := List.all_eq_true.1 (List.all_eq_true.1 h2 _ hin) _ (GoogleSql.Tree.Stage.nodes_views y hy hy')
   exact Bool.and_eq_true_iff.1 h3
-
-/-- What is known of all scripts of a node is known of the one of a case. -/
-theorem OfJobs.unsplit {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {raw : RawNode} {b : GoogleSql.Core.Branch} {t before texts cs w}
-    (hj : OfJobs desk ages tables moved raw b t before texts cs w) (hk : raw.incremental = none → raw.kind.computed = false) (h : SplitNamed d desk tables raw) {m : String} (hm : raw.name = m)
-    (hs : splitWarning m ∉ d.warnings) : ∀ c ∈ cs, c.isBeside = false := by
-  subst hm
-  obtain ⟨path, rfl, h1⟩ := hj.sent hk
-  obtain ⟨s, hjobs⟩ := hj.jobs
-  exact h hs path before texts h1 cs s hjobs
 
 /-- What would have to be false: that some table beside the target, written by a finished node, is named neither in the premises nor in the warnings. The "or" names both tables and texts, so a node that writes no such table is the
 only case in which it says nothing.

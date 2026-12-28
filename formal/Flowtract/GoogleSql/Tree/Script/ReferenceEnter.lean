@@ -278,11 +278,11 @@ theorem flow_append_done : ∀ f : Flow α, f.append .done = f
 * `l` — 値を返す引数と、受け取る変数
 * `B` — 本体のすること
 * `o` — 終わり方 -/
-theorem returns_meets {own : Bool} {L L1 : Memory → State × Nat → Prop} {f g : Flow α} {v : State × Nat} {l : List (String × String)} {B : Outcome → Prop} {o : Outcome}
-    (body : ∀ y, B y → Meets L1 (readsAny Can (W.Off P) R W.there S) f v y) (shut : ∀ t w, L1 t w → t.saved = m.saved)
-    (last : ∀ k z t w, (own = true ∨ z = true) → (readsAny Can (W.Off P) R W.there S).Ends f v (.on w) → L1 t w → ∀ o, W.During t (fun t' M => answered (Outs M (m.back k z t') t' l) (Assigned (m.back k z t') (l.map (·.2)))) o → Meets L (readsAny Can (W.Off P) R W.there S) g w o)
-    (h : W.Returns own m l B o) : Meets L (readsAny Can (W.Off P) R W.there S) (f.append g) v o := by
-  have halt : ∀ {y}, B y → y.halts → Meets L (readsAny Can (W.Off P) R W.there S) (f.append g) v o := fun hy h => .fail (by
+theorem returns_meets {own : Bool} {L L1 : Memory → State × Nat → Prop} {f g : Flow α} {v : State × Nat} {l : List (String × String)} {B : Outcome → Prop} {o : Outcome} {q : Prop}
+    (body : ∀ y, B y → Meets q L1 (readsAny Can (W.Off P) R W.there S) f v y) (shut : ∀ t w, L1 t w → t.saved = m.saved)
+    (last : ∀ k z t w, (own = true ∨ z = true) → (readsAny Can (W.Off P) R W.there S).Ends f v (.on w) → L1 t w → ∀ o, W.During t (fun t' M => answered (Outs M (m.back k z t') t' l) (Assigned (m.back k z t') (l.map (·.2)))) o → Meets q L (readsAny Can (W.Off P) R W.there S) g w o)
+    (h : W.Returns own m l B o) : Meets q L (readsAny Can (W.Off P) R W.there S) (f.append g) v o := by
+  have halt : ∀ {y}, B y → y.halts q → Meets q L (readsAny Can (W.Off P) R W.there S) (f.append g) v o := fun hy h => .fail (by
     obtain ⟨u, h1⟩ := (body _ hy).2 h; exact ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h1⟩)⟩)
   obtain ⟨k, z, hz, h10⟩ := h
   rcases h10 with ⟨t1, t2, h10 | h10, h11, h12⟩ | ⟨t1, t2, h10 | h10, h11, _⟩ | ⟨t1, h10, _⟩ | ⟨t1, _, h10, _⟩ | ⟨t1, h10 | h10, _⟩ | ⟨h10, h11⟩
@@ -304,7 +304,9 @@ theorem returns_meets {own : Bool} {L L1 : Memory → State × Nat → Prop} {f 
   · exact halt h10 trivial
   · exact halt h10 trivial
   · exact halt h10 trivial
-  · exact .quiet (fun t e => by subst e; exact h11) (by cases o <;> first | exact id | exact h11.elim)
+  · by_cases h : o.halts q
+    · exact halt h10 h
+    · exact .quiet (fun t e => by subst e; exact h11) h
 
 /-- 意味: `EXECUTE IMMEDIATE` の文字列と、USING の値と、読んだ文が合っていること。
 
@@ -547,7 +549,7 @@ theorem sim_execute {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n 
     Sim W (Level W S P wr Γ) (Level W S P wr { Γ with procs := Γ'.procs, zone := Γ'.zone, holds := Γ'.holds }) (readsAny Can (W.Off P) R W.there S) (.execute e [] us) (Flow.stmt a (Flow.append (as.foldr .stmt .done) f)) := .of fun n m s hm o ho => by
   obtain ⟨below, hb, hr'⟩ := run_below W n
   rw [hr'] at ho
-  show Meets _ _ ((Flow.stmt a (as.foldr .stmt .done)).append f) s o
+  show Meets _ _ _ ((Flow.stmt a (as.foldr .stmt .done)).append f) s o
   rcases execute_enters hS hP ht he hu hd List.nodup_nil hm ho with rfl | ⟨u, h3⟩ | ⟨m', s0, vs, u, ha, hl0, hm', h4, h5, h6, h9, h8, h2⟩
   · exact .quiet nofun id
   · exact .fail ⟨u, Walk.ends_append.2 (.inl ⟨u, rfl, h3⟩)⟩
@@ -556,7 +558,7 @@ theorem sim_execute {rd : String → Prop} (hS : W.Still rd wr S) (hP : ∀ M n 
   refine Meets.append (L1 := fun t v => t = m'.enter (usingVars us vs) ∧ v = u) (t := m'.enter (usingVars us vs)) ⟨fun t e => by cases e; exact .inl ⟨u, h4, rfl, rfl⟩, fun h => h.elim⟩ fun v hv => ?_
   obtain ⟨_, rfl⟩ := hv
   rw [← flow_append_done f]
-  refine returns_meets (L1 := Level W S P wr { Γ' with callers := m'.vars :: Γ.callers }) (fun y hy => below_meets (hp _) (h9.level h5) hb hy) (fun t w h => h.1.choose_spec.2.saved.trans (hg.trans hm'.saved.symm))
+  refine returns_meets (L1 := Level W S P wr { Γ' with callers := m'.vars :: Γ.callers }) (fun y hy => below_meets (hp _) (h9.level h5) hb (fun h => by have := SameDepth.ages ha; simp only [deep, Flow.size, size_append, Memory.enter] at h ⊢; omega) hy) (fun t w h => h.1.choose_spec.2.saved.trans (hg.trans hm'.saved.symm))
     (fun k1 z t1 w hz h13 h14 o h12 => ?_) h2
   obtain ⟨t2, N, hj, _, ⟨x, ⟨xs, h15, h16⟩, h17⟩ | ⟨⟨xs, h15, h16⟩, _⟩⟩ := h12
   · match xs, h15, h16 with

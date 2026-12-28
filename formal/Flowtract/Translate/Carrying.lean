@@ -51,7 +51,7 @@ def Lapses (ages : List Schema.Table) (raw : RawNode) (fades : List String) (upd
 theorem Carrying.asserted {before : Scope} {start : Names} {cs all : List Command} {names : List String} {k : Nat} (h : GoogleSql.Tree.Asserted k cs all) {may : List String} {others : List (String × String)} {target final : String} {s' : Names} {ns}
     (hs : GoogleSql.Tree.Script.steps may others target final 0 start all = .ok (ns, names, s')) : Carrying [] before start cs all names fun _ => False := by
   obtain ⟨is, h1⟩ := h.conveys (GoogleSql.Tree.steps_names hs) hs
-  refine ⟨[], fun _ => none, fun _ => False, is, fun _ h => h, ⟨fun f => .rfl, nofun, nofun, nofun, nofun, fun _ h => absurd rfl h, nofun⟩, h1.rises, h1.inside, h1.each, h1.keeps, fun D W S hD hl safe st Ts gs res hg hm hQ => h1.runs D W S hD hl safe hg hm ⟨?_, ?_⟩, h1.alone⟩
+  refine ⟨[], fun _ => none, fun _ => False, is, fun _ h => h, ⟨fun f => .rfl, nofun, nofun, nofun, nofun, fun _ h => absurd rfl h, nofun⟩, h1.rises, h1.inside, h1.each, h1.keeps, fun D W S hD hl safe st Ts gs res hg hm hQ => h1.runs D W S hD hl safe hg hm ⟨?_, ?_⟩, h1.whole⟩
   · cases st with
     | nil => rfl
     | cons x st => exact (hQ.2.starts x.1 (by simp)).2.elim

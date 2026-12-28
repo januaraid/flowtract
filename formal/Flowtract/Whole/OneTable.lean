@@ -23,21 +23,6 @@ theorem ages_kept (hg : ∀ j n r, ¬ W.gone j n r) {m' : Memory} (h : W.Ages m 
   have e : W.still = W := by unfold World.still; congr; funext j n r; exact (propext ⟨False.elim, hg j n r⟩)
   rw [← e] at h; exact ages_still.1 h
 
-/-- 意味: 期限によって消えてよい行が無ければ、前のジョブが残したものは、いつも、残したときのままである。 -/
-theorem aged_same {s : Site} (hg : ∀ j n r, ¬ s.gone j n r) (u : Nat) (w : Store) : s.aged u w = w := by
-  have none_lost : ∀ {g : List Value → Prop} {l l' : List (List Value)}, (∀ r, ¬ g r) → Thinned g l l' → l' = l := fun hn h => by
-    induction h with
-    | nil => rfl
-    | keep _ ih => rw [ih]
-    | lose h _ _ => exact absurd h (hn _)
-  funext k
-  unfold Site.aged
-  split
-  · split
-    · next cs l e => rw [e, none_lost (fun r ⟨j, _, h⟩ => hg j _ r h) (s.left u _ l).2]
-    · rfl
-  · rfl
-
 /-- One statement that makes a table anew, in a world in which no row goes by its age. -/
 theorem create_walk {l : Trail} (hg : ∀ j n r, ¬ W.gone j n r) (hs : m.saved = none) (h : (Code.tables [.create T .replace false q]).Walk W n [] m o l) : ∃ i M, m.now ≤ i ∧ l = [([], i)] ∧ M = W.meaning i i m.zone ∧
     ((∃ rows, Put q.types (Stmt.Ev (m.meaning M) (m.tables.tables (W.before m.tables M)) q) (.ok rows) ∧ o = .on { m with tables := (T, some rows) :: m.tables, now := i }) ∨
@@ -95,6 +80,16 @@ theorem written_nil (C : String → Columns) (w : Store) : (written C []).over w
     split <;> rfl
   | function | procedure => rfl
 
+theorem lookups_nil {α : Type} : ∀ {l : List (String × α)}, (∀ n, l.lookup n = none) → l = []
+  | [], _ => rfl
+  | (n, a) :: l, h => by have := h n; simp at this
+
+theorem none_rest : Store.none.rest = Store.none := by
+  funext x
+  cases x with
+  | table n => unfold Store.rest; exact ite_self _
+  | function | procedure => rfl
+
 theorem none_over (s : Store) : Store.none.over s = s := rfl
 
 /-- 意味: `making view T q` の中の、テーブルを作る文。 -/
@@ -110,7 +105,7 @@ def Making (s : Site) (k : String) (clock : Nat → Nat) (m : Memory) (q : Stmt)
 意味: テーブルを作り直すジョブの結果。文は、番号 `i` の時刻と内容で、1 度だけ行われ、行を書き込んで、それがノードの残すテーブルになるか、エラーになるか、意味がどの結果も許さない。 -/
 theorem making_job {s : Site} {k : String} {clock : Nat → Nat} {finds : Nat → Store} {view : Bool} {t : Nat} {r : Option (Store × Nat)} {St : Marks} {F : Store}
     (hg : ∀ j n r, ¬ s.gone j n r) (hF : ∀ i, (∀ l e, r = some (l, e) → i ≤ e) → finds i = F) (hl : lasting T = true) (hv : F.isView T ↔ view = true)
-    (hot : F (.table T) ≠ some (some .other)) (hb : Begins (Store.none.over (finds t)) t m) {K₀ : String → Option Columns} (job : Job s k clock finds (Store.none.over (finds t)) 0 0 .none K₀ m (making view T q) r St) :
+    (hot : F (.table T) ≠ some (some .other)) (hb : Begins (Store.none.over (finds t)) .none t m) {K₀ : String → Option Columns} (job : Job s k clock finds (Store.none.over (finds t)) 0 0 .none K₀ m (making view T q) r St) :
     ∃ (i : Nat) (S : Store), (∀ l e, r = some (l, e) → i ≤ e) ∧ (∀ x u, St x u ↔ x = maker view ∧ u = i) ∧ (∀ x, x ≠ .table T → S x = F x) ∧
       ((∃ rows l e, Making s k clock m q i S (.ok rows) ∧ r = some (l, e) ∧ l (.table T) = some (some (.rows q.shown rows))) ∨
         (r = none ∧ ((∃ e, Making s k clock m q i S (.error e)) ∨ ¬ ∃ x, Making s k clock m q i S x))) := by
@@ -130,7 +125,7 @@ theorem making_job {s : Site} {k : String} {clock : Nat → Nat} {finds : Nat �
       have e' : M = { (s.world k).meaning (clock i) (clock i) none with moment := i } := by rw [e, hz]; rfl
       subst e'
       rw [ht, hm, tables_nil] at h
-      simp only [Site.around, aged_same hg] at h
+      simp only [Site.around] at h
       exact ⟨i, el, h⟩
     have off : ∀ x, x ≠ .table T → (w.over F) x = F x := fun x hx => by simp [Store.over, hw x hx]
     have mark : ∀ (i : Nat) (x : Mark) (u : Nat), marks 0 a [([], i)] x u ↔ x = maker view ∧ u = i := fun i x u => by
@@ -180,27 +175,28 @@ theorem making_job {s : Site} {k : String} {clock : Nat → Nat} {finds : Nat �
       cases List.mem_singleton.1 hm
       rcases hw with hw | ⟨_, hw⟩
       · cases List.mem_singleton.1 hw
-        rw [stopped _ rfl] at h2; exact absurd h2 (not_or.2 ⟨hnv, hno⟩)
+        rw [ht, written_nil, stopped _ rfl] at h2; exact absurd h2 (not_or.2 ⟨hnv, hno⟩)
       · cases hw
     | «open» g => rw [hs] at g; cases g
+  have ht0 : m.tables = [] := lookups_nil fun n => (hb.tables n).trans (by unfold Store.held; split <;> rfl)
   cases view with
-  | false => exact last 0 _ m rfl hb.tables hb.saved hb.zone (fun _ => rfl) (fun _ _ => rfl) (fun h => nomatch hv.1 h) hot job
+  | false => exact last 0 _ m rfl ht0 hb.saved hb.zone (fun _ => rfl) (fun _ _ => rfl) (fun h => nomatch hv.1 h) hot job
   | true =>
     have h' : Job s k clock finds (Store.none.over (finds t)) 0 0 .none K₀ m (.drop true T :: [.code (.tables [.create T .replace false q])]) r St := job
     cases h' with
-    | @drop _ _ _ C _ _ _ _ _ _ _ h1 h2 hC h3 h4 =>
+    | @drop _ _ _ C _ _ _ _ _ _ _ h1 h2 h3 h4 =>
       obtain ⟨u, -, rfl⟩ := ages_kept (fun i => hg (clock i)) h2
-      refine last 1 _ { m.at u with tables := (m.at u).tables.filter fun x => !lasting x.1 } rfl (by simp [Memory.at, hb.tables]) hb.saved hb.zone (fun _ => rfl) (fun x hx => ?_) ?_ ?_ h4
-      · show ((written C m.tables).over Store.none).put _ _ x = none
-        rw [hb.tables, written_nil]; exact ite_eq_right hx
+      refine last 1 _ { m.at u with tables := (m.at u).tables.filter fun x => x.1 != T } rfl (by simp [Memory.at, ht0]) hb.saved hb.zone (fun _ => rfl) (fun x hx => ?_) ?_ ?_ h4
+      · show Store.none.put _ _ x = none
+        exact ite_eq_right hx
       · rintro ⟨q', e⟩
-        have : ((((written C (m.at u).tables).over Store.none).put (.table T) none).over F) (.table T) = some none := by simp [Store.over, Store.put]
+        have : ((Store.none.put (.table T) none).over F) (.table T) = some none := by simp [Store.over, Store.put]
         rw [this] at e; cases e
       · intro e
-        have : ((((written C (m.at u).tables).over Store.none).put (.table T) none).over F) (.table T) = some none := by simp [Store.over, Store.put]
+        have : ((Store.none.put (.table T) none).over F) (.table T) = some none := by simp [Store.over, Store.put]
         rw [this] at e; cases e
     | other h1 h2 h3 =>
-      rw [hb.tables, written_nil, none_over, stopped _ rfl] at h3
+      rw [ht0, written_nil, none_over, stopped _ rfl] at h3
       exact absurd (hv.2 rfl) h3
     | «open» g => rw [hb.saved] at g; cases g
 
@@ -274,12 +270,12 @@ theorem one_remade {s : Site} {look : Look} {n : Node} {r : Record} (hg : ∀ j 
     unfold Node.Did at h
     obtain ⟨ls, hs, ha⟩ := hs
     rw [hs] at h
-    obtain ⟨m, j, St, h1, h2, rfl, hSt⟩ : ∃ (m : Memory) (j : Option (Store × Nat)) (St : Marks), Begins (Store.none.over (c.finds 0)) 0 m ∧
+    obtain ⟨m, j, St, h1, h2, rfl, hSt⟩ : ∃ (m : Memory) (j : Option (Store × Nat)) (St : Marks), Begins (Store.none.over (c.finds 0)) .none 0 m ∧
         Job s n.name c.clock c.finds (Store.none.over (c.finds 0)) 0 0 .none (fun _ => none) m (making (decide (look.object n.name = .view)) n.name q) j St ∧ r' = j ∧ ∀ x u, c.stood x u ↔ St x u := by
       generalize c.stood = St at h
       cases h with
-      | cons h0 h1 h2 h3 => cases ha.symm.trans h0; cases h3; exact ⟨_, _, _, h1, h2, rfl, fun _ _ => by simp [Marks.and, Marks.none]⟩
-      | stops h0 h1 h2 => cases ha.symm.trans h0; exact ⟨_, _, _, h1, h2, rfl, fun _ _ => .rfl⟩
+      | cons h0 h1 h2 h3 => cases ha.symm.trans h0; cases h3; rw [none_rest] at h2; exact ⟨_, _, _, h1, h2, rfl, fun _ _ => by simp [Marks.and, Marks.none]⟩
+      | stops h0 h1 h2 => cases ha.symm.trans h0; rw [none_rest] at h2; exact ⟨_, _, _, h1, h2, rfl, fun _ _ => .rfl⟩
       | mute h0 => cases ha.symm.trans h0
     obtain ⟨i, S, h3, h4, h5, h6⟩ := making_job (F := s.start) hg hF hl (by rw [hv]; simp) hot h1 h2
     refine ⟨i, m, S, h3, fun x u => (hSt x u).trans (h4 x u), h1.vars, fun x d => ?_, h5, h6⟩

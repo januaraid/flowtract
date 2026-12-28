@@ -2261,12 +2261,22 @@ def Scope.began (s : Scope) (name : String) (options : List RawOption) : Scope :
   let s := s.fades name options
   if demandsFilter options then { s with notes := s.notes ++ [filterNote name] } else s
 
+/-- 意味: 文 `what` が、前のジョブの一時テーブルの名前を使うために断られたとき、代わりに書けるもの。 -/
+def endedWay (what : String) : String :=
+  if what == "DROP TABLE" then "no such statement: the table ended with its job, so DROP TABLE IF EXISTS does nothing here and can be removed"
+  else "another name for the temporary table in each job; or DROP TABLE with this name at the end of the earlier job; or one job for both (in dbt: one hook), where CREATE OR REPLACE TEMP TABLE replaces the table"
+
+/-- 意味: 列を変える ALTER の対象 `name` が見えないために断るときの、見つけたものと、代わりに書けるもの。 -/
+def Scope.absentAltered (s : Scope) (name : String) : String × String :=
+  if s.ended.contains name then (name ++ ", the name of a temporary table of an earlier job of the same node", "no such statement: the table ended with its job, so ALTER TABLE IF EXISTS does nothing here and can be removed")
+  else ("changes the columns of " ++ name, "the table of the pipeline, when it exists, or a table made before in the script")
+
 /-- **The name of a temporary table of an earlier job is not used again.** A temporary table ends with its job, so BigQuery lets a later job make another one of this name. The read statements have
 one state for all jobs of a node, in which the earlier table would still stand, and no proof covers a second table under the name.
 
 意味: 文 `what` が作るか消すテーブルの名前 `name` が、同じノードの前のジョブの一時テーブルの名前なら、断る。 -/
 def Scope.unended (s : Scope) (what name : String) : V Unit :=
-  if s.ended.contains name then notCovered what (name ++ ", the name of a temporary table of an earlier job of the same node") "another name for the temporary table in each job" else .ok ()
+  if s.ended.contains name then notCovered what (name ++ ", the name of a temporary table of an earlier job of the same node") (endedWay what) else .ok ()
 
 theorem Scope.unended_ok {s : Scope} {what name : String} {u : Unit} (h : s.unended what name = .ok u) : name ∉ s.ended := by
   unfold Scope.unended at h
@@ -3171,7 +3181,7 @@ def Scope.alterOf (s : Scope) (place : Option String) (name : String) (quiet : B
   match s.table? name with
   | none =>
     if quiet && combined actions && (name == s.target || s.dropped.contains name) then .ok ([], { s with notes := s.notes ++ [s.idleNote place name actions], kinds := s.kinds ++ [(name, "TABLE")] })
-    else notCovered "ALTER TABLE" ("changes the columns of " ++ name) "the table of the pipeline, when it exists, or a table made before in the script"
+    else notCovered "ALTER TABLE" (s.absentAltered name).1 (s.absentAltered name).2
   | some t => do
     let keys ← (t.keepsSplit actions).bind fun _ => actions.foldlM (keptKeys name) s.keys
     if !combined actions then notCovered "ALTER TABLE" uncombined.1 uncombined.2

@@ -45,9 +45,10 @@
 読むビューが、書くテーブルに依存しないこと（`World.Still`）。パイプラインが、どの選び方でも失敗しえないこと（変換からは出ない。検証の成立からは、枝を選んだ後の実行についてだけ導いてある（`verified_branches`）。書かれたスクリプトの実行の選ぶ世界について導くことは、残っている）。
 結論に例外は無い。検証の対象にした文の並びが失敗しえないなら、書かれたスクリプトの成功する実行はどれもその並びに許され、書かれたスクリプトは失敗しない。書かれたスクリプトの実行が、許される結果の 1 つも無い文に着くとき（`Outcome.unknown`）は、成功にも失敗にも数えず、何も述べない。
 ブロック、必ず失敗するハンドラー、`CASE x WHEN`、いくつもの変数の `SET`、検査の付く文、関数、繰り返し、トランザクション、`RETURN` についても、同じ結論を、渡された変換のノードについて証明した（`step_told_run`。ビューについての前提と、読み書きする名前を変換から求めたものは `step_shown_run`）。
-入力、前のノード、前から在る対象のテーブルの行が、文と文の間に期限で消える実行も含む（`step_told_run`、`step_shown_run` の始まりは `Scene.first F O`。前から在るテーブル `O` は行を失いうるので、`AtPlace.since O` で述べる）。ただし、読んだものが `Told`（`Said/Told.lean`）の形であることが前提で、渡された変換がその形を持つことは証明していない。だから、上の表では「条件を仮定して済」のままである。`EXECUTE IMMEDIATE`、`CALL`、`SET @@time_zone`、列を変える `ALTER`、`CREATE PROCEDURE`、本体が必ず失敗する `WHILE` は、`Told` に入っていない。
-ノードがいくつものジョブを送るとき: どのジョブも `Told` の形で、ジョブの間が `Between` でつながるなら、書かれたジョブを順に行う成功する実行（`Chained`）はどれもノードの並びに許され、どのジョブも失敗しない（`jobs_permit`、`step_told_run` と `step_shown_run` の 2 つ目の部分）。ジョブの間では、開いたままのトランザクションが取り消され、行が期限で消えてよく、変数、一時テーブル、一時関数は残らない。`Between` を満たすものは、トランザクションを開いたまま終わらないどのジョブの後にもある（`between_some`）。
-後のジョブが、前のジョブの一時テーブルと同じ名前のテーブルを作るか消すスクリプトは、変換が断る（4。`Scope.unended`、`step_ended`）。別の名前を使えばよい。BigQuery では、一時テーブルはジョブとともに終わるので、書いてよい形である。モデルでは、終わったテーブルの中身が後のジョブの状態に残るので、この形には証明が無い。
+入力、前のノード、前から在る対象のテーブルの行が、文と文の間に期限で消える実行も含む（`step_told_run`、`step_shown_run` の始まりは `Scene.first F O Q`。`F` と `Q` は、始まりに在る関数と手続き。前から在るテーブル `O` は行を失いうるので、`AtPlace.since O` で述べる）。ただし、読んだものが `Told`（`Said/Told.lean`）の形であることが前提で、渡された変換がその形を持つことは証明していない。だから、上の表では「条件を仮定して済」のままである。`EXECUTE IMMEDIATE`、`CALL`、`SET @@time_zone`、列を変える `ALTER`、`CREATE PROCEDURE`、本体が必ず失敗する `WHILE` は、`Told` に入っていない。
+ノードがいくつものジョブを送るとき: どのジョブも `Told` の形で、ジョブの間が `Between` でつながるなら、書かれたジョブを順に行う成功する実行（`Chained`）はどれもノードの並びに許され、どのジョブも失敗せず、繰り返しの外の BREAK や CONTINUE で終わらず、いつまでも終わらないこともない（`ChainFails`、`Code.Breaks`。`jobs_permit`、`step_told_run` と `step_shown_run` の 2 つ目の部分）。ジョブの間では、開いたままのトランザクションが取り消され、行が期限で消えてよく、変数、一時テーブル、一時関数は残らない。`Between` を満たすものは、トランザクションを開いたまま終わらないどのジョブの後にもある（`between_some`）。次のジョブが始めに見つける関数と手続きは、ジョブごとの組 `Leg` が持つ。
+全体の実行の定義（`Whole/Run.lean` の `Jobs`）とは、文だけからなるジョブについてつないだ（`Whole/Chain.lean` の `jobs_chain`）: 記録の中のノードの実行は、書かれたジョブを順に行う実行（`Chained`）であり、普通に終わらなければ、どれかのジョブが、失敗するか、繰り返しの外の BREAK や CONTINUE で終わるか、いつまでも終わらない（`ChainFails`、`Code.Breaks`）か、成功とも失敗とも言えない所に行き着く（`ChainAstray`）。初めの 3 つを、読んだものの失敗で受け止める `jobs_permit` は、読んだものが `Told` の形で、`Between` でつながることを前提にする。`ChainAstray` に行き着かないことは、まだ証明していない（済んだところは `Whole/Astray.lean`）。ビューを作るか消すジョブと、API でテーブルを消すジョブは、入っていない。
+後のジョブが、前のジョブの一時テーブルと同じ名前のテーブルを作るか消すスクリプトは、変換が断る（4。`Scope.unended`、`step_ended`）。別の名前を使うか、前のジョブの終わりに `DROP TABLE` で消すか（`nextJob_dropped`）、2 つを 1 つのジョブにする。後のジョブの、列を変える `ALTER TABLE IF EXISTS` も、その名前なら断る。BigQuery では、一時テーブルはジョブとともに終わるので、書いてよい形である。モデルでは、終わったテーブルの中身が後のジョブの状態に残るので、この形には証明が無い。
 前のジョブの変数と一時関数とは、名前がぶつからない。変数は、ジョブの番号の入った名前のテーブルに置き（`varTable`）、一時関数は、呼び出しに本体を置いて読み、状態に残らない。
 `ROLLBACK` のあるスクリプトでは、行の控えの名前（`heldName`）を持つテーブルが前から無いことも前提で、変換は確かめていない。
 スクリプトの文のノードの名前が、前のノードの名前と違うことは、前提ではない。変換が、プロジェクトのノードについて確かめる（`Stages.signed`、`step_lines_run`）。通らないのは、ほかのノードの名前に `@` と番号（か `@after@` と番号）を付けた名前のノードだけである。
@@ -126,7 +127,7 @@
 | `CREATE TABLE … AS`、列だけの `CREATE TABLE`（`TEMP`、`OR REPLACE`、`IF NOT EXISTS`） | `create` | 済\* | `IF NOT EXISTS` も `Step.Ev` にある |
 | `CREATE TABLE LIKE`、`COPY`、`CLONE` | `create` | 済\* | 問い合わせに直した後の `Command` について |
 | `DROP TABLE [IF EXISTS]` | `drop` | 済\* | |
-| 前のジョブで終わった一時テーブルと同じ名前を作るか消す文 | `Scope.unended` | 断る（4） | 別の名前を使う。`step_ended` |
+| 前のジョブで終わった一時テーブルと同じ名前を作るか消す文 | `Scope.unended` | 断る（4） | 別の名前を使うか、前のジョブの終わりに消すか、1 つのジョブにする。`DROP TABLE IF EXISTS` は除く。`step_ended`、`nextJob_dropped` |
 | 1 つの文から複数の `Command` になるもの（キーの検査、既定の値の検査が付く文） | `keyChecks`、`RawStmt.checks` | 済\* | 読んだ文の並びが書かれた文のすることをすること（`Covers`）を、渡された変換について示すこと。葉は `checked_matched`（`Said/Checks.lean`）。キーの検査にいつも結果があることは `keyChecks_weigh` で、キーのあるテーブルとその指すテーブルの行に、値の意味を持つどの列の値もあること（`Scope.Full`、`Stocked`）を前提とする。既定の値の検査は `tried_weighs` |
 | `CREATE FUNCTION`（SQL、一時的なものも） | `function`、`Scope.functionOf` | 済\* | 作る文は済み。後に残る関数の前提は、本体の検査で断られないこと。呼び出しを本体に置き換えることは、渡された変換のどの文についても示した（`step_functions_said`、`step_makes_said`）。ただし、本体が別の関数を呼ぶものと、既定の時間帯を設定した後は、含まない |
 | `CREATE TEMP FUNCTION … LANGUAGE js`（契約） | 同上 | 済\* | `CREATE FUNCTION` と同じ。契約の述べること（同じ結果、失敗しないことなど）より多くは使わない。計算した引数が `WITH(…)` に包まれる呼び出しは、含まない |
@@ -228,8 +229,8 @@
 | `FOR` | `each` | `Rows` の並びが、どの時刻にも、読んだ回の行であること（`Fills`、`Linked`） | `each_matched`、`unturned_matched`、検査は `filled?`（`Said/Loops.lean`）、`Tree.for_round` | はい |
 | 回ごとの同じ `DECLARE` | `block` の中の `declare` | 前の回の変数の表が残っていても、入れ直した値だけが読まれること。読んだ側の `Like` に、使わない表が残ることを許す | `Scope.holdsAll` | いいえ（`Like` に触れる） |
 | キーや既定の値の検査が付く文 | `tables` | `Covers`。検査が、条件を満たす実行で何も変えないこと | `checked_matched`、`passed_checked_matched`、`keyChecks_weigh`、`tried_weighs`（`Said/Checks.lean`） | はい |
-| 列を変える `ALTER` | `alter` | `Altered` を読んだもの。`W.refuses` は `World.Alterable` から | `altered_read`、`alterOf_replaced`、`alter_told`、`alter_exact`。文の前の列が報告の挙げる列であることは `step_columns_before`、`known_schema_of_run`。制限が前から在るテーブルから来る写し（LIKE、COPY、CLONE）は `inherited_drawn` | P1-7 の担当 |
-| 落とす行の上の計算が付く `UPDATE`、`MERGE` | `tables`（場所が 2 つ以上） | `Covers`。加えた問い合わせが何も変えず、どれも同じ時点を読むこと | `Target.beside`、`Matched.tables` は、場所の並びに 1 つの意味を選ばせる | P1-7 の担当 |
+| 列を変える `ALTER` | `alter` | `Altered` を読んだもの。`W.refuses` は `World.Alterable` から | `altered_read`、`alterOf_replaced`、`alter_told`、`alter_exact`。文の前の列が報告の挙げる列であることは `step_columns_before`、`known_schema_of_run`。制限が前から在るテーブルから来る写し（LIKE、COPY、CLONE）は `created_drawn` | P1-7 の担当 |
+| 落とす行の上の計算が付く `UPDATE`、`MERGE` | `tables`（場所が 2 つ以上） | `Covers`。加えた問い合わせが何も変えず、どれも同じ時点を読むこと | `Target.beside`、`Conveys.whole`、`names_apart`、`momentOf_tied`。加えた計算は、読んだ文の並びに入らず（場所は 1 つ）、その文の時点を読む | 済み |
 | 計算できる `EXECUTE IMMEDIATE` | `execute`、`lookup`、`into`、`intos` | `Prologue`（`Texts`、`Tests`）。計算した文字列と、解析器に渡した文字列が等しいこと。`World.read` は、解析器の答えが表すもの（信頼境界）で、計算は証明する | `textPieces`、`item_into`、`ReferenceInto.lean` | はい |
 | スクリプトの手続きの `CALL` | `call` | `Calls`、`Backs`。写しの並びが、引数と変数の値を保つこと | `sound_opened`、`ReferenceCall.lean` | はい |
 | `CREATE PROCEDURE`、`CREATE FUNCTION` | `procedure`、`function` | `Creates`。本体の検査で断られないことを、示す前提に結び付けること。後の呼び出しを本体に置き換えること（`VarTypes.Sees`） | `Tree.item_rewritten`、`item_inner` | はい |

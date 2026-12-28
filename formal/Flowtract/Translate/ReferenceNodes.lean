@@ -16,7 +16,7 @@ reader delivers.
 namespace Flowtract.Translate
 
 open Flowtract.GoogleSql.Tree (Part Scope State Fading Tables Item Meaning Decls Node SameRows Left stmtsOf ReadJob)
-open Flowtract.GoogleSql.Tree.Reference (Code Memory Scene Matched Placed places mark marks Timed JobsMatched Chained ChainFails)
+open Flowtract.GoogleSql.Tree.Reference (Code Leg Memory Scene Matched Placed places mark marks Timed JobsMatched Chained ChainFails)
 open GoogleSql.Core (RunWorld)
 open Flowtract.GoogleSql.Tree.Control (Flow)
 
@@ -48,7 +48,9 @@ theorem nodeOf_nodup {names : List String} {is : List Nat} (h1 : is.Pairwise (·
 def CanAt (D : Decls) (world : Nat → Nat → String → GoogleSql.Core.World) (names : List String) (is : List Nat) (i j : Nat) (M : Meaning) : Prop :=
   ∃ k u, M = (GoogleSql.Tree.meaning D (world j k (nodeOf names is i)) (nodeOf names is i)).on u
 
-/-- 意味: 1 つの SQL の文から作ったノードが、番号 `ρ` の時点の、同じ内容を見つけること。 -/
+/-- **Only the moment of the tables is tied.** The clock, the random values and the answers of outside processing are chosen for each node, so a calculation in front of a statement may have others than the statement: more runs are asked of the goals than happen, and none is lost.
+
+意味: 1 つの SQL の文から作ったノードが、番号 `ρ` の時点の、同じ内容を見つけること。時計、乱数、外の処理の答えは、ノードごとに選ぶ。 -/
 def Tied {β : Type} (T : Nat → β) (ρ : String → Nat) : Prop := ∀ a b, GoogleSql.Tree.statementOf a = GoogleSql.Tree.statementOf b → T (ρ a) = T (ρ b)
 
 /-- **A moment for every node, from those of the statements that were read.**
@@ -104,7 +106,7 @@ theorem read_nodes {D : Decls} {E : RunWorld} {world : Nat → Nat → String �
     {is : List Nat} {names : List String} (h1 : is.Pairwise (· < ·)) (h2 : ∀ i ∈ is, i < names.length) (hn : names.Nodup)
     {t : Desk} {before : Scope} {texts : List String} {js : List (ReadJob Part)} {ps : List (Flow Part)} (hj : t.readJobs 0 before texts = some js) (hp : FromTexts t 0 texts ps js)
     {start : GoogleSql.Tree.Names} {outs : List (String × String)} {U : Type} {T : Nat → FullTables U} {its : List (String × Item)} {ns : List Node}
-    (hone : (∀ i < is.length, ∀ j < is.length, GoogleSql.Tree.statementOf (nodeOf names is i) = GoogleSql.Tree.statementOf (nodeOf names is j) → i = j) ∨ ∀ i j, T i = T j)
+    (hone : ∀ i < is.length, ∀ j < is.length, GoogleSql.Tree.statementOf (nodeOf names is i) = GoogleSql.Tree.statementOf (nodeOf names is j) → i = j)
     {L Own : String → Prop} {Out : Fading → Prop} {ks : List Nat} {all cmds : List GoogleSql.Tree.Command} (hD : GoogleSql.Tree.Aging.Free D) (hrises : ks.Pairwise (· < ·)) (inside : ∀ k ∈ ks, k < all.length) (hlen : names.length = all.length)
     (own : ∀ k ∈ is, ∃ (a : Nat) (c : GoogleSql.Tree.Command), ks[a]? = some k ∧ cmds[a]? = some c ∧ c.isBeside = false)
     (hk : ∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → ∀ G last,
@@ -152,7 +154,7 @@ theorem read_nodes {D : Decls} {E : RunWorld} {world : Nat → Nat → String �
     let τ : String → Nat := fun n => timeAt l 0 (names.idxOf n)
     let σ : String → Nat := fun n => if h : ∃ i, i < is.length ∧ nodeOf names is i = n then (hκ.can h.choose).choose else 0
     let ρ : String → Nat := momentOf is.length (nodeOf names is) fun i => (hκ.can i).choose_spec.choose
-    have tied : Tied T ρ := hone.elim (fun h => momentOf_tied h) fun h _ _ _ => h _ _
+    have tied : Tied T ρ := momentOf_tied hone
     have at_ : ∀ i < is.length, τ (nodeOf names is i) = (κ i).1 ∧ σ (nodeOf names is i) = (hκ.can i).choose := fun i hi => by
       have h : ∃ j, j < is.length ∧ nodeOf names is j = nodeOf names is i := ⟨i, hi, rfl⟩
       have e : h.choose = i := GoogleSql.Tree.Reference.nodup_same dist (List.mem_range.2 h.choose_spec.1) (List.mem_range.2 hi) h.choose_spec.2
@@ -222,13 +224,14 @@ theorem read_nodes {D : Decls} {E : RunWorld} {world : Nat → Nat → String �
 * `code` — 書かれたスクリプト
 * `S'` — 書かれたスクリプトの文が、意味ごとに、スクリプトの外に見つける内容。`hE`: `Out` のテーブルから、文の時点で期限を過ぎた行が欠けていてよいほかは、パイプラインの見つける内容のとおりであること
 * `O` — 始まりの状態で、スクリプトの持つテーブル。`ho`: 前から在る、行が期限で消えうる対象のテーブルであること。そのほかの、前から在るテーブルは、`S'` に見つける
-* `F` — 始まりに在る関数
+* `F`、`Q` — 始まりに在る関数と手続き
+* `b` — 始まりの時刻
 * `k` — 追う深さ -/
 theorem nodes_permit {D : Decls} {E : RunWorld} {world : Nat → Nat → String → GoogleSql.Core.World} (hl : ∀ j k n, (world j k n).Lasts E.fns)
     {is : List Nat} {names : List String} (h1 : is.Pairwise (· < ·)) (h2 : ∀ i ∈ is, i < names.length) (hn : names.Nodup)
     {t : Desk} {before : Scope} {texts : List String} {x : ReadJob Part} {p : Flow Part} (hj : t.readJobs 0 before texts = some [x]) (hp : FromTexts t 0 texts [p] [x])
     {start : GoogleSql.Tree.Names} {outs : List (String × String)} {U : Type} {T : Nat → FullTables U} {its : List (String × Item)} {ns : List Node}
-    (hone : (∀ i < is.length, ∀ j < is.length, GoogleSql.Tree.statementOf (nodeOf names is i) = GoogleSql.Tree.statementOf (nodeOf names is j) → i = j) ∨ ∀ i j, T i = T j)
+    (hone : ∀ i < is.length, ∀ j < is.length, GoogleSql.Tree.statementOf (nodeOf names is i) = GoogleSql.Tree.statementOf (nodeOf names is j) → i = j)
     {L Own : String → Prop} {Out : Fading → Prop} {ks : List Nat} {all cmds : List GoogleSql.Tree.Command} (hD : GoogleSql.Tree.Aging.Free D) (hrises : ks.Pairwise (· < ·)) (inside : ∀ k ∈ ks, k < all.length) (hlen : names.length = all.length)
     (own : ∀ k ∈ is, ∃ (a : Nat) (c : GoogleSql.Tree.Command), ks[a]? = some k ∧ cmds[a]? = some c ∧ c.isBeside = false)
     (hk : ∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → ∀ G last,
@@ -238,12 +241,12 @@ theorem nodes_permit {D : Decls} {E : RunWorld} {world : Nat → Nat → String 
     {W : GoogleSql.Tree.Reference.World} {P : String → Bool} {rd wr : String → Prop} (hg : Overdue L all world W.Gone) (hW : W.there = (start.has.lookup ·)) {S' : Meaning → Tables} {O : State}
     (hE : Elapsed Out Own (AtWorld D world) (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) S') (ho : Opened before Own (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) O) (hw : GoogleSql.Tree.Reference.Wrote wr O) (hS : W.Still rd wr S')
     (hP : ∀ M n r, P n = true → ¬ GoogleSql.Tree.before (T M.moment).stored its start M n r) {r : Flow (GoogleSql.Tree.Reading Part)} (hr : p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r)
-    {code : Code} {F : List (String × GoogleSql.Tree.FunDef)} {Γ' : Scene}
-    (h : Matched W S' P rd wr (Placed (CanAt D world names is)) (places Part) (.first F O) code.trail r.numbered Γ') (k : Nat) :
+    {code : Code} {F : List (String × GoogleSql.Tree.FunDef)} {Q : List (String × GoogleSql.Tree.Reference.Procedure)} {b : Nat} {Γ' : Scene}
+    (h : Matched W S' P rd wr (Placed (CanAt D world names is)) (places Part) (.first F O Q) code.trail r.numbered Γ') (k : Nat) :
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
-    (∀ m, code.Succeeds W k { funs := F, tables := O } m → ∀ new, Left m.tables outs new →
+    (∀ m, code.Succeeds W k { funs := F, tables := O, procs := Q, now := b } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
-      ∀ m, ¬ code.Run W k { funs := F, tables := O } (.failed m) := by
+      ∀ m, ¬ code.Run W k { funs := F, tables := O, procs := Q, now := b } (.failed m) := by
   classical
   intro M
   have free : ∀ n, P n = true → O.lookup n = none := fun n hn => Option.eq_none_iff_forall_ne_some.2 fun c hc => by
@@ -259,7 +262,7 @@ theorem nodes_permit {D : Decls} {E : RunWorld} {world : Nat → Nat → String 
         ∀ st, ¬ r'.Ends (GoogleSql.Tree.Reference.losing (goneAt D world (W.Off P)) (GoogleSql.Tree.readings Part) W.there S') O (.fail st) := fun hκ _ he r' hr' => by
     obtain ⟨τ, σ, ρ, g1, g2, g3, g4⟩ := joins hκ he (rs := [r']) ⟨r', [], rfl, by rw [List.take_of_length_le (by simp [len])]; exact hr', rfl⟩
     exact ⟨τ, σ, ρ, g1, g2, fun u st new h => g3 u st new (.inr ⟨u, h, rfl⟩), fun st h => g4 st (.inl ⟨st, rfl, h⟩)⟩
-  obtain ⟨h3, h4⟩ := GoogleSql.Tree.Reference.job_permits (G := goneAt D world (W.Off P)) (fun i j N ⟨k, u, e⟩ n r h => ⟨j, k, _, u, e, h⟩) (fun i j => ⟨_, 0, 0, rfl⟩) hS (fun M n r hn h => let ⟨r', h⟩ := hE.some h; hP M n r' hn h) hr h (m := { funs := F, tables := O }) (s := (O, 0)) (GoogleSql.Tree.Reference.Like.opened free hw) k
+  obtain ⟨h3, h4⟩ := GoogleSql.Tree.Reference.job_permits (G := goneAt D world (W.Off P)) (fun i j N ⟨k, u, e⟩ n r h => ⟨j, k, _, u, e, h⟩) (fun i j => ⟨_, 0, 0, rfl⟩) hS (fun M n r hn h => let ⟨r', h⟩ := hE.some h; hP M n r' hn h) hr h (m := { funs := F, tables := O, procs := Q, now := b }) (s := (O, 0)) (GoogleSql.Tree.Reference.Like.opened free hw) k
   refine ⟨fun m hm new hleft => ?_, fun m hm => ?_⟩
   · obtain ⟨κ, hκ, r', hr', h5⟩ := h3 m hm
     rcases h5 with ⟨u, h6, j, ⟨⟨st, h7, h8⟩, h9⟩, -, h10⟩ | ⟨u, h6⟩
@@ -300,7 +303,7 @@ theorem nodes_permit_jobs {D : Decls} {E : RunWorld} {world : Nat → Nat → St
     {is : List Nat} {names : List String} (h1 : is.Pairwise (· < ·)) (h2 : ∀ i ∈ is, i < names.length) (hn : names.Nodup)
     {t : Desk} {before : Scope} {texts : List String} {js : List (ReadJob Part)} {ps : List (Flow Part)} (hj : t.readJobs 0 before texts = some js) (hp : FromTexts t 0 texts ps js)
     {start : GoogleSql.Tree.Names} {outs : List (String × String)} {U : Type} {T : Nat → FullTables U} {its : List (String × Item)} {ns : List Node}
-    (hone : (∀ i < is.length, ∀ j < is.length, GoogleSql.Tree.statementOf (nodeOf names is i) = GoogleSql.Tree.statementOf (nodeOf names is j) → i = j) ∨ ∀ i j, T i = T j)
+    (hone : ∀ i < is.length, ∀ j < is.length, GoogleSql.Tree.statementOf (nodeOf names is i) = GoogleSql.Tree.statementOf (nodeOf names is j) → i = j)
     {L Own : String → Prop} {Out : Fading → Prop} {ks : List Nat} {all cmds : List GoogleSql.Tree.Command} (hD : GoogleSql.Tree.Aging.Free D) (hrises : ks.Pairwise (· < ·)) (inside : ∀ k ∈ ks, k < all.length) (hlen : names.length = all.length)
     (own : ∀ k ∈ is, ∃ (a : Nat) (c : GoogleSql.Tree.Command), ks[a]? = some k ∧ cmds[a]? = some c ∧ c.isBeside = false)
     (hk : ∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → ∀ G last,
@@ -310,11 +313,11 @@ theorem nodes_permit_jobs {D : Decls} {E : RunWorld} {world : Nat → Nat → St
     {W : GoogleSql.Tree.Reference.World} {P : String → Bool} {rd wr : String → Prop} (hg : Overdue L all world W.Gone) (hW : W.there = (start.has.lookup ·)) {S' : Meaning → Tables} {O : State}
     (hE : Elapsed Out Own (AtWorld D world) (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) S') (ho : Opened before Own (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) O) (hw : GoogleSql.Tree.Reference.Wrote wr O) (hS : W.Still rd wr S')
     (hP : ∀ M n r, P n = true → ¬ GoogleSql.Tree.before (T M.moment).stored its start M n r)
-    {lasts : String → Bool} {codes : List Code} {F : List (String × GoogleSql.Tree.FunDef)} (h : JobsMatched W S' rd wr lasts (CanAt D world names is) 0 P (.first F O) codes ps js) :
+    {lasts : String → Bool} {codes : List Leg} {F : List (String × GoogleSql.Tree.FunDef)} {Q : List (String × GoogleSql.Tree.Reference.Procedure)} {b : Nat} (h : JobsMatched W S' rd wr lasts (CanAt D world names is) 0 P (.first F O Q) codes ps js) :
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
-    (∀ m, Chained W lasts codes { funs := F, tables := O } m → ∀ new, Left m.tables outs new →
+    (∀ m, Chained W lasts codes { funs := F, tables := O, procs := Q, now := b } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
-      ¬ ChainFails W lasts codes { funs := F, tables := O } := by
+      ¬ ChainFails W lasts codes { funs := F, tables := O, procs := Q, now := b } := by
   classical
   intro M
   have free : ∀ n, P n = true → O.lookup n = none := fun n hn => Option.eq_none_iff_forall_ne_some.2 fun c hc => by
@@ -322,7 +325,7 @@ theorem nodes_permit_jobs {D : Decls} {E : RunWorld} {world : Nat → Nat → St
     exact hP anyMeaning n _ hn (((e anyMeaning).only _).2 rfl)
   obtain ⟨len, joins⟩ := read_nodes hl h1 h2 hn hj hp hone hD hrises inside hlen own hk hg hW hE ho
   obtain ⟨h3, h4⟩ := GoogleSql.Tree.Reference.jobs_permit (P0 := P) (G := goneAt D world (W.Off P)) (fun i j N ⟨k, u, e⟩ n r h => ⟨j, k, _, u, e, h⟩) (fun i j => ⟨_, 0, 0, rfl⟩) hS h (fun _ h => h)
-    (m := { funs := F, tables := O }) (s := (O, 0)) (GoogleSql.Tree.Reference.Like.opened free hw)
+    (m := { funs := F, tables := O, procs := Q, now := b }) (s := (O, 0)) (GoogleSql.Tree.Reference.Like.opened free hw)
   simp only [Nat.zero_add] at h3 h4
   rw [len] at h3 h4
   refine ⟨fun m hm new hleft => ?_, fun hm => ?_⟩
@@ -377,12 +380,12 @@ def KeepsWritten (D : Decls) (E : RunWorld) (normal : RunWorld → (String → N
     ∀ (W : GoogleSql.Tree.Reference.World) (P : String → Bool) (rd wr : String → Prop) (S' : Meaning → Tables) (O : State), Overdue L all world W.Gone → W.there = (start.has.lookup ·) →
       Aged D world L Out before start (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) S' O → GoogleSql.Tree.Reference.Wrote wr O → W.Still rd wr S' →
     (∀ M n r, P n = true → ¬ GoogleSql.Tree.before (T M.moment).stored its start M n r) → ∀ r : Flow (GoogleSql.Tree.Reading Part), p.Reads (mark 0) false (GoogleSql.Tree.withMeanings (marks is.length) x.2) r →
-    ∀ (code : Code) (F : List (String × GoogleSql.Tree.FunDef)) (Γ' : Scene),
-    Matched W S' P rd wr (Placed (CanAt D world names is)) (places Part) (.first F O) code.trail r.numbered Γ' → ∀ k : Nat,
+    ∀ (code : Code) (F : List (String × GoogleSql.Tree.FunDef)) (Q : List (String × GoogleSql.Tree.Reference.Procedure)) (b : Nat) (Γ' : Scene),
+    Matched W S' P rd wr (Placed (CanAt D world names is)) (places Part) (.first F O Q) code.trail r.numbered Γ' → ∀ k : Nat,
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
-    (∀ m, code.Succeeds W k { funs := F, tables := O } m → ∀ new, Left m.tables outs new →
+    (∀ m, code.Succeeds W k { funs := F, tables := O, procs := Q, now := b } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
-      ∀ m, ¬ code.Run W k { funs := F, tables := O } (.failed m)
+      ∀ m, ¬ code.Run W k { funs := F, tables := O, procs := Q, now := b } (.failed m)
 
 /-- **As `KeepsWritten`, for all jobs of the node.** After every job stays what `lasts` names, and the next one begins without variables, temporary tables or an open transaction (`Reference.Memory.Next`).
 
@@ -394,11 +397,11 @@ def KeepsJobs (D : Decls) (E : RunWorld) (normal : RunWorld → (String → Nat)
     ∀ (W : GoogleSql.Tree.Reference.World) (P : String → Bool) (rd wr : String → Prop) (S' : Meaning → Tables) (O : State), Overdue L all world W.Gone → W.there = (start.has.lookup ·) →
       Aged D world L Out before start (fun N => GoogleSql.Tree.before (T N.moment).stored its start N) S' O → GoogleSql.Tree.Reference.Wrote wr O → W.Still rd wr S' →
     (∀ M n r, P n = true → ¬ GoogleSql.Tree.before (T M.moment).stored its start M n r) →
-    ∀ (lasts : String → Bool) (codes : List Code) (F : List (String × GoogleSql.Tree.FunDef)), JobsMatched W S' rd wr lasts (CanAt D world names is) 0 P (.first F O) codes ps js →
+    ∀ (lasts : String → Bool) (codes : List Leg) (F : List (String × GoogleSql.Tree.FunDef)) (Q : List (String × GoogleSql.Tree.Reference.Procedure)) (b : Nat), JobsMatched W S' rd wr lasts (CanAt D world names is) 0 P (.first F O Q) codes ps js →
     let M := fun (τ σ : String → Nat) (m : String) => GoogleSql.Tree.meaning D ((E.with names fun n => world (τ n) (σ n) n).at m) m
-    (∀ m, Chained W lasts codes { funs := F, tables := O } m → ∀ new, Left m.tables outs new →
+    (∀ m, Chained W lasts codes { funs := F, tables := O, procs := Q, now := b } m → ∀ new, Left m.tables outs new →
         ∃ τ σ ρ, Rising names τ ∧ Tied T ρ ∧ ∃ its', GoogleSql.Tree.Nodes.EvAt (fun n => (T (ρ n)).stored) (M τ σ) its ns (.ok its') ∧ SameRows outs m.tables its') ∧
-      ¬ ChainFails W lasts codes { funs := F, tables := O }
+      ¬ ChainFails W lasts codes { funs := F, tables := O, procs := Q, now := b }
 
 theorem regular_with {D : Decls} {E : RunWorld} {ns : List String} {w : String → GoogleSql.Core.World} (h : ∀ m, GoogleSql.Tree.Regular D (E.at m)) (hw : ∀ m, GoogleSql.Tree.Regular D (w m)) (m : String) :
     GoogleSql.Tree.Regular D ((E.with ns w).at m) := by
@@ -411,31 +414,51 @@ theorem regular_with {D : Decls} {E : RunWorld} {ns : List String} {w : String �
 /-- 意味: パイプラインの文ごとの、見つける内容 `H` のうち、ノードの並び `ns` のものを、番号 `ρ` の時点の内容に替えたもの。 -/
 def withMoments {U : Type} (H : String → FullTables U) (ns : List Node) (T : Nat → FullTables U) (ρ : String → Nat) : String → FullTables U := fun m => if m ∈ ns.map (·.name) then T (ρ m) else H m
 
-/-- 意味: 読んだ文のどれもが、書かれた SQL の文 1 つであるか、時点で内容が変わらないこと。Flowtract が、行を変える文の前に、落とす行の上の計算を文として置くとき（`Command.query true`）は、2 つの文が 1 つの SQL の文から来て、
-同じ時点の内容を見つけるが、書かれた実行がそうであることを、まだ導いていない。 -/
-def OnePerStatement {β : Type} (cs : List GoogleSql.Tree.Command) (T : Nat → β) : Prop := (∀ c ∈ cs, c.isBeside = false) ∨ ∀ i j, T i = T j
+theorem numbers_length : ∀ {cs : List GoogleSql.Tree.Command} {k : Nat}, (GoogleSql.Tree.Script.numbers k cs).length = cs.length
+  | [], _ => rfl
+  | _ :: _, _ => congrArg (· + 1) numbers_length
 
-/-- Where no command is a part of the next one, the statements of the list have numbers of their own. -/
-theorem numbers_apart {cs : List GoogleSql.Tree.Command} (h : ∀ c ∈ cs, c.isBeside = false) : ∀ {k}, GoogleSql.Tree.Script.numbers k cs = List.range' k cs.length := by
-  induction cs with
-  | nil => intro k; rfl
-  | cons c cs ih => intro k; simp only [GoogleSql.Tree.Script.numbers, h c List.mem_cons_self, List.length_cons, List.range'_succ, ih fun c hc => h c (List.mem_cons_of_mem _ hc)]; rfl
+/-- The number of a statement is not before the one the counting starts with, and a statement that is a statement of its own raises it. -/
+theorem numbers_rise : ∀ {cs : List GoogleSql.Tree.Command} {k i : Nat} {a : GoogleSql.Tree.Command}, cs[i]? = some a → ∃ m, (GoogleSql.Tree.Script.numbers k cs)[i]? = some m ∧ k ≤ m ∧
+    (a.isBeside = false → ∀ j m', i < j → (GoogleSql.Tree.Script.numbers k cs)[j]? = some m' → m < m')
+  | [], _, _, _, h => by cases h
+  | c :: cs, k, 0, _, h => by
+    cases h
+    refine ⟨k, rfl, Nat.le_refl _, fun hb j m' hj hm => ?_⟩
+    obtain ⟨j, rfl⟩ : ∃ n, j = n + 1 := ⟨j - 1, by omega⟩
+    simp only [GoogleSql.Tree.Script.numbers, hb, List.getElem?_cons_succ] at hm
+    have hl : j < cs.length := numbers_length (k := k + 1) ▸ (List.getElem?_eq_some_iff.1 hm).1
+    obtain ⟨m, h1, h2, -⟩ := numbers_rise (k := k + 1) (List.getElem?_eq_getElem hl)
+    cases h1.symm.trans hm; exact h2
+  | c :: cs, k, i + 1, a, h => by
+    simp only [GoogleSql.Tree.Script.numbers, List.getElem?_cons_succ]
+    obtain ⟨m, h1, h2, h3⟩ := numbers_rise (cs := cs) (k := if c.isBeside then k else k + 1) (i := i) (a := a) (by simpa using h)
+    refine ⟨m, h1, Nat.le_trans (by split <;> omega) h2, fun hb j m' hj hm => ?_⟩
+    obtain ⟨j, rfl⟩ : ∃ n, j = n + 1 := ⟨j - 1, by omega⟩
+    exact h3 hb j m' (by omega) (by simpa using hm)
 
-theorem names_apart {cs : List GoogleSql.Tree.Command} {names : List String} (h : GoogleSql.Tree.Script.together cs names = true) (hl : names.length = cs.length) (hc : ∀ c ∈ cs, c.isBeside = false)
-    {is : List Nat} (h1 : is.Pairwise (· < ·)) (h2 : ∀ i ∈ is, i < names.length) :
+/-- **What was read for two statements stands for two written statements.** `is`: where the statements that were read stand in the verified list `cs`. A calculation in front of an UPDATE or a MERGE (`Command.isBeside`) is none of them: it has
+the number of the statement behind it, so its node finds what that statement finds (`Tied`, which ties the tables and not the clock, random values or outside answers). -/
+theorem names_apart {cs : List GoogleSql.Tree.Command} {names : List String} (h : GoogleSql.Tree.Script.together cs names = true) (hl : names.length = cs.length)
+    {is : List Nat} (h1 : is.Pairwise (· < ·)) (h2 : ∀ k ∈ is, ∃ a, cs[k]? = some a ∧ a.isBeside = false) :
     ∀ i < is.length, ∀ j < is.length, GoogleSql.Tree.statementOf (nodeOf names is i) = GoogleSql.Tree.statementOf (nodeOf names is j) → i = j := by
   intro i hi j hj e
-  have at_ : ∀ {i} (hi : i < is.length), (GoogleSql.Tree.statementOf (nodeOf names is i), is[i]) ∈ (names.map GoogleSql.Tree.statementOf).zip (GoogleSql.Tree.Script.numbers 0 cs) := fun {i} hi => by
-    have h3 := h2 _ (List.getElem_mem hi)
-    refine List.mem_iff_getElem.2 ⟨is[i], by simp [numbers_apart hc]; omega, ?_⟩
-    simp [numbers_apart hc, nodeOf, List.getD, List.getElem?_eq_getElem hi, List.getElem?_eq_getElem h3]
+  have at_ : ∀ {i} (hi : i < is.length), ∃ m, (GoogleSql.Tree.Script.numbers 0 cs)[is[i]]? = some m ∧ (GoogleSql.Tree.statementOf (nodeOf names is i), m) ∈ (names.map GoogleSql.Tree.statementOf).zip (GoogleSql.Tree.Script.numbers 0 cs) ∧
+      ∀ j m', is[i] < j → (GoogleSql.Tree.Script.numbers 0 cs)[j]? = some m' → m < m' := fun {i} hi => by
+    obtain ⟨a, h3, h4⟩ := h2 _ (List.getElem_mem hi)
+    obtain ⟨m, h5, -, h6⟩ := numbers_rise (k := 0) h3
+    have h7 : is[i] < names.length := hl ▸ (List.getElem?_eq_some_iff.1 h3).1
+    refine ⟨m, h5, List.mem_iff_getElem?.2 ⟨is[i], List.getElem?_zip_eq_some.2 ⟨?_, h5⟩⟩, h6 h4⟩
+    simp [nodeOf, List.getD, List.getElem?_eq_getElem hi, List.getElem?_eq_getElem h7]
+  obtain ⟨m, a1, a2, a3⟩ := at_ hi
+  obtain ⟨m', b1, b2, b3⟩ := at_ hj
   simp only [GoogleSql.Tree.Script.together, Bool.and_eq_true, List.all_eq_true] at h
-  have := h.2 _ (at_ hi) _ (at_ hj)
+  have := h.2 _ a2 _ b2
   simp only [e, bne_self_eq_false, Bool.false_or, beq_iff_eq] at this
   rcases Nat.lt_trichotomy i j with g | g | g
-  · exact absurd this (Nat.ne_of_lt (List.pairwise_iff_getElem.1 h1 i j hi hj g))
+  · exact absurd this (Nat.ne_of_lt (a3 _ _ (List.pairwise_iff_getElem.1 h1 i j hi hj g) b1))
   · exact g
-  · exact absurd this.symm (Nat.ne_of_lt (List.pairwise_iff_getElem.1 h1 j i hj hi g))
+  · exact absurd this.symm (Nat.ne_of_lt (b3 _ _ (List.pairwise_iff_getElem.1 h1 j i hj hi g) a1))
 
 section
 variable {sha : ByteArray → String} {i : StepInput} {format : Cli.Format} {toFile : Bool} {d : Delivered}
@@ -471,7 +494,7 @@ theorem step_written_run (h : step sha i = .done format toFile d) {cs : List Con
         ∀ (con : List GoogleSql.Core.Contract) (E : RunWorld) (U : Type) (H : String → FullTables U), (∀ k, (H k).Fits (d.inputs ++ d.present p)) → (∀ k, (d.declsAt con p).Fits (H k).kept) →
           (∀ m, GoogleSql.Tree.Regular (d.caseDecls cs p) (E.at m)) →
           ∀ its, GoogleSql.Tree.Nodes.EvAt (fun m => (H m).stored) (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) [] (l.flatMap fun m => m.source.nodes m.name (p m.name)) (.ok its) →
-            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T → (splitWarning n.name ∈ d.warnings → ∀ i j, T i = T j) →
+            ∀ T : Nat → FullTables U, d.Moments con p raw tables H T →
             (∀ j M n r, isScriptVar n = true → ¬ GoogleSql.Tree.before (T j).stored its start M n r) ∧
               KeepsWritten (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) (fun f => copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) all is names t before texts start outs T its (n.source.nodes n.name (p n.name)) ∧
               KeepsJobs (d.caseDecls cs p) E (fun E' ρ => ∀ e, ¬ d.EvAt cs p E' (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) (fun m => copyWarning n.name ∉ d.warnings ∧ Lapses i.ages raw fades n.source.isUpdate cmds m) (fun f => copyWarning n.name ∉ d.warnings ∧ f ∈ expiring tables) all is names t before texts start outs T its (n.source.nodes n.name (p n.name)))) := by
@@ -480,9 +503,9 @@ theorem step_written_run (h : step sha i = .done format toFile d) {cs : List Con
   rintro ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, k4⟩
   refine ⟨t, before, texts, cmds, start, outs, all, names, k1, k2, k3, k6, k7, k8, fun hall => ?_⟩
   obtain ⟨is, ks, L, Own, Out, lost, own, i1, i2, i3, k5⟩ := k4 hall
-  refine ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T hT hcm => ⟨(k5 con E U H g1 g2 g3 its hits T hT).2.1, ?_⟩⟩
+  refine ⟨is, i1, i2, fun con E U H g1 g2 g3 its hits T hT => ⟨(k5 con E U H g1 g2 g3 its hits T hT).2.1, ?_⟩⟩
   obtain ⟨len, nodup, apart, far, k9⟩ := (k5 con E U H g1 g2 g3 its hits T hT).1
-  have hone := (Classical.em (splitWarning n.name ∈ d.warnings)).symm.imp (fun hc => names_apart k9 len (i3 hc) i1 fun i hi => len ▸ i2 i hi) hcm
+  have hone := names_apart k9 len i1 i3
   have HK : ∀ {world : Nat → Nat → String → GoogleSql.Core.World}, (∀ j k n, (world j k n).Lasts E.fns ∧ GoogleSql.Tree.Regular (d.caseDecls cs p) (world j k n)) →
       (∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → ∀ e, ¬ d.EvAt cs p (E.with names fun n => world (τ n) (σ n) n) (withMoments H (n.source.nodes n.name (p n.name)) T ρ) (.error e)) →
       ∀ τ σ ρ : String → Nat, Rising names τ → Tied T ρ → ∀ G last,
@@ -504,10 +527,10 @@ theorem step_written_run (h : step sha i = .done format toFile d) {cs : List Con
     · exact all_ (Q := fun F => T i m = F m) (fun k => hT.same i k m hv) (fun j => (hT.same i "" m hv).trans (hT.same j "" m hv).symm) k
     · exact tied _ _ e
   refine ⟨?_, ?_⟩
-  · intro world hw normal x p' hj hp W P rd wr S' O hg hW hA hwr hS hP r hr code G Γ' hm k
+  · intro world hw normal x p' hj hp W P rd wr S' O hg hW hA hwr hS hP r hr code G Q b Γ' hm k
     exact nodes_permit (fun j k n => (hw j k n).1) i1 (fun i hi => len ▸ i2 i hi) nodup hj hp hone (ages_free rfl) lost.rises lost.inside len own (HK hw normal) (hg.mono (fun m h => lost.tables h.1 m h.2) fun _ _ _ h => h) hW
       (hA.found.mono (fun f h => lost.reads h.1 f h.2) (fun n h => lost.sole n h) fun _ _ h => h) (hA.opens.mono fun n h => lost.own h.1.1 n h.1.2 h.2) hwr hS hP hr hm k
-  · intro world hw normal js ps hj hp W P rd wr S' O hg hW hA hwr hS hP lasts codes F hm
+  · intro world hw normal js ps hj hp W P rd wr S' O hg hW hA hwr hS hP lasts codes F Q b hm
     exact nodes_permit_jobs (fun j k n => (hw j k n).1) i1 (fun i hi => len ▸ i2 i hi) nodup hj hp hone (ages_free rfl) lost.rises lost.inside len own (HK hw normal) (hg.mono (fun m h => lost.tables h.1 m h.2) fun _ _ _ h => h) hW
       (hA.found.mono (fun f h => lost.reads h.1 f h.2) (fun n h => lost.sole n h) fun _ _ h => h) (hA.opens.mono fun n h => lost.own h.1.1 n h.1.2 h.2) hwr hS hP hm
 
