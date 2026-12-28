@@ -14,6 +14,14 @@ Layout, that of the build directory of the package (what Lake looks for there):
                                             inputs, which name paths of the build machine, are left out; Lake does not need them
     lib/package/ir/<module>.ltar            the compiled module (.olean, .ilean, .c), packed by `leantar` of the Lean toolchain
 
+`leantar` has a form of its own for an .olean, much smaller than the general one, which it writes and reads by a recursion as deep as
+the data of the module is nested. A module that grows overflows the stack: when it is packed, and also when Lake unpacks it at the
+user's, which happens in the main thread too (1 MiB on Windows). So a module nested deeper than `DEEP` is packed in the form `leantar`
+has for every other file (zstd, no recursion) and reads as well. It chooses the form by the ending of the name; the file is given to it
+under another ending (`PLAIN`), and the name in the packed file, which nothing refers to by position, is set right afterwards. The depth
+is computed from the .olean, so that every system chooses the same. Then `unpacked` unpacks every module as Lake does, with half of that
+stack, and compares what comes out with what was compiled: a module that comes too near the limit stops the packaging and no user.
+
 The compiled modules do not depend on the system: compiled from the same source by the same toolchain on Windows and on macOS, all
 that were compared had the same bytes. So VERSION also names one digest of the set (`package-modules-sha256`), and
 scripts/release_check.py refuses archives of one release whose digests differ: each system's build confirms the others.
@@ -28,6 +36,7 @@ import os
 import re
 import shutil
 import subprocess
+from array import array
 from pathlib import Path
 
 import check_no_local_paths
@@ -35,6 +44,10 @@ import check_no_local_paths
 ROOT = Path(__file__).resolve().parent.parent
 FORMAL = ROOT / "formal"
 PLACE = "lib/package"
+PLAIN = ".olean-plain"
+# leantar 0.1.20 packed a module of depth 3189 on Windows, and overflowed at 3904; unpacking takes about half of what packing takes
+DEEP = 1000
+STACK = 512 * 1024  # bytes
 
 
 def imports(module):
@@ -112,6 +125,7 @@ def pack(stage, work, roots, leantar, fail):
         fail("no directory of this machine is long enough to be looked for in the compiled modules")
     out = stage / PLACE
     shutil.rmtree(work, ignore_errors=True)
+    plain = 0
     for module in sorted(modules):
         path = Path(module.replace(".", "/"))
         compiled, c = build / "lib" / "lean" / path.parent, build / "ir" / path.parent
@@ -130,19 +144,89 @@ def pack(stage, work, roots, leantar, fail):
             for what, needle in wanted:
                 if needle in data:
                     fail(f"{source.name} of {module} contains {what}")
-        for ending in (".olean", ".ilean"):
-            os.link(compiled / (name + ending), here / (name + ending))
+        nested = depth((compiled / (name + ".olean")).read_bytes())
+        given = ".olean" if nested is not None and nested <= DEEP else PLAIN
+        plain += given == PLAIN
+        for ending, given_ending in ((".olean", given), (".ilean", ".ilean")):
+            os.link(compiled / (name + ending), here / (name + given_ending))
         packed = out / "ir" / path.parent / (name + ".ltar")
         packed.parent.mkdir(parents=True, exist_ok=True)
-        done = subprocess.run([str(leantar), "-s", "-C", str(here), "-C", str(c), str(packed), name + ".trace", "-i", "0", name + ".olean",
+        done = subprocess.run([str(leantar), "-s", "-C", str(here), "-C", str(c), str(packed), name + ".trace", "-i", "0", name + given,
                                "-i", "0", name + ".ilean", "-i", "1", name + ".c"], capture_output=True)
         if done.returncode != 0 or not packed.is_file():
             fail(f"leantar could not pack {module}: {done.stderr.decode('utf-8', 'replace').strip()[:500]}")
+        if given == PLAIN:
+            # the name, its end and the mark of the form (0: zstd)
+            data, entry = packed.read_bytes(), (name + PLAIN).encode("utf-8") + b"\0\0"
+            if data.count(entry) != 1:
+                fail(f"leantar did not pack {module} in the form that was expected: read its source again (scripts/release_modules.py)")
+            packed.write_bytes(data.replace(entry, (name + ".olean").encode("utf-8") + b"\0\0"))
         there = out / "lib" / "lean" / path.parent / (name + ".trace")
         there.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(here / (name + ".trace"), there)
+    print(f"{plain} of {len(modules)} modules are nested deeper than {DEEP} and packed in the general form", flush=True)
+    unpacked(modules, build, out, work / "unpacked", leantar, fail)
     shutil.rmtree(work)
     return len(modules), digest({p.relative_to(out).as_posix(): p for p in out.rglob("*") if p.is_file()})
+
+
+def depth(data):
+    """How deep the objects of an .olean are nested (Lean's compacted objects, version 2: an object lies after all it refers to); None
+    when something in it is not known here."""
+    if data[:6] != b"olean\2" or len(data) % 8:
+        return None
+    words = memoryview(data).cast("Q")
+    first = 12  # the header has 96 bytes, with the address the file is loaded at in word 10
+    base, depths, at, deepest = words[10] >> 3, array("I", bytes(4 * len(words))), first, 0
+    while at < len(words):
+        head = words[at]
+        tag, size, refers = head >> 56, head >> 35 & 0x1FFF, ()
+        if tag < 244:  # a constructor: its size, its number of references
+            refers = words[at + 1:at + 1 + (head >> 48 & 0xFF)]
+        elif tag == 246:  # an array
+            size = 3 + words[at + 1]
+            refers = words[at + 3:at + size]
+        elif tag == 248:  # bytes
+            size = 3 + (words[at + 2] + 7 >> 3)
+        elif tag == 249:  # a string
+            size = 4 + (words[at + 2] + 7 >> 3)
+        elif tag == 250 and data[6] & 1:  # a large number of GMP
+            size = 3 + (words[at + 1] & 0xFFFFFFFF)
+        elif tag in (251, 252, 253):  # a thunk, a task, a reference
+            refers = words[at + 1:at + 2]
+        else:
+            return None
+        nested = 0
+        for word in refers:
+            if not word & 1:  # otherwise a small number
+                to = (word >> 3) - base
+                if not first <= to < at:
+                    return None
+                nested = max(nested, depths[to])
+        depths[at] = nested + 1
+        deepest = max(deepest, nested + 1)
+        if size == 0:
+            return None
+        at += size
+    return deepest
+
+
+def unpacked(modules, build, out, into, leantar, fail):
+    """Unpacks every module as Lake does (Module.unpackLtar) and compares it with the build it was packed from."""
+    asked = []
+    for module in sorted(modules):
+        path = Path(module.replace(".", "/"))
+        asked.append({"file": str(out / "ir" / path.with_name(path.name + ".ltar")), "hash": "0123456789abcdef",
+                      "base": [str(into / "lib" / "lean" / path.parent), str(into / "ir" / path.parent)]})
+    done = subprocess.run([str(leantar), "-x", "-j", "-"], input=json.dumps(asked).encode("utf-8"), capture_output=True,
+                          env={**os.environ, "RUST_MIN_STACK": str(STACK)})
+    if done.returncode != 0:
+        fail(f"leantar could not unpack the modules with a stack of {STACK} bytes (a module near DEEP, or damaged): {done.stderr.decode('utf-8', 'replace').strip()[:500]}")
+    for module in sorted(modules):
+        for below, ending in (("lib/lean", ".olean"), ("lib/lean", ".ilean"), ("ir", ".c")):
+            file = below + "/" + module.replace(".", "/") + ending
+            if not (into / file).is_file() or (into / file).read_bytes() != (build / file).read_bytes():
+                fail(f"{file} does not come out of its packed file as it was compiled")
 
 
 def digest(files):
