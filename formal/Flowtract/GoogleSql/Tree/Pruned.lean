@@ -23,30 +23,39 @@ which means that it is not known: the premise stays. Each entry of the lists car
   of `CURRENT_DATE()`, `LAST_DAY`, `PARSE_DATE`, `CAST(FORMAT_DATE(…) AS DATE)`, `IF`, `COALESCE`, `GREATEST`, `TIMESTAMP_SECONDS`, `DATE_FROM_UNIX_DATE(DIV(…))` and `STRUCT(… AS x).x`.
   Refused were `CAST(c AS DATE)` and `DATETIME_TRUNC(c, …)` of a DATETIME (by hour, day, month and year), `SAFE_CAST(c AS DATE)` and `SAFE.DATE(c)` of a TIMESTAMP, `RANGE_BUCKET(c, …)` of an INT64, and a
   comparison with `RAND()` or a scalar subquery.
-* **Neither**, only concluded from these: that the other functions of `beforehandFns`, on the side of the value, and the units `WEEK(…)` with a day, ISOYEAR and, for a TIMESTAMP, QUARTER do as the ones that were seen.
+* **Neither**: the other functions that could compute the value (`untriedFns`, `CURRENT_TIMESTAMP` and `INTERVAL` among them) were not tried, so the premise stays for them. Of the two truncations the page
+  names the function and no unit; not tried, and accepted on the page alone, are `DATE_TRUNC` by DAY, WEEK with a day and ISOYEAR, and `TIMESTAMP_TRUNC` by MINUTE, DAY, WEEK with a day, ISOWEEK, QUARTER and ISOYEAR.
 
 So `CAST(c AS DATE)` and `DATE(c)` differ for a DATETIME, and the resolved tree tells them apart. A function or a cast of the column with `SAFE` does not count. No other argument counts: a truncation with a time zone, `DATE` of a DATE or of a number.
 -/
 
 namespace Flowtract.GoogleSql.Tree
 
-/-- 意味: 引数の値が実行の前に決まっていれば値も決まっている関数の、解析器での名前（`GoogleSQL:` を除いたもの）の一覧と、BigQuery がそれを絞り込みの値として認めることの根拠。 -/
-def settledFns : List (Grounded (List String)) :=
-  [{ rule := ["current_date", "date_sub", "date_trunc", "last_day", "parse_date", "format_date", "if", "coalesce", "greatest", "timestamp_seconds", "date_from_unix_date", "div", "$interval"]
-     grounds := [.states "querying-partitioned-tables#use_a_constant_filter_expression", .seen "single statements against a table with require_partition_filter"] },
-   { rule := ["current_datetime", "current_timestamp", "date", "datetime", "timestamp", "date_add", "date_diff", "datetime_add", "datetime_sub",
-       "datetime_trunc", "timestamp_add", "timestamp_sub", "timestamp_trunc", "timestamp_millis", "timestamp_micros",
-       "parse_datetime", "parse_timestamp", "format_datetime", "format_timestamp", "$extract", "$extract_date",
-       "$add", "$subtract", "$multiply", "$unary_minus", "mod", "concat", "$concat_op", "ifnull", "least",
-       "$equal", "$not_equal", "$less", "$less_or_equal", "$greater", "$greater_or_equal"]
-     grounds := [.states "querying-partitioned-tables#use_a_constant_filter_expression (a constant expression; the page does not list the functions that keep one)",
-       .seen "only other functions of the same kind; most of these were not tried themselves"] }]
+/-- 意味: 引数の値が実行の前に決まっていれば値も決まっている関数のうち、BigQuery がその値との比較を絞り込みと認めるのを確かめたものの、解析器での名前（`GoogleSQL:` を除いたもの）と、その根拠。 -/
+def settledFns : Grounded (List String) where
+  rule := ["current_date", "date_sub", "date_trunc", "last_day", "parse_date", "format_date", "if", "coalesce", "greatest", "timestamp_seconds", "date_from_unix_date", "div"]
+  grounds := [.states "querying-partitioned-tables#use_a_constant_filter_expression", .seen "single statements against a table with require_partition_filter"]
 
-/-- BigQuery was seen to refuse a filter that compares with `RAND()` or with a scalar subquery, and to accept constants, variables and `CURRENT_DATE()`.
+/-- **Not used by any decision.** A value computed by one of these leaves the premise. The statements to try them, one per function, are part V of
+`research/googlesql-full/bigquery-d20/partition-filter.sql`; a function moves to `settledFns` with its answer.
+
+意味: 引数の値が実行の前に決まっていれば値も決まっているが、BigQuery がその値との比較を絞り込みと認めるかどうかを確かめていない関数の、解析器での名前と、認めない理由。 -/
+def untriedFns : List (Grounded (List String)) :=
+  [{ rule := ["current_timestamp", "date", "timestamp", "timestamp_add", "timestamp_sub", "timestamp_trunc", "$interval", "$subtract"]
+     grounds := [.conservative "the page shows them in a filter, about pruning; that such a filter satisfies require_partition_filter was not tried"] },
+   { rule := ["current_datetime", "datetime", "date_add", "date_diff", "datetime_add", "datetime_sub", "datetime_trunc", "timestamp_millis",
+       "timestamp_micros", "parse_datetime", "parse_timestamp", "format_datetime", "format_timestamp", "$extract", "$extract_date",
+       "$add", "$multiply", "$unary_minus", "mod", "concat", "$concat_op", "ifnull", "least", "$equal", "$not_equal", "$less",
+       "$less_or_equal", "$greater", "$greater_or_equal"]
+     grounds := [.conservative "not tried; the page asks for a constant expression and does not list the functions that keep one, and a comparison with RAND() was refused"] }]
+
+/-- BigQuery was seen to refuse a filter that compares with `RAND()` or with a scalar subquery, and to accept constants, variables and the functions of `settledFns`.
 Another function than these leaves the premise, so a missing name costs one line of a report.
 
-意味: 引数の値が実行の前に決まっていれば、値も決まっている関数の、解析器での名前。日付と時刻の計算と、整数や文字列の簡単な計算である。現在の日付と時刻は、1 つの問い合わせの中で変わらないので入る。 -/
-def beforehandFns : List String := (settledFns.flatMap (·.rule)).map ("GoogleSQL:" ++ ·)
+意味: 引数の値が実行の前に決まっていれば、値も決まっている関数のうち、絞り込みの値に使えると確かめたもの（`settledFns`）の、解析器での名前。現在の日付は、1 つの問い合わせの中で変わらないので入る。 -/
+def beforehandFns : List String := settledFns.rule.map ("GoogleSQL:" ++ ·)
+
+#guard untriedFns.all fun x => x.rule.all fun n => !settledFns.rule.contains n
 
 mutual
 /-- 意味: 値が、問い合わせを実行する前に決まっている式。定数、スクリプトの変数、それらから `beforehandFns` の関数と、型の変換と、STRUCT の組み立てと取り出しで計算したもの。変数の読み取りは、変数のテーブルを読むサブクエリか、
@@ -80,9 +89,9 @@ def columnForms : List (Grounded ColumnForm) :=
    { rule := ⟨"date", "DATETIME", false⟩, grounds := [.seen "DATE(c) of a DATETIME; CAST(c AS DATE) and DATETIME_TRUNC of one were refused, and the page names none of the three"] },
    { rule := ⟨"date", "TIMESTAMP", true⟩, grounds := [.seen "DATE(c, zone); the page names DATE only without a zone"] },
    { rule := ⟨"date_trunc", "DATE", true⟩
-     grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "WEEK, ISOWEEK, MONTH, QUARTER and YEAR; WEEK with a day and ISOYEAR were not tried"] },
+     grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "WEEK, ISOWEEK, MONTH, QUARTER and YEAR; DAY, WEEK with a day and ISOYEAR were not tried"] },
    { rule := ⟨"timestamp_trunc", "TIMESTAMP", true⟩
-     grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "HOUR, WEEK, MONTH and YEAR; WEEK with a day, ISOYEAR and QUARTER were not tried"] }]
+     grounds := [.states "querying-partitioned-tables#isolate_the_partitioning_column_or_use_supported_functions", .seen "HOUR, WEEK, MONTH and YEAR; MINUTE, DAY, WEEK with a day, ISOWEEK, QUARTER and ISOYEAR were not tried"] }]
 
 /-- 意味: 分割の列の型変換のうち、BigQuery が絞り込みと認めるもの（変換の前と後の型）と、その根拠。 -/
 def columnCast : Grounded (String × String) where

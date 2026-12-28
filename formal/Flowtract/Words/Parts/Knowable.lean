@@ -57,13 +57,14 @@ reading_phrase knRoundingWritten (m : Proto.Msg) : "設定の値{m}に定数で�
 reading_phrase knRoundingOf (n : String) (os : List Tree.RawOption) : "設定の並び{os}で、名前が{n}のものに書かれた丸め方が、ROUND_HALF_EVEN かどうか" note "書かれていなければ値なし。" := Tree.roundingOf n os
 reading_phrase knColumnReasons (c : Tree.RawColumn) : "新しい列{c}の設定を断る理由の一覧" := Tree.columnReasons c
 
-reading_noun knSettledRules : "引数の値が実行の前に決まっていれば値も決まっている関数の名前の、根拠の付いた一覧" := Tree.settledFns
+reading_noun knSettledRules : "絞り込みの値に使えると確かめた関数の名前の、根拠の付いた一覧" := Tree.settledFns
+reading_noun knUntriedRules : "絞り込みの値に使えるかを確かめていない関数の名前の、理由の付いた一覧" := Tree.untriedFns
 reading_noun knColumnForm : "分割の列を引数とする関数の形" := Tree.ColumnForm
 reading_noun knColumnForms : "分割の列の絞り込みと認められる関数の形の、根拠の付いた一覧" := Tree.columnForms
 reading_noun knColumnCast : "分割の列の絞り込みと認められる型変換の、根拠の付いた規則" := Tree.columnCast
 reading_phrase knIsColumnForm (f : Tree.Fn) (c : Tree.Col) (more : Bool) : "関数{f}が、列{c}の絞り込みと認められる形か（引数がもう 1 つあるか：{more}）" := Tree.isColumnForm f c more
 reading_noun knComparisons : "絞り込みと認められる比べ方の、根拠の付いた一覧" := Tree.comparisons
-reading_noun knSettledFns : "引数の値が実行の前に決まっていれば値も決まっている関数の、名前の一覧" := Tree.beforehandFns
+reading_noun knSettledFns : "絞り込みの値に使えると確かめた関数の、名前の一覧" := Tree.beforehandFns
 reading_phrase knSettled (e : Tree.Expr) : "{e}の値が、実行の前に決まっているかどうか" note "定数、スクリプトの変数と、それらからの簡単な計算。" := e.beforehand
 reading_phrase knAllSettled (es : List Tree.Expr) : "{es}のどれもの値が、実行の前に決まっているかどうか" := Tree.Expr.allBeforehand es
 reading_phrase knFixed (e : Tree.Expr) : "{e}が、NULL でない定数かどうか" := e.fixed
