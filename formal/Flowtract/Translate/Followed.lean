@@ -1253,7 +1253,7 @@ theorem step_defined {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
 * `p`、`q` — それぞれの文を実行するプロジェクト
 * `t` — 本体に書かれたテーブルの名前
 * `w` — プロジェクトのノードが書くテーブルかビュー -/
-theorem step_bodies {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
+theorem step_unwritten {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ f ds done, i.reading.report = some f.static.report ∧ Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ Finished ds i.responses f d done ∧
       ∀ e ∈ done, ∀ g ∈ e.unread, ∀ c ∈ f.contracts, ∀ e' ∈ done, c.callee ∈ e'.calls → ∀ p q, GoogleSql.resolved p c.callee.fn = GoogleSql.resolved q g.1 →
         (∃ b ∈ done.flatMap (·.bodies), b.1 = g.1) ∧
@@ -1287,6 +1287,6 @@ theorem step_present {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
   refine ⟨f, ds, done, hf.report, hds, hd, fun c hc e' he' hu ht hv => ?_⟩
   obtain ⟨_, hx, -⟩ := hd.fits
   unfold crossFault? at hx
-  exact definition_present (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hx).2).2).2).2 hc he' hu ht hv
+  exact definition_present (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hx).2).2).2).2).2 hc he' hu ht hv
 
 end Flowtract.Translate

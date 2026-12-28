@@ -4618,7 +4618,7 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
       | none =>
         let after := x.2.unzoned
         let contracted (f : ScopeTemplate) : Bool := (lastingParts? f.name).isSome && env.contracted f.name
-        let newest := if makesFunction p || it.kind matches .tableFunction _ then after.functions.take 1 else []
+        let newest := after.functions.take (after.functions.length - s.functions.length)
         .ok (x.1, { after with
           within := after.within.map fun _ => (s.momentsAfter m).getD []
           undoing := it.undoing s
