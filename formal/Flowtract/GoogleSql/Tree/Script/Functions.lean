@@ -184,40 +184,45 @@ theorem functionOf_functions {s : Scope} {f : RawFunction} : Gains s.readables (
         | exact .inl (kept hx)
         | exact .inl (stays (List.mem_filter.1 hx).1)
 
-theorem commands_functions {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} :
-    Gains s.readables (fun g => ∃ f, r = .function f ∧ Defines f g) (r.commands s place joined) := by
-  have rest (h : ∀ f, r ≠ .function f) : Draws s.readables (r.commands s place joined) := by
-    unfold RawStmt.commands
+private theorem commands_rest {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} (h : ∀ f, r ≠ .function f) :
+    Draws s.readables (r.commands s place joined) := by
+  unfold RawStmt.commands
+  split
+  case h_7 =>
+    intro r h
+    obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+    exact createOf_functions b h1
+  case h_8 => exact absurd rfl (h _)
+  case h_11 => exact draws_notCovered
+  case h_12 =>
+    dsimp only
+    draws
+    all_goals exact passOver_functions
+  case h_13 =>
     split
-    case h_7 =>
-      intro r h
-      obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-      exact createOf_functions b h1
-    case h_8 => exact absurd rfl (h _)
-    case h_11 => exact draws_notCovered
-    case h_12 =>
-      dsimp only
-      draws
-      all_goals exact passOver_functions
-    case h_13 =>
-      split
-      · exact setOptions_functions
+    · exact setOptions_functions
+    · split
+      · exact draws_notCovered
       · split
         · exact draws_notCovered
-        · split
-          · exact draws_notCovered
-          · intro r h
-            obtain ⟨b, h1, rfl⟩ := map_ok.1 h
-            exact alterOf_functions b h1
-    case h_14 => exact setOptions_functions
-    all_goals
-      draws
-      all_goals first
-        | exact functions_of (relies_functions s _ _)
-        | (dsimp only; split <;> exact draws_ok (functions_of (relies_functions s _ _)))
+        · intro r h
+          obtain ⟨b, h1, rfl⟩ := map_ok.1 h
+          exact alterOf_functions b h1
+  case h_14 => exact setOptions_functions
+  all_goals
+    draws
+    all_goals first
+      | exact functions_of (relies_functions s _ _)
+      | (dsimp only; split <;> exact draws_ok (functions_of (relies_functions s _ _)))
+
+theorem commands_functions {s : Scope} {place : Option String} {joined : List (Col × String)} {r : RawStmt} :
+    Gains s.readables (fun g => ∃ f, r = .function f ∧ Defines f g) (r.commands s place joined) := by
   cases r with
-  | function f => exact fun r h g hg => (functionOf_functions r h g hg).imp id fun h => ⟨f, rfl, h⟩
-  | _ => exact Draws.gains (rest nofun)
+  | function f =>
+    intro r h g hg
+    unfold RawStmt.commands at h
+    exact (functionOf_functions r h g hg).imp id fun h => ⟨f, rfl, h⟩
+  | _ => exact Draws.gains (commands_rest (by simp))
 
 theorem nextJob_functions (s : Scope) : s.nextJob.readables ⊆ s.readables := fun _ h =>
   mem_readables.2 ((mem_readables.1 h).imp (fun ⟨g, hg, e⟩ => ⟨g, (List.mem_filter.1 hg).1, e⟩) fun ⟨g, hg, e⟩ => ⟨g, (List.mem_filter.1 hg).1, e⟩)

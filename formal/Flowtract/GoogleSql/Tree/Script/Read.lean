@@ -1279,19 +1279,22 @@ def createEmpty (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
     (Rule.build (fun (c, l, o, p, k) => .ok (c, (l, o), p, k, none)) (fun (c, (l, o), p, k, _) => (c, l, o, p, k))
       (by intro ⟨c, l, o, p, k⟩ b h; cases h; rfl))
 
-/-- The answer for a CREATE FUNCTION. The signature and the body stay as they are. -/
-abbrev RawFunction := (Option Unit × List String × String × String) × Option Bool × Ty × List String × Kept × Option Unit × String × Option String ×
-  Option Kept × List RawOption × Option Unit × Option String × Option Unit
+/-- The answer for a CREATE FUNCTION. The signature and the body stay as they are. The sixth part says that the function is an aggregate function; the last has the
+aggregates of its body, which are not read: such a function is known by its statement only. -/
+abbrev RawFunction := (Option Unit × List String × String × String) × Option Bool × Ty × List String × Kept × Option Bool × String × Option String ×
+  Option Kept × List RawOption × Option Unit × Option String × Option Unit × List Kept
 
 def functionRule : Rule Msg RawFunction :=
   message "ResolvedCreateFunctionStmtProto"
     (fMsg _ "parent" (message "ResolvedCreateStatementProto" (fIdle _ "parent" (emptyMsg "ResolvedStatementProto") ** fTexts _ "name_path" **
         fEnum _ "create_scope" ** fEnum _ "create_mode")) **
       (fOpt _ "has_explicit_return_type").andThen (Rule.opt (vBool "ResolvedCreateFunctionStmtProto" "has_explicit_return_type")) **
-      fMsg _ "return_type" ty ** fTexts _ "argument_name_list" ** fMsg _ "signature" keepAll ** fIdle _ "is_aggregate" (.bool false) **
+      fMsg _ "return_type" ty ** fTexts _ "argument_name_list" ** fMsg _ "signature" keepAll **
+      (fOpt _ "is_aggregate").andThen (Rule.opt (vBool "ResolvedCreateFunctionStmtProto" "is_aggregate")) **
       fStr _ "language" ** (fOpt _ "code").andThen (Rule.opt (vStr "ResolvedCreateFunctionStmtProto" "code")) **
       fMsg? _ "function_expression" keepAll ** fMsgs _ "option_list" optionRule ** fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") **
-      (fOpt _ "determinism_level").andThen (Rule.opt (vEnum "ResolvedCreateFunctionStmtProto" "determinism_level")) ** fIdle _ "is_remote" (.bool false))
+      (fOpt _ "determinism_level").andThen (Rule.opt (vEnum "ResolvedCreateFunctionStmtProto" "determinism_level")) ** fIdle _ "is_remote" (.bool false) **
+      fMsgs _ "aggregate_expression_list" keepAll)
 
 /-- 意味: 解析器の答えを、そのまま写した文。文の意味に使わない項目も残す。 -/
 inductive RawStmt where
@@ -2481,7 +2484,7 @@ external contract, the contract is used and the body is not read (`Script.Item.r
 
 意味: CREATE FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
 def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) := do
-  let ((_, path, scope, mode), stated, type, names, signature, _, language, code, body, options, _, determinism, _) := f
+  let ((_, path, scope, mode), stated, type, names, signature, aggregate, language, code, body, options, _, determinism, _, parts) := f
   let name := pathName path
   -- BigQuery has DETERMINISTIC for functions in JavaScript only; it promises nothing here, a contract does
   if language = "SQL" && determinism.any (· != "DETERMINISM_UNSPECIFIED") then
@@ -2512,6 +2515,11 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   -- A function read before may call the one that is replaced; its body was put together with the old one.
   if lasting && s.functions.any (sameName · name) then
     notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
+  -- the statement is what a contract states; no body of an aggregate is read here
+  if aggregate = some true || !parts.isEmpty then
+    if !lasting then notCovered "CREATE FUNCTION" ("the temporary aggregate function " ++ name) "the aggregation in the query itself, or a function named project.dataset.name with an external contract"
+    return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
+                         notes := s.notes ++ [unreadNote name "an aggregate function"] })
   if let some t := template? name language names signature.msg (if stated = some true then some type else none) code (body.map (·.msg)) then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
                          templates := t :: s.templates.filter (fun g => !sameName g.name name) })

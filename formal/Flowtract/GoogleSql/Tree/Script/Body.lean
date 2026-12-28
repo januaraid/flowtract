@@ -112,7 +112,7 @@ def outerTables (ns : BodyNames) : List String := (bodyTables ns).filter fun t =
 
 意味: 残る関数 `name` を作る文の本体が、テーブルを読むか、データセットの中の関数を呼ぶときに、その契約について、外部で確認する前提の文。 -/
 def bodyNote (name tables routines : String) : String :=
-  "The body of the function " ++ name ++ " reads the tables [" ++ tables ++ "] (a name of two words can also be an array column of an alias) and calls the functions [" ++ routines ++
+  "The body of the function " ++ name ++ " reads the tables [" ++ tables ++ "] (a name of two words can also be a column of an alias) and calls the functions [" ++ routines ++
     "]. Flowtract uses the external contract about the function, not the body. Confirm outside that the function gives what the contract says for the content that these tables have in this run, and that no function in the second list whose definition is not in this project reads a table or a view that this pipeline writes."
 
 /-- 意味: 残る関数 `name` の本体の中が見えないときに、その契約について、外部で確認する前提の文。`language` は、その言語。 -/

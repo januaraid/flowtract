@@ -307,8 +307,8 @@ def noInterferenceAsks : List Ask :=
   [
     { en := "Nothing outside the dependency closure (another action, hook or operation, another project, a manual change) writes or alters a table of the closure, sets a masking on its columns, or creates, replaces, alters or drops a function, a procedure or a model that the SQL of the closure uses, directly or through another function."
       ja := "依存閉包の外の何物も（ほかのアクション、フック、操作、ほかのプロジェクト、手作業の変更）、依存閉包の表に書き込んだり、それを変えたり、その列にマスキングを設定したりせず、依存閉包の SQL が、直接に、またはほかの関数を通して使う関数、手続き、モデルを作ったり、置き換えたり、変えたり、消したりもしない。"
-      more := "With a masking, a later statement would read other values than were written. Flowtract did not check whether a node of the project outside the closure writes these tables or makes these functions, procedures or models."
-      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。プロジェクトの、依存閉包の外のノードがこれらの表に書き込むか、これらの関数、手続き、モデルを作るかどうかを、Flowtract は調べていない。" } ]
+      more := "With a masking, a later statement would read other values than were written. Where an external contract stands for a function or a procedure, Flowtract refuses it if the SQL in the compiled artifacts shows another node or hook of the project that makes one of this name and that the calling node does not wait for; what this did not see is stated with the contract. It did not check whether something outside the closure writes these tables, drops or alters these functions or procedures, or makes these models."
+      moreJa := "マスキングがあると、後の文が、書かれたものと違う値を読む。関数か手続きの代わりに外部の契約を使うとき、呼ぶノードが待たない、プロジェクトのほかのノードかフックが、その名前のものを作ると、コンパイル済み成果物の SQL から分かれば、Flowtract はその契約を断る。そのとき見ていないものは、契約とともに述べる。依存閉包の外の何かが、これらの表に書き込むか、これらの関数か手続きを消すか変えるか、これらのモデルを作るかどうかは、調べていない。" } ]
 
 /-- 意味: 依存閉包の外から干渉が無いことを、外部で確認する前提として述べる文。 -/
 def noInterferencePremise : String := Ask.full noInterferenceAsks

@@ -1061,7 +1061,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : 鈭� d 鈭
       dsimp only
       split
       路 intro y h; cases h
-      路 exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
+      路 exact of_findSome fun d hm => of_map fun _ => hd d hm
     路 unfold readingFault?
       exact of_findSome fun _ _ => of_findSome fun d hm => of_map fun _ => hd d hm
     路 unfold otherDefinition?

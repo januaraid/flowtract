@@ -1122,7 +1122,7 @@ def requirements : List Entry := [
         statements := [``Flowtract.GoogleSql.Lex.stands_alone, ``Flowtract.Adapter.accepted_texts_alone, ``Flowtract.GoogleSql.Lex.alone_values, ``Flowtract.Adapter.option_labels_apart, ``Flowtract.Adapter.quoted_once,
           ``Flowtract.Adapter.Dataform.written_text_unsupported, ``Flowtract.Adapter.Dataform.clause_text_unsupported, ``Flowtract.Adapter.Dataform.option_text_unsupported,
           ``Flowtract.Adapter.Dbt.written_text_unsupported, ``Flowtract.Adapter.Dbt.option_unsupported, ``Flowtract.Adapter.Dbt.contract_text_unsupported,
-          ``Flowtract.Adapter.Dbt.constraint_unsupported, ``Flowtract.Adapter.quoted_body, ``Flowtract.Adapter.Dbt.function_texts_alone, ``Flowtract.Adapter.Dbt.function_problem_unsupported, ``Flowtract.Adapter.Dbt.grants_plain, ``Flowtract.GoogleSql.Tree.grantRefusal_plain,
+          ``Flowtract.Adapter.Dbt.constraint_unsupported, ``Flowtract.Adapter.quoted_body, ``Flowtract.Adapter.Dbt.function_texts_alone, ``Flowtract.Adapter.Dbt.function_sent, ``Flowtract.Adapter.Dbt.function_problem_unsupported, ``Flowtract.Adapter.Dbt.grants_plain, ``Flowtract.GoogleSql.Tree.grantRefusal_plain,
           ``Flowtract.Adapter.Dbt.supported_kinds, ``Flowtract.Adapter.Dataform.supported_kinds, ``Flowtract.Translate.step_texts] },
       { title := "結果は変えないが、成果物の外の事実に依る設定があれば、そのノードの名前と確認する事実を、警告として挙げる",
         description := {
@@ -1175,7 +1175,7 @@ def requirements : List Entry := [
             situation := "前に書いた契約が、いまの定義と違うことを述べたまま残っている"
             wants := "定義と違う契約から、要件が満たされていると報告されることを防ぐ" }
           technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。step_answered は、呼び出しを、渡された変換の問い合わせがどの場合に呼ぶものとしても述べる。Done.made と Done.answered は、送るどのスクリプトも、最後まで読んだときに残っている名前をすべて含む（Finished）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。逆引用符の中に `\\` で始まる書き方のある名前は、値を決めず、その前までが合うどの名前でもありうるとして比べる（mayStandFor_begins）。ドメインの付いたプロジェクトの `:` を、その書き方で書いた名前は、考えに入れない。"
-          limits := "本体を読めない関数（SQL でない言語など）には、契約を使える（次の条件）。計算できない文字列の EXECUTE IMMEDIATE に契約が答えるとき、その中の呼び出しは見えないので、依存閉包が作る関数と手続きの一覧を、外部で確認する前提に挙げる。依存閉包の外の操作が同じ名前のものを作ることは、CREATE FUNCTION、CREATE TABLE FUNCTION、CREATE PROCEDURE が書かれていれば警告が挙げるが、CREATE AGGREGATE FUNCTION、CREATE MODEL と、文字列の中の定義は、警告も見つけない。依存閉包のどの文も作らない関数の契約が、名前だけに結び付くことは、契約についての前提が述べる（namedAsk）。"
+          limits := "本体を読めない関数（SQL でない言語など）には、契約を使える（次の条件）。計算できない文字列の EXECUTE IMMEDIATE に契約が答えるとき、その中の呼び出しは見えないので、依存閉包が作る関数と手続きの一覧を、外部で確認する前提に挙げる。依存閉包の外の要素が、契約で呼ぶ関数か手続きを作ることが、書き出された文か、定数だけからできた EXECUTE IMMEDIATE から分かれば、断る（step_waits）。モデルを作る文（CREATE MODEL）は調べない。関数や手続きを作るかどうかを見ていない要素（実行の中で組み立てる文字列、マクロ、書き出されていないフック）がプロジェクトにあれば、名前だけに結び付く契約についての前提が、その要素の名前を挙げる（hookPremises）。依存閉包のどの文も作らない関数の契約が、名前だけに結び付くことは、契約についての前提が述べる（namedAsk）。"
           trust := "プロジェクトを省いた関数の名前が、文を実行するプロジェクトのものを指すという、公式文書の記述のとおりであること。" },
         statements := [``Flowtract.Translate.step_answered, ``Flowtract.Translate.contract_apart, ``Flowtract.Translate.one_spelling, ``Flowtract.GoogleSql.mayName_iff] },
       { title := "依存閉包の文が作る、本体を読まない関数に答える契約は、その関数を作る文そのものを述べている。関数の作り方が変われば、前の契約は使われない",
@@ -1186,7 +1186,7 @@ def requirements : List Entry := [
             situation := "関数の引数の順序を入れ替えたが、契約は前の関数について書いたまま残っている"
             wants := "変えた関数が契約を満たすかを確かめ直さないまま、証明済みと報告されるのを防ぐ" }
           technical := "文の読み取りが、作った関数の名前と文を残し（Scope.codes、Done.unread）、すべてのノードを読んだ後に、使った契約の目印と比べる（otherDefinition?）。目印の最初の行は語 definition で終わり、その後の全体が文である。文を述べる契約の相手を、依存閉包のどの文も作らなければ、比べられないので断る（lostDefinition?）。"
-          limits := "文が同じなら契約が満たされることは、言わない。それは、契約の前提として外部で確認する。本体が呼ぶ別の関数、読むテーブルの内容、読み込むファイル、接続先の処理が変わっても、文は変わらない。そのことは、契約の前提が挙げる。空白や注釈だけの違いでも、断る。依存閉包の文が作らない関数と、手続きの契約は、名前だけに結び付き、前提がそう述べる。待つと宣言していないノードが作る関数の契約は、断る（step_waits）。どの文が関数を作るかは、解析器の答えによる。スクリプトの文が比べる一覧に残ること（step_recorded）は、問い合わせだけを送るノードについては言わない。そこには、関数を作る文が無い。" },
+          limits := "文が同じなら契約が満たされることは、言わない。それは、契約の前提として外部で確認する。本体が呼ぶ別の関数、読むテーブルの内容、読み込むファイル、接続先の処理が変わっても、文は変わらない。そのことは、契約の前提が挙げる。空白や注釈だけの違いでも、断る。依存閉包の文が作らない関数と、手続きの契約は、名前だけに結び付き、前提がそう述べる。待つと宣言していないノードが作る関数の契約は、断る（step_waits）。どのモデルよりも先に動く、dbt の on-run-start のフックが作る関数では、フックの文を契約と比べる（step_hooked）。どの文が関数を作るかは、解析器の答えによる。スクリプトの文が比べる一覧に残ること（step_recorded）は、問い合わせだけを送るノードについては言わない。そこには、関数を作る文が無い。" },
         statements := [``Flowtract.Translate.step_defined, ``Flowtract.Translate.step_recorded, ``Flowtract.Translate.step_present, ``Flowtract.Translate.contract_defined, ``Flowtract.Translate.definitionOf?_key] },
       { title := "依存閉包の文が作る関数の本体が、プロジェクトのノードの書くテーブルかビューを読むなら、その関数についての契約は使われない",
         description := {
@@ -1198,7 +1198,17 @@ def requirements : List Entry := [
           technical := "文の読み取りが、公式の SQL 解析器の構文木から、引数と本体のすべての節をたどって、書かれた名前を集め（bodyNames、Done.bodies）、すべてのノードを読んだ後に調べる（readingFault?、bodyFault?）。名前は、ほかの名前の比べ方（GoogleSql.mayName）と同じに、プロジェクトを省いた形と、大文字と小文字の違いを同じものでありうるとして比べ、ワイルドカードの名前（events_*）と、分割の指定（$）も見る。テーブル、関数、モデルの名前を持つ項目の一覧は、構文木を読むほかの所と同じもの（settledFields）で、知らない種類の節が 1 つでもあれば、何を読むかが決まらないとして断る。"
           limits := "断るのは、次善の扱いである。そのような関数は、本体の問い合わせに意味があるので、呼び出しの場所で読めれば、契約が要らない。まだ、そうしていない。JavaScript など、ほかの言語の関数の本体は見えず、プロジェクトのどのノードも作らない関数の文も見えないので、パイプラインの書くものを読まないことは、契約の前提として外部で確認する。データセットを書かない 1 語の名前は、テーブルとみなさない。BigQuery は、本体がそのような名前でテーブルを読む関数を作らせなかった（試した 4 つの形のどれも。有限回の観察）。2 語の名前は、別名の配列の列でも、テーブルとみなして比べる。値の分からない文字のある名前（step_unwritten の mayRead と mayName が、同じでありうると判定するもの）は、別の文字で何を表すかを述べない。" },
         statements := [``Flowtract.Translate.step_unwritten, ``Flowtract.GoogleSql.Tree.names_shown, ``Flowtract.Translate.reached_apart, ``Flowtract.Translate.apart_resolved] },
-      { title := "依存閉包の外のノードが作る関数か手続きを呼ぶなら、それについての契約は使われない",
+      { title := "dbt がどのモデルよりも先に動かすフックが作る関数は、フックのその文を契約が述べ、本体がプロジェクトのノードの書くものを読まないときだけ使われ、フックが動くことは外部で確認する前提に載る",
+        description := {
+          summary := "on-run-start のフックで関数を作るのは、dbt でよくある書き方である。どのノードもフックを待つとは宣言できないが、dbt run では、フックがどのモデルよりも先に動く。作る文は成果物にあるので、ほかの関数と同じに、契約と比べ、本体の読むテーブルを調べる。"
+          scene := some {
+            who := "共通の JavaScript の関数を、on-run-start のフックで作っているデータ開発者"
+            situation := "関数の本体を変えたが、契約は前の本体について書いたまま残っている"
+            wants := "フックを別の作り方に直さずに検証を使い、変えた関数を見落としたまま証明済みと報告されるのを防ぐ" }
+          technical := "フックの文字列を、文に切り、語から、関数の名前と、本体に書かれた名前を取り出す（startFunctions）。受け付けるのは、書き出された on-run-start のフックで、決まった種類の文を並べただけのもののうち、CREATE OR REPLACE FUNCTION が作り、成果物のほかの何も、同じ名前でありうる関数や手続きを作らないものだけである（hookFunctions、hookFunctions_alone）。"
+          limits := "構文解析器には尋ねないので、本体に書かれた名前は、文字列の語から取り出す。. でつながった名前は、列でも、テーブルとみなす。取り出しに漏れが無いことは、証明していない。フックが成功することは、外部で確認する。dbt は、フックが失敗しても、モデルを動かすことがある。BEGIN のあるフック、文字列を組み立てるフックが作る関数は、受け付けない。" },
+        statements := [``Flowtract.Translate.step_hooked, ``Flowtract.Translate.hookFunctions_alone] },
+      { title := "依存閉包の外のノードが作る関数か手続きを呼ぶなら、前の条件のフックの関数を除いて、それについての契約は使われない",
         description := {
           summary := "作る文が成果物にあるのに、呼ぶノードがそれを待たないので読まれず、契約と比べられない。何も言わずに契約を使うと、文が変わっても、本体がパイプラインの書くテーブルを読んでいても、気づかない。作るノードを挙げて断り、依存を求める。依存を宣言すれば、関数を作る文を契約と比べ、本体の読むテーブルを調べる。"
           scene := some {
@@ -1206,7 +1216,7 @@ def requirements : List Entry := [
             situation := "呼ぶ側に依存を書き忘れたまま、関数についての契約を宣言して検証を頼んだ"
             wants := "その操作の文と比べられていない契約の上で、証明済みと報告されるのを防ぐ" }
           technical := "成果物のどの要素についても（プロジェクト全体のフックも、読めない種類のノードも）、送る SQL の字面から、作る関数と手続きの名前を集め（makersOf）、すべてのノードを読んだ後に、契約で読んだ呼び出しと比べる（elsewhereFault?）。"
-          limits := "断るのは、次善の扱いである。プロジェクト全体のフック（dbt の on-run-start）が作る関数と、ほかの操作が作る手続きは、依存を宣言しても、契約では扱えない。関数はノードの中か、待つノードで、手続きは呼ぶスクリプトの中で作る。字面に CREATE FUNCTION か CREATE PROCEDURE の形で現れない作り方（実行の中で組み立てる文字列、マクロが実行の中で送る文、書き出されていないフック）は見つけず、契約の前提として外部で確認する。" },
+          limits := "断るのは、次善の扱いである。ほかの操作かフックが作る手続きは、依存を宣言しても、契約では扱えない。契約の述べる効果を、プロジェクトが与える手続きの本体と比べることを、まだしていないためである。手続きは、呼ぶスクリプトの中で作る。字面に CREATE FUNCTION か CREATE PROCEDURE の形で現れない作り方（実行の中で組み立てる文字列、マクロが実行の中で送る文、書き出されていないフック）は見つけない。そのような要素がプロジェクトにあれば、名前だけに結び付く契約の前提が、要素の名前を挙げる。" },
         statements := [``Flowtract.Translate.step_waits, ``Flowtract.Translate.contract_waits] },
       { title := "分割とクラスタ化が変わるために必ず失敗すると分かる CREATE OR REPLACE TABLE と ALTER TABLE は、変換が断る",
         description := {

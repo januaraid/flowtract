@@ -1,3 +1,4 @@
+import Flowtract.Translate.HookMade
 import Flowtract.Adapter.Json
 import Flowtract.Adapter.Script
 import Flowtract.Translate.Evaluations
@@ -556,12 +557,24 @@ def tableFunctionTemplate : Template where
 /-- 意味: 本体に名前の書かれたテーブルと関数のある関数の、契約についての前提（`GoogleSql.Tree.bodyNote`）。入るのは、関数の名前、テーブルの一覧、関数の一覧。 -/
 def bodyTemplate : Template where
   en := (GoogleSql.Tree.bodyNote hole hole hole).splitOn hole
-  ja := ["関数 ", " の本体は、テーブル [", "]（2 語の名前は、別名の配列の列のこともある）を読み、関数 [", "] を呼ぶ。Flowtract は、本体ではなく、この関数についての外部の契約を使う。この実行でこれらのテーブルが持つ内容について、関数が契約のとおりの結果を返すことと、2 つ目の一覧の関数のうち、このプロジェクトが定義しないものが、このパイプラインの書くテーブルやビューを読まないことを、外部で確認する。"]
+  ja := ["関数 ", " の本体は、テーブル [", "]（2 語の名前は、別名の列のこともある）を読み、関数 [", "] を呼ぶ。Flowtract は、本体ではなく、この関数についての外部の契約を使う。この実行でこれらのテーブルが持つ内容について、関数が契約のとおりの結果を返すことと、2 つ目の一覧の関数のうち、このプロジェクトが定義しないものが、このパイプラインの書くテーブルやビューを読まないことを、外部で確認する。"]
 
 /-- 意味: 本体の中が見えない関数の、契約についての前提（`GoogleSql.Tree.closedBodyNote`）。入るのは、関数の名前と、言語。 -/
 def closedBodyTemplate : Template where
   en := (GoogleSql.Tree.closedBodyNote hole hole).splitOn hole
   ja := ["関数 ", " の本体の中は見えない（言語 ", "）。この関数が、接続やほかのサービスを通す場合も含めて、このパイプラインの書くテーブルやビューを読まないことを、外部で確認する。読む関数の結果は、パイプラインが自分で作るデータに依存し、それについて契約を述べることはできないためである。"]
+
+/-- 意味: フックが先に作る関数を契約で使うことについての前提（`Translate.hookNote`）。入るのは、関数の名前と、フックの名前。 -/
+def hookTemplate : Template where
+  en := (Translate.hookNote hole hole).splitOn hole
+  ja := ["関数 ", " は、フック ", " が作る。dbt は、このフックを、実行のどのモデルよりも先に動かす（on-run-start）。外部の契約は、このフックの CREATE 文を述べている。実行でこのフックが動き、成功することと（dbt は、フックが失敗しても、モデルを動かすことがある）、この関数を呼ぶ最後の文まで、何もこの関数を置き換えず、変えず、消さないことを、外部で確認する。"]
+
+/-- 意味: 名前だけに結び付く契約があるときの、プロジェクトのうち見ていないものについての前提（`Translate.notLookedNote`）。入るのは、契約の相手の一覧と、理由ごとの要素の名前。 -/
+def notLookedTemplate : Template where
+  en := ["The external contracts about [", "] are tied to a name only. Flowtract found nothing in the project that makes these functions or procedures, but did not look into what these entries of the project run: ",
+    ". Confirm outside that none of them makes, replaces or drops one of these functions or procedures."]
+  ja := ["[", "] についての外部の契約は、名前だけに結び付いている。これらの関数か手続きを作るものは、プロジェクトに見つからなかったが、次の要素が実行するものは見ていない：",
+    "。このどれも、これらの関数か手続きを作らず、置き換えず、消さないことを、外部で確認する。"]
 
 /-- 意味: スクリプトの作る手続きについての前提（`GoogleSql.Tree.procedureNote`）。入る名前は、手続き。 -/
 def procedureTemplate : Template where
@@ -774,7 +787,7 @@ statement that is passed over, and that of a table that demands a partition filt
 def templates : List Template :=
   schemaTemplates ++
   [ existingSchemaTemplate, expiryTemplate, rangeTemplate, computedOptionTemplate, expiredRowsTemplate, takenExpiryTemplate, limitTemplate, modeTemplate, roundingTemplate, partitionFilterTemplate, keptTemplate, takenTemplate false false, takenTemplate false true, takenTemplate true false, takenTemplate true true, thereTakenTemplate false, thereTakenTemplate true, takenColumnsTemplate, splitTemplate, splitTimedTemplate,
-    historyTemplate, filterTemplate, openInputTemplate, columnInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, unreadFunctionTemplate, tableFunctionTemplate, bodyTemplate, closedBodyTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, evaluationsTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
+    historyTemplate, filterTemplate, openInputTemplate, columnInputTemplate, rolesTemplate, textTemplate, templateFunctionTemplate, contractedFunctionTemplate, unreadFunctionTemplate, tableFunctionTemplate, hookTemplate, notLookedTemplate, bodyTemplate, closedBodyTemplate, procedureTemplate, effectTemplate, zoneKeptTemplate, zoneKeptWrittenTemplate, viewKeptTemplate, textCallsTemplate, unnamedTemplate, onceTemplate, evaluationsTemplate, unreadTemplate ] ++ statesTemplates ++ passedTemplates ++ contractTemplates
 
 /-- **The Japanese of a fixed English text**, or none: a text that is exactly one of `fixed`, of `askTexts` or of
 `readingTexts` (what the reading of the artifacts asks to confirm), or exactly one of `templates` with something in its places.
