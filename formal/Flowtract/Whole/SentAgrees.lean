@@ -518,7 +518,7 @@ theorem blank_same {s : String} (h : Adapter.Dataform.oddBlank s = false) : empt
 theorem blank_alike {t : Json} (h : Adapter.Dataform.valueProblems t = []) :
     (∀ p ∈ texts (bigquery t) "incrementalPredicates", empty p = blankText p) ∧ ∀ k ∈ Adapter.Dataform.aroundKeys, ∀ s ∈ texts t k, empty s = blankText s := by
   simp only [Adapter.Dataform.valueProblems, List.append_eq_nil_iff] at h
-  exact ⟨fun p hp => blank_same (Adapter.Dataform.odd_free h.2.1.2.2.2 (List.mem_singleton.2 rfl) hp), fun k hk s hs => blank_same (Adapter.Dataform.odd_free h.2.1.2.2.1 hk hs)⟩
+  exact ⟨fun p hp => blank_same (Adapter.Dataform.odd_free h.2.1.2.2.2 (List.mem_singleton.2 rfl) hp).1, fun k hk s hs => blank_same (Adapter.Dataform.odd_free h.2.1.2.2.1 hk hs).1⟩
 
 /-! ## An entry of `tables` -/
 
@@ -598,7 +598,7 @@ structure Taken (version : String) (t : Json) (v : Nat × Nat × Nat) (name : St
   /-- 意味: 期限の日数は、0 か、数字だけの整数。コンパイラは、この項目を整数で書く。 -/
   days : ∀ d, (bigquery t).get? "partitionExpirationDays" = some (.num d) → d ≠ "0" → daysText d = true
 
-theorem compiled_mode {t : Json} (h : Adapter.Dataform.isJit t = false) : ¬ ((t.get? "jitCode").isSome ∨ ((t.get? "actionDescriptor").bind (·.getStr? "compilationMode")) = some "ACTION_COMPILATION_MODE_JIT") := by
+theorem compiled_mode {t : Json} (h : Adapter.Dataform.isJit t = false) : ¬ Programmed t := by
   unfold Adapter.Dataform.isJit at h
   simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq] at h
   rintro (e | e)

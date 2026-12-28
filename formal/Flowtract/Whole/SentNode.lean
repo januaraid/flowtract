@@ -57,7 +57,8 @@ theorem plain_node {version : String} {t : Json} {T sql : String} (h : Dataform.
     | some b => cases b with
       | false => rfl
       | true => exact absurd e this
-  have h2 : ¬ ((t.get? "jitCode").isSome ∨ ((t.get? "actionDescriptor").bind (·.getStr? "compilationMode")) = some "ACTION_COMPILATION_MODE_JIT") := by
+  have h2 : ¬ Programmed t := by
+    unfold Programmed
     rw [h.compiled.1]; simpa using h.compiled.2
   have h3 : text t "enumType" = "TABLE" := by unfold text; rw [h.enumType]; rfl
   have h4 : ∀ k, t.get? k = none → texts t k = [] := fun k e => by unfold texts; rw [e]; rfl

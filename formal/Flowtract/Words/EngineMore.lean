@@ -392,7 +392,9 @@ reading_phrase dataformMaterializedProblems (t : Adapter.Json) : "Dataform の�
 reading_phrase dataformDescribedColumns (t : Adapter.Json) : "Dataform のテーブル{t}の列の記述の一覧" := Adapter.Dataform.describedColumns t
 reading_phrase dataformDescribedProblems (t : Adapter.Json) : "Dataform のマテリアライズドビュー{t}の列の記述のうち、BigQuery が断るもの" := Adapter.Dataform.describedProblems t
 reading_phrase dataformOddBlank (s : String) : "{s}が、空白だけではないが、目に見える ASCII の文字を含まないかどうか" := Adapter.Dataform.oddBlank s
-reading_phrase dataformOddTexts (o : Adapter.Json) (ks : List String) : "{o}の{ks}に書かれた SQL のうち、目に見える ASCII の文字を含まないもの" := Adapter.Dataform.oddTexts o ks
+reading_phrase dataformOddTexts (o : Adapter.Json) (ks : List String) : "{o}の{ks}に書かれた SQL のうち、ツールの空白の数え方のために断るもの" := Adapter.Dataform.oddTexts o ks
+reading_phrase dataformOddEdge (c : Char) : "文字{c}を、ツールは空白として除くが、GoogleSQL は空白と数えないかどうか" := Adapter.Dataform.oddEdge c
+reading_phrase dataformOddEnds (s : String) : "{s}の初めか終わりの空白の並びに、GoogleSQL が空白と数えない文字があるかどうか" := Adapter.Dataform.oddEnds s
 reading_phrase dataformAroundKeys : "Dataform のテーブルの前後に送る SQL の書かれるキー" := Adapter.Dataform.aroundKeys
 reading_phrase dataformViewPremises (t : Adapter.Json) : "Dataform の論理ビュー{t}の列のポリシータグについて、外で確認する事実の一覧" := Adapter.Dataform.viewPremises t
 reading_phrase dataformMaterializedPremises (t : Adapter.Json) : "Dataform のマテリアライズドビュー{t}について、外で確認する事実の一覧" := Adapter.Dataform.materializedPremises t

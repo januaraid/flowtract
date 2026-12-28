@@ -58,6 +58,11 @@ def texts (o : Json) (k : String) : List String := ((o.get? k).bind Json.strs?).
 /-- 意味: 真偽値の項目。無ければ、偽。 -/
 def flag (o : Json) (k : String) : Bool := ((o.get? k).bind Json.bool?).getD false
 
+/-- Of a table, an operation or an assertion with `jitCode` that is not disabled, the tool sends what the program makes at run time, in place of the texts of the document (RUN 582-600, BUILD 119-135).
+
+意味: 要素 `a` の文を、実行のときにプログラムが作ること。 -/
+abbrev Programmed (a : Json) : Prop := (a.get? "jitCode").isSome ∨ ((a.get? "actionDescriptor").bind (·.getStr? "compilationMode")) = some "ACTION_COMPILATION_MODE_JIT"
+
 /-- 意味: `bigquery` の項目。無ければ、空のオブジェクト。 -/
 def bigquery (t : Json) : Json := (t.get? "bigquery").getD (.obj [])
 
@@ -307,7 +312,7 @@ def job (dataset : Option String) (before main after : List String) : List Job :
 例: ビューが見えた通常のテーブルでは、`preOps`、`drop view if exists`、`create or replace table`、`postOps` の順の、1 つのジョブ。 -/
 def ofTable (version : String) (t : Json) (found : Found) (asked : Asked) (missing : Bool) (suffix : String) : Answer :=
   if flag t "disabled" then .jobs [] else
-  if (t.get? "jitCode").isSome ∨ ((t.get? "actionDescriptor").bind (·.getStr? "compilationMode")) = some "ACTION_COMPILATION_MODE_JIT" then .uncovered "a program makes the text at run time" else
+  if Programmed t then .uncovered "a program makes the text at run time" else
   match target? t, numbers? version with
   | none, _ => .uncovered "the target names no project or no dataset"
   | _, none => .uncovered "the version of the document is not three numbers"
@@ -331,11 +336,13 @@ def ofTable (version : String) (t : Json) (found : Found) (asked : Asked) (missi
 
 /-- 意味: 操作 `a` について送るもの（ES 238-248）。出力を宣言していても、文は変わらず、前にあるものも消さない。データセットを作るのは、出力を宣言しているときだけ（RUN 408-443）。 -/
 def ofOperation (a : Json) (missing : Bool) : Answer :=
-  if flag a "disabled" then .jobs [] else .jobs (job (if missing && flag a "hasOutput" then home? a else none) [] (texts a "queries") [])
+  if flag a "disabled" then .jobs [] else
+  if Programmed a then .uncovered "a program makes the text at run time" else .jobs (job (if missing && flag a "hasOutput" then home? a else none) [] (texts a "queries") [])
 
 /-- 意味: アサーション `a` について送るもの（ES 259-275、611-614）。ビューを作るジョブと、その行を数えるジョブ。データセットを作るのは、初めのジョブだけ。 -/
 def ofAssertion (a : Json) (missing : Bool) : Answer :=
   if flag a "disabled" then .jobs [] else
+  if Programmed a then .uncovered "a program makes the text at run time" else
   match target? a with
   | none => .uncovered "the target names no project or no dataset"
   | some name => .jobs [⟨if missing then home? a else none, ["\n      create or replace view " ++ name ++ " as " ++ text a "query"]⟩, ⟨none, ["select sum(1) as row_count from " ++ name]⟩]

@@ -65,17 +65,17 @@ theorem gaps_drop {w : List Char} (hw : ∀ c ∈ w, isBlank c = true) {x : List
   exact List.mem_of_mem_drop hc
 
 /-- Comments and white space stay so, whatever white space follows. -/
-theorem gaps_shut {w : List Char} (hw : ∀ c ∈ w, isBlank c = true) : ∀ (k : Nat) {g : List Char}, g.length ≤ k → Gaps (lex (g ++ ['\n'])) → Gaps (lex (g ++ w))
+theorem gaps_shut {w₀ w : List Char} (h₀ : ∀ c ∈ w₀, isBlank c = true) (hw : ∀ c ∈ w, isBlank c = true) : ∀ (k : Nat) {g : List Char}, g.length ≤ k → Gaps (lex (g ++ w₀)) → Gaps (lex (g ++ w))
   | _, [], _, _ => gaps_blank hw
   | 0, _ :: _, h, _ => by simp at h
   | k + 1, c :: r, hk, h => by
-    have next : ∀ n, 0 < n → n ≤ (c :: r).length → first (c :: (r ++ ['\n'])) = (.comment, n) ∨ first (c :: (r ++ ['\n'])) = (.blank, n) → Gaps (lex ((c :: (r ++ w)).drop n)) := by
+    have next : ∀ n, 0 < n → n ≤ (c :: r).length → first (c :: (r ++ w₀)) = (.comment, n) ∨ first (c :: (r ++ w₀)) = (.blank, n) → Gaps (lex ((c :: (r ++ w)).drop n)) := by
       intro n h0 hn hf
-      have h1 : Gaps (lex ((c :: (r ++ ['\n'])).drop n)) := fun p hp => h p (by
+      have h1 : Gaps (lex ((c :: (r ++ w₀)).drop n)) := fun p hp => h p (by
         rw [List.cons_append, GoogleSql.Lex.lex_cons]
         rcases hf with hf | hf <;> rw [hf] <;> exact List.mem_cons_of_mem _ hp)
       rw [← List.cons_append, List.drop_append_of_le_length hn] at h1 ⊢
-      exact gaps_shut hw k (by simp only [List.length_drop, List.length_cons] at hk ⊢; omega) h1
+      exact gaps_shut h₀ hw k (by simp only [List.length_drop, List.length_cons] at hk ⊢; omega) h1
     have hfirst := h _ (by rw [List.cons_append, GoogleSql.Lex.lex_cons]; exact List.mem_cons_self)
     have close : ∀ kind n, first (c :: (r ++ w)) = (kind, n) → (kind = .comment ∨ kind = .blank) → Gaps (lex ((c :: (r ++ w)).drop n)) → Gaps (lex (c :: r ++ w)) := by
       intro kind n hf hk h1 p hp
@@ -88,7 +88,7 @@ theorem gaps_shut {w : List Char} (hw : ∀ c ∈ w, isBlank c = true) : ∀ (k 
       exact close _ _ (e _) (.inr rfl) (next 1 (by omega) (by simp) (.inr (e _)))
     by_cases h2 : isNameChar c = true
     · exfalso
-      have e2 := GoogleSql.Lex.first_word (by simpa using h1) h2 (r ++ ['\n'])
+      have e2 := GoogleSql.Lex.first_word (by simpa using h1) h2 (r ++ w₀)
       rw [e2] at hfirst
       split at hfirst
       · rename_i hc
@@ -96,7 +96,7 @@ theorem gaps_shut {w : List Char} (hw : ∀ c ∈ w, isBlank c = true) : ∀ (k 
           by_cases hb : (GoogleSql.Lex.quoted n cs).1 = .broken
           · exact .inr hb
           · exact .inl (GoogleSql.Lex.quoted_kind hb)
-        rcases this ((c :: (r ++ ['\n'])).takeWhile GoogleSql.Lex.isNameChar).length (c :: (r ++ ['\n'])) with h | h <;> simp [Piece.isGap, h] at hfirst
+        rcases this ((c :: (r ++ w₀)).takeWhile GoogleSql.Lex.isNameChar).length (c :: (r ++ w₀)) with h | h <;> simp [Piece.isGap, h] at hfirst
       · simp [Piece.isGap] at hfirst
     by_cases h3 : (c == '#' || ['-', '-'].isPrefixOf (c :: r)) = true
     · have e : ∀ z, first (c :: (r ++ z)) = (.comment, lineAt (c :: (r ++ z))) := fun z => by
@@ -107,11 +107,11 @@ theorem gaps_shut {w : List Char} (hw : ∀ c ∈ w, isBlank c = true) : ∀ (k 
       refine close _ _ (e w) (.inl rfl) ?_
       by_cases h4 : lineAt (c :: r ++ w) ≤ (c :: r).length
       · have h5 := GoogleSql.Lex.lineAt_cut h4
-        by_cases h6 : lineAt (c :: r ++ ['\n']) ≤ (c :: r).length
+        by_cases h6 : lineAt (c :: r ++ w₀) ≤ (c :: r).length
         · have h7 := GoogleSql.Lex.lineAt_cut h6
-          have h0 := (GoogleSql.Lex.first_reads c (r ++ ['\n'])).2
+          have h0 := (GoogleSql.Lex.first_reads c (r ++ w₀)).2
           rw [e] at h0
-          have h8 : lineAt (c :: (r ++ w)) = lineAt (c :: (r ++ ['\n'])) := h5.symm.trans h7
+          have h8 : lineAt (c :: (r ++ w)) = lineAt (c :: (r ++ w₀)) := h5.symm.trans h7
           rw [h8]
           exact next _ h0 h6 (.inl (e _))
         · exact gaps_drop hw (x := c :: r) (by have := lineAt_past (Nat.lt_of_not_le h6); rw [← List.cons_append, ← h5]; exact this)
@@ -124,33 +124,51 @@ theorem gaps_shut {w : List Char} (hw : ∀ c ∈ w, isBlank c = true) : ∀ (k 
       have e : ∀ z, first ('/' :: ('*' :: r ++ z)) = match commentAt 2 (r ++ z) with | some n => (.comment, n) | none => (.broken, ('/' :: ('*' :: r ++ z)).length) := fun z => by
         simp only [first, h1, h2, List.cons_append]; rfl
       rw [e] at hfirst
-      cases hm : commentAt 2 (r ++ ['\n']) with
+      cases hm : commentAt 2 (r ++ w₀) with
       | none => rw [hm] at hfirst; simp [Piece.isGap] at hfirst
       | some m =>
         obtain ⟨body, rest, h5, h6, -⟩ := GoogleSql.Lex.commentAt_marks hm
         have hle : m ≤ 2 + r.length := by
-          have hl := congrArg List.length h5
-          simp only [List.length_append, List.length_cons, List.length_nil] at hl h6
-          cases rest with
-          | nil =>
-            have := congrArg List.getLast? h5
-            simp [List.getLast?_append] at this
-          | cons => simp only [List.length_cons] at hl; omega
-        have h7 := GoogleSql.Lex.commentAt_append w (GoogleSql.Lex.commentAt_cut ['\n'] hm hle)
+          have h5' : r ++ w₀ = (body ++ ['*', '/']) ++ rest := by simpa using h5
+          simp only [List.length_append, List.length_cons, List.length_nil] at h6
+          rcases List.append_eq_append_iff.1 h5' with ⟨x, e1, e2⟩ | ⟨x, e1, -⟩
+          · rcases List.eq_nil_or_concat x with rfl | ⟨x', d, rfl⟩
+            · have := congrArg List.length e1
+              simp at this; omega
+            · rw [List.concat_eq_append] at e1 e2
+              have := congrArg List.getLast? e1
+              simp [List.getLast?_append] at this
+              subst this
+              exact absurd (h₀ '/' (by rw [e2]; simp)) (by decide)
+          · have := congrArg List.length e1
+            simp at this; omega
+        have h7 := GoogleSql.Lex.commentAt_append w (GoogleSql.Lex.commentAt_cut w₀ hm hle)
         simp only [List.length_append, List.length_cons, List.length_nil] at h6
         exact close _ m (by rw [e, h7]) (.inl rfl) (next m (by omega) (by simp only [List.length_cons]; omega) (.inl (by rw [e, hm])))
     · exfalso
-      have h3' : ¬ (c == '#' || ['-', '-'].isPrefixOf (c :: (r ++ ['\n']))) = true := by
+      have h3' : ¬ (c == '#' || ['-', '-'].isPrefixOf (c :: (r ++ w₀))) = true := by
         intro h; apply h3
         simp only [Bool.or_eq_true] at h ⊢
         refine h.imp_right fun h => ?_
         cases r with
-        | nil => simp at h
+        | nil =>
+          cases w₀ with
+          | nil => simp at h
+          | cons d v =>
+            have hd := h₀ d (by simp)
+            simp only [List.nil_append, List.isPrefixOf, Bool.and_true, Bool.and_eq_true, beq_iff_eq] at h
+            rw [← h.2] at hd; exact absurd hd (by decide)
         | cons d r => simpa using h
-      have h4' : ¬ ['/', '*'].isPrefixOf (c :: (r ++ ['\n'])) = true := by
+      have h4' : ¬ ['/', '*'].isPrefixOf (c :: (r ++ w₀)) = true := by
         intro h; apply h4
         cases r with
-        | nil => simp at h
+        | nil =>
+          cases w₀ with
+          | nil => simp at h
+          | cons d v =>
+            have hd := h₀ d (by simp)
+            simp only [List.nil_append, List.isPrefixOf, Bool.and_true, Bool.and_eq_true, beq_iff_eq] at h
+            rw [← h.2] at hd; exact absurd hd (by decide)
         | cons d r => simpa using h
       simp only [first, h1, h2, h3', h4', Bool.false_eq_true, ite_false] at hfirst
       split at hfirst
@@ -158,32 +176,38 @@ theorem gaps_shut {w : List Char} (hw : ∀ c ∈ w, isBlank c = true) : ∀ (k 
           by_cases hb : (GoogleSql.Lex.quoted n cs).1 = .broken
           · exact .inr hb
           · exact .inl (GoogleSql.Lex.quoted_kind hb)
-        rcases this 0 (c :: (r ++ ['\n'])) with h | h <;> simp [Piece.isGap, h] at hfirst
+        rcases this 0 (c :: (r ++ w₀)) with h | h <;> simp [Piece.isGap, h] at hfirst
       · split at hfirst
         · split at hfirst <;> simp [Piece.isGap] at hfirst
         · simp [Piece.isGap] at hfirst
 
-/-- The piece that ends with a line break is white space or a comment. -/
-theorem last_gap {cs : List Char} {p : Piece} (hp : p ∈ lex cs) (ho : p.kind ≠ .broken) (h : p.chars.getLast? = some '\n') : p.isGap = true := by
+theorem blank_code {d : Char} (h : isBlank d = true) : isNameChar d = false ∧ d ∉ ['\'', '"', '`'] := by
+  have : ∀ c ∈ GoogleSql.Lex.blanks, isNameChar c = false ∧ c ∉ ['\'', '"', '`'] := by decide
+  exact this d (by simpa [isBlank] using h)
+
+/-- The piece that ends with white space is white space or a comment. -/
+theorem last_gap {cs : List Char} {p : Piece} {d : Char} (hd : isBlank d = true) (hp : p ∈ lex cs) (ho : p.kind ≠ .broken) (h : p.chars.getLast? = some d) : p.isGap = true := by
+  obtain ⟨h1, h2⟩ := blank_code hd
+  simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at h2
   obtain ⟨rest, hr⟩ := GoogleSql.Lex.Cut.reads (GoogleSql.Lex.lex_cut cs) p hp
   obtain ⟨k, xs⟩ := p
   cases k with
   | blank | comment => rfl
   | broken => exact absurd rfl ho
-  | word => exact absurd (hr.2.1 '\n' (List.mem_of_getLast? h)) (by decide)
+  | word => have := hr.2.1 d (List.mem_of_getLast? h); rw [h1] at this; cases this
   | text =>
     obtain ⟨before, mark, body, e, _, hm⟩ := hr
     simp only at e h; subst e
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with rfl | rfl | rfl | rfl <;> rw [List.getLast?_append] at h <;> simp at h
+    rcases hm with rfl | rfl | rfl | rfl <;> rw [List.getLast?_append] at h <;> simp at h <;> first | exact absurd h.symm h2.1 | exact absurd h.symm h2.2.1 | exact absurd h.symm h2.2.2
   | name =>
     obtain ⟨body, e⟩ := hr
     simp only at e h; subst e
-    rw [List.getLast?_append] at h; simp at h
+    rw [List.getLast?_append] at h; simp at h; exact absurd h.symm h2.2.2
   | sign =>
     obtain ⟨c, e, hb, _⟩ := hr
     simp only at e h; subst e
-    simp at h; subst h; exact absurd hb (by decide)
+    simp at h; subst h; rw [hd] at hb; cases hb
 
 /-- No piece is empty. -/
 theorem piece_written {cs : List Char} {q : Piece} (hq : q ∈ lex cs) (hk : q.kind ≠ .broken) : q.chars ≠ [] := by
@@ -226,7 +250,7 @@ theorem sealed_line {cs : List Char} (h : isOpen (lex (cs ++ ['\n'])) = false) :
       rw [isOpen, List.any_eq_false] at h
       exact h p (List.mem_of_getLast? hp) (by simp [hk])
     exact ⟨hk, by rw [last_char hp hk]; simp⟩
-  refine ⟨?_, fun p hp => last_gap (List.mem_of_getLast? hp) (key p hp).1 (key p hp).2⟩
+  refine ⟨?_, fun p hp => last_gap (d := '\n') (by decide) (List.mem_of_getLast? hp) (key p hp).1 (key p hp).2⟩
   simp only [isSealed, h, Bool.not_false, Bool.true_and]
   cases hp : (lex (cs ++ ['\n'])).getLast? with
   | none => rfl
@@ -261,40 +285,37 @@ theorem behind_unique {a b : List Piece} (ha : ∀ p, a.getLast? = some p → p.
 行末までの注釈で終わり、改行の無い文字列でもよい。
 
 変数:
-* `t` — 改行を続ければ閉じる文字列。例: `select 1 -- x` は、`select 1` と ` -- x` に分かれる -/
-theorem shut {t : List Char} (h : isOpen (lex (t ++ ['\n'])) = false) : ∃ c g, t = c ++ g ∧ isSealed (lex c) = true ∧ (∀ p, (lex c).getLast? = some p → p.isGap = false) ∧
+* `t` — 閉じる文字列。例: `select 1 -- x` は、`select 1` と ` -- x` に分かれる
+* `w₀` — 続けると閉じる空白。無くてもよい。例: 改行 -/
+theorem shut_tail {t w₀ : List Char} (h₀ : ∀ c ∈ w₀, isBlank c = true) (h : isOpen (lex (t ++ w₀)) = false) : ∃ c g, t = c ++ g ∧ isSealed (lex c) = true ∧ (∀ p, (lex c).getLast? = some p → p.isGap = false) ∧
     ∀ w, (∀ x ∈ w, isBlank x = true) → lex (t ++ w) = lex c ++ lex (g ++ w) ∧ Gaps (lex (g ++ w)) := by
-  obtain ⟨h1, h2, h3⟩ := behind_eq (lex (t ++ ['\n']))
-  generalize (behind (lex (t ++ ['\n']))).1 = a at h1 h3
-  generalize (behind (lex (t ++ ['\n']))).2 = b at h1 h2
+  obtain ⟨h1, h2, h3⟩ := behind_eq (lex (t ++ w₀))
+  generalize (behind (lex (t ++ w₀))).1 = a at h1 h3
+  generalize (behind (lex (t ++ w₀))).2 = b at h1 h2
   have ho : isOpen a = false := by rw [← h1] at h; simp only [isOpen, List.any_append, Bool.or_eq_false_iff] at h ⊢; exact h.1
-  have ht : a.flatMap (·.chars) ++ b.flatMap (·.chars) = t ++ ['\n'] := by rw [← List.flatMap_append, h1, GoogleSql.Lex.lex_text]
-  have hb : b.flatMap (·.chars) ≠ [] := by
-    intro hb
-    rw [hb, List.append_nil] at ht
-    rcases List.eq_nil_or_concat a with rfl | ⟨a', p, rfl⟩
-    · simp at ht
-    · rw [List.concat_eq_append] at ht h1 h3 ho
-      have hp : p ∈ lex (t ++ ['\n']) := by rw [← h1]; simp
-      have hk : p.kind ≠ .broken := fun hk => by simp [isOpen, List.any_append, hk] at ho
-      have hl : p.chars.getLast? = some '\n' := by
-        have := congrArg List.getLast? ht
-        simp only [List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.getLast?_append, List.getLast?_singleton, Option.some_or] at this
-        cases hq : p.chars.getLast? with
-        | some c => rw [hq] at this; simpa using this
-        | none => exact absurd (by simpa using hq) (piece_written hp hk)
-      have := h3 p (by simp)
-      rw [last_gap hp hk hl] at this; cases this
-  obtain ⟨g, hg⟩ : ∃ g, b.flatMap (·.chars) = g ++ ['\n'] := by
-    rcases List.eq_nil_or_concat (b.flatMap (·.chars)) with e | ⟨g, x, e⟩
-    · exact absurd e hb
-    · rw [List.concat_eq_append] at e
-      rw [e, ← List.append_assoc] at ht
-      obtain ⟨-, hx⟩ := List.append_inj' ht rfl
-      exact ⟨g, by rw [e, hx]⟩
-  rw [hg, ← List.append_assoc] at ht
-  have ht := (List.append_cancel_right ht).symm
-  have hl : lex (a.flatMap (·.chars) ++ (g ++ ['\n'])) = a ++ b := by rw [h1, ht, List.append_assoc]
+  have ht : a.flatMap (·.chars) ++ b.flatMap (·.chars) = t ++ w₀ := by rw [← List.flatMap_append, h1, GoogleSql.Lex.lex_text]
+  obtain ⟨g, hg, ht⟩ : ∃ g, b.flatMap (·.chars) = g ++ w₀ ∧ t = a.flatMap (·.chars) ++ g := by
+    rcases List.append_eq_append_iff.1 ht with ⟨g, e1, e2⟩ | ⟨x, e1, e2⟩
+    · exact ⟨g, e2, e1⟩
+    · rcases List.eq_nil_or_concat x with rfl | ⟨x', d, rfl⟩
+      · exact ⟨[], by simpa using e2.symm, by simpa using e1.symm⟩
+      · exfalso
+        rw [List.concat_eq_append] at e1 e2
+        have hd : isBlank d = true := h₀ d (by rw [e2]; simp)
+        rcases List.eq_nil_or_concat a with rfl | ⟨a', p, rfl⟩
+        · simp at e1
+        · rw [List.concat_eq_append] at e1 h1 h3 ho
+          have hp : p ∈ lex (t ++ w₀) := by rw [← h1]; simp
+          have hk : p.kind ≠ .broken := fun hk => by simp [isOpen, List.any_append, hk] at ho
+          have hl : p.chars.getLast? = some d := by
+            have := congrArg List.getLast? e1
+            simp only [List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.getLast?_append, List.getLast?_singleton, Option.some_or] at this
+            cases hq : p.chars.getLast? with
+            | some c => rw [hq] at this; simpa using this
+            | none => exact absurd (by simpa using hq) (piece_written hp hk)
+          have := h3 p (by simp)
+          rw [last_gap hd hp hk hl] at this; cases this
+  have hl : lex (a.flatMap (·.chars) ++ (g ++ w₀)) = a ++ b := by rw [h1, ht, List.append_assoc]
   obtain ⟨e1, e2⟩ := GoogleSql.Lex.lex_parted hl rfl ho
   have hs : isSealed (lex (a.flatMap (·.chars))) = true := by
     rw [e1]
@@ -302,12 +323,34 @@ theorem shut {t : List Char} (h : isOpen (lex (t ++ ['\n'])) = false) : ∃ c g,
     cases hq : a.getLast? with
     | none => rfl
     | some p => have := h3 p hq; simp only [Piece.isGap, Bool.or_eq_false_iff] at this; simp [bne, this.2]
-  refine ⟨_, g, ht, hs, by rw [e1]; exact h3, fun w hw => ⟨?_, gaps_shut hw g.length (Nat.le_refl _) (by rw [e2]; exact h2)⟩⟩
+  refine ⟨_, g, ht, hs, by rw [e1]; exact h3, fun w hw => ⟨?_, gaps_shut h₀ hw g.length (Nat.le_refl _) (by rw [e2]; exact h2)⟩⟩
   rw [ht, List.append_assoc]
   cases g with
   | nil => exact GoogleSql.Lex.lex_append _ (Nat.le_refl _) hs fun p d _ hd => endsBefore_blank p (hw d (List.mem_of_mem_head? (by simpa using hd)))
   | cons x g =>
-    have := GoogleSql.Lex.lex_swap (x := x :: g ++ ['\n']) (y := x :: g ++ w) rfl hl rfl ho
+    have := GoogleSql.Lex.lex_swap (x := x :: g ++ w₀) (y := x :: g ++ w) rfl hl rfl ho
     rw [this, e1]
+
+theorem gaps_open {ps : List Piece} (h : Gaps ps) : isOpen ps = false := by
+  rw [isOpen, List.any_eq_false]
+  intro p hp hk
+  have := h p hp
+  simp only [beq_iff_eq] at hk
+  simp [Piece.isGap, hk] at this
+
+/-- 題名: 引用符と注釈が閉じているかどうかは、文字列の終わりの空白を、ほかの空白に取り替えても、変わらない
+
+変数:
+* `t` — 文字列。例: `select 1 -- x`
+* `w₀`、`w` — 取り替える前と後の空白。無くてもよい。例: 無しと、改行 -/
+theorem shut_open {t w₀ w : List Char} (h₀ : ∀ c ∈ w₀, isBlank c = true) (hw : ∀ c ∈ w, isBlank c = true) (h : isOpen (lex (t ++ w₀)) = false) : isOpen (lex (t ++ w)) = false := by
+  obtain ⟨c, g, -, hs, -, h4⟩ := shut_tail h₀ h
+  obtain ⟨h5, h6⟩ := h4 w hw
+  have e2 := gaps_open h6
+  simp only [isSealed, Bool.and_eq_true, Bool.not_eq_true'] at hs
+  have e3 := hs.1
+  rw [h5]
+  unfold isOpen at e2 e3 ⊢
+  rw [List.any_append, e2, e3]; rfl
 
 end Flowtract.Whole

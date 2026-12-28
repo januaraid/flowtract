@@ -8,7 +8,7 @@ import Flowtract.Whole.Shut
 `Cli.Job.statements` gives the texts one by one. `Cli.joined` is what the tool makes of them (`cli/api/utils/query_transforms.ts`, QT): it takes white space off both ends, leaves out what is empty, writes a `;` directly behind the last word of a text that has none, before
 the comments that follow, and joins with line breaks. The last text with words gets no `;`. Flowtract writes the `;` on a line of its own, behind the comments (`Adapter.scriptText`). `joined_same`: both are the same script.
 
-**Trusted, and not said here**: where the tool sees the end of the last word (`stripCommentsAndQuotedContent`, QT 13-59) is where `Lex.lex` sees it, for texts whose quotations and comments are closed.
+**Trusted, and not said here**: where the tool sees the end of the last word (`stripCommentsAndQuotedContent`, QT 13-59) is where `Lex.lex` sees it, for texts whose quotations and comments are closed (`TrustBoundary.lean`). That the texts of the author are `Closed` follows from what the reader refuses: `closed_text`, `around_closed` (`Whole/SentScript.lean`).
 -/
 
 namespace Flowtract.Whole.Cli
@@ -56,13 +56,6 @@ theorem apart_gaps : ∀ {ps : List Piece} (last : Option Piece) (gap : Bool), G
     rw [apart, ite_eq_left (h p (by simp))]
     exact apart_gaps last true fun q hq => h q (by simp [hq])
 
-theorem gaps_open {ps : List Piece} (h : Gaps ps) : isOpen ps = false := by
-  rw [isOpen, List.any_eq_false]
-  intro p hp hk
-  have := h p hp
-  simp only [beq_iff_eq] at hk
-  simp [Piece.isGap, hk] at this
-
 /-- 意味: 文字列 `t` の、最後の語までが `c`、その後が `g` であること。 -/
 structure Cut (t c g : String) : Prop where
   eq : t.toList = c.toList ++ g.toList
@@ -71,7 +64,7 @@ structure Cut (t c g : String) : Prop where
   behind : ∀ w, (∀ x ∈ w, isBlank x = true) → lex (t.toList ++ w) = lex c.toList ++ lex (g.toList ++ w) ∧ Gaps (lex (g.toList ++ w))
 
 theorem cut_some {t : String} (h : isOpen (lex (t.toList ++ ['\n'])) = false) : ∃ c g, Cut t c g := by
-  obtain ⟨c, g, h1, h2, h3, h4⟩ := Whole.shut h
+  obtain ⟨c, g, h1, h2, h3, h4⟩ := shut_tail (by decide) h
   exact ⟨String.ofList c, String.ofList g, by simpa using h1, by simpa [Whole] using h2, by simpa using h3, by simpa using h4⟩
 
 variable {t c g : String}

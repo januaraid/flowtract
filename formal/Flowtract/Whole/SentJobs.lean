@@ -8,8 +8,8 @@ order, and with the statement of the tool between them.
 
 **What differs is named in the theorems**: the drop of an object of another kind (`dropping`; what it does: `Whole/SentJob.lean`), the block for a missing dataset (`home?`; the same file), and the name of the staging table.
 **The other actions**: `operation_jobs`, `assertion_jobs`. **Which run it is**: `run_of`.
-**How the texts of one job are put together**: `joined_same` (`Whole/SentJoined.lean`).
-**Not compared**: a view, which is written as a table for the analyzer, and an update that compares the columns first.
+**How the texts of one job are put together**: `joined_same` (`Whole/SentJoined.lean`), and for the jobs of this file `script_of` and `operation_script` (`Whole/SentScript.lean`).
+**Compared elsewhere**: an update that compares the columns first (`compared_jobs`, `Whole/SentCompared.lean`). **Not compared**: a view, which is written as a table for the analyzer.
 -/
 
 namespace Flowtract.Whole.Cli
@@ -211,6 +211,28 @@ theorem run_of {t : Json} (hk : kindOf t = .incremental) (asked : Asked) (found 
 
 /-! ## An operation -/
 
+/-- An operation that is not refused has no program: `jitCode` is no key of an operation, and the mode is refused. -/
+theorem operation_compiled {a : Json} (h : (Adapter.Dataform.operationNode a).declaredUnsupported = []) : ¬ Programmed a := by
+  have h : (Adapter.classify Adapter.Dataform.operationFields "" a ++ Adapter.Dataform.nestedUnsupported a ++ _ ++ _ ++ _ ++ _) = [] := h
+  simp only [List.append_eq_nil_iff, Adapter.Dataform.nestedUnsupported] at h
+  have mem : ∀ {o : Json} {k v}, o.get? k = some v → (k, v) ∈ o.fields := fun {o k v} e => by
+    obtain ⟨a, b, e, -⟩ := List.lookup_eq_some_iff.1 e
+    rw [e]; simp
+  rintro (e | e)
+  · obtain ⟨v, e⟩ := Option.isSome_iff_exists.1 e
+    obtain ⟨f, hf, -⟩ := Adapter.classify_nil _ _ _ h.1.1.1.1.1 _ _ (mem e)
+    cases hf
+  · obtain ⟨o, e1, e2⟩ := Option.bind_eq_some_iff.1 e
+    obtain ⟨v, e3, e4⟩ := Option.bind_eq_some_iff.1 e2
+    obtain rfl : v = .str "ACTION_COMPILATION_MODE_JIT" := by cases v <;> simp_all [Json.str?]
+    have h1 := h.1.1.1.1.2.1.1.1.1.2
+    simp only [Adapter.classifyAt, e1, Adapter.classifyObject] at h1
+    split at h1
+    · obtain ⟨f, hf, hd⟩ := Adapter.classify_nil _ _ _ (List.append_eq_nil_iff.1 h1).1 _ _ (mem e3)
+      cases hf
+      exact absurd (hd _ rfl) (by decide)
+    · cases h1
+
 /-- 題名: 操作では、変換の元になるジョブ（`RawNode.jobs`）と、ツールの送るジョブは、どちらも、空でない `queries` の文字列を、書かれた順に、1 文字も違わずに持つ 1 つのジョブで、文が無ければ、どちらも何も送らない
 
 ツールは、前にあるものを消さない。データセットが無いときのブロックは、出力を宣言した操作にだけ付く。
@@ -226,7 +248,7 @@ theorem operation_jobs {a : Json} (hd : flag a "disabled" = false) (h : (Adapter
   have hodd : Adapter.Dataform.oddTexts a ["queries"] = [] := by
     have h1 : _ ++ Adapter.Dataform.oddTexts a ["queries"] = [] := h
     exact (List.append_eq_nil_iff.1 h1).2
-  have hb : ∀ s ∈ texts a "queries", empty s = blankText s := fun s hs => blank_same (Adapter.Dataform.odd_free hodd (List.mem_singleton.2 rfl) hs)
+  have hb : ∀ s ∈ texts a "queries", empty s = blankText s := fun s hs => blank_same (Adapter.Dataform.odd_free hodd (List.mem_singleton.2 rfl) hs).1
   constructor
   · have hr : (Adapter.Dataform.operationNode a).runs.on path = if (sent (texts a "queries")).map (Piece.sql .operation) = [] then [] else [(sent (texts a "queries")).map (Piece.sql .operation)] := by
       have : (Adapter.Dataform.operationNode a).runs.on path = if ((sent (texts a "queries")).map (Piece.sql .operation)).isEmpty then [] else [(sent (texts a "queries")).map (Piece.sql .operation)] := by cases path <;> rfl
@@ -254,7 +276,7 @@ theorem operation_jobs {a : Json} (hd : flag a "disabled" = false) (h : (Adapter
       rw [ite_eq_right (by simp), List.flatMap_singleton, hf]
       simp [this]
   · unfold ofOperation job
-    rw [ite_eq_right (by simp [hd])]
+    rw [ite_eq_right (by simp [hd]), ite_eq_right (operation_compiled h)]
     simp only [List.nil_append, List.append_nil]
     have : (texts a "queries").filter (!empty ·) = sent (texts a "queries") := List.filter_congr fun s hs => by simp [hb s hs]
     rw [this]
@@ -265,7 +287,7 @@ theorem operation_jobs {a : Json} (hd : flag a "disabled" = false) (h : (Adapter
 /-- 題名: アサーションでは、Flowtract は何も書かず、ツールは、アサーションの名前のビューを作る文と、その行を数える文だけを、別々のジョブで送る
 
 問い合わせが 1 つの文なら、ツールの送るもののうち、テーブルか列を変える文は、アサーション自身の名前を書く文だけであり、Flowtract は、アサーションを、実行の順序としてだけ使う。問い合わせの中に `;` があれば、その後は別の文で、
-ほかのテーブルを変えうる。そのような問い合わせは、操作の文と同じように、書くものを調べる（`Adapter.Dataform.several_searched`）。
+ほかのテーブルを変えうる。そのような問い合わせは、操作の文と同じように、書くものを調べる（`Adapter.Dataform.several_searched`）。実行のときにプログラムが文を作るアサーションは、述べない。読み取りは、書くものの分からない要素として挙げる（`Adapter.Dataform.writers`）。
 
 変数:
 * `a` — `assertions` の要素
@@ -273,11 +295,11 @@ theorem operation_jobs {a : Json} (hd : flag a "disabled" = false) (h : (Adapter
 * `dest` — 対象の名前と列
 * `path` — 実行の種類
 * `name` — 引用符で囲んだ、アサーションの名前 -/
-theorem assertion_jobs {a : Json} {name : String} (hd : flag a "disabled" = false) (hn : target? a = some name) (missing : Bool) (dest : Adapter.Destination) (path : RunPath) :
+theorem assertion_jobs {a : Json} {name : String} (hd : flag a "disabled" = false) (hp : ¬ Programmed a) (hn : target? a = some name) (missing : Bool) (dest : Adapter.Destination) (path : RunPath) :
     (Adapter.Dataform.assertionNode a).mainJobs dest path = none ∧
       ofAssertion a missing = .jobs [⟨if missing then home? a else none, ["\n      create or replace view " ++ name ++ " as " ++ text a "query"]⟩, ⟨none, ["select sum(1) as row_count from " ++ name]⟩] := by
   constructor
   · cases path <;> rfl
-  · unfold ofAssertion; rw [ite_eq_right (by simp [hd]), hn]
+  · unfold ofAssertion; rw [ite_eq_right (by simp [hd]), ite_eq_right hp, hn]
 
 end Flowtract.Whole.Cli

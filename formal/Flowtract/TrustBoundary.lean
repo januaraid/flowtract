@@ -529,6 +529,8 @@ External obligations (not established by Lean):
     the target was missing when the run began, the tool sends the first job that writes there as `create schema if not exists ...; begin ... end;`, and, where that job fails,
     the next one that waited for it in the same way; Flowtract writes no such block. Trusted is that BigQuery takes this text to mean the statement that makes the dataset and then the script in a block, and
     that making a dataset changes no table; what such a job does is `Whole.wrapped_ends` and `Whole.wrapped_can`;
+  - how the Dataform CLI joins the texts of a job (`Whole.Cli.joined`, `joined_same`, `script_of`): it writes a `;` behind the last word of a text, before the comments that follow. Trusted is that the tool, which looks for
+    quotations and comments in its own way (`stripCommentsAndQuotedContent`), sees the end of the last word where the words of Flowtract see it (`GoogleSql.Lex.lex`). The reader refuses a text of the author whose quotation or comment is not closed;
   - the words of the Dataform CLI and those that Flowtract writes in their place (`Whole.Cli.spellings`; the theorems `creation_agrees` and `update_agrees` say that nothing else differs).
     Trusted is that BigQuery reads both alike, where the texts of the author beside them are closed. The 15 pairs, the tool first, a line break written as \n and a tab as \t:
     "OPTIONS(" and "options ("; ")as " and ") as "; "=" and " = " between an option and its value; "," and ", " between options; ", " and "," between columns, where the tool compares them first; "\t\ninsert into " and "insert into ";

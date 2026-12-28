@@ -637,11 +637,22 @@ refused and it need not be said which characters `trim` knows.
 意味: 空白だけの文字列ではないが、目に見える ASCII の文字を 1 つも含まない文字列。例: U+00A0 だけのもの。 -/
 def oddBlank (s : String) : Bool := !blankText s && s.toList.all fun c => c.toNat ≤ 0x20 || 0x7f ≤ c.toNat
 
-/-- 意味: `keys` に書かれた SQL のうち、`oddBlank` のもの。 -/
-def oddTexts (o : Json) (keys : List String) : List (String × String) :=
-  keys.flatMap fun k => ((textsOf o k).filter oddBlank).map fun s => ("SQL without any visible ASCII character, which the tool may leave out: " ++ k, Json.quote s)
+/-- JavaScript's `trim` takes these characters off the ends of a text, and GoogleSQL does not count them as white space (U+1680, U+2028, U+2029, U+FEFF).
 
-theorem odd_free {o : Json} {keys : List String} (h : oddTexts o keys = []) {k s : String} (hk : k ∈ keys) (hs : s ∈ textsOf o k) : oddBlank s = false := by
+意味: ツールは空白として除くが、GoogleSQL の空白ではない文字。 -/
+def oddEdge (c : Char) : Bool := [0x1680, 0x2028, 0x2029, 0xfeff].contains c.toNat
+
+/-- 意味: 文字列の初めか終わりの空白の並びの中に、`oddEdge` の文字があること。例: 先頭に U+FEFF（バイト順マーク）のあるもの。 -/
+def oddEnds (s : String) : Bool :=
+  let edge := fun c => GoogleSql.Lex.isBlank c || oddEdge c
+  (s.toList.takeWhile edge).any oddEdge || (s.toList.reverse.takeWhile edge).any oddEdge
+
+/-- 意味: `keys` に書かれた SQL のうち、`oddBlank` か `oddEnds` のもの。 -/
+def oddTexts (o : Json) (keys : List String) : List (String × String) :=
+  keys.flatMap fun k => ((textsOf o k).filter fun s => oddBlank s || oddEnds s).map fun s =>
+    ((if oddBlank s then "SQL without any visible ASCII character, which the tool may leave out: " else "SQL that begins or ends with a character the tool takes away and GoogleSQL does not count as white space: ") ++ k, Json.quote s)
+
+theorem odd_free {o : Json} {keys : List String} (h : oddTexts o keys = []) {k s : String} (hk : k ∈ keys) (hs : s ∈ textsOf o k) : oddBlank s = false ∧ oddEnds s = false := by
   unfold oddTexts at h
   have h1 := List.map_eq_nil_iff.1 (List.flatMap_eq_nil_iff.1 h k hk)
   simpa using List.filter_eq_nil_iff.1 h1 s hs

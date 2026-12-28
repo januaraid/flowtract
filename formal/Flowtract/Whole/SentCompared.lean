@@ -10,7 +10,8 @@ With `onSchemaChange` other than IGNORE Dataform compares the columns of the tab
 spellings, the name of the staging table and the order of the columns (`compared_agrees`, `compared_jobs`).
 
 **Where the rest stands.** That the names are the same is what the product checks, at the place where the tool looks: before the staging table is made, behind the statements of the author that stand before the update (`Script.keepsColumns`, `Translate.namedAt`). `Translate.Script.Ends.compared` proves it of
-every script that was read; a script in which a condition decides about the columns, or in which the table is not there at this place, is refused. The premise on the existing table carries it to the warehouse. The lists of the columns come in no stated order: `compared_sets`. The extra table changes nothing for
+a script for which `Script.Ends` holds, as it does for the update script of every node of a delivered translation (`Translate.step_update_start`). It is used by no other theorem. Its hypotheses: the target is a table with a name of several parts and no saved copy (`nameParts?`, `NoSaved`), and what the job does before it makes
+the staging table leaves the columns of the target as they are (`hi`). A script in which a condition decides about the columns, or in which the table is not there at this place, is refused. The premise on the existing table carries it to the warehouse. The lists of the columns come in no stated order: `compared_sets`. The extra table changes nothing for
 later statements that do not name it: `beside_name`. Another name for the staging table: `staging_name`. Another order of the columns: `insert_order`, `merge_order`.
 
 **Outside**: that `INFORMATION_SCHEMA.COLUMNS` lists the columns of a table, and that `EXECUTE IMMEDIATE` runs the text it computes. The names and conditions stand in that text in quotation marks: without a carriage return they come out as they were
