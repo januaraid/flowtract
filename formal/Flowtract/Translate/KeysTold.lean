@@ -99,7 +99,7 @@ theorem referred_asked {done : List Done} (h : keyFault? done = none) {d : Done}
 * `e` — 指すテーブルを作るノード
 * `d` — 両方のテーブルを読むノード -/
 theorem outsideKeys_read {done : List Done} (h : keyFault? done = none) {x} (hx : x ∈ outsideKeys done) (ho : OnlyOutside done x.2.1) (hc : keyCovered done x.2.1 x.2.2 = false) {r} (hr : x.2.2.refers = some r)
-    {e : Done} (he : e ∈ done) (hm : e.makes r.1 = true) {d : Done} (hd : d ∈ done) (h1 : x.2.1 ∈ d.touchable done) (h2 : r.1 ∈ d.touchable done) : (x.2.1, x.2.2) ∈ d.firstKeys := by
+    {e : Done} (he : e ∈ done) (hm : e.makes r.1 = true) {d : Done} (hd : d ∈ done) (h1 : x.2.1 ∈ d.touchable done) (h2 : r.1 ∈ d.touchable done) : d.asksFirst x.2.1 x.2.2 = true := by
   obtain ⟨entry, t, k⟩ := x
   have h3 := List.findSome?_eq_none_iff.1 (outside_or h).1 _ hx
   dsimp only at h3 hc hr ho h1 ⊢
@@ -244,7 +244,7 @@ theorem step_keys_told {sha : ByteArray → String} {i : StepInput} {format : Cl
       (∀ x ∈ strayKeys false done, OnlyOutside done x.2.2.1 ∧ ∀ r, x.2.2.2.refers = some r → ∀ e ∈ done, e.makes r.1 = false) ∧
       (∀ x ∈ outsideKeys done, ∀ e ∈ done, e.makes x.2.1 = true → e.raw.external = none → ∀ e' ∈ done, e'.makes x.2.1 = true → e'.asks x.2.1 x.2.2 = true ∨ e'.barsKey x.2.1 x.2.2 = true) ∧
       (∀ x ∈ outsideKeys done, OnlyOutside done x.2.1 → keyCovered done x.2.1 x.2.2 = false → ∀ r, x.2.2.refers = some r → ∀ e ∈ done, e.makes r.1 = true →
-        ∀ e' ∈ done, x.2.1 ∈ e'.touchable done → r.1 ∈ e'.touchable done → (x.2.1, x.2.2) ∈ e'.firstKeys) ∧
+        ∀ e' ∈ done, x.2.1 ∈ e'.touchable done → r.1 ∈ e'.touchable done → e'.asksFirst x.2.1 x.2.2 = true) ∧
       (∀ e ∈ done, ∀ x ∈ e.refersTo, keyKept done x.2.1 = true ∨ primaryAsked done x.2.1 x.2.2 = true ∨ OnlyOutside done x.2.1) ∧
       (∀ e ∈ done, ∀ t k, e.asks t k = true → Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw ∧
         KeptAtEnd (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env e.tables e.raw) (aroundTables e.raw e.tables) e.raw t k) ∧

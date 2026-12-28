@@ -1202,7 +1202,7 @@ theorem step_models_told {format : Cli.Format} {toFile : Bool} {d : Delivered} (
 * `raw` — 読み取ったノードのうち、依存閉包にあるもの -/
 theorem step_entries {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ raw ∈ rep.reading.extraction.content.nodes, raw.name ∈ d.nodes.map (·.name) →
-      Adapter.EntrySettled { operation := Cli.Operation.read.name, options := readOptions i.read.options, artifacts := i.read.artifacts } raw := by
+      Adapter.EntrySettled i.readInput raw := by
   obtain ⟨hd, rep, hr, -, -, hu⟩ := step_closure h
   obtain ⟨inv, rep', -, -, hr', hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hd)
   cases hr.symm.trans hr'
@@ -1211,7 +1211,7 @@ theorem step_entries {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : 
 /-- **A node that finds what it wrote beside its own table is the only entry of the artifact in which such a statement is found.** All entries were
 looked at: those outside the closure, Python models, custom materializations and the hooks of the project included.
 
-題名: 渡された変換で、ノードが自分の書いたほかのテーブルの内容を後の文で読むなら、成果物のほかのどの要素の SQL の文字列にも、そのテーブルの名前は、読まれるだけの所にしか無い。ノードとほかの要素の CREATE OR REPLACE TABLE は、同じ分割とクラスタ化の句を書く。成果物から実行するもののすべては分からない要素の名前は、ノードに挙がっている
+題名: 渡された変換で、ノードが自分の書いたほかのテーブルの内容を後の文で読むなら、成果物のほかのどの要素の SQL の文字列にも、どの要素の作る手続きの本体にも、そのテーブルの名前は、読まれるだけの所にしか無い。ノードと、ほかの要素か手続きの CREATE OR REPLACE TABLE は、同じ分割とクラスタ化の句を書く。成果物から実行するもののすべては分からない要素の名前は、ノードに挙がっている
 
 ほかの要素も書くテーブルでは、ノードは、書いた内容を後の文で読まない。読むたびに、宣言した列を持つ任意の行が在るとする（`Tree.onCopies`）。
 
@@ -1233,8 +1233,8 @@ looked at: those outside the closure, Python models, custom materializations and
 * `x` — 成果物の要素の 1 つ -/
 theorem step_alone {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ n ∈ d.nodes, ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∀ w ∈ raw.beside,
-      (relies n.name n.source w = true → ∀ x ∈ rep.reading.writers, x.name ≠ raw.origin → x.writes w = false) ∧
-      (∀ x ∈ rep.reading.writers, x.name = raw.origin → ∀ y ∈ rep.reading.writers, y.name ≠ raw.origin → ∀ l ∈ x.layouts w, ∀ l' ∈ y.layouts w, l = l') ∧
+      (relies n.name n.source w = true → ∀ x ∈ rep.reading.writers, (x.name ≠ raw.origin → x.writes w = false) ∧ x.called.writes w = false) ∧
+      (∀ x ∈ rep.reading.writers, x.name = raw.origin → ∀ y ∈ Adapter.OtherTexts rep.reading.writers raw.origin, ∀ l ∈ x.layouts w, ∀ l' ∈ y.layouts w, l = l') ∧
       ∀ x ∈ rep.reading.writers, x.name ≠ raw.origin → x.unclear = true → x.name ∈ raw.unseen := by
   obtain ⟨hd, rep, hr, -, -, -⟩ := step_closure h
   obtain ⟨inv, rep', -, -, hr', hrec, -⟩ := Adapter.read_delivered _ ((Adapter.read_exit_zero_iff _).2 hd)
@@ -1448,7 +1448,7 @@ dbt では `Adapter.Dbt.TextsAlone` と `Adapter.Dbt.FunctionTextsAlone` が述�
 * `raw` — 読み取ったノードのうち、依存閉包にあるもの -/
 theorem step_texts {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ raw ∈ rep.reading.extraction.content.nodes, raw.name ∈ d.nodes.map (·.name) →
-      Adapter.TextsSettled { operation := Cli.Operation.read.name, options := readOptions i.read.options, artifacts := i.read.artifacts } raw := by
+      Adapter.TextsSettled i.readInput raw := by
   obtain ⟨rep, hr, hs⟩ := step_entries h
   exact ⟨rep, hr, fun raw hraw hn => Adapter.settled_texts (hs raw hraw hn)⟩
 

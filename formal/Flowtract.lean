@@ -53,6 +53,8 @@ import Flowtract.Words.Parts.Addresses
 import Flowtract.Words.Parts.Aggregates
 import Flowtract.Words.Parts.Bodies
 import Flowtract.Words.Parts.Cases
+import Flowtract.Words.Parts.Order
+import Flowtract.Words.Parts.Halted
 import Flowtract.Words.Parts.Followed
 import Flowtract.Words.Parts.OwnName
 import Flowtract.Words.Parts.Whole
@@ -69,6 +71,7 @@ import Flowtract.Words.Parts.Meta
 import Flowtract.Words.Parts.Clocks
 import Flowtract.Words.Parts.Rights
 import Flowtract.Words.Parts.Sound
+import Flowtract.Words.Parts.Sizes
 import Flowtract.Words.Parts.Liftc
 import Flowtract.Words.Parts.Copied
 import Flowtract.Words.Parts.Start
@@ -95,6 +98,7 @@ import Flowtract.Words.Parts.Rand
 import Flowtract.Words.Parts.TreeParts
 import Flowtract.Words.Parts.Liftb
 import Flowtract.Words.Parts.WindowsJson
+import Flowtract.Words.Parts.Assess
 import Flowtract.Describe
 import Flowtract.Describe.Ja
 import Flowtract.Describe.Doc
@@ -135,9 +139,13 @@ import Flowtract.GoogleSql.Core.Settled
 import Flowtract.GoogleSql.Core.Checked
 import Flowtract.GoogleSql.Core.OneRow
 import Flowtract.GoogleSql.Core.Several
+import Flowtract.GoogleSql.Core.Ended
 import Flowtract.GoogleSql.Core.AggRows
 import Flowtract.GoogleSql.Core.Nodes
+import Flowtract.GoogleSql.Core.Ntile
+import Flowtract.GoogleSql.Core.Freedom
 import Flowtract.GoogleSql.Core.Keeps
+import Flowtract.GoogleSql.Core.Drawn
 import Flowtract.GoogleSql.Core.Merge.Newest
 import Flowtract.GoogleSql.Core.Merge.Asserts
 import Flowtract.GoogleSql.Core.Merge.UniqueFixed
@@ -166,6 +174,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceWorked
 import Flowtract.GoogleSql.Tree.Script.ReferenceDeleted
 import Flowtract.GoogleSql.Tree.Script.ReferenceFit
 import Flowtract.GoogleSql.Tree.Script.ReferenceWorkedForms
+import Flowtract.Translate.OwnForms
 import Flowtract.GoogleSql.Tree.Script.ReferenceQuery
 import Flowtract.GoogleSql.Tree.Script.ReferenceTime
 import Flowtract.GoogleSql.Tree.Script.ReferenceWhole
@@ -173,10 +182,18 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceClock
 import Flowtract.Translate.ReferenceNodes
 import Flowtract.Translate.ReferenceSaid
 import Flowtract.Translate.ReferenceLive
+import Flowtract.Translate.Said.Functions
+import Flowtract.Translate.Said.Makes
+import Flowtract.Translate.Said.Texts
+import Flowtract.Translate.Said.Outside
+import Flowtract.GoogleSql.Tree.Script.Said.Calls
+import Flowtract.GoogleSql.Tree.Script.Said.Settled
 import Flowtract.GoogleSql.Tree.Script.Said.Blocks
 import Flowtract.GoogleSql.Tree.Script.Said.Fields
 import Flowtract.GoogleSql.Tree.Script.Said.Checks
 import Flowtract.GoogleSql.Tree.Script.Said.Loops
+import Flowtract.GoogleSql.Tree.Script.Said.Returns
+import Flowtract.GoogleSql.Tree.Script.ReferenceOnward
 import Flowtract.Translate.Said.Transaction
 import Flowtract.Translate.ViewsApart
 import Flowtract.GoogleSql.Tree.Script.ReferenceViews
@@ -306,6 +323,7 @@ import Flowtract.GoogleSql.Tree.Sem
 import Flowtract.GoogleSql.Tree.Syntax
 import Flowtract.GoogleSql.Tree.Constant
 import Flowtract.GoogleSql.Tree.Named
+import Flowtract.GoogleSql.Tree.NeverFails
 import Flowtract.GoogleSql.Tree.Zone
 import Flowtract.Translate
 import Flowtract.Translate.Delivered
@@ -335,6 +353,7 @@ import Flowtract.Translate.KeysMeanwhile
 import Flowtract.Translate.OwnName
 import Flowtract.GoogleSql.Tree.Script.CopiesBack
 import Flowtract.Translate.Through
+import Flowtract.Translate.KeysAsked
 import Flowtract.Translate.Rollback
 import Flowtract.Translate.Losses
 import Flowtract.Translate.Goes
@@ -353,6 +372,7 @@ import Flowtract.Translate.Hooks
 import Flowtract.Translate.MadeFirst
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
+import Flowtract.Translate.Unordered
 import Flowtract.Reach
 import Flowtract.Assist
 import Flowtract.Applicability
@@ -370,6 +390,8 @@ import Flowtract.SemanticsDigest
 import Flowtract.Spec
 import Flowtract.Verify
 import Flowtract.Verify.CaseParts
+import Flowtract.Verify.Halted
+import Flowtract.ParallelStopped
 import Flowtract.Verify.Branches
 import Flowtract.Verify.Reads
 import Flowtract.Verify.Toolbox
@@ -381,6 +403,7 @@ import Flowtract.Verify.Certificate
 import Flowtract.Verify.Counterexample
 import Flowtract.Verify.Run
 import Flowtract.Verify.Accepted
+import Flowtract.Verify.Before
 import Flowtract.Verify.Origin
 import Flowtract.Verify.Shown
 import Flowtract.Verify.CauseFacts
@@ -389,6 +412,7 @@ import Flowtract.Verify.Asks
 import Flowtract.Verify.Topics
 import Flowtract.Verify.Render
 import Flowtract.Verify.InputPremises
+import Flowtract.Verify.SizePremises
 import Flowtract.Verify.ReadingJa
 import Flowtract.Verify.ReportJa
 import Flowtract.Verify.Saved
@@ -413,6 +437,11 @@ import Flowtract.Assess.Overview
 import Flowtract.Assess.Render
 import Flowtract.Assess.Collect
 import Flowtract.Assess.Refused
+import Flowtract.GoogleSql.Tree.Script.ReferenceChanges
+import Flowtract.Whole.Slice
+import Flowtract.Whole.Occurs
+import Flowtract.Assess.Cause
+import Flowtract.Assess.Roots
 import Flowtract.Purposes
 import Flowtract.Examples.Interface
 import Flowtract.Examples.Review

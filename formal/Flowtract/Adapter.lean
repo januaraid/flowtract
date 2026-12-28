@@ -291,6 +291,24 @@ structure RawNode where
   /-- 意味: 宣言された依存のうち、実行の順序だけを決めるもの（Dataform の、無効にされていないアサーション）。このノードの SQL は、その結果を
   読まない。依存閉包には入らず、前提にも結論にも使わない。例: `p.checks.orders_unique`。 -/
   ordering : List String := []
+  /-- The rest of `declaredDeps` is what the artifact declares.
+
+  意味: `declaredDeps` のうち、成果物に宣言は無いが、SQL に名前があり、それを作るノードが、宣言された依存をたどって必ず先に終わるものと、宣言されたソース（`Adapter.impliedNodes`）。 -/
+  implied : List String := []
+  /-- 意味: `declaredDeps` のうち、ノードがテーブルとして作って残すもの。このノードが始まるときには、必ず在る。ビューは入らない。 -/
+  standing : List String := []
+  /-- 意味: ノードの SQL が名前を挙げるテーブルのうち、それを作るノードが必ず後に動き、前までの実行が残した内容として読むもの（`Adapter.pastNodes`）。その内容は、名前に ` (before)` を付けたノードとして `declaredDeps` にある。 -/
+  past : List String := []
+  /-- 意味: 前までの実行が残した内容を表すノード（`Adapter.pastNode`）で、テーブルが無い実行では、読むノードが先に、行の無いテーブルとして作るとしたこと。ほかのノードでは、偽。 -/
+  begun : Bool := false
+  /-- 意味: 前までの実行が残した内容を表すノードで、実行するもののすべては成果物から分からず（`Writer.unclear`）、もとのテーブルに、読むノードより先に書かないとは言えない要素。ほかのノードでは、空。 -/
+  mayWrite : List String := []
+  /-- 意味: 前までの実行が残した内容を表すノードで、もとのテーブルに書くものが読むノードの後に動く順序の、間に入る要素。順序は、これらも同じ実行で動くときにだけ決まる。ほかのノードでは、空。 -/
+  between : List String := []
+  /-- 意味: ノードの SQL が名前を挙げるテーブルのうち、作るノードとの順序が決まっていないもの（`Adapter.drawnNodes`）。ノードが見る内容は、`Adapter.seenName` の名前のノードが表す。例: `p.mart.orders`。 -/
+  drawn : List String := []
+  /-- 意味: 前までの実行が残した内容を表すノードで、それを読むノードと、テーブルを作るノードとの順序が決まっていないこと。ほかのノードでは、偽。 -/
+  unsure : Bool := false
   /-- 意味: ツールが SQL に書く、このノードのテーブルの名前（引用符を含む）。例: `` `p.mart.t` ``。 -/
   relation : String := ""
   /-- What the tool sends for the node, per path.

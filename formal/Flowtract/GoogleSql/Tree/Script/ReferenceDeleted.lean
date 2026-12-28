@@ -46,6 +46,7 @@ def world (clock : Nat → Meaning) : World where
   read _ _ := .refused
   outside _ _ _ _ := False
   refuses _ _ := False
+  gone _ _ _ := False
 /-- 意味: DECLARE を読んだ文。 -/
 def start : Assign := ⟨["gone"], [⟨1, "", "gone", boolTy⟩], [.col ⟨2, "", "gone", boolTy⟩ false], .project ⟨[⟨2, "", "gone", boolTy⟩], false, []⟩ [(⟨2, "", "gone", boolTy⟩, yes)] (.singleRow ⟨[], false, []⟩)⟩
 /-- 意味: 読んだ文。要素ごとに 1 つ。 -/
@@ -60,19 +61,19 @@ def held (n : String) : Bool := n == "gone"
 /-- 意味: スクリプトの読む名前であり、書く名前。`latest` は当たらない。 -/
 def used (n : String) : Prop := n = "kept"
 
-theorem still (clock : Nat → Meaning) : (world clock).Still used (fun n _ => used n) ((world clock).before []) := by
+theorem still (clock : Nat → Meaning) : (world clock).Still used used ((world clock).before []) := by
   intro st _ M n hn _ r
   cases hn
   simp [world]
 
 /-- The view does change: the premise would not hold if the script read it. -/
-theorem changes (clock : Nat → Meaning) : ¬ (world clock).Still (fun _ => True) (fun n _ => used n) ((world clock).before []) := by
+theorem changes (clock : Nat → Meaning) : ¬ (world clock).Still (fun _ => True) used ((world clock).before []) := by
   intro h
-  have := (h [("kept", some [])] (fun n c hn => by
+  have := (h [("kept", some [])] (fun n hn => by
     rw [List.lookup_cons] at hn
     split at hn
     · rename_i e; exact (by simpa [used] using e)
-    · cases hn) (clock 0) "latest" trivial rfl (.ok [])).1 (.inr ⟨rfl, [], rfl, rfl⟩)
+    · exact absurd rfl hn) (clock 0) "latest" trivial rfl (.ok [])).1 (.inr ⟨rfl, [], rfl, rfl⟩)
   rcases this with ⟨h, -⟩ | ⟨-, rows, h, e⟩
   · exact absurd h (by decide)
   · cases h; cases e
@@ -95,11 +96,11 @@ theorem says (clock : Nat → Meaning) : Says (world clock) role held {} code fl
 * `t` — 書かれたスクリプトの終わりの状態 -/
 theorem deleted_permits (clock : Nat → Meaning) (hL : ∀ k, (clock k).Limiting) {k : Nat} {t : Memory} (h : code.Succeeds (world clock) k {} t) :
     ∃ κ, Timed (fun _ k M => M = clock k) 0 2 κ ∧ ∃ r', flow.Reads (mark 0) false (withMeanings ((List.range 2).map fun i => (κ i).2) read) r' ∧
-      ((∃ u, r'.Ends (Reference.reads (readings Bool) (world clock).there ((world clock).before [])) [] (.on u) ∧ ∃ j, Level (world clock) ((world clock).before []) held (fun n _ => used n) { vars := [("gone", boolTy, .keep)] } t (u, j)) ∨
-        ∃ u, r'.Ends (Reference.reads (readings Bool) (world clock).there ((world clock).before [])) [] (.fail u)) := by
+      ((∃ u, r'.Ends (Reference.losing noLoss (readings Bool) (world clock).there ((world clock).before [])) [] (.on u) ∧ ∃ j, Level (world clock) ((world clock).before []) held used { vars := [("gone", boolTy, .keep)] } t (u, j)) ∨
+        ∃ u, r'.Ends (Reference.losing noLoss (readings Bool) (world clock).there ((world clock).before [])) [] (.fail u)) := by
   have hs := says clock
-  refine (job_permits (W := world clock) (S := (world clock).before []) (P := held) (rd := used) (wr := fun n _ => used n) (Can := fun _ k M => M = clock k) (fun _ _ => ⟨_, rfl⟩) (still clock)
-    (fun M n r hn h => ?_) reads (code := code) (Γ := .first []) (hs.trail ▸ (said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hs (fun _ _ => trivial) _ ?_ ?_).weaker (Γ := .first []) fun _ _ _ => trivial) Like.start k).1 t h
+  refine ((job_permits (W := world clock) (S := (world clock).before []) (P := held) (rd := used) (wr := used) (Can := fun _ k M => M = clock k) (fun _ _ _ _ _ _ ⟨_, _, _, h⟩ => h) (fun _ _ => ⟨_, rfl⟩) (still clock)
+    (fun M n r hn h => ?_) reads (code := code) (Γ := .first []) (hs.trail ▸ (said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hs (fun _ _ => trivial) _ ?_ ?_).weaker (Γ := .first []) fun _ _ _ => trivial) Like.start k).1 t h).imp fun _ h => ⟨h.1, h.2.imp fun _ h => ⟨h.1, h.2.imp_left fun ⟨u, h1, j, h2, _⟩ => ⟨u, h1, j, h2⟩⟩⟩
   · have hn : n = "gone" := by simpa [held] using hn
     subst hn
     rcases h with ⟨h, -⟩ | ⟨h, -⟩ <;> exact absurd h (by decide)
@@ -116,7 +117,7 @@ theorem deleted_permits (clock : Nat → Meaning) (hL : ∀ k, (clock k).Limitin
     · cases List.mem_singleton.1 ha
       refine ⟨by simp [Expr.Meets], fun c hc => ?_, nofun⟩
       cases hc
-      exact ⟨by simp [delete, kept, readGone, Target.scan, Command.Meets, Dml.Meets, Scan.Meets, Expr.Meets, Exprs.Meets, Asks.within, used], leaves_named fun n hn => List.mem_singleton.1 hn⟩
+      exact ⟨by simp [delete, kept, readGone, Target.scan, Command.Meets, Dml.Meets, Scan.Meets, Expr.Meets, Exprs.Meets, Asks.within, used], fun n hn => List.mem_singleton.1 hn⟩
 
 /-- 題名: そのスクリプトは、普通に終わり、`kept` を空にしうる
 
@@ -129,7 +130,7 @@ theorem deleted_runs (clock : Nat → Meaning) (n : Nat) : ∃ t, code.Run (worl
     exact ⟨{ m1 with tables := [("kept", some [])] }, by cases n <;> exact h _, rfl⟩
   intro below
   refine .inl ⟨m1, ?_, .inl ⟨_, ?_, rfl⟩⟩
-  · refine (ite_eq_right (by decide)).mpr ((ite_eq_right (by decide)).mpr ⟨[0], 0, rfl, ⟨Nat.le_refl _, rfl⟩, .inl ⟨.ok [some (.bool true)], ⟨[some (.ok (some (.bool true)))], ?_, .inl ⟨[_], rfl, rfl⟩⟩, rfl⟩⟩)
+  · refine (ite_eq_right (by decide)).mpr ((ite_eq_right (by decide)).mpr ⟨[{}], {}, rfl, passing_self _ 1, .inl ⟨.ok [some (.bool true)], ⟨[some (.ok (some (.bool true)))], ?_, .inl ⟨[_], rfl, rfl⟩⟩, rfl⟩⟩)
     exact ⟨⟨clock 0, rfl, some (.ok (some (.bool true))), .lit rfl, some (.ok (some (.bool true))), rfl, .ok (some (.bool true)), .inl rfl, rfl⟩, trivial⟩
   · have hx : ∀ r x, Expr.Ev (m1.meaning (clock 0)) x .empty r readGone (.ok (some (.bool true))) := fun r x => by
       refine .call (by decide +kernel) .nil ?_
@@ -137,7 +138,7 @@ theorem deleted_runs (clock : Nat → Meaning) (n : Nat) : ∃ t, code.Run (worl
       simp only [Memory.meaning, Meaning.reading]
       rw [show Fn.variable? _ = some "gone" from hv]
       exact .inl ⟨trivial, _, rfl, rfl⟩
-    refine .inr ⟨fun h => (by cases h.1), 0, clock 0, Nat.le_refl _, rfl, .inl ⟨.ok _, ⟨some (.ok _), ?_, rfl⟩, rfl⟩⟩
+    refine .inr ⟨fun h => (by cases h.1), _, clock 0, .refl, rfl, .inl ⟨.ok _, ⟨some (.ok _), ?_, rfl⟩, rfl⟩⟩
     refine .run (c := delete) (rs := [[]]) trivial (.dml ⟨.ok [], .delete (ts := [Asn.of [1] [some (.int 1)]]) (vs := [some (.bool true)]) (kept := []) ?_ ⟨hx _ _, trivial⟩ trivial (.refl _), rfl⟩)
     exact .table (.inl ⟨rfl, rfl⟩) rfl (.refl _)
 

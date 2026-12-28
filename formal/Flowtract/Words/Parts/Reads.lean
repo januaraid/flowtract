@@ -42,32 +42,10 @@ reading_phrase rdNumbers (i : Nat) (cs : List Tree.Command) : "スクリプト�
 reading_phrase rdIsBeside (c : Tree.Command) : "{c}が、次の文の一部である計算かどうか" := c.isBeside
 reading_phrase rdGivenNames (i : Verify.Input) : "{i}のパイプラインに与えられるテーブルの名前の一覧" note "どれかの文が読む入力とその読み取り、実行の前の状態。" := Verify.givenNames i
 reading_phrase rdUnreadFault (hs ns : List String) : "前提の宣言{ns}のうち、与えられる名前{hs}に無いものの誤り（無ければ値なし）" := Verify.unreadFault? hs ns
-reading_phrase rdRefreshReads (rs : List String) (n : String) (ms : Core.ViewBases) (es : Core.Stages) :
-    "{es}のノード{n}の全件更新の文は、名前{rs}のうち、作成の文と同じものを読む（先のビューのもとのテーブルは{ms}）" := es.refreshReads rs n ms = true
-reading_phrase rdReaders (d : Translate.Delivered) : "{d}の文ごとの、読むものと、その名前" := d.readers
-reading_phrase rdRead (d : Translate.Delivered) : "{d}のパイプラインに、対象のビューを実行の後に読む文を加えたもの" note "対象がビューでなければ、パイプラインそのもの。" := d.read
-reading_phrase rdNameIn (es : Tree.Stages) (rs : Tree.Readers) (p : String → Core.Branch) (k m : String) : "場合{p}に、{es}の文{k}がテーブル{m}を読む名前（{rs}で決まる）" := es.nameIn rs p k m
-reading_phrase rdAddedNames (rs : Tree.Readers) : "{rs}で新しく付けた名前と、もとの名前の組" := rs.added
-
-reading_phrase rdInputOf (c : Checkers) (o : PremiseOrigin) (ts : List String) (n : String) : "{c}が読む、出どころ{o}の前提の宣言{ts}の中の名前{n}が指す入力テーブル（決まらなければ値なし）"
-  note "読み取りの名前は、その入力テーブルを指す。作成者の前提の宣言の中に、どの読み取りかが決まらない名前があれば、値は無い。" := c.inputOf o ts n
-reading_phrase rdInputNamed (xs : List Translate.InputNames) (n : String) : "読み取りの名前{xs}のもとで、名前{n}が指す入力テーブル" := Translate.inputNamed xs n
-reading_phrase rdNamed (d : Translate.Delivered) : "{d}の証明目標の入力テーブルの名前が、どれも、渡された入力テーブルを指すかどうか" := d.named
-reading_phrase rdIsVariable (n : String) : "{n}が、スクリプトの変数の値を持つテーブルの名前かどうか"
-  note "最後の / の後ろが、@、ジョブの番号、: で始まり、その後に # が無い名前。" := Core.isVariable n
-reading_names Flowtract.Verify.inputs_not_variables : "T" => "変換", "cs" => "契約の一覧", "t" => "入力テーブル", "n" => "名前", "sha" => "SHA256の関数", "si" => "渡されたもの"
-reading_phrase rdLeaves (es : Tree.Stages) : "{es}の操作が、自分の名前のほかに後のノードへ残すテーブルの名前の一覧" := es.leaves
-reading_names Flowtract.GoogleSql.Tree.Scope.createOf_not_variable : "s" => "スコープ", "c" => "作成の文", "r" => "読んだ結果", "node" => "文の場所"
-reading_names Flowtract.GoogleSql.Tree.Scope.varTable_isVariable : "s" => "スコープ", "n" => "変数の名前", "node" => "文の場所"
-reading_names Flowtract.Verify.readings_legitimate : "T" => "変換", "cs" => "契約の一覧", "t" => "入力テーブル", "sha" => "SHA256の関数", "si" => "渡されたもの"
-reading_phrase rdNamedInput (xs : List Translate.InputNames) (ts : List String) (o : PremiseOrigin) (n : String) : "読み取りの名前{xs}のもとで、出どころ{o}の前提の宣言{ts}の中の名前{n}が指す入力テーブル（作成者の前提で、名前に誤りがあれば値なし）" := Verify.inputOf xs o ts n
-reading_phrase rdWrittenBefore (xs : List Translate.InputNames) (n : String) : "読み取りの名前{xs}のもとで、名前{n}の指しうる読み取りごとの、文の場所と、同じ実行の文がその前にそのテーブルに書いたことの一覧" := Translate.writtenBefore xs n
-reading_phrase rdWrittenFirst (w : Translate.WrittenInRun) : "{w}で、読む前に、同じ実行の文が書いているかどうか"
-  note "同じノードの文、読むノードが待つほかのノードの文、どのモデルよりも先に動くフックを数える。" := w.before
-reading_phrase rdDeclaredFault (xs : List Translate.InputNames) (ts : List String) : "読み取りの名前{xs}のもとで、作成者の前提の宣言{ts}にある、最初の誤り（無ければ値なし）"
-  note "どの読み取りかの決まらない名前、読み取りでない名前、同じ実行の文が先に書いたテーブルの読み取りの名前。" := Verify.declaredFault? xs ts
-reading_names Flowtract.Verify.declared_before_writes : "inputs" => "読み取りの名前", "declared" => "前提の宣言", "n" => "宣言する名前", "w" => "読み取りの場所"
-reading_names Flowtract.Verify.verified_before_writes : "i" => "検証の入力", "L" => "プロジェクトの定義", "a" => "前提", "d" => "前提の定義", "t" => "宣言する名前", "w" => "読み取りの場所"
+reading_phrase rdWrittenFault (is : List Translate.InputNames) (ks : List (String × Translate.WrittenInRun)) (ns : List String) : "前提の宣言{ns}のうち、同じ実行の文が読むより先に書くか、書いたかもしれないテーブルを指しうるものの誤り（無ければ値なし）（入力とその読み取り：{is}、内容を持ち越すテーブル：{ks}）" := Verify.writtenFault? is ks ns
+reading_phrase rdRowsBefore (is : List Translate.InputNames) (ks : List (String × Translate.WrittenInRun)) (n : String) : "名前{n}の指しうるテーブルに、文が読む前に、同じ実行の文が書いていることの一覧（入力とその読み取り：{is}、内容を持ち越すテーブル：{ks}）" := Translate.rowsBefore is ks n
+reading_phrase rdKeptWritten (d : Translate.Delivered) : "{d}の、内容を持ち越すノード自身のテーブルに、依存閉包の外の要素が先に書くか、書いたかもしれないことの一覧" := d.keptWritten
+reading_phrase rdUntouched (w : Translate.WrittenInRun) : "{w}では、読む前に、この実行の文が書くとも、書いたかもしれないとも、文からは見えない" := w.untouched = true
 reading_phrase rdNameFaults (i : Verify.Input) : "{i}の要件体系の前提のうち、宣言する名前に誤りのあるものと、その誤りの一覧" := Verify.nameFaults i
 reading_phrase rdLookedFaults (i : Verify.Input) : "{i}の要件体系の文のうち、内容を引くテーブルの名前に誤りのあるものと、その誤りの一覧" := Verify.lookedFaults i
 reading_phrase rdHeldNames (i : Verify.Input) : "{i}の証明目標のデータベースが内容を定める名前（入力とその読み取り、実行の前の状態）の一覧" := Verify.heldNames i

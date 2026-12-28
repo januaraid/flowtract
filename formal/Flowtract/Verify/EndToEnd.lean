@@ -46,7 +46,35 @@ theorem delivered_typed {T : Delivered} (h : step sha si = .done format toFile T
     (hc : T.goal.ContractsOk all) (p : Case) : Closure.WellTyped (T.goal.declsAt all p) (T.goal.stages.closure p) := by
   obtain ⟨_, hcs, -⟩ := step_contracts h
   have hf := (step_separate h hcs).fit (step_checked h)
-  exact Program.WellTyped.at (P := readModel T) ⟨hf.wellTyped hc, hf.states, (step_separate h hcs).among_goal⟩ p
+  exact Program.WellTyped.at (P := readModel T) ⟨hf.wellTyped hc, hf.states, fun x hx => by
+    rcases List.mem_append.1 hx with hx | hx
+    · obtain ⟨h1, h2, h3⟩ := (step_separate h hcs).among_goal x hx
+      have more : ∀ {n}, n ∈ T.goal.inputs.map (·.table) → n ∈ (T.goal.inputs ++ T.goal.states).map (·.table) := fun h => List.map_append ▸ List.mem_append_left _ h
+      exact ⟨more h1, h2, fun r hr => more (h3 r hr)⟩
+    · obtain ⟨h1, h2, h3⟩ := T.goal.tied_states x hx
+      have more : ∀ {n}, n ∈ T.goal.states.map (·.table) → n ∈ (T.goal.inputs ++ T.goal.states).map (·.table) := fun h => List.map_append ▸ List.mem_append_right _ h
+      exact ⟨more h1, h2, fun r hr => more (h3 r hr)⟩⟩ p
+
+/-- The rows that earlier runs left have two names, and the input of a run gives both the same rows. -/
+theorem tied_kept {T : Delivered} {ts : List Schema.Table} {p : Case} {all : List GoogleSql.Core.Contract} {as : List AssumptionDef} {E : RunWorld} {db : Database} {st : Nat → Step}
+    (hr : Runs ((modelOf T ts).at p) all as E db st) (states : T.goal.states = T.states) {F : FullTables U} (h0 : (modelOf T ts).Matches p F.kept)
+    (hk : ∀ t ∈ T.goal.present p, F.kept t.table = db t.table) : ∀ x ∈ T.tied, ∀ m ∈ x.2, F.kept x.1 = F.kept m := by
+  have hm := Program.matches_of_runs hr
+  have here : ∀ n ∈ T.goal.states.map (·.table), F.kept n = db n := by
+    intro n hn
+    obtain ⟨t, ht, rfl⟩ := List.mem_map.1 hn
+    cases hp : (p t.table).present with
+    | true => exact hk t (List.mem_filter.2 ⟨ht, hp⟩)
+    | false =>
+      have a := h0 t ht
+      have b := hm t ht
+      rw [hp] at a b
+      rw [Option.isSome_eq_false_iff.1 a.symm |> Option.isNone_iff_eq_none.1, Option.isSome_eq_false_iff.1 b.symm |> Option.isNone_iff_eq_none.1]
+  intro x hx m hx'
+  rw [show T.tied = T.goal.tied by unfold Delivered.tied; rw [states]] at hx
+  obtain ⟨h1, -, h3⟩ := T.goal.tied_states x hx
+  rw [here _ h1, here _ (h3 m hx')]
+  exact Program.InCase.same (P := modelOf T ts) (List.mem_append_right _ (Delivered.tied_one hx hx' ▸ hx)) ⟨hm, hr.named⟩
 
 /-- What the conversion theorems need of the translation the goals are about. -/
 theorem goal_sound {T : Delivered} (h : step sha si = .done format toFile T) {cs : List ContractDecl} (hcs : contractsOf sha si = .ok cs) : T.goal.Sound cs :=
@@ -179,7 +207,7 @@ theorem inputsConform_read {T : Delivered} {ts : List Schema.Table} {p : Case} {
 * `world` — 外部の処理は、宣言された契約に従う。
 * `sizes` — 測られる大きさは、どの実行でも INT64 に収まる。`E'` は、同じ呼び出しに、`E` と同じノードのどこかでの答えを返す世界。
 * `clock` — 現在の日付や時刻を使う文を始める時点は、2000 年から 2099 年まで（UTC）にある。
-* `named` — 複数の文が読む入力の、テーブル名だけの名前は、読み取りのどれか、`p` に起こるものの内容を指す。どれを指すようにも選べる（`Delivered.Separate.named_any`）。 -/
+* `named` — 複数の文が読む入力の、テーブル名だけの名前は、読み取りのどれか、`p` に起こるものの内容を指す。どれを指すようにも選べる（`Delivered.Separate.named_any`）。前までの実行が残した内容の名前は、行を持ち越すテーブルでは、そのテーブルの実行の前の状態と同じものを指す（`Delivered.tied`）。どちらも、実行の始まりの、同じテーブルの内容である。 -/
 structure Setting (T : Delivered) (ts : List Schema.Table) (all : List GoogleSql.Core.Contract) (p : Case) (E : RunWorld) (F : FullTables U) : Prop where
   matching : (modelOf T ts).Matches p F.kept
   rows : F.Fits (T.goal.inputs ++ T.goal.present p)
@@ -559,9 +587,13 @@ theorem confirmed_counterexample_realizable (i : Input) (L : Project)
   obtain ⟨sp, cx, ds, hsp, hfact, hds, -, ⟨base, st, hp⟩, hk⟩ := confirmed_counterexample i L en hen hr hh
   obtain ⟨F, h0, h1, h2, h3, h4⟩ := input_realizable hstep (fun _ _ => rfl) (inputsConform_read hp.runs.input.1) u
   obtain ⟨_, hcs, -⟩ := step_contracts hstep
+  have states : i.translation.goal.states = i.translation.states := by
+    rcases (step_separate hstep hcs).goal with ⟨-, e⟩ | ⟨-, -, -, -, -, e, -⟩
+    · rw [e]
+    · exact e
   obtain ⟨H, hH, hh⟩ := (step_separate hstep hcs).history (step_tables hstep) h1
     (fun t ht => by have := h0 t ht; rwa [show (F.kept t.table).isSome = (F t.table).isSome from Option.isSome_map] at this)
-    h4
+    h4 (tied_kept (ts := i.unread) hp.runs states h0 fun t ht => h3 t (List.mem_append_right _ ht))
   refine ⟨sp, cx, ds, hsp, hfact, hds, ⟨F, H, hH, hh, h0, h1, h2, h3, fun t hr ht =>
     ⟨_, counterexample_run hstep ((certDeclared_iff _ _).1 hd).describes hp hr ht h1 h3 hH⟩, fun e hr he =>
     let ⟨E, _, h4, _, h5⟩ := counterexample_run_failed hstep ((certDeclared_iff _ _).1 hd).describes hp hr he h1 h3 hH
@@ -808,30 +840,6 @@ theorem verified_schemas (i : Input) (L : Project) (hf : FactsHold i L) (h : Cli
       ∃ n ∈ i.translation.nodes, ∃ cols, Translate.filesOf? n.name n.source = some cols ∧ t = Translate.filesTable n.name cols := by
   rw [schemasTree_injective (hf.schemas (by rw [established_certified i L h]))]
   exact established_inputs i L h
-
-/-- 題名: 終了コード 0 のとき、作成者の前提が述べるどの読み取りの前にも、同じ実行の文は、そのテーブルに書いていない
-
-**No assumption about data the run itself made.** Of a table that a statement of the run has written before a reading, an established verification uses no assumption of the author about the rows
-that the reading finds.
-
-述べていないこと: 書いたかどうかが順序から決まらない読み取り（`WrittenInRun.open?`）。SQL から分からない書き込み。
-
-変数:
-* `i` — 検証の入力。例: `mart.valid_orders` の検証の入力
-* `L` — プロジェクトの実際の定義
-* `a`、`d` — 要件体系が明示した前提と、その定義
-* `t` — その前提が宣言する名前。例: `p.log.runs@ops.load/tmp`
-* `w` — その名前の指しうる読み取りの、文の場所と、その前に同じ実行の文が書いたこと -/
-theorem verified_before_writes (i : Input) (L : Project) (h : Cli.exitCode (outcomeWith i L) = 0) {a : String × Digest} (ha : a ∈ (request i).spec.allAssumptions) {d : Premise}
-    (hd : (checkers i L).lib.assume a = some d) (ho : d.origin = .author) : ∀ t ∈ d.tables, ∀ w ∈ Translate.writtenBefore i.translation.readings t, w.2.before = false := by
-  obtain ⟨g, -, hs⟩ := ((verify_iff _ _).1 (outcome_zero i L h)).types.2.2
-  obtain ⟨d', hd', ht⟩ := hs a ha
-  cases hd.symm.trans hd'
-  intro t h1
-  rcases ht t h1 with ⟨h2, -⟩ | ⟨s, h2, -⟩
-  · exact absurd (ho.symm.trans h2) nofun
-  · rw [ho] at h2
-    exact declared_before_writes (inputOf_ok h2) h1
 
 /-- 題名: 変換が渡したものは、検証が最初に確かめ直すことを、いつも満たす
 

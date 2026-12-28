@@ -520,7 +520,7 @@ def Desk.items (t : Desk) (j : Nat) : Nat → Scope → List GoogleSql.Tree.Scri
     | none => if it.changesScope then .ok (.wait (needed ++ [r])) else t.items j (k + 1) s its (needed ++ [r])
     | some (m, payload) =>
       match t.reads s it m with
-      | .error e => stopReasons t.node (e.known t.env.contracted)
+      | .error e => stopReasons t.node (e.known t.env.declared)
       | .ok (cs, s') =>
         match ← t.items j (k + 1) s' its needed with
         | .wait rs => .ok (.wait rs)
@@ -535,7 +535,7 @@ def Desk.jobs (t : Desk) : Nat → Scope → List String → M Replay
     | none => .ok (.wait [r])
     | some (m, payload) =>
       match GoogleSql.Tree.Script.items t.served (t.joined j) text m with
-      | .error e => stopReasons t.node (e.known t.env.contracted)
+      | .error e => stopReasons t.node (e.known t.env.declared)
       | .ok its =>
         match ← t.items j 0 s its [] with
         | .wait rs => .ok (.wait rs)

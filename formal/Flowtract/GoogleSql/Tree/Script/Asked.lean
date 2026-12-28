@@ -70,6 +70,10 @@ theorem commands_recalled {s : Scope} {place : Option String} {joined : List (Co
   split
   case h_7 =>
     intro r h
+    split at h
+    · exact fun _ hx => passOver_recalled (s := { s with copied := _ }) _ h hx
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h; rw [e]; exact fun _ hx => List.mem_append_left _ hx
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact createOf_recalled b h1
   case h_8 => exact functionOf_recalled
@@ -137,7 +141,7 @@ theorem item_asked {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : Lis
   obtain ⟨a, h0, h1⟩ := bind_ok.1 h1
   cases h0
   obtain ⟨y, h4, h5⟩ := bind_ok.1 h1
-  obtain ⟨z, h6, rfl⟩ := map_ok.1 h4
+  obtain ⟨z, h6, rfl⟩ := map_ok.1 (((ite_eq_right (by rw [Scope.idle_replace hc.1]; decide)).trans (ite_eq_right (by rw [Scope.opens_replace hc.1]; decide))).symm.trans h4)
   have hz := first_split h6 hc.1 hc.2.1 hc.2.2.1 hc.2.2.2.1 hc.2.2.2.2
   obtain ⟨_, -, h5⟩ := bind_ok.1 h5
   cases h5; exact hz

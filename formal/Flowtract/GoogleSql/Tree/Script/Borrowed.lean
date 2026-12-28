@@ -99,7 +99,18 @@ theorem createOf_borrows {s : Scope} {c : RawTable} {n : String} (hn : c.source?
       | assumption
       | split
 
-/-- 題名: LIKE、COPY、CLONE で作る文を読み終えると、文に書かれた元のテーブルが、文の前に見えるものの中に無ければ、その名前が、引き継いだものを後で調べる元の一覧に入っている
+/-- The safeguard of a first run is refused where the statement copies another table. -/
+theorem beginOf_copy {s : Scope} {place : Option String} {c : RawTable} (h : c.copies = true) (y : List Command × Scope) : s.beginOf place c ≠ .ok y := by
+  have hf : c.fills = true := by simp [RawTable.fills, h]
+  unfold Scope.beginOf Scope.openFault?
+  rw [hf]
+  intro e
+  dsimp only at e
+  split at e
+  · cases e
+  · simp [notCovered, refuse] at e
+
+/-- 題名: LIKE、COPY、CLONE で作る文を読み終えると、文が必ず何もしない CREATE TABLE IF NOT EXISTS でなければ、文に書かれた元のテーブルが、文の前に見えるものの中に無ければ、その名前が、引き継いだものを後で調べる元の一覧に入っている
 
 変数:
 * `env` — 読み取りが木の外に尋ねること
@@ -113,7 +124,7 @@ theorem createOf_borrows {s : Scope} {c : RawTable} {n : String} (hn : c.source?
 * `n` — 元のテーブルの名前。例: `p.d.s` -/
 theorem item_borrows {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r)
     {ddl : Bool} (hk : it.kind = .statement ddl) {c : RawTable} {joined : List (Col × String)} (hr : it.raw env s m = .ok (.create c, joined)) {n : String}
-    (hn : c.source? = some n) (hs : s.table? n = none) : ∃ x ∈ r.2.assumed, x.1 = n := by
+    (hn : c.source? = some n) (hs : s.table? n = none) (hi : s.idle c = false) : ∃ x ∈ r.2.assumed, x.1 = n := by
   obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   have h1 := p.steps
   have hz : z.2.unzoned.assumed = z.2.assumed := by unfold Scope.unzoned; split <;> rfl
@@ -126,6 +137,20 @@ theorem item_borrows {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r : L
   obtain ⟨a, h0, h1⟩ := bind_ok.1 h1
   cases h0
   obtain ⟨y, h4, h5⟩ := bind_ok.1 h1
+  replace h4 := (show (if s.idle c then _ else if s.opens c then _ else _) = _ from h4)
+  rw [hi, ite_eq_right Bool.false_ne_true] at h4
+  split at h4
+  · exact absurd h4 (beginOf_copy (by
+      unfold RawTable.source? at hn
+      unfold RawTable.copies
+      split at hn
+      · rename_i e
+        rcases Option.or_eq_some_iff.1 e with e | ⟨-, e⟩ <;> simp [e]
+      · cases hn
+      · unfold likeWritten at hn
+        split at hn
+        · simp_all
+        · cases hn) y)
   obtain ⟨w, h6, rfl⟩ := map_ok.1 h4
   have hw : n ∈ w.2.borrows := createOf_borrows hn w h6 (by simp [Scope.unseen, hs])
   obtain ⟨_, -, h5⟩ := bind_ok.1 h5

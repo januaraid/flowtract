@@ -63,8 +63,8 @@ theorem step_through {sha : ByteArray → String} {i : StepInput} {format : Cli.
     induction ht with
     | here => exact .here
     | through _ h1 h2 ih => exact .through ih (List.mem_filter.2 ⟨(hv _ h1).1, hd.shown_of (hv _ h1).1 (hv _ h1).2⟩) h2
-  refine ⟨readThrough_all (List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_map_of_mem hu))) key, fun hn => ?_⟩
-  have h1 : u.table ∈ (e.tables.map (·.table)).filter (· != t) := List.mem_filter.2 ⟨List.mem_map_of_mem hu, by
+  refine ⟨readThrough_all (List.mem_cons_of_mem _ (List.mem_append_right _ (Done.tables_named hu))) key, fun hn => ?_⟩
+  have h1 : u.table ∈ e.readNames.filter (· != t) := List.mem_filter.2 ⟨Done.tables_named hu, by
     simp only [bne_iff_ne, ne_eq]; exact fun hc => hn (hc ▸ List.mem_map_of_mem hu)⟩
   simp [Done.leavesUnread, readThrough_all h1 key]
 

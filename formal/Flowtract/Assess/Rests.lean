@@ -49,7 +49,7 @@ open Flowtract.GoogleSql.Tree (DataLimit)
 * `states` — 実行の前の内容を持ち越すテーブル。在るなら期待する列を持つことが、目標の前提になる（`Translate.Delivered.states`）。
 * `openInputs` — 絞り込みの要求を満たすと分からない形で、パイプラインの作らないテーブルを読むか変えるノード（`Tree.openInputNote`）。
 * `statements` — 文について、それ以外に外で確かめることのあるノード（`Translate.Delivered.statementPremises`）。
-* `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`）。
+* `zone` — 既定のタイムゾーンが UTC であることを前提とするか（`Tree.zonePremise`、`Tree.stampPremise`）。
 * `datetime` — 文字列で書いた DATETIME が、オプション `default_time_zone` の影響を受けないことを前提とするか（`Tree.datetimePremise`）。`SET @@time_zone` の後でもありうる。
 * `keys` — 行が宣言されたキーを守ることを、正常実行の証明が示さなければならないノード（`Translate.Delivered.keyed`）。
 * `earlier` — 閉包のどこかで、テーブルを過去の時点の内容で読むか（`Translate.versionPremise`）。 -/
@@ -87,21 +87,21 @@ def Rests.of (cs : List Translate.ContractDecl) (T : Translate.Delivered) : Rest
     states := T.states.map (·.table)
     openInputs := ((T.statementPremises.filter fun p => GoogleSql.Tree.isOpenInput p.2).map (·.1)).eraseDups
     statements := ((T.statementPremises.filter fun p => !GoogleSql.Tree.isOpenInput p.2).map (·.1)).eraseDups
-    zone := T.readingPremises.contains GoogleSql.Tree.zonePremise
+    zone := T.readingPremises.contains GoogleSql.Tree.zonePremise || T.readingPremises.contains GoogleSql.Tree.stampPremise
     datetime := T.readingPremises.contains GoogleSql.Tree.datetimePremise
     keys := T.keyed
     earlier := T.readingPremises.contains Translate.versionPremise
     stated := T.readingPremises }
 
-/-- 意味: 人に示す形。ビューの前後の文だけのノードは、ビューの名前で挙げる（`Adapter.shownNames`）。 -/
+/-- 意味: 人に示す形。ビューの前後の文だけのノードは、ビューの名前で挙げる（`Adapter.shownNames`）。マテリアライズドビューの作成と更新の計算も、ビューの名前で挙げる（`ownerOf`）。 -/
 def Rests.shown (r : Rests) : Rests :=
   { r with
     premises := r.premises.map fun p => (p.1, Adapter.shownNames p.2)
     clock := Adapter.shownNames r.clock
-    moment := Adapter.shownNames r.moment
-    session := Adapter.shownNames r.session
+    moment := Adapter.shownNames (r.moment.map GoogleSql.Core.ownerOf)
+    session := Adapter.shownNames (r.session.map GoogleSql.Core.ownerOf)
     unprotected := Adapter.shownNames r.unprotected
-    limits := r.limits.map fun p => (p.1, Adapter.shownNames p.2)
+    limits := r.limits.map fun p => (p.1, Adapter.shownNames (p.2.map GoogleSql.Core.ownerOf))
     keys := Adapter.shownNames r.keys
     openInputs := Adapter.shownNames r.openInputs
     statements := Adapter.shownNames r.statements }
@@ -172,7 +172,7 @@ def text : Mark → String
     "A table calls VECTOR_SEARCH, itself or in a table upstream, and the project states no contract for it. What is proved then rests on two properties taken from the BigQuery documentation (reference page \"Search functions\"): a row of the result pairs a row of the query table with a row of the base table, and a row of the query table gets at most top_k rows. The page does not say that a call succeeds, so normal execution cannot be proved: before flowtract verify can establish the verification of such a table, the project has to state an external contract for VECTOR_SEARCH that says when the call does not fail."
   | .contract =>
     "What is proved for the table holds only as far as the external processing it calls, itself or in a table upstream, behaves as the contract in the Lean project says. That it does is confirmed outside Flowtract."
-  | .size k => Translate.sizeStatement k ++ " Flowtract adds this premise about the capacity of the execution environment by itself, and shows it in the goals and the report."
+  | .size k => Translate.sizeStatement k ++ " Flowtract adds this premise by itself, and shows it in the goals and the report."
   | .clock => Translate.clockStatement ++ " Flowtract adds this premise about the moment of the run by itself, and shows it in the goals and the report. It says nothing about dates and times in the input data."
   | .moment =>
     "A cast of a text with FORMAT fills in the year, its upper digits or the month from the moment of the run where the text lacks them (CAST('03' AS DATE FORMAT 'DD')). The model permits a different value in every node and at a later reading, so nothing that needs the same value there can be proved. A format with a year of four digits and a month, for a text that begins with four digits, does not depend on the moment."
@@ -293,10 +293,10 @@ theorem Rests.earlier_marked {cs : List Translate.ContractDecl} {T : Translate.D
   exact List.contains_iff_mem.2 h
 
 theorem Rests.zone_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
-    (h : GoogleSql.Tree.zonePremise ∈ T.readingPremises) : .zone ∈ (Rests.of cs T).marks := by
+    (h : GoogleSql.Tree.zonePremise ∈ T.readingPremises ∨ GoogleSql.Tree.stampPremise ∈ T.readingPremises) : .zone ∈ (Rests.of cs T).marks := by
   refine List.mem_filter.2 ⟨Mark.mem_all _, ?_⟩
-  show T.readingPremises.contains GoogleSql.Tree.zonePremise = true
-  exact List.contains_iff_mem.2 h
+  show (T.readingPremises.contains GoogleSql.Tree.zonePremise || T.readingPremises.contains GoogleSql.Tree.stampPremise) = true
+  simpa only [Bool.or_eq_true, List.contains_iff_mem] using h
 
 theorem Rests.datetime_marked {cs : List Translate.ContractDecl} {T : Translate.Delivered}
     (h : GoogleSql.Tree.datetimePremise ∈ T.readingPremises) : .datetime ∈ (Rests.of cs T).marks := by
@@ -309,7 +309,7 @@ theorem Rests.datetime_marked {cs : List Translate.ContractDecl} {T : Translate.
 意味: 印が述べる、変換の前提の文。 -/
 def Mark.premises : Mark → List String
   | .laterRead => Translate.readingTexts
-  | .zone => [GoogleSql.Tree.zonePremise]
+  | .zone => [GoogleSql.Tree.zonePremise, GoogleSql.Tree.stampPremise]
   | .datetime => [GoogleSql.Tree.datetimePremise]
   | .earlier => [Translate.versionPremise]
   | _ => []
@@ -319,7 +319,10 @@ theorem Rests.premise_marked {cs : List Translate.ContractDecl} {T : Translate.D
   unfold Mark.premises at hp
   split at hp
   · exact Rests.laterRead_marked hp h
-  · exact Rests.zone_marked (List.mem_singleton.1 hp ▸ h)
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl
+    · exact Rests.zone_marked (.inl h)
+    · exact Rests.zone_marked (.inr h)
   · exact Rests.datetime_marked (List.mem_singleton.1 hp ▸ h)
   · exact Rests.earlier_marked (List.mem_singleton.1 hp ▸ h)
   · cases hp

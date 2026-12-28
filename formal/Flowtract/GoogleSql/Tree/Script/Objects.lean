@@ -178,6 +178,7 @@ theorem createOf_made {s : Scope} {c : RawTable} {place : Option String} {joined
     (h : (RawStmt.create c).commands s place joined = .ok r) :
     s.makeFault? .view c.name c.mode = none ∧ (c.mode = "CREATE_DEFAULT" ∨ c.mode = "CREATE_OR_REPLACE" ∨ c.mode = "CREATE_IF_NOT_EXISTS") ∧
       r.2.objects = s.make { name := c.name, kind := .view } c.mode := by
+  rw [RawStmt.create_view hv] at h
   obtain ⟨b, h1, rfl⟩ := map_ok.1 h
   have key : Yields (fun _ => s.viewReasons c = [] ∧ (c.mode = "CREATE_DEFAULT" ∨ c.mode = "CREATE_OR_REPLACE" ∨ c.mode = "CREATE_IF_NOT_EXISTS")) (s.createOf c) := by
     unfold Scope.createOf

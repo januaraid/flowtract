@@ -609,7 +609,7 @@ theorem upgrade_lakefile_keeps (es : List Edit) (ls : List String) :
 structure Migration where
   /-- The last development build whose projects need the step; none: every upgrade needs it.
 
-  意味: この手順が要る最後の開発ビルドの番号。無ければ、どの更新にも要る。例: `some 5` は、`v0.1.0-dev.5` までのプロジェクト。 -/
+  意味: この手順が要る最後の開発ビルドの番号。無ければ、どの更新にも要る。例: `some 6` は、`v0.1.0-dev.6` までのプロジェクト。 -/
   last : Option Nat
   /-- Whom it concerns, if not every project of these builds. -/
   who : String := "projects"
@@ -621,25 +621,22 @@ def Migration.since (m : Migration) : String := match m.last with
   | none => "every upgrade"
   | some n => m.who ++ " written for v0.1.0-dev." ++ toString n ++ " or earlier"
 
-/-- **The steps of migration** of a specification written for an earlier release, in the order in which
+/-- The first development build whose projects find every step they need here. Before the formal release the steps of older
+projects are not kept: `upgrade` brings such a project to this release, and what does not compile then is corrected by hand.
+
+意味: 移行の手順がそろっている、最初の開発ビルドの番号。正式版の前は、これより前のプロジェクトのための手順を持たない。 -/
+def stepsSince : Nat := 6
+
+/-- **The steps of migration** of a specification written for an earlier release (from `stepsSince` on), in the order in which
 they are done: each step works on the state the steps before it leave (a check needs the fetched
 package, a build needs the names, the columns, the goals and the proofs). They are written here only: the
 section of `CHANGELOG.md` is made from them (`changelogSteps`).
 
-意味: 以前のリリースのために書かれた仕様を移す手順。行う順に並べる。 -/
+意味: 以前のリリース（`stepsSince` の開発ビルドから）のために書かれた仕様を移す手順。行う順に並べる。 -/
 def migrations : List Migration :=
   [ { last := none
       what := "The formal package and the executable belong to one release: a project built against another version of the package is never established by `flowtract verify`."
       how := "Let `flowtract upgrade --project <dir> --apply yes` write the changes of `lakefile.toml` and `lean-toolchain`. " ++ Verify.updatePackage ++ ". The project need not compile before the steps below are done; do not build it yet." },
-    { last := some 2
-      what := "The semantics of GoogleSQL has a namespace of its own: `Flowtract.Sql` is `Flowtract.GoogleSql`, `Flowtract.Resolved` is gone, `Flowtract.Analyzer` is `Flowtract.GoogleSql.Analyzer`. `Flowtract.Schema` is unchanged. A file with the old names does not compile."
-      how := "In the files you wrote, replace the names in `import`, `open` and qualified names, also where `open Flowtract` shortened them (`Sql.Row` is `GoogleSql.Core.Row` in this release). Do not edit the generated goals module." },
-    { last := some 2
-      what := "Every statement (`Flowtract.ReqDef`) states the output columns of its final table: `columns : List Flowtract.OutputColumn`, the names (letter case counts), the types and the order (REQ-50). The earlier field `columns : Schema` (types without names) is gone, and a statement written that way does not compile."
-      how := "For every requirement system, write one list `List OutputColumn` of the final table — the columns its readers rely on, not a copy of the SQL — and use it as `columns` in every statement of that target. Then `flowtract check --artifact requirement --project <dir>`; `flowtract translate` shows the columns the present SQL gives, as a fact of the SQL." },
-    { last := some 5
-      what := "Contracts. The callee of a contract has a third field, so `⟨\"ML.PREDICT\", some \"p.d.m\"⟩` does not compile. If a contract of the form `rowwise` promises equal results (`same`) and the SQL hands over columns that `inputs` does not name, `translate` and `verify` list them: the promise says that the result does not depend on them."
-      how := "Write `callee := { fn := \"ML.PREDICT\", model := some \"p.d.m\" }`. If the result depends on a listed column, add it to `inputs`. A contract without `placement` can be used now, as long as the SQL reads the new columns by name." },
     { last := some 6
       who := "projects with a contract for a temporary JavaScript function"
       what := "The `variant` of a contract for a temporary JavaScript function (`temp:<node>:<name>`) has a line `parameter <name>` for every parameter now, because the code reads its parameters by their names. A contract in the earlier form is not used any more, and the statement that makes the function is refused (4)."
@@ -660,65 +657,16 @@ def migrations : List Migration :=
       who := "projects whose SQL has a variable or a parameter of an array type (dbt and Dataform send one for `insert_overwrite`)"
       what := "Variables and parameters of an array type, also the list of partitions that dbt and Dataform send for `insert_overwrite`. Where the value put into one is a NULL array (`SET ids = (SELECT ARRAY_AGG(id) FROM t)` with no row in `t`), it holds NULL or the empty array now, because the documentation does not say which. Earlier builds knew the NULL only, so a verification they established for SQL that reads such a variable may have been wrong."
       how := "Verify these targets again; do not rely on their earlier results. Proofs over such a variable have to be written again: they have to hold for either value. If the requirement holds for one of them only, change the SQL so that the value is never NULL: `IFNULL((SELECT ARRAY_AGG(id) FROM t), [])` or `ARRAY(SELECT id FROM t)`. For the list of partitions of `insert_overwrite`, `Rel.setTo` and `Rel.setToField` have lost their first argument, the name of the field; `Rel.setTo_risks`, `Rel.setTo_rows`, `Rel.setToField_risks` and `Rel.setToField_rows` go through the statement (`docs/verify-guide.md`)." },
-    { last := some 5
-      what := "Assumptions. The field `absent` of `AssumptionDef` is gone: an assumption about a table says nothing in a run in which the table is not there, and every such run is a case of the goals."
-      how := "Delete `absent`. An assumption that only said that a table is not there has nothing left to say: delete it. A proposition stated under it, for the first run only, speaks of every run without it and usually does not hold. A proposition whose assumption is about the rows before the run covers the first run too, because the assumption asks for nothing there; whether it takes the place of the other is for the owner of the requirement to say." },
-    { last := some 5
-      what := "Declared tables and columns. `Flowtract.Schema.Table` has a third field, `expires`, and a column a sixth, `pseudo`; a declaration written by position, `⟨\"p.raw.orders\", […]⟩`, does not compile. A declared column whose name BigQuery reserves (`_PARTITIONTIME`, `_TABLE_SUFFIX`, …) is refused (3) unless it is marked, and so are two columns of a table whose names differ only in the case of a letter such as É and é."
-      how := "Write `{ table := \"p.raw.orders\", columns := […] }`; what `import-bq-schema` wrote stays as it is. Mark a reserved column with `pseudo := true`. If an input table has a partition expiration, add it: `expires := .partitions \"day\" .day 2592000000` (the partitioning column, its unit, the expiration in milliseconds), or `expires := .anyRow` if you do not know them; `import-bq-schema` writes it from the metadata (docs/translate-guide.md chapter 3)." },
-    { last := some 5
-      what := "Targets that were refused before. A target that reads a dbt seed, a disabled Dataform table, a materialized view or a table an operation makes can be verified, and so can an incremental table whose statements are in the supported range: its goals are about every case, the table there or not before the run, and a full refresh or not."
-      how := "Declare the columns of a seed or a disabled table like those of a source. Do not state an assumption about a table that an operation of the pipeline makes: it is no input, and its rows follow from the statements of the operation. What has to hold of the rows of an incremental table before the run is an assumption you state (`stateSatisfies`); the proof starts from the frame in the instruction text (`Program.goals_by_branch`)." },
-    { last := some 5
-      what := "An input table that several statements of a run read may have another content for each of them, because somebody may write it during the run. Each reading has a name, `<table>@<reader>` (`raw.orders@mart.sales`). An assumption with the plain name alone is refused (3) there, and a requirement with the plain name is proved only if it holds whichever reading is meant. A target view counts the query that reads it as one more reader, and a materialized view its refresh (`raw.orders@mart.view/refresh`)."
-      how := "`flowtract translate` lists the names (`readings`). Name the reading a requirement or an assumption is about, or state how the readings are related (`everyRead`, `fixedRows`, `rowsOnlyAdded`, `unchanged`; docs/verify-guide.md 3.5). Which reading is meant, and whether such a relation holds, is for the owner of the requirement to say." },
-    { last := some 5
-      what := "A requirement that looks up a table under a name that is neither an input, nor declared, nor there before the run ends the verification with 3: under such a name it said nothing about the pipeline. A declared table that no statement of the SQL reads is an input of the goals now, and the requirement is judged."
-      how := "Correct the name, or declare the table if it is an input. The report lists these names (`tableNames`, `unreadTables`)." },
-    { last := some 5
-      what := "Some SQL that an earlier release accepted is refused (4) now, because BigQuery itself refuses it or because what it does was not certain: output column names that BigQuery cannot store, texts of settings that can end the place they are written in, `CREATE OR REPLACE TABLE` that gives a table another partitioning or clustering, among others. What was refused before may be accepted."
-      how := "Run `flowtract assess` again, with the options you used before. Every refusal names the place, the reason and what can be written instead." },
     { last := some 6
       what := "A `FOR` over `UNNEST([…])` or `UNNEST(GENERATE_ARRAY(…))` with two or more rounds is refused (4) without an ORDER BY: the documentation of BigQuery does not say in which order `UNNEST` gives the elements."
       how := "Write `FROM UNNEST([…]) AS x WITH OFFSET AS i ORDER BY i` and name the columns you select (`SELECT x`, not `SELECT *`). Then compile again." },
     { last := none
       what := "The goals of an earlier release are not the ones of this release; the generated goals module may not compile."
       how := "Run `flowtract instruct --task prove` for every target, with the options and the `--out` you used before. It writes three files; if somebody edited one of them, it writes none and ends with 3: delete the edited file if the edits are not needed, and run it again." },
-    { last := some 2
-      what := "A column of a declared input table with the mode REQUIRED holds no NULL: this is a premise of every goal now, and the premise about the rows of an input table is `Flowtract.Verify.InputRow` (before: the types of the row only)."
-      how := "In a proof that used the types of an input row, take them from the new premise: `(h r hr).stored.typed` where it was `h r hr`." },
-    { last := some 4
-      what := "The formal semantics of SQL is a new one, `Flowtract.GoogleSql.Core`: tables, rows and values have its types (`Core.Value.int 7`, `Core.Row`, `Core.Database`), the goals have another form, and proofs and counterexamples of an earlier release do not fit."
-      how := "In statements, assumptions and proofs write `open Flowtract.GoogleSql.Core` where it was `open Flowtract.GoogleSql`. Make the goals again and write the proofs from the new instruction text (`flowtract instruct --task prove`), which shows the lemmas and the form of a counterexample. Requirements, conditions and their identifiers stay as they are." },
-    { last := some 5
-      what := "Proofs: the input tables and the assumptions. The premises about them lie one level deeper, and a stated assumption is a function from \"its tables are there\"."
-      how := "Write `inputsConform_iff.1 ha.1.1` where it was `inputsConform_iff.1 ha.1`, and `ha.1.2 a mem there` for an assumption `a` where it was `(ha.2 a mem).2`; `there` is `by simp [a, …]` with the tables found before. Where the SQL reads an input several times, the plan of a proof names the reading: `.scan \"raw.orders@mart.sales\"`; a proof that used the same rows for two statements does not hold any more. The list of the inputs then has the plain name and every reading, so positions in it (`n := 0`) and the cases of a satisfiability theorem move, and that theorem gives rows for each of them: take its beginning from the frame in the new instruction text." },
     { last := some 6
       who := "projects with a proof that uses `InputRow.modes`,"
       what := "Proofs: the declared modes of an input row. `InputRow.modes` is a function now, from \"these are not the rows of the files of an external table\"."
       how := "Write `(h.modes (by decide))` where it was `h.modes`. `h.notNull` and `h.stored.typed` stay as they are." },
-    { last := some 5
-      what := "Proofs: the place of a call or a scan (`Site`) has a third part, and the queries below a filter and a join stand at places of their own. This changes `Rel.filter_rows`, `Rel.filter_adds`, `Rel.join_rows`, `Rel.join_adds`, `Rel.first_rows`, `Closure.Steps.table`, `Closure.StoredSteps.table`, `Closure.Goal.single`, `Closure.Goal.single_write` and `Rel.run_errs`."
-      how := "Write `.top \"p.mart.scores\"` where it was `⟨\"p.mart.scores\", []⟩`. The query below a filter `p` stands at `s.under p.drops` (before: `s`), the sides of a join of the kind `k` at `s.left k` and `s.right k` (before: `s.at 0` and `s.at 1`), the rows of `Rel.first_rows` at `(s.under true).at 0` (before: `s.at 0`). `Rel.first_rows` has at the end an argument `h1` more, that the number of the comparison is 1; it proves itself where the plan is written out. In `Rel.join_adds` the hypothesis `one` is about every row the left side can give early too, with the partners counted among the early rows of the right side (`Den.partners`). `Tree.where_errs`, `Rel.push_placed` and `Placed.where` take a proof that every condition can drop a row (`∀ c ∈ cs, c.drops = true`; `by decide` for conditions written out). `Placed` names two places, first the one of `q`, then the one of `p`; the hypothesis of `Placed.filter` is about `q` at `s'.under e.drops`." },
-    { last := some 5
-      what := "Proofs: the moment of the run. `post` and `pred` can read it. A lemma with `s.post db t` or `a.holds db` for a requirement `s` or an assumption `a` it does not name ends with \"failed to synthesize RunMoment\". `goals_iff` speaks of `postOf rd m.target` (before: `postOf rd`), and `postRefutes_of` and `runRefutes_of` take requirement and assumptions at the moment `m.moment (cx.world base)`."
-      how := "Take the moment as an implicit argument: `(h : ∀ {_ : RunMoment} db t, … → s.post db t)`, `theorem … {_ : RunMoment} …`. With `[RunMoment]` instead, the use of the lemma fails with the same message." },
-    { last := some 5
-      what := "Proofs: lemmas with another list of arguments. `Closure.run_single` speaks of a node whose columns are a `Delivery`: `{ts : List SqlType} {b : Bool}` where it was `{cols : List SqlType}`. `satGoal_nil`, `satShown_nil`, `satGoal_of_input` and `satShown_of_input` have two arguments more, about the readings of the inputs, and the last two take the assumptions at the moment `.sample`."
-      how := "Normally nothing: `Closure.run_single` finds the columns from the goal, and the new arguments prove themselves. Where columns were given by name, write `(ts := …)` for `(cols := …)`. If a new argument is not proved, the input table has several readings: give every reading rows, and the plain name the rows of one of them. `Rel.first_rows` has a new last argument too (the step about the place of a call or a scan)." },
-    { last := some 5
-      what := "Proofs: that an assumption holds (`a.holds db`, in a witness or a counterexample, or as a premise) was a pair whose first half was about `absent`. It is a function now, from \"the declared tables are there\"."
-      how := "`⟨by simp [a], proof⟩` becomes `fun _ => proof`, and `h.2` becomes `h there`." },
-    { last := some 5
-      what := "Proofs: a target with a FLOAT64 or ARRAY column. Such a value can change or fail when it is stored, so a proof speaks of the written rows."
-      how := "Use `Closure.Goal.storedTables` and `Closure.StoredSteps.table` for `Closure.Goal.tables` and `Closure.Steps.table`. Show that every row can be written (`Row.write_cons_float`, `Row.write_cons_asIs`) and speak of the written rows (`Row.written_map`). For an array of FLOAT64, `Datum.write_floats` takes the place of `Datum.write_array`: it says that the array can be written, not that its elements stay the same (`obtain ⟨ys, h⟩ := …`). Finished examples in the repository: `ChurnScores/Proofs.lean` and `ReviewEmbeddings/Proofs.lean` in `testdata/shop/contracts/flowtract/Contracts`." },
-    { last := some 5
-      what := "Proofs: views and operations. The last node of a target that is a view of tables is a `.reading`, the query that reads the view. A materialized view inside the pipeline is two nodes of the model, and a column of it that is a FLOAT64 value or an array is `IF(RAND() < 0.5, <stored>, <computed>)` there, because stored rows and rows computed again differ (a NULL array is stored as an empty one, -0.0 as 0.0). A table that an operation makes under another name than its own is `<table>@after`."
-      how := "`Closure.holds_view` speaks of `nodes.deliveryOf target` (before: `nodes.colsOf target`). Use `Closure.StoredSteps.reading` for the `.reading` and `Closure.Steps.kept` for the two nodes; a proof about such a column has to hold for either value." },
-    { last := some 5
-      who := "projects with a counterexample or a witness"
-      what := "A run written out (`RunWorld`) has two more parts, the values of the built-in functions that the documentation leaves open: those that are the same in the whole run, and those that may differ from node to node. The callee of an assumed answer has the form it has in the contract. A run whose SQL uses the current date begins from 2000 to 2099. Every reading of an input has rows of its own."
-      how := "Write `⟨fun _ => .ofDay 0 (by decide), .plain, answers, fun _ => .plain⟩` where it was `⟨fun _ => ⟨0, by decide⟩, answers⟩`, `callee := { fn := …, model := … }` in `answers`, and in `days` a day from 2000 on if the SQL reads the date. Give rows for every reading and for the plain name; those of the plain name equal the rows of one reading that happens in the case. Give none for `<table>@after`." },
     { last := none
       what := "Proofs are checked against the goals of this release. The plan of a query can have another form although its SQL is unchanged; a proof that writes a plan out does not fit then, and is refused."
       how := "Run `flowtract check --artifact proof` and correct the proofs it reports; then `flowtract verify` for every target. Take a plan that a proof writes out from the new goals module, or use the name the library has for it, such as `Batch.sourcePlan` for the rows of a dbt microbatch: the library moves such a name together with the conversion." },
@@ -728,6 +676,16 @@ def migrations : List Migration :=
     { last := none
       what := "The formats of the JSON output can have another version (the member `schema`)."
       how := "Adapt the programs that read it; CHANGELOG.md lists the versions and what changed." } ]
+
+-- no step for projects of older builds only
+#guard migrations.all fun m => m.last.all (stepsSince ≤ ·)
+
+/-- What `upgrade` says of a project that may come from a build before `stepsSince`; nothing of any other.
+
+意味: `stepsSince` より前の開発ビルドのものかもしれないプロジェクトについて、`upgrade` が添える文。 -/
+def olderText (build : Option Nat) : String :=
+  if build.any (stepsSince ≤ ·) then "" else
+    " No steps are listed for what changed before v0.1.0-dev." ++ toString stepsSince ++ ": the steps for a project of an earlier development build stand in CHANGELOG.md (and in the source, formal/Flowtract/Setup.lean) of the repository of Flowtract at the tag v0.1.0-dev." ++ toString stepsSince ++ ". Follow them, and correct by hand what is still reported. One change is reported by nothing: an input table whose partitions expire needs `expires` in its declaration, for example `expires := .partitions \"day\" .day 2592000000` (the partitioning column, its unit, the expiration in milliseconds), or `expires := .anyRow` if these are not known; without it, the proofs take it that the table loses no rows."
 
 /-- **The steps a project needs**, by the development build it was written for; all of them if that is not known.
 
@@ -774,7 +732,7 @@ writes it there, and the check of the tables compares it.
 
 意味: 1 つ前のリリースのプロジェクトに要る手順を、`CHANGELOG.md` の番号付きの一覧にしたもの。 -/
 def changelogSteps : String :=
-  String.join ((stepsFrom (some 5)).zipIdx.map fun (m, k) => toString (k + 1) ++ ". " ++ m.what ++ " " ++ m.how ++ "\n")
+  String.join ((stepsFrom (some stepsSince)).zipIdx.map fun (m, k) => toString (k + 1) ++ ". " ++ m.what ++ " " ++ m.how ++ "\n")
 
 /-- Whether `lean-toolchain` differs from the toolchain of the release. -/
 def toolchainChanges (r : Release) (p : ProjectFiles) : Bool :=
@@ -832,12 +790,13 @@ def upgradeReport (r : Release) (inv : Cli.Invocation) (p : ProjectFiles) (found
     if (formalBlock ls).isEmpty then
       stop 3 "noFormalPackage" ("unusable input: lakefile.toml does not require the package " ++ packageName ++ "; nothing was changed")
     else if localPath ls then
-      stop 0 "localPath" "the formal package is required by a local path; upgrade changes nothing (the path is the project's own choice). The steps of migrating a project are in CHANGELOG.md of the release. NOTHING WAS CHANGED."
+      stop 0 "localPath" ("the formal package is required by a local path; upgrade changes nothing (the path is the project's own choice). The steps of migrating a project are in CHANGELOG.md of the release. NOTHING WAS CHANGED." ++ olderText none)
     else match r.tag with
     | none =>
       if apply then stop 4 "notARelease" "not supported: this executable was built from source and is no release, so there is no revision to upgrade to; nothing was changed"
       else stop 0 "notARelease" "this executable was built from source and is no release: there is no revision to upgrade to. NOTHING WAS CHANGED."
     | some tag =>
+      let build := projectBuild tag ls
       let es := edits tag ls
       let changes : List String :=
         es.filterMap (fun e => (ls[e.idx]?).map fun old =>
@@ -853,8 +812,7 @@ def upgradeReport (r : Release) (inv : Cli.Invocation) (p : ProjectFiles) (found
          else if apply then "CHANGED to " ++ tag ++ ": " ++ toString changes.length ++ " change(s) written; no other line of lakefile.toml was changed."
          else "change to " ++ tag ++ ": " ++ toString changes.length ++ " change(s) to make; NOTHING WAS CHANGED (give --apply yes to write them).") ++
         (if others && toolchainChanges r p then " The project requires other packages: their revisions are not changed and must suit the toolchain " ++ r.toolchain ++ " too (for Mathlib, a revision made for that toolchain)." else "") ++
-        placeText (upgradePlace r apply p found)
-      let build := projectBuild tag ls
+        placeText (upgradePlace r apply p found) ++ olderText build
       let needed := stepsFrom build
       let steps := needed.map fun m => m.since ++ ": " ++ m.what ++ " " ++ m.how
       let left := migrations.length - needed.length

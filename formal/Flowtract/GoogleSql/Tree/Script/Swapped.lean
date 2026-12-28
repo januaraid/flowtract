@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Tree.Handed
 import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.GoogleSql.Tree.Script.Limits
+import Flowtract.GoogleSql.Tree.Script.HeldCol
 import Flowtract.GoogleSql.Core.Merge.Grouped
 
 /-!
@@ -388,24 +389,12 @@ theorem scalar_ev {M : Meaning} {t : Ty} {ps : List (Col × Bool)} {s : Scan} {v
   | scalarOne _ h h' => exact .inr ⟨_, _, h, h'⟩
   | _ => exact absurd hk (by decide)
 
-/-- 意味: 式が、番号 `c` の列そのものであること。 -/
-def Expr.readsCol (c : ColId) : Expr → Bool
-  | .col d false => d.id == c
-  | _ => false
-
-theorem readsCol_ev {M : Meaning} {c : ColId} {e : Expr} {v : Value} (h : e.readsCol c = true) (hv : Expr.Ev M x o r e (.ok v)) : r c = some v := by
-  unfold Expr.readsCol at h
-  split at h
-  · cases hv with | col h1 => rw [← eq_of_beq h]; exact h1
-  · cases h
-
-/-- 意味: 問い合わせが、テーブル `t` の新しい行の分割（位置 `k` の列から仕方 `g` で作る値）を集めた配列を、項目 1 つの STRUCT に入れて 1 行で返すものであること。集めたものが NULL なら、NULL。 -/
+/-- 意味: 問い合わせが、テーブル `t` の新しい行の分割（位置 `k` の列から仕方 `g` で作る値）を集めた配列を、変数に入れる形（`heldValue`）で 1 行で返すものであること。集めたものが NULL なら、NULL か、空の配列。 -/
 def Stmt.collects (t : String) (k : Nat) (g : Slicing) (q : Stmt) : Bool := match q.output with
   | [(_, out)] =>
     (match q.scan.column? out.id with
-      | some (.call f _ [.call f' t' [.col a false], .lit _ l _ _, .makeStruct _ [b]], i) =>
-        f.name == "GoogleSQL:if" && f'.plays [] t' 1 .isNull && decide (l.value? = some none) && b.readsCol a.id &&
-        (match i.column? a.id with
+      | some (e, i) => (match e.heldCol? with
+        | some a => (match i.column? a.id with
           | some (.getField _ (.col c false) 0, i) =>
             (match i.column? c.id with
               | some (.subquery _ "SCALAR" [] none s, .singleRow _) =>
@@ -416,7 +405,8 @@ def Stmt.collects (t : String) (k : Nat) (g : Slicing) (q : Stmt) : Bool := matc
                   | _ => false)
               | _ => false)
           | _ => false)
-      | _ => false)
+        | none => false)
+      | none => false)
   | _ => false
 
 /-- 意味: 変数の値 `v` が、分割の配列 `u` を持つこと。 -/
@@ -434,9 +424,12 @@ theorem collects_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables
   split at h
   rotate_left
   · cases h
-  rename_i f _ f' t' a _ l _ _ _ b i hc
-  simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h⟩ := h
+  rename_i e i hc
+  split at h
+  rotate_left
+  · cases h
+  rename_i a ha
+  obtain ⟨et, rfl⟩ := heldCol_eq ha
   split at h
   rotate_left
   · cases h
@@ -485,35 +478,22 @@ theorem collects_ev (hD : ∀ e ∈ D.externs, e.name ∉ swapNames) {T : Tables
       cases p3 with | col p3 =>
       cases p1.symm.trans p3
   obtain ⟨rows, p2⟩ := p2
-  have null : ∀ {v}, Expr.Ev (meaning D w n) (.mk T []) .empty r (.call f' t' [.col a false]) (.ok v) → v = some (.bool u.isNone) := fun hv => by
-    obtain ⟨vs, q1, q2⟩ := plays_value hD (g := .isNull) (as := [.col a false]) h2 hv
+  have null : ∀ v, Expr.Ev (meaning D w n) (.mk T []) .empty r (.call (Build.fn "GoogleSQL:$is_null") Build.boolT [.col a false]) (.ok v) → v = some (.bool u.isNone) := fun _ hv => by
+    obtain ⟨vs, q1, q2⟩ := plays_value hD (g := .isNull) (as := [.col a false]) (show (Build.fn "GoogleSQL:$is_null").plays [] Build.boolT 1 .isNull = true by decide +kernel) hv
     obtain ⟨v, rfl, q3⟩ := exprs_one.1 q1
     cases q3 with | col q3 =>
     cases p1.symm.trans q3
     cases q2; rfl
-  have fin : Holder v u := by
-    cases p3 with
-    | call hn => exact absurd (by rw [h1]; decide) hn
-    | callForm hn => exact absurd (by rw [h1]; decide) hn
-    | conn hn => rcases hn with ⟨hn, -⟩ | ⟨hn, -⟩ <;> simp [isAnd, isOr, h1] at hn
-    | first hn => rw [h1] at hn; exact absurd hn (by decide)
-    | caseNo hn => rw [h1] at hn; exact absurd hn (by decide)
-    | caseWith hn => rw [h1] at hn; exact absurd hn (by decide)
-    | ifTrue _ q1 q2 =>
-      have := null q1
-      cases q2 with | lit q2 =>
-      rw [h3] at q2; cases q2
-      exact .inr ⟨rfl, by cases u with | none => rfl | some => cases this⟩
-    | ifElse _ q1 q2 q3 =>
-      cases q3 with | makeStruct q3 =>
-      obtain ⟨v, rfl, q4⟩ := exprs_one.1 q3
-      cases p1.symm.trans (readsCol_ev h4 q4)
-      exact .inl rfl
-  refine ⟨v, u, rows, ?_, fin, p2⟩
-  rw [ho] at e2
-  simp [Asn.vals, p5] at e2
-  subst e2
-  exact List.perm_singleton.1 e3
+  have res1 : res = [[v]] := by
+    rw [ho] at e2
+    simp [Asn.vals, p5] at e2
+    subst e2
+    exact List.perm_singleton.1 e3
+  obtain ⟨p6, p7, p8⟩ := p2
+  rcases heldCol_ev p1 null p3 with ⟨rfl, -⟩ | ⟨rfl, rfl | rfl⟩
+  · exact ⟨_, u, rows, res1, .inl rfl, p6, p7, p8⟩
+  · exact ⟨_, none, rows, res1, .inr ⟨rfl, rfl⟩, p6, p7, p8⟩
+  · exact ⟨_, some (.arr []), rows, res1, .inl rfl, p6, .inr ⟨[], rfl, nofun⟩, fun b => Iff.trans ⟨(by rintro ⟨_, e, _, hp, -⟩; cases e; cases hp), (by rintro ⟨_, e, -⟩; cases e)⟩ (p8 b)⟩
 
 /-! ## The MERGE that replaces them -/
 

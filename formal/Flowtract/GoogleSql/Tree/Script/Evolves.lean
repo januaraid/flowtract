@@ -87,6 +87,12 @@ theorem commands_objects {s : Scope} {place : Option String} {joined : List (Col
   cases st with
   | create c =>
     intro r h
+    dsimp only [RawStmt.commands] at h
+    split at h
+    · exact at_iff.2 (passOver_objects (s := { s with copied := s.copied ++ c.source?.toList }) h)
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h
+      rw [e]; exact at_iff.2 rfl
     obtain ⟨b, -, rfl⟩ := map_ok.1 h
     unfold effect? at he
     dsimp only at he

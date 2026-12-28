@@ -140,8 +140,8 @@ reading_phrase srHasColumns (t : Tree.ScopeTable) (ks : List String) : "テー�
 reading_phrase srLastChecks (s : Tree.Scope) (l : List (String × TableKey)) : "{s}で、ほかの要素が宣言するキー{l}を最後に確かめる文の一覧" := s.lastChecks l
 reading_phrase srScopeOwed (s : Tree.Scope) : "{s}の、ツールが設定から対象に書く外部キー" := s.owed
 reading_noun srSurroundings : "文が、対象のほかのテーブルについて見るもの" := Tree.Surroundings
-reading_phrase srSurroundingsMk (w : List Tree.ScopeTable) (s : List (String × List (String × Option Tree.Ty))) (o : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType)))) (k : List (String × TableKey)) :
-    "書いてよい前からあるテーブル：{w}、依存先の列：{s}、ツールが設定から書く外部キー：{o}、前から在るかもしれないキー：{k}" := Tree.Surroundings.mk w s o k
+reading_phrase srSurroundingsMk (w : List Tree.ScopeTable) (s : List (String × List (String × Option Tree.Ty))) (o : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType)))) (k : List (String × TableKey)) (l : List String) (b : List Tree.Opening) (y : List (String × TableKey)) :
+    "書いてよい前からあるテーブル：{w}、依存先の列：{s}、ツールが設定から書く外部キー：{o}、前から在るかもしれないキー：{k}、必ず在るほかのノードのテーブル：{l}、前までの実行が残した内容を読むテーブル：{b}、文のどの間にも現れうるキー：{y}" := Tree.Surroundings.mk w s o k l b y
 reading_phrase srSurroundingsWrites (x : Tree.Surroundings) : "{x}の、文が書いてよい前からあるテーブル" := x.writes
 reading_phrase srSurroundingsSeen (x : Tree.Surroundings) : "{x}の、依存先のテーブルとその列" := x.seen
 reading_phrase srSurroundingsKnown (x : Tree.Surroundings) : "{x}の、最初の文の前から在るかもしれないキーとそのテーブル" := x.known

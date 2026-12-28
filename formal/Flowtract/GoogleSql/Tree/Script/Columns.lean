@@ -444,8 +444,14 @@ theorem commands_columned {s : Scope} {place : Option String} {joined : List (Co
   · obtain ⟨y, h0, h⟩ := bind_ok.1 h
     have ht := targetOf_columns h0
     cases h; exact columned_dml ht rfl
-  · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
-    exact createOf_columned hn y h1
+  · split at h
+    · have e := passOver_columned (n := n) r h
+      exact e
+    split at h
+    · obtain ⟨h0, -, _, e, -⟩ := Scope.beginOf_ok h
+      rw [show r = (r.1, r.2) from rfl, h0, e]; exact columned_idle rfl nofun
+    · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
+      exact createOf_columned hn y h1
   · exact functionOf_columned r h
   · rename_i object quiet path _
     dsimp only at h
@@ -948,10 +954,15 @@ private theorem commands_ended {s : Scope} {place : Option String} {joined : Lis
     cases h; exact same (relies_ended ..) (relies_columnNames ..)
   · obtain ⟨y, h0, h⟩ := bind_ok.1 h
     cases h; exact hn
-  · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
-    intro h2
-    obtain ⟨a, b⟩ := createOf_clear y h1 h2
-    exact b.trans (hn a)
+  · split at h
+    · exact same (passOver_ended r h).1 (columnNames_of (passOver_ended r h).2 n)
+    split at h
+    · obtain ⟨h0, -, _, e, -⟩ := Scope.beginOf_ok h
+      rw [e]; exact hn
+    · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
+      intro h2
+      obtain ⟨a, b⟩ := createOf_clear y h1 h2
+      exact b.trans (hn a)
   · have h1 := functionOf_columned (n := n) r h
     unfold Columned at h1
     rw [functionOf_nil r h] at h1

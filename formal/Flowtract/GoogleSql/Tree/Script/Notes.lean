@@ -162,6 +162,10 @@ theorem commands_noted {s : Scope} {place : Option String} {joined : List (Col �
   split
   case h_7 =>
     intro r h
+    split at h
+    · exact fun t ht => passOver_retains _ h ht
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h; rw [e]; exact fun t ht => List.mem_append_left _ ht
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact fun t ht => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (createOf_noted b h1 ht))))
   case h_8 => exact functionOf_noted
@@ -279,6 +283,22 @@ theorem commands_passed {s s' : Scope} {place : Option String} {joined : List (C
   unfold RawStmt.commands at h
   split at h
   case h_7 =>
+    unfold RawStmt.passedNotes at ht
+    split at h
+    · rename_i hi
+      dsimp only at ht
+      rw [ite_eq_left hi] at ht
+      exact (passOver_noted h).2 ▸ List.mem_append_right _ ht
+    rename_i hi
+    dsimp only at ht
+    rw [ite_eq_right hi] at ht
+    split at h
+    · rename_i ho
+      rw [ite_eq_left ho] at ht
+      obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h
+      simp only at e; rw [e]; exact List.mem_append_right _ ht
+    rename_i ho
+    rw [ite_eq_right ho] at ht
     obtain ⟨b, -, h2⟩ := map_ok.1 h
     cases h2
     exact List.mem_append_left _ (List.mem_append_right _ ht)
@@ -356,7 +376,14 @@ theorem commands_silent {s s' : Scope} {place : Option String} {joined : List (C
   have hp := commands_passed h
   unfold RawStmt.commands at h
   split at h
-  case h_7 =>
+  case h_7 c =>
+    split at h
+    · rename_i hi
+      exact .inr ⟨by simp only [RawStmt.silentNotes, RawStmt.passedNotes, hi, ite_true]; exact List.cons_ne_nil _ _, by simpa [RawStmt.silentNotes] using hp⟩
+    rename_i hi
+    split at h
+    · rename_i ho
+      exact .inr ⟨by simp only [RawStmt.silentNotes, RawStmt.passedNotes, hi, ho, ite_true, Bool.false_eq_true, ite_false]; exact List.cons_ne_nil _ _, by simpa [RawStmt.silentNotes] using hp⟩
     obtain ⟨b, h1, h2⟩ := map_ok.1 h
     exact absurd (congrArg Prod.fst h2) (createOf_acts b h1)
   case h_8 => exact .inl ⟨_, rfl⟩
@@ -616,6 +643,10 @@ theorem commands_kinds {s : Scope} {place : Option String} {joined : List (Col �
   split
   case h_7 =>
     intro r h
+    split at h
+    · exact passOver_kinds (s' := r.2) (cs := r.1) h ▸ List.subset_append_left _ _
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h; rw [e]; exact List.subset_append_left _ _
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact fun _ hx => List.mem_append_left _ (createOf_kinds b h1 hx)
   case h_8 => exact functionOf_kinds
@@ -683,6 +714,7 @@ theorem commands_object {s s' : Scope} {place : Option String} {joined : List (C
     split at hx
     · rename_i hv
       cases hx
+      replace h := (RawStmt.create_view (joined := joined) hv).symm.trans h
       obtain ⟨_, -, h2⟩ := map_ok.1 h
       cases h2
       exact List.mem_append_right _ (by rw [ite_eq_left hv]; exact List.mem_cons_self ..)
@@ -761,9 +793,15 @@ theorem commands_object {s s' : Scope} {place : Option String} {joined : List (C
 /-- CREATE TABLE of another name than the own one of the node. -/
 theorem commands_creates {s s' : Scope} {place : Option String} {joined : List (Col × String)} {c : RawTable} {cs : List Command} (h : (RawStmt.create c).commands s place joined = .ok (cs, s'))
     (hv : c.view = false) (hn : c.name ≠ s.target) : (c.name, "TABLE") ∈ s'.kinds := by
+  dsimp only [RawStmt.commands] at h
+  split at h
+  · exact passOver_kinds h ▸ List.mem_append_right _ (List.mem_cons_self ..)
+  split at h
+  · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h
+    simp only at e; rw [e]; exact List.mem_append_right _ (List.mem_cons_self ..)
   obtain ⟨_, -, h2⟩ := map_ok.1 h
   cases h2
-  exact List.mem_append_right _ (by rw [ite_eq_right (by simp [hv]), ite_eq_right hn]; exact List.mem_cons_self ..)
+  exact List.mem_append_right _ (by rw [ite_eq_right (by simp [hv])]; exact List.mem_cons_self ..)
 
 theorem steps_kinds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : LeavesAll Scope.kinds s.kinds (it.steps env s m read) := fun _ h => by
   obtain ⟨_, _, y, h1, h2, -⟩ | ⟨h1, _⟩ := steps_from h
@@ -942,6 +980,12 @@ private theorem commands_target {s : Scope} {place : Option String} {joined : Li
   cases st with
   | create c =>
     intro r h
+    dsimp only [RawStmt.commands] at h
+    split at h
+    · exact fun _ hx => passOver_target (s := { s with copied := s.copied ++ c.source?.toList }) r h hx
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h
+      rw [e]; exact fun _ h => h
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     exact createOf_target b h1
   | function f => exact functionOf_target
@@ -1129,11 +1173,11 @@ theorem item_transaction {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {r
 /-! ## Such a note is a premise of the node -/
 
 /-- A note that begins with another letter than the premises about the whole environment and the record of `underZone`. -/
-theorem first_toConfirm {t : String} {c : Char} (h : t.toList.head? = some c) (h1 : zonePremise.toList.head? ≠ some c) (h2 : datetimePremise.toList.head? ≠ some c)
+theorem first_toConfirm {t : String} {c : Char} (h : t.toList.head? = some c) (h1 : zonePremise.toList.head? ≠ some c) (h2 : datetimePremise.toList.head? ≠ some c) (h4 : stampPremise.toList.head? ≠ some c)
     (h3 : underZoneMark.toList.head?.any (· != c) = true) : toConfirm t = true := by
   have e1 : environmentPremises.contains t = false := by
     simp only [environmentPremises, List.contains_eq_mem, List.mem_cons, List.not_mem_nil, or_false, decide_eq_false_iff_not, not_or]
-    exact ⟨fun e => h1 (e ▸ h), fun e => h2 (e ▸ h)⟩
+    exact ⟨fun e => h1 (e ▸ h), fun e => h4 (e ▸ h), fun e => h2 (e ▸ h)⟩
   have e2 : isUnderZone t = false := by
     unfold isUnderZone
     generalize underZoneMark.toList = l at h3
@@ -1157,11 +1201,13 @@ set_option maxRecDepth 4000 in
 theorem letter_toConfirm {t : String} {c : Char} (h : t.toList.head? = some c) (hc : (c != 'N' && c != 'r') = true) : toConfirm t = true := by
   have hz : zonePremise.toList.head? = some 'N' := Ask.full_head
   have hd : datetimePremise.toList.head? = some 'N' := Ask.full_head
+  have hs : stampPremise.toList.head? = some 'N' := Ask.full_head
   have hm : underZoneMark.toList.head? = some 'r' := head_text
   simp only [Bool.and_eq_true, bne_iff_ne] at hc
-  refine first_toConfirm h ?_ ?_ ?_
+  refine first_toConfirm h ?_ ?_ ?_ ?_
   · rw [hz]; exact fun e => hc.1 (Option.some.inj e).symm
   · rw [hd]; exact fun e => hc.1 (Option.some.inj e).symm
+  · rw [hs]; exact fun e => hc.1 (Option.some.inj e).symm
   · rw [hm]; simpa using fun e : 'r' = c => hc.2 e.symm
 
 theorem on_toConfirm (t : String) : toConfirm ("On " ++ t) = true :=
@@ -1252,7 +1298,23 @@ theorem silentNotes_toConfirm {s : Scope} {place : Option String} {st : RawStmt}
       · exact optionNotes_toConfirm t ht
       · cases ht
     · exact optionNotes_toConfirm t ht
-    · unfold describedNotes historyNotes at ht
+    · split at ht
+      · cases List.mem_singleton.1 ht
+        unfold idleText
+        rw [show "On the table " = "On " ++ "the table " from rfl]
+        simp only [String.append_assoc]
+        exact on_toConfirm _
+      rename_i c _ _
+      have more : t = openText c.name ∨ t ∈ describedNotes place c := by
+        split at ht
+        · exact List.mem_cons.1 ht
+        · exact .inr ht
+      rcases more with rfl | ht
+      · unfold openText
+        rw [show "On the table " = "On " ++ "the table " from rfl]
+        simp only [String.append_assoc]
+        exact on_toConfirm _
+      unfold describedNotes historyNotes at ht
       dsimp only at ht
       rcases List.mem_append.1 ht with ht | ht
       · obtain rfl := List.mem_singleton.1 (List.mem_ite_nil_left.1 ht).2

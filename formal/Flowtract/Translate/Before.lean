@@ -93,9 +93,10 @@ def leftDecls (D : GoogleSql.Tree.Decls) (x : String × Stage) : GoogleSql.Tree.
 /-- 意味: ノードの並び `es` の後の文から見える宣言。`D` は、はじめの宣言。後のノードの作るテーブルが、同じ名前の前の宣言に代わる。 -/
 def declsBefore (D : GoogleSql.Tree.Decls) (es : Stages) : GoogleSql.Tree.Decls := es.foldl leftDecls D
 
-/-- 意味: ノードの並び `es` の後のノードを読むときに、解析器へ宣言できる表。`ts` は、宣言された入力テーブル。操作が残すテーブルは、同じ名前の宣言より前に、ノードの作るテーブルは、後に加わる。期限は、ここでは述べない。 -/
+/-- 意味: ノードの並び `es` の後のノードを読むときに、解析器へ宣言できる表。`ts` は、宣言された入力テーブル。操作が残すテーブルは、同じ名前の宣言より前に、ノードの作るテーブルは、後に加わる。期限は、ここでは述べない。
+`es` のノードの名前を持つ宣言（前までの実行が残した内容の宣言）は除き、そのノードの作るテーブルが代わる。 -/
 def shownBefore (ts : List Schema.Table) (es : Stages) : List Schema.Table :=
-  es.foldl (fun ts x => leftTables x.1 x.2 ++ ts ++ [outputTable x.1 (ownColumns x.1 x.2)]) ts
+  es.foldl (fun ts x => leftTables x.1 x.2 ++ ts ++ [outputTable x.1 (ownColumns x.1 x.2)]) (ts.filter fun t => !(es.map (·.1)).contains t.table)
 
 /-- 意味: 読み終えたノードの並び `done` の後の、`Progress.tables`。`shownBefore` に、期限を加えたもの。 -/
 def tablesBefore (ts : List Schema.Table) (done : List Done) : List Schema.Table :=

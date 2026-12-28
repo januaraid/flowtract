@@ -488,7 +488,7 @@ theorem item_split {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : 
   obtain ⟨x, hx, ht⟩ := item_commands h hk hr
   refine ⟨fun c e hm hc t h1 => ?_, fun path actions quiet e t h1 a ha => ?_⟩
   · subst e
-    obtain ⟨y, hy, rfl⟩ := map_ok.1 hx
+    obtain ⟨y, hy, rfl⟩ := map_ok.1 (((ite_eq_right (by rw [Scope.idle_replace hm]; decide)).trans (ite_eq_right (by rw [Scope.opens_replace hm]; decide))).symm.trans hx)
     obtain ⟨t', new, a1, a2, a3, a4⟩ := replaced_split hy hm hc h1
     obtain ⟨u, b1, b2⟩ := ht _ t' a1
     exact ⟨u, new, b1, a2, b2.trans a3, a4⟩

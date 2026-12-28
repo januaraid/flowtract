@@ -25,17 +25,35 @@ theorem lookup_after {w : String} : ∀ {ws : List String}, w ∈ ws → (ws.map
     · subst ha; rw [beq_self_eq_true]
     · rw [beq_eq_false_iff_ne.2 ha]; exact lookup_after ((List.mem_cons.1 h).resolve_left ha)
 
-theorem lastChecks_adds {s : GoogleSql.Tree.Scope} {late} : ∀ d ∈ s.lastChecks late, d.dropped = [] ∧ d.creates = none := by
-  intro d hd
-  unfold GoogleSql.Tree.Scope.lastChecks at hd
-  obtain ⟨x, -, hd⟩ := List.mem_filterMap.1 hd
-  obtain ⟨t, -, hd⟩ := Option.bind_eq_some_iff.1 hd
-  split at hd
-  · cases hd
-  · unfold GoogleSql.Tree.Scope.keyCheck GoogleSql.Tree.Scope.checkOf at hd
-    split at hd
-    · cases hd; exact ⟨rfl, rfl⟩
-    · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 hd; exact ⟨rfl, rfl⟩
+theorem checkOf_assert {s : GoogleSql.Tree.Scope} {t : String} {cols : List (String × Option GoogleSql.Tree.Ty)} {k : GoogleSql.TableKey} {c : Command} (h : s.checkOf t cols k = some c) : ∃ q, c = .assert q := by
+  unfold GoogleSql.Tree.Scope.checkOf at h
+  split at h
+  · cases h; exact ⟨_, rfl⟩
+  · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.1 h; exact ⟨_, rfl⟩
+
+theorem firstChecks_assert {s : GoogleSql.Tree.Scope} {changed : List String} {read : List (String × GoogleSql.TableKey)} : ∀ c ∈ s.firstChecks changed read, ∃ q, c = .assert q := by
+  intro c hc
+  rcases List.mem_append.1 hc with hc | hc
+  case inr =>
+    obtain ⟨x, -, h⟩ := List.mem_filterMap.1 hc
+    obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.1 h
+    exact checkOf_assert h
+  obtain ⟨t, -, h⟩ := List.mem_flatMap.1 hc
+  obtain ⟨k, -, h⟩ := List.mem_filterMap.1 h
+  split at h
+  · exact checkOf_assert h
+  · cases h
+
+theorem lastChecks_assert {s : GoogleSql.Tree.Scope} {late : List (String × GoogleSql.TableKey)} : ∀ c ∈ s.lastChecks late, ∃ q, c = .assert q := by
+  intro c hc
+  obtain ⟨x, -, h⟩ := List.mem_filterMap.1 hc
+  obtain ⟨t, -, h⟩ := Option.bind_eq_some_iff.1 h
+  split at h
+  · cases h
+  · exact checkOf_assert h
+
+/-- A check creates and drops nothing. -/
+theorem assert_adds {cs : List Command} (h : ∀ c ∈ cs, ∃ q, c = .assert q) : ∀ d ∈ cs, d.dropped = [] ∧ d.creates = none := fun d hd => by obtain ⟨_, rfl⟩ := h d hd; exact ⟨rfl, rfl⟩
 
 /-- What is written into the statements of an operation for expirations creates and drops nothing. -/
 theorem operationCommands_grown {ages : List Schema.Table} {n : Adapter.RawNode} {tables : List Schema.Table} {fading : List String} {cs : List Command} :
@@ -108,7 +126,8 @@ theorem step_operation_writes {sha : ByteArray → String} {i : StepInput} {form
     have hws : w ∈ ws := (hall w h).resolve_left fun h => by
       unfold ownName? at h; split at h <;> cases h; exact hne e
     have hv := lookup_after hws
-    have hg : Grown cs (operationCommands i.ages raw tables s.fading (cs ++ s.lastChecks (raw.lateOn ws))) := (Grown.post lastChecks_adds).trans operationCommands_grown
+    have hg : Grown cs (operationCommands i.ages raw tables s.fading (operationAll raw (startOf raw (movedBefore (d.trees.before n.name)) tables) ws s cs)) :=
+      ((Grown.post (assert_adds lastChecks_assert)).pre (assert_adds firstChecks_assert)).trans operationCommands_grown
     rcases GoogleSql.Tree.tables_last ht (fun h => hne (h.trans e)) hv (hg.touches ⟨c, hc, htc⟩) with ⟨h1, h2⟩ | h
     · refine .inr (.inr (.inr (.inl ?_)))
       refine List.mem_map.2 ⟨(w, GoogleSql.Core.after w), List.mem_filter.2 ⟨List.mem_filter.2 ⟨?_, ?_⟩, by simpa using hne⟩, rfl⟩

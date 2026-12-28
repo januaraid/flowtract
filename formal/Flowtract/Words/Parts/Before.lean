@@ -20,7 +20,7 @@ reading_phrase bfBefore (es : Tree.Stages) (n : String) : "{es}のうち、名�
 reading_phrase bfMovedBefore (es : Tree.Stages) : "{es}のうち、後のノードがその名前を、書いた後の内容の名前に読み替えるものの一覧"
   note "実行の前の内容を持ち越すノードの名前と、操作が自分の名前のほかに残すテーブルの名前。" := Translate.movedBefore es
 reading_phrase bfShownBefore (ts : List Schema.Table) (es : Tree.Stages) : "入力の宣言{ts}と{es}の後のノードを読むときに、解析器へ宣言できる表の一覧"
-  note "ノードの作るテーブルと、操作が残すテーブルは、その処理の作る列を持つ。期限は、ここでは述べない。" := Translate.shownBefore ts es
+  note "ノードの作るテーブルと、操作が残すテーブルは、その処理の作る列を持ち、同じ名前の入力の宣言に代わる。期限は、ここでは述べない。" := Translate.shownBefore ts es
 reading_phrase bfDeclsBefore (D : Tree.Decls) (es : Tree.Stages) : "はじめの宣言{D}に、{es}の作るテーブルを加えた、後の文から見える宣言" := Translate.declsBefore D es
 reading_phrase bfFileInputs (d : Translate.Delivered) : "{d}の入力テーブルのうち、操作が作る外部テーブルの、ファイルの行を表すものの宣言" := d.fileInputs
 reading_phrase bfDeclared (i : Translate.StepInput) : "{i}が渡す、入力テーブルのスキーマの宣言（読めなければ空の一覧）" := i.declared

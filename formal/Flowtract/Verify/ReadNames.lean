@@ -11,7 +11,7 @@ statements read, a statement is proved only if it holds whichever reading is mea
 namespace Flowtract.Verify
 
 open Flowtract.GoogleSql.Core
-open Flowtract.Translate (InputNames WrittenInRun writtenBefore)
+open Flowtract.Translate (InputNames WrittenInRun rowsBefore)
 
 /-! ## What an assumption declares -/
 
@@ -19,37 +19,27 @@ open Flowtract.Translate (InputNames WrittenInRun writtenBefore)
 
 * `plain` — 複数の文が読む入力 `t` を、テーブル名だけで挙げ、読み取り `names` のすべてを挙げてはいない
 * `gone` — 入力 `t` の読み取りを指す形の名前 `name` が、読み取りの名前 `names` のどれでもない
-* `written` — 入力かその読み取りの名前 `name` が、`places` の文の読み取りを指し、その前に、同じ実行の文がそのテーブルに書いている。`free` は、その前に書かれていない読み取りの名前
 * `made` — 要件の文が内容を引く名前 `name` が、パイプラインが途中で作るテーブルを指す。`names` は、文が使える名前
 * `final` — 要件の文が内容を引く名前 `name` が、対象そのものを指し、対象は実行の前の状態を持たない
+* `written` — 前提の宣言する名前 `name` のテーブルに、読むより先に、同じ実行で、`before` が書くか、`perhaps` が書いたかもしれない。`free` は、同じ入力の、そうでない読み取りの名前
 * `nowhere` — 要件の文が内容を引く名前 `name` が、入力でも、宣言されたテーブルでも、実行の前の状態でもない。`names` は、文が使える名前 -/
 inductive NameFault where
   | plain (t : String) (names : List String)
   | gone (name t : String) (names : List String)
-  | written (name : String) (places free : List String)
   | made (name : String) (names : List String)
   | final (name : String)
   | nowhere (name : String) (names : List String)
   | unread (name : String) (names : List String)
   | untimed (name : String) (names : List String)
+  | written (name : String) (before perhaps free : List String)
   deriving DecidableEq, Repr
 
-/-- 意味: 入力 `x` かその読み取りの名前 `n` の指しうる読み取りのうち、同じ実行の文がその前にそのテーブルに書いているものの、文の場所。 -/
-def writtenPlaces (n : String) (x : InputNames) : List String := ((writtenBefore [x] n).filter (·.2.before)).map (·.1)
-
-/-- 意味: `writtenPlaces` に場所があれば、その誤り。 -/
-def writtenFault? (n : String) (x : InputNames) : Option NameFault :=
-  if (writtenPlaces n x).isEmpty then none else some (.written n (writtenPlaces n x) (x.names.filter fun m => (writtenPlaces m x).isEmpty))
-
-/-- **No assumption about what the run itself has written.** The goal lets a reading after a write of the same run find any rows, so an assumption about them would be a premise about data the
-pipeline makes. The rows before the run are another matter: a reading before the first write stays open to assumptions.
-
-意味: 宣言された名前 `n` が、入力 `x` について誤っていれば、その誤り。`declared` は、同じ前提の宣言する名前のすべて、`known` は、入力とその読み取りの名前のすべて。 -/
+/-- 意味: 宣言された名前 `n` が、入力 `x` について誤っていれば、その誤り。`declared` は、同じ前提の宣言する名前のすべて、`known` は、入力とその読み取りの名前のすべて。 -/
 def nameFault? (known declared : List String) (n : String) (x : InputNames) : Option NameFault :=
   if n = x.table then
-    if x.several && !x.names.all declared.contains then some (.plain x.table x.names) else writtenFault? n x
+    if x.several && !x.names.all declared.contains then some (.plain x.table x.names) else none
   else if (x.table ++ "@").toList.isPrefixOf n.toList && !known.contains n then some (.gone n x.table x.names)
-  else writtenFault? n x
+  else none
 
 /-- 意味: 入力とその読み取りの名前のすべて。過去の時点の内容の名前（`raw.orders@past:…`）は、それ自身が入力の名前である。 -/
 def knownNames (inputs : List InputNames) : List String := inputs.flatMap fun x => x.table :: x.names
@@ -89,30 +79,6 @@ theorem declaredFault_none {inputs : List InputNames} {declared : List String} (
           rw [Bool.and_eq_true]
           exact ⟨List.isPrefixOf_iff_prefix.2 hp, by simpa using hd⟩) hc
 
-/-- 題名: 前提の宣言する名前に誤りが無いなら、その名前の指しうるどの読み取りの前にも、同じ実行の文は、そのテーブルに書いていない
-
-SQL から分かるかぎりである。書いたかどうかが順序から決まらない読み取り（`WrittenInRun.open?`）についての前提は、断らない。
-
-変数:
-* `inputs` — 入力と、その読み取りの名前
-* `declared` — 前提の宣言するテーブルの名前。`n`: そのうちの 1 つ
-* `w` — その名前の指しうる読み取りの、文の場所と、その前に書かれたこと -/
-theorem declared_before_writes {inputs : List InputNames} {declared : List String} (h : declaredFault? inputs declared = none) {n : String} (hn : n ∈ declared) :
-    ∀ w ∈ writtenBefore inputs n, w.2.before = false := by
-  intro w hw
-  unfold writtenBefore at hw
-  obtain ⟨x, hx, hw⟩ := List.mem_flatMap.1 (List.mem_eraseDups.1 hw)
-  have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 h n hn) x hx
-  have h2 : writtenFault? n x = none := by
-    unfold nameFault? at h1
-    split at h1 <;> split at h1 <;> first | cases h1 | exact h1
-  unfold writtenFault? at h2
-  split at h2
-  · rename_i h3
-    simp only [writtenPlaces, List.isEmpty_iff, List.map_eq_nil_iff, List.filter_eq_nil_iff, Bool.not_eq_true] at h3
-    exact h3 w (by unfold writtenBefore; exact List.mem_eraseDups.2 (List.mem_flatMap.2 ⟨x, List.mem_singleton.2 rfl, hw⟩))
-  · cases h2
-
 /-- 意味: 前提の宣言する名前 `declared` のうち、`held`（読まれる入力とその読み取り、実行の前の状態）に無い最初のもの。 -/
 def unreadFault? (held declared : List String) : Option NameFault := (declared.find? fun n => !held.contains n).map (.unread · held)
 
@@ -123,6 +89,34 @@ def unreadFault? (held declared : List String) : Option NameFault := (declared.f
 * `declared` — 前提の宣言するテーブルの名前。例: `raw.orders@mart.sales` -/
 theorem unreadFault_none {held declared : List String} : unreadFault? held declared = none ↔ ∀ n ∈ declared, n ∈ held := by
   simp [unreadFault?]
+
+/-- **An assumption is about rows from before the run only.** Where the text of an entry of the project shows that it writes the table, and it is not certain that it does so after the reading, the rows found
+there may be rows of this run. What they are like follows from what writes them and is no premise. It makes no difference whether the write is known to come before or only possible, and who writes.
+
+意味: 前提の宣言する名前 `declared` のうち、この実行の文が先に書くか、書いたかもしれないテーブルを指しうる最初のもの（`WrittenInRun.untouched` でないもの）。書くことが文に見える要素についてだけ調べる。実行するもののすべては
+成果物から分からない要素は、警告と、外部で確認する前提に名前が挙がる。 -/
+def writtenFault? (inputs : List InputNames) (kept : List (String × WrittenInRun)) (declared : List String) : Option NameFault :=
+  declared.findSome? fun n => let ws := rowsBefore inputs kept n
+    if ws.all (·.untouched) then none else
+      some (.written n ((if ws.any (·.own) then ["an earlier statement of the node that reads it"] else []) ++ (ws.flatMap (·.earlier)).eraseDups) (ws.flatMap (·.perhaps)).eraseDups
+        ((inputs.filter fun x => x.table == Translate.inputNamed inputs n).flatMap fun x => x.names.filter fun m => (rowsBefore inputs kept m).all (·.untouched)))
+
+/-- 題名: 前提の宣言する名前に、この実行の行についての誤りが無いのは、どの名前についても、読むより先に書くか、書いたかもしれないと文から分かる要素が、どの読み取りにも無いときに限る
+
+変数:
+* `inputs` — 入力と、その読み取りの名前
+* `kept` — 実行をまたいで内容を持つテーブルに、この実行の文が先に書いていること
+* `declared` — 前提の宣言するテーブルの名前 -/
+theorem writtenFault_none {inputs : List InputNames} {kept : List (String × WrittenInRun)} {declared : List String} :
+    writtenFault? inputs kept declared = none ↔ ∀ n ∈ declared, ∀ w ∈ rowsBefore inputs kept n, w.untouched = true := by
+  unfold writtenFault?
+  rw [List.findSome?_eq_none_iff]
+  refine forall_congr' fun n => forall_congr' fun _ => ?_
+  rw [← List.all_eq_true]
+  dsimp only
+  split <;> rename_i h
+  · exact iff_of_true rfl h
+  · exact iff_of_false nofun h
 
 /-! ## What a statement looks up -/
 
@@ -186,22 +180,22 @@ def NameFault.text : NameFault → String
     if ns = [t] then n ++ " is no reading: only one statement reads " ++ t ++ " now, and its reading has the plain name " ++ t
     else if ns.isEmpty then n ++ " is no reading: no statement reads " ++ t
     else n ++ " is no reading of " ++ t ++ "; its readings are " ++ listed ns
-  | .written n ps free => "the assumption is about " ++ n ++ ", the rows that " ++ listed ps ++ " finds; as far as the SQL shows, an earlier statement of the same run has written the table before that. What a run writes itself is no premise: it follows from the SQL. " ++
-      (if free.isEmpty then "" else "State the assumption about a reading before the first write (" ++ listed free ++ "). ") ++
-      "To rely on the rows that were there before the run, let a statement before the first write read them (for example into a temporary table) and state the assumption about that reading. If the requirement needs what the later statement finds, read the rows the run writes from the query that makes them instead of from the table"
   | .made n ns => "the statement looks up " ++ n ++ ", which the pipeline makes. A requirement speaks about the inputs and the final table: what holds of a table made on the way is said of the inputs it is made from. The names a statement can look up here: " ++ listed ns
   | .final n => "the statement looks up " ++ n ++ ", which is the target itself, and the target keeps no rows between runs. Speak of its rows as the output"
   | .nowhere n ns => "the statement looks up " ++ n ++ ", which is no declared table and no table the pipeline finds before the run, so a condition on it would say nothing about the pipeline. If it is a table from outside the project, declare its schema. If a node of the project makes it, the SQL of the target does not depend on that node: do not declare it as an input. The names a statement can look up here: " ++ listed ns
   | .unread n ns => "the assumption is about " ++ n ++ ", which no statement of the pipeline reads and which is no table with rows from before the run. An assumption can only be about what the pipeline is given. If the SQL read this table before, check whether a join was lost; if the name is misspelt, correct it. The names an assumption can be about here: " ++ listed ns
+  | .written n bs ps fs => "the assumption is about " ++ n ++ (if bs.isEmpty then "" else ", which this run writes before it is read, by " ++ Translate.shownNames bs) ++
+      (if ps.isEmpty then "" else (if bs.isEmpty then ", which " else ", and which ") ++ Translate.shownNames ps ++ " of the project can write or make too, so that the reading may find rows of this run: no declared order makes the writer run after the reading, or the writer makes a view or an external table there, through which a later run reads what it has itself just written") ++
+      ". An assumption can only be about rows from before the run, and these may be rows of this run. What they are like follows from the statements that write them. " ++
+      (if fs.isEmpty then "" else "The readings of the table that no statement of the run writes before, about which an assumption can be: " ++ listed fs ++ ". ") ++
+      "Ways out: make the table or view a node of the project (a model), so that its rows are derived from its SQL; or state the requirement so that it holds for any rows there; or, if the writer stores rows (no view, no external table) that are meant for the next run, make it run after the reader by a declared dependency (Dataform: dependencies; dbt: a hook after all models, on-run-end). " ++
+      "The last way does not exist where the target itself is a view: it is read after the run, at any time, so that every write of the run comes first. Store the rows of the view in a table then"
 
 /-! ## Examples -/
 
 example : declaredFault? [⟨"a", ["a@x", "a@y"], [], [], [], []⟩] ["a"] = some (.plain "a" ["a@x", "a@y"]) ∧
     declaredFault? [⟨"a", ["a@x", "a@y"], [], [], [], []⟩] ["a", "a@x", "a@y"] = none ∧ declaredFault? [⟨"a", ["a"], [], [], [], []⟩] ["a@x"] = some (.gone "a@x" "a" ["a"]) ∧
     declaredFault? [⟨"a", ["a"], [], [], [], []⟩, ⟨"a@past:5", ["a@past:5"], [], [], [], []⟩] ["a@past:5"] = none := by decide +kernel
-
-example : let x : InputNames := ⟨"a", ["a@x", "a@y"], [], [], [("a@x", "query 1", {}), ("a@y", "query 2", { own := true })], []⟩
-    declaredFault? [x] ["a@y"] = some (.written "a@y" ["query 2"] ["a@x"]) ∧ declaredFault? [x] ["a@x"] = none := by decide +kernel
 
 example : lookedFault? [⟨"a", ["a@x", "a@y"], [], [], [], []⟩] ["a", "a@x", "a@y"] ["m"] "o" "a@z" = some (.gone "a@z" "a" ["a@x", "a@y"]) ∧
     lookedFault? [⟨"a", ["a"], [], [], [], []⟩] ["a"] ["m"] "o" "m" = some (.made "m" ["a"]) ∧ lookedFault? [⟨"a", ["a"], [], [], [], []⟩] ["a"] ["m"] "o" "b" = some (.nowhere "b" ["a"]) ∧

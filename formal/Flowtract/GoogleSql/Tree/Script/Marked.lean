@@ -382,8 +382,14 @@ theorem commands_unkeyed {s : Scope} {place : Option String} {joined : List (Col
     cases h; exact unkeyed_append idle (one rfl)
   · obtain ⟨y, h0, h⟩ := bind_ok.1 h
     cases h; exact one rfl
-  · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
-    exact createOf_unkeyed y h1
+  · split at h
+    · unfold Scope.passOver at h
+      repeat' split at h
+      all_goals first | (cases h; exact unkeyed_nil) | cases h
+    · split at h
+      · exact (Scope.beginOf_ok h).1 ▸ unkeyed_nil
+      · obtain ⟨y, h1, rfl⟩ := map_ok.1 h
+        exact createOf_unkeyed y h1
   · exact functionOf_nil r h ▸ unkeyed_nil
   · dsimp only at h
     split at h

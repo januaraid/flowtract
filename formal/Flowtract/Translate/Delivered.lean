@@ -1,6 +1,7 @@
 import Flowtract.GoogleSql.Core.Check
 import Flowtract.GoogleSql.Core.ViewReads
 import Flowtract.GoogleSql.Core.Callees
+import Flowtract.GoogleSql.Core.Drawn
 import Flowtract.Adapter
 import Flowtract.Schema.Json
 import Flowtract.Schema.Nested
@@ -131,8 +132,8 @@ def nestedRequiredAsk : Ask :=
 
 意味: 配列か FLOAT64 の列があるときに確認すること。保存されたテーブルでは、いつも成り立つ。 -/
 def viewInputAsk : Ask :=
-  { en := "If the table is in fact a view, no array in its rows is NULL or has a NULL element, and no FLOAT64 value in them is -0.0."
-    ja := "表が実際にはビューであるなら、その行のどの配列も、NULL でなく、NULL の要素を持たない。また、どの FLOAT64 の値も -0.0 でない。"
+  { en := "If the table is in fact a view, no array in its rows is NULL, has a NULL element or has more elements than INT64 can count, and no FLOAT64 value in them is -0.0."
+    ja := "表が実際にはビューであるなら、その行のどの配列も、NULL でなく、NULL の要素を持たず、要素の数は INT64 に収まる。また、どの FLOAT64 の値も -0.0 でない。"
     more := "The proofs use this of every input. BigQuery stores none of these in a table, so of a table nothing has to be looked at."
     moreJa := "証明は、どの入力についてもこれを使う。BigQuery は、テーブルにこれらを保存しない。だから、テーブルなら、何も確かめなくてよい。" }
 
@@ -229,17 +230,17 @@ def inputSchemaStatement (t : Schema.Table) : String := inputLead t ++ Ask.full 
 
 意味: 内容を持ち越すテーブルに実行の前からある行について、モデルが何を許すかを述べる文。NOT NULL、長さ、桁数の制限は、列の中の欄と要素のものも、前からある行には置かれない。 -/
 def existingRowsText : String :=
-  "The model lets a row that is there before the run hold NULL in every column, and in every field inside a column, that is not an array, a text or BYTES value of any length, and every number of its type, also where the statements that write the table demand NOT NULL, a length or a precision. An array of such a row is taken to be not NULL and to have no NULL element, as BigQuery documents it of stored tables. A proof that needs more of these rows needs it as a stated assumption about the table."
+  "The model lets a row that is there before the run hold NULL in every column, and in every field inside a column, that is not an array, a text or BYTES value of any length, and every number of its type, also where the statements that write the table demand NOT NULL, a length or a precision. An array of such a row is taken to be not NULL, to have no NULL element, as BigQuery documents it of stored tables, and to have no more elements than INT64 can count. A proof that needs more of these rows needs it as a stated assumption about the table."
 
 /-- 意味: `existingRowsText` の日本語。 -/
 def existingRowsJa : String :=
-  "モデルは、実行の前からある行について、配列でないどの列と、列の中のどの項目にも NULL を、文字列と BYTES の値にはどんな長さも、数にはその型のどの値も許す。表に書き込む文が NOT NULL、長さ、桁数を求めるところでも、そうである。そのような行の配列は、NULL でなく、NULL の要素も持たないものとする。保存された表について BigQuery の文書が述べるとおりである。これらの行についてそれより多くを必要とする証明には、その表についての前提を明示する必要がある。"
+  "モデルは、実行の前からある行について、配列でないどの列と、列の中のどの項目にも NULL を、文字列と BYTES の値にはどんな長さも、数にはその型のどの値も許す。表に書き込む文が NOT NULL、長さ、桁数を求めるところでも、そうである。そのような行の配列は、NULL でなく、NULL の要素も持たないものとする。保存された表について BigQuery の文書が述べるとおりである。要素の数は、INT64 に収まるものとする。これらの行についてそれより多くを必要とする証明には、その表についての前提を明示する必要がある。"
 
 /-- 意味: 実行の前からあるテーブルの列について、外部で確認すること。 -/
 def existingAsks : List Ask :=
   [
-    { en := "If the table is there before the run, it is a table with exactly the columns listed here, in this order."
-      ja := "表が実行の前に在るなら、それは、ちょうどここに挙げた列を、この順序で持つ表である。"
+    { en := "If the table is there before the run, it is a table with exactly the columns listed here, in this order, with their names in the same upper and lower case."
+      ja := "表が実行の前に在るなら、それは、ちょうどここに挙げた列を、この順序で、列名の大文字と小文字も同じに、持つ表である。"
       more := "This is what the SQL of the node makes; the real table was not looked at."
       moreJa := "これは、ノードの SQL が作る列である。実際の表は見ていない。" },
     { en := "Every column of it is NULLABLE, an array is REPEATED, and so are the fields inside a column. No column, and no field or element inside one, has a length, a precision or a scale of its own. Excepted are the limits that the statements creating the table write."
@@ -301,23 +302,17 @@ def rowsVisibleText : String := Ask.full rowsVisibleAsks
 def stateBeforeRunText : String :=
   "This is an assumption about rows that are there before the run. It has to hold before every run the result is used for, not only before this one. A proof that uses it says nothing about runs that start from other rows. This report does not determine whether a run leaves rows that satisfy it again: that needs a proved proposition whose statement contains the property (the theorem Flowtract.Verify.Program.after_every_run states what then follows)."
 
-/-- Why an assumption about rows that a statement finds after an earlier statement of the run has written the table is not accepted.
+/-- What an assumption about rows is about, where an entry of the project may have written the table before without its text showing it.
 
-意味: 同じ実行のより前の文が書いた後の読み取りについて作成者が述べた前提に添える、受け付けない理由。過去の版（FOR SYSTEM_TIME AS OF）を、書いた後に読むものも含む。書いたのは、読むノード自身か、それが待つほかのノードか、どのモデルよりも先に動くフックである。 -/
-def stateAfterWriteText : String :=
-  "This assumption is not accepted. It is about rows that a statement finds in a table which an earlier statement of the same run has written, as far as the SQL shows: one of the same node, one of another node that this node waits for, or a hook that runs before every model. What a run writes itself follows from the SQL and is no premise. State an assumption about the rows before the run, at a reading before the first write."
-
-/-- What an assumption about rows is about, where another entry of the project writes the table and may have done so before.
-
-意味: プロジェクトのほかの要素が同じ実行で書くが、読む前に書いているかが分からない読み取りについて、作成者が述べた前提に添える文。 -/
+意味: 実行するもののすべては成果物から分からない要素が、同じ実行で先に書いたかもしれない読み取りについて、作成者が述べた前提に添える文。書くことが文に見えるなら、前提は断られる。 -/
 def statePerhapsWrittenText : String :=
-  "This is an assumption about rows that a statement finds in a table which another entry of the project writes too, or names in a place that Flowtract cannot tell from a write, or may write without the artifact showing it, because not all that the entry runs can be seen there, inside or outside the dependency closure, and Flowtract does not know whether that entry has written it before in the same run: the declared dependencies between the nodes do not say so (an order that goes through an assertion or a test is not looked at, and a seed is not part of every run). The assumption has to hold in both cases, in every run the result is used for. An assumption that excludes the rows which that entry writes is false in a run where it comes first, and a proof that uses it says nothing about such a run. Flowtract does not compare the assumption with what the run wrote."
+  "This is an assumption about rows that a statement finds in a table which another entry of the project may have written before in the same run without the artifact showing it, because not all that the entry runs can be seen there. The assumption has to hold in both cases, in every run the result is used for. An assumption that excludes the rows which that entry writes is false in a run where it comes first, and a proof that uses it says nothing about such a run. Flowtract does not compare the assumption with what the run wrote."
 
-/-- What an assumption about the rows of an earlier version of a table is about, where the run perhaps writes the table before the reading.
+/-- What an assumption about the rows of an earlier version of a table is about, where an entry of the project may have written the table before without its text showing it.
 
-意味: 同じ実行の文が、先に書いたかもしれないテーブルの過去の版（FOR SYSTEM_TIME AS OF）の読み取りについて、作成者が述べた前提に添える文。版の時点が動く、`t@past` の名前のものである。 -/
+意味: 実行するもののすべては成果物から分からない要素が、先に書いたかもしれないテーブルの過去の版（FOR SYSTEM_TIME AS OF）の読み取りについて、作成者が述べた前提に添える文。版の時点が動く、`t@past` の名前のものである。 -/
 def statePastVersionText : String :=
-  "This is an assumption about the rows of a version of a table (FOR SYSTEM_TIME AS OF) that is chosen by a time computed in the run, and another entry of the project may have written the table before in the same run. Whether the version has the rows just written depends on that time: with CURRENT_TIMESTAMP() they are normally there, with a time before the run they are not. Flowtract does not determine it. An assumption that excludes rows the version has is false in practice, and a proof that uses it says nothing about real runs. It has to hold of that version in every run the result is used for."
+  "This is an assumption about the rows of a version of a table (FOR SYSTEM_TIME AS OF) that is chosen by a time computed in the run, and another entry of the project may have written the table before in the same run without the artifact showing it. Whether the version then has the rows just written depends on that time: with CURRENT_TIMESTAMP() they are normally there, with a time before the run they are not. Flowtract does not determine it. An assumption that excludes rows the version has is false in practice, and a proof that uses it says nothing about real runs. It has to hold of that version in every run the result is used for."
 
 /-- What an assumption that names the moment of the run may do.
 
@@ -409,8 +404,8 @@ def zoneReadingAsks : List Ask :=
   [
     { en := "Every query that reads the target view, and for a materialized view every refresh whose rows an answer can rest on, earlier ones included, runs or ran with the default time zone UTC as well: neither the project it runs in nor its organization has the option default_time_zone with another zone, and nobody sets another one for its job, session or script (SET @@time_zone)."
       ja := "対象のビューを読むどのクエリも、マテリアライズドビューでは、答えのもとになりうる行を保存したどの更新も（前に行われたものを含む）、既定のタイムゾーンが UTC の環境で実行する。つまり、それを実行するプロジェクトにも組織にも別の既定（オプション default_time_zone）が無く、そのジョブ、セッション、スクリプトでも、別の既定を設定しない（SET @@time_zone）。"
-      more := "The value of the view depends, or may depend, on the default time zone, and that default is the one of the statement that reads the view, not of the statement that created it. For a reader with another default nothing is proved. A view whose SQL names the time zone needs no such premise."
-      moreJa := "ビューの値は、既定のタイムゾーンによるか、よりうる。その既定は、ビューを作った文のものではなく、ビューを読む文のものである。別の既定で読む人については、何も証明していない。SQL がタイムゾーンを書いているビューには、この前提は要らない。" } ]
+      more := "The value of the view depends, or may depend, on the default time zone, and that default is the one of the statement that reads the view, not of the statement that created it. For a reader with another default nothing is proved. This matters only if the SQL of the view, or of a view it reads, takes the time zone from the default somewhere: a TIMESTAMP or a current date or time without a time zone of its own, or a DATETIME written as text."
+      moreJa := "ビューの値は、既定のタイムゾーンによるか、よりうる。その既定は、ビューを作った文のものではなく、ビューを読む文のものである。別の既定で読む人については、何も証明していない。これが結果に関わるのは、このビューか、このビューの読むビューの SQL に、タイムゾーンを既定から取るところ（タイムゾーンを書かない TIMESTAMP や現在の日付・時刻、文字列で書いた DATETIME）があるときだけである。" } ]
 
 /-- The reader of a view runs a statement of their own, possibly in another project and with a session of their own. What default time zone it has cannot be
 known from the artifacts, and the model evaluates the view in UTC.
@@ -660,6 +655,42 @@ def takenEnding (own filter : Bool) : String :=
   ". Confirm outside that this is a table, that its columns have no NOT NULL, no length, precision or scale and no default value, that no field or element inside a column has a NOT NULL, a length, a precision or a scale, and that it has " ++
     (if own then "" else "no default rounding mode and ") ++ "no expiration" ++ if filter then " and demands no partition filter." else "."
 
+/-- 意味: 前までの実行が残した内容について、外で確認する前提の文。`t` はテーブル、`begun` は、読む文より先に、無ければ作ること、`may` は、書くかもしれないほかの要素、`mid` は、順序の間に入る、閉包の外の要素。 -/
+def earlierNote (t : String) (begun : Bool := false) (may mid : List String := []) : String :=
+  "On " ++ Adapter.pastName t ++ ": it stands for what " ++ t ++ " holds when the run begins, written by earlier runs. In the project, what is seen to write " ++ t ++
+    " is declared to wait, directly or through other elements, for the nodes that read it here. Confirm that the table has the declared columns before each run and that nothing else writes it between the beginning of the run and those nodes. " ++
+    (if mid.isEmpty then "" else "This order goes through elements outside the closure. A run of selected elements may leave them out, and the order is lost with them: confirm that every run which executes the closure and one that writes " ++ t ++ " executes these as well: " ++ ", ".intercalate mid ++ ". ") ++
+    (if may.isEmpty then "" else "Not all that these elements run can be seen in the artifact, and no declared order makes them wait for the reads, so that one of them may write the table first: " ++ ", ".intercalate may ++ ". ") ++
+    if begun then "Before the first run there is no such table: the CREATE TABLE IF NOT EXISTS that is sure to run before every read here then makes it without rows" else "Before the first run there is no such table"
+
+/-- 意味: 順序の決まっていない読み取りの見る内容 `n` が、たどってつながる、先の読み取りの見る内容（`Adapter.foundBefore`）。`deps` は、ノードの名前と、その読むもの。`fuel` は、くり返しの上限。 -/
+def seenChain (deps : List (String × List String)) : (fuel : Nat) → String → List String
+  | 0, _ => []
+  | fuel + 1, n => match (deps.find? (·.1 == n)).bind (·.2.find? Adapter.isSeenName) with
+    | some b => b :: seenChain deps fuel b
+    | none => []
+
+/-- 意味: 順序の決まっていないほかの読み取りの見る内容のうち、`n` の選ぶ内容と結び付けていないもの。同じテーブルを読む、互いに順序の決まっていないノードのものと、別のテーブルのもの。`deps` は、ノードの名前と、その読むもの。 -/
+def untied (deps : List (String × List String)) (n : String) : List String :=
+  let names := (deps.map (·.1)).filter Adapter.isSeenName
+  let mine := seenChain deps names.length n
+  names.filter fun m => m != n && !mine.contains m && !(seenChain deps names.length m).contains n
+
+/-- 意味: 順序の決まっていない読み取りが見る内容 `n`（`Adapter.seenName`）について、外で確認する前提の文。`t` はテーブル、`may` は、`t` に書くかもしれないほかの要素。`begun` は、最初の実行では、読む文と作るノードのどちらよりも先に、プロジェクトの文がテーブルを行の無いものとして作ること。`split` は、ツールが、
+分割かクラスタ化の違うテーブルを作る前に消すなら、`t` のノードの設定が宣言する、分割とクラスタ化の句。`untied` は、順序の決まっていないほかの読み取りの見る内容のうち、この選択と結び付けていないもの。 -/
+def seenNote (n t : String) (begun : Bool := false) (may : List String := []) (split : Option String := none) (untied : List String := []) : String :=
+  "On " ++ n ++ ": no declared order says whether this node reads " ++ t ++ " before or after this run makes it. So this stands for one whole contents of the table, either what earlier runs left there or what this run makes. Both are covered, and nothing says which of the two a run finds. " ++
+    "Confirm that the table has the declared columns before each run and that during the run nothing writes it but the node that makes it. " ++
+    (if may.isEmpty then "" else "Not all that these elements run can be seen in the artifact, so that one of them may write the table during the run: " ++ ", ".intercalate may ++ ". ") ++
+    (match split with
+      | none => ""
+      | some c => "The tool drops the table before it makes it again if the one that is there is no table or has another partitioning or clustering than the settings of its node declare, and a reading in that gap fails. " ++
+          "Confirm that what is there under this name before the run, if anything, is a table with exactly this partitioning and clustering: " ++ c ++ ". ") ++
+    (if untied.isEmpty then "" else "What it finds is not tied to what these readings find, although one run ties them: " ++ ", ".intercalate untied ++
+      ". So the model also permits combinations that no run has. A proof covers them as well, and a counterexample that needs such a combination does not show that a run violates the requirement. ") ++
+    if begun then "Before the first run there is no such table: the CREATE TABLE IF NOT EXISTS that is sure to run before the reading and before the node that makes the table then makes it without rows, and the reading may find it so"
+    else "Before the first run there is no such table, and the reading fails if it comes first"
+
 /-- 意味: LIKE、COPY、CLONE の元 `s` が、パイプラインの外のテーブルであるときの、外部で確認する前提の文。`own` は、文が既定の丸め方を自分で書くこと。`filter` は、文がパーティションの条件の要求を外していないこと。 -/
 def takenNote (s : String) (own filter : Bool) : String :=
   "A script makes a table from " ++ s ++ takenMiddle ++ s ++ takenEnding own filter
@@ -706,7 +737,7 @@ def _root_.Flowtract.GoogleSql.Tree.Stage.columnsOf (v : String) : GoogleSql.Tre
   | _ => []
 
 /-- 意味: `waiters` の 1 段。`x` は、ノードの名前と、宣言された依存先。 -/
-def waiterStep (acc : List String) (x : String × List String) : List String := if x.2.any acc.contains then acc ++ [x.1] else acc
+def waiterStep (acc : List String) (x : String × List String) : List String := if (Adapter.awaited x.1 x.2).any acc.contains then acc ++ [x.1] else acc
 
 /-- 意味: 依存の順に並べたノードの一覧 `l` のうち、ノード `n` が終わるのを待つものの名前。`n` 自身を含む。 -/
 def waiters (n : String) (l : List (String × List String)) : List String := l.foldl waiterStep [n]
@@ -714,7 +745,7 @@ def waiters (n : String) (l : List (String × List String)) : List String := l.f
 /-- 意味: ノード `m` が、宣言された依存をたどって、ノード `n` が終わるのを待つこと。`l` は、ノードの名前と、宣言された依存先の組。 -/
 inductive Waits (l : List (String × List String)) (n : String) : String → Prop
   | self : Waits l n n
-  | step {m ds a} : (m, ds) ∈ l → a ∈ ds → Waits l n a → Waits l n m
+  | step {m ds a} : (m, ds) ∈ l → a ∈ Adapter.awaited m ds → Waits l n a → Waits l n m
 
 theorem waiters_waits {n : String} {l : List (String × List String)} : ∀ m ∈ waiters n l, Waits l n m := by
   have h : ∀ (k : List (String × List String)) (acc : List String), (∀ x ∈ k, x ∈ l) → (∀ m ∈ acc, Waits l n m) →
@@ -757,6 +788,7 @@ structure CoreNode where
   versions : List String
   calls : List Callee
   source : GoogleSql.Tree.Stage
+  starts : List String := []
 
 /-- 意味: 論理ビューのノードか。 -/
 def CoreNode.view (n : CoreNode) : Bool := n.stage.isView
@@ -781,6 +813,22 @@ def CoreNode.uses (n : CoreNode) (t : String) : Bool := usesTable n.reads n.vers
 
 /-- 意味: 実行の前の状態に応じて処理が変わるノードか。 -/
 def CoreNode.hasState (n : CoreNode) : Bool := n.stage.state?.isSome
+
+/-- 意味: 1 つのクエリの結果で作り直すだけのテーブルのノードか。 -/
+def CoreNode.single (n : CoreNode) : Bool := match n.source with
+  | .single false _ => true
+  | _ => false
+
+/-- 意味: モデルの中だけのノードか。前までの実行が残した内容を表すもの（`Adapter.pastNode`）と、順序の決まっていない読み取りが見る内容を表すもの（`Adapter.seenNode`）。 -/
+def CoreNode.standIn (n : CoreNode) : Bool := Adapter.isPastName n.name || Adapter.isSeenName n.name
+
+/-- 意味: 順序の決まっていない読み取りが見る内容を表すノードが、テーブルのいまの内容でなければ見る内容の名前（`Adapter.foundBefore`）。先の読み取りの見る内容か、前までの実行が残した内容。 -/
+def CoreNode.found (n : CoreNode) : String := (n.dependencies.find? Adapter.isSeenName).getD (Adapter.pastName (Adapter.pastTable n.name))
+
+/-- 意味: ノードの問い合わせが、`Core.Rel.drawn` の形で、1 つのテーブルの行の全体か、もう 1 つのテーブルの行の全体を、結果とすること。その 2 つのテーブル。 -/
+def CoreNode.drawing? (n : CoreNode) : Option (String × String) := match n.stage with
+  | .table q cols => q.drawn? cols.length
+  | _ => none
 
 /-- 意味: 宣言された依存先のうち、文が名前で挙げもせず、呼びもしないもの。実行の順序だけを決める。テーブルかビューなら、閉包のノードとして変換され、
 外部の入力なら、入力テーブルに入らず、それについての前提も無い。 -/
@@ -840,7 +888,7 @@ structure Delivered where
   apart : Option (List CoreNode × List Schema.Table × List (String × List String)) := none
   /-- The tables to which the statements of an operation of the closure give an expiration of partitions: any of their rows may be gone. -/
   fading : List String := []
-  /-- The other entries of the project that write a table which a node of the closure writes beside its own, or may write it unseen: the node, and the entries by their turn. -/
+  /-- The other entries of the project that write a table which a node of the closure reads, keeps or writes beside its own (`Adapter.writersBeside`): the node, and the entries by their turn. -/
   sharedBy : List (String × Adapter.BesideWriters) := []
   /-- The inputs that a node of the closure writes and that nobody else may write meanwhile (`relies`): that is an outside premise (`aloneText`). -/
   steady : List String := []
@@ -879,6 +927,10 @@ def among (d : Delivered) : List (String × List String) := (d.apart.map (·.2.2
 theorem goal_same (d : Delivered) : d.goal.target = d.target ∧ d.goal.contracts = d.contracts ∧ d.goal.constants = d.constants ∧ d.goal.bundle = d.bundle ∧
     d.goal.artifacts = d.artifacts ∧ d.goal.framework = d.framework := by
   unfold goal; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- 意味: 実行をまたいで内容を持つノード自身のテーブルに、そのノードより先に、閉包の外の要素が書くか、書いたかもしれないこと。テーブルの名前ごと。 -/
+def keptWritten (d : Delivered) : List (String × WrittenInRun) :=
+  (d.sharedBy.filter fun x => x.1 == x.2.table).map fun x => (x.1, { earlier := x.2.before, perhaps := x.2.perhaps, unseen := x.2.unseen })
 
 /-- 意味: 読み取りの前提の文 `p` が、一部のノードだけについてのものなら、そのノードの名前。閉包の全体についてのものでは、空。 -/
 def concerning (d : Delivered) (p : String) : List String := (d.premiseNodes.filter (·.1 == p)).flatMap (·.2)
@@ -986,6 +1038,22 @@ def repeatedBy (d : Delivered) : List String :=
 意味: 実行の前の状態を持つテーブルの、期待するスキーマ。列は、そのノードの出力の列。実際のテーブルがこのとおりであることは、外部で確認する。 -/
 def states (d : Delivered) : List Schema.Table := (d.nodes.filter (·.hasState)).map fun n => outputTable n.name n.columns
 
+/-- Where the table keeps its rows from run to run, what a node reads of it before it is written and what its own statements find are the same rows.
+
+意味: 前までの実行が残した内容の名前と、それを残したテーブルの名前。そのテーブルが閉包にあって、行を持ち越すものだけ。 -/
+def tied (d : Delivered) : List (String × List String) :=
+  d.states.filterMap fun t => if Adapter.isPastName t.table && d.states.any (·.table == Adapter.pastTable t.table) then some (t.table, [Adapter.pastTable t.table]) else none
+
+theorem tied_states (d : Delivered) : ∀ x ∈ d.tied, x.1 ∈ d.states.map (·.table) ∧ x.2 ≠ [] ∧ ∀ r ∈ x.2, r ∈ d.states.map (·.table) := by
+  intro x hx
+  obtain ⟨t, ht, hx⟩ := List.mem_filterMap.1 hx
+  split at hx
+  · rename_i hc
+    cases hx
+    obtain ⟨u, hu, e⟩ := List.any_eq_true.1 (Bool.and_eq_true_iff.1 hc).2
+    exact ⟨List.mem_map_of_mem ht, List.cons_ne_nil _ _, fun r hr => List.mem_map.2 ⟨u, hu, (beq_iff_eq.1 e).trans (List.mem_singleton.1 hr).symm⟩⟩
+  · cases hx
+
 /-- 意味: 場合 `p` に、実行の前に在るテーブル。 -/
 def present (d : Delivered) (p : String → Branch) : List Schema.Table := d.states.filter fun t => (p t.table).present
 
@@ -1078,6 +1146,42 @@ set_option synthInstance.maxSize 512 in
 set_option synthInstance.maxHeartbeats 80000 in
 instance (d : Delivered) : Decidable d.Ordered := by unfold Ordered; infer_instance
 
+/-- 意味: `n` の見る内容が、先の読み取りの見る内容（`CoreNode.found`）につながるなら、それを読むノードは、宣言された依存をたどって、`n` を読むノードより必ず先に終わること。 -/
+def Follows (d : Delivered) (n : CoreNode) : Prop :=
+  let t := Adapter.pastTable n.name
+  Adapter.isSeenName n.found = true → Adapter.pastTable n.found = t ∧ ∃ q ∈ d.nodes, ∃ r ∈ d.nodes, n.found = Adapter.seenName t q.name ∧ n.name = Adapter.seenName t r.name ∧ q.standIn = false ∧ r.standIn = false ∧
+    q.name ≠ r.name ∧ r.name ∈ waiters q.name (d.nodes.map fun m => (m.name, m.dependencies))
+
+instance (d : Delivered) (n : CoreNode) : Decidable (d.Follows n) := by unfold Follows; infer_instance
+
+/-- 意味: 順序の決まっていない読み取りが見る内容を表すノード `n` のテーブルを、無ければ作るノード `m` の後に、テーブルを作るノードも、`n` を読むどのノードも、宣言された順序で必ず来ること。 -/
+def First (d : Delivered) (n m : CoreNode) : Prop :=
+  let after := waiters m.name (d.nodes.map fun k => (k.name, k.dependencies))
+  m.standIn = false ∧ (Adapter.pastTable n.name ≠ m.name ∧ Adapter.pastTable n.name ∈ after) ∧ ∀ k ∈ d.nodes, Adapter.isSeenName k.name = false → n.name ∈ k.dependencies → k.name ≠ m.name ∧ k.name ∈ after
+
+instance (d : Delivered) (n m : CoreNode) : Decidable (d.First n m) := by unfold First; infer_instance
+
+/-- 意味: 順序の決まっていない読み取りが見る内容を表すノード `n` が、閉包の中で、そのとおりのものであること。前の内容（`CoreNode.found`）か、いまの内容の、どちらかの行の全体を結果とし、テーブルは 1 つのクエリで作るノードのもので、
+`n` を読むか依存先に挙げるのは、名前にあるノードと、後の読み取りの見る内容を表すノードだけで、前者も 1 つのクエリでテーブルを作る。テーブルを無ければ作るノード（`CoreNode.starts`）があれば、テーブルを作るノードも、`n` を読むノードも、宣言された順序で、必ずその後に来る。 -/
+def Stands (d : Delivered) (n : CoreNode) : Prop :=
+  let t := Adapter.pastTable n.name
+  (n.drawing? = some (if Adapter.isSeenName n.found then n.found else GoogleSql.Core.after n.found, t) ∧ d.Follows n) ∧ (Adapter.isSeenName t = false ∧ Adapter.isPastName t = false ∧ Adapter.isSeenName (Adapter.pastName t) = false) ∧
+    (∃ m ∈ d.nodes, m.name = n.found) ∧ (∃ m ∈ d.nodes, m.name = t ∧ m.single = true) ∧ ((t ∈ n.dependencies ∧ n.found ∈ n.dependencies) ∧ ∀ x ∈ n.dependencies, x = t ∨ x = n.found) ∧
+    (∀ m ∈ d.nodes, Adapter.isSeenName m.name = false → n.name ∈ m.dependencies → n.name = Adapter.seenName t m.name ∧ m.single = true ∧ m.standIn = false) ∧
+    ∀ m ∈ d.nodes, t ∈ m.starts → d.First n m
+
+instance (d : Delivered) (n : CoreNode) : Decidable (d.Stands n) := by unfold Stands; infer_instance
+
+/-- **What the closure needs where a table is read without a declared order.**
+
+意味: 順序の決まっていない読み取りが見る内容を表すどのノードも、`Delivered.Stands` を満たすこと。前までの内容を表すノードは、もとのテーブルのほかに何も依存先に挙げず、`Adapter.seenName` の形の名前は、そのようなノードの名前だけであること。 -/
+def Drawn (d : Delivered) : Prop :=
+  (∀ n ∈ d.nodes, Adapter.isSeenName n.name = true → d.Stands n) ∧
+    (∀ n ∈ d.nodes, Adapter.isPastName n.name = true → ∀ x ∈ n.dependencies, x = Adapter.pastTable n.name) ∧
+    ∀ n ∈ d.nodes, (∀ w ∈ (n.source.others n.name).map (·.1), Adapter.isSeenName w = false) ∧ ∀ t ∈ n.reads, Adapter.isSeenName t = true → t ∈ d.nodes.map (·.name)
+
+instance (d : Delivered) : Decidable d.Drawn := by unfold Drawn; infer_instance
+
 /-- **No table of the closure has the name of a variable**, so that a statement that reads one can not be taken for one that reads the other.
 
 意味: 閉包のノードのどの名前も、入力テーブルのどの名前も、スクリプトの変数の名前（`GoogleSql.Tree.ofVariable`）ではないこと。 -/
@@ -1094,8 +1198,8 @@ def callsListed (d : Delivered) : Bool := d.nodes.all fun n => ((plansOf n.stage
 意味: 変換が、自分の結果について確かめること。どの場合の、どの問い合わせにも、書かれた列の型が付く。対象は閉包のノードである。ビューが
 対象なら、閉包にテーブルは無い。契約の相手は、互いに異なる。実行の前の状態に期待するスキーマは、そのノードが作るテーブルの列と同じである。
 操作が残すテーブルを、それを依存先に宣言するノードが早すぎる時点で読むことは無く、残す操作はほかに無い（`Ordered`）。
-どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。
-どのノードも、ほかのノードのスクリプトの文に付ける名前を使わない（`signed`）。どのノードの呼ぶ外部の処理も、そのノードの一覧にある（`callsListed`）。どのテーブルも、変数の名前を持たない（`namesApart`）。検証は、解決し直した
+どの文も、ほかのノードのスクリプトの途中のテーブルを読まず、途中のテーブルは再帰の作業テーブルの名前を持たない。どのノードも、宣言された依存先だけを読む（`readsAgree`）。どのノードも、ほかのノードのスクリプトの文に付ける名前を使わない（`signed`）。どのノードの呼ぶ外部の処理も、そのノードの一覧にある（`callsListed`）。どのテーブルも、変数の名前を持たない（`namesApart`）。順序の決まっていない読み取りが見る
+内容を表すノードは、そのとおりのものである（`Drawn`）。検証は、解決し直した
 定義について、同じことをもう一度確かめる。 -/
 structure Checked (d : Delivered) : Prop where
   typed : Stages.WellTyped d.data d.stages
@@ -1109,6 +1213,7 @@ structure Checked (d : Delivered) : Prop where
   signed : d.trees.signed = true
   named : d.namesApart = true
   called : d.callsListed = true
+  drawn : d.Drawn
 
 /-- **What a goal needs of the translation it is about**: the parts of `Checked` that do not speak of the dependency graph. -/
 structure Fit (d : Delivered) : Prop where
@@ -1129,8 +1234,8 @@ instance (d : Delivered) : Decidable d.Fit := decidable_of_iff _ fit_iff.symm
 
 theorem checked_iff {d : Delivered} : d.Checked ↔ Stages.WellTyped d.data d.stages ∧ d.target ∈ d.nodes.map (·.name) ∧
     (∀ n ∈ d.nodes, n.name = d.target → n.view = true → ∀ m ∈ d.nodes, m.view = true) ∧ (d.contracts.map (·.callee)).Nodup ∧
-    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true ∧ d.trees.signed = true ∧ d.namesApart = true ∧ d.callsListed = true :=
-  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9, h.10, h.11⟩, fun h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2⟩⟩
+    d.states.map (fun t => (t.table, (modelColumns t).map (·.2))) = (d.stages.states.map fun x => (x.1, x.2.cols)) ∧ d.Ordered ∧ d.trees.apart = true ∧ d.readsAgree = true ∧ d.trees.signed = true ∧ d.namesApart = true ∧ d.Drawn ∧ d.callsListed = true :=
+  ⟨fun h => ⟨h.1, h.2, h.3, h.4, h.5, h.6, h.7, h.8, h.9, h.10, h.drawn, h.called⟩, fun ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ => { typed := h1, target := h2, view := h3, distinct := h4, states := h5, ordered := h6, apart := h7, reads := h8, signed := h9, named := h10, drawn := h11, called := h12 }⟩
 
 instance (d : Delivered) : Decidable d.Checked := decidable_of_iff _ checked_iff.symm
 
@@ -1225,11 +1330,11 @@ def measured : Views → Stages → List (String × List SizeKind)
   | vs, (n, .script s _) :: rest => (n, Stages.segmentSizes vs s) :: measured vs rest
   | vs, (n, .update u) :: rest => (n, Stages.segmentSizes vs u.every) :: measured vs rest
 
-/-- 意味: 生成する前提の、大きさの種類。 -/
-def sizes (d : Delivered) : List SizeKind := d.stages.sizes d.target
+/-- 意味: 生成する前提の、大きさの種類。証明の対象になる形式モデル（`goal`）が測るもので、前提を挙げる所と、証明の対象とが、同じ計画から求める。 -/
+def sizes (d : Delivered) : List SizeKind := d.goal.stages.sizes d.target
 
 /-- 意味: 閉包が論理ビューだけからなること。対象のビューの問い合わせが、大きさを測る。 -/
-def onlyViews (d : Delivered) : Bool := d.stages.states.isEmpty && (d.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)
+def onlyViews (d : Delivered) : Bool := d.goal.stages.states.isEmpty && (d.goal.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)
 
 theorem measured_sizes : ∀ (es : Stages) (vs : Views), (measured vs es).flatMap (·.2) = Stages.sizes.go vs es
   | [], _ => rfl
@@ -1238,18 +1343,18 @@ theorem measured_sizes : ∀ (es : Stages) (vs : Views), (measured vs es).flatMa
   | (_, .result ..) :: rest, vs | (_, .script ..) :: rest, vs | (_, .update ..) :: rest, vs => by
     simp [measured, Stages.sizes.go, measured_sizes rest vs]
 
-/-- 意味: Flowtract が生成する前提の種類ごとの、そのもとになったノード。 -/
+/-- 意味: Flowtract が生成する前提の種類ごとの、そのもとになったノード。利用者の書いた名前で挙げる。 -/
 def premises (d : Delivered) : List (SizeKind × List String) :=
   d.sizes.map fun k => (k,
-    if d.onlyViews then [d.target] else ((measured [] d.stages).filter (·.2.contains k)).map (·.1))
+    if d.onlyViews then [d.target] else (((measured [] d.goal.stages).filter (·.2.contains k)).map (·.1) |>.map GoogleSql.Core.ownerOf).eraseDups)
 
 /-- 意味: 現在の日付か時刻を使う文を持つノード。1 つも無ければ、実行の時点についての前提は生成しない。 -/
-def clockNodes (d : Delivered) : List String := ((d.stages.clocked d.target).map (·.1)).eraseDups
+def clockNodes (d : Delivered) : List String := ((d.goal.stages.clocked d.target).map (·.1) |>.map GoogleSql.Core.ownerOf).eraseDups
 
 /-- `premises`, with every view looked at once (`Core.Stages.nodeKinds`). -/
 def premisesBy (d : Delivered) : List (SizeKind × List String) :=
-  let kinds := Stages.nodeKinds [] d.stages
-  (d.stages.sizesBy d.target).map fun k => (k, if d.onlyViews then [d.target] else (kinds.filter (·.2.contains k)).map (·.1))
+  let kinds := Stages.nodeKinds [] d.goal.stages
+  (d.goal.stages.sizesBy d.target).map fun k => (k, if d.onlyViews then [d.target] else ((kinds.filter (·.2.contains k)).map (·.1) |>.map GoogleSql.Core.ownerOf).eraseDups)
 
 theorem measured_kinds (k : SizeKind) : ∀ (es : Stages) {vs : Views} {ks : Core.ViewKinds}, vs.Measure ks →
     ((Stages.nodeKinds ks es).filter (·.2.contains k)).map (·.1) = ((measured vs es).filter (·.2.contains k)).map (·.1)
@@ -1275,14 +1380,14 @@ theorem measured_kinds (k : SizeKind) : ∀ (es : Stages) {vs : Views} {ks : Cor
   unfold premises premisesBy sizes
   rw [Stages.sizes_eq_by]
   dsimp only
-  simp only [measured_kinds _ d.stages .nil]
+  simp only [measured_kinds _ d.goal.stages .nil]
 
 /-- 題名: 挙げる環境の前提の種類は、証明の対象に入る前提の種類と同じである
 
 The premises listed are exactly those of the goal.
 
 **挙げる前提は、証明の対象に入る前提と、過不足なく同じである。** -/
-theorem premises_kinds (d : Delivered) : d.premises.map (·.1) = d.stages.sizes d.target := by
+theorem premises_kinds (d : Delivered) : d.premises.map (·.1) = d.goal.stages.sizes d.target := by
   simp [premises, sizes, Function.comp_def]
 
 /-- 題名: 生成したどの前提にも、もとになったノードがある
@@ -1297,19 +1402,19 @@ theorem premises_origin (d : Delivered) : ∀ p ∈ d.premises, p.2 ≠ [] := by
   split
   · simp
   · rename_i h
-    have hk : k ∈ Stages.sizes.go [] d.stages := by
+    have hk : k ∈ Stages.sizes.go [] d.goal.stages := by
       unfold sizes Stages.sizes at hk
       split at hk
       · rename_i hs
-        have hv : ((d.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)) = false := by simpa [onlyViews, hs] using h
+        have hv : ((d.goal.stages.closure fun _ => ⟨true, false⟩).all (·.2.isView)) = false := by simpa [onlyViews, hs] using h
         rw [Closure.sizes, hv] at hk
         exact Stages.sizes_closure _ _ k (SizeKind.mem_among.1 hk)
       · exact SizeKind.mem_among.1 hk
     rw [← measured_sizes, List.mem_flatMap] at hk
     obtain ⟨x, hx, hkx⟩ := hk
-    have : x.1 ∈ ((measured [] d.stages).filter (·.2.contains k)).map (·.1) :=
+    have : x.1 ∈ ((measured [] d.goal.stages).filter (·.2.contains k)).map (·.1) :=
       List.mem_map_of_mem (List.mem_filter.2 ⟨hx, by simpa using hkx⟩)
-    exact List.ne_nil_of_mem this
+    exact List.ne_nil_of_mem (List.mem_eraseDups.2 (List.mem_map_of_mem this))
 
 end Delivered
 

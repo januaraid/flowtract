@@ -161,7 +161,8 @@ rev = "lean-v<version of your flowtract>"     # flowtract init writes it, flowtr
 ```
 
 `flowtract upgrade --project <dir>` reports what to change for the
-release you run (and the steps for the specification, the contracts and the proofs), and changes
+release you run (and the steps for the specification, the contracts and the proofs, for what changed
+since the development build before it; of older projects the remaining errors are corrected by hand), and changes
 `lakefile.toml` and `lean-toolchain` only with `--apply yes`.
 
 The revision must be the release your `flowtract` comes from: `verify` compares the
@@ -368,7 +369,7 @@ itself is valid.
 | `describe` | Describes the command line itself (operations, options, exit codes, default limits, the forms this build implements) and the work of an external AI (tasks, steps, what Flowtract does not judge). Reads nothing. | implemented |
 | `instruct` | Gives an external AI the work package of a task (formalize, amend, prove, repair). | implemented: `prove` (the generated goals module, the work package, instructions, with the goal of normal execution and the form of a counterexample); `formalize` and `amend` of a requirement system without a pipeline; `repair --artifact requirement`. These tasks take no pipeline: with one named they end with 2. `repair --artifact proof` is not built (4): `check --artifact proof`, `verify` and `prove` serve for repairing a proof |
 | `init` | Writes a new Lean project for a requirement system (`flowtract.toml`, `lakefile.toml` requiring the Lean package of the release, `lean-toolchain`, empty modules) and places the compiled modules of the package that the release carries. Overwrites nothing; connects to nothing. | implemented |
-| `upgrade` | Reports what to change in an existing Lean project for the release in use, and the changes of how specifications are written since; with `--apply yes` changes the requirement of the Lean package and `lean-toolchain`, and places the compiled modules of the package that the release carries (what was compiled for the earlier release is moved aside, never deleted); nothing else. Connects to nothing. | implemented |
+| `upgrade` | Reports what to change in an existing Lean project for the release in use, and the steps for what changed since the development build before it; with `--apply yes` changes the requirement of the Lean package and `lean-toolchain`, and places the compiled modules of the package that the release carries (what was compiled for the earlier release is moved aside, never deleted); nothing else. Connects to nothing. | implemented |
 | `check` | Checks a requirement draft or proof evidence without deciding a verification. | implemented (`--artifact requirement`, `--artifact proof`); exit code 0 means no problem was found, never a verification; a confirmed counterexample is listed apart from defects of the evidence |
 | `verify` | Requirement verification of one final table. | implemented for the closures and the SQL fragment `translate` supports; proofs and counterexample candidates are checked by the Lean kernel |
 | `read` | Reads the compiled artifacts of Dataform or dbt and reports what was read. Analyses no SQL and verifies nothing. | implemented (no memory limit on macOS) |
@@ -495,7 +496,13 @@ Limits, all refused or reported, never guessed around:
   confirmed") and keeps the version as provenance. This is not an unconditional
   acceptance of unknown versions: a dbt manifest that is not v12 or run results that are
   not v6, an artifact that names no tool version, and unknown keys are refused as
-  described above. Only the local command lines were checked, not managed Dataform or
+  described above. The exception: with dbt 1.x a key that no rule knows, in the `config` or a
+  column of a model, is taken for one of the project and reported with what to confirm; the
+  warning also says when dbt 2 defines a setting of that name. With another major version it is
+  refused, unless it is such a name without a value. An ephemeral model sends no statement of its
+  own, so that such a key is accepted for it with every version, with a warning; this was examined for
+  dbt 1, and for dbt 2 it is an argument, also for its hooks, its `sql_header` and the known settings
+  (`docs/settings.md`). Only the local command lines were checked, not managed Dataform or
   dbt Cloud.
 - **Update methods.** Append, merge by key and replacement of partitions, with conditions on the
   update; dbt `microbatch` and snapshots. `copy_partitions` is read as one statement that replaces the

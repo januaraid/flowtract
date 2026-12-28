@@ -409,6 +409,12 @@ structure ScopeObject where
   there : Bool := true
   deriving DecidableEq
 
+/-- 意味: 作るノードが後で動き、前までの実行が残した内容をこのノードが読むテーブル。`name` はその名前、`past` は、その内容の名前、`cols` は、作者が宣言した、その内容の列の名前と型（値の意味を持たない型なら「なし」）。 -/
+structure Opening where
+  name : String
+  past : String
+  cols : List (String × Option Ty)
+
 /-- **What a statement of a script sees.**
 
 意味: 文の前に見えるもの。
@@ -443,10 +449,13 @@ structure ScopeObject where
 * `given` — 契約の述べる処理が書くテーブルのうち、その代わりの文をまだ読んでいないもの。処理がテーブルを作り直すとは限らないので、前からのキーが残っていてもよい
 * `wrote` — 同じ処理が書くテーブルのうち、代わりの文をもう読んだもの。処理の途中の状態は無いので、そのキーは、最後の文の後に確かめる（`Scope.keyChecks`）
 * `seen`、`owed`、`known`、`anytime` — 対象のほかの、宣言された依存先のテーブルの列と、ツールが設定から書く外部キーと、最初の文の前から在るかもしれないキーと、文のどの間にも現れうるキー（`Surroundings`）
+* `stands` — ほかのノードが先に作り終えていて、必ず在るテーブル（`Surroundings.stands`）
 * `visits` — ここまでの文が読むか変えるテーブルのうち、スクリプトがそれまでに作ったものでないものと、`target` の、文に書かれた名前と、その文（`Scope.visitsOf`）
 * `objects` — ここまでの文が作ったか消した、保存した行を持たないもの（外部テーブル、ビュー、モデル、データセット）についての記録。新しいものが先
 * `sure` — ここまでの文が、どの道でも作った関数と手続きの名前（`Script.Item.makes`）
 * `met` — ここまでの文が使うもののそれぞれと、その文より前の `sure`（`Script.Item.uses`）
+* `opening` — 前までの実行が残した内容を読むテーブル（`Surroundings.opening`）
+* `begun` — そのうち、読む文より先に、このスクリプトが、無ければ作ってあるもの（`Scope.beginOf`）
 * `commands` — ここまでの文のすること。順に並ぶ -/
 structure Scope where
   target : String
@@ -479,12 +488,15 @@ structure Scope where
   seen : List (String × List (String × Option Ty)) := []
   owed : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType))) := []
   known : List (String × TableKey) := []
+  stands : List String := []
   anytime : List (String × TableKey) := []
   visits : List (String × Command) := []
   objects : List ScopeObject := []
   altered : List String := []
   sure : List String := []
   met : List (Needed × List String) := []
+  opening : List Opening := []
+  begun : List String := []
   commands : List Command := []
 
 /-- 意味: いま使える、本体を読む関数の名前。 -/
@@ -646,18 +658,22 @@ def ScopeTable.thereNotes (t : ScopeTable) : List String :=
 * `writes` — 文が書いてよい、前からあるテーブル
 * `seen` — 宣言された依存先のテーブルと、その列の名前と型。値の意味を持たない型なら、型は「なし」
 * `owed` — ツールが対象を作る文に、設定から書く外部キー。キーの列と、指すテーブル、その列の番号、キーの列の型、指すテーブルの列（`KeyFact.refers`）
-* `known` — 最初の文の前から在るかもしれないキーと、そのテーブル。プロジェクトのどれかの文か契約が宣言するもの -/
+* `known` — 最初の文の前から在るかもしれないキーと、そのテーブル。プロジェクトのどれかの文か契約が宣言するもの
+* `stands` — このノードより必ず先に終わるほかのノードが作り、残すテーブル
+* `opening` — このノードより必ず後に動くほかのノードが作り、前までの実行が残した内容を、このノードが読むテーブル -/
 structure Surroundings where
   writes : List ScopeTable := []
   seen : List (String × List (String × Option Ty)) := []
   owed : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType))) := []
   known : List (String × TableKey) := []
+  stands : List String := []
+  opening : List Opening := []
   anytime : List (String × TableKey) := []
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。`others` は、対象のほかのテーブルについて分かっていること。そのうち、文が
 書いてよいものが宣言のとおりに在ることは、外で確かめる。 -/
 def Scope.start (target : String) (existing : Option ScopeTable) (others : Surroundings := {}) : Scope :=
-  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList ++ others.writes, notes := others.writes.flatMap (·.thereNotes), seen := others.seen, owed := others.owed, known := others.known, anytime := others.anytime }
+  { target, tables := (existing.map fun x => { x with name := target, made := false }).toList ++ others.writes, notes := others.writes.flatMap (·.thereNotes), seen := others.seen, owed := others.owed, known := others.known, stands := others.stands, anytime := others.anytime, opening := others.opening }
 
 def Scope.table? (s : Scope) (n : String) : Option ScopeTable := s.tables.find? (·.name == n)
 
@@ -2894,7 +2910,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
     if Analyzer.ownNames.any (sameName · name) then
       notCovered "CREATE TEMP FUNCTION" ("the name " ++ name ++ ", which the SQL analyzer has as a function of its own, so that it cannot take yours; BigQuery itself refuses the names of its own built-in functions") "a name that the analyzer does not have"
   -- A function read before may call the one that is replaced; its body was put together with the old one.
-  if lasting && s.functions.any (sameName · name) then
+  if lasting && (s.functions ++ s.callable).any (sameName · name) then
     notCovered "CREATE FUNCTION" ("a second definition of " ++ name) "one definition of every function that stays"
   -- the statement is what a contract states; no body of an aggregate is read here
   if aggregate = some true || !parts.isEmpty then
@@ -2911,7 +2927,7 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
     notCovered "CREATE TEMP FUNCTION" ("the options of the function " ++ name ++ ", its code, or the name of a parameter, in this form") "OPTIONS with library, as a constant text or array of texts, and description only, a code that begins neither with the word library nor with the word parameter, and names without a line break"
   if isJavaScript language then
     let callee := tempCallee s.target name ((code.bind (codeKey? names options)).getD "")
-    refuse (.code callee.fn (Template.scalarText callee.fn callee.variant ".scalar" [] (((parameterTypes? signature.msg).map (·.map Ty.sql?)).getD (names.map fun _ => none)) type.sql?))
+    refuse (.code callee.fn callee.variant (Template.scalarText callee.fn callee.variant ".scalar" [] (((parameterTypes? signature.msg).map (·.map Ty.sql?)).getD (names.map fun _ => none)) type.sql?))
   if language ≠ "SQL" then
     notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL, or JavaScript with an external contract; what other code does can be declared for a function project.dataset.name only"
   let types ← mapV (fun
@@ -2978,6 +2994,174 @@ def Scope.lacks (s : Scope) (name : String) : Bool := (s.table? name).isNone && 
 
 /-- 意味: GRANT と ALTER が書く対象の種類のうち、テーブルかビューであるもの。名前は、プロジェクトが作るものと比べられる。 -/
 def tableKinds : List String := ["TABLE", "VIEW", "MATERIALIZED VIEW", "EXTERNAL TABLE"]
+
+/-- 意味: LIKE に書かれた、元のテーブルの名前。LIKE が無ければ「なし」。 -/
+def likeWritten : Option RawLike → Option String
+  | some (some a, _, _) => some a
+  | _ => none
+
+/-- 意味: LIKE、COPY、CLONE の元として、CREATE TABLE の文に書かれたテーブルの名前。どれも無ければ「なし」。 -/
+def RawTable.source? (c : RawTable) : Option String :=
+  match c.2.1.1.or c.2.1.2 with
+  | some (.table _ n _ _) => some n
+  | some _ => none
+  | none => likeWritten c.1.2.2.2.2.2.1
+
+/-- The page of CREATE TABLE: "IF NOT EXISTS: If any table exists with the same name, the CREATE statement has no effect." So the columns, the partitioning and the query it writes are not compared
+with those of the table. The query is not evaluated, but a table that it reads has to exist: where one was missing the statement was seen to fail although it had nothing to do
+(research/googlesql-full/bigquery-d20). So the statement is not idle where a table that it reads is known to be missing or may be.
+
+意味: CREATE TABLE の文 `c` が、必ず何もしないこと。CREATE VIEW と、ノード自身の名前のテーブルを作る文では、いつも偽である。問い合わせや写しのもとのテーブルに、在るとは言えないもの（`Scope.lacks`）があれば、偽とする。`IF NOT EXISTS` と書いてあり、作るのが一時テーブルでなく、その名前のテーブルを、ほかのノードが先に作り終えている（`Scope.stands`）。
+スクリプトが同じ名前のものを作ったか消した後では、偽とする。 -/
+def Scope.idle (s : Scope) (c : RawTable) : Bool :=
+  c.mode == "CREATE_IF_NOT_EXISTS" && c.1.1.2.2.1 == "CREATE_DEFAULT_SCOPE" && s.stands.contains c.name && (s.table? c.name).isNone && !s.dropped.contains c.name && !s.ended.contains c.name &&
+    (Analyzer.nameParts? c.name).isSome && !(c.source?.toList ++ (c.2.2.2.2.map (·.2.2.mentions)).getD []).any s.lacks && !c.view && c.name != s.target
+
+/-- 意味: CREATE TABLE の文 `c` が、問い合わせか LIKE、COPY、CLONE で挙げるテーブルの、SQL に書く名前。 -/
+def RawTable.named (c : RawTable) : List String := ((c.source?.toList ++ (c.2.2.2.2.map (·.2.2.mentions)).getD []).map Adapter.pastTable).eraseDups
+
+theorem Scope.idle_mode {s : Scope} {c : RawTable} (h : s.idle c = true) : c.mode = "CREATE_IF_NOT_EXISTS" := by
+  simp only [Scope.idle, Bool.and_eq_true, beq_iff_eq] at h
+  exact h.1.1.1.1.1.1.1.1.1
+
+theorem Scope.idle_view {s : Scope} {c : RawTable} (h : s.idle c = true) : c.view = false := by
+  simp only [Scope.idle, Bool.and_eq_true, Bool.not_eq_true'] at h
+  exact h.1.2
+
+theorem Scope.idle_other {s : Scope} {c : RawTable} (h : s.idle c = true) : c.name ≠ s.target := by
+  simp only [Scope.idle, Bool.and_eq_true, bne_iff_ne] at h
+  exact h.2
+
+theorem Scope.idle_replace {s : Scope} {c : RawTable} (h : c.mode = "CREATE_OR_REPLACE") : s.idle c = false := by
+  cases e : s.idle c with
+  | false => rfl
+  | true => rw [Scope.idle_mode e] at h; exact absurd h (by decide)
+
+/-- 意味: CREATE TABLE IF NOT EXISTS の文 `c` が、前までの実行が残した内容を読むテーブル（`Scope.opening`）を、無ければ作ること。CREATE VIEW と、ノード自身の名前のテーブルを作る文では、いつも偽である。 -/
+def Scope.opens (s : Scope) (c : RawTable) : Bool :=
+  c.mode == "CREATE_IF_NOT_EXISTS" && c.1.1.2.2.1 == "CREATE_DEFAULT_SCOPE" && s.opening.any (·.name == c.name) && !c.view && c.name != s.target
+
+theorem Scope.opens_replace {s : Scope} {c : RawTable} (h : c.mode = "CREATE_OR_REPLACE") : s.opens c = false := by
+  simp [Scope.opens, h]
+
+theorem Scope.opens_mode {s : Scope} {c : RawTable} (h : s.opens c = true) : c.mode = "CREATE_IF_NOT_EXISTS" := by
+  simp only [Scope.opens, Bool.and_eq_true, beq_iff_eq] at h
+  exact h.1.1.1.1
+
+theorem Scope.opens_view {s : Scope} {c : RawTable} (h : s.opens c = true) : c.view = false := by
+  simp only [Scope.opens, Bool.and_eq_true, Bool.not_eq_true'] at h
+  exact h.1.2
+
+theorem Scope.opens_other {s : Scope} {c : RawTable} (h : s.opens c = true) : c.name ≠ s.target := by
+  simp only [Scope.opens, Bool.and_eq_true, bne_iff_ne] at h
+  exact h.2
+
+/-- 意味: 前までの実行が残した内容を読むテーブル `name` を、最初の実行のために作る文についての、外で確認する前提の文。 -/
+def openText (name : String) : String :=
+  "On the table " ++ name ++ ": where it is missing, CREATE TABLE IF NOT EXISTS makes it here without rows, before anything reads it; where it is there, it changes nothing. " ++
+    "Confirm that what the specification states of the contents that earlier runs left there also holds of a table without rows. " ++
+    "Whether the tool then sends the statements for a missing or for an existing table depends on when it looks; the goals are about both."
+
+/-- 意味: 文が、作るテーブルに、行か、ほかのテーブルの作り方を与えること（問い合わせ、LIKE、COPY、CLONE）。 -/
+def RawTable.fills (c : RawTable) : Bool := c.2.2.2.2.isSome || c.copies
+
+/-- 意味: 文 `c` を、最初の実行のためにテーブルを作る文として読めない理由と、代わりの書き方。`past` は、前までの実行が残した内容の名前。 -/
+def Scope.openFault? (s : Scope) (c : RawTable) (past : String) : Option (String × String) :=
+  if c.fills then some ("with a query, LIKE, COPY or CLONE", "the columns alone, so that the table has no rows")
+  else if !c.1.2.1.isEmpty || c.1.2.2.2.1.isSome then some ("with OPTIONS or a key", "the columns, PARTITION BY and CLUSTER BY alone")
+  else if s.within.isSome || s.undoing.isSome then some ("inside a transaction", "the statement before BEGIN TRANSACTION")
+  else if (s.table? c.name).isSome || (s.dropped ++ s.ended).contains c.name then some ("after this node has written or dropped it", "the statement before all others")
+  else if s.awaited.isSome || s.visits.any fun v => v.1 == past || v.1 == c.name then
+    some ("after a statement that reads it: in a first run that statement fails", "the statement before the first one that reads the table")
+  else none
+
+/-- **The safeguard of a first run.** The table is made by a node that runs later; this one reads what earlier runs left in it, and first makes it where it is missing. Then the contents it reads
+are no rows (`begun_script`), and that is what the pipeline says of them where the table is missing (`Adapter.emptyQuery`), so that no command stays. The columns have to be those that
+are declared for these contents. A limit or a default value would hold for the rows that a later statement adds, so there may be none. The partitioning is remembered like that of a table
+that is replaced, because the node that makes the table replaces this one.
+
+意味: 前までの実行が残した内容を読むテーブルを、無ければ、行の無いテーブルとして作る文。何も残さず、分割とクラスタ化を、作り直すテーブルのもの（`Scope.replaced`）と同じく覚える。もう作ってあるなら、何もしない。 -/
+def Scope.beginOf (s : Scope) (place : Option String) (c : RawTable) : V (List Command × Scope) :=
+  let s1 : Scope := { s with notes := s.notes ++ (openText c.name :: describedNotes place c), kinds := s.kinds ++ [(c.name, "TABLE")] }
+  match s.opening.find? (·.name == c.name) with
+  | none => refuse (.inconsistent "script" "a table whose earlier contents are not declared")
+  | some o =>
+    if s.begun.contains c.name && !c.fills then .ok ([], s1)
+    else match s.openFault? c o.past with
+    | some (why, way) => notCovered "CREATE TABLE IF NOT EXISTS" ("of " ++ c.name ++ ", whose contents from earlier runs this node reads, " ++ why) way
+    | none => match s.createOf c with
+      | .error r => .error r
+      | .ok (cs, after) => match cs, after.table? c.name with
+        | [.empty n .keep false _], some t =>
+          if n ≠ c.name then refuse (.inconsistent "script" "a table with another name")
+          else if (t.cols.map fun x => (LetterCase.letterKey x.1, some x.2)) ≠ o.cols.map fun x => (LetterCase.letterKey x.1, x.2) then
+            notCovered "CREATE TABLE IF NOT EXISTS" ("of " ++ c.name ++ " with other columns than those declared for " ++ o.past ++ ": " ++ columnsText t.cols)
+              "the columns that the node which makes the table gives it, in the same order, and the same ones in the declaration"
+          else if t.limits.any (· ≠ {}) || t.defaults.any (fun d => !(Default.none.keptBy d)) then
+            notCovered "CREATE TABLE IF NOT EXISTS" ("of " ++ c.name ++ ", whose contents from earlier runs this node reads, with NOT NULL, a length, a precision or a default value") "columns with a name and a type alone"
+          else if t.form.isNone then
+            notCovered "CREATE TABLE IF NOT EXISTS" ("of " ++ c.name ++ " with a partitioning or clustering that can differ from run to run") "constants there"
+          else .ok ([], { s1 with replaced := s.replaced ++ [(c.name, t.form)] })
+        | _, _ => refuse (.inconsistent "script" "a table without a query that is made by another statement")
+
+/-- 意味: 文 `c` が、宣言 `o` のテーブルを、無ければ、行の無いテーブルとして作るだけのもので、読む文より先にあり、作るテーブルが、宣言された列だけを持ち、分割とクラスタ化が `form` であること。`s` は、文の前に見えるもの。 -/
+structure Scope.Makes (s : Scope) (c : RawTable) (o : Opening) (form : Option SplitForm) : Prop where
+  declared : o ∈ s.opening ∧ o.name = c.name
+  first : s.openFault? c o.past = none
+  table : ∃ cols after t, s.createOf c = .ok ([.empty c.name .keep false cols], after) ∧ after.table? c.name = some t ∧ t.form = form ∧
+    (t.cols.map fun x => (LetterCase.letterKey x.1, some x.2)) = (o.cols.map fun x => (LetterCase.letterKey x.1, x.2)) ∧ (∀ l ∈ t.limits, l = {}) ∧ ∀ d ∈ t.defaults, Default.none.keptBy d = true
+  steady : form.isSome = true
+
+/-- 補助定理: 最初の実行のためにテーブルを作る文は、実行する文を何も残さず、2 度目からは何も変えない。 -/
+theorem Scope.beginOf_ok {s : Scope} {place : Option String} {c : RawTable} {r : List Command × Scope} (h : s.beginOf place c = .ok r) :
+    r.1 = [] ∧ c.fills = false ∧ ∃ more, r.2 = { s with notes := s.notes ++ (openText c.name :: describedNotes place c), kinds := s.kinds ++ [(c.name, "TABLE")], replaced := s.replaced ++ more } ∧
+      ((more = [] ∧ s.begun.contains c.name = true) ∨ ∃ o form, more = [(c.name, form)] ∧ s.Makes c o form) := by
+  unfold Scope.beginOf at h
+  dsimp only at h
+  split at h
+  · cases h
+  rename_i o ho
+  split at h
+  · rename_i hb
+    cases h
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hb
+    exact ⟨rfl, hb.2, [], by simp, .inl ⟨rfl, hb.1⟩⟩
+  split at h
+  · exact absurd h (by simp [notCovered])
+  rename_i hf
+  split at h
+  · cases h
+  rename_i cs after hc
+  split at h
+  · rename_i n cols t ht
+    split at h
+    · exact absurd h (by simp [refuse])
+    rename_i hn
+    obtain rfl := Classical.not_not.1 hn
+    split at h
+    · exact absurd h (by simp [notCovered])
+    rename_i h1
+    split at h
+    · exact absurd h (by simp [notCovered])
+    rename_i h2
+    split at h
+    · exact absurd h (by simp [notCovered])
+    rename_i h3
+    cases h
+    simp only [Bool.or_eq_true, List.any_eq_true, decide_eq_true_eq, Bool.not_eq_true', not_or, not_exists, not_and, Classical.not_not, Bool.not_eq_false] at h2
+    have hs : c.fills = false := by
+      unfold Scope.openFault? at hf
+      split at hf
+      · cases hf
+      · exact Bool.eq_false_iff.2 ‹_›
+    exact ⟨rfl, hs, _, rfl, .inr ⟨o, _, rfl, ⟨List.mem_of_find?_eq_some ho, by simpa using List.find?_some ho⟩, hf, ⟨cols, after, t, hc, ht, rfl, Classical.not_not.1 h1, h2.1, h2.2⟩,
+      by simpa [Option.isSome_iff_ne_none] using h3⟩⟩
+  · exact absurd h (by simp [refuse])
+
+/-- 意味: 必ず何もしない CREATE TABLE IF NOT EXISTS についての、外で確認する前提の文。`name` は、そのテーブル。`sources` は、文の中の問い合わせと LIKE、COPY、CLONE が挙げるテーブルで、文が何もしなくても、在ることが要る。 -/
+def idleText (name : String) (sources : List String) : String :=
+  "On the table " ++ name ++ ": CREATE TABLE IF NOT EXISTS does nothing here, because the node that makes this table, which this node waits for, has run before it; nothing takes the table away in between. A query that the statement holds is taken not to be evaluated." ++
+    if sources.isEmpty then "" else " Every table that the statement names as a source (in its query, or after LIKE, COPY or CLONE) has to exist all the same, or the statement fails; confirm that each is there when the statement runs: " ++ ", ".intercalate sources ++ "."
 
 /-- **A statement that changes neither rows nor columns** gives no command.
 
@@ -3431,18 +3615,6 @@ where
   typed (t : ScopeTable) : List (String × Option Core.SqlType) := t.cols.map fun c => (c.1, c.2.sql?)
   outside : V (List (String × KeyFact)) := notCovered "ALTER TABLE" ("a key of " ++ name) "a key of the table of the node, or of a table project.dataset.table that its statements write, or a primary key of a temporary table"
 
-/-- 意味: LIKE に書かれた、元のテーブルの名前。LIKE が無ければ「なし」。 -/
-def likeWritten : Option RawLike → Option String
-  | some (some a, _, _) => some a
-  | _ => none
-
-/-- 意味: LIKE、COPY、CLONE の元として、CREATE TABLE の文に書かれたテーブルの名前。どれも無ければ「なし」。 -/
-def RawTable.source? (c : RawTable) : Option String :=
-  match c.2.1.1.or c.2.1.2 with
-  | some (.table _ n _ _) => some n
-  | some _ => none
-  | none => likeWritten c.1.2.2.2.2.2.1
-
 /-- 意味: CREATE TABLE の文 `c` の後で、キーについて分かっていること。新しく作ったテーブルには、文に書かれた主キーと、対象なら、ツールが設定から書く外部キー（`Surroundings.owed`）のほかに、キーが無い。LIKE、COPY、CLONE が作ったものは、元のキーを引き継ぐ。前から在ったかもしれないものと、契約の述べる処理が書いたもの（`Scope.given`）では、分からず、前からのキーも、CREATE TABLE IF NOT EXISTS に書かれた主キーも、在るかもしれない。 -/
 def Scope.madeKeys (s : Scope) (c : RawTable) : List (String × KeyFact) :=
   let name := pathName c.1.1.2.1
@@ -3605,7 +3777,7 @@ def RawStmt.passedNotes (s : Scope) (place : Option String) : RawStmt → List S
   | .alter view (path, actions, quiet) =>
     if actions.all (·.only?.isSome) || actions.any (·.only?.isSome) then optionNotes (quiet.getD false && !view && s.lacks (pathName path)) place (if view then "ALTER VIEW" else "ALTER TABLE") (pathName path) actions else []
   | .options path os quiet => optionNotes (quiet.getD false && !false && s.lacks (pathName path)) place "ALTER TABLE" (pathName path) [.options os]
-  | .create c => describedNotes place c
+  | .create c => if s.idle c then [idleText c.name c.named] else if s.opens c then openText c.name :: describedNotes place c else describedNotes place c
   | .index x => [x.note]
   | .unstored x => [s.objectNote x]
   | .aside x => [x.note s.target]
@@ -4196,7 +4368,7 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .truncate t => do
     let (t, _) ← s.targetOf t
     .ok ([.dml t .truncate], s)
-  | .create c => (s.createOf c).map fun x => (x.1, { x.2 with
+  | .create c => if s.idle c then { s with copied := s.copied ++ c.source?.toList }.passOver "CREATE TABLE" c.name [idleText c.name c.named] "TABLE" true else if s.opens c then s.beginOf place c else (s.createOf c).map fun x => (x.1, { x.2 with
       notes := x.2.notes ++ (viewNotes c ++ expiryNotes c) ++ rangeNotes c ++ describedNotes place c ++ x.1.flatMap s.unlikeNotes
       keys := s.madeKeys c
       given := s.given.filter (· != pathName c.1.1.2.1)
@@ -4239,6 +4411,19 @@ def RawStmt.commands (s : Scope) (place : Option String) (joined : List (Col × 
   | .unstored (.files c) => s.filesOf c
   | .unstored (.model c) => s.modelOf c
   | .aside x => s.asideOf x
+
+/-- A CREATE VIEW is never passed over: neither of the two readings of CREATE TABLE IF NOT EXISTS applies to it (`Scope.idle_view`, `Scope.opens_view`). -/
+theorem RawStmt.create_view {s : Scope} {place : Option String} {joined : List (Col × String)} {c : RawTable} (hv : c.view = true) :
+    (RawStmt.create c).commands s place joined = (s.createOf c).map fun x => (x.1, { x.2 with
+      notes := x.2.notes ++ (viewNotes c ++ expiryNotes c) ++ rangeNotes c ++ describedNotes place c ++ x.1.flatMap s.unlikeNotes
+      keys := s.madeKeys c
+      given := s.given.filter (· != pathName c.1.1.2.1)
+      wrote := if s.given.contains (pathName c.1.1.2.1) then pathName c.1.1.2.1 :: s.wrote else []
+      objects := s.shown c
+      kinds := x.2.kinds ++ if c.view then [(c.name, "VIEW")] else if c.name = s.target then [] else [(c.name, "TABLE")] }) := by
+  have h1 : ¬ s.idle c = true := fun h => by rw [Scope.idle_view h] at hv; cases hv
+  have h2 : ¬ s.opens c = true := fun h => by rw [Scope.opens_view h] at hv; cases hv
+  exact (ite_eq_right h1).trans (ite_eq_right h2)
 
 /-- Without its description an ASSERT leaves the same behind it, and every other statement is the same. -/
 theorem told_commands {own : Bool} {st : RawStmt} {s : Scope} {place : Option String} {joined : List (Col × String)} {x : List Command × Scope}
@@ -4623,7 +4808,8 @@ of the answer `m` itself, or the premise would go with it.
 文字列で書いた DATETIME についての前提は、`SET` があっても残る。`SET` がオプションの影響を消すとは、文書が述べていない。 -/
 def Scope.environment (s : Scope) (sql : String) (m : Msg) : List String :=
   let p := s.placed sql m
-  (if s.zone.isNone && (constantsDepend sql p || (!makesFunction p && (readsZone m || codeDepends (s.zoned (unplaced p))))) then [zonePremise] else []) ++
+  (if s.zone.isNone && (constantsDepend sql p || (!makesFunction p && (readsZone m || codeDepends (s.zoned (unplaced p))))) then [zonePremise]
+    else if s.zone.isNone && writesStamp sql m then [stampPremise] else []) ++
     datetimeNotes sql m
 
 /-- What a node notes of the views it may read (`Translate.zoneFault?`). It is nothing to confirm, and no report shows it.
@@ -5129,7 +5315,7 @@ def withoutBeside (os : List Original) : List Original :=
 
 /-- **The statement as it is written, with its variables.**
 
-意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。変数のテーブルも、関数の本体も、文の中には現れない。文に付く条件
+意味: 文 1 つを、変数を読む式と、スクリプトの関数の呼び出しを残したまま、読んだものと、その呼び出しの定義。定義の後ろには、見える関数の、書かれた定義（`ownedDefs`）が並ぶ。変数のテーブルも、関数の本体も、文の中には現れない。文に付く条件
 は、まだ付いていない。`ROLLBACK` で終わるトランザクションの中では、元に戻さないテーブルを変える文を断る。`how` は、結合の項目を計算し直す形で読むかどうかを決める
 （`Script.Item.readAs`）。 -/
 def Script.Item.originalBy (env how : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Original × List (String × FunDef)) := do
@@ -5138,7 +5324,7 @@ def Script.Item.originalBy (env how : Env) (s : Scope) (it : Script.Item) (m : M
   let os := withoutBeside x.1
   if s.undoing.all (fun ss => os.all (·.undoable ss)) = false then
     notCovered "ROLLBACK" "a transaction with a statement that changes another table than the one its text names" "statements that change rows, and queries"
-  .ok (os, ds)
+  .ok (os, ds ++ ownedDefs env s.funs)
 
 /-- 意味: 見える変数の、テーブルの名前と型。 -/
 def Scope.types (s : Scope) : List (String × Ty) := s.vars.map fun v => (v.table, v.type)
@@ -5784,6 +5970,32 @@ def Script.Item.takes (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : Lis
   | .ok r => r.1.takes s
   | .error _ => []
 
+/-- 意味: 文 `it` が、どの実行でも、前までの実行が残した内容を読むテーブルを、無ければ作るとき、そのテーブル（`Scope.beginOf`）。ほかでは空。 -/
+def Script.Item.begins (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : List String :=
+  if s.opening.isEmpty then [] else match it.kind, it.gate, it.raw env s m with
+  | .statement _, none, .ok (.create c, _) => if !s.idle c && s.opens c then [c.name] else []
+  | _, _, _ => []
+
+/-- 意味: 名前 `n` か、その過去の版が、前までの実行が残した内容を読むテーブル `o` を表すこと。 -/
+def Opening.meantBy (o : Opening) (n : String) : Bool := current n == o.name || current n == o.past
+
+/-- 意味: 解析器の答え `m` のどこかが挙げるテーブルで、前までの実行が残した内容を読み、最初の実行では無いかもしれないもの。`s` は、文の前に見えるもの。このスクリプトが、もう作ってあるもの（`Scope.begun`）は除く。 -/
+def Scope.perhapsMissing (s : Scope) (m : Msg) : List Opening :=
+  s.opening.filter fun o => !s.begun.contains o.name && (tablesOf m).any fun c => (tableNamed c).any o.meantBy
+
+/-- **BigQuery looks for every table that a statement names, also where the statement then has nothing to do.** A command says which tables it reads, and what is read before the table is made is
+refused later (`Scope.openFault?`, `Translate.begunFault?`). A table that no command of the statement reads would be forgotten, and with it the failure of a first run.
+
+意味: 最初の実行では無いかもしれないテーブルを文が挙げるのに、文から読んだ `Command` のどれも、それを読まないために、文を断る理由。 -/
+def Script.Item.unfound (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : List ReadRefusal :=
+  match s.perhapsMissing m with
+  | [] => []
+  | os => match it.effect env s m with
+    | .error _ => []
+    | .ok x => (os.filter fun o => !x.1.any (·.mentions.any o.meantBy)).map fun o =>
+        .value "script" "a statement" ("that has nothing to do and names the table " ++ o.name ++ ", which is not there in a first run: BigQuery looks for the table and the statement fails")
+          ("the statement after a CREATE TABLE IF NOT EXISTS of " ++ o.name ++ " with its columns, in the same node")
+
 /-- A DECLARE has one DEFAULT, which is computed once, so its value is one value in any case: leaving out `onceNotes` for these statements leaves out nothing that a
 proof rests on. A user is not asked about a function that is not in the SQL they wrote.
 
@@ -5850,7 +6062,7 @@ def Script.Item.makes (it : Script.Item) (m : Msg) : List String :=
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。絞り込みを要求すると分かっているテーブルを、BigQuery が断るとみなす形で読むか変える文も断る（`Scope.demandFault?`）。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
-  withReasons (tableReasons it.sql m ++ (s.shortLived m ++ (twiceReasons m ++ (joinedReasons it.sql m ++ (undeclarableReasons m ++ partitionReasons m))))) <| if hidesFlag m then
+  withReasons (tableReasons it.sql m ++ (s.shortLived m ++ (twiceReasons m ++ (joinedReasons it.sql m ++ (undeclarableReasons m ++ (partitionReasons m ++ it.unfound env s m)))))) <| if hidesFlag m then
     refuse (.value "script" "a name" "a column with a name that Flowtract uses itself: a column of a table whose name contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_, or a column or a field of a STRUCT that is a parameter of EXECUTE IMMEDIATE and has no name of its own"
       "another name for the column of the table; a name for the parameter, as in SELECT @p AS q")
   else if (s.momentsAfter m).any (·.length > 1) then
@@ -5873,6 +6085,8 @@ def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (L
           visits := s.visits ++ (it.sent env s m x.1).flatMap s.visitsOf
           sure := s.sure ++ it.makes m
           met := s.met ++ (it.uses env s m).map (·, s.sure)
+          opening := s.opening
+          begun := s.begun ++ it.begins env s m
           commands := s.commands ++ x.1
           notes := after.notes ++ (if it.kind.blank then [] else s.environment it.sql m) ++ keyNotes m ++ (if it.added then [] else env.claims m) ++ (s.underZones it.kind.blank it.sql m ++ s.zoneKept it.kind.blank it.place it.sql m (it.takes env s m)) ++
             ((match after.templates.filter fun f => !s.templates.any (·.name == f.name) with
@@ -5995,6 +6209,7 @@ theorem effect_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {y : 
 theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
     ∃ os ds raw ws z, it.Passed env s m os ds raw ws z ∧ ∃ within undoing notes, ∃ kept : List String × List (String × String × Option BodyNames), ∃ templates, z.2.unzoned.notes ⊆ notes ∧ templates ⊆ z.2.unzoned.templates ∧ x = (z.1.map Original.command, { z.2.unzoned with
       within, undoing, awaited := if it.kind.lists then z.2.unzoned.awaited else none, notes, folded := kept.1, codes := kept.2, templates, visits := s.visits ++ (it.sent env s m (z.1.map Original.command)).flatMap s.visitsOf, sure := s.sure ++ it.makes m, met := s.met ++ (it.uses env s m).map (·, s.sure)
+      opening := s.opening, begun := s.begun ++ it.begins env s m
       commands := s.commands ++ z.1.map Original.command }) := by
   unfold Script.Item.read at h
   replace h := (withReasons_ok.1 h).2
@@ -6021,6 +6236,61 @@ theorem read_passed {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Li
 * `x` — 文がすることと、次の文の前に見えるもの -/
 theorem item_visits {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
     x.2.visits = s.visits ++ (it.sent env s m x.1).flatMap s.visitsOf := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
+  rfl
+
+/-- **No missing table is forgotten.**
+
+題名: 読めた文が挙げるどのテーブルも、最初の実行では無いかもしれないなら、このスクリプトがもう作ってあるか、文から読んだ `Command` のどれかが読む
+
+「最初の実行では無いかもしれないテーブル」は、前までの実行が残した内容を読むテーブル（`Scope.opening`）。挙げるのは、解析器の答えのどの深さでもよく、必ず何もしない CREATE TABLE IF NOT EXISTS の中の問い合わせと LIKE、COPY、CLONE も含む。
+
+述べていないこと: GRANT が挙げる対象。それが在ることは、外で確認する前提に挙げる（`RawStmt.passedNotes`）。
+
+変数:
+* `env` — 読み取りが木の外に尋ねること
+* `s` — 文の前に見えるもの
+* `it` — 文
+* `m` — 解析器の答え
+* `x` — 文がすることと、次の文の前に見えるもの
+* `c` — 答えの中の、テーブルを挙げる所
+* `n` — そこに挙げられた名前。例: `p.mart.final (before)`
+* `o` — 前までの実行が残した内容を読むテーブル。例: `p.mart.final` -/
+theorem item_finds {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) {c : Msg} (hc : c ∈ tablesOf m) {n : String}
+    (hn : tableNamed c = some n) {o : Opening} (ho : o ∈ s.opening) (hm : o.meantBy n = true) : o.name ∈ s.begun ∨ ∃ k ∈ x.1, ∃ n' ∈ k.mentions, o.meantBy n' = true := by
+  by_cases hb : o.name ∈ s.begun
+  · exact .inl hb
+  refine .inr ?_
+  have hr := (withReasons_ok.1 h).1
+  have hu : it.unfound env s m = [] := by
+    have := (List.append_eq_nil_iff.1 hr).2
+    exact (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 (List.append_eq_nil_iff.1 this).2).2).2).2).2
+  have hp : o ∈ s.perhapsMissing m := by
+    refine List.mem_filter.2 ⟨ho, Bool.and_eq_true_iff.2 ⟨by simpa using hb, List.any_eq_true.2 ⟨c, hc, by rw [hn]; exact hm⟩⟩⟩
+  obtain ⟨y, hy, e⟩ : ∃ y, it.effect env s m = .ok y ∧ x.1 = y.1 := by
+    unfold Script.Item.read at h
+    replace h := (withReasons_ok.1 h).2
+    split at h
+    · cases h
+    split at h
+    · cases h
+    split at h
+    · cases h
+    obtain ⟨y, h1, h2⟩ := bind_ok.1 h
+    split at h2
+    · cases h2
+    cases h2
+    exact ⟨y, h1, rfl⟩
+  unfold Script.Item.unfound at hu
+  split at hu
+  · rename_i e0; rw [e0] at hp; cases hp
+  rw [hy] at hu
+  have := List.filter_eq_nil_iff.1 (List.map_eq_nil_iff.1 hu) o hp
+  simp only [Bool.not_eq_true', Bool.not_eq_false, List.any_eq_true] at this
+  exact e ▸ this
+
+theorem item_begun {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : List Command × Scope} (h : it.read env s m = .ok x) :
+    x.2.begun = s.begun ++ it.begins env s m := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   rfl
 
@@ -6152,24 +6422,27 @@ theorem item_inner {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {x : Lis
     rw [h9] at h8
     exact .inl ⟨b, rfl, ScopeFun.inner_permits (h8.resolve_left hn)⟩
 
-/-- 意味: 残した呼び出し `sites` と、その定義 `ds` が、順に対応し、名前が互いに違い、どれも、見えていた関数 `fs` の呼び出しで、定義の意味が、その関数の意味（`CallSite.Means`）であること。 -/
+/-- 意味: 定義 `ds` が、残した呼び出し `sites` の定義と、その後ろに並ぶ、見えていた関数 `fs` の、書かれた定義（`ownedDefs`）からなること。呼び出しの定義は、`sites` に順に対応し、名前が互いに違い、
+どの関数の名前とも違う。どれも、`fs` のどれかの呼び出しで、名前からその関数が分かり、定義の意味が、その関数の意味（`CallSite.Means`）である。タイムゾーンが決まっていなければ、定義は、その関数の、
+書かれた定義の、列の番号を付け替えただけのものである。 -/
 def SitesMean (env : Env) (fs : List ScopeFun) (zone : Option ZoneSet) (sites : List CallSite) (ds : List (String × FunDef)) : Prop :=
-  (ds.map (·.1)).Nodup ∧ ds.map (·.1) = sites.map (·.name) ∧ ∀ s ∈ sites, s.From fs zone ∧ ∃ d, (s.name, d) ∈ ds ∧ s.Means env d
+  ∃ ks, ds = ks ++ ownedDefs env fs ∧ (ks.map (·.1)).Nodup ∧ ks.map (·.1) = sites.map (·.name) ∧
+    ∀ s ∈ sites, s.From fs zone ∧ s.namedB (sites.map (·.name)) = true ∧ ∃ d, (s.name, d) ∈ ks ∧ s.Means env d ∧ (s.zone = none → ∃ e π, s.fn.written env = .ok e ∧ d = e.renumber π)
 
 theorem sites_mean {env : Env} {n : Nat} {fs : List ScopeFun} {zone : Option ZoneSet} {sites : List CallSite} {ds : List (String × FunDef)} (h : sitesB env n sites = true)
-    (hf : ∀ s ∈ sites, s.From fs zone) (hd : mapV (·.definition env) sites = .ok ds) : SitesMean env fs zone sites ds := by
+    (hf : ∀ s ∈ sites, s.From fs zone) (hd : mapV (·.definition env) sites = .ok ds) : SitesMean env fs zone sites (ds ++ ownedDefs env fs) := by
   simp only [sitesB, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
   have e : ds.map (·.1) = sites.map (·.name) := mapV_same (fun s x hx => by
     unfold CallSite.definition at hx
     obtain ⟨_, _, hx⟩ := bind_ok.1 hx
     obtain ⟨_, _, hx⟩ := bind_ok.1 hx
     cases hx; rfl) hd
-  refine ⟨e ▸ h.1, e, fun s hs => ⟨hf s hs, ?_⟩⟩
-  obtain ⟨d, h1, h2⟩ := CallSite.stated_means (h.2 s hs)
+  refine ⟨ds, rfl, e ▸ h.1.1, e, fun s hs => ⟨hf s hs, h.2 s hs, ?_⟩⟩
+  obtain ⟨d, h1, h2⟩ := CallSite.stated_means (h.1.2 s hs)
   obtain ⟨b, h3, h4⟩ := mapV_to hd s hs
   rw [h1] at h4
   cases h4
-  exact ⟨d, h3, h2⟩
+  exact ⟨d, h3, h2, fun hz => CallSite.stated_same (h.1.2 s hs) hz h1⟩
 
 /-- **Every call of a function of the script that is replaced means what the function means.** `item_rewritten` says that the statement with the bodies put in permits what the statement with the
 calls permits, by the definitions `ds`; this says that each of these definitions is the body of the function, on parameters of the types that the arguments have, under the default time zone that

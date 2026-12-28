@@ -1367,11 +1367,30 @@ def kindShort : Saved.Kind → String
   | .proofs => "the proofs"
   | .projectSemantics => "the Flowtract semantics the project is built against"
   | .toolSemantics => "the Flowtract semantics of the tool"
+  | .acceptance => "the rules by which the tool accepts a proof (another version of Flowtract, or a version that did not record them)"
   | .analyzer => "the GoogleSQL analyzer"
-  | .statements => "the statements of what a verification trusts and the notice to the reader (another version of Flowtract)"
+  | .statements => "the statements of what a verification trusts (another version of Flowtract)"
 
 /-- 意味: 種類の一覧を、読点で区切った文にしたもの。 -/
 def kindsText (ks : List Saved.Kind) : String := ", ".intercalate (ks.map kindShort)
+
+/-- **Whether the kinds `ks` are all that differs**: these differ, and every other identification is there on both sides and equal.
+
+意味: 違うのが、挙げた種類だけか（挙げた種類はどれも違い、ほかの識別は、すべて両方にあり、等しい）。 -/
+def onlyDiffer (ks : List Saved.Kind) (saved current : Saved.Identities) : Bool :=
+  Saved.Kind.all.all fun k => Saved.compare (saved k) (current k) == if k ∈ ks then .different else .equal
+
+/-- Whether the trust statements are all that differs. Then the object is the same.
+
+意味: 違うのが、検証が信頼しているものの文だけか。 -/
+def onlyStatementsDiffer (saved current : Saved.Identities) : Bool := onlyDiffer [.statements] saved current
+
+/-- Whether the rules of acceptance differ and besides them at most the trust statements. Then the object is the same, and the
+version that saved the result accepted proofs by other rules.
+
+意味: 違うのが、証明を受理する規則だけか、それと、検証が信頼しているものの文だけか。 -/
+def onlyRulesDiffer (saved current : Saved.Identities) : Bool :=
+  onlyDiffer [.acceptance] saved current || onlyDiffer [.acceptance, .statements] saved current
 
 /-- **The short text of provenance**: what a saved result has to do with the present object. It says
 no more than the comparison did (`Saved.correspondence`); which identifications differ or could not
@@ -1383,7 +1402,10 @@ of the present object (`presentKnown`, `targetJson`).
 def provenanceText (saved current : Saved.Identities) : String :=
   match Saved.correspondence saved current with
   | .corresponds => "This result matches the present object. Nothing was verified again."
-  | .needsReverification => "Re-verification is needed. The saved verification result does not match the present object."
+  | .needsReverification =>
+    if onlyStatementsDiffer saved current then "Re-verification is needed. The saved result is about the present object, but its statements of the limits of a verification differ from those of this version."
+    else if onlyRulesDiffer saved current then "Re-verification is needed. The saved result is about the present object, but the rules by which Flowtract accepted its proofs differ from those of this version."
+    else "Re-verification is needed. The saved verification result does not match the present object."
   | .cannotBeConfirmed => "Whether the verification result is valid cannot be confirmed. Information needed to compare it with the present object is missing."
 
 /-- **The detail of provenance**: the identifications that differ and those that could not be
@@ -1410,8 +1432,9 @@ def kindShortJa : Saved.Kind → String
   | .proofs => "証明"
   | .projectSemantics => "プロジェクトがビルドされた Flowtract の意味論"
   | .toolSemantics => "ツールの Flowtract の意味論"
+  | .acceptance => "ツールが証明を受理する規則（Flowtract の版による。記録しない版もある）"
   | .analyzer => "GoogleSQL の解析器"
-  | .statements => "検証が信頼しているものと読み方の注意の文（Flowtract の版による）"
+  | .statements => "検証が信頼しているものの文（Flowtract の版による）"
 
 /-- 意味: 識別の種類の一覧を、読点で区切った日本語の文にしたもの。 -/
 def kindsTextJa (ks : List Saved.Kind) : String := "、".intercalate (ks.map kindShortJa)
@@ -1420,7 +1443,10 @@ def kindsTextJa (ks : List Saved.Kind) : String := "、".intercalate (ks.map kin
 def provenanceTextJa (saved current : Saved.Identities) : String :=
   match Saved.correspondence saved current with
   | .corresponds => "保存された検証結果は、現在の検証対象と一致します。検証をやり直したものではありません。"
-  | .needsReverification => "再検証が必要です。保存された検証結果は、現在の検証対象と一致しません。"
+  | .needsReverification =>
+    if onlyStatementsDiffer saved current then "再検証が必要です。検証対象は一致しますが、検証の限界について、保存された結果にある文と、この版の文が違います。"
+    else if onlyRulesDiffer saved current then "再検証が必要です。検証対象は一致しますが、証明を受理する規則が、保存された結果とこの版とで違います。"
+    else "再検証が必要です。保存された検証結果は、現在の検証対象と一致しません。"
   | .cannotBeConfirmed => "検証結果の有効性を確認できません。現在の検証対象との照合に必要な情報が不足しています。"
 
 /-- 意味: 来歴の詳細（`provenanceDetail`）の日本語。画面は、折りたたんで示す。 -/
@@ -1863,7 +1889,7 @@ def targetJson (file : String) (t : TargetStates) (saved current : Saved.Identit
   let contracts := (Saved.contractsIn content).getD []
   let first := headline t.correspondence (establishedIn content) (columnsIn content) t.states
   .obj [("target", .str t.target), ("file", .str file),
-    ("headline", .str first.name), ("headlineJa", .str (first.textWith contracts)),
+    ("headline", .str first.name), ("headlineJa", .str (if first = .needsReverification then provenanceTextJa saved current else first.textWith contracts)),
     -- the contracts of external processing the saved results rest on
     ("contracts", strs contracts),
     -- the conditions of the author's requirements by mark; null without present states

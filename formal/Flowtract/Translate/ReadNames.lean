@@ -37,7 +37,7 @@ def _root_.Flowtract.GoogleSql.Tree.Stages.leaves (es : GoogleSql.Tree.Stages) :
 /-- **What the same run may have done to a table before a statement reads it.**
 
 意味: ある文が入力を読む前に、同じ実行の文が、その入力に書いていること。`own` は、同じノードの、それより前の文が書くこと。`earlier` は、書くもののうち、読むノードが待つほかのノードと、どのモデルよりも先に動く
-フック。`perhaps` は、書くもののうち、読むノードより先に書いているかが分からないもの。閉包の外の要素（`Adapter.writersBeside`）も入る。`unseen` は、実行するもののすべては成果物から分からず、先に書いたかもしれない要素。どれも、ほかの要素も書くテーブルでだけ起きる。書く文に条件があっても、書くものに数える。 -/
+フック。`perhaps` は、書くもののうち、読むノードより先に書いているかが分からないものと、読むノードより後に動いても、テーブルをビューか外部テーブルにして、次の実行に、その実行の行を見せうるもの。閉包の外の要素（`Adapter.writersBeside`）も入る。`unseen` は、実行するもののすべては成果物から分からず、先に書いたかもしれない要素。書く文に条件があっても、書くものに数える。 -/
 structure WrittenInRun where
   own : Bool := false
   earlier : List String := []
@@ -45,11 +45,13 @@ structure WrittenInRun where
   unseen : List String := []
   deriving DecidableEq, Repr
 
-/-- 意味: 読む前に、同じ実行の文が書いていること。 -/
-def WrittenInRun.before (w : WrittenInRun) : Bool := w.own || !w.earlier.isEmpty
+/-- 意味: 読むより先に書くか、先に書いたかもしれないか、この実行の行を見せうる要素で、そのことが文に見えるもの。同じノードの前の文（`own`）は、名前では挙げない。 -/
+def WrittenInRun.writers (w : WrittenInRun) : List String := w.earlier ++ w.perhaps
 
-/-- 意味: 読む前に書いているかが、順序からは分からないこと。 -/
-def WrittenInRun.open? (w : WrittenInRun) : Bool := !w.before && !(w.perhaps.isEmpty && w.unseen.isEmpty)
+/-- **What an assumption may be about.**
+
+意味: 読む前に、この実行の文が書くとも、書いたかもしれないとも、この実行の行を見せるビューがそこに在りうるとも、文からは見えないこと。このとき、見つかる行は、実行の前から在るものである。実行するもののすべては成果物から分からない要素（`unseen`）については、何も言わない。 -/
+def WrittenInRun.untouched (w : WrittenInRun) : Bool := !w.own && w.writers.isEmpty
 
 /-- 意味: 名前を並べた文字列。多ければ、初めの 5 つと、残りの数。 -/
 def shownNames (ns : List String) : String := if ns.length ≤ 5 then ", ".intercalate ns else ", ".intercalate (ns.take 5) ++ " and " ++ toString (ns.length - 5) ++ " more"
@@ -58,7 +60,7 @@ def shownNames (ns : List String) : String := if ns.length ≤ 5 then ", ".inter
 def WrittenInRun.mark (w : WrittenInRun) : String :=
   String.join ((if w.own then [" [an earlier statement of this node has written the table in the same run]"] else []) ++
     (if w.earlier.isEmpty then [] else [" [in the same run, before this node: written by " ++ shownNames w.earlier ++ ", as far as the SQL shows]"]) ++
-    (if w.perhaps.isEmpty then [] else [" [perhaps written before in the same run, by " ++ shownNames w.perhaps ++ "]"]) ++
+    (if w.perhaps.isEmpty then [] else [" [perhaps holding rows of this run, because of " ++ shownNames w.perhaps ++ "]"]) ++
     (if w.unseen.isEmpty then [] else [" [not all that these entries run can be seen in the artifact, so one of them may have written it before in the same run: " ++ shownNames w.unseen ++ "]"]))
 
 /-- 意味: 入力を読む文 1 つ。`table` は書くテーブル、`number` は、行を作る文のうち、ノードの SQL の中で何番目か（1 から。対象のビューを実行の後に読む者なら 0）、`line` は文の最初の行（分からなければ空）。 -/
@@ -198,7 +200,7 @@ structure InputNames where
 
 /-- 意味: 読み取りのそれぞれが、宣言された列を持つ任意の行を見つけうるとされる理由の文。`others` の要素が無ければ空。 -/
 def openRowsText (others : List String) : String :=
-  if others.isEmpty then "" else "Every reading may find any rows of the declared columns, also after this node wrote the table, because other entries of the project write the table, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
+  if others.isEmpty then "" else "Every reading may find any rows of the declared columns, also after this node wrote the table, because others (entries of the project, or whoever calls a procedure that it makes, also one that this node makes) write the table, create it where it is missing, or name it in a place that Flowtract cannot tell from a write: " ++
     shownNames others ++ ". "
 
 /-- 意味: 名前 `n` の指す入力テーブル。読み取りの名前なら、その入力テーブル。ほかの名前なら、そのもの。 -/
@@ -226,6 +228,10 @@ def inputNames (t : String) (rs : List NodeReads) : InputNames :=
 /-- 意味: 名前 `n` の指しうる読み取りごとの、文の場所と、同じ実行の文がその前に書いていること。入力のテーブルの名前だけなら、その入力のどの読み取りも指しうる。 -/
 def writtenBefore (inputs : List InputNames) (n : String) : List (String × WrittenInRun) :=
   (inputs.flatMap fun x => if x.table == n then x.written.map (·.2) else (x.written.filter (·.1 == n)).map (·.2)).eraseDups
+
+/-- 意味: 名前 `n` の指しうるテーブルに、文が読む前に、この実行の文が書いていること。入力とその読み取りは `inputs` に、実行をまたいで内容を持つテーブルは `kept` に、名前ごとにある。 -/
+def rowsBefore (inputs : List InputNames) (kept : List (String × WrittenInRun)) (n : String) : List WrittenInRun :=
+  (writtenBefore inputs n).map (·.2) ++ (kept.filter (·.1 == n)).map (·.2)
 
 /-- 題名: どの読み取りの名前にも、それが指す文が添えられる
 

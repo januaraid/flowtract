@@ -176,7 +176,7 @@ theorem Command.creates_writes {d : Command} {n : String} {m : CreateMode} {p : 
 
 /-- What the text of a statement creates is among its commands, whatever is written beside it: a statement that creates something stands under no condition. -/
 theorem item_command {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Proto.Msg} {r : List Command × Scope} {c : RawTable} {joined : List (Col × String)}
-    (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (.create c, joined)) :
+    (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl) (hr : it.raw env s m = .ok (.create c, joined)) (hn : c.name = s.target) :
     ∃ d ∈ r.1, ∃ mode temp, d.creates = some (c.name, mode, temp) ∧ (c.view = true → mode ≠ .keep) := by
   obtain ⟨os, ds, raw, ws, z, p, _, _, _, _, _, -, -, rfl⟩ := read_passed h
   have h1 := p.steps
@@ -187,6 +187,7 @@ theorem item_command {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m 
   obtain ⟨b, e2, h1⟩ := bind_ok.1 h1
   obtain ⟨cs, -, h1⟩ := bind_ok.1 h1
   have e2 : (RawStmt.create c).commands s it.place joined = .ok b := e2
+  replace e2 := ((ite_eq_right fun h => Scope.idle_other h hn).trans (ite_eq_right fun h => Scope.opens_other h hn)).symm.trans e2
   obtain ⟨y, h2, rfl⟩ := map_ok.1 e2
   obtain ⟨d, hd, mode, temp, h3, h4⟩ := createOf_creates h2
   have hm : Original.other d ∈ raw := by
@@ -326,15 +327,15 @@ def ReadItem.Makes (env : GoogleSql.Tree.Env) (n : String) (view : Bool) (z : Re
 def MadeOnce (env : GoogleSql.Tree.Env) (n : String) (zs : List ReadItem) : Prop :=
   ∀ before z after, zs = before ++ z :: after → (∃ v, z.Makes env n v) → ∀ y ∈ before ++ after, ∀ v, ¬ y.Makes env n v
 
-theorem ReadItem.Makes.command {t : Desk} {j : Nat} {s : Scope} {texts z n v} (hz : JobIn t j s texts z) (h : z.Makes t.env n v) :
+theorem ReadItem.Makes.command {t : Desk} {j : Nat} {s : Scope} {texts z n v} (hz : JobIn t j s texts z) (hs : s.target = n) (h : z.Makes t.env n v) :
     ∃ d ∈ z.does.1, ∃ mode temp, d.creates = some (n, mode, temp) ∧ (v = true → mode ≠ .keep) := by
   obtain ⟨ddl, c, joined, h1, h2, rfl, rfl⟩ := h
-  exact GoogleSql.Tree.item_command hz.does h1 h2
+  exact GoogleSql.Tree.item_command hz.does h1 h2 (hs.symm.trans hz.target.symm)
 
-theorem Whole.once {t : Desk} {j : Nat} {s : Scope} {texts zs} {n : String} (h : Whole t j s texts zs) (hc : (zs.flatMap (·.does.1)).countP (fun d => d.writes.contains n) ≤ 1) :
+theorem Whole.once {t : Desk} {j : Nat} {s : Scope} {texts zs} {n : String} (h : Whole t j s texts zs) (hs : s.target = n) (hc : (zs.flatMap (·.does.1)).countP (fun d => d.writes.contains n) ≤ 1) :
     MadeOnce t.env n zs := by
   have one : ∀ {z v}, z ∈ zs → z.Makes t.env n v → 1 ≤ z.does.1.countP (fun d => d.writes.contains n) := fun hz hm => by
-    obtain ⟨d, hd, _, _, e, -⟩ := hm.command ((h.mem _).1 hz)
+    obtain ⟨d, hd, _, _, e, -⟩ := hm.command ((h.mem _).1 hz) hs
     exact List.countP_pos_iff.2 ⟨d, hd, by simpa using (GoogleSql.Tree.Command.creates_writes e).1⟩
   rintro before z after rfl ⟨v, hz⟩ y hy v' hy'
   have h1 := one (by simp) hz
@@ -481,7 +482,7 @@ theorem Origin.namedOnce {snap : Bool} {desk : String → Desk} {declared tables
     cases h4.symm.trans h6
     obtain ⟨cs, s, hj, hc⟩ := view_once h5
     obtain ⟨zs, hw, rfl⟩ := hj.whole
-    exact ⟨zs, hw, hw.once hc, fun h => absurd h (notOp h1)⟩
+    exact ⟨zs, hw, hw.once rfl hc, fun h => absurd h (notOp h1)⟩
   | @outer ts _ _ _ _ _ _ _ h1 h2 h3 h4 =>
     have h7 : creationOf n = .ok ts := by unfold creationOf; rw [h2, h1]; exact h3
     obtain ⟨rfl, rfl, h6⟩ := only h2 fun creation cs s a b _ => by
@@ -490,7 +491,7 @@ theorem Origin.namedOnce {snap : Bool} {desk : String → Desk} {declared tables
     cases h7.symm.trans h6
     obtain ⟨zs, hw, e⟩ := h4.whole
     have none : ∀ z ∈ zs, ∀ v, ¬ z.Makes (desk "create").env n.name v := fun z hz v hm => by
-      obtain ⟨d, hd, -⟩ := hm.command ((hw.mem z).1 hz)
+      obtain ⟨d, hd, -⟩ := hm.command ((hw.mem z).1 hz) rfl
       have : d ∈ zs.flatMap (·.does.1) := List.mem_flatMap.2 ⟨z, hz, hd⟩
       rw [← e] at this; cases this
     exact ⟨zs, hw, fun a z b e ⟨v, hz⟩ => absurd hz (none z (by rw [e]; simp) v), fun _ z hz => none z hz _⟩
@@ -503,7 +504,7 @@ theorem Origin.namedOnce {snap : Bool} {desk : String → Desk} {declared tables
     obtain ⟨rfl, rfl, h6⟩ := only h2 fun creation cs s a b _ => by
       cases h9.symm.trans a
       cases (h4.unique b).1
-      obtain ⟨d, hd, m, p, hd1, hd2⟩ := hv.command hz
+      obtain ⟨d, hd, m, p, hd1, hd2⟩ := hv.command hz rfl
       have hd : d ∈ zs.flatMap (·.does.1) := List.mem_flatMap.2 ⟨z, hm, hd⟩
       rw [← e] at hd
       unfold keepsOwn
@@ -524,7 +525,7 @@ theorem Origin.namedOnce {snap : Bool} {desk : String → Desk} {declared tables
           cases hd1.symm.trans hx
           simp [hx, hd2 rfl]
     cases h9.symm.trans h6
-    have ho : MadeOnce (desk "create").env n.name zs := hw.once (e ▸ hc)
+    have ho : MadeOnce (desk "create").env n.name zs := hw.once rfl (e ▸ hc)
     refine ⟨zs, hw, ho, fun _ y hy hy' => ?_⟩
     obtain ⟨a, b, rfl⟩ := List.append_of_mem hm
     have : y ∈ a ++ b := by

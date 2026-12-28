@@ -114,6 +114,11 @@ theorem commands_told_kept {s : Scope} {place : Option String} {joined : List (C
   split
   case h_7 c =>
     intro r h
+    split at h
+    · exact fun x hx => (passOver_told (s := { s with copied := s.copied ++ c.source?.toList }) h).symm ▸ hx
+    split at h
+    · obtain ⟨-, -, _, e, -⟩ := Scope.beginOf_ok h
+      rw [e]; exact fun _ h => h
     obtain ⟨b, h1, rfl⟩ := map_ok.1 h
     refine told_of ?_ fun a ha => ?_
     · dsimp only [Scope.shown]

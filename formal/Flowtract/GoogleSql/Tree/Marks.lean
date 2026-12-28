@@ -556,6 +556,41 @@ private theorem all_back {α β : Type} {f : α → β} {g : β → α} (h : ∀
 def SyntaxMarks.write (k : SyntaxMarks) : Msg := .mk "flowtract.Marks"
   [("tables", k.tables.map putName), ("likes", k.likes.map putName), ("calls", k.calls.map putCall), ("unknown", k.unknown.map putUnknown), ("conversions", k.conversions.map putSpot)]
 
+private theorem within_leaf {x m : Msg} (hm : ∀ f vs, (f, vs) ∈ m.fields → ∀ y, .msg y ∉ vs) (h : Within x m) : x = m := by
+  cases h with
+  | self => rfl
+  | field hf hv _ => exact absurd hv (hm _ _ hf _)
+private theorem pair_leaf {t : String} {a b : String × List Val} (ha : ∀ y, .msg y ∉ a.2) (hb : ∀ y, .msg y ∉ b.2) : ∀ f vs, (f, vs) ∈ (Msg.mk t [a, b]).fields → ∀ y, .msg y ∉ vs := by
+  intro f vs h
+  rcases List.mem_cons.1 h with rfl | h
+  · exact ha
+  · cases List.mem_singleton.1 h; exact hb
+private theorem text_leaf (s : Option String) (y : Msg) : .msg y ∉ putText s := by cases s <;> simp [putText]
+private theorem place_leaf (p : Option (Nat × Nat)) (y : Msg) : .msg y ∉ putPlace p := by cases p <;> simp [putPlace]
+
+/-- No message of the marks has the type of a message of the analyzer. -/
+theorem write_types {x : Msg} {k : SyntaxMarks} (h : Within x k.write) : x.type = "flowtract.Marks" ∨ x.type = "" := by
+  cases h with
+  | self => exact .inl rfl
+  | field hf hv h =>
+    refine .inr ?_
+    simp only [SyntaxMarks.write, Msg.fields, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at hf
+    rcases hf with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> obtain ⟨n, -, e⟩ := List.mem_map.1 hv
+    · cases e; rw [within_leaf (pair_leaf (text_leaf _) (place_leaf _)) h]; rfl
+    · cases e; rw [within_leaf (pair_leaf (text_leaf _) (place_leaf _)) h]; rfl
+    · cases e
+      cases h with
+      | self => rfl
+      | field hf hv h =>
+        simp only [Msg.fields, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at hf
+        rcases hf with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩
+        · exact absurd hv (text_leaf _ _)
+        · exact absurd hv (place_leaf _ _)
+        · obtain ⟨_, -, e⟩ := List.mem_map.1 hv
+          cases e; rw [within_leaf (fun f vs hf => by cases List.mem_singleton.1 hf; exact text_leaf _) h]; rfl
+    · cases e; rw [within_leaf (pair_leaf (by simp) (place_leaf _)) h]; rfl
+    · cases e; rw [within_leaf (fun f vs hf => by cases List.mem_singleton.1 hf; exact place_leaf _) h]; rfl
+
 /-- 意味: `SyntaxMarks.write` の形のメッセージを、`SyntaxMarks` に戻したもの。 -/
 def SyntaxMarks.read : Msg → SyntaxMarks
   | .mk _ [(_, t), (_, l), (_, c), (_, u), (_, v)] => ⟨t.map getName, l.map getName, c.map getCall, u.map getUnknown, v.map getSpot⟩

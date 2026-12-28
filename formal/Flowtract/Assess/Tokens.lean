@@ -19,10 +19,10 @@ nothing was found in a text never means that the statement is supported, and no 
 namespace Flowtract.Assess
 
 /-- 意味: SQL の字面の 1 語。語（大文字にしたもの）、引用された名前、文字列、数、記号のどれか。
-引用された名前・文字列・数は、中身を持たない。 -/
+引用された名前は、中身を大文字で持つ（構文の語には数えない）。文字列と数は、中身を持たない。 -/
 inductive Tok where
   | word (s : String)
-  | quoted
+  | quoted (s : String)
   | text
   | number
   | sym (c : Char)
@@ -41,7 +41,7 @@ def lex : (number : Bool) → List GoogleSql.Lex.Piece → List Tok
       else if p.chars.head?.any Char.isDigit then .number :: lex true ps
       else .word (Feature.upper (String.ofList p.chars)) :: lex false ps
     | .text => .text :: lex false ps
-    | .name => .quoted :: lex false ps
+    | .name => .quoted (Feature.upper (String.ofList p.body)) :: lex false ps
     | .sign => if number && p.is '.' then lex true ps else .sym (p.chars.headD ' ') :: lex false ps
 
 /-- 意味: SQL の語の並び。 -/
@@ -104,36 +104,50 @@ def keyword (w : String) (next : Option Tok) : List Feature :=
   | _ => []
 
 /-- 意味: 語をたどるあいだの状態。`path` は直前まで続いている `.` でつながった名前（後ろの部分が先。
-引用された部分は「なし」）、`behind` はその名前の前の語、`dot` は直前の語が `.` か、`casts` は開いている括弧ごとに、それが型の
+引用された部分かどうかを添える）、`behind` はその名前の前の語、`dot` は直前の語が `.` か、`casts` は開いている括弧ごとに、それが型の
 変換の括弧かどうか、`target` は次の語が変換先の型か、`found` は見つけたもの（後のものが先）。 -/
 structure Scan where
-  path : List (Option String) := []
+  path : List (String × Bool) := []
   behind : Option String := none
   dot : Bool := false
   casts : List Bool := []
   target : Bool := false
   found : List Feature := []
 
-/-- 意味: 文が自分で作る関数（`CREATE TEMP FUNCTION f(…)`）の名前。`.` を含む名前と、引用された名前は挙げない。 -/
+/-- A project may have a hyphen in its name, and a name without quotes is then several words.
+
+意味: 名前から、最後の `-` までを除いたもの。例: `MY-SHOP.MART.F` は `SHOP.MART.F`。 -/
+def behindHyphen (s : String) : String := String.ofList (s.toList.reverse.takeWhile (· != '-')).reverse
+
+/-- 意味: 語の並びの初めに書かれた、開き括弧の直前で終わる名前（引用された部分も含む）。`-` までの部分は除く。そうでなければ「なし」。 -/
+def nameAt : (now : String) → List Tok → Option String
+  | now, .word w :: ts | now, .quoted w :: ts =>
+    match ts with
+    | .sym '(' :: _ => some (behindHyphen (now ++ w))
+    | .sym '.' :: ts => nameAt (now ++ w ++ ".") ts
+    | .sym '-' :: ts => nameAt "" ts
+    | _ => none
+  | _, _ => none
+
+/-- 意味: 文が自分で作る関数（`CREATE TEMP FUNCTION f(…)`、`CREATE OR REPLACE FUNCTION p.d.f(…)`、`CREATE TABLE FUNCTION d.f(…)`）の名前（大文字）。引用された名前も含める。 -/
 def madeIn : List Tok → List String
-  | .word "FUNCTION" :: .word "IF" :: .word "NOT" :: .word "EXISTS" :: .word w :: .sym '(' :: ts => w :: madeIn ts
-  | .word "FUNCTION" :: .word w :: .sym '(' :: ts => w :: madeIn ts
+  | .word "FUNCTION" :: ts =>
+    (nameAt "" (match ts with | .word "IF" :: .word "NOT" :: .word "EXISTS" :: ts => ts | ts => ts)).toList ++ madeIn ts
   | _ :: ts => madeIn ts
   | [] => []
 
 /-- 意味: 括弧の前の名前から分かる関数。名前の全部が引用されていない語なら、その名前で引く。引用され
 た部分があれば、利用者が定義した関数とする。文が自分で作る関数 `made` は、知らない関数ではないので挙げない。 -/
-def called (made : List String) : List (Option String) → List Feature
-  | [] => []
-  | [some w] => if notCalls.contains w || made.contains w then [] else [Feature.ofSqlFunction w]
-  | path => if path.all Option.isSome then
-      [Feature.ofSqlFunction (".".intercalate (path.reverse.filterMap id))]
-    else [.userFunction]
+def called (made : List String) (path : List (String × Bool)) : List Feature :=
+  let name := ".".intercalate (path.reverse.map (·.1))
+  if path.isEmpty || made.contains (behindHyphen name) then [] else
+  if path.any (·.2) then [.userFunction] else
+  if path.length = 1 && notCalls.contains name then [] else [Feature.ofSqlFunction name]
 
 /-- 意味: 名前の一部になる語 1 つで状態を進める。名前の始まりなら、直前の語を `behind` に置く。 -/
-def Scan.name (s : Scan) (part : Option String) : Scan :=
+def Scan.name (s : Scan) (part : String × Bool) : Scan :=
   { s with path := if s.dot then part :: s.path else [part]
-           behind := if s.dot then s.behind else match s.path with | [] => s.behind | w :: _ => w
+           behind := if s.dot then s.behind else match s.path with | [] => s.behind | (w, quoted) :: _ => if quoted then none else some w
            dot := false, target := false }
 
 /-- 意味: 語の並びから、使われているものを集める。 -/
@@ -142,7 +156,7 @@ def collect (made : List String) : List Tok → Scan → List Feature
   | .sym '.' :: ts, s => collect made ts { s with dot := !s.path.isEmpty }
   | .sym '(' :: ts, s =>
     collect made ts
-      { path := [], casts := (s.path == [some "CAST"] || s.path == [some "SAFE_CAST"]) :: s.casts
+      { path := [], casts := (s.path == [("CAST", false)] || s.path == [("SAFE_CAST", false)]) :: s.casts
         found := (if s.behind.any namesNoCall.contains then [] else called made s.path) ++ s.found }
   | .sym ')' :: ts, s => collect made ts { casts := s.casts.tail, found := s.found }
   | .sym c :: ts, s =>
@@ -152,14 +166,14 @@ def collect (made : List String) : List Tok → Scan → List Feature
         found := if c == '|' && ts.head? == some (.sym '>') then construct "pipe_syntax" :: s.found else s.found }
   | .word w :: ts, s =>
     -- a word behind a point is a part of a name and no keyword
-    if s.dot then collect made ts (s.name (some w))
+    if s.dot then collect made ts (s.name (w, false))
     else if s.target then collect made ts { casts := s.casts, found := Feature.ofType w :: s.found }
     else
-      let s' := s.name (some w)
+      let s' := s.name (w, false)
       collect made ts
         { s' with found := (keyword w ts.head?).reverse ++ s.found
                   target := w == "AS" && s.casts.head? == some true }
-  | .quoted :: ts, s => collect made ts (s.name none)
+  | .quoted w :: ts, s => collect made ts (s.name (w, true))
   | .text :: ts, s => collect made ts { casts := s.casts, found := s.found }
   | .number :: ts, s => collect made ts { casts := s.casts, found := s.found }
 
@@ -191,8 +205,8 @@ example : (Tokens.features
       "construct join_scan", "construct aggregate_scan"] := by
   exact Tokens.features_eq (by decide +kernel)
 
-/-- 題名: 例: 文が自分で作る関数の呼び出しは、知らない関数に数えない -/
-example : (Tokens.features "CREATE TEMP FUNCTION mask(s STRING) AS (UPPER(s)); SELECT mask(a), other(a) FROM t").map Feature.name =
+/-- 題名: 例: 文が自分で作る関数の呼び出しは、知らない関数に数えない。名前を引用して書いても同じである -/
+example : (Tokens.features "CREATE TEMP FUNCTION `mask`(s STRING) AS (UPPER(s)); SELECT mask(a), other(a) FROM t").map Feature.name =
     ["construct create_function", "function UPPER", Feature.name .unknownFunction] := by
   exact Tokens.features_eq (by decide +kernel)
 

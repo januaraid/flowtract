@@ -165,7 +165,7 @@ theorem unmet_else {s : Nat} (hs : m.now ≤ s) {c : Expr} {M : Meaning} {v : Va
     (hq : q.Run W n (m.at s) o) :
     (Code.ifs c p q).Run W n m o := by
   have ht : W.Test M (m.at s) c (some (some false)) := ⟨some (.ok v), h, by rcases hv with rfl | rfl <;> rfl⟩
-  have key : W.Choice m c (p.Run W n) (q.Run W n) o := ⟨s, M, hs, hM, .inl ⟨some false, ht, hq⟩⟩
+  have key : W.Choice m c (p.Run W n) (q.Run W n) o := ⟨_, M, .at hs, hM, .inl ⟨some false, ht, hq⟩⟩
   cases n <;> exact key
 
 /-- 題名: ROLLBACK の後のテーブルは、トランザクションの始まりのものである。始まりが無ければ、失敗する
@@ -196,7 +196,7 @@ theorem rollback_tables (h : Code.rollback.Run W n m o) : (∃ s t, m.saved = so
 theorem tables_unknown {s : Nat} (h0 : m.now ≤ s) {M : Meaning} {c : Command} (hs : m.saved = none) (hM : W.At (m.at s) M) (h : ∀ r, ¬ Step.Ev (m.meaning M) W.there (W.before m.tables M) m.tables c r) :
     (Code.tables [c]).Run W n m .unknown := by
   have key : W.During m (fun m M => answered (W.Steps M m [c] m.tables) fun r o => o = wrote m r) .unknown :=
-    ⟨s, M, h0, hM, .inr ⟨⟨none, fun ⟨r, hr⟩ => h r hr, rfl⟩, rfl⟩⟩
+    ⟨_, M, .at h0, hM, .inr ⟨⟨none, fun ⟨r, hr⟩ => h r hr, rfl⟩, rfl⟩⟩
   cases n <;> exact .inr ⟨fun hk => (by rw [hs] at hk; cases hk.1), key⟩
 
 /-- 題名: トランザクションの中では、一時的でないテーブルを作る文は、必ず失敗する

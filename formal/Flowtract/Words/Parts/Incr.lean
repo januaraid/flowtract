@@ -32,7 +32,10 @@ reading_phrase incrWorksLeaves (T : Tree.Tables) (M : String → Tree.Meaning) (
 
 reading_phrase incrChosen (desk : String → Translate.Desk) (ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (b : Core.Branch) (w : Translate.Script) :
     "{w}は、場合{b}に{n}が実行するスクリプトである（読み取りの材料：{desk}、依存先のテーブル：{ts}、増分更新で内容の変わったノード：{moved}）"
-  note "テーブルが無ければ作成、在れば増分更新、全件更新を求められて宣言が許せば全件更新のスクリプト。" := Translate.Chosen desk ts moved n b w
+  note "テーブルが無ければ作成、在れば増分更新、全件更新を求められて宣言が許せば全件更新のスクリプト。自分のテーブルの前の内容を持ち越さない操作は含まない。" := Translate.Chosen desk ts moved n b w
+reading_phrase incrRan (desk : String → Translate.Desk) (ages ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (b : Core.Branch) (w : Translate.Script) (all : List Tree.Command) :
+    "{w}は、場合{b}に{n}が実行するスクリプトで、{all}は、それについて送る文の並びである（読み取りの材料：{desk}、依存先のテーブル：{ts}、期限つきの宣言：{ages}、増分更新で内容の変わったノード：{moved}）"
+  note "自分のテーブルの前の内容を持ち越さない操作も含む。" := Translate.Ran desk ages ts moved n b w all
 reading_phrase incrMakesView (desk : String → Translate.Desk) (ts : List Schema.Table) (n : Adapter.RawNode) :
     "操作{n}が、自分の名前のビューか外部テーブルを、1 つだけ作る（解析の設定{desk}、宣言された表{ts}）" := Translate.MakesView desk ts n
 reading_phrase incrSends (desk : String → Translate.Desk) (ages ts : List Schema.Table) (moved : List String) (n : Adapter.RawNode) (s : Tree.Stage) (b : Core.Branch) (w : Tree.Work) :

@@ -134,10 +134,10 @@ theorem counts_shown {sha : ByteArray → String} (b : Base sha) (r : Result) (s
 * `o` — 妨げ
 * `x` — 受け付けない相手と、その根拠 -/
 theorem refusal_shown (kind : String) (o : Obstacle) (x : Refusal) (h : refusal? kind o = some x) :
-    (∃ before, obstacleLine kind o = before ++ (" — not accepted by " ++ x.by_.word ++ " itself: " ++ x.ground)) ∧
+    (∃ before after, obstacleLine kind o = before ++ (" — not accepted by " ++ x.by_.word ++ " itself: " ++ x.ground) ++ after) ∧
     ∃ fields, obstacleJson kind o = .obj fields ∧ ("refusedBy", .str x.by_.word) ∈ fields ∧ ("ground", .str x.ground) ∈ fields := by
   refine ⟨⟨"      " ++ (featureText o.feature ++ " — " ++ o.cls.name ++ " [" ++ o.basis.word ++
-    (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail), ?_⟩, _, rfl, ?_, ?_⟩
+    (match o.part with | some .create | none => "" | some p => ", " ++ p.word ++ " query") ++ "]: " ++ oneLine o.detail), " — " ++ causeText kind o, ?_⟩, _, rfl, ?_, ?_⟩
   · simp only [obstacleLine, h, String.append_assoc]
     generalize o.part = q
     cases q with
@@ -153,7 +153,7 @@ theorem refusal_shown (kind : String) (o : Obstacle) (x : Refusal) (h : refusal?
 * `kind` — ノードの種別
 * `o` — 解析の答えから分かった妨げ -/
 theorem column_refused (kind : String) (o : Obstacle) (hb : o.basis = .analysis)
-    (h : o.feature = .matter .outputColumn ∧ o.part = some .create ∨ ∃ p ∈ setOperations, p.1 = o.detail) :
+    (h : o.feature = .matter .outputColumn ∧ o.part = some .create ∨ ∃ p ∈ setOperations, p.1.toList <+: o.detail.toList) :
     ∃ x, refusal? kind o = some x ∧ x.by_ = .bigQuery := by
   unfold refusal?
   rw [hb]; dsimp only
@@ -162,11 +162,11 @@ theorem column_refused (kind : String) (o : Obstacle) (hb : o.basis = .analysis)
   · rename_i hn
     rcases h with h | ⟨p, hp, he⟩
     · exact absurd h hn
-    · cases hf : setOperations.find? (·.1 == o.detail) with
-      | none => exact absurd he (by simpa using List.find?_eq_none.1 hf p hp)
+    · cases hf : setOperations.find? (·.1.toList.isPrefixOf o.detail.toList) with
+      | none => exact absurd (List.isPrefixOf_iff_prefix.2 he) (List.find?_eq_none.1 hf p hp)
       | some q => exact ⟨_, rfl, rfl⟩
 
-/-- 題名: 解析されたクエリが読む外部の入力テーブルは、スキーマが分からなければ、「スキーマの分からないテーブル」の一覧に入る。読むテーブルの分からないクエリもあるノードについては、依存先に宣言されたテーブルに限る
+/-- 題名: 解析されたクエリが読む外部の入力テーブルは、スキーマが分からなければ、「スキーマの分からないテーブル」の一覧に入る。読むテーブルの分からないクエリもあるノードについては、依存先に宣言された、モデルでないテーブルに限る
 
 変数:
 * `b` — 診断の始まりで決まったもの
@@ -174,9 +174,9 @@ theorem column_refused (kind : String) (o : Obstacle) (hb : o.basis = .analysis)
 * `n` — テスト以外のノードの診断
 * `p` — その 1 つのクエリの診断
 * `d` — テーブルの完全な名前
-* `hl` — そのノードのどのクエリも、読むテーブルの名前が分かっているか、`d` が依存先に宣言されていること -/
+* `hl` — そのノードのどのクエリも、読むテーブルの名前が分かっているか、`d` が依存先に宣言されていて、SQL がモデルとして挙げるものでないこと -/
 theorem read_without_schema {sha : ByteArray → String} (b : Base sha) (r : Result) (n : NodeReport) (hn : n ∈ r.nodes) (ht : n.sort ≠ .test)
-    (p : PartReport) (hp : p ∈ n.parts) (d : String) (hd : d ∈ p.reads) (hl : listed n.parts = true ∨ d ∈ n.deps) (hx : d ∈ externalInputs b)
+    (p : PartReport) (hp : p ∈ n.parts) (d : String) (hd : d ∈ p.reads) (hl : listed n.parts = true ∨ (d ∈ n.deps ∧ d ∉ n.models)) (hx : d ∈ externalInputs b)
     (hs : b.project.schemas.contains d = false) : d ∈ withoutSchema b r := by
   have hm : n ∈ r.nodes.filter (·.sort != .test) := List.mem_filter.2 ⟨hn, by simpa using ht⟩
   have h1 : (Lookup.setOf ((r.nodes.filter (·.sort != .test)).flatMap (·.needsColumns))).contains d = true := by
@@ -185,7 +185,7 @@ theorem read_without_schema {sha : ByteArray → String} (b : Base sha) (r : Res
     unfold NodeReport.reads
     split
     · exact List.mem_flatMap.2 ⟨p, hp, hd⟩
-    · rename_i h; exact hl.resolve_left h
+    · rename_i h; exact List.mem_filter.2 ⟨(hl.resolve_left h).1, by simpa using (hl.resolve_left h).2⟩
   have h2 : (Lookup.setOf ((r.nodes.filter (·.sort != .test)).flatMap fun n => n.parts.flatMap (·.reads))).contains d = true := by
     rw [Lookup.setOf_contains, List.contains_iff_mem]
     exact List.mem_flatMap.2 ⟨n, hm, List.mem_flatMap.2 ⟨p, hp, hd⟩⟩

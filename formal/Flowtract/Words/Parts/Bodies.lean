@@ -18,7 +18,7 @@ namespace Flowtract.Words
 reading_noun bdFunDef : "関数の定義" note "引数の列、結果の型、本体の式。" := Tree.FunDef
 reading_phrase bdSitesMean (env : Tree.Env) (fs : List Tree.ScopeFun) (z : Option Tree.ZoneSet) (ss : List Tree.CallSite) (ds : List (String × Tree.FunDef)) :
     "残した呼び出し{ss}のどれもが、関数{fs}のどれかの呼び出しで、その名前の定義（{ds}）の本体は、呼ばれる関数と同じ意味である（既定のタイムゾーン：{z}、読むときに尋ねること：{env}）"
-  note "定義の名前は、互いに違い、呼び出しの名前と順に同じである。" := Tree.SitesMean env fs z ss ds
+  note "呼び出しの定義の名前は、互いに違い、呼び出しの名前と順に同じである。その後ろに、見える関数の、書かれた定義が、関数の名前で並ぶ。タイムゾーンが決まっていなければ、呼び出しの定義は、書かれた定義の、列の番号を付け替えただけのものである。" := Tree.SitesMean env fs z ss ds
 reading_phrase bdMeans (env : Tree.Env) (s : Tree.CallSite) (d : Tree.FunDef) :
     "定義{d}に許される結果が、{s}の関数を、引数の値と、スクリプトが決めた既定のタイムゾーンで計算したときに許される結果と同じである（読むときに尋ねること：{env}）"
   note "タイムゾーンを決めているとき、定義の結果がどれも関数の結果であることは、型の変換の代わりになる関数が値だけで決まる意味について言う。本体に起点を省いた TIMESTAMP_BUCKET があれば、起点の計算が失敗しないタイムゾーンについて言う。" := s.Means env d

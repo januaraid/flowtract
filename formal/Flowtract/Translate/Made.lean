@@ -3,7 +3,7 @@ import Flowtract.GoogleSql.Tree.Named
 import Flowtract.GoogleSql.Tree.Convert
 import Flowtract.GoogleSql.Tree.Template
 import Flowtract.Proto.Decode
-import Flowtract.GoogleSql.Analyzer.Request
+import Flowtract.GoogleSql.Analyzer.Paired
 
 /-!
 # Flowtract.Translate.Made — the contracts Flowtract makes for calls of `VECTOR_SEARCH`
@@ -14,7 +14,7 @@ of both tables, the types and the names of its constant arguments — is all tha
 
 The shapes are read off the answers of the analyzer (`searches`) and handed to the conversion with them (`StepInput.made`). **Nothing is trusted in
 the reading of the shapes**: a contract is made of a shape alone, it says the same of every shape, and the conversion uses it for a call only where the call has this
-shape, names, letter case and types (`Tree.shapeFits`); no two shapes fit one call (`made_one`). A shape that is read wrongly, or not at all, leaves the call without a contract, and the statement is refused.
+shape, names, letter case and types (`Tree.shapeFits`); no two shapes fit one call (`made_one`). A shape that is read wrongly leaves the call without a contract, and the statement is refused. None is missed (`searchesIn_all`), and an answer that cannot be read ends the run.
 
 The shapes are read before the conversion starts and are not part of what identifies the semantics; the contract made from them is.
 
@@ -121,14 +121,31 @@ def namesSearch (b : ByteArray) : Bool :=
   let name := vectorSearch.toUTF8
   Nat.any (b.size + 1 - name.size) fun i _ => b.get! i = name.get! 0 && b.extract i (i + name.size) = name
 
-/-- 意味: 解析器の答えのバイト列のうち、`VECTOR_SEARCH` を呼ぶものにある、呼び出しの形のすべて。読めない答えには、形は無い。 -/
-def searchesIn (descriptor : ByteArray) (payloads : List ByteArray) : List Searched :=
+/-- An answer is read as the conversion reads it (`Entry.decode`): the one about a statement is a pair (`Analyzer.unpack`), and `Proto.decode` alone reads none. The answers about the names of tables
+and about the statements of a script are no pairs and hold no call: the first eight bytes of a pair are a length, of which the last four are zero.
+
+意味: 解析器の答えのバイト列 `p` にある、`VECTOR_SEARCH` の呼び出しの形。文の答えでないものと、深すぎて読めない答え（変換が、その文を対応範囲外として断る）には、形は無い。ほかの、読めない答えは、道具の失敗。 -/
+def searchesOf (ds : Proto.Descriptors) (p : ByteArray) : Except String (List Searched) :=
+  if (GoogleSql.Analyzer.unpack p).isNone then .ok [] else
+  match GoogleSql.Analyzer.Entry.analyze.decode ds p with
+  | .ok m => .ok (searches m)
+  | .error e => if e.kind = .tooDeep then .ok [] else .error ("the answer of the analyzer cannot be decoded (" ++ " / ".intercalate e.path ++ "): " ++ e.detail)
+
+/-- 意味: `payloads` のそれぞれの形（`searchesOf`）をつないだもの。1 つでも読めなければ、道具の失敗。 -/
+def searchesAll (ds : Proto.Descriptors) : List ByteArray → Except String (List Searched)
+  | [] => .ok []
+  | p :: ps => match searchesOf ds p, searchesAll ds ps with
+    | .ok a, .ok b => .ok (a ++ b)
+    | .error e, _ | _, .error e => .error e
+
+/-- Only the answers that hold the name are decoded. That none is missed is `searchesIn_all`.
+
+意味: 解析器の答えのバイト列にある、`VECTOR_SEARCH` の呼び出しの形のすべて。 -/
+def searchesIn (descriptor : ByteArray) (payloads : List ByteArray) : Except String (List Searched) :=
   match payloads.filter namesSearch with
-  | [] => []
+  | [] => .ok []
   | ps => match Proto.Descriptors.ofFileDescriptorSet descriptor with
-    | .error _ => []
-    | .ok ds => (ps.flatMap fun p => match Proto.decode ds GoogleSql.Analyzer.Entry.analyze.responseType p with
-      | .ok m => searches m
-      | .error _ => []).eraseDups
+    | .error e => .error ("the descriptor set cannot be read: " ++ e)
+    | .ok ds => (searchesAll ds ps).map (·.eraseDups)
 
 end Flowtract.Translate

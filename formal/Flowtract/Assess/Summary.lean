@@ -24,7 +24,7 @@ open Flowtract.Verify.ModelConditions (Topic topicOf)
 /-! ## What is counted -/
 
 /-- 意味: 1 つの機能についての件数。使っているノード、そのうち字面だけから分かったもの、妨げになって
-いるノード、その妨げを依存閉包に含む最終テーブル、使っているノードのうち、外部契約が意味を与えているもの。妨げになっているノードは、最終テーブルか、その依存閉包にあるものだけを数える（`NodeReport.blocking`）。ノードの件数に、テストとアサーションは入れない。ただし、成果物の
+いるノード、その妨げを依存閉包に含む最終テーブル、使っているノードのうち、外部契約が意味を与えているもの。`behind` は、列を仮定した解析だけで妨げと分かったノードで、妨げになっているノードには入れない。妨げになっているノードは、最終テーブルか、その依存閉包にあるものだけを数える（`NodeReport.blocking`）。ノードの件数に、テストとアサーションは入れない。ただし、成果物の
 欠陥については入れる。 -/
 structure FeatureCount where
   feature : Feature
@@ -32,6 +32,8 @@ structure FeatureCount where
   syntaxOnly : Nat
   blocked : Nat
   finals : Nat
+  /-- The nodes in which it was seen as an obstacle only in an analysis with assumed columns. None of them is among `blocked`. -/
+  behind : Nat
   /-- Of the nodes that use it: those in which an external contract, or what is taken from the documentation, gives it its meaning. -/
   underContract : Nat
 
@@ -165,9 +167,15 @@ def contractedInputs {sha : ByteArray → String} (b : Base sha) (r : Result) : 
   let missing := Lookup.setOf (withoutSchema b r)
   (externalInputs b).filter fun s => Translate.isExternal b.project.contracts s && !b.project.schemas.contains s && !missing.contains s
 
-/-- 意味: 外部の入力テーブル。契約が名前を挙げるモデルとルーチンは含めない。 -/
+/-- 意味: 外部の入力として宣言されたもののうち、SQL がモデルとして挙げ、どのクエリもテーブルとしては読まないもので、契約もスキーマも無いもの。 -/
+def uncontractedModels {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
+  let models := Lookup.setOf (r.nodes.flatMap (·.models))
+  let missing := Lookup.setOf (withoutSchema b r)
+  (externalInputs b).filter fun s => models.contains s && !missing.contains s
+
+/-- 意味: 外部の入力テーブル。契約が名前を挙げるモデルとルーチン、SQL がモデルとして挙げるものは含めない。 -/
 def inputTables {sha : ByteArray → String} (b : Base sha) (r : Result) : List String :=
-  let named := Lookup.setOf (contractedInputs b r)
+  let named := Lookup.setOf (contractedInputs b r ++ uncontractedModels b r)
   (externalInputs b).filter fun s => !named.contains s
 
 /-! ## What has to be confirmed for some tables only
@@ -260,8 +268,12 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
     let found := (n.parts.filter (·.basis != .syntaxOnly)).flatMap (·.used)
     ((n.parts.filter (·.basis == .syntaxOnly)).flatMap (·.used)).eraseDups.filter (!found.contains ·))
   let under := Lookup.setOf (underFinals b r)
-  let blocked := tally (r.nodes.flatMap fun n => ((n.blocking under).map (·.feature)).eraseDups)
-  let sets := finals.map fun t => (t.obstacles.map (·.feature)).eraseDups
+  let seen (os : List Obstacle) : List Feature := ((rootObstacles (os.filter (·.basis != .assumedColumns))).map (·.feature)).eraseDups
+  let blocked := tally (r.nodes.flatMap fun n => seen (n.blocking under))
+  let behind := tally (r.nodes.flatMap fun n =>
+    let os := n.blocking under
+    (((os.filter (·.basis == .assumedColumns)).map (·.feature)).eraseDups.filter fun f => !(seen os).contains f))
+  let sets := finals.map fun t => seen t.obstacles
   let blockedFinals := tally sets.flatten
   let inputs := inputTables b r
   let contracted := tally (nodes.flatMap (·.underContract))
@@ -284,8 +296,8 @@ def summarise {sha : ByteArray → String} (b : Base sha) (r : Result) : Summary
       | n => some (m, n)
     byContracts := (calls.eraseDups.mergeSort (· ≤ ·)).map fun n => (n, calls.count n)
     features := Feature.all.filterMap fun f =>
-      let c : FeatureCount := ⟨f, used.getD f 0, syn.getD f 0, blocked.getD f 0, blockedFinals.getD f 0, contracted.getD f 0⟩
-      if c.using_ + c.blocked + c.finals + c.underContract = 0 then none else some c
+      let c : FeatureCount := ⟨f, used.getD f 0, syn.getD f 0, blocked.getD f 0, blockedFinals.getD f 0, behind.getD f 0, contracted.getD f 0⟩
+      if c.using_ + c.blocked + c.finals + c.behind + c.underContract = 0 then none else some c
     blockingSets :=
       let ordered := (sets.filter (!·.isEmpty)).map fun s => Feature.all.filter s.contains
       let counted := ordered.eraseDups.map fun s => (s, (ordered.filter (· == s)).length)
@@ -308,7 +320,7 @@ inductive Label where
   | verification | none_ | framework | dataform | dbt | scope | wholeProject | oneTarget
   | nodes | kind | count | externalInputs | total | withoutSchema
   | tables | finalTables | classes
-  | features | feature | inSql | class_ | nodesUsing | nodesUsingSyntaxOnly | nodesBlocked | finalTablesBlocked
+  | features | feature | inSql | class_ | nodesUsing | nodesUsingSyntaxOnly | nodesBlocked | finalTablesBlocked | nodesBlockedBehind
   | blockingSets | present | blocking
   | restsOn | premise | contracts | contractCounts | usesContract | nodesUsingUnderContract | explanation
   | origins | ownOnly | upstreamOnly | ownAndUpstream | noObstacle
@@ -322,7 +334,7 @@ def Label.all : List Label :=
   [.schema, .schemaValue, .message, .messageText, .decision, .decisionText, .verification, .none_,
     .framework, .dataform, .dbt, .scope, .wholeProject, .oneTarget, .nodes, .kind, .count, .externalInputs,
     .total, .withoutSchema, .tables, .finalTables, .classes, .features, .feature, .inSql, .class_,
-    .nodesUsing, .nodesUsingSyntaxOnly, .nodesBlocked, .finalTablesBlocked, .blockingSets, .present, .blocking,
+    .nodesUsing, .nodesUsingSyntaxOnly, .nodesBlocked, .finalTablesBlocked, .nodesBlockedBehind, .blockingSets, .present, .blocking,
     .restsOn, .premise, .contracts, .contractCounts, .usesContract, .nodesUsingUnderContract, .explanation,
     .origins, .ownOnly, .upstreamOnly, .ownAndUpstream, .noObstacle,
     .tablePremises, .about, .counted, .countedText, .defectiveNodes, .defects, .defectsText,
@@ -368,6 +380,7 @@ def Label.text : Label → String
   | .nodesUsingSyntaxOnly => "nodesUsingFromSyntaxOnly"
   | .nodesBlocked => "nodesBlocked"
   | .finalTablesBlocked => "finalTablesBlocked"
+  | .nodesBlockedBehind => "nodesBlockedBehindAssumedColumns"
   | .blockingSets => "blockingSets"
   | .present => "present"
   | .blocking => "blocking"
@@ -387,7 +400,7 @@ def Label.text : Label → String
   | .about => "about"
   | .counted => "counted"
   | .countedText =>
-    "overview: every table in exactly one count, by where it stands, as at the top of the diagnosis; withinRestingOnContract is a part of within: the tables that rest on an external contract of the project or on properties taken from the BigQuery documentation. tables, finalTables by classes: the classes of a table can be several, so a count there is that of one combination of classes. nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. nodesBlocked: of the nodes a final table is or depends on, and every node with a defect; an obstacle of a node on which no final table depends blocks none, and only the full diagnosis lists it. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output, except those in operationsWithoutTable. operationsWithoutTable: the operations whose statements make only external tables, models or indexes, by the first of these. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts of the project, by the number of different functions and models called under one in the closure. nodesUsingUnderExternalContract, underExternalContract: the function is used under an external contract of the project or, for VECTOR_SEARCH without one, under properties taken from the BigQuery documentation. finalTablesWithPremisesAbout: the final tables within the range for which something else has to be confirmed outside Flowtract, by what it is about; what holds for every table is not counted."
+    "overview: every table in exactly one count, by where it stands, as at the top of the diagnosis; withinRestingOnContract is a part of within: the tables that rest on an external contract of the project or on properties taken from the BigQuery documentation. tables, finalTables by classes: the classes of a table can be several, so a count there is that of one combination of classes. nodes: every node, tests and assertions among them. defectiveNodes: of the whole project, or of the one target with its closure. features: nodes without tests and assertions, whose SQL is not analysed; for a defect of the artifact, tests and assertions too. nodesBlocked: of the nodes a final table is or depends on, and every node with a defect; an obstacle of a node on which no final table depends blocks none, and only the full diagnosis lists it. An obstacle that only follows from others (comesFrom in the full diagnosis) is not counted in nodesBlocked, finalTablesBlocked and blockingSets where the node, or the table with its closure, has another obstacle: these counts can be smaller than the number of nodes that list it. A name that is given to several nodes counts once there. tables: every table and view, and every operation that declares an output, except those in operationsWithoutTable. operationsWithoutTable: the operations whose statements make only external tables, models or indexes, by the first of these. finalTables: the tables and views no other table or view reads, or the one target. obstaclesFrom: these tables by where their obstacles stand: in the node of the table alone, in the nodes above it alone, in both, or nowhere; every table counts once. externalInputs, withoutSchema: declared input tables (without the models and routines an external contract names), and those a query reads or a node declares as a dependency and no schema is known of. finalTablesRestOn: the final tables within the range whose result is not unconditional, by what it rests on; one table can count several times. finalTablesByNumberOfContracts: those of them that rest on external contracts of the project, by the number of different functions and models called under one in the closure. nodesUsingUnderExternalContract, underExternalContract: the function is used under an external contract of the project or, for VECTOR_SEARCH without one, under properties taken from the BigQuery documentation. finalTablesWithPremisesAbout: the final tables within the range for which something else has to be confirmed outside Flowtract, by what it is about; what holds for every table is not counted."
   | .overview => "overview"
   | .allTables => "allTables"
   | .restingOnContract => "withinRestingOnContract"
@@ -446,7 +459,7 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
     [(.feature, .text (.feature f))] ++ (if f.words.isSome then [(.inSql, .text (.inSql f))] else [])
   -- the class is that of an obstacle: a feature that stands in no way has none
   let cls (c : FeatureCount) : List (Label × Doc) :=
-    if 0 < c.blocked + c.finals then [(.class_, .text (.cls c.feature.cls))] else []
+    if 0 < c.blocked + c.finals + c.behind then [(.class_, .text (.cls c.feature.cls))] else []
   -- a feature an external contract gives the meaning of is told apart from a built-in one
   let contracted (c : FeatureCount) : List (Label × Doc) := if 0 < c.underContract then [(.usesContract, .flag true)] else []
   let mark (m : Mark) : List (Label × Doc) := [(.premise, .text (.mark m)), (.explanation, .text (.markText m))]
@@ -458,7 +471,7 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
   match form with
   | .presence =>
     .obj (head ++ [(.features, .arr (s.features.map fun c =>
-      .obj (feature c.feature ++ cls c ++ contracted c ++ [(.blocking, .flag (0 < c.blocked + c.finals))]))),
+      .obj (feature c.feature ++ cls c ++ contracted c ++ [(.blocking, .flag (0 < c.blocked + c.finals + c.behind))]))),
       (.restsOn, .arr (s.marks.map fun x => .obj (mark x.1))),
       (.tablePremises, .arr (s.premises.map fun x => .obj [(.about, .text (.topic x.1))]))])
   | .counts =>
@@ -481,7 +494,8 @@ def Summary.doc (s : Summary) (form : Cli.SummaryForm) : Doc :=
         (.contractCounts, .arr (s.byContracts.map fun x => .obj [(.contracts, .count x.1), (.finalTables, .count x.2)])),
         (.features, .arr (s.features.map fun c => .obj (feature c.feature ++ cls c ++
           [(.nodesUsing, .count c.using_), (.nodesUsingSyntaxOnly, .count c.syntaxOnly),
-            (.nodesUsingUnderContract, .count c.underContract), (.nodesBlocked, .count c.blocked), (.finalTablesBlocked, .count c.finals)]))),
+            (.nodesUsingUnderContract, .count c.underContract), (.nodesBlocked, .count c.blocked), (.finalTablesBlocked, .count c.finals),
+            (.nodesBlockedBehind, .count c.behind)]))),
         (.blockingSets, .arr (s.blockingSets.map fun x =>
           .obj [(.features, .arr (x.1.map fun f => .text (.feature f))), (.finalTables, .count x.2)]))])
 
@@ -777,7 +791,7 @@ theorem presence_countFree (s : Summary) : (s.doc .presence).countFree = true :=
     simp only [↓reduceIte, Bool.false_eq_true, List.cons_append, List.nil_append, Doc.countFree, Doc.fieldsFree, Bool.true_and,
       Bool.and_true, Bool.and_eq_true] <;>
     refine ⟨free _ (fun c => ?_) _, free _ (fun x => rfl) _, free _ (fun x => rfl) _⟩ <;>
-    cases hw : c.feature.words <;> by_cases hb : 0 < c.blocked + c.finals <;> by_cases hc : 0 < c.underContract <;> simp [hb, hc] <;> rfl
+    cases hw : c.feature.words <;> by_cases hb : 0 < c.blocked + c.finals + c.behind <;> by_cases hc : 0 < c.underContract <;> simp [hb, hc] <;> rfl
 
 /-- 題名: どれか 1 つの最終テーブルが外部契約などに頼っていれば、集計のどの形にも、そのことが必ず書かれる
 

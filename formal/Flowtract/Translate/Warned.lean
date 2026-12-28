@@ -60,7 +60,7 @@ theorem step_warned (h : step sha i = .done format toFile d) : ∃ rep, i.readin
         ∃ r ∈ rep.reading.extraction.content.nodes, w = Adapter.filterReader w.node r.name ∧ ∃ c, r.filterOn = some c ∧
           (w.node ≠ r.name → ∃ n ∈ d.nodes, n.name = w.node ∧ (n.source.pruned r.name (some c) = true ∨ n.source.onlyCopies r.name = true)) := by
   obtain ⟨f', -, -, hf', -, -, -, -, -, hcl, -⟩ := run_facts (step_done h)
-  obtain ⟨f, p, cl, hok, ⟨_, _, _, rfl⟩, hlen, -, -, -, -, hraw⟩ := run_assembled (step_done h)
+  obtain ⟨f, p, cl, hok, ⟨_, _, _, rfl⟩, hlen, -, -, -, -, hraw, -⟩ := run_assembled (step_done h)
   have hf := fixed_facts hok
   have er := Option.some.inj (hf'.report.symm.trans hf.report)
   have et := Option.some.inj (hf'.target.symm.trans (er ▸ hf.target))

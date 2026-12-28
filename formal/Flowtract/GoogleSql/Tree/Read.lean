@@ -53,6 +53,7 @@ inductive CallKind where
 * `claims` — 答えの中の呼び出しについて、契約が黙って述べることになる事と、計算のたびに変わりうる値の扱いを、外部で確認する前提の文にしたもの。読み取りには使わない。
 * `codes` — スクリプトが作る JavaScript の関数（ノード、名前、本体、引数と結果の型）についての契約の、答えの中での関数の名前と番号。無ければ「なし」。
 * `contracted` — この名前が指しうる関数に、契約が宣言されているか。
+* `declared` — スクリプトが作る、この名前とコードの JavaScript の関数について、合わない契約として何が宣言されているか。断る理由の文にだけ使う。
 * `varies` — 関数が、同じ引数に違う値を返しうるか。そのような項目のある結合は、項目を計算し直す形で読む（`Tree.AgainPass`）。無ければ、どの結合も書かれたとおりに読む。 -/
 structure Env where
   call : CallKind → String → Sig → List ReadRefusal
@@ -62,6 +63,7 @@ structure Env where
   claims : Msg → List String := fun _ => []
   codes : String → String → String → List Ty → Ty → Bool → Option (String × Int) := fun _ _ _ _ _ _ => none
   contracted : String → Bool := fun _ => false
+  declared : String → String → DeclaredCode := fun _ _ => .none
   varies : Option (Fn → Bool)
 
 /-! ## Small parts -/
