@@ -484,7 +484,7 @@ def KeysStand (S : Meaning → Tables) (T0 : String → List Stored) (gone : Lis
 variable {gone : List String}
 
 theorem check_seen : (s.keyCheck t k).isSome = true ↔ ∀ r, k.refers = some r → (s.columns? r.1).isSome = true := by
-  unfold Scope.keyCheck
+  unfold Scope.keyCheck Scope.checkOf
   cases k.refers with
   | none => simp
   | some r => simp
@@ -667,19 +667,32 @@ theorem asks_hold (ht : Steady S T0 t.name) (hr' : ∀ r, k.refers = some r → 
               exact content_read (hr' r (Option.mem_toList.1 hr)) h') h
         · exact ih (fun x hx => hM x (List.mem_cons_of_mem _ hx)) (fun x hx => hq x (List.mem_cons_of_mem _ hx)) h2 hx
 
-theorem keyCheck_assert {ask : Command} (h : s.keyCheck t k = some ask) : ∃ q, ask = .assert q := by
-  unfold Scope.keyCheck at h
+theorem checkOf_assert {n : String} {cols : List (String × Option Ty)} {ask : Command} (h : s.checkOf n cols k = some ask) : ∃ q, ask = .assert q := by
+  unfold Scope.checkOf at h
   split at h
   · cases h; exact ⟨_, rfl⟩
   · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h; exact ⟨_, rfl⟩
 
-/-- 題名: 最初の文の前の確認を通れば、実行の前に在ったどのキーも、行が守っている。ただし、パイプラインが変えたテーブルを指さないキーは、実行の前の行が守っていたとする
+theorem keyCheck_assert {ask : Command} (h : s.keyCheck t k = some ask) : ∃ q, ask = .assert q := checkOf_assert h
 
-パイプラインが変えたテーブルを指すキーについては、何も仮定しない。
+theorem firstChecks_assert {others : List String} {read : List (String × TableKey)} : ∀ c ∈ s.firstChecks others read, ∃ q, c = .assert q := by
+  intro c hc
+  rcases List.mem_append.1 hc with hc | hc
+  · obtain ⟨t, -, hc⟩ := List.mem_flatMap.1 hc
+    obtain ⟨k, -, hc⟩ := List.mem_filterMap.1 hc
+    exact keyCheck_assert (Option.ite_none_right_eq_some.1 hc).2
+  · obtain ⟨x, -, hc⟩ := List.mem_filterMap.1 hc
+    obtain ⟨cols, -, hc⟩ := Option.bind_eq_some_iff.1 hc
+    exact checkOf_assert hc
+
+/-- 題名: 最初の文の前の確認を通れば、実行の前に在ったどのキーも、行が守っている。ほかの要素が書かないテーブルの主キーだけは、実行の前の行が守っていたとする
+
+外部キーについては、何も仮定しない。
 
 変数:
 * `s` — 最初の文の前に見えるもの
-* `changed` — パイプラインが変えたテーブルと、行が期限で消えうる、自分のテーブル
+* `others` — プロジェクトのほかの要素も書くテーブル
+* `read` — 文が読むだけのテーブルの、確かめる外部キー
 * `xs` — 最初の文の前の確認と、そこで使う関数の意味
 * `S` — スクリプトの前のテーブルの内容
 * `T0` — その行
@@ -687,29 +700,23 @@ theorem keyCheck_assert {ask : Command} (h : s.keyCheck t k = some ask) : ∃ q,
 * `E` — テーブルが在るかどうか
 * `st` — 確認の前の状態
 * `st'` — 確認の後の状態 -/
-theorem first_keys {changed : List String} {xs : List (Meaning × Command)} (hx : xs.map (·.2) = s.firstChecks changed) (hM : ∀ x ∈ xs, CheckMeant x.1)
-    (hb : ∀ t ∈ s.tables, ∀ k ∈ keysOf s.known true t.name [] [] s.keys, k.refers.any (changed.contains ·.1) = false → KeepsKey T0 s t k st)
+theorem first_keys {others : List String} {read : List (String × TableKey)} {xs : List (Meaning × Command)} (hx : xs.map (·.2) = s.firstChecks others read) (hM : ∀ x ∈ xs, CheckMeant x.1)
+    (hb : ∀ t ∈ s.tables, ∀ k ∈ keysOf s.known true t.name [] [] s.keys, k.refers = none → t.name ∉ others → KeepsKey T0 s t k st)
     (hr : Script.Ev E S st xs (st', none)) : KeysStand S T0 gone s st' := by
-  have quiet : ∀ x ∈ xs, ∃ q, x.2 = .assert q := fun x hx' => by
-    have := List.mem_map_of_mem (f := (·.2)) hx'
-    rw [hx] at this
-    obtain ⟨t, _, h⟩ := List.mem_flatMap.1 this
-    obtain ⟨k, _, h⟩ := List.mem_filterMap.1 h
-    split at h
-    · exact keyCheck_assert h
-    · cases h
+  have quiet : ∀ x ∈ xs, ∃ q, x.2 = .assert q := fun x hx' => firstChecks_assert x.2 (hx ▸ List.mem_map_of_mem (f := (·.2)) hx')
   intro t ht k hk _ hq st1 st3
   cases asks_quiet quiet hr
-  by_cases hc : k.refers.any (changed.contains ·.1) = true
+  by_cases hc : (k.refers.isSome || others.contains t.name) = true
   · obtain ⟨ask, ha⟩ := Option.isSome_iff_exists.1 hq
     refine asks_hold st1 (fun r e => (st3 r e).2.1) ha hM quiet hr ?_
     rw [hx]
-    exact List.mem_flatMap.2 ⟨t, ht, List.mem_filterMap.2 ⟨k, List.mem_eraseDups.2 hk, by rw [hc]; exact ha⟩⟩
-  · exact hb t ht k hk (Bool.eq_false_iff.2 hc)
+    exact List.mem_append_left _ (List.mem_flatMap.2 ⟨t, ht, List.mem_filterMap.2 ⟨k, List.mem_eraseDups.2 hk, by rw [hc]; exact ha⟩⟩)
+  · simp only [Bool.or_eq_true, not_or, Bool.not_eq_true, Option.isSome_eq_false_iff, Option.isNone_iff_eq_none, List.contains_eq_mem, decide_eq_false_iff_not] at hc
+    exact hb t ht k hk hc.1 hc.2
 
 /-- 題名: 最後の文の後の確認を通れば、プロジェクトのほかの要素が、残るテーブルに宣言するキーも、行が守っている
 
-キーの列がテーブルに無いものと、指すテーブルの列が見えないものは除く。どちらも、外で確かめる前提として挙げる（`Translate.keyPremises`）。
+キーの列がテーブルに無いもの（宣言する文が失敗するので、在りえない）と、指すテーブルの列が見えないもの（変換が断る。`Translate.checkScopes`）は除く。
 
 変数:
 * `s` — 最後の文の後に見えるもの

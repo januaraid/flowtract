@@ -597,24 +597,23 @@ def KeyKept (k : TableKey) (cols : List (String × Option Ty)) (rows : List Stor
     | none => KeyStands ks rows
     | some (p, cs) => ∃ pcols prows ps, other p pcols prows ∧ keyPlaces pcols cs = some ps ∧ RefStands ks ps rows prows
 
-/-- 題名: 宣言されたキーについて置く確認が通るなら、そのときのテーブルの行は、そのキーを守る
-
-意味: 確認は、文の後に見えるものから作る。キーの列が比べられないときの確認は、行が無いことを求める。
+/-- 題名: 名前と列から作った確認が通るなら、そのときのテーブルの行は、キーを守る
 
 変数:
 * `M` — 関数の意味
 * `T` — 確認が読むテーブルの内容
 * `s` — 確認を置く所で見えるもの
-* `t` — キーのあるテーブル
-* `k` — 宣言されたキー
+* `n` — キーのあるテーブルの名前
+* `cols` — その列
+* `k` — キー
 * `c` — 置く確認
-* `at_` — テーブルの名前と、その行
+* `content` — テーブルの名前から、その行を求めるもの
 * `rs` — 文が書くもの -/
-theorem declared_key_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {s : Scope} {t : ScopeTable} {k : TableKey} {c : Command} (hc : s.keyCheck t k = some c)
-    {content : String → List Stored} (hT : ∀ n ∈ t.name :: k.refers.toList.map (·.1), ∀ rows, T n (.ok rows) → rows = content n) {rs} (h : Command.Ev M T c (.ok rs)) :
-    KeyKept k (t.cols.map fun c => (c.1, some c.2)) (content t.name) fun p pcols prows => s.columns? p = some pcols ∧ prows = content p := by
+theorem check_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {s : Scope} {n : String} {cols : List (String × Option Ty)} {k : TableKey} {c : Command} (hc : s.checkOf n cols k = some c)
+    {content : String → List Stored} (hT : ∀ m ∈ n :: k.refers.toList.map (·.1), ∀ rows, T m (.ok rows) → rows = content m) {rs} (h : Command.Ev M T c (.ok rs)) :
+    KeyKept k cols (content n) fun p pcols prows => s.columns? p = some pcols ∧ prows = content p := by
   unfold KeyKept
-  unfold Scope.keyCheck at hc
+  unfold Scope.checkOf at hc
   split at hc
   · rename_i hr
     rw [hr]
@@ -635,6 +634,24 @@ theorem declared_key_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {s : S
       obtain ⟨ks, h1, h2⟩ := Option.bind_eq_some_iff.1 hq
       obtain ⟨ps, h2, h3⟩ := Option.bind_eq_some_iff.1 h2
       exact .inr ⟨ks, h1, pcols, _, ps, ⟨hp, rfl⟩, h2, reference_asked hM h3 (hT _ List.mem_cons_self) (hT _ (by simp [hr])) h⟩
+
+/-- 題名: 宣言されたキーについて置く確認が通るなら、そのときのテーブルの行は、そのキーを守る
+
+意味: 確認は、文の後に見えるものから作る。キーの列が比べられないときの確認は、行が無いことを求める。
+
+変数:
+* `M` — 関数の意味
+* `T` — 確認が読むテーブルの内容
+* `s` — 確認を置く所で見えるもの
+* `t` — キーのあるテーブル
+* `k` — 宣言されたキー
+* `c` — 置く確認
+* `at_` — テーブルの名前と、その行
+* `rs` — 文が書くもの -/
+theorem declared_key_asked {M : Meaning} (hM : CheckMeant M) {T : Tables} {s : Scope} {t : ScopeTable} {k : TableKey} {c : Command} (hc : s.keyCheck t k = some c)
+    {content : String → List Stored} (hT : ∀ n ∈ t.name :: k.refers.toList.map (·.1), ∀ rows, T n (.ok rows) → rows = content n) {rs} (h : Command.Ev M T c (.ok rs)) :
+    KeyKept k (t.cols.map fun c => (c.1, some c.2)) (content t.name) fun p pcols prows => s.columns? p = some pcols ∧ prows = content p :=
+  check_asked hM hc hT h
 
 /-! ## Equal and the same -/
 

@@ -496,56 +496,33 @@ theorem linkFunctions_beside {nodes : List RawNode} (h : ∀ n ∈ nodes, n.besi
     have := h n0 h0
     split <;> split <;> exact this
 
-/-- 意味: `n` の知るキーの指すテーブルのうち、`n` が待つと宣言されていて、`nodes` のどれか（ビューの前後の文だけのノードは除く）が作るものが、どれも `refilled` にあること。 -/
-def RawNode.Refills (nodes : List RawNode) (n : RawNode) : Prop :=
-  ∀ k ∈ n.known, ∀ p cs, k.2.refers = some (p, cs) → p ∈ n.declaredDeps → (∃ m ∈ nodes, m.sentFor = none ∧ m.name = p) → p ∈ n.refilled
+/-- 意味: `n` が書くテーブルのうち、宣言されたキーがあって `rewritten` に無いものの名前は、`n` を読み取った要素（`RawNode.origin`）のほかの、どの要素の SQL の文字列 `writers` でも、読まれるだけの所にしか無いこと（`Writer.writes`）。 -/
+def RawNode.Watched (writers : List Writer) (n : RawNode) : Prop :=
+  ∀ w k, (w, k) ∈ n.known → (w = n.name ∨ w ∈ n.beside) → w ∉ n.rewritten → ∀ x ∈ writers, x.name ≠ n.origin → x.writes w = false
 
-theorem besideNodes_name {files sources : List String} {writers : List Writer} {nodes : List RawNode} {n : RawNode} (hn : n ∈ besideNodes files sources writers nodes) (hs : n.sentFor = none) :
-    ∃ m ∈ nodes, m.name = n.name := by
-  unfold besideNodes at hn
-  dsimp only at hn
-  split at hn
-  · exact ⟨n, hn, rfl⟩
-  · obtain ⟨x, hx, hn⟩ := List.mem_flatMap.1 hn
-    obtain ⟨n0, h0, rfl⟩ := List.mem_map.1 hx
-    rcases apart_cases hn with rfl | h1 | h1
-    · exact ⟨n0, h0, rfl⟩
-    · rw [h1.2.1] at hs; cases hs
-    · exact ⟨n0, h0, h1.2.2.1.symm⟩
-
-theorem linked_refills (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) : n.Refills r.linked.extraction.content.nodes := by
+theorem linked_watched (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) : n.Watched r.linked.writers := by
   obtain ⟨n1, -, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
-  rintro k hk p cs hr hd ⟨m, hm, hs, rfl⟩
-  obtain ⟨m1, h1, rfl⟩ := List.mem_map.1 (show m ∈ r.linkedNodes from hm)
-  obtain ⟨m2, h2, e2⟩ := besideNodes_name h1 hs
-  have h3 := List.mem_map_of_mem (f := fun n : RawNode => (n.name, n.kind, n.aliases, n.declaredDeps, n.compiledSql, n.incremental)) h2
-  rw [linkFunctions_same] at h3
-  obtain ⟨m3, h3, e3⟩ := List.mem_map.1 h3
-  have e : m3.name = m1.name := (congrArg Prod.fst e3).trans e2
-  refine List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_filterMap.2 ⟨k, hk, by rw [hr]; rfl⟩), Bool.and_eq_true_iff.2 ⟨?_, List.any_eq_true.2 ⟨m3, h3, beq_iff_eq.2 e⟩⟩⟩
-  rcases List.mem_append.1 (List.mem_eraseDups.1 hd) with h | h
-  · exact List.contains_iff_mem.2 h
-  · unfold RawNode.refersOutside at h
-    split at h
-    · cases h
-    · have h4 := (Bool.and_eq_true_iff.1 (List.mem_filter.1 h).2).2
-      rw [Bool.not_eq_true', List.any_eq_false] at h4
-      exact absurd (beq_iff_eq.2 (congrArg String.toLower e)) (h4 m3 h3)
+  intro w k hk hw hs x hx hne
+  refine Bool.eq_false_iff.2 fun hc => hs (List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_map.2 ⟨_, hk, rfl⟩), Bool.and_eq_true_iff.2 ⟨?_, List.any_eq_true.2 ⟨x, hx, ?_⟩⟩⟩)
+  · rcases hw with rfl | hw
+    · rw [Bool.or_eq_true]; exact .inl (beq_self_eq_true _)
+    · rw [Bool.or_eq_true]; exact .inr (List.contains_iff_mem.2 hw)
+  · rw [Bool.and_eq_true]; exact ⟨bne_iff_ne.2 hne, hc⟩
 
-/-- 題名: 読み取ったどのノードでも、知っているキーの指すテーブルを、プロジェクトのほかのノードが作り、それを待つと宣言されていれば、最初の文の前に確かめる相手に入っている
+/-- 題名: 読み取ったどのノードでも、キーのある書くテーブルを、プロジェクトのほかの要素も書くかどうかは、成果物のすべての要素の SQL の文字列を調べたとおりである
 
-述べていないこと: 知っているキーが、プロジェクトの宣言するキーのすべてであること（`declaredKeys`）。
+述べていないこと: 知っているキーが、プロジェクトの宣言するキーのすべてであること（`declaredKeys`）。文字列から見つけられない書き込みが無いこと。
 
 変数:
 * `i` — シェルが渡した成果物
 * `wi`、`wf` — 増分更新と全件更新のコンパイル結果を求めるかどうか
 * `r` — 読み取り
 * `n` — そのノード -/
-theorem refilled_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : n.Refills r.extraction.content.nodes := by
+theorem watched_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : n.Watched r.writers := by
   unfold recognise at h
   dsimp only at h
   repeat' split at h
-  all_goals first | (cases h; done) | (cases h; exact linked_refills _ hn)
+  all_goals first | (cases h; done) | (cases h; exact linked_watched _ hn)
 
 /-- 題名: 読み取ったどのノードでも、前後の文が書くほかのテーブルを、プロジェクトのほかにだれが書くかは、成果物のすべての要素の SQL の文字列を調べたとおりに書かれている
 

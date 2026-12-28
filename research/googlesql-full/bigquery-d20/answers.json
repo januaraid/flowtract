@@ -569,5 +569,33 @@
     "answer": "accepted"
    }
   }
+ },
+ "lost": {
+  "about": "invented tables: parent p(id, day), partitioned by day, PRIMARY KEY (id); child c(pid), FOREIGN KEY to p(id), one row whose value was in p; then the row of p went away",
+  "L1": {
+   "tries": "partition expiration: SELECT COUNT(*) FROM p",
+   "runs": 1,
+   "answer": "0"
+  },
+  "L2": {
+   "tries": "partition expiration: SELECT c.pid FROM c JOIN p q ON c.pid = q.id",
+   "runs": 1,
+   "answer": "1"
+  },
+  "L3": {
+   "tries": "partition expiration: the result of L2 written into a temporary table",
+   "runs": 1,
+   "answer": "1"
+  },
+  "L4": {
+   "tries": "partition expiration: L2 with q.day in the output",
+   "runs": 1,
+   "answer": "no row"
+  },
+  "L5": {
+   "tries": "DELETE in place of the expiration: L1 and L2",
+   "runs": 1,
+   "answer": "0 and 1"
+  }
  }
 }

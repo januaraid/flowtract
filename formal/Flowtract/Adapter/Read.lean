@@ -169,8 +169,10 @@ def Reading.linkedNodes (r : Reading) : List RawNode :=
   let procs := knownProcedures names made r.writers
   let unread := (r.writers.flatMap fun w => w.keysUnread names made procs).eraseDups
   let keys := (byEntry.map (·.2)).eraseDups
-  (besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)).map fun m =>
-    let n := m.withKeys byEntry unread keys r.extraction.content.nodes
+  let ns := besideNodes (r.fileTables.map (·.name)) r.extraction.content.sources r.writers (linkFunctions r.extraction.content.nodes)
+  let beside := ns.flatMap (·.beside)
+  ns.map fun m =>
+    let n := m.withKeys byEntry unread r.writers beside keys r.extraction.content.nodes
     n.withReasons (pointerReasons r.pointers (r.fileTables.map (·.name)) n ++ (unsureReasons ws n ++ quotedReasons n))
 
 /-- 意味: 読み取ったもののノードのそれぞれに、呼ぶ関数を定義する操作の SQL を加え（`linkFunctions`）、待つと宣言されていないノードが作る関数についての

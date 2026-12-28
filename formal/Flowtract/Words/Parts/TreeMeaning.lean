@@ -162,7 +162,7 @@ reading_phrase tgDeliveredEv {U : Type} (d : Translate.Delivered) (cs : List Tra
 
 reading_phrase tgRequestLimit : "1 回の変換が解析器に求める答えの数の上限" note "100 万。" := Translate.requestLimit
 reading_phrase tgQueryOnly (n : Adapter.RawNode) : "{n}の実行が、クエリの結果を作ることだけからなるかどうか"
-  note "増分更新でなく、前後に実行する SQL も、強制される列の契約も、ほかの要素がそのテーブルに宣言するキーも無いこと。" := Translate.queryOnly n
+  note "増分更新でなく、前後に実行する SQL も、強制される列の契約も、ほかの要素がそのテーブルに宣言するキーも、最初に確かめるキー（読むだけのテーブルの、パイプラインの作るテーブルを指す外部キー）も無いこと。" := Translate.queryOnly n
 
 /-! ## Reading the statements of a script (`Translate.Scripts`) -/
 

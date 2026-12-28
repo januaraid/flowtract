@@ -137,9 +137,9 @@ theorem late_seen {n : Adapter.RawNode} {s : Scope} (h : keyUnseen? n s = none) 
 def KeysBetween (t : Desk) (before : Scope) (texts : List String) : Prop := ∃ cs s, Jobs t 0 before texts cs s ∧ s.given = [] ∧ KeepsKeys before cs s ∧ (∀ u ∈ s.tables, ∀ k ∈ GoogleSql.Tree.keysOf s.known true u.name [] [] s.keys, (s.keyCheck u k).isSome = true) ∧
   ∀ z, JobIn t 0 before texts z → ∃ a b, cs = a ++ (z.does.1 ++ b) ∧ KeepsKeys before a z.before ∧ KeepsKeys before (a ++ z.does.1) z.does.2
 
-/-- 題名: 渡された変換のどのスクリプトでも、文と文の間のどこでも、在ると分かっているどのキーも、行が守っている。最初の文の前に在ったキーは、そのとき守られていたとする
+/-- 題名: 渡された変換のどのスクリプトでも、最初の文の前に在ったキーを行が守っていたなら、文と文の間のどこでも、在ると分かっているどのキーも、行が守っている。期限で行が消えることは除く
 
-最初の文の前のことは `Tree.first_keys` が、ほかの要素が宣言するキーのことは `Tree.last_keys` が述べる。除くキーは `Tree.KeysStand` に挙げてある。
+最初の文の前のことは `step_keys_first` が、ほかの要素が宣言するキーのことは `Tree.last_keys` が述べる。除くキーは `Tree.KeysStand` に挙げてある。
 
 述べていないこと: 期限で行が消えることを書き加えた後の文の並びのこと（行が消えても守られるのは、指すテーブルの行が消えないキーである。`Tree.keys_lost`）。複製の上で行う文（`Tree.onCopies`）のこと。
 

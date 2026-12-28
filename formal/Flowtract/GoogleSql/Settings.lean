@@ -74,11 +74,10 @@ def TableKey.shown (k : TableKey) : String :=
   | none => "the primary key (" ++ ", ".intercalate k.columns ++ ")"
   | some (p, ps) => "the foreign key (" ++ ", ".intercalate k.columns ++ ") to " ++ p ++ " (" ++ ", ".intercalate ps ++ ")"
 
-/-- 意味: 実行の前の行を持ち越すテーブル `t` に、どれかの文がキーを宣言するとき、その行についての、外部で確認する前提の文。`outside` は、`t` の外部キーの指すテーブルのうち、パイプラインの作らないもの。 -/
-def earlierText (t : String) (outside : List String) : String :=
-  "The table " ++ t ++ " can have rows from before the run, and a statement or a contract of the project declares a key on it. Flowtract checks the key after the statements of this run that add rows to it or change them, over all rows of the table, a foreign key also before the first statement where another node has changed the table it refers to or where that table is one the node writes and loses rows by age or is written by another entry of the project too, and does not take it that the earlier rows satisfy it: what a proof needs of them is an assumption that the specification states. \
-      Confirm outside that the rows the table has before the run were left by runs of these statements, with these keys declared, and that nothing else wrote it; this is about rows from before the key was declared too. Otherwise a statement that reads the table before the first check may find other rows than Flowtract computes, because BigQuery may rely on the key." ++
-    if outside.isEmpty then "" else " A foreign key of the table refers to " ++ ", ".intercalate outside ++ ", which no node of the pipeline makes. Confirm outside too that no row that the earlier rows refer to was removed or changed there since they were written, so that the values of the key still occur there when the run begins."
+/-- 意味: 実行の前の行を持ち越すテーブル `t` に、どれかの文がキーを宣言するとき、その行についての、外部で確認する前提の文。 -/
+def earlierText (t : String) : String :=
+  "The table " ++ t ++ " can have rows from before the run, and a statement or a contract of the project declares a key on it. Flowtract checks the key after the statements of this run that add rows to it or change them, over all rows of the table, a foreign key also before the first statement, a primary key before it where another entry of the project writes the table too, and does not take it that the earlier rows satisfy it: what a proof needs of them is an assumption that the specification states. \
+      Confirm outside that the rows the table has before the run were left by runs of these statements, with these keys declared, and that nothing else wrote it; this is about rows from before the key was declared too. Otherwise a statement that reads the table before the first check may find other rows than Flowtract computes, because BigQuery may rely on the key."
 
 /-- BigQuery was seen (2026-12-26) to have no foreign key any more after CREATE OR REPLACE TABLE or DROP TABLE of the table it refers to, and after DROP PRIMARY KEY there, also where the
 key was declared again. The documentation says only that a foreign key refers to a primary key.

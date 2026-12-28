@@ -447,7 +447,7 @@ structure Scope where
   given : List String := []
   wrote : List String := []
   seen : List (String × List (String × Option Ty)) := []
-  owed : List (List String × KeyFact) := []
+  owed : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType))) := []
   known : List (String × TableKey) := []
   visits : List (String × Command) := []
 
@@ -555,12 +555,12 @@ def ScopeTable.thereNotes (t : ScopeTable) : List String :=
 
 * `writes` — 文が書いてよい、前からあるテーブル
 * `seen` — 宣言された依存先のテーブルと、その列の名前と型。値の意味を持たない型なら、型は「なし」
-* `owed` — ツールが対象を作る文に、設定から書く外部キー。キーの列と、指す先（`KeyFact.refers`）
+* `owed` — ツールが対象を作る文に、設定から書く外部キー。キーの列と、指すテーブル、その列の番号、キーの列の型、指すテーブルの列（`KeyFact.refers`）
 * `known` — 最初の文の前から在るかもしれないキーと、そのテーブル。プロジェクトのどれかの文か契約が宣言するもの -/
 structure Surroundings where
   writes : List ScopeTable := []
   seen : List (String × List (String × Option Ty)) := []
-  owed : List (List String × KeyFact) := []
+  owed : List (List String × String × List Int × List (Option Core.SqlType) × Option (List (String × Option Core.SqlType))) := []
   known : List (String × TableKey) := []
 
 /-- 意味: 最初の文の前に見えるもの。`existing` は、対象のテーブルが既にあるときの、そのテーブルについて分かっていること。`others` は、対象のほかのテーブルについて分かっていること。そのうち、文が
@@ -2927,7 +2927,7 @@ def Scope.madeKeys (s : Scope) (c : RawTable) : List (String × KeyFact) :=
   if s.given.contains name then (name, .unsure) :: s.keys
   else if keep && (s.table? name).isSome then s.keys ++ (if (s.table? name).any (·.made) then [] else (name, .unsure) :: written)
   else if keep && !s.lacks name then (name, .unsure) :: written ++ s.keys
-  else (if name = s.target then s.owed.flatMap fun k => [(name, k.2), (name, .key (some "") (some k.1))] else []) ++ written ++
+  else (if name = s.target then s.owed.flatMap fun k => [(name, .refers k.2.1 k.2.2.1 k.2.2.2.1 k.2.2.2.2), (name, .key (some "") (some k.1))] else []) ++ written ++
     (name, if c.2.1.1.isNone && c.2.1.2.isNone && (c.1.2.2.2.2.2.1.bind (·.1)).isNone then .fresh else (c.source?.map KeyFact.took).getD .unsure) :: s.keys
 
 /-- An expiry of partitions is accepted for a table that the script made; of another table it is not known here who reads it, and from when on.
@@ -3843,21 +3843,26 @@ def keyPlaces (cols : List (String × Option Ty)) (ks : List String) : Option (L
 statement of the script, and for others who read the table meanwhile. So it is asked after the statements that add or change rows, not only where a later statement reads the table.
 Where a column of the key cannot be compared the check asks more, never less: no row at all.
 
-意味: いま見えるテーブル `t` のどの行も、キー `k` を破らないことを確かめる ASSERT。キーの列がテーブルに見つからないか、比べられなければ、行が 1 つも無いことを確かめる。外部キーの指すテーブルが見えなければ「なし」。 -/
-def Scope.keyCheck (s : Scope) (t : ScopeTable) (k : TableKey) : Option Command :=
-  let cols := t.cols.map fun c => (c.1, some c.2)
+意味: 名前が `n`、列が `cols` のテーブルのどの行も、キー `k` を破らないことを確かめる ASSERT。型の無い列は、値の意味を持たない。キーの列がテーブルに見つからないか、比べられなければ、行が 1 つも無いことを確かめる。外部キーの指すテーブルが見えなければ「なし」。 -/
+def Scope.checkOf (s : Scope) (n : String) (cols : List (String × Option Ty)) (k : TableKey) : Option Command :=
   match k.refers with
-  | none => some (noneBreaks (((keyPlaces cols k.columns).bind (keyBreaks t.name cols)).getD (anyRow t.name cols)))
+  | none => some (noneBreaks (((keyPlaces cols k.columns).bind (keyBreaks n cols)).getD (anyRow n cols)))
   | some (p, ps) => (s.columns? p).map fun pcols =>
-    noneBreaks (((keyPlaces cols k.columns).bind fun ks => (keyPlaces pcols ps).bind (refBreaks t.name cols ks p pcols)).getD (anyRow t.name cols))
+    noneBreaks (((keyPlaces cols k.columns).bind fun ks => (keyPlaces pcols ps).bind (refBreaks n cols ks p pcols)).getD (anyRow n cols))
 
-/-- **Before the first statement.** Another node of the closure may have changed the table a foreign key refers to, for example removed a row, since the rows with the key were written. What the pipeline
-makes itself is an obligation, so the key is asked before a statement of this node reads the two tables. No node reads them in between: one that reads the table with the key waits for this node.
+/-- 意味: いま見えるテーブル `t` のどの行も、キー `k` を破らないことを確かめる ASSERT（`Scope.checkOf`）。 -/
+def Scope.keyCheck (s : Scope) (t : ScopeTable) (k : TableKey) : Option Command := s.checkOf t.name (t.cols.map fun c => (c.1, some c.2)) k
 
-意味: 最初の文の前に在るテーブルの、在るかもしれない外部キーのうち、指すテーブルが `changed` にあるものを、行が守ることを確かめる ASSERT。 -/
-def Scope.firstChecks (s : Scope) (changed : List String) : List Command :=
-  s.tables.flatMap fun t => (keysOf s.known true t.name [] [] s.keys).eraseDups.filterMap fun k =>
-    if k.refers.any (changed.contains ·.1) then s.keyCheck t k else none
+/-- **Before the first statement.** What the last statement of the last run left was checked, and since then anything may have happened to the table a foreign key refers to: rows go away by age, another node or another
+entry of the project changes it, somebody outside does. **A key is asked before a statement of this node reads its table, unless a listed premise covers it that the project itself does not contradict.** So every foreign key
+is asked. A primary key is broken by no row that goes away; that nobody else wrote its table is the listed premise (`GoogleSql.earlierText`), which the project contradicts where another entry of it writes the table:
+there it is asked too.
+
+意味: 最初の文の前に確かめる ASSERT。前から在るテーブルの、在るかもしれない外部キーのどれもと、`others`（プロジェクトのほかの要素も書くテーブル）の主キーを、行が守ること。`read` は、文が読むだけのテーブルとその外部キーで、同じように確かめるもの。 -/
+def Scope.firstChecks (s : Scope) (others : List String) (read : List (String × TableKey)) : List Command :=
+  (s.tables.flatMap fun t => (keysOf s.known true t.name [] [] s.keys).eraseDups.filterMap fun k =>
+    if k.refers.isSome || others.contains t.name then s.keyCheck t k else none) ++
+  read.eraseDups.filterMap fun x => (s.columns? x.1).bind fun cols => s.checkOf x.1 cols x.2
 
 /-- 意味: 文が変えるテーブル `u` が、列が `cols` のテーブルの全部の列を持ち、どの列の値にも意味があり、名前が `ks` の列の値が、書き込んでも変わらない型であること。 -/
 def Target.holdsKey (u : Target) (cols : List (String × Option Ty)) (ks : List String) : Bool :=
@@ -4349,6 +4354,16 @@ def Command.mentions : Command → List String
   | .create _ _ _ q | .set _ q | .assert q | .query _ q => q.scan.mentions
   | .gated _ c => c.mentions
   | .empty .. | .drop .. => []
+
+/-- 意味: 文 `c` が、テーブル `n` の行を読まないこと。`n` への INSERT と TRUNCATE は、書くだけである。UPDATE、DELETE、MERGE は、`n` の行を読む。過去の版を読むことも、読むことに数える。Flowtract が置いた、キーの確認（`noneBreaks`）は数えない。 -/
+def Command.leavesUnread (n : String) : Command → Bool
+  | .dml t d => (t.name != n || match d with
+      | .insert _ | .truncate => true
+      | _ => false) && d.mentions.all (current · != n)
+  | .assert q => q.output.map (·.1) == [keyColumn] || q.scan.mentions.all (current · != n)
+  | .create _ _ _ q | .set _ q | .query _ q => q.scan.mentions.all (current · != n)
+  | .gated _ c => c.leavesUnread n
+  | .empty .. | .drop .. => true
 
 /-- 意味: 文が、名前 `n` のテーブルを読むか変えるどのところでも、`n` が列 `key` で分割されているときの絞り込みの要求を、満たすと分かること。`key` が無ければ、条件が要らないと分かること。
 `COPY` と `CLONE` の元の読み取りには、条件が要らない。`vs` は、`Dml.filters` のもの。 -/

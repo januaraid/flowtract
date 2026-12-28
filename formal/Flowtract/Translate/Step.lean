@@ -1046,23 +1046,19 @@ def aroundTables (n : RawNode) (tables : List Schema.Table) : GoogleSql.Tree.Sur
     let cols := (seenColumns t).2
     (k.refers.mapM fun c => cols.findIdx? fun x => GoogleSql.Tree.sameColumn x.1 c).map fun places =>
       let types := cols.map fun c => (c.1, c.2.bind (·.sql?))
-      (k.columns, .refers k.to (places.map Int.ofNat) (places.map fun i => (types[i]?).bind (·.2)) (some types))
+      (k.columns, k.to, places.map Int.ofNat, places.map fun i => (types[i]?).bind (·.2), some types)
   known := n.knownFirst
 where
   seenColumns (t : Schema.Table) : String × List (String × Option GoogleSql.Tree.Ty) := (t.table, t.columns.map fun c => (c.name, (columnType? c).map GoogleSql.Tree.plainTy))
 
-/-- 意味: スクリプトの前に分かっていること。`names` は、依存先の名前と、文が書いてよい、前からあるテーブルの名前。`there` は、文が、対象のほかのテーブルについて見るもの。`changed` は、外部キーが指すテーブルのうち、前の実行の後に行が変わりうるもの。ほかのノードが作るか変えたものと、`changedBeside` のものである。 -/
+/-- 意味: スクリプトの前に分かっていること。`names` は、依存先の名前と、文が書いてよい、前からあるテーブルの名前。`there` は、文が、対象のほかのテーブルについて見るもの。 -/
 structure Start where
   names : GoogleSql.Tree.Names
   there : GoogleSql.Tree.Surroundings := {}
-  changed : List String := []
 
-/-- Between two runs the table of the node itself can lose rows by age, so that a foreign key to it, on another table that the statements write, holds no more although every statement of the last run
-was followed by a check.
-
-意味: 最初の文の前に確かめる外部キー。`existing` は、最初の文の前に在ると分かっている、ノード `n` のテーブル。行が変わりうるテーブル（`Start.changed`）を指すものと、期限で行が消えるなら、`n` のテーブルを指すもの。これで足りることは、`step_keys_first` が述べる。 -/
+/-- 意味: 最初の文の前に確かめるキー（`GoogleSql.Tree.Scope.firstChecks`）。`existing` は、最初の文の前に在ると分かっている、ノード `n` のテーブル。これで足りることは、`step_keys_first` が述べる。 -/
 def Start.first (start : Start) (n : RawNode) (existing : Option GoogleSql.Tree.ScopeTable) : List GoogleSql.Tree.Command :=
-  (GoogleSql.Tree.Scope.start n.name existing start.there).firstChecks (start.changed ++ if n.expires.loses then [n.name] else [])
+  (GoogleSql.Tree.Scope.start n.name existing start.there).firstChecks n.rewritten n.readKeys
 
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
 def tableScript (n : RawNode) (start : Start) (texts : List String) : Script :=
@@ -1095,15 +1091,9 @@ def besideNames (there : List GoogleSql.Tree.ScopeTable) (s : GoogleSql.Tree.Nam
   { s with cur := there.map (fun t => (t.name, t.name)) ++ s.cur, has := there.map (fun t => (t.name, true)) ++ s.has
            types := there.map (fun t => (t.name, t.cols.filterMap (·.2.sql?))) ++ s.types, used := there.map (·.name) ++ s.used }
 
-/-- No node of the project makes such a table, and yet its rows change between two runs: they go away by age, or another entry writes them.
-
-意味: `n` の文が書くほかのテーブルのうち、期限で行が消えうるか、プロジェクトのほかの要素も書くもの。 -/
-def changedBeside (n : RawNode) (tables : List Schema.Table) : List String :=
-  (tables.filter fun t => n.beside.contains t.table && (t.expires.loses || n.shared.contains t.table)).map (·.table)
-
 /-- 意味: ノード `n` のスクリプトの前に分かっていること。`moved` は、更新した後の内容を読むノード、`tables` は、宣言された依存先。 -/
 def startOf (n : RawNode) (moved : List String) (tables : List Schema.Table) : Start :=
-  ⟨besideNames (besideTables n tables) (startNames moved (tables.map (·.table))), aroundTables n tables, n.refilled ++ changedBeside n tables ++ (tables.map (·.table)).filter moved.contains⟩
+  ⟨besideNames (besideTables n tables) (startNames moved (tables.map (·.table))), aroundTables n tables⟩
 
 /-- 意味: ノードが自分の書いたほかのテーブル `w` を後で読むとき、実行の間にほかの誰もそれを書かず、書いた行と値が実行するアカウントから隠されていないという、
 外部で確認する前提の文。`unseen` は、プロジェクトのほかの要素のうち、実行するもののすべては成果物から分からないものの名前。 -/
@@ -2095,19 +2085,32 @@ def keyCovered (done : List Done) (t : String) (k : GoogleSql.TableKey) : Bool :
   let es := done.filter (·.makes t)
   !es.isEmpty && es.all fun e => e.asks t k || e.barsKey t k
 
-/-- 意味: `outsideKeys` のうち、テーブルを作るノードが確かめるもの（`checked`）か、確かめないもの。依存閉包の中の要素も宣言するキーは、確かめるものから除く。在りえないキー（`Done.barsKey`）は、どちらにも入らない。
-前提を挙げるノード、要素、テーブル、キーの組。確かめないものは、パイプラインの SQL が作らないテーブルのものだけである（`strayKey?`、`strayKeys_outside`）。 -/
+/-- 意味: `outsideKeys` のうち、テーブルを作るノードか、読むノード（`RawNode.readKeys`）が確かめるもの（`checked`）か、確かめないもの。依存閉包の中の要素も宣言するキーは、確かめるものから除く。在りえないキー（`Done.barsKey`）は、どちらにも入らない。
+前提を挙げるノード、要素、テーブル、キーの組。確かめないものは、パイプラインの SQL が作らないテーブルのもので、パイプラインの作るテーブルを指さない（`strayKey?`、`strayKeys_outside`）。 -/
 def strayKeys (checked : Bool) (done : List Done) : List (String × String × String × GoogleSql.TableKey) :=
   let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
   let all := (done.head?.map (·.raw.keyedBy)).getD []
   (outsideKeys done).filterMap fun (entry, t, k) =>
-    if keyCovered done t k != checked || (checked && !done.any fun e => e.makes t && e.asks t k) || (checked && all.any fun x => x.2 == (t, k) && inside.contains x.1) then none
+    if checked && done.any (·.raw.readKeys.contains (t, k)) then (done.find? (·.raw.readKeys.contains (t, k))).map fun d => (d.raw.name, entry, t, k)
+    else if keyCovered done t k != checked || (checked && !done.any fun e => e.makes t && e.asks t k) || (checked && all.any fun x => x.2 == (t, k) && inside.contains x.1) ||
+      (!checked && k.refers.any fun r => done.any (·.makes r.1)) then none
     else (done.find? fun d => d.makes t || d.tables.any (·.table == t)).map fun d => (d.raw.name, entry, t, k)
 
+/-- BigQuery puts the query of a view in the place of its name, so that a query that reads a view reads the tables of the view.
+
+意味: 名前が `names` のテーブルかビューを読む文が、読むことになるテーブルとビュー。ビューは、その問い合わせが読むものに、たどれるだけたどる。 -/
+def readThrough (done : List Done) (names : List String) : List String :=
+  let views := done.filter (·.raw.kind.computed)
+  views.foldl (fun acc _ => (acc ++ (views.filter fun v => acc.contains v.raw.name).flatMap (·.tables.map (·.table))).eraseDups) names
+
+/-- 意味: ノード `d` の文が、読むか書くテーブルとビュー。ビューを通して読むもの（`readThrough`）を含む。 -/
+def Done.meets (done : List Done) (d : Done) : List String := readThrough done (d.raw.name :: d.raw.beside ++ d.tables.map (·.table))
+
 /-- **What the pipeline makes itself is never left to a premise.** A key on a table that only outside processing fills, or that the pipeline only reads, says something of an outside input, unless it refers to a table that the pipeline makes.
+BigQuery can rely on such a key only where one query reads both tables, so every node that reads both asks it before its first statement (`RawNode.readKeys`).
 
 意味: 依存閉包の外の要素が宣言するキーのために、変換を断る理由（ノード、見出し、文）。在りうるキーで、テーブルを作るどれかのノードが確かめないもの。テーブルを、契約の述べるプログラムが作るか、パイプラインが読むだけなら、
-外部キーで、パイプラインの作るテーブルを指すもの。無ければ「なし」。 -/
+外部キーで、パイプラインの作るテーブルを指し、両方のテーブルを読むどれかのノードが確かめないもの（ビュー、契約の述べるプログラム、ビューを通して読むノード、どちらかのテーブルを自分で書くノード）。無ければ「なし」。 -/
 def strayKey? (done : List Done) : Option (String × String × String) :=
   (outsideKeys done).findSome? fun (entry, t, k) =>
     let es := done.filter (·.makes t)
@@ -2116,23 +2119,36 @@ def strayKey? (done : List Done) : Option (String × String × String) :=
     if keyCovered done t k then none
     else if es.any (·.raw.external.isNone) then
       some (why "the rows that the node writes cannot be checked against it here. Declare the table the key refers to as a dependency of the node, or declare the key in the statements of the node itself")
-    else if k.refers.any fun r => done.any (·.makes r.1) then
-      some (why "whether the values occur there depends on what the pipeline writes. Declare no foreign key from such a table to a table that the pipeline makes")
-    else none
+    else k.refers.bind fun r => if !done.any (·.makes r.1) then none else
+      (done.find? fun d => !d.raw.readKeys.contains (t, k) && (d.meets done).contains t && (d.meets done).contains r.1).map fun d =>
+        why ("whether the values occur there depends on what the pipeline writes. Flowtract checks that before the first statement of a table or an operation that reads both tables by their names and writes neither of them. " ++ d.raw.name ++
+          " reads both in another way: it is a view, a program with a contract or a node that writes one of them, or it reads them through a view. Read both tables by their names in a table of their own")
 
 /-- 意味: 最初の文の前から在りうる、ノード `d` の文が書くテーブル。 -/
 def Done.there (d : Done) : List String := (if d.source.isUpdate then [d.raw.name] else []) ++ d.raw.beside.filter fun t => d.tables.any (·.table == t)
+
+/-- 意味: ノード `d` のどの文も、テーブル `t` の行を読まないこと（`GoogleSql.Tree.Command.leavesUnread`）。`t` を読むビューも、読まない。 -/
+def Done.leavesUnread (done : List Done) (d : Done) (t : String) : Bool :=
+  d.visits.all (·.2.leavesUnread t) && !(readThrough done ((d.tables.map (·.table)).filter (· != t))).contains t
 
 /-- 意味: どれかのノードの文が、テーブル `t` に残すと分かるキー。文字列の中には見つからないものも含む。 -/
 def keysLeft (done : List Done) (t : String) : List GoogleSql.TableKey := done.flatMap fun e => e.keys.flatMap (GoogleSql.Tree.keysOf e.raw.known true t [] [])
 
 /-- A key that is found only by computing the text of a statement is not known before that statement. On a table that stays from run to run it can be there from the first statement on.
 
-意味: 前の実行から残るテーブルか、LIKE、COPY、CLONE の元に、どれかのノードの文が、プロジェクトの文字列の中には見つからないキーを残すために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+Where no statement of the node reads the table, BigQuery has nothing to rely on the key for before the statement that declares it, and after that one it is asked like any other.
+
+意味: 前の実行から残るテーブルか、LIKE、COPY、CLONE の元に、どれかのノードの文が、プロジェクトの文字列の中には見つからないキーを残すために、変換を断る理由（ノード、見出し、文）。前の実行から残るテーブルでは、
+このノードのどの文もその行を読まず（`Done.leavesUnread`）、どの実行も、残る行がキーを守ることを確かめるなら、断らない。無ければ「なし」。 -/
 def lateKey? (done : List Done) : Option (String × String × String) :=
   done.findSome? fun d => ((d.there ++ (d.keys.flatMap (GoogleSql.Tree.tookKeys true)).map (·.2))).findSome? fun t =>
-    ((keysLeft done t).find? fun k => !d.raw.known.contains (t, k)).map fun k =>
+    ((keysLeft done t).find? fun k => !(d.raw.known.contains (t, k) || (d.asks t k && d.leavesUnread done t && !(d.keys.flatMap (GoogleSql.Tree.tookKeys true)).any (·.2 == t)))).map fun k =>
       (d.raw.name, "ALTER TABLE", "a statement declares on " ++ t ++ " " ++ k.shown ++ ", and Flowtract does not find it in the texts of the project without computing them. The table can have this key before that statement, from an earlier run or through a copy, and the rows would not be checked against it until then. Write the statement, or the text of EXECUTE IMMEDIATE, as a constant")
+
+/-- 意味: 前の実行から残るテーブルに、最初の文の前から在りうる外部キーの指すテーブルの列が、ノードの文から見えないために、変換を断る理由（ノード、見出し、文）。最初の文の前の確認（`GoogleSql.Tree.Scope.firstChecks`）を作れない。無ければ「なし」。 -/
+def hiddenKey? (done : List Done) : Option (String × String × String) :=
+  done.findSome? fun d => d.raw.knownFirst.findSome? fun x => if !d.there.contains x.1 then none else x.2.refers.bind fun r =>
+    if d.sees r.1 then none else some (d.raw.name, "FOREIGN KEY", (GoogleSql.Tree.unseenRefText (x.1, r.1)).1 ++ "; write " ++ (GoogleSql.Tree.unseenRefText (x.1, r.1)).2)
 
 /-- 意味: パイプラインが作るテーブル `to` を作るどのノードも、列が `cols` の主キーを行が守ることを確かめること。 -/
 def primaryAsked (done : List Done) (to : String) (cols : List String) : Bool :=
@@ -2167,11 +2183,11 @@ def unreadKeys (done : List Done) : List (String × String) :=
     ((if hidden.isEmpty && (these .text).isEmpty then [] else [GoogleSql.unreadListText ((these .text).map fun t => (cut t, shown t (·.kind == .text))) hidden]) ++
       rest.map fun u => GoogleSql.unreadText (shown u.2.1 fun x => (x.kind, x.tables) == (u.1, u.2.2)) u.1 (cut u.2.1) u.2.2).map (d.raw.name, ·)
 
-/-- 意味: ノードのキーのために、変換を断る理由（ノード、見出し、文）。文が加える外部キー（`referenceFault?`）、強制される契約の外部キー（`contractKey?`）、引き継いだキーの列を変える文（`movedKey?`）、別のプロジェクトへ引き継ぐ外部キー（`strandedKey?`）、行が守ることを確かめられないキー（`strayKey?`、`lateKey?`、`referredKey?`）を調べる。無ければ「なし」。 -/
+/-- 意味: ノードのキーのために、変換を断る理由（ノード、見出し、文）。文が加える外部キー（`referenceFault?`）、強制される契約の外部キー（`contractKey?`）、引き継いだキーの列を変える文（`movedKey?`）、別のプロジェクトへ引き継ぐ外部キー（`strandedKey?`）、行が守ることを確かめられないキー（`strayKey?`、`lateKey?`、`hiddenKey?`、`referredKey?`）を調べる。無ければ「なし」。 -/
 def keyFault? (done : List Done) : Option (String × String × String) :=
   (referenceFault? done).or ((done.findSome? fun d =>
     (if d.raw.foreign.length > 64 then some "more than 64 foreign keys" else d.raw.foreign.findSome? (contractKey? done d)).map fun why =>
-      (d.raw.name, "constraint in an enforced contract", why)).or ((movedKey? done).or ((strandedKey? done).or ((strayKey? done).or ((lateKey? done).or (referredKey? done))))))
+      (d.raw.name, "constraint in an enforced contract", why)).or ((movedKey? done).or ((strandedKey? done).or ((strayKey? done).or ((lateKey? done).or ((hiddenKey? done).or (referredKey? done)))))))
 
 /-- That the rows satisfy a key is checked in the model after the statements that add or change rows (`GoogleSql.Tree.Scope.keyChecks`), also for a key that some entry of the project declares and
 that can be there before the first statement (`Adapter.RawNode.known`). **What the SQL of the pipeline writes is always checked there, and refused where it cannot be** (`GoogleSql.Tree.Scope.unseenRefs`,
@@ -2192,8 +2208,7 @@ def keyPremises (done : List Done) : List (String × String) :=
         ((GoogleSql.Tree.keysOf d.raw.known false t [] [] ks).filter (!now.contains ·)).filterMap fun k => k.refers.map (t, ·.1)) ++
       if d.source.isUpdate then d.raw.renewed.map (d.raw.name, ·) else []).eraseDups
     ((d.refersTo.filter fun x => !keyKept done x.2.1).map fun x => (d.raw.name, GoogleSql.foreignText x.1 x.2.1 x.2.2 (primaryAsked done x.2.1 x.2.2))) ++
-    ((d.there.filter fun t => !(known t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t
-      (((known t).filterMap fun k => k.refers.map (·.1)).eraseDups.filter fun p => !done.any (·.makes p)))) ++
+    ((d.there.filter fun t => !(known t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t)) ++
     (ended.map fun x => (d.raw.name, GoogleSql.endedText x.1 x.2)) ++
     (((d.keys.flatMap (GoogleSql.Tree.tookKeys true)).eraseDups.filter fun x => !keysSure done x.2).map fun x =>
       (d.raw.name, GoogleSql.tookText x.1 x.2 (otherProject x.1 x.2) ((d.keys.flatMap GoogleSql.Tree.movedTaken).filterMap fun m => if m.1 = x.1 then some m.2.1 else none).eraseDups))

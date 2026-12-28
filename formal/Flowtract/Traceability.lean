@@ -49,7 +49,7 @@ import Flowtract.Translate.Sends
 import Flowtract.Translate.Variables
 import Flowtract.Translate.Branches
 import Flowtract.Translate.KeysTold
-import Flowtract.Translate.KeysFirst
+import Flowtract.Translate.KeysAlong
 import Flowtract.Translate.Rollback
 import Flowtract.GoogleSql.Tree.Script.Aim
 import Flowtract.GoogleSql.Tree.Script.Fields
@@ -2462,12 +2462,12 @@ def requirements : List Entry := [
             situation := "取り込みの失敗で同じ注文が 2 度届き、宣言した主キーに反する行を書くかもしれない"
             wants := "BigQuery が気付かないまま違う集計を返す前に、自分の SQL がキーを守ることを確かめる" }
           technical := [.list [
-            "確認は、テーブルに行を加えるか行を変える文、参照先のテーブルを変える文、キーを宣言する文の後に置く（Scope.keyChecks）。前から在るテーブルの外部キーの参照先を、ほかのノードがこの実行で作るか変えたか、参照先が、ノードの書くテーブルで、行に期限があるか、ほかの要素も書くなら、最初の文の前にも置く（Scope.firstChecks）。ほかの要素の文が宣言するキーは、最後の文の後にも確かめる（Scope.lastChecks）。契約の述べる処理が書いたテーブルでは、前のキーが残りうるものとする（Scope.given）。プロジェクトのどれかの文か、強制される契約が宣言するキーは、前の実行から在るものとして扱う（RawNode.known）。",
-            "文の間のどこでもキーが守られることは、1 つの文について言え（item_keys）、スクリプトのどの文にも続く（step_keys）。最初の文の前と、ほかの要素が宣言するキーについては、確認が通ることから言う（first_keys、last_keys）。実行と実行の間に破られうるキーは、どれも最初の文の前に確かめる（step_keys_first）。その確認は、行が欠けていてもよい形で置き、実際に行が消えた後の確認の結果を、どれも許す（assert_lossy）。確かめる問い合わせを作れない外部キーを破りうる文と、行がキーを守ることを確かめられないテーブルは、断る（Scope.unseenRefs、strayKey?、lateKey?、referredKey?）。",
+            "確認は、テーブルに行を加えるか行を変える文、参照先のテーブルを変える文、キーを宣言する文の後に置く（Scope.keyChecks）。前から在るテーブルの外部キーは、どれも、最初の文の前にも確かめる（Scope.firstChecks）。参照先の行は、期限や外の誰かの操作で、実行と実行の間にどうにでも変わりうるからである。主キーは、プロジェクトのほかの要素もテーブルを書くとき、最初の文の前にも確かめる。ほかのときは、ほかの誰も行を加えないという前提が覆う。ほかの要素の文が宣言するキーは、最後の文の後にも確かめる（Scope.lastChecks）。契約の述べる処理が書いたテーブルでは、前のキーが残りうるものとする（Scope.given）。プロジェクトのどれかの文か、強制される契約が宣言するキーは、前の実行から在るものとして扱う（RawNode.known）。",
+            "最初の文から最後の文まで、宣言されたどのキーも、在る間は守られているか、実行がそこまで進まない（step_keys_hold）。どのキーが在るかは、成果物の宣言と解析器の答えだけから言うので、宣言を落とすか、確認を置き忘れれば、この命題は偽になる。文の間のどこでも、見つけたキーが守られることは、1 つの文について言え（item_keys）、スクリプトのどの文にも続く（step_keys）。最初の文の前と、ほかの要素が宣言するキーについては、確認が通ることから言う（first_keys、last_keys）。最初の文の前に在りうるキーは、ほかのテーブルがどう変わった後でも、その前の確認が通れば守られている（step_keys_first）。その確認は、行が欠けていてもよい形で置き、実際に行が消えた後の確認の結果を、どれも許す（assert_lossy）。確かめる問い合わせを作れない外部キーを破りうる文と、行がキーを守ることを確かめられないテーブルは、断る（Scope.unseenRefs、strayKey?、lateKey?、referredKey?）。",
             "行がキーを守るなら確認が通ることは、証明を書くための補題（Closure.Steps.primaryKey と foreignKey）が述べる。"]]
-          limits := "文の並びについての命題は、読んだ文の並びを述べる。期限で行が消えることと、行の写しの上で行う文を書き加えた後の並びのことは述べない。行が消えても守られるのは、指すテーブルの行が消えないキーである（keys_lost）。契約の述べる処理の途中にあるキーと、一時的に列が見えないテーブルのキーは除く（KeysStand）。キーの宣言を漏れなく見つけることは、別の条件が扱う。最初の文の前の確認についての命題は、プロジェクトのどのノードも作らず、このノードも書かないテーブルの行が、間に変わらないことを仮定する。外部で確認する前提に挙げるものである。前の実行から残る行も確認の対象であり、守っているとは仮定しない。証明に要るなら、作成者が前提として書く。指すテーブルが作り直されると外部キーは無くなるものとし、宣言し直すまで確かめない。依存閉包の外の要素が宣言するキーは、読めれば、確かめないものをテーブルとともに、外部で確認する前提に挙げる。読めない形のキーと、依存先でないテーブルを指す外部キーも、前提に挙げる。成果物に文が見えない要素の宣言するキーは、分からない。"
+          limits := "文の並びについての命題は、最初の確認と、読んだ文の並びを述べる。期限で行が消えることと、行の写しの上で行う文を書き加えた後の並びのことは述べない。行が消えても守られるのは、指すテーブルの行が消えないキーである（keys_lost）。契約の述べる処理の途中にあるキーと、一時的に列が見えないテーブルのキーは除く（KeysStand）。キーの宣言を漏れなく見つけることは、別の条件が扱う。最初の文の前の確認についての命題は、ノードの書くテーブルで、プロジェクトのほかの要素が書かないものに、前の実行の後にほかの誰も行を加えず、変えないことを仮定する。外部で確認する前提に挙げるものである。確認の後、次の文が読む前に期限で消える行のことは、述べない。確認が通ればキーが守られるという命題（key_checked、reference_checked）は、キーの列の値が、NULL か、等しさが値の同一を表す型のものであること（KeyCells）を仮定する。キーの列の型は、変換が限る。前の実行から残る行も確認の対象であり、守っているとは仮定しない。証明に要るなら、作成者が前提として書く。指すテーブルが作り直されると外部キーは無くなるものとし、宣言し直すまで確かめない。依存閉包の外の要素が宣言するキーは、読めれば、確かめないものをテーブルとともに、外部で確認する前提に挙げる。読めない形のキーと、依存先でないテーブルを指す外部キーも、前提に挙げる。成果物に文が見えない要素の宣言するキーは、分からない。"
           trust := "BigQuery の最適化が頼るのが、宣言されたキーだけであること。" },
-        statements := [``Flowtract.GoogleSql.Core.key_checked, ``Flowtract.GoogleSql.Core.reference_checked, ``Flowtract.GoogleSql.Tree.declared_key_asked, ``Flowtract.Translate.step_keys, ``Flowtract.GoogleSql.Tree.first_keys, ``Flowtract.GoogleSql.Tree.last_keys, ``Flowtract.GoogleSql.Tree.keys_lost, ``Flowtract.Translate.step_told, ``Flowtract.Translate.asked_kept, ``Flowtract.Translate.step_keys_first, ``Flowtract.Translate.assert_lossy] },
+        statements := [``Flowtract.GoogleSql.Core.key_checked, ``Flowtract.GoogleSql.Core.reference_checked, ``Flowtract.GoogleSql.Tree.declared_key_asked, ``Flowtract.Translate.step_keys, ``Flowtract.GoogleSql.Tree.first_keys, ``Flowtract.GoogleSql.Tree.last_keys, ``Flowtract.GoogleSql.Tree.keys_lost, ``Flowtract.Translate.step_told, ``Flowtract.Translate.asked_kept, ``Flowtract.Translate.step_keys_first, ``Flowtract.Translate.step_keys_hold, ``Flowtract.Translate.assert_lossy] },
       { title := "プロジェクトの文と設定が宣言するキーは、書かれた形によらず、漏れなく見つける",
         description := {
           summary := "見つけなかったキーについては、確認も、前提も、断りも出ない。いまは、文字列に決まった形で書かれたキーを読み、読み切れない文を要素とともに挙げるが、それで漏れが無いことは証明していない。"
@@ -2494,6 +2494,18 @@ def requirements : List Entry := [
             { what := "断られたキーが、定数の文に書けば、実行の最初から確かめられること"
               how := "断る理由の挙げる文を定数の ALTER TABLE に書き直し、もう一度 flowtract translate を動かして、名前が #keyed で終わるノードを見る" }]
           notFormal := "まだ作っていない。キーは文を読んだ後に分かるが、確かめる所は、文を読む前に知っているキーから決まる。見つけたキーを加えて読み直す繰り返しと、それが終わること、適用の診断が同じ繰り返しをすることの証明が要る。" },
+        statements := [] },
+      { title := "パイプラインの作るテーブルを指す外部キーは、どの読み方でも、読む前に確かめる",
+        description := {
+          summary := "読むだけのテーブルから、パイプラインの作るテーブルを指す外部キーは、両方を名前で読むノードが、最初の文の前に確かめる。ビューを通して読むノード、ビュー、契約の述べるプログラム、どちらかのテーブルを自分で書くノードでは、いまは変換を断る。断ることは、この条件を満たしたことにはならない。"
+          scene := some {
+            who := "取り込んだ明細のテーブルに、自分たちの作る商品のテーブルを指す外部キーを宣言しているデータ開発者"
+            situation := "集計が、2 つのテーブルを、つなぎ合わせたビューから読んでいる"
+            wants := "ビューをやめずに、キーに反する明細で集計が変わらないことの証明へ進む" }
+          confirm := [
+            { what := "断られた集計が、両方のテーブルを名前で読めば受け付けられ、最初の文の前にキーを確かめること"
+              how := "ビューの問い合わせを集計の中に書き、もう一度 flowtract translate を動かして、名前が #keyed で終わるノードを見る" }]
+          notFormal := "まだ作っていない。ビューの読むテーブルを、それを読むノードの依存先に加えて、そのノードで確かめることと、テーブルを書くノードでは、破りうるどの文の後にも確かめることが要る。" },
         statements := [] },
       { title := "検証が成立した（終了コード 0）なら、前提を満たすどの入力についても、入力の内容が文ごとに変わっても、送る文の並びを、依存の順に、書かれたとおりに実行すると、正常に終わり、対象は仕様のどの命題の文も満たす",
         description := {

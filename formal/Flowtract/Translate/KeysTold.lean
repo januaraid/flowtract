@@ -17,7 +17,7 @@ def OnlyOutside (done : List Done) (t : String) : Prop := ∀ e ∈ done, e.make
 
 theorem outside_or {done : List Done} (h : keyFault? done = none) : strayKey? done = none ∧ lateKey? done = none ∧ referredKey? done = none := by
   simp only [keyFault?, Option.or_eq_none_iff] at h
-  exact h.2.2.2.2
+  exact ⟨h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.2⟩
 
 /-- 題名: ほかの要素が宣言するキーのうち、確かめずに前提として挙げるものは、パイプラインの SQL が書かないテーブルのもので、パイプラインが作るテーブルを指さない
 
@@ -28,11 +28,13 @@ theorem strayKeys_outside {done : List Done} (h : keyFault? done = none) {x} (hx
     OnlyOutside done x.2.2.1 ∧ ∀ r, x.2.2.2.refers = some r → ∀ e ∈ done, e.makes r.1 = false := by
   obtain ⟨⟨entry, t, k⟩, h1, h2⟩ := List.mem_filterMap.1 hx
   dsimp only at h2
+  simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, Bool.or_false, Bool.not_false, Bool.true_and] at h2
   split at h2
   · cases h2
   rename_i hc
   obtain ⟨d, -, rfl⟩ := Option.map_eq_some_iff.1 h2
-  have hc : keyCovered done t k = false := by simpa using hc
+  simp only [Bool.or_eq_true, not_or, bne_iff_ne, ne_eq, Bool.not_eq_true, Classical.not_not] at hc
+  obtain ⟨hc, h5⟩ := hc
   have h3 := List.findSome?_eq_none_iff.1 (outside_or h).1 _ h1
   dsimp only at h3 ⊢
   rw [hc] at h3
@@ -40,14 +42,10 @@ theorem strayKeys_outside {done : List Done} (h : keyFault? done = none) {x} (hx
   split at h3
   · cases h3
   rename_i h4
-  split at h3
-  · cases h3
-  rename_i h5
   refine ⟨fun e he hm => ?_, fun r hr e he => ?_⟩
   · refine Classical.byContradiction fun hn => h4 (List.any_eq_true.2 ⟨e, List.mem_filter.2 ⟨he, hm⟩, by simpa using hn⟩)
-  · refine Bool.eq_false_iff.2 fun hm => h5 ?_
-    rw [hr]
-    exact List.any_eq_true.2 ⟨e, he, hm⟩
+  · rw [hr] at h5
+    exact Bool.eq_false_iff.2 fun hm => absurd (show (Option.any _ (some r)) = true from List.any_eq_true.2 ⟨e, he, hm⟩) (by rw [h5]; decide)
 
 /-- 題名: ほかの要素が宣言するキーが、パイプラインの SQL が作るテーブルのものなら、そのテーブルを作るどのノードも、残る行がキーを守ることを確かめるか、そのキーが在りえない
 
@@ -90,7 +88,30 @@ theorem referred_asked {done : List Done} (h : keyFault? done = none) {d : Done}
     simp_all
   · cases h1
 
-/-- 題名: 実行の前から在りうるテーブルに、文が残すどのキーも、最初の文の前から在りうるものとして数えてある
+/-- 題名: ほかの要素が、パイプラインの読むだけのテーブルに、パイプラインの作るテーブルを指す外部キーを宣言するなら、両方のテーブルを読むどのノードも、最初の文の前にそれを確かめる
+
+読むことは、ビューを通して読むことを含む（`Done.meets`）。
+
+変数:
+* `done` — 読み終えたノード
+* `x` — 宣言する要素、テーブル、外部キー
+* `r` — 指すテーブルと、その列
+* `e` — 指すテーブルを作るノード
+* `d` — 両方のテーブルを読むノード -/
+theorem outsideKeys_read {done : List Done} (h : keyFault? done = none) {x} (hx : x ∈ outsideKeys done) (ho : OnlyOutside done x.2.1) (hc : keyCovered done x.2.1 x.2.2 = false) {r} (hr : x.2.2.refers = some r)
+    {e : Done} (he : e ∈ done) (hm : e.makes r.1 = true) {d : Done} (hd : d ∈ done) (h1 : x.2.1 ∈ d.meets done) (h2 : r.1 ∈ d.meets done) : (x.2.1, x.2.2) ∈ d.raw.readKeys := by
+  obtain ⟨entry, t, k⟩ := x
+  have h3 := List.findSome?_eq_none_iff.1 (outside_or h).1 _ hx
+  dsimp only at h3 hc hr ho h1 ⊢
+  rw [hc, hr] at h3
+  simp only [Bool.false_eq_true, ↓reduceIte] at h3
+  split at h3
+  · cases h3
+  rw [Option.bind_some, List.any_eq_true.2 ⟨e, he, hm⟩] at h3
+  have h4 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 (by simpa using h3)) d hd
+  simpa [h1, h2] using h4
+
+/-- 題名: 実行の前から在りうるテーブルに、文が残すどのキーも、最初の文の前から在りうるものとして数えてあるか、ノードのどの文も行を読まないテーブルのもので、どの実行も最後に確かめる
 
 変数:
 * `done` — 読み終えたノード
@@ -98,10 +119,11 @@ theorem referred_asked {done : List Done} (h : keyFault? done = none) {d : Done}
 * `t` — 前の実行から残るテーブルか、LIKE、COPY、CLONE の元
 * `k` — どれかのノードの文が残すキー -/
 theorem left_known {done : List Done} (h : keyFault? done = none) {d : Done} (hd : d ∈ done) {t : String} (ht : t ∈ d.there ++ (d.keys.flatMap (GoogleSql.Tree.tookKeys true)).map (·.2)) {k : TableKey}
-    (hk : k ∈ keysLeft done t) : (t, k) ∈ d.raw.known := by
+    (hk : k ∈ keysLeft done t) : (t, k) ∈ d.raw.known ∨ (d.asks t k = true ∧ d.leavesUnread done t = true) := by
   have h1 := List.findSome?_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (outside_or h).2.1 d hd) t ht
   have := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h1) k hk
-  simpa using this
+  simp only [Bool.not_eq_true', Bool.not_eq_false, Bool.or_eq_true, Bool.and_eq_true, List.contains_iff_mem] at this
+  exact this.imp id (·.1)
 
 /-! ## What it means that a node asks a key -/
 
@@ -183,16 +205,17 @@ theorem asked_kept {desk : String → Desk} {e : Done} {tables : List Schema.Tab
       exact List.contains_iff_mem.1 h3
     exact k1 u hum k h4 (by simp [GoogleSql.Tree.Scope.pending, hg]) (left_seen hg hs u hum k h4) h1 h2
 
-/-- 題名: 渡された変換では、キーを行が守ることについての前提は、パイプラインの SQL が書かないテーブルだけのものである
+/-- 題名: 渡された変換では、ほかの要素が宣言するキーと、外部キーの指す主キーを、行が守ることについての前提は、パイプラインの SQL が書かないテーブルだけのものである
 
 SQL が書くテーブルのキーは、モデルの中で確かめる（`step_keys`）。確かめられなければ、変換を断る。
 
 * ほかの要素が宣言するキーは、テーブルを作るどのノードも確かめるか、在りえない。確かめずに挙げるのは、SQL の書かないテーブルのもので、パイプラインが作るテーブルを指さない
 * 外部キーの指すテーブルの主キーは、作るノードが残すか確かめる。行について前提を挙げるのは、SQL の書かないテーブルだけである
-* 実行の前から在りうるテーブルに文が残すキーは、最初の文の前から在りうるものとして数えてある
+* ほかの要素が、読むだけのテーブルに宣言する、パイプラインの作るテーブルへの外部キーは、両方を読むどのノードも、最初の文の前に確かめる
+* 実行の前から在りうるテーブルに文が残すキーは、最初の文の前から在りうるものとして数えてある。数えていないものでは、ノードのどの文もそのテーブルの行を読まず、どの実行も最後に確かめる
 * ノードが確かめると数えたキーは、そのノードのどの実行の終わりにも、残る行が守っている（`KeptAtEnd`）
 
-述べていないこと: Flowtract が見つけたもののほかにキーが無いこと。外で確認する前提として挙げる。プロジェクトの文から宣言を漏れなく見つけること（`Adapter.Writer.keysFound`）。
+述べていないこと: 実行の前から在る行を、このプロジェクトの文が書いたこと。パイプラインが書くテーブルについての、外で確認する前提である（`GoogleSql.earlierText`）。Flowtract が見つけたもののほかにキーが無いこと。これも前提として挙げる。プロジェクトの文から宣言を漏れなく見つけること（`Adapter.Writer.keysFound`）。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -203,16 +226,18 @@ theorem step_told {sha : ByteArray → String} {i : StepInput} {format : Cli.For
     ∃ f ds done, i.reading.report = some f.static.report ∧ Finished ds i.responses f d done ∧
       (∀ x ∈ strayKeys false done, OnlyOutside done x.2.2.1 ∧ ∀ r, x.2.2.2.refers = some r → ∀ e ∈ done, e.makes r.1 = false) ∧
       (∀ x ∈ outsideKeys done, ∀ e ∈ done, e.makes x.2.1 = true → e.raw.external = none → ∀ e' ∈ done, e'.makes x.2.1 = true → e'.asks x.2.1 x.2.2 = true ∨ e'.barsKey x.2.1 x.2.2 = true) ∧
+      (∀ x ∈ outsideKeys done, OnlyOutside done x.2.1 → keyCovered done x.2.1 x.2.2 = false → ∀ r, x.2.2.refers = some r → ∀ e ∈ done, e.makes r.1 = true →
+        ∀ e' ∈ done, x.2.1 ∈ e'.meets done → r.1 ∈ e'.meets done → (x.2.1, x.2.2) ∈ e'.raw.readKeys) ∧
       (∀ e ∈ done, ∀ x ∈ e.refersTo, keyKept done x.2.1 = true ∨ primaryAsked done x.2.1 x.2.2 = true ∨ OnlyOutside done x.2.1) ∧
       (∀ e ∈ done, ∀ t k, e.asks t k = true → ∃ tables, Sending (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw ∧
         KeptAtEnd (deskOf ds i.responses f.contracts (d.treeDecls f.contracts).env tables e.raw) (aroundTables e.raw tables) e.raw t k) ∧
-      ∀ e ∈ done, ∀ t ∈ e.there ++ (e.keys.flatMap (GoogleSql.Tree.tookKeys true)).map (·.2), ∀ k ∈ keysLeft done t, (t, k) ∈ e.raw.known := by
+      ∀ e ∈ done, ∀ t ∈ e.there ++ (e.keys.flatMap (GoogleSql.Tree.tookKeys true)).map (·.2), ∀ k ∈ keysLeft done t, (t, k) ∈ e.raw.known ∨ (e.asks t k = true ∧ e.leavesUnread done t = true) := by
   obtain ⟨f, ds, done, hf, -, hd⟩ := run_noted (step_done h)
   obtain ⟨_, hc, -⟩ := hd.fits
   unfold crossFault? at hc
   have hk := (Option.or_eq_none_iff.1 (Option.or_eq_none_iff.1 hc).2).2
   refine ⟨f, ds, done, hf.report, hd, fun _ hx => strayKeys_outside hk hx, fun _ hx _ he hm hs _ he' hm' => outsideKeys_asked hk hx he hm hs he' hm',
-    fun _ he _ hx => referred_asked hk he hx, fun e he t k ha => ?_, fun _ he _ ht _ hk' => left_known hk he ht hk'⟩
+    fun _ hx ho hc _ hr _ he hm _ he' h1 h2 => outsideKeys_read hk hx ho hc hr he hm he' h1 h2, fun _ he _ hx => referred_asked hk he hx, fun e he t k ha => ?_, fun _ he _ ht _ hk' => left_known hk he ht hk'⟩
   cases hq : queryOnly e.raw with
   | true =>
     obtain ⟨_, _, hr, -⟩ := hd.read e he

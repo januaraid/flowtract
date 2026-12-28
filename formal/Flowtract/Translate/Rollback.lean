@@ -71,7 +71,7 @@ theorem keyChecks_asks {s s' : Scope} {cs : List Command} {c : Command} (h : c �
   obtain ⟨k, _, h⟩ := List.mem_filterMap.1 h
   split at h
   · cases h
-  · unfold Scope.keyCheck at h
+  · unfold Scope.keyCheck Scope.checkOf at h
     split at h
     · cases h; exact ⟨_, rfl⟩
     · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h; exact ⟨_, rfl⟩

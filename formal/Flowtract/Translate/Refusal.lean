@@ -1036,7 +1036,7 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
     · cases h
     · exact of_or (P := fun y : String × String × String => y.1 ∈ names) (of_find hd) (of_find hd) y h
   · unfold keyFault?
-    refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_)))))
+    refine of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ (of_or ?_ ?_))))))
     · unfold referenceFault?
       exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
     · exact of_findSome fun d hm => of_map fun _ => hd d hm
@@ -1066,6 +1066,14 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
           · cases h
     · unfold lateKey?
       exact of_findSome fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm
+    · unfold hiddenKey?
+      refine of_findSome fun d hm => of_findSome fun _ _ y h => ?_
+      split at h
+      · cases h
+      · obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.1 h
+        split at h
+        · cases h
+        · cases h; exact hd d hm
     · unfold referredKey?
       refine of_findSome fun d hm => of_or (of_map fun _ => hd d hm) (of_findSome fun u _ y h => ?_)
       obtain ⟨_, to, cols⟩ := u
