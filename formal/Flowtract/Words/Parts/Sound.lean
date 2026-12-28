@@ -36,7 +36,7 @@ reading_phrase soMakes (x : Adapter.Maker) (o : Adapter.Made) : "{x}が、{o}を
 reading_phrase soUses (ms : List Adapter.Maker) (own : List Adapter.Made) (o : Adapter.Made) : "{own}を直接に使うものが、{ms}の作るものを通して、{o}を使うことになりうること"
   note "使う関数の本体や、読むビューが、また使うものを、深さを問わずに数える。" := Adapter.Uses ms own o
 reading_phrase soBefore (ns : List Adapter.RawNode) (n : Adapter.RawNode) (x : Adapter.Maker) : "プロジェクトのノード{ns}の宣言された依存から、{x}の処理が、{n}より先に終わると分かること"
-  note "どのモデルよりも先に動く要素（dbt の on-run-start）は、先に終わるとする。" := Adapter.Before ns n x
+  note "どのモデルよりも先に動く要素（dbt の on-run-start）は、先に終わるとする。順序の決まっていない読み取りは、待つことに数えない。" := Adapter.Before ns n x
 reading_phrase soMakers (ws : List Adapter.Writer) (ns : List Adapter.RawNode) (k : String → List Adapter.Made) : "成果物の要素{ws}と、ノード{ns}（使うものとして{k}を加える）を合わせた、作り手の一覧"
   note "加えるものは、変換が知った、契約の答えたものである。" := Adapter.makers ws ns k
 reading_phrase soViewNames (ns : List Adapter.RawNode) : "{ns}のうちビューのものの名前" := Adapter.viewNames ns
@@ -55,7 +55,7 @@ reading_phrase soAnswersOf (ds : List Translate.Done) (n : String) : "読み終�
 reading_phrase soHidden (n : Adapter.RawNode) (ts : List String) (os : List Adapter.Made) (es : List String) : "要素{es}が、{n}の使う{os}かテーブル{ts}を変えうるという警告" := Adapter.hiddenWarning n ts os es
 reading_phrase soMakerWarnings (ws : List Adapter.Writer) (ss : List String) (ns : List Adapter.RawNode) : "ノード{ns}の使うものとテーブルを、待たない要素{ws}が作るか書くことについての警告の一覧（外部の入力テーブルは{ss}）" := Adapter.makerWarnings ws ss ns
 reading_phrase soSent (x : Adapter.Writer) : "{x}の送る文の語の並び" note "SQL の文字列のそれぞれと、その中の、定数だけから作る EXECUTE IMMEDIATE の文。" := x.sent
-reading_phrase soReads (ns : List Adapter.RawNode) (n : Adapter.RawNode) (b : String) : "{n}が、{ns}の宣言された依存だけをたどって、名前{b}のものを待つこと" note "順序だけの依存（アサーションを通るもの）は、たどらない。待つものは、どれも一緒に検証する。" := Adapter.Reads ns n b
+reading_phrase soReads (ns : List Adapter.RawNode) (n : Adapter.RawNode) (b : String) : "{n}が、{ns}の宣言された依存だけをたどって、名前{b}のものを待つこと" note "順序だけの依存（アサーションを通るもの）と、順序の決まっていない読み取りは、たどらない。待つものは、どれも一緒に検証する。" := Adapter.Reads ns n b
 reading_phrase soMadeWarning (n : Adapter.RawNode) (o : Adapter.Made) (x : String) (t : Adapter.Turn) : "{n}の使う{o}を、要素{x}（動く順は{t}）が作るか、変えるか、消しうるという警告" := Adapter.madeWarning n o x t
 reading_phrase soChanges (s : Tree.RawStmt) : "{s}が作るか、変えるか、消す関数、手続き、モデルと、その名前の前に書く語" note "テーブルとビューだけに関わる文では、無い。" := s.changes
 reading_phrase soNamedIn (o : Adapter.Made) (ws : List Adapter.Word) : "{ws}のどこかに、{o}を指しうる名前か、名前かどうか読めないものが、その種類の語に続いて書かれ、使われるだけだとは分からないこと" := Adapter.NamedIn o ws

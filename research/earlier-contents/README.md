@@ -68,6 +68,16 @@
 | `q_keya` | 別の操作が、作る側の `mart.a` に主キーを付ける | 4（`mart.a` にほかに書くものがあるとして、読み取りの段階で断る） |
 | `q_fn`・`q_fnno` | 読む側が、別の操作の作る関数を呼ぶ | 4（読む側に、問い合わせのほかのものが付くため） |
 
+前までの内容を読むテーブルに、キーがあるもの（`oldkeys.py`）。`mart.a` には、増分更新のテーブル `mart.p` を指す外部キーがあり、`mart.p` は更新の前に行を消す。`mart.r` は、2 つを結合する。
+`mart.r` が動くとき、`mart.a` の古い行の指す行は `mart.p` にもう無いことがあるが、外部キーは残っている。BigQuery はキーに頼って結合を省きうるので、モデルの結果と違いうる。
+
+| 入力 | 内容 | `translate` |
+|---|---|---|
+| `kp_past` | `mart.a` は、必ず `mart.r` の後に作られる | 4（キーに頼りうるため。2 つのブランチを合わせた直後は 0 で、誤って通っていた） |
+| `kp_nokey` | 同じ形で、外部キーが無い | 0 |
+| `kp_noorder_ok` | 外部キーがあり、`mart.r` が `mart.a` に依存する | 0 |
+| `kp_unord` | 順序が決まらない | 4（作る側が、問い合わせ 1 つで作るテーブルでないため） |
+
 ## もう一度行うとき
 
 `Day/` に `Inputs.lean`、`Requirements.lean`、`Proofs.lean` を置いた Lean のプロジェクトを作り、`flowtract instruct --task prove` で `Day/Goals.lean` を作ってから、`flowtract verify` を動かす。対象は `demo-shop.mart.final`、定数は `Day.inputs`、`Day.systems`、`Day.evidence`。

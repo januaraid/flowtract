@@ -248,15 +248,24 @@ theorem Uses.mono {ms : List Maker} {own own' : List Made} (h : ∀ p ∈ own, p
   | own h1 => exact .own (h _ h1)
   | through _ hx hm hp ih => exact .through ih hx hm hp
 
+/-- **An edge that only puts a modelled content behind its table is no waiting.** The node of what an unordered reader finds in `t` (`t (seen by r)`) depends on `t` in the model, and `t` may end after `r` in a run
+(`awaited`). Whoever reads the edge as an order would take what the maker of `t` makes for something that is there before `r`.
+
+意味: ノードが、実行で、読むために待つものの名前。宣言された依存から、順序の決まっていない読み取りの見る内容を表すノードの、もとのテーブルへの依存を除いたもの。 -/
+def RawNode.waitsFor (n : RawNode) : List String := awaited n.name n.declaredDeps
+
+/-- 意味: ノードが、実行で待つものの名前。読むために待つもの（`RawNode.waitsFor`）と、順序だけの依存。 -/
+def RawNode.behind (n : RawNode) : List String := n.waitsFor ++ n.ordering
+
 /-- 意味: `a` が、宣言された依存（順序だけのものを含む）をたどって、`b` を待つこと。 -/
 inductive WaitsOn (nodes : List RawNode) : String → String → Prop
-  | direct {n : RawNode} {b : String} : n ∈ nodes → b ∈ n.declaredDeps ++ n.ordering → WaitsOn nodes n.name b
+  | direct {n : RawNode} {b : String} : n ∈ nodes → b ∈ n.behind → WaitsOn nodes n.name b
   | through {a b c : String} : WaitsOn nodes a b → WaitsOn nodes b c → WaitsOn nodes a c
 
 /-- 意味: 作り手 `x` が、ノード `n` よりも先に終わること。`x` がどのモデルよりも先に動く（dbt の `on-run-start`）か、`n` が `x` を待つこと。`n` 自身の文については、何も言わない（`Index.ownLate?`）。無効にされた要素への依存は、
 ノードが無いので、その先へはたどらない。 -/
 def Before (nodes : List RawNode) (n : RawNode) (x : Maker) : Prop :=
-  x.entry.first = true ∨ x.entry.name ∈ n.declaredDeps ++ n.ordering ∨ ∃ d ∈ n.declaredDeps ++ n.ordering, WaitsOn nodes d x.entry.name
+  x.entry.first = true ∨ x.entry.name ∈ n.behind ∨ ∃ d ∈ n.behind, WaitsOn nodes d x.entry.name
 
 /-! ## The statements of one node, in the order it sends them
 
@@ -436,11 +445,11 @@ structure Links where
 def linksOf (edges : List (String × List String)) : Links :=
   ⟨edges.foldl (fun m e => m.insert e.1 (e.2 ++ m.getD e.1 [])) {}, (edges.map (·.2.length)).sum⟩
 
-/-- 意味: プロジェクトのノードが、宣言された依存（順序だけのものを含む）で待つものの表。 -/
-def waitLinks (nodes : List RawNode) : Links := linksOf (nodes.map fun n => (n.name, n.declaredDeps ++ n.ordering))
+/-- 意味: プロジェクトのノードが、宣言された依存（順序だけのものを含む）で待つものの表（`RawNode.behind`）。 -/
+def waitLinks (nodes : List RawNode) : Links := linksOf (nodes.map fun n => (n.name, n.behind))
 
-/-- 意味: プロジェクトのノードが、宣言された依存で読むものの表。順序だけの依存（アサーションを通るもの）は、入らない。 -/
-def readLinks (nodes : List RawNode) : Links := linksOf (nodes.map fun n => (n.name, n.declaredDeps))
+/-- 意味: プロジェクトのノードが、宣言された依存で読むために待つものの表（`RawNode.waitsFor`）。順序だけの依存（アサーションを通るもの）は、入らない。 -/
+def readLinks (nodes : List RawNode) : Links := linksOf (nodes.map fun n => (n.name, n.waitsFor))
 
 /-- 意味: `todo` と、それらから表をたどって着く名前を、`seen` に加えたもの。どの名前も 1 度だけ開く。`fuel` は、見る名前の数の上限。 -/
 def Links.follow (l : Links) : (fuel : Nat) → (todo : List String) → (seen : Std.HashSet String) → Std.HashSet String
@@ -499,7 +508,7 @@ theorem follow_reached {edges : List (String × List String)} {start : List Stri
 theorem from_reached {edges : List (String × List String)} {start : List String} {b : String} (h : b ∈ (linksOf edges).from start) : Reached edges start b :=
   follow_reached _ (fun _ hx => .start hx) (fun _ hx => absurd hx (by simp)) h
 
-theorem waits_reached {nodes : List RawNode} {start : List String} {b : String} (h : Reached (nodes.map fun n => (n.name, n.declaredDeps ++ n.ordering)) start b) : b ∈ start ∨ ∃ d ∈ start, WaitsOn nodes d b := by
+theorem waits_reached {nodes : List RawNode} {start : List String} {b : String} (h : Reached (nodes.map fun n => (n.name, n.behind)) start b) : b ∈ start ∨ ∃ d ∈ start, WaitsOn nodes d b := by
   induction h with
   | start h => exact .inl h
   | step _ he hb ih =>
@@ -512,7 +521,7 @@ theorem waits_reached {nodes : List RawNode} {start : List String} {b : String} 
 /-- 意味: `Before` の判定。`before` は、`n` が待つもの（`waitLinks`）。 -/
 def isBefore (before : Std.HashSet String) (x : Maker) : Bool := x.entry.first || before.contains x.entry.name
 
-theorem isBefore_sound {nodes : List RawNode} {n : RawNode} {x : Maker} (h : isBefore ((waitLinks nodes).from (n.declaredDeps ++ n.ordering)) x = true) : Before nodes n x := by
+theorem isBefore_sound {nodes : List RawNode} {n : RawNode} {x : Maker} (h : isBefore ((waitLinks nodes).from (n.behind)) x = true) : Before nodes n x := by
   simp only [isBefore, Bool.or_eq_true, Std.HashSet.contains_iff_mem] at h
   rcases h with h | h
   · exact .inl h
@@ -710,7 +719,7 @@ def lateMaker? {ms : List Maker} (m : Index ms) (links : Links) (n : RawNode) (o
   match own.filter m.has with
   | [] => none
   | o :: r =>
-    let before := links.from (n.declaredDeps ++ n.ordering)
+    let before := links.from (n.behind)
     let os := allUses m.of m.has (ms.length + 1) (o :: r)
     if closedUses m.of m.has os && (o :: r).all os.contains then
       os.findSome? fun o => ((m.of o).find? fun x => !(x.entry.name == n.origin || isBefore before x)).map fun x => (o, some x)
@@ -784,12 +793,12 @@ inductive Turn where
 /-- **What a node reads through its declared dependencies is part of what is verified.** An entry reached only through an assertion is put before the node, but nothing of it is converted.
 
 意味: `n` が、宣言された依存だけをたどって、名前 `b` のものを待つこと。待つものは、どれも検証の対象の依存閉包に入り、変換される。順序だけの依存（アサーションを通るもの）は、たどらない。 -/
-def Reads (nodes : List RawNode) (n : RawNode) (b : String) : Prop := Reached (nodes.map fun m => (m.name, m.declaredDeps)) n.declaredDeps b
+def Reads (nodes : List RawNode) (n : RawNode) (b : String) : Prop := Reached (nodes.map fun m => (m.name, m.waitsFor)) n.waitsFor b
 
 /-- 意味: 要素 `x` の、ノード `n` から見た順。`n` の依存閉包に入らないもの（`Reads`）について述べる。`links` は、`waitLinks`。 -/
 def turnOf (links : Links) (nodes : List RawNode) (n : RawNode) (x : Writer) : Turn :=
-  if x.first then .first else if (links.from (n.declaredDeps ++ n.ordering)).contains x.name then .ordered else
-  if x.last || nodes.any (fun m => m.origin == x.name && let b := links.from (m.declaredDeps ++ m.ordering); b.contains n.name || b.contains n.origin) then .after else .unknown
+  if x.first then .first else if (links.from (n.behind)).contains x.name then .ordered else
+  if x.last || nodes.any (fun m => m.origin == x.name && let b := links.from (m.behind); b.contains n.name || b.contains n.origin) then .after else .unknown
 
 /-- 意味: 使うものを、`n` の依存閉包に入らない要素が作ることについて、外で確認する事実。 -/
 def makerPremise (t : Turn) : String :=
@@ -900,7 +909,7 @@ def makerWarnings (writers : List Writer) (sources : List String) (nodes : List 
   let reads := readLinks nodes
   let folded := (nodes.map (·.name)).foldl (fun (m : Std.HashMap String (List String)) x => m.insert x.toLower (x :: m.getD x.toLower [])) {}
   users.flatMap fun (n, os) =>
-    let before := reads.from n.declaredDeps
+    let before := reads.from n.waitsFor
     let used := usedOf made os
     let ts := ((n.name :: n.declaredDeps).filter fun t => !n.beside.contains t).eraseDups
     hiddenNote n ts used ((strangers before n unclear).map (·.name)) ++
@@ -934,17 +943,17 @@ theorem makers_told (writers : List Writer) (sources : List String) {nodes : Lis
     (x.entry ∈ writers → x.entry.unclear = true → ∃ ts os es, hiddenWarning n ts os es ∈ makerWarnings writers sources nodes ∧ x.entry.name ∈ es ∧
       ts = ((n.name :: n.declaredDeps).filter fun t => !n.beside.contains t).eraseDups ∧ ∀ o, Uses (makers writers nodes) (n.usesShown writers nodes) o → o ∈ os) := by
   have hu := List.mem_map_of_mem (f := fun n : RawNode => (n, n.usesShown writers nodes)) hn
-  have hb : ((readLinks nodes).from n.declaredDeps).contains x.entry.name = false := by
+  have hb : ((readLinks nodes).from n.waitsFor).contains x.entry.name = false := by
     rw [← Bool.not_eq_true, Std.HashSet.contains_iff_mem]; exact fun h => hb (from_reached h)
   constructor
   · intro o hs hm
     unfold makerWarnings
-    obtain ⟨y, hy, e⟩ := mem_strangers (n := n) (before := (readLinks nodes).from n.declaredDeps) (List.mem_map_of_mem (f := Maker.entry) (Index.mem_of
+    obtain ⟨y, hy, e⟩ := mem_strangers (n := n) (before := (readLinks nodes).from n.waitsFor) (List.mem_map_of_mem (f := Maker.entry) (Index.mem_of
       (indexOf (makers writers nodes) (Std.HashSet.ofList ((nodes.map fun n : RawNode => (n, n.usesShown writers nodes)).flatMap (·.2) ++ (makers writers nodes).flatMap (·.uses))).toList) makers_lists hx hm)) ho hb
     exact ⟨turnOf (waitLinks nodes) nodes n y, List.mem_flatMap.2 ⟨_, hu, List.mem_append_right _ (List.mem_append_left _ (List.mem_flatMap.2 ⟨o, mem_usedOf _ makers_lists hs, List.mem_map.2 ⟨y, hy, by rw [e]⟩⟩))⟩⟩
   · intro hw hc
-    obtain ⟨y, hy, e⟩ := mem_strangers (n := n) (before := (readLinks nodes).from n.declaredDeps) (List.mem_filter.2 ⟨hw, hc⟩) ho hb
-    have he : x.entry.name ∈ (strangers ((readLinks nodes).from n.declaredDeps) n (writers.filter (·.unclear))).map (·.name) := List.mem_map.2 ⟨y, hy, e⟩
+    obtain ⟨y, hy, e⟩ := mem_strangers (n := n) (before := (readLinks nodes).from n.waitsFor) (List.mem_filter.2 ⟨hw, hc⟩) ho hb
+    have he : x.entry.name ∈ (strangers ((readLinks nodes).from n.waitsFor) n (writers.filter (·.unclear))).map (·.name) := List.mem_map.2 ⟨y, hy, e⟩
     have note : ∀ {es : List String}, x.entry.name ∈ es → ∀ ts os, hiddenWarning n ts os es ∈ hiddenNote n ts os es := fun {es} he ts os => by
       rw [hiddenNote, ite_eq_right (by rw [List.isEmpty_iff]; exact List.ne_nil_of_mem he)]
       exact List.mem_singleton.2 rfl

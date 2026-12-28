@@ -2365,15 +2365,28 @@ def strayKeys (checked : Bool) (done : List Done) : List (String × String × St
       (!checked && k.refers.any fun r => done.any (·.makes r.1)) then none
     else (done.find? fun d => d.makes t || d.tables.any (·.table == t)).map fun d => (d.raw.name, entry, t, k)
 
+/-- 意味: 名前が、テーブルの前までの内容（`Adapter.pastName`）か、順序の決まっていない読み取りの見る内容（`Adapter.seenName`）を表すこと。 -/
+def standsIn (n : String) : Bool := Adapter.isPastName n || Adapter.isSeenName n
+
+/-- **The statement reads the table itself.** `t (before)` and `t (seen by r)` are names of the model; what BigQuery reads is `t`, with the keys that are declared on `t`.
+
+意味: ノード `d` の文が名前で読むテーブル。前までの内容か、順序の決まっていない読み取りの見る内容なら、もとのテーブルも加える。それらを表すノード自身には、加えない。 -/
+def Done.readNames (d : Done) : List String :=
+  if standsIn d.raw.name then d.tables.map (·.table) else (d.tables.map (·.table)).flatMap fun n => if standsIn n then [n, Adapter.pastTable n] else [n]
+
 /-- BigQuery puts the query of a view in the place of its name, so that a query that reads a view reads the tables of the view.
 
 意味: 名前が `names` のテーブルかビューを読む文が、読むことになるテーブルとビュー。ビューは、その問い合わせが読むものに、たどれるだけたどる。 -/
 def readThrough (done : List Done) (names : List String) : List String :=
   let views := done.filter (·.raw.kind.computed)
-  views.foldl (fun acc _ => (acc ++ (views.filter fun v => acc.contains v.raw.name).flatMap (·.tables.map (·.table))).eraseDups) names
+  views.foldl (fun acc _ => (acc ++ (views.filter fun v => acc.contains v.raw.name).flatMap (·.readNames)).eraseDups) names
 
 /-- 意味: ノード `d` の文が、読むか書くテーブルとビュー。ビューを通して読むもの（`readThrough`）を含む。 -/
-def Done.touchable (done : List Done) (d : Done) : List String := readThrough done (d.raw.name :: d.raw.beside ++ d.tables.map (·.table))
+def Done.touchable (done : List Done) (d : Done) : List String := readThrough done (d.raw.name :: d.raw.beside ++ d.readNames)
+
+/-- 意味: ノード `d` の文が、ビューを通すものも含めて、この実行の書いたものでないかもしれない内容（`standsIn`）を読む、もとのテーブル。そのような内容を表すノード自身については、無い。 -/
+def Done.olds (done : List Done) (d : Done) : List String :=
+  if standsIn d.raw.name then [] else ((readThrough done d.readNames).filter standsIn).map Adapter.pastTable
 
 /-- **What the pipeline makes itself is never left to a premise.** A key on a table that only outside processing fills, or that the pipeline only reads, says something of an outside input, unless it refers to a table that the pipeline makes.
 BigQuery can rely on such a key only where one query reads both tables, so every node that reads both asks it before its first statement (`RawNode.readKeys`).
@@ -2398,7 +2411,7 @@ def Done.there (d : Done) : List String := (if d.source.isUpdate then [d.raw.nam
 
 /-- 意味: ノード `d` のどの文も、テーブル `t` の行を読まないこと（`GoogleSql.Tree.Command.leavesUnread`）。`t` を読むビューも、読まない。 -/
 def Done.leavesUnread (done : List Done) (d : Done) (t : String) : Bool :=
-  d.visits.all (·.2.leavesUnread t) && !(readThrough done ((d.tables.map (·.table)).filter (· != t))).contains t
+  d.visits.all (·.2.leavesUnread t) && !(d.olds done).contains t && !(readThrough done (d.readNames.filter (· != t))).contains t
 
 /-- 意味: どれかのノードの文が、テーブル `t` に残すと分かるキー。文字列の中には見つからないものも含む。 -/
 def keysLeft (done : List Done) (t : String) : List GoogleSql.TableKey := done.flatMap fun e => e.keys.flatMap (GoogleSql.Tree.keysOf e.raw.known true t [] [])
@@ -2534,14 +2547,20 @@ def lastCause (t : String) (k : GoogleSql.TableKey) : List Done → GoogleSql.Lo
 def looseCause (before : List Done) (e : Done) (t : String) (k : GoogleSql.TableKey) : GoogleSql.LooseCause :=
   if e.writesTo t then e.unreached t else if k.refers.any fun r => e.writesTo r.1 then .later e.raw.name else lastCause t k before.reverse
 
+/-- **A key says nothing of older rows.** The rows a node finds in `t` before this run writes `t` were checked, if at all, against what an earlier run left in the table referred to; this run may have changed that table since, while the key still stands.
+
+意味: `olds` のテーブルの、前までの内容を読む文が、テーブル `t` のキー `k` に頼りうること。`t` か、キーの指すテーブルが、そこにあること。 -/
+def leansOnOld (olds : List String) (t : String) (k : GoogleSql.TableKey) : Bool := olds.contains t || k.refers.any (olds.contains ·.1)
+
 /-- A stopgap: what is refused here is unfinished, not left out (docs/completion-plan.md 5.17). **What the pipeline writes is never left to a premise.**
 
 意味: パイプラインの書くテーブルに関わるキーに、どれかのノードの文が頼りうるのに、読む前に確かめたと言えないために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
 def looseKey? (done : List Done) : Option (String × String × String) :=
-  let rows := (done.map fun d => (d, d.nears done)).zipIdx
+  let rows := (done.map fun d => (d, d.nears done, d.olds done)).zipIdx
   let ages := agesIn done
   (keysMet done).findSome? fun (t, k) => if !pipelined done t k then none else
-    (rows.find? fun x => !keyAsked ages (done.take x.2) x.1.1 t k && leansOn x.1.2 t k).map fun x => (x.1.1.raw.name, "a declared key", GoogleSql.looseText t k (looseCause (done.take x.2) x.1.1 t k))
+    (rows.find? fun x => (leansOnOld x.1.2.2 t k || !keyAsked ages (done.take x.2) x.1.1 t k) && leansOn x.1.2.1 t k).map fun x =>
+      (x.1.1.raw.name, "a declared key", GoogleSql.looseText t k (if leansOnOld x.1.2.2 t k then .older else looseCause (done.take x.2) x.1.1 t k))
 
 /-- 意味: ノードのキーのために、変換を断る理由（ノード、見出し、文）。文が加える外部キー（`referenceFault?`）、強制される契約の外部キー（`contractKey?`）、引き継いだキーの列を変える文（`movedKey?`）、別のプロジェクトへ引き継ぐ外部キー（`strandedKey?`）、行が守ることを確かめられないキー（`strayKey?`、`lateKey?`、`hiddenKey?`、`referredKey?`、`looseKey?`）を調べる。無ければ「なし」。 -/
 def keyFault? (done : List Done) : Option (String × String × String) :=
