@@ -11,7 +11,7 @@ contract, in the two settings by which Flowtract has the columns compared. Every
 
 namespace Flowtract.Whole.Dbt
 
-open Adapter (Json RawNode Piece scriptText blankText endsStatement sentText)
+open Adapter (DbtUpdate Json RawNode Piece scriptText blankText endsStatement sentText)
 
 /-! ## A script of dbt and one of Flowtract -/
 
@@ -199,19 +199,50 @@ theorem made_text {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} 
 
 /-! ## The whole run -/
 
+/-- 意味: 倉庫に何かをするかもしれないこと。尋ねるだけの問い合わせ（`ask`）のほかは、すべてそうである。 -/
+def Step.acts : Step → Bool
+  | .ask _ => false
+  | _ => true
+
+/-- 意味: 並びの中の、倉庫に何かをするかもしれないもの。ジョブだけでなく、API での削除や、記述を書くことも残る。 -/
+def Plan.acts (p : Plan) : List Step := p.steps.filter Step.acts
+
 /-- 意味: 並びの中のジョブの、スクリプトとしての文字列。 -/
-def Plan.scripts (p : Plan) : List String := p.steps.filterMap fun
+def scriptsOf (l : List Step) : List String := l.filterMap fun
   | .job ps => some (script ps)
   | _ => none
 
-theorem Plan.scripts_append (a b : Plan) : (a ++ b).scripts = a.scripts ++ if a.stops.isSome then [] else b.scripts := by
-  unfold Plan.scripts
-  rw [Plan.steps_append, List.filterMap_append]
+theorem Plan.acts_append (a b : Plan) : (a ++ b).acts = a.acts ++ if a.stops.isSome then [] else b.acts := by
+  unfold Plan.acts
+  rw [Plan.steps_append, List.filter_append]
   split <;> rfl
+
+/-- 意味: フックのジョブ。 -/
+def hookJobs (hs : List Hook) : List Step := (hookTexts hs).map (.job [.raw ·])
+
+/-- **What dbt does to make a table**, from the pre-hooks to the post-hooks. Between the deletion and the creation nothing stands under the name of the model.
+
+意味: テーブルを作る実行で、dbt のすること。前のフック、`gone` のときに、その名前にあるものを API で消すこと、作る文のジョブ、後のフックの順。`options` は `OPTIONS` の句、`header` はその実行のコンパイル結果の `sql_header`。 -/
+def making (s : Settings) (gone : Bool) (header : Option String) (options q : String) : List Step :=
+  hookJobs s.pre ++ (if gone then [.drop s.this] else []) ++ [.job (declared s q ++ header.toList.map .raw ++ [.statement (creation s options s.this q)])] ++ hookJobs s.post
+
+/-- 意味: 増分更新のモデルのテーブルを作る前に、dbt が、その名前にあるものを消すこと。ビューと、分割かクラスタ化が設定と違うもの（MAT/incremental.sql:109-126）。 -/
+def World.goneIncremental (w : World) : Bool := w.stands == .view || (w.stands != .absent && !w.replaceable)
+
+/-- 意味: 種類が `table` のモデルのテーブルを作る前に、dbt が、その名前にあるものを消すこと。テーブルでないものと、分割かクラスタ化が設定と違うテーブル（MAT/table.sql:12-42）。 -/
+def World.goneTable (w : World) : Bool := (w.stands != .absent && w.stands != .table) || (w.stands == .table && !w.replaceable)
 
 /-- 意味: テーブルを作る実行で、dbt の送るスクリプト。前のフック、作る文のジョブ、後のフックの順。`options` は `OPTIONS` の句、`header` はその実行のコンパイル結果の `sql_header`。 -/
 def madeScripts (s : Settings) (header : Option String) (options q : String) : List String :=
   (hookTexts s.pre).map (script [.raw ·]) ++ [script (declared s q ++ header.toList.map .raw ++ [.statement (creation s options s.this q)])] ++ (hookTexts s.post).map (script [.raw ·])
+
+/-- 題名: テーブルを作る実行で dbt の送るスクリプトは、API での削除があっても無くても、同じである -/
+theorem making_scripts (s : Settings) (gone : Bool) (header : Option String) (options q : String) : scriptsOf (making s gone header options q) = madeScripts s header options q := by
+  have hj : ∀ hs, scriptsOf (hookJobs hs) = (hookTexts hs).map (script [.raw ·]) := by intro hs; unfold scriptsOf hookJobs; simp [List.filterMap_map, Function.comp_def]
+  have ha : ∀ a b, scriptsOf (a ++ b) = scriptsOf a ++ scriptsOf b := fun _ _ => List.filterMap_append ..
+  unfold making madeScripts
+  rw [ha, ha, ha, hj, hj]
+  cases gone <;> simp [scriptsOf]
 
 /-- 意味: つなぐ文字列が、どれも閉じていて、空白だけでないこと。`w` は Flowtract の、`c` は dbt の、テーブルを作る文。 -/
 structure ClosedJob (s : Settings) (header : Option String) (w c q : String) : Prop where
@@ -300,31 +331,31 @@ theorem jobs_filled {n : RawNode} {t : Adapter.Destination} {path : Adapter.RunP
 
 theorem grants_goes_on (s : Settings) (w : World) (o : String) (b : Bool) : (grants s w o b).stops = none := by unfold grants; split <;> rfl
 
-/-- 題名: 増分更新のモデルの、テーブルを作る実行で、dbt の送るスクリプトは、前のフック、作るジョブ、後のフック、権限を、この順に並べたものである
+/-- 題名: 増分更新のモデルの、テーブルを作る実行で、dbt のすることは、前のフック、その名前にあるものの削除、作るジョブ、後のフック、権限、記述を、この順に並べたものである
 
 変数:
 * `s` — 増分更新のモデルの設定
 * `w` — 倉庫。テーブルが無いか、ビューがあるか、全件更新を求めるもの
 * `q` — その実行のクエリ -/
 theorem incremental_made {s : Settings} {w : World} (q : String) (hk : s.kind = .incremental) (hw : w.stands = .absent ∨ w.stands = .view ∨ refreshes s w = true) (hc : (s.partition.any (·.copies) && s.strategy == .merge) = false) :
-    (incremental s w q).scripts = madeScripts s s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).scripts := by
+    (incremental s w q).acts = making s w.goneIncremental s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).acts ++ (docs s).acts := by
   have hu : (w.stands != .absent && w.stands != .view && !refreshes s w) = false := by
     rcases hw with h | h | h <;> simp [h]
   have hi : ∀ hs, (hooksInside hs).stops = none := fun _ => rfl
-  have hj : ∀ hs, (hooksInside hs).scripts = (hookTexts hs).map (script [.raw ·]) := by
-    intro hs; unfold hooksInside hookTexts Plan.scripts only; simp [List.filterMap_map, Function.comp_def]
-  have hd : (docs s).scripts = [] := by unfold docs when_ only Plan.scripts; cases s.docs <;> rfl
-  have hdrop : ∀ b x, (when_ b [.drop x]).scripts = [] := by intro b x; unfold when_ only Plan.scripts; cases b <;> rfl
+  have hj : ∀ hs, (hooksInside hs).acts = hookJobs hs := by
+    intro hs; unfold hooksInside hookJobs hookTexts Plan.acts only; simp [List.filter_map, Function.comp_def, Step.acts]
+  have hdrop : ∀ b x, (when_ b [.drop x]).acts = if b then [.drop x] else [] := by intro b x; unfold when_ only Plan.acts; cases b <;> rfl
+  have hds : (docs s).stops = none := rfl
   have hstop : ∀ b x, (when_ b x).stops = none := fun _ _ => rfl
-  have hcr : (create s true q).scripts = [script (maxPartition s q ++ headed s ++ [.statement (creation s (optionsClause s.options) s.this q)])] := by
-    unfold create compared Plan.scripts only
-    cases s.contract <;> simp
+  have hcr : (create s true q).acts = [.job (maxPartition s q ++ headed s ++ [.statement (creation s (optionsClause s.options) s.this q)])] := by
+    unfold create compared Plan.acts only
+    cases s.contract <;> simp [Step.acts]
   have hcs : (create s true q).stops = none := rfl
-  have ho : (only []).scripts = [] := rfl
+  have ho : (only []).acts = [] := rfl
   have ho' : (only []).stops = none := rfl
   unfold incremental
   simp only [hu, hc, Bool.false_eq_true, ite_false, Bool.not_false, ite_true, Bool.false_and]
-  simp [Plan.scripts_append, Plan.stops_append, hi, hj, hd, hdrop, hstop, hcr, hcs, ho, ho', grants_goes_on, madeScripts, declared, hk, headed]
+  simp [Plan.acts_append, Plan.stops_append, hi, hj, hds, hdrop, hstop, hcr, hcs, ho, ho', grants_goes_on, making, World.goneIncremental, declared, hk, headed]
 
 /-- 題名: テーブルを持つモデルの種類は、dbt の規則で読むと、`table` か `incremental` で、設定に書かれたとおりである -/
 theorem stores_kind {e : Json} {k : Kind} (hs : Stores e) (hc : kindOf e = .ok k) :
@@ -391,13 +422,90 @@ theorem Accepted.filled {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : 
   refine creation_pieces h.single ?_ (partition_read P.partition h.stores.not_view).1 (this_read P.this).1 header q w
   rcases stores_kind h.stores P.kind with h | h <;> rw [h.1, h.2] <;> rfl
 
+/-- 題名: 更新の文を宣言から書ける増分更新のモデルでは、dbt は、`copy_partitions` に合わない方式のために止まることがない
+
+変数:
+* `d` — 更新の文を書くもとになる宣言。書けないモデルは、断られる -/
+theorem Accepted.apart {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental)
+    {d : DbtUpdate} (hd : Adapter.Dbt.statementOf inc e = .dbt d) : (s.partition.any (·.copies) && s.strategy == .merge) = false := by
+  have P := Settings.parts h.read
+  have hc := (partition_read P.partition h.stores.not_view).2
+  have hs := strategy_read (h.updated hk ▸ P.strategy) h.batches
+  cases hp : s.partition with
+  | none => rfl
+  | some p =>
+    cases hq : p.copies with
+    | false => simp [hq]
+    | true =>
+      rw [hp] at hc
+      have := (Adapter.dbtStatement_copied hd (show Adapter.Dbt.copiesPartitions e = true by simp [hc, hq])).1
+      rcases hs with ⟨_, h1⟩ | ⟨h1, _⟩
+      · rcases h1 with h1 | h1 <;> simp [h1] at this
+      · simp [h1]
+
+/-- 題名: Flowtract がテーブルと読む増分更新のモデルでは、dbt は、どの実行でも作り直し、`copy_partitions` に合わない方式のために止まることがない -/
+theorem Accepted.rebuilds {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .table)
+    (hi : s.kind = .incremental) : (∀ w, refreshes s w = true) ∧ (s.partition.any (·.copies) && s.strategy == .merge) = false := by
+  have P := Settings.parts h.read
+  have hm : (Adapter.Dbt.configOf e).getStr? "materialized" = some "incremental" := by
+    rcases stores_kind h.stores P.kind with h1 | h1
+    · rw [hi] at h1; cases h1.1
+    · exact h1.2
+  have ha : Adapter.Dbt.alwaysRebuilt e = true := by
+    unfold Adapter.Dbt.kindOf at hk
+    rw [hm] at hk
+    revert hk
+    cases Adapter.Dbt.alwaysRebuilt e
+    · intro hk; exfalso; revert hk; simp <;> (repeat' split) <;> simp
+    · intro _; rfl
+  have ha' := ha
+  unfold Adapter.Dbt.alwaysRebuilt at ha'
+  simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, ne_eq] at ha'
+  obtain ⟨⟨hf, _⟩, _⟩ := ha'
+  constructor
+  · intro w
+    have : s.fullRefresh = some true := by
+      rw [P.fullRefresh, setting_config]
+      cases hv : (Adapter.Dbt.configOf e).get? "full_refresh" with
+      | none => rw [hv] at hf; cases hf
+      | some v => rw [hv] at hf; cases v <;> simp_all [Json.bool?, Json.isNull, Option.filter]
+    simp [refreshes, this]
+  · have hc := (partition_read P.partition h.stores.not_view).2
+    have hs := strategy_read (hi ▸ P.strategy) h.batches
+    have hp := h.problems
+    unfold Adapter.Dbt.settingProblems at hp
+    simp only [List.append_eq_nil_iff] at hp
+    have hq : Adapter.Dbt.partitionProblems e = [] := by simp_all
+    cases hpt : s.partition with
+    | none => rfl
+    | some p =>
+      cases hcp : p.copies with
+      | false => simp [hcp]
+      | true =>
+        rw [hpt] at hc
+        have hcc : Adapter.Dbt.copiesPartitions e = true := by simp [hc, hcp]
+        have hdc : Adapter.Dbt.partitionDeclared e = true := by unfold Adapter.Dbt.copiesPartitions at hcc; exact (Bool.and_eq_true_iff.1 hcc).1
+        unfold Adapter.Dbt.partitionProblems at hq
+        rw [hdc] at hq
+        simp only [Bool.not_true, Bool.false_eq_true, ite_false] at hq
+        split at hq
+        · cases hq
+        · simp only [List.append_eq_nil_iff] at hq
+          have h1 := hq.1.2
+          rw [hm, ha, hcc] at h1
+          rcases hs with ⟨_, h2⟩ | ⟨h2, _⟩
+          · exfalso; rcases h2 with h2 | h2 <;> rw [h2] at h1 <;> simp at h1
+          · simp [h2]
+
 /-- **The first creation of the table of an incremental model.** The two right-hand sides differ in the clause `OPTIONS` of the statement that makes the table, and in the grants, which are not written (I7).
 
 題名: 受け付けた増分更新のモデルの、最初の作成で、Flowtract が書くスクリプトは、フックも含めて、dbt の送るものと、`OPTIONS` の書き方、権限、API での削除のほかは、空白と空の文を除いて同じである
 
 `OPTIONS` は、設定の名前と値が同じで、並ぶ順と真偽値の綴りだけが違ってよい（`SameOptions`）。Flowtract は、ほかに、契約の列を比べるための組を書く（`writtenOptions`）。
 
-述べていないこと: dbt が、前のフックと作る文の間に、その名前のもの（ビュー、分割かクラスタ化の違うテーブル）を API で消すこと。両辺ともスクリプトだけを並べるので、これは現れない（I1）。`microbatch`、列に書かれた主キー、外部キー、空白だけの `sql_header`、フックの Jinja の値（`Accepted`）。文字列が閉じていること（`hc`、`hj`）。dbt だけが答えを読む問い合わせ（契約の列）と、途中で止まること。
+dbt は、前のフックと作る文の間に、その名前のもの（ビュー、分割かクラスタ化の違うテーブル）を API で消す（`making` の `gone`）。Flowtract は、これを書かない。消した後、作る文が終わるまで、その名前には何も無い。
+
+述べていないこと: 作る文のジョブが、消された名前を読まないこと（I1）。`microbatch`、列に書かれた主キー、外部キー、空白だけの `sql_header`、フックの Jinja の値（`Accepted`）。文字列が閉じていること（`hc`、`hj`）。dbt だけが答えを読む問い合わせ（契約の列）と、途中で止まること。
 
 変数:
 * `ctx`、`inc`、`fr`、`e` — 読み取りの文脈、ほかのコンパイル結果、モデルの記録
@@ -405,13 +513,13 @@ theorem Accepted.filled {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : 
 * `w` — 倉庫。テーブルが無いか、同じ名前のビューがあるもの
 * `q` — 作成の状態でコンパイルされたクエリ -/
 theorem node_created {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental)
-    {q : String} (hq : e.getStr? "compiled_code" = some q) (hh : ∀ t, s.header = some t → blankText t = false) (hp : (s.partition.any (·.copies) && s.strategy == .merge) = false)
+    {q : String} (hq : e.getStr? "compiled_code" = some q) (hh : ∀ t, s.header = some t → blankText t = false) {d : DbtUpdate} (hd : Adapter.Dbt.statementOf inc e = .dbt d)
     (hc : ClosedTexts e s (writtenOptions e q))
     (hj : ClosedJob s s.header ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) q)
     {t : Adapter.Destination} {w : World} (hw : w.stands = .absent ∨ w.stands = .view) :
     (∃ jobs, (Adapter.Dbt.modelNode ctx inc fr e).jobs t .create = some jobs ∧ SameJobs jobs (madeScripts s s.header (Adapter.optionsText (writtenOptions e q)) q)) ∧
-      (incremental s w q).scripts = madeScripts s s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).scripts ∧ SameOptions (Adapter.Dbt.optionsOf e) s.options := by
-  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.hooks⟩, incremental_made q (h.updated hk) (by rcases hw with h | h <;> simp [h]) hp, h.options⟩
+      (incremental s w q).acts = making s w.goneIncremental s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).acts ++ (docs s).acts ∧ SameOptions (Adapter.Dbt.optionsOf e) s.options := by
+  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.hooks⟩, incremental_made q (h.updated hk) (by rcases hw with h | h <;> simp [h]) (h.apart hk hd), h.options⟩
   rw [← h.pre, ← h.post]
   refine jobs_filled ?_ ?_ (h.filled s.header q _)
   · show (if Adapter.supportedNodeKind (Adapter.Dbt.nodeKind inc fr e) then Adapter.Dbt.runsOf ctx fr e else _).on _ = _
@@ -439,13 +547,13 @@ theorem node_created {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Jso
 * `q` — 全件更新の状態でコンパイルされたクエリ -/
 theorem node_refreshed {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Json} {render : String → String} {s : Settings} (h : Accepted ctx inc fr e render s) (hk : Adapter.Dbt.kindOf e = .incremental)
     {q : String} (hq : Adapter.Dbt.incrementalCode fr (Adapter.Dbt.idOf e) = some q) (hr : Adapter.Dbt.neverRebuilt e = false)
-    {header : Option String} (hh : (Adapter.Dbt.otherEntry fr (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = header) (hp : (s.partition.any (·.copies) && s.strategy == .merge) = false)
+    {header : Option String} (hh : (Adapter.Dbt.otherEntry fr (Adapter.Dbt.idOf e)).bind Adapter.Dbt.headerOf = header) {d : DbtUpdate} (hd : Adapter.Dbt.statementOf inc e = .dbt d)
     (hc : ClosedTexts e s (writtenOptions e q))
     (hj : ClosedJob s header ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) q)
     {t : Adapter.Destination} {w : World} (hw : refreshes s w = true) :
     (∃ jobs, (Adapter.Dbt.modelNode ctx inc fr e).jobs t .refresh = some jobs ∧ SameJobs jobs (madeScripts s header (Adapter.optionsText (writtenOptions e q)) q)) ∧
-      (incremental { s with header } w q).scripts = madeScripts s header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).scripts ∧ SameOptions (Adapter.Dbt.optionsOf e) s.options := by
-  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.hooks⟩, incremental_made (s := { s with header }) q (h.updated hk) (.inr (.inr hw)) hp, h.options⟩
+      (incremental { s with header } w q).acts = making s w.goneIncremental header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).acts ++ (docs s).acts ∧ SameOptions (Adapter.Dbt.optionsOf e) s.options := by
+  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.hooks⟩, incremental_made (s := { s with header }) q (h.updated hk) (.inr (.inr hw)) (h.apart hk hd), h.options⟩
   rw [← h.pre, ← h.post]
   refine jobs_filled ?_ ?_ (h.filled header q _)
   · show (if Adapter.supportedNodeKind (Adapter.Dbt.nodeKind inc fr e) then Adapter.Dbt.runsOf ctx fr e else _).on _ = _
@@ -458,28 +566,25 @@ theorem node_refreshed {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : J
     rw [h.full, hk]
     simp only [ite_true, Option.bind_some, Adapter.Dbt.incrementalOf, hr, Bool.false_eq_true, ite_false, hq, Option.map_some, Adapter.Dbt.batchedQuery, h.single]; rfl
 
-/-- 題名: 種類が `table` のモデルで、dbt の送るスクリプトは、前のフック、作るジョブ、後のフック、権限を、この順に並べたものである。スクリプトは、倉庫に何があっても同じである
-
-述べていないこと: 前のフックの後に、その名前のものを API で消すこと。倉庫にあるものによって、消すことも消さないこともある。
+/-- 題名: 種類が `table` のモデルで、dbt のすることは、前のフック、その名前にあるものの削除、作るジョブ、後のフック、権限、記述を、この順に並べたものである。倉庫に何があるかで変わるのは、削除と権限だけである
 
 変数:
 * `s` — 種類が `table` のモデルの設定
 * `w` — 倉庫
 * `q` — その実行のクエリ -/
 theorem table_made {s : Settings} (w : World) (q : String) (hk : s.kind = .table) :
-    (table s w q).scripts = madeScripts s s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).scripts := by
+    (table s w q).acts = making s w.goneTable s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).acts ++ (docs s).acts := by
   have hi : ∀ hs, (hooksInside hs).stops = none := fun _ => rfl
-  have hj : ∀ hs, (hooksInside hs).scripts = (hookTexts hs).map (script [.raw ·]) := by
-    intro hs; unfold hooksInside hookTexts Plan.scripts only; simp [List.filterMap_map, Function.comp_def]
-  have hd : (docs s).scripts = [] := by unfold docs when_ only Plan.scripts; cases s.docs <;> rfl
-  have hdrop : ∀ b x, (when_ b [.drop x]).scripts = [] := by intro b x; unfold when_ only Plan.scripts; cases b <;> rfl
+  have hj : ∀ hs, (hooksInside hs).acts = hookJobs hs := by
+    intro hs; unfold hooksInside hookJobs hookTexts Plan.acts only; simp [List.filter_map, Function.comp_def, Step.acts]
+  have hdrop : ∀ b x, (when_ b [.drop x]).acts = if b then [.drop x] else [] := by intro b x; unfold when_ only Plan.acts; cases b <;> rfl
   have hstop : ∀ b x, (when_ b x).stops = none := fun _ _ => rfl
-  have hcr : (create s false q).scripts = [script (headed s ++ [.statement (creation s (optionsClause s.options) s.this q)])] := by
-    unfold create compared Plan.scripts only
-    cases s.contract <;> simp
+  have hcr : (create s false q).acts = [.job (headed s ++ [.statement (creation s (optionsClause s.options) s.this q)])] := by
+    unfold create compared Plan.acts only
+    cases s.contract <;> simp [Step.acts]
   have hcs : (create s false q).stops = none := rfl
   unfold table
-  simp [Plan.scripts_append, Plan.stops_append, hi, hj, hd, hdrop, hstop, hcr, hcs, grants_goes_on, madeScripts, declared, hk, headed]
+  cases hs : w.stands <;> cases hr : w.replaceable <;> simp [Plan.acts_append, Plan.stops_append, hi, hj, hdrop, hstop, hcr, hcs, grants_goes_on, making, World.goneTable, declared, hk, headed, hs, hr]
 
 /-- **A table that every run makes anew**: a model of the kind `table`, or one of the kind `incremental` with `full_refresh: true`, which Flowtract reads as a table.
 
@@ -499,10 +604,9 @@ theorem node_rebuilt {ctx : Adapter.Dbt.Context} {inc fr : Option Json} {e : Jso
     (hj : ClosedJob s s.header ((Adapter.Dbt.modelNode ctx inc fr e).wholeText (Adapter.contractQuery (Adapter.Dbt.contractOf e) q)) (creation s (Adapter.optionsText (writtenOptions e q)) s.this q) q)
     {t : Adapter.Destination} {path : Adapter.RunPath} (hpath : path ≠ .incremental) {w : World} :
     (∃ jobs, (Adapter.Dbt.modelNode ctx inc fr e).jobs t path = some jobs ∧ SameJobs jobs (madeScripts s s.header (Adapter.optionsText (writtenOptions e q)) q)) ∧
-      (s.kind = .table → (table s w q).scripts = madeScripts s s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).scripts) ∧
-      (s.kind = .incremental → refreshes s w = true → (s.partition.any (·.copies) && s.strategy == .merge) = false →
-        (incremental s w q).scripts = madeScripts s s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).scripts) ∧ SameOptions (Adapter.Dbt.optionsOf e) s.options := by
-  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.hooks⟩, table_made w q, fun k r p => incremental_made q k (.inr (.inr r)) p, h.options⟩
+      (s.kind = .table → (table s w q).acts = making s w.goneTable s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).acts ++ (docs s).acts) ∧
+      (s.kind = .incremental → (incremental s w q).acts = making s w.goneIncremental s.header (optionsClause s.options) q ++ (grants s w "table" (w.stands != .absent)).acts ++ (docs s).acts) ∧ SameOptions (Adapter.Dbt.optionsOf e) s.options := by
+  refine ⟨⟨_, ?_, made_scripts (made_text h.read h.full h.stores h.problems h.keys hc) hj h.hooks⟩, table_made w q, fun k => incremental_made q k (.inr (.inr ((h.rebuilds hk k).1 w))) (h.rebuilds hk k).2, h.options⟩
   rw [← h.pre, ← h.post]
   refine jobs_filled ?_ ?_ (h.filled s.header q _)
   · show (if Adapter.supportedNodeKind (Adapter.Dbt.nodeKind inc fr e) then Adapter.Dbt.runsOf ctx fr e else _).on _ = _

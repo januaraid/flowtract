@@ -34,6 +34,7 @@ structure Parts (e : Json) (s : Settings) : Prop where
   contract : contractOf e = .ok s.contract
   requireFilter : s.requireFilter = ((setting e "require_partition_filter").bind Json.bool? == some true)
   onChange : s.onChange = onChangeOf e
+  fullRefresh : s.fullRefresh = (setting e "full_refresh").bind Json.bool?
   options : optionsOf e (s.kind == .view) false = .ok s.options
   snapshot : (if s.kind == .snapshot then (snapshotOf e).map some else .ok none) = .ok s.snapshot
 
@@ -60,7 +61,7 @@ theorem Settings.parts {e : Json} {render : String → String} {s : Settings} (h
     rename_i hk
     obtain ⟨_, h13, h⟩ := bind_ok h
     cases h
-    exact ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, rfl, rfl, ho, by simpa [hk] using h13⟩
+    exact ⟨h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, rfl, rfl, rfl, ho, by simpa [hk] using h13⟩
 
 /-! ## The settings one by one -/
 
