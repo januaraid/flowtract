@@ -96,28 +96,30 @@ def Node.Whole (E : List Extern) (M : Meaning) (T : Tables) (x : Node) : Prop :=
 
 variable {E : RunWorld} {H : String → Tables}
 
-theorem Nodes.whole (hE : ∀ n, Regular D0 (E.at n)) (hN : ∀ n, Silent (meaning D0 (E.at n) n)) {x : Node} {after : List Node} :
+theorem Regular.moved {w : Core.World} (h : Regular D0 w) (hD : D.externs = D0.externs ∧ D.models = D0.models ∧ D.contracts = D0.contracts) : Regular D w := by
+  obtain ⟨t, e, c, m⟩ := D
+  obtain ⟨t', e', c', m'⟩ := D0
+  obtain ⟨rfl, rfl, rfl⟩ := hD
+  exact ⟨h.known, h.width⟩
+
+theorem Node.whole_of {w : Core.World} {node : String} (hE : Regular D0 w) (hN : Silent (meaning D0 w node)) (hD : D.externs = D0.externs ∧ D.models = D0.models ∧ D.contracts = D0.contracts) (hT : TablesFull D T) {x : Node}
+    {cols : List (String × SqlType)} {q : Core.Rel} {C : Core.Decls} {vs : Core.Views} (h2 : x.stmt.conv D = .ok (cols, q)) (hg : x.gated D C vs (cols.map (·.2)) = true) : x.Whole D0.externs (meaning D0 w node) T := by
+  have hr := hE.moved hD
+  rw [← meaning_externs (D := D) ⟨hD.1, hD.2.1⟩] at hN ⊢
+  rw [← hD.1]
+  refine ⟨?_, fun g b h3 h4 => ?_⟩
+  · obtain ⟨a, b, c⟩ := Stmt.whole hr hN hT h2; exact ⟨c, a, b⟩
+  · obtain ⟨cols', q', h5, _⟩ := Node.gated_keeps hg h3 h4
+    obtain ⟨a, b, c⟩ := Stmt.whole hr hN hT h5; exact ⟨c, a, b⟩
+
+/-- **What a run has left is full where the conversion of the rest knows it.** -/
+theorem Nodes.full (hE : ∀ n, Regular D0 (E.at n)) (hN : ∀ n, Silent (meaning D0 (E.at n) n)) {rest : List Node} :
     ∀ (before : List Node) {D : Decls} {C : Core.Decls} {vs : Core.Views} {cl : Closure} {its its' : List (String × Item)},
-    nodesConv D C vs (before ++ x :: after) = .ok cl → (D.externs = D0.externs ∧ D.models = D0.models ∧ D.contracts = D0.contracts) →
+    nodesConv D C vs (before ++ rest) = .ok cl → (D.externs = D0.externs ∧ D.models = D0.models ∧ D.contracts = D0.contracts) →
     (∀ n, TablesFull D (seen (H n) (meaning D0 (E.at n) n) its)) → Nodes.EvAt H (fun n => meaning D0 (E.at n) n) its before (.ok its') →
-    ∀ n, x.Whole D0.externs (meaning D0 (E.at n) n) (seen (H n) (meaning D0 (E.at n) n) its')
-  | [], D, _, _, _, its, _, h, hD, hT, hr, n => by
-    cases hr
-    obtain ⟨-, cols, q, -, h2, -, -, hg, -⟩ := nodesConv_cons h
-    have hr : Regular D (E.at n) := by
-      obtain ⟨t, e, c, m⟩ := D
-      obtain ⟨t', e', c', m'⟩ := D0
-      obtain ⟨rfl, rfl, rfl⟩ := hD
-      exact ⟨(hE n).known, (hE n).width⟩
-    have hN := hN n
-    have hT := hT n
-    rw [← meaning_externs (D := D) ⟨hD.1, hD.2.1⟩] at hN hT ⊢
-    rw [← hD.1]
-    refine ⟨?_, fun g b h3 h4 => ?_⟩
-    · obtain ⟨a, b, c⟩ := Stmt.whole hr hN hT h2; exact ⟨c, a, b⟩
-    · obtain ⟨cols', q', h5, _⟩ := Node.gated_keeps hg h3 h4
-      obtain ⟨a, b, c⟩ := Stmt.whole hr hN hT h5; exact ⟨c, a, b⟩
-  | ⟨name, isView, s, g⟩ :: before, D, C, vs, cl, its, its', h, hD, hT, hr, n => by
+    ∃ D' C' vs' cl', nodesConv D' C' vs' rest = .ok cl' ∧ (D'.externs = D0.externs ∧ D'.models = D0.models ∧ D'.contracts = D0.contracts) ∧ ∀ n, TablesFull D' (seen (H n) (meaning D0 (E.at n) n) its')
+  | [], D, C, vs, cl, _, _, h, hD, hT, hr => by cases hr; exact ⟨D, C, vs, cl, h, hD, hT⟩
+  | ⟨name, isView, s, g⟩ :: before, D, C, vs, cl, its, its', h, hD, hT, hr => by
     obtain ⟨-, cols, q, cl', h2, -, -, hg, h⟩ := nodesConv_cons h
     have other : ∀ (i : Item) (T : Tables) (M : Meaning) m, m ≠ name → ∀ r, seen T M ((name, i) :: its) m r ↔ seen T M its m r := fun i T M m e r => by
       conv => lhs; unfold seen
@@ -125,16 +127,8 @@ theorem Nodes.whole (hE : ∀ n, Regular D0 (E.at n)) (hN : ∀ n, Silent (meani
     cases hr with
     | view hr =>
       rcases h with ⟨_, h5, -⟩ | ⟨hv, _⟩
-      · refine Nodes.whole hE hN before h5 hD (fun n => tables_full (hT n) (other _ _ _) ?_ ?_) hr n
-        · have hr : Regular D (E.at n) := by
-            obtain ⟨t, e, c, m⟩ := D
-            obtain ⟨t', e', c', m'⟩ := D0
-            obtain ⟨rfl, rfl, rfl⟩ := hD
-            exact ⟨(hE n).known, (hE n).width⟩
-          have hN := hN n
-          have hT := hT n
-          rw [← meaning_externs (D := D) ⟨hD.1, hD.2.1⟩] at hN hT ⊢
-          obtain ⟨a, b, c⟩ := Stmt.whole hr hN hT h2
+      · refine Nodes.full hE hN before h5 hD (fun n => tables_full (hT n) (other _ _ _) ?_ ?_) hr
+        · obtain ⟨c, a, b⟩ := (Node.whole_of (hE n) (hN n) hD (hT n) (x := ⟨name, true, s, none⟩) h2 hg).1
           obtain ⟨res, h6⟩ := Stmt.outcome a b
           exact ⟨_, by unfold seen; rw [ite_eq_left rfl]; exact ⟨res, (c res).2 h6, rfl⟩⟩
         · intro t ht
@@ -148,7 +142,7 @@ theorem Nodes.whole (hE : ∀ n, Regular D0 (E.at n)) (hN : ∀ n, Silent (meani
     | table h6 hr =>
       rcases h with ⟨hv, _⟩ | ⟨_, h5, -⟩
       · cases hv
-      · refine Nodes.whole hE hN before h5 hD (fun n => tables_full (hT n) (other _ _ _) ⟨_, by unfold seen; rw [ite_eq_left rfl]⟩ ?_) hr n
+      · refine Nodes.full hE hN before h5 hD (fun n => tables_full (hT n) (other _ _ _) ⟨_, by unfold seen; rw [ite_eq_left rfl]⟩ ?_) hr
         intro t ht
         unfold seen at ht
         rw [ite_eq_left rfl] at ht
@@ -176,6 +170,9 @@ theorem Pipeline.whole {before after : List Node} {x : Node} {target : String} {
   split at h
   · rw [bind_ok] at h; obtain ⟨_, h, -⟩ := h; simp at h
   · simp only [refuse_else] at h
-    exact Nodes.whole hE hN before h.2 ⟨rfl, rfl, rfl⟩ (fun n => show TablesFull D (seen (H n) _ []) by rw [show seen (H n) (meaning D (E.at n) n) [] = H n from funext fun _ => funext fun _ => by unfold seen; rfl]; exact hT n) hr n
+    obtain ⟨D', _, _, _, h1, hD, hT⟩ := Nodes.full hE hN before h.2 ⟨rfl, rfl, rfl⟩
+      (fun n => show TablesFull D (seen (H n) _ []) by rw [show seen (H n) (meaning D (E.at n) n) [] = H n from funext fun _ => funext fun _ => by unfold seen; rfl]; exact hT n) hr
+    obtain ⟨-, cols, q, -, h2, -, -, hg, -⟩ := nodesConv_cons h1
+    exact Node.whole_of (hE n) (hN n) hD (hT n) h2 hg
 
 end Flowtract.GoogleSql.Tree
