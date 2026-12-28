@@ -338,9 +338,10 @@ theorem quiet_col {c : Col} {k : Bool} : Calm M (.col c k) := fun _ h => by case
 
 theorem Apart.value {a p : Expr} (h : Apart M a p) : (partOf a).isNone = true := by cases h <;> rfl
 
-theorem apart_call {f : Fn} {t : Ty} {as : List Expr} {p : Expr} (hf : ¬ M.apart f) : Apart M (.call f t as) p ↔ ∃ a ∈ as, Apart M a p :=
+theorem apart_call {f : Fn} {t : Ty} {as : List Expr} {p : Expr} (hf : M.Plain f) : Apart M (.call f t as) p ↔ ∃ a ∈ as, Apart M a p :=
   ⟨fun h => by cases h with
-    | extern h => exact absurd h hf
+    | extern h => exact absurd h hf.1
+    | inside h => exact absurd h (hf.2 _)
     | call h1 h2 => exact ⟨_, (List.mem_filter.1 h1).1, h2⟩,
    fun ⟨_, h1, h2⟩ => .call (List.mem_filter.2 ⟨h1, h2.value⟩) h2⟩
 
@@ -478,7 +479,7 @@ theorem is_case {t : Ty} {a d : Expr} {v u : Value} (hx : Is M x o r a v) (hv : 
   rw [case_iff hx hv ha hd hw, h]
   exact or_iff_left (quiet_early fun a ha => by obtain ⟨w, h1, rfl⟩ := List.mem_map.1 ha; exact hq w h1)
 
-theorem quiet_call {f : Fn} {t : Ty} {as : List Expr} (hf : ¬ M.apart f) (h : ∀ a ∈ as, Calm M a) : Calm M (.call f t as) := by
+theorem quiet_call {f : Fn} {t : Ty} {as : List Expr} (hf : M.Plain f) (h : ∀ a ∈ as, Calm M a) : Calm M (.call f t as) := by
   intro p hp
   obtain ⟨a, h1, h2⟩ := (apart_call hf).1 hp
   exact h a h1 p h2

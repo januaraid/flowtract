@@ -32,8 +32,8 @@ written that computes the value.
 * `DECLARE x, y T DEFAULT e` computes `e` once for every variable. The documents do not say how often it is computed; for an
   expression with an open value (RAND) this permits also different values, which is the safe side for proofs. BigQuery was seen to give one value to
   all (a finite observation), so a counterexample that needs different ones may not happen there.
-* **IF, CASE, RAISE and blocks with a handler** become a list of statements by `Control.Flow.flat`, whose outcomes are proved to be those of the script
-  (`Control.flat_ok`). A condition is written as `ASSERT NOT ((c) IS TRUE)` before a branch that ends with RAISE, and otherwise as two variables,
+* **IF, CASE, RAISE and blocks with a handler** become a list of statements by `Control.Flow.flat`, which is proved to permit every outcome of the script
+  (`Control.flat_permits`; `Control.flat_ok` for the other direction). A condition is written as `ASSERT NOT ((c) IS TRUE)` before a branch that ends with RAISE, and otherwise as two variables,
   `flowtract_if_<n>` for THEN and `flowtract_if_<n+1>` for ELSE. Under such a variable g every statement keeps its text and becomes a command
   under g (`Script.Item.gate`, `Script.Item.behind`, `Command.gated`): where g is not TRUE, no part of it is computed, a subquery in it included. A DECLARE with a value and the `x` of `CASE x`
   give NULL first (nothing that is run there reads it), unless the variable is there already, as in the second round of a loop. CREATE, DROP, ALTER, `SET @@time_zone`, an EXECUTE IMMEDIATE whose text is
@@ -50,7 +50,8 @@ written that computes the value.
     from the text (`withRounds`), knowing DECLARE and SET of whole numbers only. **No established verification rests on this number**: the condition is asked in every round, as an ASSERT, and with a
     wrong number one of them fails, so that normal execution cannot be proved. A postcondition that is proved while normal execution is not does rest on it.
   * Every other loop is refused, and so are BREAK at another place, CONTINUE, labels, and RETURN in a loop.
-* RETURN is accepted where nothing stands behind it that it would skip, in the script or, for a RETURN in a procedure, in the body of this procedure; there it does nothing.
+* RETURN is accepted where nothing stands behind it in the script that it would skip; there it does nothing. In a procedure that is called it is refused: BigQuery was seen to go on behind the CALL, but no page says so,
+  and the written script may end there too (`Reference.World.Returns`); that both are covered is not finished.
 * `BEGIN … END` without a handler is the same as its statements. The variables of a block end with it (`Shape.close`), so that a later
   block can declare the name again. A second declaration in the same block or in one inside it is refused, as in BigQuery, so that no
   name ever stands for two variables at one place. Behind the END no statement sees the variable until the name is declared again (`Cutting.ended`, `ended_hidden`), so a
@@ -157,7 +158,7 @@ inductive Cell where
 
 * `change` — 行を変える文と、問い合わせ。INSERT、UPDATE、DELETE、MERGE、TRUNCATE、SELECT
 * `other` — 読まない種類の文。`arm` は、構文木での種類
-* `leave` — スクリプトか手続きの本体の中で、後ろに何も無い RETURN。何もしない
+* `leave` — スクリプトの中で、後ろに何も無い RETURN。何もしない。手続きの本体の中の RETURN は断る
 * `subject` — `CASE x` の `x`。`value` は、式の場所
 * `test` — IF、ELSEIF、WHEN の条件。`subject` は、`CASE x` の `x` の場所の始まり。`x` が無ければ「なし」
 * `turn` — 繰り返しを続けるか、抜けるかの条件。回数は Flowtract が数えたもの（`withRounds`）なので、条件を確かめる ASSERT は、その数え方を確かめる（`guessed`）
@@ -723,7 +724,7 @@ def loopFlow (read : Msg → V (Control.Prog Part)) (away : Bool) (arm : String)
 
 /-- 意味: 構文木の文 1 つを、分岐とハンドラーと繰り返しのあるスクリプトにする。ほかの扱わない種類の文は `Shape.other` にし、実行される所に
 あれば `Cut.allowed` が断る。`fuel` は入れ子の深さ。`w` は、知っている手続きと、いま本体を読んでいる手続き。`last` は、この文の後に、スクリプトの文が（手続きの本体を読んでいるときは、その本体の文が）何も
-実行されないこと。RETURN は、そのときだけ受け付ける。手続きの中の RETURN は、その手続きだけを終わらせる。 -/
+実行されないこと。RETURN は、そのときだけ受け付ける。呼び出した手続きの中の RETURN は断る。手続きだけを終わらせるのか、スクリプトの全体を終わらせるのかを、文書が述べないためである。 -/
 def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → V (Control.Prog Part)
   | 0, _, _, m => refuse (.inconsistent m.type "blocks nested too deeply")
   | n + 1, w, last, m => armOf "AnyASTStatementProto" m >>= fun (a, x) =>
@@ -751,7 +752,9 @@ def statementFlow : (fuel : Nat) → (w : Around) → (last : Bool) → Msg → 
           .ok (.stmt ⟨.subject v, ((← spanOf 16 y).1, v.2), w.away⟩ (← ladder (statementFlow n w) last w.away (some v.1) (clausesIn y "else_list" "statement_list") cs).1)
       else if b = "ast_raise_statement_node" then do .ok (.raise ⟨.region, ← spanOf 16 y, w.away⟩ .done)
       else if b = "ast_return_statement_node" then
-        if last then do .ok (onePart .leave (← spanOf 16 y) w.away)
+        if w.away then refuse (.value "script" "RETURN" "in a procedure that the script calls; the documentation does not say whether it ends the procedure or the whole script"
+          "the procedure without it: leave it out where it is the last statement that is run there, and otherwise put IF around the statements that it would skip")
+        else if last then do .ok (onePart .leave (← spanOf 16 y) w.away)
         else refuse (.value "script" "RETURN" "a RETURN with statements behind it that it would skip" "RETURN as the last statement that is run")
       else if b = "ast_variable_declaration_node" then do
         let names ← identifiers (oneMsg y "variable_list")
@@ -968,7 +971,7 @@ def Cut.allowed (c : Cut) : V Unit :=
   | .plain (.outside ..), some _ => needsChoice "CALL of a procedure that the script does not make"
   | .plain (.transaction ..), some _ => needsChoice "BEGIN TRANSACTION, COMMIT or ROLLBACK"
   | .plain (.zone _), some _ => refuse (.value "script" "IF or CASE" "SET @@time_zone that is run on some paths only"
-      "one SET @@time_zone outside the branches, with the choice in its value, such as IF(condition, 'Asia/Tokyo', @@time_zone)")
+      "one SET @@time_zone outside the branches, to the name of a time zone written as a constant, or the time zone written in each function that needs it, as in DATE(ts, zone)")
   | _, _ => .ok ()
 
 /-! ## Cutting the text -/
@@ -1009,7 +1012,8 @@ structure Held where
 `zone` は、既定のタイムゾーンを変える文。`name` は、式が名前の確かなタイムゾーンの定数なら、その名前。`into` は、問い合わせのただ 1 つの行の値を変数に入れる、Flowtract が書いた文。
 `place` があれば、その場所を読む。`listed` は、`rounds` 回繰り返す FOR の問い合わせで、すぐ後に、`round` 回目（0 から）の値を変数に入れる文が続く。`rounds` が 0 なら、行が無いことを確かめるだけで、文は続かない。
 何もしないが、その値が問い合わせの行と同じかどうかを確かめるために読む。`refill` は、契約の述べる処理が行だけを変えるテーブルの、いまの行をすべて除き、書かれた INSERT の行を入れる文で、
-`columns` は、契約の関数の結果の列。テーブルのすべての列がそこに無ければ、断る。 -/
+`columns` は、契約の関数の結果の列。テーブルのすべての列がそこに無ければ、断る。
+`fits` は、2 つ以上の変数への INTO の問い合わせ。何もせず、列の型が、変数 `names` の型と同じことだけを確かめる。違えば、断る。 -/
 inductive ItemKind where
   | statement (ddl : Bool)
   | declare (names : List String) (value : Bool)
@@ -1022,6 +1026,7 @@ inductive ItemKind where
   | listed (round rounds : Nat)
   | into (name : String) (place : Option Held)
   | refill (columns : List String)
+  | fits (names : List String)
   deriving DecidableEq, Repr
 
 /-- 意味: Flowtract が、スクリプトの条件か RAISE のために書いた文の役目。変数は、名前か、変数のテーブルの名前で書く。文を実行するかどうかは、役目ではなく、`Script.Item.gate` が決める。
@@ -1075,7 +1080,7 @@ def Script.Item.changesScope (it : Script.Item) : Bool :=
   match it.kind with
   | .statement ddl => ddl
   | .declare .. | .zone _ => true
-  | .set _ | .fields _ | .into .. | .passed _ | .noted .. | .transaction .. | .listed .. | .refill _ => false
+  | .set _ | .fields _ | .into .. | .passed _ | .noted .. | .transaction .. | .listed .. | .refill _ | .fits _ => false
 
 /-- 意味: `SELECT 式, …` の値を、1 つずつ別の変数に入れる文であること。 -/
 def ItemKind.assigns : ItemKind → Bool
@@ -1543,7 +1548,7 @@ def textNote (t : String) : String :=
     " BigQuery looks at this text only when it runs it, so compiling the script does not show that it is valid. Confirm outside that it is."
 
 /-- 意味: 問い合わせ `q` のただ 1 つの行を、変数 `names` に入れる文。行が無ければ NULL、2 行以上ならエラー。変数が 2 つ以上なら、問い合わせを 1 回だけ実行するために、
-一時テーブルに入れてから読む。列の型は、変数の型。 -/
+一時テーブルに入れてから読む。テーブルの列の型は、変数の型。問い合わせの列の型も同じことを、先に確かめる（`ItemKind.fits`）。 -/
 def intoPieces (st : Cutting) (hides : List String) (start : Nat) (q : String) (names : List String) : V (List Piece) := do
   let _ ← mapV (st.target "EXECUTE IMMEDIATE") names
   distinctTargets "EXECUTE IMMEDIATE" names
@@ -1556,7 +1561,7 @@ def intoPieces (st : Cutting) (hides : List String) (start : Nat) (q : String) (
     let name := "flowtract_into_" ++ toString start
     let table := "`" ++ name ++ "`"
     let columns := types.zipIdx.map fun (t, i) => "c" ++ toString (i + 1) ++ " " ++ t
-    .ok (⟨.statement true, "CREATE OR REPLACE TEMP TABLE " ++ table ++ " (" ++ ", ".intercalate columns ++ ") AS (\n" ++ q ++ "\n)", hides⟩ ::
+    .ok (⟨.fits names, q, hides⟩ :: ⟨.statement true, "CREATE OR REPLACE TEMP TABLE " ++ table ++ " (" ++ ", ".intercalate columns ++ ") AS (\n" ++ q ++ "\n)", hides⟩ ::
       names.zipIdx.map fun (n, i) => ⟨.into n (some ⟨name, i, names.length⟩), "SELECT (SELECT c" ++ toString (i + 1) ++ " FROM " ++ table ++ ")", hides⟩)
 
 /-- 意味: 実行する文字列の式 `e` の値が、スクリプトだけからは分からないことの、理由になる変数を挙げる文。そのような変数が無ければ、空。 -/
@@ -1774,6 +1779,17 @@ def outsOf (ps : List (ProcParam × String)) : V (List (ProcParam × String)) :=
     | some v => .ok (x.1, v)
     | none => refuse (.value "script" "CALL" ("the argument for " ++ x.1.name) "a variable, because the parameter is OUT or INOUT")) (ps.filter (·.1.mode != .given))
 
+/-- Refused for now. The documentation does not say whether a variable keeps a NULL array or holds an empty one, so the written script permits both (`Reference.Stored`); what is read for the end of a CALL
+copies the array as it is, and no theorem says yet that this covers both.
+
+意味: OUT と INOUT の引数の型が、配列でないこと。配列なら断る。 -/
+def scalarOut (sql : String) (p : ProcParam) : V Unit := do
+  let t ← spanText sql p.type
+  if ((Lex.solid (Lex.lex t.toList)).head?.map (·.upper)) == some "ARRAY" then
+    refuse (.value "script" "CALL" ("the parameter " ++ p.name ++ ", which is OUT or INOUT and an array; Flowtract has no proof yet for an array that a procedure hands back")
+      "a parameter that is no array for each value, or a temporary table that the procedure fills")
+  else .ok ()
+
 theorem mapV_from {α β : Type} {f : α → V β} : ∀ {l : List α} {m : List β}, mapV f l = .ok m → ∀ b ∈ m, ∃ a ∈ l, f a = .ok b
   | [], _, h, _, hb => by cases h; cases hb
   | x :: xs, m, h, b, hb => by
@@ -1815,7 +1831,7 @@ declared anew for the body, and `backPieces` declares it with the kept value. Th
 def callPieces (sql : String) (st : Cutting) (c : ProcCall) : V (Piece × List Piece × Cutting) := do
   let ps ← c.pairs sql
   let outs ← outsOf ps
-  let _ ← mapV (fun o => st.target "CALL" o.2) outs
+  let _ ← mapV (fun o => scalarOut sql o.1 >>= fun _ => st.target "CALL" o.2) outs
   distinctTargets "CALL" (outs.map (·.2))
   let kept := c.kept st.known
   let d := st.frames.length
@@ -2684,11 +2700,12 @@ theorem items_transactions {served : List Served} {w : JobTexts} {sql : String} 
   let ⟨p, ops, cuts, hm⟩ := items_made h
   ⟨p, ops, cuts, hm, transactions_closed hm.transactions⟩
 
-/-- 意味: 文の並び `its` が、書き並べたもの `ops` から作ってあり、文と条件の働き `W` がどうであっても、`ops` が失敗しえないなら、繰り返しのあるスクリプト `p` は、計算した回数を超えて続かず、失敗せず、
-`ops` と同じ状態で終わること。 -/
+/-- 意味: 文の並び `its` が、書き並べたもの `ops` から作ってあり、文と条件の働き `W` がどうであっても、`ops` が失敗しえず、結果の無い文にも行き着かないなら、繰り返しのあるスクリプト `p` は、計算した回数を超えて続かず、
+失敗せず、`ops` も終わる状態で終わること。どの文と条件にもどの状態でも結果があるなら、`ops` も、`p` の終わる状態でだけ終わる。 -/
 def LoopsWritten (served : List Served) (w : JobTexts) (sql : String) (m : Msg) (its : List Script.Item) : Prop :=
-  ∃ p ops cuts, Script.Made served w sql m its p ops cuts ∧ ∀ (σ : Type) (W : Control.World Part σ) (s : σ) (f : Control.Flags), ¬ Control.Op.Run W ops (s, f) none →
-    ¬ p.Over W s ∧ (∀ t, ¬ p.Ends W s (.fail t)) ∧ ∀ t, (∃ f', Control.Op.Run W ops (s, f) (some (t, f'))) ↔ p.Ends W s (.on t)
+  ∃ p ops cuts, Script.Made served w sql m its p ops cuts ∧ ∀ (σ : Type) (W : Control.World Part σ) (s : σ) (f : Control.Flags), ¬ Control.Op.Run W.filled ops (s, f) none →
+    ¬ p.Over W s ∧ (∀ t, ¬ p.Ends W s (.fail t)) ∧ (∀ t, p.Ends W s (.on t) → ∃ f', Control.Op.Run W ops (s, f) (some (t, f'))) ∧
+      (W.Total → ∀ t f', Control.Op.Run W ops (s, f) (some (t, f')) → p.Ends W s (.on t))
 
 theorem items_loops {served : List Served} {w : JobTexts} {sql : String} {m : Msg} {its : List Script.Item} (h : Script.items served w sql m = .ok its) :
     LoopsWritten served w sql m its :=

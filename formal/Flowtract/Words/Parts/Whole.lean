@@ -20,8 +20,8 @@ reading_phrase whMeaning {α : Type} (R : Tree.Parts α) (a : α) : "{R}での�
 reading_phrase whVars {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、{a}が読める変数" := R.vars a
 reading_phrase whStmt {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、文{a}を読んだもの" := R.stmt a
 reading_phrase whCond {α : Type} (R : Tree.Parts α) (a : α) : "{R}での、条件{a}の式" := R.cond a
-reading_phrase whDoes {α : Type} (R : Tree.Parts α) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (W : Tree.Control.World α Tree.State) :
-    "{W}がすることは、{R}で読んだ部分については、その文と式に許されることに限る（前からあるか：{E}、前の内容：{S}）" := R.Does E S W
+reading_phrase whDoes {α : Type} (R : Tree.Parts α) (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (G : Tree.Meaning → String → List Value → Prop) (W : Tree.Control.World α Tree.State) :
+    "{W}がすることは、{R}で読んだ部分については、その文と式に許されることと、文の後に{G}の許す行が消えることに限る（前からあるか：{E}、前の内容：{S}）" := R.Does E S G W
 reading_noun whPlace : "並びの途中で分かっていること" note "値の入った条件の変数、値を持つ変数、条件の下で宣言する変数のうち、もう値が入っているかもしれないもの、テーブルについて分かっていること。" := Tree.Place
 reading_phrase whFlags (p : Tree.Place) : "{p}のうち、値の入った条件の変数の番号" := p.flags
 reading_phrase whPlaceVars (p : Tree.Place) : "{p}のうち、値を持つ変数" := p.vars
@@ -39,7 +39,7 @@ reading_phrase whMore (P : String → Bool) (E : String → Option Bool) (S : Tr
     "{t}は、{s}に、名前が{P}に当たる変数と、前からある内容のままのテーブルを加えただけのものである（前からあるか：{E}、前の内容：{S}）" := s.More P E S t
 reading_phrase whSettled (τ : Tree.VarTypes) (st : Tree.State) : "{st}で、{τ}のどの変数も、もう一度書き込んでも変わらない値を持つ" := st.Settled τ
 
-reading_names Flowtract.GoogleSql.Tree.written_permits : "α" => "文の名前", "R" => "書かれた内容", "E" => "前からあるか", "S" => "前の内容", "W" => "実行の動作", "P" => "加えた変数の名前か",
+reading_names Flowtract.GoogleSql.Tree.written_permits : "α" => "文の名前", "R" => "書かれた内容", "E" => "前からあるか", "S" => "前の内容", "G" => "消えていてよい行", "W" => "実行の動作", "P" => "加えた変数の名前か",
   "name" => "条件の変数の名前", "r" => "分岐のあるスクリプト", "ops" => "書き直した並び", "k" => "条件の変数の数", "ws" => "書いた文の並び", "p" => "始まりの知識", "q" => "終わりの知識",
   "s" => "始まりの状態", "i" => "番号", "j" => "別の番号", "n" => "変数", "t" => "終わりの状態", "t'" => "並びの終わりの状態", "e" => "エラー"
 
@@ -48,6 +48,8 @@ reading_names Flowtract.GoogleSql.Tree.written_permits : "α" => "文の名前",
 reading_phrase whListed (k n : Nat) : "{n}回繰り返す FOR の、{k}回目（先頭が 0）の前に読む問い合わせという種類" := Tree.ItemKind.listed k n
 reading_phrase whDeclare (ns : List String) (b : Bool) : "変数{ns}の宣言という種類（DEFAULT があるか：{b}）" := Tree.ItemKind.declare ns b
 reading_phrase whRefill (cs : List String) : "契約の述べる処理が行だけを変えるテーブルの行を、書かれた INSERT の行（結果の列：{cs}）に入れ替える文という種類" := Tree.ItemKind.refill cs
+reading_phrase whFits (ns : List String) : "2 つ以上の変数{ns}への INTO の問い合わせの、列の型を確かめる文という種類" := Tree.ItemKind.fits ns
+reading_phrase whSameTypes (s : Tree.Scope) (ns : List String) (q : Tree.Stmt) : "{q}の列が、数も型も、{s}での変数{ns}と同じかどうか" := s.sameTypes ns q
 reading_phrase whItemKind (it : Tree.Script.Item) : "{it}の種類" := it.kind
 reading_phrase whBlank (k : Tree.ItemKind) : "{k}が、DEFAULT の無い DECLARE であるかどうか" := k.blank
 reading_phrase whOutputTypes (m : Proto.Msg) : "解析器の答え{m}の、出力の列の名前と型の並び（無ければ値なし）" := Tree.outputColumns? m

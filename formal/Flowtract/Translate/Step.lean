@@ -1,4 +1,8 @@
-import Flowtract.Translate.StandIn
+import Flowtract.Translate.Notices
+import Flowtract.Translate.HandedOver
+import Flowtract.Translate.SwapCheck
+import Flowtract.Translate.SpanCheck
+import Flowtract.Translate.BesideCheck
 import Flowtract.Translate.Dropped
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
@@ -14,6 +18,7 @@ import Flowtract.GoogleSql.Tree.Answered
 import Flowtract.GoogleSql.Tree.SignedAll
 import Flowtract.GoogleSql.Tree.Script.Plan
 import Flowtract.GoogleSql.Tree.Script.Shared
+import Flowtract.GoogleSql.Tree.Script.Shown
 import Flowtract.GoogleSql.PartitionBy
 
 /-!
@@ -460,7 +465,8 @@ theorem pastFault?_none {inputs : List Schema.Table} {nodes : List (String × Li
 スクリプトの後に見えるテーブルと、その列の制限と既定の値。`assumed` は、LIKE、COPY、CLONE の元のうち、スクリプトから見えないもの（`GoogleSql.Tree.Scope.inherited`）。`replaced` は、
 スクリプトの前から在るかもしれないまま CREATE OR REPLACE TABLE で置き換えるテーブルと、文が求める分割とクラスタ化（`GoogleSql.Tree.Scope.replacing`）。`made` は、文が作る、本体を読める関数と、手続きの名前、
 `unread` は、本体を読めない関数の名前。`answered` は、契約の述べる効果で置き換えた処理の、契約を引いたときの名前。
-`visits` は、読むか変えるテーブルの、文に書かれた名前と、その文（`GoogleSql.Tree.Scope.visitsOf`）。 -/
+`visits` は、読むか変えるテーブルの、文に書かれた名前と、その文（`GoogleSql.Tree.Scope.visitsOf`）。
+`commands` は、スクリプトの文のすることのすべて。 -/
 structure Done where
   raw : RawNode
   sql : String
@@ -481,6 +487,13 @@ structure Done where
   unread : List String
   keys : List (List (String × GoogleSql.Tree.KeyFact))
   visits : List (String × GoogleSql.Tree.Command) := []
+  commands : List GoogleSql.Tree.Command := []
+
+/-- 意味: スクリプトの文が書くか、作るか、消すテーブルの名前（`GoogleSql.Tree.Command.touched`）。 -/
+def Done.touched (d : Done) : List String := d.commands.flatMap GoogleSql.Tree.Command.touched
+
+/-- 意味: スクリプトの、書かれた 1 つの文を、読んだものでは、落とす行の上の計算と、その文との、2 つ以上に分けてあること（`GoogleSql.Tree.Command.isBeside`）。 -/
+def Done.splits (d : Done) : Bool := d.commands.any (·.isBeside)
 
 /-- 意味: ノードのクエリの結果を、読んだ時点で写し取るもの。論理ビューなら、行は、読む問い合わせに見える値のまま（`Tree.Stmt.read`）。
 マテリアライズドビューなら、保存される値になる。 -/
@@ -727,10 +740,18 @@ def Progress.next (p : Progress) : Looked → Progress
 
 def exchange (sha : ByteArray → String) (r : Request) (payload : ByteArray) : Exchange := ⟨r.id, r.entry.name, sha r.payload, sha payload, []⟩
 
+/-- 意味: プログラムが作るノード `n` のために Flowtract が書いた文が、依存先の行を契約に渡すと確かめられなかったとき（`handsOver`）の文。 -/
+def handsText (n : String) : String :=
+  "the query that Flowtract wrote for the contract node:" ++ n ++ " could not be shown to hand the rows of the declared dependencies to it. This is a failure of Flowtract; no statement or declaration of the project is the cause"
+
 /-- A node whose run is one query. The analyzer is given the declared dependencies the SQL mentions (`tables`); one that is declared
-and not read is no part of the request. -/
+and not read is no part of the request. For a table a program makes, the resolved statement has to hand exactly the rows of the dependencies to the contract (`handsOver`),
+and a contract that declares another type than the column has is refused (`typeFault?`). -/
 def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List Response) (f : Fixed) (D : GoogleSql.Tree.Decls)
     (moved : List String) (tables : List Schema.Table) (x : Mentioned) : M Looked :=
+  match typeFault? f.contracts x.node tables with
+  | some t => stopUnsupported x.node.name "external contract" t
+  | none =>
   match request ds tables f.contracts x.node.name x.sent with
   | .error e => .error e
   | .ok r =>
@@ -745,6 +766,8 @@ def queryStep (sha : ByteArray → String) (ds : Descriptors) (responses : List 
         let reads := (named.map GoogleSql.Tree.current).eraseDups
         if !reads.all ((tables.map (·.table)).contains ·) then
           stopFailed ("node " ++ x.node.name ++ ": the converted query reads a table the analyzer did not list for the statement")
+        else if handsOver f.contracts x.node tables (now moved) (loses x.node tables) s (reading moved q (losing x.node tables s)) = false then
+          stopFailed (handsText x.node.name)
         else .ok (.done { raw := x.node, sql := x.sql, tables, source := queryStage x.node.kind (reading moved q (losing x.node tables s))
                           calls := q.callees.eraseDups, reads, versions := versionsIn named
                           made := [], answered := [], unread := [], keys := []
@@ -789,7 +812,8 @@ def carries (c : Adapter.LayoutColumn) (d : String × SqlType) : Bool :=
 * `asked` — ツールが対象の列を途中で読んで文を書くときの、対象が決まった列を持たなければならないところまでのジョブの数
 * `source` — 分割を複製のジョブで置き換えるときの、複製の元になる中間テーブルの名前
 * `first` — 最初の文の前に、外部キーを確かめる ASSERT（`GoogleSql.Tree.Scope.firstChecks`）
-* `late` — プロジェクトのほかの要素が宣言するキーのうち、最後の文の後に確かめるもの（`GoogleSql.Tree.Scope.lastChecks`） -/
+* `late` — プロジェクトのほかの要素が宣言するキーのうち、最後の文の後に確かめるもの（`GoogleSql.Tree.Scope.lastChecks`）
+* `swap` — 更新が、新しい行の属する分割を置き換えるときの、分割の宣言 -/
 structure Script where
   path : String
   texts : List String
@@ -808,6 +832,7 @@ structure Script where
   shared : List String
   first : List GoogleSql.Tree.Command
   late : List (String × GoogleSql.TableKey)
+  swap : Option Adapter.PartitionSpec
 
 /-- 意味: `EXECUTE IMMEDIATE` で実行される文 `c` が、スクリプトの変数を読むこと。そこからは、ツールが渡すもののほかは見えない。 -/
 def Script.leaks (w : Script) (c : GoogleSql.Tree.Command) : Bool :=
@@ -973,7 +998,7 @@ that somebody else in the project writes too works on a copy of the rows found a
 scan of a query by itself; from the table of the node, and from every declared table that the script changes and nobody else in the project writes, rows go also before the first statement, if the table is there, and after every one.
 
 意味: 外部キーの確認 `w.first` の後に、読んだ文 `cs` を続け、ほかの要素が宣言するキー `w.late` の確認を終わりに加えて、次のように書き換えたもの。`s` は、最後の文の後に見えるもの。プロジェクトのほかの要素も書くテーブル `shared` の行を変える文は、その時点の行の写しを変えるものにする。期限のあるテーブルを読む走査は、対象を読むものも、消えうる行が欠けていてもよいものにする。対象と、
-スクリプトだけが変える宣言されたテーブル（`w.changing`）に期限があれば、さらに、それが在る間、最初の文の前と文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。どれも無ければ、`cs` のまま（`commands_same`）。 -/
+スクリプトだけが変える宣言されたテーブル（`w.changing`）に期限があれば、さらに、それが在る間、最初の文の前と文のそれぞれの後に、消えうる行のどれを消してもよい DELETE を挟む。どれも無ければ、`cs` の前と後に、キーの確認を加えただけのもの（`commands_same`）。 -/
 def Script.commands (w : Script) (t : Desk) (s : GoogleSql.Tree.Scope) (cs : List GoogleSql.Tree.Command) : List GoogleSql.Tree.Command :=
   let cs := w.all s cs
   GoogleSql.Tree.plannedOf (w.loose t cs) (w.names t cs) (w.age t) (expiringCopies (w.loose t cs) t.tables) (.first (w.table t cs) (w.start.has.lookup ·)) cs
@@ -991,15 +1016,15 @@ def Script.placed (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : B
     (expiringCopies (w.loose t cs) t.tables).all (fun f => !GoogleSql.Tree.noCopy (w.loose t cs) f.table || fadingIn t.tables f.table == some f) && (fadingIn t.tables w.before.target).isNone &&
     (w.there.isSome || w.expires == .never || w.start.has.lookup w.before.target == some false || GoogleSql.Tree.unseen w.before.target cs)
 
-/-- 題名: 期限で行が消えるテーブルを、スクリプトが作りも読みもせず、ほかの者も書くテーブルを変えず、初めと終わりに確かめるキーも無ければ、文の並びは、読んだもののままである
+/-- 題名: 期限で行が消えるテーブルを、スクリプトが作りも読みもせず、ほかの者も書くテーブルを変えなければ、文の並びは、読んだものの前と後に、キーを確かめる文を加えただけのものである
 
 変数:
 * `w` — スクリプト
 * `t` — 依存先のテーブル
 * `s` — 最後の文の後に見えるもの
 * `cs` — 読んだ文の並び -/
-theorem Script.commands_same {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} (h1 : w.expires = .never) (h2 : expiring t.tables = []) (h3 : w.shared = []) (h5 : w.first = []) (h6 : w.late = []) (cs : List GoogleSql.Tree.Command) :
-    w.commands t s cs = cs := by
+theorem Script.commands_same {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} (h1 : w.expires = .never) (h2 : expiring t.tables = []) (h3 : w.shared = []) (cs : List GoogleSql.Tree.Command) :
+    w.commands t s cs = w.all s cs := by
   have h4 : expiringCopies [] t.tables = [] := by
     unfold expiringCopies
     rw [List.filter_eq_nil_iff.2 fun _ _ => by simp, List.map_nil, List.append_nil, h2]
@@ -1011,10 +1036,9 @@ theorem Script.commands_same {w : Script} {t : Desk} {s : GoogleSql.Tree.Scope} 
     simp [this, Schema.Expiry.loses]
   have h7 : ∀ cs, w.aging t cs = [] := fun cs => by
     rw [Script.aging, List.filter_eq_nil_iff.2 fun x hx => by simp [h0 x hx], List.map_nil]
-  have h8 : w.loose t cs = [] := by rw [Script.loose, h3, h7]; rfl
-  have h9 : w.names t cs = [w.before.target] := by rw [Script.names, Script.changing, h7]; rfl
-  have e : w.all s cs = cs := by rw [Script.all, h5, h6, show s.lastChecks [] = [] from rfl, List.append_nil, List.nil_append]
-  rw [Script.commands, e, h8, h9, h4]
+  have h8 : ∀ cs, w.loose t cs = [] := fun cs => by rw [Script.loose, h3, h7]; rfl
+  have h9 : ∀ cs, w.names t cs = [w.before.target] := fun cs => by rw [Script.names, Script.changing, h7]; rfl
+  rw [Script.commands, h8, h9, h4]
   exact GoogleSql.Tree.plannedOf_never (fun n hn => by rw [List.mem_singleton.1 hn, Script.age, ite_eq_left rfl, h1]) _ _
 
 /-- 意味: 操作が作るか変えるテーブル `x` の期限。文が分割の期限を設定するテーブル `fading` では、分割を読まないので、どの行も消えうる。ほかは、当たる宣言 `ages` の期限か、`x` がノードのテーブルなら、ノードの設定する期限。 -/
@@ -1084,7 +1108,25 @@ def lossText (tables : List Schema.Table) (own names : List String) (has : Strin
 def Script.lossText (w : Script) (t : Desk) (cs : List GoogleSql.Tree.Command) : String :=
   Translate.lossText t.tables (w.changing t cs) (if w.expires.loses then w.names t cs else w.changing t cs) (w.start.has.lookup ·) cs
 
-/-- 意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/
+/-- 意味: 新しい行の属する分割を置き換えるスクリプト（`swap`）の、読んだ文 `cs` が、宣言した分割をそのとおりに置き換える文を含むこと（`swapOf`）。ほかのスクリプトでは真。 -/
+def Script.swapsRight (w : Script) (cs : List GoogleSql.Tree.Command) : Bool :=
+  w.swap.all fun p => (swapOf w.before.target ((w.own.map fun t => t.cols.map (·.1)).getD []) p cs).isSome
+
+/-- 意味: `swapsRight` でないときの、断る理由。 -/
+def Script.swapText (w : Script) : String :=
+  "the statements that Flowtract wrote for the replacement of the partitions of the new rows (partition column " ++ (w.swap.map (·.field)).getD "" ++
+    ") could not be shown to replace exactly these partitions"
+
+/-- 意味: 文の並び `ns` のうち、対象の最後の版を作るものの列の名前が、最後の文の後に見えるもの `s` にある対象のテーブルの列の名前と、順序まで同じであること。ツールが書く更新の文は、
+`s` の列の名前で、列を指す。 -/
+def Script.namesColumns (w : Script) (ns : List GoogleSql.Tree.Node) (s : GoogleSql.Tree.Scope) : Bool :=
+  (s.table? w.before.target).all fun t => ns.all fun y => y.name != w.final || y.stmt.output.map (·.1) == t.cols.map (·.1)
+
+/-- **Which end a refused check has.** A check that fails because of a form the project's SQL or its declaration has ends as unsupported (4) and names it: `Desk.follows`, whose message names the
+statement of the script. A check of what Flowtract wrote itself, or of its own conversion, ends as a failure of its own (5), because nothing in the project is wrong or unsupported: `Script.swapsRight`, `Script.namesColumns`,
+`handsOver`, `spanned`, `besided`, `Delivered.Checked`. Neither delivers a translation.
+
+意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/
 def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → String) :
     M (List Request ⊕ (List GoogleSql.Tree.Node × GoogleSql.Tree.Scope × List Exchange)) := do
   match ← (desk w.path).jobs 0 w.before w.texts with
@@ -1100,22 +1142,25 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
     else match w.unlaid? cs with
     | some l => stopUnsupported (desk w.path).node "SQL" (layoutText l)
     | none =>
-      if !w.copiesApart (desk w.path) (w.all s cs) then stopUnsupported (desk w.path).node "name" (w.copiesApartText (desk w.path) (w.all s cs)) else
-      match GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) with
+      if !w.swapsRight cs then stopFailed ("node " ++ (desk w.path).node ++ ": " ++ w.swapText)
+      else if !w.copiesApart (desk w.path) (w.all s cs) then stopUnsupported (desk w.path).node "name" (w.copiesApartText (desk w.path) (w.all s cs))
+      else match GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) with
       | .error r => stopReasons (desk w.path).node r
       | .ok (ns, _) =>
-        if !w.placed (desk w.path) (w.all s cs) then stopUnsupported (desk w.path).node "partition expiration" (w.lossText (desk w.path) (w.all s cs)) else
-        .ok (.inr (ns, s, ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }))
+        if !w.namesColumns ns s then stopFailed ("node " ++ (desk w.path).node ++ ": its statements do not make the names of the columns that are known of its table")
+        else if !w.placed (desk w.path) (w.all s cs) then stopUnsupported (desk w.path).node "partition expiration" (w.lossText (desk w.path) (w.all s cs))
+        else .ok (.inr (ns, s, ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }))
 
 /-- 意味: 文の並び `ns` が、スクリプトのジョブの文字列を、文に切り、文ごとの答えを読み、期限で行が消えることを書き加えて（`Script.commands`）直したもので、`s` が、最後の文の後に見えるもので
 あること。`EXECUTE IMMEDIATE` で実行される文は、そこから見えない変数を読まない。作成の後のテーブルが分かっているときは、列の制限と既定の丸め方が変わらず、
 ツールが列を比べるなら、列も変わらない。対象を作るどの文も、分割とクラスタ化の句が挙げる列を、句の受け付ける型で作る。ツールが対象の列を途中で読んで文を書くなら、そのときの列は、文を書くのに使ったものである
 （`Script.readsSame`）。複製のジョブで分割を置き換えるなら、複製の元は、対象と同じ列を持ち、対象の分割は、作成の後と同じである（`Script.copiesAlike`）。
-分岐のために書いた文の並びは、検査を通る（`Desk.follows`）。写しの名前を、ほかのどれも使わない（`Script.copiesApart`）。書き加えたことは、足りている（`Script.placed`）。 -/
+分岐のために書いた文の並びは、検査を通る（`Desk.follows`）。写しの名前を、ほかのどれも使わない（`Script.copiesApart`）。書き加えたことは、足りている（`Script.placed`）。
+新しい行の属する分割を置き換えるスクリプトは、宣言した分割をそのとおりに置き換える文を含む（`Script.swapsRight`）。対象の列の名前は、最後の文の後に見えるものである（`Script.namesColumns`）。 -/
 def Script.Ends (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) (s : GoogleSql.Tree.Scope) : Prop :=
   ∃ cs ms, Jobs (desk w.path) 0 w.before w.texts cs s ∧ GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) = .ok (ns, ms) ∧
     cs.any w.leaks = false ∧ w.keepsColumns cs = true ∧ w.keepsLimits s = true ∧ w.unlaid? cs = none ∧ w.readsSame (desk w.path) s = true ∧ w.copiesAlike (desk w.path) = true ∧
-    (desk w.path).follows w.before w.texts = true ∧ w.copiesApart (desk w.path) (w.all s cs) = true ∧ w.placed (desk w.path) (w.all s cs) = true
+    (desk w.path).follows w.before w.texts = true ∧ w.swapsRight cs = true ∧ w.copiesApart (desk w.path) (w.all s cs) = true ∧ w.placed (desk w.path) (w.all s cs) = true ∧ w.namesColumns ns s = true
 
 /-- 意味: 文の並び `ns` が、スクリプトを読んで直したものであること（`Script.Ends`）。 -/
 def Script.Gives (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) : Prop := ∃ s, w.Ends desk ns s
@@ -1218,11 +1263,11 @@ def Start.first (start : Start) (n : RawNode) (existing : Option GoogleSql.Tree.
 
 /-- 意味: 実行の前の状態に応じて変わらないノードの、スクリプト。 -/
 def tableScript (n : RawNode) (start : Start) (texts : List String) : Script :=
-  ⟨"create", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, n.name, n.expires, none, none, none, none, n.layout, none, none, n.shared, start.first n none, n.late⟩
+  ⟨"create", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, n.name, n.expires, none, none, none, none, n.layout, none, none, n.shared, start.first n none, n.late, none⟩
 
 /-- 意味: 更新するノードの、テーブルが無いときのスクリプト。 -/
 def createScript (n : RawNode) (start : Start) (texts : List String) : Script :=
-  ⟨"create", texts, .start n.name none start.there, { start.names with has := (n.name, false) :: start.names.has }, n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, none, none, none, none, n.layout, n.asked .create, none, n.shared, start.first n none, n.late⟩
+  ⟨"create", texts, .start n.name none start.there, { start.names with has := (n.name, false) :: start.names.has }, n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, none, none, none, none, n.layout, n.asked .create, none, n.shared, start.first n none, n.late, none⟩
 
 /-- 意味: 更新するノードの、テーブルが在るときのスクリプト。`own` は、作成の後のテーブル。 -/
 def updateScript (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (texts : List String) : Script :=
@@ -1230,12 +1275,12 @@ def updateScript (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable)
   let names := before.names n.name
   let known := start.names
   ⟨"incremental", texts, before, ⟨names.cur ++ known.cur, names.has ++ known.has, known.temps, names.types ++ known.types, names.used ++ known.used, names.made ++ known.made⟩,
-    n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, some (tableOf n own.cols), n.dynamicSource, some own, n.staging?, n.layout, n.asked .incremental, n.copySource, n.shared, start.first n (some own), n.late⟩
+    n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, some (tableOf n own.cols), n.dynamicSource, some own, n.staging?, n.layout, n.asked .incremental, n.copySource, n.shared, start.first n (some own), n.late, n.swapped⟩
 
 /-- 意味: 全件更新のスクリプト。テーブルは、在ることも無いこともある。在るときの行は、どの文も読めないので、期限で消えることは最初の文の後から書き加える。送る文字列が作成のときと同じなら、同じ要求の答えを使う。
 `own` は、作成の後のテーブル。 -/
 def refreshScript (n : RawNode) (start : Start) (own : GoogleSql.Tree.ScopeTable) (created texts : List String) : Script :=
-  ⟨if texts = created then "create" else "refresh", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, none, none, some own, none, n.layout, none, none, n.shared, start.first n none, n.late⟩
+  ⟨if texts = created then "create" else "refresh", texts, .start n.name none start.there, start.names, n.helpers ++ n.beside, GoogleSql.Core.after n.name, n.expires, none, none, some own, none, n.layout, none, none, n.shared, start.first n none, n.late, none⟩
 
 /-- 意味: スクリプトの前に分かっている、依存先の名前。 -/
 def startNames (moved deps : List String) : GoogleSql.Tree.Names :=
@@ -1307,7 +1352,7 @@ def scripted (sha : ByteArray → String) (moved : List String) (tables : List S
     let past := versions.map GoogleSql.Tree.current
     let deps := (tables.map (·.table)).filter fun d => read.contains (now moved d) || past.contains d
     .ok (.done ⟨x.node, x.sql, tables, source, (plans.flatMap (·.callees)).eraseDups, deps, versions, (notes ++ besideNotes x.node source scopes).eraseDups, plain, fading, scopes.flatMap (·.tables),
-      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits)⟩ cols (exchange sha x.request x.payload :: ex))
+      (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), scopes.flatMap (·.commands)⟩ cols (exchange sha x.request x.payload :: ex))
 
 /-- 意味: スクリプトの読み取りの、まだ要る要求。 -/
 def waiting {α : Type} (l : List (List Request ⊕ α)) : List Request := l.flatMap fun | .inl rs => rs | .inr _ => []
@@ -1579,7 +1624,7 @@ def operated (sha : ByteArray → String) (D : GoogleSql.Tree.Decls) (moved : Li
       stopUnsupported x.node.name "operation" ("it reads the table " ++ d ++ " before it writes it; what the table held before the run is not part of the model")
     | none =>
       .ok (.done ⟨x.node, x.sql, tables, .script ns outs, (conv.flatMap (·.2.callees)).eraseDups, deps, versions, (operationPremise :: notes).eraseDups, none, fading,
-          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits)⟩
+          scopes.flatMap (·.tables), (scopes.flatMap (·.assumed)).eraseDups, (scopes.flatMap (·.kinds)).eraseDups, scopes.flatMap (·.replaced), (scopes.flatMap (·.routines)).eraseDups, (scopes.flatMap (·.answered)).eraseDups, (scopes.flatMap (·.unread)).eraseDups, scopes.map (·.keys), scopes.flatMap (·.visits), scopes.flatMap (·.commands)⟩
         ((GoogleSql.Tree.Stage.script ns outs).columnsOf x.node.name) (exchange sha x.request x.payload :: ex))
 
 /-- 意味: 操作 `n` の文の並び `cs` が、自分のテーブルの前の内容を持ち越すこと。出力を宣言していて、`cs` のうちそのテーブルを作るか、変えるか、消す
@@ -3385,10 +3430,24 @@ def openFault? (done : List Done) : Option (String × String × String) :=
         (match d.raw.filterOn with | some c => " " ++ c | none => "") ++ " of " ++ d.raw.name ++ " that Flowtract recognises there. The settings of the table demand one (require_partition_filter), and BigQuery refused statements of this form, or the form was not tried. Write " ++ GoogleSql.Tree.filterAdvice ++
         ". In a MERGE that the tool writes, bigquery.updatePartitionFilter or bigquery.incrementalPredicates add a condition to ON")
 
+/-- **No view of a node before `e` shows a table that a script of `e` writes**, so that evaluating a view when it is read gives what it gave before the script (`GoogleSql.Tree.still_of_apart`).
+
+意味: 読み終えたノード `done` のうち、`e` より前のどのノードのビューも、`e` のスクリプトが書くか、作るか、消すテーブルを指さないこと。 -/
+def viewsBefore (done : List Done) (e : Done) : Bool := GoogleSql.Tree.viewsApart ((treesOf done).takeWhile (·.1 != e.raw.name)) e.touched
+
+/-- BigQuery evaluates a view when it is read, while a goal gives the view the rows it had before the statements of a later node. The two differ where such a statement writes a table that the view reads, so such a node is refused.
+
+意味: 前のノードのビューが読むテーブルを書くノードと、断る理由。無ければ「なし」。 -/
+def viewsFault? (done : List Done) : Option (String × String × String) :=
+  (done.find? fun e => !viewsBefore done e).map fun e =>
+    let views := (treesOf done).takeWhile (·.1 != e.raw.name) |>.filter fun x => !GoogleSql.Tree.viewsApart [x] e.touched
+    (e.raw.name, "SQL", "a view of an earlier node (" ++ ", ".intercalate (views.map (·.1)) ++ ") reads a table that the statements of this node write. BigQuery evaluates a view when it is read, so that a later statement " ++
+      "that reads the view finds what this node wrote, and Flowtract cannot express that yet. Read the table itself instead of the view, build the earlier node as a table, or write another table here")
+
 /-- 意味: いくつかのノードを合わせて初めて分かる、変換を断る理由（ノード、見出し、文）。`files` は、ファイルから作るテーブルの名前、`nodes` は、プロジェクトのノード。`contracts` は、プロジェクトの契約、`drops` は、ツールが、分割かクラスタ化の
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
-  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or (keyFault? done))
+  ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or ((keyFault? done).or (viewsFault? done)))
 
 /-! ### Readings of an input at different moments
 
@@ -3475,6 +3534,86 @@ def separated (cs : List ContractDecl) (d : Delivered) : M Delivered :=
               (a.1 ∈ (d.inputs ++ d.states).map (·.table) → varies d.steady names a.1 = true) then .ok d'
         else stopFailed "the pipeline with the names of the readings does not pass its own checks"
 
+/-- The last check: the statements Flowtract wrote for the time span of a batch are in the pipeline of the goals as the plans they are meant to be.
+
+意味: `microbatch` のモデル（`done` のうちのもの）の、バッチの期間を引く文が、証明目標のパイプラインで、宣言された大きさの期間を引く計画になっていることを確かめる。
+なっていなければ、何も届けない。 -/
+def spanned (done : List Done) : M Delivered → M Delivered
+  | .ok d => if done.all fun e => e.raw.spansIn (d.goal.nodes.map fun n => (n.name, n.stage)) then .ok d
+    else stopFailed "the statements that draw the time span of a batch were not converted into the plans they stand for"
+  | .error e => .error e
+
+/-- No node but the ones that write a table beside the pipeline reads it in the goals, under any name.
+
+意味: 前後の文が書くほかのテーブルを、それを書かないノードが、証明目標のパイプラインで、どの名前でも読まないことを確かめる（`Delivered.keepsBeside`）。`done` は、読み終えたノード。 -/
+def besided (done : List Done) : M Delivered → M Delivered
+  | .ok d => if d.keepsBeside (done.map fun e => (e.raw.name, e.raw.beside)) then .ok d
+    else stopFailed "a table that statements around a query write is read by another node of the converted pipeline"
+  | .error e => .error e
+
+/-- 意味: ノード `n` がスクリプトを送るときに、Flowtract が、キーの確認のほかの文を書き加えうること。期限で行が消えるテーブル、ほかの要素も書くテーブル、文の設定する分割の期限のどれかがあるときである。
+`tables` は依存先、`ages` は期限つきで宣言されたテーブル、`fading` は文が分割の期限を設定したテーブル。操作では、書くテーブルを見ずに、多めに数える。キーの確認は、最初の文の前と最後の文の後に置く ASSERT で、何も変えず、
+スクリプトについての証明が及ぶ（`Translate.step_branches_run`）ので、数えない。 -/
+def mayAdd (ages : List Schema.Table) (n : RawNode) (tables : List Schema.Table) (fading : List String) : Bool :=
+  !queryOnly n && !(n.expires == .never && (expiring tables).isEmpty && n.shared.isEmpty && fading.isEmpty && (n.kind != .operation || ages.isEmpty))
+
+/-- 意味: `addedNotice` を載せる警告。 -/
+def addedWarning (n : String) : Adapter.Warning := { code := "statements_added", subject := n, confirm := addedNotice, node := n }
+
+/-- 意味: `heldNotice` を載せる警告。`n` はノード、`w` はテーブル。 -/
+def heldWarning (n w : String) : Adapter.Warning := { code := "earlier_content_read", subject := n ++ ": reads " ++ w, confirm := heldNotice, node := n }
+
+/-- 意味: `jobsNotice` を載せる警告。 -/
+def jobsWarning (n : String) : Adapter.Warning := { code := "several_jobs", subject := n, confirm := jobsNotice, node := n }
+
+/-- 意味: ノードの並び `es` のうち、後のノードがその名前を、書いた後の内容の名前に読み替えるもの。実行の前の内容を持ち越すノードの名前と、操作が自分の名前のほかに残すテーブルの名前。 -/
+def movedBefore (es : GoogleSql.Tree.Stages) : List String := es.flatMap fun x => if x.2.isUpdate then [x.1] else (x.2.others x.1).map (·.1)
+
+/-- 意味: `copyNotice` を載せる警告。 -/
+def copyWarning (n : String) : Adapter.Warning := { code := "works_on_copy", subject := n, confirm := copyNotice, node := n }
+
+/-- 意味: `splitNotice` を載せる警告。 -/
+def splitWarning (n : String) : Adapter.Warning := { code := "statement_in_parts", subject := n, confirm := splitNotice, node := n }
+
+/-- 意味: `aloneNotice` を載せる警告。`n` はノード、`w` はテーブル。 -/
+def aloneWarning (n w : String) : Adapter.Warning := { code := "written_alone", subject := n ++ ": writes " ++ w, confirm := aloneNotice, node := n }
+
+/-- 意味: 読み終えたノード `e` の文が書く、前からあるほかのテーブルのうち、ほかの誰も同時に書かないことが、外部で確認する前提（`aloneText`）に載っていないもの。 -/
+def Done.aloneToo (e : Done) : List String := (besideTables e.raw e.tables).map (·.name) |>.filter fun w => !(e.raw.kind != .operation && ofStatements e.source && e.raw.beside.contains w && relies e.raw.name e.source w)
+
+/-- 意味: 読み終えたノード `e` のスクリプトが、テーブルの写しで働きうること。ほかの者も書くテーブルがあるか、期限つきで宣言された依存先のどれかを、文が書くか、作るか、消すときである。 -/
+def Done.onCopy (e : Done) : Bool := !e.raw.shared.isEmpty || e.tables.any fun t => t.expires.loses && e.touched.contains t.table
+
+/-- **What every table that expires holds before the script is known by its form**: it was made by an earlier node with the columns the script was read with, or it is an input with this declaration.
+
+意味: ノード `raw` に見える、期限つきのどのテーブル `tables` も、スクリプトの前に、宣言した列の行を持つと分かること。ノードの文が書いてよいテーブルか、前のノード `es` のどれかが同じ数の列で作り、列がどれも値の意味を持つか、
+入力 `inputs` に、同じ列の宣言がある。 -/
+def wearsKnown (inputs : List Schema.Table) (es : GoogleSql.Tree.Stages) (raw : RawNode) (tables : List Schema.Table) : Bool :=
+  tables.all fun t => !t.expires.loses || t.table != raw.name &&
+    let m := (startOf raw (movedBefore es) tables).names.now t.table
+    ((raw.beside.contains t.table && m == t.table) ||
+      ((es.any fun x => (x.2.left x.1).contains m) && (t.columns.all fun c => (columnType? c).isSome) &&
+        es.all fun x => (x.2.every x.1).all fun y => y.name != m || y.stmt.output.length == t.columns.length) ||
+      ((inputs.any fun u => u.table == m && u.columns == t.columns) && es.all fun x => !(x.2.names x.1).contains m))
+
+/-- 意味: 読み終えたノード `e` に、`copyWarning` を載せること。`done` は読み終えたノードのすべて。 -/
+def Delivered.copies (d : Delivered) (done : List Done) (e : Done) : Bool :=
+  !queryOnly e.raw && (e.onCopy || !wearsKnown d.inputs ((treesOf done).takeWhile (·.1 != e.raw.name)) e.raw e.tables)
+
+/-- What is known of a translation only when it is put together: for which nodes the theorems about the statements of a script do not speak, and which tables beside the pipeline are read.
+
+意味: 渡す変換 `d` に加える警告。`ages` は期限つきで宣言されたテーブル、`done` は読み終えたノード。 -/
+def Delivered.notices (ages : List Schema.Table) (done : List Done) (d : Delivered) : List Adapter.Warning :=
+  ((done.filter fun e => mayAdd ages e.raw e.tables e.fading).map fun e => addedWarning e.raw.name) ++
+    ((done.flatMap fun e => (e.raw.beside.filter fun w => d.goal.nodes.any fun m => m.name == e.raw.name && !m.stage.keepsOut (d.besideNames w)).map (heldWarning e.raw.name)) ++
+      ((done.filter (·.raw.manyJobs)).map (fun e => jobsWarning e.raw.name) ++ ((done.filter (d.copies done)).map (fun e => copyWarning e.raw.name) ++
+        ((done.filter (·.splits)).map (fun e => splitWarning e.raw.name) ++ done.flatMap fun e => e.aloneToo.map (aloneWarning e.raw.name)))))
+
+/-- 意味: 変換に、`Delivered.notices` の警告を加えたもの。 -/
+def noticed (ages : List Schema.Table) (done : List Done) : M Delivered → M Delivered
+  | .ok d => .ok { d with warnings := d.warnings ++ d.notices ages done }
+  | .error e => .error e
+
 /-- The end of the rounds: the requests still needed, or the conversion of the whole pipeline. -/
 def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progress) : M Delivered :=
   if !p.needed.isEmpty then stopNeed i.responses p.needed
@@ -3493,7 +3632,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs
-          if d.Checked then separated f.contracts d else stopFailed "the converted pipeline does not pass its own checks"
+          if d.Checked then noticed f.ages p.done (besided p.done (spanned p.done (separated f.contracts d))) else stopFailed "the converted pipeline does not pass its own checks"
 
 /-- 意味: 1 段の判定。成功した変換か、それ以外の終わり。 -/
 def run (sha : ByteArray → String) (i : StepInput) : M (Cli.Format × Bool × Delivered) :=

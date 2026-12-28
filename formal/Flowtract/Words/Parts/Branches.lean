@@ -39,10 +39,5 @@ reading_phrase brEntries (Ms : List Tree.Meaning) (es : List Tree.ReadStmt) : "�
 reading_phrase brStmts {α : Type} (js : List (Tree.ReadJob α)) : "{js}で読んだ文の全体" := Tree.stmtsOf js
 
 reading_names Flowtract.Translate.step_branches : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
-reading_names Flowtract.Translate.Jobs.branches : "t" => "環境", "s" => "初期の可視表", "texts" => "ジョブの文字列", "cs" => "読取済み文", "s'" => "終了時の可視表",
-  "js" => "読取済みジョブ", "M" => "関数の意味", "M0" => "未読部分の関数の意味", "T" => "外部テーブルの内容", "its" => "前のノードの内容", "helpers" => "補助テーブル",
-  "start" => "初期の既知の変数", "target" => "対象テーブル", "final" => "対象の最終版", "ns" => "変換後のノード", "names" => "文別のノード名", "e" => "エラー", "n" => "名前", "r" => "内容",
-  "x" => "テーブル", "ps" => "分岐つきスクリプト", "rs" => "読取後のスクリプト", "ms" => "文別の関数の意味", "N" => "文の意味", "W" => "文_条件の働き", "st" => "終了状態", "rows" => "対象の行", "its'" => "ノードの実行結果",
-  "M'" => "文の関数の意味", "τ" => "文の変数", "w" => "失敗した文", "st'" => "失敗時の状態"
 
 end Flowtract.Words

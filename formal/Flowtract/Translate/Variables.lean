@@ -86,7 +86,9 @@ theorem Jobs.original {t : Desk} {j : Nat} {s : Scope} {texts : List String} {cs
 
 /-- **The commands of the jobs permit what the statements permit as they are written.**
 
-題名: 読めたスクリプトから作った文の並びは、変数を変数として、スクリプトか、その前の操作が SQL で定義した関数の呼び出しを呼び出しとして扱う元の文に許される結果をどれも許すか、エラーで終わる実行を許す。元の文のエラーのうち、行を変える文の値と条件の中のサブクエリか外部の呼び出しが、テーブルに在るとは限らない何かの行の上で起こしうるものと、書き直しが加えた問い合わせに許される結果が無いときは除く
+題名: 読めたスクリプトから作った文の並びは、変数を変数として、スクリプトか、その前の操作が SQL で定義した関数の呼び出しを呼び出しとして扱う元の文に許される結果をどれも許すか、エラーで終わる実行を許す。書き直しが加えた問い合わせに許される結果が無いときは除く
+
+「か」の後の 2 つが成り立つには、文の並び `cs` 自身が失敗しうるか、結果の無い文に着く必要がある
 
 変数:
 * `t` — スクリプトの読み取りに渡すもの
@@ -101,24 +103,20 @@ theorem Jobs.original {t : Desk} {j : Nat} {s : Scope} {texts : List String} {cs
 * `ws` — 変数と関数の呼び出しを残したままの文と、文ごとの関数の意味と、見える変数の型と、呼ぶ関数の定義。どの文がどの意味を持つかは、この定理は述べない
 * `res` — 終わりの状態と、エラーで終わったときはそのエラー
 * `st'` — エラーで終わったときの状態
-* `e` — エラー
-* `M` — 関数の意味
-* `τ` — 変数の型と関数の定義
-* `w` — 文 -/
+* `e` — エラー -/
 theorem Jobs.reads {t : Desk} {s : Scope} {texts : List String} {cs : List Command} {s' : Scope} (h : Jobs t 0 s texts cs s') (hs : s.vars = [])
     {ms : List Meaning} (hl : ms.length = cs.length) (hP : ∀ M ∈ ms, Helpers M) {E : String → Option Bool} {S : Meaning → Tables} {st : State} :
     ∃ ws : List (Meaning × VarTypes × Original), Written t 0 s texts (ws.map (·.2)) ∧ (∀ x ∈ ws, x.1 ∈ ms) ∧
       ∀ res, Original.Ev E S st ws res →
         GoogleSql.Tree.Script.Ev E S st (ms.zip cs) res ∨ (∃ st' e, GoogleSql.Tree.Script.Ev E S st (ms.zip cs) (st', some e)) ∨
-          GoogleSql.Tree.Script.Stuck E S st (ms.zip cs) ∨
-          ∃ M τ w st' e, (M, τ, w) ∈ ws ∧ res = (st', some e) ∧ Original.Idle M τ (S M) st' w e := by
+          GoogleSql.Tree.Script.Stuck E S st (ms.zip cs) := by
   obtain ⟨ws, h1, h2, h3⟩ := h.original hl hP
-  refine ⟨ws, h1, h2, fun res hr => hr.reads h3 fun n ty hn => ?_⟩
+  refine ⟨ws, h1, h2, fun res hr => hr.reads h3 (fun n ty hn => ?_) fun x hx => (hP _ (h2 x hx)).whole⟩
   simp [Scope.types, typesOf, hs] at hn
 
 /-- **The nodes made of a script permit what the script permits as it is written.**
 
-題名: スクリプトから作ったノードがエラーを許さなければ、変数を変数として、スクリプトか、その前の操作が SQL で定義した関数の呼び出しを呼び出しとして扱う元のスクリプトが正常に終わったときの対象のテーブルの行は、どれもノードに許され、元のスクリプトのエラーは、行を変える文の中のサブクエリか外部の呼び出しが何かの行の上で起こしうるものだけである。書き直しが加えた問い合わせに許される結果が無いときは除く。元のスクリプトの意味には、行を変える文が落とす行の上のエラーを含めない
+題名: スクリプトから作ったノードがエラーを許さなければ、変数を変数として、スクリプトか、その前の操作が SQL で定義した関数の呼び出しを呼び出しとして扱う元のスクリプトが正常に終わったときの対象のテーブルの行は、どれもノードに許され、元のスクリプトがエラーで終わることは無い。書き直しが加えた問い合わせに許される結果が無いときは除く。行を変える文の変えない行の上で、式の中のサブクエリか外の処理が失敗することも、元のスクリプトの失敗に数える
 
 変数:
 * `t` — スクリプトの読み取りに渡すもの
@@ -136,9 +134,7 @@ theorem Jobs.reads {t : Desk} {s : Scope} {texts : List String} {cs : List Comma
 * `ws` — 変数と関数の呼び出しを残したままの文と、文ごとの関数の意味と、見える変数の型と、呼ぶ関数の定義。どの文がどの意味を持つかは、この定理は述べない
 * `st` — 終わりの状態
 * `rows` — 対象のテーブルの行
-* `e` — 元のスクリプトのエラー
-* `τ` — 変数の型と関数の定義
-* `w` — 文 -/
+* `e` — 元のスクリプトのエラー -/
 theorem Jobs.nodes {t : Desk} {s : Scope} {texts : List String} {cs : List Command} {s' : Scope} (h : Jobs t 0 s texts cs s') (hs : s.vars = [])
     {M : String → Meaning} (hP : ∀ n, Helpers (M n)) {T : Tables} {its : List (String × GoogleSql.Tree.Item)} {helpers : List String}
     {start : GoogleSql.Tree.Names} {target final : String} {ns : List GoogleSql.Tree.Node} {names : List String}
@@ -148,22 +144,19 @@ theorem Jobs.nodes {t : Desk} {s : Scope} {texts : List String} {cs : List Comma
     ∃ ws : List (Meaning × VarTypes × Original), Written t 0 s texts (ws.map (·.2)) ∧ (∀ x ∈ ws, ∃ n ∈ names, x.1 = M n) ∧
       (∀ st rows, Original.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] ws (st, none) → st.lookup target = some (some rows) →
         ∃ its', GoogleSql.Tree.Nodes.Ev T M its ns (.ok its') ∧ its'.lookup final = some (.table rows)) ∧
-      ∀ st e, Original.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] ws (st, some e) →
-        ∃ M τ w, (M, τ, w) ∈ ws ∧ Original.Idle M τ (GoogleSql.Tree.before T its start M) st w e := by
+      ∀ st e, ¬ Original.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] ws (st, some e) := by
   have hN := GoogleSql.Tree.script_nodes hP hn hr
   obtain ⟨ws, h1, h2, h3⟩ := h.reads hs (ms := names.map M) (by simpa using scriptNodes_length hn) (by simpa using fun n _ => hP n) (E := (start.has.lookup ·))
     (S := GoogleSql.Tree.before T its start) (st := [])
   refine ⟨ws, h1, fun x hx => ?_, fun st rows hw ht => ?_, fun st e hw => ?_⟩
   · obtain ⟨n, h4, h5⟩ := List.mem_map.1 (h2 x hx); exact ⟨n, h4, h5.symm⟩
-  · rcases h3 _ hw with h4 | ⟨st', e, h4⟩ | h4 | ⟨_, _, _, _, _, _, h4, _⟩
+  · rcases h3 _ hw with h4 | ⟨st', e, h4⟩ | h4
     · exact (hN.1 rows).2 ⟨st, h4, ht⟩
     · obtain ⟨e', h5⟩ := hN.2.2.2 ⟨st', e, h4⟩; exact absurd h5 (safe e')
     · exact absurd h4 free
-    · cases h4
-  · rcases h3 _ hw with h4 | ⟨st', e', h4⟩ | h4 | ⟨M', τ, w, _, _, h4, h5, h6⟩
+  · rcases h3 _ hw with h4 | ⟨st', e', h4⟩ | h4
     · obtain ⟨e', h5⟩ := hN.2.2.2 ⟨st, e, h4⟩; exact absurd h5 (safe e')
     · obtain ⟨e'', h5⟩ := hN.2.2.2 ⟨st', e', h4⟩; exact absurd h5 (safe e'')
     · exact absurd h4 free
-    · cases h5; exact ⟨M', τ, w, h4, h6⟩
 
 end Flowtract.Translate

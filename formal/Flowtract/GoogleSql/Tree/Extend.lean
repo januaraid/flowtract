@@ -125,7 +125,7 @@ theorem Expr.conv_within {T T' : String → Option Layout} {I : Bool} (h : Decls
   | .cast t a safe => by simp only [Expr.conv]; steps
   | .makeStruct t as => by simp only [Expr.conv]; steps
   | .getField _ a i => by simp only [Expr.conv]; steps
-  | .withExpr _ _ _ b => by simp only [Expr.conv]; exact Expr.conv_within h W o cur b
+  | .withExpr _ _ _ b => by simp only [Expr.conv]; exact .bind (.refl _) fun _ => Expr.conv_within h W o cur b
   | .subquery _ kind ps (some a) s => by simp only [Expr.conv]; steps
   | .subquery t kind ps none s => by
     by_cases hk : kind = "ARRAY"

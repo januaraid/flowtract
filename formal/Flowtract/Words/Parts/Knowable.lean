@@ -159,6 +159,11 @@ reading_phrase knHanded (ds : List Translate.Done) (x : Translate.Done) (t : Str
 reading_phrase knNamesOf (x : Translate.Done) (n : String) : "ノード{x}の文が、{n}という名前のテーブルかビューを名前で挙げるかどうか" := x.names n
 reading_phrase knVisits (x : Translate.Done) : "ノード{x}の文が読むか変えるテーブルの、文に書かれた名前と、その文の一覧" := x.visits
 reading_phrase knScopeVisits (s : Tree.Scope) : "{s}のうち、ここまでの文が読むか変える、スクリプトがそれまでに作ったものでないものと、パイプラインのテーブルの、名前と、その文の一覧" := s.visits
+reading_phrase knTouched (x : Translate.Done) : "ノード{x}のスクリプトの文が書くか、作るか、消すテーブルの名前の一覧" := x.touched
+reading_phrase knScopeTouched (s : Tree.Scope) : "{s}のうち、ここまでの文が書くか、作るか、消すテーブルの名前の一覧" := s.touched
+reading_phrase knScopeCommands (s : Tree.Scope) : "{s}のうち、ここまでの文のすることの一覧" := s.commands
+reading_phrase knCommands (x : Translate.Done) : "ノード{x}のスクリプトの文のすることの一覧" := x.commands
+reading_phrase knSplitsParts (x : Translate.Done) : "ノード{x}のスクリプトの、書かれた 1 つの文を、読んだものでは 2 つ以上に分けてあるか" := x.splits
 reading_phrase knSureOf (vs : List (String × Option (List String))) (ds : List Translate.Done) (x : Translate.Done) (t : Schema.Table) : "ノード{x}が、宣言{t}のテーブルを読むか変えるどの文でも、同じ 1 つのありうる分割を表す列を絞っているかどうか（すべてのノード：{ds}、ビューの列のうちテーブルから来るもの：{vs}）" note "条件の要らない文は、数えない。" := x.sureOf vs ds t
 reading_phrase knSplitStated (t : Schema.Table) : "宣言{t}から、分割の列が分かるかどうか" := Translate.splitStated t
 reading_phrase knTakenAs (vs : List (String × Option (List String))) (ds : List Translate.Done) (x : Translate.Done) (t : Schema.Table) : "分割の列が宣言{t}から分からないとき、条件の要るどの文でもノード{x}が絞っている、そのテーブルの列の名前（すべてのノード：{ds}、ビューの列のうちテーブルから来るもの：{vs}）" := x.takenAs vs ds t

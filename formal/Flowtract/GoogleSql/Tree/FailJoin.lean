@@ -126,7 +126,7 @@ theorem input_or {i : Option Scan} {q : Plan} (hi : InputReal M x w G node O i q
     · cases h with | input h _ => cases h
     · cases h; exact .none
 
-theorem array_fail {h : Head} {i : Option Scan} {a : Expr} {c : Col} {off : Option Col} {on : Option Expr} {outer : Bool} {q P P0 : Plan} {e : Core.Expr}
+theorem array_fail [M.Whole] {h : Head} {i : Option Scan} {a : Expr} {c : Col} {off : Option Col} {on : Option Expr} {outer : Bool} {q P P0 : Plan} {e : Core.Expr}
     {hs : List Hoist} {p : Option Core.Expr} (hi : InputReal M x w G node O i q) (hf : InputFail M x w G F node O i q)
     (ha : ∀ {o ρo}, Sees O o ρo → RSim M x o w G node ρo (slots q.cols) a e hs) (ha' : ∀ {o ρo}, Sees O o ρo → RFail M x o w G F node ρo (slots q.cols) a hs)
     (hd1 : distinctIds (c :: off.toList) = true) (hd2 : separateIds q.cols (c :: off.toList) = true)

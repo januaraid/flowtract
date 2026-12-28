@@ -404,17 +404,6 @@ theorem setOf_beside {s : Scope} {declared : Bool} {names : List String} {q : St
   dsimp only
   split <;> exact ⟨⟨fun _ h => h, rfl, rfl, rfl, rfl⟩, rfl⟩
 
-theorem holdZone_beside {s : Scope} {q : Stmt} {x : List Original × Scope} (h : s.holdZone q = .ok x) : s.Beside x.2 ∧ x.2.within = s.within := by
-  unfold Scope.holdZone at h
-  dsimp only at h
-  split at h
-  · split at h
-    · cases h
-    · cases h
-      obtain ⟨⟨h1, h2, h3, h4, h6⟩, h5⟩ := inZone_beside { s with vars := ⟨zoneVariable, .simple "STRING", s.varTable zoneVariable⟩ :: s.vars.filter (·.name != zoneVariable) } .held
-      exact ⟨⟨h1, h2, h3, h4, h6⟩, h5⟩
-  · cases h
-
 /-- **Whatever kind of item is read, it leaves what `RawStmt.commands` leaves, or nothing that a later check of a table looks at has changed.** What is proved of `RawStmt.commands` is
 carried over to every statement of a script by this one theorem, so that a new kind of item is one more case here and nowhere else.
 
@@ -450,9 +439,7 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
        cases h
        exact ⟨List.subset_append_left _ _, rfl, rfl, rfl, rfl⟩)
   · cases h; exact .inr ((inZone_beside _ _).imp_right fun h _ => h)
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    exact .inr ((holdZone_beside h).imp_right fun h _ => h)
+  · cases h
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
     exact .inl ⟨_, _, y, h1, by obtain ⟨_, -, h⟩ := bind_ok.1 h; cases h; rfl⟩
@@ -472,6 +459,8 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     split at h
+    · cases h
+    split at h
     · exact .inr (set h)
     · cases h
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
@@ -481,6 +470,11 @@ theorem steps_from {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     dsimp only
     rw [e]
     exact .inr ⟨⟨hn, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
+  · obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    split at h
+    · cases h; exact .inr ⟨same, fun _ => rfl⟩
+    · cases h
 
 theorem steps_noted {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : Msg → V (RawStmt × List (Col × String))} : Retains s.notes (it.steps env s m read) := fun _ h => by
   obtain ⟨_, _, y, h1, h2⟩ | ⟨h1, _⟩ := steps_from h

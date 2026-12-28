@@ -54,15 +54,7 @@ theorem steps_zone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
     rfl
   · split at h <;> (obtain ⟨_, _, h⟩ := bind_ok.1 h; cases h; rfl)
   · cases h; exact inZone_zone ..
-  · obtain ⟨_, _, h⟩ := bind_ok.1 h
-    obtain ⟨_, _, h⟩ := bind_ok.1 h
-    unfold Scope.holdZone at h
-    dsimp only at h
-    split at h
-    · split at h
-      · cases h
-      · cases h; exact inZone_zone ..
-    · cases h
+  · cases h
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
     obtain ⟨y, h1, h⟩ := bind_ok.1 h
     obtain ⟨r', h2, h3⟩ := told_commands h1
@@ -84,6 +76,8 @@ theorem steps_zone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
   · obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     split at h
+    · cases h
+    split at h
     · exact setOf_zone h
     · cases h
   · obtain ⟨⟨r, joined⟩, _, h⟩ := bind_ok.1 h
@@ -102,6 +96,11 @@ theorem steps_zone {env : Env} {s : Scope} {it : Script.Item} {m : Msg} {read : 
           · cases h1
         · cases h1
     · cases h1
+  · obtain ⟨_, _, h⟩ := bind_ok.1 h
+    obtain ⟨_, _, h⟩ := bind_ok.1 h
+    split at h
+    · cases h; rfl
+    · cases h
 
 /-- **The zone a statement is read with is the last one that the script set.**
 

@@ -377,6 +377,11 @@ theorem Apart.renumber {a p : Expr} (h : Apart M a p) : Apart M (a.renumber π) 
   | makeStruct hm _ ih => simp only [Expr.renumber]; exact .makeStruct (by rw [Expr.renumbers_eq]; exact List.mem_map_of_mem hm) ih
   | getField _ ih => simp only [Expr.renumber]; exact .getField ih
   | withExpr _ ih => simp only [Expr.renumber]; exact .withExpr ih
+  | @inside f t as is h =>
+    have e : (insideCall f t is as).renumber π = insideCall f t is (Expr.renumbers π as) := by
+      simp only [insideCall, insideArgs, Expr.renumber, valueArgs_renumbers]
+      simp only [Expr.renumbers_eq, List.map_append, List.map_map, Function.comp_def, Expr.renumber, List.map_filterMap, List.getElem?_map]
+    rw [e]; simp only [Expr.renumber]; exact .inside h
 
 /-! ## The walk -/
 
