@@ -1716,6 +1716,8 @@
     }
    },
    "untouched": [
+    "premise",
+    "requirement",
     "policy",
     "operation",
     "checks",
