@@ -1019,10 +1019,10 @@ def ReadWith (i : StepInput) (d : Delivered) (ds : Descriptors) (cs : List Contr
     ShownTables i (d.trees.before n.name) tables ∧
     ∃ sql snap, queryOf cs raw = .ok sql ∧ Origin snap (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables (movedBefore (d.trees.before n.name)) raw sql n.source
 
-/-- 意味: `done` のどのノードも、`d` を渡した変換が、`done` でそれより前にあるノードの後に読んだものであること。読むときに宣言した表は、成果物の宣言する依存先だけであり、表、処理の木、
+/-- 意味: `done` のどのノードも、`d` を渡した変換が、`done` でそれより前にあるノードの後に読んだものであること。どのノードも、成果物から読み取ったものである。読むときに宣言した表は、成果物の宣言する依存先だけであり、表、処理の木、
 書き加える前の計画（`Done.plain`）は、渡された宣言と、解析器の答えと、前のノードの処理から決まる（`ReadAfter`）。 -/
 def ReadInTurn (i : StepInput) (d : Delivered) (ds : Descriptors) (cs : List ContractDecl) (done : List Done) : Prop :=
-  ∀ k e, done[k]? = some e → queryOf cs e.raw = .ok e.sql ∧ (∀ t ∈ e.tables, t.table ∈ e.raw.declaredDeps) ∧
+  ∀ k e, done[k]? = some e → (∀ rep, i.reading.report = some rep → e.raw ∈ rep.reading.extraction.content.nodes) ∧ queryOf cs e.raw = .ok e.sql ∧ (∀ t ∈ e.tables, t.table ∈ e.raw.declaredDeps) ∧
     ∃ snap, ReadAfter i snap (deskOf ds i.responses cs (d.treeDecls cs).env e.tables e.raw) cs (treesOf (done.take k)) e.tables e.raw e.sql e.source e.plain
 
 /-- 意味: `tables` を宣言して、成果物のノード `raw` の送るスクリプトが読んであること。
@@ -1191,7 +1191,9 @@ theorem Finished.inTurn {ds : Descriptors} {f : Fixed} {d : Delivered} {done : L
     ReadInTurn i d ds f.contracts done := by
   intro k e he
   obtain ⟨g, x, snap, hx, hN⟩ := h.facts k e he
-  refine ⟨by rw [hN.raw, hN.sql]; exact (hf.nodes _ hx).2.1, fun t ht => hN.raw ▸ (hN.tables _ (List.mem_map_of_mem ht)).1, snap, hN.after hf fun b hb => ?_⟩
+  refine ⟨fun rep hr => ?_, by rw [hN.raw, hN.sql]; exact (hf.nodes _ hx).2.1, fun t ht => hN.raw ▸ (hN.tables _ (List.mem_map_of_mem ht)).1, snap, hN.after hf fun b hb => ?_⟩
+  · cases hf.report.symm.trans hr
+    exact hN.raw ▸ (hf.nodes _ hx).1
   obtain ⟨_, hm, -⟩ := h.read b (List.mem_of_mem_take hb)
   exact List.mem_map_of_mem (hf.nodes _ hm).1
 
@@ -1201,7 +1203,7 @@ theorem Finished.readWith {ds : Descriptors} {f : Fixed} {d : Delivered} {done :
   obtain ⟨n, hn, h1, h2, h3, -⟩ := h.made e he
   obtain ⟨k, hk⟩ := List.getElem?_of_mem he
   obtain ⟨g, x, snap, hx, hN⟩ := h.facts k e hk
-  obtain ⟨hq, -, snap, hw, ho, -⟩ := h.inTurn hf k e hk
+  obtain ⟨-, hq, -, snap, hw, ho, -⟩ := h.inTurn hf k e hk
   obtain ⟨_, -, -, -, ht, -⟩ := h.fits
   have hb : d.trees.before n.name = treesOf (done.take k) := by
     obtain ⟨hl, rfl⟩ := List.getElem?_eq_some_iff.1 hk

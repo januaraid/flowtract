@@ -36,7 +36,7 @@ def WellNamed (names : GoogleSql.Tree.Spellings) (text : String) (m : Proto.Msg)
 * `sql` — 解析した文
 * `tables` — 解析のときに宣言した表
 * `r`、`m` — 解析器への要求と、その答え
-* `blind` — 値の意味を持たない列の一覧
+* `blind` — 値の意味を持たない列として、読む前に型を書き直した列の一覧。どの列を書き直したかは述べない（`Answers`）
 * `q` — 更新した後の内容を読む印を決めるための計画
 * `snap` — ノードが、読んだ時点の結果を写し取ったテーブルとしてモデルに載るかどうか
 * `stmt` — 答えを読んだ木

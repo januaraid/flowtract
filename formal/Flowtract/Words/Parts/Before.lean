@@ -34,7 +34,7 @@ reading_phrase bfReadAfter (i : Translate.StepInput) (snap : Bool) (desk : Strin
     "{n}は、{es}の後に読んだもので、依存先のテーブルの宣言{ts}、処理{s}、書き加える前の計画{pl}は、{i}が渡す宣言と、解析器の答えと、前のノードの処理から決まる（解析した SQL：{sql}、読み取りの材料：{desk}、契約：{cs}、読んだ時点の写し取りとして載るか：{snap}）"
   := Translate.ReadAfter i snap desk cs es ts n sql s pl
 reading_phrase bfReadInTurn (i : Translate.StepInput) (d : Translate.Delivered) (ds : Proto.Descriptors) (cs : List Translate.ContractDecl) (done : List Translate.Done) :
-    "{done}のどのノードも、{i}から{d}を渡した変換が、その並びでそれより前にあるノードの後に読んだものであり、宣言した表、処理、書き加える前の計画は、渡された宣言と、解析器の答えと、前のノードの処理から決まる（契約：{cs}、メッセージの型の表：{ds}）"
+    "{done}のどのノードも、{i}から{d}を渡した変換が、その並びでそれより前にあるノードの後に、成果物のノードを読んだものであり、宣言した表、処理、書き加える前の計画は、渡された宣言と、解析器の答えと、前のノードの処理から決まる（契約：{cs}、メッセージの型の表：{ds}）"
   := Translate.ReadInTurn i d ds cs done
 
 /-! ## The place of a failure -/
