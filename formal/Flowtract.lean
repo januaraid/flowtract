@@ -38,6 +38,7 @@ import Flowtract.Words.Rest
 import Flowtract.Words.Help
 import Flowtract.Words.Parts.Added
 import Flowtract.Words.Parts.Premview
+import Flowtract.Words.Parts.Placed
 import Flowtract.Words.Parts.Knowable
 import Flowtract.Words.Parts.Lifta
 import Flowtract.Words.Parts.Refilled
