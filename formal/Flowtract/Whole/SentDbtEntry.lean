@@ -1,0 +1,232 @@
+import Flowtract.Whole.SentDbt
+
+/-!
+# Flowtract.Whole.SentDbtEntry — the settings of an entry of the manifest
+
+From an entry of `manifest.json` to what dbt holds of the node (`Settings`), read with the rules of dbt and with nothing Flowtract computes. The JSON getters are the only functions used. A setting whose effect is not stated here gives the name of a case that is not covered, never
+a guess. Sources are cited as in `Whole.SentDbt`.
+
+**Not read here:** the settings of a materialized view; whether the file of a seed has rows (it is taken to have some, which `Settings.ofEntry` says); hooks before their Jinja is evaluated, for which the evaluation is a parameter.
+-/
+
+namespace Flowtract.Whole.Dbt
+
+open Adapter (Json)
+
+/-- 意味: ここに書いていない場合の名前か、値。 -/
+abbrev Read := Except String
+
+/-- 意味: 設定の値。書かれていないか null なら「なし」。 -/
+def setting (e : Json) (k : String) : Option Json := (((e.get? "config").bind (·.get? k))).filter (!·.isNull)
+
+/-- 意味: 設定の値で、文字列のもの。空の文字列は「なし」。ほかの型なら、書いていない場合。 -/
+def textSetting (e : Json) (k : String) : Read (Option String) :=
+  match setting e k with
+  | none => .ok none
+  | some (.str s) => .ok (if s.isEmpty then none else some s)
+  | some _ => .error ("config." ++ k ++ " is no text")
+
+/-- 意味: 設定の値で、文字列の一覧のもの。書かれていなければ空。 -/
+def listSetting (e : Json) (k : String) : Read (List String) :=
+  match setting e k with
+  | none => .ok []
+  | some v => match v.strs? with
+    | some l => .ok l
+    | none => .error ("config." ++ k ++ " is no list of texts")
+
+/-- 意味: 設定の値で、1 つの文字列か、文字列の一覧のもの。 -/
+def oneOrMore (e : Json) (k : String) : Read (List String) :=
+  match setting e k with
+  | some (.str s) => .ok [s]
+  | _ => listSetting e k
+
+/-- 意味: 値を、Jinja が書くとおりに書いたもの。数、真偽値、文字列だけ。 -/
+def jinja : Json → Option String
+  | .str s => some s
+  | .num t => some t
+  | .bool b => some (if b then "True" else "False")
+  | _ => none
+
+/-- 意味: `sql_escape` が書く文字列（dbt/adapters/bigquery/utility.py:42-45）。ASCII の外の文字と制御文字を含むものは「なし」。 -/
+def escaped (s : String) : Option String :=
+  (s.toList.mapM fun c =>
+    if c = '"' then some "\\\"" else if c = '\\' then some "\\\\" else if c = '\n' then some "\\n" else if ' ' ≤ c ∧ c ≤ '~' then some (String.singleton c) else none).map String.join
+
+/-- 意味: Python が、名前と値の組の一覧を書いたもの。引用符、`\`、ASCII の外の文字を含むものは「なし」。 -/
+def pythonPairs (l : List (String × Json)) : Option String := do
+  let one (s : String) : Option String := if s.toList.all fun c => ' ' ≤ c && c ≤ '~' && c != '\'' && c != '\\' then some ("'" ++ s ++ "'") else none
+  let ps ← l.mapM fun kv => do some ("(" ++ (← one kv.1) ++ ", " ++ (← kv.2.str?.bind one) ++ ")")
+  some ("[" ++ ", ".intercalate ps ++ "]")
+
+/-- 意味: 値が無ければ、書いていない場合 `why`。 -/
+def need {α : Type} (why : String) : Option α → Read α
+  | some a => .ok a
+  | none => .error why
+
+/-- 意味: `persist_docs` の `relation` か `columns` が真であること。 -/
+def persists (e : Json) (k : String) : Bool := ((setting e "persist_docs").bind (·.get? k)).bind Json.bool? == some true
+
+/-- **The options of a table or a view** (IMPL:1275-1348), in the order dbt writes them.
+
+意味: テーブルかビューを作る文の `OPTIONS` の、名前と値の組。`temporary` は、途中のテーブルであること。 -/
+def optionsOf (e : Json) (isView temporary : Bool) : Read (List (String × String)) := do
+  let value (k : String) : Read (Option String) :=
+    match setting e k with
+    | none => .ok none
+    | some v => (need ("config." ++ k) (jinja v)).map some
+  let hours := (← value "hours_to_expiration").map fun h => ("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL " ++ h ++ " hour)")
+  let description ← if persists e "relation" then
+      match e.getStr? "description" with
+      | none => .ok none
+      | some d => (need "a description with a letter outside ASCII" (escaped d)).map fun t => some ("description", "\"\"\"" ++ t ++ "\"\"\"")
+    else .ok none
+  let labels := ((setting e "labels").map Json.fields).getD []
+  let labels := if (setting e "labels_from_meta").bind Json.bool? == some true then
+      let first := ((setting e "meta").map Json.fields).getD []
+      (first.map fun kv => (labels.find? (·.1 == kv.1)).getD kv) ++ labels.filter fun kv => !first.any (·.1 == kv.1)
+    else labels
+  let tags := ((setting e "resource_tags").map Json.fields).getD []
+  let pairs (k : String) (l : List (String × Json)) : Read (List (String × String)) := if l.isEmpty then .ok [] else (need (k ++ " with other letters or values") (pythonPairs l)).map fun t => [(k, t)]
+  let common := (if temporary then [] else hours.toList) ++ description.toList ++ (← pairs "labels" labels) ++ (← pairs "tags" tags)
+  if isView then return common
+  let key := (← value "kms_key_name").map fun k => ("kms_key_name", "'" ++ k ++ "'")
+  if temporary then return common ++ key.toList ++ [("expiration_timestamp", "TIMESTAMP_ADD(CURRENT_TIMESTAMP(), INTERVAL 12 hour)")]
+  let filter ← if (setting e "partition_by").isSome then value "require_partition_filter" else .ok none
+  return common ++ key.toList ++ (filter.map ("require_partition_filter", ·)).toList ++ ((← value "partition_expiration_days").map ("partition_expiration_days", ·)).toList ++
+    ((← value "enable_change_history").map ("enable_change_history", ·)).toList
+
+/-- 意味: 分割の宣言（PART:105-116）と、取り込み時刻での分割であること。文字列の値は小文字にする。 -/
+def partitionOf (e : Json) : Read (Option Partition × Bool) := do
+  let some p := setting e "partition_by" | return (none, false)
+  let field ← need "config.partition_by without field" (p.getStr? "field")
+  let flag (k : String) : Bool := (p.get? k).bind Json.bool? == some true
+  let range ← match (p.get? "range").filter (!·.isNull) with
+    | none => .ok none
+    | some r => (need "config.partition_by.range" (do some (← (r.get? "start").bind jinja, ← (r.get? "end").bind jinja, ← (r.get? "interval").bind jinja))).map some
+  return (some { field := field.toLower, dataType := ((p.getStr? "data_type").getD "date").toLower, granularity := ((p.getStr? "granularity").getD "day").toLower, range, copies := flag "copy_partitions" }, flag "time_ingestion_partitioning")
+
+/-- 意味: 強制される契約（IMPL:1502-1544、dbt-adapters の base/impl.py:1891-2024）。列の中に列のあるものは、書いていない場合。 -/
+def contractOf (e : Json) : Read (Option Contract) := do
+  if ((setting e "contract").bind (·.get? "enforced")).bind Json.bool? != some true then return none
+  let nonempty (x : Json) (k : String) : Option String := (x.getStr? k).filter (!·.isEmpty)
+  let names (x : Json) (k : String) : List String := ((x.get? k).bind Json.strs?).getD []
+  let trimmed (s : String) : String := s.trimAscii.toString
+  let columns ← (((e.get? "columns").map Json.fields).getD []).mapM fun kv => do
+    let name := (kv.2.getStr? "name").getD kv.1
+    let type ← need "a column of a contract without data_type" (kv.2.getStr? "data_type")
+    if name.contains '.' || type.toLower.startsWith "struct<" then throw "a nested column in a contract"
+    let name := if (kv.2.get? "quote").bind Json.bool? == some true then "`" ++ name ++ "`" else name
+    let parts ← ((((kv.2.get? "constraints").bind Json.items?).getD []).mapM fun x => do
+      let expression := (x.getStr? "expression").getD ""
+      match x.getStr? "type" with
+      | some "not_null" => .ok [trimmed ("not null " ++ expression)]
+      | some "primary_key" => .ok [trimmed ("primary key " ++ expression) ++ " not enforced"]
+      | some "foreign_key" => match nonempty x "to", names x "to_columns" with
+        | some t, c :: cs => .ok ["references " ++ t ++ " (" ++ ", ".intercalate (c :: cs) ++ ") not enforced"]
+        | _, _ => .ok (if expression.isEmpty then [] else ["references " ++ expression ++ " not enforced"])
+      | some "unique" | some "check" => .ok []
+      | _ => .error "a constraint of the project" : Read (List (List String)))
+    return ((name, type), " ".intercalate ((name ++ " " ++ type) :: parts.flatten))
+  let model ← (((e.get? "constraints").bind Json.items?).getD []).mapM fun x => do
+    let start := ((nonempty x "name").map fun n => "constraint " ++ n ++ " ").getD ""
+    let over := "(" ++ ", ".intercalate (names x "columns") ++ ")"
+    match x.getStr? "type" with
+    | some "primary_key" => .ok [start ++ "primary key" ++ ((nonempty x "expression").map (" " ++ ·)).getD "" ++ " " ++ over ++ " not enforced"]
+    | some "foreign_key" => match nonempty x "to", names x "to_columns" with
+      | some t, c :: cs => .ok [start ++ "foreign key " ++ over ++ " references " ++ t ++ " (" ++ ", ".intercalate (c :: cs) ++ ") not enforced"]
+      | _, _ => .ok (((nonempty x "expression").map fun s => start ++ "foreign key " ++ over ++ " references " ++ s ++ " not enforced").toList)
+    | some "unique" | some "check" => .ok []
+    | _ => .error "a constraint of the project"
+  return some { columns := columns.map (·.1), declared := columns.map (·.2) ++ model.flatten, selected := columns.map (·.1.1) }
+
+/-- 意味: `snapshot` の設定（GL/materializations/snapshots/strategies.sql:51-190、helpers.sql:1-35）。 -/
+def snapshotOf (e : Json) : Read SnapshotSettings := do
+  let isList := ((setting e "unique_key").bind Json.items?).isSome
+  let keys ← oneOrMore e "unique_key"
+  if keys.isEmpty then throw "a snapshot without unique_key"
+  let at_ ← textSetting e "updated_at"
+  let (updatedAt, check) ← match setting e "strategy" with
+    | some (.str "timestamp") => (need "a snapshot without updated_at" at_).map fun a => (a, none)
+    | some (.str "check") => match setting e "check_cols" with
+      | some (.str "all") => .ok (at_.getD clock, some none)
+      | _ => (listSetting e "check_cols").map fun l => (at_.getD clock, some (some l))
+    | _ => .error "a snapshot with a strategy of the project"
+  let deletes ← match (setting e "hard_deletes"), (setting e "invalidate_hard_deletes").bind Json.bool? with
+    | some (.str s), none => .ok s
+    | none, some true => .ok "invalidate"
+    | none, _ => .ok "ignore"
+    | _, _ => .error "hard_deletes beside invalidate_hard_deletes"
+  let names := (setting e "snapshot_meta_column_names").getD .null
+  let named (k : String) : String := ((names.getStr? k).filter (!·.isEmpty)).getD k
+  return { keys, isList, updatedAt, check, invalidates := deletes == "invalidate", recordsDeletes := deletes == "new_record", currentEnd := ← textSetting e "dbt_valid_to_current",
+           validFrom := named "dbt_valid_from", validTo := named "dbt_valid_to", scdId := named "dbt_scd_id", updatedColumn := named "dbt_updated_at", isDeleted := named "dbt_is_deleted" }
+
+/-- 意味: `name` の、最後の引用符の前に、`x` を足したもの。例: `` `p`.`d`.`t` `` は `` `p`.`d`.`t__dbt_tmp` ``。 -/
+def named (name x : String) : String := String.ofList (name.toList.dropLast) ++ x ++ "`"
+
+/-- 意味: フックの一覧。`render` は、Jinja を評価すること。 -/
+def hooksOf (e : Json) (k : String) (render : String → String) : List Hook :=
+  (((setting e k).bind Json.items?).getD []).map fun h => ⟨(render ((h.getStr? "sql").getD "")).trimAscii.toString, (h.get? "transaction").bind Json.bool? != some false⟩
+
+/-- **The settings of an entry.** A seed is taken to have rows.
+
+意味: `manifest.json` のノードの記録 `e` から、dbt の持つ設定を読むこと。`render` は、フックの Jinja を評価すること。種のファイルには、行があるとみなす。 -/
+def Settings.ofEntry (e : Json) (render : String → String) : Read Settings := do
+  let this ← need "an entry without relation_name" (((e.getStr? "relation_name").filter fun s => s.endsWith "`"))
+  let kind ← match e.getStr? "resource_type", setting e "materialized" with
+    | some "seed", _ => .ok Kind.seed
+    | some "snapshot", _ => .ok .snapshot
+    | some "model", some (.str "table") => .ok .table
+    | some "model", some (.str "view") => .ok .view
+    | some "model", some (.str "incremental") => .ok .incremental
+    | some "model", some (.str "ephemeral") => .ok .ephemeral
+    | some "model", some (.str "materialized_view") => .ok .materializedView
+    | _, _ => .error "a materialization of the project, or no model, seed or snapshot"
+  if (e.getStr? "language").getD "sql" != "sql" then throw "a Python model"
+  for k in ["catalog_name", "table_format", "file_format", "storage_uri", "catalog"] do
+    if (setting e k).isSome then throw ("config." ++ k ++ ": another catalog than that of BigQuery")
+  if kind == .materializedView then throw "the settings of a materialized view"
+  let isView := kind == .view
+  if isView && (((setting e "enable_change_history").bind Json.bool?) == some true) then throw "enable_change_history of a view, with which dbt stops"
+  let (partition, ingestion) ← partitionOf e
+  let strategy ← match setting e "incremental_strategy" with
+    | none | some (.str "") | some (.str "merge") => .ok Strategy.merge
+    | some (.str "insert_overwrite") => .ok .insertOverwrite
+    | some (.str "microbatch") => .ok .microbatch
+    | some _ => if kind == .incremental then .error "an incremental_strategy dbt refuses" else .ok .merge
+  let key ← match setting e "unique_key" with
+    | none | some (.str "") => .ok Key.none
+    | some (.str s) => .ok (.text s)
+    | some _ => (listSetting e "unique_key").map fun l => if l.isEmpty then .none else .listed l
+  let predicates ← listSetting e "predicates"
+  let grants ← (((setting e "grants").map Json.fields).getD []).mapM fun kv => match kv.2 with
+    | .str s => .ok (kv.1, [s])
+    | v => (need "config.grants" v.strs?).map fun l => (kv.1, l)
+  return { kind, this, temp := named this "__dbt_tmp", header := (← textSetting e "sql_header"), fullRefresh := (setting e "full_refresh").bind Json.bool?, partition, ingestion
+           cluster := (← oneOrMore e "cluster_by"), options := (← optionsOf e isView false), tempOptions := (← optionsOf e isView true), contract := (← contractOf e)
+           requireFilter := (setting e "require_partition_filter").bind Json.bool? == some true, pre := hooksOf e "pre-hook" render, post := hooksOf e "post-hook" render, grants
+           docs := persists e "columns", strategy, key, predicates := (← if predicates.isEmpty then listSetting e "incremental_predicates" else .ok predicates)
+           updateColumns := (← listSetting e "merge_update_columns"), excludeColumns := (← listSetting e "merge_exclude_columns")
+           onChange := match setting e "on_schema_change" with
+             | some (.str "append_new_columns") => .append
+             | some (.str "sync_all_columns") => .sync
+             | some (.str "fail") => .fail
+             | _ => .ignore
+           partitions := (← listSetting e "partitions"), snapshot := (← if kind == .snapshot then (snapshotOf e).map some else .ok none) }
+
+/-- 意味: 記録に書かれた、コンパイルされたクエリ。 -/
+def codeOf (e : Json) : String := (e.getStr? "compiled_code").getD ""
+
+/-- **What dbt sends for a node of the three compile results.** `creation`, `update` and `refresh` are its entry in the result compiled without the table, with it, and with the flag; the run compiles the project itself, and what it compiles is what the result of the same state holds (an outside premise).
+
+意味: 3 つのコンパイル結果の、同じノードの記録から、倉庫が `w` のときに dbt のすること。`source` は、クエリの列。 -/
+def answer (creation update refresh : Json) (render : String → String) (w : World) (source : List String) : Answer :=
+  match Settings.ofEntry creation render with
+  | .error why => .uncovered why
+  | .ok s =>
+    let e := if w.flag then refresh else if s.kind == .incremental && w.stands == .table && !refreshes s w then update else creation
+    match Settings.ofEntry e render with
+    | .error why => .uncovered why
+    | .ok s => sends s w source (codeOf e)
+
+end Flowtract.Whole.Dbt

@@ -83,7 +83,7 @@ The full-refresh question is `config.full_refresh` if set, else the flag (GL`mat
 
 ## 3. Comparison with `RawNode.jobs`
 
-Read side by side with `Adapter/Script.lean`, `Sent.lean`, `Update.lean` and `Dbt.lean` at 5b5a5c43; up to 16b4d9ec only the reading of dbt functions changed in these files. The order of the jobs, the order of the statements in a job, the conditions and columns of the merge, the partition expressions, the place of the headers and declarations, and the choice of hooks agree in the cases read. Three points do not follow from the product or its premises, and seven differences are intended.
+Read side by side with `Adapter/Script.lean`, `Sent.lean`, `Update.lean` and `Dbt.lean` at 5b5a5c43; up to 16b4d9ec only the reading of dbt functions changed in these files. The order of the jobs, the order of the statements in a job, the conditions and columns of the merge, the partition expressions, the place of the headers and declarations, and the choice of hooks agree in the cases read. Three points do not follow from the product or its premises, and eight differences are intended.
 
 ### Found
 
@@ -119,6 +119,7 @@ The texts of `RawNode.jobs` are made to be analysed. Equality up to white space 
 | I4 | the primary key of a column is written behind the columns; foreign keys are left out | `contractColumns`, `Dbt.keysOf` |
 | I5 | copy_partitions is written as an `assert` and the merge of insert_overwrite in one job, instead of a query and copy jobs | `DbtUpdate.jobs`, `copyRows` |
 | I6 | declarations added by Flowtract: the time span of a batch, the unknown flag about NULL keys | `windowDeclarations`, `nullsFlagDeclaration` |
+| I8 | the creation of a snapshot is written without the parentheses around its query | `RawNode.wrapped` |
 | I7 | not written: grants, queries for the columns of a contract, the view without the version, API drops, docs | head of `Script.lean` |
 
 ## 4. The definition and what is proved
@@ -136,11 +137,23 @@ Implementer's work, not reviewed and not approved.
 | the query that creates a snapshot | letter by letter | `SameSnapshot.creation_written` |
 | the statement that creates the table of a model | `SameText`, with one and the same `OPTIONS` clause in both; its parts are closed texts by hypothesis | `creation_written` |
 
+**The entry** (`Whole/SentDbtEntry.lean`): `Settings.ofEntry` reads the settings from an entry of the manifest with rules written anew from the source, and names what it does not read (materialized views, Python, another catalog, nested contract columns, letters outside ASCII in a description, …). `answer` puts the three compile results, the state of the warehouse and `sends` together; the Jinja of the hooks is a parameter. A seed is taken to have rows.
+
+**One finite comparison** (2026-12-28, by hand, not committed; no proof): `answer` and `RawNode.jobs` on the real dbt artifacts of `testdata/shop` (shop, history, keys, copies, contracts, readings), for a first run, a full refresh and an update, with invented columns. 65 pairs of job lists are the same (`SameJobs`, after `OPTIONS(…)`, the empty clause and `create or replace view` were written as Flowtract writes them), 29 differ, each for one of these reasons:
+
+- I2: the expiration of the intermediate table, the settings for the columns of a contract; I5: `copy_partitions`.
+- I3 has one more part: Flowtract writes `require_partition_filter = true`, dbt `True`.
+- New, I8: Flowtract writes the creation of a snapshot as `as select …`, dbt as `as ( select … )`. Same query, no defect.
+- The Jinja of a hook, which the comparison did not evaluate.
+- A model with `full_refresh: false`, and a table whose SQL depends on the flag, in a run with `--full-refresh`: dbt sends the text rendered under the flag. Flowtract has no place for it; that the SQL does not depend on the flag is an outside premise of the product, which is printed.
+
+No defect was found this way.
+
 Also proved of the definition: over something that is no view and without full refresh, dbt sends nothing but the pre-hooks of a view model and stops (`view_stops`), otherwise it does not stop by itself (`view_goes_on`); an incremental model over a view makes the table (`incremental_over_view`).
 
 **Open.** The theorem asked for, "for every node the reader accepts", is **not** reached:
 
-1. When `Settings` are the settings of an entry of the manifest is not defined, and no theorem shows `Agrees` or `SameSnapshot` for what `Adapter.Dbt` reads. Until then the theorems speak of declarations, not of artifacts.
+1. No theorem shows `Agrees` or `SameSnapshot` between what `Settings.ofEntry` and what `Adapter.Dbt` read from the same entry. Until then the theorems speak of declarations, not of artifacts; the finite comparison above is no substitute.
 2. No theorem from `DbtUpdate.jobs` to `RawNode.jobs` (hooks, joining the statements of a job).
 3. Of the named differences only F3 (as a condition), I2 and I6 (NULL keys) are dealt with in the theorems. No lemma about what a reader of the target finds exists for I1 (views; `Core.Stage` keeps a view as its query and not as a table), I3, I4, I5, the time span of I6, and I7.
 4. Seeds and materialized views are defined, not compared by a theorem.

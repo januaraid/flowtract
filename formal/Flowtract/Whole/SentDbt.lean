@@ -6,7 +6,7 @@ import Flowtract.Adapter.Json
 What the official tool does with one node of a project, read in its source and stated without anything Flowtract computes. This module imports the JSON values and nothing else of Flowtract, so it cannot use a function by which Flowtract
 plans, writes or prints a statement. The comparison with those is `Whole.SentDbtWritten`.
 
-* `Settings` — what the program of dbt holds of one node when it runs it. **Open:** when these are the settings of an entry of the manifest is not defined yet, so nothing here speaks of an artifact
+* `Settings` — what the program of dbt holds of one node when it runs it. `Whole.SentDbtEntry` reads them from an entry of the manifest
 * `World` — what dbt finds in the warehouse, and what BigQuery answers to its questions
 * `Step` — one thing dbt does: a job with its texts, a question whose answer only dbt reads, or a call that is no SQL
 * `sends` — for every node and every state of the warehouse, the steps in their order and whether dbt stops, or the name of a case that is not covered
