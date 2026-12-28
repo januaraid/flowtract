@@ -113,9 +113,10 @@ theorem zeros_agree (hD : D.SignsFree) : Meaning.Agree bothZeros (meaning D w no
   pos := rfl
   tvf := rfl
   apart := rfl
+  inside := fun h => absurd h id
 
 /-- The added freedom only adds outcomes. -/
-theorem zeros_wider (M : Meaning) : M.Wider M.zeros := ⟨fun _ _ _ _ _ h => .inl h, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem zeros_wider (M : Meaning) : M.Wider M.zeros := ⟨fun _ _ _ _ _ h => .inl h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ h => h⟩
 
 /-- What may be read stays as it is. -/
 theorem Ctx.Calls.wider {p : Fn → List Expr → Bool} {x : Ctx} (h : x.Calls p) : x.Wider x := by
@@ -148,7 +149,7 @@ theorem json_written (hD : D.SignsFree) {x : Ctx} (hx : x.Calls bothZeros) {o r 
     · refine ⟨rfl, hp, fun h => ?_, fun ⟨p, h1, h2⟩ => ⟨p, .call (a := e) (by simp [valueArgs, hp]) h1, h2⟩⟩
       exact ((signed_ev hD.signed hD.zero hp).2 ⟨_, h.agree (zeros_agree hD) he hx, .inl rfl⟩).wider (zeros_wider _) hx.wider
     · exact same e
-  exact ((call_onto t (fun _ _ _ h => h) (fun _ _ _ h => h) (fun h => h) (as := e :: as) (bs := jsonArgument e :: as) ⟨first, Each.self same as⟩).ev h).agree (zeros_agree hD) hc hx
+  exact ((call_onto t (fun _ _ _ h => h) (fun _ _ _ h => h) (fun h => h) (fun _ h => absurd h id) (as := e :: as) (bs := jsonArgument e :: as) ⟨first, Each.self same as⟩).ev h).agree (zeros_agree hD) hc hx
 
 /-! ## Whole pipelines -/
 
@@ -274,7 +275,7 @@ theorem Pipeline.zeros_both {D : Decls} (hD : D.SignsFree) {W : String → World
     Pipeline.EvAt T (fun n => (meaning D (W n) n).zeros) ns target res ↔ Pipeline.EvAt T (fun n => meaning D (W n) n) ns target res := by
   constructor
   · refine pipeline_more (good := fun s => s.scan.calls bothZeros) (fun n T T' s res hT hs h => ?_) (fun _ _ _ => rfl) (fun _ h => h) (List.all_eq_true.1 hn)
-    exact (h.agree (zeros_agree hD) hs).wider ⟨fun _ _ _ _ _ h => h, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hT
+    exact (h.agree (zeros_agree hD) hs).wider ⟨fun _ _ _ _ _ h => h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ h => h⟩ hT
   · exact pipeline_more (good := fun _ => true) (fun n T T' s res hT _ h => h.wider (zeros_wider _) hT) (fun _ _ _ => rfl) (fun _ _ => rfl) fun _ _ => rfl
 
 end Flowtract.GoogleSql.Tree

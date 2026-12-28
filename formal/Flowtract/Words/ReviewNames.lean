@@ -144,6 +144,8 @@ reading_names Flowtract.Verify.Saved.corresponds_iff : "saved" => "保存した�
 reading_names Flowtract.Verify.Saved.missing_not_corresponds : "saved" => "保存した識別", "current" => "現在の識別"
 reading_names Flowtract.Verify.Saved.needsReverification_iff : "saved" => "保存した識別", "current" => "現在の識別", "v" => "保存時の値", "w" => "現在の値"
 reading_names Flowtract.Verify.Saved.read_accepted : "hash" => "ハッシュ関数", "text" => "文書の文字列", "src" => "ソースファイルの一覧"
+reading_names Flowtract.Verify.Saved.other_statements_not_corresponds : "hash" => "ハッシュ関数", "text" => "文書の文字列", "said" => "文書の決まり文句", "o" => "現在の対象"
+reading_names Flowtract.Verify.Saved.read_shows_own : "hash" => "ハッシュ関数", "text" => "文書の文字列", "n" => "項目の名前"
 reading_names Flowtract.Verify.Saved.corresponds_same_object : "sha" => "ハッシュ関数", "a" => "保存時の対象", "b" => "現在の対象"
 reading_names Flowtract.Verify.Saved.corresponds_compiled : "sha" => "ハッシュ関数", "saved" => "保存結果の識別", "o" => "現在の対象", "was" => "記録済みのファイル", "texts" => "ソースの内容", "compiled" => "確かめた事実", "now" => "現在のファイル"
 reading_names Flowtract.Verify.Saved.reading_not_corresponds : "sha" => "ハッシュ関数", "saved" => "保存結果の識別", "o" => "現在の対象", "was" => "記録済みのファイル", "texts" => "ソースの内容", "compiled" => "確かめた事実", "now" => "現在のファイル"

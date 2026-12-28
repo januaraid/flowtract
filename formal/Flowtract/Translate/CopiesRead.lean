@@ -67,6 +67,7 @@ theorem step_copies_read : ∃ rep ds cs, i.reading.report = some rep ∧
   refine ⟨rep, ds, cs, h2, h3, h4, fun n hn' => ?_⟩
   obtain ⟨raw, a1, snap, -, a2, -, -, -, -, sql, tables, -, ⟨-, a5⟩, -⟩ := hn n hn'
   refine ⟨raw, a1, a2, fun c u refresh k source hs hk hc => ?_⟩
+  obtain ⟨_, a5⟩ := a5
   generalize n.source = s at hs a5
   cases a5 with
   | query | view =>

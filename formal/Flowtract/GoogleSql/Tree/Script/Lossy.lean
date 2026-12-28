@@ -55,8 +55,8 @@ def Fading.of (n : String) (cols : List (String × Ty)) (e : Schema.Expiry) : Op
 theorem Fading.of_never (n : String) (cols : List (String × Ty)) : Fading.of n cols .never = none := rfl
 
 /-- The functions of `Aging.cond`, as the conversion writes them. The calls that are read from the analyzer's answer have the signature it names, these have none. -/
-def lossCalls : List Fn := { builtin "timestamp_add" with safe := true } ::
-  ["if", "$less_or_equal", "$less", "date", "datetime", "datetime_trunc", "current_timestamp", "rand"].map builtin
+def lossCalls : List Fn := ["timestamp_add", "date"].map (fun n => { builtin n with safe := true }) ++
+  ["if", "$less_or_equal", "$less", "datetime", "datetime_trunc", "current_timestamp", "rand"].map builtin
 
 mutual
 /-- 意味: 定数と、列と、消えうる行の条件（`Fading.test`）に使う関数の呼び出しだけからできた式。 -/
@@ -83,9 +83,9 @@ namespace Fading
 def Gone (f : Fading) (cols : List Col) (now : Int) (r : Asn) : Prop :=
   ∀ a c, f.rule = some a → cols[a.at]? = some c → ∀ v, r c.id = some v → a.stays now v = false
 
-/-- 意味: 行 `r` が、分割の列に、日付か時刻の値（NULL でもよい）を持つこと。 -/
+/-- 意味: 行 `r` が、分割の列に値（NULL でもよい）を持つこと。 -/
 def Shown (f : Fading) (cols : List Col) (r : Asn) : Prop :=
-  ∀ a c, f.rule = some a → cols[a.at]? = some c → ∃ v, r c.id = some v ∧ Aging.Timed v
+  ∀ a c, f.rule = some a → cols[a.at]? = some c → (r c.id).isSome = true
 
 /-- 意味: 期限で消えてはならない行では `b`、ほかの行では TRUE か FALSE のどちらにもなりうる条件。 -/
 def test (f : Fading) (cols : List Col) (b : Bool) : Expr :=
@@ -202,8 +202,8 @@ theorem Fading.test_ev (hD : Aging.Free D) {r : Asn} (hr : f.Shown cols r) {b : 
     obtain ⟨a', h1, h2⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨c', h3, h4⟩ := Option.map_eq_some_iff.1 h2
     cases h4
-    obtain ⟨v, hv, ht⟩ := hr a c h1 h3
-    rw [Aging.cond_ev hD (rule_some h1).1 hv ht]
+    obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 (hr a c h1 h3)
+    rw [Aging.cond_ev hD (rule_some h1).1 hv]
     refine exists_congr fun d => and_congr_right fun _ => ⟨fun h5 hd a' c' e1 e2 u hu => ?_, fun h5 h6 => ?_⟩
     · rw [h1] at e1; cases e1
       rw [h3] at e2; cases e2

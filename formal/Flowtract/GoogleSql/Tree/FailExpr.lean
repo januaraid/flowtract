@@ -14,10 +14,11 @@ namespace Flowtract.GoogleSql.Tree
 open Core (World Site Callee Row Source Err Res Value Table Each EDen Rel OkOn Breaks AggCall)
 
 /-- 意味: 式とは別に計算される部分がエラーになれば、式にもエラーが許される。その部分の値を必要としない行でも同じ。 -/
-theorem apart_error {M : Meaning} {x : Ctx} {o r : Asn} {a p : Expr} (h : Apart M a p) {e : Err} (hp : Expr.Ev M x o r p (.error e)) :
+theorem apart_error {M : Meaning} {x : Ctx} {o r : Asn} {a p : Expr} [hM : M.Whole] (h : Apart M a p) {e : Err} (hp : Expr.Ev M x o r p (.error e)) :
     Expr.Ev M x o r a (.error e) := by
   induction h with
   | sub | extern _ => exact hp
+  | inside h => exact (hM.inside _ _ h).elim
   | operand hk _ ih => exact .inErr hk (ih hp)
   | call ha h ih =>
     rename_i f _ _ _ _

@@ -165,9 +165,9 @@ theorem copied_places {M : Meaning} {ht : Head} {n a : String} {is : List Nat} {
     exact (each_length (each_mapM.1 h5)).symm
 
 /-- 意味: 行 `b` の列は、行 `a` のものか、値 `v` を持つ列 `i` であること。 -/
-def Adds (a : Asn) (i : ColId) (v : Value) (b : Asn) : Prop := ∀ j u, b j = some u → (j = i ∧ u = v) ∨ (j ≠ i ∧ a j = some u)
+def AddsColumn (a : Asn) (i : ColId) (v : Value) (b : Asn) : Prop := ∀ j u, b j = some u → (j = i ∧ u = v) ∨ (j ≠ i ∧ a j = some u)
 
-theorem adds_only {a : Asn} {i : ColId} {v : Value} {is : List ColId} : Adds a i v ((a.with (.of [i] [v])).only is) := by
+theorem adds_only {a : Asn} {i : ColId} {v : Value} {is : List ColId} : AddsColumn a i v ((a.with (.of [i] [v])).only is) := by
   intro j u h
   simp only [Asn.only] at h
   split at h
@@ -179,7 +179,7 @@ theorem adds_only {a : Asn} {i : ColId} {v : Value} {is : List ColId} : Adds a i
   · cases h
 
 theorem one_project {M : Meaning} {h : Head} {d : Col} {e : Expr} {i : Scan} {l' : List Asn} (hp : Scan.Ev M x o (.project h [(d, e)] i) (.ok l')) {P : Asn → Prop}
-    (hi : ∀ l, Scan.Ev M x o i (.ok l) → ∃ a, l = [a] ∧ P a) : ∃ b a v, l' = [b] ∧ P a ∧ Expr.Ev M x o a e (.ok v) ∧ Adds a d.id v b := by
+    (hi : ∀ l, Scan.Ev M x o i (.ok l) → ∃ a, l = [a] ∧ P a) : ∃ b a v, l' = [b] ∧ P a ∧ Expr.Ev M x o a e (.ok v) ∧ AddsColumn a d.id v b := by
   cases hp with
   | project h1 h2 h3 =>
     obtain ⟨a, rfl, ha⟩ := hi _ h1
@@ -324,7 +324,7 @@ private theorem all_one : ∀ l : List Asn, ((l.zip (l.map fun _ => ([] : List V
   | a :: l => by simpa [List.filter_cons] using all_one l
 
 theorem one_group {M : Meaning} {h : Head} {i : Scan} {d : Col} {a : Agg} {l' : List Asn} (hp : Scan.Ev M x o (.aggregate h i [] [(d, a)]) (.ok l')) :
-    ∃ l b v, Scan.Ev M x o i (.ok l) ∧ l' = [b] ∧ Agg.Ev M x o a l (.ok v) ∧ Adds .empty d.id v b := by
+    ∃ l b v, Scan.Ev M x o i (.ok l) ∧ l' = [b] ∧ Agg.Ev M x o a l (.ok v) ∧ AddsColumn .empty d.id v b := by
   cases hp with
   | aggregate h1 h2 h3 h4 h5 =>
     rw [ite_eq_left rfl] at h3

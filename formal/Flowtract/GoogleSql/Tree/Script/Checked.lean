@@ -1051,18 +1051,18 @@ theorem checkJobs_ok {names : Nat → Added.Names} (hN : ∀ j, (names j).Fine) 
         refine ⟨r :: rs, ⟨r, rs, rfl, a3, b1⟩, fun {name E S W s s' f} hR hP hi => ?_⟩
         have hi := place_next hi hF fun i hn => by have := hm _ hn; rw [(hN j).flag i] at this; cases this
         unfold AllOf at a2; rw [hA j] at a2
-        obtain ⟨c1, c2⟩ := Control.flat_ok (W := W) a4 s fun _ => false
+        obtain ⟨c1, c2⟩ := Control.flat_permits (W := W) a4 s fun _ => false
         rw [e0, entries_app]
         refine ⟨fun t ht => ?_, fun t ht => ?_⟩
         · obtain ⟨u, h1, h2⟩ := Control.andThen_on ht
-          obtain ⟨f', h1⟩ := (c1 u).2 h1
+          obtain ⟨f', h1⟩ := c1 u h1
           obtain ⟨u', d1, d2⟩ := a2.ok hP hF hR (hN j).inj hi h1
           obtain ⟨t', d3, d4⟩ := (b2 hR hP d2).1 t h2
           exact ⟨t', ev_app d1 d3, d4⟩
         · rcases ht with ⟨u, e, h1⟩ | ⟨u, h1, h2⟩
-          · obtain ⟨t', e, d1⟩ := a2.ok hP hF hR (hN j).inj hi (c2.2 ⟨u, h1⟩)
+          · obtain ⟨t', e, d1⟩ := a2.ok hP hF hR (hN j).inj hi (c2 ⟨u, h1⟩)
             exact ⟨t', e, ev_stop d1⟩
-          · obtain ⟨f', h1⟩ := (c1 u).2 h1
+          · obtain ⟨f', h1⟩ := c1 u h1
             obtain ⟨u', d1, d2⟩ := a2.ok hP hF hR (hN j).inj hi h1
             obtain ⟨t', e, d3⟩ := (b2 hR hP d2).2 t h2
             exact ⟨t', e, ev_app d1 d3⟩
@@ -1176,16 +1176,16 @@ theorem straightJobs_ok (M0 : Meaning) : ∀ {js : List (ReadJob α)} {ps : List
       obtain ⟨r, a3, a4⟩ := flat_reads M0 h0 (withMeanings_length.trans (straight_length h1))
       obtain ⟨rs, b1, b2⟩ := straightJobs_ok M0 h hp (Ms := Ms.drop x.2.flatten.length) (by rw [List.length_drop]; omega)
       refine ⟨r :: rs, ⟨r, rs, rfl, a3, b1⟩, fun {E S W s} hR => ?_⟩
-      obtain ⟨c1, c2⟩ := Control.flat_ok (W := W) a4 s fun _ => false
+      obtain ⟨c1, c2⟩ := Control.flat_permits (W := W) a4 s fun _ => false
       rw [e0, entries_app]
       refine ⟨fun t ht => ?_, fun t ht => ?_⟩
       · obtain ⟨u, h1, h2⟩ := Control.andThen_on ht
-        obtain ⟨f', h1⟩ := (c1 u).2 h1
+        obtain ⟨f', h1⟩ := c1 u h1
         exact ev_app (a2 hR _ _ h1) ((b2 hR).1 t h2)
       · rcases ht with ⟨u, e, h1⟩ | ⟨u, h1, h2⟩
-        · obtain ⟨t', e, d1⟩ := a2 hR _ _ (c2.2 ⟨u, h1⟩)
+        · obtain ⟨t', e, d1⟩ := a2 hR _ _ (c2 ⟨u, h1⟩)
           exact ⟨t', e, ev_stop d1⟩
-        · obtain ⟨f', h1⟩ := (c1 u).2 h1
+        · obtain ⟨f', h1⟩ := c1 u h1
           obtain ⟨t', e, d3⟩ := (b2 hR).2 t h2
           exact ⟨t', e, ev_app (a2 hR _ _ h1) d3⟩
 

@@ -122,7 +122,7 @@ theorem inputs_not_variables {T : Delivered} (h : step sha si = .done format toF
       (∀ n ∈ T.trees.map (·.1), GoogleSql.Core.isVariable n = false) ∧ ∀ n ∈ T.trees.leaves, GoogleSql.Core.isVariable n = false := by
   have hs := step_separate h hc
   have key : ∀ n ∈ T.inputs.map (·.table) ++ T.trees.map (·.1) ++ T.trees.leaves ++ T.readers.added.map (·.2), GoogleSql.Core.isVariable n = false := fun n hn => by
-    simpa using List.all_eq_true.1 hs.noVariables n hn
+    simpa using List.all_eq_true.1 (Bool.and_eq_true_iff.1 hs.noVariables).1 n hn
   refine ⟨fun t ht => ?_, fun n hn => key n (List.mem_append_right _ hn), fun n hn => key n (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hn))),
     fun n hn => key n (List.mem_append_left _ (List.mem_append_right _ hn))⟩
   have own : ∀ u ∈ T.inputs, GoogleSql.Core.isVariable u.table = false := fun u hu =>

@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Tree.Script.Checked
 import Flowtract.Translate.Delivered
+import Flowtract.Translate.Readings
 import Flowtract.Translate.Scripts
 
 /-!
@@ -57,7 +58,7 @@ def holdsChars (x : List Char) : List Char → Bool
 def flagMark : List Char := ":flowtract_if_".toList
 
 /-- 意味: テーブルの名前 `n` が、条件の変数の名前の形であること。どのジョブの変数でもよい。 -/
-def isFlag (n : String) : Bool := GoogleSql.Core.isVariable n && holdsChars flagMark n.toList
+def isFlag (n : String) : Bool := isScriptVar n && holdsChars flagMark n.toList
 
 /-- 意味: ジョブ `j` の、並びのために加えた変数の名前。`declared` は、条件の下で宣言する変数。 -/
 def addedNames (declared : List String) (j : Nat) : GoogleSql.Tree.Added.Names where
@@ -81,14 +82,19 @@ def changedTables (js : List (ReadJob Part)) : List Target :=
     | .other (.dml t _) | .other (.gated _ (.dml t _)) => some t
     | _ => none).eraseDups
 
-/-- `Script.nodes` accepts CREATE TABLE IF NOT EXISTS only where it knows whether the table is there (`Command.step`).
+/-- 意味: 文が行を変えるテーブル `t` が、最初の文の前に `before` に見えるものと、同じ型の列を同じ順に持つこと。 -/
+def startsAs (before : Scope) (t : Target) : Bool :=
+  t.sound && (before.table? t.name).any fun x => decide (t.types = x.cols.filterMap (·.2.sql?))
 
-意味: スクリプトの前のテーブルについて、仮定として使うこと。スクリプトが行を変えるもののうち、`before` に見えるものは、在って、行が列の型に合う。見えない対象のテーブルは、それを書くか消す最初の文が
-`CREATE TABLE IF NOT EXISTS` なら、無い。変換は、そのような文を、テーブルが在るか無いかが分かっている場合ごとに読む。 -/
+/-- `Script.nodes` accepts CREATE TABLE IF NOT EXISTS only where it knows whether the table is there (`Command.step`). That what is said here holds where the script starts is
+`Translate.Starts.hold`.
+
+意味: スクリプトの前のテーブルについて、分かっていること。スクリプトが行を変えるもののうち、`before` に同じ型の列で見えるものは、在って、行が列の型に合う。途中の文が列を変えた後のテーブルは、入らない。見えない対象のテーブルは、
+それを書くか消す最初の文が、一時的でないテーブルの `CREATE TABLE IF NOT EXISTS` なら、無い。変換は、そのような文を、テーブルが在るか無いかが分かっている場合ごとに読む。 -/
 def startTables (before : Scope) (js : List (ReadJob Part)) : GoogleSql.Tree.KnownTables where
-  fits := (changedTables js).filter fun t => (before.table? t.name).isSome
+  fits := (changedTables js).filter (startsAs before)
   absent := if (before.table? before.target).isNone && ((stmtsOf js).find? fun e => e.stmt.touches.contains before.target).any (fun e => match e.stmt with
-    | .other c => c.creates.any (·.2.1 == .keep)
+    | .other c => c.creates.any fun x => x.2.1 == .keep && !x.2.2
     | _ => false) then [before.target] else []
 
 /-- 意味: 並びのために加えた変数の名前であること。条件の変数か、条件の下で宣言する変数である。 -/
@@ -96,7 +102,7 @@ def addedIn (js : List (ReadJob Part)) (n : String) : Bool := isFlag n || (blank
 
 /-- 意味: 読んだスクリプト `js` に分岐が無いか、分岐のために書いた文の並びが、検査を通ること。 -/
 def followed (before : Scope) (js : List (ReadJob Part)) : Bool :=
-  (js.all fun x => GoogleSql.Tree.straight x.1 x.2) || (blanked js).all GoogleSql.Core.isVariable &&
+  (js.all fun x => GoogleSql.Tree.straight x.1 x.2) || (blanked js).all isScriptVar &&
     GoogleSql.Tree.checkJobs (addedNames (blanked js)) (changedTables js) 0 { tables := startTables before js } js
 
 /-! ## The check in a run -/
@@ -113,8 +119,11 @@ def Desk.plain (t : Desk) : Nat → List String → Bool
         | .ok (ops, gs) => GoogleSql.Tree.straight ops (gs.map List.flatten) && t.plain (j + 1) texts
       | _ => false
 
-/-- 意味: ジョブ `texts` に分岐が無いか、分岐のために書いた文の並びが、読めて、検査（`followed`）を通ること。 -/
-def Desk.follows (t : Desk) (before : Scope) (texts : List String) : Bool := t.plain 0 texts || (t.readJobs 0 before texts).any (followed before)
+/-- 意味: 依存先のテーブルにも、スクリプトの対象にも、スクリプトの変数を指す名前（`isScriptVar`）のものが無いこと。 -/
+def Desk.apart (t : Desk) (before : Scope) : Bool := (before.target :: t.tables.map (·.table)).all (!isScriptVar ·)
+
+/-- 意味: 変数と同じ名前のテーブルが無く（`Desk.apart`）、ジョブ `texts` に分岐が無いか、分岐のために書いた文の並びが、読めて、検査（`followed`）を通ること。 -/
+def Desk.follows (t : Desk) (before : Scope) (texts : List String) : Bool := t.apart before && (t.plain 0 texts || (t.readJobs 0 before texts).any (followed before))
 
 /-- 意味: 並び `ops` のうち、検査が通らない最初の要素の番号（`k` から数える）。どれも通れば、最後の後の番号。断る理由に書くためだけに使う。 -/
 def firstUnlike (N : GoogleSql.Tree.Added.Names) (tables : List Target) : Nat → GoogleSql.Tree.Stand → List (GoogleSql.Tree.Control.Op Part) → List (List ReadStmt) → Nat
@@ -201,7 +210,7 @@ theorem Desk.plain_straight {t : Desk} : ∀ {texts : List String} {j : Nat} {s 
 
 /-- Where the script can be read, the answer is that of the check. -/
 theorem Desk.follows_of {t : Desk} {before : Scope} {texts : List String} {js : List (ReadJob Part)} (hj : t.readJobs 0 before texts = some js) :
-    t.follows before texts = followed before js := by
+    t.follows before texts = (t.apart before && followed before js) := by
   unfold Desk.follows
   rw [hj, Option.any_some]
   by_cases h : t.plain 0 texts = true

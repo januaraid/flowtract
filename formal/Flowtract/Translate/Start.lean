@@ -56,6 +56,7 @@ theorem step_update_start {format : Cli.Format} {toFile : Bool} {d : Delivered} 
     have := List.all_eq_true.1 hm y hy
     simpa [e] using this
   generalize n.source = s at hs a5
+  obtain ⟨_, a5⟩ := a5
   cases a5 with
   | query | view =>
     rcases stageOf_forms snap raw.kind _ with e | e | e | e <;> rw [e] at hs <;> cases hs
@@ -64,7 +65,7 @@ theorem step_update_start {format : Cli.Format} {toFile : Bool} {d : Delivered} 
     cases hs
     obtain ⟨s2, hu⟩ := hu
     exact ⟨[], tables, _, _, _, _, s2, .inl rfl, fun t ht => a6 _ (List.mem_map_of_mem ht), aw, hj, by rw [hi, ← e]; exact hj', hc, ho, hu, made hm⟩
-  | keeps _ hk hi hj hc ho hm hu _ hf =>
+  | keeps _ hk hi hj hc ho hm hu _ _ hf =>
     cases hs
     exact ⟨_, tables, _, _, _, _, _, .inr ⟨hk, hf⟩, fun t ht => a6 _ (List.mem_map_of_mem ht), aw, hj, by rw [hi]; rfl, hc, ho, hu, made hm⟩
 

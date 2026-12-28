@@ -152,8 +152,8 @@ theorem view_pair {n : RawNode} {moved : List String} {tables : List Schema.Tabl
     (h' : (tableScript { n with expires := .never } (startOf n moved tables) texts).Gives (fun path => { desk path with tables := tables.map fun t => { t with expires := .never } }) [c']) :
     ∃ cs st x s, Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs st ∧ x ∈ (tableScript n (startOf n moved tables) texts).all st cs ∧ x.asks = some s ∧
       c'.stmt = s.rename (startOf n moved tables).names.now ∧ c.stmt = (s.lossy (expiring tables)).rename (startOf n moved tables).names.now := by
-  obtain ⟨st, cs, ms, h1, h2, -, -, -, -, -, -, -, hap, hpl⟩ := h
-  obtain ⟨st', cs', ms', h1', h2', -, -, -, -, -, -, -, -, hpl'⟩ := h'
+  obtain ⟨st, cs, ms, h1, h2, -, -, -, -, -, -, -, -, hap, hpl, -⟩ := h
+  obtain ⟨st', cs', ms', h1', h2', -, -, -, -, -, -, -, -, -, hpl', -⟩ := h'
   have h1'' : Jobs (desk "create") 0 (.start n.name none (aroundTables n tables)) texts cs' st' := by
     refine jobs_lasting ?_
     rw [ht]; exact h1'
@@ -247,7 +247,7 @@ variable {sha : ByteArray → String} {i : StepInput}
 /-- What the delivered pipeline is converted with is declared alike where the nodes are read. -/
 theorem run_within {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : run sha i = .ok (format, toFile, d)) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) :
     (d.treeDecls cs).Within (treeDecls i.declared cs) := by
-  obtain ⟨f, p, cl, hok, ⟨_, _, rfl⟩, -⟩ := run_assembled h
+  obtain ⟨f, p, cl, hok, ⟨_, _, _, rfl⟩, -⟩ := run_assembled h
   have hf := fixed_facts hok
   cases hf.contracts.symm.trans hc
   refine ⟨fun n l hl => ?_, fun g c hg => filter_contract (fun c => p.done.any (·.calls.contains c)) g hg, rfl, rfl, rfl⟩
@@ -265,9 +265,10 @@ theorem run_within {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : ru
 theorem Origin.named {snap : Bool} {desk : String → Desk} {ages tables : List Schema.Table} {moved : List String} {n : RawNode} {sql : String} {source : GoogleSql.Tree.Stage}
     (h : Origin snap desk ages tables moved n sql source) : OutsNamed (n.name, source) := by
   intro ns outs e o ho
+  obtain ⟨_, h⟩ := h
   cases h <;> try (first | cases e | (unfold stageOf queryStage at e; repeat (first | cases e | split at e)))
   case script => cases List.mem_singleton.1 ho; exact .inl rfl
-  case operation ws ms t h1 h2 h3 h4 h5 h6 h7 h8 h9 =>
+  case operation ws ms t h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
     obtain ⟨hm, hk⟩ := List.mem_filter.1 ho
     simp only [Bool.and_eq_true, beq_iff_eq] at hk
     have name : ∀ o : String, ownName? n = some o → o = n.name := fun o e => by unfold ownName? at e; split at e <;> cases e; rfl

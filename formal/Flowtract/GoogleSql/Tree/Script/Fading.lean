@@ -43,9 +43,8 @@ def rule (f : Fading) : Option Aging := f.aging.filter fun a => a.fits && f.plac
 /-- 意味: 時点 `now` に始まった文から見て、行 `r` が期限で消えていてよいこと。`r` は、列の位置から値を引くもの。 -/
 def May (f : Fading) (now : Int) (r : Nat → Option Value) : Prop := ∀ a, f.rule = some a → ∀ v, r a.at = some v → a.stays now v = false
 
-/-- 意味: テーブルの行が、どれも、値を持つ列のすべてに値を持ち、分割の列の値が、日付か時刻であること。 -/
-def Full (f : Fading) (t : List (Nat → Option Value)) : Prop :=
-  ∀ r ∈ t, (∀ i, (r i).isSome = f.places.contains i) ∧ ∀ a, f.rule = some a → ∀ v, r a.at = some v → Aging.Timed v
+/-- 意味: テーブルの行が、どれも、値を持つ列のすべてに、そしてそれだけに、値を持つこと。どの値であるかは問わない。 -/
+def Full (f : Fading) (t : List (Nat → Option Value)) : Prop := ∀ r ∈ t, ∀ i, (r i).isSome = f.places.contains i
 
 /-- 意味: `h` の列のどれとも番号の違う、分割の列。 -/
 def key (a : Aging) (h : Head) : Col := ⟨maxId h.all + 1, "", a.name, a.type⟩
@@ -292,17 +291,17 @@ section
 variable {f : Fading} {h : Head} {is : List Nat} {t : List (Nat → Option Value)}
 
 theorem total (hs : (h.at is).all f.places.contains = true) (ht : f.Full t) : ∀ r ∈ t, ∃ vs, (h.at is).mapM r = some vs := fun r hr =>
-  mapM_total fun i hi => by rw [(ht r hr).1 i]; exact List.all_eq_true.1 hs i hi
+  mapM_total fun i hi => by rw [ht r hr i]; exact List.all_eq_true.1 hs i hi
 
 variable {g : Aging} (hg : f.rule = some g) (hs : (h.at is).all f.places.contains = true) (ht : f.Full t)
 include hg hs ht
 
-theorem good : ∀ r ∈ t, ∃ v, r g.at = some v ∧ Aging.Timed v ∧ Head.pick ⟨key g h :: h.all, false, []⟩ (g.at :: is) r (key g h).id = some v ∧
+theorem good : ∀ r ∈ t, ∃ v, r g.at = some v ∧ Head.pick ⟨key g h :: h.all, false, []⟩ (g.at :: is) r (key g h).id = some v ∧
     Asn.only h.ids (Head.pick ⟨key g h :: h.all, false, []⟩ (g.at :: is) r) = h.pick is r := by
   intro r hr
-  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 (((ht r hr).1 g.at).trans (List.contains_iff_mem.2 (rule_some hg).2))
+  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.1 ((ht r hr g.at).trans (List.contains_iff_mem.2 (rule_some hg).2))
   obtain ⟨vs, hvs⟩ := total hs ht r hr
-  exact ⟨v, hv, (ht r hr).2 g hg v hv, only_pick hg hv hvs⟩
+  exact ⟨v, hv, only_pick hg hv hvs⟩
 
 theorem total_key : ∀ r ∈ t, ∃ vs, (Head.at ⟨key g h :: h.all, false, []⟩ (g.at :: is)).mapM r = some vs := by
   intro r hr
@@ -313,8 +312,8 @@ theorem total_key : ∀ r ∈ t, ∃ vs, (Head.at ⟨key g h :: h.all, false, []
 theorem ev (hD : Aging.Free D) : ∀ r ∈ t, ∀ {res}, Expr.Ev (meaning D w node) x o (Head.pick ⟨key g h :: h.all, false, []⟩ (g.at :: is) r) (g.cond (key g h) true) res ↔
     ∃ d, res = .ok (some (.bool d)) ∧ (d = false → f.May w.env.now r) := by
   intro r hr res
-  obtain ⟨v, hv, h1, h2, -⟩ := good hg hs ht r hr
-  rw [Aging.cond_ev hD (rule_some hg).1 h2 h1]
+  obtain ⟨v, hv, h2, -⟩ := good hg hs ht r hr
+  rw [Aging.cond_ev hD (rule_some hg).1 h2]
   refine exists_congr fun d => and_congr_right fun _ => ?_
   constructor
   · intro h3 hd a ha u hu
@@ -358,7 +357,7 @@ theorem scan_lost (hD : Aging.Free D) (f : Fading) {h : Head} {n a : String} {is
           exact .yes ((ev hg hs hF hD r (.head _)).2 ⟨true, rfl, nofun⟩) (ih fun r hr => hF r (.tail _ hr))
       · refine delivered_eq ?_
         rw [List.map_map]
-        exact List.map_congr_left fun r hr => ((good hg hs hF r (List.mem_append_left _ hr)).choose_spec.2.2.2).symm
+        exact List.map_congr_left fun r hr => ((good hg hs hF r (List.mem_append_left _ hr)).choose_spec.2.2).symm
     · refine .sample (l := (t1 ++ gone).map (h.pick is)) (table_ok (total hs hf) h1 (((b1.append_right gone).trans h2.symm).map _)) ?_ (delivered_eq (pick_only _).symm)
       rw [List.map_append]; exact List.sublist_append_left ..
   · rename_i hs
@@ -368,7 +367,7 @@ theorem scan_lost (hD : Aging.Free D) (f : Fading) {h : Head} {n a : String} {is
       | cons r t' =>
         refine absurd (List.all_eq_true.2 fun i hi => ?_) hs
         obtain ⟨vs, hv⟩ := h4 r (.head _)
-        rw [← (hf r (h2.mem_iff.2 (.head _))).1 i]
+        rw [← hf r (h2.mem_iff.2 (.head _)) i]
         exact mapM_isSome hv i hi
     subst hn
     cases List.perm_nil.1 b1
@@ -441,7 +440,7 @@ theorem scan_ok (hD : Aging.Free D) {f : Fading} {h : Head} {n a : String} {is :
         refine ⟨t, t1, a1, c1.perm b1.symm (.refl _), ?_⟩
         refine (delivered_perm h3).trans (.of_eq ?_)
         rw [List.map_map]
-        exact List.map_congr_left fun r hr => (good hg hs ht0 r (c1.mem hr)).choose_spec.2.2.2
+        exact List.map_congr_left fun r hr => (good hg hs ht0 r (c1.mem hr)).choose_spec.2.2
   · rintro ⟨t, t', h1, h2, h3⟩
     exact scan_lost hD f h1 (hf t h1) h2 (total hs fun r hr => hf t h1 r (h2.mem hr)) h3
 
