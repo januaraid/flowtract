@@ -46,7 +46,7 @@ Verify the targets concerned again, and write the proofs over such variables aga
 - **dbt `persist_docs.columns` on a materialized view with described columns is refused (4)**: dbt changes the schema of the view after it created it, and BigQuery refuses that for a
   materialized view. Switch `persist_docs.columns` off for the model, or make it a table. For the other kinds, a value written as a text (`"true"`) counts as switched on, as in dbt, also for the fact to
   confirm about descriptions and policy tags.
-- **A dbt hook made only of white space that SQL does not know (U+00A0, U+3000, …) is refused (4)**: dbt sends nothing for it. Remove the hook.
+- **The text of a dbt hook is written without the blanks at its ends**, as dbt sends it (Python's idea of a blank: U+00A0 and U+3000 too). A hook of nothing but blanks is left out, as dbt does.
 - The outside premise that nothing interferes with a run no longer forbids replacing, **between runs**, a function, a procedure or a model that an external contract describes, such as
   a model that is trained again; as it was worded, it was false after every retraining. To confirm instead: the object is there before every run, the first included, it is
   not replaced or dropped during a run, and every version of it satisfies the contract. Goals and proofs do not change, because no contract promises equal results in two
