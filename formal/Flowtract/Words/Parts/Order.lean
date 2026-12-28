@@ -126,7 +126,6 @@ reading_phrase orDrawnNodes (ss : List String) (ws : List Adapter.Writer) (ts : 
     "{ns}に、順序の決まっていない読み取りの見る内容を表すノードを加えたもの（ソース：{ss}、要素の SQL：{ws}、作者の宣言：{ts}、プロジェクトのノード：{ns0}）" := Adapter.drawnNodes ss ws ts ns0 ns
 reading_phrase orDrawn (n : Adapter.RawNode) : "{n}が、順序の決まっていないまま読むとして受け付けたテーブル" := n.drawn
 reading_phrase orOneQuery (n : Adapter.RawNode) : "{n}が、1 つのクエリの結果を自分のテーブルに書くだけかどうか" note "前後の文も、更新も、契約も無い。" := n.oneQuery
-reading_phrase orUnclear (w : Adapter.Writer) : "{w}の実行するもののすべては、成果物から分からないかどうか" := w.unclear
 reading_phrase orScript (V : Type) : "参照で書いた文を順に送るノード（内容の型：{V}）" := Parallel.Script V
 reading_phrase orItem (V : Type) : "ノードの文か、2 つの内容の一方を選ぶ文（内容の型：{V}）" := Parallel.Item V
 reading_phrase orScriptJob {V : Type} (j : Parallel.Script V) : "{j}が実際に送る文" := j.job
@@ -138,7 +137,7 @@ reading_names Flowtract.Adapter.drawn_sound : "sources" => "宣言されたソ�
   "t" => "読むテーブル", "m" => "作るノード", "w" => "書く要素", "d" => "内容の宣言", "s" => "見る内容のノード"
 reading_names Flowtract.Translate.step_unordered : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "V" => "内容の型", "js" => "送られる文", "is" => "モデルの文", "s" => "実行の前の内容",
   "c" => "途中の状態", "n" => "見る内容のノード", "e" => "モデルの終わりの内容", "x" => "テーブル"
-reading_names Flowtract.Translate.step_seen : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "n" => "見る内容のノード", "q" => "問い合わせ", "cols" => "列の型", "w" => "実行の環境", "db" => "テーブルの内容",
-  "m" => "ノードの名前", "A" => "以前の行", "B" => "今回の行", "x" => "結果", "t" => "結果の行", "r" => "行"
+reading_names Flowtract.Translate.step_seen : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "n" => "見る内容のノード", "q" => "問い合わせ", "cols" => "型の並び", "w" => "実行の環境", "db" => "テーブルの内容",
+  "m" => "実行名", "A" => "以前の行", "B" => "今回の行", "x" => "終わり方", "t" => "残る行", "r" => "行"
 
 end Flowtract.Words
