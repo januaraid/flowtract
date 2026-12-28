@@ -41,6 +41,8 @@ import Flowtract.GoogleSql.Tree.KeyedPivot
 import Flowtract.GoogleSql.Tree.KeyedWindows
 import Flowtract.GoogleSql.Tree.Say.RawOnly
 import Flowtract.GoogleSql.Tree.Say.ItemDoes
+import Flowtract.GoogleSql.Tree.Script.Handed
+import Flowtract.Translate.Lent
 import Flowtract.GoogleSql.Tree.Say.Makes
 import Flowtract.GoogleSql.Tree.Say.Alters
 import Flowtract.GoogleSql.Tree.Say.Assigns
@@ -1715,6 +1717,19 @@ def requirements : List Entry := [
             "読めない既定の値は、分からないものとし、それを使う文を断る。",
             "宣言したキーについては述べない。"]] },
         statements := [``Flowtract.GoogleSql.Tree.Change.item_leaves, ``Flowtract.GoogleSql.Tree.Change.columnLimit_said, ``Flowtract.GoogleSql.Tree.Change.default_said] },
+      { title := "スクリプトの文が、LIKE、COPY、CLONE で引き継いだ既定の値を使うなら、引き継ぐことが、外部で確認する前提に、テーブルと列の名前とともに挙がる",
+        description := {
+          summary := "公式文書は、LIKE、COPY、CLONE の新しいテーブルが既定の値を引き継ぐとは述べない。引き継がなければ、値を与えない INSERT は NULL を書く。Flowtract は引き継ぐとして読み、使う文があれば、そのことを前提に挙げる。桁数の指定も、書く値を丸めるので、引き継ぐテーブルを作る時点で挙げる。"
+          scene := some {
+            who := "検証結果を確認するデータ開発者"
+            situation := "スクリプトが、既定の値のある表を LIKE で写し、一部の列だけを INSERT で書く"
+            wants := "検証が、文書に書かれていない BigQuery の動きによることと、どの列で確かめればよいかが分かる" }
+          technical := "作るときに、引き継いだ式と元の名前を残し（ScopeTable.handed、inherited_lends）、列を変えても残り（alter_lends）、使う文で前提にする（Scope.relies、lentNote）。長さの制限と NOT NULL は、値を変えずに断るだけなので（Limit.rounded_same）、モデルにだけあっても、求めることが増えるだけで、減らない。"
+          limits := [.list [
+            "引き継ぐことは、LIKE、COPY、CLONE のそれぞれで 1 回観察しただけである（2026-12-28）。証明ではない。",
+            "引き継いだ式と同じ式を ALTER TABLE で決め直した列も、前提に挙げる。",
+            "引き継いだ既定の値を持つテーブルをさらに写すときは、使う文が無くても挙げる。"]] },
+        statements := [``Flowtract.Translate.step_lent, ``Flowtract.GoogleSql.Tree.inherited_lends, ``Flowtract.GoogleSql.Tree.alter_lends, ``Flowtract.GoogleSql.Tree.inherited_digits] },
       { title := "スクリプトの、列を変える ALTER TABLE は、解析器の答えの言うとおりのことを、ちょうど 1 度する",
         description := {
           summary := "列を加える、消す、名前か型を変える、NOT NULL を外す、既定の値を決めるか外す操作を、書かれた順に、答えの言うとおりにモデルへ写す。後の文には、そのとおりの列、制限、既定の値を持つテーブルが見える。"

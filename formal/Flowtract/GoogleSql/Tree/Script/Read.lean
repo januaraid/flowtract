@@ -123,7 +123,8 @@ abbrev SplitForm := (List Kept × List Kept) × Option String
 分からない。`even` は、テーブルを作る文に書かれた既定の丸め方（`Limit.even`）。後から加える列が引き継ぐ。
 `filtered` は、パーティションの列で絞らない問い合わせを断る設定を、作る文が付けたこと（スクリプトの外のテーブルから引き継ぎ、文に書かれていなければ「なし」）、`expires` は、期限を付けて作られたこと。
 `laid` は、分割とクラスタ化のうち分かっているもの（`SplitForm`）で、句が実行ごとに違う値を使うものも入る。`steady` は、それがどの実行でも同じであること。
-`drawn` は、列の制限が、実行の前から在る対象のテーブルのものに基づくとき、作成の文がそのテーブルに残した制限の一覧。対象のテーブルと、LIKE、COPY、CLONE でその制限を引き継いだテーブル（何度引き継いでも）にある。 -/
+`drawn` は、列の制限が、実行の前から在る対象のテーブルのものに基づくとき、作成の文がそのテーブルに残した制限の一覧。対象のテーブルと、LIKE、COPY、CLONE でその制限を引き継いだテーブル（何度引き継いでも）にある。
+`handed` は、LIKE、COPY、CLONE で既定の値の式を引き継いだとき、その元の名前と、引き継いだ式。 -/
 structure ScopeTable where
   name : String
   cols : List (String × Ty)
@@ -136,6 +137,7 @@ structure ScopeTable where
   laid : SplitForm := (([], []), none)
   steady : Bool := false
   drawn : Option (List String) := none
+  handed : Option (String × List Kept) := none
 
 /-- 意味: テーブルの、分割とクラスタ化。分からないか、実行ごとに違いうるなら「なし」。 -/
 def ScopeTable.form (t : ScopeTable) : Option SplitForm := if t.steady then some t.laid else none
@@ -1563,15 +1565,31 @@ def Scope.trusted (s : Scope) (x : ScopeTable) (cols : List String) : List Strin
     | some .none => true
     | _ => false
 
+/-- 意味: 既定の値を使う列 `cols` のうち、LIKE、COPY、CLONE で元のテーブルから引き継いだ式（`ScopeTable.handed`）を、いまも既定の値とするもの。列の名前が後で変わっていてもよい。 -/
+def ScopeTable.lent (x : ScopeTable) (cols : List String) : List String := match x.handed with
+  | none => []
+  | some (_, ws) => cols.filter fun c => match ((x.cols.map (·.1)).zip x.defaults).lookup c with
+    | some (.expr w _) => decide (w ∈ ws)
+    | _ => false
+
+/-- The pages of LIKE, COPY and CLONE do not say that the new table takes over default values. It was observed once for each of them (2026-12-28). If it were not so, NULL would be written where the
+model has the default value.
+
+意味: テーブル `name` の列 `cols` の既定の値が、LIKE、COPY、CLONE の元 `source` から引き継いだものであることについて、外で確かめること。 -/
+def lentNote (name source : String) (cols : List String) : String :=
+  "The table " ++ name ++ " is made from " ++ source ++ " with LIKE, COPY or CLONE, and a statement uses the default values of these columns: " ++ ", ".intercalate cols ++
+    ". Flowtract takes it that they are those of " ++ source ++ ". The documentation of BigQuery does not say that the new table takes over default values; it was only observed. Confirm outside that it does."
+
 /-- 意味: 前からあるテーブルの列 `cols` の既定の値を使ったとき、それが作成の文の書いたものであることを、外で確かめることに加える。対象のほかの、宣言された
-テーブルでは、既定の値が無いことを加える（`Scope.trusted`）。スクリプトの中で作られたテーブルでは、何も加えない。 -/
+テーブルでは、既定の値が無いことを加える（`Scope.trusted`）。スクリプトの中で作られたテーブルでは、LIKE、COPY、CLONE で引き継いだ既定の値を使うときだけ、引き継ぐことを加える（`lentNote`）。 -/
 def Scope.relies (s : Scope) (x : ScopeTable) (cols : List String) : Scope :=
-  if (s.trusted x cols).isEmpty then s
-  else { s with notes := s.notes ++ [if x.name ≠ s.target then
+  if (s.trusted x cols).isEmpty && (x.lent cols).isEmpty then s
+  else { s with notes := s.notes ++ ((if (s.trusted x cols).isEmpty then [] else [if x.name ≠ s.target then
       "No default value is set for these columns of the table " ++ x.name ++ ", to which a statement around the query gives no value: " ++ ", ".intercalate (s.trusted x cols) ++
         ". Flowtract takes it that NULL is written there; the declaration of a table does not say whether a column has a default value."
     else "If the table " ++ x.name ++ " is there before the run, the default values of its columns " ++ ", ".intercalate (s.trusted x cols) ++
-      " are those that the statements creating it write, and there is none where they write none."] }
+      " are those that the statements creating it write, and there is none where they write none."]) ++
+      (if (x.lent cols).isEmpty then [] else [lentNote x.name ((x.handed.map (·.1)).getD "") (x.lent cols)])) }
 
 /-- 意味: 新しい行に値を与える列の並びを確かめる。同じ列が 2 度なく、どれもテーブルの列で、値の型が列の型と同じであること。書かれていない列と、
 DEFAULT と書かれた列には、既定の値を置く。それが分からなければ断る。 -/
@@ -2051,8 +2069,33 @@ def setsExpiry (os : List RawOption) : Bool := os.any fun o => o.2.1 == "expirat
 意味: 作った直後のテーブル `t`（列は書かれたものか元のもの、設定は元のもの）に、文に書かれた設定 `os` と、分割とクラスタ化 `form`（どの実行でも同じかの印とともに）を合わせたもの。書かれた既定の丸め方は、元のものに
 優先する。列の制限は、丸め方を含めて変わらない。 -/
 def ScopeTable.optioned : ScopeTable → List RawOption → SplitForm × Bool → ScopeTable
-  | ⟨name, cols, limits, made, defaults, even, filtered, expires, _, _, drawn⟩, os, form =>
-    ⟨name, cols, limits, made, defaults, (roundingOf "default_rounding_mode" os).or even, (filterWritten os).or filtered, expires || setsExpiry os, form.1, form.2, drawn⟩
+  | ⟨name, cols, limits, made, defaults, even, filtered, expires, _, _, drawn, handed⟩, os, form =>
+    ⟨name, cols, limits, made, defaults, (roundingOf "default_rounding_mode" os).or even, (filterWritten os).or filtered, expires || setsExpiry os, form.1, form.2, drawn, handed⟩
+
+/-- 意味: 列に書く値への変換 `c` が、値を桁数に丸めうること。長さの制限と NOT NULL は、値を変えず、断るだけである。 -/
+def roundsIn : Core.Conv → Bool
+  | .limited (.digits _) _ _ _ => true
+  | .elems c | .struct c | .full c => roundsIn c
+  | .field _ c rest | .needed _ c rest => roundsIn c || roundsIn rest
+  | _ => false
+
+/-- 意味: 制限 `l` の列が、書かれた値を桁数に丸めうること。 -/
+def Limit.rounds (l : Limit) : Bool := l.digits.isSome || l.inside.any roundsIn
+
+/-- **Of the limits that are taken over, only the digits change a value.** Where a length or NOT NULL is taken over in the model and not in BigQuery, the model has an error for a row that BigQuery
+writes, so more is asked for and not less. A precision or a scale rounds what is written, so there another value would be stored.
+
+意味: LIKE、COPY、CLONE で `source` から作るテーブル `name` の列 `cs` のうち、値を丸めうる制限を引き継ぐものについて、外で確かめること。 -/
+def digitsNotes (name source : String) (cs : List (String × Limit)) : List String :=
+  let ns := (cs.filter (·.2.rounds)).map (·.1)
+  if ns.isEmpty then [] else ["The table " ++ name ++ " is made from " ++ source ++ " with LIKE, COPY or CLONE, and these columns have a precision or a scale, by which written values are rounded: " ++
+    ", ".intercalate ns ++ ". Flowtract takes it that they have it in " ++ name ++ " as well. The documentation of BigQuery does not say that the new table takes it over; it was only observed. Confirm outside that it does."]
+
+/-- 意味: このテーブルを LIKE、COPY、CLONE の元にするとき、新しいテーブルが引き継ぐ既定の値の式と、元の名前。式が無ければ「なし」。 -/
+def ScopeTable.hands (t : ScopeTable) : Option (String × List Kept) :=
+  match t.defaults.filterMap (fun | .expr w _ => some w | _ => none) with
+  | [] => none
+  | ws => some (t.name, ws)
 
 /-- The page of LIKE, and those of COPY and CLONE, let the new table take over the options of the source.
 
@@ -2070,20 +2113,20 @@ def Scope.inherited (s : Scope) (what name source : String) (cols : List (String
     | some t =>
       if t.cols = cols then
         let s := s.relies t (t.cols.map (·.1))
-        .ok ({ t with name := name, made := true },
+        .ok ({ t with name := name, made := true, handed := t.hands },
           { s with
             copied := s.copied ++ [source]
             -- a source that took the demand for a partition filter over itself hands it on
             assumed := s.assumed ++ (if t.filtered.isNone && heir.isSome then t.laid.2.toList else []).map fun first => (first, (true, heir), [])
             fading := s.fading ++ if s.fading.contains source then [name] else []
-            notes := s.notes ++ (if t.made || source == s.target then [] else [thereTakenNote source heir.isSome]) ++ (if mode.isSome then [] else roundingNotes name ((t.cols.map (·.1)).zip t.limits)) ++ (if (filterWritten os).or t.filtered == some true && !demandsFilter os then [filterNote name] else []) ++ if t.expires then [
+            notes := s.notes ++ (if t.made || source == s.target then [] else [thereTakenNote source heir.isSome]) ++ (if mode.isSome then [] else roundingNotes name ((t.cols.map (·.1)).zip t.limits)) ++ digitsNotes name source ((t.cols.map (·.1)).zip t.limits) ++ (if (filterWritten os).or t.filtered == some true && !demandsFilter os then [filterNote name] else []) ++ if t.expires then [
               what ++ " " ++ source ++ " makes the table " ++ name ++ ", which takes over the expiry of " ++ source ++
                 ". Confirm outside that the script ends before that time: every later statement finds the table still there."] else [] })
       else refuse (.inconsistent "ResolvedCreateTableStmtProto" ("the columns of " ++ source ++ " are not those that were declared"))
     | none =>
       if source == s.target || (s.dropped ++ s.ended).contains source then notCovered what ("the table " ++ source ++ ", which does not exist here") "a table that exists"
       else if source.toList.contains '*' then notCovered what ("the wildcard table " ++ source) "one table"
-      else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none, none, false, (([], []), some source), true, none⟩, { s with
+      else .ok (⟨name, cols, cols.map fun _ => {}, true, cols.map fun _ => .none, none, none, false, (([], []), some source), true, none, none⟩, { s with
         copied := s.copied ++ [source]
         assumed := s.assumed ++ [(source, (mode.isSome, heir), [])] })
 
@@ -2360,7 +2403,7 @@ def Scope.createOf (s : Scope) (c : RawTable) : V (List Command × Scope) := do
         -- BigQuery refuses it: "only allowed if the source table is a temporary table" (observed 2026-12-26)
         else if temp && (Analyzer.nameParts? source).isSome then notCovered "CREATE TEMP TABLE LIKE" ("the table " ++ source ++ ", which is not temporary: BigQuery refuses it") "a temporary table as the source, or CREATE TEMP TABLE with its columns"
         else s.inherited "CREATE TABLE LIKE" name source shape options
-      | none => .ok (⟨name, shape, written, true, defs.map RawColumn.initial, even, some false, false, (([], []), none), false, none⟩,
+      | none => .ok (⟨name, shape, written, true, defs.map RawColumn.initial, even, some false, false, (([], []), none), false, none, none⟩,
           { s with notes := s.notes ++ roundingNotes name ((shape.map (·.1)).zip written) }) : V (ScopeTable × Scope))
     let _ ← agree t
     let limits := t.limits
@@ -4546,14 +4589,14 @@ theorem Default.sameB_eq (a b : Default) (h : a.sameB b = true) : a = b := by
 /-- 意味: 2 つのテーブルについて分かっていることが、すべて同じであることの検査。 -/
 def ScopeTable.sameB (a b : ScopeTable) : Bool :=
   sameAll Default.sameB a.defaults b.defaults && decide ((a.name, a.cols, a.limits, a.made, a.even) = (b.name, b.cols, b.limits, b.made, b.even)) &&
-    decide ((a.filtered, a.expires, a.laid, a.steady) = (b.filtered, b.expires, b.laid, b.steady)) && decide (a.drawn = b.drawn)
+    decide ((a.filtered, a.expires, a.laid, a.steady) = (b.filtered, b.expires, b.laid, b.steady)) && decide ((a.drawn, a.handed) = (b.drawn, b.handed))
 
 theorem ScopeTable.sameB_eq (a b : ScopeTable) (h : a.sameB b = true) : a = b := by
   cases a; cases b
   simp only [ScopeTable.sameB, Bool.and_eq_true, decide_eq_true_eq, Prod.mk.injEq] at h
-  obtain ⟨⟨⟨h1, h2, h3, h4, h5, h6⟩, h7, h8, h9, h10⟩, h11⟩ := h
+  obtain ⟨⟨⟨h1, h2, h3, h4, h5, h6⟩, h7, h8, h9, h10⟩, h11, h12⟩ := h
   cases sameAll_eq Default.sameB_eq h1
-  subst h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
+  subst h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12
   rfl
 
 /-- **What a statement that may not run leaves as it is.** In a run that takes another path the statement does nothing, so nothing that the reading of later statements rests on may

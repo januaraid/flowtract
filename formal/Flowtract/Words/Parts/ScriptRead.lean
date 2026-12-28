@@ -1,3 +1,4 @@
+import Flowtract.GoogleSql.Tree.Script.Handed
 import Flowtract.Words.Trees
 import Flowtract.Words.Conversion
 import Flowtract.GoogleSql.Tree.Script.Read
@@ -25,8 +26,16 @@ reading_phrase srdScopeTableCols (t : Tree.ScopeTable) : "{t}の列名と型の�
 reading_phrase srdScopeTableLimits (t : Tree.ScopeTable) : "{t}の列ごとの制限" note "NULL を受け付けるか、文字列やバイト列の長さの上限。" := t.limits
 reading_phrase srdScopeTableMade (t : Tree.ScopeTable) : "{t}のテーブルがスクリプトの中で作られたかどうか" := t.made
 reading_phrase srdScopeTableDefaults (t : Tree.ScopeTable) : "{t}の列ごとの既定の値" note "並びに無い列の既定の値は、分からない。" := t.defaults
-reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) (e f : Option Bool) (x : Bool) (sp : Tree.SplitForm) (st : Bool) (dr : Option (List String)) :
-    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}、書かれた既定の丸め方が偶数の側へのものか：{e}、パーティションの条件を求める設定か（引き継ぎ、分からなければ値なし）：{f}、期限があるか：{x}、分割とクラスタ化：{sp}、それがどの実行でも同じか：{st}、制限の元になった、前から在る対象の制限（無ければ値なし）：{dr}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds e f x sp st dr
+reading_phrase srdScopeTableMk (n : String) (cs : List (String × Tree.Ty)) (ls : List Tree.Limit) (b : Bool) (ds : List Tree.Default) (e f : Option Bool) (x : Bool) (sp : Tree.SplitForm) (st : Bool) (dr : Option (List String)) (hd : Option (String × List Tree.Kept)) :
+    "名前：{n}、列：{cs}、列ごとの制限：{ls}、スクリプトの中で作られたか：{b}、列ごとの既定の値：{ds}、書かれた既定の丸め方が偶数の側へのものか：{e}、パーティションの条件を求める設定か（引き継ぎ、分からなければ値なし）：{f}、期限があるか：{x}、分割とクラスタ化：{sp}、それがどの実行でも同じか：{st}、制限の元になった、前から在る対象の制限（無ければ値なし）：{dr}、既定の値の式を引き継いだ元と、その式（無ければ値なし）：{hd}からなる書き込み可能なテーブルの記録" := Tree.ScopeTable.mk n cs ls b ds e f x sp st dr hd
+reading_phrase srdScopeTableHanded (t : Tree.ScopeTable) : "{t}が LIKE、COPY、CLONE で既定の値の式を引き継いだときの、その元の名前と、引き継いだ式" := t.handed
+reading_phrase srdScopeTableHands (t : Tree.ScopeTable) : "{t}を LIKE、COPY、CLONE の元にすると新しいテーブルが引き継ぐ、既定の値の式と、元の名前（式が無ければ値なし）" := t.hands
+reading_phrase srdLent (t : Tree.ScopeTable) (cs : List String) : "{t}の列{cs}のうち、引き継いだ既定の値を、いまも持つもの" := t.lent cs
+reading_phrase srdDefaulted (r : Tree.RawStmt) (t : Tree.Target) : "文{r}が、{t}の既定の値を使う列の名前の一覧" := Tree.RawStmt.defaulted t r
+reading_phrase srdWrote (r : Tree.RawStmt) : "文{r}が行を書くテーブル（INSERT、UPDATE、MERGE のほかでは値なし）" := r.wrote
+reading_phrase srdLentNote (n o : String) (cs : List String) : "テーブル{n}の列{cs}の既定の値が、元の{o}から引き継いだものであることを、外部で確認するという前提の文" := Tree.lentNote n o cs
+reading_phrase srdRounds (l : Tree.Limit) : "制限{l}が、書かれた値を桁数に丸めうること" := l.rounds
+reading_phrase srdDigitsNotes (n o : String) (cs : List (String × Tree.Limit)) : "テーブル{n}の列{cs}のうち、{o}から桁数の指定を引き継ぐものについて、外部で確認するという前提の文" := Tree.digitsNotes n o cs
 reading_phrase srdScopeTableDrawn (t : Tree.ScopeTable) : "{t}の制限が、前から在る対象のものに基づくとき、作成の文がそこに残した制限の一覧" := t.drawn
 reading_noun srdSplitForm : "分割とクラスタ化" note "書かれた分割の式とクラスタ化の列、および、書かれていないものを引き継いだ、スクリプトの外のテーブルの名前。" := Tree.SplitForm
 reading_phrase srdScopeTableForm (t : Tree.ScopeTable) : "{t}のテーブルの分割とクラスタ化" note "分からないか、実行ごとに違いうるなら、値なし。スクリプトの外のテーブルから引き継いだものは、元の名前で表す。" := t.form
@@ -284,7 +293,7 @@ reading_phrase srdAssignedDefault (us : List (Tree.Expr × Tree.RawValue)) : "UP
 reading_phrase srdTrusted (s : Tree.Scope) (t : Tree.ScopeTable) (cs : List String) : "既定の値を使う{t}の列{cs}のうち、{s}で前提に挙げるもの"
   note "対象のほかのテーブルでは、既定の値が無いとした列だけ。" := s.trusted t cs
 reading_phrase srdRelies (s : Tree.Scope) (t : Tree.ScopeTable) (cs : List String) : "{s}に、{t}の列{cs}の既定の値が作成の文のとおりであることを、外部で確認する事項として加えたもの"
-  note "スクリプトの中で作られたテーブルか、列が無いときは、何も加えない。" := s.relies t cs
+  note "スクリプトの中で作られたテーブルでは、LIKE、COPY、CLONE で引き継いだ既定の値を使うときだけ、引き継ぐことを加える。" := s.relies t cs
 reading_phrase srdRowOf (t : Tree.Target) (ds : List Tree.Default) (cs : List Tree.Col) (vs : List Tree.RawValue) :
     "{t}の列{cs}に値{vs}を入れる INSERT の、すべての列の式（列の順の既定の値：{ds}、受け付けなければ断る理由）"
   note "書かれていない列と DEFAULT と書かれた列には、既定の値を置く。それが分からなければ断る。" := Tree.Scope.rowOf t ds cs vs
