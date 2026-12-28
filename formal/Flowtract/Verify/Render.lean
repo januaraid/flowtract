@@ -715,9 +715,19 @@ def expiringTables (i : Input) : List String :=
 def expiredRowsText : String :=
   " Rows that an expiration removes: in this run, the rows that can have reached their expiration may be gone separately at every place that reads the table, also at two places of one statement; which rows are gone at which place is part of the proof and is not printed here. A row that is gone for one statement can be there again for a later one; once BigQuery has deleted a row, a later statement that reads the present table does not find it again, unless a statement writes it. This report does not show whether the counterexample rests on that; its evidence in Lean does. Whether one query of BigQuery can show such a difference within itself is not confirmed. The tables with an expiration are: "
 
-/-- 意味: この反例の、実行時の文脈の文。行が期限で消えるテーブルがあれば、消え方と、そのテーブルを加える。 -/
+/-- 意味: 順序の決まっていない読み取りで、互いに結び付けていないものがあるとき、反例の実行時の文脈に加える文の前半。後に、読み取りの見る内容の名前が続く。 -/
+def untiedText : String :=
+  " Readings without a declared order: what each of them finds, the contents from before the run or those that this run makes, is chosen in the model for each on its own, although one run ties them. So this counterexample may rest on a combination that no run has, and then it does not show that a run violates the requirement. This report does not show whether it does; its evidence in Lean does. A declared order between the nodes removes the choice. The readings that are not tied: "
+
+/-- 意味: 順序の決まっていない読み取りの見る内容のうち、ほかの読み取りの見る内容と結び付けていないもの（`Translate.untied`）の名前。 -/
+def Input.untied (i : Input) : List String :=
+  let deps := i.translation.nodes.map fun n => (n.name, n.dependencies)
+  (deps.map (·.1)).filter fun n => Adapter.isSeenName n && !(Translate.untied deps n).isEmpty
+
+/-- 意味: この反例の、実行時の文脈の文。結び付けていない読み取りがあれば、それを、行が期限で消えるテーブルがあれば、消え方と、そのテーブルを加える。 -/
 def Input.contextText (i : Input) : String :=
-  executionContextText ++ (if (expiringTables i).isEmpty then "" else expiredRowsText ++ ", ".intercalate (expiringTables i) ++ ".")
+  executionContextText ++ (if i.untied.isEmpty then "" else untiedText ++ ", ".intercalate i.untied ++ ".") ++
+    (if (expiringTables i).isEmpty then "" else expiredRowsText ++ ", ".intercalate (expiringTables i) ++ ".")
 
 /-- **The columns in which the input of a candidate has a value the declared table cannot hold** (table,
 column): a value of another type, a NULL where the declaration says REQUIRED, a NULL array or an array with a NULL

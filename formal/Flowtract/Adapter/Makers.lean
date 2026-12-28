@@ -885,11 +885,11 @@ def writtenPremise (input : Bool) (t : Turn) : String :=
     (match t with
     | .first => "The entry runs before every node. "
     | .ordered => "The entry runs before this node, which waits for it through an assertion only, so that nothing of it is verified. "
-    | .after => "The entry runs after this node: the node meets what the run before left, and in a first run what was there without the entry, if anything. "
-    | .unknown => "No declared dependency says which of the two runs first: the node can meet the rows that an earlier run left, the rows this run writes, or a state between two statements of the entry. ") ++
-    (if input then "Flowtract assumes of the rows only what the specification states of the input table. To be confirmed outside Flowtract: these premises hold whenever the node reads the table, whichever of these states it meets, also in the first run"
+    | .after => "The entry runs after this node: the node meets what the run before left, and in a first run what was there without the entry. If only the entry makes the table or view, there is none in a first run, and that run fails. "
+    | .unknown => "No declared dependency says which of the two runs first: the node can meet the rows that an earlier run left, the rows this run writes, or a state between two statements of the entry; if only the entry makes the table or view, there may be none in a first run, and that run fails. ") ++
+    (if input then "Flowtract assumes of the rows only what the specification states of the input table. To be confirmed outside Flowtract: the table is there, with the declared columns, and these premises hold whenever the node reads it, whichever of these states it meets, also in the first run"
       else "To be confirmed outside Flowtract: the table has the rows that the nodes of the dependency closure make, whenever a node reads it and at the end of the run") ++
-    "; or declare the entry as a dependency, so that it is verified as well."
+    "; or make the table or view a node of the project (a model), or declare the entry as a dependency, so that it is verified as well."
 
 /-- 意味: することのすべては文字列に無い要素が、使うものを変えうることについて、外で確認する事実。 -/
 def hiddenPremise : String :=

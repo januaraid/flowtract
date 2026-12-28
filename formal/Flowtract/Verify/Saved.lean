@@ -1710,7 +1710,7 @@ Japanese, the build stops here. -/
 #guard (ReportJa.ja (GoogleSql.Tree.unreadNote "p.d.f" "the language js")).isSome
 #guard [("temp:p.d.t:f", "library gs://a/b.js\nparameter x\nreturn x;"), ("p.d.f", ""), ("d.f", "")].all fun x =>
   (ReportJa.ja (Translate.contractStatement "Shop.contracts" none { index := 0, callee := { fn := x.1, variant := x.2 }, form := .scalar [.string] .string, consts := [], rows := {}, same := none, digest := "" })).isSome
-#guard [executionContextText, executionContextText ++ expiredRowsText ++ "p.d.a, p.d.b."].all fun s => (ReportJa.ja s).isSome
+#guard [executionContextText, executionContextText ++ expiredRowsText ++ "p.d.a, p.d.b.", executionContextText ++ untiedText ++ "a, b.", executionContextText ++ untiedText ++ "a, b." ++ expiredRowsText ++ "p.d.a."].all fun s => (ReportJa.ja s).isSome
 #guard ([GoogleSql.Tree.grantEffect, GoogleSql.Tree.optionEffect, GoogleSql.Tree.alterEffect].map (GoogleSql.Tree.passedNote "GRANT a TO b: c" "p.d.t") ++
     [GoogleSql.Tree.fadeNote "ALTER TABLE SET OPTIONS (partition_expiration_days = 3)" "p.d.t", GoogleSql.Tree.historyNote "p.d.t",
       GoogleSql.Tree.passedNote "ALTER TABLE SET OPTIONS (partition_expiration_days = NULL)" "p.d.t" GoogleSql.Tree.clearEffect,

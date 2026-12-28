@@ -2993,25 +2993,12 @@ def readInZone (target : String) (done : List Done) : Bool :=
   done.any fun d => d.raw.name == target && (d.raw.kind == .view || d.raw.kind == .materializedView) &&
     (GoogleSql.Tree.environmentPremises.any d.notes.contains || d.reads.any (viewsNoting GoogleSql.Tree.environmentPremises done).contains)
 
-/-- 意味: 順序の決まっていない読み取りの見る内容 `n` が、たどってつながる、先の読み取りの見る内容（`Adapter.foundBefore`）。`fuel` は、くり返しの上限。 -/
-def seenChain (done : List Done) : (fuel : Nat) → String → List String
-  | 0, _ => []
-  | fuel + 1, n => match (done.find? (·.raw.name == n)).bind (·.raw.declaredDeps.find? Adapter.isSeenName) with
-    | some b => b :: seenChain done fuel b
-    | none => []
-
-/-- 意味: 順序の決まっていないほかの読み取りの見る内容のうち、`n` の選ぶ内容と結び付けていないもの。同じテーブルを読む、互いに順序の決まっていないノードのものと、別のテーブルのもの。 -/
-def untied (done : List Done) (n : String) : List String :=
-  let names := (done.map (·.raw.name)).filter Adapter.isSeenName
-  let mine := seenChain done names.length n
-  names.filter fun m => m != n && !mine.contains m && !(seenChain done names.length m).contains n
-
 /-- 意味: 前までの実行が残した内容を読むノードがあるとき、その内容ごとの前提。順序の決まっていない読み取りには、読むノードごとの前提（`seenNote`）。`drops` は、ツールが、分割かクラスタ化の違う自分のテーブルを、作る前に消すこと。 -/
 def earlierPremises (drops : Bool) (done : List Done) : List (String × String) :=
   (done.filter (Adapter.isSeenName ·.raw.name)).map (fun d =>
     let t := Adapter.pastTable d.raw.name
     let split := if drops then (done.find? (·.raw.name == t)).map fun e => let c := e.raw.clauses.trimAscii.toString; if c.isEmpty then "none" else c else none
-    (d.raw.name, seenNote d.raw.name t (done.any fun p => p.raw.name == Adapter.pastName t && p.raw.begun) d.raw.mayWrite split (untied done d.raw.name))) ++
+    (d.raw.name, seenNote d.raw.name t (done.any fun p => p.raw.name == Adapter.pastName t && p.raw.begun) d.raw.mayWrite split (untied (done.map fun d => (d.raw.name, d.raw.declaredDeps)) d.raw.name))) ++
   (done.filter fun d => Adapter.isPastName d.raw.name && !d.raw.unsure).map fun d => (d.raw.name, earlierNote (Adapter.pastTable d.raw.name) d.raw.begun d.raw.mayWrite (d.raw.between.filter fun b => !done.any (·.raw.name == b)))
 
 /-- The translation of a finished run, from the converted nodes `cs`. -/

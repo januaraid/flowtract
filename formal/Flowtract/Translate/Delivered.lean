@@ -622,6 +622,19 @@ def earlierNote (t : String) (begun : Bool := false) (may mid : List String := [
     (if may.isEmpty then "" else "Not all that these elements run can be seen in the artifact, and no declared order makes them wait for the reads, so that one of them may write the table first: " ++ ", ".intercalate may ++ ". ") ++
     if begun then "Before the first run there is no such table: the CREATE TABLE IF NOT EXISTS that is sure to run before every read here then makes it without rows" else "Before the first run there is no such table"
 
+/-- 意味: 順序の決まっていない読み取りの見る内容 `n` が、たどってつながる、先の読み取りの見る内容（`Adapter.foundBefore`）。`deps` は、ノードの名前と、その読むもの。`fuel` は、くり返しの上限。 -/
+def seenChain (deps : List (String × List String)) : (fuel : Nat) → String → List String
+  | 0, _ => []
+  | fuel + 1, n => match (deps.find? (·.1 == n)).bind (·.2.find? Adapter.isSeenName) with
+    | some b => b :: seenChain deps fuel b
+    | none => []
+
+/-- 意味: 順序の決まっていないほかの読み取りの見る内容のうち、`n` の選ぶ内容と結び付けていないもの。同じテーブルを読む、互いに順序の決まっていないノードのものと、別のテーブルのもの。`deps` は、ノードの名前と、その読むもの。 -/
+def untied (deps : List (String × List String)) (n : String) : List String :=
+  let names := (deps.map (·.1)).filter Adapter.isSeenName
+  let mine := seenChain deps names.length n
+  names.filter fun m => m != n && !mine.contains m && !(seenChain deps names.length m).contains n
+
 /-- 意味: 順序の決まっていない読み取りが見る内容 `n`（`Adapter.seenName`）について、外で確認する前提の文。`t` はテーブル、`may` は、`t` に書くかもしれないほかの要素。`begun` は、最初の実行では、読む文と作るノードのどちらよりも先に、プロジェクトの文がテーブルを行の無いものとして作ること。`split` は、ツールが、
 分割かクラスタ化の違うテーブルを作る前に消すなら、`t` のノードの設定が宣言する、分割とクラスタ化の句。`untied` は、順序の決まっていないほかの読み取りの見る内容のうち、この選択と結び付けていないもの。 -/
 def seenNote (n t : String) (begun : Bool := false) (may : List String := []) (split : Option String := none) (untied : List String := []) : String :=
