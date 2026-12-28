@@ -2373,6 +2373,12 @@ def outsideKeys (done : List Done) : List (String × String × GoogleSql.TableKe
   let inside := done.flatMap fun d => d.raw.name :: d.raw.sentFor.toList
   ((done.head?.map (·.raw.keyedBy)).getD []).filter fun x => !inside.contains x.1 && done.any fun d => d.makes x.2.1 || d.tables.any (·.table == x.2.1)
 
+/-- 意味: 要素か、手続きを呼ぶもの（`Adapter.callerOf`）の名前 `entry` を、文の主語に書いたもの。手続きは、依存閉包の中の要素が作ることもある。 -/
+def declarer (done : List Done) (entry : String) : String :=
+  match ((done.head?.map (·.raw.keyedBy)).getD []).find? fun x => Adapter.callerOf x.1 == entry with
+  | some x => "A procedure that the entry " ++ x.1 ++ " of the project makes, and that any entry may call,"
+  | none => "The entry " ++ entry ++ " of the project, which is outside the dependency closure,"
+
 /-- 意味: テーブル `t` をパイプラインが作り、それを作るどのノードも、残る行がキー `k` を守ることを確かめるか、そのキーが在りえないこと。 -/
 def keyCovered (done : List Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
   let es := done.filter (·.makes t)
@@ -2408,7 +2414,7 @@ def strayKey? (done : List Done) : Option (String × String × String) :=
   (outsideKeys done).findSome? fun (entry, t, k) =>
     let es := done.filter (·.makes t)
     let why (w : String) := (((done.find? fun d => d.makes t || d.tables.any (·.table == t)).map (·.raw.name)).getD t, "a key that another entry declares",
-      "the entry " ++ entry ++ " of the project declares on the table " ++ t ++ " " ++ k.shown ++ ", and " ++ w)
+      declarer done entry ++ " declares on the table " ++ t ++ " " ++ k.shown ++ ", and " ++ w)
     if keyCovered done t k then none
     else if es.any (·.raw.external.isNone) then
       some (why "the rows that the node writes cannot be checked against it here. Declare the table the key refers to as a dependency of the node, or declare the key in the statements of the node itself")
@@ -2506,11 +2512,11 @@ def Done.asksFirst (d : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
 def Done.reaches (ages : String → Bool) (d : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
   !(d.raw.beside.contains t && d.raw.rewritten.contains t) && k.refers.all fun r => !(ages r.1 && d.writesTo r.1)
 
-/-- 意味: ノード `d` の実行の途中か、その前に、指すテーブルが作り直されるか、消されるか、主キーを失うために、無くなると扱う外部キーの、テーブルと、指すテーブルの組。このそれぞれについて、`GoogleSql.endedText` の前提を挙げる（`keyPremises`）。 -/
+/-- 意味: ノード `d` の実行の途中か、その前に、指すテーブルが作り直されるか、消されるか、主キーを失うために、無くなると扱う外部キーの、テーブルと、指すテーブルの組。順序の分からない要素が宣言するもの（`RawNode.anytime`）は、無くなるとは扱わず、ずっと確かめるので、入れない。このそれぞれについて、`GoogleSql.endedText` の前提を挙げる（`keyPremises`）。 -/
 def Done.endedKeys (d : Done) : List (String × String) :=
   ((d.keys.flatMap fun ks => (ks.map (·.1) ++ d.there).eraseDups.flatMap fun t =>
       let now := GoogleSql.Tree.keysOf d.raw.known true t [] [] ks
-      ((GoogleSql.Tree.keysOf d.raw.known false t [] [] ks).filter (!now.contains ·)).filterMap fun k => k.refers.map (t, ·.1)) ++
+      ((GoogleSql.Tree.keysOf d.raw.known false t [] [] ks).filter fun k => !now.contains k && !d.raw.anytime.contains (t, k)).filterMap fun k => k.refers.map (t, ·.1)) ++
     if d.source.isUpdate then d.raw.gone.filterMap fun k => k.refers.map (d.raw.name, ·.1) else []).eraseDups
 
 /-- **A key that is not there at the end.** The rows of a table that stays need not satisfy it, and nothing asks them to, until a statement declares it. Where it was there before and ended because the table it refers to was made anew,
@@ -2595,7 +2601,7 @@ that can be there before the first statement (`Adapter.RawNode.known`). **What t
 * LIKE、COPY、CLONE の元に、見つけたもののほかのキーが無いこと。元のキーがどれも分かっているときは無い
 * 外部キーの指すテーブルの行が、確認の後、読む前に期限で消えないこと。どちらのテーブルも、パイプラインが書かないものだけ（`agedPremises`） -/
 def keyPremises (done : List Done) : List (String × String) :=
-  (strayKeys false done).map (fun x => (x.1, GoogleSql.strayText x.2.1 x.2.2.1 x.2.2.2)) ++ (strayKeys true done).map (fun x => (x.1, GoogleSql.askedText x.2.1 x.2.2.1 x.2.2.2)) ++ unreadKeys done ++ agedPremises done ++ done.flatMap fun d =>
+  (strayKeys false done).map (fun x => (x.1, GoogleSql.strayText (declarer done x.2.1) x.2.2.1 x.2.2.2)) ++ (strayKeys true done).map (fun x => (x.1, GoogleSql.askedText (declarer done x.2.1) x.2.2.1 x.2.2.2)) ++ unreadKeys done ++ agedPremises done ++ done.flatMap fun d =>
     let known (t : String) := d.raw.known.filterMap fun x => if x.1 = t then some x.2 else none
     ((d.refersTo.filter fun x => !keyKept done x.2.1).map fun x => (d.raw.name, GoogleSql.foreignText x.1 x.2.1 x.2.2 (primaryAsked done x.2.1 x.2.2))) ++
     ((d.there.filter fun t => !(known t).isEmpty).map fun t => (d.raw.name, GoogleSql.earlierText t)) ++

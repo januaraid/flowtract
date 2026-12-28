@@ -265,21 +265,6 @@ A node can make an object itself and use it. Then the names of the nodes say not
 /-- 意味: SQL の文字列の文を、送る順に並べたもの。1 つの要素は、1 つの文と、その中の、定数だけから作る `EXECUTE IMMEDIATE` の文（`keyStatements`）の、語の並び。 -/
 def sentAt (t : String) : List (List (List Word)) := (keyStatements 3 t).map (·.2)
 
-/-- 意味: 前の語が `before` の所から、スクリプトの文が始まりうること。`none` は、`;` の後か、文字列の始まり。 -/
-def mayBegin (before : Option Word) : Bool := before.all fun w => w == .sign ':' || ["then", "else", "do", "loop", "repeat", "begin"].any (w.is ·)
-
-/-- **Never too few.** A statement can begin only where `mayBegin` says, `IF` as a statement has a `THEN`, `WHILE` and `FOR` a `DO` before the next `;`. A CASE that is an expression ends with END as well.
-
-意味: 前の語 `before` と後の語 `after` に挟まれた語 `w` が、`END` で終わる部分を始めうること。`.` の後の語は、名前である。 -/
-def opens (before : Option Word) (w : Word) (after : List Word) : Bool :=
-  before != some (.sign '.') && !before.any (·.is "end") && (w.is "begin" || w.is "case" || mayBegin before &&
-    (w.is "loop" || w.is "repeat" || w.is "if" && after.any (·.is "then") || (w.is "while" || w.is "for") && after.any (·.is "do")))
-
-/-- 意味: 1 つの文の語の並びの後の、開いたままの、`END` で終わる部分の数。`d` は、並びの前の数、`before` は、直前の語。多く数えることはあっても、少なく数えることは無い（`BEGIN TRANSACTION` も数える）。 -/
-def openBlocks : (d : Nat) → (before : Option Word) → List Word → Nat
-  | d, _, [] => d
-  | d, before, w :: ws => openBlocks (if w.is "end" && before != some (.sign '.') then d - 1 else if opens before w ws then d + 1 else d) (some w) ws
-
 /-- **The body of a procedure runs when it is called.** Its statements get a second place, after all others, because the place of the call is not looked for.
 
 意味: 文の並びのうち、手続きの本体の中の文。`d` は、いま居る本体の、開いたままの数で、0 なら本体の外。 -/

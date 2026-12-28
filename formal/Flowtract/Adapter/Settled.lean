@@ -511,15 +511,15 @@ theorem linked_watched (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extracti
   obtain ⟨n1, -, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
   intro w k hk hw hs
   refine ⟨fun x hx hne => ?_, fun x hx => ?_⟩
-  all_goals refine Bool.eq_false_iff.2 fun hc => hs (List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_map.2 ⟨_, hk, rfl⟩), Bool.and_eq_true_iff.2 ⟨?_, List.any_eq_true.2 ⟨x, hx, ?_⟩⟩⟩)
+  all_goals refine Bool.eq_false_iff.2 fun hc => hs (List.mem_filter.2 ⟨List.mem_eraseDups.2 (List.mem_filter.2 ⟨List.mem_map.2 ⟨_, hk, rfl⟩, ?_⟩), ?_⟩)
   · rcases hw with rfl | hw
     · rw [Bool.or_eq_true]; exact .inl (beq_self_eq_true _)
     · rw [Bool.or_eq_true]; exact .inr (List.contains_iff_mem.2 hw)
-  · exact Bool.or_eq_true_iff.2 (.inl (Bool.and_eq_true_iff.2 ⟨bne_iff_ne.2 hne, hc⟩))
+  · exact Bool.or_eq_true_iff.2 (.inl (List.any_eq_true.2 ⟨x.split, List.mem_map.2 ⟨x, hx, rfl⟩, Bool.and_eq_true_iff.2 ⟨bne_iff_ne.2 hne, (split_writes x w).trans hc⟩⟩))
   · rcases hw with rfl | hw
     · rw [Bool.or_eq_true]; exact .inl (beq_self_eq_true _)
     · rw [Bool.or_eq_true]; exact .inr (List.contains_iff_mem.2 hw)
-  · exact Bool.or_eq_true_iff.2 (.inr hc)
+  · exact Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨_, List.mem_map.2 ⟨x, hx, rfl⟩, (split_writes _ w).trans hc⟩))
 
 /-- 題名: 読み取ったどのノードでも、キーのある書くテーブルを、プロジェクトのほかの要素も書くかどうかは、成果物のすべての要素の SQL の文字列を調べたとおりである
 
@@ -592,13 +592,37 @@ def RawNode.EndsBefore (nodes : List RawNode) (writers : List Writer) (order : L
   ∀ k ∈ n.gone, ∃ r, k.refers = some r ∧ r.1 ∈ n.declaredDeps ∧ (∃ m ∈ nodes, m.name = r.1 ∧ m.remakes = true) ∧
     ∀ x ∈ n.keyedBy, x.2 = (n.name, k) → x.1 = n.origin ∨ Precedes writers order x.1 r.1 ∨ Precedes writers order n.origin x.1
 
-theorem knownBefore_ok {writers : List Writer} {order : List (String × String)} {a b : String} (h : knownBefore writers (edges order) a b = true) : Precedes writers order a b := by
-  simp only [knownBefore, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, Bool.not_eq_true'] at h
+theorem named_iff {writers : List Writer} {p : Writer → Bool} {a : String} : (Std.HashSet.ofList ((writers.map (·.name)).filter (everyNamed writers p))).contains a = everyNamed writers p a := by
+  rw [Bool.eq_iff_iff, Std.HashSet.contains_ofList, List.contains_iff_mem, List.mem_filter, and_iff_right_iff_imp]
+  intro h
+  obtain ⟨x, hx, e⟩ := List.any_eq_true.1 (Bool.and_eq_true_iff.1 h).1
+  exact List.mem_map.2 ⟨x, hx, beq_iff_eq.1 e⟩
+
+theorem filled {f : String → Std.HashSet String} {a : String} : ∀ {l : List String} {m : Std.HashMap String (Std.HashSet String)},
+    (l.foldl (fun m a => m.insert a (f a)) m)[a]? = if a ∈ l then some (f a) else m[a]?
+  | [], _ => by simp
+  | b :: l, m => by
+    rw [List.foldl_cons, filled, Std.HashMap.getElem?_insert]
+    by_cases h : a ∈ l
+    · simp [h]
+    · by_cases e : b = a
+      · subst e; simp [h]
+      · simp [h, e, Ne.symm e]
+
+/-- **The table answers what the walk answers**, for every entry it was made for; for any other it says less. -/
+theorem turns_same {writers : List Writer} {down : Std.HashMap String (List String)} {starts : List String} {a b : String} (h : a ∈ starts) :
+    (turnsOf writers down starts).before a b = knownBefore writers down a b := by
+  simp only [Turns.before, turnsOf, named_iff, knownBefore, filled, ite_eq_left (List.mem_eraseDups.2 h), Option.any_some]
+
+theorem before_ok {writers : List Writer} {order : List (String × String)} {starts : List String} {a b : String} (h : (turnsOf writers (edges order) starts).before a b = true) : Precedes writers order a b := by
+  simp only [Turns.before, turnsOf, named_iff, filled, Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, Bool.not_eq_true'] at h
   refine ⟨h.1, ?_⟩
   rcases h.2 with (h | h) | h
   · exact .inr (.inl h)
   · exact .inr (.inr h)
-  · exact .inl (reached_leads _ _ _ (fun y hy => .inl (List.mem_singleton.1 hy)) (fun y hy => absurd hy Std.HashSet.not_mem_empty) b (Std.HashSet.mem_iff_contains.2 h))
+  · split at h
+    · exact .inl (reached_leads _ _ _ (fun y hy => .inl (List.mem_singleton.1 hy)) (fun y hy => absurd hy Std.HashSet.not_mem_empty) b (Std.HashSet.mem_iff_contains.2 (by simpa using h)))
+    · simp at h
 
 theorem linked_gone (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) : n.EndsBefore r.linked.extraction.content.nodes r.linked.writers r.linked.order := by
   obtain ⟨n1, -, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
@@ -615,8 +639,8 @@ theorem linked_gone (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extraction.
     rcases this with ((h | h) | h) | h
     · exact absurd e h
     · exact .inl h
-    · exact .inr (.inl (knownBefore_ok h))
-    · exact .inr (.inr (knownBefore_ok h))
+    · exact .inr (.inl (before_ok h))
+    · exact .inr (.inr (before_ok h))
 
 /-- **A key counts as ended at the beginning of a node only where nothing can have declared it again in between.**
 
@@ -646,9 +670,15 @@ theorem linked_anytime (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extracti
   intro x hx
   refine Classical.byContradiction fun hc => ?_
   simp only [not_or] at hc
-  refine hc.2.2.2 (List.mem_eraseDups.2 (List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, ?_⟩, rfl⟩))
+  refine hc.2.2.2 (List.mem_map.2 ⟨x, List.mem_filter.2 ⟨hx, ?_⟩, rfl⟩)
   simp only [Bool.not_eq_true', Bool.or_eq_false_iff, beq_eq_false_iff_ne, ne_eq]
-  exact ⟨⟨hc.1, Bool.eq_false_iff.2 fun h => hc.2.1 (knownBefore_ok h)⟩, Bool.eq_false_iff.2 fun h => hc.2.2.1 (knownBefore_ok h)⟩
+  exact ⟨⟨hc.1, Bool.eq_false_iff.2 fun h => hc.2.1 (before_ok h)⟩, Bool.eq_false_iff.2 fun h => hc.2.2.1 (before_ok h)⟩
+
+theorem linked_known (r : Reading) {n : RawNode} (hn : n ∈ r.linked.extraction.content.nodes) : ∀ x ∈ n.anytime, x ∈ n.known := by
+  obtain ⟨n1, -, rfl⟩ := List.mem_map.1 (show n ∈ r.linkedNodes from hn)
+  intro x hx
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hx
+  exact List.mem_eraseDups.2 (List.mem_map.2 ⟨y, (List.mem_filter.1 hy).1, rfl⟩)
 
 /-- 題名: 読み取ったどのノードでも、キーを宣言するほかのどの要素も、成果物の述べる順序から、そのノードより先か後に動くと分かるか、そのキーが、ノードの文のどの間にも現れうるものに数えられている
 
@@ -666,6 +696,13 @@ theorem anytime_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recogn
   dsimp only at h
   repeat' split at h
   all_goals first | (cases h; done) | (cases h; exact linked_anytime _ hn)
+
+/-- A key that can turn up between any two statements is one of the keys known. -/
+theorem known_entries {i : ReadInput} {wi wf : Bool} {r : Reading} (h : recognise i wi wf = .ok r) {n : RawNode} (hn : n ∈ r.extraction.content.nodes) : ∀ x ∈ n.anytime, x ∈ n.known := by
+  unfold recognise at h
+  dsimp only at h
+  repeat' split at h
+  all_goals first | (cases h; done) | (cases h; exact linked_known _ hn)
 
 /-- 題名: 読み取ったどのノードでも、前後の文が書くほかのテーブルを、プロジェクトのほかにだれが書くかは、成果物のすべての要素の SQL の文字列を調べたとおりに書かれている
 
