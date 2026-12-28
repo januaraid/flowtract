@@ -267,9 +267,9 @@ def settingNames : List String :=
     featureKeys "" (Adapter.Dataform.fieldsFor .materializedView) ++
     featureKeys "" Adapter.Dbt.topFields ++ featureKeys "metadata." Adapter.Dbt.metadataFields ++
     featureKeys "" Adapter.Dbt.nodeFields ++
-    featureKeys "config." (Adapter.Dbt.configFields .incremental) ++
-    featureKeys "config." (Adapter.Dbt.configFields .table) ++
-    featureKeys "config." (Adapter.Dbt.configFields .materializedView) ++
+    featureKeys "config." (Adapter.Dbt.withLater (Adapter.Dbt.configFields .incremental)) ++
+    featureKeys "config." (Adapter.Dbt.withLater (Adapter.Dbt.configFields .table)) ++
+    featureKeys "config." (Adapter.Dbt.withLater (Adapter.Dbt.configFields .materializedView)) ++
     featureKeys "bigquery." (Adapter.Dataform.bigqueryFields true) ++ featureKeys "bigquery." (Adapter.Dataform.bigqueryFields false) ++
     featureKeys "config.partition_by." Adapter.Dbt.partitionFields ++ featureKeys "config.contract." Adapter.Dbt.contractFields).eraseDups
 

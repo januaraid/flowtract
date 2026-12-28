@@ -438,10 +438,11 @@ External obligations (not established by Lean):
     node does, that the fact named for a setting is all that has to be confirmed, and that the
     listed default values mean "not used". A key a project invented in the `config` or in a column entry
     of a dbt model is accepted for the versions 1 of dbt with a warning that names it
-    (`Dbt.custom_key_warned`): dbt-core 1.12.8 and dbt-bigquery 1.12.5 do not read it there, and the settings that
-    dbt 2 defines are refused by name (`Dbt.laterKeys`). That the installed dbt, its adapter and the macros that run do not
+    (`Dbt.custom_key_warned`): dbt-core 1.12.8 and dbt-bigquery 1.12.5 do not read it there, and the warning
+    says so where dbt 2 defines the name (`Dbt.laterKeys`). That the installed dbt, its adapter and the macros that run do not
     read it, and that it does not decide whether, when, from what or as what the table is built, is an outside confirmation. For another
-    line of versions an unknown key is refused, because the artifacts do not tell a key of the project from a setting nobody examined. The tables are the implementer's
+    line of versions an unknown key is refused, because the artifacts do not tell a key of the project from a setting nobody examined; a name that dbt 2 defines says nothing there without a value. An ephemeral model is the exception: it sends no statement of its own,
+    and a key nobody knows is accepted for it with every version and a warning (`Dbt.ephemeralTable`); for dbt 2 this is an argument, not an examined fact. The tables are the implementer's
     judgement from the artifacts of Dataform core 3.2.1, dbt-core 1.12.8 and dbt-bigquery
     1.12.5; some keys that were not in those artifacts are classified from their
     documented meaning (Dataform `tags`, `projectConfig.vars`; dbt top-level `disabled`),

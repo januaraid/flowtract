@@ -379,17 +379,20 @@ def KeysKnown (e : Json) : Prop :=
   (∀ k ∈ (configOf e).keys, (findField (configFields (kindOf e)) k).isSome) ∧
     ∀ kv ∈ columnEntries e, ∀ k ∈ kv.2.keys, (findField columnFields k).isSome
 
-private theorem withCustom_known (custom : Bool) (table : List Field) (obj : Json)
-    (h : ∀ k ∈ obj.keys, (findField table k).isSome) : withCustom custom table obj = table := by
-  have : (obj.keys.filter fun k => (findField table k).isNone) = [] := by
-    refine List.filter_eq_nil_iff.2 fun k hk => ?_
-    have := h k hk
-    cases hf : findField table k with
-    | none => rw [hf] at this; cases this
-    | some f => simp
-  unfold withCustom
-  rw [this]
-  split <;> simp
+private theorem flatMap_congr {α β : Type} {l : List α} {p q : α → List β}
+    (h : ∀ a ∈ l, p a = q a) : l.flatMap p = l.flatMap q := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    rw [List.flatMap_cons, List.flatMap_cons, h a List.mem_cons_self,
+      ih fun b hb => h b (List.mem_cons_of_mem _ hb)]
+
+private theorem classify_known (custom : Bool) (table : List Field) (pre : String) (obj : Json)
+    (h : ∀ k ∈ obj.keys, (findField table k).isSome) : classify (withCustom custom table obj) pre obj = classify table pre obj := by
+  refine flatMap_congr fun kv hkv => ?_
+  obtain ⟨f, hf⟩ := Option.isSome_iff_exists.1 (h kv.1 (List.mem_map.2 ⟨kv, hkv, rfl⟩))
+  unfold classifyKey
+  rw [withCustom_some custom obj hf, hf]
 
 private theorem custom_eq (ctx : Context) (b : Bool) (inc fr : Option Json) (e : Json)
     (hm : supportedNodeKind (kindOf e) = true → KeysKnown e) :
@@ -399,13 +402,14 @@ private theorem custom_eq (ctx : Context) (b : Bool) (inc fr : Option Json) (e :
     unfold modelNode
     simp only [hs] <;> rfl
   have h : KeysKnown e := hm (by rw [← nodeKind_supported inc fr e hs]; exact hs)
-  have h1 : configTable b e = configTable ctx.custom e := by
-    unfold configTable; rw [withCustom_known _ _ _ h.1, withCustom_known _ _ _ h.1]
+  have h1 : classify (configTable b e) "config." (configOf e) = classify (configTable ctx.custom e) "config." (configOf e) := by
+    unfold configTable; rw [classify_known _ _ _ _ h.1, classify_known _ _ _ _ h.1]
   have h2 : nestedUnsupported b e = nestedUnsupported ctx.custom e := by
+    have hc : ∀ c : Bool, (columnEntries e).flatMap (fun kv => classifyObject (withCustom c columnFields kv.2) ("columns." ++ kv.1) kv.2) =
+        (columnEntries e).flatMap fun kv => classifyObject columnFields ("columns." ++ kv.1) kv.2 := fun c =>
+      flatMap_congr fun kv hkv => by unfold classifyObject; rw [classify_known _ _ _ _ (h.2 kv hkv)]
     unfold nestedUnsupported nestedObjects
-    rw [List.map_congr_left (g := fun kv : String × Json =>
-      (withCustom ctx.custom columnFields kv.2, "columns." ++ kv.1, kv.2)) fun kv hkv => by
-        rw [withCustom_known _ _ _ (h.2 kv hkv), withCustom_known _ _ _ (h.2 kv hkv)]]
+    simp only [List.flatMap_append, List.flatMap_map, hc]
   unfold modelNode
   simp only [h1, h2]
   rfl
@@ -425,36 +429,41 @@ private theorem entry_same (ctx : Context) (inc fr : Option Json) (v : String) (
   · rw [ite_eq_left hs, ite_eq_left hs]; exact snapshot_eq ctx ctx.custom inc fr v e
   · rw [ite_eq_right hs, ite_eq_right hs, node_eq]
 
-/-- 意味: `x` が、モデル `e` の設定か列の記述にある、規則の知らないキーを挙げる理由であること。
+/-- 意味: `x` が、モデル `e` の設定か列の記述にある、規則の知らないキーを挙げる理由であること。そのキーの名前を dbt 2 が定めていれば、
+対応しない設定として挙げる理由である（`laterFields`）。
 
-例: 設定 `my_key` についての（`unknown key: config.my_key`、`"zzz"`）。 -/
+例: 設定 `my_key` についての（`unknown key: config.my_key`、`"zzz"`）。設定 `category` についての（`config.category`、`"finance"`）。 -/
 def UnknownKeyReason (e : Json) (x : String × String) : Prop :=
   (∃ kv ∈ (configOf e).fields, findField (configFields (kindOf e)) kv.1 = none ∧
-      x = ("unknown key: " ++ "config." ++ kv.1, kv.2.render)) ∨
+      x ∈ classifyKey laterFields "config." kv.1 kv.2) ∨
     ∃ d ∈ columnEntries e, ∃ kv ∈ d.2.fields, findField columnFields kv.1 = none ∧
-      x = ("unknown key: " ++ ("columns." ++ d.1 ++ ".") ++ kv.1, kv.2.render)
+      x ∈ classifyKey laterFields ("columns." ++ d.1 ++ ".") kv.1 kv.2
 
 private theorem custom_classify (b b' : Bool) (table : List Field) (pre : String) (obj : Json)
     (x : String × String) (h : x ∈ classify (withCustom b table obj) pre obj) :
     x ∈ classify (withCustom b' table obj) pre obj ∨
-      ∃ kv ∈ obj.fields, findField table kv.1 = none ∧ x = ("unknown key: " ++ pre ++ kv.1, kv.2.render) := by
+      ∃ kv ∈ obj.fields, findField table kv.1 = none ∧ x ∈ classifyKey laterFields pre kv.1 kv.2 := by
   obtain ⟨kv, hkv, hx⟩ := List.mem_flatMap.1 h
   have hx' : x ∈ classifyKey (withCustom b table obj) pre kv.1 kv.2 := hx
   unfold classifyKey at hx'
   cases ht : findField table kv.1 with
   | none =>
     refine .inr ⟨kv, hkv, ht, ?_⟩
-    cases hf : findField (withCustom b table obj) kv.1 with
-    | none =>
-      rw [hf] at hx'
-      have h1 : x ∈ [("unknown key: " ++ pre ++ kv.1, kv.2.render)] := hx'
-      exact List.mem_singleton.1 h1
-    | some g =>
-      rcases withCustom_field hf with h1 | ⟨-, h1⟩
-      · rw [ht] at h1; cases h1
-      · rw [hf] at hx'
-        simp only [h1] at hx'
-        cases hx'
+    cases b with
+    | false =>
+      have e : findField (withCustom false table obj) kv.1 = findField laterFields kv.1 := withLater_none ht
+      rw [e] at hx'
+      exact hx'
+    | true =>
+      cases hf : findField (withCustom true table obj) kv.1 with
+      | none => exact absurd hf (withCustom_key (List.mem_map.2 ⟨kv, hkv, rfl⟩))
+      | some g =>
+        rcases withCustom_field hf with h1 | ⟨-, ⟨-, h1⟩ | ⟨h1, -⟩⟩
+        · rw [ht] at h1; cases h1
+        · rw [hf] at hx'
+          simp only [h1] at hx'
+          cases hx'
+        · cases h1
   | some f =>
     refine .inl (List.mem_flatMap.2 ⟨kv, hkv, ?_⟩)
     show x ∈ classifyKey (withCustom b' table obj) pre kv.1 kv.2
@@ -522,14 +531,6 @@ private theorem custom_only_unknown (ctx : Context) (b : Bool) (inc fr : Option 
     · exact .inl (.inl (.inl (.inr h)))
     · exact .inl (.inl (.inr h))
     · exact .inl (.inr h)
-
-private theorem flatMap_congr {α β : Type} {l : List α} {p q : α → List β}
-    (h : ∀ a ∈ l, p a = q a) : l.flatMap p = l.flatMap q := by
-  induction l with
-  | nil => rfl
-  | cons a l ih =>
-    rw [List.flatMap_cons, List.flatMap_cons, h a List.mem_cons_self,
-      ih fun b hb => h b (List.mem_cons_of_mem _ hb)]
 
 private theorem names_eq (m : Json) (v : String) : nodeNames (withVersion m v) = nodeNames m := by
   unfold nodeNames

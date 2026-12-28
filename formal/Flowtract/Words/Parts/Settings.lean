@@ -341,6 +341,9 @@ reading_phrase settingsTypeRest (n : Nat) (ps : List GoogleSql.Lex.Piece) : "開
 reading_phrase settingsTypeText (s : String) : "文字列{s}が、1 つの型として読めるかどうか" := Adapter.typeText s
 reading_phrase dbtContractTextProblems (e : Adapter.Json) : "dbt のモデル{e}の、強制される契約の列のうち、名前か型が決まった形でないものの一覧" := Adapter.Dbt.contractTextProblems e
 reading_noun dbtKeysReadElsewhere : "ほかの種類のノードで dbt が読むキーの一覧" := Adapter.Dbt.keysReadElsewhere
+reading_noun dbtLaterKeyPremise : "dbt 2 の定める名前のキーについて確認を求める文" := Adapter.Dbt.laterKeyPremise
+reading_noun dbtLaterFields : "dbt 2 の定める名前のキーの表" := Adapter.Dbt.laterFields
+reading_phrase dbtWithLater (table : List Adapter.Field) : "キーの表{table}に、dbt 2 の定める名前のキーを、対応しない設定として加えた表" := Adapter.Dbt.withLater table
 reading_noun dbtElsewhereKeyPremise : "ほかの種類のノードで読まれるキーについて確認を求める文" := Adapter.Dbt.elsewhereKeyPremise
 reading_phrase dbtUnknownKeyPremise (k : String) : "表に無いキー{k}について確認を求める文" := Adapter.Dbt.unknownKeyPremise k
 reading_phrase dbtOptionShapes (e : Adapter.Json) : "dbt が要素{e}について OPTIONS の中にそのまま書く設定と、その形の表" := Adapter.Dbt.optionShapes e
@@ -414,7 +417,7 @@ reading_noun dbtHookFields : "dbt のフックのキーの表" := Adapter.Dbt.ho
 reading_noun dbtPartitionFields : "dbt の設定 partition_by のキーの表" := Adapter.Dbt.partitionFields
 reading_phrase dbtWithCustom (custom : Bool) (table : List Adapter.Field) (obj : Adapter.Json) :
     "キーの表{table}に、{obj}に書かれた表に無いキーを、外部で確認する事実を伴うものとして加えた表（加えるか：{custom}）"
-  note "加えないときは、もとの表のまま。dbt は、利用者が決めた名前のキーを設定と列の記述に書くことを許す。" := Adapter.Dbt.withCustom custom table obj
+  note "加えないときは、dbt 2 の定める名前のキーだけを、対応しない設定として加える。dbt は、利用者が決めた名前のキーを設定と列の記述に書くことを許す。" := Adapter.Dbt.withCustom custom table obj
 reading_phrase dbtHookProblems (c : Adapter.Dbt.Context) (key : String) (e : Adapter.Json) :
     "dbt のモデル{e}の、名前{key}のフックのうち実行されるもので、送られる SQL を成果物から決められないものの一覧（文脈は{c}）"
   note "SQL が無いもの、値の決まらない Jinja が残るもの、注釈か引用符が閉じないまま終わるもの。" := Adapter.Dbt.hookProblems c key e

@@ -65,6 +65,8 @@ def settingTexts : List (String × String) :=
      "表に、ここに書かれた名前で、BigQuery がクラスタ化に使える型の列が在ること。クエリの列でも、dbt が足す列でもよい。そうでないと、表の作成と、更新のたびの途中の表の作成が失敗する。Flowtract は、この句の付いた作成の文を解析器に渡すが、型を自分では比べていない。"),
     ("Nothing of the installed dbt reads this key: neither dbt itself, nor its adapter, nor a macro that runs when the table is written. It decides neither whether, nor when, nor from what the table is built, nor what is built. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) do not read it for a table, a view, a materialized view or an incremental model, but dbt may be another version 1, and the version of its adapter is not in the artifacts. What the compiled SQL took from the key is already in it.",
      "使っている dbt のどこも、このキーを読まないこと。dbt 自身も、そのアダプターも、表に書き込むときに動くマクロもである。このキーは、表を作るかどうか、いつ作るか、何から作るか、何を作るかを、どれも決めない。調べた版（dbt-core 1.12.8、dbt-bigquery 1.12.5）は、表、ビュー、マテリアライズドビュー、増分のモデルについて、このキーを読まない。ただし、使っている dbt は別の 1.x の版かもしれず、アダプターの版は成果物に書かれていない。コンパイル済みの SQL がこのキーから受け取ったものは、既にその SQL に入っている。"),
+    (Dbt.laterKeyPremise,
+     "使っている dbt のどこも、このキーを読まないこと。dbt 自身も、そのアダプターも、表に書き込むときに動くマクロもである。このキーは、表を作るかどうか、いつ作るか、何から作るか、何を作るかを、どれも決めない。調べた版（dbt-core 1.12.8、dbt-bigquery 1.12.5）は、表、ビュー、マテリアライズドビュー、増分のモデルについて、このキーを読まない。ただし、使っている dbt は別の 1.x の版かもしれず、アダプターの版は成果物に書かれていない。この名前は dbt 2 が定めているので、dbt 2 に上げると、キーの意味が変わる。dbt 2 の成果物では、値が空でなければ、Flowtract はこのキーを断る。"),
     ("Nothing of the installed dbt reads this key for this model: neither dbt itself, nor its adapter, nor a macro that runs when the table is written. It decides neither whether, nor when, nor from what the table is built, nor what is built. The examined versions (dbt-core 1.12.8, dbt-bigquery 1.12.5) read it only for another kind of node (a seed, a snapshot, a function, a Python model or a test), but dbt may be another version 1, and the version of its adapter is not in the artifacts.",
      "使っている dbt のどこも、このモデルについて、このキーを読まないこと。dbt 自身も、そのアダプターも、表に書き込むときに動くマクロもである。このキーは、表を作るかどうか、いつ作るか、何から作るか、何を作るかを、どれも決めない。調べた版（dbt-core 1.12.8、dbt-bigquery 1.12.5）は、ほかの種類のノード（シード、スナップショット、関数、Python のモデル、テスト）でだけ、このキーを読む。ただし、使っている dbt は別の 1.x の版かもしれず、アダプターの版は成果物に書かれていない。"),
     ("The options, the partitioning and the clustering of the existing materialized view are those declared here; otherwise dbt leaves it as it is (continue) or fails (fail). With max_staleness or hours_to_expiration dbt finds a difference in every run after the creation, so that fail then always fails.",
@@ -138,7 +140,7 @@ def readingTexts : List (String × String) := settingTexts ++ warningTexts
 
 #guard
   let known := (Dataform.allFields ++ Dbt.allFields).flatMap fun fs => fs.filterMap fun f => match f.cls with | .premise _ t => some t | _ => none
-  settingTexts.all (fun x => (known ++ [filterPremise, Dbt.pointerPremise, Dbt.customKeyPremise, Dbt.elsewhereKeyPremise, Dbt.columnDocsPremise]).contains x.1) &&
+  settingTexts.all (fun x => (known ++ [filterPremise, Dbt.pointerPremise, Dbt.customKeyPremise, Dbt.elsewhereKeyPremise, Dbt.laterKeyPremise, Dbt.columnDocsPremise]).contains x.1) &&
     known.all fun t => settingTexts.any (·.1 == t)
 #guard Dbt.snapshotFacts.all fun t => warningTexts.any (·.1 == t)
 
