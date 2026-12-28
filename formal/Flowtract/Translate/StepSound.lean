@@ -277,16 +277,14 @@ theorem request_named {ds : Descriptors} {tables : List Schema.Table} {cs : List
     obtain ⟨x, h4⟩ := mapM_each_ok h3 t ht
     simp only [e, workName_places] at h4
     cases h4
-  · unfold stopAsk at h; dsimp only at h; split at h
-    · cases h
-    · split at h <;> cases h
+  · exact absurd h stopAsk_ne
 
 theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List ContractDecl} {node sql : String} {r : Request}
     (h : request ds tables cs node sql = .ok r) : r.id = analyzeId node ∧ r.entry = .analyze := by
   unfold request at h
   split at h
   · exact ⟨(encodeAnalysis_ok h).1, (encodeAnalysis_ok h).2.1⟩
-  · unfold stopAsk at h; dsimp only at h; split at h <;> cases h
+  · exact absurd h stopAsk_ne
 
 theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {s : GoogleSql.Tree.Stmt}
     {cols : List (String × GoogleSql.Core.SqlType)} {q : GoogleSql.Core.Rel} (h : understood D node sql m = .ok (s, cols, q)) :

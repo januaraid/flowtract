@@ -568,9 +568,7 @@ theorem request_text {ds : Descriptors} {tables : List Schema.Table} {cs : List 
     rw [ask_statement hm] at hq
     cases hq
     exact ⟨m, a, s, ask_statement hm, ha, by rwa [String.append_empty] at hs, hr⟩
-  · unfold stopAsk at h; dsimp only at h; split at h
-    · cases h
-    · split at h <;> cases h
+  · exact absurd h stopAsk_ne
 
 /-- 意味: 答えを木として読み、変換できることを確かめる。解析器の計算が確かでない定数は、先に、書かれた文字列の呼び出しにする（`Tree.stated`）。
 答えが、テーブルを作る文のものなら、その問い合わせだけを読む（`Tree.createdQuery`）。最後に、クエリの列を、強制される契約の列と比べる（`Tree.dbtReasons`）。結果は、木、出力の列、実行計画。 -/

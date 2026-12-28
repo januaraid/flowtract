@@ -375,9 +375,7 @@ theorem statement_text {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.S
   · cases h
   · cases h
   split at h
-  · unfold stopAsk at h; dsimp only at h; split at h
-    · cases h
-    · split at h <;> cases h
+  · exact absurd h stopAsk_ne
   split at h
   · rename_i m hm
     have hq := asked_statement (used := usedTemplates s it.sql) (sql := it.sql) (m := (s.hiding it.hides).extend m) (by
@@ -388,9 +386,7 @@ theorem statement_text {t : Desk} {j k : Nat} {s : Scope} {it : GoogleSql.Tree.S
     rw [hq] at hx
     cases hx
     exact ⟨_, a, q, hq, ha, by rwa [← withBodies_split] at hs, hr⟩
-  · unfold stopAsk at h; dsimp only at h; split at h
-    · cases h
-    · split at h <;> cases h
+  · exact absurd h stopAsk_ne
 
 /-! ## The replay -/
 

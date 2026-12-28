@@ -33,6 +33,9 @@ def stopAsk {α : Type} (node : String) (l : List AskRefusal) : M α :=
     stopUnsupported node "a declaration the analyzer does not take" text
   else stopInput text
 
+theorem stopAsk_ne {α : Type} {node : String} {l : List AskRefusal} {x : α} : stopAsk node l ≠ .ok x := by
+  unfold stopAsk; dsimp only; split <;> nofun
+
 theorem stopReasons_ne {α : Type} {node : String} {r : GoogleSql.Tree.Refusals} {l : List String} {x : α} : stopReasons node r l ≠ .ok x := by
   unfold stopReasons; dsimp only; split <;> nofun
 

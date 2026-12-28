@@ -1113,10 +1113,7 @@ theorem ask_statement {s : Analyzer.Settings} {tables : List Schema.Table} {cs :
   · cases h
   split at h
   · cases h
-  split at h
-  · cases h
-  cases h
-  rfl
+  split at h <;> cases h <;> rfl
 
 /-- What the analyzer does with the names is trusted.
 
