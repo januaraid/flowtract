@@ -8,7 +8,7 @@ import Flowtract.Translate.KeysTold
 `HoldsAlong` and `KeptAtEnd` speak of the statements as they were read, in any run of `Tree.Script.Near`. Here is what they say of the runs `step_meanwhile` speaks about (`Tree.Script.Free`), in which rows go at
 any moment and every scan may miss some: what the check found of the table a key refers to stays the measure, also after some of its rows have gone.
 
-The one case left out is a table a key refers to that the same script writes: its rows go from the state, and `Tree.Firm` excludes it. `agedPremises` tells it.
+The one case left out is a table a key refers to that the same script writes: its rows go from the state, and `Tree.Firm` excludes it. Where a node can rely on such a key, the translation is refused (`looseKey?`).
 -/
 
 namespace Flowtract.Translate
@@ -19,7 +19,7 @@ open Flowtract.GoogleSql.Core (World)
 open Flowtract.Adapter (RawNode)
 
 /-- 意味: 読んだ文 `xs` を、状態 `st` から順に行い、エラーなく `st'` に終わった実行。行は、期限によってどこで消えてもよく、走査のそれぞれは、消えうる行のいくつかを欠いてよい（`Tree.Script.Free`）。次のことを仮定する。
-* `safe` — この文の並びの、どの実行にもエラーが許されない。証明された正常な実行である
+* `safe` — この文の並びの、どの実行にもエラーが許されない。成立した検証から、まだ導いていない（docs/completion-plan.md 5.17）
 * `shown` — 確認の読むテーブルのどの行にも、確認が知る列の値がある
 * `ages` — 期限で行が消えうるテーブルは、`gone` か `still` に挙げてある
 * `kept`、`out` — `still` のテーブルを、どの文も書かず、消さない。最初の文の前にも、書かれていない
@@ -220,10 +220,10 @@ theorem askedLast_ok {done : List Done} {t : String} {k : TableKey} : ∀ {ds : 
 
 /-- **No key of what the pipeline writes is left to a premise: where a statement can rely on it, it was checked, or the translation is refused.**
 
-題名: パイプラインの書くテーブルに関わるキーは、それに頼りうるどの読み取りの前でも、行が守っているか、在りえないか、実行がそこまで進まない
+題名: 在ると数えるキーのうち、パイプラインの書くテーブルに関わるものは、それに頼りうるどの読み取りの前でも、行が守っているか、在りえないか、実行がそこまで進まない
 
 在りうるどのキー（`keysMet`）についても、また、それに頼りうるどのノード `e`（`leansOn`）についても、次のどれかである。前提に挙げるだけ、という場合は無い。
-* `e` が、キーのテーブルを書く。このとき、次のことが言えるのは、文から在ると数えるキーについてである（`Standing`。数えないキーは `step_keys_hold` に挙げてある）。`e` のどのスクリプトのどの文の前でも、行がどこで消えても、在るキーは守られている（`HoldsMeanwhile`）
+* `e` が、キーのテーブルを書く。このとき、次のことが言えるのは、文から在ると数えるキーについてである（`Standing`。数えないキーは `step_keys_hold` に挙げてある）。契約の述べるプログラムが書くテーブルに残るキーと、1 つの問い合わせで作り直すテーブルのキーについては、何も述べない。後者は、作り直すとなくなる。`e` のどのスクリプトのどの文の前でも、行がどこで消えても、在るキーは守られている（`HoldsMeanwhile`）
 * `e` は、キーのテーブルも、指すテーブルも書かず、最初の文の前にキーを確かめる（`ReadsMeanwhile`）
 * `e` は、どちらも書かず、`e` より前に、キーのテーブルを最後に書いたノード `a` が、どの実行でも、行がどこで消えても、終わりに、キーを行が守ることを確かめてある。`EndsMeanwhile` は、最初の確認を終えた状態から述べる。最初の確認から最後の文までは、`HoldsMeanwhile` が述べる。`a` と `e` の間のどのノードも、キーのテーブルも、指すテーブルも書かない
 * そのノード `a` の残すテーブルには、そのキーが在りえない（`Done.barsKey`）

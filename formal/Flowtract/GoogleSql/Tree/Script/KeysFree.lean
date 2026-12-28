@@ -23,7 +23,7 @@ def Command.Answerable (T : Tables) (c : Command) : Prop := ∃ (s : Scope) (n :
 section
 variable (D : Decls) (W : String → World) (E : String → Option Bool) (S : String → Tables) (A : Wear)
 
-/-- 意味: 行がどこで消える実行にも、エラーが許されないこと。正常な実行が証明されていれば、成り立つ。 -/
+/-- 意味: 行がどこで消える実行にも、エラーが許されないこと。成立した検証から言えるはずだが、まだつないでいない（docs/completion-plan.md 5.17）。 -/
 def Script.Safe (st : State) (C : Shapes) (xs : List Timed) : Prop := ∀ st1 e, ¬ Script.Free D W E S A st C xs (st1, some e)
 
 /-- 意味: 実行がキーの確認に着くとき、確認の読むテーブルのどれにも内容があり、どの行にも、確認が知る列の値があること（`Command.Answerable`）。 -/

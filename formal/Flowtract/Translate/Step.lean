@@ -2377,7 +2377,7 @@ def askedLast (ages : String → Bool) (t : String) (k : GoogleSql.TableKey) : L
     if a.writesTo t then a.barsKey t k || (a.asks t k && a.reaches ages t k)
     else (k.refers.all fun r => !a.writesTo r.1) && askedLast ages t k before
 
-/-- 意味: ノード `e` の文が、テーブル `t` のキー `k` に頼りうるどの所でも、キーを確かめてあること。`before` は、`e` より前のノード。`e` が `t` を書くなら、`e` のスクリプトが、破りうる文のたびに確かめる。
+/-- 意味: ノード `e` の文が、テーブル `t` のキー `k` に頼りうるどの所でも、キーを確かめてあること。`before` は、`e` より前のノード。`e` が `t` を書くなら、`e` のスクリプトが、破りうる文のたびに確かめる。1 つの問い合わせで作り直すテーブルのキーは、そこでなくなる。契約の述べるプログラムが書くテーブルに残るキーは、ここでは見ない（後で読むノードについては、`askedLast` が断る）。
 書かないなら、最初の文の前に自分で確かめる（`Done.asksFirst`）か、前のノードが確かめてあり（`askedLast`）、`e` も、キーの指すテーブルを書かない。 -/
 def keyAsked (ages : String → Bool) (before : List Done) (e : Done) (t : String) (k : GoogleSql.TableKey) : Bool :=
   if e.writesTo t then e.reaches ages t k else e.asksFirst t k || (k.refers.all (fun r => !e.writesTo r.1) && askedLast ages t k before.reverse)

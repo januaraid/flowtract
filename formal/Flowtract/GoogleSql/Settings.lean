@@ -89,10 +89,10 @@ def looseText (t : String) (k : TableKey) : String :=
   let parent := match k.refers with
     | some r => r.1
     | none => ""
-  "this node reads the rows of " ++ t ++ (if parent.isEmpty then "" else " and of " ++ parent) ++ "; " ++ t ++ " can have " ++ k.shown ++
+  "this node reads or writes the rows of " ++ t ++ (if parent.isEmpty then "" else " and of " ++ parent) ++ "; " ++ t ++ " can have " ++ k.shown ++
     ", BigQuery may rely on it, and it is not shown that the rows satisfy it when they are read" ++
     (if parent.isEmpty then ": the last node that writes " ++ t ++ " before does not check the key at its end, or another entry of the project writes this table too"
-      else ". One of these holds: the last node that writes " ++ t ++ " before does not check the key at its end; it writes " ++ parent ++ " too, whose rows expire; " ++ parent ++ " is written after it; no node has written " ++ t ++ " yet; another entry of the project writes this table too.") ++
+      else ". One of these holds: this node, or the last node that writes " ++ t ++ " before, writes both tables, and rows of " ++ parent ++ " expire; the last node that writes " ++ t ++ " before does not check the key at its end; " ++ parent ++ " is written after it; no node has written " ++ t ++ " yet; another entry of the project writes this table too") ++
     ". To go on, drop the declared key (BigQuery does not enforce it)" ++ (if parent.isEmpty then "" else ", or the expiration of " ++ parent) ++ ", or write " ++ (if parent.isEmpty then t else "the two tables") ++
     " in " ++ (if parent.isEmpty then "a node of its own" else "nodes of their own, one for each,") ++ " before this one. This is a limit of Flowtract for now"
 
