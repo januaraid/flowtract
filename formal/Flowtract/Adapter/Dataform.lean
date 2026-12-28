@@ -647,10 +647,18 @@ def oddEnds (s : String) : Bool :=
   let edge := fun c => GoogleSql.Lex.isBlank c || oddEdge c
   (s.toList.takeWhile edge).any oddEdge || (s.toList.reverse.takeWhile edge).any oddEdge
 
+/-- 意味: `s` の初めと終わりの空白の並びにある `oddEdge` の文字の、コードの書き方。目に見えない文字なので、断るときに、コードで示す。例: `U+FEFF`。 -/
+def oddCodes (s : String) : String :=
+  let edge := fun c => GoogleSql.Lex.isBlank c || oddEdge c
+  let found := (s.toList.takeWhile edge ++ s.toList.reverse.takeWhile edge).filter oddEdge
+  ", ".intercalate (found.eraseDups.map fun c => "U+" ++ String.ofList ((Nat.toDigits 16 c.toNat).map Char.toUpper))
+
+#guard oddCodes "\ufeffselect 1 \u2028" == "U+FEFF, U+2028"
+
 /-- 意味: `keys` に書かれた SQL のうち、`oddBlank` か `oddEnds` のもの。 -/
 def oddTexts (o : Json) (keys : List String) : List (String × String) :=
   keys.flatMap fun k => ((textsOf o k).filter fun s => oddBlank s || oddEnds s).map fun s =>
-    ((if oddBlank s then "SQL without any visible ASCII character, which the tool may leave out: " else "SQL that begins or ends with a character the tool takes away and GoogleSQL does not count as white space: ") ++ k, Json.quote s)
+    ((if oddBlank s then "SQL without any visible ASCII character, which the tool may leave out: " else "SQL that begins or ends with an invisible character (" ++ oddCodes s ++ ") that the tool takes away and GoogleSQL does not count as white space; delete it in the source file (U+FEFF at the beginning: save the file without a byte order mark): ") ++ k, Json.quote s)
 
 theorem odd_free {o : Json} {keys : List String} (h : oddTexts o keys = []) {k s : String} (hk : k ∈ keys) (hs : s ∈ textsOf o k) : oddBlank s = false ∧ oddEnds s = false := by
   unfold oddTexts at h

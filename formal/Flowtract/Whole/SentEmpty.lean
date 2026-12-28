@@ -4,7 +4,10 @@ import Flowtract.GoogleSql.Tree.Sem
 # Flowtract.Whole.SentEmpty — making the empty table that shows the columns
 
 Before an update that compares the columns, Dataform runs `CREATE OR REPLACE TABLE … AS (SELECT * FROM (q) AS insertions LIMIT 0)` with the query `q` of the update (`Cli.probing`). `emptied_fails`: the query of this statement fails only where `q` can fail in the same surroundings, with the same error.
-So a proof that the update never fails covers it. `emptied_rows`: it gives no row, so nothing is stored that BigQuery could refuse to store.
+`emptied_rows`: it gives no row, so nothing is stored that BigQuery could refuse to store.
+
+**Open**: the tool evaluates `q` in two statements, at two moments. That the goals of the update exclude an error of `q` in the later statement does not yet say it of the earlier one: a function of the time, a function whose value is new at every evaluation, or an external contract can answer
+differently there. `emptied_fails` speaks of one meaning of the functions and one state of the tables. To close it, the goal of normal execution has to hold for the empty statement at its own moment.
 
 **Trusted**: that the analyzer answers the text by `emptied` or by the same tree without the empty projection.
 -/

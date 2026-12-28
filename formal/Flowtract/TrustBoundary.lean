@@ -528,7 +528,10 @@ External obligations (not established by Lean):
   - what the Dataform CLI 3.2.1 sends (`Whole.Cli`, docs/sent-dataform.md) is a reading of its source. Where the dataset of
     the target was missing when the run began, the tool sends the first job that writes there as `create schema if not exists ...; begin ... end;`, and, where that job fails,
     the next one that waited for it in the same way; Flowtract writes no such block. Trusted is that BigQuery takes this text to mean the statement that makes the dataset and then the script in a block, and
-    that making a dataset changes no table; what such a job does is `Whole.wrapped_ends` and `Whole.wrapped_can`;
+    that making a dataset changes no table; what such a job does is `Whole.wrapped_ends` and `Whole.wrapped_can`. For a job that makes a view or drops an object of the other kind, whose model has no block, it is trusted
+    that a block without DECLARE and without EXCEPTION acts as its statements in their order (`Whole.dataset_first`);
+  - before an update that compares the columns, the Dataform CLI makes an empty table by `select * from (q) as insertions limit 0`, with the update query `q`. Trusted is that the analyzer would answer this text by the tree `Whole.emptied` (`Whole.emptied_fails`, `Whole.emptied_rows`); Flowtract does not ask it.
+    Open, not trusted: that `q` has no error at the moment of this statement, too;
   - how the Dataform CLI joins the texts of a job (`Whole.Cli.joined`, `joined_same`, `script_of`): it writes a `;` behind the last word of a text, before the comments that follow. Trusted is that the tool, which looks for
     quotations and comments in its own way (`stripCommentsAndQuotedContent`), sees the end of the last word where the words of Flowtract see it (`GoogleSql.Lex.lex`). The reader refuses a text of the author whose quotation or comment is not closed;
   - the words of the Dataform CLI and those that Flowtract writes in their place (`Whole.Cli.spellings`; the theorems `creation_agrees` and `update_agrees` say that nothing else differs).
@@ -1549,7 +1552,8 @@ formal model. What it rests on and does not establish:
 
 ## The run of a pipeline, from the artifact to the tables (`Flowtract.Whole`)
 
-`Whole.one_table_verified` connects an established verification with what is in the warehouse after a run, for a Dataform table that one query makes anew from external inputs. For every other pipeline no such theorem exists yet, and what stands above is trusted without a connection.
+`Whole.one_table_verified` connects an established verification with what is in the warehouse after a run, for a Dataform table that one query makes anew from external inputs. For a logical view of Dataform the run and the reading are covered (`Whole.one_view`), and that BigQuery takes the query behind
+`create or replace view` as the one behind `create or replace table` is trusted (`Whole.Cli.ViewHeard`); the way from the goals to it is open. For every other pipeline no such theorem exists yet, and what stands above is trusted without a connection.
 What it supposes of the outside is written as definitions, so that it can be read and judged:
 
 * `Whole.Sent`: which texts the tool sends for an entry of the artifact. Not covered: the first job that writes to a dataset that does not exist, which the tool wraps in a block that creates the dataset.

@@ -436,6 +436,8 @@ import Flowtract.Whole.Joined
 import Flowtract.Whole.Shut
 import Flowtract.Whole.SentJoined
 import Flowtract.Whole.SentNode
+import Flowtract.Whole.OneView
+import Flowtract.Whole.SentSends
 import Flowtract.Whole.SentEmpty
 import Flowtract.Whole.SentScript
 import Flowtract.Whole.SentDbt
