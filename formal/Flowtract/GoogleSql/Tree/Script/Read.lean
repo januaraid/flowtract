@@ -1269,7 +1269,7 @@ def createEmpty (e : Rule Msg Expr) (s : Rule Msg Scan) : Rule Msg RawTable :=
 
 /-- The answer for a CREATE FUNCTION. The signature and the body stay as they are. -/
 abbrev RawFunction := (Option Unit × List String × String × String) × Option Bool × Ty × List String × Kept × Option Unit × String × Option String ×
-  Option Kept × List RawOption × Option Unit × Option Unit × Option Unit
+  Option Kept × List RawOption × Option Unit × Option String × Option Unit
 
 def functionRule : Rule Msg RawFunction :=
   message "ResolvedCreateFunctionStmtProto"
@@ -1279,7 +1279,7 @@ def functionRule : Rule Msg RawFunction :=
       fMsg _ "return_type" ty ** fTexts _ "argument_name_list" ** fMsg _ "signature" keepAll ** fIdle _ "is_aggregate" (.bool false) **
       fStr _ "language" ** (fOpt _ "code").andThen (Rule.opt (vStr "ResolvedCreateFunctionStmtProto" "code")) **
       fMsg? _ "function_expression" keepAll ** fMsgs _ "option_list" optionRule ** fIdle _ "sql_security" (.enum "SQL_SECURITY_UNSPECIFIED") **
-      fIdle _ "determinism_level" (.enum "DETERMINISM_UNSPECIFIED") ** fIdle _ "is_remote" (.bool false))
+      (fOpt _ "determinism_level").andThen (Rule.opt (vEnum "ResolvedCreateFunctionStmtProto" "determinism_level")) ** fIdle _ "is_remote" (.bool false))
 
 /-- 意味: 解析器の答えを、そのまま写した文。文の意味に使わない項目も残す。 -/
 inductive RawStmt where
@@ -2318,16 +2318,80 @@ def codeBody (call : String × Int) (names : List String) (types : List Ty) (r :
   let ts := types.map ty.write
   callMsg call.1 ts ((names.zip ts).map fun p => argumentRead p.1 p.2) (ty.write r) false call.2
 
+/-- 意味: `library` に書いた値の、ファイルの場所。文字列か、文字列の配列で書かれていなければ「なし」。 -/
+def places? (m : Msg) : Option (List String) := do
+  let v ← oneMsg (← oneMsg (← oneMsg m "resolved_literal_node") "value") "value"
+  match v.get? "string_value", oneMsg v "array_value" with
+  | some [.str s], none => some [s]
+  | none, some a => ((a.get? "element").getD []).mapM fun
+    | .msg e => match e.get? "string_value" with
+      | some [.str s] => some s
+      | _ => none
+    | _ => none
+  | _, _ => none
+
+/-- 意味: JavaScript の関数が読み込むファイルの場所。書かれた順。`library` と `description` のほかの項目があれば「なし」。 -/
+def libraries? (options : List RawOption) : Option (List String) :=
+  match options.filter fun o => o.2.1 != "description" with
+  | [] => some []
+  | [(_, "library", v, _)] => places? v.msg
+  | _ => none
+
+/-- 意味: 読み込むファイルが `places`、コードが `code` の関数の、契約の目印。ファイルごとに 1 行 `library 場所` を書き、その後にコードをそのまま続ける。ファイルが無ければ、コードそのもの。 -/
+def codeKey (places : List String) (code : List Char) : List Char :=
+  places.flatMap (fun p => "library ".toList ++ p.toList ++ ['\n']) ++ code
+
+/-- 意味: 目印から、ファイルとコードが 1 通りに分かること。場所に改行が無く、コードが `library ` で始まらない。 -/
+def Keyed (places : List String) (code : List Char) : Prop :=
+  (∀ p ∈ places, '\n' ∉ p.toList) ∧ ¬"library ".toList <+: code
+
+instance (places : List String) (code : List Char) : Decidable (Keyed places code) := by unfold Keyed; infer_instance
+
+/-- **A contract about one code with its files is never used for another.**
+
+題名: 読み込むファイルかコードが違えば、契約の目印も違う
+
+変数:
+* `ps`、`qs` — 2 つの関数が読み込むファイルの場所
+* `c`、`d` — 2 つの関数のコード -/
+theorem codeKey_inj : ∀ {ps qs : List String} {c d : List Char}, Keyed ps c → Keyed qs d → codeKey ps c = codeKey qs d → ps = qs ∧ c = d
+  | [], [], _, _, _, _, h => ⟨rfl, h⟩
+  | [], q :: qs, c, d, hc, _, h => absurd ⟨q.toList ++ ['\n'] ++ codeKey qs d, by rw [show c = _ from h]; simp [codeKey]⟩ hc.2
+  | p :: ps, [], c, d, _, hd, h => absurd ⟨p.toList ++ ['\n'] ++ codeKey ps c, by rw [show d = _ from h.symm]; simp [codeKey]⟩ hd.2
+  | p :: ps, q :: qs, c, d, hc, hd, h => by
+    have e : p.toList ++ '\n' :: codeKey ps c = q.toList ++ '\n' :: codeKey qs d := by
+      refine List.append_cancel_left (as := "library ".toList) ?_
+      simpa [codeKey] using h
+    have first : ∀ {a b x y : List Char}, '\n' ∉ a → '\n' ∉ b → a ++ '\n' :: x = b ++ '\n' :: y → a = b ∧ x = y := by
+      intro a
+      induction a with
+      | nil => intro b x y _ hb h; cases b with
+        | nil => exact ⟨rfl, (List.cons.inj h).2⟩
+        | cons z b => exact absurd ((List.cons.inj h).1 ▸ List.mem_cons_self) hb
+      | cons w a ih => intro b x y ha hb h; cases b with
+        | nil => exact absurd ((List.cons.inj h).1 ▸ List.mem_cons_self) ha
+        | cons z b =>
+          obtain ⟨h1, h2⟩ := List.cons.inj h
+          obtain ⟨h3, h4⟩ := ih (fun h => ha (.tail _ h)) (fun h => hb (.tail _ h)) h2
+          exact ⟨by rw [h1, h3], h4⟩
+    obtain ⟨h1, h2⟩ := first (hc.1 p (.head _)) (hd.1 q (.head _)) e
+    obtain ⟨h3, h4⟩ := codeKey_inj ⟨fun p h => hc.1 p (.tail _ h), hc.2⟩ ⟨fun p h => hd.1 p (.tail _ h), hd.2⟩ h2
+    exact ⟨by rw [String.toList_inj.1 h1, h3], h4⟩
+
+/-- 意味: JavaScript の一時的な関数の、契約の目印。読めない項目があるか、目印からファイルとコードが 1 通りに分からなければ「なし」。 -/
+def codeKey? (options : List RawOption) (code : String) : Option String :=
+  (libraries? options).bind fun ps => if Keyed ps code.toList then some (String.ofList (codeKey ps code.toList)) else none
+
 /-- **A temporary function in JavaScript with a contract is read as a function whose body calls what the contract is about.** So everything that holds for the body of a function in SQL
 (how often an argument is computed, which columns it reads) holds here, too, and the contract says what the call returns and when it fails.
 
-意味: スクリプトの文。JavaScript の一時的な関数を作る文で、その名前と本体と型についての契約があれば、本体を、契約の相手をすべての引数で呼び出す式に置き換える。ほかの文は、そのまま返す。 -/
+意味: スクリプトの文。JavaScript の一時的な関数を作る文で、その名前、本体、読み込むファイル、型についての契約があれば、本体を、契約の相手をすべての引数で呼び出す式に置き換える。ほかの文は、そのまま返す。 -/
 def RawStmt.coded (env : Env) (node : String) : RawStmt → RawStmt
   | .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest) =>
-    match (if isJavaScript language && scope == "CREATE_TEMP" then code else none), parameterTypes? signature.msg with
+    match (if isJavaScript language && scope == "CREATE_TEMP" then code.bind (codeKey? rest.1) else none), parameterTypes? signature.msg with
     | some c, some ts =>
       match env.codes node (pathName path) c ts type with
-      | some call => .function ((u, path, scope, mode), explicit, type, names, signature, v, "SQL", code, some ⟨codeBody call names ts type⟩, rest)
+      | some call => .function ((u, path, scope, mode), explicit, type, names, signature, v, "SQL", code, some ⟨codeBody call names ts type⟩, [], rest.2.1, none, rest.2.2.2)
       | none => .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest)
     | _, _ => .function ((u, path, scope, mode), explicit, type, names, signature, v, language, code, body, rest)
   | st => st
@@ -2365,8 +2429,11 @@ external contract, the contract is used and the body is not read (`Script.Item.r
 
 意味: CREATE FUNCTION の文。関数を、後の文から見えるようにする。文は何も書かない。 -/
 def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) := do
-  let ((_, path, scope, mode), stated, type, names, signature, _, language, code, body, options, _) := f
+  let ((_, path, scope, mode), stated, type, names, signature, _, language, code, body, options, _, determinism, _) := f
   let name := pathName path
+  -- BigQuery has DETERMINISTIC for functions in JavaScript only; it promises nothing here, a contract does
+  if language = "SQL" && determinism.any (· != "DETERMINISM_UNSPECIFIED") then
+    notCovered "CREATE FUNCTION" ("DETERMINISTIC or NOT DETERMINISTIC of the function " ++ name ++ " in SQL") "the function without these words"
   if language = "SQL" && code.isNone then notCovered "CREATE FUNCTION" ("the function " ++ name ++ " without the text of its body in the analyzer's answer") "an SQL function with its body"
   if language = "SQL" && code.any readsSystem then
     notCovered "CREATE FUNCTION" ("a system variable (@@…) in the body of " ++ name ++ "; BigQuery does not allow it either") "the value as an argument of the function"
@@ -2399,6 +2466,8 @@ def Scope.functionOf (s : Scope) (f : RawFunction) : V (List Command × Scope) :
   if let (true, some why) := (lasting, opaqueFunction? language names code signature.msg body) then
     return ([], { s with functions := name :: s.functions, funs := s.funs.filter (fun g => !sameName g.name name),
                          notes := s.notes ++ ["CREATE FUNCTION on " ++ name ++ " defines a function whose body Flowtract does not read (" ++ why.1 ++ "), not rows or columns. Confirm outside that the statement succeeds."] })
+  if isJavaScript language && (code.bind (codeKey? options)).isNone then
+    notCovered "CREATE TEMP FUNCTION" ("the options of the function " ++ name ++ ", or its code, in this form") "OPTIONS with library, as a constant text or array of texts, and description only, and a code that does not begin with the word library"
   if isJavaScript language then refuse (.external "temporary JavaScript function" (tempCallee s.target name "").fn)
   if language ≠ "SQL" then
     notCovered "CREATE FUNCTION" ("a temporary function in the language " ++ language) "SQL, or JavaScript with an external contract; what other code does can be declared for a function project.dataset.name only"
@@ -3011,7 +3080,7 @@ theorem coded_create {env : Env} {node : String} {st : RawStmt} {c : RawTable} (
 /-- 意味: 読み取りの結果が、受け付けられないこと。 -/
 def Refused (m : V (List Command × Scope)) : Prop := ∀ y, m ≠ .ok y
 
-/-- 題名: JavaScript の一時的な関数を作る文が受け付けられるのは、その名前と本体と型についての契約があるときだけである
+/-- 題名: JavaScript の一時的な関数を作る文が受け付けられるのは、その名前、本体、読み込むファイル、型についての契約があるときだけである
 
 **Without a contract the statement is refused**, so no call of such a function gets a meaning that nobody stated.
 
@@ -3023,7 +3092,7 @@ def Refused (m : V (List Command × Scope)) : Prop := ∀ y, m ≠ .ok y
 * `x` — 実行する文と、次の文の前に見えるもの -/
 theorem coded_accepted {env : Env} {s : Scope} {node : String} {f g : RawFunction} {x : List Command × Scope} (hg : (RawStmt.function f).coded env node = .function g)
     (hj : isJavaScript f.2.2.2.2.2.2.1 = true) (ht : f.1.2.2.1 = "CREATE_TEMP") (h : s.functionOf g = .ok x) :
-    ∃ c ts call, f.2.2.2.2.2.2.2.1 = some c ∧ parameterTypes? f.2.2.2.2.1.msg = some ts ∧ env.codes node (pathName f.1.2.1) c ts f.2.2.1 = some call := by
+    ∃ c ts call, f.2.2.2.2.2.2.2.1.bind (codeKey? f.2.2.2.2.2.2.2.2.2.1) = some c ∧ parameterTypes? f.2.2.2.2.1.msg = some ts ∧ env.codes node (pathName f.1.2.1) c ts f.2.2.1 = some call := by
   obtain ⟨⟨u, path, scope, mode⟩, explicit, type, names, signature, v, language, code, body, rest⟩ := f
   dsimp only at hj ht ⊢
   subst ht

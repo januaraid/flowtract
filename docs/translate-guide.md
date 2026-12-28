@@ -425,7 +425,10 @@ def clean : GoogleSql.Core.Contract where
 - 作成と増分更新でコードが違うなど、同じ関数に違うコードがあるときは、コードごとに契約を書く。`variant` で見分ける。
 - `form` の型は、関数が宣言する引数と結果の型にそろえる。
 - 同じ引数に同じ結果を返すこと、NULL にならないこと、失敗しないことは、書かなければ使えない。
-- `DETERMINISTIC`・`NOT DETERMINISTIC`、`OPTIONS (library = …)` を書いた関数と、JavaScript のほかの言語の一時的な関数は断る。
+- `OPTIONS (library = …)` でファイルを読み込む関数では、`variant` の初めに、ファイルごとに 1 行 `library gs://…` を、書いた順に置き、その後にコードを続ける。
+  例: `variant := "library gs://my-bucket/a.js\nlibrary gs://my-bucket/b.js\n return f(x); "`。ファイルの内容が変わらないことは、外部で確認する前提になる。
+- `DETERMINISTIC` と `NOT DETERMINISTIC` は書いてよい。そこからは何も約束しない。同じ引数に同じ結果を返すことは、契約の `same` に書く。
+- `library` と `description` のほかの `OPTIONS` を書いた関数と、JavaScript のほかの言語の一時的な関数は断る。
 
 型を書いた引数に渡す定数のうち、BigQuery が受け付けないのに、解析器が受け付けて、変換が渡るものがある。`ARRAY<DATE>` への `['2020-01-01']`、`ARRAY<FLOAT64>` への `[1, 2]`、`BYTES` への `'ab'` である（BigQuery では `No matching signature` のエラーになった）。BigQuery では動かない SQL なので、コンパイル結果が BigQuery で受け付けられるという前提が、これを引き受ける。
 

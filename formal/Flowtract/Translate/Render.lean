@@ -419,6 +419,14 @@ def constantsAsk (constants : String) : Ask :=
   { en := "The contract fixes the types of the constant arguments, and a value only where one is written after the type: [" ++ constants ++ "]. What it says has to hold for all the values that the SQL gives where no value is written: with another value, the function can return other rows, columns or types."
     ja := "契約が決めているのは、定数の引数の型と、型の後に書いてある値だけである：[" ++ constants ++ "]。値を書いていない引数については、契約が述べることは、SQL が書いた値について成り立たなければならない。値が違えば、関数の返す行、列、型は違いうる。" }
 
+/-- 意味: ファイルを読み込む JavaScript の関数の契約について、加えて確認すること。 -/
+def libraryAsk : Ask :=
+  { en := "The function loads files (OPTIONS (library = …)), of which only the addresses are known. In every run each address holds the file the contract was written for: whoever can write there can change what the function does, and neither the SQL nor the contract changes then."
+    ja := "この関数はファイルを読み込む（OPTIONS (library = …)）。分かっているのは、その場所だけである。どの実行でも、それぞれの場所に、契約を書いたときと同じ内容のファイルがある。そこに書き込める人は、関数のすることを変えられ、そのとき SQL も契約も変わらない。" }
+
+/-- 意味: 契約の相手が、ファイルを読み込む JavaScript の一時的な関数であること。 -/
+def ContractDecl.loads (c : ContractDecl) : Bool := isTempFunction c.callee.fn && "library ".toList.isPrefixOf c.callee.variant.toList
+
 /-- 意味: 契約の書く名前に、プロジェクトの無いものがあるとき、加えて確認すること。 -/
 def projectAsk : Ask :=
   { en := "The contract writes a name without a project. It is about the function, model or procedure of that name in the project that runs the statements, which no artifact states. Confirm which one that is, or write the name with its project in the contract and in the SQL."
@@ -436,10 +444,10 @@ def contractAsks (constant : String) (reader : Option String) (c : ContractDecl)
       (match c.form, c.placement with | .rowwise .., p => [rowwiseAsk p] | _, _ => []) ++
       (if c.form.whole?.isSome && c.effect.isNone then [resultColumnsAsk] else []) ++
       (if c.form.output.any (·.hasText) then [collationAsk] else []) ++
-      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.shortNamed then [projectAsk] else []) ++
+      (match c.same with | some s => [sameAsk (s.scope != .statement) (s.columns.map c.columnNames)] | none => if c.effect.isNone then [onceAsk] else []) ++ (if c.shortNamed then [projectAsk] else []) ++ (if c.loads then [libraryAsk] else []) ++
       if reader.isNone then [] else [readingAsk (c.same.any (·.scope == .run))])
 
-/-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを述べる
+/-- 題名: 契約についての前提は、式の中で呼ぶ関数なら宣言した引数の型を、定数の引数があれば契約が決めている型と値を、結果に文字列があれば照合順序が無いことを、表関数で効果を述べないものなら、結果の列が契約の挙げたものだけであることを、同じ結果を約束していればその約束が求めることを、約束も効果も無ければ 1 つの行の値の扱いを、ファイルを読み込む関数なら、その内容が変わらないことを述べる
 
 変数:
 * `h` — 契約の一覧の定数。例: Shop.contracts
@@ -455,8 +463,9 @@ theorem contractAsks_told (h : String) (r : Option String) (c : ContractDecl) :
     (∀ s, c.same = some s → sameAsk (s.scope != .statement) (s.columns.map c.columnNames) ∈ contractAsks h r c) ∧
     (c.same = none → c.effect = none → onceAsk ∈ contractAsks h r c) ∧
     (∀ i o, c.form = .rowwise i o → rowwiseAsk c.placement ∈ contractAsks h r c) ∧
-    (c.consts ≠ [] → constantsAsk c.constantTexts ∈ contractAsks h r c) := by
-  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_⟩
+    (c.consts ≠ [] → constantsAsk c.constantTexts ∈ contractAsks h r c) ∧
+    (c.loads = true → libraryAsk ∈ contractAsks h r c) := by
+  refine ⟨fun ht => ?_, fun hc => ?_, fun hw he => ?_, fun s hs => ?_, fun hs he => ?_, fun i o hf => ?_, fun hc => ?_, fun hl => by simp [contractAsks, hl]⟩
   · simp [contractAsks, ht]
   · have hc := List.any_eq_true.2 hc
     simp [contractAsks, hc]
