@@ -23,9 +23,9 @@ theorem Same.said {q q' : GoogleSql.Tree.Stmt} (h : Same q q') {cs : List Output
   simp only [List.map_map, List.mapM_map, Function.comp_def] at h1 h2
   exact ⟨h1.symm.trans hc.1, h2.symm.trans hc.2⟩
 
-/-- 意味: 実行の中で、どれかのノードの送る文が、テーブル `T` を問い合わせ `q` から作り直すこと。テーブルの列は、`q` の出力の列になる。 -/
+/-- 意味: 実行の中で、どれかのノードの送る文が、テーブルかビュー `T` を問い合わせ `q` から作り直すこと。`T` の列は、`q` の出力の列になる。 -/
 def Setup.Creates (S : Setup U) (T : String) (q : GoogleSql.Tree.Stmt) : Prop :=
-  ∃ n ∈ S.nodes, ∃ js, n.sends S.look = some js ∧ .code (.tables [.create T .replace false q]) ∈ js.flatten
+  ∃ n ∈ S.nodes, ∃ js, n.sends S.look = some js ∧ (.code (.tables [.create T .replace false q]) ∈ js.flatten ∨ .view T q ∈ js.flatten)
 
 /-- **If the verification is established, every run ends and leaves a table that meets every formalized requirement.**
 
@@ -36,7 +36,10 @@ The classes of the hypotheses:
 * facts of the Lean kernel, stated with the verification: `hshape`, `hf`
 * trust in outside products: `hsent` (what the official tool sends), `hspoken` (the official analyzer reads as BigQuery does), `hl` (the surroundings of a run)
 * premises the report prints, to be confirmed outside: `hh`, `hm`. `hh` lets anything happen in a run in which something departed that a printed sentence rules out
-* what the names and the stated assumptions of the author stand for: `hn`, `ha`
+* what the names and the stated assumptions of the author stand for: `hn`, `hu`, `ha`. In this pipeline one statement stands, so no reading has a name of its own and no name speaks of the state before the run
+* when the reader looks: `hbehind`, after the run
+
+The conclusion has the form that the general claim needs: a reader finds something, and whatever is found is a table that meets the requirements. Of a view with a function without a fixed value two readers can find different rows. Here the target is a table, and `one_verified` says that there is one content only.
 
 Not among them: that the statement succeeds, that a row has a property, that the table is there, or that some result exists. The first run, a run over a table or a view of an earlier run and a full refresh are all runs in this sense.
 
@@ -55,11 +58,11 @@ theorem one_table_verified {i : Input} {L : Verify.Project} {r : Report} {c : Ca
     (hq : ∀ rep, si.reading.report = some rep → ∀ raw ∈ rep.reading.extraction.content.nodes, raw.name = i.translation.target → Translate.queryOnly raw = true)
     (hsent : Sent si speech i.translation.target S.nodes) (hspoken : Spoken si cs speech) (hl : Lawful cs S.look S.nodes S.site S.nature)
     (hh : Happens S.site S.look S.nodes (said (printedPremises i r)) S.nature S.record)
-    (hm : ∀ p ∈ printedPremises i r, S.Means i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread))
-    (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds (S.moment i.translation.target) S.tables.kept) :
+    (hm : ∀ p ∈ printedPremises i r, S.Means i L.contracts c p) (hn : S.Names (i.translation.inputs ++ i.unread) [] []) (hu : S.Timed) (hbehind : S.Behind)
+    (ha : ∀ a ∈ i.stated, ∀ d : AssumptionDef, L.assume a = some d.toPremise → @d.holds S.moment S.tables.kept) :
     S.record.Ended i.translation.target ∧ ∃ q, S.Creates i.translation.target q ∧
-      ∀ u, S.record.Over u → ∀ h, (∀ x, S.record.Last S.site.start u x (h x)) → ∃ t, (∀ out, S.site.Finds h u i.translation.target out ↔ out = .ok (t.map GoogleSql.Tree.store)) ∧
-        ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧ q.Columns rd.columns ∧ @rd.post (S.moment i.translation.target) S.tables.kept t := by
+      (∃ out, S.site.Finds S.house S.read i.translation.target out) ∧ ∀ out, S.site.Finds S.house S.read i.translation.target out → ∃ t, out = .ok (t.map GoogleSql.Tree.store) ∧
+        ∀ p ∈ i.spec.propositions, p.kind = .post → ∃ rd, L.req p.statement = some rd ∧ q.Columns rd.columns ∧ @rd.post S.moment S.tables.kept t := by
   obtain ⟨j, hc, t, ht, sql, hp, -, hnodes⟩ := hsent
   obtain ⟨ds, cs', ts, q, h1, h2, h3, h4, h5, -, h6, h7⟩ := answered_one hstep hc ht hp hone hv hx hq
   cases Except.ok.inj (hcs.symm.trans h2)
@@ -71,10 +74,8 @@ theorem one_table_verified {i : Input} {L : Verify.Project} {r : Report} {c : Ca
     unfold making; cases decide (S.look.object i.translation.target = .view) <;> rfl⟩
   obtain ⟨hrun, hfail⟩ := ordinary hstep hm (fun n hn' => by rw [hnodes] at hn'; cases List.mem_singleton.1 hn'; exact ⟨_, hs, honce, hreb⟩) hh
   rw [hnodes] at hl hrun
-  obtain ⟨g1, g2⟩ := one_verified (n := Dataform.node speech i.translation.target sql) hstep hcs hshape hf h0 h5 rfl h6 h7 hp.lasts he hs hl hfail hrun hm hn ha
-  refine ⟨g1, q', ⟨_, hnodes ▸ List.mem_singleton.2 rfl, _, hs, hin⟩, fun u hu h hh' => ?_⟩
-  obtain ⟨t, g3, g4⟩ := g2 u hu h hh'
-  refine ⟨t, g3, fun p hp hk => ?_⟩
+  obtain ⟨g1, t, g3, g4⟩ := one_verified (n := Dataform.node speech i.translation.target sql) hstep hcs hshape hf h0 h5 rfl h6 h7 hp.lasts rfl he hs hnodes hu hbehind hl hfail hrun hm hn ha
+  refine ⟨g1, q', ⟨_, hnodes ▸ List.mem_singleton.2 rfl, _, hs, .inl hin⟩, ⟨_, (g3 _).2 rfl⟩, fun out hout => ⟨t, (g3 out).1 hout, fun p hp hk => ?_⟩⟩
   obtain ⟨rd, g5, g6, g7⟩ := g4 p hp hk
   exact ⟨rd, g5, he.said g6, g7⟩
 

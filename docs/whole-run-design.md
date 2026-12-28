@@ -20,8 +20,10 @@ State of 2026-12-29, branch d20-sound. The definitions and the theorem are in `f
 instead of an end state, names and premises defined for a stopped run too, no outcome that disappears.
 
 **Proved to the end: one Dataform table that one query makes anew from external inputs** (`one_table_verified`, Whole/Slice.lean; axioms `propext`, `Classical.choice`, `Quot.sound`). In words: if `verify` ends with 0, then in every run that satisfies the printed premises, the node
-ends (no error, no place without a meaning, no endless run), and whoever reads the target afterwards finds exactly one content, which satisfies every formalized postcondition and has the columns of the specification. Not covered: more than one node, incremental tables, statements
-around the query, dbt, views as the target.
+ends (no error, no place without a meaning, no endless run), whoever reads the target afterwards finds something, and whatever is found is a table that satisfies every formalized postcondition and has the columns of the specification. (For a table there is one content only, `one_verified`; for a view whose
+functions have no fixed value two readers can differ, and the claim is written so that it can be extended to it.) Not covered: more than one node, incremental tables, statements around the query, dbt, views as the target.
+
+**`verify` ends with 0 for pipelines outside this range as well, and this theorem says nothing about them.** There the guarantee rests, as before, on the theorems of chapter 2 and on the stated trust between them.
 
 Hypotheses and their classes:
 
@@ -31,7 +33,8 @@ Hypotheses and their classes:
 | facts of the Lean kernel | `hshape`, `hf` |
 | trust in outside products | `hsent` (`Sent`: what Dataform sends for the entry of the artifact), `hspoken` (`Spoken`: the analyzer reads a text as BigQuery does), `hl` (`Lawful`: the surroundings) |
 | premises the report prints | `hm` (every printed premise holds in the sense of `Setup.Means`), `hh` (`Happens`) |
-| the author's names and stated assumptions | `hn` (`Setup.Names`), `ha` |
+| the author's names and stated assumptions | `hn` (`Setup.Names`), `hu` (`Setup.Timed`: whose moment a name of the model has), `ha` |
+| the reader afterwards | `hbehind` (`Setup.Behind`: when it reads, and what stands then) |
 
 Definitions, each with a sentence for a person in the file:
 
@@ -40,7 +43,10 @@ Definitions, each with a sentence for a person in the file:
 - `Nature`, `Lawful` (Lawful.lean): everything trusted about the surroundings, table below.
 - `Departure`, `Happens`: what an ordinary run does not do. If one happened, the record may be anything. Only a printed premise excludes it.
 - `Setup.Means` (Means.lean): what a printed premise says of a run, by the kind of the premise, without a default case. None says that a statement succeeds.
-- `Setup.Names`: which content the author's table names mean. The same name with two contents during a run: every choice is meant.
+- `Course.stood` records which statement (job, act, place in the script with the round of a loop) stood at which number. `Code.Walk` (GoogleSql/Tree/Script/ReferenceStood.lean) is the script semantics with this record; `walk_run` proves that it permits the same ends. Premises, names and the
+  clock are said of these moments only (`Setup.Stands`), and of the reader's moment where the target is a view.
+- `Setup.Names`: which content the author's table names mean: a plain name, a reading with a name of its own, a table before its update. The same name with two contents during a run: every choice is meant. A reading that did not happen says nothing.
+- `Setup.world`, `Setup.moment`: per name of the model the clock and answers of its own statement (`Setup.speak`). Open: for a node with several statements, which of them (the names of the versions have to be tied to places).
 - `Sent`, `Spoken` (Sent.lean): from the JSON of the artifact to texts, from texts to acts. `Spoken` uses `Translate.Answers`, `Translate.treeDecls` and `Tree.read`, which are product definitions; that the reading loses nothing is `Tree.read_determines`.
 
 Other results:
@@ -60,6 +66,7 @@ Other results:
 | `content` | a statement sees exactly the rows of a table whose content is settled at that moment, in no order | documents on reading tables |
 | `work` | no table is called `$recursive` | names of tables contain the dataset |
 | `placed` | `start` speaks of the names of the nodes only | a convention, no trust |
+| `fades` | rows go by their age only in tables of nodes that declare an expiration | the departure `aged` covers every other loss |
 | `looked` | what the tool saw before the run was there | behaviour of the tool |
 
 ### What an ordinary run leaves out, and the sentence that says so
@@ -75,7 +82,7 @@ order of the run), a failure from outside the model (rights, quota, infrastructu
 3. An input whose content changes while one statement reads it (an external table over files) is excluded by the premise on the input schema (`Setup.Kept`).
 4. The premise on sizes is the one place where a premise names the model of Flowtract. The work on sizes is on a branch of its own.
 5. For nodes that do not rebuild their table, that the sentences on retry, the scratch table and hidden rows are printed when needed is not connected (`ordinary` covers rebuilding nodes only).
-6. `Setup.world` and `Setup.Names` are complete for one node only. No act for materialized views; no FOR SYSTEM_TIME AS OF; state read by a transaction.
+6. Several statements in one node: see `Setup.speak`. No act for materialized views; no FOR SYSTEM_TIME AS OF; state read by a transaction.
 7. `Sent` covers plain Dataform tables that read declared inputs. The creation of a missing dataset is not written; texts agree up to white space.
 8. Sharpness (a violating pipeline has a run in which the conclusion fails) was not tried.
 

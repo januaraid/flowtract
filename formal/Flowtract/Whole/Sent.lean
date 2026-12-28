@@ -69,8 +69,8 @@ def Dataform.texts (T sql : String) (object : Object) : List String :=
 /-- 意味: 文 `ts` を 1 つのジョブとして送ったときの働き。どれかの文の意味が無ければ「なし」。 -/
 def Speech.job (speech : Speech) (ts : List String) : Option (List Act) := (ts.mapM speech).map List.flatten
 
-/-- 意味: 通常のテーブル `T` を作るノード。待つノードは無い。 -/
-def Dataform.node (speech : Speech) (T sql : String) : Node := ⟨T, [], fun look => (speech.job (texts T sql (look.object T))).map ([·])⟩
+/-- 意味: 通常のテーブル `T` を作るノード。待つノードは無い。設定が無いので、期限の宣言も無い。 -/
+def Dataform.node (speech : Speech) (T sql : String) : Node := ⟨T, [], false, fun look => (speech.job (texts T sql (look.object T))).map ([·])⟩
 
 /-- **What the tool runs for the final table `T`.**
 

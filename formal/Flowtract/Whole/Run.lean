@@ -1,4 +1,4 @@
-import Flowtract.GoogleSql.Tree.Script.ReferenceRun
+import Flowtract.GoogleSql.Tree.Script.ReferenceStood
 
 /-!
 # Flowtract.Whole.Run — one run of the nodes a tool runs, as it is
@@ -8,7 +8,8 @@ The meaning of one script is `Tree.Reference.Code`. Nothing here knows how Flowt
 
 **The rule of this file** is that of `Reference`: a run that can happen must be permitted. Where it is not said what happens, every behaviour in question is permitted.
 
-* A run is a **record** (`Record`): for every node that began, when it began, at which moment each of its statements stood, what it found, and how it ended. Names, premises and assumptions speak about this record, also when a node stopped.
+* A run is a **record** (`Record`): for every node that began, when it began, which of its statements stood at which moment (`Course.stood`), what they found, and how it ended. Names, premises and assumptions speak about this record, also when a node stopped. They
+  speak of a moment only if a statement stood there.
 * A name has **three states** (`Store`): the run did not touch it and no node has it (its content is that of the surroundings, `Site.outer`), it is absent, it holds something. So a table that is dropped does not come back.
 * **What a node finds** (`Shown`) is what the last node that ended before left, or what stood there at the start. A node that is under way at that moment and sends several statements may have left anything in the names it writes; one that
   sends a single statement has left nothing yet.
@@ -22,7 +23,7 @@ namespace Flowtract.Whole
 
 open GoogleSql.Core (Value Err Table)
 open GoogleSql.Tree (Stmt Meaning Tables State store Command FunDef)
-open GoogleSql.Tree.Reference (Code World Outcome Memory Procedure)
+open GoogleSql.Tree.Reference (Code World Outcome Memory Procedure Place Trail Thinned)
 
 /-! ## What stands in the warehouse -/
 
@@ -85,10 +86,12 @@ structure Look where
   columns : String → List String
   asked : Bool
 
-/-- 意味: ツールが実行するノード。`after` は、先に終わっているべきノード。`sends` は、ツールの見たものごとの、送るジョブ。`none` は、送る文字列の意味を言えないジョブがあること。 -/
+/-- 意味: ツールが実行するノード。`after` は、先に終わっているべきノード。`sends` は、ツールの見たものごとの、送るジョブ。`none` は、送る文字列の意味を言えないジョブがあること。`fades` は、そのテーブルかその行が、期限によって消えると、
+プロジェクトが宣言していること。 -/
 structure Node where
   name : String
   after : List String
+  fades : Bool
   sends : Look → Option (List (List Act))
 
 /-! ## The surroundings of a run -/
@@ -97,14 +100,16 @@ structure Node where
 
 意味: 実行の周り。時刻は、実行の全体で 1 つの並びの番号で表し、番号の大きい時刻は、小さい時刻より早くない。
 
-* `world` — ノードごとの、関数の意味、時間帯の名前、外の処理、文を断るかどうか、計算した文字列の読み方。前からある内容（`there`、`before`）は使わない。2 つのノードは、同じ時刻でも、別々の乱数を得る
+* `world` — ノードごとの、関数の意味、時間帯の名前、外の処理、文を断るかどうか、計算した文字列の読み方。前からある内容（`there`、`before`）と、消えてよい行（`gone`）は使わない。2 つのノードは、同じ時刻でも、別々の乱数を得る
 * `reader` — 実行の後に対象を読む者の、時刻ごとの関数の意味
 * `outer` — どのノードも作らないテーブルの、時刻ごとの内容
+* `gone` — 時刻 `u` に、ノードのテーブル `n` のその行が、期限によって消えていてよいこと
 * `start` — 実行の前の倉庫。ノードの名前については、あるか無いかを、必ず述べる -/
 structure Site where
   world : String → World
   reader : Nat → Meaning
   outer : Nat → Tables
+  gone : Nat → String → List Value → Prop
   start : Store
 
 /-- 意味: 名前 `n` を読んだときの内容。ビューは、いま、いま書いてあるもの `st` の上で評価する。`d` は、ビューがビューを読む深さの上限。無いテーブルを読むと、エラーになる。 -/
@@ -130,6 +135,7 @@ noncomputable def Site.around (s : Site) (k : String) (clock : Nat → Nat) (fin
       else if ∀ i, mine.over (finds i) (.table n) = some none then some false
       else none
     before := fun st M => Sees (s.outer (clock M.moment)) (mine.over (finds M.moment)) st M
+    gone := fun i => s.gone (clock i)
     meaning := fun t i z => { (s.world k).meaning (clock t) (clock i) z with moment := i } }
 
 /-! ## The jobs of a node -/
@@ -198,36 +204,62 @@ def Act.writes (W : World) (known : String → Code → Prop) : Act → String �
   | .code c, n => Writes W known c n
   | .view x _, n | .drop _ x, n => x = n
 
-/-- **The rest of a job, from a state on.** The second of the result is the moment at which it ended; `none`: the job did not end normally, by an error, a place without a meaning, or because it never ends.
+/-- **Which statement of a node.**
 
-意味: ジョブの残りを、書いたもの `w` と状態 `m` から行った結果。残したものと、最後の文の番号。
+意味: ノードの中の文。何番目のジョブの、何番目の働きの、スクリプトの中のどの場所か。番号は 0 から。繰り返しの中の文は、回ごとに違う（`Place`）。 -/
+structure Mark where
+  job : Nat
+  act : Nat
+  place : Place
+
+/-- 意味: 文ごとの、行われた時刻の番号。行われなかった文には、どの番号も無い。 -/
+abbrev Marks := Mark → Nat → Prop
+
+/-- 意味: `j` 番目のジョブの `a` 番目の働きが `l` のとおりに行ったこと。 -/
+def marks (j a : Nat) (l : Trail) : Marks := fun x i => x.job = j ∧ x.act = a ∧ (x.place, i) ∈ l
+
+/-- 意味: 2 つを合わせたもの。 -/
+def Marks.and (A B : Marks) : Marks := fun x i => A x i ∨ B x i
+
+/-- 意味: 何も行わなかったこと。 -/
+def Marks.none : Marks := fun _ _ => False
+
+/-- **The rest of a job, from a state on.** The second of the result is the moment at which it ended; `none`: the job did not end normally, by an error, a place without a meaning, or because it never ends. The last argument is the record of what stood when.
+
+意味: `j` 番目のジョブの、`a` 番目の働きからの残りを、書いたもの `w` と状態 `m` から行った結果。残したものと、最後の文の番号と、いつどの文が行われたか。
 
 * RETURN は、ジョブを普通に終える
-* ビューの上に書く文と、テーブルの名前にビューを作る文は、失敗してもよい（`clash`、`kind`）
-* ビューについての文は、開いたトランザクションの中では、失敗する -/
-inductive Job (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Store) (f : Store) : Store → Memory → List Act → Option (Store × Nat) → Prop
-  | done {w m} : Job s k clock finds f w m [] (some ((written m.settled).over ((routines f m).over w), m.now))
-  | next {w m c cs j m' r} : c.Run (s.around k clock finds w) j m (.on m') → Job s k clock finds f w m' cs r → Job s k clock finds f w m (.code c :: cs) r
-  | returned {w m c cs j m'} : c.Run (s.around k clock finds w) j m (.returned m') → Job s k clock finds f w m (.code c :: cs) (some ((written m'.settled).over ((routines f m').over w), m'.now))
-  | stops {w m c cs j o} : c.Run (s.around k clock finds w) j m o → (∀ m', o ≠ .on m' ∧ o ≠ .returned m') → o ≠ .going → Job s k clock finds f w m (.code c :: cs) none
-  | endless {w m c cs} : c.Forever (s.around k clock finds w) m → Job s k clock finds f w m (.code c :: cs) none
-  | clash {w m c cs n} : Writes (s.around k clock finds w) f.bodies c n → (w.over (finds m.now)).isView n → Job s k clock finds f w m (.code c :: cs) none
-  | view {w m n q cs i r} : m.saved = none → m.now ≤ i →
-      Job s k clock finds f (((written m.tables).over w).put (.table n) (some (.view q))) { m with tables := m.tables.filter fun x => !lasting x.1, now := i } cs r →
-      Job s k clock finds f w m (.view n q :: cs) r
-  | kind {w m n q cs i} : m.now ≤ i → ¬ (((written m.tables).over w).over (finds i)) (.table n) = some none → ¬ (((written m.tables).over w).over (finds i)).isView n → Job s k clock finds f w m (.view n q :: cs) none
-  | drop {w m v n cs i r} : m.saved = none → m.now ≤ i → (if v then ¬ (((written m.tables).over w).over (finds i)).isTable n else ¬ (((written m.tables).over w).over (finds i)).isView n) →
-      Job s k clock finds f (((written m.tables).over w).put (.table n) none) { m with tables := m.tables.filter fun x => !lasting x.1, now := i } cs r →
-      Job s k clock finds f w m (.drop v n :: cs) r
-  | other {w m v n cs i} : m.now ≤ i → ¬ (((written m.tables).over w).over (finds i)) (.table n) = some none →
-      ¬ (if v then (((written m.tables).over w).over (finds i)).isView n else (((written m.tables).over w).over (finds i)).isTable n) → Job s k clock finds f w m (.drop v n :: cs) none
-  | open {w m a cs} : m.saved.isSome = true → (∀ c, a ≠ .code c) → Job s k clock finds f w m (a :: cs) none
+* ビューの上に書く文と、テーブルの名前にビューを作る文は、失敗してもよい（`clash`、`kind`）。`clash` では、どこまで行ったかを決めない
+* ビューについての文は、開いたトランザクションの中では、失敗する
+* ビューを作る文と、消す文は、行を読まないので、行われた時刻の記録に入れない
+* 文の間と、ジョブの終わりには、期限によって消えてよい行が消えていてもよい（`World.Ages`） -/
+inductive Job (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Store) (f : Store) (j : Nat) : Nat → Store → Memory → List Act → Option (Store × Nat) → Marks → Prop
+  | done {a w m m'} : (s.around k clock finds w).Ages m.settled m' → Job s k clock finds f j a w m [] (some ((written m'.tables).over ((routines f m).over w), m'.now)) .none
+  | next {a w m c cs d m' l r S} : c.Walk (s.around k clock finds w) d [] m (.on m') l → Job s k clock finds f j (a + 1) w m' cs r S → Job s k clock finds f j a w m (.code c :: cs) r ((marks j a l).and S)
+  | returned {a w m c cs d m' m'' l} : c.Walk (s.around k clock finds w) d [] m (.returned m') l → (s.around k clock finds w).Ages m'.settled m'' →
+      Job s k clock finds f j a w m (.code c :: cs) (some ((written m''.tables).over ((routines f m').over w), m''.now)) (marks j a l)
+  | stops {a w m c cs d o l} : c.Walk (s.around k clock finds w) d [] m o l → (∀ m', o ≠ .on m' ∧ o ≠ .returned m') → o ≠ .going → Job s k clock finds f j a w m (.code c :: cs) none (marks j a l)
+  | endless {a w m c cs} {l : Nat → Trail} : (∀ d, c.Walk (s.around k clock finds w) d [] m .going (l d)) → Job s k clock finds f j a w m (.code c :: cs) none fun x i => ∃ d, marks j a (l d) x i
+  | clash {a w m c cs n S} : Writes (s.around k clock finds w) f.bodies c n → (w.over (finds m.now)).isView n → Job s k clock finds f j a w m (.code c :: cs) none S
+  | view {a w m m' n q cs r S} : m.saved = none → (s.around k clock finds w).Ages m m' →
+      Job s k clock finds f j (a + 1) (((written m'.tables).over w).put (.table n) (some (.view q))) { m' with tables := m'.tables.filter fun x => !lasting x.1 } cs r S →
+      Job s k clock finds f j a w m (.view n q :: cs) r S
+  | kind {a w m n q cs i} : m.now ≤ i → ¬ (((written m.tables).over w).over (finds i)) (.table n) = some none → ¬ (((written m.tables).over w).over (finds i)).isView n →
+      Job s k clock finds f j a w m (.view n q :: cs) none .none
+  | drop {a w m m' v n cs r S} : m.saved = none → (s.around k clock finds w).Ages m m' →
+      (if v then ¬ (((written m'.tables).over w).over (finds m'.now)).isTable n else ¬ (((written m'.tables).over w).over (finds m'.now)).isView n) →
+      Job s k clock finds f j (a + 1) (((written m'.tables).over w).put (.table n) none) { m' with tables := m'.tables.filter fun x => !lasting x.1 } cs r S →
+      Job s k clock finds f j a w m (.drop v n :: cs) r S
+  | other {a w m v n cs i} : m.now ≤ i → ¬ (((written m.tables).over w).over (finds i)) (.table n) = some none →
+      ¬ (if v then (((written m.tables).over w).over (finds i)).isView n else (((written m.tables).over w).over (finds i)).isTable n) → Job s k clock finds f j a w m (.drop v n :: cs) none .none
+  | open {a w m x cs} : m.saved.isSome = true → (∀ c, x ≠ .code c) → Job s k clock finds f j a w m (x :: cs) none .none
 
-/-- 意味: ノードのジョブを、順に行った結果。前のジョブが普通に終わらなければ、後のジョブは送らない。 -/
-inductive Jobs (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Store) : Store → Nat → List (List Act) → Option (Store × Nat) → Prop
-  | nil {w t} : Jobs s k clock finds w t [] (some (w, t))
-  | cons {w t m w' t' j js r} : Begins (w.over (finds t)) t m → Job s k clock finds (w.over (finds t)) w m j (some (w', t')) → Jobs s k clock finds w' t' js r → Jobs s k clock finds w t (j :: js) r
-  | stops {w t m j js} : Begins (w.over (finds t)) t m → Job s k clock finds (w.over (finds t)) w m j none → Jobs s k clock finds w t (j :: js) none
+/-- 意味: ノードの、`j` 番目からのジョブを、順に行った結果。前のジョブが普通に終わらなければ、後のジョブは送らない。 -/
+inductive Jobs (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Store) : Nat → Store → Nat → List (List Act) → Option (Store × Nat) → Marks → Prop
+  | nil {j w t} : Jobs s k clock finds j w t [] (some (w, t)) .none
+  | cons {j w t m w' t' x xs r S S'} : Begins (w.over (finds t)) t m → Job s k clock finds (w.over (finds t)) j 0 w m x (some (w', t')) S → Jobs s k clock finds (j + 1) w' t' xs r S' →
+      Jobs s k clock finds j w t (x :: xs) r (S.and S')
+  | stops {j w t m x xs S} : Begins (w.over (finds t)) t m → Job s k clock finds (w.over (finds t)) j 0 w m x none S → Jobs s k clock finds j w t (x :: xs) none S
 
 /-! ## A run -/
 
@@ -237,11 +269,19 @@ inductive Fate where
   | stopped
   | underway
 
-/-- 意味: 始まったノード 1 つの記録。始まった時刻、文の番号ごとの時刻、文の番号ごとに見つけたもの、その後。 -/
+/-- **The record of one node.** Its statements are numbered in the order of time. `stood` says which statement stood at which number: only there did the node read anything, and only there does a premise, a name or an assumption say something of the run.
+
+意味: 始まったノード 1 つの記録。
+
+* `begins` — 始まった時刻
+* `clock`、`finds` — 番号ごとの、時刻と、そのとき見つけるもの。更新する文が、更新の前に見つけた自分のテーブルの内容も、ここにある
+* `stood` — どの文が、どの番号で行われたか
+* `fate` — その後 -/
 structure Course where
   begins : Nat
   clock : Nat → Nat
   finds : Nat → Store
+  stood : Marks
   fate : Fate
 
 /-- 意味: 実行の記録。ノードの名前ごとに、始まっていれば、その記録。 -/
@@ -257,12 +297,19 @@ def Record.Last (r : Record) (start : Store) (u : Nat) (x : Key) (h : Option (Op
 /-- 意味: ノードの送るものが、どの場合も、テーブルについての文 1 つか、それより少ないこと。このノードは、終わるまで、何も残さない。 -/
 def Single (js : Option (List (List Act))) : Prop := js = some [] ∨ js = some [[]] ∨ (∃ c : Command, js = some [[.code (.tables [c])]]) ∨ ∃ n q, js = some [[.view n q]]
 
-/-- 意味: 働きの並び `js` の中に、テーブルを消す文のほかには、テーブルについての文 1 つかビューを作る文 1 つしか、無いこと。このノードについては、「その文」と言えば、どの文かが決まる。 -/
+/-- 意味: 働きの並び `js` の中に、テーブルを消す文のほかには、テーブルについての文 1 つかビューを作る文 1 つしか、無いこと。ジョブを送り直しても、同じである。 -/
 def Once (js : List (List Act)) : Prop :=
   (∃ c : Command, js.flatten.filter (fun | .drop .. => false | _ => true) = [.code (.tables [c])]) ∨ ∃ n q, js.flatten.filter (fun | .drop .. => false | _ => true) = [.view n q]
 
 /-- 意味: 時刻 `u` に、ノード `m` が途中であること。始まっていて、終わっていない。普通に終わらなかったノードは、いつまでも途中とみなす。 -/
 def Course.Open (c : Course) (u : Nat) : Prop := c.begins ≤ u ∧ ∀ e l, c.fate = .ended e l → u < e
+
+/-- 意味: 名前 `x` の内容 `h` が、時刻 `u` には、期限によって消えてよい行のいくつかが消えて、`h'` になっていてよいこと。 -/
+def Site.Faded (s : Site) (u : Nat) (x : Key) (h h' : Option (Option Thing)) : Prop :=
+  h' = h ∨ ∃ n l l', x = .table n ∧ h = some (some (.rows l)) ∧ h' = some (some (.rows l')) ∧ Thinned (fun r => ∃ j, j ≤ u ∧ s.gone j n r) l l'
+
+/-- 意味: 時刻 `u` に、名前 `x` に在るのが `h` であってよいこと。最後に書いたノードが残したものか、始まりの内容で、期限によって消えてよい行は、消えていてもよい。 -/
+def Record.Holds (s : Site) (r : Record) (u : Nat) (x : Key) (h : Option (Option Thing)) : Prop := ∃ h0, r.Last s.start u x h0 ∧ s.Faded u x h0 h
 
 /-- 意味: 時刻 `u` に、`k` のほかのノードが途中で、名前 `x` に、その途中の内容を残していてもよいこと。送る文が 1 つのノードは、終わるまで何も残さない。意味を言えない文字列を送るノードは、どの名前にも書きうる。 -/
 def Record.Midway (s : Site) (look : Look) (ns : List Node) (r : Record) (k : String) (u : Nat) (x : Key) : Prop :=
@@ -271,14 +318,14 @@ def Record.Midway (s : Site) (look : Look) (ns : List Node) (r : Record) (k : St
 
 /-- **What a node finds at a moment.**
 
-意味: 時刻 `u` に、ノード `k` が、名前 `x` に見つけてよいもの。最後に終わったノードが残したものか、始まりの内容。途中のノードが書いている名前では、何でもよい。 -/
+意味: 時刻 `u` に、ノード `k` が、名前 `x` に見つけてよいもの。最後に終わったノードが残したものか、始まりの内容（`Record.Holds`）。途中のノードが書いている名前では、何でもよい。 -/
 def Record.Shown (s : Site) (look : Look) (ns : List Node) (r : Record) (k : String) (u : Nat) (x : Key) (h : Option (Option Thing)) : Prop :=
-  r.Last s.start u x h ∨ r.Midway s look ns k u x
+  r.Holds s u x h ∨ r.Midway s look ns k u x
 
-/-- 意味: ノード `k` の、始まってからのジョブの結果。意味を言えないジョブを送るノードは、普通に終わらない。 -/
+/-- 意味: ノード `n` の、始まってからのジョブの結果。意味を言えないジョブを送るノードは、普通に終わらず、何をしたかも決まらない。 -/
 def Node.Did (s : Site) (look : Look) (n : Node) (c : Course) (o : Option (Store × Nat)) : Prop :=
   match n.sends look with
-  | some js => Jobs s n.name c.clock c.finds .none 0 js o
+  | some js => Jobs s n.name c.clock c.finds 0 .none 0 js o c.stood
   | none => o = none
 
 /-- **The record of one node is one the tool and the warehouse can make.**
@@ -288,14 +335,12 @@ def Node.Did (s : Site) (look : Look) (n : Node) (c : Course) (o : Option (Store
 * `ready` — 先に終わっているべきノードは、どれも、始まる前に普通に終わっている
 * `from`、`forward` — 文の時刻は、始まりより早くなく、番号の順に後戻りしない
 * `sees` — どの文も、その時刻に見つけてよいものを見つける
-* `still` — 消す文のほかには文が 1 つしか無いノード（`Once`）では、どの番号も、その文の時刻と、その文が見つけたものを指す。だから、その文が失敗しても、記録は、いつ、何を読んだかを述べる。その前の消す文が見るのは、自分のテーブルの名前だけで、それを変える者はほかにいない
-* `did` — 普通に終わったなら、残したものは、ジョブが残したもので、終わりは、最後の文より後である。普通に終わらなかったなら、ジョブにそういう実行がある -/
+* `did` — 普通に終わったなら、残したものは、ジョブが残したもので、終わりは、最後の文より後である。普通に終わらなかったなら、ジョブにそういう実行がある。どちらでも、`stood` は、その実行のものである -/
 structure Course.Of (s : Site) (look : Look) (ns : List Node) (r : Record) (n : Node) (c : Course) : Prop where
   ready : ∀ m ∈ n.after, ∃ c' e l, r m = some c' ∧ c'.fate = .ended e l ∧ e ≤ c.begins
   from_ : c.begins ≤ c.clock 0
   forward : ∀ i j, i ≤ j → c.clock i ≤ c.clock j
   sees : ∀ i x, r.Shown s look ns n.name (c.clock i) x (c.finds i x)
-  still : ∀ js, n.sends look = some js → Once js → ∀ i, c.clock i = c.clock 0 ∧ c.finds i = c.finds 0
   did : match c.fate with
     | .ended e l => ∃ i, n.Did s look c (some (l, i)) ∧ c.clock i < e
     | .stopped => n.Did s look c none

@@ -1222,21 +1222,21 @@ def tempCallee (node name code : String) : Callee := { fn := "temp:" ++ node ++ 
 /-- **A temporary function in JavaScript stands for a call of what its contract is about.** The contract names the node, the function, and the code with its files and the names of its parameters (`codeKey?`).
 
 意味: ノード `node` の、目印が `code` で、引数が型 `ps`、結果が型 `r` の、JavaScript の一時的な関数 `name` についての契約の、解析器の答えの中での関数の名前と番号。名前、目印、型の
-どれかが違えば「なし」。 -/
-def Decls.codeCall (D : Decls) (node name code : String) (ps : List Ty) (r : Ty) : Option (String × Int) :=
-  (D.externs.find? fun e => decide (e.contract.callee = tempCallee node name code) &&
+どれかが違えば「なし」。`varies` は、文が、同じ引数でも結果が変わる（`NOT DETERMINISTIC`）と述べていること。そのときは、同じ結果を約束する契約も「なし」。 -/
+def Decls.codeCall (D : Decls) (node name code : String) (ps : List Ty) (r : Ty) (varies : Bool) : Option (String × Int) :=
+  (D.externs.find? fun e => decide (e.contract.callee = tempCallee node name code) && !(varies && e.repeats) &&
     match e.contract.form with
     | .scalar is o => decide (ps.map Ty.sql? = is.map some ∧ r.sql? = some o)
     | _ => false).bind fun e => e.context.map (e.name, ·)
 
-theorem codeCall_some {D : Decls} {node name code : String} {ps : List Ty} {r : Ty} {x : String × Int} (h : D.codeCall node name code ps r = some x) :
-    ∃ e ∈ D.externs, e.name = x.1 ∧ e.context = some x.2 ∧ e.contract.callee = tempCallee node name code ∧
+theorem codeCall_some {D : Decls} {node name code : String} {ps : List Ty} {r : Ty} {v : Bool} {x : String × Int} (h : D.codeCall node name code ps r v = some x) :
+    ∃ e ∈ D.externs, e.name = x.1 ∧ e.context = some x.2 ∧ e.contract.callee = tempCallee node name code ∧ (v = true → e.repeats = false) ∧
       ∃ is o, e.contract.form = .scalar is o ∧ ps.map Ty.sql? = is.map some ∧ r.sql? = some o := by
   obtain ⟨e, h1, h2⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨c, h3, rfl⟩ := Option.map_eq_some_iff.1 h2
   have h4 := List.find?_some h1
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
-  refine ⟨e, List.mem_of_find?_eq_some h1, rfl, h3, h4.1, ?_⟩
+  refine ⟨e, List.mem_of_find?_eq_some h1, rfl, h3, h4.1.1, fun hv => by subst hv; simpa using h4.1.2, ?_⟩
   cases hf : e.contract.form with
   | scalar is o => have h5 := h4.2; rw [hf] at h5; exact ⟨is, o, rfl, of_decide_eq_true h5⟩
   | _ => have h5 := h4.2; rw [hf] at h5; cases h5

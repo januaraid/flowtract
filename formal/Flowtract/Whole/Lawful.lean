@@ -31,7 +31,7 @@ open Translate (ContractDecl FullTables FullRow)
 * `partly` — 閉包の一部だけが実行されるか、依存の順でない順に実行されること
 * `failure` — 形式モデルに無い理由（権限、割り当て、基盤の障害、既に在るものの種類や設定など）で、文が失敗すること
 * `invalid` — BigQuery が、閉包の SQL を、構文か意味の誤りとして受け付けないこと
-* `aged` — 閉包のテーブルかその行が、古さによって消えること
+* `aged` — 閉包のテーブルかその行が、宣言された期限による消え方のほかに、古さによって消えること
 * `hidden` — 行を次の実行に持ち越すテーブルの行か値が、実行するアカウントから隠されていること
 * `told` — 報告に載る前提の文 `text` の述べることが、成り立たないこと。文を決まった種類に分けていない前提は、どれもこれで表す -/
 inductive Departure where
@@ -78,6 +78,7 @@ def functions (cs : List ContractDecl) (t : Clock) (f : Fns) (e : GoogleSql.Core
 * `reads` — 実行の後に対象を読む者の文でも、同じである
 * `content` — ある時刻に、テーブルの内容が 1 つに決まっているなら、文は、その行をそのまま見る。順序は決まっていない。見えるのは、実行するアカウントに見える行である
 * `work` — 再帰の途中の結果を指すために意味論が使う名前 `$recursive` のテーブルは、無い。BigQuery のテーブルの名前は、データセットの名前を含む
+* `fades` — 期限によって行が消えてよいのは、行かテーブルが期限で消えると宣言したノードのテーブルだけである。宣言に無い消え方は、`aged` が起きた実行とする
 * `placed` — 書き方の約束であり、信頼ではない。`start` は、ノードの名前のテーブルとビューのことだけを述べる。それ以外の名前のものは、周りの内容（`Site.outer`）と、関数の意味に入っている
 * `looked` — ツールが実行の前に見たものは、そのとき在ったものである。ノードの名前に、テーブルでもビューでもないものが在れば、`failure` が起きた実行とする -/
 structure Lawful {U : Type} (cs : List ContractDecl) (look : Look) (ns : List Node) (s : Site) (x : Nature U) : Prop where
@@ -86,6 +87,7 @@ structure Lawful {U : Type} (cs : List ContractDecl) (look : Look) (ns : List No
   reads : ∀ u, Alike (s.reader u) (functions cs (x.time u) (x.fns.mix (x.readerOwn u)) (x.readerExt u) "")
   content : ∀ u n rows, x.full u n = some rows → ∀ r, s.outer u n r ↔ r = .ok (rows.map FullRow.stored)
   work : ∀ u r, ¬ s.outer u GoogleSql.Core.workName r
+  fades : ∀ u n r, s.gone u n r → ∃ m ∈ ns, m.name = n ∧ m.fades = true
   placed : ∀ k, s.start k ≠ none ↔ ∃ n ∈ ns, k = .table n.name
   looked : ¬ x.departs .failure → look.Fits s.start ns
 
