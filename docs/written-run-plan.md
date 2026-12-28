@@ -86,7 +86,7 @@ theorem verified_written (i : Input) (L : Project)
 1. `World.Still` を証明する（済。`step_live_run`）。
 2. 文ごとの内容で、枝を選んだ後の実行を述べ直す。同時に、期限と写しを含める（3 の 2 と 3）。
 3. 時刻の順と、外の処理の世界をまとめる。
-4. いくつものジョブをつなぐ。`Told` の形については済み（`jobs_permit`、`step_told_run`）。全体の定理の `Jobs` につなぐことが残る。
+4. いくつものジョブをつなぐ。`Told` の形については済み（`jobs_permit`、`step_told_run`）。全体の実行の `Jobs` には、文だけからなるジョブについてつないだ（`jobs_chain`）。残りは、ビューを作るか消すジョブ、API でテーブルを消すジョブ、`ChainAstray` に行き着かないこと。
 5. `ALTER` の確認（済）。
 6. 閉包の実行を定義し、`verified_written` を証明する。受け付ける形のうち、定理の無い形は、条件を分けて、命題の無い条件として残す。
 

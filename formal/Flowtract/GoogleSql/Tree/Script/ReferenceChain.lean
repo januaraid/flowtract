@@ -3,7 +3,7 @@ import Flowtract.GoogleSql.Tree.Script.ReferenceJoin
 /-!
 # Several jobs, as they are written and as they were read
 
-A tool can send the statements of one node as several jobs. A job begins with no variable, no temporary table, no open transaction and no function of the job before; the tables of a dataset stay, and time goes on (`Memory.Next`). `Chained` is the run of
+A tool can send the statements of one node as several jobs. A job begins with no variable, no temporary table, no open transaction and no function of the job before; the tables of a dataset stay, with the functions and procedures that are there by then, and time goes on (`Memory.Next`). `Chained` is the run of
 written jobs one after the other in one world. `jobs_permit` is `job_permits` for such a list: one time and one meaning for every statement of all jobs, where the times do not go back.
 
 **What the read side keeps.** It has one state for all jobs, so the values of ended variables and the rows of ended temporary tables stay in it. They are no harm as long as no later statement speaks of them: `Between.left` puts these names among those
@@ -21,38 +21,46 @@ variable {α : Type} {W : World}
 
 /-! ## Written jobs, one after the other -/
 
+/-- **One job as it is written, and the functions and procedures that stand in the datasets when the next one begins.** What the job has made there is among them; so is what others have made or replaced in the meantime, and nothing is supposed of it here.
+
+意味: 書かれたジョブ 1 つと、次のジョブが始めに見つける、データセットの関数と手続き。最後のジョブでは、それを誰も読まない。 -/
+structure Leg where
+  code : Code
+  funs : List (String × FunDef) := []
+  procs : List (String × Procedure) := []
+
 /-- **What the next job begins with.** A transaction that is open at the end is rolled back (`Memory.settled`), and rows can be gone by then.
 
-意味: 前のジョブが `m` で終わったとき、次のジョブが `m'` で始まりうること。`lasts` は、ジョブの後に残るものの名前。残るのは、その名前のテーブルと関数と手続きだけである。変数も、既定の時間帯も、開いたトランザクションも無い。それまでに、期限によって消えてよい行のいくつかが消えていてよい。 -/
-def Memory.Next (W : World) (lasts : String → Bool) (m m' : Memory) : Prop :=
-  ∃ u, W.Ages m.settled u ∧ m' = { tables := u.tables.filter (lasts ·.1), funs := m.funs.filter (lasts ·.1), procs := m.procs.filter (lasts ·.1), now := u.now }
+意味: 前のジョブ `c` が `m` で終わったとき、次のジョブが `m'` で始まりうること。`lasts` は、ジョブの後に残るものの名前。残るのは、その名前のテーブルだけで、内容は、期限によって消えてよい行のほかは、同じである。変数も、既定の時間帯も、開いたトランザクションも、残らない。 -/
+def Memory.Next (W : World) (lasts : String → Bool) (c : Leg) (m m' : Memory) : Prop :=
+  ∃ u T, W.Ages m.settled u ∧ (∀ n, T.lookup n = if lasts n = true then u.tables.lookup n else none) ∧ m' = { tables := T, funs := c.funs, procs := c.procs, now := u.now }
 
 /-- 意味: 書かれたジョブの並びを、`m` から、順にどれも成功して行い、最後のジョブが残すものが `t` であること。追う深さは、ジョブごとに違ってよい。 -/
-def Chained (W : World) (lasts : String → Bool) : List Code → Memory → Memory → Prop
+def Chained (W : World) (lasts : String → Bool) : List Leg → Memory → Memory → Prop
   | [], m, t => t = m
-  | c :: cs, m, t => ∃ k u v, c.Succeeds W k m u ∧ u.Next W lasts v ∧ Chained W lasts cs v t
+  | c :: cs, m, t => ∃ k u v, c.code.Succeeds W k m u ∧ u.Next W lasts c v ∧ Chained W lasts cs v t
 
 /-- 意味: 書かれたジョブの並びを、`m` から順に行って、どれかのジョブが失敗すること。 -/
-def ChainFails (W : World) (lasts : String → Bool) : List Code → Memory → Prop
+def ChainFails (W : World) (lasts : String → Bool) : List Leg → Memory → Prop
   | [], _ => False
-  | c :: cs, m => (∃ k t, c.Run W k m (.failed t)) ∨ ∃ k u v, c.Succeeds W k m u ∧ u.Next W lasts v ∧ ChainFails W lasts cs v
+  | c :: cs, m => (∃ k t, c.code.Run W k m (.failed t)) ∨ ∃ k u v, c.code.Succeeds W k m u ∧ u.Next W lasts c v ∧ ChainFails W lasts cs v
 
 /-! ## From one job to the next -/
 
 /-- **From the place behind a job to the place before the next one.**
 
-意味: ジョブの終わり `Γ`（使わない名前は `P`）と、次のジョブの始まり `Γ'`（使わない名前は `P'`）の関係。
+意味: ジョブ `c` の終わり `Γ`（使わない名前は `P`）と、次のジョブの始まり `Γ'`（使わない名前は `P'`）の関係。
 
 * `closed` — 開いたトランザクションが無い
 * `vars`、`funs`、`procs`、`zone`、`depth`、`callers`、`saved` — 次のジョブの始まりに見えるもの
 * `more`、`same` — 使わない名前は、増えるだけで、増えるのは、ジョブとともに終わるものの名前だけである
 * `left` — ジョブとともに終わる名前で、テーブルを書いたかもしれないものは、どれも、次のジョブが使わない名前である
 * `holds` — 残るテーブルについて分かっていること -/
-structure Between (lasts : String → Bool) (P : String → Bool) (Γ : Scene) (P' : String → Bool) (Γ' : Scene) : Prop where
+structure Between (lasts : String → Bool) (c : Leg) (P : String → Bool) (Γ : Scene) (P' : String → Bool) (Γ' : Scene) : Prop where
   closed : Γ.saved = none
   vars : Γ'.vars = []
-  funs : Γ'.funs = Γ.funs.filter (lasts ·.1)
-  procs : Γ'.procs = Γ.procs.filter (lasts ·.1)
+  funs : Γ'.funs = c.funs
+  procs : Γ'.procs = c.procs
   zone : Γ'.zone = none
   depth : Γ'.depth = 0
   callers : Γ'.callers = []
@@ -69,11 +77,12 @@ open Classical in
 
 変数:
 * `P` — ジョブの使わない名前
+* `c` — 書かれたジョブと、次のジョブが見つける関数と手続き
 * `Γ` — ジョブの後に見えるもの
 * `lasts` — ジョブが終わっても残る名前 -/
-theorem between_some (lasts P : String → Bool) {Γ : Scene} (h : Γ.saved = none) : ∃ P' Γ', Between lasts P Γ P' Γ' :=
+theorem between_some (lasts P : String → Bool) (c : Leg) {Γ : Scene} (h : Γ.saved = none) : ∃ P' Γ', Between lasts c P Γ P' Γ' :=
   ⟨fun n => P n || (!lasts n && decide (∃ x, Γ.holds n (some x))),
-    { Γ with vars := [], funs := Γ.funs.filter (lasts ·.1), procs := Γ.procs.filter (lasts ·.1), zone := none, depth := 0, callers := [], saved := none, holds := ⟨fun n y => ∃ x, Γ.holds n x ∧ y = if lasts n = true then x else none, fun {n _ _ _} hg ⟨x, hx, e⟩ => by
+    { Γ with vars := [], funs := c.funs, procs := c.procs, zone := none, depth := 0, callers := [], saved := none, holds := ⟨fun n y => ∃ x, Γ.holds n x ∧ y = if lasts n = true then x else none, fun {n _ _ _} hg ⟨x, hx, e⟩ => by
       by_cases hl : lasts n = true
       · rw [ite_eq_left hl] at e; subst e; exact ⟨_, Γ.holds.fewer hg hx, by rw [ite_eq_left hl]⟩
       · rw [ite_eq_right hl] at e; cases e⟩ },
@@ -104,19 +113,19 @@ theorem lookup_filter {β : Type} {f : String → Bool} {n : String} : ∀ {l : 
 
 変数:
 * `lasts` — ジョブの後に残るものの名前
+* `c` — 前のジョブと、次のジョブが見つける関数と手続き
 * `P`、`P'` — 前のジョブと次のジョブが使わない名前
 * `Γ`、`Γ'` — 前のジョブの終わりと、次のジョブの始まりに見えるもの
 * `m`、`m'` — 前のジョブの終わりと、次のジョブの始まりの状態
 * `s` — 読んだ文の状態と時刻 -/
-theorem Level.handed {S : Meaning → Tables} {P P' : String → Bool} {wr : String → Prop} {lasts : String → Bool} {Γ Γ' : Scene} (h : Between lasts P Γ P' Γ') {m m' : Memory} {s : State × Nat}
-    (hl : Level W S P wr Γ m s) (hn : m.Next W lasts m') : Level W S P' wr Γ' m' s := by
-  obtain ⟨u, hu, rfl⟩ := hn
+theorem Level.handed {S : Meaning → Tables} {P P' : String → Bool} {wr : String → Prop} {lasts : String → Bool} {c : Leg} {Γ Γ' : Scene} (h : Between lasts c P Γ P' Γ') {m m' : Memory} {s : State × Nat}
+    (hl : Level W S P wr Γ m s) (hn : m.Next W lasts c m') : Level W S P' wr Γ' m' s := by
+  obtain ⟨u, T, hu, hT, rfl⟩ := hn
   have hs : m.saved = none := by obtain ⟨⟨_, _, h1⟩, _⟩ := hl; exact h1.saved.trans h.closed
   have e : m.settled = m := by unfold Memory.settled; rw [hs]
   rw [e] at hu
   have hl := hl.ages hu
   have hus : u.saved = none := by obtain ⟨_, _, _, _, _, rfl⟩ := hu; exact hs
-  have huf : u.funs = m.funs ∧ u.procs = m.procs := by obtain ⟨_, _, _, _, _, rfl⟩ := hu; exact ⟨rfl, rfl⟩
   have hc : u.clock = u.now := by unfold Memory.clock; rw [hus]; rfl
   obtain ⟨⟨st, h1, h2⟩, h3⟩ := hl
   rw [hc] at h1
@@ -131,8 +140,8 @@ theorem Level.handed {S : Meaning → Tables} {P P' : String → Bool} {wr : Str
       refine (h1 n).imp id ?_
       rintro ⟨A, B, a1, a2, ⟨r, a3, a4⟩, a5⟩
       exact ⟨A, B, a1, a2, ⟨r, a3, hn, a4.2⟩, a5.mono fun _ _ hg => ⟨hn, hg.2⟩⟩
-  · show _ = List.lookup n (u.tables.filter (lasts ·.1)) ∨ (List.lookup n (u.tables.filter (lasts ·.1)) = none ∧ _) ∨ List.lookup n (u.tables.filter (lasts ·.1)) = none ∧ _
-    rw [look n, lookup_filter]
+  · show _ = T.lookup n ∨ (T.lookup n = none ∧ _) ∨ T.lookup n = none ∧ _
+    rw [look n, hT]
     cases hp : P' n with
     | true =>
       refine .inr (.inl ⟨?_, rfl⟩)
@@ -154,27 +163,25 @@ theorem Level.handed {S : Meaning → Tables} {P P' : String → Bool} {wr : Str
         · exact .inl (by simpa using b.trans a)
         · rw [h.more n b] at hp; cases hp
         · exact .inr (.inr ⟨by simp, by simpa using b⟩)
-  · show List.lookup n (u.tables.filter (lasts ·.1)) = none
-    rw [lookup_filter]
+  · show T.lookup n = none
+    rw [hT]
     split
     · exact h2.clean n (h.same n ‹_› hn)
     · rfl
   · exact h.vars.symm
   · rw [h.vars]; exact .nil
   · exact nofun
-  · show m.funs.filter (lasts ·.1) = _
-    rw [h.funs, ← h2.funs, huf.1]
-  · show (m.procs.filter (lasts ·.1), 0, []) = _
-    have : u.procs = Γ.procs := congrArg Prod.fst h2.rest
-    rw [h.procs, h.depth, h.callers, ← this, huf.2]
+  · exact h.funs.symm
+  · show (c.procs, 0, []) = _
+    rw [h.procs, h.depth, h.callers]
   · exact h.saved.symm
   · exact h.zone.symm
   · refine ⟨fun n hn => h2.wrote.1 n fun e => hn ?_, nofun⟩
-    show List.lookup n (u.tables.filter (lasts ·.1)) = none
-    rw [lookup_filter, e]; split <;> rfl
+    show T.lookup n = none
+    rw [hT, e]; split <;> rfl
   · intro n
-    show Γ'.holds n (List.lookup n (u.tables.filter (lasts ·.1)))
-    rw [lookup_filter]; exact h.holds n _ (h2.holds n)
+    show Γ'.holds n (T.lookup n)
+    rw [hT]; exact h.holds n _ (h2.holds n)
   · exact ⟨hc ▸ h3.1, Nat.le_refl _⟩
 
 /-! ## The read jobs -/
@@ -190,10 +197,10 @@ theorem reads_any {p : Flow α} {gs : List (List ReadStmt)} {n : Nat} {r : Flow 
 
 意味: 書かれたジョブ `codes` が、読んだジョブ `js`（文字列から作ったスクリプトは `ps`）と、ジョブごとに `Matched` の対応をし、ジョブの間が `Between` でつながること。`o` は、前のジョブのために読んだ文の数、`P` と `Γ` は、ここで使わない名前と、見えるもの。 -/
 inductive JobsMatched (W : World) (S : Meaning → Tables) (rd wr : String → Prop) (lasts : String → Bool) (Can : Nat → Nat → Meaning → Prop) :
-    Nat → (String → Bool) → Scene → List Code → List (Flow α) → List (ReadJob α) → Prop
+    Nat → (String → Bool) → Scene → List Leg → List (Flow α) → List (ReadJob α) → Prop
   | nil {o P Γ} : JobsMatched W S rd wr lasts Can o P Γ [] [] []
   | cons {o P Γ c p x r Γ' P' Γ'' cs ps js} : (∀ M n r, P n = true → ¬ S M n r) → p.Reads (mark 0) false (withMeanings (marks x.2.flatten.length) x.2) r →
-      Matched W S P rd wr (Placed fun i => Can (o + i)) (places α) Γ c.trail r.numbered Γ' → Between lasts P Γ' P' Γ'' →
+      Matched W S P rd wr (Placed fun i => Can (o + i)) (places α) Γ c.code.trail r.numbered Γ' → Between lasts c P Γ' P' Γ'' →
       JobsMatched W S rd wr lasts Can (o + x.2.flatten.length) P' Γ'' cs ps js → JobsMatched W S rd wr lasts Can o P Γ (c :: cs) (p :: ps) (x :: js)
 
 /-- 意味: 前の `n` 個には `κ`、その後には `κ'` を選ぶこと。 -/
@@ -244,7 +251,7 @@ theorem jobsRead_joined {x : ReadJob α} {js : List (ReadJob α)} {p : Flow α} 
   · rw [List.drop_left' (by simp)]; exact h'
 
 /-- Whatever happened before, the later jobs can be read, at any one time. -/
-theorem JobsMatched.reads {S : Meaning → Tables} {rd wr : String → Prop} {lasts : String → Bool} {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ M, Can i k M) {o : Nat} {P : String → Bool} {Γ : Scene} {codes : List Code} {ps : List (Flow α)}
+theorem JobsMatched.reads {S : Meaning → Tables} {rd wr : String → Prop} {lasts : String → Bool} {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ M, Can i k M) {o : Nat} {P : String → Bool} {Γ : Scene} {codes : List Leg} {ps : List (Flow α)}
     {js : List (ReadJob α)} (h : JobsMatched W S rd wr lasts Can o P Γ codes ps js) (e : Nat) : ∃ κ rs, Timed (fun i => Can (o + i)) e (stmtsOf js).length κ ∧ JobsRead (mark 0) ((List.range (stmtsOf js).length).map fun i => (κ i).2) ps js rs := by
   have start : ∀ (o n : Nat), ∃ κ, Timed (fun i => Can (o + i)) e n κ ∧ ∀ i, (κ i).1 = e := fun o n =>
     ⟨fun i => (e, (hC (o + i) e).choose), ⟨fun i => (hC (o + i) e).choose_spec, List.pairwise_cons.2 ⟨fun b hb => by obtain ⟨_, _, rfl⟩ := List.mem_map.1 hb; exact Nat.le_refl _,
@@ -278,7 +285,7 @@ theorem JobsMatched.reads {S : Meaning → Tables} {rd wr : String → Prop} {la
 * `m` — 始まりの状態
 * `s` — 読んだものの始まりの状態と時刻 -/
 theorem jobs_permit {S : Meaning → Tables} {rd wr : String → Prop} {lasts : String → Bool} {Can : Nat → Nat → Meaning → Prop} {P0 : String → Bool} {G : Meaning → String → List Value → Prop}
-    (hG : ∀ i k M, Can i k M → ∀ n r, W.Off P0 k n r → G M n r) (hC : ∀ i k, ∃ M, Can i k M) (hS : W.Still rd wr S) {o : Nat} {P : String → Bool} {Γ : Scene} {codes : List Code} {ps : List (Flow α)} {js : List (ReadJob α)}
+    (hG : ∀ i k M, Can i k M → ∀ n r, W.Off P0 k n r → G M n r) (hC : ∀ i k, ∃ M, Can i k M) (hS : W.Still rd wr S) {o : Nat} {P : String → Bool} {Γ : Scene} {codes : List Leg} {ps : List (Flow α)} {js : List (ReadJob α)}
     (h : JobsMatched W S rd wr lasts Can o P Γ codes ps js) (h0 : ∀ n, P0 n = true → P n = true) {m : Memory} {s : State × Nat} (hl : Level W S P wr Γ m s) :
     (∀ t, Chained W lasts codes m t → ∃ κ, Timed (fun i => Can (o + i)) s.2 (stmtsOf js).length κ ∧ ∃ rs, JobsRead (mark 0) ((List.range (stmtsOf js).length).map fun i => (κ i).2) ps js rs ∧
         ((∃ u, endsAll (losing G (readings α) W.there S) rs s.1 (.on u) ∧ ∃ j Q Δ, Level W S Q wr Δ t (u, j) ∧ (∀ n, P0 n = true → Q n = true) ∧ s.2 ≤ j ∧ ∀ i < (stmtsOf js).length, (κ i).1 ≤ j) ∨

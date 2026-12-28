@@ -174,14 +174,12 @@ structure Node where
 * `reader` — 実行の後に対象を読む者の、時刻ごとの関数の意味
 * `outer` — どのノードも作らないテーブルの、時刻ごとの内容
 * `gone` — 時刻 `u` に、ノードのテーブル `n` のその行が、期限によって消えていてよいこと
-* `left` — ノードの前のジョブがテーブル `n` に残した行 `l` のうち、時刻 `u` に在るもの。無くなってよいのは、`gone` の言う行だけである
 * `start` — 実行の前の倉庫。ノードの名前については、あるか無いかを、必ず述べる -/
 structure Site where
   world : String → World
   reader : Nat → Meaning
   outer : Nat → Tables
   gone : Nat → String → List Value → Prop
-  left : ∀ (u : Nat) (n : String) (l : List (List Value)), { l' // Thinned (fun r => ∃ j, j ≤ u ∧ gone j n r) l l' }
   start : Store
 
 /-- 意味: 名前 `n` を読んだときの内容。ビューは、いま、いま書いてあるもの `st` の上で評価する。`d` は、ビューがビューを読む深さの上限。無いテーブルを読むと、エラーになる。 -/
@@ -197,26 +195,17 @@ def seen (outer : Tables) (s : Store) (st : State) (M : Meaning) : Nat → Table
 /-- 意味: 名前 `n` を読んだときの内容（`seen`）。ビューがビューを読む深さは、いくつでもよい。 -/
 def Sees (outer : Tables) (s : Store) (st : State) (M : Meaning) : Tables := fun n r => ∃ d, seen outer s st M d n r
 
-/-- **What the jobs before have left, as it stands at a moment.** The rows a job wrote age while a later job of the same node runs.
-
-意味: 前のジョブが書いたもの `w` の、時刻 `u` の姿。期限によって消えてよい行だけが、消えていてもよい。 -/
-def Site.aged (s : Site) (u : Nat) (w : Store) : Store
-  | .table n => match w (.table n) with
-    | some (some (.rows cs l)) => some (some (.rows cs (s.left u n l).1))
-    | x => x
-  | k => w k
-
 open Classical in
 /-- **The world of one node.** A statement of the node bears the number of its own moment, and `clock` says which moment of the run that is. So the number of a statement names what it found, in the record of the run.
 
-意味: ノード `k` の文の周り。文の番号 `i` の時刻は `clock i`、見つけるものは `finds i`、それまでのジョブとその部分が書いたものは `mine` で、その行は、文の時刻までに、期限によって消えていてもよい（`Site.aged`）。`Meaning.moment` は、文の番号になる。あるか分からないテーブルについては、`there` は「なし」。 -/
+意味: ノード `k` の文の周り。文の番号 `i` の時刻は `clock i`、見つけるものは `finds i`、それまでのジョブが残したもののうち、ジョブの状態 `Memory.tables` に無いものは `mine`。`Meaning.moment` は、文の番号になる。あるか分からないテーブルについては、`there` は「なし」。 -/
 noncomputable def Site.around (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Store) (mine : Store) : World :=
   { s.world k with
     there := fun n =>
       if ∀ i, ∃ t, mine.over (finds i) (.table n) = some (some t) then some true
       else if ∀ i, mine.over (finds i) (.table n) = some none then some false
       else none
-    before := fun st M => Sees (s.outer (clock M.moment)) ((s.aged (clock M.moment) mine).over (finds M.moment)) st M
+    before := fun st M => Sees (s.outer (clock M.moment)) (mine.over (finds M.moment)) st M
     gone := fun i => s.gone (clock i)
     meaning := fun t i z => { (s.world k).meaning (clock t) (clock i) z with moment := i } }
 
@@ -245,10 +234,29 @@ noncomputable def routines (f : Store) (m : Memory) : Store
       | none => none
     else none
 
-/-- 意味: ジョブの始まりの状態。変数も、一時テーブルも、開いたトランザクションも無い。`f` にある関数と手続きは、どれもその名前で見える。 -/
-structure Begins (f : Store) (t : Nat) (m : Memory) : Prop where
+/-- 意味: 前のジョブが残したもの `w` のうち、次のジョブの状態が、始めから持つテーブル `n` の中身。消したテーブルでは、内側の「なし」。ビューは持たない。 -/
+def Store.held (w : Store) (n : String) : Option (Option (List (List Value))) := if lasting n then match w (.table n) with
+    | some (some (.rows _ l)) => some (some l)
+    | some .none => some .none
+    | _ => .none
+  else .none
+
+/-- 意味: 前のジョブが残したもの `w` のうち、次のジョブの状態が持たないもの。 -/
+def Store.rest (w : Store) : Store
+  | .table n => if (w.held n).isSome then .none else w (.table n)
+  | k => w k
+
+/-- 意味: 前のジョブが残したテーブルの列。 -/
+def Store.columns (w : Store) (n : String) : Option Columns := match w (.table n) with
+  | some (some (.rows cs _)) => some cs
+  | _ => .none
+
+/-- **A job starts with the tables the jobs of the node before it have left, as if it had written them itself.** So their rows go by their age as those of its own tables do: what is gone stays gone, and nothing goes inside an open transaction (`World.Ages`).
+
+意味: ジョブの始まりの状態。変数も、一時テーブルも、開いたトランザクションも無い。テーブルは、同じノードの前のジョブが残した `w` のもの。`f` にある関数と手続きは、どれもその名前で見える。 -/
+structure Begins (f w : Store) (t : Nat) (m : Memory) : Prop where
   now : m.now = t
-  tables : m.tables = []
+  tables : ∀ n, m.tables.lookup n = w.held n
   vars : m.vars = []
   callers : m.callers = []
   zone : m.zone = none
@@ -300,10 +308,10 @@ def Marks.none : Marks := fun _ _ => False
 
 /-- **The rest of a job, from a state on.** The second of the result is the moment at which it ended; `none`: the job did not end normally, by an error, a place without a meaning, or because it never ends. The last argument is the record of what stood when.
 
-意味: `j` 番目のジョブの、`a` 番目の働きからの残りを、書いたもの `w` と状態 `m` から行った結果。残したものと、最後の文の番号と、いつどの文が行われたか。
+意味: `j` 番目のジョブの、`a` 番目の働きからの残りを、状態 `m` から行った結果。`w` は、ノードがそれまでに残したもののうち、`m` が持たないもの（ビュー、関数、手続きと、決まった形の文で消したもの）。残したものと、最後の文の番号と、いつどの文が行われたか。
 
 * RETURN は、ジョブを普通に終える
-* ビューの上に書く文と、テーブルの名前にビューを作る文は、失敗してもよい（`clash`、`kind`）。`clash` では、どこまで行ったかを決めない
+* ビューの上に書く文と、テーブルの名前にビューを作る文は、失敗してもよい（`clash`、`kind`）。`clash` では、どこまで行ったかを決めない。ノードがテーブルにした名前は、ビューではない
 * ビューについての文は、開いたトランザクションの中では、失敗する
 * ビューを作る文と、消す文は、行を読まないので、行われた時刻の記録に入れない
 * 文の間と、ジョブの終わりには、期限によって消えてよい行が消えていてもよい（`World.Ages`）
@@ -316,20 +324,20 @@ inductive Job (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → Sto
       (s.around k clock finds w).Ages m'.settled m'' → Job s k clock finds f j a w K m (.code c :: cs) (some ((written C m''.tables).over ((routines f m').over w), m''.now)) (marks j a l)
   | stops {a w K m c cs d o l} : c.Walk (s.around k clock finds w) d [] m o l → (∀ m', o ≠ .on m' ∧ o ≠ .returned m') → o ≠ .going → Job s k clock finds f j a w K m (.code c :: cs) none (marks j a l)
   | endless {a w K m c cs} {l : Nat → Trail} : (∀ d, c.Walk (s.around k clock finds w) d [] m .going (l d)) → Job s k clock finds f j a w K m (.code c :: cs) none fun x i => ∃ d, marks j a (l d) x i
-  | clash {a w K m c cs n S} : Writes (s.around k clock finds w) (bodies m) c n → (w.over (finds m.now)).isView n ∨ (w.over (finds m.now)) (.table n) = some (some .other) → Job s k clock finds f j a w K m (.code c :: cs) none S
-  | view {a w K C m m' n q cs r S} : m.saved = none → (s.around k clock finds w).Ages m m' → Keeps m K C →
-      Job s k clock finds f j (a + 1) (((written C m'.tables).over w).put (.table n) (some (.view q))) K { m' with tables := m'.tables.filter fun x => !lasting x.1 } cs r S →
+  | clash {a w K C m c cs n S} : Writes (s.around k clock finds w) (bodies m) c n → (((written C m.tables).over w).over (finds m.now)).isView n ∨ (((written C m.tables).over w).over (finds m.now)) (.table n) = some (some .other) → Job s k clock finds f j a w K m (.code c :: cs) none S
+  | view {a w K m m' n q cs r S} : m.saved = none → (s.around k clock finds w).Ages m m' →
+      Job s k clock finds f j (a + 1) (w.put (.table n) (some (.view q))) K { m' with tables := m'.tables.filter fun x => x.1 != n } cs r S →
       Job s k clock finds f j a w K m (.view n q :: cs) r S
   | kind {a w K C m n q cs i} : m.now ≤ i → ¬ (((written C m.tables).over w).over (finds i)) (.table n) = some none → ¬ (((written C m.tables).over w).over (finds i)).isView n →
       Job s k clock finds f j a w K m (.view n q :: cs) none .none
-  | drop {a w K C m m' v n cs r S} : m.saved = none → (s.around k clock finds w).Ages m m' → Keeps m K C →
+  | drop {a w K C m m' v n cs r S} : m.saved = none → (s.around k clock finds w).Ages m m' →
       (if v then ¬ (((written C m'.tables).over w).over (finds m'.now)).isTable n else ¬ (((written C m'.tables).over w).over (finds m'.now)).isView n) →
-      Job s k clock finds f j (a + 1) (((written C m'.tables).over w).put (.table n) none) K { m' with tables := m'.tables.filter fun x => !lasting x.1 } cs r S →
+      Job s k clock finds f j (a + 1) (w.put (.table n) none) K { m' with tables := m'.tables.filter fun x => x.1 != n } cs r S →
       Job s k clock finds f j a w K m (.drop v n :: cs) r S
   | other {a w K C m v n cs i} : m.now ≤ i → ¬ (((written C m.tables).over w).over (finds i)) (.table n) = some none →
       ¬ (if v then (((written C m.tables).over w).over (finds i)).isView n else (((written C m.tables).over w).over (finds i)).isTable n) → Job s k clock finds f j a w K m (.drop v n :: cs) none .none
-  | delete {a w K C m m' n cs r S} : m.saved = none → (s.around k clock finds w).Ages m m' → Keeps m K C →
-      Job s k clock finds f j (a + 1) (((written C m'.tables).over w).put (.table n) none) K { m' with tables := m'.tables.filter fun x => !lasting x.1 } cs r S →
+  | delete {a w K m m' n cs r S} : m.saved = none → (s.around k clock finds w).Ages m m' →
+      Job s k clock finds f j (a + 1) (w.put (.table n) none) K { m' with tables := m'.tables.filter fun x => x.1 != n } cs r S →
       Job s k clock finds f j a w K m (.delete n :: cs) r S
   | open {a w K m x cs} : m.saved.isSome = true → (∀ c, x ≠ .code c) → Job s k clock finds f j a w K m (x :: cs) none .none
 
@@ -343,9 +351,9 @@ inductive Jobs (s : Site) (k : String) (clock : Nat → Nat) (finds : Nat → St
   | nil {j w t} : Jobs s k clock finds j w t .done (some (w, t)) .none
   | stop {j w t} : Jobs s k clock finds j w t .stop none .none
   | look {j w t i x next r S} : t ≤ i → x.Fits (w.over (finds i)) → Jobs s k clock finds j w i (next x) r S → Jobs s k clock finds j w t (.look next) r S
-  | cons {j w t m w' t' ls as next r S S'} : actsOf ls = some as → Begins (w.over (finds t)) t m → Job s k clock finds (w.over (finds t)) j 0 w (fun _ => none) m as (some (w', t')) S →
+  | cons {j w t m w' t' ls as next r S S'} : actsOf ls = some as → Begins (w.over (finds t)) w t m → Job s k clock finds (w.over (finds t)) j 0 w.rest w.columns m as (some (w', t')) S →
       Jobs s k clock finds (j + 1) w' t' next r S' → Jobs s k clock finds j w t (.job ls next) r (S.and S')
-  | stops {j w t m ls as next S} : actsOf ls = some as → Begins (w.over (finds t)) t m → Job s k clock finds (w.over (finds t)) j 0 w (fun _ => none) m as none S → Jobs s k clock finds j w t (.job ls next) none S
+  | stops {j w t m ls as next S} : actsOf ls = some as → Begins (w.over (finds t)) w t m → Job s k clock finds (w.over (finds t)) j 0 w.rest w.columns m as none S → Jobs s k clock finds j w t (.job ls next) none S
   | mute {j w t ls next S} : actsOf ls = none → (∀ x i, S x i → x.job = j ∧ t ≤ i) → Jobs s k clock finds j w t (.job ls next) none S
 
 /-! ## A run -/

@@ -496,8 +496,9 @@ theorem straight_choice {E : String → Option Bool} {L L' : Memory → State ×
     exact ⟨_, _, ⟨h5, h6.sorted⟩, _, h7⟩
 
 /-- The script may start with tables in its state: those of its own from before, whose rows can go (`Translate.Opened`). -/
-theorem Like.opened {F : List (String × FunDef)} {O : State} (hO : ∀ n, P n = true → O.lookup n = none) (hw : Wrote wr O) : Level W S P wr (.first F O) { funs := F, tables := O } (O, 0) :=
-  Like.level (s := (_, _)) ⟨fun _ => .inl rfl, hO, rfl, .nil, nofun, rfl, rfl, rfl, rfl, ⟨hw, nofun⟩, AtPlace.since_met O⟩ ⟨Nat.le_refl _, Nat.le_refl _⟩
+theorem Like.opened {F : List (String × FunDef)} {O : State} {Q : List (String × Procedure)} {b : Nat} (hO : ∀ n, P n = true → O.lookup n = none) (hw : Wrote wr O) :
+    Level W S P wr (.first F O Q) { funs := F, tables := O, procs := Q, now := b } (O, 0) :=
+  Like.level (s := (_, _)) ⟨fun _ => .inl rfl, hO, rfl, .nil, nofun, rfl, rfl, rfl, rfl, ⟨hw, nofun⟩, AtPlace.since_met O⟩ ⟨Nat.zero_le _, Nat.le_refl _⟩
 
 /-- 題名: スクリプトの始まりでは、まだ何も書いていない -/
 theorem Like.start {F : List (String × FunDef)} : Level W S P wr (.first F) { funs := F } ([], 0) := Like.opened (fun _ _ => rfl) fun _ h => absurd rfl h

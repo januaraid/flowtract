@@ -190,6 +190,8 @@ import Flowtract.GoogleSql.Tree.Script.Said.Returns
 import Flowtract.GoogleSql.Tree.Script.ReferenceOnward
 import Flowtract.GoogleSql.Tree.Script.ReferenceStatements
 import Flowtract.Translate.Said.Transaction
+import Flowtract.Translate.Said.Forms
+import Flowtract.Translate.Said.Shown
 import Flowtract.Translate.ViewsApart
 import Flowtract.GoogleSql.Tree.Script.ReferenceViews
 import Flowtract.Translate.ScriptForms
@@ -426,6 +428,7 @@ import Flowtract.Assess.Refused
 import Flowtract.GoogleSql.Tree.Script.ReferenceChanges
 import Flowtract.Whole.Slice
 import Flowtract.Whole.Occurs
+import Flowtract.Whole.Chain
 import Flowtract.Whole.Joined
 import Flowtract.Whole.SentDbt
 import Flowtract.Whole.SentDbtCreation

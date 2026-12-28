@@ -56,7 +56,7 @@ theorem KeepsWritten.said {D : Decls} {E : RunWorld} {normal : RunWorld → (Str
     (limits : ∀ w m, (GoogleSql.Tree.meaning D w m).Limiting) :
     KeepsSaid D E normal L Out all is names t before texts start outs T its ns := by
   intro world hw normal x p hj hp W rd wr S' O hg hW ha hwr hS hA r hr hu code Γ hc k
-  refine h world hw normal x p hj hp W isScriptVar rd wr S' O hg hW ha hwr hS own r hr code [] Γ ?_ k
+  refine h world hw normal x p hj hp W isScriptVar rd wr S' O hg hW ha hwr hS own r hr code [] [] 0 Γ ?_ k
   rw [hc.trail]
   refine (GoogleSql.Tree.Reference.said_matched (fun a j k ha => ?_) (fun a k M ha hM => ?_) hc (fun _ _ => trivial) _ ?_ hu).weaker (Γ := .first [] O) fun _ _ _ => trivial
   · unfold GoogleSql.Tree.Reference.Placed
