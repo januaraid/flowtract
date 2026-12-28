@@ -1,4 +1,5 @@
 import Flowtract.Adapter.Library
+import Flowtract.Translate.Notices
 import Flowtract.Adapter.Dataform
 import Flowtract.Adapter.Dbt
 
@@ -88,7 +89,11 @@ def settingTexts : List (String × String) :=
 
 /-- 意味: キーの表に無い、読み取りの警告の文とその訳。 -/
 def warningTexts : List (String × String) :=
-  [ (Dbt.headerPremise,
+  [ (Translate.addedNotice,
+     "このノードの送るスクリプトには、Flowtract が文を書き加えることがある。期限で消えうる行の削除、ほかの者も書くテーブルの写し、キーの確認である。このノードについては、書き加えた後の文の並びが、分岐に沿ったスクリプトのどの結果も許すことも、分割ごとの更新が、新しい行の属する分割だけを置き換えることも、証明していない。どちらも、スクリプト自身が送る文についてだけ証明してある。このノードは、証明目標を見て確かめること。"),
+    (Translate.heldNotice,
+     "このノードの文が、自分の文が書き、どのノードも作らないこのテーブルを、書く文のほかで読む。だから、実行の前にこのテーブルに何があるかは、入力である。対象の行は、それによりうる。実行の前にこのテーブルに何があるかを、Flowtract の外で確認すること。"),
+    (Dbt.headerPremise,
      "dbt は、一時的なモデルの sql_header を送らない。一時的なモデルの SQL を、それを使うモデルに埋め込むだけである。Flowtract の外で確認すること：この SQL が実行されることに頼るものが無いこと。"),
     (pointerElsewherePremise,
      "dbt は、名前を挙げたモデルのほかに、版の付かないモデルの名前でビューを書き、このノードは、その名前のテーブルを読むか、その名前の関数を呼ぶ。Flowtract の外で確認すること：このノードが読むか呼ぶものが、検証したもの（宣言した入力、依存閉包の中の定義、または外部の契約が述べるもの）であり、そのビューが、それに取って代わらず、実行の間に変わらないこと。"),

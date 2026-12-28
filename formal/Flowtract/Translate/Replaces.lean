@@ -54,7 +54,7 @@ theorem update_swaps {n : RawNode} {start : Start} {own : GoogleSql.Tree.ScopeTa
 
 成果物のノード `raw` が、そのような更新（`insert_overwrite` で分割の一覧を書かないもの、`microbatch`、`copy_partitions` を使うもの）を分割 `q` について宣言しているとき、テーブルが在り、全件更新でない場合に送る文は、
 スクリプト `w` のジョブから読んだ文 `cmds` に、期限で消える行、写し、キーの確認の文を加えたもの `all` である。加える文が無ければ（`all = cmds`）、成功するどの実行でも、対象の行のうち、分割が新しい行のどれとも違う行はそのまま残り、
-ほかの行は消え、新しい行はすべて入る（`Swapping.Replaces`）。分割の列と仕方は、宣言から決まる（`swapOf`、`swapOf_ok`）。分割が NULL の古い行は残る。
+ほかの行は消え、新しい行はすべて入る（`Swapping.Replaces`）。分割の列と仕方は、宣言と、ノードの出力の列の名前から決まる（`swapOf`、`swapOf_ok`）。分割が NULL の古い行は残る。
 
 述べていないこと: 更新が成功すること。加えた文があるときの、並び全体の結果。後の文が、対象を変えること。`copy_partitions` が分割を 1 つずつ複製する間の、途中の状態。宣言の範囲の外の整数を、BigQuery が 1 つの分割にまとめること。式が分ける値と、
 テーブルの実際の分割が同じであること。dbt がこの文を送ること。
@@ -70,10 +70,10 @@ theorem update_swaps {n : RawNode} {start : Start} {own : GoogleSql.Tree.ScopeTa
 theorem step_replaces (h : step sha i = .done format toFile d) {cs : List ContractDecl} (hc : contractsOf sha i = .ok cs) (p : String → GoogleSql.Core.Branch) {n : CoreNode} (hn : n ∈ d.nodes) :
     ∃ rep ds, i.reading.report = some rep ∧ Proto.Descriptors.ofFileDescriptorSet i.descriptor = .ok ds ∧ ∃ raw ∈ rep.reading.extraction.content.nodes, raw.name = n.name ∧ ∃ tables moved,
       ∀ q inc, raw.swapped = some q → raw.incremental = some inc → (p n.name).present = true → ¬((p n.name).refresh = true ∧ inc.fullRefresh = .allowed) →
-        ∃ start all ms before texts cmds names s, ∃ x : Swapping,
+        ∃ start all ms before texts cmds s, ∃ x : Swapping,
           Sends (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) i.ages tables moved raw n.source (p n.name) (.script start [(n.name, GoogleSql.Core.after n.name)] all ms) ∧
-          jobsOf raw names .incremental = .ok texts ∧ Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 before texts cmds s ∧
-          swapOf n.name names q cmds = some x ∧
+          jobsOf raw (n.columns.map (·.1)) .incremental = .ok texts ∧ Jobs (deskOf ds i.responses cs (d.treeDecls cs).env tables raw "incremental") 0 before texts cmds s ∧
+          swapOf n.name (n.columns.map (·.1)) q cmds = some x ∧
           (all = cmds → ∀ (E : RunWorld) (T : GoogleSql.Tree.Tables) its fin,
             let M := withMeaning (fun m => GoogleSql.Tree.meaning (d.caseDecls cs p) (E.at m) m) ms cmds
             Script.Ev (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] M (fin, none) → x.Replaces (E.env n.name) (start.has.lookup ·) (GoogleSql.Tree.before T its start) [] M fin) := by
@@ -83,14 +83,28 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
   refine ⟨rep, ds, hrep, hds, raw, a1, a2, tables, moved, fun q inc hq hinc hb hr => ?_⟩
   rw [← a2] at hb hr ⊢
   generalize deskOf ds i.responses cs (d.treeDecls cs).env tables raw = desk at a5 ⊢
-  generalize n.source = S at a5 ⊢
+  have made : ∀ {c u rf}, n.source = .update c u rf → ∃ y ∈ c, y.name = GoogleSql.Core.after n.name ∧ y.stmt.output.map (·.1) = n.columns.map (·.1) := fun hs => by
+    have := step_made h n hn (by rw [hs]; nofun) fun _ => ⟨false, false⟩
+    rw [hs] at this
+    obtain ⟨y, h1, h2, h3, h4, -⟩ := this
+    exact ⟨y, h1, h2.trans h3, h4⟩
+  generalize n.source = S at a5 made ⊢
   cases a5 with
   | query hq' => exact absurd hq' (by simp [queryOnly, hinc])
   | view _ _ h1 | script _ _ h1 | only _ _ h1 | operation _ _ h1 | keeps _ _ h1 => cases hinc.symm.trans h1
   | @update inc' creation c s own columns texts u rf hi hj hcr ho hm ht hu hcols =>
     cases hinc.symm.trans hi
     subst hcols
-    obtain ⟨s2, cmds, ms, h2, h3, -, -, -, -, -, -, -, h4⟩ := hu
+    have named : own.cols.map (·.1) = n.columns.map (·.1) := by
+      obtain ⟨y, h1, h2, h3⟩ := made rfl
+      obtain ⟨_, _, -, -, -, -, -, -, -, -, -, -, h4⟩ := hcr
+      have h4 : (s.table? raw.name).all (fun t => c.all fun y => y.name != GoogleSql.Core.after raw.name || y.stmt.output.map (·.1) == t.cols.map (·.1)) = true := h4
+      rw [ho] at h4
+      have := List.all_eq_true.1 h4 y h1
+      rw [h2, a2] at this
+      simp only [bne_self_eq_false, Bool.false_or, beq_iff_eq] at this
+      exact this.symm.trans h3
+    obtain ⟨s2, cmds, ms, h2, h3, -, -, -, -, -, -, -, h4, -⟩ := hu
     obtain ⟨x, hx⟩ := update_swaps h4 hq
     obtain ⟨-, hg, -, -, hs⟩ := swapOf_ok hx
     simp only [swapHolds, Bool.and_eq_true, bne_iff_ne] at hs
@@ -107,10 +121,10 @@ theorem step_replaces (h : step sha i = .done format toFile d) {cs : List Contra
     rw [e3, e4, e1] at sends
     rw [e1, e2] at h2
     rw [e1] at hlen
-    generalize own.cols.map (·.1) = names at ht hx
+    rw [named] at ht hx
     generalize w.commands (desk "incremental") s2 cmds = all at sends hlen
     generalize w.start = start at sends
-    refine ⟨start, all, ms, w.before, texts, cmds, names, s2, x, sends, ht, h2, hx, ?_⟩
+    refine ⟨start, all, ms, w.before, texts, cmds, s2, x, sends, ht, h2, hx, ?_⟩
     intro hall E T its fin M hrun
     have hsnd : M.map (·.2) = cmds := by
       refine List.map_snd_zip ?_

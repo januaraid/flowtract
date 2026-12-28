@@ -5,6 +5,7 @@ import Flowtract.Translate.ProgramTables
 import Flowtract.Translate.Replaces
 import Flowtract.Translate.Spans
 import Flowtract.Translate.Aside
+import Flowtract.Translate.Added
 
 /-!
 # Flowtract.Words.Parts.Discharged — words for what is proved of a delivered translation as a whole
@@ -29,9 +30,13 @@ reading_phrase diHanded (M : Tree.Meaning) (T : Tree.Tables) (ps : List (String 
 reading_phrase diAlong (E : String → Option Bool) (S : Tree.Meaning → Tree.Tables) (rs : List (Tree.Control.Flow (Tree.Reading Tree.Part))) (o : Tree.Control.Out Tree.State) :
     "スクリプトの並び{rs}を分岐に沿って、読んだとおりに実行した結果は、{o}でありうる（前からあるか：{E}、前の内容：{S}）" := Translate.AlongBranches E S rs o
 reading_phrase diScriptVar (n : String) : "{n}がスクリプトの変数を指す名前かどうか" := Translate.isScriptVar n
+reading_phrase diAddedWarning (n : String) : "ノード{n}に、文を書き加えうるという警告" := Translate.addedWarning n
+reading_phrase diHeldWarning (n w : String) : "ノード{n}が、テーブル{w}の実行の前の内容を読むという警告" := Translate.heldWarning n w
 reading_phrase diLoses (n : Adapter.RawNode) (ts : List Schema.Table) : "{n}の作るテーブルか、{ts}のどれかの行が、期限で消えるかどうか" := Translate.loses n ts
 
 reading_names Flowtract.Translate.step_aside : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_aside_told : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
+reading_names Flowtract.Translate.step_added : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_spans : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_hands : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"
 reading_names Flowtract.Translate.step_replaces : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか"

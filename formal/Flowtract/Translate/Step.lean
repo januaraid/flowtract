@@ -1,3 +1,4 @@
+import Flowtract.Translate.Notices
 import Flowtract.Translate.HandedOver
 import Flowtract.Translate.SwapCheck
 import Flowtract.Translate.SpanCheck
@@ -951,8 +952,13 @@ def Script.swapText (w : Script) : String :=
   "the statements that Flowtract wrote for the replacement of the partitions of the new rows (partition column " ++ (w.swap.map (·.field)).getD "" ++
     ") could not be shown to replace exactly these partitions"
 
+/-- 意味: 文の並び `ns` のうち、対象の最後の版を作るものの列の名前が、最後の文の後に見えるもの `s` にある対象のテーブルの列の名前と、順序まで同じであること。ツールが書く更新の文は、
+`s` の列の名前で、列を指す。 -/
+def Script.namesColumns (w : Script) (ns : List GoogleSql.Tree.Node) (s : GoogleSql.Tree.Scope) : Bool :=
+  (s.table? w.before.target).all fun t => ns.all fun y => y.name != w.final || y.stmt.output.map (·.1) == t.cols.map (·.1)
+
 /-- **Which end a refused check has.** A check that fails because of a form the project's SQL or its declaration has ends as unsupported (4) and names it: `Desk.follows`, whose message names the
-statement of the script. A check of what Flowtract wrote itself, or of its own conversion, ends as a failure of its own (5), because nothing in the project is wrong or unsupported: `Script.swapsRight`,
+statement of the script. A check of what Flowtract wrote itself, or of its own conversion, ends as a failure of its own (5), because nothing in the project is wrong or unsupported: `Script.swapsRight`, `Script.namesColumns`,
 `handsOver`, `spanned`, `besided`, `Delivered.Checked`. Neither delivers a translation.
 
 意味: スクリプトを、パイプラインの文の並びに直したもの。3 つ目は、最後の文の後に見えるもの。 -/
@@ -974,18 +980,20 @@ def Script.read (w : Script) (desk : String → Desk) (sha : ByteArray → Strin
     | none =>
       match GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) with
       | .error r => stopReasons (desk w.path).node r
-      | .ok (ns, _) => .ok (.inr (ns, s, ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }))
+      | .ok (ns, _) =>
+        if !w.namesColumns ns s then stopFailed ("node " ++ (desk w.path).node ++ ": its statements do not make the names of the columns that are known of its table")
+        else .ok (.inr (ns, s, ex.map fun x => { exchange sha x.1 x.2.1 with writes := x.2.2 }))
 
 /-- 意味: 文の並び `ns` が、スクリプトのジョブの文字列を、文に切り、文ごとの答えを読み、期限で行が消えることを書き加えて（`Script.commands`）直したもので、`s` が、最後の文の後に見えるもので
 あること。`EXECUTE IMMEDIATE` で実行される文は、そこから見えない変数を読まない。作成の後のテーブルが分かっているときは、列の制限と既定の丸め方が変わらず、
 ツールが列を比べるなら、列も変わらない。対象を作るどの文も、分割とクラスタ化の句が挙げる列を、句の受け付ける型で作る。ツールが対象の列を途中で読んで文を書くなら、そのときの列は、文を書くのに使ったものである
 （`Script.readsSame`）。複製のジョブで分割を置き換えるなら、複製の元は、対象と同じ列を持ち、対象の分割は、作成の後と同じである（`Script.copiesAlike`）。
 分岐のために書いた文の並びは、検査を通る（`Desk.follows`）。
-新しい行の属する分割を置き換えるスクリプトは、宣言した分割をそのとおりに置き換える文を含む（`Script.swapsRight`）。 -/
+新しい行の属する分割を置き換えるスクリプトは、宣言した分割をそのとおりに置き換える文を含む（`Script.swapsRight`）。対象の列の名前は、最後の文の後に見えるものである（`Script.namesColumns`）。 -/
 def Script.Ends (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) (s : GoogleSql.Tree.Scope) : Prop :=
   ∃ cs ms, Jobs (desk w.path) 0 w.before w.texts cs s ∧ GoogleSql.Tree.Script.nodes w.helpers w.start w.before.target w.final (w.commands (desk w.path) s cs) = .ok (ns, ms) ∧
     cs.any w.leaks = false ∧ w.keepsColumns cs = true ∧ w.keepsLimits s = true ∧ w.unlaid? cs = none ∧ w.readsSame (desk w.path) s = true ∧ w.copiesAlike (desk w.path) = true ∧
-    (desk w.path).follows w.before w.texts = true ∧ w.swapsRight cs = true
+    (desk w.path).follows w.before w.texts = true ∧ w.swapsRight cs = true ∧ w.namesColumns ns s = true
 
 /-- 意味: 文の並び `ns` が、スクリプトを読んで直したものであること（`Script.Ends`）。 -/
 def Script.Gives (w : Script) (desk : String → Desk) (ns : List GoogleSql.Tree.Node) : Prop := ∃ s, w.Ends desk ns s
@@ -3277,16 +3285,8 @@ def mayAdd (ages : List Schema.Table) (n : RawNode) (tables : List Schema.Table)
   !queryOnly n && !(n.expires == .never && (expiring tables).isEmpty && n.shared.isEmpty && n.knownFirst.isEmpty && n.late.isEmpty && fading.isEmpty &&
     (n.kind != .operation || (ages.isEmpty && n.keyedBy.all fun x => x.1 == n.sentFor.getD n.name)))
 
-/-- 意味: スクリプトを送るノードに、Flowtract が文を書き加えうるときに、変換に載せる文。 -/
-def addedNotice : String :=
-  "this node sends a script to which Flowtract can add statements: deletions of rows that an expiration can take away, copies of a table that others write too, checks of keys. For this node it is not proved that the list with the added statements permits every result of the script along its branches, nor that an update by partitions replaces exactly the partitions of the new rows; both are proved only of the statements that the script itself sends. Confirm this node by a review of the goals"
-
 /-- 意味: `addedNotice` を載せる警告。 -/
 def addedWarning (n : String) : Adapter.Warning := { code := "statements_added", subject := n, confirm := addedNotice, node := n }
-
-/-- 意味: ノードの処理が、自分の前後の文の書くほかのテーブルを、書く文のほかで読むときに、変換に載せる文。 -/
-def heldNotice : String :=
-  "a statement of this node reads this table, which its own statements write and no node makes, outside the statements that write it. What the table holds before the run is therefore an input: the rows of the target can depend on it. Confirm outside what the table holds before a run"
 
 /-- 意味: `heldNotice` を載せる警告。`n` はノード、`w` はテーブル。 -/
 def heldWarning (n w : String) : Adapter.Warning := { code := "earlier_content_read", subject := n ++ ": reads " ++ w, confirm := heldNotice, node := n }
