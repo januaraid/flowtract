@@ -301,7 +301,12 @@ External obligations (not established by Lean):
     other entry is searched for its name (`Writer.writes`). An entry that can run what its SQL does not show is named instead (`Writer.unclear`): one compiled at run
     time, one with an unknown key, a model whose own code says `run_query`, `statement` or `adapter.`; the macros themselves are not read. Trusted there: that the words
     listed in `readingWords`, a sign that ends no hint, and another name before it show that a table is only read (or its rows left as they are, for GRANT and for CREATE TABLE IF NOT EXISTS without a query), that a statement is split into words as
-    BigQuery does, and what `mayChangeAll` says of statements about a whole dataset. The SQL that is
+    BigQuery does, and what `mayChangeAll` says of statements about a whole dataset. An entry whose SQL can make, change or drop a function, a procedure or a model that a node of the closure uses, itself or through a view it reads or the body of a function it calls, is
+    refused, unless the declared dependencies put it before the node (`Translate.step_makers`; the entries and nodes searched: `Adapter.makers_cover`); a table of the closure or an input that such an entry writes is listed
+    as a warning. An entry that can do what its SQL does not show (`Writer.unclear`: a statement built at run time, the call of a procedure, a program) is not refused: a warning names it for every node that does not depend on it, with the
+    objects and tables of the node, and that it touches none of them is confirmed outside. An entry that runs before the node and is not verified with it (a hook before all models, an entry reached through an assertion only) and can make such an object is named in the same way (`Translate.step_told`). Trusted there: the word before the name of a new object (`Adapter.Made.word`: MODEL, FUNCTION, PROCEDURE), and that
+    `ALTER … RENAME TO` is seen as unclear only; how a name is read (`pathAt`) and when two names can be one (`Made.named`); that the words in `Adapter.onlyUsed` before MODEL, FUNCTION or PROCEDURE show that the object is only used; the names of
+    `Adapter.builtInRoutines`, which BigQuery resolves to its own functions; and that a dependency through an action that is itself disabled still puts the two ends in order. The SQL that is
     part of the processing of a node **of the closure itself** (statements before or after
     its query, its hooks, its header) is delivered with the node, word for word and in its
     order (`Dataform.sends_written`, `Dbt.sends_written`); in a dbt hook `this`, `ref` and `source` are replaced by
@@ -773,9 +778,12 @@ formal model. What it rests on and does not establish:
   a call or a table is its place in the text; and that a function name and signature the analyzer states denote the function of the
   core the table of the conversion gives them.
 * **The order of the output columns of a call.** A contract may leave it open. The analyzer is then told one order, and a statement
-  is accepted only if it reads the result of the call by the names of its columns (`GoogleSql.Tree.order_ok`). **Trusted**: that a
-  statement which passes this check (`GoogleSql.Tree.byName` on its words, `GoogleSql.Tree.wholeRow` on the answer) has the same result
-  for every order of the columns of that result.
+  is accepted only if it reads the result of the call by the names of its columns (`GoogleSql.Tree.order_ok`). Proved, for every resolved tree and every
+  permutation: if the function returns its columns in another order and every call in the tree picks the same columns by their new positions, the
+  statement has the same outcomes and the same output columns (`GoogleSql.Tree.Stmt.placed_ev`). **Trusted**: that the answer of the analyzer for the other
+  order is this tree, up to the order in which scans list the columns they pass on, for a statement that passes the check: no star that shows
+  the columns of the call (`GoogleSql.Tree.byName`, on the words) and no struct with two of these columns (`GoogleSql.Tree.wholeRow`, on the answer; the columns of a WITH query do not count, whose order its
+  SELECT list writes down). `Stmt.placed_ev` speaks of trees only: that a function returns the same rows whatever the order of its columns (`Meaning.Moved`) is its hypothesis, and no step of the product uses it.
 * **The meaning of the resolved statement.** `GoogleSql.Tree.Pipeline.preserved` relates the meaning of the trees
   (`GoogleSql.Tree.Pipeline.Ev`) with the delivered model. That this meaning is the one GoogleSQL and BigQuery give to a
   resolved tree is the judgement of the people who write and review the specification, aided by finite comparisons with the

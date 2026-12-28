@@ -34,6 +34,8 @@ reading_phrase opFilesColumns (ds : List Schema.Table) (n : String) (w : List Go
 reading_phrase opWithFileName (n : String) (b : Bool) (cs : List GoogleSql.Tree.Col) : "外部テーブル{n}の列{cs}に、{b}なら疑似列 _FILE_NAME を加えた列の一覧" := Translate.withFileName n b cs
 reading_phrase opDeclared (i : Translate.StepInput) : "{i}が運ぶ、プロジェクトのスキーマの宣言" := i.declared
 reading_phrase opModels (n : Translate.CoreNode) : "{n}の文が作るモデルの名前の一覧" := n.models
+reading_phrase opMayShow (n : Adapter.RawNode) : "{n}がビューでありうるかどうか"
+  note "ビュー、マテリアライズドビューか、VIEW という語を含む文を送る操作。" := n.mayShow
 reading_phrase opWaiters (n : String) (l : List (String × List String)) : "依存{l}をたどって{n}に着くノードの名前の一覧（そのノード自身を含む）" := Translate.waiters n l
 
 reading_names Flowtract.Translate.step_files : "sha" => "SHA-256の計算", "format" => "出力の形式", "toFile" => "ファイルへ書くかどうか", "n" => "操作のノード", "cols" => "外部テーブルの列", "written" => "書かれた列", "named" => "ファイル名の列の有無", "given" => "決まった列"

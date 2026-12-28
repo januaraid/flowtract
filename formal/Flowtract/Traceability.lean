@@ -9,6 +9,7 @@ import Flowtract.Translate.Connected
 import Flowtract.Translate.Moments
 import Flowtract.Translate.Names
 import Flowtract.Translate.Rights
+import Flowtract.GoogleSql.Tree.Placed
 import Flowtract.Translate.Copied
 import Flowtract.Translate.Start
 import Flowtract.Translate.BatchWindow
@@ -50,6 +51,7 @@ import Flowtract.GoogleSql.Tree.Script.Listed
 import Flowtract.Translate.Losses
 import Flowtract.Translate.Called
 import Flowtract.Translate.Signs
+import Flowtract.Translate.Told
 import Flowtract.GoogleSql.Tree.SignedMean
 import Flowtract.GoogleSql.Tree.Kept
 import Flowtract.Verify.InputPremises
@@ -1143,9 +1145,20 @@ def requirements : List Entry := [
             situation := "前に書いた契約が、いまの定義と違うことを述べたまま残っている"
             wants := "定義と違う契約から、要件が満たされていると報告されることを防ぐ" }
           technical := "読み終えたすべてのノードについて、契約が答えたものの名前（呼び出しを受けた契約の関数と、Done.answered）を、文が定義する関数と手続きの名前（Done.made）と比べる（twofoldFault?）。比べ方は、契約、定義、呼び出し、警告で共通である（GoogleSql.mayName）。逆引用符の中に `\\` で始まる書き方のある名前は、値を決めず、その前までが合うどの名前でもありうるとして比べる（mayStandFor_begins）。ドメインの付いたプロジェクトの `:` を、その書き方で書いた名前は、考えに入れない。"
-          limits := "本体を読めない関数（SQL でない言語など）には、契約を使える。計算できない文字列の EXECUTE IMMEDIATE に契約が答えるとき、その中の呼び出しは見えないので、依存閉包が作る関数と手続きの一覧を、外部で確認する前提に挙げる。依存閉包の外の操作が同じ名前のものを作ることは、CREATE FUNCTION と CREATE PROCEDURE が書かれていれば警告が挙げるが、CREATE TABLE FUNCTION、CREATE AGGREGATE FUNCTION、CREATE MODEL と、文字列の中の定義は、警告も見つけない。スクリプトの読み取りが、定義の名前を Done.made に、効果で置き換えた処理の名前を Done.answered に残すことは、読み取りの定義のとおりであり、定理では述べない。"
+          limits := "本体を読めない関数（SQL でない言語など）には、契約を使える。計算できない文字列の EXECUTE IMMEDIATE に契約が答えるとき、その中の呼び出しは見えないので、依存閉包が作る関数と手続きの一覧を、外部で確認する前提に挙げる。プロジェクトのほかの要素が同じ名前のものを作ることは、次の条件が述べる。スクリプトの読み取りが、定義の名前を Done.made に、効果で置き換えた処理の名前を Done.answered に残すことは、読み取りの定義のとおりであり、定理では述べない。"
           trust := "プロジェクトを省いた関数の名前が、文を実行するプロジェクトのものを指すという、公式文書の記述のとおりであること。" },
         statements := [``Flowtract.Translate.step_answered, ``Flowtract.Translate.contract_apart, ``Flowtract.Translate.one_spelling, ``Flowtract.GoogleSql.mayName_iff] },
+      { title := "依存閉包の文が使う関数、手続き、モデルを、プロジェクトの要素が作りうるなら、使うノードより先に終わると決まっていない限り、変換が断り、先に終わるが検証の対象に入らないものは、名前を挙げて知らせる",
+        description := {
+          summary := "使うものを同じプロジェクトが作るなら、使うノードがそれを待つと宣言されていなければ、初回には無く、次の実行では前の実行のものでありうる。契約は、そのものが何であるかを述べるだけで、使うときに在ることは述べない。そこで、成果物のどの要素の SQL も、使うものの名前について調べ、作るか、変えるか、消しうる要素がノードより先に終わると、宣言された依存（アサーションを通るものも含む）から決まらなければ断る。ノードより後に動く要素も断る。初回には使うものが無く、次からは前の実行のものを使うからである。使うものには、呼ぶ関数の本体と、読むビューが、また使うものも、深さを問わずに数える。先に終わっても、依存閉包に入らない要素（on-run-start のフックや、アサーションを通してだけ待つもの）が作るものは、契約や読んだ定義と違うことがあるので、使うものと要素の名前を挙げて、外部で確認する前提にする。"
+          scene := some {
+            who := "機械学習のモデルを操作の SQL で作り直し、別のテーブルで予測に使うデータ開発者"
+            situation := "予測のテーブルの依存先に、モデルを作る操作を書き忘れている"
+            wants := "初回の実行で失敗するか、古いモデルで予測するテーブルが、要件を満たすと報告されることを防ぐ" }
+          technical := "直接に使うものは、契約が答えた呼び出しと、SQL の字面が挙げる名前と、読むビューである（Done.usesNow）。それが使うことになりうるものは、作り手をたどって数える（Adapter.Uses）。作り手は、成果物のすべての要素と、すべてのノードである。dbt の functions の要素のように、ツールの作る文が関数を定義するものも入る（makers_cover）。作りうることは、作る文の一覧と比べず、探し方によらずに述べてある（Adapter.Maker.Makes）。MODEL、FUNCTION、PROCEDURE の後の名前を、使われるだけだと分かる所を除いて、どれも数える。CREATE TABLE FUNCTION、ALTER、DROP も、手続きの本体の中の文も、これに入る。定数だけから作る EXECUTE IMMEDIATE の文も、同じに調べる（Writer.sent）。渡された変換では、そのような作り手はどれも先に終わり（step_makers）、依存閉包に入らなければ、変換の警告が挙げる（step_told）。変換が読む種類の文ごとに、何を作るか、変えるか、消すかを RawStmt.changes が挙げる。新しい種類の文は、そこに書くまでビルドできない。"
+          limits := "手続きを呼ぶ要素、実行時に文を作る要素、プログラムのように、することのすべては SQL の文字列に無いものが、使うものを作ることは、断らない。要素の名前を、ノードの使うもののすべてとテーブルとともに、外部で確認する前提に挙げる（step_told）。警告が挙げるのは、SQL の字面にある名前による。変換だけが知る呼び出しは、断る側（step_makers）だけが扱う。プロジェクトの外の変更は、依存閉包の外から干渉が無いという前提が述べる。同じノードのスクリプトの中で作ることは、スクリプトの読み取りが扱う。未完了のもの: モデルを作る操作を依存先に宣言しても、CREATE MODEL の文をまだ変換できないので、その操作を依存閉包に持つ対象は断る。契約の答えるモデルを、その操作の作るものとして読めるようにすれば、断らずに済む。"
+          trust := "名前の前の語（Made.word）、名前の読み方と比べ方（pathAt、Made.named）、前の語から使われるだけだと分かるとする規則（onlyUsed）、BigQuery が自分の関数として解決する名前の一覧（builtInRoutines）。SQL の語への分け方が BigQuery と同じであること。無効にされたアクションを通る依存も、両端の順を決めること。" },
+        statements := [``Flowtract.Translate.step_makers, ``Flowtract.Translate.makers_ordered, ``Flowtract.Translate.step_told, ``Flowtract.Adapter.makers_before, ``Flowtract.Adapter.makers_cover, ``Flowtract.Adapter.makers_told, ``Flowtract.GoogleSql.Tree.RawStmt.changes_named] },
       { title := "分割とクラスタ化が変わるために必ず失敗すると分かる CREATE OR REPLACE TABLE と ALTER TABLE は、変換が断る",
         description := {
           summary := "スクリプトの中で作ったテーブルを置き換える文は、CLONE を除いて、分割とクラスタ化が分かっていて、同じときだけ受け付ける。1 回の実行が残すテーブルは、次の実行で、その前に消さない CREATE OR REPLACE TABLE が置き換えるので、どのノードが残すテーブルも、どのノードの求めるものとも比べ、違えば断る。分割の句が変数か現在の時刻を使うときは、実行ごとに違いうるので、同じとはしない。分割かクラスタ化に使われた列は、消すことも、名前を変えることも受け付けない。別の型にすることは、分割に使われた列でだけ断る。ノードの設定が宣言する分割とクラスタ化は、ツールの作成の文に書かれたものとして、ほかの文と同じに比べる。分割とクラスタ化が分からないテーブルの列を変えるときは、そのような列でないことを、前提に挙げる。"
@@ -1385,10 +1398,11 @@ def requirements : List Entry := [
             "変換が、契約の結び付かない呼び出しとして意味を与えるもの（行ごとの式、集約関数、窓関数、別の書き方への読み替えのどれでも）には、どの契約も結び付かない（meant_no_contract）。",
             "契約が結び付くのは、宣言した外部の関数か、意味を与えている名前に数えられない GoogleSQL の関数だけである（externs_not_builtin）。",
             "SQL の中の呼び出しは、宣言したとおりの名前で書かれたものに限る（read_names）。",
-            "列の順序を述べていない契約の呼び出しの結果は、列の名前だけで読まれ、1 行の全体が値になることも無い（order_ok）。"]]
-          limits := "名前の書き方は、渡された変換の、問い合わせ 1 つで作るどのノードについても step_query_names が、前後に実行する文と増分更新の文については step_names_clear が述べる。契約の無い関数の名前は、ここでは述べない。"
-          trust := "解析器が、登録した番号を、その登録に解決した呼び出しにだけ付けること。" },
-        statements := [``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.meant_no_contract, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names, ``Flowtract.Translate.step_query_names, ``Flowtract.Translate.step_names_clear] },
+            "列の順序を述べていない契約の呼び出しの結果は、列の名前だけで読まれ、その 2 つ以上の列を要素に持つ構造体も無い（order_ok）。",
+            "解析器の答えの木で、呼び出しの列をどう並べ替えても、文の結果は、出力の列の名前、型、順序も含めて同じである（placed_ev）。"]]
+          limits := "名前の書き方は、渡された変換の、問い合わせ 1 つで作るどのノードについても step_query_names が、前後に実行する文と増分更新の文については step_names_clear が述べる。契約の無い関数の名前は、ここでは述べない。placed_ev は、解析器の答えの木についてだけ述べる。並べ替えた関数が同じ行を返すことは、その前提（Meaning.Moved）であり、変換と検証の経路のどこも、この定理を使わない。未完了のもの: 列の順序を述べていない契約では、STRUCT(id, score)、SELECT AS STRUCT、(id, score) のように、書いた人が順序を決めた構造体も、行をそのまま構造体にしたものと答えの木では見分けられないので、断る。WITH の問い合わせの結果の列だけは見分けて受け付ける。列を並べ替えて登録したときの答えも解析器に求め、2 つの答えが同じ意味であることを確かめれば、断らずに済む。"
+          trust := "解析器が、登録した番号を、その登録に解決した呼び出しにだけ付けること。列の順序だけを違えて登録したときの答えが、order_ok の検査に通る文では、placed_ev の述べる木と、走査が列を挙げる順のほかは同じであること。" },
+        statements := [``Flowtract.GoogleSql.Tree.Stmt.placed_ev, ``Flowtract.Translate.extern_registered, ``Flowtract.Translate.tvf_registered, ``Flowtract.Translate.context_unique, ``Flowtract.Translate.meant_no_contract, ``Flowtract.Translate.externs_not_builtin, ``Flowtract.GoogleSql.Tree.order_ok, ``Flowtract.GoogleSql.Tree.read_names, ``Flowtract.Translate.step_query_names, ``Flowtract.Translate.step_names_clear] },
       { title := "スクリプトが作る JavaScript の一時的な関数は、そのノード、名前、本体、型についての契約が宣言されているときだけ受け付けられ、その契約の相手の呼び出しとして扱われる",
         description := {
           summary := "Flowtract は JavaScript のコードを読まない。関数について頼ることは、外部契約に書く。契約は、関数の本体の文面そのものに結び付くので、本体を 1 文字でも変えれば、前の契約は使われず、文は断られる。",

@@ -1096,6 +1096,16 @@ theorem crossFault_named {done : List Done} {names : List String} (hd : ∀ d �
       · cases h; exact hd d hm
       · cases h
 
+theorem makerFault_named {done : List Done} {names : List String} (hd : ∀ d ∈ done, d.raw.name ∈ names) {writers : List Adapter.Writer} {nodes : List RawNode} :
+    ∀ y, makerFault? writers nodes done = some y → y.1 ∈ names := by
+  unfold makerFault?
+  dsimp only
+  refine of_or ?_ (of_findSome fun d hm => of_map fun _ => hd d hm)
+  unfold caseFault?
+  intro y h
+  repeat' split at h
+  all_goals first | cases h | exact of_findSome (P := fun y : String × String × String => y.1 ∈ names) (fun d hm => of_findSome fun _ _ => of_map fun _ => hd d hm) y h
+
 theorem cachedFaultsBy_named : ∀ (vs us : GoogleSql.Core.ViewMarks) (done : List Done) (cs : List GoogleSql.Tree.Converted) (y : String × String × String),
     cachedFaultsBy vs us done cs = some y → y.1 ∈ cs.map (·.name)
   | _, _, [], _, _, h => by simp [cachedFaultsBy] at h
@@ -1177,7 +1187,7 @@ theorem refuses_finished (sha : ByteArray → String) (i : StepInput) (f : Fixed
           · split
             · rename_i n c t hq
               exact refuses_unsupported _ _ _ (placed _ (of_or (P := fun y : String × String × String => y.1 ∈ f.static.tr.closure)
-                (cachedFault_named hd hc) (crossFault_named hd) _ hq) _)
+                (cachedFault_named hd hc) (of_or (crossFault_named hd) (makerFault_named hd)) _ hq) _)
             · dsimp only
               split
               · exact refuses_separated _ _ (placed _ ht)

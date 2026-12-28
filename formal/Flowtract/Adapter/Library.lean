@@ -80,12 +80,15 @@ def starts (within : Bool) : List Word → List (List Word)
   | [] => []
   | w :: ws => (if within then [] else [w :: ws]) ++ starts (w == .sign '.' || w.is "into" || w.is "insert" || w.is "table" || w.is "exists") ws
 
-/-- 意味: 文字列が、括弧を続けて書く名前（関数か手続きの呼び出しの形）の、書かれたとおりの全体。先頭の `SAFE.` は除く。
-例: `` `p.d`.f(x) `` では `p.d.f`。 -/
-def calledPaths (s : String) : List String :=
-  (starts false (wordsOf s)).filterMap fun ws => match pathAt ws with
+/-- 意味: 語の並びが、括弧を続けて書く名前（`calledPaths`）。 -/
+abbrev callsOf (ws : List Word) : List String :=
+  (starts false ws).filterMap fun ws => match pathAt ws with
     | some (n, .sign '(' :: _) => some (if n.toLower.startsWith "safe." then (n.drop 5).toString else n)
     | _ => none
+
+/-- 意味: 文字列が、括弧を続けて書く名前（関数か手続きの呼び出しの形）の、書かれたとおりの全体。先頭の `SAFE.` は除く。
+例: `` `p.d`.f(x) `` では `p.d.f`。 -/
+def calledPaths (s : String) : List String := callsOf (wordsOf s)
 
 /-! ## Which functions a text defines -/
 
@@ -189,7 +192,7 @@ def Runs.behind (r : Runs) (texts : List (List String)) : Runs :=
   if texts.isEmpty then r else ⟨before ++ r.create, before ++ r.refresh, before ++ r.incremental⟩
 
 /-- **The functions and procedures a node calls that another node of the project makes, although the node does not wait for it.** The name is found in the words of the
-SQL, so a table of the same name can be taken for a function: what follows from an entry is a warning or a refusal, never an acceptance.
+SQL, so a table of the same name can be taken for a function: what follows from an entry is a refusal, never an acceptance.
 
 意味: ノード `n` の SQL が呼ぶ関数と手続きのうち、プロジェクトの別のノードが定義し、しかも `n` がそのノードを待つと宣言されていないもの。関数の名前と、定義するノード。 -/
 def strayFunctions (nodes : List RawNode) (n : RawNode) : List (String × RawNode) :=
@@ -204,16 +207,6 @@ def strayReasons (nodes : List RawNode) (n : RawNode) : List (String × String) 
   ((strayFunctions nodes n).filter fun x => !x.2.unsupported.isEmpty).map fun x =>
     ("the SQL calls or defines the function or procedure " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
       ", ".intercalate (x.2.unsupported.map fun r => r.1 ++ ": " ++ r.2))
-
-/-- 意味: 待つと宣言されていないノードが、呼ばれる関数を定義していることについて、外で確認する事実。 -/
-def strayPremise : String :=
-  "The SQL of this node calls or defines the function or procedure, and the named node of the project makes a function or a procedure of this name (compared without regard to letter case), but the calling node does not wait for it. To be confirmed outside Flowtract: whenever the calling node runs, the function is the one that was verified (the definition in the dependency closure, or what the external contract states), and the named node does not replace it by another one during the run."
-
-/-- 意味: ノードごとの、`strayFunctions` についての警告。 -/
-def strayWarnings (nodes : List RawNode) : List Warning :=
-  if nodes.all fun n => n.routines.isEmpty then [] else
-  (nodes.filter fun n => supportedNodeKind n.kind).flatMap fun n => (strayFunctions nodes n).map fun x =>
-    { code := "function_made_elsewhere", subject := n.name ++ ": " ++ x.1 ++ ", made by " ++ x.2.name, confirm := strayPremise, node := n.name }
 
 /-! ## Views written beside a node
 

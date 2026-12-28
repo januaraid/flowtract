@@ -3347,7 +3347,7 @@ project runs the statements. Nothing is asked of the form of a name: `answered` 
 題名: 契約が答えた関数の呼び出しと、契約の効果で置き換えた手続きの呼び出しは、既定のプロジェクトが何であっても、閉包のどの文が定義するもの（本体を読める関数と、手続き）とも違う
 
 述べていないこと: 本体を読めない関数（SQL でない言語、本体の中の問い合わせ）と同じ関数の契約があること。その定義が契約を満たすことは、契約の前提として、
-外部で確認する。閉包の外の操作が、同じ名前の関数を作ること（`Adapter.strayWarnings`）。計算できない文字列の EXECUTE IMMEDIATE が、閉包の作る関数や手続きを
+外部で確認する。閉包の外の操作が、同じ名前の関数を作ること（`makers_ordered`）。計算できない文字列の EXECUTE IMMEDIATE が、閉包の作る関数や手続きを
 呼ぶこと（`textPremises`）。
 
 変数:
@@ -3385,6 +3385,68 @@ def openFault? (done : List Done) : Option (String × String × String) :=
 違う自分のテーブルを、作る前に消すこと。無ければ「なし」。 -/
 def crossFault? (drops : Bool) (files : List String) (nodes : List RawNode) (contracts : List ContractDecl) (done : List Done) (cs : List GoogleSql.Tree.Converted) : Option (String × String × String) :=
   ((((((viewFault? done cs).or (splitFault? drops done)).or (takenFault? files done)).or (kindFault? nodes done)).or (twofoldFault? contracts done)).or (besideFault? done)).or ((openFault? done).or (keyFault? done))
+
+/-! ### What a node uses is made before it -/
+
+/-- 意味: 読み終えたノードが使う、契約が答えた関数、手続き、モデル。スクリプトの作る一時的な関数（`Tree.tempCallee`）と、組み込みの関数（`Adapter.builtIn`）は除く。 -/
+def Done.answers (d : Done) : List Adapter.Made :=
+  let fns := (d.calls.map (·.fn)).filter (!·.startsWith "temp:") ++ d.answered
+  (fns.filter (!Adapter.builtIn ·)).map .answered ++ (d.calls.flatMap (·.model.toList)).map .model
+
+/-- 意味: 読み終えたノードの名前ごとの、契約が答えたもの。 -/
+def answersOf (done : List Done) (name : String) : List Adapter.Made := (done.filter (·.raw.name == name)).flatMap (·.answers)
+
+/-- 意味: 変換が知る、プロジェクトの作り手のすべて（`Adapter.makers`）。 -/
+def makersOf (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : List Adapter.Maker := Adapter.makers writers nodes (answersOf done)
+
+/-- 意味: 読み終えたノードが直接に使うもの。契約が答えたもの、SQL の字面が挙げるもの、読むビュー。 -/
+def Done.usesNow (nodes : List RawNode) (done : List Done) (d : Done) : List Adapter.Made := d.raw.usesOf (Adapter.viewNames nodes) (answersOf done)
+
+/-- 意味: 使うものを作る要素が、ノードより先に終わると決まっていないことの説明。 -/
+def lateMakerText (o : Adapter.Made) (name : String) (t : Adapter.Turn) : String := (match t with
+  | .after => o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), can be made, changed or dropped by " ++ name ++ " of the project, which runs after the node. " ++
+      "In a first run the object is not there unless somebody made it beforehand, and in a later run the node uses the one that the run before left. Neither is what this verification speaks about. Make the object before the node, and declare the dependency"
+  | _ => o.shown ++ ", which the node uses (itself, or through a view it reads or a function it calls), can be made, changed or dropped by " ++ name ++
+      " of the project, and no declared dependency says which of the two runs first. In the first run the object may not be there, and in a later run it may be the one of an earlier run. Declare " ++ name ++ " as a dependency of the node (Dataform: dependencies; dbt: depends_on)") ++
+  match o with
+  | .model _ => ". An operation that makes a model can be converted as a node of its own; what a function answers with the model still needs a contract"
+  | _ => ""
+
+/-- 意味: 閉包のノードの作るか読むテーブルと、大文字と小文字だけが違う名前のテーブルを、プロジェクトの別のノードが作り、データセットを `is_case_insensitive` を真にして作る文が、成果物に在るために断る理由。無ければ「なし」。 -/
+def caseFault? (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
+  if !writers.any (fun x => x.texts.any fun t => Adapter.anyPlace (fun _ w r => w.is "is_case_insensitive" && !(match r with | .sign '=' :: v :: _ => v.is "false" | _ => false)) [] (Adapter.wordsOf t)) then none else
+  done.findSome? fun d => (d.raw.name :: d.raw.declaredDeps).findSome? fun t => (nodes.find? fun n => n.name != t && n.name.toLower == t.toLower).map fun n =>
+    (d.raw.name, "name", t ++ " and " ++ n.name ++ " differ in letter case only, and a statement of the project makes a dataset that does not tell letter case apart (is_case_insensitive), in which the two are one table. Give one of them another name")
+
+/-- 意味: 閉包のノードの使うことになりうる関数、手続き、モデルを、プロジェクトの別の要素が作りえて、それがノードより先に終わると、宣言された依存から決まらないために、変換を断る理由（ノード、見出し、文）。無ければ「なし」。 -/
+def makerFault? (writers : List Adapter.Writer) (nodes : List RawNode) (done : List Done) : Option (String × String × String) :=
+  let ms := makersOf writers nodes done
+  let made := Adapter.indexOf ms (Std.HashSet.ofList (done.flatMap (·.usesNow nodes done) ++ ms.flatMap (·.uses))).toList
+  (caseFault? writers nodes done).or <| done.findSome? fun d => (Adapter.lateMaker? made nodes d.raw (d.usesNow nodes done)).map fun x =>
+    (d.raw.name, "dependency", match x.2 with
+      | some m => lateMakerText x.1 m.entry.name (Adapter.turnOf nodes d.raw m.entry)
+      | none => "Flowtract could not follow what " ++ x.1.shown ++ " uses to its end")
+
+/-- **What a node uses is not made after it, nor at an undeclared time, by the project itself.** An external contract states what an object is; it does not state that the object is there before the node
+runs. Where the artifact shows that the project makes the object, this has to follow from the declared dependencies.
+
+題名: 断る理由が無ければ、読み終えたどのノードの使うことになりうる関数、手続き、モデル、ビューについても、それを作りうるプロジェクトのどの要素も、そのノードより先に終わる
+
+「使うことになりうるもの」は、使う関数の本体や、読むビューが、また使うものを含む。深さは問わない（`Adapter.Uses`）。
+
+述べていないこと: 作りうることが文字列から分からない要素（`Adapter.Writer.unclear`）と、プロジェクトの外の誰かが、それを変えないこと。先に作られるものが、契約の述べるとおりのものであること。
+
+変数:
+* `writers` — 成果物のすべての要素が送る SQL
+* `nodes` — プロジェクトのノード
+* `done` — 読み終えたノード
+* `d` — 使うノード
+* `o` — 使うことになりうるもの。例: モデル `p.ml.churn`
+* `x` — 作り手。例: `CREATE OR REPLACE MODEL p.ml.churn` を送る操作 -/
+theorem makers_ordered {writers : List Adapter.Writer} {nodes : List RawNode} {done : List Done} (h : makerFault? writers nodes done = none) {d : Done} (hd : d ∈ done)
+    {o : Adapter.Made} (ho : Adapter.Uses (makersOf writers nodes done) (d.usesNow nodes done) o) {x : Adapter.Maker} (hx : x ∈ makersOf writers nodes done) (hm : x.Makes o) :
+    Adapter.Before nodes d.raw x :=
+  Adapter.makers_before (Option.map_eq_none_iff.1 (List.findSome?_eq_none_iff.1 (Option.or_eq_none_iff.1 h).2 d hd)) Adapter.makers_lists ho hx hm
 
 /-! ### Readings of an input at different moments
 
@@ -3485,7 +3547,7 @@ def finished (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Progr
           (pastFault? (usedInputs f p.done ++ p.done.flatMap fun d => leftTables d.raw.name d.source) (cs.map fun x => (x.name, x.cols, x.stage))) with
       | some (n, t) => stopUnsupported n "SQL" t
       | none =>
-        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or (crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts p.done cs) with
+        match (cachedFault? (f.static.sources.map (·.table)) p.done cs).or ((crossFault? f.static.drops f.static.files f.static.content.nodes f.contracts p.done cs).or (makerFault? f.static.report.reading.writers f.static.content.nodes p.done)) with
         | some (n, c, t) => stopUnsupported n c t
         | none =>
           let d := assembled sha i f p cs
