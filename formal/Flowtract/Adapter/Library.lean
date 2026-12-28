@@ -2,6 +2,8 @@ import Flowtract.Adapter.Sent
 import Flowtract.Adapter.Policy
 import Flowtract.Adapter.Once
 import Flowtract.GoogleSql.Routine
+import Std.Data.HashMap.Lemmas
+import Std.Data.HashSet.Lemmas
 
 /-!
 # Flowtract.Adapter.Library — functions that stay, and the nodes that call them
@@ -159,12 +161,132 @@ def RawNode.callers (n : RawNode) : List String :=
 def RawNode.library? (n : RawNode) : Option (List String) :=
   if n.kind == .operation && !n.ownTexts.isEmpty && n.ownTexts.all onlyFunctions then some n.ownTexts else none
 
-/-- 意味: ノード `n` より先に終わるノード。`fuel` は、たどる段数。 -/
+/-- 意味: 依存先 `seen` を待つノードより先に終わるノード。`fuel` は、たどる段数。毎回すべてのノードを見るので、意味を述べるためと、まれに通る所でだけ使う。
+ノードごとに計算する所は `Waits.before` を使う（`before_eq`）。 -/
 def waitsFor (nodes : List RawNode) : Nat → List String → List String
   | 0, seen => seen
   | fuel + 1, seen =>
     let next := (seen ++ (nodes.filter fun n => seen.contains n.name).flatMap (·.declaredDeps)).eraseDups
     if next.length = seen.length then seen else waitsFor nodes fuel next
+
+/-- 意味: 名前から、辺 `m` をたどって着く名前のすべて。`front` は、いま着いたばかりの名前、`seen` は、もう着いた名前、`fuel` は、たどる段数。 -/
+def reached (m : Std.HashMap String (List String)) : Nat → List String → Std.HashSet String → Std.HashSet String
+  | 0, _, seen => seen
+  | fuel + 1, front, seen =>
+    let next := front.foldl (fun acc x => (m.getD x []).foldl (fun acc y => if acc.2.contains y then acc else (y :: acc.1, acc.2.insert y)) acc) (([] : List String), seen)
+    if next.1.isEmpty then seen else reached m fuel next.1 next.2
+
+/-- 意味: 辺の一覧を、始まりの名前ごとにまとめたもの。 -/
+def edges (es : List (String × String)) : Std.HashMap String (List String) := es.foldl (fun m e => m.insert e.1 (e.2 :: m.getD e.1 [])) {}
+
+/-- 意味: プロジェクトのノードの依存先を、名前で引けるようにしたもの。`most` は、たどる段数の上限（ノードの数）。 -/
+structure Waits where
+  deps : Std.HashMap String (List String)
+  most : Nat
+
+/-- 意味: ノード `nodes` の `Waits`。プロジェクトに 1 回作る。 -/
+def waitsOf (nodes : List RawNode) : Waits := ⟨edges (nodes.flatMap fun n => n.declaredDeps.map (n.name, ·)), nodes.length⟩
+
+/-- 意味: `deps` に依存すると宣言されたノードが待つ名前のすべて。 -/
+def Waits.before (w : Waits) (deps : List String) : Std.HashSet String := reached w.deps w.most deps (.ofList deps)
+
+private theorem mem_edges (k x : String) (es : List (String × String)) : x ∈ (edges es).getD k [] ↔ (k, x) ∈ es := by
+  have gen : ∀ (es : List (String × String)) (m : Std.HashMap String (List String)),
+      x ∈ (es.foldl (fun m e => m.insert e.1 (e.2 :: m.getD e.1 [])) m).getD k [] ↔ x ∈ m.getD k [] ∨ (k, x) ∈ es := by
+    intro es
+    induction es with
+    | nil => intro m; simp
+    | cons e es ih =>
+      intro m
+      rw [List.foldl_cons, ih, Std.HashMap.getD_insert, List.mem_cons]
+      by_cases h : e.1 = k
+      · subst h; simp [Prod.ext_iff, or_left_comm, or_assoc]
+      · have h' : ¬ k = e.1 := fun g => h g.symm
+        simp [h, h', Prod.ext_iff]
+  rw [edges, gen]; simp
+
+private theorem mem_round (x : String) : ∀ (ds : List String) (acc : List String × Std.HashSet String),
+    (x ∈ (ds.foldl (fun acc y => if acc.2.contains y then acc else (y :: acc.1, acc.2.insert y)) acc).1 ↔ x ∈ acc.1 ∨ (x ∈ ds ∧ x ∉ acc.2)) ∧
+    (x ∈ (ds.foldl (fun acc y => if acc.2.contains y then acc else (y :: acc.1, acc.2.insert y)) acc).2 ↔ x ∈ acc.2 ∨ x ∈ ds)
+  | [], acc => by simp
+  | d :: ds, acc => by
+    rw [List.foldl_cons, (mem_round x ds _).1, (mem_round x ds _).2]
+    by_cases hd : d ∈ acc.2 <;> by_cases hx : x = d
+    · subst hx; simp [hd]
+    · simp [hd, hx]
+    · subst hx; simp [hd]
+    · have hx' : ¬ d = x := fun g => hx g.symm
+      simp [hd, hx, hx']
+
+private theorem eraseDups_twice (xs : List String) : xs.eraseDups.eraseDups = xs.eraseDups := by
+  match xs with
+  | [] => rfl
+  | x :: xs =>
+    have h : (xs.filter fun y => !y == x).eraseDups.filter (fun y => !y == x) = (xs.filter fun y => !y == x).eraseDups :=
+      List.filter_eq_self.2 fun y hy => (List.mem_filter.1 (List.mem_eraseDups.1 hy)).2
+    rw [List.eraseDups_cons, List.eraseDups_cons, h, eraseDups_twice (xs.filter fun y => !y == x)]
+termination_by xs.length
+decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le _ _)
+
+/-- Both follow the dependencies level by level. One looks at every node in every level, the other only at the names the last level added. -/
+private theorem mem_reached {nodes : List RawNode} (x : String) : ∀ (fuel : Nat) {front seen : List String} {s : Std.HashSet String},
+    (∀ y, y ∈ s ↔ y ∈ seen) → (∀ y ∈ front, y ∈ seen) → (∀ n ∈ nodes, n.name ∈ seen → n.name ∉ front → ∀ d ∈ n.declaredDeps, d ∈ seen) →
+    seen.eraseDups = seen → (x ∈ reached (waitsOf nodes).deps fuel front s ↔ x ∈ waitsFor nodes fuel seen)
+  | 0, _, _, _, hs, _, _, _ => hs x
+  | fuel + 1, front, seen, s, hs, hf, hc, hn => by
+    have hm (y : String) : y ∈ front.flatMap (fun k => (waitsOf nodes).deps.getD k []) ↔ ∃ n ∈ nodes, n.name ∈ front ∧ y ∈ n.declaredDeps := by
+      simp only [List.mem_flatMap, waitsOf, mem_edges, List.mem_map, Prod.mk.injEq]
+      exact ⟨fun ⟨k, hk, n, hn, d, hd, e, e'⟩ => ⟨n, hn, e ▸ hk, e' ▸ hd⟩, fun ⟨n, hn, hk, hd⟩ => ⟨_, hk, n, hn, _, hd, rfl, rfl⟩⟩
+    have hd (y : String) : y ∈ (nodes.filter fun n => seen.contains n.name).flatMap (·.declaredDeps) ↔ ∃ n ∈ nodes, n.name ∈ seen ∧ y ∈ n.declaredDeps := by
+      simp [List.mem_flatMap, and_assoc]
+    unfold reached waitsFor
+    rw [← List.foldl_flatMap]
+    have h1 (y : String) := (mem_round y (front.flatMap fun k => (waitsOf nodes).deps.getD k []) ([], s)).1
+    have h2 (y : String) := (mem_round y (front.flatMap fun k => (waitsOf nodes).deps.getD k []) ([], s)).2
+    simp only [List.not_mem_nil, false_or, hm, hs] at h1 h2
+    generalize (front.flatMap fun k => (waitsOf nodes).deps.getD k []).foldl _ (([] : List String), s) = r at h1 h2 ⊢
+    generalize he : (nodes.filter fun n => seen.contains n.name).flatMap (·.declaredDeps) = ds at hd ⊢
+    have hall : r.1.isEmpty = true ↔ ∀ y ∈ ds, y ∈ seen := by
+      rw [List.isEmpty_iff, List.eq_nil_iff_forall_not_mem]
+      refine ⟨fun h y hy => ?_, fun h y hy => ?_⟩
+      · obtain ⟨n, hn, hk, hd⟩ := (hd y).1 hy
+        by_cases hq : n.name ∈ front
+        · exact Decidable.byContradiction fun g => h y ((h1 y).2 ⟨⟨n, hn, hq, hd⟩, g⟩)
+        · exact hc n hn hk hq y hd
+      · obtain ⟨⟨n, hn, hk, hd'⟩, g⟩ := (h1 y).1 hy
+        exact g (h y ((hd y).2 ⟨n, hn, hf _ hk, hd'⟩))
+    have hlen : (seen ++ ds).eraseDups.length = seen.length ↔ ∀ y ∈ ds, y ∈ seen := by
+      rw [List.eraseDups_append, hn, List.length_append, Nat.add_eq_left, List.length_eq_zero_iff, List.eq_nil_iff_forall_not_mem]
+      simp [List.mem_eraseDups, List.removeAll]
+    by_cases h : ∀ y ∈ ds, y ∈ seen
+    · simp only [hall.2 h, hlen.2 h, ite_true]; exact hs x
+    · simp only [mt hall.1 h, mt hlen.1 h, ite_false, Bool.false_eq_true]
+      have hnext (y : String) : y ∈ r.2 ↔ y ∈ (seen ++ ds).eraseDups := by
+        rw [h2, List.mem_eraseDups, List.mem_append, hd]
+        refine ⟨Or.imp_right fun ⟨n, hn, hk, g⟩ => ⟨n, hn, hf _ hk, g⟩, fun g => ?_⟩
+        rcases g with g | ⟨n, hn, hk, g⟩
+        · exact .inl g
+        · by_cases hq : n.name ∈ front
+          · exact .inr ⟨n, hn, hq, g⟩
+          · exact .inl (hc n hn hk hq y g)
+      refine mem_reached x fuel hnext (fun y hy => (hnext y).1 ((h2 y).2 (.inr ((h1 y).1 hy).1))) (fun n hn hk hq y hy => ?_) (eraseDups_twice _)
+      have hk' : n.name ∈ seen := Decidable.byContradiction fun g =>
+        hq ((h1 _).2 ⟨((h2 _).1 ((hnext _).2 hk)).resolve_left g, g⟩)
+      exact List.mem_eraseDups.2 (List.mem_append_right _ ((hd y).2 ⟨n, hn, hk', hy⟩))
+
+/-- 題名: 一度に引けるようにした依存先から求めた「待つノード」は、毎回すべてのノードを見て求めたものと同じである
+
+No premise: circles, several nodes of one name, and names that belong to no node are included.
+
+変数:
+* `nodes` — プロジェクトのノード
+* `deps` — 待つ側の、宣言された依存先
+* `x` — 名前。例: `p.mart.orders` -/
+theorem before_eq (nodes : List RawNode) (deps : List String) (x : String) :
+    ((waitsOf nodes).before deps).contains x = (waitsFor nodes nodes.length deps.eraseDups).contains x := by
+  rw [Bool.eq_iff_iff, Std.HashSet.contains_iff_mem, List.contains_iff_mem]
+  exact mem_reached x nodes.length (fun y => by simp [Std.HashSet.mem_ofList]) (fun y hy => List.mem_eraseDups.2 hy)
+    (fun n _ hk hq => absurd (List.mem_eraseDups.1 hk) hq) (eraseDups_twice _)
 
 /-- 意味: SQL の文字列のどれかが呼ぶ名前を、部分に分けたもの（`GoogleSql.routineParts`）。 -/
 def calledIn (callers : List String) : List (List String) := ((callers.flatMap calledPaths).map GoogleSql.routineParts).eraseDups
@@ -186,8 +308,8 @@ def libraryOf (nodes : List RawNode) (defs : List (RawNode × List String)) : Na
       libraryOf nodes defs fuel d.1.declaredDeps d.2 ++ [d.2]) |>.eraseDups
 
 /-- 意味: `defs` の操作のうち、`deps` を待つ側が待ち、`callers` の SQL が呼びうる関数を定義するものの、`defs` の中の位置。 -/
-def candidatesAt (nodes : List RawNode) (defs : List (RawNode × List String)) (deps callers : List String) : List Nat :=
-  let before := waitsFor nodes nodes.length deps.eraseDups
+def candidatesAt (waits : Waits) (defs : List (RawNode × List String)) (deps callers : List String) : List Nat :=
+  let before := waits.before deps
   let called := calledIn callers
   (defs.zipIdx.filter fun x => before.contains x.1.1.name && x.1.1.defines.any (reaches called)).map (·.2)
 
@@ -196,16 +318,16 @@ def placed (defs : List (RawNode × List String)) (ds : List (Nat × Option (Lis
   (ds.flatMap fun d => d.2.getD [] ++ (defs[d.1]?.map (·.2)).toList).eraseDups
 
 /-- 意味: 関数を定義する操作の位置と、その操作が呼ぶ操作の位置。 -/
-def libraryGraph (nodes : List RawNode) (defs : List (RawNode × List String)) : List (Nat × List Nat) :=
-  defs.zipIdx.map fun x => (x.2, candidatesAt nodes defs x.1.1.declaredDeps x.1.2)
+def libraryGraph (waits : Waits) (defs : List (RawNode × List String)) : List (Nat × List Nat) :=
+  defs.zipIdx.map fun x => (x.2, candidatesAt waits defs x.1.1.declaredDeps x.1.2)
 
 /-- 意味: 関数を定義する操作の位置と、その前に置く SQL の表。どの操作についても 1 回だけ作る（`Once.table`）。 -/
-def libraryTable (nodes : List RawNode) (defs : List (RawNode × List String)) : List (Nat × List (List String)) :=
-  Once.table (libraryGraph nodes defs) (placed defs) defs.length
+def libraryTable (waits : Waits) (defs : List (RawNode × List String)) : List (Nat × List (List String)) :=
+  Once.table (libraryGraph waits defs) (placed defs) defs.length
 
 /-- 意味: `libraryOf` を、プロジェクトに 1 つの表 `found` から作ること。 -/
-def libraryFrom (nodes : List RawNode) (defs : List (RawNode × List String)) (found : List (Nat × List (List String))) (deps callers : List String) : List (List String) :=
-  placed defs ((candidatesAt nodes defs deps callers).map fun i => (i, found.lookup i))
+def libraryFrom (waits : Waits) (defs : List (RawNode × List String)) (found : List (Nat × List (List String))) (deps callers : List String) : List (List String) :=
+  placed defs ((candidatesAt waits defs deps callers).map fun i => (i, found.lookup i))
 
 private theorem lookup_zipIdx {α β : Type} (f : α → β) (i : Nat) : ∀ (l : List α) (k : Nat),
     ((l.zipIdx k).map fun x => (x.2, f x.1)).lookup (k + i) = l[i]?.map f := by
@@ -225,14 +347,14 @@ private theorem lookup_zipIdx {α β : Type} (f : α → β) (i : Nat) : ∀ (l 
 private theorem placed_eq (nodes : List RawNode) (defs : List (RawNode × List String)) (deps callers : List String)
     {get : Nat → Option (List (List String))} {f : RawNode × List String → List (List String)}
     (h : ∀ i d, defs[i]? = some d → (get i).getD [] = f d) :
-    placed defs ((candidatesAt nodes defs deps callers).map fun i => (i, get i)) =
+    placed defs ((candidatesAt (waitsOf nodes) defs deps callers).map fun i => (i, get i)) =
       ((defs.filter fun d => (waitsFor nodes nodes.length deps.eraseDups).contains d.1.name && d.1.defines.any (reaches (calledIn callers))).flatMap
         fun d => f d ++ [d.2]).eraseDups := by
   have hd (p : RawNode × List String → Bool) : defs.filter p = (defs.zipIdx.filter fun x => p x.1).map (·.1) := by
     conv => lhs; rw [← List.zipIdx_map_fst 0 defs]
     rw [List.filter_map]; rfl
   rw [hd, placed, candidatesAt]
-  simp only [List.flatMap_map]
+  simp only [List.flatMap_map, before_eq]
   rw [List.flatMap_def, List.flatMap_def]
   congr 2
   refine List.map_congr_left fun x hx => ?_
@@ -240,11 +362,11 @@ private theorem placed_eq (nodes : List RawNode) (defs : List (RawNode × List S
   rw [h _ _ hi, hi]; rfl
 
 private theorem level_library (nodes : List RawNode) (defs : List (RawNode × List String)) : ∀ (n i : Nat) (d : RawNode × List String), defs[i]? = some d →
-    (Once.level (libraryGraph nodes defs) (placed defs) n i).getD [] = libraryOf nodes defs n d.1.declaredDeps d.2
+    (Once.level (libraryGraph (waitsOf nodes) defs) (placed defs) n i).getD [] = libraryOf nodes defs n d.1.declaredDeps d.2
   | 0, _, _, _ => rfl
   | n + 1, i, d, h => by
-    have hl : (libraryGraph nodes defs).lookup i = some (candidatesAt nodes defs d.1.declaredDeps d.2) := by
-      have := lookup_zipIdx (fun d : RawNode × List String => candidatesAt nodes defs d.1.declaredDeps d.2) i defs 0
+    have hl : (libraryGraph (waitsOf nodes) defs).lookup i = some (candidatesAt (waitsOf nodes) defs d.1.declaredDeps d.2) := by
+      have := lookup_zipIdx (fun d : RawNode × List String => candidatesAt (waitsOf nodes) defs d.1.declaredDeps d.2) i defs 0
       rw [Nat.zero_add, h] at this
       exact this
     rw [Once.level, hl]
@@ -260,7 +382,7 @@ No premise: operations that call each other in a circle, and several operations 
 * `deps` — 呼ぶ側の、宣言された依存先
 * `callers` — 呼ぶ側の SQL -/
 theorem libraryFrom_eq (nodes : List RawNode) (defs : List (RawNode × List String)) (deps callers : List String) :
-    libraryFrom nodes defs (libraryTable nodes defs) deps callers = libraryOf nodes defs (defs.length + 1) deps callers := by
+    libraryFrom (waitsOf nodes) defs (libraryTable (waitsOf nodes) defs) deps callers = libraryOf nodes defs (defs.length + 1) deps callers := by
   refine placed_eq nodes defs deps callers fun i d h => ?_
   rw [libraryTable, Once.table_level _ _ (by simp [libraryGraph])]
   exact level_library nodes defs _ i d h
@@ -273,10 +395,10 @@ theorem libraryFrom_eq (nodes : List RawNode) (defs : List (RawNode × List Stri
 * `nodes` — プロジェクトのノード
 * `defs` — 関数を定義する操作と、その SQL
 * `i` — 操作の位置 -/
-theorem libraryTable_once (nodes : List RawNode) (defs : List (RawNode × List String)) (hc : ∀ i, ¬ Once.Below (libraryGraph nodes defs) i i) :
-    let graph := libraryGraph nodes defs
-    Once.settle graph (placed defs) ((graph.map (·.2.length)).sum + 2 * graph.length) (graph.map (·.1, none)) [] = some (libraryTable nodes defs) ∧
-      ((libraryTable nodes defs).map (·.1)).Nodup ∧ ∀ i, i ∈ (libraryTable nodes defs).map (·.1) ↔ i ∈ graph.map (·.1) :=
+theorem libraryTable_once (nodes : List RawNode) (defs : List (RawNode × List String)) (hc : ∀ i, ¬ Once.Below (libraryGraph (waitsOf nodes) defs) i i) :
+    let graph := libraryGraph (waitsOf nodes) defs
+    Once.settle graph (placed defs) ((graph.map (·.2.length)).sum + 2 * graph.length) (graph.map (·.1, none)) [] = some (libraryTable (waitsOf nodes) defs) ∧
+      ((libraryTable (waitsOf nodes) defs).map (·.1)).Nodup ∧ ∀ i, i ∈ (libraryTable (waitsOf nodes) defs).map (·.1) ↔ i ∈ graph.map (·.1) :=
   Once.table_once _ _ _ hc
 
 /-- 意味: ノードのどの実行でも、`texts` を、それぞれ 1 つのジョブとして先に送るもの。 -/
@@ -288,16 +410,16 @@ def Runs.behind (r : Runs) (texts : List (List String)) : Runs :=
 SQL, so a table of the same name can be taken for a function: what follows from an entry is a warning or a refusal, never an acceptance.
 
 意味: ノード `n` の SQL が呼ぶ関数と手続きのうち、プロジェクトの別のノードが定義し、しかも `n` がそのノードを待つと宣言されていないもの。関数の名前と、定義するノード。 -/
-def strayFunctions (nodes : List RawNode) (n : RawNode) : List (String × RawNode) :=
+def strayFunctions (waits : Waits) (nodes : List RawNode) (n : RawNode) : List (String × RawNode) :=
   let called := calledIn n.callers
   let found := (nodes.filter (·.name != n.name)).flatMap fun d => (d.routines.filter (reaches called)).map (·, d)
   if found.isEmpty then [] else
-  let before := waitsFor nodes nodes.length n.declaredDeps
+  let before := waits.before n.declaredDeps
   found.filter fun x => !before.contains x.2.name
 
 /-- 意味: `strayFunctions` のうち、対応範囲の外にあるノード（フックのある関数など）が定義するものを、断る理由にしたもの。 -/
-def strayReasons (nodes : List RawNode) (n : RawNode) : List (String × String) :=
-  ((strayFunctions nodes n).filter fun x => !x.2.unsupported.isEmpty).map fun x =>
+def strayReasons (waits : Waits) (nodes : List RawNode) (n : RawNode) : List (String × String) :=
+  ((strayFunctions waits nodes n).filter fun x => !x.2.unsupported.isEmpty).map fun x =>
     ("the SQL calls or defines the function or procedure " ++ x.1 ++ ", which " ++ x.2.name ++ " makes, a node outside the supported range that is not declared as a dependency",
       ", ".intercalate (x.2.unsupported.map fun r => r.1 ++ ": " ++ r.2))
 
@@ -308,7 +430,8 @@ def strayPremise : String :=
 /-- 意味: ノードごとの、`strayFunctions` についての警告。 -/
 def strayWarnings (nodes : List RawNode) : List Warning :=
   if nodes.all fun n => n.routines.isEmpty then [] else
-  (nodes.filter fun n => supportedNodeKind n.kind).flatMap fun n => (strayFunctions nodes n).map fun x =>
+  let waits := waitsOf nodes
+  (nodes.filter fun n => supportedNodeKind n.kind).flatMap fun n => (strayFunctions waits nodes n).map fun x =>
     { code := "function_made_elsewhere", subject := n.name ++ ": " ++ x.1 ++ ", made by " ++ x.2.name, confirm := strayPremise, node := n.name }
 
 /-! ## Views written beside a node
@@ -374,11 +497,12 @@ theorem quotedReasons_nil {n : RawNode} (hu : n.unsupported = []) (h : quotedRea
 def linkFunctions (nodes : List RawNode) : List RawNode :=
   let defs := nodes.filterMap fun n => n.library?.map (n, ·)
   if nodes.all fun n => n.defines.isEmpty then nodes else
-  let found := libraryTable nodes defs
+  let waits := waitsOf nodes
+  let found := libraryTable waits defs
   nodes.map fun n =>
     let n := if n.kind == .operation && n.defines.contains n.name then { n with relation := "" } else n
     if n.external.isSome || !supportedNodeKind n.kind then n
-    else { n.withReasons (strayReasons nodes n) with runs := n.runs.behind (libraryFrom nodes defs found n.declaredDeps n.callers) }
+    else { n.withReasons (strayReasons waits nodes n) with runs := n.runs.behind (libraryFrom waits defs found n.declaredDeps n.callers) }
 
 /-- 意味: ノードの名前、種別、SQL、依存先、宣言された更新を、関数の定義の追加は変えない。 -/
 theorem linkFunctions_same (nodes : List RawNode) :

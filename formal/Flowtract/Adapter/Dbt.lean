@@ -3776,8 +3776,8 @@ def textProblems (label : String) (m : Json) (texts : List (String × Option Str
           [label ++ ": node " ++ kv.1 ++ " has compiled code but no compiled_path"]
         else []
       | some path =>
-        match texts.find? fun t =>
-            normalPath path == t.1 || (normalPath path).endsWith ("/" ++ t.1) with
+        let file := normalPath path
+        match texts.find? fun t => file == t.1 || file.endsWith ("/" ++ t.1) with
         | none => [label ++ ": the compiled file of node " ++ kv.1 ++ " is missing"]
         | some (_, none) =>
           [label ++ ": the compiled file of node " ++ kv.1 ++ " is not valid UTF-8"]
