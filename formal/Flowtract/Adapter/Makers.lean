@@ -499,8 +499,136 @@ theorem isBefore_sound {nodes : List RawNode} {n : RawNode} {x : Maker} (h : isB
 /-- 意味: 使われるものごとの、それを作りうる作り手のすべて。 -/
 abbrev Index (ms : List Maker) := Std.DHashMap Made fun o => { l : List Maker // l = ms.filter (·.makes o) }
 
+/-! ### The table of makers
+
+Whether a maker can make an object is asked of every text of the maker. So the makers are first sorted by the last part of the names they can make (`Maker.keys`), and only those with the key of the
+object are asked. That none is lost is `lookIn`, whose answer carries the proof. -/
+
+/-- 意味: 作るものを探す鍵。ビューは、名前。ほかは、名前の最後の部分（小文字）。`Bool` は、ビューかどうか。 -/
+def Made.key : Made → Bool × String
+  | .view v => (true, v)
+  | o => (false, (GoogleSql.routineParts o.name).getLast?.getD "")
+
+/-- 意味: 書かれた名前 `n` の指しうるものの鍵。`none` は、どれでもありうること。 -/
+def keyOfName (n : String) : Option (List (Bool × String)) :=
+  let ps := GoogleSql.routineParts n
+  if GoogleSql.hidden ps then none else some [(false, ps.getLast?.getD "")]
+
+/-- 意味: 2 か所の鍵を合わせたもの。 -/
+def bothKeys : Option (List (Bool × String)) → Option (List (Bool × String)) → Option (List (Bool × String))
+  | some a, some b => some (a ++ b)
+  | _, _ => none
+
+/-- 意味: 前の語 `before` と後の語 `after` に挟まれた語 `w` の所で作りうるものの鍵（`makesAt`、`mayChangeAll`）。 -/
+def keysAt (before : List Word) (w : Word) (after : List Word) : Option (List (Bool × String)) :=
+  if w.is "schema" && !before.head?.any fun v => ["create", "alter", "on"].any (v.is ·) then none
+  else if (w.is "model" || w.is "function" || w.is "procedure") && !onlyUsed before then match pathAt (pastIf after) with
+    | some (n, _) => keyOfName n
+    | none => if notName after then some [] else none
+  else some []
+
+/-- 意味: 語の並びのどこかで作りうるものの鍵。`before` は、並びの前の語（近い順）。 -/
+def keysOf : (before : List Word) → List Word → Option (List (Bool × String))
+  | _, [] => some []
+  | before, w :: ws => bothKeys (keysAt before w ws) (keysOf (w :: before) ws)
+
+/-- 意味: 作り手が作りうるものの鍵。`none` は、どれでもありうること。 -/
+def Maker.keys (x : Maker) : Option (List (Bool × String)) :=
+  bothKeys (some (x.view.toList.map (true, ·))) (bothKeys (x.entry.defines.foldr (fun f => bothKeys (keyOfName f)) (some [])) (x.lists.foldr (fun ws => bothKeys (keysOf [] ws)) (some [])))
+
+theorem bothKeys_left {a b : Option (List (Bool × String))} {k : Bool × String} (h : a.all (·.contains k) = true) : (bothKeys a b).all (·.contains k) = true := by
+  cases a <;> cases b <;> simp_all [bothKeys]
+
+theorem bothKeys_right {a b : Option (List (Bool × String))} {k : Bool × String} (h : b.all (·.contains k) = true) : (bothKeys a b).all (·.contains k) = true := by
+  cases a <;> cases b <;> simp_all [bothKeys]
+
+theorem foldKeys {α : Type} {f : α → Option (List (Bool × String))} {k : Bool × String} {l : List α} {x : α} (hx : x ∈ l) (h : (f x).all (·.contains k) = true) :
+    (l.foldr (fun x => bothKeys (f x)) (some [])).all (·.contains k) = true := by
+  induction l with
+  | nil => cases hx
+  | cons y l ih =>
+    rcases List.mem_cons.1 hx with rfl | hx
+    · exact bothKeys_left h
+    · exact bothKeys_right (ih hx)
+
+theorem named_key {o : Made} {n : String} (hv : ∀ v, o ≠ .view v) (ho : GoogleSql.hidden (GoogleSql.routineParts o.name) = false) (h : o.named n = true) : (keyOfName n).all (·.contains o.key) = true := by
+  have hk : o.key = (false, (GoogleSql.routineParts o.name).getLast?.getD "") := by cases o <;> first | rfl | exact absurd rfl (hv _)
+  unfold keyOfName
+  dsimp only
+  split
+  · rfl
+  · rename_i hn
+    have hl : (GoogleSql.routineParts n).getLast? = (GoogleSql.routineParts o.name).getLast? := by
+      simp only [Bool.not_eq_true] at hn
+      simp only [Made.named, GoogleSql.mayName, GoogleSql.mayParts, GoogleSql.hiddenName, ho, hn, Bool.or_eq_true, Bool.and_eq_true, Bool.false_and, beq_iff_eq, Bool.false_eq_true, ite_false, false_or] at h
+      rcases h with h | ⟨-, h⟩
+      · unfold GoogleSql.sameParts at h
+        split at h <;> simp_all
+      · exact h
+    simp [hk, hl]
+
+theorem keysOf_any {f : List Word → Word → List Word → Bool} {k : Bool × String} (hf : ∀ b w a, f b w a = true → (keysAt b w a).all (·.contains k) = true) :
+    ∀ {ws before : List Word}, anyPlace f before ws = true → (keysOf before ws).all (·.contains k) = true
+  | [], _, h => by cases h
+  | w :: ws, before, h => by
+    rcases Bool.or_eq_true_iff.1 h with h | h
+    · exact bothKeys_left (hf _ _ _ h)
+    · exact bothKeys_right (keysOf_any hf h)
+
+theorem Maker.makes_key {x : Maker} {o : Made} (ho : (∃ v, o = .view v) ∨ GoogleSql.hidden (GoogleSql.routineParts o.name) = false) (h : x.makes o = true) : x.keys.all (·.contains o.key) = true := by
+  by_cases hv : ∃ v, o = .view v
+  · obtain ⟨v, rfl⟩ := hv
+    have h : x.view = some v := by simpa [Maker.makes] using h
+    exact bothKeys_left (by simp [h, Made.key])
+  · have ho := ho.resolve_left hv
+    have hv : ∀ v, o ≠ .view v := fun v e => hv ⟨v, e⟩
+    have h : x.entry.definesIt o = true ∨ x.lists.any (makesIn o) = true := by
+      cases o <;> first | exact absurd rfl (hv _) | exact Bool.or_eq_true_iff.1 h
+    refine bothKeys_right ?_
+    rcases h with h | h
+    · have : ∃ f ∈ x.entry.defines, o.named f = true := by cases o <;> simp_all [Writer.definesIt]
+      obtain ⟨f, hf, hn⟩ := this
+      exact bothKeys_left (foldKeys hf (named_key hv ho hn))
+    · obtain ⟨ws, hw, h⟩ := List.any_eq_true.1 h
+      refine bothKeys_right (foldKeys hw (keysOf_any (fun b w a h => ?_) h))
+      unfold keysAt
+      split
+      · rfl
+      · rename_i hs
+        rcases Bool.or_eq_true_iff.1 h with h | h
+        · simp only [makesAt, Bool.and_eq_true] at h
+          have hw : (w.is "model" || w.is "function" || w.is "procedure") = true := by
+            have := h.1.1
+            cases o <;> simp only [Made.word, Bool.or_eq_true, Bool.false_eq_true] at this ⊢
+            · exact .inl (.inl this)
+            all_goals exact this.elim (fun h => .inl (.inr h)) .inr
+          rw [hw, h.1.2]
+          have h := h.2
+          simp only [Bool.and_self, ite_true]
+          split at h
+          · exact named_key hv ho h
+          · rw [Bool.not_eq_true'] at h; simp [h]
+        · refine absurd ?_ hs
+          simp only [mayChangeAll, Bool.and_eq_true] at h
+          rw [h.1.1]
+          have h := h.1.2
+          cases b <;> simp_all
+
+/-- 意味: `o` を作りうる作り手のすべて。鍵の表 `g` から引く。`o` の名前の値が分からなければ、すべての作り手を調べる。 -/
+def lookIn {ms : List Maker} (g : { g : Assess.Lookup.Grouped (Bool × String) Maker // g = Assess.Lookup.grouped Maker.keys ms }) (o : Made) : { l : List Maker // l = ms.filter (·.makes o) } :=
+  if h : ((match o with | .view _ => true | _ => false) || !GoogleSql.hidden (GoogleSql.routineParts o.name)) = true then
+    ⟨(g.1.find o.key).filter (·.makes o), by
+      rw [g.2, Assess.Lookup.grouped_find, List.filter_filter]
+      refine List.filter_congr fun x _ => ?_
+      cases hm : x.makes o with
+      | false => rfl
+      | true => rw [Maker.makes_key (by cases o <;> simp_all) hm]; rfl⟩
+  else ⟨ms.filter (·.makes o), rfl⟩
+
 /-- 意味: 使われるもの `os` について、作り手を 1 度だけ探した表。 -/
-def indexOf (ms : List Maker) (os : List Made) : Index ms := os.foldl (fun m o => if m.contains o then m else m.insert o ⟨_, rfl⟩) {}
+def indexOf (ms : List Maker) (os : List Made) : Index ms :=
+  let g : { g // g = Assess.Lookup.grouped Maker.keys ms } := ⟨_, rfl⟩
+  os.foldl (fun m o => if m.contains o then m else m.insert o (lookIn g o)) {}
 
 /-- 意味: `o` を作りうる作り手のすべて。 -/
 def Index.of {ms : List Maker} (m : Index ms) (o : Made) : List Maker := match m.get? o with
@@ -516,16 +644,21 @@ theorem Index.of_eq {ms : List Maker} (m : Index ms) (o : Made) : m.of o = ms.fi
 /-- 意味: `o` を作りうる作り手があること。 -/
 def Index.has {ms : List Maker} (m : Index ms) (o : Made) : Bool := !(m.of o).isEmpty
 
-/-- 意味: 使うもの `os` に、それを作りうる作り手（`look`）が使うもののうち、残すもの（`keep`。プロジェクトの作るもの）を、増えなくなるまで加えたもの。`fuel` は段数。 -/
-def allUses (look : Made → List Maker) (keep : Made → Bool) : Nat → List Made → List Made
-  | 0, os => os
-  | fuel + 1, os =>
-    let next := (os ++ os.flatMap fun o => (look o).flatMap fun x => x.uses.filter keep).eraseDups
-    if next.length = os.eraseDups.length then os else allUses look keep fuel next
+/-- 意味: `front` と、それを作りうる作り手（`look`）が使うもののうち、残すもの（`keep`）で、`seen` にまだ無いものを、増えなくなるまで加えたもの。どれも 1 度だけ開く。`fuel` は段数。 -/
+def openUses (look : Made → List Maker) (keep : Made → Bool) : (fuel : Nat) → (seen : Std.HashSet Made) → (front : List Made) → List Made
+  | 0, _, front => front
+  | _ + 1, _, [] => []
+  | fuel + 1, seen, front =>
+    let next := (front.flatMap fun o => (look o).flatMap fun x => x.uses.filter keep).foldl (fun s p => if s.1.contains p then s else (s.1.insert p, p :: s.2)) (seen, [])
+    front ++ openUses look keep fuel next.1 next.2.reverse
+
+/-- 意味: 使うもの `os` に、それを作りうる作り手（`look`）が使うもののうち、残すもの（`keep`。プロジェクトの作るもの）を、増えなくなるまで加えたもの（`openUses`）。`fuel` は段数。 -/
+def allUses (look : Made → List Maker) (keep : Made → Bool) (fuel : Nat) (os : List Made) : List Made := openUses look keep fuel (Std.HashSet.ofList os) (Assess.Lookup.once os)
 
 /-- 意味: 使うもの `os` が、作り手（`look`）の使うものを、すべて含むこと。残さないものは除く。 -/
 def closedUses (look : Made → List Maker) (keep : Made → Bool) (os : List Made) : Bool :=
-  os.all fun o => (look o).all fun x => x.uses.all fun p => !keep p || os.contains p
+  let set := Std.HashSet.ofList os
+  os.all fun o => (look o).all fun x => x.uses.all fun p => !keep p || set.contains p
 
 theorem closed_mem {look : Made → List Maker} {keep : Made → Bool} {os own : List Made} {ms : List Maker} (hc : closedUses look keep os = true) (hs : ∀ p ∈ own, keep p = true → p ∈ os)
     (hl : ∀ o, ∀ x ∈ ms, x.Makes o → x ∈ look o ∧ keep o = true) {p : Made} (h : Uses ms own p) : keep p = true → p ∈ os := by
@@ -540,8 +673,9 @@ theorem closed_mem {look : Made → List Maker} {keep : Made → Bool} {os own :
 /-- 意味: `own` を直接に使うものが、使うことになりうるもののすべて。作り手の無いものも含む。`allUses` が閉じなければ、どの作り手の使うものも、すべて加える。 -/
 def usedOf {ms : List Maker} (m : Index ms) (own : List Made) : List Made :=
   let os := allUses m.of m.has (ms.length + 1) own
-  let os := if closedUses m.of m.has os && own.all os.contains then os else own ++ ms.flatMap (·.uses)
-  (os ++ os.flatMap fun o => (m.of o).flatMap (·.uses)).eraseDups
+  let set := Std.HashSet.ofList os
+  let os := if closedUses m.of m.has os && own.all set.contains then os else own ++ ms.flatMap (·.uses)
+  Assess.Lookup.once (os ++ os.flatMap fun o => (m.of o).flatMap (·.uses))
 
 theorem Index.mem_of {ms : List Maker} (m : Index ms) (hl : ∀ x ∈ ms, x.lists = x.entry.wordLists) {o : Made} {x : Maker} (hx : x ∈ ms) (hm : x.Makes o) : x ∈ m.of o := by
   rw [m.of_eq]; exact List.mem_filter.2 ⟨hx, Maker.makes_of (hl _ hx) hm⟩
@@ -552,8 +686,8 @@ theorem Index.has_of {ms : List Maker} (m : Index ms) (hl : ∀ x ∈ ms, x.list
 theorem mem_usedOf {ms : List Maker} (m : Index ms) (hl : ∀ x ∈ ms, x.lists = x.entry.wordLists) {own : List Made} {o : Made} (ho : Uses ms own o) : o ∈ usedOf m own := by
   unfold usedOf
   dsimp only
-  generalize ho' : (if (closedUses m.of m.has (allUses m.of m.has (ms.length + 1) own) && own.all (allUses m.of m.has (ms.length + 1) own).contains) = true then allUses m.of m.has (ms.length + 1) own else own ++ ms.flatMap (·.uses)) = os
-  rw [List.mem_eraseDups]
+  generalize ho' : (if (closedUses m.of m.has (allUses m.of m.has (ms.length + 1) own) && own.all (Std.HashSet.ofList (allUses m.of m.has (ms.length + 1) own)).contains) = true then allUses m.of m.has (ms.length + 1) own else own ++ ms.flatMap (·.uses)) = os
+  rw [Assess.Lookup.mem_once]
   have all : (∀ p ∈ own, p ∈ os) ∧ ∀ {p}, Uses ms own p → m.has p = true → p ∈ os := by
     split at ho' <;> subst ho'
     · rename_i h

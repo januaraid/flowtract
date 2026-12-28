@@ -172,7 +172,7 @@ External obligations (not established by Lean):
   every translation in which one is conceivable says so as an outside premise, with the nodes (`Translate.droppedPremise`). What is conceivable is `GoogleSql.Core.Rel.Uncounted`: a function that fails on some rows, over
   an operator that may drop rows or adds the value of a subquery or of a call that leaves out rows of its group or partition, or itself called so that rows of its group are left out. Of the nodes that run such a query none is missing (`Translate.step_dropped`), and wherever an
   operator below such a function does not hand on all rows, pairs of rows and values its inputs give, the query is such a one (`GoogleSql.Core.Rel.uncounted_of`, `Rel.Keeps`). A function computed over the rows of several
-  groups, partitions or outer rows together is not in `Uncounted`; the nodes with such a function are found in the statement as it is written (`GoogleSql.Tree.WrittenForm.folds`, `Translate.step_written_forms`). Not counted, and assumed not to happen: an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
+  groups, partitions or outer rows together is not in `Uncounted`; so the premise is printed for every node whose statement calls an aggregate or window function that can fail, or an external table function, whatever rows it is given (`GoogleSql.Tree.WrittenForm.folds`, `Translate.step_written_forms`); that the others never fail is proved (`GoogleSql.Tree.agg_never`, `place_never`). Not counted, and assumed not to happen: an expression the engine derives from an equality between columns, the value of a subquery computed early with the other column of such an
   equality, and a join or a subquery it moves by a derived equality (so with `a.k = d.k`, a LEFT JOIN by `b.k = a.k` counts more errors than the same one by
   `b.k = d.k`: head of `GoogleSql.Core.Early`); EXISTS computed before a column is there that only its select list reads; a provisional TRUE of EXISTS
   or IN, before the condition or the comparison that decides it is applied; an expression over an input without rows;
@@ -1504,7 +1504,8 @@ formal model. What it rests on and does not establish:
   finds every further obstacle (it lists all that the conversion states,
   `Assess.analysed_reasons`), and what the words of a statement the analyzer rejects mean (the
   basis `syntaxOnly`), and that the obstacles seen after a provisional declaration of an unknown
-  function (basis `provisional`) are those of the statement with the real function. None of
+  function (basis `provisional`) are those of the statement with the real function; for a function whose result type a statement
+  of the project writes (basis `statedType`), that this type was read rightly (`Provisional.madeIn`). None of
   these can put a target within the range.
 * **The compiled modules a release carries (`flowtract init`, `flowtract upgrade --apply yes`).** A release holds the
   compiled modules of the formal package a verification reads, and both operations place them where `lake` keeps what
@@ -1541,8 +1542,9 @@ What it supposes of the outside is written as definitions, so that it can be rea
 * `Whole.Sent`: which texts the tool sends for an entry of the artifact. Not covered: the first job that writes to a dataset that does not exist, which the tool wraps in a block that creates the dataset.
 * `Whole.Spoken`: that the official analyzer reads a text as BigQuery does. What its answer says is a parameter of the theorem (`Says`). **Open:** as long as nothing but the reading of Flowtract (`Whole.readAs`) is known to satisfy it, that this reading gives every part of an answer the right meaning is trusted, too.
 * `Whole.Lawful`: the surroundings of a run — what functions mean, that a statement sees the rows of a table whose content is settled, that rows go by age only where a node declares it, that the tool found what was there.
-* `Whole.Departure`: what an ordinary run does not do. None of it is trusted not to happen; a printed premise has to exclude it (`Whole.concerned_printed`). **Trusted, and not proved**, is that the tests by which a departure is said not to concern a statement are wide enough (`Whole.Departure.Concerns`):
-  which casts, functions, constants and settings depend on the default time zone (`GoogleSql.Tree.ZoneUse`), which texts write a DATETIME, which calls use a key under `SAFE.`, and which functions can fail or give another value when computed again (`GoogleSql.Tree.WrittenForm`). The product uses the same tests, so an error in one stands on both sides.
+* `Whole.Departure`: what an ordinary run does not do. None of it is trusted not to happen; a printed premise has to exclude it (`Whole.concerned_printed`). For whom a premise is printed rests in one place on trust: that a call of a function does not use the default time zone is taken from the table made from the pages of the GoogleSQL reference (`GoogleSql.Tree.zoneTable`),
+  as said above under the default time zone. What else is not proved about when a premise is printed is open work and no trust; it is listed in `docs/whole-run-design.md`, "Open in the statement".
+* `Whole.Setup.Behind`: whoever reads the table afterwards reads it when every node has ended, and finds there what the record of the run says stands at that moment.
 -/
 
 namespace Flowtract

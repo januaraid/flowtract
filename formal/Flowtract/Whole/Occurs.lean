@@ -107,6 +107,7 @@ theorem run_occurs (cs : List ContractDecl) {n : Node} (hn : n.after = []) (C : 
       reader := fun _ => functions cs C (F.mix O) X ""
       outer := fun _ => H.stored
       gone := fun _ _ _ => False
+      left := fun _ _ l => ⟨l, .refl l⟩
       start := fun k => if k = .table n.name then some st else none }
   have hfew : s.start.Few := ⟨[], fun m h => by rcases h with h | h <;> simp [s] at h⟩
   have hself : s.start (.table n.name) = some st := ite_eq_left rfl

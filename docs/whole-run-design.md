@@ -35,6 +35,7 @@ Hypotheses and their classes:
 | open | `hsays`: our reading finds in an answer only what the answer says (`Says`, a parameter). Until `Says` is a relation of its own, with a proof that two queries said of one answer are `Same`, our reading is trusted |
 | premises the report prints | `hm` (every printed premise holds in the sense of `Setup.Means`), `hh` (`Happens`) |
 | the author's names and stated assumptions | `hn` (`Setup.Names`), `hu` (`Setup.Timed`: whose moment a name of the model has), `ha` |
+| what the letters stand for | `htarget`: the target of `S` is the table that the verification is about |
 | the reader afterwards | `hbehind` (`Setup.Behind`: when it reads, and what stands then) |
 
 Definitions, each with a sentence for a person in the file:
@@ -105,8 +106,12 @@ another environment is a run in which the departure happened.
 7. `Sent` covers plain Dataform tables that read declared inputs. The block for a missing dataset: item 9; texts agree up to white space.
 8. Sharpness (a violating pipeline has a run in which the conclusion fails) was not tried.
 9. **A run into a dataset that does not exist** does not satisfy `hsent`. The tool then sends `create schema if not exists ...; begin ... end;` as the same job. No printed sentence excludes such a run. Way out: the proof that the wrapped job does the same to the tables (branch wip/d20-evid).
-10. **The tests in `Departure.Concerns` are the product's own.** Proved is that the sentence is printed where a test says so, not that a test is wide enough: which casts, functions, constants and `@@time_zone` depend on the zone, which texts write a DATETIME, which calls use a key under `SAFE.`, which functions can fail or give another value when computed again. An error in one stands on both sides. Way out: a theorem
-   per test, from the reference meaning, that a statement outside it gives the same under every setting.
+10. **When a premise is printed.** Proved: the sentence stands wherever a departure concerns the statement in the sense of `Departure.Concerns`. That this sense is wide enough is settled for some and open for others:
+    - Dropped rows: settled. Every aggregate or window function that can fail counts, and every external table function; that the others never fail is proved from the meaning of the tree (`Tree/NeverFails.lean`). Open: a theorem that the traversal of a statement overlooks no call.
+    - Default time zone: calls by the table made from the documentation (`zoneTable`; trust, with its source in `TrustBoundary.lean`). Every constant and every cast with a TIMESTAMP, the word TIMESTAMP and every read of `@@time_zone` count. Open: a theorem from the reference meaning that a statement without any of these gives the same in every zone.
+    - DATETIME: every statement with the type or the word. Keys: every call of a function that can use one, by the list of the model (`BuiltinFn.restsOn`).
+    - **Computed again (`WrittenForm.again`): open.** Which functions give another value when computed again, and which rows are read by several, is decided by a definition that nothing compares with the meaning. Way out: a theorem that a statement with `again = false` has the same outcomes when its rows are drawn anew for each reader.
+    - **Behind `SET @@time_zone`: open.** Whether a constant or a cast names its zone still decides there whether a script is refused (`Scope.leftOpen?`, `Translate.zoneFault?`), by tests that are not proved (`literalDepends`, `castDepends`, `structDepends`). `one_table_verified` speaks of no script.
 11. **What stands under the name of a node.** The report says for Dataform tables and logical views that nothing, a table or a logical view stands there (`Adapter.plainObjectsPremise`; not for nodes that are materialized views themselves), and for dbt views that a view stands there or the run is a full refresh (`Adapter.viewOverViewPremise`). `Setup.States` turns both into what stood
     at the start. No sentence covers dbt tables over a materialized view, an external table or a snapshot, nor dbt views over such an object in a full refresh. A materialized view as a node has no form in the claim (`Thing.other` has no content and no act makes it), so nothing is said of a pipeline that contains one. Way out: a `Thing` and an `Act` of its own.
 12. A ROLLBACK anywhere in a text makes the columns of every table of that text open. Way out: keep the columns with the saved state, as the rows are kept.
