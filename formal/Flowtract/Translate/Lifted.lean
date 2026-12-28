@@ -32,7 +32,7 @@ theorem functionOf_listed {s : Scope} {f : RawFunction} {x : List Command × Sco
 /-- A statement that makes a temporary JavaScript function is read only where a contract answers for it. -/
 theorem item_coded {env : Env} {s : Scope} {it : Script.Item} {ddl : Bool} {m : Msg} {r : List Command × Scope} (h : it.read env s m = .ok r) (hk : it.kind = .statement ddl)
     {f : RawFunction} {joined : List (Col × String)} (hr : it.raw env s m = .ok (.function f, joined)) (hj : isJavaScript f.2.2.2.2.2.2.1 = true) (ht : f.1.2.2.1 = "CREATE_TEMP") :
-    ∃ c ts call, f.2.2.2.2.2.2.2.1 = some c ∧ parameterTypes? f.2.2.2.2.1.msg = some ts ∧ env.codes s.target (pathName f.1.2.1) c ts f.2.2.1 = some call := by
+    ∃ c ts call, f.2.2.2.2.2.2.2.1.bind (codeKey? f.2.2.2.1 f.2.2.2.2.2.2.2.2.2.1) = some c ∧ parameterTypes? f.2.2.2.2.1.msg = some ts ∧ env.codes s.target (pathName f.1.2.1) c ts f.2.2.1 = some call := by
   obtain ⟨x, h1, -, -⟩ := item_steps h
   unfold Script.Item.steps at h1
   simp only [hk] at h1
@@ -84,7 +84,7 @@ theorem step_bodies {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
 
 /-- **No JavaScript function has a meaning that nobody stated.**
 
-題名: 渡された変換のどのスクリプトでも、JavaScript の一時的な関数を作る文には、その名前と本体の関数を相手とし、書かれた引数の型と結果の型で宣言された契約がある
+題名: 渡された変換のどのスクリプトでも、JavaScript の一時的な関数を作る文には、その名前と、本体と、読み込むファイルの場所の関数を相手とし、書かれた引数の型と結果の型で宣言された契約がある
 
 述べていないこと: 関数が契約を満たすこと。外部で確認する。
 
@@ -102,7 +102,7 @@ theorem step_bodies {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : s
 * `ddl` — テーブルを作るか消す文かどうか
 * `f` — CREATE FUNCTION の写し
 * `joined` — ソースの行に値を足す変数のテーブル
-* `code` — 書かれた本体
+* `code` — 書かれた本体と、引数の名前と、読み込むファイルの場所（`GoogleSql.Tree.codeKey?`）
 * `ts` — 書かれた引数の型
 * `c` — 契約
 * `is`、`o` — 契約の引数の型と、結果の型 -/
@@ -111,7 +111,7 @@ theorem step_coded {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
       ∀ path before texts, Sent (deskOf ds i.responses cs (d.treeDecls cs).env tables raw) (aroundTables raw tables) raw path before texts →
         ∀ z, JobIn (deskOf ds i.responses cs (d.treeDecls cs).env tables raw path) 0 before texts z → ∀ ddl f joined, z.item.kind = .statement ddl →
           z.item.raw (d.treeDecls cs).env z.before z.answer = .ok (.function f, joined) → GoogleSql.Tree.isJavaScript f.2.2.2.2.2.2.1 = true → f.1.2.2.1 = "CREATE_TEMP" →
-          ∃ code ts, f.2.2.2.2.2.2.2.1 = some code ∧ GoogleSql.Tree.parameterTypes? f.2.2.2.2.1.msg = some ts ∧
+          ∃ code ts, f.2.2.2.2.2.2.2.1.bind (GoogleSql.Tree.codeKey? f.2.2.2.1 f.2.2.2.2.2.2.2.2.2.1) = some code ∧ GoogleSql.Tree.parameterTypes? f.2.2.2.2.1.msg = some ts ∧
             ∃ c ∈ cs, c.callee = GoogleSql.Tree.tempCallee z.before.target (GoogleSql.Tree.pathName f.1.2.1) code ∧
               ∃ is o, c.form = .scalar is o ∧ ts.map GoogleSql.Tree.Ty.sql? = is.map some ∧ f.2.2.1.sql? = some o := by
   obtain ⟨rep, ds, cs, h1, h2, h3, hn⟩ := step_reads h

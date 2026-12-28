@@ -39,6 +39,9 @@ inductive ReadRefusal where
   /-- A call that is declared to the analyzer and for which the specification states no
   usable contract. `form` says which kind of call it is. -/
   | external (form name : String)
+  /-- A temporary JavaScript function without a contract. `contract` is the text to begin one with (`Tree.Template`). `other`: a contract of its name is declared, about another form of
+  it (`ReadRefusal.known`). -/
+  | code (name contract : String) (other : Bool := false)
   /-- A constant that is not written in one of the accepted forms (`Tree.Constant`). -/
   | constant (text : String)
   /-- A constant whose value the analyzer computed from a text, and that is not known to be the value BigQuery computes (`Tree.Folded`). -/
@@ -93,10 +96,11 @@ def ReadRefusal.describe : ReadRefusal → String
       ") has no entry in the function registry"
   | .external form n => if "FlowtractScript:".toList.isPrefixOf n.toList then
       "the function " ++ String.ofList (n.toList.drop 16) ++ ", whose definition is in the pipeline, is called in a form that Flowtract does not replace by the body: with SAFE. before the name, or with a hint. Only a plain call has a meaning here"
-    else if "temp:".toList.isPrefixOf n.toList then
-      "Flowtract does not read the code of the " ++ form ++ " " ++ String.ofList (n.toList.reverse.takeWhile (· != ':')).reverse ++ ", and no external contract is declared for it. Declare one with the callee fn := \"" ++ n ++
-      "\", variant := the code (the value of the string behind AS, every space and line break included), and the form .scalar with the types of the parameters and of the result as the function declares them. Changed code needs a contract with the new code"
     else "the " ++ form ++ " " ++ n ++ " has no usable contract in the specification"
+  | .code n c other =>
+      "Flowtract does not read the code of the temporary JavaScript function " ++ String.ofList (n.toList.reverse.takeWhile (· != ':')).reverse ++ ", and " ++ (if other then "the external contract that is declared under its name is about another form of it: another variant (the code, the names and the order of the parameters, or the files that it loads) or other types. A contract written for v0.1.0-dev.6 or an earlier version has no lines for the parameters. Confirm that the function as it is now does what the contract says, and write the contract"
+          else "no external contract is declared for it. Declare one") ++ " with the callee fn := \"" ++ n ++
+      "\", variant := the code (the value of the string behind AS, every space and line break included; before it one line `parameter <name>` for each parameter, in the order written, and for OPTIONS (library = …) before these one line `library <address>` for each file), and the form .scalar with the types of the parameters and of the result as the function declares them. Changed code, and other names or another order of the parameters, need a contract of their own. To begin with, promising nothing: " ++ c
   | .constant t => (if t = "" then "a constant whose place in the statement is not known" else "the constant " ++ t) ++
       " is not written in an accepted form: a constant with a date or a time may name no time zone but UTC, an offset such as +09:00," ++
       " or a name at the end of a time for which its rules are known (Asia/Tokyo from 1952 on, America/New_York from 1970 to 2026, …), and no AT TIME ZONE; and the text must not hold a backslash inside backquotes"
@@ -121,6 +125,11 @@ def ReadRefusal.describe : ReadRefusal → String
   | .enforced d => d ++ ": dbt compares them before it creates anything, and stops where they differ"
   | .inconsistent m d => "the analyzer's answer is inconsistent: " ++ m ++ ": " ++ d
 
+/-- 意味: 理由に、その名前の契約が宣言されているかどうかを書き入れたもの。`contracted` は、名前についてそれを答える。スクリプトの読み取りは契約の一覧を持たないので、理由を示すときに書き入れる。 -/
+def ReadRefusal.known (contracted : String → Bool) : ReadRefusal → ReadRefusal
+  | .code n c _ => .code n c (contracted n)
+  | r => r
+
 /-- 意味: 断る理由の、空でない並び（木の順）。「理由なしに断る」ことは型の上であり得ない。 -/
 structure Refusals where
   first : ReadRefusal
@@ -129,6 +138,9 @@ structure Refusals where
 
 /-- 意味: すべての理由。 -/
 def Refusals.all (r : Refusals) : List ReadRefusal := r.first :: r.more
+
+/-- 意味: すべての理由について、`ReadRefusal.known`。 -/
+def Refusals.known (contracted : String → Bool) (r : Refusals) : Refusals := ⟨r.first.known contracted, r.more.map (·.known contracted)⟩
 
 /-- 意味: 2 つの並びをつなぐ。 -/
 def Refusals.append (r s : Refusals) : Refusals := ⟨r.first, r.more ++ s.all⟩

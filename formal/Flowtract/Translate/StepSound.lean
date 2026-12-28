@@ -286,9 +286,7 @@ theorem request_entry {ds : Descriptors} {tables : List Schema.Table} {cs : List
   unfold request at h
   split at h
   · exact ⟨(encodeAnalysis_ok h).1, (encodeAnalysis_ok h).2.1⟩
-  · unfold stopAsk at h; dsimp only at h; split at h
-    · cases h
-    · split at h <;> cases h
+  · unfold stopAsk at h; dsimp only at h; split at h <;> cases h
 
 theorem understood_ok {D : GoogleSql.Tree.Decls} {node sql : String} {m : Proto.Msg} {s : GoogleSql.Tree.Stmt}
     {cols : List (String × GoogleSql.Core.SqlType)} {q : GoogleSql.Core.Rel} (h : understood D node sql m = .ok (s, cols, q)) :

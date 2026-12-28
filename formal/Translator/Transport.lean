@@ -167,7 +167,8 @@ def stepInput (j : Lean.Json) : Except String StepInput := do
   let schema ← Reader.strField j "schema"
   let contracts ← constantIn "contracts" (← Reader.field j "contracts")
   if schema != "flowtract-translate-input/2" then throw ("input document: unknown schema " ++ schema)
-  pure { framework := ← Reader.strField j "framework", dialect := ← Reader.strField j "dialect"
+  pure <| StepInput.searched
+       { framework := ← Reader.strField j "framework", dialect := ← Reader.strField j "dialect"
          engine := ← Reader.strField j "engine", target := ← Reader.strField j "target"
          format := ← Reader.strField j "format"
          read := ← Reader.readInput (← Reader.field j "read")

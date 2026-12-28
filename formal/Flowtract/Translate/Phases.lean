@@ -186,8 +186,15 @@ structure StepInput where
   responses : List Response
   /-- 意味: スキーマの宣言を持つ定数の名前。 -/
   schemasConstant : String := ""
-  /-- 意味: 契約を持つ定数の名前、その文書（`flowtract-contracts/2`）、文書の SHA-256。契約の無いプロジェクトでは「なし」。 -/
+  /-- 意味: 契約を持つ定数の名前、その文書（`flowtract-contracts/3`）、文書の SHA-256。契約の無いプロジェクトでは「なし」。 -/
   contracts : Option (String × Json × String) := none
+  /-- 意味: これまでの答えの中の、`VECTOR_SEARCH` の呼び出しの形。プロジェクトに契約が無いときの契約を、これから作る（`withSearches`）。何が入っていても、
+  述べることは変わらない。 -/
+  made : List Searched := []
+
+/-- 意味: 答えの中の `VECTOR_SEARCH` の呼び出しの形を、答えから読んで書き入れたもの。変換の 1 段（`step`）の前に行う。 -/
+def StepInput.searched (i : StepInput) : StepInput :=
+  { i with made := searchesIn i.descriptor (i.responses.filterMap fun r => match r.reply with | .answer 0 p => some p | _ => none) }
 
 /-- What the shell prints at the end of a run.
 

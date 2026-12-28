@@ -729,9 +729,14 @@ def text (i : Input) (p : Assist.Package) (info : Info) (moduleSource : String) 
           "end " ++ evidenceNs.toString)) ++
      ["",
       "The `sorry`s mark what is left to you; a proof that still contains one is not accepted. A proposition that needs an assumption only because the pipeline could fail without it: that assumption belongs to normal execution and is a common one; its owner decides."]
+  -- what a proof may use of external processing: the contracts of the project, the properties from the documentation, or both
+  let bases := ", or ".intercalate
+    ((if i.translation.contracts.all (·.made) then [] else ["its contract, which the project declares in `" ++ all ++ "`"]) ++
+      (if i.translation.contracts.any (·.made) then
+        ["for a call of VECTOR_SEARCH without a contract of the project, the properties taken from the BigQuery documentation that are listed below (the project declared nothing there; `the contract` means these properties, which permit a failure of every call, so that normal execution cannot be proved with them)"] else []))
   let contracts := section_ "Contracts of external processing"
     (if i.model.contracts.isEmpty then ["The SQL calls no external function or model."] else
-      ["The SQL calls processing whose inside Flowtract does not know. What a proof may use of it is its contract, which the project declares in `" ++ all ++ "`, and nothing else: not that the same input gives the same result, not that a value is not NULL, not the number of rows, not that it succeeds, unless the contract says so. The goals are about every answer the contract permits. A failure the contract permits makes normal execution unprovable unless the SQL cannot run into it.",
+      ["The SQL calls processing whose inside Flowtract does not know. What a proof may use of it is " ++ bases ++ ", and nothing else: not that the same input gives the same result, not that a value is not NULL, not the number of rows, not that it succeeds, unless the contract says so. The goals are about every answer the contract permits. A failure the contract permits makes normal execution unprovable unless the SQL cannot run into it.",
        ""] ++
       i.translation.contracts.map (fun c => "* " ++ contractStatement all i.translation.reader c) ++
       ["",

@@ -107,6 +107,8 @@ deriving instance ToExpr for Form
 deriving instance ToExpr for Scope
 deriving instance ToExpr for Same
 deriving instance ToExpr for RowCount
+deriving instance ToExpr for FixedValue
+deriving instance ToExpr for Fixed
 deriving instance ToExpr for Placement
 deriving instance ToExpr for GoogleSql.Core.Gives
 deriving instance ToExpr for GoogleSql.Core.OutsideEffect

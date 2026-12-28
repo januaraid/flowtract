@@ -16,7 +16,7 @@ contract (`allows`, `fails`) are not looked at here. They are part of its identi
 the closure of the constant (`Verifier.Digest.closureDigest`), which changes with every change of the
 contract or of a definition it uses.
 
-What is read here is handed to the conversion (`flowtract-contracts/2`). That it is the data of the
+What is read here is handed to the conversion (`flowtract-contracts/3`). That it is the data of the
 constant is checked again by the kernel, with the goals (`Flowtract.Translate.Delivered`).
 -/
 
@@ -24,12 +24,12 @@ open Lean
 
 namespace Generator.Contracts
 
-open Flowtract.GoogleSql.Core (Placement Callee SqlType Form Scope Same RowCount Gives OutsideEffect Contract)
+open Flowtract.GoogleSql.Core (Placement Callee SqlType Form Scope Same RowCount Gives OutsideEffect Fixed FixedValue Contract)
 open Generator.Schemas
 open Generator.Types (type named)
 
 /-- The types whose shape the reading relies on. -/
-def shapeTypes : List Name := [``Callee, ``SqlType, ``Form, ``Scope, ``Same, ``RowCount, ``Placement, ``Gives, ``OutsideEffect, ``Contract]
+def shapeTypes : List Name := [``Callee, ``SqlType, ``Form, ``Scope, ``Same, ``RowCount, ``Placement, ``Gives, ``OutsideEffect, ``Fixed, ``FixedValue, ``Contract]
 
 open Lean Elab Term in
 /-- The shape of the types in the environment this program is compiled in, as a literal. -/
@@ -87,6 +87,30 @@ def same (what : String) (e : Expr) : Except String Same :=
     return ⟨scope, ← option (what ++ ": columns") (fun l => do (← list what l).mapM (number what)) c⟩
   | _ => notLiteral (what ++ ": a clause") e
 
+/-- A whole number as an author writes it: a numeral, or a numeral with `-` before it. -/
+def whole (what : String) (e : Expr) : Except String Int :=
+  match ctorApp e with
+  | some (``Neg.neg, #[_, _, n]) => do return -(Int.ofNat (← positive n))
+  | _ => Int.ofNat <$> positive e
+where
+  positive (e : Expr) : Except String Nat := match ctorApp e with
+    | some (``OfNat.ofNat, #[_, n, _]) => number what n
+    | _ => number what e
+
+def fixed (what : String) (e : Expr) : Except String Fixed :=
+  match ctorApp e with
+  | some (``Fixed.mk, #[a, f, v]) => do
+    let value ← match ctorApp v with
+      | some (``FixedValue.bool, #[b]) => match ctorApp b with
+        | some (``true, _) => pure (.bool true)
+        | some (``false, _) => pure (.bool false)
+        | _ => notLiteral (what ++ ": true or false") b
+      | some (``FixedValue.int, #[i]) => FixedValue.int <$> whole what i
+      | some (``FixedValue.text, #[s]) => FixedValue.text <$> text what s
+      | _ => notLiteral (what ++ ": a value") v
+    return ⟨← number what a, ← text what f, value⟩
+  | _ => notLiteral (what ++ ": the value of a constant argument") e
+
 def effect (what : String) (e : Expr) : Except String OutsideEffect :=
   match ctorApp e with
   | some (``OutsideEffect.mk, #[s, r, g]) => do
@@ -109,9 +133,10 @@ def contract (env : Environment) (constant : String) (index : Nat) (e : Expr) (d
   let some value := ci.value? | throw s!"{name}: the constant has no value"
   let what := name.toString
   match ctorApp value with
-  | some (``Contract.mk, #[c, f, cs, os, is, p, r, s, _, _, x]) =>
+  | some (``Contract.mk, #[c, f, cs, os, fx, is, p, r, s, _, _, x]) =>
     return { index, callee := ← callee (what ++ ".callee") c, form := ← form (what ++ ".form") f
              consts := ← types (what ++ ".consts") cs, options := ← (← list (what ++ ".options") os).mapM (text (what ++ ".options"))
+             fixed := ← (← list (what ++ ".fixed") fx).mapM (fixed (what ++ ".fixed"))
              inputs := ← (← list (what ++ ".inputs") is).mapM (text (what ++ ".inputs"))
              placement := ← option (what ++ ".placement") (placement (what ++ ".placement")) p
              rows := ← rowCount (what ++ ".rows") r, same := ← option (what ++ ".same") (same (what ++ ".same")) s

@@ -128,6 +128,6 @@ reading_phrase fnByRead (f : Tree.Fn) (es : List Tree.Expr) (h : Option (String 
 reading_phrase fnByWritten (f : Tree.Fn) (es : List Tree.Expr) (h : Option (String × Tree.Expr)) :
     "集約関数{f}、引数{es}、HAVING{h}の呼び出しの、もとが MAX_BY か MIN_BY であれば元に戻した形" := Tree.Agg.byWritten f es h
 reading_phrase fnSignatureWritten (s : Tree.Signature) : "シグネチャ{s}の、SQL に書く引数の型の並び" := s.written
-reading_noun fnOwnFunctions : "解析器の知らない BigQuery の関数の宣言の一覧" := Translate.ownFunctions
+reading_phrase fnOwnFunctions (s : String) : "文{s}を解析する要求に載せる、解析器の知らない BigQuery の関数の宣言の一覧" := Translate.ownFunctions s
 
 end Flowtract.Words

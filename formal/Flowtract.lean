@@ -42,6 +42,7 @@ import Flowtract.Words.Parts.Placed
 import Flowtract.Words.Parts.Knowable
 import Flowtract.Words.Parts.Lifta
 import Flowtract.Words.Parts.Refilled
+import Flowtract.Words.Parts.Contr
 import Flowtract.Words.Parts.Recursive
 import Flowtract.Words.Parts.Rest
 import Flowtract.Words.Parts.Syntax
