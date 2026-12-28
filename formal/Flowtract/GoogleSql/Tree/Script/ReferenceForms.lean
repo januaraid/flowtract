@@ -59,6 +59,8 @@ def Form.Is : Form → Code → Prop
 /-- 意味: 読み取りが構文木から取り出す部分の種類ごとの、もとの文の形。断る種類（`other`）では、空。 -/
 def _root_.Flowtract.GoogleSql.Tree.Shape.forms : Shape → List Form
   | .statement ddl => if ddl then [.table, .alter, .function, .passed] else [.table, .passed]
+  | .routine _ => [.table, .alter, .function, .passed]
+  | .tableFunction .. => [.passed]
   | .change => [.table]
   | .declare .. => [.declare]
   | .set .. => [.set]
@@ -94,7 +96,7 @@ theorem form_is : ∀ f : Form, ∃ p, f.Is p
   | .whilst => ⟨_, .lit default .null false 0, .skip, rfl⟩
   | .repeats => ⟨_, .skip, .lit default .null false 0, rfl⟩
   | .loop => ⟨_, .skip, rfl⟩
-  | .each => ⟨_, "", .elements (.lit default .null false 0) [], .skip, rfl⟩
+  | .each => ⟨_, "", .query ⟨[], .singleRow ⟨[], false, []⟩, false⟩ false, .skip, rfl⟩
   | .leave => ⟨_, rfl⟩
   | .next => ⟨_, rfl⟩
   | .return => ⟨_, rfl⟩

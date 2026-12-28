@@ -60,7 +60,7 @@ structure Env where
   outside : String → Sig → Bool
   spelling : Spellings := {}
   claims : Msg → List String := fun _ => []
-  codes : String → String → String → List Ty → Ty → Option (String × Int) := fun _ _ _ _ _ => none
+  codes : String → String → String → List Ty → Ty → Bool → Option (String × Int) := fun _ _ _ _ _ _ => none
   contracted : String → Bool := fun _ => false
   varies : Option (Fn → Bool)
 

@@ -507,7 +507,7 @@ theorem chosen_list {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ 
 * `m` — 始まりの状態
 * `s` — 読んだものの始まりの状態と時刻
 * `k` — 追う深さ -/
-theorem job_permits {W : World} {S : Meaning → Tables} {P : String → Bool} {rd wr : String → Prop} {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ M, Can i k M) (hS : W.Still rd wr S)
+theorem job_permits {W : World} {S : Meaning → Tables} {P : String → Bool} {rd : String → Prop} {wr : Writes} {Can : Nat → Nat → Meaning → Prop} (hC : ∀ i k, ∃ M, Can i k M) (hS : W.Still rd wr S)
     (hP : ∀ M n r, P n = true → ¬ S M n r) {p : Flow α} {gs : List (List ReadStmt)} {n : Nat} {r : Flow (Reading α)} (hr : p.Reads (mark 0) false (withMeanings (marks n) gs) r)
     {code : Code} {Γ Γ' : Scene} (h : Matched W S P rd wr (Placed Can) (places α) Γ code.trail r.numbered Γ') {m : Memory} {s : State × Nat} (h0 : Level W S P wr Γ m s) (k : Nat) :
     (∀ t, code.Succeeds W k m t → ∃ κ, Timed Can s.2 n κ ∧ ∃ r', p.Reads (mark 0) false (withMeanings ((List.range n).map fun i => (κ i).2) gs) r' ∧

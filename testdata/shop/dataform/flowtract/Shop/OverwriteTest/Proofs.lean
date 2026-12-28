@@ -135,8 +135,8 @@ theorem goal (b : Branch) : Closure.Goal ((program.at fun _ => b).decls []) (pro
       rfl
     clear h hn
     -- the days to be replaced, in a variable
-    refine Closure.StoredSteps.table (.setTo "value" .date days) (fun ch => ⟨Rel.quiet_risks _ (by decide) _ _ _, fun h => ?_⟩) rfl
-    obtain ⟨v, e, wv⟩ := Rel.setTo_rows (o := []) h fun _ _ => days_solid
+    refine Closure.StoredSteps.table (.setTo .date days) (fun ch => ⟨Rel.setTo_risks, fun h => ?_⟩) rfl
+    obtain ⟨-, v, -, -, e, wv⟩ := Rel.setTo_rows (o := []) h fun _ _ => days_solid
     rw [e]
     refine ⟨fun r hr => by rw [List.mem_singleton.1 hr, wv]; exact nofun, fun vs hv => ?_⟩
     rw [List.filterMap_cons, wv] at hv

@@ -1008,6 +1008,8 @@ theorem item_keysLeft {env : Env} {it : Script.Item} {m : Msg} {x : List Command
   · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
     cases h; rfl
   · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
+    cases h; rfl
+  · refine stays (fun _ e => by rw [hk] at e; cases e) ?_
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, _, h⟩ := bind_ok.1 h
     obtain ⟨_, h1, h⟩ := bind_ok.1 h

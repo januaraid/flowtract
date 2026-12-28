@@ -86,11 +86,11 @@ theorem step_hooks {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 
 /-- **What a hook sends in a kind of run nobody compiled is named, whatever the hook sends in the others.**
 
-題名: 渡された変換では、dbt の増分の状態か全件更新のコンパイル結果が渡されていなければ、1 つの警告が、`on-run-start` のフックのすべてと、渡されていないものを挙げ、その種類の実行で送る文を外部で確認することを述べる
+題名: 渡された変換では、dbt の増分の状態か全件更新のコンパイル結果が渡されていなければ、1 つの警告が、`on-run-start` と `on-run-end` のフックのすべてと、渡されていないものを挙げ、その種類の実行で送る文を外部で確認することを述べる
 
 フックが、使うものを作るかどうかは問わない。作成の状態では何も作らないフックも、全件更新では、使う関数を消しうる。
 
-述べていないこと: ノードより後に動く `on-run-end` のフックのこと。使うものを作る、または変えるものなら、断る（`step_makers`）。
+`on-run-end` のフックも挙げる。それが消したものは、次の実行で無い。
 
 変数:
 * `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
@@ -104,8 +104,8 @@ theorem step_hooks {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : st
 * `kv` — `nodes` の要素。例: `on-run-start` のフック -/
 theorem step_hooks_named {format : Cli.Format} {toFile : Bool} {d : Delivered} (h : step sha i = .done format toFile d) :
     ∃ rep, i.reading.report = some rep ∧ ∀ c inc fr m, rep.reading = (Adapter.Dbt.read c inc fr).linked → c.manifest = some m →
-      (inc.bind (·.manifest)).isNone = true ∨ (fr.bind (·.manifest)).isNone = true → ∀ kv ∈ Adapter.Dbt.entries m "nodes", Adapter.Dbt.isStartHook kv.2 = true →
-        Adapter.Dbt.nameOf "alias" kv.2 ∈ Adapter.Dbt.startHooks m ∧ Adapter.Dbt.hookUnseen (inc.bind (·.manifest)) (fr.bind (·.manifest)) (Adapter.Dbt.startHooks m) ∈ d.warnings := by
+      (inc.bind (·.manifest)).isNone = true ∨ (fr.bind (·.manifest)).isNone = true → ∀ kv ∈ Adapter.Dbt.entries m "nodes", Adapter.Dbt.isOperation kv.2 = true →
+        Adapter.Dbt.nameOf "alias" kv.2 ∈ Adapter.Dbt.projectHooks m ∧ Adapter.Dbt.hookUnseen (inc.bind (·.manifest)) (fr.bind (·.manifest)) (Adapter.Dbt.projectHooks m) ∈ d.warnings := by
   obtain ⟨rep, -, hr, -⟩ := done_in_range h
   refine ⟨rep, hr, fun c inc fr m he hm hmiss kv hkv ho => ?_⟩
   obtain ⟨hin, hw⟩ := Adapter.Dbt.hook_warned c inc fr hm hkv ho hmiss

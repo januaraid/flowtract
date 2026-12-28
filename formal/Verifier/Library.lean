@@ -129,7 +129,7 @@ def stateLemmas : List Name :=
     ``Closure.Steps.gated, ``Closure.StoredSteps.gated, ``Closure.Steps.opened, ``Closure.StoredSteps.opened, ``Closure.ungated, ``Closure.gatedBy, ``Closure.Steps.skipped, ``Closure.Steps.created, ``Closure.Steps.constant, ``Rel.exists_rows, ``Rel.single_rows, ``Rel.assigned_risks, ``Rel.assigned_rows, ``Rel.drawn_row, ``Rel.coin_row, ``Closure.Steps.coin, ``Rel.variable_risks, ``Rel.variable_rows, ``Rel.variable_reach, ``Rel.variable_select, ``Rel.count_rows, ``Expr.div_errs,
     ``Closure.StoredSteps.plain, ``Batch.window_steps, ``Batch.source_rows, ``Batch.select_risks, ``Batch.inWindow_some, ``Partitions.declared_step,
     ``Partitions.replace_steps, ``Partitions.trunc_eval, ``Partitions.startOf_plain, ``Partitions.hit_of_mem,
-    ``Batch.select_rows, ``Partitions.replaced_keyed, ``Rel.setTo_rows, ``Rel.setToField_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
+    ``Batch.select_rows, ``Partitions.replaced_keyed, ``Value.HeldAs, ``Rel.setTo_risks, ``Rel.setTo_rows, ``Rel.setToField_risks, ``Rel.setToField_rows, ``Rel.arrayAgg_ignoreNulls, ``Rel.arrayAgg_rows, ``Rel.reads_variable,
     -- the variables and the loops of a script
     ``Rel.holds_risks, ``Rel.asked_risks, ``Rel.asked_rows, ``Rel.next_risks, ``Rel.next_rows, ``Rel.nextRow_risks, ``Rel.nextRow_rows, ``Rel.value_risks, ``Rel.value_rows, ``Rel.ownRow_risks, ``Rel.ownRow_rows,
     -- a dbt snapshot
