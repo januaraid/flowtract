@@ -41,12 +41,12 @@ def Rel.looseFast (m : Marks) (R : Columns) : Rel → Bool
     let S : Columns := fun i => R i || on.sees i; let T : Columns := fun i => R (wl + i) || on.sees (wl + i)
     l.looseFast m (thaw (freeze l.asks S) S) || r.looseFast m (thaw (freeze r.asks T) T)
   | .agg keys aggs q => (aggs.zipIdx.any fun a => R (keys.length + a.2) && !a.1.fn.steady m.same) || (let S := readInGroups keys aggs R; q.looseFast m (thaw (freeze q.asks S) S))
-  | .window part _ f args q => !f.steady m.same || (let S : Columns := fun i => R i || (Expr.seesAny i part || Expr.seesAny i args); q.looseFast m (thaw (freeze q.asks S) S))
+  | .window part order f args q => !f.steady m.same || (let S : Columns := fun i => R i || (Expr.seesAny i part || (Expr.seesAny i args || Expr.seesAny i (unsure (order.map (·.1))))); q.looseFast m (thaw (freeze q.asks S) S))
   | .unnest e _ q => let S : Columns := fun i => R i || e.sees i; q.looseFast m (thaw (freeze q.asks S) S)
   | .union l r => l.looseFast m R || r.looseFast m R
   | .distinct q => q.looseFast m .all
   | .limit _ _ _ => true
-  | .apply k n sub q => (R n && sub.looseFast m k.reads) || (let S : Columns := fun i => R i || (R n && sub.looks i); q.looseFast m (thaw (freeze q.asks S) S))
+  | .apply k _ sub q => sub.looseFast m k.reads || (let S : Columns := fun i => R i || sub.looks i; q.looseFast m (thaw (freeze q.asks S) S))
   | .call f _ args q => !m.same f || (let S : Columns := fun i => R i || Expr.seesAny i args; q.looseFast m (thaw (freeze q.asks S) S))
   | .rowwise f _ is _ q => !m.same f || (let S : Columns := fun i => R i || is.contains i; q.looseFast m (thaw (freeze q.asks S) S))
   | .table f _ q => !m.same f || q.looseFast m .all

@@ -1,5 +1,6 @@
 import Flowtract.GoogleSql.Core.Evaluations
 import Flowtract.GoogleSql.Core.Rounds
+import Flowtract.GoogleSql.Core.Dropped
 
 /-!
 # Flowtract.GoogleSql.Core.Loose — queries that may give other rows when they are computed again
@@ -20,12 +21,25 @@ structure Marks where
 /-- 意味: 再帰の作業テーブルは、繰り返しの中では、1 つの決まった内容を持つ。 -/
 def Marks.working (m : Marks) : Marks := { m with view := fun n => !decide (n = workName) && m.view n }
 
-/-- 意味: 式の並び `es` のうち、結果の列 `R` を作るものが読む列。 -/
-def readBy (es : List Expr) (R : Columns) : Columns := fun i => es.zipIdx.any fun x => R x.2 && x.1.sees i
+/-- **An expression whose value may be left out**: it cannot fail, also with no size beyond INT64, and it waits for no column of the row outside.
 
-/-- 意味: グループのキーと、結果の列 `R` を作る集計が読む列。 -/
+意味: 値を誰も読まないときに、式を無いものと見てよいこと。どの行の上でも失敗せず、外側の行の列を待つこともない。 -/
+def Expr.sure (e : Expr) : Bool := e.static && e.sizes.isEmpty && e.outersAll fun _ => false
+
+/-- 意味: 値を誰も読まないときに、集計の呼び出しを無いものと見てよいこと。引数の式も、集約関数も、失敗しない。 -/
+def AggCall.sure (a : AggCall) : Bool := !a.fn.mayFail && a.fn.sizes.isEmpty && a.args.all Expr.sure
+
+/-- **What fails is read.** An expression that can fail decides whether the query succeeds, also where nobody reads its value.
+
+意味: 式の並び `es` から結果の列 `R` を得るために読む列。`R` の列を作る式が読む列と、値が読まれなくても失敗しうる式が読む列。 -/
+def readBy (es : List Expr) (R : Columns) : Columns := fun i => es.zipIdx.any fun x => x.1.sees i && (R x.2 || !x.1.sure)
+
+/-- 意味: グループのキーと、結果の列 `R` を作る集計と、値が読まれなくても失敗しうる集計が読む列。 -/
 def readInGroups (keys : List Expr) (aggs : List AggCall) (R : Columns) : Columns := fun i =>
-  Expr.seesAny i keys || aggs.zipIdx.any fun a => R (keys.length + a.2) && Expr.seesAny i a.1.args
+  Expr.seesAny i keys || aggs.zipIdx.any fun a => Expr.seesAny i a.1.args && (R (keys.length + a.2) || !a.1.sure)
+
+/-- 意味: 式の並びのうち、失敗しうるものなど、値が読まれなくても無いものと見られない式。 -/
+def unsure (es : List Expr) : List Expr := es.filter (!·.sure)
 
 /-- 意味: 式の中のサブクエリの行のうち、値を決めるもの。EXISTS では行が在ることだけ、値を返すサブクエリでは先頭の列である。 -/
 def SubKind.reads : SubKind → Columns
@@ -43,12 +57,12 @@ def Rel.loose (m : Marks) (R : Columns) : Rel → Bool
   | .project es q => q.loose m (readBy es R)
   | .join _ wl _ on l r => (l.loose m fun i => R i || on.sees i) || r.loose m fun i => R (wl + i) || on.sees (wl + i)
   | .agg keys aggs q => (aggs.zipIdx.any fun a => R (keys.length + a.2) && !a.1.fn.steady m.same) || q.loose m (readInGroups keys aggs R)
-  | .window part _ f args q => !f.steady m.same || q.loose m fun i => R i || (Expr.seesAny i part || Expr.seesAny i args)
+  | .window part order f args q => !f.steady m.same || q.loose m fun i => R i || (Expr.seesAny i part || (Expr.seesAny i args || Expr.seesAny i (unsure (order.map (·.1)))))
   | .unnest e _ q => q.loose m fun i => R i || e.sees i
   | .union l r => l.loose m R || r.loose m R
   | .distinct q => q.loose m .all
   | .limit _ _ _ => true
-  | .apply k n sub q => (R n && sub.loose m k.reads) || q.loose m fun i => R i || (R n && sub.looks i)
+  | .apply k _ sub q => sub.loose m k.reads || q.loose m fun i => R i || sub.looks i
   | .call f _ args q => !m.same f || q.loose m fun i => R i || Expr.seesAny i args
   | .rowwise f _ is _ q => !m.same f || q.loose m fun i => R i || is.contains i
   | .table f _ q => !m.same f || q.loose m .all
@@ -294,7 +308,7 @@ theorem Rel.steady_seen {w : World} {same : Callee → Bool} : ∀ (q : Rel) {D 
         have pr := Rel.steady_seen r hw hs hd hd' hb hq.2 er hp.2 _ _ _ _ o o' (by simpa using hn) ho ho' hoo h.1.2 h'.1.2
         have tl := (Den.typed_iff.1 (l.den_given hw hd el (ch.kid 0) (s.left k) ho)).1
         simp only [Den.settle_rows, hg, hg', ↓reduceIte, List.map_append]
-        have cond : ∀ a, a.length = wl → ∀ a' b b', mask (fun i => R i || on.sees i) a = mask (fun i => R i || on.sees i) a' →
+        have cond : ∀ a : Row, a.length = wl → ∀ a' b b', mask (fun i => R i || on.sees i) a = mask (fun i => R i || on.sees i) a' →
             mask (fun i => R (wl + i) || on.sees (wl + i)) b = mask (fun i => R (wl + i) || on.sees (wl + i)) b' →
               mask (fun i => R i || on.sees i) (a ++ b) = mask (fun i => R i || on.sees i) (a' ++ b') := fun a ha a' b b' x y => mask_append x (by rw [ha]; exact y)
         refine .append ?_ ?_
@@ -387,10 +401,10 @@ theorem Rel.steady_seen {w : World} {same : Callee → Bool} : ∀ (q : Rel) {D 
         obtain ⟨h1', g1', h2'⟩ := Rel.window_rows h'
         have tq := (Den.typed_iff.1 (q.den_given hw hd e (ch.kid 0) (s.at 0) ho)).1
         have pq := Rel.steady_seen q hw hs hd hd' hb hq.2 e hp.2 (ch.kid 0) (ch'.kid 0) (s.at 0) (s'.at 0) o o' hn ho ho' hoo h1 h1'
-        have key : ∀ r r', mask (fun i => R i || (Expr.seesAny i part || Expr.seesAny i args)) r = mask (fun i => R i || (Expr.seesAny i part || Expr.seesAny i args)) r' →
+        have key : ∀ r r', mask (fun i => R i || (Expr.seesAny i part || (Expr.seesAny i args || Expr.seesAny i (unsure (order.map (·.1)))))) r = mask (fun i => R i || (Expr.seesAny i part || (Expr.seesAny i args || Expr.seesAny i (unsure (order.map (·.1)))))) r' →
             rowOf (exprsOf w.env o.full part) r = rowOf (exprsOf w.env o'.full part) r' := fun r r' x => rowOf_mask hoo hp.1.1.1 (fun i hi => or_r (or_l hi)) x
-        have arg : ∀ r r', mask (fun i => R i || (Expr.seesAny i part || Expr.seesAny i args)) r = mask (fun i => R i || (Expr.seesAny i part || Expr.seesAny i args)) r' →
-            rowOf (exprsOf w.env o.full args) r = rowOf (exprsOf w.env o'.full args) r' := fun r r' x => rowOf_mask hoo hp.1.2 (fun i hi => or_r (or_r hi)) x
+        have arg : ∀ r r', mask (fun i => R i || (Expr.seesAny i part || (Expr.seesAny i args || Expr.seesAny i (unsure (order.map (·.1)))))) r = mask (fun i => R i || (Expr.seesAny i part || (Expr.seesAny i args || Expr.seesAny i (unsure (order.map (·.1)))))) r' →
+            rowOf (exprsOf w.env o.full args) r = rowOf (exprsOf w.env o'.full args) r' := fun r r' x => rowOf_mask hoo hp.1.2 (fun i hi => or_r (or_r (or_l hi))) x
         rw [h2, h2', List.map_map, List.map_map]
         unfold Den.windowOf at g1 g1' ⊢
         rw [List.map_flatMap, List.map_flatMap]
@@ -410,7 +424,7 @@ theorem Rel.steady_seen {w : World} {same : Callee → Bool} : ∀ (q : Rel) {D 
           generalize hL' : Den.sorted (rowOf (exprsOf w.env o'.full (order.map (·.1)))) (order.map (·.2)) (ch'.here.order (2 * x'.2)) x'.1.2 = L' at k1' ⊢
           have pL : L.Perm x.1.2 := hL ▸ Den.sorted_perm _ _ _ _
           have pL' : L'.Perm x'.1.2 := hL' ▸ Den.sorted_perm _ _ _ _
-          have pg : (L.map (mask fun i => R i || (Expr.seesAny i part || Expr.seesAny i args))).Perm (L'.map (mask fun i => R i || (Expr.seesAny i part || Expr.seesAny i args))) := by
+          have pg : (L.map (mask fun i => R i || (Expr.seesAny i part || (Expr.seesAny i args || Expr.seesAny i (unsure (order.map (·.1))))))).Perm (L'.map (mask fun i => R i || (Expr.seesAny i part || (Expr.seesAny i args || Expr.seesAny i (unsure (order.map (·.1))))))) := by
             refine ((pL.map _).trans ?_).trans (pL'.map _).symm
             rw [eg, eg']
             unfold Den.groupOf
@@ -418,8 +432,8 @@ theorem Rel.steady_seen {w : World} {same : Callee → Bool} : ∀ (q : Rel) {D 
           have pa : (L.map (rowOf (exprsOf w.env o.full args))).Perm (L'.map (rowOf (exprsOf w.env o'.full args))) := perm_through pg fun r _ r' _ y => arg r r' y
           have tL : ∀ r ∈ L, r.Typed ts := fun r hr => tq r (by have := pL.mem_iff.1 hr; rw [eg] at this; exact (List.mem_filter.1 this).1)
           rw [List.map_map, List.map_map]
-          refine perm_through (m := fun y => mask (fun i => R i || (Expr.seesAny i part || Expr.seesAny i args)) y.1)
-            (m' := fun y => mask (fun i => R i || (Expr.seesAny i part || Expr.seesAny i args)) y.1) ?_ fun y hy y' hy' ey => ?_
+          refine perm_through (m := fun y => mask (fun i => R i || (Expr.seesAny i part || (Expr.seesAny i args || Expr.seesAny i (unsure (order.map (·.1)))))) y.1)
+            (m' := fun y => mask (fun i => R i || (Expr.seesAny i part || (Expr.seesAny i args || Expr.seesAny i (unsure (order.map (·.1)))))) y.1) ?_ fun y hy y' hy' ey => ?_
           · rw [fst_zipIdx, fst_zipIdx]; exact pg
           · simp only [Function.comp_apply]
             refine mask_append (mask_mono (fun i => or_l) ey) (congrArg (fun v => mask _ [v]) ?_)
@@ -437,8 +451,7 @@ theorem Rel.steady_seen {w : World} {same : Callee → Bool} : ∀ (q : Rel) {D 
     split at ht
     · rename_i ts e
       split at ht
-      · rename_i hln
-        have he : ∃ us, sub.type? D ts = some us := by
+      · have he : ∃ us, sub.type? D ts = some us := by
           split at ht
           · exact ⟨_, ‹_›⟩
           · exact ⟨_, ‹_›⟩
@@ -450,25 +463,24 @@ theorem Rel.steady_seen {w : World} {same : Callee → Bool} : ∀ (q : Rel) {D 
         have tq' := (Den.typed_iff.1 (q.den_given hw hd' e (ch'.kid 0) (s'.at 0) ho')).1
         have pq := Rel.steady_seen q hw hs hd hd' hb hq.2 e hp (ch.kid 0) (ch'.kid 0) (s.at 0) (s'.at 0) o o' hn ho ho' hoo h1 h1'
         rw [h2, h2', List.map_map, List.map_map]
-        refine perm_through (m := fun x => mask (fun i => R i || (R n && sub.looks i)) x.1) (m' := fun x => mask (fun i => R i || (R n && sub.looks i)) x.1)
+        refine perm_through (m := fun x => mask (fun i => R i || sub.looks i) x.1) (m' := fun x => mask (fun i => R i || sub.looks i) x.1)
           (by rw [fst_zipIdx, fst_zipIdx]; exact pq) fun x hx x' hx' y => ?_
         simp only [Function.comp_apply]
         have tx := tq _ (List.fst_mem_of_mem_zipIdx hx)
         have tx' := tq' _ (List.fst_mem_of_mem_zipIdx hx')
-        refine mask_append (mask_mono (fun i => or_l) y) (mask_eq.2 ⟨rfl, fun j hj => ?_⟩)
+        refine mask_append (mask_mono (fun i => or_l) y) (mask_eq.2 ⟨rfl, fun j _ => ?_⟩)
         cases j with
         | succ j => simp
         | zero =>
-          have hr : R n = true := by rw [hln, ← tx.length]; exact hj
           have e1 := g1 x hx
           have e2 := g1' x' hx'
           have e1' := subVal_errs e1
           have e2' := subVal_errs e2
           simp only [List.getElem?_cons_zero, Option.some.injEq]
           refine subVal_masks (sub.den_good w _ _ _ x.1 e1') (sub.den_good w _ _ _ x'.1 e2') ?_
-          refine Rel.steady_seen sub (p := fun i => sub.looks i) hw hs hd hd' hb (by simpa [hr] using hq.1) he Rel.outers_looks _ _ _ _ x.1 x'.1 (by simpa using hn)
+          refine Rel.steady_seen sub (p := fun i => sub.looks i) hw hs hd hd' hb hq.1 he Rel.outers_looks _ _ _ _ x.1 x'.1 (by simpa using hn)
             (cellsTyped_full.2 tx) (cellsTyped_full.2 tx') (fun i hi => ?_) e1' e2'
-          simp only [Row.full, List.getElem?_map, (mask_eq.1 y).2 i (or_r (by simp [hr, hi]))]
+          simp only [Row.full, List.getElem?_map, (mask_eq.1 y).2 i (or_r hi)]
       · cases ht
     · cases ht
   | .call f consts args q, _, _, _, R, p, _, _, hw, hs, hd, hd', hb, hq, ht, hp, ch, ch', s, s', o, o', hn, ho, ho', hoo, h, h' => by

@@ -132,13 +132,13 @@ theorem Rel.outers_looks {q : Rel} : q.outersAll (fun i => q.looks i) = true := 
 
 /-! ## Rows compared in some columns -/
 
-/-- 意味: 行のうち、列 `R` にある値。ほかの列は、列があることだけを残す。 -/
-def mask (R : Columns) (r : Row) : List (Option Value) := r.zipIdx.map fun x => if R x.2 then some x.1 else none
+/-- 意味: 行のうち、列 `R` にある値。ほかの列は、列があることだけを残す。まだ無い列のある行にも使う。 -/
+def mask {α : Type} (R : Columns) (r : List α) : List (Option α) := r.zipIdx.map fun x => if R x.2 then some x.1 else none
 
-theorem mask_get {R : Columns} {r : Row} {i : Nat} : (mask R r)[i]? = (r[i]?).map fun v => if R i then some v else none := by
+theorem mask_get {α : Type} {R : Columns} {r : List α} {i : Nat} : (mask R r)[i]? = (r[i]?).map fun v => if R i then some v else none := by
   simp only [mask, List.getElem?_map, List.getElem?_zipIdx, Option.map_map, Nat.zero_add]; rfl
 
-theorem mask_eq {R : Columns} {r r' : Row} : mask R r = mask R r' ↔ r.length = r'.length ∧ ∀ i, R i = true → r[i]? = r'[i]? := by
+theorem mask_eq {α : Type} {R : Columns} {r r' : List α} : mask R r = mask R r' ↔ r.length = r'.length ∧ ∀ i, R i = true → r[i]? = r'[i]? := by
   constructor
   · intro h
     refine ⟨by simpa [mask] using congrArg List.length h, fun i hi => ?_⟩
@@ -155,10 +155,10 @@ theorem mask_eq {R : Columns} {r r' : Row} : mask R r = mask R r' ↔ r.length =
       · rw [List.getElem?_eq_getElem hlt, List.getElem?_eq_getElem (hl ▸ hlt)]; rfl
       · rw [List.getElem?_eq_none (Nat.le_of_not_lt hlt), List.getElem?_eq_none (hl ▸ Nat.le_of_not_lt hlt)]
 
-theorem mask_mono {R R' : Columns} (h : ∀ i, R i = true → R' i = true) {r r' : Row} (e : mask R' r = mask R' r') : mask R r = mask R r' :=
+theorem mask_mono {α : Type} {R R' : Columns} (h : ∀ i, R i = true → R' i = true) {r r' : List α} (e : mask R' r = mask R' r') : mask R r = mask R r' :=
   mask_eq.2 ⟨(mask_eq.1 e).1, fun i hi => (mask_eq.1 e).2 i (h i hi)⟩
 
-theorem mask_append {R : Columns} {a a' b b' : Row} (h : mask R a = mask R a') (h' : mask (fun i => R (a.length + i)) b = mask (fun i => R (a.length + i)) b') :
+theorem mask_append {α : Type} {R : Columns} {a a' b b' : List α} (h : mask R a = mask R a') (h' : mask (fun i => R (a.length + i)) b = mask (fun i => R (a.length + i)) b') :
     mask R (a ++ b) = mask R (a' ++ b') := by
   obtain ⟨h1, h2⟩ := mask_eq.1 h
   obtain ⟨h3, h4⟩ := mask_eq.1 h'
@@ -224,7 +224,7 @@ theorem perm_through_all {α α' β : Type} {m : α → β} {m' : α' → β} {p
   have := (perm_through h hp).all_eq (f := id)
   simpa only [List.all_map, Function.id_comp] using this
 
-theorem mask_all_inj {r r' : Row} (h : mask Columns.all r = mask Columns.all r') : r = r' :=
+theorem mask_all_inj {α : Type} {r r' : List α} (h : mask Columns.all r = mask Columns.all r') : r = r' :=
   List.ext_getElem? fun i => (mask_eq.1 h).2 i rfl
 
 theorem perm_of_all {l l' : List Row} (h : (l.map (mask Columns.all)).Perm (l'.map (mask Columns.all))) : l.Perm l' := by

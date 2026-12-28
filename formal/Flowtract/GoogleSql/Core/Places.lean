@@ -121,10 +121,10 @@ theorem Columns.Sub.right (S : Columns) (n : Nat) : Columns.Sub (fun i => R (n +
 theorem readBy_mono (es : List Expr) : Columns.Sub (readBy es R) (readBy es R') := fun i hi => by
   obtain ⟨x, hx, e⟩ := List.any_eq_true.1 hi
   simp only [Bool.and_eq_true] at e
-  exact List.any_eq_true.2 ⟨x, hx, by simp [h _ e.1, e.2]⟩
+  exact List.any_eq_true.2 ⟨x, hx, Bool.and_eq_true_iff.2 ⟨e.1, Bool.or_eq_true_iff.2 ((Bool.or_eq_true_iff.1 e.2).imp_left (h _))⟩⟩
 theorem readInGroups_mono (ks : List Expr) (as : List AggCall) : Columns.Sub (readInGroups ks as R) (readInGroups ks as R') := fun i hi => by
   simp only [readInGroups, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true] at hi ⊢
-  exact hi.imp_right fun ⟨x, hx, e⟩ => ⟨x, hx, h _ e.1, e.2⟩
+  exact hi.imp_right fun ⟨x, hx, e⟩ => ⟨x, hx, e.1, e.2.imp_left (h _)⟩
 end
 
 /-- 意味: `m` で計算し直すと別になりうるビューは、`m'` でもそうであり、契約の約束は同じであること。 -/
@@ -160,10 +160,8 @@ theorem Rel.loose_mono : ∀ {q : Rel} {m m' : Marks} {R R' : Columns}, m.Sub m'
   | .distinct q, _, _, _, _, hm, _, h => Rel.loose_mono (q := q) hm (fun _ h => h) h
   | .limit .., _, _, _, _, _, _, h => h
   | .apply k n sub q, _, _, _, _, hm, hr, h => by
-    simp only [Rel.loose, Bool.or_eq_true (a := _ && _), Bool.and_eq_true] at h ⊢
-    refine h.imp (fun e => ⟨hr _ e.1, Rel.loose_mono hm (fun _ h => h) e.2⟩) (Rel.loose_mono hm fun i hi => ?_)
-    simp only [Bool.or_eq_true, Bool.and_eq_true] at hi ⊢
-    exact hi.imp (hr i) fun e => ⟨hr _ e.1, e.2⟩
+    simp only [Rel.loose, Bool.or_eq_true (a := Rel.loose _ _ _)] at h ⊢
+    exact h.imp (Rel.loose_mono hm fun _ h => h) (Rel.loose_mono hm (hr.or _))
   | .recur _ b st, _, _, _, _, hm, _, h => by
     simp only [Rel.loose, Bool.or_eq_true] at h ⊢
     exact h.imp (Rel.loose_mono hm fun _ h => h) (Rel.loose_mono hm.working fun _ h => h)
@@ -341,9 +339,9 @@ theorem Rel.loose_inline : ∀ {q : Rel} {w v : Marks} {m : String → Option Re
   | .limit .., _, _, _, _, _, _, h => h
   | .apply k n sub q, _, _, _, _, hm, hc, h => by
     simp only [Rel.inline, Rel.loose] at h ⊢
-    refine Bool.or_eq_true_iff.2 ((Bool.or_eq_true_iff.1 h).imp (fun e => Bool.and_eq_true_iff.2 ⟨(Bool.and_eq_true_iff.1 e).1, Rel.loose_inline hm hc (Bool.and_eq_true_iff.1 e).2⟩) fun e => Rel.loose_inline hm hc (Rel.loose_mono ⟨fun _ h => h, rfl⟩ (fun i hi => ?_) e))
-    simp only [Bool.or_eq_true, Bool.and_eq_true] at hi ⊢
-    exact hi.imp_right fun e => ⟨e.1, looks_inline hc i e.2⟩
+    refine Bool.or_eq_true_iff.2 ((Bool.or_eq_true_iff.1 h).imp (Rel.loose_inline hm hc) fun e => Rel.loose_inline hm hc (Rel.loose_mono ⟨fun _ h => h, rfl⟩ (fun i hi => ?_) e))
+    simp only [Bool.or_eq_true] at hi ⊢
+    exact hi.imp_right (looks_inline hc i)
   | .recur _ b st, _, _, _, _, hm, hc, h => by
     simp only [Rel.inline, Rel.loose, Bool.or_eq_true] at h ⊢
     refine h.imp (Rel.loose_inline hm hc) (Rel.loose_inline hm.working fun n r hr => ?_)
@@ -662,9 +660,9 @@ theorem Rel.loose_push : ∀ {q : Rel} {cs : List Expr} {m : Marks} {R R' : Colu
     replace h := (e m).symm.trans h
     have hS := hS.trans hr
     simp only [Rel.loose] at h ⊢
-    refine Bool.or_eq_true_iff.2 ((Bool.or_eq_true_iff.1 h).imp (fun e => Bool.and_eq_true_iff.2 ⟨hS _ (Bool.and_eq_true_iff.1 e).1, Rel.loose_push (under_nil fun _ h => h) (Bool.and_eq_true_iff.1 e).2⟩) (Rel.loose_push (under_nil fun i hi => ?_)))
-    simp only [Bool.or_eq_true, Bool.and_eq_true] at hi ⊢
-    exact hi.imp (hS i) fun e => ⟨hS _ e.1, looks_push i e.2⟩
+    refine Bool.or_eq_true_iff.2 ((Bool.or_eq_true_iff.1 h).imp (Rel.loose_push (under_nil fun _ h => h)) (Rel.loose_push (under_nil fun i hi => ?_)))
+    simp only [Bool.or_eq_true] at hi ⊢
+    exact hi.imp (hS i) (looks_push i)
 
 theorem Rel.where_single {cs : List Expr} {q : Rel} : (Rel.where cs q).single = q.single := by cases cs <;> rfl
 
