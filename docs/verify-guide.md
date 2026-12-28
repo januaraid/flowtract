@@ -820,6 +820,10 @@ JOIN も同じで、両側の列を使う式は、ON の条件に合わない行
 この種の反例（5.1 節の `.early`）は、実際の BigQuery で起こるとは限らない。
 形式仕様の例: `Flowtract/Examples/Counterexamples.lean` の `overflow_refutes` と `overflow_only_early`。
 
+**反対に、落とす行の上での集約の失敗は、モデルが数えない。** `SELECT SUM(v) FROM t WHERE keep` で、落とす行も足したときだけ合計があふれるなら、その失敗は、正常な実行の証明の対象に入っていない。
+起こらないと述べる公式の文書は無く、15 の文を 5 回ずつ実行して、見なかっただけである（`research/googlesql-full/bigquery-d20`）。失敗しうる集約関数か窓関数（`SUM`、`AVG` など）が、条件、結合、`LIMIT` の上に立つと、
+報告は、このことを外部で確認する前提として、ノードの名前とともに挙げる。`COUNT`、`MIN`、`MAX` のように失敗しない関数だけなら、挙げない。
+
 **外側の行を読む副問い合わせは、外側の行ごとに計算されるとは限らない。** エンジンは、これを JOIN に直して、外側のどの行も求めない行まで先に計算することがある。
 一意なキーで 1 行を引く `(SELECT u.x FROM u WHERE u.id = t.id)` は、失敗の種を足さない（2 行以上が当たる行が無いことは、キーの一意性の前提から示す）。計算を含むときは、次の 2 つの形に注意する。
 
@@ -1417,7 +1421,7 @@ flowtract docs --requirements flowtract --out <dir> --results flowtract-results 
 | `Compile results of dbt`（コンパイル時の状態） | 結果を、申告した状態で作った。SQL が、時刻や環境やコンパイル中のクエリの結果で変わらない | `docs/assess-guide.md` 1 章の「dbt の 3 つの結果」の手順で作る。モデルとマクロを `run_query`・`env_var`・`run_started_at`・`target` で検索する | 共通 |
 | `Tool version`（ツールのバージョン） | 調べていない版でも、形式と送る文が同じ | 報告の警告に出る版の変更履歴を見るか、調べた版を使う | 共通 |
 | `Other writers`（ほかの処理からの書き込み） | 検証したテーブルに、ほかの何も書き込まない | 報告が挙げる、閉包の外のノードの SQL を見る。ほかのプロジェクトや手作業は、テーブルに書ける人とサービスアカウントの一覧と、ジョブの履歴（`INFORMATION_SCHEMA.JOBS` の `destination_table`）で見る | 共通 |
-| `The run`（ノードの実行） | SQL が BigQuery で有効で、全部のノードが、依存の順に成功する。並ぶ `GRANT` などの文も成功する | 前もってなら、ドライラン（`dataform run --dry-run`、`bq query --dry_run`）。後なら、実行の記録 | 共通 |
+| `The run`（ノードの実行） | SQL が BigQuery で有効で、全部のノードが、依存の順に成功する。並ぶ `GRANT` などの文も成功する。並ぶノードで、集約関数が、落とす行のために失敗することが無い | 落とす行も足した合計が型の限界からずっと離れていれば、集約の項目は満たされる。ほかは、前もってなら、ドライラン（`dataform run --dry-run`、`bq query --dry_run`）。後なら、実行の記録 | 共通 |
 | `Statements of the framework`（作成・更新の処理） | フレームワークが送る文が、Flowtract の書いた文と同じ | 信頼するもの。疑うときだけ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 共通 |
 | `Macros of the project`（プロジェクトのマクロ。dbt） | 警告 `macro_may_replace_builtin` が挙げるマクロが、dbt の送る文を変えない | 挙がったマクロの本体を読み、組み込みのものと比べる。分からなければ、ジョブの履歴の SQL と、`flowtract translate` の出力を比べる | 個別 |
 

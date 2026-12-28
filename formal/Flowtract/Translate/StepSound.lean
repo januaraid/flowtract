@@ -2103,7 +2103,7 @@ theorem step_collation : ∀ n ∈ d.nodes, n.kind ≠ Adapter.kindName .view �
   have hv : ¬(p.done[k]'(by omega)).raw.kind = .view := fun e => hk (by simp only [coreNode, e])
   have ho : (p.done[k]'(by omega)).source.storesText = true :=
     storesText_nodes hx (List.any_eq_true.2 ⟨c, hc, by rw [ht]; exact hs⟩)
-  refine List.mem_append_right _ ?_
+  refine List.mem_append_right _ (List.mem_append_left _ ?_)
   rw [ite_eq_left (List.any_eq_true.2 ⟨p.done[k]'(by omega), List.getElem_mem _, by simpa [hv] using ho⟩)]
   exact List.mem_singleton.2 rfl
 
@@ -2639,6 +2639,51 @@ theorem step_versions : ∀ n ∈ d.nodes, ∀ v ∈ pastReads n.stage,
     simpa [Delivered.trees, List.flatMap_map] using this.symm
   rw [e] at hp
   simpa [Delivered.stages, Function.comp_def] using (pastFault?_none hp).2 (n.name, n.columns, n.stage) (List.mem_map.2 ⟨n, hn, rfl⟩) v hv
+
+omit h in
+theorem droppedNodes_mem {n : String} {x : GoogleSql.Core.Stage} {post : GoogleSql.Core.Stages} {q : Rel} (hq : q ∈ Delivered.plansOf x) :
+    ∀ {pre : GoogleSql.Core.Stages} {vs : GoogleSql.Core.Views} {ms : GoogleSql.Core.ViewFolds}, vs.FoldAs ms →
+      ((viewsAfter vs pre).plan q).foldsDropped = true → n ∈ droppedNodes ms (pre ++ (n, x) :: post)
+  | [], vs, ms, h, hf => by
+    refine List.mem_append_left _ ?_
+    rw [ite_eq_left (List.any_eq_true.2 ⟨q, hq, by rw [Rel.foldedBy_eq h]; exact hf⟩)]
+    exact List.mem_singleton.2 rfl
+  | (m, y) :: pre, vs, ms, h, hf => by
+    refine List.mem_append_right _ ?_
+    cases y with
+    | view r _ | cached r _ => exact droppedNodes_mem hq (h.cons m r) hf
+    | _ => exact droppedNodes_mem hq h hf
+
+/-- 題名: 失敗しうる集約関数か窓関数が、条件や結合や LIMIT などの行を落としうる計画の上に立てば、落とす行の上での失敗についての前提が、そのノードの名前とともに、渡される変換の前提に載る
+
+ノードのどの場合のどの問い合わせについても、読むビューの問い合わせを開いて見る。
+
+変数:
+* `sha` — バイト列の SHA-256 を求める関数。例: 実行ファイルが渡す実装
+* `i` — シェルが渡したもの全体
+* `format`、`toFile` — 出力の形式と、ファイルに書くかどうか
+* `d` — 渡された変換
+* `pre`、`post` — ノードの前と後の処理の並び
+* `n`、`x` — ノードの名前と処理
+* `q` — そのノードの問い合わせの 1 つ。例: 結合の上の `SUM(amount)` -/
+theorem step_dropped : ∀ pre n x post, d.stages = pre ++ (n, x) :: post → ∀ q ∈ Delivered.plansOf x, ((viewsAfter [] pre).plan q).foldsDropped = true →
+    droppedPremise ∈ d.readingPremises ∧ n ∈ d.concerning droppedPremise := by
+  obtain ⟨f, p, cs, -, ⟨_, _, rfl⟩, -, hnames, -, -, -⟩ := run_assembled (step_done h)
+  intro pre n x post e q hq hf
+  have es : (assembled sha i f p cs).stages = cs.map fun x => (x.name, x.stage) := by
+    have := congrArg (List.map fun x : String × List (String × SqlType) × GoogleSql.Core.Stage => (x.1, x.2.2)) (assembled_nodes (sha := sha) (i := i) (f := f) hnames).1
+    simpa [Delivered.stages, List.map_map, Function.comp_def] using this
+  have hm : n ∈ droppedNodes [] (cs.map fun x => (x.name, x.stage)) := by
+    rw [← es]
+    exact (show (assembled sha i f p cs).stages = _ from e) ▸ droppedNodes_mem hq (vs := []) (fun _ => rfl) hf
+  constructor
+  · refine List.mem_append_right _ (List.mem_append_right _ ?_)
+    rw [ite_eq_right (by simp only [List.isEmpty_iff]; exact List.ne_nil_of_mem hm)]
+    exact List.mem_singleton.2 rfl
+  · refine List.mem_flatMap.2 ⟨(droppedPremise, droppedNodes [] (cs.map fun x => (x.name, x.stage))), List.mem_filter.2 ⟨List.mem_append_right _ (List.mem_append_right _ ?_), beq_self_eq_true _⟩, hm⟩
+    split
+    · rename_i hn; rw [hn] at hm; cases hm
+    · exact List.mem_singleton.2 rfl
 
 /-- 題名: 渡された変換では、1 つの文が、ビューを通して、同じテーブルを 2 つ以上の時点で読むことが無い
 

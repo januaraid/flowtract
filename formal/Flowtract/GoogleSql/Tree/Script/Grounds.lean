@@ -66,17 +66,19 @@ def observed : List (Grounded String) :=
    { rule := "a column of a key cannot be dropped, renamed or converted", grounds := [.seen "2026-12-26, for a primary key"] },
    { rule := "the default rounding mode of a table holds inside its arrays (`insideLimit`)", grounds := [.states "data-definition-language#table_option_list (names columns and fields only)", .seen "a few statements"] },
    { rule := "a constant without a type of its own takes the type of its variable where `Lit.adapts` says so", grounds := [.states "conversion_rules#coercion", .seen "finitely many statements"] },
-   { rule := "a temporary SQL function computes an argument once for a call (`inlined`)", grounds := [.seen "RAND and GENERATE_UUID, once; RAND through a function called by another, once"] },
+   { rule := "a SQL function computes an argument once for a call, a temporary one (`inlined`) and one that stays (stated as a premise where the argument can differ at every evaluation: `onceNote`)",
+     grounds := [.seen "RAND and GENERATE_UUID, once; RAND through a function called by another, once", .seen "bigquery-d20, F1 to F4, for functions that stay: with types written, with ANY TYPE, with a query in the body; RAND, 1000 calls each, one run"] },
    { rule := "a SQL function that names no time zone uses the default at its call (`Scope.zoned`)", grounds := [.seen "a few calls"] },
    { rule := "a second action of ALTER TABLE for one column is refused where it was not tried", grounds := [.seen "SET DEFAULT twice, 2026-12-26", .conservative "the others are refused"] },
-   { rule := "a call of a function that stays, with an argument that is new at every evaluation, is refused (`Scope.redrawnReasons`)", grounds := [.conservative "how often it is computed is neither written nor observed: grounds.sql, F1 to F4"] }]
+   { rule := "IF, WHILE and ASSERT decide on the settled value of the condition: a failure on a row that the query of the condition drops does not stop the script (`checkStmt`)",
+     grounds := [.seen "bigquery-d20, S1 to S3, five runs each; the condition of RAISE and of CASE is read alike and was not tried"] },
+   { rule := "a table made from a query has its columns in the order of the query, nullable, an array REPEATED (`Translate.modeOf`)",
+     grounds := [.states "data-definition-language#create_table_statement (names and types)", .seen "bigquery-d20, S4, once"] }]
 
-/-- The second member names the statements of `research/googlesql-full/bigquery-d20/grounds.sql`; none for a rule that no statement can try.
+/-- No statement can try it: what a subquery reads while its statement changes the table is not visible outside.
 
-意味: 文についての規則のうち、根拠の無いものと、それを確かめる文の番号。 -/
-def assumed : List (String × List String) :=
-  [("IF, WHILE, ASSERT and RAISE decide on the settled value of the condition: a failure on a row that the query of the condition drops does not stop the script (`checkStmt`; one ASSERT on a COUNT was seen)", ["S1", "S2", "S3"]),
-   ("a table made from a query has its columns in the order of the query, nullable, an array REPEATED (`Translate.modeOf`; names and types are documented)", ["S4"]),
-   ("all subqueries of one statement that changes rows read the tables as they were before it (dml-syntax says it of the matching of a MERGE only)", [])]
+意味: 文についての規則のうち、根拠の無いもの。 -/
+def assumed : List String :=
+  ["all subqueries of one statement that changes rows read the tables as they were before it (dml-syntax says it of the matching of a MERGE only)"]
 
 end Flowtract.GoogleSql.Tree.Script

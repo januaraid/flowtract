@@ -5,7 +5,7 @@ import Flowtract.GoogleSql.Ground
 # Flowtract.GoogleSql.Core.Grounds.Evaluation — why expressions and queries are taken to be evaluated so
 
 For every form of an expression and every operator: on what its result rests, and on what the failures rest that are counted as possible. Both lists go through all constructors, so a new form has to be given its
-grounds here. What the model does **not** count is listed apart: with grounds (`impossibleErrors`), and without any (`assumedErrors`).
+grounds here. What the model does **not** count is listed apart: taken not to happen (`impossibleErrors`), and only not seen, which a report tells its reader (`uncountedErrors`).
 `q04`, `i01` and the like are the numbers of `research/googlesql-full/bigquery-d17/answers.json`, `G1` to `G11` the groups of `research/googlesql-analyzer/bigquery-e3`. An observation is finite and no proof.
 
 None of these statements is used by a decision; that the grounds are right, and that the rules follow from them, people judge.
@@ -86,14 +86,15 @@ def impossibleErrors : List (Grounded String) :=
    { rule := "a condition around a recursion applied inside it", grounds := [.states "query-syntax#with_clause (the results of recursive CTEs are materialized)"] },
    { rule := "a join on the optional side of an outer join made after the outer join", grounds := [.states "query-syntax#sequences_of_joins (the result would be another one)"] }]
 
-/-- **Rules without a ground.** No page, no source and no observation was found for them, only a reason why an engine should not do it. They are on the side that permits less: a failure of this kind would not be covered by a
-proof of normal execution. To count them would ask of nearly every aggregation over a join that it cannot overflow on pairs the join does not make. The second member names the statements that try them, in
-`research/googlesql-full/bigquery-d20/grounds.sql`. An observation without a failure would move a rule to `impossibleErrors`; one failure has to be counted.
+/-- **Errors that are not counted, and of which the reader is told.** They were not seen in a finite number of runs, and no page says that they cannot happen; so they are not among `impossibleErrors`. To count them would ask of nearly
+every aggregation over a join that it cannot overflow on pairs the join does not make. A translation in which such an error is conceivable carries the premise `Translate.droppedPremise` with its nodes.
+The numbers are those of `research/googlesql-full/bigquery-d20/answers.json`. One failure would have to be counted.
 
-意味: 起こらないとみなしているが、根拠の無いものと、それを確かめる文の番号。 -/
-def assumedErrors : List (String × List String) :=
-  [("an aggregation or a window over the pairs of rows that the condition of the join below it drops", ["E1", "E2", "E3", "E4"]),
-   ("an aggregation over kept rows together with rows that are dropped", ["E5", "E6"]),
-   ("an aggregation over a row of an outer join filled with NULL although it has a partner", ["E7", "E8"])]
+意味: 起こらないとも言えず、数えてもいない失敗と、その観測。報告は、これを外部で確認する前提として述べる。 -/
+def uncountedErrors : List (Grounded String) :=
+  [{ rule := "an aggregation or a window over the pairs of rows that the condition of the join below it drops",
+     grounds := [.seen "bigquery-d20, E1 to E4, X1 to X7, five runs each: with ON and with WHERE, through keys that are declared, with a range condition, with three tables, also with 200,000 and 600,000 rows"] },
+   { rule := "an aggregation over kept rows together with rows that are dropped", grounds := [.seen "bigquery-d20, E5, E6, five runs each, on two rows"] },
+   { rule := "an aggregation over a row of an outer join filled with NULL although it has a partner", grounds := [.seen "bigquery-d20, E7, E8, five runs each, also with 200,000 rows"] }]
 
 end Flowtract.GoogleSql.Core

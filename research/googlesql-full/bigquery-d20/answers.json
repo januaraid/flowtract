@@ -335,5 +335,139 @@
    "sql": "SELECT v FROM ds.d20_ts WHERE TIMESTAMP_TRUNC(ts, ISOYEAR) >= TIMESTAMP '2026-01-01 00:00:00+00';",
    "answer": "accepted"
   }
+ },
+ "grounds": {
+  "date": "2026-12-28",
+  "file": "grounds.sql",
+  "answers": {
+   "E1": {
+    "runs": 5,
+    "answer": "1 row: g = 1, s = 2"
+   },
+   "E2": {
+    "runs": 5,
+    "answer": "1 row: g = 1, s = 2"
+   },
+   "E3": {
+    "runs": 5,
+    "answer": "2 rows: s = 1 and 1"
+   },
+   "E4": {
+    "runs": 5,
+    "answer": "10 rows, s = 20000 in each"
+   },
+   "E5": {
+    "runs": 5,
+    "answer": "9223372036854775807"
+   },
+   "E6": {
+    "runs": 5,
+    "answer": "9223372036854775807"
+   },
+   "E7": {
+    "runs": 5,
+    "answer": "2"
+   },
+   "E8": {
+    "runs": 5,
+    "answer": "200000"
+   },
+   "X1": {
+    "runs": 5,
+    "answer": "no row"
+   },
+   "X2": {
+    "runs": 5,
+    "answer": "10 rows, s = 20000 in each"
+   },
+   "X3": {
+    "runs": 5,
+    "answer": "(200000, 1)"
+   },
+   "X4": {
+    "runs": 5,
+    "answer": "2"
+   },
+   "X5": {
+    "runs": 5,
+    "answer": "(0, NULL)"
+   },
+   "X6": {
+    "runs": 5,
+    "answer": "10 rows, s = 20000 in each"
+   },
+   "X7": {
+    "runs": 5,
+    "answer": "no row"
+   },
+   "S1": {
+    "runs": 5,
+    "answer": "1"
+   },
+   "S2": {
+    "runs": 5,
+    "answer": "1"
+   },
+   "S3": {
+    "runs": 5,
+    "answer": "succeeds"
+   },
+   "E9": {
+    "answer": "fails",
+    "message": "Error in SUM aggregation: integer overflow"
+   },
+   "E10": {
+    "answer": "fails",
+    "message": "Error in SUM aggregation: integer overflow"
+   },
+   "F1": {
+    "runs": 1,
+    "answer": "different = 0"
+   },
+   "F2": {
+    "runs": 1,
+    "answer": "different = 0"
+   },
+   "F3": {
+    "runs": 1,
+    "answer": "different = 0"
+   },
+   "F4": {
+    "runs": 1,
+    "answer": "different = 1000"
+   },
+   "O1": {
+    "runs": 1,
+    "answer": "different = 0"
+   },
+   "O2": {
+    "runs": 1,
+    "answer": "1000 groups, 633 shown"
+   },
+   "O2b": {
+    "runs": 1,
+    "answer": "(1000, 1000), GROUP BY f"
+   },
+   "O2c": {
+    "runs": 1,
+    "answer": "(1000, 1000), GROUP BY 1"
+   },
+   "S4": {
+    "runs": 1,
+    "answer": "1 b INT64 YES, 2 a STRING YES, 3 c ARRAY<INT64> NO"
+   },
+   "Z1": {
+    "runs": 1,
+    "answer": "{\"a\":-0.0} in both columns"
+   },
+   "Z2": {
+    "runs": 1,
+    "answer": "[-0.0] in both columns"
+   },
+   "Z3": {
+    "runs": 1,
+    "answer": "[-0.0] in both columns"
+   }
+  }
  }
 }

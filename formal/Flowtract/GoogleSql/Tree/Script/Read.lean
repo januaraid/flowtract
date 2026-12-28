@@ -4295,19 +4295,6 @@ def undeclarableReasons (m : Msg) : List ReadRefusal :=
   if tally (fun _ => false) (fun x => x.type == "googlesql.ResolvedColumnDefaultValueProto" && tally (fun _ => false) own x != 0) m == 0 then [] else
     [.value "script" "the default value" "of a column, with a function that is not built in: BigQuery refuses it at every run" "a constant or one of the functions that a default value can have"]
 
-/-- **How often a function that stays computes an argument** no page says, and no run was looked at; of temporary functions one was seen to compute it once. The model computes it once
-(`inlineCall`), which matters where every evaluation gives another value and the body reads the parameter more than once. So such a call is refused, until it is observed
-(`research/googlesql-full/bigquery-d20/grounds.sql`, F1 to F4).
-
-意味: 文 `sql` を解析した答え `m` の中で、一時的でない関数の引数に、計算のたびに新しい値を作る組み込み関数（`drawsAnew`）があれば、断る理由。解析器が本体を展開する関数（`ScopeTemplate`）は、答えに呼び出しが残らないので、
-文がその名前を挙げ、答えのどこかにそのような組み込み関数があれば、断る。 -/
-def Scope.redrawnReasons (s : Scope) (sql : String) (m : Msg) : List ReadRefusal :=
-  let stays (n : String) := (lastingParts? n).isSome
-  let names := (((callsOf m).filter fun c => !(onceNames c).isEmpty).flatMap fun c => (s.funs.filter fun f => stays f.name && (calledName c).any (f.answered.contains ·.1)).map (·.name)) ++
-    if (onceNames m).isEmpty then [] else (namedIn (s.templates.filter fun f => stays f.name) sql).map (·.name)
-  names.eraseDups.map fun n => .value "script" ("a call of " ++ n) ("with an argument computed by " ++ ", ".intercalate (onceNames m) ++ ", which gives another value at every evaluation: no documentation says how often a function that stays computes its argument")
-    "the value computed in a column of a subquery first, and the column as the argument"
-
 /-- The zone of partitions is written into the expression before it is read (`partitionZone`), so that only the answer as it came shows whether the author wrote one. BigQuery refuses
 `DATE(ts, 'UTC')` and `TIMESTAMP_TRUNC(ts, DAY, 'UTC')` in `PARTITION BY` (observed 2026-12-26).
 
@@ -4338,7 +4325,7 @@ def Script.Item.added (it : Script.Item) : Bool := match it.kind with
 トランザクションの中で、時刻の種類の違う関数を使う文も断る（`NowKind`）。作るか消すテーブルの名前が、前に作ったものと大文字と小文字だけで違う文も断る。`hidesFlag` なら、どの文も断る。 -/
 def Script.Item.read (env : Env) (s : Scope) (it : Script.Item) (m : Msg) : V (List Command × Scope) :=
   let p := s.placed it.sql m
-  withReasons (tableReasons it.sql m ++ (s.shortLived m ++ (twiceReasons m ++ (joinedReasons it.sql m ++ (undeclarableReasons m ++ (s.redrawnReasons it.sql m ++ partitionReasons m)))))) <| if hidesFlag m then
+  withReasons (tableReasons it.sql m ++ (s.shortLived m ++ (twiceReasons m ++ (joinedReasons it.sql m ++ (undeclarableReasons m ++ partitionReasons m))))) <| if hidesFlag m then
     refuse (.value "script" "a name" "a column with a name that Flowtract uses itself: a column of a table whose name contains flowtract_if_, flowtract_case_, flowtract_using_, flowtract_arg_ or flowtract_into_, or a column or a field of a STRUCT that is a parameter of EXECUTE IMMEDIATE and has no name of its own"
       "another name for the column of the table; a name for the parameter, as in SELECT @p AS q")
   else if (s.momentsAfter m).any (·.length > 1) then

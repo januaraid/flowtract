@@ -1,4 +1,5 @@
 import Flowtract.Translate.StandIn
+import Flowtract.Translate.Dropped
 import Flowtract.Translate.Render
 import Flowtract.Translate.Scripts
 import Flowtract.Translate.BranchCheck
@@ -2468,11 +2469,15 @@ def assembled (sha : ByteArray → String) (i : StepInput) (f : Fixed) (p : Prog
           ((if readInZone f.static.tr.name p.done then [zoneReadingPremise] else []) ++
             if cs.any (fun x => !(pastReads x.stage).isEmpty) then [versionPremise] else []))) ++
       ((p.done.filter fun d => d.raw.kind.computed && !d.source.isRead).map fun d => targetPremise d.raw) ++
-      (if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else [])
+      ((if p.done.any (fun d => d.raw.kind != .view && d.source.storesText) then [defaultCollationPremise] else []) ++
+        if (droppedNodes [] (cs.map fun x => (x.name, x.stage))).isEmpty then [] else [droppedPremise])
     premiseNodes := Adapter.concernedNodes f.static.report.reading (p.done.map (·.raw)) ++
-      match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
+      (match (cs.filter fun x => !(pastReads x.stage).isEmpty).map (·.name) with
       | [] => []
-      | ns => [(versionPremise, ns)]
+      | ns => [(versionPremise, ns)]) ++
+      match droppedNodes [] (cs.map fun x => (x.name, x.stage)) with
+      | [] => []
+      | ns => [(droppedPremise, ns)]
 
     notAnalysed := f.static.tr.outside
     sharedBy := Adapter.writersBeside f.static.report.reading.writers f.static.content.nodes f.static.tr.closure

@@ -1192,7 +1192,8 @@ def onceRule : String := evaluatedOnce.rule
 def onceGround : String := "No page of BigQuery says the first in these words; it was seen with RAND and GENERATE_UUID, in a finite number of runs."
 
 /-- 意味: `onceNote` の文の、関数の一覧の後の部分。 -/
-def onceEnding : String := "]. " ++ onceRule ++ " " ++ onceGround
+def onceEnding : String :=
+  "]. " ++ onceRule ++ " A value given to a SQL function is one value too, however often its body uses it (seen with RAND, in a finite number of runs). " ++ onceGround
 
 /-- 意味: 文が、計算のたびに新しい値を作る組み込み関数 `names` を呼ぶときに、1 つの行の値について述べる、外部の前提の文。 -/
 def onceNote (names : List String) : String := "These functions can give another value at every evaluation: [" ++ ", ".intercalate names ++ onceEnding

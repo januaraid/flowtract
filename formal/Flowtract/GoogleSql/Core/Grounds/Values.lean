@@ -4,7 +4,7 @@ import Flowtract.GoogleSql.Core.Grounds
 # Flowtract.GoogleSql.Core.Grounds.Values — why texts, casts, aggregates and stored values are taken to have these values
 
 `Core.Grounds` says why a function is taken not to fail; here stands on what its **result** rests, for functions of texts, casts, aggregate and window functions and the limits of columns. The lists go through all
-constructors, so a new one has to be given its grounds here. What rests on observations only is in `observedValues`, what has no ground in `assumedValues`. An observation is finite and no proof; nothing here is used by a
+constructors, so a new one has to be given its grounds here. What rests on observations only is in `observedValues`; no rule without any ground is left. An observation is finite and no proof; nothing here is used by a
 decision.
 -/
 
@@ -161,14 +161,11 @@ def observedValues : List (Grounded String) :=
    { rule := "IN over no rows is FALSE and NOT IN TRUE, also for a NULL or a failing operand", grounds := [.states "operators#in_operators", .seen "i03, i04"] },
    { rule := "SAFE_CAST hides an error of the conversion, not one of its operand", grounds := [.states "conversion_functions#safe_casting", .states "functions-reference#safe_prefix"] },
    { rule := "a declared primary or foreign key is not enforced, and a query over rows that violate it may give a wrong result (`Tree.Keys` and the premises on keys)",
-     grounds := [.states "primary-foreign-keys", .seen "bigquery-d18"] }]
-
-/-- The second member names the statements of `research/googlesql-full/bigquery-d20/grounds.sql`.
-
-意味: 値についての規則のうち、根拠の無いものと、それを確かめる文の番号。 -/
-def assumedValues : List (String × List String) :=
-  [("JSON_SET, JSON_ARRAY_APPEND and JSON_ARRAY_INSERT have one result for one argument that holds -0.0 (seen for TO_JSON, JSON_ARRAY, JSON_OBJECT)", ["Z1", "Z2", "Z3"]),
-   ("a value computed once for a row is the same at every reading also for functions other than RAND and GENERATE_UUID (`Tree.evaluatedOnce`; stated as a premise)", ["O1"]),
-   ("a volatile call that the SELECT list repeats from GROUP BY is what the analyzer makes of it", ["O2"])]
+     grounds := [.states "primary-foreign-keys", .seen "bigquery-d18"] },
+   { rule := "JSON_SET, JSON_ARRAY_APPEND and JSON_ARRAY_INSERT have one result for one argument that holds -0.0", grounds := [.seen "bigquery-d20, Z1 to Z3, once each: -0.0 at both readings; before for TO_JSON, JSON_ARRAY, JSON_OBJECT"] },
+   { rule := "a value computed once for a row is the same at every reading (`Tree.evaluatedOnce`; stated as a premise, `Tree.onceNote`)",
+     grounds := [.seen "RAND and GENERATE_UUID; bigquery-d20, O1, once, for KEYS.NEW_KEYSET; the other functions of `Tree.drawnNames` were not tried"] },
+   { rule := "a volatile call that the SELECT list repeats from GROUP BY is computed anew, one that names the key of the group is the key, as the analyzer resolves them",
+     grounds := [.seen "bigquery-d20, O2, once each: 1000 groups and 633 values; with GROUP BY f and GROUP BY 1, 1000 and 1000"] }]
 
 end Flowtract.GoogleSql.Core

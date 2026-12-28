@@ -94,6 +94,10 @@ reading_phrase pcKeeping (ts : List Schema.Table) (t : Schema.Table) : "{ts}に�
 
 reading_phrase pcHeldBy (names : List String) (n : String) : "内容の名前{n}の、もとのテーブルの名前（{names}のうち、処理の後の内容の名前がこれであるものか、過去の版の印を除いた名前）" := Translate.heldBy names n
 reading_phrase pcViewsAfter (vs : Core.Views) (es : Core.Stages) : "{vs}と、処理の並び{es}が作るビューとの、開いた定義" := Translate.viewsAfter vs es
+reading_phrase pcFoldsDropped (q : Rel) : "{q}のどこかで、失敗しうる集約関数か窓関数が、行を落としうる計画の上に立つこと"
+  note "行を落としうるのは、条件、結合、LIMIT、相手の無い側を NULL で埋める UNNEST を含む計画。" := Core.Rel.foldsDropped q
+reading_phrase pcDroppedPremise : "落とす行の上での集約の失敗について、外部で確認する前提の文"
+  note "BigQuery が、文の落とす行や行の組だけから生じる、集約関数や窓関数の失敗を報告しないこと。有限回の観察に基づく。" := Translate.droppedPremise
 reading_phrase pcMomentsOf (names : List String) (vs : Core.Views) (q : Rel) : "問い合わせ{q}が、ビュー{vs}を通して 2 つ以上の時点で読むテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsOf names vs q
 reading_phrase pcMomentsIn (names : List String) (vs : Core.Views) (es : Core.Stages) : "処理の並び{es}のうち、ビュー（{vs}から始める）を通して、同じテーブルを 2 つ以上の時点で読む最初のノードと、そのテーブル（無ければ値なし、名前の一覧：{names}）" := Translate.momentsIn names vs es
 

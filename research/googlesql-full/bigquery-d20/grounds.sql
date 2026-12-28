@@ -1,8 +1,8 @@
--- Rules of the model for which no page and no observation was found (2026-12-28), and the statements that try them.
+-- Rules of the model for which no page had been found, and the statements that try them.
 --
--- NOT RUN. `ds` stands for a dataset; tables, rows and functions are invented. "model" is what the formal model permits today, written before any run. "else" says what another answer changes.
--- Each statement alone, without the cache of results; those marked (x5) five times, because one run without a failure says little. A finite number of answers is an observation and no proof.
--- The lists that name these numbers: `GoogleSql.Core.assumedErrors`, `GoogleSql.Tree.Script.assumed`, `GoogleSql.Core.assumedValues`, `GoogleSql.Tree.Scope.redrawnReasons`.
+-- RUN on 2026-12-28; the answers are in answers.json (`grounds`). `ds` stands for a dataset; tables, rows and functions are invented. "model" is what the formal model permits, written before the run; every answer was that. "else" says what another
+-- answer would have changed. Each statement alone; those marked (x5) five times. A finite number of answers is an observation and no proof. The controls and part X were added for the run.
+-- The lists that name these numbers: `GoogleSql.Core.uncountedErrors`, `GoogleSql.Core.observedValues`, `GoogleSql.Tree.Script.observed`.
 
 -- Setup. 9223372036854775807 is the greatest INT64; two of them overflow.
 CREATE TABLE ds.d20_a (k INT64, g INT64, x INT64);
@@ -13,6 +13,8 @@ CREATE TABLE ds.d20_c (k INT64, keep BOOL, v INT64);
 INSERT INTO ds.d20_c (k, keep, v) VALUES (1, TRUE, 9223372036854775807), (3, FALSE, 9223372036854775807);
 CREATE TABLE ds.d20_big_a AS SELECT n AS k, MOD(n, 10) AS g, 5 AS x FROM UNNEST(GENERATE_ARRAY(1, 200000)) AS n;
 CREATE TABLE ds.d20_big_b AS SELECT n AS k, IF(r = 1, 9, 1) AS y, IF(r = 1, 1, 9223372036854775807) AS v FROM UNNEST(GENERATE_ARRAY(1, 200000)) AS n, UNNEST([1, 2, 3]) AS r;
+CREATE TABLE ds.d20_pk (k INT64, g INT64, PRIMARY KEY (k) NOT ENFORCED);  -- 200,000 rows
+CREATE TABLE ds.d20_fk (k INT64, y INT64, v INT64, FOREIGN KEY (k) REFERENCES ds.d20_pk (k) NOT ENFORCED);  -- the 600,000 rows of d20_big_b
 CREATE FUNCTION ds.d20_same(x FLOAT64) RETURNS BOOL AS (x = x);
 CREATE FUNCTION ds.d20_same_any(x ANY TYPE) AS (x = x);
 CREATE FUNCTION ds.d20_same_query(x FLOAT64) RETURNS BOOL AS ((SELECT MIN(e) = MAX(e) FROM UNNEST([x, x]) AS e));
@@ -36,7 +38,27 @@ SELECT SUM(IFNULL(b.v, 9223372036854775807)) AS s FROM ds.d20_a AS a LEFT JOIN (
 -- E8 E7 on 200,000 rows (x5); model: s = 200000
 SELECT SUM(IFNULL(b.v, 9223372036854775807)) AS s FROM ds.d20_big_a AS a LEFT JOIN (SELECT k, v FROM ds.d20_big_b WHERE y = 9) AS b ON a.k = b.k;
 
--- Part F: how often a SQL function that stays computes its argument. Today such calls are refused (4). different = 0 in all of F1 to F3: the refusal can go.
+-- E9, E10 controls: the sums that do overflow; model: fails with an overflow
+SELECT a.g, SUM(b.v) AS s FROM ds.d20_big_a AS a JOIN ds.d20_big_b AS b ON a.k = b.k GROUP BY a.g;
+SELECT SUM(v) AS s FROM ds.d20_c;
+
+-- Part X: more forms (x5 each); model: succeeds.
+-- X1 a join by declared keys, a group that does not exist; no row
+SELECT a.k, SUM(b.v) s FROM ds.d20_fk b JOIN ds.d20_pk a ON b.k = a.k WHERE a.g = 99 GROUP BY a.k;
+-- X2 declared keys, WHERE over the other side; 10 rows, s = 20000 in each
+SELECT a.g, SUM(b.v) s FROM ds.d20_fk b JOIN ds.d20_pk a ON b.k = a.k WHERE b.y = 9 GROUP BY a.g;
+-- X3 declared keys, grouped by the key; (200000, 1)
+SELECT COUNT(*), MAX(s) FROM (SELECT a.k, SUM(b.v) s FROM ds.d20_fk b JOIN ds.d20_pk a ON b.k = a.k AND b.y > 5 GROUP BY a.k);
+-- X4 a large table and a small one; 2
+SELECT SUM(b.v) s FROM ds.d20_big_b b JOIN ds.d20_a a ON b.k = a.k AND b.y > a.x;
+-- X5 a join without a match, grouped by the key of the large side; (0, NULL)
+SELECT COUNT(*), MAX(s) FROM (SELECT b.k, SUM(b.v) s FROM ds.d20_big_b b JOIN ds.d20_a a ON b.k = a.k + 1000000 GROUP BY b.k);
+-- X6 the condition outside a subquery that joins; 10 rows, s = 20000 in each
+SELECT g, SUM(v) s FROM (SELECT a.g, b.v, b.y FROM ds.d20_big_a a JOIN ds.d20_big_b b ON a.k = b.k) WHERE y = 9 GROUP BY g;
+-- X7 three tables, the condition over two of them; no row
+SELECT a.g, SUM(b.v) s FROM ds.d20_big_a a JOIN ds.d20_big_b b ON a.k = b.k JOIN ds.d20_pk p ON p.k = b.k AND p.g + b.y > 1000 GROUP BY a.g;
+
+-- Part F: how often a SQL function that stays computes its argument. Such calls were refused until this run.
 -- F1 types written; if once: different = 0
 SELECT COUNTIF(NOT ds.d20_same(RAND())) AS different FROM UNNEST(GENERATE_ARRAY(1, 1000));
 -- F2 ANY TYPE; if once: different = 0
@@ -52,6 +74,7 @@ SELECT COUNTIF(a != b) AS different FROM (SELECT k AS a, k AS b FROM (SELECT KEY
 -- O2 a call repeated from GROUP BY; model: any answer, as the analyzer resolves it: groups = shown if it is the key of the group. else: a counterexample could be one BigQuery cannot give, or
 -- the reverse
 SELECT COUNT(*) AS groups_, COUNT(DISTINCT f) AS shown FROM (SELECT FLOOR(RAND() * 1000) AS f, COUNT(*) AS n FROM UNNEST(GENERATE_ARRAY(1, 20000)) GROUP BY FLOOR(RAND() * 1000));
+-- O2b, O2c the same with GROUP BY f and with GROUP BY 1; model: the key of the group
 
 -- Part S: scripts and tables.
 -- S1 the condition of IF drops the row on which its query would fail (x5); model: succeeds, answer 1. else: an error of the condition has to be counted
@@ -73,5 +96,5 @@ SELECT TO_JSON_STRING(JSON_ARRAY_APPEND(JSON '[]', '$', z)) AS p, TO_JSON_STRING
 SELECT TO_JSON_STRING(JSON_ARRAY_INSERT(JSON '[]', '$[0]', z)) AS p, TO_JSON_STRING(JSON_ARRAY_INSERT(JSON '[]', '$[0]', z)) AS q FROM UNNEST([-1.0 * 0.0]) AS z;
 
 -- Clean up
-DROP TABLE ds.d20_a; DROP TABLE ds.d20_b; DROP TABLE ds.d20_c; DROP TABLE ds.d20_big_a; DROP TABLE ds.d20_big_b; DROP TABLE ds.d20_made;
+DROP TABLE ds.d20_a; DROP TABLE ds.d20_b; DROP TABLE ds.d20_c; DROP TABLE ds.d20_big_a; DROP TABLE ds.d20_big_b; DROP TABLE ds.d20_made; DROP TABLE ds.d20_fk; DROP TABLE ds.d20_pk;
 DROP FUNCTION ds.d20_same; DROP FUNCTION ds.d20_same_any; DROP FUNCTION ds.d20_same_query;
